@@ -6,12 +6,12 @@ use super::{
     Suspended, TRIG_COUPLING, TreeItem, eng3, fixed, nearest, positive, sci,
 };
 use crate::controls::put_h_pos;
+use crate::readout_view::source_update;
 use core::fmt::{self, Write};
 use scope_core::acq::{Sweep, TIMEBASES, tb_ns};
-use scope_core::channel::ChannelId;
 use scope_core::decode::job::window_part_of;
 use scope_core::fe::{POS_SPAN, PX_PER_DIV, RANGE_MAX, RANGE_MIN, vdiv_uv};
-use scope_core::measure::{self, Kind, Value};
+use scope_core::measure::{self, Kind, Source, Value};
 use scope_core::setup::Setup;
 use scope_core::user;
 use scpi::{Call, Dec, Error, Node, Response, Scale, Stop, system_error_next};
@@ -411,10 +411,11 @@ pub(super) static TRIGGER: [Node<Instrument>; 8] = [
 
 // ---- measurement ----
 
-/// `:MEASurement:CHn:<item>?`
+/// `:MEASurement:CHn:<item>?` and `:MEASurement:MATH:<level item>?` (the applied Math choice in its
+/// unit; no value unless the Measure Source is Math).
 #[inline(never)]
 pub(super) fn meas_query(
-    c: usize,
+    source: Source,
     kind: Kind,
     i: &mut Remote,
     call: &mut Call,
@@ -424,19 +425,24 @@ pub(super) fn meas_query(
     // Gain / Phase / Delay: CH2 against CH1 whatever the channel node (readout_view: the same pair_value)
     let setup = i.meas_setup();
     i.pair_asked |= kind.is_pair();
-    let v = match kind.is_pair() {
-        true => {
-            i.meas().and_then(|m| measure::pair_value(m, &setup, [0, 1].map(|c| i.probe(c)), kind))
+    let v = i.meas().and_then(|m| match source {
+        _ if kind.is_pair() => measure::pair_value(m, &setup, [0, 1].map(|c| i.probe(c)), kind),
+        Source::Channel(ch) => measure::value(m[ch.index()].as_ref()?, &setup, ch, kind),
+        Source::Math => {
+            let s = i.app().settings();
+            let u = source_update(source, s, &setup, m, i.facts().math)?;
+            measure::math_value(&u, &setup, s.math_unit(&setup)?, kind)
         }
-        false => i
-            .meas()
-            .and_then(|m| m[c].as_ref())
-            .and_then(|u| measure::value(u, &setup, ChannelId::of(c == 1), kind)),
+    });
+    let factor = match source {
+        Source::Channel(ch) => i.probe(ch.index()).factor(),
+        Source::Math => 1, // at the probe tip already
     };
     match v {
-        Some(Value::Uv(uv)) => sci(out, uv.saturating_mul(i.probe(c).factor().into()), -6, 4)?,
+        Some(Value::Uv(uv)) => sci(out, uv.saturating_mul(factor.into()), -6, 4)?,
         Some(Value::Ps(ps)) => sci(out, ps.min(i64::MAX as u64) as i64, -12, 4)?,
         Some(Value::MilliHz(mhz)) => sci(out, mhz.min(i64::MAX as u64) as i64, -3, 4)?,
+        Some(Value::Product(n)) => sci(out, n, -9, 4)?,
         Some(Value::MilliDb(m) | Value::MilliDeg(m)) => sci(out, m, -3, 4)?,
         Some(Value::SignedPs(ps)) => sci(out, ps, -12, 4)?,
         Some(Value::Permille(p)) => sci(out, p, -1, 4)?, // percent
@@ -467,12 +473,21 @@ macro_rules! meas_nodes {
         ]
     };
 }
-static MEAS_CH1: [Node<Instrument>; 16] = meas_nodes!(0);
-static MEAS_CH2: [Node<Instrument>; 16] = meas_nodes!(1);
-pub(super) static MEASUREMENT: [Node<Instrument>; 3] = [
+static MEAS_CH1: [Node<Instrument>; 16] = meas_nodes!(Source::CH1);
+static MEAS_CH2: [Node<Instrument>; 16] = meas_nodes!(Source::CH2);
+static MEAS_MATH: [Node<Instrument>; 6] = [
+    item!("MAX", TreeItem::Measure(Source::Math, Kind::Max)),
+    item!("MIN", TreeItem::Measure(Source::Math, Kind::Min)),
+    item!("PKPK", TreeItem::Measure(Source::Math, Kind::PkPk)),
+    item!("VAMP", TreeItem::Measure(Source::Math, Kind::Amp)),
+    item!("AVERage", TreeItem::Measure(Source::Math, Kind::Mean)),
+    item!("RMS", TreeItem::Measure(Source::Math, Kind::Rms)),
+];
+pub(super) static MEASUREMENT: [Node<Instrument>; 4] = [
     menu_flag!("DISPlay", MeasureOn, OFF_ON),
     branch!("CH1", &MEAS_CH1),
     branch!("CH2", &MEAS_CH2),
+    branch!("MATH", &MEAS_MATH),
 ];
 
 // ---- system ----

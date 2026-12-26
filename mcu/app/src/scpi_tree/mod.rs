@@ -9,7 +9,7 @@
 use ::dmm::Group;
 use core::fmt::Write;
 use scope_core::gen_settings::Field;
-use scope_core::measure::Kind;
+use scope_core::measure::{Kind, Source};
 use scpi::{Call, Error, Handlers, Item, Node, Response, Stop};
 use ui::menu::{SETTINGS, Setting};
 
@@ -152,8 +152,8 @@ pub enum TreeItem {
     Scale(usize),
     Offset(usize),
     ProbeUnit(usize),
-    /// `:MEASurement:CHn:<item>?`
-    Measure(usize, Kind),
+    /// `:MEASurement:CHn:<item>?`, `:MEASurement:MATH:<level item>?`
+    Measure(Source, Kind),
     /// `:DATa:WAVe:SCReen:CHn?`
     Screen(usize),
     /// `:DECode:DATA?`
@@ -235,7 +235,7 @@ impl Item<Instrument> for TreeItem {
             TreeItem::Scale(c) => scale_query(c, i, call, out),
             TreeItem::Offset(c) => offset_query(c, i, call, out),
             TreeItem::ProbeUnit(c) => probe_unit_query(c, i, call, out),
-            TreeItem::Measure(c, kind) => meas_query(c, kind, i, call, out),
+            TreeItem::Measure(source, kind) => meas_query(source, kind, i, call, out),
             TreeItem::DmmGroup(group) => dmm_conf_group_query(group, i, call, out),
         };
         Ok(answered?)

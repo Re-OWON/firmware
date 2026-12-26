@@ -7,9 +7,9 @@ use crate::{FileResult, Lend, SECTOR};
 use core::fmt::Write as _;
 use dmm::Reading;
 use dmm::text::{range_text, unit_text, value_text};
-use scope_core::measure::{Kind, Source, TYPE_NAMES, Value, chosen};
+use scope_core::measure::{Kind, LevelUnit, Source, TYPE_NAMES, Value, chosen};
 use scope_core::text::{Text24, rounded};
-use scope_core::user::{Probe, SHOWN_MAX, SINGLE_KINDS};
+use scope_core::user::{SHOWN_MAX, SINGLE_KINDS};
 
 mod cold;
 pub use cold::recover;
@@ -42,8 +42,8 @@ const _: () = assert!(ROW_MAX <= PENDING, "the writer refuses a row longer than 
 pub const FLUSH_MS: u32 = 10_000;
 
 /// Unit of measure type `k` (`TYPE_NAMES` order): Freq Hz, Period / Rise / Fall / +PW / -PW s, levels in
-/// the unit of `probe` (V, or A for a current probe).
-fn type_unit(k: Kind, probe: Probe) -> &'static str {
+/// `level` (V, A for a current probe, W, V^2 or A^2 for Math AxB).
+fn type_unit(k: Kind, level: LevelUnit) -> &'static str {
     match k {
         Kind::Freq => "Hz",
         Kind::Period | Kind::Rise | Kind::Fall | Kind::PosWidth | Kind::NegWidth | Kind::Delay => {
@@ -52,18 +52,16 @@ fn type_unit(k: Kind, probe: Probe) -> &'static str {
         Kind::Gain => "dB",
         Kind::Phase => "deg",
         Kind::Duty => "%",
-        Kind::Amp | Kind::Min | Kind::Max | Kind::PkPk | Kind::Mean | Kind::Rms => {
-            probe.unit().text()
-        }
+        Kind::Amp | Kind::Min | Kind::Max | Kind::PkPk | Kind::Mean | Kind::Rms => level.text(),
     }
 }
 
 /// What a log records.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum LogSource {
-    /// The shown auto-measure types (mask of `UserSettings::measures_shown`) of channel `ch`; `probe` = its probe at
-    /// the start (`UserSettings::measure_probe`: the header's level unit).
-    Scope { mask: u16, ch: Source, probe: Probe },
+    /// The shown auto-measure types (mask of `UserSettings::measures_shown`) of channel `ch`; `unit` = the
+    /// unit of its levels at the start (`UserSettings::level_unit`: the header's).
+    Scope { mask: u16, ch: Source, unit: LevelUnit },
     /// The DMM reading.
     Dmm,
 }
@@ -117,9 +115,9 @@ pub fn header(src: LogSource, interval: usize) -> Row {
     let mut r = Row::new();
     let _ = write!(r, "{HEADER_START}{})", INTERVALS[interval.min(INTERVALS.len() - 1)].0);
     match src {
-        LogSource::Scope { mask, probe, .. } => {
+        LogSource::Scope { mask, unit, .. } => {
             for (k, kind) in chosen(mask) {
-                let _ = write!(r, ",{} ({})", TYPE_NAMES[k], type_unit(kind, probe));
+                let _ = write!(r, ",{} ({})", TYPE_NAMES[k], type_unit(kind, unit));
             }
         }
         LogSource::Dmm => {
@@ -131,16 +129,24 @@ pub fn header(src: LogSource, interval: usize) -> Row {
 }
 
 /// `v` as a plain number in the header's unit (`type_unit`), so a spreadsheet reads it; nothing for
-/// one beyond `COUNTS`.
-fn number(r: &mut Row, v: Value, probe: Probe) {
+/// one beyond `COUNTS`. A level of the other form than `unit` (measured before the Math choice
+/// changed) writes nothing.
+fn number(r: &mut Row, v: Value, unit: LevelUnit) {
     let (n, scale, decimals) = match v {
         Value::MilliHz(f) => (i64::try_from(f).unwrap_or(i64::MAX), 3, 3),
         Value::Ps(p) => (i64::try_from(p).unwrap_or(i64::MAX), 12, 12),
         Value::SignedPs(p) => (p, 12, 12),
-        Value::Uv(u) => (u.saturating_mul(i64::from(probe.factor())), 6, 6),
         Value::MilliDb(m) => (m, 3, 2),
         Value::MilliDeg(m) => (m, 3, 1),
         Value::Permille(m) => (m, 1, 1),
+        Value::Uv(u) => match unit {
+            LevelUnit::Probe(p) => (u.saturating_mul(i64::from(p.factor())), 6, 6),
+            _ => return,
+        },
+        Value::Product(n) => match unit {
+            LevelUnit::Probe(_) => return,
+            _ => (n, 9, 6),
+        },
     };
     if COUNTS.contains(&n) {
         let _ = rounded(r, n, scale, decimals);
@@ -148,22 +154,22 @@ fn number(r: &mut Row, v: Value, probe: Probe) {
 }
 
 /// One scope row at `elapsed_ms`: the values of the types of `mask` (`values` None = no values of the logged channel
-/// on hand: all fields empty), levels at the probe tip with the factor of `probe` (the one set now). A level in another
-/// unit than the header's (`start_probe`: the probe went from V to A during the log) is an empty field.
+/// on hand: all fields empty), levels at the probe tip in `unit` (the one set now). A level in another
+/// unit than the header's (`start_unit`: the probe or the Math choice changed during the log) is an empty field.
 pub fn scope_row(
     elapsed_ms: u32,
     mask: u16,
     values: Option<&[Option<Value>; scope_core::measure::Kind::COUNT]>,
-    start_probe: Probe,
-    probe: Probe,
+    start_unit: LevelUnit,
+    unit: LevelUnit,
 ) -> Row {
     let mut r = Row::new();
     elapsed(&mut r, elapsed_ms);
     for (k, kind) in chosen(mask) {
         let _ = r.write_char(',');
         if let Some(v) = values.and_then(|v| v[k]) {
-            if type_unit(kind, probe) == type_unit(kind, start_probe) {
-                number(&mut r, v, probe);
+            if type_unit(kind, unit) == type_unit(kind, start_unit) {
+                number(&mut r, v, unit);
             }
         }
     }

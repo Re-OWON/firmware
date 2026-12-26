@@ -17,6 +17,7 @@ pub(crate) fn sci(out: &mut dyn Write, v: i64, exp10: i32, d: u32) -> fmt::Resul
         full_int: None,
         lo: -127,
         hi: 127,
+        raise: false,
     };
     let (neg, q, e) = if v == 0 {
         (false, 0, 0)
@@ -60,8 +61,14 @@ pub(crate) fn eng_sig(
     if v == 0 {
         return write!(out, "0.{:0w$}{}", 0, unit, w = (keep - 1) as usize);
     }
-    let cut =
-        scope_core::numfmt::Cut { digits: keep as u8, round: true, full_int: None, lo: -5, hi: 3 };
+    let cut = scope_core::numfmt::Cut {
+        digits: keep as u8,
+        round: true,
+        full_int: None,
+        lo: -5,
+        hi: 3,
+        raise: false,
+    };
     let n = scope_core::numfmt::si_split(v, exp10, cut);
     let prefix = ["f", "p", "n", "u", "m", none, "k", "M", "G"][(n.group + 5) as usize];
     scope_core::text::rounded(

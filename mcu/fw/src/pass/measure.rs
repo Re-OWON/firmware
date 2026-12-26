@@ -66,15 +66,12 @@ pub(crate) fn pass_measure(
         // harmless.
         ui.redraw.request();
     }
-    let math_take = acq
-        .take_run
-        .latest_math(Some(&setup), acq.acquire.engine.record())
-        .filter(|_| !acq.loop_hold.held());
+    let math_take = acq.math_take(&setup);
     let (settings, meas_last) = (acq.app.settings(), acq.app.meas_last());
     ui.readout.readout(settings, meas_last, math_take, &setup, ms, fresh);
     // the Bode plot owns the Trend ring while shown (app::bode): the measure Trend does not push
     if !acq.app.bode_plot() {
-        readout_view::trend(acq.take_run.hold(), ui.readout.stats(), settings, fresh);
+        readout_view::trend(acq.take_run.hold(), ui.readout.stats(), settings, &setup, fresh);
     }
     ui.readout.refresh_counter(settings, &setup, meas_last, ms);
     bode_tick(fpga, acq, ui, ms, fresh);

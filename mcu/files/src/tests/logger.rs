@@ -4,9 +4,11 @@ use super::{file, ram};
 use crate::FileResult;
 use crate::logger::{FLUSH_MS, INTERVALS, LogSource, Logger, Row, dmm_row, header, scope_row};
 use dmm::{Func, Input, Reading, Unit};
-use scope_core::measure::{Kind, Source, Value};
+use scope_core::measure::{Kind, LevelUnit, Source, Value};
 use scope_core::user::{Probe, SINGLE_KINDS};
 use std::{string::String, vec::Vec};
+
+const VOLT: LevelUnit = LevelUnit::Probe(Probe::X1);
 
 const TYPES_FREQ_VPP: u16 = 1 | 1 << 5; // Freq, Pk-pk
 
@@ -35,13 +37,11 @@ fn reading(count: u16, exp: u8, unit: Unit, func: Func, range: u8, auto: bool) -
 #[test]
 fn header_names_the_interval_and_the_shown_types_with_units() {
     assert_eq!(
-        header(LogSource::Scope { mask: TYPES_FREQ_VPP, ch: Source::CH1, probe: Probe::X1 }, 1)
-            .as_str(),
+        header(LogSource::Scope { mask: TYPES_FREQ_VPP, ch: Source::CH1, unit: VOLT }, 1).as_str(),
         std::format!("Elapsed s (interval 10 s),Freq (Hz),{PKPK} (V)\r\n")
     );
     assert_eq!(
-        header(LogSource::Scope { mask: 1 << 1 | 1 << 8, ch: Source::CH1, probe: Probe::X1 }, 0)
-            .as_str(),
+        header(LogSource::Scope { mask: 1 << 1 | 1 << 8, ch: Source::CH1, unit: VOLT }, 0).as_str(),
         "Elapsed s (interval 1 s),Period (s),Rise (s)\r\n"
     );
     assert_eq!(
@@ -56,12 +56,19 @@ fn scope_row_is_elapsed_seconds_then_numbers_in_the_header_units() {
     v[0] = Some(Value::MilliHz(1_000_000));
     v[5] = Some(Value::Uv(2_000_000));
     assert_eq!(
-        scope_row(12_345, TYPES_FREQ_VPP, Some(&v), Probe::X1, Probe::X1).as_str(),
+        scope_row(12_345, TYPES_FREQ_VPP, Some(&v), VOLT, VOLT).as_str(),
         "12.345,1000.000,2.000000\r\n"
     );
     // the probe factor as the readout: levels at the probe tip
     assert_eq!(
-        scope_row(0, TYPES_FREQ_VPP, Some(&v), Probe::X10, Probe::X10).as_str(),
+        scope_row(
+            0,
+            TYPES_FREQ_VPP,
+            Some(&v),
+            LevelUnit::Probe(Probe::X10),
+            LevelUnit::Probe(Probe::X10)
+        )
+        .as_str(),
         "0.000,1000.000,20.000000\r\n"
     );
 }
@@ -78,17 +85,49 @@ fn scope_row_values_of_every_unit() {
     v[15] = Some(Value::Permille(255));
     let mask = 1 << 1 | 1 << 5 | 1 << 12 | 1 << 13 | 1 << 14 | 1 << 15;
     assert_eq!(
-        scope_row(0, mask, Some(&v), Probe::X1, Probe::X1).as_str(),
+        scope_row(0, mask, Some(&v), VOLT, VOLT).as_str(),
         "0.000,0.000002500000,0.000001,-6.02,45.0,-0.000000003000,25.5\r\n"
     );
+}
+
+/// Math AxB: header and values in W; a level of another Math choice is an empty field; the widest
+/// row fits.
+#[test]
+fn scope_row_of_a_product_is_in_its_unit() {
+    let watt = LevelUnit::Watt;
+    let mask = 1 << 0 | 1 << 6;
+    let src = LogSource::Scope { mask, ch: Source::Math, unit: watt };
+    assert_eq!(header(src, 0).as_str(), "Elapsed s (interval 1 s),Freq (Hz),Mean (W)\r\n");
+    let row = |mean, start, now| {
+        let mut v = [None; scope_core::measure::Kind::COUNT];
+        v[0] = Some(Value::MilliHz(50_000));
+        v[6] = Some(mean);
+        String::from(scope_row(0, mask, Some(&v), start, now).as_str())
+    };
+    let mean = Value::Product(-2_000_000_500);
+    assert_eq!(row(mean, watt, watt), "0.000,50.000,-2.000001\r\n");
+    assert_eq!(row(mean, watt, LevelUnit::SquareVolt), "0.000,50.000,\r\n", "a probe changed");
+    assert_eq!(row(mean, VOLT, VOLT), "0.000,50.000,\r\n", "the value is of the old choice");
+    assert_eq!(
+        row(Value::Uv(1), watt, watt),
+        "0.000,50.000,\r\n",
+        "the value is of the old choice"
+    );
+    let levels = (0..scope_core::measure::Kind::COUNT)
+        .filter(|&k| scope_core::measure::Kind::ALL[k].is_level())
+        .fold(0, |m, k| m | 1 << k);
+    let src = LogSource::Scope { mask: levels, ch: Source::Math, unit: LevelUnit::SquareAmpere };
+    assert!(header(src, 2).as_str().ends_with(" (A^2)\r\n"));
+    let most = [Some(Value::Product(i64::MIN + 1)); scope_core::measure::Kind::COUNT];
+    assert!(scope_row(u32::MAX, levels, Some(&most), watt, watt).as_str().ends_with("\r\n"));
 }
 
 /// A current probe: header and values in A; a probe changed between V and A during the log leaves the levels empty.
 #[test]
 fn scope_row_of_a_current_probe_is_in_amperes() {
-    let amps = Probe::of_option(3);
+    let amps = LevelUnit::Probe(Probe::of_option(3));
     assert_eq!(
-        header(LogSource::Scope { mask: TYPES_FREQ_VPP, ch: Source::CH1, probe: amps }, 0).as_str(),
+        header(LogSource::Scope { mask: TYPES_FREQ_VPP, ch: Source::CH1, unit: amps }, 0).as_str(),
         std::format!("Elapsed s (interval 1 s),Freq (Hz),{PKPK} (A)\r\n")
     );
     let mut v = [None; scope_core::measure::Kind::COUNT];
@@ -99,7 +138,7 @@ fn scope_row_of_a_current_probe_is_in_amperes() {
         "0.000,1.000,0.250000\r\n"
     );
     assert_eq!(
-        scope_row(0, TYPES_FREQ_VPP, Some(&v), amps, Probe::X10).as_str(),
+        scope_row(0, TYPES_FREQ_VPP, Some(&v), amps, LevelUnit::Probe(Probe::X10)).as_str(),
         "0.000,1.000,\r\n"
     );
 }
@@ -133,20 +172,20 @@ fn every_header_and_row_has_all_its_columns_and_a_line_end() {
                     })
                 })
             });
-    let probes = [0, 1, 2, 3, 4, 5, 6, 7].map(Probe::of_option);
+    let units = [0, 1, 2, 3, 4, 5, 6, 7].map(|o| LevelUnit::Probe(Probe::of_option(o)));
     let single = (1u16 << SINGLE_KINDS) - 1;
     for mask in (0..=u16::MAX).filter(|m| m.count_ones() <= single.count_ones()) {
-        // every set for the header and one probe, the longest and the shown ones for all
-        let probes = if mask == single { &probes[..] } else { &probes[1..2] };
-        for &probe in probes {
+        // every set for the header and one unit, the longest and the shown ones for all
+        let units = if mask == single { &units[..] } else { &units[1..2] };
+        for &unit in units {
             for interval in 0..INTERVALS.len() {
-                whole(&header(LogSource::Scope { mask, ch: Source::CH1, probe }, interval), mask);
+                whole(&header(LogSource::Scope { mask, ch: Source::CH1, unit }, interval), mask);
             }
             for (n, v) in values.iter().enumerate() {
-                let row = scope_row(u32::MAX, mask, Some(v), probe, probe);
+                let row = scope_row(u32::MAX, mask, Some(v), unit, unit);
                 // the first two sets can be measured
                 assert!(n > 1 || !row.as_str().contains(",,"), "{:?}", row.as_str());
-                whole(&scope_row(u32::MAX, mask, Some(v), probe, probe), mask);
+                whole(&scope_row(u32::MAX, mask, Some(v), unit, unit), mask);
             }
         }
     }
@@ -157,13 +196,10 @@ fn scope_row_with_no_value_has_an_empty_field() {
     let mut v = [None; scope_core::measure::Kind::COUNT];
     v[5] = Some(Value::Uv(2_000_000));
     assert_eq!(
-        scope_row(1_000, TYPES_FREQ_VPP, Some(&v), Probe::X1, Probe::X1).as_str(),
+        scope_row(1_000, TYPES_FREQ_VPP, Some(&v), VOLT, VOLT).as_str(),
         "1.000,,2.000000\r\n"
     );
-    assert_eq!(
-        scope_row(2_000, TYPES_FREQ_VPP, None, Probe::X1, Probe::X1).as_str(),
-        "2.000,,\r\n"
-    );
+    assert_eq!(scope_row(2_000, TYPES_FREQ_VPP, None, VOLT, VOLT).as_str(), "2.000,,\r\n");
 }
 
 #[test]
@@ -197,7 +233,7 @@ fn dmm_row_is_reading_unit_range_text_of_the_screen_and_ol_on_overload() {
 fn log_writes_header_and_one_row_per_interval_then_stops_saved() {
     let mut d = ram();
     let mut l = Logger::new();
-    let src = LogSource::Scope { mask: TYPES_FREQ_VPP, ch: Source::CH1, probe: Probe::X1 };
+    let src = LogSource::Scope { mask: TYPES_FREQ_VPP, ch: Source::CH1, unit: VOLT };
     l.start("LOG1.CSV", 0, src, 100).unwrap();
     let mut v = [None; scope_core::measure::Kind::COUNT];
     v[0] = Some(Value::MilliHz(50_000));
@@ -205,10 +241,7 @@ fn log_writes_header_and_one_row_per_interval_then_stops_saved() {
     let mut rows = 0;
     while ms < 100 + 3_500 {
         if l.due(ms) {
-            l.push_row(
-                &scope_row(l.elapsed_ms(ms), TYPES_FREQ_VPP, Some(&v), Probe::X1, Probe::X1),
-                ms,
-            );
+            l.push_row(&scope_row(l.elapsed_ms(ms), TYPES_FREQ_VPP, Some(&v), VOLT, VOLT), ms);
             rows += 1;
         }
         assert!(l.poll(&mut d, ms).is_none());
@@ -242,11 +275,11 @@ fn a_log_of_all_single_types_has_every_row_whole() {
     });
     let mut d = ram();
     let mut l = Logger::new();
-    l.start("LOG1.CSV", 0, LogSource::Scope { mask, ch: Source::CH1, probe: Probe::X1 }, 0)
+    l.start("LOG1.CSV", 0, LogSource::Scope { mask, ch: Source::CH1, unit: VOLT }, 0)
         .unwrap();
     for ms in (0..20_000).step_by(20) {
         if l.due(ms) {
-            l.push_row(&scope_row(l.elapsed_ms(ms), mask, Some(&v), Probe::X1, Probe::X1), ms);
+            l.push_row(&scope_row(l.elapsed_ms(ms), mask, Some(&v), VOLT, VOLT), ms);
         }
         assert_eq!(l.poll(&mut d, ms), None);
     }
@@ -371,7 +404,6 @@ fn stop_before_the_file_is_created_ends_with_no_file_and_a_new_start_logs() {
 /// One value of each type that a log row holds, as the number text of its header's unit.
 #[test]
 fn each_type_of_a_row_is_written_in_the_unit_of_its_header() {
-    let probe = Probe::X1;
     for k in 0..SINGLE_KINDS {
         let kind = Kind::ALL[k];
         let (value, unit, number) = match kind {
@@ -384,13 +416,13 @@ fn each_type_of_a_row_is_written_in_the_unit_of_its_header() {
         let mut values = [None; Kind::COUNT];
         values[k] = Some(value);
         let mask = 1u16 << k;
-        let head = header(LogSource::Scope { mask, ch: Source::CH1, probe }, 0);
+        let head = header(LogSource::Scope { mask, ch: Source::CH1, unit: VOLT }, 0);
         assert!(
             head.as_str().ends_with(&std::format!(" ({unit})\r\n")),
             "{kind:?}: {:?}",
             head.as_str()
         );
-        let row = scope_row(5000, mask, Some(&values), probe, probe);
+        let row = scope_row(5000, mask, Some(&values), VOLT, VOLT);
         assert_eq!(row.as_str(), std::format!("5.000,{number}\r\n"), "{kind:?}");
     }
 }

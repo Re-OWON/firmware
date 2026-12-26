@@ -115,6 +115,7 @@ fn meas_key(m: &[Option<scope_core::measure::Value>; scope_core::measure::Kind::
         Some(Value::MilliDeg(x)) => key_mix(key_mix(h, 5), x as u64),
         Some(Value::SignedPs(x)) => key_mix(key_mix(h, 6), x as u64),
         Some(Value::Permille(x)) => key_mix(key_mix(h, 7), x as u64),
+        Some(Value::Product(x)) => key_mix(key_mix(h, 8), x as u64),
     })
 }
 

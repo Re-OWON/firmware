@@ -9,6 +9,7 @@ use crate::*;
 use core::cell::Cell;
 use scope_core::channel::ChannelId;
 use scope_core::fft::Peak;
+use scope_core::measure::LevelUnit;
 use scope_core::measure::Source;
 use scope_core::setup::Setup;
 use scope_core::user::Probe;
@@ -73,7 +74,7 @@ fn legacy(frame: &mut Frame, v: &Screen<'_>, held: bool) {
         frame,
         scope_core::chan_math::MATH_OPTIONS[user.math() as usize],
         math_label,
-        user.probe(0).amp() && user.probe(1).amp(),
+        user.math_level_unit(),
         Direct,
     );
     let last_row = fft_label::last_row(label.as_ref(), math_label.is_some());
@@ -95,7 +96,7 @@ fn legacy(frame: &mut Frame, v: &Screen<'_>, held: bool) {
         mask: user.measures_shown(),
         ch: src,
         values: v.meas_values.of(src),
-        probe: user.measure_probe(),
+        unit: user.level_unit(),
     };
     measure_view::draw(frame, &mv, screen::meas_bottom(menu), Direct);
     if user.get(menu::Setting::Counter) == 1 {
@@ -930,7 +931,7 @@ fn math_measure_source_follows_the_math_item() {
         !m.user.measure_math() && m.user.math_unit(&s).is_none(),
         "Math item Off: nothing measured"
     );
-    assert_eq!(m.user.measure_probe(), Probe::X1);
+    assert_eq!(m.user.level_unit(), LevelUnit::Probe(Probe::X1));
     m.user.set_math(1); // A+B
     assert!(m.user.measure_math());
     let tip = |c| screen::tip_vdiv_uv(&m.user, &s, c);
@@ -941,8 +942,8 @@ fn math_measure_source_follows_the_math_item() {
     );
     m.user.set(menu::Setting::MeasureSource, 0);
     assert_eq!(
-        (m.user.measure_source(), m.user.measure_probe()),
-        (scope_core::measure::Source::CH1, Probe::X10),
+        (m.user.measure_source(), m.user.level_unit()),
+        (scope_core::measure::Source::CH1, LevelUnit::Probe(Probe::X10)),
         "CH1 keeps its own probe factor"
     );
     // the readout of the Math source does not show the values stored for CH1 (source index 0)
@@ -1475,7 +1476,7 @@ fn dodged_readout_box_and_fft_label_block_share_no_pixel() {
                         f,
                         scope_core::chan_math::MATH_OPTIONS[user.math() as usize],
                         math,
-                        user.probe(0).amp() && user.probe(1).amp(),
+                        user.math_level_unit(),
                         Direct,
                     );
                 }))
@@ -1636,7 +1637,9 @@ fn math_keeps_the_ch2_box_and_draws_the_math_label() {
         main_screen::live(inp, &mut t, main_screen::TextBlocks::ALL).ch[1].tag.into()
     }
     assert_eq!(tag(&three), "2");
-    let img = render(|f| crate::fft_label::draw_math(f, "A+B", unit, false, Direct));
+    let img = render(|f| {
+        crate::fft_label::draw_math(f, "A+B", unit, LevelUnit::Probe(Probe::X1), Direct);
+    });
     let mut ink = 0;
     for y in 0..HEIGHT {
         for x in 0..WIDTH {
@@ -1658,7 +1661,9 @@ fn math_keeps_the_ch2_box_and_draws_the_math_label() {
         fpgamap::glass::code_rgb565(crate::fft_label::MATH_INK.value()),
         Some(fpgamap::glass::DEFAULT_PALETTE[10])
     );
-    let none = render(|f| crate::fft_label::draw_math(f, "A+B", None, false, Direct));
+    let none = render(|f| {
+        crate::fft_label::draw_math(f, "A+B", None, LevelUnit::Probe(Probe::X1), Direct);
+    });
     assert!((0..HEIGHT).all(|y| (0..WIDTH).all(|x| none.get(x, y) == Code::KEY)));
 }
 

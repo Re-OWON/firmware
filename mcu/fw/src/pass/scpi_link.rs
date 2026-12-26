@@ -73,6 +73,7 @@ fn read_facts<'a>(acq: &'a AcqState, fpga: &mut impl fpgamap::Bus) -> Facts<'a> 
         record_gen: engine.record().gen,
         record_stopped: engine.record().stopped,
         decode: &*acq.decode,
+        math: setup.as_ref().and_then(|s| acq.math_take(s)),
     }
 }
 

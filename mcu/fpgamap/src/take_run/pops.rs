@@ -76,7 +76,10 @@ pub(super) fn levels_state(
     setup: &Setup,
     total: u32,
 ) -> MeasState {
-    MeasState::LevelHistogram(LevelHistogram::with_tone(tone_cfg(tone_uhz, lane, setup, total)))
+    MeasState::LevelHistogram(match lane {
+        Lane::Math => LevelHistogram::of_math(),
+        _ => LevelHistogram::with_tone(tone_cfg(tone_uhz, setup, total)),
+    })
 }
 
 /// End of a read of `lane`: its state becomes the result so far. Math's is kept in `math` too
@@ -212,8 +215,9 @@ fn split_words(single: bool, words: &[u16], [a, b]: &mut [[u16; STAGE]; 2]) {
 }
 
 /// Pops `count` points of the plan lanes `lanes` in one pass: `consume(lane, offset, points)` per
-/// piece and lane, one code per u16 (low byte). A channel gets its own points, `Lane::Math` the i8
-/// math codes of both (chan_math::PairStream; `math` None = the caller's error, checked before),
+/// piece and lane, one code per u16 (low byte). A channel gets its own points, `Lane::Math` the
+/// math codes of both (chan_math::PairStream::lane_b_pops; `math` None = the caller's error,
+/// checked before),
 /// `Lane::DecodePairs` the FIFO words (`word_pairs`). Pieces of <= STAGE points, of `Layout::Words`
 /// <= DMA_STAGE. Ok = `clock` cycles spent waiting for the burst.
 #[inline(always)]
@@ -415,7 +419,7 @@ mod tests {
                 settings.push((format!("tb {tb} {depth:?} {mode:?} {on:?} {sweep:?}"), s));
             }
         }
-        let tone = |s: &Setup| tone_cfg(NonZeroU64::new(1_000_000), Lane::Ch1, s, 4096);
+        let tone = |s: &Setup| tone_cfg(NonZeroU64::new(1_000_000), s, 4096);
         let (mut cases, mut peaks) = (0, 0);
         for (name, s) in &settings {
             let (c, t0) = (s.record_acq(0).derive(), tone(s));

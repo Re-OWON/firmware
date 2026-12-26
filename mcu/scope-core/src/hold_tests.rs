@@ -558,15 +558,15 @@ fn a_user_setting_restarts_the_hold() {
 /// Trend ring units: frequency mHz -> Hz, time ps -> ns (rounded), levels uV as is; saturates at the i32 range.
 #[test]
 fn trend_scaled_units() {
-    assert_eq!(trend_scaled(Kind::Freq, 1_000_000_000_000), 1_000_000_000); // 1 GHz
-    assert_eq!(trend_scaled(Kind::Period, 1_500), 2); // 1.5 ns
+    assert_eq!(trend_scaled(Kind::Freq, 1_000_000_000_000, None), 1_000_000_000); // 1 GHz
+    assert_eq!(trend_scaled(Kind::Period, 1_500, None), 2); // 1.5 ns
     // Delay rounds like the unsigned times, half away from zero
     for (raw, ns) in [(1_999, 2), (-1_999, -2), (1_500, 2), (-1_500, -2), (499, 0), (-499, 0)] {
-        assert_eq!(trend_scaled(Kind::Delay, raw), ns, "{raw}");
+        assert_eq!(trend_scaled(Kind::Delay, raw, None), ns, "{raw}");
     }
-    assert_eq!(trend_scaled(Kind::Mean, -2_500_000), -2_500_000); // -2.5 V
-    assert_eq!(trend_scaled(Kind::Amp, i64::MAX), i32::MAX);
-    assert_eq!(trend_scaled(Kind::PosWidth, 5_000_000_000_000_000), i32::MAX);
+    assert_eq!(trend_scaled(Kind::Mean, -2_500_000, None), -2_500_000); // -2.5 V
+    assert_eq!(trend_scaled(Kind::Amp, i64::MAX, None), i32::MAX);
+    assert_eq!(trend_scaled(Kind::PosWidth, 5_000_000_000_000_000, None), i32::MAX);
 }
 
 // ---- Mask ----
@@ -853,4 +853,15 @@ fn init_matches_new() {
     assert!(a.lane0 == b.lane0 && a.lane1 == b.lane1);
     assert_eq!(std::format!("{:?}", a.tags), std::format!("{:?}", b.tags));
     assert_eq!(std::format!("{:?}", a.ets), std::format!("{:?}", b.ets));
+}
+
+/// A product counts in the milli-codes of the Math unit: 3 kW at 100 V x 10 A per division does not
+/// saturate, 1 uW at 10 mV x 10 mA per division is not 0.
+#[test]
+fn trend_of_a_product_counts_in_milli_codes() {
+    use crate::chan_math::Unit;
+    let scaled = |raw, per_div| trend_scaled(Kind::Mean, raw, Some(Unit::Product(per_div)));
+    assert_eq!(scaled(3_000_000_000_000, 1_000_000_000_000), 75_000);
+    assert_eq!(scaled(1_000, 100_000), 250);
+    assert_eq!(trend_scaled(Kind::Period, 5_000, Some(Unit::Product(100_000))), 5, "times stay");
 }

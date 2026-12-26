@@ -365,7 +365,7 @@ pub(crate) fn draw_through(frame: &mut Frame, v: &Screen<'_>, held: bool, work: 
                 frame,
                 scope_core::chan_math::MATH_OPTIONS[user.math() as usize],
                 math_label,
-                user.probe(0).amp() && user.probe(1).amp(),
+                user.math_level_unit(),
                 work,
             );
             // A readout box dodged to the top right starts below the label block's last row
@@ -390,7 +390,7 @@ pub(crate) fn draw_through(frame: &mut Frame, v: &Screen<'_>, held: bool, work: 
                 ch: src,
                 // Values of the other channel (Source just changed) = '-' until the next refresh.
                 values: v.meas_values.of(src),
-                probe: user.measure_probe(),
+                unit: user.level_unit(),
             };
             match user.show() {
                 2 => measure_view::draw_stats(frame, &view, v.meas_stats, meas_bottom(menu), work),
@@ -402,7 +402,7 @@ pub(crate) fn draw_through(frame: &mut Frame, v: &Screen<'_>, held: bool, work: 
                     frame,
                     user.measures(),
                     v.meas_stats,
-                    user.measure_probe(),
+                    user.level_unit(),
                     work,
                 );
             }
