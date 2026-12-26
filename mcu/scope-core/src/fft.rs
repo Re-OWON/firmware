@@ -555,6 +555,7 @@ impl FftRequest {
     clippy::match_same_arms,
     reason = "the arms stay apart: each names its own case of the table, so a later change of one case does not silently change the other"
 )]
+#[inline(never)] // one copy for the loop's take and the label's reason (`view_lacks_fft`)
 pub fn view_take(view: Option<Fft>, ch_on: [bool; 2], record: Option<u32>) -> Option<FftRequest> {
     let v = view.filter(|v| v.on)?;
     // CH1+CH2 takes the channel whose turn it is (`Source::Both::next_ch2`) when both are on, else
@@ -572,10 +573,36 @@ pub fn view_take(view: Option<Fft>, ch_on: [bool; 2], record: Option<u32>) -> Op
         (Source::Ch2, _) => T::Ch2,
     };
     let take = crate::take::FftTake { size: crate::take::fft_take_size(v.points()), source };
-    if record.is_some_and(|n| n < u32::from(take.size.n())) {
+    if record_has_no_fft(false, record, take.size.n()) {
         return None;
     }
     Some(FftRequest::new(take, v.window))
+}
+
+/// A record that can have no FFT of N points: a running roll record (written continuously, valid
+/// only up to its take length) or a record of fewer than N samples (`record`: its samples per
+/// channel, None = no acquisition yet). The one test of the take (`view_take` the samples,
+/// `setup::fft_allowed` the roll) and of the label's reason (`view_lacks_fft`).
+pub fn record_has_no_fft(roll_running: bool, record: Option<u32>, n: u16) -> bool {
+    roll_running || record.is_some_and(|r| r < u32::from(n))
+}
+
+/// The FFT view is on and its source channel is on, but the shown record can have no FFT
+/// (`record_has_no_fft` of the setup and the record state, or `short`: a held record whose written
+/// samples fell below N, take::Plan::fft_skipped_n). The FFT label then says why no spectrum
+/// shows; a view still waiting for its first spectrum, or whose source is off, is not this.
+pub fn view_lacks_fft(
+    view: Option<Fft>,
+    setup: &crate::setup::Setup,
+    rec: &crate::record_view::RecordView,
+    short: impl FnOnce(u16) -> bool,
+) -> bool {
+    let ch_on = [setup.ch[0].on, setup.ch[1].on];
+    // the take of the view while the record is no bound: its source and N
+    let Some(req) = view_take(view, ch_on, None) else { return false };
+    let n = req.take.size.n();
+    record_has_no_fft(!crate::setup::fft_allowed(setup, rec), Some(setup.depth.samples()), n)
+        || short(n)
 }
 
 /// Power code (1/64 octave, 0 = 0 dBFS; fft_mcu::Spectrum::peak_code) in tenths of a dB: code x 10
@@ -708,6 +735,60 @@ mod tests {
             }
             assert!(view_take(Some(v), both, None).is_some(), "no record yet: as before");
         }
+    }
+
+    /// The label's reason: a held record below N, a running roll, a held roll record that fell
+    /// below N; not a record of N or more, a view that waits for its spectrum, an off source or an
+    /// off view.
+    #[test]
+    fn view_lacks_fft_names_the_empty_records() {
+        use crate::acq::Depth;
+        use crate::record_view::RecordView;
+        use crate::setup::Setup;
+        let (run, held) = (RecordView::RUNNING, RecordView::STOPPED);
+        let never = |_: u16| false;
+        let setup = |depth, tb| {
+            let mut s = Setup { depth, tb, ..Setup::default() };
+            s.ch[0].on = true;
+            s.ch[1].on = true;
+            s
+        };
+        for size in [Size::K8, Size::K16] {
+            let v = Some(Fft { on: true, size, ..Fft::default() });
+            let n = size.points();
+            // a held 4K / 8K record has no spectrum of an N of 8192 / 16384
+            for depth in [Depth::K4, Depth::K8] {
+                let s = setup(depth, Tb::Ms1);
+                assert!(view_lacks_fft(v, &s, &held, never), "{size:?} {depth:?}");
+                assert!(view_lacks_fft(v, &s, &run, never), "{size:?} {depth:?} running");
+            }
+            // a record of at least N samples, running or held, whatever its peak: no reason
+            for depth in [Depth::S8K, Depth::S16K, Depth::K32] {
+                let s = setup(depth, Tb::Ms1);
+                let fits = depth.samples() >= n;
+                assert_eq!(view_lacks_fft(v, &s, &held, never), !fits, "{size:?} {depth:?}");
+                assert_eq!(view_lacks_fft(v, &s, &run, never), !fits, "{size:?} {depth:?}");
+            }
+        }
+        let v = Some(Fft { on: true, size: Size::K8, ..Fft::default() });
+        // a roll: the running record has none, the held one only when written samples fell short
+        let roll = setup(Depth::S16K, crate::acq::ROLL_FROM_TB);
+        assert!(roll.roll());
+        assert!(view_lacks_fft(v, &roll, &run, never), "running roll");
+        assert!(!view_lacks_fft(v, &roll, &held, never), "held roll, filled");
+        assert!(view_lacks_fft(v, &roll, &held, |n| n == 8192), "held roll below N");
+        // the closure sees the view's N
+        assert!(!view_lacks_fft(v, &roll, &held, |n| n != 8192));
+        // the source off, the view off, no view yet: no reason (Pk -)
+        let mut off = roll;
+        off.ch[0].on = false;
+        assert!(!view_lacks_fft(v, &off, &run, never));
+        assert!(!view_lacks_fft(Some(Fft { on: false, ..Fft::default() }), &roll, &run, never));
+        assert!(!view_lacks_fft(None, &roll, &run, never));
+        let ch2 = Some(Fft { on: true, source: Source::Ch2, ..Fft::default() });
+        assert!(view_lacks_fft(ch2, &off, &run, never), "CH2 view with CH1 off");
+        let math = Some(Fft { on: true, source: Source::Math, ..Fft::default() });
+        assert!(!view_lacks_fft(math, &off, &run, never), "Math needs both channels");
     }
 
     /// Every menu item writes exactly its own field and keeps the rest (the console `FFT` command

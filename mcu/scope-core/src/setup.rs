@@ -289,7 +289,7 @@ pub fn display_window(setup: &Setup, rec: &RecordView) -> Window {
 /// record'); the held (`stopped`) roll record and every non-roll record have one. A roll record
 /// with fewer than N valid samples has none either (take::Plan).
 pub fn fft_allowed(setup: &Setup, rec: &RecordView) -> bool {
-    rec.stopped || !setup.roll()
+    !crate::fft::record_has_no_fft(setup.roll() && !rec.stopped, None, 0)
 }
 
 /// Screenshot (Save -> Image): true = stop the running recorder for the read-back (fw

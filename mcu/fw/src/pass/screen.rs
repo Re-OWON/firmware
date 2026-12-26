@@ -78,6 +78,13 @@ impl<'a> ScreenView<'a> {
     }
 }
 
+/// The shown record of `shown` can have no FFT (`TakeRunner::fft_lacks_record`): one copy for the
+/// four screen builders.
+#[inline(never)]
+pub(crate) fn fft_lacks_record(acq: &AcqState, shown: &scope_core::setup::Setup) -> bool {
+    acq.take_run.fft_lacks_record(shown, &acq.acquire.engine.record())
+}
+
 /// The `ScreenView` of the owners, the one place where the fw fills `ui::screen::Screen`. A macro:
 /// it borrows field by field, so the sweep and the held flag of `UiState` stay free to borrow
 /// mutably.
@@ -124,6 +131,7 @@ macro_rules! screen_view {
                     peak: $acq.take_run.fft_peak(),
                     lanes: $acq.take_run.fft_lane_peaks(),
                     table: ui::screen::fft_table(shown, fft_cfg, $acq.take_run.fft_traces()),
+                    no_fft: $crate::pass::screen::fft_lacks_record(&$acq, shown),
                     table_width: core::cell::Cell::new(None),
                 },
                 refs: *$files.ref_io.shown(),

@@ -66,6 +66,7 @@ impl Block {
     /// The FFT label's block: three lines with both spectra of a CH1+CH2 view shown, else two.
     pub fn of_fft(l: &FftLabel) -> Block {
         match l.body {
+            _ if l.no_fft => Block::Fft,
             Body::Peak(..) => Block::Fft,
             Body::Both(_) => Block::FftBoth,
             Body::Table(..) => Block::FftPeaks,
@@ -162,7 +163,14 @@ pub struct FftLabel {
     /// The Unit is dBV (`set_dbv`): the scale of each channel, applied to the levels of `body` at
     /// display. None = the levels show as dBFS.
     pub dbv: Option<[LevelScale; 2]>,
+    /// The shown record can have no FFT (`scope_core::fft::view_lacks_fft`): the one body line
+    /// says `NO_FFT_TEXT` instead of the peak, and the block is the one line of a single
+    /// spectrum. Not a field of `FFT?`.
+    pub no_fft: bool,
 }
+
+/// The body line of a view whose record can have no FFT: what RUN/STOP does about it.
+pub const NO_FFT_TEXT: &str = "No FFT: press RUN/STOP";
 
 /// The label's peak of the last finished take-run FFT run (fpgamap::take_run::TakeRunner::fft_peak:
 /// the run's `Run::peak_dbfs` and whether its `view` is Some). Only a run of the shown FFT view
@@ -237,6 +245,7 @@ impl FftLabel {
             stop_milli,
             body: Body::Peak(spectrum, peak.and_then(|p| peak_level(f, rate_milli_sps, p))),
             dbv: None,
+            no_fft: false,
         })
     }
 
@@ -327,6 +336,7 @@ impl FftLabel {
     /// line of the table.
     pub fn body_len(&self) -> usize {
         match self.body {
+            _ if self.no_fft => 1,
             Body::Peak(..) => 1,
             Body::Both(_) => 2,
             Body::Table(..) => fft_peaks::ROWS + 1,
@@ -338,6 +348,9 @@ impl FftLabel {
     /// such peak), then "THD 0.35%" ("THD -" = no harmonic in the span or none above the
     /// threshold).
     pub fn body_line<W: Write>(&self, i: usize, w: &mut W) -> core::fmt::Result {
+        if self.no_fft {
+            return w.write_str(NO_FFT_TEXT);
+        }
         let (tag, peak, channel) = match &self.body {
             Body::Peak(s, p) => ("Pk ", *p, s.channel()),
             Body::Both([p, _]) if i == 0 => ("Pk1 ", *p, 0),
@@ -518,7 +531,7 @@ pub fn draw(
     // ROW_TOP..=ROW_BOTTOM, the range box under the `M:` box)
     let bottom = Block::of_fft(l).last_row();
     if f.rows_hit(ROW_TOP, bottom) {
-        if let Body::Table(..) = l.body {
+        if let (Body::Table(..), false) = (l.body, l.no_fft) {
             draw_table(f, l, bottom, table_width, work);
         } else {
             let (mut title, mut a, mut b) = (Line::new(), Text24::new(), Text24::new());
@@ -1208,15 +1221,153 @@ mod tests {
         }
     }
 
+    /// The labels of every body kind (one `Pk` line, both spectra, the peak table) in dB and dBV.
+    fn bodies() -> std::vec::Vec<(Fft, FftLabel)> {
+        use scope_core::fft_mcu::COLUMNS;
+        use scope_core::fft_view::Trace;
+        let mut cols = [1292i16; COLUMNS];
+        cols[100] = 2192;
+        let mut t = Trace::new();
+        t.update(&cols, scope_core::fft::Mode::Normal, 0, Peak { bin: 0, code: FLOOR_CODE });
+        let rate = Acq {
+            tb: Tb::Ms1,
+            depth: Depth::K4,
+            ch_on: [true, true],
+            mode: AcqMode::Sample,
+            split: 0,
+            seg_choice: 0,
+            lp: 0,
+        }
+        .derive()
+        .rate_milli_sps();
+        let mut out = std::vec::Vec::new();
+        for unit in [Unit::Db, Unit::DbV] {
+            for source in
+                [fft::Source::Ch1, fft::Source::Math, fft::Source::Both { next_ch2: false }]
+            {
+                let f = Fft { on: true, unit, source, size: fft::Size::K8, ..Fft::default() };
+                let scale = [LevelScale { off_tenths: -90, unit: ProbeUnit::V }; 2];
+                let l = FftLabel::new(&f, rate, pk(100, -64))
+                    .unwrap()
+                    .with_lanes(&f, rate, [true, true], [pk(100, -64), pk(200, -90)])
+                    .with_dbv(&f, scale);
+                out.push((f, l));
+                out.push((f, l.with_table(0, fft_peaks::build(&t, &f, rate))));
+            }
+        }
+        out
+    }
+
+    /// The flag turns the body into the one reason line, in the one-spectrum block of any body
+    /// kind (the peak table included), and nothing else: `FFT?` and the title stay as they were.
+    #[test]
+    fn no_fft_flag_is_one_text_line_and_leaves_the_query() {
+        for (f, l) in bodies() {
+            let flagged = FftLabel { no_fft: true, ..l };
+            let (mut a, mut b) = (String::new(), String::new());
+            l.query(&mut a).unwrap();
+            flagged.query(&mut b).unwrap();
+            assert_eq!(a, b, "FFT? with the flag set and clear: {f:?}");
+            assert_eq!(Block::of_fft(&flagged), Block::Fft, "{f:?}");
+            assert_eq!(flagged.body_len(), 1);
+            assert_eq!(s(|t| flagged.body_line(0, t)), "No FFT: press RUN/STOP");
+            assert_eq!(s(|t| flagged.body_line(0, t)), NO_FFT_TEXT);
+            assert_eq!(NO_FFT_TEXT.len(), 22);
+            let (mut t1, mut t2) = (Line::new(), Line::new());
+            l.line1(&mut t1).unwrap();
+            flagged.line1(&mut t2).unwrap();
+            assert_eq!(t1.as_str(), t2.as_str());
+            // the flag clear keeps the block of its body
+            assert_eq!(Block::of_fft(&l) == Block::Fft, matches!(l.body, Body::Peak(..)), "{f:?}");
+        }
+    }
+
+    /// The text is no wider than the widest title (148 px, the block's width of the one-spectrum
+    /// label); the narrowest title (123 px, a Hz/div title of a slow time base) is 8 px narrower
+    /// than the text, which widens that block by as much.
+    #[test]
+    fn no_fft_text_is_no_wider_than_the_widest_title() {
+        let mut widest = 0;
+        for source in [fft::Source::Ch1, fft::Source::Ch2, fft::Source::Math] {
+            for window in [Window::Rect, Window::Hann, Window::FlatTop] {
+                for tb in Tb::ALL {
+                    for depth in [Depth::K4, Depth::K32] {
+                        let rate = Acq {
+                            tb,
+                            depth,
+                            ch_on: [true, true],
+                            mode: AcqMode::Sample,
+                            split: 0,
+                            seg_choice: 0,
+                            lp: 0,
+                        }
+                        .derive()
+                        .rate_milli_sps();
+                        let f = Fft { on: true, window, source, ..Fft::default() };
+                        let l = FftLabel::new(&f, rate, None).unwrap();
+                        let mut t = Line::new();
+                        l.line1(&mut t).unwrap();
+                        widest = widest.max(text_width(t.as_str()));
+                    }
+                }
+            }
+        }
+        let w = text_width(NO_FFT_TEXT);
+        assert_eq!(w, 131);
+        assert!(w <= widest, "text {w} px, widest title {widest} px");
+    }
+
+    /// Drawn: the flag writes the text in the body line, one line high, for the peak table as for
+    /// one `Pk` line (the same pixels), where the table would have drawn its six rows.
+    #[test]
+    fn no_fft_label_draws_one_line_where_the_table_was() {
+        let all = bodies();
+        let table = all
+            .iter()
+            .find(|(f, l)| f.unit == Unit::Db && matches!(l.body, Body::Table(Spectrum::Ch1, _)))
+            .unwrap()
+            .1;
+        let peak = all
+            .iter()
+            .find(|(f, l)| f.unit == Unit::Db && matches!(l.body, Body::Peak(Spectrum::Ch1, _)))
+            .unwrap()
+            .1;
+        let cleared = render(Some(&peak));
+        let text = render(Some(&FftLabel { no_fft: true, ..peak }));
+        let text_table = render(Some(&FftLabel { no_fft: true, ..table }));
+        let line2 = Area { y0: ROW_TOP + 12, ..LABEL_AREA };
+        assert!(ink(&text, Area { x0: 150, ..line2 }) > 60, "the text has ink");
+        assert_ne!(ink(&text, line2), ink(&cleared, line2), "not the Pk line");
+        for y in 0..crate::HEIGHT {
+            for x in 0..crate::WIDTH {
+                assert_eq!(text.get(x, y), text_table.get(x, y), "{x},{y}");
+            }
+        }
+        // the text stays in the rows of the Pk line
+        let below = Area { y0: ROW_BOTTOM + 1, y1: ROW_TOP + 120, ..LABEL_AREA };
+        assert_eq!(ink(&text_table, below), 0, "no row below the one line");
+    }
+
     /// Writes the review renders when HDS_RENDER_DIR is set (PPM; converted to PNG next to it by
     /// the caller).
     #[test]
     fn write_renders_when_asked() {
         let Ok(dir) = std::env::var("HDS_RENDER_DIR") else { return };
+        let all = bodies();
+        let no_fft = |tb, depth| FftLabel { no_fft: true, ..lab(tb, depth, 0, 1024, -64) };
+        let table = all
+            .iter()
+            .find(|(f, l)| f.unit == Unit::Db && matches!(l.body, Body::Table(Spectrum::Ch1, _)))
+            .unwrap()
+            .1;
         for (name, l) in [
             ("fft_on", Some(lab(Tb::Ms1, Depth::K4, 0, 1024, -64))),
             ("fft_zoom", Some(lab(Tb::Ms1, Depth::K32, 2, 100, -190))),
             ("fft_off", None),
+            ("fft_no_fft_held_4k", Some(no_fft(Tb::Ms1, Depth::K4))),
+            ("fft_no_fft_running_roll", Some(no_fft(Tb::S1, Depth::S16K))),
+            ("fft_no_fft_peaks_on", Some(FftLabel { no_fft: true, ..table })),
+            ("fft_peaks_on", Some(table)),
         ] {
             let main = crate::main_screen::REFERENCE_VIEW;
             let img = crate::tests::image(|b| {
