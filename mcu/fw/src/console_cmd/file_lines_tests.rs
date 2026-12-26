@@ -81,11 +81,11 @@ fn ref_all_slots_empty() {
 fn ref_one_saved_slot_shows_source_range_tb_probe_crc() {
     // source is 0 = CH1 in the data; the CRC prints as 8 hex digits
     assert_eq!(
-        refs(4, 4, &[(2, info(0, 10, 15, 1, 0xab5144bb))], None),
+        refs(4, 4, &[(2, info(0, 10, Tb::Us500, 1, 0xab5144bb))], None),
         "REF mask 4 R1 - R2 - R3 CH1 range 10 tb 15 probe 1 crc ab5144bb R4 -\r\n"
     );
     assert_eq!(
-        refs(1, 1, &[(0, info(1, 3, 4, 2, 0x1))], None),
+        refs(1, 1, &[(0, info(1, 3, Tb::Ns100, 2, 0x1))], None),
         "REF mask 1 R1 CH2 range 3 tb 4 probe 2 crc 00000001\r\n"
     );
 }
@@ -93,10 +93,10 @@ fn ref_one_saved_slot_shows_source_range_tb_probe_crc() {
 #[test]
 fn ref_all_slots_saved() {
     let all: [Slot; 4] = [
-        (0, info(0, 1, 2, 0, 0x11)),
-        (1, info(1, 3, 4, 1, 0x22)),
-        (2, info(0, 5, 6, 2, 0xdeadbeef)),
-        (3, info(1, 7, 8, 3, 0xffffffff)),
+        (0, info(0, 1, Tb::Ns20, 0, 0x11)),
+        (1, info(1, 3, Tb::Ns100, 1, 0x22)),
+        (2, info(0, 5, Tb::Ns500, 2, 0xdeadbeef)),
+        (3, info(1, 7, Tb::Us2, 3, 0xffffffff)),
     ];
     assert_eq!(
         refs(0xf, 4, &all, None),
@@ -114,13 +114,13 @@ fn ref_err_after_the_slots_read_and_only_read_slots_are_listed() {
         refs(
             4,
             2,
-            &[(0, Err(Stale::Empty)), (1, Err(Stale::Empty)), (3, info(0, 1, 1, 1, 1))],
+            &[(0, Err(Stale::Empty)), (1, Err(Stale::Empty)), (3, info(0, 1, Tb::Ns10, 1, 1))],
             Some("drive busy")
         ),
         "REF mask 4 R1 - R2 - ERR drive busy\r\n"
     );
     assert_eq!(
-        refs(4, 3, &[(2, info(0, 10, 15, 1, 0xab5144bb))], Some("drive busy")),
+        refs(4, 3, &[(2, info(0, 10, Tb::Us500, 1, 0xab5144bb))], Some("drive busy")),
         "REF mask 4 R1 - R2 - R3 CH1 range 10 tb 15 probe 1 crc ab5144bb ERR drive busy\r\n"
     );
     assert_eq!(refs(4, 0, &[], Some("drive busy")), "REF mask 4 ERR drive busy\r\n");
@@ -131,7 +131,7 @@ fn ref_err_after_the_slots_read_and_only_read_slots_are_listed() {
 #[test]
 fn ref_other_format_and_lost_slots_are_named() {
     let slots =
-        [(0, Err(Stale::OtherFormat)), (1, Err(Stale::Lost)), (2, info(0, 10, 15, 1, 0xab5144bb))];
+        [(0, Err(Stale::OtherFormat)), (1, Err(Stale::Lost)), (2, info(0, 10, Tb::Us500, 1, 0xab5144bb))];
     assert_eq!(
         refs(0, 4, &slots, None),
         "REF mask 0 R1 format R2 lost R3 CH1 range 10 tb 15 probe 1 crc ab5144bb R4 -\r\n"

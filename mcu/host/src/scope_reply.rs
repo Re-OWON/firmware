@@ -11,6 +11,7 @@ use scope_core::fe::Coupling;
 use scope_core::fft::{Fft, Peak, RunPeak, Size, Source as FftSource, Window};
 use scope_core::refwave::SLOTS;
 use scope_core::setup::{AcqMode, Setup};
+use scope_core::timebase::Tb;
 use std::str::FromStr;
 use ui::menu::{Act, SegShown, Setting, UpgradeState, UserSettings};
 use ui::refs::{Missing, RefShown};
@@ -415,7 +416,9 @@ const SETUP_KEYS: [&str; 27] = [
 /// A `SETUP?` key of the acquisition setup; `false` = another key.
 fn setup_value(s: &mut Setup, key: &str, v: &mut Words) -> Result<bool, BadWord> {
     match key {
-        "tb" => s.tb = v.num()?,
+        "tb" => {
+            s.tb = Tb::from_index(v.num::<u8>()?.into()).ok_or(BadWord { field: "", value: 0 })?
+        }
         "sweep" => s.sweep = v.named(Sweep::from_name)?,
         "trig" => {
             let c = v.num::<usize>()?.checked_sub(1).and_then(ChannelId::from_index);

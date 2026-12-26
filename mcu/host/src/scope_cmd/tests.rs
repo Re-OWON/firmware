@@ -148,6 +148,7 @@ fn setup_reply_round_trip() {
         acq::{Depth, Slope, Sweep},
         fe::Coupling,
         setup::{AcqMode, Setup},
+        timebase::Tb,
     };
     use ui::menu::Setting;
     let t = "SETUP tb 15 running true sweep Auto trig 1 lv -33 ch1 on r9 p-12 ch2 off r0 p0 depth \
@@ -160,7 +161,7 @@ fn setup_reply_round_trip() {
     assert_eq!(
         (s.tb, s.sweep, s.trig_source, s.trig_level_px, s.depth, s.h_pos_ps, s.slope, s.xy, s.mode),
         (
-            15,
+            Tb::Us500,
             Sweep::Auto,
             scope_core::channel::ChannelId::Ch1,
             -33,
