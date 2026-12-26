@@ -109,10 +109,9 @@ impl TakeRunner<'_> {
         res.view.end_restart_if_off();
         let kept = res.fft.is_some();
         // An FFT of the Math stream needs a Math op (none: no FFT take this run)
-        let short = res.fft_short;
         let take = fft.filter(|f| {
             // a held record this size or a smaller one was too short for: no sample comes
-            !short.is_some_and(|(gen, n)| gen == rec.gen && f.take.size.n() >= n)
+            !res.fft_is_short(rec.gen, f.take.size.n())
                 && (pace.defer_now || !kept)
                 && (f.take.source != scope_core::take::FftSource::Math || res.math.op.is_some())
         });

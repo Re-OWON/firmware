@@ -2204,6 +2204,60 @@ fn update_memoizes_the_fft_label_key() {
     }
 }
 
+/// The fw's one bool (`FftShown::no_fft`) is an input of the label: a change redraws, the label
+/// then carries the reason whatever the last peak, and `FFT?` is the same with it set or clear
+/// (dB, dBV, Peaks on).
+#[test]
+fn no_fft_bool_redraws_and_names_the_reason() {
+    use scope_core::fft::{Fft, Unit};
+    let o = own();
+    let cfg = Fft { on: true, ..Default::default() };
+    let at = |no_fft| Screen {
+        fft: FftShown { cfg: Some(cfg), peak: run_peak(100, 3000), no_fft, ..FftShown::default() },
+        ..view(&o, Page::Scope, Overlay::None)
+    };
+    let (clear, set, mut memo) = (at(false), at(true), screen::FftMemo::new());
+    let mut d = screen::Drawn::first(&mut screen::FftMemo::new(), &clear, false);
+    assert_eq!(d.update(&mut memo, &clear, false), 0);
+    let key = d.fft_key();
+    assert_ne!(d.update(&mut memo, &set, false), 0, "the flag alone redraws");
+    assert_ne!(d.fft_key(), key);
+    assert_eq!(d.update(&mut memo, &set, false), 0);
+    assert_ne!(d.update(&mut memo, &clear, false), 0, "and back");
+    // the label: the text instead of a peak; the stale peak (a peak held) does not bring it back
+    let shown = Setup::default();
+    for unit in [Unit::Db, Unit::DbV] {
+        for table in [false, true] {
+            let cfg = Fft { unit, peaks: table, ..cfg };
+            let lane = table.then(|| screen::LaneTable {
+                lane: 0,
+                table: scope_core::fft_peaks::PeakTable::default(),
+            });
+            let fft = |no_fft| FftShown {
+                cfg: Some(cfg),
+                peak: run_peak(100, 3000),
+                table: lane,
+                no_fft,
+                ..FftShown::default()
+            };
+            let (l0, l1) =
+                (label_of(&shown, &fft(false)).unwrap(), label_of(&shown, &fft(true)).unwrap());
+            assert!(!l0.no_fft && l1.no_fft);
+            let (mut a, mut b, mut t) = (
+                std::string::String::new(),
+                std::string::String::new(),
+                std::string::String::new(),
+            );
+            l0.query(&mut a).unwrap();
+            l1.query(&mut b).unwrap();
+            assert_eq!(a, b, "{unit:?} peaks {table}");
+            l1.body_line(0, &mut t).unwrap();
+            assert_eq!(t, "No FFT: press RUN/STOP");
+            assert_eq!(fft_label::Block::of_fft(&l1), fft_label::Block::Fft);
+        }
+    }
+}
+
 /// The `FftMemo` keeps only what the label reads of the shown `Setup` (sample rate, channels on,
 /// ranges): a changed field the label reads (a time base = the sample rate, a channel's range with
 /// the dBV Unit) rebuilds the key, a changed field it does not read (a channel's position, the

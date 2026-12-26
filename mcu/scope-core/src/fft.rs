@@ -554,6 +554,7 @@ impl FftRequest {
     clippy::match_same_arms,
     reason = "the arms stay apart: each names its own case of the table, so a later change of one case does not silently change the other"
 )]
+#[inline(never)] // one copy for the loop's take and the label's reason (`view_lacks_fft`)
 pub fn view_take(view: Option<Fft>, ch_on: [bool; 2], record: Option<u32>) -> Option<FftRequest> {
     let v = view.filter(|v| v.on)?;
     // CH1+CH2 takes the channel whose turn it is (`Source::Both::next_ch2`) when both are on, else
@@ -575,6 +576,23 @@ pub fn view_take(view: Option<Fft>, ch_on: [bool; 2], record: Option<u32>) -> Op
         None => crate::take::fft_take_size(v.points()),
     };
     Some(FftRequest::new(crate::take::FftTake { size, source }, v.window))
+}
+
+/// The FFT view is on and its source channel is on, but the shown record has no FFT: a running roll
+/// (`setup::fft_allowed`), or `short` of the take's N: a held record whose written samples fell
+/// below what the take reads (take::Plan::fft_skipped_n). The FFT label then says why no spectrum
+/// shows; a view still waiting for its first spectrum, or whose source is off, is not this. Every
+/// `Depth` holds samples enough for a take (`take::fft_take_of`), so `view_take` gives None only
+/// for the view or its source.
+pub fn view_lacks_fft(
+    view: Option<Fft>,
+    setup: &crate::setup::Setup,
+    rec: &crate::record_view::RecordView,
+    short: impl FnOnce(u16) -> bool,
+) -> bool {
+    let ch_on = [setup.ch[0].on, setup.ch[1].on];
+    view_take(view, ch_on, Some(setup.depth.samples()))
+        .is_some_and(|r| !crate::setup::fft_allowed(setup, rec) || short(r.take.size.n()))
 }
 
 /// Power code (1/64 octave, 0 = 0 dBFS; fft_mcu::Spectrum::peak_code) in tenths of a dB: code x 10
@@ -688,25 +706,75 @@ mod tests {
         assert_eq!(view_take(Some(ch2_flat), [true, false], None), None);
     }
 
-    /// A record shorter than the take's N gives no take (menu 4K / 8K are 4000 / 8000 samples),
-    /// a record of N or more, or none yet, gives it.
+    /// Every record length has a take: the view's own N from a record of N samples on, the 8K take
+    /// for a shorter one (menu 4K / 8K are 4000 / 8000 samples, padded to 8192); no record yet =
+    /// the view's N. Fewer than 4000 samples (no record depth) give none.
     #[test]
-    fn view_take_needs_a_record_of_its_n() {
+    fn view_take_of_a_short_record_is_the_8k_take() {
+        use crate::acq::Depth;
+        use crate::take::FftSize;
         let both = [true, true];
-        for (size, want) in [
-            (Size::K8, [false, false, true, true, true]),
-            (Size::K16, [false, false, false, true, true]),
-        ] {
+        for size in [Size::K1, Size::K2, Size::K4, Size::K8, Size::K16] {
             let v = Fft { on: true, size, ..Fft::default() };
-            for (record, want) in [4000, 8000, 8192, 16384, 32768].into_iter().zip(want) {
-                assert_eq!(
-                    view_take(Some(v), both, Some(record)).is_some(),
-                    want,
-                    "{size:?} {record}"
-                );
+            let take = |record| view_take(Some(v), both, record).map(|t| t.take.size);
+            for record in Depth::ALL.map(Depth::samples) {
+                let k16 = size == Size::K16 && record >= 16384;
+                let want = if k16 { FftSize::K16 } else { FftSize::K8 };
+                assert_eq!(take(Some(record)), Some(want), "{size:?} {record}");
             }
-            assert!(view_take(Some(v), both, None).is_some(), "no record yet: as before");
+            assert_eq!(take(Some(3999)), None, "{size:?}: below the shortest depth");
+            assert_eq!(take(None), Some(crate::take::fft_take_size(size.points())));
         }
+    }
+
+    /// The label's reason: a running roll, a held roll record that fell below N; not a complete
+    /// record of any depth (a 4000 / 8000 sample one shows its padded spectrum), a view that waits
+    /// for its spectrum, an off source or an off view.
+    #[test]
+    fn view_lacks_fft_names_the_empty_records() {
+        use crate::acq::Depth;
+        use crate::record_view::RecordView;
+        use crate::setup::Setup;
+        let (run, held) = (RecordView::RUNNING, RecordView::STOPPED);
+        let never = |_: u16| false;
+        let setup = |depth, tb| {
+            let mut s = Setup { depth, tb, ..Setup::default() };
+            s.ch[0].on = true;
+            s.ch[1].on = true;
+            s
+        };
+        for size in [Size::K8, Size::K16] {
+            let v = Some(Fft { on: true, size, ..Fft::default() });
+            for depth in Depth::ALL {
+                let s = setup(depth, Tb::Ms1);
+                assert!(!view_lacks_fft(v, &s, &held, never), "{size:?} {depth:?}");
+                assert!(!view_lacks_fft(v, &s, &run, never), "{size:?} {depth:?} running");
+            }
+        }
+        let v = Some(Fft { on: true, size: Size::K8, ..Fft::default() });
+        // a roll: the running record has none, the held one only when written samples fell short
+        let roll = setup(Depth::S16K, crate::acq::ROLL_FROM_TB);
+        assert!(roll.roll());
+        assert!(view_lacks_fft(v, &roll, &run, never), "running roll");
+        assert!(!view_lacks_fft(v, &roll, &held, never), "held roll, filled");
+        assert!(view_lacks_fft(v, &roll, &held, |n| n == 8192), "held roll below N");
+        // the closure sees the N of the take: a 16K view reads a roll of 8000 samples as 8K
+        assert!(!view_lacks_fft(v, &roll, &held, |n| n != 8192));
+        let k16 = Some(Fft { on: true, size: Size::K16, ..Fft::default() });
+        assert!(view_lacks_fft(k16, &roll, &held, |n| n == 16384));
+        let short_roll = setup(Depth::K8, crate::acq::ROLL_FROM_TB);
+        assert!(view_lacks_fft(k16, &short_roll, &held, |n| n == 8192), "held roll of 8000");
+        assert!(view_lacks_fft(k16, &short_roll, &run, never), "running roll of 8000");
+        // the source off, the view off, no view yet: no reason (Pk -)
+        let mut off = roll;
+        off.ch[0].on = false;
+        assert!(!view_lacks_fft(v, &off, &run, never));
+        assert!(!view_lacks_fft(Some(Fft { on: false, ..Fft::default() }), &roll, &run, never));
+        assert!(!view_lacks_fft(None, &roll, &run, never));
+        let ch2 = Some(Fft { on: true, source: Source::Ch2, ..Fft::default() });
+        assert!(view_lacks_fft(ch2, &off, &run, never), "CH2 view with CH1 off");
+        let math = Some(Fft { on: true, source: Source::Math, ..Fft::default() });
+        assert!(!view_lacks_fft(math, &off, &run, never), "Math needs both channels");
     }
 
     /// Every menu item writes exactly its own field and keeps the rest (the console `FFT` command

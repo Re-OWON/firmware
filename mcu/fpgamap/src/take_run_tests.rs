@@ -2610,8 +2610,22 @@ fn fft_dropped_for_a_held_record_does_not_bind_another_record() {
     // generation 7: 16K dropped (and 8K asked at 1000 samples too), nothing more carried
     assert_eq!(run(&mut sh, &mut job, 7, 1000, FftSize::K16), (true, false));
     assert_eq!(run(&mut sh, &mut job, 7, 1000, FftSize::K16), (false, false));
+    // the label's reason follows the dropped take: the held roll record of generation 7 has no
+    // spectrum of the view's N (K16 or K8: the skipped N is the smaller one asked, 8K here), a
+    // record of another generation is not told
+    let view =
+        scope_core::fft::Fft { on: true, size: scope_core::fft::Size::K16, ..Default::default() };
+    sh.set_fft_view(&view);
+    assert!(sh.fft_lacks_record(&s, &REC), "N 16384 at 1000 samples");
+    let other = RecordView { gen: REC.gen + 1, ..REC };
+    assert!(!sh.fft_lacks_record(&s, &other), "another record");
+    let small = scope_core::fft::Fft { size: scope_core::fft::Size::K1, ..view };
+    sh.set_fft_view(&small);
+    assert!(!sh.fft_lacks_record(&s, &REC), "an N below the skipped one is still tried");
+    sh.set_fft_view(&view);
     // generation 8 with N samples: its spectrum
     assert_eq!(run(&mut sh, &mut job, 8, 16384, FftSize::K16), (true, true));
+    assert!(!sh.fft_lacks_record(&s, &RecordView { gen: 8, ..REC }), "a spectrum shows");
     // generation 9: 16K dropped at 9000 samples; 8K asked at 9000 samples: its spectrum
     assert_eq!(run(&mut sh, &mut job, 9, 9000, FftSize::K16), (true, false));
     assert_eq!(run(&mut sh, &mut job, 9, 9000, FftSize::K8), (true, true));

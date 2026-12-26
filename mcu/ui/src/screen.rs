@@ -210,6 +210,9 @@ pub struct FftShown {
     pub lanes: [Option<Peak>; 2],
     /// `fft_table`; None = the Peaks item is off.
     pub table: Option<LaneTable>,
+    /// The shown record can have no FFT (`scope_core::fft::view_lacks_fft`, computed once per
+    /// picture by the fw): the label says why.
+    pub no_fft: bool,
     /// The width of the drawn peak table, kept over the bands of a frame (`fft_label::draw`); None
     /// = no band has drawn it.
     pub table_width: Cell<Option<i32>>,
@@ -530,6 +533,8 @@ pub struct LabelInputs {
     lanes: [Option<Peak>; 2],
     /// `fft_table`; None = the Peaks item is off.
     table: Option<LaneTable>,
+    /// `FftShown::no_fft`.
+    no_fft: bool,
 }
 
 impl LabelInputs {
@@ -551,6 +556,7 @@ impl LabelInputs {
             peak: fft_label::shown_peak(fft.peak),
             lanes: fft.lanes,
             table: fft.table,
+            no_fft: fft.no_fft,
         })
     }
 
@@ -580,6 +586,7 @@ impl LabelInputs {
 fn fft_label_plain(i: &LabelInputs) -> Option<fft_label::FftLabel> {
     let rate = i.rate_milli_sps();
     let mut l = fft_label::FftLabel::new(&i.view, rate, i.peak)?;
+    l.no_fft = i.no_fft;
     // A CH1+CH2 view reads one peak per shown spectrum (the channels that are on, CH1 first)
     l.set_lanes(&i.view, rate, i.ch_on, i.lanes);
     if i.view.unit == Unit::DbV {

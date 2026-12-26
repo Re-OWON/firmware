@@ -395,23 +395,24 @@ impl Plan {
         self.cfg.measure && self.valid() > 0
     }
 
-    /// The FFT take of this run: the configured one when the valid part holds its N samples. If
-    /// only the last sample of the record is missing (`one_short`), the FFT still takes N: in half
-    /// of the records the last point is then the sample before the first one. The FFT is circular,
-    /// so with Rect these are N samples in a row; Hann and FlatTop weigh the last point with
-    /// about 0.
+    /// The FFT take of this run: the configured one when the valid part holds the samples it reads
+    /// (`FftTake::samples`). If only the last sample of the record is missing (`one_short`), the
+    /// FFT still takes all: in half of the records the last point is then the sample before the
+    /// first one. Hann and FlatTop weigh that point with about 0; with Rect the circular FFT of N
+    /// has N samples in a row, a record padded to N one point out of place.
     fn fft(&self) -> Option<FftTake> {
         self.cfg.fft.filter(|&f| self.one_short() || self.valid() >= f.samples(self.cfg.depth))
     }
 
     /// The N of the configured FFT take when it is dropped: a roll / cut deep record with fewer
-    /// than N valid samples (no FFT result this run).
+    /// valid samples than the take reads (no FFT result this run).
     pub fn fft_skipped_n(&self) -> Option<u16> {
         self.cfg.fft.filter(|_| self.fft().is_none()).map(|f| f.size.n())
     }
 
-    /// First sample of the FFT window: the newest N valid samples of a partly written record (roll:
-    /// the record end; cut deep record: the stop), the first N of a complete one.
+    /// First sample of the FFT window: the newest valid samples of a partly written record, as many
+    /// as the take reads (roll: the record end; cut deep record: the stop), the first ones of a
+    /// complete record.
     fn fft_start(&self, f: FftTake) -> u32 {
         match self.valid {
             Some(s) if !self.one_short() => s.hi - f.samples(self.cfg.depth),

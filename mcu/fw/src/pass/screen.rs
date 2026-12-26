@@ -12,7 +12,7 @@ mod cold;
 pub(crate) use cold::show_busy_page;
 
 mod hot;
-pub(crate) use hot::{draw_screen, held_refresh, sweep_track};
+pub(crate) use hot::{draw_screen, fft_lacks_record, held_refresh, sweep_track};
 
 /// Band render + upload time per pass. Predictive (ui::Sweep::step): a further band
 /// starts only if the pass time so far plus that band's own estimate (its last measured time; a
@@ -124,6 +124,7 @@ macro_rules! screen_view {
                     peak: $acq.take_run.fft_peak(),
                     lanes: $acq.take_run.fft_lane_peaks(),
                     table: ui::screen::fft_table(shown, fft_cfg, $acq.take_run.fft_traces()),
+                    no_fft: $crate::pass::screen::fft_lacks_record(&$acq, shown),
                     table_width: core::cell::Cell::new(None),
                 },
                 refs: *$files.ref_io.shown(),
