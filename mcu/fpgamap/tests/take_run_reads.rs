@@ -11,6 +11,7 @@ use scope_core::record_view::RecordView;
 use scope_core::setup::Setup;
 use scope_core::spans::EMPTY;
 use scope_core::take::{DecodeTake, FftSize, FftSource, FftTake, Lane};
+use scope_core::timebase::Tb;
 
 const REC: RecordView = RecordView { stopped: true, gen: 7, gain: [1024; 2], split: 0 };
 
@@ -81,7 +82,7 @@ fn run_with<R>(
 /// A setup with the channels `on` whose record is neither a roll nor deep: the first timebase with a record of the
 /// format DUAL or SINGLE and no peak detection.
 fn setup(depth: Depth, on: [bool; 2], single: bool) -> Setup {
-    let at = |tb: u8| {
+    let at = |tb: Tb| {
         let mut s = Setup {
             depth,
             tb,
@@ -91,7 +92,8 @@ fn setup(depth: Depth, on: [bool; 2], single: bool) -> Setup {
         (s.ch[0].on, s.ch[1].on) = (on[0], on[1]);
         s
     };
-    (0..TIMEBASES as u8)
+    Tb::ALL
+        .into_iter()
         .map(at)
         .find(|s| {
             s.acq().derive().regs.single() == single

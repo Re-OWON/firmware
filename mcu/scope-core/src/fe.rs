@@ -576,7 +576,8 @@ impl Fe {
     }
 
     /// Clean FE_CHn word (FrontEnd); bandwidth limit = the caller's setting.
-    pub fn front_end_word(&self, c: usize, bw_limit: bool) -> FrontEnd {
+    pub fn front_end_word(&self, ch: ChannelId, bw_limit: bool) -> FrontEnd {
+        let c = ch.index();
         FrontEnd {
             coupling: self.coupling_code[c],
             atten: self.atten[c] == 1,

@@ -551,7 +551,7 @@ fn a_user_setting_restarts_the_hold() {
     let mut h = Hold::new();
     assert!(h.adopt(&s), "the first setup");
     assert!(!h.adopt(&s));
-    for changed in [Setup { tb: s.tb + 1, ..s }, Setup { h_pos_ps: 1, ..s }] {
+    for changed in [Setup { tb: s.tb.slower(1), ..s }, Setup { h_pos_ps: 1, ..s }] {
         assert!(h.adopt(&changed) && !h.adopt(&changed), "{changed:?}");
     }
 }

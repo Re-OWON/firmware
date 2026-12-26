@@ -6,6 +6,7 @@ use fpga_model::{Fmt, Record};
 use fpgamap::regs::addr::CMD_RELEASE;
 use fpgamap::regs::status::{DONE_ANY, STOPPED};
 use scope_core::acq::{AcqMode, Depth};
+use scope_core::timebase::Tb;
 
 const HELD: RecordView = RecordView { stopped: true, gen: 0, gain: [1024; 2], split: 0 };
 
@@ -30,7 +31,7 @@ fn ramp(n: usize, seed: usize) -> Vec<i8> {
 struct HeldSpec {
     what: &'static str,
     depth: Depth,
-    tb: u8,
+    tb: Tb,
     on: [bool; 2],
     mode: AcqMode,
     ch: usize,
@@ -42,7 +43,7 @@ impl HeldSpec {
     fn new(
         what: &'static str,
         depth: Depth,
-        tb: u8,
+        tb: Tb,
         on: [bool; 2],
         mode: AcqMode,
         ch: usize,

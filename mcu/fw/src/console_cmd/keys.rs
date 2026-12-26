@@ -12,6 +12,7 @@ use crate::{Hw, acquire};
 use console::reply::keys as reply;
 use console::{KeyCmd, Line};
 use scope_core::channel::ChannelId;
+use scope_core::timebase::Tb;
 use ui::screen::{FftShown, LabelInputs, fft_label_of};
 
 /// Console lines of keys and acquisition control: KEY, KEY HOLD, ACQ, measurements, FFT, setup query.
@@ -81,7 +82,7 @@ fn acquire_reply(
     acq: &mut AcqState,
     ui: &mut UiState,
     files: &FileState,
-    tb: Option<u8>,
+    tb: Option<Tb>,
 ) {
     let mut setup = *acq.app.user();
     if let Some(tb) = tb {

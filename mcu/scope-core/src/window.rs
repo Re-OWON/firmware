@@ -6,7 +6,7 @@
 //! The trigger sample is the first sample of column 150. The horizontal position moves the window
 //! inside the record first, then the trigger inside the record (`Window::split_for`).
 
-use crate::acq::{Acq, AcqDerived, tb_ns};
+use crate::acq::{Acq, AcqDerived};
 use crate::num::div_round_u;
 
 /// Trace columns on screen.
@@ -90,7 +90,7 @@ impl Centred {
 
 /// Time across the screen (`DIVS` divisions) in ps.
 fn screen_ps(acq: &Acq) -> u64 {
-    u64::from(DIVS) * 1_000 * tb_ns(acq.tb_index())
+    u64::from(DIVS) * 1_000 * acq.tb.ns()
 }
 
 /// The screen holds at least 2 samples per column when they are `sample_ps` apart
@@ -546,8 +546,9 @@ pub fn take_pops(win: &Window) -> u16 {
 mod tests {
     use super::*;
     use crate::acq::AcqMode;
+    use crate::timebase::Tb;
 
-    use crate::acq::{Depth, TIMEBASES};
+    use crate::acq::Depth;
 
     /// `written_until`, cut to the record.
     fn samples_until(acq: &Acq, take_len: u16, after: u16) -> Samples {
@@ -556,7 +557,7 @@ mod tests {
     }
 
     fn all_acq() -> impl Iterator<Item = Acq> {
-        (0..TIMEBASES as u8).flat_map(|tb| {
+        Tb::ALL.into_iter().flat_map(|tb| {
             Depth::ALL.into_iter().flat_map(move |depth| {
                 [[true, true], [true, false], [false, true]].into_iter().map(move |ch_on| Acq {
                     tb,
@@ -572,7 +573,7 @@ mod tests {
     }
 
     fn screen_samples(a: &Acq) -> f64 {
-        f64::from(DIVS) * a.derive().rate_milli_sps() as f64 * tb_ns(a.tb_index()) as f64 / 1e12
+        f64::from(DIVS) * a.derive().rate_milli_sps() as f64 * a.tb.ns() as f64 / 1e12
     }
 
     /// The window spans S samples within half a point, fits the FIFO and the record, mode follows F.
@@ -684,7 +685,7 @@ mod tests {
     #[test]
     fn a_record_without_a_trigger_ends_at_the_end_of_the_record() {
         let a = Acq {
-            tb: 20,
+            tb: Tb::Ms20,
             depth: Depth::K32,
             ch_on: [true, true],
             mode: AcqMode::Sample,
@@ -838,7 +839,7 @@ mod tests {
         // frozen: 200 us/div, K4, both channels = 250 samples/div (1.25 MSa/s), zip 10, trigger sample 2000:
         // -2.00 / +2.00 div (window start 1000 / 0)
         let k4 = Acq {
-            tb: 14,
+            tb: Tb::Us200,
             depth: Depth::K4,
             ch_on: [true, true],
             mode: AcqMode::Sample,
@@ -858,7 +859,7 @@ mod tests {
     #[test]
     fn whole_ratio_windows() {
         let a = Acq {
-            tb: 20,
+            tb: Tb::Ms20,
             depth: Depth::K4,
             ch_on: [true, true],
             mode: AcqMode::Sample,
@@ -868,7 +869,7 @@ mod tests {
         };
         assert_eq!(Window::of(&a), Window::new(Mode::Zip(10), a.derive().trig_sample - 1500, 600));
         let a = Acq {
-            tb: 0,
+            tb: Tb::Ns5,
             depth: Depth::K4,
             ch_on: [true, false],
             mode: AcqMode::Sample,
@@ -969,7 +970,7 @@ mod tests {
         }
         // 500 us/div 4K: 500 kSa/s (S = 3000, centred start 499): 40 us = 20 samples.
         let a = Acq {
-            tb: 15,
+            tb: Tb::Us500,
             depth: Depth::K4,
             ch_on: [true; 2],
             mode: AcqMode::Sample,
@@ -985,7 +986,7 @@ mod tests {
     fn peak_windows_of_a_split_record_start_on_a_pair() {
         let mut split_seen = 0;
         for depth in [Depth::K4, Depth::K8, Depth::K32] {
-            for tb in [12u8, 15, 22] {
+            for tb in [Tb::Us50, Tb::Us500, Tb::Ms100] {
                 let a0 = Acq {
                     tb,
                     depth,
@@ -1022,7 +1023,7 @@ mod tests {
     fn peak_windows_start_on_a_pair() {
         let mut seen_odd = 0;
         for depth in [Depth::K4, Depth::K8, Depth::K32] {
-            for tb in [12u8, 15, 22] {
+            for tb in [Tb::Us50, Tb::Us500, Tb::Ms100] {
                 let a = Acq {
                     tb,
                     depth,
@@ -1077,7 +1078,7 @@ mod tests {
     /// The roll window is never INTERP (the CSV and the read-out keep raw samples), at every depth / channel set.
     #[test]
     fn roll_window_is_never_interp() {
-        for tb in crate::acq::ROLL_FROM_TB..crate::acq::TIMEBASES as u8 {
+        for tb in Tb::ALL.into_iter().skip(crate::acq::ROLL_FROM_TB.index()) {
             for depth in Depth::ALL {
                 for ch_on in [[true, false], [false, true], [true, true]] {
                     let a = Acq {
@@ -1106,7 +1107,7 @@ mod tests {
     #[test]
     fn cut_mask_keeps_only_written_points() {
         let k32 = Acq {
-            tb: 10,
+            tb: Tb::Us10,
             depth: Depth::K32,
             ch_on: [true, true],
             mode: AcqMode::Sample,
@@ -1115,7 +1116,7 @@ mod tests {
             lp: 0,
         };
         let k32p = Acq {
-            tb: 16,
+            tb: Tb::Ms1,
             depth: Depth::K32,
             ch_on: [true, true],
             mode: AcqMode::Peak,
@@ -1124,7 +1125,7 @@ mod tests {
             lp: 0,
         };
         let k64 = Acq {
-            tb: 10,
+            tb: Tb::Us10,
             depth: Depth::K64,
             ch_on: [true, false],
             mode: AcqMode::Sample,
@@ -1188,7 +1189,8 @@ mod tests {
     /// The records that fit one slot, never deep: S16K DUAL, S16K SINGLE, S16K PEAK, K32 SINGLE.
     fn slot_fit_acqs() -> [Acq; 4] {
         let single = |depth| {
-            (0..crate::acq::TIMEBASES as u8)
+            Tb::ALL
+                .into_iter()
                 .map(|tb| Acq {
                     tb,
                     depth,
@@ -1202,7 +1204,7 @@ mod tests {
                 .unwrap()
         };
         let s16p = Acq {
-            tb: 16,
+            tb: Tb::Ms1,
             depth: Depth::S16K,
             ch_on: [true, true],
             mode: AcqMode::Peak,
@@ -1213,7 +1215,7 @@ mod tests {
         assert!(s16p.derive().peak_active(), "{s16p:?}");
         [
             Acq {
-                tb: 10,
+                tb: Tb::Us10,
                 depth: Depth::S16K,
                 ch_on: [true, true],
                 mode: AcqMode::Sample,
@@ -1231,7 +1233,7 @@ mod tests {
     #[test]
     fn cut_mask_of_a_slot_record_is_empty() {
         let k4 = Acq {
-            tb: 10,
+            tb: Tb::Us10,
             depth: Depth::K4,
             ch_on: [true, true],
             mode: AcqMode::Sample,
@@ -1328,7 +1330,7 @@ mod tests {
     #[test]
     fn screen_cut_leaves_out_every_masked_point() {
         let k32 = Acq {
-            tb: 10,
+            tb: Tb::Us10,
             depth: Depth::K32,
             ch_on: [true, true],
             mode: AcqMode::Sample,
@@ -1378,7 +1380,7 @@ mod tests {
     #[test]
     fn roll_miss_zip_leaves_out_whole_pairs() {
         let (mut seen, mut one_half_stale) = (0, 0);
-        for tb in crate::acq::ROLL_FROM_TB..crate::acq::TIMEBASES as u8 {
+        for tb in Tb::ALL.into_iter().skip(crate::acq::ROLL_FROM_TB.index()) {
             for (depth, ch_on, mode) in Depth::ALL.into_iter().flat_map(|d| {
                 [
                     (d, [true, true], AcqMode::Sample),

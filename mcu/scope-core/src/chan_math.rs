@@ -616,6 +616,7 @@ pub fn span_code(m: i16) -> i8 {
 mod tests {
     use super::*;
     use crate::fe::{RANGE_MAX, RANGE_MIN, VDIV_UV};
+    use crate::timebase::Tb;
 
     /// The oracle of the PEAK kernels: the outer bounds (lo, hi) of one PEAK pair of A and the same pair of B (either
     /// extreme order).
@@ -1276,10 +1277,10 @@ mod tests {
     /// and the 200 us/div 4K read (pops per lane and frame) are printed (`--nocapture`).
     #[test]
     fn lpf_display_reads_fit_the_window_length() {
-        use crate::acq::{Acq, AcqMode, Depth, TIMEBASES, tb_ns};
+        use crate::acq::{Acq, AcqMode, Depth};
         use crate::window::{Mode, Window, take_window};
-        let mut most = (0u16, 0u8, Depth::K4);
-        for tb in 0..TIMEBASES as u8 {
+        let mut most = (0u16, Tb::Ns5, Depth::K4);
+        for tb in Tb::ALL {
             for depth in Depth::ALL {
                 for mode in [AcqMode::Sample, AcqMode::Peak] {
                     for ch_on in [[true, true], [true, false]] {
@@ -1325,7 +1326,7 @@ mod tests {
                         if read.win_len > most.0 {
                             most = (read.win_len, tb, depth);
                         }
-                        if tb_ns(tb as usize) == 200_000
+                        if tb == Tb::Us200
                             && depth == Depth::K4
                             && mode == AcqMode::Sample
                             && ch_on == [true, true]
@@ -1340,10 +1341,10 @@ mod tests {
             }
         }
         std::println!(
-            "largest read: {} pops per lane (tb {} = {} ns/div, {:?})",
+            "largest read: {} pops per lane (tb {:?} = {} ns/div, {:?})",
             most.0,
             most.1,
-            tb_ns(most.1 as usize),
+            most.1.ns(),
             most.2
         );
     }

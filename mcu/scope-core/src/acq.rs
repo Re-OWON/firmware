@@ -6,24 +6,9 @@
 //! The trigger thresholds are the level and, `TRIG_HYST` before it, the re-arm level. They saturate
 //! to the signed 8-bit range of the ADC: a wrapped one would trigger at the wrong level.
 use crate::decode::menu::PackedOptions;
+use crate::timebase::{TIMEBASES, Tb};
 
-/// Number of timebase steps.
-pub const TIMEBASES: usize = 35;
-
-/// s/div labels as the screen and the SCPI header show them, one per timebase index.
-pub const TB_LABEL: [&str; TIMEBASES] = [
-    "5.0ns", "10ns", "20ns", "50ns", "100ns", "200ns", "500ns", "1.0us", "2.0us", "5.0us", "10us",
-    "20us", "50us", "100us", "200us", "500us", "1.0ms", "2.0ms", "5.0ms", "10ms", "20ms", "50ms",
-    "100ms", "200ms", "500ms", "1.0s", "2.0s", "5.0s", "10s", "20s", "50s", "100s", "200s", "500s",
-    "1000s",
-];
-
-/// Time per division of timebase `tb` in ns (1-2-5 sequence from 5 ns: 5, 10, 20, 50, ...).
-pub const fn tb_ns(tb: usize) -> u64 {
-    one_two_five(tb + 2, 1)
-}
-
-/// `unit` x the 1-2-5 sequence at index `i`: 1, 2, 5, 10, 20, 50, 100, ... (`tb_ns`, `trig_time_ns`).
+/// `unit` x the 1-2-5 sequence at index `i`: 1, 2, 5, 10, 20, 50, 100, ... (`Tb::ns`, `trig_time_ns`).
 pub const fn one_two_five(i: usize, unit: u64) -> u64 {
     let mut v = [1u64, 2, 5][i % 3] * unit;
     let mut e = i / 3;
@@ -177,14 +162,14 @@ impl Depth {
 /// when nothing fits. Usable: `RATE_DIV` is not 0, and index 2 (interleave, 250 MSa/s) only with
 /// one channel on. For 4000 samples it gives the K4 rows of the tables (test). The K8 rows differ:
 /// at 7 timebases they put 6000 samples on the screen where this rule gives 7500.
-pub const fn fit_rate_index(depth: u32, tb: usize, one_ch: bool) -> u8 {
+pub const fn fit_rate_index(depth: u32, tb: Tb, one_ch: bool) -> u8 {
     let mut i = RATE_INTERLEAVE as usize;
     while i < RATE_DIV.len() {
         let div = RATE_DIV[i] as u64;
         if div != 0 && (one_ch || i != RATE_INTERLEAVE as usize) {
             let per_clk = if i == RATE_INTERLEAVE as usize { 2 } else { 1 };
-            // samples on screen = 12 div x tb_ns x 0.125 GSa/s x per_clk / div <= depth
-            if crate::window::DIVS as u64 * tb_ns(tb) * 125 * per_clk <= depth as u64 * div * 1000 {
+            // samples on screen = 12 div x tb.ns() x 0.125 GSa/s x per_clk / div <= depth
+            if crate::window::DIVS as u64 * tb.ns() * 125 * per_clk <= depth as u64 * div * 1000 {
                 return i as u8;
             }
         }
@@ -196,8 +181,7 @@ pub const fn fit_rate_index(depth: u32, tb: usize, one_ch: bool) -> u8 {
 /// Acquisition settings as the user sets them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Acq {
-    /// Timebase index 0..TIMEBASES-1 (clamped).
-    pub tb: u8,
+    pub tb: Tb,
     pub depth: Depth,
     /// [CH1, CH2] on.
     pub ch_on: [bool; 2],
@@ -342,12 +326,12 @@ pub const fn seg_log2_of(regs: &AcqRegs, choice: u8) -> u8 {
 /// Bytes of one ring of a record without segments (`ring_log2` 1: two rings); a deep record has the whole store.
 pub const SLOT_BYTES: u32 = 32768;
 
-/// First roll (scan) timebase: 50 ms/div (tb 21; 12 divisions = 0.6 s per screen). Roll where one
+/// First roll (scan) timebase: 50 ms/div (12 divisions = 0.6 s per screen). Roll where one
 /// screen takes >= 0.5 s to fill (20 ms/div = 0.24 s stays triggered), AUTO only because our
 /// recorder never arms in scan.
 /// HYPOTHESIS: 0.5 s per screen is where a user expects the roll display; a unit row at 20 and 50
 /// ms/div that a user judges differently shows it wrong.
-pub const ROLL_FROM_TB: u8 = 21;
+pub const ROLL_FROM_TB: Tb = Tb::Ms50;
 
 /// Fixed part of a take's READY deadline: the take / re-window, the status poll cadence and the recorder's AUTO
 /// trigger timeout margin (`Acq::ready_deadline_ms`).
@@ -365,7 +349,7 @@ impl Acq {
 
     /// Roll (scan) mode: AUTO sweep, XY off, timebase >= ROLL_FROM_TB. Normal / Single stay triggered at every timebase.
     pub fn roll(&self, sweep: Sweep, xy: bool) -> bool {
-        sweep == Sweep::Auto && !xy && self.tb_index() >= ROLL_FROM_TB as usize
+        sweep == Sweep::Auto && !xy && self.tb >= ROLL_FROM_TB
     }
 
     /// Samples per lane a roll record holds so far (`take_len` = TAKE_LEN, register 0x5A, from take ready): the LAST
@@ -404,10 +388,6 @@ impl Acq {
         u64::from(READY_BASE_MS) + self.fill_ms() > u64::from(READY_MAX_MS)
     }
 
-    pub fn tb_index(&self) -> usize {
-        (self.tb as usize).min(TIMEBASES - 1)
-    }
-
     /// Rate index: K4 to S16K from the table row of the channels on (both, or one and none), K32
     /// and K64 by `fit_rate_index`.
     fn rate_index_of(&self) -> u8 {
@@ -415,12 +395,12 @@ impl Acq {
         let d = match self.depth {
             Depth::K4 => 0,
             Depth::K8 | Depth::S8K | Depth::S16K => 1,
-            Depth::K32 => return fit_rate_index(Depth::K32.samples(), self.tb_index(), !two_ch),
+            Depth::K32 => return fit_rate_index(Depth::K32.samples(), self.tb, !two_ch),
             // one-channel depth (keep it so): the one-channel rule at every channel count
-            Depth::K64 => return fit_rate_index(Depth::K64.samples(), self.tb_index(), true),
+            Depth::K64 => return fit_rate_index(Depth::K64.samples(), self.tb, true),
         };
         let rows = if two_ch { &ROW_TWO_CH } else { &ROW_ONE_CH };
-        rows[d][self.tb_index()]
+        rows[d][self.tb.index()]
     }
 
     /// The PEAK conditions past the setting (`AcqDerived::peak_active`) at the rate index `i` (=
@@ -725,6 +705,7 @@ impl Sweep {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::timebase::Tb;
 
     /// The READY deadline = base + one record time, capped. AUTO non-roll (up to 20 ms/div) stays within
     /// a record of at most 0.4 s; the slow Normal / Single timebases get their record time (up to the cap); never above the cap
@@ -733,9 +714,9 @@ mod tests {
     /// times (20 ns, 50, 100, 200 ... 20 s), equal to the two loops it replaced.
     #[test]
     fn one_two_five_generates_both_tables() {
-        for tb in 0..TIMEBASES {
-            let old = [5u64, 10, 20][tb % 3] * 10u64.pow((tb / 3) as u32);
-            assert_eq!(tb_ns(tb), old, "tb {tb}");
+        for (n, tb) in Tb::ALL.into_iter().enumerate() {
+            let old = [5u64, 10, 20][n % 3] * 10u64.pow((n / 3) as u32);
+            assert_eq!(tb.ns(), old, "tb {tb:?}");
         }
         for i in 0..TRIG_TIMES {
             let n = i + 1;
@@ -743,7 +724,7 @@ mod tests {
             assert_eq!(trig_time_ns(i), old, "i {i}");
         }
         assert_eq!(
-            (tb_ns(0), tb_ns(3), trig_time_ns(0), trig_time_ns(27), one_two_five(0, 7)),
+            (Tb::Ns5.ns(), Tb::Ns50.ns(), trig_time_ns(0), trig_time_ns(27), one_two_five(0, 7)),
             (5, 50, 20, 20_000_000_000, 7)
         );
     }
@@ -815,11 +796,11 @@ mod tests {
                 (u64::from(READY_BASE_MS) + a.record_ms()).min(u64::from(READY_MAX_MS)),
                 "{a:?}"
             );
-            if a.tb_index() < ROLL_FROM_TB as usize {
+            if a.tb < ROLL_FROM_TB {
                 slowest_below_roll = slowest_below_roll.max(a.record_ms());
                 // S16K: the take-run FFT depth on K8's rate row = two screens (16384 samples, ~0.66
                 // s at 20 ms/div)
-                if a.tb_index() <= 20 && a.depth != Depth::S16K {
+                if a.tb <= Tb::Ms20 && a.depth != Depth::S16K {
                     assert!(a.record_ms() <= 400, "{a:?} {}", a.record_ms());
                 }
             }
@@ -829,7 +810,7 @@ mod tests {
             "a slow non-roll timebase waits longer than the base: {slowest_below_roll}"
         );
         let slow = Acq {
-            tb: TIMEBASES as u8 - 1,
+            tb: Tb::SLOWEST,
             depth: Depth::K64,
             ch_on: [true, false],
             mode: AcqMode::Sample,
@@ -839,7 +820,7 @@ mod tests {
         };
         assert_eq!(slow.ready_deadline_ms(), READY_MAX_MS);
         // The expected values as numbers, not the formula again: K4, tb index 20, one channel.
-        let k4 = Acq { tb: 20, depth: Depth::K4, ch_on: [true, false], ..slow };
+        let k4 = Acq { tb: Tb::Ms20, depth: Depth::K4, ch_on: [true, false], ..slow };
         assert_eq!((k4.record_ms(), k4.ready_deadline_ms()), (320, 3320));
         // No record is longer than 32 768 s: below the 2^64 / 256 ps = 72 057 s that
         // measure::period_ps and the widths hold, so no period of one record reads '-' by overflow.
@@ -900,7 +881,7 @@ mod tests {
     }
 
     fn all_acq() -> impl Iterator<Item = Acq> {
-        (0..TIMEBASES as u8).flat_map(|tb| {
+        Tb::ALL.into_iter().flat_map(|tb| {
             Depth::ALL.into_iter().flat_map(move |depth| {
                 [[true, false], [false, true], [true, true], [false, false]].into_iter().map(
                     move |ch_on| Acq {
@@ -919,16 +900,16 @@ mod tests {
 
     #[test]
     fn roll_from_50ms_div_auto_only() {
-        assert_eq!(tb_ns(ROLL_FROM_TB as usize), 50_000_000);
+        assert_eq!(ROLL_FROM_TB.ns(), 50_000_000);
         for a in all_acq() {
-            let at_or_above = a.tb_index() >= ROLL_FROM_TB as usize;
+            let at_or_above = a.tb >= ROLL_FROM_TB;
             assert_eq!(a.roll(Sweep::Auto, false), at_or_above, "{a:?}");
             for sweep in [Sweep::Normal, Sweep::Single] {
                 assert!(!a.roll(sweep, false), "{a:?} {sweep:?}");
             }
             assert!(!a.roll(Sweep::Auto, true), "{a:?} xy");
         }
-        let at = |tb: u8| Acq {
+        let at = |tb: Tb| Acq {
             tb,
             depth: Depth::K4,
             ch_on: [true, false],
@@ -937,14 +918,15 @@ mod tests {
             seg_choice: 0,
             lp: 0,
         };
-        assert!(!at(20).roll(Sweep::Auto, false), "20 ms/div triggered");
-        assert!(at(21).roll(Sweep::Auto, false), "50 ms/div roll");
-        assert!(at(TIMEBASES as u8 - 1).roll(Sweep::Auto, false), "1000 s/div roll");
+        assert!(!at(Tb::Ms20).roll(Sweep::Auto, false), "20 ms/div triggered");
+        assert!(at(Tb::Ms50).roll(Sweep::Auto, false), "50 ms/div roll");
+        assert!(at(Tb::SLOWEST).roll(Sweep::Auto, false), "1000 s/div roll");
     }
 
     #[test]
     fn labels_match_tb_ns() {
-        for (tb, l) in TB_LABEL.iter().enumerate() {
+        for tb in Tb::ALL {
+            let l = tb.label();
             let (num, unit) = l.split_at(l.find(|c: char| c.is_ascii_alphabetic()).unwrap());
             let scale = match unit {
                 "ns" => 1.0,
@@ -955,12 +937,12 @@ mod tests {
             };
             assert_eq!(
                 (num.parse::<f64>().unwrap() * scale).round() as u64,
-                tb_ns(tb),
-                "tb {tb} {l}"
+                tb.ns(),
+                "tb {tb:?} {l}"
             );
         }
-        assert_eq!(tb_ns(0), 5);
-        assert_eq!(tb_ns(TIMEBASES - 1), 1_000_000_000_000);
+        assert_eq!(Tb::Ns5.ns(), 5);
+        assert_eq!(Tb::S1000.ns(), 1_000_000_000_000);
     }
 
     /// Nominal sample rate of rate index `i` (3..=39) in MSa/s: 125, 100, 62.5 (the step standing in for 50), then four
@@ -978,7 +960,7 @@ mod tests {
     fn an_odd_split_keeps_the_trigger_on_the_first_sample_of_its_element() {
         // CH1 alone at the fastest time base: SINGLE, two samples per element
         let even = Acq {
-            tb: 0,
+            tb: Tb::Ns5,
             depth: Depth::K4,
             ch_on: [true, false],
             mode: AcqMode::Sample,
@@ -1033,14 +1015,21 @@ mod tests {
     /// 30000 samples on the screen (12 divisions) at every timebase and channel count.
     #[test]
     fn fit_rate_index_matches_k4_rows_and_bounds_k32() {
-        for tb in 0..TIMEBASES {
-            assert_eq!(fit_rate_index(4000, tb, false), ROW_TWO_CH[0][tb], "two ch tb {tb}");
-            assert_eq!(fit_rate_index(4000, tb, true), ROW_ONE_CH[0][tb], "one ch tb {tb}");
+        for tb in Tb::ALL {
+            assert_eq!(
+                fit_rate_index(4000, tb, false),
+                ROW_TWO_CH[0][tb.index()],
+                "two ch tb {tb:?}"
+            );
+            assert_eq!(
+                fit_rate_index(4000, tb, true),
+                ROW_ONE_CH[0][tb.index()],
+                "one ch tb {tb:?}"
+            );
         }
         for a in all_acq().filter(|a| a.depth == Depth::K32) {
-            let on_screen =
-                12 * u128::from(tb_ns(a.tb_index())) * u128::from(a.derive().rate_milli_sps())
-                    / 1_000_000_000_000;
+            let on_screen = 12 * u128::from(a.tb.ns()) * u128::from(a.derive().rate_milli_sps())
+                / 1_000_000_000_000;
             assert!(on_screen <= 30_000, "{a:?}: {on_screen}");
             assert!(
                 a.derive().rate_index != RATE_INTERLEAVE || !(a.ch_on[0] && a.ch_on[1]),
@@ -1049,7 +1038,7 @@ mod tests {
         }
         // 1 ms/div two channels: 2.5 MSa/s (K4: 250 kSa/s), 30000 on screen
         let k32 = Acq {
-            tb: 16,
+            tb: Tb::Ms1,
             depth: Depth::K32,
             ch_on: [true, true],
             mode: AcqMode::Sample,
@@ -1065,7 +1054,7 @@ mod tests {
     #[test]
     fn k32_regs_centred() {
         let r = Acq {
-            tb: 16,
+            tb: Tb::Ms1,
             depth: Depth::K32,
             ch_on: [true, true],
             mode: AcqMode::Sample,
@@ -1085,13 +1074,13 @@ mod tests {
         // the menu depths (the take-run depths are K8's rates over a longer record: 13.1 / 26.2 div
         // by design)
         for a in all_acq().filter(|a| matches!(a.depth, Depth::K4 | Depth::K8)) {
-            if a.tb > 0 {
-                let prev = Acq { tb: a.tb - 1, ..a };
+            if a.tb > Tb::FASTEST {
+                let prev = Acq { tb: a.tb.faster(), ..a };
                 assert!(a.derive().rate_milli_sps() <= prev.derive().rate_milli_sps(), "{a:?}");
             }
             let max_rate = if a.ch_on[0] && a.ch_on[1] { 125_000_000_000 } else { 250_000_000_000 };
             // samples/div = spd / 1e12 exactly; span = depth / samples per div
-            let spd = u128::from(a.derive().rate_milli_sps()) * u128::from(tb_ns(a.tb_index()));
+            let spd = u128::from(a.derive().rate_milli_sps()) * u128::from(a.tb.ns());
             let depth = u128::from(a.depth.samples()) * 1_000_000_000_000;
             assert!(spd * 128 <= depth * 10, "{a:?}: span < 12.8 div");
             if a.derive().rate_milli_sps() < max_rate {
@@ -1107,11 +1096,11 @@ mod tests {
         for a in all_acq()
             .filter(|a| matches!(a.depth, Depth::S8K | Depth::S16K | Depth::K32 | Depth::K64))
         {
-            if a.tb > 0 {
-                let prev = Acq { tb: a.tb - 1, ..a };
+            if a.tb > Tb::FASTEST {
+                let prev = Acq { tb: a.tb.faster(), ..a };
                 assert!(a.derive().rate_milli_sps() <= prev.derive().rate_milli_sps(), "{a:?}");
             }
-            let spd = u128::from(a.derive().rate_milli_sps()) * u128::from(tb_ns(a.tb_index()));
+            let spd = u128::from(a.derive().rate_milli_sps()) * u128::from(a.tb.ns());
             let depth = u128::from(a.depth.samples()) * 1_000_000_000_000;
             assert!(spd * 12 <= depth, "{a:?}: 12 div do not fit in the record");
         }
@@ -1125,7 +1114,7 @@ mod tests {
         for depth in Depth::ALL {
             for ch_on in [[true, true], [true, false], [false, true], [false, false]] {
                 let mut active = Vec::new();
-                for tb in 0..TIMEBASES as u8 {
+                for tb in Tb::ALL {
                     let a = Acq {
                         tb,
                         depth,
@@ -1165,13 +1154,10 @@ mod tests {
                     (Some(&lo), Some(&hi)) => {
                         assert_eq!(
                             active.len(),
-                            (hi - lo + 1) as usize,
+                            hi.index() - lo.index() + 1,
                             "{depth:?} {ch_on:?}: one contiguous range"
                         );
-                        format!(
-                            "tb {lo}..={hi} ({} .. {})",
-                            TB_LABEL[lo as usize], TB_LABEL[hi as usize]
-                        )
+                        format!("tb {lo:?}..={hi:?} ({} .. {})", lo.label(), hi.label())
                     }
                     _ => "none".into(),
                 };
@@ -1183,7 +1169,7 @@ mod tests {
     #[test]
     fn regs_examples() {
         let fast = Acq {
-            tb: 0,
+            tb: Tb::Ns5,
             depth: Depth::K4,
             ch_on: [true, false],
             mode: AcqMode::Sample,
@@ -1208,7 +1194,7 @@ mod tests {
             }
         );
         let both = Acq {
-            tb: 0,
+            tb: Tb::Ns5,
             depth: Depth::K8,
             ch_on: [true, true],
             mode: AcqMode::Sample,
@@ -1223,7 +1209,7 @@ mod tests {
             (3, 1, false, 4000, 3999)
         );
         let slow = Acq {
-            tb: 34,
+            tb: Tb::S1000,
             depth: Depth::K8,
             ch_on: [true, true],
             mode: AcqMode::Sample,
@@ -1240,7 +1226,7 @@ mod tests {
             (38, 250_000_000, 500)
         );
         let ch2 = Acq {
-            tb: 3,
+            tb: Tb::Ns50,
             depth: Depth::K4,
             ch_on: [false, true],
             mode: AcqMode::Sample,
@@ -1251,7 +1237,6 @@ mod tests {
         .derive()
         .regs;
         assert_eq!((ch2.ch_enable, ch2.interleave), (2, true));
-        assert_eq!(Acq { tb: 200, ..slow }.tb_index(), TIMEBASES - 1);
     }
 
     #[test]

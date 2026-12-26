@@ -14,6 +14,7 @@ use fpgamap::image::Target;
 use scope_core::channel::ChannelId;
 #[cfg(feature = "debug-cmds")]
 use scope_core::take_loop_args::TakeLoop;
+use scope_core::timebase::Tb;
 
 /// How a row takes a line.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -249,7 +250,7 @@ grammar! {
         },
         ACQ: exact(b"ACQ") => Action::Keys(KeyCmd::Acquire(None)),
         ACQ_N: number_u8(b"ACQ ", 0, 34, b"ERR timebase 0..34") =>
-            Action::Keys(KeyCmd::Acquire(Some(n as u8))),
+            Action::Keys(KeyCmd::Acquire(Some(Tb::from_index(n as usize)?))),
         MEAS: rest(b"MEAS? ", b"ERR channel 1..2") => Action::Keys(KeyCmd::Measure(channel(arg)?)),
         FFT_Q: exact(b"FFT?") => Action::Keys(KeyCmd::FftQuery),
         FFT_0: exact(b"FFT 0") => Action::Keys(KeyCmd::Fft(false)),

@@ -2,6 +2,7 @@
 //! bus accesses, the same run and the same kept results as the log below.
 
 use super::*;
+use scope_core::timebase::Tb;
 
 impl Log {
     /// One start on a fresh model bus. The text: the result, the bus accesses in their order, what
@@ -221,7 +222,8 @@ fn other_starts(s: &Setup) -> String {
     log.start(held(s, LOOP_GEN), RunReads::default(), 200);
     assert!(log.sh.seen(LOOP_GEN).is_none());
     text += &log.text;
-    let roll = (0..scope_core::acq::TIMEBASES as u8)
+    let roll = Tb::ALL
+        .into_iter()
         .map(|tb| Setup { tb, ..*s })
         .find(|s| s.roll())
         .expect("a roll timebase");

@@ -6,6 +6,7 @@ use crate::channel::ChannelId;
 use crate::fe::{Channel, Coupling, HalfMatch};
 use crate::num::div_round;
 use crate::setup::Setup;
+use crate::timebase::Tb;
 
 use super::{HALF_FIRST_IDX, HALF_SPOTS, SWEEP_STEP, sweep_pos};
 
@@ -17,7 +18,7 @@ pub(super) const HALF_WEIGHTS: [i16; HALF_SPOTS as usize / 2 + 1] =
     [900, 904, 914, 932, 959, 998, 1053, 1131, 1247, 1435, 1803, 3266, 1291];
 /// Timebase of the halves steps: 1 us/div, one channel = 250 MSa/s, both halves alternate in the
 /// record.
-const HALF_TB: u8 = 7;
+const HALF_TB: Tb = Tb::Us1;
 /// Trigger level (code) of the halves steps: above both alternating levels, so the records are
 /// forced ones.
 const HALF_TRIG_CODE: i32 = 100;

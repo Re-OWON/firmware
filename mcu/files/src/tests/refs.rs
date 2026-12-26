@@ -6,6 +6,8 @@ use fpgamap::regs::addr::REF_SHOW;
 use scope_core::ref_shown::{Band, Missing, RefKey, RefSaved};
 use scope_core::refwave::{COLS, Stale};
 use scope_core::spans::{SPAN_COLS, Span};
+use scope_core::timebase::Tb;
+use scope_core::timebase::Tb;
 use scope_core::user::{Setting, UserSettings};
 
 struct Run {
@@ -480,8 +482,9 @@ mod shown_write {
     use fpga_model::RegFile;
     use scope_core::ref_shown::{Band, Missing, RefShown};
     use scope_core::refwave::Info;
+    use scope_core::timebase::Tb;
 
-    const INFO: Info = Info { source: 0, range: 9, tb: 15, probe: 1 };
+    const INFO: Info = Info { source: 0, range: 9, tb: Tb::Us500, probe: 1 };
 
     /// An image load clears the mask with one ref_show = 0 write (none on a foreign image).
     #[test]

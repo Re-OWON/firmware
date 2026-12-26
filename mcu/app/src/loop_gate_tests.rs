@@ -1,5 +1,6 @@
 //! Host tests of the main-loop diagnostics and gates moved from console/src/tests.rs, assertions unchanged.
 use crate::scangate::{Busy, ScanBusy, ScanEntry, scan_gate};
+use scope_core::timebase::Tb;
 
 #[test]
 fn loopstat_painted_run() {
@@ -124,7 +125,7 @@ fn decode_want_follows_the_real_loop_hold() {
     use scope_core::record_view::RecordView;
     use scope_core::setup::Setup;
     let on = DecodeItem::Decode.put(DEFAULT, 1);
-    let mut s = Setup { tb: 16, depth: Depth::K8, ..Setup::default() };
+    let mut s = Setup { tb: Tb::Ms1, depth: Depth::K8, ..Setup::default() };
     s.ch[0].on = true;
     let mut hold = LoopHold::new();
     hold.step(false, false); // scope screen

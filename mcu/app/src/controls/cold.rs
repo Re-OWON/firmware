@@ -83,9 +83,7 @@ pub fn arrow(s: &mut Setup, focus: Focus, key: Arrow, means: Means, repeat: u16)
             .clamp(RANGE_MIN, RANGE_MAX);
         }
         (Focus::Horizontal, Arrow::Up | Arrow::Down) => {
-            let last = (TIMEBASES - 1) as u8;
-            s.tb = if key == Arrow::Up { s.tb.saturating_add(1) } else { s.tb.saturating_sub(1) }
-                .min(last);
+            s.tb = if key == Arrow::Up { s.tb.slower(1) } else { s.tb.faster() };
         }
         (Focus::Trigger, Arrow::Up | Arrow::Down) => {
             let step = STEP_PX * step_mult(repeat);
@@ -97,7 +95,7 @@ pub fn arrow(s: &mut Setup, focus: Focus, key: Arrow, means: Means, repeat: u16)
             // STEP_PX columns (one column = tb / (COLS / DIVS), 25 per division), at least one
             // sample (at 5 ns/div a 5-column step is 1/8 sample)
             let acq = s.acq();
-            let col_ps = tb_ns(acq.tb_index()) as i64 * 1000 / i64::from(COLS / DIVS);
+            let col_ps = acq.tb.ns() as i64 * 1000 / i64::from(COLS / DIVS);
             let sample_ps = acq.derive().sample_ps() as i64;
             let step = div_round(i64::from(STEP_PX) * col_ps, sample_ps).max(1)
                 * i64::from(h_step_mult(repeat));

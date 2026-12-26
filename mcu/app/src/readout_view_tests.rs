@@ -1,4 +1,5 @@
 use super::*;
+use scope_core::timebase::Tb;
 use scope_core::{
     meas_stream::SignalLevels,
     measure::{StatsRaw, Value},
@@ -516,7 +517,7 @@ fn counter_has_no_value_until_700_ms_after_a_front_end_change() {
         t += 10_000;
     }
     // CH2 off at the fastest rate: CH1 gets both ADC lanes, so it is held too although its own settings stay
-    s.tb = 0;
+    s.tb = Tb::Ns5;
     assert_ne!(lanes(&s, false), lanes(&s, true), "the setup must reach the two-lane rate");
     for on in [false, true] {
         s.ch[1].on = on;

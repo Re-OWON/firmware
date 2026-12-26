@@ -7,11 +7,11 @@
 //! The timebase shows `MIN_PERIODS` periods of it (none: slower, `TB_DEFAULT` at the end). Fitted
 //! last: a channel hidden there, or too slow to count (`Levels`). Done: settled or `MAX_PASSES`.
 
-use crate::acq::Sweep;
-use crate::acq::{Slope, TIMEBASES, TrigQual, tb_ns};
+use crate::acq::{Slope, Sweep, TrigQual};
 use crate::channel::ChannelId;
 use crate::fe::{Channel, POS_SPAN, PX_PER_DIV, RANGE_MAX, RANGE_MIN, vdiv_uv};
 use crate::setup::Setup;
+use crate::timebase::Tb;
 use core::num::NonZeroU8;
 
 /// Signal height target in divisions (8 on screen: room for the trigger marker and the readouts).
@@ -27,22 +27,22 @@ pub const FLAT_CODES: u8 = 8;
 pub const CLIP_CODE: i8 = 117;
 /// At least this many periods across the 12 screen divisions.
 pub const MIN_PERIODS: u64 = 2;
-/// No-edge search stops here (tb index; 100 ms/div). Index 21 and 22 are roll timebases
+/// No-edge search stops here (100 ms/div). This step and the one before are roll timebases
 /// (`acq::ROLL_FROM_TB`): a search that finds no edge can end in roll (Auto sweep).
-pub const TB_NO_EDGE_MAX: u8 = 22;
+pub const TB_NO_EDGE_MAX: Tb = Tb::Ms100;
 /// The fastest look of the search (2 us/div): full sample rate, record 32 us or longer.
-pub const TB_FAST: u8 = 8;
+pub const TB_FAST: Tb = Tb::Us2;
 /// From this timebase on (10 us/div) the record can be sampled at 25 MSa/s or less: a tone at a
 /// multiple of the rate looks flat.
-pub const TB_UNDERSAMPLED: u8 = 10;
+pub const TB_UNDERSAMPLED: Tb = Tb::Us10;
 /// Timebase of the pass for a signal slower than the FPGA counter measures (100 ms/div): its record
 /// holds a period of 0.7 Hz and takes 1.6 s, three of them per pass. A slower signal gets the
 /// range of the levels all passes showed, which can be less than its height.
-pub const TB_SLOW: u8 = 22;
+pub const TB_SLOW: Tb = Tb::Ms100;
 /// Upper bound of passes (each pass = one restart + settle in the app).
 pub const MAX_PASSES: u8 = 12;
 /// Timebase when no period is found (1 ms/div).
-pub const TB_DEFAULT: u8 = 16;
+pub const TB_DEFAULT: Tb = Tb::Ms1;
 
 /// The level results of one channel measure that the autoset and the self-cal both judge (`clipped`, `flat`); the
 /// mean is relative to the reference the producer names (autoset: the GND marker; self-cal: the screen centre).
@@ -88,7 +88,7 @@ pub struct ChMeas {
 
 impl ChMeas {
     /// The timebase to judge the signal at when a record at timebase `tb` hides it.
-    fn hidden_until(&self, tb: u8) -> Option<u8> {
+    fn hidden_until(&self, tb: Tb) -> Option<Tb> {
         self.period_ps.filter(|_| self.hidden).map(fit_tb).filter(|&own| own != tb)
     }
 
@@ -123,7 +123,7 @@ pub enum Step {
 struct HiddenFit {
     ch: ChannelId,
     /// Timebase of the source: the one AUTO ends with.
-    source_tb: u8,
+    source_tb: Tb,
 }
 
 /// Closer looks (`Look`) at one channel at most: one that shows a part of a slow signal or a level
@@ -295,7 +295,7 @@ enum Refit {
 pub struct Autoset {
     pass: u8,
     /// Timebase of the first pass while the second one looks at TB_FAST; 0 = no such look.
-    resume_tb: u8,
+    resume_tb: Option<Tb>,
     /// Clip limit of the running pass (`set_top_code`); None = CLIP_CODE.
     clip: Option<i8>,
     /// Per channel: a record that shows its period confirmed the range it has.
@@ -346,7 +346,7 @@ impl Autoset {
     fn last_look(
         &mut self,
         ch: ChannelId,
-        own_tb: Option<u8>,
+        own_tb: Option<Tb>,
         beside_signal: bool,
         n: &mut Setup,
     ) -> bool {
@@ -401,7 +401,7 @@ impl Autoset {
                 self.look[c].from = None;
                 self.fitted[c] = false;
                 (n.ch[c], _) = self.fit_slow(s, ch, &cm);
-            } else if periodic[ch.other().index()] && self.look_again(c, &cm) {
+            } else if periodic[ch.other().index()] && self.look_again(ch, &cm) {
                 refit[c] = Refit::Look;
             } else {
                 (n.ch[c], refit[c]) = self.fit_channel(s, ch, &cm);
@@ -502,8 +502,8 @@ impl Autoset {
     /// After a look that shows channel `c` flat but off GND, so no open input: true = one more at
     /// the same range, as a slow signal leaves that level and a rail does not. The last one waits
     /// longer (`UNEVEN_MS`).
-    fn look_again(&mut self, c: usize, cm: &ChMeas) -> bool {
-        let look = &mut self.look[c];
+    fn look_again(&mut self, ch: ChannelId, cm: &ChMeas) -> bool {
+        let look = &mut self.look[ch.index()];
         let again = look.from.is_some()
             && !cm.periodic()
             && cm.level.flat()
@@ -612,17 +612,17 @@ impl Autoset {
     /// The timebase after a pass at `tb` that measured the source as `cm`; true = it is fitted or
     /// still searching: a changed one measures again.
     #[inline(always)]
-    fn next_tb(&mut self, tb: u8, cm: &ChMeas) -> (u8, bool) {
+    fn next_tb(&mut self, tb: Tb, cm: &ChMeas) -> (Tb, bool) {
         match cm.period_ps {
             Some(p) => {
-                self.resume_tb = 0; // a period ends the flat look's way back
+                self.resume_tb = None; // a period ends the flat look's way back
                 (fit_tb(p), true)
             }
             None if self.pass == 1
                 && cm.level.flat()
                 && (TB_UNDERSAMPLED..=TB_DEFAULT).contains(&tb) =>
             {
-                self.resume_tb = tb;
+                self.resume_tb = Some(tb);
                 (TB_FAST, true)
             }
             // Seen on the device: a flat record is no evidence of DC below the search end (a 200 Hz
@@ -630,7 +630,8 @@ impl Autoset {
             // slower.
             // Steps of 3, the last one clamped: TB_NO_EDGE_MAX is looked at from every start.
             None if tb < TB_NO_EDGE_MAX => {
-                ((tb.max(core::mem::take(&mut self.resume_tb)) + 3).min(TB_NO_EDGE_MAX), true)
+                let from = self.resume_tb.take().map_or(tb, |resume| resume.max(tb));
+                (from.slower(3).min(TB_NO_EDGE_MAX), true)
             }
             None => (TB_DEFAULT, false),
         }
@@ -701,7 +702,7 @@ pub fn fresh_ms(s: &Setup) -> u32 {
 /// sees every full-rate sample whatever the timebase, and sampling too slowly only ever makes a
 /// period longer: a record without a period, with one over twice the counter's, or with one of
 /// noise (`NOISY_CODES`) hides the signal.
-pub fn ch_meas(u: &crate::measure::Update, s: &Setup, ch: usize) -> ChMeas {
+pub fn ch_meas(u: &crate::measure::Update, s: &Setup, ch: ChannelId) -> ChMeas {
     let l = &u.levels;
     let record = u.period_ps(s.acq().derive().rate_milli_sps());
     let counter =
@@ -710,7 +711,7 @@ pub fn ch_meas(u: &crate::measure::Update, s: &Setup, ch: usize) -> ChMeas {
     let hidden = counter.is_some_and(|c| record.is_none_or(|r| r > 2 * c || noisy && r < c / 2));
     ChMeas {
         level: LevelSample {
-            mean_milli_code: u.mean_gnd_milli_code(s, ChannelId::of(ch == 1)),
+            mean_milli_code: u.mean_gnd_milli_code(s, ch),
             p2p: l.pkpk(),
             top: l.top,
             base: l.base,
@@ -724,10 +725,11 @@ pub fn ch_meas(u: &crate::measure::Update, s: &Setup, ch: usize) -> ChMeas {
 const PS_PER_KILOSECOND: u64 = 1_000_000_000_000_000;
 
 /// Fastest timebase whose 12 divisions hold at least MIN_PERIODS periods of `period_ps`.
-pub fn fit_tb(period_ps: u64) -> u8 {
-    (0..TIMEBASES)
-        .find(|&tb| u64::from(crate::window::DIVS) * tb_ns(tb) * 1000 >= MIN_PERIODS * period_ps)
-        .unwrap_or(TIMEBASES - 1) as u8
+pub fn fit_tb(period_ps: u64) -> Tb {
+    Tb::ALL
+        .into_iter()
+        .find(|tb| u64::from(crate::window::DIVS) * tb.ns() * 1000 >= MIN_PERIODS * period_ps)
+        .unwrap_or(Tb::SLOWEST)
 }
 
 #[cfg(test)]
@@ -745,7 +747,7 @@ mod tests {
         assert_eq!(a.next_tb(TB_DEFAULT, &sine(0, 0, None)), (TB_FAST, true));
         a.pass = 2;
         assert!(a.next_tb(TB_FAST, &sine(60, 0, Some(1_000_000))).1);
-        assert_eq!(a.next_tb(8, &sine(60, 0, None)), (11, true));
+        assert_eq!(a.next_tb(Tb::Us2, &sine(60, 0, None)), (Tb::Us20, true));
     }
 
     fn sine(p2p: u8, mean_mc: i32, period_ps: Option<u64>) -> ChMeas {
@@ -897,13 +899,13 @@ mod tests {
             run_mean: None,
             stats: Default::default(),
         };
-        let c = ch_meas(&u, &s, 0);
+        let c = ch_meas(&u, &s, ChannelId::Ch1);
         assert_eq!(
             (c.level.p2p, c.level.top, c.level.base, c.level.mean_milli_code, c.period_ps),
             (40, 50, 10, 20_000, None)
         );
         // settle: never below 3 updates + 1, grows with the record time at slow timebases.
-        s.tb = 0;
+        s.tb = Tb::Ns5;
         assert_eq!(settle_ms(&s), 400);
         let mut slow = s;
         slow.tb = TB_NO_EDGE_MAX;
@@ -926,7 +928,7 @@ mod tests {
                 } else {
                     crate::setup::AcqMode::Sample
                 },
-                tb: 30,
+                tb: Tb::S50,
                 ..Setup::default()
             };
             let s = Autoset::begin(&user);
@@ -946,8 +948,8 @@ mod tests {
         assert_eq!(fit_range(u64::MAX / 8, 0), RANGE_MAX);
         assert_eq!(fit_range(0, 0), RANGE_MIN);
         // 1 kHz (1 ms): 2 periods need 12 div >= 2 ms -> 200 us/div (12 x 200 us = 2.4 ms).
-        assert_eq!(crate::acq::TB_LABEL[fit_tb(1_000_000_000) as usize], "200us");
-        assert_eq!(fit_tb(1), 0);
+        assert_eq!(fit_tb(1_000_000_000).label(), "200us");
+        assert_eq!(fit_tb(1), Tb::Ns5);
         // Mean +50 codes at 1 V/div, new 500 mV/div -> +100 px -> pos clamped to -75.
         assert_eq!(centre_pos(50_000, 1_000_000, 500_000), -POS_SPAN);
         assert_eq!(centre_pos(-20_000, 1_000_000, 1_000_000), 20);
@@ -968,7 +970,7 @@ mod tests {
         let Step::Again(n2) = a.step(&n, [Some(sine(100, 0, Some(1_000_000_000))), None]) else {
             panic!("tb changes")
         };
-        assert_eq!(crate::acq::TB_LABEL[n2.tb as usize], "200us");
+        assert_eq!(n2.tb.label(), "200us");
         // Pass 3: nothing changes -> Done.
         let Step::Done(f) = a.step(&n2, [Some(sine(100, 0, Some(1_000_000_000))), None]) else {
             panic!("done")
@@ -1008,12 +1010,12 @@ mod tests {
         let mut a = Autoset::new();
         let mut s = Setup::default();
         s.ch[1].on = false;
-        s.tb = 16;
+        s.tb = Tb::Ms1;
         let slow = sine(100, 0, None);
         let Step::Again(n) = a.step(&s, [Some(slow), None]) else { panic!() };
-        assert_eq!(n.tb, 19);
+        assert_eq!(n.tb, Tb::Ms10);
         let Step::Again(n) = a.step(&n, [Some(slow), None]) else { panic!() };
-        assert_eq!(n.tb, 22);
+        assert_eq!(n.tb, Tb::Ms100);
         let Step::Done(f) = a.step(&n, [Some(slow), None]) else {
             panic!("search ends at TB_NO_EDGE_MAX")
         };
@@ -1023,32 +1025,36 @@ mod tests {
     /// The search looks at TB_NO_EDGE_MAX last from every start (a 1 Hz sine is found only there).
     #[test]
     fn no_edge_search_ends_on_tb_no_edge_max_from_every_start() {
-        for (start, want) in [(14u8, [17u8, 20, 22]), (15, [18, 21, 22]), (16, [19, 22, 0])] {
+        for (start, want) in [
+            (Tb::Us200, [Some(Tb::Ms2), Some(Tb::Ms20), Some(Tb::Ms100)]),
+            (Tb::Us500, [Some(Tb::Ms5), Some(Tb::Ms50), Some(Tb::Ms100)]),
+            (Tb::Ms1, [Some(Tb::Ms10), Some(Tb::Ms100), None]),
+        ] {
             let mut a = Autoset::new();
             let mut s = Setup::default();
             s.ch[1].on = false;
             s.tb = start;
             let slow = sine(100, 0, None);
             let mut n = s;
-            let mut seen = [0u8; 3];
+            let mut seen = [None; 3];
             for (i, w) in want.iter().enumerate() {
                 match a.step(&n, [Some(slow), None]) {
                     Step::Again(m) => {
-                        assert!(*w != 0, "start {start}: look {i} past the end");
-                        seen[i] = m.tb;
+                        assert!(w.is_some(), "start {start:?}: look {i} past the end");
+                        seen[i] = Some(m.tb);
                         n = m;
                     }
                     Step::Done(f) => {
                         assert_eq!(
                             (*w, f.tb),
-                            (0, TB_DEFAULT),
-                            "start {start}: ends after {seen:?}"
+                            (None, TB_DEFAULT),
+                            "start {start:?}: ends after {seen:?}"
                         );
                         break;
                     }
                 }
             }
-            assert_eq!(seen, want, "start {start}");
+            assert_eq!(seen, want, "start {start:?}");
         }
     }
 
@@ -1059,19 +1065,19 @@ mod tests {
         let mut a = Autoset::new();
         let mut s = Setup::default();
         s.ch[1].on = false;
-        s.tb = 9;
+        s.tb = Tb::Us5;
         let Step::Again(n) = a.step(&s, [Some(sine(0, -5_000, None)), None]) else {
             panic!("flat searches")
         };
-        assert_eq!(n.tb, 12);
+        assert_eq!(n.tb, Tb::Us50);
         let Step::Again(n) = a.step(&n, [Some(sine(0, -5_000, None)), None]) else { panic!() };
-        assert_eq!(n.tb, 15);
+        assert_eq!(n.tb, Tb::Us500);
         let Step::Again(n) = a.step(&n, [Some(sine(10, 0, Some(5_000_000_000))), None]) else {
             panic!("edges: zoom")
         };
         assert_eq!(
             (n.tb, n.ch[0].range < s.ch[0].range),
-            (15, true),
+            (Tb::Us500, true),
             "range first, timebase waits"
         );
         let (Step::Again(f) | Step::Done(f)) =
@@ -1130,12 +1136,12 @@ mod tests {
     fn a_trigger_source_that_is_off_does_not_stop_the_search() {
         // CH1 on, CH2 off but the trigger source: a slow square looks flat at 10 us/div, and AUTO triggers on CH1.
         let mut a = Autoset::new();
-        let mut s = Setup { tb: 9, trig_source: ChannelId::Ch2, ..Setup::default() };
+        let mut s = Setup { tb: Tb::Us5, trig_source: ChannelId::Ch2, ..Setup::default() };
         s.ch[1].on = false;
         let Step::Again(n) = a.step(&s, [Some(sine(0, -5_000, None)), None]) else {
             panic!("flat CH1 ends without a search")
         };
-        assert_eq!((n.trig_source, n.tb), (ChannelId::Ch1, 12));
+        assert_eq!((n.trig_source, n.tb), (ChannelId::Ch1, Tb::Us50));
         let (Step::Again(n) | Step::Done(n)) = Autoset::new().step(
             &Setup { trig_source: ChannelId::Ch2, ..Setup::default() },
             [Some(sine(0, 0, None)); 2],
@@ -1144,7 +1150,7 @@ mod tests {
     }
 
     /// The measure of a sine of `f_hz` and `vpp_uv` around GND on channel `ch` at Setup `s`.
-    fn sine_meas(s: &Setup, ch: usize, f_hz: f64, vpp_uv: f64) -> ChMeas {
+    fn sine_meas(s: &Setup, ch: ChannelId, f_hz: f64, vpp_uv: f64) -> ChMeas {
         Input::sine(f_hz, vpp_uv).meas(s, ch)
     }
 
@@ -1186,12 +1192,13 @@ mod tests {
         /// Its measure on channel `ch` at Setup `s`: the record sampled at the rate of `s`, and the
         /// FPGA counter (full-rate edges in a 2^23-clock window, none below 16 codes or for a
         /// period above 2^26 clocks).
-        fn meas(&self, s: &Setup, ch: usize) -> ChMeas {
+        fn meas(&self, s: &Setup, ch: ChannelId) -> ChMeas {
             use crate::meas_stream::{LevelHistogram, Thresholds, Timing};
-            let code_uv = f64::from(VDIV_UV[s.ch[ch].range as usize]) / f64::from(PX_PER_DIV);
+            let c = s.ch[ch.index()];
+            let code_uv = f64::from(VDIV_UV[c.range as usize]) / f64::from(PX_PER_DIV);
             let amp = self.vpp_uv / 2.0 / code_uv;
-            let side = if s.ch[ch].range % 2 == 0 { 1.0 } else { -1.0 };
-            let gnd = side * self.offset_codes + f64::from(s.ch[ch].pos) + self.dc_uv / code_uv;
+            let side = if c.range % 2 == 0 { 1.0 } else { -1.0 };
+            let gnd = side * self.offset_codes + f64::from(c.pos) + self.dc_uv / code_uv;
             let step = self.hz * 1000.0 / s.acq().derive().rate_milli_sps() as f64;
             let mut random = 0x2F6E_2B1Du32;
             let mut noise = || {
@@ -1229,7 +1236,7 @@ mod tests {
     }
 
     /// AUTO on sines (Hz, uVpp per channel; 0 Hz = channel off) from timebase `tb`: the final Setup and the passes.
-    fn auto_on(tb: u8, sig: [(f64, f64); 2]) -> (Setup, u8) {
+    fn auto_on(tb: Tb, sig: [(f64, f64); 2]) -> (Setup, u8) {
         let mut user = Setup { tb, ..Setup::default() };
         for c in 0..2 {
             user.ch[c].on = sig[c].0 > 0.0;
@@ -1251,7 +1258,10 @@ mod tests {
         let mut ms = 0;
         loop {
             ms += a.pass_ms(&s);
-            let m = [0, 1].map(|c| s.ch[c].on.then(|| inputs[c].after(ms).meas(&s, c)));
+            let m = ChannelId::each(|ch| {
+                let c = ch.index();
+                s.ch[c].on.then(|| inputs[c].after(ms).meas(&s, ch))
+            });
             match a.step(&s, m) {
                 Step::Again(n) => s = n,
                 Step::Done(n) => return (n, a.pass, ms),
@@ -1267,7 +1277,7 @@ mod tests {
     /// AUTO on two 2 Vpp sines around GND, both channels on at `vdiv` (uV) and off centre, from
     /// timebase `tb`: both end at 500 mV/div and centred, with the timebase and the trigger of
     /// channel `src`.
-    fn both_channels_fitted(hz: [f64; 2], vdiv: [u32; 2], tb: u8, src: ChannelId) {
+    fn both_channels_fitted(hz: [f64; 2], vdiv: [u32; 2], tb: Tb, src: ChannelId) {
         let mut user = Setup { tb, ..Setup::default() };
         for c in 0..2 {
             user.ch[c].on = true;
@@ -1276,7 +1286,7 @@ mod tests {
         }
         let (n, passes, ms) = auto_from(&user, hz.map(|f| (f, 2e6)));
         let at =
-            std::format!("{hz:?} Hz at {vdiv:?} uV/div, tb {tb}: {passes} passes {ms} ms {n:?}");
+            std::format!("{hz:?} Hz at {vdiv:?} uV/div, tb {tb:?}: {passes} passes {ms} ms {n:?}");
         assert_eq!([n.ch[0].range, n.ch[1].range], [range_of(500_000); 2], "range: {at}");
         assert!(n.ch.iter().all(|c| c.pos.abs() <= 5), "position: {at}");
         let period = (1e12 / hz[src.index()]) as u64;
@@ -1286,12 +1296,12 @@ mod tests {
 
     #[test]
     fn fast_ch1_and_slow_ch2_are_both_fitted() {
-        both_channels_fitted([1e6, 100.0], [2_000_000; 2], 9, ChannelId::Ch1);
+        both_channels_fitted([1e6, 100.0], [2_000_000; 2], Tb::Us5, ChannelId::Ch1);
     }
 
     #[test]
     fn slow_ch1_and_fast_ch2_are_both_fitted() {
-        both_channels_fitted([100.0, 1e6], [2_000_000; 2], 9, ChannelId::Ch2);
+        both_channels_fitted([100.0, 1e6], [2_000_000; 2], Tb::Us5, ChannelId::Ch2);
     }
 
     /// 2 Vpp at 200 mV/div reaches the rails: the short records show a part of the slow signal
@@ -1299,8 +1309,8 @@ mod tests {
     #[test]
     fn a_slow_channel_that_clips_is_fitted() {
         for v in [200_000, 50_000] {
-            both_channels_fitted([1e6, 100.0], [2_000_000, v], 9, ChannelId::Ch1);
-            both_channels_fitted([100.0, 1e6], [v, 2_000_000], 9, ChannelId::Ch2);
+            both_channels_fitted([1e6, 100.0], [2_000_000, v], Tb::Us5, ChannelId::Ch1);
+            both_channels_fitted([100.0, 1e6], [v, 2_000_000], Tb::Us5, ChannelId::Ch2);
         }
     }
 
@@ -1309,8 +1319,8 @@ mod tests {
     #[test]
     fn the_slowest_counted_signal_is_fitted_beside_a_fast_one() {
         let slowest_hz = 1.87;
-        both_channels_fitted([1e6, slowest_hz], [2_000_000; 2], 9, ChannelId::Ch1);
-        let mut user = Setup { tb: 9, ..Setup::default() };
+        both_channels_fitted([1e6, slowest_hz], [2_000_000; 2], Tb::Us5, ChannelId::Ch1);
+        let mut user = Setup { tb: Tb::Us5, ..Setup::default() };
         (user.ch[1].on, user.ch[1].range) = (true, range_of(2_000_000));
         let (_, passes, ms) = auto_from(&user, [(1e6, 2e6), (slowest_hz, 2e6)]);
         assert!(passes <= 6 && ms <= 20_000, "{passes} passes {ms} ms");
@@ -1326,7 +1336,10 @@ mod tests {
         let mut a = Autoset::new();
         let end = loop {
             let m = [(1.000_3e6, 2e6), (100.0, 3e6)];
-            let m = [0, 1].map(|c| Some(sine_meas(&s, c, m[c].0, m[c].1)));
+            let m = ChannelId::each(|ch| {
+                let (f_hz, vpp_uv) = m[ch.index()];
+                Some(sine_meas(&s, ch, f_hz, vpp_uv))
+            });
             match a.step(&s, m) {
                 Step::Again(n) => s = n,
                 Step::Done(n) => break n,
@@ -1413,10 +1426,10 @@ mod tests {
             (1.000_1e6, 4e5),
             (3e7, 6e6),
         ] {
-            for tb in [TB_DEFAULT, 15, 12, 5] {
+            for tb in [TB_DEFAULT, Tb::Us500, Tb::Us50, Tb::Ns200] {
                 let (n, passes) = auto_on(tb, [(f, vpp), (0.0, 0.0)]);
                 let at = std::format!(
-                    "{f} Hz {vpp} uV from tb {tb}: tb {} range {} passes {passes}",
+                    "{f} Hz {vpp} uV from tb {tb:?}: tb {:?} range {} passes {passes}",
                     n.tb,
                     n.ch[0].range
                 );
@@ -1425,14 +1438,14 @@ mod tests {
                     (fit_tb((1e12 / f) as u64), fit_range(vpp as u64, 0)),
                     "{at}"
                 );
-                let p = sine_meas(&n, 0, f, vpp).period_ps.expect("a period") as f64;
+                let p = sine_meas(&n, ChannelId::Ch1, f, vpp).period_ps.expect("a period") as f64;
                 assert!((p * f / 1e12 - 1.0).abs() < 0.01 && passes <= 5, "{at}: period {p} ps");
             }
         }
     }
 
     /// The user's setup with the channels of `on` at `uv` V/div and timebase `tb`.
-    fn user_at(uv: u32, tb: u8, on: [bool; 2]) -> Setup {
+    fn user_at(uv: u32, tb: Tb, on: [bool; 2]) -> Setup {
         let mut user = Setup { tb, ..Setup::default() };
         for c in 0..2 {
             (user.ch[c].on, user.ch[c].range) = (on[c], range_of(uv));
@@ -1444,7 +1457,7 @@ mod tests {
     /// beside a channel with noise and with the same signal on both channels.
     fn small_signal_is_fitted(input: Input, from_uv: u32, fit_uv: u32) {
         let period = (1e12 / input.hz) as u64;
-        for tb in [19, TB_DEFAULT, 14, 9, 5] {
+        for tb in [Tb::Ms10, TB_DEFAULT, Tb::Us200, Tb::Us5, Tb::Ns200] {
             for (on, other) in [
                 ([true, false], input),
                 ([true, true], input),
@@ -1453,7 +1466,7 @@ mod tests {
             ] {
                 let user = user_at(from_uv, tb, on);
                 let (n, passes, ms) = auto_with(&user, [input, other]);
-                let at = std::format!("tb {tb} {on:?} {other:?}: {passes} passes {ms} ms {n:?}");
+                let at = std::format!("tb {tb:?} {on:?} {other:?}: {passes} passes {ms} ms {n:?}");
                 assert_eq!((n.ch[0].range, n.tb), (range_of(fit_uv), fit_tb(period)), "{at}");
                 let other_uv = if other.hz > 0.0 { fit_uv } else { from_uv };
                 assert!(!on[1] || n.ch[1].range == range_of(other_uv), "CH2: {at}");
@@ -1495,11 +1508,11 @@ mod tests {
     /// Both signals 5 codes at 10 V/div, the slow one flat at the timebase of the fast one.
     #[test]
     fn two_small_signals_of_different_speed_are_both_fitted() {
-        for tb in [TB_DEFAULT, 12, 9, 5] {
+        for tb in [TB_DEFAULT, Tb::Us50, Tb::Us5, Tb::Ns200] {
             for hz in [[100.0, 1e6], [1e6, 100.0]] {
                 let user = user_at(10_000_000, tb, [true, true]);
                 let (n, passes, _) = auto_from(&user, hz.map(|f| (f, 2e6)));
-                let at = std::format!("{hz:?} Hz tb {tb}: {passes} passes {n:?}");
+                let at = std::format!("{hz:?} Hz tb {tb:?}: {passes} passes {n:?}");
                 assert_eq!([n.ch[0].range, n.ch[1].range], [range_of(500_000); 2], "{at}");
                 let period = (1e12 / hz[n.trig_source.index()]) as u64;
                 assert!(n.tb == fit_tb(period) && passes < MAX_PASSES, "{at}");
@@ -1520,12 +1533,12 @@ mod tests {
             (1e3, 6e6, 10_000_000, [3, 4, 6]),
             (1e6, 6e6, 10_000_000, [4, 3, 3]),
         ] {
-            for (tb, most) in [TB_DEFAULT, 8, 3].into_iter().zip(most) {
+            for (tb, most) in [TB_DEFAULT, Tb::Us2, Tb::Ns50].into_iter().zip(most) {
                 for ch2 in [None, Some(2), Some(4)] {
                     let user = user_at(from_uv, tb, [true, ch2.is_some()]);
                     let inputs = [Input::sine(hz, vpp_uv), Input::noise(ch2.unwrap_or(0))];
                     let (n, passes, _) = auto_with(&user, inputs);
-                    let at = std::format!("{hz} Hz {vpp_uv} uV tb {tb} CH2 {ch2:?}: {n:?}");
+                    let at = std::format!("{hz} Hz {vpp_uv} uV tb {tb:?} CH2 {ch2:?}: {n:?}");
                     assert_eq!(n.ch[0].range, fit_range(vpp_uv as u64, 0), "{at}");
                     assert_eq!((n.ch[1].range, n.trig_source), (range_of(from_uv), ChannelId::Ch1));
                     assert!(passes <= most, "{passes} passes, not {most}: {at}");
@@ -1563,22 +1576,22 @@ mod tests {
     #[test]
     fn slow_and_mixed_sines_converge() {
         for f in [5.0, 200.0, 1e3, 2e4] {
-            for tb in [15, 9, 2] {
+            for tb in [Tb::Us500, Tb::Us5, Tb::Ns20] {
                 let (n, passes) = auto_on(tb, [(f, 2e6), (0.0, 0.0)]);
                 assert_eq!(
                     (n.tb, n.ch[0].range),
                     (fit_tb((1e12 / f) as u64), fit_range(2_000_000, 0)),
-                    "{f} Hz from tb {tb}, {passes} passes"
+                    "{f} Hz from tb {tb:?}, {passes} passes"
                 );
-                assert!(passes <= 6, "{f} Hz from tb {tb}: {passes} passes");
+                assert!(passes <= 6, "{f} Hz from tb {tb:?}: {passes} passes");
             }
         }
-        for tb in [15, 9] {
+        for tb in [Tb::Us500, Tb::Us5] {
             let (n, passes) = auto_on(tb, [(1e6, 2e6), (100.0, 2e6)]);
             assert!(
                 passes < MAX_PASSES
                     && [1e6, 100.0].map(|f| fit_tb((1e12 / f) as u64)).contains(&n.tb),
-                "tb {} {passes} passes",
+                "tb {:?} {passes} passes",
                 n.tb
             );
         }
@@ -1591,7 +1604,7 @@ mod tests {
         let mut a = Autoset::new();
         let mut s = Setup::default();
         s.ch[1].on = false;
-        (s.ch[0].range, s.tb) = (RANGE_MIN, 0);
+        (s.ch[0].range, s.tb) = (RANGE_MIN, Tb::Ns5);
         let end = loop {
             let m = ChMeas { period_ps: None, ..adc_view(&s, 0, 40_000_000, 0) };
             match a.step(&s, [Some(m), None]) {
@@ -1607,7 +1620,7 @@ mod tests {
         let mut a = Autoset::new();
         let mut s = Setup::default();
         s.ch[1].on = false;
-        let (mut done, mut final_tb) = (false, 0);
+        let (mut done, mut final_tb) = (false, Tb::Ns5);
         for i in 0..MAX_PASSES {
             // Alternating periods: never stable.
             let p = if i % 2 == 0 { 1_000_000 } else { 1_000_000_000 };
@@ -1623,7 +1636,7 @@ mod tests {
         assert!(done, "Done by MAX_PASSES");
         assert!(
             [1_000_000, 1_000_000_000].map(fit_tb).contains(&final_tb),
-            "the end keeps one of the two fitted timebases: {final_tb}"
+            "the end keeps one of the two fitted timebases: {final_tb:?}"
         );
     }
 
@@ -1635,13 +1648,13 @@ mod tests {
         for fast_uv in [200e3, 2e6] {
             let mut missed = std::vec![];
             for start in 0..40 {
-                let (tb, phase) = ([TB_DEFAULT, 9][start % 2], start as f64 / 40.0);
+                let (tb, phase) = ([TB_DEFAULT, Tb::Us5][start % 2], start as f64 / 40.0);
                 let noise_codes = noise[start % 3];
                 let vpp_uv = codes * 40e3;
                 let slow = Input { phase, noise_codes, ..Input::sine(hz, vpp_uv) };
                 let user = user_at(1_000_000, tb, [true, true]);
                 let (n, passes, ms) = auto_with(&user, [Input::sine(1e3, fast_uv), slow]);
-                let at = std::format!("tb {tb} phase {phase}: {passes} passes {ms} ms {n:?}");
+                let at = std::format!("tb {tb:?} phase {phase}: {passes} passes {ms} ms {n:?}");
                 let source = (n.trig_source, n.ch[0].range, n.tb);
                 let fast = fit_range(fast_uv as u64, 0);
                 assert_eq!(source, (ChannelId::Ch1, fast, fit_tb(1_000_000_000)), "{at}");
@@ -1683,13 +1696,14 @@ mod tests {
             (1e3, 2e6, [(3, 2_850); 3]),
             (10.0, 2e6, [(3, 4_170); 3]),
         ] {
-            for (tb, most) in [TB_DEFAULT, 9, 5].into_iter().zip(most) {
+            for (tb, most) in [TB_DEFAULT, Tb::Us5, Tb::Ns200].into_iter().zip(most) {
                 for noise_codes in [0, 2, 3, 4] {
                     for offset_codes in [0.0, 1.0, -1.0, 2.0, -2.0] {
                         let open = Input { offset_codes, ..Input::noise(noise_codes) };
                         let user = user_at(1_000_000, tb, [true, true]);
                         let (n, passes, ms) = auto_with(&user, [Input::sine(hz, vpp_uv), open]);
-                        let at = std::format!("{hz} Hz {vpp_uv} uV tb {tb} beside {open:?}: {n:?}");
+                        let at =
+                            std::format!("{hz} Hz {vpp_uv} uV tb {tb:?} beside {open:?}: {n:?}");
                         assert_eq!(n.ch[1].range, user.ch[1].range, "{at}");
                         assert!(passes <= most.0 && ms <= most.1, "{passes} passes {ms} ms: {at}");
                     }
@@ -1707,14 +1721,15 @@ mod tests {
             (-3.3e6, 500_000, [4, 3, 2]),
             (200e3, 1_000_000, [4, 4, 4]),
         ] {
-            for (tb, most) in [TB_DEFAULT, 9, 5].into_iter().zip(passes_of_fit) {
+            for (tb, most) in [TB_DEFAULT, Tb::Us5, Tb::Ns200].into_iter().zip(passes_of_fit) {
                 for noise_codes in [0, 2, 3] {
                     // a quarter of a cycle that never moves on: the crest
                     let dc = Input { phase: 0.25, ..Input::sine(0.0, 2.0 * rail_uv) };
                     let rail = Input { noise_codes, ..dc };
                     let user = user_at(1_000_000, tb, [true, true]);
                     let (n, passes, ms) = auto_with(&user, [Input::sine(1e6, 200e3), rail]);
-                    let at = std::format!("tb {tb} beside {rail:?}: {passes} passes {ms} ms {n:?}");
+                    let at =
+                        std::format!("tb {tb:?} beside {rail:?}: {passes} passes {ms} ms {n:?}");
                     let end = range_of(end_uv);
                     let centred = centre_pos((rail_uv / 40.0) as i32, 1_000_000, u64::from(end_uv));
                     assert_eq!(n.ch[1].range, end, "{at}");
@@ -1727,7 +1742,7 @@ mod tests {
 
     /// AUTO beside a fast signal on `other`, `rail` on the other channel `c`: its end and the
     /// timebases of the passes.
-    fn auto_beside_rail(user_range: u8, c: usize, rail: Input) -> (Setup, u32, std::vec::Vec<u8>) {
+    fn auto_beside_rail(user_range: u8, c: usize, rail: Input) -> (Setup, u32, std::vec::Vec<Tb>) {
         let mut user = user_at(1_000_000, TB_DEFAULT, [true, true]);
         user.ch[0].range = user_range;
         user.ch[1].range = user_range;
@@ -1737,7 +1752,7 @@ mod tests {
         let (mut ms, mut tbs) = (0, std::vec::Vec::new());
         loop {
             (ms, tbs) = (ms + a.pass_ms(&s), [tbs, std::vec![s.tb]].concat());
-            let m = [0, 1].map(|c| Some(inputs[c].meas(&s, c)));
+            let m = ChannelId::each(|ch| Some(inputs[ch.index()].meas(&s, ch)));
             match a.step(&s, m) {
                 Step::Again(n) => s = n,
                 Step::Done(n) => return (n, ms, tbs),
@@ -1794,7 +1809,7 @@ mod tests {
         for hz in [1.5, 1.23, 0.9, 0.7, 0.4, 0.23, 0.11] {
             for (dc_uv, c) in [(2e6, 0), (-2e6, 1), (3e6, 0)] {
                 for user_range in RANGE_MIN..=RANGE_MAX {
-                    let mut user = user_at(1_000_000, 9, [true, true]);
+                    let mut user = user_at(1_000_000, Tb::Us5, [true, true]);
                     user.ch[c].range = user_range;
                     let mut inputs = [Input::sine(1e6, 2e6); 2];
                     inputs[c] = Input { dc_uv, ..Input::sine(hz, 2e6) };
@@ -1835,10 +1850,11 @@ mod tests {
     #[test]
     fn noise_on_a_slow_signal_does_not_become_the_source() {
         let fast = Input::sine(1e3, 20e3);
-        for (tb, phase) in [(16, 0.405), (16, 0.905), (9, 0.405), (9, 0.905)] {
+        for (tb, phase) in [(Tb::Ms1, 0.405), (Tb::Ms1, 0.905), (Tb::Us5, 0.405), (Tb::Us5, 0.905)]
+        {
             let slow = Input { phase, noise_codes: 4, ..Input::sine(1.0526, 320e3) };
             let (n, passes, ms) = auto_with(&user_at(100_000, tb, [true, true]), [fast, slow]);
-            let at = std::format!("tb {tb} phase {phase}: {passes} passes {ms} ms {n:?}");
+            let at = std::format!("tb {tb:?} phase {phase}: {passes} passes {ms} ms {n:?}");
             assert_eq!((n.trig_source, n.tb), (ChannelId::Ch1, fit_tb(1_000_000_000)), "{at}");
             assert_eq!(n.ch[1].range, fit_range(320_000, 0), "{at}");
             assert!(passes < MAX_PASSES, "{at}");
@@ -1848,10 +1864,12 @@ mod tests {
     /// The counter sees the slow signal; the records at the user's timebase show its noise.
     #[test]
     fn noise_does_not_hide_the_period_of_a_counted_signal() {
-        for (hz, uv, tb) in [(1.9, 2e6, 9), (1.9, 2e6, 16), (7.0, 240e3, 9), (50.0, 2e6, 9)] {
+        for (hz, uv, tb) in
+            [(1.9, 2e6, Tb::Us5), (1.9, 2e6, Tb::Ms1), (7.0, 240e3, Tb::Us5), (50.0, 2e6, Tb::Us5)]
+        {
             let input = Input { noise_codes: 4, ..Input::sine(hz, uv) };
             let (n, passes, ms) = auto_with(&user_at(1_000_000, tb, [true, false]), [input; 2]);
-            let at = std::format!("{hz} Hz {uv} uV tb {tb}: {passes} passes {ms} ms {n:?}");
+            let at = std::format!("{hz} Hz {uv} uV tb {tb:?}: {passes} passes {ms} ms {n:?}");
             assert_eq!(n.tb, fit_tb((1e12 / hz) as u64), "{at}");
             assert!(passes <= 5, "{at}");
         }
@@ -1859,7 +1877,7 @@ mod tests {
 
     #[test]
     fn a_real_period_is_not_taken_for_noise() {
-        let user = user_at(10_000, 16, [true, false]);
+        let user = user_at(10_000, Tb::Ms1, [true, false]);
         let pulse = Input { logic: true, duty: 0.1, ..Input::sine(1e3, 40e3) };
         for (name, input) in [
             ("8 codes", Input::sine(1e3, 3_200.0)),
@@ -1871,7 +1889,7 @@ mod tests {
         ] {
             let period = 1e12 / input.hz;
             let s = Setup { tb: fit_tb(period as u64), ..user };
-            let read = input.meas(&s, 0).period_ps.map(|p| p as f64 / period);
+            let read = input.meas(&s, ChannelId::Ch1).period_ps.map(|p| p as f64 / period);
             assert!(read.is_some_and(|r| (0.98..1.02).contains(&r)), "{name}: {read:?} periods");
             let (n, passes, _) = auto_with(&user, [input; 2]);
             assert_eq!(n.tb, fit_tb(period as u64), "{name}: {passes} passes");
@@ -1900,11 +1918,11 @@ mod tests {
             run_mean: None,
             stats: crate::measure::StatsRaw { events: 10, ticks: 12_500_000 },
         };
-        let tall = ch_meas(&update(50), &s, 0);
+        let tall = ch_meas(&update(50), &s, ChannelId::Ch1);
         assert!(
             !tall.hidden && tall.period_ps.is_some_and(|p| p.abs_diff(1_000_000_000) < 1_000_000)
         );
-        let low = ch_meas(&update(10), &s, 0);
+        let low = ch_meas(&update(10), &s, ChannelId::Ch1);
         assert_eq!((low.hidden, low.period_ps), (true, Some(10_000_000_000)));
     }
 }

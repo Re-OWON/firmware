@@ -20,6 +20,7 @@
 //!   magic (erased, zeroed) = Empty, another version = OtherFormat, a torn or damaged record = Lost.
 
 use crate::fe::{RANGE_MAX, RANGE_MIN};
+use crate::timebase::Tb;
 
 use crate::spans::{Span, Y_BOTTOM, Y_TOP};
 
@@ -68,8 +69,7 @@ pub struct Info {
     pub source: u8,
     /// V/div index (fe::VDIV_UV, RANGE_MIN..=RANGE_MAX), at the BNC.
     pub range: u8,
-    /// Time/div index (acq::TB_LABEL).
-    pub tb: u8,
+    pub tb: Tb,
     /// Menu probe option (user::PROBE_FACTOR index).
     pub probe: u8,
 }
@@ -77,10 +77,7 @@ pub struct Info {
 impl Info {
     #[inline(always)] // a part of its two cold callers, not a symbol in the fast flash
     fn valid(&self) -> bool {
-        self.source <= 1
-            && (RANGE_MIN..=RANGE_MAX).contains(&self.range)
-            && (self.tb as usize) < crate::acq::TIMEBASES
-            && self.probe < PROBES
+        self.source <= 1 && (RANGE_MIN..=RANGE_MAX).contains(&self.range) && self.probe < PROBES
     }
 }
 
@@ -151,7 +148,7 @@ mod tests {
     use std::vec::Vec;
 
     fn info() -> Info {
-        Info { source: 1, range: RANGE_MIN + 3, tb: 15, probe: 1 }
+        Info { source: 1, range: RANGE_MIN + 3, tb: Tb::Us500, probe: 1 }
     }
 
     fn spans() -> Vec<Span> {
@@ -217,7 +214,7 @@ mod tests {
         assert_eq!(resealed(&|b| b[SOURCE_AT] = 2), None, "source");
         assert_eq!(resealed(&|b| b[RANGE_AT] = RANGE_MIN - 1), None, "range low");
         assert_eq!(resealed(&|b| b[RANGE_AT] = RANGE_MAX + 1), None, "range high");
-        assert_eq!(resealed(&|b| b[TB_AT] = crate::acq::TIMEBASES as u8), None, "timebase");
+        assert_eq!(resealed(&|b| b[TB_AT] = crate::timebase::TIMEBASES as u8), None, "timebase");
         assert_eq!(resealed(&|b| b[PROBE_AT] = 6), None, "probe");
         // a word below the plot (bottom -101), above it (top 100), upside down (bottom > top, not EMPTY)
         for bad in [(27u16 << 8) | 27, (228 << 8) | 100, (100 << 8) | 101] {
@@ -248,7 +245,6 @@ mod tests {
     #[test]
     fn encode_refuses_what_decode_would_reject_and_leaves_the_cluster() {
         let mut b = [0x5Au8; CLUSTER];
-        assert!(!encode(&Info { tb: 200, ..info() }, &spans(), &mut b));
         assert!(!encode(&info(), &[Span { top: 100, bottom: 0 }], &mut b));
         assert_eq!(b, [0x5Au8; CLUSTER]);
     }

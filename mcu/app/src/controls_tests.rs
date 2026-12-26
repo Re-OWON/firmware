@@ -5,6 +5,9 @@ use scope_core::acq::Sweep;
 use scope_core::acq::{AcqMode, Depth, Slope};
 use scope_core::fe::Coupling;
 use scope_core::take::FftSize;
+use scope_core::timebase::TIMEBASES;
+use scope_core::timebase::Tb;
+use scope_core::timebase::Tb;
 use std::{vec, vec::Vec};
 
 fn menu_of(s: &Setup) -> AcqChoices {
@@ -41,7 +44,7 @@ fn fft_view_record_is_never_deep() {
             for (peak, xy) in [(false, false), (true, false), (false, true), (true, true)] {
                 for sweep in [Sweep::Auto, Sweep::Normal, Sweep::Single] {
                     for size in [FftSize::K8, FftSize::K16] {
-                        for tb in 0..TIMEBASES as u8 {
+                        for tb in Tb::ALL {
                             let mut s = Setup { tb, ..Setup::default() };
                             let mut m = menu_of(&s);
                             (
@@ -318,7 +321,7 @@ fn held_key_acceleration_and_pos_centre() {
     // the fastest time base: even 1000 single steps (8 us) stay inside the +-32 us range, so the
     // step of each repeat band shows exactly and is not clamped at the range end
     let at_fastest = |repeat: u16| {
-        let mut t = Setup { tb: 0, ..Setup::default() };
+        let mut t = Setup { tb: Tb::Ns5, ..Setup::default() };
         assert!(arrow(&mut t, Focus::Horizontal, Arrow::Right, NO_MEANS, repeat));
         assert!(t.h_pos_ps < Window::h_range_ps(&t.acq()).1, "inside the range at repeat {repeat}");
         t.h_pos_ps
@@ -514,11 +517,11 @@ fn channel_arrows_move_position_and_vdiv_within_range() {
 fn horizontal_arrows_step_the_timebase() {
     let mut s = Setup::default();
     assert!(arrow(&mut s, Focus::Horizontal, Arrow::Up, NO_MEANS, 0));
-    assert_eq!(s.tb, 16, "Up = slower (1.0ms)");
+    assert_eq!(s.tb, Tb::Ms1, "Up = slower (1.0ms)");
     assert!(arrow(&mut s, Focus::Horizontal, Arrow::Down, NO_MEANS, 0));
     assert!(arrow(&mut s, Focus::Horizontal, Arrow::Down, NO_MEANS, 0));
-    assert_eq!(s.tb, 14);
-    s.tb = 0;
+    assert_eq!(s.tb, Tb::Us200);
+    s.tb = Tb::Ns5;
     assert!(!arrow(&mut s, Focus::Horizontal, Arrow::Down, NO_MEANS, 0));
     s.tb = (TIMEBASES - 1) as u8;
     assert!(!arrow(&mut s, Focus::Horizontal, Arrow::Up, NO_MEANS, 0));
@@ -546,13 +549,13 @@ fn horizontal_left_right_move_the_trigger_within_the_record() {
     s.h_pos_ps = kept;
     assert!(arrow(&mut s, Focus::Horizontal, Arrow::Down, NO_MEANS, 0));
     assert_eq!(s.h_pos_ps, kept);
-    for _ in 0..TIMEBASES {
+    for _ in Tb::ALL {
         arrow(&mut s, Focus::Horizontal, Arrow::Up, NO_MEANS, 0);
     }
     let (_, hi) = Window::h_range_ps(&s.acq());
     assert_eq!(s.h_pos_ps, kept.min(hi));
     // Hor Center.
-    s.tb = 15;
+    s.tb = Tb::Us500;
     s.h_pos_ps = kept;
     assert!(hor_centre(&mut s));
     assert_eq!(s.h_pos_ps, 0);
@@ -573,7 +576,7 @@ fn horizontal_left_right_move_the_trigger_within_the_record() {
 )]
 fn timebase_change_reclamps_to_the_h_range() {
     let mut s = Setup::default();
-    s.tb = 14; // 200 us/div, 4K: the range reaches +9.968 / -10 div, far beyond the pan range
+    s.tb = Tb::Us200; // 200 us/div, 4K: the range reaches +9.968 / -10 div, far beyond the pan range
     s.h_pos_ps = i64::MAX;
     let m = menu_of(&s);
     assert!(apply_menu(&mut s, &m, NO_MEANS));
@@ -600,7 +603,7 @@ fn timebase_change_reclamps_to_the_h_range() {
 )]
 fn horizontal_step_is_whole_samples_at_fast_timebases() {
     let mut s = Setup::default();
-    s.tb = 0; // fastest: a 5-column step is below one sample
+    s.tb = Tb::Ns5; // fastest: a 5-column step is below one sample
     let mut last = Window::at(&s.acq(), s.h_pos_ps).first();
     for _ in 0..5 {
         assert!(arrow(&mut s, Focus::Horizontal, Arrow::Right, NO_MEANS, 0));

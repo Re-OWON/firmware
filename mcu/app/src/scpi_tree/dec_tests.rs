@@ -12,6 +12,7 @@ use scope_core::acq::{TIMEBASES, tb_ns};
 use scope_core::fe::{POS_SPAN, PX_PER_DIV, RANGE_MAX, RANGE_MIN, vdiv_uv};
 use scope_core::gen_settings::{Field, GenSettings, ModField};
 use scope_core::setup::Setup;
+use scope_core::timebase::Tb;
 use scope_core::user;
 use scpi::test_support::Sink;
 use scpi::{Dec, Params, Run, Scale, Scpi, Transport};
@@ -280,7 +281,7 @@ fn scale_cands(probe: u64) -> Vec<u64> {
 }
 
 fn tb_cands(_: u64) -> Vec<u64> {
-    (0..TIMEBASES).map(tb_ns).collect()
+    Tb::ALL.into_iter().map(tb_ns).collect()
 }
 
 fn old_scale(v: f64, probe: u64) -> Result<i64, Error> {
@@ -370,7 +371,7 @@ fn screen_setters() -> Vec<Setter> {
             start: |_, _| (),
             old: |v, _| {
                 let v = old_positive(v)?;
-                Ok(old_nearest(v, (0..TIMEBASES).map(|t| (t, tb_ns(t) as f64 * 1e-9))) as i64)
+                Ok(old_nearest(v, Tb::ALL.into_iter().map(|t| (t, tb_ns(t) as f64 * 1e-9))) as i64)
             },
             store: |s, t| s.edit_user(|u| u.tb = t as u8),
             grid: Grid::Nearest { unit: -9, cands: tb_cands },

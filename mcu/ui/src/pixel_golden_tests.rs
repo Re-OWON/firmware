@@ -9,6 +9,7 @@ use crate::menu::{Key, Setting};
 use crate::menu_harness::{Menu, every_menu_page};
 use crate::screen::{self, FftShown, Overlay, Page, Screen};
 use crate::{BAND_BYTES, BANDS, FRAME_BYTES, Frame, Image};
+use scope_core::timebase::Tb;
 use std::boxed::Box;
 use std::format;
 use std::string::String;
@@ -148,10 +149,10 @@ fn acquisition_cases() -> Vec<Case> {
     out.push(c);
     let mut c = Case::new("scope peak detect, slow timebase");
     c.fx.shown.mode = AcqMode::Peak;
-    c.fx.shown.tb = 24;
+    c.fx.shown.tb = Tb::Ms500;
     out.push(c);
     let mut c = Case::new("scope fast timebase");
-    c.fx.shown.tb = 2;
+    c.fx.shown.tb = Tb::Ns20;
     out.push(c);
     let mut c = Case::new("scope not triggered");
     c.edit = |v| Screen { triggered: false, ..v };
@@ -218,7 +219,10 @@ fn analysis_cases() -> Vec<Case> {
     let mut c = Case::new("scope REF A");
     c.edit = |v| {
         let mut refs = crate::refs::RefShown::new();
-        refs.set_shown(0, scope_core::refwave::Info { source: 0, range: 9, tb: 15, probe: 1 });
+        refs.set_shown(
+            0,
+            scope_core::refwave::Info { source: 0, range: 9, tb: Tb::Us500, probe: 1 },
+        );
         Screen { refs, ..v }
     };
     out.push(c);

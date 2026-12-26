@@ -36,7 +36,7 @@ pub fn query<'a>(mask: u8, slots: &'a [Slot], err: Option<&'a str>) -> impl Repl
                         n + 1,
                         u32::from(*source) + 1,
                         u32::from(*range),
-                        u32::from(*tb),
+                        u32::from(*tb as u8),
                         u32::from(*probe),
                         crc
                     )
@@ -57,10 +57,11 @@ mod tests {
     use super::*;
     use crate::Line;
     use crate::reply::text;
+    use scope_core::timebase::Tb;
 
     #[test]
     fn query_texts_and_worst_case() {
-        let i = Ok((Info { source: 1, range: 9, tb: 12, probe: 1 }, 0xabc));
+        let i = Ok((Info { source: 1, range: 9, tb: Tb::Us50, probe: 1 }, 0xabc));
         assert_eq!(
             text(query(0x5, &[i, Err(Stale::Empty)], None)),
             "REF mask 5 R1 CH2 range 9 tb 12 probe 1 crc 00000abc R2 -\r\n"
@@ -78,7 +79,7 @@ mod tests {
             text(query(0xf, &[Err(Stale::Empty); 4], None)),
             "REF mask f R1 - R2 - R3 - R4 -\r\n"
         );
-        let w = || Ok((Info { source: 1, range: u8::MAX, tb: u8::MAX, probe: u8::MAX }, u32::MAX));
+        let w = || Ok((Info { source: 1, range: u8::MAX, tb: Tb::MAX, probe: u8::MAX }, u32::MAX));
         text(query(0xf, &[w(), w(), w(), w()], Some("drive busy")));
     }
 
@@ -86,7 +87,7 @@ mod tests {
     /// formatting), from the values those queries end with.
     #[test]
     fn recorded_lines() {
-        let r3 = Ok((Info { source: 0, range: 10, tb: 15, probe: 1 }, 0xab51_44bb));
+        let r3 = Ok((Info { source: 0, range: 10, tb: Tb::Us500, probe: 1 }, 0xab51_44bb));
         assert_eq!(
             text(query(0, &[Err(Stale::Empty); 4], None)),
             "REF mask 0 R1 - R2 - R3 - R4 -\r\n"

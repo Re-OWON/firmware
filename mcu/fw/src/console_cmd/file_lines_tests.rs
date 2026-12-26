@@ -5,6 +5,7 @@ use files::refs::RefQuery;
 use files::{FileResult, Outcome, SaveTail};
 use scope_core::refwave::Info;
 use scope_core::refwave::Stale;
+use scope_core::timebase::Tb;
 
 fn text(r: impl console::ReplyText) -> String {
     let mut line = console::Line::new();
@@ -56,7 +57,7 @@ fn save_screenshot_lines() {
     );
 }
 
-fn info(source: u8, range: u8, tb: u8, probe: u8, crc: u32) -> Result<(Info, u32), Stale> {
+fn info(source: u8, range: u8, tb: Tb, probe: u8, crc: u32) -> Result<(Info, u32), Stale> {
     Ok((Info { source, range, tb, probe }, crc))
 }
 

@@ -771,6 +771,7 @@ mod walk_tests;
 mod tests {
     use super::walk_tests::Walked;
     use super::*;
+    use crate::timebase::Tb;
     use Lane::{Ch1, Ch2, DecodePairs};
 
     /// A cut record with `take_len` elements that ends `after` elements before the end of the record.
@@ -1360,7 +1361,7 @@ mod tests {
         panic!("plan without Done");
     }
 
-    fn acq_of(tb: u8, depth: crate::acq::Depth, ch_on: [bool; 2], mode: AcqMode) -> Acq {
+    fn acq_of(tb: Tb, depth: crate::acq::Depth, ch_on: [bool; 2], mode: AcqMode) -> Acq {
         Acq { tb, depth, ch_on, mode, split: 0, seg_choice: 0, lp: 0 }
     }
 
@@ -1368,9 +1369,9 @@ mod tests {
     fn deep_acqs() -> [Acq; 3] {
         use crate::acq::Depth;
         [
-            acq_of(10, Depth::K32, [true, true], AcqMode::Sample),
-            acq_of(16, Depth::K32, [true, true], AcqMode::Peak),
-            acq_of(10, Depth::K64, [true, false], AcqMode::Sample),
+            acq_of(Tb::Us10, Depth::K32, [true, true], AcqMode::Sample),
+            acq_of(Tb::Ms1, Depth::K32, [true, true], AcqMode::Peak),
+            acq_of(Tb::Us10, Depth::K64, [true, false], AcqMode::Sample),
         ]
     }
 
@@ -1585,13 +1586,14 @@ mod tests {
     #[test]
     fn slot_records_are_never_cut() {
         use crate::acq::Depth;
-        let single = (0..crate::acq::TIMEBASES as u8)
+        let single = Tb::ALL
+            .into_iter()
             .map(|tb| acq_of(tb, Depth::S16K, [true, false], AcqMode::Sample))
             .find(|a| a.derive().regs.interleave)
             .unwrap();
-        let s16p = acq_of(16, Depth::S16K, [true, true], AcqMode::Peak);
+        let s16p = acq_of(Tb::Ms1, Depth::S16K, [true, true], AcqMode::Peak);
         assert!(s16p.derive().peak_active(), "{s16p:?}");
-        let slot_fit = [acq_of(10, Depth::S16K, [true, true], AcqMode::Sample), single, s16p];
+        let slot_fit = [acq_of(Tb::Us10, Depth::S16K, [true, true], AcqMode::Sample), single, s16p];
         let mut slot_cases = 0;
         for a in slot_fit {
             assert!(!a.derive().deep() && !a.may_be_cut(), "{a:?}");
@@ -1639,7 +1641,7 @@ mod tests {
     #[test]
     fn whole_part_of_a_4k_record_changes_nothing() {
         use crate::acq::Depth;
-        let k4 = acq_of(10, Depth::K4, [true, true], AcqMode::Sample);
+        let k4 = acq_of(Tb::Us10, Depth::K4, [true, true], AcqMode::Sample);
         let samples = k4.depth.samples();
         let mut plan = Plan::new(cfg(samples, [true, true], true, None)).unwrap();
         plan.done();
@@ -1748,7 +1750,8 @@ mod tests {
             (Depth::S8K, 3, FftSize::K8),
             (Depth::K64, 0, FftSize::K16),
         ] {
-            let a = (0..crate::acq::TIMEBASES as u8)
+            let a = Tb::ALL
+                .into_iter()
                 .map(|tb| Acq {
                     tb,
                     depth,
@@ -2046,7 +2049,7 @@ mod tests {
         }
         fn cut(p: &mut Plan) {
             let acq = Acq {
-                tb: 10,
+                tb: Tb::Us10,
                 depth: Depth::K32,
                 ch_on: [true, true],
                 mode: AcqMode::Sample,
@@ -2542,7 +2545,7 @@ mod tests {
         let acq = |depth: u32| {
             let depth = crate::acq::Depth::ALL.into_iter().find(|d| d.samples() == depth).unwrap();
             Acq {
-                tb: 22,
+                tb: Tb::Ms100,
                 depth,
                 ch_on: [true, true],
                 mode: AcqMode::Sample,

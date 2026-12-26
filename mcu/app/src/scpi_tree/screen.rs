@@ -5,7 +5,7 @@ use super::{
     vocab_word,
 };
 use core::fmt::{self, Write};
-use scope_core::acq::{AcqChoice, AcqMode, TB_LABEL, TrigKind, tb_ns};
+use scope_core::acq::{AcqChoice, AcqMode, TrigKind};
 use scope_core::channel::ChannelId;
 use scope_core::fe::PX_PER_DIV;
 use scope_core::measure::{self, Value};
@@ -43,7 +43,7 @@ pub(crate) fn rate_text(out: &mut dyn Write, milli_sps: u64) -> fmt::Result {
 
 /// The status JSON of the HEAD reply (key order and value kinds as the original firmware sends
 /// them). Values = the model (as the matching queries). TIMEBASE SCALE = the s/div label
-/// (`TB_LABEL`: '1.0ms', '10us', '1000s'); CHn SCALE at the tip, 3 digits, ' ' for no prefix ('1.00
+/// (`Tb::label`: '1.0ms', '10us', '1000s'); CHn SCALE at the tip, 3 digits, ' ' for no prefix ('1.00
 /// V', '20.0mV'); OFFSET / HOFFSET in pixels (25 per division); FREQUENCE Hz '%.3f' (0 = no value);
 /// FULLSCREEN 600 always, DATALEN = 600 too except a roll record that is not full and a cut deep
 /// one (`Instrument::screen_len`: the written points); DEPMEM = the record length as the top bar
@@ -58,9 +58,9 @@ pub(super) fn head_json(i: &Remote, w: &mut dyn Write) -> fmt::Result {
     // also during an autoset), or the user's when a set of this message is pending (the next
     // acquisition starts with it)
     let setup = i.pending_user().unwrap_or(shown);
-    let tb_ns_now = tb_ns(setup.tb as usize) as i64;
+    let tb_ns_now = setup.tb.ns() as i64;
     w.write_str("{\"TIMEBASE\":{\"SCALE\":\"")?;
-    w.write_str(TB_LABEL[(setup.tb as usize).min(TB_LABEL.len() - 1)])?;
+    w.write_str(setup.tb.label())?;
     write!(
         w,
         "\",\"HOFFSET\":{}}},",

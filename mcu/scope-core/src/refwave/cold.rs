@@ -1,6 +1,7 @@
 //! The parts that run on an event (a key, a message, a file action, a set-up), never in every pass:
 //! `mcu/fw/memory.x` places each module of this name in the slow flash.
 use super::*;
+use crate::timebase::Tb;
 
 /// Encode the record of `info` + the words of `spans` (columns 0..COLS; missing columns = EMPTY)
 /// into `out` (the whole cluster). false = a field or a span is out of range: `out` is as it was.
@@ -15,7 +16,7 @@ pub fn encode(info: &Info, spans: &[Span], out: &mut [u8; CLUSTER]) -> bool {
     out[0..4].copy_from_slice(&MAGIC);
     out[4..6].copy_from_slice(&VERSION.to_le_bytes());
     (out[SOURCE_AT], out[RANGE_AT], out[TB_AT], out[PROBE_AT]) =
-        (info.source, info.range, info.tb, info.probe);
+        (info.source, info.range, info.tb as u8, info.probe);
     for c in 0..COLS {
         let w = spans.get(c).map_or(EMPTY_RECORD_WORD, |&s| word(s));
         out[WORDS_AT + 2 * c..WORDS_AT + 2 * c + 2].copy_from_slice(&w.to_le_bytes());
@@ -37,7 +38,10 @@ pub fn classify(b: &[u8; CLUSTER]) -> Result<Info, Stale> {
     if u16::from_le_bytes([b[4], b[5]]) != VERSION {
         return Err(Stale::OtherFormat);
     }
-    let info = Info { source: b[SOURCE_AT], range: b[RANGE_AT], tb: b[TB_AT], probe: b[PROBE_AT] };
+    let Some(tb) = Tb::from_index(b[TB_AT].into()) else {
+        return Err(Stale::Lost);
+    };
+    let info = Info { source: b[SOURCE_AT], range: b[RANGE_AT], tb, probe: b[PROBE_AT] };
     let ok = u32::from_le_bytes([b[CRC_AT], b[CRC_AT + 1], b[CRC_AT + 2], b[CRC_AT + 3]])
         == crc(&b[..CRC_AT])
         && info.valid()

@@ -519,6 +519,7 @@ impl Hold {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::timebase::Tb;
     extern crate std;
     use std::vec::Vec;
 
@@ -948,7 +949,7 @@ mod tests {
     /// ratios of ETS are 5, 10, 20 and 40), so no ratio 8 flickers with two equal phases.
     #[test]
     fn interp_ratios_have_no_8() {
-        use crate::acq::{Acq, AcqMode, Depth, TIMEBASES};
+        use crate::acq::{Acq, AcqMode, Depth};
         use crate::window::Mode;
         let mut ratios = std::collections::BTreeSet::new();
         for (depth, ch_on, mode) in Depth::ALL.into_iter().flat_map(|d| {
@@ -956,7 +957,7 @@ mod tests {
                 [AcqMode::Sample, AcqMode::Peak, AcqMode::HiRes].map(move |m| (d, c, m))
             })
         }) {
-            for tb in 0..TIMEBASES as u8 {
+            for tb in Tb::ALL {
                 for (seg_choice, lp) in [(0, 0), (4, 0), (0, 4), (4, 4)] {
                     let a = Acq { tb, depth, ch_on, mode, split: 0, seg_choice, lp };
                     if let Mode::Interp(r) = crate::window::Window::of(&a).mode {
@@ -1301,7 +1302,7 @@ mod tests {
             let acq = [[true, true], [true, false]]
                 .iter()
                 .flat_map(|&ch_on| {
-                    (0..8u8).map(move |tb| Acq {
+                    Tb::ALL.into_iter().take(8).map(move |tb| Acq {
                         tb,
                         depth: Depth::K4,
                         ch_on,

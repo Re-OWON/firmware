@@ -5,6 +5,8 @@ use super::*;
 use scope_core::acq::{Acq, tb_ns};
 use scope_core::record_view::RecordView;
 use scope_core::setup::{AcqMode, display_window};
+use scope_core::timebase::Tb;
+use scope_core::timebase::Tb;
 
 pub(super) fn lists(inst: &Instrument) -> Vec<List> {
     let (dual, ch1) = (falling(), falling_ch1());
@@ -61,12 +63,12 @@ pub(super) enum Hp {
 }
 
 /// `s` at time base `tb` and the position `hp`.
-fn placed(s: Setup, tb: u8, hp: Hp) -> Setup {
+fn placed(s: Setup, tb: Tb, hp: Hp) -> Setup {
     let mut s = Setup { tb, ..s };
     match hp {
         Hp::Centre => {}
         // +2 div: trigger right of centre
-        Hp::Div2 => s.h_pos_ps = 2 * tb_ns(s.acq().tb_index()) as i64 * 1000,
+        Hp::Div2 => s.h_pos_ps = 2 * s.acq().tb.ns() as i64 * 1000,
         Hp::PostMin | Hp::PostMax => {
             // the h_range end whose record has the smallest / largest POST (the other end = the
             // opposite)
@@ -108,11 +110,9 @@ fn centre_setup(name: &str, s: Setup, shown: (Fmt, &str), hp: Hp, fixed: Option<
             assert!(ramp_period(&a) > 1000.0, "{name}: one wrap per PASS take");
             s
         }
-        None => {
-            (0..TIMEBASES as u8).rev().map(with_tb).find(|s| fits(s, shown, hp)).unwrap_or_else(
-                || panic!("{name}: no tb with {fmt:?} {mode} and one ramp wrap per take"),
-            )
-        }
+        None => Tb::ALL.into_iter().rev().map(with_tb).find(|s| fits(s, shown, hp)).unwrap_or_else(
+            || panic!("{name}: no tb with {fmt:?} {mode} and one ramp wrap per take"),
+        ),
     }
 }
 
@@ -198,7 +198,8 @@ pub(super) fn centre(
 /// samples (500 words) from trig_sample - 500. The window counts from the trigger sample, whichever
 /// of the two it is: the trigger is sample 500 of the take in both lists.
 fn lane_single(inst: &Instrument, name: &'static str) -> List {
-    let s = (0..TIMEBASES as u8)
+    let s = Tb::ALL
+        .into_iter()
         .map(|tb| Setup { tb, ..k4(falling_ch1()) })
         .find(|s| {
             let a = s.acq();

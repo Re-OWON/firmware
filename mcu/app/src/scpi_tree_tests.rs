@@ -1,5 +1,7 @@
 //! Host tests of the SCPI tree (app/src/scpi_tree/): one test per node group, the number formats, the change bits.
 extern crate std;
+use scope_core::timebase::Tb;
+use scope_core::timebase::Tb;
 use std::format;
 use std::string::String;
 use std::vec::Vec;
@@ -132,7 +134,7 @@ fn channel_nodes() {
 fn horizontal_and_acquire() {
     let mut b = Bench::new();
     b.run(":HOR:SCAL 1ms");
-    assert_eq!(b.app.user.tb, 16);
+    assert_eq!(b.app.user.tb, Tb::Ms1);
     assert_eq!(b.run(":HOR:SCAL?"), "1e-03");
     b.run(":HOR:OFFS 1");
     assert_eq!(b.app.user.h_pos_ps, 1_000_000_000);
@@ -990,7 +992,7 @@ fn timebase_labels_follow_tb_ns() {
     assert_eq!(TB_LABEL.len(), TIMEBASES);
     for (tb, label) in TB_LABEL.iter().enumerate() {
         let mut want = String::new();
-        eng_sig(&mut want, tb_ns(tb) as i64, -9, 2, "", "s").unwrap();
+        eng_sig(&mut want, tb.ns() as i64, -9, 2, "", "s").unwrap();
         if tb == TIMEBASES - 1 {
             // the one label that is not the formatter's: no kilo prefix
             assert_eq!((want.as_str(), *label), ("1.0ks", "1000s"));

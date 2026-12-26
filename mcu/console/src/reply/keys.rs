@@ -13,6 +13,7 @@ use scope_core::ref_shown::Missing;
 use scope_core::refwave::Info;
 use scope_core::setup::Setup;
 use scope_core::slow_str;
+use scope_core::timebase::Tb;
 use ui::menu::{Event, SegShown, UpgradeResult};
 
 /// `KEY <name> Cancel(SelfCal)`: the key cancelled a running Self-cal.
@@ -162,7 +163,7 @@ pub fn gen_ui(st: &ui::gen_screen::GenUiState) -> impl ReplyText + '_ {
 
 /// How an `ACQ` start ended (fw acquire::Outcome).
 pub enum AcqOutcome {
-    Started { tb: u8 },
+    Started { tb: Tb },
     NoCal,
     NotClean { id: u16, map_rev: u16 },
 }
@@ -170,7 +171,7 @@ pub enum AcqOutcome {
 pub fn acq(o: AcqOutcome) -> impl ReplyText {
     line(move |out| {
         let _ = match o {
-            AcqOutcome::Started { tb } => write!(out, "ACQ started tb {}", u32::from(tb)),
+            AcqOutcome::Started { tb } => write!(out, "ACQ started tb {}", u32::from(tb as u8)),
             AcqOutcome::NoCal => write!(out, "ACQ ERR calibration record"),
             AcqOutcome::NotClean { id, map_rev } => {
                 write!(out, "ACQ ERR image id {:04x} map_rev {}", id, u32::from(map_rev))
@@ -403,7 +404,7 @@ pub fn setup<'a>(s: &'a Setup, running: bool, more: &'a SetupMore) -> impl Reply
     let [c1, c2] = &s.ch;
     let p = &o.cursor_pos;
     let w = words![
-        s.tb,
+        s.tb as u8,
         running,
         s.sweep.wire_code(),
         s.trig_source.index() as u32,
@@ -602,7 +603,7 @@ mod tests {
 
     #[test]
     fn acq_texts() {
-        assert_eq!(text(acq(AcqOutcome::Started { tb: 15 })), "ACQ started tb 15\r\n");
+        assert_eq!(text(acq(AcqOutcome::Started { tb: Tb::Us500 })), "ACQ started tb 15\r\n");
         assert_eq!(text(acq(AcqOutcome::NoCal)), "ACQ ERR calibration record\r\n");
         assert_eq!(
             text(acq(AcqOutcome::NotClean { id: 0xab, map_rev: 3 })),
@@ -626,7 +627,7 @@ mod tests {
     fn setup_records_and_worst_case() {
         let chan = |on, coupling, range, pos| Channel { on, coupling, range, pos, invert: false };
         let user = Setup {
-            tb: 15,
+            tb: Tb::Us500,
             sweep: Sweep::Auto,
             trig_source: scope_core::channel::ChannelId::Ch1,
             trig_level_px: -33,
@@ -660,7 +661,7 @@ mod tests {
             "%SETUP peak f 1 0 0 -21 1 9 -c 0 0 0 1 -2625a0 -1 1 0 1 1 2 1 0 a 1 123 2 805 2 1 3 2 3c 96 64 dc 1 3\r\n"
         );
         let worst = Setup {
-            tb: u8::MAX,
+            tb: Tb::MAX,
             sweep: Sweep::Normal,
             trig_source: scope_core::channel::ChannelId::Ch2,
             trig_level_px: i32::MIN,

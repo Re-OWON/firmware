@@ -1,5 +1,6 @@
 //! Host tests of fpgamap: SCPI screen points and the screen wait over the step record.
 use super::*;
+use scope_core::timebase::Tb;
 
 /// SCPI screen record: take, READY, n pops (one point each in a DUAL window), exactly `points`
 /// codes, point k = sample
@@ -121,8 +122,11 @@ fn screen_wait_releases_its_take_once() {
 }
 
 fn setup_5ns(ch2: bool) -> scope_core::setup::Setup {
-    let mut s =
-        scope_core::setup::Setup { tb: 0, depth: scope_core::acq::Depth::K4, ..Default::default() };
+    let mut s = scope_core::setup::Setup {
+        tb: Tb::Ns5,
+        depth: scope_core::acq::Depth::K4,
+        ..Default::default()
+    };
     s.ch[0].on = true;
     s.ch[1].on = ch2;
     s
@@ -185,7 +189,7 @@ fn screen_read_interp_takes_the_source() {
             ]
         );
         // ZIP: the display window itself
-        let z = scope_core::setup::Setup { tb: 15, ..s };
+        let z = scope_core::setup::Setup { tb: Tb::Us500, ..s };
         let (_, f) = screen_read(&z, 0);
         let writes: Vec<u8> = f.writes().iter().map(|w| w.0).collect();
         assert_eq!(writes, [ZIP_M1, WIN_OFFSET, WIN_WORDS, CMD_TAKE, CMD_RELEASE]);
@@ -197,7 +201,7 @@ fn screen_read_interp_takes_the_source() {
 /// crosses within one sample (in points, at least 2) of screen point 300.
 #[test]
 fn screen_read_step_at_the_centre_everywhere() {
-    for tb in 0..scope_core::acq::TIMEBASES as u8 {
+    for tb in Tb::ALL {
         for depth in scope_core::acq::Depth::ALL {
             for ch_on in [[true, true], [true, false], [false, true]] {
                 let a = scope_core::acq::Acq {

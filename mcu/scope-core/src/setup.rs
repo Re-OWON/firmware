@@ -8,6 +8,7 @@
 pub use crate::acq::AcqMode;
 use crate::acq::{self, Acq, Depth, Slope, Trig, TrigKind, TrigQual};
 use crate::channel::ChannelId;
+use crate::timebase::Tb;
 
 use crate::decode::menu::PackedOptions;
 use crate::fe::{Channel, Coupling};
@@ -24,8 +25,7 @@ use crate::acq::Sweep;
 pub struct Setup {
     pub ch: [Channel; 2],
     pub bw_limit: [bool; 2],
-    /// Timebase index (acq::TB_LABEL).
-    pub tb: u8,
+    pub tb: Tb,
     pub depth: Depth,
     pub trig_source: ChannelId,
     pub slope: Slope,
@@ -108,7 +108,7 @@ impl Default for Setup {
         Setup {
             ch: [ch; 2],
             bw_limit: [false; 2],
-            tb: 15,
+            tb: Tb::Us500,
             depth: Depth::K4,
             trig_source: ChannelId::Ch1,
             slope: Slope::Rising,
@@ -501,7 +501,7 @@ mod tests {
     #[test]
     fn same_record_needs_setup_and_generation() {
         let s = Setup::default();
-        let other = Setup { tb: s.tb + 1, ..s };
+        let other = Setup { tb: s.tb.slower(1), ..s };
         assert!(same_record(&s, 7, Some(&s), 7));
         assert!(!same_record(&s, 7, Some(&s), 8));
         assert!(!same_record(&s, 7, Some(&other), 7));
@@ -561,7 +561,7 @@ mod tests {
         for (di, depth) in Depth::ALL.into_iter().enumerate() {
             for ch in [[true, false], [false, true], [true, true]] {
                 for peak in [false, true] {
-                    for tb in 0..acq::ROLL_FROM_TB {
+                    for tb in Tb::ALL.into_iter().take(acq::ROLL_FROM_TB.index()) {
                         for choice in 0..=5u8 {
                             let base = Setup {
                                 depth,
@@ -592,7 +592,7 @@ mod tests {
                                 choice.min(acq::SEG_LOG2_MAX).min(most_segments_log2(depth, fmt));
                             assert_eq!(
                                 r.seg_log2, want,
-                                "{depth:?} fmt {fmt} ch {ch:?} tb {tb} choice {choice}"
+                                "{depth:?} fmt {fmt} ch {ch:?} tb {tb:?} choice {choice}"
                             );
                             assert_eq!(
                                 (a.derive().segments(), r.segments()),
@@ -705,7 +705,7 @@ mod tests {
         assert!(!fft_allowed(&roll, &RecordView::RUNNING), "running roll: no FFT");
         assert!(fft_allowed(&roll, &RecordView::STOPPED), "held roll record");
         for setup in [
-            Setup { tb: acq::ROLL_FROM_TB - 1, ..roll },
+            Setup { tb: Tb::Ms20, ..roll },
             Setup { sweep: Sweep::Normal, ..roll },
             Setup { xy: true, ..roll },
         ] {
@@ -722,16 +722,16 @@ mod tests {
     /// 4000; inside today's pan range the words stay the centred ones.
     #[test]
     fn k4_dual_split_bounds() {
-        let a = Setup { tb: 14, ..Setup::default() }.acq();
+        let a = Setup { tb: Tb::Us200, ..Setup::default() }.acq();
         assert_eq!(a.derive().split_bounds, (-2000, 1993));
         for (split, post) in [(-2000, 3999), (0, 1999), (1993, 6)] {
             let r = acq::Acq { split, ..a }.derive().regs;
             assert_eq!((r.post, r.pre + r.post + 1), (post, 4000), "split {split}");
         }
-        let div = acq::tb_ns(14) as i64 * 1000;
+        let div = Tb::Us200.ns() as i64 * 1000;
         for h in [-2 * div, 0, div] {
             assert_eq!(
-                Setup { tb: 14, h_pos_ps: h, ..Setup::default() }.acq(),
+                Setup { tb: Tb::Us200, h_pos_ps: h, ..Setup::default() }.acq(),
                 a,
                 "inside the pan range: split 0"
             );

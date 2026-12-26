@@ -12,6 +12,7 @@ use scope_core::fft::{Peak, RunPeak};
 use scope_core::hold::MaskCounts;
 use scope_core::ref_shown::Missing;
 use scope_core::refwave::Info;
+use scope_core::timebase::Tb;
 
 /// A value of the table: what it takes in the record, and both directions.
 pub trait Fields<'a>: Sized {
@@ -337,10 +338,12 @@ impl<'a> Fields<'a> for Info {
     const WORDS: usize = 1;
     #[inline(always)]
     fn put(&self, p: &mut Put<'_, 'a>) {
-        p.word(u32::from_le_bytes([self.source, self.range, self.tb, self.probe]));
+        p.word(u32::from_le_bytes([self.source, self.range, self.tb as u8, self.probe]));
     }
     fn take<S: Source<'a>>(s: &mut S) -> Result<Self, BadWord> {
         let [source, range, tb, probe] = s.bytes()?;
+        let tb = Tb::from_index(tb.into())
+            .ok_or(BadWord { field: "time base", value: u32::from(tb) })?;
         Ok(Info { source, range, tb, probe })
     }
 }

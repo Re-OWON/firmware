@@ -6,6 +6,7 @@ use crate::nref::RefStore;
 use fat::SECTOR;
 use fat::test_support::MemDisk as Mem;
 use scope_core::refwave;
+use scope_core::timebase::TIMEBASES;
 use std::vec::Vec;
 
 #[path = "../../testdata/garbage.rs"]
@@ -364,7 +365,7 @@ fn reference_store_survives_mutated_clusters() {
     let mut m = Mem::new(crate::test_drive::drive());
     let mut buf = [0u8; SECTOR];
     let mut st = RefStore::open(&mut m, &mut buf, true).unwrap();
-    let info = refwave::Info { source: 0, range: RANGE_MIN, tb: 3, probe: 0 };
+    let info = refwave::Info { source: 0, range: RANGE_MIN, tb: Tb::Ns50, probe: 0 };
     let spans: Vec<Span> = (0..refwave::COLS)
         .map(|c| Span { top: (c % 50) as i8, bottom: -((c % 40) as i8) })
         .collect();

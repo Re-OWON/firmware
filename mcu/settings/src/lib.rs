@@ -53,7 +53,7 @@ pub mod upgrade_record;
 
 use fat::Sector;
 use scope_core::acq::Sweep;
-use scope_core::acq::{Depth, Slope, TIMEBASES};
+use scope_core::acq::{Depth, Slope};
 use scope_core::acq::{
     SerialValue, SerialWord, TRIG_BANDS, TRIG_HOLDOFFS, TRIG_TIMES, TrigKind, TrigQual,
 };
@@ -65,6 +65,7 @@ use scope_core::phase::Stored;
 pub use scope_core::phase::{CapPhase, PhaseKey};
 use scope_core::selfcal::Correction;
 use scope_core::setup::Setup;
+use scope_core::timebase::Tb;
 pub use store::{Found, Store};
 
 mod cold;
@@ -327,7 +328,7 @@ pub fn encode_setup(s: &Setup, out: &mut [u8; SETUP_LEN]) {
         );
         o[at::BW_LIMIT] = u8::from(s.bw_limit[i]);
     }
-    out[at::TB] = s.tb;
+    out[at::TB] = s.tb as u8;
     out[at::DEPTH] = match s.depth {
         Depth::K4 => 0,
         // take-run depths (MCU-side analysis records, console only) are test settings: stored as
@@ -393,10 +394,7 @@ pub fn decode_setup(b: &[u8; SETUP_LEN]) -> Option<Setup> {
         };
         s.bw_limit[i] = flag(o[at::BW_LIMIT])?;
     }
-    if b[at::TB] as usize >= TIMEBASES {
-        return None;
-    }
-    s.tb = b[at::TB];
+    s.tb = Tb::from_index(b[at::TB].into())?;
     s.depth = match b[at::DEPTH] {
         0 => Depth::K4,
         1 => Depth::K8,

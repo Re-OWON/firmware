@@ -4,7 +4,8 @@
 //! half / odd / 1000 / 1 / 0.
 extern crate std;
 use super::*;
-use crate::acq::{AcqMode, Depth, TIMEBASES};
+use crate::acq::{AcqMode, Depth};
+use crate::timebase::Tb;
 
 pub struct Case {
     pub acq: Acq,
@@ -34,7 +35,7 @@ impl Case {
 
 pub fn all() -> std::vec::Vec<Case> {
     let mut cases = std::vec::Vec::new();
-    for tb in 0..TIMEBASES as u8 {
+    for tb in Tb::ALL {
         let k32 = Acq {
             tb,
             depth: Depth::K32,

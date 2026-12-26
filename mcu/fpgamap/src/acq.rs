@@ -140,6 +140,7 @@ mod tests {
     use crate::WriteRegs;
     use fpga_model::RegFile;
     use regs::addr;
+    use scope_core::timebase::Tb;
 
     /// The nine writes of `write_serial`: pattern and mask words from 0x40 on, then the config.
     fn serial_writes(r: &scope_core::serial_rows::SerialRows) -> std::vec::Vec<(u8, u16)> {
@@ -158,7 +159,7 @@ mod tests {
     #[test]
     fn k64_single_at_every_timebase() {
         let mut most = 0;
-        for tb in 0..TIMEBASES as u8 {
+        for tb in Tb::ALL {
             for ch_on in [[true, false], [false, true]] {
                 let a = Acq {
                     tb,
@@ -187,7 +188,7 @@ mod tests {
                     "{a:?}"
                 );
                 let on_screen =
-                    12 * u128::from(tb_ns(a.tb_index())) * u128::from(a.derive().rate_milli_sps())
+                    12 * u128::from(a.tb.ns()) * u128::from(a.derive().rate_milli_sps())
                         / 1_000_000_000_000;
                 assert!(on_screen <= 60_000, "{a:?}: {on_screen}");
                 most = most.max(on_screen);
@@ -223,7 +224,7 @@ mod tests {
         for depth in Depth::ALL {
             for peak in [false, true] {
                 for ch_on in [[true, true], [true, false], [false, true], [false, false]] {
-                    for tb in 0..TIMEBASES as u8 {
+                    for tb in Tb::ALL {
                         let a = Acq {
                             tb,
                             depth,
@@ -255,7 +256,7 @@ mod tests {
     fn peak_trig_sample_is_the_sample_domain_one() {
         for depth in [Depth::K4, Depth::K8, Depth::K32] {
             let a = Acq {
-                tb: 15,
+                tb: Tb::Us500,
                 depth,
                 ch_on: [true, true],
                 mode: AcqMode::Peak,
@@ -275,7 +276,7 @@ mod tests {
         }
         // Peak chosen where inactive (5 ns/div: INTERP, interleave) = the Sample record
         let fast = Acq {
-            tb: 0,
+            tb: Tb::Ns5,
             depth: Depth::K4,
             ch_on: [true, false],
             mode: AcqMode::Peak,
@@ -292,7 +293,7 @@ mod tests {
             (false, false, 2)
         );
         let k4 = Acq {
-            tb: 15,
+            tb: Tb::Us500,
             depth: Depth::K4,
             ch_on: [true, true],
             mode: AcqMode::Peak,
@@ -351,7 +352,7 @@ mod tests {
     #[test]
     fn hires_k_never_exceeds_the_interval() {
         let (mut formats, mut nonzero) = ([false; 3], 0);
-        for tb in 0..TIMEBASES as u8 {
+        for tb in Tb::ALL {
             for ch_on in [[true, false], [true, true]] {
                 for mode in [AcqMode::HiRes, AcqMode::Peak] {
                     let a =
@@ -390,7 +391,7 @@ mod tests {
         assert!(formats == [true; 3] && nonzero > 10, "{formats:?} {nonzero}");
         // 125 MSa/s x 2 s/div: the interval is huge, k saturates at 15
         let slow = Acq {
-            tb: TIMEBASES as u8 - 1,
+            tb: Tb::SLOWEST,
             depth: Depth::K4,
             ch_on: [true, true],
             mode: AcqMode::HiRes,
@@ -405,7 +406,7 @@ mod tests {
     fn acq_write_order() {
         let mut bus = RegFile::default();
         Acq {
-            tb: 34,
+            tb: Tb::S1000,
             depth: Depth::K4,
             ch_on: [true, true],
             mode: AcqMode::Sample,

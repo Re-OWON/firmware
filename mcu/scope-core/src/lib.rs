@@ -59,6 +59,7 @@ pub mod take;
 /// app + fw).
 pub mod take_loop_args;
 pub mod text;
+pub mod timebase;
 pub mod tone;
 pub mod trig_align;
 pub mod user;

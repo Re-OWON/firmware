@@ -10,6 +10,8 @@ use scope_core::acq::{Acq, AcqMode, Depth, TIMEBASES};
 use scope_core::hold::{EtsRun, EtsState, Hold};
 use scope_core::setup::Partial;
 use scope_core::setup::Setup;
+use scope_core::timebase::Tb;
+use scope_core::timebase::Tb;
 use scope_core::window::Window;
 use std::vec::Vec;
 
@@ -22,7 +24,8 @@ const BOTH: [bool; 2] = [true, true];
 /// The first INTERP display setting (timebase x depth) of ratio `ratio` that the display aligns and ETS draws
 /// (source fits trig_align::SRC_MAX, a 300-point window, not 64K: real-time there) with the channels `ch_on`.
 fn setting(ratio: u16, ch_on: [bool; 2]) -> Option<(Acq, Window)> {
-    (0..TIMEBASES as u8)
+    Tb::ALL
+        .into_iter()
         .flat_map(|tb| {
             Depth::ALL.into_iter().filter(|&d| d != Depth::K64).map(move |depth| (tb, depth))
         })

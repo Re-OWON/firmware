@@ -256,6 +256,7 @@ mod tests {
     use super::*;
     use fpga_model::{Behaviour, RegFile, Status, Written};
     use scope_core::acq::{Depth, Sweep};
+    use scope_core::timebase::Tb;
 
     impl Behaviour for RollRecord {
         /// The record contract: a FIFO word holds one sample of each channel, in SINGLE two samples
@@ -321,9 +322,7 @@ mod tests {
     fn take_record_follows_the_roll_of_the_setup() {
         let roll =
             Setup { tb: scope_core::acq::ROLL_FROM_TB, sweep: Sweep::Auto, ..Setup::default() };
-        for (setup, taken) in
-            [(roll, true), (Setup { tb: scope_core::acq::ROLL_FROM_TB - 1, ..roll }, false)]
-        {
+        for (setup, taken) in [(roll, true), (Setup { tb: Tb::Ms20, ..roll }, false)] {
             let mut bus = RegFile::with(Status::ready(regs::status::STOPPED));
             assert_eq!(
                 take_record(
@@ -579,9 +578,7 @@ mod tests {
         for depth in Depth::ALL {
             for ch_on in [[true, true], [true, false]] {
                 for sweep in [Sweep::Auto, Sweep::Normal, Sweep::Single] {
-                    for tb in
-                        [0u8, 10, scope_core::acq::ROLL_FROM_TB - 1, scope_core::acq::ROLL_FROM_TB]
-                    {
+                    for tb in [0u8, 10, Tb::Ms20, scope_core::acq::ROLL_FROM_TB] {
                         let mut s = Setup { depth, tb, sweep, ..Setup::default() };
                         s.ch[0].on = ch_on[0];
                         s.ch[1].on = ch_on[1];
@@ -653,8 +650,9 @@ mod tests {
     #[test]
     fn held_record_keeps_its_split_until_run() {
         let cal = Cal::parse(TABLE).unwrap();
-        let div = scope_core::acq::tb_ns(14) as i64 * 1000;
-        let user0 = Setup { tb: 14, h_pos_ps: 5 * div, sweep: Sweep::Normal, ..Setup::default() };
+        let div = Tb::Us200.ns() as i64 * 1000;
+        let user0 =
+            Setup { tb: Tb::Us200, h_pos_ps: 5 * div, sweep: Sweep::Normal, ..Setup::default() };
         let rec = user0.acq();
         let r = rec.derive().regs;
         assert_eq!((rec.split, rec.derive().trig_sample, r.pre, r.post), (750, 2750, 2750, 1249));
@@ -898,7 +896,7 @@ mod tests {
                 partial += u32::from(count > 0 && count < SCREEN_POINTS);
             }
             assert!(partial > 0, "{depth:?}: no partial case covered");
-            let triggered = Setup { tb: 0, ..setup };
+            let triggered = Setup { tb: Tb::Ns5, ..setup };
             assert!(!triggered.roll());
             // not roll: never a roll part; a complete record (all elements, the trigger element in
             // the middle) leaves nothing out

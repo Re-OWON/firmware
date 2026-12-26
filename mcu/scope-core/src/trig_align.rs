@@ -304,6 +304,7 @@ pub fn skip_of(x: &[i8], win: &Window, acq: &Acq, ratio: u16, edge: Edge, vector
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::timebase::Tb;
     extern crate std;
     use std::vec::Vec;
 
@@ -460,7 +461,7 @@ mod tests {
     fn d10a_with_place_puts_the_sine_crossing_within_a_column() {
         use crate::acq::{Acq, AcqMode, Depth};
         let acq = Acq {
-            tb: 0,
+            tb: Tb::Ns5,
             depth: Depth::K4,
             ch_on: [true, true],
             mode: AcqMode::Sample,
@@ -532,7 +533,7 @@ mod tests {
     fn d11_residue_shares_of_an_asynchronous_sine_at_the_unit_amplitude() {
         use crate::acq::{Acq, AcqMode, Depth};
         let acq = Acq {
-            tb: 0,
+            tb: Tb::Ns5,
             depth: Depth::K4,
             ch_on: [true, true],
             mode: AcqMode::Sample,
@@ -591,7 +592,7 @@ mod tests {
     fn d3_phase_of_needs_crossing_unclamped_skip_and_step() {
         use crate::acq::{Acq, AcqMode, Depth};
         let acq = Acq {
-            tb: 0,
+            tb: Tb::Ns5,
             depth: Depth::K4,
             ch_on: [true, true],
             mode: AcqMode::Sample,

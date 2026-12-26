@@ -5,6 +5,7 @@ use super::*;
 use crate::store::{content_crc, newer};
 use fat::Disk;
 use fat::{SECTOR, Volume};
+use scope_core::timebase::TIMEBASES;
 use std::process::Command;
 
 /// Menu value count of the test records (the fw passes ui::menu::SETTINGS).
@@ -1046,6 +1047,7 @@ mod nref_store {
     use crate::nref::{PATH as REF_PATH, RefStore};
     use scope_core::refwave::{self, Info};
     use scope_core::spans::Span;
+    use scope_core::timebase::TIMEBASES;
 
     fn info(k: u8) -> Info {
         Info {

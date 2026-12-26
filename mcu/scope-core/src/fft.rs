@@ -565,6 +565,7 @@ pub fn code_db_tenths(code: i16) -> i32 {
 mod tests {
     use super::*;
     use crate::acq::AcqMode;
+    use crate::timebase::Tb;
 
     /// The `Source` enum (was three bools) leaves the view and the take no larger: 20 and 3 bytes before
     /// (the take is the `latest` FFT state and the take-run config's take); a Math view takes the
@@ -866,7 +867,7 @@ mod tests {
         // AcqDerived::rate_milli_sps,
         // so bin 1 = 2.5 MHz / 8192 = 305.176 Hz (K4 at the same timebase: 250 kSa/s -> 30.518 Hz)
         let k32 = crate::acq::Acq {
-            tb: 16,
+            tb: Tb::Ms1,
             depth: crate::acq::Depth::K32,
             ch_on: [true, true],
             mode: AcqMode::Sample,
@@ -879,7 +880,7 @@ mod tests {
         assert_eq!(bin_milli_hz(1, k4.derive().rate_milli_sps(), 8192), 30_518);
     }
 
-    fn at(tb: u8, depth: crate::acq::Depth, zoom: u8) -> (Fft, u64) {
+    fn at(tb: Tb, depth: crate::acq::Depth, zoom: u8) -> (Fft, u64) {
         let a = crate::acq::Acq {
             tb,
             depth,
@@ -898,24 +899,24 @@ mod tests {
         use crate::acq::Depth;
         // tb 0 one channel = interleaved 250 MSa/s (acq.rs rate_milli_sps: per_clk 2)
         let cases = [
-            (0u8, Depth::K4, 250_000_000_000u64),
-            (16, Depth::K4, 250_000_000),
-            (16, Depth::K32, 2_500_000_000),
+            (Tb::Ns5, Depth::K4, 250_000_000_000u64),
+            (Tb::Ms1, Depth::K4, 250_000_000),
+            (Tb::Ms1, Depth::K32, 2_500_000_000),
         ];
         for (tb, depth, rate) in cases {
             let (f0, r0) = at(tb, depth, 0);
-            assert_eq!(r0, rate, "tb {tb} {depth:?}");
+            assert_eq!(r0, rate, "tb {tb:?} {depth:?}");
             // zoom 0: whole 0..fs/2 over 12 div; zoom 2: a quarter of it
-            assert_eq!(hz_per_div_milli(&f0, r0), (r0 / 2 + 6) / 12, "zoom 0 tb {tb}");
-            assert_eq!(range_milli_hz(&f0, r0), (0, r0 / 2), "zoom 0 range tb {tb}");
+            assert_eq!(hz_per_div_milli(&f0, r0), (r0 / 2 + 6) / 12, "zoom 0 tb {tb:?}");
+            assert_eq!(range_milli_hz(&f0, r0), (0, r0 / 2), "zoom 0 range tb {tb:?}");
             let (f2, r2) = at(tb, depth, 2);
-            assert_eq!(hz_per_div_milli(&f2, r2), (r2 / 8 + 6) / 12, "zoom 2 tb {tb}");
-            assert_eq!(range_milli_hz(&f2, r2), (0, r2 / 8), "zoom 2 range tb {tb}");
+            assert_eq!(hz_per_div_milli(&f2, r2), (r2 / 8 + 6) / 12, "zoom 2 tb {tb:?}");
+            assert_eq!(range_milli_hz(&f2, r2), (0, r2 / 8), "zoom 2 range tb {tb:?}");
         }
         // literals: 250 kSa/s zoom 0 = 125 kHz / 12 = 10.4167 kHz/div; zoom 2 = 2.6042 kHz/div, range 0..31.25 kHz
-        let (f, r) = at(16, Depth::K4, 0);
+        let (f, r) = at(Tb::Ms1, Depth::K4, 0);
         assert_eq!(hz_per_div_milli(&f, r), 10_416_667);
-        let (f, r) = at(16, Depth::K4, 2);
+        let (f, r) = at(Tb::Ms1, Depth::K4, 2);
         assert_eq!(hz_per_div_milli(&f, r), 2_604_167);
         assert_eq!(range_milli_hz(&f, r), (0, 31_250_000));
     }

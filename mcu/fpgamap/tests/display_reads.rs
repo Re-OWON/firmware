@@ -11,6 +11,7 @@ use scope_core::chan_math::{Lane, Math, Op, display_read};
 use scope_core::readout::{Holder, ReadOut};
 use scope_core::setup::Partial;
 use scope_core::spans::{EMPTY, SPAN_COLS, Span};
+use scope_core::timebase::Tb;
 use scope_core::trig_align::{Align, Edge};
 use scope_core::window::{ChanY, Mode, Place, Window};
 
@@ -20,7 +21,8 @@ type Lanes = [[Span; SPAN_COLS]; 2];
 const OLD: Span = Span { top: 9, bottom: -9 };
 
 fn deep(depth: Depth, ch_on: [bool; 2]) -> Acq {
-    (0..TIMEBASES as u8)
+    Tb::ALL
+        .into_iter()
         .map(|tb| Acq { tb, depth, ch_on, mode: AcqMode::Sample, split: 0, seg_choice: 0, lp: 0 })
         .find(|a| a.derive().deep())
         .expect("a deep record")
@@ -292,7 +294,8 @@ fn filling_roll_record_grows_from_the_right() {
     for (depth, on) in
         [(Depth::K8, [true, true]), (Depth::K64, [true, false]), (Depth::K64, [false, true])]
     {
-        let a = (0..TIMEBASES as u8)
+        let a = Tb::ALL
+            .into_iter()
             .map(|tb| Acq {
                 tb,
                 depth,
@@ -383,7 +386,8 @@ fn filling_roll_record_in_a_zip_window() {
 #[test]
 fn record_stopped_shortly_after_its_trigger() {
     const POST: usize = 40;
-    let peak = (0..TIMEBASES as u8)
+    let peak = Tb::ALL
+        .into_iter()
         .map(|tb| Acq {
             tb,
             depth: Depth::K32,
@@ -499,7 +503,8 @@ fn fitted_line(lane: &[Span; SPAN_COLS]) -> (f64, f64) {
 
 /// The fastest settings of a depth draw an INTERP window; `ratio` columns are one sample.
 fn interp(ch_on: [bool; 2]) -> (Acq, Window, usize) {
-    (0..TIMEBASES as u8)
+    Tb::ALL
+        .into_iter()
         .map(|tb| Acq {
             tb,
             depth: Depth::K8,
@@ -865,7 +870,8 @@ fn borders(ch_on: [bool; 2]) -> Vec<Border> {
     let format = if single { Fmt::Single } else { Fmt::Dual };
     let dom = 1 + i32::from(single);
     let fast = |depth| {
-        (0..TIMEBASES as u8)
+        Tb::ALL
+            .into_iter()
             .map(|tb| Acq {
                 tb,
                 depth,
@@ -1165,7 +1171,8 @@ fn between_samples(
 fn columns_between_samples_of_the_record_are_drawn_and_no_others() {
     let mut bad = Vec::new();
     let mut shifts = std::collections::BTreeSet::new();
-    let deep = (0..TIMEBASES as u8)
+    let deep = Tb::ALL
+        .into_iter()
         .map(|tb| Acq {
             tb,
             depth: Depth::K32,
@@ -1336,7 +1343,7 @@ fn ets_bins_at_the_border(cases_of_record: &[(i32, i32)]) {
     let setup = &scope_core::setup::Setup::default();
     let run = EtsRun { setup, stopped: false, eligible: true, gain: [1024; 2] };
     let (mut bad, mut cases, mut partial_bins) = (Vec::new(), 0, 0);
-    let deep = (0..TIMEBASES as u8)
+    let deep = Tb::ALL.into_iter()
         .map(|tb| Acq { tb, depth: Depth::K32, ch_on: [true; 2], mode: AcqMode::Sample, split: 0, seg_choice: 0, lp: 0 })
         .filter(|a| a.derive().deep())
         .filter(|a| {

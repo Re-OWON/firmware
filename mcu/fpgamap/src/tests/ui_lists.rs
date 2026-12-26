@@ -17,6 +17,7 @@ use crate::glass::{
 use crate::regs::addr;
 use crate::spans::FrameUpload;
 use scope_core::spans::{EMPTY, SPAN_COLS, Span};
+use scope_core::timebase::Tb;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -280,7 +281,8 @@ fn xy() -> UiList {
     use crate::start::start;
     use scope_core::setup::Setup;
     let cal = scope_core::fe::Cal::parse(crate::test_record::TABLE).unwrap();
-    let setup = (0..scope_core::acq::TIMEBASES as u8)
+    let setup = Tb::ALL
+        .into_iter()
         .map(|tb| Setup { tb, xy: true, depth: scope_core::acq::Depth::K4, ..Setup::default() })
         .find(|s| {
             !s.acq().derive().regs.interleave

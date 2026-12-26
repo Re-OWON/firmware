@@ -656,6 +656,7 @@ pub fn chosen(mask: u16) -> impl Iterator<Item = (usize, Kind)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::timebase::Tb;
     extern crate std;
     use std::vec::Vec;
 
@@ -686,7 +687,7 @@ mod tests {
         assert_eq!(sub_steps_ps(-1, rate), None);
         assert_eq!(sub_steps_ps(256, 0), None);
         // the step is a whole number of ps at every timebase, one or two channels, every depth (u64 math exact)
-        for tb in 0..crate::acq::TIMEBASES as u8 {
+        for tb in Tb::ALL {
             for (on, depth) in
                 [([true, true], crate::acq::Depth::K4), ([true, false], crate::acq::Depth::K8)]
             {
@@ -694,7 +695,7 @@ mod tests {
                 s.ch[0].on = on[0];
                 s.ch[1].on = on[1];
                 let r = s.acq().derive().rate_milli_sps();
-                assert_eq!(PS_MILLI_SPS % r, 0, "tb {tb} rate {r}");
+                assert_eq!(PS_MILLI_SPS % r, 0, "tb {tb:?} rate {r}");
             }
         }
         // slowest rate (0.25 Sa/s = 250 mSa/s), longest record: no overflow
@@ -875,7 +876,7 @@ mod tests {
             stats: StatsRaw { events: 0x3FF_FFFF, ticks: 0x7FF_FFFF },
         };
         let mut worst = 0;
-        for tb in 0..crate::acq::TIMEBASES as u8 {
+        for tb in Tb::ALL {
             for range in [crate::fe::RANGE_MIN, crate::fe::RANGE_MAX] {
                 for pos in [-128, 127] {
                     let mut setup = crate::setup::Setup::default();
@@ -897,13 +898,13 @@ mod tests {
             timing: Some(TimingResult { rising: 2, last_rise: i64::from(n - 1) * 256, ..t }),
             ..u
         };
-        for tb in [0u8, crate::acq::TIMEBASES as u8 - 1] {
+        for tb in [Tb::FASTEST, Tb::SLOWEST] {
             let mut setup = crate::setup::Setup::default();
             setup.tb = tb;
             let mut b = Buf(std::string::String::new());
             report(&mut b, ChannelId::Ch2, &measured, &setup, Probe::X10).unwrap();
-            assert!(!b.0.contains("f=-") && !b.0.contains("T=-"), "tb {tb}: {}", b.0);
-            assert!(b.0.len() <= 158, "tb {tb}: {}", b.0.len());
+            assert!(!b.0.contains("f=-") && !b.0.contains("T=-"), "tb {tb:?}: {}", b.0);
+            assert!(b.0.len() <= 158, "tb {tb:?}: {}", b.0.len());
         }
         let flat = Update {
             levels: levels(0, 0, 0, 0, 100, 0, 0),
@@ -1334,7 +1335,7 @@ mod tests {
     /// 10k 12 000 uV (25 / 25, inside). Without a period or a running mean the take mean stays.
     #[test]
     fn mean_bounded_phase_locked_square() {
-        let mut s = crate::setup::Setup { tb: 15, ..Default::default() };
+        let mut s = crate::setup::Setup { tb: Tb::Us500, ..Default::default() };
         s.ch[0].range = 8;
         s.ch[0].pos = -2;
         assert_eq!(s.acq().derive().rate_milli_sps(), 500_000_000, "500 kSa/s");
@@ -1603,7 +1604,8 @@ mod tests {
         let mut setup = crate::setup::Setup::default();
         setup.ch[0].on = true;
         setup.ch[1].on = true;
-        let tb = (0..crate::acq::TIMEBASES as u8)
+        let tb = Tb::ALL
+            .into_iter()
             .find(|&tb| {
                 crate::setup::Setup { tb, ..setup }.acq().derive().rate_milli_sps() == 250_000
             })

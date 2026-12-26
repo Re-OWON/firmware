@@ -1094,6 +1094,8 @@ mod lane2_tests {
     use fpga_model::{RegFile, Words};
     use scope_core::acq::{Acq, AcqMode, Depth};
     use scope_core::setup::Partial;
+    use scope_core::timebase::Tb;
+    use scope_core::timebase::Tb;
     use scope_core::window::Window;
     use std::vec::Vec;
 
@@ -1337,7 +1339,7 @@ mod lane2_tests {
     ) -> (Acq, Window, scope_core::chan_math::Math, u16, u16) {
         use scope_core::chan_math::{Lane, Math, display_read};
         let acq = Acq {
-            tb: 0,
+            tb: Tb::Ns5,
             depth: Depth::K4,
             ch_on: [true, true],
             mode: AcqMode::Sample,
@@ -1430,7 +1432,7 @@ mod lane2_tests {
         const PHASES: usize = 24;
         let level = trig_align::Edge { level: 0, falling: false };
         let (mut settings, mut bad) = (0, Vec::new());
-        for tb in 0..TIMEBASES as u8 {
+        for tb in Tb::ALL {
             for depth in Depth::ALL {
                 for (ch_on, vectors) in [[true, true], [true, false], [false, true]]
                     .into_iter()
@@ -1668,7 +1670,7 @@ mod lane2_tests {
             Lane { pos: 0, vdiv_uv: 1_000_000 },
             Lane { pos: 0, vdiv_uv: 1_000_000 },
         );
-        let acq_of = |tb: u8| Acq {
+        let acq_of = |tb: Tb| Acq {
             tb,
             depth: Depth::K4,
             ch_on: [true, true],
@@ -1677,9 +1679,8 @@ mod lane2_tests {
             seg_choice: 0,
             lp: 0,
         };
-        let pass_tb = (0..scope_core::acq::TIMEBASES as u8)
-            .find(|&tb| Window::of(&acq_of(tb)).mode == Mode::Pass)
-            .unwrap();
+        let pass_tb =
+            Tb::ALL.into_iter().find(|&tb| Window::of(&acq_of(tb)).mode == Mode::Pass).unwrap();
         let mut modes = [0; 3];
         for tb in [0u8, 3, 15, pass_tb] {
             let acq = acq_of(tb);
@@ -1730,7 +1731,7 @@ mod lane2_tests {
 
     /// The 4K Sample-mode acquisition of timebase `tb`, both channels on, of
     /// `lpf_math_lane_ripple_is_the_single_pole_gain`.
-    fn lpf_acq_of(tb: u8) -> Acq {
+    fn lpf_acq_of(tb: Tb) -> Acq {
         Acq {
             tb,
             depth: Depth::K4,
@@ -1798,7 +1799,7 @@ mod lane2_tests {
         use scope_core::acq::TIMEBASES;
         use scope_core::chan_math::{CUTOFF_SHIFTS, Lane, Math, Op, display_read};
         use scope_core::window::{Mode, take_window};
-        let mode = |tb: u8| Window::of(&lpf_acq_of(tb)).mode;
+        let mode = |tb: Tb| Window::of(&lpf_acq_of(tb)).mode;
         let tbs = 0..TIMEBASES as u8;
         let interp_tb = tbs
             .clone()
@@ -1917,7 +1918,7 @@ mod lane2_tests {
             ),
         ];
         let (mut zip, mut pass) = (0, 0);
-        for tb in 0..scope_core::acq::TIMEBASES as u8 {
+        for tb in Tb::ALL {
             let acq = Acq {
                 tb,
                 depth: Depth::K4,

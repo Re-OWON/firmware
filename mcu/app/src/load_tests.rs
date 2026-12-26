@@ -8,6 +8,7 @@ use fat::SECTOR;
 use scope_core::acq::{Slope, Sweep, TrigKind, TrigQual};
 use scope_core::decode::menu::{Protocol, protocol, with_protocol};
 use scope_core::setup::Setup;
+use scope_core::timebase::Tb;
 use settings::{Context, SLOTS, Saved, SlotOp, Slots, State, decode, decode_slot, encode};
 use ui::menu::{SETTINGS, Setting, UserSettings, appended_values};
 use ui::refs::RefMenuWrite;
@@ -55,7 +56,7 @@ fn serial_menu() -> UserSettings {
 fn other_setup() -> Setup {
     let trig_qual =
         TrigQual { kind: TrigKind::Pulse, time: 3, band: 2, ..Setup::default().trig_qual };
-    let mut s = Setup { trig_qual, sweep: Sweep::Single, tb: 9, ..Setup::default() };
+    let mut s = Setup { trig_qual, sweep: Sweep::Single, tb: Tb::Us5, ..Setup::default() };
     (s.trig_level_px, s.h_pos_ps) = (17, 2_000_000);
     (s.ch[0].range, s.ch[1].pos) = (5, -20);
     s

@@ -4,6 +4,7 @@
 use crate::command::{App, Ports};
 use crate::controls::menu_choices;
 use crate::timers::reached;
+use scope_core::channel::ChannelId;
 use ui::note::Note;
 
 /// A running AUTO key autoset: the model and the ms its pass reads the settled measure results.
@@ -55,10 +56,10 @@ impl App {
             return false;
         }
         let meas_last = &self.meas_last;
-        let m = [0, 1].map(|c| {
-            meas_last[c]
-                .filter(|_| setup.ch[c].on)
-                .map(|u| scope_core::autoset::ch_meas(&u, &setup, c))
+        let m = ChannelId::each(|ch| {
+            meas_last[ch.index()]
+                .filter(|_| setup.ch[ch.index()].on)
+                .map(|u| scope_core::autoset::ch_meas(&u, &setup, ch))
         });
         if m == [None, None] {
             // nothing measured (no channel on): end without touching the user's setup.

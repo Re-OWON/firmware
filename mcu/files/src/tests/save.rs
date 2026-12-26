@@ -319,7 +319,7 @@ fn ref_save_takes_the_shown_trace_with_its_own_setup() {
     let mut io = ref_io(&mut d);
     let u = UserSettings::new();
     let shown = Setup::default();
-    let running = Setup { tb: shown.tb + 1, ..shown };
+    let running = Setup { tb: shown.tb.slower(1), ..shown };
     assert!(io.request_save(&u, 0, readout()));
     let end = io.poll_save(&run_of(&shown), Some(&running), &u, 5, &mut d, &mut f);
     assert_eq!(end.expect("the save ended").note, RefSaved::Shown);

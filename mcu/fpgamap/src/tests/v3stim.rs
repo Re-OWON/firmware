@@ -6,6 +6,7 @@ use scope_core::acq::{Depth, Slope, TIMEBASES};
 use scope_core::fe::{Cal, Channel};
 use scope_core::gen::GenCal;
 use scope_core::setup::Setup;
+use scope_core::timebase::Tb;
 use scope_core::window::{Fmt, Mode, Window};
 
 mod centre;
@@ -83,7 +84,7 @@ fn disp(s: &Setup) -> Window {
 
 /// CH1 alone at a SINGLE lane time base.
 fn single() -> Setup {
-    ch1_only(Setup { tb: 3, ..Setup::default() })
+    ch1_only(Setup { tb: Tb::Ns50, ..Setup::default() })
 }
 
 fn ch1_only(s: Setup) -> Setup {

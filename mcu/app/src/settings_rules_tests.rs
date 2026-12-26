@@ -1,6 +1,8 @@
 //! The rules between the settings hold whatever path changes them: random keys, SCPI messages,
 //! `*RST`, recalled settings and the console commands on one unit, checked after every step.
 extern crate std;
+use scope_core::timebase::Tb;
+use scope_core::timebase::Tb;
 use std::format;
 use std::string::String;
 
@@ -403,7 +405,7 @@ fn rst_keeps_the_display_choice_of_its_own_message() {
 /// window moves by whole samples, so the marker stands on the trace's trigger point.
 #[test]
 fn a_horizontal_offset_lands_on_a_whole_sample() {
-    for tb in 0..scope_core::acq::TIMEBASES as u8 {
+    for tb in Tb::ALL {
         for div in ["0", "0.5", "1", "-1.3", "2.99", "1e9"] {
             let mut u = Unit::boot();
             u.app.user.tb = tb;

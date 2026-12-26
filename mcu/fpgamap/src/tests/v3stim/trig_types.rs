@@ -5,6 +5,7 @@ use super::*;
 use fpga_model::trigger::{TrigModel, TrigRows, TrigSettings};
 use scope_core::acq::{TrigKind, TrigQual, TrigRegs};
 use scope_core::setup::SegLp;
+use scope_core::timebase::Tb;
 
 /// The trigger spec: clocks after the ramp wrap (raw -128) where the type's event lies, for a
 /// rising sawtooth of 2^sh clocks per code (first clock at code x: (x + 128) << sh); None = the
@@ -147,7 +148,7 @@ fn qualifier(kind: TrigKind, time: u8, holdoff: u8) -> TrigQual {
 }
 
 pub(super) fn lists(inst: &Instrument) -> Vec<List> {
-    let fast = Setup { tb: 3, ..Setup::default() };
+    let fast = Setup { tb: Tb::Ns50, ..Setup::default() };
     let low = Setup { slope: Slope::Falling, ..fast };
     let pulse = Setup { trig_qual: qualifier(TrigKind::Pulse, 7, 12), ..low };
     let timeout =

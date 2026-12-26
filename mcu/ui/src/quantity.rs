@@ -205,7 +205,7 @@ pub(crate) fn timebase_quantity(q: &mut QuantityBuf, label: &str) -> core::fmt::
     timebase_text(&mut q.text, label)
 }
 
-/// The time/div label of the look: `label` (`scope_core::acq::TB_LABEL`, "500us") with its micro
+/// The time/div label of the look: `label` (`scope_core::timebase::Tb::label`, "500us") with its micro
 /// "u" written as the look's micro (`main_chrome::CHROME_PREFIX`: "500μs"). Plain writes, no write!
 /// (core::fmt::write sits in slow flash).
 pub(crate) fn timebase_text<W: core::fmt::Write>(w: &mut W, label: &str) -> core::fmt::Result {

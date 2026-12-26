@@ -2,6 +2,7 @@
 use super::*;
 use scope_core::decode::job::{DecodeJob, Key};
 use scope_core::decode::menu::{DEFAULT, DecodeItem};
+use scope_core::timebase::Tb;
 use scope_core::window::{Mode as WMode, Window};
 
 /// The reply buffer of both transports, bytes.
@@ -357,7 +358,7 @@ fn window_job(setup: &Setup) -> &'static DecodeJob {
 /// Two setups whose key differs: the time base.
 fn two_time_bases() -> (Setup, Setup) {
     let a = Setup::default();
-    let b = Setup { tb: a.tb + 1, ..a };
+    let b = Setup { tb: a.tb.slower(1), ..a };
     let rec = held_record();
     let key =
         |s: &Setup| (scope_core::setup::display_window(s, &rec), s.acq().derive().rate_milli_sps());
@@ -377,10 +378,7 @@ fn a_window_set_in_the_message_makes_the_held_list_old() {
     b.no_error();
     for query in [":DEC:DATA? 0", ":DEC:COUN?"] {
         let mut b = window_bench(a, &a);
-        let msg = std::format!(
-            ":HOR:SCAL {};{query}",
-            scope_core::acq::tb_ns(usize::from(b2.tb)) as f64 * 1e-9
-        );
+        let msg = std::format!(":HOR:SCAL {};{query}", b2.tb.ns() as f64 * 1e-9);
         let sent = parts(&mut b, &msg, |_, need| panic!("{msg}: waited for {need:?}"));
         assert_eq!((sent.concat().trim_end(), b.err().as_str()), ("", CONFLICT), "{msg}");
     }
@@ -416,7 +414,7 @@ fn a_window_set_of_an_earlier_message_is_never_answered_with_the_old_rows() {
 fn a_list_query_after_the_decode_list_key_never_answers_the_list_before_it() {
     let options = DecodeItem::Decode.put(DEFAULT, 1);
     // 10 ms/div, 8K: the window leaves out the first bytes of the record
-    let mut s = Setup { tb: 19, depth: Depth::K8, ..Setup::default() };
+    let mut s = Setup { tb: Tb::Ms10, depth: Depth::K8, ..Setup::default() };
     s.ch[0].on = true;
     let record = scope_core::record_view::RecordView {
         gen: 2,

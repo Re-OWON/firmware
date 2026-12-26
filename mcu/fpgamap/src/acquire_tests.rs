@@ -4,6 +4,7 @@ extern crate std;
 use super::*;
 use fpga_model::{Answers, RegFile};
 use scope_core::readout::Holder;
+use scope_core::timebase::Tb;
 use std::vec::Vec;
 
 use crate::test_record::TABLE;
@@ -500,8 +501,8 @@ fn run_in_a_shot_stop_writes_no_run_and_the_release_resumes_once() {
 fn a_shot_stop_keeps_the_split_of_the_held_record_until_the_arm() {
     use crate::WriteRegs;
     let (mut a, mut bus, p) = (Acquire::new(), fpga(), port());
-    let div = scope_core::acq::tb_ns(14) as i64 * 1000;
-    let taken = Setup { tb: 14, h_pos_ps: 5 * div, ..Setup::default() };
+    let div = Tb::Us200.ns() as i64 * 1000;
+    let taken = Setup { tb: Tb::Us200, h_pos_ps: 5 * div, ..Setup::default() };
     let centred = Setup { h_pos_ps: 0, ..taken };
     assert_ne!(centred.acq().split, taken.acq().split);
     a.set_phase(&mut bus, 0);
@@ -541,8 +542,8 @@ fn a_shot_stop_keeps_the_split_of_the_held_record_until_the_arm() {
 fn the_shot_release_arms_the_shape_the_key_prepared_and_the_split_follows() {
     use crate::WriteRegs;
     let (mut a, mut bus, p) = (Acquire::new(), fpga(), port());
-    let div = scope_core::acq::tb_ns(14) as i64 * 1000;
-    let taken = Setup { tb: 14, h_pos_ps: 5 * div, ..Setup::default() };
+    let div = Tb::Us200.ns() as i64 * 1000;
+    let taken = Setup { tb: Tb::Us200, h_pos_ps: 5 * div, ..Setup::default() };
     let centred = Setup { h_pos_ps: 0, ..taken };
     a.set_phase(&mut bus, 0);
     assert!(matches!(a.start(&mut bus, &p, &taken), Outcome::Started));
@@ -566,8 +567,8 @@ fn the_shot_release_arms_the_shape_the_key_prepared_and_the_split_follows() {
 fn a_resume_after_a_shot_pan_back_rewrites_the_shape_of_the_held_split() {
     use crate::WriteRegs;
     let (mut a, mut bus, p) = (Acquire::new(), fpga(), port());
-    let div = scope_core::acq::tb_ns(14) as i64 * 1000;
-    let taken = Setup { tb: 14, h_pos_ps: 5 * div, ..Setup::default() };
+    let div = Tb::Us200.ns() as i64 * 1000;
+    let taken = Setup { tb: Tb::Us200, h_pos_ps: 5 * div, ..Setup::default() };
     let centred = Setup { h_pos_ps: 0, ..taken };
     a.set_phase(&mut bus, 0);
     assert!(matches!(a.start(&mut bus, &p, &taken), Outcome::Started));
@@ -623,8 +624,8 @@ fn a_shot_resume_key_keeps_the_picked_segment() {
 fn a_held_record_keeps_its_split_over_a_pan_until_run() {
     use crate::WriteRegs;
     let (mut a, mut bus, p) = (Acquire::new(), fpga(), port());
-    let div = scope_core::acq::tb_ns(14) as i64 * 1000;
-    let taken = Setup { tb: 14, h_pos_ps: 5 * div, ..Setup::default() };
+    let div = Tb::Us200.ns() as i64 * 1000;
+    let taken = Setup { tb: Tb::Us200, h_pos_ps: 5 * div, ..Setup::default() };
     a.set_phase(&mut bus, 0);
     assert!(matches!(a.start(&mut bus, &p, &taken), Outcome::Started));
     assert!(a.run_stop(&mut bus, &taken));

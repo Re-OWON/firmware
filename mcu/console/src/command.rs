@@ -7,6 +7,7 @@ use scope_core::channel::ChannelId;
 use scope_core::fft::Fft;
 use scope_core::fft::FftRequest;
 use scope_core::take_loop_args::TakeLoop;
+use scope_core::timebase::Tb;
 
 /// One parsed console line: nothing, a finished reply, or a command of one domain.
 /// The fw has one handler per domain, `fw/src/console_cmd/<domain>.rs`.
@@ -157,7 +158,7 @@ pub enum KeyCmd {
     /// `KEY <name> HOLD <ms>`: a panel key held for ms, with the repeats of a held key.
     Hold(scope_core::key::Key, u32),
     /// `ACQ [<tb>]`: starts the acquisition; None = the timebase of the setup.
-    Acquire(Option<u8>),
+    Acquire(Option<Tb>),
     /// `MEAS? <1|2>`: the channel's last measurement.
     Measure(ChannelId),
     /// `FFT <0|1>`: FFT view off / on with the default settings.

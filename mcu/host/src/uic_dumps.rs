@@ -105,7 +105,7 @@ pub fn build() -> Vec<Scene> {
     // cursor_time_us: Measure > Cursor (key F2) > Type (key F1) three times = Time; the timebase is a knob / SCPI setting, not a menu key
     let mut fx_us = Fixture::default();
     assert_eq!(scope_core::acq::TB_LABEL[13], "100us");
-    fx_us.shown.tb = 13;
+    fx_us.shown.tb = Tb::Us100;
     let keys = [Measure, F2, F1, F1, F1];
     assert_eq!(menu_after(&keys, |_| ()).1.get(Setting::CursorType), 3, "Type Time");
     v.push(scope_scene(

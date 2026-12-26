@@ -7,11 +7,12 @@ use super::{
 };
 use crate::controls::put_h_pos;
 use core::fmt::{self, Write};
-use scope_core::acq::{Sweep, TIMEBASES, tb_ns};
+use scope_core::acq::Sweep;
 use scope_core::channel::ChannelId;
 use scope_core::decode::job::window_part_of;
 use scope_core::fe::{POS_SPAN, PX_PER_DIV, RANGE_MAX, RANGE_MIN, vdiv_uv};
 use scope_core::setup::Setup;
+use scope_core::timebase::Tb;
 use scope_core::user;
 use scpi::{Call, Dec, Error, Node, Response, Scale, Stop, system_error_next};
 use ui::menu::{SETTINGS, Setting};
@@ -127,18 +128,19 @@ pub(super) static CH2: [Node<Instrument>; 6] = [
 
 fn hor_scale_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
     call.params.done()?;
-    sci(out, tb_ns(i.user().tb as usize) as i64, -9, 0)?;
+    sci(out, i.user().tb.ns() as i64, -9, 0)?;
     Ok(())
 }
 
 fn hor_scale_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
     let s = positive(call.params.scaled(&["S"])?)?;
     call.params.done()?;
-    i.edit_user(|u| u.tb = nearest(s, -9, (0..TIMEBASES).map(|t| (t, tb_ns(t)))) as u8)
+    let n = nearest(s, -9, Tb::ALL.into_iter().map(|t| (t.index(), t.ns())));
+    i.edit_user(|u| u.tb = Tb::ALL[n])
 }
 
 fn tb_ps(i: &Remote) -> i64 {
-    tb_ns(i.user().tb as usize) as i64 * 1000
+    i.user().tb.ns() as i64 * 1000
 }
 
 fn hor_offset_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {

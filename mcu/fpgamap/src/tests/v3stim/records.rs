@@ -4,6 +4,7 @@ use super::*;
 use scope_core::acq::AcqRegs;
 use scope_core::setup::AcqMode;
 use scope_core::take::record_window;
+use scope_core::timebase::Tb;
 use std::slice::from_ref;
 
 pub(super) fn lists(inst: &Instrument) -> Vec<List> {
@@ -30,7 +31,7 @@ fn display_lists(inst: &Instrument) -> Vec<List> {
     [
         ("boot", base),
         ("single", single),
-        ("zip", Setup { tb: 20, ..base }),
+        ("zip", Setup { tb: Tb::Ms20, ..base }),
         ("peak", peak),
         ("deep", Setup { depth: Depth::S16K, ..base }),
         ("hpos", Setup { h_pos_ps: i64::MAX / 4, ..base }),
@@ -128,7 +129,7 @@ fn deep32(inst: &Instrument) -> Vec<String> {
 /// store; one display take, then one raw record take of 2048 samples centred on sample 32768
 /// (element 16384) = the record centre = the trigger element; two samples in a FIFO word.
 fn deep64(inst: &Instrument) -> Vec<String> {
-    let k64 = Setup { depth: Depth::K64, tb: 16, ..single() };
+    let k64 = Setup { depth: Depth::K64, tb: Tb::Ms1, ..single() };
     let d64 = inst
         .ops(&k64, &[disp(&k64), Window::new(scope_core::window::Mode::Pass, 32768 - 1024, 2048)]);
     for want in
@@ -156,7 +157,8 @@ fn filter_list(inst: &Instrument, s: &Setup, want: &str) -> Vec<String> {
 
 /// `s` at the fastest DUAL time base whose sample interval `fits`.
 fn dual_tb(s: Setup, fits: impl Fn(u32) -> bool) -> Setup {
-    (0..TIMEBASES as u8)
+    Tb::ALL
+        .into_iter()
         .map(|tb| Setup { tb, ..s })
         .find(|s| {
             let a = s.acq();

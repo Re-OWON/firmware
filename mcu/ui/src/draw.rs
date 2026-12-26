@@ -171,6 +171,7 @@ mod fresh_view_tests {
     use super::*;
     use crate::band_work::Direct;
     use crate::{Image, carbon};
+    use scope_core::timebase::Tb;
 
     /// Columns `x0..=x1` of rows `y0..=y1` holding `c`: (first, last), None = no such pixel.
     fn ink_span(img: &Image, c: Code, x0: i32, x1: i32, y0: i32, y1: i32) -> Option<(i32, i32)> {
@@ -341,7 +342,7 @@ mod fresh_view_tests {
     fn fft_label_lines_end_at_the_right_margin() {
         use crate::fft_label::{self, FftLabel};
         let rate = scope_core::acq::Acq {
-            tb: 16,
+            tb: Tb::Ms1,
             depth: scope_core::acq::Depth::K4,
             ch_on: [true, false],
             mode: scope_core::acq::AcqMode::Sample,

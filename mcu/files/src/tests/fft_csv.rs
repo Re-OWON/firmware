@@ -6,6 +6,7 @@ use crate::fft_csv::{FftCsvIo, NAME, Scale};
 use scope_core::fft::{Fft, Source as FftSource, Unit};
 use scope_core::fft_mcu::COLUMNS;
 use scope_core::fft_view::Trace;
+use scope_core::timebase::Tb;
 use std::println;
 use std::string::{String, ToString};
 
@@ -265,7 +266,7 @@ fn the_longest_frequency_and_levels_of_either_sign_are_written_whole() {
             (setup.ch[0].on, setup.ch[1].on) = (true, both);
             setup.acq().derive().rate_milli_sps()
         };
-        (0..scope_core::acq::TIMEBASES as u8).map(rate).max().unwrap()
+        Tb::ALL.into_iter().map(rate).max().unwrap()
     };
     let top = scope_core::fft_view::CODE_MAX as i16;
     // column codes (base, line); offset; the texts of base and line

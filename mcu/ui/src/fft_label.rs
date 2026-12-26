@@ -547,6 +547,8 @@ mod tests {
     use super::*;
     use scope_core::acq::AcqMode;
     use scope_core::fft::Unit;
+    use scope_core::timebase::Tb;
+    use scope_core::timebase::Tb;
     extern crate std;
     use scope_core::acq::{Acq, Depth};
     use std::string::String;
@@ -585,7 +587,7 @@ mod tests {
         Some(RunPeak { peak, of_view })
     }
 
-    fn lab(tb: u8, depth: Depth, zoom: u8, peak_bin: u16, peak_code: i16) -> FftLabel {
+    fn lab(tb: Tb, depth: Depth, zoom: u8, peak_bin: u16, peak_code: i16) -> FftLabel {
         let rate = Acq {
             tb,
             depth,
@@ -606,7 +608,7 @@ mod tests {
     #[test]
     fn both_view_prints_one_pair_per_shown_spectrum() {
         let rate = Acq {
-            tb: 16,
+            tb: Tb::Ms1,
             depth: Depth::K4,
             ch_on: [true, true],
             mode: AcqMode::Sample,
@@ -813,7 +815,7 @@ mod tests {
         ];
         for source in sources {
             for window in [Window::Rect, Window::Hann, Window::FlatTop] {
-                for tb in 0..TIMEBASES as u8 {
+                for tb in Tb::ALL {
                     for depth in [Depth::K4, Depth::K32] {
                         for dbv in [false, true] {
                             let rate = Acq {

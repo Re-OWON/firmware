@@ -2,6 +2,7 @@
 //! uses for them is the list. Default ramp (sh 11) unless `v3stim_lists` gives a '# ramp' header.
 use super::*;
 use scope_core::record_view::RecordView;
+use scope_core::timebase::Tb;
 
 /// The register file the fw functions run on.
 type FwRegs = RegFile<(Answers, Otherwise)>;
@@ -162,7 +163,7 @@ fn stats(inst: &Instrument) -> Vec<String> {
 /// pops ('P'). Then `start::resume` and the next (complete) record the same way: PRE + 1 + POST
 /// elements.
 fn take_short(inst: &Instrument) -> Vec<String> {
-    let cut = Setup { depth: Depth::K32, tb: 18, ..Setup::default() };
+    let cut = Setup { depth: Depth::K32, tb: Tb::Ms5, ..Setup::default() };
     assert!(cut.acq().derive().deep() && !cut.roll(), "a non-roll deep record");
     let held = RecordView { stopped: true, gen: 0, gain: [1024; 2], split: 0 };
     let mut ts = inst.ops(&cut, &[]);

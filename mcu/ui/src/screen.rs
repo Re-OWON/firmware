@@ -14,6 +14,7 @@ use scope_core::fft::{Peak, RunPeak, Unit};
 use scope_core::hold::MaskCounts;
 use scope_core::measure::{Kind, Source, Value};
 use scope_core::setup::Setup;
+use scope_core::timebase::Tb;
 use scope_core::user::Probe;
 
 mod drawn;
@@ -504,7 +505,7 @@ pub struct LabelInputs {
     view: scope_core::fft::Fft,
     /// What the sample rate follows from (`rate_milli_sps`), as the shown setup holds it: the rate
     /// itself is built only when the label is.
-    tb: u8,
+    tb: Tb,
     depth: scope_core::acq::Depth,
     ch_on: [bool; 2],
     /// The channels' ranges and probes: the dBV level offset.
@@ -646,7 +647,7 @@ pub fn live_input(
             roll,
         }),
         roll,
-        tb_label: scope_core::acq::TB_LABEL[tb_index(s)],
+        tb_label: s.tb.label(),
         ch: ChannelId::each(channel),
         rate_milli_sps: acq.derive().rate_milli_sps(),
         trig_source: s.trig_channel(),
@@ -666,15 +667,9 @@ pub fn live_input(
     }
 }
 
-/// The timebase index of the shown setup, clamped to the table (one rule for the chrome label, the chrome scale and the
-/// cursor readouts).
-fn tb_index(s: &Setup) -> usize {
-    (s.tb as usize).min(scope_core::acq::TB_LABEL.len() - 1)
-}
-
 /// Picoseconds per division of the shown setup's timebase.
 fn tb_ps(s: &Setup) -> u64 {
-    scope_core::acq::tb_ns(tb_index(s)) * 1000
+    s.tb.ns() * 1000
 }
 
 /// Volts/div of channel `c` at the probe tip in uV: VDIV_UV is at the BNC, x the menu PROBE factor (1X / 10X;

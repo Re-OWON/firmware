@@ -7,6 +7,7 @@ use super::*;
 use scope_core::acq::{ReadWrite, SerialValue, TrigKind, TrigQual};
 use scope_core::decode::menu::{self as dm, DecodeItem, DecodeOptions, PackedOptions};
 use scope_core::serial_rows::{bit_period, serial_rows, trigger_rows};
+use scope_core::timebase::Tb;
 
 /// The table samples (14 bit, around the mid code, FPGA gen_stage) of a line at 0, of the middle
 /// level and of a line at 1.
@@ -113,7 +114,7 @@ fn uart_upload(inst: &Instrument, cells: &[bool]) -> Vec<String> {
     v
 }
 
-fn uart_setup(tb: u8) -> Setup {
+fn uart_setup(tb: Tb) -> Setup {
     let v = SerialValue { id: 0xA7, ..Default::default() };
     serial_trigger(Setup { tb, depth: Depth::K4, ..Setup::default() }, v, uart_options())
 }
@@ -121,7 +122,8 @@ fn uart_setup(tb: u8) -> Setup {
 /// The fastest time base with >= 4 samples per bit cell whose pre-trigger part holds more than one
 /// table cycle (the matching message and the near-miss ones before it lie in the take).
 fn uart_tb(bits: usize) -> u8 {
-    (0..TIMEBASES as u8)
+    Tb::ALL
+        .into_iter()
         .filter(|&tb| {
             let a = uart_setup(tb).acq();
             let spc = a.derive().rate_milli_sps() as f64 / 125e9;
@@ -270,11 +272,12 @@ impl BusList {
     fn setup(&self) -> Setup {
         let (name, cell, n) = (self.name, self.cell, self.cells.len());
         let level = if self.two_lines() { 40 } else { 0 };
-        let set = |tb: u8| {
+        let set = |tb: Tb| {
             let s = serial_trigger(Setup { tb, ..k4(Setup::default()) }, self.value, self.opts);
             Setup { trig_level_px: level - s.ch[usize::from(self.two_lines())].pos, ..s }
         };
-        (0..TIMEBASES as u8)
+        Tb::ALL
+            .into_iter()
             .map(set)
             .filter(|s| {
                 let a = s.acq();

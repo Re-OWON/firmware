@@ -9,6 +9,8 @@ use scope_core::acq::Depth;
 use scope_core::fft_mcu::Spectrum;
 use scope_core::spans::EMPTY;
 use scope_core::take::FFT_COMPUTE_STEPS;
+use scope_core::timebase::Tb;
+use scope_core::timebase::Tb;
 use std::boxed::Box;
 use std::vec::Vec;
 
@@ -2335,7 +2337,7 @@ fn held_decode_rides_on_the_loop_runs() {
         self,
         job::{DecodeJob, Phase},
     };
-    let mut s = Setup { tb: 16, ..setup() };
+    let mut s = Setup { tb: Tb::Ms1, ..setup() };
     (s.ch[0].on, s.ch[1].on) = (true, false);
     let rate = (s.acq().derive().rate_milli_sps() / 1000) as u32;
     let code =
@@ -3173,7 +3175,7 @@ fn ets_run_bus_measure_decode_equal_sample() {
     let mut s = setup();
     (s.ch[0].on, s.ch[1].on) = (true, true);
     let live = |gen: u32| RecordView { stopped: false, gen, gain: [1024; 2], split: 0 };
-    let tb = (0..scope_core::acq::TIMEBASES as u8).find(|&tb| {
+    let tb = Tb::ALL.into_iter().find(|&tb| {
         let t = Setup { tb, ..s };
         scope_core::setup::display_window(&t, &live(0))
             .interp_source()
@@ -3277,7 +3279,8 @@ fn leaving_the_ch1_ch2_fft_view_draws_no_old_ets_trace() {
     let live = |gen: u32| RecordView { stopped: false, gen, gain: [1024; 2], split: 0 };
     let mut s = setup();
     (s.ch[0].on, s.ch[1].on) = (true, true);
-    s.tb = (0..scope_core::acq::TIMEBASES as u8)
+    s.tb = Tb::ALL
+        .into_iter()
         .find(|&tb| {
             scope_core::setup::display_window(&Setup { tb, ..s }, &live(0))
                 .interp_source()
@@ -3398,7 +3401,8 @@ fn swapping_the_shown_channel_under_an_ets_lock_draws_the_other_lanes_record() {
         (s.ch[0].on, s.ch[1].on) = (on[0], on[1]);
         s
     };
-    let tb = (0..scope_core::acq::TIMEBASES as u8)
+    let tb = Tb::ALL
+        .into_iter()
         .find(|&tb| {
             let one = Setup { tb, ..with(setup(), [true, false]) };
             scope_core::setup::display_window(&one, &live(0))

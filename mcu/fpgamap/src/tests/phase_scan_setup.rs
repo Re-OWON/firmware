@@ -1,5 +1,6 @@
 //! Host tests of fpgamap: the scan setup of the capture phase and its register writes.
 use super::*;
+use scope_core::timebase::Tb;
 
 #[test]
 fn phase_apply_writes_target_then_strobe() {
@@ -16,7 +17,7 @@ fn phase_scan_setup_flips_at_gnd() {
     user.ch[1].on = false;
     user.ch[0].range = scope_core::fe::RANGE_MAX;
     user.ch[0].pos = 40;
-    user.tb = 3;
+    user.tb = Tb::Ns50;
     user.sweep = Sweep::Single;
     user.trig_level_px = 17;
     user.mode = scope_core::setup::AcqMode::Peak;
@@ -48,7 +49,7 @@ fn phase_scan_setup_ignores_every_user_field_but_the_bandwidth_limit() {
     let mut user = scope_core::setup::Setup {
         ch: [ch; 2],
         bw_limit: [false; 2],
-        tb: 3,
+        tb: Tb::Ns50,
         depth: Depth::K8,
         trig_source: scope_core::channel::ChannelId::Ch2,
         slope: Slope::Falling,

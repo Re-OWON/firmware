@@ -8,6 +8,7 @@
 //! ns clock period, so a step is ~125 ps). Method and window choice: below the imports.
 use crate::{Bus, regs};
 use scope_core::readout::Claim;
+use scope_core::timebase::Tb;
 
 mod choice;
 pub use choice::*;
@@ -49,7 +50,7 @@ pub const WORDS: usize = 512;
 ///     wrong (its scan reports Unsettled).
 pub const SCAN_RANGE: u8 = 10;
 /// Timebase of the scan (500 us/div, as in the eye scan).
-pub const SCAN_TB: u8 = 15;
+pub const SCAN_TB: Tb = Tb::Us500;
 
 /// The scan setup: the default setup (`Setup::default`) with both channels on, DC, SCAN_RANGE, centred, not inverted, SCAN_TB, auto
 /// sweep, Sample acquisition (the scan reads Sample records like Self-cal; no segments, no low-pass, edge trigger without

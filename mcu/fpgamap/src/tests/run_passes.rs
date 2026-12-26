@@ -1,5 +1,6 @@
 //! Host tests of fpgamap: run loop passes: roll display, a whole run, the wait for a record.
 use super::*;
+use scope_core::timebase::Tb;
 
 /// Roll display loop = take / pops / release per pass with the fw's own step writes
 /// (take::write_step); 5 passes (measure on) write CMD_TAKE and CMD_RELEASE once each per pass
@@ -74,7 +75,7 @@ fn one_record_feeds_the_whole_run() {
     whole_run(0, true, (30 + 4000) / 2);
 }
 
-fn whole_run(tb: u8, single: bool, words: u32) {
+fn whole_run(tb: Tb, single: bool, words: u32) {
     use crate::take;
     use scope_core::setup::{Setup, display_window};
     use scope_core::take::{Config, Plan, Step};

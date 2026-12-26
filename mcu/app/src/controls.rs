@@ -13,7 +13,6 @@
 //! larger :HORizontal:OFFSet?); a press moves 5 px (0.2 div).
 use crate::command::FftView;
 use crate::timers::reached;
-use scope_core::acq::{TIMEBASES, tb_ns};
 use scope_core::channel::ChannelId;
 use scope_core::fe::{POS_SPAN, PX_PER_DIV, RANGE_MAX, RANGE_MIN, vdiv_uv};
 use scope_core::fft::{self, Fft, MenuItem, MenuOptions};

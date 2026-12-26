@@ -7,10 +7,12 @@ use fpga_model::{Fmt, Record, RegFile, Take};
 use fpgamap::regs::{self, addr};
 use scope_core::acq::{Acq, AcqMode, Depth, TIMEBASES};
 use scope_core::readout::{Holder, ReadOut};
+use scope_core::timebase::Tb;
 
 /// The first timebase at which `depth` is one deep record (it fills the store).
 fn deep(depth: Depth, ch_on: [bool; 2], mode: AcqMode) -> Acq {
-    (0..TIMEBASES as u8)
+    Tb::ALL
+        .into_iter()
         .map(|tb| Acq { tb, depth, ch_on, mode, split: 0, seg_choice: 0, lp: 0 })
         .find(|a| a.derive().deep() && (!mode.is_peak() || a.derive().peak_active()))
         .expect("a deep record")

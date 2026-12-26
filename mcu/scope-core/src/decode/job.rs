@@ -645,6 +645,7 @@ mod tests {
     use crate::acq::Depth;
     use crate::decode::menu::{DEFAULT, DecodeItem};
     use crate::take::Lane;
+    use crate::timebase::Tb;
 
     const RATE: u32 = 1_000_000;
 
@@ -970,7 +971,7 @@ mod tests {
     /// mode.
     fn stalled_setup(peak: bool) -> Setup {
         let mut s = Setup {
-            tb: 16,
+            tb: Tb::Ms1,
             depth: Depth::K8,
             mode: if peak { crate::setup::AcqMode::Peak } else { crate::setup::AcqMode::Sample },
             ..Setup::default()
@@ -1040,13 +1041,13 @@ mod tests {
     #[test]
     fn held_key_rate_is_the_exact_acquisition_rate() {
         let rec = RecordView::STOPPED;
-        for tb in 0..crate::acq::TIMEBASES as u8 {
+        for tb in Tb::ALL {
             for depth in Depth::ALL {
                 let mut sm = stalled_setup(false);
                 (sm.tb, sm.depth) = (tb, depth);
                 let k = want(on(), false, Some(&sm), &rec, |_| true).expect("held key");
                 let exact = sm.acq().derive().rate_milli_sps();
-                assert_eq!(k.rate_milli_sps(), exact, "tb {tb} {depth:?}");
+                assert_eq!(k.rate_milli_sps(), exact, "tb {tb:?} {depth:?}");
             }
         }
     }
@@ -1572,7 +1573,7 @@ mod tests {
     #[test]
     fn two_lanes_want_both_channels() {
         let i2c = decode::menu::with_protocol(on(), Protocol::I2c);
-        let mut s = Setup { tb: 16, ..Setup::default() };
+        let mut s = Setup { tb: Tb::Ms1, ..Setup::default() };
         (s.ch[0].on, s.ch[1].on) = (true, false);
         let held = |_: &Setup| true;
         let rec = RecordView::STOPPED;

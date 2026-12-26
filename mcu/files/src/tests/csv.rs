@@ -1,6 +1,7 @@
 //! Host tests of the CSV save (csv::CsvIo): the fpgamap text, an old export replaced, the lend refused / denied, a full
 //! drive, and the whole record (K32 / K64, many clusters). The harness is the parent module's (`Ram`, `bus`, `file`, ...).
 use super::*;
+use scope_core::timebase::Tb;
 
 #[test]
 fn csv_save_writes_the_fpgamap_text() {
@@ -152,7 +153,7 @@ const STOPPED_REC: RecordView = RecordView { stopped: true, gen: 0, gain: [1024;
 
 /// A held record of `depth` saved as WAVE<number+1>.CSV from channel `ch`: the file = crate::csv_text text of the whole
 /// source lane over the save's own header, many clusters.
-fn whole_record(depth: scope_core::acq::Depth, tb: u8, dual: bool, ch: usize, number: u8) {
+fn whole_record(depth: scope_core::acq::Depth, tb: Tb, dual: bool, ch: usize, number: u8) {
     use fpgamap::regs::status::{DONE_ANY, STOPPED};
     let mut setup = Setup { depth, tb, ..Setup::default() };
     setup.ch[1].on = dual;

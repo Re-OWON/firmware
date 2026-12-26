@@ -26,9 +26,10 @@ mod tests {
     use super::*;
     use crate::menu::{Event, Key, Setting};
     use crate::menu_harness::Menu;
-    use scope_core::refwave::Info; // the menu + its choices (the fw: Menu + App::settings)
+    use scope_core::refwave::Info;
+    use scope_core::timebase::Tb; // the menu + its choices (the fw: Menu + App::settings)
 
-    const INFO: Info = Info { source: 0, range: 9, tb: 15, probe: 1 };
+    const INFO: Info = Info { source: 0, range: 9, tb: Tb::Us500, probe: 1 };
 
     /// Open Save > Reference (Save menu page 1, Reference = F2).
     fn reference_menu() -> Menu {

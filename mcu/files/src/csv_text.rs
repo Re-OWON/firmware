@@ -276,7 +276,7 @@ pub fn window_rows(acq: &scope_core::acq::Acq) -> WindowRows {
         (true, false) => n / 2,
         (false, false) => n,
     };
-    let span_ps = u64::from(DIVS) * scope_core::acq::tb_ns(acq.tb_index()) * 1000;
+    let span_ps = u64::from(DIVS) * acq.tb.ns() * 1000;
     WindowRows { n, zip, peak, rows, interval_ps: span_ps / rows as u64 }
 }
 
@@ -599,6 +599,8 @@ mod tests {
     use fpga_model::{Fmt, Record};
     use scope_core::acq::AcqMode;
     use scope_core::setup::Partial;
+    use scope_core::timebase::Tb;
+    use scope_core::timebase::Tb;
     use std::string::String;
 
     fn leaked_claim() -> scope_core::readout::Claim<'static> {
@@ -806,10 +808,8 @@ mod tests {
         use scope_core::acq::{Acq, Depth};
         use scope_core::window::Window;
         let mut seen_partial = false;
-        for (tb, depth) in [
-            (scope_core::acq::ROLL_FROM_TB, Depth::K32),
-            (scope_core::acq::TIMEBASES as u8 - 1, Depth::K32),
-        ] {
+        for (tb, depth) in [(scope_core::acq::ROLL_FROM_TB, Depth::K32), (Tb::SLOWEST, Depth::K32)]
+        {
             let a = Acq {
                 tb,
                 depth,
@@ -900,7 +900,7 @@ mod tests {
 
     /// A plain `Acq` of the cut tests: no split, no segment choice, no low-pass.
     fn acq_of(
-        tb: u8,
+        tb: Tb,
         depth: scope_core::acq::Depth,
         ch_on: [bool; 2],
         mode: AcqMode,
@@ -910,7 +910,8 @@ mod tests {
 
     /// The first timebase of `depth` where one channel runs interleaved: a single-channel record.
     fn single_channel_acq(depth: scope_core::acq::Depth) -> scope_core::acq::Acq {
-        (0..scope_core::acq::TIMEBASES as u8)
+        Tb::ALL
+            .into_iter()
             .map(|tb| acq_of(tb, depth, [true, false], AcqMode::Sample))
             .find(|a| a.derive().regs.interleave)
             .unwrap()
@@ -1020,7 +1021,7 @@ mod tests {
         use scope_core::acq::{Acq, Depth};
         use scope_core::window::Window;
         let mut counts = CutCounts::default();
-        for tb in 0..scope_core::acq::TIMEBASES as u8 {
+        for tb in Tb::ALL {
             let k32 = acq_of(tb, Depth::K32, [true, true], AcqMode::Sample);
             let k32p = acq_of(tb, Depth::K32, [true, true], AcqMode::Peak);
             let k64 = acq_of(tb, Depth::K64, [true, false], AcqMode::Sample);
@@ -1071,7 +1072,7 @@ mod tests {
         use scope_core::acq::{Acq, Depth};
         use scope_core::window::{Mode, Window};
         let mut seen = 0;
-        for tb in 0..scope_core::acq::TIMEBASES as u8 {
+        for tb in Tb::ALL {
             for (depth, ch_on) in [
                 (Depth::K32, [true, true]),
                 (Depth::K32, [true, false]),
@@ -1101,7 +1102,7 @@ mod tests {
         use scope_core::acq::{Acq, Depth, tb_ns};
         use scope_core::window::{DIVS, Mode, Window};
         let a = Acq {
-            tb: 0,
+            tb: Tb::Ns5,
             depth: Depth::K4,
             ch_on: [true, false],
             mode: AcqMode::Sample,
@@ -1112,7 +1113,7 @@ mod tests {
         let r = window_rows(&a);
         assert_eq!((r.n, r.rows, r.zip, r.interval_ps), (15, 15, false, 4000), "{r:?}");
         let mut seen = 0;
-        for tb in 0..scope_core::acq::TIMEBASES as u8 {
+        for tb in Tb::ALL {
             for depth in Depth::ALL {
                 for ch_on in [[true, true], [true, false], [false, true]] {
                     let a = Acq {
@@ -1127,7 +1128,7 @@ mod tests {
                     let Mode::Interp(_) = Window::of(&a).mode else { continue };
                     let r = window_rows(&a);
                     let sample_ps = 1_000_000_000_000_000 / a.derive().rate_milli_sps();
-                    let span_ps = u64::from(DIVS) * tb_ns(a.tb_index()) * 1000;
+                    let span_ps = u64::from(DIVS) * a.tb.ns() * 1000;
                     assert_eq!((r.n, r.interval_ps), (r.rows, sample_ps), "{a:?}");
                     assert!(
                         (r.rows as u64 * r.interval_ps).abs_diff(span_ps) <= sample_ps,
@@ -1239,7 +1240,7 @@ mod tests {
     fn record_export_is_the_csv_text_of_the_record() {
         use scope_core::acq::{Acq, Depth};
         let k32 = Acq {
-            tb: 10,
+            tb: Tb::Us10,
             depth: Depth::K32,
             ch_on: [true, true],
             mode: AcqMode::Sample,
@@ -1248,7 +1249,7 @@ mod tests {
             lp: 0,
         };
         let k64 = Acq {
-            tb: 12,
+            tb: Tb::Us50,
             depth: Depth::K64,
             ch_on: [true, false],
             mode: AcqMode::Sample,
@@ -1322,7 +1323,7 @@ mod tests {
     fn record_export_cut_and_roll_rows_are_the_written_samples() {
         use scope_core::acq::{Acq, Depth};
         let cut = Acq {
-            tb: 10,
+            tb: Tb::Us10,
             depth: Depth::K32,
             ch_on: [true, true],
             mode: AcqMode::Sample,
@@ -1393,7 +1394,7 @@ mod tests {
     fn record_export_peak_rows_are_min_and_max() {
         use scope_core::acq::{Acq, Depth};
         let a = Acq {
-            tb: 16,
+            tb: Tb::Ms1,
             depth: Depth::K32,
             ch_on: [true, true],
             mode: AcqMode::Peak,
@@ -1445,7 +1446,7 @@ mod tests {
     fn record_export_abort_releases_once_and_pops_no_more() {
         use scope_core::acq::{Acq, Depth};
         let a = Acq {
-            tb: 10,
+            tb: Tb::Us10,
             depth: Depth::K32,
             ch_on: [true, true],
             mode: AcqMode::Sample,
@@ -1468,7 +1469,7 @@ mod tests {
     fn record_fill_pops_per_cluster() {
         use scope_core::acq::{Acq, Depth};
         let peak = Acq {
-            tb: 16,
+            tb: Tb::Ms1,
             depth: Depth::K32,
             ch_on: [true, true],
             mode: AcqMode::Peak,
@@ -1477,7 +1478,7 @@ mod tests {
             lp: 0,
         };
         let k64 = Acq {
-            tb: 12,
+            tb: Tb::Us50,
             depth: Depth::K64,
             ch_on: [true, false],
             mode: AcqMode::Sample,
@@ -1510,7 +1511,7 @@ mod tests {
     fn max_len_is_the_text_of_the_longest_code_in_every_row() {
         use scope_core::acq::{Acq, Depth};
         let k32 = Acq {
-            tb: 10,
+            tb: Tb::Us10,
             depth: Depth::K32,
             ch_on: [true, true],
             mode: AcqMode::Sample,

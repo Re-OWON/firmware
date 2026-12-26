@@ -12,6 +12,8 @@ use scope_core::fft::Peak;
 use scope_core::measure::LevelUnit;
 use scope_core::measure::Source;
 use scope_core::setup::Setup;
+use scope_core::timebase::Tb;
+use scope_core::timebase::Tb;
 use scope_core::user::Probe;
 extern crate std;
 use std::boxed::Box;
@@ -695,7 +697,7 @@ fn ctx_view<'a>(name: &str, o: &'a Own) -> Screen<'a> {
     match name {
         "cursors + FFT + REF" => {
             let mut refs = refs::RefShown::new();
-            refs.set_shown(0, Info { source: 0, range: 9, tb: 15, probe: 1 });
+            refs.set_shown(0, Info { source: 0, range: 9, tb: Tb::Us500, probe: 1 });
             Screen {
                 fft: FftShown {
                     cfg: Some(Fft { on: true, ..Fft::default() }),
@@ -1266,7 +1268,7 @@ fn bands_without_text_rows_format_no_values() {
     time.menu.set(menu::Setting::CursorType, 3);
     let fft = Some(Fft { on: true, ..Fft::default() });
     let mut refs = refs::RefShown::new();
-    refs.set_shown(0, scope_core::refwave::Info { source: 0, range: 9, tb: 15, probe: 1 });
+    refs.set_shown(0, scope_core::refwave::Info { source: 0, range: 9, tb: Tb::Us500, probe: 1 });
     check_formats_only_text_bands("fft + time cursors + refs", &view_with(&time, fft, refs));
     // Each one-line readout on its own (the widgets that once formatted in all bands)
     let mut counter = own();
@@ -1296,8 +1298,8 @@ fn bands_without_text_rows_format_no_values() {
 fn readout_box_range_text_and_ref_lines_share_no_pixel() {
     let fft = scope_core::fft::Fft { on: true, ..Default::default() };
     let mut two = refs::RefShown::new();
-    two.set_shown(0, scope_core::refwave::Info { source: 0, range: 9, tb: 15, probe: 1 });
-    two.set_shown(2, scope_core::refwave::Info { source: 1, range: 3, tb: 7, probe: 0 });
+    two.set_shown(0, scope_core::refwave::Info { source: 0, range: 9, tb: Tb::Us500, probe: 1 });
+    two.set_shown(2, scope_core::refwave::Info { source: 1, range: 3, tb: Tb::Us1, probe: 0 });
     let mut missing = refs::RefShown::new();
     missing.not_shown(1, refs::Missing::Empty);
     let blank = render(|_| {});
@@ -1582,8 +1584,8 @@ fn dodged_box_clears_the_labels(
 #[test]
 fn dodged_readout_box_and_fft_label_block_share_no_pixel() {
     let mut two = refs::RefShown::new();
-    two.set_shown(0, scope_core::refwave::Info { source: 0, range: 9, tb: 15, probe: 1 });
-    two.set_shown(2, scope_core::refwave::Info { source: 1, range: 3, tb: 7, probe: 0 });
+    two.set_shown(0, scope_core::refwave::Info { source: 0, range: 9, tb: Tb::Us500, probe: 1 });
+    two.set_shown(2, scope_core::refwave::Info { source: 1, range: 3, tb: Tb::Us1, probe: 0 });
     let blank = render(|_| {});
     let mut checked = 0;
     for active in [0u8, 1, 2] {

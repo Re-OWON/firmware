@@ -235,9 +235,8 @@ pub fn ref_info_line(
         -6,
         probe.unit().text(),
     )?;
-    let tb = scope_core::acq::TB_LABEL[(info.tb as usize).min(scope_core::acq::TB_LABEL.len() - 1)];
     w.write_char(' ')?;
-    timebase_text(w, tb)
+    timebase_text(w, info.tb.label())
 }
 
 /// The REF info lines upper left in the plot (manual 'Display On': address number and waveform
@@ -451,7 +450,7 @@ pub struct LiveInput {
     pub status: Status,
     /// Roll (scan) mode (fpgamap Acq::roll): the trigger position marker is not shown.
     pub roll: bool,
-    /// Timebase label, e.g. "1.0ms" (scope_core::acq::TB_LABEL).
+    /// Timebase label, e.g. "1.0ms" (`scope_core::timebase::Tb::label`).
     pub tb_label: &'static str,
     pub ch: [LiveChannel; 2],
     /// Sample rate per channel in mSa/s.

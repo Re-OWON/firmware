@@ -4,6 +4,8 @@
 //! apply_ops, fw keys.rs fft_view_apply) over the real start sequence on a logging bus.
 extern crate std;
 use crate::acquisition::StartRefused;
+use scope_core::timebase::Tb;
+use scope_core::timebase::Tb;
 use std::format;
 use std::string::String;
 use std::vec::Vec;
@@ -593,7 +595,7 @@ fn recall_in_stop_runs() {
     let mut u = Unit::boot();
     u.key(Key::RunStop);
     assert!(u.engine.stopped);
-    let s = Setup { tb: u.app.user().tb + 1, ..*u.app.user() };
+    let s = Setup { tb: u.app.user().tb.slower(1), ..*u.app.user() };
     assert_eq!(u.app.apply(Command::Recall(s), &mut u.engine), Ok(true));
     assert!(!u.engine.stopped, "the recall started the acquisition");
     assert_eq!(u.scpi(":RUNN?").trim(), "RUN");
@@ -856,7 +858,7 @@ fn restart_sequence_starts_the_user_setup_and_ends_autoset() {
 #[test]
 fn acquire_sequence_makes_a_started_setup_the_user_setup() {
     let mut u = with_autoset();
-    let s = Setup { tb: u.app.user().tb + 1, ..*u.app.user() };
+    let s = Setup { tb: u.app.user().tb.slower(1), ..*u.app.user() };
     assert!(u.app.start(Start::Acquire(s), &mut u.engine));
     assert_eq!((*u.app.user(), *u.app.acq_setup()), (s, Some(s)));
     assert!(u.app.autoset().is_none());
@@ -888,7 +890,7 @@ fn selfcal_sequences_end_autoset_turn_gen_off_and_restart() {
         (u.app.autoset().is_none(), u.app.gen.on, u.engine.bus.writes()),
         (true, false, Vec::from([(GEN_ON, 0)]))
     );
-    let step = Setup { tb: u.app.user().tb + 2, ..*u.app.user() };
+    let step = Setup { tb: u.app.user().tb.slower(2), ..*u.app.user() };
     assert!(u.app.start(Start::SelfCalStep(step), &mut u.engine));
     assert_eq!(*u.app.acq_setup(), Some(step));
     assert!(u.app.start(Start::SelfCalEnd, &mut u.engine));
@@ -898,7 +900,7 @@ fn selfcal_sequences_end_autoset_turn_gen_off_and_restart() {
 #[test]
 fn recall_starts_with_the_recalled_setup_and_reports_a_refused_start() {
     let mut u = with_autoset();
-    let s = Setup { tb: u.app.user().tb + 1, ..*u.app.user() };
+    let s = Setup { tb: u.app.user().tb.slower(1), ..*u.app.user() };
     assert_eq!(u.app.apply(Command::Recall(s), &mut u.engine), Ok(true));
     assert_eq!((*u.app.user(), *u.app.acq_setup(), u.app.autoset().is_none()), (s, Some(s), true));
     // refused: the user Setup only, no write, an error
@@ -951,7 +953,8 @@ fn saved_record_loads_into_user_settings() {
     menu[Setting::Ch2Switch as usize] = 1;
     menu[Setting::RecordLength as usize] = LENGTH_64K;
     menu[Setting::CursorType as usize] = 1;
-    let setup = Setup { tb: 7, h_pos_ps: i64::MAX / 4, trig_level_px: 30_000, ..Setup::default() };
+    let setup =
+        Setup { tb: Tb::Us1, h_pos_ps: i64::MAX / 4, trig_level_px: 30_000, ..Setup::default() };
     let saved = Saved::<SETTINGS> {
         current: State { setup, menu, measures: 0b1_0101 },
         selfcal: None,
@@ -2916,7 +2919,7 @@ fn start_in_place_is_the_app_of_choices_loaded_apart() {
     changed.setup.sweep = Sweep::Normal;
     // Single (scope-core user/values.rs MODE_SINGLE)
     changed.menu[Setting::TriggerMode as usize] = 2;
-    changed.setup.tb = 9;
+    changed.setup.tb = Tb::Us5;
     changed.setup.trig_level_px = -17;
     changed.menu[Setting::Ch1Probe as usize] = 1;
     changed.menu[Setting::Ch2Switch as usize] = 1;

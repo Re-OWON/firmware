@@ -15,6 +15,7 @@ use fpgamap::Bus as _;
 use fpgamap::glass::display::*;
 use fpgamap::glass::shot_compare::*;
 use fpgamap::regs::addr::{BACKLIGHT, OVERLAY_DATA, OVERLAY_PTR, PALETTE_0, SHOT_STROBE};
+use scope_core::timebase::Tb;
 use std::boxed::Box;
 use std::string::String;
 use std::vec::Vec;
@@ -302,14 +303,14 @@ fn ref_info_lines() {
     use ui::draw::KEY_AREA;
     use ui::main_screen::{REF_INFO_PITCH, REF_INFO_ROW, ref_info, ref_info_line};
     use ui::refs::{Missing, RefShown};
-    let info = Info { source: 0, range: 7, tb: 15, probe: 1 }; // 100 mV/div at the BNC x 10X
+    let info = Info { source: 0, range: 7, tb: Tb::Us500, probe: 1 }; // 100 mV/div at the BNC x 10X
     let mut t = ui::text::Text24::new();
     ref_info_line(&mut t, 0, &info).unwrap();
     // the chrome formats: "1.00V" / "500μs"
     let (one_volt, hundred_volt, micro_tb) = ("1.00V", "100V", "500μs");
     assert_eq!(t.as_str(), std::format!("R1 CH1 {one_volt} {micro_tb}"));
     let mut t = ui::text::Text24::new();
-    ref_info_line(&mut t, 3, &Info { source: 1, range: 13, tb: 34, probe: 1 }).unwrap();
+    ref_info_line(&mut t, 3, &Info { source: 1, range: 13, tb: Tb::S1000, probe: 1 }).unwrap();
     assert_eq!(t.as_str(), std::format!("R4 CH2 {hundred_volt} 1000s"));
     let plain = main_frame();
     let render = |r: &RefShown| {

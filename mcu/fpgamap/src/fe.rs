@@ -1,4 +1,5 @@
 //! The bus sequences of `scope_core::fe` (the model and the pure parts are there; re-exported here).
+use scope_core::channel::ChannelId;
 use scope_core::fe::*;
 
 use crate::Bus;
@@ -16,7 +17,7 @@ pub fn write_dmm_aux<B: Bus>(bus: &mut B, power: bool, aux1: bool) {
 pub fn write_fe<B: Bus>(fe: &Fe, bus: &mut B, bw_limit: [bool; 2]) {
     let k5 = fe.clamp_rows();
     let groups: [([Setting; 2], [u16; 2]); 8] = [
-        (regs::FE_CH, [0, 1].map(|c| fe.front_end_word(c, bw_limit[c]).word())),
+        (regs::FE_CH, ChannelId::each(|ch| fe.front_end_word(ch, bw_limit[ch.index()]).word())),
         (regs::OFFSET_CH, fe.offset),
         (regs::GAIN, fe.gain.map(|g| g & 0xFFF)),
         (regs::ADC_OFS, fe.adc_ofs.map(|v| v & 0xFF)),

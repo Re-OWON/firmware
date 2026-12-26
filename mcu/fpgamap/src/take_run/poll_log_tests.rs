@@ -4,6 +4,7 @@
 use super::*;
 use core::cell::Cell;
 use core::fmt::Write;
+use scope_core::timebase::Tb;
 use std::string::String;
 
 // Its recording has RAW FFT runs, which only the debug commands ask for.
@@ -244,7 +245,7 @@ fn loop_runs(s: &Setup, reads: RunReads, runs: usize) -> String {
 
 /// Two runs of a running acquisition at the fastest timebase with equivalent-time sampling on.
 fn ets_runs(s: &Setup) -> String {
-    let s = Setup { tb: 0, ..*s };
+    let s = Setup { tb: Tb::Ns5, ..*s };
     let mut log = Log::new();
     log.sh.set_ets(true);
     for gen in [1, 2] {
@@ -259,7 +260,8 @@ fn ets_runs(s: &Setup) -> String {
 fn single_run() -> String {
     let mut s = Setup { depth: Depth::S8K, ..Setup::default() };
     s.ch[1].on = false;
-    s.tb = (0..scope_core::acq::TIMEBASES as u8)
+    s.tb = Tb::ALL
+        .into_iter()
         .find(|&tb| Setup { tb, ..s }.acq().derive().regs.single())
         .expect("a timebase with the interleaved layout");
     let acq = s.acq();
