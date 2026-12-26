@@ -146,6 +146,8 @@ pub enum TreeItem {
     Gen(Field),
     /// A modulation value.
     Modulation(ModValue),
+    /// The sweep stop and the FM deviation (`TypeCut`).
+    ModulationF2(ModValue),
     /// `:CHn:SCALe`, `:CHn:OFFSet`, `:CHn:PROBe:UNIT`.
     Scale(usize),
     Offset(usize),
@@ -205,6 +207,7 @@ impl Item<Instrument> for TreeItem {
             TreeItem::Menu(s, on_option, vocab) => i.menu_set(s, vocab, on_option, call),
             TreeItem::Gen(field) => gen_set(field, i, call),
             TreeItem::Modulation(ref value) => modulation_value_set(value, i, call),
+            TreeItem::ModulationF2(ref value) => modulation_f2_set(value, i, call),
             TreeItem::Scale(c) => scale_set(c, i, call),
             TreeItem::Offset(c) => offset_set(c, i, call),
             TreeItem::ProbeUnit(c) => probe_unit_set(c, i, call),
@@ -226,7 +229,9 @@ impl Item<Instrument> for TreeItem {
             TreeItem::DecodeData => return decode_data_query(i, call, out),
             TreeItem::Menu(s, _, vocab) => i.menu_query(s, vocab, call, out),
             TreeItem::Gen(field) => gen_query(field, i, call, out),
-            TreeItem::Modulation(ref value) => modulation_value_query(value, i, call, out),
+            TreeItem::Modulation(ref value) | TreeItem::ModulationF2(ref value) => {
+                modulation_value_query(value, i, call, out)
+            }
             TreeItem::Scale(c) => scale_query(c, i, call, out),
             TreeItem::Offset(c) => offset_query(c, i, call, out),
             TreeItem::ProbeUnit(c) => probe_unit_query(c, i, call, out),

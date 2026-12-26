@@ -2,6 +2,7 @@
 
 use super::{Suspended, gen_trigger, vocab_word};
 use crate::command::App;
+use crate::command::generator::SetByMessage;
 use crate::controls::{self, Means};
 use ::dmm::Session;
 use core::cell::LazyCell;
@@ -83,15 +84,14 @@ pub struct Pending {
     settings: UserSettings,
     user: Setup,
     gen: GenSettings,
-    /// This message set the generator frequency or period itself (`TypeCut`: not a cut of the file
-    /// limit).
-    pub(super) freq_set: bool,
+    /// What this message set itself (`TypeCut`: not a cut of the file limit).
+    pub(super) set_by: SetByMessage,
 }
 
 impl Pending {
-    /// This message set the generator frequency or period.
-    pub fn freq_set(&self) -> bool {
-        self.freq_set
+    /// What this message set itself: the frequency or period, the sweep stop or FM deviation.
+    pub(crate) fn set_by(&self) -> SetByMessage {
+        self.set_by
     }
 
     pub fn new() -> Self {
@@ -102,7 +102,7 @@ impl Pending {
             settings: UserSettings::new(),
             user: Setup::default(),
             gen: GenSettings::default(),
-            freq_set: false,
+            set_by: SetByMessage::default(),
         }
     }
 
@@ -157,7 +157,7 @@ impl Pending {
     pub fn clear(&mut self) {
         self.len = 0;
         self.reset = false;
-        self.freq_set = false;
+        self.set_by = SetByMessage::default();
     }
 
     /// Queue `op` (see the type). The one overflow place: more than PENDING ops in a message = -223 (Too much

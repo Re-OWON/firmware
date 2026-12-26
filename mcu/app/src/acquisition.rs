@@ -85,7 +85,7 @@ impl App {
             self.restart(ac, *self.user);
             return;
         };
-        if !self.changed_in_stop() {
+        if !self.changed_in_stop() && self.armed_sweep == self.user.sweep {
             // pan-only (or no) change: a held record pans, a running one restarts
             match ac.pan(&shown, &self.user) {
                 Some(h_pos_ps) => self.put_panned(shown, h_pos_ps),
