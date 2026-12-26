@@ -97,9 +97,7 @@ pub fn screen_readout<B: Bus>(
         single,
         &display_window(setup, rec),
         record,
-        scope_core::window::SCREEN_POINTS,
-        skip,
-        tail,
+        crate::window::ScreenCut { points: scope_core::window::SCREEN_POINTS, skip, tail },
         emit,
     );
 }

@@ -1089,9 +1089,7 @@ fn screen_readout_uses_only_samples_of_the_record() {
                     at.single(),
                     &b.win,
                     part.samples(&b.acq),
-                    scope_core::window::SCREEN_POINTS,
-                    skip,
-                    tail,
+                    window::ScreenCut { points: scope_core::window::SCREEN_POINTS, skip, tail },
                     |c| got.push(c),
                 );
                 let code = if at.single() { b.codes[0] } else { b.codes[ch] };
