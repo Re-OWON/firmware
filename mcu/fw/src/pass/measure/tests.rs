@@ -120,6 +120,9 @@ fn trigger_centre_with_measure_source_math_centres_on_the_signal() {
     let mut hold = app::readout_view::CounterHold::NEW;
     assert!(pass_measure_update(&mut h.s.hw.fpga, acq, &mut hold, &setup), "a new measurement");
     assert_eq!(acq.app.meas_last().map(|m| m.is_some()), [true, true], "the channels' values");
+    // the power kinds need the periods of both channels beside the Math stream
+    let periods = |m: Option<scope_core::measure::Update>| m.and_then(|u| u.timing?.periods());
+    assert_eq!(acq.app.meas_last().map(|m| periods(m).is_some()), [true, true], "their timing");
     // Trigger > Center
     assert_eq!(h.s.acq.app.user().trig_level_px, 0);
     after(&mut h, Key::F4, Event::Do(Act::TriggerCenter), 1000);

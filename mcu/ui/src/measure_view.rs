@@ -148,6 +148,21 @@ mod amp_tests {
         assert_eq!(as_value(15, 750, LevelUnit::Probe(Probe::X1)), Value::Permille(750));
     }
 
+    /// Apparent power reads in VA, the power factor as a plain ratio with two decimals.
+    #[test]
+    fn power_kinds_read_in_va_and_as_a_ratio() {
+        let text = |kind: Kind, raw| {
+            let mut t = Text24::new();
+            put_value(&mut t, Some(as_value(kind.index(), raw, LevelUnit::Watt)), LevelUnit::Watt);
+            t
+        };
+        assert_eq!(text(Kind::Apparent, 2_000_000_000).as_str(), "2.00VA");
+        assert_eq!(text(Kind::Apparent, 1_500_000).as_str(), "1.50mVA");
+        assert_eq!(text(Kind::PowerFactor, 984).as_str(), "0.98");
+        assert_eq!(text(Kind::PowerFactor, -1000).as_str(), "-1.00");
+        assert_eq!(text(Kind::PowerFactor, -4).as_str(), "0.00");
+    }
+
     /// Every level kind of AxB reads in the unit of the two probes and fits its Stats cell at the
     /// widest value; a value of the other form reads '-'.
     #[test]
@@ -520,6 +535,8 @@ mod tests {
                 Value::MilliDb(_) => Value::MilliDb(-99_990),
                 Value::MilliDeg(_) => Value::MilliDeg(-180_000),
                 Value::Permille(_) => Value::Permille(1000),
+                Value::NanoVa(_) => Value::NanoVa(999_000_000_000_000_000),
+                Value::PowerFactor(_) => Value::PowerFactor(-1000),
                 Value::SignedPs(_) => Value::SignedPs(-999_900_000_000),
                 Value::Product(_) => unreachable!("the unit is a probe's"),
             };

@@ -1759,6 +1759,112 @@ mod tests {
         assert_eq!(stats_page(0b1, 1).count(), 0);
     }
 
+    /// The updates of a record of 4000 samples of both channels (`a`, `b`: code of a sample) and of
+    /// their product, whose trace is limited to the code span.
+    fn power_record(
+        a: impl Fn(f64) -> f64,
+        b: impl Fn(f64) -> f64,
+    ) -> ([Option<Update>; 2], Update) {
+        let code = |v: f64| v.round().clamp(-128.0, 127.0) as i8;
+        let (a, b): (Vec<i8>, Vec<i8>) =
+            (0..4000).map(|i| (code(a(f64::from(i))), code(b(f64::from(i))))).unzip();
+        let product: Vec<i8> =
+            a.iter().zip(&b).map(|(&a, &b)| code(f64::from(a) * f64::from(b) / 25.0)).collect();
+        let of = |codes: &[i8]| record_update(codes, false, None);
+        ([Some(of(&a)), Some(of(&b))], of(&product))
+    }
+
+    /// A sine of `amp` codes and 310 samples per period (12.9 periods in the record).
+    fn sine(amp: f64, phase_deg: f64) -> impl Fn(f64) -> f64 {
+        move |i| amp * (i / 310.0 * std::f64::consts::TAU + phase_deg.to_radians()).sin()
+    }
+
+    fn both_on() -> crate::setup::Setup {
+        let mut s = crate::setup::Setup::default();
+        (s.ch[0].on, s.ch[1].on) = (true, true);
+        s
+    }
+
+    /// Apparent = RMS of CH1 x RMS of CH2 as their readouts show them, at the largest unit too.
+    #[test]
+    fn apparent_power_is_the_product_of_both_rms_values() {
+        let s = both_on();
+        let (meas, math) = power_record(sine(50.0, 0.0), sine(40.0, 60.0));
+        let rms = [0, 1].map(|c| {
+            match value_scaled(
+                meas[c].as_ref().unwrap(),
+                s.acq().derive().rate_milli_sps(),
+                s.ch[c].pos,
+                MathUnit::Uv(1_000_000),
+                false,
+                Kind::Rms,
+            ) {
+                Some(Value::Uv(uv)) => uv as f64 / 1e6,
+                v => panic!("{v:?}"),
+            }
+        });
+        assert!((rms[0] - 2.0 / 2f64.sqrt()).abs() < 0.03, "{rms:?}");
+        for per_div in [1_000_000_000u64, 100_000_000_000_000_000] {
+            let unit = MathUnit::Product(per_div);
+            let Some(Value::NanoVa(n)) = power_value(&meas, &math, &s, unit, Kind::Apparent) else {
+                panic!("no value")
+            };
+            let (got, want) = (n as f64 / per_div as f64, rms[0] * rms[1]);
+            assert!((got - want).abs() <= 1e-4 * want, "{got} of {want}");
+        }
+    }
+
+    /// The power factor over 12.9 periods: 1 in phase, 0 at 90 degrees, negative with one input
+    /// inverted, never past 1.
+    #[test]
+    fn power_factor_follows_the_phase() {
+        let s = both_on();
+        let pf = |phase, amp| {
+            let (meas, math) = power_record(sine(50.0, 0.0), sine(amp, phase));
+            match power_value(&meas, &math, &s, MathUnit::Product(1_000_000_000), Kind::PowerFactor)
+            {
+                Some(Value::PowerFactor(m)) => m,
+                v => panic!("{v:?}"),
+            }
+        };
+        assert!((950..=1000).contains(&pf(0.0, 40.0)), "{}", pf(0.0, 40.0));
+        assert!(pf(90.0, 40.0).abs() <= 20, "{}", pf(90.0, 40.0));
+        assert!((pf(60.0, 40.0) - 500).abs() <= 20, "{}", pf(60.0, 40.0));
+        assert!((-1000..=-950).contains(&pf(0.0, -40.0)), "{}", pf(0.0, -40.0));
+    }
+
+    /// No apparent power and no power factor: a channel off or missing, a DC or flat input, a
+    /// clipped channel or product, a PEAK record, a sum instead of a product.
+    #[test]
+    fn power_values_are_none_without_a_whole_signal() {
+        let (s, unit) = (both_on(), MathUnit::Product(1_000_000_000));
+        let none =
+            |r: &([Option<Update>; 2], Update), s: &crate::setup::Setup, unit, what: &str| {
+                for k in [Kind::Apparent, Kind::PowerFactor] {
+                    assert_eq!(power_value(&r.0, &r.1, s, unit, k), None, "{what} {k:?}");
+                }
+            };
+        let good = power_record(sine(50.0, 0.0), sine(40.0, 0.0));
+        assert!(power_value(&good.0, &good.1, &s, unit, Kind::PowerFactor).is_some());
+        assert_eq!(power_value(&good.0, &good.1, &s, unit, Kind::Mean), None, "no power kind");
+        none(&good, &s, MathUnit::Uv(1_000_000), "sum");
+        for c in 0..2 {
+            let mut off = s;
+            off.ch[c].on = false;
+            none(&good, &off, unit, "channel off");
+            let mut missing = good;
+            missing.0[c] = None;
+            none(&missing, &s, unit, "no update");
+        }
+        let peak = crate::setup::Setup { mode: crate::acq::AcqMode::Peak, ..s };
+        assert!(peak.acq().derive().peak_active());
+        none(&good, &peak, unit, "PEAK");
+        none(&power_record(sine(50.0, 0.0), |_| 30.0), &s, unit, "DC");
+        none(&power_record(|_| 0.0, sine(50.0, 0.0)), &s, unit, "flat");
+        none(&power_record(sine(20.0, 0.0), sine(200.0, 0.0)), &s, unit, "clipped channel");
+        none(&power_record(sine(100.0, 0.0), sine(100.0, 0.0)), &s, unit, "clipped product");
+    }
+
     /// pair_value: CH2 against CH1 from the two updates' bins (CH2 = half amplitude, +90 degrees at
     /// 1 kHz): Gain -6.02 dB, Phase +90 deg, Delay -250 us; a channel off, a missing bin, or a
     /// single-channel kind gives None; the probe factor scales the channel's amplitude (CH2 x10

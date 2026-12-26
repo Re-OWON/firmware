@@ -604,3 +604,75 @@ fn a_probe_change_restarts_the_math_source_statistics() {
     assert_eq!(after.count, 1, "the old factor's values are gone");
     assert_eq!((after.min(), after.max()), (after.cur(), after.cur()));
 }
+
+/// CH1 a voltage and CH2 a current (probe option 5), Math AxB, both channels with 10 periods.
+fn power_inputs() -> (UserSettings, Setup, [Option<Update>; 2], RunMeas) {
+    let timing = scope_core::meas_stream::TimingResult {
+        rising: 11,
+        last_rise: 10 * 100 * 256,
+        ..Default::default()
+    };
+    let channel = || Update::of(Some(levels(1000)), Some(timing), None, StatsRaw::default());
+    let mut s = settings(mask(&[Kind::Apparent, Kind::PowerFactor]), 2, 3);
+    s.set(Setting::Ch2Probe, 5);
+    (s, setup(true, true), [channel(), channel()], math_take(1000))
+}
+const POWER: [usize; 2] = [Kind::Apparent.index(), Kind::PowerFactor.index()];
+
+/// Both power kinds have a value with Source Math, AxB and one voltage and one current probe, and
+/// none at another Source, Math choice or probe pair.
+#[test]
+fn power_kinds_need_the_product_of_a_voltage_and_a_current() {
+    let (good, st, ml, t) = power_inputs();
+    let read = |s: &UserSettings| {
+        let mut sh = shown();
+        sh.readout(s, &ml, Some(&t), &st, 500, true);
+        POWER.map(|k| sh.meas.values[k].is_some())
+    };
+    assert_eq!(read(&good), [true; 2]);
+    let changed = |f: &dyn Fn(&mut UserSettings)| {
+        let mut s = good;
+        f(&mut s);
+        read(&s)
+    };
+    assert_eq!(changed(&|s| s.set(Setting::Ch2Probe, 0)), [false; 2], "two voltages");
+    assert_eq!(changed(&|s| s.set(Setting::Ch1Probe, 5)), [false; 2], "two currents");
+    assert_eq!(changed(&|s| s.set_math(1)), [false; 2], "a sum");
+    assert_eq!(changed(&|s| s.set_math(0)), [false; 2], "Math off");
+    assert_eq!(changed(&|s| s.set(Setting::MeasureSource, 0)), [false; 2], "Source CH1");
+}
+
+/// A change of a probe or of the Math choice starts the statistics of the power kinds over.
+#[test]
+fn a_probe_or_math_change_restarts_the_power_statistics() {
+    let (s, st, ml, t) = power_inputs();
+    let mut scaled = s;
+    scaled.set(Setting::Ch2Probe, 4);
+    let mut sum = s;
+    sum.set_math(1);
+    for (next, count) in [(scaled, 1), (sum, 0)] {
+        let mut sh = shown();
+        sh.readout(&s, &ml, Some(&t), &st, 0, true);
+        sh.readout(&s, &ml, Some(&t), &st, 500, true);
+        assert_eq!(POWER.map(|k| sh.stats.kind(k).count), [2; 2]);
+        sh.readout(&next, &ml, Some(&t), &st, 1000, true);
+        assert_eq!(POWER.map(|k| sh.stats.kind(k).count), [count; 2]);
+    }
+}
+
+/// The Trend of the apparent power counts in milli-codes of the product, that of the power factor
+/// in 1/1000: neither saturates.
+#[test]
+fn trend_draws_the_power_kinds() {
+    let (s, st, ml, t) = power_inputs();
+    for kind in [Kind::Apparent, Kind::PowerFactor] {
+        let mut s = s;
+        s.set_measures(mask(&[kind]));
+        s.set_trend(true);
+        let (mut sh, mut h) = (shown(), trend_hold());
+        sh.readout(&s, &ml, Some(&t), &st, 500, true);
+        trend(&mut h, sh.stats(), &s, &st, true);
+        let points = h.trend_points().collect::<std::vec::Vec<_>>();
+        assert!(matches!(points[..], [1..=1_648_000]), "{kind:?}: {points:?}");
+    }
+}

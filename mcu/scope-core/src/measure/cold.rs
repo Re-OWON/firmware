@@ -57,15 +57,15 @@ pub fn power_value(
         return None;
     }
     let rate = acq.rate_milli_sps();
-    let rms = |c: usize| {
-        let u = meas[c].as_ref().filter(|u| setup.ch[c].on && !clipped(u))?;
-        u.timing?.periods()?;
-        Some(i64::from(u.rms_milli_code_at(rate, setup.ch[c].pos)))
-    };
-    // milli-codes x milli-codes; one milli-code of the product is `DIV` of them
-    // (chan_math: product code = a x b / PX_PER_DIV)
+    // the RMS of both channels, milli-codes x milli-codes
+    let mut product = 1;
+    for (u, ch) in meas.iter().zip(&setup.ch) {
+        let u = u.as_ref().filter(|u| ch.on && !clipped(u))?;
+        u.timing.as_ref()?.periods()?;
+        product *= i64::from(u.rms_milli_code_at(rate, ch.pos));
+    }
+    // one milli-code of the Math product is `DIV` of them (its code = a x b / PX_PER_DIV)
     const DIV: i64 = crate::fe::PX_PER_DIV as i64 * 1000;
-    let product = rms(0)? * rms(1)?;
     match k {
         Kind::Apparent => {
             // quotient and remainder apart: the whole product x step does not fit an i64

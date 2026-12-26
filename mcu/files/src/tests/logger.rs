@@ -85,10 +85,14 @@ fn scope_row_values_of_every_unit() {
     v[13] = Some(Value::MilliDeg(45_000));
     v[14] = Some(Value::SignedPs(-3_000));
     v[15] = Some(Value::Permille(255));
-    let mask = 1 << 1 | 1 << 5 | 1 << 12 | 1 << 13 | 1 << 14 | 1 << 15;
+    v[16] = Some(Value::NanoVa(2_000_000_000));
+    v[17] = Some(Value::PowerFactor(-870));
+    let mask = 1 << 1 | 1 << 5 | 1 << 12 | 1 << 13 | 1 << 14 | 1 << 15 | 3 << 16;
+    let header = header(LogSource::Scope { mask: 3 << 16, ch: Source::Math, unit: VOLT }, 0);
+    assert!(header.as_str().ends_with("),VA (VA),PF\r\n"), "{:?}", header.as_str());
     assert_eq!(
         scope_row(0, mask, Some(&v), VOLT, VOLT).as_str(),
-        "0.000,0.000002500000,0.000001,-6.02,45.0,-0.000000003000,25.5\r\n"
+        "0.000,0.000002500000,0.000001,-6.02,45.0,-0.000000003000,25.5,2.000000,-0.870\r\n"
     );
 }
 
@@ -171,6 +175,8 @@ fn every_header_and_row_has_all_its_columns_and_a_line_end() {
                         Kind::Gain => Value::MilliDb(signed),
                         Kind::Phase => Value::MilliDeg(signed),
                         Kind::Duty => Value::Permille(signed),
+                        Kind::Apparent => Value::NanoVa(signed),
+                        Kind::PowerFactor => Value::PowerFactor(signed),
                         _ => Value::Uv(signed),
                     })
                 })

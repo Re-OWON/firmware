@@ -750,13 +750,13 @@ mod probe_tests {
 mod measure_mask_tests {
     use super::*;
 
-    /// The mask spans every `Kind` (Gain, Phase, Delay are bits 12-14, Duty bit 15); All lists only
-    /// the 12 single kinds.
+    /// The mask spans every `Kind` (Gain, Phase, Delay are bits 12-14, Duty bit 15, the power
+    /// kinds bits 16 and 17); All lists only the 12 single kinds.
     #[test]
     fn set_measures_keeps_the_pair_type_bits() {
-        assert_eq!((MEASURE_KINDS, SINGLE_KINDS), (16, 12));
+        assert_eq!((MEASURE_KINDS, SINGLE_KINDS), (18, 12));
         let mut u = UserSettings::new();
-        for bit in [12u16, 13, 14, 15] {
+        for bit in [12u32, 13, 14, 15, 16, 17] {
             u.set_measures(1 << bit);
             assert_eq!(u.measures(), 1 << bit, "bit {bit}");
         }

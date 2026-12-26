@@ -245,3 +245,43 @@ fn a_record_with_a_mask_of_16_bits_loads_with_its_types_and_values_unchanged() {
         assert!(decode_slot::<SETTINGS>(&b, &appended_values(), empty).is_none(), "S{}", empty + 1);
     }
 }
+
+/// The types of mask bits 16 and 17 (the power kinds) come back from the current state and from a
+/// slot, beside types of the low 16 bits.
+#[test]
+fn the_power_kinds_survive_a_record_and_a_slot() {
+    let state = |mask: u32| {
+        let mut u = UserSettings::new();
+        u.set_measures(mask);
+        let measures = u.measures() as u16;
+        State { setup: Setup::default(), menu: u.values(), measures }
+    };
+    let loaded = |st: &State<SETTINGS>| {
+        let mut u = UserSettings::new();
+        ui::menu::load_values(&mut u, &st.menu);
+        u.load_measures(st.measures, &st.menu);
+        u.measures()
+    };
+    let defaults = UserSettings::new().values();
+    let saved = Saved::<SETTINGS> {
+        current: state(0x3_8001),
+        selfcal: None,
+        selfcal_on: None,
+        gen_zero: None,
+        half_gain: [0; 2],
+        gen: None,
+        phase: None,
+    };
+    let mut sector = [0u8; fat::SECTOR];
+    encode(
+        &saved,
+        &SlotOp::Put(0, state(0x2_0040)),
+        Slots::Empty,
+        Context { seq: 1, master: 0, defaults: &defaults },
+        &mut sector,
+    );
+    let (_, back) = decode::<SETTINGS>(&sector, 0, &defaults).unwrap();
+    assert_eq!(loaded(&back.current), 0x3_8001);
+    let slot = settings::decode_slot::<SETTINGS>(&sector, &defaults, 0).unwrap();
+    assert_eq!(loaded(&slot), 0x2_0040);
+}
