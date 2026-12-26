@@ -2434,12 +2434,17 @@ struct UartRoll {
 
 impl UartRoll {
     fn new() -> UartRoll {
+        UartRoll::on(scope_core::acq::ROLL_FROM_TB)
+    }
+
+    /// The pattern recorded at the timebase `tb` (a roll at ROLL_FROM_TB or slower, else a deep
+    /// record).
+    fn on(tb: Tb) -> UartRoll {
         use scope_core::decode::{
             self,
             menu::{BAUDS, DecodeItem},
         };
-        let setup = Setup { depth: Depth::K32, tb: scope_core::acq::ROLL_FROM_TB, ..setup() };
-        assert!(setup.acq().roll(setup.sweep, setup.xy));
+        let setup = Setup { depth: Depth::K32, tb, ..setup() };
         let oldest = scope_core::window::Window::h_range_ps(&setup.acq()).1;
         let setup = Setup { h_pos_ps: oldest, ..setup };
         let rate = (setup.acq().derive().rate_milli_sps() / 1000) as u32;
@@ -2490,6 +2495,128 @@ impl UartRoll {
         }
         assert!(matches!(sh.outcome, Outcome::Spans { .. }), "{:?}", sh.outcome);
     }
+}
+
+impl UartRoll {
+    /// One loop run on the held record of generation `gen` of `s` with `written` samples (a roll:
+    /// the newest of the ring; else the first of a cut deep record), as the fw loop starts it: the
+    /// FFT take of the size asked, the decode read of `job` and `defer`. Returns what `start`
+    /// answered (true = the run carries the FFT take) and whether the run ended with an FFT
+    /// result.
+    fn loop_run(
+        &self,
+        sh: &mut TakeRunner,
+        s: &Setup,
+        gen: u32,
+        written: u16,
+        (size, defer): (FftSize, bool),
+        job: &mut scope_core::decode::job::DecodeJob,
+    ) -> (bool, bool) {
+        let rec = RecordView { gen, ..REC };
+        let mut m = model_of(s, [&self.lane, &record(1)]);
+        match m.live.as_mut() {
+            Some(live) => live.length = written,
+            None => m.records[0].length = written,
+        }
+        let key = self.key(s, &rec, true);
+        let take = fft::FftRequest::new(
+            FftTake { size, source: scope_core::take::FftSource::Ch1 },
+            fft::Window::Hann,
+        );
+        let started = sh
+            .start(
+                &mut m,
+                RunRecord { setup: Some(s), held: true, view: rec },
+                RunReads {
+                    fft: Some(take),
+                    decode: job.run_take(Some(key), 0),
+                    defer,
+                    ..Default::default()
+                },
+                0,
+                Holder::TakeLoop,
+            )
+            .expect("a held record starts");
+        let mut steps = 0;
+        while sh.active() || sh.compute_pending() {
+            if sh.compute_pending() && !sh.active() {
+                sh.compute_step(Some(s));
+            } else {
+                sh.poll(&mut m, Some(s), 0, rec, job);
+            }
+            steps += 1;
+            assert!(steps < 1_000_000);
+        }
+        assert!(matches!(sh.outcome, Outcome::Spans { .. }), "{:?}", sh.outcome);
+        (started, sh.fft().is_some())
+    }
+}
+
+/// A held roll stopped after 1000 samples, FFT view and decode on: the FFT take of 8K or 16K finds
+/// too few samples in the first runs (the FFT is dropped), then no later run carries it, so the
+/// decode gets its reads and ends with the frames of the written part. Also a cut deep record.
+#[test]
+fn held_record_too_short_for_the_fft_lets_the_decode_read() {
+    use scope_core::decode::job::{DecodeJob, Phase};
+    let roll = UartRoll::new();
+    let newest = scope_core::window::Window::h_range_ps(&roll.setup.acq()).0;
+    for defer in [false, true] {
+        let s = Setup { h_pos_ps: newest, ..roll.setup };
+        let (mut sh, _ro) = fresh();
+        let mut job = DecodeJob::new();
+        // (size asked, the run carries the FFT take): 16K, then 8K, both dropped; no take after
+        let asks = [
+            (FftSize::K16, true),
+            (FftSize::K8, true),
+            (FftSize::K16, false),
+            (FftSize::K8, false),
+            (FftSize::K16, false),
+            (FftSize::K8, false),
+        ];
+        for (run, (size, carries)) in asks.into_iter().enumerate() {
+            let got = roll.loop_run(&mut sh, &s, REC.gen, 1000, (size, defer), &mut job);
+            assert_eq!(got, (carries, false), "defer {defer} run {run}: no FFT result");
+        }
+        assert_eq!(job.phase(), Phase::Done, "defer {defer}");
+        assert!(!job.entries().0.is_empty(), "defer {defer}: the frames of the written part");
+    }
+    // a cut deep record: the same, its written part below N
+    let cut = UartRoll::on(scope_core::acq::ROLL_FROM_TB.faster());
+    let s = Setup { h_pos_ps: 0, ..cut.setup };
+    assert!(cut.setup.acq().derive().deep() && !cut.setup.acq().roll(s.sweep, s.xy));
+    let (mut sh, _ro) = fresh();
+    let mut job = DecodeJob::new();
+    for (run, carries) in [true, false, false, false].into_iter().enumerate() {
+        let got = cut.loop_run(&mut sh, &s, REC.gen, 1000, (FftSize::K8, false), &mut job);
+        assert_eq!(got, (carries, false), "cut deep run {run}");
+    }
+    assert_eq!(job.phase(), Phase::Done, "cut deep");
+}
+
+/// The dropped FFT take of a held record binds that record only, and an N the record can hold: a
+/// new generation with N samples written gets its spectrum, and an 8K take after a dropped 16K
+/// gets its spectrum when 8K are written.
+#[test]
+fn fft_dropped_for_a_held_record_does_not_bind_another_record() {
+    use scope_core::decode::job::DecodeJob;
+    let roll = UartRoll::new();
+    let newest = scope_core::window::Window::h_range_ps(&roll.setup.acq()).0;
+    let s = Setup { h_pos_ps: newest, ..roll.setup };
+    let (mut sh, _ro) = fresh();
+    let mut job = DecodeJob::new();
+    let run = |sh: &mut TakeRunner, job: &mut DecodeJob, gen, written, size| {
+        roll.loop_run(sh, &s, gen, written, (size, false), job)
+    };
+    // generation 7: 16K dropped (and 8K asked at 1000 samples too), nothing more carried
+    assert_eq!(run(&mut sh, &mut job, 7, 1000, FftSize::K16), (true, false));
+    assert_eq!(run(&mut sh, &mut job, 7, 1000, FftSize::K16), (false, false));
+    // generation 8 with N samples: its spectrum
+    assert_eq!(run(&mut sh, &mut job, 8, 16384, FftSize::K16), (true, true));
+    // generation 9: 16K dropped at 9000 samples; 8K asked at 9000 samples: its spectrum
+    assert_eq!(run(&mut sh, &mut job, 9, 9000, FftSize::K16), (true, false));
+    assert_eq!(run(&mut sh, &mut job, 9, 9000, FftSize::K8), (true, true));
+    // a 16K ask of the generation is left out again (the 8K result is not its own)
+    assert_eq!(run(&mut sh, &mut job, 9, 9000, FftSize::K16), (false, false));
 }
 
 /// A held roll that was stopped after 1000 of its 32K samples, decode on: a window before the
