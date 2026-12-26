@@ -1339,13 +1339,7 @@ mod tests {
         let before = crate::usb::host::resets_answered();
         crate::usb::host::port_reset();
         let mut out = console::Line::new();
-        let mut w = crate::pass::state::Work {
-            acq: &mut *acq,
-            ui: &mut *ui,
-            usb: &mut *usb,
-            files: &mut *files,
-            pending: &mut *pending,
-        };
+        let mut w = crate::pass::state::Work { acq, ui, usb, files, pending };
         crate::console_cmd::screen::console_screen(&mut out, ScreenCmd::Shot(0), hw, &mut w, power);
         let shot = crate::usb::host::resets_answered();
 
