@@ -97,7 +97,8 @@ fn take_run_start_reply(
     }
 }
 
-/// `SHADOW MEAS STATS <ch> <page>`: statistics of the chosen types of the Source channel.
+/// `SHADOWM? <ch> stats <page>`: statistics of the chosen types of the Measure Source
+/// (scope_core::measure::Stats); no rows for the channel that is not the Source.
 fn take_run_meas_stats_reply(
     out: &mut Line,
     acq: &AcqState,
@@ -105,13 +106,10 @@ fn take_run_meas_stats_reply(
     ch: ChannelId,
     page: u8,
 ) {
-    // Statistics of the chosen types of the Source channel (scope_core::measure::Stats)
+    // Source Math has no channel number here: its statistics answer to either
     let src = acq.app.settings().measure_source();
-    let mask = if src == scope_core::measure::Source::Channel(ch) {
-        acq.app.settings().measures()
-    } else {
-        0
-    };
+    let other = src == scope_core::measure::Source::Channel(ch.other());
+    let mask = if other { 0 } else { acq.app.settings().measures() };
     let none = reply::MeasStatRow { kind: 0, cur: None, mean: None, min: None, max: None, n: 0 };
     let mut rows = [none; 3];
     let mut n = 0;

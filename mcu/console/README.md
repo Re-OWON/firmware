@@ -124,7 +124,7 @@ Builds with `debug-cmds` only:
 | `ETS?` | ETS bins, fed and rejected records | `%ETS` `held.rs` `ets_status` |
 | `SHADOW?` | the last run; a finished one is compared with the glass | `SHADOW <idle\|running\|waiting\|stale>`, `SHADOW failed <why>`, or `%SHCMP` `take_run.rs` `compare` |
 | `SHADOWM? <ch>` | raw measure results of the newest finished run | `%SHM` `take_run.rs` `meas`, or `SHADOWM <ch> -` |
-| `SHADOWM? <ch> stats <0\|1>` | statistics of the chosen measure types, three per page | `%SHMS` `take_run.rs` `meas_stats` |
+| `SHADOWM? <ch> stats <0\|1>` | statistics of the chosen measure types, three per page; Measure Source Math answers to either `<ch>` | `%SHMS` `take_run.rs` `meas_stats` |
 | `RDUMP? <ch> H`, `RDUMP? <ch> W`, `RDUMP? <ch> R <p>`, `RDUMP? <ch> D <p>` | a new take of the held record per call: header, written part, 128 codes of the record / of the display window | `record.rs` `dump_header`, `dump_written`, `dump_page`, or `ERR RDUMP <why>` |
 | `RTAKE? <1\|2\|12> <reps>` | 1 to 4 takes of the whole record; `same` = takes equal to the first | `record.rs` `rtake`, or `ERR RTAKE <why>` |
 | `SREAD? <sector> <page>` | 128 bytes of the USB drive's flash. The CRC-32 stands last: a cut line fails it | `SREAD s <sector> p <page> n 128 <hex> crc <hex8>` or `ERR SREAD <why>` |
