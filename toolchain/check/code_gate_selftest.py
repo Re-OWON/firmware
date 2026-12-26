@@ -161,6 +161,7 @@ def wrong_trees(tree):
         results.append(('style: fault committed, base = HEAD', wrong_tree(tree, 'style', {SMALL_RS: fault}, base='HEAD', committed=True) == 1))
         results.append(('style: base is HEAD, nothing changed', wrong_tree(tree, 'style', {}, base='HEAD') == 1))
     results += input_trees(tree) + lint_trees(tree) + edge_trees(tree) + structure_trees(tree) + missing_trees(tree) + pattern_trees(tree) + moved_trees(tree)
+    results += absolute_style_trees(tree)
     top = os.path.dirname(tree)
     results += testdata_trees(tree) + dirty_style_trees(tree) + sizes_row_trees(tree) + branch_style_trees(tree)
     results += mcu_gate_trees(tree, top) + hot_list_trees(top)
@@ -351,11 +352,33 @@ def branch_style_trees(tree):
     return out
 
 
+def absolute_style_trees(tree):
+    """mcu/**/*.rs is judged absolutely (authors' tree, which has style_reasons.txt): a hit that the base commit has already
+    fails, a line with a row in style_reasons.txt passes, the same class on another text fails."""
+    if published():
+        return []   # no style_reasons.txt there: the files are compared with the base
+    rows = 'toolchain/publish/style_reasons.txt'
+    small, reasons = open(os.path.join(tree, SMALL_RS)).read(), open(os.path.join(tree, rows)).read()
+    open(os.path.join(tree, SMALL_RS), 'w').write(small + '// ' + 'x' * 120 + '\n')
+    git_commit(tree, 'an old hit')
+    git_commit(tree, 'after the old hit')   # the base of the run is HEAD~1: it has the hit already
+    old = run(tree, '--only', 'style').returncode
+    open(os.path.join(tree, SMALL_RS), 'w').write(small)
+    git_commit(tree, 'old hit back')
+    kept = {SMALL_RS: small + '// run gate_kept.py\n', rows: reasons + 'script name | mcu/dmm/src/lib.rs | gate_kept.py | selftest\n'}
+    other = {SMALL_RS: small + '// run gate_other.py\n', rows: kept[rows]}
+    return [('style: a hit of the base commit in an mcu Rust file fails', old == 1),
+            ('style: an mcu Rust line with a row in style_reasons.txt passes', wrong_tree(tree, 'style', kept) == 0),
+            ('style: the same class on a text without a row fails', wrong_tree(tree, 'style', other) == 1),
+            ('style: the line without its row fails', wrong_tree(tree, 'style', {SMALL_RS: kept[SMALL_RS]}) == 1)]
+
+
 def moved_trees(tree):
     """check_style on a moved file (git rename detection between the base and the working tree): the old wide lines
-    do not count as new, one more does; a new file has no base. Gate code: toolchain/check/code_gate.py renamed_paths."""
-    a, b, c = 'mcu/dmm/src/gate_wide_a.rs', 'mcu/dmm/src/gate_wide_b.rs', 'mcu/dmm/src/gate_wide_c.rs'
-    body = ''.join(f'fn gate_wide_{i}() {{}}\n// {"x" * 120} {i}\n' for i in range(4))
+    do not count as new (Python below fpga/: the Rust of mcu/ is judged absolutely), one more does;
+    a new file has no base. Gate code: toolchain/check/code_gate.py renamed_paths."""
+    a, b, c = 'fpga/gate_wide_a.py', 'fpga/gate_wide_b.py', 'fpga/gate_wide_c.py'
+    body = ''.join(f'def gate_wide_{i}(): pass\n# {"x" * 120} {i}\n' for i in range(4))
     open(os.path.join(tree, a), 'w').write(body)
     git_commit(tree, 'wide file')   # the base of the runs is HEAD~1: the file with 4 wide lines
     git_commit(tree, 'after the wide file')   # a base that is HEAD itself fails
@@ -363,11 +386,11 @@ def moved_trees(tree):
         ('style: moved file, wide lines unchanged', wrong_tree(tree, 'style', {}, base='HEAD~1', moves=[(a, b)]) == 0),
     ]
     os.rename(os.path.join(tree, a), os.path.join(tree, b))
-    open(os.path.join(tree, b), 'a').write('// ' + 'y' * 120 + '\n')
+    open(os.path.join(tree, b), 'a').write('# ' + 'y' * 120 + '\n')
     results.append(('style: moved file, one more wide line', run(tree, '--only', 'style', base='HEAD~1').returncode == 1))
     os.rename(os.path.join(tree, b), os.path.join(tree, a))
     open(os.path.join(tree, a), 'w').write(body)
-    open(os.path.join(tree, c), 'w').write('fn gate_other() { let v = [1, 2, 3]; drop(v); }\n// ' + 'z' * 120 + '\n')
+    open(os.path.join(tree, c), 'w').write('def gate_other(): pass\n# ' + 'z' * 120 + '\n')
     results.append(('style: new file with a wide line', run(tree, '--only', 'style', base='HEAD~1').returncode == 1))
     for rel in (a, c):
         os.rename(os.path.join(tree, rel), os.path.join(tree, rel + '.off'))
@@ -400,7 +423,7 @@ def pattern_trees(tree):
               {'mcu/fpgamap/Cargo.toml': read('mcu/fpgamap/Cargo.toml') + '\n[features]\ndefault = ["span-port-model"]\n'}),
              ('inputs', 'a build script in mcu/fat', {'mcu/fat/build.rs': 'fn main() {}\n'}),
              ('sizes', 'an 850-line file in a folder named build', {'mcu/dmm/src/build/mod.rs': 'const GATE_PROBE: u8 = 0;\n' * 850}),
-             ('style', 'a block comment with a vendor word', {SMALL_RS: read(SMALL_RS) + '/* stock V8.8 */\n'})]
+             ('style', 'a block comment with a vendor word', {SMALL_RS: read(SMALL_RS) + '/* stock disassembly */\n'})]
     return [(f'{check}: {what}', wrong_tree(tree, check, edits) == 1) for check, what, edits in wrong]
 
 

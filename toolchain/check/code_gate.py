@@ -56,6 +56,29 @@ STYLE_PATTERNS = {
     'bare HYPOTHESIS': r'\bHYPOTHESIS\b(?!: [^;]+;)', 'over 100 columns': r'^.{101}'}
 STYLE_RE = {n: re.compile(p, re.I if n in ('vendor word', 'firmware address', 'history word') else 0) for n, p in STYLE_PATTERNS.items()}
 RS_COMMENT = re.compile(r'(?:^|[\s;{}(),])(//.*)$')
+# the one table of the comment-style classes: the publish lint imports it; CODE_WORD is the lint's
+# class for names and strings outside comments (the gate does not read it).
+# Kept lines: toolchain/publish/style_reasons.txt, authors' tree only.
+CODE_WORD = 'vendor word in code'
+STYLE_CLASSES = [*STYLE_PATTERNS, CODE_WORD]
+
+
+def style_reasons(text):
+    """[(class, path pattern, text the line holds or '')] of the lines 'class | path | text or - | reason'; ValueError on a
+    line without a reason."""
+    out = []
+    for n, line in enumerate(text.splitlines(), 1):
+        if line.strip() and not line.startswith('#'):
+            f = [x.strip() for x in line.split(' | ')]
+            if len(f) != 4 or f[0] not in STYLE_CLASSES or not f[1] or not f[3]:
+                raise ValueError(f"style_reasons.txt:{n}: want 'class | path | text or - | reason'")
+            out.append((f[0], f[1], '' if f[2] == '-' else f[2]))
+    return out
+
+
+def style_kept(reasons, name, path, line):
+    """True if a row of the reasons keeps this line of this class."""
+    return any(c == name and fnmatch.fnmatch(path, p) and t in line for c, p, t in reasons)
 
 
 def not_ignored():
@@ -498,8 +521,40 @@ def on_first_parent_line(head):
     return r.returncode == 0 and head in r.stdout.split()
 
 
+def kept_style_lines():
+    """The kept lines of the comment-style classes: None in the published tree (it has no toolchain/publish/style_reasons.txt)."""
+    path = os.path.join(ROOT, 'toolchain', 'publish', 'style_reasons.txt')
+    if not os.path.exists(path):
+        return None
+    try:
+        return style_reasons(open(path, encoding='utf-8').read())
+    except ValueError as e:
+        raise GateError(str(e))
+
+
+def mcu_style_msgs(kept):
+    """Absolute: a line of mcu/**/*.rs that breaks a class of STYLE_PATTERNS and has no row in style_reasons.txt, whatever the base."""
+    out = []
+    for rel in style_files():
+        if not (rel.startswith('mcu/') and rel.endswith('.rs')):
+            continue
+        for comment, whole in comment_lines(rel):
+            out += [f'{rel}: class "{name}" (a kept line has a row in toolchain/publish/style_reasons.txt): {whole.strip()[:90]}'
+                    for name, pat in STYLE_RE.items()
+                    if pat.search(whole if name == 'over 100 columns' else comment) and not style_kept(kept, name, rel, whole)]
+    return out
+
+
 def check_style():
-    """The comment-style classes (the --style option of the publish lint) per file: no file ends with more hits than at the branch point."""
+    """The comment-style classes (the --style option of the publish lint). mcu/**/*.rs: no line outside style_reasons.txt, whatever
+    the base (the published tree has no such file: there the files are compared like the next ones). fpga/*.py and the exported
+    tool scripts: no file ends with more hits than at the branch point."""
+    kept = kept_style_lines()
+    return (mcu_style_msgs(kept) if kept is not None else []) + compare_style(kept is not None)
+
+
+def compare_style(mcu_absolute):
+    """The per-file comparison with the branch point; the Rust files of mcu/ only if they are not judged absolutely."""
     rev, prefix = branch_point()
     if rev is None:
         if published():
@@ -523,6 +578,8 @@ def check_style():
         return [f'the base {rev[:10]} is HEAD{why} (set GATE_BASE to the commit before the change)']
     msgs, saved, moved = [], dict(_TEXT), renamed_paths(rev)
     for rel in style_files():
+        if mcu_absolute and rel.startswith('mcu/') and rel.endswith('.rs'):
+            continue
         now = style_counts(rel)
         if not now:
             continue
