@@ -69,11 +69,17 @@ fn a_setter_changes_its_own_choice_only() {
         write(&mut full, k, top);
         assert_eq!(read(&full).0[k], top, "choice {k} takes its last option");
     });
-    let before = read(&full).0;
+    let (before, stored) = (read(&full).0, read(&full).1);
     for k in 0..FLAG_SETTERS {
         let mut u = full;
         write(&mut u, k, 0);
-        let after = read(&u).0;
+        let (after, now) = read(&u);
+        // the stored settings: only the one this setter owns may move (Show = MeasureOn)
+        for (s, (a, b)) in now.iter().zip(&stored).enumerate() {
+            if !(k == 0 && s == Setting::MeasureOn as usize) {
+                assert_eq!(a, b, "setter {k} changed stored setting {s}");
+            }
+        }
         for (i, (a, b)) in after.iter().zip(&before).enumerate() {
             // the last entry is made of Math and its cutoff
             if i < FLAG_SETTERS && i != k {

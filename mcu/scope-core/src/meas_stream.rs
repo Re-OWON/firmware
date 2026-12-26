@@ -1594,7 +1594,8 @@ mod tests {
 
     /// Episode::fit over the shared Acc == per-edge relative sums (reset clears, push x = k - k0),
     /// random interleaved pushes / resets of two episodes, every field after every step, k up to
-    /// MEASURE_MAX_POPS.
+    /// MEASURE_MAX_POPS; the last 6 cases step by 1 up to `LevelHistogram::MAX_N` (the longest
+    /// record one Timing streams: sx near 2^31, a fit starting near 2^16).
     #[test]
     fn episode_fit_equals_relative_sums() {
         let mut seed = 0x9e37_79b9u32;
@@ -1610,11 +1611,13 @@ mod tests {
             f.sxx += x * x;
             f.sxy += x * i64::from(v);
         }
-        for case in 0..200 {
+        for case in 0..206 {
             let (mut acc, mut eps) = (Acc::default(), [Episode::default(); 2]);
             let mut refs = [Fit::default(); 2];
             let mut k = rnd(100) as i32;
-            while k < i32::from(crate::take::MEASURE_MAX_POPS) {
+            let (long, end) = (case >= 200, i32::from(crate::take::MEASURE_MAX_POPS));
+            let end = if long { LevelHistogram::MAX_N as i32 } else { end };
+            while k < end {
                 match rnd(8) {
                     0 | 1 => {
                         let e = rnd(2) as usize;
@@ -1634,7 +1637,7 @@ mod tests {
                         "case {case} k {k}"
                     );
                 }
-                k += 1 + rnd(if case % 2 == 0 { 3 } else { 200 }) as i32;
+                k += 1 + if long { 0 } else { rnd(if case % 2 == 0 { 3 } else { 200 }) as i32 };
             }
         }
     }
