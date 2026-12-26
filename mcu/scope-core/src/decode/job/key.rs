@@ -163,7 +163,10 @@ impl Key {
 
     /// The read starts inside the record (a live pre-roll cut by `LIVE_PREROLL`; `skip` = the
     /// take's clip to the valid part, whose first sample is the record's start): the decoder waits
-    /// for an idle line (`Decoder::wait_idle`).
+    /// for an idle line (`Decoder::wait_idle`). A held record (list or window) does not wait: a
+    /// byte stream without a pause would then list nothing. The price: a record that starts inside
+    /// a UART frame can list wrong bytes without a fault in its first frames, until the decoder is
+    /// in step (measured on random bytes without a pause: up to 11 frames).
     pub(super) fn starts_inside(&self, skip: u32) -> bool {
         self.list().is_none() && skip == 0 && self.first() > 0
     }
