@@ -479,20 +479,17 @@ fn zero_marker_tag_ink_inside_the_tab() {
     );
 }
 
-///  (replaces live_chrome_uses_the_looks_kilo_glyph and the fresh arm of the zero texts):
-/// the fresh chrome unit rule, number + prefix + unit with no gap and micro = U+03BC, through `live()` for the chrome
-/// texts (scale, level, rate, delay, timebase) and the Math scale (lower-case kilo).
-/// (the unit next to the number is smaller than the number): the bottom status cells draw the number in the M face and the
-/// prefix + unit in the S face on the same baseline, directly after the number ("1.00" + "V", "500" + "μs", "400" + "mV").
-/// The "Auto" ink in the 2..=41 state pill has as many blank columns left as right.
+/// The fresh chrome unit rule (replaces live_chrome_uses_the_looks_kilo_glyph and the fresh arm
+/// of the zero texts): number + prefix + unit with no gap and micro = U+03BC, through `live()` for
+/// the chrome texts (scale, level, rate, delay, timebase).
 #[test]
 #[expect(
     clippy::type_complexity,
-    reason = "the tuple / closure type is the shape of one table row or callback, read once at this place; an alias used once only adds an indirection"
+    reason = "the tuple / closure type is the shape of one table row or callback, read once at this \
+              place; an alias used once only adds an indirection"
 )]
-fn fresh_chrome_unit_rule() {
-    use crate::main_screen::{LiveText, MainView, Pill, TextBlocks, draw, live};
-    use scope_core::{chan_math::Unit, focus::Focus, measure::LevelUnit};
+fn fresh_chrome_texts_follow_the_unit_rule() {
+    use crate::main_screen::{LiveText, TextBlocks, live};
     let mut inp = marker_input([0, 0], 0, 25);
     inp.ch[0].vdiv_uv = 1_000_000;
     let mut t = LiveText::new();
@@ -533,7 +530,13 @@ fn fresh_chrome_unit_rule() {
             "vdiv {vdiv} level {level} rate {rate} delay {delay}"
         );
     }
-    // Math Mul of two 100 V/div lanes (10X probes): 1e16 uV^2 = 10 kV^2; two current probes read A^2.
+}
+
+/// The Math scale (lower-case kilo): Mul of two 100 V/div lanes (10X probes) is 1e16 uV^2 = 10 kV^2;
+/// two current probes read A^2.
+#[test]
+fn math_scale_text_reads_square_units() {
+    use scope_core::{chan_math::Unit, measure::LevelUnit};
     const SCALE: Unit = Unit::Product(10_000_000_000_000);
     let mut m = crate::text::Text24::new();
     crate::main_screen::math_scale_text(&mut m, SCALE, LevelUnit::SquareVolt).unwrap();
@@ -541,6 +544,17 @@ fn fresh_chrome_unit_rule() {
     let mut m = crate::text::Text24::new();
     crate::main_screen::math_scale_text(&mut m, SCALE, LevelUnit::SquareAmpere).unwrap();
     assert_eq!(m.as_str(), "10.0kA^2");
+}
+
+/// The bottom status cells draw the number in the M face and the prefix + unit in the S face on the
+/// same baseline, directly after the number ("1.00" + "V", "500" + "μs", "400" + "mV"); the unit
+/// columns drawn in the r1_1-like view are the S face (the unit next to the number is smaller).
+#[test]
+fn bottom_cell_units_are_drawn_in_the_s_face() {
+    use crate::main_screen::{LiveText, TextBlocks, draw, live};
+    use scope_core::focus::Focus;
+    let mut inp = marker_input([0, 0], 0, 25);
+    let mut t = LiveText::new();
     // Split of the three bottom-cell texts, and the unit columns drawn in the r1_1-like view are the S face
     use crate::face::{self, FACE_M, FACE_S};
     use crate::main_chrome::{HOR_VALUE_ROOM, HOR_VALUE_X, LEVEL_SLOT, SCALE_ROOM, SCALE_X};
@@ -593,7 +607,13 @@ fn fresh_chrome_unit_rule() {
             "{text:?} unit ink {ink}: S reference must carry ink and differ from the M face"
         );
     }
-    // "Auto" in the TRIG pill (GREEN fill, cols 2..=41): blank pill columns left and right of the ink are equal (8 / 8 with the H1 S face)
+}
+
+/// "Auto" in the TRIG pill (GREEN fill, cols 2..=41): the blank pill columns left and right of the
+/// ink are equal (8 / 8 with the H1 S face).
+#[test]
+fn auto_ink_is_centred_in_the_trig_pill() {
+    use crate::main_screen::{MainView, Pill, draw};
     let img = image(|b| {
         draw(b, &MainView { pill: Pill::Trig, mode: "Auto", ..crate::main_screen::REFERENCE_VIEW });
     });
