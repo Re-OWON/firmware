@@ -5,7 +5,81 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Re:OWON RAM loader</title>
 <style>
-/*@CSS*/
+:root {
+  --bg: #f4f6f9; --card: #ffffff; --text: #1a2028; --muted: #46525f; --line: #c9d1da;
+  --accent: #1b5ec9; --on-accent: #ffffff; --accent-soft: #e5eefc; --accent-text: #174fa8;
+  --danger: #a01c1c; --on-danger: #ffffff; --danger-soft: #fdecec;
+  --off: #e3e7ec; --on-off: #4d5864; --focus: #0b3d91;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #12161b; --card: #1b2128; --text: #e7eaee; --muted: #a9b3be; --line: #38424d;
+    --accent: #8db8ff; --on-accent: #0a1526; --accent-soft: #1b2b45; --accent-text: #a9caff;
+    --danger: #ff9b9b; --on-danger: #2a0707; --danger-soft: #3a1c1f;
+    --off: #2a323b; --on-off: #a5afba; --focus: #cfe0ff;
+  }
+}
+* { box-sizing: border-box; }
+html { color-scheme: light dark; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+header, main, footer { max-width: 52rem; margin: 0 auto; padding: 0 1rem; }
+header { padding-top: 1.5rem; }
+h1 { font-size: 1.5rem; margin: 0 0 .25rem; letter-spacing: .01em; }
+h2 { font-size: 1.15rem; margin: 0 0 .5rem; }
+h3 { font-size: 1rem; margin: 0 0 .25rem; }
+p { margin: 0 0 .6rem; }
+.lead { color: var(--muted); margin-bottom: 1rem; }
+.small { font-size: .875rem; }
+.muted { color: var(--muted); }
+section.card, .panel { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 1rem 1.1rem; margin: 0 0 1rem; }
+section.card[data-next="true"] { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+.step-no { display: inline-block; min-width: 1.6rem; height: 1.6rem; line-height: 1.6rem; text-align: center; border-radius: 50%; background: var(--accent-soft);
+  color: var(--accent-text); font-weight: 600; font-size: .9rem; margin-right: .4rem; }
+.badge { display: none; margin-left: .5rem; padding: 0 .5rem; border-radius: 999px; background: var(--accent); color: var(--on-accent); font-size: .75rem; font-weight: 600;
+  vertical-align: middle; }
+section.card[data-next="true"] .badge { display: inline-block; }
+.next { border-left: 6px solid var(--accent); background: var(--accent-soft); }
+.next h2 { color: var(--accent-text); font-size: .85rem; text-transform: uppercase; letter-spacing: .06em; margin-bottom: .2rem; }
+.next p { font-size: 1.1rem; font-weight: 600; margin: 0; }
+.warn, .error { border-left: 6px solid var(--danger); background: var(--danger-soft); }
+.warn p, .error p { margin-bottom: .4rem; }
+.warn strong, .error h2 { color: var(--danger); }
+.notice { border-left: 6px solid var(--accent); background: var(--card); }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .75rem; margin: .5rem 0; }
+.row .why { flex: 1 1 14rem; color: var(--muted); font-size: .875rem; }
+.files { list-style: none; margin: .5rem 0; padding: 0; }
+.files li { display: grid; grid-template-columns: 11rem 1fr; gap: .25rem .75rem; align-items: center; padding: .5rem 0; border-top: 1px solid var(--line); }
+.files .chosen { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .6rem; min-width: 0; overflow-wrap: anywhere; }
+.files .name { font-weight: 600; }
+button, input[type="file"]::file-selector-button { font: inherit; font-weight: 600; padding: .45rem .95rem; border-radius: 6px; border: 1px solid var(--accent);
+  background: var(--accent); color: var(--on-accent); cursor: pointer; }
+input[type="file"]::file-selector-button { margin-right: .6rem; }
+button.quiet { background: transparent; color: var(--accent-text); }
+button.danger, section.boot input[type="file"]::file-selector-button { background: var(--danger); border-color: var(--danger); color: var(--on-danger); }
+button:disabled, input[type="file"]:disabled::file-selector-button, input[type="file"]:disabled { background: var(--off); border-color: var(--line); color: var(--on-off); cursor: not-allowed; }
+input[type="file"] { font: inherit; max-width: 100%; }
+input[type="file"]:disabled { background: transparent; border: 0; }
+button:focus-visible, input:focus-visible, summary:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+label.check { display: flex; gap: .6rem; align-items: flex-start; margin: .6rem 0; }
+label.check input { margin-top: .35rem; width: 1.1rem; height: 1.1rem; }
+section.boot { border: 2px solid var(--danger); }
+section.boot h2 { color: var(--danger); }
+progress { width: 100%; height: 1rem; accent-color: var(--accent); }
+.facts { display: grid; grid-template-columns: max-content 1fr; gap: .1rem 1rem; margin: .5rem 0; }
+.facts dt { color: var(--muted); }
+.facts dd { margin: 0; }
+.pill { display: inline-block; padding: 0 .6rem; border-radius: 999px; border: 1px solid var(--line); font-size: .875rem; }
+.pill[data-on="true"] { border-color: var(--accent); color: var(--accent-text); font-weight: 600; }
+table { border-collapse: collapse; width: 100%; font-size: .875rem; }
+th, td { text-align: left; padding: .2rem .5rem .2rem 0; border-top: 1px solid var(--line); }
+details { margin: .5rem 0; }
+summary { cursor: pointer; font-weight: 600; color: var(--accent-text); }
+footer { padding-bottom: 2rem; color: var(--muted); font-size: .875rem; }
+[hidden] { display: none !important; }
+@media (max-width: 34rem) {
+  .files li { grid-template-columns: 1fr; }
+  section.card, .panel { padding: .85rem; }
+}
 </style>
 </head>
 <body>
@@ -1189,9 +1263,283 @@ const RL = {
   crc32, encode, FrameReader, Link, Hello, Session, replyDeadlineS, writeDeadlineS, resendTimes, refusalSentence, DOING, SENTENCES,
   Failure, LinkLost, Refused, SessionLost, Interrupted, BootWritten, UNKNOWN_AFTER_COMMIT, verifyBackup, FolderStore, DownloadStore, readChosen, parseUpdateFile, sourceBytes,
   isUpdateFile, hex8, toHex, HELLO_HEAD, ROW_BYTES, WebSerialPort, browserClock, NO_SERIAL, NOT_RUNNING,
-  FILE_AREAS, WRITE_AREAS, BACKUP_SENTENCE, gates, allowedActions, blockedBy, leaveWarning, nextStep, Controller,
+  FILE_AREAS, WRITE_AREAS, BUSY_TEXT, BACKUP_SENTENCE, gates, allowedActions, blockedBy, leaveWarning, nextStep, Controller,
 };
-//@SCRIPT-4
+</script>
+<script>
+"use strict";
+/* The drawing of the page. It shows what RL.allowedActions, RL.blockedBy, RL.nextStep, RL.leaveWarning and the state of the Controller say and
+   decides nothing itself: every click goes to a Controller method. The elements are made once; `draw(state)` only sets their text,
+   `hidden` and `disabled`, so the focus and a chosen file survive every change of the state. */
+const RLPage = (() => {
+  const el = (tag, attrs = {}, ...kids) => {
+    const node = document.createElement(tag);
+    for (const [name, value] of Object.entries(attrs)) {
+      if (name === "class") node.className = value;
+      else if (name.startsWith("on")) node.addEventListener(name.slice(2), value);
+      else node.setAttribute(name, value);
+    }
+    node.append(...kids);
+    return node;
+  };
+  const text = (id, parent) => parent.querySelector(`[data-id="${id}"]`);
+  const bytes = (n) => `${Number(n).toLocaleString("en-US")} bytes`;
+  const volts = (mv) => `${(mv / 1000).toFixed(2)} V`;
+
+  // The card that holds the next step (a mark on a card, nothing is hidden).
+  const CARD_OF = {connect: "connect", loadFiles: "backup", backup: "backup", chooseFiles: "write", switch: "write", write: "write",
+    chooseBoot: "boot", confirmBoot: "boot", boot: "boot"};
+  const BACKUP_TEXT = {none: "No backup yet.", saved: "Saved, but not compared with the scope yet.", proven: "Backup read back from the disk, equal, accepted.",
+    stale: "Out of date: the scope was written after this backup."};
+  const LINK_TEXT = {none: "Not connected", connected: "Connected", lost: "Link lost"};
+  const ACCESS_TEXT = ["Backup only", "Writable", "Writable", "Writable with its switch"];
+
+  let controller = null, last = null;
+  const ui = {gated: [], cards: {}};
+
+  // A button (or a file input) that the allowed actions switch, with the reason beside it while it is off.
+  function gated(action, control, reason) {
+    ui.gated.push({action, control, reason});
+    reason.id = reason.id || `why-${ui.gated.length}`;
+    control.setAttribute("aria-describedby", reason.id);
+    return control;
+  }
+  const why = () => el("span", {class: "why"});
+  const button = (label, action, onclick, cls = "") => gated(action, el("button", {type: "button", class: cls, onclick}, label), why());
+
+  async function pickFolder(mode, then) {
+    try { await then(await window.showDirectoryPicker({mode})); } catch (err) {
+      if (!err || err.name !== "AbortError") ui.notice = `The folder could not be opened (${err && err.message ? err.message : err}).`;
+    }
+    if (last) draw(last);
+  }
+
+  function download(name, data) {
+    const url = URL.createObjectURL(new Blob([data], {type: "application/octet-stream"}));
+    const link = el("a", {href: url, download: name});
+    document.body.append(link); link.click(); link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+  }
+
+  function fileInput(label, onchoose, id) {
+    const input = el("input", {type: "file", id, "aria-label": label});
+    input.addEventListener("change", () => { const file = input.files[0]; input.value = ""; if (file) onchoose(file); });
+    return input;
+  }
+
+  function card(id, number, title, ...body) {
+    const section = el("section", {class: "card", id: `card-${id}`, "aria-labelledby": `h-${id}`},
+      el("h2", {id: `h-${id}`}, el("span", {class: "step-no", "aria-hidden": "true"}, String(number)), title, el("span", {class: "badge"}, "Next")), ...body);
+    ui.cards[id] = section;
+    return section;
+  }
+
+  function buildTop() {
+    return el("div", {},
+      el("section", {class: "panel next", id: "next", "aria-live": "polite"}, el("h2", {}, "Next step"), el("p", {"data-id": "next"})),
+      el("section", {class: "panel warn", id: "leave", role: "alert", hidden: ""},
+        el("p", {}, el("strong", {}, "Do not unplug the scope and do not close this page.")), el("p", {"data-id": "leave"})),
+      el("section", {class: "panel notice", id: "progress", hidden: ""}, el("p", {"data-id": "progress"}),
+        el("progress", {"data-id": "bar", max: "100", "aria-label": "Progress"})),
+      el("section", {class: "panel error", id: "error", role: "alert", hidden: ""}, el("h2", {}, "This did not work"), el("p", {"data-id": "errorText"}),
+        el("dl", {class: "facts"}, el("dt", {}, "The unit now"), el("dd", {"data-id": "errorNow"}), el("dt", {}, "What to do"), el("dd", {"data-id": "errorTodo"}))),
+      el("section", {class: "panel notice", id: "message", role: "status", hidden: ""}, el("p", {"data-id": "message"})));
+  }
+
+  function buildConnect() {
+    const body = el("div", {},
+      el("p", {}, "Start the loader on the scope and connect the USB cable. The browser then asks which port to use: choose the scope."),
+      el("div", {class: "row"}, el("span", {class: "pill", "data-id": "link"}), button("Connect", "connect", () => controller.connect()), ),
+      el("div", {class: "row"}, button("Read state", "readState", () => controller.readState(), "quiet")),
+      el("dl", {class: "facts", "data-id": "unit", hidden: ""},
+        el("dt", {}, "Loader"), el("dd", {"data-id": "version"}), el("dt", {}, "Battery"), el("dd", {"data-id": "battery"}),
+        el("dt", {}, "Chip"), el("dd", {"data-id": "chip"}), el("dt", {}, "Unfinished"), el("dd", {"data-id": "unfinished"})),
+      el("details", {"data-id": "areas", hidden: ""}, el("summary", {}, "Memory areas of the scope"),
+        el("table", {}, el("thead", {}, el("tr", {}, el("th", {}, "Area"), el("th", {}, "Size"), el("th", {}, "Use"))), el("tbody", {"data-id": "areaRows"}))));
+    return card("connect", 1, "Connect the scope", body);
+  }
+
+  function buildBackup() {
+    const folder = el("div", {"data-id": "folder"},
+      el("div", {class: "row"},
+        button("Back up into a folder…", "backupFolder", () => pickFolder("readwrite", (dir) => controller.backupFolder(dir))),
+        button("Use the folder of an earlier backup…", "loadFolder", () => pickFolder("read", (dir) => controller.loadFolder(dir)), "quiet")));
+    const downloads = el("div", {},
+      el("div", {class: "row"}, button("Download the backup files", "backupDownload", () => controller.backupDownload())),
+      el("div", {class: "row"}, el("label", {for: "backup-files"}, "Then choose the saved files again:"),
+        gated("loadFiles", el("input", {type: "file", id: "backup-files", multiple: "", onchange: (e) => { const list = [...e.target.files]; e.target.value = ""; if (list.length) controller.loadFiles(list); }}), why())));
+    const body = el("div", {},
+      el("p", {}, "Nothing is written to the scope before its whole content is saved. The page saves the flash, the drive, the FPGA images and the option bytes, reads them back from the disk and compares them with the scope."),
+      el("p", {}, el("span", {class: "pill", "data-id": "backup"})),
+      folder, el("details", {"data-id": "nofolder"}, el("summary", {}, "Without a folder: use downloads"), downloads));
+    ui.downloads = downloads;
+    return card("backup", 2, "Back up the scope", body);
+  }
+
+  function fileRow(area, extra) {
+    const input = fileInput(AREA_NAME(area), (file) => controller.chooseFile(area, file), `file-${area}`);
+    const remove = gated("removeFile", el("button", {type: "button", class: "quiet", onclick: () => controller.removeFile(area)}, "Remove"), why());
+    remove.setAttribute("aria-label", `Remove the file for ${AREA_NAME(area)}`);
+    const chosen = el("span", {class: "chosen", "data-id": `chosen-${area}`, hidden: ""}, el("span", {class: "name"}), el("span", {class: "muted"}), remove);
+    ui.rows[area] = {input, chosen};
+    const label = el("label", {for: `file-${area}`}, AREA_NAME(area));
+    return el("li", {}, label, el("span", {class: "chosen"}, input, chosen), ...(extra ? [extra] : []));
+  }
+  const AREA_NAME = (area) => RL.AREA_LABEL[area].replace(/^the /, "").replace(/^./, (c) => c.toUpperCase());
+
+  function buildWrite() {
+    ui.rows = {};
+    const unfreeze = el("input", {type: "checkbox", id: "unfreeze", onchange: (e) => controller.setUnfreeze(e.target.checked)});
+    ui.unfreeze = unfreeze;
+    const upp = fileInput("Update file", (file) => controller.chooseUpdateFile(file), "file-upp");
+    ui.upp = upp;
+    const rows = el("ul", {class: "files"},
+      el("li", {}, el("label", {for: "file-upp"}, "Update file (REOWON.UPP)"), el("span", {class: "chosen"}, upp, el("span", {class: "muted", "data-id": "uppName"}))),
+      fileRow("fpga_b", el("label", {class: "check", style: "grid-column: 1 / -1; margin: 0"}, unfreeze,
+        el("span", {}, "Allow writing FPGA slot B. It is the frozen fallback copy: leave this off unless you know that you need it."))),
+      fileRow("fpga_a"), fileRow("drive"), fileRow("app"));
+    const body = el("div", {},
+      el("p", {}, "Choose the files to write: one update file, or one file for each part. Each file is written and read back. The bootloader has a step of its own below."),
+      rows, el("p", {class: "muted small", "data-id": "writeProblem"}),
+      el("div", {class: "row"}, button("Write the chosen files", "write", () => controller.write())),
+      el("p", {class: "muted small"}, "Calibration data and option bytes are only read, never written."));
+    return card("write", 3, "Write files", body);
+  }
+
+  function buildBoot() {
+    const confirm = el("input", {type: "checkbox", id: "confirm-boot", onchange: (e) => controller.setBootConfirmed(e.target.checked)});
+    ui.confirm = confirm;
+    const body = el("div", {},
+      el("p", {}, el("strong", {}, "This is the one step that can leave the scope unable to start.")),
+      el("p", {}, "The bootloader starts everything else. If the cable, the battery or the power fails while it is written, or the file is wrong, the scope may not start again. ",
+        "Write it only when you need a new bootloader, with a charged battery and a safe cable. The page writes it last, after the backup."),
+      el("div", {class: "files"}, el("div", {class: "chosen"}, ...[fileRowBoot()])),
+      el("p", {class: "small", "data-id": "bootProblem"}),
+      el("label", {class: "check"}, confirm, el("span", {}, "I understand that the scope may not start again if this step is interrupted or goes wrong.")),
+      el("div", {class: "row"}, button("Write the bootloader", "boot", () => controller.boot(), "danger")));
+    const section = card("boot", 4, "Write the bootloader (separate step)", body);
+    section.classList.add("boot");
+    return section;
+  }
+
+  function fileRowBoot() {
+    const input = fileInput("Bootloader file", (file) => controller.chooseFile("boot", file), "file-boot");
+    const remove = gated("removeFile", el("button", {type: "button", class: "quiet", onclick: () => controller.removeFile("boot")}, "Remove"), why());
+    remove.setAttribute("aria-label", "Remove the bootloader file");
+    const chosen = el("span", {class: "chosen", hidden: ""}, el("span", {class: "name"}), el("span", {class: "muted"}), remove);
+    ui.rows.boot = {input, chosen};
+    return el("span", {class: "chosen"}, el("label", {for: "file-boot"}, "Bootloader file: "), input, chosen);
+  }
+
+  function build(host) {
+    ui.rows = {};
+    const write = buildWrite();
+    host.replaceChildren(buildTop(), buildConnect(), buildBackup(), write, buildBoot(), el("footer", {},
+      el("p", {}, "This page runs on your computer. It sends nothing anywhere and loads nothing from a server."),
+      el("p", {}, "Backups and files stay on your disk. Close this page when you are done.")));
+    // the reasons sit beside their controls: move them after the control
+    for (const {control, reason} of ui.gated) control.after(reason);
+  }
+
+  const set = (node, value) => { if (node.textContent !== value) node.textContent = value; };
+  const show = (node, on) => { node.hidden = !on; };
+
+  function progressLine(s) {
+    const p = s.progress, label = (area) => RL.AREA_LABEL[area] || area;
+    if (!p) return {line: `The page is ${RL.BUSY_TEXT[s.busy] || "working"}…`, value: null};
+    const part = p.total ? ` ${bytes(p.done)} of ${bytes(p.total)} (${Math.floor(100 * p.done / p.total)} %)` : "";
+    const lines = {
+      read: `Reading ${p.area}:${part}`, check: `Checking ${label(p.area)} in the loader before writing:${part}`,
+      write: `Writing ${label(p.area)}:${part}`, boot: `Sending the bootloader to the loader:${part}`,
+      commit: `The loader writes the bootloader by itself. This takes up to ${Math.round(p.deadlineS || 0)} seconds.`,
+    };
+    return {line: lines[p.what] || `The page is ${RL.BUSY_TEXT[s.busy] || "working"}…`, value: p.total && p.what !== "commit" ? Math.floor(100 * p.done / p.total) : null};
+  }
+
+  function drawTop(s) {
+    const step = RL.nextStep(s), warning = RL.leaveWarning(s);
+    set(text("next", ui.top), step.text);
+    for (const [id, node] of Object.entries(ui.cards)) node.dataset.next = String(CARD_OF[step.id] === id || (step.id === "fixFiles" && id === (s.fileProblems.write ? "write" : "boot")));
+    show(text("leave", ui.top).parentElement, !!warning);
+    set(text("leave", ui.top), warning || "");
+    const working = !!s.busy, bar = text("bar", ui.top);
+    show(bar.parentElement, working);
+    if (working) {
+      const {line, value} = progressLine(s);
+      set(text("progress", ui.top), line);
+      if (value === null) bar.removeAttribute("value"); else bar.value = value;
+    }
+    show(text("errorText", ui.top).parentElement, !!s.error);
+    if (s.error) { set(text("errorText", ui.top), s.error.text); set(text("errorNow", ui.top), s.error.now); set(text("errorTodo", ui.top), s.error.todo); }
+    const note = s.message || ui.notice || "";
+    show(text("message", ui.top).parentElement, !!note);
+    set(text("message", ui.top), note);
+  }
+
+  function drawConnect(s) {
+    const c = ui.cards.connect;
+    const link = text("link", c);
+    set(link, LINK_TEXT[s.link]); link.dataset.on = String(s.link === "connected");
+    show(text("unit", c), !!s.unit); show(text("areas", c), !!s.unit);
+    if (!s.unit) return;
+    set(text("version", c), `version ${s.unit.version}`);
+    set(text("battery", c), volts(s.unit.batteryMv));
+    set(text("chip", c), s.unit.chipId);
+    set(text("unfinished", c), s.unit.unfinished.length ? s.unit.unfinished.map((a) => RL.AREA_LABEL[a]).join(", ") : "nothing");
+    const rows = text("areaRows", c);
+    rows.replaceChildren(...s.unit.areas.map((a) => el("tr", {}, el("td", {}, a.label), el("td", {}, bytes(a.length)), el("td", {}, ACCESS_TEXT[a.access]))));
+  }
+
+  function drawFiles(s) {
+    for (const [area, {input, chosen}] of Object.entries(ui.rows)) {
+      const file = s.files[area], [name, size] = chosen.querySelectorAll("span");
+      show(chosen, !!file); show(input, !file);
+      if (file) {
+        set(name, file.name + (s.upp && s.upp.areas.includes(area) ? " (from the update file)" : ""));
+        set(size, bytes(file.length));
+      }
+      input.disabled = !!s.busy;
+    }
+    set(text("uppName", ui.cards.write), s.upp ? `${s.upp.name}: ${s.upp.areas.map((a) => RL.AREA_LABEL[a]).join(" and ")}` : "");
+    show(ui.upp, !s.upp); ui.upp.disabled = !!s.busy;
+    ui.unfreeze.checked = s.unfreeze; ui.unfreeze.disabled = !RL.allowedActions(s).setUnfreeze;
+    ui.confirm.checked = s.bootConfirmed; ui.confirm.disabled = !RL.allowedActions(s).setBootConfirmed;
+    set(text("writeProblem", ui.cards.write), s.fileProblems.write || "");
+    set(text("bootProblem", ui.cards.boot), s.fileProblems.boot || "");
+  }
+
+  function draw(s) {
+    last = s;
+    if (!ui.top) return;
+    if (s.busy) ui.notice = "";
+    const allowed = RL.allowedActions(s);
+    for (const {action, control, reason} of ui.gated) {
+      control.disabled = !allowed[action];
+      const sentence = allowed[action] || s.busy ? null : RL.blockedBy(s, action);
+      set(reason, sentence || "");
+    }
+    drawTop(s); drawConnect(s); drawFiles(s);
+    set(text("backup", ui.cards.backup), BACKUP_TEXT[s.backup]);
+    show(text("folder", ui.cards.backup), s.folderSupported);
+    if (!s.folderSupported || s.backup === "saved") text("nofolder", ui.cards.backup).open = true;
+  }
+
+  function mount(host) {
+    controller = new RL.Controller({serial: navigator.serial, clock: RL.browserClock, folderSupported: typeof window.showDirectoryPicker === "function",
+      download, onChange: (s) => draw(s)});
+    build(host);
+    ui.top = host.firstElementChild;
+    window.addEventListener("beforeunload", (event) => {
+      const warning = RL.leaveWarning(controller.state);
+      if (warning) { event.preventDefault(); event.returnValue = warning; }
+    });
+    draw(controller.state);
+    return controller;
+  }
+
+  return {mount, draw, build};
+})();
+RLPage.mount(document.getElementById("app"));
 </script>
 </body>
 </html>
