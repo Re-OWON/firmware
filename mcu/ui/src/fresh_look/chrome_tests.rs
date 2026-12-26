@@ -1,9 +1,13 @@
 //! Tests pinning the fresh look's geometry and colours (test rule: file-gated to the default build, lib.rs).
 
 extern crate std;
+use crate::face::{FACE_M, FACE_S};
 use crate::tests::image;
 use crate::*;
 use scope_core::channel::ChannelId;
+use std::collections::BTreeMap;
+use std::string::String;
+use std::vec::Vec;
 
 /// Roll review no trigger position markers in roll (look geometry: probe time triangle tip (col, 24), memory-bar tick tip row 6).
 #[test]
@@ -98,99 +102,102 @@ fn focus_fills_exactly_its_cell() {
     }
 }
 
-/// Slot fit: the widest text of every formatted slot of the fresh chrome
-/// against its slot, measured with the fresh-look face advances (`PFont::width`) over the full
-/// format range, as the chrome draws it (the scale, level, timebase and Math scale:
-/// `main_chrome::value_text`, two tiers: M number + S unit, whole
-/// S text; the unit is smaller than the number). Every
-/// overflow is printed one per line (`cargo test -- --nocapture`), then the count is asserted
-/// 0. One line per slot and text shape (digits shown as #): the widest instance of that shape.
-#[test]
-#[expect(
-    clippy::manual_checked_ops,
-    reason = "the test mirrors the production branch on a zero divisor to compute the expected value; checked_div would restate the code under test with the same operation"
-)]
-fn slot_fit_records_overflows() {
-    use crate::face::{FACE_M, FACE_S};
-    use crate::quantity::{chrome3, look_eng4};
-    use crate::text::Text24;
-    use std::collections::BTreeMap;
-    use std::string::String;
-    use std::vec::Vec;
+/// A slot of the fresh chrome and the shapes of the texts put into it.
+struct Slot {
+    name: &'static str,
+    face: &'static crate::face::PFont,
+    /// Pen start and last column of the slot (columns relative to the cell for the status cells, as
+    /// the chrome draws them).
+    lo: i32,
+    hi: i32,
+    /// Drawn through `main_chrome::value_text` (M number + S unit; the whole S text when that
+    /// split overflows).
+    split: bool,
+    shapes: BTreeMap<String, (i32, String)>,
+}
 
-    struct Slot {
+impl Slot {
+    fn new(
         name: &'static str,
         face: &'static crate::face::PFont,
-        /// Pen start and last column of the slot (columns relative to the cell for the status cells, as the chrome draws them).
         lo: i32,
         hi: i32,
-        /// Drawn through `main_chrome::value_text` (M number + S unit; the whole S text when that
-        /// split overflows).
         split: bool,
-        shapes: BTreeMap<String, (i32, String)>,
+    ) -> Slot {
+        Slot { name, face, lo, hi, split, shapes: BTreeMap::new() }
     }
-    let slot =
-        |name, face, lo, hi, split| Slot { name, face, lo, hi, split, shapes: BTreeMap::new() };
-    let (level_lo, level_hi) = crate::main_chrome::LEVEL_SLOT;
-    let (scale_lo, hor_lo) = (crate::main_chrome::SCALE_X, crate::main_chrome::HOR_VALUE_X);
-    let mut slots = [
-        // the channel V/div scale ends before the coupling icon (x0+64)
-        slot(
-            "scale x0+12..x0+63",
-            FACE_M,
-            scale_lo,
-            scale_lo + crate::main_chrome::SCALE_ROOM - 1,
-            true,
-        ),
-        slot("level x0+12..x0+61", FACE_M, level_lo, level_hi, true),
-        slot("rate 46..97", FACE_S, 46, 97, false),
-        slot("delay 235..282", FACE_S, 235, 282, false),
-        // the timebase ends at x0+60, clear of the "Sa" tag at x0+62
-        slot(
-            "timebase x0+14..x0+60",
-            FACE_M,
-            hor_lo,
-            hor_lo + crate::main_chrome::HOR_VALUE_ROOM - 1,
-            true,
-        ),
-    ];
-    // `number` and `unit` as the formatter made them; a slot without the split holds the joined
-    // text
-    let mut put = |k: usize, number: &str, unit: &str| {
-        let s = &mut slots[k];
+
+    /// `number` and `unit` as the formatter made them; a slot without the split holds the joined
+    /// text.
+    fn put(&mut self, number: &str, unit: &str) {
         let text = std::format!("{number}{unit}");
         // A glyphless character or a touching pair panics
-        let w = if s.split {
+        let w = if self.split {
             crate::face_clean::assert_text(FACE_M, number);
             if !unit.is_empty() {
                 crate::face_clean::assert_text(FACE_S, unit);
             }
             let split = FACE_M.width(number) + FACE_S.width(unit);
             // wider than the slot: the whole text in S (`main_chrome::value_text`)
-            if split > s.hi - s.lo + 1 { FACE_S.width(&text) } else { split }
+            if split > self.hi - self.lo + 1 { FACE_S.width(&text) } else { split }
         } else {
-            crate::face_clean::assert_text(s.face, &text);
-            s.face.width(&text)
+            crate::face_clean::assert_text(self.face, &text);
+            self.face.width(&text)
         };
         let shape: String =
             text.chars().map(|c| if c.is_ascii_digit() { '#' } else { c }).collect();
-        let e = s.shapes.entry(shape).or_insert((-1, String::new()));
+        let e = self.shapes.entry(shape).or_insert((-1, String::new()));
         if w > e.0 {
             *e = (w, text);
         }
-    };
-    let e3 = |v: i64, exp: i32, unit: &str| {
-        let mut q = crate::main_screen::QuantityBuf::new();
-        let _ = crate::quantity::chrome_quantity(&mut q, v, exp, unit, 3);
-        let q = q.view();
-        (String::from(q.number), String::from(q.unit))
-    };
+    }
+}
+
+/// The five slots of the fresh chrome in the order the fill functions use: scale, level, rate,
+/// delay, timebase.
+fn fresh_chrome_slots() -> [Slot; 5] {
+    let (level_lo, level_hi) = crate::main_chrome::LEVEL_SLOT;
+    let (scale_lo, hor_lo) = (crate::main_chrome::SCALE_X, crate::main_chrome::HOR_VALUE_X);
+    [
+        // the channel V/div scale ends before the coupling icon (x0+64)
+        Slot::new(
+            "scale x0+12..x0+63",
+            FACE_M,
+            scale_lo,
+            scale_lo + crate::main_chrome::SCALE_ROOM - 1,
+            true,
+        ),
+        Slot::new("level x0+12..x0+61", FACE_M, level_lo, level_hi, true),
+        Slot::new("rate 46..97", FACE_S, 46, 97, false),
+        Slot::new("delay 235..282", FACE_S, 235, 282, false),
+        // the timebase ends at x0+60, clear of the "Sa" tag at x0+62
+        Slot::new(
+            "timebase x0+14..x0+60",
+            FACE_M,
+            hor_lo,
+            hor_lo + crate::main_chrome::HOR_VALUE_ROOM - 1,
+            true,
+        ),
+    ]
+}
+
+/// The number and unit of the chrome quantity of `v` x 10^`exp` `unit` (3 digits).
+fn quantity3(v: i64, exp: i32, unit: &str) -> (String, String) {
+    let mut q = crate::main_screen::QuantityBuf::new();
+    let _ = crate::quantity::chrome_quantity(&mut q, v, exp, unit, 3);
+    let q = q.view();
+    (String::from(q.number), String::from(q.unit))
+}
+
+/// The scale slot (the probe-tip V/div, 1X and 10X) and the level slot (-250..=250 px of 25 per
+/// division x V/div x probe, negative with its minus sign).
+fn fill_scale_and_level(slots: &mut [Slot; 5]) {
     let vdivs: Vec<u64> = scope_core::fe::VDIV_UV.iter().map(|&v| u64::from(v)).collect();
     // scale: the probe-tip V/div (1X, 10X)
     for &v in &vdivs {
         for p in [1u64, 10] {
-            let (number, unit) = e3((v * p) as i64, -6, "V");
-            put(0, &number, &unit);
+            let (number, unit) = quantity3((v * p) as i64, -6, "V");
+            slots[0].put(&number, &unit);
         }
     }
     // trigger level: -250..=250 px (10 divisions each way: any on-screen level from any on-screen position) of 25 per
@@ -198,45 +205,69 @@ fn slot_fit_records_overflows() {
     for &v in &vdivs {
         for p in [1i64, 10] {
             for px in -250i64..=250 {
-                let (number, unit) = e3(px * (v as i64) * p / 25, -6, "V");
-                put(1, &number, &unit);
+                let (number, unit) = quantity3(px * (v as i64) * p / 25, -6, "V");
+                slots[1].put(&number, &unit);
             }
         }
     }
-    // sample rate: every used rate divider (the interleave index at twice the clock rate)
+}
+
+/// The sample rate slot: every used rate divider (the interleave index at twice the clock rate).
+#[expect(
+    clippy::manual_checked_ops,
+    reason = "the test mirrors the production branch on a zero divisor to compute the expected \
+              value; checked_div would restate the code under test with the same operation"
+)]
+fn fill_rate(slots: &mut [Slot; 5]) {
+    use crate::quantity::chrome3;
+    use crate::text::Text24;
     for i in 0..scope_core::acq::RATE_DIV.len() {
         let div = u64::from(scope_core::acq::RATE_DIV[i]);
         if div != 0 {
             let per_clk = if i as u8 == scope_core::acq::RATE_INTERLEAVE { 2 } else { 1 };
             let mut t = Text24::new();
             let _ = chrome3(&mut t, (125_000_000_000 * per_clk / div) as i64, -3, "Sa/s");
-            put(2, t.as_str(), "");
+            slots[2].put(t.as_str(), "");
         }
     }
-    // trigger delay: the live formatter (`look_eng4`) over +-m x 10^e ps, m = 1..=9999, e = 0..=14 (up to 1e18 ps)
+}
+
+/// The trigger delay slot: the live formatter (`look_eng4`) over +-m x 10^e ps, m = 1..=9999, e =
+/// 0..=14 (up to 1e18 ps).
+fn fill_delay(slots: &mut [Slot; 5]) {
+    use crate::quantity::look_eng4;
+    use crate::text::Text24;
     for e in 0..=14u32 {
         for m in 1i64..=9999 {
             for sign in [1i64, -1] {
                 let mut t = Text24::new();
                 let _ = look_eng4(&mut t, sign * m * 10i64.pow(e), -12, "s");
-                put(3, t.as_str(), "");
+                slots[3].put(t.as_str(), "");
             }
         }
     }
+}
+
+/// The timebase slot: every timebase label as `live` writes it, and its end at x0+60 at the latest.
+fn fill_timebase(slots: &mut [Slot; 5]) {
     for label in scope_core::acq::TB_LABEL {
         // the label as `live` writes it (`timebase_text`: the look's micro)
         let mut q = crate::main_screen::QuantityBuf::new();
         let _ = crate::quantity::timebase_quantity(&mut q, label);
         let crate::main_screen::Quantity { number, unit } = q.view();
         let l = std::format!("{number}{unit}");
-        put(4, number, unit);
+        slots[4].put(number, unit);
         // The label starts at x0+14 and ends at x0+60 at the latest (the "Sa" tag sits at x0+62); measured
         // as drawn (M number + S unit)
         let end = crate::main_chrome::HOR_VALUE_X + FACE_M.width(number) + FACE_S.width(unit);
         assert!(end <= 60 + 1, "timebase label {l:?} ends at x0+{} > x0+60", end - 1);
     }
-    let mut n = 0;
-    for s in &slots {
+}
+
+/// Prints the fit of every slot and every overflow, one per line; returns the number of overflows.
+fn print_slot_fit(slots: &[Slot; 5]) -> u32 {
+    let mut n = 0u32;
+    for s in slots {
         let room = s.hi - s.lo + 1;
         let widest = s.shapes.values().map(|v| v.0).max().unwrap_or(0);
         std::println!(
@@ -261,6 +292,24 @@ fn slot_fit_records_overflows() {
             }
         }
     }
+    n
+}
+
+/// Slot fit: the widest text of every formatted slot of the fresh chrome
+/// against its slot, measured with the fresh-look face advances (`PFont::width`) over the full
+/// format range, as the chrome draws it (the scale, level, timebase and Math scale:
+/// `main_chrome::value_text`, two tiers: M number + S unit, whole
+/// S text; the unit is smaller than the number). Every
+/// overflow is printed one per line (`cargo test -- --nocapture`), then the count is asserted
+/// 0. One line per slot and text shape (digits shown as #): the widest instance of that shape.
+#[test]
+fn slot_fit_records_overflows() {
+    let mut slots = fresh_chrome_slots();
+    fill_scale_and_level(&mut slots);
+    fill_rate(&mut slots);
+    fill_delay(&mut slots);
+    fill_timebase(&mut slots);
+    let n = print_slot_fit(&slots);
     std::println!("SLOT-FIT overflows {n}");
     assert_eq!(n, 0, "SLOT-FIT overflows (see the SLOT-FIT overflow lines with --nocapture)");
 }
@@ -430,20 +479,17 @@ fn zero_marker_tag_ink_inside_the_tab() {
     );
 }
 
-///  (replaces live_chrome_uses_the_looks_kilo_glyph and the fresh arm of the zero texts):
-/// the fresh chrome unit rule, number + prefix + unit with no gap and micro = U+03BC, through `live()` for the chrome
-/// texts (scale, level, rate, delay, timebase) and the Math scale (lower-case kilo).
-/// (the unit next to the number is smaller than the number): the bottom status cells draw the number in the M face and the
-/// prefix + unit in the S face on the same baseline, directly after the number ("1.00" + "V", "500" + "μs", "400" + "mV").
-/// The "Auto" ink in the 2..=41 state pill has as many blank columns left as right.
+/// The fresh chrome unit rule (replaces live_chrome_uses_the_looks_kilo_glyph and the fresh arm
+/// of the zero texts): number + prefix + unit with no gap and micro = U+03BC, through `live()` for
+/// the chrome texts (scale, level, rate, delay, timebase).
 #[test]
 #[expect(
     clippy::type_complexity,
-    reason = "the tuple / closure type is the shape of one table row or callback, read once at this place; an alias used once only adds an indirection"
+    reason = "the tuple / closure type is the shape of one table row or callback, read once at this \
+              place; an alias used once only adds an indirection"
 )]
-fn fresh_chrome_unit_rule() {
-    use crate::main_screen::{LiveText, MainView, Pill, TextBlocks, draw, live};
-    use scope_core::{chan_math::Unit, focus::Focus, measure::LevelUnit};
+fn fresh_chrome_texts_follow_the_unit_rule() {
+    use crate::main_screen::{LiveText, TextBlocks, live};
     let mut inp = marker_input([0, 0], 0, 25);
     inp.ch[0].vdiv_uv = 1_000_000;
     let mut t = LiveText::new();
@@ -484,7 +530,13 @@ fn fresh_chrome_unit_rule() {
             "vdiv {vdiv} level {level} rate {rate} delay {delay}"
         );
     }
-    // Math Mul of two 100 V/div lanes (10X probes): 1e16 uV^2 = 10 kV^2; two current probes read A^2.
+}
+
+/// The Math scale (lower-case kilo): Mul of two 100 V/div lanes (10X probes) is 1e16 uV^2 = 10 kV^2;
+/// two current probes read A^2.
+#[test]
+fn math_scale_text_reads_square_units() {
+    use scope_core::{chan_math::Unit, measure::LevelUnit};
     const SCALE: Unit = Unit::Product(10_000_000_000_000);
     let mut m = crate::text::Text24::new();
     crate::main_screen::math_scale_text(&mut m, SCALE, LevelUnit::SquareVolt).unwrap();
@@ -492,6 +544,17 @@ fn fresh_chrome_unit_rule() {
     let mut m = crate::text::Text24::new();
     crate::main_screen::math_scale_text(&mut m, SCALE, LevelUnit::SquareAmpere).unwrap();
     assert_eq!(m.as_str(), "10.0kA^2");
+}
+
+/// The bottom status cells draw the number in the M face and the prefix + unit in the S face on the
+/// same baseline, directly after the number ("1.00" + "V", "500" + "μs", "400" + "mV"); the unit
+/// columns drawn in the r1_1-like view are the S face (the unit next to the number is smaller).
+#[test]
+fn bottom_cell_units_are_drawn_in_the_s_face() {
+    use crate::main_screen::{LiveText, TextBlocks, draw, live};
+    use scope_core::focus::Focus;
+    let mut inp = marker_input([0, 0], 0, 25);
+    let mut t = LiveText::new();
     // Split of the three bottom-cell texts, and the unit columns drawn in the r1_1-like view are the S face
     use crate::face::{self, FACE_M, FACE_S};
     use crate::main_chrome::{HOR_VALUE_ROOM, HOR_VALUE_X, LEVEL_SLOT, SCALE_ROOM, SCALE_X};
@@ -544,7 +607,13 @@ fn fresh_chrome_unit_rule() {
             "{text:?} unit ink {ink}: S reference must carry ink and differ from the M face"
         );
     }
-    // "Auto" in the TRIG pill (GREEN fill, cols 2..=41): blank pill columns left and right of the ink are equal (8 / 8 with the H1 S face)
+}
+
+/// "Auto" in the TRIG pill (GREEN fill, cols 2..=41): the blank pill columns left and right of the
+/// ink are equal (8 / 8 with the H1 S face).
+#[test]
+fn auto_ink_is_centred_in_the_trig_pill() {
+    use crate::main_screen::{MainView, Pill, draw};
     let img = image(|b| {
         draw(b, &MainView { pill: Pill::Trig, mode: "Auto", ..crate::main_screen::REFERENCE_VIEW });
     });
@@ -652,7 +721,6 @@ fn power_icons_rect_covers_every_power_state() {
 /// right cell margin of the channel cells.
 #[test]
 fn trig_level_text_keeps_gap_to_coupling_icon() {
-    use crate::face::{FACE_M, FACE_S};
     use crate::main_chrome::{LEVEL_SLOT, TRIG_ICON_X};
     use crate::quantity::{QuantityBuf, chrome_quantity};
     use std::vec::Vec;

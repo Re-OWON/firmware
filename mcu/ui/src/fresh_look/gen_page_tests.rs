@@ -527,41 +527,20 @@ fn put_noise_values(sl: &mut FitSlots, g: &Rig, kind: &str, oc: u32) {
     }
 }
 
-/// Asserts 0 overflows (the printed list stays for `--nocapture`): the widest text each GEN slot can show, against its room (label x 16..119, value
-/// x 120..299 before the scroll marks, title x 108..286 before the power icons, tray cell 78, note x 102..284; the title and
-/// the note share the top-bar span x 108..284). Every row of every shape (modulation off) and of every modulation mode (Sine
-/// and the lowest-limit shape) with F2 alt on / off shows every value (repdigits 1..9 of each digit count, both signs, the
-/// limits) at every cursor digit; plus the non-numeric texts. Run with `--nocapture` to read the list.
-#[test]
-#[expect(
-    clippy::match_same_arms,
-    reason = "the arms stay apart: each names its own case of the table, so a later change of one case does not silently change the other"
-)]
-fn slot_fit_list() {
-    use crate::face::{FACE_M, FACE_S};
-    use scope_core::gen_settings::{TYPE_COUNT, type_name};
-    let t0 = std::time::Instant::now();
-    let mut sl = FitSlots::new(&[
-        ("gen label x16..119", FACE_S, 104),
-        ("gen value x120..299", FACE_M, 180),
-        ("gen title x108..286", FACE_M, 179),
-        ("gen tray cell", FACE_S, 78),
-        ("gen note x102..284", FACE_S, 182),
-        ("gen title+note x108..284", FACE_M, 177),
-    ]);
+/// A rig of shape `k` with the modulation mode `mode`, a flat limit for `oc` and nothing else set.
+fn fit_base(k: Kind, mode: ModMode, oc: u32) -> Rig {
+    let mut g = Rig::new();
+    g.ui.set_kind(&mut g.s, k);
+    g.s.set_limit(flat_limit(oc));
+    g.s.set_mod_mode(mode);
+    g
+}
+
+/// The prep per field: Period max before Width / Rise / Fall; High Z + offset 0 before Ampl; Low at
+/// its floor for High, High at its ceiling for Low; the amplitude at its floor for Offset.
+fn prep_field(g: &mut Rig, f: Field) {
     const BIG: i64 = 1 << 50;
-    // The gap between the title and the right-aligned note: one FACE_S space.
-    let gap = FACE_S.width(" ");
-    let base = |k: Kind, mode: ModMode, oc: u32| {
-        let mut g = Rig::new();
-        g.ui.set_kind(&mut g.s, k);
-        g.s.set_limit(flat_limit(oc));
-        g.s.set_mod_mode(mode);
-        g
-    };
-    // The prep per field (Facts: Period max before Width / Rise / Fall; High Z + offset 0 before Ampl; Low at its floor for High,
-    // High at its ceiling for Low; the amplitude at its floor for Offset).
-    let prep = |g: &mut Rig, f: Field| match f {
+    match f {
         Field::Ampl => {
             g.s.set_high_z(true);
             g.s.set(Field::Offset, 0);
@@ -583,9 +562,17 @@ fn slot_fit_list() {
         }
         Field::Ohm => g.s.set_high_z(false),
         _ => {}
-    };
-    // (stored digits, signed) per shape field (`gen_screen::spec`: base, max_e).
-    let plan = |f: Field| match f {
+    }
+}
+
+#[expect(
+    clippy::match_same_arms,
+    reason = "the arms stay apart: each names its own case of the table, so a later change of one \
+              case does not silently change the other"
+)]
+/// The stored digits and the sign per shape field (`gen_screen::spec`: base, max_e).
+fn field_digits(f: Field) -> Option<(u32, bool)> {
+    match f {
         Field::Freq => Some((15, false)),
         Field::Period => Some((11, false)),
         Field::Ampl | Field::High | Field::Low | Field::Offset => Some((6, true)),
@@ -593,13 +580,18 @@ fn slot_fit_list() {
         Field::Width | Field::Rise | Field::Fall => Some((11, false)),
         Field::Ohm => Some((6, false)),
         Field::Type | Field::HighZ => None,
-    };
+    }
+}
 
+/// Slots 0..4 of every shape row, modulation off: label, value at every cursor digit, title and
+/// tray, with F2 alt on and off; the Type row names and the Noise row values.
+fn put_shape_rows(sl: &mut FitSlots) {
+    use scope_core::gen_settings::TYPE_COUNT;
     // 1. Shape rows, modulation off, every shape, alt on / off, max_oc 5000 and (mV rows only) 10000.
     for k in Kind::ALL {
         for oc in [5000u32, 10000] {
             for alt in [0u8, 0xFF] {
-                let g0 = base(k, ModMode::Off, oc);
+                let g0 = fit_base(k, ModMode::Off, oc);
                 let mut at0 = g0;
                 fit_at(&mut at0, 0, alt);
                 for sel in 0..fit_rows(&at0) {
@@ -610,7 +602,7 @@ fn slot_fit_list() {
                     let f = g.ui.field_of(&g.s, row).unwrap_or(Field::Type);
                     let mv = matches!(f, Field::Ampl | Field::High | Field::Low | Field::Offset);
                     if row == Row::Noise {
-                        put_noise_values(&mut sl, &g, k.name(), oc);
+                        put_noise_values(sl, &g, k.name(), oc);
                     }
                     if oc != 5000 && !mv {
                         continue;
@@ -625,7 +617,7 @@ fn slot_fit_list() {
                     if let Some(a) = v.alternate() {
                         sl.put(3, a, &|| ctx("tray"));
                     }
-                    let Some((digits, neg)) = plan(f) else {
+                    let Some((digits, neg)) = field_digits(f) else {
                         // Type: every name (row value and the title "Arb <type>"); the Load row's High Z is listed below.
                         if f == Field::Type {
                             for t in 0..TYPE_COUNT as i64 {
@@ -641,7 +633,7 @@ fn slot_fit_list() {
                     let mut seen = std::vec::Vec::new();
                     for v in fit_values(digits, neg) {
                         let mut h = g;
-                        prep(&mut h, f);
+                        prep_field(&mut h, f);
                         h.s.set(f, v);
                         let got = h.s.get(f);
                         if seen.contains(&got) {
@@ -668,14 +660,22 @@ fn slot_fit_list() {
             }
         }
     }
+}
 
+/// The fixed tray texts, the Load row's High Z, the output notes and the title + note texts against
+/// the shared top-bar span.
+fn put_tray_load_and_notes(sl: &mut FitSlots) {
+    use crate::face::{FACE_M, FACE_S};
+    use scope_core::gen_settings::{TYPE_COUNT, type_name};
+    // The gap between the title and the right-aligned note: one FACE_S space.
+    let gap = FACE_S.width(" ");
     // The fixed tray texts: the F2 title and the one-line F3 / F4 actions.
     for t in [TRAY_ALTERNATE_TITLE, TRAY_PREV_ROW, TRAY_NEXT_ROW] {
         sl.put(3, t, &|| std::format!("tray {t}"));
     }
     // 2. The Load row's High Z, the Ohm row at both ends is above; the output notes.
     {
-        let mut g = base(Kind::Sine, ModMode::Off, 5000);
+        let mut g = fit_base(Kind::Sine, ModMode::Off, 5000);
         g.s.set_high_z(true);
         fit_at(&mut g, 3, 0);
         let (l, val) = fit_cell(&g);
@@ -702,22 +702,26 @@ fn slot_fit_list() {
             sl.put_w(5, &std::format!("{t} | {n}"), w, &|| std::format!("{kind} note"));
         }
     }
+}
 
+/// The modulation rows: every mode with Sine and the lowest-limit shape (the Dev cap, the burst
+/// minimum period move with it).
+fn put_modulation_rows(sl: &mut FitSlots) {
     // 3. Modulation rows: every mode with Sine and the lowest-limit shape (the Dev cap, the burst minimum period move with it).
     let low = Kind::ALL
         .iter()
         .copied()
-        .min_by_key(|&k| base(k, ModMode::Off, 5000).s.shape().max_uhz())
+        .min_by_key(|&k| fit_base(k, ModMode::Off, 5000).s.shape().max_uhz())
         .unwrap();
     std::println!(
         "SLOT-FIT gen modulation low-limit shape {} top {} uHz",
         low.name(),
-        base(low, ModMode::Off, 5000).s.shape().max_uhz()
+        fit_base(low, ModMode::Off, 5000).s.shape().max_uhz()
     );
     for k in [Kind::Sine, low] {
         for mode in ModMode::ALL {
             for alt in [0u8, 0xFF] {
-                let g0 = base(k, mode, 5000);
+                let g0 = fit_base(k, mode, 5000);
                 let mut at0 = g0;
                 fit_at(&mut at0, 0, alt);
                 for sel in 0..fit_rows(&at0) {
@@ -787,6 +791,30 @@ fn slot_fit_list() {
             }
         }
     }
+}
+
+/// Asserts 0 overflows (the printed list stays for `--nocapture`): the widest text each GEN slot
+/// can show, against its room (label x 16..119, value x 120..299 before the scroll marks, title x
+/// 108..286 before the power icons, tray cell 78, note x 102..284; the title and the note share the
+/// top-bar span x 108..284). Every row of every shape (modulation off) and of every modulation mode
+/// (Sine and the lowest-limit shape) with F2 alt on / off shows every value (repdigits 1..9 of each
+/// digit count, both signs, the limits) at every cursor digit; plus the non-numeric texts. Run with
+/// `--nocapture` to read the list.
+#[test]
+fn slot_fit_list() {
+    use crate::face::{FACE_M, FACE_S};
+    let t0 = std::time::Instant::now();
+    let mut sl = FitSlots::new(&[
+        ("gen label x16..119", FACE_S, 104),
+        ("gen value x120..299", FACE_M, 180),
+        ("gen title x108..286", FACE_M, 179),
+        ("gen tray cell", FACE_S, 78),
+        ("gen note x102..284", FACE_S, 182),
+        ("gen title+note x108..284", FACE_M, 177),
+    ]);
+    put_shape_rows(&mut sl);
+    put_tray_load_and_notes(&mut sl);
+    put_modulation_rows(&mut sl);
     assert_eq!(
         sl.report("gen", t0),
         0,

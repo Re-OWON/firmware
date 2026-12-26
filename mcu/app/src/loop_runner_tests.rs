@@ -2,7 +2,8 @@
 //! END, deferred compute decision, step budget) and the take-run step statistics (diag::StepStats).
 use crate::diag::{STEP_TAGS, StepStats};
 use crate::take_loop::{
-    GAP_LONG_MS, LOOP_RETRY_MS, LoopAction, LoopInputs, LoopRunner, PassStart, RunEnd, step_again,
+    GAP_LONG_MS, LOOP_RETRY_MS, LoopAction, LoopInputs, LoopRunner, PASS_BUDGET_US, PASS_FIT_US,
+    PassStart, RunEnd, compute_in_wait, step_again,
 };
 use fpgamap::take_run::StepTag;
 use scope_core::fft::{FftRequest, Window};
@@ -339,6 +340,92 @@ fn compute_in_wait_truth_table() {
     assert!(WAIT_COMPUTE_US + 2_530 <= crate::take_loop::PASS_FIT_US + 30);
 }
 
+const WORK_US: [u32; 4] = [2_200, 3_300, 8_300, 6_300];
+const STEP_US: u32 = 1_450;
+
+/// The cycle model of `compute_in_ready_waits_shortens_the_cycle`: per FFT cycle of 20 the time,
+/// the compute
+/// steps in READY waits and those in the 4th wait.
+fn cycle_model_us(in_wait: bool, early: bool, period: u32) -> (u32, u32, u32) {
+    // READY model (the readout block's run-mode CMD_TAKE): a run's first take answers the
+    // record
+    // after the newest DONE one = the next record end on the grid of the record period; a
+    // re-window (CALC + FIFO refill) is READY by the next pass
+    let next_record_end = |t: u32| (t / period + 1) * period;
+    let mut l = LoopRunner::new(TakeLoop::On(None), 0);
+    // the run: take index, work left of it, READY time of its take (None = popping); compute steps
+    // left
+    let (mut t, mut take, mut work, mut ready_at, mut left) =
+        (0u32, 0usize, WORK_US[0], Some(next_record_end(0)), 0u32);
+    let (mut dones, mut t_first, mut max_pass) = (0u32, 0u32, 0u32);
+    // run-step time since the last compute step (fw diag.defer_run_us); the pending compute is the
+    // active
+    // run's own take (loaded early); compute steps run behind a READY wait / in the 4th wait
+    let (mut run_us, mut own, mut wait_steps, mut wait4_steps) = (0u32, false, 0u32, 0u32);
+    while dones < 21 {
+        t += 680;
+        let pass_t0 = t;
+        let pop_waits = left > 0 && take == 2 && ready_at.is_none() && work == WORK_US[2];
+        // TakeRunner::compute_pending: not the publish step of the carrier's own take before
+        // its Done
+        let pending = |left: u32, own: bool| left > u32::from(own);
+        let mut tag = StepTag::WaitReady;
+        if begin(
+            &mut l,
+            (true, true),
+            DeferMode::Overdue,
+            pending(left, own),
+            !pop_waits,
+            run_us,
+            4_500,
+        ) {
+            (t, left, tag, run_us) = (t + STEP_US, left - 1, StepTag::Defer, 0);
+        } else {
+            if ready_at.is_some_and(|r| t >= r) {
+                ready_at = None;
+            }
+            while ready_at.is_none()
+                && t - pass_t0 < PASS_BUDGET_US
+                && !(left > 0 && take == 2 && work == WORK_US[2])
+            {
+                let step = work.min(500);
+                (t, work, run_us) = (t + step, work - step, run_us + step);
+                if work == 0 {
+                    if take == 2 && early {
+                        // the replay's last step: this run's take is Loaded (own until the run's
+                        // Done)
+                        assert_eq!(left, 0, "the FFT pops waited for the compute");
+                        (left, own) = (8, true);
+                    }
+                    if take == 3 {
+                        // Done: this run's compute is pending, the next run's take in the same pass
+                        assert!(
+                            if early { own && (1..8).contains(&left) } else { left == 0 },
+                            "at Done: {left} steps left"
+                        );
+                        (dones, left, own) = (dones + 1, if early { left } else { 8 }, false);
+                        if dones == 1 {
+                            t_first = t;
+                        }
+                    }
+                    take = (take + 1) % 4;
+                    (work, ready_at) =
+                        (WORK_US[take], Some(if take == 0 { next_record_end(t) } else { t }));
+                }
+            }
+        }
+        if in_wait && compute_in_wait(pending(left, own), ready_at.is_some(), tag, t - pass_t0) {
+            (t, left, run_us) = (t + STEP_US, left - 1, 0);
+            if dones >= 1 {
+                (wait_steps, wait4_steps) = (wait_steps + 1, wait4_steps + u32::from(take == 3));
+            }
+        }
+        max_pass = max_pass.max(t - pass_t0);
+    }
+    assert!(max_pass <= PASS_FIT_US, "take_run time of a pass {max_pass} us");
+    ((t - t_first) / 20, wait_steps, wait4_steps)
+}
+
 /// The 8K FFT view cycle in a time model of the fw pass over the real `begin` / `compute_in_wait`.
 ///
 /// HYPOTHESIS: the numbers below are those of the unit; a LOOP? timing read that differs.
@@ -358,92 +445,11 @@ fn compute_in_wait_truth_table() {
 /// T (8.3 / 12.4 / 16.6 ms printed), of a re-window = the next pass.
 #[test]
 fn compute_in_ready_waits_shortens_the_cycle() {
-    use crate::take_loop::{PASS_BUDGET_US, PASS_FIT_US, compute_in_wait};
-    const WORK_US: [u32; 4] = [2_200, 3_300, 8_300, 6_300];
-    const STEP_US: u32 = 1_450;
-    let cycle_us = |in_wait: bool, early: bool, period: u32| {
-        // READY model (the readout block's run-mode CMD_TAKE): a run's first take answers the
-        // record
-        // after the newest DONE one = the next record end on the grid of the record period; a
-        // re-window (CALC + FIFO refill) is READY by the next pass
-        let next_record_end = |t: u32| (t / period + 1) * period;
-        let mut l = LoopRunner::new(TakeLoop::On(None), 0);
-        // the run: take index, work left of it, READY time of its take (None = popping); compute steps left
-        let (mut t, mut take, mut work, mut ready_at, mut left) =
-            (0u32, 0usize, WORK_US[0], Some(next_record_end(0)), 0u32);
-        let (mut dones, mut t_first, mut max_pass) = (0u32, 0u32, 0u32);
-        // run-step time since the last compute step (fw diag.defer_run_us); the pending compute is the active
-        // run's own take (loaded early); compute steps run behind a READY wait / in the 4th wait
-        let (mut run_us, mut own, mut wait_steps, mut wait4_steps) = (0u32, false, 0u32, 0u32);
-        while dones < 21 {
-            t += 680;
-            let pass_t0 = t;
-            let pop_waits = left > 0 && take == 2 && ready_at.is_none() && work == WORK_US[2];
-            // TakeRunner::compute_pending: not the publish step of the carrier's own take before
-            // its Done
-            let pending = |left: u32, own: bool| left > u32::from(own);
-            let mut tag = StepTag::WaitReady;
-            if begin(
-                &mut l,
-                (true, true),
-                DeferMode::Overdue,
-                pending(left, own),
-                !pop_waits,
-                run_us,
-                4_500,
-            ) {
-                (t, left, tag, run_us) = (t + STEP_US, left - 1, StepTag::Defer, 0);
-            } else {
-                if ready_at.is_some_and(|r| t >= r) {
-                    ready_at = None;
-                }
-                while ready_at.is_none()
-                    && t - pass_t0 < PASS_BUDGET_US
-                    && !(left > 0 && take == 2 && work == WORK_US[2])
-                {
-                    let step = work.min(500);
-                    (t, work, run_us) = (t + step, work - step, run_us + step);
-                    if work == 0 {
-                        if take == 2 && early {
-                            // the replay's last step: this run's take is Loaded (own until the run's Done)
-                            assert_eq!(left, 0, "the FFT pops waited for the compute");
-                            (left, own) = (8, true);
-                        }
-                        if take == 3 {
-                            // Done: this run's compute is pending, the next run's take in the same pass
-                            assert!(
-                                if early { own && (1..8).contains(&left) } else { left == 0 },
-                                "at Done: {left} steps left"
-                            );
-                            (dones, left, own) = (dones + 1, if early { left } else { 8 }, false);
-                            if dones == 1 {
-                                t_first = t;
-                            }
-                        }
-                        take = (take + 1) % 4;
-                        (work, ready_at) =
-                            (WORK_US[take], Some(if take == 0 { next_record_end(t) } else { t }));
-                    }
-                }
-            }
-            if in_wait && compute_in_wait(pending(left, own), ready_at.is_some(), tag, t - pass_t0)
-            {
-                (t, left, run_us) = (t + STEP_US, left - 1, 0);
-                if dones >= 1 {
-                    (wait_steps, wait4_steps) =
-                        (wait_steps + 1, wait4_steps + u32::from(take == 3));
-                }
-            }
-            max_pass = max_pass.max(t - pass_t0);
-        }
-        assert!(max_pass <= PASS_FIT_US, "take_run time of a pass {max_pass} us");
-        ((t - t_first) / 20, wait_steps, wait4_steps)
-    };
     for period in [8_300u32, 12_400, 16_600] {
         let ((own, ..), (waits, n3, in4), (waits4, n4, in4_early)) = (
-            cycle_us(false, false, period),
-            cycle_us(true, false, period),
-            cycle_us(true, true, period),
+            cycle_model_us(false, false, period),
+            cycle_model_us(true, false, period),
+            cycle_model_us(true, true, period),
         );
         let rate = |c: u32| 1e6 / f64::from(c);
         std::eprintln!(

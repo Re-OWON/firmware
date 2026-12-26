@@ -899,147 +899,102 @@ mod tests {
         assert!(cases > 1000, "{cases}");
     }
 
-    /// The CSV of a held non-roll deep record cut by a stop request holds its written rows only.
-    /// Table K32 DUAL, K32 PEAK and K64 SINGLE at every timebase where the record is deep (PASS,
-    /// ZIP and INTERP windows) x windows centred and at both h_pos ends x end 0 / half the post
-    /// part / the whole post part before the record's x take_len full / half / 1000 / 1 / 0: a row
-    /// whose read point reaches a sample outside `window::written_until` [lo, hi) is code 127
-    /// ('5.08') and never reaches the text; the kept rows are contiguous; a complete record keeps
-    /// every row. The records smaller than a slot (S16K DUAL / SINGLE / PEAK) are never cut: no
-    /// register read, no row masked. K32 SINGLE fills its slot: one sample less than the record.
-    #[test]
-    fn cut_deep_record_exports_written_rows_only() {
-        use scope_core::acq::{Acq, Depth};
+    /// A plain `Acq` of the cut tests: no split, no segment choice, no low-pass.
+    fn acq_of(
+        tb: u8,
+        depth: scope_core::acq::Depth,
+        ch_on: [bool; 2],
+        mode: AcqMode,
+    ) -> scope_core::acq::Acq {
+        scope_core::acq::Acq { tb, depth, ch_on, mode, split: 0, seg_choice: 0, lp: 0 }
+    }
+
+    /// The first timebase of `depth` where one channel runs interleaved: a single-channel record.
+    fn single_channel_acq(depth: scope_core::acq::Depth) -> scope_core::acq::Acq {
+        (0..scope_core::acq::TIMEBASES as u8)
+            .map(|tb| acq_of(tb, depth, [true, false], AcqMode::Sample))
+            .find(|a| a.derive().regs.interleave)
+            .unwrap()
+    }
+
+    /// Counts of `cut_deep_record_exports_written_rows_only`: cases, those with a partly kept
+    /// record, INTERP windows.
+    #[derive(Default)]
+    struct CutCounts {
+        cases: u32,
+        partial: u32,
+        interp: u32,
+    }
+
+    /// The cuts of one deep record in the three windows (centred, both `h_pos` ends): each row
+    /// whose read point reaches
+    /// outside the written part is code 127 and never reaches the text.
+    fn cut_deep_record_in_every_window(a: &scope_core::acq::Acq, counts: &mut CutCounts) {
         use scope_core::window::{Mode, Window};
-        let (mut cases, mut partial, mut interp) = (0, 0, 0);
-        for tb in 0..scope_core::acq::TIMEBASES as u8 {
-            let k32 = Acq {
-                tb,
-                depth: Depth::K32,
-                ch_on: [true, true],
-                mode: AcqMode::Sample,
-                split: 0,
-                seg_choice: 0,
-                lp: 0,
-            };
-            let k32p = Acq {
-                tb,
-                depth: Depth::K32,
-                ch_on: [true, true],
-                mode: AcqMode::Peak,
-                split: 0,
-                seg_choice: 0,
-                lp: 0,
-            };
-            let k64 = Acq {
-                tb,
-                depth: Depth::K64,
-                ch_on: [true, false],
-                mode: AcqMode::Sample,
-                split: 0,
-                seg_choice: 0,
-                lp: 0,
-            };
-            for a in [k32, k32p, k64] {
-                if !a.derive().deep() || (a.mode.is_peak() && !a.derive().peak_active()) {
-                    continue;
-                }
-                let depth = i64::from(a.depth.samples());
-                let dom = i64::from(a.derive().sample_dom());
-                let cap = (depth / dom) as u16;
-                let post = ((depth - i64::from(a.derive().trig_sample)) / dom) as u16;
-                let wr = window_rows(&a);
-                let (lo_ps, hi_ps) = Window::h_range_ps(&a);
-                for win in [Window::of(&a), Window::at(&a, lo_ps), Window::at(&a, hi_ps)] {
-                    // read point j covers the record samples [s0(j), s1(j)): INTERP = the raw
-                    // sample first + j
-                    let (first, n) = (i64::from(win.first()), wr.n as i64);
-                    let span =
-                        if let Mode::Interp(_) = win.mode { n } else { i64::from(win.span()) };
-                    let s0 = |j: i64| first + j * span / n;
-                    let s1 = |j: i64| first + ((j + 1) * span + n - 1) / n;
-                    interp += u32::from(matches!(win.mode, Mode::Interp(_)));
-                    for short in [0u16, post / 2, post] {
-                        for len in [cap, cap / 2, 1000, 1, 0] {
-                            let written = scope_core::window::written_until(&a, len, short);
-                            let (lo, hi) = (i64::from(written.0), i64::from(written.1));
-                            let stale = |j: i64| s0(j) < lo || s1(j) > hi;
-                            let row_stale = |r: usize| {
-                                let pair = if wr.peak { r / 2 } else { r } as i64;
-                                if wr.zip {
-                                    stale(2 * pair) || stale(2 * pair + 1)
-                                } else {
-                                    stale(r as i64)
-                                }
-                            };
-                            let rows: std::vec::Vec<i8> =
-                                (0..wr.rows).map(|r| if row_stale(r) { 127 } else { 1 }).collect();
-                            let (head, tail) = wr.mask(&a, &win, cut_part(written));
-                            let kept = wr.valid_samples(&rows, head, tail);
-                            let ctx = std::format!(
-                                "{a:?} {win:?} len {len} short {short} -> ({head}, {tail})"
-                            );
-                            assert!(kept.iter().all(|&c| c == 1), "{ctx}: stale row kept");
-                            let t = text(&base(kept));
-                            assert!(!t.contains("5.08"), "{ctx}: stale row in the file");
-                            let written = rows.iter().filter(|&&c| c == 1).count();
-                            // at most one written row (Peak detect: pair) dropped at each edge
-                            // (rounding of the point mask)
-                            assert!(
-                                kept.len() + if wr.peak { 4 } else { 2 } >= written || written == 0,
-                                "{ctx}: {} of {written} kept",
-                                kept.len()
-                            );
-                            if (short, len) == (0, cap) {
-                                assert_eq!(kept.len(), wr.rows, "{ctx}: complete record");
-                            }
-                            partial += u32::from(!kept.is_empty() && kept.len() < wr.rows);
-                            cases += 1;
+        let depth = i64::from(a.depth.samples());
+        let dom = i64::from(a.derive().sample_dom());
+        let cap = (depth / dom) as u16;
+        let post = ((depth - i64::from(a.derive().trig_sample)) / dom) as u16;
+        let wr = window_rows(a);
+        let (lo_ps, hi_ps) = Window::h_range_ps(a);
+        for win in [Window::of(a), Window::at(a, lo_ps), Window::at(a, hi_ps)] {
+            // read point j covers the record samples [s0(j), s1(j)): INTERP = the raw
+            // sample first + j
+            let (first, n) = (i64::from(win.first()), wr.n as i64);
+            let span = if let Mode::Interp(_) = win.mode { n } else { i64::from(win.span()) };
+            let s0 = |j: i64| first + j * span / n;
+            let s1 = |j: i64| first + ((j + 1) * span + n - 1) / n;
+            counts.interp += u32::from(matches!(win.mode, Mode::Interp(_)));
+            for short in [0u16, post / 2, post] {
+                for len in [cap, cap / 2, 1000, 1, 0] {
+                    let written = scope_core::window::written_until(a, len, short);
+                    let (lo, hi) = (i64::from(written.0), i64::from(written.1));
+                    let stale = |j: i64| s0(j) < lo || s1(j) > hi;
+                    let row_stale = |r: usize| {
+                        let pair = if wr.peak { r / 2 } else { r } as i64;
+                        if wr.zip {
+                            stale(2 * pair) || stale(2 * pair + 1)
+                        } else {
+                            stale(r as i64)
                         }
+                    };
+                    let rows: std::vec::Vec<i8> =
+                        (0..wr.rows).map(|r| if row_stale(r) { 127 } else { 1 }).collect();
+                    let (head, tail) = wr.mask(a, &win, cut_part(written));
+                    let kept = wr.valid_samples(&rows, head, tail);
+                    let ctx =
+                        std::format!("{a:?} {win:?} len {len} short {short} -> ({head}, {tail})");
+                    assert!(kept.iter().all(|&c| c == 1), "{ctx}: stale row kept");
+                    let t = text(&base(kept));
+                    assert!(!t.contains("5.08"), "{ctx}: stale row in the file");
+                    let written = rows.iter().filter(|&&c| c == 1).count();
+                    // at most one written row (Peak detect: pair) dropped at each edge
+                    // (rounding of the point mask)
+                    assert!(
+                        kept.len() + if wr.peak { 4 } else { 2 } >= written || written == 0,
+                        "{ctx}: {} of {written} kept",
+                        kept.len()
+                    );
+                    if (short, len) == (0, cap) {
+                        assert_eq!(kept.len(), wr.rows, "{ctx}: complete record");
                     }
+                    counts.partial += u32::from(!kept.is_empty() && kept.len() < wr.rows);
+                    counts.cases += 1;
                 }
             }
         }
-        assert!(
-            cases >= 3 * 3 * 5 * 3 && partial > 0 && interp > 0,
-            "cases {cases} partial {partial} interp {interp}"
-        );
-        // Records smaller than a slot
-        let single = |depth| {
-            (0..scope_core::acq::TIMEBASES as u8)
-                .map(|tb| Acq {
-                    tb,
-                    depth,
-                    ch_on: [true, false],
-                    mode: AcqMode::Sample,
-                    split: 0,
-                    seg_choice: 0,
-                    lp: 0,
-                })
-                .find(|a| a.derive().regs.interleave)
-                .unwrap()
-        };
-        let s16p = Acq {
-            tb: 16,
-            depth: Depth::S16K,
-            ch_on: [true, true],
-            mode: AcqMode::Peak,
-            split: 0,
-            seg_choice: 0,
-            lp: 0,
-        };
+    }
+
+    /// The records smaller than a slot (S16K DUAL / SINGLE / PEAK) are never cut: no register read,
+    /// no row masked.
+    fn records_smaller_than_a_slot_are_never_cut() {
+        use scope_core::acq::Depth;
+        use scope_core::window::Window;
+        let s16p = acq_of(16, Depth::S16K, [true, true], AcqMode::Peak);
         assert!(s16p.derive().peak_active(), "{s16p:?}");
         let slot_fit = [
-            Acq {
-                tb: 10,
-                depth: Depth::S16K,
-                ch_on: [true, true],
-                mode: AcqMode::Sample,
-                split: 0,
-                seg_choice: 0,
-                lp: 0,
-            },
-            single(Depth::S16K),
+            acq_of(10, Depth::S16K, [true, true], AcqMode::Sample),
+            single_channel_acq(Depth::S16K),
             s16p,
         ];
         for a in slot_fit {
@@ -1051,6 +1006,38 @@ mod tests {
                 assert_eq!(wr.mask(&a, &win, part), (0, 0), "{a:?} {win:?}");
             }
         }
+    }
+
+    /// The CSV of a held non-roll deep record cut by a stop request holds its written rows only.
+    /// Table K32 DUAL, K32 PEAK and K64 SINGLE at every timebase where the record is deep (PASS,
+    /// ZIP and INTERP windows) x windows centred and at both h_pos ends x end 0 / half the post
+    /// part / the whole post part before the record's x take_len full / half / 1000 / 1 / 0: a row
+    /// whose read point reaches a sample outside `window::written_until` [lo, hi) is code 127
+    /// ('5.08') and never reaches the text; the kept rows are contiguous; a complete record keeps
+    /// every row. The records smaller than a slot (S16K DUAL / SINGLE / PEAK) are never cut: no
+    /// register read, no row masked. K32 SINGLE fills its slot: one sample less than the record.
+    #[test]
+    fn cut_deep_record_exports_written_rows_only() {
+        use scope_core::acq::{Acq, Depth};
+        use scope_core::window::Window;
+        let mut counts = CutCounts::default();
+        for tb in 0..scope_core::acq::TIMEBASES as u8 {
+            let k32 = acq_of(tb, Depth::K32, [true, true], AcqMode::Sample);
+            let k32p = acq_of(tb, Depth::K32, [true, true], AcqMode::Peak);
+            let k64 = acq_of(tb, Depth::K64, [true, false], AcqMode::Sample);
+            for a in [k32, k32p, k64] {
+                if !a.derive().deep() || (a.mode.is_peak() && !a.derive().peak_active()) {
+                    continue;
+                }
+                cut_deep_record_in_every_window(&a, &mut counts);
+            }
+        }
+        let CutCounts { cases, partial, interp } = counts;
+        assert!(
+            cases >= 3 * 3 * 5 * 3 && partial > 0 && interp > 0,
+            "cases {cases} partial {partial} interp {interp}"
+        );
+        records_smaller_than_a_slot_are_never_cut();
         // 16384 elements round the ring, the trigger element 8192 of them: the trigger is sample
         // 16384 or 16385 and at least 16384 samples are before it, 16383 from it on
         let full = scope_core::window::TakenRecord {
@@ -1059,7 +1046,10 @@ mod tests {
             reference: 8192,
             triggered: true,
         };
-        assert_eq!(Partial::of(&single(Depth::K32), false, || full), cut_part((0, 32767)));
+        assert_eq!(
+            Partial::of(&single_channel_acq(Depth::K32), false, || full),
+            cut_part((0, 32767))
+        );
         // a roll record keeps its roll mask (head only, from take_len)
         let r = Acq {
             tb: scope_core::acq::ROLL_FROM_TB,

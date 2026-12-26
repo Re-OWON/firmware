@@ -102,9 +102,9 @@ fn menu_page_cases(user: &crate::menu::UserSettings, prefix: &str, only: &str) -
         .collect()
 }
 
-fn scope_cases() -> Vec<Case> {
-    use crate::note::{Note, Tone};
-    use scope_core::acq::{AcqMode, Slope, Sweep};
+/// The scope screen with the channels: default, one channel off, both off, AC and GND coupling,
+/// 10X probe.
+fn channel_cases() -> Vec<Case> {
     use scope_core::fe::Coupling;
     let mut out = Vec::new();
     out.push(Case::new("scope default"));
@@ -126,6 +126,14 @@ fn scope_cases() -> Vec<Case> {
     c.menu.set(Setting::Ch1Probe, 2);
     c.fx.shown.ch[0].range = 5;
     out.push(c);
+    out
+}
+
+/// The scope screen of the acquisition: stopped, single, normal sweep with a falling slope, peak
+/// detect on a slow timebase, a fast timebase, not triggered.
+fn acquisition_cases() -> Vec<Case> {
+    use scope_core::acq::{AcqMode, Slope, Sweep};
+    let mut out = Vec::new();
     let mut c = Case::new("scope stopped");
     c.held = true;
     out.push(c);
@@ -148,6 +156,12 @@ fn scope_cases() -> Vec<Case> {
     let mut c = Case::new("scope not triggered");
     c.edit = |v| Screen { triggered: false, ..v };
     out.push(c);
+    out
+}
+
+/// The scope screen with the counter (with and without a reading) and with each cursor type.
+fn counter_and_cursor_cases() -> Vec<Case> {
+    let mut out = Vec::new();
     let mut c = Case::new("scope no counter reading");
     c.menu.set(Setting::Counter, 1);
     c.edit = |v| Screen { counter_freq: None, ..v };
@@ -160,6 +174,13 @@ fn scope_cases() -> Vec<Case> {
         c.menu.set(Setting::CursorType, kind);
         out.push(c);
     }
+    out
+}
+
+/// The scope screen with FFT (alone and with cursors), XY, Math, the measurements and a reference
+/// wave.
+fn analysis_cases() -> Vec<Case> {
+    let mut out = Vec::new();
     let mut c = Case::new("scope FFT");
     c.edit = |v| Screen {
         fft: FftShown {
@@ -201,6 +222,14 @@ fn scope_cases() -> Vec<Case> {
         Screen { refs, ..v }
     };
     out.push(c);
+    out
+}
+
+/// The scope screen with the battery low on external power, a full battery, and each note tone
+/// short and long over the open menu.
+fn power_and_note_cases() -> Vec<Case> {
+    use crate::note::{Note, Tone};
+    let mut out = Vec::new();
     let mut c = Case::new("scope battery low and external power");
     c.edit = |v| Screen {
         power: crate::main_screen::PowerInput {
@@ -230,6 +259,12 @@ fn scope_cases() -> Vec<Case> {
         c.menu = menu_after(&[Key::Trigger]);
         out.push(c);
     }
+    out
+}
+
+/// The scope screen with the About and the image panels, and every test screen.
+fn panel_cases() -> Vec<Case> {
+    let mut out = Vec::new();
     let mut c = Case::new("scope About panel");
     c.overlay = Overlay::About(crate::about::About {
         model: "HDS307S",
@@ -273,6 +308,19 @@ fn scope_cases() -> Vec<Case> {
         c.page = Page::Test(i);
         out.push(c);
     }
+    out
+}
+
+/// Every state of the scope screen: channels, acquisition, counter and cursors, FFT and Math, power
+/// and notes, the panels and the test screens.
+fn scope_cases() -> Vec<Case> {
+    let mut out = Vec::new();
+    out.extend(channel_cases());
+    out.extend(acquisition_cases());
+    out.extend(counter_and_cursor_cases());
+    out.extend(analysis_cases());
+    out.extend(power_and_note_cases());
+    out.extend(panel_cases());
     out
 }
 

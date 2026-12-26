@@ -87,825 +87,774 @@ fn fft_view_source_4_is_both_channels() {
     }
 }
 
+/// The `GEN` word of `s` as (shape word, Hz, mV amplitude, mV offset, load ohm), `None` when it is
+/// no `GEN` setting.
+fn gen_row(c: &mut Console, s: &[u8], end: u8) -> Option<(u8, u32, u32, i32, u16)> {
+    match line(c, s, end) {
+        Action::Device(DeviceCmd::Gen(Some(g))) => Some((
+            shape_row(g.shape).0,
+            (g.f_uhz / 1_000_000) as u32,
+            g.ampl_mv,
+            g.offset_mv,
+            load_ohm(&g),
+        )),
+        _ => None,
+    }
+}
+
+/// (shape word, micro-Hz, `shape_row` x4, mV offset, load ohm) of a `GEN` word.
+type FullGenRow = (u8, u64, u16, u16, u32, u32, i32, u16);
+
+/// The `GEN` word of `s` with the micro-Hz frequency and every shape parameter (`shape_row`).
+fn gen_full_row(c: &mut Console, s: &[u8], end: u8) -> Option<FullGenRow> {
+    match line(c, s, end) {
+        Action::Device(DeviceCmd::Gen(Some(g))) => Some((
+            shape_row(g.shape).0,
+            g.f_uhz,
+            shape_row(g.shape).1,
+            shape_row(g.shape).2,
+            shape_row(g.shape).3,
+            shape_row(g.shape).4,
+            g.offset_mv,
+            load_ohm(&g),
+        )),
+        _ => None,
+    }
+}
+
+/// The `GEN MOD` / `GEN TRIG` command of `s`, `None` when `s` is no `GenMod` command.
+fn gen_mod_cmd(c: &mut Console, s: &[u8], end: u8) -> Option<Option<GenModCmd>> {
+    match line(c, s, end) {
+        Action::Device(DeviceCmd::GenMod(m)) => Some(m),
+        _ => None,
+    }
+}
+
+/// FLAG, FPGA, BAT, KEY, UP, HANG (the bare word only), LOOP and RDUMP? lines and the bad RDUMP?
+/// forms.
+fn flag_fpga_battery_hang_loop_and_record_dump_words(c: &mut Console, end: u8) {
+    assert!(matches!(line(c, b"FLAG?", end), Action::Device(DeviceCmd::Flag)));
+    assert!(matches!(line(c, b"FPGA?", end), Action::Probe(ProbeCmd::FpgaRead)));
+    assert!(matches!(line(c, b"BAT?", end), Action::Device(DeviceCmd::Battery)));
+    assert!(matches!(
+        line(c, b"BAT FORCE 3100", end),
+        Action::Device(DeviceCmd::BatteryForce(Some(3100)))
+    ));
+    assert!(matches!(
+        line(c, b"BAT FORCE OFF", end),
+        Action::Device(DeviceCmd::BatteryForce(None))
+    ));
+    assert!(matches!(line(c, b"BAT FORCE 0", end), Action::Reply(_)));
+    assert!(matches!(line(c, b"BAT FORCE 9000", end), Action::Reply(_)));
+    assert!(matches!(line(c, b"KEY?", end), Action::Device(DeviceCmd::Keypad)));
+    assert!(matches!(line(c, b"UP?", end), Action::Device(DeviceCmd::Uptime)));
+    // HANG (cleanup2): exactly the bare word; no argument form, no query form (a typo never starts
+    // a hang)
+    assert!(matches!(line(c, b"HANG", end), Action::Device(DeviceCmd::Hang)));
+    for other in [&b"HANG 5"[..], b"HANG?", b"HANGX", b"hang", b" HANG"] {
+        assert!(
+            !matches!(line(c, other, end), Action::Device(DeviceCmd::Hang)),
+            "{other:?} parsed as HANG"
+        );
+    }
+    assert!(matches!(line(c, b"LOOP?", end), Action::Loop(LoopCmd::Stat)));
+    assert!(matches!(line(c, b"LOOP BINS?", end), Action::Loop(LoopCmd::Bins)));
+    assert!(matches!(line(c, b"LOOP STEPS?", end), Action::Loop(LoopCmd::Steps)));
+    assert!(matches!(line(c, b"LOOP NS?", end), Action::Loop(LoopCmd::Ns)));
+    assert!(matches!(
+        line(c, b"RDUMP? 1 H", end),
+        Action::Record(RecordCmd::Dump { lane: ChannelId::Ch1, what: Dump::Header })
+    ));
+    assert!(matches!(
+        line(c, b"RDUMP? 2 W", end),
+        Action::Record(RecordCmd::Dump { lane: ChannelId::Ch2, what: Dump::Written })
+    ));
+    assert!(matches!(
+        line(c, b"RDUMP? 2 R 127", end),
+        Action::Record(RecordCmd::Dump { lane: ChannelId::Ch2, what: Dump::Record(127) })
+    ));
+    assert!(matches!(
+        line(c, b"RDUMP? 1 D 0", end),
+        Action::Record(RecordCmd::Dump { lane: ChannelId::Ch1, what: Dump::Display(0) })
+    ));
+    // deep-depth pages of a 32K / 64K record (128 codes each); 512 = past the 64K record
+    assert!(matches!(
+        line(c, b"RDUMP? 1 R 255", end),
+        Action::Record(RecordCmd::Dump { lane: ChannelId::Ch1, what: Dump::Record(255) })
+    ));
+    assert!(matches!(
+        line(c, b"RDUMP? 1 R 511", end),
+        Action::Record(RecordCmd::Dump { lane: ChannelId::Ch1, what: Dump::Record(511) })
+    ));
+    for bad in [
+        &b"RDUMP? 3 H"[..],
+        b"RDUMP? 1 R 512",
+        b"RDUMP? 1 H 0",
+        b"RDUMP? 1 R",
+        b"RDUMP? 1 X 0",
+        b"RDUMP? 1 D 0 0",
+    ] {
+        assert!(matches!(line(c, bad, end), Action::Reply(_)), "{:?}", core::str::from_utf8(bad));
+    }
+}
+
+/// SREAD? with its ranges, LOOP queries, ARM / DISARM / REBOOT, SHOT, FRAME, SCREENSHOT, PIX? and
+/// BL.
+fn sector_read_loop_screen_and_backlight_words(c: &mut Console, end: u8) {
+    // SREAD?: sector 0..2047 x page 0..31, read-only
+    assert!(matches!(
+        line(c, b"SREAD? 0 0", end),
+        Action::Flash(FlashCmd::SectorRead { sector: 0, page: 0 })
+    ));
+    assert!(matches!(
+        line(c, b"SREAD? 2047 31", end),
+        Action::Flash(FlashCmd::SectorRead { sector: 2047, page: 31 })
+    ));
+    assert!(matches!(
+        line(c, b"SREAD?  12   5", end),
+        Action::Flash(FlashCmd::SectorRead { sector: 12, page: 5 })
+    ));
+    for bad in [
+        &b"SREAD? 2048 0"[..],
+        b"SREAD? 0 32",
+        b"SREAD? 0",
+        b"SREAD? 0 0 0",
+        b"SREAD? x 0",
+        b"SREAD? -1 0",
+        b"SREAD? 0 1x",
+        b"SREAD? 100000 0",
+    ] {
+        assert!(matches!(line(c, bad, end), Action::Reply(_)), "{:?}", core::str::from_utf8(bad));
+    }
+    assert!(matches!(line(c, b"LOOP SUMS?", end), Action::Loop(LoopCmd::Sums)));
+    assert!(matches!(line(c, b"LOOP SWEEP?", end), Action::Loop(LoopCmd::Sweep)));
+    assert!(matches!(line(c, b"LOOP BANDS?", end), Action::Loop(LoopCmd::Bands)));
+    assert!(matches!(line(c, b"LOOP EV?", end), Action::Loop(LoopCmd::Ev)));
+    assert!(matches!(line(c, b"LOOP READY?", end), Action::Loop(LoopCmd::Ready)));
+    assert!(matches!(line(c, b"LOOP CLEAR", end), Action::Loop(LoopCmd::Clear)));
+    assert!(matches!(line(c, b"ARM", end), Action::Device(DeviceCmd::Arm(true))));
+    assert!(matches!(line(c, b"DISARM", end), Action::Device(DeviceCmd::Arm(false))));
+    assert!(matches!(line(c, b"REBOOT", end), Action::Device(DeviceCmd::Reboot)));
+    assert!(matches!(line(c, b"SHOT?", end), Action::Screen(ScreenCmd::Shot(0))));
+    assert!(matches!(line(c, b"SHOT? 10", end), Action::Screen(ScreenCmd::Shot(10))));
+    assert!(matches!(line(c, b"FRAME?", end), Action::Screen(ScreenCmd::Frame)));
+    assert!(matches!(
+        line(c, b"SCREENSHOT", end),
+        Action::Screen(ScreenCmd::Screenshot(ShotTarget::Usb))
+    ));
+    assert!(matches!(
+        line(c, b"SCREENSHOT FLASH", end),
+        Action::Screen(ScreenCmd::Screenshot(ShotTarget::Flash))
+    ));
+    assert!(matches!(line(c, b"PIX? 76784", end), Action::Screen(ScreenCmd::Pixels(76784))));
+    assert!(matches!(line(c, b"BL 1000", end), Action::Device(DeviceCmd::Backlight(1000))));
+    {
+        assert!(matches!(line(c, b"SLEEPTEST 15", end), Action::Device(DeviceCmd::SleepTest(15))));
+        assert!(matches!(line(c, b"SLEEPTEST 0", end), Action::Device(DeviceCmd::SleepTest(0))));
+        assert!(!matches!(line(c, b"SLEEPTEST 601", end), Action::Device(_)));
+        assert!(!matches!(line(c, b"SLEEPTEST x", end), Action::Device(_)));
+    }
+}
+
+/// ACQ and the SCAL? queries and SCAL GAIN, the 20 MHz and ADC half cells.
+fn acquire_and_selfcal_query_words(c: &mut Console, end: u8) {
+    assert!(matches!(line(c, b"ACQ", end), Action::Keys(KeyCmd::Acquire(None))));
+    assert!(matches!(line(c, b"SCAL?", end), Action::Selfcal(SelfcalCmd::Query(None))));
+    assert!(matches!(
+        line(c, b"SCAL? 1 LO", end),
+        Action::Selfcal(SelfcalCmd::Query(Some(CellQuery { ch: ChannelId::Ch1, cell: Cell::Lo })))
+    ));
+    assert!(matches!(
+        line(c, b"SCAL? 2 hi", end),
+        Action::Selfcal(SelfcalCmd::Query(Some(CellQuery { ch: ChannelId::Ch2, cell: Cell::Hi })))
+    ));
+    assert!(matches!(
+        line(c, b"SCAL GAIN 1", end),
+        Action::Selfcal(SelfcalCmd::HalfGain { ch: ChannelId::Ch1 })
+    ));
+    assert!(matches!(
+        line(c, b"SCAL GAIN 2", end),
+        Action::Selfcal(SelfcalCmd::HalfGain { ch: ChannelId::Ch2 })
+    ));
+    for bad in
+        [&b"SCAL GAIN 0"[..], b"SCAL GAIN 3", b"SCAL GAIN", b"SCAL GAIN 1 1", b"SCAL GAIN? 1"]
+    {
+        assert!(!matches!(line(c, bad, end), Action::Selfcal(_)));
+    }
+    assert!(matches!(line(c, b"SCAL? 3 LO", end), Action::Reply(_)));
+    assert!(matches!(line(c, b"SCAL? 1 MID", end), Action::Reply(_)));
+    // The 20 MHz limit cell (selfcal::BW_CELL = 2)
+    assert!(matches!(
+        line(c, b"SCAL? 1 BW", end),
+        Action::Selfcal(SelfcalCmd::Query(Some(CellQuery { ch: ChannelId::Ch1, cell: Cell::Bw })))
+    ));
+    // The ADC halves (selfcal::HALF_CELL = 3): query only
+    assert!(matches!(
+        line(c, b"SCAL? 2 AD", end),
+        Action::Selfcal(SelfcalCmd::Query(Some(CellQuery {
+            ch: ChannelId::Ch2,
+            cell: Cell::Half
+        })))
+    ));
+}
+
+/// SCAL SET <ch> <range> <cell> <code>: the accepted forms and every rejected one.
+fn selfcal_set_words_and_their_limits(c: &mut Console, end: u8) {
+    assert!(!matches!(line(c, b"SCAL SET 2 4 AD 1", end), Action::Selfcal(_)));
+    assert!(matches!(
+        line(c, b"SCAL SET 2 4 bw -3", end),
+        Action::Selfcal(SelfcalCmd::Set { ch: ChannelId::Ch2, range: 4, end: Cell::Bw, code: -3 })
+    ));
+    // SCAL SET <1|2> <range> <LO|HI> <code>
+    assert!(matches!(
+        line(c, b"SCAL SET 1 9 HI -4", end),
+        Action::Selfcal(SelfcalCmd::Set { ch: ChannelId::Ch1, range: 9, end: Cell::Hi, code: -4 })
+    ));
+    assert!(matches!(
+        line(c, b"SCAL SET 1 9 HI 4", end),
+        Action::Selfcal(SelfcalCmd::Set { ch: ChannelId::Ch1, range: 9, end: Cell::Hi, code: 4 })
+    ));
+    assert!(matches!(
+        line(c, b"SCAL SET 1 9 HI +4", end),
+        Action::Selfcal(SelfcalCmd::Set { ch: ChannelId::Ch1, range: 9, end: Cell::Hi, code: 4 })
+    ));
+    assert!(matches!(
+        line(c, b"SCAL SET 2 4 lo 0", end),
+        Action::Selfcal(SelfcalCmd::Set { ch: ChannelId::Ch2, range: 4, end: Cell::Lo, code: 0 })
+    ));
+    assert!(matches!(
+        line(c, b"SCAL SET 2 15 LO -4096", end),
+        Action::Selfcal(SelfcalCmd::Set {
+            ch: ChannelId::Ch2,
+            range: 15,
+            end: Cell::Lo,
+            code: -4096
+        })
+    ));
+    assert!(matches!(
+        line(c, b"SCAL SET 1  9  HI  -0", end),
+        Action::Selfcal(SelfcalCmd::Set { ch: ChannelId::Ch1, range: 9, end: Cell::Hi, code: 0 })
+    ));
+    for bad in [
+        &b"SCAL SET"[..],
+        b"SCAL SET ",
+        b"SCAL SET 1 9 HI",
+        b"SCAL SET 3 9 HI 0",
+        b"SCAL SET 0 9 HI 0",
+        b"SCAL SET 1 16 HI 0",
+        b"SCAL SET 1 9 MID 0",
+        b"SCAL SET 1 9 1 0",
+        b"SCAL SET 1 9 HI 4097",
+        b"SCAL SET 1 9 HI -4097",
+        b"SCAL SET 1 9 HI -",
+        b"SCAL SET 1 9 HI --1",
+        b"SCAL SET 1 9 HI 1.5",
+        b"SCAL SET 1 9 HI 0 0",
+        b"SCAL SET 1 -9 HI 0",
+        b"SCAL SET 1 9 HI 99999",
+    ] {
+        let a = line(c, bad, end);
+        assert!(matches!(a, Action::Reply(_)), "{}", core::str::from_utf8(bad).unwrap());
+        if bad.starts_with(b"SCAL SET ") {
+            assert!(
+                reply_text(a).starts_with(b"ERR SCAL SET"),
+                "{}",
+                core::str::from_utf8(bad).unwrap()
+            );
+        }
+    }
+}
+
+/// ACQ count, MEAS?, FFT on / off and the FFT view lines with the size code.
+fn acquire_measure_and_fft_words(c: &mut Console, end: u8) {
+    assert!(matches!(line(c, b"ACQ 16", end), Action::Keys(KeyCmd::Acquire(Some(16)))));
+    assert!(matches!(line(c, b"ACQ 35", end), Action::Reply(_)));
+    assert!(matches!(line(c, b"MEAS? 2", end), Action::Keys(KeyCmd::Measure(ChannelId::Ch2))));
+    assert!(matches!(line(c, b"MEAS? 3", end), Action::Reply(_)));
+    assert!(matches!(line(c, b"MEAS? 0", end), Action::Reply(_)));
+    assert!(matches!(line(c, b"FFT 1", end), Action::Keys(KeyCmd::Fft(true))));
+    assert!(matches!(line(c, b"FFT 0", end), Action::Keys(KeyCmd::Fft(false))));
+    assert!(
+        matches!(line(c, b"FFT?", end), Action::Keys(KeyCmd::FftQuery)),
+        "MCU FFT view query (main replies fft_query_reply)"
+    );
+    let v = Fft {
+        on: true,
+        window: Window::FlatTop,
+        source: Source::Ch2,
+        size: scope_core::fft::Size::K4,
+        zoom: 3,
+        start_bin: 4095,
+        mode: Mode::Average,
+        avg_k: 7,
+        unit: Unit::Db,
+        marker: true,
+        ref_code: 3000,
+        gain: 131071,
+        peaks: false,
+    };
+    assert!(matches!(
+        line(c, b"FFT 1 FLAT 2 1 3 4095 A 7 0 1 3000 131071", end),
+        Action::Keys(KeyCmd::FftView(g)) if g == v
+    ));
+    assert!(
+        matches!(
+            line(c, b"FFT 1 HANN 3 0 0 0 N 0 0 0 0 3853", end),
+            Action::Keys(KeyCmd::FftView(Fft { source: Source::Math, .. }))
+        ),
+        "source 3 = Math"
+    );
+    assert!(matches!(
+        line(c, b"FFT 1 RECT 1 0 0 0 M 0 1 0 0 0", end),
+        Action::Keys(KeyCmd::FftView(Fft {
+            window: Window::Rect,
+            source: Source::Ch1,
+            mode: Mode::MaxHold,
+            unit: Unit::Linear,
+            marker: false,
+            gain: 0,
+            ..
+        }))
+    ));
+    // FFT view size: size code 0 = 8K, 4 = 16K (start up to 8191), 5 rejected
+    assert!(matches!(
+        line(c, b"FFT 1 HANN 1 0 0 0 N 0 0 0 0 3853", end),
+        Action::Keys(KeyCmd::FftView(Fft { size: scope_core::fft::Size::K8, .. }))
+    ));
+    assert!(matches!(
+        line(c, b"FFT 1 HANN 1 4 0 8191 N 0 0 0 0 3853", end),
+        Action::Keys(KeyCmd::FftView(Fft {
+            size: scope_core::fft::Size::K16,
+            start_bin: 8191,
+            ..
+        }))
+    ));
+    for bad in [
+        &b"FFT 1 HANN 1 0 0 0 N 0 0 0 0"[..],
+        b"FFT 1 HANN 1 0 0 0 N 0 0 0 0 3853 9",
+        b"FFT 1 HANN 5 0 0 0 N 0 0 0 0 3853",
+        b"FFT 1 HANN 0 0 0 0 N 0 0 0 0 3853",
+        b"FFT 1 HANN 1 5 0 0 N 0 0 0 0 3853",
+        b"FFT 1 HANN 1 0 4 0 N 0 0 0 0 3853",
+        b"FFT 1 HANN 1 0 0 8192 N 0 0 0 0 3853",
+        b"FFT 1 HANN 1 0 0 0 X 0 0 0 0 3853",
+        b"FFT 1 HANN 1 0 0 0 N 8 0 0 0 3853",
+        b"FFT 1 HANN 1 0 0 0 N 0 2 0 0 3853",
+        b"FFT 1 HANN 1 0 0 0 N 0 0 2 0 3853",
+        b"FFT 1 HANN 1 0 0 0 N 0 0 0 4096 3853",
+        b"FFT 1 HANN 1 0 0 0 N 0 0 0 0 131072",
+        b"FFT 1 BLACK 1 0 0 0 N 0 0 0 0 3853",
+    ] {
+        assert!(
+            matches!(line(c, bad, end), Action::Reply(_)),
+            "{}",
+            core::str::from_utf8(bad).unwrap()
+        );
+    }
+}
+
+/// SHADOW DEPTH / FFT / LOOP lines with their ranges and rejected forms.
+fn shadow_depth_fft_and_loop_words(c: &mut Console, end: u8) {
+    assert!(matches!(line(c, b"SHADOW", end), Action::TakeRun(TakeRunCmd::Start(None))));
+    assert!(matches!(
+        line(c, b"SHADOW DEPTH 16384", end),
+        Action::TakeRun(TakeRunCmd::Depth(16384))
+    ));
+    assert!(matches!(line(c, b"SHADOW DEPTH 0", end), Action::TakeRun(TakeRunCmd::Depth(0))));
+    assert!(matches!(line(c, b"SHADOW DEPTH 8000", end), Action::Reply(_)));
+    assert!(matches!(
+        line(c, b"SHADOW FFT 16 2 FLAT", end),
+        Action::TakeRun(TakeRunCmd::Start(Some(FftRequest {
+            take: FftTake { size: FftSize::K16, source: FftSource::Ch2 },
+            window: Window::FlatTop,
+            raw: false
+        })))
+    ));
+    assert!(matches!(
+        line(c, b"SHADOW FFT 8 1 HANN", end),
+        Action::TakeRun(TakeRunCmd::Start(Some(FftRequest {
+            take: FftTake { size: FftSize::K8, source: FftSource::Ch1 },
+            window: Window::Hann,
+            raw: false
+        })))
+    ));
+    assert!(matches!(
+        line(c, b"SHADOW FFT 8 2 RECT RAW", end),
+        Action::TakeRun(TakeRunCmd::Start(Some(FftRequest {
+            take: FftTake { size: FftSize::K8, source: FftSource::Ch2 },
+            window: Window::Rect,
+            raw: true
+        })))
+    ));
+    assert!(matches!(
+        line(c, b"SHADOW LOOP 0", end),
+        Action::TakeRun(TakeRunCmd::Loop(TakeLoop::Off))
+    ));
+    assert!(matches!(
+        line(c, b"SHADOW LOOP 1", end),
+        Action::TakeRun(TakeRunCmd::Loop(TakeLoop::On(None)))
+    ));
+    assert!(matches!(line(c, b"SHADOW LOOP?", end), Action::TakeRun(TakeRunCmd::LoopQuery)));
+    assert!(matches!(line(c, b"DECODE?", end), Action::Held(HeldCmd::Decode)));
+    assert!(matches!(line(c, b"MASK?", end), Action::Held(HeldCmd::Mask)));
+    assert!(matches!(line(c, b"ETS?", end), Action::Held(HeldCmd::Ets)));
+    assert!(matches!(line(c, b"SHADOW LOOP END", end), Action::TakeRun(TakeRunCmd::LoopEnd)));
+    assert!(matches!(line(c, b"SHADOW LOOP ENDX", end), Action::Reply(_)));
+    assert!(matches!(
+        line(c, b"SHADOW LOOP FFT 8 1 FLAT", end),
+        Action::TakeRun(TakeRunCmd::Loop(TakeLoop::On(Some(FftRequest {
+            take: FftTake { size: FftSize::K8, source: FftSource::Ch1 },
+            window: Window::FlatTop,
+            raw: false
+        }))))
+    ));
+    for bad in [&b"SHADOW LOOP 2"[..], b"SHADOW LOOP FFT 8 1 RECT RAW", b"SHADOW LOOP FFT 8 1"] {
+        assert!(matches!(line(c, bad, end), Action::Reply(_)), "{:?}", core::str::from_utf8(bad));
+    }
+}
+
+/// SHADOWR? / SHADOWF? / SHADOWC? rows, RTAKE? and FE?.
+fn shadow_row_take_and_front_end_words(c: &mut Console, end: u8) {
+    assert!(matches!(line(c, b"SHADOWR? 63", end), Action::Pages(PageCmd::Raw(63))));
+    assert!(matches!(line(c, b"SHADOWR? 127", end), Action::Pages(PageCmd::Raw(127))));
+    assert!(matches!(line(c, b"SHADOWR? 128", end), Action::Reply(_)));
+    assert!(matches!(
+        line(c, b"SHADOW FFT 16 1 HANN RAW", end),
+        Action::TakeRun(TakeRunCmd::Start(Some(FftRequest {
+            take: FftTake { size: FftSize::K16, source: FftSource::Ch1 },
+            window: Window::Hann,
+            raw: true
+        })))
+    ));
+    for bad in [
+        &b"SHADOW FFT 4 1 HANN"[..],
+        b"SHADOW FFT 8 3 HANN",
+        b"SHADOW FFT 8 1 BLACK",
+        b"SHADOW FFT 8 1",
+        b"SHADOW FFT 8 1 RECT X",
+        b"SHADOW FFT 8 1 HANN RAW X",
+    ] {
+        assert!(matches!(line(c, bad, end), Action::Reply(_)), "{:?}", core::str::from_utf8(bad));
+    }
+    assert!(matches!(line(c, b"SHADOWF?", end), Action::Pages(PageCmd::Spectrum(None))));
+    assert!(matches!(line(c, b"SHADOWF? 9", end), Action::Pages(PageCmd::Spectrum(Some(9)))));
+    assert!(matches!(line(c, b"SHADOWF? 10", end), Action::Reply(_)));
+    assert!(matches!(line(c, b"SHADOWC? 29", end), Action::Pages(PageCmd::Seen(29))));
+    assert!(matches!(line(c, b"SHADOWC? 30", end), Action::Reply(_)));
+    assert!(matches!(line(c, b"SHADOWC?", end), Action::Reply(_)));
+    assert!(matches!(
+        line(c, b"RTAKE? 12 4", end),
+        Action::Record(RecordCmd::Takes { lanes: [true, true], reps: 4 })
+    ));
+    assert!(matches!(
+        line(c, b"RTAKE? 2 1", end),
+        Action::Record(RecordCmd::Takes { lanes: [false, true], reps: 1 })
+    ));
+    for bad in [&b"RTAKE? 3 1"[..], b"RTAKE? 1 5", b"RTAKE? 1 0", b"RTAKE? 1", b"RTAKE? 1 2 3"] {
+        assert!(matches!(line(c, bad, end), Action::Reply(_)), "{:?}", core::str::from_utf8(bad));
+    }
+    assert!(matches!(line(c, b"FE?", end), Action::Selfcal(SelfcalCmd::FeQuery)));
+}
+
+/// SETUP?, SLOT CLR, PHASE, REF, NOTE, FOCUS, GENUI, REG and GENZ.
+fn setup_slot_note_phase_register_and_gen_load_words(c: &mut Console, end: u8) {
+    for (word, part) in [
+        (&b"SETUP?"[..], SetupPart::User),
+        (b"SETUP2?", SetupPart::Overlay),
+        (b"SETUP3?", SetupPart::Held),
+    ] {
+        let action = line(c, word, end);
+        assert!(matches!(action, Action::Keys(KeyCmd::SetupQuery(p)) if p == part));
+    }
+    assert!(matches!(line(c, b"SLOT?", end), Action::Keys(KeyCmd::SlotQuery)));
+    assert!(matches!(line(c, b"SLOT CLR 8", end), Action::Keys(KeyCmd::SlotClear(7))));
+    for bad in [&b"SLOT CLR 0"[..], b"SLOT CLR 9", b"SLOT CLR", b"SLOT CLR x"] {
+        assert!(matches!(line(c, bad, end), Action::Reply(_)), "{:?}", core::str::from_utf8(bad));
+    }
+    assert!(matches!(line(c, b"PHASE?", end), Action::Selfcal(SelfcalCmd::PhaseQuery)));
+    assert!(matches!(line(c, b"REF?", end), Action::Screen(ScreenCmd::RefQuery)));
+    assert!(matches!(line(c, b"CALIB?", end), Action::Screen(ScreenCmd::CalibQuery)));
+    assert!(matches!(line(c, b"NOTE?", end), Action::Screen(ScreenCmd::NoteQuery)));
+    assert!(!matches!(line(c, b"NOTE", end), Action::Screen(ScreenCmd::NoteQuery)));
+    assert!(matches!(line(c, b"FOCUS?", end), Action::Screen(ScreenCmd::FocusQuery)));
+    assert!(!matches!(line(c, b"FOCUS", end), Action::Screen(ScreenCmd::FocusQuery)));
+    assert!(matches!(line(c, b"GENUI?", end), Action::Screen(ScreenCmd::GenUiQuery)));
+    assert!(!matches!(line(c, b"GENUI", end), Action::Screen(ScreenCmd::GenUiQuery)));
+    assert!(matches!(line(c, b"REF", end), Action::Reply(_)));
+    assert!(matches!(line(c, b"PHASE SCAN", end), Action::Selfcal(SelfcalCmd::PhaseScan)));
+    assert!(matches!(line(c, b"PHASE LOG? 3", end), Action::Selfcal(SelfcalCmd::PhaseLog(3))));
+    assert!(!matches!(line(c, b"PHASE LOG? 4", end), Action::Selfcal(SelfcalCmd::PhaseLog(_))));
+    // PHASE DEFER is gone (an error reply now)
+    assert!(matches!(line(c, b"PHASE DEFER 8000", end), Action::Reply(_)));
+    assert!(matches!(line(c, b"PHASE 0", end), Action::Selfcal(SelfcalCmd::PhaseSet(0))));
+    assert!(matches!(line(c, b"PHASE 63", end), Action::Selfcal(SelfcalCmd::PhaseSet(63))));
+    assert!(matches!(line(c, b"PHASE 64", end), Action::Reply(_)));
+    assert!(matches!(line(c, b"PHASE x", end), Action::Reply(_)));
+    assert!(matches!(line(c, b"FFT 2", end), Action::Reply(_)));
+    assert!(matches!(line(c, b"REG? 190", end), Action::Probe(ProbeCmd::RegRead(190))));
+    assert!(matches!(line(c, b"REG? 256", end), Action::Reply(_)));
+    assert!(matches!(
+        line(c, b"REG 18 1", end),
+        Action::Probe(ProbeCmd::RegWrite { register: 18, value: 1 })
+    ));
+    assert!(matches!(line(c, b"REG 18 65536", end), Action::Reply(_)));
+    assert!(matches!(line(c, b"REG 18", end), Action::Reply(_)));
+    assert!(matches!(line(c, b"GENZ -15", end), Action::Device(DeviceCmd::GenTrim(-15))));
+    assert!(matches!(line(c, b"GENZ 4096", end), Action::Device(DeviceCmd::GenTrim(4096))));
+    assert!(matches!(line(c, b"GENZ 0", end), Action::Device(DeviceCmd::GenTrim(0))));
+    assert!(matches!(line(c, b"GEN OFF", end), Action::Device(DeviceCmd::Gen(None))));
+    assert!(matches!(line(c, b"GEN?", end), Action::Device(DeviceCmd::GenQuery)));
+    for bad in [&b"GEN?x"[..], b"GEN? ", b"GEN ?", b"gen?"] {
+        assert!(
+            !matches!(line(c, bad, end), Action::Device(DeviceCmd::GenQuery)),
+            "{}",
+            core::str::from_utf8(bad).unwrap()
+        );
+    }
+}
+
+/// GEN <shape> words: the built-in arbs, FILE1..FILE8 and BITS<p> with their limits.
+fn gen_shape_words_and_slot_limits(c: &mut Console, end: u8) {
+    let g = |s: &[u8], c: &mut Console| gen_row(c, s, end);
+    assert_eq!(g(b"GEN SIN 1000 1000 0 HZ", c), Some((0, 1000, 1000, 0, 0)));
+    assert_eq!(g(b"GEN SQU 30000000 500", c), Some((1, 30_000_000, 500, 0, 50)));
+    assert_eq!(g(b"GEN PULS 1 20 -250 1000", c), Some((3, 1, 20, -250, 1000)));
+    assert_eq!(g(b"GEN RAMP 5 100 7 10000", c), Some((2, 5, 100, 7, 10_000)));
+    assert_eq!(g(b"GEN ARB15 5 100", c), Some((19, 5, 100, 0, 50)));
+    assert_eq!((g(b"GEN ARB16 5 100", c), g(b"GEN ARB 5 100", c)), (None, None));
+    // The file slots FILE1..FILE8 (ARB<n> stays the built-in arb n)
+    assert_eq!(g(b"GEN FILE1 5 100", c), Some((32, 5, 100, 0, 50)));
+    assert_eq!(g(b"GEN FILE8 1000 3300 0 HZ", c), Some((39, 1000, 3300, 0, 0)));
+    for bad in [
+        &b"GEN FILE0 5 100"[..],
+        b"GEN FILE9 5 100",
+        b"GEN FILE 5 100",
+        b"GEN FILE-1 5 100",
+        b"GEN FILE10 5 100",
+        b"GEN FILE1x 5 100",
+    ] {
+        assert_eq!(g(bad, c), None, "{}", core::str::from_utf8(bad).unwrap());
+    }
+    // decode test bit patterns (hidden stimulus): BITS<p>, p < PATTERNS.len() = 5
+    assert_eq!(g(b"GEN BITS0 100 1000", c), Some((20, 100, 1000, 0, 50)));
+    assert_eq!(g(b"GEN BITS4 1000 3300 0 HZ", c), Some((24, 1000, 3300, 0, 0)));
+    assert_eq!(
+        (g(b"GEN BITS5 100 1000", c), g(b"GEN BITS 100 1000", c), g(b"GEN BITS-1 100 1000", c)),
+        (None, None, None)
+    );
+}
+
+/// GEN with fractional Hz and the SYM / DUTY / RISE / FALL parameters.
+fn gen_fractional_hz_and_shape_parameter_words(c: &mut Console, end: u8) {
+    let g = |s: &[u8], c: &mut Console| gen_row(c, s, end);
+    // Fractional Hz (<= 6 decimals, micro-Hz) and the shape parameters (SYM / DUTY / RISE / FALL)
+    let full = |s: &[u8], c: &mut Console| gen_full_row(c, s, end);
+    assert_eq!(full(b"GEN SIN 1.5 100", c), Some((0, 1_500_000, 500, 500, 0, 0, 0, 50)));
+    assert_eq!(full(b"GEN SIN 1.000001 100 0 HZ", c), Some((0, 1_000_001, 500, 500, 0, 0, 0, 0)));
+    assert_eq!(
+        full(b"GEN SIN 30000000.000000 100", c),
+        Some((0, 30_000_000_000_000, 500, 500, 0, 0, 0, 50))
+    );
+    assert_eq!(full(b"GEN SIN 12.34 100", c), Some((0, 12_340_000, 500, 500, 0, 0, 0, 50)));
+    assert_eq!(
+        full(b"GEN RAMP 5 100 0 50 SYM=250", c),
+        Some((2, 5_000_000, 250, 500, 0, 0, 0, 50))
+    );
+    assert_eq!(full(b"GEN RAMP 5 100 SYM=0", c), Some((2, 5_000_000, 0, 500, 0, 0, 0, 50)));
+    assert_eq!(
+        full(b"GEN PULS 1.5 20 -250 HZ DUTY=300 RISE=40 FALL=100", c),
+        Some((3, 1_500_000, 500, 300, 40, 100, -250, 0))
+    );
+    assert_eq!(full(b"GEN PULS 1 20 0 50 FALL=7", c), Some((3, 1_000_000, 500, 500, 0, 7, 0, 50)));
+    for bad in [
+        &b"GEN SIN 0.999999 1"[..],
+        b"GEN SIN 30000000.000001 1",
+        b"GEN SIN 1.1234567 1",
+        b"GEN SIN 1. 1",
+        b"GEN SIN .5 1",
+        b"GEN SIN 1.5x 1",
+        b"GEN SIN 1,5 1",
+        b"GEN SIN -1 1",
+        b"GEN SIN 1 1 0 HZ SYM=1",
+        b"GEN RAMP 1 1 0 50 DUTY=1",
+        b"GEN RAMP 1 1 SYM=1001",
+        b"GEN RAMP 1 1 SYM=1 SYM=2",
+        b"GEN RAMP 1 1 SYM",
+        b"GEN PULS 1 1 DUTY=1001",
+        b"GEN PULS 1 1 RISE=1000000001",
+        b"GEN PULS 1 1 SYM=1",
+        b"GEN PULS 1 1 DUTY=1 0",
+        b"GEN PULS 1 1 0 50 HZ",
+        b"GEN PULS 1 1 FALL=-1",
+        b"GEN SQU 1 1 0 50 DUTY=500",
+    ] {
+        assert_eq!(full(bad, c), None, "{}", core::str::from_utf8(bad).unwrap());
+    }
+    for bad in [
+        &b"GEN TRI 1 1"[..],
+        b"GEN SIN 0 1",
+        b"GEN SIN 30000001 1",
+        b"GEN SIN 1",
+        b"GEN SIN 1 1 0 0",
+        b"GEN SIN 1 1 0 HZ x",
+        b"GEN SIN 1 20001",
+    ] {
+        assert_eq!(g(bad, c), None, "{}", core::str::from_utf8(bad).unwrap());
+    }
+}
+
+/// GEN MOD / GEN TRIG words (integers: AM depth in 0.1 %, rates in 0.1 Hz).
+fn gen_mod_and_trig_words(c: &mut Console, end: u8) {
+    // GEN MOD / GEN TRIG (integers: AM depth in 0.1 %, rates in 0.1 Hz)
+    let m = |s: &[u8], c: &mut Console| gen_mod_cmd(c, s, end);
+    assert_eq!(m(b"GEN MOD?", c), Some(None));
+    assert!(matches!(line(c, b"GEN TRIG", end), Action::Device(DeviceCmd::GenTrig)));
+    assert_eq!(m(b"GEN MOD OFF", c), Some(Some(GenModCmd::Off)));
+    assert_eq!(
+        m(b"GEN MOD SWEEP 5000 2500", c),
+        Some(Some(GenModCmd::Sweep { stop_hz: 5000, time_ms: 2500, log: false }))
+    );
+    assert_eq!(
+        m(b"GEN MOD SWEEP 30000000 1 LIN", c),
+        Some(Some(GenModCmd::Sweep { stop_hz: 30_000_000, time_ms: 1, log: false }))
+    );
+    assert_eq!(
+        m(b"GEN MOD SWEEP 1 100000 LOG", c),
+        Some(Some(GenModCmd::Sweep { stop_hz: 1, time_ms: 100_000, log: true }))
+    );
+    assert_eq!(
+        m(b"GEN MOD AM 500 10", c),
+        Some(Some(GenModCmd::Am { depth_pm: 500, rate_dhz: 10 }))
+    );
+    assert_eq!(m(b"GEN MOD AM 0 1", c), Some(Some(GenModCmd::Am { depth_pm: 0, rate_dhz: 1 })));
+    assert_eq!(
+        m(b"GEN MOD AM 1000 200000", c),
+        Some(Some(GenModCmd::Am { depth_pm: 1000, rate_dhz: 200_000 }))
+    );
+    assert_eq!(
+        m(b"GEN MOD FM 2000 25", c),
+        Some(Some(GenModCmd::Fm { dev_hz: 2000, rate_dhz: 25 }))
+    );
+    assert_eq!(
+        m(b"GEN MOD BURST 3 20000", c),
+        Some(Some(GenModCmd::Burst { cycles: 3, period_us: Some(20_000) }))
+    );
+    assert_eq!(
+        m(b"GEN MOD BURST 65535 MANUAL", c),
+        Some(Some(GenModCmd::Burst { cycles: 65535, period_us: None }))
+    );
+    for bad in [
+        &b"GEN MOD"[..],
+        b"GEN MOD ",
+        b"GEN MOD ON",
+        b"GEN MOD OFF 1",
+        b"GEN MOD?x",
+        b"GEN MOD SWEEP",
+        b"GEN MOD SWEEP 5000",
+        b"GEN MOD SWEEP 0 1000",
+        b"GEN MOD SWEEP 30000001 1000",
+        b"GEN MOD SWEEP 5000 0",
+        b"GEN MOD SWEEP 5000 100001",
+        b"GEN MOD SWEEP 5000 1000 LOGX",
+        b"GEN MOD SWEEP 5000 1000 LIN 1",
+        b"GEN MOD AM 1001 10",
+        b"GEN MOD AM 500 0",
+        b"GEN MOD AM 500 200001",
+        b"GEN MOD AM 500",
+        b"GEN MOD AM 5.5 10",
+        b"GEN MOD AM -1 10",
+        b"GEN MOD FM 0 10",
+        b"GEN MOD FM 1000",
+        b"GEN MOD FM 30000001 10",
+        b"GEN MOD FM 1000 0",
+        b"GEN MOD BURST 0 100",
+        b"GEN MOD BURST 65536 100",
+        b"GEN MOD BURST 3",
+        b"GEN MOD BURST 3 0",
+        b"GEN MOD BURST 3 34359739",
+        b"GEN MOD BURST 3 MANUAL 1",
+        b"GEN TRIG 1",
+    ] {
+        assert!(
+            matches!(line(c, bad, end), Action::Reply(_)),
+            "{}",
+            core::str::from_utf8(bad).unwrap()
+        );
+    }
+}
+
+/// GENZ limits, S1ID? / S1CRC? / S1E / S1W, RELOAD, SCREEN, KEY and KEY .. HOLD.
+fn genz_flash_s1_reload_screen_and_key_words(c: &mut Console, end: u8) {
+    assert!(matches!(line(c, b"GENZ 4097", end), Action::Reply(_)));
+    assert!(matches!(line(c, b"GENZ --1", end), Action::Reply(_)));
+    assert!(matches!(line(c, b"GENZ -", end), Action::Reply(_)));
+    assert!(matches!(line(c, b"S1ID?", end), Action::Flash(FlashCmd::Spi1Id)));
+    assert!(matches!(
+        line(c, b"RELOAD", end),
+        Action::Flash(FlashCmd::Reload(fpgamap::image::Target::A))
+    ));
+    assert!(matches!(
+        line(c, b"RELOAD A", end),
+        Action::Flash(FlashCmd::Reload(fpgamap::image::Target::A))
+    ));
+    assert!(matches!(
+        line(c, b"RELOAD B", end),
+        Action::Flash(FlashCmd::Reload(fpgamap::image::Target::B))
+    ));
+    assert!(matches!(line(c, b"RELOAD C", end), Action::Reply(_)));
+    assert!(matches!(line(c, b"SLOT", end), Action::Reply(_)), "SLOT retired");
+    assert!(matches!(
+        line(c, b"S1CRC? 100000 B5425", end),
+        Action::Flash(FlashCmd::Spi1Crc { addr: 0x100000, len: 0xB5425, expected: None })
+    ));
+    assert!(matches!(line(c, b"S1CRC? 100000", end), Action::Reply(_)));
+    assert!(matches!(line(c, b"S1E 1f0000", end), Action::Flash(FlashCmd::Spi1Erase(0x1F0000))));
+    assert!(matches!(line(c, b"S1E 123456789", end), Action::Reply(_)));
+    assert!(matches!(line(c, b"S1W 100000 0", end), Action::Reply(_)));
+    assert!(matches!(line(c, b"S1W 100000 zz", end), Action::Reply(_)));
+    assert!(matches!(line(c, b"S1W 100000", end), Action::Reply(_)));
+    assert!(matches!(line(c, b"SCREEN 3", end), Action::Screen(ScreenCmd::TestScreen(3))));
+    assert!(matches!(
+        line(c, b"KEY f4", end),
+        Action::Keys(KeyCmd::Press(scope_core::key::Key::F4))
+    ));
+    assert!(matches!(
+        line(c, b"KEY SYSTEM", end),
+        Action::Keys(KeyCmd::Press(scope_core::key::Key::System))
+    ));
+    assert!(matches!(
+        line(c, b"KEY RIGHT HOLD 3000", end),
+        Action::Keys(KeyCmd::Hold(scope_core::key::Key::Right, 3000))
+    ));
+    assert!(matches!(
+        line(c, b"KEY right hold 10000", end),
+        Action::Keys(KeyCmd::Hold(scope_core::key::Key::Right, 10000))
+    ));
+    assert_eq!(reply_text(line(c, b"KEY RIGHT HOLD 10001", end)), b"ERR HOLD <1..10000 ms>\r\n");
+    assert_eq!(reply_text(line(c, b"KEY RIGHT HOLD 0", end)), b"ERR HOLD <1..10000 ms>\r\n");
+    assert_eq!(reply_text(line(c, b"KEY RIGHT HOLD", end)), b"ERR key name\r\n");
+    assert_eq!(reply_text(line(c, b"KEY RIGHT HOLD x", end)), b"ERR HOLD <1..10000 ms>\r\n");
+    assert_eq!(reply_text(line(c, b"KEY F5 HOLD 100", end)), b"ERR key name\r\n");
+    assert!(line(c, b"ID?", end).is_reply_starting(b"ID Re:OWON HDS307S "));
+    assert!(matches!(line(c, b"STAT?", end), Action::Device(DeviceCmd::Stat)));
+}
+
 #[test]
 fn every_command_maps_to_its_action() {
     let mut c = Console::new();
     for end in *b"\r\n" {
-        assert!(matches!(line(&mut c, b"FLAG?", end), Action::Device(DeviceCmd::Flag)));
-        assert!(matches!(line(&mut c, b"FPGA?", end), Action::Probe(ProbeCmd::FpgaRead)));
-        assert!(matches!(line(&mut c, b"BAT?", end), Action::Device(DeviceCmd::Battery)));
-        assert!(matches!(
-            line(&mut c, b"BAT FORCE 3100", end),
-            Action::Device(DeviceCmd::BatteryForce(Some(3100)))
-        ));
-        assert!(matches!(
-            line(&mut c, b"BAT FORCE OFF", end),
-            Action::Device(DeviceCmd::BatteryForce(None))
-        ));
-        assert!(matches!(line(&mut c, b"BAT FORCE 0", end), Action::Reply(_)));
-        assert!(matches!(line(&mut c, b"BAT FORCE 9000", end), Action::Reply(_)));
-        assert!(matches!(line(&mut c, b"KEY?", end), Action::Device(DeviceCmd::Keypad)));
-        assert!(matches!(line(&mut c, b"UP?", end), Action::Device(DeviceCmd::Uptime)));
-        // HANG (cleanup2): exactly the bare word; no argument form, no query form (a typo never starts a hang)
-        assert!(matches!(line(&mut c, b"HANG", end), Action::Device(DeviceCmd::Hang)));
-        for other in [&b"HANG 5"[..], b"HANG?", b"HANGX", b"hang", b" HANG"] {
-            assert!(
-                !matches!(line(&mut c, other, end), Action::Device(DeviceCmd::Hang)),
-                "{other:?} parsed as HANG"
-            );
-        }
-        assert!(matches!(line(&mut c, b"LOOP?", end), Action::Loop(LoopCmd::Stat)));
-        assert!(matches!(line(&mut c, b"LOOP BINS?", end), Action::Loop(LoopCmd::Bins)));
-        assert!(matches!(line(&mut c, b"LOOP STEPS?", end), Action::Loop(LoopCmd::Steps)));
-        assert!(matches!(line(&mut c, b"LOOP NS?", end), Action::Loop(LoopCmd::Ns)));
-        assert!(matches!(
-            line(&mut c, b"RDUMP? 1 H", end),
-            Action::Record(RecordCmd::Dump { lane: ChannelId::Ch1, what: Dump::Header })
-        ));
-        assert!(matches!(
-            line(&mut c, b"RDUMP? 2 W", end),
-            Action::Record(RecordCmd::Dump { lane: ChannelId::Ch2, what: Dump::Written })
-        ));
-        assert!(matches!(
-            line(&mut c, b"RDUMP? 2 R 127", end),
-            Action::Record(RecordCmd::Dump { lane: ChannelId::Ch2, what: Dump::Record(127) })
-        ));
-        assert!(matches!(
-            line(&mut c, b"RDUMP? 1 D 0", end),
-            Action::Record(RecordCmd::Dump { lane: ChannelId::Ch1, what: Dump::Display(0) })
-        ));
-        // deep-depth pages of a 32K / 64K record (128 codes each); 512 = past the 64K record
-        assert!(matches!(
-            line(&mut c, b"RDUMP? 1 R 255", end),
-            Action::Record(RecordCmd::Dump { lane: ChannelId::Ch1, what: Dump::Record(255) })
-        ));
-        assert!(matches!(
-            line(&mut c, b"RDUMP? 1 R 511", end),
-            Action::Record(RecordCmd::Dump { lane: ChannelId::Ch1, what: Dump::Record(511) })
-        ));
-        for bad in [
-            &b"RDUMP? 3 H"[..],
-            b"RDUMP? 1 R 512",
-            b"RDUMP? 1 H 0",
-            b"RDUMP? 1 R",
-            b"RDUMP? 1 X 0",
-            b"RDUMP? 1 D 0 0",
-        ] {
-            assert!(
-                matches!(line(&mut c, bad, end), Action::Reply(_)),
-                "{:?}",
-                core::str::from_utf8(bad)
-            );
-        }
-        // SREAD?: sector 0..2047 x page 0..31, read-only
-        assert!(matches!(
-            line(&mut c, b"SREAD? 0 0", end),
-            Action::Flash(FlashCmd::SectorRead { sector: 0, page: 0 })
-        ));
-        assert!(matches!(
-            line(&mut c, b"SREAD? 2047 31", end),
-            Action::Flash(FlashCmd::SectorRead { sector: 2047, page: 31 })
-        ));
-        assert!(matches!(
-            line(&mut c, b"SREAD?  12   5", end),
-            Action::Flash(FlashCmd::SectorRead { sector: 12, page: 5 })
-        ));
-        for bad in [
-            &b"SREAD? 2048 0"[..],
-            b"SREAD? 0 32",
-            b"SREAD? 0",
-            b"SREAD? 0 0 0",
-            b"SREAD? x 0",
-            b"SREAD? -1 0",
-            b"SREAD? 0 1x",
-            b"SREAD? 100000 0",
-        ] {
-            assert!(
-                matches!(line(&mut c, bad, end), Action::Reply(_)),
-                "{:?}",
-                core::str::from_utf8(bad)
-            );
-        }
-        assert!(matches!(line(&mut c, b"LOOP SUMS?", end), Action::Loop(LoopCmd::Sums)));
-        assert!(matches!(line(&mut c, b"LOOP SWEEP?", end), Action::Loop(LoopCmd::Sweep)));
-        assert!(matches!(line(&mut c, b"LOOP BANDS?", end), Action::Loop(LoopCmd::Bands)));
-        assert!(matches!(line(&mut c, b"LOOP EV?", end), Action::Loop(LoopCmd::Ev)));
-        assert!(matches!(line(&mut c, b"LOOP READY?", end), Action::Loop(LoopCmd::Ready)));
-        assert!(matches!(line(&mut c, b"LOOP CLEAR", end), Action::Loop(LoopCmd::Clear)));
-        assert!(matches!(line(&mut c, b"ARM", end), Action::Device(DeviceCmd::Arm(true))));
-        assert!(matches!(line(&mut c, b"DISARM", end), Action::Device(DeviceCmd::Arm(false))));
-        assert!(matches!(line(&mut c, b"REBOOT", end), Action::Device(DeviceCmd::Reboot)));
-        assert!(matches!(line(&mut c, b"SHOT?", end), Action::Screen(ScreenCmd::Shot(0))));
-        assert!(matches!(line(&mut c, b"SHOT? 10", end), Action::Screen(ScreenCmd::Shot(10))));
-        assert!(matches!(line(&mut c, b"FRAME?", end), Action::Screen(ScreenCmd::Frame)));
-        assert!(matches!(
-            line(&mut c, b"SCREENSHOT", end),
-            Action::Screen(ScreenCmd::Screenshot(ShotTarget::Usb))
-        ));
-        assert!(matches!(
-            line(&mut c, b"SCREENSHOT FLASH", end),
-            Action::Screen(ScreenCmd::Screenshot(ShotTarget::Flash))
-        ));
-        assert!(matches!(
-            line(&mut c, b"PIX? 76784", end),
-            Action::Screen(ScreenCmd::Pixels(76784))
-        ));
-        assert!(matches!(
-            line(&mut c, b"BL 1000", end),
-            Action::Device(DeviceCmd::Backlight(1000))
-        ));
-        {
-            assert!(matches!(
-                line(&mut c, b"SLEEPTEST 15", end),
-                Action::Device(DeviceCmd::SleepTest(15))
-            ));
-            assert!(matches!(
-                line(&mut c, b"SLEEPTEST 0", end),
-                Action::Device(DeviceCmd::SleepTest(0))
-            ));
-            assert!(!matches!(line(&mut c, b"SLEEPTEST 601", end), Action::Device(_)));
-            assert!(!matches!(line(&mut c, b"SLEEPTEST x", end), Action::Device(_)));
-        }
-        assert!(matches!(line(&mut c, b"ACQ", end), Action::Keys(KeyCmd::Acquire(None))));
-        assert!(matches!(line(&mut c, b"SCAL?", end), Action::Selfcal(SelfcalCmd::Query(None))));
-        assert!(matches!(
-            line(&mut c, b"SCAL? 1 LO", end),
-            Action::Selfcal(SelfcalCmd::Query(Some(CellQuery {
-                ch: ChannelId::Ch1,
-                cell: Cell::Lo
-            })))
-        ));
-        assert!(matches!(
-            line(&mut c, b"SCAL? 2 hi", end),
-            Action::Selfcal(SelfcalCmd::Query(Some(CellQuery {
-                ch: ChannelId::Ch2,
-                cell: Cell::Hi
-            })))
-        ));
-        assert!(matches!(
-            line(&mut c, b"SCAL GAIN 1", end),
-            Action::Selfcal(SelfcalCmd::HalfGain { ch: ChannelId::Ch1 })
-        ));
-        assert!(matches!(
-            line(&mut c, b"SCAL GAIN 2", end),
-            Action::Selfcal(SelfcalCmd::HalfGain { ch: ChannelId::Ch2 })
-        ));
-        for bad in
-            [&b"SCAL GAIN 0"[..], b"SCAL GAIN 3", b"SCAL GAIN", b"SCAL GAIN 1 1", b"SCAL GAIN? 1"]
-        {
-            assert!(!matches!(line(&mut c, bad, end), Action::Selfcal(_)));
-        }
-        assert!(matches!(line(&mut c, b"SCAL? 3 LO", end), Action::Reply(_)));
-        assert!(matches!(line(&mut c, b"SCAL? 1 MID", end), Action::Reply(_)));
-        // The 20 MHz limit cell (selfcal::BW_CELL = 2)
-        assert!(matches!(
-            line(&mut c, b"SCAL? 1 BW", end),
-            Action::Selfcal(SelfcalCmd::Query(Some(CellQuery {
-                ch: ChannelId::Ch1,
-                cell: Cell::Bw
-            })))
-        ));
-        // The ADC halves (selfcal::HALF_CELL = 3): query only
-        assert!(matches!(
-            line(&mut c, b"SCAL? 2 AD", end),
-            Action::Selfcal(SelfcalCmd::Query(Some(CellQuery {
-                ch: ChannelId::Ch2,
-                cell: Cell::Half
-            })))
-        ));
-        assert!(!matches!(line(&mut c, b"SCAL SET 2 4 AD 1", end), Action::Selfcal(_)));
-        assert!(matches!(
-            line(&mut c, b"SCAL SET 2 4 bw -3", end),
-            Action::Selfcal(SelfcalCmd::Set {
-                ch: ChannelId::Ch2,
-                range: 4,
-                end: Cell::Bw,
-                code: -3
-            })
-        ));
-        // SCAL SET <1|2> <range> <LO|HI> <code>
-        assert!(matches!(
-            line(&mut c, b"SCAL SET 1 9 HI -4", end),
-            Action::Selfcal(SelfcalCmd::Set {
-                ch: ChannelId::Ch1,
-                range: 9,
-                end: Cell::Hi,
-                code: -4
-            })
-        ));
-        assert!(matches!(
-            line(&mut c, b"SCAL SET 1 9 HI 4", end),
-            Action::Selfcal(SelfcalCmd::Set {
-                ch: ChannelId::Ch1,
-                range: 9,
-                end: Cell::Hi,
-                code: 4
-            })
-        ));
-        assert!(matches!(
-            line(&mut c, b"SCAL SET 1 9 HI +4", end),
-            Action::Selfcal(SelfcalCmd::Set {
-                ch: ChannelId::Ch1,
-                range: 9,
-                end: Cell::Hi,
-                code: 4
-            })
-        ));
-        assert!(matches!(
-            line(&mut c, b"SCAL SET 2 4 lo 0", end),
-            Action::Selfcal(SelfcalCmd::Set {
-                ch: ChannelId::Ch2,
-                range: 4,
-                end: Cell::Lo,
-                code: 0
-            })
-        ));
-        assert!(matches!(
-            line(&mut c, b"SCAL SET 2 15 LO -4096", end),
-            Action::Selfcal(SelfcalCmd::Set {
-                ch: ChannelId::Ch2,
-                range: 15,
-                end: Cell::Lo,
-                code: -4096
-            })
-        ));
-        assert!(matches!(
-            line(&mut c, b"SCAL SET 1  9  HI  -0", end),
-            Action::Selfcal(SelfcalCmd::Set {
-                ch: ChannelId::Ch1,
-                range: 9,
-                end: Cell::Hi,
-                code: 0
-            })
-        ));
-        for bad in [
-            &b"SCAL SET"[..],
-            b"SCAL SET ",
-            b"SCAL SET 1 9 HI",
-            b"SCAL SET 3 9 HI 0",
-            b"SCAL SET 0 9 HI 0",
-            b"SCAL SET 1 16 HI 0",
-            b"SCAL SET 1 9 MID 0",
-            b"SCAL SET 1 9 1 0",
-            b"SCAL SET 1 9 HI 4097",
-            b"SCAL SET 1 9 HI -4097",
-            b"SCAL SET 1 9 HI -",
-            b"SCAL SET 1 9 HI --1",
-            b"SCAL SET 1 9 HI 1.5",
-            b"SCAL SET 1 9 HI 0 0",
-            b"SCAL SET 1 -9 HI 0",
-            b"SCAL SET 1 9 HI 99999",
-        ] {
-            let a = line(&mut c, bad, end);
-            assert!(matches!(a, Action::Reply(_)), "{}", core::str::from_utf8(bad).unwrap());
-            if bad.starts_with(b"SCAL SET ") {
-                assert!(
-                    reply_text(a).starts_with(b"ERR SCAL SET"),
-                    "{}",
-                    core::str::from_utf8(bad).unwrap()
-                );
-            }
-        }
-        assert!(matches!(line(&mut c, b"ACQ 16", end), Action::Keys(KeyCmd::Acquire(Some(16)))));
-        assert!(matches!(line(&mut c, b"ACQ 35", end), Action::Reply(_)));
-        assert!(matches!(
-            line(&mut c, b"MEAS? 2", end),
-            Action::Keys(KeyCmd::Measure(ChannelId::Ch2))
-        ));
-        assert!(matches!(line(&mut c, b"MEAS? 3", end), Action::Reply(_)));
-        assert!(matches!(line(&mut c, b"MEAS? 0", end), Action::Reply(_)));
-        assert!(matches!(line(&mut c, b"FFT 1", end), Action::Keys(KeyCmd::Fft(true))));
-        assert!(matches!(line(&mut c, b"FFT 0", end), Action::Keys(KeyCmd::Fft(false))));
-        assert!(
-            matches!(line(&mut c, b"FFT?", end), Action::Keys(KeyCmd::FftQuery)),
-            "MCU FFT view query (main replies fft_query_reply)"
-        );
-        let v = Fft {
-            on: true,
-            window: Window::FlatTop,
-            source: Source::Ch2,
-            size: scope_core::fft::Size::K4,
-            zoom: 3,
-            start_bin: 4095,
-            mode: Mode::Average,
-            avg_k: 7,
-            unit: Unit::Db,
-            marker: true,
-            ref_code: 3000,
-            gain: 131071,
-            peaks: false,
-        };
-        assert!(
-            matches!(line(&mut c, b"FFT 1 FLAT 2 1 3 4095 A 7 0 1 3000 131071", end), Action::Keys(KeyCmd::FftView(g)) if g == v)
-        );
-        assert!(
-            matches!(
-                line(&mut c, b"FFT 1 HANN 3 0 0 0 N 0 0 0 0 3853", end),
-                Action::Keys(KeyCmd::FftView(Fft { source: Source::Math, .. }))
-            ),
-            "source 3 = Math"
-        );
-        assert!(matches!(
-            line(&mut c, b"FFT 1 RECT 1 0 0 0 M 0 1 0 0 0", end),
-            Action::Keys(KeyCmd::FftView(Fft {
-                window: Window::Rect,
-                source: Source::Ch1,
-                mode: Mode::MaxHold,
-                unit: Unit::Linear,
-                marker: false,
-                gain: 0,
-                ..
-            }))
-        ));
-        // FFT view size: size code 0 = 8K, 4 = 16K (start up to 8191), 5 rejected
-        assert!(matches!(
-            line(&mut c, b"FFT 1 HANN 1 0 0 0 N 0 0 0 0 3853", end),
-            Action::Keys(KeyCmd::FftView(Fft { size: scope_core::fft::Size::K8, .. }))
-        ));
-        assert!(matches!(
-            line(&mut c, b"FFT 1 HANN 1 4 0 8191 N 0 0 0 0 3853", end),
-            Action::Keys(KeyCmd::FftView(Fft {
-                size: scope_core::fft::Size::K16,
-                start_bin: 8191,
-                ..
-            }))
-        ));
-        for bad in [
-            &b"FFT 1 HANN 1 0 0 0 N 0 0 0 0"[..],
-            b"FFT 1 HANN 1 0 0 0 N 0 0 0 0 3853 9",
-            b"FFT 1 HANN 5 0 0 0 N 0 0 0 0 3853",
-            b"FFT 1 HANN 0 0 0 0 N 0 0 0 0 3853",
-            b"FFT 1 HANN 1 5 0 0 N 0 0 0 0 3853",
-            b"FFT 1 HANN 1 0 4 0 N 0 0 0 0 3853",
-            b"FFT 1 HANN 1 0 0 8192 N 0 0 0 0 3853",
-            b"FFT 1 HANN 1 0 0 0 X 0 0 0 0 3853",
-            b"FFT 1 HANN 1 0 0 0 N 8 0 0 0 3853",
-            b"FFT 1 HANN 1 0 0 0 N 0 2 0 0 3853",
-            b"FFT 1 HANN 1 0 0 0 N 0 0 2 0 3853",
-            b"FFT 1 HANN 1 0 0 0 N 0 0 0 4096 3853",
-            b"FFT 1 HANN 1 0 0 0 N 0 0 0 0 131072",
-            b"FFT 1 BLACK 1 0 0 0 N 0 0 0 0 3853",
-        ] {
-            assert!(
-                matches!(line(&mut c, bad, end), Action::Reply(_)),
-                "{}",
-                core::str::from_utf8(bad).unwrap()
-            );
-        }
-        assert!(matches!(line(&mut c, b"SHADOW", end), Action::TakeRun(TakeRunCmd::Start(None))));
-        assert!(matches!(
-            line(&mut c, b"SHADOW DEPTH 16384", end),
-            Action::TakeRun(TakeRunCmd::Depth(16384))
-        ));
-        assert!(matches!(
-            line(&mut c, b"SHADOW DEPTH 0", end),
-            Action::TakeRun(TakeRunCmd::Depth(0))
-        ));
-        assert!(matches!(line(&mut c, b"SHADOW DEPTH 8000", end), Action::Reply(_)));
-        assert!(matches!(
-            line(&mut c, b"SHADOW FFT 16 2 FLAT", end),
-            Action::TakeRun(TakeRunCmd::Start(Some(FftRequest {
-                take: FftTake { size: FftSize::K16, source: FftSource::Ch2 },
-                window: Window::FlatTop,
-                raw: false
-            })))
-        ));
-        assert!(matches!(
-            line(&mut c, b"SHADOW FFT 8 1 HANN", end),
-            Action::TakeRun(TakeRunCmd::Start(Some(FftRequest {
-                take: FftTake { size: FftSize::K8, source: FftSource::Ch1 },
-                window: Window::Hann,
-                raw: false
-            })))
-        ));
-        assert!(matches!(
-            line(&mut c, b"SHADOW FFT 8 2 RECT RAW", end),
-            Action::TakeRun(TakeRunCmd::Start(Some(FftRequest {
-                take: FftTake { size: FftSize::K8, source: FftSource::Ch2 },
-                window: Window::Rect,
-                raw: true
-            })))
-        ));
-        assert!(matches!(
-            line(&mut c, b"SHADOW LOOP 0", end),
-            Action::TakeRun(TakeRunCmd::Loop(TakeLoop::Off))
-        ));
-        assert!(matches!(
-            line(&mut c, b"SHADOW LOOP 1", end),
-            Action::TakeRun(TakeRunCmd::Loop(TakeLoop::On(None)))
-        ));
-        assert!(matches!(
-            line(&mut c, b"SHADOW LOOP?", end),
-            Action::TakeRun(TakeRunCmd::LoopQuery)
-        ));
-        assert!(matches!(line(&mut c, b"DECODE?", end), Action::Held(HeldCmd::Decode)));
-        assert!(matches!(line(&mut c, b"MASK?", end), Action::Held(HeldCmd::Mask)));
-        assert!(matches!(line(&mut c, b"ETS?", end), Action::Held(HeldCmd::Ets)));
-        assert!(matches!(
-            line(&mut c, b"SHADOW LOOP END", end),
-            Action::TakeRun(TakeRunCmd::LoopEnd)
-        ));
-        assert!(matches!(line(&mut c, b"SHADOW LOOP ENDX", end), Action::Reply(_)));
-        assert!(matches!(
-            line(&mut c, b"SHADOW LOOP FFT 8 1 FLAT", end),
-            Action::TakeRun(TakeRunCmd::Loop(TakeLoop::On(Some(FftRequest {
-                take: FftTake { size: FftSize::K8, source: FftSource::Ch1 },
-                window: Window::FlatTop,
-                raw: false
-            }))))
-        ));
-        for bad in [&b"SHADOW LOOP 2"[..], b"SHADOW LOOP FFT 8 1 RECT RAW", b"SHADOW LOOP FFT 8 1"]
-        {
-            assert!(
-                matches!(line(&mut c, bad, end), Action::Reply(_)),
-                "{:?}",
-                core::str::from_utf8(bad)
-            );
-        }
-        assert!(matches!(line(&mut c, b"SHADOWR? 63", end), Action::Pages(PageCmd::Raw(63))));
-        assert!(matches!(line(&mut c, b"SHADOWR? 127", end), Action::Pages(PageCmd::Raw(127))));
-        assert!(matches!(line(&mut c, b"SHADOWR? 128", end), Action::Reply(_)));
-        assert!(matches!(
-            line(&mut c, b"SHADOW FFT 16 1 HANN RAW", end),
-            Action::TakeRun(TakeRunCmd::Start(Some(FftRequest {
-                take: FftTake { size: FftSize::K16, source: FftSource::Ch1 },
-                window: Window::Hann,
-                raw: true
-            })))
-        ));
-        for bad in [
-            &b"SHADOW FFT 4 1 HANN"[..],
-            b"SHADOW FFT 8 3 HANN",
-            b"SHADOW FFT 8 1 BLACK",
-            b"SHADOW FFT 8 1",
-            b"SHADOW FFT 8 1 RECT X",
-            b"SHADOW FFT 8 1 HANN RAW X",
-        ] {
-            assert!(
-                matches!(line(&mut c, bad, end), Action::Reply(_)),
-                "{:?}",
-                core::str::from_utf8(bad)
-            );
-        }
-        assert!(matches!(line(&mut c, b"SHADOWF?", end), Action::Pages(PageCmd::Spectrum(None))));
-        assert!(matches!(
-            line(&mut c, b"SHADOWF? 9", end),
-            Action::Pages(PageCmd::Spectrum(Some(9)))
-        ));
-        assert!(matches!(line(&mut c, b"SHADOWF? 10", end), Action::Reply(_)));
-        assert!(matches!(line(&mut c, b"SHADOWC? 29", end), Action::Pages(PageCmd::Seen(29))));
-        assert!(matches!(line(&mut c, b"SHADOWC? 30", end), Action::Reply(_)));
-        assert!(matches!(line(&mut c, b"SHADOWC?", end), Action::Reply(_)));
-        assert!(matches!(
-            line(&mut c, b"RTAKE? 12 4", end),
-            Action::Record(RecordCmd::Takes { lanes: [true, true], reps: 4 })
-        ));
-        assert!(matches!(
-            line(&mut c, b"RTAKE? 2 1", end),
-            Action::Record(RecordCmd::Takes { lanes: [false, true], reps: 1 })
-        ));
-        for bad in [&b"RTAKE? 3 1"[..], b"RTAKE? 1 5", b"RTAKE? 1 0", b"RTAKE? 1", b"RTAKE? 1 2 3"]
-        {
-            assert!(
-                matches!(line(&mut c, bad, end), Action::Reply(_)),
-                "{:?}",
-                core::str::from_utf8(bad)
-            );
-        }
-        assert!(matches!(line(&mut c, b"FE?", end), Action::Selfcal(SelfcalCmd::FeQuery)));
-        for (word, part) in [
-            (&b"SETUP?"[..], SetupPart::User),
-            (b"SETUP2?", SetupPart::Overlay),
-            (b"SETUP3?", SetupPart::Held),
-        ] {
-            let action = line(&mut c, word, end);
-            assert!(matches!(action, Action::Keys(KeyCmd::SetupQuery(p)) if p == part));
-        }
-        assert!(matches!(line(&mut c, b"SLOT?", end), Action::Keys(KeyCmd::SlotQuery)));
-        assert!(matches!(line(&mut c, b"SLOT CLR 8", end), Action::Keys(KeyCmd::SlotClear(7))));
-        for bad in [&b"SLOT CLR 0"[..], b"SLOT CLR 9", b"SLOT CLR", b"SLOT CLR x"] {
-            assert!(
-                matches!(line(&mut c, bad, end), Action::Reply(_)),
-                "{:?}",
-                core::str::from_utf8(bad)
-            );
-        }
-        assert!(matches!(line(&mut c, b"PHASE?", end), Action::Selfcal(SelfcalCmd::PhaseQuery)));
-        assert!(matches!(line(&mut c, b"REF?", end), Action::Screen(ScreenCmd::RefQuery)));
-        assert!(matches!(line(&mut c, b"CALIB?", end), Action::Screen(ScreenCmd::CalibQuery)));
-        assert!(matches!(line(&mut c, b"NOTE?", end), Action::Screen(ScreenCmd::NoteQuery)));
-        assert!(!matches!(line(&mut c, b"NOTE", end), Action::Screen(ScreenCmd::NoteQuery)));
-        assert!(matches!(line(&mut c, b"FOCUS?", end), Action::Screen(ScreenCmd::FocusQuery)));
-        assert!(!matches!(line(&mut c, b"FOCUS", end), Action::Screen(ScreenCmd::FocusQuery)));
-        assert!(matches!(line(&mut c, b"GENUI?", end), Action::Screen(ScreenCmd::GenUiQuery)));
-        assert!(!matches!(line(&mut c, b"GENUI", end), Action::Screen(ScreenCmd::GenUiQuery)));
-        assert!(matches!(line(&mut c, b"REF", end), Action::Reply(_)));
-        assert!(matches!(line(&mut c, b"PHASE SCAN", end), Action::Selfcal(SelfcalCmd::PhaseScan)));
-        assert!(matches!(
-            line(&mut c, b"PHASE LOG? 3", end),
-            Action::Selfcal(SelfcalCmd::PhaseLog(3))
-        ));
-        assert!(!matches!(
-            line(&mut c, b"PHASE LOG? 4", end),
-            Action::Selfcal(SelfcalCmd::PhaseLog(_))
-        ));
-        // PHASE DEFER is gone (an error reply now)
-        assert!(matches!(line(&mut c, b"PHASE DEFER 8000", end), Action::Reply(_)));
-        assert!(matches!(line(&mut c, b"PHASE 0", end), Action::Selfcal(SelfcalCmd::PhaseSet(0))));
-        assert!(matches!(
-            line(&mut c, b"PHASE 63", end),
-            Action::Selfcal(SelfcalCmd::PhaseSet(63))
-        ));
-        assert!(matches!(line(&mut c, b"PHASE 64", end), Action::Reply(_)));
-        assert!(matches!(line(&mut c, b"PHASE x", end), Action::Reply(_)));
-        assert!(matches!(line(&mut c, b"FFT 2", end), Action::Reply(_)));
-        assert!(matches!(line(&mut c, b"REG? 190", end), Action::Probe(ProbeCmd::RegRead(190))));
-        assert!(matches!(line(&mut c, b"REG? 256", end), Action::Reply(_)));
-        assert!(matches!(
-            line(&mut c, b"REG 18 1", end),
-            Action::Probe(ProbeCmd::RegWrite { register: 18, value: 1 })
-        ));
-        assert!(matches!(line(&mut c, b"REG 18 65536", end), Action::Reply(_)));
-        assert!(matches!(line(&mut c, b"REG 18", end), Action::Reply(_)));
-        assert!(matches!(line(&mut c, b"GENZ -15", end), Action::Device(DeviceCmd::GenTrim(-15))));
-        assert!(matches!(
-            line(&mut c, b"GENZ 4096", end),
-            Action::Device(DeviceCmd::GenTrim(4096))
-        ));
-        assert!(matches!(line(&mut c, b"GENZ 0", end), Action::Device(DeviceCmd::GenTrim(0))));
-        assert!(matches!(line(&mut c, b"GEN OFF", end), Action::Device(DeviceCmd::Gen(None))));
-        assert!(matches!(line(&mut c, b"GEN?", end), Action::Device(DeviceCmd::GenQuery)));
-        for bad in [&b"GEN?x"[..], b"GEN? ", b"GEN ?", b"gen?"] {
-            assert!(
-                !matches!(line(&mut c, bad, end), Action::Device(DeviceCmd::GenQuery)),
-                "{}",
-                core::str::from_utf8(bad).unwrap()
-            );
-        }
-        let g = |s: &[u8], c: &mut Console| match line(c, s, end) {
-            Action::Device(DeviceCmd::Gen(Some(g))) => Some((
-                shape_row(g.shape).0,
-                (g.f_uhz / 1_000_000) as u32,
-                g.ampl_mv,
-                g.offset_mv,
-                load_ohm(&g),
-            )),
-            _ => None,
-        };
-        assert_eq!(g(b"GEN SIN 1000 1000 0 HZ", &mut c), Some((0, 1000, 1000, 0, 0)));
-        assert_eq!(g(b"GEN SQU 30000000 500", &mut c), Some((1, 30_000_000, 500, 0, 50)));
-        assert_eq!(g(b"GEN PULS 1 20 -250 1000", &mut c), Some((3, 1, 20, -250, 1000)));
-        assert_eq!(g(b"GEN RAMP 5 100 7 10000", &mut c), Some((2, 5, 100, 7, 10_000)));
-        assert_eq!(g(b"GEN ARB15 5 100", &mut c), Some((19, 5, 100, 0, 50)));
-        assert_eq!((g(b"GEN ARB16 5 100", &mut c), g(b"GEN ARB 5 100", &mut c)), (None, None));
-        // The file slots FILE1..FILE8 (ARB<n> stays the built-in arb n)
-        assert_eq!(g(b"GEN FILE1 5 100", &mut c), Some((32, 5, 100, 0, 50)));
-        assert_eq!(g(b"GEN FILE8 1000 3300 0 HZ", &mut c), Some((39, 1000, 3300, 0, 0)));
-        for bad in [
-            &b"GEN FILE0 5 100"[..],
-            b"GEN FILE9 5 100",
-            b"GEN FILE 5 100",
-            b"GEN FILE-1 5 100",
-            b"GEN FILE10 5 100",
-            b"GEN FILE1x 5 100",
-        ] {
-            assert_eq!(g(bad, &mut c), None, "{}", core::str::from_utf8(bad).unwrap());
-        }
-        // decode test bit patterns (hidden stimulus): BITS<p>, p < PATTERNS.len() = 5
-        assert_eq!(g(b"GEN BITS0 100 1000", &mut c), Some((20, 100, 1000, 0, 50)));
-        assert_eq!(g(b"GEN BITS4 1000 3300 0 HZ", &mut c), Some((24, 1000, 3300, 0, 0)));
-        assert_eq!(
-            (
-                g(b"GEN BITS5 100 1000", &mut c),
-                g(b"GEN BITS 100 1000", &mut c),
-                g(b"GEN BITS-1 100 1000", &mut c)
-            ),
-            (None, None, None)
-        );
-        // Fractional Hz (<= 6 decimals, micro-Hz) and the shape parameters (SYM / DUTY / RISE / FALL)
-        let full = |s: &[u8], c: &mut Console| match line(c, s, end) {
-            Action::Device(DeviceCmd::Gen(Some(g))) => Some((
-                shape_row(g.shape).0,
-                g.f_uhz,
-                shape_row(g.shape).1,
-                shape_row(g.shape).2,
-                shape_row(g.shape).3,
-                shape_row(g.shape).4,
-                g.offset_mv,
-                load_ohm(&g),
-            )),
-            _ => None,
-        };
-        assert_eq!(full(b"GEN SIN 1.5 100", &mut c), Some((0, 1_500_000, 500, 500, 0, 0, 0, 50)));
-        assert_eq!(
-            full(b"GEN SIN 1.000001 100 0 HZ", &mut c),
-            Some((0, 1_000_001, 500, 500, 0, 0, 0, 0))
-        );
-        assert_eq!(
-            full(b"GEN SIN 30000000.000000 100", &mut c),
-            Some((0, 30_000_000_000_000, 500, 500, 0, 0, 0, 50))
-        );
-        assert_eq!(
-            full(b"GEN SIN 12.34 100", &mut c),
-            Some((0, 12_340_000, 500, 500, 0, 0, 0, 50))
-        );
-        assert_eq!(
-            full(b"GEN RAMP 5 100 0 50 SYM=250", &mut c),
-            Some((2, 5_000_000, 250, 500, 0, 0, 0, 50))
-        );
-        assert_eq!(
-            full(b"GEN RAMP 5 100 SYM=0", &mut c),
-            Some((2, 5_000_000, 0, 500, 0, 0, 0, 50))
-        );
-        assert_eq!(
-            full(b"GEN PULS 1.5 20 -250 HZ DUTY=300 RISE=40 FALL=100", &mut c),
-            Some((3, 1_500_000, 500, 300, 40, 100, -250, 0))
-        );
-        assert_eq!(
-            full(b"GEN PULS 1 20 0 50 FALL=7", &mut c),
-            Some((3, 1_000_000, 500, 500, 0, 7, 0, 50))
-        );
-        for bad in [
-            &b"GEN SIN 0.999999 1"[..],
-            b"GEN SIN 30000000.000001 1",
-            b"GEN SIN 1.1234567 1",
-            b"GEN SIN 1. 1",
-            b"GEN SIN .5 1",
-            b"GEN SIN 1.5x 1",
-            b"GEN SIN 1,5 1",
-            b"GEN SIN -1 1",
-            b"GEN SIN 1 1 0 HZ SYM=1",
-            b"GEN RAMP 1 1 0 50 DUTY=1",
-            b"GEN RAMP 1 1 SYM=1001",
-            b"GEN RAMP 1 1 SYM=1 SYM=2",
-            b"GEN RAMP 1 1 SYM",
-            b"GEN PULS 1 1 DUTY=1001",
-            b"GEN PULS 1 1 RISE=1000000001",
-            b"GEN PULS 1 1 SYM=1",
-            b"GEN PULS 1 1 DUTY=1 0",
-            b"GEN PULS 1 1 0 50 HZ",
-            b"GEN PULS 1 1 FALL=-1",
-            b"GEN SQU 1 1 0 50 DUTY=500",
-        ] {
-            assert_eq!(full(bad, &mut c), None, "{}", core::str::from_utf8(bad).unwrap());
-        }
-        for bad in [
-            &b"GEN TRI 1 1"[..],
-            b"GEN SIN 0 1",
-            b"GEN SIN 30000001 1",
-            b"GEN SIN 1",
-            b"GEN SIN 1 1 0 0",
-            b"GEN SIN 1 1 0 HZ x",
-            b"GEN SIN 1 20001",
-        ] {
-            assert_eq!(g(bad, &mut c), None, "{}", core::str::from_utf8(bad).unwrap());
-        }
-        // GEN MOD / GEN TRIG (integers: AM depth in 0.1 %, rates in 0.1 Hz)
-        let m = |s: &[u8], c: &mut Console| match line(c, s, end) {
-            Action::Device(DeviceCmd::GenMod(m)) => Some(m),
-            _ => None,
-        };
-        assert_eq!(m(b"GEN MOD?", &mut c), Some(None));
-        assert!(matches!(line(&mut c, b"GEN TRIG", end), Action::Device(DeviceCmd::GenTrig)));
-        assert_eq!(m(b"GEN MOD OFF", &mut c), Some(Some(GenModCmd::Off)));
-        assert_eq!(
-            m(b"GEN MOD SWEEP 5000 2500", &mut c),
-            Some(Some(GenModCmd::Sweep { stop_hz: 5000, time_ms: 2500, log: false }))
-        );
-        assert_eq!(
-            m(b"GEN MOD SWEEP 30000000 1 LIN", &mut c),
-            Some(Some(GenModCmd::Sweep { stop_hz: 30_000_000, time_ms: 1, log: false }))
-        );
-        assert_eq!(
-            m(b"GEN MOD SWEEP 1 100000 LOG", &mut c),
-            Some(Some(GenModCmd::Sweep { stop_hz: 1, time_ms: 100_000, log: true }))
-        );
-        assert_eq!(
-            m(b"GEN MOD AM 500 10", &mut c),
-            Some(Some(GenModCmd::Am { depth_pm: 500, rate_dhz: 10 }))
-        );
-        assert_eq!(
-            m(b"GEN MOD AM 0 1", &mut c),
-            Some(Some(GenModCmd::Am { depth_pm: 0, rate_dhz: 1 }))
-        );
-        assert_eq!(
-            m(b"GEN MOD AM 1000 200000", &mut c),
-            Some(Some(GenModCmd::Am { depth_pm: 1000, rate_dhz: 200_000 }))
-        );
-        assert_eq!(
-            m(b"GEN MOD FM 2000 25", &mut c),
-            Some(Some(GenModCmd::Fm { dev_hz: 2000, rate_dhz: 25 }))
-        );
-        assert_eq!(
-            m(b"GEN MOD BURST 3 20000", &mut c),
-            Some(Some(GenModCmd::Burst { cycles: 3, period_us: Some(20_000) }))
-        );
-        assert_eq!(
-            m(b"GEN MOD BURST 65535 MANUAL", &mut c),
-            Some(Some(GenModCmd::Burst { cycles: 65535, period_us: None }))
-        );
-        for bad in [
-            &b"GEN MOD"[..],
-            b"GEN MOD ",
-            b"GEN MOD ON",
-            b"GEN MOD OFF 1",
-            b"GEN MOD?x",
-            b"GEN MOD SWEEP",
-            b"GEN MOD SWEEP 5000",
-            b"GEN MOD SWEEP 0 1000",
-            b"GEN MOD SWEEP 30000001 1000",
-            b"GEN MOD SWEEP 5000 0",
-            b"GEN MOD SWEEP 5000 100001",
-            b"GEN MOD SWEEP 5000 1000 LOGX",
-            b"GEN MOD SWEEP 5000 1000 LIN 1",
-            b"GEN MOD AM 1001 10",
-            b"GEN MOD AM 500 0",
-            b"GEN MOD AM 500 200001",
-            b"GEN MOD AM 500",
-            b"GEN MOD AM 5.5 10",
-            b"GEN MOD AM -1 10",
-            b"GEN MOD FM 0 10",
-            b"GEN MOD FM 1000",
-            b"GEN MOD FM 30000001 10",
-            b"GEN MOD FM 1000 0",
-            b"GEN MOD BURST 0 100",
-            b"GEN MOD BURST 65536 100",
-            b"GEN MOD BURST 3",
-            b"GEN MOD BURST 3 0",
-            b"GEN MOD BURST 3 34359739",
-            b"GEN MOD BURST 3 MANUAL 1",
-            b"GEN TRIG 1",
-        ] {
-            assert!(
-                matches!(line(&mut c, bad, end), Action::Reply(_)),
-                "{}",
-                core::str::from_utf8(bad).unwrap()
-            );
-        }
-        assert!(matches!(line(&mut c, b"GENZ 4097", end), Action::Reply(_)));
-        assert!(matches!(line(&mut c, b"GENZ --1", end), Action::Reply(_)));
-        assert!(matches!(line(&mut c, b"GENZ -", end), Action::Reply(_)));
-        assert!(matches!(line(&mut c, b"S1ID?", end), Action::Flash(FlashCmd::Spi1Id)));
-        assert!(matches!(
-            line(&mut c, b"RELOAD", end),
-            Action::Flash(FlashCmd::Reload(fpgamap::image::Target::A))
-        ));
-        assert!(matches!(
-            line(&mut c, b"RELOAD A", end),
-            Action::Flash(FlashCmd::Reload(fpgamap::image::Target::A))
-        ));
-        assert!(matches!(
-            line(&mut c, b"RELOAD B", end),
-            Action::Flash(FlashCmd::Reload(fpgamap::image::Target::B))
-        ));
-        assert!(matches!(line(&mut c, b"RELOAD C", end), Action::Reply(_)));
-        assert!(matches!(line(&mut c, b"SLOT", end), Action::Reply(_)), "SLOT retired");
-        assert!(matches!(
-            line(&mut c, b"S1CRC? 100000 B5425", end),
-            Action::Flash(FlashCmd::Spi1Crc { addr: 0x100000, len: 0xB5425, expected: None })
-        ));
-        assert!(matches!(line(&mut c, b"S1CRC? 100000", end), Action::Reply(_)));
-        assert!(matches!(
-            line(&mut c, b"S1E 1f0000", end),
-            Action::Flash(FlashCmd::Spi1Erase(0x1F0000))
-        ));
-        assert!(matches!(line(&mut c, b"S1E 123456789", end), Action::Reply(_)));
-        assert!(matches!(line(&mut c, b"S1W 100000 0", end), Action::Reply(_)));
-        assert!(matches!(line(&mut c, b"S1W 100000 zz", end), Action::Reply(_)));
-        assert!(matches!(line(&mut c, b"S1W 100000", end), Action::Reply(_)));
-        assert!(matches!(line(&mut c, b"SCREEN 3", end), Action::Screen(ScreenCmd::TestScreen(3))));
-        assert!(matches!(
-            line(&mut c, b"KEY f4", end),
-            Action::Keys(KeyCmd::Press(scope_core::key::Key::F4))
-        ));
-        assert!(matches!(
-            line(&mut c, b"KEY SYSTEM", end),
-            Action::Keys(KeyCmd::Press(scope_core::key::Key::System))
-        ));
-        assert!(matches!(
-            line(&mut c, b"KEY RIGHT HOLD 3000", end),
-            Action::Keys(KeyCmd::Hold(scope_core::key::Key::Right, 3000))
-        ));
-        assert!(matches!(
-            line(&mut c, b"KEY right hold 10000", end),
-            Action::Keys(KeyCmd::Hold(scope_core::key::Key::Right, 10000))
-        ));
-        assert_eq!(
-            reply_text(line(&mut c, b"KEY RIGHT HOLD 10001", end)),
-            b"ERR HOLD <1..10000 ms>\r\n"
-        );
-        assert_eq!(
-            reply_text(line(&mut c, b"KEY RIGHT HOLD 0", end)),
-            b"ERR HOLD <1..10000 ms>\r\n"
-        );
-        assert_eq!(reply_text(line(&mut c, b"KEY RIGHT HOLD", end)), b"ERR key name\r\n");
-        assert_eq!(
-            reply_text(line(&mut c, b"KEY RIGHT HOLD x", end)),
-            b"ERR HOLD <1..10000 ms>\r\n"
-        );
-        assert_eq!(reply_text(line(&mut c, b"KEY F5 HOLD 100", end)), b"ERR key name\r\n");
-        assert!(line(&mut c, b"ID?", end).is_reply_starting(b"ID Re:OWON HDS307S "));
-        assert!(matches!(line(&mut c, b"STAT?", end), Action::Device(DeviceCmd::Stat)));
+        flag_fpga_battery_hang_loop_and_record_dump_words(&mut c, end);
+        sector_read_loop_screen_and_backlight_words(&mut c, end);
+        acquire_and_selfcal_query_words(&mut c, end);
+        selfcal_set_words_and_their_limits(&mut c, end);
+        acquire_measure_and_fft_words(&mut c, end);
+        shadow_depth_fft_and_loop_words(&mut c, end);
+        shadow_row_take_and_front_end_words(&mut c, end);
+        setup_slot_note_phase_register_and_gen_load_words(&mut c, end);
+        gen_shape_words_and_slot_limits(&mut c, end);
+        gen_fractional_hz_and_shape_parameter_words(&mut c, end);
+        gen_mod_and_trig_words(&mut c, end);
+        genz_flash_s1_reload_screen_and_key_words(&mut c, end);
     }
     // CR LF: the LF is an empty line = no action
     assert!(matches!(line(&mut c, b"UP?", b'\r'), Action::Device(DeviceCmd::Uptime)));

@@ -242,13 +242,10 @@ fn every_variant_has_a_row(table: &[(&str, Message, Tone, Option<u32>)]) {
     }
 }
 
-/// Tone table: every put site of the note, its tone, ink and time. Red only for failures (not saved, write
-/// error, Self-cal fail); a refused key or a limit is a white hint that lasts as long as an error (ERROR_MS); Self-cal
-/// results stay until the next key.
-#[test]
-fn tone_table_every_put_site() {
-    const UNTIL_KEY: Option<u32> = None;
-    let table: [(&str, Message, Tone, Option<u32>); 39] = [
+/// The put sites of the setting slots, the files, the low battery and the USB host write: all last
+/// a fixed time (INFO_MS, or ERROR_MS for errors and hints).
+fn store_put_sites() -> [(&'static str, Message<'static>, Tone, Option<u32>); 16] {
+    [
         ("Saved to S1", Message::SettingSaved(0), Tone::Info, Some(INFO_MS)),
         ("Recalled S1", Message::SettingRecalled(0), Tone::Info, Some(INFO_MS)),
         ("S1 is empty", Message::SettingEmpty(0), Tone::Hint, Some(ERROR_MS)),
@@ -300,9 +297,14 @@ fn tone_table_every_put_site() {
         ),
         ("Battery low - not saved", Message::BatteryLow, Tone::Error, Some(ERROR_MS)),
         ("USB host writing - retry", Message::UsbHostWriting, Tone::Error, Some(ERROR_MS)),
+    ]
+}
+
+/// The put sites of the self-calibration: needed (a hint) and every result (until the next key).
+fn self_cal_put_sites() -> [(&'static str, Message<'static>, Tone, Option<u32>); 8] {
+    const UNTIL_KEY: Option<u32> = None;
+    [
         ("Self-cal needed", Message::SelfCalNeeded, Tone::Hint, Some(ERROR_MS)),
-        ("Calibration record bad - no trace", Message::CalibrationBad, Tone::Error, UNTIL_KEY),
-        ("FPGA image does not answer - no trace", Message::FpgaImageBad, Tone::Error, UNTIL_KEY),
         ("Self-cal done", Message::SelfCal(SelfCalNote::Done), Tone::Info, UNTIL_KEY),
         (
             "Inputs not idle - disconnect them",
@@ -335,6 +337,16 @@ fn tone_table_every_put_site() {
             UNTIL_KEY,
         ),
         ("Self-cal cancelled", Message::SelfCal(SelfCalNote::Cancelled), Tone::Info, UNTIL_KEY),
+    ]
+}
+
+/// The put sites of a bad calibration record and of the FPGA (image, clock, update): until the
+/// next key.
+fn fpga_and_record_put_sites() -> [(&'static str, Message<'static>, Tone, Option<u32>); 7] {
+    const UNTIL_KEY: Option<u32> = None;
+    [
+        ("Calibration record bad - no trace", Message::CalibrationBad, Tone::Error, UNTIL_KEY),
+        ("FPGA image does not answer - no trace", Message::FpgaImageBad, Tone::Error, UNTIL_KEY),
         (
             "FPGA clock fault: restarted",
             Message::FpgaRestarted { generator_was_on: false },
@@ -360,6 +372,15 @@ fn tone_table_every_put_site() {
             Tone::Error,
             UNTIL_KEY,
         ),
+    ]
+}
+
+/// The put sites of the settings fallbacks and of TABLE.BIN: until the next key, but for the
+/// restore result.
+fn settings_fallback_and_table_put_sites()
+-> [(&'static str, Message<'static>, Tone, Option<u32>); 8] {
+    const UNTIL_KEY: Option<u32> = None;
+    [
         (
             "Settings lost - factory settings loaded",
             Message::Settings(SettingsFallback::Damaged),
@@ -388,8 +409,19 @@ fn tone_table_every_put_site() {
         ("TABLE.BIN missing: System 2/2 > Restore", Message::TableMissing, Tone::Hint, UNTIL_KEY),
         ("TABLE.BIN restored", Message::TableRestored(true), Tone::Info, Some(INFO_MS)),
         ("TABLE.BIN not restored", Message::TableRestored(false), Tone::Error, Some(ERROR_MS)),
-    ];
-    let mut table = std::vec::Vec::from(table);
+    ]
+}
+
+/// Tone table: every put site of the note, its tone, ink and time. Red only for failures (not
+/// saved, write error, Self-cal fail); a refused key or a limit is a white hint that lasts as long
+/// as an error (ERROR_MS); Self-cal results stay until the next key.
+#[test]
+fn tone_table_every_put_site() {
+    let mut table = std::vec::Vec::new();
+    table.extend(store_put_sites());
+    table.extend(self_cal_put_sites());
+    table.extend(fpga_and_record_put_sites());
+    table.extend(settings_fallback_and_table_put_sites());
     table.extend(gen_put_sites());
     table.extend(later_put_sites());
     every_variant_has_a_row(&table);

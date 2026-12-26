@@ -341,9 +341,11 @@ fn math_scale_text_uv2_up_to_1e20() {
     );
 }
 
-#[test]
-fn live_view_follows_the_setup() {
-    use crate::main_screen::{Coupling, LiveChannel, LiveInput, LiveText, Status, live};
+/// The live input of a running Auto sweep: CH1 DC 10 V/div, CH2 AC 500 mV/div at +50 px, a rising
+/// edge on CH1, 500 us/div at 250 MSa/s, a 4000-sample record with 3000 on screen, two battery
+/// bars.
+fn live_input() -> crate::main_screen::LiveInput {
+    use crate::main_screen::{Coupling, LiveChannel, LiveInput};
     let ch = LiveChannel {
         on: true,
         coupling: Coupling::Dc,
@@ -351,7 +353,7 @@ fn live_view_follows_the_setup() {
         amp: false,
         pos_px: 0,
     };
-    let mut inp = LiveInput {
+    LiveInput {
         acq_mode: scope_core::setup::AcqMode::Sample,
         acq_lp: false,
         ets: scope_core::hold::EtsState::Off,
@@ -375,13 +377,36 @@ fn live_view_follows_the_setup() {
             external: false,
             low_battery_off: false,
         },
-    };
+    }
+}
+
+/// Record sample x of the 4000-sample record on the look's memory line (main_chrome::MEMORY_LINE,
+/// rounded).
+fn bar(x: i32) -> i32 {
+    let (c0, c1) = crate::main_chrome::MEMORY_LINE;
+    c0 + ((c1 - c0) * x + 2000) / 4000
+}
+
+/// `inp` as a Normal sweep triggered on CH2 with AC coupling, CH2 in focus; CH1's zero marker is
+/// off-screen.
+fn ch2_normal_input(mut inp: crate::main_screen::LiveInput) -> crate::main_screen::LiveInput {
+    use crate::main_screen::Status;
+    inp.trig_source = ChannelId::Ch2;
+    inp.status = Status::Ready; // Normal sweep, no edges
+    inp.trig_ac = true;
+    inp.trig_mean_px = 10; // AC: the level marker counts from CH2's running mean, not its position
+    inp.focus = scope_core::focus::Focus::Channel(scope_core::channel::ChannelId::Ch2);
+    inp.ch[0].pos_px = 500; // off-screen: clamped inside the trace area
+    inp
+}
+
+/// The values of the live view at the centred window: the record bar, the zero rows, the scales,
+/// the timebase, the trigger and the power state.
+#[test]
+fn live_view_reads_the_setup_values() {
+    use crate::main_screen::{LiveText, live};
+    let inp = live_input();
     let mut t = LiveText::new();
-    // record sample x of the 4000-sample record on the look's memory line (main_chrome::MEMORY_LINE, rounded)
-    let bar = |x: i32| {
-        let (c0, c1) = crate::main_chrome::MEMORY_LINE;
-        c0 + ((c1 - c0) * x + 2000) / 4000
-    };
     let v = live(&inp, &mut t, TextBlocks::ALL);
     // Reference bar + delay at the centred window (REFERENCE_VIEW: 4K, 3000 samples on screen).
     // The zero T offset prints the no-prefix group (CHROME_ZERO); unit rule: no gap, micro = U+03BC
@@ -397,6 +422,14 @@ fn live_view_follows_the_setup() {
     assert_eq!((v.trig_label, v.trig_level, v.trig_level_row), ("CH1:DC", ten_volt, 94));
     // status slot from the power state (3.80 V = 2 bars, no external power = no plug, no bolt).
     assert_eq!((v.power.battery_bars, v.power.external), (Some(2), false));
+}
+
+/// The status label of the live view for every run state, and the roll labels.
+#[test]
+fn live_view_status_label_follows_the_run_state() {
+    use crate::main_screen::{LiveText, Status, live};
+    let inp = live_input();
+    let mut t = LiveText::new();
     // the status labels
     for (auto, single, trig, stopped, label) in [
         (true, false, false, false, "Auto"),
@@ -440,12 +473,14 @@ fn live_view_follows_the_setup() {
             "roll trig {trig} stopped {stopped}"
         );
     }
-    inp.trig_source = ChannelId::Ch2;
-    inp.status = Status::Ready; // Normal sweep, no edges
-    inp.trig_ac = true;
-    inp.trig_mean_px = 10; // AC: the level marker counts from CH2's running mean, not its position
-    inp.focus = scope_core::focus::Focus::Channel(scope_core::channel::ChannelId::Ch2);
-    inp.ch[0].pos_px = 500; // off-screen: clamped inside the trace area
+}
+
+/// The trigger source and coupling of the live view (CH2, AC / DC) and the RUN/STOP state.
+#[test]
+fn live_view_trigger_follows_the_source_and_the_run_state() {
+    use crate::main_screen::{LiveText, Status, live};
+    let mut inp = ch2_normal_input(live_input());
+    let mut t = LiveText::new();
     let v = live(&inp, &mut t, TextBlocks::ALL);
     assert_eq!(v.ch[0].zero_row, crate::cursor::ROW_MIN + crate::main_chrome::ZERO_MARKER_HALF);
     assert_eq!(
@@ -465,6 +500,16 @@ fn live_view_follows_the_setup() {
     inp.status = Status::Stop;
     let v = live(&inp, &mut t, TextBlocks::ALL);
     assert_eq!((v.mode, v.running), ("Stop", false));
+}
+
+/// The trigger delay, its marker column and the window of the live view follow the horizontal
+/// position.
+#[test]
+fn live_view_trigger_time_follows_the_h_position() {
+    use crate::main_screen::{LiveText, Status, live};
+    let mut inp = ch2_normal_input(live_input());
+    inp.trig_ac = false;
+    let mut t = LiveText::new();
     inp.running = true;
     inp.status = Status::Ready;
     // horizontal position: trigger 40 us right = window 20 samples earlier (500 kSa/s).

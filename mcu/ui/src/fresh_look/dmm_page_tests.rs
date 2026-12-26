@@ -225,33 +225,9 @@ fn slots_filled(sl: &FitSlots, slots: std::ops::Range<usize>) {
     }
 }
 
-/// Asserts 0 overflows (the printed list stays for `--nocapture`): the widest text of each DMM slot against its room (function name x 48..167,
-/// left half of the top bar beside the range; range text right-aligned to 284 from x 168; state texts x 48..284; value
-/// (XL) x 10..247; unit x 254..311; the note x 20..309; tray values 78). The readings are decoded frames
-/// (`dmm::decode`, no session): for each frame code the bits that code reads (decode: b4 sign, exp,
-/// the mV bit; b5 AC/DC; b6 auto and the F / uV bits; b7 the Ohm / Cont / Diode / unit bits, the cap mF bit), the range nibble
-/// 0..=15, the counts 0, 1999, 65534 and 0xFFFF (the value slot per count), exp 1..4, both signs. Run with `--nocapture`.
-#[test]
-fn slot_fit_list() {
-    use crate::face::{FACE_M, FACE_S, FACE_XL};
+/// Slot 0: the function name of every function x input pair.
+fn fill_function_names(sl: &mut FitSlots) {
     use dmm::{Func, Input};
-    let t0 = std::time::Instant::now();
-    let slot = |name, face, room| FitSlot { name, face, room, shapes: Default::default() };
-    let mut sl = FitSlots {
-        s: std::vec![
-            slot("dmm function x48..167", FACE_M, 120),
-            slot("dmm state x48..284", FACE_S, 237),
-            slot("dmm note x20..309", FACE_S, 290),
-            slot("dmm value count 0", FACE_XL, 238),
-            slot("dmm value count 1999", FACE_XL, 238),
-            slot("dmm value count 65534", FACE_XL, 238),
-            slot("dmm value count 0xFFFF", FACE_XL, 238),
-            slot("dmm unit x254..311", FACE_M, 58),
-            slot("dmm range x168..284", FACE_S, 117),
-            slot("dmm tray cell", FACE_S, 78),
-        ],
-        n: 0,
-    };
     let funcs =
         [Func::Dcv, Func::Acv, Func::Dca, Func::Aca, Func::Ohm, Func::Cont, Func::Diode, Func::Cap];
     let inputs = [
@@ -267,13 +243,17 @@ fn slot_fit_list() {
             sl.put(0, func_name(f, i), &|| std::format!("{f:?} {i:?}"));
         }
     }
+}
+
+/// Slots 1 and 2: the meter state texts and the note line texts.
+fn fill_state_and_note_texts(sl: &mut FitSlots) {
     // State texts of the meter (dmm_page `meter_text`), as the old list had them.
     for s in [NO_READING, HOLD_NO_READING, METER_STARTING, METER_OFF, METER_FAILED] {
         sl.put(1, s, &|| "meter state".into());
     }
-    // The note line: the screen's own, the session's (Range not reached: dmm session.rs; DMM did not start: `Note::StartFailed`),
-    // the log notes (fw keys.rs `log_act` + the log writer's end notes, files log.rs `LogPass::End` / logger.rs `Log full`),
-    // the scope-key notes (note.rs).
+    // The note line: the screen's own, the session's (Range not reached: dmm session.rs; DMM did
+    // not start: `Note::StartFailed`), the log notes (fw keys.rs `log_act` + the log writer's end
+    // notes, files log.rs `LogPass::End` / logger.rs `Log full`), the scope-key notes (note.rs).
     let notes = [
         ("No range steps on this input", "screen"),
         (crate::dmm_screen::note_text(Some(dmm::Note::RelRefused)), "screen"),
@@ -302,7 +282,12 @@ fn slot_fit_list() {
     for (n, kind) in notes {
         sl.put(2, n, &|| std::format!("{kind} note"));
     }
-    // Readings: per code the bits it reads. (b4 sign / mV, b5, b6, b7 masks; exp is the b4 bits 3 / 4 / 5 alone.)
+}
+
+/// Slots 3..9: the frames decoded per code, bit subsets, range and count (value, unit, range, name).
+fn fill_decoded_readings(sl: &mut FitSlots) {
+    // Readings: per code the bits it reads. (b4 sign / mV, b5, b6, b7 masks; exp is the b4 bits
+    // 3 / 4 / 5 alone.)
     let counts: [(u16, usize); 4] = [(0, 3), (1999, 4), (65534, 5), (0xFFFF, 6)];
     let exps = [0u8, 0x08, 0x10, 0x20];
     for code in 0..16u8 {
@@ -345,36 +330,42 @@ fn slot_fit_list() {
             }
         }
     }
-    // The tray over the chip states: no state yet, then every function x input the frames report (a session fed one frame).
-    {
-        let d = Session::new();
+}
+
+/// Slot 9: the soft key labels of the tray, first with no state, then per chip state.
+fn fill_tray_labels(sl: &mut FitSlots) {
+    // The tray over the chip states: no state yet, then every function x input the frames report
+    // (a session fed one frame).
+    let d = Session::new();
+    for (_, l, _) in soft_key_labels(&d) {
+        sl.put(9, l, &|| "no state".into());
+    }
+    for (code, b5, b7) in [
+        (1u8, 1u8, 0u8),
+        (1, 2, 0),
+        (3, 1, 0),
+        (3, 2, 0),
+        (5, 1, 0),
+        (5, 2, 0),
+        (7, 1, 0),
+        (7, 2, 0),
+        (9, 1, 0),
+        (9, 2, 0),
+        (0xB, 0, 0),
+        (0xB, 0, 0x08),
+        (0xB, 0, 0x02),
+        (0xE, 0, 0),
+    ] {
+        let mut d = running();
+        let _ = d.frame(&pl(code, 2, 1234, 0x10, b5, 0x20, b7));
         for (_, l, _) in soft_key_labels(&d) {
-            sl.put(9, l, &|| "no state".into());
-        }
-        for (code, b5, b7) in [
-            (1u8, 1u8, 0u8),
-            (1, 2, 0),
-            (3, 1, 0),
-            (3, 2, 0),
-            (5, 1, 0),
-            (5, 2, 0),
-            (7, 1, 0),
-            (7, 2, 0),
-            (9, 1, 0),
-            (9, 2, 0),
-            (0xB, 0, 0),
-            (0xB, 0, 0x08),
-            (0xB, 0, 0x02),
-            (0xE, 0, 0),
-        ] {
-            let mut d = running();
-            let _ = d.frame(&pl(code, 2, 1234, 0x10, b5, 0x20, b7));
-            for (_, l, _) in soft_key_labels(&d) {
-                sl.put(9, l, &|| std::format!("code {code:x} b5 {b5:x} b7 {b7:x}"));
-            }
+            sl.put(9, l, &|| std::format!("code {code:x} b5 {b5:x} b7 {b7:x}"));
         }
     }
-    slots_filled(&sl, 3..9);
+}
+
+/// Prints every slot with its widest text and every overflow; gives the number of overflows.
+fn print_slot_fit(sl: &FitSlots) -> usize {
     let mut n = 0;
     for s in &sl.s {
         let widest = s.shapes.values().map(|v| v.0).max().unwrap_or(0);
@@ -402,6 +393,41 @@ fn slot_fit_list() {
         }
     }
     std::println!("SLOT-FIT overflows {n}");
+    n
+}
+
+/// Asserts 0 overflows (the printed list stays for `--nocapture`): the widest text of each DMM slot against its room (function name x 48..167,
+/// left half of the top bar beside the range; range text right-aligned to 284 from x 168; state texts x 48..284; value
+/// (XL) x 10..247; unit x 254..311; the note x 20..309; tray values 78). The readings are decoded frames
+/// (`dmm::decode`, no session): for each frame code the bits that code reads (decode: b4 sign, exp,
+/// the mV bit; b5 AC/DC; b6 auto and the F / uV bits; b7 the Ohm / Cont / Diode / unit bits, the cap mF bit), the range nibble
+/// 0..=15, the counts 0, 1999, 65534 and 0xFFFF (the value slot per count), exp 1..4, both signs. Run with `--nocapture`.
+#[test]
+fn slot_fit_list() {
+    use crate::face::{FACE_M, FACE_S, FACE_XL};
+    let t0 = std::time::Instant::now();
+    let slot = |name, face, room| FitSlot { name, face, room, shapes: Default::default() };
+    let mut sl = FitSlots {
+        s: std::vec![
+            slot("dmm function x48..167", FACE_M, 120),
+            slot("dmm state x48..284", FACE_S, 237),
+            slot("dmm note x20..309", FACE_S, 290),
+            slot("dmm value count 0", FACE_XL, 238),
+            slot("dmm value count 1999", FACE_XL, 238),
+            slot("dmm value count 65534", FACE_XL, 238),
+            slot("dmm value count 0xFFFF", FACE_XL, 238),
+            slot("dmm unit x254..311", FACE_M, 58),
+            slot("dmm range x168..284", FACE_S, 117),
+            slot("dmm tray cell", FACE_S, 78),
+        ],
+        n: 0,
+    };
+    fill_function_names(&mut sl);
+    fill_state_and_note_texts(&mut sl);
+    fill_decoded_readings(&mut sl);
+    fill_tray_labels(&mut sl);
+    slots_filled(&sl, 3..9);
+    let n = print_slot_fit(&sl);
     std::println!("SLOT-FIT dmm instances {} elapsed {} ms", sl.n, t0.elapsed().as_millis());
     assert_eq!(n, 0, "every DMM slot text fits its room");
 }

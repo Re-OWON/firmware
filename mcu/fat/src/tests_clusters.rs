@@ -58,6 +58,141 @@ fn read_all(m: &mut Mem, v: &Volume, path: &str) -> Vec<u8> {
     }
 }
 
+/// The TABLE.BIN a restore writes: read back by us and the PC, protected against a write and a
+/// remove.
+fn table_is_restored_and_protected(
+    name: &str,
+    vol: usize,
+    m: &mut Mem,
+    v: &Volume,
+    buf: &mut [u8; SECTOR],
+) {
+    restore_table(m);
+    assert_eq!(read_all(m, v, TABLE_PATH), TABLE);
+    assert_eq!(mtype(name, &m.d[vol..], TABLE_PATH), TABLE);
+    let t = v.lookup(m, TABLE_PATH).unwrap().unwrap();
+    assert_eq!(v.write_block_at(m, TABLE_PATH, &t, 0, &[0; SECTOR]), Err(Error::Protected));
+    assert_eq!(crate::test_support::remove_path(v, m, buf, TABLE_PATH), Err(Error::Protected));
+    write_all(&mut Unlocked(&mut *m), v, TABLE_PATH, &t, TABLE);
+}
+
+/// Files that end inside a block, inside a cluster, fill one, are one byte more, or take several
+/// clusters: the clusters
+/// taken, the content read by us and by the PC, and a clean fsck.
+fn files_of_every_length_are_read_back(
+    name: &str,
+    vol: usize,
+    cluster: usize,
+    m: &mut Mem,
+    v: &Volume,
+    buf: &mut [u8; SECTOR],
+) {
+    // ends inside the first block, inside a cluster, fills one, one byte more, several clusters
+    let lens = [100, cluster - 1, cluster, cluster + 1, 2 * cluster + cluster / 2, 3 * cluster];
+    for (i, &len) in lens.iter().enumerate() {
+        let (file, data) = (format!("F{i}.BIN"), content(i as u8, len));
+        let before = free_runs(m, v).0;
+        let e = v.create_len(m, buf, "", &file, len as u32).unwrap();
+        assert_eq!(
+            before - free_runs(m, v).0,
+            len.div_ceil(cluster) as u32,
+            "{file}: clusters taken"
+        );
+        write_all(m, v, &file, &e, &data);
+    }
+    for (i, &len) in lens.iter().enumerate() {
+        let (file, data) = (format!("F{i}.BIN"), content(i as u8, len));
+        assert!(read_all(m, v, &file) == data, "{file} read");
+        assert!(mtype(name, &m.d[vol..], &file) == data, "{file} read by the PC");
+    }
+    fsck_clean(name, &m.d[vol..]);
+}
+
+/// A file written by the PC with a long name, in clusters that need not follow each other.
+fn pc_file_with_a_long_name_is_read(
+    name: &str,
+    vol: usize,
+    cluster: usize,
+    m: &mut Mem,
+    v: &Volume,
+    buf: &mut [u8; SECTOR],
+) {
+    crate::test_support::remove_path(v, m, buf, "F1.BIN").unwrap();
+    crate::test_support::remove_path(v, m, buf, "F3.BIN").unwrap();
+    let data = content(77, 5 * cluster + 9);
+    let (img, src) = (tmp(name, &m.d[vol..]), tmp(&format!("{name}_src"), &data));
+    let out = Command::new("mcopy")
+        .arg("-i")
+        .arg(&img)
+        .arg(&src)
+        .arg("::a file of the PC.txt")
+        .output()
+        .expect("mtools missing");
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    m.d.splice(vol.., std::fs::read(&img).unwrap());
+    std::fs::remove_file(&img).unwrap();
+    std::fs::remove_file(&src).unwrap();
+    assert!(read_all(m, v, "AFILEO~1.TXT") == data, "the PC's file");
+}
+
+/// Replace of a file (same clusters, then more) and the log: append over a block and a cluster
+/// border, then end the file.
+fn replace_and_log_append_over_cluster_borders(
+    name: &str,
+    vol: usize,
+    (sectors, cluster): (usize, usize),
+    m: &mut Mem,
+    v: &Volume,
+    buf: &mut [u8; SECTOR],
+) {
+    let (e, old) = v.replace_len(m, buf, "F2.BIN", cluster as u32 - 5).unwrap();
+    assert_eq!((e.size, old), (cluster as u32 - 5, 0));
+    let (e, old) = v.replace_len(m, buf, "F2.BIN", cluster as u32 + 1).unwrap();
+    assert!(old >= 2);
+    v.free_chain(m, buf, old).unwrap();
+    write_all(m, v, "F2.BIN", &e, &content(50, cluster + 1));
+    let (_, blocks) = v.largest_free_run(m, buf).unwrap();
+    assert_eq!(blocks, free_runs(m, v).1 * sectors as u32);
+    let log = v.create_log(m, buf, "", "LOG.CSV", 20, &[]).unwrap();
+    let rows = content(60, 2 * cluster + 700);
+    let mut at = 0;
+    for part in rows.chunks(3000) {
+        v.append(m, buf, "", &log, at, part).unwrap();
+        at += part.len() as u32;
+    }
+    assert_eq!(log.size, 20 * SECTOR as u32);
+    v.shrink_file(m, buf, "", &log, at).unwrap();
+    assert!(read_all(m, v, "LOG.CSV") == rows, "log");
+    assert!(mtype(name, &m.d[vol..], "F2.BIN") == content(50, cluster + 1), "replaced file");
+    fsck_clean(name, &m.d[vol..]);
+}
+
+/// A directory cluster is used to its last slot (as far as the drive has clusters for the files).
+fn directory_cluster_is_used_to_its_last_slot(
+    name: &str,
+    vol: usize,
+    (cluster, empty): (usize, u32),
+    m: &mut Mem,
+    v: &Volume,
+    buf: &mut [u8; SECTOR],
+) {
+    let slots = cluster / ENTRY - 3; // '.', '..', TABLE.BIN
+    let files = slots.min(empty as usize - 1);
+    for i in 0..files {
+        v.create_len(m, buf, "SYSTEM", &format!("N{i}"), 1).unwrap();
+    }
+    if files == slots {
+        assert_eq!(v.create_len(m, buf, "SYSTEM", "MORE", 1), Err(Error::NoDirSpace));
+    }
+    let last = format!("SYSTEM/N{}", files - 1);
+    assert_eq!(mtype(name, &m.d[vol..], &last).len(), 1);
+    fsck_clean(name, &m.d[vol..]);
+    crate::test_support::remove_path(v, m, buf, &last).unwrap();
+    assert_eq!(v.lookup(m, &last), Ok(None));
+    assert_eq!(read_all(m, v, TABLE_PATH), TABLE);
+    fsck_clean(name, &m.d[vol..]);
+}
+
 fn works(name: &str, sectors: usize, args: &[&str]) {
     for whole in [false, true] {
         let name = format!("{name}_{whole}");
@@ -68,102 +203,32 @@ fn works(name: &str, sectors: usize, args: &[&str]) {
         let cluster = sectors * SECTOR;
         let mut buf = [0u8; SECTOR];
 
-        restore_table(&mut m);
-        assert_eq!(read_all(&mut m, &v, TABLE_PATH), TABLE);
-        assert_eq!(mtype(&name, &m.d[vol..], TABLE_PATH), TABLE);
-        let t = v.lookup(&mut m, TABLE_PATH).unwrap().unwrap();
-        assert_eq!(
-            v.write_block_at(&mut m, TABLE_PATH, &t, 0, &[0; SECTOR]),
-            Err(Error::Protected)
-        );
-        assert_eq!(
-            crate::test_support::remove_path(&v, &mut m, &mut buf, TABLE_PATH),
-            Err(Error::Protected)
-        );
-        write_all(&mut Unlocked(&mut m), &v, TABLE_PATH, &t, TABLE);
+        table_is_restored_and_protected(&name, vol, &mut m, &v, &mut buf);
 
         let empty = free_runs(&mut m, &v);
-        // ends inside the first block, inside a cluster, fills one, one byte more, several clusters
-        let lens = [100, cluster - 1, cluster, cluster + 1, 2 * cluster + cluster / 2, 3 * cluster];
-        for (i, &len) in lens.iter().enumerate() {
-            let (file, data) = (format!("F{i}.BIN"), content(i as u8, len));
-            let before = free_runs(&mut m, &v).0;
-            let e = v.create_len(&mut m, &mut buf, "", &file, len as u32).unwrap();
-            assert_eq!(
-                before - free_runs(&mut m, &v).0,
-                len.div_ceil(cluster) as u32,
-                "{file}: clusters taken"
-            );
-            write_all(&mut m, &v, &file, &e, &data);
-        }
-        for (i, &len) in lens.iter().enumerate() {
-            let (file, data) = (format!("F{i}.BIN"), content(i as u8, len));
-            assert!(read_all(&mut m, &v, &file) == data, "{file} read");
-            assert!(mtype(&name, &m.d[vol..], &file) == data, "{file} read by the PC");
-        }
-        fsck_clean(&name, &m.d[vol..]);
-
-        // a file of the PC with a long name, in clusters that need not follow each other
-        crate::test_support::remove_path(&v, &mut m, &mut buf, "F1.BIN").unwrap();
-        crate::test_support::remove_path(&v, &mut m, &mut buf, "F3.BIN").unwrap();
-        let data = content(77, 5 * cluster + 9);
-        let (img, src) = (tmp(&name, &m.d[vol..]), tmp(&format!("{name}_src"), &data));
-        let out = Command::new("mcopy")
-            .arg("-i")
-            .arg(&img)
-            .arg(&src)
-            .arg("::a file of the PC.txt")
-            .output()
-            .expect("mtools missing");
-        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
-        m.d.splice(vol.., std::fs::read(&img).unwrap());
-        std::fs::remove_file(&img).unwrap();
-        std::fs::remove_file(&src).unwrap();
-        assert!(read_all(&mut m, &v, "AFILEO~1.TXT") == data, "the PC's file");
-
-        // replace: same clusters, then more; the log: append over a block and a cluster border, then end the file
-        let (e, old) = v.replace_len(&mut m, &mut buf, "F2.BIN", cluster as u32 - 5).unwrap();
-        assert_eq!((e.size, old), (cluster as u32 - 5, 0));
-        let (e, old) = v.replace_len(&mut m, &mut buf, "F2.BIN", cluster as u32 + 1).unwrap();
-        assert!(old >= 2);
-        v.free_chain(&mut m, &mut buf, old).unwrap();
-        write_all(&mut m, &v, "F2.BIN", &e, &content(50, cluster + 1));
-        let (_, blocks) = v.largest_free_run(&mut m, &mut buf).unwrap();
-        assert_eq!(blocks, free_runs(&mut m, &v).1 * sectors as u32);
-        let log = v.create_log(&mut m, &mut buf, "", "LOG.CSV", 20, &[]).unwrap();
-        let rows = content(60, 2 * cluster + 700);
-        let mut at = 0;
-        for part in rows.chunks(3000) {
-            v.append(&mut m, &mut buf, "", &log, at, part).unwrap();
-            at += part.len() as u32;
-        }
-        assert_eq!(log.size, 20 * SECTOR as u32);
-        v.shrink_file(&mut m, &mut buf, "", &log, at).unwrap();
-        assert!(read_all(&mut m, &v, "LOG.CSV") == rows, "log");
-        assert!(mtype(&name, &m.d[vol..], "F2.BIN") == content(50, cluster + 1), "replaced file");
-        fsck_clean(&name, &m.d[vol..]);
-
+        files_of_every_length_are_read_back(&name, vol, cluster, &mut m, &v, &mut buf);
+        pc_file_with_a_long_name_is_read(&name, vol, cluster, &mut m, &v, &mut buf);
+        replace_and_log_append_over_cluster_borders(
+            &name,
+            vol,
+            (sectors, cluster),
+            &mut m,
+            &v,
+            &mut buf,
+        );
         for file in ["F0.BIN", "F2.BIN", "F4.BIN", "F5.BIN", "AFILEO~1.TXT", "LOG.CSV"] {
             crate::test_support::remove_path(&v, &mut m, &mut buf, file).unwrap();
         }
         assert_eq!(free_runs(&mut m, &v), empty, "every cluster is free again");
 
-        // a directory cluster is used to its last slot (as far as the drive has clusters for the files)
-        let slots = cluster / ENTRY - 3; // '.', '..', TABLE.BIN
-        let files = slots.min(empty.0 as usize - 1);
-        for i in 0..files {
-            v.create_len(&mut m, &mut buf, "SYSTEM", &format!("N{i}"), 1).unwrap();
-        }
-        if files == slots {
-            assert_eq!(v.create_len(&mut m, &mut buf, "SYSTEM", "MORE", 1), Err(Error::NoDirSpace));
-        }
-        let last = format!("SYSTEM/N{}", files - 1);
-        assert_eq!(mtype(&name, &m.d[vol..], &last).len(), 1);
-        fsck_clean(&name, &m.d[vol..]);
-        crate::test_support::remove_path(&v, &mut m, &mut buf, &last).unwrap();
-        assert_eq!(v.lookup(&mut m, &last), Ok(None));
-        assert_eq!(read_all(&mut m, &v, TABLE_PATH), TABLE);
-        fsck_clean(&name, &m.d[vol..]);
+        directory_cluster_is_used_to_its_last_slot(
+            &name,
+            vol,
+            (cluster, empty.0),
+            &mut m,
+            &v,
+            &mut buf,
+        );
     }
 }
 
