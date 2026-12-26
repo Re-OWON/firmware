@@ -26,7 +26,7 @@ fnlines	mcu/console/src/tests.rs	every_command_maps_to_its_action	851
 fnlines	mcu/fat/src/tests_clusters.rs	works	102
 fnlines	mcu/fat/src/tests_garbage_journal.rs	journal_replay_mutated_and_random	187
 fnlines	mcu/files/src/csv_text.rs	cut_deep_record_exports_written_rows_only	159
-fnlines	mcu/fpgamap/src/tests/v3stim.rs	v3stim_scenarios	1311
+fnlines	mcu/fpgamap/src/tests/v3stim.rs	v3stim_scenarios	1098
 fnlines	mcu/ui/src/decode_view_tests.rs	render_per_protocol_label_and_entries	111
 fnlines	mcu/ui/src/fresh_look/chrome_tests.rs	fresh_chrome_unit_rule	111
 fnlines	mcu/ui/src/fresh_look/chrome_tests.rs	slot_fit_records_overflows	146
