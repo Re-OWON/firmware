@@ -599,13 +599,13 @@ fn measure_type_list_clear_all() {
     assert_eq!(m.measures(), 0b111);
     assert_eq!(m.get(Setting::MeasureType), 3);
     press(&mut m, &[Up, Up, Up, Up]); // Amp, Period, Freq, then Clear all
-    assert_eq!(m.get(Setting::MeasureType), 16, "Up from Freq wraps to Clear all (the 17th entry)");
+    assert_eq!(m.get(Setting::MeasureType), 18, "Up from Freq wraps to Clear all (the 19th entry)");
     assert_eq!(press(&mut m, &[F3]), Event::Redraw);
     assert_eq!((m.measures(), m.get(Setting::MeasureOn), m.get(Setting::MeasureType)), (0, 1, 0));
     assert!(m.list_open(), "the popup stays open");
     // Down from the last type reaches Clear all too
-    press(&mut m, &[Down; 16]); // 16 x from Freq
-    assert_eq!(m.get(Setting::MeasureType), 16);
+    press(&mut m, &[Down; 18]); // 18 x from Freq
+    assert_eq!(m.get(Setting::MeasureType), 18);
 }
 
 /// Any key but the list's own closes the popup and acts; the menu time closes it with the menu.
