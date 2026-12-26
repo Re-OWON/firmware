@@ -801,6 +801,18 @@ mod tests {
     use crate::decode::menu::{DecodeItem, Protocol};
 
     /// Decode on 1-Wire or NEC ends Mode Serial and refuses it: they have no byte the serial trigger could match.
+    /// No options word a menu or a record sets is the "not stored" word: every u16 through
+    /// `unpack` and `set_decode` is stored (Parity index 3 reads as the last option, so `pack`
+    /// never gives 0xFFFF).
+    #[test]
+    fn every_options_word_set_by_the_menu_is_stored() {
+        let mut u = UserSettings::new();
+        for w in 0..=u16::MAX {
+            u.set_decode(DecodeOptions::unpack(w));
+            assert!(decode_of(&u.values).is_some(), "word {w:#06x}");
+        }
+    }
+
     #[test]
     fn decode_only_protocols_have_no_serial_trigger() {
         let kind = |u: &UserSettings| u.choices().trig_qual.kind;

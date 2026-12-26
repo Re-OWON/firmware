@@ -991,6 +991,8 @@ mod tests {
             }
         }
         assert!(n >= 5, "progress moved only {n} times");
+        // the step that ends the run does not count itself: 89 of 90 at Done (pinned, not judged)
+        assert_eq!(sc.progress(), (PROGRESS_TOTAL - 1, PROGRESS_TOTAL), "the progress at Done");
     }
 
     #[test]
