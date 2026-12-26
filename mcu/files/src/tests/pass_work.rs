@@ -9,6 +9,8 @@ extern crate std;
 use std::{format, println, string::String, vec, vec::Vec};
 
 const PAGE: usize = 256;
+/// The pass that opens a new file writes the FAT and a directory sector, each with its journal image.
+const LONGEST_ERASES: u32 = 4;
 
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
 struct Work {
@@ -156,7 +158,7 @@ fn row(what: &str, passes: &[Work]) -> String {
 }
 
 #[test]
-fn the_work_of_each_pass_of_a_save() {
+fn no_pass_of_a_save_erases_more_than_two_journaled_sectors() {
     for (drive, full) in [("empty", None), ("full", Some(230))] {
         let mut flash = used_drive(full);
         for (what, room, written) in [
@@ -168,6 +170,7 @@ fn the_work_of_each_pass_of_a_save() {
         ] {
             let passes = save(&mut flash, room, written);
             println!("{}", row(&format!("{drive}, {what}"), &passes));
+            assert!(passes.iter().all(|w| w.erases <= LONGEST_ERASES), "{drive}, {what}");
             if passes.len() < 6 {
                 println!("    {passes:?}");
             }
@@ -190,6 +193,7 @@ fn the_work_of_each_pass_of_a_save() {
                 }
             }
             println!("{}", row(&format!("{drive}, {what}"), &passes));
+            assert!(passes.iter().all(|w| w.erases <= LONGEST_ERASES), "{drive}, {what}");
         }
     }
 }
