@@ -168,7 +168,7 @@ impl Decoder {
             Protocol::Can => Decoder::Can(Can::new(o, sample_rate, th[0])?),
             Protocol::Lin => Decoder::Lin(Lin::new(o, sample_rate, th[0])?),
             Protocol::Dmx | Protocol::OneWire | Protocol::Nec | Protocol::Modbus => {
-                Decoder::new_s7(o, sample_rate, th[0])?
+                Decoder::new_cold(o, sample_rate, th[0])?
             }
         })
     }

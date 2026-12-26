@@ -1,6 +1,7 @@
 //! The segment state before the FPGA rows (fw `pass::screen::seg_sync`), beside `SegShown`, which
 //! it fills.
 use super::{Menu, MenuId, SegShown};
+use fpgamap::acquire::SegmentView;
 use scope_core::setup::SegLp;
 use scope_core::user::SEG_CHOICE_MAX;
 
@@ -56,17 +57,16 @@ pub fn seg_plan(
 }
 
 impl SegPlan {
-    /// The shown segment state with the FPGA rows `(finished, k, ts_clocks)` (zeros unless
-    /// `started`) of the idle STATUS
-    /// read `held`.
-    pub fn shown(self, held: bool, (finished, k, ts_clocks): (u8, u8, u64)) -> SegShown {
+    /// The shown segment state with the FPGA rows `rows` (zeros unless `started`) of the idle
+    /// STATUS read `held`.
+    pub fn shown(self, held: bool, rows: SegmentView) -> SegShown {
         SegShown {
             count: self.count,
             max: self.max,
             held: self.started && held,
-            finished,
-            k,
-            ts_clocks,
+            finished: rows.count,
+            k: rows.index,
+            ts_clocks: rows.time_clocks,
         }
     }
 }

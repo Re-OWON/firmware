@@ -4,6 +4,7 @@ extern crate std;
 use crate::menu::*;
 use crate::menu_harness::{Menu, bar_view};
 use crate::{Code, carbon, readouts};
+use fpgamap::acquire::SegmentView;
 
 /// (count, held, finished, k, ts) with the capacity 16
 fn sg(count: u8, held: bool, finished: u8, k: u8, ts_clocks: u64) -> SegShown {
@@ -242,8 +243,8 @@ fn seg_plan_counts_and_capacity() {
     // the shown state: held only for a started record, the FPGA rows as read
     let p = SegPlan { count: 4, started: true, max: 16 };
     assert_eq!(
-        p.shown(true, (4, 2, 99)),
+        p.shown(true, SegmentView { count: 4, index: 2, time_clocks: 99 }),
         SegShown { count: 4, max: 16, held: true, finished: 4, k: 2, ts_clocks: 99 }
     );
-    assert!(!SegPlan { started: false, ..p }.shown(true, (0, 0, 0)).held);
+    assert!(!SegPlan { started: false, ..p }.shown(true, SegmentView::default()).held);
 }

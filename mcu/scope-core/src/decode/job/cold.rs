@@ -7,7 +7,7 @@ impl Decoder {
     /// from `new` only while one of them is selected; `th` = the input lane's threshold.
     #[inline(never)]
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
-    pub(super) fn new_s7(
+    pub(super) fn new_cold(
         o: DecodeOptions,
         sample_rate: u32,
         th: Threshold,

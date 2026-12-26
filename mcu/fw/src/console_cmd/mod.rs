@@ -10,6 +10,8 @@ use console::{Action, Line, ScreenCmd};
 // handlers exist only in the on build; device, probe and flash drop their debug arms.
 #[cfg(feature = "debug-cmds")]
 mod bus_test;
+#[cfg(feature = "debug-cmds")]
+mod console_scpi;
 #[cfg_attr(
     not(feature = "debug-cmds"),
     expect(
@@ -61,8 +63,6 @@ mod reply_queue;
 #[cfg(test)]
 mod save_cut_tests;
 #[cfg(feature = "debug-cmds")]
-mod scpi;
-#[cfg(feature = "debug-cmds")]
 mod screen;
 #[cfg(feature = "debug-cmds")]
 mod selfcal;
@@ -73,13 +73,13 @@ mod setup_query;
 #[cfg(feature = "debug-cmds")]
 mod take_run;
 use reply_queue::queue_reply;
-use {device::console_device, flash::console_flash, probe::console_probe};
 #[cfg(feature = "debug-cmds")]
 use {
-    held::console_held, keys::console_keys, loop_stat::console_loop, pages::console_pages,
-    record::console_record, scpi::console_scpi, screen::console_screen, selfcal::console_selfcal,
+    console_scpi::console_scpi, held::console_held, keys::console_keys, loop_stat::console_loop,
+    pages::console_pages, record::console_record, screen::console_screen, selfcal::console_selfcal,
     take_run::console_take_run,
 };
+use {device::console_device, flash::console_flash, probe::console_probe};
 
 /// What a command leaves behind: its reply line (empty = no reply) and the work of later passes.
 #[cfg(feature = "debug-cmds")]
@@ -143,12 +143,12 @@ pub(crate) fn console_dispatch(
         w.usb.cdc_tx.clear();
         // its waiting query goes too, with the lines typed behind it (nothing is read from the port
         // during the wait); `pass_usb_service` and `pass_usb_resume` end the wait itself
-        if w.usb.scpi.owner() == Some(::scpi::Transport::Cdc) {
-            w.usb.scpi.device_clear(::scpi::Transport::Cdc);
+        if w.usb.scpi.owner() == Some(scpi::Transport::Cdc) {
+            w.usb.scpi.device_clear(scpi::Transport::Cdc);
             w.usb.cdc_pos = w.usb.cdc_len;
         }
     }
-    while w.usb.cdc_pos < w.usb.cdc_len && w.usb.scpi.owner() != Some(::scpi::Transport::Cdc) {
+    while w.usb.cdc_pos < w.usb.cdc_len && w.usb.scpi.owner() != Some(scpi::Transport::Cdc) {
         // one match over the command domain: one handler per domain, nothing passes on to a later handler
         let byte = w.usb.buffer[w.usb.cdc_pos];
         w.usb.cdc_pos += 1;

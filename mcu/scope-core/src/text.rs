@@ -26,6 +26,17 @@ impl<const N: usize> Text<N> {
     }
 }
 
+/// The result of a write into a `Text`: `Err` = the piece did not fit and was dropped whole.
+pub trait CutText {
+    /// Ignores a cut text by design: the line shows what fitted (a readout cannot report it).
+    fn ignore_cut(self);
+}
+
+impl CutText for core::fmt::Result {
+    #[inline(always)]
+    fn ignore_cut(self) {}
+}
+
 impl<const N: usize> Default for Text<N> {
     fn default() -> Self {
         Self::new()

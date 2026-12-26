@@ -16,8 +16,9 @@
 use crate::band_work::BandWork;
 use crate::cursor::{COL_MAX, COL_MIN};
 use crate::draw::{Area, CELL_H, hline, outline, rect, text, text_width};
-use crate::text::{Text24, Text32};
+use crate::text::{CutText, Text24, Text32};
 use crate::{Code, Frame, carbon};
+use core::fmt::Write;
 use scope_core::decode::job::Page;
 use scope_core::decode::list::{Fault, MAX_ENTRIES};
 use scope_core::decode::table::Cursor;
@@ -66,13 +67,13 @@ pub(crate) fn position_text(sel: u16, total: u16) -> Text32 {
     let listed = total.min(decode::table::PAGES * MAX_ENTRIES as u16);
     let mut t = Text32::new();
     let sel = if total == 0 { 0 } else { u64::from(sel) + 1 };
-    let _ = crate::text::write_dec(&mut t, sel, 0);
-    let _ = core::fmt::Write::write_char(&mut t, '/');
-    let _ = crate::text::write_dec(&mut t, u64::from(total), 0);
-    let _ = core::fmt::Write::write_str(&mut t, "  Page ");
-    let _ = crate::text::write_dec(&mut t, sel.saturating_sub(1) / ROWS as u64 + 1, 0);
-    let _ = core::fmt::Write::write_char(&mut t, '/');
-    let _ = crate::text::write_dec(&mut t, u64::from(listed.div_ceil(ROWS as u16).max(1)), 0);
+    crate::text::write_dec(&mut t, sel, 0).ignore_cut();
+    t.write_char('/').ignore_cut();
+    crate::text::write_dec(&mut t, u64::from(total), 0).ignore_cut();
+    t.write_str("  Page ").ignore_cut();
+    crate::text::write_dec(&mut t, sel.saturating_sub(1) / ROWS as u64 + 1, 0).ignore_cut();
+    t.write_char('/').ignore_cut();
+    crate::text::write_dec(&mut t, u64::from(listed.div_ceil(ROWS as u16).max(1)), 0).ignore_cut();
     t
 }
 
@@ -169,15 +170,15 @@ pub fn draw(f: &mut Frame, v: &ListView<'_>, work: impl BandWork) {
             (false, false) => Code::WHITE,
         };
         let mut t = Text24::new();
-        let _ = work.format(|| crate::text::write_dec(&mut t, u64::from(n) + 1, 0));
+        work.format(|| crate::text::write_dec(&mut t, u64::from(n) + 1, 0)).ignore_cut();
         text(f, t.as_str(), X_NUM, y + BASE, ink);
         let mut t = Text24::new();
         let ps = decode::table::time_ps(p.offset + e.start, v.trig_sample, v.rate_milli_sps);
-        let _ = work.format(|| crate::text::eng(&mut t, ps, -12, "s"));
+        work.format(|| crate::text::eng(&mut t, ps, -12, "s")).ignore_cut();
         text(f, t.as_str(), X_TIME, y + BASE, ink);
         text(f, e.kind.name(), X_TYPE, y + BASE, ink);
         let mut t = Text24::new();
-        let _ = work.format(|| decode::text::entry_text(&mut t, e, fmt));
+        work.format(|| decode::text::entry_text(&mut t, e, fmt)).ignore_cut();
         text(f, fit(t.as_str(), X_ERR - 4 - X_DATA), X_DATA, y + BASE, ink);
         text(f, e.fault.name(), X_ERR, y + BASE, ink);
     }
