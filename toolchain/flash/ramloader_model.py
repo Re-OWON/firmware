@@ -3,15 +3,19 @@
 mcu/ramloader/README.md, and a serial port (EmuPort) with a virtual clock and injectable faults. Host only; no port, no scope.
 Every behaviour cites its place in the README ("Sequence numbers", "Commands", "Write engine", "Error reply") or in
 mcu/ramloader/src/protocol/link.rs (Session::answer). What the README leaves open is marked ASSUMPTION.
-Reads: nothing. Writes: nothing. A library; run directly it refuses any argument."""
+Reads: stdin in `serve` mode (see Server). Writes: stdout in `serve` mode. A library; run as `ramloader_model.py serve` it is the model for
+the tests of the web page (ramloader.html); any other argument is refused."""
+import json
+import os
 import random
 import struct
 import sys
 import zlib
 from collections import Counter
 
-import ramloader_wire as W
-from ramloader_wire import AREAS, KINDS
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import ramloader_wire as W  # noqa: E402
+from ramloader_wire import AREAS, KINDS  # noqa: E402
 
 REASON = {name: code for code, name in W.REASONS.items()}
 NO_DETAIL = 0
@@ -402,5 +406,148 @@ class EmuPort:
         self.reopened += 1
 
 
+class Server:
+    """`serve` mode: one JSON object per line in, one per line out, for a host program that runs the page's script against this model
+    (stdin/stdout, the clock is the virtual one of EmuPort). A request is {"op": NAME, ...}; the reply is {"ok": true, ...} or
+    {"error": TEXT}. Frames are hex text. Faults are chosen by name (op "fault"), never by code. Ops: new, new_port, unit, model,
+    fault, send, advance, reopen, query."""
+
+    SIZES = {"small": Unit.small, "real": Unit.real}
+    MODEL_SWITCHES = ("commit_fault", "hang_after_commit")
+    UNIT_SETTINGS = ("battery_mv", "chip_id")
+
+    def __init__(self):
+        self.unit = self.port = self.faults = None
+        self.rules = {}
+
+    def handle(self, request):
+        method = getattr(self, "op_" + str(request.get("op")), None)
+        if method is None:
+            return {"error": "unknown op %r" % request.get("op")}
+        return method(request)
+
+    def op_new(self, request):
+        """A new unit (name "small" or "real", or {"drive_bytes", "slots": [a, gap, b], "seed"}) with a new port on a new model."""
+        size = request.get("unit", "small")
+        self.unit = self.SIZES[size]() if isinstance(size, str) else Unit(size["drive_bytes"], tuple(size["slots"]), size.get("seed", 1))
+        return self.install(EmuPort(self.unit, Faults()))
+
+    def op_new_port(self, request):
+        """The same unit and model behind a new port: the next run of a tool, which finds the unit as the last one left it."""
+        port = EmuPort(self.unit)
+        port.model = self.port.model
+        return self.install(port)
+
+    def install(self, port):
+        self.port, self.faults, self.rules = port, port.faults, {"request": {"lost": set(), "damaged": set()},
+                                                                 "reply": {"lost": set(), "damaged": set()}}
+        self.faults.request = lambda i, frame: self.damage("request", i, frame, 9)
+        self.faults.reply = lambda i, frame: self.damage("reply", i, frame, -1)
+        return {"ok": True}
+
+    def damage(self, side, index, frame, byte):
+        rule = self.rules[side]
+        if index in rule["lost"] or "all" in rule["lost"]:
+            return None
+        return flip_bit(frame, byte) if index in rule["damaged"] else frame
+
+    def op_unit(self, request):
+        for name, value in request.get("set", {}).items():
+            if name not in self.UNIT_SETTINGS:
+                return {"error": "unit has no setting %r" % name}
+            setattr(self.unit, name, value)
+        for poke in request.get("poke", []):
+            self.unit.memory[poke["memory"]][poke["offset"]] ^= poke["xor"]
+        return {"ok": True}
+
+    def op_model(self, request):
+        for name, value in request.get("set", {}).items():
+            if name == "slow":
+                self.port.model.slow = dict(value)
+            elif name in self.MODEL_SWITCHES:
+                setattr(self.port.model, name, bool(value))
+            else:
+                return {"error": "model has no switch %r" % name}
+        return {"ok": True}
+
+    def op_fault(self, request):
+        name, model = request["name"], self.port.model
+        if name in ("request_lost", "request_damaged", "reply_lost", "reply_damaged"):
+            side, kind = name.split("_")
+            self.rules[side][kind] |= set(request["at"]) if request["at"] != "all" else {"all"}
+        elif name == "cut_at":
+            self.faults.cut_at = request["value"]
+        elif name == "reopen_fails":
+            self.faults.reopen_fails = bool(request["value"])
+        elif name == "read_glitch":
+            model.read_glitch[(request["area"], request["offset"])] = request["mask"]
+        elif name == "stream_glitch":
+            model.stream_glitch[(request["command"], request["offset"])] = request["mask"]
+        elif name == "cut_in_write":
+            model.on_piece = self.cut_once(request["offset"])
+        elif name == "battery_drop_in_write":
+            model.on_piece = self.battery_drop(request["offset"], request["mv"])
+        elif name == "no_hook":
+            model.on_piece = None
+        else:
+            return {"error": "unknown fault %r" % name}
+        return {"ok": True}
+
+    def cut_once(self, offset):
+        done = []
+
+        def cut(command, at):
+            if command == "WRITE" and at >= offset and not done:
+                done.append(at)
+                self.faults.cut_at = self.port.sent
+        return cut
+
+    def battery_drop(self, offset, mv):
+        def drop(command, at):
+            if command == "WRITE" and at >= offset:
+                self.unit.battery_mv = mv
+        return drop
+
+    def op_send(self, request):
+        self.port.send(bytes.fromhex(request["data"]))
+        return {"ok": True}
+
+    def op_advance(self, request):
+        data = self.port.receive(request["s"])
+        return {"ok": True, "data": data.hex(), "t": self.port.t, "down": self.port.down}
+
+    def op_reopen(self, request):
+        try:
+            self.port.reopen()
+        except OSError as err:
+            return {"error": str(err)}
+        return {"ok": True, "t": self.port.t}
+
+    def op_query(self, request):
+        port, model = self.port, self.port.model
+        answers = {"executed": lambda: dict(model.executed), "programmed": lambda: [list(x) for x in model.programmed],
+                   "erased": lambda: [list(x) for x in model.erased], "unfinished": lambda: sorted(model.unfinished),
+                   "reopened": lambda: port.reopened, "gone": lambda: model.gone, "proven": lambda: model.proven,
+                   "sent": lambda: port.sent, "now": lambda: port.t, "battery_mv": lambda: self.unit.battery_mv,
+                   "bytes": lambda: self.unit.bytes_of(request["area"], request["offset"], request["length"]).hex()}
+        if request["what"] not in answers:
+            return {"error": "unknown query %r" % request["what"]}
+        return {"ok": True, "value": answers[request["what"]]()}
+
+
+def serve(lines, out):
+    """Answer every line of `lines` with one line on `out` until the lines end."""
+    server = Server()
+    for line in lines:
+        try:
+            reply = server.handle(json.loads(line))
+        except (KeyError, ValueError, TypeError, AttributeError) as err:
+            reply = {"error": "%s: %s" % (type(err).__name__, err)}
+        out.write(json.dumps(reply) + "\n")
+        out.flush()
+
+
 if __name__ == "__main__":
-    sys.exit("ramloader_model.py is a library: run ramloader.py --emu")
+    if sys.argv[1:] != ["serve"]:
+        sys.exit("ramloader_model.py is a library: run ramloader.py --emu; `ramloader_model.py serve` is the model for the page tests")
+    serve(sys.stdin, sys.stdout)
