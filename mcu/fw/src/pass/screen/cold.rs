@@ -4,7 +4,6 @@ use super::*;
 
 /// `page` on the whole glass now, for work that holds the main loop. The caller requests the live
 /// screen after it.
-#[inline(never)]
 pub(crate) fn show_busy_page(
     sweep: &mut Sweep,
     frame: &mut ui::Frame,

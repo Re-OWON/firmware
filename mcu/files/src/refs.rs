@@ -268,7 +268,6 @@ impl RefIo {
     /// Reference > Display = the mask bit of Reference > Target: after a Target change, after every menu value replace
     /// (recall, Default, Factory, SCPI) and at boot; a "No waveform saved" line of another slot ends here.
     /// Returns the Display write (the caller applies it: `App::apply_ref_menu`).
-    #[inline(never)]
     pub fn sync_menu(&mut self, u: &UserSettings) -> RefMenuWrite {
         self.shown.sync_menu(u)
     }
@@ -329,7 +328,6 @@ impl RefIo {
     /// Display On of `slot` (also the end of a Save): load the slot from NREF.BIN into the lent block, upload
     /// its words from there (refwave::upload) and set its mask bit; nothing found -> the bit stays 0 and the info
     /// line says why.
-    #[inline(never)]
     fn show_slot(&mut self, slot: usize, drive: &mut impl Lend, fpga: &mut impl Bus) {
         if let Err(why) = self.load_shown(slot, drive, fpga) {
             self.not_loaded(slot, why, fpga);
@@ -338,7 +336,6 @@ impl RefIo {
 
     /// Slot `slot` from NREF.BIN to the FPGA REF layer and shown; Err = why it was not, nothing
     /// changed.
-    #[inline(never)]
     fn load_shown(
         &mut self,
         slot: usize,

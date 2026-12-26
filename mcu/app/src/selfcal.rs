@@ -284,7 +284,6 @@ impl App {
 
     /// The ms to wait for `n` measure updates of a setup, 2 periods each: the updates of an
     /// edge-less input come every AUTO_TIMEOUT_MS, of a slow timebase every record.
-    #[inline(never)]
     fn update_wait_ms(s: &scope_core::setup::Setup, n: u32) -> u32 {
         let period = s.acq().record_ms().max(AUTO_TIMEOUT_MS) + SETTLE_UPDATE_MS;
         (period * 2 * u64::from(n)).min(u64::from(u32::MAX)) as u32
@@ -470,7 +469,6 @@ impl App {
     #[cfg(feature = "debug-cmds")]
     /// The words of the records due now in force and the acquisition started; updates count after `wait` ms. false = it
     /// did not start.
-    #[inline(never)]
     fn gain_apply<P: Ports>(&mut self, ports: &mut P, ms: u32, wait: u32) -> bool {
         let SelfCalState::Gain(g) = &mut self.selfcal else {
             return false;

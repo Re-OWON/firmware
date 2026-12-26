@@ -179,7 +179,6 @@ impl<'a> FramePump<'a> {
         FramePump { usb, stalled: 0 }
     }
 
-    #[inline(never)]
     pub(crate) fn put(&mut self, mut bytes: &[u8]) -> bool {
         let per_ms = clock::CYCLES_PER_MS;
         let mut since: Option<u32> = None;
@@ -304,7 +303,6 @@ impl Waiter for HeldUsb<'_> {
 
 impl HeldUsb<'_> {
     /// Watchdog kick, one poll of all classes, one step of the drive command.
-    #[inline(never)]
     pub(crate) fn serve(&mut self) {
         let mut kick = self.time.kick();
         kick();

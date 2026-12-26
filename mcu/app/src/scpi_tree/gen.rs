@@ -205,7 +205,6 @@ pub struct ModValue {
     query: fn(&GenSettings, &mut Response) -> fmt::Result,
 }
 
-#[inline(never)]
 pub(super) fn modulation_value_set(
     value: &ModValue,
     i: &mut Remote,

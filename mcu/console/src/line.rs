@@ -124,7 +124,6 @@ pub enum Reply<'a> {
 }
 
 impl ReplyText for Reply<'_> {
-    #[inline(never)]
     fn write(self, out: &mut Line) {
         let _ = match self {
             Reply::Text(text) => out.put(text),

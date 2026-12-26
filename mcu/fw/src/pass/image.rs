@@ -25,7 +25,6 @@ pub(crate) fn restore_normal(bus: &mut impl fpgamap::Bus, dma: &mut crate::dma::
 /// BUNDLE (re)read the image just loaded (boot, RELOAD) with the one reader, `fpgamap::image::Loaded::read`
 /// (0x49, id, map_rev, build, and the image kind only on this fw's image), kept in `UiState::image` for the panel. The same read opens or closes the write gate of the bus (`fpgamap::image::Gated::load`).
 // Use: boot / RELOAD.
-#[inline(never)]
 pub(crate) fn load_image(
     image: &mut fpgamap::image::Loaded,
     redraw: &mut ui::sweep::Redraw,
@@ -48,7 +47,6 @@ pub(crate) fn pass_overlay(
 
 /// The panel of `pass_overlay` as the `SETUP2?` code: 0 none, 1 About, 2 image mismatch.
 // Use: console.
-#[inline(never)]
 pub(crate) fn overlay_code(about: &About, image: &fpgamap::image::Loaded) -> u8 {
     ui::screen::overlay_choice(about.open, || image_note(image)).code()
 }

@@ -117,7 +117,6 @@ fn arb_start(
 }
 
 /// A fixed-row export (decode / Bode / FFT CSV) request or pass that ended: the SAVE line, the note, a redraw.
-#[inline(never)]
 pub(crate) fn export_end(
     o: Option<files::Outcome>,
     ui: &mut UiState,

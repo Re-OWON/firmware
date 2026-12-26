@@ -142,7 +142,6 @@ pub(super) fn render_step(
 /// A built-in table's render could not finish (`arb_finish` refused for `why`): the output goes
 /// off in the engine and on the screen, the GEN screen shows the note of a failed generator write
 /// (`App::gen_render_failed`).
-#[inline(never)]
 pub(super) fn render_failed(
     acq: &mut AcqState,
     fpga: &mut impl fpgamap::Bus,
@@ -286,7 +285,6 @@ impl RevertWrite {
 /// selection came with, the output on or off, the modulation): a built-in shape and the output
 /// state come back through `set_gen`, a file slot through a new request marked stale
 /// (`Link::replayed`: its own failure replays built-in 0 too).
-#[inline(never)]
 pub(super) fn arb_revert(
     acq: &mut AcqState,
     fpga: &mut impl fpgamap::Bus,

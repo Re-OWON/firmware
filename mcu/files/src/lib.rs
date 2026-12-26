@@ -263,7 +263,6 @@ pub enum Pass {
 /// Power gone at once (battery pulled): nothing of this runs. The file then has its full length, with old drive contents
 /// after the part written so far (a screenshot: no BMP header until its last block; a log: after
 /// its last flushed row).
-#[inline(never)]
 pub(crate) fn remove_unfinished<D: Lend>(drive: &mut D, file: &Partial) {
     let _ = drive.lend(|d, sector: &mut Sector| file.remove(d, sector)); // an error: FAT consistent (lost clusters at worst)
 }

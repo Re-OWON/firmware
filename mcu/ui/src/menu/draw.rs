@@ -319,7 +319,6 @@ pub(crate) const PANEL_TEXT_X: i32 = PANEL_AREA.x0 + 8;
 
 /// PANEL fill, white frame, the title (shared with the About panel).
 // Use: a prompt is up / the page is open.
-#[inline(never)]
 pub(crate) fn panel_frame(f: &mut Frame, title: &str) {
     let p = PANEL_AREA;
     rect(f, p, carbon::SURFACE);

@@ -146,7 +146,6 @@ pub(crate) use app::controls::focus;
 
 /// The console's FFT view (FFT 0|1, FFT view), applied as a menu change (`App::console_fft_view`; a
 /// running self-cal ends first, as SHADOW DEPTH); a restart ends a running autoset.
-#[inline(never)]
 pub(crate) fn fft_view_apply(
     hw: &mut Hw,
     ui: &mut UiState,

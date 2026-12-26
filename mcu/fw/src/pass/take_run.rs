@@ -252,7 +252,6 @@ fn pass_loop_tick(p: &mut TakeRunPass<'_>, stepped: bool) {
 /// restart. held = RUN/STOP stopped or a finished Single (RecordView::held counts the Single). On
 /// None the entry preempts
 /// the take run (`scan_preempt`).
-#[inline(never)]
 pub(crate) fn scan_gate_now(
     entry: app::scangate::ScanEntry,
     acq: &AcqState,

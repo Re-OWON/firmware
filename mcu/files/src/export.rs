@@ -74,7 +74,6 @@ fn start(save: &mut FileSave, ms: u32, refuse: Option<FileResult>) -> Option<Out
 
 /// A kind's pass after its early-end check: `end` = Some(note) ends the save now (a changed source or the deadline), else
 /// one skeleton step (one cluster). Some = the export ended.
-#[inline(never)]
 pub(crate) fn step<D: Lend>(
     save: &mut FileSave,
     drive: &mut D,

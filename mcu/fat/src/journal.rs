@@ -86,7 +86,6 @@ fn record_crc(crc: u32, target: u32, slot: u32, image: &Sector) -> u32 {
 
 /// The sector that starts with `head` is not one that `write_target` left between its strike and its last byte. Also the
 /// rule of `TableGuard` for what a PC may write, so it must hold for every sector a PC writes in normal use.
-#[inline(never)]
 pub(crate) fn whole(is_fat: bool, head: &[u8; 32]) -> bool {
     if is_fat {
         // Entry 0: the media byte of a floppy or a disk. Entry 1: all ones, but for the top two bits: some systems clear

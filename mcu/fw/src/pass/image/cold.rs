@@ -54,7 +54,6 @@ pub(crate) fn after_reload(
 /// (offset 0, or slot B), then `after_reload`. The caller asked `scan_gate_now` first and marks
 /// the pass exempt. At most
 /// fpgamap::image::RETURN_MS, with a watchdog kick every millisecond.
-#[inline(never)]
 pub(crate) fn reload_image(
     hw: &mut Hw,
     acq: &mut AcqState,
