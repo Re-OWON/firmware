@@ -1,7 +1,7 @@
 """Stimulus-truth rows (light): judges the v3 replay pickles (fpga/build/v3stim/v3/<name>.pkl, run.sh) against the cosim ADC ramp itself
 (cosim_top.v: value = (rca >> sh)[7:0], rca +1 per core clock), not against a stock or v2 stream. Rows:
   MONO   every lane follows the rising ramp: pair maxima and pair minima never fall except at a ramp wrap
-         (a drop > half the lane's code span); a sample = signed 8-bit code after the front-end gain.
+         (a drop > half the lane's code span), and no rise > half the span; a sample = signed 8-bit code.
          A lane = the samples of one channel in time order (replay.py split_words): DUAL and PEAK two lanes with one
          sample per FIFO word each, SINGLE one lane with two samples per word (docs/47 section 7.3).
   WORDS  every list with takes: per take 2 lanes of n samples (DUAL, PEAK) or 1 lane of 2 n (SINGLE), n = the words the
@@ -10,7 +10,8 @@
          the raw PASS take 1 of centre_peak_zip: every element of both lanes = (min, max) of the ramp over its interval
          (docs/47 section 2: minimum first) at one phase (take_phases), so a record without peak detection fails.
   SCALE  the horizontal scale is the time base only: mean code step per sample (wrap steps excluded, so the lane gain
-         cancels) of peak / deep / hpos = boot (same tb) within 3 % (PEAK pair = one interval's max and min).
+         cancels) of peak / deep / hpos = boot (same tb) within 3 % (PEAK pair = one interval's max and min);
+         zip (other tb, steps of 46 codes: the mean step is biased) = both takes fit the ramp model (take_phases).
   RATE   record (raw record window, no take compression): samples per ramp code = 2^sh / (SAMPLE_RELOAD + 1) within 1 %
          (an output code held k ramp codes by the gain < 1 counts as k = round(run / median run); first/last run excluded).
   DEEP   deep32 / deep64 (tests.rs; not MONO / RATE / TRIG lists): the deep ring (ring_log2 0, docs/47 section 2) in DUAL,
@@ -32,7 +33,7 @@
          tells the pair order; the pair-order check is the LANESEQ row (sh 0, every sample against the a, b model), the
          trigger-lane placement the LANE row's.
   TRIG   triggered, not free-running: take 0 = take 1 within 1 code + one sample's mean step (sampling phase) on the 9 pairs around the record centre (the takes
-         start at different ramp phases, so equality needs the level trigger); single_fast (ramp sh 3, list header
+         start at different ramp phases, so equality needs the level trigger; take 1 = a new record, takes_differ); single_fast (ramp sh 3, list header
          '# ramp sh 3') also needs a moving ramp there (centre pair span > 0). Lists with a '# ramp bofs' header: n/a (INFO).
   ROLL   roll (tests.rs; not a MONO / TRIG list: the window part before the record's oldest element is stale):
          every take is a LIVE snapshot of the endless record (docs/47 sections 3, 7.1): READY < 1 ms (it waits for no
@@ -144,7 +145,7 @@ sys.path.insert(1, os.path.dirname(os.path.abspath(__file__)))
 from signs import s8, s16                                       # noqa: E402  (fpga/verify/signs.py)
 from truth_fit import ramp_phases, take_unit, zip_wraps            # noqa: E402
 from truth_text import (lane_unit, list_regs, merge_phase, rewindow_offset,   # noqa: E402
-                        seg_headers, seg_reads, seg_wrap_pos, span)
+                        scale_verdict, seg_headers, seg_reads, seg_wrap_pos, span, takes_differ)
 
 ROWS = []
 
@@ -169,8 +170,8 @@ def words_judge(take):
 
 
 def falls(seq, half):
-    """Drops of a ramp-following sequence that are not wraps (drop <= half the span)."""
-    return sum(1 for a, b in zip(seq, seq[1:]) if 0 < a - b <= half)
+    """Faults of a ramp lane: drops that are no wrap (<= half the span), rises > half (a ramp wraps only down)."""
+    return sum(1 for a, b in zip(seq, seq[1:]) if 0 < a - b <= half or b - a > half)
 
 
 def mean_step(v):
@@ -307,18 +308,17 @@ def judge(dd):
                   and not wrap_at(y, i)] for x, y in zip(lv[0], lv[1])]
         diffs = [max((abs(a - b) for a, b in c), default=9999) if len(c) >= 8 else 9999 for c in cmp_w]
         moving = [abs(v[cen] - v[cen + 1]) for v in lv[0][:1]]
-        need_move = name == "single_fast"
+        need_move, new = name == "single_fast", takes_differ(d, ring_elements, samples_per_clock)
         tol = 1 + int(max(mean_step(v[0::2]) for v in lv[0]))   # + one element of trigger-to-sample phase
-        ok = max(diffs) <= tol and (not need_move or moving[0] > 0)
-        row("TRIG", name, ok, "take0-take1 max |diff| per lane %s (tol %d) around sample %d%s"
-            % (diffs, tol, cen, " centre pair span %d" % moving[0] if need_move else ""))
+        ok = max(diffs) <= tol and (not need_move or moving[0] > 0) and new
+        row("TRIG", name, ok, "take0-take1 max |diff| per lane %s (tol %d) around sample %d%s%s"
+            % (diffs, tol, cen, " centre pair span %d" % moving[0] if need_move else "",
+               "" if new else "; take 1 = the record of take 0"))
     if "boot" in load:
         ref = [mean_step(v) for v in lanes(load["boot"]["takes"][0])]
-        for name in ("peak", "deep", "hpos"):
+        for name in ("peak", "deep", "hpos", "zip"):
             if name in load:
-                r = [mean_step(v) / b for v, b in zip(lanes(load[name]["takes"][0]), ref)]
-                row("SCALE", name, len(r) == 2 and all(abs(x - 1) <= 0.03 for x in r),
-                    "step/sample vs boot, per lane (want 2) = %s" % ", ".join("%.3f" % x for x in r))
+                row("SCALE", name, *scale_verdict(name, load[name], ref, mean_step, take_phases))
     for sname in ("record_single", "record_single_full"):   # SINGLE: one lane = CH1 merged a, b, a, b (b = ramp + bofs)
         if sname in load:
             ok, det = merge_judge(load[sname])

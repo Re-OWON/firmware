@@ -1,5 +1,7 @@
 """list text and take helpers of truth.py: the register writes and `# seg` headers of a list, the ramp span, the
-MERGE pair phase and the lane unit, none of which judges a row by itself."""
+MERGE pair phase and the lane unit, none of which judges a row by itself; scale_verdict (SCALE) and takes_differ (TRIG)
+are the two verdict helpers split out of truth.py (file size gate)."""
+from fractions import Fraction
 import statistics
 
 
@@ -74,3 +76,31 @@ def rewindow_offset(text):
         elif p[:2] == ["W", "5b"]:
             at = now
     return at
+
+
+def scale_verdict(name, d, ref, mean_step, take_phases):
+    """SCALE of one list (ok, detail): the mean step per sample of both lanes of take 0 / the `ref` steps (boot,
+    same time base) within 3 %; list `zip` (another time base, 10000 clocks a sample: steps of 46 codes, the
+    clamp and the wrap bias the mean step by +6 %): every take fits the ramp model of its own list rows
+    (take_phases: exact, a take at another rate fits no phase)"""
+    if name == "zip":
+        fits = [take_phases(d, k) for k in range(len(d["takes"]))]
+        det = "; ".join(f[0] or f[1] for f in fits)
+        return all(f[0] is None and f[2] for f in fits), "ramp model of the list rows: " + det
+    r = [mean_step(v) / b for v, b in zip(d["takes"][0]["lanes"], ref)]
+    det = "step/sample vs boot, per lane (want 2) = %s" % ", ".join("%.3f" % x for x in r)
+    return len(r) == 2 and all(abs(x - 1) <= 0.03 for x in r), det
+
+
+def takes_differ(d, ring_of, rate_of):
+    """TRIG: take 1 is a new record, not take 0 again: its (take_start, take_ref) or a lane differs. Exempt by
+    the stimulus: the ramp period (256 << sh clocks) writes a whole number of rings (list `single`: 524288
+    elements, ring 16384), so every take starts at the same ring position.
+    ring_of(ring_log2, fmt) / rate_of(list rows) = truth.ring_elements / truth.samples_per_clock"""
+    w = list_regs(d["list"])
+    t0, t1 = d["takes"][:2]
+    per_clock = Fraction(rate_of(w)).limit_denominator(1 << 20) / (2 if t0["fmt"] == "SINGLE" else 1)
+    if (256 << d["stim"]["sh"]) * per_clock % ring_of(w.get(0x1B, 0), t0["fmt"]) == 0:
+        return True
+    same = (t0["take_start"], t0["take_ref"]) == (t1["take_start"], t1["take_ref"])
+    return not (same and t0["lanes"] == t1["lanes"])
