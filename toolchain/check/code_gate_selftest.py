@@ -10,8 +10,24 @@ import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SMALL_RS = 'mcu/dmm/src/lib.rs'
-# the copy has no manual of its own: the one of the authors' tree
-MANUAL = os.path.join(HERE, '..', '..', '..', 'work', 'manual', 'v3-additions.md')
+CRASHED = 70   # exit code the harness gives a gate run whose stderr has a Python traceback (it also exits 1)
+
+
+def git_common():
+    """The shared .git folder of the checkout this script is in (the main checkout's, from a worktree), absolute."""
+    common = subprocess.run(['git', '-C', HERE, 'rev-parse', '--git-common-dir'], capture_output=True, text=True).stdout.strip()
+    return os.path.abspath(os.path.join(HERE, common))
+
+
+def manual_path():
+    """The manual the copy is judged against (it has none of its own): work/manual of this tree, else (a worktree: work/ is
+    gitignored) of the main checkout beside the shared .git folder, else the first path (the gate then says it is missing)."""
+    mine = os.path.join(HERE, '..', '..', '..', 'work', 'manual', 'v3-additions.md')
+    shared = os.path.join(git_common(), '..', 'work', 'manual', 'v3-additions.md')
+    return next((p for p in (mine, shared) if os.path.exists(p)), mine)
+
+
+MANUAL = manual_path()
 # the cases left out in the published tree (they need a file of the authors' tree), one line each
 NOT_RUN = []
 CODING_FIXTURE = 'Fixture of the page: `mcu/dmm/src/lib.rs`, `toolchain/check/code_gate.sh`.\n'
@@ -108,7 +124,10 @@ def run(tree, *args, base='HEAD~1'):
     env.pop('GATE_BASE', None)
     if base is not None:
         env['GATE_BASE'] = base
-    return subprocess.run(['python3', '-I', os.path.join(HERE, 'code_gate.py'), *args], capture_output=True, text=True, env=env)
+    got = subprocess.run(['python3', '-I', os.path.join(HERE, 'code_gate.py'), *args], capture_output=True, text=True, env=env)
+    if 'Traceback (most recent call last)' in got.stderr:
+        got.returncode = CRASHED                         # a check that raises is no named FAIL
+    return got
 
 
 def merged_branch(repo, name, rel, text):
@@ -243,8 +262,7 @@ def release_elf():
     """(the release ELF of this tree, else of the main checkout (read only); the memory.x of the tree it was built from); None when
     there is no ELF. The cold globs of that memory.x are the ones the ELF is placed by."""
     sub = 'mcu/target/thumbv7em-none-eabihf/release/hds307s-fw'
-    common = subprocess.run(['git', '-C', HERE, 'rev-parse', '--git-common-dir'], capture_output=True, text=True).stdout.strip()
-    for base in (os.path.join(HERE, '..', '..'), os.path.join(os.path.abspath(os.path.join(HERE, common)), '..', 'hds307s')):
+    for base in (os.path.join(HERE, '..', '..'), os.path.join(git_common(), '..', 'hds307s')):
         if os.path.exists(os.path.join(base, sub)):
             return os.path.normpath(os.path.join(base, sub)), os.path.normpath(os.path.join(base, 'mcu/fw/memory.x'))
     return None
@@ -369,7 +387,17 @@ def pattern_trees(tree):
               {'mcu/dmm/Cargo.toml': read('mcu/dmm/Cargo.toml') + '\n[dependencies.fpga-model]\npath = "../fpga-model"\n'}),
              ('sizes', 'second fn of a listed name over the limit',
               {listed: read(listed) + '\nfn update_package_mutated_and_random() {\n' + '    let _ = 0;\n' * 103 + '}\n'}),
-             ('sizes', 'a .py that does not parse', {'toolchain/check/gate_probe.py': 'def (:\n'})]
+             ('sizes', 'a .py that does not parse', {'toolchain/check/gate_probe.py': 'def (:\n'}),
+             ('paths', 'include!(concat!(env!("CARGO_MANIFEST_DIR"), ..)) leaves the crate',
+              {SMALL_RS: read(SMALL_RS) + 'include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../drivers/src/clock.rs"));\n'}),
+             ('arch', 'cortex-m in the manifest of mcu/dmm', {'mcu/dmm/Cargo.toml': read('mcu/dmm/Cargo.toml') + '\ncortex-m = "0.7"\n'}),
+             ('arch', 'span-port-model enabled in the [dependencies] of mcu/dmm',
+              {'mcu/dmm/Cargo.toml': read('mcu/dmm/Cargo.toml') + '\n[dependencies]\nfpgamap = { path = "../fpgamap", features = ["span-port-model"] }\n'}),
+             ('arch', 'default = ["span-port-model"] in mcu/fpgamap',
+              {'mcu/fpgamap/Cargo.toml': read('mcu/fpgamap/Cargo.toml') + '\n[features]\ndefault = ["span-port-model"]\n'}),
+             ('inputs', 'a build script in mcu/fat', {'mcu/fat/build.rs': 'fn main() {}\n'}),
+             ('sizes', 'an 850-line file in a folder named build', {'mcu/dmm/src/build/mod.rs': 'const GATE_PROBE: u8 = 0;\n' * 850}),
+             ('style', 'a block comment with a vendor word', {SMALL_RS: read(SMALL_RS) + '/* stock V8.8 */\n'})]
     return [(f'{check}: {what}', wrong_tree(tree, check, edits) == 1) for check, what, edits in wrong]
 
 
@@ -382,11 +410,15 @@ def missing_trees(tree):
     return out
 
 
-def input_trees(tree):
+INPUT_PROBES = ('mcu/drivers/src/msc/mount.rs', 'mcu/fat/src/write.rs', 'mcu/usbmsc/src/transport/bbb.rs')
+
+
+def input_trees(tree, probes=INPUT_PROBES):
     """inputs: an included binary in a subfolder of drivers/src, and in a crate the bootloader links."""
     out = []
-    for rel in ('mcu/drivers/src/msc/mount.rs', 'mcu/fat/src/write.rs', 'mcu/usbmsc/src/transport/bbb.rs'):
+    for rel in probes:
         if not os.path.exists(os.path.join(tree, rel)):
+            out.append((f'inputs: probe file {rel} exists', False))     # moved or renamed: the probe must be moved too
             continue
         text = open(os.path.join(tree, rel)).read() + '\nstatic GATE_PROBE: &[u8] = include_bytes!("gate_probe.bin");\n'
         out.append((f'inputs: include_bytes! in {rel}', wrong_tree(tree, 'inputs', {rel: text}) == 1))
@@ -427,6 +459,18 @@ def structure_trees(tree):
     return [('structure: a * b in fpga/hds307s/sub/x.py', wrong_tree(tree, 'structure', edits) == 1)]
 
 
+def harness_rows(cg, tree):
+    """The self-test's own parts: a missing probe file, a gate run that crashes, the manual path, the Rust text masking."""
+    src = "fn a() { let x = ['\\'','{']; }\nfn b() { 1 }\n"      # the character literal '\'' followed by '{'
+    broken = wrong_tree(tree, 'allow', {'mcu/dmm/Cargo.toml': 'not = toml = at all\n'})
+    rows = [('inputs: a probe file that is gone is a FAIL row', not all(ok for _, ok in input_trees(tree, ('mcu/gate_no_such.rs',)))),
+            ('harness: a check that raises on its input is neither ok nor an expected exit 1', broken != 1),
+            ('code_gate: a function after the character literal \'\\\'\' is counted', [f[0] for f in cg.rust_functions(src)[0]] == ['a', 'b'])]
+    if not published():
+        rows.append(('manual: the manual of the authors is found from this checkout (a worktree has no work/)', os.path.exists(MANUAL)))
+    return rows
+
+
 def selftest(cg):
     with tempfile.TemporaryDirectory(prefix='code_gate_') as top:
         return selftest_in(cg, top)
@@ -453,6 +497,9 @@ def selftest_in(cg, top):
     damaged = clippy_sample(tempfile.mkdtemp(dir=top), 'v.len() == 0')
     results.append(('clippy: clean sample crate', not cg.cargo_findings(sample, [])))
     results.append(('clippy: damaged sample crate (len_zero)', len(cg.cargo_findings(damaged, [])) == 1))
+    results.append(('clippy: damaged sample crate, CARGO_TERM_COLOR=always in the environment',
+                    len(cg.cargo_findings(damaged, [], env={'CARGO_TERM_COLOR': 'always'})) == 1))
+    results += harness_rows(cg, tree)
     results.append(('clippy: the test code of hds307s-fw is one of the runs',
                     any(a[:3] == ['-p', 'hds307s-fw', '--tests'] for _, _, a in cg.clippy_runs())))
     manifest = clippy_sample(tempfile.mkdtemp(dir=top), 'v.is_empty()')
