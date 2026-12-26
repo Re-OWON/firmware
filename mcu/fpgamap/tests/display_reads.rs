@@ -1276,13 +1276,56 @@ fn place_moves_by_an_eighth(prev: &mut Option<i32>, place: i32, ratio: u16, what
     }
 }
 
+/// One ETS feed of `ets_bins_at_the_border`: the display read of the record in `b` with an ETS hold, then its report.
+fn ets_border_feed(
+    b: &mut RegFile<Take>,
+    at: Place,
+    part: Partial,
+    (a, win): (&Acq, &Window),
+    run: scope_core::hold::EtsRun,
+) -> scope_core::hold::EtsReport {
+    let mut hold = scope_core::hold::Hold::new();
+    hold.set_ets(true);
+    let mut out = [[OLD; SPAN_COLS]; 2];
+    let mut align = Align { edge: RISING, lane: 0, skip: None };
+    display_lanes(
+        b,
+        &DisplayRead { win, acq: a, part, vectors: true },
+        at.single(),
+        scope_core::window::take_pops(win),
+        ChannelLanes { on: [true; 2], out: &mut out, y: [ChanY::default(); 2] },
+        &mut align,
+        Some((&mut hold, run)),
+    );
+    hold.ets_report()
+}
+
+/// The bins a sample of the record lands in (hold_ets.rs: sample s of the source, `first` its window start, at column
+/// (s - 3) * ratio - place, bin = column / width): `samples` is the range of the record, `first` the source start.
+fn ets_border_bins(
+    src_len: u16,
+    ratio: u16,
+    place: u16,
+    (first, samples): (i32, std::ops::Range<i32>),
+    width: usize,
+) -> std::collections::BTreeSet<usize> {
+    let mut want = std::collections::BTreeSet::new();
+    for s in 0..i32::from(src_len) {
+        let c = (s - 3) * i32::from(ratio) - i32::from(place);
+        if (0..SPAN_COLS as i32).contains(&c) && samples.contains(&(first + s)) {
+            want.insert(c as usize / width);
+        }
+    }
+    want
+}
+
 /// ETS with the window over a border of the record: the bins take samples of the record only (a sample of the source
 /// outside the record is a held copy of the first / last one, `window::pop_source`, and must not fill a bin), so the
 /// filled bins are exactly those a sample of the record lands in (hold_ets.rs: sample s of the source at column
 /// (s - 3) * ratio - place, bin = column / width), and a record that covers a part of the screen never locks. Records
 /// that end `after` samples after the trigger and / or begin `before` samples before it, many phases of the edge.
 fn ets_bins_at_the_border(cases_of_record: &[(i32, i32)]) {
-    use scope_core::hold::{EtsRun, EtsState, Hold};
+    use scope_core::hold::{EtsRun, EtsState};
     let setup = &scope_core::setup::Setup::default();
     let run = EtsRun { setup, stopped: false, eligible: true, gain: [1024; 2] };
     let (mut bad, mut cases, mut partial_bins) = (Vec::new(), 0, 0);
@@ -1344,20 +1387,7 @@ fn ets_bins_at_the_border(cases_of_record: &[(i32, i32)]) {
                     &take,
                     1024,
                 );
-                let mut hold = Hold::new();
-                hold.set_ets(true);
-                let mut out = [[OLD; SPAN_COLS]; 2];
-                let mut align = Align { edge: RISING, lane: 0, skip: None };
-                display_lanes(
-                    &mut b,
-                    &DisplayRead { win: &win, acq: &a, part, vectors: true },
-                    at.single(),
-                    scope_core::window::take_pops(&win),
-                    ChannelLanes { on: [true; 2], out: &mut out, y: [ChanY::default(); 2] },
-                    &mut align,
-                    Some((&mut hold, run)),
-                );
-                let report = hold.ets_report();
+                let report = ets_border_feed(&mut b, at, part, (&a, &win), run);
                 if !phase.ok {
                     assert_eq!(report.fed, 0, "{what}: not fed");
                     prev = None;
@@ -1366,15 +1396,13 @@ fn ets_bins_at_the_border(cases_of_record: &[(i32, i32)]) {
                 place_moves_by_an_eighth(&mut prev, i32::from(phase.place), ratio, &what);
                 cases += 1;
                 assert_eq!(report.fed, 1, "{what}: fed once");
-                let mut want = std::collections::BTreeSet::new();
-                for s in 0..i32::from(src.win_len) {
-                    let c = (s - 3) * i32::from(ratio) - i32::from(phase.place);
-                    if (0..SPAN_COLS as i32).contains(&c)
-                        && (lo as i32..hi as i32).contains(&(first + s))
-                    {
-                        want.insert(c as usize / width);
-                    }
-                }
+                let want = ets_border_bins(
+                    src.win_len,
+                    ratio,
+                    phase.place,
+                    (first, lo as i32..hi as i32),
+                    width,
+                );
                 partial_bins += u32::from(want.len() < SPAN_COLS / width);
                 if report.filled as usize != want.len() {
                     bad.push(format!(

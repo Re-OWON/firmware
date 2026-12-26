@@ -318,6 +318,48 @@ fn explain(
     if found.len() == 1 { found.into_iter().next() } else { None }
 }
 
+/// The pixels of a tray cell by colour, the cell's own fill left out.
+fn ink_classes(
+    r: &Rows,
+    (x0, x1): (i32, i32),
+    (y0, y1): (i32, i32),
+    fill: u8,
+) -> HashMap<u8, HashSet<Px>> {
+    let mut class: HashMap<u8, HashSet<Px>> = HashMap::new();
+    for y in y0..=y1 {
+        for x in x0..=x1 {
+            let Some(v) = at(r, x, y) else { continue };
+            if v != fill {
+                class.entry(v).or_default().insert((x, y));
+            }
+        }
+    }
+    class
+}
+
+/// Reads one line of ink (`ink` under the pixels `hidden` by the other line) at baseline `base` into the title or the
+/// value list of `slot`; an ink no glyph row explains counts as unexplained. True when the ink is explained.
+fn read_slot_line(
+    fg: &FaceGlyphs,
+    (x0, x1): (i32, i32),
+    (ink, hidden): (&HashSet<Px>, &HashSet<Px>),
+    (base, into_title): (i32, bool),
+    slot: &mut Slot,
+) -> bool {
+    match explain(fg, ink, hidden, base, x0, x1) {
+        Some(t) => {
+            if !t.is_empty() {
+                if into_title { slot.titles.push(t) } else { slot.values.push(t) }
+            }
+            true
+        }
+        None => {
+            slot.unexplained += ink.len();
+            false
+        }
+    }
+}
+
 fn fresh_slot(r: &Rows, k: i32, fg: &FaceGlyphs) -> Slot {
     let (x0, x1) = box_cols(k);
     let (y0, y1) = CELL_ROWS;
@@ -335,15 +377,7 @@ fn fresh_slot(r: &Rows, k: i32, fg: &FaceGlyphs) -> Slot {
     // ink classes of the cell: unselected GREY2 = title, WHITE = value; selected BLACK = title and / or value
     let (title_ink, value_ink) =
         if selected { (Code::BLACK, Code::BLACK) } else { (carbon::GREY2, Code::WHITE) };
-    let mut class: HashMap<u8, HashSet<Px>> = HashMap::new();
-    for y in y0..=y1 {
-        for x in x0..=x1 {
-            let Some(v) = at(r, x, y) else { continue };
-            if v != fill {
-                class.entry(v).or_default().insert((x, y));
-            }
-        }
-    }
+    let mut class = ink_classes(r, (x0, x1), (y0, y1), fill);
     for (v, px) in &class {
         if *v != title_ink.value() && *v != value_ink.value() {
             slot.unexplained += px.len(); // a colour the tray cell does not draw text in
@@ -353,25 +387,10 @@ fn fresh_slot(r: &Rows, k: i32, fg: &FaceGlyphs) -> Slot {
     let mut chevron_seen = false;
     let (tb, vb) = (tray::TITLE_BASE, tray::VALUE_BASE);
     let none = HashSet::new();
-    let read_line = |ink: &HashSet<Px>,
-                     hidden: &HashSet<Px>,
-                     base: i32,
-                     into_title: bool,
-                     slot: &mut Slot|
-     -> bool {
-        match explain(fg, ink, hidden, base, x0, x1) {
-            Some(t) => {
-                if !t.is_empty() {
-                    if into_title { slot.titles.push(t) } else { slot.values.push(t) }
-                }
-                true
-            }
-            None => {
-                slot.unexplained += ink.len();
-                false
-            }
-        }
-    };
+    let read_line =
+        |ink: &HashSet<Px>, hidden: &HashSet<Px>, base: i32, into_title: bool, slot: &mut Slot| {
+            read_slot_line(fg, (x0, x1), (ink, hidden), (base, into_title), slot)
+        };
     if selected {
         let ink = class.remove(&title_ink.value()).unwrap_or_default();
         // one line at the title baseline, at the title-only baseline or at the value baseline, else the
