@@ -186,6 +186,199 @@ struct Tally {
     log_erased: u32,
 }
 
+/// 1. A write through the journal that a power cut interrupts (or not), on the pristine metadata sectors.
+fn interrupted_meta_write(
+    flash: &mut Flash,
+    rng: &mut garbage::Lcg,
+    pristine: &[u8],
+    metadata: [u32; 6],
+) {
+    for sector in metadata {
+        let a = sector as usize;
+        flash.d[a..a + SECTOR].copy_from_slice(&pristine[a..a + SECTOR]);
+    }
+    flash.dead = false;
+    if let Ok(volume) = Volume::mount(flash) {
+        let target = *rng.pick(&[FAT, ROOT, ROOT, SYSTEM_DIR]);
+        let mut image = new_image(rng, &flash.d, target);
+        flash.cut = if rng.chance(6) {
+            None
+        } else {
+            Some((rng.below(16), rng.below(SECTOR as u32 + 1) as usize))
+        };
+        flash.ops = 0;
+        flash.reads = 0;
+        let _ = volume.write_meta(flash, target, &mut image);
+        flash.cut = None;
+        flash.dead = false;
+    }
+}
+
+/// The target word of the record: a sector the journal may serve, one it may not, or none at all.
+fn put_random_target(flash: &mut Flash, rng: &mut garbage::Lcg, record: usize) {
+    let target = *rng.pick(&[
+        FAT,
+        ROOT,
+        ROOT + 0x1000,
+        ROOT + 0x3000,
+        SYSTEM_DIR,
+        0,
+        LOG,
+        VOLUME,
+        VOLUME - 0x1000,
+        ROOT + 7,
+        TABLE_DATA,
+        TABLE_DATA + 0x1000,
+    ]);
+    put_word(&mut flash.d, record, target);
+}
+
+/// The slot word of the record: at or beside the slot range.
+fn put_random_slot(flash: &mut Flash, rng: &mut garbage::Lcg, record: usize) {
+    let random = rng.below(SLOT_COUNT);
+    let slot = *rng.pick(&[0, 1, SLOT_COUNT - 1, SLOT_COUNT, SLOT_COUNT + 1, u32::MAX, random]);
+    put_word(&mut flash.d, record + 4, slot);
+}
+
+/// A record made from nothing: this target, this slot, this image, open.
+fn put_made_record(flash: &mut Flash, rng: &mut garbage::Lcg) {
+    let target = *rng.pick(&[FAT, ROOT, SYSTEM_DIR]);
+    let slot = rng.below(SLOT_COUNT);
+    let image = new_image(rng, &flash.d, target);
+    let slot_at = SLOTS as usize + slot as usize * SECTOR;
+    flash.d[slot_at..slot_at + SECTOR].copy_from_slice(&image);
+    flash.d[LOG as usize..LOG as usize + SECTOR].fill(0xFF);
+    put_word(&mut flash.d, LOG as usize, target);
+    put_word(&mut flash.d, LOG as usize + 4, slot);
+    put_word(&mut flash.d, LOG as usize + 12, NOT_DONE);
+}
+
+/// 2. The mutation of the journal and what it points to; false = the record's checksum is left as the mutation made it.
+fn mutate_journal(flash: &mut Flash, rng: &mut garbage::Lcg, pristine: &[u8]) -> bool {
+    let mut seal = true;
+    for _ in 0..rng.below(4) {
+        let last = used(&flash.d).max(1) - 1;
+        let record = LOG as usize + 16 * last;
+        match rng.below(12) {
+            0 => put_random_target(flash, rng, record),
+            1 => put_random_slot(flash, rng, record),
+            2 => {
+                let random = rng.u32();
+                let done = *rng.pick(&[NOT_DONE, 0, 0xFFFF_FFFE, 0x7FFF_FFFF, random]);
+                put_word(&mut flash.d, record + 12, done);
+            }
+            3 => {
+                let slot = word(&flash.d, record + 4) as usize % SLOT_COUNT as usize;
+                let at = (SLOTS as usize) + slot * SECTOR + rng.below(SECTOR as u32) as usize;
+                flash.d[at] = rng.byte();
+            }
+            4 => {
+                // the head of the target: struck out, whole, or random
+                let target = word(&flash.d, record) as usize;
+                if target + 32 <= flash.d.len() {
+                    match rng.below(3) {
+                        0 => flash.d[target..target + 11].fill(0),
+                        1 => flash.d[target..target + 32].copy_from_slice(&rng.bytes(32)),
+                        _ => flash.d[target..target + 32]
+                            .copy_from_slice(&pristine[FAT as usize..][..32]),
+                    }
+                }
+            }
+            5 => {
+                let at = FAT as usize + rng.below(SECTOR as u32) as usize;
+                flash.d[at] = rng.byte();
+            }
+            6 => {
+                // records before the last one: random words, done or open
+                for n in 0..last.min(8) {
+                    let at = LOG as usize + 16 * n;
+                    flash.d[at..at + 16].copy_from_slice(&rng.bytes(16));
+                }
+            }
+            7 => {
+                // a log with foreign bytes behind a blank stretch, or full
+                let from = LOG as usize + 16 * (last + 1 + rng.below(40) as usize);
+                let len = rng.below(48) as usize;
+                if from + len <= LOG as usize + SECTOR {
+                    flash.d[from..from + len].copy_from_slice(&rng.bytes(len));
+                }
+            }
+            8 => {
+                for n in 0..255 {
+                    let at = LOG as usize + 16 * n;
+                    flash.d[at..at + 16]
+                        .copy_from_slice(&[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xFF]);
+                }
+            }
+            9 => {
+                seal = false;
+                let at = LOG as usize + rng.below(SECTOR as u32) as usize;
+                flash.d[at] ^= 1 << rng.below(8);
+            }
+            10 => {
+                seal = false;
+                flash.d[LOG as usize..LOG as usize + SECTOR].copy_from_slice(&rng.bytes(SECTOR));
+            }
+            _ => put_made_record(flash, rng),
+        }
+    }
+    seal
+}
+
+/// The record's checksum made right again where it still describes a whole record.
+fn seal_last_record(flash: &mut Flash) {
+    if used(&flash.d) > 0 {
+        let record = LOG as usize + 16 * (used(&flash.d) - 1);
+        let (target, slot) = (word(&flash.d, record), word(&flash.d, record + 4));
+        if slot < SLOT_COUNT && (target as usize) < flash.d.len() {
+            let image = &flash.d[SLOTS as usize + slot as usize * SECTOR..][..SECTOR];
+            let crc = record_crc(fat_crc(&flash.d, target), target, slot, image);
+            put_word(&mut flash.d, record + 8, crc);
+        }
+    }
+}
+
+/// 3. The replay of the mutated journal and its verdicts: the bounds of its writes, where they land, what the tally counts.
+fn replay_mutated_journal(flash: &mut Flash, tally: &mut Tally) {
+    let before = flash.d[..0x50000].to_vec();
+    flash.reads = 0;
+    flash.sector_writes = 0;
+    flash.programs = 0;
+    flash.touched.clear();
+    flash.ops = 0;
+    flash.cut = None;
+    flash.dead = false;
+    let record = used(&flash.d).checked_sub(1).map(|n| LOG as usize + 16 * n);
+    let open = record.is_some_and(|r| word(&flash.d, r + 12) == NOT_DONE);
+    let result = recover(flash, &mut [0u8; SECTOR]);
+    match result {
+        Ok(true) => tally.open_checked += 1,
+        Ok(false) => {}
+        Err(_) => tally.errors += 1,
+    }
+    assert!(
+        flash.sector_writes <= SECTOR_WRITE_BOUND && flash.programs <= PROGRAM_BOUND,
+        "{} sector writes, {} programs",
+        flash.sector_writes,
+        flash.programs
+    );
+    for &sector in &flash.touched {
+        assert!(
+            allowed(sector),
+            "write to {sector:#x}: outside the journal area, the FAT and the directories"
+        );
+    }
+    // an open record whose target is the FAT / a directory and whose checksum is right is repeated onto a broken target
+    if matches!(result, Ok(true)) && flash.d[..0x50000] != before[..] {
+        tally.repeated += 1;
+    }
+    if open && matches!(result, Ok(false)) {
+        tally.refused_crc += 1;
+    }
+    tally.log_erased +=
+        u32::from(flash.d[LOG as usize..LOG as usize + SECTOR].iter().all(|&b| b == 0xFF));
+}
+
 #[test]
 fn journal_replay_mutated_and_random() {
     let pristine = crate::test_drive::drive();
@@ -193,181 +386,12 @@ fn journal_replay_mutated_and_random() {
     let metadata = [FAT, ROOT, ROOT + 0x1000, ROOT + 0x2000, ROOT + 0x3000, SYSTEM_DIR];
     let mut tally = Tally::default();
     garbage::run("journal replay", 0x70C0_0001, garbage::ROUNDS, |rng, _| {
-        // 1. a write through the journal that a power cut interrupts (or not)
-        for sector in metadata {
-            let a = sector as usize;
-            flash.d[a..a + SECTOR].copy_from_slice(&pristine[a..a + SECTOR]);
+        interrupted_meta_write(&mut flash, rng, &pristine, metadata);
+        let seal = mutate_journal(&mut flash, rng, &pristine);
+        if seal {
+            seal_last_record(&mut flash);
         }
-        flash.dead = false;
-        if let Ok(volume) = Volume::mount(&mut flash) {
-            let target = *rng.pick(&[FAT, ROOT, ROOT, SYSTEM_DIR]);
-            let mut image = new_image(rng, &flash.d, target);
-            flash.cut = if rng.chance(6) {
-                None
-            } else {
-                Some((rng.below(16), rng.below(SECTOR as u32 + 1) as usize))
-            };
-            flash.ops = 0;
-            flash.reads = 0;
-            let _ = volume.write_meta(&mut flash, target, &mut image);
-            flash.cut = None;
-            flash.dead = false;
-        }
-        // 2. the mutation, with the record's checksum made right again where it still describes a whole record
-        let mut seal = true;
-        for _ in 0..rng.below(4) {
-            let last = used(&flash.d).max(1) - 1;
-            let record = LOG as usize + 16 * last;
-            match rng.below(12) {
-                0 => {
-                    let target = *rng.pick(&[
-                        FAT,
-                        ROOT,
-                        ROOT + 0x1000,
-                        ROOT + 0x3000,
-                        SYSTEM_DIR,
-                        0,
-                        LOG,
-                        VOLUME,
-                        VOLUME - 0x1000,
-                        ROOT + 7,
-                        TABLE_DATA,
-                        TABLE_DATA + 0x1000,
-                    ]);
-                    put_word(&mut flash.d, record, target);
-                }
-                1 => {
-                    let random = rng.below(SLOT_COUNT);
-                    let slot = *rng.pick(&[
-                        0,
-                        1,
-                        SLOT_COUNT - 1,
-                        SLOT_COUNT,
-                        SLOT_COUNT + 1,
-                        u32::MAX,
-                        random,
-                    ]);
-                    put_word(&mut flash.d, record + 4, slot);
-                }
-                2 => {
-                    let random = rng.u32();
-                    let done = *rng.pick(&[NOT_DONE, 0, 0xFFFF_FFFE, 0x7FFF_FFFF, random]);
-                    put_word(&mut flash.d, record + 12, done);
-                }
-                3 => {
-                    let slot = word(&flash.d, record + 4) as usize % SLOT_COUNT as usize;
-                    let at = (SLOTS as usize) + slot * SECTOR + rng.below(SECTOR as u32) as usize;
-                    flash.d[at] = rng.byte();
-                }
-                4 => {
-                    // the head of the target: struck out, whole, or random
-                    let target = word(&flash.d, record) as usize;
-                    if target + 32 <= flash.d.len() {
-                        match rng.below(3) {
-                            0 => flash.d[target..target + 11].fill(0),
-                            1 => flash.d[target..target + 32].copy_from_slice(&rng.bytes(32)),
-                            _ => flash.d[target..target + 32]
-                                .copy_from_slice(&pristine[FAT as usize..][..32]),
-                        }
-                    }
-                }
-                5 => {
-                    let at = FAT as usize + rng.below(SECTOR as u32) as usize;
-                    flash.d[at] = rng.byte();
-                }
-                6 => {
-                    // records before the last one: random words, done or open
-                    for n in 0..last.min(8) {
-                        let at = LOG as usize + 16 * n;
-                        flash.d[at..at + 16].copy_from_slice(&rng.bytes(16));
-                    }
-                }
-                7 => {
-                    // a log with foreign bytes behind a blank stretch, or full
-                    let from = LOG as usize + 16 * (last + 1 + rng.below(40) as usize);
-                    let len = rng.below(48) as usize;
-                    if from + len <= LOG as usize + SECTOR {
-                        flash.d[from..from + len].copy_from_slice(&rng.bytes(len));
-                    }
-                }
-                8 => {
-                    for n in 0..255 {
-                        let at = LOG as usize + 16 * n;
-                        flash.d[at..at + 16]
-                            .copy_from_slice(&[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xFF]);
-                    }
-                }
-                9 => {
-                    seal = false;
-                    let at = LOG as usize + rng.below(SECTOR as u32) as usize;
-                    flash.d[at] ^= 1 << rng.below(8);
-                }
-                10 => {
-                    seal = false;
-                    flash.d[LOG as usize..LOG as usize + SECTOR]
-                        .copy_from_slice(&rng.bytes(SECTOR));
-                }
-                _ => {
-                    // a record made from nothing: this target, this slot, this image, open
-                    let target = *rng.pick(&[FAT, ROOT, SYSTEM_DIR]);
-                    let slot = rng.below(SLOT_COUNT);
-                    let image = new_image(rng, &flash.d, target);
-                    let slot_at = SLOTS as usize + slot as usize * SECTOR;
-                    flash.d[slot_at..slot_at + SECTOR].copy_from_slice(&image);
-                    flash.d[LOG as usize..LOG as usize + SECTOR].fill(0xFF);
-                    put_word(&mut flash.d, LOG as usize, target);
-                    put_word(&mut flash.d, LOG as usize + 4, slot);
-                    put_word(&mut flash.d, LOG as usize + 12, NOT_DONE);
-                }
-            }
-        }
-        if seal && used(&flash.d) > 0 {
-            let record = LOG as usize + 16 * (used(&flash.d) - 1);
-            let (target, slot) = (word(&flash.d, record), word(&flash.d, record + 4));
-            if slot < SLOT_COUNT && (target as usize) < flash.d.len() {
-                let image = &flash.d[SLOTS as usize + slot as usize * SECTOR..][..SECTOR];
-                let crc = record_crc(fat_crc(&flash.d, target), target, slot, image);
-                put_word(&mut flash.d, record + 8, crc);
-            }
-        }
-        // 3. the replay
-        let before = flash.d[..0x50000].to_vec();
-        flash.reads = 0;
-        flash.sector_writes = 0;
-        flash.programs = 0;
-        flash.touched.clear();
-        flash.ops = 0;
-        flash.cut = None;
-        flash.dead = false;
-        let record = used(&flash.d).checked_sub(1).map(|n| LOG as usize + 16 * n);
-        let open = record.is_some_and(|r| word(&flash.d, r + 12) == NOT_DONE);
-        let result = recover(&mut flash, &mut [0u8; SECTOR]);
-        match result {
-            Ok(true) => tally.open_checked += 1,
-            Ok(false) => {}
-            Err(_) => tally.errors += 1,
-        }
-        assert!(
-            flash.sector_writes <= SECTOR_WRITE_BOUND && flash.programs <= PROGRAM_BOUND,
-            "{} sector writes, {} programs",
-            flash.sector_writes,
-            flash.programs
-        );
-        for &sector in &flash.touched {
-            assert!(
-                allowed(sector),
-                "write to {sector:#x}: outside the journal area, the FAT and the directories"
-            );
-        }
-        // an open record whose target is the FAT / a directory and whose checksum is right is repeated onto a broken target
-        if matches!(result, Ok(true)) && flash.d[..0x50000] != before[..] {
-            tally.repeated += 1;
-        }
-        if open && matches!(result, Ok(false)) {
-            tally.refused_crc += 1;
-        }
-        tally.log_erased +=
-            u32::from(flash.d[LOG as usize..LOG as usize + SECTOR].iter().all(|&b| b == 0xFF));
+        replay_mutated_journal(&mut flash, &mut tally);
     });
     std::eprintln!("journal replay tally: {tally:?}");
     assert!(tally.open_checked > 100, "open records accepted: {tally:?}");
