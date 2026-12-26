@@ -18,7 +18,7 @@ use scope_core::fe::{POS_SPAN, PX_PER_DIV, RANGE_MAX, RANGE_MIN, vdiv_uv};
 use scope_core::fft::{self, Fft, MenuItem, MenuOptions};
 use scope_core::focus::*;
 use scope_core::measure::Update;
-use scope_core::num::{div_round, div_round_i128};
+use scope_core::num::{cold::div_round, div_round_i128};
 use scope_core::setup::Setup;
 use scope_core::window::{COLS, DIVS, Window, shift_samples};
 use ui::menu::{Key, Menu, UserSettings};

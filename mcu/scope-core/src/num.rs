@@ -27,9 +27,9 @@ pub(crate) fn div_take() -> u32 {
 
 /// `n / d` rounded half away from zero, any sign of `d` (`d` != 0).
 /// Inlined, for the callers that run in a pass or whose change would shift hot code (the front
-/// end, the half-gain run, the half measure, the self-cal step, the SCPI tree, the arrow-key
-/// step). The generator's callers run only on an event: they call `cold::div_round`, one
-/// out-of-line copy in the slow flash.
+/// end, the half-gain run, the half measure, the self-cal step). The callers that run only on
+/// an event (the generator's gain maths, the arrow-key step, the SCPI tree's number text and
+/// screen reply) call `cold::div_round`, one out-of-line copy in the slow flash.
 #[inline(always)]
 pub fn div_round(n: i64, d: i64) -> i64 {
     #[cfg(test)]
@@ -42,8 +42,9 @@ pub fn div_round(n: i64, d: i64) -> i64 {
 /// slow flash).
 pub mod cold {
     /// `super::div_round` as one function. Only for callers in the slow flash that run in no
-    /// pass (the generator's gain maths in `gen`); a caller that also runs in a pass uses the
-    /// inline `super::div_round`.
+    /// pass (the generator's gain maths in `gen`, the arrow-key step in `controls`, the SCPI
+    /// tree's `numfmt` and `screen`); a caller that also runs in a pass uses the inline
+    /// `super::div_round`.
     #[inline(never)]
     pub fn div_round(n: i64, d: i64) -> i64 {
         super::div_round(n, d)

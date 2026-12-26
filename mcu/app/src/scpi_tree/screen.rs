@@ -9,7 +9,7 @@ use scope_core::acq::{AcqChoice, AcqMode, TrigKind};
 use scope_core::channel::ChannelId;
 use scope_core::fe::PX_PER_DIV;
 use scope_core::measure::{self, Value};
-use scope_core::num::div_round;
+use scope_core::num::cold::div_round;
 use scope_core::user;
 use scope_core::window::SCREEN_POINTS;
 use scpi::{Call, Error, Node, Response, Stop};
