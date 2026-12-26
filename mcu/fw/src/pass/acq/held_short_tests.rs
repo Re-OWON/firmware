@@ -116,8 +116,9 @@ fn loop_run(acq: &mut AcqState, m: &mut Model, setup: &Setup) -> Result<bool, &'
 }
 
 /// Menu 4K and 8K, FFT off, a held record (RUN/STOP; a Single the same), then the FFT view on: the
-/// loop takes no FFT, its runs start and draw / measure / decode, and a move of the horizontal
-/// position moves the window; RUN then gives the FFT depth and a run with the FFT take.
+/// loop's first run carries the 8K FFT take of the padded record, the next two keep that result
+/// and carry the decode reads; a move of the horizontal position moves the window; RUN then gives
+/// the FFT depth and a run with the FFT take.
 #[test]
 fn the_fft_view_over_a_held_short_record_keeps_the_runs() {
     for (length, samples) in [(LENGTH_4K, 4000), (LENGTH_8K, 8000)] {
@@ -128,16 +129,17 @@ fn the_fft_view_over_a_held_short_record_keeps_the_runs() {
             let setup = acq.app.acq_setup().expect("the held record's setup");
             assert_eq!(setup.depth.samples(), samples, "{what}: the held record stays");
             assert!(acq.take_run.fft_view_cfg().is_some_and(|v| v.on), "{what}: the view is on");
-            assert!(loop_fft_take(acq).is_none(), "{what}: no FFT take of a short record");
+            let take = loop_fft_take(acq).expect("the FFT take of a short record").take;
+            assert_eq!(take.size, scope_core::take::FftSize::K8, "{what}: the 8K take");
             assert_ne!(acq.take_loop.counts().last_fail, Some(SHORT), "{what}: no short refusal");
-            // the runs: display and measure reads, the decode job reaches Done, no FFT result
+            // each run: display and measure reads and an FFT result; the decode job reaches Done
             let mut m = model(&setup);
             let mut phases = Vec::new();
-            for _ in 0..3 {
+            for carries_fft in [true, false, false] {
                 m.clear_log();
-                assert_eq!(loop_run(acq, &mut m, &setup), Ok(false), "{what}");
+                assert_eq!(loop_run(acq, &mut m, &setup), Ok(carries_fft), "{what}");
                 assert!(matches!(acq.take_run.outcome(), Outcome::Spans { .. }), "{what}");
-                assert!(acq.take_run.fft().is_none(), "{what}: no FFT in the run");
+                assert!(acq.take_run.fft().is_some(), "{what}: an FFT result");
                 assert!(m.reads_of(fpgamap::regs::addr::RECORD_FIFO) > 0, "{what}: reads");
                 phases.push(acq.decode.phase());
             }
