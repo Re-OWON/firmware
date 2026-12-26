@@ -1,0 +1,306 @@
+// The test of ramloader.html under node: the page's own script (taken out of the HTML, no copy) against the model of the loader
+// (ramloader_model.py serve) through a fake navigator.serial with real web streams, a virtual clock and a fake backup folder.
+// Run by ramloader_page_test.py, which gives the arguments: HTML path, oracle JSON path, model path. Opens no port.
+import {spawn} from "node:child_process";
+import {readFileSync} from "node:fs";
+import {createInterface} from "node:readline";
+import assert from "node:assert/strict";
+
+const [htmlPath, oraclePath, modelPath] = process.argv.slice(2);
+const ORACLE = JSON.parse(readFileSync(oraclePath, "utf8"));
+const scripts = [...readFileSync(htmlPath, "utf8").matchAll(/<script>([\s\S]*?)<\/script>/g)];
+assert.equal(scripts.length, 1, "the page has one script");
+const RL = new Function(scripts[0][1] + "\nreturn RL;")();
+
+// ---------------------------------------------------------------- the model of the loader, over stdin/stdout
+const unhex = (text) => Uint8Array.from(text.match(/../g) || [], (h) => parseInt(h, 16));
+const hex = (bytes) => Buffer.from(bytes).toString("hex");
+
+class Model {
+  constructor() {
+    this.child = spawn("python3", ["-I", modelPath, "serve"], {stdio: ["pipe", "pipe", "inherit"]});
+    this.waiting = []; this.inflight = 0;
+    createInterface({input: this.child.stdout}).on("line", (line) => this.waiting.shift()(JSON.parse(line)));
+    this.child.on("exit", () => { for (const w of this.waiting) w({error: "the model process ended"}); });
+  }
+
+  call(request) {
+    return new Promise((resolve, reject) => {
+      this.inflight++;
+      this.waiting.push((reply) => { this.inflight--; if (reply.error) reject(new Error(`model: ${reply.error}`)); else resolve(reply); });
+      this.child.stdin.write(JSON.stringify(request) + "\n");
+    });
+  }
+
+  query(what, extra = {}) { return this.call({op: "query", what, ...extra}).then((r) => r.value); }
+  fault(name, extra = {}) { return this.call({op: "fault", name, ...extra}); }
+  close() { this.child.stdin.end(); }
+}
+const model = new Model();
+
+// ---------------------------------------------------------------- a Link port straight on the model (no streams, no timers)
+class ModelPort {
+  constructor() { this.t = 0; }
+  now() { return this.t; }
+  async send(bytes) { await model.call({op: "send", data: hex(bytes)}); }
+  async receive(waitS) { const r = await model.call({op: "advance", s: waitS}); this.t = r.t; return unhex(r.data); }
+  async sleep(seconds) { await this.receive(seconds); }
+  // the contract of a port: a reopen that fails is a lost link (WebSerialPort.reopen does the same)
+  async reopen() { try { await model.call({op: "reopen"}); } catch (err) { throw new RL.LinkLost(`The serial port cannot be opened (${err.message}).`); } }
+}
+
+// ---------------------------------------------------------------- virtual clock, fake navigator.serial, fake folder
+const settle = async () => {
+  for (;;) {
+    await new Promise((resolve) => setImmediate(resolve));
+    if (model.inflight === 0) { await new Promise((resolve) => setImmediate(resolve)); if (model.inflight === 0) return; }
+  }
+};
+
+class VirtualClock {
+  constructor() { this.t = 0; this.timers = new Set(); }
+  now() { return this.t; }
+  timer(seconds) {
+    let entry;
+    const promise = new Promise((resolve) => { entry = {at: this.t + seconds, resolve}; });
+    this.timers.add(entry);
+    return {promise, cancel: () => this.timers.delete(entry)};
+  }
+}
+
+class FakePort {
+  constructor(rig) { this.rig = rig; this.isOpen = false; this.readable = this.writable = null; this.lost = false; }
+  getInfo() { return {usbVendorId: this.rig.vendor, usbProductId: this.rig.product}; }
+
+  async open(options) {
+    assert.equal(options.baudRate, ORACLE.tool.BAUD, "baud rate");
+    if (this.isOpen) throw new DOMException("The port is already open.", "InvalidStateError");
+    const rig = this.rig;
+    if (rig.opens > 0) {
+      try { await model.call({op: "reopen"}); } catch (err) { throw new DOMException("Failed to open serial port.", "NetworkError"); }
+    }
+    rig.opens++; this.isOpen = true; this.lost = false;
+    this.readable = new ReadableStream({start: (controller) => { this.controller = controller; }});
+    this.writable = new WritableStream({write: async (chunk) => {
+      if (this.lost) throw new DOMException("The device has been lost.", "NetworkError");
+      rig.written.push(chunk);
+      await model.call({op: "send", data: hex(chunk)});
+    }});
+  }
+
+  async close() {
+    if (this.readable.locked || this.writable.locked) throw new TypeError("close() with a locked stream (the page must release its locks)");
+    this.isOpen = false; this.readable = this.writable = null;
+  }
+
+  deliver(bytes) { if (this.isOpen && !this.lost) this.controller.enqueue(bytes); }
+  unplug() { this.lost = true; this.controller.error(new DOMException("The device has been lost.", "NetworkError")); }
+}
+
+class FakeSerial {
+  constructor(rig) { this.rig = rig; this.port = new FakePort(rig); this.offered = true; this.known = false; this.requests = []; }
+  async requestPort(options) {
+    this.requests.push(options);
+    if (!this.offered) throw new DOMException("No port selected by the user.", "NotFoundError");
+    this.known = true;
+    return this.port;
+  }
+  async getPorts() { return this.known ? [this.port] : []; }
+  // the unit was plugged in again: the browser hands out a new object for the same device
+  replug() { this.port = new FakePort(this.rig); }
+}
+
+class MemDir {
+  constructor() { this.files = new Map(); this.log = []; this.corrupt = null; }
+  async getFileHandle(name, options = {}) {
+    if (!this.files.has(name)) {
+      if (!options.create) throw new DOMException(`${name} was not found.`, "NotFoundError");
+      this.files.set(name, new Uint8Array(0));
+    }
+    return {
+      createWritable: async () => ({
+        write: async (data) => { this.pending = data; },
+        close: async () => {
+          const stored = Uint8Array.from(this.pending);
+          if (this.corrupt && this.corrupt.name === name) stored[this.corrupt.at] ^= 1;      // the disk keeps a wrong byte
+          this.files.set(name, stored); this.log.push(name);
+        },
+      }),
+      getFile: async () => ({arrayBuffer: async () => this.files.get(name).slice().buffer}),
+    };
+  }
+}
+
+// One unit with its model, a clock and a fake serial; `run(promise)` lets the clock go until the promise is settled.
+class Rig {
+  constructor() {
+    this.clock = new VirtualClock(); this.vendor = ORACLE.usb.vendor; this.product = ORACLE.usb.product;
+    this.opens = 0; this.written = []; this.serial = new FakeSerial(this);
+  }
+
+  async step() {
+    const timers = [...this.clock.timers];
+    if (!timers.length) return false;
+    const at = Math.min(...timers.map((e) => e.at));
+    const r = await model.call({op: "advance", s: Math.max(0, at - this.clock.t)});
+    this.clock.t = r.t;
+    if (r.data) this.serial.port.deliver(unhex(r.data));
+    for (const e of timers) if (e.at <= this.clock.t + 1e-9) { this.clock.timers.delete(e); e.resolve(); }
+    return true;
+  }
+
+  async run(promise) {
+    let finished = false, failed = false, value;
+    promise.then((v) => { finished = true; value = v; }, (e) => { finished = failed = true; value = e; });
+    for (;;) {
+      await settle();
+      if (finished) break;
+      if (!(await this.step())) throw new Error("the page waits for something and no timer is set: it would wait for ever");
+    }
+    if (failed) throw value;
+    return value;
+  }
+}
+
+async function newUnit(unit = "small") {
+  await model.call({op: "new", unit});
+  return new Rig();
+}
+
+// ---------------------------------------------------------------- helpers
+function blob(n, seed = 5) {
+  let state = (seed * 2654435761) >>> 0 || 1;
+  const out = new Uint8Array(n);
+  for (let i = 0; i < n; i++) {
+    state ^= state << 13; state >>>= 0; state ^= state >>> 17; state ^= state << 5; state >>>= 0;
+    out[i] = state & 0xFF;
+  }
+  return out;
+}
+
+const COMMAND_WORDS = /\b(HELLO|READ|CHECK|WRITE|BOOT|COMMIT|STATUS|RESET|OFF|PROOF)\b|\bCRC\b(?!-)|--|\bunfreeze\b|run the command/;
+// A sentence for the user: one line, ends with a full stop, no frame name, no command line word.
+function plain(text) {
+  assert.ok(typeof text === "string" && text.length > 0, "an empty sentence");
+  assert.ok(!text.includes("\n") && text.endsWith("."), `not one plain sentence: ${text}`);
+  assert.ok(!COMMAND_WORDS.test(text) && !text.includes("%"), `a frame name or command line word in: ${text}`);
+  return text;
+}
+
+async function raises(Kind, fn, ...words) {
+  try { await fn(); } catch (err) {
+    assert.ok(err instanceof Kind, `expected ${Kind.name}, got ${err && err.constructor.name}: ${err && err.message}`);
+    plain(err.message);
+    for (const word of words) assert.ok(err.message.includes(word), `${JSON.stringify(word)} is not in: ${err.message}`);
+    return err;
+  }
+  assert.fail(`no ${Kind.name}`);
+}
+
+const DATE = () => "2026-12-26T00:00:00+00:00";
+const sessionOn = async (port = new ModelPort()) => { const s = new RL.Session(port, () => {}, DATE); await s.connect(); return s; };
+
+// ---------------------------------------------------------------- the cases
+const CASES = [];
+const test = (name, fn) => CASES.push([name, fn]);
+const same = assert.deepEqual;
+
+// ---- wire (DONE 2: the two example frames; DONE 4: constants; DONE 5: REOWON.UPP)
+test("documented frames: HELLO and READ byte for byte, and read back by the FrameReader", () => {
+  const hello = unhex("D5A5524C0102010100016FBDCC1F".replace(/^D5A5524C01/, "D5A5524C01"));
+  same(RL.encode(RL.KINDS.HELLO, 0x0102, Uint8Array.of(1)), unhex("D5A5524C01020101000" + "16FBDCC1F"));
+  const read = unhex("D5A5524C0307000900070010000000040000" + "8E0A3B67");
+  const payload = new Uint8Array(9);
+  new DataView(payload.buffer).setUint8(0, RL.AREAS.drive);
+  new DataView(payload.buffer).setUint32(1, 0x1000, true);
+  new DataView(payload.buffer).setUint32(5, 0x400, true);
+  same(RL.encode(RL.KINDS.READ, 7, payload), read);
+  const frames = new RL.FrameReader().feed(Uint8Array.from([...unhex("D5A5524C0102010100016FBDCC1F"), ...read]));
+  same(frames.map((f) => [f.kind, f.seq, hex(f.payload)]), [[1, 0x0102, "01"], [3, 7, hex(read.slice(9, 18))]]);
+  assert.ok(hello.length === 14);
+});
+
+test("FrameReader: noise, a split of any kind, a flipped bit, a false header, an idle gap", () => {
+  const good = [RL.encode(2, 3, Uint8Array.of(0x61, 0x62, 0x63)), RL.encode(8, 4)];
+  const noise = Uint8Array.from([...Buffer.from("AT+CSQ\r\n"), ...good[0], 0xD5, 0xA5, 0x52, ...good[1], 0, 0, 0, 0, 0]);
+  const want = [[2, 3, "616263"], [8, 4, ""]];
+  const view = (frames) => frames.map((f) => [f.kind, f.seq, hex(f.payload)]);
+  same(view(new RL.FrameReader().feed(noise)), want);
+  const reader = new RL.FrameReader(), got = [];
+  for (const byte of noise) got.push(...reader.feed(Uint8Array.of(byte)));
+  same(view(got), want);
+  const damaged = Uint8Array.from([...good[0], ...good[1]]);
+  damaged[10] ^= 4;
+  same(view(new RL.FrameReader().feed(damaged)), [want[1]]);
+  const header = (length) => Uint8Array.from([...RL.SYNC, 1, 0, 0, length & 255, length >> 8]);
+  const idle = new RL.FrameReader();
+  same(idle.feed(Uint8Array.from([...header(1000), ...good[1]])), []);
+  same(view(idle.idle()), [want[1]]);
+  same(view(new RL.FrameReader().feed(Uint8Array.from([...header(1025), ...good[1]]))), [want[1]]);
+});
+
+test("constants equal those of ramloader_wire.py and ramloader.py (DONE 4)", () => {
+  same([...RL.SYNC], ORACLE.sync);
+  same(RL.WIRE, ORACLE.wire);
+  same(RL.KINDS, ORACLE.kinds);
+  same(RL.AREAS, ORACLE.areas);
+  same(RL.ACCESS, ORACLE.access);
+  same(Object.fromEntries(Object.entries(RL.REASONS).map(([code, name]) => [String(code), name])), ORACLE.reasons);
+  same(RL.DEADLINE, ORACLE.deadline);
+  same(RL.USB, ORACLE.usb);
+  same(RL.TOOL, ORACLE.tool);
+  same({head: RL.HELLO_HEAD, row: RL.ROW_BYTES}, ORACLE.hello);
+  same({fields: RL.UPP.FIELDS, header: RL.UPP.HEADER, version: RL.UPP.VERSION}, ORACLE.upp);
+  same(RL.KIND_NAMES, Object.fromEntries(Object.entries(ORACLE.kinds).map(([name, code]) => [code, name])));
+  same(RL.AREA_NAMES, Object.fromEntries(Object.entries(ORACLE.areas).map(([name, code]) => [code, name])));
+  for (const name of Object.keys(ORACLE.areas)) assert.ok(RL.AREA_LABEL[name], `a label for ${name}`);
+  for (const name of Object.values(ORACLE.reasons)) assert.ok(RL.SENTENCES[name], `a sentence for ${name}`);
+  same(Object.keys(RL.SENTENCES).sort(), Object.values(ORACLE.reasons).sort());
+});
+
+test("deadlines and the resend schedule equal the tool's (DONE 4)", () => {
+  for (const [length, unit, want] of ORACLE.reply_samples) assert.ok(Math.abs(RL.replyDeadlineS(length, unit) - want) < 1e-9, `reply ${length} ${unit}`);
+  for (const [length, unit, want] of ORACLE.write_samples) assert.ok(Math.abs(RL.writeDeadlineS(length, unit) - want) < 1e-9, `write ${length} ${unit}`);
+  const gen = RL.resendTimes();
+  same(ORACLE.resend.map(() => gen.next().value), ORACLE.resend);
+  assert.equal(RL.replyDeadlineS(), RL.DEADLINE.BASE_S);
+});
+
+test("a REOWON.UPP built by toolchain/package gives the areas and CRC-32 of its parse (DONE 5)", () => {
+  assert.ok(ORACLE.upp_cases.length >= 6);
+  for (const c of ORACLE.upp_cases) {
+    const blobBytes = unhex(c.hex);
+    if (c.error !== undefined) {
+      assert.throws(() => RL.parseUpdateFile(blobBytes), (err) => err.message === c.error, c.name);
+      continue;
+    }
+    const parsed = RL.parseUpdateFile(blobBytes);
+    same([parsed.commit, parsed.loadAddress, parsed.app.length, RL.crc32(parsed.app)], [c.commit, c.load_address, c.app_length, c.app_crc], c.name);
+    if (c.fpga === null) assert.equal(parsed.fpga, null, c.name);
+    else same([parsed.fpga.image.length, RL.crc32(parsed.fpga.image), parsed.fpga.imageId, parsed.fpga.mapRev],
+      [c.fpga.length, c.fpga.crc, c.fpga.image_id, c.fpga.map_rev], c.name);
+    // the area bytes the page takes out of the file: app -> app, FPGA image -> slot A, nothing for the others
+    const app = RL.sourceBytes("REOWON.UPP", blobBytes, "app");
+    same([app.data.length, app.loadAddress], [c.app_length, c.load_address], c.name);
+    if (c.fpga) same(RL.crc32(RL.sourceBytes("REOWON.UPP", blobBytes, "fpga_a").data), c.fpga.crc, c.name);
+    else assert.throws(() => RL.sourceBytes("REOWON.UPP", blobBytes, "fpga_a"), (err) => err instanceof RL.Failure && /an app only/.test(err.message), c.name);
+    for (const area of ["boot", "drive", "fpga_b"]) assert.throws(() => RL.sourceBytes("REOWON.UPP", blobBytes, area), RL.Failure, `${c.name} ${area}`);
+  }
+  const plain_file = Uint8Array.of(1, 2, 3);
+  same(RL.sourceBytes("x.bin", plain_file, "drive"), {data: plain_file, loadAddress: null});
+});
+
+//@CASES
+
+// ---------------------------------------------------------------- run
+const started = performance.now();
+let failures = 0;
+for (const [name, fn] of CASES) {
+  const t0 = performance.now();
+  try { await fn(); console.log(`ok   ${name.padEnd(64)} ${((performance.now() - t0) / 1000).toFixed(2)} s`); } catch (err) {
+    failures++; console.log(`FAIL ${name}\n${err && err.stack || err}`);
+  }
+}
+model.close();
+console.log(`ramloader_page_test: ${CASES.length - failures} of ${CASES.length} cases passed in ${((performance.now() - started) / 1000).toFixed(1)} s`);
+process.exit(failures ? 1 : 0);

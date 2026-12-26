@@ -106,6 +106,8 @@ class Refused extends Failure {
   }
 }
 class SessionLost extends Refused {}
+// The link was lost and picking it up again failed, or the loader went silent after its confirmation: what the loader holds is not known.
+class Interrupted extends Failure {}
 
 // ---------------------------------------------------------------- frames
 function encode(kind, seq, payload = EMPTY) {
@@ -337,7 +339,7 @@ class Session {
         if (!(err instanceof LinkLost || err instanceof SessionLost)) throw err;
         if (attempt === TOOL.RECONNECTS || !(await this.reconnected())) {
           const [done, total] = this.at;
-          throw new Failure(`The link to the loader was lost while ${what} at ${done} of ${total} bytes. ${err.message} ` +
+          throw new Interrupted(`The link to the loader was lost while ${what} at ${done} of ${total} bytes. ${err.message} ` +
             "Start the same step again: the loader keeps what it has and writes only what is missing.");
         }
       }
@@ -449,13 +451,18 @@ class Session {
   }
 
   // ---- write and boot
-  async writeArea(area, data, offset = 0, unfreeze = false) {
+  // What is refused before the loader is asked for anything; returns the flags of the WRITE requests.
+  checkWritable(area, data, offset = 0, unfreeze = false) {
     const row = this.hello.row(area), label = AREA_LABEL[area];
     if (row.access === ACCESS.READ_ONLY || area === "internal") throw new Failure(`The loader does not write ${label}: it is read only.`);
     if (row.access === ACCESS.UNITS_FLAG && !unfreeze) throw new Failure(`${label} is the frozen fallback: it is written only when its switch is on.`);
     if (!data.length) throw new Failure(`The file for ${label} is empty.`);
     if (offset < 0 || offset + data.length > row.length) throw new Failure(`${data.length} bytes at offset ${offset} do not fit ${label} (${row.length} bytes).`);
-    const flags = unfreeze && area === "fpga_b" ? WIRE.UNFREEZE : 0;
+    return unfreeze && area === "fpga_b" ? WIRE.UNFREEZE : 0;
+  }
+
+  async writeArea(area, data, offset = 0, unfreeze = false) {
+    const flags = this.checkWritable(area, data, offset, unfreeze), label = AREA_LABEL[area];
     const crc = await this.resumable(async () => {
       await this.stream("CHECK", area, flags, offset, data);
       return this.stream("WRITE", area, flags, offset, data);
@@ -463,13 +470,17 @@ class Session {
     return {area, offset, length: data.length, crc32: crc};
   }
 
-  async bootImage(image) {
+  checkBootImage(image) {
     const row = this.hello.row("boot");
     if (!image.length || image.length > row.length) throw new Failure(`The bootloader image of ${image.length} bytes is empty or does not fit the area of ${row.length} bytes.`);
-    const crc = crc32(image);
+    return row;
+  }
+
+  async bootImage(image) {
+    const row = this.checkBootImage(image), crc = crc32(image);
     await this.resumable(async () => {
       await this.stream("BOOT", "boot", 0, 0, image);
-      this.progress({what: "commit-sent"});
+      this.progress({what: "commit-sent", deadlineS: writeDeadlineS(image.length, row.unitBytes)});
       await this.ask("COMMIT", pack("II", image.length, crc));
     }, "sending the bootloader");
     return this.afterCommit(image.length, crc);
@@ -490,7 +501,7 @@ class Session {
       got = await this.crc("boot", 0, length);
     } catch (err) {
       if (!(err instanceof LinkLost || err instanceof SessionLost)) throw err;
-      throw new Failure(`The loader accepted the confirmation but then did not answer. ${err.message} Whether the bootloader is written is not known. ` +
+      throw new Interrupted(`The loader accepted the confirmation but then did not answer. ${err.message} Whether the bootloader is written is not known. ` +
         "Do not switch the unit off; wait, then read its state again, and take the battery out only when nothing else helps.");
     }
     if (got !== crc) {
@@ -625,7 +636,15 @@ function sourceBytes(name, blob, area) {
   throw new Failure(`${name} holds ${pack.fpga ? "an app and an FPGA image" : "an app only"}: it has nothing for ${AREA_LABEL[area]}.`);
 }
 
-//@SCRIPT-3
+// ---------------------------------------------------------------- export
+// What ramloader_page_test.mjs reaches (it runs this very script); the drawing code gets the same object.
+const RL = {
+  SYNC, WIRE, KINDS, AREAS, ACCESS, REASONS, DEADLINE, USB, TOOL, UPP, KIND_NAMES, AREA_NAMES, AREA_LABEL,
+  crc32, encode, FrameReader, Link, Hello, Session, replyDeadlineS, writeDeadlineS, resendTimes, refusalSentence, DOING, SENTENCES,
+  Failure, LinkLost, Refused, SessionLost, Interrupted, verifyBackup, FolderStore, DownloadStore, readChosen, parseUpdateFile, sourceBytes,
+  isUpdateFile, hex8, toHex, HELLO_HEAD, ROW_BYTES,
+};
+//@SCRIPT-4
 </script>
 </body>
 </html>
