@@ -1272,10 +1272,7 @@ fn selfcal_cancel_restores_the_stored_correction_key_cancel_restarts_the_user_se
     let (mut u, _) = selfcal_running();
     assert_ne!(u.engine.correction, stored.unwrap(), "the run's correction is not the stored one");
     assert!(u.app.selfcal_key_cancel(&mut u.engine, &stored));
-    assert_eq!(
-        (u.engine.correction, *u.app.acq_setup()),
-        (stored.unwrap(), Some(*u.app.user()))
-    );
+    assert_eq!((u.engine.correction, *u.app.acq_setup()), (stored.unwrap(), Some(*u.app.user())));
     assert_eq!(u.app.selfcal().last().map(|l| l.fail_ch()), Some(None));
     assert!(!u.app.selfcal_key_cancel(&mut u.engine, &stored));
     assert_eq!(u.engine.correction, stored.unwrap());

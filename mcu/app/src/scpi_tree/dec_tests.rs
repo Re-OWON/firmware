@@ -219,13 +219,18 @@ impl Rig {
         (stored, out.0)
     }
 
-    /// The state after `<node> <text>`, or the error it left.
-    fn set(&mut self, node: &str, text: &str) -> Result<Stored, i16> {
+    /// The state after `<node> <text>` and the error code it left (0 = none).
+    fn set_state(&mut self, node: &str, text: &str) -> (Stored, i16) {
         let (stored, _) = self.message(&format!("{node} {text}"));
         let reply = String::from_utf8(self.message(":SYST:ERR?").1).unwrap();
-        match reply.split(',').next().unwrap().parse().unwrap() {
-            0 => Ok(stored),
-            code => Err(code),
+        (stored, reply.split(',').next().unwrap().parse().unwrap())
+    }
+
+    /// The state after `<node> <text>`, or the error it left.
+    fn set(&mut self, node: &str, text: &str) -> Result<Stored, i16> {
+        match self.set_state(node, text) {
+            (stored, 0) => Ok(stored),
+            (_, code) => Err(code),
         }
     }
 }
@@ -540,9 +545,18 @@ fn forms(out: &mut Vec<String>, m: i128, exp: i32, units: Option<&[&str]>) {
     if let Some(u) = units {
         let unit = u[0];
         for (p, s) in [("M", -3), ("U", -6), ("N", -9), ("K", 3), ("MA", 6), ("G", 9)] {
-            let p = if p == "MA" && unit == "HZ" { "M" } else { p };
-            let pre = if p == "M" && unit == "HZ" && s == 6 { "M" } else { p };
-            out.push(format!("{}{pre}{unit}", text(m, exp - s, 1)));
+            // `M` before HZ is mega (the unit parse ignores case: no milli-hertz spelling), so
+            // the milli form is skipped and mega is spelled `M`
+            let p = match (p, unit) {
+                ("M", "HZ") => continue,
+                ("MA", "HZ") => "M",
+                _ => p,
+            };
+            out.push(format!("{}{p}{unit}", text(m, exp - s, 1)));
+        }
+        if unit == "HZ" {
+            // the case of the spelling changes nothing: mHz is mega, as the reference reads it
+            out.push(format!("{}mHz", text(m, exp - 6, 1)));
         }
     }
 }
@@ -638,6 +652,8 @@ fn half_count(d: Dec, Scale { num, pow10: k, den }: Scale) -> bool {
     n % dd == 0 && (n / dd) % 2 == 1
 }
 
+const RANGE_END: &str = "f64 range end: old overflowed to inf / underflowed to 0";
+
 const HALF: &str =
     "exact half-count: decimal rounds it away from zero (488.2), the f64 product fell short of it";
 
@@ -645,7 +661,7 @@ const HALF: &str =
 fn classify(s: &Setter, d: Dec, variant: u64) -> Option<&'static str> {
     let m = d.magnitude();
     if m > 308 || (m != i32::MIN && m < -306) {
-        return Some("f64 range end: old overflowed to inf / underflowed to 0");
+        return Some(RANGE_END);
     }
     let x: f64 = format!("{}e{}", d.mant, d.exp).parse().unwrap();
     match s.grid {
@@ -695,7 +711,16 @@ impl Differences {
             for t in inputs {
                 all.checked += 1;
                 let count = old_scaled(t, s.units).and_then(|x| (s.old)(x, v)).map_err(e);
-                let new = rig.set(s.node, t);
+                let (state, code) = rig.set_state(s.node, t);
+                let new = if code == 0 { Ok(state) } else { Err(code) };
+                if code != 0 {
+                    // a refused set stores nothing, whatever the f64 side says
+                    assert_eq!(
+                        state, start,
+                        "{} {t} (variant {v}): error {code} with a store",
+                        s.node
+                    );
+                }
                 if count.map(after) == new {
                     continue;
                 }
@@ -710,6 +735,17 @@ impl Differences {
                     // one count further from zero than the f64 one
                     let next = count.unwrap() + if d.neg { -1 } else { 1 };
                     assert_eq!(new, Ok(after(next)), "{row}");
+                } else if class == RANGE_END {
+                    // the engine ends where a magnitude well inside the f64 range ends: a value
+                    // past the top lands where 1E300 does, one under the bottom where 1E-300 does
+                    let inside = if d.magnitude() > 308 { "1E300" } else { "1E-300" };
+                    let inside = format!("{}{inside}", if d.neg { "-" } else { "" });
+                    assert_eq!(new, rig.set(s.node, &inside), "{row}: not where {inside} ends");
+                } else if let Ok(c) = count {
+                    // every other class: the stored count is a neighbour of the f64 one (a count
+                    // or an index one step away), never a wild value
+                    let near = [c - 1, c + 1].into_iter().any(|n| new == Ok(after(n)));
+                    assert!(near, "{class} | {row}: stored {new:?} is not a neighbour");
                 }
                 all.table.entry((s.node, class)).or_insert((0, row)).0 += 1;
             }
