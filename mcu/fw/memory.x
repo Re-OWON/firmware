@@ -56,6 +56,14 @@ ASSERT(_stack_guard_size >= 32 && (_stack_guard_size & (_stack_guard_size - 1)) 
 ASSERT(_stack_start >= _stack_end + _stack_guard_size,
        "stack below the statics: no stack above the guard");
 
+/* The RAM loader's start copies the staged image from STAGING (pass::state) to its link address
+   0x20002000 (settings::loader_image::LINK_ADDR) with a register-only forward copy; the source and
+   the target overlap, so a forward copy is correct only when the source lies at or above the
+   target. STAGING is in the statics, above the stack, so this holds today; the check fails a future
+   move of it below the target. */
+ASSERT(STAGING >= 0x20002000,
+       "RAM loader: the staging static must lie at or above the loader link address 0x20002000");
+
 SECTIONS
 {
   .preserved (NOLOAD) : ALIGN(4)
