@@ -73,6 +73,8 @@ host	scope-core	dep
 host	testdata/recorded	dev
 host	ui	dep
 ramloader	boot	dep
+ramloader	drivers	dep
+ramloader	usbd	dep
 scope-core	regs	dep
 scope-core	testdata/recorded	dev
 settings	fat	dep
