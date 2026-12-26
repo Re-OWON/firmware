@@ -43,12 +43,14 @@ IDX_MASK = (1 << IDX_BITS) - 1
 ELEM_BYTES = {DUAL: 2, SINGLE: 2, PEAK: 4}
 TRIG_LATENCY = Trigger.LATENCY  # clocks of the trigger block = elements at one element per clock
 TRIG_AHEAD = Trigger.AHEAD      # elements by which trig.idx may lead the stream
-# SETTLE_CLOCKS (imported above): settings write -> no old setting in the elements that follow; the front end exports it
+# SETTLE_CLOCKS (imported above): settings write -> no old setting in the elements that follow; the
+# front end exports it
 FIFO_WORDS = 1024
 READY_WORDS = 1000
 XY, HOST = 0, 1                 # port numbers
 
-Element = namedtuple("Element", "idx fmt lanes")        # lanes: 2 bytes (DUAL, SINGLE) or 4 bytes (PEAK)
+# lanes: 2 bytes (DUAL, SINGLE) or 4 bytes (PEAK)
+Element = namedtuple("Element", "idx fmt lanes")
 Event = namedtuple("Event", "idx lane", defaults=(0,))
 Record = namedtuple("Record", "info trig_idx last_idx clock")    # one line of Recorder.log
 Info = namedtuple("Info", "start length ref triggered lane fmt n ring")
@@ -64,23 +66,30 @@ class Rules:
     ring_wrap: bool = True              # readers wrap at the end of the ring
     margin: bool = True                 # arm at pre + TRIG_LATENCY
     drop_after_restart: bool = True     # wait for the front end to settle after a restart
-    run_off_drops: bool = True          # run 1 -> 0 without a stop request ends the record in flight: seg_count is final at once
+    # run 1 -> 0 without a stop request ends the record in flight: seg_count is final at once
+    run_off_drops: bool = True
     start_clears_valid: bool = True     # a ring being written is not a finished record
     overwrite_clears_fresh: bool = True    # an overwritten unread record is not "fresh" any more
-    sequence_ring_waits: bool = True    # a running sequence does not write a ring again while a reader has it
-    fresh: bool = True                  # NEXT at once if a record finished since the reader's last grant
+    # a running sequence does not write a ring again while a reader has it
+    sequence_ring_waits: bool = True
+    # NEXT at once if a record finished since the reader's last grant
+    fresh: bool = True
     fresh_cleared_by_grant: bool = True    # ... and only once per record
     hold_ignores_fresh: bool = True     # while held, NEXT gives the newest record again
     hold_sequence_sel: bool = True      # held sequence: ring `sel`
     unshown_waits: bool = True          # a deep record waits until a reader was given the last one
-    stop_drops_auto: bool = True        # stop request, normal mode: no trigger yet = dropped, also in the AUTO sweep
+    # stop request, normal mode: no trigger yet = dropped, also in the AUTO sweep
+    stop_drops_auto: bool = True
     stop_waits_for_finish: bool = True  # not "held" while a record that will finish is running
-    live_check_apply: bool = True       # `want` is looked at again when the chosen operation is applied
+    # `want` is looked at again when the chosen operation is applied
+    live_check_apply: bool = True
     release_at_arm: bool = True         # the host lowers `want` on arm
     release_at_run_hold: bool = True    # ... and on run/hold
-    release_before_grant: bool = True   # ... and a release also ends a request that is still waiting
+    # ... and a release also ends a request that is still waiting
+    release_before_grant: bool = True
     xy_asks_again: bool = True          # XY renews a waiting request at each frame toggle
-    xy_empty_plane: bool = True         # SINGLE, PEAK or a channel off: clear the plane, no dot, release
+    # SINGLE, PEAK or a channel off: clear the plane, no dot, release
+    xy_empty_plane: bool = True
     seg_time_without_request: bool = True  # segment time by `sel` alone
     odd_zip: bool = True                # SINGLE zip groups may have an odd number of samples
     short_full_window: bool = True      # full-ring SINGLE window one sample shorter
@@ -115,7 +124,7 @@ def ring_samples(n, fmt):
     return capacity(n, fmt) * (1 if fmt == DUAL else 2)
 
 
-# ---- rows as the MCU computes them (section 7) -----------------------------------------------------------------------
+# ---- rows as the MCU computes them (section 7) ---------------------------------------------------
 def window_words(fmt, samples, zip_m1=0):
     """FIFO words of a window of `samples` samples per channel"""
     if zip_m1:
@@ -176,24 +185,28 @@ class Recorder:
         self.log = []                           # finished records, for tests only
         self.violations = []                    # broken promises to the readers; must stay empty
         # writer
-        # IDLE, DROP, PRE, ARMED, POST, ENDED (waits for FINISH). IDLE, ARMED, POST and ENDED are the states of record_writer.py of the
-        # same names. The design has WAIT and FILL where the model has DROP and PRE, cut elsewhere: DROP = WAIT while the settling
-        # time runs; PRE = FILL and also WAIT when no settling time runs (a record that starts clean has no DROP). So no model
-        # state takes the name WAIT or FILL; see README.md, paragraph "Names in the model"
+        # IDLE, DROP, PRE, ARMED, POST, ENDED (waits for FINISH). IDLE, ARMED, POST and ENDED are
+        # the states of record_writer.py of the same names. The design has WAIT and FILL where the
+        # model has DROP and PRE, cut elsewhere: DROP = WAIT while the settling time runs; PRE =
+        # FILL and also WAIT when no settling time runs (a record that starts clean has no DROP). So
+        # no model state takes the name WAIT or FILL; see README.md, paragraph "Names in the model"
         self.state = "IDLE"
         self.rec = Settings()                   # settings of the record in flight
         self.ring = self.length = self.last_idx = 0
         self.fmt = None
         self.trig_got = self.trig_written = False
         self.trig_idx = self.trig_lane = 0
-        # index of the last element of the record, trig_idx + post (docs/47 section 3). The design has no such number: it counts the
-        # elements that are missing (`missing` of record_writer.py) and ends the record when none is left. The model keeps the index
-        # and compares it with last_idx; both reach the same element, only the ports are compared
+        # index of the last element of the record, trig_idx + post (docs/47 section 3). The design
+        # has no such number: it counts the elements that are missing (`missing` of
+        # record_writer.py) and ends the record when none is left. The model keeps the index and
+        # compares it with last_idx; both reach the same element, only the ports are compared
         self.end_idx = 0
         self.settle, self.drop_elems = 0, 0     # front end not clean yet: clocks, then elements
-        self.record_no = 0                      # tells the live record's owner from an owner of an older record
+        # tells the live record's owner from an owner of an older record
+        self.record_no = 0
         # slot manager
-        self.op = None                          # operation chosen in the last clock: its strobe is 1 in this one
+        # operation chosen in the last clock: its strobe is 1 in this one
+        self.op = None
         self.valid, self.info = [False] * RINGS, [None] * RINGS
         self.newest, self.count = 1, 0
         self.hold = False
@@ -201,7 +214,8 @@ class Recorder:
         self.sequence_running = False
         self.owned = [None, None]               # per reader: None or (ring, record_no)
         self.fresh = [False, False]
-        self.unshown = False                    # a finished deep record that no reader has been given
+        # a finished deep record that no reader has been given
+        self.unshown = False
         # segment time
         self.time_zero, self.trig_time, self.time = 0, 0, [0] * RINGS
         self.run_q = self.stop_q = False
@@ -211,9 +225,10 @@ class Recorder:
         self.written = None                     # element at the store's write port
         self.seg_time = 0                       # of ring `sel`
         self.stopped = False
-        self.vectors = None                     # vectors.PortVectors, if the port values are to be written to a file
+        # vectors.PortVectors, if the port values are to be written to a file
+        self.vectors = None
 
-    # ---- derived ---------------------------------------------------------------------------------------------------
+    # ---- derived ---------------------------------------------------------------------------------
     @property
     def arm(self):
         return self.state == "ARMED"
@@ -251,11 +266,12 @@ class Recorder:
         cap = capacity(self.rec.n, self.fmt)
         after = self.last_idx + 1
         triggered = self.trig_got and self.trig_written
-        ref = self.trig_idx if triggered else after             # without a trigger element: the next position
+        # without a trigger element: the next position
+        ref = self.trig_idx if triggered else after
         return Info((after - self.length) % cap, self.length, ref % cap, triggered, self.trig_lane if triggered else 0,
                     self.fmt, self.rec.n, self.ring)
 
-    # ---- one clock -------------------------------------------------------------------------------------------------
+    # ---- one clock -------------------------------------------------------------------------------
     def step(self, s, elem, event, arm_cmd):
         """All parts see the registers of the others as they are at the begin of the clock. So the manager comes before the
         writer, and a START takes effect after the writer has passed over this clock's element."""
@@ -282,13 +298,14 @@ class Recorder:
         """next value of `stopped`. A roll record never finishes, so it does not hold the bit back"""
         return (self.hold or s.stop) and not self._will_finish()
 
-    # ---- commands (section 4, table) -------------------------------------------------------------------------------
+    # ---- commands (section 4, table) -------------------------------------------------------------
     def _commands(self, s, arm_cmd):
         """what a command does to the manager; returns (restart, drop)"""
         restart = arm_cmd or (s.run and not self.run_q) or (self.stop_q and not s.stop)
         drop = restart or (self.rules.run_off_drops and self.run_q and not s.run and not s.stop)
         if self.op and (self.op[0] == "FINISH" and drop or self.op[0] == "START" and (drop or s.stop or not s.run)):
-            self.op = None                                      # the design looks at the command in CHOOSE, one clock ago
+            # the design looks at the command in CHOOSE, one clock ago
+            self.op = None
         if restart:
             self.hold = self.unshown = False
             self.fresh = [False, False]
@@ -298,7 +315,7 @@ class Recorder:
             self.sequence_running, self.hold = False, True
         return restart, drop
 
-    # ---- writer (section 3) ----------------------------------------------------------------------------------------
+    # ---- writer (section 3) ----------------------------------------------------------------------
     def _clean(self, elem):
         """is this element free of the old settings?"""
         if self.settle:
@@ -316,10 +333,12 @@ class Recorder:
         """stop rule (section 4) for a record that has not ended"""
         if self.rec.sequence:
             self.state = "IDLE"
-        elif self.rec.n == 0:                                   # deep: ends at once with what was written
+        # deep: ends at once with what was written
+        elif self.rec.n == 0:
             self.state = "ENDED" if self.length else "IDLE"
         elif not self.trig_got and (self.rec.sweep != AUTO or self.rules.stop_drops_auto):
-            self.state = "IDLE"                                 # with its trigger it finishes, `post` elements after it
+            # with its trigger it finishes, `post` elements after it
+            self.state = "IDLE"
 
     def _begin(self):
         """the clock of `start` is over: a record is in flight"""
@@ -332,12 +351,15 @@ class Recorder:
     def _change_fmt(self):
         """the element has another format than the record: the record ends without a result"""
         self._unsettled()
-        self.settle = max(self.settle - 1, 0)                   # this clock is the first of the settling time
-        self.state = "IDLE"                                     # the next START copies the settings that belong to it
+        # this clock is the first of the settling time
+        self.settle = max(self.settle - 1, 0)
+        # the next START copies the settings that belong to it
+        self.state = "IDLE"
 
     def _write(self, s, elem, event, drop):
         self.event, self.written = False, None
-        if drop:                                                # `drop` and `stop` win over the element and the event
+        # `drop` and `stop` win over the element and the event
+        if drop:
             self.state = "IDLE"
             self._unsettled()
         elif s.stop and self.state in ("DROP", "PRE", "ARMED", "POST") and not self.rec.roll:
@@ -354,7 +376,8 @@ class Recorder:
             margin = TRIG_LATENCY if self.rules.margin else 0
             if self.length >= min(self.rec.pre + margin, capacity(self.rec.n, self.fmt)):
                 self.state = "ARMED"
-                return                                          # `arm` is a register: no event before the next clock
+                # `arm` is a register: no event before the next clock
+                return
         if self.state == "ARMED" and event:
             self.state, self.trig_got, self.event = "POST", True, True
             self.trig_idx, self.trig_lane = event.idx, event.lane
@@ -379,11 +402,12 @@ class Recorder:
         if self.trig_got and self._at_or_past(elem.idx, self.trig_idx):
             self.trig_written = True
 
-    # ---- slot manager (section 4) ----------------------------------------------------------------------------------
+    # ---- slot manager (section 4) ----------------------------------------------------------------
     def _manage(self, s, drop):
         """one clock of CHOOSE or APPLY. True = `start`"""
         self.record_done, self.done = False, [False, False]
-        owned = {own[0] for own in self.owned if own}           # a ring is free in the clock after its release
+        # a ring is free in the clock after its release
+        owned = {own[0] for own in self.owned if own}
         for r, p in enumerate(self.ports):
             if not p.want:                                      # release
                 self.owned[r], p.grant = None, False
@@ -432,10 +456,12 @@ class Recorder:
         return newest if self.fresh[r] and self.rules.fresh else None
 
     def _pick_ring(self, s, owned):
-        if self.sequence_running:                               # a reader has it as LIVE if a new format ended its record
+        # a reader has it as LIVE if a new format ended its record
+        if self.sequence_running:
             return None if self.count in owned and self.rules.sequence_ring_waits else self.count
         assert 1 <= s.n <= 4 if s.sequence else s.n in (0, 1), "n does not fit the mode"
-        if s.n == 0 and not s.roll and self.unshown:            # the only ring still holds a record that nobody was given
+        # the only ring still holds a record that nobody was given
+        if s.n == 0 and not s.roll and self.unshown:
             return None
         if s.sequence or s.n == 0 or self.layout != (s.n, s.sequence):
             return None if owned else 0
@@ -486,11 +512,13 @@ class Recorder:
             return
         self._give(r, ring, self.info[ring], None)
         self.unshown = False                                    # deep: there is no other ring
-        if self.rules.fresh_cleared_by_grant:                   # an older ring only in a held sequence: `fresh` is not read there
+        # an older ring only in a held sequence: `fresh` is not read there
+        if self.rules.fresh_cleared_by_grant:
             self.fresh[r] = False
 
     def _start(self, s, ring, chosen):
-        self.unshown = False                                    # another layout or roll: the record is gone
+        # another layout or roll: the record is gone
+        self.unshown = False
         if not self.sequence_running:
             layout = (chosen.n, chosen.sequence)
             if chosen.sequence or self.layout != layout:
@@ -500,7 +528,8 @@ class Recorder:
             self.layout = layout
             self.sequence_running = chosen.sequence
             self.rec = chosen
-        self.rec.pre, self.rec.post = s.pre, s.post             # the writer copies the lengths in the clock of `start`
+        # the writer copies the lengths in the clock of `start`
+        self.rec.pre, self.rec.post = s.pre, s.post
         if self.rules.start_clears_valid:
             self.valid[ring] = False
         if ring == self.newest and self.rules.overwrite_clears_fresh:
@@ -608,11 +637,13 @@ class XyReader:
 
     def __init__(self, rules, store, port):
         self.rules, self.store, self.port = rules, store, port
-        self.state = "REST"                     # REST, ASK, WAIT, READ as docs/47 section 11; READ = CLEAR and DRAW of xy.py (`want` high)
+        # REST, ASK, WAIT, READ as docs/47 section 11; READ = CLEAR and DRAW of xy.py (`want` high)
+        self.state = "REST"
         self.on, self.roll, self.ch_enable = False, False, 0b11     # the copied rows
         self.info, self.at = None, 0
         self.dots = []                          # tags and values of the record being read
-        self.frames = []                        # finished records: (info, dots); an empty plane has no dots
+        # finished records: (info, dots); an empty plane has no dots
+        self.frames = []
         self.clears = 0                         # plane clears: one per record taken
         # the plane shown; the hidden plane holds a whole picture; the plane is on the screen
         self.front, self.complete, self.visible = 0, False, False

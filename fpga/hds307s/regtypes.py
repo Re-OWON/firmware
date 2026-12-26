@@ -1,8 +1,10 @@
-# Row type of the host register table (docs/46) and the constants of the image the row files need. The table itself is
-# assembled by regmap_v3.py from one row file per owner window (rows_<owner>.py); this leaf module imports nothing, so the
-# row files and regmap_v3.py can both import it. Standard library only: the MCU build reads the table.
+# Row type of the host register table (docs/46) and the constants of the image the row files need.
+# The table itself is assembled by regmap_v3.py from one row file per owner window
+# (rows_<owner>.py); this leaf module imports nothing, so the row files and regmap_v3.py can both
+# import it. Standard library only: the MCU build reads the table.
 #
-# Row(addr, name, kind, width, ...): the first three values are positional, every other column is a keyword.
+# Row(addr, name, kind, width, ...): the first three values are positional, every other column is a
+# keyword.
 #   kind "W" settings word, "S" strobe, "R" read (no side effect), "T" write stream data (at its pointer, then +1),
 #        "Q" read stream (FIFO pop), "P" stream pointer, "E" events (read; writing 1 clears the bit)
 #   width = the bits the FPGA uses, 16 when not stated; the MCU writes 16-bit words, the bits above are dropped. A settings
@@ -37,12 +39,17 @@
 #   width, signed (two's complement), fields ((name, lsb, width), ...) = of a settings row, from the structs
 from typing import NamedTuple
 
-IMAGE_ID_V3 = 0x53C4            # image ID of interface v3; later revisions of it change MAP_REV (0x04) only
-MAP_REV = 4 << 8 | 1            # current revision of the table: [15:8] major (an address or a meaning changed), [7:0] minor
+# image ID of interface v3; later revisions of it change MAP_REV (0x04) only
+IMAGE_ID_V3 = 0x53C4
+# current revision of the table: [15:8] major (an address or a meaning changed), [7:0] minor
+MAP_REV = 4 << 8 | 1
                                 # (rows added); the history of all revisions is in docs/46
-RELOAD_KEY = 0xD007             # 0xBE key, written twice, that reboots the FPGA into slot A (MCU bit order; = 0xB007 at the pads,
-                                # bit 13/14 swap; docs/18, docs/43); the MCU reads it as regs::RELOAD_KEY
-RELOAD_KEY_B = 0xD00B           # 0xBE key, written twice, that reboots the FPGA into slot B (MCU bit order; = 0xB00B at the pads);
+# 0xBE key, written twice, that reboots the FPGA into slot A (MCU bit order; = 0xB007 at the pads,
+RELOAD_KEY = 0xD007
+                                # bit 13/14 swap; docs/18, docs/43); the MCU reads it as
+                                # regs::RELOAD_KEY
+# 0xBE key, written twice, that reboots the FPGA into slot B (MCU bit order; = 0xB00B at the pads);
+RELOAD_KEY_B = 0xD00B
                                 # the MCU reads it as regs::RELOAD_KEY_B
 
 

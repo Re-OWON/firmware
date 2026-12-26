@@ -27,7 +27,8 @@ sp = rust_const('mcu/fw/src/status_page.rs', 'STATUS_PAGE')
 assert sp == flashmap.STATUS_PAGE, f'status_page.rs STATUS_PAGE {sp:#x} != flashmap.STATUS_PAGE {flashmap.STATUS_PAGE:#x} (memory.x FLASH end)'
 assert flashmap.rust_lit(sp) == '0x0807_D000'
 
-# the start of the calibration pages has three spellings, tied here; and swd_writable never lets an SWD write reach them.
+# the start of the calibration pages has three spellings, tied here; and swd_writable never lets an
+# SWD write reach them.
 layout_rs = open(os.path.join(ROOT, 'mcu/boot/src/layout.rs')).read()
 m = re.search(r'^pub const CALIBRATION: Range<u32> = (0x[0-9A-Fa-f_]+)\.\.(0x[0-9A-Fa-f_]+);', layout_rs, re.M)
 assert m, 'mcu/boot/src/layout.rs: no `pub const CALIBRATION: Range<u32> = 0x..0x..;`'
@@ -43,11 +44,13 @@ for lo, hi, installer, want in ((A, S, False, True), (S - P, S, False, True), (A
                                 (flashmap.FLASH_BASE, E, True, False), (A - P, A, False, False), (flashmap.FLASH_BASE, A, False, False), (flashmap.FLASH_BASE, A, True, True),
                                 (flashmap.FLASH_BASE, S, True, True), (A + 4, S, False, False), (A, A, False, False)):
     assert W(lo, hi, installer) == want, f'swd_writable({lo:#x}, {hi:#x}, installer={installer}) is not {want}'
-for page_start in range(C, E, P):   # every calibration page, and every word of the last one: no range with a byte in it is writable
+# every calibration page, and every word of the last one: no range with a byte in it is writable
+for page_start in range(C, E, P):
     for lo in (page_start, E - 4):
         assert not W(lo - P if lo - P >= 0 else 0, page_start + P, True) and not W(page_start, page_start + P, False)
 
-# The app base has one place. Spellings of 0x0800C800 / 0xC800 / the 0x70800 region length of the stock layout (any case, any `_`).
+# The app base has one place. Spellings of 0x0800C800 / 0xC800 / the 0x70800 region length of the
+# stock layout (any case, any `_`).
 SPELLING = re.compile(r'(?i)\b0x0?800_?c800\b|\b0x_?c800\b|\b0x0?70_?800\b')
 SKIP_DIRS = {'target', 'vendor', '.git', '__pycache__', 'blpatch', 'logs', 'ext'}
 SKIP_SUFFIX = {'.md', '.bin', '.elf', '.png', '.upp', '.gz', '.pyc', '.o', '.a', '.rlib', '.rmeta', '.d', '.lock'}
@@ -86,7 +89,8 @@ def spelling_hits(root):
 
 real = spelling_hits(os.path.abspath(ROOT))
 assert not real, 'app base spelled outside memory.x FLASH line (OWNBL-D6): ' + '; '.join(f'{r}:{n}: {l}' for r, n, l in real[:8])
-with tempfile.TemporaryDirectory() as d:    # one damage per case on a scratch tree: the check must fail
+# one damage per case on a scratch tree: the check must fail
+with tempfile.TemporaryDirectory() as d:
     for k, (rel, line) in enumerate((('mcu/fw/src/x.rs', 'const A: u32 = 0x0800_C800;'), ('toolchain/y.py', 'B = 0x0800c800'),
                                      ('toolchain/z.sh', '# 0xC800 + 4'), ('mcu/w.toml', 'len = 0x70800'), ('mcu/boot/src/layout.rs', 'pub const APP_BASE: u32 = 0x0800_C800;'))):
         p = os.path.join(d, f'bad{k}', rel); os.makedirs(os.path.dirname(p), exist_ok=True); open(p, 'w').write(line + '\n')

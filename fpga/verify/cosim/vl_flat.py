@@ -23,7 +23,8 @@ def strip_top(s):
     need(not other, "primitives not handled here: %s" % sorted(other))
     need(not re.search(r"\.INIT_\w+\(256'h(?!0+\))", s), "a block RAM has a start value other than 0")
     s = re.sub(r"\n\s*\.INIT_\w+\(256'h0+\),?", "", s)
-    s = re.sub(r",(\s*\)\s*\\?\w)", r"\1", s)               # a comma left at the end of a parameter list
+    # a comma left at the end of a parameter list
+    s = re.sub(r",(\s*\)\s*\\?\w)", r"\1", s)
     zero = lambda m: re.sub(r"\n    (?:\\\S+ |\w+)\s*\[\d+\] = \d+'[hd]0+;", "", m[0])
     return re.sub(r"\n  initial begin\n(?:    [^\n]*\n)*  end", zero, s)
 

@@ -29,12 +29,14 @@ import subprocess
 import sys
 import tempfile
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # -I drops the script dir from sys.path
+# -I drops the script dir from sys.path
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from flashmap import HOT_END as SLOW  # noqa: E402
-# The fw per-pass screen helpers called from pass_draw: draw_screen (-> overlay inputs) and sweep_track
-# (-> Sweep::track), and pass_draw itself (it sits in the memory.x hot line with every pass_*): its per-pass callees
-# held_refresh, TakeRunner::fft_peak (screen_view!) and Dma::run (every band push) are hot too; its conditional
-# callees scope_check and seg_sync are in ALLOW (slow on purpose).
+# The fw per-pass screen helpers called from pass_draw: draw_screen (-> overlay inputs) and
+# sweep_track (-> Sweep::track), and pass_draw itself (it sits in the memory.x hot line with every
+# pass_*): its per-pass callees held_refresh, TakeRunner::fft_peak (screen_view!) and Dma::run
+# (every band push) are hot too; its conditional callees scope_check and seg_sync are in ALLOW (slow
+# on purpose).
 ROOTS = (r'ui::screen::draw$', r'ui::sweep::Sweep<.*>>::step(::)?<', r'pass::screen::hot::draw_screen$',
          r'pass::screen::hot::sweep_track$', r'pass::screen::pass_draw$')
 # A root whose function is inlined into another one has no symbol of its own: the pattern then
@@ -57,21 +59,24 @@ ALLOW = {
     r'ui::screen::cold::fft_table$|scope_core::fft_peaks::': 'FFT peak table: built only with the Peaks item On, once per FFT screen update (cold by design, memory.x)',
     r'ui::screen::cold::fft_label_table$|fft_label::cold::draw_table': 'FFT peak table label / drawing: entered only when fft_table built a table (Peaks item On; cold by design, memory.x)',
     r'scope_core::decode::text::cold::(label_cold|entry_text_cold)::': 'bus row of DMX512 / 1-Wire / NEC / Modbus: label and box text of the four protocols, entered only while one is selected (cold by design, memory.x)',
-    # pass_draw's conditional callees (slow on purpose): each runs only on its own event, the per-pass part is a compare.
+    # pass_draw's conditional callees (slow on purpose): each runs only on its own event, the
+    # per-pass part is a compare.
     r'acquire::scope_check': 'progress bar: the image check runs only when ProgressBar::due (a self-cal / file task shows a percent)',
     r'pass::screen::seg_sync': 'idle draw passes only; returns at once unless segments are in use or HOR page 3 shows (cold by design, memory.x)',
     r'^ui::event_list::|decode::job::(key::Key>::listing_part|Page>::pages|DecodeJob>::page|DecodeJob>::set_page)\b': 'decode event list: the table draws only while Decode > List is On; view / drawn_key / page / set_page / listing_part are a few compares per pass or per decode start (memory.x cold block)',
-    # Crate + function name, any module path in between: a pure module move (B42 menu.rs -> menu/draw.rs) keeps matching.
+    # Crate + function name, any module path in between: a pure module move (B42 menu.rs ->
+    # menu/draw.rs) keeps matching.
     r'^ui::(\w+::)*((about|fpga_image)::cold::draw|cold::(selfcal_panel|panel_draw))$': 'modal screens (About, FPGA image, self-cal and confirm panel): drawn only while shown',
 }
 
 
-# Rate diagnosis (fftrate 0.87/0.90x): `#[inline]` helpers of the per-step / per-sample / per-pass path that the
-# image of app 3e73a5e3a (hds307s-fw at opt-level s) and the image of 1353502e5 inlined, and every image built
-# with hds307s-fw at opt-level z (builds 7757990dd, e25c71f7d) calls out of line: the fw crate
-# is the fat-LTO root, so the generics and `#[inline]` items it instantiates (TakeRunner::poll<FifoIo>, the pass_* fns)
-# carry `minsize`, where LLVM ignores the inline hint. StepStats / bin_of then even run from slow flash (app::diag is
-# no hot-zone module). `--inline` walks from INLINE_ROOTS and FAILs on any reachable MUST_INLINE function.
+# Rate diagnosis (fftrate 0.87/0.90x): `#[inline]` helpers of the per-step / per-sample / per-pass
+# path that the image of app 3e73a5e3a (hds307s-fw at opt-level s) and the image of 1353502e5
+# inlined, and every image built with hds307s-fw at opt-level z (builds 7757990dd, e25c71f7d) calls
+# out of line: the fw crate is the fat-LTO root, so the generics and `#[inline]` items it
+# instantiates (TakeRunner::poll<FifoIo>, the pass_* fns) carry `minsize`, where LLVM ignores the
+# inline hint. StepStats / bin_of then even run from slow flash (app::diag is no hot-zone module).
+# `--inline` walks from INLINE_ROOTS and FAILs on any reachable MUST_INLINE function.
 INLINE_ROOTS = ROOTS + (r'fpgamap::take_run::TakeRunner>::poll::<', r'pass::\w+::pass_\w+')
 MUST_INLINE = {
     r'^scope_core::interp::(point|phase)$': 'per interpolated sample (TakeRunner::poll, spans::math::display_math_interp)',

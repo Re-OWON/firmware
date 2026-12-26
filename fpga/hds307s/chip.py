@@ -1,12 +1,14 @@
-# Chip top hds307s_fpga (docs/43): what place and route builds into the bitstream. One top-level port per chip pin
-# (pins.py), named as the pin. Four parts side by side, each with a signature; all connections between them are here:
+# Chip top hds307s_fpga (docs/43): what place and route builds into the bitstream. One top-level
+# port per chip pin (pins.py), named as the pin. Four parts side by side, each with a signature; all
+# connections between them are here:
 #   u_clocks    PLLs, global clock buffers, capture phase stepper (clocks.py, clock_table.py)
 #   u_pads      pad registers, pin order, external bus pads, sleep gates and reload trigger (pads.py, multiboot.py)
 #   u_core      the oscilloscope itself (top.py), the same in every image
 #   u_testbank  on-device self-tests (testbank.py), only in the test and unit images
 # Chip(spec): the image (top.ImageSpec, built by emit.py).
-# Emit: `python -m hds307s.emit chip OUTDIR` (module name hds307s_fpga, plus the clock constraints clocks.sdc).
-# Verification: fpga/verify/chip/verify.sh (chip testbench + budget synthesis), fpga/verify/chip/pnr.sh (place and route).
+# Emit: `python -m hds307s.emit chip OUTDIR` (module name hds307s_fpga, plus the clock constraints
+# clocks.sdc). Verification: fpga/verify/chip/verify.sh (chip testbench + budget synthesis),
+# fpga/verify/chip/pnr.sh (place and route).
 from amaranth.hdl import ClockDomain, ClockSignal, Elaboratable, IOPort, Module, ResetSignal, Signal
 from amaranth.lib.wiring import connect
 
@@ -36,12 +38,15 @@ class Chip(Elaboratable):
         m.submodules.u_clocks = clocks = Clocks()
         m.submodules.u_core = core = Top(self.spec, own_domains=False)
         m.submodules.u_pads = pads = Pads(self.pins)
-        self.blocks = {"u_clocks": clocks, "u_core": core, "u_pads": pads}      # read by port_check.py, as is `tied`
+        # read by port_check.py, as is `tied`
+        self.blocks = {"u_clocks": clocks, "u_core": core, "u_pads": pads}
         self.tied = ()
-        # The shared clock domains belong here: a domain that one part defines does not exist in the parts beside it, and
-        # its clock and reset would become two more ports of the chip there (port_check.py foreign_ports refuses that)
+        # The shared clock domains belong here: a domain that one part defines does not exist in the
+        # parts beside it, and its clock and reset would become two more ports of the chip there
+        # (port_check.py foreign_ports refuses that)
         for domain, net in DOMAIN_CLOCK.items():
-            # `core` has no domain reset: with some 7000 flip-flops its reset needs a register per block (top.py)
+            # `core` has no domain reset: with some 7000 flip-flops its reset needs a register per
+            # block (top.py)
             m.domains += ClockDomain(domain, reset_less=domain == "core")
             m.d.comb += ClockSignal(domain).eq(clocks.clk[net])
             if domain != "core":

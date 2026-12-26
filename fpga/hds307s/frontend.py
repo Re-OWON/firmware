@@ -1,11 +1,14 @@
-# Sample front end (spec docs/32): per ADC pad group offset + clamp + gain + saturation + GND select (the stock
-# arithmetic, stock ADC input stage), then the element former: rec stream (DUAL / SINGLE / PEAK, decimation =
-# valid low) and the raw stream (every clock) with the element index (docs/31 §1).
-# Clock domain: core. Ports: adc (AdcIn) in; rec (RecStream) to the recorder, raw (RawStream) to trigger and stats;
-# settings = the native frontend record (register window 0x20-0x2F, docs/46 §4); the GND select is loaded from the record
-# into frontend-local registers and applied in the saturation register (a coupling / position write applies 2 clocks later). Verification: fpga/verify/frontend/.
-# Three parts: gain and offset (sample_path), the acquisition low-pass (lowpass.py; before the trigger tap and the element
-# former: trigger and record see the same samples, in packed SINGLE those of group a), and high resolution (high_resolution; only the stored samples).
+# Sample front end (spec docs/32): per ADC pad group offset + clamp + gain + saturation + GND select
+# (the stock arithmetic, stock ADC input stage), then the element former: rec stream (DUAL / SINGLE
+# / PEAK, decimation = valid low) and the raw stream (every clock) with the element index (docs/31
+# §1). Clock domain: core. Ports: adc (AdcIn) in; rec (RecStream) to the recorder, raw (RawStream)
+# to trigger and stats; settings = the native frontend record (register window 0x20-0x2F, docs/46
+# §4); the GND select is loaded from the record into frontend-local registers and applied in the
+# saturation register (a coupling / position write applies 2 clocks later). Verification:
+# fpga/verify/frontend/. Three parts: gain and offset (sample_path), the acquisition low-pass
+# (lowpass.py; before the trigger tap and the element former: trigger and record see the same
+# samples, in packed SINGLE those of group a), and high resolution (high_resolution; only the stored
+# samples).
 from amaranth.hdl import *
 from amaranth.lib import data, wiring
 from amaranth.lib.wiring import In, Out
@@ -15,30 +18,37 @@ from .eg4 import mult18
 from .noreset import holds
 from .lowpass import LowPass, SETTLE_CLOCKS as LOWPASS_SETTLE_CLOCKS
 
-GROUPS = ("a", "b")                 # pad group a = pins of 0x4B, b = 0x4C; DUAL: lane 0 = a, lane 1 = b
-REG = {                             # per group, native fields: offset, clamp thresholds + values, gain, GND value, relays
+# pad group a = pins of 0x4B, b = 0x4C; DUAL: lane 0 = a, lane 1 = b
+GROUPS = ("a", "b")
+# per group, native fields: offset, clamp thresholds + values, gain, GND value, relays
+REG = {
     "a": ("adc_ofs_a", "over_thr_a", "under_thr_a", "clamp_vals_a", "gain_a", "gnd_pos_a", "fe_ch1"),
     "b": ("adc_ofs_b", "over_thr_b", "under_thr_b", "clamp_vals_b", "gain_b", "gnd_pos_b", "fe_ch2"),
 }
 COUPLING_GND = 2                    # fe_chN coupling code (iface.FeRow): GND
 # Timing the record model and the benches rely on (clocks):
-REC_D = 1                           # rec.valid comes this many clocks after the clock behind the element's last raw beat
-# Settings write -> every element that leaves after this has no old setting in it: the low-pass is settled (settings
-# registers, stage registers, two boxcars of the longest length), then the sample register (1) and the rec delay.
-# In simulation the low-pass alone settles 9 clocks earlier (33 against 42); the sum is an upper bound.
+# rec.valid comes this many clocks after the clock behind the element's last raw beat
+REC_D = 1
+# Settings write -> every element that leaves after this has no old setting in it: the low-pass is
+# settled (settings registers, stage registers, two boxcars of the longest length), then the sample
+# register (1) and the rec delay. In simulation the low-pass alone settles 9 clocks earlier (33
+# against 42); the sum is an upper bound.
 SETTLE_CLOCKS = LOWPASS_SETTLE_CLOCKS + 1 + REC_D
-INTERVAL_BITS = 30                  # bits of the sample interval - 1: the largest reload the MCU writes, 2 x 500,000,000 - 1 (slowest
+# bits of the sample interval - 1: the largest reload the MCU writes, 2 x 500,000,000 - 1 (slowest
+INTERVAL_BITS = 30
                                     # rate, dual-channel PEAK), is below 2^30
-# High resolution: the mean of 2^k samples, k = 0..15. The samples are added as sample x 2^(15 - k), so the mean always sits
-# in bits [15:23] of the sum and needs no output shifter. The sum starts at half a code (2^14) for the rounding.
-# 2^k samples of -128..127 x 2^(15 - k) + 2^14 fit 23 signed bits.
+# High resolution: the mean of 2^k samples, k = 0..15. The samples are added as sample x 2^(15 - k),
+# so the mean always sits in bits [15:23] of the sum and needs no output shifter. The sum starts at
+# half a code (2^14) for the rounding. 2^k samples of -128..127 x 2^(15 - k) + 2^14 fit 23 signed
+# bits.
 MEAN_LSB = 15
 SUM_BITS = MEAN_LSB + 8
 HALF_CODE = 1 << 14
 
 
-# settings of the frontend block, handed over by the facade. Each setting is declared here and nowhere else: the register
-# table (rows_*.py) names the field and takes its width, sign and place from this struct
+# settings of the frontend block, handed over by the facade. Each setting is declared here and
+# nowhere else: the register table (rows_*.py) names the field and takes its width, sign and place
+# from this struct
 class FrontendSettings(data.Struct):
     sample_div: INTERVAL_BITS
     interleave: 1
@@ -66,8 +76,8 @@ class FrontEnd(wiring.Component):
             "rec": Out(RecStream),
             "raw": Out(RawStream),
             "settings": In(FrontendSettings),
-            # no status port: the register table has no frontend read row nor event (regmap_v3 STATUS_FIELDS,
-            # EVENT_BLOCKS)
+            # no status port: the register table has no frontend read row nor event (regmap_v3
+            # STATUS_FIELDS, EVENT_BLOCKS)
         })
 
     def sample_path(self, m, g):
@@ -77,9 +87,10 @@ class FrontEnd(wiring.Component):
         st = self.settings
         r_off, r_over, r_under, r_vals, r_gain, r_pos, r_fe = REG[g]
         offset = st[r_off]                           # signed 8
-        # the MCU precomputes in the pad domain over_thr = min(hi, 127) - ofs and under_thr = max(lo, -128) - ofs
-        # (signed 10) and clamp_vals = {clip8(hi), clip8(lo)} (docs/46 §4); for every pad / ofs / hi / lo this gives the
-        # same result as clamping to [lo, hi] and then to -128..127 (checked exhaustively)
+        # the MCU precomputes in the pad domain over_thr = min(hi, 127) - ofs and under_thr =
+        # max(lo, -128) - ofs (signed 10) and clamp_vals = {clip8(hi), clip8(lo)} (docs/46 §4); for
+        # every pad / ofs / hi / lo this gives the same result as clamping to [lo, hi] and then to
+        # -128..127 (checked exhaustively)
         over_thr, under_thr = st[r_over], st[r_under]   # signed 10
         over_val, under_val = st[r_vals][8:16].as_signed(), st[r_vals][0:8].as_signed()
 
@@ -97,12 +108,14 @@ class FrontEnd(wiring.Component):
         m.d.comb += [clamped_18.eq(clamped), gain_18.eq(st[r_gain])]   # signed 12, 1024 = 1.0
         product = mult18(m, f"gain_mult_{g}", clamped_18, gain_18, signed=True)
 
-        # product / 1024, rounded to the nearest code (a half rounds up). 10 bits: -128 x a gain near -2.0 gives +256
+        # product / 1024, rounded to the nearest code (a half rounds up). 10 bits: -128 x a gain
+        # near -2.0 gives +256
         scaled = Signal(signed(10), name=f"scaled_{g}")
         fits = (scaled[7] == scaled[9]) & (scaled[8] == scaled[9])      # -128..127
-        # GND coupling: the channel position replaces the saturated sample inside the saturation register. gnd_sel and
-        # gnd_value are frontend-local copies of the record fields (the record flip-flops sit in the register bank, far
-        # from this path), so a coupling / position write applies 2 clocks later (copy, then saturation register)
+        # GND coupling: the channel position replaces the saturated sample inside the saturation
+        # register. gnd_sel and gnd_value are frontend-local copies of the record fields (the record
+        # flip-flops sit in the register bank, far from this path), so a coupling / position write
+        # applies 2 clocks later (copy, then saturation register)
         gnd_sel, gnd_value = Signal(name=f"gnd_sel_{g}"), Signal(signed(8), name=f"gnd_value_{g}")
         sample_d = Signal(signed(8), name=f"sample_d_{g}")               # = the saturation register
         m.d.sync += [
@@ -120,9 +133,10 @@ class FrontEnd(wiring.Component):
         log2_current = Signal(4, name="mean_log2")
         with m.If(elem_end):
             m.d.sync += log2_current.eq(log2_next)
-        # a window starts on the beat whose count is 2^k - 1 (in general: low k bits all ones, which only restarts early
-        # sums that nobody reads) and on the first beat of an element. Registered one beat earlier, where these low bits
-        # are still 0; elem_end is the beat with count 0.
+        # a window starts on the beat whose count is 2^k - 1 (in general: low k bits all ones, which
+        # only restarts early sums that nobody reads) and on the first beat of an element.
+        # Registered one beat earlier, where these low bits are still 0; elem_end is the beat with
+        # count 0.
         window_start = Signal(init=1, name="mean_window_start")
         m.d.sync += window_start.eq((count[0:15] & window_mask) == 0)
         # the sample taken at elem_end is already the first one of the next element
@@ -157,24 +171,25 @@ class FrontEnd(wiring.Component):
             d = Signal(signed(8), name=f"sample_in_{g}")
             m.d.comb += d.eq(lowpass.filtered[lane])
             sample[g] = Signal(signed(8), name=f"sample_{g}")
-            # same D as sample, own register for the PEAK compare (timing: the shared register's fanout to raw / rec
-            # routed into the min/max CE path); keep: yosys would merge the two
+            # same D as sample, own register for the PEAK compare (timing: the shared register's
+            # fanout to raw / rec routed into the min/max CE path); keep: yosys would merge the two
             sample_peak[g] = Signal(signed(8), name=f"sample_peak_{g}", attrs={"keep": 1})
             m.d.sync += [sample[g].eq(d), sample_peak[g].eq(d)]
             sample_in[g] = d
 
-        # ---- acquisition settings: applied copy, loaded at an element end ------------------------------------------
+        # ---- acquisition settings: applied copy, loaded at an element end ------------------------
         # 0x20/0x21 SAMPLE_RELOAD = interval - 1 itself (docs/46 §4); the MCU builds it
-        # (mcu/fpgamap AcqRegs::v3_sample_reload: 2 x div - 1 for dual PEAK, else max(div, 1) - 1), so no PEAK doubling
-        # and no div - 1 carry here.
-        # One (min, max) pair per interval in PEAK.
-        # snapshot of the shadow, registered each clock (one snapshot: reload, single and peak always belong together)
+        # (mcu/fpgamap AcqRegs::v3_sample_reload: 2 x div - 1 for dual PEAK, else max(div, 1) - 1),
+        # so no PEAK doubling and no div - 1 carry here. One (min, max) pair per interval in PEAK.
+        # snapshot of the shadow, registered each clock (one snapshot: reload, single and peak
+        # always belong together)
         reload_reg = st.sample_div   # the two sample_reload rows, never half-written
-        # stage 1 registers the value, its zero chunks and the modes (no reductions in front of the load select);
-        # stage 2 = the load point (>= 2 clocks after the shadow write; a register pair is never half-written)
+        # stage 1 registers the value, its zero chunks and the modes (no reductions in front of the
+        # load select); stage 2 = the load point (>= 2 clocks after the shadow write; a register
+        # pair is never half-written)
         reload_s1 = Signal(INTERVAL_BITS)
-        # power-up: the registered reload_next is 0, so its zero flags start at 1 (a 0 flag with count 0 at the first
-        # elem_end would start a 2^30-clock element: the element former stalls)
+        # power-up: the registered reload_next is 0, so its zero flags start at 1 (a 0 flag with
+        # count 0 at the first elem_end would start a 2^30-clock element: the element former stalls)
         lo_zero = Signal(init=1, name="reload_lo_zero")
         hi_zero = Signal(init=1, name="reload_hi_zero")
         peak_s1 = Signal()
@@ -189,7 +204,8 @@ class FrontEnd(wiring.Component):
             hires_s1.eq(peak_row.hires_log2),
         ]
         reload_next = Signal(INTERVAL_BITS)                   # interval - 1
-        reload_next_zero = Signal(init=1)            # reload_next == 0 (registered with it; power-up as above)
+        # reload_next == 0 (registered with it; power-up as above)
+        reload_next_zero = Signal(init=1)
         single_next = Signal()
         peak_next = Signal()
         hires_next = Signal(4)
@@ -204,17 +220,21 @@ class FrontEnd(wiring.Component):
             window_mask_next.eq((Const(1, 16) << hires_s1) - 1),
         ]
 
-        single = Signal()                            # 0x22 interleave: single channel (lane 0 = group a = first)
+        # 0x22 interleave: single channel (lane 0 = group a = first)
+        single = Signal()
         peak = Signal()                              # 0x23 = 1
         # packed SINGLE (docs/32): interleave at a slow rate (reload_next != 0). The groups' samples
-        # sit 4 ns apart there, not half an interval, so an element = two consecutive interval samples of group a
-        # (lane 0 = interval n, lane 1 = n + 1), one element per 2 intervals. reload_next 0 (250 MSa/s) keeps (a, b). PEAK
-        # is per group and ignores interleave (the MCU never sets both). Loaded with single / peak / reload_next (same load point).
+        # sit 4 ns apart there, not half an interval, so an element = two consecutive interval
+        # samples of group a (lane 0 = interval n, lane 1 = n + 1), one element per 2 intervals.
+        # reload_next 0 (250 MSa/s) keeps (a, b). PEAK is per group and ignores interleave (the MCU
+        # never sets both). Loaded with single / peak / reload_next (same load point).
         packed = Signal(name="packed")
-        count = Signal(INTERVAL_BITS)                         # clocks left in the element being formed
-        first = Signal(init=1)                       # first beat of an element (PEAK min/max restart)
-        # elem_end = (count == 0) as a register, derived from count's next value (the zero compare as the
-        # count mux select missed timing on the 125 MHz capture clock)
+        # clocks left in the element being formed
+        count = Signal(INTERVAL_BITS)
+        # first beat of an element (PEAK min/max restart)
+        first = Signal(init=1)
+        # elem_end = (count == 0) as a register, derived from count's next value (the zero compare
+        # as the count mux select missed timing on the 125 MHz capture clock)
         elem_end = Signal(init=1)
         window_mask = Signal(15)                     # 2^k - 1 of the applied k
         m.d.sync += [
@@ -229,7 +249,7 @@ class FrontEnd(wiring.Component):
 
         mean = self.high_resolution(m, sample_in, count, elem_end, hires_next, window_mask)
 
-        # ---- PEAK min/max per group over the element, including this beat ---------------------------------------------
+        # ---- PEAK min/max per group over the element, including this beat ------------------------
         low, high, elem_low, elem_high = {}, {}, {}, {}
         for g in GROUPS:
             acc_low, acc_high = Signal(signed(8), name=f"acc_low_{g}"), Signal(signed(8), name=f"acc_high_{g}")
@@ -243,15 +263,18 @@ class FrontEnd(wiring.Component):
                 high[g].eq(Mux(first | above, s, acc_high)),
             ]
             m.d.sync += [acc_low.eq(low[g]), acc_high.eq(high[g])]
-            elem_low[g], elem_high[g] = acc_low, acc_high   # the element's min/max in the clock after elem_end
-        # ---- element index; the element is emitted one clock after elem_end: then acc_low/acc_high hold its
+            # the element's min/max in the clock after elem_end
+            elem_low[g], elem_high[g] = acc_low, acc_high
+        # ---- element index; the element is emitted one clock after elem_end: then acc_low/acc_high
+        #      hold its
         # min/max including the last beat -------------------------
         idx = Signal(IDX_BITS)                       # index of the element being formed
         emit, emit_peak, emit_single = Signal(name="emit"), Signal(name="emit_peak"), Signal(name="emit_single")
         emit_idx = Signal(IDX_BITS)
         emit_packed = Signal(name="emit_packed")
-        # packed: pair_second = the interval ending now completes the pair (toggles per interval end, 0 while not
-        # packed); pair_a = group a's mean of the pair's first interval (taken in the clock after its end)
+        # packed: pair_second = the interval ending now completes the pair (toggles per interval
+        # end, 0 while not packed); pair_a = group a's mean of the pair's first interval (taken in
+        # the clock after its end)
         pair_second = Signal(name="pair_second")
         pair_a = Signal(signed(8), name="pair_a")
         elem_out = Signal(name="elem_out")           # this interval end emits an element
@@ -264,7 +287,7 @@ class FrontEnd(wiring.Component):
         with m.If(elem_out):
             m.d.sync += [idx.eq(idx + 1), emit_idx.eq(idx), emit_peak.eq(peak), emit_single.eq(single),
                          emit_packed.eq(packed)]
-        # ---- rec stream (registered) ------------------------------------------------------------------------------
+        # ---- rec stream (registered) -------------------------------------------------------------
         elem = Signal.like(self.rec.elem, name="rec_elem", reset_less=True)
         holds(elem)                                 # loads only under emit
         m.d.comb += self.rec.elem.eq(elem)
@@ -280,7 +303,7 @@ class FrontEnd(wiring.Component):
                              elem.lane[1].eq(Mux(emit_packed, mean["a"], mean["b"])),
                              elem.lane[2].eq(0), elem.lane[3].eq(0)]
 
-        # ---- raw stream: every clock, the beat the element former takes now ----------------------------------------
+        # ---- raw stream: every clock, the beat the element former takes now ----------------------
         m.d.comb += [
             self.raw.beat.idx.eq(idx), self.raw.beat.single.eq(single), self.raw.beat.packed.eq(packed),
             # pair_second can stay high for one more element after packed SINGLE ends

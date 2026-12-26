@@ -56,7 +56,8 @@ def main():
           % (len(captures), len(cd), len(dnets)))
     if not (len(captures) == len(cd) == 7 and len(dnets) == 6 and dof.get("half") == dof.get("ref")):
         bad.append("cap")
-    ocv = drivers(r"ut_ocv_cap_\d+", "DFF")                       # A6: own CE each, D = the launch net direct
+    # A6: own CE each, D = the launch net direct
+    ocv = drivers(r"ut_ocv_cap_\d+", "DFF")
     od = {c for c in ocv.values() if c}
     odn = {tuple(cells[c]["connections"]["D"]) for c in od}
     print("A6 ocv captures: %d nets, %d distinct DFF drivers, D nets %d, = ref D %s (want 64 / 64 / 1 / True)"

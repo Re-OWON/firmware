@@ -17,15 +17,16 @@ The last line is ADC_PINS PASS or ADC_PINS FAIL (exit 1).
 import re
 import sys
 
-# Pins of the converter data bits 0..7 per channel: board notes, 'ADC input stage' (found by simulating the stock image:
-# single pins driven, the codes read back)
+# Pins of the converter data bits 0..7 per channel: board notes, 'ADC input stage' (found by
+# simulating the stock image: single pins driven, the codes read back)
 BOARD = {
     "CH1": ("adc__a", "adc_d8 adc_d9 adc_d10 adc_d11 adc_d12 adc_d13 adc_d14 adc_d15".split()),
     "CH2": ("adc__b", "adc_d7 adc_d6 adc_d5 adc_d4 adc_d3 adc_d2 adc_d0 adc_d1".split()),
 }
 TOP, FRONTEND, PAD_REGISTER = "hds307s_fpga", ".frontend", "EG_LOGIC_IDDR"
 
-NAME = r"(?:\\\S+|[A-Za-z_][\w$]*)"                       # a Verilog name, plain or escaped (\name up to a space)
+# a Verilog name, plain or escaped (\name up to a space)
+NAME = r"(?:\\\S+|[A-Za-z_][\w$]*)"
 MODULE = re.compile(rf"^module ({NAME}) *\(.*?^endmodule", re.M | re.S)
 INSTANCE = re.compile(rf"^  ({NAME}) +(?:#\(.*?\n  \) )?({NAME}) +\(\n(.*?)\n  \);", re.M | re.S)
 OUTPUT = re.compile(rf"^  output (?:\[[^\]]*\] )?({NAME}) *;", re.M)
@@ -93,7 +94,8 @@ def errors(text):
     found = []
     for channel, (port, pins) in BOARD.items():
         bits = re.search(rf"^  assign {port} = \{{(.*?)\}};", chip.modules[frontend[0]], re.M)
-        nets = [plain(net) for net in reversed(bits[1].split(","))] if bits else []      # bit 0 first
+        # bit 0 first
+        nets = [plain(net) for net in reversed(bits[1].split(","))] if bits else []
         if len(nets) != len(pins):
             found.append(f"{channel}: {port} of the front end is not a list of {len(pins)} nets")
             continue
@@ -119,7 +121,8 @@ def main(argv):
     text = open(argv[0], encoding="utf-8").read()
     wrong = errors(text)
     if not wrong:
-        for one, other in (("adc_d0", "adc_d1"), ("adc_d7", "adc_d8")):      # inside CH2; between CH2 and CH1
+        # inside CH2; between CH2 and CH1
+        for one, other in (("adc_d0", "adc_d1"), ("adc_d7", "adc_d8")):
             if len(errors(exchanged(text, one, other))) != 2:
                 wrong.append(f"the check does not see {one} and {other} exchanged")
     for line in wrong:

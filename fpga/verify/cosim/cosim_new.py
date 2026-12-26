@@ -49,7 +49,8 @@ class RawFpga(C.Fpga):
 def model(name):
     """a stock/recovered netlist -> C.Fpga (swap1314); this design's top ('s7...') speaks interface v3 only, so the
     stock-firmware scenarios do not apply to it: it is driven by fpga/verify/v3stim (RawFpga)"""
-    # v3stim/run.sh points S7TOP_LIB at this tree's libcosim_s7top_<sha>.so (parallel jobs share the model directory)
+    # v3stim/run.sh points S7TOP_LIB at this tree's libcosim_s7top_<sha>.so (parallel jobs share the
+    # model directory)
     if not name.startswith("s7"):
         return C.Fpga(name)
     raise SystemExit("stock-firmware scenarios do not run on the s7 top (interface v3 only): use fpga/verify/v3stim")

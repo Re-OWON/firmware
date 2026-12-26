@@ -1,7 +1,8 @@
-# The clocks of the chip in one table: PLL parameters, PLL outputs, global clock buffers, and what follows from them:
-# the clock constraints of place and route (sdc(), written beside chip.v by emit.py) and the clock arguments of the
-# timing analysis (sta_args() for flow_seed.sh, PLL_CLOCKS for pll_post.py). Frequencies are computed from the PLL
-# dividers. Standard library only, so the flow scripts run it without Amaranth:
+# The clocks of the chip in one table: PLL parameters, PLL outputs, global clock buffers, and what
+# follows from them: the clock constraints of place and route (sdc(), written beside chip.v by
+# emit.py) and the clock arguments of the timing analysis (sta_args() for flow_seed.sh, PLL_CLOCKS
+# for pll_post.py). Frequencies are computed from the PLL dividers. Standard library only, so the
+# flow scripts run it without Amaranth:
 #   python3 -m hds307s.clock_table sdc|sta|hold_min
 # Parameter values and buffer names are the stock design's.
 import math
@@ -10,8 +11,11 @@ import sys
 
 CLK_IN_MHZ = 10.0                        # board oscillator on pin clk_in, reference of PLL3
 
-PLL3_PARAMS = dict(        # FIN 10 MHz; C0 10 MHz feedback, C1 off, C3 125 MHz, C2 / C4 6.4935 MHz; C2 (the lcd_pclk pad) lags C4 (the `lcd`
-                           # registers that drive the LCD pins) by about 38.5 ns, see PLL3_LCD_SHIFT_NS
+# FIN 10 MHz; C0 10 MHz feedback, C1 off, C3 125 MHz, C2 / C4 6.4935 MHz; C2 (the lcd_pclk pad) lags
+# C4 (the `lcd`
+PLL3_PARAMS = dict(
+                           # registers that drive the LCD pins) by about 38.5 ns, see
+                           # PLL3_LCD_SHIFT_NS
     CLKC0_CPHASE=49, CLKC0_DIV=50, CLKC0_ENABLE="ENABLE", CLKC0_FPHASE=0,
     CLKC1_CPHASE=1, CLKC1_DIV=1, CLKC1_FPHASE=0,
     CLKC2_CPHASE=18, CLKC2_DIV=77, CLKC2_ENABLE="ENABLE", CLKC2_FPHASE=2,
@@ -21,18 +25,20 @@ PLL3_PARAMS = dict(        # FIN 10 MHz; C0 10 MHz feedback, C1 off, C3 125 MHz,
     ICP_CURRENT=9, KVCO=2, LPF_CAPACITOR=2, LPF_RESISTOR=8, PLLRST_ENA="ENABLE", REFCLK_DIV=1,
     SYNC_ENABLE="DISABLE", STDBY_ENABLE="DISABLE")
 
-# The LCD pins are driven by fabric registers in `lcd` (C4), the lcd_pclk pad by C2. C2 has CPHASE 18 against 76 at divider
-# 77 (modulo 77 a lag of 19 oscillator periods of 2 ns: the oscillator runs at 10 MHz x 50 = 500 MHz) and FPHASE 2 (2 x
-# 1/8 period = 0.5 ns more): 38.5 ns, a quarter of the 154 ns pixel period. The pins therefore change a quarter period
-# before the pad's rising edge and stay a quarter period after it plus the register delay: the shift is the whole
-# setup and hold argument of the LCD data. HYPOTHESIS: the panel samples on the rising edge of lcd_pclk and the
-# lag has this sign; the picture on the device has shown no error, the margin is not measured.
+# The LCD pins are driven by fabric registers in `lcd` (C4), the lcd_pclk pad by C2. C2 has CPHASE
+# 18 against 76 at divider 77 (modulo 77 a lag of 19 oscillator periods of 2 ns: the oscillator runs
+# at 10 MHz x 50 = 500 MHz) and FPHASE 2 (2 x 1/8 period = 0.5 ns more): 38.5 ns, a quarter of the
+# 154 ns pixel period. The pins therefore change a quarter period before the pad's rising edge and
+# stay a quarter period after it plus the register delay: the shift is the whole setup and hold
+# argument of the LCD data. HYPOTHESIS: the panel samples on the rising edge of lcd_pclk and the lag
+# has this sign; the picture on the device has shown no error, the margin is not measured.
 PLL3_VCO_NS = 1000 / (float(PLL3_PARAMS["FIN"]) * PLL3_PARAMS["CLKC0_DIV"])          # 2 ns
 PLL3_LCD_SHIFT_NS = ((PLL3_PARAMS["CLKC2_CPHASE"] - PLL3_PARAMS["CLKC4_CPHASE"]) % PLL3_PARAMS["CLKC2_DIV"]
                      + (PLL3_PARAMS["CLKC2_FPHASE"] - PLL3_PARAMS["CLKC4_FPHASE"]) / 8) * PLL3_VCO_NS
 assert PLL3_LCD_SHIFT_NS == 38.5
 
-PLL0_PARAMS = dict(        # FIN 125 MHz; C0 feedback, C1 capture and DAC (both 125 MHz), C2..C4 off, dynamic phase shift on
+# FIN 125 MHz; C0 feedback, C1 capture and DAC (both 125 MHz), C2..C4 off, dynamic phase shift on
+PLL0_PARAMS = dict(
     CLKC0_CPHASE=7, CLKC0_DIV=8, CLKC0_ENABLE="ENABLE", CLKC0_FPHASE=0,
     CLKC1_CPHASE=7, CLKC1_DIV=8, CLKC1_ENABLE="ENABLE", CLKC1_FPHASE=0,
     CLKC2_CPHASE=1, CLKC2_DIV=1, CLKC2_FPHASE=0,
@@ -42,20 +48,23 @@ PLL0_PARAMS = dict(        # FIN 125 MHz; C0 feedback, C1 capture and DAC (both 
     GMC_TEST=15, ICP_CURRENT=13, KVCO=4, LPF_CAPACITOR=1, LPF_RESISTOR=2, PLLRST_ENA="ENABLE", REFCLK_DIV=1,
     SYNC_ENABLE="DISABLE", STDBY_ENABLE="DISABLE")
 
-# Clocks that come from a bus pin: (pin, shortest period in ns). exmc_nwe = the write strobe, clock of the reload trigger
-# (multiboot.py). The shortest period is 11 bus clocks of 8.333 ns: the fastest write timing in use is 5 + 6 bus clocks
-# (verify/chip/tb_chip.v wr; the firmware's own is slower). The constraint only covers paths between registers of this
-# clock. The relations to the bus pins are checked on the routed design by pnr.sh: nwe_hold.py (exmc_nwe pad -> clock
-# pin against the data, address and NE0 pads -> D / CE pins). Two hold numbers, one reason each: the bus keeps these pins
-# valid 8.3 ns after the rising edge of NWE (one 120 MHz bus clock: the bus figure, hold must satisfy clock path
-# (slowest) + hold time - data path (fastest) < 8.3 ns), and valid >= 41.7 ns before it (setup). nwe_hold.py fails at
-# a need above 4.0 ns, about half the bus figure: the stricter gate leaves the other half for the pad and delay model
-# of the analysis, which is not measured (chosen, HYPOTHESIS). bus_io.awk (the read
-# paths of the bus pads) and cross_bound.py (the held-bus paths between clock domains)
+# Clocks that come from a bus pin: (pin, shortest period in ns). exmc_nwe = the write strobe, clock
+# of the reload trigger (multiboot.py). The shortest period is 11 bus clocks of 8.333 ns: the
+# fastest write timing in use is 5 + 6 bus clocks (verify/chip/tb_chip.v wr; the firmware's own is
+# slower). The constraint only covers paths between registers of this clock. The relations to the
+# bus pins are checked on the routed design by pnr.sh: nwe_hold.py (exmc_nwe pad -> clock pin
+# against the data, address and NE0 pads -> D / CE pins). Two hold numbers, one reason each: the bus
+# keeps these pins valid 8.3 ns after the rising edge of NWE (one 120 MHz bus clock: the bus figure,
+# hold must satisfy clock path (slowest) + hold time - data path (fastest) < 8.3 ns), and valid >=
+# 41.7 ns before it (setup). nwe_hold.py fails at a need above 4.0 ns, about half the bus figure:
+# the stricter gate leaves the other half for the pad and delay model of the analysis, which is not
+# measured (chosen, HYPOTHESIS). bus_io.awk (the read paths of the bus pads) and cross_bound.py (the
+# held-bus paths between clock domains)
 BUS_CLOCKS = (("exmc_nwe", 11 * 1000 / 120),)
 
 PLLS = {"pll3": PLL3_PARAMS, "pll0": PLL0_PARAMS}
-# net of each used PLL output clkc[0..4] (None = no load), before its global buffer: every one of these is constrained
+# net of each used PLL output clkc[0..4] (None = no load), before its global buffer: every one of
+# these is constrained
 PLL_NETS = {
     "pll3": ("clk_10m_pre", None, "clk_lcd_out_pre", "clk_125_pll0ref_pre", "clk_lcd_pix_pre"),
     "pll0": ("pll0_fb_pre", "clk_cap125_ps_pre", None, None, None),
@@ -63,21 +72,27 @@ PLL_NETS = {
 
 # global clock buffers: instance (stock site name) -> (input net, output net)
 GCLKS = (
-    ("gclk_clk_in", "clk_in_pad", "clk_in_ref"),                       # `ref`: the reset generator, runs without a PLL
+    # `ref`: the reset generator, runs without a PLL
+    ("gclk_clk_in", "clk_in_pad", "clk_in_ref"),
     ("gclk_clk_10m", "clk_10m_pre", "clk_10m"),                       # PLL3 feedback
-    ("gclk_clk_125_pll0ref", "clk_125_pll0ref_pre", "clk_125_pll0ref"),   # PLL0 reference, psclk (`ps`), ADC clock pads
+    # PLL0 reference, psclk (`ps`), ADC clock pads
+    ("gclk_clk_125_pll0ref", "clk_125_pll0ref_pre", "clk_125_pll0ref"),
     ("gclk_clk_lcd_out", "clk_lcd_out_pre", "clk_lcd_out"),           # lcd_pclk pad
     ("gclk_clk_lcd_pix", "clk_lcd_pix_pre", "clk_lcd_pix"),           # `lcd`
     ("gclk_pll0_fb", "pll0_fb_pre", "pll0_fb"),                       # PLL0 feedback
-    ("gclk_clk_cap125_ps", "clk_cap125_ps_pre", "clk_cap125_ps"),     # `core` (capture, generator and DAC)
+    # `core` (capture, generator and DAC)
+    ("gclk_clk_cap125_ps", "clk_cap125_ps_pre", "clk_cap125_ps"),
 )
-# the clock domains that several parts of the chip share, all defined in chip.py. `ps`: phase stepper, control bits of the ADC clock pads
+# the clock domains that several parts of the chip share, all defined in chip.py. `ps`: phase
+# stepper, control bits of the ADC clock pads
 DOMAIN_CLOCK = {"core": "clk_cap125_ps", "lcd": "clk_lcd_pix", "ps": "clk_125_pll0ref"}
 
-HIER = "u_clocks"                        # instance name of clocks.py in chip.py = prefix of the nets after flattening
+# instance name of clocks.py in chip.py = prefix of the nets after flattening
+HIER = "u_clocks"
 
-# Smallest hold slack in ns that the flow accepts after routing (pnr.sh). 0 = the hold check itself: the router repairs
-# every path to 0.050 ns and its delay model already uses the fastest corner, so a path between 0 and 0.050 still holds.
+# Smallest hold slack in ns that the flow accepts after routing (pnr.sh). 0 = the hold check itself:
+# the router repairs every path to 0.050 ns and its delay model already uses the fastest corner, so
+# a path between 0 and 0.050 still holds.
 HOLD_SLACK_MIN_NS = 0.0
 
 
@@ -91,7 +106,8 @@ def output_mhz(pll, k):
 
 # (PLL, output number, net before the buffer, MHz) of every PLL output with a load
 PLL_CLOCKS = tuple((pll, k, net, output_mhz(pll, k)) for pll, nets in PLL_NETS.items() for k, net in enumerate(nets) if net)
-PIN_CLOCKS = [("clk_in", CLK_IN_MHZ)] + [(pin, 1000 / ns) for pin, ns in BUS_CLOCKS]      # (pin, MHz)
+# (pin, MHz)
+PIN_CLOCKS = [("clk_in", CLK_IN_MHZ)] + [(pin, 1000 / ns) for pin, ns in BUS_CLOCKS]
 assert float(PLL3_PARAMS["FIN"]) == CLK_IN_MHZ and float(PLL0_PARAMS["FIN"]) == output_mhz("pll3", 3)
 assert {net for _, _, net, _ in PLL_CLOCKS} | {"clk_in_pad"} == {pre for _, pre, _ in GCLKS}
 assert set(DOMAIN_CLOCK.values()) <= {net for _, _, net in GCLKS}

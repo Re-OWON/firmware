@@ -1,6 +1,6 @@
-# Register rows: trigger window 0x30-0x3F: force, source, slope, sweep, levels, time and holdoff, running means,
-# trigger type.
-# Assembled with the other row files by regmap_v3.py (the one table; Row notes: regtypes.py).
+# Register rows: trigger window 0x30-0x3F: force, source, slope, sweep, levels, time and holdoff,
+# running means, trigger type. Assembled with the other row files by regmap_v3.py (the one table;
+# Row notes: regtypes.py).
 from hds307s.regtypes import Row, Follows, setting, status, command
 
 ROWS = [

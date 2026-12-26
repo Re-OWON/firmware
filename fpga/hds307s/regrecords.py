@@ -1,7 +1,7 @@
-# The record structs of the blocks by block name, and how the facade packs a status record into 16-bit read words. The
-# structs are in the block modules (<Block>Settings, <Block>Status); the register table (regmap_v3) takes widths and order
-# from them, and a block imports nothing from here.
-# Users: facade.py (ports, read words), emit.py (Packed), fpga/verify/native/mk_fields_vh.py.
+# The record structs of the blocks by block name, and how the facade packs a status record into
+# 16-bit read words. The structs are in the block modules (<Block>Settings, <Block>Status); the
+# register table (regmap_v3) takes widths and order from them, and a block imports nothing from
+# here. Users: facade.py (ports, read words), emit.py (Packed), fpga/verify/native/mk_fields_vh.py.
 from amaranth.hdl import C, Cat, Value
 
 from . import regmap_v3 as rm

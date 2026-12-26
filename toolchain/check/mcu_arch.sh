@@ -1,7 +1,9 @@
 #!/bin/bash
-# MCU architecture gate, host-side (check 6 reads the release ELF, build fw first). mcu/app/tests/mcu_arch.rs (cargo test -p app)
-# runs this script and asserts exit 0. Five checks (the numbers stay: 1 is gone, file sizes are in the quick gate); check 3 also greps the scope-core sources, because scope-core depends on regs
-# and the compiler does not hold its allowlist. Each prints "CHECK n <name>: PASS|FAIL (<violations>)" and up to $LIST (default 8) violating lines;
+# MCU architecture gate, host-side (check 6 reads the release ELF, build fw first).
+# mcu/app/tests/mcu_arch.rs (cargo test -p app) runs this script and asserts exit 0. Five checks
+# (the numbers stay: 1 is gone, file sizes are in the quick gate); check 3 also greps the scope-core
+# sources, because scope-core depends on regs and the compiler does not hold its allowlist. Each
+# prints "CHECK n <name>: PASS|FAIL (<violations>)" and up to $LIST (default 8) violating lines;
 # exit 1 if any check fails, 2 on an unknown argument. Usage: toolchain/check/mcu_arch.sh [-a] [--no-elf]   (-a lists every violation;
 # --no-elf leaves out check 6, the quick gate uses it)
 #   2 `gd32f3|cortex_m` (a manifest: `cortex-m`, not in a comment) only inside mcu/fw and
@@ -27,7 +29,8 @@ for a in "$@"; do
   case "$a" in -a) LIST=100000 ;; --no-elf) NO_ELF=1 ;; *) echo "mcu_arch.sh: unknown argument $a (usage: [-a] [--no-elf])" >&2; exit 2 ;; esac
 done
 fail=0
-eval "$(python3 -I "$ROOT/toolchain/flash/flashmap.py" --sh)" || { echo "FAIL flashmap.py (memory.x FLASH line)"; exit 2; }   # decimal HOT_END ..
+# decimal HOT_END ..
+eval "$(python3 -I "$ROOT/toolchain/flash/flashmap.py" --sh)" || { echo "FAIL flashmap.py (memory.x FLASH line)"; exit 2; }
 HOT_HEX=$(printf '0x%08x' "$HOT_END")
 SRC() { find "$MCU" -path "$MCU/target" -prune -o -path '*/target' -prune -o -name '*.rs' -print | sort; }
 report() {   # report <n> <name> <violations-file>
@@ -73,7 +76,8 @@ for tf in "$MCU"/*/Cargo.toml; do
       print F ":" NR ": fpga-model reachable from a feature other than span-port-model: " $0 }
     END { flush() }' "$tf" >> $V
 done
-# scope-core: strip `//` comments, drop the allowed packer paths, flag what is left of `regs::` / `use regs` / `extern crate regs`
+# scope-core: strip `//` comments, drop the allowed packer paths, flag what is left of `regs::` /
+# `use regs` / `extern crate regs`
 find "$MCU/scope-core/src" -name '*.rs' | sort | xargs awk '
   { l = $0; sub(/\/\/.*/, "", l)
     gsub(/(^|[^A-Za-z0-9_.])regs::(gen_mode|fe_ch|ser_cfg)::/, " ", l)
@@ -98,15 +102,17 @@ for f in $(SRC | grep "^$MCU/fw/"); do
 done
 report 5 "static in fw without a reason line" $V
 
-# 6: placement on the release ELF: a symbol matched by a cold-block module pattern of mcu/fw/memory.x
-# (statements of the .text_fmt_slow output section) lies at or above HOT_END, a hot-list symbol (main loop pass_*,
-# TakeRunner::poll, Sweep::step, usb_device, pass_draw (holds draw_screen), main, fft SIN_Q) lies below it. A missing ELF is a FAIL, never a pass.
-# MCU_ARCH_HOST_TEST=1 (set by mcu/app/tests/mcu_arch.rs) skips it, visibly; stack_frames.sh runs this script after the fw build.
-# Generic pass fns (_RINv) count when the fn's OWN path (anchored at the symbol start) is fw::pass::<mod>::pass_*.
-# The pass_* alternatives match non-generic symbols only (_RNv): a generic cold fn whose type arguments name a
-# pass closure (files::refs mask_band_show::<..pass_files..>) was a false hot hit.
-# SYMS6=<file in `nm` format> replaces the nm of the text symbols (selftest samples).
-# ELF6 / MEMX6 override the files (negative test: ELF6=<elf> MEMX6=<memory.x copy with a wrong pattern>).
+# 6: placement on the release ELF: a symbol matched by a cold-block module pattern of
+# mcu/fw/memory.x (statements of the .text_fmt_slow output section) lies at or above HOT_END, a
+# hot-list symbol (main loop pass_*, TakeRunner::poll, Sweep::step, usb_device, pass_draw (holds
+# draw_screen), main, fft SIN_Q) lies below it. A missing ELF is a FAIL, never a pass.
+# MCU_ARCH_HOST_TEST=1 (set by mcu/app/tests/mcu_arch.rs) skips it, visibly; stack_frames.sh runs
+# this script after the fw build. Generic pass fns (_RINv) count when the fn's OWN path (anchored at
+# the symbol start) is fw::pass::<mod>::pass_*. The pass_* alternatives match non-generic symbols
+# only (_RNv): a generic cold fn whose type arguments name a pass closure (files::refs
+# mask_band_show::<..pass_files..>) was a false hot hit. SYMS6=<file in `nm` format> replaces the nm
+# of the text symbols (selftest samples). ELF6 / MEMX6 override the files (negative test: ELF6=<elf>
+# MEMX6=<memory.x copy with a wrong pattern>).
 : > $V
 ELF=${ELF6:-$MCU/target/thumbv7em-none-eabihf/release/hds307s-fw}
 MEMX=${MEMX6:-$MCU/fw/memory.x}
@@ -114,20 +120,24 @@ HEX='function hex(h,  i, v) { v = 0; for (i = 1; i <= length(h); i++) v = v * 16
 if [ "$NO_ELF" = 1 ]; then :
 elif [ ! -f "$ELF" ]; then echo "no release ELF at ${ELF#$ROOT/}: build fw first (cargo build --release -p hds307s-fw)" > $V
 else
-  # cold patterns: every `.text.*` glob inside the .text_fmt_slow block, comments stripped, glob -> regex on the mangled name
-  # (GLOB-CLASS: a `[..]` class is kept, it reads the same as a regex; cut at `[` it widened gen_mod[1-9][a-z]* to all of gen_mod)
+  # cold patterns: every `.text.*` glob inside the .text_fmt_slow block, comments stripped, glob ->
+  # regex on the mangled name (GLOB-CLASS: a `[..]` class is kept, it reads the same as a regex; cut
+  # at `[` it widened gen_mod[1-9][a-z]* to all of gen_mod)
   awk '/^[ \t]*\.text_fmt_slow/ { on = 1 } on && /^[ \t]*} > FLASH/ { exit } on' "$MEMX" | sed -e 's|/\*.*\*/||' | grep -v '^[ \t]*/\*' \
     | grep -oE '\.text\.\*([A-Za-z0-9_*]|\[[^]]*\])+' | sed -e 's|^\.text\.||' -e 's|\*|.*|g' | sort -u > $T/cold.re
   [ -s $T/cold.re ] || echo "no cold pattern found in ${MEMX#$ROOT/} (.text_fmt_slow block)" > $V
-  { if [ -n "${SYMS6:-}" ]; then cat "$SYMS6"; else arm-none-eabi-nm "$ELF"; fi; } | awk '$2 ~ /^[tT]$/ && $3 !~ /^\./ && $3 !~ /1B$/' > $T/syms   # not local labels, not the read-only statics inside fns (`<fn>1B`, in .rodata)
+  # not local labels, not the read-only statics inside fns (`<fn>1B`, in .rodata)
+  { if [ -n "${SYMS6:-}" ]; then cat "$SYMS6"; else arm-none-eabi-nm "$ELF"; fi; } | awk '$2 ~ /^[tT]$/ && $3 !~ /^\./ && $3 !~ /1B$/' > $T/syms
   awk -v Z=$HOT_END -v H=$HOT_HEX "$HEX"'
     NR == FNR { re[++n] = $0; next }
     { a = hex($1); m = 0; for (i = 1; i <= n; i++) if ($3 ~ re[i]) { c[i]++; if (!m++ && a < Z) print "cold symbol below " H ": " $1 " " substr($3, 1, 110) " (" re[i] ")" } }
     END { for (i = 1; i <= n; i++) if (!c[i]) print "cold .text glob matches no symbol: " re[i] }' $T/cold.re $T/syms >> $V   # MEMX-CSVIO-GLOB: a dead glob = FAIL
-  # The `.rodata.*` globs of the cold block (named statics: the section is `.rodata.<mangled symbol>`, so the
-  # glob matches the symbol name; they are OBJECT symbols in readelf, nm types them `t` as the section is AX). Statement lines only
-  # (`*(...)`), so a glob quoted in a multi-line comment is not a pattern. Each matched symbol lies at or above HOT_END; a glob that
-  # matches no symbol is reported as a NOTE (an anonymous `.Lanon` literal has no name to match, a renamed module shows up here).
+  # The `.rodata.*` globs of the cold block (named statics: the section is
+  # `.rodata.<mangled symbol>`, so the glob matches the symbol name; they are OBJECT symbols in
+  # readelf, nm types them `t` as the section is AX). Statement lines only (`*(...)`), so a glob
+  # quoted in a multi-line comment is not a pattern. Each matched symbol lies at or above HOT_END; a
+  # glob that matches no symbol is reported as a NOTE (an anonymous `.Lanon` literal has no name to
+  # match, a renamed module shows up here).
   awk '/^[ \t]*\.text_fmt_slow/ { on = 1 } on && /^[ \t]*} > FLASH/ { exit } on' "$MEMX" | grep -E '^[ \t]*\*\(' \
     | grep -oE '\.rodata\.\*([A-Za-z0-9_*]|\[[^]]*\])+' | sed -e 's|^\.rodata\.||' -e 's|\*|.*|g' | sort -u > $T/cold_ro.re
   [ -s $T/cold_ro.re ] || echo "no .rodata cold pattern found in ${MEMX#$ROOT/} (.text_fmt_slow block)" >> $V
@@ -170,7 +180,8 @@ fi
 if [ "$NO_ELF" = 1 ]; then
   echo "CHECK 6 placement on the release ELF: SKIP (--no-elf; toolchain/flash/stack_frames.sh runs it on the fresh ELF)"
 elif [ -n "${MCU_ARCH_HOST_TEST:-}" ]; then
-  # cargo test cannot know whether the release ELF is current: check 6 runs in stack_frames.sh after each fw build
+  # cargo test cannot know whether the release ELF is current: check 6 runs in stack_frames.sh after
+  # each fw build
   echo "CHECK 6 placement on the release ELF: SKIP (host test; toolchain/flash/stack_frames.sh runs it on the fresh ELF)"
 else report 6 "cold-module symbols below / hot-list symbols above $HOT_HEX (release ELF)" $V
   sed -e 's/^/    CHECK 6 /' $T/ro.info 2>/dev/null; fi

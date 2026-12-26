@@ -24,8 +24,9 @@ def tie(m):
 
 # DFF #( params ) name ( ports );  -- the port list closes with "\n  );" in the Amaranth/yosys emit
 out = re.sub(r"(\n\s*DFF\s*#\((?:.|\n)*?\)\s*[\\\w$.\[\]]+\s*\()((?:.|\n)*?)(\n\s*\);)", tie, src)
-# one name per clock bit: `posedge clk[0]` next to `posedge core_clk` (= clk[0] through a port) makes Verilator schedule the same edge
-# as two unrelated clocks, which splits the clocked code and its combinational logic
+# one name per clock bit: `posedge clk[0]` next to `posedge core_clk` (= clk[0] through a port)
+# makes Verilator schedule the same edge as two unrelated clocks, which splits the clocked code and
+# its combinational logic
 nclk = 0
 
 
@@ -34,7 +35,8 @@ def clk_net(mod):
     text, nets = mod.group(0), {}
     text = re.sub(r"posedge ((?:\\\S+ |\w+))\s*\[(\d+)\]", lambda m: "posedge " + nets.setdefault((m[1], m[2]), "vl_tie_clk%d" % len(nets)), text)
     nclk += len(nets)
-    for (sig, b), n in nets.items():           # the net goes right behind the declaration of its vector
+    # the net goes right behind the declaration of its vector
+    for (sig, b), n in nets.items():
         text = re.sub(r"(\n  wire \[\d+:\d+\] " + re.escape(sig) + r"\s*;)", lambda m: "%s\n  wire %s = %s[%s];" % (m[1], n, sig, b), text, count=1)
     return text
 

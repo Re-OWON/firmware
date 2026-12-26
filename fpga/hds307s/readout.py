@@ -1,8 +1,8 @@
-# Host read-out (docs/47 section 7): takes a record for the MCU, places the window in it and keeps the FIFO filled.
-# The states and the window position are here; fetch, zip and FIFO are prefetch.py. A command (take, release, re-window,
-# arm, run / hold) acts in every state and wins over everything else in its clock.
-# The MCU interpolates; the read-out does not.
-# Clock domain: core. Verification: fpga/verify/readout/.
+# Host read-out (docs/47 section 7): takes a record for the MCU, places the window in it and keeps
+# the FIFO filled. The states and the window position are here; fetch, zip and FIFO are prefetch.py.
+# A command (take, release, re-window, arm, run / hold) acts in every state and wins over everything
+# else in its clock. The MCU interpolates; the read-out does not. Clock domain: core. Verification:
+# fpga/verify/readout/.
 from amaranth.hdl import *
 from amaranth.lib import data, enum, wiring
 from amaranth.lib.wiring import In, Out, connect, flipped
@@ -13,14 +13,17 @@ from .noreset import holds
 from .prefetch import FIFO_DEPTH, FIFO_MARGIN, Prefetch
 
 READY_WORDS = 1000                      # `ready` waits for no more FIFO words than this
-# at this level the prefetch stops to ask for words: with a larger READY_WORDS a long window would never be ready
+# at this level the prefetch stops to ask for words: with a larger READY_WORDS a long window would
+# never be ready
 assert READY_WORDS <= FIFO_DEPTH - FIFO_MARGIN
-# clocks from the grant to the first fetch: the record copied, trigger sample, first sample, start of the fetch
+# clocks from the grant to the first fetch: the record copied, trigger sample, first sample, start
+# of the fetch
 PLACE_CLOCKS = 3
 
 
-# settings of the readout block, handed over by the facade. Each setting is declared here and nowhere else: the register
-# table (rows_*.py) names the field and takes its width, sign and place from this struct
+# settings of the readout block, handed over by the facade. Each setting is declared here and
+# nowhere else: the register table (rows_*.py) names the field and takes its width, sign and place
+# from this struct
 class ReadoutSettings(data.Struct):
     win_offset: signed(16)              # first window sample - trigger sample, two's complement
     zip_m1: 16
@@ -28,8 +31,9 @@ class ReadoutSettings(data.Struct):
     roll: 1
 
 
-# status of the readout block, read by the facade: the fields of the read rows, then the one-clock event pulses. The register
-# table (rows_*.py) names the fields and takes width and sign from this struct
+# status of the readout block, read by the facade: the fields of the read rows, then the one-clock
+# event pulses. The register table (rows_*.py) names the fields and takes width and sign from this
+# struct
 class ReadoutStatus(data.Struct):
     take_ready: 1
     take_start: 15
@@ -39,7 +43,8 @@ class ReadoutStatus(data.Struct):
     record_ready: 1
 
 
-# regmap_scan.py reads the struct from the source text and takes plain numbers only. They have to be the widths of the record
+# regmap_scan.py reads the struct from the source text and takes plain numbers only. They have to be
+# the widths of the record
 status_layout = data.Layout.cast(ReadoutStatus)
 assert status_layout["take_start"].width == status_layout["take_ref"].width == POS_BITS
 assert status_layout["take_len"].width == POS_BITS + 1
@@ -68,10 +73,13 @@ class Readout(wiring.Component):
         cmd = self.cmd
         state = Signal(State)
         want, kind = Signal(name="want"), Signal(TakeKind, reset_less=True, name="kind")
-        record = Signal(RecordDesc)                 # the record of the last grant: its values stay for the MCU to read
-        settings = Signal(ReadoutSettings, reset_less=True)     # the window rows of the last take or re-window
+        # the record of the last grant: its values stay for the MCU to read
+        record = Signal(RecordDesc)
+        # the window rows of the last take or re-window
+        settings = Signal(ReadoutSettings, reset_less=True)
         holds(kind, settings)
-        settled = Signal(PLACE_CLOCKS)              # shifts in ones from the grant or re-window on; the top bit lets the fetch run
+        # shifts in ones from the grant or re-window on; the top bit lets the fetch run
+        settled = Signal(PLACE_CLOCKS)
         filled, ready = Signal(name="filled"), Signal(name="ready")
 
         end = cmd.cmd_release | cmd.cmd_arm | cmd.cmd_run_hold
@@ -92,7 +100,8 @@ class Readout(wiring.Component):
             m.d.sync += [state.eq(State.OWNED), record.eq(self.take.record)]
         m.d.comb += [self.take.want.eq(want), self.take.kind.eq(kind)]
 
-        # ---- window: first sample = trigger sample + win_offset, modulo the ring (WordFetch masks it)
+        # ---- window: first sample = trigger sample + win_offset, modulo the ring (WordFetch masks
+        #      it)
         extent = record.extent
         trigger_sample, first = Signal(STORE_ADDR_BITS, name="trigger_sample"), Signal(STORE_ADDR_BITS, name="first")
         m.d.sync += [
@@ -108,7 +117,8 @@ class Readout(wiring.Component):
         connect(m, prefetch.rd, flipped(self.rd))
         connect(m, prefetch.fifo, flipped(self.fifo))
 
-        # ---- ready: the FIFO holds the window, or READY_WORDS words of it. The FIFO is empty while `run` is 0, so the level of
+        # ---- ready: the FIFO holds the window, or READY_WORDS words of it. The FIFO is empty while
+        #      `run` is 0, so the level of
         # the window before is gone when `run` rises
         wanted = Signal(range(READY_WORDS + 1))
         m.d.sync += wanted.eq(Mux(settings.win_words > READY_WORDS, READY_WORDS, settings.win_words))

@@ -72,7 +72,9 @@ def check_pins_elec(table):
             bad.append("%s: line %r -> %r (not a PULLMODE=PULLUP on IN/BI)" % (ref, a, b))
     print("D4 %s: %d lines differ, all IN/BI + PULLMODE=PULLUP: %s" % (ref, len(diff), " ".join(diff)))
     nio = sum(1 for t in table.values() if t["MODE"] in ("IN", "BI"))
-    if len(diff) != nio:   # the recorded reference predates the pull-ups on the IN / BI pads: every IN / BI line gains PULLUP
+    # the recorded reference predates the pull-ups on the IN / BI pads: every IN / BI line gains
+    # PULLUP
+    if len(diff) != nio:
         bad.append("%s: %d PULLUP lines, want %d (every IN/BI net)" % (ref, len(diff), nio))
     if any("SRMODE" in x for x in new):
         bad.append("%s: SRMODE in the pin file" % ref)

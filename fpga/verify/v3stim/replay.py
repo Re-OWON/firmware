@@ -33,10 +33,12 @@ import cosim_new  # noqa: E402
 # take path: ready = (register, mask) = STATUS 0x0E bit take_ready 0x10 (docs/46)
 ADDR = dict(take=0x58, release=0x59, ready=(0x0E, 0x10), fifo=0x5E, take_len=0x5A, take_start=0x5C, take_ref=0x5D,
             zip_m1=0x51, events=0x0F)
-EV_UNDERRUN = 0x08            # events 0x0F bit 3: a FIFO read that got no valid word; write 1 clears it (docs/46 section 3)
+# events 0x0F bit 3: a FIFO read that got no valid word; write 1 clears it (docs/46 section 3)
+EV_UNDERRUN = 0x08
 
 
-APPLY_ROWS = (0x22, 0x23)     # interleave, peak: a write waits for the next record start (docs/46 section 0, APPLY rows)
+# interleave, peak: a write waits for the next record start (docs/46 section 0, APPLY rows)
+APPLY_ROWS = (0x22, 0x23)
 
 
 class Format:
@@ -69,9 +71,9 @@ def split_words(words, fmt):
     return [[x for pair in zip(*s8) for x in pair]] if fmt == "SINGLE" else list(s8)
 
 
-# a flat input never triggers and the FPGA auto timeout is 2^26 clocks (0.537 s, trigger.py), so a short READY bound
-# fails every take. Stimulus = the cosim ADC ramp (sawtooth (rca >> SH)[7:0], SH 11 = ~4.2 ms period), on from
-# power-up; READY bound above the auto timeout.
+# a flat input never triggers and the FPGA auto timeout is 2^26 clocks (0.537 s, trigger.py), so a
+# short READY bound fails every take. Stimulus = the cosim ADC ramp (sawtooth (rca >> SH)[7:0], SH
+# 11 = ~4.2 ms period), on from power-up; READY bound above the auto timeout.
 RAMP = dict(on=1, sh=11, bofs=0, binv=0)
 READY_MAX_NS = 1.5e9
 
@@ -100,15 +102,18 @@ def main():
     want_w = sum(o[0] == "W" for o in ops)
     want_p = sum(int(o[1]) for o in ops if o[0] in ("T", "P")) + sum(int(o[2]) for o in ops if o[0] == "N")
     want_s = sum(int(o[1]) for o in ops if o[0] == "S")
-    # list directives '# ramp sh N' / '# ramp bofs N' (tests.rs single_fast / record_single, truth.py TRIG row): faster ramp for fast time bases
+    # list directives '# ramp sh N' / '# ramp bofs N' (tests.rs single_fast / record_single,
+    # truth.py TRIG row): faster ramp for fast time bases
     stim = dict(RAMP)
     for ln in text.splitlines():
-        if ln.startswith("# ramp "):              # '# ramp sh N' / '# ramp bofs N' (ADC b = ramp + N)
+        # '# ramp sh N' / '# ramp bofs N' (ADC b = ramp + N)
+        if ln.startswith("# ramp "):
             stim[ln.split()[2]] = int(ln.split()[3])
     f = cosim_new.RawFpga("s7top", lib=os.environ.get("S7TOP_LIB"))
     f.ramp(**stim)
     wrote = popped = sampled = 0
-    zip_m1, fmt = 0, Format()                      # row 0x51 (power-up 0) and the record format: kept with each take
+    # row 0x51 (power-up 0) and the record format: kept with each take
+    zip_m1, fmt = 0, Format()
     takes, reads, samples, lcd, polls, pops = [], [], [], [], [], []
     t_wr = f.now()                                 # end of the last write (R reads: ns since it)
     for o in ops:
@@ -135,7 +140,8 @@ def main():
             if n > 200000:
                 raise SystemExit("BAD L %d: the capture buffer holds 200000 pixel clocks" % n)
             f.lcd_start(200000)
-            f.advance((n + 1) * 154.084)             # pixel clock period, cosim_top.v clk_lcd #77.042 toggle
+            # pixel clock period, cosim_top.v clk_lcd #77.042 toggle
+            f.advance((n + 1) * 154.084)
             words = f.lcd_stop()
             lcd.append(dict(clocks=n, words=words, after_writes=wrote))
             print("captured %d LCD pixel clocks (%d requested)" % (len(words), n), flush=True)
@@ -178,11 +184,13 @@ def main():
             before = f.read(amap["events"]) & EV_UNDERRUN
             words = f.read_n(amap["fifo"], n)
             after = f.read(amap["events"]) & EV_UNDERRUN
-            if after and not before:               # a word of this take was not valid: it does not count as popped
+            # a word of this take was not valid: it does not count as popped
+            if after and not before:
                 print("BAD take %d: FIFO underrun within the %d words" % (len(takes), n), flush=True)
             else:
                 popped += len(words)
-            if before:                             # the bit was set by an earlier read of the list: nothing seen here
+            # the bit was set by an earlier read of the list: nothing seen here
+            if before:
                 print("take %d: underrun not judged, event bit 3 was set before the take" % len(takes), flush=True)
             f.write(amap["release"], 1)
             takes.append(dict(n=n, t_ready_ns=t_ready, take_len=take_len, take_start=start, take_ref=ref & 0x7FFF,
@@ -195,7 +203,8 @@ def main():
     with open(out, "wb") as fh:
         pickle.dump(dict(list=text, list_sha=sha, top_sha=top_sha(), stim=stim, lib=cosim_new.lib_stamp("s7top"), takes=takes,
                          reads=reads, samples=samples, lcd=lcd, polls=polls, pops=pops), fh)
-    # simulated time and Verilator eval calls of the whole list (the authors' bench script: sim_ns, evals); the line after it stays the conservation line
+    # simulated time and Verilator eval calls of the whole list (the authors' bench script: sim_ns,
+    # evals); the line after it stays the conservation line
     print("sim %.0f ns, %d evals" % (f.now(), f.lib.cs_evals()))
     print("replayed %d/%d writes, popped %d/%d samples, sampled %d/%d dac, list sha %s" % (wrote, want_w, popped, want_p,
                                                                                        sampled, want_s, sha))

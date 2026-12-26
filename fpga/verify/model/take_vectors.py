@@ -30,9 +30,11 @@ from record_model import (DUAL, ELEM_BYTES, FIFO_WORDS, HOST, IDX_MASK, LIVE, NO
 
 ROW = {r.name: r.addr for r in regmap_v3.ROWS}
 FIELD = {"run": "run", "stop_req": "stop", "roll": "roll", "sequence": "sequence", "ring_log2": "n", "pre": "pre", "post": "post",
-         "seg_sel": "sel", "win_offset": "win_offset", "win_words": "win_words", "zip_m1": "zip_m1"}    # row -> Settings
+         # row -> Settings
+         "seg_sel": "sel", "win_offset": "win_offset", "win_words": "win_words", "zip_m1": "zip_m1"}
 COMMAND = {"cmd_arm": "arm", "cmd_take": "take", "cmd_release": "release", "cmd_rewindow": "rewindow", "cmd_run_hold": "run_hold"}
-WRITE_CLOCKS = 200                  # clocks between two bus accesses: more than SETTLE_CLOCKS and than any grant
+# clocks between two bus accesses: more than SETTLE_CLOCKS and than any grant
+WRITE_CLOCKS = 200
 READY, UNDERRUN = 1 << 1, 1 << 3    # event bits
 
 
@@ -53,7 +55,7 @@ class Bus:
         self.live = None                        # the record in flight as last written to `lines`
         lines.append(f"case {name}")
 
-    # ---- clocks ----------------------------------------------------------------------------------------------------
+    # ---- clocks ----------------------------------------------------------------------------------
     def clock(self, elem=None, event=None, **command):
         rec = self.m.rec
         done, hold, before = len(rec.log), rec.hold, (rec.last_idx, rec.length)
@@ -87,7 +89,7 @@ class Bus:
             self.clock()
             clocks += 1
 
-    # ---- actions ---------------------------------------------------------------------------------------------------
+    # ---- actions ---------------------------------------------------------------------------------
     def write(self, **rows):
         for row, v in rows.items():
             self.lines.append(f"w {row} {v & 0xFFFF}")
@@ -137,7 +139,8 @@ class Bus:
         self.lines.append(f"= {int(host.ready)} {self.events} " + " ".join(map(str, rows)))
         self.events = 0
         rec = self.m.rec
-        if rec.live and rec.rec.roll:           # after the read: a take that was granted while elements came has its own snapshot
+        # after the read: a take that was granted while elements came has its own snapshot
+        if rec.live and rec.rec.roll:
             self._live_line(rec.last_idx, rec.length)
 
     def fetched(self):
@@ -170,7 +173,7 @@ class Bus:
         size = ring_samples(info.n, info.fmt)
         return all((base + s) % size < info.length * per for s in span)
 
-    # ---- the MCU's sequences ---------------------------------------------------------------------------------------
+    # ---- the MCU's sequences ---------------------------------------------------------------------
     def start(self, **rows):
         """settings, then run and an arm"""
         self.write(**rows)
@@ -181,7 +184,7 @@ class Bus:
         self.check()
 
 
-# ---- cases -----------------------------------------------------------------------------------------------------------
+# ---- cases ---------------------------------------------------------------------------------------
 def fresh(b):
     b.start(ring_log2=1, pre=20, post=30)
     b.take(-5, 8)                                       # waits for the first record
@@ -189,7 +192,8 @@ def fresh(b):
     b.pop(12)
     b.take()                                            # not the same record again
     b.write(cmd_release=0)
-    b.feed(150)                                         # records that finish while the host does not ask
+    # records that finish while the host does not ask
+    b.feed(150)
     b.take(-20, 10)
     b.pop(10)
     b.write(cmd_release=0)
@@ -200,7 +204,8 @@ def arm(b):
     b.start(ring_log2=1, pre=20, post=30)
     b.feed(130)
     b.write(cmd_arm=0)
-    b.take()                                            # an old record is not given out after the arm
+    # an old record is not given out after the arm
+    b.take()
     b.write(stop_req=1)
     b.check()                                           # ... but when none can come any more
     b.pop(1)
@@ -244,10 +249,12 @@ def sequence(b):
     b.feed(80)                                           # the first ring that finished
     b.feed(50)
     b.write(seg_sel=0)
-    b.take()                                            # the sequence still runs: the unread record, not ring seg_sel
+    # the sequence still runs: the unread record, not ring seg_sel
+    b.take()
     b.pop(1)
     b.write(cmd_take=0)
-    b.feed(200)                                         # rings 2 and 3, hold; the waiting take gets ring 2
+    # rings 2 and 3, hold; the waiting take gets ring 2
+    b.feed(200)
     b.pop(1)
     for ring in (3, 0, 2, 1):
         b.write(seg_sel=ring)
@@ -272,7 +279,8 @@ def last_ring(b):
     b.feed(60)
     b.take()
     b.write(cmd_take=0)
-    b.feed(60)                                           # waited at the last FINISH: that ring, not seg_sel
+    # waited at the last FINISH: that ring, not seg_sel
+    b.feed(60)
     b.pop(1)
     b.take()
     b.pop(1)
@@ -286,7 +294,8 @@ def stopped_sequence(b):
     b.pop(3)
     b.write(seg_sel=2)
     b.take()                                            # the ring in flight was dropped
-    b.write(stop_req=0)                                 # a new sequence takes the rings of the old one
+    # a new sequence takes the rings of the old one
+    b.write(stop_req=0)
     b.write(seg_sel=0)
     b.check()
     b.feed(60)
@@ -298,7 +307,8 @@ def owned_ring(b):
     b.feed(60)
     b.take()
     b.write(ring_log2=2, sequence=1, stop_req=1)
-    b.write(stop_req=0)                                 # a new layout, but the host has a ring: no START
+    # a new layout, but the host has a ring: no START
+    b.write(stop_req=0)
     b.write(stop_req=1)
     b.take()                                            # so the record is still there
     b.pop(1)
@@ -349,7 +359,8 @@ def deep_stop(b):
     b.start(ring_log2=0, pre=20, post=30)
     b.feed(15, trigger=False)
     b.write(stop_req=1)
-    b.take(-15, 15)                                     # no trigger: counts from the position after the newest element
+    # no trigger: counts from the position after the newest element
+    b.take(-15, 15)
     b.pop(15)
     b.write(stop_req=0)
     b.write(cmd_release=0, stop_req=1)
@@ -413,7 +424,8 @@ def walk(b):
     for _ in range(40):
         do = random.choice(("feed", "feed", "take", "take", "take", "rewindow", "release", "run_hold", "settings", "arm", "stop", "run", "sel"))
         if do == "feed":
-            # two rings: a record that finishes while the host owns one is overwritten at once (not modelled in take.rs)
+            # two rings: a record that finishes while the host owns one is overwritten at once (not
+            # modelled in take.rs)
             if not (b.m.rec.rec.sequence or b.m.rec.rec.roll) and b.m.host.state == "OWNED":
                 b.write(cmd_release=0)
             b.feed(random.randrange(5, 90), trigger=random.random() < 0.8, lane=random.randrange(2))

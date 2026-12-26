@@ -1,18 +1,20 @@
-# Clock-domain crossing helpers shared by the blocks (docs/31 section 6): toggle hand-over of a 16-bit word
-# (handover_words), one-clock event to another domain (pulse_to), a level to another domain (cross_flag), a register
-# chain in a domain (delayed). Every synchroniser of the design is made here.
+# Clock-domain crossing helpers shared by the blocks (docs/31 section 6): toggle hand-over of a
+# 16-bit word (handover_words), one-clock event to another domain (pulse_to), a level to another
+# domain (cross_flag), a register chain in a domain (delayed). Every synchroniser of the design is
+# made here.
 from amaranth.hdl import *
 from amaranth.lib import data
 from amaranth.lib.cdc import FFSynchronizer, PulseSynchronizer
 from .clock_table import DOMAIN_MHZ
 from .iface import WRITE_GAP_MIN
 
-# pulse_to: core clocks from the clock edge that raises the event to the `domain` edge that uses the pulse, for a domain at
-# the core rate (ps) or faster, at any phase: 1 (toggle register) + 2 (first synchronizer flip-flop: up to one period
-# to the next edge, one more when it just misses it) + 1 (second flip-flop) + 1 (the using register)
+# pulse_to: core clocks from the clock edge that raises the event to the `domain` edge that uses the
+# pulse, for a domain at the core rate (ps) or faster, at any phase: 1 (toggle register) + 2 (first
+# synchronizer flip-flop: up to one period to the next edge, one more when it just misses it) + 1
+# (second flip-flop) + 1 (the using register)
 PULSE_LOGIC_CLOCKS = 5
-# On the routed design a crossing path may use two `domain` periods (cross_bound.py allows 16 ns at the core rate), which
-# adds two core clocks
+# On the routed design a crossing path may use two `domain` periods (cross_bound.py allows 16 ns at
+# the core rate), which adds two core clocks
 ROUTED_CLOCKS = 2
 PULSE_CLOCKS = PULSE_LOGIC_CLOCKS + ROUTED_CLOCKS      # worst case on the routed design
 
@@ -85,7 +87,8 @@ def delayed(m, value, n, domain, name=None, first=1):
     f"{name}_s{first}" .. f"{name}_s{first + n - 1}" (first = the stage of the first register), else Signal.like's"""
     for k in range(n):
         if name is None:
-            d = Signal.like(value)          # the tracer names it `d` (the emitted name of the unnamed chains)
+            # the tracer names it `d` (the emitted name of the unnamed chains)
+            d = Signal.like(value)
         else:
             d = Signal.like(value, name=f"{name}_s{first + k}")
         m.d[domain] += d.eq(value)

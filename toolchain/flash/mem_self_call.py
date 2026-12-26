@@ -21,7 +21,8 @@ import re
 import subprocess
 import sys
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # -I drops the script dir from sys.path
+# -I drops the script dir from sys.path
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from hot_calls import call_target  # noqa: E402  (the call / tail-call pattern of the hot-path walk)
 
 # A plain name, or the last path component of a mangled one (`..compiler_builtins3mem7memmove`).

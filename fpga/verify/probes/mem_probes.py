@@ -1,5 +1,5 @@
-# Memory mapping probes (Amaranth venv; run by probes/run_probes.sh): do the RAM shapes docs/31 needs map
-# onto EG4 RAMs without extra logic?
+# Memory mapping probes (Amaranth venv; run by probes/run_probes.sh): do the RAM shapes docs/31
+# needs map onto EG4 RAMs without extra logic?
 #   cd fpga && python -m verify.probes.mem_probes OUTDIR ; then the quick synth of the build tools on OUTDIR
 # p_span:    1024 x 16, write core / read lcd (span RAM, expect 2 BRAM9K)
 # p_overlay: 76800 x 4, write core / read lcd (overlay, expect 38 BRAM9K)
@@ -34,7 +34,8 @@ out = sys.argv[1]
 os.makedirs(out, exist_ok=True)
 for name, (w, d, dom) in {"p_span": (16, 1024, "lcd"), "p_overlay": (4, 76800, "lcd"), "p_store": (8, 4096, "core")}.items():
     p = DualClockRam(w, d, dom)
-    ports = [p.wr_en, p.wr_addr, p.wr_data, p.rd_addr, p.rd_data] + [d.clk for d in p.domains]   # clocks as ports (else the RAM is constant and removed)
+    # clocks as ports (else the RAM is constant and removed)
+    ports = [p.wr_en, p.wr_addr, p.wr_data, p.rd_addr, p.rd_data] + [d.clk for d in p.domains]
     with open(os.path.join(out, name + ".v"), "w") as f:
         f.write(verilog.convert(p, name=name, ports=ports, emit_src=False))
     print("wrote", name)

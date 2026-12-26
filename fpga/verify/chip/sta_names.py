@@ -14,7 +14,8 @@ rf, tf = sys.argv[1:3]
 top = int(sys.argv[3]) if len(sys.argv) > 3 else 8
 mod = [m for m in json.load(open(rf))["modules"].values() if m.get("attributes", {}).get("top")][0]
 bitname = {}
-for nn, n in mod["netnames"].items():                   # readable name per net bit: no '$' first, then shortest
+# readable name per net bit: no '$' first, then shortest
+for nn, n in mod["netnames"].items():
     for i, b in enumerate(n["bits"]):
         nm = nn if len(n["bits"]) == 1 else "%s[%d]" % (nn, i)
         old = bitname.get(b)
@@ -53,11 +54,12 @@ if not rows:
 doms = OrderedDict()
 for r in rows:
     doms.setdefault(r[1], []).append(r)
-# PLLs placed on other sites than stock's leave the stock clock names on the wrong nets: e.g. 59 cap125 endpoints and
-# "0 failing" = a void STA, never a timing closure. So the domains are named by their decoded names at the
-# PLACED site (pll_post.py writes sta_domains.json next to routed.json), with no stock-name fallback: both files are
-# required, and every domain needs >= half as many endpoints as cell inputs on its PLL output (sta_loads.json; a void
-# run had 59 endpoints for ~8000 loads, real runs >= 1.2x)
+# PLLs placed on other sites than stock's leave the stock clock names on the wrong nets: e.g. 59
+# cap125 endpoints and "0 failing" = a void STA, never a timing closure. So the domains are named by
+# their decoded names at the PLACED site (pll_post.py writes sta_domains.json next to routed.json),
+# with no stock-name fallback: both files are required, and every domain needs >= half as many
+# endpoints as cell inputs on its PLL output (sta_loads.json; a void run had 59 endpoints for ~8000
+# loads, real runs >= 1.2x)
 dm_f, ld_f = (os.path.join(os.path.dirname(rf), f) for f in ("sta_domains.json", "sta_loads.json"))
 if not (os.path.exists(dm_f) and os.path.exists(ld_f)):
     print("STA_NAMES VOID: %s / %s missing (pll_post.py writes them)" % (dm_f, ld_f))

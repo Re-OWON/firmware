@@ -60,7 +60,8 @@ def damaged(text, file, old, new):
     if changed == text:
         return None, f"anchor missing: nothing changed in {file} by {old!r}"
     if file.endswith(".v"):
-        # an emitted `assign w = ...` whose w is read nowhere changes nothing: the emitter keeps such name wires
+        # an emitted `assign w = ...` whose w is read nowhere changes nothing: the emitter keeps
+        # such name wires
         before, live, dead = set(text.split("\n")), False, []
         for line in changed.split("\n"):
             if line not in before:

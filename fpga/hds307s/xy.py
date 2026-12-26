@@ -1,9 +1,10 @@
-# XY block (contract: docs/47 section 11; rows: docs/46 window 0xD0; y model: docs/38): one dot per element of a DUAL record
-# into a 200 x 100 bit XY plane of compose. A frame toggle asks for a record; at the grant it clears
-# the hidden plane, draws the whole record there and gives the ring back. The next toggle shows it.
+# XY block (contract: docs/47 section 11; rows: docs/46 window 0xD0; y model: docs/38): one dot per
+# element of a DUAL record into a 200 x 100 bit XY plane of compose. A frame toggle asks for a
+# record; at the grant it clears the hidden plane, draws the whole record there and gives the ring
+# back. The next toggle shows it.
 #   y = ((sample + off) x scale >> 10) + pos per channel, dot at column XY_COL0 + y1, row XY_ROW0 - y2
-# SINGLE / PEAK record or a channel off: the plane stays empty. The plane RAMs and the picture are in compose.
-# Clock domain: core. Verification: fpga/verify/xy/.
+# SINGLE / PEAK record or a channel off: the plane stays empty. The plane RAMs and the picture are
+# in compose. Clock domain: core. Verification: fpga/verify/xy/.
 from amaranth.hdl import *
 from amaranth.lib import data, wiring
 from amaranth.lib.wiring import In, Out
@@ -12,17 +13,24 @@ from .iface import *
 from .eg4 import mult18
 from .reader import WordFetch
 
-Y_LIMIT = 100                                   # trace area -100..+99 rows around the centre (docs/38 y row)
-Y_TOP = 99                                      # stock simulation: the stock design clips the top at row 20 = y +99 (bottom row 219 = -100)
-XY_COL0 = 100                                   # XY column = XY_COL0 + y1: CH1 up -> right (as the stock design on the device)
-XY_ROW0 = 99                                    # XY row = XY_ROW0 - y2: CH2 up -> higher row (as stock); screen row = 19 + XY row (box 19-218)
+# trace area -100..+99 rows around the centre (docs/38 y row)
+Y_LIMIT = 100
+# stock simulation: the stock design clips the top at row 20 = y +99 (bottom row 219 = -100)
+Y_TOP = 99
+# XY column = XY_COL0 + y1: CH1 up -> right (as the stock design on the device)
+XY_COL0 = 100
+# XY row = XY_ROW0 - y2: CH2 up -> higher row (as stock); screen row = 19 + XY row (box 19-218)
+XY_ROW0 = 99
 
-Y_LAT = 7                           # emitted sample -> y / clip registered (s + off reg, sum, 2 DSP stages, shift, + pos, clip)
-DRAIN = 15                          # clocks after the last sample: Y_LAT + 3 dot address stages + write, rounded up
+# emitted sample -> y / clip registered (s + off reg, sum, 2 DSP stages, shift, + pos, clip)
+Y_LAT = 7
+# clocks after the last sample: Y_LAT + 3 dot address stages + write, rounded up
+DRAIN = 15
 
 
-# settings of the xy block, handed over by the facade. Each setting is declared here and nowhere else: the register
-# table (rows_*.py) names the field and takes its width, sign and place from this struct
+# settings of the xy block, handed over by the facade. Each setting is declared here and nowhere
+# else: the register table (rows_*.py) names the field and takes its width, sign and place from this
+# struct
 class XySettings(data.Struct):
     xy_on: 1
     xy_off_ch1: signed(16)
@@ -67,7 +75,8 @@ class Xy(wiring.Component):
                      visible.eq(self.settings.xy_on & (visible | complete))]
         m.d.comb += [self.plane.xy.eq(visible), self.plane.front.eq(front)]
 
-        # ---- take: ASK keeps `want` low for the one clock between two requests. While it waits, each frame toggle withdraws the
+        # ---- take: ASK keeps `want` low for the one clock between two requests. While it waits,
+        #      each frame toggle withdraws the
         # request and asks again with the new settings; a grant wins over a toggle in its clock
         REST, ASK, WAIT, CLEAR, DRAW = range(5)
         state = Signal(range(5))
@@ -82,7 +91,8 @@ class Xy(wiring.Component):
         plane_addr, plane_last = Signal(16, name="plane_addr"), Signal(name="plane_last")
         fin, drain = Signal(name="fin"), Signal(range(DRAIN + 1), name="drain")
         running = Signal(name="running")                 # state == DRAW as its own flop
-        restart = Signal(name="restart")                 # the last clock of CLEAR: sample buffer and counter load
+        # the last clock of CLEAR: sample buffer and counter load
+        restart = Signal(name="restart")
         dot_we, dot_addr = Signal(name="dot_we"), Signal(16, name="dot_addr")
         m.d.comb += [self.plane.xy_we.eq(dot_we), self.plane.xy_addr.eq(dot_addr), self.plane.xy_bit.eq(1)]
         with m.Switch(state):
@@ -108,15 +118,17 @@ class Xy(wiring.Component):
                     with m.Else():                       # the empty plane is the picture
                         m.d.sync += [state.eq(REST), want.eq(0), complete.eq(1)]
             with m.Case(DRAW):
-                with m.If(fin):                          # all elements sent: the dot pipeline runs empty
+                # all elements sent: the dot pipeline runs empty
+                with m.If(fin):
                     m.d.sync += drain.eq(drain - 1)
                     with m.If(drain == 0):
                         m.d.sync += [state.eq(REST), want.eq(0), running.eq(0), complete.eq(1)]
 
-        # ---- store words -> samples (a word = 2 elements = CH1, CH2, CH1, CH2) ----------------------------------------
+        # ---- store words -> samples (a word = 2 elements = CH1, CH2, CH1, CH2) -------------------
         m.submodules.fetch = fetch = WordFetch()
         sb = [Signal(8, name=f"sb{k}") for k in range(4)]
-        si, sn = Signal(3, name="si"), Signal(3, name="sn")      # next sample / samples in the buffer
+        # next sample / samples in the buffer
+        si, sn = Signal(3, name="si"), Signal(3, name="sn")
         first_q = Signal(name="first_q")
         m.d.comb += [
             fetch.n.eq(record.n), fetch.ring.eq(record.ring), fetch.start_word.eq(start[1:]),
@@ -135,9 +147,9 @@ class Xy(wiring.Component):
         with m.Elif(emit):
             m.d.sync += si.eq(si + 1)
 
-        # elements left - 1 as one 16-bit down counter; `fin` turns 1 with the CH2 sample that takes it past -1. The zero
-        # flag is registered from the counter: a CH2 sample comes every >= 2 clocks, so the flag has caught up with the
-        # last decrement before the next sample reads it
+        # elements left - 1 as one 16-bit down counter; `fin` turns 1 with the CH2 sample that takes
+        # it past -1. The zero flag is registered from the counter: a CH2 sample comes every >= 2
+        # clocks, so the flag has caught up with the last decrement before the next sample reads it
         cnt, cnt_zero = Signal(16, name="cnt"), Signal(name="cnt_zero")
         with m.If(restart):
             m.d.sync += [cnt.eq(len_m1), cnt_zero.eq(len_m1 == 0)]
@@ -148,29 +160,36 @@ class Xy(wiring.Component):
                 with m.If(cnt_zero):
                     m.d.sync += fin.eq(1)
 
-        # ---- y pipeline: sample + off -> MULT18 (2 stages) -> >> 10 -> + pos -> clip (docs/38 y model) ------------------
+        # ---- y pipeline: sample + off -> MULT18 (2 stages) -> >> 10 -> + pos -> clip (docs/38 y
+        #      model) ------------------
         v = Signal(Y_LAT, name="v")                      # valid per stage
-        sel = Signal(Y_LAT, name="sel")                  # channel per stage (sample index bit 0: CH1 = 0, CH2 = 1)
+        # channel per stage (sample index bit 0: CH1 = 0, CH2 = 1)
+        sel = Signal(Y_LAT, name="sel")
         m.d.sync += [v.eq(Cat(emit, v[:-1])), sel.eq(Cat(si[0], sel[:-1]))]
-        # stage 0: the sample and its channel offset registered (no mux in front of the 18-bit carry)
+        # stage 0: the sample and its channel offset registered (no mux in front of the 18-bit
+        # carry)
         s0, off0 = Signal(signed(8), name="s0"), Signal(signed(16), name="off_sel")
         m.d.sync += [s0.eq(Array(sb)[si[0:2]].as_signed()), off0.eq(Mux(si[0], off[1], off[0]))]
         s_off_q = Signal(signed(18), name="s_off_q")
         m.d.sync += s_off_q.eq(s0 + off0)
         p = mult18(m, "y_mult", s_off_q, Cat(Mux(sel[1], scale[1], scale[0]), Const(0, 2)), signed=True)
-        # the whole product is kept: s_off (18 bit signed) x scale (16 bit unsigned) fits 34 bits, so a dot far outside
-        # the box (large offset and scale) is clipped, never wrapped back onto the screen
+        # the whole product is kept: s_off (18 bit signed) x scale (16 bit unsigned) fits 34 bits,
+        # so a dot far outside the box (large offset and scale) is clipped, never wrapped back onto
+        # the screen
         p_shift = Signal(signed(24), name="p_shift")
         m.d.sync += p_shift.eq(p.as_signed()[10:34])
         y_sum_q = Signal(signed(25), name="y_sum_q")
         m.d.sync += y_sum_q.eq(p_shift + Mux(sel[4], pos[1], pos[0]))
-        y, y_clip = Signal(signed(8), name="y"), Signal(name="y_clip")   # y_clip: outside -Y_LIMIT..Y_TOP -> no dot (as stock)
+        # y_clip: outside -Y_LIMIT..Y_TOP -> no dot (as stock)
+        y, y_clip = Signal(signed(8), name="y"), Signal(name="y_clip")
         m.d.sync += [y.eq(y_sum_q[0:8]), y_clip.eq((y_sum_q > Y_TOP) | (y_sum_q < -Y_LIMIT))]
         y_valid, y_ch = v[-1], sel[-1]
 
-        # ---- dots (docs/38 xy): CH1 y -> column XY_COL0 + y1, CH2 y -> row XY_ROW0 - y2, addr = row x 100 + column / 2
+        # ---- dots (docs/38 xy): CH1 y -> column XY_COL0 + y1, CH2 y -> row XY_ROW0 - y2, addr =
+        #      row x 100 + column / 2
         xy_col, xy_row, xy_c1 = Signal(8, name="xy_col"), Signal(8, name="xy_row"), Signal(8, name="xy_c1")
-        clip1 = Signal(name="clip1")                     # this element's CH1 sample was outside the box
+        # this element's CH1 sample was outside the box
+        clip1 = Signal(name="clip1")
         xy_d = Signal(3, name="xy_d")                    # dot valid per address stage
         m.d.sync += xy_d.eq(Cat(y_valid & y_ch & ~y_clip & ~clip1, xy_d[:-1]))
         with m.If(y_valid & ~y_ch):

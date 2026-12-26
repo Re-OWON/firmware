@@ -31,13 +31,14 @@ Usage:
 import bisect, glob, os, re, shutil, struct, subprocess, sys
 
 COLD_OUT = '.text_fmt_slow'
-TEXT_OUT = '.text'  # unlisted code: no hot-zone pattern matched it, so it does not keep a candidate hot
+# unlisted code: no hot-zone pattern matched it, so it does not keep a candidate hot
+TEXT_OUT = '.text'
 CAND_RE = re.compile(r'^(\.rodata\.\.Lanon\.|\.rodata\.\.Lswitch\.table\.|\.text\.OUTLINED_FUNCTION_)')
 INCLUDE_NAME = 'cold_auto.x'
 # set in pass 1 only: mcu/fw/memory.x then does not limit the fast block (unsorted literals)
 FIRST_PASS_SYMBOL = '_link_cold_first_pass'
 
-# ---------------------------------------------------------------------------------------------------------------- map
+# ---------------------------------------------------------------------------------------------- map
 
 MAP_LINE = re.compile(r'^\s*([0-9a-f]+)\s+([0-9a-f]+)\s+([0-9a-f]+)\s+(\d+) (.*)$')
 
@@ -70,7 +71,7 @@ def parse_map(text):
     return secs, outs
 
 
-# ---------------------------------------------------------------------------------------------------------------- ELF32
+# -------------------------------------------------------------------------------------------- ELF32
 
 SHT_SYMTAB, SHT_REL, SHF_ALLOC = 2, 9, 2
 STT_FUNC, STT_SECTION = 2, 3
@@ -182,7 +183,9 @@ def edges(elf, idx):
     syms = elf.symbols()
     rels = elf.relocs()
     refs, unresolved = {}, []
-    movw = {}  # (referrer, sym) -> low half of a section-symbol MOVW, paired with the next MOVT of the same symbol
+    # (referrer, sym) -> low half of a section-symbol MOVW, paired with the next MOVT of the same
+    # symbol
+    movw = {}
     for p, typ, si in sorted(rels):
         if typ in (R_ARM_NONE, R_ARM_V4BX):
             continue
@@ -294,7 +297,7 @@ def check_listed(include_text, map2_text):
     return [n for n in listed_names(include_text) if n not in cold]
 
 
-# ---------------------------------------------------------------------------------------------------------------- link
+# --------------------------------------------------------------------------------------------- link
 
 def expand_args(args):
     """rustc response files (@path): one argument per line, backslash escapes."""
@@ -354,13 +357,15 @@ def link(argv):
     head = '/* link_cold.py pass 1: empty */\n'
     with open(os.path.join(work, 'p1', INCLUDE_NAME), 'w') as f:
         f.write(head)
-    # pass 1: own output, map, relocations kept; -L first so its cold_auto.x wins over any other on the search path
+    # pass 1: own output, map, relocations kept; -L first so its cold_auto.x wins over any other on
+    # the search path
     p1 = list(args)
     p1[oi] = os.path.join(work, 'pass1.elf')
     p1 = [lld] + p1[:2] + ['-L', os.path.join(work, 'p1')] + p1[2:] + [
         '-Map', os.path.join(work, 'pass1.map'), '--emit-relocs',
         '--defsym=%s=1' % FIRST_PASS_SYMBOL]
-    rc = run(p1, os.path.join(work, 'pass1.log'), quiet_ok=True)  # pass 2 is the same link: its log shows the warnings
+    # pass 2 is the same link: its log shows the warnings
+    rc = run(p1, os.path.join(work, 'pass1.log'), quiet_ok=True)
     if rc:
         return rc
     with open(os.path.join(work, 'pass1.map')) as f:
@@ -372,7 +377,8 @@ def link(argv):
         secs, outs, refs, unres, hot_unres, moved, cand = analyse(elf1, map1)
         text = render_include(secs, moved)
         summary = census(secs, refs, unres, hot_unres, moved, cand)
-        if hot_unres:  # nothing moves then: the build still links, but the hot zone keeps every literal
+        # nothing moves then: the build still links, but the hot zone keeps every literal
+        if hot_unres:
             u = hot_unres[0]
             sys.stderr.write('link_cold.py: WARNING %d relocation(s) outside the cold sections have an unknown target, no section '
                              'moves (first at %s type %d sym %s; summary.txt has more)\n'
@@ -384,7 +390,8 @@ def link(argv):
     shutil.copyfile(os.path.join(work, 'p2', INCLUDE_NAME), os.path.join(work, INCLUDE_NAME))
     with open(os.path.join(work, 'summary.txt'), 'w') as f:
         f.write('\n'.join(summary) + '\n')
-    # pass 2: the rustc link line unchanged (+ the generated fragment's dir first, + a map for the check)
+    # pass 2: the rustc link line unchanged (+ the generated fragment's dir first, + a map for the
+    # check)
     p2 = [lld] + args[:2] + ['-L', os.path.join(work, 'p2')] + args[2:] + ['-Map', os.path.join(work, 'pass2.map')]
     rc = run(p2, os.path.join(work, 'pass2.log'))
     if rc:

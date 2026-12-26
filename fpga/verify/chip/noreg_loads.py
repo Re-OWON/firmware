@@ -28,8 +28,9 @@ def load_kinds(cells):
 
 
 def selftest():
-    # modelled on the recorded pll_post.txt of d8prod s11 / pkgt291 s3: lcd_out (pll3 clkc_2) feeds only the clock-forwarding
-    # pad (clk + do = the same net) and stays a no-register domain; pll0_fb feeds only the PLL fbclk
+    # modelled on the recorded pll_post.txt of d8prod s11 / pkgt291 s3: lcd_out (pll3 clkc_2) feeds
+    # only the clock-forwarding pad (clk + do = the same net) and stays a no-register domain;
+    # pll0_fb feeds only the PLL fbclk
     pad = {"type": "EG_PHY_PAD", "port_directions": {"clk": "input", "do": "input", "pad": "output"}}
     fwd = {"p": dict(pad, connections={"clk": [7], "do": [7], "pad": [9]})}
     assert load_kinds(fwd)[7] <= NOREG_LOADS, "forwarded clock must stay no-register"

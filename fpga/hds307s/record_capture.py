@@ -1,8 +1,9 @@
-# Record capture: turns the element stream into records in the sample store and hands them to the readers (contract:
-# docs/47). It only connects its three parts. The slot manager decides which ring is written and who owns it, the record
-# writer writes one record into one ring, and the segment table keeps what is known about each finished ring.
-# No register and no gate here: every signal is driven by one part or by the port of the same name.
-# Clock domain: core. Verification: fpga/verify/record_capture/.
+# Record capture: turns the element stream into records in the sample store and hands them to the
+# readers (contract: docs/47). It only connects its three parts. The slot manager decides which ring
+# is written and who owns it, the record writer writes one record into one ring, and the segment
+# table keeps what is known about each finished ring. No register and no gate here: every signal is
+# driven by one part or by the port of the same name. Clock domain: core. Verification:
+# fpga/verify/record_capture/.
 from amaranth.hdl import *
 from amaranth.lib import data, wiring
 from amaranth.lib.wiring import connect, flipped
@@ -14,8 +15,9 @@ from .segment_table import SegmentTable
 from .slot_manager import SlotManager
 
 
-# settings of the recorder, handed over by the facade and connected to the ports in top.py. Each setting is declared here
-# and nowhere else: the register table (rows_*.py) names the field and takes its width, sign and place from this struct
+# settings of the recorder, handed over by the facade and connected to the ports in top.py. Each
+# setting is declared here and nowhere else: the register table (rows_*.py) names the field and
+# takes its width, sign and place from this struct
 class RecorderSettings(data.Struct):
     run: 1
     stop_req: 1
@@ -28,7 +30,8 @@ class RecorderSettings(data.Struct):
     seg_sel: 4
 
 
-# status of the recorder, read by the facade: the fields of the read rows, then the one-clock event pulse
+# status of the recorder, read by the facade: the fields of the read rows, then the one-clock event
+# pulse
 class RecorderStatus(data.Struct):
     stopped: 1
     done_any: 1
@@ -37,7 +40,8 @@ class RecorderStatus(data.Struct):
     record_done: 1
 
 
-# regmap_scan.py reads the structs from the source text and takes plain numbers only. They have to be the widths of the ports
+# regmap_scan.py reads the structs from the source text and takes plain numbers only. They have to
+# be the widths of the ports
 settings_layout, status_layout = data.Layout.cast(RecorderSettings), data.Layout.cast(RecorderStatus)
 assert settings_layout["n"].width == bits_for(SEG_LOG2_MAX) and settings_layout["seg_sel"].width == RING_BITS
 assert settings_layout["pre"].width == settings_layout["post"].width == POS_BITS

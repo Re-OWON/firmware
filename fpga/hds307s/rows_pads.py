@@ -1,5 +1,5 @@
-# Register rows: pad layer rows (pads.py, clocks.py): sleep 0xB9 and the capture phase rows 0xB0 / 0xB1.
-# Assembled with the other row files by regmap_v3.py (the one table; Row notes: regtypes.py).
+# Register rows: pad layer rows (pads.py, clocks.py): sleep 0xB9 and the capture phase rows 0xB0 /
+# 0xB1. Assembled with the other row files by regmap_v3.py (the one table; Row notes: regtypes.py).
 from hds307s.regtypes import Row, Follows, setting, command
 
 SLEEP = [

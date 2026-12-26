@@ -60,7 +60,8 @@ def change(rule, rows):
             idle = [x for x in READERS if x != reader][0]
             if before[f"{reader}.want"] == before[f"{reader}.done"] == "1" and int(before[f"{reader}.kind"], 16) != LIVE \
                     and before[f"{idle}.want"] == "0" and r["store_wr.we"] == "0":
-                record = int(before[f"{reader}.record"], 16)               # RecordDesc: extent 50 bits, n 3, ring 4
+                # RecordDesc: extent 50 bits, n 3, ring 4
+                record = int(before[f"{reader}.record"], 16)
                 if ring := record >> 53:
                     return i, {"store_wr.we": "1", "store_wr.addr": f"{ring << 16 - (record >> 50 & 7):04x}"}
     sys.exit(f"BAD no line for rule {rule}")

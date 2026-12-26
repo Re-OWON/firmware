@@ -64,14 +64,16 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 PAD_TYPES = ("EG_PHY_PAD", "IOB")
 KIND = {"EG_PHY_BRAM": "BRAM", "EG_PHY_FIFO": "BRAM", "EG_PHY_BRAM32K": "BRAM32K", "EG_PHY_MULT18": "MULT", "EG_PHY_PLL": "PLL",
         "EG_PHY_PAD": "PAD", "IOB": "PAD"}
-TWO_WAY = ("BRAM", "BRAM32K", "MULT")          # decoded terms the cell never asked for are checked too
+# decoded terms the cell never asked for are checked too
+TWO_WAY = ("BRAM", "BRAM32K", "MULT")
 BEL = re.compile(r"X(\d+)Y(\d+)/(\w+)$")
 PROP = re.compile(r"PROPERTY\((\w+)\.(\w+),(\w+)\)$")
 SELE = re.compile(r"SELECTOR\(PLL,(\w+),(\d+)\)$")
 BLKID = re.compile(r"SELECTOR\((EMB(?:32K)?\d),(RID|WID),(\d+)\)$")
 WORDS, BLOCK_BYTES = 1024, 1152                    # one memory block: 1024 words of 9 bits
 
-# (cell kind, parameter pattern, value or None = any, reason). A parameter here has no PROPERTY term on purpose.
+# (cell kind, parameter pattern, value or None = any, reason). A parameter here has no PROPERTY term
+# on purpose.
 NO_TERM = [
     ("BRAM*", r"INITP?_[0-9A-F]+", None, "memory content: stored in memory blocks, not as a PROPERTY; compared with the dumped blocks by part (c)"),
     ("BRAM*", r"\w+MUX", "SIG", "SIG = the mux passes the pin: db default, no bit (s9: 57 EMB + 16 EMB32K cells carry it, decode has 0 terms)"),
@@ -84,10 +86,12 @@ NO_TERM = [
 ]
 # decoded spelling differs from the cell parameter: (kind, parameter, cell value) -> decoded value
 VALUE_ALIAS = {
-    ("PAD", "MODE", "BIDIR"): "BI",    # s9: 15 pad cells MODE=BIDIR, decode IOL MODE,BI (16 terms, one more is a MODE=BI cell)
+    # s9: 15 pad cells MODE=BIDIR, decode IOL MODE,BI (16 terms, one more is a MODE=BI cell)
+    ("PAD", "MODE", "BIDIR"): "BI",
 }
-# numeric PLL parameters: decode = SELECTOR(PLL,<NAME>,<bit>) with value + offset as bit set; observed on both s9 PLLs
-# (pll_m_x0y71, pll_m_x0y0), not read from the bitgen: UNSURE until a third value disagrees. No entry = offset 0.
+# numeric PLL parameters: decode = SELECTOR(PLL,<NAME>,<bit>) with value + offset as bit set;
+# observed on both s9 PLLs (pll_m_x0y71, pll_m_x0y0), not read from the bitgen: UNSURE until a third
+# value disagrees. No entry = offset 0.
 PLL_SEL_OFFSET = {"DIV": -1, "FPHASE": 5, "ICP_CURRENT": -1}
 PLL_SEL_NAMES = r"CLKC\d_(CPHASE|DIV|FPHASE)|FREQ_LOCK_ACCURACY|GMC_GAIN|GMC_TEST|ICP_CURRENT|KVCO|LPF_CAPACITOR|LPF_RESISTOR"
 MULT_CTRL = {"cea": "CEAMUX", "ceb": "CEBMUX", "cepd": "CEPDMUX", "rstan": "RSTANMUX", "rstbn": "RSTBNMUX",
@@ -117,10 +121,14 @@ def no_term(kind, name, val):
 
 class Decoded:
     def __init__(self, decoded):
-        self.props = collections.defaultdict(lambda: collections.defaultdict(set))   # (x, y) -> "block.NAME" -> values
-        self.sel = collections.defaultdict(lambda: collections.defaultdict(set))     # (x, y) -> NAME -> bits
-        self.iol = set()                                                              # (x, y) of the iol quad tiles
-        self.ids = collections.defaultdict(lambda: collections.defaultdict(set))     # (x, y) -> (block, "RID"|"WID") -> bits
+        # (x, y) -> "block.NAME" -> values
+        self.props = collections.defaultdict(lambda: collections.defaultdict(set))
+        # (x, y) -> NAME -> bits
+        self.sel = collections.defaultdict(lambda: collections.defaultdict(set))
+        # (x, y) of the iol quad tiles
+        self.iol = set()
+        # (x, y) -> (block, "RID"|"WID") -> bits
+        self.ids = collections.defaultdict(lambda: collections.defaultdict(set))
         for tile in decoded.values():
             xy = (tile["x"], tile["y"])
             if tile.get("type", "").startswith("iol"):
@@ -347,7 +355,8 @@ def check_init(synth, routed, dec, blocks, out):
                 out.append("FAIL BRAMINIT %s %s: block id %d is also the block of %s" % (kind, name, i, owned[i]))
             owned[i] = name
         if not any(k.startswith(("INIT_", "INITP_")) for k in par):
-            st["undefined"] += 1                  # no INIT parameter: content not defined, the generator writes no block
+            # no INIT parameter: content not defined, the generator writes no block
+            st["undefined"] += 1
             for i in mine:
                 if i in blocks:
                     out.append("FAIL BRAMINIT %s %s: no INIT parameter (content not defined, no block expected) but block t0_id%03d exists" % (kind, name, i))
@@ -359,7 +368,8 @@ def check_init(synth, routed, dec, blocks, out):
             continue
         seen.update(mine)
         have = [rid + j in blocks and len(blocks[rid + j]) == BLOCK_BYTES for j in want]
-        if all(have):                             # a cell counts as compared once every block of it was read
+        # a cell counts as compared once every block of it was read
+        if all(have):
             st["cells"] += 1
             st[("mode", "%s %s W=%s" % (kind, par.get("MODE", "-").strip(), par.get("DATA_WIDTH_A", "-").strip()))] += 1
         for j, exp in sorted(want.items()):
@@ -370,7 +380,8 @@ def check_init(synth, routed, dec, blocks, out):
                 continue
             st["blocks"] += 1
             ew, gw = unpack_words(exp), unpack_words(got)
-            mask = 0x1FF                          # all 9 bits of a word; bit 8 of a 32K word must be 0
+            # all 9 bits of a word; bit 8 of a 32K word must be 0
+            mask = 0x1FF
             bad = [(k, ew[k], gw[k]) for k in range(WORDS) if (ew[k] ^ gw[k]) & mask]
             st["bits"] += WORDS * (8 if k32 else 9)
             st["badbits"] += sum(bin((e ^ g) & mask).count("1") for _, e, g in bad)
@@ -431,12 +442,14 @@ def fixture():
                 "parameters": {k: (v + " " if v in "01" else v) for k, v in par.items()},
                 "attributes": {"NEXTPNR_BEL": "X%dY%d/%s%s" % (tile["x"], tile["y"], kind, n)}, "connections": {}}
     dec = copy.deepcopy(ref)
-    # start content of the block RAMs: INIT_xx / INITP_xx parameters (random bits per cell, seeded by the cell name; the first 9K
-    # cell all-zero INIT = a zero block, the last 9K cell no INIT parameter at all), RID / WID selectors in its decoded tile, and
-    # the dumped blocks. Id rule of prjeagle bitgen.py, function assign_init_blocks: the 9K cells from id 4 in cell-name order,
-    # then the 32K cells on the next multiples of 4 (a cell without INIT still gets an id). The layout is packed by the same
-    # expected_blocks() the check uses: the independent evidence is the known-answer case of selftest() and the check on real
-    # decodes of build runs; the damage cases of selftest() show that each class of difference is seen.
+    # start content of the block RAMs: INIT_xx / INITP_xx parameters (random bits per cell, seeded
+    # by the cell name; the first 9K cell all-zero INIT = a zero block, the last 9K cell no INIT
+    # parameter at all), RID / WID selectors in its decoded tile, and the dumped blocks. Id rule of
+    # prjeagle bitgen.py, function assign_init_blocks: the 9K cells from id 4 in cell-name order,
+    # then the 32K cells on the next multiples of 4 (a cell without INIT still gets an id). The
+    # layout is packed by the same expected_blocks() the check uses: the independent evidence is the
+    # known-answer case of selftest() and the check on real decodes of build runs; the damage cases
+    # of selftest() show that each class of difference is seen.
     blocks, rids = {}, {}
     order = sorted((c["type"] == "EG_PHY_BRAM32K", n) for n, c in cells.items() if c["type"] in ("EG_PHY_BRAM", "EG_PHY_BRAM32K"))
     nine = [n for k, n in order if not k]
@@ -459,19 +472,22 @@ def fixture():
             for j, data in expected_blocks(par, k32).items():
                 blocks[nxt + j] = data
         nxt += 4 if k32 else 1
-    # pad dac_d9 (X30Y0/PAD0): parameters of routed.json, terms of decoded iol4_b_x30y0 IOL0 (BALL has no term)
+    # pad dac_d9 (X30Y0/PAD0): parameters of routed.json, terms of decoded iol4_b_x30y0 IOL0 (BALL
+    # has no term)
     cells["dac_d9"] = {"type": "EG_PHY_PAD", "attributes": {"NEXTPNR_BEL": "X30Y0/PAD0"}, "connections": {"rst": [G], "do": [G, 49577], "I": []},
         "parameters": {"PULLMODE": "NONE", "SLEWRATE": "FAST", "DRIVE": "8", "IOTYPE": "LVCMOS33", "BALL": "B6", "OUTRSTMUX": "RST", "SRMODE": "ASYNC",
                        "TSMUX": "0 ", "DO_DFFMODE": "FF", "ODDRMODE": "DDRX1", "MODE": "OUT"}}
     dec["iol4_b_x30y0"] = {"type": "iol_quad_b", "x": 30, "y": 0, "terms": ["PROPERTY(IOL0.%s)" % s for s in (
         "DO_DFFMODE,FF", "DRIVE,8", "IOTYPE,LVCMOS33", "MODE,OUT", "ODDRMODE,DDRX1", "OUTRSTMUX,RST", "PULLMODE,NONE", "SLEWRATE,FAST", "SRMODE,ASYNC", "TSMUX,0")]}
-    # pll3 (X0Y71): a subset of its parameters with the SELECTOR bits of pll_m_x0y71; FIN / FEEDBK_PATH have no term
+    # pll3 (X0Y71): a subset of its parameters with the SELECTOR bits of pll_m_x0y71; FIN /
+    # FEEDBK_PATH have no term
     cells["u_clocks.pll3"] = {"type": "EG_PHY_PLL", "attributes": {"NEXTPNR_BEL": "X0Y71/PLL"}, "connections": {"reset": [G]}, "parameters": {
         "CLKC0_CPHASE": "%032d" % int("110001"), "CLKC0_DIV": "%032d" % int("110010"), "CLKC0_ENABLE": "ENABLE", "CLKC2_FPHASE": "%032d" % int("10"),
         "ICP_CURRENT": "%032d" % int("1001"), "FIN": "10.000", "FEEDBK_PATH": "CLKC0_EXT", "REFCLK_DIV": "%032d" % 1}}
     dec["pll_m_x0y71"] = {"type": "pll_matrix", "x": 0, "y": 71, "terms": ["PROPERTY(PLL.CLKC0_ENABLE,ENABLE)"] + [
         "SELECTOR(PLL,%s,%d)" % (n, b) for n, bs in (("CLKC0_CPHASE", (0, 4, 5)), ("CLKC0_DIV", (0, 4, 5)), ("CLKC2_FPHASE", (0, 1, 2)), ("ICP_CURRENT", (3,))) for b in bs]}
-    # multiplier mul_source (X16Y0/MULT18_3): its control pins are open, operand zero bits tied (data)
+    # multiplier mul_source (X16Y0/MULT18_3): its control pins are open, operand zero bits tied
+    # (data)
     mp = {"CEAMUX": "1", "CEBMUX": "1", "CEPDMUX": "1", "INPUTREGA": "ENABLE", "INPUTREGB": "ENABLE", "MODE": "MULT18X18C", "OUTPUTREG": "ENABLE",
           "RSTANMUX": "1", "RSTBNMUX": "1", "RSTPDNMUX": "1", "SIGNEDAMUX": "0", "SIGNEDBMUX": "0", "SRMODE": "SYNC"}
     cells["u_core.gen.source.mul_source"] = {"type": "EG_PHY_MULT18", "attributes": {"NEXTPNR_BEL": "X16Y0/MULT18_3"},
@@ -553,10 +569,12 @@ def selftest():
         w[word] ^= 1 << bit
         return pack_words(w)
 
-    # known answer worked by hand from the layout comment of prjeagle bitgen.py (not computed by expected_blocks): INIT_00 bit 0
-    # = byte 0 bit 0 = word 0 bit 0 (word 0 = 0b000000001); INITP_00 bit 1 = word 1 bit 8 (0b100000000); INIT_1F bit 255 = byte 1023
-    # bit 7 = word 1023 bit 7 (0b010000000). Words packed 9 bits each, word 0 first: 000000001 100000000 ... = bytes 00 C0 00 ...;
-    # the last 16 bits are 7 zero bits of word 1022 + word 1023 = 0000000 010000000 = bytes 00 80.
+    # known answer worked by hand from the layout comment of prjeagle bitgen.py (not computed by
+    # expected_blocks): INIT_00 bit 0 = byte 0 bit 0 = word 0 bit 0 (word 0 = 0b000000001); INITP_00
+    # bit 1 = word 1 bit 8 (0b100000000); INIT_1F bit 255 = byte 1023 bit 7 = word 1023 bit 7
+    # (0b010000000). Words packed 9 bits each, word 0 first: 000000001 100000000 ... = bytes 00 C0
+    # 00 ...; the last 16 bits are 7 zero bits of word 1022 + word 1023 = 0000000 010000000 = bytes
+    # 00 80.
     kn = expected_blocks({"INIT_00": "1", "INITP_00": "10", "INIT_1F": "1" + "0" * 255}, False)[0]
     ew = unpack_words(kn)
     kn_ok = (len(kn) == BLOCK_BYTES and kn[:3] == bytes([0x00, 0xC0, 0x00]) and kn[-2:] == bytes([0x00, 0x80])

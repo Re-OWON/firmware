@@ -29,24 +29,28 @@ from record_model import DUAL, HOST, IDX_MASK, LIVE, NEXT, PEAK, SINGLE, SINGLE_
 
 BLOCKS = {"record_writer": RecordWriterPorts, "record_capture": RecordCapturePorts, "slot_manager": SlotManagerPorts,
           "segment_table": SegmentTablePorts}
-# where the checkers of port_rules.v find WriterControl and RecordProgress in the bench: the start of the signal names. The
-# segment table has neither (no checkers)
+# where the checkers of port_rules.v find WriterControl and RecordProgress in the bench: the start
+# of the signal names. The segment table has neither (no checkers)
 WRITER_AT = {"record_writer": ("dut.control__", "dut.progress__"), "record_capture": ("dut.writer.control__", "dut.writer.progress__"),
              "slot_manager": ("dut.writer__", "dut.progress__")}
-# the blocks with a store write at their ports: the rule "no `we` into a ring that a reader owns" (owned_ring_rule) watches them
+# the blocks with a store write at their ports: the rule "no `we` into a ring that a reader owns"
+# (owned_ring_rule) watches them
 OWNED_RING = ("record_capture",)
 # the names of the vector files for the signals that have another name at the port of a block
 WRITER_CONTROL = {f"control.{name}": f"writer.{name}" for name in ("start", "drop", "finish", "stop", "ring", "mode")}
 TRACE = {"trace.finish": "writer.finish", "trace.index": "trace", "trace.record.extent": "progress.extent",
          "trace.record.n": "writer.mode",                       # the lowest field of RecordMode
          "trace.record.ring": "writer.ring"}
-# the names of the vector files for the signals of the segment table that another block drives or reads
+# the names of the vector files for the signals of the segment table that another block drives or
+# reads
 TABLE = {"access.rd_ring": "table.rd_ring", "access.rd_extent": "table.rd_extent", "finish": "writer.finish", "ring": "writer.ring"}
 COLUMNS = {"record_writer": WRITER_CONTROL | TRACE, "record_capture": WRITER_CONTROL | TRACE, "slot_manager": {},
            "segment_table": TABLE}
-# outputs that follow an input of the same clock (docs/47 section 4.2: the one exception, a read of the table)
+# outputs that follow an input of the same clock (docs/47 section 4.2: the one exception, a read of
+# the table)
 FOLLOWS_INPUT = {"segment_table": ("access.rd_extent",)}
-# these stand still from one start to the next, also while they are undefined: one random value per row, not per clock
+# these stand still from one start to the next, also while they are undefined: one random value per
+# row, not per clock
 STEADY = ("writer.ring", "writer.mode")
 
 
@@ -179,7 +183,8 @@ def stopped_roll_live():
             port = b.m.ports[HOST]
             port.want, port.kind = True, LIVE
             b.until(lambda: port.grant, 10, "the frozen record")
-            b.run(40)                                           # the owner of the ring and a frozen record: no write
+            # the owner of the ring and a frozen record: no write
+            b.run(40)
             port.want = False
             b.step(arm=True)
             b.run(20)
@@ -315,7 +320,8 @@ def bench_lines(path, inputs, outputs, rnd, ruled):
     """(lines of bench.txt, number of checks) of one vector file"""
     row = os.path.basename(path)[:-len(".vec")]
     fields = [((1 << bits) - 1) << first for _, first, bits in outputs.fields]
-    lines, checks = [], int(ruled)                              # the port rules at the end of the row
+    # the port rules at the end of the row
+    lines, checks = [], int(ruled)
     with open(path) as f:
         names = f.readline().split()
         sources, targets = ([(names.index(column), digits) for column, digits in side.columns] for side in (inputs, outputs))
@@ -335,10 +341,12 @@ def bench_lines(path, inputs, outputs, rnd, ruled):
                 drive.append(f"{number:0{digits}x}")
             expect, undefined = side(values, targets)
             lines.append(f"{row} {values[0]} {''.join(drive)} {expect} {undefined}\n")
-            if undefined not in counted:                        # a field without a defined bit is not compared
+            # a field without a defined bit is not compared
+            if undefined not in counted:
                 mask = int(undefined, 16)
                 counted[undefined] = sum(mask & field != field for field in fields)
-            checks += 1 + counted[undefined]                    # one more: no output follows an input
+            # one more: no output follows an input
+            checks += 1 + counted[undefined]
     return lines, checks
 
 
@@ -350,7 +358,8 @@ def main():
     blocks = list(zip(args[::2], args[1::2]))
     for _, folder in blocks:
         if os.path.isdir(folder) and os.listdir(folder):
-            print(f"{folder} is not empty")                     # the files of an older run would be read, too
+            # the files of an older run would be read, too
+            print(f"{folder} is not empty")
             return 2
     selftest.PORT_RUNS.update({f"writer_{row.__name__}": row for row in ROWS})
     first = blocks[0][1]

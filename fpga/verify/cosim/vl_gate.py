@@ -378,7 +378,8 @@ def generate(net, outs, groups, trace=False):
     lcd_src = set()
     for it in lcd:
         lcd_src |= net.item_cone(it)[1]
-    copies = {s[1] for s in lcd_src if s[0] == "ff" and s not in lcdset}    # core registers the lcd block reads
+    # core registers the lcd block reads
+    copies = {s[1] for s in lcd_src if s[0] == "ff" and s not in lcdset}
     lcd_mem = {s[1] for s in lcd_src if s[0] == "mem"}
     mask = lambda ks: "%d'h%x" % (n, sum(1 << k for k in ks))
     out, decl = [], []
@@ -387,7 +388,8 @@ def generate(net, outs, groups, trace=False):
     decls = lambda em: decl.extend("  reg %s%s;" % (rng(w), v) for v, w in em.decl)
     L("  always @(posedge clk[0]) begin : core")
     L("    w = wake;")
-    # pins and lcd registers: other processes write them, so their change is found by comparing with the last value seen here
+    # pins and lcd registers: other processes write them, so their change is found by comparing with
+    # the last value seen here
     for s, ks in sorted(readers.items(), key=str):
         if s[0] == "pin" or s in lcdset:
             nm, w = (pin(s[1]), net.width[s]) if s[0] == "pin" else (qn(s[1]), net.width[s])

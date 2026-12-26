@@ -86,8 +86,10 @@ def check(netlist, sdf, limit):
     if len(strobe) != 1:
         return ["FAIL %d pads named %s" % (len(strobe), STROBE), "NWE_HOLD FAIL"]
     strobe = strobe[0]
-    clock = {cells[strobe][1].get("di[0]")} - {None}             # the pad net and the same net behind a global buffer;
-    clock |= {pins["clko[0]"] for kind, pins in cells.values()   # the clock pin delay of the SDF is the whole route
+    # the pad net and the same net behind a global buffer;
+    clock = {cells[strobe][1].get("di[0]")} - {None}
+    # the clock pin delay of the SDF is the whole route
+    clock |= {pins["clko[0]"] for kind, pins in cells.values()
               if kind == "EG_PHY_GCLK" and pins.get("clki[0]") in clock and "clko[0]" in pins}
     pad_slow = max((high for _, high in timing[strobe][1].get("di[0]", {}).values()), default=None)
     lines, bad, worst, registers = [], 0, None, []

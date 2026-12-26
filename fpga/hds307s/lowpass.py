@@ -1,25 +1,27 @@
-# Acquisition low-pass (spec docs/32), used by frontend.py: two cascaded moving sums ("boxcars") of 2^k samples each,
-# k = log2_samples 1..4 (5..7 = 4); k = 0 passes the samples through without a clock of delay.
-# Lanes: single = 0: two channels, each lane filtered on its own at 125 MSa/s. single = 1: both lanes carry one channel
-# at 250 MSa/s, in the order lane 0, lane 1, lane 0, ..; the sums run over that merged sequence.
-# Arithmetic (L = 2^k, x = input, S1 = sum of the last L x):
+# Acquisition low-pass (spec docs/32), used by frontend.py: two cascaded moving sums ("boxcars") of
+# 2^k samples each, k = log2_samples 1..4 (5..7 = 4); k = 0 passes the samples through without a
+# clock of delay. Lanes: single = 0: two channels, each lane filtered on its own at 125 MSa/s.
+# single = 1: both lanes carry one channel at 250 MSa/s, in the order lane 0, lane 1, lane 0, ..;
+# the sums run over that merged sequence. Arithmetic (L = 2^k, x = input, S1 = sum of the last L x):
 #   u = (4 S1 + 2 L) >> k        first boxcar in units of 1/4 code, plus 1/2 code for the rounding of the output
 #   out = (sum of the last L u) >> (k + 2)
-# Latency: LATENCY clocks, then the group delay of L - 1 samples. A new k or mode is settled after 2 + LATENCY + 2 L clocks.
-# Clock domain: sync. Verification: fpga/verify/frontend/ (tb_lowpass.v).
+# Latency: LATENCY clocks, then the group delay of L - 1 samples. A new k or mode is settled after
+# 2 + LATENCY + 2 L clocks. Clock domain: sync. Verification: fpga/verify/frontend/ (tb_lowpass.v).
 from amaranth.hdl import *
 from amaranth.lib import wiring
 from amaranth.lib.wiring import In, Out
 
 from .eg4 import lut_ram, read_port, write_port
 
-# A sum of 2^k samples = k stages; the stage with distance d adds the sample d samples back to the running value. The
-# stages with d >= 2^k add the value to itself instead, so every k has the same gain of 16 and needs no output shifter.
-# Longest distance first: the deepest delay lines then hold the narrowest values.
+# A sum of 2^k samples = k stages; the stage with distance d adds the sample d samples back to the
+# running value. The stages with d >= 2^k add the value to itself instead, so every k has the same
+# gain of 16 and needs no output shifter. Longest distance first: the deepest delay lines then hold
+# the narrowest values.
 DISTANCES = (8, 4, 2, 1)
 LATENCY = 2 * len(DISTANCES)        # one register per stage
 MAX_LENGTH = 1 << len(DISTANCES)    # longest boxcar: 2^k samples at k = 4 (k = 5..7 = 4)
-SETTLE_CLOCKS = 2 + LATENCY + 2 * MAX_LENGTH    # 2 setting registers, the stage registers, two boxcars (the header)
+# 2 setting registers, the stage registers, two boxcars (the header)
+SETTLE_CLOCKS = 2 + LATENCY + 2 * MAX_LENGTH
 RAM_DEPTH = 16                      # delay lines of 4 and 8 clocks: LUT RAM of its native depth
 
 
@@ -39,7 +41,8 @@ class LowPass(wiring.Component):
         single_in = Signal()
         enable = Signal()
         single = Signal()
-        adds = Signal(len(DISTANCES))                 # bit i: the stage with distance 2^i adds an older sample
+        # bit i: the stage with distance 2^i adds an older sample
+        adds = Signal(len(DISTANCES))
         m.d.sync += [
             log2_samples.eq(self.log2_samples),
             single_in.eq(self.single),
@@ -48,8 +51,8 @@ class LowPass(wiring.Component):
             adds.eq(Cat(log2_samples > i for i in range(len(DISTANCES)))),
         ]
 
-        # one write pointer and one read pointer per distance, shared by all LUT RAM delay lines. In single mode a
-        # distance of d samples is d / 2 clocks.
+        # one write pointer and one read pointer per distance, shared by all LUT RAM delay lines. In
+        # single mode a distance of d samples is d / 2 clocks.
         write_ptr = Signal(range(RAM_DEPTH))
         m.d.sync += write_ptr.eq(write_ptr + 1)
         read_ptr = {}
@@ -75,7 +78,8 @@ class LowPass(wiring.Component):
             back1 = [Signal(value.shape(), name=f"{name}_back1_{lane}") for lane, value in enumerate(lanes)]
             m.d.sync += [back1[lane].eq(value) for lane, value in enumerate(lanes)]
             if distance == 1:
-                # single mode: before lane 0 comes lane 1 of the last clock, before lane 1 comes lane 0 of this clock
+                # single mode: before lane 0 comes lane 1 of the last clock, before lane 1 comes
+                # lane 0 of this clock
                 return [Mux(single, back1[1], back1[0]), Mux(single, lanes[0], back1[1])]
             back2 = [Signal(value.shape(), name=f"{name}_back2_{lane}") for lane, value in enumerate(lanes)]
             m.d.sync += [back2[lane].eq(back1[lane]) for lane in range(2)]
@@ -93,8 +97,8 @@ class LowPass(wiring.Component):
                 lanes = sums
             return lanes
 
-        # input 2 x + 1: units of 1/2 code, plus 1/2 code. First sums: 13 bits in units of 1/32 code, cut to 1/4 code.
-        # Second sums: 14 bits in units of 1/64 code.
+        # input 2 x + 1: units of 1/2 code, plus 1/2 code. First sums: 13 bits in units of 1/32
+        # code, cut to 1/4 code. Second sums: 14 bits in units of 1/64 code.
         doubled = [Cat(Const(1, 1), self.sample[lane]).as_signed() for lane in range(2)]
         first = boxcar("first", doubled)
         second = boxcar("second", [total[3:].as_signed() for total in first])

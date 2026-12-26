@@ -28,8 +28,8 @@ EXPECTED_FAULTS = 44            # the same rows, each with a fault
 EXPECTED_RUNS = 6               # PORT_RUNS
 
 
-# elements between two records at one element per clock and without a waiting reader: CHOOSE and APPLY of the FINISH, then
-# the same of the START
+# elements between two records at one element per clock and without a waiting reader: CHOOSE and
+# APPLY of the FINISH, then the same of the START
 MAX_GAP = 4
 
 vector_file = None              # with --vectors: returns the vectors.PortVectors for the next Bench
@@ -85,7 +85,8 @@ class Bench:
             self.armed_for, self.fired = 0, False
         elif not self.fired:
             self.armed_for += 1
-            # an event that is ahead cannot come in the clock of a delivery and still be early: wait for a free clock
+            # an event that is ahead cannot come in the clock of a delivery and still be early: wait
+            # for a free clock
             if self.fire and self.armed_for > self.wait and not (self.behind < 0 and elem):
                 self.fired = True
                 self.sent = event = Event(self.idx - self.behind & IDX_MASK, self.lane)
@@ -93,7 +94,8 @@ class Bench:
         self.out = self.m.step(elem, event, **commands)
         self.clock += 1
         check(not self.rec.violations, "; ".join(self.rec.violations[:1]))
-        for rec in self.rec.log[self.judged:]:      # its FINISH is before the next arm: the last event is its own
+        # its FINISH is before the next arm: the last event is its own
+        for rec in self.rec.log[self.judged:]:
             self.judged += 1
             check(not rec.info.triggered or rec.trig_idx == self.sent.idx, "the record has the trigger index of the event")
         return self.out
@@ -183,7 +185,7 @@ def check_xy(b, rec, limit):
     check_dots(dots, rec.last_idx + 1 - info.length, "XY")
 
 
-# ---- faulty designs --------------------------------------------------------------------------------------------------
+# ---- faulty designs ------------------------------------------------------------------------------
 @dataclass(frozen=True)
 class Design:
     """What a Bench runs. The defaults are the contract"""
@@ -323,7 +325,8 @@ class XyDrawsAtToggle(XyReader):
         self.state = "HELD"
 
 
-# name of the fault -> the part that has it. The other faults are the switches of Rules, by the name of the rule
+# name of the fault -> the part that has it. The other faults are the switches of Rules, by the name
+# of the rule
 FAULTY_PARTS = {
     "start_from_nominal_end": dict(recorder=StartFromNominalEnd),
     "ref_from_written_end": dict(recorder=RefFromWrittenEnd),
@@ -346,7 +349,7 @@ def faulty(name):
     return Design(**FAULTY_PARTS[name]) if name in FAULTY_PARTS else Design(Rules(**{name: False}))
 
 
-# ---- rows ------------------------------------------------------------------------------------------------------------
+# ---- rows ----------------------------------------------------------------------------------------
 def cut_record(design):
     """deep record stopped after its trigger: common part of the two rows below"""
     b = Bench(design, n=0, pre=50, post=3000, run=True, xy_on=True)
@@ -587,7 +590,8 @@ def row_start_clears_valid(design):
     b = Bench(design, n=0, pre=10, post=10, run=True, xy_on=True)
     b.finished(1)
     b.fire = False
-    b.take()                                                    # a deep record waits until the last one was given
+    # a deep record waits until the last one was given
+    b.take()
     b.step(release=True)
     b.until(lambda: b.out.arm, 300, "second record armed")
     b.step(toggle=True)
@@ -741,12 +745,14 @@ def row_run_off_count(design):
 
     b = start()
     b.until(lambda: b.rec.state == "ENDED", 20, "ring 1 has ended")
-    ended = b.clock - start().clock                             # clocks from the start to the first clock of `ended`
+    # clocks from the start to the first clock of `ended`
+    ended = b.clock - start().clock
     counts = []
     for offset in range(-4, 5):
         b = start()
         b.run(ended + offset)
-        finished = len(b.rec.log) == 2                          # ring 1 is in the table before the fall
+        # ring 1 is in the table before the fall
+        finished = len(b.rec.log) == 2
         b.set.run = False
         b.step()
         b.set.stop = True
@@ -765,7 +771,8 @@ def row_run_off_count(design):
 def row_unshown_request(design):
     b = Bench(design, n=0, pre=10, post=10, run=True)
     rec = b.finished(1)
-    b.run(500)                                                  # the host is busy, the trigger keeps firing
+    # the host is busy, the trigger keeps firing
+    b.run(500)
     check(len(b.rec.log) == 1, "the next deep record waits")
     check(b.take() == rec.info, "the host gets the record that finished while it was busy")
     b.run(200)
@@ -804,7 +811,8 @@ def row_stop_auto(design):
     b = Bench(design, pre=10, post=100, sweep=AUTO, run=True)
     b.until(lambda: b.rec.state == "POST", 300, "trigger")
     b.set.stop = True
-    b.finished(1, 100 + TRIG_AHEAD)                             # one element per clock: the bound of the wait
+    # one element per clock: the bound of the wait
+    b.finished(1, 100 + TRIG_AHEAD)
     b.run(1)
     check(b.out.stopped, "stopped")
 
@@ -828,7 +836,8 @@ def row_window_two_channels(design):
     of 3, first after the grant, then after a rewindow to another offset and the other ratio. The expected words come from
     the test signal and the index of the event alone"""
     words = 12
-    for fmt, lanes in ((DUAL, 1), (PEAK, 2)):                   # lanes: samples per channel in one element
+    # lanes: samples per channel in one element
+    for fmt, lanes in ((DUAL, 1), (PEAK, 2)):
         for ratios in ((1, 3), (3, 1)):
             b = Bench(design, fmt=fmt, pre=100, post=100, run=True, win_words=words)
             b.finished(1)
@@ -866,7 +875,8 @@ def row_drop_after_restart(design):
         b.step(arm=True)
         rec = b.finished(count + 1, 6000)
         first = rec.last_idx + 1 - rec.info.length
-        formed_from = b.delivered[first] - period + 1           # first clock whose sample is in this element
+        # first clock whose sample is in this element
+        formed_from = b.delivered[first] - period + 1
         check(formed_from >= restart + SETTLE_CLOCKS, f"period {period}: an element with old settings in the record")
         check(formed_from <= restart + SETTLE_CLOCKS + 2 * period, f"period {period}: too much is dropped")
 
@@ -881,7 +891,8 @@ def row_fmt_change(design):
     b = Bench(design, pre=100, post=100, run=True, fire=False)
     b.until(lambda: b.out.arm, 400, "armed")
     b.run(20)
-    b.set.pre, b.set.post, b.fmt, b.fire = 40, 50, SINGLE, True # the MCU writes the new lengths, then the new format comes
+    # the MCU writes the new lengths, then the new format comes
+    b.set.pre, b.set.post, b.fmt, b.fire = 40, 50, SINGLE, True
     change = b.idx + 1
     b.until(lambda: b.rec.log, 600, "record after the change of the format")
     rec = b.rec.log[0]
@@ -924,7 +935,8 @@ def row_segment_time(design):
     b = Bench(design, n=2, sequence=True, pre=10, post=10, run=True)
     for k in range(4):
         b.wait = 10 + 37 * k
-        if k == 2:                                              # ring 2 comes 2^40 clocks later: not seen in its time
+        # ring 2 comes 2^40 clocks later: not seen in its time
+        if k == 2:
             b.rec.clock += 1 << 40
         b.finished(k + 1)
     b.until(lambda: b.out.stopped, 10, "held")
@@ -1014,7 +1026,7 @@ ROWS = {
 }
 
 
-# ---- runs of all commands and requests -----------------------------------------------------------------------------------
+# ---- runs of all commands and requests -----------------------------------------------------------
 LAYOUTS = (dict(n=1), dict(n=2, sequence=True), dict(n=0), dict(n=0, roll=True))
 
 
@@ -1033,12 +1045,14 @@ def port_commands():
                     b.step(arm=True)
                 b.set.run, b.set.stop = "run_off" not in command, "stop" in command
                 b.run(15)
-                if b.set.roll and b.set.stop:                   # a frozen roll record does not look at the format
+                # a frozen roll record does not look at the format
+                if b.set.roll and b.set.stop:
                     b.fmt = SINGLE if b.fmt == DUAL else DUAL
                 b.run(15)
                 for name, value in (dict(n=1, sequence=False, roll=False) | (following if offset % 2 else layout)).items():
                     setattr(b.set, name, value)
-                b.run(10)                                       # the new layout without a command first
+                # the new layout without a command first
+                b.run(10)
                 b.set.run, b.set.stop = True, False
                 b.run(60)
 
@@ -1054,13 +1068,15 @@ def port_restart():
                     for late in (0, 1, 2) * 4:
                         b.step(release=True)
                         b.step(arm=True)
-                        for _ in range(1 if "sequence" in layout else 0):    # go on to its second, last ring
+                        # go on to its second, last ring
+                        for _ in range(1 if "sequence" in layout else 0):
                             b.until(lambda: b.rec.op and b.rec.op[0] == strobe, 400, strobe)
                             b.step()
                         if waiting:
                             b.step(take=True, toggle=True)
                         b.until(lambda: b.rec.op and b.rec.op[0] == strobe, 400, strobe)
-                        b.run(late)                             # the design gets the restart one clock before the model
+                        # the design gets the restart one clock before the model
+                        b.run(late)
                         b.step(arm=True)
                         b.run(3)
                         b.step(take=True, toggle=True)          # what is new after the restart?
@@ -1184,7 +1200,8 @@ def attempt(row, *design):
         row(*design)
     except CheckFailed as e:
         return "check", str(e)
-    except Exception as e:                                      # a crash is never the expected failure
+    # a crash is never the expected failure
+    except Exception as e:
         return "crash", f"{type(e).__name__}: {e}"
     return None
 

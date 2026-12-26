@@ -1,7 +1,8 @@
-# Chip pins: the 113 top-level ports of hds307s_fpga (the chip top, chip.py; spec docs/43 §1) in the stock port order.
-# Names follow docs/09; the balls are only in docs/09 (the pin table of the chip build is not published). Used by chip.py (one port per entry) and pads.py.
-# (name, direction): 'i' input, 'o' output, 'io' bidirectional (EXMC data bus).
-# cfg_cclk, cfg_csi_b, cfg_cso_b and cfg_din are inputs that no logic reads: the configuration pins stay inputs after boot, as in stock.
+# Chip pins: the 113 top-level ports of hds307s_fpga (the chip top, chip.py; spec docs/43 §1) in the
+# stock port order. Names follow docs/09; the balls are only in docs/09 (the pin table of the chip
+# build is not published). Used by chip.py (one port per entry) and pads.py. (name, direction): 'i'
+# input, 'o' output, 'io' bidirectional (EXMC data bus). cfg_cclk, cfg_csi_b, cfg_cso_b and cfg_din
+# are inputs that no logic reads: the configuration pins stay inputs after boot, as in stock.
 PINS = (
     ("adc_clk0", "o"), ("adc_clk1", "o"), ("adc_d0", "i"), ("adc_d1", "i"), ("adc_d10", "i"), ("adc_d11", "i"),
     ("adc_d12", "i"), ("adc_d13", "i"), ("adc_d14", "i"), ("adc_d15", "i"), ("adc_d2", "i"), ("adc_d3", "i"),
@@ -25,35 +26,39 @@ PINS = (
 )
 
 # PAD TABLE: the one source of every pad electrical setting of the 113 nets. pins_elec.py writes
-# IOTYPE / DRIVE / SLEWRATE / PULLMODE into the pin file (nextpnr copies them onto the IOB / EG_PHY_PAD cells) and the
-# whole row incl. SRMODE into pads.json (bitstream generator option --pads); no stock decode is read. Values = group rules below, one
-# reason each; checked per ball against the decoded image by fpga/verify/chip/pad_table_check.py (fpga/verify/chip/pnr.sh).
-# Meaning of each value = the TD bit db (eg4_chipfacts.TD_DB/bits/iol_*); the chip build's pin table columns mode / iotype / drive = this table
-# (fpga/verify/chip/pad_table_test.py).
+# IOTYPE / DRIVE / SLEWRATE / PULLMODE into the pin file (nextpnr copies them onto the IOB /
+# EG_PHY_PAD cells) and the whole row incl. SRMODE into pads.json (bitstream generator option
+# --pads); no stock decode is read. Values = group rules below, one reason each; checked per ball
+# against the decoded image by fpga/verify/chip/pad_table_check.py (fpga/verify/chip/pnr.sh).
+# Meaning of each value = the TD bit db (eg4_chipfacts.TD_DB/bits/iol_*); the chip build's pin table
+# columns mode / iotype / drive = this table (fpga/verify/chip/pad_table_test.py).
 UNSET = "-"   # key not written: no bitgen term, the key's db bits stay clear
 PAD_KEYS = ("IOTYPE", "DRIVE", "SLEWRATE", "PULLMODE", "SRMODE")
-PIN_FILE_KEYS = ("IOTYPE", "DRIVE", "SLEWRATE", "PULLMODE")   # pin-file order; SRMODE never via the pin file (pads.json)
+# pin-file order; SRMODE never via the pin file (pads.json)
+PIN_FILE_KEYS = ("IOTYPE", "DRIVE", "SLEWRATE", "PULLMODE")
 PAD_MODE = {"i": "IN", "o": "OUT", "io": "BI"}
-# CONVERTER: the 125 MHz ADC clock / DAC interface on the 3.3 V bank: LVCMOS33 8 mA FAST (fast edges at 125 MHz), no
-# pull (always driven outputs).
+# CONVERTER: the 125 MHz ADC clock / DAC interface on the 3.3 V bank: LVCMOS33 8 mA FAST (fast edges
+# at 125 MHz), no pull (always driven outputs).
 CONVERTER_NETS = ("adc_clk0", "adc_clk1", "dac_clk") + tuple("dac_d%d" % i for i in range(14))
 CONVERTER = {"IOTYPE": "LVCMOS33", "DRIVE": "8", "SLEWRATE": "FAST", "PULLMODE": "NONE"}
 # OUT18: every other output (LCD bus, control outputs): LVCMOS18 4 mA, no pull (always driven).
-# SLEWRATE UNSET, not SLOW: db MC12_SLEW_0 = LVCMOS18*SLOW+.., MC12_SLEW_1 = LVCMOS18*(MED+FAST) -> an explicit SLOW
-# sets MC12_SLEW_0; no value leaves both bits clear, only UNSET does.
-# HYPOTHESIS H-slew18-clear: slew bits 00 on LVCMOS18 = slowest edge; not measured.
+# SLEWRATE UNSET, not SLOW: db MC12_SLEW_0 = LVCMOS18*SLOW+.., MC12_SLEW_1 = LVCMOS18*(MED+FAST) ->
+# an explicit SLOW sets MC12_SLEW_0; no value leaves both bits clear, only UNSET does. HYPOTHESIS
+# H-slew18-clear: slew bits 00 on LVCMOS18 = slowest edge; not measured.
 OUT18 = {"IOTYPE": "LVCMOS18", "DRIVE": "4", "SLEWRATE": UNSET, "PULLMODE": "NONE"}
-# IN18 / BI18: inputs and the EXMC data bus, LVCMOS18, PULLUP. EXMC strobes (exmc_ne0 / nwe / noe) are active low and
-# float before the MCU's EXMC init (MCU reset, bootloader, SWD halt): low ne0 + noe turns the FPGA data-bus drivers on
-# (facade.py d_oe), low ne0 + nwe is a register write (facade.py we_s, multiboot.py);
-# pull-up = the idle level = no access. One rule for every IN / BI pad (one group, no per-net exception).
-# HYPOTHESIS H-pad-pullup "db: no pull bit set; validated by the running image" (PULLUP is in no db expression;
-# NONE sets MC12_USR_PD, so NONE would change bits on these pads).
+# IN18 / BI18: inputs and the EXMC data bus, LVCMOS18, PULLUP. EXMC strobes (exmc_ne0 / nwe / noe)
+# are active low and float before the MCU's EXMC init (MCU reset, bootloader, SWD halt): low ne0 +
+# noe turns the FPGA data-bus drivers on (facade.py d_oe), low ne0 + nwe is a register write
+# (facade.py we_s, multiboot.py); pull-up = the idle level = no access. One rule for every IN / BI
+# pad (one group, no per-net exception). HYPOTHESIS H-pad-pullup "db: no pull bit set; validated by
+# the running image" (PULLUP is in no db expression; NONE sets MC12_USR_PD, so NONE would change
+# bits on these pads).
 IN18 = {"IOTYPE": "LVCMOS18", "DRIVE": UNSET, "SLEWRATE": UNSET, "PULLMODE": "PULLUP"}
 BI18 = {"IOTYPE": "LVCMOS18", "DRIVE": "4", "SLEWRATE": UNSET, "PULLMODE": "PULLUP"}
-# SRMODE ASYNC (db bit MC1_RST_ASYN_<n>; ASYNC is the only SRMODE value in the db): the IOL-wide reset mode, set on the
-# pads with an IO register: the converter pads (ODDR outputs) and the ADC data inputs (IDDR). 33 nets.
-# HYPOTHESIS H-srmode-noreg: the mode has no function on a pad without an IO register (LCD, control outputs, bus).
+# SRMODE ASYNC (db bit MC1_RST_ASYN_<n>; ASYNC is the only SRMODE value in the db): the IOL-wide
+# reset mode, set on the pads with an IO register: the converter pads (ODDR outputs) and the ADC
+# data inputs (IDDR). 33 nets. HYPOTHESIS H-srmode-noreg: the mode has no function on a pad without
+# an IO register (LCD, control outputs, bus).
 SRMODE_ASYNC = frozenset(CONVERTER_NETS + tuple("adc_d%d" % i for i in range(16)))
 
 
@@ -68,9 +73,9 @@ def pad_table():
     return out
 
 
-# pad clock options for nextpnr (-o pad_clk=fpga/verify/chip/pad_clk.txt, chip/flow_seed.sh): lcd_pclk (input side),
-# exmc_d0 (output side). lcd_18 is not in it: this design drives lcd_18 from its own power-up preset logic.
-# fpga/verify/chip/pad_clk.txt = pad_clk_text() (pad_table_test.py).
+# pad clock options for nextpnr (-o pad_clk=fpga/verify/chip/pad_clk.txt, chip/flow_seed.sh):
+# lcd_pclk (input side), exmc_d0 (output side). lcd_18 is not in it: this design drives lcd_18 from
+# its own power-up preset logic. fpga/verify/chip/pad_clk.txt = pad_clk_text() (pad_table_test.py).
 PAD_CLK = (("lcd_pclk", "I"), ("exmc_d0", "O"))
 
 

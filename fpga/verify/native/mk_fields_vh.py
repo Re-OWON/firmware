@@ -30,7 +30,8 @@ print(f"`define {P}SETTINGS_W {lay.size}")
 for name, field in lay:
     w = Shape.cast(field.shape).width
     print(f"`define {P}F_{name.upper()} {vec}[{field.offset + w - 1}:{field.offset}]")
-    print(f"`define {P}F_{name.upper()}_LSB {field.offset}")   # indexed fields (tb arrays: palette, REF points)
+    # indexed fields (tb arrays: palette, REF points)
+    print(f"`define {P}F_{name.upper()}_LSB {field.offset}")
 if not P:
     print(f"`define CMD_W {Commands.as_shape().size}")
     for name, field in Commands.as_shape():
@@ -39,8 +40,10 @@ if not P:
         print(f"`define WS_{regmap_v3.V3[a][0].upper()} 8'h{a:02X}")
 st = STATUS[block].as_shape() if block in STATUS else data.StructLayout({})
 words = sum(n for a, n in read_groups(block))
-print(f"`define {P}STATUS_W {16 * words if 'none' not in st.members else st.size}")   # = emit.Packed's status port
-rows = sorted(a for g, n in read_groups(block) for a in g)          # emit.Packed: the read words in address order
+# = emit.Packed's status port
+print(f"`define {P}STATUS_W {16 * words if 'none' not in st.members else st.size}")
+# emit.Packed: the read words in address order
+rows = sorted(a for g, n in read_groups(block) for a in g)
 for name, (blk, frows, lsb, w, sg) in regmap_v3.STATUS_FIELDS.items():
     if blk == block:
         print(f"`define {P}S_{name.upper()}_LSB {16 * rows.index(frows[0]) + lsb}")

@@ -40,7 +40,6 @@ wide	fpga/hds307s/store.py	-	1
 wide	fpga/hds307s/testbank.py	-	1
 wide	fpga/hds307s/top.py	-	1
 wide	fpga/verify/all.sh	-	1
-wide	fpga/verify/chip/drive_check.py	-	1
 wide	fpga/verify/chip/flow_build.sh	-	4
 wide	fpga/verify/chip/flow_seed.sh	-	1
 wide	fpga/verify/chip/net_terms_check.py	-	9

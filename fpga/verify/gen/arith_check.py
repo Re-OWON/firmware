@@ -29,7 +29,8 @@ def power_of_x(e):
     """x^e modulo x^ORDER + x^TAP + 1 over GF(2), a polynomial as an integer"""
     result = 1
     for bit in bin(e)[2:]:
-        square = int(bin(result)[2:], 4)                    # squaring = a 0 between any two coefficients
+        # squaring = a 0 between any two coefficients
+        square = int(bin(result)[2:], 4)
         result = square << (bit == "1")
         while result.bit_length() > ORDER:
             top = result.bit_length() - 1

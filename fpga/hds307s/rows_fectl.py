@@ -1,6 +1,6 @@
-# Register rows: front-end control window 0xA0-0xAF (channel enables, relays, offsets, DMM aux, buzzer).
-# The backlight row 0xAD is a base row (rows_base.py).
-# Assembled with the other row files by regmap_v3.py (the one table; Row notes: regtypes.py).
+# Register rows: front-end control window 0xA0-0xAF (channel enables, relays, offsets, DMM aux,
+# buzzer). The backlight row 0xAD is a base row (rows_base.py). Assembled with the other row files
+# by regmap_v3.py (the one table; Row notes: regtypes.py).
 from hds307s.regtypes import Row, Follows, setting
 
 ROWS = [

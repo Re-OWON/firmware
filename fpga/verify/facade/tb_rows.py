@@ -1,8 +1,10 @@
-# Facade bench over every row of the register table (fpga/hds307s/regmap_v3.py), Amaranth simulation.
-# rows.tsv beside this file is the expected table by row name: kind, width, sign, apply, sinks, sub-fields, address; the
-# map_rev row also holds the revision. It is a recorded copy: a renumbered row or a new revision shows as a difference
-# until the file is recorded again with --print-map. The register model (class Model) is built from rows.tsv and takes
-# the address of a name from regmap_v3, so an error in the table and an error in the facade both show as a difference. Only ports of the facade are used, no internal signal.
+# Facade bench over every row of the register table (fpga/hds307s/regmap_v3.py), Amaranth
+# simulation. rows.tsv beside this file is the expected table by row name: kind, width, sign, apply,
+# sinks, sub-fields, address; the map_rev row also holds the revision. It is a recorded copy: a
+# renumbered row or a new revision shows as a difference until the file is recorded again with
+# --print-map. The register model (class Model) is built from rows.tsv and takes the address of a
+# name from regmap_v3, so an error in the table and an error in the facade both show as a
+# difference. Only ports of the facade are used, no internal signal.
 # Checks, each printed as "BAD <row label>: ..." when it fails (<image> = product | debug | unit):
 #   table check      regmap_v3.check() accepts the table (duplicate address or name, field words, adjacency, windows, apply rules ...);
 #                    a refusal by one of TABLE_RULES prints "table check <rule>"
@@ -26,7 +28,8 @@
 #   event <name>     a one-clock event at each clock offset around the write that clears its bit
 # An address without a row reads 0 and ignores writes. Every image has every row of the facade.
 # Usage: cd fpga && python verify/facade/tb_rows.py DIR [--print-map]   (DIR holds the hds307s package: fpga/ or a damaged
-# copy; --print-map prints the table in the form of rows.tsv). tb_v3.py runs these checks too and adds them to its count.
+# copy; --print-map prints the table in the form of rows.tsv). tb_v3.py runs these checks too and
+# adds them to its count.
 import os
 import random
 import sys
@@ -48,7 +51,8 @@ sim_dff.install(eg4)
 MAP_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "rows.tsv")
 COLUMNS = ("name", "kind", "width", "signed", "apply", "sinks", "fields", "addr")
 BUILD = 0xBEEF
-SEG_TIME = ("recorder", "seg_time")       # status field the facade holds from 3 clocks after a write of seg_sel
+# status field the facade holds from 3 clocks after a write of seg_sel
+SEG_TIME = ("recorder", "seg_time")
 SEED = 307
 RANDOM_WRITES = 600
 TABLE_RULES = ("duplicate row address", "duplicate row name", "not adjacent", "no row carries",
@@ -70,7 +74,7 @@ def chk(got, exp, what, detail=""):
         print("BAD %s: %sgot %s exp %s" % (what, detail and detail + ": ", text(got), text(exp)))
 
 
-# ---- the table by row name -------------------------------------------------------------------------------------------
+# ---- the table by row name -----------------------------------------------------------------------
 def row_fields(r):
     """the `fields` cell: sub-fields name:lsb:width of a packed W row; the image_kind row lists every image kind as
     name:value (the MCU reads these numbers; the model below takes them from regmap_v3 as well, so only this cell notices
@@ -150,7 +154,7 @@ class Row:
         self.stream = self.kind in "TP" or (self.kind == "W" and not self.settings)
 
 
-# ---- register model ----------------------------------------------------------------------------------------------------
+# ---- register model ------------------------------------------------------------------------------
 class Model:
     """what the facade must show at its ports after each bus access: the register interface rules, one step per access"""
 
@@ -159,16 +163,23 @@ class Model:
         self.rows = rows
         self.at = {V.ADDR[n]: r for n, r in rows.items() if n in V.ADDR}          # address -> row
         self.value = {n: 0 for n, r in self.rows.items() if r.settings}     # what the blocks see
-        self.pending = {n: 0 for n, r in self.rows.items() if r.apply == "row"}   # written, waits for a record start
-        self.staged = {}                                       # low words of a value waiting for its highest word
-        self.words = {}                                        # settings field -> its rows, low word first
+        # written, waits for a record start
+        self.pending = {n: 0 for n, r in self.rows.items() if r.apply == "row"}
+        # low words of a value waiting for its highest word
+        self.staged = {}
+        # settings field -> its rows, low word first
+        self.words = {}
         for r in sorted(rows.values(), key=lambda r: r.word):
             if r.settings:
                 self.words.setdefault(r.settings[0].key, []).append(r)
         self.events = 0
-        self.status = {}                                       # (block, field) -> value driven into the facade
-        self.seg_time_held = 0                                 # what the seg_time rows show: the value taken when the last
-                                                               # write of seg_sel was 3 clocks old (facade._segment_time); 0 at power-up
+        # (block, field) -> value driven into the facade
+        self.status = {}
+        # what the seg_time rows show: the value taken when the last
+        self.seg_time_held = 0
+                                                               # write of seg_sel was 3 clocks old
+                                                               # (facade._segment_time); 0 at
+                                                               # power-up
         self.fifo_data, self.fifo_valid = {n: 0 for n in FIFOS}, 1
 
     def name_at(self, addr):
@@ -187,8 +198,10 @@ class Model:
         if row is None or row.name not in self.rows:
             return set(), []
         commands = {row.name} if row.kind == "S" else set()
-        if row.name == "seg_sel":                              # the bus gives every access >= WRITE_GAP_MIN clocks, no status
-            self.seg_time_held = self.status.get(SEG_TIME, 0)  # moves in the 3 clocks of the load: the value at the write
+        # the bus gives every access >= WRITE_GAP_MIN clocks, no status
+        if row.name == "seg_sel":
+            # moves in the 3 clocks of the load: the value at the write
+            self.seg_time_held = self.status.get(SEG_TIME, 0)
         if row.apply == "any" or (row.apply in ("rise", "fall") and
                                   (self.value[row.name], data & 1) == ((0, 1) if row.apply == "rise" else (1, 0))):
             commands.add("record_start")
@@ -226,7 +239,8 @@ class Model:
         own = {"map_rev": int(self.rows["map_rev"].fields.split(":")[1]), "image_kind": self.kind, "build": BUILD}
         if row.name in own:
             return own[row.name], None
-        word = 0                                               # W, S, T, P rows and pad-layer rows read 0 here
+        # W, S, T, P rows and pad-layer rows read 0 here
+        word = 0
         if row.kind == "R":
             for s in row.sinks:
                 if s.field:
@@ -235,7 +249,7 @@ class Model:
         return word, None
 
 
-# ---- bench ---------------------------------------------------------------------------------------------------------------
+# ---- bench ---------------------------------------------------------------------------------------
 class Bench:
     """one facade with its ports gathered into two wide signals, the bus master, and the model beside it"""
 
@@ -246,7 +260,8 @@ class Bench:
         self.dut = dut = facade_mod.Facade(kind=kind, build=BUILD)
         self.top = m = Module()
         m.submodules.dut = dut
-        self.fields, settings = {}, []                         # (block, field) -> (lsb in self.settings, width)
+        # (block, field) -> (lsb in self.settings, width)
+        self.fields, settings = {}, []
         pos = 0
         for b in dut.settings_blocks:
             view = getattr(dut, b + "_settings")
@@ -259,14 +274,16 @@ class Bench:
         ports = ([getattr(dut.cmd, f) for f in self.commands] + [getattr(dut, p).pop for p in FIFOS.values()]
                  + [dut.wstream.valid, dut.wstream.addr, dut.wstream.data])
         assert len(Cat(*ports)) <= 64
-        # bit offsets in self.outputs: commands, one pop per FIFO, the write stream (valid, addr, data)
+        # bit offsets in self.outputs: commands, one pop per FIFO, the write stream (valid, addr,
+        # data)
         self.pop_at = len(self.commands)
         self.stream_valid_at = self.pop_at + len(FIFOS)
         self.stream_addr_at = self.stream_valid_at + 1
         self.stream_data_at = self.stream_addr_at + len(dut.wstream.addr)
         self.stream_width = (len(dut.wstream.addr), len(dut.wstream.data))
         m.d.comb += [self.settings.eq(Cat(*settings)), self.outputs.eq(Cat(*ports))]
-        # row -> [(lsb in self.settings, width, block.field)]: every row below the highest word carries 16 bits
+        # row -> [(lsb in self.settings, width, block.field)]: every row below the highest word
+        # carries 16 bits
         self.places = {}
         for r in rows.values():
             for s in r.settings:
@@ -329,7 +346,8 @@ class Bench:
         await self.clocks(6, seen)
         ctx.set(x.nwe, 1)
         await self.clocks(1, seen)
-        ctx.set(x.ncs, 1); ctx.set(x.d_in, data ^ 0xFFFF)      # released bus: a late sample takes a wrong word
+        # released bus: a late sample takes a wrong word
+        ctx.set(x.ncs, 1); ctx.set(x.d_in, data ^ 0xFFFF)
         await self.clocks(5, seen)
         return seen
 
@@ -367,8 +385,8 @@ class Bench:
         chk(sorted(seen["commands"]), sorted(commands), what, "command clocks")
         chk(seen["stream"], stream, what, "write stream")
         chk(seen["pops"], [], what, "FIFO pops")
-        # trigger_restart: one pulse for a write to a W row of the trigger window, none for any other write; where a value
-        # changes, the pulse is in the clock of its new value
+        # trigger_restart: one pulse for a write to a W row of the trigger window, none for any
+        # other write; where a value changes, the pulse is in the clock of its new value
         chk(len(seen["restart_at"]), int(self.model.restarts(addr)), what, "trigger_restart pulses")
         if self.model.restarts(addr) and seen["settings_at"]:
             chk(seen["restart_at"], sorted(set(seen["settings_at"])), what, "trigger_restart clock")
@@ -376,7 +394,8 @@ class Bench:
         if "record_start" in commands:
             chk(sorted(set(seen["settings_at"]) - set(seen["start_at"])), [], what, "settings change outside the record_start clock")
         self.settings_diff(seen["settings"][-1], what)
-        # no field passes through a third value: a group, and the pending values of a record start, change in one clock
+        # no field passes through a third value: a group, and the pending values of a record start,
+        # change in one clock
         for lsb, width in self.fields.values():
             values = [v >> lsb & (1 << width) - 1 for v in seen["settings"]]
             if sum(a != b for a, b in zip(values, values[1:])) > 1:
@@ -414,7 +433,8 @@ class Bench:
             ctx.set(getattr(self.dut, p).data, model.fifo_data[n])
             ctx.set(getattr(self.dut, p).valid, valid)
         await self.clocks(4)
-        for name in ("record_done", "stream_overrun"):         # two events in one clock; a read must not clear them
+        # two events in one clock; a read must not clear them
+        for name in ("record_done", "stream_overrun"):
             ctx.set(self.event_port(name), 1)
             model.set_event(name)
         await self.clocks(1)
@@ -476,7 +496,8 @@ class Bench:
     async def bus_idle(self):
         """the data lines are driven only inside a read, and a strobe without NCS does nothing, on every address"""
         x, ctx, what = self.dut.exmc, self.ctx, "%s bus idle" % self.tag
-        await self.drive_inputs(False, 1)                      # every FIFO has an element: a stray pop shows
+        # every FIFO has an element: a stray pop shows
+        await self.drive_inputs(False, 1)
         await self.read(V.ADDR["build"])
         chk(ctx.get(x.d_oe), 0, what, "d_oe after a read")
         ctx.set(x.addr, V.ADDR["build"]); ctx.set(x.ncs, 0)
@@ -524,7 +545,8 @@ class Bench:
 
     async def write_sweep(self):
         order = list(range(256))
-        self.rng.shuffle(order)                                # wide value words in any order, a high word alone too
+        # wide value words in any order, a high word alone too
+        self.rng.shuffle(order)
         for addr in order:
             await self.write(addr, self.rng.getrandbits(16))
             await self.read(V.ADDR["events"], "%s write %s" % (self.tag, self.model.name_at(addr)))
@@ -558,12 +580,15 @@ class Bench:
         """a write of `bits` to the event row, the event in the clock `offset` clocks after the write strobe falls;
         returns the event word afterwards"""
         x, ctx = self.dut.exmc, self.ctx
-        by_read = name == "fifo_underrun"                      # its event is the end of a read of an empty FIFO:
-        lead = 24                                              # release the read strobe 3 clocks (synchroniser, strobe filter) before
+        # its event is the end of a read of an empty FIFO:
+        by_read = name == "fifo_underrun"
+        # release the read strobe 3 clocks (synchroniser, strobe filter) before
+        lead = 24
         if by_read:
             ctx.set(x.addr, V.ADDR["record_fifo"]); ctx.set(x.ncs, 0); ctx.set(x.noe, 0)
         for clock in range(-lead, 24):
-            if clock == -8:                                    # the read has taken its address: the bus is free
+            # the read has taken its address: the bus is free
+            if clock == -8:
                 ctx.set(x.addr, V.ADDR["events"]); ctx.set(x.d_in, bits); ctx.set(x.ncs, 0)
             if clock == 0:
                 ctx.set(x.nwe, 0)
@@ -584,7 +609,8 @@ class Bench:
         for p in FIFOS.values():
             ctx.set(getattr(self.dut, p).valid, 0)
         await self.clocks(8)
-        # the clock in which a bus write takes effect, counted from its strobe: one before the command output it sets
+        # the clock in which a bus write takes effect, counted from its strobe: one before the
+        # command output it sets
         ctx.set(x.addr, V.ADDR["cmd_stats_snap"]); ctx.set(x.ncs, 0)
         await self.clocks(5)
         ctx.set(x.nwe, 0)
@@ -598,7 +624,8 @@ class Bench:
         chk(effect is not None, True, "event sweep: the clock of a write found")
         if effect is None:
             return
-        # an event reaches its bit through one register, the clear directly: an event in the clock before the clear stays
+        # an event reaches its bit through one register, the clear directly: an event in the clock
+        # before the clear stays
         for name, bit in V.EVENTS.items():
             own, other = 1 << bit, next(1 << b for n, b in V.EVENTS.items() if n != name)
             for offset in range(effect - 6, effect + 7):
@@ -635,7 +662,8 @@ def table_check():
     try:
         V.check()
     except AssertionError as e:
-        rule = next((t for t in TABLE_RULES if t in str(e)), "")           # the label names the rule that refused
+        # the label names the rule that refused
+        rule = next((t for t in TABLE_RULES if t in str(e)), "")
         chk(str(e) or "assertion", "accepted", ("table check " + rule).strip())
         return False
     chk("accepted", "accepted", "table check")

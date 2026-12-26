@@ -1,11 +1,13 @@
-# Core top: instantiates the blocks and wires them by the docs/31 interfaces (block list and data flow: docs/30-amaranth-fpga §2).
-# Clock domains core / lcd are inputs (clocks.py drives them; DOMAINS in iface.py). The chip top with
-# clocks, pads and the reload trigger is chip.py (docs/43). Host registers: the facade over regmap_v3
-# (docs/46). Image variants: one ImageSpec (kind, build) per image, built only by the CLI entry emit.py
-# (environment HDS_IMAGE / HDS_BUILD) and passed down chip.py -> Top: product (default),
-# debug (product + page 1 of the unit test bank) and unit (product + the whole bank with the delay measurement). The core is the same in all. This module reads no
-# environment, so a testbench result does not depend on the shell.
-# Verification: fpga/verify/chip/ (chip testbench + budget synthesis), fpga/verify/cosim/ (Verilator model of the core).
+# Core top: instantiates the blocks and wires them by the docs/31 interfaces (block list and data
+# flow: docs/30-amaranth-fpga §2). Clock domains core / lcd are inputs (clocks.py drives them;
+# DOMAINS in iface.py). The chip top with clocks, pads and the reload trigger is chip.py (docs/43).
+# Host registers: the facade over regmap_v3 (docs/46). Image variants: one ImageSpec (kind, build)
+# per image, built only by the CLI entry emit.py (environment HDS_IMAGE / HDS_BUILD) and passed down
+# chip.py -> Top: product (default), debug (product + page 1 of the unit test bank) and unit
+# (product + the whole bank with the delay measurement). The core is the same in all. This module
+# reads no environment, so a testbench result does not depend on the shell. Verification:
+# fpga/verify/chip/ (chip testbench + budget synthesis), fpga/verify/cosim/ (Verilator model of the
+# core).
 from dataclasses import dataclass
 from types import SimpleNamespace
 
@@ -30,9 +32,10 @@ from .facade import Facade
 from . import regmap_v3
 
 
-# the blocks of the core, by name = module name (design order = the order of the facade's per-block ports; emit.py reads
-# this list for its block emits); Top builds each from here, the facade with the arguments of the image. Traces,
-# measurements and the FFT view have no block: the firmware computes them
+# the blocks of the core, by name = module name (design order = the order of the facade's per-block
+# ports; emit.py reads this list for its block emits); Top builds each from here, the facade with
+# the arguments of the image. Traces, measurements and the FFT view have no block: the firmware
+# computes them
 BLOCKS = {
     "frontend": FrontEnd, "trigger": Trigger, "recorder": RecordCapture, "store": Store, "readout": Readout, "stats": Stats,
     "compose": Compose, "gen": Gen, "fectl": FeCtl, "facade": Facade, "xy": Xy,
@@ -58,7 +61,8 @@ class ImageSpec:
 
 
 class Top(wiring.Component):
-    tied = ("store.rd_xy__addr", "store.rd_host__addr")      # both readers fetch groups of 4 words: address bits 1:0 = 0
+    # both readers fetch groups of 4 words: address bits 1:0 = 0
+    tied = ("store.rd_xy__addr", "store.rd_host__addr")
 
     def __init__(self, spec, own_domains=True):
         """The Facade decodes regmap_v3 (interface v3, docs/46). spec = the image (ImageSpec): its kind (0x05),
@@ -69,18 +73,19 @@ class Top(wiring.Component):
             raise TypeError("Top(spec): an ImageSpec (built by emit.py), not %r" % (spec,))
         self.spec = spec
         self.own_domains = own_domains
-        # clk: the clock inputs of the core emitted alone (testbenches, the co-simulation model, block synthesis); in the chip
-        # the parent drives the domains and the core has none. released (`core`): 0 = the core is held in reset; the core
-        # emitted alone starts from its power-up values instead
+        # clk: the clock inputs of the core emitted alone (testbenches, the co-simulation model,
+        # block synthesis); in the chip the parent drives the domains and the core has none.
+        # released (`core`): 0 = the core is held in reset; the core emitted alone starts from its
+        # power-up values instead
         own = {"clk": In(data.StructLayout({d: 1 for d in DOMAINS}))} if own_domains else {"released": In(1)}
         super().__init__({**own, "adc": In(AdcIn), "exmc": In(Exmc), "dac": Out(14), "lcd": Out(Lcd),
                           "board": Out(Board), "gen_pins": Out(GenPins),
-                          # chip pad layer (clocks.py, pads.py, docs/43): commands (cmd_cap_phase), top_settings
-                          # (cap_phase, sleep), the switch of the DAC clock pad
+                          # chip pad layer (clocks.py, pads.py, docs/43): commands (cmd_cap_phase),
+                          # top_settings (cap_phase, sleep), the switch of the DAC clock pad
                           "cmd": Out(Commands), "top_settings": Out(TopSettings), "dac_clk_on": Out(1),
-                          # shared core timebase: core clock count since the release of the core from reset (0 while it is
-                          # held), counted here (trigger, stats); out to the unit test bank, which reads it as its
-                          # `core` clock row (testbank.py)
+                          # shared core timebase: core clock count since the release of the core
+                          # from reset (0 while it is held), counted here (trigger, stats); out to
+                          # the unit test bank, which reads it as its `core` clock row (testbank.py)
                           "timebase": Out(TIME_BITS)})
 
     def elaborate(self, platform):
@@ -88,38 +93,43 @@ class Top(wiring.Component):
         if self.own_domains:
             for d in DOMAINS:
                 m.domains += ClockDomain(d)
-                m.d.comb += ClockSignal(d).eq(self.clk[d])   # clock inputs (undriven = constant logic)
+                # clock inputs (undriven = constant logic)
+                m.d.comb += ClockSignal(d).eq(self.clk[d])
 
         def core(name, blk):
             blk = DomainRenamer({"sync": "core"})(blk)
             if self.own_domains:
                 return blk
-            # Which registers have a reset (docs/43). The reset is the default. A register of a block may be reset_less only in
-            # one of two classes:
-            # - It holds: its enable is 0 for any pad input while the registers with a reset are at their reset values. It
-            #   then keeps its power-up value, also on an irregular clock edge during the release.
-            # - It is read only under a valid bit that has a reset. Its value during the reset does not matter.
-            # In doubt: reset, because a forgotten counter without a reset fails silently. The registers that pads.py and
-            # clocks.py clock with `core` have no reset, because the domain itself has none. They hold because their inputs
-            # come from registers that are held.
-            # One reset register per block: a single one for all flip-flops of `core` would have too long a net for one
-            # clock, and the router has no path from a global buffer to a set / reset pin. All blocks start with the same
-            # clock edge. Active low, because the chip powers a flip-flop up to 0 (= reset)
+            # Which registers have a reset (docs/43). The reset is the default. A register of a
+            # block may be reset_less only in one of two classes:
+            # - It holds: its enable is 0 for any pad input while the registers with a reset are at
+            #   their reset values. It then keeps its power-up value, also on an irregular clock
+            #   edge during the release.
+            # - It is read only under a valid bit that has a reset. Its value during the reset does
+            #   not matter.
+            # In doubt: reset, because a forgotten counter without a reset fails silently. The
+            # registers that pads.py and clocks.py clock with `core` have no reset, because the
+            # domain itself has none. They hold because their inputs come from registers that are
+            # held. One reset register per block: a single one for all flip-flops of `core` would
+            # have too long a net for one clock, and the router has no path from a global buffer to
+            # a set / reset pin. All blocks start with the same clock edge. Active low, because the
+            # chip powers a flip-flop up to 0 (= reset)
             released = keep_reg(m, name + "_released", self.released, "core")
             holds(released)
             return ResetInserter({"core": ~released})(blk)
 
         args = {name: {} for name in BLOCKS}
-        # block_order: the blocks, then the pad layer pads.py + clocks.py ("top" in the register table)
+        # block_order: the blocks, then the pad layer pads.py + clocks.py ("top" in the register
+        # table)
         args["facade"] = {"kind": self.spec.kind, "build": self.spec.build, "block_order": (*BLOCKS, "top")}
         self.blocks = {name: cls(**args[name]) for name, cls in BLOCKS.items()}
         b = SimpleNamespace(**self.blocks)
         for name, blk in self.blocks.items():
             m.submodules[name] = core(name, blk)
 
-        # Connections. Amaranth gives a block input that is left out here a constant 0 without a message; emit.py finds it
-        # in the emitted text (port_check.py) and refuses to write the file.
-        # samples and records (docs/31 mechanisms A, B)
+        # Connections. Amaranth gives a block input that is left out here a constant 0 without a
+        # message; emit.py finds it in the emitted text (port_check.py) and refuses to write the
+        # file. samples and records (docs/31 mechanisms A, B)
         connect(m, wiring.flipped(self.adc), b.frontend.adc)
         connect(m, b.frontend.rec, b.recorder.rec)
         connect(m, b.frontend.raw, b.trigger.raw)
@@ -132,7 +142,8 @@ class Top(wiring.Component):
         connect(m, b.readout.rd, b.store.rd_host)
         connect(m, b.xy.plane, b.compose.xy_plane)       # XY picture, frame toggle back
 
-        # host bus and registers (docs/31 mechanisms C, D; which block has which port: the register table, regmap_v3)
+        # host bus and registers (docs/31 mechanisms C, D; which block has which port: the register
+        # table, regmap_v3)
         connect(m, wiring.flipped(self.exmc), b.facade.exmc)
         m.d.comb += [
             b.frontend.settings.eq(b.facade.frontend_settings),
@@ -153,9 +164,10 @@ class Top(wiring.Component):
             b.stats.cmd.eq(b.facade.cmd),
             b.facade.stats_status.eq(b.stats.status),
         ]
-        # The recorder has no settings / status ports: each of its ports is the port of the part inside that has the signal, with
-        # the same name and width (iface.py RecordCapturePorts), and the record model bench replays those ports. So the
-        # structs of the register table are taken apart here
+        # The recorder has no settings / status ports: each of its ports is the port of the part
+        # inside that has the signal, with the same name and width (iface.py RecordCapturePorts),
+        # and the record model bench replays those ports. So the structs of the register table are
+        # taken apart here
         recorder_settings, recorder_status = b.facade.recorder_settings, b.facade.recorder_status
         m.d.comb += [
             b.recorder.restart.eq(b.facade.cmd.record_start),

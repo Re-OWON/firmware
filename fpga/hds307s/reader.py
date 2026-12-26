@@ -1,13 +1,15 @@
-# Word fetch of a record reader (readout.py through prefetch.py, xy.py): reads the store words of one record in order, one
-# word in flight, round the record's ring without an end. The reader owns the take port and the copy of the record.
-# Clock domain: core. Verification: fpga/verify/prefetch/ and fpga/verify/xy/.
+# Word fetch of a record reader (readout.py through prefetch.py, xy.py): reads the store words of
+# one record in order, one word in flight, round the record's ring without an end. The reader owns
+# the take port and the copy of the record. Clock domain: core. Verification: fpga/verify/prefetch/
+# and fpga/verify/xy/.
 from amaranth.hdl import *
 from amaranth.lib import data, wiring
 from amaranth.lib.wiring import In, Out
 
 from .iface import RING_BITS, SEG_LOG2_MAX, STORE_ADDR_BITS, StoreRead, ring_geometry
 
-WORD_BITS = STORE_ADDR_BITS - 2         # word position in a ring: the largest ring has 16384 words of 4 bytes
+# word position in a ring: the largest ring has 16384 words of 4 bytes
+WORD_BITS = STORE_ADDR_BITS - 2
 
 
 class WordFetch(wiring.Component):
@@ -17,10 +19,12 @@ class WordFetch(wiring.Component):
 
     def __init__(self):
         super().__init__({
-            "n": In(range(SEG_LOG2_MAX + 1)), "ring": In(RING_BITS),    # RecordDesc: ring base in bytes = ring * (65536 >> n)
+            # RecordDesc: ring base in bytes = ring * (65536 >> n)
+            "n": In(range(SEG_LOG2_MAX + 1)), "ring": In(RING_BITS),
             "start_word": In(WORD_BITS),
             "run": In(1),
-            "space": In(1),                         # the reader can take one more word (may be one clock old)
+            # the reader can take one more word (may be one clock old)
+            "space": In(1),
             "word_valid": Out(1),                   # one clock per word; the reader must take it
             "word": Out(data.ArrayLayout(8, 4)),
             "rd": Out(StoreRead),

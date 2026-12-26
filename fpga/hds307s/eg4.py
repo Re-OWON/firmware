@@ -1,13 +1,14 @@
 # Helpers for the Anlogic EG4X20 (EG4) FPGA: what the open EG4 flow maps well, as small
-# Amaranth helpers used by every block (no vendor platform; pads and PLLs are instantiated in pads.py and clocks.py). Each helper
-# states the synthesis fact it relies on. Adders and compares need no helper: write a + b and a < b, synthesis puts each
-# two-operand sum, difference or compare on an EG4 carry chain.
+# Amaranth helpers used by every block (no vendor platform; pads and PLLs are instantiated in
+# pads.py and clocks.py). Each helper states the synthesis fact it relies on. Adders and compares
+# need no helper: write a + b and a < b, synthesis puts each two-operand sum, difference or compare
+# on an EG4 carry chain.
 from amaranth.hdl import *
 from amaranth.utils import ceil_log2
 from amaranth.lib.memory import Memory, ReadPort, WritePort
 
-# block RAMs of the EG4X20: BRAM9K = 512 x 18 (simple dual port) or 8K x 1 .. 1K x 9 (true dual port), BRAM32K = 4K x 8 /
-# 2K x 16; LUT RAM = 16 x 4 cells (asynchronous read)
+# block RAMs of the EG4X20: BRAM9K = 512 x 18 (simple dual port) or 8K x 1 .. 1K x 9 (true dual
+# port), BRAM32K = 4K x 8 / 2K x 16; LUT RAM = 16 x 4 cells (asynchronous read)
 
 
 def down_counter(cnt, load, load_value, reload=None):
@@ -85,7 +86,8 @@ def mult18(m, name, a, b, signed=False, domain="sync"):
     p = Signal(36, name=name + "_p")
     sg = "1" if signed else "0"
     assert len(a) <= 18 and len(b) <= 18 and (not signed or len(a) == len(b) == 18), "signed operands: sign-extend to 18"
-    a, b = a.as_unsigned(), b.as_unsigned()            # unsigned operands: zero-extended to the port width
+    # unsigned operands: zero-extended to the port width
+    a, b = a.as_unsigned(), b.as_unsigned()
     m.submodules[name] = Instance(
         "EG_PHY_MULT18",
         p_CEAMUX="1", p_CEBMUX="1", p_CEPDMUX="1", p_INPUTREGA="ENABLE", p_INPUTREGB="ENABLE", p_MODE="MULT18X18C",

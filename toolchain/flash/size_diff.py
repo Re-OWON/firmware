@@ -293,8 +293,10 @@ def inlined_selftest():
 
 
 def selftest():
-    # Fake nm text models the real `arm-none-eabi-nm -C -S --defined-only hds307s-fw` format (a release ELF of master), e.g.
-    # `080445ee 0000047a t settings::fixed_file::open::<hds307s_fw::drive::Drive>`, `20006e9a 00004000 b hds307s_fw::pass::state::ARENA`
+    # Fake nm text models the real `arm-none-eabi-nm -C -S --defined-only hds307s-fw` format (a
+    # release ELF of master), e.g.
+    # `080445ee 0000047a t settings::fixed_file::open::<hds307s_fw::drive::Drive>`,
+    # `20006e9a 00004000 b hds307s_fw::pass::state::ARENA`
     hot, fb, fe = 0x08040000, 0x08000000, 0x08080000
     base = '\n'.join([
         '080300e4 00000122 t ui::tray::cell',
@@ -310,7 +312,8 @@ def selftest():
     ])
     new = '\n'.join([
         '080300e4 00000222 t ui::tray::cell',                       # +256 fast
-        '08044600 0000047a t settings::fixed_file::open::<hds307s_fw::drive::Drive>',   # moved, same size
+        # moved, same size
+        '08044600 0000047a t settings::fixed_file::open::<hds307s_fw::drive::Drive>',
         '08041108 0000024e t <files::arb::Parser>::run::<x>',
         '0803ff10 00000030 t .Lanon.77777.9',                        # +32 (hash and counter differ)
         '08031000 00000020 t OUTLINED_FUNCTION_70',
@@ -329,7 +332,8 @@ def selftest():
     assert d[('hds307s_fw::new_feature', 'slow')] == 0x800
     assert d[('ui::tray::cell', 'fast')] == 0x100
     assert d[('.Lanon', 'fast')] == 0x20 and d[('gone::fn', 'fast')] == -0x100
-    assert ('OUTLINED_FUNCTION', 'fast') not in d                    # same total, hash counters normalised
+    # same total, hash counters normalised
+    assert ('OUTLINED_FUNCTION', 'fast') not in d
     k = ('settings::fixed_file::open::<hds307s_fw::drive::Drive>', )
     assert d[k + ('fast',)] == -0x47a and d[k + ('slow',)] == 0x47a  # zone move
     assert not any('ARENA' in x[0] or 'zero::size' in x[0] for x in d)
@@ -352,7 +356,8 @@ def selftest():
     el = end_lines(sec, sec2)
     assert el[0].split()[2] == '+1448' and el[1].split()[2] == '-4224', el
     sh = r[r.index('3 largest symbol shrinks (bytes, zone, symbol):') + 1].split()
-    assert sh[:2] == ['-1146', 'fast'], sh   # settings::fixed_file::open moved out of fast (zone move)
+    # settings::fixed_file::open moved out of fast (zone move)
+    assert sh[:2] == ['-1146', 'fast'], sh
     inlined_selftest()
     print('selftest ok')
 

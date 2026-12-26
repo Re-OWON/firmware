@@ -71,7 +71,8 @@ class PortVectors:
 
     def clock(self, rec, s, elem, event, restart, drop):
         commands = dict(run=s.run, stop_req=s.stop, restart=restart)
-        if self.line is None:                                   # the clock before the model's first one: power-up
+        # the clock before the model's first one: power-up
+        if self.line is None:
             self.line = self.values(rec, s, None, None, False, False) | {"writer.stop": False}
         self.write(self.line | commands)
         self.line = self.values(rec, s, elem, event, drop, s.stop)
@@ -86,7 +87,8 @@ class PortVectors:
 
     def values(self, rec, s, elem, event, drop, stop):
         op, *operands = rec.op or (None,)
-        started = rec.record_no > 0                             # before the first START there is no ring in flight
+        # before the first START there is no ring in flight
+        started = rec.record_no > 0
         now = rec.snapshot() if rec.live or rec.state == "ENDED" else None
         rd_ring = operands[1] if op == "GRANT" and operands[1] != "LIVE" else None
         line = dict.fromkeys(COMMANDS)

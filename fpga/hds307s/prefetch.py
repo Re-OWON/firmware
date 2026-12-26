@@ -1,9 +1,10 @@
-# Prefetch of the host read-out: from a window position in a taken record to a FIFO of 1024 words of 16 bits (docs/47
-# section 7.3). Every store word is fetched once: both channels of an element travel together through the zip stage into the
-# same FIFO word. WordFetch (reader.py) -> WindowSamples -> HeadFifo.
-# `run` = 0 empties everything and stands at `first`; nothing asked for before that gets into the FIFO after it.
-# There is no hold line between the stages: a word is asked for only if the FIFO has room for all that is under way.
-# Clock domain: core. Verification: fpga/verify/prefetch/.
+# Prefetch of the host read-out: from a window position in a taken record to a FIFO of 1024 words of
+# 16 bits (docs/47 section 7.3). Every store word is fetched once: both channels of an element
+# travel together through the zip stage into the same FIFO word. WordFetch (reader.py) ->
+# WindowSamples -> HeadFifo. `run` = 0 empties everything and stands at `first`; nothing asked for
+# before that gets into the FIFO after it. There is no hold line between the stages: a word is asked
+# for only if the FIFO has room for all that is under way. Clock domain: core. Verification:
+# fpga/verify/prefetch/.
 from amaranth.hdl import *
 from amaranth.lib import data, wiring
 from amaranth.lib.wiring import In, Out, connect, flipped
@@ -14,11 +15,13 @@ from .noreset import holds, read_under
 from .reader import WORD_BITS, WordFetch
 
 FIFO_DEPTH = 1024
-FIFO_MARGIN = 8                         # `space` falls when the FIFO has room for this many words only
-# What can still come then: a store word gives at most 2 FIFO words, and it is under way from its accept until `level` counts
-# the last of them. That is STORE_READ_LAT clocks to `word_valid` and at most 8 more: unpacked (1), three more samples (3),
-# a register per sample (1), maximum and minimum (1), FIFO word (1), level (1). The accept in the clock in which `level`
-# reaches the limit is still allowed, because `space` is one clock old. Two accepts are STORE_READ_LAT + 1 clocks apart
+# `space` falls when the FIFO has room for this many words only
+FIFO_MARGIN = 8
+# What can still come then: a store word gives at most 2 FIFO words, and it is under way from its
+# accept until `level` counts the last of them. That is STORE_READ_LAT clocks to `word_valid` and at
+# most 8 more: unpacked (1), three more samples (3), a register per sample (1), maximum and minimum
+# (1), FIFO word (1), level (1). The accept in the clock in which `level` reaches the limit is still
+# allowed, because `space` is one clock old. Two accepts are STORE_READ_LAT + 1 clocks apart
 WORDS_UNDER_WAY = -(-(STORE_READ_LAT + 8) // (STORE_READ_LAT + 1))      # rounded up
 assert FIFO_MARGIN >= 2 * WORDS_UNDER_WAY
 
@@ -32,7 +35,8 @@ class WindowSamples(wiring.Component):
         super().__init__({
             "run": In(1),                           # 0: forget everything
             "fmt": In(2), "zip_m1": In(16),         # stable from 2 clocks before `run` rises
-            "skip": In(2),                          # samples of the first word that lie before the window
+            # samples of the first word that lie before the window
+            "skip": In(2),
             "word_valid": In(1), "word": In(data.ArrayLayout(8, 4)),
             "o_valid": Out(1), "o_data": Out(16),
         })
@@ -42,13 +46,15 @@ class WindowSamples(wiring.Component):
         single, zip_on = Signal(name="single"), Signal(name="zip_on")
         m.d.sync += [single.eq(self.fmt == FMT_SINGLE), zip_on.eq(self.zip_m1 != 0)]
 
-        # ---- unpack: the sample at the bottom goes out, the rest moves down. The next word comes at least STORE_READ_LAT + 1
+        # ---- unpack: the sample at the bottom goes out, the rest moves down. The next word comes
+        #      at least STORE_READ_LAT + 1
         # clocks after this one, a word has at most 4 samples
         assert STORE_READ_LAT + 1 >= 4
         b = self.word
         rest = Signal(32, reset_less=True)
         holds(rest)
-        left, skip = Signal(3, name="left"), Signal(2, name="skip")           # samples in `rest`; of these the first `skip` are dropped
+        # samples in `rest`; of these the first `skip` are dropped
+        left, skip = Signal(3, name="left"), Signal(2, name="skip")
         sample_valid = Signal()
         m.d.comb += sample_valid.eq((left != 0) & (skip == 0))
         with m.If(~self.run):
@@ -56,7 +62,8 @@ class WindowSamples(wiring.Component):
         with m.Elif(self.word_valid):
             m.d.sync += [
                 left.eq(Mux(single, 4, 2)),
-                rest.eq(Mux(self.fmt == FMT_PEAK, Cat(b[0], b[2], b[1], b[3]), b)),     # pairs (CH1, CH2), minimum first
+                # pairs (CH1, CH2), minimum first
+                rest.eq(Mux(self.fmt == FMT_PEAK, Cat(b[0], b[2], b[1], b[3]), b)),
             ]
         with m.Elif(left != 0):
             m.d.sync += [left.eq(left - 1), rest.eq(Mux(single, rest[8:], rest[16:]))]
@@ -68,7 +75,8 @@ class WindowSamples(wiring.Component):
         lane = [Signal(signed(8), name=f"lane{c}", reset_less=True) for c in range(2)]
         read_under(valid, *lane)
         group_left = Signal(16)                     # samples of the group after this one
-        group_start, group_end = Signal(init=1, name="group_start"), Signal(name="group_end")    # the next sample is the first / last one (zip on)
+        # the next sample is the first / last one (zip on)
+        group_start, group_end = Signal(init=1, name="group_start"), Signal(name="group_end")
         m.d.sync += [valid.eq(sample_valid & self.run), first.eq(group_start), last.eq(group_end)]
         m.d.sync += [lane[c].eq(rest[8 * c:8 * c + 8]) for c in range(2)]
         with m.If(~self.run):
@@ -86,13 +94,15 @@ class WindowSamples(wiring.Component):
             for c in range(2):
                 m.d.sync += [top[c].eq(Mux(first | (top[c] < lane[c]), lane[c], top[c])),
                              bottom[c].eq(Mux(first | (lane[c] < bottom[c]), lane[c], bottom[c]))]
-        # the clock after the last sample: top and bottom are final. `bottom` is copied, the next group may begin at once
+        # the clock after the last sample: top and bottom are final. `bottom` is copied, the next
+        # group may begin at once
         group_done, bottom_due = Signal(name="group_done"), Signal(name="bottom_due")
         bottom_kept = Signal(16, reset_less=True)
         holds(bottom_kept)
 
         # ---- FIFO words
-        half = Signal()                             # SINGLE without zip: the first sample of the pair is kept
+        # SINGLE without zip: the first sample of the pair is kept
+        half = Signal()
         kept = Signal(8, reset_less=True)
         holds(kept)
         m.d.sync += [self.o_valid.eq(0), group_done.eq(self.run & zip_on & valid & last), bottom_due.eq(0)]
@@ -119,7 +129,8 @@ class HeadFifo(wiring.Component):
     def __init__(self):
         super().__init__({
             "run": In(1),                           # 0: empty
-            "w_valid": In(1), "w_data": In(16),     # a write into a full FIFO is not caught: the user keeps FIFO_MARGIN
+            # a write into a full FIFO is not caught: the user keeps FIFO_MARGIN
+            "w_valid": In(1), "w_data": In(16),
             "level": Out(range(FIFO_DEPTH + 1)),
             "fifo": Out(FifoRead),
         })
@@ -131,13 +142,15 @@ class HeadFifo(wiring.Component):
         tail, head = Signal(range(FIFO_DEPTH), name="tail"), Signal(range(FIFO_DEPTH), name="head")
         head_plus1 = Signal(range(FIFO_DEPTH), init=1)
         level = Signal(range(FIFO_DEPTH + 1))
-        # comparisons with `level` as registers: behind the count they made the loop pop -> level -> valid -> pop too slow
-        nonempty, one = Signal(name="nonempty"), Signal(name="one")          # == (level != 0), == (level == 1)
+        # comparisons with `level` as registers: behind the count they made the loop pop -> level ->
+        # valid -> pop too slow == (level != 0), == (level == 1)
+        nonempty, one = Signal(name="nonempty"), Signal(name="one")
         popped = self.fifo.pop & self.fifo.valid
         write = self.w_valid & self.run
         next_head = Mux(popped, head_plus1, head)
-        # the RAM output shows mem[head] one clock after the address. `fresh`: it was read in the clock of its write, so it
-        # shows the old word. head and tail differ by `level`, so an address compare is not needed
+        # the RAM output shows mem[head] one clock after the address. `fresh`: it was read in the
+        # clock of its write, so it shows the old word. head and tail differ by `level`, so an
+        # address compare is not needed
         shown, fresh = Signal(name="shown"), Signal(name="fresh")
         m.d.sync += [shown.eq(nonempty), fresh.eq(write & Mux(popped, one, ~nonempty))]
         m.d.comb += [
@@ -161,10 +174,13 @@ class HeadFifo(wiring.Component):
 class Prefetch(wiring.Component):
     def __init__(self):
         super().__init__({
-            "run": In(1),                           # 0: FIFO empty, stands at `first`. Low for at least one clock
-            # the record and the window, stable from 2 clocks before `run` rises until it falls; `first` from 1 clock before
+            # 0: FIFO empty, stands at `first`. Low for at least one clock
+            "run": In(1),
+            # the record and the window, stable from 2 clocks before `run` rises until it falls;
+            # `first` from 1 clock before
             "n": In(range(SEG_LOG2_MAX + 1)), "ring": In(RING_BITS), "fmt": In(2),
-            "first": In(STORE_ADDR_BITS),           # first sample of the window in the ring, counted per channel; modulo the ring
+            # first sample of the window in the ring, counted per channel; modulo the ring
+            "first": In(STORE_ADDR_BITS),
             "zip_m1": In(16),                       # group size - 1; 0: samples as they are
             "level": Out(range(FIFO_DEPTH + 1)),    # words in the FIFO
             "fifo": Out(FifoRead), "rd": Out(StoreRead),

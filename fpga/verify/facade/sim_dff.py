@@ -1,6 +1,7 @@
-# Simulation model of the FPGA flip-flop cell for benches that run a block under amaranth.sim, which cannot simulate a
-# vendor cell (an Instance). install() replaces the cell only: eg4.keep_reg itself, the function the design uses, runs
-# unchanged. Behaviour as in toolchain/sim/eg4_prims.v, module DFF: loads D at every rising clock edge, power-up 0.
+# Simulation model of the FPGA flip-flop cell for benches that run a block under amaranth.sim, which
+# cannot simulate a vendor cell (an Instance). install() replaces the cell only: eg4.keep_reg
+# itself, the function the design uses, runs unchanged. Behaviour as in toolchain/sim/eg4_prims.v,
+# module DFF: loads D at every rising clock edge, power-up 0.
 from amaranth.hdl import ClockSignal, Module, Signal
 
 

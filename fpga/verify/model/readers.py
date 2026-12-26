@@ -35,10 +35,13 @@ from record_model import (DUAL, LIVE, NEWEST, NEXT, PEAK, READY_WORDS, SINGLE, H
 
 KIND = {NEXT: 0, NEWEST: 1, LIVE: 2}            # iface.TakeKind
 FMT = {DUAL: 0, SINGLE: 1, PEAK: 2}             # iface.FMT_*
-WORD_CLOCKS = 8                                 # docs/47 section 8: at least one store word per 8 clocks
-XY_WORD_CLOCKS = 16                             # docs/47 section 11: about 5 clocks per element today, 2 elements per word
+# docs/47 section 8: at least one store word per 8 clocks
+WORD_CLOCKS = 8
+# docs/47 section 11: about 5 clocks per element today, 2 elements per word
+XY_WORD_CLOCKS = 16
 XY_PLANE = 20000
-GREEDY = 0xFFFF                                 # `words`: pop is 1 in every clock, also while there is no word
+# `words`: pop is 1 in every clock, also while there is no word
+GREEDY = 0xFFFF
 
 
 def pack(layout, **fields):
@@ -119,7 +122,7 @@ class Bench:
         self.put(count + (burst > 0), "words", count, burst, gap, self.store_clocks(2, host.info.fmt, host.rows[2]), *got)
 
 
-# ---- prefetch --------------------------------------------------------------------------------------------------------
+# ---- prefetch ------------------------------------------------------------------------------------
 class PrefetchBench(Bench):
     def window(self, info, offset=0, zip_m1=0, low=4):
         """`run` is 0 for `low` clocks, then the block reads this window. low = 1: only for the window that is there already"""
@@ -138,7 +141,8 @@ class PrefetchBench(Bench):
 
 def prefetch_rows(b):
     names = {DUAL: "dual", SINGLE: "single", PEAK: "peak"}
-    # every start in a store word, the first word at the end of the ring, so the window goes round it
+    # every start in a store word, the first word at the end of the ring, so the window goes round
+    # it
     for fmt in (DUAL, SINGLE, PEAK):
         for start in range(4 if fmt == SINGLE else 2):
             b.row(f"{names[fmt]}_start{start}")
@@ -151,7 +155,8 @@ def prefetch_rows(b):
             for ring in (0, (1 << n) - 1):
                 b.window(record(fmt, n=n, ring=ring, ref=5), -21)
                 b.words(30)
-    # zip: both parities of the group and of the start. In SINGLE a group ends in the middle of an element
+    # zip: both parities of the group and of the start. In SINGLE a group ends in the middle of an
+    # element
     for fmt in (DUAL, SINGLE, PEAK):
         for ratio in (2, 3, 4, 5, 7, 10, 100, 257):
             b.row(f"zip_{names[fmt]}_{ratio}")
@@ -176,7 +181,8 @@ def prefetch_rows(b):
             b.row(f"empty_{names[fmt]}_{zip_m1 + 1}" + ("_greedy" if gap == GREEDY else f"_gap{gap}"))
             b.window(record(fmt, n=1, ring=1, ref=50), 1, zip_m1)
             b.words(60, gap=gap)
-    # flush: `run` falls in each clock of the first store words, for one clock only (a word is on its way) and for more
+    # flush: `run` falls in each clock of the first store words, for one clock only (a word is on
+    # its way) and for more
     for fmt, zip_m1 in ((DUAL, 0), (SINGLE, 0), (PEAK, 0), (DUAL, 2), (SINGLE, 2)):
         for low in (1, 2, 3, 6):
             b.row(f"flush_{names[fmt]}_{zip_m1 + 1}_low{low}")
@@ -196,7 +202,7 @@ def prefetch_rows(b):
     b.words(50)
 
 
-# ---- host read-out ---------------------------------------------------------------------------------------------------
+# ---- host read-out -------------------------------------------------------------------------------
 class ReadoutBench(Bench):
     COMMANDS = ("take", "release", "rewindow", "arm", "run_hold")
 
@@ -269,7 +275,8 @@ def readout_rows(b):
         b.step("release")
         b.idle(40)                              # start, length, ref and triggered stay
     for lane in (0, 1):
-        b.row(f"full_ring_lane{lane}")          # the trigger is at the same place of the window, whatever `lane` is
+        # the trigger is at the same place of the window, whatever `lane` is
+        b.row(f"full_ring_lane{lane}")
         offset, samples = full_single_window(4, 700, b.rules)
         b.take(record(SINGLE, 4, 7, ref=50, lane=lane), win_offset=offset, win_words=window_words(SINGLE, samples))
         b.read(window_words(SINGLE, samples))
@@ -303,8 +310,8 @@ def readout_rows(b):
             b.read()
             b.step("rewindow", win_offset=offset, win_words=words, zip_m1=zip_m1)
         b.read()
-    # each command in each clock around the grant: 1 = ASK, 2.. = WAIT, 6 = the clock of the grant, 7 = the clock after it. A
-    # grant that comes with or right after the end of the request is void
+    # each command in each clock around the grant: 1 = ASK, 2.. = WAIT, 6 = the clock of the grant,
+    # 7 = the clock after it. A grant that comes with or right after the end of the request is void
     first, second = record(DUAL, 2, 1, ref=1200), record(SINGLE, 2, 2, ref=2100, lane=1)
     for command in ReadoutBench.COMMANDS:
         b.row(f"grant_{command}")
@@ -321,8 +328,8 @@ def readout_rows(b):
                 b.read(12)
             else:
                 b.idle(40)
-    # each command in each clock of the fetch and around the rise of `ready`: a word of the store that arrives after it
-    # belongs to the window before and must not get into the FIFO
+    # each command in each clock of the fetch and around the rise of `ready`: a word of the store
+    # that arrives after it belongs to the window before and must not get into the FIFO
     for command in ReadoutBench.COMMANDS:
         b.row(f"late_{command}")
         for clocks in range(44):
@@ -337,7 +344,8 @@ def readout_rows(b):
                 b.idle(12)
                 b.take(second, win_offset=5, win_words=6)
             b.read(12)
-    b.row("rewindow_twice")                     # the second one comes while the window is being placed
+    # the second one comes while the window is being placed
+    b.row("rewindow_twice")
     for clocks in range(8):
         b.step("rewindow", win_offset=40, win_words=4, zip_m1=0)
         b.idle(clocks)
@@ -345,9 +353,10 @@ def readout_rows(b):
         b.read(12)
 
 
-# ---- XY --------------------------------------------------------------------------------------------------------------
+# ---- XY ------------------------------------------------------------------------------------------
 class XyBench(Bench):
-    PLAIN = dict(xy_off_ch1=2, xy_scale_ch1=0x200, xy_pos_ch1=11, xy_off_ch2=-4, xy_scale_ch2=0x180, xy_pos_ch2=-9)   # no clip
+    # no clip
+    PLAIN = dict(xy_off_ch1=2, xy_scale_ch1=0x200, xy_pos_ch1=11, xy_off_ch2=-4, xy_scale_ch2=0x180, xy_pos_ch2=-9)
     NAMES = {"xy_on", "roll", "ch_enable"}      # rows that the model reader has, too
 
     def __init__(self):
@@ -393,7 +402,8 @@ class XyBench(Bench):
         _, dots = self.xy.frames[-1]
         limit = XY_PLANE + 200 + XY_WORD_CLOCKS * (info.length // 2 + 1 if dots else 0)
         self.put(2, "draw", limit, period, *self.plane(dots))
-        self.idle(60)                           # a toggle during the drawing is ignored, not remembered
+        # a toggle during the drawing is ignored, not remembered
+        self.idle(60)
 
     def frame(self, info, period=0, wait=3, **rows):
         self.step(toggle=True, **rows)
@@ -416,7 +426,8 @@ def xy_rows(b):
             ("deep_full", xy(n=0, start=30001, length=32768))):
         b.row(name)
         b.frame(info, **plain)
-    # clip: the dot is left out if either channel is outside; a far value never comes back into the picture
+    # clip: the dot is left out if either channel is outside; a far value never comes back into the
+    # picture
     some = xy(n=1, ring=1, start=100, length=3000)
     unit = dict(xy_off_ch1=0, xy_scale_ch1=0x400, xy_pos_ch1=0, xy_off_ch2=0, xy_scale_ch2=0x400, xy_pos_ch2=0)
     far = dict(xy_scale=0xFFFF)
@@ -436,7 +447,8 @@ def xy_rows(b):
     b.step(toggle=True)
     b.step()
     b.rows = b.rows | dict(ch_enable=0b11) | plain
-    # a frame toggle while the plane is cleared and drawn: no new request, no new settings, the ring stays until the finish
+    # a frame toggle while the plane is cleared and drawn: no new request, no new settings, the ring
+    # stays until the finish
     for period in (1, 2, 1001):
         b.row(f"toggle_in_draw_{period}")
         b.frame(xy(n=1, start=501, length=1500), period=period)

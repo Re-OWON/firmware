@@ -1,7 +1,8 @@
-# Segment table: what is known about each finished ring of the sample store, one entry per ring (contract: docs/47
-# sections 4.2 and 6). Clock domain: core. Two LUT RAMs of 16 entries, because their reads must not take a clock
-# (rd_extent) or feed a register directly (seg_time). There is no valid bit here: the slot manager reads only finished
-# rings, and seg_time is 0 for a ring that seg_count does not include. Verification: fpga/verify/slot_manager/.
+# Segment table: what is known about each finished ring of the sample store, one entry per ring
+# (contract: docs/47 sections 4.2 and 6). Clock domain: core. Two LUT RAMs of 16 entries, because
+# their reads must not take a clock (rd_extent) or feed a register directly (seg_time). There is no
+# valid bit here: the slot manager reads only finished rings, and seg_time is 0 for a ring that
+# seg_count does not include. Verification: fpga/verify/slot_manager/.
 from amaranth.hdl import *
 from amaranth.lib import wiring
 
@@ -26,13 +27,15 @@ class SegmentTable(wiring.Component):
             extent_rd.addr.eq(self.access.rd_ring), self.access.rd_extent.eq(extent_rd.data),
         ]
 
-        # segment time: clocks since the last event of ring 0. An entry is written at the event itself, so the time needs
-        # no second register. The ring in flight is never one that seg_count includes: the entry shows only after the
-        # finish, and a dropped record leaves nothing behind that can be read
+        # segment time: clocks since the last event of ring 0. An entry is written at the event
+        # itself, so the time needs no second register. The ring in flight is never one that
+        # seg_count includes: the entry shows only after the finish, and a dropped record leaves
+        # nothing behind that can be read
         elapsed = Signal(SEG_TIME_BITS)
         m.d.sync += elapsed.eq(elapsed + 1)
         with m.If(self.progress.event & (self.ring == 0)):
-            m.d.sync += elapsed.eq(1)               # the value of the next clock, which is one clock after the event
+            # the value of the next clock, which is one clock after the event
+            m.d.sync += elapsed.eq(1)
 
         m.submodules.times = times = lut_ram(SEG_TIME_BITS, rings)
         time_wr = write_port(times, "time_wr")
@@ -43,5 +46,6 @@ class SegmentTable(wiring.Component):
         ]
         m.d.sync += self.seg_time.eq(time_rd.data)
         with m.If((self.seg_sel == 0) | (self.seg_sel >= self.seg_count)):
-            m.d.sync += self.seg_time.eq(0)         # ring 0 is the zero of the time: its entry is not used
+            # ring 0 is the zero of the time: its entry is not used
+            m.d.sync += self.seg_time.eq(0)
         return m

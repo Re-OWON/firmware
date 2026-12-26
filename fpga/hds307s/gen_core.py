@@ -1,23 +1,27 @@
-# Generator core (design docs/29-generator-design, block spec docs/42), used by gen.py (the bus side):
+# Generator core (design docs/29-generator-design, block spec docs/42), used by gen.py (the bus
+# side):
 #
 #   cmd_gen_restart, gen_data / gen_jump stream words (gen.py) --> Points (point address counter)
 #   gen_phase, gen_gain, slope table ---> Ramp: phase step and gain, fixed or by the table
 #   phase_inc --------------------------> Timebase: ONE phase accumulator --> index
 #   index + points ---------------------> Source: table (1024 points + jump info, 2 BRAM9K), interpolation in one MULT18
 #   noise_lvl --------------------------> Noise: pseudo-random numbers, added to the wave by gen.py
-# The MCU uploads 1024 points + clean-jump info (the jump rule is the MCU's: mcu/fpgamap gen::point). The generator
-# plays the uploaded table only (the MCU uploads every shape, docs/46 §4 / §5): no wave types (square / pulse edge
-# segments, DC), no square dwell holds, no power-up test sawtooth; before the first full upload the output is the mid
-# code (gen.py). Verification: fpga/verify/gen/.
+# The MCU uploads 1024 points + clean-jump info (the jump rule is the MCU's: mcu/fpgamap
+# gen::point). The generator plays the uploaded table only (the MCU uploads every shape, docs/46 §4
+# / §5): no wave types (square / pulse edge segments, DC), no square dwell holds, no power-up test
+# sawtooth; before the first full upload the output is the mid code (gen.py). Verification:
+# fpga/verify/gen/.
 from amaranth.hdl import *
 from amaranth.lib import wiring
 from amaranth.lib.wiring import In, Out
 from .eg4 import block_ram, mult18, read_port, write_port
 from .cdc import delayed
 
-ADDR_BITS = 13                           # table address = phase index: 1024 points x 8 interpolation steps
+# table address = phase index: 1024 points x 8 interpolation steps
+ADDR_BITS = 13
 POINT_BITS = ADDR_BITS - 3               # point address 0..1023 (cmd_gen_restart sets it to 0)
-PHASE_BITS = 40                          # phase accumulator: f x 2^40 / 125 MHz, step 114 uHz (docs/46, registers 0x84-0x86)
+# phase accumulator: f x 2^40 / 125 MHz, step 114 uHz (docs/46, registers 0x84-0x86)
+PHASE_BITS = 40
 MID_SCALE = 0x2000                       # 14-bit DAC mid code
 
 
@@ -34,7 +38,8 @@ class Points(wiring.Component):
     data: In(14)
     write: Out(1)                            # table write port: one clock per point
     index: Out(POINT_BITS)
-    word: Out(18)                            # [13:0] point; of the segment ENDING at this point: [14] clean jump, [17:15] step position
+    # [13:0] point; of the segment ENDING at this point: [14] clean jump, [17:15] step position
+    word: Out(18)
     complete: Out(1)
 
     def elaborate(self, platform):
@@ -171,7 +176,8 @@ class Timebase(wiring.Component):
     burst: In(1)
     manual: In(1)
     count: In(16)
-    reload: In(32)                           # period count start value = the clocks between two starts - 1 (the MCU writes it, docs/46)
+    # period count start value = the clocks between two starts - 1 (the MCU writes it, docs/46)
+    reload: In(32)
     phase_inc: In(PHASE_BITS)
     index: Out(ADDR_BITS)
 
@@ -181,12 +187,14 @@ class Timebase(wiring.Component):
         zero = Signal(name="phase_zero")          # 1: index 0 now, phase 0 next clock
         phase_next = Signal(PHASE_BITS + 1)
         m.d.comb += phase_next.eq(phase + self.phase_inc)
-        cycle_end = phase_next[PHASE_BITS]        # carry-out: a full table cycle ends with this sample
+        # carry-out: a full table cycle ends with this sample
+        cycle_end = phase_next[PHASE_BITS]
         m.d.comb += self.index.eq(Mux(zero, 0, phase[-ADDR_BITS:]))
         m.d.sync += phase.eq(Mux(zero, 0, phase_next[:PHASE_BITS]))
 
-        # period counter: free-running down-counter, reloaded with `reload` on its borrow: a start every reload + 1 clocks
-        # (reload 0 = every clock). An apply (stop, one clock later: the live reload value has changed then) reloads it
+        # period counter: free-running down-counter, reloaded with `reload` on its borrow: a start
+        # every reload + 1 clocks (reload 0 = every clock). An apply (stop, one clock later: the
+        # live reload value has changed then) reloads it
         per = Signal(32, name="burst_period_count")
         per_next = Signal(33, name="burst_period_next")       # bit 32 = borrow
         m.d.comb += per_next.eq(per - 1)
@@ -194,8 +202,8 @@ class Timebase(wiring.Component):
         m.d.sync += [stop_d.eq(self.stop), tick.eq(per_next[32] & ~self.stop & ~stop_d),
                      per.eq(Mux(per_next[32] | stop_d, self.reload, per_next[:32]))]
 
-        # the gate. count flags registered from the setting (stable for >= 1 clock before any start: a new count
-        # comes with a stop)
+        # the gate. count flags registered from the setting (stable for >= 1 clock before any start:
+        # a new count comes with a stop)
         count_nz, count_one = Signal(name="burst_count_nz"), Signal(name="burst_count_one")
         m.d.sync += [count_nz.eq(self.count != 0), count_one.eq(self.count == 1)]
         running, last, remaining = Signal(name="burst_running"), Signal(name="burst_last"), Signal(16, name="burst_remaining")
@@ -240,13 +248,16 @@ class Source(wiring.Component):
         addr_s1 = Signal(ADDR_BITS)
         m.d.sync += addr_s1.eq(self.index)
         index, fraction = addr_s1[S:], addr_s1[:S]
-        # A write and a read of one address in the same clock: the point is stored, but the word read in that clock is
-        # undefined. block_ram asks yosys for no bypass (no_rw_check), and the EG4 cell promises nothing for its two ports
-        # (the simulation cell returns the old word). An upload while the generator plays is no supported use: the
-        # firmware applies gen_on 0 first, so the output is the mid code whatever is read
+        # A write and a read of one address in the same clock: the point is stored, but the word
+        # read in that clock is undefined. block_ram asks yosys for no bypass (no_rw_check), and the
+        # EG4 cell promises nothing for its two ports (the simulation cell returns the old word). An
+        # upload while the generator plays is no supported use: the firmware applies gen_on 0 first,
+        # so the output is the mid code whatever is read
         words = {}
-        for parity, raddr in (("even", index[1:] + index[0]), ("odd", index[1:])):   # point i+1 / i of an even i (9-bit
-                                             # address: point 1023's upper neighbour wraps to point 0)
+        # point i+1 / i of an even i (9-bit
+        for parity, raddr in (("even", index[1:] + index[0]), ("odd", index[1:])):
+                                             # address: point 1023's upper neighbour wraps to
+                                             # point 0)
             m.submodules["points_" + parity] = ram = block_ram(len(self.write_word), 2 ** (IB - 1))
             wp, rp = write_port(ram, f"points_{parity}_write"), read_port(ram, f"points_{parity}_read")
             m.d.comb += [wp.addr.eq(self.write_index[1:]), wp.data.eq(self.write_word),
@@ -262,19 +273,21 @@ class Source(wiring.Component):
         fraction_s3, jump_s3, jump_pos_s3 = Signal(S, name="fraction_s3"), Signal(name="jump_s3"), Signal(S, name="jump_pos_s3")
         m.d.sync += [lower_s3.eq(lower_word[:14]), upper_s3.eq(upper_word[:14]), fraction_s3.eq(fraction_s2),
                      jump_s3.eq(upper_word[14]), jump_pos_s3.eq(upper_word[15:])]
-        # stage 4: the signed difference and its weight in eighths: the fraction (0..7), at a clean jump 0 or 8
+        # stage 4: the signed difference and its weight in eighths: the fraction (0..7), at a clean
+        # jump 0 or 8
         rise_s4, eighths_s4 = Signal(signed(15), name="rise_s4"), Signal(4, name="eighths_s4")
         after_jump = fraction_s3 > jump_pos_s3
         m.d.sync += [rise_s4.eq(upper_s3 - lower_s3), eighths_s4.eq(Mux(jump_s3, Cat(C(0, 3), after_jump), fraction_s3))]
-        # stages 5 and 6 (registers inside the MULT18), stage 7: the product, -8 x 16383 .. 8 x 16383, without its bits 1:0;
-        # stage 8 needs it modulo 2^15 only
+        # stages 5 and 6 (registers inside the MULT18), stage 7: the product, -8 x 16383 .. 8 x
+        # 16383, without its bits 1:0; stage 8 needs it modulo 2^15 only
         product_s6 = mult18(m, "step_mult", Cat(rise_s4, rise_s4[14].replicate(3)), Cat(eighths_s4, C(0, 14)), signed=True)
         product_s7 = Signal(15, name="product_s7")
         m.d.sync += product_s7.eq(product_s6[2:17])
         lower_s7 = delayed(m, lower_s3, 4, "sync", name="lower", first=4)
-        # stage 8: lower + ((product + 4) >> 3), which rounds the wave value half up on rising and falling segments alike.
-        # One carry chain: twice the lower point + 1 + product / 4, then half of it. The sum lies between the two points
-        # (twice their values: 0 .. 32767), so 15 bits hold it and the sign of the product is not needed
+        # stage 8: lower + ((product + 4) >> 3), which rounds the wave value half up on rising and
+        # falling segments alike. One carry chain: twice the lower point + 1 + product / 4, then
+        # half of it. The sum lies between the two points (twice their values: 0 .. 32767), so 15
+        # bits hold it and the sign of the product is not needed
         doubled = Signal(15, name="sample_x2")
         m.d.comb += doubled.eq(Cat(C(1, 1), lower_s7) + product_s7)
         m.d.sync += self.sample.eq(doubled[1:15])
@@ -294,12 +307,14 @@ class Noise(wiring.Component):
     noise: Out(signed(11))                   # registered, -510 .. 510 >> (7 - level)
 
     ORDER, TAP, WORD = 65, 18, 32            # x^ORDER + x^TAP + 1, new bits per clock
-    SEED = 0x1_243F_6A88_85A3_08D3           # any mixed pattern that is not 0 (here the fraction of pi)
+    # any mixed pattern that is not 0 (here the fraction of pi)
+    SEED = 0x1_243F_6A88_85A3_08D3
 
     def elaborate(self, platform):
         m = Module()
         assert self.TAP + self.WORD <= self.ORDER, "a new bit must not depend on a bit of its own word"
-        history = Signal(self.ORDER, init=self.SEED, name="noise_history")       # bit 0 = the oldest
+        # bit 0 = the oldest
+        history = Signal(self.ORDER, init=self.SEED, name="noise_history")
         m.d.sync += history.eq(Cat(history[self.WORD:], history[:self.WORD] ^ history[self.TAP:self.TAP + self.WORD]))
         word = history[-self.WORD:]
         pair_a, pair_b = Signal(9, name="noise_pair_a"), Signal(9, name="noise_pair_b")

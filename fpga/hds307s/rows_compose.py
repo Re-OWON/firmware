@@ -1,6 +1,6 @@
-# Register rows: compose window: trace span layers, REF layers, grid, progress (0x68-0x7F), the palettes 0xC0-0xCD and
-# the screenshot read-back rows 0x60-0x64.
-# Assembled with the other row files by regmap_v3.py (the one table; Row notes: regtypes.py).
+# Register rows: compose window: trace span layers, REF layers, grid, progress (0x68-0x7F), the
+# palettes 0xC0-0xCD and the screenshot read-back rows 0x60-0x64. Assembled with the other row files
+# by regmap_v3.py (the one table; Row notes: regtypes.py).
 from hds307s.regtypes import Row, Follows, setting, status, stream, command
 
 LAYERS = [

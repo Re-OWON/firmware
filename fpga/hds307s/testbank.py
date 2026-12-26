@@ -1,15 +1,16 @@
-# Unit test bank (spec docs/44): on-device self-tests packed into the image, read over the bus by a host tool.
-# Instantiated by chip.py (u_testbank) in the debug and unit images. Layout = regmap_v3.TEST_ROWS (the one source; revision regmap_v3.UNIT_REV):
-# page 1 0x91..0x9F (debug and unit images), the TDC rows 0xD8..0xDF with ut_rev 0x90 only in the unit image
-# (HDS_IMAGE=unit). The product image has no bank. OWN feature: no MCU firmware
-# function reads or writes it
-# (regmap_v3.check(): no TEST_ROWS address on a v3 register or a base row). Readable without any running clock, like
-# the 0xBE image ID: a read of a row drives its entry through a mux on the address pads (no register on the read path,
-# no write decode), so a device with a dead PLL still reads which clocks run. The exception is the `core` row: it reads
-# the core's shared timebase (Top.timebase, counted in top.py, input core_count), which counts from the release of the
-# core from reset and is 0 while it is held; a running core clock whose release never comes reads as stopped (row 0x4A
-# tells the two apart). Verification: fpga/verify/chip/ (chip testbench, -DTEST for the debug image, -DUT for the unit image).
-# Page 1 (debug and unit images):
+# Unit test bank (spec docs/44): on-device self-tests packed into the image, read over the bus by a
+# host tool. Instantiated by chip.py (u_testbank) in the debug and unit images. Layout =
+# regmap_v3.TEST_ROWS (the one source; revision regmap_v3.UNIT_REV): page 1 0x91..0x9F (debug and
+# unit images), the TDC rows 0xD8..0xDF with ut_rev 0x90 only in the unit image (HDS_IMAGE=unit).
+# The product image has no bank. OWN feature: no MCU firmware function reads or writes it
+# (regmap_v3.check(): no TEST_ROWS address on a v3 register or a base row). Readable without any
+# running clock, like the 0xBE image ID: a read of a row drives its entry through a mux on the
+# address pads (no register on the read path, no write decode), so a device with a dead PLL still
+# reads which clocks run. The exception is the `core` row: it reads the core's shared timebase
+# (Top.timebase, counted in top.py, input core_count), which counts from the release of the core
+# from reset and is 0 while it is held; a running core clock whose release never comes reads as
+# stopped (row 0x4A tells the two apart). Verification: fpga/verify/chip/ (chip testbench, -DTEST
+# for the debug image, -DUT for the unit image). Page 1 (debug and unit images):
 #   0x91..0x97  (0x93 is no row) edge counter of each global clock (UT_CLOCKS), bits 27..12 of a free-running 28-bit counter in
 #               that clock, Gray coded and registered in its own clock (an asynchronous read sees at most one bit in
 #               flight); the host reads an entry twice ~1 s apart: f = delta * 4096 / dt (16 bits wrap after 2.1 s at 125 MHz)
@@ -25,11 +26,12 @@
 #   0xD9..0xDE  TDC holds of arms A0 half / A1 lut / A2 carry / A3 fan / A4 bram / A5 dsp (4 LUT4 + MULT18
 #               input-register setup on the capture clock): ones of diff_k in the last 2^15 captures
 #   0xDF        arm A6 on-chip variation: hold of capture pair 0xD8[10:5]
-# TDC (time-to-digital converter: measures path delays on silicon by sweeping the capture clock phase; arms A0..A6 =
-# the paths under test): launch = toggle FF in `ps` (clk_125_pll0ref, never stepped), captures in `ut_core` =
-# clk_cap125_ps (PLL0 C1, stepped by the host over cap_phase 0xB0 / cmd_cap_phase 0xB1); diff_k = cap_k ^ cap_ref
-# after a second FF: 1 while the capture phase is in [t_ref, t_k) mod 8 ns -> delay_k = 125 ps x sum over the 64 phases
-# of hold_k / 32768. Every DUT keeps the launch polarity (even inversions, BRAM INIT inverted), else hold reads 1 - delay / 8 ns.
+# TDC (time-to-digital converter: measures path delays on silicon by sweeping the capture clock
+# phase; arms A0..A6 = the paths under test): launch = toggle FF in `ps` (clk_125_pll0ref, never
+# stepped), captures in `ut_core` = clk_cap125_ps (PLL0 C1, stepped by the host over cap_phase 0xB0
+# / cmd_cap_phase 0xB1); diff_k = cap_k ^ cap_ref after a second FF: 1 while the capture phase is in
+# [t_ref, t_k) mod 8 ns -> delay_k = 125 ps x sum over the 64 phases of hold_k / 32768. Every DUT
+# keeps the launch polarity (even inversions, BRAM INIT inverted), else hold reads 1 - delay / 8 ns.
 from amaranth.hdl import Cat, ClockDomain, ClockSignal, Const, Instance, Module, Signal
 from amaranth.lib import wiring
 from amaranth.lib.wiring import In, Out
@@ -41,23 +43,33 @@ from .eg4 import block_ram, kept_inverter, mult18, read_port, write_port
 
 CNT_BITS = TIME_BITS                    # clock row counters = the core timebase width
 REG_UT_REV = next(a for a, (name, _) in regmap_v3.TEST_ROWS.items() if name == "ut_rev")
-REG_UT_FIRST = min(a for a, (_, c) in regmap_v3.TEST_ROWS.items() if "debug" in c)  # 0x91, first page-1 row
+# 0x91, first page-1 row
+REG_UT_FIRST = min(a for a, (_, c) in regmap_v3.TEST_ROWS.items() if "debug" in c)
 CNT_SHIFT = 12                          # entry = counter bits 27..12
 PROBE_DEPTH = 512
 WRITE_ADDR = 5
 WRITE_DATA = 0xA5C3
-ARM_SHIFT = 24                          # `armed` rises 2^24 ps clocks (134 ms) after power-up: the A2 carry ones and the A6 capture enables
+# `armed` rises 2^24 ps clocks (134 ms) after power-up: the A2 carry ones and the A6 capture enables
+ARM_SHIFT = 24
 TDC_WIN_BITS = 15                       # 2^15 captures per window (262 us)
-TDC_LUT_N = 8                           # A1 kept LUT stages (even: launch polarity); sized by the timing prediction
-TDC_CARRY_N = 48                        # A2 carry bits (all ones + launch at bit 0 -> carry out); sized as A1
+# A1 kept LUT stages (even: launch polarity); sized by the timing prediction
+TDC_LUT_N = 8
+# A2 carry bits (all ones + launch at bit 0 -> carry out); sized as A1
+TDC_CARRY_N = 48
 TDC_FAN_STAGES = 4                      # A3 kept LUT stages ...
-TDC_FAN_LOAD = 16                       # ... each net also on the D pin of 16 kept FFs (distinct CE bits: never merged)
-TDC_DSP_LUT_N = 4                       # A5 kept LUT stages before the MULT18 (even): launch -> a[0] alone is predicted
-                                        # at -0.08 / +0.40 ns vs ref = a TDC wrap at 0; LUT4 = A1 class
+# ... each net also on the D pin of 16 kept FFs (distinct CE bits: never merged)
+TDC_FAN_LOAD = 16
+# A5 kept LUT stages before the MULT18 (even): launch -> a[0] alone is predicted
+TDC_DSP_LUT_N = 4
+                                        # at -0.08 / +0.40 ns vs ref = a TDC wrap at 0; LUT4 = A1
+                                        # class
 TDC_DUTS = ("half", "lut", "carry", "fan", "bram", "dsp")
-TDC_OCV_N = 64                          # A6 capture pairs ut_ocv_cap_<k> / _s, D = the launch net direct
-TDC_OCV_DWELL = 11                      # A6 index +1 every 2^11 windows (537 ms; 2^4 = 4 ms would be < one 37 ms SCPI query:
-                                        # the host 0xD8, 3x hold, 0xD8 (~185 ms) needs an equal index); one shared counter
+# A6 capture pairs ut_ocv_cap_<k> / _s, D = the launch net direct
+TDC_OCV_N = 64
+# A6 index +1 every 2^11 windows (537 ms; 2^4 = 4 ms would be < one 37 ms SCPI query:
+TDC_OCV_DWELL = 11
+                                        # the host 0xD8, 3x hold, 0xD8 (~185 ms) needs an equal
+                                        # index); one shared counter
 
 
 def init_word(a):
@@ -74,10 +86,13 @@ LOCAL_DOMAINS = {"ut_10m": "clk_10m", "ut_lcd_out": "clk_lcd_out", "ut_pll0_fb":
 
 class UnitTestBank(wiring.Component):
     def __init__(self, kind):
-        self.kind = kind                # image kind (regmap_v3.IMAGE_KINDS): selects the TEST_ROWS built. Page 1 always
+        # image kind (regmap_v3.IMAGE_KINDS): selects the TEST_ROWS built. Page 1 always
+        self.kind = kind
         super().__init__({
             **{net: In(1) for net in LOCAL_DOMAINS.values()},      # global clocks (clocks.py)
-            "core_count": In(CNT_BITS), # the core's shared timebase (Top.timebase, `core` clocks since power-up): the `core` row
+            # the core's shared timebase (Top.timebase, `core` clocks since power-up): the `core`
+            # row
+            "core_count": In(CNT_BITS),
             "addr": In(8),              # EXMC address pads a16..a23
             "ncs": In(1, init=1), "noe": In(1, init=1),
             "pll_lock": In(2),          # bit 0 PLL3, bit 1 PLL0
@@ -93,7 +108,8 @@ class UnitTestBank(wiring.Component):
         for name, net in LOCAL_DOMAINS.items():
             m.domains += ClockDomain(name, reset_less=True)
             m.d.comb += ClockSignal(name).eq(getattr(self, net))
-        if self.kind == "unit":         # delay measurement captures: both edges of the capture clock
+        # delay measurement captures: both edges of the capture clock
+        if self.kind == "unit":
             for name, edge in (("ut_core", "pos"), ("ut_core_n", "neg")):
                 m.domains += ClockDomain(name, clk_edge=edge, reset_less=True)
                 m.d.comb += ClockSignal(name).eq(ClockSignal("core"))
@@ -144,18 +160,22 @@ class UnitTestBank(wiring.Component):
         """TDC launch and the paths under test A0..A5: -> (launch net, {name: net at the end of the path})"""
         launch = Signal(name="ut_tdc_launch", attrs={"keep": 1})
         m.d.ps += launch.eq(~launch)
-        dut = {"half": launch}                                          # A0: the launch net into a falling-edge FF
-        x = launch                                                      # A1: kept inverters, one LUT each
+        # A0: the launch net into a falling-edge FF
+        dut = {"half": launch}
+        # A1: kept inverters, one LUT each
+        x = launch
         for i in range(TDC_LUT_N):
             x = kept_inverter(m, "ut_tdc_lut%d" % i, x)
         dut["lut"] = x
-        # A2: all ones + launch at bit 0 on the carry chain; the ones = `armed` (not a constant the synthesis folds;
-        # carry out = launch once armed)
+        # A2: all ones + launch at bit 0 on the carry chain; the ones = `armed` (not a constant the
+        # synthesis folds; carry out = launch once armed)
         ones = Cat(*[armed] * TDC_CARRY_N)
-        tdc_carry = Signal(TDC_CARRY_N + 1, name="ut_tdc_carry")        # fpga/verify/chip/tdc_cells.py finds it by name
+        # fpga/verify/chip/tdc_cells.py finds it by name
+        tdc_carry = Signal(TDC_CARRY_N + 1, name="ut_tdc_carry")
         m.d.comb += tdc_carry.eq(ones + launch)
         dut["carry"] = tdc_carry[-1]
-        fan_ce = Signal(TDC_FAN_LOAD, name="ut_tdc_fan_ce", init=1)     # A3: one CE bit per load FF (rotating)
+        # A3: one CE bit per load FF (rotating)
+        fan_ce = Signal(TDC_FAN_LOAD, name="ut_tdc_fan_ce", init=1)
         m.d.ps += fan_ce.eq(fan_ce.rotate_left(1))
         x = launch
         for i in range(TDC_FAN_STAGES):
@@ -166,7 +186,8 @@ class UnitTestBank(wiring.Component):
                     m.d.ps += q.eq(s)
             x = s
         dut["fan"] = x
-        # A4: block RAM clk -> do in `ps`; address bit 0 = launch, INIT bit 0 = not (address bit 0) -> do[0] = launch
+        # A4: block RAM clk -> do in `ps`; address bit 0 = launch, INIT bit 0 = not (address bit 0)
+        # -> do[0] = launch
         m.submodules.ut_tdc_mem = tmem = block_ram(16, PROBE_DEPTH, [0 if a & 1 else 0xFFFF for a in range(PROBE_DEPTH)])
         trp = read_port(tmem, "ut_tdc_mem_read", domain="ps")
         t_hi = Signal(8, name="ut_tdc_bram_addr_hi")
@@ -174,9 +195,9 @@ class UnitTestBank(wiring.Component):
             m.d.ps += t_hi.eq(t_hi + 1)
         m.d.comb += [trp.addr.eq(Cat(launch, t_hi)), trp.en.eq(1)]
         dut["bram"] = trp.data[0]
-        # A5: MULT18 setup (input register a, INPUTREGA as every image multiplier) clocked by the capture clock:
-        # a[0] = launch behind TDC_DSP_LUT_N kept LUTs (own chain, A1 untouched), b = 1 -> p[0] = a[0] two `ut_core`
-        # clocks later (even: polarity kept; no other capture moves)
+        # A5: MULT18 setup (input register a, INPUTREGA as every image multiplier) clocked by the
+        # capture clock: a[0] = launch behind TDC_DSP_LUT_N kept LUTs (own chain, A1 untouched), b =
+        # 1 -> p[0] = a[0] two `ut_core` clocks later (even: polarity kept; no other capture moves)
         x = launch
         for i in range(TDC_DSP_LUT_N):
             x = kept_inverter(m, "ut_tdc_dsplut%d" % i, x)
@@ -196,17 +217,21 @@ class UnitTestBank(wiring.Component):
         -> (reference capture, first clock of a window, `take` strobe of a window end, window sequence)"""
         ref_s = self.capture(m, "ref", launch, "ut_core")
         win = Signal(TDC_WIN_BITS, name="ut_tdc_win")
-        win_end = Signal(name="ut_tdc_win_end")                         # = 1 in the first clock of a window
-        # The rows 0xD8..0xDF are binary words read without a clock, so they must not change during a read: the results of
-        # a window are taken over only while no read of these rows is on the bus. The bus decode is registered once
-        # (a decode of pads glitches), then crosses through the library synchronizer: `read_s` follows the bus by 3 clocks
-        # (24 ns), far less than one bus read; after the read it falls 3 clocks late. A window that ends during a read
-        # is dropped as a whole (holds, sequence and index together), the next one follows 262 us later.
+        # = 1 in the first clock of a window
+        win_end = Signal(name="ut_tdc_win_end")
+        # The rows 0xD8..0xDF are binary words read without a clock, so they must not change during
+        # a read: the results of a window are taken over only while no read of these rows is on the
+        # bus. The bus decode is registered once (a decode of pads glitches), then crosses through
+        # the library synchronizer: `read_s` follows the bus by 3 clocks (24 ns), far less than one
+        # bus read; after the read it falls 3 clocks late. A window that ends during a read is
+        # dropped as a whole (holds, sequence and index together), the next one follows 262 us
+        # later.
         tdc_rows = [a for a in regmap_v3.TEST_ROWS if regmap_v3.in_window(a, "unit_tdc") or a == REG_UT_REV]
         read_q, read_s = Signal(name="ut_tdc_read_q"), Signal(name="ut_tdc_read_s")
         m.d.ut_core += read_q.eq(Cat(self.addr == a for a in tdc_rows).any() & ~self.ncs & ~self.noe)
         cross_flag(m, read_q, read_s, "ut_core", name="ut_tdc_read_sync")
-        take = Signal(name="ut_tdc_take")                               # this window's results go to the rows
+        # this window's results go to the rows
+        take = Signal(name="ut_tdc_take")
         m.d.comb += take.eq(win_end & ~read_s)
         m.d.ut_core += Cat(win, win_end).eq(win + 1)
         for name in TDC_DUTS:
@@ -214,13 +239,15 @@ class UnitTestBank(wiring.Component):
             ones_k = Signal(16, name="ut_tdc_ones_%s" % name)
             hold = Signal(16, name="ut_tdc_hold_%s" % name)
             m.d.comb += diff.eq(self.capture(m, name, dut[name], "ut_core_n" if name == "half" else "ut_core") ^ ref_s)
-            with m.If(win_end):                                         # every capture counted in exactly one window
+            # every capture counted in exactly one window
+            with m.If(win_end):
                 m.d.ut_core += ones_k.eq(diff)
             with m.Else():
                 m.d.ut_core += ones_k.eq(ones_k + diff)
             with m.If(take):
                 m.d.ut_core += hold.eq(ones_k)
-            self.entries[hold.name] = hold                              # 0xD9..0xDE ut_tdc_hold_<name>
+            # 0xD9..0xDE ut_tdc_hold_<name>
+            self.entries[hold.name] = hold
         seq = Signal(4, name="ut_tdc_seq")
         with m.If(take):
             m.d.ut_core += seq.eq(seq + 1)
@@ -231,10 +258,11 @@ class UnitTestBank(wiring.Component):
         (clock arrival) from the same sweep as A0..A5, read one pair at a time behind a 64:1 mux (row 0xDF): -> the
         index of the pair whose hold 0xDF shows (latched with it)"""
         # Own CE per capture = armed | ring[k] of a one-hot ring: 64 identical FFs (same D, same clock) would be merged
-        # into one by synthesis; the 64 ring outputs are 64 different enables that are not constants, so the captures
-        # stay apart (once armed every CE is 1; before, a capture runs 1 clock in 64 and its result is not read). The
-        # pairs are spread by connectivity only, no placement pins; that the ring enables pull the pairs apart is a
-        # HYPOTHESIS; the spread of the 64 measured holds (row 0xDF over the index) decides
+        # into one by synthesis; the 64 ring outputs are 64 different enables that are not
+        # constants, so the captures stay apart (once armed every CE is 1; before, a capture runs 1
+        # clock in 64 and its result is not read). The pairs are spread by connectivity only, no
+        # placement pins; that the ring enables pull the pairs apart is a HYPOTHESIS; the spread of
+        # the 64 measured holds (row 0xDF over the index) decides
         ring = Signal(TDC_OCV_N, name="ut_ocv_ring", init=1)
         m.d.ut_core += ring.eq(ring.rotate_left(1))
         ocv_diff = Signal(TDC_OCV_N, name="ut_ocv_diff")
@@ -250,11 +278,14 @@ class UnitTestBank(wiring.Component):
         idx = Signal(6, name="ut_ocv_idx")
         idx_hold = Signal(6, name="ut_ocv_idx_hold")
         dwell = Signal(TDC_OCV_DWELL, name="ut_ocv_dwell")
-        sel = Signal(name="ut_ocv_sel")                                 # registered mux: the first capture of the
-        ocv_ones = Signal(16, name="ut_ocv_ones")                       # window after an index step is the old pair's
+        # registered mux: the first capture of the
+        sel = Signal(name="ut_ocv_sel")
+        # window after an index step is the old pair's
+        ocv_ones = Signal(16, name="ut_ocv_ones")
         ocv_hold = Signal(16, name="ut_tdc_hold_ocv")                   # (1 of 32768)
         m.d.ut_core += sel.eq(ocv_diff.bit_select(idx, 1))
-        with m.If(take):                                                # index latched with its hold
+        # index latched with its hold
+        with m.If(take):
             m.d.ut_core += [ocv_hold.eq(ocv_ones), idx_hold.eq(idx)]
         with m.If(win_end):
             m.d.ut_core += [ocv_ones.eq(sel),
@@ -268,7 +299,8 @@ class UnitTestBank(wiring.Component):
 
     def phase_step_counts(self, m):
         """rows 0x9A / 0x9B: PLL0 dynamic phase shift, psdone / psstep pulse counts (rising edges in `ps`)"""
-        for name, sig in (("psdone", self.psdone), ("psstep", self.psstep)):                 # 0x9A, 0x9B
+        # 0x9A, 0x9B
+        for name, sig in (("psdone", self.psdone), ("psstep", self.psstep)):
             prev = Signal(name="ut_%s_q" % name)
             cnt = Signal(16, name="ut_n_%s" % name)
             m.d.ps += prev.eq(sig)
@@ -282,11 +314,15 @@ class UnitTestBank(wiring.Component):
         rp = read_port(mem, "ut_mem_read", domain="ut_10m")
         wp = write_port(mem, "ut_mem_write", domain="ut_10m")
         a = Signal(range(PROBE_DEPTH + 1), name="ut_probe_addr")      # read address of this clock
-        a_q = Signal(9, name="ut_probe_addr_q")                         # address of the word in rp.data
-        check = Signal(name="ut_probe_check")                           # rp.data is an INIT read to compare
+        # address of the word in rp.data
+        a_q = Signal(9, name="ut_probe_addr_q")
+        # rp.data is an INIT read to compare
+        check = Signal(name="ut_probe_check")
         mism = Signal(16, name="ut_probe_mism")
         done = Signal(name="ut_probe_done")
-        # the write uses the read address (WRITE_ADDR in that state): a constant write address would tie block RAM address pins to 0, and an unused block RAM input must stay open (net_terms_check.py fails a tie)
+        # the write uses the read address (WRITE_ADDR in that state): a constant write address would
+        # tie block RAM address pins to 0, and an unused block RAM input must stay open
+        # (net_terms_check.py fails a tie)
         m.d.comb += [rp.addr.eq(a), rp.en.eq(1), wp.addr.eq(a)]
         m.d.ut_10m += [a_q.eq(a), check.eq(0)]
         with m.If(check & (rp.data != Cat(a_q, ~a_q[:7]))):
@@ -299,19 +335,23 @@ class UnitTestBank(wiring.Component):
                     m.next = "DRAIN"
                 with m.Else():
                     m.d.ut_10m += a.eq(a + 1)
-            with m.State("DRAIN"):                                      # last INIT word is compared in this clock
+            # last INIT word is compared in this clock
+            with m.State("DRAIN"):
                 m.next = "WRITE"
-            with m.State("WRITE"):                                      # no read of the address in this clock (block_ram)
+            # no read of the address in this clock (block_ram)
+            with m.State("WRITE"):
                 m.d.comb += [wp.data.eq(WRITE_DATA), wp.en.eq(1), rp.en.eq(0)]
                 m.next = "READ"
             with m.State("READ"):
                 m.next = "AFTER"
-            with m.State("AFTER"):                                      # rp.data = the read issued in READ
+            # rp.data = the read issued in READ
+            with m.State("AFTER"):
                 m.d.ut_10m += [self.entry("ut_bram_after").eq(rp.data), done.eq(1)]
                 m.next = "IDLE"
             with m.State("IDLE"):
                 pass
-        # read without a clock: these three rows are constant once `done` is set (about 60 us after power-up)
+        # read without a clock: these three rows are constant once `done` is set (about 60 us after
+        # power-up)
         m.d.comb += [self.entry("ut_bram_status").eq(Cat(done, mism != 0)), self.entry("ut_bram_mismatch").eq(mism)]
 
     def read_mux(self, m):

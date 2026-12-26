@@ -1,11 +1,12 @@
 # Shared interfaces of the FPGA blocks (spec: docs/31; a "§N" heading below = docs/31 section N).
-# Contents: the clock domain names, the stream / port signatures between blocks (sample streams, trigger, record slots,
-# sample store, recorder parts, write streams, read window, pad groups) and the packed register rows PeakRow and FeRow. No register
-# table here: a block's settings and status records are typed structs in the block's own module; regrecords.py packs
-# the status into read words and checks every struct against the table. Used by every block module, top.py, facade.py and emit.py.
-# Signatures are written from the SOURCE's view (Out = driven by the source); a sink takes `In(sig)` = the flipped
-# signature. The only logic is in the two helpers ring_geometry and stream_word; verified through the block verifications
-# (fpga/verify/<blk>/).
+# Contents: the clock domain names, the stream / port signatures between blocks (sample streams,
+# trigger, record slots, sample store, recorder parts, write streams, read window, pad groups) and
+# the packed register rows PeakRow and FeRow. No register table here: a block's settings and status
+# records are typed structs in the block's own module; regrecords.py packs the status into read
+# words and checks every struct against the table. Used by every block module, top.py, facade.py and
+# emit.py. Signatures are written from the SOURCE's view (Out = driven by the source); a sink takes
+# `In(sig)` = the flipped signature. The only logic is in the two helpers ring_geometry and
+# stream_word; verified through the block verifications (fpga/verify/<blk>/).
 from amaranth.hdl import *
 from amaranth.lib import data, enum, wiring
 from amaranth.lib.wiring import In, Out
@@ -13,27 +14,33 @@ from amaranth.lib.wiring import In, Out
 
 # domains (docs/31 header): core 125 MHz capture and generator, lcd 6.49 MHz
 DOMAINS = ("core", "lcd")
-TIME_BITS = 28                      # core timebase width (top.timebase; the unit test bank's clock row counters are as wide)
+# core timebase width (top.timebase; the unit test bank's clock row counters are as wide)
+TIME_BITS = 28
 
-# XY plane geometry (xy.py writes, compose.py reads): 200 rows x 100 bit columns, a bit column = 2 screen columns
+# XY plane geometry (xy.py writes, compose.py reads): 200 rows x 100 bit columns, a bit column = 2
+# screen columns
 XY_SIZE = 200                       # plane rows / columns in pixels
 XY_ROW_BITS = XY_SIZE // 2          # bits per plane row
 XY_PLANE = XY_SIZE * XY_ROW_BITS    # plane bits
 
-# ---- §1 sample streams -------------------------------------------------------------------------------------------
-IDX_BITS = 17                       # element index, wraps mod 2^17. Compared by equality or by the difference mod 2^17:
-                                    # `a` is at or past `b` if (a - b) mod 2^17 < 2^16; never by a plain < or >
+# ---- §1 sample streams ---------------------------------------------------------------------------
+# element index, wraps mod 2^17. Compared by equality or by the difference mod 2^17:
+IDX_BITS = 17
+                                    # `a` is at or past `b` if (a - b) mod 2^17 < 2^16; never by a
+                                    # plain < or >
 FMT_DUAL, FMT_SINGLE, FMT_PEAK = 0, 1, 2
 
 RecElement = data.StructLayout({
     "idx": IDX_BITS,                # running element number
-    "lane": data.ArrayLayout(8, 4), # DUAL: CH1, CH2 / SINGLE: CH1 n, n+1 / PEAK: CH1 min, max, CH2 min, max
+    # DUAL: CH1, CH2 / SINGLE: CH1 n, n+1 / PEAK: CH1 min, max, CH2 min, max
+    "lane": data.ArrayLayout(8, 4),
     "fmt": 2,
 })
 RecStream = wiring.Signature({"valid": Out(1), "elem": Out(RecElement)})
 
 RawBeat = data.StructLayout({
-    "idx": IDX_BITS,                # index of the rec element that covers this beat (the one being formed)
+    # index of the rec element that covers this beat (the one being formed)
+    "idx": IDX_BITS,
     "lane": data.ArrayLayout(8, 2), # DUAL: CH1, CH2 / SINGLE: CH1 n, n+1
     "single": 1,
     "packed": 1,                    # SINGLE with an element = two intervals of group a
@@ -41,7 +48,7 @@ RawBeat = data.StructLayout({
 })
 RawStream = wiring.Signature({"beat": Out(RawBeat)})   # valid every clock
 
-# ---- §2 trigger (source = trigger) --------------------------------------------------------------------------------
+# ---- §2 trigger (source = trigger) ---------------------------------------------------------------
 TriggerPort = wiring.Signature({
     "arm": In(1),                   # level from the recorder
     "event": Out(1),                # 1-clock pulse, at most one per arm rise
@@ -53,15 +60,16 @@ TriggerDebug = wiring.Signature({
     "forced": Out(1),               # with event: no edge, the auto timeout or the force command
 })
 
-# ---- §3 readers of the store and the take port ----------------------------------------------------------------------
-# READERS = the reader ports of the slot manager and the store, in the order of their priority. These two only: the choice of the
-# reader in slot_manager.py is written for two (assert there), so a third one needs a new choice, too, not only a name here
+# ---- §3 readers of the store and the take port ---------------------------------------------------
+# READERS = the reader ports of the slot manager and the store, in the order of their priority.
+# These two only: the choice of the reader in slot_manager.py is written for two (assert there), so
+# a third one needs a new choice, too, not only a name here
 READERS = ("xy", "host")            # xy: the XY block (xy.py); host: the read-out (readout.py)
 N_READERS = len(READERS)
 
 SEG_LOG2_MAX = 4                    # at most 2^4 = 16 segments (segment table depth)
 
-# ---- §4 sample store (source = recorder / reader) -----------------------------------------------------------------
+# ---- §4 sample store (source = recorder / reader) ------------------------------------------------
 STORE_ADDR_BITS = 16                # byte address over the 64K store
 
 
@@ -76,10 +84,13 @@ def ring_geometry(n, ring, bits):
     return mask, base
 
 
-STORE_READ_LAT = 4                  # clocks from an accepted request to rvalid (docs/47 section 2.1: address register, RAM, RAM output register, row mux register)
+# clocks from an accepted request to rvalid (docs/47 section 2.1: address register, RAM, RAM output
+# register, row mux register)
+STORE_READ_LAT = 4
 StoreWrite = wiring.Signature({
     "we": Out(1),
-    "addr": Out(STORE_ADDR_BITS),   # byte address of lane 0, a multiple of the 2 or 4 bytes that `wide` names
+    # byte address of lane 0, a multiple of the 2 or 4 bytes that `wide` names
+    "addr": Out(STORE_ADDR_BITS),
     "data": Out(data.ArrayLayout(8, 4)),
     "wide": Out(1),                 # 0: 2 bytes (DUAL/SINGLE), 1: 4 bytes (PEAK)
 })
@@ -92,24 +103,28 @@ StoreRead = wiring.Signature({
     "rdata": In(data.ArrayLayout(8, 4)),   # in the clock of rvalid only
 })
 
-# ---- recorder parts and take port (docs/47 section 4.2 = connections, section 5.1 = timing) --------------------------
-# The recorder is three blocks: the slot manager decides (which ring, who owns it), the record writer writes one record
-# into one ring, the segment table keeps what is known about each finished ring. The store is split into 2^n rings,
-# n = 0 .. SEG_LOG2_MAX. Commands reach the writer and the manager's state one clock later; only the choice of a START or
-# FINISH looks at the inputs run, stop_req and restart themselves (docs/47 section 4.2). Every output is a register or
-# logic behind registers of its own block, with one exception: TableAccess.rd_extent, a table read in the clock of its
-# address.
+# ---- recorder parts and take port (docs/47 section 4.2 = connections, section 5.1 = timing) ------
+# The recorder is three blocks: the slot manager decides (which ring, who owns it), the record
+# writer writes one record into one ring, the segment table keeps what is known about each finished
+# ring. The store is split into 2^n rings, n = 0 .. SEG_LOG2_MAX. Commands reach the writer and the
+# manager's state one clock later; only the choice of a START or FINISH looks at the inputs run,
+# stop_req and restart themselves (docs/47 section 4.2). Every output is a register or logic behind
+# registers of its own block, with one exception: TableAccess.rd_extent, a table read in the clock
+# of its address.
 RING_BITS = SEG_LOG2_MAX            # ring number 0 .. 15
-POS_BITS = STORE_ADDR_BITS - 1      # element position in a ring: the largest ring has 32768 elements
+# element position in a ring: the largest ring has 32768 elements
+POS_BITS = STORE_ADDR_BITS - 1
 SEG_TIME_BITS = 40                  # segment time in core clocks: 2.4 hours
 
 # where a record lies in its ring; a snapshot while the record is being written
 RecordExtent = data.StructLayout({
     "start": POS_BITS,              # position of the oldest element
     "length": POS_BITS + 1,         # elements, 1 .. 32768
-    "ref": POS_BITS,                # triggered: position of the trigger element, else the position after the newest one
+    # triggered: position of the trigger element, else the position after the newest one
+    "ref": POS_BITS,
     "triggered": 1,                 # the event has come and the trigger element is written
-    "lane": 1,                      # SINGLE: the sample of the trigger element that crossed; 0 without a trigger
+    # SINGLE: the sample of the trigger element that crossed; 0 without a trigger
+    "lane": 1,
     "fmt": 2,                       # FMT_*
 })
 # all a reader gets to know about its record. Ring base in bytes = ring * (65536 >> n)
@@ -120,53 +135,71 @@ RecordMode = data.StructLayout({
     "sequence": 1,                  # fill the rings once, then hold
     "roll": 1,                      # one endless record without a trigger
 })
-# exact lengths in elements; a record of pre + 1 + post elements that does not fit its ring is cut at the old end
+# exact lengths in elements; a record of pre + 1 + post elements that does not fit its ring is cut
+# at the old end
 RecordLengths = data.StructLayout({
     "pre": POS_BITS,                # wanted before the trigger element
-    "post": POS_BITS,               # wanted after it, Trigger.LATENCY .. ring elements - 1. The writer takes a smaller value,
-                                    # too: the record then ends up to Trigger.LATENCY - post elements late
+    # wanted after it, Trigger.LATENCY .. ring elements - 1. The writer takes a smaller value,
+    "post": POS_BITS,
+                                    # too: the record then ends up to Trigger.LATENCY - post
+                                    # elements late
 })
 
 
 class TakeKind(enum.Enum, shape=2):
-    NEXT = 0                        # a finished record this reader has not had; while none can finish: the newest / ring seg_sel
+    # a finished record this reader has not had; while none can finish: the newest / ring seg_sel
+    NEXT = 0
     NEWEST = 1                      # the newest finished record, also a second time
     LIVE = 2                        # a snapshot of the record in flight
 
 
-# one per reader (source = reader). The reader raises `want` and keeps it up for as long as it reads: `want` is request
-# and ownership in one, and its fall is the release. The recorder never takes a ring back
+# one per reader (source = reader). The reader raises `want` and keeps it up for as long as it
+# reads: `want` is request and ownership in one, and its fall is the release. The recorder never
+# takes a ring back
 TakePort = wiring.Signature({
     "want": Out(1),                 # level; low for at least one clock between two takes
     "kind": Out(TakeKind),          # stable while want = 1
-    "done": In(1),                  # one clock per take: the take is complete and the ring is the reader's from this
+    # one clock per take: the take is complete and the ring is the reader's from this
+    "done": In(1),
                                     # clock on. Void if want = 0 in the same clock
-    "record": In(RecordDesc),       # valid in the clock of done only (one register for all readers): copy it there
+    # valid in the clock of done only (one register for all readers): copy it there
+    "record": In(RecordDesc),
 })
 
-# source = slot manager. start, drop and finish are one-clock strobes and never meet. drop and stop win over an element and
-# over an event of the same clock
+# source = slot manager. start, drop and finish are one-clock strobes and never meet. drop and stop
+# win over an element and over an event of the same clock
 WriterControl = wiring.Signature({
-    "start": Out(1),                # begin a record; only while progress.busy = 0. RecordLengths are copied in this clock
-    "drop": Out(1),                 # the clock after a restart, or after run 1 -> 0 without a stop request: end the record
-                                    # in flight, if there is one, without a result and let the front end settle again
+    # begin a record; only while progress.busy = 0. RecordLengths are copied in this clock
+    "start": Out(1),
+    # the clock after a restart, or after run 1 -> 0 without a stop request: end the record
+    "drop": Out(1),
+                                    # in flight, if there is one, without a result and let the front
+                                    # end settle again
     "finish": Out(1),               # the ended record goes into the table: go idle
-    "stop": Out(1),                 # stop_req one clock later, level. The writer applies the stop rule of the record's mode
-    "ring": Out(RING_BITS),         # ring and mode of the record in flight: they change in the clock after `start` and
+    # stop_req one clock later, level. The writer applies the stop rule of the record's mode
+    "stop": Out(1),
+    # ring and mode of the record in flight: they change in the clock after `start` and
+    "ring": Out(RING_BITS),
     "mode": Out(RecordMode),        # stay until the clock after the next one
 })
 
-# source = record writer; all members change together, one clock after the element, event or control signal that causes it
+# source = record writer; all members change together, one clock after the element, event or control
+# signal that causes it
 RecordProgress = wiring.Signature({
-    "busy": Out(1),                 # a record is in flight: from the clock after `start` to the clock of finish / drop, that
-                                    # clock included, or until the writer gives it up by itself (stop rule, change of fmt)
-    "live": Out(1),                 # it has an element and has not ended: a LIVE take can be answered (frozen roll, too)
-    "ended": Out(1),                # its last element is written; still 1 in the clock of finish / drop
+    # a record is in flight: from the clock after `start` to the clock of finish / drop, that
+    "busy": Out(1),
+                                    # clock included, or until the writer gives it up by itself
+                                    # (stop rule, change of fmt)
+    # it has an element and has not ended: a LIVE take can be answered (frozen roll, too)
+    "live": Out(1),
+    # its last element is written; still 1 in the clock of finish / drop
+    "ended": Out(1),
     "extent": Out(RecordExtent),    # valid while live or ended; final while ended
     "event": Out(1),                # one clock: the trigger event of this record was accepted
 })
 
-# source = slot manager: the read port of the segment table. The write needs no signal here: it is WriterControl.finish
+# source = slot manager: the read port of the segment table. The write needs no signal here: it is
+# WriterControl.finish
 TableAccess = wiring.Signature({
     "rd_ring": Out(RING_BITS),
     "rd_extent": In(RecordExtent),  # entry rd_ring, in the same clock
@@ -174,32 +207,38 @@ TableAccess = wiring.Signature({
 
 # for test benches only: nothing in the design reads it, synthesis drops it
 TraceIndex = data.StructLayout({
-    "last": IDX_BITS,               # idx of the newest element written; in a clock with store_wr.we the one being written
+    # idx of the newest element written; in a clock with store_wr.we the one being written
+    "last": IDX_BITS,
     "trig": IDX_BITS,               # trig.idx of the accepted event
 })
 RecordTrace = wiring.Signature({
-    "finish": Out(1),               # a record has finished: `record` and `index` describe it in this clock
+    # a record has finished: `record` and `index` describe it in this clock
+    "finish": Out(1),
     "record": Out(RecordDesc),
     "index": Out(TraceIndex),
 })
 
 SlotManagerPorts = wiring.Signature({
     "run": In(1), "stop_req": In(1),            # levels
-    "restart": In(1),               # Commands.record_start: arm, run 0 -> 1 or stop request 1 -> 0. The settings are new
+    # Commands.record_start: arm, run 0 -> 1 or stop request 1 -> 0. The settings are new
+    "restart": In(1),
                                     # one clock later at the latest
-    "mode": In(RecordMode),         # copied, as single_sweep, when a start is chosen: the clock before writer.start
+    # copied, as single_sweep, when a start is chosen: the clock before writer.start
+    "mode": In(RecordMode),
     "single_sweep": In(1),          # hold after one record
     "seg_sel": In(RING_BITS),       # looked at in every clock
     **{f"take_{n}": In(TakePort) for n in READERS},
     "writer": Out(WriterControl),
     "progress": In(RecordProgress),
     "table": Out(TableAccess),
-    "stopped": Out(1),              # hold or stop request, and no record that can still finish (a roll record never does):
-                                    # final until the next restart. A register: 1 one clock after done_any and seg_count
-                                    # show the record of the stop, or later
+    # hold or stop request, and no record that can still finish (a roll record never does):
+    "stopped": Out(1),
+                                    # final until the next restart. A register: 1 one clock after
+                                    # done_any and seg_count show the record of the stop, or later
     "done_any": Out(1),             # a finished record exists
     "seg_count": Out(range(2 ** SEG_LOG2_MAX + 1)),     # finished rings of the sequence
-    "record_done": Out(1),          # the clock after writer.finish: done_any and seg_count show the record
+    # the clock after writer.finish: done_any and seg_count show the record
+    "record_done": Out(1),
 })
 RecordWriterPorts = wiring.Signature({
     "rec": In(RecStream), "trig": In(TriggerPort), "lengths": In(RecordLengths),
@@ -208,15 +247,18 @@ RecordWriterPorts = wiring.Signature({
 })
 SegmentTablePorts = wiring.Signature({
     "access": In(TableAccess), "progress": In(RecordProgress),
-    "finish": In(1),                # WriterControl.finish: store progress.extent as entry `ring`; readable one clock later
-    "ring": In(RING_BITS),          # WriterControl.ring; the event of ring 0 is the zero of the segment time
+    # WriterControl.finish: store progress.extent as entry `ring`; readable one clock later
+    "finish": In(1),
+    # WriterControl.ring; the event of ring 0 is the zero of the segment time
+    "ring": In(RING_BITS),
     "seg_sel": In(RING_BITS),
     "seg_count": In(range(2 ** SEG_LOG2_MAX + 1)),      # SlotManagerPorts.seg_count
-    "seg_time": Out(SEG_TIME_BITS),             # one clock after seg_sel: trigger of ring 0 -> trigger of ring seg_sel;
+    # one clock after seg_sel: trigger of ring 0 -> trigger of ring seg_sel;
+    "seg_time": Out(SEG_TIME_BITS),
                                                 # 0 if seg_sel >= seg_count
 })
-# the three blocks connected (record_capture.py). A setting, command or status signal is the port of the part that has it:
-# same name, width and rule
+# the three blocks connected (record_capture.py). A setting, command or status signal is the port of
+# the part that has it: same name, width and rule
 RecordCapturePorts = wiring.Signature({
     **{n: SlotManagerPorts.members[n] for n in ("run", "stop_req", "restart", "mode", "single_sweep", "seg_sel")},
     "lengths": RecordWriterPorts.members["lengths"],
@@ -227,24 +269,27 @@ RecordCapturePorts = wiring.Signature({
     "trace": Out(RecordTrace),
 })
 
-# ---- §6 settings, commands, write streams (source = facade) -------------------------------------------------------
-# Smallest distance of two bus writes at the write event, in core clocks: what a block starts on a write must be finished
-# (or able to take the next one) this many clocks later. The firmware's writes take 16 HCLK = 133 ns = 16 clocks, the
-# fastest write the console can select 12 HCLK = 100 ns = 12 clocks (docs/41 section 2; asserted by fpga/verify/facade).
+# ---- §6 settings, commands, write streams (source = facade) --------------------------------------
+# Smallest distance of two bus writes at the write event, in core clocks: what a block starts on a
+# write must be finished (or able to take the next one) this many clocks later. The firmware's
+# writes take 16 HCLK = 133 ns = 16 clocks, the fastest write the console can select 12 HCLK = 100
+# ns = 12 clocks (docs/41 section 2; asserted by fpga/verify/facade).
 WRITE_GAP_MIN = 10
 
 
-# settings of the "top" block (clocks and pad layer), handed over by the facade. Each setting is declared here and nowhere
-# else: the register table (rows_*.py) names the field and takes its width, sign and place from this struct
+# settings of the "top" block (clocks and pad layer), handed over by the facade. Each setting is
+# declared here and nowhere else: the register table (rows_*.py) names the field and takes its
+# width, sign and place from this struct
 class TopSettings(data.Struct):
     cap_phase: 9
     sleep: 2
 
 
-# one-clock events: one per command row of the register table, named like the row and in the order of the table. What a command
-# does stands in its row (rows_*.py). The last field has no row of its own: `record_start` is one clock for each bus write
-# that starts the record again, which is every write of `cmd_arm`, `run` 0 -> 1 and `stop_req` 1 -> 0; the recorder restarts on it.
-# The register table (regmap_v3.check) refuses the emit when these fields are not its commands, in the same order
+# one-clock events: one per command row of the register table, named like the row and in the order
+# of the table. What a command does stands in its row (rows_*.py). The last field has no row of its
+# own: `record_start` is one clock for each bus write that starts the record again, which is every
+# write of `cmd_arm`, `run` 0 -> 1 and `stop_req` 1 -> 0; the recorder restarts on it. The register
+# table (regmap_v3.check) refuses the emit when these fields are not its commands, in the same order
 class Commands(data.Struct):
     cmd_arm: 1
     cmd_run_hold: 1
@@ -262,9 +307,10 @@ class Commands(data.Struct):
     record_start: 1
 
 
-# write stream: the write-stream rows (data words, pointers, gen_jump) at their own v3 address. `data` is the word of the
-# last bus write to any row and stands still until the next write (>= WRITE_GAP_MIN clocks): in the clock of a command it
-# is the command's word (gen.py: the restart bit of cmd_gen_apply)
+# write stream: the write-stream rows (data words, pointers, gen_jump) at their own v3 address.
+# `data` is the word of the last bus write to any row and stands still until the next write (>=
+# WRITE_GAP_MIN clocks): in the clock of a command it is the command's word (gen.py: the restart bit
+# of cmd_gen_apply)
 WStream = wiring.Signature({"valid": Out(1), "addr": Out(8), "data": Out(16)})
 
 
@@ -273,17 +319,19 @@ def stream_word(ws, addr):
     return ws.valid & (ws.addr == addr)
 
 
-# packed W rows declared here (the other packed rows are in their block's module): the row is a settings field of the
-# record, flat; a block views it as data.View(PeakRow, st.peak). Sub-fields from bit 0 up; the register table takes their
-# names and places from these structs (Row.packed)
-# row `peak`: read by the front end alone. The recorder needs no peak flag, it takes the format of a record from the stream
+# packed W rows declared here (the other packed rows are in their block's module): the row is a
+# settings field of the record, flat; a block views it as data.View(PeakRow, st.peak). Sub-fields
+# from bit 0 up; the register table takes their names and places from these structs (Row.packed) row
+# `peak`: read by the front end alone. The recorder needs no peak flag, it takes the format of a
+# record from the stream
 class PeakRow(data.Struct):
     peak: 1
     hires_log2: 4
     acq_lp: 3
 
 
-# rows `fe_ch1` and `fe_ch2`: the front-end setting of one channel, read by fectl (board pins) and frontend (ground select)
+# rows `fe_ch1` and `fe_ch2`: the front-end setting of one channel, read by fectl (board pins) and
+# frontend (ground select)
 class FeRow(data.Struct):
     coupling: 2
     atten: 1
@@ -291,23 +339,26 @@ class FeRow(data.Struct):
     gain: 3
 
 
-# ---- §7 read window (source = block) ------------------------------------------------------------------------------
+# ---- §7 read window (source = block) -------------------------------------------------------------
 FifoRead = wiring.Signature({"data": Out(16), "valid": Out(1), "pop": In(1)})
 
-# ---- block-pair and pad interfaces --------------------------------------------------------------------------------
-EMPTY_SPAN = 0x807F                 # span {top, bottom} = -128 < 127: nothing drawn (compose span RAM power-up content)
-XyPlane = wiring.Signature({        # XY block (xy.py, core) -> compose's two XY planes (core write, lcd read)
+# ---- block-pair and pad interfaces ---------------------------------------------------------------
+# span {top, bottom} = -128 < 127: nothing drawn (compose span RAM power-up content)
+EMPTY_SPAN = 0x807F
+# XY block (xy.py, core) -> compose's two XY planes (core write, lcd read)
+XyPlane = wiring.Signature({
     "frame": In(1),                 # toggle from compose: LCD frame start
     "xy": Out(1),                   # compose shows plane `front`: xy_on taken at the frame, once a
                                     # picture is complete
     "front": Out(1),                # the plane that is shown, changes at a frame toggle
                                     # only; every write goes to the other one
-    "xy_we": Out(1),                # XY plane bit write (200 rows x 100, addr = row x 100 + column / 2)
+    # XY plane bit write (200 rows x 100, addr = row x 100 + column / 2)
+    "xy_we": Out(1),
     "xy_addr": Out(16),
     "xy_bit": Out(1),
 })
-# generator (docs/42): out28/29, out30. gen_off = 1 disconnects the output; it powers up 1 because the core clock, and with
-# it the first settings, comes only after the PLL lock
+# generator (docs/42): out28/29, out30. gen_off = 1 disconnects the output; it powers up 1 because
+# the core clock, and with it the first settings, comes only after the PLL lock
 GenPins = wiring.Signature({"band_pwm": Out(2), "gen_off": Out(1, init=1)})
 AdcIn = wiring.Signature({"a": Out(8), "b": Out(8)})                  # pins -> front end
 Exmc = wiring.Signature({                                             # pins -> facade
@@ -315,10 +366,13 @@ Exmc = wiring.Signature({                                             # pins -> 
     "d_out": In(16), "d_oe": In(1),
 })
 Lcd = wiring.Signature({"rgb": Out(16), "hsync": Out(1), "vsync": Out(1), "de": Out(1)})
-Board = wiring.Signature({          # front-end control (docs/40): bit 0 = CH1, bit 1 = CH2 (HYPOTHESIS bit order, docs/09)
-    "coupling": Out(2), "atten": Out(2), "bw_limit": Out(2), "gain": Out(6),   # gain: CH1 bits 2:0, CH2 bits 5:3
+# front-end control (docs/40): bit 0 = CH1, bit 1 = CH2 (HYPOTHESIS bit order, docs/09)
+Board = wiring.Signature({
+    # gain: CH1 bits 2:0, CH2 bits 5:3
+    "coupling": Out(2), "atten": Out(2), "bw_limit": Out(2), "gain": Out(6),
     "aux_sw": Out(2), "ofs_pwm": Out(2), "backlight": Out(1), "buzzer": Out(1),
-    # analog input switch (bit 0 = out38 CH1 -> both ADCs, bit 1 = out39) + adc_clk0 DDR inverted vs adc_clk1
+    # analog input switch (bit 0 = out38 CH1 -> both ADCs, bit 1 = out39) + adc_clk0 DDR inverted vs
+    # adc_clk1
     "adc_mux": Out(2), "adc_clk0_inv": Out(1),
     "toggle_1k": Out(1),    # out35, 1 kHz square wave (role open, HYPOTHESIS)
 })
