@@ -721,3 +721,7 @@ impl Run {
 #[cfg(test)]
 #[path = "fft_mcu_tests.rs"]
 pub(crate) mod tests;
+
+#[cfg(test)]
+#[path = "fft_padding_tests.rs"]
+mod padding_tests;
