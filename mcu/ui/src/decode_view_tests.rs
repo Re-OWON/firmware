@@ -1,5 +1,6 @@
-//! Host tests of the decode menu and the bus row (decode_view.rs). Rendered through `tests::image` (the
-//! band sweep the firmware uses); the review PNGs go through `write_ppm` when DECODE_PPM_DIR is set.
+//! Host tests of the decode menu and the bus row (decode_view.rs). Rendered through `tests::image`
+//! (the band sweep the firmware uses); the review PNGs go through `write_ppm` when DECODE_PPM_DIR
+//! is set.
 extern crate std;
 use crate::cursor::{COL_MAX, COL_MIN};
 use crate::decode_view::*;
@@ -29,7 +30,8 @@ fn press(m: &mut Menu, keys: &[Key]) -> Event {
     ev
 }
 
-/// Measure > Decode (key F4) with UART on, input CH1, 9600 8N1, `fmt` Format presses, menu closed again.
+/// Measure > Decode (key F4) with UART on, input CH1, 9600 8N1, `fmt` Format presses, menu closed
+/// again.
 fn decoded(fmt: u8) -> Menu {
     let mut m = Menu::new();
     press(&mut m, &[Key::Measure, Key::F4, Key::F1, Key::F1]);
@@ -86,7 +88,8 @@ fn pixels(img: &crate::Image, a: Area) -> std::vec::Vec<u8> {
 fn menu_path_has_the_clause_items() {
     let mut m = Menu::new();
     assert_eq!(decode::menu::DEFAULT, m.decode());
-    // F4 on Measure = Decode; its four slots: Decode Off/UART/I2C/SPI/CAN/LIN, Input CH1/CH2, Setup >, Format Hex/ASCII/Dec
+    // F4 on Measure = Decode; its four slots: Decode Off/UART/I2C/SPI/CAN/LIN, Input CH1/CH2,
+    // Setup >, Format Hex/ASCII/Dec
     press(&mut m, &[Key::Measure, Key::F4, Key::F1]);
     // Off shows the Decode and Format items only; F1 turns UART on and the full menu follows
     assert_eq!(m.current().unwrap().0.pages[0][2], crate::menu::Item::Empty);
@@ -170,7 +173,8 @@ fn decode_off_draws_nothing_and_on_draws_the_label_for_the_chosen_setup() {
     let m = decoded(0);
     assert!(decode::menu::is_on(m.decode()));
     let img = render(&m, &[], PX1);
-    // the label "UART 9600 8N1" = 13 chars x 6 px at the row's left end, nothing elsewhere in the row
+    // the label "UART 9600 8N1" = 13 chars x 6 px at the row's left end, nothing elsewhere in the
+    // row
     assert_eq!(decode_menu_label(&m), "UART 9600 8N1");
     let label = Area { x0: COL_MIN, x1: COL_MIN + 13 * 6, y0: ROW_TOP, y1: ROW_BOTTOM };
     assert!(count(&img, label, Code::WHITE) > 50);
@@ -215,7 +219,8 @@ fn decode_off_draws_nothing_and_on_draws_the_label_for_the_chosen_setup() {
     );
 }
 
-/// One box per byte over its span (outline MAGENTA, errors RED), the byte's text inside per format; one render per format.
+/// One box per byte over its span (outline MAGENTA, errors RED), the byte's text inside per format;
+/// one render per format.
 #[test]
 fn render_per_format_boxes_text_and_errors() {
     let es = [
@@ -268,7 +273,8 @@ fn render_per_format_boxes_text_and_errors() {
         );
         texts.push((pixels(&img, inside(&es[0])), pixels(&img, inside(&es[1]))));
     }
-    // Hex "41" / ASCII "A" / Dec "65" and Hex "0A" / ASCII "." / Dec "10": three different pictures each
+    // Hex "41" / ASCII "A" / Dec "65" and Hex "0A" / ASCII "." / Dec "10": three different pictures
+    // each
     for k in 0..2 {
         let p = |i: usize| if k == 0 { &texts[i].0 } else { &texts[i].1 };
         assert!(p(0) != p(1) && p(1) != p(2) && p(0) != p(2), "byte {k}: one picture per format");
@@ -290,7 +296,8 @@ fn narrow_box_is_a_bar_without_text_and_the_window_clips() {
     // decode::job)
     let es = [entry(0, 300, 2, Fault::None), entry(8000, 8100, 3, Fault::None)];
     let img = render(&m, &es, 512);
-    // the first starts at the window's first sample = the first plot column (behind the label panel), ends at COL_MIN + 150
+    // the first starts at the window's first sample = the first plot column (behind the label
+    // panel), ends at COL_MIN + 150
     assert_eq!(img.get(COL_MIN as usize + 100, ROW_TOP as usize), carbon::MAGENTA, "crossing box");
     assert_eq!(
         img.get(COL_MIN as usize + 150, ROW_TOP as usize + 6),
@@ -352,8 +359,9 @@ fn not_drawn_while_a_menu_is_open() {
     assert_eq!(count(&render(&m, &es, PX1), ROW, Code::KEY), 320 * 14);
 }
 
-/// With decode on and the job idle for PEAK / input off / no setup the row shows a reason text (ORANGE)
-/// after the label; hold (`LoopHold`) and a job with a key (RUN too) show none; a menu open hides it.
+/// With decode on and the job idle for PEAK / input off / no setup the row shows a reason text
+/// (ORANGE) after the label; hold (`LoopHold`) and a job with a key (RUN too) show none; a menu
+/// open hides it.
 #[test]
 fn idle_reason_text_after_the_label() {
     let m = decoded(0);
@@ -409,7 +417,8 @@ fn idle_reason_text_after_the_label() {
     assert_eq!(count(&render_idle(&open, &[], Some(Idle::Peak), PX1), ROW, Code::KEY), 320 * 14);
 }
 
-/// Measure > Decode with protocol `p` chosen on the Decode item (F1 presses: UART = 1 ... LIN = 5), menu left open.
+/// Measure > Decode with protocol `p` chosen on the Decode item (F1 presses: UART = 1 ... LIN = 5),
+/// menu left open.
 fn menu_for(p: usize) -> Menu {
     let mut m = Menu::new();
     press(&mut m, &[Key::Measure, Key::F4, Key::F1]);
@@ -435,7 +444,8 @@ fn per_protocol_menus_input_and_setup_items() {
         Item::Empty => ("", std::vec![]),
         other => panic!("{other:?}"),
     };
-    // the Decode item walks Off -> UART -> I2C -> SPI -> CAN -> LIN -> Off, the protocol field follows
+    // the Decode item walks Off -> UART -> I2C -> SPI -> CAN -> LIN -> Off, the protocol field
+    // follows
     let mut m = Menu::new();
     press(&mut m, &[Key::Measure, Key::F4, Key::F1]);
     for (n, p) in Protocol::ALL.into_iter().enumerate() {
@@ -489,7 +499,8 @@ fn per_protocol_menus_input_and_setup_items() {
     assert_eq!(can.1[0].1, ["10k", "20k", "50k", "100k", "125k", "250k", "500k", "1M"]);
     let lin = setup(5);
     assert_eq!((lin.0, lin.1[0].0, lin.1[0].1.len()), ("LIN setup", "Baud", 8));
-    // the Setup items edit their own bits: SPI edge / order, CAN rate (default code 3 = 100k -> 125k after one press)
+    // the Setup items edit their own bits: SPI edge / order, CAN rate (default code 3 = 100k ->
+    // 125k after one press)
     let mut m = menu_for(3);
     press(&mut m, &[Key::F3, Key::F1, Key::F2]);
     assert_eq!(
@@ -569,7 +580,8 @@ fn bus_row_label_widths() {
 fn i2c_boxes_texts_and_bars() {
     let i2c = closed(menu_for(2));
     use scope_core::decode::list::Kind;
-    // I2C: START, address 0x50 W, data (NAK = red), STOP; wide boxes carry text, the 1-sample S / P are bars
+    // I2C: START, address 0x50 W, data (NAK = red), STOP; wide boxes carry text, the 1-sample S / P
+    // are bars
     let es = [
         Entry::new(Kind::Start, 100, 100, 0, Fault::None),
         Entry::new(Kind::Address, 110, 160, 0xA0, Fault::None),
@@ -605,7 +617,8 @@ fn i2c_boxes_texts_and_bars() {
 fn can_frame_part_colours() {
     let can = closed(menu_for(4));
     use scope_core::decode::list::Kind;
-    // CAN frame parts (CRC and stuff faults = red), right of the label panel ("CAN 100k" to COL_MIN + 49)
+    // CAN frame parts (CRC and stuff faults = red), right of the label panel ("CAN 100k" to
+    // COL_MIN + 49)
     let can_es = [
         Entry::new(Kind::Id, 60, 110, 0x100, Fault::None),
         Entry::new(Kind::Control, 120, 170, 4, Fault::None),
@@ -668,15 +681,17 @@ fn render_per_protocol_label_and_entries() {
     spi_word_colours();
 }
 
-/// A box starting anywhere from the row's left edge to past the label (cols COL_MIN..60 and beyond, the
-/// first at the window's first sample) leaves the label pixels as drawn without any box: the label is drawn last on its own
-/// panel. Right of the panel the box is drawn (cut square at the panel edge, its text centred in the visible part).
+/// A box starting anywhere from the row's left edge to past the label (cols COL_MIN..60 and beyond,
+/// the first at the window's first sample) leaves the label pixels as drawn without any box: the
+/// label is drawn last on its own panel. Right of the panel the box is drawn (cut square at the
+/// panel edge, its text centred in the visible part).
 #[test]
 fn label_stays_readable_over_a_box_at_the_left_edge() {
     for (m, chars) in [(decoded(0), 13usize), (closed(menu_for(4)), 8)] {
         let label = decode_menu_label(&m);
         assert_eq!(label.len(), chars, "{label}");
-        // the panel: COL_MIN ..= one column right of the text (text from COL_MIN + 1, its width = `draw::text_width`, the S face advances)
+        // the panel: COL_MIN ..= one column right of the text (text from COL_MIN + 1, its width =
+        // `draw::text_width`, the S face advances)
         let panel = Area { x0: COL_MIN, x1: COL_MIN + 1 + crate::draw::text_width(&label), ..ROW };
         let alone = render(&m, &[], PX1);
         let want = pixels(&alone, panel);
@@ -691,8 +706,9 @@ fn label_stays_readable_over_a_box_at_the_left_edge() {
                     want,
                     "{label}: box from col {c} ({fault:?}) changed the label panel"
                 );
-                // a box starting under the panel and ending right of it shows there: its top line 3 columns past the panel edge (the
-                // chamfer of a box starting at the edge's column takes 2)
+                // a box starting under the panel and ending right of it shows there: its top line 3
+                // columns past the panel edge (the chamfer of a box starting at the edge's column
+                // takes 2)
                 let ink = if fault == Fault::None { carbon::MAGENTA } else { carbon::RED };
                 if c <= panel.x1 + 1 && c + 60 >= panel.x1 + 5 {
                     assert_eq!(

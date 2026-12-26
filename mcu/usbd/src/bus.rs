@@ -36,7 +36,8 @@ pub struct UsbBus<H: 'static> {
     interfaces: Mutex<Cell<InterfaceEndpoints>>,
 }
 
-/// COUNTx_RX buffer-size bits for an OUT buffer of at least `size` bytes: (rounded size, BL_SIZE/NUM_BLOCK bits).
+/// COUNTx_RX buffer-size bits for an OUT buffer of at least `size` bytes: (rounded size,
+/// BL_SIZE/NUM_BLOCK bits).
 fn rx_buffer_size(size: usize) -> Result<(usize, u16)> {
     if size <= 62 {
         // units of 2 bytes, 0 = 0 bytes
@@ -51,7 +52,8 @@ fn rx_buffer_size(size: usize) -> Result<(usize, u16)> {
     }
 }
 
-/// EP_TYPE field bits for a usb-device endpoint type (control 01, isochronous 10, bulk 00, interrupt 11).
+/// EP_TYPE field bits for a usb-device endpoint type (control 01, isochronous 10, bulk 00,
+/// interrupt 11).
 fn type_bits(ep_type: EndpointType) -> u16 {
     const BITS: [u16; 4] = [0b01, 0b10, 0b00, 0b11];
     BITS[usize::from(ep_type.to_bm_attributes() & 0b11)] << EP_TYPE_SHIFT
@@ -98,15 +100,16 @@ impl<H: Hardware> UsbBus<H> {
         self.write_epr(index, epr_set_status_tx(epr, status));
     }
 
-    /// The OUT buffer of the endpoint holds a packet, latched or not yet seen by the interrupt entry.
+    /// The OUT buffer of the endpoint holds a packet, latched or not yet seen by the interrupt
+    /// entry.
     fn packet_unread(&self, index: usize, latches: &Latches) -> bool {
         let latched = u32::from(latches.out_received) & (1 << index) != 0;
         let status_packet = index == 0 && latches.ep0_zlp_rearmed;
         self.epr(index) & EP_TRANSFER_RX != 0 || latched && !status_packet
     }
 
-    /// `read` of one endpoint. A latched packet belongs to the main loop until the endpoint is armed
-    /// again; only on EP0 a SETUP may overwrite it, so the caller holds interrupts off there.
+    /// `read` of one endpoint. A latched packet belongs to the main loop until the endpoint is
+    /// armed again; only on EP0 a SETUP may overwrite it, so the caller holds interrupts off there.
     fn read_packet(&self, index: usize, buffer: Buffer, buf: &mut [u8]) -> Result<usize> {
         let bit = 1u8 << index;
         let status_packet = self.peripheral.update(|latches| {
@@ -237,7 +240,8 @@ impl<H: Hardware> UsbBus<H> {
         }
     }
 
-    /// Endpoint register to its type and address, CTR flags cleared, OUT valid / IN NAK (or disabled without a buffer).
+    /// Endpoint register to its type and address, CTR flags cleared, OUT valid / IN NAK (or
+    /// disabled without a buffer).
     fn configure_endpoint(&self, index: usize) {
         let ep = &self.endpoints[index];
         let Some(ep_type) = ep.ep_type else { return };
@@ -340,9 +344,9 @@ impl<H: Hardware> usb_device::bus::UsbBus for UsbBus<H> {
         });
     }
 
-    /// Events from the interrupt entry's latches only (no register access): bus events first, suspend
-    /// last (a latched suspend is the newest of them, see `Peripheral::on_interrupt`), then endpoint
-    /// data. OUT/SETUP bits stay set until `read()` consumes the packet (as CTR_RX did in
+    /// Events from the interrupt entry's latches only (no register access): bus events first,
+    /// suspend last (a latched suspend is the newest of them, see `Peripheral::on_interrupt`), then
+    /// endpoint data. OUT/SETUP bits stay set until `read()` consumes the packet (as CTR_RX did in
     /// stm32-usbd); IN-complete bits are reported once.
     fn poll(&self) -> PollResult {
         self.peripheral.update(|latches| {
@@ -376,8 +380,8 @@ impl<H: Hardware> usb_device::bus::UsbBus for UsbBus<H> {
         }
         match status_tx(self.epr(index)) {
             EndpointStatus::Nak => {}
-            // EP0: usb-device halts it to refuse a request and writes again only for the next SETUP,
-            // which ends that halt (USB 2.0 8.5.3.4)
+            // EP0: usb-device halts it to refuse a request and writes again only for the next
+            // SETUP, which ends that halt (USB 2.0 8.5.3.4)
             EndpointStatus::Stall if index == 0 => {}
             _ => return Err(UsbError::WouldBlock),
         }

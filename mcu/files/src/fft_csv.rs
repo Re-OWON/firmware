@@ -1,10 +1,11 @@
 //! Measure > FFT page 3 Export: the held FFT view as FFT.CSV in the drive root.
 //!
-//! The text is made from what the screen shows and nothing else (no FFT run, no read-out claim): the 300 view columns of
-//! the shown trace(s) (`fft_view::Trace`, the column codes the plot draws) and the peak table (`fft_peaks::build` of the
-//! same trace, the five peaks of the label). Layout (every line exactly `SHORT_ROW` bytes, left-padded with spaces which a
-//! reader's number parse trims, the two header lines without padding, CRLF ended: the length is
-//! known at the open, as DECODE.CSV):
+//! The text is made from what the screen shows and nothing else (no FFT run, no read-out claim):
+//! the 300 view columns of the shown trace(s) (`fft_view::Trace`, the column codes the plot draws)
+//! and the peak table (`fft_peaks::build` of the same trace, the five peaks of the label). Layout
+//! (every line exactly `SHORT_ROW` bytes, left-padded with spaces which a reader's number parse
+//! trims, the two header lines without padding, CRLF ended: the length is known at the open, as
+//! DECODE.CSV):
 //!
 //! ```text
 //! Hz,CH1 dBFS            header: one level field per shown spectrum (CH1+CH2: both shown lanes);
@@ -15,13 +16,13 @@
 //! 1,10000.000,-1.2       rows 1..5, strongest first (row 1 = the exact bin frequency)
 //! ```
 //!
-//! The level is dBFS tenths (the unit of the label's `Pk` line and the peak table in both the dB and the Linear view unit) or,
-//! with the dBV Unit and a channel source (no volt scale on Math), dBV (dBA for a current probe, as
-//! the label): the dBFS tenths plus the channel's
-//! `ui::fft_label::level_offset_tenths` (the fw passes it per channel at the request, as the label adds it); the header
-//! names the unit. A trace that changes while the file is written (a new FFT run on a live
-//! record) ends the export "No data" (checksum of the shown columns, as DECODE.CSV ends on a changed record); a held view
-//! never changes.
+//! The level is dBFS tenths (the unit of the label's `Pk` line and the peak table in both the dB
+//! and the Linear view unit) or, with the dBV Unit and a channel source (no volt scale on Math),
+//! dBV (dBA for a current probe, as the label): the dBFS tenths plus the channel's
+//! `ui::fft_label::level_offset_tenths` (the fw passes it per channel at the request, as the label
+//! adds it); the header names the unit. A trace that changes while the file is written (a new FFT
+//! run on a live record) ends the export "No data" (checksum of the shown columns, as DECODE.CSV
+//! ends on a changed record); a held view never changes.
 use crate::export::{Export, Layout, Line, MAX_ROW, Pad, Rows, SHORT_ROW, step};
 use crate::{FileResult, Lend, Outcome};
 use core::fmt::{self, Write};
@@ -54,7 +55,8 @@ impl Channel {
     }
 }
 
-/// What the lines are made from: copied from the view at the request, the columns checked against every pass.
+/// What the lines are made from: copied from the view at the request, the columns checked against
+/// every pass.
 #[derive(Clone, Copy)]
 pub struct Head {
     /// The shown spectra's trace indices (`lanes` of them are used) and their channel names.
@@ -94,8 +96,9 @@ impl Head {
 }
 
 impl Head {
-    /// The head of the view `f`: the shown spectra (CH1+CH2 = every channel that is on and has a run, the screen's lanes,
-    /// else trace 0), the shown span, the peak table of the first lane. None = no spectrum shown (FFT off, no run).
+    /// The head of the view `f`: the shown spectra (CH1+CH2 = every channel that is on and has a
+    /// run, the screen's lanes, else trace 0), the shown span, the peak table of the first lane.
+    /// None = no spectrum shown (FFT off, no run).
     fn new(
         f: Option<Fft>,
         rate_milli_sps: u64,
@@ -261,8 +264,8 @@ impl FftCsvIo {
         self.start(ms, refuse)
     }
 
-    /// One pass: a changed view or the save deadline ends the export early, else one skeleton step (one cluster).
-    /// Some = the export ended.
+    /// One pass: a changed view or the save deadline ends the export early, else one skeleton step
+    /// (one cluster). Some = the export ended.
     pub fn poll<D: Lend>(
         &mut self,
         drive: &mut D,

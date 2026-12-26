@@ -95,12 +95,14 @@ struct LaneResult {
     timing: Option<TimingResult>,
 }
 
-/// Measure results per channel of the last run (levels of read 0, timing of read 1, the running mean of its take).
+/// Measure results per channel of the last run (levels of read 0, timing of read 1, the running
+/// mean of its take).
 #[derive(Clone, Copy, Debug, Default)]
 pub struct RunMeas {
     pub levels: Option<SignalLevels>,
     pub timing: Option<TimingResult>,
-    /// FPGA running mean (TRIG_MEAN, codes) captured with the take of this record (capture_run_means).
+    /// FPGA running mean (TRIG_MEAN, codes) captured with the take of this record
+    /// (capture_run_means).
     pub run_mean: Option<i8>,
 }
 
@@ -116,11 +118,11 @@ impl RunMeas {
     }
 }
 
-/// The measure results of the newest finished run: its acquisition setup, record generation (acquire::record_gen),
-/// a sequence number (+1 per published run that renewed a lane of the measure source; a run that
-/// only carried their published values keeps it: the fw counts a changed number as a new measurement
-/// for autoset, self-cal and the statistics), both channels and the Math stream (main loop only;
-/// `start` leaves it as it is).
+/// The measure results of the newest finished run: its acquisition setup, record generation
+/// (acquire::record_gen), a sequence number (+1 per published run that renewed a lane of the
+/// measure source; a run that only carried their published values keeps it: the fw counts a changed
+/// number as a new measurement for autoset, self-cal and the statistics), both channels and the
+/// Math stream (main loop only; `start` leaves it as it is).
 #[derive(Clone, Copy, Debug)]
 pub struct LatestMeas {
     pub setup: Setup,
@@ -154,15 +156,16 @@ impl LatestMeas {
 /// measure results, the FFT slots, the FFT view config and the counters. The buffers >= 1 KB are
 /// the arena and `TakeRunBufs` (fw statics the TakeRunner borrows).
 struct Results {
-    /// Record generation the compare extents in the arena belong to (`SeenSpans`, after the REF words; None = no compare
-    /// since the last `start`, or the last compare found the arena owned).
+    /// Record generation the compare extents in the arena belong to (`SeenSpans`, after the REF
+    /// words; None = no compare since the last `start`, or the last compare found the arena owned).
     #[cfg(feature = "debug-cmds")]
     seen_gen: Option<u32>,
-    /// The Math result of the running run: Math is measured before the channels, which then take its
-    /// half of `TakeRunBufs::meas`. A channel's result stays there.
+    /// The Math result of the running run: Math is measured before the channels, which then take
+    /// its half of `TakeRunBufs::meas`. A channel's result stays there.
     math_result: Option<LaneResult>,
-    /// The running means of the held record of a record generation (acquire::record_gen), from its first take: the
-    /// FPGA mean follows the live input, a held record (STOP, finished Single) is re-taken by later runs.
+    /// The running means of the held record of a record generation (acquire::record_gen), from its
+    /// first take: the FPGA mean follows the live input, a held record (STOP, finished Single) is
+    /// re-taken by later runs.
     held_run_means: Option<(u32, [i8; 2])>,
     /// The measure results of the newest finished run.
     latest_meas: Option<LatestMeas>,
@@ -172,12 +175,14 @@ struct Results {
     meas_renewed: [RenewedAt; 3],
     /// run FFT result of the last finished run.
     fft: Option<FftState>,
-    /// The deferred FFT (see `next_phase`); published into `fft` in place (swap, no FftState copy on the stack).
+    /// The deferred FFT (see `next_phase`); published into `fft` in place (swap, no FftState copy
+    /// on the stack).
     fft_next: Option<FftState>,
-    /// Phase of `fft_next` (meaningful only while it is Some; kept beside it, not wrapping it: no FftState move).
+    /// Phase of `fft_next` (meaningful only while it is Some; kept beside it, not wrapping it: no
+    /// FftState move).
     next_phase: NextPhase,
-    /// Compute overlap: the deferred take of the active run while `fft_next` is still the computing FFT of the run
-    /// before it (`FftWait`).
+    /// Compute overlap: the deferred take of the active run while `fft_next` is still the computing
+    /// FFT of the run before it (`FftWait`).
     fft_wait: Option<FftWait>,
     view: ViewState,
     times: StepTimes,
@@ -265,7 +270,8 @@ impl Results {
     }
 }
 
-/// `Results::arena_owner` over the two FFT slots (a caller holding a borrow of another `Results` field).
+/// `Results::arena_owner` over the two FFT slots (a caller holding a borrow of another `Results`
+/// field).
 fn arena_owner_of(
     fft_next: &Option<FftState>,
     fft: &Option<FftState>,
@@ -337,15 +343,16 @@ impl core::fmt::Debug for Fail {
 pub enum Outcome {
     Idle,
     Running,
-    /// Spans of the held record `gen` (acquire::record_gen) of `setup` built from `win` (the display window).
+    /// Spans of the held record `gen` (acquire::record_gen) of `setup` built from `win` (the
+    /// display window).
     Spans {
         setup: Setup,
         win: Window,
         gen: u32,
     },
     Failed(Fail),
-    /// The run's take got no record within Acq::ready_deadline_ms in Normal sweep (no trigger event yet,
-    /// scope_core::take::Plan::ready_timeout_waits): ended like a failure (release, no spans),
+    /// The run's take got no record within Acq::ready_deadline_ms in Normal sweep (no trigger event
+    /// yet, scope_core::take::Plan::ready_timeout_waits): ended like a failure (release, no spans),
     /// counted apart.
     Waiting,
 }
@@ -360,12 +367,14 @@ struct Run<'a> {
     deferred: bool,
     /// The read-out claim of the run (TakeRunner or TakeLoop), released when the run is dropped.
     claim: scope_core::readout::Claim<'a>,
-    /// Where the windows of the run are placed: from the trigger, or from the end of the record if it has none
-    /// (`take::placed_part`).
+    /// Where the windows of the run are placed: from the trigger, or from the end of the record if
+    /// it has none (`take::placed_part`).
     at: scope_core::window::Place,
-    /// The written part of the run's record (`take::read_part`), read once at the display take's READY; None before.
+    /// The written part of the run's record (`take::read_part`), read once at the display take's
+    /// READY; None before.
     part: Option<scope_core::setup::Partial>,
-    /// The trigger lane's sub-sample alignment skip of this run's display read (trig_align); None before it is read.
+    /// The trigger lane's sub-sample alignment skip of this run's display read (trig_align); None
+    /// before it is read.
     align_skip: Option<u16>,
     /// The channels' running means at the run's first take (`capture_run_means`); None before it.
     run_means: Option<[i8; 2]>,
@@ -376,7 +385,8 @@ struct Run<'a> {
 }
 
 impl Run<'_> {
-    /// The run's record is still the one shown (same setup, no restart / since start); else the outcome fails.
+    /// The run's record is still the one shown (same setup, no restart / since start); else the
+    /// outcome fails.
     fn same(&self, setup: Option<&Setup>, rec: RecordView) -> bool {
         scope_core::setup::same_record(&self.setup, self.gen, setup, rec.gen)
     }
@@ -386,14 +396,16 @@ pub struct TakeRunner<'a> {
     run: Option<Run<'a>>,
     since_ms: u32,
     outcome: Outcome,
-    /// B1: `SHADOW DEPTH` record depth override (None = the menu's, else Depth::S8K / S16K); read by the fw's menu_choices.
+    /// B1: `SHADOW DEPTH` record depth override (None = the menu's, else Depth::S8K / S16K); read
+    /// by the fw's menu_choices.
     depth: Option<Depth>,
-    /// The generator frequency (uHz) the measure read 0 of each channel lane correlates with (tone.rs; None = no tone
-    /// bin: neither Gain / Phase / Delay chosen nor a frequency-response sweep running).
+    /// The generator frequency (uHz) the measure read 0 of each channel lane correlates with
+    /// (tone.rs; None = no tone bin: neither Gain / Phase / Delay chosen nor a frequency-response
+    /// sweep running).
     tone_uhz: Option<NonZeroU64>,
     res: Results,
-    /// the 16 KB arena (a fw static, `Arena`): FFT points, kept read-0 codes, a RAW record or the REF words, as
-    /// `scope_core::take::arena_owner` says (main loop only)
+    /// the 16 KB arena (a fw static, `Arena`): FFT points, kept read-0 codes, a RAW record or the
+    /// REF words, as `scope_core::take::arena_owner` says (main loop only)
     arena: &'a mut Arena,
     /// The span frames, compare extents, measure states and FFT view trace (a fw static,
     /// `TakeRunBufs`).
@@ -423,11 +435,11 @@ pub struct TakeRunBufs {
     meas: [MeasState; 2],
     /// FFT view trace state across take runs (fft_view::Trace).
     view_trace: [Trace; 2],
-    /// The FFT summary of the newest finished FFT run (kept while later runs restart `Results::fft`); here, not in
-    /// `Results`: AcqState's size budget (fw pass/state.rs).
+    /// The FFT summary of the newest finished FFT run (kept while later runs restart
+    /// `Results::fft`); here, not in `Results`: AcqState's size budget (fw pass/state.rs).
     latest_fft: Option<LatestFft>,
-    /// The HOR page 2 Hold state over the finished frames (`hold_frame`; 2400 B of words + tags, the
-    /// lane-1 half shared with the Trend ring).
+    /// The HOR page 2 Hold state over the finished frames (`hold_frame`; 2400 B of words + tags,
+    /// the lane-1 half shared with the Trend ring).
     hold: Hold,
 }
 
@@ -451,20 +463,24 @@ impl TakeRunBufs {
         }
     }
 
-    /// `new()` written field by field into `slot` (the fw's .bss static BUFS: no whole-struct temp on the boot stack); the same values.
+    /// `new()` written field by field into `slot` (the fw's .bss static BUFS: no whole-struct temp
+    /// on the boot stack); the same values.
     pub fn init(slot: &mut core::mem::MaybeUninit<Self>) -> &mut Self {
         let p = slot.as_mut_ptr();
-        // SAFETY: `p` is the slot's valid, aligned pointer; every field is written exactly once (the `init_matches_new`
-        // test compares them), so the slot is initialized for `assume_init_mut`.
+        // SAFETY: `p` is the slot's valid, aligned pointer; every field is written exactly once
+        // (the `init_matches_new` test compares them), so the slot is initialized for
+        // `assume_init_mut`.
         unsafe {
             crate::spans::FrameUpload::init(addr_of_mut!((*p).frame));
             addr_of_mut!((*p).meas).write([MeasState::Idle, MeasState::Idle]);
-            // One trace per write: a [Trace; 2] temporary is a 1.2 KB stack frame in init_bufs (stack_frames limit 1024 B).
+            // One trace per write: a [Trace; 2] temporary is a 1.2 KB stack frame in init_bufs
+            // (stack_frames limit 1024 B).
             let traces = addr_of_mut!((*p).view_trace) as *mut Trace;
             traces.write(Trace::new());
             traces.add(1).write(Trace::new());
             addr_of_mut!((*p).latest_fft).write(None);
-            // in place: a Hold value write is a 2.4 KB temporary in init_bufs (stack_frames limit 1024 B)
+            // in place: a Hold value write is a 2.4 KB temporary in init_bufs (stack_frames limit
+            // 1024 B)
             Hold::init(addr_of_mut!((*p).hold));
             slot.assume_init_mut()
         }
@@ -539,8 +555,8 @@ impl<'a> TakeRunner<'a> {
         self.bufs.hold.set_mode(mode);
     }
 
-    /// Acquisition ETS (hold_ets.rs): on = the display lanes feed / draw from the Hold buffer's bins (after
-    /// `set_hold`: ETS keeps Hold at Normal).
+    /// Acquisition ETS (hold_ets.rs): on = the display lanes feed / draw from the Hold buffer's
+    /// bins (after `set_hold`: ETS keeps Hold at Normal).
     pub fn set_ets(&mut self, on: bool) {
         self.bufs.hold.set_ets(on);
     }
@@ -590,14 +606,14 @@ impl<'a> TakeRunner<'a> {
     }
 
     /// Once per main-loop pass after the run steps and before the loop's next `start`: a
-    /// finished frame goes to the compositor's span port (fpgamap::spans::FrameUpload::pass), both lanes EMPTY in XY
-    /// mode (the xy plane draws instead; an off channel's lane is EMPTY already). While a swap is pending the
-    /// frame stays owed: dropped only when a newer run starts first; otherwise retried each pass (no wait, `start` not
-    /// delayed). when the acquisition setup is gone (`has_setup` false after true) an owed frame is dropped and
-    /// one clear upload (both lanes EMPTY) follows, retried each pass while a swap is pending; a new acquisition
-    /// cancels it (its runs upload their own frames).
-    /// Not inlined, slow flash: keeps the code out of the main loop (fast-flash margin, R5); the 602-write loop itself
-    /// (fpgamap) is fast.
+    /// finished frame goes to the compositor's span port (fpgamap::spans::FrameUpload::pass), both
+    /// lanes EMPTY in XY mode (the xy plane draws instead; an off channel's lane is EMPTY already).
+    /// While a swap is pending the frame stays owed: dropped only when a newer run starts first;
+    /// otherwise retried each pass (no wait, `start` not delayed). when the acquisition setup is
+    /// gone (`has_setup` false after true) an owed frame is dropped and one clear upload (both
+    /// lanes EMPTY) follows, retried each pass while a swap is pending; a new acquisition cancels
+    /// it (its runs upload their own frames). Not inlined, slow flash: keeps the code out of the
+    /// main loop (fast-flash margin, R5); the 602-write loop itself (fpgamap) is fast.
     #[inline(never)]
     pub fn upload_spans<B: Bus>(
         &mut self,
@@ -612,8 +628,9 @@ impl<'a> TakeRunner<'a> {
         self.bufs.frame.owed()
     }
 
-    /// Trace frames dropped since the last call: an owed frame replaced by the run's `finished` frame before its upload, or dropped
-    /// without an acquisition setup (SHADOW LOOP? 'drop'). A Math lane-2 read waits for the owed frame, it drops none.
+    /// Trace frames dropped since the last call: an owed frame replaced by the run's `finished`
+    /// frame before its upload, or dropped without an acquisition setup (SHADOW LOOP? 'drop'). A
+    /// Math lane-2 read waits for the owed frame, it drops none.
     pub fn take_span_drops(&mut self) -> u32 {
         self.bufs.frame.take_dropped()
     }
@@ -633,8 +650,9 @@ impl<'a> TakeRunner<'a> {
         self.run.is_some()
     }
 
-    /// B3: the finished run's (display window, record generation) while it belongs to the shown record (same
-    /// setup, same record generation); None = no finished run of this record (SHADOW? says why).
+    /// B3: the finished run's (display window, record generation) while it belongs to the shown
+    /// record (same setup, same record generation); None = no finished run of this record (SHADOW?
+    /// says why).
     pub fn current(&self, setup: Option<&Setup>, rec: RecordView) -> Option<(Window, u32)> {
         match self.outcome {
             Outcome::Spans { setup: s, win, gen } if setup == Some(&s) && gen == rec.gen => {
@@ -660,7 +678,8 @@ impl<'a> TakeRunner<'a> {
         self.bufs.frame.shown_lane2()
     }
 
-    /// FRAME? end line `lanes` flag: the shown S lines (lanes 0..2) are the whole last uploaded frame.
+    /// FRAME? end line `lanes` flag: the shown S lines (lanes 0..2) are the whole last uploaded
+    /// frame.
     pub fn shown_all_valid(&self) -> bool {
         self.bufs.frame.shown_valid() && self.bufs.frame.shown_lane2_valid()
     }
@@ -678,8 +697,8 @@ impl<'a> TakeRunner<'a> {
         }
     }
 
-    /// The measure results of the newest finished run while it belongs to the shown record (same acquisition setup,
-    /// record generation unchanged); None = no such run (main loop only).
+    /// The measure results of the newest finished run while it belongs to the shown record (same
+    /// acquisition setup, record generation unchanged); None = no such run (main loop only).
     pub fn latest_meas(&self, setup: Option<&Setup>, rec: RecordView) -> Option<&LatestMeas> {
         self.res.latest_meas.as_ref().filter(|l| l.is_of_shown(setup, rec))
     }
@@ -692,10 +711,11 @@ impl<'a> TakeRunner<'a> {
         (l.math_source && l.math.levels.is_some()).then_some(&l.math)
     }
 
-    /// The FFT summary of the newest finished FFT run while it belongs to the shown record (same acquisition setup,
-    /// and the spectrum itself from the shown record generation: a kept result of an older generation is no summary of
-    /// the shown record, `LatestFft::gen`), the view as drawn now (`fft_view::drawn_cfg`); None = no such run. Valid while a
-    /// later loop run is Running (`SHADOWF?` without a page; main loop only).
+    /// The FFT summary of the newest finished FFT run while it belongs to the shown record (same
+    /// acquisition setup, and the spectrum itself from the shown record generation: a kept result
+    /// of an older generation is no summary of the shown record, `LatestFft::gen`), the view as
+    /// drawn now (`fft_view::drawn_cfg`); None = no such run. Valid while a later loop run is
+    /// Running (`SHADOWF?` without a page; main loop only).
     #[inline(never)]
     pub fn latest_fft(&self, setup: Option<&Setup>, rec: RecordView) -> Option<LatestFft> {
         self.latest_meas(setup, rec)?;
@@ -721,8 +741,8 @@ impl<'a> TakeRunner<'a> {
         &self.bufs.view_trace
     }
 
-    /// The peak (bin, dBFS code) of each CH1+CH2 view trace (None = no run of that trace since its restart); the
-    /// per-spectrum peak read-out (ui::fft_label::FftLabel::with_lanes, `FFT?`).
+    /// The peak (bin, dBFS code) of each CH1+CH2 view trace (None = no run of that trace since its
+    /// restart); the per-spectrum peak read-out (ui::fft_label::FftLabel::with_lanes, `FFT?`).
     #[inline(never)]
     pub fn fft_lane_peaks(&self) -> [Option<fft::Peak>; 2] {
         [self.bufs.view_trace[0].peak(), self.bufs.view_trace[1].peak()]

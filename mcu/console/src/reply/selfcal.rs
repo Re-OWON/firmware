@@ -28,8 +28,9 @@ impl Pos {
     }
 }
 
-/// Where the last run ended (idle only): position, the failing channel (0-based), the correction reached there
-/// (`corr` = both channels at that range / point) and each channel's last measurement.
+/// Where the last run ended (idle only): position, the failing channel (0-based), the correction
+/// reached there (`corr` = both channels at that range / point) and each channel's last
+/// measurement.
 pub struct End {
     pub pos: Pos,
     pub fail_ch: Option<ChannelId>,
@@ -93,8 +94,9 @@ pub fn query<'a>(
     })
 }
 
-/// `%SCALC <ch> <end> <code> ...` (host text `SCAL<ch><LO|HI|BW|AD|MI> <code> ...`): one cell of one channel over the ranges
-/// (`ch` 0-based, `end` 0 = LO, 1 = HI, 2 = BW: selfcal::BW_CELL, the 20 MHz limit cell, 3 = AD: selfcal::HALF_CELL, gain and trim of the ADC halves).
+/// `%SCALC <ch> <end> <code> ...` (host text `SCAL<ch><LO|HI|BW|AD|MI> <code> ...`): one cell of
+/// one channel over the ranges (`ch` 0-based, `end` 0 = LO, 1 = HI, 2 = BW: selfcal::BW_CELL, the
+/// 20 MHz limit cell, 3 = AD: selfcal::HALF_CELL, gain and trim of the ADC halves).
 pub fn end_codes(ch: ChannelId, end: Cell, codes: &[i16]) -> impl ReplyText + '_ {
     rec("SCALC", move |r| {
         r.ws(&words![ch.index() as u32, end.number()]);
@@ -122,10 +124,11 @@ pub enum SetOutcome {
     NotClean { id: u16, map_rev: u16 },
 }
 
-/// `%SCALSET <kind> ...` of `o` (kind 0 Applied <ch> <range> <end> <code> <was>, 1 Running, 2 NoCal, 3 NoSuchCell <min> <max>,
-/// 4 NoSpan <range> <end>, 5 Code <range> <end> <code> <limit>,
-/// 6 NotClean <image id> <map_rev>: stored, not applied); host text `SCAL SET <ch> r<r> <LO|HI|BW|MI> <code> was <was>
-/// (RAM only, lost at power-off)` / `ERR SCAL SET: ...`.
+/// `%SCALSET <kind> ...` of `o` (kind 0 Applied <ch> <range> <end> <code> <was>, 1 Running, 2
+/// NoCal, 3 NoSuchCell <min> <max>, 4 NoSpan <range> <end>, 5 Code <range> <end> <code> <limit>, 6
+/// NotClean <image id> <map_rev>: stored, not applied); host text
+/// `SCAL SET <ch> r<r> <LO|HI|BW|MI> <code> was <was> (RAM only, lost at power-off)` /
+/// `ERR SCAL SET: ...`.
 pub fn set(o: SetOutcome) -> impl ReplyText {
     move |out: &mut Line| match o {
         SetOutcome::Applied { ch, range, end, code, was } => {
@@ -154,8 +157,9 @@ pub fn set(o: SetOutcome) -> impl ReplyText {
 #[derive(Clone, Copy, Debug)]
 pub enum Gain {
     Run,
-    /// Measured and stored. `in_force`: the stored correction has it; false = no Self-cal is stored (or one without a match
-    /// of the halves), so it waits for the next one. `has_store`: a settings store exists.
+    /// Measured and stored. `in_force`: the stored correction has it; false = no Self-cal is stored
+    /// (or one without a match of the halves), so it waits for the next one. `has_store`: a
+    /// settings store exists.
     Done {
         h: scope_core::half_gain::HalfGain,
         in_force: bool,
@@ -242,7 +246,8 @@ pub struct Phase<'a> {
     pub how: &'a str,
     /// `clean` / `glitch` / `unproven` of the stored-phase check.
     pub check: Option<&'a str>,
-    /// The configuration key (image id, build, kind) and what the stored phase was at that choice (`match` / `mismatch` / `none`).
+    /// The configuration key (image id, build, kind) and what the stored phase was at that choice
+    /// (`match` / `mismatch` / `none`).
     pub key: Option<([u16; 3], &'a str)>,
     /// The last scan or check and how long it took (ms).
     pub trace: Option<(PhaseTrace, u32)>,
@@ -295,8 +300,8 @@ pub fn phase<'a>(p: Option<&'a Phase<'a>>) -> impl ReplyText + 'a {
     })
 }
 
-/// `%PHERR` or `%PHERR <id> <rev>` (host text `PHASE ERR calibration record` (`id` None) or `PHASE ERR image id <hex4>
-/// map_rev <n>`): a `PHASE SCAN` restart refused.
+/// `%PHERR` or `%PHERR <id> <rev>` (host text `PHASE ERR calibration record` (`id` None) or
+/// `PHASE ERR image id <hex4> map_rev <n>`): a `PHASE SCAN` restart refused.
 pub fn phase_err(not_clean: Option<(u16, u16)>) -> impl ReplyText {
     move |out: &mut Line| match not_clean {
         None => put_words(out, "PHERR", &[]),

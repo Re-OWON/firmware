@@ -52,7 +52,8 @@ mod tests {
         assert_eq!(key(Event::Ignored, &Menu::new()), RefKey::Other { on_reference: false });
     }
 
-    /// Display follows the mask bit of Target after a Target change, after a menu value replace and at boot.
+    /// Display follows the mask bit of Target after a Target change, after a menu value replace and
+    /// at boot.
     #[test]
     fn display_follows_the_target_mask_bit() {
         let mut r = RefShown::new();
@@ -93,7 +94,8 @@ mod tests {
         let mut r = RefShown::new();
         let mut m = reference_menu();
         assert_eq!(m.key(Key::F2, 0), Event::Set(Setting::RefSlot, 1)); // Target R2
-        // Display On on R2 finds nothing: the fw path (ref_io::show_slot -> not_shown, then sync_menu)
+        // Display On on R2 finds nothing: the fw path (ref_io::show_slot -> not_shown, then
+        // sync_menu)
         assert_eq!(m.key(Key::F3, 0), Event::Set(Setting::RefDisplay, 1));
         r.not_shown(1, Missing::Empty);
         r.sync_menu(&m.user).apply(&mut m.user);
@@ -120,7 +122,8 @@ mod tests {
     }
 
     /// The saver compares `saved_form(values)` with the stored state (fw settings_io::Saver::note,
-    /// open): Display On, Save -> Reference and a boot with a stored Display On each leave it equal (no NSETUP write).
+    /// open): Display On, Save -> Reference and a boot with a stored Display On each leave it equal
+    /// (no NSETUP write).
     #[test]
     fn ref_display_never_dirties_the_saved_state() {
         use crate::menu::{Act, saved_form};
@@ -142,7 +145,8 @@ mod tests {
         r.sync_menu(&m.user).apply(&mut m.user);
         assert_eq!(m.get(Setting::RefDisplay), 1);
         assert_eq!(saved_form(m.values()), stored);
-        // boot with a stored Display On: Saver::open keeps the saved form, the boot sync sets Off -> equal
+        // boot with a stored Display On: Saver::open keeps the saved form, the boot sync sets Off
+        // -> equal
         let mut record = m.values();
         record[Setting::RefDisplay as usize] = 1;
         let opened = saved_form(record);

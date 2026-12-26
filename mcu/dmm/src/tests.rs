@@ -151,7 +151,8 @@ fn decode_res_group() {
     assert_eq!(d(0, 0, 0x04), (Func::Ohm, Unit::Ohm));
     assert_eq!(d(0x02, 0, 0x10), (Func::Ohm, Unit::Ohm));
     assert_eq!(d(0, 0x40, 0x10), (Func::Ohm, Unit::Ohm));
-    // open-lead frame measured on the device b1 20 97 26 01 20 00 (b4 bit1 set, b7 = 0): not mV; unit from the range
+    // open-lead frame measured on the device b1 20 97 26 01 20 00 (b4 bit1 set, b7 = 0): not mV;
+    // unit from the range
     let r = decode(&[0xB1, 0x20, 0x97, 0x26, 0x01, 0x20, 0x00, 0xAA, 0x55]).unwrap();
     assert_eq!(
         (r.func, r.unit, r.range, r.count, r.exp),
@@ -257,7 +258,8 @@ fn overload_limits() {
     // c3 range full scale (frame range 4 = 2 MOhm here): 2.0001 MOhm over, 2.0000 not
     assert!(r(0xB, 0x08, 0, 20001, 0x14).overload());
     assert!(!r(0xB, 0x08, 0, 20000, 0x14).overload());
-    // kOhm unit (b7 0x11) on range 4: full scale 2.000 in the unit of the frame -> 1101 kOhm (exp 1) over
+    // kOhm unit (b7 0x11) on range 4: full scale 2.000 in the unit of the frame -> 1101 kOhm
+    // (exp 1) over
     assert!(r(0xB, 0, 0, 1101, 0x11).overload());
     assert!(!r(0xB, 0x08, 0, 19999, 0x11).overload());
     // Range 0 open-lead frame of this chip (count 0, captured on the device) is not OL.
@@ -310,7 +312,8 @@ fn pattern_lines() {
 
 // ---------------------------------------------------------------- plans against a chip model
 
-/// Chip model (C5, C6): a pattern selects the input and resets the function to the group's first; SELECT cycles.
+/// Chip model (C5, C6): a pattern selects the input and resets the function to the group's first;
+/// SELECT cycles.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Chip(State);
 
@@ -415,7 +418,8 @@ fn plan_reaches_every_target_from_every_state() {
 
 #[test]
 fn plan_same_input_no_pattern() {
-    // ACV on the mV input -> DCV on the mV input: one SELECT, no pattern (the pattern would reset the relay path)
+    // ACV on the mV input -> DCV on the mV input: one SELECT, no pattern (the pattern would reset
+    // the relay path)
     let p = plan_to(
         Some(State { func: Func::Acv, input: Input::MilliV }),
         Target { func: Func::Dcv, low: true },

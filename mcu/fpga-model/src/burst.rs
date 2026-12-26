@@ -1,6 +1,7 @@
-//! `regs::Burst` on the take model: a FIFO burst is `buf.len()` pops of its FIFO row through `read_raw` (kind checked
-//! and logged like register pops), then `during` runs (fw dma.rs Dma::read_while: the transfer fills `buf` while
-//! `during` overlaps it, the end awaited; `during` does not run when the start fails).
+//! `regs::Burst` on the take model: a FIFO burst is `buf.len()` pops of its FIFO row through
+//! `read_raw` (kind checked and logged like register pops), then `during` runs (fw dma.rs
+//! Dma::read_while: the transfer fills `buf` while `during` overlaps it, the end awaited; `during`
+//! does not run when the start fails).
 use crate::{RegFile, Take};
 use regs::{Burst, Bus, Fifo};
 
@@ -50,7 +51,8 @@ mod tests {
     use super::*;
     use crate::{Fmt, Record};
 
-    /// A burst pops through the register file (logged FIFO reads); a failing start pops nothing and skips `during`.
+    /// A burst pops through the register file (logged FIFO reads); a failing start pops nothing and
+    /// skips `during`.
     #[test]
     fn burst_pops_through_the_register_file() {
         let a: Vec<i8> = (0..8).collect();

@@ -1,9 +1,10 @@
-//! f32 sine/cosine and Bessel J1/Y1 for the generator tables (own versions to keep the stack frames small).
+//! f32 sine/cosine and Bessel J1/Y1 for the generator tables (own versions to keep the stack frames
+//! small).
 //!
-//! Why not libm: libm::sinf/cosf (and j1f/y1f, which call them) enter rem_pio2f, whose 672 B frame carries the
-//! huge-argument reduction (Payne-Hanek). Every caller here has a bounded argument (|x| <= 90 rad: AmpAlt
-//! sin(90 x); Bessel x <= 16.7), so a three-part Cody-Waite reduction is exact enough and the frames stay small.
-//! Host tests compare against f64 std/libm (`tests` below).
+//! Why not libm: libm::sinf/cosf (and j1f/y1f, which call them) enter rem_pio2f, whose 672 B frame
+//! carries the huge-argument reduction (Payne-Hanek). Every caller here has a bounded argument (|x|
+//! <= 90 rad: AmpAlt sin(90 x); Bessel x <= 16.7), so a three-part Cody-Waite reduction is exact
+//! enough and the frames stay small. Host tests compare against f64 std/libm (`tests` below).
 
 /// pi/2 in three f32 parts (Cody-Waite reduction; test `pio2_parts_are_half_pi` derives them):
 /// the low 7 bits of P1 and P2 are 0, so k * P1 and k * P2 are exact for |k| < 128, i.e.
@@ -67,10 +68,11 @@ struct BesselSums {
     odd: f32,
 }
 
-/// (J0, J1, odd Neumann sum) for 0 < x <= 20 by Miller's backward recurrence b(m-1) = 2m/x b(m) - b(m+1),
-/// normalised with J0 + 2 (J2 + J4 + ...) = 1. Odd sum = -J1 + sum_{k>=1} (-1)^(k+1) (2k+1)/(k(k+1)) J(2k+1)
-/// (the derivative of the Neumann series of Y0, A&S 9.1.88, regrouped per odd order; used by y1).
-/// Start order x + 30 (even): J(start)/J0 < 1e-9 over the range (host test vs libm).
+/// (J0, J1, odd Neumann sum) for 0 < x <= 20 by Miller's backward recurrence b(m-1) = 2m/x b(m) -
+/// b(m+1), normalised with J0 + 2 (J2 + J4 + ...) = 1. Odd sum = -J1 + sum_{k>=1} (-1)^(k+1)
+/// (2k+1)/(k(k+1)) J(2k+1) (the derivative of the Neumann series of Y0, A&S 9.1.88, regrouped per
+/// odd order; used by y1). Start order x + 30 (even): J(start)/J0 < 1e-9 over the range (host test
+/// vs libm).
 fn bessel_miller(x: f32) -> BesselSums {
     debug_assert!(x > 0.0 && x <= 20.0, "bessel argument {x}");
     let start = 2 * ((x as u32 + 30) / 2);
@@ -144,7 +146,8 @@ mod tests {
 
     #[test]
     fn sin_cos_vs_f64() {
-        // Whole range used by gen.rs (|x| <= 90) plus margin to MAX_ARG; error in f32 ulps of the result scale 1.
+        // Whole range used by gen.rs (|x| <= 90) plus margin to MAX_ARG; error in f32 ulps of the
+        // result scale 1.
         let mut worst = 0.0f64;
         let mut i = -200_000;
         while i <= 200_000 {

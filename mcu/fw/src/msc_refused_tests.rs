@@ -1,6 +1,8 @@
-//! A refused PC WRITE and a USB suspend over the whole path: `Disk::handle`, the mass-storage transport and the USBD driver on its register
-//! model (usbd/tests/model). The PC of these tests sends nothing else: a class is polled only on a bus event (`UsbDevice::poll`),
-//! so a status the transport does not send by itself never comes and Linux resets the device after its 30 s command time.
+//! A refused PC WRITE and a USB suspend over the whole path: `Disk::handle`, the mass-storage
+//! transport and the USBD driver on its register model (usbd/tests/model). The PC of these tests
+//! sends nothing else: a class is polled only on a bus event (`UsbDevice::poll`), so a status the
+//! transport does not send by itself never comes and Linux resets the device after its 30 s command
+//! time.
 use crate::clock;
 use crate::drive_flash::{self, SECTOR_SIZE, SpiFlash};
 use crate::gpio::{self, PortA};
@@ -36,7 +38,8 @@ struct Pc {
     flash: SpiFlash,
     port: PortA,
     tag: u32,
-    /// The bootloader's rescue drive (boot/src/rescue.rs `run`): no TABLE.BIN guard, only `attached` / `unplugged` / `abort`.
+    /// The bootloader's rescue drive (boot/src/rescue.rs `run`): no TABLE.BIN guard, only
+    /// `attached` / `unplugged` / `abort`.
     rescue: bool,
     /// The scope flushes every pass (a low-battery power-off that does not cut the power).
     flushing: bool,
@@ -48,8 +51,9 @@ impl Pc {
         Pc::build(false)
     }
 
-    /// The rescue drive of the bootloader: the same Disk, driven by the calls `rescue::run` makes (the boot crate's host
-    /// build has no drivers, `#[cfg(target_os = "none")]`; the feature `table-guard` is not set there, these calls do not need it).
+    /// The rescue drive of the bootloader: the same Disk, driven by the calls `rescue::run` makes
+    /// (the boot crate's host build has no drivers, `#[cfg(target_os = "none")]`; the feature
+    /// `table-guard` is not set there, these calls do not need it).
     fn rescue() -> Pc {
         Pc::build(true)
     }
@@ -120,7 +124,8 @@ impl Pc {
         self.pass();
     }
 
-    /// The bus stops for some passes; meanwhile the drive is free for the scope's own files and the auto power-off.
+    /// The bus stops for some passes; meanwhile the drive is free for the scope's own files and the
+    /// auto power-off.
     fn suspend(&mut self) {
         self.fw.suspend();
         for _ in 0..3 {
@@ -177,7 +182,8 @@ impl Pc {
         }
     }
 
-    /// `FileState::flush_now` at the start: `Drive::abort`, then its first lend of the block, which clobbers it.
+    /// `FileState::flush_now` at the start: `Drive::abort`, then its first lend of the block, which
+    /// clobbers it.
     fn flush(&mut self) {
         self.disk.flush_abort();
         let lent = self.disk.lend(|block| block.fill(0xEE));
@@ -233,7 +239,8 @@ impl Pc {
         Some((csw[12], u32::from_le_bytes(csw[8..12].try_into().unwrap())))
     }
 
-    /// The command block of a WRITE(10) (`read` false) or a READ(10) of `length` bytes = whole blocks.
+    /// The command block of a WRITE(10) (`read` false) or a READ(10) of `length` bytes = whole
+    /// blocks.
     fn transfer(&mut self, read: bool, lba: u32, length: usize) -> bool {
         let [a, b, c, d] = lba.to_be_bytes();
         let [high, low] = ((length / SECTOR_SIZE) as u16).to_be_bytes();
@@ -272,7 +279,8 @@ impl Pc {
         data
     }
 
-    /// The write ends with a failed status, `residue` bytes not written and `sense`; the next commands work.
+    /// The write ends with a failed status, `residue` bytes not written and `sense`; the next
+    /// commands work.
     fn refused(&mut self, lba: u32, data: &[u8], residue: usize, sense: (u8, u8)) {
         let what = format!("write of {} blocks at {lba}", data.len() / SECTOR_SIZE);
         assert_eq!(self.write(lba, data), Some((FAILED, residue as u32)), "{what}");
@@ -362,7 +370,8 @@ fn numbered(count: usize) -> Vec<u8> {
         .collect()
 }
 
-/// The flash holds the first `written` bytes of `data` at block `lba`; every other byte is as in `before`.
+/// The flash holds the first `written` bytes of `data` at block `lba`; every other byte is as in
+/// `before`.
 fn assert_only_written(before: &[u8], lba: u32, data: &[u8], written: usize, what: &str) {
     let mut expected = before.to_vec();
     expected[lba as usize * SECTOR_SIZE..][..written].copy_from_slice(&data[..written]);
@@ -376,7 +385,8 @@ fn assert_only_written(before: &[u8], lba: u32, data: &[u8], written: usize, wha
     assert!(wrong.is_empty(), "{what}: wrong blocks {wrong:?}");
 }
 
-/// The suspend tests move `BLOCKS` blocks = `ALL` packets; `STOPS` = packets sent or received before the suspend.
+/// The suspend tests move `BLOCKS` blocks = `ALL` packets; `STOPS` = packets sent or received
+/// before the suspend.
 const BLOCKS: usize = 8;
 const ALL: usize = BLOCKS * PACKETS_PER_BLOCK;
 const STOPS: [usize; 9] = [
@@ -461,8 +471,9 @@ fn a_bus_reset_after_a_suspend_in_a_write_leaves_no_block_out_of_place() {
     }
 }
 
-/// A PC that forgets the command and starts it again without the reset the transport asks for: the new command block and
-/// data are taken as the rest of the old data and dropped; the old tag in the status makes the PC reset the bus.
+/// A PC that forgets the command and starts it again without the reset the transport asks for: the
+/// new command block and data are taken as the rest of the old data and dropped; the old tag in the
+/// status makes the PC reset the bus.
 #[test]
 fn a_write_started_again_after_a_suspend_without_a_reset_writes_nothing() {
     let mut pc = Pc::new();
@@ -534,8 +545,9 @@ fn a_suspend_between_two_commands_changes_nothing() {
     }
 }
 
-/// The rescue drive (bootloader), a suspend at each stop of a WRITE: the blocks sent before are in place, nothing else
-/// changed, one FAILED status with ABORTED COMMAND; the same write sent again is right and counts as the host's write.
+/// The rescue drive (bootloader), a suspend at each stop of a WRITE: the blocks sent before are in
+/// place, nothing else changed, one FAILED status with ABORTED COMMAND; the same write sent again
+/// is right and counts as the host's write.
 #[test]
 fn rescue_a_suspend_in_a_write_fails_it_with_no_block_out_of_place() {
     for (stop, reset) in STOPS.into_iter().flat_map(|stop| [(stop, false), (stop, true)]) {
@@ -547,7 +559,8 @@ fn rescue_a_suspend_in_a_write_fails_it_with_no_block_out_of_place() {
         pc.suspend();
         if reset {
             pc.bus_reset();
-            // The transport dropped the command with the reset: the PC starts a command again, no status of the old one.
+            // The transport dropped the command with the reset: the PC starts a command again, no
+            // status of the old one.
             assert_only_written(
                 &before,
                 1000,
@@ -575,7 +588,8 @@ fn rescue_a_suspend_in_a_write_fails_it_with_no_block_out_of_place() {
     }
 }
 
-/// The rescue drive: a suspend after the last data keeps the passed status, a suspend between commands changes nothing.
+/// The rescue drive: a suspend after the last data keeps the passed status, a suspend between
+/// commands changes nothing.
 #[test]
 fn rescue_a_suspend_after_the_data_or_between_commands_changes_nothing() {
     let mut pc = Pc::rescue();
@@ -605,7 +619,8 @@ fn rescue_prevent_allow_medium_removal_passes() {
     assert!(drive_flash::host::image() == before && !pc.disk.take_host_write());
 }
 
-/// The rescue drive: the normal copy (no suspend) is written in place and seen by `take_host_write`.
+/// The rescue drive: the normal copy (no suspend) is written in place and seen by
+/// `take_host_write`.
 #[test]
 fn rescue_a_normal_copy_is_written_in_place() {
     let mut pc = Pc::rescue();
@@ -616,7 +631,8 @@ fn rescue_a_normal_copy_is_written_in_place() {
     assert!(pc.disk.take_host_write() && !pc.disk.take_host_write());
 }
 
-/// The flush in a running WRITE with the unit still powered: the blocks before it are in place, the command ends FAILED once.
+/// The flush in a running WRITE with the unit still powered: the blocks before it are in place, the
+/// command ends FAILED once.
 #[test]
 fn a_flush_in_a_write_fails_it_with_no_block_out_of_place() {
     for stop in STOPS {
@@ -655,7 +671,8 @@ fn a_flush_before_the_first_data_of_a_write_leaves_it_alone() {
     assert_only_written(&before, 1000, &data, data.len(), "flush before the data");
 }
 
-/// The flush every pass (low battery that does not cut the power): no hang, no shifted block, and an idle flush fails nothing.
+/// The flush every pass (low battery that does not cut the power): no hang, no shifted block, and
+/// an idle flush fails nothing.
 #[test]
 fn a_flush_every_pass_in_a_write_fails_it_once_and_the_next_command_runs() {
     for stop in STOPS {

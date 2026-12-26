@@ -72,7 +72,8 @@ impl SpanPort {
         }
     }
 
-    /// The port at power-up behind the recording register file (the bus the upload under test gets).
+    /// The port at power-up behind the recording register file (the bus the upload under test
+    /// gets).
     pub fn bus() -> RegFile<SpanPort> {
         RegFile::with(SpanPort::new())
     }
@@ -160,8 +161,8 @@ impl Behaviour for SpanPort {
         }
     }
 
-    /// STATUS: [6] SPAN_PENDING while a swap is pending, the other bits 0; every other read row is left to the model
-    /// (0).
+    /// STATUS: [6] SPAN_PENDING while a swap is pending, the other bits 0; every other read row is
+    /// left to the model (0).
     fn read(&mut self, reg: u8, _: &Written) -> Option<u16> {
         (reg == regs::addr::STATUS)
             .then(|| if self.pending() { regs::status::SPAN_PENDING } else { 0 })

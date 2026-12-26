@@ -1,4 +1,5 @@
-//! Tests of fpgamap::glass::frame_dump over the ui screens (the dump of the band renderer, host collector vs `Image::render`).
+//! Tests of fpgamap::glass::frame_dump over the ui screens (the dump of the band renderer, host
+//! collector vs `Image::render`).
 
 extern crate std;
 use crate::BandFrame;
@@ -102,8 +103,8 @@ fn lane2_pattern() -> [Span; SPAN_COLS] {
     l
 }
 
-/// A dump of 18 S lines is whole and the collector holds lane 2; a dump without the `S 3` lines (12 S lines) or with a part
-/// of them is refused; the `S 3` payload is in the sum.
+/// A dump of 18 S lines is whole and the collector holds lane 2; a dump without the `S 3` lines (12
+/// S lines) or with a part of them is refused; the `S 3` payload is in the sum.
 #[test]
 fn three_lane_dump_collects_lane_2() {
     let (spans, l2) = (pattern(), lane2_pattern());
@@ -113,7 +114,8 @@ fn three_lane_dump_collects_lane_2() {
     assert_eq!((c.spans, c.lane2), (spans, l2));
     assert_eq!(text.windows(4).filter(|w| *w == b"\nS 3").count(), SPAN_LINES, "six S 3 lines");
 
-    // no S 3 line, the end line's sum that of the 12 lines sent: refused for the missing lines, not for the sum
+    // no S 3 line, the end line's sum that of the 12 lines sent: refused for the missing lines, not
+    // for the sum
     let (mut two, mut sum) = (Vec::new(), 0u32);
     for l in text
         .split_inclusive(|&b| b == b'\n')
@@ -148,8 +150,8 @@ fn three_lane_dump_collects_lane_2() {
     assert!(matches!(collect(&flipped).verdict(), Err(Error::Sum { .. })));
 }
 
-/// Lane 2 renders under CH1 / CH2, over REF, in palette register 10 (compose stage 4), only where the
-/// overlay is the key.
+/// Lane 2 renders under CH1 / CH2, over REF, in palette register 10 (compose stage 4), only where
+/// the overlay is the key.
 #[test]
 fn lane_2_draws_in_palette_10_under_the_channels() {
     use fpgamap::glass::compose::{Layers, NO_REFS};
@@ -169,7 +171,8 @@ fn lane_2_draws_in_palette_10_under_the_channels() {
     assert_eq!(l.under(px11, row(12)), crate::DEFAULT_PALETTE[10]);
 }
 
-/// Every test screen, dumped row by row from the band renderer, decodes to the codes of `Image::render`.
+/// Every test screen, dumped row by row from the band renderer, decodes to the codes of
+/// `Image::render`.
 #[test]
 #[expect(
     clippy::assertions_on_constants,
@@ -217,7 +220,8 @@ fn rows_decode_to_the_rendered_codes() {
     }
 }
 
-/// Span lines round trip, EMPTY spans and the i8 extremes included; malformed lines leave the spans untouched.
+/// Span lines round trip, EMPTY spans and the i8 extremes included; malformed lines leave the spans
+/// untouched.
 #[test]
 fn span_lines_round_trip() {
     let s = pattern();
@@ -264,8 +268,8 @@ fn span_lines_round_trip() {
     assert_eq!(got2, l2);
 }
 
-/// The end line round trips; one flipped nibble of an F row or one changed S byte changes the sum (the
-/// collector reports Sum), a missing row is a Rows error, an abort line an Abort.
+/// The end line round trips; one flipped nibble of an F row or one changed S byte changes the sum
+/// (the collector reports Sum), a missing row is a Rows error, an abort line an Abort.
 #[test]
 fn end_line_and_sum() {
     let mut e = [0u8; END_MAX];
@@ -320,9 +324,9 @@ fn end_line_and_sum() {
     assert_eq!(collect(&text[..start]).verdict(), Err(Error::NoEnd));
 }
 
-/// Fixture: the dump of screen 0 (all key) with the trace pattern, as the fw would send it; mcu/host
-/// `uirender --frame` renders it and the unit-shot stub run replays it. FRAME_FIXTURE_WRITE=1
-/// rewrites the file.
+/// Fixture: the dump of screen 0 (all key) with the trace pattern, as the fw would send it;
+/// mcu/host `uirender --frame` renders it and the unit-shot stub run replays it.
+/// FRAME_FIXTURE_WRITE=1 rewrites the file.
 #[recorded::recorded("testdata/frame_screen0.txt")]
 #[test]
 fn screen0_fixture() {
@@ -356,9 +360,9 @@ fn screen0_fixture() {
 }
 
 /// Frame-spans (the 15:41 FRAME? failure as a regression test, spans review(d)), form: frame A
-/// uploaded to the span port and shown, the next run starts (own spans cleared), finishes and is uploaded (its
-/// swap pending), a third run starts. The dump made from the shown buffer decodes to the last uploaded frame B (what
-/// the glass shows next), not to the cleared own spans (EMPTY).
+/// uploaded to the span port and shown, the next run starts (own spans cleared), finishes and is
+/// uploaded (its swap pending), a third run starts. The dump made from the shown buffer decodes to
+/// the last uploaded frame B (what the glass shows next), not to the cleared own spans (EMPTY).
 #[test]
 fn dump_of_the_shown_buffer_after_a_run_start_shows_the_last_uploaded_frame() {
     use fpgamap::span_port::SpanPort;
@@ -388,8 +392,8 @@ fn dump_of_the_shown_buffer_after_a_run_start_shows_the_last_uploaded_frame() {
     assert_ne!(c.spans, *up.cur(), "not the cleared own spans");
 }
 
-/// Unitfix opaque overlay over the whole plot with non-EMPTY spans renders no trace pixel (S lines show only
-/// under key pixels; DMM/GEN screens cover the plot).
+/// Unitfix opaque overlay over the whole plot with non-EMPTY spans renders no trace pixel (S lines
+/// show only under key pixels; DMM/GEN screens cover the plot).
 #[test]
 fn opaque_plot_hides_the_spans() {
     use fpgamap::glass::code_rgb565;

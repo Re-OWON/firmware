@@ -1,5 +1,5 @@
-//! Key events from the debounced held key (fw keypad, polled every main-loop pass). The keypad reports one
-//! held pattern; this turns it into presses:
+//! Key events from the debounced held key (fw keypad, polled every main-loop pass). The keypad
+//! reports one held pattern; this turns it into presses:
 //!   idle -> key            press (repeat 0)
 //!   single key -> chord    press of the chord (Up+Down = Key::UpDown,
 //!                          Left+Right = Key::LeftRight; manual p12/p13)
@@ -19,8 +19,9 @@ pub const REPEAT_DELAY_MS: u32 = 500;
 /// Repeat period after the first repeat.
 pub const REPEAT_PERIOD_MS: u32 = 100;
 
-/// Held-arrow step multiplier by the repeat number (x1, x5 from repeat 6, x25 from repeat 16); defined in fpgamap (channel position and trigger
-/// level use it there), shared here with the cursor lines.
+/// Held-arrow step multiplier by the repeat number (x1, x5 from repeat 6, x25 from repeat 16);
+/// defined in fpgamap (channel position and trigger level use it there), shared here with the
+/// cursor lines.
 pub use scope_core::focus::step_mult;
 
 /// What the keypad holds at a poll.
@@ -103,7 +104,8 @@ impl Repeater {
                     return None;
                 }
                 let repeat = repeat.saturating_add(1);
-                // a pass a whole period late (a stall) owes no missed repeats: the pace restarts here
+                // a pass a whole period late (a stall) owes no missed repeats: the pace restarts
+                // here
                 let late = now_ms.wrapping_sub(next_ms) >= REPEAT_PERIOD_MS;
                 let from = if late { now_ms } else { next_ms };
                 self.state =
@@ -125,9 +127,9 @@ impl Repeater {
 /// Longest console hold (`KEY <name> HOLD <ms>`).
 pub const CONSOLE_HOLD_MAX_MS: u32 = 10_000;
 
-/// A key held by the console (`KEY <name> HOLD <ms>`): while active it replaces the scanned keypad value as the
-/// `Held` input of the per-pass `Repeater::update` (same path as a physically held key); after `until_ms` it gives
-/// one `Idle` pass (the release), then hands back to the scan.
+/// A key held by the console (`KEY <name> HOLD <ms>`): while active it replaces the scanned keypad
+/// value as the `Held` input of the per-pass `Repeater::update` (same path as a physically held
+/// key); after `until_ms` it gives one `Idle` pass (the release), then hands back to the scan.
 #[derive(Debug)]
 pub struct ConsoleHold {
     /// Index into `Key::ALL` + 1; 0 = not active.
@@ -252,7 +254,8 @@ mod tests {
         assert!(r.update(Held::Key(Key::Up), 902).is_some());
         assert_eq!(r.update(Held::Unknown, 903), None);
         assert_eq!(r.update(Held::Key(Key::Up), 2000), None, "no press after an unknown pattern");
-        // Chord -> chord (Left+Right -> Up+Down cannot happen without passing a pattern; blocked anyway).
+        // Chord -> chord (Left+Right -> Up+Down cannot happen without passing a pattern; blocked
+        // anyway).
         assert_eq!(r.update(Held::Key(Key::LeftRight), 2001), None);
     }
 
@@ -284,7 +287,8 @@ mod tests {
         );
     }
 
-    /// Drive a Repeater like the fw main loop (polls every 3 ms, scan idle) with a console hold; returns the events.
+    /// Drive a Repeater like the fw main loop (polls every 3 ms, scan idle) with a console hold;
+    /// returns the events.
     fn hold_events(key: Key, ms: u32, until: u32) -> Vec<(u32, Press)> {
         let (mut r, mut h) = (Repeater::new(), ConsoleHold::new());
         assert!(h.start(key, ms, 0));

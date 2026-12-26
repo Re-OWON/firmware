@@ -1,6 +1,7 @@
 //! The digit engine of every SI-prefix number text: ui `text::si` (screen
-//! labels, hot) and app `scpi_tree::numfmt::eng_sig` (SCPI replies, cold) print what `si_split` computes. Non-generic
-//! and no `core::fmt`: it only does the integer maths; each crate keeps its own writer, prefix table and zero text.
+//! labels, hot) and app `scpi_tree::numfmt::eng_sig` (SCPI replies, cold) print what `si_split`
+//! computes. Non-generic and no `core::fmt`: it only does the integer maths; each crate keeps its
+//! own writer, prefix table and zero text.
 
 /// How `si_split` cuts a number.
 #[derive(Clone, Copy)]
@@ -9,9 +10,9 @@ pub struct Cut {
     pub digits: u8,
     /// Round half up at the last digit; false = truncate.
     pub round: bool,
-    /// None: integer digits past `digits` (only at the top group) print as zeros ("1970 s"). Some(k): the
-    /// integer part always prints in full and the decimals are `digits` - min(integer digits, k) ("1234.5MHz"
-    /// for k = 3, digits 4; "87965s" for k = 4).
+    /// None: integer digits past `digits` (only at the top group) print as zeros ("1970 s").
+    /// Some(k): the integer part always prints in full and the decimals are `digits` - min(integer
+    /// digits, k) ("1234.5MHz" for k = 3, digits 4; "87965s" for k = 4).
     pub full_int: Option<u8>,
     /// Lowest and highest SI group (decimal exponent / 3) the text may use: -5 = f .. 3 = G.
     pub lo: i8,
@@ -20,7 +21,8 @@ pub struct Cut {
     pub raise: bool,
 }
 
-/// A number ready to print: `-`? `q` with `decimals` of its digits after the point, then the prefix of `group`.
+/// A number ready to print: `-`? `q` with `decimals` of its digits after the point, then the prefix
+/// of `group`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Si {
     pub neg: bool,
@@ -29,19 +31,22 @@ pub struct Si {
     pub group: i32,
 }
 
-/// `v` x 10^`base_exp` cut to `c.digits` significant digits in SI group form: group = the leading digit's exponent / 3
-/// (floored) kept in `c.lo..=c.hi`; 1 to 3 integer digits inside the range (at least 1 below it: "0.005us"). 0 prints in
-/// group `c.lo` with `digits - 1` decimals ("0.00pV"); a caller with another zero text checks for 0 first.
+/// `v` x 10^`base_exp` cut to `c.digits` significant digits in SI group form: group = the leading
+/// digit's exponent / 3 (floored) kept in `c.lo..=c.hi`; 1 to 3 integer digits inside the range (at
+/// least 1 below it: "0.005us"). 0 prints in group `c.lo` with `digits - 1` decimals ("0.00pV"); a
+/// caller with another zero text checks for 0 first.
 pub fn si_split(v: i64, base_exp: i32, c: Cut) -> Si {
     let a = v.unsigned_abs();
     let lead = if a == 0 { 3 * i32::from(c.lo) } else { base_exp + a.ilog10() as i32 };
     let s = cut_at(a, base_exp, lead, c);
-    // half-up rounding can carry into one more digit (999.6m -> 1000m): cut again one exponent up (1.00)
+    // half-up rounding can carry into one more digit (999.6m -> 1000m): cut again one exponent up
+    // (1.00)
     let s = if s.1 { cut_at(a, base_exp, lead + 1, c) } else { s };
     Si { neg: v < 0, q: s.0.q, decimals: s.0.decimals, group: s.0.group }
 }
 
-/// One cut with the leading digit at exponent `lead`; the flag = rounding carried into one more digit.
+/// One cut with the leading digit at exponent `lead`; the flag = rounding carried into one more
+/// digit.
 fn cut_at(a: u64, base_exp: i32, lead: i32, c: Cut) -> (Si, bool) {
     let group = (lead + i32::from(c.raise)).div_euclid(3).clamp(i32::from(c.lo), i32::from(c.hi));
     let int_digits = (lead - 3 * group + 1).max(1) as u32;

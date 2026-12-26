@@ -1,4 +1,5 @@
-//! Console domain handler: screen: test screens, screenshots, read-back compares, band dumps, bus write test, note / focus / REF queries (cold: mcu/README.md, flash placement).
+//! Console domain handler: screen: test screens, screenshots, read-back compares, band dumps, bus
+//! write test, note / focus / REF queries (cold: mcu/README.md, flash placement).
 use crate::pass::screen::{
     BandHw, FrameState, Glass, draw_screen, finish_sweep, held_refresh, screen_view,
     shot_hold_scope, sweep_finish, task_percent,
@@ -32,7 +33,8 @@ pub(super) fn console_screen(
     power: &PowerState,
 ) {
     let Work { acq, ui, usb, files, pending } = &mut *w;
-    // Refused on a foreign image and while another reader owns the read-out; the claim lasts until this handler returns.
+    // Refused on a foreign image and while another reader owns the read-out; the claim lasts until
+    // this handler returns.
     let admitted =
         ReadBack::of(&cmd).map_or(Ok(None), |r| r.admit(&ui.image, acq.acquire.readout()));
     let _readback = match admitted {
@@ -52,8 +54,8 @@ pub(super) fn console_screen(
             shot_compare(out, pace_us, hw, w, power);
         }
         // The screen as console lines (fpgamap::glass::frame_dump), no read-back, no
-        // flash write, no FPGA register beyond the band sweep finished first; one handler invocation.
-        // Screenshot(target usb|flash): the FPGA read-back of the glass -> the console
+        // flash write, no FPGA register beyond the band sweep finished first; one handler
+        // invocation. Screenshot(target usb|flash): the FPGA read-back of the glass -> the console
         // (one handler pass, no flash write) | the BMP file (the Save > File > Image path). One arm
         // with FRAME? (same inputs; the main loop's fast-flash code stays small).
         a @ (ScreenCmd::Frame | ScreenCmd::Screenshot(_)) => {
@@ -140,7 +142,8 @@ fn shot_compare(out: &mut Line, pace_us: u32, hw: &mut Hw, w: &mut Work<'_>, pow
     out.say(console::reply::screen::shot(&r));
 }
 
-/// The running band sweep ends (the screen view + draw closure live only in this frame; XW keeps its test result in its own).
+/// The running band sweep ends (the screen view + draw closure live only in this frame; XW keeps
+/// its test result in its own).
 #[inline(never)]
 pub(super) fn finish_running_sweep(
     hw: &mut Hw,
@@ -167,8 +170,8 @@ pub(super) fn finish_running_sweep(
 pub(crate) const FRAME_STALL_MS: u32 = 500;
 pub(crate) const FRAME_STALL_TOTAL_MS: u32 = 3000;
 
-/// CDC writer of one FRAME? / SCREENSHOT dump: a write gives up when the host took nothing for FRAME_STALL_MS or
-/// the dump's waits sum to FRAME_STALL_TOTAL_MS.
+/// CDC writer of one FRAME? / SCREENSHOT dump: a write gives up when the host took nothing for
+/// FRAME_STALL_MS or the dump's waits sum to FRAME_STALL_TOTAL_MS.
 pub(crate) struct FramePump<'a> {
     usb: HeldUsb<'a>,
     stalled: u32,
@@ -275,7 +278,8 @@ pub(crate) struct HeldUsb<'a> {
     pub(crate) time: Time<'a>,
 }
 
-/// `HeldUsb` of one command, cut from `UsbState` and `Hw` (`$usb.cdc_tx`, `$hw.fpga`, `$hw.dma` stay free).
+/// `HeldUsb` of one command, cut from `UsbState` and `Hw` (`$usb.cdc_tx`, `$hw.fpga`, `$hw.dma`
+/// stay free).
 macro_rules! held_usb {
     ($usb:expr, $hw:expr) => {
         $crate::console_cmd::screen::HeldUsb {
@@ -332,9 +336,10 @@ fn drain_queued(pump: &mut FramePump<'_>, cdc_tx: &mut crate::cdc_tx::TxQueue) -
     ok
 }
 
-/// Console FRAME?: finish a running / requested band sweep (as SHOT?), dump the screen drawn from this pass's
-/// state (frame_dump into the overlay band, UiState::frame), request a redraw; the reply = None or the abort line. Out of main's
-/// code: the arm with its closures inline was ~0.6 KB of the fast-flash main loop.
+/// Console FRAME?: finish a running / requested band sweep (as SHOT?), dump the screen drawn from
+/// this pass's state (frame_dump into the overlay band, UiState::frame), request a redraw; the
+/// reply = None or the abort line. Out of main's code: the arm with its closures inline was ~0.6 KB
+/// of the fast-flash main loop.
 #[inline(never)]
 pub(crate) fn frame_command(
     out: &mut Line,
@@ -410,12 +415,13 @@ pub(crate) fn screenshot(
     }
 }
 
-/// Screenshot(target usb) (console SCREENSHOT): finish a running / requested band sweep (the screen frozen:
-/// nothing else of the main loop runs until the end), the queued console replies first, then the FPGA read-back of
-/// the glass straight to the CDC port (fpgamap::glass::shot_stream::capture: window by window, no frame buffer, 0x65 = 0 on every
-/// exit, stalls as FRAME?: FRAME_STALL_MS / FRAME_STALL_TOTAL_MS); no flash write. A running recorder is stopped
-/// for the read-back (acquire::shot_hold, as the flash target) and resumed on every exit (one acquire::shot_release).
-/// Reply = None or the abort line.
+/// Screenshot(target usb) (console SCREENSHOT): finish a running / requested band sweep (the screen
+/// frozen: nothing else of the main loop runs until the end), the queued console replies first,
+/// then the FPGA read-back of the glass straight to the CDC port
+/// (fpgamap::glass::shot_stream::capture: window by window, no frame buffer, 0x65 = 0 on every
+/// exit, stalls as FRAME?: FRAME_STALL_MS / FRAME_STALL_TOTAL_MS); no flash write. A running
+/// recorder is stopped for the read-back (acquire::shot_hold, as the flash target) and resumed on
+/// every exit (one acquire::shot_release). Reply = None or the abort line.
 #[inline(never)]
 pub(crate) fn screenshot_usb(
     out: &mut Line,
@@ -431,8 +437,8 @@ pub(crate) fn screenshot_usb(
     let Glass { fpga, ac, .. } = glass;
     // one record over the whole read-back (a running XY / Y-T trace: no mosaic)
     shot_hold_scope(ac, fpga, s.view.mode, s.view.setup());
-    // Every capture end (queued replies not drained = host, ready, stale, success) leaves this block: no return
-    // inside, so the one shot_release below always runs.
+    // Every capture end (queued replies not drained = host, ready, stale, success) leaves this
+    // block: no return inside, so the one shot_release below always runs.
     let r = {
         let mut pump = FramePump::new(usb);
         if drain_queued(&mut pump, cdc_tx) {
@@ -456,8 +462,9 @@ pub(crate) fn cut_reply(out: &mut Line, cut: CutDump) {
     out.say(reply::abort_tail(&b[..n]));
 }
 
-/// Console `NOTE?`: `NOTE <tag or -> <text or ->` of the note the page now up draws (read-only; `notes::shown_note`: the
-/// shared note line, or the DMM session / GEN output note of that page; a page note has no tag, so `-`).
+/// Console `NOTE?`: `NOTE <tag or -> <text or ->` of the note the page now up draws (read-only;
+/// `notes::shown_note`: the shared note line, or the DMM session / GEN output note of that page; a
+/// page note has no tag, so `-`).
 #[inline(never)]
 pub(crate) fn note_query(out: &mut Line, note: Option<crate::pass::notes::ShownNote<'_>>) {
     match note {

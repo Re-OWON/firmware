@@ -26,8 +26,8 @@ use usbmsc::subclass::scsi::Scsi;
 /// The never-called closure destructures `$ty` without `..`, placed fields too: a field left out
 /// does not compile.
 /// A `#[cfg(..)]` of a field stands before it here too.
-/// SAFETY (caller): the slot is the unique `&mut` that `take_owners()` hands out once, so it is installed once, and
-/// nothing reads it before this write.
+/// SAFETY (caller): the slot is the unique `&mut` that `take_owners()` hands out once, so it is
+/// installed once, and nothing reads it before this write.
 macro_rules! install {
     ($slot:expr, $ty:ident { placed: [$($placed:ident: $constructor:expr),*], $($(#[$cfg:meta])* $field:ident: $value:expr),* $(,)? }) => {{
         let owner: *mut $ty = $slot.as_mut_ptr();
@@ -53,11 +53,13 @@ unsafe fn place<T>(
     dst: *mut T,
     constructor: impl for<'a> FnOnce(&'a mut MaybeUninit<T>) -> &'a mut T,
 ) {
-    // SAFETY: the caller's condition; `MaybeUninit<T>` has the layout of `T` and needs no initialised value.
+    // SAFETY: the caller's condition; `MaybeUninit<T>` has the layout of `T` and needs no
+    // initialised value.
     constructor(unsafe { &mut *dst.cast::<MaybeUninit<T>>() });
 }
 
-/// File owner: settings saver, reference waveform file, image and CSV saves (opened by `main` afterwards).
+/// File owner: settings saver, reference waveform file, image and CSV saves (opened by `main`
+/// afterwards).
 #[inline(never)]
 pub(crate) fn init_files(slot: &'static mut MaybeUninit<FileState>) -> &'static mut FileState {
     // SAFETY: see install!
@@ -78,13 +80,15 @@ pub(crate) fn init_files(slot: &'static mut MaybeUninit<FileState>) -> &'static 
     }
 }
 
-/// The USBTMC state, written in place into its .bss static (its own frame: no 1.6 KB temp in `init_usb`'s).
+/// The USBTMC state, written in place into its .bss static (its own frame: no 1.6 KB temp in
+/// `init_usb`'s).
 #[inline(never)]
 fn init_tmc_state(slot: &'static mut MaybeUninit<tmc::State>) -> &'static mut tmc::State {
     slot.write(tmc::State::new())
 }
 
-/// The held-record decode job, written in place into its slot of the owners (its own frame: `DecodeJob` is up to 920 B).
+/// The held-record decode job, written in place into its slot of the owners (its own frame:
+/// `DecodeJob` is up to 920 B).
 #[inline(never)]
 pub(crate) fn init_decode(
     slot: &'static mut MaybeUninit<scope_core::decode::job::DecodeJob>,
@@ -98,7 +102,8 @@ pub(crate) fn init_console(slot: &'static mut MaybeUninit<Console>) -> &'static 
     slot.write(Console::new())
 }
 
-/// USB owner: the bus allocator, then the classes in interface order, the device, the drive and SCPI.
+/// USB owner: the bus allocator, then the classes in interface order, the device, the drive and
+/// SCPI.
 #[inline(never)]
 pub(crate) fn init_usb(
     slot: &'static mut MaybeUninit<UsbState>,
@@ -113,9 +118,9 @@ pub(crate) fn init_usb(
         install!(
             slot,
             UsbState {
-                // USBTMC first = interface 0: Linux usbtmc sends GET_CAPABILITIES / INITIATE_CLEAR / CHECK_CLEAR_STATUS
-                // with wIndex 0 whatever the interface number (Linux usbtmc.c). Allocation order = interface and endpoint
-                // numbers.
+                // USBTMC first = interface 0: Linux usbtmc sends GET_CAPABILITIES / INITIATE_CLEAR
+                // / CHECK_CLEAR_STATUS with wIndex 0 whatever the interface number (Linux
+                // usbtmc.c). Allocation order = interface and endpoint numbers.
                 usbtmc: tmc::TmcClass::new(usb_bus, tmc_state),
                 serial: SerialPort::new_with_store(usb_bus, [0; CDC_STORE], [0; CDC_STORE]),
                 scsi: Scsi::new(usb_bus, 64, 0, transport_buffer as &'static mut [u8]).unwrap(),
@@ -131,10 +136,10 @@ pub(crate) fn init_usb(
                 scpi: scpi::ScpiSession::new(instrument::engine()),
                 instrument: instrument::new(),
                 buffer: [0u8; 64],
-                // CDC bytes not fed yet (the console's own suspended SCPI line stops the feed; the rest waits in
-                // `buffer`). A USBTMC message suspended on a screen read does not stop it: console KEY lines land as key
-                // presses do; a console SCPI line then
-                // is refused (one SCPI client).
+                // CDC bytes not fed yet (the console's own suspended SCPI line stops the feed; the
+                // rest waits in `buffer`). A USBTMC message suspended on a screen read does not
+                // stop it: console KEY lines land as key presses do; a console SCPI line then is
+                // refused (one SCPI client).
                 cdc_pos: 0,
                 cdc_len: 0,
                 // the suspended message is the CDC console's (resumed in the pass)
@@ -183,10 +188,12 @@ pub(crate) fn init_ui(
                 act: None,
                 cursors: ui::cursor::Cursors::default(),
                 frame: frame,
-                // timers: backlight time, auto shutdown (due = power-off at the next pass top, the key path).
+                // timers: backlight time, auto shutdown (due = power-off at the next pass top, the
+                // key path).
                 timers: app::timers::Timers::new(0),
-                // held state of the sweep being drawn, read once at its start (draw_screen does no bus read),
-                // so all bands of one sweep and the SHOT? compare re-render agree with what was uploaded.
+                // held state of the sweep being drawn, read once at its start (draw_screen does no
+                // bus read), so all bands of one sweep and the SHOT? compare re-render agree with
+                // what was uploaded.
                 held_drawn: false,
                 pass_sw_us: 0,
                 // the progress bar of Self-cal / file saves (hidden by the first pass).
@@ -230,14 +237,16 @@ fn new_app<'a>(
     app
 }
 
-/// Applies the menu choices to the App's setup (menu_apply); the choices record lives in this frame, not in `init_acq`'s.
+/// Applies the menu choices to the App's setup (menu_apply); the choices record lives in this
+/// frame, not in `init_acq`'s.
 #[inline(never)]
 fn apply_menu(acq: &mut AcqState) {
     acq.app.menu_apply(&acq.take_run, acq.acquire.engine.trig_means());
 }
 
-/// Acquisition owner: the user's choices and setup (loaded or default; the Setup's menu fields derived from the
-/// choices, App::new), the stored self-cal correction, generator trim and capture phase; no acquisition started yet.
+/// Acquisition owner: the user's choices and setup (loaded or default; the Setup's menu fields
+/// derived from the choices, App::new), the stored self-cal correction, generator trim and capture
+/// phase; no acquisition started yet.
 #[inline(never)]
 pub(crate) fn init_acq(
     slot: &'static mut MaybeUninit<AcqState>,
@@ -253,15 +262,17 @@ pub(crate) fn init_acq(
         let acq = install!(
             slot,
             AcqState {
-                // the user's setup (loaded or default); every acquisition start uses it, the saver records it.
+                // the user's setup (loaded or default); every acquisition start uses it, the saver
+                // records it.
                 placed: [app: |app| new_app(app, saver, ref_io)],
                 meas_at: 0,
                 meas_seq: None,
                 acquire: acquire::Acquire::new(clock, readout),
                 take_run: take_run::new(take_run_mem, readout, clock),
                 decode: decode,
-                // on by default: the loop's take of the newest record is the measurement path (interface v3 has no FPGA
-                // measure engine); console SHADOW LOOP 0 switches it off (no measurements then)
+                // on by default: the loop's take of the newest record is the measurement path
+                // (interface v3 has no FPGA measure engine); console SHADOW LOOP 0 switches it off
+                // (no measurements then)
                 take_loop: app::take_loop::LoopRunner::new(
                     scope_core::take_loop_args::TakeLoop::On(None),
                     0
@@ -282,12 +293,14 @@ pub(crate) fn init_acq(
         acq.acquire.load_gen_trim(saver.saved.gen_zero.unwrap_or(0)); // before the first gen write
         // the first start() checks the stored phase of its image instead of scanning
         acq.acquire.set_stored_phase(saver.saved.phase);
-        // the generator opens with the saved shape, frequency, levels and load (output off, modulation Off as before)
+        // the generator opens with the saved shape, frequency, levels and load (output off,
+        // modulation Off as before)
         if let Some(g) = &saver.saved.gen {
             acq.app.restore_gen(g, acq.acquire.gen_cal().as_ref());
         }
-        // the menu the user sees wins over a setup saved before the menu drove it (seen: Normal shown 'Auto'), and the
-        // horizontal position / trigger level are clamped to the choices' record (put_choices + clamp_ranges, as before)
+        // the menu the user sees wins over a setup saved before the menu drove it (seen: Normal
+        // shown 'Auto'), and the horizontal position / trigger level are clamped to the choices'
+        // record (put_choices + clamp_ranges, as before)
         apply_menu(acq);
         acq
     }
@@ -304,19 +317,22 @@ pub(crate) fn init_power(slot: &'static mut MaybeUninit<PowerState>) -> &'static
                 input: ui::main_screen::PowerInput::default(),
                 bar_misses: 0,
                 power_polled_ms: 0u32.wrapping_sub(POWER_POLL_MS), // first poll in the first pass
-                // 8.x-LOWBAT: cutoff decision, console-forced reading (unit row), power-off time after the note.
+                // 8.x-LOWBAT: cutoff decision, console-forced reading (unit row), power-off time
+                // after the note.
                 low_battery: app::low_battery::LowBattery::new(),
                 battery_force: None,
                 low_battery_off_at: None,
                 auto_off_due: false,
-                // recovery no power key / auto power-off between the first S1E of slot A and the matching S1CRC?
+                // recovery no power key / auto power-off between the first S1E of slot A and the
+                // matching S1CRC?
                 slot_a_window: app::flashwin::SlotAWindow::new(),
             }
         )
     }
 }
 
-/// Diagnostics owner, installed last: the first pass time counts from here; the boot's saves are not loop saves.
+/// Diagnostics owner, installed last: the first pass time counts from here; the boot's saves are
+/// not loop saves.
 #[inline(never)]
 pub(crate) fn init_diag(
     slot: &'static mut MaybeUninit<DiagState>,
@@ -328,8 +344,8 @@ pub(crate) fn init_diag(
         install!(
             slot,
             DiagState {
-                // pass times of this loop (LOOP?); a pass with save (settings or file), self-cal, SPI1 erase/write or FPGA
-                // reload = exempt
+                // pass times of this loop (LOOP?); a pass with save (settings or file), self-cal,
+                // SPI1 erase/write or FPGA reload = exempt
                 loop_stat: console::loop_stat::LoopStat::new(),
                 loop_prev: clock.now_cycles(),
                 // slowest-pass source: take_run.poll time per pass; slowest poll + its step tag;

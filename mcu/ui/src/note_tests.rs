@@ -1,5 +1,6 @@
 //! Host tests of the note line (ui/src/note.rs): per text, the state that produces it -> the note
-//! string and tone, and the rows drawn: only inside the note band, nothing of the trace area outside it changes.
+//! string and tone, and the rows drawn: only inside the note band, nothing of the trace area
+//! outside it changes.
 extern crate std;
 use crate::draw::KEY_AREA;
 use crate::gen_screen::{Field, GenUi};
@@ -511,8 +512,8 @@ fn file_usb_host_writing_retry() {
     check(&n, "USB host writing - retry", Tone::Error);
 }
 
-/// The Up+Down Trigger Center chord without a signal: a white hint "No signal" on the note line, tag "NoSig" (console NOTE?),
-/// drawn only inside the band.
+/// The Up+Down Trigger Center chord without a signal: a white hint "No signal" on the note line,
+/// tag "NoSig" (console NOTE?), drawn only inside the band.
 #[test]
 fn trigger_centre_chord_no_signal() {
     let mut n = Note::new();
@@ -557,8 +558,8 @@ fn file_results_without_a_design_text_are_not_routed() {
     }
 }
 
-/// The word of every result, as host scripts read it in the `SAVE` line. The menu item box shows it too
-/// (fw `log_step`), all but NotUsable, which is too wide for it and goes to the note line.
+/// The word of every result, as host scripts read it in the `SAVE` line. The menu item box shows it
+/// too (fw `log_step`), all but NotUsable, which is too wide for it and goes to the note line.
 #[test]
 fn file_result_words() {
     let words = [
@@ -821,8 +822,9 @@ fn note_shows_nothing_when_empty() {
     assert_eq!(base.as_bytes(), with.as_bytes());
 }
 
-/// The four notes of a start on factory settings: exact text, tone, console tag, kept until a key, inside the band in this
-/// look; with NOTE_PPM_DIR set the scope screen with each note goes to `settings_<tag>.ppm` for the review renders.
+/// The four notes of a start on factory settings: exact text, tone, console tag, kept until a key,
+/// inside the band in this look; with NOTE_PPM_DIR set the scope screen with each note goes to
+/// `settings_<tag>.ppm` for the review renders.
 #[test]
 fn settings_fallback_notes_text_tag_and_picture() {
     let want = [
@@ -866,7 +868,8 @@ fn text_width_of(text: &str) -> i32 {
     crate::draw::text_width(text)
 }
 
-/// One slot, the last call wins: the boot order Self-cal needed, settings note, calibration record note leaves the last one.
+/// One slot, the last call wins: the boot order Self-cal needed, settings note, calibration record
+/// note leaves the last one.
 #[test]
 fn boot_notes_last_call_is_on_the_screen() {
     let mut n = Note::new();

@@ -132,8 +132,9 @@ impl Keypad {
         }
     }
 
-    /// Order inside each phase: release/raise drivers before turning the opposite lines into outputs (no line pair is
-    /// driven low against a pull-up input of the same key for longer than the phase).
+    /// Order inside each phase: release/raise drivers before turning the opposite lines into
+    /// outputs (no line pair is driven low against a pull-up input of the same key for longer than
+    /// the phase).
     fn configure(&mut self, phase: Phase, gpioc: &PortC, gpioe: &PortE) {
         match phase {
             Phase::Direct => {
@@ -152,8 +153,8 @@ impl Keypad {
         self.phase = phase;
     }
 
-    /// Call every main-loop pass (`now` = cycle counter, `ms` = uptime ms); returns Some(code) on an accepted press
-    /// (idle -> known key).
+    /// Call every main-loop pass (`now` = cycle counter, `ms` = uptime ms); returns Some(code) on
+    /// an accepted press (idle -> known key).
     pub fn poll(&mut self, gpioc: &PortC, gpioe: &PortE, now: u32, ms: u32) -> Option<u8> {
         if now.wrapping_sub(self.phase_start) < PHASE_CYCLES {
             return None;

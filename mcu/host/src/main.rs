@@ -1,5 +1,7 @@
-//! `uirender`: host tool: PNG render of the no_std `ui` crate, console-dump decode (FRAME?/SCREENSHOT) and bar read (own workspace; build and test from `mcu/host`:
-//! `cargo build --release`, `cargo test`). The colour key (code 0) is drawn as a dark checker. Usage: the `OPTIONS` table.
+//! `uirender`: host tool: PNG render of the no_std `ui` crate, console-dump decode
+//! (FRAME?/SCREENSHOT) and bar read (own workspace; build and test from `mcu/host`:
+//! `cargo build --release`, `cargo test`). The colour key (code 0) is drawn as a dark checker.
+//! Usage: the `OPTIONS` table.
 mod bar_dumps;
 mod dmm_render;
 mod frame_shot;
@@ -38,10 +40,10 @@ pub(crate) fn leak(text: &str) -> &'static str {
     Box::leak(text.to_string().into_boxed_str())
 }
 
-/// One option: the flag, what it does in one line (`--help`), the operands the usage line shows (`<name>` operands are
-/// required, the rest optional), how many are required, and the run (operands after the flag ->
-/// exit code). The table `OPTIONS` is the only dispatch. A run returns its own exit code or the
-/// error text: only `main` prints it.
+/// One option: the flag, what it does in one line (`--help`), the operands the usage line shows
+/// (`<name>` operands are required, the rest optional), how many are required, and the run
+/// (operands after the flag -> exit code). The table `OPTIONS` is the only dispatch. A run returns
+/// its own exit code or the error text: only `main` prints it.
 struct Opt {
     flag: &'static str,
     help: &'static str,
@@ -73,15 +75,16 @@ const OPTIONS: [Opt; 15] = [
         "the product screens (scope, stopped, menu, About, measurements, GEN, DMM) as product_<name>.png",
         product_render
     ),
-    // uirender --hor-tag <out_dir>: the HOR cell's acquisition tag, low-pass off / on x unfocused / focused x Sa / Pk / HR x
-    // dual / single channel, as `<name>_1x.png` and `<name>_4x.png` (the 4x picture is the nearest-neighbour enlargement).
+    // uirender --hor-tag <out_dir>: the HOR cell's acquisition tag, low-pass off / on x unfocused /
+    // focused x Sa / Pk / HR x dual / single channel, as `<name>_1x.png` and `<name>_4x.png` (the
+    // 4x picture is the nearest-neighbour enlargement).
     dir_opt!(
         "--hor-tag",
         "the HOR cell's acquisition tag in every combination, <name>_1x.png and <name>_4x.png",
         hor_tag_render
     ),
-    // uirender --screens <out_dir>: the reference screens (`ui::screens::ALL`: key, palette, reserved ..),
-    // one `<name>.png` each.
+    // uirender --screens <out_dir>: the reference screens (`ui::screens::ALL`: key, palette,
+    // reserved ..), one `<name>.png` each.
     dir_opt!(
         "--screens",
         "the reference screens of ui::screens::ALL, <name>.png each",
@@ -127,13 +130,16 @@ const OPTIONS: [Opt; 15] = [
     // `GEN=SQU,1000,1000,0,HZ` = console `GEN SQU 1000 1000 0 HZ`, `GEN=OFF` = `GEN OFF`; every
     // form of the fw console GEN parser (console crate) is taken: `GEN=RAMP,1.5,1000,0,HZ,SYM=250`,
     // `GEN=PULS,10,1000,DUTY=100,RISE=40,FALL=40`.
-    // `GENUI=<GENUI? reply>` (one argument, the whole console reply line) = the page state the unit reads back
-    // (selected row, alternate fields, window, digit cursors, output note), taken where it stands (put it after the GEN=).
-    // `GENMOD=<GEN MOD? reply>` = the modulation settings the unit reads back (mode and the active mode's values, drawn in
-    // the Mod rows), as the raw record the fw sends (`GENMOD=%GENMOD 1 2710 3e8 0`) or its text (`GENMOD=GEN MOD SWEEP stop 10000 time 1000 LIN`);
-    // put it after the GEN= (the burst period is judged against the carrier).
-    // `NOTE=<NOTE? reply>` = the note line the unit shows (the GEN limit notes "Max 2.500 Vpp at 50 Ohm".., the scope key note; `GENUI?` does
-    // not carry them); drawn over the page as the fw does (white hint: the reply has no tone, the notes on the GEN page are refusals); `NOTE - -` = none.
+    // `GENUI=<GENUI? reply>` (one argument, the whole console reply line) = the page state the unit
+    // reads back (selected row, alternate fields, window, digit cursors, output note), taken where
+    // it stands (put it after the GEN=). `GENMOD=<GEN MOD? reply>` = the modulation settings the
+    // unit reads back (mode and the active mode's values, drawn in the Mod rows), as the raw record
+    // the fw sends (`GENMOD=%GENMOD 1 2710 3e8 0`) or its text
+    // (`GENMOD=GEN MOD SWEEP stop 10000 time 1000 LIN`); put it after the GEN= (the burst period is
+    // judged against the carrier). `NOTE=<NOTE? reply>` = the note line the unit shows (the GEN
+    // limit notes "Max 2.500 Vpp at 50 Ohm".., the scope key note; `GENUI?` does not carry them);
+    // drawn over the page as the fw does (white hint: the reply has no tone, the notes on the GEN
+    // page are refusals); `NOTE - -` = none.
     Opt {
         flag: "--gen",
         help: "the GEN screen after keys and console GEN commands: <out_prefix>.png and .565",
@@ -142,16 +148,21 @@ const OPTIONS: [Opt; 15] = [
         tail: true,
         run: |a| gen_render(&a[0], &a[1..]).map(|()| 0),
     },
-    // Scope page check: uirender --scope <out_prefix> <SETUP? reply>... -> the scope page (menu closed, no overlay) from the
-    // scope state the fw reads back with the console `SETUP?`, followed by the `SETUP2?` reply (required: mres, pk, ln1, ln2, cf; FFT view, REF slots, Mask, Invert / Hold /
-    // Refresh; fixture defaults for what the replies do not carry) and the `SETUP3?` reply (the held states' detail; required only while a `ui` flag of the SETUP2? reply is up). Each reply is ONE argument, in
-    // either form: the raw record as the fw sends it (`%SETUP peak f 1 ..`, `%SETUP2 5eb ..`, `%SETUP3 5 12345 ..`, console reply/keys.rs) or the
-    // text the PC decoder `rawrec` makes of it (`SETUP tb 15 ..`; the unit scripts feed that); both forms fill the same
-    // `ScopeState` (`raw_record` turns a record into the text, one parser reads both). A cut record (`~` mark), a record with too few / too many
-    // words or a word out of range ends with the error `SCOPE error ..` on stderr (exit 1). An argument `FOCUS <CH1|CH2|HOR|TRIG|CURSOR|FFT>` (the
-    // console `FOCUS?` reply) draws that key focus (absent = the power-up CH1):
-    // <out_prefix>.png, <out_prefix>.565 (u16 LE RGB565 per pixel; 0 = key pixels = the FPGA layers, and the `mode` + `status`
-    // text slots = the trigger status and the battery / USB icon, which SETUP? does not read back).
+    // Scope page check: uirender --scope <out_prefix> <SETUP? reply>... -> the scope page (menu
+    // closed, no overlay) from the scope state the fw reads back with the console `SETUP?`,
+    // followed by the `SETUP2?` reply (required: mres, pk, ln1, ln2, cf; FFT view, REF slots, Mask,
+    // Invert / Hold / Refresh; fixture defaults for what the replies do not carry) and the
+    // `SETUP3?` reply (the held states' detail; required only while a `ui` flag of the SETUP2?
+    // reply is up). Each reply is ONE argument, in either form: the raw record as the fw sends it
+    // (`%SETUP peak f 1 ..`, `%SETUP2 5eb ..`, `%SETUP3 5 12345 ..`, console reply/keys.rs) or the
+    // text the PC decoder `rawrec` makes of it (`SETUP tb 15 ..`; the unit scripts feed that); both
+    // forms fill the same `ScopeState` (`raw_record` turns a record into the text, one parser reads
+    // both). A cut record (`~` mark), a record with too few / too many words or a word out of range
+    // ends with the error `SCOPE error ..` on stderr (exit 1). An argument
+    // `FOCUS <CH1|CH2|HOR|TRIG|CURSOR|FFT>` (the console `FOCUS?` reply) draws that key focus
+    // (absent = the power-up CH1): <out_prefix>.png, <out_prefix>.565 (u16 LE RGB565 per pixel; 0 =
+    // key pixels = the FPGA layers, and the `mode` + `status` text slots = the trigger status and
+    // the battery / USB icon, which SETUP? does not read back).
     Opt {
         flag: "--scope",
         help: "the scope page from SETUP? / SETUP2? / SETUP3? replies: <out_prefix>.png and .565",
@@ -160,10 +171,11 @@ const OPTIONS: [Opt; 15] = [
         tail: true,
         run: |a| scope_run(a).map(|()| 0),
     },
-    // DMM screen check: uirender --dmm <out_prefix> <hex byte>... [/ <hex byte>...]... -> the DMM screen after the raw
-    // frame payloads in order (a lone "/" separates frames; each as the fw's DMM? console logs it, bytes after "f "),
-    // from dmm::Session::new(): <out_prefix>.png (no slow PIX? dump). a frame sequence (a
-    // measuring frame, then one that measures nothing) renders the page the fw shows after both.
+    // DMM screen check: uirender --dmm <out_prefix> <hex byte>... [/ <hex byte>...]... -> the DMM
+    // screen after the raw frame payloads in order (a lone "/" separates frames; each as the fw's
+    // DMM? console logs it, bytes after "f "), from dmm::Session::new(): <out_prefix>.png (no slow
+    // PIX? dump). a frame sequence (a measuring frame, then one that measures nothing) renders the
+    // page the fw shows after both.
     Opt {
         flag: "--dmm",
         help: "the DMM screen after raw frame payloads: <out_prefix>.png",
@@ -173,8 +185,8 @@ const OPTIONS: [Opt; 15] = [
         run: |a| dmm_render(&a[0], &a[1..]).map(|()| 0),
     },
     // The product screens of the `Group::Fresh` scenes (scene.rs)
-    // against the saved reference pictures `ref/fresh_check/*.png` per `ui::Code` pixel, no mask; diff PNGs into <out_dir>;
-    // exit 0 = every screen equal.
+    // against the saved reference pictures `ref/fresh_check/*.png` per `ui::Code` pixel, no mask;
+    // diff PNGs into <out_dir>; exit 0 = every screen equal.
     Opt {
         flag: "--fresh-check",
         help: "the product screens against the saved reference pictures, exit 0 = all equal",
@@ -183,7 +195,8 @@ const OPTIONS: [Opt; 15] = [
         tail: false,
         run: |a| fresh_check(Path::new(&a[0])),
     },
-    // Regenerate the `--fresh-check` reference pictures from today's product render (a deliberate look change).
+    // Regenerate the `--fresh-check` reference pictures from today's product render (a deliberate
+    // look change).
     Opt {
         flag: "--fresh-ref",
         help: "save today's product screens as the --fresh-check reference pictures",
@@ -193,7 +206,8 @@ const OPTIONS: [Opt; 15] = [
         run: |_| fresh_ref().map(|()| 0),
     },
     // (30h review): the ui crate's layout rects / rows / columns as one JSON object on stdout
-    // (`{"rects": {"module.item": [numbers]}}`), read by the unit checkers fresh_unit / d37_rows / uic_unit.
+    // (`{"rects": {"module.item": [numbers]}}`), read by the unit checkers fresh_unit / d37_rows /
+    // uic_unit.
     Opt {
         flag: "--rects",
         help: "the layout rects of the ui crate as one JSON object on stdout",
@@ -205,8 +219,9 @@ const OPTIONS: [Opt; 15] = [
             Ok(0)
         },
     },
-    // uirender --model-bar <spec.txt>: the four tray cells of a spec drawn by ui::tray (the product's cell primitive), as a
-    // `F <y> <320 hex codes>` dump on stdout; the host fakes of the unit scripts draw their menu bar with it.
+    // uirender --model-bar <spec.txt>: the four tray cells of a spec drawn by ui::tray (the
+    // product's cell primitive), as a `F <y> <320 hex codes>` dump on stdout; the host fakes of the
+    // unit scripts draw their menu bar with it.
     Opt {
         flag: "--model-bar",
         help: "the four tray cells of a spec drawn by ui::tray, as an F-row dump on stdout",
@@ -217,9 +232,10 @@ const OPTIONS: [Opt; 15] = [
     },
 ];
 
-/// `--model-bar`: the spec has one line per cell, `title<TAB>value<TAB>selected<TAB>chevron` (`selected`, `chevron` = 0 / 1;
-/// at most four lines, a missing or empty line is the empty cell). The cells are drawn through `ui::tray::ground` and
-/// `ui::tray::cell` over an empty frame; the output is every row of the picture as `F <y> <hex digit per column>`.
+/// `--model-bar`: the spec has one line per cell, `title<TAB>value<TAB>selected<TAB>chevron`
+/// (`selected`, `chevron` = 0 / 1; at most four lines, a missing or empty line is the empty cell).
+/// The cells are drawn through `ui::tray::ground` and `ui::tray::cell` over an empty frame; the
+/// output is every row of the picture as `F <y> <hex digit per column>`.
 fn model_bar(spec: &Path) -> Result<(), String> {
     let text =
         fs::read_to_string(spec).map_err(|e| format!("model-bar: {}: {e}", spec.display()))?;
@@ -249,7 +265,8 @@ fn model_bar(spec: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// `--rects`: `ui::rects::entries` as JSON (names are `module.item`, values integer lists; the key order is the emit order).
+/// `--rects`: `ui::rects::entries` as JSON (names are `module.item`, values integer lists; the key
+/// order is the emit order).
 fn rects_json() {
     let mut out = String::from("{\"rects\": {");
     let mut first = true;
@@ -277,7 +294,8 @@ fn main() {
         }
         const SIGPIPE: i32 = 13; // Linux
         const SIG_DFL: usize = 0;
-        // SAFETY: `signal` of the C library with a valid signal number and SIG_DFL, before any other thread exists.
+        // SAFETY: `signal` of the C library with a valid signal number and SIG_DFL, before any
+        // other thread exists.
         unsafe {
             signal(SIGPIPE, SIG_DFL);
         }
@@ -304,7 +322,8 @@ fn main() {
             }
         }
     }
-    // An option this binary does not know (stale build), or none: usage, never an output directory named after the argument.
+    // An option this binary does not know (stale build), or none: usage, never an output directory
+    // named after the argument.
     match args.get(1) {
         Some(a) => eprintln!("uirender: unknown option {a} (stale binary? rebuild in mcu/host)"),
         None => eprintln!("usage: uirender <option> <operands> (options: the OPTIONS table)"),

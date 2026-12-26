@@ -11,42 +11,49 @@
 //! plain / 1 CAN / 2 UART byte pair), `trig_time` (0x39 / 0x3A) = the bit period in 8 ns clocks,
 //! 0x3F [2:0] = 6 = serial; N = 2 .. 64. The combinations written here are the ones listed below.
 //!
-//! Bit order: the samples are taken in time order after the start edge; the first sample lands at pattern bit
-//! N - 1, the last at bit 0 (so an MSB-first byte compares as the byte itself). Unused high bits and masked bits:
-//! pattern 0, mask 0.
+//! Bit order: the samples are taken in time order after the start edge; the first sample lands at
+//! pattern bit N - 1, the last at bit 0 (so an MSB-first byte compares as the byte itself). Unused
+//! high bits and masked bits: pattern 0, mask 0.
 //!
-//! What is compared, per protocol (the samples start AT the start edge, so sample 0 is the start bit / SOF / the first
-//! address bit):
-//! - UART: start bit, 7 or 8 data bits LSB first, the parity bit when set, one stop bit (frame F = 9 .. 11), slope
-//!   falling; `id` = the data byte (7-bit: the low 7 bits). K = 1 (the stop bit). With `data` (byte 2): byte 1 frame +
-//!   byte 2 frame (N = 2 F), framing UART pair: the engine waits after each byte for the next start edge (any gap) and
-//!   compares the latest two bytes at each byte end, so a pair matches anywhere in the data, also inside a back-to-back
-//!   burst (bytes are framed from the first idle gap). Without byte 2 the rows stay the one-frame ones, not a pair with
-//!   byte 2 masked: that would hit one frame late and hold a lone byte until the next one.
-//! - LIN: the protected-ID byte (start, 8 bits LSB first, stop; N = 10), `id` = the 6-bit ID, parity bits added.
-//!   The break / sync are not compared (the engine frames single bytes): any byte equal to the PID after an
-//!   idle bit also matches. Always 8 bits no parity (the LIN frame), whatever the UART Bits / Parity items say.
-//! - CAN: CAN_H levels (dominant = high), slope rising, framing CAN (the engine starts a frame after 6 idle bits, more
-//!   than the 5 recessive bits stuffing allows inside a frame); `id` = the standard or extended ID. The engine
-//!   removes the stuff bits, the samples are the logical bits: standard SOF, ID 11, RTR, IDE = 0, r0, DLC 4 (N = 19), +
-//!   data byte 1 (N = 27); extended SOF, ID 11 (`id` [28:18]), SRR = 1, IDE = 1, ID 18 ([17:0]), RTR (N = 33), +
-//!   r1, r0, DLC 4, data byte 1 (N = 47). r0 / r1 / DLC are masked; RTR is masked without a data byte and compared
-//!   as 0 (data frame) with one. Each
-//!   recessive-to-dominant edge of the frame restarts the bit grid, so the clock error is checked at +-3 % (about 5 % ideal).
-//! - I2C: the 7-bit address MSB first, the R/W bit (compared only when `rw` is set) at the clock rising edges (N = 8);
-//!   with `data`: + ACK (masked) + data byte MSB first (N = 17). Start = SDA falls while SCL high (slope falling);
-//!   mode 1, no period, no K. The ACK of the address alone is never compared.
+//! What is compared, per protocol (the samples start AT the start edge, so sample 0 is the start
+//! bit / SOF / the first address bit):
+//! - UART: start bit, 7 or 8 data bits LSB first, the parity bit when set, one stop bit (frame F =
+//!   9 .. 11), slope falling; `id` = the data byte (7-bit: the low 7 bits). K = 1 (the stop bit).
+//!   With `data` (byte 2): byte 1 frame + byte 2 frame (N = 2 F), framing UART pair: the engine
+//!   waits after each byte for the next start edge (any gap) and compares the latest two bytes at
+//!   each byte end, so a pair matches anywhere in the data, also inside a back-to-back burst (bytes
+//!   are framed from the first idle gap). Without byte 2 the rows stay the one-frame ones, not a
+//!   pair with byte 2 masked: that would hit one frame late and hold a lone byte until the next
+//!   one.
+//! - LIN: the protected-ID byte (start, 8 bits LSB first, stop; N = 10), `id` = the 6-bit ID,
+//!   parity bits added. The break / sync are not compared (the engine frames single bytes): any
+//!   byte equal to the PID after an idle bit also matches. Always 8 bits no parity (the LIN frame),
+//!   whatever the UART Bits / Parity items say.
+//! - CAN: CAN_H levels (dominant = high), slope rising, framing CAN (the engine starts a frame
+//!   after 6 idle bits, more than the 5 recessive bits stuffing allows inside a frame); `id` = the
+//!   standard or extended ID. The engine removes the stuff bits, the samples are the logical bits:
+//!   standard SOF, ID 11, RTR, IDE = 0, r0, DLC 4 (N = 19), + data byte 1 (N = 27); extended SOF,
+//!   ID 11 (`id` [28:18]), SRR = 1, IDE = 1, ID 18 ([17:0]), RTR (N = 33), + r1, r0, DLC 4, data
+//!   byte 1 (N = 47). r0 / r1 / DLC are masked; RTR is masked without a data byte and compared as 0
+//!   (data frame) with one. Each recessive-to-dominant edge of the frame restarts the bit grid, so
+//!   the clock error is checked at +-3 % (about 5 % ideal).
+//! - I2C: the 7-bit address MSB first, the R/W bit (compared only when `rw` is set) at the clock
+//!   rising edges (N = 8); with `data`: + ACK (masked) + data byte MSB first (N = 17). Start = SDA
+//!   falls while SCL high (slope falling); mode 1, no period, no K. The ACK of the address alone is
+//!   never compared.
 //! - SPI: one 8 bit word on the data lane at the clock edge of the SPI Edge item, in the SPI Order
-//!   item's order. Mode 2, no period, no K. Start = the first such edge after a pause, also inside a
-//!   word. The engine measures the clock itself: a pause is longer than 4 clock periods, the
+//!   item's order. Mode 2, no period, no K. Start = the first such edge after a pause, also inside
+//!   a word. The engine measures the clock itself: a pause is longer than 4 clock periods, the
 //!   decoder's rule (`decode::spi`), or longer than 8.4 ms. After a settings write the 8.4 ms count
 //!   from the write, and alone until two edges have shown the period. Words with shorter pauses
 //!   between them are one burst: only its first word can trigger. A clock below about 120 Hz never
 //!   triggers.
-//! - DMX, Modbus, 1-Wire, NEC: the UART byte rows; `data` / `ext` / `rw` are ignored there and for LIN / SPI.
+//! - DMX, Modbus, 1-Wire, NEC: the UART byte rows; `data` / `ext` / `rw` are ignored there and for
+//!   LIN / SPI.
 //!
-//! `source_ch2` is the channel the trigger source is set to: the decode input for the one-lane protocols, the DATA lane
-//! for I2C / SPI (CH2 unless the lanes are swapped; the other channel is the clock).
+//! `source_ch2` is the channel the trigger source is set to: the decode input for the one-lane
+//! protocols, the DATA lane for I2C / SPI (CH2 unless the lanes are swapped; the other channel is
+//! the clock).
 use crate::decode::lin::protected_id;
 use crate::decode::menu::{self as menu, DecodeOptions};
 use crate::decode::uart::{Bits, Parity};
@@ -63,8 +70,8 @@ pub const MODE_SPI: u16 = 2;
 const BYTE_IDLE_K: u16 = 1;
 /// `ser_cfg` [14:13]: N samples one bit period apart.
 pub const FRAMING_PLAIN: u16 = 0;
-/// `ser_cfg` [14:13]: CAN bit stuffing, bit grid restarted at every start edge, a frame starts after 6 idle bits (the idle
-/// count of `ser_cfg` is not used).
+/// `ser_cfg` [14:13]: CAN bit stuffing, bit grid restarted at every start edge, a frame starts
+/// after 6 idle bits (the idle count of `ser_cfg` is not used).
 pub const FRAMING_CAN: u16 = 1;
 /// `ser_cfg` [14:13]: two UART bytes of N / 2 bits with any gap, compared at every byte end.
 pub const FRAMING_UART_PAIR: u16 = 2;
@@ -85,11 +92,13 @@ const _: () = {
     assert!(bit_period(crate::decode::dmx::BAUD) >= MIN_PERIOD);
 };
 
-/// The value a serial trigger matches (where it is kept is the trigger menu's; the builders only read it).
+/// The value a serial trigger matches (where it is kept is the trigger menu's; the builders only
+/// read it).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SerialValue {
-    /// CAN: the identifier (11 bits, 29 with `ext`); I2C: the 7-bit address; LIN: the ID 0..63; UART, DMX, Modbus,
-    /// 1-Wire, NEC: the (first) byte; SPI: the word. Extra high bits are ignored.
+    /// CAN: the identifier (11 bits, 29 with `ext`); I2C: the 7-bit address; LIN: the ID 0..63;
+    /// UART, DMX, Modbus, 1-Wire, NEC: the (first) byte; SPI: the word. Extra high bits are
+    /// ignored.
     pub id: u32,
     /// CAN: `id` is a 29-bit extended identifier.
     pub ext: bool,
@@ -139,7 +148,8 @@ pub const fn bit_period(baud: u32) -> u32 {
     (CLOCK_HZ + baud / 2) / baud
 }
 
-/// A frame of samples in time order: bit j of `s` = level of sample j, bit j of `care` = sample j compared.
+/// A frame of samples in time order: bit j of `s` = level of sample j, bit j of `care` = sample j
+/// compared.
 #[derive(Clone, Copy)]
 struct Frame {
     s: u64,
@@ -218,7 +228,8 @@ const fn rows(f: Frame, setup: Setup) -> SerialRows {
     }
 }
 
-/// A byte frame (start 0, `bits` data bits LSB first, optional parity bit, stop 1) as samples (bit j = sample j), and N.
+/// A byte frame (start 0, `bits` data bits LSB first, optional parity bit, stop 1) as samples (bit
+/// j = sample j), and N.
 const fn byte_samples(byte: u8, bits: u32, parity: Parity) -> (u32, u32) {
     let data = byte as u32 & ((1u32 << bits) - 1);
     let mut s = data << 1; // sample 0 = start bit 0
@@ -267,7 +278,8 @@ pub fn trigger_rows(o: DecodeOptions, v: SerialValue) -> SerialRows {
     build(o, v)
 }
 
-/// The one-frame rows of the decode setup `o` triggering on `value` (UART: the data byte, LIN: the ID 0..63, CAN: the
+/// The one-frame rows of the decode setup `o` triggering on `value` (UART: the data byte, LIN: the
+/// ID 0..63, CAN: the
 /// standard ID, I2C: the address byte (address << 1 | R/W), SPI: the data word; extra high bits
 /// are ignored).
 pub fn serial_rows(o: DecodeOptions, value: u16) -> SerialRows {
@@ -285,9 +297,10 @@ pub fn serial_rows(o: DecodeOptions, value: u16) -> SerialRows {
     build(o, v)
 }
 
-/// The channel the serial trigger engine reads (`SerialRows::source_ch2`, true = CH2): the decode input for the one-lane
-/// protocols, the DATA lane for I2C / SPI (CH2 unless the lanes are swapped). The one home of the choice: `build` and
-/// `Setup::trig_channel` (the trigger level refers to this channel, not to the edge Source item).
+/// The channel the serial trigger engine reads (`SerialRows::source_ch2`, true = CH2): the decode
+/// input for the one-lane protocols, the DATA lane for I2C / SPI (CH2 unless the lanes are
+/// swapped). The one home of the choice: `build` and `Setup::trig_channel` (the trigger level
+/// refers to this channel, not to the edge Source item).
 pub const fn source_ch2(o: DecodeOptions) -> bool {
     match menu::protocol(o) {
         menu::Protocol::I2c | menu::Protocol::Spi => !menu::lanes_swapped(o),
@@ -414,7 +427,8 @@ mod tests {
         for (p, m) in PATTERNS.iter().zip(&MEANINGS) {
             match p.protocol {
                 pat::Protocol::Uart => {
-                    // default options = 9600 8N1; every byte of the stimulus, its start edge at start_bit + 10 k
+                    // default options = 9600 8N1; every byte of the stimulus, its start edge at
+                    // start_bit + 10 k
                     let o = opts(menu::Protocol::Uart);
                     for (k, &b) in m.data.iter().enumerate() {
                         let r = serial_rows(o, u16::from(b));
@@ -429,13 +443,15 @@ mod tests {
                     assert_eq!(r.samples(), 10);
                     assert_slice(&r, p, m.start_bit as usize + 13 + 1 + 10, m.name);
                 }
-                // CAN rows are destuffed: the stuffed PATTERNS line is checked by the engine vectors
+                // CAN rows are destuffed: the stuffed PATTERNS line is checked by the engine
+                // vectors
                 pat::Protocol::Can => {}
             }
         }
     }
 
-    /// Modbus RTU bytes have 8 data bits, whatever the UART's Bits item holds (the word keeps it under Modbus).
+    /// Modbus RTU bytes have 8 data bits, whatever the UART's Bits item holds (the word keeps it
+    /// under Modbus).
     #[test]
     fn modbus_byte_has_eight_data_bits() {
         let uart7 = DecodeItem::Parity.put(DecodeItem::Bits.put(opts(menu::Protocol::Uart), 1), 1);
@@ -457,7 +473,8 @@ mod tests {
             worst = worst.max(err_bits);
         };
         for (i, &baud) in BAUDS.iter().enumerate() {
-            // UART and Modbus read the whole 16 entry list, LIN the first 8 (bit 14 = high Baud bit only for the first two)
+            // UART and Modbus read the whole 16 entry list, LIN the first 8 (bit 14 = high Baud bit
+            // only for the first two)
             for p in [menu::Protocol::Uart, menu::Protocol::Modbus] {
                 check(p, DecodeItem::Baud.put(opts(p), i as u8), baud);
             }
@@ -481,7 +498,8 @@ mod tests {
 
     #[test]
     fn uart_parity_and_seven_bits() {
-        // 0xA7 = 0b10100111 (5 ones): even parity bit 1, odd 0; sample order start, d0..d7, parity, stop
+        // 0xA7 = 0b10100111 (5 ones): even parity bit 1, odd 0; sample order start, d0..d7, parity,
+        // stop
         let o = DecodeItem::Parity.put(opts(menu::Protocol::Uart), 1);
         let r = serial_rows(o, 0xA7);
         assert_eq!((r.samples(), r.cfg), (11, 10 | 1 << 9));
@@ -541,7 +559,8 @@ mod tests {
             0xFFF << 7 | 1 << 5,
             "SOF ID [18:7], RTR 6 masked, IDE 5, r0 DLC [4:0] masked"
         );
-        // CAN_H: dominant (logical 0) = 1: SOF 1, ID 0x100 = 001 0000 0000 -> 110 1111 1111, IDE 0 -> 1
+        // CAN_H: dominant (logical 0) = 1: SOF 1, ID 0x100 = 001 0000 0000 -> 110 1111 1111, IDE 0
+        // -> 1
         assert_eq!(r.pattern, 1 << 18 | 0b110_1111_1111 << 7 | 1 << 5);
         // std + data: RTR compared (0 -> 1), N 27, data 0xA5 -> CAN_H 0x5A at [7:0]
         let r = trigger_rows(can, val(0x100, false, Some(0xA5), None));
@@ -556,7 +575,8 @@ mod tests {
             (33, (1 << 33) - 2, 1 << 32),
             "RTR masked; only the SOF dominant"
         );
-        // ext + data: RTR (bit 14) compared, r1 r0 DLC [13:8] masked; all logical 0 but SRR IDE (bits 34 33)
+        // ext + data: RTR (bit 14) compared, r1 r0 DLC [13:8] masked; all logical 0 but SRR IDE
+        // (bits 34 33)
         let r = trigger_rows(can, val(0, true, Some(0x00), None));
         assert_eq!((r.samples(), r.mask >> 8 & 0x7F, r.pattern), (47, 0x40, r.mask & !(3 << 33)));
     }
@@ -648,7 +668,8 @@ mod tests {
             assert_eq!(one, b1);
         }
         let i2c = opts(menu::Protocol::I2c);
-        // address 0x52 + R/W: compared when chosen, masked otherwise; `serial_rows` takes the whole address byte
+        // address 0x52 + R/W: compared when chosen, masked otherwise; `serial_rows` takes the whole
+        // address byte
         assert_eq!(trigger_rows(i2c, val(0x52, false, None, Some(false))), serial_rows(i2c, 0xA4));
         let r = trigger_rows(i2c, val(0x52, false, None, None));
         assert_eq!((r.samples(), r.pattern, r.mask), (8, 0xA4, 0xFE));
@@ -660,9 +681,9 @@ mod tests {
         assert_eq!(trigger_rows(spi, val(0xA4, false, Some(1), None)), serial_rows(spi, 0xA4));
     }
 
-    /// The stimulus of one vector case: one-lane bit levels (one per bit cell, idle = the first level), played at
-    /// T x (1 -+ err / 1000) clocks per bit in DUAL and SINGLE; or I2C (SDA, SCL) per beat, DUAL only (SDA = lane a =
-    /// the source, SCL = lane b, the clock channel).
+    /// The stimulus of one vector case: one-lane bit levels (one per bit cell, idle = the first
+    /// level), played at T x (1 -+ err / 1000) clocks per bit in DUAL and SINGLE; or I2C (SDA, SCL)
+    /// per beat, DUAL only (SDA = lane a = the source, SCL = lane b, the clock channel).
     enum Stim {
         Line(Vec<bool>, i64),
         I2c(Vec<(bool, bool)>),
@@ -734,7 +755,8 @@ mod tests {
                 (paused, next, seg_left) = (false, c + h, seg);
             }
             if resync && was_busy && !was_paused && busy && edge {
-                // resync: a slope-direction edge restarts the bit grid (the edge adds / drops no sample)
+                // resync: a slope-direction edge restarts the bit grid (the edge adds / drops no
+                // sample)
                 next = c + h;
             }
             let idle_ok = k == 0 || c > lc + h + (k - 1) * T;
@@ -750,8 +772,9 @@ mod tests {
         hits
     }
 
-    /// I2C hits: start = SDA falls while SCL stays high (any time, restarts the frame); a sample at each SCL rising
-    /// beat of a running frame; hit at the N-th iff the masked samples equal the pattern.
+    /// I2C hits: start = SDA falls while SCL stays high (any time, restarts the frame); a sample at
+    /// each SCL rising beat of a running frame; hit at the N-th iff the masked samples equal the
+    /// pattern.
     fn i2c_hits(r: &SerialRows, beats: &[(bool, bool)]) -> Vec<usize> {
         let n = r.samples() as usize;
         let (mut q, mut busy, mut nb, mut sh, mut hits) =
@@ -797,9 +820,9 @@ mod tests {
         (0..n).rev().map(move |i| x >> i & 1 != 0)
     }
 
-    /// A CAN frame's logical bits stuffed (after 5 equal line bits the opposite one) as CAN_H levels (dominant =
-    /// high), 10 recessive (low) cells before and 14 after: the const builder of the pattern
-    /// table (`pat::stuff_line`).
+    /// A CAN frame's logical bits stuffed (after 5 equal line bits the opposite one) as CAN_H
+    /// levels (dominant = high), 10 recessive (low) cells before and 14 after: the const builder of
+    /// the pattern table (`pat::stuff_line`).
     fn can_line(logical: &[bool]) -> Vec<bool> {
         let mut bits = pat::Bits::new();
         for &b in logical {

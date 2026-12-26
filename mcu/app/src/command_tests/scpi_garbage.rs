@@ -1,6 +1,7 @@
-//! Random-input test: the real SCPI tree on random messages built from its own keywords, run the way the fw runs a
-//! message (facts, execute, suspensions, `apply_ops`) on one unit that lives through all rounds.
-//! Never a panic; a message ends within a bounded number of resumes; the ops it queued apply.
+//! Random-input test: the real SCPI tree on random messages built from its own keywords, run the
+//! way the fw runs a message (facts, execute, suspensions, `apply_ops`) on one unit that lives
+//! through all rounds. Never a panic; a message ends within a bounded number of resumes; the ops it
+//! queued apply.
 use super::*;
 use crate::scpi_tree::{Need, ScreenRead};
 use scpi::{Item, Node};
@@ -8,7 +9,8 @@ use scpi::{Item, Node};
 #[path = "../../../testdata/garbage.rs"]
 mod garbage;
 
-/// Every keyword path of the tree (the keywords of a node and of all its ancestors) and every single keyword.
+/// Every keyword path of the tree (the keywords of a node and of all its ancestors) and every
+/// single keyword.
 fn paths(
     nodes: &'static [Node<Instrument>],
     prefix: &mut Vec<&'static str>,
@@ -33,8 +35,8 @@ fn keyword(rng: &mut garbage::Lcg, k: &str) -> String {
     }
 }
 
-/// Numbers at and past the limits an argument can have: 0, signs, the integer widths, the decades a unit spans,
-/// the f64 range, and text that is no number.
+/// Numbers at and past the limits an argument can have: 0, signs, the integer widths, the decades a
+/// unit spans, the f64 range, and text that is no number.
 const NUMBERS: &[&str] = &[
     "0",
     "-0",
@@ -124,7 +126,8 @@ const CHOICES: &[&str] = &[
     "RUN", "STOP", "SCOPe", "NEXT", "ALL", "MAX", "MIN", "DEF",
 ];
 
-/// Values inside the usual limits, so that a share of the sets is accepted and reaches the handlers' state.
+/// Values inside the usual limits, so that a share of the sets is accepted and reaches the
+/// handlers' state.
 const PLAUSIBLE: &[&str] = &[
     "0", "1", "2", "5", "10", "50", "100", "0.5", "200mV", "1V", "2V", "10us", "1ms", "500us",
     "100Hz", "1KHz", "10%", "-1", "-0.5", "3",
@@ -179,7 +182,8 @@ fn argument(rng: &mut garbage::Lcg, words: &[&'static str]) -> String {
     }
 }
 
-/// One message: 1..6 units `;`-joined, each a tree path (absolute or relative) with `?` or arguments.
+/// One message: 1..6 units `;`-joined, each a tree path (absolute or relative) with `?` or
+/// arguments.
 fn message(rng: &mut garbage::Lcg, all: &[Vec<&'static str>], words: &[&'static str]) -> Vec<u8> {
     if rng.chance(12) {
         let n = rng.below(97) as usize;
@@ -263,10 +267,10 @@ struct Reached {
     overflowed: u32,
 }
 
-/// One message the way the fw runs it: facts, execute, the suspensions the fw resumes (screen read-out, decode page,
-/// drained reply), then the ops of the message into the App (`apply_ops`) and what the main loop derives from the
-/// menu (`menu_choices`, `apply_menu`).
-/// Not covered: the register writes the engine model does not log, the REF store (`menu_synced` is a stub), the fw's
+/// One message the way the fw runs it: facts, execute, the suspensions the fw resumes (screen
+/// read-out, decode page, drained reply), then the ops of the message into the App (`apply_ops`)
+/// and what the main loop derives from the menu (`menu_choices`, `apply_menu`). Not covered: the
+/// register writes the engine model does not log, the REF store (`menu_synced` is a stub), the fw's
 /// burst trigger, self-cal start, DMM plan and redraw after the ops (fw pass/scpi_link.rs).
 fn run_message(u: &mut Unit, rng: &mut garbage::Lcg, msg: &[u8], reached: &mut Reached) {
     let mut facts = u.sync();
@@ -380,7 +384,8 @@ fn real_tree_survives_random_messages() {
         }
     });
     std::eprintln!("real scpi tree: {reached:?}");
-    // past the parser: handlers answered, sets queued ops and the ops applied; suspensions resumed; sinks overflowed
+    // past the parser: handlers answered, sets queued ops and the ops applied; suspensions resumed;
+    // sinks overflowed
     assert!(reached.answered > 200, "{reached:?}");
     assert!(reached.queued > 100, "{reached:?}");
     assert_eq!(reached.queued, reached.applied);
@@ -391,9 +396,10 @@ fn real_tree_survives_random_messages() {
     assert_eq!(u.scpi(":CH1:PROBe 1X;:CH1:PROBe?"), "1X");
 }
 
-/// A huge generator value clamps: a pulse width of more than a period is the largest duty, an offset past the room is the
-/// largest offset (round-seeds 0x742b3405 and 0xe7d0134d of `real_tree_survives_random_messages`, messages
-/// `:func:WIDT 273848469157800` and `:FUNCtion:OFFSet 1e100`).
+/// A huge generator value clamps: a pulse width of more than a period is the largest duty, an
+/// offset past the room is the largest offset (round-seeds 0x742b3405 and 0xe7d0134d of
+/// `real_tree_survives_random_messages`, messages `:func:WIDT 273848469157800` and
+/// `:FUNCtion:OFFSet 1e100`).
 #[test]
 fn gen_value_overflows() {
     let mut u = Unit::boot();
@@ -401,7 +407,8 @@ fn gen_value_overflows() {
     let _ = u.scpi(":FUNCtion:WIDTh 273848469157800");
     assert_eq!(u.scpi(":FUNCtion:DTYCycle?"), "999.000");
     let _ = u.scpi(":FUNCtion:OFFSet 1e100");
-    // the offset sits at the room the amplitude leaves: the high level is at the peak, the same as a value just past it
+    // the offset sits at the room the amplitude leaves: the high level is at the peak, the same as
+    // a value just past it
     let (high, offset) = (u.scpi(":FUNCtion:HIGHt?"), u.scpi(":FUNCtion:OFFSet?"));
     let _ = u.scpi(":FUNCtion:OFFSet 5");
     assert_eq!((u.scpi(":FUNCtion:HIGHt?"), u.scpi(":FUNCtion:OFFSet?")), (high, offset));

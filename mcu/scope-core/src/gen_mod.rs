@@ -1,6 +1,8 @@
-//! Generator modulation: the settings (`GenMod`, `ModMode`, their limits) and their pure integer maths: sweep / AM / FM steps
-//! from the position in the period (`mod_step`), their slope table for the FPGA (`ramp`), the frequencies a mode reaches (`mod_reach`, the amplitude limit of `gen_settings`),
-//! the burst register values (`burst_regs`). Their bus writes are `fpgamap::gen`; the carrier model (record, tables) is `gen`.
+//! Generator modulation: the settings (`GenMod`, `ModMode`, their limits) and their pure integer
+//! maths: sweep / AM / FM steps from the position in the period (`mod_step`), their slope table for
+//! the FPGA (`ramp`), the frequencies a mode reaches (`mod_reach`, the amplitude limit of
+//! `gen_settings`), the burst register values (`burst_regs`). Their bus writes are `fpgamap::gen`;
+//! the carrier model (record, tables) is `gen`.
 
 use core::num::NonZeroU16;
 
@@ -96,8 +98,9 @@ impl core::fmt::Debug for U24 {
 
 const _: () = assert!(RATE_DHZ_MAX <= U24::MAX && SWEEP_MS_MAX <= U24::MAX);
 
-/// Modulation settings (24 B, volatile like the other generator settings: RAM only, in no settings file).
-/// Every field is written only by its clamping setter (`mod_step` / `burst_regs` clamp no more).
+/// Modulation settings (24 B, volatile like the other generator settings: RAM only, in no settings
+/// file). Every field is written only by its clamping setter (`mod_step` / `burst_regs` clamp no
+/// more).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GenMod {
     mode: ModMode,
@@ -157,9 +160,10 @@ impl GenMod {
     pub fn dev_hz(&self) -> u32 {
         self.dev_hz
     }
-    /// Generator noise level 0..=`NOISE_MAX` (0 = off; gen_mode noise_lvl), kept in `flags` bits 2..=4 (no new field in
-    /// the settings). Rides on every gen_mode write (`burst_regs`, `fpgamap::gen::mod_hw`), any modulation mode;
-    /// runtime only, like the other generator settings.
+    /// Generator noise level 0..=`NOISE_MAX` (0 = off; gen_mode noise_lvl), kept in `flags` bits
+    /// 2..=4 (no new field in the settings). Rides on every gen_mode write (`burst_regs`,
+    /// `fpgamap::gen::mod_hw`), any modulation mode; runtime only, like the other generator
+    /// settings.
     #[inline(always)]
     pub fn noise(&self) -> u8 {
         (self.flags >> NOISE_SHIFT) & NOISE_MAX
@@ -220,7 +224,8 @@ impl GenMod {
         let per_us = DAC_HZ / 1_000_000;
         (clocks.div_ceil(per_us)).min(u64::from(u32::MAX)) as u32
     }
-    /// Largest FM deviation (Hz) that keeps fc - dev >= MIN_UHZ and fc + dev <= max_uhz (`fm_deviation` of F2_HZ_MAX).
+    /// Largest FM deviation (Hz) that keeps fc - dev >= MIN_UHZ and fc + dev <= max_uhz
+    /// (`fm_deviation` of F2_HZ_MAX).
     pub fn dev_limit_hz(fc_uhz: u64, max_uhz: u64) -> u32 {
         (fm_deviation(F2_HZ_MAX, fc_uhz.clamp(MIN_UHZ, max_uhz), max_uhz) / 1_000_000) as u32
     }
@@ -303,7 +308,8 @@ fn sweep_stop(m: &GenMod, max_uhz: u64) -> u64 {
     (u64::from(m.stop_hz) * 1_000_000).clamp(MIN_UHZ, max_uhz)
 }
 
-/// FM peak deviation (uHz) at the carrier fc (inside the shape's range): `dev_hz` kept inside that range around fc.
+/// FM peak deviation (uHz) at the carrier fc (inside the shape's range): `dev_hz` kept inside that
+/// range around fc.
 fn fm_deviation(dev_hz: u32, fc_uhz: u64, max_uhz: u64) -> u64 {
     (u64::from(dev_hz) * 1_000_000).min((fc_uhz - MIN_UHZ).min(max_uhz - fc_uhz))
 }
@@ -332,7 +338,8 @@ pub struct BurstRegs {
 
 /// Fixed-point one of the modulating wave s: sample(Sine) - MID spans -8191..=8191.
 const S_ONE: i64 = 8191;
-/// Fraction bits of a position in the modulation period (`mod_step`): 1 << 24 = the end of the period.
+/// Fraction bits of a position in the modulation period (`mod_step`): 1 << 24 = the end of the
+/// period.
 const FRAC_BITS: u32 = 24;
 
 /// f1 x 2^(y / 65536) with the 16-entry table and linear interpolation (y signed Q16).
@@ -461,7 +468,8 @@ mod tests {
         assert_eq!((m.stop_hz, m.dev_hz), (30_000_000, 1));
         m.set(ModField::Dev, 1 << 40, MIN_UHZ);
         assert_eq!(m.dev_hz, 30_000_000);
-        // burst period: at least N cycles + 1 clock (10 kHz: 100 us per cycle, +1 clock rounds up to 301 us)
+        // burst period: at least N cycles + 1 clock (10 kHz: 100 us per cycle, +1 clock rounds up
+        // to 301 us)
         m.set_count(3, 10_000_000_000);
         m.set_burst_period_us(1, 10_000_000_000);
         assert_eq!(m.burst_period_us(), 301);
@@ -582,8 +590,9 @@ mod tests {
         }
     }
 
-    /// The gain of every step of one period of `m` at the settings amplitude `ampl`, unclamped (`band_gain` at the
-    /// frequency the phase step plays): all must fit the word, and `mod_step` writes it unclamped.
+    /// The gain of every step of one period of `m` at the settings amplitude `ampl`, unclamped
+    /// (`band_gain` at the frequency the phase step plays): all must fit the word, and `mod_step`
+    /// writes it unclamped.
     fn assert_mod_unclamped(c: &GenCal, g: &Gen, m: &GenMod, period_ms: u32) {
         let a = amp_oc_mod(c, g, m);
         for t in (0..period_ms).step_by(7).chain([period_ms - 1]) {
@@ -591,7 +600,8 @@ mod tests {
             let f = f_of(st.phase) as u64;
             let raw = band_gain(&c.bands[c.band(a)], c.flat_mode, c.flat_corr(f), a);
             assert!((0..=0xFFFF).contains(&raw), "t={t} f={f} raw {raw}");
-            // a linear sweep interpolates the phase, the gain the frequency: the two differ by rounding only
+            // a linear sweep interpolates the phase, the gain the frequency: the two differ by
+            // rounding only
             assert!(
                 (i64::from(st.gain) - raw).abs() <= 16 && st.gain < 0xFFFF,
                 "t={t}: gain {} vs {raw}",
@@ -606,7 +616,8 @@ mod tests {
         sweep_and_fm_limit(crate::gen::tests::device_cal(), 4948);
     }
 
-    /// The same with the made-up record; its limit at 30 MHz is worked out in the test `made_up_record` of gen.rs.
+    /// The same with the made-up record; its limit at 30 MHz is worked out in the test
+    /// `made_up_record` of gen.rs.
     #[test]
     fn sweep_and_fm_limit_made_up_record() {
         sweep_and_fm_limit(cal(), 4955);
@@ -622,7 +633,8 @@ mod tests {
             offset_mv: 0,
             load: Load::HighZ,
         };
-        // sweep 1 kHz -> 40 MHz (clamped to the shape's 30 MHz): the flat end limits the whole sweep
+        // sweep 1 kHz -> 40 MHz (clamped to the shape's 30 MHz): the flat end limits the whole
+        // sweep
         for log in [false, true] {
             let m = sweep(40_000_000, 1000, log);
             assert_eq!(amp_oc_mod(&c, &g, &m), c.max_mv_at(hz(30)));
@@ -643,7 +655,8 @@ mod tests {
         // a sweep downwards from the flat end is limited by its start too
         let gh = Gen { f_uhz: hz(30), ..g };
         assert_eq!(amp_oc_mod(&c, &gh, &sweep(1000, 1000, false)), m30);
-        // FM at 29 MHz +/- 2 MHz (the deviation is cut to the 1 MHz room below the 30 MHz shape limit)
+        // FM at 29 MHz +/- 2 MHz (the deviation is cut to the 1 MHz room below the 30 MHz shape
+        // limit)
         let gf = Gen { f_uhz: hz(29), ..g };
         let m = fm(2_000_000, 10);
         assert_eq!(amp_oc_mod(&c, &gf, &m), m30);
@@ -651,7 +664,8 @@ mod tests {
         // FM well below the flat end keeps 5000
         let gl = Gen { f_uhz: hz(10), ..g };
         assert_eq!(amp_oc_mod(&c, &gl, &fm(1_000_000, 10)), 5000);
-        // the range limit is the minimum of the limits at the ends and the knots (the end is not the minimum alone)
+        // the range limit is the minimum of the limits at the ends and the knots (the end is not
+        // the minimum alone)
         let r = |lo, hi| c.flat_limit().max_mv_in(lo, hi);
         assert_eq!(r(hz(1), hz(30)), c.max_mv_at(hz(30)));
         assert_eq!(r(hz(30), hz(1)), r(hz(1), hz(30)));
@@ -768,7 +782,8 @@ mod tests {
             let p = b.period;
             let min = u64::from(n) * 12_500 + 1;
             assert_eq!(b.count, n);
-            // the register holds period - 1; the phase step is rounded: up to 1e-8 of the clocks above the nominal count
+            // the register holds period - 1; the phase step is rounded: up to 1e-8 of the clocks
+            // above the nominal count
             assert!(
                 u64::from(p) + 1 >= min && u64::from(p) < min + min / 100_000_000 + 2,
                 "n={n} p={p}"

@@ -1,5 +1,6 @@
-//! Host tests of the Bode points export (bode_csv::BodeCsvIo): a 50-point sweep driven through `Sweep::measured` and
-//! pushed into the Trend ring as the fw's bode_tick does (fw pass/acq.rs), one gap point; the file against the points.
+//! Host tests of the Bode points export (bode_csv::BodeCsvIo): a 50-point sweep driven through
+//! `Sweep::measured` and pushed into the Trend ring as the fw's bode_tick does (fw pass/acq.rs),
+//! one gap point; the file against the points.
 use super::*;
 use crate::bode_csv::{BodeCsvIo, NAME};
 use crate::export::SHORT_ROW;
@@ -10,8 +11,9 @@ use std::string::String;
 const HEADER_ROW: usize = "Frequency_Hz,Gain_dB\r\n".len();
 const RATE_MILLI: u64 = 1_000_000_000;
 
-/// Runs a sweep (Start 100 Hz, Stop 100 kHz, `points_opt` = the Points option) to its end: point 10 never finds its tone
-/// (a gap), point k >= 11 reads -k x 100 mdB, the others +0.5 dB. The ring is filled as fw pass/acq.rs bode_tick does.
+/// Runs a sweep (Start 100 Hz, Stop 100 kHz, `points_opt` = the Points option) to its end: point 10
+/// never finds its tone (a gap), point k >= 11 reads -k x 100 mdB, the others +0.5 dB. The ring is
+/// filled as fw pass/acq.rs bode_tick does.
 fn swept(points_opt: u8, stop_after: Option<u16>) -> (Sweep, Box<Hold>) {
     let mut hold = Box::new(Hold::new());
     hold.set_trend_owner(true);
@@ -49,8 +51,8 @@ fn export(io: &mut BodeCsvIo, d: &mut Ram, sw: &Sweep, hold: &Hold, mut ms: u32)
     panic!("the export did not end");
 }
 
-/// 50 points: header + 50 fixed-width lines, the frequencies rise from 100 Hz to 100 kHz, the gains are the pushed ones
-/// (3 decimals), the gap point has an empty gain field.
+/// 50 points: header + 50 fixed-width lines, the frequencies rise from 100 Hz to 100 kHz, the gains
+/// are the pushed ones (3 decimals), the gap point has an empty gain field.
 #[test]
 fn export_writes_one_line_per_point_and_an_empty_gain_for_a_gap() {
     let (sw, hold) = swept(0, None);
@@ -86,8 +88,9 @@ fn export_writes_one_line_per_point_and_an_empty_gain_for_a_gap() {
     }
 }
 
-/// The whole BODE.CSV of a sweep stopped after 6 points: a gap is an empty gain field, the gains outside the plot's
-/// range (-60 .. +20 dB) and on its bottom are written as measured; the plot shows them at its edges, the gap at the bottom.
+/// The whole BODE.CSV of a sweep stopped after 6 points: a gap is an empty gain field, the gains
+/// outside the plot's range (-60 .. +20 dB) and on its bottom are written as measured; the plot
+/// shows them at its edges, the gap at the bottom.
 #[test]
 fn every_measured_gain_is_written_and_only_a_gap_is_empty() {
     let gains = [Some(-60_000), Some(-73_250), None, Some(34_125), Some(20_000), Some(-59_999)];
@@ -169,8 +172,9 @@ fn the_longest_frequency_and_gain_of_either_sign_are_written_whole() {
     assert_eq!(String::from_utf8(file(&mut d, NAME).unwrap()).unwrap(), want);
 }
 
-/// A stopped sweep exports the points it has; 300 points = 301 lines (several clusters); no sweep / a running one /
-/// a new Go during the export end with "No data"; a second request while it runs is "Busy".
+/// A stopped sweep exports the points it has; 300 points = 301 lines (several clusters); no sweep /
+/// a running one / a new Go during the export end with "No data"; a second request while it runs is
+/// "Busy".
 #[test]
 fn partial_sweeps_refusals_and_a_restart_during_the_export() {
     let (mut d, mut io) = (ram(), BodeCsvIo::new());
@@ -205,10 +209,11 @@ fn partial_sweeps_refusals_and_a_restart_during_the_export() {
     assert!(io.idle() && io.percent().is_none());
 }
 
-/// The BODE.CSV export of 301 points (3 clusters) replacing an earlier 21-point export (1 cluster = a new chain, `old`
-/// freed in the Free step), `passes` passes in (1 = the next one is Free, 2 = the first Write), then the USB host
-/// changes the drive (`host`, given the first cluster of `old`): the next pass must end with "Error" and write nothing:
-/// the image is byte-equal to what the host left.
+/// The BODE.CSV export of 301 points (3 clusters) replacing an earlier 21-point export (1 cluster =
+/// a new chain, `old` freed in the Free step), `passes` passes in (1 = the next one is Free, 2 =
+/// the first Write), then the USB host changes the drive (`host`, given the first cluster of
+/// `old`): the next pass must end with "Error" and write nothing: the image is byte-equal to what
+/// the host left.
 fn host_changes_mid_save(passes: usize, host: impl FnOnce(&mut Ram, u16)) {
     let (sw0, hold0) = swept(0, Some(20));
     let (sw, hold) = swept(3, None);
@@ -240,8 +245,9 @@ fn host_file(d: &mut Ram, name: &str, len: u32, fill: u8) {
     }
 }
 
-/// C28-1: a write that fails because the host changed the drive removes only this save's own file: the host replaced
-/// BODE.CSV (a file of its own under the name stays), or reformatted and wrote a BODE.CSV (same).
+/// C28-1: a write that fails because the host changed the drive removes only this save's own file:
+/// the host replaced BODE.CSV (a file of its own under the name stays), or reformatted and wrote a
+/// BODE.CSV (same).
 #[test]
 fn a_failed_write_never_removes_the_hosts_file() {
     host_changes_mid_save(2, |d, _| host_file(d, NAME, 5_000, 0xA5));
@@ -251,9 +257,10 @@ fn a_failed_write_never_removes_the_hosts_file() {
     });
 }
 
-/// C27-3 / C28-4: in the Free step `old` is freed only while this save's file is still on the drive. The host
-/// reformatted (the same geometry) and its files took the clusters of `old`; the host deleted the file and wrote its own
-/// BODE.CSV; the host replaced the file with one that reuses its slot. No live cluster is freed, nothing is written.
+/// C27-3 / C28-4: in the Free step `old` is freed only while this save's file is still on the
+/// drive. The host reformatted (the same geometry) and its files took the clusters of `old`; the
+/// host deleted the file and wrote its own BODE.CSV; the host replaced the file with one that
+/// reuses its slot. No live cluster is freed, nothing is written.
 #[test]
 fn the_free_step_frees_no_live_cluster_after_a_host_change() {
     host_changes_mid_save(1, |d, old| {
@@ -270,12 +277,13 @@ fn the_free_step_frees_no_live_cluster_after_a_host_change() {
     });
 }
 
-/// C27-4: a refused request (an export runs: "Busy") leaves the running export as it was: its start time (the save
-/// deadline and the outcome's ms), its lend deadline, its name and step.
+/// C27-4: a refused request (an export runs: "Busy") leaves the running export as it was: its start
+/// time (the save deadline and the outcome's ms), its lend deadline, its name and step.
 #[test]
 fn a_refused_request_leaves_the_running_export_as_it_was() {
     let (sw, hold) = swept(3, None);
-    // the lend deadline: refused lends since ms 110; the second request at 2_000 must not restart it
+    // the lend deadline: refused lends since ms 110; the second request at 2_000 must not restart
+    // it
     let (mut d, mut io) = (ram(), BodeCsvIo::new());
     without(&mut d, NAME);
     d.refuse = true;

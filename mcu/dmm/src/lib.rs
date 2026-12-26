@@ -455,7 +455,8 @@ pub const OVERLOAD_COUNT: u16 = 0xFFFF;
 
 impl Reading {
     /// The frame measures: it names a function. A V / A frame needs the b5 AC or DC bit (a frame
-    /// without one, e.g. the start state 30 00 00 00 00 20 00, is no reading; no rule reads it as open leads).
+    /// without one, e.g. the start state 30 00 00 00 00 20 00, is no reading; no rule reads it as
+    /// open leads).
     pub fn measuring(&self) -> bool {
         self.func.is_some()
     }
@@ -660,8 +661,8 @@ impl Target {
     }
 }
 
-/// Steps from `cur` (None = unknown, e.g. right after start) to `t` (C5, C6): a pattern only when the input path
-/// changes, then SELECT presses along the group cycle.
+/// Steps from `cur` (None = unknown, e.g. right after start) to `t` (C5, C6): a pattern only when
+/// the input path changes, then SELECT presses along the group cycle.
 pub fn plan_to(cur: Option<State>, t: Target) -> Plan {
     let mut p = Plan::new();
     let group = t.func.group();

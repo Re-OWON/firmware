@@ -31,7 +31,8 @@ fn setup(ch1: bool, ch2: bool) -> Setup {
 fn math_take(n: u32) -> RunMeas {
     RunMeas { levels: Some(levels(n)), timing: None, run_mean: None }
 }
-/// Settings: Show On, the measures mask, the Source (0 / 1 = channels, 2 = Math with the Math item on).
+/// Settings: Show On, the measures mask, the Source (0 / 1 = channels, 2 = Math with the Math item
+/// on).
 fn settings(mask: u16, source: u8, math: u8) -> UserSettings {
     let mut s = UserSettings::new();
     s.set(Setting::MeasureOn, 1);
@@ -464,8 +465,9 @@ fn lanes(s: &Setup, ch2: bool) -> bool {
     s.acq().derive().regs.interleave
 }
 
-/// After a V/div, offset, coupling, invert, on/off, bandwidth limit or probe change the source channel has no counter
-/// value for 700 ms (longer for a slow signal), on the screen and in the update the USB replies read; the other channel keeps its value.
+/// After a V/div, offset, coupling, invert, on/off, bandwidth limit or probe change the source
+/// channel has no counter value for 700 ms (longer for a slow signal), on the screen and in the
+/// update the USB replies read; the other channel keeps its value.
 #[test]
 fn counter_has_no_value_until_700_ms_after_a_front_end_change() {
     let raw = measure::StatsRaw { events: 67, ticks: 67 * 125_000 }; // 1 kHz
@@ -507,7 +509,8 @@ fn counter_has_no_value_until_700_ms_after_a_front_end_change() {
         for dt in (0..700).step_by(100) {
             assert_eq!(tick(&s, &user, raw, t + dt), (None, [None, ch2]), "step {step} +{dt} ms");
         }
-        // a channel that is off shows no counter value (readout), but its reading is back after the hold
+        // a channel that is off shows no counter value (readout), but its reading is back after the
+        // hold
         let shown_back = s.ch[0].on.then_some(1_000_000);
         assert_eq!(
             tick(&s, &user, raw, t + 700),
@@ -516,7 +519,8 @@ fn counter_has_no_value_until_700_ms_after_a_front_end_change() {
         );
         t += 10_000;
     }
-    // CH2 off at the fastest rate: CH1 gets both ADC lanes, so it is held too although its own settings stay
+    // CH2 off at the fastest rate: CH1 gets both ADC lanes, so it is held too although its own
+    // settings stay
     s.tb = Tb::Ns5;
     assert_ne!(lanes(&s, false), lanes(&s, true), "the setup must reach the two-lane rate");
     for on in [false, true] {

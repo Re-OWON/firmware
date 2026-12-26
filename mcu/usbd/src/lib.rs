@@ -20,13 +20,13 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-//! `usb-device` bus driver for the GD32F303 USBD (the STM32F103 USBFS register block; packet RAM 512 B, one 16-bit
-//! half-word per 32-bit word = stm32-usbd `MemoryAccess::Word16x1`; 8 endpoint registers). Derived from stm32-usbd
-//! 0.8.0, kept as our own crate.
+//! `usb-device` bus driver for the GD32F303 USBD (the STM32F103 USBFS register block; packet RAM
+//! 512 B, one 16-bit half-word per 32-bit word = stm32-usbd `MemoryAccess::Word16x1`; 8 endpoint
+//! registers). Derived from stm32-usbd 0.8.0, kept as our own crate.
 //!
-//! Register and packet-RAM access goes through the [`Hardware`] trait: [`ChipHardware`] on the chip, a hardware
-//! model in the host tests (`tests/`). [`Peripheral`] is the one static object per USBD block, shared by the interrupt entry and
-//! the [`UsbBus`] (`usb-device` side).
+//! Register and packet-RAM access goes through the [`Hardware`] trait: [`ChipHardware`] on the
+//! chip, a hardware model in the host tests (`tests/`). [`Peripheral`] is the one static object per
+//! USBD block, shared by the interrupt entry and the [`UsbBus`] (`usb-device` side).
 
 #![no_std]
 
@@ -42,8 +42,8 @@ use critical_section::Mutex;
 use registers::*;
 
 pub use bus::UsbBus;
-/// The registers of this chip as `H`. A program only names the type: `Peripheral::on_chip` builds it
-/// and nothing hands it out again, so no address comes from outside this crate.
+/// The registers of this chip as `H`. A program only names the type: `Peripheral::on_chip` builds
+/// it and nothing hands it out again, so no address comes from outside this crate.
 pub type ChipHardware = mmio::Mmio;
 
 /// Register and packet-RAM access of one USBD block.
@@ -51,7 +51,8 @@ pub trait Hardware: Sync {
     /// Low 16 bits of the register at byte offset `offset` (see [`registers`]).
     fn read_register(&self, offset: usize) -> u16;
     fn write_register(&self, offset: usize, value: u16);
-    /// Packet RAM half-word at USB-local byte address `address` (even, 0..512; the BTABLE address space).
+    /// Packet RAM half-word at USB-local byte address `address` (even, 0..512; the BTABLE address
+    /// space).
     fn read_packet_ram(&self, address: usize) -> u16;
     fn write_packet_ram(&self, address: usize, value: u16);
     /// Chip specific: USBD clock on (prescaler first) and the block reset pulsed.
@@ -66,19 +67,20 @@ pub trait RegisterModel: Hardware {}
 /// Packet RAM size in bytes (USB-local address space).
 pub const PACKET_RAM_SIZE: usize = 512;
 
-/// Transfer and bus events captured by the interrupt entry, consumed by the bus (`poll()`, `read()`,
-/// `reset()`). Both sides change them inside a critical section only (`Peripheral::update`).
-/// Endpoint masks: bit n = endpoint n.
+/// Transfer and bus events captured by the interrupt entry, consumed by the bus (`poll()`,
+/// `read()`, `reset()`). Both sides change them inside a critical section only
+/// (`Peripheral::update`). Endpoint masks: bit n = endpoint n.
 #[derive(Clone, Copy, Default)]
 pub(crate) struct Latches {
-    /// OUT/SETUP packet received and its CTR_RX cleared; for endpoints other than a re-armed EP0 status ZLP the
-    /// packet waits in packet RAM (STAT_RX NAK) until `read()` copies it and re-arms
+    /// OUT/SETUP packet received and its CTR_RX cleared; for endpoints other than a re-armed EP0
+    /// status ZLP the packet waits in packet RAM (STAT_RX NAK) until `read()` copies it and re-arms
     pub out_received: u8,
     /// IN packet collected by the host (CTR_TX cleared)
     pub in_complete: u8,
     /// the latched EP0 packet is a SETUP
     pub setup_received: bool,
-    /// the latched EP0 packet is a status ZLP the interrupt entry already acknowledged and re-armed (STAT_RX VALID)
+    /// the latched EP0 packet is a status ZLP the interrupt entry already acknowledged and re-armed
+    /// (STAT_RX VALID)
     pub ep0_zlp_rearmed: bool,
     pub reset: bool,
     /// newer than a latched `reset` or `wakeup`
@@ -94,13 +96,14 @@ pub struct Ep0Counters {
     pub zlp_acks: u32,
     /// SETUP packets latched
     pub setups: u32,
-    /// CTR_RX without the SETUP flag and with a count != 0: control data-stage OUT packets (e.g. CDC SET_LINE_CODING)
-    /// and a SETUP stored over a pending OUT packet without its SETUP flag (measured on a unit)
+    /// CTR_RX without the SETUP flag and with a count != 0: control data-stage OUT packets (e.g.
+    /// CDC SET_LINE_CODING) and a SETUP stored over a pending OUT packet without its SETUP flag
+    /// (measured on a unit)
     pub out_without_setup: u32,
 }
 
-/// One USBD block: its hardware access and the latches, shared by the interrupt entry and the bus (the fw keeps it in
-/// a static).
+/// One USBD block: its hardware access and the latches, shared by the interrupt entry and the bus
+/// (the fw keeps it in a static).
 pub struct Peripheral<H> {
     hardware: H,
     latches: Mutex<Cell<Latches>>,
@@ -167,10 +170,11 @@ impl<H: Hardware> Peripheral<H> {
 
     /// USBD_LP interrupt entry (registers + latches only; no usb-device object). Clears every
     /// pending flag it handles so the interrupt line drops, and latches the event for `poll()`:
-    /// - EP0 status ZLP: CTR_RX cleared and EP0 re-armed (STAT_RX VALID) at once, so a SETUP that follows within the
-    ///   main loop's pass finds CTR_RX clear (a SETUP over a pending CTR_RX is stored without
-    ///   its SETUP flag, measured on a unit);
-    /// - EP0 SETUP: CTR_RX cleared, latched (replaces a ZLP latch); STAT_RX stays NAK until `read()`;
+    /// - EP0 status ZLP: CTR_RX cleared and EP0 re-armed (STAT_RX VALID) at once, so a SETUP that
+    ///   follows within the main loop's pass finds CTR_RX clear (a SETUP over a pending CTR_RX is
+    ///   stored without its SETUP flag, measured on a unit);
+    /// - EP0 SETUP: CTR_RX cleared, latched (replaces a ZLP latch); STAT_RX stays NAK until
+    ///   `read()`;
     /// - other OUT packets: CTR_RX cleared, latched, not re-armed (the packet waits for `read()`);
     /// - IN complete: CTR_TX cleared, latched;
     /// - bus RESET / SUSPEND / WAKEUP: the flag cleared, latched (WAKEUP also clears FSUSP,
@@ -200,8 +204,9 @@ impl<H: Hardware> Peripheral<H> {
             latches.suspend = false;
             latches.reset = true;
         }
-        // one endpoint per step, the one ISTR EP_ID names (hardware priority order); every step clears that endpoint's
-        // CTR flags, so the bound is never reached unless the hardware re-flags endpoints faster than this loop runs
+        // one endpoint per step, the one ISTR EP_ID names (hardware priority order); every step
+        // clears that endpoint's CTR flags, so the bound is never reached unless the hardware
+        // re-flags endpoints faster than this loop runs
         let mut flags = flags;
         for _ in 0..2 * ENDPOINT_COUNT {
             if flags & FLAG_TRANSFER == 0 {
@@ -230,7 +235,8 @@ impl<H: Hardware> Peripheral<H> {
             } else {
                 let count = hw.read_packet_ram(descriptor_count_rx(0)) & COUNT_RX_RECEIVED;
                 if count == 0 && !latches.setup_received {
-                    // status ZLP: acknowledge and re-arm now (the main loop may not poll for milliseconds)
+                    // status ZLP: acknowledge and re-arm now (the main loop may not poll for
+                    // milliseconds)
                     let epr = hw.read_register(register);
                     hw.write_register(register, epr_set_status_rx(epr, EndpointStatus::Valid));
                     latches.ep0_zlp_rearmed = true;
@@ -244,8 +250,8 @@ impl<H: Hardware> Peripheral<H> {
                     #[cfg(feature = "debug-cmds")]
                     self.count(|counters| &mut counters.out_without_setup);
                 }
-                // (a ZLP while a SETUP latch waits cannot arrive: STAT_RX is NAK after the SETUP until read(); if it
-                // did, the SETUP latch is kept and the ZLP dropped)
+                // (a ZLP while a SETUP latch waits cannot arrive: STAT_RX is NAK after the SETUP
+                // until read(); if it did, the SETUP latch is kept and the ZLP dropped)
             }
         }
         if epr & EP_TRANSFER_TX != 0 {
@@ -267,9 +273,10 @@ impl<H: Hardware> Peripheral<H> {
         });
     }
 
-    /// The data toggles `toggles` (`EP_TOGGLE_RX` and / or `EP_TOGGLE_TX`) of the endpoints `endpoints` back to DATA0
-    /// (USB 2.0 9.4.5, CLEAR_FEATURE(ENDPOINT_HALT), and 9.1.1.5, SET_CONFIGURATION and
-    /// SET_INTERFACE; stm32-usbd does none of them; called by the bus at the SETUP read). Writing the current DTOG value as the toggle mask flips it to 0.
+    /// The data toggles `toggles` (`EP_TOGGLE_RX` and / or `EP_TOGGLE_TX`) of the endpoints
+    /// `endpoints` back to DATA0 (USB 2.0 9.4.5, CLEAR_FEATURE(ENDPOINT_HALT), and 9.1.1.5,
+    /// SET_CONFIGURATION and SET_INTERFACE; stm32-usbd does none of them; called by the bus at the
+    /// SETUP read). Writing the current DTOG value as the toggle mask flips it to 0.
     pub fn reset_data_toggles(&self, endpoints: core::ops::Range<usize>, toggles: u16) {
         critical_section::with(|_| {
             for index in endpoints.start..endpoints.end.min(ENDPOINT_COUNT) {
@@ -280,8 +287,8 @@ impl<H: Hardware> Peripheral<H> {
         });
     }
 
-    /// A packet waits in the IN endpoint `ep`'s buffer (STAT_TX == VALID: loaded, not yet collected by the host; the
-    /// peripheral sets NAK when the host ACKs it).
+    /// A packet waits in the IN endpoint `ep`'s buffer (STAT_TX == VALID: loaded, not yet collected
+    /// by the host; the peripheral sets NAK when the host ACKs it).
     pub fn in_packet_waiting(&self, ep: usb_device::endpoint::EndpointAddress) -> bool {
         // one register read: atomic by itself
         let status = |index| status_tx(self.hardware.read_register(endpoint_register(index)));

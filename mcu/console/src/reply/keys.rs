@@ -76,7 +76,8 @@ pub fn key<'a>(name: &'a str, event: Event, done: &'a str, note: KeyNote) -> imp
     })
 }
 
-/// How a `GEN` command ended (fw acquire set_gen: `Ok(Some(regs))`, `Ok(None)`, `Err(image id)`; id 0 = no master).
+/// How a `GEN` command ended (fw acquire set_gen: `Ok(Some(regs))`, `Ok(None)`, `Err(image id)`; id
+/// 0 = no master).
 pub enum GenOutcome {
     On {
         band_word: u16,
@@ -89,11 +90,13 @@ pub enum GenOutcome {
     NotClean {
         id: u16,
     },
-    /// An arbitrary-wave file load runs; a setting that only writes settings waits (nothing written).
+    /// An arbitrary-wave file load runs; a setting that only writes settings waits (nothing
+    /// written).
     Busy,
 }
 
-/// `GEN on band <hex4> ref <n> gain <n> phase <hex12>`, `GEN off`, `GEN no master`, `GEN not clean image <hex4>`, `GEN busy`.
+/// `GEN on band <hex4> ref <n> gain <n> phase <hex12>`, `GEN off`, `GEN no master`,
+/// `GEN not clean image <hex4>`, `GEN busy`.
 pub fn gen(o: GenOutcome) -> impl ReplyText {
     line(move |out| {
         let _ = match o {
@@ -210,8 +213,9 @@ pub fn fft_view() -> impl ReplyText {
     crate::reply_lit(lit!(b"FFT on view"))
 }
 
-/// What `SETUP?` appends to the user setup: the rest of what the scope page's chrome draws (the sample rate /
-/// trigger delay / volts-per-div slots), so the host render (`uirender --scope`) matches a unit at any setting.
+/// What `SETUP?` appends to the user setup: the rest of what the scope page's chrome draws (the
+/// sample rate / trigger delay / volts-per-div slots), so the host render (`uirender --scope`)
+/// matches a unit at any setting.
 pub struct SetupMore<'a> {
     /// The Trigger Coupling menu value is AC.
     pub trig_ac: bool,
@@ -219,18 +223,21 @@ pub struct SetupMore<'a> {
     pub math: u8,
     /// Probe factor per channel (1 / 10).
     pub probe: [u16; 2],
-    /// The overlay state the scope page draws outside the plot area (the rest of what `uirender --scope` needs).
+    /// The overlay state the scope page draws outside the plot area (the rest of what
+    /// `uirender --scope` needs).
     pub overlay: SetupOverlay<'a>,
 }
 
-/// The overlay inputs of `ui::screen::draw` that live in the user settings, plus the decode job's idle reason.
+/// The overlay inputs of `ui::screen::draw` that live in the user settings, plus the decode job's
+/// idle reason.
 pub struct SetupOverlay<'a> {
     /// `UserSettings::decode` (`decode::menu::DecodeOptions::pack`).
     pub decode: u16,
     /// `DECODE?`'s `why` word of the job (`-|off|hold|nosetup|peak|inputoff|rate`,
     /// decode::job::Idle::tag).
     pub decode_why: &'a str,
-    /// `UserSettings::show` (0 Off, 1 On, 2 Stats, 3 All) and `measures` (chosen types, bit k = type k) and the measure source.
+    /// `UserSettings::show` (0 Off, 1 On, 2 Stats, 3 All) and `measures` (chosen types, bit k =
+    /// type k) and the measure source.
     pub show: u8,
     pub measures: u16,
     pub measure_source: u8,
@@ -385,8 +392,8 @@ record_fields!(impl SegShown {
 });
 
 /// `SETUP3?` as the raw record `%SETUP3 <serial> <fw> <note> <box note> <has> <words>` of the table
-/// `Setup3` (the texts first, so a text ending in blanks is not at the line end). A control byte of a
-/// text is sent as `?` (Rec::text), so the record stays one line.
+/// `Setup3` (the texts first, so a text ending in blanks is not at the line end). A control byte of
+/// a text is sent as `?` (Rec::text), so the record stays one line.
 pub fn setup3<'a>(s: &'a Setup3<'a>) -> impl ReplyText + 'a {
     record::<_, 31, 4>("SETUP3", s)
 }
@@ -448,7 +455,8 @@ pub fn setup<'a>(s: &'a Setup, running: bool, more: &'a SetupMore) -> impl Reply
     })
 }
 
-/// What `SLOT?` reads of one slot: `U` a saved setting, `E` empty, `?` unreadable (no drive, USB busy, read error).
+/// What `SLOT?` reads of one slot: `U` a saved setting, `E` empty, `?` unreadable (no drive, USB
+/// busy, read error).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SlotState {
     Used,
@@ -470,7 +478,8 @@ pub fn slot_query<'a>(slots: &'a [SlotState; 8]) -> impl ReplyText + 'a {
     })
 }
 
-/// `SLOT CLR <1..8> ok|err`: err = the clear was refused (no drive, or an earlier slot change not written yet).
+/// `SLOT CLR <1..8> ok|err`: err = the clear was refused (no drive, or an earlier slot change not
+/// written yet).
 pub fn slot_clear(slot: u8, ok: bool) -> impl ReplyText {
     line(move |out| {
         let _ = write!(out, "SLOT CLR {} {}", u32::from(slot) + 1, if ok { "ok" } else { "err" });
@@ -560,7 +569,8 @@ mod tests {
         assert_eq!(text(note("", None)), "NOTE - -\r\n");
         assert_eq!(text(note("T1", Some("hello"))), "NOTE T1 hello\r\n");
         text(note("TAGTAGTAG", Some(&"x".repeat(44)))); // ui::note::MAX_CHARS = 44
-        // DMM page: the session note (dmm_ui.note: log start / stop, hold, REL) answers without a tag, spaces kept
+        // DMM page: the session note (dmm_ui.note: log start / stop, hold, REL) answers without a
+        // tag, spaces kept
         assert_eq!(text(note("", Some("Log started"))), "NOTE - Log started\r\n");
         assert_eq!(text(focus("CH2")), "FOCUS CH2\r\n");
     }
@@ -678,7 +688,9 @@ mod tests {
             trig_ac: true,
             math: u8::MAX,
             probe: [u16::MAX; 2],
-            // the overlay fields at their menu maxima (Show 3, 12 measure kinds, source CH1 / CH2 / Math, cursor type 3 / active 2 and positions on the 320 x 240 screen, Segments choice 4)
+            // the overlay fields at their menu maxima (Show 3, 12 measure kinds, source CH1 / CH2 /
+            // Math, cursor type 3 / active 2 and positions on the 320 x 240 screen, Segments
+            // choice 4)
             overlay: SetupOverlay {
                 decode: u16::MAX,
                 decode_why: "inputoff",
@@ -692,7 +704,8 @@ mod tests {
                 seg: 4,
             },
         };
-        // the enum fields are their variant index (Sweep Normal 1, Depth S16K 3, Slope Falling 1, AcqMode HiRes 2, Coupling Gnd 2)
+        // the enum fields are their variant index (Sweep Normal 1, Depth S16K 3, Slope Falling 1,
+        // AcqMode HiRes 2, Coupling Gnd 2)
         assert_eq!(
             text(setup(&worst, true, &wm)),
             "%SETUP inputoff 22 1 1 1 -80000000 1 ff -80000000 1 ff -80000000 3 0 -80000000 1 1 2 1 ff 2 2 ffff ffff ffff 3 fff 2 1 3 2 -64 ef 13f -64 1 4\r\n"
@@ -748,7 +761,8 @@ mod tests {
             text(setup2(&n)),
             "%SETUP2 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0\r\n"
         );
-        // the worst case (all four REF slots shown at their menu maxima, the longest Missing text, FFT at its maxima) is far below LINE_CAP
+        // the worst case (all four REF slots shown at their menu maxima, the longest Missing text,
+        // FFT at its maxima) is far below LINE_CAP
         let w = Setup2 {
             fft: Some(FftView {
                 source: u16::MAX,
@@ -780,7 +794,8 @@ mod tests {
             text(setup2(&w)),
             "%SETUP2 7ff ffff ffff ffff ffff ffff -dd0001 -dd0001 -dd0001 -dd0001 ff 3 1 ff ff ff ff 1 1 1 ff 1 1 -1 -1 ffff -8000 1 ffff -8000 ffff -8000 -1 -1 -1\r\n"
         );
-        // the wire code of a Missing is its position: the first five keep their values, new causes follow
+        // the wire code of a Missing is its position: the first five keep their values, new causes
+        // follow
         let all = [
             Missing::Empty,
             Missing::NoDrive,
@@ -847,7 +862,8 @@ mod tests {
             text(setup3(&n_setup())),
             "%SETUP3 0  0  0  0  0 0 0 ff 0 ff 0 0 0 0 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0\r\n"
         );
-        // the worst case: every field at its maximum, the note at ui::note::MAX_CHARS (44), the box note longer than the host's 32-character cut
+        // the worst case: every field at its maximum, the note at ui::note::MAX_CHARS (44), the box
+        // note longer than the host's 32-character cut
         let w = Setup3 {
             path: [u8::MAX; 6],
             on_ms: u64::MAX,

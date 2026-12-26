@@ -46,8 +46,8 @@ pub struct ChannelView<'a> {
     pub zero_row: i32,
 }
 
-/// The fresh look's state pill (r1_1 / r1_2): green = acquiring with trigger lock (Trig, Scan), orange = waiting
-/// for a trigger (Auto untriggered, Ready), red = stopped.
+/// The fresh look's state pill (r1_1 / r1_2): green = acquiring with trigger lock (Trig, Scan),
+/// orange = waiting for a trigger (Auto untriggered, Ready), red = stopped.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Pill {
     Trig,
@@ -65,8 +65,8 @@ pub struct MainView<'a> {
     pub acq_tag: &'a str,
     /// The acquisition low-pass is on: the HOR cell shows its icon under the tag.
     pub acq_lp: bool,
-    /// Acquisition ETS state (hold_ets.rs): Off = no tag; else the HOR cell shows "ETS" in place of `acq_tag`, dim
-    /// while the bins fill, solid when locked, "ETS?" after a timeout.
+    /// Acquisition ETS state (hold_ets.rs): Off = no tag; else the HOR cell shows "ETS" in place of
+    /// `acq_tag`, dim while the bins fill, solid when locked, "ETS?" after a timeout.
     pub ets: scope_core::hold::EtsState,
     /// Record length text of the fresh top strip, e.g. "8K".
     pub record_len: &'a str,
@@ -75,14 +75,15 @@ pub struct MainView<'a> {
     pub timebase: Quantity<'a>,
     /// e.g. "0.000ps".
     pub trig_delay: &'a str,
-    /// Trigger-position bar: displayed window [start, end] columns and the trigger column (centre of its marker).
+    /// Trigger-position bar: displayed window [start, end] columns and the trigger column (centre
+    /// of its marker).
     pub window: (i32, i32),
     pub trig_col_bar: i32,
     /// The top bar's power symbol (USB plug, battery bars, bolt, low-battery marks).
     pub power: PowerShown,
     pub ch: [ChannelView<'a>; 2],
-    /// The knob focus: the selected channel box (`selected`); HOR: the `M:` and `T:` boxes, TRIG: the
-    /// trigger box and the `T:` box are drawn as the selected box (light grey, black text).
+    /// The knob focus: the selected channel box (`selected`); HOR: the `M:` and `T:` boxes, TRIG:
+    /// the trigger box and the `T:` box are drawn as the selected box (light grey, black text).
     pub focus: Focus,
     /// e.g. "250KSa/s" or "250kSa/s" (`chrome3`, per look).
     pub sample_rate: &'a str,
@@ -99,8 +100,8 @@ pub struct MainView<'a> {
     pub trig_level_row: i32,
     /// Screen column of the trigger time (centre column of its top marker; 160 = T:0).
     pub trig_time_col: i32,
-    /// Trigger position markers (time pentagon, top-bar record triangle) drawn; false in roll (roll review an
-    /// untriggered roll record has no trigger position).
+    /// Trigger position markers (time pentagon, top-bar record triangle) drawn; false in roll (roll
+    /// review an untriggered roll record has no trigger position).
     pub trig_pos_shown: bool,
     /// A menu is open (the status cells then draw above the menu tray, `menu_cells`, and
     /// leave row 221 to the tray). `live` sets false, `screen::draw` the menu's state.
@@ -172,22 +173,25 @@ const TAG_DIGIT: [&str; 2] = ["1", "2"];
 // The chrome drawing (boxes, icons, markers, `draw`) is the look module `crate::main_chrome`.
 pub use crate::main_chrome::{MENU_CELLS, STATE_PILL, draw, menu_cells};
 
-/// First row of the REF info lines (top of the cell, Baseline::Top): inside the plot below the top bar (rows 0..=18)
-/// and the frame row 19 + its 2-pixel ticks, as the cursor readout (cursor.rs ROW_MIN + 2).
+/// First row of the REF info lines (top of the cell, Baseline::Top): inside the plot below the top
+/// bar (rows 0..=18) and the frame row 19 + its 2-pixel ticks, as the cursor readout (cursor.rs
+/// ROW_MIN + 2).
 pub const REF_INFO_ROW: i32 = KEY_AREA.y0 + 3;
 /// Left column of the REF info lines (cursor readout column, cursor.rs COL_MIN + 2).
 pub const REF_INFO_COL: i32 = KEY_AREA.x0 + 3;
 /// Line pitch of the info lines (the 12-row text cell of `draw::text`).
 pub const REF_INFO_PITCH: i32 = 12;
-/// First row and height of the FFT range text's box (under the `M:` box of the top bar) when nothing is above it.
+/// First row and height of the FFT range text's box (under the `M:` box of the top bar) when
+/// nothing is above it.
 pub const RANGE_TOP: i32 = KEY_AREA.y0 + 1;
 pub const RANGE_H: i32 = 13;
 
 /// The texts at the top left of the plot stack top-down instead of overlapping: the
-/// cursor readout box (`cursor::readout_rows`), the FFT range text (`fft` = FFT on), the REF info lines (`ref_lines`).
-/// A text whose rows would hit one above it starts right below that one. Returns (first row of the range box, first row of
-/// the first REF info line); with no cursors and no FFT the REF lines stay at REF_INFO_ROW. Rows only (no value formatted),
-/// so the placement is the same in every band and does not follow the readout box dodging to the right.
+/// cursor readout box (`cursor::readout_rows`), the FFT range text (`fft` = FFT on), the REF info
+/// lines (`ref_lines`). A text whose rows would hit one above it starts right below that one.
+/// Returns (first row of the range box, first row of the first REF info line); with no cursors and
+/// no FFT the REF lines stay at REF_INFO_ROW. Rows only (no value formatted), so the placement is
+/// the same in every band and does not follow the readout box dodging to the right.
 pub fn left_stack(readout: Option<(i32, i32)>, fft: bool, ref_lines: usize) -> (i32, i32) {
     let hit = |a: (i32, i32), b: (i32, i32)| a.0 <= b.1 && b.0 <= a.1;
     let mut range_top = RANGE_TOP;
@@ -206,7 +210,8 @@ pub fn left_stack(readout: Option<(i32, i32)>, fft: bool, ref_lines: usize) -> (
     (range_top, ref_top)
 }
 
-/// Number of REF info lines `ref_info` draws: one per shown slot with info, plus the "missing" line.
+/// Number of REF info lines `ref_info` draws: one per shown slot with info, plus the "missing"
+/// line.
 pub fn ref_info_lines(refs: &crate::refs::RefShown) -> usize {
     (0..scope_core::refwave::SLOTS).filter(|&s| refs.info(s).is_some()).count()
         + usize::from(refs.missing().is_some())
@@ -240,9 +245,10 @@ pub fn ref_info_line(
 }
 
 /// The REF info lines upper left in the plot (manual 'Display On': address number and waveform
-/// information upper left): one line per shown slot (R1 first), then the last Display On that found nothing
-/// ("R<n>: No waveform saved"); REF colour (palette 12 = the FPGA REF_COLOUR) on the panel colour as the cursor
-/// readout. `first_row` = the top row of the first line (`left_stack`: below the cursor readout box and the FFT range text).
+/// information upper left): one line per shown slot (R1 first), then the last Display On that found
+/// nothing ("R<n>: No waveform saved"); REF colour (palette 12 = the FPGA REF_COLOUR) on the panel
+/// colour as the cursor readout. `first_row` = the top row of the first line (`left_stack`: below
+/// the cursor readout box and the FFT range text).
 pub fn ref_info(f: &mut Frame, refs: &crate::refs::RefShown, first_row: i32) {
     ref_info_through(f, refs, first_row, crate::band_work::Direct);
 }
@@ -293,9 +299,10 @@ pub fn reference(f: &mut Frame) {
     draw(f, &reference_view(&mut text));
 }
 
-/// `REFERENCE_VIEW` with the five formatted texts (trigger delay, timebase, trigger level, sample rate, V/div scales)
-/// written by the live formatters from the reference values (0 ps, "1.0ms", 0 uV, 250 kSa/s, 1 V): the look's own prefix
-/// table and zero text (`main_chrome::CHROME_PREFIX`, `CHROME_ZERO`).
+/// `REFERENCE_VIEW` with the five formatted texts (trigger delay, timebase, trigger level, sample
+/// rate, V/div scales) written by the live formatters from the reference values (0 ps, "1.0ms", 0
+/// uV, 250 kSa/s, 1 V): the look's own prefix table and zero text (`main_chrome::CHROME_PREFIX`,
+/// `CHROME_ZERO`).
 pub fn reference_view(t: &mut LiveText) -> MainView<'_> {
     *t = LiveText::new();
     let _ = look_eng4(&mut t.delay, 0, -12, "s");
@@ -358,10 +365,12 @@ pub struct PowerInput {
     pub low_battery_off: bool,
 }
 
-/// What the top bar's power symbol shows (the `MainView` power fields; the DMM / GEN pages carry it in their views).
+/// What the top bar's power symbol shows (the `MainView` power fields; the DMM / GEN pages carry it
+/// in their views).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct PowerShown {
-    /// External power from the PB0 pin: USB plug + charging bolt (assumption: see `PowerInput::external`).
+    /// External power from the PB0 pin: USB plug + charging bolt (assumption: see
+    /// `PowerInput::external`).
     pub external: bool,
     /// Battery charge 0..=4 bars; None = no reading of the cell (the symbol is dimmed).
     pub battery_bars: Option<u8>,
@@ -369,12 +378,14 @@ pub struct PowerShown {
     pub low_battery_off: bool,
     /// A red '!' in the battery icon at 0 bars: below the lowest bar level `BAR_MV[0]` (3500 mV),
     /// and from 0 bars up to
-    /// `BAR_MV[0] + BAR_ADD_MV` (3550 mV, the first bar's hysteresis; measurements may be affected).
+    /// `BAR_MV[0] + BAR_ADD_MV` (3550 mV, the first bar's hysteresis; measurements may be
+    /// affected).
     pub low_battery_warn: bool,
 }
 
 impl PowerShown {
-    /// The symbol of the power state `p` (USB plug and bolt from the external-power pin, bars from the cell voltage).
+    /// The symbol of the power state `p` (USB plug and bolt from the external-power pin, bars from
+    /// the cell voltage).
     pub fn of(p: PowerInput) -> Self {
         PowerShown {
             external: p.external,
@@ -435,7 +446,8 @@ pub struct RecordWindow {
     pub shown: u32,
 }
 
-/// The live main-screen state that the app derives from its acquisition setup and menu (fw fills it).
+/// The live main-screen state that the app derives from its acquisition setup and menu (fw fills
+/// it).
 #[derive(Clone, Copy, Debug)]
 pub struct LiveInput {
     /// The Acquisition mode in effect (Setup.mode; the HOR cell's tag).
@@ -446,7 +458,8 @@ pub struct LiveInput {
     pub ets: scope_core::hold::EtsState,
     /// The acquisition is started and not held by RUN/STOP (run marker).
     pub running: bool,
-    /// The top-bar state (mode label and pill): `Status::of` of the sweep, the trigger and RUN/STOP.
+    /// The top-bar state (mode label and pill): `Status::of` of the sweep, the trigger and
+    /// RUN/STOP.
     pub status: Status,
     /// Roll (scan) mode (fpgamap Acq::roll): the trigger position marker is not shown.
     pub roll: bool,
@@ -458,16 +471,18 @@ pub struct LiveInput {
     /// 0 = CH1, 1 = CH2.
     pub trig_source: ChannelId,
     pub rising: bool,
-    /// Trigger level in pixels above its reference: DC = the source channel's GND marker, AC = the source's running mean.
+    /// Trigger level in pixels above its reference: DC = the source channel's GND marker, AC = the
+    /// source's running mean.
     pub trig_level_px: i32,
-    /// Trigger menu Coupling = AC (the trigger label shows the trigger coupling, not the channel's).
+    /// Trigger menu Coupling = AC (the trigger label shows the trigger coupling, not the
+    /// channel's).
     pub trig_ac: bool,
-    /// Source channel's running mean in pixels above the centre (FPGA TRIG_MEAN, 1 code = 1 px): the AC level reference
-    /// (the FPGA threshold is mean + level).
+    /// Source channel's running mean in pixels above the centre (FPGA TRIG_MEAN, 1 code = 1 px):
+    /// the AC level reference (the FPGA threshold is mean + level).
     pub trig_mean_px: i32,
     /// What the arrows act on (the stored focus): CH1/CH2 = that channel's box, HOR = `M:` + `T:`,
-    /// TRIG = trigger box + `T:`, FFT = the CH2 box (the FFT scale box), CURSOR = none of these (the cursor readout box
-    /// is ui::cursor's).
+    /// TRIG = trigger box + `T:`, FFT = the CH2 box (the FFT scale box), CURSOR = none of these
+    /// (the cursor readout box is ui::cursor's).
     pub focus: scope_core::focus::Focus,
     /// Horizontal position: trigger time right of the screen centre in ps (negative = left).
     pub h_pos_ps: i64,
@@ -515,7 +530,8 @@ fn amp_unit(amp: bool) -> &'static str {
 }
 
 /// The Math scale text ("10.0kV^2") of one division `u` in the unit `level`, through `chrome3`.
-/// The SI prefix scales the whole squared unit (instrument convention): "10.0kV^2" = 10 k(V^2) = 1e4 V^2, not (kV)^2.
+/// The SI prefix scales the whole squared unit (instrument convention): "10.0kV^2" = 10 k(V^2) =
+/// 1e4 V^2, not (kV)^2.
 pub fn math_scale_text(
     w: &mut crate::text::Text24,
     u: scope_core::chan_math::Unit,
@@ -529,10 +545,10 @@ pub fn math_scale_text(
     chrome3(w, v as i64, exp, level.text())
 }
 
-/// Record length text: a multiple of 1024 in binary K ("64K" = 65536 samples, the Length menu and :ACQuire:DEPMem names),
-/// else whole thousands truncated ("8K" = 8000 samples), below 1000 the count (65536 showed "65K").
-/// The 8192 samples of `Depth::S8K` (console `SHADOW DEPTH`) are written in full: "8K" is the
-/// 8000 of the menu. Also DEPMEM of the SCPI header (app::scpi_tree).
+/// Record length text: a multiple of 1024 in binary K ("64K" = 65536 samples, the Length menu and
+/// :ACQuire:DEPMem names), else whole thousands truncated ("8K" = 8000 samples), below 1000 the
+/// count (65536 showed "65K"). The 8192 samples of `Depth::S8K` (console `SHADOW DEPTH`) are
+/// written in full: "8K" is the 8000 of the menu. Also DEPMEM of the SCPI header (app::scpi_tree).
 pub fn record_len<W: core::fmt::Write>(w: &mut W, len: u32) -> core::fmt::Result {
     // Plain writes, no write!: core::fmt::write sits in slow flash and this runs in screen::draw.
     if len == scope_core::acq::Depth::S8K.samples() {
@@ -572,10 +588,11 @@ pub(crate) fn level_marker_bands(px: i32) -> crate::BandMask {
     crate::band_mask(row - half, row + half)
 }
 
-/// Screen column of the trigger time, not clamped: `cursor::TRIG_COL` = T:0, `PX_PER_DIV` columns per division, rounded half
-/// away from zero (saturating at the i64 range). The time cursors count from it (`cursor::Scale::trig_col`).
-/// No 128-bit arithmetic: round(|h| * px / tb) = q * px + (r * px + tb / 2) / tb
-/// with h = q * tb + r, the second term by `PX_PER_DIV` additions of r (each below tb) so nothing overflows u64.
+/// Screen column of the trigger time, not clamped: `cursor::TRIG_COL` = T:0, `PX_PER_DIV` columns
+/// per division, rounded half away from zero (saturating at the i64 range). The time cursors count
+/// from it (`cursor::Scale::trig_col`). No 128-bit arithmetic: round(|h| * px / tb) = q * px + (r *
+/// px + tb / 2) / tb with h = q * tb + r, the second term by `PX_PER_DIV` additions of r (each
+/// below tb) so nothing overflows u64.
 pub fn trig_col(h_pos_ps: i64, tb_ps: u64) -> i64 {
     let px = crate::cursor::PX_PER_DIV as u64;
     let tb = tb_ps.max(1);
@@ -602,14 +619,15 @@ pub fn trig_time_col(h_pos_ps: i64, tb_ps: u64) -> i32 {
         as i32
 }
 
-/// Rows the top bar texts (M: box, trigger delay) can reach, and the bottom bar texts (scales, rate, trigger label and
-/// level): the bar boxes of `top_bar` / `bottom_bar`.
+/// Rows the top bar texts (M: box, trigger delay) can reach, and the bottom bar texts (scales,
+/// rate, trigger label and level): the bar boxes of `top_bar` / `bottom_bar`.
 pub const TOP_BAR_TEXT_ROWS: (i32, i32) = (2, 17);
 pub const BOTTOM_BAR_TEXT_ROWS: (i32, i32) = (223, 238);
 
-/// Which text groups of the main screen `live` formats (the timebase and the sample rate change group with the look:
-/// `main_chrome::TIMEBASE_IN_TOP` / `RATE_IN_TOP`). A band that reaches no row of a group needs none of its texts
-/// (of the statsband2 review: 30 bands per sweep each formatted all of them); the others stay empty strings.
+/// Which text groups of the main screen `live` formats (the timebase and the sample rate change
+/// group with the look: `main_chrome::TIMEBASE_IN_TOP` / `RATE_IN_TOP`). A band that reaches no row
+/// of a group needs none of its texts (of the statsband2 review: 30 bands per sweep each formatted
+/// all of them); the others stay empty strings.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct TextBlocks {
     pub top_bar: bool,
@@ -643,7 +661,8 @@ pub(crate) fn live_through<'a>(
     use core::fmt::Write;
     *t = LiveText::new();
     let src = inp.trig_source.index();
-    // the timebase and the sample rate sit in the top or the bottom group depending on the look (main_chrome consts)
+    // the timebase and the sample rate sit in the top or the bottom group depending on the look
+    // (main_chrome consts)
     let in_group = |top: bool| if top { blocks.top_bar } else { blocks.bottom_bar };
     if in_group(crate::main_chrome::TIMEBASE_IN_TOP) {
         let _ = work.format(|| timebase_quantity(&mut t.timebase, inp.tb_label));
@@ -743,7 +762,8 @@ mod low_battery_warn_tests {
     use crate::{HEIGHT, WIDTH};
     use std::vec::Vec;
 
-    /// Battery body interior: inside the white outline and the bars' margin (cols 297..=312, rows 6..=13).
+    /// Battery body interior: inside the white outline and the bars' margin (cols 297..=312, rows
+    /// 6..=13).
     const BODY: Area = Area { x0: 297, x1: 312, y0: 6, y1: 13 };
 
     fn live_through(text: &mut LiveText, power: PowerInput) -> MainView<'_> {
@@ -825,8 +845,8 @@ mod low_battery_warn_tests {
         ] {
             let v = live_through(&mut text, power);
             assert_eq!(v.power.low_battery_warn, warn, "{power:?}");
-            // the rendered body carries the red '!' exactly when the warning shows (the single red bar of the 3.50 V
-            // reading sits left of the mark's columns)
+            // the rendered body carries the red '!' exactly when the warning shows (the single red
+            // bar of the 3.50 V reading sits left of the mark's columns)
             let red_mark: Vec<(i32, i32)> =
                 red_in_body(&v).into_iter().filter(|&(x, _)| x >= 304).collect();
             assert_eq!(
@@ -958,7 +978,8 @@ mod low_battery_warn_tests {
 /// Acquisition state as the status bar shows it (model type, scope_core::instrument).
 pub use scope_core::instrument::Status;
 
-/// Statsband2 `trig_time_col` and the live texts equal the 128-bit versions before the review (the `eng` strings: numfmt_tests goldens).
+/// Statsband2 `trig_time_col` and the live texts equal the 128-bit versions before the review (the
+/// `eng` strings: numfmt_tests goldens).
 #[cfg(test)]
 mod eng_tests {
     use super::*;

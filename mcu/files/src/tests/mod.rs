@@ -1,6 +1,7 @@
-//! Host tests of the CSV save on the FileSave skeleton: a RAM drive (testdata/drive.rs, fat::Disk) whose lends a
-//! test refuses (Busy) / denies (no drive), and the fpga-model take (fpga_model::Take: CMD_TAKE claims the held record
-//! at once, STATUS TAKE_READY, RECORD_FIFO words of the window rows the save wrote).
+//! Host tests of the CSV save on the FileSave skeleton: a RAM drive (testdata/drive.rs, fat::Disk)
+//! whose lends a test refuses (Busy) / denies (no drive), and the fpga-model take
+//! (fpga_model::Take: CMD_TAKE claims the held record at once, STATUS TAKE_READY, RECORD_FIFO words
+//! of the window rows the save wrote).
 extern crate std;
 use crate::csv::{CsvIo, Wanted};
 use crate::{FileResult, LEND_DEADLINE_MS, Lend, NotLent, Outcome, SECTOR};
@@ -44,8 +45,9 @@ mod shared_chain;
 mod shot;
 mod start_reads;
 
-/// RAM drive: the image bytes (fat tests.rs `Mem`) plus the MSC lend as drive.rs `Drive::lend` answers it: no flash
-/// = NoDrive, a host transfer = Busy (`refuse`), else the closure with a block of its own.
+/// RAM drive: the image bytes (fat tests.rs `Mem`) plus the MSC lend as drive.rs `Drive::lend`
+/// answers it: no flash = NoDrive, a host transfer = Busy (`refuse`), else the closure with a block
+/// of its own.
 struct Ram {
     d: Vec<u8>,
     present: bool,
@@ -146,8 +148,8 @@ fn delete(d: &mut Ram, name: &str) {
 
 type Bus = fpga_model::RegFile<fpga_model::Take>;
 
-/// The held record of the default setup (K4, DUAL, trigger at its trigger sample): both channels hold `codes()` over
-/// the whole ring, one held record: CMD_TAKE claims it at once, READY.
+/// The held record of the default setup (K4, DUAL, trigger at its trigger sample): both channels
+/// hold `codes()` over the whole ring, one held record: CMD_TAKE claims it at once, READY.
 fn bus() -> Bus {
     let acq = Setup::default().acq();
     let codes = codes();
@@ -209,7 +211,8 @@ pub(crate) fn readout() -> &'static ReadOut {
     Box::leak(Box::new(ReadOut::new()))
 }
 
-/// Polls every `step_ms` from `ms` until the save answers (`each`: the test's drive script before each pass).
+/// Polls every `step_ms` from `ms` until the save answers (`each`: the test's drive script before
+/// each pass).
 fn run(
     io: &mut CsvIo,
     b: &mut Bus,
@@ -229,7 +232,8 @@ fn run(
     panic!("the save never answered");
 }
 
-/// The text crate::csv_text makes of the save's header and rows (cluster by cluster, cut to Csv::len).
+/// The text crate::csv_text makes of the save's header and rows (cluster by cluster, cut to
+/// Csv::len).
 fn text(csv: &crate::csv_text::Csv) -> Vec<u8> {
     let len = csv.len() as usize;
     let mut out = Vec::new();
@@ -266,9 +270,9 @@ fn fsck_image(what: &str, volume: &[u8]) {
     assert!(out.status.success(), "fsck.fat {what}: {text}");
 }
 
-/// The fields of an outcome as one line (a test dump of the files data, not the console line: the mapping onto
-/// console::reply::save is tested in fw file_lines; the dump follows the SAVE lines recorded at
-/// 43f683f31 without the `SAVE ` prefix and CRLF).
+/// The fields of an outcome as one line (a test dump of the files data, not the console line: the
+/// mapping onto console::reply::save is tested in fw file_lines; the dump follows the SAVE lines
+/// recorded at 43f683f31 without the `SAVE ` prefix and CRLF).
 fn save_fields(o: &Outcome) -> std::string::String {
     match o.tail {
         crate::SaveTail::Bytes(len) => {

@@ -3,7 +3,8 @@ use core::fmt::Write;
 use scope_core::numfmt::Cut;
 pub use scope_core::text::{CutText, Text, Text24, Text32, fixed, write_dec};
 
-/// Style of an `si` text: the engine's cut, the prefix table (index = group + 4, p .. G) and the zero text.
+/// Style of an `si` text: the engine's cut, the prefix table (index = group + 4, p .. G) and the
+/// zero text.
 #[derive(Clone, Copy)]
 pub struct SiStyle {
     cut: scope_core::numfmt::Cut,
@@ -39,16 +40,16 @@ pub enum ZeroStyle {
     Bare,
     /// The engine's zero in the lowest prefix group ("0.00pV", "0.000ps").
     Engine,
-    /// The engine's digits in the no-prefix group, written with the table's no-prefix entry (the chrome: "0.00V",
-    /// "0.000s", as "1.00V").
+    /// The engine's digits in the no-prefix group, written with the table's no-prefix entry (the
+    /// chrome: "0.00V", "0.000s", as "1.00V").
     NoPrefix,
 }
 
 /// Lower-case prefixes, "" for none (cursor, measure, FFT, segment texts).
 pub const PREFIX_LOWER: [&str; 8] = ["p", "n", "u", "m", "", "k", "M", "G"];
-/// The prefixes of the readouts on the screen (cursor, measure, segment texts, GEN values): `PREFIX_LOWER` with the
-/// look's micro (`main_chrome::CHROME_PREFIX`: "μ"). Text that leaves the screen (the log CSV) keeps
-/// `PREFIX_LOWER`.
+/// The prefixes of the readouts on the screen (cursor, measure, segment texts, GEN values):
+/// `PREFIX_LOWER` with the look's micro (`main_chrome::CHROME_PREFIX`: "μ"). Text that leaves the
+/// screen (the log CSV) keeps `PREFIX_LOWER`.
 pub const PREFIX_READOUT: [&str; 8] =
     ["p", "n", crate::main_chrome::CHROME_PREFIX[2], "m", "", "k", "M", "G"];
 

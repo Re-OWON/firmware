@@ -16,7 +16,8 @@ use gd32f3::gd32f303 as pac;
 use settings::crash_count;
 
 #[cfg(not(feature = "swap"))]
-/// System key: PC14 to GND (keypad.rs direct keys). PC13 = Save is the slot glitch of the reset stub.
+/// System key: PC14 to GND (keypad.rs direct keys). PC13 = Save is the slot glitch of the reset
+/// stub.
 const RESCUE_KEY: u8 = 14;
 /// FWDGT: 40 kHz / 256, 3000 counts = 19.2 s, the span the app is built for.
 const WATCHDOG_DIV_256: u32 = 6;
@@ -63,7 +64,8 @@ fn debugger_attached() -> bool {
     unsafe { DHCSR.read_volatile() & C_DEBUGEN != 0 }
 }
 
-/// Start the watchdog, except under a debugger (as the installed stub does): a halted core must not be reset.
+/// Start the watchdog, except under a debugger (as the installed stub does): a halted core must not
+/// be reset.
 fn start_watchdog(fwdgt: &pac::FWDGT) {
     if debugger_attached() {
         return;
@@ -74,8 +76,9 @@ fn start_watchdog(fwdgt: &pac::FWDGT) {
         fwdgt.ctl.write(|w| w.bits(0x5555)); // allow PSC / RLD
         fwdgt.psc.write(|w| w.bits(WATCHDOG_DIV_256));
         fwdgt.rld.write(|w| w.bits(WATCHDOG_RELOAD));
-        // both values must have reached the 40 kHz domain before the reload, else it reloads the old one
-        // (some 100 us each; bounded: a watchdog that does not answer must not stop the boot)
+        // both values must have reached the 40 kHz domain before the reload, else it reloads the
+        // old one (some 100 us each; bounded: a watchdog that does not answer must not stop the
+        // boot)
         for _ in 0..100_000 {
             if fwdgt.stat.read().bits() & 3 == 0 {
                 break;
@@ -96,7 +99,8 @@ fn rescue_key_held(rcu: &pac::RCU, port: &PortC) -> bool {
     held
 }
 
-/// Switches the unit off on a new press of the power key (the press that switched it on does not count).
+/// Switches the unit off on a new press of the power key (the press that switched it on does not
+/// count).
 pub struct PowerKey {
     released: bool,
     since: u32,

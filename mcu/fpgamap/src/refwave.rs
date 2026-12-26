@@ -1,16 +1,20 @@
-//! The bus sequences of `scope_core::refwave` (the model and the pure parts are there; re-exported here).
+//! The bus sequences of `scope_core::refwave` (the model and the pure parts are there; re-exported
+//! here).
 use scope_core::refwave::*;
 
 use crate::{Bus, regs, spans::push_lanes};
 
-/// The span_ptr lane of slot 0: slots 0..3 = lanes 3..6 of the trace port (one buffer each, no swap).
+/// The span_ptr lane of slot 0: slots 0..3 = lanes 3..6 of the trace port (one buffer each, no
+/// swap).
 pub const LANE0: usize = 3;
 
-/// Upload slot `slot` (0..3) and show it: ref_show with the slot's bit cleared (the layer never shows a half-written
-/// slot), the 300 words to lane 3 + slot (`spans::push_lanes`; `words` are record words, `port_word` converts each to
-/// the layer's signed span word; missing ones EMPTY_RECORD_WORD, which never shows: a wave narrower
-/// than the plot has empty words left and right of it), ref_show with the bit set. `shown` = the mask before; returns the new mask. A pending span swap does not matter here: it concerns the live lanes only.
-/// The layer has no slot from SLOTS on: nothing is written, `shown` stays.
+/// Upload slot `slot` (0..3) and show it: ref_show with the slot's bit cleared (the layer never
+/// shows a half-written slot), the 300 words to lane 3 + slot (`spans::push_lanes`; `words` are
+/// record words, `port_word` converts each to the layer's signed span word; missing ones
+/// EMPTY_RECORD_WORD, which never shows: a wave narrower than the plot has empty words left and
+/// right of it), ref_show with the bit set. `shown` = the mask before; returns the new mask. A
+/// pending span swap does not matter here: it concerns the live lanes only. The layer has no slot
+/// from SLOTS on: nothing is written, `shown` stays.
 pub fn upload<B: Bus>(
     bus: &mut B,
     shown: u8,
@@ -32,7 +36,8 @@ pub fn upload<B: Bus>(
     mask
 }
 
-/// All slots hidden: ref_show = 0 (after an FPGA image load / at boot, `files::refs::ShownWrite::image_loaded`).
+/// All slots hidden: ref_show = 0 (after an FPGA image load / at boot,
+/// `files::refs::ShownWrite::image_loaded`).
 pub fn clear<B: Bus>(bus: &mut B) {
     bus.set(regs::REF_SHOW, 0);
 }
@@ -105,7 +110,8 @@ mod tests {
         assert_eq!(bus.writes(), vec![(regs::addr::REF_SHOW, 0b1011)]);
     }
 
-    /// Each slot lands in its own lane, no overrun, the live lanes and the other slots stay; also while a swap is pending.
+    /// Each slot lands in its own lane, no overrun, the live lanes and the other slots stay; also
+    /// while a swap is pending.
     #[test]
     fn upload_fills_only_its_lane() {
         let mut p = SpanPort::bus();
@@ -132,7 +138,8 @@ mod tests {
         assert!(p.reference(1).iter().all(|&w| w == port_word(0x9081)));
     }
 
-    /// A wave on a part of the columns, at the left and at the right edge: every column outside it is written empty.
+    /// A wave on a part of the columns, at the left and at the right edge: every column outside it
+    /// is written empty.
     #[test]
     fn window_at_the_edges() {
         for (first, last) in [(0usize, 0usize), (0, 9), (290, 299), (299, 299)] {
@@ -157,7 +164,8 @@ mod tests {
         }
     }
 
-    /// The port's overrun rule: a column above 299 or lane 7; the wrap by data words (lane 6 -> 3) is none.
+    /// The port's overrun rule: a column above 299 or lane 7; the wrap by data words (lane 6 -> 3)
+    /// is none.
     #[test]
     fn overrun_and_wrap() {
         for (ptr, over) in

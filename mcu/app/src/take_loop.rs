@@ -64,7 +64,8 @@ impl RunEnd {
 
 /// SHADOW LOOP? 'gap60': a trace update gap longer than the 50 ms period plus margin.
 pub const GAP_LONG_MS: u32 = 60;
-/// A failed loop `start` (no acquisition, FFT source off, record too short) is retried after this time, not every pass.
+/// A failed loop `start` (no acquisition, FFT source off, record too short) is retried after this
+/// time, not every pass.
 pub const LOOP_RETRY_MS: u32 = 100;
 
 /// What the fw reads at the start of a pass (`LoopRunner::begin`).
@@ -116,7 +117,8 @@ pub enum LoopAction {
     Start,
 }
 
-/// The counts of the loop runs since the loop was switched (`SHADOW LOOP?`); no decision reads them.
+/// The counts of the loop runs since the loop was switched (`SHADOW LOOP?`); no decision reads
+/// them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LoopCounts {
     pub since_ms: u32,
@@ -176,14 +178,16 @@ impl LoopCounts {
 pub struct LoopRunner {
     mode: TakeLoop,
     counts: LoopCounts,
-    /// Time of the last failed `start`: the next try waits LOOP_RETRY_MS instead of clearing the results and counting a
-    /// failure every pass.
+    /// Time of the last failed `start`: the next try waits LOOP_RETRY_MS instead of clearing the
+    /// results and counting a failure every pass.
     fail_ms: Option<u32>,
     /// FFT pacing: which loop runs carry the FFT take (the others keep the last FFT result).
     pacer: scope_core::take::FftPacer,
-    /// Start time + FFT take of the loop run in flight (None: no loop run started yet / it was counted / preempted).
+    /// Start time + FFT take of the loop run in flight (None: no loop run started yet / it was
+    /// counted / preempted).
     run: Option<(u32, bool)>,
-    /// `SHADOW LOOP END`: no new loop run starts; the run in flight finishes normally, then the loop is off.
+    /// `SHADOW LOOP END`: no new loop run starts; the run in flight finishes normally, then the
+    /// loop is off.
     ending: bool,
     /// A console SHADOW run was started (`console_started`): no loop run starts while its result is
     /// kept (LoopInputs::console_kept: its spans are the shown record's, or it failed / waited on
@@ -219,11 +223,12 @@ impl LoopRunner {
         &self.counts
     }
 
-    /// Pass start: the loop's FFT take at the last pass / now (NB fft an off -> on edge restarts the pacing) and
-    /// whether the pending deferred FFT compute runs first, as the only step of this pass: once `run_us` of run
-    /// steps reached `spread_us`, when no run steps (`active` false: no run, or the active run's FFT pops wait for
-    /// this compute, fpgamap::take_run::TakeRunner::fft_pop_waits), or when the pacer waits for it
-    /// (an FFT take on and `DeferMode::Wanted`; other modes: the FFT is overdue).
+    /// Pass start: the loop's FFT take at the last pass / now (NB fft an off -> on edge restarts
+    /// the pacing) and whether the pending deferred FFT compute runs first, as the only step of
+    /// this pass: once `run_us` of run steps reached `spread_us`, when no run steps (`active`
+    /// false: no run, or the active run's FFT pops wait for this compute,
+    /// fpgamap::take_run::TakeRunner::fft_pop_waits), or when the pacer waits for it (an FFT take
+    /// on and `DeferMode::Wanted`; other modes: the FFT is overdue).
     #[inline]
     pub fn begin(&mut self, p: PassStart) -> bool {
         self.pacer.take_switched(p.fft_was_on, p.fft_on);
@@ -244,9 +249,9 @@ impl LoopRunner {
         self.ending = true;
     }
 
-    /// After the plan steps: count the loop run that ended this pass, end the loop after `SHADOW LOOP END`, or ask for
-    /// the next start (RUN or held; not while held, nor within LOOP_RETRY_MS of a failed start). A console SHADOW run
-    /// (`run` None) is not counted.
+    /// After the plan steps: count the loop run that ended this pass, end the loop after
+    /// `SHADOW LOOP END`, or ask for the next start (RUN or held; not while held, nor within
+    /// LOOP_RETRY_MS of a failed start). A console SHADOW run (`run` None) is not counted.
     #[inline]
     pub fn tick(&mut self, i: LoopInputs) -> LoopAction {
         if self.mode == TakeLoop::Off {
@@ -265,7 +270,8 @@ impl LoopRunner {
                     RunEnd::Waiting => self.counts.waiting = self.counts.waiting.saturating_add(1),
                     RunEnd::Other => {}
                 }
-                // FFT pacing: the pacer counts every ended loop run of an FFT config; a failed FFT run leaves no result
+                // FFT pacing: the pacer counts every ended loop run of an FFT config; a failed FFT
+                // run leaves no result
                 if i.fft_take_on {
                     self.pacer.ran(i.ms.wrapping_sub(t0), had_fft && ok);
                 }
@@ -293,7 +299,8 @@ impl LoopRunner {
         }
     }
 
-    /// The result of the `LoopAction::Start` start: Ok(the run carries the FFT take) or the failure.
+    /// The result of the `LoopAction::Start` start: Ok(the run carries the FFT take) or the
+    /// failure.
     #[inline]
     pub fn started(&mut self, ms: u32, result: Result<bool, &'static str>) {
         match result {
@@ -305,7 +312,8 @@ impl LoopRunner {
         }
     }
 
-    /// The loop run in flight is aborted or preempted by another run (scan, console SHADOW): it is not counted.
+    /// The loop run in flight is aborted or preempted by another run (scan, console SHADOW): it is
+    /// not counted.
     #[inline]
     pub fn preempted(&mut self) {
         self.run = None;
@@ -320,8 +328,8 @@ impl LoopRunner {
         false
     }
 
-    /// A console SHADOW run started (it preempted the loop run in flight, `preempted`); no loop run starts while
-    /// its result is kept (`console`).
+    /// A console SHADOW run started (it preempted the loop run in flight, `preempted`); no loop run
+    /// starts while its result is kept (`console`).
     #[cfg(feature = "debug-cmds")]
     #[inline]
     pub fn console_started(&mut self) {
@@ -420,8 +428,9 @@ impl Default for StepCosts {
     }
 }
 
-/// Another plan step in the same pass: the last one advanced, the next is a plan step but no compute step (those take
-/// up to a few ms, only as the first step of a pass), and it fits the pass (`fits_pass`).
+/// Another plan step in the same pass: the last one advanced, the next is a plan step but no
+/// compute step (those take up to a few ms, only as the first step of a pass), and it fits the pass
+/// (`fits_pass`).
 #[inline]
 pub const fn step_again(
     advanced: bool,
@@ -433,12 +442,13 @@ pub const fn step_again(
     advanced && next_tag.is_short_plan_step() && fits_pass(pass_us, budget_us, est_us)
 }
 
-/// Deferred FFT compute steps per pass: the first (`LoopRunner::begin`) and one further (`defer_again`).
+/// Deferred FFT compute steps per pass: the first (`LoopRunner::begin`) and one further
+/// (`defer_again`).
 pub const DEFER_CHAIN_MAX: u8 = 2;
 
-/// One further deferred FFT compute step in the same pass. A K16 run has 8 compute steps of ~1.47 ms
-/// (LOOP? tag 18), and a pass of its own costs each ~0.5 ms of non-take-run work. Chained when the
-/// last step was a deferred compute step, another is pending, fewer than DEFER_CHAIN_MAX ran in
+/// One further deferred FFT compute step in the same pass. A K16 run has 8 compute steps of ~1.47
+/// ms (LOOP? tag 18), and a pass of its own costs each ~0.5 ms of non-take-run work. Chained when
+/// the last step was a deferred compute step, another is pending, fewer than DEFER_CHAIN_MAX ran in
 /// this pass (`defer_n`) and it fits the pass (`fits_pass`, `est_us` of `StepTag::Defer`).
 #[inline]
 pub const fn defer_again(
@@ -455,8 +465,8 @@ pub const fn defer_again(
         && fits_pass(pass_us, budget_us, est_us)
 }
 
-/// Plan compute steps per pass: the pass's first (a compute step only starts a pass: `step_again`) and
-/// one further (`compute_again`).
+/// Plan compute steps per pass: the pass's first (a compute step only starts a pass: `step_again`)
+/// and one further (`compute_again`).
 pub const COMPUTE_CHAIN_MAX: u8 = 2;
 
 /// The plan compute steps of a pass so far and the step that would follow (`compute_again`).
@@ -495,9 +505,9 @@ pub const fn compute_again(
 }
 
 /// Compute overlap: take-run time of a pass up to which a pending deferred FFT compute step is
-/// added behind a READY wait that did not advance (`compute_in_wait`). Such a pass then has at most this + the
-/// slowest compute step (2.53 ms, LOOP? tag 18 max of a unit log) = 3.53 ms of take-run time: the
-/// PASS_FIT_US level of a pass of chained pops, so the loop p99 keeps its margin.
+/// added behind a READY wait that did not advance (`compute_in_wait`). Such a pass then has at most
+/// this + the slowest compute step (2.53 ms, LOOP? tag 18 max of a unit log) = 3.53 ms of take-run
+/// time: the PASS_FIT_US level of a pass of chained pops, so the loop p99 keeps its margin.
 pub const WAIT_COMPUTE_US: u32 = 1_000;
 
 /// Compute overlap: after this pass's plan steps the run stands at a READY wait (`ready_wait`,

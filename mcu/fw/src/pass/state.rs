@@ -1,7 +1,9 @@
-//! Main-loop state, cut by owner. The owner structs live in the one `OWNERS` static (installed once by `main`, then used only
-//! by the single-threaded main loop through `State`); the static buffers live here too, taken with `OWNERS` (`take_owners`); the drivers (`Hw`) and `State` are defined in `main.rs`.
-//! Field visibility: `pub(in crate::pass)` = only the pass functions and boot's `init_*` use it; `pub(crate)` = the
-//! console handlers (console_cmd/), `main` or a driver module use it too.
+//! Main-loop state, cut by owner. The owner structs live in the one `OWNERS` static (installed once
+//! by `main`, then used only by the single-threaded main loop through `State`); the static buffers
+//! live here too, taken with `OWNERS` (`take_owners`); the drivers (`Hw`) and `State` are defined
+//! in `main.rs`. Field visibility: `pub(in crate::pass)` = only the pass functions and boot's
+//! `init_*` use it; `pub(crate)` = the console handlers (console_cmd/), `main` or a driver module
+//! use it too.
 use crate::pass::battery::BatterySource;
 use crate::pass::screen::{ScanPage, Sweep};
 use crate::{
@@ -25,8 +27,9 @@ pub(crate) type UsbBusT = usbd::UsbBus<crate::usb::UsbHw>;
 /// CDC console read and write store: one 64 B bulk packet each (usbd-serial default 128 B each).
 pub(crate) const CDC_STORE: usize = 64;
 
-/// The watchdog kick of the loop: every kick also extends the uptime counter (a pass with long kicked waits must not
-/// lose a DWT wrap). Borrows only these two drivers, the pass keeps the others.
+/// The watchdog kick of the loop: every kick also extends the uptime counter (a pass with long
+/// kicked waits must not lose a DWT wrap). Borrows only these two drivers, the pass keeps the
+/// others.
 fn kicker<'a>(clock: crate::clock::Clock, uptime: &'a uptime::Uptime) -> impl FnMut() + 'a {
     move || {
         clock.kick();
@@ -34,7 +37,8 @@ fn kicker<'a>(clock: crate::clock::Clock, uptime: &'a uptime::Uptime) -> impl Fn
     }
 }
 
-/// The loop's timebase: the DWT clock and the uptime counter (the watchdog kick needs both). Built by `main` per call.
+/// The loop's timebase: the DWT clock and the uptime counter (the watchdog kick needs both). Built
+/// by `main` per call.
 #[derive(Clone, Copy)]
 pub(crate) struct Time<'a> {
     pub(crate) clock: crate::clock::Clock,
@@ -63,8 +67,8 @@ impl fpgamap::glass::readback::Waiter for Time<'_> {
     }
 }
 
-/// The storage drivers a file access needs (`drive::Drive::new`): the flash (None = it failed its ID check) and port A
-/// (drive lines). Built per call by `Hw::store`.
+/// The storage drivers a file access needs (`drive::Drive::new`): the flash (None = it failed its
+/// ID check) and port A (drive lines). Built per call by `Hw::store`.
 #[derive(Clone, Copy)]
 pub(crate) struct Store<'a> {
     pub(crate) flash: Option<&'a drive_flash::SpiFlash>,
@@ -80,7 +84,8 @@ impl<'a> Store<'a> {
     ) -> Self {
         Store { flash: flash.as_ref().ok(), port_a }
     }
-    /// The Drive of one file access (`drive::Drive`): these drivers + the watchdog kick + the MSC block (`usb.disk`).
+    /// The Drive of one file access (`drive::Drive`): these drivers + the watchdog kick + the MSC
+    /// block (`usb.disk`).
     pub(crate) fn drive<'b>(
         self,
         kick: &'a mut dyn FnMut(),
@@ -145,17 +150,18 @@ pub(crate) struct Work<'a> {
 pub(crate) struct AcqState {
     /// The decode job (fw take_run::DECODE); fed by the loop runs' decode reads (pass::take_run)
     pub(crate) decode: &'static mut scope_core::decode::job::DecodeJob,
-    /// The application state (app::command::App): the user's setup (every acquisition start uses it, the saver
-    /// records it), the setup of the running acquisition (None = not started: no read-out access), the last measurement
-    /// per channel, the running AUTO key passes, the Trigger Center wait, the screen mode, the DMM link request, the
-    /// generator screen state.
+    /// The application state (app::command::App): the user's setup (every acquisition start uses
+    /// it, the saver records it), the setup of the running acquisition (None = not started: no
+    /// read-out access), the last measurement per channel, the running AUTO key passes, the Trigger
+    /// Center wait, the screen mode, the DMM link request, the generator screen state.
     pub(crate) app: app::command::App,
     /// FPGA counter at the last measurement of `app.meas_last()`
     pub(in crate::pass) meas_at: u32,
     /// sequence number (take_run::LatestMeas::seq) of the last measurement counted by autoset /
     /// self-cal
     pub(in crate::pass) meas_seq: Option<u32>,
-    /// the acquisition: generator trim, self-cal correction, trigger means, RUN/STOP + record generation, capture phase
+    /// the acquisition: generator trim, self-cal correction, trigger means, RUN/STOP + record
+    /// generation, capture phase
     pub(crate) acquire: acquire::Acquire,
     pub(crate) take_run: take_run::TakeRunner,
     pub(crate) take_loop: app::take_loop::LoopRunner,
@@ -220,42 +226,47 @@ pub(crate) use app::scpi_tree::Mode;
 #[derive(Clone, Copy)]
 pub(crate) struct About {
     pub(in crate::pass) open: bool,
-    /// The FPGA rows read when it opened (image id 0xBE; on the v3 image ID map_rev 0x04 and build 0x06).
+    /// The FPGA rows read when it opened (image id 0xBE; on the v3 image ID map_rev 0x04 and build
+    /// 0x06).
     pub(in crate::pass) image: fpgamap::image::Loaded,
 }
 
 /// The DMM link request of a mode change and the Trigger Center wait (app layer types).
 pub(crate) use app::command::DmmRequest;
 
-/// Screen and key owner: key repeater, menu, cursors, timers, the band sweep and what the top bar last showed.
+/// Screen and key owner: key repeater, menu, cursors, timers, the band sweep and what the top bar
+/// last showed.
 pub(crate) struct UiState {
     pub(in crate::pass) key_events: app::keyrep::Repeater,
     pub(crate) menu: ui::menu::Menu,
     pub(crate) act: Option<ui::menu::Act>,
     pub(crate) cursors: ui::cursor::Cursors,
-    /// The UI overlay band every draw outside the sweep's own buffer uses (`pass_draw`, SCREEN, SHOT?, FRAME?, the
-    /// screenshots, XW, SHADOWC?); `Sweep` owns the second band.
+    /// The UI overlay band every draw outside the sweep's own buffer uses (`pass_draw`, SCREEN,
+    /// SHOT?, FRAME?, the screenshots, XW, SHADOWC?); `Sweep` owns the second band.
     pub(crate) frame: &'static mut ui::Frame,
     /// backlight time and lamp state, auto shutdown
     pub(crate) timers: app::timers::Timers,
     /// held state of the sweep being drawn, read once at its start (draw_screen does no bus read)
     pub(crate) held_drawn: bool,
-    /// Time of this pass's `sweep_step` call in us (0 = none ran); `pass_power` of the next pass reads it.
+    /// Time of this pass's `sweep_step` call in us (0 = none ran); `pass_power` of the next pass
+    /// reads it.
     pub(crate) pass_sw_us: u32,
     /// the progress bar of Self-cal / file saves
     pub(in crate::pass) progress_bar: display::ProgressBar,
     pub(crate) sweep: Sweep,
     pub(crate) dmm_ui: dmm::Session,
     pub(crate) about: About,
-    /// Remote use (an SCPI message or a console line) since the last timers poll (= shutdown activity).
+    /// Remote use (an SCPI message or a console line) since the last timers poll (= shutdown
+    /// activity).
     pub(crate) remote_use: bool,
     /// The sleep-current test (console SLEEPTEST, app::sleeptest); its state line is the note.
     #[cfg(feature = "debug-cmds")]
     pub(crate) sleeptest: app::sleeptest::SleepTest,
     // what the screen last showed of the readout
     pub(crate) readout: app::readout_view::ReadoutShown,
-    /// Full-screen redraw request + the `SCREEN n` test screen: a screen change only requests a redraw; `Sweep::step`
-    /// at the pass end takes it and draws from the state of that moment (changed values mark their own bands).
+    /// Full-screen redraw request + the `SCREEN n` test screen: a screen change only requests a
+    /// redraw; `Sweep::step` at the pass end takes it and draws from the state of that moment
+    /// (changed values mark their own bands).
     pub(crate) redraw: ui::sweep::Redraw,
     /// `KEY <name> HOLD <ms>`: replaces the keypad scan in the per-pass keyrep update while active.
     pub(crate) console_hold: app::keyrep::ConsoleHold,
@@ -264,8 +275,8 @@ pub(crate) struct UiState {
     /// The rule for a lost PLL lock and the time of its last poll (pass/image.rs `lock_poll`).
     pub(in crate::pass) lock_watch: fpgamap::lock::LockWatch,
     pub(crate) lock_polled_ms: u32,
-    /// The note line (UX B3, ui::note): shown by the result of a save, Self-cal, a refused GEN step and the Upgrade arm;
-    /// every screen draws it last (draw_screen).
+    /// The note line (UX B3, ui::note): shown by the result of a save, Self-cal, a refused GEN step
+    /// and the Upgrade arm; every screen draws it last (draw_screen).
     pub(crate) note: ui::note::Note,
     /// The GEN preview curve of the shown setting; `pass_draw` updates it before the band sweep
     /// (sampled once per setting change, so no band draw takes a `gen::Sampler::at`).
@@ -286,7 +297,8 @@ pub(crate) struct UsbState {
     pub(crate) scpi: scpi::ScpiSession<instrument::Instrument>,
     pub(crate) instrument: instrument::Instrument,
     pub(crate) buffer: [u8; 64],
-    /// CDC bytes not fed yet (the console's own suspended SCPI line stops the feed; the rest waits in `buffer`)
+    /// CDC bytes not fed yet (the console's own suspended SCPI line stops the feed; the rest waits
+    /// in `buffer`)
     pub(crate) cdc_pos: usize,
     pub(crate) cdc_len: usize,
     pub(in crate::pass) screen_wait: fpgamap::screen_wait::ScreenWait<'static>,
@@ -308,23 +320,28 @@ pub(crate) struct FileState {
     pub(crate) log: files::logger::Logger,
     /// The arbitrary-wave file load (Gen > Type ARB<n>: pass files.rs `arb_start` / `arb_step`).
     pub(crate) arb: files::arb::ArbLoad,
-    /// The running screenshot came from the Shot key (`shot_mark` / `shot_advance`: File no. advances on Saved).
+    /// The running screenshot came from the Shot key (`shot_mark` / `shot_advance`: File no.
+    /// advances on Saved).
     pub(in crate::pass) shot_from_key: bool,
-    /// The ms of the last pass that switched the power off (`pass_power`); `POWER_OFF_MS` long no file step runs.
+    /// The ms of the last pass that switched the power off (`pass_power`); `POWER_OFF_MS` long no
+    /// file step runs.
     pub(in crate::pass) power_off_ms: Option<u32>,
 }
 
-/// How long after a power-off pass the file steps rest: the power is gone well before (renewed each pass while the key is held).
+/// How long after a power-off pass the file steps rest: the power is gone well before (renewed each
+/// pass while the key is held).
 pub(in crate::pass) const POWER_OFF_MS: u32 = 1_000;
 
 impl FileState {
-    /// Every file is ended now: the power drops (power key, auto / low-battery power-off) or the MCU resets next (console
-    /// REBOOT, System > Unsafe drive), RAM is lost. The one "flush before power loss", bounded (each step one lend, no
-    /// wait). A half-done MSC transfer would hold the buffer and skip the writes: the power goes anyway, so it is dropped.
+    /// Every file is ended now: the power drops (power key, auto / low-battery power-off) or the
+    /// MCU resets next (console REBOOT, System > Unsafe drive), RAM is lost. The one "flush before
+    /// power loss", bounded (each step one lend, no wait). A half-done MSC transfer would hold the
+    /// buffer and skip the writes: the power goes anyway, so it is dropped.
     /// - a running data log: rows flushed, file cut to its length; its end (note, source) is
     ///   returned for a caller that goes on running to tell (`files::log_end`);
-    /// - a running CSV, screenshot or export save: its unfinished file removed. Not finished instead: a whole-record CSV or a
-    ///   screenshot still needs many passes of FPGA read-out, a removal a few sector writes;
+    /// - a running CSV, screenshot or export save: its unfinished file removed. Not finished
+    ///   instead: a whole-record CSV or a screenshot still needs many passes of FPGA read-out, a
+    ///   removal a few sector writes;
     /// - a pending settings change: written.
     pub(crate) fn flush_now(
         &mut self,
@@ -366,15 +383,16 @@ pub(crate) struct DiagState {
     /// take-run step times per step tag (LOOP? slowest step + tag, LOOP STEPS / NS / SUMS)
     pub(crate) steps: app::diag::StepStats,
     pub(crate) max_pass_sh_us: u32,
-    /// Sweep time (`UiState::pass_sw_us`) of the slowest pass (latched next to `max_pass_sh_us`: LOOP SWEEP?
-    /// 'maxsw') and the slowest sweep time of any pass since LOOP CLEAR ('slowest').
+    /// Sweep time (`UiState::pass_sw_us`) of the slowest pass (latched next to `max_pass_sh_us`:
+    /// LOOP SWEEP? 'maxsw') and the slowest sweep time of any pass since LOOP CLEAR ('slowest').
     pub(crate) max_pass_sw_us: u32,
     pub(crate) max_sw_us: u32,
     pub(in crate::pass) defer_run_us: u32,
     pub(in crate::pass) loop_saves: (u32, u32),
     /// an exempt task (`task::list`) ran at the top of the pass that just ended (pass_power)
     pub(in crate::pass) loop_cal: bool,
-    /// error events of the FPGA events register 0x0F counted since boot (`LOOP?` 'events ...'; LOOP CLEAR keeps them)
+    /// error events of the FPGA events register 0x0F counted since boot (`LOOP?` 'events ...'; LOOP
+    /// CLEAR keeps them)
     pub(crate) events: fpgamap::events::EventCounts,
 }
 
@@ -408,11 +426,11 @@ const _: () = assert!(
         && size_of::<DiagState>() < 4096
 );
 
-/// The six owner slots + the decode job in one static (each installed once by `boot::init_*`; `size_of::<Owners>()` is the buffer-size
-/// reason of the static below).
-/// Repr(C) fixes the slot order: a field within 4095 B of the OWNERS address is one load with an
-/// immediate offset, one further out costs an extra `movw` per access, so `acq` (the take loop's
-/// state) comes first and a size change of another owner does not move it.
+/// The six owner slots + the decode job in one static (each installed once by `boot::init_*`;
+/// `size_of::<Owners>()` is the buffer-size reason of the static below). Repr(C) fixes the slot
+/// order: a field within 4095 B of the OWNERS address is one load with an immediate offset, one
+/// further out costs an extra `movw` per access, so `acq` (the take loop's state) comes first and a
+/// size change of another owner does not move it.
 #[repr(C)]
 pub(crate) struct Owners {
     pub(crate) acq: MaybeUninit<AcqState>,
@@ -420,8 +438,9 @@ pub(crate) struct Owners {
     pub(crate) files: MaybeUninit<FileState>,
     pub(crate) power: MaybeUninit<PowerState>,
     pub(crate) diag: MaybeUninit<DiagState>,
-    /// The held-record decode job (written in place by `boot::init_decode`, so the static stays in.bss and
-    /// no install temp lands on the boot stack); `AcqState::decode` borrows it (main loop only)
+    /// The held-record decode job (written in place by `boot::init_decode`, so the static stays
+    /// in.bss and no install temp lands on the boot stack); `AcqState::decode` borrows it (main
+    /// loop only)
     pub(crate) decode: MaybeUninit<scope_core::decode::job::DecodeJob>,
     pub(crate) usb: MaybeUninit<UsbState>,
     pub(crate) console: MaybeUninit<Console>,
@@ -442,10 +461,12 @@ static mut OWNERS: Owners = Owners {
 };
 
 /// The USB bus allocator: every class borrows it for the life of the fw.
-// static: static-lifetime: the USB bus allocator the classes and the UsbDevice borrow as `&'static`; no ISR touches it (the USBD_LP interrupt uses only the `usb::USBD` peripheral static)
+// static: static-lifetime: the USB bus allocator the classes and the UsbDevice borrow as
+// `&'static`; no ISR touches it (the USBD_LP interrupt uses only the `usb::USBD` peripheral static)
 static mut USB_BUS: MaybeUninit<usb_device::bus::UsbBusAllocator<UsbBusT>> = MaybeUninit::uninit();
 /// Mass storage buffers (statics: the stack guard is 1 KB, no large locals).
-// static: static-lifetime: mass-storage transport buffer the Scsi class borrows as `&'static` (512 B: >= CBW and one 64 B packet; stack guard is 1 KB)
+// static: static-lifetime: mass-storage transport buffer the Scsi class borrows as `&'static` (512
+// B: >= CBW and one 64 B packet; stack guard is 1 KB)
 static mut MSC_TRANSPORT_BUFFER: [u8; 512] = [0; 512];
 // static: buffer >= 1 KB: one flash sector
 static mut MSC_BLOCK: [u8; drive_flash::SECTOR_SIZE] = [0; drive_flash::SECTOR_SIZE];
@@ -453,14 +474,15 @@ static mut MSC_BLOCK: [u8; drive_flash::SECTOR_SIZE] = [0; drive_flash::SECTOR_S
 static mut TMC_STATE: MaybeUninit<tmc::State> = MaybeUninit::uninit();
 // static: buffer >= 1 KB: console transmit queue
 static mut CDC_TX: crate::cdc_tx::TxQueue = crate::cdc_tx::TxQueue::new();
-/// The UI overlay band (band renderer: one 8-row band, 1,280 B, instead of a 38,400 B full frame; display.rs).
+/// The UI overlay band (band renderer: one 8-row band, 1,280 B, instead of a 38,400 B full frame;
+/// display.rs).
 // static: buffer >= 1 KB: the 1,280 B overlay band
 static mut FRAME: ui::Frame = ui::Frame::new();
 /// The second band buffer (Sweep::back; DMA source while FRAME is drawn, and the other way round).
 // static: buffer >= 1 KB: the 1,280 B second band
 static mut FRAME_BACK: ui::Frame = ui::Frame::new();
-/// O3/O4 arena (take::ARENA_BYTES = 16 KB): FFT points, kept read-0 codes, a RAW record or the REF words, as
-/// `arena_owner` says (main loop only).
+/// O3/O4 arena (take::ARENA_BYTES = 16 KB): FFT points, kept read-0 codes, a RAW record or the REF
+/// words, as `arena_owner` says (main loop only).
 // static: buffer >= 1 KB: the 16 KB RAM arena
 static mut ARENA: [[i16; 2]; scope_core::take::ARENA_POINTS] =
     [[0; 2]; scope_core::take::ARENA_POINTS];
@@ -475,8 +497,9 @@ static mut TAKE_RUN_BUFS: MaybeUninit<fpgamap::take_run::TakeRunBufs> = MaybeUni
 // static: buffer >= 1 KB: the window codes of the arbiter
 static mut READOUT: ReadOut = ReadOut::new();
 
-/// The USB buffers: the bus allocator (written by `boot::init_usb`), the mass-storage transport buffer, the USBTMC state
-/// (written in place by `boot::init_usb`) and the console transmit queue; the classes keep them for the life of the fw.
+/// The USB buffers: the bus allocator (written by `boot::init_usb`), the mass-storage transport
+/// buffer, the USBTMC state (written in place by `boot::init_usb`) and the console transmit queue;
+/// the classes keep them for the life of the fw.
 pub(crate) struct UsbBufs {
     pub(crate) bus: &'static mut MaybeUninit<usb_device::bus::UsbBusAllocator<UsbBusT>>,
     pub(crate) transport: &'static mut [u8; 512],
@@ -484,8 +507,8 @@ pub(crate) struct UsbBufs {
     pub(crate) cdc_tx: &'static mut crate::cdc_tx::TxQueue,
 }
 
-/// The static buffers, taken with the owner slots (`take_owners`): `main` lends the sector block to the file opens and
-/// the drive, and hands the rest to the `boot::init_*` of their owner.
+/// The static buffers, taken with the owner slots (`take_owners`): `main` lends the sector block to
+/// the file opens and the drive, and hands the rest to the `boot::init_*` of their owner.
 pub(crate) struct Buffers {
     /// one flash sector (the file opens at boot, then the drive's)
     pub(crate) msc_block: &'static mut [u8; drive_flash::SECTOR_SIZE],
@@ -499,15 +522,17 @@ pub(crate) struct Buffers {
     pub(crate) take_run: take_run::Mem,
 }
 
-// static: taken-flag of `OWNERS` and the buffers (one bit that has to outlive every call; no buffer)
+// static: taken-flag of `OWNERS` and the buffers (one bit that has to outlive every call; no
+// buffer)
 static OWNERS_TAKEN: AtomicBool = AtomicBool::new(false);
 
-/// The one way to the `OWNERS` slots and the static buffers: `&'static mut` to each, once. A second call panics
-/// (taken-flag), so no aliased `&'static mut` to an owner or a buffer can exist; `main` hands each slot and buffer to
-/// its `boot::init_*`.
+/// The one way to the `OWNERS` slots and the static buffers: `&'static mut` to each, once. A second
+/// call panics (taken-flag), so no aliased `&'static mut` to an owner or a buffer can exist; `main`
+/// hands each slot and buffer to its `boot::init_*`.
 pub(crate) fn take_owners() -> (&'static mut Owners, Buffers) {
     assert!(!OWNERS_TAKEN.swap(true, Ordering::Relaxed), "take_owners called twice");
-    // SAFETY: the flag above lets this block run once, so these are the only references to OWNERS and the buffers.
+    // SAFETY: the flag above lets this block run once, so these are the only references to OWNERS
+    // and the buffers.
     unsafe {
         let bufs = Buffers {
             msc_block: &mut *addr_of_mut!(MSC_BLOCK),
@@ -529,29 +554,33 @@ pub(crate) fn take_owners() -> (&'static mut Owners, Buffers) {
     }
 }
 
-/// Cross-pass hand-offs: a value one pass leaves for a later pass (same main-loop pass or the next one), so the
-/// producer borrows nothing of the consumer's owner. A local of `main`, held by `State`; the schedule passes it
-/// explicitly to each producer and consumer below.
+/// Cross-pass hand-offs: a value one pass leaves for a later pass (same main-loop pass or the next
+/// one), so the producer borrows nothing of the consumer's owner. A local of `main`, held by
+/// `State`; the schedule passes it explicitly to each producer and consumer below.
 #[derive(Default)]
 pub(crate) struct Pending {
-    /// LOOP? exemption of the running pass (a file write, a REF upload, a test command that holds the pass):
-    /// `pass_keys`, `console_dispatch`, `pass_menu_act`, `pass_files` -> `pass_power` of the next pass (LOOP? statistics
-    /// of the pass that ended; cleared there).
+    /// LOOP? exemption of the running pass (a file write, a REF upload, a test command that holds
+    /// the pass): `pass_keys`, `console_dispatch`, `pass_menu_act`, `pass_files` -> `pass_power` of
+    /// the next pass (LOOP? statistics of the pass that ended; cleared there).
     pub(crate) loop_exempt: bool,
-    /// DWT cycle count of a due reset (console REBOOT): `console_dispatch` -> `pass_tasks` (settings flushed, then reset).
+    /// DWT cycle count of a due reset (console REBOOT): `console_dispatch` -> `pass_tasks`
+    /// (settings flushed, then reset).
     pub(crate) reboot_at: Option<u32>,
     /// The due reset goes into the bootloader's USB drive (System > Unsafe drive), not a plain
     /// restart.
     pub(crate) rescue_drive: bool,
-    /// DWT cycle count of a due no-kick hang (console `HANG`): `console_device` -> `console_dispatch` of a later pass
-    /// (console_cmd/device.rs `hang_due`: the reply is sent first).
+    /// DWT cycle count of a due no-kick hang (console `HANG`): `console_device` ->
+    /// `console_dispatch` of a later pass (console_cmd/device.rs `hang_due`: the reply is sent
+    /// first).
     pub(crate) hang_at: Option<u32>,
-    /// FRAME? requests held until the shown frame is complete (app::frame_hold): `console_dispatch` takes and serves
-    /// them (at the top of each console pass, right after the pass that uploaded the run).
+    /// FRAME? requests held until the shown frame is complete (app::frame_hold): `console_dispatch`
+    /// takes and serves them (at the top of each console pass, right after the pass that uploaded
+    /// the run).
     pub(crate) frame_hold: app::frame_hold::FrameHold,
 }
 
-/// The time of one main-loop pass (`pass_power` takes it at the pass top; the later passes get it by value).
+/// The time of one main-loop pass (`pass_power` takes it at the pass top; the later passes get it
+/// by value).
 #[derive(Clone, Copy)]
 pub(crate) struct Pass {
     /// DWT cycle count at the pass top

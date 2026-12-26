@@ -3,14 +3,14 @@
 
 use super::*;
 
-/// Fallback: the 8K FFT input codes of the run's own FFT take as the Timing replay source of its levels
-/// lane (scope_core::take::Plan::fft_codes_lane): arena element n (point n / 2, part n % 2) = code
-/// n sign-extended (Run::load, debug_reads::raw_store alike). None unless the plan replays `lane`
-/// from them and they are still untouched: the arena is the run's (Owner::Run of a run carrying the
-/// FFT, or Owner::DeferredFft of the run's own deferred take, not loaded yet: compute_step runs
-/// only loaded ones) and the 8K FFT state of the take is there and not finished. The plan puts the
-/// replay before compute step 0, which windows these codes in place. Read only; the slice borrows
-/// `arena` (main loop only, inside a run: `poll`).
+/// Fallback: the 8K FFT input codes of the run's own FFT take as the Timing replay source of its
+/// levels lane (scope_core::take::Plan::fft_codes_lane): arena element n (point n / 2, part n % 2)
+/// = code n sign-extended (Run::load, debug_reads::raw_store alike). None unless the plan replays
+/// `lane` from them and they are still untouched: the arena is the run's (Owner::Run of a run
+/// carrying the FFT, or Owner::DeferredFft of the run's own deferred take, not loaded yet:
+/// compute_step runs only loaded ones) and the 8K FFT state of the take is there and not finished.
+/// The plan puts the replay before compute step 0, which windows these codes in place. Read only;
+/// the slice borrows `arena` (main loop only, inside a run: `poll`).
 pub(super) fn fft_input_codes<'r>(
     arena: &'r Arena,
     plan: &Plan,
@@ -45,12 +45,13 @@ pub(super) struct FftState {
     pub(super) view: Option<fft::Fft>,
     pub(super) view_marker: Option<usize>,
     pub(super) done: bool,
-    /// The acquisition setup of the record the result is from (FFT pacing: a kept result needs the same setup and `gen`).
+    /// The acquisition setup of the record the result is from (FFT pacing: a kept result needs the
+    /// same setup and `gen`).
     pub(super) setup: Setup,
     /// The record generation the result is from (SHADOWF? reports it, not the latest run's).
     pub(super) gen: u32,
-    /// FFT pacing: the result of an earlier loop run kept through a run without the FFT take (no trace update; Done
-    /// re-draws its view spans).
+    /// FFT pacing: the result of an earlier loop run kept through a run without the FFT take (no
+    /// trace update; Done re-draws its view spans).
     pub(super) kept: bool,
 }
 
@@ -106,9 +107,9 @@ impl FftState {
 // `NextPhase` (beside FFT_NEXT, not wrapping it: the publish swaps FFT_NEXT into FFT in place, no
 // FftState copy on the stack).
 
-/// Phase of the deferred FFT (`Results::fft_next`): `Taking` = its carrier run pops the codes into the arena (16K: and computes read 0);
-/// `Loaded` = the carrier has no reader of the arena codes left (its replay ended, or it reached Done),
-/// `compute_step` runs compute step `step` next.
+/// Phase of the deferred FFT (`Results::fft_next`): `Taking` = its carrier run pops the codes into
+/// the arena (16K: and computes read 0); `Loaded` = the carrier has no reader of the arena codes
+/// left (its replay ended, or it reached Done), `compute_step` runs compute step `step` next.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum NextPhase {
     Taking,
@@ -127,13 +128,13 @@ pub(crate) struct FftPace {
     pub keep_last: bool,
 }
 
-/// `keepable` = the last result is finished, non-RAW, of this setup / take / window, no view restart since;
-/// `loaded_same` = a loaded deferred FFT of the same config is pending; `defer` = loop run with deferred compute;
-/// `may_keep` = FftPacer lets this run skip the take.
-/// A pending deferred FFT continues only for a loop run of its config over a keepable last result; a new one is
-/// deferred when the pacer does not skip (8K and 16K), also over a pending one (`keep_next` and `defer_now`:
-/// the run's take waits in `Results::fft_wait` until the pending compute is done, `FftWait`); the last result is
-/// kept for any of the three (skip, pending, deferred).
+/// `keepable` = the last result is finished, non-RAW, of this setup / take / window, no view
+/// restart since; `loaded_same` = a loaded deferred FFT of the same config is pending; `defer` =
+/// loop run with deferred compute; `may_keep` = FftPacer lets this run skip the take. A pending
+/// deferred FFT continues only for a loop run of its config over a keepable last result; a new one
+/// is deferred when the pacer does not skip (8K and 16K), also over a pending one (`keep_next` and
+/// `defer_now`: the run's take waits in `Results::fft_wait` until the pending compute is done,
+/// `FftWait`); the last result is kept for any of the three (skip, pending, deferred).
 ///
 /// HYPOTHESIS: a CH1+CH2 FFT view never paces or defers; a run of such a view that keeps or defers
 /// proves it wrong (`same` needs an equal take and the source alternates per run, so every run
@@ -144,13 +145,13 @@ pub(crate) fn fft_pace(keepable: bool, loaded_same: bool, defer: bool, may_keep:
     FftPace { keep_next, defer_now, keep_last: keepable && (may_keep || keep_next || defer_now) }
 }
 
-/// Compute overlap: the deferred take (8K or 16K) of a run started while the deferred FFT of the run
-/// before it is still computing (`fft_pace`: keep_next and defer_now). That FFT owns the arena and FFT_NEXT until its
-/// last compute step, so this take has no FftState yet: the run's display / measure takes run meanwhile (the fw
-/// runs the pending compute steps in their READY waits), its first FFT Pop step waits until FFT_NEXT is free
-/// (`TakeRunner::fft_pop_waits`; `poll` returns false, nothing is popped, the arena is not written)
-/// and then makes its FftState there (`install_wait`). Dropped unused by the run's Done (a skipped
-/// FFT), an abort or the next start.
+/// Compute overlap: the deferred take (8K or 16K) of a run started while the deferred FFT of the
+/// run before it is still computing (`fft_pace`: keep_next and defer_now). That FFT owns the arena
+/// and FFT_NEXT until its last compute step, so this take has no FftState yet: the run's display /
+/// measure takes run meanwhile (the fw runs the pending compute steps in their READY waits), its
+/// first FFT Pop step waits until FFT_NEXT is free (`TakeRunner::fft_pop_waits`; `poll` returns
+/// false, nothing is popped, the arena is not written) and then makes its FftState there
+/// (`install_wait`). Dropped unused by the run's Done (a skipped FFT), an abort or the next start.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct FftWait {
     pub(super) asked: fft::FftRequest,
@@ -202,9 +203,9 @@ pub(super) fn install_state(
     *slot = Some(fft_state(asked, view, s, gen));
 }
 
-/// The transitions of the deferred FFT (`fft_next`, `next_phase`, `fft_wait`). Outside: a start sets
-/// or clears the wait, a start or a failed run drops FFT_NEXT, `TakeRunner::compute_step` counts
-/// its steps.
+/// The transitions of the deferred FFT (`fft_next`, `next_phase`, `fft_wait`). Outside: a start
+/// sets or clears the wait, a start or a failed run drops FFT_NEXT, `TakeRunner::compute_step`
+/// counts its steps.
 impl Results {
     /// The slot of a new deferred take: FFT_NEXT in phase Taking.
     pub(super) fn take_next(&mut self) -> &mut Option<FftState> {
@@ -267,10 +268,10 @@ pub struct RunFft<'a> {
     pub cols: &'a [i16; fft_mcu::COLUMNS],
 }
 
-/// The summary of the newest finished FFT run (`SHADOWF?` without a page, as `LatestMeas` for the measure results):
-/// published at the same Done as `LatestMeas` (so it is valid by that one's setup and record generation, no copy of
-/// them here: AcqState size), also while a later run is Running (its FFT slot is already the new run's). The columns
-/// (pages) stay run-bound: `TakeRunner::fft`.
+/// The summary of the newest finished FFT run (`SHADOWF?` without a page, as `LatestMeas` for the
+/// measure results): published at the same Done as `LatestMeas` (so it is valid by that one's setup
+/// and record generation, no copy of them here: AcqState size), also while a later run is Running
+/// (its FFT slot is already the new run's). The columns (pages) stay run-bound: `TakeRunner::fft`.
 #[derive(Clone, Copy, Debug)]
 pub struct LatestFft {
     /// The record generation of the FFT result (a kept result is older than its run).
@@ -288,23 +289,23 @@ pub struct LatestFft {
 }
 
 impl<'a> TakeRunner<'a> {
-    /// Deferred FFT compute: a loaded deferred FFT has compute steps left (the fw pass `timed_step` runs
-    /// them between run steps).
-    /// Not the last step (the publish) of the active run's own take, loaded early at its replay's end: that one waits
-    /// for the run's Done (a failed / aborted carrier leaves no FFT result; one FFT per finished run).
+    /// Deferred FFT compute: a loaded deferred FFT has compute steps left (the fw pass `timed_step`
+    /// runs them between run steps). Not the last step (the publish) of the active run's own take,
+    /// loaded early at its replay's end: that one waits for the run's Done (a failed / aborted
+    /// carrier leaves no FFT result; one FFT per finished run).
     pub fn compute_pending(&self) -> bool {
         self.res.next_loaded().is_some_and(|step| step.next().is_some() || !self.carries_next())
     }
 
-    /// FFT_NEXT is the take of the active run (a deferred carrier past its FftWait), not the pending FFT of the run
-    /// before.
+    /// FFT_NEXT is the take of the active run (a deferred carrier past its FftWait), not the
+    /// pending FFT of the run before.
     pub(super) fn carries_next(&self) -> bool {
         self.res.fft_wait.is_none() && self.run.as_ref().is_some_and(|r| r.deferred)
     }
 
-    /// Compute overlap: the active run stands at its first FFT Pop step and its take still waits for the pending
-    /// deferred compute (`FftWait`): `poll` does nothing until the compute left FFT_NEXT, so the fw runs a compute
-    /// step every pass (as with no run active).
+    /// Compute overlap: the active run stands at its first FFT Pop step and its take still waits
+    /// for the pending deferred compute (`FftWait`): `poll` does nothing until the compute left
+    /// FFT_NEXT, so the fw runs a compute step every pass (as with no run active).
     pub fn fft_pop_waits(&self) -> bool {
         self.res.fft_wait.is_some()
             && self.res.fft_next.is_some()
@@ -313,18 +314,18 @@ impl<'a> TakeRunner<'a> {
             })
     }
 
-    /// The active run stands at a READY wait (the FPGA prepares the read; the fw may run a pending deferred compute
-    /// step in this pass: app::take_loop::compute_in_wait).
+    /// The active run stands at a READY wait (the FPGA prepares the read; the fw may run a pending
+    /// deferred compute step in this pass: app::take_loop::compute_in_wait).
     pub fn ready_wait(&self) -> bool {
         self.run.as_ref().is_some_and(|r| r.plan.current() == Step::WaitReady)
     }
 
-    /// Deferred FFT compute: one compute step of the loaded deferred FFT (no FPGA access: arena + Run only, so it runs
-    /// while another run holds the readout). The last step publishes it: the FFT view trace update (the same as a
-    /// fresh result at Done), then FFT = it with kept set (no further trace update; the next run's Done
-    /// draws its view spans + marker from the trace). A view restart meanwhile drops it (the old result stays until
-    /// `start` drops that too).
-    /// Not inlined: its caller (fw pass `timed_step`) is placed apart from fpgamap by memory.x; this
+    /// Deferred FFT compute: one compute step of the loaded deferred FFT (no FPGA access: arena +
+    /// Run only, so it runs while another run holds the readout). The last step publishes it: the
+    /// FFT view trace update (the same as a fresh result at Done), then FFT = it with kept set (no
+    /// further trace update; the next run's Done draws its view spans + marker from the trace). A
+    /// view restart meanwhile drops it (the old result stays until `start` drops that too). Not
+    /// inlined: its caller (fw pass `timed_step`) is placed apart from fpgamap by memory.x; this
     /// dispatcher calls fpgamap's (fast) compute.
     #[inline(never)]
     pub fn compute_step(&mut self, setup: Option<&Setup>) {
@@ -332,7 +333,8 @@ impl<'a> TakeRunner<'a> {
             return;
         }
         let active = self.active();
-        // fft_next owns the arena (a run's FFT pops wait while it is pending: FftWait; no kept codes: arena_busy)
+        // fft_next owns the arena (a run's FFT pops wait while it is pending: FftWait; no kept
+        // codes: arena_busy)
         let (res, bufs) = (&mut self.res, &mut *self.bufs);
         let NextPhase::Loaded { step } = &mut res.next_phase else { return };
         let Some(f) = res.fft_next.as_mut() else { return };
@@ -341,7 +343,8 @@ impl<'a> TakeRunner<'a> {
             res.fft_next = None;
             return;
         }
-        // the deferred read: the last one (16K read 1; Run keeps read 0's columns, peak and exponents)
+        // the deferred read: the last one (16K read 1; Run keeps read 0's columns, peak and
+        // exponents)
         f.run.compute(f.asked.take.size.reads() - 1, *step, &mut *self.arena);
         if let Some(next) = step.next() {
             *step = next;
@@ -351,8 +354,8 @@ impl<'a> TakeRunner<'a> {
             // no restart is pending here (it dropped the deferred FFT above)
             res.view.update(&mut bufs.view_trace, &cfg, f);
             bufs.hold.new_spectrum();
-            // no run follows yet (loop gated): the CH2 spans + marker of the new result now, as the kept Done
-            // path does; a running run draws them at its Done
+            // no run follows yet (loop gated): the CH2 spans + marker of the new result now, as the
+            // kept Done path does; a running run draws them at its Done
             if let (false, Outcome::Spans { setup, .. }) = (active, self.outcome) {
                 f.view_marker = res.view.draw(&bufs.view_trace, bufs.frame.redraw(), &cfg, &setup);
                 // The redrawn lane is held as a new displayed lane 1 (frozen: shown only)

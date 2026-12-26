@@ -15,13 +15,15 @@ use scope_core::bode::BodeItem;
 use scope_core::channel::ChannelId;
 use scope_core::decode::menu::DecodeItem;
 
-/// The saved option values and their rules are model items (scope_core::user, R3); their old paths stay.
+/// The saved option values and their rules are model items (scope_core::user, R3); their old paths
+/// stay.
 pub use scope_core::user::{
     FileKind, LENGTH_32K, LENGTH_64K, SETTINGS, Setting, UserSettings, appended_values,
     coerce_length, length_64k_allowed, saved_form,
 };
 
-/// Front-panel keys (defined in the model layer, scope_core::key; the old path ui::menu::Key stays).
+/// Front-panel keys (defined in the model layer, scope_core::key; the old path ui::menu::Key
+/// stays).
 pub use scope_core::key::Key;
 
 mod defs;

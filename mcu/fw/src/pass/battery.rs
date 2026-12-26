@@ -2,10 +2,11 @@
 //! pass/menu_effects.rs).
 use crate::adc;
 
-/// The battery reading of every battery rule (2 s poll + low-battery power-off, Save -> File, Upgrade arm, S1E): the
-/// ADC with the console `BAT FORCE` value applied, so each refusal can be tested on the unit. `BAT?` reads the ADC
-/// itself (raw diagnosis, force not applied). Passed by value, not as a closure: two `&dyn Fn` captures at the
-/// `menu_key` calls cost ~560 B of the main loop (fast-flash region).
+/// The battery reading of every battery rule (2 s poll + low-battery power-off, Save -> File,
+/// Upgrade arm, S1E): the ADC with the console `BAT FORCE` value applied, so each refusal can be
+/// tested on the unit. `BAT?` reads the ADC itself (raw diagnosis, force not applied). Passed by
+/// value, not as a closure: two `&dyn Fn` captures at the `menu_key` calls cost ~560 B of the main
+/// loop (fast-flash region).
 #[derive(Clone, Copy)]
 pub(crate) struct BatterySource<'a> {
     pub(crate) adc: &'a Result<adc::BatteryAdc, adc::AdcError>,

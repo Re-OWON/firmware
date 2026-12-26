@@ -21,13 +21,14 @@ pub fn write_palette(bus: &mut impl Bus) {
     }
 }
 
-/// Before the words of band `band` (CPU writes; the DMA push sends the words after it): overlay_ptr = the band's first
-/// word, so any band uploads alone (dirty band).
+/// Before the words of band `band` (CPU writes; the DMA push sends the words after it): overlay_ptr
+/// = the band's first word, so any band uploads alone (dirty band).
 pub fn begin_band(bus: &mut impl Bus, band: usize) {
     bus.set_ptr(OVERLAY_PTR, (band * BAND_WORDS) as u16);
 }
 
-/// The register address of the overlay data port (a DMA push target, the overlay words of `upload_band`).
+/// The register address of the overlay data port (a DMA push target, the overlay words of
+/// `upload_band`).
 pub const OVERLAY_DATA_ADDR: u8 = OVERLAY_DATA.addr();
 
 /// Upload one band (band renderer): overlay_ptr (0x03) = band x BAND_WORDS, then the band's words
@@ -87,9 +88,10 @@ pub fn percent_of(done: u32, total: u32) -> u8 {
     (u64::from(done.min(total)) * 100 / u64::from(total)) as u8
 }
 
-/// The bar of the running long task (Self-cal, screenshot / CSV file save). The main loop calls `set` every pass
-/// with the task's percent (None = no task running), so every end of a task (done, refused, cancelled, error)
-/// hides the bar on the next pass; the register is written only on a change (the first call always writes).
+/// The bar of the running long task (Self-cal, screenshot / CSV file save). The main loop calls
+/// `set` every pass with the task's percent (None = no task running), so every end of a task (done,
+/// refused, cancelled, error) hides the bar on the next pass; the register is written only on a
+/// change (the first call always writes).
 pub struct ProgressBar {
     written: Option<u16>,
 }

@@ -1,4 +1,5 @@
-//! Host tests of the SCPI tree (app/src/scpi_tree/): one test per node group, the number formats, the change bits.
+//! Host tests of the SCPI tree (app/src/scpi_tree/): one test per node group, the number formats,
+//! the change bits.
 extern crate std;
 use scope_core::timebase::Tb;
 use std::format;
@@ -76,7 +77,8 @@ fn sibling_keywords_have_unique_forms() {
 
 use bench::{Bench, change};
 
-/// The model name has one source: `*IDN?` and `:MODel?` follow `MODEL` (the HDS307S); the `:SYSTem:VERSion?` reply.
+/// The model name has one source: `*IDN?` and `:MODel?` follow `MODEL` (the HDS307S); the
+/// `:SYSTem:VERSion?` reply.
 #[test]
 fn identify_and_model_one_source() {
     use crate::scpi_tree::MODEL;
@@ -163,11 +165,14 @@ fn horizontal_and_acquire() {
     b.no_error();
 }
 
-/// Unit (documents cause 2 of the h-pos row): at 200 us/div, 4K, both channels (250 samples per div = 1.25 MSa/s: zip 10 x 25 px/div, trigger sample
-/// 2000, window half span 1500) the read-out window can move 500 samples left of centre in the centred record, so
-/// :HOR:OFFS 2 is kept (Window::h_range_ps): beyond that pan range the record's pre/post split moves the trigger, so 2 div is kept and the
-/// clamp is the range: trigger sample 2000 (the record centre, map 3.0) + split max 1993 (scope-core setup.rs: split in [-2000, 1993] at K4
-/// DUAL) = 3993, window at the record start = 2493 samples = +9.972 div; trigger sample 0 with the window at the record end = -2500 samples = -10 div.
+/// Unit (documents cause 2 of the h-pos row): at 200 us/div, 4K, both channels (250 samples per div
+/// = 1.25 MSa/s: zip 10 x 25 px/div, trigger sample 2000, window half span 1500) the read-out
+/// window can move 500 samples left of centre in the centred record, so :HOR:OFFS 2 is kept
+/// (Window::h_range_ps): beyond that pan range the record's pre/post split moves the trigger, so 2
+/// div is kept and the clamp is the range: trigger sample 2000 (the record centre, map 3.0) + split
+/// max 1993 (scope-core setup.rs: split in [-2000, 1993] at K4 DUAL) = 3993, window at the record
+/// start = 2493 samples = +9.972 div; trigger sample 0 with the window at the record end = -2500
+/// samples = -10 div.
 #[test]
 fn horizontal_offset_clamps_to_the_record() {
     let mut b = Bench::new();
@@ -278,9 +283,10 @@ fn math_level_items_answer_only_with_measure_source_math() {
     assert_eq!(b.run("*RST;:MEASurement:MATH:MAX?"), "9.91e37");
 }
 
-/// Every one of the 16 `:MEASurement` items answers in SI units at the probe tip, each with a number of its own
-/// formula: 1 V/div = 25 codes of 40 mV, a time of N steps = N / rate seconds. CH2 at 2 V/div and 10X reads 20 times
-/// the level items of CH1, the same time items, and the pair items follow both channels' scale.
+/// Every one of the 16 `:MEASurement` items answers in SI units at the probe tip, each with a
+/// number of its own formula: 1 V/div = 25 codes of 40 mV, a time of N steps = N / rate seconds.
+/// CH2 at 2 V/div and 10X reads 20 times the level items of CH1, the same time items, and the pair
+/// items follow both channels' scale.
 #[test]
 #[expect(
     clippy::needless_range_loop,
@@ -304,7 +310,8 @@ fn measurement_items_answer_in_si_units() {
         setup.acq().derive().rate_milli_sps(),
     ))
     .unwrap();
-    // 1000 samples: top 50, base -25, max 75, min -50, mean 10 codes (sum 10 000), mean square 400 (sq 400 000)
+    // 1000 samples: top 50, base -25, max 75, min -50, mean 10 codes (sum 10 000), mean square 400
+    // (sq 400 000)
     let mut levels = SignalLevels {
         n: 1000,
         min: -50,
@@ -370,7 +377,8 @@ fn measurement_items_answer_in_si_units() {
         near(&mut b, &q("NWIDth"), 27.0 / rate, 1e-4);
         near(&mut b, &q("RTime"), 4.0 / rate, 1e-4);
         near(&mut b, &q("FTime"), 6.0 / rate, 1e-4);
-        // the pair items: CH2 against CH1, 20 log10 (0.5 x 10 X x its V/div in 1 V steps) dB, +90 deg, a quarter of the 100 us period early
+        // the pair items: CH2 against CH1, 20 log10 (0.5 x 10 X x its V/div in 1 V steps) dB, +90
+        // deg, a quarter of the 100 us period early
         near(&mut b, &q("GAIN"), gain_db, 0.1 / gain_db.abs());
         near(&mut b, &q("PHASe"), 90.0, 0.02);
         near(&mut b, &q("DELay"), -25e-6, 0.04);
@@ -380,8 +388,8 @@ fn measurement_items_answer_in_si_units() {
     b.no_error();
 }
 
-/// Gain, Phase, Delay (CH2 against CH1 from the tone bins, whatever the channel node) and PDUTy (percent)
-/// read like the other items; no bin / no timing = 9.91e37.
+/// Gain, Phase, Delay (CH2 against CH1 from the tone bins, whatever the channel node) and PDUTy
+/// (percent) read like the other items; no bin / no timing = 9.91e37.
 #[test]
 fn measurement_pair_and_duty_nodes() {
     use scope_core::meas_stream::{SignalLevels, Sums, TimingResult};
@@ -432,7 +440,8 @@ fn measurement_pair_and_duty_nodes() {
         b.run(":MEAS:CH1:GAIN?"),
         "the pair items do not depend on the channel node"
     );
-    // CH2 half the amplitude, 90 degrees ahead: -6.02 dB, +90 deg, -25 us (a quarter of the 100 us period)
+    // CH2 half the amplitude, 90 degrees ahead: -6.02 dB, +90 deg, -25 us (a quarter of the 100 us
+    // period)
     b.app.meas_last = [upd(16384, 0, None), upd(0, 8192, None)];
     assert!((num(&mut b, ":MEAS:CH1:GAIN?") + 6.02).abs() <= 0.1);
     assert!((num(&mut b, ":MEAS:CH1:PHAS?") - 90.0).abs() <= 1.0);
@@ -459,8 +468,9 @@ fn measurement_pair_and_duty_nodes() {
     b.no_error();
 }
 
-/// `:FUNCtion FILE1..FILE8` select the file slots (Type ARB1..ARB8 = 16..23) and `:FUNCtion?` prints FILE<n>;
-/// the built-in arbs keep their names (the console's `GEN ARB<n>` = built-in arb n).
+/// `:FUNCtion FILE1..FILE8` select the file slots (Type ARB1..ARB8 = 16..23) and `:FUNCtion?`
+/// prints FILE<n>; the built-in arbs keep their names (the console's `GEN ARB<n>` = built-in arb
+/// n).
 #[test]
 fn function_file_slots() {
     let mut b = Bench::new();
@@ -480,8 +490,8 @@ fn function_file_slots() {
     assert_eq!(b.app.gen.get(Field::Type), 15);
 }
 
-/// `:FUNCtion UART / LIN / CAN` select the serial test frames (Type 24..26, frequency = the pattern's table_hz) and
-/// `:FUNCtion?` returns the name.
+/// `:FUNCtion UART / LIN / CAN` select the serial test frames (Type 24..26, frequency = the
+/// pattern's table_hz) and `:FUNCtion?` returns the name.
 #[test]
 fn function_serial_frames() {
     let mut b = Bench::new();
@@ -619,8 +629,8 @@ fn system_nodes() {
     assert!(b.facts.stopped);
     assert_eq!(b.take_changes(), change::RUN);
     assert_eq!(b.run(":RUNNing?"), "STOP");
-    // AUToseton / Selfcorrec only in scope mode (-221), STOP / Selfcorrec only with an acquisition (-241);
-    // RUN / AUToseton try the start again
+    // AUToseton / Selfcorrec only in scope mode (-221), STOP / Selfcorrec only with an acquisition
+    // (-241); RUN / AUToseton try the start again
     b.run(":AUToseton");
     assert!(b.err().starts_with("-221,"));
     b.run(":Selfcorrec");
@@ -696,8 +706,8 @@ fn number_formats() {
 }
 
 /// Golden strings of the rest of the number formats (`eng3`, `eng_sig` with its two shipped
-/// shapes, `sci` / `fixed` edges), recorded from the code as it stands; SCPI replies are tool-facing.
-/// One row = the rule it pins, the form call and the reply.
+/// shapes, `sci` / `fixed` edges), recorded from the code as it stands; SCPI replies are
+/// tool-facing. One row = the rule it pins, the form call and the reply.
 #[test]
 fn number_formats_golden() {
     use crate::scpi_tree::fmt_test::{eng_sig, eng3, fixed, sci};
@@ -794,7 +804,8 @@ fn reading(
     exp: u8,
     auto: bool,
 ) -> dmm::Reading {
-    // code 2 = a V-input voltage code here (range_index: codes 1 / 7 / 5 are the single-range inputs)
+    // code 2 = a V-input voltage code here (range_index: codes 1 / 7 / 5 are the single-range
+    // inputs)
     dmm::Reading {
         code: 2,
         range,
@@ -849,7 +860,8 @@ fn dmm_queries_answer_from_the_last_frame() {
     assert_eq!(b.take_changes(), 0, "queries change nothing");
 }
 
-/// A function set is a plan for the fw (DMM_PENDING): the chip keys it needs, none when already there.
+/// A function set is a plan for the fw (DMM_PENDING): the chip keys it needs, none when already
+/// there.
 #[test]
 fn dmm_function_sets_queue_the_chip_keys() {
     use dmm::{ChipKey, Func, Input, Pattern, Step, Unit};
@@ -967,7 +979,8 @@ const REFERENCE_HEAD: &str = concat!(
     r#""Level":"0.00pV","Edge":"RISe","Coupling":"DC","Sweep":"AUTo"}}}"#
 );
 
-/// (key, value kind: '"' string, '{' object, '[' array, '0' number) in order; brackets must balance.
+/// (key, value kind: '"' string, '{' object, '[' array, '0' number) in order; brackets must
+/// balance.
 fn shape(json: &str) -> Vec<(String, char)> {
     let b = json.as_bytes();
     let (mut v, mut depth, mut i) = (Vec::new(), 0i32, 0);
@@ -1071,8 +1084,8 @@ fn head_json_has_the_reference_shape() {
     ] {
         assert!(h.contains(part), "{part} in {h}");
     }
-    // without a pending set the header is the shown acquisition's (fw: meas_setup; an autoset pass differs from
-    // the user's setup) in every field, not a mix.
+    // without a pending set the header is the shown acquisition's (fw: meas_setup; an autoset pass
+    // differs from the user's setup) in every field, not a mix.
     b.take_changes();
     b.app.acq_setup = Some(*b.app.user);
     b.app.user.tb = b.app.user.tb.slower(3);
@@ -1388,8 +1401,8 @@ fn trigger_status_answers_scan_in_roll() {
     }
 }
 
-/// Deep-depth `:ACQuire:DEPMem 32K` sets K32, the query and HEAD answer 32K with the K32 rate; screen sizes stay
-/// 600; an unknown token (16K) is refused as today (value unchanged).
+/// Deep-depth `:ACQuire:DEPMem 32K` sets K32, the query and HEAD answer 32K with the K32 rate;
+/// screen sizes stay 600; an unknown token (16K) is refused as today (value unchanged).
 #[test]
 fn depmem_32k_set_query_head() {
     let mut b = Bench::new();
@@ -1406,9 +1419,10 @@ fn depmem_32k_set_query_head() {
     assert_eq!(b.app.user.depth, Depth::K32);
 }
 
-/// With Acquisition Peak, 64K is refused (-224) and a stored 64K becomes 32K: one channel at 64K, then
-/// `:ACQ:MOD PEAK;DEPM 64K` -> DEPM? 32K (Peak coerced the stored 64K, the 64K set is refused); the Setup is PEAK at K32.
-/// With the fw's FFT view on (`fft_on`) the SCPI menu apply keeps Sample.
+/// With Acquisition Peak, 64K is refused (-224) and a stored 64K becomes 32K: one channel at 64K,
+/// then `:ACQ:MOD PEAK;DEPM 64K` -> DEPM? 32K (Peak coerced the stored 64K, the 64K set is
+/// refused); the Setup is PEAK at K32. With the fw's FFT view on (`fft_on`) the SCPI menu apply
+/// keeps Sample.
 #[test]
 fn depmem_64k_not_with_peak() {
     let mut b = Bench::new();
@@ -1457,8 +1471,9 @@ fn acquire_mode_hres_set_query() {
     assert_eq!(b.run(":ACQ:MOD?"), "HRES");
 }
 
-/// `:ACQuire:MODe ETS` reaches the 4th Acquisition option (hold::ACQ_ETS): the user setting is ETS, the bus
-/// runs as Sample (the Setup mode), the query answers ETS; a Hold mode then sets Acquisition back to Sample.
+/// `:ACQuire:MODe ETS` reaches the 4th Acquisition option (hold::ACQ_ETS): the user setting is ETS,
+/// the bus runs as Sample (the Setup mode), the query answers ETS; a Hold mode then sets
+/// Acquisition back to Sample.
 #[test]
 fn acquire_mode_ets_set_query() {
     let mut b = Bench::new();
@@ -1482,8 +1497,9 @@ fn acquire_mode_ets_set_query() {
     );
 }
 
-/// `:ACQuire:LPASs OFF|1|2|3|4` = the acquisition low-pass k (menu Low-pass), query = the word; the Setup carries it into
-/// the 0x23 row (`AcqRegs::lp`) in every mode; an out-of-range word is a -224/-108 style parameter error and changes nothing.
+/// `:ACQuire:LPASs OFF|1|2|3|4` = the acquisition low-pass k (menu Low-pass), query = the word; the
+/// Setup carries it into the 0x23 row (`AcqRegs::lp`) in every mode; an out-of-range word is a
+/// -224/-108 style parameter error and changes nothing.
 #[test]
 fn acquire_lpass_set_query() {
     let mut b = Bench::new();
@@ -1507,7 +1523,8 @@ fn acquire_lpass_set_query() {
     b.no_error();
 }
 
-/// Math acquires both channels: with one channel on, 64K is refused and the query and HEAD name the record that runs.
+/// Math acquires both channels: with one channel on, 64K is refused and the query and HEAD name the
+/// record that runs.
 #[test]
 fn depth_64k_with_math_on() {
     let mut b = Bench::new();
@@ -1522,8 +1539,9 @@ fn depth_64k_with_math_on() {
     assert_eq!((b.run(":ACQuire:DEPMem?").as_str(), b.app.user.depth), ("32K", Depth::K32));
 }
 
-/// Deep-depth `:ACQuire:DEPMem 64K` only with exactly one channel on (else -224, value unchanged); at 64K
-/// switching CH2 on stores 32K (DEPMem? and HEAD answer 32K), switching it off again keeps 32K.
+/// Deep-depth `:ACQuire:DEPMem 64K` only with exactly one channel on (else -224, value unchanged);
+/// at 64K switching CH2 on stores 32K (DEPMem? and HEAD answer 32K), switching it off again keeps
+/// 32K.
 #[test]
 fn depmem_64k_one_channel_only() {
     let mut b = Bench::new();
@@ -1545,7 +1563,8 @@ fn depmem_64k_one_channel_only() {
 }
 
 /// With the console `SHADOW DEPTH` override set (fw remote_facts -> `depth_override`), an SCPI
-/// menu write applies the override as the key path does (Setup unchanged, no SETUP change = no restart ending a STOP).
+/// menu write applies the override as the key path does (Setup unchanged, no SETUP change = no
+/// restart ending a STOP).
 #[test]
 fn menu_write_keeps_depth_override() {
     let mut b = Bench::new();
@@ -1576,7 +1595,8 @@ fn query_sees_earlier_set_of_the_message() {
 }
 
 /// The ops keep message order (Run/Stop before or after a setup change as written); state ops
-/// (menu values, user Setup, generator) merge into one per kind while only state ops follow (one acquisition restart).
+/// (menu values, user Setup, generator) merge into one per kind while only state ops follow (one
+/// acquisition restart).
 #[test]
 fn ops_keep_message_order() {
     let mut b = Bench::new();
@@ -1693,8 +1713,8 @@ fn serial_trigger_nodes_round_trip() {
     b.no_error();
 }
 
-/// `:TRIGger:TYPE` takes every word of its vocabulary (short or long form) and answers the long one;
-/// a word outside it is -224 and the type stays.
+/// `:TRIGger:TYPE` takes every word of its vocabulary (short or long form) and answers the long
+/// one; a word outside it is -224 and the type stays.
 #[test]
 fn trigger_type_vocabulary_round_trips() {
     let mut b = Bench::new();
@@ -1782,7 +1802,8 @@ fn serial_trigger_data_top_follows_the_uart_bits() {
     assert_eq!(b.run(":TRIG:SER:DATA?"), "128", "8 bits: taken");
 }
 
-/// The decode protocol of the same message counts for the serial trigger: its range, its lanes and the Setup.
+/// The decode protocol of the same message counts for the serial trigger: its range, its lanes and
+/// the Setup.
 #[test]
 fn serial_trigger_follows_the_staged_protocol() {
     use scope_core::acq::TrigKind;
@@ -1825,14 +1846,16 @@ fn serial_trigger_follows_the_staged_protocol() {
     b.no_error();
     b.run(":TRIG:TYPE SER");
     assert!(b.err().starts_with("-221,"));
-    // a menu change ahead of the protocol in the message: the values are checked against the new protocol
+    // a menu change ahead of the protocol in the message: the values are checked against the new
+    // protocol
     b.run(":TRIG:SER:DATA 7;:DEC:TYPE UART;:TRIG:TYPE SER");
     b.no_error();
     assert_eq!(b.run(":TRIG:TYPE?"), "SERial");
     assert_eq!(b.app.user().trig_qual, b.app.settings.choices().trig_qual);
 }
 
-/// An I2C serial trigger needs both channels: `:CH2:DISPlay OFF` ends Mode Serial as Edge in the menu, the query and the Setup.
+/// An I2C serial trigger needs both channels: `:CH2:DISPlay OFF` ends Mode Serial as Edge in the
+/// menu, the query and the Setup.
 #[test]
 fn channel_off_ends_an_i2c_serial_trigger_as_edge() {
     use scope_core::acq::TrigKind;
@@ -1929,7 +1952,8 @@ fn gen_mod_sweep_time_and_burst_period_split() {
     b.run(":FUNC:FREQ 1000");
     b.run(":FUNC:MOD SWE");
     b.run(":FUNC:SWE:TIME 2.5");
-    // defect 1: a burst period set in Sweep mode (clamped against the carrier: 5 cycles at 1 kHz = 5.001 ms)
+    // defect 1: a burst period set in Sweep mode (clamped against the carrier: 5 cycles at 1 kHz =
+    // 5.001 ms)
     b.run(":FUNC:BURS:NCYC 5");
     b.run(":FUNC:BURS:PER 0.001");
     assert_eq!(b.run(":FUNC:SWE:TIME?"), "2.500000e+00");
@@ -1971,7 +1995,8 @@ fn gen_mod_burst_count_is_cut_to_the_period_register() {
     assert!(per >= f64::from(n), "PER {per} holds {n} cycles of 1 s");
 }
 
-/// `:FUNC <built-in Arb>` after a serial test frame was the Type: the frequency stays, the frame's bit rate is not applied.
+/// `:FUNC <built-in Arb>` after a serial test frame was the Type: the frequency stays, the frame's
+/// bit rate is not applied.
 #[test]
 fn function_builtin_arb_keeps_the_frequency_after_a_serial_type() {
     let mut b = Bench::new();
@@ -2102,8 +2127,8 @@ fn gen_noise_level_set_query_gate_reset() {
     assert_eq!(b.run(":FUNC:NOIS?"), "0");
 }
 
-/// `:ACQuire:SEGMents` is the user's choice (Off|2|4|8|16 = `SegLp::segments` 0..4), a Setup change that
-/// restarts the acquisition; the saved menu values are not touched (runtime only).
+/// `:ACQuire:SEGMents` is the user's choice (Off|2|4|8|16 = `SegLp::segments` 0..4), a Setup change
+/// that restarts the acquisition; the saved menu values are not touched (runtime only).
 #[test]
 fn segments_choice_set_and_query() {
     let mut b = Bench::new();
@@ -2140,7 +2165,8 @@ fn segments_choice_set_and_query() {
     b.no_error();
 }
 
-/// `:ACQuire:SEGMents:COUNt?` / `INDex?` read the fw facts (SEG_COUNT, the shown segment); COUNt takes no value.
+/// `:ACQuire:SEGMents:COUNt?` / `INDex?` read the fw facts (SEG_COUNT, the shown segment); COUNt
+/// takes no value.
 #[test]
 fn segments_count_and_index_queries() {
     let mut b = Bench::new();
@@ -2152,8 +2178,9 @@ fn segments_count_and_index_queries() {
     b.no_error();
 }
 
-/// `:ACQuire:SEGMents:INDex k` (0-based) selects segment k of the held sequence: one `Op::Segment`; refused with
-/// no op when not held / not segmented (-221) or k outside 0..COUNt-1 (-222, also negative).
+/// `:ACQuire:SEGMents:INDex k` (0-based) selects segment k of the held sequence: one `Op::Segment`;
+/// refused with no op when not held / not segmented (-221) or k outside 0..COUNt-1 (-222, also
+/// negative).
 #[test]
 fn segments_index_set_and_refusals() {
     let mut b = Bench::new();
@@ -2192,8 +2219,9 @@ fn segments_index_set_and_refusals() {
     r.no_error();
 }
 
-/// `:ACQuire:SEGMents:TIME?` = the shown segment's trigger time after segment 0's in seconds (8 ns core
-/// clocks, %.9e as the other times), 0 for segment 0; -221 while running or with no finished segment.
+/// `:ACQuire:SEGMents:TIME?` = the shown segment's trigger time after segment 0's in seconds (8 ns
+/// core clocks, %.9e as the other times), 0 for segment 0; -221 while running or with no finished
+/// segment.
 #[test]
 fn segments_time_query() {
     let mut b = Bench::new();
@@ -2215,7 +2243,8 @@ fn segments_time_query() {
     b.no_error();
 }
 
-/// `:ACQuire:SEGMents:TIME?` follows a Run / Stop sent earlier in the same message, as `INDex?` does.
+/// `:ACQuire:SEGMents:TIME?` follows a Run / Stop sent earlier in the same message, as `INDex?`
+/// does.
 #[test]
 fn segments_time_query_follows_run_stop_of_the_message() {
     let mut b = Bench::new();
@@ -2252,7 +2281,8 @@ mod menu_write_probe {
         }
     }
 
-    /// The key path's Setup for the bench's menu, then the SCPI write of an already set value: both Setups.
+    /// The key path's Setup for the bench's menu, then the SCPI write of an already set value: both
+    /// Setups.
     fn both(b: &mut Bench, view: &View) -> (Setup, Setup) {
         let mut key = *b.app.user;
         apply_menu(&mut key, &menu_choices(&b.app.settings, view), b.facts.means);
@@ -2273,7 +2303,8 @@ mod menu_write_probe {
         assert_eq!(scpi, key);
     }
 
-    /// `*RST` leaves the FFT view on: its Setup is the one the next menu key builds (no restart by a key that changes nothing).
+    /// `*RST` leaves the FFT view on: its Setup is the one the next menu key builds (no restart by
+    /// a key that changes nothing).
     #[test]
     fn rst_with_the_fft_view_on() {
         let mut b = Bench::new();
@@ -2310,8 +2341,9 @@ mod menu_write_probe {
 
 // ---- :DECode:DATA? / :DECode:COUNt? ----
 
-/// UART frames at `SPB` samples per bit (the decoder's 9600 baud default at `DEC_RATE`): 20 idle bits, then per byte
-/// start, 8 data bits LSB first, stop and 5 idle bits; codes +-50, `n` samples at `rate` Sa/s.
+/// UART frames at `SPB` samples per bit (the decoder's 9600 baud default at `DEC_RATE`): 20 idle
+/// bits, then per byte start, 8 data bits LSB first, stop and 5 idle bits; codes +-50, `n` samples
+/// at `rate` Sa/s.
 const SPB: usize = 8;
 const DEC_RATE: u32 = 9600 * SPB as u32;
 
@@ -2332,7 +2364,8 @@ fn uart_record(bytes: &[u8], n: usize, rate: u32) -> Vec<u16> {
         .collect()
 }
 
-/// The job after the held runs of `key` over `rec` (the fw's run reads: Range, then decode; one read after a page change).
+/// The job after the held runs of `key` over `rec` (the fw's run reads: Range, then decode; one
+/// read after a page change).
 fn decoded(
     job: &mut scope_core::decode::job::DecodeJob,
     key: scope_core::decode::job::Key,
@@ -2452,8 +2485,8 @@ fn decode_data_pages_the_held_list_as_export_rows() {
     b.no_error();
 }
 
-/// The reply of `msg` through a reply buffer of `cap` bytes, as the fw sends it: the chunks that left while the query
-/// was suspended (fw usb_resume_read), joined, and how many left.
+/// The reply of `msg` through a reply buffer of `cap` bytes, as the fw sends it: the chunks that
+/// left while the query was suspended (fw usb_resume_read), joined, and how many left.
 fn stream_page(b: &mut Bench, msg: &str, cap: usize) -> (String, u32) {
     let mut out = Sink::with_cap(cap);
     let mut parts = b.exec(msg, &mut out);
@@ -2462,8 +2495,8 @@ fn stream_page(b: &mut Bench, msg: &str, cap: usize) -> (String, u32) {
     (String::from_utf8(parts.concat()).unwrap(), chunks)
 }
 
-/// A new message never meets the wait of a dropped one: a CHn? suspends for its record only, and a `:DECode:DATA?`
-/// asks for its page from the start.
+/// A new message never meets the wait of a dropped one: a CHn? suspends for its record only, and a
+/// `:DECode:DATA?` asks for its page from the start.
 #[test]
 fn a_dropped_decode_wait_does_not_reach_the_next_message() {
     let old = Suspended::Waiting { need: Need::Page { page: 3, list: true }, since_ms: 0 };
@@ -2485,9 +2518,10 @@ fn a_dropped_decode_wait_does_not_reach_the_next_message() {
 }
 
 /// `:DECode:DATA?` of a 261-frame UART record at 50 ms/div 32K (GEN BITS0, bytes 55 A7 3C E1,
-/// 9600 8N1; 32768 samples at 50 kSa/s = 655 ms) through the fw's 1024 B reply buffer (fw tmc OUTPUT_SIZE, console
-/// TxQueue): a full 64-row page (~1.9 KB) answered -400 with an empty reply. Every page 0..4 now arrives whole in
-/// chunks of <= 1024 B (the partial reply leaves while the query is suspended, `Need::Room`), each page <= 4080 B.
+/// 9600 8N1; 32768 samples at 50 kSa/s = 655 ms) through the fw's 1024 B reply buffer (fw tmc
+/// OUTPUT_SIZE, console TxQueue): a full 64-row page (~1.9 KB) answered -400 with an empty reply.
+/// Every page 0..4 now arrives whole in chunks of <= 1024 B (the partial reply leaves while the
+/// query is suspended, `Need::Room`), each page <= 4080 B.
 #[test]
 fn decode_data_pages_stream_through_the_1024_byte_reply_buffer() {
     use scope_core::decode::job::{DecodeJob, Key};
@@ -2512,7 +2546,8 @@ fn decode_data_pages_stream_through_the_1024_byte_reply_buffer() {
     let mut rows_seen = 0;
     for page in 0..=4u8 {
         if page > 0 {
-            // the table moves to the page: the query suspends once (`Need::Page`), the job holds the page, it resumes
+            // the table moves to the page: the query suspends once (`Need::Page`), the job holds
+            // the page, it resumes
             let mut j = DecodeJob::new();
             decoded(&mut j, key, &rec);
             assert!(j.set_page(page));
@@ -2544,8 +2579,8 @@ fn decode_data_pages_stream_through_the_1024_byte_reply_buffer() {
     }
     assert_eq!(rows_seen, 261);
     assert_eq!(b.i.suspended, Suspended::Idle);
-    // every buffer size from the longest row + 1 B (room for the final LF) to that + 64 B streams each page whole: the
-    // joined chunks equal the reply of an unbounded buffer
+    // every buffer size from the longest row + 1 B (room for the final LF) to that + 64 B streams
+    // each page whole: the joined chunks equal the reply of an unbounded buffer
     let held = |b: &mut Bench, page: u8| {
         let mut j = DecodeJob::new();
         decoded(&mut j, key, &rec);
@@ -2579,8 +2614,9 @@ fn decode_data_pages_stream_through_the_1024_byte_reply_buffer() {
 }
 
 /// Square came back as Sine on the unit: the saved generator form restores the shape set over
-/// `:FUNCtion` (and the console `GEN`) after a serial test frame left its Type (console `GEN BITS0`, then `GEN SIN`):
-/// a non-Arb shape never plays the Type, so the stale file / bits Type must not drop the shape at restore.
+/// `:FUNCtion` (and the console `GEN`) after a serial test frame left its Type (console
+/// `GEN BITS0`, then `GEN SIN`): a non-Arb shape never plays the Type, so the stale file / bits
+/// Type must not drop the shape at restore.
 #[test]
 fn gen_saved_shape_after_bits_type() {
     use scope_core::gen::{Gen, Shape};
@@ -2619,8 +2655,9 @@ fn gen_saved_shape_after_bits_type() {
 
 // ---- :DECode:TYPE / :BAUD / :INPut ----
 
-/// TYPE UART; BAUD 115200; INPut CH2 in one message set the options word the menu edits (`DecodeItem::put` on the App's
-/// word), and the three queries read it back, in the message itself (the staged word) and after it (the App's).
+/// TYPE UART; BAUD 115200; INPut CH2 in one message set the options word the menu edits
+/// (`DecodeItem::put` on the App's word), and the three queries read it back, in the message itself
+/// (the staged word) and after it (the App's).
 #[test]
 fn decode_set_type_baud_input_roundtrip() {
     use scope_core::decode::menu::{self as dm, DecodeItem};
@@ -2651,7 +2688,8 @@ fn decode_set_type_baud_input_roundtrip() {
     b.no_error();
 }
 
-/// A rate outside the protocol's list = -222 (data out of range), the word unchanged; a protocol without a rate list too.
+/// A rate outside the protocol's list = -222 (data out of range), the word unchanged; a protocol
+/// without a rate list too.
 #[test]
 fn decode_set_baud_out_of_list() {
     let mut b = Bench::new();
@@ -2672,8 +2710,9 @@ fn decode_set_baud_out_of_list() {
     assert!(b.err().starts_with("-224,"));
 }
 
-/// LIN offers the first 8 rates of `BAUDS`: 230400 (a UART / Modbus entry) is -222 with the word unchanged (`DecodeItem::put`
-/// would clamp it to 115200 silently); UART and Modbus take the whole 16-rate list (921600 reads back).
+/// LIN offers the first 8 rates of `BAUDS`: 230400 (a UART / Modbus entry) is -222 with the word
+/// unchanged (`DecodeItem::put` would clamp it to 115200 silently); UART and Modbus take the whole
+/// 16-rate list (921600 reads back).
 #[test]
 fn decode_set_baud_lin_list_and_uart_high_rates() {
     let mut b = Bench::new();
@@ -2695,8 +2734,8 @@ fn decode_set_baud_lin_list_and_uart_high_rates() {
     b.no_error();
 }
 
-/// A setter sending the value the options word already has stages no `Op::Decode` (no change flag, no `Command::SetDecode`: a
-/// polling script must not apply / save again); a changed value does.
+/// A setter sending the value the options word already has stages no `Op::Decode` (no change flag,
+/// no `Command::SetDecode`: a polling script must not apply / save again); a changed value does.
 #[test]
 fn decode_set_same_value_stages_nothing() {
     let mut b = Bench::new();
@@ -2715,8 +2754,9 @@ fn decode_set_same_value_stages_nothing() {
     assert_eq!(b.take_changes(), 0);
 }
 
-/// With a current probe the unit of `CHn:SCALe` and `TRIGger:EDGe:LEVel` is A: "1A" is one ampere, "500MA" half an
-/// ampere (not atto / mega), and a V suffix is refused there; a voltage probe keeps V.
+/// With a current probe the unit of `CHn:SCALe` and `TRIGger:EDGe:LEVel` is A: "1A" is one ampere,
+/// "500MA" half an ampere (not atto / mega), and a V suffix is refused there; a voltage probe keeps
+/// V.
 #[test]
 fn current_probe_takes_ampere_suffix() {
     let mut b = Bench::new();
@@ -2739,8 +2779,8 @@ fn current_probe_takes_ampere_suffix() {
     b.no_error();
 }
 
-/// A query behind `SEGMents:INDex k` in the same message sees the pending index: `INDex?` answers k, `TIME?` is
-/// -221 (the time of the new segment is not known before the fw applied the set).
+/// A query behind `SEGMents:INDex k` in the same message sees the pending index: `INDex?` answers
+/// k, `TIME?` is -221 (the time of the new segment is not known before the fw applied the set).
 #[test]
 fn segments_index_query_sees_the_pending_set() {
     let mut b = Bench::new();
@@ -2757,8 +2797,8 @@ fn segments_index_query_sees_the_pending_set() {
     b.no_error();
 }
 
-/// `*RST` returns the Measure > Decode options (type, input, baud ..) to their defaults, though they live outside the
-/// menu values, and drops a pending decode page request.
+/// `*RST` returns the Measure > Decode options (type, input, baud ..) to their defaults, though
+/// they live outside the menu values, and drops a pending decode page request.
 #[test]
 fn reset_restores_decode_options() {
     let mut b = Bench::new();
@@ -2784,9 +2824,9 @@ fn link_sends(b: &mut Bench) {
     assert!(b.i.dmm.next_plan(false).is_none());
 }
 
-/// REL and AUTO-off are key presses the chip shows some frames later: a set repeated before a frame shows the first
-/// presses nothing more, and the query answers the asked state; a frame that shows it, a refusing chip (frames pass
-/// without the flag) and a new DMM start end the ask.
+/// REL and AUTO-off are key presses the chip shows some frames later: a set repeated before a frame
+/// shows the first presses nothing more, and the query answers the asked state; a frame that shows
+/// it, a refusing chip (frames pass without the flag) and a new DMM start end the ask.
 #[test]
 fn dmm_rel_and_auto_off_keep_the_asked_state_until_a_frame_shows_it() {
     use dmm::{ChipKey, Func, Input, Unit};
@@ -2807,7 +2847,8 @@ fn dmm_rel_and_auto_off_keep_the_asked_state_until_a_frame_shows_it() {
     b.run(":DMM:REL OFF;REL OFF;REL?");
     assert_eq!(b.i.dmm.queued().unwrap().steps(), &[ChipKey::Rel.step()]);
     link_sends(&mut b);
-    // the chip refused: frames pass with the old flag, the ask expires and the next set presses again
+    // the chip refused: frames pass with the old flag, the ask expires and the next set presses
+    // again
     for _ in 0..4 {
         b.i.dmm.set_frames(b.i.dmm.frames() + 1);
     }
@@ -2833,14 +2874,15 @@ fn dmm_rel_and_auto_off_keep_the_asked_state_until_a_frame_shows_it() {
     b.no_error();
 }
 
-/// `:DMM:RANGe?` answers ASCII for every function, a word `RANGe` takes back: the ohm sign reads OHM,
-/// the manual ranges asked reach the same range index;
-/// diode and continuity (no range) answer -221, a frame without a function -241. Capacitance has names to read only
-/// (its chip range is always auto).
+/// `:DMM:RANGe?` answers ASCII for every function, a word `RANGe` takes back: the ohm sign reads
+/// OHM, the manual ranges asked reach the same range index; diode and continuity (no range) answer
+/// -221, a frame without a function -241. Capacitance has names to read only (its chip range is
+/// always auto).
 #[test]
 fn dmm_range_query_is_ascii_and_round_trips() {
     use dmm::{Func, Input, Unit};
-    // (function, input, frame code) of each range-bearing function; the A input is one range (10A), the mA input one
+    // (function, input, frame code) of each range-bearing function; the A input is one range (10A),
+    // the mA input one
     let funcs = [
         (Func::Dcv, Input::V, 2u8, 5u8),
         (Func::Acv, Input::V, 2, 5),

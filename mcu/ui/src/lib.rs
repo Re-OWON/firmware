@@ -86,8 +86,9 @@ pub const fn band_mask(y0: i32, y1: i32) -> BandMask {
     let (b0, b1) = (lo as usize / BAND_ROWS, hi as usize / BAND_ROWS);
     (((1u64 << (b1 + 1)) - (1u64 << b0)) as BandMask) & ALL_BANDS
 }
-/// Lowest band of `mask` at or above band `from` (the band sweep uploads only the requested bands, in ascending order;
-/// interface v3 overlay_ptr places each band alone); None = no requested band left.
+/// Lowest band of `mask` at or above band `from` (the band sweep uploads only the requested bands,
+/// in ascending order; interface v3 overlay_ptr places each band alone); None = no requested band
+/// left.
 pub const fn next_band(mask: BandMask, from: usize) -> Option<usize> {
     if from >= BANDS {
         return None;
@@ -128,7 +129,8 @@ pub mod selfcal_note;
 pub mod softkeys;
 #[path = "fresh_look/tray.rs"]
 pub mod tray;
-// The layout rects / constants the host unit checkers read (`uirender --rects`): host-only, never in the firmware.
+// The layout rects / constants the host unit checkers read (`uirender --rects`): host-only, never
+// in the firmware.
 #[cfg(any(test, feature = "test-support"))]
 pub mod rects;
 pub mod sweep;

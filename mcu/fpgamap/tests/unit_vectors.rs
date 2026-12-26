@@ -13,10 +13,11 @@ use std::collections::HashMap;
 #[path = "../../scope-core/examples/fft_ref/rows.rs"]
 mod rows;
 
-/// The recorded device runs drew a Rect column 128 codes (6 dB) above the other windows; the view now draws one level at one
-/// row in every window (`fft::ZERO_DBFS_CODE`).
+/// The recorded device runs drew a Rect column 128 codes (6 dB) above the other windows; the view
+/// now draws one level at one row in every window (`fft::ZERO_DBFS_CODE`).
 const RECT_OLD_OFFSET: i16 = 128;
-/// The recorded runs clamped a flat-top column at -77.0 dBFS, 155 codes above today's floor of -84.3 dBFS.
+/// The recorded runs clamped a flat-top column at -77.0 dBFS, 155 codes above today's floor of
+/// -84.3 dBFS.
 const FLATTOP_OLD_FLOOR: i16 = 155;
 
 #[recorded::recorded("fpgamap/tests/vectors/fft_*.txt")]
@@ -37,13 +38,14 @@ fn fft_unit_vectors() {
             &std::fs::read_to_string(&path).unwrap(),
         ));
     }
-    // at least one record of the current core must match exactly (only the last fftview vector so far, 8K). A 16K
-    // device vector = `fft_*.txt` with 16384 CODES and `OWNC` rows (a unit script, mode fftview16, then its fftref mode with --vec
-    // FILE); none recorded yet (TODO).
+    // at least one record of the current core must match exactly (only the last fftview vector so
+    // far, 8K). A 16K device vector = `fft_*.txt` with 16384 CODES and `OWNC` rows (a unit script,
+    // mode fftview16, then its fftref mode with --vec FILE); none recorded yet (TODO).
     assert!(n_same >= 1, "no EXPECT same fft vector");
 }
 
-/// One `fft_*.txt` vector: every row's host result == the unit's (EXPECT same) or close (EXPECT diff). Returns EXPECT same.
+/// One `fft_*.txt` vector: every row's host result == the unit's (EXPECT same) or close (EXPECT
+/// diff). Returns EXPECT same.
 fn check_fft_vector(path: &str, text: &str) -> bool {
     let (mut expect, mut codes, mut rows, mut own) = (None, Vec::new(), Vec::new(), HashMap::new());
     let mut own_cols = HashMap::new();
@@ -56,8 +58,8 @@ fn check_fft_vector(path: &str, text: &str) -> bool {
             Some(&"OWN") => {
                 own.insert(t[1].to_string(), (t[2].to_string(), t[3].to_string()));
             }
-            // 16K rows (no FFT view at 16K): the unit's peak bin, peak code and 300 columns of the row's window
-            // (SHADOWF? summary + pages)
+            // 16K rows (no FFT view at 16K): the unit's peak bin, peak code and 300 columns of the
+            // row's window (SHADOWF? summary + pages)
             Some(&"OWNC") => {
                 own_cols.insert(
                     t[1].to_string(),
@@ -96,16 +98,17 @@ fn check_fft_vector(path: &str, text: &str) -> bool {
         }
         let host = rows::spans_of(&cols, f);
         let (h, o) = ((&*host.0, &*host.1), (&*own[name].0, &*own[name].1));
-        // flat top: the recorded level offset was fractional (1636.64 codes), today's is whole: one step of rounding
+        // flat top: the recorded level offset was fractional (1636.64 codes), today's is whole: one
+        // step of rounding
         let equal =
             if matches!(win, Window::FlatTop) { spans_close(h, o, 0, 1).is_ok() } else { h == o };
         if !equal {
             diff_rows.push(name.clone());
         }
         if !same {
-            // an older core stays close (measured: 6 old-core files x 10 rows: max step 2, far columns <= 2 with
-            // the marker tick removed; one marker move where the old core had two peaks one step apart and the
-            // first won the tie): see `spans_close`.
+            // an older core stays close (measured: 6 old-core files x 10 rows: max step 2, far
+            // columns <= 2 with the marker tick removed; one marker move where the old core had two
+            // peaks one step apart and the first won the tie): see `spans_close`.
             if let Err(e) = spans_close(h, o, OLD_CORE_FAR, OLD_CORE_MAX_STEP) {
                 panic!("{path} {name}: old core too far: {e}");
             }
@@ -117,8 +120,8 @@ fn check_fft_vector(path: &str, text: &str) -> bool {
     same
 }
 
-/// The 16K vector path: a record of 16384 codes whose `OWNC` rows hold the host's own columns + peak passes (EXPECT
-/// same); one changed column fails the vector (damage).
+/// The 16K vector path: a record of 16384 codes whose `OWNC` rows hold the host's own columns +
+/// peak passes (EXPECT same); one changed column fails the vector (damage).
 #[test]
 fn fft_unit_vector_16k_rows() {
     let codes: Vec<i8> = (0..16384)
@@ -152,10 +155,11 @@ fn fft_unit_vector_16k_rows() {
 const OLD_CORE_MAX_STEP: i32 = 2;
 const OLD_CORE_FAR: usize = 2;
 
-/// Host (current core) vs unit (older core) spans + marker of one row: with differing markers each tick removed (top - MARK_ROWS),
-/// no column more than `step_max` steps off and at most `far_max` columns more than one step off; the
-/// markers equal, or a near-tie: on both sides the two marker columns' tops within one step (first-wins tie break
-/// flips on a one-step difference, fft_view::marker).
+/// Host (current core) vs unit (older core) spans + marker of one row: with differing markers each
+/// tick removed (top - MARK_ROWS), no column more than `step_max` steps off and at most `far_max`
+/// columns more than one step off; the markers equal, or a near-tie: on both sides the two marker
+/// columns' tops within one step (first-wins tie break flips on a one-step difference,
+/// fft_view::marker).
 fn spans_close(
     host: (&str, &str),
     own: (&str, &str),
@@ -174,7 +178,8 @@ fn spans_close(
     };
     let ((mut h, mh), (mut o, mo)) = (parse(host), parse(own));
     if mh != mo {
-        // ticks only removed when the markers differ (equal markers: same tick on both sides, also at the clamp 99)
+        // ticks only removed when the markers differ (equal markers: same tick on both sides, also
+        // at the clamp 99)
         for (s, m) in [(&mut h, mh), (&mut o, mo)] {
             if let Some(c) = m {
                 if s[c].0 >= 99 {
@@ -201,7 +206,8 @@ fn spans_close(
     }
 }
 
-/// Hex codes (2 digits each) -> FIFO pops as the fw reads them (code = low byte, meas_stream::code).
+/// Hex codes (2 digits each) -> FIFO pops as the fw reads them (code = low byte,
+/// meas_stream::code).
 fn pops_of(hex: &str) -> Vec<u16> {
     hex.as_bytes()
         .chunks(2)
@@ -389,7 +395,8 @@ fn gen_vector_compared_in_full() {
 /// generator loop script (F / D): period within 1 sample of fs / f (>= 3 rising edges and fs / f >=
 /// 4 samples), frequency within the same step, duty (the generator runs 50 % on every shape) within
 /// 10 permille (fs / f >= 50 samples and both widths seen). fs = AcqDerived::rate_milli_sps
-/// of the row's timebase with both channels on (the same setup). Rows OFF / SMALL are not F / D rows there either.
+/// of the row's timebase with both channels on (the same setup). Rows OFF / SMALL are not F / D
+/// rows there either.
 #[recorded::recorded("fpgamap/tests/vectors/gen_*.txt")]
 #[test]
 #[expect(
@@ -421,7 +428,8 @@ fn gen_measure_vs_truth() {
             }
             let parts: Vec<&str> = row[0].split('_').collect();
             let (shape, f_hz, tb) = (parts[0], parts[1].parse::<u64>().unwrap(), parts[2]);
-            // the generator loop judge takes F / D on the full-amplitude rows only (GND row OFF, < 8 codes row SMALL: spans + levels)
+            // the generator loop judge takes F / D on the full-amplitude rows only (GND row OFF, <
+            // 8 codes row SMALL: spans + levels)
             if f_hz == 0 || shape == "OFF" || shape == "SMALL" {
                 continue;
             }
@@ -481,11 +489,13 @@ fn gen_measure_vs_truth() {
 
 // -------------------------------------------------------------------------------------------------
 // Front-end unit vectors: `vectors/fe_*.txt` written by a unit script. One block per take
-// and on channel: `ROW <row> <take> ch<n> group <a..e>`, SETUP / SET (settings read back), GEN, SHADOWM (n min max sum sq),
-// R (first 1024 raw codes of the channel, signed bytes), FE (the words of the last front_end() write, console `FE?`); the
-// header carries the self-calibration correction (`# SCALn LO|HI` = 16 DAC codes). Test: (1) every block's FE words ==
-// `front_end(selfcal::corrected(master, header correction), the block's settings)` (the master = the calibration master file of mcu/testdata, not published);
-// (2) every row's bound re-judged from the stored raw numbers (the same bounds as the unit script's row judge).
+// and on channel: `ROW <row> <take> ch<n> group <a..e>`, SETUP / SET (settings read back), GEN,
+// SHADOWM (n min max sum sq), R (first 1024 raw codes of the channel, signed bytes), FE (the words
+// of the last front_end() write, console `FE?`); the header carries the self-calibration correction
+// (`# SCALn LO|HI` = 16 DAC codes). Test: (1) every block's FE words ==
+// `front_end(selfcal::corrected(master, header correction), the block's settings)` (the master =
+// the calibration master file of mcu/testdata, not published); (2) every row's bound re-judged from
+// the stored raw numbers (the same bounds as the unit script's row judge).
 use scope_core::fe::{
     Cal, Channel, Coupling, MASTER_LEN, POS_SPAN, PX_PER_DIV, RANGE_MIN, VDIV_UV, front_end,
 };
@@ -542,7 +552,8 @@ fn channels(setup: &str, set: &str) -> [Channel; 2] {
     })
 }
 
-/// The `FE` line of a block (the "FE " record tag + the console reply "FE cpl=.." == the words of `front_end` (the console formats: lib.rs FE? line).
+/// The `FE` line of a block (the "FE " record tag + the console reply "FE cpl=.." == the words of
+/// `front_end` (the console formats: lib.rs FE? line).
 fn fe_line(fe: &scope_core::fe::Fe) -> String {
     let p = |a: [u8; 2]| format!("{},{}", a[0], a[1]);
     let q = |a: [u16; 2]| format!("{},{}", a[0], a[1]);
@@ -666,7 +677,8 @@ fn nums(b: &FeBlock) -> Nums {
     }
 }
 
-/// Re-judge one row (all its blocks) from the stored raw numbers; Err = the failed bound. Same bounds as the unit script's row judge.
+/// Re-judge one row (all its blocks) from the stored raw numbers; Err = the failed bound. Same
+/// bounds as the unit script's row judge.
 fn judge_row(blocks: &[&FeBlock]) -> Result<(), String> {
     let g = blocks[0].group;
     let row = &blocks[0].row;
@@ -736,7 +748,8 @@ fn judge_row(blocks: &[&FeBlock]) -> Result<(), String> {
         }
         'd' => {
             for b in blocks {
-                // the overdriven front end clips at fixed ADC codes about 0 at every position (the unit script's row judge)
+                // the overdriven front end clips at fixed ADC codes about 0 at every position (the
+                // unit script's row judge)
                 ensure(
                     (b.max + b.min).abs() <= 2,
                     format!("ch{} clip max {} min {} (|max + min| <= 2)", b.ch, b.max, b.min),
@@ -762,10 +775,12 @@ fn judge_row(blocks: &[&FeBlock]) -> Result<(), String> {
     Ok(())
 }
 
-/// The mutation check of (`FE_MUTATE=<row>` alters that row's stored `FE?` offset word) runs through this: the test must fail.
+/// The mutation check of (`FE_MUTATE=<row>` alters that row's stored `FE?` offset word) runs
+/// through this: the test must fail.
 fn check_fe_vector(path: &str, text: &str, master: &Cal) -> (usize, usize) {
     let (corr, blocks) = parse_fe_vector(text);
-    // The header records the LO / HI ends only (bw_on stays zero): the 20 MHz limit state does not change the cal.
+    // The header records the LO / HI ends only (bw_on stays zero): the 20 MHz limit state does not
+    // change the cal.
     let cal = corrected(master, &corr, [false; 2]);
     let mutate = std::env::var("FE_MUTATE").ok();
     for b in &blocks {

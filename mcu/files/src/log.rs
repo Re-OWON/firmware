@@ -1,5 +1,6 @@
-//! Data log writer: rows of text appended to one root file of the SPI0 user drive while the scope runs.
-//! Drive-layer part only; the menu item, the row text, the interval and the power-off hooks are the caller's.
+//! Data log writer: rows of text appended to one root file of the SPI0 user drive while the scope
+//! runs. Drive-layer part only; the menu item, the row text, the interval and the power-off hooks
+//! are the caller's.
 //!
 //! Life of a log (one lend of the MSC block per step, each refused at most `LEND_DEADLINE_MS`):
 //!  - `start(name)`: the next `poll` creates the file (fat `create_log`):
@@ -44,7 +45,8 @@ pub(crate) enum State {
     /// Stopped before the file was created: the next `poll` tells the end, without the drive.
     Cancelled,
     Logging,
-    /// Rows still waiting are flushed, then the file is cut to its length, in the next granted lend.
+    /// Rows still waiting are flushed, then the file is cut to its length, in the next granted
+    /// lend.
     Stopping,
     /// The log has ended for its user (LogStopped told): Stopping's work is done in the next
     /// granted lend.
@@ -121,7 +123,8 @@ impl LogWriter {
         }
     }
 
-    /// Request a log to root file `name` (8.3): created by the next `poll`. Err: Busy (a log runs), BadName.
+    /// Request a log to root file `name` (8.3): created by the next `poll`. Err: Busy (a log runs),
+    /// BadName.
     pub fn start(&mut self, name: &str) -> Result<(), FileResult> {
         if self.state != State::Idle {
             return Err(FileResult::Busy);
@@ -194,9 +197,9 @@ impl LogWriter {
         self.pending_len as usize
     }
 
-    /// One drive step a pass: create the file (Starting), flush waiting rows (Logging, rows waiting), flush + cut
-    /// (Stopping, Cutting). Idle / Logging with nothing waiting: Pending, no lend.
-    /// Cancelled: the end, no lend.
+    /// One drive step a pass: create the file (Starting), flush waiting rows (Logging, rows
+    /// waiting), flush + cut (Stopping, Cutting). Idle / Logging with nothing waiting: Pending, no
+    /// lend. Cancelled: the end, no lend.
     #[inline(never)]
     pub fn poll<D: Lend>(&mut self, drive: &mut D, ms: u32) -> LogPass {
         match self.state {

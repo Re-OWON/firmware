@@ -99,14 +99,15 @@ fn words_of(r: &mut Rec, values: &mut dyn Iterator<Item = u32>) {
     values.for_each(|n| r.w(n));
 }
 
-/// `%EV <n>` (raw record; host text `EV rec <n>`): the record-done sightings of the events register poll
-/// (`EventCounts::record_done`, u32 wrapping).
+/// `%EV <n>` (raw record; host text `EV rec <n>`): the record-done sightings of the events register
+/// poll (`EventCounts::record_done`, u32 wrapping).
 pub fn events_rec(n: u32) -> impl ReplyText {
     move |out: &mut Line| put_words(out, "EV", &[n])
 }
 
 /// `%READY <first us lo> <hi> <n> <max> <rewin us lo> <hi> <n> <max>` (raw record; host text
-/// `READY first us <sum> n <n> max <us> rewin us <sum> n <n> max <us>`): per take kind (first, re-window) = (summed us, waits, max us).
+/// `READY first us <sum> n <n> max <us> rewin us <sum> n <n> max <us>`): per take kind (first,
+/// re-window) = (summed us, waits, max us).
 pub fn ready(first: (u64, u32, u32), rewin: (u64, u32, u32)) -> impl ReplyText {
     move |out: &mut Line| {
         put_words(

@@ -1,15 +1,17 @@
-//! The phase scan's read on the model of the read-out (fpga_model::Take): the window counts from the
-//! trigger, a FIFO word holds one sample of each channel.
+//! The phase scan's read on the model of the read-out (fpga_model::Take): the window counts from
+//! the trigger, a FIFO word holds one sample of each channel.
 use fpga_model::{Fmt, Record, RegFile, Take};
 use fpgamap::phase::{self, ScanWindow};
 use fpgamap::regs::{self, Bus, addr};
 use scope_core::readout::{Holder, ReadOut};
 use scope_core::setup::Setup;
 
-/// The scan reads 512 points of its own window, whatever window was written before (a pan, another reader). The window is
-/// ZIP, 300 (max, min) pairs over the screen with the trigger at pair 150 (the user's h_pos does not move it: the scan setup is the default one).
-/// The read ends after pair 256. CH1 flips between 0 and -1, so each minimum is negative: 256. CH2 is 0 but for one sample
-/// of -100 at the trigger (inside: one negative, one glitch) and one at the end of the record (outside).
+/// The scan reads 512 points of its own window, whatever window was written before (a pan, another
+/// reader). The window is ZIP, 300 (max, min) pairs over the screen with the trigger at pair 150
+/// (the user's h_pos does not move it: the scan setup is the default one). The read ends after
+/// pair 256. CH1 flips between 0 and -1, so each minimum is negative: 256. CH2 is 0 but for one
+/// sample of -100 at the trigger (inside: one negative, one glitch) and one at the end of the
+/// record (outside).
 #[test]
 fn phase_scan_reads_its_own_window() {
     for h_pos_ps in [0i64, 500_000_000] {

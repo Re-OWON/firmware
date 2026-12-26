@@ -1,5 +1,6 @@
-//! Console domain handler: device: ARM / REBOOT, status page, DMM link, uptime, the no-kick HANG, generator trim, backlight, keypad, battery (cold: mcu/README.md, flash placement).
-//! The reply text is `console::reply::device` (plain values in, text pinned by the host tests there).
+//! Console domain handler: device: ARM / REBOOT, status page, DMM link, uptime, the no-kick HANG,
+//! generator trim, backlight, keypad, battery (cold: mcu/README.md, flash placement). The reply
+//! text is `console::reply::device` (plain values in, text pinned by the host tests there).
 use super::queue_reply;
 use crate::console_cmd::flash::low_battery_reply;
 #[cfg(feature = "debug-cmds")]
@@ -21,8 +22,8 @@ const REBOOT_DELAY_CYCLES: u32 = 50 * crate::clock::CYCLES_PER_MS;
 fn transfer_running(out: &mut Line) {
     out.say(console::reply_lit(console::lit!(b"ERR mass storage transfer in progress")));
 }
-/// Console lines of the device: ARM / REBOOT, status page flag, DMM link, uptime, generator trim and registers,
-/// backlight, keypad, battery.
+/// Console lines of the device: ARM / REBOOT, status page flag, DMM link, uptime, generator trim
+/// and registers, backlight, keypad, battery.
 #[inline(never)]
 pub(super) fn console_device(
     out: &mut Line,
@@ -282,21 +283,23 @@ fn console_gen_mod(
     out.say(reply::gen_mod(acq.app.gen_settings().modulation()));
 }
 
-/// `HANG`: the spin bound in DWT cycles (25 s at 120 MHz = 3.0e9 < 2^32: one wrapping u32 span, no wrap ambiguity).
+/// `HANG`: the spin bound in DWT cycles (25 s at 120 MHz = 3.0e9 < 2^32: one wrapping u32 span, no
+/// wrap ambiguity).
 #[cfg(feature = "debug-cmds")]
 const HANG_CYCLES: u32 = console::HANG_MS * crate::clock::CYCLES_PER_MS;
-/// `HANG`: iteration cap of the spin, should the DWT counter stop (a stopped counter must not leave the unit on with no
-/// power key). One iteration is a volatile DWT read, a subtract, a compare, a counter add and a taken branch: >= 4
-/// cycles, so the cap is never reached while the counter runs; a stopped counter ends after <= HANG_CYCLES / 4
-/// iterations (a few times HANG_MS at most).
+/// `HANG`: iteration cap of the spin, should the DWT counter stop (a stopped counter must not leave
+/// the unit on with no power key). One iteration is a volatile DWT read, a subtract, a compare, a
+/// counter add and a taken branch: >= 4 cycles, so the cap is never reached while the counter runs;
+/// a stopped counter ends after <= HANG_CYCLES / 4 iterations (a few times HANG_MS at most).
 #[cfg(feature = "debug-cmds")]
 const HANG_SPIN_CAP: u32 = HANG_CYCLES / 4;
 
-/// Console `HANG`, the due part (called at the top of `console_dispatch`, a main-loop pass, after the acceptance reply
-/// went out): the debugger refusal is asked again, a pending settings save is written (a FWDGT reset loses RAM; the
-/// host compares SETUP? before and after), then the loop spins `HANG_CYCLES` without a watchdog reload (interrupts stay
-/// on: the USBD interrupt only latches events, it never reloads FWDGT; `Clock::kick` is the only reload). A running
-/// FWDGT resets the MCU inside the spin; past the bound the pass goes on and `HANG SURVIVED` is queued.
+/// Console `HANG`, the due part (called at the top of `console_dispatch`, a main-loop pass, after
+/// the acceptance reply went out): the debugger refusal is asked again, a pending settings save is
+/// written (a FWDGT reset loses RAM; the host compares SETUP? before and after), then the loop
+/// spins `HANG_CYCLES` without a watchdog reload (interrupts stay on: the USBD interrupt only
+/// latches events, it never reloads FWDGT; `Clock::kick` is the only reload). A running FWDGT
+/// resets the MCU inside the spin; past the bound the pass goes on and `HANG SURVIVED` is queued.
 #[cfg(feature = "debug-cmds")]
 #[inline(never)]
 pub(super) fn hang_due(
@@ -349,8 +352,9 @@ fn link_name(l: dmm::session::Link) -> &'static str {
     }
 }
 
-/// Console `GEN`: the setting goes through the GEN screen's state (the GEN screen state), so the screen shows what was last set by
-/// any path, and the generator gets what the screen holds (clamped to its limits). The reply format is unchanged.
+/// Console `GEN`: the setting goes through the GEN screen's state (the GEN screen state), so the
+/// screen shows what was last set by any path, and the generator gets what the screen holds
+/// (clamped to its limits). The reply format is unchanged.
 #[inline(never)]
 pub(crate) fn console_gen(
     out: &mut Line,
@@ -360,7 +364,8 @@ pub(crate) fn console_gen(
     g: Option<scope_core::gen::Gen>,
 ) {
     let (app, mut ports) = acq.app_view(&mut *fpga);
-    // the screen takes the setting (limits = the record's), the generator gets what the screen holds
+    // the screen takes the setting (limits = the record's), the generator gets what the screen
+    // holds
     use console::reply::keys::GenOutcome;
     let Ok(written) = app.gen_console(&mut ports, g) else {
         return out.say(console::reply::keys::gen(GenOutcome::Busy)); // a file load runs
@@ -379,8 +384,9 @@ pub(crate) fn console_gen(
     }));
 }
 
-/// Console `ARM` / `DISARM`. arming is refused below the flash floor (also when unreadable), nothing written;
-/// DISARM is never refused (it only makes the next boot safer). `battery` = the floor reading's source (read for ARM only).
+/// Console `ARM` / `DISARM`. arming is refused below the flash floor (also when unreadable),
+/// nothing written; DISARM is never refused (it only makes the next boot safer). `battery` = the
+/// floor reading's source (read for ARM only).
 // Use: console path.
 #[inline(never)]
 pub(crate) fn console_arm(

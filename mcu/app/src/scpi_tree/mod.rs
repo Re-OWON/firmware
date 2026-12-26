@@ -16,7 +16,8 @@ use ui::menu::{SETTINGS, Setting};
 
 // ---- vocabularies (index = menu option order) ----
 
-/// The vocabulary word of menu setting `s` in `menu` (Menu::values order), an option past the vocabulary clamps to the last.
+/// The vocabulary word of menu setting `s` in `menu` (Menu::values order), an option past the
+/// vocabulary clamps to the last.
 fn vocab_word<'a>(menu: &[u8; SETTINGS], s: Setting, vocab: &[&'a str]) -> &'a str {
     vocab[(menu[s as usize] as usize).min(vocab.len() - 1)]
 }
@@ -39,7 +40,8 @@ const MENU_TIME: &[&str] = &["5s", "10s", "20s", "30s", "60s"];
 const SHUTDOWN: &[&str] = &["10min", "30min", "60min", "Unlimited"];
 const MODES: &[&str] = &["OSC", "DMM", "AG"];
 const ACQ_TYPE: &[&str] = &["SAMPle", "PEAK", "HRES", "ETS"];
-/// `:ACQuire:LPASs` = the acquisition low-pass k (menu Low-pass options: Off, then the corners by the channel count).
+/// `:ACQuire:LPASs` = the acquisition low-pass k (menu Low-pass options: Off, then the corners by
+/// the channel count).
 const ACQ_LPASS: &[&str] = &["OFF", "1", "2", "3", "4"];
 const DEPMEM: &[&str] = &["4K", "8K", "32K", "64K"];
 const TRIG_COUPLING: &[&str] = &["DC", "AC"];
@@ -61,7 +63,8 @@ const FUNCTIONS: &[&str] = &[
 ];
 const SHAPES: usize = 4;
 
-/// A node for one menu setting: query = its vocabulary word, set = a word; `menu_flag!` = a boolean for ON/OFF.
+/// A node for one menu setting: query = its vocabulary word, set = a word; `menu_flag!` = a boolean
+/// for ON/OFF.
 macro_rules! menu_node {
     ($kw:expr, $s:ident, $vocab:expr, $children:expr) => {
         parent!($kw, TreeItem::Menu(Setting::$s, None, $vocab), $children)
@@ -299,8 +302,8 @@ pub(crate) mod fmt_test {
     pub(crate) use super::{eng_sig, eng3, fixed, sci};
 }
 
-/// Drift test: a SCPI vocabulary that repeats the menu's option labels (own casing, so not derived from them) must keep
-/// the menu setting's option count.
+/// Drift test: a SCPI vocabulary that repeats the menu's option labels (own casing, so not derived
+/// from them) must keep the menu setting's option count.
 #[cfg(test)]
 mod vocab_tests {
     use super::*;

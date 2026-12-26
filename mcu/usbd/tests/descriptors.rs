@@ -1,6 +1,7 @@
-//! The enumeration bytes (device / configuration / string descriptors) must not change when the usb-device
-//! string-descriptor list is trimmed to one language (mcu/vendor/usb-device). The golden bytes were recorded from
-//! upstream usb-device 0.3.3 (capacity 16) before the patch; the test fails on any difference.
+//! The enumeration bytes (device / configuration / string descriptors) must not change when the
+//! usb-device string-descriptor list is trimmed to one language (mcu/vendor/usb-device). The golden
+//! bytes were recorded from upstream usb-device 0.3.3 (capacity 16) before the patch; the test
+//! fails on any difference.
 
 mod model;
 
@@ -48,11 +49,12 @@ fn utf16_descriptor(text: &str) -> Vec<u8> {
     d
 }
 
-// The vendored copy (mcu/vendor/usb-device, `[patch.crates-io]` in mcu/Cargo.toml) wins over the registry without a
-// message: a newer upstream release never arrives. This test compares the copy's version with the registry versions
-// that are on this machine without network: a registry entry of usb-device in Cargo.lock and the crates.io sparse
-// index cache cargo keeps (refreshed by `cargo update` / a fetch; absent = skipped). A newer release: re-vendor the
-// patch (the capacity change, see mcu/Cargo.toml) or drop the copy.
+// The vendored copy (mcu/vendor/usb-device, `[patch.crates-io]` in mcu/Cargo.toml) wins over the
+// registry without a message: a newer upstream release never arrives. This test compares the copy's
+// version with the registry versions that are on this machine without network: a registry entry of
+// usb-device in Cargo.lock and the crates.io sparse index cache cargo keeps (refreshed by
+// `cargo update` / a fetch; absent = skipped). A newer release: re-vendor the patch (the capacity
+// change, see mcu/Cargo.toml) or drop the copy.
 
 type Version = (u64, u64, u64);
 
@@ -62,8 +64,9 @@ fn parse_version(text: &str) -> Option<Version> {
     parts.next().is_none().then_some(version)
 }
 
-/// Newest non-yanked, non-prerelease version in a sparse-index cache file (the records are JSON lines: `"vers"` and
-/// `"yanked"` of the same record; the file also holds etag text and NULs between the records).
+/// Newest non-yanked, non-prerelease version in a sparse-index cache file (the records are JSON
+/// lines: `"vers"` and `"yanked"` of the same record; the file also holds etag text and NULs
+/// between the records).
 fn newest_in_index_cache(cache: &str) -> Option<Version> {
     cache
         .split("{\"name\":\"usb-device\"")
@@ -90,7 +93,8 @@ fn vendored_version() -> Version {
 
 #[test]
 fn index_cache_parser() {
-    // record layout of ~/.cargo/registry/index/*/.cache/us/b-/usb-device (JSON lines after a version string and NUL)
+    // record layout of ~/.cargo/registry/index/*/.cache/us/b-/usb-device (JSON lines after a
+    // version string and NUL)
     let cache = "etag: \"x\"\u{0}0.3.0\u{0}{\"name\":\"usb-device\",\"vers\":\"0.3.0\",\"deps\":[],\"yanked\":false}\u{0}\
                  0.3.4\u{0}{\"name\":\"usb-device\",\"vers\":\"0.3.4\",\"deps\":[],\"yanked\":true}\u{0}\
                  0.4.0-alpha.1\u{0}{\"name\":\"usb-device\",\"vers\":\"0.4.0-alpha.1\",\"deps\":[],\"yanked\":false}\u{0}\

@@ -48,8 +48,8 @@ pub enum LowBattery {
     NoReading,
 }
 
-/// `[<command> ]ERR low battery <mV> mV < <floor>` or `[<command> ]ERR battery unreadable` as the record
-/// `%LOWBAT <command: text, may be empty> <below 0|1> <mV> <floor>`.
+/// `[<command> ]ERR low battery <mV> mV < <floor>` or `[<command> ]ERR battery unreadable` as the
+/// record `%LOWBAT <command: text, may be empty> <below 0|1> <mV> <floor>`.
 pub fn low_battery(command: &str, low: LowBattery) -> impl ReplyText + '_ {
     raw::rec("LOWBAT", move |r| {
         r.text(command);
@@ -78,7 +78,8 @@ pub enum Sread<'a> {
     NoFlash,
     DriveBusy,
     ReadFailed,
-    /// The page read: `sector`, `page` and its bytes (SREAD_PAGE = 128), `crc` = CRC-32 of the bytes.
+    /// The page read: `sector`, `page` and its bytes (SREAD_PAGE = 128), `crc` = CRC-32 of the
+    /// bytes.
     Page {
         sector: u16,
         page: u8,

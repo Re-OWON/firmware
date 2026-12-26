@@ -3,7 +3,8 @@
 
 use core::fmt::{self, Write};
 
-/// RCU_RSTSCK flag bits (GD32F30x user manual; the device PAC's RSTSCK register), in the order they are printed.
+/// RCU_RSTSCK flag bits (GD32F30x user manual; the device PAC's RSTSCK register), in the order they
+/// are printed.
 pub const FLAGS: [(u32, &str); 6] = [
     (1 << 27, "por"),   // PORRSTF: power-on / power-down (brown-out) reset
     (1 << 26, "pin"),   // EPRSTF: external NRST pin

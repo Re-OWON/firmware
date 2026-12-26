@@ -2,9 +2,10 @@
 //! ring; drives the six switch lines PB5 to PB8 / PD3 / PD6 and the FPGA register DMM_AUX ([0] DMM
 //! power, [1] pattern line). Runs `dmm::Plan`s step by step without blocking (the main loop calls
 //! `poll` every pass).
-//! Ownership: USART1 and the receive channel of DMA0 (`dma::ReceiveChannel`) by value; GPIOB pins 5-8 and GPIOD pins 3/6 only, through the lent `ports::PortB` /
-//! `ports::PortD` (single-nibble read-modify-writes, levels by BOP/BC); PA2/PA3 through
-//! `gpio::PortA`. Pins stay untouched until the first `open` (scope-only runs keep the boot state).
+//! Ownership: USART1 and the receive channel of DMA0 (`dma::ReceiveChannel`) by value; GPIOB pins
+//! 5-8 and GPIOD pins 3/6 only, through the lent `ports::PortB` / `ports::PortD` (single-nibble
+//! read-modify-writes, levels by BOP/BC); PA2/PA3 through `gpio::PortA`. Pins stay untouched until
+//! the first `open` (scope-only runs keep the boot state).
 
 use crate::clock::APB1_HZ;
 use crate::dma::ReceiveChannel;
@@ -20,7 +21,8 @@ const PIN_RX: u8 = 3;
 const _: () = assert!(PortA::is_general(PIN_TX) && PortA::is_general(PIN_RX));
 /// BAUD register = PCLK1 / baud (INTDIV.FRADIV in 1/16 steps, oversampling 16).
 const BAUD_REG: u32 = (APB1_HZ + dmm::BAUD / 2) / dmm::BAUD;
-/// Receive ring (9600 baud = ~1 byte/ms: 256 bytes = 256 ms between polls before an overrun of the ring).
+/// Receive ring (9600 baud = ~1 byte/ms: 256 bytes = 256 ms between polls before an overrun of the
+/// ring).
 const RING: usize = 256;
 // ISR-shared receive ring: the DMA writes it, the main loop reads it (`poll`).
 static mut RX_RING: [u8; RING] = [0; RING];
@@ -169,8 +171,8 @@ impl DmmLink {
         self.step < self.plan.steps().len()
     }
 
-    /// Switch lines as outputs (pattern 0 levels first), USART1 + DMA receive on, PA2 TX / PA3 RX. DMM power stays as is
-    /// (the start plan cycles it).
+    /// Switch lines as outputs (pattern 0 levels first), USART1 + DMA receive on, PA2 TX / PA3 RX.
+    /// DMM power stays as is (the start plan cycles it).
     pub fn open(
         &mut self,
         rcu: &Rcu,
@@ -192,7 +194,8 @@ impl DmmLink {
         rcu.enable_usart1();
         let u = &self.usart;
         u.ctl0.reset();
-        // An overrun from the closed time (USART kept on, ring off): STAT0 then DATA read clears ORERR.
+        // An overrun from the closed time (USART kept on, ring off): STAT0 then DATA read clears
+        // ORERR.
         let _ = u.stat0.read().bits();
         let _ = u.data.read().bits();
         self.overrun.set(false);
@@ -236,8 +239,8 @@ impl DmmLink {
         self.step = 0;
     }
 
-    /// Starts `p` (false = a plan is still running; the caller drops or retries the request). A plan with TX_MODE arms the
-    /// START_TIMEOUT_MS frame wait.
+    /// Starts `p` (false = a plan is still running; the caller drops or retries the request). A
+    /// plan with TX_MODE arms the START_TIMEOUT_MS frame wait.
     pub fn run(&mut self, p: Plan, ms: u32) -> bool {
         if !self.open || self.busy() {
             return false;
@@ -253,9 +256,10 @@ impl DmmLink {
         self.power = on;
         self.write_aux(fpga);
     }
-    /// A reload configured the FPGA anew: its auxiliary row is 0 again (chip power off), the state here is written again.
-    /// `restart` = the DMM is open and the chip lost its power: the power state is off here too, and the start plan runs
-    /// again (it switches the power on, waits, and sends the mode byte as an entry does).
+    /// A reload configured the FPGA anew: its auxiliary row is 0 again (chip power off), the state
+    /// here is written again. `restart` = the DMM is open and the chip lost its power: the power
+    /// state is off here too, and the start plan runs again (it switches the power on, waits, and
+    /// sends the mode byte as an entry does).
     pub fn image_loaded(&mut self, fpga: &mut impl fpgamap::Bus, restart: Option<Plan>, ms: u32) {
         match restart {
             Some(p) if self.open => {
@@ -273,7 +277,8 @@ impl DmmLink {
     pub(crate) fn running_plan(&self) -> Plan {
         if self.step < self.plan.steps().len() { self.plan } else { Plan::new() }
     }
-    /// The link as the DMM entry leaves it, without the register set-up of `open` (host tests of the reload).
+    /// The link as the DMM entry leaves it, without the register set-up of `open` (host tests of
+    /// the reload).
     #[cfg(test)]
     pub(crate) fn host_open(&mut self) {
         self.open = true;
@@ -298,7 +303,8 @@ impl DmmLink {
         self.aux1 = l.aux_bit1;
         self.write_aux(fpga);
     }
-    /// One byte to the chip; false while the transmitter is still busy (the step retries on the next poll).
+    /// One byte to the chip; false while the transmitter is still busy (the step retries on the
+    /// next poll).
     fn tx(&mut self, b: u8) -> bool {
         if !self.seen_orerr() {
             return false;
@@ -342,8 +348,9 @@ impl DmmLink {
         }
     }
 
-    /// Runs the due plan steps and reads the ring to its end; the newest frame waits for `take_newest`.
-    /// True = START_TIMEOUT_MS passed without a frame: call again, until it is false.
+    /// Runs the due plan steps and reads the ring to its end; the newest frame waits for
+    /// `take_newest`. True = START_TIMEOUT_MS passed without a frame: call again, until it is
+    /// false.
     pub fn poll(
         &mut self,
         ms: u32,

@@ -20,11 +20,13 @@ const GPIOE_EXMC_PINS: u32 = 0xFFFC;
 /// SRAM, no mux, no async wait / burst, and EXMODEN (bit 14): writes take SNWTCFG0, the ASYNCMOD
 /// fields apply.
 const SNCTL0_SRAM16_EXT: u32 = 0x0000_5091;
-/// SNTCFG0, reads (fields hold n-1): ASET 3 HCLK, AHLD unused, DSET 12, BUSLAT 2, ASYNCMOD A. At HCLK 120 MHz: address
-/// 25 ns before NOE falls, data taken 100 ns after it falls, NOE low 2 HCLK longer; 17 HCLK = 142 ns + the bus latency.
+/// SNTCFG0, reads (fields hold n-1): ASET 3 HCLK, AHLD unused, DSET 12, BUSLAT 2, ASYNCMOD A. At
+/// HCLK 120 MHz: address 25 ns before NOE falls, data taken 100 ns after it falls, NOE low 2 HCLK
+/// longer; 17 HCLK = 142 ns + the bus latency.
 const SNTCFG0_READ: u32 = 0x0001_0B12;
-/// SNWTCFG0, writes: WASET 5 HCLK, WAHLD unused, WDSET 10, WBUSLAT 1, WASYNCMOD A: address 41.7 ns before NWE falls, NWE low
-/// 9 HCLK = 75 ns, NE0 low 1 HCLK longer; 15 HCLK = 125 ns + the bus latency.
+/// SNWTCFG0, writes: WASET 5 HCLK, WAHLD unused, WDSET 10, WBUSLAT 1, WASYNCMOD A: address 41.7 ns
+/// before NWE falls, NWE low 9 HCLK = 75 ns, NE0 low 1 HCLK longer; 15 HCLK = 125 ns + the bus
+/// latency.
 pub(crate) const SNWTCFG0_WRITE: u32 = 0x0000_0914;
 
 pub struct FpgaBus {
@@ -70,12 +72,14 @@ impl FpgaBus {
     }
 }
 
-/// The one bus trait (`fpgamap::Bus`, also what `fpgamap::glass::display` and the host mocks implement): `&mut self`, so one owner
-/// (`Hw::fpga`) lends the bus to one user at a time; there is no Copy handle. Halfword access, fixed EXMC timing, never blocks.
+/// The one bus trait (`fpgamap::Bus`, also what `fpgamap::glass::display` and the host mocks
+/// implement): `&mut self`, so one owner (`Hw::fpga`) lends the bus to one user at a time; there is
+/// no Copy handle. Halfword access, fixed EXMC timing, never blocks.
 impl fpgamap::Bus for FpgaBus {
     #[inline(always)]
     fn write_raw(&mut self, reg: u8, value: u16) {
-        // SAFETY: region 0 is enabled in `new`; the address is inside the 64 MB region 0 (reg < 256).
+        // SAFETY: region 0 is enabled in `new`; the address is inside the 64 MB region 0 (reg <
+        // 256).
         unsafe { core::ptr::write_volatile(Self::address(reg), value) }
     }
 

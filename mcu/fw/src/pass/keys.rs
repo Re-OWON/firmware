@@ -22,7 +22,8 @@ use cold::{keys_press_run, menu_act_run};
 mod hot;
 pub(crate) use hot::trigger_centre_pending;
 
-/// A host that wrote within this time may still hold dirty FAT/dir sectors; Save -> File waits it out.
+/// A host that wrote within this time may still hold dirty FAT/dir sectors; Save -> File waits it
+/// out.
 pub(crate) const SAVE_AFTER_HOST_WRITE_MS: u32 = 5_000;
 /// A key no scope-mode app step acted on (the DMM / GEN / overlay / About / Mode / Shot routes).
 const NOT_DID: app::command::KeyDid = app::command::KeyDid::Nothing;
@@ -47,7 +48,8 @@ fn menu_key(
     let mut kick_hw = time.kick();
     let kick: &mut dyn FnMut() = &mut kick_hw;
     let mut page = ScanPage::new(&mut ui.sweep, ui.frame, dma, time.clock);
-    // app::key_route `App::key` (host-tested): the note line, the Shot / About / Mode / DMM / GEN routes, the menu step
+    // app::key_route `App::key` (host-tested): the note line, the Shot / About / Mode / DMM / GEN
+    // routes, the menu step
     let step = {
         let mut k = KeyUi {
             menu: &mut ui.menu,
@@ -90,7 +92,8 @@ fn menu_key(
     }
     let note = upgrade.map_or(KeyNote::None, KeyNote::Upgrade);
     if overlay_key {
-        // the DMM / GEN screen has no scope controls: no key_after_menu (it would apply the scope setup)
+        // the DMM / GEN screen has no scope controls: no key_after_menu (it would apply the scope
+        // setup)
         if result.redraw {
             ui.redraw.request();
         }
@@ -162,7 +165,8 @@ pub(crate) fn fft_view_apply(
         let mut page = ScanPage::new(&mut ui.sweep, ui.frame, &mut hw.dma, hw.clock);
         let (app, mut ports) = acq.app_view_paged(&mut hw.fpga, &mut page);
         app.restart_with(&mut ports);
-        // the console FFT path ends a running autoset (no second restart: the change already restarted)
+        // the console FFT path ends a running autoset (no second restart: the change already
+        // restarted)
         app.autoset_end_remote(&mut ports, true);
         shown |= page.shown;
     }
@@ -185,7 +189,8 @@ pub(crate) fn pass_keys(hw: &mut Hw, w: &mut Work<'_>, battery_force: Option<u32
     if dmm_service(hw, ui, &mut acq.app, ms) {
         ui.redraw.request();
     }
-    // a key press runs its body (cold flash, mcu/fw/memory.x) per press; per pass only the scan and the DMM link
+    // a key press runs its body (cold flash, mcu/fw/memory.x) per press; per pass only the scan and
+    // the DMM link
     if let Some(press) = press {
         keys_press_run(hw, w, press, battery_force, ms);
     }
@@ -199,8 +204,9 @@ pub(crate) fn pass_menu_act(hw: &mut Hw, w: &mut Work<'_>, power: &PowerState, m
         usb.host_writes = writes;
         usb.host_write_ms = Some(ms);
     }
-    // the decode event list's page: the table cursor's (a different page of a done list re-decodes the held record
-    // on the next run read; refused while no list key or a read runs: asked again next pass)
+    // the decode event list's page: the table cursor's (a different page of a done list re-decodes
+    // the held record on the next run read; refused while no list key or a read runs: asked again
+    // next pass)
     if files.exports.decode_csv.idle() {
         // a finished list smaller than the cursor's number (another record, protocol or baud, or a
         // `:DECode:DATA?` page past the end) brings the cursor to its last entry; not while a SCPI
@@ -223,8 +229,8 @@ pub(crate) fn pass_menu_act(hw: &mut Hw, w: &mut Work<'_>, power: &PowerState, m
     }
 }
 
-/// Measure > FFT page 3 Export (Act::FftExport): FFT.CSV from the shown view's columns and peak table (files::fft_csv); a note at
-/// once only when it cannot start. Own frame, cold.
+/// Measure > FFT page 3 Export (Act::FftExport): FFT.CSV from the shown view's columns and peak
+/// table (files::fft_csv); a note at once only when it cannot start. Own frame, cold.
 #[inline(never)]
 fn fft_export(
     acq: &mut AcqState,
@@ -255,12 +261,14 @@ fn fft_export(
     ui.redraw.request();
 }
 
-/// The mode a log source belongs to (a mode change away from it stops the log: `log_step`) and back (`log_act`).
+/// The mode a log source belongs to (a mode change away from it stops the log: `log_step`) and back
+/// (`log_act`).
 pub(crate) fn log_mode(source: files::logger::LogSource) -> Mode {
     if source == files::logger::LogSource::Dmm { Mode::Dmm } else { Mode::Osc }
 }
 
-/// The note of a log start / end: the DMM note line in DMM mode, else the note of the menu item `act`.
+/// The note of a log start / end: the DMM note line in DMM mode, else the note of the menu item
+/// `act`.
 pub(crate) fn log_note(ui: &mut UiState, dmm: bool, act: ui::menu::Act, note: dmm::Note) {
     if dmm {
         ui.dmm_ui.set_note(note);
@@ -269,13 +277,14 @@ pub(crate) fn log_note(ui: &mut UiState, dmm: bool, act: ui::menu::Act, note: dm
     }
 }
 
-/// Save > File F4 (Start / Stop), and the Save key in DMM mode (Start while none runs, Stop while one runs): the act
-/// does what it says. Stop ends a running log (its end note comes from `pass_files`), Start starts a log into
-/// LOG<File no.>.CSV at the Interval; an existing file is kept ("Exists": the log never overwrites). A Start while a log
-/// runs and a Stop while none runs (a stale menu item) change nothing and only resync the menu's running flag.
-/// A Start while the old log is still stopping starts none, says "Stopping" and leaves the flag as
-/// it is. A log whose end was told and whose file cut still waits (`State::Cutting`) is not active:
-/// the writer refuses the Start (Busy).
+/// Save > File F4 (Start / Stop), and the Save key in DMM mode (Start while none runs, Stop while
+/// one runs): the act does what it says. Stop ends a running log (its end note comes from
+/// `pass_files`), Start starts a log into LOG<File no.>.CSV at the Interval; an existing file is
+/// kept ("Exists": the log never overwrites). A Start while a log runs and a Stop while none runs
+/// (a stale menu item) change nothing and only resync the menu's running flag. A Start while the
+/// old log is still stopping starts none, says "Stopping" and leaves the flag as it is. A log whose
+/// end was told and whose file cut still waits (`State::Cutting`) is not active: the writer refuses
+/// the Start (Busy).
 #[inline(never)]
 fn log_act(acq: &mut AcqState, ui: &mut UiState, files: &mut FileState, ms: u32, a: ui::menu::Act) {
     use app::scpi_tree::Mode;

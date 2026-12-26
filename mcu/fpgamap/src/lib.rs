@@ -24,7 +24,8 @@ pub mod lock;
 pub mod phase;
 pub mod refwave;
 pub mod screen_wait;
-/// Test model of the compositor's span port (fpgamap tests; ui tests via the `span-port-model` feature).
+/// Test model of the compositor's span port (fpgamap tests; ui tests via the `span-port-model`
+/// feature).
 #[cfg(any(test, feature = "span-port-model"))]
 pub mod span_port;
 pub mod spans;
@@ -39,8 +40,8 @@ pub mod window;
 #[cfg(test)]
 mod tests;
 
-/// The register writes of a model value that is written whole (acq::AcqRegs, acq::TrigRegs, window::Window,
-/// window::Render): the value is in scope-core, the writes here.
+/// The register writes of a model value that is written whole (acq::AcqRegs, acq::TrigRegs,
+/// window::Window, window::Render): the value is in scope-core, the writes here.
 pub trait WriteRegs {
     fn write<B: Bus>(&self, bus: &mut B);
 }

@@ -1,14 +1,14 @@
-//! Cycle proxy of the PEAK Timing measure (meas_stream::Timing, the fw's call order: a Levels pass over the lane's
-//! pops, then `Timing::of(.., true)` fed 64 u8 codes at a time like fpgamap take-run
-//! `feed_timing`, then `finish`), as a thumbv7em-none-eabihf program for qemu-arm user mode
-//! (fft_cycles.rs is the FFT twin). Build it for thumbv7em with `--features cycle-proxy`, run it
-//! under qemu-arm one instruction per translation block, and count the executed instructions
-//! between the marker syscalls (getpid), weighted with the Cortex-M4 cycle table.
-//! Workload: a PEAK record of a sine, 2 lanes (lane 0: 100 codes peak; lane 1: 60 codes peak, +10 offset, a
-//! quarter period late), each pair = (min, max) of 8 sub-samples of its two nominal steps + 2 codes of LCG noise.
-//! argv[1] = sine period in pops (decimal, default 100 = 10 kHz at 1 us per pop), argv[2] = pairs per lane
-//! (default 8192). Prints per lane: zone changes of the (m, m) stream, rising edges, period (1/256 steps), a result
-//! checksum (same before / after a bit-exact change).
+//! Cycle proxy of the PEAK Timing measure (meas_stream::Timing, the fw's call order: a Levels pass
+//! over the lane's pops, then `Timing::of(.., true)` fed 64 u8 codes at a time like fpgamap
+//! take-run `feed_timing`, then `finish`), as a thumbv7em-none-eabihf program for qemu-arm user
+//! mode (fft_cycles.rs is the FFT twin). Build it for thumbv7em with `--features cycle-proxy`, run
+//! it under qemu-arm one instruction per translation block, and count the executed instructions
+//! between the marker syscalls (getpid), weighted with the Cortex-M4 cycle table. Workload: a PEAK
+//! record of a sine, 2 lanes (lane 0: 100 codes peak; lane 1: 60 codes peak, +10 offset, a quarter
+//! period late), each pair = (min, max) of 8 sub-samples of its two nominal steps + 2 codes of LCG
+//! noise. argv[1] = sine period in pops (decimal, default 100 = 10 kHz at 1 us per pop), argv[2] =
+//! pairs per lane (default 8192). Prints per lane: zone changes of the (m, m) stream, rising edges,
+//! period (1/256 steps), a result checksum (same before / after a bit-exact change).
 #![cfg_attr(target_os = "none", no_std, no_main)]
 
 #[cfg(not(target_os = "none"))]
@@ -66,8 +66,8 @@ mod thumb {
         if i == 0 { default } else { v }
     }
 
-    /// Zone index of `v` among the Timing thresholds (2 x the thresholds below + 1 on one): the `add_samples` fast
-    /// path runs while it stays, so its changes count the full `sample` steps.
+    /// Zone index of `v` among the Timing thresholds (2 x the thresholds below + 1 on one): the
+    /// `add_samples` fast path runs while it stays, so its changes count the full `sample` steps.
     fn zone(l: &Thresholds, v: i16) -> u32 {
         let th =
             [l.lo10, l.mid - l.fit, l.mid - l.hyst, l.mid, l.mid + l.hyst, l.mid + l.fit, l.hi90];
@@ -107,7 +107,8 @@ mod thumb {
                 let (mut lo, mut hi) = (i32::MAX, i32::MIN);
                 for s in 0..8u32 {
                     lcg = lcg.wrapping_mul(1664525).wrapping_add(1013904223);
-                    // sub-sample s of the pair's two nominal steps: phase (2 j + s / 4) pops = (8 j + s) / (4 period)
+                    // sub-sample s of the pair's two nominal steps: phase (2 j + s / 4) pops = (8
+                    // j + s) / (4 period)
                     let v = (amp * sin_q14(8 * j as u32 + s + 4 * period - late, 4 * period) >> 14)
                         + off
                         + (lcg >> 30) as i32
@@ -115,7 +116,8 @@ mod thumb {
                     lo = lo.min(v);
                     hi = hi.max(v);
                 }
-                // the high byte as the FIFO pops carry flag bits (meas_stream::code takes the low byte)
+                // the high byte as the FIFO pops carry flag bits (meas_stream::code takes the low
+                // byte)
                 pair[0] = (lo.clamp(-127, 127) as i8 as u8 as u16) | 0x0300;
                 pair[1] = (hi.clamp(-127, 127) as i8 as u8 as u16) | 0x0300;
             }

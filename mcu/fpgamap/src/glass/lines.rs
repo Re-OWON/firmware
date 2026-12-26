@@ -1,7 +1,7 @@
-//! Line framing shared by the two console dumps (`frame_dump` FRAME?, `shot_stream` SCREENSHOT): the hex digits, the CR LF
-//! line writer without core::fmt (the fw handlers stay small, their code in slow flash), the `<head> end rows <n> sum <hex>`
-//! and `<head> abort <row>` lines. The payload formats stay in the two modules; the parsers are the host crate
-//! `dump-collect`.
+//! Line framing shared by the two console dumps (`frame_dump` FRAME?, `shot_stream` SCREENSHOT):
+//! the hex digits, the CR LF line writer without core::fmt (the fw handlers stay small, their code
+//! in slow flash), the `<head> end rows <n> sum <hex>` and `<head> abort <row>` lines. The payload
+//! formats stay in the two modules; the parsers are the host crate `dump-collect`.
 
 use crate::glass::shot_stream::Abort;
 

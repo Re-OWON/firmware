@@ -1,5 +1,6 @@
-//! Front-panel keys as the instrument model sees them (key code -> `Key` = fw keypad map, user press test); the
-//! menu (ui::menu), the key policy (app::controls) and the console `KEY <name>` all name keys by this type.
+//! Front-panel keys as the instrument model sees them (key code -> `Key` = fw keypad map, user
+//! press test); the menu (ui::menu), the key policy (app::controls) and the console `KEY <name>`
+//! all name keys by this type.
 
 /// A front-panel key.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -25,11 +26,14 @@ pub enum Key {
     Left,
     Right,
     Shot,
-    /// The panel's single CH1/CH2 key (key map checked on the device): opens CH1, then switches CH1 <-> CH2; Return closes.
+    /// The panel's single CH1/CH2 key (key map checked on the device): opens CH1, then switches CH1
+    /// <-> CH2; Return closes.
     Chan,
-    /// Up + Down together (key code 20, pattern 0x3BC): centre the vertical position (HDS300 manual p12).
+    /// Up + Down together (key code 20, pattern 0x3BC): centre the vertical position (HDS300 manual
+    /// p12).
     UpDown,
-    /// Left + Right together (key code 19, pattern 0x35E): centre the horizontal position (HDS300 manual p13).
+    /// Left + Right together (key code 19, pattern 0x35E): centre the horizontal position (HDS300
+    /// manual p13).
     LeftRight,
 }
 

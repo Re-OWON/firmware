@@ -11,9 +11,10 @@ use ui::menu::{Act, Event, Key, KeyResult, Menu};
 use ui::note::{FileResult, Message, Note};
 
 /// Where `App::key` sends a key; the first matching row wins. The Shot key is the screenshot
-/// (`Act::SaveImage`) on every screen: it neither closes the About page nor touches the DMM, GEN or menu state (no
-/// `Menu::key`: that would clear the menu note and disarm a confirm prompt), nor the note line
-/// or the Trigger Center wait. No panel key maps to it (keyscan.rs): only console `KEY SHOT`.
+/// (`Act::SaveImage`) on every screen: it neither closes the About page nor touches the DMM, GEN or
+/// menu state (no `Menu::key`: that would clear the menu note and disarm a confirm prompt), nor the
+/// note line or the Trigger Center wait. No panel key maps to it (keyscan.rs): only console
+/// `KEY SHOT`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum KeyRoute {
     Shot,
@@ -21,16 +22,17 @@ pub enum KeyRoute {
     AboutClose,
     /// Mode cycle SCOPE -> DMM -> GEN -> SCOPE.
     Mode,
-    /// DMM / GEN screen, the System key (DMM, GEN) or the Save key (GEN only: in DMM it is the data log) opens an
-    /// overlay menu over the soft-key rows (`Menu::overlay_key`); while one is open it takes every other key.
+    /// DMM / GEN screen, the System key (DMM, GEN) or the Save key (GEN only: in DMM it is the data
+    /// log) opens an overlay menu over the soft-key rows (`Menu::overlay_key`); while one is open
+    /// it takes every other key.
     Overlay,
     Dmm,
     Gen,
     Scope,
 }
 
-/// The route of `key` with the About page open (`about`), on the `mode` screen and a menu open over the DMM / GEN
-/// screen (`overlay`: Save and System work in every mode).
+/// The route of `key` with the About page open (`about`), on the `mode` screen and a menu open over
+/// the DMM / GEN screen (`overlay`: Save and System work in every mode).
 pub const fn route_of(key: Key, about: bool, mode: Mode, overlay: bool) -> KeyRoute {
     let gen_save = matches!((mode, key), (Mode::Gen, Key::Save));
     if matches!(key, Key::Shot) {
@@ -53,12 +55,14 @@ pub const fn route_of(key: Key, about: bool, mode: Mode, overlay: bool) -> KeyRo
 /// What `App::key` left to the fw.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum KeyStep {
-    /// The key is done: this event is the reply (Shot = `Do(SaveImage)`, Mode, the DMM / GEN screen keys).
+    /// The key is done: this event is the reply (Shot = `Do(SaveImage)`, Mode, the DMM / GEN screen
+    /// keys).
     Done(Event),
     /// An open About page closes (fw `about_close`); the key does nothing else (reply `Redraw`).
     AboutClose,
-    /// The menu took the key (`overlay` = the menu over the DMM / GEN soft-key rows, which has no scope step after it):
-    /// the fw runs the menu effects, then for a scope key `App::key_after_menu`.
+    /// The menu took the key (`overlay` = the menu over the DMM / GEN soft-key rows, which has no
+    /// scope step after it): the fw runs the menu effects, then for a scope key
+    /// `App::key_after_menu`.
     Menu { result: KeyResult, overlay: bool },
 }
 
@@ -97,7 +101,8 @@ impl App {
             self.centre.clear(); // a chord below sets it again
         }
         if matches!(route, KeyRoute::Shot | KeyRoute::Mode | KeyRoute::Dmm | KeyRoute::Gen) {
-            // these routes never reach `key_after_menu`: a running autoset ends here, back to the user's Setup
+            // these routes never reach `key_after_menu`: a running autoset ends here, back to the
+            // user's Setup
             self.autoset_end_key(ports, false);
         }
         let overlay = match route {
@@ -113,7 +118,8 @@ impl App {
             KeyRoute::Dmm => {
                 // The Save key starts / stops the DMM data log (fw menu_act_run -> log_act)
                 if key == Key::Save {
-                    // a stop writes no file of its own: save_refusal does not hold it back at a low battery
+                    // a stop writes no file of its own: save_refusal does not hold it back at a low
+                    // battery
                     *ui.act = Some(if self.settings().log_running() {
                         Act::LogStop
                     } else {
@@ -150,8 +156,9 @@ impl App {
         KeyStep::Menu { result, overlay }
     }
 
-    /// One key on the GEN screen; output changes go to the FPGA (digit edits with the same table: retune, no
-    /// gap). False = not a GEN key. A failed write turns the output off with the reason on the screen.
+    /// One key on the GEN screen; output changes go to the FPGA (digit edits with the same table:
+    /// retune, no gap). False = not a GEN key. A failed write turns the output off with the reason
+    /// on the screen.
     #[inline(never)]
     pub fn gen_key<P: Ports>(&mut self, ports: &mut P, note: &mut Note, key: Key, ms: u32) -> bool {
         if self.apply(Command::GenKey(key), ports) != Ok(true) {
@@ -175,8 +182,9 @@ pub fn scope_key_note(note: &mut Note, key: Key, ms: u32) {
     }
 }
 
-/// The note line for a GEN step the limit cut short (note line): amplitude past the load limit, offset past the level
-/// limit (batch2), frequency / period past the shape's top or the lowest frequency. At most one applies.
+/// The note line for a GEN step the limit cut short (note line): amplitude past the load limit,
+/// offset past the level limit (batch2), frequency / period past the shape's top or the lowest
+/// frequency. At most one applies.
 #[inline(never)]
 pub fn gen_limit_notes(note: &mut Note, s: &GenSettings, g: &GenUi, ms: u32) {
     if let Some(message) = g.limit_message(s) {

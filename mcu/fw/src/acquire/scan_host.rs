@@ -1,14 +1,17 @@
-//! The phase scan's device side (phase::ScanHost of `fpgamap::phase::Choice`): the DWT time base of the scan waits and
-//! the debugger-read scan log ring, read back by the console's PHASE LOG? (`Acquire::phase_log`).
-//! The ring is built with debug-cmds only.
+//! The phase scan's device side (phase::ScanHost of `fpgamap::phase::Choice`): the DWT time base of
+//! the scan waits and the debugger-read scan log ring, read back by the console's PHASE LOG?
+//! (`Acquire::phase_log`). The ring is built with debug-cmds only.
 use super::Acquire;
 use fpgamap::phase;
 
-/// Scan log ring length: the last 42 records of a scan (the oldest drop; `PLOG` reports `from <first>`).
+/// Scan log ring length: the last 42 records of a scan (the oldest drop; `PLOG` reports
+/// `from <first>`).
 #[cfg(feature = "debug-cmds")]
 pub const PHASE_LOG_LEN: usize = 42;
-/// Per-lane scan log ring of the last scan (`Acquire::phase_log`): two statics, debugger-read, 252 B in total (the 256-record rings of 1536 B cost the stack margin). Entry: phase::log_entry; `PHASE_LOG_MS` = ms
-/// since the scan start, u16 saturating (longest recorded scan 10363 ms). Main loop only (the scan).
+/// Per-lane scan log ring of the last scan (`Acquire::phase_log`): two statics, debugger-read, 252
+/// B in total (the 256-record rings of 1536 B cost the stack margin). Entry: phase::log_entry;
+/// `PHASE_LOG_MS` = ms since the scan start, u16 saturating (longest recorded scan 10363 ms). Main
+/// loop only (the scan).
 #[cfg(feature = "debug-cmds")]
 const _: () = assert!(size_of::<[u32; PHASE_LOG_LEN]>() + size_of::<[u16; PHASE_LOG_LEN]>() <= 256);
 // static: debugger-read (42 x u32 = 168 B)
@@ -18,8 +21,9 @@ static mut PHASE_LOG: [u32; PHASE_LOG_LEN] = [0; PHASE_LOG_LEN];
 #[cfg(feature = "debug-cmds")]
 static mut PHASE_LOG_MS: [u16; PHASE_LOG_LEN] = [0; PHASE_LOG_LEN];
 
-/// The phase scan's time base and log ring on the device (phase::ScanHost): a poll = 10 us by the DWT
-/// (asm::delay(1_200) from slow flash took ~30 us: 10_000 polls = 302 ms), ms = `CYCLES_PER_MS` cycles.
+/// The phase scan's time base and log ring on the device (phase::ScanHost): a poll = 10 us by the
+/// DWT (asm::delay(1_200) from slow flash took ~30 us: 10_000 polls = 302 ms), ms = `CYCLES_PER_MS`
+/// cycles.
 pub(super) struct ClockScanHost(pub(super) crate::clock::Clock);
 impl phase::ScanHost for ClockScanHost {
     fn poll(&self) {
@@ -37,7 +41,8 @@ impl phase::ScanHost for ClockScanHost {
     #[cfg(feature = "debug-cmds")]
     fn log(&self, n: u32, entry: u32, ms: u32) {
         let i = n as usize % PHASE_LOG_LEN;
-        // SAFETY: main loop only (the scan); PHASE_LOG, PHASE_LOG_MS are read by phase_log in the same loop.
+        // SAFETY: main loop only (the scan); PHASE_LOG, PHASE_LOG_MS are read by phase_log in the
+        // same loop.
         unsafe {
             (*core::ptr::addr_of_mut!(PHASE_LOG))[i] = entry;
             (*core::ptr::addr_of_mut!(PHASE_LOG_MS))[i] = u16::try_from(ms).unwrap_or(u16::MAX);
@@ -56,7 +61,8 @@ impl Acquire {
             return None;
         }
         let i = n as usize % PHASE_LOG_LEN;
-        // SAFETY: main loop only (PHASE_LOG, PHASE_LOG_MS are written by the scan in the same loop).
+        // SAFETY: main loop only (PHASE_LOG, PHASE_LOG_MS are written by the scan in the same
+        // loop).
         let (e, ms) = unsafe {
             (
                 (*core::ptr::addr_of!(PHASE_LOG))[i],

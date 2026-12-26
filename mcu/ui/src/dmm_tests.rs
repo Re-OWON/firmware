@@ -1,4 +1,5 @@
-//! Host tests of the DMM screen (ui dmm_screen: keys, texts, drawing); the session logic is tested in dmm session_tests.
+//! Host tests of the DMM screen (ui dmm_screen: keys, texts, drawing); the session logic is tested
+//! in dmm session_tests.
 extern crate std;
 use crate::dmm_screen::page;
 use crate::dmm_screen::*;
@@ -44,8 +45,8 @@ fn start_and_fail() {
 }
 
 /// The recorded DC V frames of ranges 1 to 4 (a capture from the unit) send b4 = 0c, 14, 24, 44
-/// (bit 2 always set, not decoded) = 4, 3, 2, 1 decimals; range 4 shows 1000.0 V at count 10000 and OL one count above.
-/// The count ceiling of the chip is not measured, the overload limits stay.
+/// (bit 2 always set, not decoded) = 4, 3, 2, 1 decimals; range 4 shows 1000.0 V at count 10000 and
+/// OL one count above. The count ceiling of the chip is not measured, the overload limits stay.
 #[test]
 fn dcv_decimals_per_range_and_top_limit() {
     for (range, b4, text) in
@@ -148,8 +149,8 @@ fn range_auto_rel_keys() {
     assert_eq!(key(&mut d, Key::Up), DmmEvent::Ignored);
 }
 
-/// The scope-key note shows in every link state (Off, Starting, Failed), not only Running; the other keys
-/// stay Ignored with the link down.
+/// The scope-key note shows in every link state (Off, Starting, Failed), not only Running; the
+/// other keys stay Ignored with the link down.
 #[test]
 fn scope_keys_are_refused_with_a_note_in_every_link_state() {
     let scope = [Key::Ch1, Key::Ch2, Key::Chan, Key::Hor, Key::Cursor];
@@ -313,7 +314,8 @@ fn views_differ_by_rel_only() {
     assert!(view(&plain) == view(&plain));
 }
 
-/// Return = Min/Max/Average on / off, Down = restart (own feature); the texts follow the reading's decimals and unit.
+/// Return = Min/Max/Average on / off, Down = restart (own feature); the texts follow the reading's
+/// decimals and unit.
 #[test]
 fn stats_keys_and_texts() {
     let mut d = running();
@@ -331,7 +333,8 @@ fn stats_keys_and_texts() {
     }
     let t = stats_texts(&view(&d)).unwrap();
     assert_eq!(t.each_ref().map(|t| t.as_str()), ["Min 1.000 V", "Max 3.000 V", "Avg 2.000 V"]);
-    // reset restarts; the screen shows dashes until the next frame (the reading on show is the old one)
+    // reset restarts; the screen shows dashes until the next frame (the reading on show is the old
+    // one)
     assert_eq!(key(&mut d, Key::Down), DmmEvent::Redraw);
     assert_eq!(d.note(), None);
     assert_eq!(d.stats().n, 0);

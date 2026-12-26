@@ -1,9 +1,9 @@
 //! TakeRunner-loop hold on the DMM and GEN screens: the loop starts no new run while
-//! the DMM or GEN screen is shown, because nothing shows its result there and it costs loop time and DMM poll latency.
-//! A Self-cal needs the runs (it reads their measurements, also when started remotely in any mode), so it lifts the hold.
-//! Pure logic (host tests in loop_gate_tests.rs); the fw main loop calls `LoopHold::step` once per pass
-//! (`RunGaps` is in take_loop.rs). Console SHADOW single runs and CHn? read-outs are no loop runs
-//! and stay allowed.
+//! the DMM or GEN screen is shown, because nothing shows its result there and it costs loop time
+//! and DMM poll latency. A Self-cal needs the runs (it reads their measurements, also when started
+//! remotely in any mode), so it lifts the hold. Pure logic (host tests in loop_gate_tests.rs); the
+//! fw main loop calls `LoopHold::step` once per pass (`RunGaps` is in take_loop.rs). Console SHADOW
+//! single runs and CHn? read-outs are no loop runs and stay allowed.
 
 /// The hold decision of one pass: DMM or GEN screen (`on_dmm_or_gen`), and no Self-cal running.
 pub const fn holds(on_dmm_or_gen: bool, selfcal_running: bool) -> bool {

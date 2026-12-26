@@ -1,8 +1,8 @@
 //! `FRAME?` screen dump (CDC console): the overlay codes of all 240 screen
-//! rows, the live trace spans under the key and an end line, as ASCII lines; the host turns them into a picture
-//! (mcu/host `uirender --frame`). No LCD read-back, no flash: the fw re-renders the bands (`draw_screen`)
-//! into its band buffer and formats them here. One format; the encoder is here (no_std, no allocation), the host
-//! decoder + `Collector` in the crate `dump-collect`.
+//! rows, the live trace spans under the key and an end line, as ASCII lines; the host turns them
+//! into a picture (mcu/host `uirender --frame`). No LCD read-back, no flash: the fw re-renders the
+//! bands (`draw_screen`) into its band buffer and formats them here. One format; the encoder is
+//! here (no_std, no allocation), the host decoder + `Collector` in the crate `dump-collect`.
 //!
 //! Lines (each ends CR LF; hex digits lower case):
 //! - `F <y:3> <320 hex>`  screen row y (000..239): one hex digit per pixel code, x ascending; byte
@@ -22,7 +22,8 @@
 //! - `FRAME abort <row>`  the host took no bytes (fw: 500 ms, 3 s summed); row = the F row being
 //!   sent
 //!
-//! Other lines in the stream (replies queued before the dump) are not part of it (`Collector` skips them).
+//! Other lines in the stream (replies queued before the dump) are not part of it (`Collector` skips
+//! them).
 
 use scope_core::spans::{SPAN_COLS, Span};
 
@@ -99,7 +100,8 @@ pub struct End {
     pub progress: Option<u8>,
     /// Shown REF slot mask (bit n = R(n + 1)).
     pub refs: u8,
-    /// The S lines hold the whole last uploaded frame (spans::FrameUpload::shown_valid && shown_lane2_valid).
+    /// The S lines hold the whole last uploaded frame (spans::FrameUpload::shown_valid &&
+    /// shown_lane2_valid).
     pub lanes_valid: bool,
 }
 

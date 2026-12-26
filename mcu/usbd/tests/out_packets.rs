@@ -129,7 +129,8 @@ fn setup_stored_during_control_data_copy() {
 fn setup_stored_during_setup_copy() {
     let mut fw = Fw::boot(VERIFIED_HARDWARE);
     fw.bus_reset();
-    // GET_STATUS(DEVICE); the host aborts it with GET_DESCRIPTOR(DEVICE) while the driver copies the first SETUP
+    // GET_STATUS(DEVICE); the host aborts it with GET_DESCRIPTOR(DEVICE) while the driver copies
+    // the first SETUP
     let get_status = [0x80, 0x00, 0, 0, 0, 0, 2, 0];
     fw.model().setup_during_next_copy(GET_DEVICE_DESCRIPTOR);
     assert_eq!(fw.host_setup(get_status), Handshake::Ack);

@@ -1,4 +1,5 @@
-//! Screen: draw_screen, Sweep, the shot-to-flash save, live input (the FRAME? / SCREENSHOT console handlers live in console_cmd::screen).
+//! Screen: draw_screen, Sweep, the shot-to-flash save, live input (the FRAME? / SCREENSHOT console
+//! handlers live in console_cmd::screen).
 use crate::clock::Clock;
 use crate::pass::selfcal::SelfCalState;
 use crate::pass::state::{AcqState, DiagState, FileState, Mode, PowerState, UiState, Work};
@@ -14,9 +15,9 @@ mod hot;
 pub(crate) use hot::{draw_screen, held_refresh, sweep_track};
 
 /// Band render + upload time per pass. Predictive (ui::Sweep::step): a further band
-/// starts only if the pass time so far plus that band's own estimate (its last measured time; a band not measured
-/// yet: the slowest band of this sweep) is <= this budget; at least one band per pass, so a band slower than the
-/// budget = one pass of its own.
+/// starts only if the pass time so far plus that band's own estimate (its last measured time; a
+/// band not measured yet: the slowest band of this sweep) is <= this budget; at least one band per
+/// pass, so a band slower than the budget = one pass of its own.
 const SWEEP_BUDGET_US: u32 = 3_000;
 /// Pass target (p99, PLAN loop p99 <= 5 ms): measured from the pass start (pass_power's top), a
 /// sweep band starts only if the time the pass already used (take-run steps, console, decode) plus
@@ -24,14 +25,15 @@ const SWEEP_BUDGET_US: u32 = 3_000;
 /// ~3.5 ms + sweep up to 3 ms (budget counted from the sweep start) + console = 5-10 ms in 1-5 % of
 /// the passes with decode on.
 const PASS_TARGET_US: u32 = 4_500;
-/// Passes in a row whose sweep band waited for a lighter pass (ui::sweep::PassLimit::max_deferred) before one band
-/// runs anyway. A band waits only while one of the last ui::sweep::LIGHT_WINDOW (4) passes since the sweep began was
-/// light enough to hold it (band estimate + their lightest pass load <= PASS_TARGET_US, ui::sweep::Sweep::step_in_pass;
-/// a light pass older than that does not hold a band); a band none of them can hold draws at once.
-/// The cap of 8 (per band: passes in a row) bounds the wait of a band that light passes keep renewing: a 30-band sweep
-/// ends within 30 x (8 + 1) passes at the worst. LOOP SWEEP? shows the total of deferred passes over all bands and
-/// sweeps since LOOP CLEAR (deferred, Sweep::deferred_total; up to 30 x 8 a sweep), the full sweeps and the wall time
-/// of the last one.
+/// Passes in a row whose sweep band waited for a lighter pass (ui::sweep::PassLimit::max_deferred)
+/// before one band runs anyway. A band waits only while one of the last ui::sweep::LIGHT_WINDOW (4)
+/// passes since the sweep began was light enough to hold it (band estimate + their lightest pass
+/// load <= PASS_TARGET_US, ui::sweep::Sweep::step_in_pass; a light pass older than that does not
+/// hold a band); a band none of them can hold draws at once. The cap of 8 (per band: passes in a
+/// row) bounds the wait of a band that light passes keep renewing: a 30-band sweep ends within 30 x
+/// (8 + 1) passes at the worst. LOOP SWEEP? shows the total of deferred passes over all bands and
+/// sweeps since LOOP CLEAR (deferred, Sweep::deferred_total; up to 30 x 8 a sweep), the full sweeps
+/// and the wall time of the last one.
 const SWEEP_MAX_DEFERRED: u16 = 8;
 /// The sweep's limit within a pass (ui::sweep::Sweep::step_in_pass).
 const SWEEP_PASS_LIMIT: ui::sweep::PassLimit = ui::sweep::PassLimit {
@@ -39,8 +41,8 @@ const SWEEP_PASS_LIMIT: ui::sweep::PassLimit = ui::sweep::PassLimit {
     sweep_us: SWEEP_BUDGET_US,
     max_deferred: SWEEP_MAX_DEFERRED,
 };
-/// The progress-bar percent (0x7D) of the running Self-cal / CSV save, None = no bar (also the FRAME? end line);
-/// a screenshot save shows no bar. The one task list (`task::list`).
+/// The progress-bar percent (0x7D) of the running Self-cal / CSV save, None = no bar (also the
+/// FRAME? end line); a screenshot save shows no bar. The one task list (`task::list`).
 #[inline(always)] // per pass: stays in the main loop's fast flash (as before the move)
 pub(crate) fn task_percent(
     selfcal: &SelfCalState,
@@ -60,8 +62,8 @@ pub(crate) struct FrameState<'a> {
     pub(crate) take_run: &'a take_run::TakeRunner,
 }
 
-/// This pass's screen (`screen_view!`) with the two facts beside the picture that a finished sweep or
-/// a screenshot needs.
+/// This pass's screen (`screen_view!`) with the two facts beside the picture that a finished sweep
+/// or a screenshot needs.
 pub(crate) struct ScreenView<'a> {
     pub(crate) screen: ui::screen::Screen<'a>,
     /// The operating mode; `Screen::page` is a test screen's while one shows.
@@ -76,13 +78,14 @@ impl<'a> ScreenView<'a> {
     }
 }
 
-/// The `ScreenView` of the owners, the one place where the fw fills `ui::screen::Screen`. A macro: it
-/// borrows field by field, so the sweep and the held flag of `UiState` stay free to borrow mutably.
+/// The `ScreenView` of the owners, the one place where the fw fills `ui::screen::Screen`. A macro:
+/// it borrows field by field, so the sweep and the held flag of `UiState` stay free to borrow
+/// mutably.
 macro_rules! screen_view {
     ($ui:expr, $acq:expr, $power:expr, $files:expr) => {{
         let running = $acq.app.acq_setup().as_ref();
-        // the running setup (autoset / Self-cal steps included), else the user's setup the keys change
-        // (not the defaults while no acquisition runs)
+        // the running setup (autoset / Self-cal steps included), else the user's setup the keys
+        // change (not the defaults while no acquisition runs)
         let shown = running.unwrap_or($acq.app.user());
         let settings = $acq.app.settings();
         let mode = $acq.app.mode();
@@ -160,10 +163,11 @@ pub(crate) struct Glass<'a, B: fpgamap::Bus> {
     pub(crate) ac: &'a mut acquire::Acquire,
 }
 
-/// Screenshot(target flash) (Save > File > Image, console SCREENSHOT FLASH): upload this pass's screen (sweep finished)
-/// before uploads are held, stop a running recorder for the read-back (acquire::shot_hold), request IMAGE<File no.>.BMP
-/// (ShotIo: one cluster per pass; its end line `SAVE ...`). Result = the number of the started file, or why the request was
-/// refused (`ShotRefused`; the recorder stays as it is).
+/// Screenshot(target flash) (Save > File > Image, console SCREENSHOT FLASH): upload this pass's
+/// screen (sweep finished) before uploads are held, stop a running recorder for the read-back
+/// (acquire::shot_hold), request IMAGE<File no.>.BMP (ShotIo: one cluster per pass; its end line
+/// `SAVE ...`). Result = the number of the started file, or why the request was refused
+/// (`ShotRefused`; the recorder stays as it is).
 pub(crate) fn screenshot_flash(
     g: &mut Glass<'_, impl fpgamap::Bus>,
     s: &FrameState<'_>,
@@ -186,12 +190,13 @@ pub(crate) fn screenshot_flash(
 pub(crate) enum ShotRefused {
     /// A save runs or the read-out claim is refused.
     Busy,
-    /// A band push failed while the screen was drawn: the glass is part new, part old (`SweepEnd::Cut`).
+    /// A band push failed while the screen was drawn: the glass is part new, part old
+    /// (`SweepEnd::Cut`).
     GlassCut,
 }
 
-/// Stop the running recorder for a screenshot read-back (acquire::shot_hold) on the scope screen only: the DMM and GEN
-/// screens show no trace, so their screenshot leaves the acquisition running.
+/// Stop the running recorder for a screenshot read-back (acquire::shot_hold) on the scope screen
+/// only: the DMM and GEN screens show no trace, so their screenshot leaves the acquisition running.
 pub(crate) fn shot_hold_scope(
     ac: &mut acquire::Acquire,
     fpga: &mut impl fpgamap::Bus,
@@ -233,11 +238,12 @@ pub(crate) fn finish_sweep(g: &mut Glass<'_, impl fpgamap::Bus>, s: &FrameState<
     )
 }
 
-/// The segmented record into the menu (`MenuInputs::segments`: the "Seg k/N" readout, HOR page 3), on the draw
-/// pass's idle STATUS read (`held`, no second poll). FPGA rows (0x1C SEG_COUNT, the shown segment's time:
-/// `Acquire::segment_view_held`, as remote_facts's `Acquire::segment_view`) only for a started segmented shown setup; the
-/// capacity (`SegShown::max`, the user Setup at the largest choice) only while HOR page 3 shows (the Segments item
-/// clamps and wraps at it). Nothing segmented and page 3 not shown: no work. A change redraws (ui::screen::dirty).
+/// The segmented record into the menu (`MenuInputs::segments`: the "Seg k/N" readout, HOR page 3),
+/// on the draw pass's idle STATUS read (`held`, no second poll). FPGA rows (0x1C SEG_COUNT, the
+/// shown segment's time: `Acquire::segment_view_held`, as remote_facts's `Acquire::segment_view`)
+/// only for a started segmented shown setup; the capacity (`SegShown::max`, the user Setup at the
+/// largest choice) only while HOR page 3 shows (the Segments item clamps and wraps at it). Nothing
+/// segmented and page 3 not shown: no work. A change redraws (ui::screen::dirty).
 // Use: idle draw passes; returns at once unless segments are in use.
 #[inline(never)]
 pub(crate) fn seg_sync(
@@ -255,16 +261,16 @@ pub(crate) fn seg_sync(
     menu.set_inputs(menu.inputs().with_segments(segments));
 }
 
-/// Band sweep state: the sequencer is `ui::sweep::Sweep` (budget, buffer parity, push errors); its hardware is `BandPush`.
-/// The second band buffer is the FRAME_BACK static (boot::init_ui), the clock the DWT cycle counter, the request mask
-/// `UiState::redraw` (ui::sweep::Redraw).
+/// Band sweep state: the sequencer is `ui::sweep::Sweep` (budget, buffer parity, push errors); its
+/// hardware is `BandPush`. The second band buffer is the FRAME_BACK static (boot::init_ui), the
+/// clock the DWT cycle counter, the request mask `UiState::redraw` (ui::sweep::Redraw).
 pub(crate) type Sweep = ui::sweep::Sweep<'static, dma::DmaError>;
 
 /// Cycle counter ticks per us of the sweep's clock (`Sweep::new`).
 pub(crate) const SWEEP_CYCLES_PER_US: u32 = clock::SYSCLK_HZ / 1_000_000;
 
-/// The band sweep's hardware contact: palette, backlight, band pointer (fpgamap::glass::display) and the band push (DMA
-/// into OVERLAY_DATA). Built per call over the pass's bus and DMA.
+/// The band sweep's hardware contact: palette, backlight, band pointer (fpgamap::glass::display)
+/// and the band push (DMA into OVERLAY_DATA). Built per call over the pass's bus and DMA.
 struct BandPush<'a, B: fpgamap::Bus> {
     fpga: &'a mut B,
     dma: &'a mut dma::Dma,
@@ -295,15 +301,16 @@ impl<B: fpgamap::Bus> ui::sweep::BandSink for BandPush<'_, B> {
     }
 }
 
-/// The hardware a sweep call works with: the pass's bus and DMA (the `BandPush` sink) and the cycle clock.
+/// The hardware a sweep call works with: the pass's bus and DMA (the `BandPush` sink) and the cycle
+/// clock.
 pub(crate) struct BandHw<'a, B: fpgamap::Bus> {
     pub(crate) fpga: &'a mut B,
     pub(crate) dma: &'a mut dma::Dma,
     pub(crate) clock: Clock,
 }
 
-/// Draw + upload bands of a requested redraw within the pass target measured from the pass start (`pass_used_us` = the
-/// pass time before this call; ui::sweep::Sweep::step_in_pass).
+/// Draw + upload bands of a requested redraw within the pass target measured from the pass start
+/// (`pass_used_us` = the pass time before this call; ui::sweep::Sweep::step_in_pass).
 pub(crate) fn sweep_step(
     sweep: &mut Sweep,
     redraw: &mut ui::sweep::Redraw,
@@ -397,8 +404,9 @@ pub(crate) fn pass_draw(hw: &mut Hw, w: &mut Work<'_>, power: &PowerState, diag:
     if ui.progress_bar.due(percent) && acquire::scope_image(fpga) {
         ui.progress_bar.set(fpga, percent);
     }
-    // the pass's upload point: bands of a requested redraw within SWEEP_PASS_LIMIT (the pass target from the pass start), drawn
-    // from this moment's state; held while a screenshot runs (the file shows the screen of the key press).
+    // the pass's upload point: bands of a requested redraw within SWEEP_PASS_LIMIT (the pass target
+    // from the pass start), drawn from this moment's state; held while a screenshot runs (the file
+    // shows the screen of the key press).
     ui.pass_sw_us = 0;
     if !files.exports.shot.active() {
         let sw_t0 = clock.now_cycles();

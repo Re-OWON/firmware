@@ -626,7 +626,8 @@ fn raw_binary_response() {
     assert_eq!(out.0, [4, 0, 0, 0, 0x80, 0xff, b'\n', 0, b'1', b'\n'], "raw then text");
 }
 
-/// '\n' ends a program message: path back to the root, responses terminated, command-error skip ends.
+/// '\n' ends a program message: path back to the root, responses terminated, command-error skip
+/// ends.
 #[test]
 fn newline_terminates_message() {
     let mut t = T::new();
@@ -801,7 +802,8 @@ fn scaled_applies_suffix_multipliers() {
     assert_eq!(v("ON", &["V"]), Err(Error::DATA_TYPE));
 }
 
-/// A bare `A` / `MA` is the ampere (milliampere), so a list without it refuses the suffix instead of reading atto / mega.
+/// A bare `A` / `MA` is the ampere (milliampere), so a list without it refuses the suffix instead
+/// of reading atto / mega.
 #[test]
 fn scaled_refuses_the_ampere_where_it_is_no_unit() {
     let v = |t: &str, units: &[&str]| Params::parse(t.as_bytes()).unwrap().scaled(units);
@@ -864,8 +866,8 @@ fn device_clear_drops_suspension() {
     assert_eq!((out.0.len(), t.d.scale), (0, 0.0));
 }
 
-// Dec::ratio against host u128 division (exact rational rounded half away from zero), and the order of Dec against the
-// rational order.
+// Dec::ratio against host u128 division (exact rational rounded half away from zero), and the order
+// of Dec against the rational order.
 #[test]
 fn dec_ratio_and_order_exact() {
     // 1.234567 div at 1000 s/div in ps, and the same over a V/div of 10^11
@@ -980,7 +982,8 @@ fn suffix_on_plain_items_is_an_error() {
     t.run(":DATA:OHM 1V");
     assert_eq!(t.errors(), [-131]);
 }
-/// IEEE 488.2 7.7.2.1: whitespace may precede the exponent `E`: `1 E3` = 1000 in every numeric item.
+/// IEEE 488.2 7.7.2.1: whitespace may precede the exponent `E`: `1 E3` = 1000 in every numeric
+/// item.
 #[test]
 fn space_before_exponent() {
     let mut t = T::new();
@@ -1010,8 +1013,8 @@ fn space_before_exponent() {
     }
 }
 
-/// `#0` and a cut block: -161 once, nothing of the rest of the transfer runs (a '\n' in the payload is payload),
-/// the next message works.
+/// `#0` and a cut block: -161 once, nothing of the rest of the transfer runs (a '\n' in the payload
+/// is payload), the next message works.
 #[test]
 fn bad_block_swallows_the_rest_of_the_message() {
     let mut t = T::new();

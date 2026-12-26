@@ -1,6 +1,7 @@
-//! Host tests of `phase::Choice` (ex fw acquire.rs establish / calibrate / check / traced) on the unit-eye
-//! bus model `Eye` (tests.rs): stored-phase match, key mismatch -> scan, Glitch -> rescan, scan fallback, the watchdog
-//! kicks in the waits, the scan log, and the register writes against the pre-move fw sequence.
+//! Host tests of `phase::Choice` (ex fw acquire.rs establish / calibrate / check / traced) on the
+//! unit-eye bus model `Eye` (tests.rs): stored-phase match, key mismatch -> scan, Glitch -> rescan,
+//! scan fallback, the watchdog kicks in the waits, the scan log, and the register writes against
+//! the pre-move fw sequence.
 use super::{Eye, eye};
 use crate::acquire::{Acquire, Outcome, StartPort};
 use crate::phase::{self, Check, Choice, ScanEnv};
@@ -203,8 +204,9 @@ fn choice_chosen_establishes_once_per_configuration() {
     );
 }
 
-/// The pre-move fw sequence (acquire.rs @ ead224219, Acquire::establish / calibrate / check / traced l.411-588):
-/// scan setup written, then the check (stored match) and / or the scan with its literal budgets.
+/// The pre-move fw sequence (acquire.rs @ ead224219, Acquire::establish / calibrate / check /
+/// traced l.411-588): scan setup written, then the check (stored match) and / or the scan with its
+/// literal budgets.
 fn reference(bus: &mut Eye, stored: Stored) {
     let (cal, setup) = (cal(), Setup::default());
     let traced = |bus: &mut Eye, run: &mut dyn FnMut(&mut Eye, &phase::Offsets) -> bool| {
@@ -250,7 +252,8 @@ fn reference(bus: &mut Eye, stored: Stored) {
 #[test]
 fn choice_register_writes_match_the_pre_move_fw() {
     for stored in [Stored::Match(12), Stored::Match(0), Stored::Mismatch, Stored::NoneStored] {
-        // READY after 3 polls (budgets far) or 2_000 (unsettled: the check's and the scan's budgets run out)
+        // READY after 3 polls (budgets far) or 2_000 (unsettled: the check's and the scan's budgets
+        // run out)
         for (unsettled, ready_after) in [(0, 3), (u32::MAX, 3), (0, 2_000), (u32::MAX, 2_000)] {
             let (mut a, mut b) = (eye(0, unsettled), eye(0, unsettled));
             (a.ready_after, b.ready_after) = (ready_after, ready_after);

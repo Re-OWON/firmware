@@ -1,12 +1,14 @@
-//! The bus sequences of `scope_core::take` (the model and the pure parts are there; re-exported here).
+//! The bus sequences of `scope_core::take` (the model and the pure parts are there; re-exported
+//! here).
 use scope_core::take::*;
 
 use crate::{Bus, regs};
 use scope_core::setup::Partial;
 use scope_core::window::{Place, TakenRecord, Window};
 
-/// The written part of the READY take of `acq` (`roll` = `Acq::roll` of its setup; `Partial::of`): rows 0x5A, 0x5C and
-/// 0x5D, which hold their value from READY to the next take. A record that is always whole reads nothing.
+/// The written part of the READY take of `acq` (`roll` = `Acq::roll` of its setup; `Partial::of`):
+/// rows 0x5A, 0x5C and 0x5D, which hold their value from READY to the next take. A record that is
+/// always whole reads nothing.
 pub fn read_part<B: Bus>(bus: &mut B, acq: &scope_core::acq::Acq, roll: bool) -> Partial {
     Partial::of(acq, roll, || {
         let reference = bus.read_raw(regs::addr::TAKE_REF);
@@ -19,9 +21,10 @@ pub fn read_part<B: Bus>(bus: &mut B, acq: &scope_core::acq::Acq, roll: bool) ->
     })
 }
 
-/// `read_part` of a take whose window `win` was placed `at`. A window counts from the trigger, but a deep record that
-/// was stopped before its trigger has none: then the window is placed again, from the end of the record, and None is
-/// returned: wait for READY once more. `at` keeps the place for the later windows on the same record.
+/// `read_part` of a take whose window `win` was placed `at`. A window counts from the trigger, but
+/// a deep record that was stopped before its trigger has none: then the window is placed again,
+/// from the end of the record, and None is returned: wait for READY once more. `at` keeps the place
+/// for the later windows on the same record.
 pub fn placed_part<B: Bus>(
     bus: &mut B,
     acq: &scope_core::acq::Acq,

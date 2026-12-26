@@ -1,5 +1,6 @@
 //! In-memory disk for host tests: `fat`'s own tests and, through the `test-support` feature
-//! (dev-dependencies only, never the firmware), the tests of the crates that sit on a `Disk` (settings).
+//! (dev-dependencies only, never the firmware), the tests of the crates that sit on a `Disk`
+//! (settings).
 extern crate std;
 use crate::{Disk, Error, SECTOR, Sector, Volume};
 use std::vec::Vec;
@@ -8,8 +9,8 @@ use std::vec::Vec;
 pub struct MemDisk {
     pub d: Vec<u8>,
     pub writes: Vec<u32>,
-    /// Power cut at write number n (0-based): the sector is erased (0xFF), only its first `torn` bytes programmed, the
-    /// write fails.
+    /// Power cut at write number n (0-based): the sector is erased (0xFF), only its first `torn`
+    /// bytes programmed, the write fails.
     pub cut: Option<(usize, usize)>,
 }
 
@@ -48,7 +49,8 @@ impl Disk for MemDisk {
     }
 }
 
-/// A disk that lets the restore through, as the drive of the firmware does while it restores the file.
+/// A disk that lets the restore through, as the drive of the firmware does while it restores the
+/// file.
 pub struct Unlocked<'a, D: Disk>(pub &'a mut D);
 
 impl<D: Disk> Disk for Unlocked<'_, D> {

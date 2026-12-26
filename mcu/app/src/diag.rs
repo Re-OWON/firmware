@@ -6,7 +6,8 @@
 
 use fpgamap::take_run::StepTag;
 
-/// cortex-m-rt `paint-stack` value (STACK_PAINT_VALUE): the reset handler fills `_stack_end`..`_stack_start` with it.
+/// cortex-m-rt `paint-stack` value (STACK_PAINT_VALUE): the reset handler fills
+/// `_stack_end`..`_stack_start` with it.
 pub const PAINT: u32 = 0xCCCC_CCCC;
 
 /// Entries of the statistics per step tag (LOOP STEPS / NS / SUMS).
@@ -62,8 +63,9 @@ impl Default for StepStats {
     }
 }
 
-/// Words never written since the reset = the painted run from the lowest stack word upward (the stack grows down, so
-/// the deepest use ends the run). `words` = the stack from its lowest scanned address up.
+/// Words never written since the reset = the painted run from the lowest stack word upward (the
+/// stack grows down, so the deepest use ends the run). `words` = the stack from its lowest scanned
+/// address up.
 pub fn painted_words(words: impl IntoIterator<Item = u32>) -> usize {
     words.into_iter().take_while(|&w| w == PAINT).count()
 }

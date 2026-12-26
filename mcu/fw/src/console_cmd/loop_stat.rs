@@ -1,5 +1,6 @@
-//! Console domain handler: main-loop pass statistics (LOOP*) (cold: mcu/README.md, flash placement).
-//! The reply text is `console::reply::loop_stat` (plain values in, text pinned by the host tests there).
+//! Console domain handler: main-loop pass statistics (LOOP*) (cold: mcu/README.md, flash
+//! placement). The reply text is `console::reply::loop_stat` (plain values in, text pinned by the
+//! host tests there).
 use crate::clock;
 use crate::pass::state::{AcqState, DiagState, UiState};
 use crate::{dma, stack_guard, usb};
@@ -43,7 +44,8 @@ fn loop_status_reply(out: &mut Line, ui: &UiState, diag: &DiagState) {
     }));
 }
 
-/// Console lines of the main-loop pass statistics (LOOP?, LOOP STEPS? / NS? / SUMS? / READY? / BINS? / SWEEP? / BANDS?, LOOP CLEAR).
+/// Console lines of the main-loop pass statistics (LOOP?, LOOP STEPS? / NS? / SUMS? / READY? /
+/// BINS? / SWEEP? / BANDS?, LOOP CLEAR).
 #[inline(never)]
 pub(super) fn console_loop(
     out: &mut Line,

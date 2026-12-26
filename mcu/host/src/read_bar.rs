@@ -1,18 +1,18 @@
-//! `uirender --read-bar <dump.txt>`: the four bar slots of a FRAME? dump, read by glyph matching with the
-//! product's own faces at the product's own cell geometry; one JSON line
+//! `uirender --read-bar <dump.txt>`: the four bar slots of a FRAME? dump, read by glyph matching
+//! with the product's own faces at the product's own cell geometry; one JSON line
 //! `{"look":"fresh"|"none","slots":[{"titles":[..],"values":[..],"unexplained":n}x4],`
 //! `"page":"p/n"|null}`.
 //!
-//! No guessed OCR: a run of ink that no glyph string explains rejects its line (the line is left out and its pixels count
-//! in `unexplained`), a cell whose string is not ambiguity-free (two different strings draw the same pixels at the centred
-//! pen) is rejected too (one exception: strings that differ only by `I` / `l` at index 0 read as the one with the capital `I`,
-//! the face draws both alike and the product's menu strings start with `I`).
-//! What it reads from the product (nothing is copied):
-//! fresh: `ui::tray` (TOP, TITLE_BASE, VALUE_BASE, TITLE_ONLY_BASE, `chevron_pixels`),
-//! `ui::softkeys::box_cols` (cell k = box k), `ui::face::FACE_S` through `PFont::chars` /
-//! `glyph_ink` (the table is never read directly), colours `ui::carbon`.
-//! The bar is detected from the dump itself (the gaps between the boxes = GROUND over the tray rows); a dump without it
-//! reads as `none`.
+//! No guessed OCR: a run of ink that no glyph string explains rejects its line (the line is left
+//! out and its pixels count in `unexplained`), a cell whose string is not ambiguity-free (two
+//! different strings draw the same pixels at the centred pen) is rejected too (one exception:
+//! strings that differ only by `I` / `l` at index 0 read as the one with the capital `I`, the face
+//! draws both alike and the product's menu strings start with `I`). What it reads from the product
+//! (nothing is copied): fresh: `ui::tray` (TOP, TITLE_BASE, VALUE_BASE, TITLE_ONLY_BASE,
+//! `chevron_pixels`), `ui::softkeys::box_cols` (cell k = box k), `ui::face::FACE_S` through
+//! `PFont::chars` / `glyph_ink` (the table is never read directly), colours `ui::carbon`. The bar
+//! is detected from the dump itself (the gaps between the boxes = GROUND over the tray rows); a
+//! dump without it reads as `none`.
 
 use crate::json::quote;
 use std::collections::{HashMap, HashSet};
@@ -25,7 +25,8 @@ const W: usize = 320;
 const H: usize = 240;
 /// Rows the reader needs (the first row of the menu bar).
 const FIRST_ROW: usize = softkeys::MENU_Y0 as usize;
-/// Search effort cap of one line explanation (nodes); beyond it the line is rejected, never guessed.
+/// Search effort cap of one line explanation (nodes); beyond it the line is rejected, never
+/// guessed.
 const NODE_CAP: usize = 400_000;
 /// The rows a tray cell fills (inside the GROUND strip of `tray::TOP`).
 const CELL_ROWS: (i32, i32) = (tray::TOP + 1, tray::TOP + 23);
@@ -95,7 +96,8 @@ fn is_page(t: &str) -> bool {
     b.len() == 3 && b[0].is_ascii_digit() && b[1] == b'/' && b[2].is_ascii_digit()
 }
 
-/// The F rows of a FRAME? dump (`F <y:3> <320 hex>`); rows the dump lacks stay 0. Err when a bar row is missing.
+/// The F rows of a FRAME? dump (`F <y:3> <320 hex>`); rows the dump lacks stay 0. Err when a bar
+/// row is missing.
 pub fn parse(text: &str) -> Result<Rows, String> {
     let mut rows: Rows = vec![[0; W]; H];
     let mut seen = vec![false; H];
@@ -130,8 +132,8 @@ fn at(r: &Rows, x: i32, y: i32) -> Option<u8> {
     (x >= 0 && y >= 0 && (x as usize) < W && (y as usize) < H).then(|| r[y as usize][x as usize])
 }
 
-/// The look of the bar the dump shows: the gap columns between and around the boxes carry GROUND over the tray rows and
-/// some box is filled as the tray fills its cells.
+/// The look of the bar the dump shows: the gap columns between and around the boxes carry GROUND
+/// over the tray rows and some box is filled as the tray fills its cells.
 pub fn detect(r: &Rows) -> Look {
     let gaps = (0..4).flat_map(|k| [box_cols(k).0 - 1, box_cols(k).1 + 1]);
     let all = |y: i32, c: Code| gaps.clone().all(|x| at(r, x, y) == Some(c.value()));
@@ -185,7 +187,8 @@ impl FaceGlyphs {
 struct Search<'a> {
     fg: &'a FaceGlyphs,
     ink: &'a HashSet<Px>,
-    /// Pixels of the other text colour of the cell: drawn after this line, so a glyph pixel of this line may sit under them.
+    /// Pixels of the other text colour of the cell: drawn after this line, so a glyph pixel of this
+    /// line may sit under them.
     hidden: &'a HashSet<Px>,
     base: i32,
     x0: i32,
@@ -205,7 +208,8 @@ impl Search<'_> {
             return;
         }
         if self.uncovered == 0 {
-            // the string is complete: the pen start must be the product's centring of its width (face::text_c)
+            // the string is complete: the pen start must be the product's centring of its width
+            // (face::text_c)
             let w = pen - self.start;
             if !self.text.is_empty() && self.start == self.x0 + (self.x1 - self.x0 + 1 - w) / 2 {
                 self.found.insert(self.text.clone());
@@ -272,8 +276,8 @@ impl Search<'_> {
     }
 }
 
-/// The one string whose glyphs, centred in x0..=x1 on `base`, draw exactly `ink`; None = no string, several strings, or too
-/// much search (the line is rejected). Empty ink = Some("").
+/// The one string whose glyphs, centred in x0..=x1 on `base`, draw exactly `ink`; None = no string,
+/// several strings, or too much search (the line is rejected). Empty ink = Some("").
 fn explain(
     fg: &FaceGlyphs,
     ink: &HashSet<Px>,
@@ -307,8 +311,9 @@ fn explain(
         }
         found.extend(s.found);
     }
-    // The S face draws `I` and `l` with the same pixels, so a string that starts with either reads twice; the product's
-    // menu strings (Invert, Input, Interval, Image bmp, IMAGE3) start with the capital, so that reading is the answer.
+    // The S face draws `I` and `l` with the same pixels, so a string that starts with either reads
+    // twice; the product's menu strings (Invert, Input, Interval, Image bmp, IMAGE3) start with the
+    // capital, so that reading is the answer.
     if found.len() == 2 {
         let mut two: Vec<String> = found.iter().cloned().collect();
         two.sort(); // 'I' sorts before 'l'
@@ -376,7 +381,8 @@ fn fresh_slot(r: &Rows, k: i32, fg: &FaceGlyphs) -> Slot {
             .count();
         return slot;
     }
-    // ink classes of the cell: unselected GREY2 = title, WHITE = value; selected BLACK = title and / or value
+    // ink classes of the cell: unselected GREY2 = title, WHITE = value; selected BLACK = title and
+    // / or value
     let (title_ink, value_ink) =
         if selected { (Code::BLACK, Code::BLACK) } else { (carbon::GREY2, Code::WHITE) };
     let mut class = ink_classes(r, (x0, x1), (y0, y1), fill);
@@ -395,8 +401,8 @@ fn fresh_slot(r: &Rows, k: i32, fg: &FaceGlyphs) -> Slot {
         };
     if selected {
         let ink = class.remove(&title_ink.value()).unwrap_or_default();
-        // one line at the title baseline, at the title-only baseline or at the value baseline, else the
-        // two lines split at the row between them
+        // one line at the title baseline, at the title-only baseline or at the value baseline, else
+        // the two lines split at the row between them
         let baselines = [(tb, true), (tray::TITLE_ONLY_BASE, true), (vb, false)];
         let hit = baselines.iter().find_map(|&(base, into_title)| {
             explain(fg, &ink, &none, base, x0, x1).map(|t| (t, into_title))
@@ -410,14 +416,17 @@ fn fresh_slot(r: &Rows, k: i32, fg: &FaceGlyphs) -> Slot {
                 slot.values.push(t);
             }
         } else {
-            // the empty row between the two lines (tray.rs: title descenders end at TOP+11, value caps start at TOP+13); the mean of the two baselines (TOP+15) cut the value's cap rows
+            // the empty row between the two lines (tray.rs: title descenders end at TOP+11, value
+            // caps start at TOP+13); the mean of the two baselines (TOP+15) cut the value's cap
+            // rows
             let mid = GAP_ROW;
             let (up, down): (HashSet<Px>, HashSet<Px>) = ink.iter().partition(|p| p.1 <= mid);
             read_line(&up, &none, tb, true, &mut slot);
             read_line(&down, &none, vb, false, &mut slot);
         }
     } else {
-        // the value is drawn after the title: its ink may hide a title pixel (a descender under the value's top row)
+        // the value is drawn after the title: its ink may hide a title pixel (a descender under the
+        // value's top row)
         let value_px = class.remove(&Code::WHITE.value()).unwrap_or_default();
         let mut title = class.remove(&carbon::GREY2.value()).unwrap_or_default();
         if chevron.iter().all(|p| title.contains(p)) {
@@ -434,8 +443,8 @@ fn fresh_slot(r: &Rows, k: i32, fg: &FaceGlyphs) -> Slot {
             && !value_px.is_empty()
             && explain(fg, &value_px, &none, tray::TITLE_ONLY_BASE, x0, x1).is_some()
         {
-            // a title-only cell: WHITE ink alone at the centred baseline (the GREY2 / TITLE_BASE path above stays for the
-            // recorded dumps and the two-line cells)
+            // a title-only cell: WHITE ink alone at the centred baseline (the GREY2 / TITLE_BASE
+            // path above stays for the recorded dumps and the two-line cells)
             read_line(&value_px, &none, tray::TITLE_ONLY_BASE, true, &mut slot);
         } else {
             read_line(&title, &value_px, tb, true, &mut slot);
@@ -490,13 +499,14 @@ mod tests {
     use super::*;
     use ui::menu::{Key, Setting, UserSettings};
 
-    /// The rows of the product's menu after `keys`, drawn over the product scope screen through `ui::screen::draw`
-    /// (as `--bar-dumps`).
+    /// The rows of the product's menu after `keys`, drawn over the product scope screen through
+    /// `ui::screen::draw` (as `--bar-dumps`).
     fn menu_rows(keys: &[Key]) -> Rows {
         menu_rows_set(keys, |_| ())
     }
 
-    /// `menu_rows` with settings put in first (`set`), as the menu finds them when the keys open it.
+    /// `menu_rows` with settings put in first (`set`), as the menu finds them when the keys open
+    /// it.
     fn menu_rows_set(keys: &[Key], set: impl FnOnce(&mut UserSettings)) -> Rows {
         let (m, u, _) = crate::uic_dumps::menu_after(keys, set);
         let fx = ui::fixture::Fixture::default();
@@ -509,7 +519,8 @@ mod tests {
         Look::Fresh
     }
 
-    /// (title, value) of slot k, "" when the line is absent; the chevron / page value of the looks are not compared here.
+    /// (title, value) of slot k, "" when the line is absent; the chevron / page value of the looks
+    /// are not compared here.
     fn tv(b: &Bar, k: usize) -> (String, String) {
         (
             b.slots[k].titles.first().cloned().unwrap_or_default(),
@@ -517,7 +528,8 @@ mod tests {
         )
     }
 
-    /// The product's own Trigger page 1 and the Save > File page read back as drawn, in the look this binary is built for.
+    /// The product's own Trigger page 1 and the Save > File page read back as drawn, in the look
+    /// this binary is built for.
     #[test]
     fn product_menus_read_back() {
         let b = read(&menu_rows(&[Key::Trigger]));
@@ -548,8 +560,9 @@ mod tests {
         assert!(b.slots.iter().all(|s| s.unexplained == 0), "{b:?}");
     }
 
-    /// A selected tray cell with title and value (the DMM page's soft key F1: WHITE fill, one BLACK ink class for both lines) reads back as two
-    /// lines: the lines split at the empty row TOP+12 (the mean of the two baselines cut the value's cap rows, Volt / DC read as unexplained).
+    /// A selected tray cell with title and value (the DMM page's soft key F1: WHITE fill, one BLACK
+    /// ink class for both lines) reads back as two lines: the lines split at the empty row TOP+12
+    /// (the mean of the two baselines cut the value's cap rows, Volt / DC read as unexplained).
     #[test]
     fn selected_two_line_cell_reads_back() {
         let img = crate::render(|b| {
@@ -593,8 +606,8 @@ mod tests {
         assert_eq!(b.slots[0].unexplained, 0, "{b:?}");
     }
 
-    /// The strings that start with `I` read back as `I...` although `l...` draws the same pixels; a string with a
-    /// real ambiguity elsewhere is still rejected.
+    /// The strings that start with `I` read back as `I...` although `l...` draws the same pixels; a
+    /// string with a real ambiguity elsewhere is still rejected.
     #[test]
     fn leading_capital_i_wins_over_the_l_lookalike() {
         let fg = FaceGlyphs::of(FACE_S);
@@ -626,7 +639,8 @@ mod tests {
         assert_eq!((i, ai), (l, al + 1));
     }
 
-    /// No glyph explains ink the font does not draw: the line is rejected (left out, counted), never guessed.
+    /// No glyph explains ink the font does not draw: the line is rejected (left out, counted),
+    /// never guessed.
     #[test]
     fn unexplained_ink_rejects_the_line() {
         let mut r = menu_rows(&[Key::Trigger]);
@@ -670,7 +684,8 @@ mod tests {
         assert!(w.len() == 1 && w[0].contains("no valid FRAME? end line"), "{w:?}");
     }
 
-    /// The dump text parses back to the rows (the F lines of a FRAME? dump), a missing bar row is an error.
+    /// The dump text parses back to the rows (the F lines of a FRAME? dump), a missing bar row is
+    /// an error.
     #[test]
     fn parse_needs_the_bar_rows() {
         let r = menu_rows(&[Key::Trigger]);

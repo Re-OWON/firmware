@@ -18,34 +18,37 @@ pub static USBD: usbd::Peripheral<UsbHw> =
 /// The register access of the USBD block (`USBD`, state.rs `UsbBusT`).
 #[cfg(not(test))]
 pub(crate) type UsbHw = usbd::ChipHardware;
-// static: static-lifetime: names the thread's register model (`host::ThreadUsbd`); no state of its own
+// static: static-lifetime: names the thread's register model (`host::ThreadUsbd`); no state of its
+// own
 #[cfg(test)]
 pub static USBD: host::ThreadUsbd = host::ThreadUsbd;
 #[cfg(test)]
 pub(crate) type UsbHw = crate::usbd_model::UsbdModel;
 
-/// The USBD clock set-up of the drivers, inside a critical section: no interrupt handler interleaves with its
-/// read-modify-writes of the RCU.
+/// The USBD clock set-up of the drivers, inside a critical section: no interrupt handler
+/// interleaves with its read-modify-writes of the RCU.
 fn enable_clock() {
     cortex_m::interrupt::free(|_| clock::enable_usb_clock());
 }
 
-/// USBD low-priority interrupt (transfer complete, bus reset, suspend, wakeup): captures the events into the usbd
-/// latches (registers + atomics only; no usb-device or class object here). `UsbDevice::poll` in the main loop reads
-/// the latches (a status ZLP is acknowledged here within the interrupt latency, so a SETUP that
-/// follows within a long main pass is not stored unflagged; seen in an ep0 probe on the unit).
+/// USBD low-priority interrupt (transfer complete, bus reset, suspend, wakeup): captures the events
+/// into the usbd latches (registers + atomics only; no usb-device or class object here).
+/// `UsbDevice::poll` in the main loop reads the latches (a status ZLP is acknowledged here within
+/// the interrupt latency, so a SETUP that follows within a long main pass is not stored unflagged;
+/// seen in an ep0 probe on the unit).
 #[cfg(not(test))] // target only
 #[interrupt]
 fn USBD_LP_CAN0_RX0() {
     USBD.on_interrupt();
 }
 
-/// Unmask the USBD interrupt and enable interrupts (PRIMASK, set by handover `__pre_init`, is cleared here: this is the
-/// app's first interrupt source). Call after the `UsbDevice` build (bus enabled, CTL interrupt enables set) and before
-/// the pull-up attach. Every other NVIC line stays disabled (handover::quiesce_bootloader_state).
+/// Unmask the USBD interrupt and enable interrupts (PRIMASK, set by handover `__pre_init`, is
+/// cleared here: this is the app's first interrupt source). Call after the `UsbDevice` build (bus
+/// enabled, CTL interrupt enables set) and before the pull-up attach. Every other NVIC line stays
+/// disabled (handover::quiesce_bootloader_state).
 pub fn enable_interrupt() {
-    // SAFETY: the handler only touches the USBD registers and the usbd atomics; no main-loop critical section relies
-    // on PRIMASK staying set (all use interrupt::free / critical_section).
+    // SAFETY: the handler only touches the USBD registers and the usbd atomics; no main-loop
+    // critical section relies on PRIMASK staying set (all use interrupt::free / critical_section).
     unsafe {
         cortex_m::peripheral::NVIC::unmask(pac::Interrupt::USBD_LP_CAN0_RX0);
         cortex_m::interrupt::enable();
@@ -72,7 +75,8 @@ pub fn pull_up_disconnect(gpiob: &PortB) {
     gpiob.set_pins(PULL_UP_PIN_MASK);
 }
 
-/// Hold the pull-up released 100 ms (kicking the watchdog before and after) so the host sees a disconnect.
+/// Hold the pull-up released 100 ms (kicking the watchdog before and after) so the host sees a
+/// disconnect.
 pub fn hold_detached(kick: &mut dyn FnMut()) {
     kick();
     cortex_m::asm::delay(100 * clock::CYCLES_PER_MS);

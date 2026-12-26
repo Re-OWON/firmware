@@ -1,6 +1,7 @@
-//! CRC-32 as in zlib (reflected polynomial 0xEDB88320) on the GD32 CRC unit, which only knows the unreflected form
-//! (polynomial 0x04C11DB7, start value all ones, 32 bits per write): every word goes in bit-reversed and the state
-//! comes out bit-reversed. Bytes after the last whole word are added in software.
+//! CRC-32 as in zlib (reflected polynomial 0xEDB88320) on the GD32 CRC unit, which only knows the
+//! unreflected form (polynomial 0x04C11DB7, start value all ones, 32 bits per write): every word
+//! goes in bit-reversed and the state comes out bit-reversed. Bytes after the last whole word are
+//! added in software.
 
 use crate::Chip;
 

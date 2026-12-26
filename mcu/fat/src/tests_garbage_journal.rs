@@ -1,9 +1,10 @@
-//! Journal replay (`recover`) on journals left by cut writes and then mutated with the record checksum made right
-//! again: the target, the slot, the done word, the slot image, the head of the target, the FAT the record's checksum
-//! covers, the records before it, and random log sectors. The drive keeps its log and slots across rounds (the
-//! metadata sectors are restored after each round). Per replay: no panic, a bounded number of reads and writes, every
-//! write inside the journal's own area or on the FAT / a directory sector of the volume (never the partition table, the
-//! boot sector or file data), every program inside one 256-byte page.
+//! Journal replay (`recover`) on journals left by cut writes and then mutated with the record
+//! checksum made right again: the target, the slot, the done word, the slot image, the head of the
+//! target, the FAT the record's checksum covers, the records before it, and random log sectors. The
+//! drive keeps its log and slots across rounds (the metadata sectors are restored after each
+//! round). Per replay: no panic, a bounded number of reads and writes, every write inside the
+//! journal's own area or on the FAT / a directory sector of the volume (never the partition table,
+//! the boot sector or file data), every program inside one 256-byte page.
 use super::*;
 use crate::crc::crc32;
 use std::collections::BTreeSet;
@@ -22,18 +23,20 @@ const ROOT_SECTORS: u32 = 4;
 const SYSTEM_DIR: u32 = 0x45000;
 const TABLE_DATA: u32 = 0x46000;
 const NOT_DONE: u32 = u32::MAX;
-/// Reads of one replay: the log scan (64 reads of 64 B), the FAT checksum (128 reads of 32 B), the record, the slot, the
-/// head, the mount, the directories of the root and SYSTEM/TABLE.BIN.
+/// Reads of one replay: the log scan (64 reads of 64 B), the FAT checksum (128 reads of 32 B), the
+/// record, the slot, the head, the mount, the directories of the root and SYSTEM/TABLE.BIN.
 const READ_BOUND: u32 = 400;
-/// The same on a drive whose root is full or whose chains are rings: the root twice (512 entries), and for each walk of
-/// a chain at most one read per cluster.
+/// The same on a drive whose root is full or whose chains are rings: the root twice (512 entries),
+/// and for each walk of a chain at most one read per cluster.
 pub(crate) const READ_BOUND_HOSTILE: u32 = READ_BOUND + 2 * 512 + 2 * 1979;
-/// Sector writes of one replay: the FAT copies (1) + the target + the log erase; programs: strike, last byte, done.
+/// Sector writes of one replay: the FAT copies (1) + the target + the log erase; programs: strike,
+/// last byte, done.
 const SECTOR_WRITE_BOUND: u32 = 3;
 const PROGRAM_BOUND: u32 = 4;
 
-/// NOR flash as the journal drives it: 4 KB erase, programs that only clear bits inside a 256-byte page; a power cut at
-/// operation `cut` leaves `torn` bytes of it done, and every later access fails until `power_on`.
+/// NOR flash as the journal drives it: 4 KB erase, programs that only clear bits inside a 256-byte
+/// page; a power cut at operation `cut` leaves `torn` bytes of it done, and every later access
+/// fails until `power_on`.
 pub(crate) struct Flash {
     pub d: Vec<u8>,
     pub read_bound: u32,
@@ -128,8 +131,8 @@ impl Disk for Flash {
     }
 }
 
-/// The record checksum as the journal's header describes it: CRC-32 over the FAT's checksum (0 for the FAT itself),
-/// target, slot and image.
+/// The record checksum as the journal's header describes it: CRC-32 over the FAT's checksum (0 for
+/// the FAT itself), target, slot and image.
 fn record_crc(fat: u32, target: u32, slot: u32, image: &[u8]) -> u32 {
     crc32(crc32(crc32(fat, &target.to_le_bytes()), &slot.to_le_bytes()), image)
 }
@@ -163,7 +166,8 @@ fn allowed(addr: u32) -> bool {
         || (SYSTEM_DIR..SYSTEM_DIR + SECTOR as u32).contains(&addr)
 }
 
-/// A valid new content of a metadata sector: the current one with a new entry or two new FAT entries.
+/// A valid new content of a metadata sector: the current one with a new entry or two new FAT
+/// entries.
 fn new_image(rng: &mut garbage::Lcg, d: &[u8], target: u32) -> Sector {
     let mut image: Sector = d[target as usize..target as usize + SECTOR].try_into().unwrap();
     if target == FAT {
@@ -403,7 +407,8 @@ fn journal_replay_mutated_and_random() {
     assert!(tally.refused_crc > 20, "open records refused: {tally:?}");
 }
 
-/// The log with one open record, its checksum right for the drive as it is: `image` for `target`, in slot 0.
+/// The log with one open record, its checksum right for the drive as it is: `image` for `target`,
+/// in slot 0.
 pub(crate) fn put_open_record(d: &mut [u8], target: u32, image: &Sector) {
     d[LOG as usize..LOG as usize + SECTOR].fill(0xFF);
     d[SLOTS as usize..SLOTS as usize + SECTOR].copy_from_slice(image);
@@ -413,7 +418,8 @@ pub(crate) fn put_open_record(d: &mut [u8], target: u32, image: &Sector) {
     }
 }
 
-/// `recover` twice. The second one must find no open record: a boot judges a record once, whatever the verdict.
+/// `recover` twice. The second one must find no open record: a boot judges a record once, whatever
+/// the verdict.
 fn replay_once(d: Vec<u8>) -> Flash {
     let mut flash = Flash::new(d);
     flash.read_bound = READ_BOUND_HOSTILE;
@@ -443,8 +449,8 @@ fn put_dir_entry(d: &mut [u8], at: u32, name: &[u8; 11], first: u16) {
     );
 }
 
-/// The made-up drive with a file of two clusters in the root (4, 5), a deleted directory (6, reused by nobody) and a
-/// second cluster of `SYSTEM` (7), whose first cluster is full.
+/// The made-up drive with a file of two clusters in the root (4, 5), a deleted directory (6, reused
+/// by nobody) and a second cluster of `SYSTEM` (7), whose first cluster is full.
 fn drive_with_files() -> Vec<u8> {
     let mut d = crate::test_drive::drive();
     let file = Entry {
@@ -468,7 +474,8 @@ fn drive_with_files() -> Vec<u8> {
     d
 }
 
-/// A PC writes a record with a right checksum for a cluster that holds no directory. The cluster stays, the record is done.
+/// A PC writes a record with a right checksum for a cluster that holds no directory. The cluster
+/// stays, the record is done.
 #[test]
 fn a_crafted_record_never_overwrites_file_data() {
     let mut linked = drive_with_files();
@@ -521,8 +528,8 @@ fn a_crafted_record_never_overwrites_file_data() {
     assert!(written.is_empty(), "overwritten: {written:?}");
 }
 
-/// What the firmware writes through the journal is still repeated: the FAT, every root sector, both clusters of a
-/// directory; struck out, erased, or programmed without the last byte.
+/// What the firmware writes through the journal is still repeated: the FAT, every root sector, both
+/// clusters of a directory; struck out, erased, or programmed without the last byte.
 #[test]
 fn records_of_the_fat_and_directories_are_repeated() {
     let drive = drive_with_files();
@@ -561,7 +568,8 @@ fn records_of_the_fat_and_directories_are_repeated() {
     }
 }
 
-/// A PC marked the volume dirty in entry 1 of the FAT it wrote after the record was made: that FAT is whole and stays.
+/// A PC marked the volume dirty in entry 1 of the FAT it wrote after the record was made: that FAT
+/// is whole and stays.
 #[test]
 fn a_fat_with_a_dirty_mark_is_not_overwritten() {
     for mark in [0x80, 0x40, 0xC0] {
@@ -577,8 +585,9 @@ fn a_fat_with_a_dirty_mark_is_not_overwritten() {
     }
 }
 
-/// Two FAT copies: only the first says which clusters a directory has. The second, half written or with another chain,
-/// neither stops a repeat nor makes a cluster a target; and a directory record for another first FAT is not repeated.
+/// Two FAT copies: only the first says which clusters a directory has. The second, half written or
+/// with another chain, neither stops a repeat nor makes a cluster a target; and a directory record
+/// for another first FAT is not repeated.
 #[test]
 fn the_first_fat_decides_about_a_directory_cluster() {
     let mut drive = drive_with_files();

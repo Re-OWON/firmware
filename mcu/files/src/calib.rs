@@ -1,12 +1,14 @@
-//! The saved copy of the factory calibration (SYSTEM/CALIB.BIN, settings::calib): written at boot when it is absent or
-//! damaged, and the answer of the console query `CALIB?`. A failure shows nothing on the screen.
-//! With it the state of the other file that holds the calibration, the original firmware's SYSTEM/TABLE.BIN (settings::table).
+//! The saved copy of the factory calibration (SYSTEM/CALIB.BIN, settings::calib): written at boot
+//! when it is absent or damaged, and the answer of the console query `CALIB?`. A failure shows
+//! nothing on the screen. With it the state of the other file that holds the calibration, the
+//! original firmware's SYSTEM/TABLE.BIN (settings::table).
 use crate::Lend;
 use scope_core::ref_shown::Missing;
 use settings::calib::{LEN, State, keep, sound};
 use settings::{Error, table};
 
-/// Why the boot could not open or write the copy (None: it could, or the calibration itself is damaged).
+/// Why the boot could not open or write the copy (None: it could, or the calibration itself is
+/// damaged).
 pub struct CalibIo {
     refused: Option<Missing>,
     /// SYSTEM/TABLE.BIN at the boot, or after its restore.
@@ -25,7 +27,8 @@ impl CalibIo {
         CalibIo { refused: None, table: table::State::NoVolume }
     }
 
-    /// Boot only, before USB connects. `buf` = the MSC block, not yet lent; `flash` = the calibration area.
+    /// Boot only, before USB connects. `buf` = the MSC block, not yet lent; `flash` = the
+    /// calibration area.
     #[inline(never)]
     pub fn open(&mut self, drive: &mut impl Lend, buf: &mut fat::Sector, flash: &[u8; LEN]) {
         self.refused = if drive.present() {

@@ -21,9 +21,9 @@ pub struct RefStore {
 }
 
 impl RefStore {
-    /// Mount the drive and open SYSTEM/NREF.BIN; with `create` (boot, before USB starts only) make SYSTEM and the file
-    /// when absent (every sector zeroed = every slot empty). A file of another size or a directory = BadFile (never
-    /// written).
+    /// Mount the drive and open SYSTEM/NREF.BIN; with `create` (boot, before USB starts only) make
+    /// SYSTEM and the file when absent (every sector zeroed = every slot empty). A file of another
+    /// size or a directory = BadFile (never written).
     pub fn open<D: Disk>(
         disk: &mut D,
         buf: &mut Sector,
@@ -85,8 +85,9 @@ impl RefStore {
         Ok(self.vol.write_block(disk, DIR, &self.entry, slot as u32, record)?)
     }
 
-    /// Read slot `slot` into `buf` and classify it: Ok(info) = a valid record (its words in `buf`, refwave::words),
-    /// Err(why) = no record (`Stale`). The file is re-checked first (a host change -> find it again once).
+    /// Read slot `slot` into `buf` and classify it: Ok(info) = a valid record (its words in `buf`,
+    /// refwave::words), Err(why) = no record (`Stale`). The file is re-checked first (a host change
+    /// -> find it again once).
     pub fn load_slot<D: Disk>(
         &mut self,
         disk: &mut D,

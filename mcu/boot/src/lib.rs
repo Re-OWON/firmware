@@ -1,6 +1,6 @@
-//! Logic of the own bootloader: decide whether the app is valid, check the update package, write it. Pure over two
-//! traits, `Chip` (internal flash, CRC unit, watchdog) and `Source` (read-only view of the user drive), so every rule
-//! is host-tested; src/main.rs holds the hardware side.
+//! Logic of the own bootloader: decide whether the app is valid, check the update package, write
+//! it. Pure over two traits, `Chip` (internal flash, CRC unit, watchdog) and `Source` (read-only
+//! view of the user drive), so every rule is host-tested; src/main.rs holds the hardware side.
 #![cfg_attr(not(test), no_std)]
 
 pub mod crc;
@@ -27,8 +27,8 @@ mod tests_rescue_usb;
 #[cfg(test)]
 mod tests_restore;
 
-/// Internal flash and helpers of the chip. `erase` / `program` get only addresses `layout::writable` allows (the
-/// implementation checks it again).
+/// Internal flash and helpers of the chip. `erase` / `program` get only addresses
+/// `layout::writable` allows (the implementation checks it again).
 pub trait Chip {
     /// The flash word at `address`, which is one `layout::readable` allows.
     fn word(&self, address: u32) -> u32;
@@ -38,7 +38,8 @@ pub trait Chip {
     fn crc_reset(&mut self);
     fn crc_word(&mut self, word: u32);
     fn crc_state(&self) -> u32;
-    /// `words` flash words from `address`, each bit-reversed, into the CRC unit (the per-boot hot loop).
+    /// `words` flash words from `address`, each bit-reversed, into the CRC unit (the per-boot hot
+    /// loop).
     fn crc_flash(&mut self, address: u32, words: u32);
     fn kick(&mut self);
 }

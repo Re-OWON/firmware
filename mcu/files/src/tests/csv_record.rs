@@ -1,5 +1,5 @@
-//! Host tests of the whole-record CSV save (K32 / K64 held records): the FIFO reads of one save, the file, the drive
-//! after it and the percent shown.
+//! Host tests of the whole-record CSV save (K32 / K64 held records): the FIFO reads of one save,
+//! the file, the drive after it and the percent shown.
 use super::*;
 use crate::csv_text::Csv;
 use fpga_model::{Fmt, Record};
@@ -16,7 +16,8 @@ struct Held {
     setup: Setup,
     bus: Bus,
     ch: usize,
-    /// The row codes of the file: the written samples of the source channel (PEAK: minimum, maximum of each pair).
+    /// The row codes of the file: the written samples of the source channel (PEAK: minimum, maximum
+    /// of each pair).
     rows: Vec<i8>,
     /// FIFO words that hold the rows.
     words: u32,
@@ -27,7 +28,8 @@ fn ramp(n: usize, seed: usize) -> Vec<i8> {
     (0..n).map(|i| (i * 7 + seed) as u8 as i8).collect()
 }
 
-/// Which held record `held` makes: `depth` at timebase `tb` with the channels `on`, read from channel `ch`.
+/// Which held record `held` makes: `depth` at timebase `tb` with the channels `on`, read from
+/// channel `ch`.
 struct HeldSpec {
     what: &'static str,
     depth: Depth,
@@ -108,7 +110,8 @@ fn held(spec: HeldSpec, code: impl Fn(usize) -> i8) -> Held {
 /// The number of records `record` makes.
 const RECORDS: usize = 6;
 
-/// The records a whole-record save reads: 32K and 64K, one and two channels, PEAK, and one cut by a stop.
+/// The records a whole-record save reads: 32K and 64K, one and two channels, PEAK, and one cut by a
+/// stop.
 fn record(i: usize) -> Held {
     let ramp = |i: usize| (i * 7 + 3) as u8 as i8;
     match i {
@@ -262,8 +265,9 @@ fn saved(r: &mut Held) -> std::string::String {
     std::string::String::from_utf8(file(&mut d, "WAVE1.CSV").unwrap()).unwrap()
 }
 
-/// The whole text of a Peak CSV of CH1 at the default 1 V/div with a 10X probe (0.4 V per code): `interval` = its
-/// 'Time interval', then the minimum and the maximum of every pair as two rows. Own text, not crate::csv_text.
+/// The whole text of a Peak CSV of CH1 at the default 1 V/div with a 10X probe (0.4 V per code):
+/// `interval` = its 'Time interval', then the minimum and the maximum of every pair as two rows.
+/// Own text, not crate::csv_text.
 fn peak_text(interval: &str, pairs: impl Iterator<Item = (i8, i8)>) -> std::string::String {
     let mut want = std::format!(
         "Channel\t\t\t  :,CH1\r\nFrequency\t\t\t  :,?\r\nPeriod \t\t\t  :,?\r\nPK-PK\t\t\t\t  :,?\r\nAverage\t\t\t  :,?\r\n\
@@ -278,15 +282,16 @@ fn peak_text(interval: &str, pairs: impl Iterator<Item = (i8, i8)>) -> std::stri
     want
 }
 
-/// The samples of a PEAK record: pair k = (minimum, maximum), a one-pair glitch of code 100 every 500 pairs.
+/// The samples of a PEAK record: pair k = (minimum, maximum), a one-pair glitch of code 100 every
+/// 500 pairs.
 fn peak_code(i: usize) -> i8 {
     let k = i / 2;
     let max = if k % 500 == 7 { 100 } else { (k % 37) as i8 };
     if i % 2 == 0 { -((k % 23) as i8) - 1 } else { max }
 }
 
-/// Peak detect, display window: the record's groups of `ratio` samples come as (maximum, minimum); the file holds the
-/// minimum, then the maximum of each, at half the group's time.
+/// Peak detect, display window: the record's groups of `ratio` samples come as (maximum, minimum);
+/// the file holds the minimum, then the maximum of each, at half the group's time.
 #[test]
 fn a_peak_window_save_holds_min_and_max_of_every_pair() {
     let mut r = held(
@@ -313,8 +318,8 @@ fn a_peak_window_save_holds_min_and_max_of_every_pair() {
     );
 }
 
-/// Peak detect, whole record: every sample of the record is a row (minimum first, as the record holds them) at the
-/// record's sample interval.
+/// Peak detect, whole record: every sample of the record is a row (minimum first, as the record
+/// holds them) at the record's sample interval.
 #[test]
 fn a_peak_whole_record_save_holds_min_and_max_of_every_pair() {
     let mut r = held(
@@ -393,8 +398,8 @@ fn free_clusters(d: &mut Ram) -> u32 {
     (2..v.clusters + 2).filter(|&c| fat_next(d, c as u16) == 0).count() as u32
 }
 
-/// The file size the save of record `i` opens its file with (the bound of its length): read after the open lend, the
-/// save then runs into refused lends and ends.
+/// The file size the save of record `i` opens its file with (the bound of its length): read after
+/// the open lend, the save then runs into refused lends and ends.
 fn bound_of(i: usize) -> u32 {
     let (mut r, mut d) = (record(i), ram());
     d.grants = Some(1);
@@ -419,7 +424,8 @@ struct Saved {
     header: Csv<'static>,
 }
 
-/// One save of `r` onto `d`: pass `n` is polled with the ms and record view `script` gives it, until the save answers.
+/// One save of `r` onto `d`: pass `n` is polled with the ms and record view `script` gives it,
+/// until the save answers.
 fn run_save(
     r: &mut Held,
     d: &mut Ram,
@@ -489,8 +495,8 @@ fn course(i: usize, older: Older) -> Course {
     course
 }
 
-/// The passes an early end is tried at: the first ones, the open and the two passes after it (Free or Write), a third,
-/// half, the last three.
+/// The passes an early end is tried at: the first ones, the open and the two passes after it (Free
+/// or Write), a third, half, the last three.
 fn grid(c: &Course) -> Vec<usize> {
     let n = c.passes;
     let f = c.first_lend;
@@ -529,7 +535,8 @@ fn assert_saved(
     fsck_clean(&what, d);
 }
 
-/// The save ended early: no WAVE1.CSV (the older one replaced is gone too), its clusters free, the take released once.
+/// The save ended early: no WAVE1.CSV (the older one replaced is gone too), its clusters free, the
+/// take released once.
 fn assert_removed(
     r: &Held,
     d: &mut Ram,
@@ -554,8 +561,9 @@ fn assert_untouched(r: &Held, d: &Ram, o: &Outcome, note: FileResult, before: &[
     assert_eq!(r.bus.writes_to(CMD_RELEASE), 1, "{what}: one release");
 }
 
-/// After a save the entry size is the text length, the chain ceil(size / 4096) clusters and the drive clean, with no
-/// older file, a longer one, a shorter one and one of the bound's cluster count.
+/// After a save the entry size is the text length, the chain ceil(size / 4096) clusters and the
+/// drive clean, with no older file, a longer one, a shorter one and one of the bound's cluster
+/// count.
 #[test]
 fn a_whole_record_save_leaves_the_file_of_its_text_length_and_a_clean_drive() {
     for i in 0..RECORDS {
@@ -572,8 +580,8 @@ fn a_whole_record_save_leaves_the_file_of_its_text_length_and_a_clean_drive() {
     }
 }
 
-/// The record changes (or the save runs past its deadline) from pass `m` on: the save ends at once, except in Close,
-/// where its take is released and the finished file stays.
+/// The record changes (or the save runs past its deadline) from pass `m` on: the save ends at once,
+/// except in Close, where its take is released and the finished file stays.
 fn early_end(late: impl Fn() -> RecordView, past: u32, note: FileResult) {
     for i in 0..RECORDS {
         for older in OLDER {
@@ -639,8 +647,8 @@ fn a_run_press_in_close_leaves_the_finished_file() {
     }
 }
 
-/// MSC transfers refuse every lend from the `n`-th on, for `LEND_DEADLINE_MS`: the save ends Busy and its partly
-/// written file is removed once the drive lends again.
+/// MSC transfers refuse every lend from the `n`-th on, for `LEND_DEADLINE_MS`: the save ends Busy
+/// and its partly written file is removed once the drive lends again.
 #[test]
 fn a_lend_refused_for_its_deadline_ends_busy_with_no_file_in_every_step() {
     for i in 0..RECORDS {
@@ -679,7 +687,8 @@ fn a_lend_refused_for_its_deadline_ends_busy_with_no_file_in_every_step() {
     }
 }
 
-/// A sector write fails inside the cut (its directory write, its FAT write): the save ends Error with no file.
+/// A sector write fails inside the cut (its directory write, its FAT write): the save ends Error
+/// with no file.
 #[test]
 fn a_write_error_in_the_cut_ends_the_save_with_no_file() {
     for i in 0..RECORDS {
@@ -703,7 +712,8 @@ fn a_write_error_in_the_cut_ends_the_save_with_no_file() {
     }
 }
 
-/// Fewer free clusters than the bound (and more than the file needs): the save ends Full and the image is unchanged.
+/// Fewer free clusters than the bound (and more than the file needs): the save ends Full and the
+/// image is unchanged.
 #[test]
 fn a_drive_too_full_for_the_bound_ends_full_with_the_image_unchanged() {
     for i in 0..RECORDS {

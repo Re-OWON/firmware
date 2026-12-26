@@ -1,5 +1,5 @@
-//! Host tests of the screenshot save (files::shot) and the reference slot save / load (files::refs) on the RAM drive
-//! of tests/mod.rs (refused lends, no drive) and fpga-model register files.
+//! Host tests of the screenshot save (files::shot) and the reference slot save / load (files::refs)
+//! on the RAM drive of tests/mod.rs (refused lends, no drive) and fpga-model register files.
 use super::{NoWait, Ram, file, ram, readout, without};
 use crate::refs::{RefIo, TakeRunView};
 use crate::shot::ShotIo;
@@ -54,7 +54,8 @@ impl fpga_model::Behaviour for Glass {
 
 pub(super) type GlassBus = fpga_model::RegFile<Glass>;
 
-/// The BMP fpgamap::glass::shot builds from the same read-back (Shot::fill per cluster, cut to FILE_BYTES).
+/// The BMP fpgamap::glass::shot builds from the same read-back (Shot::fill per cluster, cut to
+/// FILE_BYTES).
 fn bmp() -> Vec<u8> {
     let mut b = GlassBus::with(Glass::default());
     let mut shot = Shot::new();
@@ -260,7 +261,8 @@ fn ref_save_no_drive_busy_no_wave() {
         io.poll_save(&run, Some(&setup), &u, 0, &mut d, &mut f).map(|e| e.note),
         Some(RefSaved::Missing(Missing::NoDrive))
     );
-    // a host transfer holds the block: next pass until SAVE_WAIT_MS (1000 ms), then "USB busy", nothing written
+    // a host transfer holds the block: next pass until SAVE_WAIT_MS (1000 ms), then "USB busy",
+    // nothing written
     d.present = true;
     let mut io = ref_io(&mut d);
     let image = d.d.clone();
@@ -292,8 +294,8 @@ fn ref_save_no_drive_busy_no_wave() {
     assert_eq!(slot_words(&mut d, 0), None);
 }
 
-/// Source and Probe as they were when Save was pressed: a change while the save waits does not reach
-/// the record.
+/// Source and Probe as they were when Save was pressed: a change while the save waits does not
+/// reach the record.
 #[test]
 fn ref_save_keeps_the_source_and_probe_of_the_press() {
     let (mut d, mut f) = (ram(), ref_fpga());
@@ -364,8 +366,9 @@ fn ref_save_without_the_read_out_claim_is_refused() {
     assert!(io.save_waiting());
 }
 
-/// C27-5: a refused lend at ms = u32::MAX, u32::MAX - 1 and 0 (the stored ms + 1 is 0 / MAX / 1) ends after
-/// LEND_DEADLINE_MS, not at once; the struct stays 4 bytes. (u32::MAX is kept as ms 0: the deadline is 1 ms late.)
+/// C27-5: a refused lend at ms = u32::MAX, u32::MAX - 1 and 0 (the stored ms + 1 is 0 / MAX / 1)
+/// ends after LEND_DEADLINE_MS, not at once; the struct stays 4 bytes. (u32::MAX is kept as ms 0:
+/// the deadline is 1 ms late.)
 #[test]
 fn the_lend_deadline_holds_at_the_counter_wrap() {
     use crate::{LendDeadline, NotLent};

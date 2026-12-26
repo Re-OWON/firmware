@@ -1,16 +1,16 @@
 //! FWHOST host test harness of
-//! the fw. The fw's own boot (main.rs `boot`) and loop body (main.rs `main_pass`) run on the host: fpga-model `RegFile`
-//! as the FPGA bus (`HostFpga`, main.rs `Fpga`), the SPI0 drive as a RAM image (testdata/drive.rs;
-//! drive_flash.rs `host`), the DWT counter and the watchdog as host doubles (clock.rs `host`), the
-//! power key pressed by gpio.rs `host_power_key`, the USB classes on the USBD register model with a
-//! PC attached (usb.rs `host`); the GPIO ports, the RCU, the keypad, the DMM link's USART and DMA0
-//! on register blocks in RAM (drivers `host`). The harness keeps no pass order of its own: a
-//! harness pass = one `main_pass` at the next fw time step. Console lines in, reply lines out
-//! (`Harness::line`): the PC sends the line's packets to the CDC port and reads its IN endpoint
-//! after every pass. A line of a domain whose handler reaches a driver without host double panics
-//! before it runs (no silent skip). Routed: the lines of `Harness::routed`. Test `fwhost_stdio`
-//! (ignored) = the harness as a stdin / stdout console for the unit's ETS / generator script
-//! (`--host`).
+//! the fw. The fw's own boot (main.rs `boot`) and loop body (main.rs `main_pass`) run on the host:
+//! fpga-model `RegFile` as the FPGA bus (`HostFpga`, main.rs `Fpga`), the SPI0 drive as a RAM image
+//! (testdata/drive.rs; drive_flash.rs `host`), the DWT counter and the watchdog as host doubles
+//! (clock.rs `host`), the power key pressed by gpio.rs `host_power_key`, the USB classes on the
+//! USBD register model with a PC attached (usb.rs `host`); the GPIO ports, the RCU, the keypad, the
+//! DMM link's USART and DMA0 on register blocks in RAM (drivers `host`). The harness keeps no pass
+//! order of its own: a harness pass = one `main_pass` at the next fw time step. Console lines in,
+//! reply lines out (`Harness::line`): the PC sends the line's packets to the CDC port and reads its
+//! IN endpoint after every pass. A line of a domain whose handler reaches a driver without host
+//! double panics before it runs (no silent skip). Routed: the lines of `Harness::routed`. Test
+//! `fwhost_stdio` (ignored) = the harness as a stdin / stdout console for the unit's ETS /
+//! generator script (`--host`).
 use crate::pass::state::{Buffers, Owners, Pending, UsbBufs};
 use crate::usbd_model::Handshake;
 use crate::{
@@ -27,12 +27,14 @@ use usb_device::device::UsbDeviceState;
 pub(crate) const PASS_MS: u32 = 10;
 /// Harness passes after each console line (the unit script's next line comes >= 100 ms later).
 pub(crate) const PASSES_PER_LINE: u32 = 20;
-/// Passes a console line may wait for its bytes to be read (a suspended CDC SCPI line holds the feed).
+/// Passes a console line may wait for its bytes to be read (a suspended CDC SCPI line holds the
+/// feed).
 const FEED_PASSES_MAX: u32 = 1000;
 
-/// The FPGA double of the harness (main.rs `Fpga` in the host test): fpga-model's register file (map rows checked) and
-/// the reload trigger (the 0 after a key, fpgamap image.rs `reload`): 0x49 reads 0 for `LOAD_READS` reads, then the fresh
-/// image answers, with 0x4A = 0. The register file keeps the values written before; `loads` counts the reloads.
+/// The FPGA double of the harness (main.rs `Fpga` in the host test): fpga-model's register file
+/// (map rows checked) and the reload trigger (the 0 after a key, fpgamap image.rs `reload`): 0x49
+/// reads 0 for `LOAD_READS` reads, then the fresh image answers, with 0x4A = 0. The register file
+/// keeps the values written before; `loads` counts the reloads.
 pub(crate) struct HostFpga(pub(crate) RegFile<Answers>, pub(crate) Load);
 
 #[derive(Default)]
@@ -72,8 +74,8 @@ impl fpgamap::Bus for HostFpga {
 }
 
 impl HostFpga {
-    /// fpga_bus.rs `FpgaBus::write_timing` (the EXMC timing registers), which the host does not have:
-    /// `XR` copies them into its reply and nothing depends on them.
+    /// fpga_bus.rs `FpgaBus::write_timing` (the EXMC timing registers), which the host does not
+    /// have: `XR` copies them into its reply and nothing depends on them.
     pub(crate) fn write_timing(&self) -> (u32, u32) {
         (0, 0)
     }
@@ -90,9 +92,9 @@ fn slot<T>() -> &'static mut MaybeUninit<T> {
 /// Every pixel the glass read-back gives (RGB565).
 pub(crate) const GLASS_COLOR: u16 = 0x1234;
 
-/// The FPGA of the harness: a ready v3 image of this fw's map of kind product (fpgamap image.rs `Loaded::read`);
-/// its glass read-back gives a picture of `GLASS_COLOR`; every other read answers 0 (fpga-model
-/// `()`: no record, no status bit).
+/// The FPGA of the harness: a ready v3 image of this fw's map of kind product (fpgamap image.rs
+/// `Loaded::read`); its glass read-back gives a picture of `GLASS_COLOR`; every other read answers
+/// 0 (fpga-model `()`: no record, no status bit).
 pub(crate) fn fpga() -> crate::Fpga {
     use fpgamap::regs::{
         BUILD, FPGA_READY, IMAGE_ID, IMAGE_ID_V3, IMAGE_KIND, MAP_REV, MAP_REV_V3, SHOT_READY,
@@ -111,7 +113,8 @@ pub(crate) fn fpga() -> crate::Fpga {
     ))
 }
 
-/// main.rs `Hw` on the host doubles (main's driver bring-up has no host form: it is the register set-up).
+/// main.rs `Hw` on the host doubles (main's driver bring-up has no host form: it is the register
+/// set-up).
 fn host_hw(clock: clock::Clock) -> Hw {
     // SAFETY: host build: the PAC handles are zero-sized tokens; only SPI1 is taken, and
     // `Spi1Flash::host` writes no register.
@@ -145,9 +148,11 @@ fn host_hw(clock: clock::Clock) -> Hw {
     }
 }
 
-/// state.rs `take_owners` per harness (that one hands the statics out once per process; here each harness leaks its own).
+/// state.rs `take_owners` per harness (that one hands the statics out once per process; here each
+/// harness leaks its own).
 fn host_owners() -> (&'static mut Owners, Buffers) {
-    // SAFETY: every field of `Owners` is a `MaybeUninit`, so the uninitialised struct is a valid value.
+    // SAFETY: every field of `Owners` is a `MaybeUninit`, so the uninitialised struct is a valid
+    // value.
     let slots = unsafe { slot::<Owners>().assume_init_mut() };
     let bufs = Buffers {
         msc_block: leak([0u8; drive_flash::SECTOR_SIZE]),
@@ -215,7 +220,8 @@ const CDC_PACKET: usize = 64;
 const CONTROL_PASSES_MAX: u32 = 10;
 
 impl Harness {
-    /// main.rs `boot` on the drive `image` (one harness per test thread: the flash and the clock doubles are per thread).
+    /// main.rs `boot` on the drive `image` (one harness per test thread: the flash and the clock
+    /// doubles are per thread).
     pub(crate) fn boot(image: Vec<u8>) -> Harness {
         let mut h = Harness::boot_bare(image);
         h.attach();
@@ -223,7 +229,8 @@ impl Harness {
         h
     }
 
-    /// `boot` without the passes after it: the FPGA log holds exactly the bus accesses of main.rs `boot`.
+    /// `boot` without the passes after it: the FPGA log holds exactly the bus accesses of main.rs
+    /// `boot`.
     pub(crate) fn boot_bare(image: Vec<u8>) -> Harness {
         drive_flash::host::load(image);
         clock::host::set_ms(0);
@@ -249,7 +256,8 @@ impl Harness {
         self.pass();
     }
 
-    /// One main.rs `main_pass` at the next fw time step (the DWT double set to it; `pass_power` reads it).
+    /// One main.rs `main_pass` at the next fw time step (the DWT double set to it; `pass_power`
+    /// reads it).
     fn pass(&mut self) {
         // a pass with long waits takes longer than PASS_MS: the clock never goes back
         let waited = clock::host::cycles().wrapping_sub(self.ms.wrapping_mul(clock::CYCLES_PER_MS));
@@ -305,8 +313,8 @@ impl Harness {
         }
     }
 
-    /// One console line (as typed on the CDC port, no line end) -> its reply (what the PC reads until
-    /// `PASSES_PER_LINE` - 1 passes after the line has run and its reply has left the queue).
+    /// One console line (as typed on the CDC port, no line end) -> its reply (what the PC reads
+    /// until `PASSES_PER_LINE` - 1 passes after the line has run and its reply has left the queue).
     pub(crate) fn line(&mut self, text: &str) -> String {
         self.type_line(text);
         let mut waited = 0;
@@ -322,12 +330,12 @@ impl Harness {
         String::from_utf8_lossy(&core::mem::take(&mut self.heard)).into_owned()
     }
 
-    /// Panics unless `text` is a line whose `console_dispatch` handler needs no driver beyond the harness's (console_cmd
-    /// keys.rs `console_keys` KeyCmd::Press / SetupQuery, device.rs `console_device` Gen / GenQuery, screen.rs `console_screen`
-    /// NoteQuery / GenUiQuery / CalibQuery / Shot, probe.rs `console_probe` BusReadTest, scpi.rs
-    /// `console_scpi`, the starts of keys.rs ACQ / FFT, take_run.rs SHADOW DEPTH and selfcal.rs
-    /// SCAL GAIN / TRIM, PHASE SCAN; a
-    /// line the editor answers itself).
+    /// Panics unless `text` is a line whose `console_dispatch` handler needs no driver beyond the
+    /// harness's (console_cmd keys.rs `console_keys` KeyCmd::Press / SetupQuery, device.rs
+    /// `console_device` Gen / GenQuery, screen.rs `console_screen` NoteQuery / GenUiQuery /
+    /// CalibQuery / Shot, probe.rs `console_probe` BusReadTest, scpi.rs `console_scpi`, the starts
+    /// of keys.rs ACQ / FFT, take_run.rs SHADOW DEPTH and selfcal.rs SCAL GAIN / TRIM, PHASE SCAN;
+    /// a line the editor answers itself).
     fn routed(&mut self, text: &str) {
         for &b in text.as_bytes() {
             self.check.feed(b);
@@ -363,14 +371,15 @@ impl Harness {
     }
 }
 
-/// The ARB<n>.CSV of a unit drive that made the Type row stick: a file in slot 1 only (Type stuck at
-/// FILE1). Content = the staircase test file of the files crate's ARB tests.
+/// The ARB<n>.CSV of a unit drive that made the Type row stick: a file in slot 1 only (Type stuck
+/// at FILE1). Content = the staircase test file of the files crate's ARB tests.
 const ARB1: &[u8] = include_bytes!("../../../testdata/arb_staircase.csv");
 
 /// The playing shape of `GEN?` as `ARB<n>`, `FILE<n>` or `BITS<n>`.
 fn gen_shape(h: &mut Harness) -> String {
-    // GEN? = record `%GEN <kind> <n> <on> ..` (console reply/device.rs gen_query, hex fields): kind 4 = built-in ARB<n>,
-    // 5 = FILE<n>, 6 = BITS<n>; the other kinds are named by kind only (the walk tests Arb-kind shapes)
+    // GEN? = record `%GEN <kind> <n> <on> ..` (console reply/device.rs gen_query, hex fields): kind
+    // 4 = built-in ARB<n>, 5 = FILE<n>, 6 = BITS<n>; the other kinds are named by kind only (the
+    // walk tests Arb-kind shapes)
     let r = h.line("GEN?");
     let mut f =
         r.strip_prefix("%GEN ").unwrap_or_else(|| panic!("GEN? reply {r:?}")).split_whitespace();
@@ -423,9 +432,9 @@ fn type_row_at_arb0(h: &mut Harness) {
     assert_eq!(gen_shape(h), "ARB0", "F2 did not reach ARB0");
 }
 
-/// The typekey walk of the unit's ETS / generator script (`row_typekey`): GEN SIN on, KEY MODE x2 to the
-/// GEN screen, F1 until an Arb-kind shape, F4 / F3 until GENUI? sel 3 (Type row), F2 until ARB0, then 27 F2 presses with
-/// GEN? after each. Returns the 27 shapes.
+/// The typekey walk of the unit's ETS / generator script (`row_typekey`): GEN SIN on, KEY MODE x2
+/// to the GEN screen, F1 until an Arb-kind shape, F4 / F3 until GENUI? sel 3 (Type row), F2 until
+/// ARB0, then 27 F2 presses with GEN? after each. Returns the 27 shapes.
 pub(crate) fn typekey_walk(h: &mut Harness) -> Vec<String> {
     type_row_at_arb0(h);
     (0..27)
@@ -440,11 +449,13 @@ pub(crate) fn typekey_walk(h: &mut Harness) -> Vec<String> {
 mod tests {
     use super::*;
 
-    /// The bus accesses of main.rs `boot` (`Harness::boot_bare`) against fpga/verify/v3stim/v3/boot_full.lst before its first
-    /// 0xC0 write (the palette = the first redraw, main_pass), in order: the list's reads and writes up to the last image read
-    /// stand first; the boot's phase scan (setup block, capture phase, take, per candidate: the host FPGA gives it no record,
-    /// the RTL replay would decide it by its own records) stands between; the list's final start block closes the log.
-    /// A differing row is fixed in the generator (fpgamap tests.rs `ui_lists::boot_full_with_time`), not here.
+    /// The bus accesses of main.rs `boot` (`Harness::boot_bare`) against
+    /// fpga/verify/v3stim/v3/boot_full.lst before its first 0xC0 write (the palette = the first
+    /// redraw, main_pass), in order: the list's reads and writes up to the last image read stand
+    /// first; the boot's phase scan (setup block, capture phase, take, per candidate: the host FPGA
+    /// gives it no record, the RTL replay would decide it by its own records) stands between; the
+    /// list's final start block closes the log. A differing row is fixed in the generator (fpgamap
+    /// tests.rs `ui_lists::boot_full_with_time`), not here.
     #[test]
     fn fwhost_boot_log_is_the_boot_full_list_head() {
         const LIST: &str = include_str!("../../../../fpga/verify/v3stim/v3/boot_full.lst");
@@ -459,7 +470,8 @@ mod tests {
                 _ => {}
             }
         }
-        // the list's first block ends with the last image read (0x05, IMAGE_KIND) of engine.start's Loaded::read
+        // the list's first block ends with the last image read (0x05, IMAGE_KIND) of engine.start's
+        // Loaded::read
         let kind = fpgamap::regs::IMAGE_KIND.addr();
         let split = head.iter().rposition(|a| a.0 == 'r' && a.1 == kind).unwrap() + 1;
         let (before, start_block) = head.split_at(split);
@@ -474,7 +486,8 @@ mod tests {
                 .iter()
                 .map(|a| (a.0, a.1, if a.0 == 'r' { 0 } else { a.2 }))
                 .collect();
-        // the 0x0E STATUS polls of the scan's takes: bounded reads in the host log, a poll op (T) in the list
+        // the 0x0E STATUS polls of the scan's takes: bounded reads in the host log, a poll op (T)
+        // in the list
         let mut log: Vec<(char, u8, u16)> = log
             .into_iter()
             .filter(|a| !(a.0 == 'r' && a.1 == fpgamap::regs::STATUS.addr()))
@@ -500,8 +513,9 @@ mod tests {
         assert!(scan.iter().all(|a| a.1 != 0xC0), "no second palette write in the boot");
     }
 
-    /// A power cut left the FAT erased and the journal record of that write open (layout: fat/src/journal.rs): the boot
-    /// writes the FAT before the settings file is opened, marks the record done, and its own files go beside the old ones.
+    /// A power cut left the FAT erased and the journal record of that write open (layout:
+    /// fat/src/journal.rs): the boot writes the FAT before the settings file is opened, marks the
+    /// record done, and its own files go beside the old ones.
     #[test]
     fn fwhost_boot_ends_an_interrupted_fat_write() {
         const FAT: usize = 0x40000;
@@ -518,23 +532,26 @@ mod tests {
         let _h = Harness::boot_bare(image);
         let after = drive_flash::host::image();
         assert_eq!(after[RECORD + 12..RECORD + 16], [0; 4], "record done");
-        // the clusters in use before the cut are linked as before (the boot's own files take free ones)
+        // the clusters in use before the cut are linked as before (the boot's own files take free
+        // ones)
         let used = whole.iter().rposition(|&b| b != 0).unwrap();
         assert_eq!(after[FAT..FAT + used], whole[..used]);
         assert!(after[FAT + used + 8..FAT + fat::SECTOR].contains(&0), "free clusters again");
     }
 
-    /// Keep rule: with only ARB1.CSV on the drive, 27 F2 presses from ARB0 read every Type once (ARB1..15, FILE1,
-    /// the missing file slots stepped past, BITS...) and never stay on FILE1 (as found on the unit before the fix).
+    /// Keep rule: with only ARB1.CSV on the drive, 27 F2 presses from ARB0 read every Type once
+    /// (ARB1..15, FILE1, the missing file slots stepped past, BITS...) and never stay on FILE1 (as
+    /// found on the unit before the fix).
     #[cfg(feature = "debug-cmds")]
     #[test]
     fn fwhost_typekey_walk_reads_every_type_once() {
         let mut h = Harness::boot(drive_with(&[("ARB1.CSV", ARB1)]));
         let walk = typekey_walk(&mut h);
         std::println!("typekey walk: {walk:?}");
-        // GEN? reads the playing shape: a missing file slot reverts it to FILE1 ("No file"), so FILE1 reads once for the
-        // present slot plus once per missing slot (FILE2..FILE8) on the fixed fw; every other Type reads exactly once and
-        // the walk wraps to ARB0 through BITS0 / BITS1 / BITS3. Before the fix (stuck): FILE1 to the end, no BITS, no wrap.
+        // GEN? reads the playing shape: a missing file slot reverts it to FILE1 ("No file"), so
+        // FILE1 reads once for the present slot plus once per missing slot (FILE2..FILE8) on the
+        // fixed fw; every other Type reads exactly once and the walk wraps to ARB0 through BITS0 /
+        // BITS1 / BITS3. Before the fix (stuck): FILE1 to the end, no BITS, no wrap.
         let mut steps: Vec<&str> = walk.iter().map(|s| s.as_str()).collect();
         steps.dedup();
         let want: Vec<String> = (1..=15)
@@ -549,8 +566,9 @@ mod tests {
         );
     }
 
-    /// A file copied onto the drive over USB while the main loop has no file work: the next Type key steps from the shown slot
-    /// again and loads the new file (slot 2 failed before the copy; the failed slot would otherwise steer the next key past it).
+    /// A file copied onto the drive over USB while the main loop has no file work: the next Type
+    /// key steps from the shown slot again and loads the new file (slot 2 failed before the copy;
+    /// the failed slot would otherwise steer the next key past it).
     #[cfg(feature = "debug-cmds")]
     #[test]
     fn fwhost_copied_arb_file_is_read_by_the_next_type_key_while_idle() {
@@ -575,8 +593,8 @@ mod tests {
         assert_eq!(gen_shape(&mut h), "FILE2", "the next Type key reads the copied ARB2.CSV");
     }
 
-    /// Save > Setting > Save when the PC has deleted NSETUP.BIN: the saver's write fails later, and the screen says so;
-    /// "Saved to S1" never shows.
+    /// Save > Setting > Save when the PC has deleted NSETUP.BIN: the saver's write fails later, and
+    /// the screen says so; "Saved to S1" never shows.
     #[test]
     fn fwhost_setting_save_failure_shows_a_failure_note() {
         let mut h = Harness::boot(drive_with(&[]));
@@ -603,8 +621,9 @@ mod tests {
         assert!(seen.iter().any(|t| t.contains("not saved")), "no failure note: {seen:?}");
     }
 
-    /// The bootloader leaves the flag armed when it refuses the update file (mcu/boot update.rs `boot`, `Refused`) or finds
-    /// none: the start after it says so once and disarms, whatever is wrong with the file. The next start is silent.
+    /// The bootloader leaves the flag armed when it refuses the update file (mcu/boot update.rs
+    /// `boot`, `Refused`) or finds none: the start after it says so once and disarms, whatever is
+    /// wrong with the file. The next start is silent.
     #[test]
     fn fwhost_a_refused_update_is_told_once_and_disarmed() {
         use crate::status_page::{self, Flag};
@@ -629,7 +648,8 @@ mod tests {
         }
     }
 
-    /// Save > Setting > Save on a good drive: "Saving" in the item box, then "Saved to S1" once the saver wrote the slot.
+    /// Save > Setting > Save on a good drive: "Saving" in the item box, then "Saved to S1" once the
+    /// saver wrote the slot.
     #[test]
     fn fwhost_setting_save_shows_saved_after_the_write() {
         let mut h = Harness::boot(drive_with(&[]));
@@ -648,10 +668,12 @@ mod tests {
         assert_eq!(h.s.files.saver.writes, writes + 1);
     }
 
-    /// After a reload to an image of another map (the old image ID, an older major map revision) the main loop writes only
-    /// the rows of the image message, whatever ran before it: the acquisition, a sleep-current test, the generator with an
-    /// ARB file load, then the generator keys and lines. The control (the same steps, reloaded to the matching image) writes
-    /// other rows. The passes without host double (drawing, trace upload, DMM link) are not in it (fpgamap tests.rs has them).
+    /// After a reload to an image of another map (the old image ID, an older major map revision)
+    /// the main loop writes only the rows of the image message, whatever ran before it: the
+    /// acquisition, a sleep-current test, the generator with an ARB file load, then the generator
+    /// keys and lines. The control (the same steps, reloaded to the matching image) writes other
+    /// rows. The passes without host double (drawing, trace upload, DMM link) are not in it
+    /// (fpgamap tests.rs has them).
     #[cfg(feature = "debug-cmds")]
     #[test]
     fn fwhost_reload_to_another_map_writes_only_the_message_rows() {
@@ -705,8 +727,9 @@ mod tests {
         }
     }
 
-    /// Presses `text` (a key line) and runs single passes until `done` holds (at most `max`): the state in the middle of a
-    /// job that the 20 passes of `line` would run to its end. True = `done` was reached.
+    /// Presses `text` (a key line) and runs single passes until `done` holds (at most `max`): the
+    /// state in the middle of a job that the 20 passes of `line` would run to its end. True =
+    /// `done` was reached.
     fn line_until(h: &mut Harness, text: &str, max: u32, done: impl Fn(&Harness) -> bool) -> bool {
         h.type_line(text);
         for _ in 1..max {
@@ -719,8 +742,8 @@ mod tests {
         done(h)
     }
 
-    /// The generator on a file selection: a running ARB file load. F2 steps the Type on from ARB0 until the load of
-    /// ARB1.CSV is running.
+    /// The generator on a file selection: a running ARB file load. F2 steps the Type on from ARB0
+    /// until the load of ARB1.CSV is running.
     fn start_file_load(h: &mut Harness) {
         typekey_walk(h);
         for _ in 0..20 {
@@ -732,8 +755,9 @@ mod tests {
         panic!("no file load started");
     }
 
-    /// RELOAD during an arbitrary-wave file load (`after_reload`, matching image): the load ends like a failed one, the
-    /// selection goes back and the note "Bad file" shows. No file load running (control): no note, nothing changes.
+    /// RELOAD during an arbitrary-wave file load (`after_reload`, matching image): the load ends
+    /// like a failed one, the selection goes back and the note "Bad file" shows. No file load
+    /// running (control): no note, nothing changes.
     #[cfg(feature = "debug-cmds")]
     #[test]
     fn fwhost_reload_ends_a_running_file_load() {
@@ -776,10 +800,11 @@ mod tests {
         );
     }
 
-    /// RELOAD (`after_reload`, matching image) with a built-in shape: `before` brings the generator into the state to test,
-    /// then the reload and 400 passes, then the same `GEN` line again. Returns (`GEN?` before, `GEN?` after the reload,
-    /// table words written after the reload, the last GEN_ON value written after it, a table job still running,
-    /// table words written by the later `GEN` line).
+    /// RELOAD (`after_reload`, matching image) with a built-in shape: `before` brings the generator
+    /// into the state to test, then the reload and 400 passes, then the same `GEN` line again.
+    /// Returns (`GEN?` before, `GEN?` after the reload, table words written after the reload, the
+    /// last GEN_ON value written after it, a table job still running, table words written by the
+    /// later `GEN` line).
     fn reload_with_shape(
         before: impl Fn(&mut Harness),
     ) -> (String, String, usize, Option<u16>, bool, usize) {
@@ -808,9 +833,10 @@ mod tests {
         (was, now, data, on, active, h.s.hw.fpga.ungated().0.writes_to(GEN_DATA))
     }
 
-    /// RELOAD during the render of a built-in table: a fresh configuration has the generator off (`Start::ImageLoaded`), so
-    /// the render ends with no table word written after the reload; Type, frequency and amplitude stay, only the output
-    /// state reads off; the next `GEN` line renders the table again from its first word.
+    /// RELOAD during the render of a built-in table: a fresh configuration has the generator off
+    /// (`Start::ImageLoaded`), so the render ends with no table word written after the reload;
+    /// Type, frequency and amplitude stay, only the output state reads off; the next `GEN` line
+    /// renders the table again from its first word.
     #[cfg(feature = "debug-cmds")]
     #[test]
     fn fwhost_reload_during_a_table_render_ends_it_output_off() {
@@ -833,8 +859,9 @@ mod tests {
         );
     }
 
-    /// RELOAD after the table was written and the output is on: the output is off, no table word is written (the
-    /// table of the FPGA is gone with the image and is not needed while off); the next `GEN` line writes it whole.
+    /// RELOAD after the table was written and the output is on: the output is off, no table word is
+    /// written (the table of the FPGA is gone with the image and is not needed while off); the next
+    /// `GEN` line writes it whole.
     #[cfg(feature = "debug-cmds")]
     #[test]
     fn fwhost_reload_after_a_finished_render_leaves_the_output_off() {
@@ -869,8 +896,9 @@ mod tests {
         assert!(data == 0 && on != Some(1) && !active && was == now, "{data} {on:?} {active}");
     }
 
-    /// RELOAD with the DMM open (`after_reload`): the chip lost its power, so the start plan runs again and the first
-    /// measuring frame restores the function the user had set. DMM closed: no plan. Foreign image: no plan.
+    /// RELOAD with the DMM open (`after_reload`): the chip lost its power, so the start plan runs
+    /// again and the first measuring frame restores the function the user had set. DMM closed: no
+    /// plan. Foreign image: no plan.
     #[test]
     fn fwhost_reload_restarts_an_open_dmm() {
         use fpgamap::regs::{IMAGE_ID, MAP_REV};
@@ -914,7 +942,8 @@ mod tests {
         h.s.hw.fpga.ungated().0.rows.answer(fpgamap::regs::PLL_LOCK_LOST.addr(), value);
     }
 
-    /// Runs one second (two polls of 0x4A): the note, the reloads so far, the rows written in that second.
+    /// Runs one second (two polls of 0x4A): the note, the reloads so far, the rows written in that
+    /// second.
     fn second(h: &mut Harness) -> (Option<String>, u32, Vec<u8>) {
         h.s.hw.fpga.ungated().0.clear_log();
         h.passes(1000 / PASS_MS);
@@ -925,8 +954,8 @@ mod tests {
         (h.s.ui.note.text().map(String::from), fpga.1.loads, rows)
     }
 
-    /// A lost PLL lock: one reload in the main loop, the same rows written again as by the boot (so every setting), the
-    /// note until a key; lost again: the note only, once.
+    /// A lost PLL lock: one reload in the main loop, the same rows written again as by the boot (so
+    /// every setting), the note until a key; lost again: the note only, once.
     #[cfg(feature = "debug-cmds")]
     #[test]
     fn fwhost_lost_lock_reloads_once_then_reports() {
@@ -1315,8 +1344,8 @@ mod tests {
         assert!(!h.s.acq.app.gen_settings().on);
     }
 
-    /// No reload while slot A is half written, also long after the write was aborted (the power key works again then); it
-    /// comes with the CRC over the image.
+    /// No reload while slot A is half written, also long after the write was aborted (the power key
+    /// works again then); it comes with the CRC over the image.
     #[test]
     fn fwhost_lost_lock_waits_for_the_slot_a_write() {
         let mut h = Harness::boot(drive_with(&[]));
@@ -1464,8 +1493,8 @@ mod tests {
         }
     }
 
-    /// The Mode key reaches the DMM screen and opens the link; after the next Mode key the leave plan
-    /// runs to its end and the link closes.
+    /// The Mode key reaches the DMM screen and opens the link; after the next Mode key the leave
+    /// plan runs to its end and the link closes.
     #[cfg(feature = "debug-cmds")]
     #[test]
     fn fwhost_the_mode_key_opens_and_closes_the_dmm_link() {
@@ -1603,8 +1632,8 @@ mod tests {
         assert!(!h.s.power.slot_a_window.power_off_blocked(h.ms));
     }
 
-    /// 0x4A = 0 (never lost, or an image without the row): two reads per second, no write, no reload, no note. An image of
-    /// another map: 0x4A is not even read.
+    /// 0x4A = 0 (never lost, or an image without the row): two reads per second, no write, no
+    /// reload, no note. An image of another map: 0x4A is not even read.
     #[test]
     fn fwhost_no_lost_lock_changes_nothing() {
         let lock_lost = fpgamap::regs::PLL_LOCK_LOST.addr();
@@ -1619,8 +1648,9 @@ mod tests {
         assert_eq!((note, loads, h.s.hw.fpga.ungated().0.reads_of(lock_lost)), (None, 0, 0));
     }
 
-    /// While the PC writes files to the drive, a changed setting is not written; it is written `DEBOUNCE_MS` after the PC's last
-    /// block (settings_io.rs `poll`; `quiet` runs before it in the same pass and must leave it the block count).
+    /// While the PC writes files to the drive, a changed setting is not written; it is written
+    /// `DEBOUNCE_MS` after the PC's last block (settings_io.rs `poll`; `quiet` runs before it in
+    /// the same pass and must leave it the block count).
     #[cfg(feature = "debug-cmds")]
     #[test]
     fn fwhost_settings_save_waits_for_host_writes() {
@@ -1667,15 +1697,17 @@ mod tests {
     }
 }
 
-/// The critical section of the host test binary (cortex-m's single-core impl exists on the target only): one process-wide
-/// re-entrant lock. Restore state = the type cortex-m's feature selected (its Default = the "outermost" value).
+/// The critical section of the host test binary (cortex-m's single-core impl exists on the target
+/// only): one process-wide re-entrant lock. Restore state = the type cortex-m's feature selected
+/// (its Default = the "outermost" value).
 struct HostCs;
 critical_section::set_impl!(HostCs);
 // static: static-lifetime: the MutexGuard<'static> kept in CS_GUARD borrows this lock
 static CS_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 std::thread_local!(static CS_DEPTH: core::cell::Cell<u32> = const { core::cell::Cell::new(0) });
 std::thread_local!(static CS_GUARD: core::cell::RefCell<Option<std::sync::MutexGuard<'static, ()>>> = const { core::cell::RefCell::new(None) });
-// SAFETY: acquire / release pair per thread; the outermost acquire holds the process lock until its release.
+// SAFETY: acquire / release pair per thread; the outermost acquire holds the process lock until its
+// release.
 unsafe impl critical_section::Impl for HostCs {
     unsafe fn acquire() -> critical_section::RawRestoreState {
         if CS_DEPTH.with(|d| d.replace(d.get() + 1)) == 0 {

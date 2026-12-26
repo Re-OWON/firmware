@@ -1,5 +1,5 @@
-//! Device replies: the reply texts of the `DeviceCmd` commands. The list of commands is the enum `DeviceCmd` (`command.rs`), one
-//! list per domain; nothing is repeated here.
+//! Device replies: the reply texts of the `DeviceCmd` commands. The list of commands is the enum
+//! `DeviceCmd` (`command.rs`), one list per domain; nothing is repeated here.
 use super::line;
 use super::raw::{self, words};
 use crate::{Line, ReplyText};
@@ -64,7 +64,8 @@ pub fn stat(out: &mut Line, s: &Stat) {
     let _ = out.write_str("\r\n");
 }
 
-/// `FLAG <word 2> CRC <word 0> GATE <word 3>` (status page put_words, hex) as the record `%FLAG <word 2> <word 0> <word 3>`.
+/// `FLAG <word 2> CRC <word 0> GATE <word 3>` (status page put_words, hex) as the record
+/// `%FLAG <word 2> <word 0> <word 3>`.
 pub fn flag(word2: u32, word0: u32, word3: u32) -> impl ReplyText {
     move |out: &mut Line| raw::put_words(out, "FLAG", &[word2, word0, word3])
 }
@@ -144,11 +145,12 @@ pub struct DmmLink {
     pub tx_bytes: u8,
 }
 
-/// `DMM?`: the link line (ends with ` last` + the newest frame's bytes when the whole reply still fits `LINE_CAP`; the
-/// absolute worst case, four 12-byte frames with 10-digit times, does not), then one `F<k> <ms>: <hex bytes>` line per
-/// kept raw frame (newest first).
-/// Sent as the record `%DMM <open> <power> <link> <busy> <bytes> <frames> <ms> <rxprio> <rxovr> <tx>` then per kept raw frame
-/// `<ms> <byte count> <byte>...` (the host decoder prints the lines above, the `last` tail only when the whole reply fits `LINE_CAP`).
+/// `DMM?`: the link line (ends with ` last` + the newest frame's bytes when the whole reply still
+/// fits `LINE_CAP`; the absolute worst case, four 12-byte frames with 10-digit times, does not),
+/// then one `F<k> <ms>: <hex bytes>` line per kept raw frame (newest first). Sent as the record
+/// `%DMM <open> <power> <link> <busy> <bytes> <frames> <ms> <rxprio> <rxovr> <tx>` then per kept
+/// raw frame `<ms> <byte count> <byte>...` (the host decoder prints the lines above, the `last`
+/// tail only when the whole reply fits `LINE_CAP`).
 pub fn dmm<'a>(d: &'a DmmLink, raw: &'a [(u32, &'a [u8])]) -> impl ReplyText + 'a {
     raw::rec("DMM", move |r| {
         r.ws(&words![d.open, d.power]);
@@ -163,8 +165,9 @@ pub fn dmm<'a>(d: &'a DmmLink, raw: &'a [(u32, &'a [u8])]) -> impl ReplyText + '
     })
 }
 
-/// `DMMUI hold <0|1> note "<text>"`: the DMM screen's hold flag and note line (dmm Session hold / note; empty = no note). A `"` or `\` in the note is
-/// written as `\"` / `\\`, so the host parser finds the closing quote; a control character as `?`.
+/// `DMMUI hold <0|1> note "<text>"`: the DMM screen's hold flag and note line (dmm Session hold /
+/// note; empty = no note). A `"` or `\` in the note is written as `\"` / `\\`, so the host parser
+/// finds the closing quote; a control character as `?`.
 pub fn dmm_ui(hold: bool, note: &str) -> impl ReplyText + '_ {
     line(move |out| {
         let _ = write!(out, "DMMUI hold {} note \"", u32::from(hold));
@@ -222,8 +225,9 @@ pub fn crash_fault(
     })
 }
 
-/// `HANG` refusal by the debugger state (`attached` = DHCSR C_DEBUGEN, `used` = DBGMCU_CR FWDGT_HOLD); `None` = the
-/// hang may run. Asked at the command and again when the spin starts (fw console_cmd/device.rs).
+/// `HANG` refusal by the debugger state (`attached` = DHCSR C_DEBUGEN, `used` = DBGMCU_CR
+/// FWDGT_HOLD); `None` = the hang may run. Asked at the command and again when the spin starts (fw
+/// console_cmd/device.rs).
 pub fn hang_refusal(attached: bool, used: bool) -> Option<impl ReplyText> {
     if attached {
         Some(crate::reply_lit(lit!(b"ERR HANG debugger attached (C_DEBUGEN)")))
@@ -246,8 +250,8 @@ pub fn hang_survived() -> impl ReplyText {
     crate::reply_lit(lit!(b"HANG SURVIVED"))
 }
 
-/// `GENZ <counts> ref <r>` (`reference` = the 0x56 band ref the trim was set against) or `GENZ <counts> no master`; the record
-/// `%GENZ <counts> <has ref> <ref>`.
+/// `GENZ <counts> ref <r>` (`reference` = the 0x56 band ref the trim was set against) or
+/// `GENZ <counts> no master`; the record `%GENZ <counts> <has ref> <ref>`.
 pub fn gen_trim(counts: i16, reference: Option<u16>) -> impl ReplyText {
     move |out: &mut Line| {
         raw::put_words(out, "GENZ", &words![counts, reference.is_some(), reference.unwrap_or(0),]);
@@ -268,7 +272,8 @@ pub fn sleeptest(delay_s: u16) -> impl ReplyText {
     })
 }
 
-/// `KEY word <hex3> code <n|?> presses <n> last <n>` as the record `%KEYW <word> <has code> <code> <presses> <last>`.
+/// `KEY word <hex3> code <n|?> presses <n> last <n>` as the record
+/// `%KEYW <word> <has code> <code> <presses> <last>`.
 pub fn keys(word: u16, code: Option<u8>, presses: u32, last_code: u8) -> impl ReplyText {
     move |out: &mut Line| {
         raw::put_words(
@@ -297,8 +302,8 @@ pub struct Battery {
     pub external_power: bool,
 }
 
-/// `BAT mV <mV> raw <n> vref <n> (<min>..<max>) vdda <mV> ext <0|1>` or `BAT err <error>`: the record `%BAT 1 <mV> <raw> <vref> <min> <max>
-/// <vdda> <ext>` or `%BAT 0 <error: text>`.
+/// `BAT mV <mV> raw <n> vref <n> (<min>..<max>) vdda <mV> ext <0|1>` or `BAT err <error>`: the
+/// record `%BAT 1 <mV> <raw> <vref> <min> <max> <vdda> <ext>` or `%BAT 0 <error: text>`.
 pub fn battery<'a>(r: Result<Battery, &'static str>) -> impl ReplyText + 'a {
     raw::rec("BAT", move |o| match r {
         Ok(r) => o.ws(&words![
@@ -448,9 +453,11 @@ mod tests {
             "DMMUI hold 1 note \"Range not reached\"\r\n"
         );
         assert_eq!(text(dmm_ui(false, "a\r\nb\x7f")), "DMMUI hold 0 note \"a??b?\"\r\n");
-        // a quote and a backslash in the note are escaped (host parser train2_unit dmm_ui_state unescapes)
+        // a quote and a backslash in the note are escaped (host parser train2_unit dmm_ui_state
+        // unescapes)
         assert_eq!(text(dmm_ui(true, "a\"b\\c")), "DMMUI hold 1 note \"a\\\"b\\\\c\"\r\n");
-        // round trip: the host parser's rule (a backslash takes the next char literally, an unescaped quote ends the note)
+        // round trip: the host parser's rule (a backslash takes the next char literally, an
+        // unescaped quote ends the note)
         let note = "say \"hi\" \\ then \\\"x\\\\";
         let reply = text(dmm_ui(false, note));
         let body =
@@ -563,7 +570,8 @@ mod tests {
             )),
             "%GEN 2 0 1 4c4b40 0 64 0 32 1f4 0 0\r\n"
         );
-        // fractional Hz exact (6 decimals, trailing zeros left out), the pulse parameters, the ramp symmetry
+        // fractional Hz exact (6 decimals, trailing zeros left out), the pulse parameters, the ramp
+        // symmetry
         assert_eq!(
             text(gen_query(
                 &g(Shape::Ramp { symmetry: 250 }, 1_000_001, 100, 0, Load::HighZ),
@@ -592,7 +600,8 @@ mod tests {
             )),
             "%GEN 3 0 0 f4240 0 14 0 0 12c 28 64\r\n"
         );
-        // BITS<p> (decode test pattern p; Types UART / LIN / CAN = BITS0 / BITS1 / BITS3) reads back as BITS<p>
+        // BITS<p> (decode test pattern p; Types UART / LIN / CAN = BITS0 / BITS1 / BITS3) reads
+        // back as BITS<p>
         assert_eq!(
             text(gen_query(&g(Shape::Bits(2), 1_000_000, 20, 0, Load::HighZ), true)),
             "%GEN 6 2 1 f4240 0 14 0 0 0 0 0\r\n"
@@ -683,7 +692,8 @@ mod tests {
             rx_overrun: true,
             tx_bytes: u8::MAX,
         };
-        // rx_prio = the 2-bit DMA PRIO field (max 3); 4 kept raw frames (dmm_link::RAW_KEEP) of up to dmm::PAYLOAD_MAX bytes
+        // rx_prio = the 2-bit DMA PRIO field (max 3); 4 kept raw frames (dmm_link::RAW_KEEP) of up
+        // to dmm::PAYLOAD_MAX bytes
         let frames = [(u32::MAX, &big[..PAYLOAD_MAX]); 4];
         let t = text(dmm(&w, &frames)); // worst case: `last` dropped, the reply still whole
         // the host text keeps no ` last` here (the host decoder's selftest: the whole reply is 5

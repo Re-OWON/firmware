@@ -1,18 +1,19 @@
-//! The decode event list table (Measure > Decode page 2 List On): the held record's decoded entries as rows over
-//! the plot, one opaque panel above the bus row.
+//! The decode event list table (Measure > Decode page 2 List On): the held record's decoded entries
+//! as rows over the plot, one opaque panel above the bus row.
 //!
-//! Panel (`PANEL`, columns COL_MIN + 2 .. COL_MAX - 2, rows 24 .. 157): a title line "Event list" with the selection
-//! and page on its right ("12/873  Page 2/110"), a column header "#  Time  Type  Data  Error",
-//! then `ROWS` entry rows of
-//! one text cell each (draw::CELL_H). The rows shown are the `ROWS`-row screen of the selection
-//! (decode::table::Cursor::top); `ROWS` divides decode::list::MAX_ENTRIES, so a screen never
-//! straddles two job pages. The selected row is inverted (light fill, dark text); an entry with a
-//! fault is drawn red. While the job re-decodes for another page (decode::job::DecodeJob::page is
-//! None) the rows read "Decoding...", or "Timebase too slow" when the job refused the rate
-//! (`Idle::Rate`: under the least rate of the protocol).
+//! Panel (`PANEL`, columns COL_MIN + 2 .. COL_MAX - 2, rows 24 .. 157): a title line "Event list"
+//! with the selection and page on its right ("12/873 Page 2/110"), a column header "# Time Type
+//! Data Error", then `ROWS` entry rows of one text cell each (draw::CELL_H). The rows shown are the
+//! `ROWS`-row screen of the selection (decode::table::Cursor::top); `ROWS` divides
+//! decode::list::MAX_ENTRIES, so a screen never straddles two job pages. The selected row is
+//! inverted (light fill, dark text); an entry with a fault is drawn red. While the job re-decodes
+//! for another page (decode::job::DecodeJob::page is None) the rows read "Decoding...", or
+//! "Timebase too slow" when the job refused the rate (`Idle::Rate`: under the least rate of the
+//! protocol).
 //!
-//! Columns: "#" the entry number from 1, Time from the trigger (text::eng, ps base), Type (`Kind::name`),
-//! Data (decode::text::entry_text in the menu's Format, cut to its column), Error (`Fault::name`).
+//! Columns: "#" the entry number from 1, Time from the trigger (text::eng, ps base), Type
+//! (`Kind::name`), Data (decode::text::entry_text in the menu's Format, cut to its column), Error
+//! (`Fault::name`).
 use crate::band_work::BandWork;
 use crate::cursor::{COL_MAX, COL_MIN};
 use crate::draw::{Area, CELL_H, hline, outline, rect, text, text_width};
@@ -44,7 +45,8 @@ const X_TYPE: i32 = X_TIME + 72;
 const X_DATA: i32 = X_TYPE + 36;
 const X_ERR: i32 = PANEL.x1 - 62;
 
-/// What the table shows: None = no table (List off, decode off, RUN, a menu over the DMM / GEN page).
+/// What the table shows: None = no table (List off, decode off, RUN, a menu over the DMM / GEN
+/// page).
 #[derive(Clone, Copy)]
 pub struct ListView<'a> {
     pub options: DecodeOptions,
@@ -54,7 +56,8 @@ pub struct ListView<'a> {
     /// The decode refused the timebase (decode::job::Idle::Rate): no page will come, the rows say
     /// why.
     pub slow: bool,
-    /// The record sample of the trigger (acq::AcqDerived::trig_sample) and the rate (mSa/s): the Time column.
+    /// The record sample of the trigger (acq::AcqDerived::trig_sample) and the rate (mSa/s): the
+    /// Time column.
     pub trig_sample: i32,
     pub rate_milli_sps: u64,
 }
@@ -77,10 +80,10 @@ pub(crate) fn position_text(sel: u16, total: u16) -> Text32 {
     t
 }
 
-/// The table's view: shown with decode and List on over a held record (`held` = screen::draw's run-and-held state, the
-/// STOP marker: Run/Stop pressed or a finished Single). In RUN there is no table, the bus row shows the live decode (the
-/// job's list key is a held key only: decode::job::Key::listing_part); the cursor is kept for the
-/// next held record.
+/// The table's view: shown with decode and List on over a held record (`held` = screen::draw's
+/// run-and-held state, the STOP marker: Run/Stop pressed or a finished Single). In RUN there is no
+/// table, the bus row shows the live decode (the job's list key is a held key only:
+/// decode::job::Key::listing_part); the cursor is kept for the next held record.
 #[inline(never)]
 pub fn view<'a>(
     u: &crate::menu::UserSettings,
@@ -101,7 +104,8 @@ pub fn view<'a>(
     })
 }
 
-/// The redraw key of a shown table (screen::Drawn): the selection, whether the page is done, its total and first entry.
+/// The redraw key of a shown table (screen::Drawn): the selection, whether the page is done, its
+/// total and first entry.
 #[inline(never)]
 pub fn drawn_key(v: &Option<ListView<'_>>) -> Option<(u16, Option<(u16, u16)>)> {
     v.as_ref().map(|v| (v.cursor.sel, v.page.map(|p| (p.total, p.first))))

@@ -28,7 +28,8 @@ pub const RENDER_SAMPLES: usize = RENDER_POINTS * SAMPLES_PER_POINT;
 /// `finish`, which needs the last segment (samples 8184..8191, 0).
 #[derive(Clone, Copy)]
 pub struct Upload {
-    /// [0..8) = samples 8(k-1)..8k-1 of the running segment, [SAMPLES_PER_POINT] = sample 0 (the end of the last segment).
+    /// [0..8) = samples 8(k-1)..8k-1 of the running segment, [SAMPLES_PER_POINT] = sample 0 (the
+    /// end of the last segment).
     win: [u16; SAMPLES_PER_POINT + 1],
 }
 
@@ -50,7 +51,8 @@ impl Upload {
         write_point(bus, 0, 0);
     }
 
-    /// Table sample `i` (callers feed i = 0, 1, .. TABLE_LEN - 1 in order) = `v`; at i = 8k (k >= 1) point k is written.
+    /// Table sample `i` (callers feed i = 0, 1, .. TABLE_LEN - 1 in order) = `v`; at i = 8k
+    /// (k >= 1) point k is written.
     pub fn sample<B: Bus>(&mut self, bus: &mut B, i: usize, v: u16) {
         let r = i % SAMPLES_PER_POINT;
         if i == 0 {
@@ -61,10 +63,11 @@ impl Upload {
         self.win[r] = v;
     }
 
-    /// The next slice of a built-in table: samples `at..` (at most `RENDER_SAMPLES` = `RENDER_POINTS`
-    /// points, so one pass's bus writes and sample evaluations are bounded) of `g`'s shape, fed in order as the file
-    /// reader does; returns the next `at` (TABLE_LEN = all fed: `finish` follows). The first slice follows `start`.
-    /// `g` must be the same table for every slice of one render.
+    /// The next slice of a built-in table: samples `at..` (at most `RENDER_SAMPLES` =
+    /// `RENDER_POINTS` points, so one pass's bus writes and sample evaluations are bounded) of
+    /// `g`'s shape, fed in order as the file reader does; returns the next `at` (TABLE_LEN = all
+    /// fed: `finish` follows). The first slice follows `start`. `g` must be the same table for
+    /// every slice of one render.
     pub fn render<B: Bus>(&mut self, bus: &mut B, g: &Gen, at: usize) -> usize {
         debug_assert!(
             g.shape.file_slot().is_none(),
@@ -78,7 +81,8 @@ impl Upload {
         end
     }
 
-    /// Point `k` of the window (`end` = the segment's last sample, 8k mod TABLE_LEN), gen_jump then gen_data.
+    /// Point `k` of the window (`end` = the segment's last sample, 8k mod TABLE_LEN), gen_jump then
+    /// gen_data.
     fn put<B: Bus>(bus: &mut B, win: &[u16; SAMPLES_PER_POINT + 1], k: usize, end: u16) {
         let start = (k + POINTS - 1) % POINTS * SAMPLES_PER_POINT;
         let (d, j) = point(
@@ -91,9 +95,10 @@ impl Upload {
         write_point(bus, d, j);
     }
 
-    /// All TABLE_LEN samples fed: point 0 (the address wrapped to 0), then the settings of `g` and, with `on`, the
-    /// output on (gen_output, gen_on, then the apply command). `on` = false leaves GEN_ON / GEN_OUTPUT untouched: a file load for a generator that
-    /// was off stays off (no on / off blink on the output).
+    /// All TABLE_LEN samples fed: point 0 (the address wrapped to 0), then the settings of `g` and,
+    /// with `on`, the output on (gen_output, gen_on, then the apply command). `on` = false leaves
+    /// GEN_ON / GEN_OUTPUT untouched: a file load for a generator that was off stays off (no on /
+    /// off blink on the output).
     pub fn finish<B: Bus>(
         &mut self,
         bus: &mut B,
@@ -115,10 +120,11 @@ impl Upload {
     }
 }
 
-/// The values of the generator rows the waveform phase depends on, as of the last apply command (the rows are write-only).
-/// An apply restarts the phase and stops a running burst, so a write that changes none of them sends no apply: an edit
-/// of the output offset alone (it moves the band reference only, which acts without an apply) leaves the waveform and a
-/// running burst alone. Default = the power-up value 0 of every row.
+/// The values of the generator rows the waveform phase depends on, as of the last apply command
+/// (the rows are write-only). An apply restarts the phase and stops a running burst, so a write
+/// that changes none of them sends no apply: an edit of the output offset alone (it moves the band
+/// reference only, which acts without an apply) leaves the waveform and a running burst alone.
+/// Default = the power-up value 0 of every row.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Applied {
     phase_lo: u32,
@@ -137,7 +143,8 @@ const MODE_NOT_PLAIN: u16 = GEN_MODE_BURST | GEN_MODE_MANUAL;
 const APPLY_RESTART: u16 = 1;
 
 impl Applied {
-    /// Gain and phase step of a setting whose rows are written; its apply follows (`Upload::finish`, `retune`).
+    /// Gain and phase step of a setting whose rows are written; its apply follows
+    /// (`Upload::finish`, `retune`).
     fn settings(&mut self, r: &GenRegs) {
         self.step(r.phase, r.gain);
     }
@@ -158,9 +165,10 @@ impl Applied {
     }
 }
 
-/// The apply command: the generator rows written before it (GEN_ON, phase step, mode, gain, offset, burst count and
-/// period) take effect together; the burst gate goes idle; the phase restarts with `restart`, else it runs on.
-/// Every function of this file that changes such a row ends here (`Applied`: an unchanged setting is not applied). GEN_OUTPUT and the band rows act without it.
+/// The apply command: the generator rows written before it (GEN_ON, phase step, mode, gain, offset,
+/// burst count and period) take effect together; the burst gate goes idle; the phase restarts with
+/// `restart`, else it runs on. Every function of this file that changes such a row ends here
+/// (`Applied`: an unchanged setting is not applied). GEN_OUTPUT and the band rows act without it.
 fn apply_rows<B: Bus>(bus: &mut B, restart: bool) {
     bus.strobe_word(regs::CMD_GEN_APPLY, if restart { APPLY_RESTART } else { 0 });
 }
@@ -192,10 +200,10 @@ fn write_point<B: Bus>(bus: &mut B, data: u16, jump: u8) {
     bus.push(regs::GEN_DATA, data);
 }
 
-/// A running generator to a setting with the same table (`same_table`; e.g. arbitrary-wave digit edits): band, offset, gain
-/// and phase step only; the output stays on (no table upload, no off/on gap). The apply follows only when the gain or the
-/// phase step changed (a new offset does not restart the waveform) or a ramp ran (`ModRun` starts
-/// it over).
+/// A running generator to a setting with the same table (`same_table`; e.g. arbitrary-wave digit
+/// edits): band, offset, gain and phase step only; the output stays on (no table upload, no off/on
+/// gap). The apply follows only when the gain or the phase step changed (a new offset does not
+/// restart the waveform) or a ramp ran (`ModRun` starts it over).
 pub fn retune<B: Bus>(bus: &mut B, cal: &GenCal, g: &Gen, applied: &mut Applied) -> GenRegs {
     let r = regs(cal, g);
     let before = *applied;
@@ -206,7 +214,8 @@ pub fn retune<B: Bus>(bus: &mut B, cal: &GenCal, g: &Gen, applied: &mut Applied)
     r
 }
 
-/// Write the generator band reference code alone (the trimmed gen-off band ref, `GenCal::offset_code`).
+/// Write the generator band reference code alone (the trimmed gen-off band ref,
+/// `GenCal::offset_code`).
 pub fn set_band_ref<B: Bus>(bus: &mut B, code: u16) {
     bus.set(regs::GEN_BAND_REF, code);
 }
@@ -218,7 +227,8 @@ pub fn stop<B: Bus>(bus: &mut B) {
     apply_rows(bus, true);
 }
 
-/// Generator off (the fw's boot / RELOAD state): output off, band PWMs at the record's gen-off values.
+/// Generator off (the fw's boot / RELOAD state): output off, band PWMs at the record's gen-off
+/// values.
 pub fn off<B: Bus>(bus: &mut B, gen_off: &scope_core::fe::GenOff) {
     stop(bus);
     bus.set(regs::GEN_BAND_WORD, gen_off.band_word);
@@ -240,13 +250,12 @@ fn start_ramp_table<B: Bus>(bus: &mut B, table: &RampTable, applied: &mut Applie
     bus.strobe(regs::CMD_GEN_RESTART);
 }
 
-/// The modulation rows for `m` on the generator `g` (None = output off).  Burst: gen_burst_count, period lo, period hi, gen_mode, then the
-/// apply command (it starts the gate on the new values); every other mode or output off: gen_mode =
-/// 0 (plus the noise level with the output on): the ramp of Sweep / AM / FM is off until `ModRun`
-/// has written its slope table.
-/// No apply when nothing changed. The apply restarts the phase, except for Sweep / AM / FM and for a new noise level in plain
-/// playback.
-/// Returns the gen_mode word that stays in the row.
+/// The modulation rows for `m` on the generator `g` (None = output off). Burst: gen_burst_count,
+/// period lo, period hi, gen_mode, then the apply command (it starts the gate on the new values);
+/// every other mode or output off: gen_mode = 0 (plus the noise level with the output on): the ramp
+/// of Sweep / AM / FM is off until `ModRun` has written its slope table. No apply when nothing
+/// changed. The apply restarts the phase, except for Sweep / AM / FM and for a new noise level in
+/// plain playback. Returns the gen_mode word that stays in the row.
 pub fn mod_hw<B: Bus>(bus: &mut B, g: Option<&Gen>, m: &GenMod, applied: &mut Applied) -> u16 {
     let before = *applied;
     let mode = match g {
@@ -272,7 +281,8 @@ pub fn mod_hw<B: Bus>(bus: &mut B, g: Option<&Gen>, m: &GenMod, applied: &mut Ap
     mode
 }
 
-/// One manual burst start: the burst command (ignored while a burst runs). Only Burst with the manual start; false = nothing written.
+/// One manual burst start: the burst command (ignored while a burst runs). Only Burst with the
+/// manual start; false = nothing written.
 pub fn mod_trigger<B: Bus>(bus: &mut B, m: &GenMod) -> bool {
     if m.mode() != ModMode::Burst || !m.manual() {
         return false;
@@ -309,14 +319,15 @@ enum Ramp {
     On,
 }
 
-/// The modulation run (fw `Acquire` holds it; the modulation's only state besides the settings): the
-/// slope table's upload, the applied generator rows and the dirty / armed flags. The settings `m`
-/// are the App's (`GenSettings::modulation`), the carrier `live` the live output (fw `gen_live`),
-/// `feed` = the running upload of the waveform table.
+/// The modulation run (fw `Acquire` holds it; the modulation's only state besides the settings):
+/// the slope table's upload, the applied generator rows and the dirty / armed flags. The settings
+/// `m` are the App's (`GenSettings::modulation`), the carrier `live` the live output (fw
+/// `gen_live`), `feed` = the running upload of the waveform table.
 #[derive(Default)]
 pub struct ModRun {
     ramp: Ramp,
-    /// The rows as of the last apply; every writer of the gain, phase step, mode and burst rows keeps it.
+    /// The rows as of the last apply; every writer of the gain, phase step, mode and burst rows
+    /// keeps it.
     pub applied: Applied,
     /// A generator write (set_gen / retune_gen / arb_finish) or an image load since the last sync:
     /// the pass syncs.
@@ -326,7 +337,8 @@ pub struct ModRun {
 }
 
 impl ModRun {
-    /// A generator write since the last sync: the pass syncs the modulation rows to the new output state.
+    /// A generator write since the last sync: the pass syncs the modulation rows to the new output
+    /// state.
     pub fn dirty(&mut self) {
         self.dirty = true;
     }
@@ -475,16 +487,17 @@ mod tests {
         GenCal::parse(TABLE).unwrap()
     }
 
-    /// The table of `g` written in one call: output off, every point in address order, the settings,
-    /// output on. The reference the sliced upload (`Upload::render`) has to equal.
+    /// The table of `g` written in one call: output off, every point in address order, the
+    /// settings, output on. The reference the sliced upload (`Upload::render`) has to equal.
     fn apply<B: Bus>(bus: &mut B, cal: &GenCal, g: &Gen, applied: &mut Applied) -> GenRegs {
         let r = regs(cal, g);
         let f = g.f_clamped();
         output_on(bus, false, applied.restart());
-        // interface v3 table upload: restart at point 0, then per point its gen_jump just before its
-        // gen_data (+1 each)
+        // interface v3 table upload: restart at point 0, then per point its gen_jump just before
+        // its gen_data (+1 each)
         bus.strobe(regs::CMD_GEN_RESTART);
-        // one Sampler for the whole table: `sample` would rebuild it for every one of the ~9216 `at` calls
+        // one Sampler for the whole table: `sample` would rebuild it for every one of the ~9216
+        // `at` calls
         let sampler = Sampler::new(g.shape, f);
         for k in 0..POINTS {
             let (d, j) = point(|i| sampler.at(i), k);
@@ -502,8 +515,8 @@ mod tests {
         apply_writes(&crate::test_record::device_table(), 0x1A7E);
     }
 
-    /// The made-up record: 10848 at 1000 mV as well (5440 + 499 x 48760 / 4499 = 10848.1), 0 V = 6800 (half way between
-    /// 8500 and 5100).
+    /// The made-up record: 10848 at 1000 mV as well (5440 + 499 x 48760 / 4499 = 10848.1), 0 V =
+    /// 6800 (half way between 8500 and 5100).
     #[test]
     fn apply_order_made_up_record() {
         apply_writes(TABLE, 6800);
@@ -610,8 +623,9 @@ mod tests {
         t
     }
 
-    /// Wrap proof (a): the streamed upload (placeholder, points 1..1023, point 0 through the address wrap)
-    /// leaves every stored point and jump flag equal to `point` over the same samples, and ends as `apply` does.
+    /// Wrap proof (a): the streamed upload (placeholder, points 1..1023, point 0 through the
+    /// address wrap) leaves every stored point and jump flag equal to `point` over the same
+    /// samples, and ends as `apply` does.
     #[test]
     #[expect(
         clippy::needless_range_loop,
@@ -687,7 +701,8 @@ mod tests {
     }
 
     /// Every built-in shape fed over slices (`Upload::render`) ends in the table and the registers
-    /// `apply` leaves, and no slice writes more than `RENDER_POINTS` points (one gen_jump + gen_data pair each).
+    /// `apply` leaves, and no slice writes more than `RENDER_POINTS` points (one gen_jump +
+    /// gen_data pair each).
     #[test]
     fn rendered_upload_equals_apply() {
         let c = cal();
@@ -699,7 +714,8 @@ mod tests {
         ];
         shapes.extend(Arb::ALL.map(Shape::Arb));
         shapes.extend((0..5).map(Shape::Bits));
-        // a state per register: the last write of every register but the table's own (data / jump / pointer)
+        // a state per register: the last write of every register but the table's own (data / jump /
+        // pointer)
         let regs_of = |w: &[(u8, u16)]| {
             let mut m = std::collections::BTreeMap::new();
             for &(reg, v) in w {
@@ -746,7 +762,8 @@ mod tests {
         }
     }
 
-    /// The upload's end with the output off writes point 0 and the settings only: no GEN_ON / GEN_OUTPUT write.
+    /// The upload's end with the output off writes point 0 and the settings only: no GEN_ON /
+    /// GEN_OUTPUT write.
     #[test]
     fn streamed_upload_can_end_with_the_output_off() {
         let (c, g) = (cal(), Gen::default());
@@ -771,8 +788,9 @@ mod tests {
         assert_eq!(w.last(), Some(&(regs::addr::CMD_GEN_APPLY, 1)), "the apply ends the upload");
     }
 
-    /// Bus log: burst writes count, period lo, period hi before gen_mode; Off / output off write gen_mode 0;
-    /// the apply command last; a manual trigger writes the burst command only; Sweep / AM / FM apply without a restart.
+    /// Bus log: burst writes count, period lo, period hi before gen_mode; Off / output off write
+    /// gen_mode 0; the apply command last; a manual trigger writes the burst command only; Sweep /
+    /// AM / FM apply without a restart.
     #[test]
     fn mod_hw_write_order_and_trigger() {
         use regs::addr::{GEN_BURST_COUNT, GEN_BURST_PERIOD_HI, GEN_BURST_PERIOD_LO, GEN_MODE};
@@ -840,7 +858,8 @@ mod tests {
         Upload::new().render(&mut RegFile::default(), &g, 0);
     }
 
-    /// The image of this map answers (the sync's and the trigger's image gate, `image::Loaded::read`).
+    /// The image of this map answers (the sync's and the trigger's image gate,
+    /// `image::Loaded::read`).
     fn scope() -> RegFile<fpga_model::Answers> {
         RegFile::with(fpga_model::Answers::new(&[
             (regs::addr::FPGA_READY, 1),
@@ -1091,8 +1110,9 @@ mod tests {
         assert!(b.log().is_empty() && !r.applied.ramp());
     }
 
-    /// ModRun: a file load blocks every pass access; Off (or output off) after an armed run writes gen_mode 0
-    /// once, then nothing; a foreign image gets no write and no run until the next generator write.
+    /// ModRun: a file load blocks every pass access; Off (or output off) after an armed run writes
+    /// gen_mode 0 once, then nothing; a foreign image gets no write and no run until the next
+    /// generator write.
     #[test]
     fn modrun_loading_off_and_image_gate() {
         use regs::addr::{GEN_MODE, IMAGE_ID};
@@ -1133,8 +1153,9 @@ mod tests {
         assert_eq!(b.reads_of(IMAGE_ID), 1);
     }
 
-    /// The noise level rides on every gen_mode write (gen_mode [5:3]): each mode's word carries it, output off writes 0, and plain mode (Off) with the output on writes the level alone (and 0 once when it
-    /// returns to 0).
+    /// The noise level rides on every gen_mode write (gen_mode [5:3]): each mode's word carries it,
+    /// output off writes 0, and plain mode (Off) with the output on writes the level alone (and 0
+    /// once when it returns to 0).
     #[test]
     fn noise_level_rides_on_every_gen_mode_write() {
         use regs::addr::GEN_MODE;
@@ -1181,9 +1202,9 @@ mod tests {
         assert_eq!(b.writes(), [(GEN_MODE, 0), (regs::addr::CMD_GEN_APPLY, 0)]);
     }
 
-    /// ModRun Burst: a trigger syncs a pending write first (count, period, gen_mode), then writes one burst
-    /// command per trigger; a resync starts no burst; no trigger while loading, before an image load, with the
-    /// output off or without the manual start.
+    /// ModRun Burst: a trigger syncs a pending write first (count, period, gen_mode), then writes
+    /// one burst command per trigger; a resync starts no burst; no trigger while loading, before an
+    /// image load, with the output off or without the manual start.
     #[test]
     fn modrun_burst_trigger() {
         use regs::addr::{
@@ -1225,7 +1246,8 @@ mod tests {
         assert!(r.trigger(&mut b, Some(&g), TableFeed::Idle, &m));
         assert!(r.trigger(&mut b, Some(&g), TableFeed::Idle, &m));
         assert_eq!(b.writes(), [fire, fire]);
-        // a resync (generator write) with the same rows applies nothing and starts no burst; the pass then rests
+        // a resync (generator write) with the same rows applies nothing and starts no burst; the
+        // pass then rests
         r.dirty();
         b.clear_log();
         r.pass(
@@ -1277,15 +1299,17 @@ mod tests {
         restarts(&b.writes())
     }
 
-    /// Offset-only edits send the band reference and no apply (the waveform and a running burst go on); an amplitude or
-    /// a frequency edit restarts the waveform once, also with noise; a new noise level keeps the phase.
+    /// Offset-only edits send the band reference and no apply (the waveform and a running burst go
+    /// on); an amplitude or a frequency edit restarts the waveform once, also with noise; a new
+    /// noise level keeps the phase.
     #[test]
     fn edits_that_keep_the_phase() {
         for noise in [0, 3] {
             let (mut run, mut b) = (ModRun::default(), scope());
             let (mut g, mut m) = (mg(10_000), GenMod::new());
             m.set_noise(noise);
-            // output on: one restart by the end of the table upload, none by the pass that writes the noise level
+            // output on: one restart by the end of the table upload, none by the pass that writes
+            // the noise level
             let r = apply(&mut b, &cal(), &g, &mut run.applied);
             run.dirty();
             b.clear_log();
@@ -1313,8 +1337,8 @@ mod tests {
         }
     }
 
-    /// Burst: an offset edit does not stop a running burst (no apply); a new burst count does. After Sweep the first
-    /// retune ends the ramp, with an apply.
+    /// Burst: an offset edit does not stop a running burst (no apply); a new burst count does.
+    /// After Sweep the first retune ends the ramp, with an apply.
     #[test]
     fn edits_during_burst_and_after_sweep() {
         let (mut run, mut b) = (ModRun::default(), scope());
@@ -1330,7 +1354,8 @@ mod tests {
         m.set_stop_hz(50_000);
         edit(&mut run, &mut b, &g, &m);
         passes_until_on(&mut run, &mut b, &g, &m);
-        // while Sweep runs no edit restarts the phase: a new amplitude, a new noise level, a table upload
+        // while Sweep runs no edit restarts the phase: a new amplitude, a new noise level, a table
+        // upload
         g.ampl_mv = 900;
         assert_eq!(edit(&mut run, &mut b, &g, &m), (0, 1), "sweep: the retune");
         m.set_noise(2);

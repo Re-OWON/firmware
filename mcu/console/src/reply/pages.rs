@@ -12,14 +12,16 @@ pub const SPAN_PAGE_COLS: usize = 10;
 /// Display columns of one `SHADOWF? <p>` page (the grammar bound 0..9 in `parse/table.rs`).
 pub const FFT_PAGE_COLS: usize = 30;
 
-/// `<label> -` (no finished run of the shown record), label `SHADOWS` / `SHADOWC` / `SHADOWR` / `SHADOWF`.
+/// `<label> -` (no finished run of the shown record), label `SHADOWS` / `SHADOWC` / `SHADOWR` /
+/// `SHADOWF`.
 pub fn none(label: &str) -> impl ReplyText + '_ {
     line(move |out| {
         let _ = write!(out, "{label} -");
     })
 }
 
-/// `<label> gen <g> <page> <top>/<bottom>,<top>/<bottom> ..` (label `SHADOWS` / `SHADOWC`; 10 columns per page).
+/// `<label> gen <g> <page> <top>/<bottom>,<top>/<bottom> ..` (label `SHADOWS` / `SHADOWC`; 10
+/// columns per page).
 pub fn spans<'a>(label: &'a str, gen: u32, page: u8, cols: &'a [SpanCols]) -> impl ReplyText + 'a {
     line(move |out| {
         let _ = write!(out, "{} gen {} {}", label, gen, u32::from(page));

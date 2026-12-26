@@ -19,10 +19,12 @@ mod table {
 pub use table::*;
 
 // Row kinds (regmap_v3 kinds W S R Q E P T + values of several rows); the generated table has one
-// constant per row of its kind. The fields are crate-private: only the table makes rows, and a `Fifo` has no address
-// accessor, so its one CPU read is `Bus::pop` (a `read_row` / `read_raw` of it does not compile).
+// constant per row of its kind. The fields are crate-private: only the table makes rows, and a
+// `Fifo` has no address accessor, so its one CPU read is `Bus::pop` (a `read_row` / `read_raw` of
+// it does not compile).
 
-/// Settings row (kind W): stored bits `width`, `signed` = a two's complement value (regmap_v3.SIGNED).
+/// Settings row (kind W): stored bits `width`, `signed` = a two's complement value
+/// (regmap_v3.SIGNED).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Setting {
     pub(crate) addr: u8,
@@ -34,7 +36,8 @@ pub struct Setting {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Strobe(pub(crate) u8);
 
-/// Read row (kind R, no side effect): the value's `width` / `signed` (regmap_v3.STATUS_FIELDS; 16 when unlisted).
+/// Read row (kind R, no side effect): the value's `width` / `signed` (regmap_v3.STATUS_FIELDS; 16
+/// when unlisted).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ReadRow {
     pub(crate) addr: u8,
@@ -84,8 +87,8 @@ pub struct Stream(pub(crate) u8);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Wide<const N: usize>(pub(crate) [u8; N]);
 
-/// A value in N >= 2 read rows (regmap_v3.STATUS_FIELDS with N rows, e.g. EVENTS_CH1, SEG_TIME): rows low first,
-/// `width` bits.
+/// A value in N >= 2 read rows (regmap_v3.STATUS_FIELDS with N rows, e.g. EVENTS_CH1, SEG_TIME):
+/// rows low first, `width` bits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ReadWide<const N: usize> {
     pub(crate) rows: [u8; N],
@@ -194,7 +197,8 @@ impl ReadRow {
 }
 
 impl Fifo {
-    /// The row address as a DMA source: for a `Burst` implementation only (its CPU read is `Bus::pop`).
+    /// The row address as a DMA source: for a `Burst` implementation only (its CPU read is
+    /// `Bus::pop`).
     pub const fn dma_source(self) -> u8 {
         self.0
     }
@@ -257,10 +261,10 @@ impl<const N: usize> ReadWide<N> {
     }
 }
 
-/// One 16-bit register access on the FPGA bus. An implementation gives the raw access (`write_raw` / `read_raw`);
-/// a program uses the typed method of the row's kind (`set`, `strobe`, `read_row`, `pop`, ...). Raw access by
-/// address is for the console (`R` / `W` by number) and the bus implementations / models only.
-/// A new method is forwarded in `impl Bus for &mut T` too.
+/// One 16-bit register access on the FPGA bus. An implementation gives the raw access (`write_raw`
+/// / `read_raw`); a program uses the typed method of the row's kind (`set`, `strobe`, `read_row`,
+/// `pop`, ...). Raw access by address is for the console (`R` / `W` by number) and the bus
+/// implementations / models only. A new method is forwarded in `impl Bus for &mut T` too.
 pub trait Bus {
     fn write_raw(&mut self, reg: u8, value: u16);
     fn read_raw(&mut self, reg: u8) -> u16;
@@ -324,8 +328,8 @@ pub trait Bus {
             self.push(row, w);
         }
     }
-    /// The 0xBE reload trigger (an image-ID row write, regmap_v3.STROBE_PATH): `key` = RELOAD_KEY (or a slot's key)
-    /// starts the reload, 0 ends the pulse.
+    /// The 0xBE reload trigger (an image-ID row write, regmap_v3.STROBE_PATH): `key` = RELOAD_KEY
+    /// (or a slot's key) starts the reload, 0 ends the pulse.
     fn write_reload(&mut self, key: u16) {
         self.write_raw(addr::IMAGE_ID, key);
     }
@@ -339,7 +343,8 @@ pub trait Bus {
     }
 }
 
-/// The rows low first as one value (16 bits each); one body for every row count of `Bus::read_wide`.
+/// The rows low first as one value (16 bits each); one body for every row count of
+/// `Bus::read_wide`.
 fn read_rows<B: Bus + ?Sized>(bus: &mut B, rows: &[u8]) -> u64 {
     let mut value = 0u64;
     for (k, &reg) in rows.iter().enumerate() {
@@ -413,9 +418,9 @@ impl<T: Bus> Bus for &mut T {
 }
 
 /// A FIFO burst on the FPGA bus: `buf.len()` pops of the FIFO row `fifo` into `buf` while `during`
-/// runs, the transfer ended at return (the fw: one DMA transfer, `during` = the consumer of the previous piece,
-/// overlapping it; dma.rs Dma::read_while). `buf` stays borrowed until the transfer ended, so `during` cannot read
-/// it. `during` does not run when the start fails.
+/// runs, the transfer ended at return (the fw: one DMA transfer, `during` = the consumer of the
+/// previous piece, overlapping it; dma.rs Dma::read_while). `buf` stays borrowed until the transfer
+/// ended, so `during` cannot read it. `during` does not run when the start fails.
 pub trait Burst {
     type Error;
     fn read_while<R>(
@@ -544,7 +549,8 @@ mod tests {
         assert_eq!(lent.0, every);
     }
 
-    /// Each kind's method makes the raw accesses of its rows: a wide value low word first, a ReadWide low row first + mask.
+    /// Each kind's method makes the raw accesses of its rows: a wide value low word first, a
+    /// ReadWide low row first + mask.
     #[test]
     fn kind_methods_bus_traffic() {
         let mut b = Log::default();

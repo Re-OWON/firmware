@@ -1,13 +1,15 @@
-//! A made-up settings / calibration record for the host tests, in the layout of `SYSTEM/TABLE.BIN` (offsets: scope-core
-//! `fe.rs` and `gen.rs`). The numbers are invented: round values of a plausible size, from no instrument.
-//! Used as `#[cfg(test)] #[path = "../../testdata/record.rs"] mod test_record;` (path relative to the including file).
+//! A made-up settings / calibration record for the host tests, in the layout of `SYSTEM/TABLE.BIN`
+//! (offsets: scope-core `fe.rs` and `gen.rs`). The numbers are invented: round values of a
+//! plausible size, from no instrument. Used as
+//! `#[cfg(test)] #[path = "../../testdata/record.rs"] mod test_record;` (path relative to the
+//! including file).
 
 pub const TABLE: &[u8] = &build();
 
 extern crate std;
 
-/// The record of the authors' instrument, only for tests marked `#[recorded("testdata/TABLE.BIN")]`: their expected values
-/// were worked out from that record.
+/// The record of the authors' instrument, only for tests marked
+/// `#[recorded("testdata/TABLE.BIN")]`: their expected values were worked out from that record.
 pub fn device_table() -> std::vec::Vec<u8> {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../testdata/TABLE.BIN");
     std::fs::read(path).unwrap_or_else(|e| panic!("{path}: {e}"))
@@ -15,7 +17,8 @@ pub fn device_table() -> std::vec::Vec<u8> {
 
 /// Offset DAC mid code of CH1 / CH2 (trace position 0).
 const DAC_MID: [u16; 2] = [15_000, 15_040];
-/// Half the offset DAC span per range 4..=13 (the attenuator repeats the first five steps at range 9).
+/// Half the offset DAC span per range 4..=13 (the attenuator repeats the first five steps at range
+/// 9).
 const DAC_HALF: [u16; 10] = [140, 280, 700, 1400, 2800, 140, 280, 570, 1430, 2840];
 /// Gain word at range 4 of CH1 / CH2; one less per range step.
 const GAIN: [u16; 2] = [980, 960];

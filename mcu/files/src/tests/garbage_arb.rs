@@ -1,5 +1,6 @@
-//! Random-input test: the arb CSV parser (files::arb::Parser, samples_of) on random text; never a panic, one value
-//! at most per line, `samples_of` ends (Ok or Bad file) and hands the sink only table points (index < TABLE_LEN), at most TABLE_LEN of them on Ok.
+//! Random-input test: the arb CSV parser (files::arb::Parser, samples_of) on random text; never a
+//! panic, one value at most per line, `samples_of` ends (Ok or Bad file) and hands the sink only
+//! table points (index < TABLE_LEN), at most TABLE_LEN of them on Ok.
 use super::{Vec, garbage};
 use crate::arb::samples_of;
 use crate::arb_text::Parser;
@@ -43,7 +44,8 @@ const FIELDS: &[&str] = &[
 ];
 const SEPS: &[&str] = &[",", ",", ";", "\t", " ", ",,", "\r\n", "\n", "\n", "\r", "\"", "#"];
 
-/// A CSV-like text: lines of fields (header lines, empty fields, huge / tiny / malformed numbers) or raw bytes.
+/// A CSV-like text: lines of fields (header lines, empty fields, huge / tiny / malformed numbers)
+/// or raw bytes.
 fn text(rng: &mut garbage::Lcg) -> Vec<u8> {
     let mut t = Vec::new();
     if rng.chance(5) {

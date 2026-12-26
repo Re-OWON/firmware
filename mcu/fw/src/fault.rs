@@ -1,16 +1,19 @@
-//! Crash handling for unattended SWD work (project rule: no watchdog reset while an ST-Link debugger is connected).
-//! The free watchdog (FWDGT) cannot be stopped once the bootloader started it, and a watchdog reset
-//! while the debugger is connected would end the session. So every crash path (HardFault,
-//! unhandled interrupt, panic) ends in `stop_here`:
-//! - debugger attached (DHCSR C_DEBUGEN): BKPT -> core halted; FWDGT is held while halted (DBGMCU_CR FWDGT_HOLD,
-//!   set by openocd's stm32f1x.cfg) -> the unit stays on and the debugger sees the crash;
-//! - a debugger was used this power cycle but is gone (DBGMCU_CR FWDGT_HOLD still set; DBGMCU is reset only by
-//!   power-on): keep reloading FWDGT -> the unit stays on until a debugger attaches;
-//! - no debugger since power-on: no reload -> FWDGT reset -> the bootloader's reset stub re-raises PA1 -> reboot; the
-//!   third restart in a row ends in the USB rescue of the bootloader (settings crash_count).
+//! Crash handling for unattended SWD work (project rule: no watchdog reset while an ST-Link
+//! debugger is connected). The free watchdog (FWDGT) cannot be stopped once the bootloader started
+//! it, and a watchdog reset while the debugger is connected would end the session. So every crash
+//! path (HardFault, unhandled interrupt, panic) ends in `stop_here`:
+//! - debugger attached (DHCSR C_DEBUGEN): BKPT -> core halted; FWDGT is held while halted
+//!   (DBGMCU_CR FWDGT_HOLD, set by openocd's stm32f1x.cfg) -> the unit stays on and the debugger
+//!   sees the crash;
+//! - a debugger was used this power cycle but is gone (DBGMCU_CR FWDGT_HOLD still set; DBGMCU is
+//!   reset only by power-on): keep reloading FWDGT -> the unit stays on until a debugger attaches;
+//! - no debugger since power-on: no reload -> FWDGT reset -> the bootloader's reset stub re-raises
+//!   PA1 -> reboot; the third restart in a row ends in the USB rescue of the bootloader (settings
+//!   crash_count).
 //!
-//! The crash is recorded in `FAULT_RECORD` (.preserved RAM of memory.x: not touched by the bootloader, survives
-//! a system reset, lost at power-off; the debugger reads it by its symbol address).
+//! The crash is recorded in `FAULT_RECORD` (.preserved RAM of memory.x: not touched by the
+//! bootloader, survives a system reset, lost at power-off; the debugger reads it by its symbol
+//! address).
 
 use app::crash_record::{
     FaultRecord, FaultStatus, KIND_HARDFAULT, KIND_UNHANDLED_IRQ, frame_record, panic_calls,
@@ -28,21 +31,22 @@ const DHCSR_C_DEBUGEN: u32 = 1 << 0;
 const DBGMCU_CR: *const u32 = 0xE004_2004 as *const u32;
 const DBGMCU_CR_FWDGT_HOLD: u32 = 1 << 8;
 
-/// True while a debugger is attached (DHCSR C_DEBUGEN) or was used since power-on (DBGMCU_CR FWDGT_HOLD, reset only by
-/// power-on). Used by the power key (power_key.rs: longer hold during SWD sessions) and console
-/// `UP?` (`dbg 0|1`).
+/// True while a debugger is attached (DHCSR C_DEBUGEN) or was used since power-on (DBGMCU_CR
+/// FWDGT_HOLD, reset only by power-on). Used by the power key (power_key.rs: longer hold during SWD
+/// sessions) and console `UP?` (`dbg 0|1`).
 pub fn debugger_seen() -> bool {
     debugger_attached() || debugger_used()
 }
 
-/// DHCSR C_DEBUGEN: a debugger is attached now (also console `HANG`'s refusal, console_cmd/device.rs).
+/// DHCSR C_DEBUGEN: a debugger is attached now (also console `HANG`'s refusal,
+/// console_cmd/device.rs).
 pub(crate) fn debugger_attached() -> bool {
     // SAFETY: `DCB::PTR` is the core debug block; DHCSR is an always-readable register.
     !cfg!(test) && unsafe { (*cortex_m::peripheral::DCB::PTR).dhcsr.read() & DHCSR_C_DEBUGEN != 0 }
 }
 
-/// DBGMCU_CR FWDGT_HOLD: a debugger was used since power-on (the watchdog counter is held in debug; also console
-/// `HANG`'s refusal).
+/// DBGMCU_CR FWDGT_HOLD: a debugger was used since power-on (the watchdog counter is held in debug;
+/// also console `HANG`'s refusal).
 pub(crate) fn debugger_used() -> bool {
     // SAFETY: aligned read of an always-readable DBGMCU register.
     !cfg!(test) && unsafe { read_volatile(DBGMCU_CR) & DBGMCU_CR_FWDGT_HOLD != 0 }
@@ -75,7 +79,8 @@ fn fault_status() -> FaultStatus {
     }
 }
 
-/// The app has run for `GOOD_RUN_MS`: the bootloader's count of restarts in a row starts again at 0.
+/// The app has run for `GOOD_RUN_MS`: the bootloader's count of restarts in a row starts again
+/// at 0.
 #[cfg(not(test))] // host: no preserved RAM
 pub(crate) fn clear_restart_count() {
     // SAFETY: aligned RAM outside every linker section (memory.x), used by the bootloader and here.

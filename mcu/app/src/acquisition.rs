@@ -1,6 +1,7 @@
 //! The acquisition side of the application layer: the port the fw's acquisition engine implements
-//! (`Ports::start`, fw acquire::Acquire) and the start / restart paths the keys, SCPI, the console, autoset and self-cal
-//! share. The engine's start is called from `start_shown` only; everything else restarts through it.
+//! (`Ports::start`, fw acquire::Acquire) and the start / restart paths the keys, SCPI, the console,
+//! autoset and self-cal share. The engine's start is called from `start_shown` only; everything
+//! else restarts through it.
 use crate::command::{App, Ports};
 use scope_core::setup::Setup;
 use ui::note::{Message, Note};
@@ -39,8 +40,9 @@ impl StartNote {
 }
 
 impl App {
-    /// Start the acquisition with `setup`; the shown Setup (`acq_setup`) becomes `setup` when it started, else None.
-    /// The last measure results stay (boot, FPGA reload: `restart` clears them).
+    /// Start the acquisition with `setup`; the shown Setup (`acq_setup`) becomes `setup` when it
+    /// started, else None. The last measure results stay (boot, FPGA reload: `restart` clears
+    /// them).
     pub(crate) fn start_shown<P: Ports>(&mut self, ac: &mut P, setup: Setup) -> P::Outcome {
         let outcome = ac.start(&setup);
         let refused = P::refused(&outcome);
@@ -57,25 +59,25 @@ impl App {
         }
     }
 
-    /// `start_shown` and the last measure results go (they belong to the record of the old setup); the user's Setup stays.
+    /// `start_shown` and the last measure results go (they belong to the record of the old setup);
+    /// the user's Setup stays.
     pub(crate) fn restart<P: Ports>(&mut self, ac: &mut P, setup: Setup) -> P::Outcome {
         let outcome = self.start_shown(ac, setup);
         self.meas_last = [None; 2];
         outcome
     }
 
-    /// A changed user Setup restarts a running acquisition with it (also an h_pos change that moves the pre/post split)
-    /// A held record (RUN/STOP stopped or a finished Single) stays held: a
-    /// horizontal-position-only change pans it (window registers) instead of re-arming (the record keeps its split and
-    /// `user` h_pos clamps to its range, Ports::pan); any other change keeps the held record and its
-    /// shown Setup and RUN starts with the user's Setup (`run_stop_shown`; a pan-only change resumes with the new split,
-    /// fw acquire::run_stop). The exception is the trigger sweep: another
-    /// sweep than at the last start or STOP (`armed_sweep`) restarts even a held record
-    /// (AUTO/NORMAL/SINGLE is the arm command). The same sweep chosen again is no change here:
-    /// a finished Single is armed again by RUN/STOP, or by SCPI with `:TRIGger:SWEep SINGle`, which
-    /// asks for RUN then. Nothing started (the last start was refused): the
-    /// start is tried again.
-    /// Shared by the keys and SCPI.
+    /// A changed user Setup restarts a running acquisition with it (also an h_pos change that moves
+    /// the pre/post split) A held record (RUN/STOP stopped or a finished Single) stays held: a
+    /// horizontal-position-only change pans it (window registers) instead of re-arming (the record
+    /// keeps its split and `user` h_pos clamps to its range, Ports::pan); any other change keeps
+    /// the held record and its shown Setup and RUN starts with the user's Setup (`run_stop_shown`;
+    /// a pan-only change resumes with the new split, fw acquire::run_stop). The exception is the
+    /// trigger sweep: another sweep than at the last start or STOP (`armed_sweep`) restarts even a
+    /// held record (AUTO/NORMAL/SINGLE is the arm command). The same sweep chosen again is no
+    /// change here: a finished Single is armed again by RUN/STOP, or by SCPI with
+    /// `:TRIGger:SWEep SINGle`, which asks for RUN then. Nothing started (the last start was
+    /// refused): the start is tried again. Shared by the keys and SCPI.
     pub fn restart_with<P: Ports>(&mut self, ac: &mut P) {
         let Some(shown) = self.acq_setup else {
             self.restart(ac, *self.user);
@@ -90,7 +92,8 @@ impl App {
                 }
             }
         } else if ac.held(&shown) && self.armed_sweep == self.user.sweep {
-            // STOP keeps STOP: the user h_pos still pans the held record (its other fields wait for RUN: the note)
+            // STOP keeps STOP: the user h_pos still pans the held record (its other fields wait for
+            // RUN: the note)
             self.start_note = Some(StartNote::AppliesAtRun);
             if shown.h_pos_ps != self.user.h_pos_ps {
                 let moved = Setup { h_pos_ps: self.user.h_pos_ps, ..shown };
@@ -110,8 +113,8 @@ impl App {
         self.user.h_pos_ps = h_pos_ps;
     }
 
-    /// The user Setup differs from the shown one in more than h_pos (a change `restart_with` kept for RUN on a held
-    /// record, or one not yet started).
+    /// The user Setup differs from the shown one in more than h_pos (a change `restart_with` kept
+    /// for RUN on a held record, or one not yet started).
     pub(crate) fn changed_in_stop(&self) -> bool {
         self.acq_setup.is_some_and(|a| Setup { h_pos_ps: self.user.h_pos_ps, ..a } != *self.user)
     }
@@ -120,9 +123,9 @@ impl App {
     /// again, false when it is refused again.
     /// A held record with a user Setup changed in STOP
     /// resumes with that Setup (a restart: the engine's start runs); else the engine's toggle.
-    /// A running record with another Setup than the user's is the pass of an autoset this STOP ended:
-    /// it is held as it is (a start with the user Setup here would leave no record to hold), and RUN
-    /// takes the user Setup.
+    /// A running record with another Setup than the user's is the pass of an autoset this STOP
+    /// ended: it is held as it is (a start with the user Setup here would leave no record to hold),
+    /// and RUN takes the user Setup.
     pub(crate) fn run_stop_shown<P: Ports>(&mut self, ac: &mut P) -> bool {
         let Some(shown) = self.acq_setup else {
             self.restart(ac, *self.user);
@@ -149,8 +152,9 @@ mod tests {
     use fpgamap::Bus;
     use ui::menu::UserSettings;
 
-    /// Engine model: owns its bus; `starts` counts Ports::start; a start writes one marker row (WIN_OFFSET, h_pos low bits) and
-    /// reports `start_ok`; `held` = pan answers (fw Acquire::pan returns Some only on a held record).
+    /// Engine model: owns its bus; `starts` counts Ports::start; a start writes one marker row
+    /// (WIN_OFFSET, h_pos low bits) and reports `start_ok`; `held` = pan answers (fw Acquire::pan
+    /// returns Some only on a held record).
     struct EngineModel {
         start_ok: bool,
         held: bool,
@@ -261,12 +265,12 @@ mod tests {
         assert_eq!((ac.starts, app.acq_setup), (2, Some(user)));
     }
 
-    /// A sweep difference restarts a held record (a finished Single re-armed by choosing Single); another
-    /// deferred field (coupling here) does not.
+    /// A sweep difference restarts a held record (a finished Single re-armed by choosing Single);
+    /// another deferred field (coupling here) does not.
     #[test]
     fn restart_with_pans_after_a_deferred_change() {
-        // held, the V/div differs (deferred to RUN) and h_pos moved: the record pans, no start, the shown
-        // range stays, the note is asked
+        // held, the V/div differs (deferred to RUN) and h_pos moved: the record pans, no start, the
+        // shown range stays, the note is asked
         let shown = Setup::default();
         let mut user = Setup { h_pos_ps: shown.h_pos_ps + 1000, ..shown };
         user.ch[0].range = shown.ch[0].range + 1;

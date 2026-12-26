@@ -109,7 +109,8 @@ pub struct Layers<'a> {
     /// The live spans per channel and plot column (fw/take_run TakeRunner::spans(); EMPTY = not
     /// drawn).
     pub spans: &'a [[Span; SPAN_COLS]; 2],
-    /// The REF words per slot and plot column as uploaded (None = slot not shown; fw ref_io::ref_words_into_arena).
+    /// The REF words per slot and plot column as uploaded (None = slot not shown; fw
+    /// ref_io::ref_words_into_arena).
     pub refs: [Option<&'a [u16; scope_core::refwave::COLS]>; SLOTS],
     /// Span lane 2 (the FRAME? `S 3` lines): drawn under CH2, over REF, in palette register 10
     /// (compose stage 4: hit3[2]); None = not given (nothing drawn).
@@ -260,8 +261,8 @@ mod tests {
         }
     }
 
-    /// REF under the CH spans, over the graticule; EMPTY and word 0 draw nothing in rows -100..99 (columns 0 and
-    /// 299 included); a hidden slot (None) draws nothing.
+    /// REF under the CH spans, over the graticule; EMPTY and word 0 draw nothing in rows -100..99
+    /// (columns 0 and 299 included); a hidden slot (None) draws nothing.
     #[test]
     fn ref_layer() {
         let mut s = none();
@@ -300,8 +301,8 @@ mod tests {
     }
 
     /// The picture of the uploaded trace (the span port model's shown buffers after
-    /// FrameUpload::pass + a frame, crate::span_port) == the picture of the own spans, two lanes, every screen pixel;
-    /// plot columns 0, 150 and 299 drawn in both lanes.
+    /// FrameUpload::pass + a frame, crate::span_port) == the picture of the own spans, two lanes,
+    /// every screen pixel; plot columns 0, 150 and 299 drawn in both lanes.
     #[test]
     fn uploaded_trace_composes_as_the_own_spans() {
         use crate::span_port::SpanPort;
@@ -328,7 +329,8 @@ mod tests {
                 assert_eq!(uploaded.under(x, y), direct.under(x, y), "x {x} y {y}");
             }
         }
-        // the columns at both ends and the centre carry both trace colours (the compare above is not all-black)
+        // the columns at both ends and the centre carry both trace colours (the compare above is
+        // not all-black)
         let row = |y: i8| (CENTRE_ROW as i32 - i32::from(y)) as usize;
         for c in [0, 150, 299] {
             let x = PLOT_COL0 + c;

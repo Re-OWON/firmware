@@ -1,4 +1,5 @@
-// Put memory.x on the linker search path (cortex-m-rt link.x includes it), and stamp the app build id.
+// Put memory.x on the linker search path (cortex-m-rt link.x includes it), and stamp the app build
+// id.
 use std::{env, fs, path::PathBuf, process::Command};
 
 mod build_id;
@@ -19,9 +20,10 @@ fn main() {
     println!("cargo:rerun-if-changed=memory.x");
 
     // App build id: `*IDN?` version field = `<VERSION>+<commit>[.dirty][.nodebug]`, so two app
-    // builds differ (s3_exit --table same-image check). Dirty = an uncommitted change in SOURCES. Every file there
-    // is watched, so an edit that cargo builds in also renews the id; HEAD moves (reflog) and index
-    // writes are watched below. A listed file that is deleted runs this script on every build.
+    // builds differ (s3_exit --table same-image check). Dirty = an uncommitted change in SOURCES.
+    // Every file there is watched, so an edit that cargo builds in also renews the id; HEAD moves
+    // (reflog) and index writes are watched below. A listed file that is deleted runs this script
+    // on every build.
     let sources = |args: &[&str]| git(&[args, &["--"], &SOURCES].concat());
     let files = sources(&["ls-files", "-z", "--cached", "--others", "--exclude-standard"]);
     for file in files.iter().flat_map(|list| list.split_terminator('\0')) {

@@ -22,12 +22,14 @@ pub use scope_core::user::SHOWN_MAX;
 /// The readout label per measurement type (Kind::ALL order): the type's name.
 pub const LABELS: [&str; Kind::COUNT] = TYPE_NAMES;
 const LINE_H: i32 = crate::draw::CELL_H;
-/// The pen column of every readout line (the panel starts at the key area left edge + 2, the text 1 px in).
+/// The pen column of every readout line (the panel starts at the key area left edge + 2, the text 1
+/// px in).
 pub(crate) const READOUT_X: i32 = KEY_AREA.x0 + 3;
 /// Slot width of one readout line (On / All panels): the value ends here.
 pub(crate) const LINE_SLOT_W: i32 = 6 * 14;
-/// Slot width of one Stats cell (the cells start 80 px apart; 3 px pen gap, and a value ending in the S face's "V" ends
-/// its pen on V's blank right bearing, so >= 4 blank ink columns separate two cells).
+/// Slot width of one Stats cell (the cells start 80 px apart; 3 px pen gap, and a value ending in
+/// the S face's "V" ends its pen on V's blank right bearing, so >= 4 blank ink columns separate two
+/// cells).
 pub(crate) const STAT_SLOT_W: i32 = 77;
 
 /// What the readout shows.
@@ -37,7 +39,8 @@ pub struct MeasureView<'a> {
     pub mask: u16,
     /// Math is green, tagged "Math" at the right.
     pub ch: Source,
-    /// The source's last values per type (None = '-': no edges / no complete interval / channel off); None = all '-'.
+    /// The source's last values per type (None = '-': no edges / no complete interval / channel
+    /// off); None = all '-'.
     pub values: Option<&'a [Option<Value>; Kind::COUNT]>,
     /// The unit of the source's levels (a channel's are measured at the BNC, shown at the probe
     /// tip).
@@ -49,7 +52,8 @@ impl MeasureView<'_> {
         MeasureView { mask: 0, ch: Source::CH1, values: None, unit: LevelUnit::Probe(Probe::X1) };
 }
 
-/// The readout ink of Source `source`: CH1 yellow, CH2 light blue, Math green (the channel colours stay the channels').
+/// The readout ink of Source `source`: CH1 yellow, CH2 light blue, Math green (the channel colours
+/// stay the channels').
 fn source_colour(source: Source) -> crate::Code {
     match source {
         Source::Channel(ChannelId::Ch1) => carbon::CH1,
@@ -196,7 +200,8 @@ mod amp_tests {
     }
 }
 
-/// `milli` / 1000 with `decimals` (1 or 2) fraction digits, rounded half away from zero, e.g. "-6.02dB", "45.0\u{b0}".
+/// `milli` / 1000 with `decimals` (1 or 2) fraction digits, rounded half away from zero, e.g.
+/// "-6.02dB", "45.0\u{b0}".
 fn fixed(t: &mut Text24, milli: i64, decimals: u32, unit: &str) -> core::fmt::Result {
     let div = 10u64.pow(3 - decimals);
     let q = (milli.unsigned_abs() + div / 2) / div;
@@ -261,12 +266,14 @@ fn stat_text(label: &str, k: usize, x: Option<i64>, unit: LevelUnit) -> LabelBuf
     t
 }
 
-/// Screen rows any readout ending at `bottom` can touch (SHOWN_MAX lines): the dirty range of a value change.
+/// Screen rows any readout ending at `bottom` can touch (SHOWN_MAX lines): the dirty range of a
+/// value change.
 pub const fn rows(bottom: i32) -> (i32, i32) {
     rows_lines(bottom, SHOWN_MAX as i32)
 }
 
-/// Screen rows of a panel of `lines` text lines ending at `bottom` (the Stats panel has two per type).
+/// Screen rows of a panel of `lines` text lines ending at `bottom` (the Stats panel has two per
+/// type).
 pub const fn rows_lines(bottom: i32, lines: i32) -> (i32, i32) {
     let top = bottom + 1 - lines * LINE_H;
     (if top < KEY_AREA.y0 + 1 { KEY_AREA.y0 + 1 } else { top }, bottom)
@@ -292,8 +299,9 @@ pub fn draw(f: &mut Frame, v: &MeasureView, bottom: i32, work: impl BandWork) {
     }
 }
 
-/// The Trend lane's labels (top right of the trace area, where the FFT label sits: the two never show together):
-/// line 1 "Mx:<max>", line 2 "Mn:<min>" of the first chosen type `k`, in the lane-1 colour (CH2's). None = no statistics.
+/// The Trend lane's labels (top right of the trace area, where the FFT label sits: the two never
+/// show together): line 1 "Mx:<max>", line 2 "Mn:<min>" of the first chosen type `k`, in the lane-1
+/// colour (CH2's). None = no statistics.
 // Use: Trend only.
 #[inline(never)]
 pub fn trend_labels(
@@ -335,9 +343,11 @@ pub fn draw_trend_labels(
     );
 }
 
-/// Columns (x0, x1 inclusive) the measure panel's cells reach for `Show` 1 On / 2 Stats / 3 All (cells `slot_cell` x..x + slot width - 1 from the panel's left edge
-/// KEY_AREA.x0 + 3; On = one column, Stats = three cells at `STAT_COLS`, All = two columns `ALL_COL2` apart). The host scope check masks the panel values
-/// (the SETUP? read-back does not carry them) over exactly these columns (the All second column 158..195 was outside the old fixed 10..157).
+/// Columns (x0, x1 inclusive) the measure panel's cells reach for `Show` 1 On / 2 Stats / 3 All
+/// (cells `slot_cell` x..x + slot width - 1 from the panel's left edge KEY_AREA.x0 + 3; On = one
+/// column, Stats = three cells at `STAT_COLS`, All = two columns `ALL_COL2` apart). The host scope
+/// check masks the panel values (the SETUP? read-back does not carry them) over exactly these
+/// columns (the All second column 158..195 was outside the old fixed 10..157).
 pub const fn panel_cols(show: u8) -> (i32, i32) {
     let x0 = KEY_AREA.x0;
     let right = match show {
@@ -350,12 +360,14 @@ pub const fn panel_cols(show: u8) -> (i32, i32) {
 
 /// Stats panel lines: two per chosen type (current + count, then avg / min / max).
 pub const STATS_LINES: i32 = 2 * SHOWN_MAX as i32;
-/// Column offsets (px from the panel's left edge) of the Stats panel's three cells and of the All panel's second column.
+/// Column offsets (px from the panel's left edge) of the Stats panel's three cells and of the All
+/// panel's second column.
 pub(crate) const STAT_COLS: [i32; 3] = [0, 80, 160];
 pub(crate) const ALL_COL2: i32 = 100;
 
-/// The Stats panel (Show = Stats): per chosen type of the Source, line 1 "<label>:<current> n:<count>", line 2
-/// "avg:<mean> min:<min> max:<max>" over the finished runs since the last reset; ending at row `bottom`.
+/// The Stats panel (Show = Stats): per chosen type of the Source, line 1 "<label>:<current>
+/// n:<count>", line 2 "avg:<mean> min:<min> max:<max>" over the finished runs since the last reset;
+/// ending at row `bottom`.
 // Use: Show = Stats only.
 #[inline(never)]
 pub fn draw_stats(
@@ -374,8 +386,8 @@ pub fn draw_stats(
     let x0 = READOUT_X;
     for (i, (k, _)) in chosen(v.mask).take(SHOWN_MAX as usize).enumerate() {
         let y = top + 2 * LINE_H * i as i32;
-        // Each line has its own row guard (line 1 = 2 texts, line 2 = 3 texts): a band holding one line
-        // does not format the other's texts
+        // Each line has its own row guard (line 1 = 2 texts, line 2 = 3 texts): a band holding one
+        // line does not format the other's texts
         let (hit1, hit2) =
             (f.rows_hit(y, y + LINE_H - 1), f.rows_hit(y + LINE_H, y + 2 * LINE_H - 1));
         if !hit1 && !hit2 {
@@ -404,8 +416,8 @@ pub fn draw_stats(
     }
 }
 
-/// The All panel (Show = All): the 12 kinds of the Source, two columns of six, ending at row `bottom`; the values are
-/// those of `v.values` (fetch mask 0xFFF).
+/// The All panel (Show = All): the 12 kinds of the Source, two columns of six, ending at row
+/// `bottom`; the values are those of `v.values` (fetch mask 0xFFF).
 // Use: Show = All only.
 #[inline(never)]
 pub fn draw_all(f: &mut Frame, v: &MeasureView, bottom: i32, work: impl BandWork) {
@@ -460,7 +472,8 @@ mod tests {
         assert_eq!(LABELS.len(), crate::menu::MEASURE_TYPES.len());
     }
 
-    /// The Measure > Type list (MEASURE_TYPES, and MEASURE_LIST built from it) reads `TYPE_NAMES`; fresh, the readout label of a type is its list name.
+    /// The Measure > Type list (MEASURE_TYPES, and MEASURE_LIST built from it) reads `TYPE_NAMES`;
+    /// fresh, the readout label of a type is its list name.
     #[test]
     fn list_name_is_the_readout_name() {
         assert_eq!(crate::menu::MEASURE_TYPES, &TYPE_NAMES[..]);
@@ -470,8 +483,9 @@ mod tests {
         }
     }
 
-    /// Every list entry fits the list's text room (x0 + 16..= x1 - 1 of the popup column) and every readout
-    /// "<label>:<widest value>" fits a Stats cell (`STAT_SLOT_W`, narrower than `LINE_SLOT_W`).
+    /// Every list entry fits the list's text room (x0 + 16..= x1 - 1 of the popup column) and every
+    /// readout "<label>:<widest value>" fits a Stats cell (`STAT_SLOT_W`, narrower than
+    /// `LINE_SLOT_W`).
     #[test]
     #[expect(
         clippy::assertions_on_constants,
@@ -481,7 +495,8 @@ mod tests {
         let (x0, x1) = crate::softkeys::box_cols(0);
         let room = (x1 - 1) - (x0 + 16) + 1;
         assert_eq!(room, 61);
-        // the popup's entries: the types (menu::defs MEASURE_LIST is built from TYPE_NAMES), then "Clear all"
+        // the popup's entries: the types (menu::defs MEASURE_LIST is built from TYPE_NAMES), then
+        // "Clear all"
         for name in TYPE_NAMES.into_iter().chain(["Clear all"]) {
             assert!(text_width(name) <= room, "{name}: {} > {room}", text_width(name));
         }
@@ -522,7 +537,8 @@ mod tests {
         }
     }
 
-    /// `draw_stats` as before statsband (the one per-type pair guard, 5 texts formatted per touched band).
+    /// `draw_stats` as before statsband (the one per-type pair guard, 5 texts formatted per touched
+    /// band).
     fn draw_stats_pair_guard(
         f: &mut Frame,
         v: &MeasureView,
@@ -564,8 +580,8 @@ mod tests {
         }
     }
 
-    /// Statsband the per-line guards change no band image (1 and 6 types, all 30 bands, Math tag, with and
-    /// without finished runs).
+    /// Statsband the per-line guards change no band image (1 and 6 types, all 30 bands, Math tag,
+    /// with and without finished runs).
     #[test]
     fn stats_per_line_guard_renders_the_pair_guard_bands_unchanged() {
         let mut st = scope_core::measure::Stats::new();
@@ -668,7 +684,8 @@ mod tests {
         );
     }
 
-    /// The host mask columns `panel_cols` hold every pixel each Show panel draws; the slot fill reaches the last column.
+    /// The host mask columns `panel_cols` hold every pixel each Show panel draws; the slot fill
+    /// reaches the last column.
     #[test]
     fn panel_cols_cover_every_show_panel() {
         let mut st = scope_core::measure::Stats::new();
@@ -704,8 +721,8 @@ mod tests {
         }
     }
 
-    /// The Math source reads green with a "Math" tag at the right of the first line, in all three panels; the
-    /// channels' panels carry no tag and keep the channel colour.
+    /// The Math source reads green with a "Math" tag at the right of the first line, in all three
+    /// panels; the channels' panels carry no tag and keep the channel colour.
     #[test]
     fn math_source_is_green_with_a_math_tag() {
         let math = Source::Math;
@@ -799,8 +816,8 @@ mod tests {
         );
     }
 
-    /// The Trend labels show the first chosen type's statistics max / min (levels at the probe tip), none
-    /// before a value; drawn in the lane-1 colour at the top right.
+    /// The Trend labels show the first chosen type's statistics max / min (levels at the probe
+    /// tip), none before a value; drawn in the lane-1 colour at the top right.
     #[test]
     fn trend_labels_show_stats_max_and_min() {
         let mut st = scope_core::measure::Stats::new();
@@ -834,8 +851,9 @@ mod tests {
         );
     }
 
-    /// Skipping the formatting of lines outside a band leaves every one of the 30 band images as before.
-    /// The FNV-1a hashes of the three panels' whole images were taken from the unguarded drawing (tree).
+    /// Skipping the formatting of lines outside a band leaves every one of the 30 band images as
+    /// before. The FNV-1a hashes of the three panels' whole images were taken from the unguarded
+    /// drawing (tree).
     #[test]
     fn band_images_are_unchanged_by_the_row_guard() {
         let fnv = |img: &crate::Image| {
@@ -864,7 +882,8 @@ mod tests {
         ];
         assert_eq!(h, GOLD);
     }
-    /// FACE_S slots: taken from the guarded drawing. Retaken at (readout labels = the type names) and at
-    /// (FACE_S "V" advance 8: V-ending values right-aligned 1 px further left; Stats cell 77) and at (face H1: new S glyph shapes and advances).
+    /// FACE_S slots: taken from the guarded drawing. Retaken at (readout labels = the type names)
+    /// and at (FACE_S "V" advance 8: V-ending values right-aligned 1 px further left; Stats
+    /// cell 77) and at (face H1: new S glyph shapes and advances).
     const GOLD: [u64; 3] = [0x07d54201603ea18f, 0xa783bcf23e6ae97f, 0x1d73cb1501f6aab5];
 }

@@ -10,8 +10,8 @@ pub(crate) mod bar;
 pub const BAR_TOP: i32 = bar::TOP;
 /// Text budget of one bar item in pixels of the S face inside a tray cell.
 pub const ITEM_TEXT_PX: i32 = bar::ITEM_TEXT_PX;
-/// The peek window (first shown entry, shown entries, column top row) for `n` entries with `current`
-/// shown (the slot-fit test reads the product's rule).
+/// The peek window (first shown entry, shown entries, column top row) for `n` entries with
+/// `current` shown (the slot-fit test reads the product's rule).
 #[cfg(test)]
 pub(crate) use bar::peek_window;
 /// The tab's page dot x and box end (the tab test reads the product's geometry).
@@ -22,12 +22,14 @@ mod cold;
 use cold::panel_draw;
 pub use cold::selfcal_panel;
 
-/// One item box of the bar as drawn: what `draw` puts in the box, resolved from the item and the settings.
+/// One item box of the bar as drawn: what `draw` puts in the box, resolved from the item and the
+/// settings.
 #[derive(Clone, Copy)]
 enum SlotView {
     /// No box.
     Empty,
-    /// Title on the upper line, the value text on the lower one (a choice, a note, an action's label, ">").
+    /// Title on the upper line, the value text on the lower one (a choice, a note, an action's
+    /// label, ">").
     Value { title: &'static str, value: &'static str },
     /// The title alone, centred between the two lines.
     TitleOnly { title: &'static str },
@@ -56,8 +58,8 @@ struct ListView {
     measures: u16,
 }
 
-/// The peek list: the Choice / Field slot, its entries (the item's options; FileNumber: the file names)
-/// and the shown one.
+/// The peek list: the Choice / Field slot, its entries (the item's options; FileNumber: the file
+/// names) and the shown one.
 #[derive(Clone, Copy)]
 pub(crate) struct PeekView {
     slot: u8,
@@ -65,13 +67,15 @@ pub(crate) struct PeekView {
     entries: &'static [&'static str],
 }
 
-/// The open menu's name and page position (the fresh tab: name, channel colour, one dot per reachable page).
+/// The open menu's name and page position (the fresh tab: name, channel colour, one dot per
+/// reachable page).
 #[derive(Clone, Copy)]
 pub(crate) struct TabView {
     name: &'static str,
     /// Some(c) = the CH1 / CH2 menu (the tab text in that channel's colour).
     ch: Option<u8>,
-    /// Reachable pages and the 0-based position of the shown one among them (`page_pos`, as the "p/n" page label).
+    /// Reachable pages and the 0-based position of the shown one among them (`page_pos`, as the
+    /// "p/n" page label).
     pages: u8,
     at: u8,
 }
@@ -86,8 +90,8 @@ struct OpenView {
     peek: Option<PeekView>,
 }
 
-/// What the menu bar shows: built by `view` from the menu, the settings and the FFT options, read by
-/// `draw`. `open` is `None` while the menu is closed (the main screen owns the rows then).
+/// What the menu bar shows: built by `view` from the menu, the settings and the FFT options, read
+/// by `draw`. `open` is `None` while the menu is closed (the main screen owns the rows then).
 #[derive(Clone, Copy)]
 pub struct MenuView {
     open: Option<OpenView>,
@@ -311,7 +315,8 @@ pub fn draw(f: &mut Frame, v: &MenuView) {
 
 /// The confirm / info panel in the trace area centre: cols 40..279, rows 80..140.
 pub const PANEL_AREA: Area = Area { x0: 40, x1: 279, y0: 80, y1: 140 };
-/// Text baselines inside the panel (FONT_6X12 / FACE_S cells, `draw::text`): title, up to three lines, the key line.
+/// Text baselines inside the panel (FONT_6X12 / FACE_S cells, `draw::text`): title, up to three
+/// lines, the key line.
 const PANEL_TITLE_Y: i32 = 90;
 pub(crate) const PANEL_LINE_Y: [i32; 3] = [102, 113, 124];
 pub(crate) const PANEL_KEY_Y: i32 = 135;
@@ -328,8 +333,8 @@ pub(crate) fn panel_frame(f: &mut Frame, title: &str) {
 
 pub(crate) use scope_core::slow_str;
 
-/// The text of the confirm panel of `act`: the title and up to three lines, '\n' between (one slow-flash literal and one
-/// UTF-8 check per panel). "" = the act has no panel.
+/// The text of the confirm panel of `act`: the title and up to three lines, '\n' between (one
+/// slow-flash literal and one UTF-8 check per panel). "" = the act has no panel.
 #[inline(always)]
 pub(crate) fn panel_text(act: Act) -> &'static str {
     match act {
@@ -364,8 +369,8 @@ pub fn reference(f: &mut Frame) {
     draw(f, &view(&m, &u, 0));
 }
 
-/// The confirm panel and the measure checklist in FACE_S (fresh look): ink inside their boxes, the key
-/// line's ": confirm" right after the key name (no 6-px column assumption).
+/// The confirm panel and the measure checklist in FACE_S (fresh look): ink inside their boxes, the
+/// key line's ": confirm" right after the key name (no 6-px column assumption).
 #[cfg(test)]
 mod fresh_panel_tests {
     extern crate std;
@@ -384,7 +389,8 @@ mod fresh_panel_tests {
         });
         let p = PANEL_AREA;
         let inner = Area { x0: p.x0 + 1, x1: p.x1 - 1, y0: p.y0 + 1, y1: p.y1 - 1 };
-        // the dim hint text and the selection fill are look roles, never the SURFACE_HI palette index (1.3:1 on the panel)
+        // the dim hint text and the selection fill are look roles, never the SURFACE_HI palette
+        // index (1.3:1 on the panel)
         assert_ne!(
             crate::look::TEXT_DIM,
             carbon::SURFACE,
@@ -437,7 +443,8 @@ mod fresh_panel_tests {
         let l = ListView { slot: 1, at: 2, measures: 0b101 };
         let img = crate::tests::image(|f| bar::list(f, &l));
         let (x0, x1) = box_cols(1);
-        // entry 0's first row (the peek column, rows 26..183) and the ink of the entries off the highlight
+        // entry 0's first row (the peek column, rows 26..183) and the ink of the entries off the
+        // highlight
         let (row0, ink_off) = (28, crate::carbon::GREY2);
         for (k, _) in MEASURE_LIST.iter().enumerate().take(13) {
             let y0 = row0 + 12 * k as i32;

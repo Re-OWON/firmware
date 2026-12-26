@@ -17,7 +17,8 @@ pub type Sector = [u8; SECTOR];
 pub const HEADER_BYTES: usize = 66;
 pub const FILE_BYTES: u32 = (HEADER_BYTES + WIDTH * HEIGHT * 2) as u32;
 pub const FILE_CLUSTERS: u32 = FILE_BYTES.div_ceil(SECTOR as u32);
-// Pixel data starts on a pixel boundary in every cluster; a cluster's rows (<= 8) fit in two windows.
+// Pixel data starts on a pixel boundary in every cluster; a cluster's rows (<= 8) fit in two
+// windows.
 const _: () = assert!(
     HEADER_BYTES % 2 == 0
         && SECTOR % 2 == 0

@@ -13,8 +13,9 @@ use gd32f3::gd32f303 as pac;
 const SCB_VTOR: u32 = 0xE000_ED08;
 
 // First code after reset, before RAM init (cortex-m-rt calls `__pre_init`): mask interrupts BEFORE
-// moving VTOR, so no bootloader interrupt can run on half-initialised app RAM and none can land in an
-// app handler before the app is ready. Interrupts are enabled again by the drivers that need them.
+// moving VTOR, so no bootloader interrupt can run on half-initialised app RAM and none can land in
+// an app handler before the app is ready. Interrupts are enabled again by the drivers that need
+// them.
 #[cfg(not(test))] // Arm code, target only
 core::arch::global_asm!(
     ".section .text.__pre_init,\"ax\"",
@@ -72,7 +73,8 @@ where
     SPEC: gd32f3::RegisterSpec<Ux = u32> + gd32f3::Readable + gd32f3::Writable,
 {
     reg.modify(|r, w| {
-        // SAFETY: the masks above name reset bits of the register only; a reset bit is a plain read/write level.
+        // SAFETY: the masks above name reset bits of the register only; a reset bit is a plain
+        // read/write level.
         unsafe { w.bits(r.bits() | mask) }
     });
     reg.modify(|r, w| {
@@ -82,19 +84,21 @@ where
 }
 
 /// Stop everything the bootloader may have left running that can raise interrupts or move data.
-/// GPIO ports and AFIO are NOT reset: PA1 holds the power, and other pins may drive the FPGA or charger.
-/// The backup domain (BKPI, PMU) and the watchdogs are left alone.
+/// GPIO ports and AFIO are NOT reset: PA1 holds the power, and other pins may drive the FPGA or
+/// charger. The backup domain (BKPI, PMU) and the watchdogs are left alone.
 pub fn quiesce_bootloader_state(
     rcu: &pac::RCU,
     dma0: &pac::DMA0,
     dma1: &pac::DMA1,
     cp: &mut cortex_m::Peripherals,
 ) {
-    // SysTick off and every NVIC line disabled (GD32F303: 68 lines); the pending flags are cleared at the end.
+    // SysTick off and every NVIC line disabled (GD32F303: 68 lines); the pending flags are cleared
+    // at the end.
     cp.SYST.disable_counter();
     cp.SYST.disable_interrupt();
     for icer in cp.NVIC.icer.iter().take(3) {
-        // SAFETY: ICER is a write-1-to-disable register of the core NVIC; 0xFFFF_FFFF only disables lines (the pending flags are handled below).
+        // SAFETY: ICER is a write-1-to-disable register of the core NVIC; 0xFFFF_FFFF only disables
+        // lines (the pending flags are handled below).
         unsafe { icer.write(0xFFFF_FFFF) };
     }
 
@@ -102,18 +106,21 @@ pub fn quiesce_bootloader_state(
     dma_channels_off(dma0.ch0ctl.as_ptr(), DMA0_CHANNELS);
     dma_channels_off(dma1.ch0ctl.as_ptr(), DMA1_CHANNELS);
 
-    // Pulse the reset of every interrupt-capable peripheral (USB device included: clears whatever USBD state the
-    // previous owner left; the host only sees a disconnect through the D+ detach in main).
+    // Pulse the reset of every interrupt-capable peripheral (USB device included: clears whatever
+    // USBD state the previous owner left; the host only sees a disconnect through the D+ detach in
+    // main).
     pulse_reset(&rcu.apb2rst, APB2_PERIPHERALS);
     pulse_reset(&rcu.apb1rst, APB1_PERIPHERALS);
 
-    // Pending flags last: the NVIC pending latch re-sets while a peripheral still asserts its line, so the ICPR write
-    // follows the reset pulses above. A SysTick tick that came due before `__pre_init`'s cpsid (the own bootloader
-    // runs none) would stay pending in ICSR (PENDSTSET), which neither SYST CSR nor the NVIC ICPR
-    // clears. The app has no SysTick handler, so the first `cpsie` (usb::enable_interrupt) took it on DefaultHandler
-    // (seen on the unit: FAULT_RECORD 'IRQ?' irqn -1). PendSV: same ICSR path, no handler either.
+    // Pending flags last: the NVIC pending latch re-sets while a peripheral still asserts its line,
+    // so the ICPR write follows the reset pulses above. A SysTick tick that came due before
+    // `__pre_init`'s cpsid (the own bootloader runs none) would stay pending in ICSR (PENDSTSET),
+    // which neither SYST CSR nor the NVIC ICPR clears. The app has no SysTick handler, so the first
+    // `cpsie` (usb::enable_interrupt) took it on DefaultHandler (seen on the unit: FAULT_RECORD
+    // 'IRQ?' irqn -1). PendSV: same ICSR path, no handler either.
     for icpr in cp.NVIC.icpr.iter().take(3) {
-        // SAFETY: ICPR is a write-1-to-clear register of the core NVIC; clears the pending flags after every line is disabled.
+        // SAFETY: ICPR is a write-1-to-clear register of the core NVIC; clears the pending flags
+        // after every line is disabled.
         unsafe { icpr.write(0xFFFF_FFFF) };
     }
     cortex_m::peripheral::SCB::clear_pendst();

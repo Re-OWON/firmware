@@ -126,7 +126,8 @@ fn set_configuration_resets_all_bulk_toggles() {
     assert_eq!(fw.host_in(OUT_EP), Handshake::Data(vec![5; 8]));
 }
 
-/// The same bytes as a Class request (bmRequestType 0x22, recipient endpoint) are no standard request: nothing resets.
+/// The same bytes as a Class request (bmRequestType 0x22, recipient endpoint) are no standard
+/// request: nothing resets.
 #[test]
 fn a_class_request_with_the_same_bytes_leaves_the_toggle() {
     let (mut fw, mut class) = boot();

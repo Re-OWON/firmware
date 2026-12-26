@@ -1,7 +1,7 @@
 //! FPGA read-back of the glass (screenshot source, registers 0x60-0x64):
 //! the one read loop of every screenshot target (shot.rs = flash BMP file, shot_stream.rs = usb
-//! console stream) and of the SHOT? / PIX? diagnostics (shot_compare.rs). Sequence: SETTLE_MS, then per
-//! window: start pixel -> 0x61 (low 16) / 0x62 (bit 16), 0x60 = 1, the 0x64 ready handshake,
+//! console stream) and of the SHOT? / PIX? diagnostics (shot_compare.rs). Sequence: SETTLE_MS, then
+//! per window: start pixel -> 0x61 (low 16) / 0x62 (bit 16), 0x60 = 1, the 0x64 ready handshake,
 //! WINDOW_PIXELS RGB565 words from 0x63 (row-major, the window start is pixel granular). A window's
 //! words stay in the FPGA until the next 0x60 strobe, so a slow reader (USB back-pressure) only
 //! slows the capture. Ready handshake: poll 0x64 until it is not 0. After the strobe write the
@@ -11,8 +11,7 @@
 //! read of 0x64 cannot sample the status earlier than 24 ns after NOE fell, and NOE falls only
 //! after the write has ended (NWE low 75 ns in this firmware, 41.7 ns in the fastest write the
 //! console can select): >= 99 ns (65.7 ns) after NWE fell, 6 (2) clocks later than the ready 0. So
-//! no wait for a 0 first (FPGA facade `_read_mux`, compose
-//! `_screenshot`).
+//! no wait for a 0 first (FPGA facade `_read_mux`, compose `_screenshot`).
 
 use crate::Bus;
 use crate::glass::{HEIGHT, WIDTH};

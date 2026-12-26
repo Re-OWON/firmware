@@ -12,7 +12,8 @@ use dmm::stats::StatValue;
 pub use dmm::text::{range_text, stat_text, unit_text, value_text};
 use dmm::{Func, Group, Input, Meter, Note, Plan, Reading, Session};
 
-// The page drawing: a child module, so its symbols stay under `dmm_screen::` (cold: mcu/README.md, flash placement).
+// The page drawing: a child module, so its symbols stay under `dmm_screen::` (cold: mcu/README.md,
+// flash placement).
 #[path = "fresh_look/dmm_page.rs"]
 pub(crate) mod page;
 pub use page::draw;
@@ -28,8 +29,8 @@ pub enum DmmEvent {
     Run(Plan),
 }
 
-/// A key on the DMM screen: the plan it needs (`DmmEvent::Run`), a redraw, or not a DMM key; writes the session's
-/// note, hold and range goal the way the key press does.
+/// A key on the DMM screen: the plan it needs (`DmmEvent::Run`), a redraw, or not a DMM key; writes
+/// the session's note, hold and range goal the way the key press does.
 pub fn key(d: &mut Session, key: Key) -> DmmEvent {
     if !d.chip_up() {
         // the scope-key note shows in every link state; every other key waits for the chip
@@ -152,8 +153,8 @@ pub fn func_name(func: Func, input: Option<Input>) -> &'static str {
     }
 }
 
-/// What the DMM screen shows: built by `view` from the session, read by `draw`. Equal views draw the same
-/// picture (the firmware redraws when the view changes).
+/// What the DMM screen shows: built by `view` from the session, read by `draw`. Equal views draw
+/// the same picture (the firmware redraws when the view changes).
 #[derive(Clone, Copy, PartialEq)]
 pub struct DmmView {
     meter: Meter,
@@ -162,8 +163,8 @@ pub struct DmmView {
     hold: bool,
     /// REL marker (manual screen item 12): `Session::rel_active`.
     rel: bool,
-    /// Min / Max / Average (None = the statistics are off, Some(None) = no reading yet): the view keeps the
-    /// values only (the whole `Stats` would grow every screen frame of the firmware).
+    /// Min / Max / Average (None = the statistics are off, Some(None) = no reading yet): the view
+    /// keeps the values only (the whole `Stats` would grow every screen frame of the firmware).
     stats: Option<Option<[StatValue; 3]>>,
     note: Option<Note>,
     boxes: [(&'static str, &'static str, bool); 4],
@@ -220,7 +221,8 @@ pub fn soft_key_labels(d: &Session) -> [(&'static str, &'static str, bool); 4] {
         Some(Func::Cap) => "Cap",
         _ => page::OHM,
     };
-    // F3 acts only in voltage / current (dmm::fkey_target): no input label in the Ohm / cap group (seen on the device)
+    // F3 acts only in voltage / current (dmm::fkey_target): no input label in the Ohm / cap group
+    // (seen on the device)
     let input = match group {
         Some(Group::Curr) => {
             if micro {

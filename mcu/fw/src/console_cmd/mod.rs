@@ -1,11 +1,13 @@
-//! Main-loop pass of the CDC console: line feed and the per-domain command handlers (one file per domain; cold: mcu/README.md, flash placement).
+//! Main-loop pass of the CDC console: line feed and the per-domain command handlers (one file per
+//! domain; cold: mcu/README.md, flash placement).
 use crate::Hw;
 use crate::pass::state::{DiagState, Pass, PowerState, Work};
 use app::frame_hold::FrameHoldStep;
 use console::{Action, Line, ScreenCmd};
 
-// debug-cmds (console/Cargo.toml: the debug set and the rescue set every build keeps): the domains below the rescue
-// handlers exist only in the on build; device, probe and flash drop their debug arms.
+// debug-cmds (console/Cargo.toml: the debug set and the rescue set every build keeps): the domains
+// below the rescue handlers exist only in the on build; device, probe and flash drop their debug
+// arms.
 #[cfg(feature = "debug-cmds")]
 mod bus_test;
 #[cfg(feature = "debug-cmds")]
@@ -79,8 +81,9 @@ use {
 };
 use {device::console_device, flash::console_flash, probe::console_probe};
 
-/// The held FRAME? of `console_dispatch`: served at the first pass that sees the shown frame complete or when its wait ran
-/// out. Own frame (its reply line kept console_dispatch above 1024 B at opt-level z).
+/// The held FRAME? of `console_dispatch`: served at the first pass that sees the shown frame
+/// complete or when its wait ran out. Own frame (its reply line kept console_dispatch above 1024 B
+/// at opt-level z).
 #[cfg(feature = "debug-cmds")]
 #[inline(never)]
 fn frame_hold_serve(hw: &mut Hw, w: &mut Work<'_>, power: &mut PowerState, t: Pass) {
@@ -91,8 +94,9 @@ fn frame_hold_serve(hw: &mut Hw, w: &mut Work<'_>, power: &mut PowerState, t: Pa
     }
 }
 
-/// Feeds the CDC bytes of this pass to the console (up to a suspended SCPI line of its own) and runs each finished line:
-/// one match over the command domain (`Action`), one handler per domain; a reply line goes to the CDC queue.
+/// Feeds the CDC bytes of this pass to the console (up to a suspended SCPI line of its own) and
+/// runs each finished line: one match over the command domain (`Action`), one handler per domain; a
+/// reply line goes to the CDC queue.
 #[inline(never)]
 pub(crate) fn console_dispatch(
     hw: &mut Hw,
@@ -122,7 +126,8 @@ pub(crate) fn console_dispatch(
         }
     }
     while w.usb.cdc_pos < w.usb.cdc_len && w.usb.scpi.owner() != Some(scpi::Transport::Cdc) {
-        // one match over the command domain: one handler per domain, nothing passes on to a later handler
+        // one match over the command domain: one handler per domain, nothing passes on to a later
+        // handler
         let byte = w.usb.buffer[w.usb.cdc_pos];
         w.usb.cdc_pos += 1;
         w.ui.remote_use = true; // timers: console use = activity
@@ -209,8 +214,8 @@ pub(crate) fn file_reply(out: &mut Line, r: FileReply<'_>) {
     out.say(file_lines::file_reply(r));
 }
 
-/// The SAVE line of a finished / refused file save onto the CDC queue (fw pass::files): its Line lives in this cold
-/// frame, not in files_body's.
+/// The SAVE line of a finished / refused file save onto the CDC queue (fw pass::files): its Line
+/// lives in this cold frame, not in files_body's.
 #[inline(never)]
 pub(crate) fn push_save_line(tx: &mut crate::cdc_tx::TxQueue, o: &files::Outcome) {
     let mut out = Line::new();

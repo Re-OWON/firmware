@@ -1,6 +1,7 @@
-//! The generator and calibration side of the acquisition owner (`Acquire`): the internal-flash calibration master
-//! record with the generator zero trim (GENZ), the generator on / off / retune writes behind the image gate, and the
-//! self-cal correction applied on top of the master (`StartPort::cal` of `Fw`, per the start's 20 MHz limit state).
+//! The generator and calibration side of the acquisition owner (`Acquire`): the internal-flash
+//! calibration master record with the generator zero trim (GENZ), the generator on / off / retune
+//! writes behind the image gate, and the self-cal correction applied on top of the master
+//! (`StartPort::cal` of `Fw`, per the start's 20 MHz limit state).
 use super::{Acquire, Fw, scope_check};
 use app::command::GenError;
 use fpgamap::gen;
@@ -16,11 +17,13 @@ fn master_record() -> Option<Cal> {
 /// The calibration master record's bytes in the internal flash.
 #[inline(always)]
 fn master_bytes() -> &'static [u8] {
-    // SAFETY: the calibration master record lies inside the internal flash (read only, never written by this app).
+    // SAFETY: the calibration master record lies inside the internal flash (read only, never
+    // written by this app).
     #[cfg(not(test))]
     return unsafe { core::slice::from_raw_parts(MASTER_ADDR as *const u8, MASTER_LEN) };
-    // Host test double (console_cmd/host_harness.rs): the master part of the made-up record testdata/record.rs.
-    // A test can take the record away (`NO_MASTER`: a missing or damaged record reads as zeros).
+    // Host test double (console_cmd/host_harness.rs): the master part of the made-up record
+    // testdata/record.rs. A test can take the record away (`NO_MASTER`: a missing or damaged record
+    // reads as zeros).
     #[cfg(test)]
     return if NO_MASTER.with(Cell::get) {
         &[0; MASTER_LEN]
@@ -36,7 +39,8 @@ use core::cell::Cell;
 // the test switch of `master_bytes`, one per test thread
 std::thread_local!(static NO_MASTER: core::cell::Cell<bool> = const { Cell::new(false) });
 
-/// The whole identity and calibration area of the internal flash, for its copy on the drive (`files::calib`).
+/// The whole identity and calibration area of the internal flash, for its copy on the drive
+/// (`files::calib`).
 pub fn calibration() -> &'static [u8; CALIB_LEN] {
     const _: () =
         assert!(MASTER_ADDR as usize + CALIB_LEN == 0x0808_0000, "the area ends with the flash");
@@ -63,8 +67,9 @@ fn gen_cal(trim: i16) -> Option<scope_core::gen::GenCal> {
     scope_core::gen::GenCal::parse_master(master_bytes()).map(|c| c.trimmed(i32::from(trim)))
 }
 
-/// The identity of this unit's calibration master (`settings::master_crc` of its offset DAC tables) that the
-/// settings file binds the self-cal correction to; 0 when the record does not parse (no correction applies then anyway).
+/// The identity of this unit's calibration master (`settings::master_crc` of its offset DAC tables)
+/// that the settings file binds the self-cal correction to; 0 when the record does not parse (no
+/// correction applies then anyway).
 pub fn master_settings_crc() -> u32 {
     master_record().map_or(0, |c| settings::master_crc(&c))
 }
@@ -116,8 +121,9 @@ impl Acquire {
         self.fw.generator.trim = counts;
     }
 
-    /// Set the generator zero trim and apply it at once: gen off -> the trimmed gen-off band ref, gen on -> the live setting
-    /// retuned (same table, settings only). Returns the band ref written (None: no master record / not this map's image).
+    /// Set the generator zero trim and apply it at once: gen off -> the trimmed gen-off band ref,
+    /// gen on -> the live setting retuned (same table, settings only). Returns the band ref written
+    /// (None: no master record / not this map's image).
     pub fn set_gen_trim(&mut self, fpga: &mut impl fpgamap::Bus, counts: i16) -> Option<u16> {
         self.fw.generator.trim = counts;
         match self.fw.generator.live {
@@ -147,8 +153,9 @@ impl Acquire {
         self.fw.generator.modrun.dirty();
         let mut bus = fpga;
         scope_check(&mut bus)?;
-        // A file slot is never rendered here (`gen::Upload::render` builds built-in tables only): the pass loads the file
-        // (`arb_link`); the live setting and the output stay until the load ends. The registers are the settings' own.
+        // A file slot is never rendered here (`gen::Upload::render` builds built-in tables only):
+        // the pass loads the file (`arb_link`); the live setting and the output stay until the load
+        // ends. The registers are the settings' own.
         if let Some(g) = g.filter(|g| g.shape.file_slot().is_some()) {
             let regs = scope_core::gen::regs(&self.gen_cal().ok_or(GenError::NoCalibration)?, g);
             self.fw.generator.arb.request(g.shape.file_slot().unwrap_or(1));
@@ -164,8 +171,9 @@ impl Acquire {
         self.fw.generator.arb.output_off(); // a running load or render ends (the pass aborts it)
         self.fw.generator.live = g.copied();
         match regs {
-            // A built-in table is fed over the next passes (`arb_requests`: `ArbLoad::render_start`,
-            // `render_poll` slices, then `arb_finish`: point 0, the settings, the output on), not written in one blocking call
+            // A built-in table is fed over the next passes (`arb_requests`:
+            // `ArbLoad::render_start`, `render_poll` slices, then `arb_finish`: point 0, the
+            // settings, the output on), not written in one blocking call
             Some(regs) => {
                 self.fw.generator.arb.render();
                 Ok(Some(regs))
@@ -193,8 +201,9 @@ impl Acquire {
         scope_check(&mut bus)?;
         // the calibration first: without it the live setting stays the output's
         let cal = self.gen_cal().ok_or(GenError::NoCalibration)?;
-        // a retune is the same table (`same_table`): the live shape stays (the console's Bits pattern plays under a
-        // screen state holding a sine; a built-in table render in progress feeds the live shape)
+        // a retune is the same table (`same_table`): the live shape stays (the console's Bits
+        // pattern plays under a screen state holding a sine; a built-in table render in progress
+        // feeds the live shape)
         let live = match self.fw.generator.live {
             Some(live) => scope_core::gen::Gen { shape: live.shape, ..*g },
             None => *g,
@@ -203,10 +212,11 @@ impl Acquire {
         Ok(gen::retune(&mut bus, &cal, &live, &mut self.fw.generator.modrun.applied))
     }
 
-    /// An arbitrary-wave file load is ready (files::arb `ArbPass::Ready`): point 0, the settings of `g` and the
-    /// output on (the caller switches it off again when it was off before the selection) (`ArbLoad::finish`); `g` becomes the live setting. Err = not this map's image / no master record (0):
-    /// the caller aborts the job and takes the selection back (pass files `arb_revert`). `on` = false: point 0 and the
-    /// settings only, the output registers stay off.
+    /// An arbitrary-wave file load is ready (files::arb `ArbPass::Ready`): point 0, the settings of
+    /// `g` and the output on (the caller switches it off again when it was off before the
+    /// selection) (`ArbLoad::finish`); `g` becomes the live setting. Err = not this map's image /
+    /// no master record (0): the caller aborts the job and takes the selection back (pass files
+    /// `arb_revert`). `on` = false: point 0 and the settings only, the output registers stay off.
     pub fn arb_finish(
         &mut self,
         fpga: &mut impl fpgamap::Bus,
@@ -259,7 +269,8 @@ impl Acquire {
         &mut self.fw.generator.arb
     }
 
-    /// A file load runs (generator edits that only write settings wait; a built-in table render does not).
+    /// A file load runs (generator edits that only write settings wait; a built-in table render
+    /// does not).
     pub fn arb_loading(&self) -> bool {
         self.fw.generator.arb.running()
     }
@@ -268,7 +279,8 @@ impl Acquire {
         self.fw.correction = *c;
     }
 
-    /// The correction in force (the stored one, the running Self-cal's step, or a console `SCAL SET` override).
+    /// The correction in force (the stored one, the running Self-cal's step, or a console
+    /// `SCAL SET` override).
     pub fn correction(&self) -> Correction {
         self.fw.correction
     }

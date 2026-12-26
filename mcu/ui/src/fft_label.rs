@@ -1,19 +1,20 @@
 //! FFT labels of the main screen (the FFT range start-stop Hz
 //! is shown WITH the timebase readout).
 //!
-//! With the FFT on: a label at the top right of the trace area (rows 33..56, below the trigger-time marker): line 1
-//! "FFT CH<n> <window> <x>Hz/div", line 2 "Pk <f> <dB>dB"; and the shown span "<start>-<stop>" under the `M:` box
-//! (the `M:` box itself keeps the time/div: the top bar has no free column, the trigger-position bar starts at col 105).
-//! Every number comes from the pure fns of scope_core::fft (hz_per_div_milli, range_milli_hz,
-//! code_db_tenths) of the sample rate, the FFT settings and the marker bin; the console `FFT?`
-//! reply (`query`) prints the same values.
+//! With the FFT on: a label at the top right of the trace area (rows 33..56, below the trigger-time
+//! marker): line 1 "FFT CH<n> <window> <x>Hz/div", line 2 "Pk <f> <dB>dB"; and the shown span
+//! "<start>-<stop>" under the `M:` box (the `M:` box itself keeps the time/div: the top bar has no
+//! free column, the trigger-position bar starts at col 105). Every number comes from the pure fns
+//! of scope_core::fft (hz_per_div_milli, range_milli_hz, code_db_tenths) of the sample rate, the
+//! FFT settings and the marker bin; the console `FFT?` reply (`query`) prints the same values.
 use crate::draw::{
     Area, CELL_BASE, CELL_H, KEY_AREA, label_block, rect, slot_text, text, text_width,
 };
 use crate::main_screen::RANGE_H;
 use crate::text::{Text24, Text32};
 
-/// The buffer of a label line (the title is up to 26 bytes: "FFT CH1+2 Hann 2.50kHz/div"; Text24 cut its "/div").
+/// The buffer of a label line (the title is up to 26 bytes: "FFT CH1+2 Hann 2.50kHz/div"; Text24
+/// cut its "/div").
 type Line = Text32;
 use crate::band_work::BandWork;
 use crate::{Code, Frame, carbon};
@@ -41,12 +42,13 @@ const fn base(line: i32) -> i32 {
 }
 /// The range text under the `M:` box (cols 52..102; first plot rows below the top bar).
 const RANGE_X: i32 = 53;
-/// Baseline of the range text below the first row of its box (glyph rows base - 9..=base + 2 lie inside the RANGE_H rows).
+/// Baseline of the range text below the first row of its box (glyph rows base - 9..=base + 2 lie
+/// inside the RANGE_H rows).
 const RANGE_BASE_OFF: i32 = 10;
 
-/// The label block at the top right of the trace area (from ROW_TOP down): its kind sets its last row, the one source
-/// for the label's background, the cursor readout box dodged below it (cursor::readout_area)
-/// and the screen's text rows.
+/// The label block at the top right of the trace area (from ROW_TOP down): its kind sets its last
+/// row, the one source for the label's background, the cursor readout box dodged below it
+/// (cursor::readout_area) and the screen's text rows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Block {
     /// The span3 Math label, one line (rows 33..44).
@@ -55,7 +57,8 @@ pub enum Block {
     Fft,
     /// The FFT label of a CH1+CH2 view with both spectra shown, three lines (rows 33..68).
     FftBoth,
-    /// The FFT label with the peak table: title, five peak rows and the THD line, seven lines (rows 33..116).
+    /// The FFT label with the peak table: title, five peak rows and the THD line, seven lines (rows
+    /// 33..116).
     FftPeaks,
 }
 
@@ -69,8 +72,9 @@ impl Block {
         }
     }
 
-    /// The block of the shown labels: the FFT label (its line count), else the Math label, else none. The menu keeps
-    /// Math and the FFT view exclusive (screen::math_label), so the FFT label wins if both were asked for.
+    /// The block of the shown labels: the FFT label (its line count), else the Math label, else
+    /// none. The menu keeps Math and the FFT view exclusive (screen::math_label), so the FFT label
+    /// wins if both were asked for.
     pub fn shown(fft: Option<&FftLabel>, math: bool) -> Option<Block> {
         fft.map(Block::of_fft).or(math.then_some(Block::Math))
     }
@@ -168,13 +172,15 @@ pub fn shown_peak(run: Option<RunPeak>) -> Option<Peak> {
     run.and_then(|r| r.of_view.then_some(r.peak))
 }
 
-/// Full-scale sine (128 codes amplitude at 25 codes per div) in rms divs, in tenths of a dB: 20 log10(128 / 25 / sqrt 2) = 11.17 dB.
+/// Full-scale sine (128 codes amplitude at 25 codes per div) in rms divs, in tenths of a dB: 20
+/// log10(128 / 25 / sqrt 2) = 11.17 dB.
 const FS_RMS_DIV_TENTHS: i32 = 112;
 /// 20 log10(1..9) in tenths of a dB (the V/div mantissa is 1, 2 or 5).
 const LOG20_TENTHS: [i32; 9] = [0, 60, 95, 120, 140, 156, 169, 181, 191];
 
-/// dBV - dBFS in tenths of a dB of every range at probe 1X: 20 log10 of the full-scale sine's Vrms at the BNC =
-/// 20 log10(3.620 divs x V/div) from `fe::VDIV_UV` (uV; 1 uV = -120 dB re 1 V), built at compile time.
+/// dBV - dBFS in tenths of a dB of every range at probe 1X: 20 log10 of the full-scale sine's Vrms
+/// at the BNC = 20 log10(3.620 divs x V/div) from `fe::VDIV_UV` (uV; 1 uV = -120 dB re 1 V), built
+/// at compile time.
 const OFFSET_1X_TENTHS: [i16; scope_core::fe::VDIV_UV.len()] = {
     let mut t = [0i16; scope_core::fe::VDIV_UV.len()];
     let mut i = 0;
@@ -194,9 +200,9 @@ const OFFSET_1X_TENTHS: [i16; scope_core::fe::VDIV_UV.len()] = {
     t
 };
 
-/// dBV - dBFS in tenths of a dB of a channel at `range` (fe::vdiv_uv index) and `probe` (its factor is a power of
-/// ten): `OFFSET_1X_TENTHS` + 20 log10(factor). 1 Vpp (-20.2 dBFS) at 1 V/div, probe 1X: 11.2 - 20.2 = -9.0 dBV.
-/// Shared with the FFT CSV (the shown unit).
+/// dBV - dBFS in tenths of a dB of a channel at `range` (fe::vdiv_uv index) and `probe` (its factor
+/// is a power of ten): `OFFSET_1X_TENTHS` + 20 log10(factor). 1 Vpp (-20.2 dBFS) at 1 V/div, probe
+/// 1X: 11.2 - 20.2 = -9.0 dBV. Shared with the FFT CSV (the shown unit).
 pub fn level_offset_tenths(range: u8, probe: Probe) -> i32 {
     let probe = probe.factor();
     i32::from(OFFSET_1X_TENTHS[usize::from(range).min(OFFSET_1X_TENTHS.len() - 1)])
@@ -212,7 +218,8 @@ fn peak_level(f: &Fft, rate_milli_sps: u64, peak: Peak) -> Option<PeakLevel> {
 }
 
 impl FftLabel {
-    /// None with the FFT off. `rate_milli_sps` = acq::AcqDerived::rate_milli_sps, `peak` = shown_peak.
+    /// None with the FFT off. `rate_milli_sps` = acq::AcqDerived::rate_milli_sps, `peak` =
+    /// shown_peak.
     pub fn new(f: &Fft, rate_milli_sps: u64, peak: Option<Peak>) -> Option<FftLabel> {
         if !f.on {
             return None;
@@ -356,9 +363,9 @@ impl FftLabel {
         freq(w, self.stop_milli, 3)
     }
 
-    /// The console `FFT?` reply body (no line end): "FFT hz_per_div <Hz> start_hz <Hz> stop_hz <Hz> peak_hz <Hz|-> peak_db <dB|->",
-    /// Hz with three decimals (mHz resolution), dB with one; in the dBV Unit each peak ends with
-    /// " peak_unit <dBV|dBA>", without it the levels are dBFS.
+    /// The console `FFT?` reply body (no line end): "FFT hz_per_div <Hz> start_hz <Hz> stop_hz <Hz>
+    /// peak_hz <Hz|-> peak_db <dB|->", Hz with three decimals (mHz resolution), dB with one; in the
+    /// dBV Unit each peak ends with " peak_unit <dBV|dBA>", without it the levels are dBFS.
     pub fn query(&self, w: &mut dyn Write) -> core::fmt::Result {
         w.write_str("FFT hz_per_div ")?;
         milli(w, self.hz_per_div_milli)?;
@@ -448,8 +455,8 @@ fn pk_line<W: Write>(
     w.write_str(unit_text(scale))
 }
 
-/// `v` mHz with `digits` significant digits (truncated) and a lower-case SI prefix on Hz: "2.50kHz", "1.000kHz",
-/// "125kHz", "62.5MHz"; 0 -> "0Hz"; below 1 Hz in mHz.
+/// `v` mHz with `digits` significant digits (truncated) and a lower-case SI prefix on Hz:
+/// "2.50kHz", "1.000kHz", "125kHz", "62.5MHz"; 0 -> "0Hz"; below 1 Hz in mHz.
 fn freq<W: Write>(w: &mut W, v: u64, digits: u32) -> core::fmt::Result {
     use crate::text::{PREFIX_LOWER, SiStyle, si};
     use scope_core::numfmt::Cut;
@@ -470,9 +477,10 @@ fn tenths<W: Write>(w: &mut W, v: i32) -> core::fmt::Result {
 }
 
 /// The Math label (the Math trace draws on span lane 2, the CH2 box keeps CH2): one line
-/// "Math <op> <unit>/div scale" at the label rows' first line, top right, in the lane-2 colour (frame code of palette
-/// register 10 = the compositor's lane-2 colour, palette_10 0xCA). The FFT label never shows with it (the menu keeps Math
-/// and the FFT view exclusive); the cursor readout box stacks below it as below the FFT label.
+/// "Math <op> <unit>/div scale" at the label rows' first line, top right, in the lane-2 colour
+/// (frame code of palette register 10 = the compositor's lane-2 colour, palette_10 0xCA). The FFT
+/// label never shows with it (the menu keeps Math and the FFT view exclusive); the cursor readout
+/// box stacks below it as below the FFT label.
 pub fn draw_math(
     f: &mut Frame,
     op: &str,
@@ -494,9 +502,10 @@ pub fn draw_math(
 /// The Math label's ink = the lane-2 trace colour (palette register 10, 0xFBE4 at boot).
 pub const MATH_INK: Code = carbon::ORANGE;
 
-/// Draw the label (top right of the trace area) and the range (under the `M:` box); nothing with the FFT off.
-/// `range_top` = the first row of the range box (main_screen::left_stack: RANGE_TOP, or below the cursor readout box).
-/// `table_width` keeps the width of the peak table over the bands of one frame (`draw_table`).
+/// Draw the label (top right of the trace area) and the range (under the `M:` box); nothing with
+/// the FFT off. `range_top` = the first row of the range box (main_screen::left_stack: RANGE_TOP,
+/// or below the cursor readout box). `table_width` keeps the width of the peak table over the bands
+/// of one frame (`draw_table`).
 pub fn draw(
     f: &mut Frame,
     l: Option<&FftLabel>,
@@ -505,8 +514,8 @@ pub fn draw(
     work: impl BandWork,
 ) {
     let Some(l) = l else { return };
-    // Each block formats its texts only when the band holds one of its rows (the lines under ROW_TOP..=ROW_BOTTOM,
-    // the range box under the `M:` box)
+    // Each block formats its texts only when the band holds one of its rows (the lines under
+    // ROW_TOP..=ROW_BOTTOM, the range box under the `M:` box)
     let bottom = Block::of_fft(l).last_row();
     if f.rows_hit(ROW_TOP, bottom) {
         if let Body::Table(..) = l.body {
@@ -603,8 +612,8 @@ mod tests {
         FftLabel::new(&f, rate, pk(peak_bin, peak_code)).unwrap()
     }
 
-    /// A CH1+CH2 label has one peak per shown spectrum (CH1 first), `FFT?` prints both pairs; one channel off or a
-    /// trace without a run: one pair.
+    /// A CH1+CH2 label has one peak per shown spectrum (CH1 first), `FFT?` prints both pairs; one
+    /// channel off or a trace without a run: one pair.
     #[test]
     fn both_view_prints_one_pair_per_shown_spectrum() {
         let rate = Acq {
@@ -635,7 +644,8 @@ mod tests {
             q.contains(" peak_hz ") && q.contains(" peak2_hz ") && !q.contains("peak_hz -"),
             "{q}"
         );
-        // CH1 off: CH2's pair is the first and only one; a trace without a run: its channel is not shown
+        // CH1 off: CH2's pair is the first and only one; a trace without a run: its channel is not
+        // shown
         for (on, lanes) in
             [([false, true], [pk(100, -64), pk(200, -128)]), ([true, true], [None, pk(200, -128)])]
         {
@@ -655,8 +665,9 @@ mod tests {
         }
     }
 
-    /// The Peaks item: the label gets five rows + the THD line (Block::FftPeaks), CH1+CH2 names the table's channel,
-    /// "-" rows without a peak; the drawn block covers rows 33..116 and nothing without the item.
+    /// The Peaks item: the label gets five rows + the THD line (Block::FftPeaks), CH1+CH2 names the
+    /// table's channel, "-" rows without a peak; the drawn block covers rows 33..116 and nothing
+    /// without the item.
     #[test]
     fn peak_table_rows_thd_line_and_block() {
         use scope_core::fft_mcu::COLUMNS;
@@ -792,8 +803,9 @@ mod tests {
         assert_eq!(FftLabel::table_lane(&f, [false, false], &no_run), 0, "no channel on");
     }
 
-    /// Every text of the label fits its buffer (`Line`): source x window x timebase x depth x unit, with extreme peaks and
-    /// the peak table; the longest text still sits inside the screen (drawn panel left of the trace-area right edge).
+    /// Every text of the label fits its buffer (`Line`): source x window x timebase x depth x unit,
+    /// with extreme peaks and the peak table; the longest text still sits inside the screen (drawn
+    /// panel left of the trace-area right edge).
     #[test]
     fn every_label_text_fits_its_buffer() {
         use scope_core::fft_mcu::COLUMNS;
@@ -884,7 +896,8 @@ mod tests {
             }
         }
         assert!(n > 100);
-        // the panel spans RIGHT - w - 1 ..= RIGHT; it stays right of the left screen edge with room for the trace area
+        // the panel spans RIGHT - w - 1 ..= RIGHT; it stays right of the left screen edge with room
+        // for the trace area
         std::println!("longest label text {longest} px");
         assert!(
             RIGHT - longest > KEY_AREA.x0 + 100,
@@ -892,7 +905,8 @@ mod tests {
         );
     }
 
-    /// A Math view's title names the Math stream, not CH1 / CH2 (it was "FFT CH2" for a kept CH2 option).
+    /// A Math view's title names the Math stream, not CH1 / CH2 (it was "FFT CH2" for a kept CH2
+    /// option).
     #[test]
     fn math_view_title_names_math() {
         let f = Fft { on: true, source: fft::Source::Math, ..Fft::default() };
@@ -957,9 +971,9 @@ mod tests {
         }
     }
 
-    /// A 1 Vpp sine (0.5 V amplitude = 12.5 codes at 1 V/div, 25 codes at 500 mV/div) through the fw's view run,
-    /// Flat top: the dBV label / `FFT?` level is -9.0 +-0.5 dBV at both V/div; probe 10X reads +20 dB; the table rows take
-    /// the same offset; dBFS and Linear keep the dBFS level.
+    /// A 1 Vpp sine (0.5 V amplitude = 12.5 codes at 1 V/div, 25 codes at 500 mV/div) through the
+    /// fw's view run, Flat top: the dBV label / `FFT?` level is -9.0 +-0.5 dBV at both V/div; probe
+    /// 10X reads +20 dB; the table rows take the same offset; dBFS and Linear keep the dBFS level.
     #[test]
     fn peak_db_1vpp_sine_is_minus_9_dbv() {
         use scope_core::fft_mcu::{Fold, M, Run};
@@ -1036,7 +1050,8 @@ mod tests {
         }
     }
 
-    /// level_offset_tenths: 1 V/div 1X = 11.2 dB, 500 mV/div = 5.2 dB, 10 mV/div = -28.8 dB (20 log10(3.620 x V/div)).
+    /// level_offset_tenths: 1 V/div 1X = 11.2 dB, 500 mV/div = 5.2 dB, 10 mV/div = -28.8 dB (20
+    /// log10(3.620 x V/div)).
     #[test]
     fn level_offset_follows_vdiv_and_probe() {
         assert_eq!(level_offset_tenths(10, Probe::X1), 112);
@@ -1047,8 +1062,8 @@ mod tests {
         assert_eq!(level_offset_tenths(13, Probe::X1), 312);
     }
 
-    /// A finished run whose `view` is None (K16 take, other window / source / N): no peak, "Pk -" and `FFT?`
-    /// `peak_hz - peak_db -`; with the view the peak is the run's dBFS peak.
+    /// A finished run whose `view` is None (K16 take, other window / source / N): no peak, "Pk -"
+    /// and `FFT?` `peak_hz - peak_db -`; with the view the peak is the run's dBFS peak.
     #[test]
     fn shown_peak_needs_the_view() {
         let peak = Peak { bin: 1000, code: -3 };
@@ -1171,7 +1186,8 @@ mod tests {
         assert!(ink(&on, RANGE_AREA) > 30, "range ink");
         assert_eq!(ink(&off, LABEL_AREA), 0);
         assert_eq!(ink(&off, RANGE_AREA), 0);
-        // nothing of the label outside rows 33..56 on the right and the range row, nothing outside the trace area
+        // nothing of the label outside rows 33..56 on the right and the range row, nothing outside
+        // the trace area
         for y in 0..crate::HEIGHT {
             for x in 0..crate::WIDTH {
                 if on.get(x, y) != off.get(x, y) {
@@ -1192,7 +1208,8 @@ mod tests {
         }
     }
 
-    /// Writes the review renders when HDS_RENDER_DIR is set (PPM; converted to PNG next to it by the caller).
+    /// Writes the review renders when HDS_RENDER_DIR is set (PPM; converted to PNG next to it by
+    /// the caller).
     #[test]
     fn write_renders_when_asked() {
         let Ok(dir) = std::env::var("HDS_RENDER_DIR") else { return };

@@ -1,13 +1,15 @@
 //! Keypad debounce: the fw keypad (fw keypad.rs `Keypad::poll`) completes one scan word every three
-//! main-loop passes (one phase per pass, each phase at least `PHASE_MS`), so the scan period is the pass time x 3. A
-//! fixed count of equal scans made the press and release latency scale with the pass time: 3 scans at 5 ms passes =
-//! 30..45 ms per edge, and a quick tap (press or gap shorter than that) was lost. The debounce is a time span instead: a
-//! word is accepted once it was read in `MIN_SCANS` consecutive scans spanning at least `DEBOUNCE_MS` (first sighting
-//! to now). At 1 ms phases (3 ms scans) that is the third equal scan, as before; at longer passes the second one.
+//! main-loop passes (one phase per pass, each phase at least `PHASE_MS`), so the scan period is the
+//! pass time x 3. A fixed count of equal scans made the press and release latency scale with the
+//! pass time: 3 scans at 5 ms passes = 30..45 ms per edge, and a quick tap (press or gap shorter
+//! than that) was lost. The debounce is a time span instead: a word is accepted once it was read in
+//! `MIN_SCANS` consecutive scans spanning at least `DEBOUNCE_MS` (first sighting to now). At 1 ms
+//! phases (3 ms scans) that is the third equal scan, as before; at longer passes the second one.
 
 use ui::menu::Key;
 
-/// Shortest span (ms) from the first sighting of a word to its acceptance (contact bounce of the panel keys is shorter).
+/// Shortest span (ms) from the first sighting of a word to its acceptance (contact bounce of the
+/// panel keys is shorter).
 pub const DEBOUNCE_MS: u32 = 6;
 /// Equal consecutive scans needed at least (one scan alone is never accepted, whatever its age).
 pub const MIN_SCANS: u8 = 2;
@@ -115,9 +117,10 @@ mod tests {
     /// F4 (`KEY_TABLE` entry 4): row bits 0..3 = 0xB, column bits 4..7 = 0xE.
     const F4: u16 = 0x3EB;
 
-    /// The fw scan timing (keypad.rs `Keypad::poll`): one phase per main-loop pass once `PHASE_MS` passed since the
-    /// last one; phases Direct -> Rows (row bits read) -> Columns (column bits read, word complete). `down(t)` = the key
-    /// is closed at ms t. Returns the times of the accepted presses (idle -> F4).
+    /// The fw scan timing (keypad.rs `Keypad::poll`): one phase per main-loop pass once `PHASE_MS`
+    /// passed since the last one; phases Direct -> Rows (row bits read) -> Columns (column bits
+    /// read, word complete). `down(t)` = the key is closed at ms t. Returns the times of the
+    /// accepted presses (idle -> F4).
     fn run(pass_ms: u32, end_ms: u32, down: impl Fn(u32) -> bool) -> Vec<u32> {
         let mut d = Debounce::new(IDLE);
         let (mut phase, mut phase_at, mut rows_down) = (0u8, 0u32, false);
@@ -149,8 +152,9 @@ mod tests {
         presses
     }
 
-    /// At 5 ms passes (LOOP? max 4706 us on the GEN screen) a held F4 is accepted on its second full
-    /// scan (<= 2 scans + one partial = 40 ms after the press), not the third (45 ms and more).
+    /// At 5 ms passes (LOOP? max 4706 us on the GEN screen) a held F4 is accepted on its second
+    /// full scan (<= 2 scans + one partial = 40 ms after the press), not the third (45 ms and
+    /// more).
     #[test]
     fn press_latency_at_5ms_passes() {
         let p = run(5, 300, |t| t >= 1);
@@ -166,14 +170,16 @@ mod tests {
         assert_eq!(p.len() as u32, taps, "presses at {p:?}");
     }
 
-    /// Fast passes keep the 1 ms phase timing: the press is accepted on the third equal scan (6 ms after the first).
+    /// Fast passes keep the 1 ms phase timing: the press is accepted on the third equal scan (6 ms
+    /// after the first).
     #[test]
     fn fast_passes_keep_three_scans() {
         let p = run(1, 100, |t| t >= 10);
         assert_eq!(p, [18]); // the 3-scan rule gave 18 too
     }
 
-    /// Contact bounce (2 ms on / 2 ms off for 20 ms) is no press until the contact is stable for DEBOUNCE_MS.
+    /// Contact bounce (2 ms on / 2 ms off for 20 ms) is no press until the contact is stable for
+    /// DEBOUNCE_MS.
     #[test]
     fn bounce_is_not_a_press() {
         let p = run(1, 200, |t| ((10..30).contains(&t) && (t / 2) % 2 == 0) || t >= 30);

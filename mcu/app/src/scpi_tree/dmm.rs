@@ -132,7 +132,8 @@ fn dmm_rel_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
     let on = call.params.boolean()?;
     call.params.done()?;
     dmm_reading(i)?;
-    // a REL key press toggles: pressed only when the state the chip will show differs from the asked one
+    // a REL key press toggles: pressed only when the state the chip will show differs from the
+    // asked one
     if i.dmm.rel_after_sets() != on {
         // the press would end a manual range that is still being reached
         if i.dmm.range_goal().is_some() {
@@ -187,8 +188,8 @@ fn dmm_auto_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(),
     on_off(out, i.dmm.auto_after_sets())
 }
 
-/// What a `RANGe` word asks: an input of the voltage / current group (`low` = mV / mA), optionally a manual range
-/// index on it; the Ohm function at a range index; or auto range.
+/// What a `RANGe` word asks: an input of the voltage / current group (`low` = mV / mA), optionally
+/// a manual range index on it; the Ohm function at a range index; or auto range.
 #[derive(Clone, Copy)]
 enum RangeAsk {
     Input { group: Group, low: bool, index: Option<u8> },
@@ -196,8 +197,8 @@ enum RangeAsk {
     Auto,
 }
 
-/// Exact (case-insensitive) matches only, `choice_exact` (no SCPI short form: '200' must not pick '200MV', '2' not
-/// '2.4V').
+/// Exact (case-insensitive) matches only, `choice_exact` (no SCPI short form: '200' must not pick
+/// '200MV', '2' not '2.4V').
 const RANGE_SET: [(&str, RangeAsk); 31] = {
     use RangeAsk::*;
     const fn v(index: Option<u8>) -> RangeAsk {
@@ -259,7 +260,8 @@ fn dmm_range_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
         RangeAsk::Ohm(n) => (Target { func: Func::Ohm, low: false }, Some(n)),
     };
     let switched = switch_to(i, target)?;
-    // an input switch alone: the chip comes up in auto range (a pattern resets the group); V / A ask for that
+    // an input switch alone: the chip comes up in auto range (a pattern resets the group); V / A
+    // ask for that
     if index.is_none() && !switched && !target.low {
         return press_auto(i);
     }
@@ -277,8 +279,9 @@ fn dmm_range_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
     Ok(())
 }
 
-/// `:DMM:RANGe?` = the range word of the shown function, ASCII (the screen's ohm sign is written OHM, as `RANGe`
-/// takes it); -241 without a frame function, -221 for diode and continuity (no range).
+/// `:DMM:RANGe?` = the range word of the shown function, ASCII (the screen's ohm sign is written
+/// OHM, as `RANGe` takes it); -241 without a frame function, -221 for diode and continuity (no
+/// range).
 fn dmm_range_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
     call.params.done()?;
     let r = dmm_reading(i)?;
@@ -318,8 +321,8 @@ fn dmm_hold_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(),
     on_off(out, i.dmm.hold())
 }
 
-/// `:DMM:MEAS?` the shown reading (held = the frozen one) in V / A / ohm / F, '%.4e'; 9.91e37 without one
-/// (overload, no unit, or a frame that measures nothing).
+/// `:DMM:MEAS?` the shown reading (held = the frozen one) in V / A / ohm / F, '%.4e'; 9.91e37
+/// without one (overload, no unit, or a frame that measures nothing).
 fn dmm_meas_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
     call.params.done()?;
     dmm_ready(i)?;

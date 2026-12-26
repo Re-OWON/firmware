@@ -1,7 +1,7 @@
-//! Fresh-look GEN page drawing tests (default build only): the mock r1_6 geometry (`gen_screen::page`
-//! consts) and the states the mock lacks, each named `invented_*` (output note, OUT OFF pill, scroll marks, the
-//! "No table loaded" note), the 6-row window with the digit underline, band draw = full draw, and the record-only
-//! slot-fit list.
+//! Fresh-look GEN page drawing tests (default build only): the mock r1_6 geometry
+//! (`gen_screen::page` consts) and the states the mock lacks, each named `invented_*` (output note,
+//! OUT OFF pill, scroll marks, the "No table loaded" note), the 6-row window with the digit
+//! underline, band draw = full draw, and the record-only slot-fit list.
 use super::*;
 use crate::BandFrame;
 use crate::carbon::{GREEN, GREY2, GROUND, RED, SURFACE, SURFACE_HI};
@@ -71,8 +71,9 @@ fn invented_output_note() {
     );
 }
 
-/// The Mod row (row 4, y 172..188, as the mock r1_6) with a modulation mode on: label "Mod" GREY2 in the S face at x 16, the
-/// mode name WHITE in the M face at x 120, and the row's pixels differ from the Off row's.
+/// The Mod row (row 4, y 172..188, as the mock r1_6) with a modulation mode on: label "Mod" GREY2
+/// in the S face at x 16, the mode name WHITE in the M face at x 120, and the row's pixels differ
+/// from the Off row's.
 #[test]
 fn mod_row_shows_the_mode_when_modulation_is_on() {
     let off = Rig::new();
@@ -92,8 +93,9 @@ fn mod_row_shows_the_mode_when_modulation_is_on() {
         (y0..=y1).any(|y| f_on.get(x as usize, y as usize) != f_off.get(x as usize, y as usize))
     });
     assert!(differs, "the mode name replaces Off in the value column");
-    // the value split: a number row draws the number in M and prefix + unit in S at the M pen end, a text value whole in M
-    // (the WHITE mask of x 120..300, rows y..=y + 14 equals a reference drawn with `face::text`)
+    // the value split: a number row draws the number in M and prefix + unit in S at the M pen end,
+    // a text value whole in M (the WHITE mask of x 120..300, rows y..=y + 14 equals a reference
+    // drawn with `face::text`)
     let mask = |f: &crate::Image, y: i32| -> std::vec::Vec<bool> {
         (VALUE_X..300)
             .flat_map(|x| (y..=y + 14).map(move |y| (x, y)))
@@ -162,8 +164,9 @@ fn page_is_opaque() {
     assert_eq!(count(&f, (0, 320), (0, 240), Code::KEY), 0, "no FPGA layer shows through");
 }
 
-/// A Type ARB<n> preview draws the table of slot n (a rising ramp: the curve climbs left to right in each of the two
-/// periods), and the note "No table loaded" while the table holds another slot or none.
+/// A Type ARB<n> preview draws the table of slot n (a rising ramp: the curve climbs left to right
+/// in each of the two periods), and the note "No table loaded" while the table holds another slot
+/// or none.
 #[test]
 fn file_preview_draws_the_loaded_table_or_a_note() {
     use scope_core::gen::{FULL, TABLE_LEN, TablePreview};
@@ -232,8 +235,9 @@ fn preview_curve_in_the_box() {
     );
 }
 
-/// Six rows (Pulse: 6 shape rows + Mod), each selected in turn: the SURFACE_HI row with the GREEN bar, and the digit
-/// underline (rows y + 15..y + 16) under the char at the cursor index k, for every k the Left key reaches.
+/// Six rows (Pulse: 6 shape rows + Mod), each selected in turn: the SURFACE_HI row with the GREEN
+/// bar, and the digit underline (rows y + 15..y + 16) under the char at the cursor index k, for
+/// every k the Left key reaches.
 #[test]
 fn six_rows_with_the_underline_at_cursor_k() {
     let mut g = pulse();
@@ -284,7 +288,8 @@ fn power_symbol_from_the_view() {
     assert_eq!(img(&g).get(290, 4), GROUND, "no power state: no plug");
 }
 
-/// Every band (the fw's `view_in` + `draw_cached`) drawn into a band buffer full of junk equals the full draw.
+/// Every band (the fw's `view_in` + `draw_cached`) drawn into a band buffer full of junk equals the
+/// full draw.
 #[test]
 fn band_draw_equals_full_draw() {
     let mut g = pulse();
@@ -313,8 +318,9 @@ fn band_draw_equals_full_draw() {
     }
 }
 
-/// One GEN slot of the slot-fit record: the face the slot is drawn in, its room, and per text shape (digits as #) the widest
-/// instance with the context it came from (the chrome form of `chrome_tests::slot_fit_records_overflows`).
+/// One GEN slot of the slot-fit record: the face the slot is drawn in, its room, and per text shape
+/// (digits as #) the widest instance with the context it came from (the chrome form of
+/// `chrome_tests::slot_fit_records_overflows`).
 struct FitSlot {
     name: &'static str,
     face: &'static crate::face::PFont,
@@ -350,8 +356,8 @@ impl FitSlots {
         crate::face_clean::assert_text(self.s[k].face, text);
         self.record(k, text, w, ctx);
     }
-    /// A row value: the number in the M face and the prefix + unit in the S face (`value_split`), each part asserted in
-    /// its own face, the width the sum of both.
+    /// A row value: the number in the M face and the prefix + unit in the S face (`value_split`),
+    /// each part asserted in its own face, the width the sum of both.
     fn put_value(&mut self, k: usize, text: &str, ctx: &dyn Fn() -> std::string::String) {
         let (number, unit) = value_split(text);
         crate::face_clean::assert_text(FACE_M, number);
@@ -409,8 +415,9 @@ impl FitSlots {
     }
 }
 
-/// Repdigits 1..=9 of every digit count 1..=`digits` (the values of a field from its lowest digit to its highest), `neg` also
-/// negated, plus 0 and the two far values the setters clamp to the field's limits.
+/// Repdigits 1..=9 of every digit count 1..=`digits` (the values of a field from its lowest digit
+/// to its highest), `neg` also negated, plus 0 and the two far values the setters clamp to the
+/// field's limits.
 fn fit_values(digits: u32, neg: bool) -> std::vec::Vec<i64> {
     let mut v = std::vec![0i64, 1 << 50, -(1 << 50)];
     for d in 1..=digits {
@@ -490,8 +497,9 @@ impl FitM {
     }
 }
 
-/// The limit of a record without flatness: the amplitude limit `oc` (mV) at every frequency, the top
-/// band's noise scale that of the sample record (369 uV per code) as far as the gain word holds it.
+/// The limit of a record without flatness: the amplitude limit `oc` (mV) at every frequency, the
+/// top band's noise scale that of the sample record (369 uV per code) as far as the gain word holds
+/// it.
 fn flat_limit(oc: u32) -> scope_core::gen::FlatLimit {
     let top = scope_core::gen::Band {
         word: 0,
@@ -587,7 +595,8 @@ fn field_digits(f: Field) -> Option<(u32, bool)> {
 /// tray, with F2 alt on and off; the Type row names and the Noise row values.
 fn put_shape_rows(sl: &mut FitSlots) {
     use scope_core::gen_settings::TYPE_COUNT;
-    // 1. Shape rows, modulation off, every shape, alt on / off, max_oc 5000 and (mV rows only) 10000.
+    // 1. Shape rows, modulation off, every shape, alt on / off, max_oc 5000 and (mV rows
+    //    only) 10000.
     for k in Kind::ALL {
         for oc in [5000u32, 10000] {
             for alt in [0u8, 0xFF] {
@@ -618,7 +627,8 @@ fn put_shape_rows(sl: &mut FitSlots) {
                         sl.put(3, a, &|| ctx("tray"));
                     }
                     let Some((digits, neg)) = field_digits(f) else {
-                        // Type: every name (row value and the title "Arb <type>"); the Load row's High Z is listed below.
+                        // Type: every name (row value and the title "Arb <type>"); the Load row's
+                        // High Z is listed below.
                         if f == Field::Type {
                             for t in 0..TYPE_COUNT as i64 {
                                 let mut h = g;
@@ -690,7 +700,8 @@ fn put_tray_load_and_notes(sl: &mut FitSlots) {
     for &(n, kind) in &notes {
         sl.put(4, n, &|| std::format!("{kind} note"));
     }
-    // The title (longest per shape: every Arb type, the others) + each note + the gap against the shared span.
+    // The title (longest per shape: every Arb type, the others) + each note + the gap against the
+    // shared span.
     let mut titles: std::vec::Vec<std::string::String> =
         Kind::ALL.iter().map(|k| k.name().into()).collect();
     for t in 0..TYPE_COUNT as u8 {
@@ -707,7 +718,8 @@ fn put_tray_load_and_notes(sl: &mut FitSlots) {
 /// The modulation rows: every mode with Sine and the lowest-limit shape (the Dev cap, the burst
 /// minimum period move with it).
 fn put_modulation_rows(sl: &mut FitSlots) {
-    // 3. Modulation rows: every mode with Sine and the lowest-limit shape (the Dev cap, the burst minimum period move with it).
+    // 3. Modulation rows: every mode with Sine and the lowest-limit shape (the Dev cap, the burst
+    //    minimum period move with it).
     let low = Kind::ALL
         .iter()
         .copied()
@@ -823,9 +835,10 @@ fn slot_fit_list() {
 }
 
 /// While a menu is open over the GEN page no row is drawn under the tab chip (rows 184..195,
-/// x 11 ..= `tab_box_x1`) or in the status rows below it (196..214): the window shows `MENU_ROWS` rows, keeps the
-/// selected one (set before the menu opens: the overlay swallows the row keys), puts the "v" mark on its last row, and
-/// the closed frame comes back unchanged. Every shape, Mod off and the Sweep rows (the longest list).
+/// x 11 ..= `tab_box_x1`) or in the status rows below it (196..214): the window shows `MENU_ROWS`
+/// rows, keeps the selected one (set before the menu opens: the overlay swallows the row keys),
+/// puts the "v" mark on its last row, and the closed frame comes back unchanged. Every shape, Mod
+/// off and the Sweep rows (the longest list).
 #[test]
 fn open_menu_draws_no_gen_row_under_the_tab() {
     use crate::fixture::Fixture;
@@ -865,7 +878,8 @@ fn open_menu_draws_no_gen_row_under_the_tab() {
                 assert!(m.is_open(), "{ctx}");
                 let open = shot(&m);
                 assert!(closed.as_bytes() != open.as_bytes(), "{ctx}: the menu changes the frame");
-                // the chip box: from x 11 along its top row (SURFACE fill, contiguous) to its right edge
+                // the chip box: from x 11 along its top row (SURFACE fill, contiguous) to its right
+                // edge
                 let tab_end = (11..crate::WIDTH as i32)
                     .take_while(|&x| open.get(x as usize, 184) != GROUND)
                     .last()
@@ -883,7 +897,8 @@ fn open_menu_draws_no_gen_row_under_the_tab() {
                         }
                     }
                 }
-                // DC has two rows (Offset, Load): its last row is row 1, and no row hides below the window
+                // DC has two rows (Offset, Load): its last row is row 1, and no row hides below the
+                // window
                 let sel = row_rows(if last {
                     if kind == Kind::Dc { 1 } else { page::MENU_ROWS - 1 }
                 } else {

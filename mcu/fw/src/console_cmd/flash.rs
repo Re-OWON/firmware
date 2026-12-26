@@ -1,4 +1,5 @@
-//! Console domain handler: SPI0 / SPI1 flash and FPGA reload (cold: mcu/README.md, flash placement).
+//! Console domain handler: SPI0 / SPI1 flash and FPGA reload (cold: mcu/README.md, flash
+//! placement).
 use crate::console_cmd::probe::image_loaded;
 use crate::pass::battery::BatterySource;
 use crate::pass::image::reload_image;
@@ -7,7 +8,8 @@ use crate::pass::take_run::scan_gate_now;
 use crate::{Hw, acquire, config_flash, drive_flash, gpio, msc, nor};
 use console::{FlashCmd, Line, S1wData};
 
-/// Console lines of the flash chips and the FPGA image: SREAD?, SPI1 id / CRC / bus / erase / write, RELOAD.
+/// Console lines of the flash chips and the FPGA image: SREAD?, SPI1 id / CRC / bus / erase /
+/// write, RELOAD.
 #[inline(never)]
 pub(super) fn console_flash(
     out: &mut Line,
@@ -90,7 +92,8 @@ fn spi1_erase_reply(out: &mut Line, hw: &mut Hw, power: &mut PowerState, address
                 &mut || fpgamap::image::ready_word(&mut hw.fpga),
                 &mut kick,
             );
-            // recovery an erase that reached the flash opens the slot-A window (refusals before the bus did not)
+            // recovery an erase that reached the flash opens the slot-A window (refusals before the
+            // bus did not)
             if r.as_ref().err().is_none_or(config_flash::Spi1Error::reached_flash) {
                 power.slot_a_window.erase(address, hw.uptime.ms32());
             }
@@ -188,8 +191,9 @@ const _: () = assert!(
     console::SREAD_SECTORS as usize * drive_flash::SECTOR_SIZE == drive_flash::CAPACITY as usize
 );
 
-/// `SREAD? <sector> <page>` reply: 128 B of the SPI0 flash read through the msc block lend (refused while
-/// a drive transfer runs or the drive is off), `SREAD s <sector> p <page> n 128 <hex> crc <crc32 of the 128 B>`. Read only.
+/// `SREAD? <sector> <page>` reply: 128 B of the SPI0 flash read through the msc block lend (refused
+/// while a drive transfer runs or the drive is off),
+/// `SREAD s <sector> p <page> n 128 <hex> crc <crc32 of the 128 B>`. Read only.
 #[inline(never)]
 pub(crate) fn sread_reply(
     out: &mut Line,
@@ -222,8 +226,8 @@ pub(crate) fn sread_reply(
     }
 }
 
-/// The console refusal of a flash write below the floor: `[<command> ]ERR low battery <mV> mV < <floor>` or
-/// `[<command> ]ERR battery unreadable`.
+/// The console refusal of a flash write below the floor:
+/// `[<command> ]ERR low battery <mV> mV < <floor>` or `[<command> ]ERR battery unreadable`.
 // cold (console path): mcu/README.md, flash placement
 #[inline(never)]
 pub(crate) fn low_battery_reply(out: &mut Line, command: &str, low: app::low_battery::Low) {

@@ -1,5 +1,6 @@
-//! Host tests: `cargo test -p usbtmc --target x86_64-unknown-linux-gnu` (mcu/). The host side follows the Linux
-//! usbtmc driver: DEV_DEP_MSG_OUT with alignment, REQUEST_DEV_DEP_MSG_IN, reads until a short packet, again until EOM.
+//! Host tests: `cargo test -p usbtmc --target x86_64-unknown-linux-gnu` (mcu/). The host side
+//! follows the Linux usbtmc driver: DEV_DEP_MSG_OUT with alignment, REQUEST_DEV_DEP_MSG_IN, reads
+//! until a short packet, again until EOM.
 
 use super::*;
 use std::vec::Vec;
@@ -51,8 +52,9 @@ fn held(written: Result<(), Full>) -> MessageRun {
     MessageRun::Suspended
 }
 
-/// Device main loop for one message: echo-style "engine" (a message `Q<n>` answers n bytes 'a'.., else nothing).
-/// Runs through `respond` (the fw path); the begin_response/write path is covered by the -410 test.
+/// Device main loop for one message: echo-style "engine" (a message `Q<n>` answers n bytes 'a'..,
+/// else nothing). Runs through `respond` (the fw path); the begin_response/write path is covered by
+/// the -410 test.
 fn execute(t: &mut T) {
     t.respond(|msg, sink| {
         if let Some(n) = msg.strip_prefix(b"Q") {
@@ -173,9 +175,9 @@ fn transfer_size_limits_and_eom() {
     assert_eq!(lens, [64, 20]);
 }
 
-/// Data lengths 49..52 make 64 wire bytes (header + data + alignment). They leave as ONE transfer with
-/// EOM=1 (header and data not split into a second transfer), a full packet followed by a ZLP; every other length
-/// is unchanged (short last packet).
+/// Data lengths 49..52 make 64 wire bytes (header + data + alignment). They leave as ONE transfer
+/// with EOM=1 (header and data not split into a second transfer), a full packet followed by a ZLP;
+/// every other length is unchanged (short last packet).
 #[test]
 fn full_packet_boundary_one_transfer_eom_zlp() {
     // (data length, packet lengths of the one transfer)
@@ -227,7 +229,8 @@ fn limited_transfer_on_full_packet_gets_zlp() {
 #[test]
 fn multi_packet_and_multi_transfer_out() {
     let mut t = T::new();
-    // 100-byte message in one transfer (2 packets), then a message split over two transfers (EOM only on the last)
+    // 100-byte message in one transfer (2 packets), then a message split over two transfers (EOM
+    // only on the last)
     let mut msg = std::vec![b'Q', b'3'];
     msg.extend(core::iter::repeat_n(b' ', 98));
     assert_eq!(query(&mut t, 1, &msg, 4096), expected(3));
@@ -432,7 +435,8 @@ fn abort_bulk_in_mid_transfer() {
     assert_eq!(c[..2], [STATUS_TRANSFER_NOT_IN_PROGRESS, 2]);
     t.control_in(INITIATE_ABORT_BULK_IN, 2, Target::BulkIn, false, &mut c);
     assert_eq!(c[..2], [STATUS_SUCCESS, 2]);
-    // the full packet still in the FIFO (host drains it), then the ZLP (the endpoint takes it after the drain)
+    // the full packet still in the FIFO (host drains it), then the ZLP (the endpoint takes it after
+    // the drain)
     t.control_in(CHECK_ABORT_BULK_IN_STATUS, 0, Target::BulkIn, true, &mut c);
     assert_eq!(c[..2], [STATUS_PENDING, 1]);
     t.control_in(CHECK_ABORT_BULK_IN_STATUS, 0, Target::BulkIn, false, &mut c);
@@ -527,8 +531,9 @@ fn capabilities() {
 }
 
 /// A: a write and READ_STATUS_BYTE in one main-loop pass. The request (inside the USB poll, before
-/// the glue executes the message) stores its bTag only; the packet is built by answer_status_byte after the message
-/// ran, with the status of that call: MAV for a query's unread reply, EAV (0x04) for a message that queued an error.
+/// the glue executes the message) stores its bTag only; the packet is built by answer_status_byte
+/// after the message ran, with the status of that call: MAV for a query's unread reply, EAV (0x04)
+/// for a message that queued an error.
 #[test]
 fn read_status_byte() {
     let mut t = T::new();
@@ -552,7 +557,8 @@ fn read_status_byte() {
     t.answer_status_byte(|_| panic!("no request stored: no status is computed"));
     assert_eq!(t.interrupt_packet(), None);
     assert_eq!(query_reply(&mut t, 2), b"OWON,HDS307S\n");
-    // An error message (no reply, the engine queued an error: EAV) in the same pass as the request -> 0x04.
+    // An error message (no reply, the engine queued an error: EAV) in the same pass as the request
+    // -> 0x04.
     send(&mut t, out_transfer(3, b"FOO\n", true));
     t.control_in(READ_STATUS_BYTE, 7, Target::Interface, false, &mut c);
     assert_eq!(c[0], STATUS_SUCCESS);
@@ -573,7 +579,8 @@ fn read_status_byte() {
     assert_eq!(t.interrupt_packet(), None);
 }
 
-/// Any byte sequence on Bulk-OUT keeps the state machine answering (no panic, the next good message works).
+/// Any byte sequence on Bulk-OUT keeps the state machine answering (no panic, the next good message
+/// works).
 #[test]
 fn garbage_bulk_out() {
     let mut t = T::new();
@@ -611,9 +618,10 @@ fn garbage_bulk_out() {
 }
 
 /// B: a short last packet loaded but not collected (abandoned read) is reported by
-/// CHECK_ABORT_BULK_IN_STATUS and CHECK_CLEAR_STATUS (PENDING, D0 = 1) exactly while the endpoint FIFO holds it
-/// (`in_fifo_loaded`, read from the endpoint at the request): once drained, SUCCESS at once, with no callback in between
-/// (the old IN-complete flag was still set when the USB stack handled the next SETUP first).
+/// CHECK_ABORT_BULK_IN_STATUS and CHECK_CLEAR_STATUS (PENDING, D0 = 1) exactly while the endpoint
+/// FIFO holds it (`in_fifo_loaded`, read from the endpoint at the request): once drained, SUCCESS
+/// at once, with no callback in between (the old IN-complete flag was still set when the USB stack
+/// handled the next SETUP first).
 #[test]
 fn loaded_short_packet_pending_while_in_fifo() {
     let mut t = T::new();
@@ -661,8 +669,9 @@ fn suspended_message_resumes() {
     assert!(!t.resume(|_, _| panic!("nothing executing")));
 }
 
-/// A reply that overflowed after a suspension (seen on the device) is replaced by the glue's failure reply
-/// (Sink::clear + the empty line): the waiting read gets that line, not an empty transfer (-420).
+/// A reply that overflowed after a suspension (seen on the device) is replaced by the glue's
+/// failure reply (Sink::clear + the empty line): the waiting read gets that line, not an empty
+/// transfer (-420).
 #[test]
 fn overflowed_reply_replaced_after_resume() {
     let mut t = T::new();
@@ -725,7 +734,8 @@ fn usb_reset_forgets_the_message() {
 
 // ---- reply lengths at the 1024 B output buffer and at the Linux driver's 4096 B bulk-IN URB ----
 
-/// Linux usbtmc.c USBTMC_BUFSIZE (line 41): every bulk-IN URB is 4096 B and completes when full or on a short packet.
+/// Linux usbtmc.c USBTMC_BUFSIZE (line 41): every bulk-IN URB is 4096 B and completes when full or
+/// on a short packet.
 const URB: usize = 4096;
 
 /// Executes the waiting `Q<n>` message (same engine as `execute`) on any buffer size.
@@ -737,9 +747,10 @@ fn execute_any<const I: usize, const O: usize>(t: &mut Tmc<I, O>) {
     });
 }
 
-/// One bulk-IN URB of the Linux driver (usbtmc.c:1427 `usb_bulk_msg_killable`, :917-925 generic-read URBs): IN tokens
-/// until 4096 bytes arrived or a short packet (also a ZLP) ended it; a full URB does NOT read the ZLP behind it.
-/// Err = the device had nothing to send (the driver's timeout).
+/// One bulk-IN URB of the Linux driver (usbtmc.c:1427 `usb_bulk_msg_killable`, :917-925
+/// generic-read URBs): IN tokens until 4096 bytes arrived or a short packet (also a ZLP) ended it;
+/// a full URB does NOT read the ZLP behind it. Err = the device had nothing to send (the driver's
+/// timeout).
 fn linux_urb<const I: usize, const O: usize>(
     t: &mut Tmc<I, O>,
 ) -> Result<Vec<u8>, std::string::String> {
@@ -756,10 +767,11 @@ fn linux_urb<const I: usize, const O: usize>(
     Ok(got)
 }
 
-/// `usbtmc_read` of Linux 6.18 (usbtmc.c:1374-1520): REQUEST_DEV_DEP_MSG_IN with `count`, one URB, header checks
-/// (:1441 "too small first packet" = a stale ZLP), padding cut (:1475), and when the first URB carried exactly
-/// 4096 - 12 data bytes the `usbtmc_generic_read` with USBTMC_FLAG_IGNORE_TRAILER (:1507, :842-846: a request that is
-/// a packet multiple gets 63 more bytes of room, so the trailing ZLP is read). Returns (data, EOM bit).
+/// `usbtmc_read` of Linux 6.18 (usbtmc.c:1374-1520): REQUEST_DEV_DEP_MSG_IN with `count`, one URB,
+/// header checks (:1441 "too small first packet" = a stale ZLP), padding cut (:1475), and when the
+/// first URB carried exactly 4096 - 12 data bytes the `usbtmc_generic_read` with
+/// USBTMC_FLAG_IGNORE_TRAILER (:1507, :842-846: a request that is a packet multiple gets 63 more
+/// bytes of room, so the trailing ZLP is read). Returns (data, EOM bit).
 fn linux_read<const I: usize, const O: usize>(
     t: &mut Tmc<I, O>,
     tag: u8,
@@ -795,7 +807,8 @@ fn linux_read<const I: usize, const O: usize>(
     Ok((data, first[8] & 1 != 0))
 }
 
-/// A user-space read to EOM (several `read()` calls when the reply is split): (data, number of reads, EOM count).
+/// A user-space read to EOM (several `read()` calls when the reply is split): (data, number of
+/// reads, EOM count).
 fn linux_query<const I: usize, const O: usize>(
     t: &mut Tmc<I, O>,
     tag: &mut u8,
@@ -820,9 +833,9 @@ fn linux_query<const I: usize, const O: usize>(
     }
 }
 
-/// The longest replies a `Tmc` can hold: wire 4088 (4073..4076) and 4092 (4077..4080), one URB is 4096.
-/// Every reply arrives complete in one read with EOM once, the driver never meets a stale ZLP, and
-/// the next query is answered by its first read (no resync).
+/// The longest replies a `Tmc` can hold: wire 4088 (4073..4076) and 4092 (4077..4080), one URB
+/// is 4096. Every reply arrives complete in one read with EOM once, the driver never meets a stale
+/// ZLP, and the next query is answered by its first read (no resync).
 #[test]
 fn linux_reads_up_to_one_4096_urb() {
     for n in 4073..=4080 {
@@ -848,9 +861,9 @@ fn linux_reads_up_to_one_4096_urb() {
     }
 }
 
-/// Lengths 1021..1028 against the fw's 1024 B response buffer (fw/src/tmc.rs OUTPUT_SIZE): up to 1024 B leave complete
-/// with EOM once, 1025.. overflow the buffer: the reply is dropped whole and the request gets the
-/// empty line.
+/// Lengths 1021..1028 against the fw's 1024 B response buffer (fw/src/tmc.rs OUTPUT_SIZE): up to
+/// 1024 B leave complete with EOM once, 1025.. overflow the buffer: the reply is dropped whole and
+/// the request gets the empty line.
 #[test]
 fn replies_around_the_1024_byte_output_buffer() {
     for n in 1021..=1028 {
@@ -876,8 +889,9 @@ fn replies_around_the_1024_byte_output_buffer() {
 }
 
 /// A response larger than the output buffer streams (a `:DECode:DATA?` page through the fw's 1024 B
-/// OUTPUT_SIZE). The message suspends on a full buffer, `flush` sends the part in transfers without EOM, `drained`
-/// tells the glue to resume, the last transfer carries EOM; the host's reads (Linux usbtmc_read) get every byte once.
+/// OUTPUT_SIZE). The message suspends on a full buffer, `flush` sends the part in transfers without
+/// EOM, `drained` tells the glue to resume, the last transfer carries EOM; the host's reads (Linux
+/// usbtmc_read) get every byte once.
 #[test]
 fn flushed_response_streams_past_the_output_buffer() {
     const LEN: usize = 700;
@@ -983,11 +997,12 @@ fn an_owed_end_does_not_outlive_its_message() {
     assert!(t.take_unterminated());
 }
 
-/// The fw glue around the state machine, one main-loop pass in the fw's order (mcu/fw: pass/usb_io.rs
-/// `pass_usb_service` -> tmc.rs `TmcClass::service`, then `decode_start`; `pass_usb_resume` -> `usb_resume_read`, then
-/// `decode_start`). The engine = app scpi_tree/scope.rs `decode_data_q`: rows while `room` takes the next one, else the
-/// message suspends with `Need::Room`. The bus: host OUT packets queue up (read only while `can_receive`, else
-/// NAK), Bulk-IN takes one packet per `service` (`bulk_in.write` then `in_sent`).
+/// The fw glue around the state machine, one main-loop pass in the fw's order (mcu/fw:
+/// pass/usb_io.rs `pass_usb_service` -> tmc.rs `TmcClass::service`, then `decode_start`;
+/// `pass_usb_resume` -> `usb_resume_read`, then `decode_start`). The engine = app
+/// scpi_tree/scope.rs `decode_data_q`: rows while `room` takes the next one, else the message
+/// suspends with `Need::Room`. The bus: host OUT packets queue up (read only while `can_receive`,
+/// else NAK), Bulk-IN takes one packet per `service` (`bulk_in.write` then `in_sent`).
 struct FwGlue {
     t: Tmc<512, 1024>,
     out: std::collections::VecDeque<Vec<u8>>,
@@ -1096,8 +1111,9 @@ impl FwGlue {
         }
     }
 
-    /// One Linux `read()` (the host USBTMC script's `_transact`: os.read(fd, 65536)): REQUEST_DEV_DEP_MSG_IN, then IN packets until
-    /// a short one; Err = no packet within `passes` main-loop passes (the driver's 5 s timeout).
+    /// One Linux `read()` (the host USBTMC script's `_transact`: os.read(fd, 65536)):
+    /// REQUEST_DEV_DEP_MSG_IN, then IN packets until a short one; Err = no packet within `passes`
+    /// main-loop passes (the driver's 5 s timeout).
     fn host_read(&mut self, tag: u8, passes: usize) -> Result<(Vec<u8>, bool), &'static str> {
         self.out.push_back(request(tag, 65536));
         let mut wire = Vec::new();
@@ -1122,9 +1138,10 @@ impl FwGlue {
 }
 
 /// A unit run failed: `:DECode:DATA? 0` with a reply > OUTPUT_SIZE gave 4 read
-/// timeouts, 0 bytes, then -420. The suspended message kept Bulk-OUT NAKed (`can_receive`), so the host's
-/// REQUEST_DEV_DEP_MSG_IN never reached the flushed partial response. Through the fw glue order: the whole page arrives,
-/// only the last transfer has EOM, no error queued; the next query answers normally.
+/// timeouts, 0 bytes, then -420. The suspended message kept Bulk-OUT NAKed (`can_receive`), so the
+/// host's REQUEST_DEV_DEP_MSG_IN never reached the flushed partial response. Through the fw glue
+/// order: the whole page arrives, only the last transfer has EOM, no error queued; the next query
+/// answers normally.
 #[test]
 fn decode_page_streams_through_the_fw_glue_order() {
     let mut g = FwGlue::new(64); // 64 rows ~2.4 KB: three parts through the 1024 B buffer
@@ -1154,8 +1171,8 @@ fn decode_page_streams_through_the_fw_glue_order() {
     assert!(g.errors.is_empty());
 }
 
-/// A new message instead of the reads that the flushed response waits for: the suspended query is dropped (-410 when
-/// the new one starts), the new one runs.
+/// A new message instead of the reads that the flushed response waits for: the suspended query is
+/// dropped (-410 when the new one starts), the new one runs.
 #[test]
 fn new_message_interrupts_a_flushing_response() {
     let mut g = FwGlue::new(64);
@@ -1172,9 +1189,10 @@ fn new_message_interrupts_a_flushing_response() {
     assert_eq!(g.errors, [-410]);
 }
 
-/// INITIATE_ABORT_BULK_IN while a flushed response is read: the host gave the response up, so the suspended message is
-/// dropped with it (resume false). Before: `executing`/`flushing` stayed, `drained` turned true, the glue resumed the
-/// message and the next request got the middle of the old reply.
+/// INITIATE_ABORT_BULK_IN while a flushed response is read: the host gave the response up, so the
+/// suspended message is dropped with it (resume false). Before: `executing`/`flushing` stayed,
+/// `drained` turned true, the glue resumed the message and the next request got the middle of the
+/// old reply.
 #[test]
 fn abort_bulk_in_drops_the_flushing_message() {
     let mut g = FwGlue::new(64);
@@ -1200,8 +1218,8 @@ fn abort_bulk_in_drops_the_flushing_message() {
     assert_eq!((d, eom), (g.page(), true));
 }
 
-/// Same for a message that wrote its text before it suspended (a query earlier on the line): the abort drops it, the
-/// message does not resume into the next request.
+/// Same for a message that wrote its text before it suspended (a query earlier on the line): the
+/// abort drops it, the message does not resume into the next request.
 #[test]
 fn abort_bulk_in_drops_a_suspended_message() {
     let mut t = T::new();
@@ -1216,9 +1234,10 @@ fn abort_bulk_in_drops_a_suspended_message() {
     assert_eq!(query(&mut t, 7, b"Q2", 4096), expected(2));
 }
 
-/// A command waits in Bulk-OUT while a message is suspended (the glue does not read it); the host times out and clears.
-/// The glue reads Bulk-OUT after the clear (before `take_cleared`): that packet is older than the clear and is dropped,
-/// a command sent after the clear (the glue has taken the flag) runs.
+/// A command waits in Bulk-OUT while a message is suspended (the glue does not read it); the host
+/// times out and clears. The glue reads Bulk-OUT after the clear (before `take_cleared`): that
+/// packet is older than the clear and is dropped, a command sent after the clear (the glue has
+/// taken the flag) runs.
 #[test]
 fn clear_drops_the_command_waiting_in_bulk_out() {
     let mut t = T::new();
@@ -1228,7 +1247,8 @@ fn clear_drops_the_command_waiting_in_bulk_out() {
     let mut c = [0u8; CONTROL_REPLY_MAX];
     t.control_in(INITIATE_CLEAR, 0, Target::Interface, false, &mut c);
     assert!(t.can_receive());
-    // the glue's receive loop in the pass that handled the clear: the old command, a transfer of two packets
+    // the glue's receive loop in the pass that handled the clear: the old command, a transfer of
+    // two packets
     send(&mut t, out_transfer(2, &[b'Q'; 100], true));
     assert!(t.message().is_none(), "the command from before the clear is dropped");
     assert!(t.take_cleared());

@@ -55,7 +55,8 @@ fn table_of(writes: &[(u8, u16)]) -> Vec<Option<(u16, u8)>> {
     t
 }
 
-/// Independent mapping (the clause, exact integers): sample i = (v[floor(i N / 8192)] - min) x 16383 / (max - min).
+/// Independent mapping (the clause, exact integers): sample i = (v[floor(i N / 8192)] - min) x
+/// 16383 / (max - min).
 fn reference(vals: &[i64]) -> Vec<u16> {
     let n = vals.len() as i128;
     let (lo, hi) =
@@ -106,7 +107,8 @@ fn lines(vals: &[i64], end: &str) -> Vec<u8> {
     vals.iter().map(|v| format!("{v}{end}")).collect::<String>().into_bytes()
 }
 
-/// Start slot `slot` and poll every `step_ms` until it ends (finish on Ready); `each` = the drive script per pass.
+/// Start slot `slot` and poll every `step_ms` until it ends (finish on Ready); `each` = the drive
+/// script per pass.
 fn load(
     d: &mut Ram,
     b: &mut Bus,
@@ -335,8 +337,9 @@ fn arb_table_lost_only_after_a_table_write() {
     }
 }
 
-/// C28-8: a UTF-8 byte order mark at the file start is ignored (a spreadsheet's "CSV UTF-8" file), in both passes; EF BB BF
-/// anywhere else, or a cut one, is text as before (the line starts with no number: skipped).
+/// C28-8: a UTF-8 byte order mark at the file start is ignored (a spreadsheet's "CSV UTF-8" file),
+/// in both passes; EF BB BF anywhere else, or a cut one, is text as before (the line starts with no
+/// number: skipped).
 #[test]
 fn arb_leading_byte_order_mark_is_ignored() {
     const BOM: &[u8] = b"\xEF\xBB\xBF";
@@ -410,7 +413,8 @@ fn arb_line_cut_at_every_cluster_boundary() {
     }
 }
 
-/// The text crate::csv_text::Csv writes for `samples` (header + one 'index,volts' row each), cluster by cluster.
+/// The text crate::csv_text::Csv writes for `samples` (header + one 'index,volts' row each),
+/// cluster by cluster.
 fn csv_text(samples: &[i8]) -> Vec<u8> {
     let csv = crate::csv_text::Csv {
         ch: scope_core::channel::ChannelId::Ch1,
@@ -430,7 +434,8 @@ fn csv_text(samples: &[i8]) -> Vec<u8> {
 
 #[test]
 fn arb_files_written_by_csv_text() {
-    // display window (300 rows) and whole record (K64: 65536 rows; RecordExport = the same header + Csv rows)
+    // display window (300 rows) and whole record (K64: 65536 rows; RecordExport = the same header +
+    // Csv rows)
     for n in [300usize, 65_536] {
         let codes: Vec<i8> = (0..n).map(|i| (((i * 37) % 201) as i32 - 100) as i8).collect();
         let text = csv_text(&codes);
@@ -468,8 +473,8 @@ fn arb_job_missing_busy_gone() {
     d.refuse = true;
     let (r, _) = load(&mut d, &mut b, 7, 100, |d, pass| d.refuse = pass < 20);
     assert_eq!(r, Ok(()));
-    // the entry gone in pass 2 (table words written): Bad file; the caller re-applies the previous shape (fw
-    // Acquire::set_gen -> the pass renders it), which leaves the previous table again
+    // the entry gone in pass 2 (table words written): Bad file; the caller re-applies the previous
+    // shape (fw Acquire::set_gen -> the pass renders it), which leaves the previous table again
     let (mut d, mut b) = (ram(), Bus::default());
     let vals: Vec<i64> = (0..8192).map(|i| i % 1000).collect();
     put(&mut d, "ARB8.CSV", &lines(&vals, "\n"));
@@ -502,7 +507,8 @@ fn arb_job_missing_busy_gone() {
 fn arb_link_request_output_off_running() {
     let mut l = Link::new();
     assert_eq!(l.take(true), Take::default());
-    // a file slot asked for: no abort when idle, abort when a load runs; the request is cleared by take
+    // a file slot asked for: no abort when idle, abort when a load runs; the request is cleared by
+    // take
     for slot in 1..=8u8 {
         l.request(slot);
         assert_eq!(l.take(false), Take { slot: Some(slot), ..Take::default() });
@@ -510,7 +516,8 @@ fn arb_link_request_output_off_running() {
         assert_eq!(l.take(true), Take { abort: true, slot: Some(slot), ..Take::default() });
         assert_eq!(l.take(true), Take::default());
     }
-    // a built-in table / output off: aborts a running load, no slot; it supersedes an earlier request of the same pass
+    // a built-in table / output off: aborts a running load, no slot; it supersedes an earlier
+    // request of the same pass
     l.output_off();
     assert_eq!(l.take(true), Take { abort: true, slot: None, ..Take::default() });
     l.output_off();
@@ -557,10 +564,11 @@ fn arb_link_request_output_off_running() {
 }
 
 /// Two Type changes before one files pass (a panel key in `pass_keys`, then
-/// console KEY lines in `console_dispatch`, which runs every buffered line in one pass). ARB1 then ARB2 from built-in 15:
-/// the second request overwrites the first (only slot 2 is taken), the app's revert lands on ARB1, which the table never
-/// got: the take says stale, so the fw replays (requests ARB1, marked `replayed`); ARB1 missing too = the revert of the
-/// revert (built-in 0) replays again (a render), so the row never shows a Type the table does not hold.
+/// console KEY lines in `console_dispatch`, which runs every buffered line in one pass). ARB1 then
+/// ARB2 from built-in 15: the second request overwrites the first (only slot 2 is taken), the app's
+/// revert lands on ARB1, which the table never got: the take says stale, so the fw replays
+/// (requests ARB1, marked `replayed`); ARB1 missing too = the revert of the revert (built-in 0)
+/// replays again (a render), so the row never shows a Type the table does not hold.
 #[test]
 fn arb_link_two_requests_before_one_take_are_stale() {
     let mut l = Link::new();
@@ -575,7 +583,8 @@ fn arb_link_two_requests_before_one_take_are_stale() {
     l.request(1);
     l.replayed();
     assert_eq!(l.take(false), Take { slot: Some(1), stale: true, ..Take::default() });
-    // the replay of the revert of the revert: built-in 0 = output off + render; no slot, nothing stale
+    // the replay of the revert of the revert: built-in 0 = output off + render; no slot, nothing
+    // stale
     l.output_off();
     l.render();
     assert_eq!(l.take(false), Take { render: true, ..Take::default() });
@@ -596,13 +605,15 @@ fn arb_link_two_requests_before_one_take_are_stale() {
     assert_eq!(l.take(false), Take::default());
 }
 
-/// Rule 6: a re-render request during a load aborts it first; afterwards a whole table plays: the built-in shape that was
-/// asked for (a built-in render writes all 1024 points again), or the newly requested file after its own load.
+/// Rule 6: a re-render request during a load aborts it first; afterwards a whole table plays: the
+/// built-in shape that was asked for (a built-in render writes all 1024 points again), or the newly
+/// requested file after its own load.
 #[test]
 fn arb_abort_then_a_whole_table_plays() {
     let cal = cal();
     let vals: Vec<i64> = (0..8192).map(|i| i % 1000).collect();
-    // `n` points written of the first file (pass 2 begun, not finished), the load aborted by the pass that took the link
+    // `n` points written of the first file (pass 2 begun, not finished), the load aborted by the
+    // pass that took the link
     let partial = |d: &mut Ram, b: &mut Bus| {
         let mut job = ArbLoad::new();
         assert_eq!(job.start(d, 1, false), Start::Started);
@@ -618,7 +629,8 @@ fn arb_abort_then_a_whole_table_plays() {
         assert!(job.active());
         job
     };
-    // (a) a built-in shape: the write (Acquire::set_gen) first, then the pass aborts; no write after the abort
+    // (a) a built-in shape: the write (Acquire::set_gen) first, then the pass aborts; no write
+    // after the abort
     let (mut d, mut b) = (ram(), Bus::default());
     put(&mut d, "ARB1.CSV", &lines(&vals, "\n"));
     let mut job = partial(&mut d, &mut b);
@@ -666,7 +678,8 @@ fn arb_abort_then_a_whole_table_plays() {
         points(&mem_samples(STAIR).unwrap()),
         "the second file's table, whole"
     );
-    // (c) the file is missing at the request: the start refuses, nothing is written, the previous shape was never touched
+    // (c) the file is missing at the request: the start refuses, nothing is written, the previous
+    // shape was never touched
     let (mut d, mut b) = (ram(), Bus::default());
     without(&mut d, "ARB5.CSV");
     let mut job = ArbLoad::new();
@@ -679,8 +692,8 @@ fn arb_abort_then_a_whole_table_plays() {
     assert!(b.writes().is_empty() && !job.active());
 }
 
-/// A finished load leaves the table's 150 preview columns and the slot in `ArbLoad::preview`; a load
-/// that fails or is aborted leaves none.
+/// A finished load leaves the table's 150 preview columns and the slot in `ArbLoad::preview`; a
+/// load that fails or is aborted leaves none.
 #[test]
 fn load_leaves_the_preview_table() {
     use scope_core::gen::PREVIEW_COLS;
@@ -730,8 +743,8 @@ fn load_leaves_the_preview_table() {
 }
 
 /// A built-in table through the load job (`render_start` / `render_poll` / `finish`): one slice per
-/// pass, active but not `loading` (settings edits do not wait), the table and registers `render_table` leaves, and a
-/// restart (abort + render_start) writes the whole new table again.
+/// pass, active but not `loading` (settings edits do not wait), the table and registers
+/// `render_table` leaves, and a restart (abort + render_start) writes the whole new table again.
 #[test]
 fn arb_render_over_passes_equals_the_upload_in_one_go() {
     let (cal, g) = (

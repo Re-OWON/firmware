@@ -4,7 +4,8 @@
 
 mod cold;
 
-/// The view's record size (size codes 0..=3 = 8192 >> code; code 4 = the 16K take, the only size the menu uses).
+/// The view's record size (size codes 0..=3 = 8192 >> code; code 4 = the 16K take, the only size
+/// the menu uses).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Size {
     K8 = 0,
@@ -21,7 +22,8 @@ impl Size {
         self as u8
     }
 
-    /// The console / wire size code 0..=4 (`FFT 1 .. size ..`, SETUP2): codes 0..=3 keep their 8192 >> code meaning.
+    /// The console / wire size code 0..=4 (`FFT 1 .. size ..`, SETUP2): codes 0..=3 keep their
+    /// 8192 >> code meaning.
     pub const fn from_code(code: u8) -> Option<Size> {
         match code {
             0 => Some(Size::K8),
@@ -85,7 +87,8 @@ const GAIN_LINEAR_FULL: u32 = 199 * 16;
 /// peak code; `Run::peak_dbfs` and `fft_view::Trace::dbfs_code` remove it again.
 pub const ZERO_DBFS_CODE: u16 = 1792;
 
-/// The default dB reference (the code at row 0): 0 dBFS (`ZERO_DBFS_CODE`) draws at the top row 99 at `GAIN_20DB_DIV`.
+/// The default dB reference (the code at row 0): 0 dBFS (`ZERO_DBFS_CODE`) draws at the top row 99
+/// at `GAIN_20DB_DIV`.
 const DB_REF: u16 = ZERO_DBFS_CODE - (99u32 << 16).div_ceil(GAIN_20DB_DIV) as u16;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -102,7 +105,8 @@ impl Window {
     }
 }
 
-/// The Window menu's options in menu order (the enum's discriminants follow the take, not the menu).
+/// The Window menu's options in menu order (the enum's discriminants follow the take, not the
+/// menu).
 pub const WINDOW_MENU: [Window; 3] = [Window::Hann, Window::Rect, Window::FlatTop];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -147,9 +151,9 @@ pub enum Source {
     Ch2,
     /// The Math stream (both channels); it carries no channel.
     Math,
-    /// "CH1+CH2": the FFT runs of both channels alternate (one take each, lane 0 = CH1 spectrum, lane 1 = CH2
-    /// spectrum). `next_ch2` = the channel of the NEXT FFT take (the take-run flips it after each
-    /// finished run: `Fft::next_turn`; it is no trace setting, `fft_view::restarts`).
+    /// "CH1+CH2": the FFT runs of both channels alternate (one take each, lane 0 = CH1 spectrum,
+    /// lane 1 = CH2 spectrum). `next_ch2` = the channel of the NEXT FFT take (the take-run flips it
+    /// after each finished run: `Fft::next_turn`; it is no trace setting, `fft_view::restarts`).
     Both {
         next_ch2: bool,
     },
@@ -180,8 +184,8 @@ impl Source {
         }
     }
 
-    /// The source of menu option `o` (3 and above = CH1+CH2): CH1+CH2 from CH2 or from CH1+CH2 keeps the channel bit as the
-    /// first turn, from CH1 or Math it starts at CH1.
+    /// The source of menu option `o` (3 and above = CH1+CH2): CH1+CH2 from CH2 or from CH1+CH2
+    /// keeps the channel bit as the first turn, from CH1 or Math it starts at CH1.
     pub const fn with_option(self, o: u8) -> Source {
         match o {
             Source::CH1_OPTION => Source::Ch1,
@@ -203,8 +207,8 @@ impl Source {
         }
     }
 
-    /// The take this view source draws a finished run of: CH1+CH2 either channel take, Math the Math take, CH1 / CH2
-    /// that channel's take (fpgamap::take_run: the run's view).
+    /// The take this view source draws a finished run of: CH1+CH2 either channel take, Math the
+    /// Math take, CH1 / CH2 that channel's take (fpgamap::take_run: the run's view).
     pub const fn draws(self, take: crate::take::FftSource) -> bool {
         use crate::take::FftSource as T;
         matches!(
@@ -235,17 +239,19 @@ pub struct Fft {
     pub unit: Unit,
     /// First bin of the 300-column span (13 bit, below N / 2; shown clamped to N / 2 - span).
     pub start_bin: u16,
-    /// Reference power code (12 bit): dB = the code at row 0 (mid-plot), linear = the code at the top row (fft_view::row).
+    /// Reference power code (12 bit): dB = the code at row 0 (mid-plot), linear = the code at the
+    /// top row (fft_view::row).
     pub ref_code: u16,
     /// Row gain, 17 bit unsigned.
     pub gain: u32,
-    /// The label shows the peak table (top 5 peaks + THD, fft_peaks) instead of the single peak line; a display
-    /// choice of the menu (Peaks), no trace restart.
+    /// The label shows the peak table (top 5 peaks + THD, fft_peaks) instead of the single peak
+    /// line; a display choice of the menu (Peaks), no trace restart.
     pub peaks: bool,
 }
 
 impl Fft {
-    /// Power-up / console `FFT 0|1` view: off, CH1, Hann, N = 16384 (the 8K take stays a console-only size), zoom x1, dB, Normal.
+    /// Power-up / console `FFT 0|1` view: off, CH1, Hann, N = 16384 (the 8K take stays a
+    /// console-only size), zoom x1, dB, Normal.
     pub const DEFAULT: Fft = Fft {
         on: false,
         window: Window::Hann,
@@ -269,8 +275,9 @@ impl Default for Fft {
     }
 }
 
-/// The seven view fields the Measure > FFT menu shows: the keypad writes the same `Fft` fields the console
-/// `FFT` command writes (one config path, no take command: `view_take` follows the view). Option order = the menu's.
+/// The seven view fields the Measure > FFT menu shows: the keypad writes the same `Fft` fields the
+/// console `FFT` command writes (one config path, no take command: `view_take` follows the view).
+/// Option order = the menu's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MenuItem {
     /// Off, On.
@@ -289,9 +296,10 @@ pub enum MenuItem {
     Peaks,
 }
 
-/// What the menu keeps of a view: the option index of each `MenuItem`, packed 1 / 2 / 2 / 2 / 2 / 2 / 1 bits (12 bits, `MenuItem::shift`).
-/// The menu is small (the fw main loop holds it on its stack: a bigger one shifts the stack layout and grows the hot
-/// main loop code); every other field (size, start, reference, gain) stays the view's own.
+/// What the menu keeps of a view: the option index of each `MenuItem`, packed 1 / 2 / 2 / 2 / 2 / 2
+/// / 1 bits (12 bits, `MenuItem::shift`). The menu is small (the fw main loop holds it on its
+/// stack: a bigger one shifts the stack layout and grows the hot main loop code); every other field
+/// (size, start, reference, gain) stays the view's own.
 pub type MenuOptions = u16;
 
 impl MenuItem {
@@ -335,15 +343,17 @@ impl MenuItem {
         (o & !(self.mask() << self.shift())) | ((v as u16) << self.shift())
     }
 
-    /// The option a press moves this item to from `current`: the next one; the Source skips Math while the Math item is off
-    /// (the FFT of the Math stream needs the Math trace, so Math is only a Source choice while it is on).
+    /// The option a press moves this item to from `current`: the next one; the Source skips Math
+    /// while the Math item is off (the FFT of the Math stream needs the Math trace, so Math is only
+    /// a Source choice while it is on).
     pub const fn next_option(self, current: u8, math_on: bool) -> u8 {
         let next = (current + 1) % self.options();
         if self.is_hidden(next, math_on) { next + 1 } else { next }
     }
 
-    /// The option an Up step of the peek list moves this item to from `current`: the previous one, with the
-    /// same Math skip as `next_option` (from CH1+CH2 the Source lands on CH2 while the Math item is off).
+    /// The option an Up step of the peek list moves this item to from `current`: the previous one,
+    /// with the same Math skip as `next_option` (from CH1+CH2 the Source lands on CH2 while the
+    /// Math item is off).
     pub const fn prev_option(self, current: u8, math_on: bool) -> u8 {
         let n = self.options();
         let prev = (current + n - 1) % n;
@@ -392,9 +402,10 @@ impl MenuItem {
         }
     }
 
-    /// `v` after a press of this item (`back`: the peek Up step): the item's next (previous) option, every other field
-    /// kept; the Unit also takes its own reference + gain (`Fft::with_unit`: linear with the dB reference = a flat top
-    /// line). No Math source while Math is off (`next_option`).
+    /// `v` after a press of this item (`back`: the peek Up step): the item's next (previous)
+    /// option, every other field kept; the Unit also takes its own reference + gain
+    /// (`Fft::with_unit`: linear with the dB reference = a flat top line). No Math source while
+    /// Math is off (`next_option`).
     pub fn pressed(self, v: Fft, back: bool, math_on: bool) -> Fft {
         let o = self.option_of(&v);
         let next = if back { self.prev_option(o, math_on) } else { self.next_option(o, math_on) };
@@ -423,7 +434,8 @@ impl Fft {
         }
     }
 
-    /// `self` at size `size` with the start bin rescaled (x N' / N) so the shown start frequency stays (within one bin).
+    /// `self` at size `size` with the start bin rescaled (x N' / N) so the shown start frequency
+    /// stays (within one bin).
     pub const fn with_points(mut self, size: Size) -> Fft {
         let (from, to) = (self.size.points(), size.points());
         let (start, last) = (self.start_bin as u32 * to / from, to / 2 - 1);
@@ -453,13 +465,15 @@ impl Fft {
         self
     }
 
-    /// `self` with window `win`; the reference stays (the 0 dBFS column code is the same in every window).
+    /// `self` with window `win`; the reference stays (the 0 dBFS column code is the same in every
+    /// window).
     pub const fn with_window(mut self, win: Window) -> Fft {
         self.window = win;
         self
     }
 
-    /// `self` after a finished FFT run: with CH1+CH2 the next take is the other channel's, else unchanged.
+    /// `self` after a finished FFT run: with CH1+CH2 the next take is the other channel's, else
+    /// unchanged.
     pub const fn next_turn(mut self) -> Fft {
         if let Source::Both { next_ch2 } = self.source {
             self.source = Source::Both { next_ch2: !next_ch2 };
@@ -482,7 +496,8 @@ pub fn bin_milli_hz(bin: u16, rate_milli_sps: u64, points: u32) -> u64 {
 /// Screen divisions across the 300 plot columns (25 columns per division, ui cursor PX_PER_DIV).
 const DIVS_ACROSS: u64 = 12;
 
-/// Bins the 300 columns span: B >> zoom with B = N / 2, zoom clamped so a column covers >= 1 bin (fft_mcu::Fold).
+/// Bins the 300 columns span: B >> zoom with B = N / 2, zoom clamped so a column covers >= 1 bin
+/// (fft_mcu::Fold).
 pub fn span_bins(f: &Fft) -> u32 {
     1 << crate::fft_mcu::Fold { start: f.start_bin, zoom: f.zoom }
         .log2_span(f.points().trailing_zeros() - 1)
@@ -493,15 +508,16 @@ pub fn shown_start_bin(f: &Fft) -> u32 {
     u32::from(crate::fft_mcu::Fold { start: f.start_bin, zoom: f.zoom }.clamped_start(f.points()))
 }
 
-/// Frequency per screen division in mHz: the span's Hz over 12 divisions, rounded (axis follows `rate_milli_sps`,
-/// acq::AcqDerived::rate_milli_sps).
+/// Frequency per screen division in mHz: the span's Hz over 12 divisions, rounded (axis follows
+/// `rate_milli_sps`, acq::AcqDerived::rate_milli_sps).
 pub fn hz_per_div_milli(f: &Fft, rate_milli_sps: u64) -> u64 {
     let n = u64::from(f.points());
     let div = DIVS_ACROSS * n;
     (u64::from(span_bins(f)) * rate_milli_sps + div / 2) / div
 }
 
-/// (start, stop) frequency of the shown span in mHz: left edge of its first bin to the edge after its last bin.
+/// (start, stop) frequency of the shown span in mHz: left edge of its first bin to the edge after
+/// its last bin.
 pub fn range_milli_hz(f: &Fft, rate_milli_sps: u64) -> (u64, u64) {
     let start = shown_start_bin(f);
     let stop = start + span_bins(f);
@@ -528,17 +544,18 @@ impl FftRequest {
 }
 
 /// The take loop's FFT take of an FFT view: a view that is on gives the take of its N
-/// (take::fft_take_size), its source and window; a view that is off, unset (None) or whose source channel
-/// is off (`ch_on`: a take of an off channel fails every loop run, take::Error::FftSourceOff) gives None. The loop uses
-/// it when its mode carries no explicit take (console `SHADOW LOOP FFT ..` wins).
+/// (take::fft_take_size), its source and window; a view that is off, unset (None) or whose source
+/// channel is off (`ch_on`: a take of an off channel fails every loop run,
+/// take::Error::FftSourceOff) gives None. The loop uses it when its mode carries no explicit take
+/// (console `SHADOW LOOP FFT ..` wins).
 #[expect(
     clippy::match_same_arms,
     reason = "the arms stay apart: each names its own case of the table, so a later change of one case does not silently change the other"
 )]
 pub fn view_take(view: Option<Fft>, ch_on: [bool; 2]) -> Option<FftRequest> {
     let v = view.filter(|v| v.on)?;
-    // CH1+CH2 takes the channel whose turn it is (`Source::Both::next_ch2`) when both are on, else the one channel that
-    // is on; both off = no take. Math needs both channels.
+    // CH1+CH2 takes the channel whose turn it is (`Source::Both::next_ch2`) when both are on, else
+    // the one channel that is on; both off = no take. Math needs both channels.
     use crate::take::FftSource as T;
     let source = match (v.source, ch_on) {
         (Source::Both { next_ch2 }, [true, true]) => T::channel(next_ch2),
@@ -555,7 +572,8 @@ pub fn view_take(view: Option<Fft>, ch_on: [bool; 2]) -> Option<FftRequest> {
     Some(FftRequest::new(take, v.window))
 }
 
-/// Power code (1/64 octave, 0 = 0 dBFS; fft_mcu::Spectrum::peak_code) in tenths of a dB: code x 10 x 3.0103 / 64.
+/// Power code (1/64 octave, 0 = 0 dBFS; fft_mcu::Spectrum::peak_code) in tenths of a dB: code x 10
+/// x 3.0103 / 64.
 pub fn code_db_tenths(code: i16) -> i32 {
     // |code x 30103| < 2^30: fits i32
     let v = i32::from(code) * 30_103;
@@ -568,9 +586,9 @@ mod tests {
     use crate::acq::AcqMode;
     use crate::timebase::Tb;
 
-    /// The `Source` enum (was three bools) leaves the view and the take no larger: 20 and 3 bytes before
-    /// (the take is the `latest` FFT state and the take-run config's take); a Math view takes the
-    /// Math lane only with both channels on.
+    /// The `Source` enum (was three bools) leaves the view and the take no larger: 20 and 3 bytes
+    /// before (the take is the `latest` FFT state and the take-run config's take); a Math view
+    /// takes the Math lane only with both channels on.
     #[test]
     fn source_enum_sizes_and_math_take() {
         use crate::take::{FftSource, FftTake, Lane};
@@ -598,10 +616,11 @@ mod tests {
         }
     }
 
-    /// NB fft an on view gives its take (default = K8, CH1, Hann, not RAW; source and window follow the view), an
-    /// off / unset view or an off source channel gives none.
-    /// The CH1+CH2 option round-trips the menu; with both channels on the takes alternate over finished
-    /// runs (4 runs: CH1 CH2 CH1 CH2, `next_turn`), one channel off = only that channel's take every run, both off = none.
+    /// NB fft an on view gives its take (default = K8, CH1, Hann, not RAW; source and window follow
+    /// the view), an off / unset view or an off source channel gives none. The CH1+CH2 option
+    /// round-trips the menu; with both channels on the takes alternate over finished runs (4 runs:
+    /// CH1 CH2 CH1 CH2, `next_turn`), one channel off = only that channel's take every run, both
+    /// off = none.
     #[test]
     fn both_option_alternates_takes() {
         let v = MenuItem::Source.with_option(Fft { on: true, ..Fft::DEFAULT }, 3);
@@ -652,7 +671,8 @@ mod tests {
                 Window::FlatTop
             ))
         );
-        // the take size follows the view's N (take::fft_take_size; every view N <= 8192 is K8, 16384 is K16)
+        // the take size follows the view's N (take::fft_take_size; every view N <= 8192 is K8,
+        // 16384 is K16)
         assert_eq!(
             view_take(Some(on), both).map(|t| t.take.size),
             Some(crate::take::fft_take_size(on.points()))
@@ -663,7 +683,8 @@ mod tests {
         assert_eq!(view_take(Some(ch2_flat), [true, false]), None);
     }
 
-    /// Every menu item writes exactly its own field and keeps the rest (the console `FFT` command writes the same fields).
+    /// Every menu item writes exactly its own field and keeps the rest (the console `FFT` command
+    /// writes the same fields).
     #[test]
     fn menu_items_write_their_field_only() {
         let base = Fft::DEFAULT;
@@ -728,7 +749,8 @@ mod tests {
             MenuItem::ALL.iter().fold(f, |f, i| i.with_option(f, i.get(o)))
         };
         assert_eq!(apply(base, o), all);
-        // Source Math (option 2) round-trips; it carries no channel, so CH1+CH2 chosen from Math starts at CH1
+        // Source Math (option 2) round-trips; it carries no channel, so CH1+CH2 chosen from Math
+        // starts at CH1
         let math = MenuItem::Source.with_option(all, 2);
         assert!(math.source == Source::Math && MenuItem::Source.option_of(&math) == 2);
         assert!(apply(base, math.menu_options()).source.is_math());
@@ -746,7 +768,8 @@ mod tests {
         assert_eq!(base.menu_options(), 0);
     }
 
-    /// The size codes, the take size, the power-up 16K and the menu On press taking an 8K view to 16K.
+    /// The size codes, the take size, the power-up 16K and the menu On press taking an 8K view to
+    /// 16K.
     #[test]
     fn view_take_k16_and_points_press() {
         use crate::take::FftSize;
@@ -770,8 +793,9 @@ mod tests {
         // The menu has no size item and the power-up view is the 16K take
         assert_eq!(Fft::DEFAULT.size, Size::K16);
         assert_eq!(Size::default(), Size::K16);
-        // A view that holds a console-set 8K (or smaller) size and is switched On from the menu goes to 16K without an
-        // error; the start bin follows the size, the shown start frequency stays (within one bin)
+        // A view that holds a console-set 8K (or smaller) size and is switched On from the menu
+        // goes to 16K without an error; the start bin follows the size, the shown start frequency
+        // stays (within one bin)
         let r = 250_000_000u64;
         let f = Fft { size: Size::K8, zoom: 2, start_bin: 1500, ..Fft::default() };
         let k16 = MenuItem::OnOff.with_option(f, 1);
@@ -798,8 +822,8 @@ mod tests {
     }
 
     /// One default reference per unit + window (`default_ref`), used by `with_unit`; a
-    /// window change in the linear unit moves the reference by the windows' difference (an Up / Down offset stays), in dB
-    /// it keeps the reference.
+    /// window change in the linear unit moves the reference by the windows' difference (an Up /
+    /// Down offset stays), in dB it keeps the reference.
     #[test]
     fn mode_menu_is_discriminant_order() {
         for (k, m) in [Mode::Normal, Mode::Average, Mode::MaxHold].into_iter().enumerate() {
@@ -860,7 +884,8 @@ mod tests {
 
     #[test]
     fn bin_frequency() {
-        // 125 MSa/s, N = 8192: bin 1 = 15258.789 Hz; bin 4096 = fs/2; N = 1024: bin 1 = 122070.3 Hz.
+        // 125 MSa/s, N = 8192: bin 1 = 15258.789 Hz; bin 4096 = fs/2; N = 1024: bin 1 = 122070.3
+        // Hz.
         let fs = 125_000_000_000;
         assert_eq!(bin_milli_hz(1, fs, 8192), 15_258_789);
         assert_eq!(bin_milli_hz(4096, fs, 8192), 62_500_000_000);
@@ -895,7 +920,8 @@ mod tests {
         (Fft { zoom, ..Fft::default() }, a.derive().rate_milli_sps())
     }
 
-    /// Hz/div and range at three timebases x two zooms (N = 8192: B = 4096 bins, span = B >> zoom; 25 columns/div).
+    /// Hz/div and range at three timebases x two zooms (N = 8192: B = 4096 bins, span = B >> zoom;
+    /// 25 columns/div).
     #[test]
     fn hz_per_div_and_range_follow_rate_and_zoom() {
         use crate::acq::Depth;
@@ -915,7 +941,8 @@ mod tests {
             assert_eq!(hz_per_div_milli(&f2, r2), (r2 / 8 + 6) / 12, "zoom 2 tb {tb:?}");
             assert_eq!(range_milli_hz(&f2, r2), (0, r2 / 8), "zoom 2 range tb {tb:?}");
         }
-        // literals: 250 kSa/s zoom 0 = 125 kHz / 12 = 10.4167 kHz/div; zoom 2 = 2.6042 kHz/div, range 0..31.25 kHz
+        // literals: 250 kSa/s zoom 0 = 125 kHz / 12 = 10.4167 kHz/div; zoom 2 = 2.6042 kHz/div,
+        // range 0..31.25 kHz
         let (f, r) = at(Tb::Ms1, Depth::K4, 0);
         assert_eq!(hz_per_div_milli(&f, r), 10_416_667);
         let (f, r) = at(Tb::Ms1, Depth::K4, 2);

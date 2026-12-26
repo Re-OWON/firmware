@@ -1,5 +1,5 @@
-//! Test screens drawn identically by the host renderer (mcu/host) and the firmware (console `SCREEN <n>`), so
-//! a unit photo compares 1:1 with the PNG.
+//! Test screens drawn identically by the host renderer (mcu/host) and the firmware (console
+//! `SCREEN <n>`), so a unit photo compares 1:1 with the PNG.
 use crate::{Code, Frame};
 use embedded_graphics::mono_font::{MonoTextStyle, ascii::FONT_6X10};
 use embedded_graphics::prelude::*;
@@ -41,7 +41,8 @@ pub fn key(f: &mut Frame) {
     f.clear(Code::KEY);
 }
 
-/// 4 x 4 swatches of codes 0..15, each labelled with its code (code 0 = key: the FPGA layers show inside it).
+/// 4 x 4 swatches of codes 0..15, each labelled with its code (code 0 = key: the FPGA layers show
+/// inside it).
 pub fn palette(f: &mut Frame) {
     f.clear(Code::KEY);
     for c in 0..16u8 {
@@ -53,8 +54,8 @@ pub fn palette(f: &mut Frame) {
     }
 }
 
-/// The main reference screen with time / CH1 voltage cursors (default lines, 1 ms/div, 1 V/div, trigger and
-/// zero level at the centre).
+/// The main reference screen with time / CH1 voltage cursors (default lines, 1 ms/div, 1 V/div,
+/// trigger and zero level at the centre).
 fn cursor_screen(f: &mut Frame, kind: crate::cursor::Kind) {
     use crate::cursor::*;
     crate::main_screen::reference(f);

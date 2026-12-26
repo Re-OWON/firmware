@@ -1,5 +1,6 @@
-//! The soft-key bar (manual p27): the four boxes along the bottom rows that the menu, the DMM screen and the GEN screen
-//! all draw. One owner for the geometry and the box drawing; each screen decides only what the boxes say.
+//! The soft-key bar (manual p27): the four boxes along the bottom rows that the menu, the DMM
+//! screen and the GEN screen all draw. One owner for the geometry and the box drawing; each screen
+//! decides only what the boxes say.
 
 use crate::draw::{Area, hline, rect, text, text_width};
 use crate::{Code, Frame, carbon};
@@ -16,12 +17,14 @@ const HL_BOTTOM: i32 = VALUE_BASELINE + 3;
 /// Text budget per box: 76 inner px / 6 px per glyph.
 pub const BOX_CHARS: usize = 12;
 
-/// Box `slot` columns (inclusive): pitch 80, 2-px gaps (p27: 2..79 / 82..159 / 162..238 / 241..317 within +-1).
+/// Box `slot` columns (inclusive): pitch 80, 2-px gaps (p27: 2..79 / 82..159 / 162..238 / 241..317
+/// within +-1).
 pub const fn box_cols(slot: i32) -> (i32, i32) {
     (80 * slot + 1, 80 * slot + 78)
 }
 
-/// The whole bar area (cleared before drawing; the FPGA layers do not show here while a bar screen is open).
+/// The whole bar area (cleared before drawing; the FPGA layers do not show here while a bar screen
+/// is open).
 pub const BAR: Area = Area { x0: 0, x1: 319, y0: MENU_Y0, y1: 239 };
 
 /// Clear the bar area to the bar ground before the boxes are drawn.
@@ -36,8 +39,8 @@ pub fn fill(f: &mut Frame, slot: i32) {
     hline(f, x0 + 1, x1 - 1, BOX_TOP, carbon::GROUND);
 }
 
-/// A complete title / value box (fill, title line, value line; `hl` = the value on the highlight block). Used as is by
-/// the DMM and GEN bars.
+/// A complete title / value box (fill, title line, value line; `hl` = the value on the highlight
+/// block). Used as is by the DMM and GEN bars.
 pub fn key(f: &mut Frame, slot: i32, title: &str, value: &str, hl: bool) {
     fill(f, slot);
     two_line(f, slot, title, value, hl);

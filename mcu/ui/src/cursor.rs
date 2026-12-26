@@ -19,15 +19,17 @@ use scope_core::channel::ChannelId;
 
 mod cold;
 
-/// Screen pixels per division (the FPGA grid, crate::draw::KEY_AREA = 12 x 8 divisions + frame lines).
+/// Screen pixels per division (the FPGA grid, crate::draw::KEY_AREA = 12 x 8 divisions + frame
+/// lines).
 pub const PX_PER_DIV: i32 = 25;
 /// Movable range: inside the trace-area frame lines.
 pub const COL_MIN: i32 = KEY_AREA.x0 + 1;
 pub const COL_MAX: i32 = KEY_AREA.x1 - 1;
 pub const ROW_MIN: i32 = KEY_AREA.y0 + 1;
 pub const ROW_MAX: i32 = KEY_AREA.y1 - 1;
-/// Screen column of the trigger at horizontal position 0: trace column 150 (fpgamap::window; plot column c = screen
-/// column COL_MIN + c). The trigger marker (main_screen `trig_col`) and the time cursors' zero both start here.
+/// Screen column of the trigger at horizontal position 0: trace column 150 (fpgamap::window; plot
+/// column c = screen column COL_MIN + c). The trigger marker (main_screen `trig_col`) and the time
+/// cursors' zero both start here.
 pub const TRIG_COL: i32 = COL_MIN + 150;
 const COL_CENTRE: i32 = (COL_MIN + COL_MAX) / 2;
 const ROW_CENTRE: i32 = (ROW_MIN + ROW_MAX) / 2;
@@ -87,16 +89,19 @@ impl Active {
 pub struct Scale {
     /// Timebase in ps per division.
     pub tb_ps: u64,
-    /// Screen column of the trigger time (t = 0), not clamped: far off the screen at a large horizontal position.
+    /// Screen column of the trigger time (t = 0), not clamped: far off the screen at a large
+    /// horizontal position.
     pub trig_col: i64,
     /// V/div in uV and the screen row of the zero level per channel.
     pub vdiv_uv: [u64; 2],
     pub zero_row: [i32; 2],
-    /// Per channel: a current probe (the voltage lines read in A, the micro-unit counts are the same).
+    /// Per channel: a current probe (the voltage lines read in A, the micro-unit counts are the
+    /// same).
     pub amp: [bool; 2],
 }
 
-/// Line positions: voltage lines A/B as rows (shared by CH1 and CH2 voltage), time lines a/b as columns.
+/// Line positions: voltage lines A/B as rows (shared by CH1 and CH2 voltage), time lines a/b as
+/// columns.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Cursors {
     pub rows: [i32; 2],
@@ -111,7 +116,8 @@ impl Default for Cursors {
 }
 
 impl Cursors {
-    /// Line values in base units (Time: ps from the trigger; Volt: uV from the channel's zero level), A then B.
+    /// Line values in base units (Time: ps from the trigger; Volt: uV from the channel's zero
+    /// level), A then B.
     pub fn values(&self, kind: Kind, s: &Scale) -> Option<[i64; 2]> {
         let px = i64::from(PX_PER_DIV);
         match kind {
@@ -128,7 +134,8 @@ impl Cursors {
 
 /// Readout labels of line A and line B (both kinds).
 const LINE_LABELS: [&str; 2] = ["A:", "B:"];
-/// Readout labels of the differences (B - A) and of 1 / time difference: with the delta U+0394 of FACE_S.
+/// Readout labels of the differences (B - A) and of 1 / time difference: with the delta U+0394 of
+/// FACE_S.
 const DELTA_T: &str = "\u{394}T:";
 const DELTA_V: &str = "\u{394}V:";
 const DELTA_A: &str = "\u{394}A:";
@@ -140,7 +147,8 @@ const LABEL_LEN: [usize; 4] =
     [LINE_LABELS[0].len(), LINE_LABELS[1].len(), DELTA_T.len(), INV_DELTA_T.len()];
 const _: () = assert!(DELTA_V.len() == DELTA_T.len() && DELTA_A.len() == DELTA_T.len());
 
-/// Readout lines: Time "A:", "B:", `DELTA_T`, `INV_DELTA_T`; Volt "A:", "B:", `DELTA_V`. Unused lines stay empty.
+/// Readout lines: Time "A:", "B:", `DELTA_T`, `INV_DELTA_T`; Volt "A:", "B:", `DELTA_V`. Unused
+/// lines stay empty.
 pub fn readouts(c: &Cursors, kind: Kind, s: &Scale) -> [Text24; 4] {
     let mut out = [Text24::new(), Text24::new(), Text24::new(), Text24::new()];
     let Some([a, b]) = c.values(kind, s) else { return out };
@@ -175,16 +183,18 @@ pub fn colour(kind: Kind) -> Code {
     }
 }
 
-/// Rows each voltage line keeps clear of the readout box: its end label (8 rows above the line, below it at the top
-/// frame) and the line itself, so the box never crosses a full-width line, active or dashed.
+/// Rows each voltage line keeps clear of the readout box: its end label (8 rows above the line,
+/// below it at the top frame) and the line itself, so the box never crosses a full-width line,
+/// active or dashed.
 const LINE_CLEAR_ROWS: i32 = 10;
 
 /// The readout box's top row (also read by `rects`).
 pub(crate) const READOUT_TOP: i32 = ROW_MIN + 2;
 
-/// First row of the readout box of height `h`: the top of the trace area, or for voltage lines (full-width, so a move to
-/// the right does not help) the first of bottom / just below / just above each line that keeps `LINE_CLEAR_ROWS` clear
-/// of both lines (the box does not cross a voltage line at the top, middle or bottom).
+/// First row of the readout box of height `h`: the top of the trace area, or for voltage lines
+/// (full-width, so a move to the right does not help) the first of bottom / just below / just above
+/// each line that keeps `LINE_CLEAR_ROWS` clear of both lines (the box does not cross a voltage
+/// line at the top, middle or bottom).
 pub(crate) fn readout_top(c: &Cursors, kind: Kind, h: i32) -> i32 {
     let top = READOUT_TOP;
     if !matches!(kind, Kind::Volt(_)) {
@@ -202,10 +212,10 @@ pub(crate) fn readout_top(c: &Cursors, kind: Kind, h: i32) -> i32 {
         .unwrap_or(top)
 }
 
-/// First and last row of the readout box at its top-left place (`readout_top`, `readout_lines`): from the kind alone, no
-/// value formatted; the box beside the left place (`readout_place`) keeps these rows. None for no
-/// cursors. The REF info
-/// lines and the FFT range text stack below / around these rows (main_screen::left_stack).
+/// First and last row of the readout box at its top-left place (`readout_top`, `readout_lines`):
+/// from the kind alone, no value formatted; the box beside the left place (`readout_place`) keeps
+/// these rows. None for no cursors. The REF info lines and the FFT range text stack below / around
+/// these rows (main_screen::left_stack).
 pub fn readout_rows(c: &Cursors, kind: Kind) -> Option<(i32, i32)> {
     let h = 12 * readout_lines(kind);
     (h > 0).then(|| {
@@ -216,7 +226,8 @@ pub fn readout_rows(c: &Cursors, kind: Kind) -> Option<(i32, i32)> {
 
 /// First row of a readout box beside the left place under the label block ending on
 /// `label_last_row`
-/// (fft_label::last_row; None = no label block: no such place): the row right below the block, so the dodged box never covers a label line.
+/// (fft_label::last_row; None = no label block: no such place): the row right below the block, so
+/// the dodged box never covers a label line.
 fn right_top_below(label_last_row: Option<i32>) -> Option<i32> {
     label_last_row.map(|last| last + 1)
 }
@@ -230,11 +241,11 @@ pub enum Place {
 }
 
 /// Rows / columns the readout box covers at `place` (voltage lines: moved down
-/// clear of the lines, `readout_top`). `label_last_row` (fft_label::last_row: the FFT or Math label block at the top
-/// right is shown and ends on that row; None = no label block) puts a box beside the left place
-/// right below the block
-/// instead of at the top of the trace area. The top-left place is the same with or without a label (the range text and
-/// the REF lines stack below it, main_screen::left_stack).
+/// clear of the lines, `readout_top`). `label_last_row` (fft_label::last_row: the FFT or Math label
+/// block at the top right is shown and ends on that row; None = no label block) puts a box beside
+/// the left place right below the block instead of at the top of the trace area. The top-left place
+/// is the same with or without a label (the range text and the REF lines stack below it,
+/// main_screen::left_stack).
 pub fn readout_area(
     c: &Cursors,
     kind: Kind,
@@ -275,7 +286,8 @@ fn place_cols(lines: &[Text24; 4], place: Place) -> (i32, i32) {
     (x0, x0 + w - 1)
 }
 
-/// Lines of the readout box: Time A, B, delta, 1/delta; Volt A, B, delta (what `readouts` fills; none for no cursors).
+/// Lines of the readout box: Time A, B, delta, 1/delta; Volt A, B, delta (what `readouts` fills;
+/// none for no cursors).
 pub fn readout_lines(kind: Kind) -> i32 {
     match kind {
         Kind::None => 0,
@@ -303,14 +315,13 @@ fn place_of(c: &Cursors, lines: &[Text24; 4], active: Active) -> Place {
 }
 
 /// The active line solid, the inactive one dashed (2 on, 2 off), line ends labelled
-/// "A"/"B" (both kinds) in small text at the top (time) / left (voltage) end, the readout box top left or, while
-/// an active line is inside its columns, top right or centre (`readout_place`).
+/// "A"/"B" (both kinds) in small text at the top (time) / left (voltage) end, the readout box top
+/// left or, while an active line is inside its columns, top right or centre (`readout_place`).
 ///
 /// `focused`: while the CURSOR focus is set the readout box is the selected box, light grey with
-/// black text (as the channel box, main_screen). `label_last_row` = the last row of the label block shown at the top
-/// right (fft_label::last_row; None = no label block): a readout box beside the left place sits
-/// right below that
-/// block.
+/// black text (as the channel box, main_screen). `label_last_row` = the last row of the label block
+/// shown at the top right (fft_label::last_row; None = no label block): a readout box beside the
+/// left place sits right below that block.
 pub fn draw_stacked(
     f: &mut Frame,
     c: &Cursors,
@@ -338,8 +349,8 @@ pub fn draw_stacked(
         } else {
             dashed(f, time, p, (lo, hi), code);
         }
-        // end label: right of the line's top end (left of it at the right frame), above the line's left end (below it
-        // at the top frame)
+        // end label: right of the line's top end (left of it at the right frame), above the line's
+        // left end (below it at the top frame)
         let name = ["A", "B"][i];
         let at = if time {
             Point::new(if p + 2 + 5 > COL_MAX { p - 6 } else { p + 2 }, ROW_MIN)
@@ -348,7 +359,8 @@ pub fn draw_stacked(
         };
         f.text(&Text::with_baseline(name, at, label, Baseline::Top));
     }
-    // The readout box rows follow from the kind alone (the texts only set its width): no row of this band, no format.
+    // The readout box rows follow from the kind alone (the texts only set its width): no row of
+    // this band, no format.
     let box_rows = 12 * readout_lines(kind);
     let box_top = readout_top(c, kind, box_rows);
     // the box may sit under the label block instead (beside the left place, time lines only): that
@@ -369,7 +381,8 @@ pub fn draw_stacked(
         rect(f, area, fill);
     }
     for (i, line) in lines.iter().enumerate().filter(|(_, l)| !l.as_str().is_empty()) {
-        // fresh look: each line fills the box width, its value ends at the box's right edge (draw::slot_cell)
+        // fresh look: each line fills the box width, its value ends at the box's right edge
+        // (draw::slot_cell)
         crate::draw::slot_cell(
             f,
             line.as_str().split_at(LABEL_LEN[i]),
@@ -419,7 +432,8 @@ pub(crate) mod tests {
         String::from(t.as_str())
     }
 
-    /// Edge values of the differential tests (main_screen `trig_time_col`): 0, +-1, 10^k and 10^k +-1 for k = 0..=18, the i64 extremes.
+    /// Edge values of the differential tests (main_screen `trig_time_col`): 0, +-1, 10^k and 10^k
+    /// +-1 for k = 0..=18, the i64 extremes.
     pub(crate) fn edge_values() -> std::vec::Vec<i64> {
         let mut vs = std::vec![0, i64::MIN, i64::MAX];
         for k in 0..=18u32 {
@@ -440,7 +454,8 @@ pub(crate) mod tests {
         assert_eq!(t.as_str(), "000718446744073709551615");
     }
 
-    /// The guard of `draw_stacked` assumes `readout_area` covers `readout_lines` rows from `readout_top`.
+    /// The guard of `draw_stacked` assumes `readout_area` covers `readout_lines` rows from
+    /// `readout_top`.
     #[test]
     fn readout_rows_follow_from_the_kind() {
         let (c, sc) = (
@@ -461,7 +476,8 @@ pub(crate) mod tests {
         assert_eq!(readout_lines(Kind::None), 0);
     }
 
-    /// With no cursors there is no box: no rows, and the FFT range text keeps its own first row (an empty box must not push it).
+    /// With no cursors there is no box: no rows, and the FFT range text keeps its own first row (an
+    /// empty box must not push it).
     #[test]
     fn no_cursors_leave_the_left_stack_alone() {
         assert_eq!(readout_rows(&Cursors::default(), Kind::None), None);
@@ -623,8 +639,9 @@ pub(crate) mod tests {
         crate::tests::image(|b| draw_stacked(b, c, kind, (&scale(), Direct), active, false, None))
     }
 
-    /// (solid, dashed) look of the line at row / col `p`: solid = every checked pixel has the colour; dashed = exactly
-    /// those with q & 3 < 2 have it. The first 12 px (label cells) and, for time lines, the box rows are skipped.
+    /// (solid, dashed) look of the line at row / col `p`: solid = every checked pixel has the
+    /// colour; dashed = exactly those with q & 3 < 2 have it. The first 12 px (label cells) and,
+    /// for time lines, the box rows are skipped.
     fn line_look(img: &crate::Image, kind: Kind, p: i32) -> (bool, bool) {
         let (lo, hi) = if kind == Kind::Time { (ROW_MIN, ROW_MAX) } else { (COL_MIN, COL_MAX) };
         let at = |q: i32| {
@@ -667,7 +684,8 @@ pub(crate) mod tests {
         }
     }
 
-    /// The 5 x 8 glyph `name` drawn at `at` as the label style draws it: the expected picture of a line end.
+    /// The 5 x 8 glyph `name` drawn at `at` as the label style draws it: the expected picture of a
+    /// line end.
     fn glyph(kind: Kind, name: &str, at: Point) -> std::boxed::Box<crate::Image> {
         let style = MonoTextStyleBuilder::new()
             .font(&FONT_5X8)
@@ -710,7 +728,8 @@ pub(crate) mod tests {
         top.rows[0] = ROW_MIN + 2;
         let at = Point::new(COL_MIN + 1, top.rows[0] + 2);
         assert!(same_cell(&render(&top, CH2_V, Active::A), &glyph(CH2_V, "A", at), at));
-        // the label is above the line while it fits (line row 29 -> label row 20) and below it from row 28 up
+        // the label is above the line while it fits (line row 29 -> label row 20) and below it from
+        // row 28 up
         for (row, label_row) in [(28, 30), (29, 20)] {
             let mut v = c;
             v.rows[0] = row;
@@ -720,7 +739,8 @@ pub(crate) mod tests {
                 "row {row}"
             );
         }
-        // time lines: the label is right of the line while its 5 px fit left of the right frame (line col <= 303), else left of it
+        // time lines: the label is right of the line while its 5 px fit left of the right frame
+        // (line col <= 303), else left of it
         for p in [303, 304, 307, 310] {
             let mut t = c;
             t.cols[0] = p;
@@ -787,8 +807,8 @@ pub(crate) mod tests {
         assert!(readout_place(&t, Kind::Time, &scale(), Active::A) == Place::Left);
         // AB: either line counts
         assert!(readout_place(&t, Kind::Time, &scale(), Active::Both) == Place::Right);
-        // a line on the box's first or last column hides under it: dodge; two columns beside the box: no (the box width
-        // follows the line values, so the area is taken per position)
+        // a line on the box's first or last column hides under it: dodge; two columns beside the
+        // box: no (the box width follows the line values, so the area is taken per position)
         for col in COL_MIN..=COL_MAX {
             t.cols[1] = col;
             let a = readout_area(&t, Kind::Time, &scale(), Place::Left, None).unwrap();
@@ -810,9 +830,10 @@ pub(crate) mod tests {
         }
     }
 
-    /// The readout box does not cross a full-width voltage line. Each of the two lines at the top, the middle and the
-    /// bottom of the trace area (the other one at its default row, then on the same row): no line row inside the box
-    /// rectangle, and the rendered lines stay whole (solid active, dashed inactive) with the box drawn highlighted.
+    /// The readout box does not cross a full-width voltage line. Each of the two lines at the top,
+    /// the middle and the bottom of the trace area (the other one at its default row, then on the
+    /// same row): no line row inside the box rectangle, and the rendered lines stay whole (solid
+    /// active, dashed inactive) with the box drawn highlighted.
     #[test]
     fn readout_box_does_not_cross_a_full_width_voltage_line() {
         for which in 0..2 {
@@ -856,7 +877,8 @@ pub(crate) mod tests {
         }
     }
 
-    /// The CURSOR focus lights the readout box (light grey fill, black text), as the selected channel box.
+    /// The CURSOR focus lights the readout box (light grey fill, black text), as the selected
+    /// channel box.
     #[test]
     fn focused_readout_box_is_light_grey_with_black_text() {
         let c = Cursors::default();
@@ -903,7 +925,8 @@ pub(crate) mod tests {
         assert_eq!((d.cols, d.rows), ([110, 210], [69, 169]));
         assert_eq!(READOUT_TOP, 22);
         assert_eq!(readout_area(&d, Kind::Time, &scale(), Place::Left, None).unwrap().y0, 22);
-        // lines pushed to every end of the range: no pixel on the frame lines, the line on the end pixel
+        // lines pushed to every end of the range: no pixel on the frame lines, the line on the end
+        // pixel
         let mut c = Cursors::default();
         while c.key_repeat(Kind::Time, Active::A, Key::Left, 0) {}
         while c.key_repeat(Kind::Time, Active::B, Key::Right, 0) {}
@@ -958,7 +981,8 @@ pub(crate) mod tests {
         );
     }
 
-    /// Rule: value = (zero row - line row) px x V/div / 25 px per division, of the line's own channel.
+    /// Rule: value = (zero row - line row) px x V/div / 25 px per division, of the line's own
+    /// channel.
     #[test]
     fn voltage_values_use_their_own_channel() {
         let s = Scale {
@@ -973,8 +997,9 @@ pub(crate) mod tests {
         assert_eq!(c.values(CH2_V, &s), Some([2_220_000, 220_000]));
     }
 
-    /// The voltage readout box (36 rows) sits at the first of: top 22, bottom 183, just below line A (row + 11), just below
-    /// line B; each place needs 10 free rows to both lines and rows 22..=218.
+    /// The voltage readout box (36 rows) sits at the first of: top 22, bottom 183, just below line
+    /// A (row + 11), just below line B; each place needs 10 free rows to both lines and rows
+    /// 22..=218.
     #[test]
     fn voltage_readout_box_row_follows_the_clearance_rule() {
         for (rows, want) in [

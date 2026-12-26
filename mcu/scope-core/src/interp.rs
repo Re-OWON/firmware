@@ -1,12 +1,14 @@
-//! Read-out interpolation on the MCU (interface v3 has no FPGA read-out interpolation; the MCU does it).
-//! Bit-exact model of the FPGA resampler's interpolation mode: `ratio` outputs per input,
+//! Read-out interpolation on the MCU (interface v3 has no FPGA read-out interpolation; the MCU does
+//! it). Bit-exact model of the FPGA resampler's interpolation mode: `ratio` outputs per input,
 //! 8-tap Lanczos-4 polyphase, 16 phases, coefficients normalised to 2^14 per phase.
-//! - Window w[0] oldest .. w[7] newest; the outputs of a window lie between w[3] and w[4]: output k at w[3] + phase/16.
-//!   A run over inputs x[0..n] gives (n - 7) * ratio outputs; output j of input m (m >= 7) = x[m - 4] + k / ratio
-//!   (the MCU starts the source take 3 samples early: `Window::interp_source`).
-//! - Phase of output k = floor(16 k / ratio): the RTL's Bresenham step (q, rem) = divmod(16, ratio) (ratio > 31: 0, 16)
-//!   gives exactly this sequence (err = 16 k mod ratio).
-//! - Value = clamp(round_half_up(sum c * w / 2^14), -128, 127) (RTL stage 5: floor + bit 13, clamp on the 30-bit acc).
+//! - Window w[0] oldest .. w[7] newest; the outputs of a window lie between w[3] and w[4]: output k
+//!   at w[3] + phase/16. A run over inputs x[0..n] gives (n - 7) * ratio outputs; output j of input
+//!   m (m >= 7) = x[m - 4] + k / ratio (the MCU starts the source take 3 samples early:
+//!   `Window::interp_source`).
+//! - Phase of output k = floor(16 k / ratio): the RTL's Bresenham step (q, rem) = divmod(16, ratio)
+//!   (ratio > 31: 0, 16) gives exactly this sequence (err = 16 k mod ratio).
+//! - Value = clamp(round_half_up(sum c * w / 2^14), -128, 127) (RTL stage 5: floor + bit 13, clamp
+//!   on the 30-bit acc).
 
 /// Taps per output.
 pub const TAPS: usize = 8;
@@ -37,13 +39,15 @@ pub const COEF: [[i16; TAPS]; PHASES as usize] = [
     [-4, 111, -345, 990, 16271, -850, 304, -93],
 ];
 
-/// Phase (0..16) of output `k` (0..ratio) of a window. `ratio` >= 1. Inlined: one call per interpolated sample.
+/// Phase (0..16) of output `k` (0..ratio) of a window. `ratio` >= 1. Inlined: one call per
+/// interpolated sample.
 #[inline(always)]
 pub fn phase(k: u16, ratio: u16) -> usize {
     (PHASES * u32::from(k) / u32::from(ratio)) as usize
 }
 
-/// One interpolated point of window `w` at phase `ph` (0..16). Inlined: one call per interpolated sample.
+/// One interpolated point of window `w` at phase `ph` (0..16). Inlined: one call per interpolated
+/// sample.
 #[inline(always)]
 pub fn point(w: &[i8; TAPS], ph: usize) -> i8 {
     let c = &COEF[ph];
@@ -55,10 +59,11 @@ pub fn point(w: &[i8; TAPS], ph: usize) -> i8 {
 }
 
 /// The 8-tap input shift register of one display read-out over `L` lanes read in step (`L` = 1:
-/// fpgamap::window::window_points; `L` = 2: the INTERP branch of fpgamap::spans::display_math): `push` shifts one input
-/// per lane in and hands the outputs that window gives to `f`, one `[i8; L]` per phase (the lanes' points of that
-/// phase): none while the first TAPS - 1 inputs fill it, then min(`ratio`, outputs left) per input until `len` outputs
-/// are out (the last window of a display ends mid-window).
+/// fpgamap::window::window_points; `L` = 2: the INTERP branch of fpgamap::spans::display_math):
+/// `push` shifts one input per lane in and hands the outputs that window gives to `f`, one
+/// `[i8; L]` per phase (the lanes' points of that phase): none while the first TAPS - 1 inputs fill
+/// it, then min(`ratio`, outputs left) per input until `len` outputs are out (the last window of a
+/// display ends mid-window).
 pub struct Shift<const L: usize> {
     /// w[lane]: window of that lane, oldest .. newest.
     w: [[i8; TAPS]; L],
@@ -67,7 +72,8 @@ pub struct Shift<const L: usize> {
     /// Outputs still to give.
     left: u16,
     ratio: u16,
-    /// Leading outputs still to drop (`with_skip`: the trigger alignment's start, trig_align::skip).
+    /// Leading outputs still to drop (`with_skip`: the trigger alignment's start,
+    /// trig_align::skip).
     skip: u16,
 }
 
@@ -78,15 +84,17 @@ impl<const L: usize> Shift<L> {
         Self::with_skip(ratio, len, 0)
     }
 
-    /// `new` with the first `skip` outputs of the run dropped (not counted in `len`): output j given = run output
-    /// j + skip (trig_align: the source's spare samples, the trigger crossing on the trigger column).
+    /// `new` with the first `skip` outputs of the run dropped (not counted in `len`): output j
+    /// given = run output j + skip (trig_align: the source's spare samples, the trigger crossing on
+    /// the trigger column).
     #[inline(always)]
     pub fn with_skip(ratio: u16, len: u16, skip: u16) -> Self {
         const { assert!(L == 1 || L == 2, "one or two lanes") };
         Self { w: [[0; TAPS]; L], fill: TAPS as u8 - 1, left: len, ratio, skip }
     }
 
-    /// Shift `x` (one input per lane) in; the outputs this window gives (see `Shift`) to `f`, in order.
+    /// Shift `x` (one input per lane) in; the outputs this window gives (see `Shift`) to `f`, in
+    /// order.
     #[inline(always)]
     pub fn push(&mut self, x: [i8; L], mut f: impl FnMut([i8; L])) {
         for l in 0..L {
@@ -115,9 +123,9 @@ impl<const L: usize> Shift<L> {
 mod tests {
     use super::*;
 
-    /// A run over `x` (the take starting 3 samples before the first displayed one, plus 4 after the last): for each input
-    /// m >= 7, the `ratio` (>= 1) outputs of window x[m - 7..=m], phases of `ratio`; (x.len() - 7) * ratio outputs (none
-    /// when x.len() < 8).
+    /// A run over `x` (the take starting 3 samples before the first displayed one, plus 4 after the
+    /// last): for each input m >= 7, the `ratio` (>= 1) outputs of window x[m - 7..=m], phases of
+    /// `ratio`; (x.len() - 7) * ratio outputs (none when x.len() < 8).
     fn run(x: &[i8], ratio: u16, mut f: impl FnMut(i8)) {
         for w in x.windows(TAPS) {
             let w: &[i8; TAPS] = w.try_into().unwrap();
@@ -127,8 +135,9 @@ mod tests {
         }
     }
 
-    /// Vectors of the emitted RTL (recorded from the removed FPGA INTERP Resampler, testbench tb_interp.v deleted, 22 ratios 1..250 incl. the > 31 step path,
-    /// clamp at full-scale squares, backpressure runs): `R <ratio> N <n>` / `I <hex x n>` / `O <hex x (n-7)*ratio>`.
+    /// Vectors of the emitted RTL (recorded from the removed FPGA INTERP Resampler, testbench
+    /// tb_interp.v deleted, 22 ratios 1..250 incl. the > 31 step path, clamp at full-scale squares,
+    /// backpressure runs): `R <ratio> N <n>` / `I <hex x n>` / `O <hex x (n-7)*ratio>`.
     #[test]
     fn rtl_vectors_bit_exact() {
         let txt = include_str!("testdata/interp_vec.txt");
@@ -173,7 +182,8 @@ mod tests {
         assert_eq!(o, x[3..x.len() - 4]);
     }
 
-    /// The closed-form phase equals the RTL's Bresenham step (q, rem) = divmod(16, r) (r > 31: (0, 16)).
+    /// The closed-form phase equals the RTL's Bresenham step (q, rem) = divmod(16, r) (r > 31: (0,
+    /// 16)).
     #[test]
     fn phase_is_bresenham() {
         for r in 1..=300u16 {
@@ -192,8 +202,8 @@ mod tests {
         }
     }
 
-    /// The last window of a display ends mid-window: Shift over one window (8 inputs) with `len` outputs = a prefix
-    /// of that window's outputs (same phases) of `run`.
+    /// The last window of a display ends mid-window: Shift over one window (8 inputs) with `len`
+    /// outputs = a prefix of that window's outputs (same phases) of `run`.
     #[test]
     fn last_window_is_prefix() {
         let x = [5, -7, 100, -128, 127, 30, -2, 9];
@@ -210,7 +220,8 @@ mod tests {
         }
     }
 
-    /// Shift: the outputs of `run` cut to `len` (one lane), and two lanes give the points of each lane's own run.
+    /// Shift: the outputs of `run` cut to `len` (one lane), and two lanes give the points of each
+    /// lane's own run.
     #[test]
     fn shift_is_run_prefix() {
         let xa: Vec<i8> = (0..60).map(|i| (i * 37 % 256) as u8 as i8).collect();

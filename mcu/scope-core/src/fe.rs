@@ -14,7 +14,8 @@ pub const PX_PER_DIV: i32 = 25;
 /// Position range end: pos in [-POS_SPAN, POS_SPAN] maps the offset DAC lo..hi (3 divisions).
 pub const POS_SPAN: i32 = 3 * PX_PER_DIV;
 
-/// Ranges on the HDS307S: 4 = 10 mV/div .. 13 = 10 V/div (calibration entries exist only for these).
+/// Ranges on the HDS307S: 4 = 10 mV/div .. 13 = 10 V/div (calibration entries exist only for
+/// these).
 pub const RANGE_MIN: u8 = 4;
 
 pub const RANGE_MAX: u8 = 13;
@@ -142,8 +143,9 @@ pub struct Channel {
     /// Vertical position in screen pixels, -POS_SPAN..=POS_SPAN (clamped).
     pub pos: i32,
     /// CH page 2 Invert On (stored with the Setup): `front_end` negates the channel's ADC
-    /// group gain(s) and mirrors its offset DAC / ADC trim / clamp words to -pos, so every consumer of the FPGA
-    /// samples (trigger, record, measure, FFT, CSV) sees the inverted trace and the zero marker row (pos) stays.
+    /// group gain(s) and mirrors its offset DAC / ADC trim / clamp words to -pos, so every consumer
+    /// of the FPGA samples (trigger, record, measure, FFT, CSV) sees the inverted trace and the
+    /// zero marker row (pos) stays.
     pub invert: bool,
 }
 
@@ -272,12 +274,13 @@ pub struct Cal {
     pub adc_ofs_hi: i16,
     /// Gain difference of the second ADC group in single-channel mode.
     pub gain_skew: i16,
-    /// Per channel the measured match of the other ADC group in single-channel mode; replaces `gain_skew` and
-    /// `adc_ofs_lo/hi` when measured. Not in the master record (`selfcal::corrected` sets it).
+    /// Per channel the measured match of the other ADC group in single-channel mode; replaces
+    /// `gain_skew` and `adc_ofs_lo/hi` when measured. Not in the master record
+    /// (`selfcal::corrected` sets it).
     pub halves: [HalfMatch; 2],
-    /// Offset DAC codes added at pos 0 on top of the line dac_lo..dac_hi, per channel and `range_slot`, falling
-    /// linearly to 0 at both ends (measured by Self-cal at the centre). Not in the master record (`selfcal::corrected`
-    /// sets it).
+    /// Offset DAC codes added at pos 0 on top of the line dac_lo..dac_hi, per channel and
+    /// `range_slot`, falling linearly to 0 at both ends (measured by Self-cal at the centre). Not
+    /// in the master record (`selfcal::corrected` sets it).
     pub mid: [[i8; RANGES]; 2],
     /// Generator output-stage band PWMs with the generator off.
     pub gen_off: GenOff,
@@ -297,7 +300,8 @@ impl GenOff {
     /// Band word of the models without "_LS".
     pub const DEFAULT_BAND_WORD: u16 = 0x0A8C;
 
-    /// band_ref moved by `counts` (zero trim: console GENZ, stored in NSETUP.BIN), clamped to the 16-bit PWM word.
+    /// band_ref moved by `counts` (zero trim: console GENZ, stored in NSETUP.BIN), clamped to the
+    /// 16-bit PWM word.
     pub fn trimmed(self, counts: i32) -> GenOff {
         GenOff { band_ref: (i32::from(self.band_ref) + counts).clamp(0, 0xFFFF) as u16, ..self }
     }
@@ -338,13 +342,14 @@ pub const MASTER_LEN: usize = 0x674;
 pub const MASTER_SHIFT: usize = 0x1F0;
 
 impl Cal {
-    /// The offset DAC end-point distance `dac_hi - dac_lo` of channel `ch`, range `r` (signed: the end points may be in
-    /// either order).
+    /// The offset DAC end-point distance `dac_hi - dac_lo` of channel `ch`, range `r` (signed: the
+    /// end points may be in either order).
     pub fn dac_span(&self, ch: ChannelId, r: usize) -> i32 {
         i32::from(self.dac_hi[ch.index()][r]) - i32::from(self.dac_lo[ch.index()][r])
     }
 
-    /// Parse a TABLE.BIN-layout record; None if it is too short or a word the front end uses is unusable (`usable`).
+    /// Parse a TABLE.BIN-layout record; None if it is too short or a word the front end uses is
+    /// unusable (`usable`).
     pub fn parse(rec: &[u8]) -> Option<Cal> {
         Cal::parse_shifted(rec, 0)
     }
@@ -379,7 +384,8 @@ impl Cal {
         if !pwm.contains(&f4) || !pwm.contains(&fc) {
             return None; // a band ref outside the PWM period (erased flash reads -1)
         }
-        // 0 mV is the middle of the line (its ends are at -1 V and +1 V): half the code step, toward 0
+        // 0 mV is the middle of the line (its ends are at -1 V and +1 V): half the code step,
+        // toward 0
         let zero = fc.wrapping_sub(f4) / 2;
         let cal = Cal {
             dac_lo: table(OFS_DAC_LO),
@@ -474,8 +480,9 @@ pub fn front_end(cal: &Cal, ch: &[Channel; 2]) -> Fe {
     let range = |c: usize| ch[c].range.clamp(RANGE_MIN, RANGE_MAX) as usize;
     // The screen position: the zero marker row and the GND-coupling sample.
     let screen_pos = |c: usize| ch[c].pos.clamp(-POS_SPAN, POS_SPAN);
-    // The position the analog side (offset DAC, ADC trim, clamps) works at: mirrored to -pos for an inverted
-    // channel, so the negated gain brings 0 V back to code pos (the non-inverted sample at -pos, negated about code 0).
+    // The position the analog side (offset DAC, ADC trim, clamps) works at: mirrored to -pos for an
+    // inverted channel, so the negated gain brings 0 V back to code pos (the non-inverted sample at
+    // -pos, negated about code 0).
     let pos = |c: usize| if ch[c].invert { -screen_pos(c) } else { screen_pos(c) };
     let solo = single(ch);
     let mut fe = Fe { clamp_hi: [0x7F; 2], clamp_lo: [(-0x7F_i32) as u16; 2], ..Fe::default() };
@@ -486,8 +493,9 @@ pub fn front_end(cal: &Cal, ch: &[Channel; 2]) -> Fe {
         fe.gain_code[c] = RANGE_BITS[r].gain_code;
         let lo = i32::from(cal.dac_lo[c][r]);
         let span = cal.dac_span(id, r);
-        // The nearest DAC code (half away from zero, a negative span too), not the cut-off one: at +-POS_SPAN the
-        // division is exact and the centre term 0, so the end points lo / hi are unchanged.
+        // The nearest DAC code (half away from zero, a negative span too), not the cut-off one: at
+        // +-POS_SPAN the division is exact and the centre term 0, so the end points lo / hi are
+        // unchanged.
         let mid = 2 * (POS_SPAN - pos(c).abs()) * i32::from(cal.mid[c][range_slot(r)]);
         let step = crate::num::div_round(
             i64::from((pos(c) + POS_SPAN) * span + mid),
@@ -519,8 +527,9 @@ pub fn front_end(cal: &Cal, ch: &[Channel; 2]) -> Fe {
             fe.gain[s] = g as u16;
             fe.gain[1 - s] = other as u16;
             fe.adc_ofs[1 - s] = m.trim() as u16;
-            // Symmetric clamps, the ADC trim inside them. Both groups end at the same code after their gains (a clipped
-            // signal shows no zigzag): the group with the larger gain is clamped earlier.
+            // Symmetric clamps, the ADC trim inside them. Both groups end at the same code after
+            // their gains (a clipped signal shows no zigzag): the group with the larger gain is
+            // clamped earlier.
             let mag = 0x7F - i32::from(m.trim()).abs();
             let low = g.min(other);
             for c in 0..2 {
@@ -555,8 +564,8 @@ pub fn front_end(cal: &Cal, ch: &[Channel; 2]) -> Fe {
             }
         }
     }
-    // An inverted channel's ADC group(s) get the negated gain (signed 12-bit row, gain_a / gain_b: the
-    // calibrated |gain| < 0x800, so -gain fits); with one channel on both groups follow it.
+    // An inverted channel's ADC group(s) get the negated gain (signed 12-bit row, gain_a / gain_b:
+    // the calibrated |gain| < 0x800, so -gain fits); with one channel on both groups follow it.
     for g in 0..2 {
         if ch[solo.unwrap_or(g)].invert {
             fe.gain[g] = (fe.gain[g] as i16).wrapping_neg() as u16;
@@ -629,10 +638,11 @@ mod tests {
         assert_eq!(i32::from(front_end(&cal, &ch).offset[0]), hi);
     }
 
-    /// The offset word is the nearest DAC code of lo + (pos + POS_SPAN) * span / (2 POS_SPAN) (half away from zero,
-    /// a negative span too). At +-POS_SPAN the division is exact: the words are lo / hi, the cut-off formula's, for
-    /// every range and channel of the record; the inverted channel is the same word at the mirrored position.
-    /// Returns how many positions are a half-way case and how many differ from the cut-off formula's code.
+    /// The offset word is the nearest DAC code of lo + (pos + POS_SPAN) * span / (2 POS_SPAN) (half
+    /// away from zero, a negative span too). At +-POS_SPAN the division is exact: the words are lo
+    /// / hi, the cut-off formula's, for every range and channel of the record; the inverted channel
+    /// is the same word at the mirrored position. Returns how many positions are a half-way case
+    /// and how many differ from the cut-off formula's code.
     fn check_offset_words(rec: &[u8]) -> (u32, u32) {
         let (mut halves, mut off_by_one) = (0, 0);
         {
@@ -657,7 +667,8 @@ mod tests {
                     assert_eq!(word(-POS_SPAN, false), lo);
                     assert_eq!(word(POS_SPAN, false), lo + span);
                     for pos in -POS_SPAN..=POS_SPAN {
-                        // reference: round half away from zero as (2n + sgn(n) d) / 2d truncated, d = 2 POS_SPAN
+                        // reference: round half away from zero as (2n + sgn(n) d) / 2d truncated, d
+                        // = 2 POS_SPAN
                         let (n, d) = (i64::from(pos + POS_SPAN) * span, 2 * i64::from(POS_SPAN));
                         let want =
                             i64::from(((2 * n + n.signum() * d) / (2 * d) + lo) as i16 as u16);
@@ -676,8 +687,8 @@ mod tests {
         (halves, off_by_one)
     }
 
-    /// The made-up record has only even spans: CH1 range 10 gets its upper end moved by one code, an odd span, so that the
-    /// half-way case occurs.
+    /// The made-up record has only even spans: CH1 range 10 gets its upper end moved by one code,
+    /// an odd span, so that the half-way case occurs.
     #[test]
     fn offset_word_is_the_nearest_dac_code() {
         let mut rec = TABLE.to_vec();
@@ -702,8 +713,9 @@ mod tests {
         );
     }
 
-    /// Position 0 with an odd span: the nearest code (the half-way case rounds away from zero, so up for a rising
-    /// span and down for a falling one), where the cut-off word was the lower / higher neighbour.
+    /// Position 0 with an odd span: the nearest code (the half-way case rounds away from zero, so
+    /// up for a rising span and down for a falling one), where the cut-off word was the lower /
+    /// higher neighbour.
     #[test]
     fn pos_zero_with_an_odd_span_gives_the_nearest_code() {
         let mut cal = Cal::parse(TABLE).unwrap();
@@ -721,7 +733,8 @@ mod tests {
         // span 3: 1.5 -> 2 (cut-off 1)
         (cal.dac_lo[0][10], cal.dac_hi[0][10]) = (0, 3);
         assert_eq!(front_end(&cal, &ch).offset[0], 2);
-        // span 4: pos -30 gives 45 * 4 / 150 = 1.2 -> 1, pos -20 gives 1.47 -> 1, pos -16 gives 1.57 -> 2 (cut-off 1)
+        // span 4: pos -30 gives 45 * 4 / 150 = 1.2 -> 1, pos -20 gives 1.47 -> 1, pos -16 gives
+        // 1.57 -> 2 (cut-off 1)
         cal.dac_hi[0][10] = 4;
         let at = |pos| front_end(&cal, &[Channel { pos, ..ch[0] }, ch[1]]).offset[0];
         assert_eq!((at(-30), at(-20), at(-16), at(0)), (1, 1, 2, 2));
@@ -856,9 +869,10 @@ mod tests {
         );
     }
 
-    /// The measured match of the other ADC group replaces the record's skew and trims (CH1 solo: group B, CH2 solo: group A),
-    /// computed by hand: gain 768 x 16089 / 16384 = 754.2, 640 x 16679 / 16384 = 651.5; clamps 127 - |trim| at the group with the
-    /// smaller gain, the other group (127 - |trim|) x small / large.
+    /// The measured match of the other ADC group replaces the record's skew and trims (CH1 solo:
+    /// group B, CH2 solo: group A), computed by hand: gain 768 x 16089 / 16384 = 754.2, 640 x 16679
+    /// / 16384 = 651.5; clamps 127 - |trim| at the group with the smaller gain, the other group
+    /// (127 - |trim|) x small / large.
     #[test]
     fn measured_halves_replace_the_record_words() {
         let mut cal = Cal::parse(TABLE).unwrap();
@@ -933,7 +947,8 @@ mod tests {
         }
     }
 
-    /// The enum view of the stored words: the not-measured and the three Self-cal words, else the measured pair.
+    /// The enum view of the stored words: the not-measured and the three Self-cal words, else the
+    /// measured pair.
     #[test]
     fn half_match_enum_view() {
         use super::HalfKind::{Measured, NotMeasured, Probe, Skew, Sum};
@@ -951,7 +966,8 @@ mod tests {
         assert_eq!(format!("{:?}", HalfMatch::Sum), "Sum");
     }
 
-    /// The sweep's sum words: both groups +1.0 (0x400), the probe words' other group -1.0, whichever channel is on alone.
+    /// The sweep's sum words: both groups +1.0 (0x400), the probe words' other group -1.0,
+    /// whichever channel is on alone.
     #[test]
     fn probe_and_sum_words() {
         let mut cal = Cal::parse(TABLE).unwrap();
@@ -1058,7 +1074,8 @@ mod tests {
             Cal::parse_master(&table[MASTER_SHIFT..MASTER_SHIFT + MASTER_LEN]).unwrap().gen_off,
             want
         );
-        // Another line (F4 9000, FC 4000): 1000 * -5000 / 2000 + 9000 = 6500; odd span truncates like C (toward 0).
+        // Another line (F4 9000, FC 4000): 1000 * -5000 / 2000 + 9000 = 6500; odd span truncates
+        // like C (toward 0).
         let mut r = table.to_vec();
         r[OFS_GEN_F4..OFS_GEN_F4 + 4].copy_from_slice(&9000i32.to_le_bytes());
         r[OFS_GEN_FC..OFS_GEN_FC + 4].copy_from_slice(&4000i32.to_le_bytes());
@@ -1101,7 +1118,8 @@ mod k5_tests {
         }
     }
 
-    /// Every pad and ofs, hi/lo over the 9-bit row range edges + a stride (lo <= hi: the only fw values): v3 == two-step.
+    /// Every pad and ofs, hi/lo over the 9-bit row range edges + a stride (lo <= hi: the only fw
+    /// values): v3 == two-step.
     #[test]
     fn v3_rows_match_two_step_clamp() {
         let mut lim: Vec<i32> =
@@ -1135,7 +1153,8 @@ mod k5_tests {
         assert!(n > 10_000_000, "{n}");
     }
 
-    /// The rows the fw computes for real channel settings fit their fields (10-bit thresholds, lo <= hi).
+    /// The rows the fw computes for real channel settings fit their fields (10-bit thresholds, lo
+    /// <= hi).
     #[test]
     fn v3_rows_of_compute_fit() {
         let fe = Fe {
@@ -1184,11 +1203,12 @@ mod invert_tests {
         }
     }
 
-    /// For every range, position and channel combination (one channel on = both groups, both on = own group), the
-    /// model output with Invert equals the non-inverted output of the mirrored position (same offset DAC, trim and
-    /// clamp words: the same analog pad code for the same input) mirrored about the zero code within 1 code, for every
-    /// pad code inside the clamp (and outside: the clamp values mirror too); the zero marker row (gnd_pos = pos) and
-    /// the GND-coupling sample are unchanged.
+    /// For every range, position and channel combination (one channel on = both groups, both on =
+    /// own group), the model output with Invert equals the non-inverted output of the mirrored
+    /// position (same offset DAC, trim and clamp words: the same analog pad code for the same
+    /// input) mirrored about the zero code within 1 code, for every pad code inside the clamp (and
+    /// outside: the clamp values mirror too); the zero marker row (gnd_pos = pos) and the
+    /// GND-coupling sample are unchanged.
     #[test]
     fn invert_mirrors_the_sample_about_zero() {
         let cal = Cal::parse(TABLE).unwrap();
@@ -1253,8 +1273,9 @@ mod invert_tests {
         assert_eq!((sample(&fi, 0, 77), sample(&fp, 0, 77)), (30, 30));
     }
 
-    /// The zero sits at code pos with Invert: the inverted output at the pad code where the mirrored non-inverted
-    /// channel reads -pos (its 0 V point) is pos within 1 code; the gain row is the 12-bit two's complement negation.
+    /// The zero sits at code pos with Invert: the inverted output at the pad code where the
+    /// mirrored non-inverted channel reads -pos (its 0 V point) is pos within 1 code; the gain row
+    /// is the 12-bit two's complement negation.
     #[test]
     fn invert_keeps_the_zero_code_and_negates_the_gain_row() {
         let cal = Cal::parse(TABLE).unwrap();
@@ -1282,8 +1303,8 @@ mod invert_tests {
     }
 }
 
-/// FE_CH1 / FE_CH2 word: all four quantities apply at once. Field layout = regmap_v3.FIELDS (generated
-/// `regs::fe_ch`; the bit ranges below are that table's).
+/// FE_CH1 / FE_CH2 word: all four quantities apply at once. Field layout = regmap_v3.FIELDS
+/// (generated `regs::fe_ch`; the bit ranges below are that table's).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FrontEnd {
     /// [1:0] input coupling: 1 = DC, 0 = AC, 2 = GND (`Coupling::code`).

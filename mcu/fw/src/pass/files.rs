@@ -13,9 +13,10 @@ use cold::{arb_revert, files_body};
 #[cfg(test)]
 mod slot_end_tests;
 
-/// The main-loop pass of the files owner, the hot part (fast flash): the running settings are noted, then the pass
-/// returns at once when no file work waits (no request, nothing running, no debounced settings write due, REF band as
-/// shown); the body (`files_body`, cold flash with the helpers below) runs only then.
+/// The main-loop pass of the files owner, the hot part (fast flash): the running settings are
+/// noted, then the pass returns at once when no file work waits (no request, nothing running, no
+/// debounced settings write due, REF band as shown); the body (`files_body`, cold flash with the
+/// helpers below) runs only then.
 #[inline(never)]
 pub(crate) fn pass_files(hw: &mut Hw, w: &mut Work<'_>, ms: u32) {
     w.files.saver.follow(&mut w.acq.app, ms);
@@ -52,8 +53,8 @@ fn files_idle(w: &mut Work<'_>) -> bool {
         && !files.arb.active()
 }
 
-/// The note of a finished slot change: "Saved to S<n>" only when the saver wrote the slot, else the write error
-/// (S1..S8 are as before; the item box's "Saving" goes either way).
+/// The note of a finished slot change: "Saved to S<n>" only when the saver wrote the slot, else the
+/// write error (S1..S8 are as before; the item box's "Saving" goes either way).
 #[inline(never)]
 fn slot_end_note(ui: &mut UiState, files: &mut FileState, ms: u32) {
     let Some(end) = files.saver.take_slot_end() else {
@@ -69,12 +70,13 @@ fn slot_end_note(ui: &mut UiState, files: &mut FileState, ms: u32) {
     ui.redraw.request();
 }
 
-/// An FPGA reload ends a running arbitrary-wave file load like an abort: the generator table restarts with the new
-/// configuration, so what the load wrote is not a whole table. The load failure's way out: the selection goes back (the
-/// previous shape with its output state again) and the note "Bad file". No file load running: nothing. A built-in table render needs no
-/// handling here: the fresh configuration has the generator off (`Start::ImageLoaded` =
-/// `App::gen_off` = `set_gen(None)`),
-/// which ends the render at the next pass before it writes another table word; the next `GEN` line renders the table anew.
+/// An FPGA reload ends a running arbitrary-wave file load like an abort: the generator table
+/// restarts with the new configuration, so what the load wrote is not a whole table. The load
+/// failure's way out: the selection goes back (the previous shape with its output state again) and
+/// the note "Bad file". No file load running: nothing. A built-in table render needs no handling
+/// here: the fresh configuration has the generator off (`Start::ImageLoaded` = `App::gen_off` =
+/// `set_gen(None)`), which ends the render at the next pass before it writes another table word;
+/// the next `GEN` line renders the table anew.
 #[inline(never)]
 pub(crate) fn arb_reload_end(
     fpga: &mut impl fpgamap::Bus,
@@ -92,11 +94,11 @@ pub(crate) fn arb_reload_end(
     ui.redraw.request();
 }
 
-/// Entry point (Gen > Type ARB<n>, called by `arb_requests`): load ARB<slot>.CSV (slot 1..8) into the generator table. Started = the
-/// load runs (`arb_step`; the output is off from its first table write to its end); Busy = a load
-/// already runs; Missing = no such file (or no drive): nothing happens, no note (the caller shows
-/// "No file");
-/// NoGenerator = not this map's image (the caller shows "Not clean image").
+/// Entry point (Gen > Type ARB<n>, called by `arb_requests`): load ARB<slot>.CSV (slot 1..8) into
+/// the generator table. Started = the load runs (`arb_step`; the output is off from its first table
+/// write to its end); Busy = a load already runs; Missing = no such file (or no drive): nothing
+/// happens, no note (the caller shows "No file"); NoGenerator = not this map's image (the caller
+/// shows "Not clean image").
 #[inline(never)]
 fn arb_start(
     io: Io<'_>,
@@ -117,7 +119,8 @@ fn arb_start(
     files.arb.start(&mut drive, slot, table_lost)
 }
 
-/// A fixed-row export (decode / Bode / FFT CSV) request or pass that ended: the SAVE line, the note, a redraw.
+/// A fixed-row export (decode / Bode / FFT CSV) request or pass that ended: the SAVE line, the
+/// note, a redraw.
 pub(crate) fn export_end(
     o: Option<files::Outcome>,
     ui: &mut UiState,

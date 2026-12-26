@@ -1,5 +1,6 @@
-//! Host tests on a model of the chip (flash that only programs erased words, CRC unit, operation log, power cut) and a
-//! FAT drive image. The first block has one test per required behaviour, named after it.
+//! Host tests on a model of the chip (flash that only programs erased words, CRC unit, operation
+//! log, power cut) and a FAT drive image. The first block has one test per required behaviour,
+//! named after it.
 
 use crate::layout::*;
 use crate::package::{Refused, check, check_vectors};
@@ -24,7 +25,8 @@ enum Op {
     Program(u32, u32),
 }
 
-/// 512 KB of flash with the FMC rules of the GD32F303 (2 KB pages; a word programs only when erased).
+/// 512 KB of flash with the FMC rules of the GD32F303 (2 KB pages; a word programs only when
+/// erased).
 #[derive(Clone)]
 struct Model {
     mem: Vec<u8>,
@@ -233,7 +235,8 @@ fn unit(app: &[u8]) -> Model {
     model
 }
 
-/// Armed, with a valid old app: the package is refused, nothing is erased or programmed, the old app starts.
+/// Armed, with a valid old app: the package is refused, nothing is erased or programmed, the old
+/// app starts.
 fn assert_refused(package: Vec<u8>, why: Refused) {
     let old = image(3000, 1);
     let mut model = unit(&old);
@@ -646,8 +649,8 @@ fn no_spi0_write_by_the_bootloader() {
     assert!(
         fat::test_support::remove_path(&volume, &mut disk, &mut [0; SECTOR], "REOWON.UPP").is_err()
     );
-    // no source writes the drive through the FAT layer: no call of any write function of the fat crate
-    // (the listed files belong to the installer or define an adapter)
+    // no source writes the drive through the FAT layer: no call of any write function of the fat
+    // crate (the listed files belong to the installer or define an adapter)
     const WRITES_THE_DRIVE: &[(&str, &str)] = &[
         ("lib.rs", "defines the adapter whose `write_sector` refuses"),
         ("installer.rs", "the installer's drive adapter, the one that writes the backup file"),
@@ -733,7 +736,8 @@ fn no_erase_outside_the_app_region_and_the_status_page() {
             == model.mem[(range.start - FLASH) as usize..(range.end - FLASH) as usize]
     };
     assert!(same(FLASH..APP_BASE) && same(CALIBRATION), "bootloader or calibration changed");
-    // the guard the hardware side applies again; the calibration pages are proved at compile time (layout.rs CALIBRATION)
+    // the guard the hardware side applies again; the calibration pages are proved at compile time
+    // (layout.rs CALIBRATION)
     for (address, allowed) in [
         (APP_BASE - 4, false),
         (APP_BASE, true),
@@ -782,8 +786,9 @@ fn preserved_ram_and_bkp_data_unchanged_at_the_jump_when_save_is_not_held() {
         "the stack grows down from the end of RAM"
     );
     assert_eq!(RAM_START + 0xFF00, PRESERVED);
-    // the one exception: the 8 bytes of the restart count, above the app's fault record. Only run.rs
-    // names an address up there: one read at the start, one write before the jump or the rescue
+    // the one exception: the 8 bytes of the restart count, above the app's fault record. Only
+    // run.rs names an address up there: one read at the start, one write before the jump or the
+    // rescue
     assert_eq!(crash_count::ADDRESS..crash_count::ADDRESS + 8, PRESERVED + 0xE8..PRESERVED + 0xF0);
     for (name, text) in sources() {
         let count = |what: &str| text.matches(what).count();
@@ -799,8 +804,9 @@ fn preserved_ram_and_bkp_data_unchanged_at_the_jump_when_save_is_not_held() {
         );
         assert_eq!(count("PRESERVED") + count("0x2000_FF") + count("0x2000FF"), 0, "{name}");
     }
-    // the stub: no backup-domain address, no PMU, in the part before the Save decision no SysTick or GPIOB either, and the
-    // Save decision ends in `boot_start` (the not-held branch: no wait, nothing but what is put back)
+    // the stub: no backup-domain address, no PMU, in the part before the Save decision no SysTick
+    // or GPIOB either, and the Save decision ends in `boot_start` (the not-held branch: no wait,
+    // nothing but what is put back)
     let stub = include_str!("reset_stub.S");
     let code: String =
         stub.lines().map(|line| format!("{}\n", line.split('@').next().unwrap())).collect();
@@ -912,8 +918,8 @@ fn boot_time_added_by_the_app_check_is_at_most_150_ms() {
     model.crc_words = 0;
     assert!(start(&mut model, &Drive::new(drive(&[]))));
     assert_eq!(model.crc_words, 9000 / 4);
-    // Cortex-M4 cycles for 8 words: 2 x (ldmia of 4 = 5, 4 rbit = 4, 4 str that each wait for the CRC unit's 4 AHB
-    // clocks = 16) + cmp + taken branch = 4
+    // Cortex-M4 cycles for 8 words: 2 x (ldmia of 4 = 5, 4 rbit = 4, 4 str that each wait for the
+    // CRC unit's 4 AHB clocks = 16) + cmp + taken branch = 4
     let loop_cycles = 2 * (5 + 4 + 16) + 4;
     let words = u64::from(APP_MAX / 4);
     let ms = |cycles: u64, hz: u64| cycles as f64 * 1000.0 / hz as f64;
@@ -1092,7 +1098,8 @@ fn rescue_flashes(model: &mut Model, before: &Drive, after: &Drive) -> bool {
     host_brought_package(model, &mut ReadOnly(after.clone()), &mut seen, &mut [0; SECTOR])
 }
 
-/// The drive after a host mount: the host has written (here a volume label), the files are as before.
+/// The drive after a host mount: the host has written (here a volume label), the files are as
+/// before.
 fn mounted(drive: &Drive) -> Drive {
     let mut disk = MemDisk::new(drive.data.to_vec());
     let root = Volume::mount(&mut disk).unwrap().root as usize;

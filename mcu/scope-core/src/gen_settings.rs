@@ -1,14 +1,16 @@
 //! The generator settings model: shape, frequency / period, levels at the load, symmetry,
-//! duty, edges, built-in waveform, load and the open-circuit amplitude limit, with the limits that tie them together.
-//! The screen (`ui::gen_screen::GenUi`: row selection, alternate-field bits, digit cursors, the key notes), the SCPI tree and
-//! the console read / write this one struct (`App::gen`); none of them owns a copy. Saved form (`GenSettings::saved_bytes` /
-//! `restore`, the settings record's optional generator block `settings::Saved::gen`): shape, Type, frequency / period,
-//! levels, symmetry, duty, edges and load; never the output state (power-up = off), the modulation (power-up = Off) or a
-//! file / serial test frame Type (power-up shape). The generator zero trim is `settings::Saved::gen_zero`.
+//! duty, edges, built-in waveform, load and the open-circuit amplitude limit, with the limits that
+//! tie them together. The screen (`ui::gen_screen::GenUi`: row selection, alternate-field bits,
+//! digit cursors, the key notes), the SCPI tree and the console read / write this one struct
+//! (`App::gen`); none of them owns a copy. Saved form (`GenSettings::saved_bytes` / `restore`, the
+//! settings record's optional generator block `settings::Saved::gen`): shape, Type, frequency /
+//! period, levels, symmetry, duty, edges and load; never the output state (power-up = off), the
+//! modulation (power-up = Off) or a file / serial test frame Type (power-up shape). The generator
+//! zero trim is `settings::Saved::gen_zero`.
 //!
-//! Levels are AT THE LOAD (gen.rs): amplitude >= 10 mVpp, every level within +-peak, peak = half the record's largest
-//! open-circuit amplitude seen at the load (spec: amplitude 2.5 Vpp at 50 ohm, offset (High Z) +-(2.5 V - A/2), i.e.
-//! 5 Vpp open circuit).
+//! Levels are AT THE LOAD (gen.rs): amplitude >= 10 mVpp, every level within +-peak, peak = half
+//! the record's largest open-circuit amplitude seen at the load (spec: amplitude 2.5 Vpp at 50 ohm,
+//! offset (High Z) +-(2.5 V - A/2), i.e. 5 Vpp open circuit).
 
 use crate::decode;
 use crate::gen::{self, Arb, FlatLimit, Gen, GenCal, Load, Shape};
@@ -22,9 +24,9 @@ use crate::num::{div_round_u, div_u128};
 mod cold;
 pub use cold::{load_gate, type_name};
 
-/// The Type list: the 16 built-in waveforms (`Arb::ALL`), then ARB1..ARB8 (the files ARB1.CSV.. ARB8.CSV) = `arb`
-/// 16..=23, then the serial test frames UART, LIN, CAN = `arb` 24..=26 (the saved number keeps its meaning; no
-/// settings-format change).
+/// The Type list: the 16 built-in waveforms (`Arb::ALL`), then ARB1..ARB8 (the files ARB1.CSV..
+/// ARB8.CSV) = `arb` 16..=23, then the serial test frames UART, LIN, CAN = `arb` 24..=26 (the saved
+/// number keeps its meaning; no settings-format change).
 pub const TYPE_COUNT: usize = 27;
 /// The Type value of file slot 1.
 pub const FILE_FIRST: u8 = 16;
@@ -89,15 +91,17 @@ impl TypePair {
 /// `type_pair` of the Arb kind with built-in 0.
 pub const TYPE_PAIR_ARB0: TypePair = TypePair { kind: Kind::Arb, arb: 0 };
 
-/// The pair (`GenSettings::type_pair`) a refused / failed file selection falls back to: the pair before the selection (its
-/// shape keeps playing), or built-in 0 when there is none (it equals the current pair: a re-render, or the previous pair
-/// itself failed: the caller sets `prev` to the result, so a second failure lands here).
+/// The pair (`GenSettings::type_pair`) a refused / failed file selection falls back to: the pair
+/// before the selection (its shape keeps playing), or built-in 0 when there is none (it equals the
+/// current pair: a re-render, or the previous pair itself failed: the caller sets `prev` to the
+/// result, so a second failure lands here).
 pub fn type_fallback(prev: TypePair, cur: TypePair) -> TypePair {
     if prev != cur { prev } else { TYPE_PAIR_ARB0 }
 }
 
-/// What a GEN change means while an arbitrary-wave file load runs: a change that re-renders the table or switches the
-/// output on / off aborts the load first (`Rerender`), a write of settings only is `Refuse`d (note "Busy").
+/// What a GEN change means while an arbitrary-wave file load runs: a change that re-renders the
+/// table or switches the output on / off aborts the load first (`Rerender`), a write of settings
+/// only is `Refuse`d (note "Busy").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LoadGate {
     Go,
@@ -107,18 +111,20 @@ pub enum LoadGate {
 
 /// Smallest amplitude at the load (spec 0.01 Vpp).
 pub const AMPL_MIN_MV: i32 = 10;
-/// Open-circuit amplitude limit until the fw sets the record's (`GenCal::max_mv`): 5 Vpp (spec, see top).
+/// Open-circuit amplitude limit until the fw sets the record's (`GenCal::max_mv`): 5 Vpp (spec, see
+/// top).
 pub const DEFAULT_MAX_OC_MV: u32 = 5000;
 const PERIOD_MAX_NS: u64 = gen::NS_X_UHZ / gen::MIN_UHZ;
 const OHM_MAX: i64 = 10_000;
 
-/// Length of `GenSettings::saved_bytes` (a change of this layout = a new block magic in crate settings): kind index,
-/// Type, f_uhz (u64), period_ns (u64), hi_mv, lo_mv (i32), symmetry, duty (u16), rise_ns, fall_ns (u32), ohm (u16), High Z;
-/// little endian.
+/// Length of `GenSettings::saved_bytes` (a change of this layout = a new block magic in crate
+/// settings): kind index, Type, f_uhz (u64), period_ns (u64), hi_mv, lo_mv (i32), symmetry, duty
+/// (u16), rise_ns, fall_ns (u32), ohm (u16), High Z; little endian.
 pub const GEN_SAVED_LEN: usize = 41;
 /// The saved form of a `GenSettings` (`saved_bytes` / `restore`).
 pub type GenSaved = [u8; GEN_SAVED_LEN];
-/// Largest level magnitude a saved form may hold (mV): a larger one is not a record this code wrote.
+/// Largest level magnitude a saved form may hold (mV): a larger one is not a record this code
+/// wrote.
 const SAVED_LEVEL_MAX: u32 = 100_000;
 
 /// The generator values a frequency change clamps (`GenSettings::set` Freq): the frequency with its
@@ -190,7 +196,8 @@ impl Default for FreqDependent {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GenSettings {
     pub kind: Kind,
-    /// Frequency and period are both kept: each is exact while it is the edited one, the other is derived.
+    /// Frequency and period are both kept: each is exact while it is the edited one, the other is
+    /// derived.
     f_uhz: u64,
     period_ns: u64,
     /// High / low level at the load (mV): amplitude = hi - lo, offset = (hi + lo) / 2.
@@ -198,15 +205,17 @@ pub struct GenSettings {
     lo_mv: i32,
     symmetry: u16,
     duty: u16,
-    /// The amplitude (mV) held while the kind is DC (0 = none): `set_kind` gives it back on leaving DC. RAM only: the
-    /// saved form (41 B) has no room, so a DC record restored at boot and then left keeps the minimum amplitude.
+    /// The amplitude (mV) held while the kind is DC (0 = none): `set_kind` gives it back on leaving
+    /// DC. RAM only: the saved form (41 B) has no room, so a DC record restored at boot and then
+    /// left keeps the minimum amplitude.
     pre_dc_ampl: u16,
     rise_ns: u32,
     fall_ns: u32,
     arb: u8,
     ohm: u16,
     high_z: bool,
-    /// The record the limit comes from (`set_cal`): its flatness lowers the limit at high frequencies (`GenCal::max_mv_at`).
+    /// The record the limit comes from (`set_cal`): its flatness lowers the limit at high
+    /// frequencies (`GenCal::max_mv_at`).
     cal: Option<FlatLimit>,
     /// The output is on (Run/Stop, SCPI :OUTPut).
     pub on: bool,
@@ -268,8 +277,9 @@ impl GenSettings {
             },
         }
     }
-    /// The file slot (1..=8) the Type row holds, if the shape is an Arb whose Type is ARB<n> (`arb` 16..=23).
-    /// A Gen of a file slot is loaded from its file (files::arb), never rendered by `gen::apply`.
+    /// The file slot (1..=8) the Type row holds, if the shape is an Arb whose Type is ARB<n> (`arb`
+    /// 16..=23). A Gen of a file slot is loaded from its file (files::arb), never rendered by
+    /// `gen::apply`.
     pub fn file_slot(&self) -> Option<u8> {
         (self.kind == Kind::Arb && (FILE_FIRST..BITS_FIRST).contains(&self.arb))
             .then(|| self.arb - FILE_FIRST + 1)
@@ -290,22 +300,24 @@ impl GenSettings {
     pub fn period_ns(&self) -> u64 {
         self.period_ns
     }
-    /// The Type value: the built-in waveform (`Arb::ALL`) 0..=15, the file slot ARB<n> = 15 + n, or a serial test frame
-    /// (`BITS_FIRST`..; `TYPE_COUNT`).
+    /// The Type value: the built-in waveform (`Arb::ALL`) 0..=15, the file slot ARB<n> = 15 + n, or
+    /// a serial test frame (`BITS_FIRST`..; `TYPE_COUNT`).
     pub fn arb(&self) -> u8 {
         self.arb
     }
 
-    /// Select a shape (F1 / SCPI :FUNCtion): `put_kind`, and Arb with a serial test frame Type takes the frame's bit rate.
+    /// Select a shape (F1 / SCPI :FUNCtion): `put_kind`, and Arb with a serial test frame Type
+    /// takes the frame's bit rate.
     pub fn set_kind(&mut self, k: Kind) {
         self.put_kind(k);
         self.sync_serial_rate();
     }
 
-    /// The shape without the serial bit rate (`take` / `set_type_pair` put a state back): the frequency follows its limit.
-    /// DC: the amplitude collapses to its minimum around the offset (so the offset has its full range, peak - 5 mV; the
-    /// amplitude / High / Low sets are refused while DC) and the modulation goes Off with its noise.
-    /// Leaving DC gives back the amplitude held before it (centred on the current offset, clamped by the limits).
+    /// The shape without the serial bit rate (`take` / `set_type_pair` put a state back): the
+    /// frequency follows its limit. DC: the amplitude collapses to its minimum around the offset
+    /// (so the offset has its full range, peak - 5 mV; the amplitude / High / Low sets are refused
+    /// while DC) and the modulation goes Off with its noise. Leaving DC gives back the amplitude
+    /// held before it (centred on the current offset, clamped by the limits).
     fn put_kind(&mut self, k: Kind) {
         let was_dc = self.kind == Kind::Dc;
         let held =
@@ -338,8 +350,9 @@ impl GenSettings {
         self.set(Field::Offset, o);
     }
 
-    /// Take a setting made elsewhere (console `GEN`): shape, frequency, levels and load, clamped to the limits of the
-    /// loaded calibration (`set_cal`) like a key; `gen()` is what then goes to the generator.
+    /// Take a setting made elsewhere (console `GEN`): shape, frequency, levels and load, clamped to
+    /// the limits of the loaded calibration (`set_cal`) like a key; `gen()` is what then goes to
+    /// the generator.
     pub fn take(&mut self, g: &Gen) {
         match g.load {
             Load::HighZ => self.high_z = true,
@@ -372,7 +385,8 @@ impl GenSettings {
             Shape::File(n) => {
                 self.set(Field::Type, i64::from(FILE_FIRST) + i64::from(n.clamp(1, 8)) - 1);
             }
-            // the frequency is the caller's (the Type row's selection sets table_hz, a console GEN keeps its own)
+            // the frequency is the caller's (the Type row's selection sets table_hz, a console GEN
+            // keeps its own)
             Shape::Bits(p) => {
                 if let Some(t) = bits_type(p) {
                     self.arb = t;
@@ -380,7 +394,8 @@ impl GenSettings {
             }
             Shape::Sine | Shape::Square { .. } | Shape::Dc => {}
         }
-        // centred first, so the amplitude has its full range; then the offset moves within the limits
+        // centred first, so the amplitude has its full range; then the offset moves within the
+        // limits
         (self.hi_mv, self.lo_mv) = (AMPL_MIN_MV / 2, -AMPL_MIN_MV / 2);
         self.reclamp_levels();
         self.set(Field::Ampl, i64::from(g.ampl_mv));
@@ -397,10 +412,11 @@ impl GenSettings {
         self.high_z
     }
 
-    /// The open-circuit amplitude limit (the record's, lowered where its flatness correction would overflow the gain
-    /// word): the minimum of `GenCal::max_mv_at` over the frequencies the mode reaches (`gen_mod::mod_reach`: the carrier;
-    /// Sweep fc..f2; FM fc +/- deviation), because the output amplitude is one constant for the whole mode. Evaluated at
-    /// the ends and the flatness knots inside the range (`FlatLimit::max_mv_in`).
+    /// The open-circuit amplitude limit (the record's, lowered where its flatness correction would
+    /// overflow the gain word): the minimum of `GenCal::max_mv_at` over the frequencies the mode
+    /// reaches (`gen_mod::mod_reach`: the carrier; Sweep fc..f2; FM fc +/- deviation), because the
+    /// output amplitude is one constant for the whole mode. Evaluated at the ends and the flatness
+    /// knots inside the range (`FlatLimit::max_mv_in`).
     pub fn max_oc_mv(&self) -> u32 {
         let mv = self.cal.map_or(DEFAULT_MAX_OC_MV, |c| {
             let (lo, hi) =
@@ -410,8 +426,8 @@ impl GenSettings {
         mv.max(2 * AMPL_MIN_MV as u32)
     }
 
-    /// The generator record the limits come from: `GenCal::max_mv`, and `GenCal::max_mv_at` at the frequency; levels
-    /// re-clamped (also on every later frequency change).
+    /// The generator record the limits come from: `GenCal::max_mv`, and `GenCal::max_mv_at` at the
+    /// frequency; levels re-clamped (also on every later frequency change).
     pub fn set_cal(&mut self, cal: &GenCal) {
         self.set_limit(cal.flat_limit());
     }
@@ -444,9 +460,11 @@ impl GenSettings {
         self.hi_mv + self.lo_mv
     }
 
-    /// The centre (hi + lo, half mV units) for amplitude `a`: hi and lo are whole mV, so c + a must be even. An odd c + a moves the
-    /// centre by one half mV inside the shown Offset's bucket (`get`: half a mV rounds toward zero, so the bucket holds both parities):
-    /// an even centre away from zero, an odd one toward zero. The shown Offset never changes and a later step undoes the move.
+    /// The centre (hi + lo, half mV units) for amplitude `a`: hi and lo are whole mV, so c + a must
+    /// be even. An odd c + a moves the centre by one half mV inside the shown Offset's bucket
+    /// (`get`: half a mV rounds toward zero, so the bucket holds both parities): an even centre
+    /// away from zero, an odd one toward zero. The shown Offset never changes and a later step
+    /// undoes the move.
     fn centre_for(c: i32, a: i32) -> i32 {
         if (c + a) & 1 == 0 {
             c
@@ -456,7 +474,8 @@ impl GenSettings {
             c - c.signum()
         }
     }
-    /// The largest offset magnitude (mV) the amplitude leaves (peak - amplitude / 2, half a mV rounded down as `get` shows it).
+    /// The largest offset magnitude (mV) the amplitude leaves (peak - amplitude / 2, half a mV
+    /// rounded down as `get` shows it).
     pub fn offset_room(&self) -> u32 {
         (self.peak_mv() - (self.ampl() + 1) / 2).max(0) as u32
     }
@@ -469,8 +488,9 @@ impl GenSettings {
         (!self.high_z).then_some(self.ohm)
     }
 
-    /// An Arb kind holding a serial test frame Type plays it at its bit rate when the table repeats at `table_hz`; the Freq row
-    /// stays editable afterwards. Applied when the Type is set and when the kind becomes Arb.
+    /// An Arb kind holding a serial test frame Type plays it at its bit rate when the table repeats
+    /// at `table_hz`; the Freq row stays editable afterwards. Applied when the Type is set and when
+    /// the kind becomes Arb.
     fn sync_serial_rate(&mut self) {
         if let (Kind::Arb, Some(TypeEntry::Frame(i))) = (self.kind, TypeEntry::from_u8(self.arb)) {
             let pat = &decode::patterns::PATTERNS[usize::from(BITS_PATTERN[i])];
@@ -516,11 +536,12 @@ impl GenSettings {
         u64::from(other_ns).min(left) as u32
     }
 
-    /// Invariant: the burst count fits the carrier (`burst_max_count`) and the burst period is >= its carrier-derived
-    /// minimum (`GenMod::burst_min_us`), in every mode
-    /// (it is its own field, so entering Burst finds it valid). A carrier change (the one place: `set` Freq / Period, so console
-    /// `GEN`, SCPI, the keys, `set_kind` and `take` all pass here) clamps the period UP, like a Cycles step does on the screen
-    /// (N cycles of a longer carrier period need a longer burst period). A Manual burst keeps its (hidden) period valid too.
+    /// Invariant: the burst count fits the carrier (`burst_max_count`) and the burst period is >=
+    /// its carrier-derived minimum (`GenMod::burst_min_us`), in every mode (it is its own field, so
+    /// entering Burst finds it valid). A carrier change (the one place: `set` Freq / Period, so
+    /// console `GEN`, SCPI, the keys, `set_kind` and `take` all pass here) clamps the period UP,
+    /// like a Cycles step does on the screen (N cycles of a longer carrier period need a longer
+    /// burst period). A Manual burst keeps its (hidden) period valid too.
     fn reclamp_burst_period(&mut self) {
         let f = self.f_uhz;
         self.modulation.fit_to_carrier(f);
@@ -537,17 +558,18 @@ impl GenSettings {
             self.modulation.set_noise(k);
         }
     }
-    /// The noise of level `k` in uV peak-to-peak at the load (`gen::noise_uvpp`): the level's DAC codes x the
-    /// open-circuit uV per code of the band the current amplitude uses, at the set load. The noise is added after the
-    /// gain, so it does not follow the amplitude except by the band (band 0 below the top band's first amplitude, else
-    /// the top band).
+    /// The noise of level `k` in uV peak-to-peak at the load (`gen::noise_uvpp`): the level's DAC
+    /// codes x the open-circuit uV per code of the band the current amplitude uses, at the set
+    /// load. The noise is added after the gain, so it does not follow the amplitude except by the
+    /// band (band 0 below the top band's first amplitude, else the top band).
     #[inline(always)]
     pub fn noise_uvpp(&self, k: u8) -> u32 {
         gen::noise_uvpp(self.cal.as_ref(), self.load(), i64::from(self.ampl()), k)
     }
 
-    /// Set the modulation mode (Mod row keys, SCPI `:MODulation:TYPE`, console `GEN MOD`): the mode only (the sweep time and
-    /// the burst period are kept); the levels are re-clamped to the mode's amplitude limit.
+    /// Set the modulation mode (Mod row keys, SCPI `:MODulation:TYPE`, console `GEN MOD`): the mode
+    /// only (the sweep time and the burst period are kept); the levels are re-clamped to the mode's
+    /// amplitude limit.
     pub fn set_mod_mode(&mut self, mode: ModMode) {
         if self.kind == Kind::Dc {
             return; // DC has no modulation (the constant table carries nothing to modulate)
@@ -630,8 +652,9 @@ impl GenSettings {
         }
     }
 
-    /// The saved form (layout: `GEN_SAVED_LEN`). The shape is the `Kind::ALL` index, so a later kind (an index this
-    /// build does not know) restores as the power-up shape instead of rejecting the block.
+    /// The saved form (layout: `GEN_SAVED_LEN`). The shape is the `Kind::ALL` index, so a later
+    /// kind (an index this build does not know) restores as the power-up shape instead of rejecting
+    /// the block.
     // cold: per pass in the saver's note, never per sample
     #[cfg_attr(target_os = "none", optimize(size))]
     pub fn saved_bytes(&self) -> GenSaved {
@@ -651,10 +674,11 @@ impl GenSettings {
         b
     }
 
-    /// Take a saved form (`saved_bytes`) at power-up: every value through the limits a key edit has (the record's
-    /// limit comes later with `set_cal`, which re-clamps the levels). Not restored: the output state and the modulation
-    /// (as they are), a file or serial test frame Type and an unknown kind index (the shape and Type stay as they are).
-    /// false = a field no build writes (High Z flag not 0/1, levels inverted or out of range): nothing changed.
+    /// Take a saved form (`saved_bytes`) at power-up: every value through the limits a key edit has
+    /// (the record's limit comes later with `set_cal`, which re-clamps the levels). Not restored:
+    /// the output state and the modulation (as they are), a file or serial test frame Type and an
+    /// unknown kind index (the shape and Type stay as they are). false = a field no build writes
+    /// (High Z flag not 0/1, levels inverted or out of range): nothing changed.
     #[cfg_attr(target_os = "none", optimize(size))] // cold: once at boot
     pub fn restore(&mut self, b: &GenSaved) -> bool {
         let u16_at = |i: usize| i64::from(u16::from_le_bytes([b[i], b[i + 1]]));
@@ -674,9 +698,10 @@ impl GenSettings {
         self.high_z = b[40] == 1;
         self.pre_dc_ampl = 0; // a DC record leaves DC at the minimum amplitude (see the field)
         self.set(Field::Ohm, u16_at(38));
-        // a file / serial test frame Type needs its file or bit rate: an Arb with one keeps the power-up shape and Type.
-        // Another kind never plays its Type (it stays from the last Arb, e.g. console `GEN BITS0` then `GEN SIN`): the
-        // shape restores and the Type stays the power-up one (on the unit Square came back as the power-up Sine)
+        // a file / serial test frame Type needs its file or bit rate: an Arb with one keeps the
+        // power-up shape and Type. Another kind never plays its Type (it stays from the last Arb,
+        // e.g. console `GEN BITS0` then `GEN SIN`): the shape restores and the Type stays the
+        // power-up one (on the unit Square came back as the power-up Sine)
         if let Some(k) = Kind::from_index(b[0]) {
             let built_in_type = b[1] < FILE_FIRST;
             if built_in_type || k != Kind::Arb {
@@ -686,8 +711,9 @@ impl GenSettings {
                 self.arb = b[1];
             }
         }
-        // the frequency first (its period follows), then the period: equal to the derived one when the frequency was
-        // the edited value, else it sets the period exactly and derives the same frequency
+        // the frequency first (its period follows), then the period: equal to the derived one when
+        // the frequency was the edited value, else it sets the period exactly and derives the same
+        // frequency
         self.set(Field::Freq, u64_at(2));
         let period = u64_at(10);
         if self.period_ns as i64 != period {
@@ -742,7 +768,8 @@ mod tests {
         assert!(s.set(Field::Offset, 100));
     }
 
-    /// The Type list = the 16 built-in names, then ARB1..ARB8 = 16..=23, then UART / LIN / CAN = 24..=26 in the existing `arb: u8`.
+    /// The Type list = the 16 built-in names, then ARB1..ARB8 = 16..=23, then UART / LIN / CAN =
+    /// 24..=26 in the existing `arb: u8`.
     #[test]
     fn type_list_has_27_entries_in_order() {
         assert_eq!(TYPE_COUNT, 27);
@@ -766,7 +793,8 @@ mod tests {
         }
     }
 
-    /// A Gen for a file slot is a `Shape::File`, never a built-in shape (it is not rendered by `gen::apply`).
+    /// A Gen for a file slot is a `Shape::File`, never a built-in shape (it is not rendered by
+    /// `gen::apply`).
     #[test]
     fn file_slot_shapes() {
         for v in 0..27i64 {
@@ -797,7 +825,8 @@ mod tests {
         assert_eq!((s.kind, s.arb(), s.file_slot()), (Kind::Arb, 20, Some(5)));
         s.take(&Gen { shape: Shape::Arb(Arb::ALL[9]), ..Gen::default() });
         assert_eq!((s.arb(), s.file_slot()), (9, None));
-        // the table model has no samples of a file (the table comes from the file), the top frequency is the arb's
+        // the table model has no samples of a file (the table comes from the file), the top
+        // frequency is the arb's
         assert_eq!(gen::sample(Shape::File(1), 1_000_000, 100), 0);
         assert_eq!(Shape::File(1).max_uhz(), Shape::Arb(Arb::ALL[0]).max_uhz());
         // two file slots are two tables; a slot to itself is the same table (retune)
@@ -805,9 +834,9 @@ mod tests {
         assert!(gen::same_table(&g(2), &g(2)) && !gen::same_table(&g(2), &g(3)));
     }
 
-    /// The serial test frame Types: selecting one sets the pattern's table_hz (100 Hz / 100 Hz / 1 kHz), the frequency stays
-    /// editable; `take` maps every `Shape::Bits` pattern to its Type (the bad-checksum ones past
-    /// the list) and keeps the console's frequency.
+    /// The serial test frame Types: selecting one sets the pattern's table_hz (100 Hz / 100 Hz / 1
+    /// kHz), the frequency stays editable; `take` maps every `Shape::Bits` pattern to its Type (the
+    /// bad-checksum ones past the list) and keeps the console's frequency.
     #[test]
     fn serial_frame_types_and_take() {
         for (v, hz) in [(24, 100u64), (25, 100), (26, 1000)] {
@@ -842,7 +871,8 @@ mod tests {
         assert_eq!((s.shape(), s.f_uhz()), (Shape::Sine, 1_000_000_000));
     }
 
-    /// The (kind, Type) pair a failed selection goes back to: one byte, round trip; a second failure = built-in 0.
+    /// The (kind, Type) pair a failed selection goes back to: one byte, round trip; a second
+    /// failure = built-in 0.
     #[test]
     fn type_pair_and_fallback() {
         for k in Kind::ALL {
@@ -864,7 +894,8 @@ mod tests {
         assert_eq!((s.kind, s.arb()), (Kind::Arb, 0));
     }
 
-    /// While a file load runs: a re-render or an output change aborts it first, a settings-only write is refused.
+    /// While a file load runs: a re-render or an output change aborts it first, a settings-only
+    /// write is refused.
     #[test]
     fn load_gate_decisions() {
         let mut on = arb_with(17);
@@ -915,7 +946,8 @@ mod tests {
         eprintln!("size_of GenSettings = {}", core::mem::size_of::<GenSettings>());
     }
 
-    /// The burst count is cut to what the period register holds at the carrier, when set and on a carrier change.
+    /// The burst count is cut to what the period register holds at the carrier, when set and on a
+    /// carrier change.
     #[test]
     fn burst_count_never_needs_more_than_the_period_register() {
         let mut s = GenSettings::new();
@@ -942,8 +974,9 @@ mod tests {
         assert!(s.modulation.burst_min_us(s.f_uhz()) <= BURST_US_MAX);
     }
 
-    /// Every carrier change (console `GEN` = `take`, SCPI / key Freq and Period, a shape change) keeps the
-    /// burst period >= its carrier-derived minimum, in every mode; the sweep time is untouched.
+    /// Every carrier change (console `GEN` = `take`, SCPI / key Freq and Period, a shape change)
+    /// keeps the burst period >= its carrier-derived minimum, in every mode; the sweep time is
+    /// untouched.
     #[test]
     fn carrier_change_reclamps_the_burst_period() {
         let mut s = GenSettings::new();
@@ -1030,8 +1063,8 @@ mod tests {
         limit_follows_frequency(&device_table(), 4948);
     }
 
-    /// The same with the made-up record (limit: test `made_up_record` of gen.rs): the levels are +-whole mV, so the odd
-    /// limit 4955 is held as 4954.
+    /// The same with the made-up record (limit: test `made_up_record` of gen.rs): the levels are
+    /// +-whole mV, so the odd limit 4955 is held as 4954.
     #[test]
     fn amplitude_limit_follows_frequency_made_up_record() {
         limit_follows_frequency(TABLE, 4955);
@@ -1040,8 +1073,9 @@ mod tests {
     /// `m` = the largest amplitude (mVpp) of the record at 30 MHz.
     fn limit_follows_frequency(table: &[u8], m: u32) {
         let held = m / 2 * 2;
-        // the record's flatness overflows the gain word at 30 MHz above max_mv_at: the setter refuses more, a frequency
-        // change re-clamps, GEN? (gen()) reads the applied value (High Z: the amplitude at the load = open circuit).
+        // the record's flatness overflows the gain word at 30 MHz above max_mv_at: the setter
+        // refuses more, a frequency change re-clamps, GEN? (gen()) reads the applied value (High Z:
+        // the amplitude at the load = open circuit).
         let c = GenCal::parse(table).unwrap();
         let mut s = GenSettings::new();
         s.set_cal(&c);
@@ -1082,12 +1116,14 @@ mod tests {
         s.set_high_z(true);
         s.set(Field::Ampl, 5000);
         assert_eq!(s.gen().ampl_mv, 5000);
-        // the mode switch to a sweep ending at 40 MHz (clamped to 30 MHz) re-clamps the level, GEN? reads it back
+        // the mode switch to a sweep ending at 40 MHz (clamped to 30 MHz) re-clamps the level, GEN?
+        // reads it back
         s.modulation.set_stop_hz(40_000_000);
         s.set_mod_mode(ModMode::Sweep);
         assert_eq!((s.max_oc_mv(), s.gen().ampl_mv), (m30, held));
         assert_eq!(i64::from(s.ampl_max()), i64::from(held));
-        // back to Off: the limit is the carrier's again (the level is not raised by itself, as with the frequency)
+        // back to Off: the limit is the carrier's again (the level is not raised by itself, as with
+        // the frequency)
         s.set_mod_mode(ModMode::Off);
         assert_eq!((s.max_oc_mv(), s.gen().ampl_mv), (5000, held));
         s.set(Field::Ampl, 5000);
@@ -1116,7 +1152,8 @@ mod tests {
     }
 
     /// The saved form restores shape, frequency, levels and load into a power-up state; output and
-    /// modulation stay as they are; a file / serial test frame Type and an unknown kind keep the power-up shape.
+    /// modulation stay as they are; a file / serial test frame Type and an unknown kind keep the
+    /// power-up shape.
     #[test]
     fn saved_form_round_trip_and_limits() {
         let mut g = GenSettings::new();
@@ -1191,7 +1228,8 @@ mod tests {
         let mut b = g.saved_bytes();
         b[22..26].copy_from_slice(&i32::MIN.to_le_bytes());
         assert!(!GenSettings::new().restore(&b), "a low level without a magnitude in i32");
-        // out-of-limit levels are clamped like a key edit (default 5 Vpp open circuit, 50 ohm: +-1.25 V at the load)
+        // out-of-limit levels are clamped like a key edit (default 5 Vpp open circuit, 50 ohm:
+        // +-1.25 V at the load)
         let mut b = g.saved_bytes();
         b[18..22].copy_from_slice(&9000i32.to_le_bytes());
         b[40] = 0;
@@ -1201,7 +1239,8 @@ mod tests {
     }
 
     /// A non-Arb shape restores over a file / serial test frame
-    /// Type the last Arb left (console `GEN BITS0`, then `GEN SIN` / F1 / `:FUNCtion SQUare`); the Type stays power-up.
+    /// Type the last Arb left (console `GEN BITS0`, then `GEN SIN` / F1 / `:FUNCtion SQUare`); the
+    /// Type stays power-up.
     #[test]
     fn saved_shape_over_left_file_type() {
         for t in [FILE_FIRST, FILE_FIRST + 7, BITS_FIRST, TYPE_COUNT as u8 - 1] {
@@ -1220,8 +1259,8 @@ mod tests {
         }
     }
 
-    /// DC: the level is the Offset (+-(peak - 5 mV)); amplitude / High / Low / modulation / noise are refused; a
-    /// console `take` of a DC Gen and the Kind round trip.
+    /// DC: the level is the Offset (+-(peak - 5 mV)); amplitude / High / Low / modulation / noise
+    /// are refused; a console `take` of a DC Gen and the Kind round trip.
     #[test]
     fn dc_kind() {
         let mut s = GenSettings::new();
@@ -1248,7 +1287,8 @@ mod tests {
         m.set_mode(ModMode::Fm);
         s.set_modulation(m);
         assert_eq!(s.modulation.mode(), ModMode::Off);
-        // modulation / noise set before DC go Off with the kind; they can be set again after leaving it
+        // modulation / noise set before DC go Off with the kind; they can be set again after
+        // leaving it
         let mut m = GenSettings::new();
         m.set_mod_mode(ModMode::Fm);
         m.set_noise(5);
@@ -1268,7 +1308,8 @@ mod tests {
         assert_eq!((t.kind, t.get(Field::Offset), t.get(Field::Ampl)), (Kind::Dc, 700, AMPL_MIN));
     }
 
-    /// An Offset step of 1 mV lands on the value asked for, whatever the parity of the amplitude (a miss reads as a limit note).
+    /// An Offset step of 1 mV lands on the value asked for, whatever the parity of the amplitude (a
+    /// miss reads as a limit note).
     #[test]
     fn offset_step_of_one_mv_lands_on_the_value() {
         let mut s = GenSettings::new();
@@ -1460,8 +1501,8 @@ mod tests {
         assert_eq!((s.get(Field::Rise), s.get(Field::Fall)), (150_000, 50_000));
     }
 
-    /// A recall sets the Duty and then the edges of the record: the edges of the state before do not
-    /// hold them back.
+    /// A recall sets the Duty and then the edges of the record: the edges of the state before do
+    /// not hold them back.
     #[test]
     fn pulse_restore_keeps_the_recorded_edges() {
         let mut rec = pulse_1khz(100);
@@ -1507,7 +1548,8 @@ mod tests {
         assert!((pulse_samples_high(&s) - 2457).abs() <= 1, "{}", pulse_samples_high(&s));
     }
 
-    /// Arb with a serial test frame: the bit rate follows whenever the kind becomes Arb, not only when the Type is set.
+    /// Arb with a serial test frame: the bit rate follows whenever the kind becomes Arb, not only
+    /// when the Type is set.
     #[test]
     fn serial_type_bit_rate_returns_with_the_arb_kind() {
         let mut s = GenSettings::new();
@@ -1520,8 +1562,8 @@ mod tests {
         assert_eq!(s.f_uhz(), rate);
     }
 
-    /// `take` and `set_type_pair` put a state back: the held serial Type's bit rate does not pass through the frequency
-    /// (it would cut the burst count) nor replace it.
+    /// `take` and `set_type_pair` put a state back: the held serial Type's bit rate does not pass
+    /// through the frequency (it would cut the burst count) nor replace it.
     #[test]
     fn putting_a_state_back_does_not_apply_the_serial_bit_rate() {
         let mut s = GenSettings::new();
@@ -1540,7 +1582,8 @@ mod tests {
         assert_eq!((s.f_uhz(), s.modulation.count()), (10_000_000_000, 65535));
     }
 
-    /// A shape change keeps the exact period of the frequency field while the shape's limit leaves it alone.
+    /// A shape change keeps the exact period of the frequency field while the shape's limit leaves
+    /// it alone.
     #[test]
     fn shape_change_keeps_an_exact_period() {
         let mut s = GenSettings::new();
@@ -1677,7 +1720,8 @@ mod tests {
         ALL_FIELDS.map(|f| s.get(f))
     }
 
-    /// A value far past a field's limit gives the limit, i64::MIN and i64::MAX included (Type wraps instead of clamping).
+    /// A value far past a field's limit gives the limit, i64::MIN and i64::MAX included (Type wraps
+    /// instead of clamping).
     #[test]
     fn huge_values_clamp_to_the_limit_in_every_field() {
         let past = 1i64 << 50; // far past every limit, far from i64 overflow

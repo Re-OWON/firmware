@@ -1,4 +1,5 @@
-//! Host tests of the main-loop diagnostics and gates moved from console/src/tests.rs, assertions unchanged.
+//! Host tests of the main-loop diagnostics and gates moved from console/src/tests.rs, assertions
+//! unchanged.
 use crate::scangate::{Busy, ScanBusy, ScanEntry, scan_gate};
 use scope_core::timebase::Tb;
 
@@ -56,7 +57,8 @@ fn loop_hold_edges_follow_the_screen() {
 fn loop_pause_adds_nothing_to_the_run_gaps() {
     use crate::take_loop::RunGaps;
     const LONG_MS: u32 = 60;
-    // runs end every 50 ms, then a 20 s stay on the DMM screen (no runs), then runs every 50 ms again
+    // runs end every 50 ms, then a 20 s stay on the DMM screen (no runs), then runs every 50 ms
+    // again
     let ends_before = [1_000, 1_050, 1_100];
     let ends_after = [21_150, 21_200, 21_250];
     let mut paused = RunGaps::new();
@@ -78,8 +80,9 @@ fn loop_pause_adds_nothing_to_the_run_gaps() {
 }
 
 /// The scan entry gate, every row of 3 entries x 16 busy combinations (index bits: screen_wait 8,
-/// csv 4, shot 2, held 1). Reason order: read-out, screenshot, held. RELOAD has no held row (the reload discards the
-/// record anyway); Self-cal Done skips under read-out / screenshot and goes over a held record.
+/// csv 4, shot 2, held 1). Reason order: read-out, screenshot, held. RELOAD has no held row (the
+/// reload discards the record anyway); Self-cal Done skips under read-out / screenshot and goes
+/// over a held record.
 #[test]
 fn scan_gate_truth_table() {
     const READOUT: Option<Busy> = Some(Busy::Readout);
@@ -114,8 +117,9 @@ fn scan_gate_truth_table() {
     }
 }
 
-// The decode predicate reads the real LoopHold, not a test-chosen bool (want() had the hold inverted
-// and its own tests encoded the inversion): scope screen (no hold) -> a key; DMM / GEN screen (hold) -> Idle::LoopHold.
+// The decode predicate reads the real LoopHold, not a test-chosen bool (want() had the hold
+// inverted and its own tests encoded the inversion): scope screen (no hold) -> a key; DMM / GEN
+// screen (hold) -> Idle::LoopHold.
 #[test]
 fn decode_want_follows_the_real_loop_hold() {
     use crate::loophold::LoopHold;

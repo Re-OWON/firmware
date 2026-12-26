@@ -82,11 +82,13 @@ fn take_run_start_reply(
             ms,
             scope_core::readout::Holder::TakeRun,
         );
-        // a frame still owed stays owed across this start (ping-pong spans); drops are counted at `finished`
+        // a frame still owed stays owed across this start (ping-pong spans); drops are counted at
+        // `finished`
         acq.take_loop.uploaded(false, acq.take_run.take_span_drops());
         match started {
             Ok(_) => {
-                // The loop keeps this run's result (no loop run starts while it is the shown record's)
+                // The loop keeps this run's result (no loop run starts while it is the shown
+                // record's)
                 acq.take_loop.console_started();
                 out.say(reply::start(Ok(())));
             }
@@ -128,8 +130,8 @@ fn take_run_meas_stats_reply(
     out.say(reply::meas_stats(ch, page, &rows[..n]));
 }
 
-/// `SHADOW DEPTH <n>`: the record depth override, then the acquisition restart. Own frame (the App start's ports and
-/// the restart stay out of console_take_run's frame).
+/// `SHADOW DEPTH <n>`: the record depth override, then the acquisition restart. Own frame (the App
+/// start's ports and the restart stay out of console_take_run's frame).
 #[inline(never)]
 fn take_run_depth_reply(
     out: &mut Line,
@@ -142,7 +144,8 @@ fn take_run_depth_reply(
     // the record depth override goes through the menu choices, so every later
     // menu apply keeps it; a changed setup restarts the acquisition (as PHASE SCAN)
     if super::record::console_claim(&mut hw.fpga, acq).is_err() {
-        // no restart under a claimed FIFO (refused as SHADOW; a loop run is aborted first, as for RDUMP?)
+        // no restart under a claimed FIFO (refused as SHADOW; a loop run is aborted first, as for
+        // RDUMP?)
         out.say(reply::depth_busy());
     } else {
         acq.take_run.set_depth(match d {
@@ -200,8 +203,9 @@ fn take_run_compare_reply(
     gen: u32,
 ) {
     let Work { acq, ui, usb, files, pending } = w;
-    // the composite read-back reads rows 0x60-0x65 as a `Shot` reader (as SHOT?): refused on a foreign image and while a
-    // flash screenshot or CSV save owns the rows; the claim lasts until this handler returns
+    // the composite read-back reads rows 0x60-0x65 as a `Shot` reader (as SHOT?): refused on a
+    // foreign image and while a flash screenshot or CSV save owns the rows; the claim lasts until
+    // this handler returns
     let _readback = match console::ReadBack::TakeRunCompare.admit(&ui.image, acq.acquire.readout())
     {
         Ok(claim) => claim,
@@ -284,11 +288,11 @@ fn compare_record(
     out.say(reply::compare(c, |out| write_compare_refs(out, mask, refs)));
 }
 
-/// `SHADOWM? <1|2>`: the measure results of the newest finished run of the shown record (same acquisition
-/// setup and record generation, fpgamap::take_run::TakeRunner::latest_meas), also while the next
-/// loop run is Running: the loop starts its next run in the pass its last one ends (pass::take_run
-/// pass_take_run), so a gate on the Spans outcome (TakeRunner::current) answered '-' whenever the
-/// loop was on. Own frame: the LatestMeas copy stays out of console_take_run's.
+/// `SHADOWM? <1|2>`: the measure results of the newest finished run of the shown record (same
+/// acquisition setup and record generation, fpgamap::take_run::TakeRunner::latest_meas), also while
+/// the next loop run is Running: the loop starts its next run in the pass its last one ends
+/// (pass::take_run pass_take_run), so a gate on the Spans outcome (TakeRunner::current) answered
+/// '-' whenever the loop was on. Own frame: the LatestMeas copy stays out of console_take_run's.
 #[inline(never)]
 fn take_run_meas_reply(out: &mut Line, acq: &AcqState, ch: ChannelId) {
     let Some(l) =
@@ -319,8 +323,9 @@ fn take_run_meas_reply(out: &mut Line, acq: &AcqState, ch: ChannelId) {
     ));
 }
 
-/// SHADOW? tail of a compare with REF shown, as record tokens (reply::refs::compare_tail): the slots in the model or the error (the
-/// compare then models no REF); nothing when no slot is shown (the data: files::refs::compare_have).
+/// SHADOW? tail of a compare with REF shown, as record tokens (reply::refs::compare_tail): the
+/// slots in the model or the error (the compare then models no REF); nothing when no slot is shown
+/// (the data: files::refs::compare_have).
 #[inline(never)]
 fn write_compare_refs(
     out: &mut console::reply::raw::Rec,
@@ -333,8 +338,8 @@ fn write_compare_refs(
     console::reply::refs::compare_tail(out, mask, files::refs::compare_have(refs));
 }
 
-/// The `SHADOW LOOP?` reply (field order fixed for the tools: new fields only at the end). Cold (console only:
-/// mcu/README.md, flash placement).
+/// The `SHADOW LOOP?` reply (field order fixed for the tools: new fields only at the end). Cold
+/// (console only: mcu/README.md, flash placement).
 #[inline(never)]
 pub(crate) fn take_loop_reply(
     out: &mut Line,

@@ -1,6 +1,7 @@
-//! A record left open and then the PC: what the PC wrote after the interrupted or refused target write must survive the
-//! next start of the app (journal.rs `recover`). The PC writes whole sectors past the journal, only those that differ
-//! (drivers/src/msc.rs `write_phase`), and leaves whole directories and FATs.
+//! A record left open and then the PC: what the PC wrote after the interrupted or refused target
+//! write must survive the next start of the app (journal.rs `recover`). The PC writes whole sectors
+//! past the journal, only those that differ (drivers/src/msc.rs `write_phase`), and leaves whole
+//! directories and FATs.
 use super::*;
 
 /// The volume sectors that ever changed, with their content now.
@@ -63,8 +64,9 @@ const EDITS: [(&str, Edit); 8] = [
     ("the FAT only", |_, fat| (fat[0xA80], fat[0xA81]) = (0xFF, 0x0F)),
 ];
 
-/// After `c` was left with an open record: the PC leaves the volume of before or after the operation plus each edit, then
-/// the app starts. Returns (cases, cases whose sectors the start changed).
+/// After `c` was left with an open record: the PC leaves the volume of before or after the
+/// operation plus each edit, then the app starts. Returns (cases, cases whose sectors the start
+/// changed).
 fn pc_then_start(
     what: &str,
     c: &Chip,
@@ -104,7 +106,8 @@ fn assert_kept(cases: usize, lost: Vec<String>) {
     );
 }
 
-/// Rescue: a power cut at every flash operation, no app code until the PC is done, then the app starts.
+/// Rescue: a power cut at every flash operation, no app code until the PC is done, then the app
+/// starts.
 #[test]
 fn what_the_pc_wrote_in_the_rescue_stays() {
     let mut buf = [0u8; SECTOR];
@@ -135,7 +138,8 @@ fn what_the_pc_wrote_in_the_rescue_stays() {
     assert_kept(cases, lost);
 }
 
-/// A flash that refuses the `nth` sector write to the volume, before or after its erase, and does everything else.
+/// A flash that refuses the `nth` sector write to the volume, before or after its erase, and does
+/// everything else.
 struct Refusing {
     chip: Chip,
     nth: usize,
@@ -164,8 +168,8 @@ impl Disk for Refusing {
     }
 }
 
-/// The running app: the flash refuses the target write, the app goes on, the PC changes the drive over USB, the
-/// instrument is switched off and on.
+/// The running app: the flash refuses the target write, the app goes on, the PC changes the drive
+/// over USB, the instrument is switched off and on.
 #[test]
 fn what_the_pc_wrote_after_a_refused_write_stays() {
     type Refused = fn(&mut Refusing, &Volume, &mut Sector) -> Result<(), Error<()>>;
@@ -198,8 +202,8 @@ fn what_the_pc_wrote_after_a_refused_write_stays() {
     assert_kept(cases, lost);
 }
 
-/// The PC repairs only the FAT (frees the lost clusters of an interrupted create): the entry must not come back and
-/// point at free clusters, whatever the cut left of the directory sector.
+/// The PC repairs only the FAT (frees the lost clusters of an interrupted create): the entry must
+/// not come back and point at free clusters, whatever the cut left of the directory sector.
 #[test]
 fn no_entry_returns_onto_clusters_the_pc_freed() {
     let mut buf = [0u8; SECTOR];
@@ -230,8 +234,8 @@ fn no_entry_returns_onto_clusters_the_pc_freed() {
     assert_kept(cases, lost);
 }
 
-/// The other way round: the PC changed another directory and neither the broken sector nor the FAT. The interrupted write
-/// is still repeated, the PC's change stays.
+/// The other way round: the PC changed another directory and neither the broken sector nor the FAT.
+/// The interrupted write is still repeated, the PC's change stays.
 #[test]
 fn a_broken_sector_is_repeated_beside_a_change_of_the_pc() {
     let mut buf = [0u8; SECTOR];
@@ -271,8 +275,8 @@ fn a_broken_sector_is_repeated_beside_a_change_of_the_pc() {
     assert!(repeated > 3 * 16);
 }
 
-/// An open record with a valid checksum (the FAT included) for an address outside the volume: only its done word is
-/// written, so the next boot does not judge it again.
+/// An open record with a valid checksum (the FAT included) for an address outside the volume: only
+/// its done word is written, so the next boot does not judge it again.
 #[test]
 fn a_target_outside_the_volume_is_never_written() {
     let mut buf = [0u8; SECTOR];

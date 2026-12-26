@@ -1,4 +1,5 @@
-//! Console domain handler: bus probes: FPGA image state, register read / write, DSET, XR (cold: mcu/README.md, flash placement).
+//! Console domain handler: bus probes: FPGA image state, register read / write, DSET, XR (cold:
+//! mcu/README.md, flash placement).
 use crate::Hw;
 use crate::console_cmd::dset;
 use crate::pass::state::{Pending, UiState};
@@ -39,7 +40,8 @@ pub(super) fn console_probe(
         }
         // Row dset: the write data setup now (0 = the boot init value), read back
         ProbeCmd::WriteDset(d) => {
-            // the timing stays in force after the reply (console measurement): no guard here, the next DSET 0 / flash restores
+            // the timing stays in force after the reply (console measurement): no guard here, the
+            // next DSET 0 / flash restores
             let (ctl, wt) = if d == 0 {
                 crate::pass::image::restore_normal(&mut hw.fpga, &mut hw.dma);
                 hw.fpga.ungated().write_timing()
@@ -64,9 +66,10 @@ pub(super) fn console_probe(
 // read (measured: 0.15 us).
 const _: () = assert!(console::XR_MAX_READS <= 1_900_000, "XR longer than a tenth of the watchdog");
 
-/// `XR <n>`: n CPU reads alternating the image ID 0xBE and the build 0x06 at the bus timing set now;
-/// expected = each register's first read; reply `XR n <n> wrong <w> be <hex4> b06 <hex4> us <us> bus <ctl>/<wt>
-/// [first <i> <got>]` (i = read index of the first wrong read).
+/// `XR <n>`: n CPU reads alternating the image ID 0xBE and the build 0x06 at the bus timing set
+/// now; expected = each register's first read; reply
+/// `XR n <n> wrong <w> be <hex4> b06 <hex4> us <us> bus <ctl>/<wt> [first <i> <got>]` (i = read
+/// index of the first wrong read).
 // cold (test path): mcu/README.md, flash placement
 pub(crate) fn bus_read_test(
     out: &mut Line,
@@ -101,8 +104,8 @@ pub(crate) fn bus_read_test(
     }));
 }
 
-/// FPGA? / RELOAD image values (BUNDLE map_rev and build are read on the v3 image id only: 0 / none on any other);
-/// the text is `console::reply::screen::image_tokens` (the host decoder `_image`).
+/// FPGA? / RELOAD image values (BUNDLE map_rev and build are read on the v3 image id only: 0 / none
+/// on any other); the text is `console::reply::screen::image_tokens` (the host decoder `_image`).
 pub(crate) fn image_loaded(
     l: &fpgamap::image::Loaded,
 ) -> console::reply::screen::ImageLoaded<'static> {

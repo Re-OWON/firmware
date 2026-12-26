@@ -9,7 +9,8 @@ use ui::selfcal_note::SelfCalNote;
 pub(crate) use app::selfcal::SelfCalState;
 use ui::note::Message;
 
-/// A running self-cal, probe or gain measurement: busy, shows its bar, its passes are left out of the LOOP? maximum.
+/// A running self-cal, probe or gain measurement: busy, shows its bar, its passes are left out of
+/// the LOOP? maximum.
 impl crate::task::Task for SelfCalState {
     fn busy(&self) -> bool {
         self.active()
@@ -103,8 +104,9 @@ pub(crate) fn store_correction(
     saver.update(ms, |s| s.set_selfcal(correction, measured_on(image)));
 }
 
-/// Boot, once: the note "Self-cal needed" when the stored correction was measured on another FPGA build or fw arithmetic
-/// (`settings::selfcal_check`; it stays in force). No note without this fw's image (its own panel shows).
+/// Boot, once: the note "Self-cal needed" when the stored correction was measured on another FPGA
+/// build or fw arithmetic (`settings::selfcal_check`; it stays in force). No note without this fw's
+/// image (its own panel shows).
 #[inline(never)]
 pub(crate) fn selfcal_boot_note(ui: &mut UiState, saved: &crate::settings_io::Saved, ms: u32) {
     let Some(now) = measured_on(&ui.image) else {
@@ -115,9 +117,10 @@ pub(crate) fn selfcal_boot_note(ui: &mut UiState, saved: &crate::settings_io::Sa
     }
 }
 
-/// Boot, once: the note "Calibration record bad - no trace" when the master record in the internal flash is erased or
-/// damaged (`Cal::parse_master` refuses it): every start answers `Outcome::NoCal` then. Last of `boot_notes`, so
-/// the error replaces a "Self-cal needed" hint and a settings note.
+/// Boot, once: the note "Calibration record bad - no trace" when the master record in the internal
+/// flash is erased or damaged (`Cal::parse_master` refuses it): every start answers
+/// `Outcome::NoCal` then. Last of `boot_notes`, so the error replaces a "Self-cal needed" hint and
+/// a settings note.
 #[inline(never)]
 pub(crate) fn cal_boot_note(ui: &mut UiState, acq: &AcqState, ms: u32) {
     if acq.acquire.master().is_none() {
@@ -125,7 +128,8 @@ pub(crate) fn cal_boot_note(ui: &mut UiState, acq: &AcqState, ms: u32) {
     }
 }
 
-/// SYSTEM/TABLE.BIN as the boot or a restore left it: the System menu offers Restore while it differs or is missing.
+/// SYSTEM/TABLE.BIN as the boot or a restore left it: the System menu offers Restore while it
+/// differs or is missing.
 #[inline(never)]
 pub(crate) fn table_state_set(acq: &mut AcqState, state: settings::table::State) {
     acq.app.set_table_restore(matches!(
@@ -134,9 +138,10 @@ pub(crate) fn table_state_set(acq: &mut AcqState, state: settings::table::State)
     ));
 }
 
-/// Boot, once: the start notes in the order that decides which one stays on the one note line (the last call wins):
-/// Self-cal needed (a hint), then TABLE.BIN differs / missing (a hint), then the settings note, then the calibration
-/// record note (no trace at all); so every red note replaces the TABLE.BIN note.
+/// Boot, once: the start notes in the order that decides which one stays on the one note line (the
+/// last call wins): Self-cal needed (a hint), then TABLE.BIN differs / missing (a hint), then the
+/// settings note, then the calibration record note (no trace at all); so every red note replaces
+/// the TABLE.BIN note.
 #[inline(never)]
 pub(crate) fn boot_notes(
     ui: &mut UiState,
@@ -152,15 +157,17 @@ pub(crate) fn boot_notes(
         settings::table::State::Missing => _ = ui.note.show(ms, Message::TableMissing),
         settings::table::State::Equal | settings::table::State::NoVolume => {}
     }
-    // `Opened::fallback`: lost, other format, no drive, drive not usable; None when the saved settings loaded or the file is new
+    // `Opened::fallback`: lost, other format, no drive, drive not usable; None when the saved
+    // settings loaded or the file is new
     if let Some(why) = saver.opened.fallback() {
         ui.note.show(ms, Message::Settings(why));
     }
     cal_boot_note(ui, acq, ms);
 }
 
-/// The run's end on the note line in plain words (until the next key); the item box keeps only its state, so the
-/// "Running" note goes. The short tag stays readable on the console SCAL line (`Note::tag`).
+/// The run's end on the note line in plain words (until the next key); the item box keeps only its
+/// state, so the "Running" note goes. The short tag stays readable on the console SCAL line
+/// (`Note::tag`).
 pub(crate) fn selfcal_note(ui: &mut UiState, end: SelfCalNote) {
     ui.menu.clear_note(ui::menu::Act::SelfCal);
     ui.note.show(0, Message::SelfCal(end));

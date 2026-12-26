@@ -1,4 +1,5 @@
-//! Host tests of the DMM session (dmm session.rs: enter / leave / start_timeout / frame / goal_step / hold / plan slot).
+//! Host tests of the DMM session (dmm session.rs: enter / leave / start_timeout / frame / goal_step
+//! / hold / plan slot).
 extern crate std;
 use crate::session::*;
 use crate::stats::StatValue;
@@ -91,8 +92,8 @@ fn leave_stops_the_link() {
     assert_eq!(d.last.unwrap().count, 1234);
 }
 
-/// A frame sets Running, counts, updates last / shown (not shown while held) and makes the chip take keys
-/// (`chip_up`). The first frame after an entry timeout clears its note.
+/// A frame sets Running, counts, updates last / shown (not shown while held) and makes the chip
+/// take keys (`chip_up`). The first frame after an entry timeout clears its note.
 #[test]
 fn frame_keeps_link_counts_and_shows() {
     let mut d = Session::new();
@@ -123,7 +124,8 @@ fn frame_keeps_link_counts_and_shows() {
     assert_eq!((d.meter(), d.chip_up()), (Meter::Off, false));
 }
 
-/// `goal_step`: press toward the goal, settle `GOAL_SETTLE_FRAMES` frames, stop when reached, give up after the presses.
+/// `goal_step`: press toward the goal, settle `GOAL_SETTLE_FRAMES` frames, stop when reached, give
+/// up after the presses.
 #[test]
 fn goal_step_presses_settles_reaches_gives_up() {
     let mut d = running();
@@ -159,8 +161,8 @@ fn goal_step_presses_settles_reaches_gives_up() {
     assert_eq!(d.goal_step(&auto), crate::range_plan(auto.state()));
 }
 
-/// REL comes from the frame flag (b7 bit 6) only, no app-kept state, until a unit check shows whether a REL press
-/// changes the reading.
+/// REL comes from the frame flag (b7 bit 6) only, no app-kept state, until a unit check shows
+/// whether a REL press changes the reading.
 #[test]
 fn rel_from_frame_flag_only() {
     let mut d = running();
@@ -174,8 +176,9 @@ fn rel_from_frame_flag_only() {
     assert!(!d.rel_active());
 }
 
-/// `last_measuring` is set by each measuring frame, never by one that measures nothing; it is offered
-/// (`last_function`) only while the latest frame is on the same input; `state()` ignores it; `enter` resets, `leave` keeps.
+/// `last_measuring` is set by each measuring frame, never by one that measures nothing; it is
+/// offered (`last_function`) only while the latest frame is on the same input; `state()` ignores
+/// it; `enter` resets, `leave` keeps.
 #[test]
 fn last_function_follows_measuring_frames_on_the_same_input() {
     let zero_v = [0x30, 0, 0, 0, 0, 0x20, 0];
@@ -202,9 +205,9 @@ fn last_function_follows_measuring_frames_on_the_same_input() {
     assert_eq!(d, fresh);
 }
 
-/// The firmware's redraw key (`ui::dmm_screen::DmmView` equality) holds `last_function()` beside meter / shown / hold /
-/// note / state: two sessions equal in all the others but with a different offered function must differ in it, so the page
-/// redraws when the name appears.
+/// The firmware's redraw key (`ui::dmm_screen::DmmView` equality) holds `last_function()` beside
+/// meter / shown / hold / note / state: two sessions equal in all the others but with a different
+/// offered function must differ in it, so the page redraws when the name appears.
 #[test]
 fn last_function_differs_where_everything_else_is_equal() {
     let zero_v = [0x30, 0, 0, 0, 0, 0x20, 0];
@@ -363,7 +366,8 @@ fn stats_reset_key_and_quantity_change_restart() {
     assert_eq!(d.stats.n, 1);
 }
 
-/// DC V and AC V share the input, the unit and the frame code: the function alone restarts the statistics.
+/// DC V and AC V share the input, the unit and the frame code: the function alone restarts the
+/// statistics.
 #[test]
 fn stats_restart_on_a_function_change_at_the_same_input() {
     let mut d = running();
@@ -392,8 +396,9 @@ fn stats_skip_overload_and_nonmeasuring_and_scale_exp() {
     assert_eq!(d.stats.n, 0);
 }
 
-/// A reload resets the chip's power: `restart_after_reload` returns the start plan again and keeps the function, input and
-/// manual range of the last measuring frame for the first measuring frame of the new start (not back to DCV).
+/// A reload resets the chip's power: `restart_after_reload` returns the start plan again and keeps
+/// the function, input and manual range of the last measuring frame for the first measuring frame
+/// of the new start (not back to DCV).
 #[test]
 fn restart_after_reload_keeps_function_input_and_range() {
     let mv = pl(1, 1, 5, 0x03, 0x02, 0, 0); // mV input, manual
@@ -494,7 +499,8 @@ fn a_key_after_a_reload_cancels_the_resume() {
     assert_eq!(d.range_goal, None);
 }
 
-/// DMM mode not entered (or left): no start plan; no measuring frame before: the plain entry plan, nothing kept.
+/// DMM mode not entered (or left): no start plan; no measuring frame before: the plain entry plan,
+/// nothing kept.
 #[test]
 fn restart_after_reload_needs_the_dmm_open() {
     let mut d = Session::new();

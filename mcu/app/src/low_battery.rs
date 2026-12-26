@@ -39,12 +39,12 @@ const VREFINT_MV: u32 = 1200;
 const DIVIDER_PERMILLE: u32 = 1459;
 /// Highest 12-bit conversion result.
 const FULL_SCALE: u32 = 4095;
-/// Supply range of the MCU (GD32F303 operating conditions, mV). A reference conversion that gives a supply outside it is a failed
-/// conversion: the MCU would not run.
+/// Supply range of the MCU (GD32F303 operating conditions, mV). A reference conversion that gives a
+/// supply outside it is a failed conversion: the MCU would not run.
 const SUPPLY_MV: core::ops::RangeInclusive<u32> = 2600..=3600;
 
-/// Supply and battery voltage (mV) of one reading. None = the reference conversion failed, so there is no reading
-/// (a failed one must not count as an empty battery).
+/// Supply and battery voltage (mV) of one reading. None = the reference conversion failed, so there
+/// is no reading (a failed one must not count as an empty battery).
 pub fn millivolts(battery_raw: u32, vrefint_raw: u32) -> Option<(u32, u32)> {
     let supply_mv = (VREFINT_MV * FULL_SCALE).checked_div(vrefint_raw)?;
     SUPPLY_MV

@@ -1,6 +1,7 @@
-//! The fresh-look menu bar (tray B): the menu tab over rows 184..=195 (the menu name in upper case, a dot per reachable page) and the
-//! four tray cells (`crate::tray`) over rows 215..=239. The status cells between them (rows 196..=214) belong to the
-//! scope chrome (`main_chrome::menu_cells`, drawn by `screen::draw` before the menu).
+//! The fresh-look menu bar (tray B): the menu tab over rows 184..=195 (the menu name in upper case,
+//! a dot per reachable page) and the four tray cells (`crate::tray`) over rows 215..=239. The
+//! status cells between them (rows 196..=214) belong to the scope chrome
+//! (`main_chrome::menu_cells`, drawn by `screen::draw` before the menu).
 
 use super::*;
 use crate::carbon::{CH1, CH2, GREY1, GREY2, LINE, SURFACE};
@@ -12,17 +13,17 @@ pub const TOP: i32 = TAB_Y.0;
 /// Item text budget: a tray cell (78 px) less 2 px each side, in pixels of the S face.
 pub const ITEM_TEXT_PX: i32 = 74;
 
-/// Peek list (mock `peek`): bottom row 183, 12 rows per entry under a 2-row gap below the top border; at most 13 entries
-/// (rows 28..183, column top 26: below the status bar).
+/// Peek list (mock `peek`): bottom row 183, 12 rows per entry under a 2-row gap below the top
+/// border; at most 13 entries (rows 28..183, column top 26: below the status bar).
 pub(crate) const PEEK_BOTTOM: i32 = 183;
 pub(crate) const PEEK_ROW: i32 = 12;
 pub(crate) const PEEK_PAD: i32 = 2;
 const PEEK_MAX: usize = 13;
 
-/// The peek window for `n` entries with `current` shown: (first shown entry, shown entries, column top row). Up to 13
-/// entries all show; past that 13 of them, the shown one 6 below the window top where the ends allow (stateless).
-/// The window rule past 13 entries is our own choice: Trigger Holdoff (29 entries), Time (28) and
-/// Data (16) ran above row 19 without it.
+/// The peek window for `n` entries with `current` shown: (first shown entry, shown entries, column
+/// top row). Up to 13 entries all show; past that 13 of them, the shown one 6 below the window top
+/// where the ends allow (stateless). The window rule past 13 entries is our own choice: Trigger
+/// Holdoff (29 entries), Time (28) and Data (16) ran above row 19 without it.
 #[inline(always)]
 pub(crate) fn peek_window(n: usize, current: usize) -> (usize, usize, i32) {
     let shown = n.min(PEEK_MAX);
@@ -30,8 +31,9 @@ pub(crate) fn peek_window(n: usize, current: usize) -> (usize, usize, i32) {
     (start, shown, PEEK_BOTTOM + 1 - PEEK_ROW * shown as i32 - PEEK_PAD)
 }
 
-/// The peek list over its cell (mock `peek`): SURFACE column, LINE frame, the shown entry on WHITE with BLACK text, the
-/// others GREY2, S face at x0 + 5. Band-aware: a band outside the column costs the row test only.
+/// The peek list over its cell (mock `peek`): SURFACE column, LINE frame, the shown entry on WHITE
+/// with BLACK text, the others GREY2, S face at x0 + 5. Band-aware: a band outside the column costs
+/// the row test only.
 pub(super) fn peek(f: &mut Frame, p: &PeekView) {
     let (start, shown, top) = peek_window(p.entries.len(), usize::from(p.current));
     if !f.rows_hit(top, PEEK_BOTTOM) {
@@ -47,19 +49,22 @@ pub(super) fn peek(f: &mut Frame, p: &PeekView) {
     }
 }
 
-/// Pen x of a peek entry's text from the column's first column, and its baseline from the entry's first row.
+/// Pen x of a peek entry's text from the column's first column, and its baseline from the entry's
+/// first row.
 const PEEK_TEXT_X: i32 = 5;
 pub(crate) const PEEK_BASELINE: i32 = 10;
 
-/// The peek column of a cell (cols x0..=x1) from row `top` to `PEEK_BOTTOM`: SURFACE fill inside a 1-px LINE frame.
+/// The peek column of a cell (cols x0..=x1) from row `top` to `PEEK_BOTTOM`: SURFACE fill inside a
+/// 1-px LINE frame.
 #[inline(always)]
 fn peek_column(f: &mut Frame, x0: i32, x1: i32, top: i32) {
     rect(f, Area { x0, x1, y0: top, y1: PEEK_BOTTOM }, SURFACE);
     crate::draw::outline(f, Area { x0, x1, y0: top, y1: PEEK_BOTTOM }, LINE);
 }
 
-/// One peek entry at row `y` (first of its `PEEK_ROW` rows): the current one (`on`) on WHITE inside the frame (the last
-/// entry one row short: the bottom frame row); returns the entry's ink (BLACK on the current one, GREY2 the others).
+/// One peek entry at row `y` (first of its `PEEK_ROW` rows): the current one (`on`) on WHITE inside
+/// the frame (the last entry one row short: the bottom frame row); returns the entry's ink (BLACK
+/// on the current one, GREY2 the others).
 #[inline(always)]
 fn peek_row(f: &mut Frame, x0: i32, x1: i32, y: i32, last: bool, on: bool) -> Code {
     if on {
@@ -75,10 +80,11 @@ fn peek_row(f: &mut Frame, x0: i32, x1: i32, y: i32, last: bool, on: bool) -> Co
 }
 
 /// The Type list popup in the look of the peek list: the peek column of 13 entries over the
-/// list's cell (`peek_window(13, at)`: column rows 26..183, entry k from row 28 + 12 k), the highlighted type on WHITE
-/// with BLACK ink, the others GREY2; a 7 x 7 tick square at x0 + 4 per type in the entry's ink (filled = checked; the
-/// last entry, Clear all, has none), the name (S face) at x0 + 16. Hot while shown (fw memory.x, the cold list: "menu panel /
-/// list draw ... none cold"; runs from fast flash); each entry behind its own row test.
+/// list's cell (`peek_window(13, at)`: column rows 26..183, entry k from row 28 + 12 k), the
+/// highlighted type on WHITE with BLACK ink, the others GREY2; a 7 x 7 tick square at x0 + 4 per
+/// type in the entry's ink (filled = checked; the last entry, Clear all, has none), the name (S
+/// face) at x0 + 16. Hot while shown (fw memory.x, the cold list: "menu panel / list draw ... none
+/// cold"; runs from fast flash); each entry behind its own row test.
 #[inline(never)]
 pub(super) fn list(f: &mut Frame, l: &ListView) {
     let at = usize::from(l.at);
@@ -102,16 +108,18 @@ pub(super) fn list(f: &mut Frame, l: &ListView) {
     }
 }
 
-// More entries than the column holds (15 types + Clear all): `list` shows the peek window around the highlight.
+// More entries than the column holds (15 types + Clear all): `list` shows the peek window around
+// the highlight.
 const _: () = assert!(MEASURE_LIST.len() > PEEK_MAX);
-/// Type list entry layout from the column's first column / the entry's first row: the square (top = the S face cap
-/// top, baseline - 8) and the name's pen.
+/// Type list entry layout from the column's first column / the entry's first row: the square (top =
+/// the S face cap top, baseline - 8) and the name's pen.
 const LIST_SQUARE_X: i32 = 4;
 const LIST_SQUARE_DY: i32 = 2;
 pub(crate) const LIST_TEXT_X: i32 = 16;
 const SQUARE: i32 = 7;
 
-/// A `SQUARE` x `SQUARE` tick square with its top-left at (x, y) in `ink`: filled when `checked`, else its 1-px frame.
+/// A `SQUARE` x `SQUARE` tick square with its top-left at (x, y) in `ink`: filled when `checked`,
+/// else its 1-px frame.
 #[inline(always)]
 fn tick_square(f: &mut Frame, x: i32, y: i32, checked: bool, ink: Code) {
     let (x1, y1) = (x + SQUARE - 1, y + SQUARE - 1);
@@ -122,8 +130,8 @@ fn tick_square(f: &mut Frame, x: i32, y: i32, checked: bool, ink: Code) {
     }
 }
 
-/// Tab rows (mock `tab`: x 11 ..= 15 + name width + 27 for up to 4 pages, 6 more per further page; the name width is the
-/// measured S advance of the upper-case name).
+/// Tab rows (mock `tab`: x 11 ..= 15 + name width + 27 for up to 4 pages, 6 more per further page;
+/// the name width is the measured S advance of the upper-case name).
 const TAB_Y: (i32, i32) = (184, 195);
 pub(crate) const TAB_X0: i32 = 11;
 pub(crate) const TAB_TEXT: (i32, i32) = (15, 194);
@@ -131,8 +139,8 @@ pub(crate) const TAB_TEXT: (i32, i32) = (15, 194);
 /// The Trigger menu in Mode Serial has a 5th dot; it continues the 6 px pitch and the box grows
 /// by 6 px.
 const DOT_Y: (i32, i32) = (188, 190);
-/// Gap from the name's pen end to dot 0 (the glyph advance already leaves its own empty column; 3 more keep the dot
-/// clear of the last letter's ink, SAVE).
+/// Gap from the name's pen end to dot 0 (the glyph advance already leaves its own empty column; 3
+/// more keep the dot clear of the last letter's ink, SAVE).
 const DOT_GAP: i32 = 3;
 /// Box room after the name's pen end for up to 4 pages; each further page adds `DOT_PITCH`.
 const BOX_TAIL: i32 = 27;
@@ -162,8 +170,8 @@ pub(super) fn draw(f: &mut Frame, slots: &[SlotView; 4], tab: &TabView) {
     }
 }
 
-/// The tray cell of a bar slot: a submenu = chevron, the page switch = "Page" over "p/n", a radio = its title (the
-/// selected one on the WHITE cell).
+/// The tray cell of a bar slot: a submenu = chevron, the page switch = "Page" over "p/n", a radio =
+/// its title (the selected one on the WHITE cell).
 fn item(s: &SlotView) -> tray::Item<'_> {
     let it = |title, value| tray::Item { title, value, selected: false, chevron: false };
     match s {
@@ -177,9 +185,10 @@ fn item(s: &SlotView) -> tray::Item<'_> {
     }
 }
 
-/// The menu tab: SURFACE box, the name in ASCII upper case (S face; the channel colour for CH1 / CH2, else WHITE), one
-/// dot per reachable page (WHITE = the shown one, GREY1 the others). The box and the dots follow the measured name
-/// width (`tab_box_x1`, `tab_dot_x`; the mock `tab` the same way), the box grows past 4 pages.
+/// The menu tab: SURFACE box, the name in ASCII upper case (S face; the channel colour for CH1 /
+/// CH2, else WHITE), one dot per reachable page (WHITE = the shown one, GREY1 the others). The box
+/// and the dots follow the measured name width (`tab_box_x1`, `tab_dot_x`; the mock `tab` the same
+/// way), the box grows past 4 pages.
 fn tab_draw(f: &mut Frame, t: &TabView) {
     if !f.rows_hit(TAB_Y.0, TAB_Y.1) {
         return;

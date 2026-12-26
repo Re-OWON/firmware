@@ -21,11 +21,10 @@ use std::string::String;
 use std::vec::Vec;
 use ui::{BAND_WORDS, BandFrame, FRAME_WORDS, Frame, HEIGHT, Image, UI_PALETTE, WIDTH, screens};
 
-/// Band upload: a sweep = per band overlay_ptr (0x03) = band x BAND_WORDS, then its BAND_WORDS data words, nothing
-/// else (no register 0x02 write); the FPGA overlay ends equal to the full-screen image.
-/// Dirty band:
-/// one band uploaded alone (any order) lands on its own words only; register traffic does not move the pointer; the
-/// pointer wraps 19199 -> 0.
+/// Band upload: a sweep = per band overlay_ptr (0x03) = band x BAND_WORDS, then its BAND_WORDS data
+/// words, nothing else (no register 0x02 write); the FPGA overlay ends equal to the full-screen
+/// image. Dirty band: one band uploaded alone (any order) lands on its own words only; register
+/// traffic does not move the pointer; the pointer wraps 19199 -> 0.
 #[test]
 fn upload_all_sweeps_every_band_in_contract_order() {
     let img = main_frame();
@@ -47,7 +46,8 @@ fn upload_all_sweeps_every_band_in_contract_order() {
         assert!(w[at + 1..at + 1 + BAND_WORDS].iter().all(|&(r, _)| r == OVERLAY_DATA));
     }
     assert_eq!(m.borrow().overlay, img.words().collect::<Vec<_>>());
-    // dirty band: on a fresh FPGA, band 7 alone, then band 3 with palette traffic between, then the rest out of order
+    // dirty band: on a fresh FPGA, band 7 alone, then band 3 with palette traffic between, then the
+    // rest out of order
     let m = mock(&img);
     let all: Vec<u16> = img.words().collect();
     for (k, &b) in [7usize, 3].iter().enumerate() {
@@ -67,8 +67,8 @@ fn upload_all_sweeps_every_band_in_contract_order() {
         upload_band(&mut &m, &*band);
     }
     assert_eq!(m.borrow().overlay, all, "bands in any order = the full image");
-    // one-band redraw (fw Sweep, P7): a readout-row change = mask of its band only -> one pointer write + its words,
-    // every other word keeps the earlier image
+    // one-band redraw (fw Sweep, P7): a readout-row change = mask of its band only -> one pointer
+    // write + its words, every other word keeps the earlier image
     let dirty = ui::band_mask(100, 100);
     m.borrow_mut().clear_log();
     let mut b = ui::next_band(dirty, 0);
@@ -139,7 +139,8 @@ fn capture_compare_clean_composite_matches_every_overlay_pixel() {
         let key = key_pixels(&f);
         assert_eq!((r.mismatched, u32::from(!r.complete), r.key), (0, 0, key), "{name}");
         assert_eq!(r.matched + r.key, PIXELS as u32, "{name}");
-        // One per window, and one per 64 pixels: the firmware serves USB in it during the seconds of a compare.
+        // One per window, and one per 64 pixels: the firmware serves USB in it during the seconds
+        // of a compare.
         assert_eq!(kicks, 40 + PIXELS as u32 / 64, "{name}");
     }
 }
@@ -197,8 +198,9 @@ fn read_pixels_returns_the_window_from_start() {
 
 // ---- BMP screenshot state machine (shot.rs) ----
 
-/// Run a whole screenshot: `ms` advances 1 per pass, the caller confirms every cluster except the first hand-out
-/// of `unconfirmed` (it must come again). Returns the file bytes (FILE_BYTES) or the failure.
+/// Run a whole screenshot: `ms` advances 1 per pass, the caller confirms every cluster except the
+/// first hand-out of `unconfirmed` (it must come again). Returns the file bytes (FILE_BYTES) or the
+/// failure.
 fn run_shot(
     m: &Mock,
     unconfirmed: Option<u32>,
@@ -240,8 +242,9 @@ fn run_shot(
     panic!("screenshot did not finish");
 }
 
-/// REF: the composed picture (fpgamap::glass::compose, what the read-back shows) of a scene with R1 shown differs from
-/// the same scene without it exactly at the REF pixels (key overlay pixels where the REF colour shows).
+/// REF: the composed picture (fpgamap::glass::compose, what the read-back shows) of a scene with R1
+/// shown differs from the same scene without it exactly at the REF pixels (key overlay pixels where
+/// the REF colour shows).
 #[test]
 fn composed_picture_with_ref() {
     use fpgamap::glass::compose::{Layers, NO_REFS, REF_COLOUR};
@@ -295,8 +298,8 @@ fn composed_picture_with_ref() {
     }
 }
 
-/// REF: the REF info lines (0, 1 and 4 shown slots, the empty-slot text): upper left in the plot, REF colour,
-/// never on the top bar; nothing drawn with no REF state.
+/// REF: the REF info lines (0, 1 and 4 shown slots, the empty-slot text): upper left in the plot,
+/// REF colour, never on the top bar; nothing drawn with no REF state.
 #[test]
 fn ref_info_lines() {
     use scope_core::refwave::Info;
@@ -321,7 +324,8 @@ fn ref_info_lines() {
         });
         img
     };
-    // rows that differ from the plain screen, and whether every changed pixel is inside the plot below the top bar
+    // rows that differ from the plain screen, and whether every changed pixel is inside the plot
+    // below the top bar
     let changed = |img: &Image| {
         let mut rows = std::collections::BTreeSet::new();
         let mut magenta = 0;
@@ -362,11 +366,13 @@ fn ref_info_lines() {
     let img = render(&empty);
     let (rows, _) = changed(&img);
     assert!(*rows.last().unwrap() < REF_INFO_ROW + REF_INFO_PITCH, "one line");
-    // the empty-slot text is wider than any info line of one slot: "R2: No waveform saved" = 21 glyphs
+    // the empty-slot text is wider than any info line of one slot: "R2: No waveform saved" = 21
+    // glyphs
     let ink: std::vec::Vec<usize> =
         (0..WIDTH).filter(|&x| (0..HEIGHT).any(|y| img.get(x, y) == ui::carbon::MAGENTA)).collect();
     let width = ink.last().unwrap() - ink.first().unwrap() + 1;
-    // fresh look: FACE_S (proportional): the ink spans the pen advance less the last glyph's right bearing
+    // fresh look: FACE_S (proportional): the ink spans the pen advance less the last glyph's right
+    // bearing
     let (lo, hi) = {
         let pen = ui::face::FACE_S.width("R2: No waveform saved") as usize;
         (pen - 6, pen)
@@ -424,8 +430,8 @@ fn shot_never_ready_fails_on_the_first_cluster() {
     assert_eq!(run_shot(&m, None).err(), Some(fpgamap::glass::shot::Error::Timeout(0)));
 }
 
-/// The progress bar words (0x7D) written so far: every word but the last shown (bit 0) with a percent 0..=100 that
-/// never goes down, the last one 0 (hidden). Returns the percents shown.
+/// The progress bar words (0x7D) written so far: every word but the last shown (bit 0) with a
+/// percent 0..=100 that never goes down, the last one 0 (hidden). Returns the percents shown.
 fn assert_bar(m: &Mock) -> Vec<u8> {
     let words: Vec<u16> = m
         .borrow()
@@ -481,8 +487,9 @@ fn progress_word_layout_matches_compose() {
     );
 }
 
-/// Self-cal as the firmware drives it: one model step per pass, the bar from `run.map(percent)`; the run ends Done
-/// (idle inputs), Failed (a signal on the inputs, p2p 40) or cancelled by a key after `cancel_after` steps.
+/// Self-cal as the firmware drives it: one model step per pass, the bar from `run.map(percent)`;
+/// the run ends Done (idle inputs), Failed (a signal on the inputs, p2p 40) or cancelled by a key
+/// after `cancel_after` steps.
 fn selfcal_bar(
     p2p: u8,
     cancel_after: Option<u32>,
@@ -589,8 +596,8 @@ fn collect_stream(text: &[u8]) -> Box<dump_collect::shot::Collector> {
     c
 }
 
-/// The stream of a numbered composite (every pixel its own colour: worst case, every run 1) and of the composed
-/// main screen decodes to the read-back pixels; one kick per window (+ the settle).
+/// The stream of a numbered composite (every pixel its own colour: worst case, every run 1) and of
+/// the composed main screen decodes to the read-back pixels; one kick per window (+ the settle).
 #[test]
 fn shot_stream_round_trip() {
     use dump_collect::shot::*;
@@ -645,8 +652,8 @@ fn shot_stream_round_trip() {
     }
 }
 
-/// End / abort lines round trip; a flipped colour nibble changes the sum, a missing row is a Rows error, an abort
-/// line an Abort; foreign reply lines before the stream are skipped.
+/// End / abort lines round trip; a flipped colour nibble changes the sum, a missing row is a Rows
+/// error, an abort line an Abort; foreign reply lines before the stream are skipped.
 #[test]
 fn shot_stream_end_abort_and_sum() {
     use dump_collect::shot::*;

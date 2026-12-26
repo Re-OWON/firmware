@@ -1,12 +1,15 @@
-//! The fresh look of the DMM page (pixel reference `uirender --fresh-check`): page label pill + power symbol on top, function name (M face), range (S face, right-aligned),
-//! the value in the XL face right-aligned to the unit (M face), the HOLD chip, a LINE rule over the tray (`crate::tray`).
-//! States the mock lacks (invented here, listed in the A2 hand-back): REL chip left of HOLD, the session note under the
-//! rule, OL in RED, and the page without a reading: "----" in the value place in GREY2 and a short user
-//! text on the function name's pen (`NO_READING`..). a frame that measures nothing names no function, so
-//! the session offers the latest measuring frame's function while the chip stays on its input
-//! (`dmm::Session::last_function`): its name and unit are drawn at the places of a reading (the unit in GREY2 with the
-//! dashes), and the state text moves right-aligned to `RANGE_END`. The HOLD chip belongs to a shown value; a hold without one is named in the text. The mock's option bar
-//! (rows 160..167) is a flagged option and not drawn.
+//! The fresh look of the DMM page (pixel reference `uirender --fresh-check`): page label pill +
+//! power symbol on top, function name (M face), range (S face, right-aligned), the value in the XL
+//! face right-aligned to the unit (M face), the HOLD chip, a LINE rule over the tray
+//! (`crate::tray`). States the mock lacks (invented here, listed in the A2 hand-back): REL chip
+//! left of HOLD, the session note under the rule, OL in RED, and the page without a reading: "----"
+//! in the value place in GREY2 and a short user text on the function name's pen (`NO_READING`..). a
+//! frame that measures nothing names no function, so the session offers the latest measuring
+//! frame's function while the chip stays on its input (`dmm::Session::last_function`): its name and
+//! unit are drawn at the places of a reading (the unit in GREY2 with the dashes), and the state
+//! text moves right-aligned to `RANGE_END`. The HOLD chip belongs to a shown value; a hold without
+//! one is named in the text. The mock's option bar (rows 160..167) is a flagged option and not
+//! drawn.
 
 use super::{DmmView, func_name, note_text, range_text, unit_text, value_text};
 use crate::carbon::{CH1, GREY2, GROUND, LINE, RED};
@@ -25,25 +28,31 @@ pub const NO_READING: &str = "No reading";
 pub const HOLD_NO_READING: &str = "Hold - no reading";
 pub const METER_STARTING: &str = "Starting ...";
 pub const METER_OFF: &str = "Meter off";
-/// The failed meter start: the session's own fault note, drawn in RED at the state place (as GEN's fault text beside its pill).
+/// The failed meter start: the session's own fault note, drawn in RED at the state place (as GEN's
+/// fault text beside its pill).
 pub const METER_FAILED: &str = "DMM did not start";
 /// The value place without a reading (XL face, the value's right end).
 pub const NO_VALUE: &str = "----";
 
-/// Function name / meter state text: pen x, baseline (M face; the state texts S face on the same pen).
+/// Function name / meter state text: pen x, baseline (M face; the state texts S face on the same
+/// pen).
 pub const FUNC_AT: (i32, i32) = (48, 14);
-/// The smallest left edge the range / state text is drawn at: the state text without a last function starts on the name's pen (`no_reading`);
-/// every right-aligned text (range, state beside a name) starts further right. The host DMM check's range / state rect begins here.
+/// The smallest left edge the range / state text is drawn at: the state text without a last
+/// function starts on the name's pen (`no_reading`); every right-aligned text (range, state beside
+/// a name) starts further right. The host DMM check's range / state rect begins here.
 pub const STATE_LEFT: i32 = FUNC_AT.0;
 const STATE_BASE: i32 = crate::main_chrome::STRIP_BASE;
 /// Range text: right end (pen + width), baseline (S face).
 pub const RANGE_END: (i32, i32) = (284, crate::main_chrome::STRIP_BASE);
-/// The value (XL face) ends at `VALUE_END`, the unit (M face) starts at `UNIT_X`, both on `VALUE_BASE`.
+/// The value (XL face) ends at `VALUE_END`, the unit (M face) starts at `UNIT_X`, both on
+/// `VALUE_BASE`.
 pub const VALUE_END: i32 = 247;
 pub const UNIT_X: i32 = 254;
 pub const VALUE_BASE: i32 = 128;
-/// The reading's rows (y0, y1): the XL digits reach `VALUE_BASE - 46` (the face cap) and the unit / value ink ends by row 134. The host DMM check skips these rows
-/// (the reading follows the live meter between the `DMM?` read-back and the screenshot); a row range from 84 missed the digit tops (29 px).
+/// The reading's rows (y0, y1): the XL digits reach `VALUE_BASE - 46` (the face cap) and the unit /
+/// value ink ends by row 134. The host DMM check skips these rows (the reading follows the live
+/// meter between the `DMM?` read-back and the screenshot); a row range from 84 missed the digit
+/// tops (29 px).
 #[cfg(any(test, feature = "test-support"))] // host checker rects only (rects.rs), not firmware
 pub const READING_ROWS: (i32, i32) = (VALUE_BASE - 46, 134);
 /// The reading's columns (x0, x1): the value box's left edge to the column before the unit.
@@ -56,12 +65,14 @@ pub const CHIP_ROWS: (i32, i32) = (34, 48);
 pub const CHIP_BASE: i32 = 45;
 /// The rule over the tray area: row, x0..=x1.
 pub const RULE: (i32, i32, i32) = (150, 10, 309);
-/// Min / Max / Average line under the rule (invented, own feature): pen x of the three columns, baseline (S face).
+/// Min / Max / Average line under the rule (invented, own feature): pen x of the three columns,
+/// baseline (S face).
 pub const STATS_AT: ([i32; 3], i32) = ([14, 112, 210], 166);
 /// The notes line (invented; REL, range, hold and log notes): pen x, baseline (S face, RED).
 pub const NOTE_AT: (i32, i32) = (20, 182);
-/// The notes line's rows (y0, y1): the S face cap above `NOTE_AT.1` to its deepest descender below. The host DMM check decodes the note text from the screenshot over
-/// these rows (the session note is also read back: `NOTE?` answers the note the DMM page draws).
+/// The notes line's rows (y0, y1): the S face cap above `NOTE_AT.1` to its deepest descender below.
+/// The host DMM check decodes the note text from the screenshot over these rows (the session note
+/// is also read back: `NOTE?` answers the note the DMM page draws).
 #[cfg(any(test, feature = "test-support"))] // host checker rects only (rects.rs), not firmware
 pub const NOTE_ROWS: (i32, i32) = (NOTE_AT.1 - 8, NOTE_AT.1 + 1);
 
@@ -110,7 +121,8 @@ pub fn draw(f: &mut Frame, d: &DmmView) {
             face::text(f, FACE_S, t.as_str(), *x, STATS_AT.1, Code::WHITE);
         }
     }
-    // A failed start already shows its fault text at the state place: the session's note of it is not drawn twice.
+    // A failed start already shows its fault text at the state place: the session's note of it is
+    // not drawn twice.
     let fault_shown = matches!((d.meter, d.note), (Meter::Failed, Some(Note::StartFailed)));
     let note = note_text(d.note);
     if !note.is_empty() && !fault_shown {
@@ -122,8 +134,9 @@ pub fn draw(f: &mut Frame, d: &DmmView) {
     }
 }
 
-/// The page without a value: the user text `s` in `ink` and the dashes in the value place. With the function `last` of the latest
-/// measuring frame its name and unit are drawn as for a reading and the text moves right-aligned to `RANGE_END`.
+/// The page without a value: the user text `s` in `ink` and the dashes in the value place. With the
+/// function `last` of the latest measuring frame its name and unit are drawn as for a reading and
+/// the text moves right-aligned to `RANGE_END`.
 ///
 /// HYPOTHESIS: the S face GREY2 text takes the range text's place; the unit GREY2 like the dashes.
 pub(crate) fn no_reading(f: &mut Frame, s: &str, ink: Code, last: Option<&dmm::Reading>) {

@@ -1,5 +1,6 @@
-//! Host tests of SYSTEM/CALIB.BIN (`calib::keep`): what it does with an absent, valid, damaged or foreign file, with a
-//! full drive and with a damaged master, and a power cut at every flash operation of the first write and of the repair.
+//! Host tests of SYSTEM/CALIB.BIN (`calib::keep`): what it does with an absent, valid, damaged or
+//! foreign file, with a full drive and with a damaged master, and a power cut at every flash
+//! operation of the first write and of the repair.
 use super::calib::{LEN, PATH as CALIB, State, keep, sound};
 use super::*;
 use fat::test_support::MemDisk;
@@ -144,8 +145,9 @@ fn no_room_and_foreign_file() {
     );
 }
 
-/// The serial flash as in fat/src/tests_powercut.rs `Chip`: 4 KB erase, 256-byte page programs that only clear bits.
-/// Operation `cut.0` stops part way (`cut.1`: 0 = not started, 1 = first half, 2 = half of the bits of every byte); then every access fails.
+/// The serial flash as in fat/src/tests_powercut.rs `Chip`: 4 KB erase, 256-byte page programs that
+/// only clear bits. Operation `cut.0` stops part way (`cut.1`: 0 = not started, 1 = first half, 2 =
+/// half of the bits of every byte); then every access fails.
 #[derive(Clone)]
 pub(super) struct Chip {
     pub(super) d: std::vec::Vec<u8>,
@@ -204,8 +206,9 @@ impl Disk for Chip {
     }
 }
 
-/// Cut `boot` on `image` at every flash operation. The file is then absent, damaged or whole, never a valid copy of other
-/// bytes; the next boot ends with a whole one and the other file of the drive is unchanged.
+/// Cut `boot` on `image` at every flash operation. The file is then absent, damaged or whole, never
+/// a valid copy of other bytes; the next boot ends with a whole one and the other file of the drive
+/// is unchanged.
 fn cut_everywhere(image: std::vec::Vec<u8>, least_ops: usize) {
     let a = area();
     let start = Chip { d: image, ops: 0, read: (0, 0), cut: None, dead: false };
@@ -241,8 +244,8 @@ fn power_cut_in_the_repair() {
     cut_everywhere(d.d, 40);
 }
 
-/// What every later boot pays for a valid copy: the file once, the FAT sector and about 1.4 KB of boot sector and
-/// directories.
+/// What every later boot pays for a valid copy: the file once, the FAT sector and about 1.4 KB of
+/// boot sector and directories.
 #[test]
 fn boot_reads_a_valid_copy_once() {
     let mut d = drive();
@@ -271,8 +274,8 @@ fn set_fat_entry(d: &mut [u8], fat: u32, c: u16, value: u16) {
     d[at..at + 2].copy_from_slice(&word.to_le_bytes());
 }
 
-/// Make the FAT chain of SYSTEM/CALIB.BIN too short: it ends after its second cluster and the third is free, in every
-/// FAT copy. The file reads as damaged and no block of it can be written.
+/// Make the FAT chain of SYSTEM/CALIB.BIN too short: it ends after its second cluster and the third
+/// is free, in every FAT copy. The file reads as damaged and no block of it can be written.
 fn break_chain(d: &mut MemDisk) {
     let v = Volume::mount(d).unwrap();
     let e = v.lookup(d, CALIB).unwrap().unwrap();
@@ -286,8 +289,8 @@ fn break_chain(d: &mut MemDisk) {
     }
 }
 
-/// A broken cluster chain (too short): the file is made anew from the calibration area in the same boot call, whole, and
-/// the FAT has no fault afterwards.
+/// A broken cluster chain (too short): the file is made anew from the calibration area in the same
+/// boot call, whole, and the FAT has no fault afterwards.
 #[test]
 fn broken_chain_is_made_anew() {
     let (mut d, a) = (drive(), area());
@@ -309,8 +312,9 @@ fn broken_chain_is_made_anew() {
     super::tests::fsck_clean("calib_chain", &d.d[base..]);
 }
 
-/// The FAT as the second try sees it: every link to the next cluster is an end mark, so a file of more than one
-/// cluster has a broken chain, the made-anew file too. Only the 2-byte entry reads of the chain walk are changed.
+/// The FAT as the second try sees it: every link to the next cluster is an end mark, so a file of
+/// more than one cluster has a broken chain, the made-anew file too. Only the 2-byte entry reads of
+/// the chain walk are changed.
 struct EndMarks(MemDisk);
 
 impl Disk for EndMarks {

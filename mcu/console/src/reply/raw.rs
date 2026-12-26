@@ -9,7 +9,8 @@ use fpgamap::glass::Mismatch;
 /// The first byte of every raw record line (no text reply starts with it).
 pub const MARK: &[u8] = b"%";
 
-/// Appends ` ` + `w` as signed hex (module doc). Out of line: every record field goes through this one copy.
+/// Appends ` ` + `w` as signed hex (module doc). Out of line: every record field goes through this
+/// one copy.
 #[inline(never)]
 fn put_word(out: &mut Line, w: u32) {
     let mut buf = [0u8; 10];
@@ -93,8 +94,8 @@ impl Rec<'_> {
         let _ = self.0.put(b" ");
         let _ = self.0.put(s.as_bytes());
     }
-    /// A text field (spaces allowed): its byte length as a word token, then ` ` + the bytes, a control byte (< 0x20, 0x7f)
-    /// sent as `?` so the record stays one line.
+    /// A text field (spaces allowed): its byte length as a word token, then ` ` + the bytes, a
+    /// control byte (< 0x20, 0x7f) sent as `?` so the record stays one line.
     pub fn text(&mut self, s: &str) {
         put_word(self.0, s.len() as u32);
         let _ = self.0.put(b" ");

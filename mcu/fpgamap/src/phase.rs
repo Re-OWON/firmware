@@ -35,8 +35,9 @@ pub use choice::*;
 
 /// PLL0 steps per capture clock period (eye scan: -64, 0 and +64 fail alike on CH1).
 pub const PERIOD: u8 = 64;
-/// Phase used when no phase is clean (large input during the scan): the clean-eye centre of the eye scan on the device;
-/// it lies in the run after lane a's bad zone (1..31), the window that pairs the channels (header).
+/// Phase used when no phase is clean (large input during the scan): the clean-eye centre of the eye
+/// scan on the device; it lies in the run after lane a's bad zone (1..31), the window that pairs
+/// the channels (header).
 pub const FALLBACK: u8 = 16;
 /// A sample further than this from 0 (signed code) counts as a glitch during the scan. The scan
 /// runs in the least sensitive range with the input near GND (noise flips the mid-scale code);
@@ -53,11 +54,12 @@ pub const SCAN_RANGE: u8 = 10;
 /// Timebase of the scan (500 us/div, as in the eye scan).
 pub const SCAN_TB: Tb = Tb::Us500;
 
-/// The scan setup: the default setup (`Setup::default`) with both channels on, DC, SCAN_RANGE, centred, not inverted, SCAN_TB, auto
-/// sweep, Sample acquisition (the scan reads Sample records like Self-cal; no segments, no low-pass, edge trigger without
-/// holdoff, no XY, whatever the user has set: segments would judge all 64 phases on one record, a low-pass would shrink the
-/// glitch codes below LIMIT, a long holdoff would outlast the record wait). Only the bandwidth limit is the user's: the scan
-/// calibrates on that front end path (`ScanHost::cal(bw_limit)`).
+/// The scan setup: the default setup (`Setup::default`) with both channels on, DC, SCAN_RANGE,
+/// centred, not inverted, SCAN_TB, auto sweep, Sample acquisition (the scan reads Sample records
+/// like Self-cal; no segments, no low-pass, edge trigger without holdoff, no XY, whatever the user
+/// has set: segments would judge all 64 phases on one record, a low-pass would shrink the glitch
+/// codes below LIMIT, a long holdoff would outlast the record wait). Only the bandwidth limit is
+/// the user's: the scan calibrates on that front end path (`ScanHost::cal(bw_limit)`).
 #[expect(
     clippy::field_reassign_with_default,
     reason = "the test starts from the default and sets only the fields it is about; a struct-update literal would repeat the unrelated fields at each step"
@@ -90,9 +92,10 @@ pub fn apply<B: Bus>(bus: &mut B, phase: u8) {
     bus.strobe_word(regs::CMD_CAP_PHASE, 1);
 }
 
-/// The read-out window of the scan records: the display window of the scan setup. It is a ZIP window, so each sample
-/// read is the maximum or the minimum of a group of captured samples; the sign counts below were measured on such
-/// samples (a lane at the flip shows 512 of 1024: every minimum negative, every maximum not).
+/// The read-out window of the scan records: the display window of the scan setup. It is a ZIP
+/// window, so each sample read is the maximum or the minimum of a group of captured samples; the
+/// sign counts below were measured on such samples (a lane at the flip shows 512 of 1024: every
+/// minimum negative, every maximum not).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ScanWindow {
     window: scope_core::window::Window,
@@ -113,15 +116,16 @@ pub fn glitches(words: impl IntoIterator<Item = u16>) -> u32 {
     words.into_iter().map(|w| u32::from(far(w as u8)) + u32::from(far((w >> 8) as u8))).sum()
 }
 
-/// Samples of each sign (< 0, >= 0) each lane must show, summed over a phase's judged records, before a clean phase
-/// counts: the scan only sees a bad phase where the GND code flips mid-scale (-1/0 = raw 0x7F/0x80, all bits). Settled
-/// records on the device (`WORDS` = 512 samples per lane): 258/254, 256/256, 401/111 negative/other. A lane that has not
-/// flipped yet (CH2 after a SLOT) hides its bad zone and the centre lands next to it. The sum, not a per-record count:
-/// CH2 sits at 7..80 negative of 512 per record at every phase (lane a ~256), so a per-record 32 voided 6 of 10
-/// attempts on single dips while the lane kept flipping.
+/// Samples of each sign (< 0, >= 0) each lane must show, summed over a phase's judged records,
+/// before a clean phase counts: the scan only sees a bad phase where the GND code flips mid-scale
+/// (-1/0 = raw 0x7F/0x80, all bits). Settled records on the device (`WORDS` = 512 samples per
+/// lane): 258/254, 256/256, 401/111 negative/other. A lane that has not flipped yet (CH2 after a
+/// SLOT) hides its bad zone and the centre lands next to it. The sum, not a per-record count: CH2
+/// sits at 7..80 negative of 512 per record at every phase (lane a ~256), so a per-record 32 voided
+/// 6 of 10 attempts on single dips while the lane kept flipping.
 pub const MIN_SIGN: u32 = 32;
-/// Samples of each sign per lane that make a record count as flipping in the settle wait: a lane whose offset has not
-/// reached GND shows one sign only (0); the low-duty CH2 (>= 7 of 512) passes.
+/// Samples of each sign per lane that make a record count as flipping in the settle wait: a lane
+/// whose offset has not reached GND shows one sign only (0); the low-duty CH2 (>= 7 of 512) passes.
 pub const SETTLE_SIGN: u32 = 2;
 /// Records at FALLBACK before the scan, at most, until `SETTLED_RUN` in a row flip (~8.4 ms each:
 /// ~8.4 s, inside the caller's budget). The lanes flip only once the channel offset DACs (PWM regs
@@ -135,23 +139,26 @@ pub const SETTLE_RECORDS: u32 = 1000;
 /// HYPOTHESIS: 20 covers an offset still moving to GND; a sign missing after the wait shows it
 ///     wrong.
 pub const SETTLED_RUN: u32 = 20;
-/// Records a phase may take (after its discarded one) to collect `MIN_SIGN` of each sign on both lanes before the
-/// scan is void (measured: CH2 ~30 of 512 negative per record, so 1..2 records as a rule).
+/// Records a phase may take (after its discarded one) to collect `MIN_SIGN` of each sign on both
+/// lanes before the scan is void (measured: CH2 ~30 of 512 negative per record, so 1..2 records as
+/// a rule).
 pub const RETRIES: u32 = 8;
-/// Offset centring before the scan (centring): a lane counts as centred on the code flip once its rarer sign has this many
-/// of the 512 samples (20 %). Measured: CH2 at the scan range sat at 1..80 negative (0.2..16 %), drifting
-/// with time, so the summed judgment alone needed up to ~30 records per phase.
+/// Offset centring before the scan (centring): a lane counts as centred on the code flip once its
+/// rarer sign has this many of the 512 samples (20 %). Measured: CH2 at the scan range sat at 1..80
+/// negative (0.2..16 %), drifting with time, so the summed judgment alone needed up to ~30 records
+/// per phase.
 pub const CENTRED: u32 = 103;
 /// Trim steps of the centring, at most (half a code first, halved on every direction change).
 pub const CENTRE_STEPS: u32 = 8;
-/// Records after a trim step before its judged record (~100 ms; self-cal settles a full offset step within
-/// autoset::settle_ms, ~3 records + 100 ms).
+/// Records after a trim step before its judged record (~100 ms; self-cal settles a full offset step
+/// within autoset::settle_ms, ~3 records + 100 ms).
 pub const CENTRE_SETTLE: u32 = 12;
 /// First trim step, milli-codes.
 pub const CENTRE_STEP_MILLI: i32 = 500;
 
-/// The scan setup's offset DAC rows and their scale, for `centre`: `dac` = OFFSET_CH1/2 as written by the scan setup,
-/// `span` = dac_hi - dac_lo of each channel at SCAN_RANGE (1 code of trace = span / (2 POS_SPAN) DAC codes, selfcal).
+/// The scan setup's offset DAC rows and their scale, for `centre`: `dac` = OFFSET_CH1/2 as written
+/// by the scan setup, `span` = dac_hi - dac_lo of each channel at SCAN_RANGE (1 code of trace =
+/// span / (2 POS_SPAN) DAC codes, selfcal).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Offsets {
     pub dac: [u16; 2],
@@ -177,9 +184,10 @@ pub fn scan_offsets(cal: &scope_core::fe::Cal, scan: &scope_core::setup::Setup) 
     Offsets { dac: scope_core::fe::front_end(cal, &scan.ch).offset, span: [span(0), span(1)] }
 }
 
-/// Scan attempts (settle + all phases) before `Scan::Unsettled`; only a voided scan is retried (a settle timeout means the
-/// lanes do not flip at this input: a 2nd wait would time out too). The caller's total poll budget (calibrate)
-/// bounds the time (the free watchdog is ~19 s, handover.rs).
+/// Scan attempts (settle + all phases) before `Scan::Unsettled`; only a voided scan is retried (a
+/// settle timeout means the lanes do not flip at this input: a 2nd wait would time out too). The
+/// caller's total poll budget (calibrate) bounds the time (the free watchdog is ~19 s,
+/// handover.rs).
 pub const ATTEMPTS: u32 = 2;
 
 /// One read-out record of both lanes.
@@ -191,8 +199,9 @@ pub struct Record {
     pub negative: [u16; 2],
 }
 
-/// One read-out record (`window` written, take, READY, `WORDS` pops, release), or None when READY did not come within
-/// `polls` calls of `wait`. `claim`: the read-out claim (readout `Holder::Scan`) held around the phase choice (`window::take`).
+/// One read-out record (`window` written, take, READY, `WORDS` pops, release), or None when READY
+/// did not come within `polls` calls of `wait`. `claim`: the read-out claim (readout
+/// `Holder::Scan`) held around the phase choice (`window::take`).
 pub fn measure<B: Bus>(
     bus: &mut B,
     claim: &mut Claim,
@@ -243,10 +252,11 @@ impl Record {
 pub enum Check {
     /// Both lanes flipped at GND and no record glitched at the stored phase.
     Clean,
-    /// A record glitched at the stored phase (off the eye, or a large input crossing GND: the caller rescans).
+    /// A record glitched at the stored phase (off the eye, or a large input crossing GND: the
+    /// caller rescans).
     Glitch,
-    /// No verdict: the lanes did not settle onto the GND flip (input not at GND, a fresh configuration) or did not flip
-    /// enough at the phase, or READY did not come.
+    /// No verdict: the lanes did not settle onto the GND flip (input not at GND, a fresh
+    /// configuration) or did not flip enough at the phase, or READY did not come.
     Unproven,
 }
 
@@ -269,25 +279,31 @@ pub enum Scan {
 pub struct Trace {
     /// Attempts run (1..=ATTEMPTS).
     pub attempts: u8,
-    /// Records the last attempt's settle wait took (SETTLE_RECORDS = it timed out; fewer = settled or no READY).
+    /// Records the last attempt's settle wait took (SETTLE_RECORDS = it timed out; fewer = settled
+    /// or no READY).
     pub settle_records: u32,
     /// The last attempt's settle wait ended without READY (a record never came).
     pub no_ready: bool,
-    /// Phase that voided the last attempt (records stayed clean without `MIN_SIGN` of each sign over `RETRIES` records, or no READY); None = none.
+    /// Phase that voided the last attempt (records stayed clean without `MIN_SIGN` of each sign
+    /// over `RETRIES` records, or no READY); None = none.
     pub void_phase: Option<u8>,
-    /// The poll budget ran out: calibrate's total `budget`, or check_logged's `CheckBudget::verdict` (settle + judge).
+    /// The poll budget ran out: calibrate's total `budget`, or check_logged's
+    /// `CheckBudget::verdict` (settle + judge).
     pub budget_out: bool,
-    /// check_logged only: the centring's own budget (`CheckBudget::centre`) ran out; the check went on from the trim reached.
+    /// check_logged only: the centring's own budget (`CheckBudget::centre`) ran out; the check went
+    /// on from the trim reached.
     pub centre_budget_out: bool,
-    /// Offset trim per lane the centring ended at (milli-codes of trace; 0 = none or already centred).
+    /// Offset trim per lane the centring ended at (milli-codes of trace; 0 = none or already
+    /// centred).
     pub trim_milli: [i32; 2],
     /// Trim steps the centring took (0 = centred at once or no centring).
     pub centre_steps: u8,
 }
 
-/// Poll bounds of one calibrate: `per_record` = polls one record may take (the caller sizes it past the FPGA forced-record
-/// timeout, autoset::AUTO_TIMEOUT_MS), `left` = polls the whole calibrate may still spend (watchdog bound). A record
-/// with no polls left counts as no READY. `log` gets every record with the phase it was taken at (unit diagnosis).
+/// Poll bounds of one calibrate: `per_record` = polls one record may take (the caller sizes it past
+/// the FPGA forced-record timeout, autoset::AUTO_TIMEOUT_MS), `left` = polls the whole calibrate
+/// may still spend (watchdog bound). A record with no polls left counts as no READY. `log` gets
+/// every record with the phase it was taken at (unit diagnosis).
 struct Polls<'a, 'c> {
     claim: &'a mut Claim<'c>,
     window: ScanWindow,
@@ -324,8 +340,9 @@ fn take<B: Bus>(
     r
 }
 
-/// Wait at the current phase until `SETTLED_RUN` records in a row flip on both lanes (`SETTLE_SIGN`); false after `SETTLE_RECORDS` or without READY.
-/// `trace.settle_records` / `no_ready` say which.
+/// Wait at the current phase until `SETTLED_RUN` records in a row flip on both lanes
+/// (`SETTLE_SIGN`); false after `SETTLE_RECORDS` or without READY. `trace.settle_records` /
+/// `no_ready` say which.
 fn settle<B: Bus>(
     bus: &mut B,
     polls: &mut Polls,
@@ -355,9 +372,10 @@ fn settle<B: Bus>(
     false
 }
 
-/// Move each lane's GND onto the code flip (centring): judge a record after CENTRE_SETTLE records; a lane whose rarer sign is
-/// under CENTRED steps its offset toward the rare sign (half a code, halved on each direction change), at most
-/// CENTRE_STEPS times. Ends at FALLBACK with the trim written; the scan judges on whatever centring was reached.
+/// Move each lane's GND onto the code flip (centring): judge a record after CENTRE_SETTLE records;
+/// a lane whose rarer sign is under CENTRED steps its offset toward the rare sign (half a code,
+/// halved on each direction change), at most CENTRE_STEPS times. Ends at FALLBACK with the trim
+/// written; the scan judges on whatever centring was reached.
 fn centre<B: Bus>(
     bus: &mut B,
     polls: &mut Polls,
@@ -401,9 +419,9 @@ fn centre<B: Bus>(
     }
 }
 
-/// Judge phase `p` (moved there, one record discarded): Some(false) = a record glitched, Some(true) = clean once both lanes
-/// flipped `MIN_SIGN` times each way over at most `RETRIES` records, None = no verdict (the lanes did not flip enough or
-/// READY did not come: the bad zone may be invisible).
+/// Judge phase `p` (moved there, one record discarded): Some(false) = a record glitched, Some(true)
+/// = clean once both lanes flipped `MIN_SIGN` times each way over at most `RETRIES` records, None =
+/// no verdict (the lanes did not flip enough or READY did not come: the bad zone may be invisible).
 fn judge<B: Bus>(
     bus: &mut B,
     polls: &mut Polls,
@@ -414,8 +432,9 @@ fn judge<B: Bus>(
     judge_lanes(bus, polls, wait, trace, p).map(|bad| !(bad[0] || bad[1]))
 }
 
-/// `judge` with the lanes that glitched: Some([false; 2]) = clean, Some([a, b]) = the first glitched record had glitches on
-/// lane a (CH1) and / or lane b (CH2): no further record is taken for it, so the scan costs what it did.
+/// `judge` with the lanes that glitched: Some([false; 2]) = clean, Some([a, b]) = the first
+/// glitched record had glitches on lane a (CH1) and / or lane b (CH2): no further record is taken
+/// for it, so the scan costs what it did.
 fn judge_lanes<B: Bus>(
     bus: &mut B,
     polls: &mut Polls,
@@ -430,7 +449,8 @@ fn judge_lanes<B: Bus>(
     let mut signs = [[0u32; 2]; 2];
     for _ in 0..RETRIES {
         let r = take(bus, polls, wait, trace)?;
-        // glitches prove the bad zone is visible; clean counts only once both lanes flipped MIN_SIGN times each way
+        // glitches prove the bad zone is visible; clean counts only once both lanes flipped
+        // MIN_SIGN times each way
         if r.glitches() > 0 {
             return Some(r.lane_glitches.map(|n| n > 0));
         }
@@ -445,8 +465,9 @@ fn judge_lanes<B: Bus>(
     None
 }
 
-/// One attempt: settle at FALLBACK, then one discarded and one judged record per phase (`search`); a phase whose records
-/// stay clean without `MIN_SIGN` of each sign on both lanes over `RETRIES` records, or no READY, voids the attempt (the remaining phases are not measured).
+/// One attempt: settle at FALLBACK, then one discarded and one judged record per phase (`search`);
+/// a phase whose records stay clean without `MIN_SIGN` of each sign on both lanes over `RETRIES`
+/// records, or no READY, voids the attempt (the remaining phases are not measured).
 fn attempt<B: Bus>(
     bus: &mut B,
     polls: &mut Polls,
@@ -473,10 +494,11 @@ fn attempt<B: Bus>(
     if void_phase.is_some() { Scan::Unsettled } else { found }
 }
 
-/// What a scan or a check carries besides the bus, the claim and the budget: `window` = the read-out window of every
-/// record, `polls` = the poll limit of one record
-/// (READY wait), `trace` = the run's trace, `log` = gets every record with its phase (FALLBACK while settling), `ofs` =
-/// centre both lanes on the code flip first (`centre`; the trim stays until the caller writes its setup).
+/// What a scan or a check carries besides the bus, the claim and the budget: `window` = the
+/// read-out window of every record, `polls` = the poll limit of one record (READY wait), `trace` =
+/// the run's trace, `log` = gets every record with its phase (FALLBACK while settling), `ofs` =
+/// centre both lanes on the code flip first (`centre`; the trim stays until the caller writes its
+/// setup).
 pub struct ScanCtx<'a> {
     pub window: ScanWindow,
     pub polls: u32,
@@ -485,11 +507,12 @@ pub struct ScanCtx<'a> {
     pub ofs: Option<&'a Offsets>,
 }
 
-/// Capture phase scan with the scan setup already running (`scan_setup`): up to `ATTEMPTS` attempts while a scan is
-/// voided (Unsettled with a void phase), within the total poll budget `budget` (all records of all attempts; out of
-/// budget = Unsettled). Hands every record to `cx.log` and, with `cx.ofs`, centres first; fills `cx.trace` (attempts
-/// run, the last attempt's settle records / no READY / void phase, budget out). The phase applied at return is
-/// undefined: the caller applies the result (or FALLBACK).
+/// Capture phase scan with the scan setup already running (`scan_setup`): up to `ATTEMPTS` attempts
+/// while a scan is voided (Unsettled with a void phase), within the total poll budget `budget` (all
+/// records of all attempts; out of budget = Unsettled). Hands every record to `cx.log` and, with
+/// `cx.ofs`, centres first; fills `cx.trace` (attempts run, the last attempt's settle records / no
+/// READY / void phase, budget out). The phase applied at return is undefined: the caller applies
+/// the result (or FALLBACK).
 pub fn calibrate<B: Bus>(
     bus: &mut B,
     claim: &mut Claim,
@@ -516,17 +539,20 @@ pub fn calibrate<B: Bus>(
     last
 }
 
-/// Phase steps judged on each side of a stored phase by `check_logged` (one clean phase next to a bad zone
-/// that moved between FPGA builds is no proof; 8 steps = 1 ns of the ~31-step clean window).
+/// Phase steps judged on each side of a stored phase by `check_logged` (one clean phase next to a
+/// bad zone that moved between FPGA builds is no proof; 8 steps = 1 ns of the ~31-step clean
+/// window).
 pub const CHECK_MARGIN: u8 = 8;
 
-/// Records the centring may take, at most: CENTRE_SETTLE records before each of its CENTRE_STEPS judged records
-/// (the trim of the last round is written and not judged). The caller sizes `CheckBudget::centre` from it.
+/// Records the centring may take, at most: CENTRE_SETTLE records before each of its CENTRE_STEPS
+/// judged records (the trim of the last round is written and not judged). The caller sizes
+/// `CheckBudget::centre` from it.
 pub const CENTRE_RECORDS_MAX: u32 = CENTRE_STEPS * CENTRE_SETTLE;
 
-/// Poll budgets of `check_logged`, one per stage, so the centring (cold power-on: 3-4 trim steps of CENTRE_SETTLE
-/// records each, unit) cannot use up the polls the verdict needs. `centre` bounds `centre`; `verdict` bounds the
-/// settle wait and the judged phases. Worst case = centre + verdict polls (watchdog bound).
+/// Poll budgets of `check_logged`, one per stage, so the centring (cold power-on: 3-4 trim steps of
+/// CENTRE_SETTLE records each, unit) cannot use up the polls the verdict needs. `centre` bounds
+/// `centre`; `verdict` bounds the settle wait and the judged phases. Worst case = centre + verdict
+/// polls (watchdog bound).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CheckBudget {
     pub centre: u32,
@@ -534,11 +560,12 @@ pub struct CheckBudget {
 }
 
 /// Check a stored phase instead of scanning (the scan setup is
-/// written): centre the lanes on GND (as `calibrate`, within `budget.centre`), settle at FALLBACK, then judge
-/// `phase`, `phase - CHECK_MARGIN` and `phase + CHECK_MARGIN` as scan phases (`judge`; settle + judge within
-/// `budget.verdict`): a glitch at any = Glitch, all clean = Clean, the first without a verdict ends the check as
-/// Unproven (trace.void_phase = that phase). trace.attempts = 1. The phase applied at return is the last judged one
-/// (FALLBACK when unsettled): the caller applies the phase it keeps.
+/// written): centre the lanes on GND (as `calibrate`, within `budget.centre`), settle at FALLBACK,
+/// then judge `phase`, `phase - CHECK_MARGIN` and `phase + CHECK_MARGIN` as scan phases (`judge`;
+/// settle + judge within `budget.verdict`): a glitch at any = Glitch, all clean = Clean, the first
+/// without a verdict ends the check as Unproven (trace.void_phase = that phase). trace.attempts
+/// = 1. The phase applied at return is the last judged one (FALLBACK when unsettled): the caller
+/// applies the phase it keeps.
 pub fn check_logged<B: Bus>(
     bus: &mut B,
     claim: &mut Claim,
@@ -576,13 +603,16 @@ pub fn check_logged<B: Bus>(
     Check::Clean
 }
 
-/// The capture phase from a scan: `bad(p)` = the lanes that glitched at phase `p` ([a, b], [false; 2] = clean), called once per
-/// phase, in order 0..PERIOD-1. Which clean run is taken decides how the two channels pair (header: one ADC sample = 8 ns
-/// apart in the wrong window), so the run is named by the lanes' bad zones (they sit anywhere and wrap at 63 / 0):
-/// 1. a phase bad on lane a alone exists: the run that starts after the bad stretch holding it (longest of those);
-/// 2. else a phase bad on lane b alone exists: the run that ends before the bad stretch holding it (longest of those);
-/// 3. else (no bad phase, or every bad phase bad on both lanes): the longest circular run (ties: the first run after the
-///    first failing phase).
+/// The capture phase from a scan: `bad(p)` = the lanes that glitched at phase `p` ([a, b], [false;
+/// 2] = clean), called once per phase, in order 0..PERIOD-1. Which clean run is taken decides how
+/// the two channels pair (header: one ADC sample = 8 ns apart in the wrong window), so the run is
+/// named by the lanes' bad zones (they sit anywhere and wrap at 63 / 0):
+/// 1. a phase bad on lane a alone exists: the run that starts after the bad stretch holding it
+///    (longest of those);
+/// 2. else a phase bad on lane b alone exists: the run that ends before the bad stretch holding it
+///    (longest of those);
+/// 3. else (no bad phase, or every bad phase bad on both lanes): the longest circular run (ties:
+///    the first run after the first failing phase).
 ///
 /// `Scan::Centre` of that run, `NoClean` or `AllClean`.
 pub fn search(mut bad: impl FnMut(u8) -> [bool; 2]) -> Scan {
@@ -607,8 +637,9 @@ pub fn search(mut bad: impl FnMut(u8) -> [bool; 2]) -> Scan {
     let b_only = |p: usize| bit(lane_b & !lane_a, p);
     let a_named = lane_a & !lane_b != 0;
     let b_named = lane_b & !lane_a != 0;
-    // Walk from a failing phase so every run is contiguous. Per run: its length and whether the bad stretch before it
-    // holds a phase bad on lane a alone / the bad stretch after it a phase bad on lane b alone.
+    // Walk from a failing phase so every run is contiguous. Per run: its length and whether the bad
+    // stretch before it holds a phase bad on lane a alone / the bad stretch after it a phase bad on
+    // lane b alone.
     let fail = (0..n).find(|&p| !ok(p)).unwrap();
     let pick = |named: &dyn Fn(usize, usize) -> bool| {
         let (mut best_start, mut best_len) = (0, 0);

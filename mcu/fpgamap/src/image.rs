@@ -3,13 +3,14 @@
 //! trigger (`reload`). Bundle: one FPGA image + one app, always together. SPI1 layout: slot A = the
 //! one image at offset 0, configured by power-on (the FPGA multiboot notes: power-on always loads
 //! offset 0); the app performs no image switch at boot. Slot B (SLOT_B..SLOT_B_END) holds the
-//! failsafe image, reached on request only (the app never falls back to it by itself): console `RELOAD B`. No jump record of
-//! ours: the app never programs the block 0x0D0000; a unit that got one from other firmware still
-//! carries it. Reload (the FPGA multiboot notes; own source fpga/hds307s/multiboot
-//! MultibootTrigger + EG_LOGIC_MBOOT): 0xBE = key, 1 ms, 0xBE = 0 (rebootn is a low pulse: the
-//! release gives the edge); reg 0x49 leaves 1 within LEAVE_MS and is 1 again for STABLE reads; the
-//! whole wait ends within RETURN_MS. The key picks the slot (regmap_v3.RELOAD_SLOTS: RELOAD_KEY =
-//! offset 0, RELOAD_KEY_B = SLOT_B); an image without the slot B key ignores it (NoTrigger).
+//! failsafe image, reached on request only (the app never falls back to it by itself): console
+//! `RELOAD B`. No jump record of ours: the app never programs the block 0x0D0000; a unit that got
+//! one from other firmware still carries it. Reload (the FPGA multiboot notes; own source
+//! fpga/hds307s/multiboot MultibootTrigger + EG_LOGIC_MBOOT): 0xBE = key, 1 ms, 0xBE = 0 (rebootn
+//! is a low pulse: the release gives the edge); reg 0x49 leaves 1 within LEAVE_MS and is 1 again
+//! for STABLE reads; the whole wait ends within RETURN_MS. The key picks the slot
+//! (regmap_v3.RELOAD_SLOTS: RELOAD_KEY = offset 0, RELOAD_KEY_B = SLOT_B); an image without the
+//! slot B key ignores it (NoTrigger).
 
 use crate::Bus;
 
@@ -55,7 +56,8 @@ impl Target {
 pub enum Reloaded {
     /// 0x49 never left 1 within LEAVE_MS: the loaded image ignored the key, nothing reloaded.
     NoTrigger,
-    /// 0x49 left 1 but was not 1 for STABLE consecutive reads within RETURN_MS: no image answers (power cycle).
+    /// 0x49 left 1 but was not 1 for STABLE consecutive reads within RETURN_MS: no image answers
+    /// (power cycle).
     Dead,
     /// An image answers again (read it with `Loaded::read`).
     Loaded,
@@ -65,8 +67,9 @@ pub enum Reloaded {
 /// Bounded: at most RETURN_MS calls of `wait_ms` in all, so it never hangs. The caller floats
 /// PB12-15 first (the FPGA multiboot notes).
 pub fn reload<B: Bus>(bus: &mut B, target: Target, wait_ms: &mut dyn FnMut()) -> Reloaded {
-    // The first key selects the slot (the trigger fires only for the key of the slot already selected), the second
-    // fires; an image with the old one-write trigger fires on the first and ignores the second.
+    // The first key selects the slot (the trigger fires only for the key of the slot already
+    // selected), the second fires; an image with the old one-write trigger fires on the first and
+    // ignores the second.
     bus.write_reload(target.key());
     bus.write_reload(target.key());
     wait_ms();
@@ -107,8 +110,8 @@ pub fn read_ready<B: Bus>(bus: &mut B) -> bool {
 }
 
 /// The one image state of the app. Only `Match` runs scope functions; `Mismatch` and
-/// `Missing` show "FPGA image mismatch" / "FPGA image missing", refuse scope functions and keep console, mass storage,
-/// the SPI1 commands and ARM alive, so that a new image can be written.
+/// `Missing` show "FPGA image mismatch" / "FPGA image missing", refuse scope functions and keep
+/// console, mass storage, the SPI1 commands and ARM alive, so that a new image can be written.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ImageState {
     Match,
@@ -142,11 +145,11 @@ pub struct ImageId {
     pub map_rev: u16,
 }
 
-/// What the loaded image reports, the one reader and judge of the image identity: 0x49 ready, 0xBE id,
-/// map_rev 0x04 and build 0x06 (both read only on the v3 image ID), the image kind 0x05 (read
-/// only on this app's id and map_rev).
-/// Read by `Loaded::read` at boot / RELOAD (fw pass/image.rs load_image, kept for the panel), on
-/// About and FPGA?, and as the BUNDLE gate of every scope write (`is_match`).
+/// What the loaded image reports, the one reader and judge of the image identity: 0x49 ready, 0xBE
+/// id, map_rev 0x04 and build 0x06 (both read only on the v3 image ID), the image kind 0x05 (read
+/// only on this app's id and map_rev). Read by `Loaded::read` at boot / RELOAD (fw pass/image.rs
+/// load_image, kept for the panel), on About and FPGA?, and as the BUNDLE gate of every scope write
+/// (`is_match`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Loaded {
     ready_word: u16,
@@ -241,9 +244,9 @@ impl Loaded {
     }
 }
 
-/// The rows written whatever image answers: the overlay, its palette and the backlight (the image message is drawn with
-/// them) and the reload trigger (0xBE, the way to another image). Every other row has its meaning only on the image of
-/// this register map.
+/// The rows written whatever image answers: the overlay, its palette and the backlight (the image
+/// message is drawn with them) and the reload trigger (0xBE, the way to another image). Every other
+/// row has its meaning only on the image of this register map.
 pub const fn written_on_any_image(reg: u8) -> bool {
     use crate::regs::addr;
     matches!(
@@ -253,10 +256,10 @@ pub const fn written_on_any_image(reg: u8) -> bool {
     )
 }
 
-/// The register bus with the write gate of the loaded image, the one place that decides which writes reach the FPGA:
-/// until `load` has read this fw's image (`Loaded::is_match`) only the rows of `written_on_any_image` are written, every
-/// other write is dropped. A job that was running before a reload to another image therefore writes nothing there. Reads
-/// always pass.
+/// The register bus with the write gate of the loaded image, the one place that decides which
+/// writes reach the FPGA: until `load` has read this fw's image (`Loaded::is_match`) only the rows
+/// of `written_on_any_image` are written, every other write is dropped. A job that was running
+/// before a reload to another image therefore writes nothing there. Reads always pass.
 pub struct Gated<B> {
     bus: B,
     /// The image of this register map was loaded at the last `load`.
@@ -291,7 +294,8 @@ impl<B: Bus> Gated<B> {
 }
 
 impl<B: Bus> Bus for Gated<B> {
-    // inline: a constant row decides at compile time, so the overlay words are written without a check
+    // inline: a constant row decides at compile time, so the overlay words are written without a
+    // check
     #[inline(always)]
     fn write_raw(&mut self, reg: u8, value: u16) {
         if written_on_any_image(reg) {
@@ -301,7 +305,8 @@ impl<B: Bus> Bus for Gated<B> {
         }
     }
 
-    // the gate once per block: 900 span words per trace frame (a gated `push` costs ~5 times the bus write)
+    // the gate once per block: 900 span words per trace frame (a gated `push` costs ~5 times the
+    // bus write)
     #[inline(always)]
     fn push_all(&mut self, row: crate::regs::Stream, words: impl Iterator<Item = u16>) {
         if written_on_any_image(row.addr()) || self.matching {
@@ -316,7 +321,8 @@ impl<B: Bus> Bus for Gated<B> {
 }
 
 /// The row `reg` exists on an image of kind `kind`: a unit test row only in the images it names
-/// (regs::test_rows::ROWS), every other row in every image. An absent row reads 0 and ignores writes.
+/// (regs::test_rows::ROWS), every other row in every image. An absent row reads 0 and ignores
+/// writes.
 pub fn has_row(kind: u16, reg: u8) -> bool {
     crate::regs::test_rows::ROWS
         .iter()
@@ -344,8 +350,8 @@ const fn page_in(addr: u32, len: u32, lo: u32, hi: u32) -> bool {
         && addr % PAGE + len <= PAGE
 }
 
-/// A program of `len` bytes at `addr` stays inside one page of slot A [0, SLOT_A_END) or slot B [SLOT_B, SLOT_B_END);
-/// the gap (jump record 0x0D0000 included) is never programmed.
+/// A program of `len` bytes at `addr` stays inside one page of slot A [0, SLOT_A_END) or slot B
+/// [SLOT_B, SLOT_B_END); the gap (jump record 0x0D0000 included) is never programmed.
 pub const fn program_ok(addr: u32, len: u32) -> bool {
     page_in(addr, len, 0, SLOT_A_END) || page_in(addr, len, SLOT_B, SLOT_B_END)
 }
@@ -395,7 +401,8 @@ mod tests {
     use fpga_model::{Answers, Behaviour, Otherwise, RegFile, Written};
     use std::vec::Vec;
 
-    /// BUNDLE every 64 KiB block of the chip erases (slot A at 0 included), nothing past the chip end or unaligned.
+    /// BUNDLE every 64 KiB block of the chip erases (slot A at 0 included), nothing past the chip
+    /// end or unaligned.
     #[test]
     fn erase_any_block_of_spi1_but_the_jump_record() {
         for a in (0..SPI1_SIZE).step_by(BLOCK as usize) {
@@ -415,8 +422,9 @@ mod tests {
         assert!(!erase_ok(u32::MAX - BLOCK + 1));
     }
 
-    /// Bundle: pages program in slot A [0, 0x0C0000) and slot B [0x100000, 0x200000), one page at most,
-    /// never across a page end; nothing in the gap (jump record 0x0D0000) or past the chip end.
+    /// Bundle: pages program in slot A [0, 0x0C0000) and slot B [0x100000, 0x200000), one page at
+    /// most, never across a page end; nothing in the gap (jump record 0x0D0000) or past the chip
+    /// end.
     #[test]
     fn program_slot_a_and_slot_b_pages_only() {
         for a in (0..SPI1_SIZE).step_by(PAGE as usize) {
@@ -491,8 +499,8 @@ mod tests {
         (r, ms, w)
     }
 
-    /// `run` with the trigger of the image selecting slot B (`slot_b`) or A before the sequence; also returns the
-    /// slots of the reloads the trigger started.
+    /// `run` with the trigger of the image selecting slot B (`slot_b`) or A before the sequence;
+    /// also returns the slots of the reloads the trigger started.
     fn run_from(
         target: Target,
         slot_b: bool,
@@ -512,8 +520,9 @@ mod tests {
         (r, clock.get(), s.writes(), fired)
     }
 
-    /// The trigger of the image starts exactly one reload, of the asked slot, whichever slot it had selected before
-    /// (slot A selected: power-up or after a reload of A; slot B selected: after a reload of B).
+    /// The trigger of the image starts exactly one reload, of the asked slot, whichever slot it had
+    /// selected before (slot A selected: power-up or after a reload of A; slot B selected: after a
+    /// reload of B).
     #[test]
     fn reload_fires_the_asked_slot_from_either_selected_slot() {
         for (target, want_b) in [(Target::A, false), (Target::B, true)] {
@@ -533,8 +542,9 @@ mod tests {
         }
     }
 
-    /// BUNDLE the reload writes the key twice then 0 to 0xBE; Loaded after STABLE ready reads; an image that ignores the key
-    /// = NoTrigger after LEAVE_MS; an image that never returns = Dead; every outcome within RETURN_MS (never hangs).
+    /// BUNDLE the reload writes the key twice then 0 to 0xBE; Loaded after STABLE ready reads; an
+    /// image that ignores the key = NoTrigger after LEAVE_MS; an image that never returns = Dead;
+    /// every outcome within RETURN_MS (never hangs).
     #[test]
     fn reload_outcomes_bounded_by_return_ms() {
         let (r, ms, w) = run(Target::A, |t| if (5..300).contains(&t) { 0 } else { 1 });
@@ -581,8 +591,9 @@ mod tests {
         assert_eq!((Target::A.key(), Target::B.key()), (RELOAD_KEY, RELOAD_KEY_B));
     }
 
-    /// BUNDLE (proof of the image-mismatch screen path): `Loaded::state` is Match only on 0x49 = 1 + this
-    /// app's (id, map_rev); a ready foreign image = Mismatch; 0x49 != 1 = Missing whatever 0xBE reads.
+    /// BUNDLE (proof of the image-mismatch screen path): `Loaded::state` is Match only on 0x49 =
+    /// 1 + this app's (id, map_rev); a ready foreign image = Mismatch; 0x49 != 1 = Missing whatever
+    /// 0xBE reads.
     #[test]
     fn loaded_state_match_mismatch_missing() {
         use crate::regs::{IMAGE_ID_V3, MAP_REV_V3};
@@ -621,9 +632,9 @@ mod tests {
         );
     }
 
-    /// `Loaded::read` is the one reader: map_rev and build on the v3 image ID only, the kind only on a ready image of
-    /// this map (boot, RELOAD, About, FPGA?, the scope gate). Every known kind is accepted; 0 and an unknown value are
-    /// refused as a mismatch and close the write gate.
+    /// `Loaded::read` is the one reader: map_rev and build on the v3 image ID only, the kind only
+    /// on a ready image of this map (boot, RELOAD, About, FPGA?, the scope gate). Every known kind
+    /// is accepted; 0 and an unknown value are refused as a mismatch and close the write gate.
     #[test]
     fn loaded_read_rows_and_kind() {
         use crate::regs::addr::{BUILD, FPGA_READY, IMAGE_ID, IMAGE_KIND, MAP_REV, RUN};
@@ -697,8 +708,9 @@ mod tests {
         assert_eq!(read_rows(&dead), [FPGA_READY, IMAGE_ID, MAP_REV, BUILD]);
     }
 
-    /// The image kind decides the unit test rows: page 1 (0x92) in the debug and the unit image, the unit bank (0x90)
-    /// in the unit image, none in the product image or for an unknown kind; every other row in every image.
+    /// The image kind decides the unit test rows: page 1 (0x92) in the debug and the unit image,
+    /// the unit bank (0x90) in the unit image, none in the product image or for an unknown kind;
+    /// every other row in every image.
     #[test]
     fn unit_test_rows_by_kind() {
         use crate::regs::addr::{GEN_MODE, SHOT_READY, SLEEP, STATUS};

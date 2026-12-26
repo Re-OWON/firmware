@@ -1,12 +1,12 @@
-//! Host tests of the key policy on the menu model (moved from ui/src/menu_tests.rs with app::controls):
-//! menu choices -> apply_menu, the stored focus -> arrow.
+//! Host tests of the key policy on the menu model (moved from ui/src/menu_tests.rs with
+//! app::controls): menu choices -> apply_menu, the stored focus -> arrow.
 extern crate std;
 use scope_core::fft::{Fft, MenuOptions};
 use ui::menu::*;
 
-/// The menu with its two owners' values, as the instrument runs it: the user's choices (app::command::App::settings)
-/// and the FFT view's options (the take-run view config). Every other method is the real menu's
-/// (Deref).
+/// The menu with its two owners' values, as the instrument runs it: the user's choices
+/// (app::command::App::settings) and the FFT view's options (the take-run view config). Every other
+/// method is the real menu's (Deref).
 struct Menu {
     menu: ui::menu::Menu,
     user: UserSettings,
@@ -29,7 +29,8 @@ impl Menu {
         }
     }
 
-    /// A key as the instrument runs it: an `Event::Fft(item)` moves the view's item to its next option.
+    /// A key as the instrument runs it: an `Event::Fft(item)` moves the view's item to its next
+    /// option.
     fn key(&mut self, key: Key, now_ms: u32) -> Event {
         let e = self.menu.key(&mut self.user, self.fft, key, now_ms).event;
         if let Event::Fft(item) = e {
@@ -59,8 +60,9 @@ impl Menu {
     }
 }
 
-/// Deep-depth 1 channel 64K -> CH2 on -> CH2 off gives K64, K32, K32 (the stored value; menu, SCPI and HEAD read
-/// it), one Set event and one acquisition restart (apply_menu change -> start: one CMD_ARM) per change.
+/// Deep-depth 1 channel 64K -> CH2 on -> CH2 off gives K64, K32, K32 (the stored value; menu, SCPI
+/// and HEAD read it), one Set event and one acquisition restart (apply_menu change -> start: one
+/// CMD_ARM) per change.
 #[test]
 fn second_channel_at_64k_stores_32k() {
     use crate::controls::{NO_MEANS, apply_menu};
@@ -91,7 +93,8 @@ fn second_channel_at_64k_stores_32k() {
 }
 
 /// Must have: Trig key, Return, Up changes the trigger level and not the channel position. The old
-/// `main.rs focus(menu)` derived Trigger only while the Trigger menu was open, so Up after Return moved the channel.
+/// `main.rs focus(menu)` derived Trigger only while the Trigger menu was open, so Up after Return
+/// moved the channel.
 #[test]
 fn trig_key_return_up_changes_the_trigger_level_and_not_the_channel_position() {
     use crate::controls::{NO_MEANS, arrow};
@@ -140,10 +143,12 @@ mod route {
     use crate::scpi_tree::Mode;
     use ui::menu::{Act, Event, Key};
 
-    /// DC V input, range 2, 1.234 V, auto (ui dmm_tests `DCV`): a chip frame, the DMM screen then takes keys.
+    /// DC V input, range 2, 1.234 V, auto (ui dmm_tests `DCV`): a chip frame, the DMM screen then
+    /// takes keys.
     const DCV: [u8; 7] = [0x32, 0x04, 0xD2, 0x10, 0x01, 0x20, 0];
 
-    /// One key through `App::key` alone, with the About page open or not (fw menu_key's first stage).
+    /// One key through `App::key` alone, with the About page open or not (fw menu_key's first
+    /// stage).
     fn step(u: &mut Unit, key: Key, about_open: bool) -> KeyStep {
         let mut k = KeyUi {
             menu: &mut u.menu,
@@ -277,9 +282,9 @@ mod route {
         assert!(u.app.gen_settings().on);
     }
 
-    /// The Shot key routes to the image save (`Act::SaveImage` in the fw) on the scope screen, the DMM
-    /// screen, the GEN screen and with the About page open, and in no state to anything else; every other key keeps its
-    /// route.
+    /// The Shot key routes to the image save (`Act::SaveImage` in the fw) on the scope screen, the
+    /// DMM screen, the GEN screen and with the About page open, and in no state to anything else;
+    /// every other key keeps its route.
     #[test]
     fn shot_key_routes_to_the_image_save_on_every_screen() {
         // (about open, screen) = About over the scope screen, DMM, GEN, scope
@@ -295,7 +300,8 @@ mod route {
                 let want = match (about, key, mode) {
                     (true, ..) => KeyRoute::AboutClose,
                     (_, Key::Mode, _) => KeyRoute::Mode,
-                    // System opens the overlay on DMM and GEN, Save only on GEN (DMM Save = the data log)
+                    // System opens the overlay on DMM and GEN, Save only on GEN (DMM Save = the
+                    // data log)
                     (_, Key::System, Mode::Dmm | Mode::Gen) | (_, Key::Save, Mode::Gen) => {
                         KeyRoute::Overlay
                     }

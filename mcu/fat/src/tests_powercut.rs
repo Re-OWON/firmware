@@ -1,6 +1,7 @@
-//! Power cut at every flash operation of the metadata writes (create, replace, remove, shrink, mkdir): a NOR chip model
-//! that loses power inside the k-th erase or page program, then the next boot, then fsck.fat (dosfstools) and a
-//! comparison of every file. Allowed after a cut: lost clusters, or a chain longer than its entry; nothing else.
+//! Power cut at every flash operation of the metadata writes (create, replace, remove, shrink,
+//! mkdir): a NOR chip model that loses power inside the k-th erase or page program, then the next
+//! boot, then fsck.fat (dosfstools) and a comparison of every file. Allowed after a cut: lost
+//! clusters, or a chain longer than its entry; nothing else.
 use super::*;
 use std::collections::BTreeMap;
 use std::process::Command;
@@ -18,7 +19,8 @@ enum Torn {
     NotStarted,
     /// The first half of the area is done, the rest is as before.
     Half,
-    /// In every byte half of the bits are done (an erase or a program works on all cells at the same time).
+    /// In every byte half of the bits are done (an erase or a program works on all cells at the
+    /// same time).
     Bits,
 }
 const TORN: [Torn; 3] = [Torn::NotStarted, Torn::Half, Torn::Bits];
@@ -67,7 +69,8 @@ impl Chip {
         }
         d
     }
-    /// One flash operation: bytes `at..at + new.len()` of the sector at `addr` become `new`, or a torn mix of old and new.
+    /// One flash operation: bytes `at..at + new.len()` of the sector at `addr` become `new`, or a
+    /// torn mix of old and new.
     fn operation(&mut self, addr: u32, at: usize, new: &[u8]) -> Result<(), ()> {
         if self.dead {
             return Err(());
@@ -164,7 +167,8 @@ fn put_file(c: &mut Chip, v: &Volume, name: &str, data: &[u8]) {
 const KEEP: (&str, u8, usize) = ("KEEP.CSV", 3, 5000);
 const OLD: (&str, u8, usize) = ("OLD.CSV", 9, 3 * SECTOR);
 
-/// Metadata writes of `start` before the `earlier` ones: FAT and directory for each of its two files.
+/// Metadata writes of `start` before the `earlier` ones: FAT and directory for each of its two
+/// files.
 const START_WRITES: usize = 4;
 
 /// The drive `image` with two more files, after `earlier` further metadata writes.
@@ -186,8 +190,8 @@ fn start(image: Vec<u8>, earlier: usize) -> Chip {
 }
 
 type Op = fn(&mut Chip, &Volume, &mut Sector) -> Result<(), Error<()>>;
-/// (name, the path whose entry it changes, the operation, the operation's first part where a cut between its parts also
-/// leaves the entry of that part)
+/// (name, the path whose entry it changes, the operation, the operation's first part where a cut
+/// between its parts also leaves the entry of that part)
 const OPS: [(&str, &str, Op, Option<Op>); 8] = [
     ("create", "NEW.CSV", |c, v, b| v.create_len(c, b, "", "NEW.CSV", 9000).map(drop), None),
     (
@@ -234,7 +238,8 @@ const OPS: [(&str, &str, Op, Option<Op>); 8] = [
     ("mkdir", "NEWDIR", |c, v, b| v.mkdir(c, b, "", "NEWDIR").map(drop), None),
 ];
 
-/// The complaints of fsck.fat -n beyond lost clusters and a chain longer than its entry; empty = the drive is as promised.
+/// The complaints of fsck.fat -n beyond lost clusters and a chain longer than its entry; empty =
+/// the drive is as promised.
 fn fsck_complaints(volume: &[u8]) -> String {
     let p = std::env::temp_dir().join(format!(
         "fat_cut_{}_{:?}.img",
@@ -268,8 +273,9 @@ fn fsck_complaints(volume: &[u8]) -> String {
     bad
 }
 
-/// Everything a cut must leave: the volume mounts, the other files are whole, the entry of the operation is the old or
-/// the new one, fsck.fat finds at worst lost clusters. `seen` = volume states checked before.
+/// Everything a cut must leave: the volume mounts, the other files are whole, the entry of the
+/// operation is the old or the new one, fsck.fat finds at worst lost clusters. `seen` = volume
+/// states checked before.
 struct Check<'a> {
     volume: Volume,
     path: &'a str,
@@ -311,8 +317,9 @@ impl Check<'_> {
     }
 }
 
-/// Run `op` on `start` with a cut at every flash operation; after each cut boot (with a cut at every flash operation of
-/// that boot too), then check. Returns (cut points, cut points inside a boot, the failures).
+/// Run `op` on `start` with a cut at every flash operation; after each cut boot (with a cut at
+/// every flash operation of that boot too), then check. Returns (cut points, cut points inside a
+/// boot, the failures).
 fn cut_everywhere(
     name: &str,
     start: &Chip,
@@ -428,7 +435,8 @@ fn a_power_cut_with_two_fat_copies() {
     all_operations(image, 0);
 }
 
-/// A PC formatted the partition: the default (4 sectors per cluster, two FAT copies) and 2 sectors per cluster.
+/// A PC formatted the partition: the default (4 sectors per cluster, two FAT copies) and 2 sectors
+/// per cluster.
 #[test]
 fn a_power_cut_after_a_pc_format() {
     for (name, args) in [("cut_default", &[][..]), ("cut_s2", &["-s", "2"])] {
@@ -460,8 +468,8 @@ fn a_power_cut_in_the_second_sector_of_a_directory() {
     assert!(failures.is_empty(), "{} failures, the first: {}", failures.len(), failures[0]);
 }
 
-/// No gap that is surely free = the same flash operations as on a disk without the journal: a superfloppy, a second
-/// partition, a partition at another sector.
+/// No gap that is surely free = the same flash operations as on a disk without the journal: a
+/// superfloppy, a second partition, a partition at another sector.
 #[test]
 fn other_layouts_are_written_directly() {
     let superfloppy = {
@@ -493,8 +501,9 @@ fn other_layouts_are_written_directly() {
     }
 }
 
-/// A record is used for the write it belongs to only: a finished one, one with another image, target or slot, and one
-/// for an address outside the FAT, directories and clusters change nothing at boot.
+/// A record is used for the write it belongs to only: a finished one, one with another image,
+/// target or slot, and one for an address outside the FAT, directories and clusters change nothing
+/// at boot.
 #[test]
 #[expect(
     clippy::redundant_locals,
@@ -508,7 +517,8 @@ fn boot_repeats_an_open_record_only() {
     let after = c.image();
     let records = c.sector(0x1000);
     let last = records.iter().rposition(|&b| b != 0xFF).unwrap() / 16 * 16;
-    // the finished record with its done word set back = the open record of a cut right after the target write
+    // the finished record with its done word set back = the open record of a cut right after the
+    // target write
     let mut open = Chip::new(after.clone());
     let mut log = records;
     log[last + 12..last + 16].fill(0xFF);
@@ -551,7 +561,8 @@ fn boot_repeats_an_open_record_only() {
 fn erases_per_save() {
     let mut buf = [0u8; SECTOR];
     let image = start(crate::test_drive::drive(), 0).image();
-    // a CSV export of 5 clusters over an old file of 3: FAT, directory, 5 data clusters, FAT (old chain freed)
+    // a CSV export of 5 clusters over an old file of 3: FAT, directory, 5 data clusters, FAT (old
+    // chain freed)
     let [with, without] = [true, false].map(|journal| {
         let mut c = Chip::new(image.clone());
         c.journal = journal;

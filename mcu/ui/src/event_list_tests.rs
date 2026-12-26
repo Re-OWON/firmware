@@ -1,5 +1,6 @@
-//! Host tests of the decode event list table (event_list.rs): rows, the inverted selection, red faults, the states
-//! without a page, and the arrow keys of the open list (Menu::key). Rendered through `tests::image`.
+//! Host tests of the decode event list table (event_list.rs): rows, the inverted selection, red
+//! faults, the states without a page, and the arrow keys of the open list (Menu::key). Rendered
+//! through `tests::image`.
 extern crate std;
 use crate::draw::{Area, CELL_H};
 use crate::event_list::{ListView, PANEL, ROW0_TOP, ROWS, draw};
@@ -13,7 +14,8 @@ use scope_core::decode::{self, menu::DecodeItem};
 
 const RATE: u32 = 1_000_000;
 
-/// 12 UART entries of one byte each, sample 100 apart; entry 2 has a framing fault, entry 10 a parity fault.
+/// 12 UART entries of one byte each, sample 100 apart; entry 2 has a framing fault, entry 10 a
+/// parity fault.
 fn entries() -> std::vec::Vec<Entry> {
     (0..12u32)
         .map(|i| {
@@ -61,8 +63,9 @@ fn count(img: &crate::Image, a: Area, c: Code) -> usize {
         .count()
 }
 
-/// The rows: the selected one is a white bar (dark text), the others sit on the panel colour with white text, a fault
-/// entry is red; the first ROWS entries show, the title carries "1/12  Page 1/2".
+/// The rows: the selected one is a white bar (dark text), the others sit on the panel colour with
+/// white text, a fault entry is red; the first ROWS entries show, the title carries "1/12 Page
+/// 1/2".
 #[test]
 fn rows_selection_and_faults() {
     let es = entries();
@@ -90,8 +93,8 @@ fn rows_selection_and_faults() {
     );
 }
 
-/// A selected fault row: red text on the white bar; the screen moves in whole screens (entry 10 = the second screen's
-/// row 2, entry 8 on top).
+/// A selected fault row: red text on the white bar; the screen moves in whole screens (entry 10 =
+/// the second screen's row 2, entry 8 on top).
 #[test]
 fn selected_fault_and_the_second_screen() {
     let es = entries();
@@ -105,7 +108,8 @@ fn selected_fault_and_the_second_screen() {
     assert_eq!(count(&img, row(4), Code::WHITE), 0, "no 13th entry");
 }
 
-/// While the job re-decodes for another page: "Decoding..." (orange) and no row; no frames: the grey line.
+/// While the job re-decodes for another page: "Decoding..." (orange) and no row; no frames: the
+/// grey line.
 #[test]
 fn decoding_and_empty_states() {
     let es = entries();
@@ -121,8 +125,9 @@ fn decoding_and_empty_states() {
     assert_eq!(count(&img, row(0), Code::WHITE), 0, "no bar");
 }
 
-/// With the job refusing the rate (`Idle::Rate`) the page never comes and the rows read "Timebase too
-/// slow" (orange, not the "Decoding..." text), through `event_list::view` as `screen::list_view` builds it.
+/// With the job refusing the rate (`Idle::Rate`) the page never comes and the rows read "Timebase
+/// too slow" (orange, not the "Decoding..." text), through `event_list::view` as
+/// `screen::list_view` builds it.
 #[test]
 fn slow_timebase_says_why() {
     let mut u = crate::menu::UserSettings::default();
@@ -143,8 +148,8 @@ fn slow_timebase_says_why() {
     assert!(wide(&slow) > wide(&waiting), "Timebase too slow is wider than Decoding...");
 }
 
-/// Different times give different pixels in the Time column (the trigger at sample 500: entry 0 at -450 us, entry 11
-/// at +640 us); the Data column follows the Format (Hex "41" vs Dec "65").
+/// Different times give different pixels in the Time column (the trigger at sample 500: entry 0 at
+/// -450 us, entry 11 at +640 us); the Data column follows the Format (Hex "41" vs Dec "65").
 #[test]
 fn time_and_format_columns_change_the_pixels() {
     let es = entries();
@@ -192,8 +197,8 @@ fn press(m: &mut Menu, keys: &[Key]) -> Event {
     ev
 }
 
-/// Decode page 2 List On: the arrows are table keys (Up / Down row, Left / Right page, Left+Right jump), also with the
-/// menu closed; with List off they are not.
+/// Decode page 2 List On: the arrows are table keys (Up / Down row, Left / Right page, Left+Right
+/// jump), also with the menu closed; with List off they are not.
 #[test]
 fn arrows_move_the_table_with_list_on() {
     let mut m = Menu::new();
@@ -218,10 +223,11 @@ fn arrows_move_the_table_with_list_on() {
     assert_eq!(m.menu.list_cursor().page() as usize, 300 / scope_core::decode::list::MAX_ENTRIES);
 }
 
-/// The table needs a held record (manual v3-additions "Only STOP"): Decode List On with a done page, the scope screen in
-/// RUN draws no table (the panel rows equal those of List Off: the bus row only), held (the STOP marker) draws it; the
-/// redraw key follows (screen::Drawn::decode): RUN <-> STOP dirties every band of the panel. The cursor is the menu's
-/// and stays as it was (the next held record shows the same selection).
+/// The table needs a held record (manual v3-additions "Only STOP"): Decode List On with a done
+/// page, the scope screen in RUN draws no table (the panel rows equal those of List Off: the bus
+/// row only), held (the STOP marker) draws it; the redraw key follows (screen::Drawn::decode): RUN
+/// <-> STOP dirties every band of the panel. The cursor is the menu's and stays as it was (the next
+/// held record shows the same selection).
 #[test]
 fn table_only_over_a_held_record() {
     use crate::screen::{self, Decoded, Overlay, Screen};

@@ -1,11 +1,11 @@
 #![no_std]
 //! Debug / rescue console on the CDC ACM (USB serial) port: one ASCII command per line (CR or LF).
 //! This crate only parses commands into `Action`s and formats reply lines (`Line`); the fw performs
-//! them (`console_dispatch`, mcu/fw/src/console_cmd/mod.rs). Every command with its reply is one row
-//! of the table in mcu/console/README.md, its grammar one row of mcu/console/src/parse/table.rs.
-//! "TakeRunner" = the MCU's own analysis of a record (trace spans, measurements, FFT:
-//! mcu/fpgamap/src/take_run/, mcu/fpgamap/src/take.rs). Without the feature `debug-cmds`
-//! (mcu/console/Cargo.toml) only the rescue set parses.
+//! them (`console_dispatch`, mcu/fw/src/console_cmd/mod.rs). Every command with its reply is one
+//! row of the table in mcu/console/README.md, its grammar one row of
+//! mcu/console/src/parse/table.rs. "TakeRunner" = the MCU's own analysis of a record (trace spans,
+//! measurements, FFT: mcu/fpgamap/src/take_run/, mcu/fpgamap/src/take.rs). Without the feature
+//! `debug-cmds` (mcu/console/Cargo.toml) only the rescue set parses.
 
 use core::fmt::Write;
 
@@ -44,7 +44,8 @@ use parse::*;
 
 /// The workspace version (mcu/Cargo.toml): the `ID?` reply, the `*IDN?` version field, About.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
-/// `HANG`: the no-kick spin bound, ms (> the ~19 s FWDGT period; < the 35.8 s DWT wrap at 120 MHz: one u32 cycle span).
+/// `HANG`: the no-kick spin bound, ms (> the ~19 s FWDGT period; < the 35.8 s DWT wrap at 120 MHz:
+/// one u32 cycle span).
 pub const HANG_MS: u32 = 25_000;
 
 /// Room for the longest accepted line: `S1W <8 hex addr> <256 hex digits>` is 269 B (a 256-byte
@@ -123,9 +124,10 @@ impl Default for Console {
     }
 }
 
-/// The `FFT?` reply: `FFT off`, or `FFT hz_per_div <Hz> start_hz <Hz> stop_hz <Hz> peak_hz <Hz|-> peak_db <dB|->` printed
-/// by ui::fft_label::FftLabel::query, the same values the screen label and range text show.
-/// `label` = `FftLabel::new(fft, AcqDerived::rate_milli_sps, shown_peak(..))` (no view = no peak).
+/// The `FFT?` reply: `FFT off`, or
+/// `FFT hz_per_div <Hz> start_hz <Hz> stop_hz <Hz> peak_hz <Hz|-> peak_db <dB|->` printed by
+/// ui::fft_label::FftLabel::query, the same values the screen label and range text show. `label` =
+/// `FftLabel::new(fft, AcqDerived::rate_milli_sps, shown_peak(..))` (no view = no peak).
 pub fn fft_query_reply(label: Option<&ui::fft_label::FftLabel>) -> impl ReplyText + '_ {
     reply::line(move |out| {
         let _ = match label {

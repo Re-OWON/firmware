@@ -27,10 +27,12 @@ pub mod trigger;
 pub use shared::Shared;
 pub use take::{Fmt, HostState, Record, Request, Take, Window};
 
-/// One logged bus access: `'w'` / `'r'`, the row address, the value written / the value the read returned.
+/// One logged bus access: `'w'` / `'r'`, the row address, the value written / the value the read
+/// returned.
 pub type Access = (char, u8, u16);
 
-/// The last value written to each row address (None = never written): the state the FPGA holds from the MCU's writes.
+/// The last value written to each row address (None = never written): the state the FPGA holds from
+/// the MCU's writes.
 pub struct Written([Option<u16>; 256]);
 
 impl Written {
@@ -38,7 +40,8 @@ impl Written {
     pub fn get(&self, reg: u8) -> Option<u16> {
         self.0[reg as usize]
     }
-    /// The last value written to `reg`, or `default` when it was never written (the row's reset value).
+    /// The last value written to `reg`, or `default` when it was never written (the row's reset
+    /// value).
     pub fn or(&self, reg: u8, default: u16) -> u16 {
         self.get(reg).unwrap_or(default)
     }
@@ -46,20 +49,22 @@ impl Written {
 
 /// The scenario's FPGA behind the register file: it sees each access after the kind check passed.
 ///
-/// A behaviour models what a test needs and nothing more: the rows it does not answer read 0. Behaviours combine as
-/// tuples `(A, B)` / `(A, B, C)`: every write goes to all of them in order, a read is answered by the first that
-/// answers (`Some`). Ready-made: `Answers` (fixed read rows: image ID, map_rev, ...), `Status` (STATUS bits after a
-/// number of polls), `Events` (the events row, write 1 clears), `Words` (RECORD_FIFO words per pop), `Otherwise` (every other read); a stateful scenario (a take / record / eye model)
-/// implements the trait itself and keeps only its scenario state: `Take` (take.rs, record take + window words, `Burst` in
-/// burst.rs), fpgamap's `SpanPort` (pointer + stream rows into a span store, feature `span-port-model`). A test that
+/// A behaviour models what a test needs and nothing more: the rows it does not answer read 0.
+/// Behaviours combine as tuples `(A, B)` / `(A, B, C)`: every write goes to all of them in order, a
+/// read is answered by the first that answers (`Some`). Ready-made: `Answers` (fixed read rows:
+/// image ID, map_rev, ...), `Status` (STATUS bits after a number of polls), `Events` (the events
+/// row, write 1 clears), `Words` (RECORD_FIFO words per pop), `Otherwise` (every other read); a
+/// stateful scenario (a take / record / eye model) implements the trait itself and keeps only its
+/// scenario state: `Take` (take.rs, record take + window words, `Burst` in burst.rs), fpgamap's
+/// `SpanPort` (pointer + stream rows into a span store, feature `span-port-model`). A test that
 /// shares the bus by reference uses `Shared` (shared.rs).
 pub trait Behaviour {
     /// A write of `value` to `reg`; `written` already holds it.
     fn write(&mut self, reg: u8, value: u16, written: &Written) {
         let _ = (reg, value, written);
     }
-    /// A read of `reg` (a read, FIFO or events row): `Some(value)` answers it, `None` leaves it to the next
-    /// behaviour (the model: 0).
+    /// A read of `reg` (a read, FIFO or events row): `Some(value)` answers it, `None` leaves it to
+    /// the next behaviour (the model: 0).
     fn read(&mut self, reg: u8, written: &Written) -> Option<u16> {
         let _ = (reg, written);
         None
@@ -93,15 +98,16 @@ impl<A: Behaviour, B: Behaviour, C: Behaviour> Behaviour for (A, B, C) {
     }
 }
 
-/// Fixed read rows: `(row, value)`, e.g. the image ID (0xBE) and map_rev (0x04) of the image under test.
+/// Fixed read rows: `(row, value)`, e.g. the image ID (0xBE) and map_rev (0x04) of the image under
+/// test.
 pub struct Answers(pub Vec<(u8, u16)>);
 
 impl Answers {
     pub fn new(rows: &[(u8, u16)]) -> Self {
         Answers(rows.to_vec())
     }
-    /// The row now reads `value` (a row not yet answered is added): a test changes what the FPGA reports mid-scenario
-    /// (STATUS gone to STOPPED, another image ID loaded).
+    /// The row now reads `value` (a row not yet answered is added): a test changes what the FPGA
+    /// reports mid-scenario (STATUS gone to STOPPED, another image ID loaded).
     pub fn answer(&mut self, reg: u8, value: u16) {
         match self.0.iter_mut().find(|r| r.0 == reg) {
             Some(r) => r.1 = value,
@@ -116,8 +122,8 @@ impl Behaviour for Answers {
     }
 }
 
-/// Every read the behaviours before it leave answers `self.0` (last in a tuple; e.g. 0xDEAD = a read the scenario
-/// does not expect, so a result built on it shows).
+/// Every read the behaviours before it leave answers `self.0` (last in a tuple; e.g. 0xDEAD = a
+/// read the scenario does not expect, so a result built on it shows).
 pub struct Otherwise(pub u16);
 
 impl Behaviour for Otherwise {
@@ -126,8 +132,8 @@ impl Behaviour for Otherwise {
     }
 }
 
-/// STATUS (0x0E): the first `after` reads return 0, every later read `bits` (e.g. `status::TAKE_READY` after the
-/// take's polls). `polls` counts the reads.
+/// STATUS (0x0E): the first `after` reads return 0, every later read `bits` (e.g.
+/// `status::TAKE_READY` after the take's polls). `polls` counts the reads.
 pub struct Status {
     pub after: u32,
     pub bits: u16,
@@ -172,7 +178,8 @@ impl Behaviour for Events {
     }
 }
 
-/// The record FIFO (RECORD_FIFO 0x5E) without a record behind it: pop `k` returns `word(k)`; `pops` counts the pops.
+/// The record FIFO (RECORD_FIFO 0x5E) without a record behind it: pop `k` returns `word(k)`; `pops`
+/// counts the pops.
 pub struct Words<F: FnMut(usize) -> u16> {
     pub word: F,
     pub pops: usize,
@@ -323,8 +330,8 @@ mod tests {
         RegFile::default().read_raw(free);
     }
 
-    /// The typed methods pass the check; the reload key write reaches the image ID read row; the log keeps the
-    /// values, `written` the last write per row.
+    /// The typed methods pass the check; the reload key write reaches the image ID read row; the
+    /// log keeps the values, `written` the last write per row.
     #[test]
     fn typed_access_logged() {
         let mut b = RegFile::with((
@@ -356,7 +363,8 @@ mod tests {
         assert_eq!(b.1.polls, 2);
     }
 
-    /// A mutable answer replaces or adds a row; the events row reads the pending bits and a write of 1 clears them.
+    /// A mutable answer replaces or adds a row; the events row reads the pending bits and a write
+    /// of 1 clears them.
     #[test]
     fn answer_changes_a_row_and_events_clear_on_write() {
         let mut b = RegFile::with((Answers::new(&[(addr::STATUS, 0)]), Events { pending: 0b1011 }));

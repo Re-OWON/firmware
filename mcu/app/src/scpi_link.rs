@@ -13,8 +13,8 @@ pub struct Applied {
     pub failed: Option<scpi::Error>,
     /// A self-cal start was queued (fw: the System menu action).
     pub selfcal: bool,
-    /// Manual burst triggers the message asked (`*TRG`, `:FUNCtion:BURSt:TRIGger`; fw: one gen_mode[3] toggle each,
-    /// after the generator op of the message applied).
+    /// Manual burst triggers the message asked (`*TRG`, `:FUNCtion:BURSt:TRIGger`; fw: one
+    /// gen_mode[3] toggle each, after the generator op of the message applied).
     pub gen_trigs: u8,
     /// A `:DMM` handler changed the DMM state / plan (fw: DMM_UI, DMM_PENDING).
     pub dmm: bool,
@@ -22,12 +22,13 @@ pub struct Applied {
     pub start_note: Option<Message<'static>>,
 }
 
-/// The ops of the message `i` just ran, in message order: a running autoset ends first (back to the user's setup
-/// unless the message carries a SetUser; a stop holds the record of its pass); Mode like the Mode key; a pending Trigger Center chord ends silently on a
-/// remote stop or the first setup / menu change; menu values (`menu_synced` = the fw's follow-ups of
-/// a menu change); a SetUser restarts a running acquisition; the generator like gen_key (same table = retune); Run/Stop
-/// to the asked state; Autoset (scope mode at that point of the message) like AUTO. The fw handles a running self-cal
-/// before and the self-cal start and the DMM state after (`Applied`).
+/// The ops of the message `i` just ran, in message order: a running autoset ends first (back to the
+/// user's setup unless the message carries a SetUser; a stop holds the record of its pass); Mode
+/// like the Mode key; a pending Trigger Center chord ends silently on a remote stop or the first
+/// setup / menu change; menu values (`menu_synced` = the fw's follow-ups of a menu change); a
+/// SetUser restarts a running acquisition; the generator like gen_key (same table = retune);
+/// Run/Stop to the asked state; Autoset (scope mode at that point of the message) like AUTO. The fw
+/// handles a running self-cal before and the self-cal start and the DMM state after (`Applied`).
 pub fn apply_ops<P: Ports>(
     app: &mut App,
     ports: &mut P,
@@ -38,7 +39,8 @@ pub fn apply_ops<P: Ports>(
     let dmm = core::mem::take(&mut i.dmm_changed);
     let mut done = Applied { failed: None, selfcal: false, gen_trigs: 0, dmm, start_note: None };
     app.start_note = None;
-    // the tags walked in place, each state tag applying its kind's staged payload (no copy of the queue)
+    // the tags walked in place, each state tag applying its kind's staged payload (no copy of the
+    // queue)
     let p = i.pending();
     if p.ops().is_empty() {
         return done;

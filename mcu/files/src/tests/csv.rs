@@ -1,5 +1,6 @@
-//! Host tests of the CSV save (csv::CsvIo): the fpgamap text, an old export replaced, the lend refused / denied, a full
-//! drive, and the whole record (K32 / K64, many clusters). The harness is the parent module's (`Ram`, `bus`, `file`, ...).
+//! Host tests of the CSV save (csv::CsvIo): the fpgamap text, an old export replaced, the lend
+//! refused / denied, a full drive, and the whole record (K32 / K64, many clusters). The harness is
+//! the parent module's (`Ram`, `bus`, `file`, ...).
 use super::*;
 use scope_core::timebase::Tb;
 
@@ -69,7 +70,8 @@ fn lend_refused_mid_file_removes_the_partial_file() {
     let mut removing = 0;
     let (o, _) = run(&mut io, &mut b, &mut d, &setup, 0, 100, |io, d| {
         if d.grants == Some(0) && io.percent().is_none() {
-            // FileSave Remove (the lend deadline passed): the host lets go, the next pass removes the file
+            // FileSave Remove (the lend deadline passed): the host lets go, the next pass removes
+            // the file
             removing += 1;
             assert!(file(d, "WAVE4.CSV").is_some(), "the partial file until the granted lend");
             d.grants = None;
@@ -151,8 +153,8 @@ fn ramp(n: usize, seed: usize) -> Vec<i8> {
 
 const STOPPED_REC: RecordView = RecordView { stopped: true, gen: 0, gain: [1024; 2], split: 0 };
 
-/// A held record of `depth` saved as WAVE<number+1>.CSV from channel `ch`: the file = crate::csv_text text of the whole
-/// source lane over the save's own header, many clusters.
+/// A held record of `depth` saved as WAVE<number+1>.CSV from channel `ch`: the file =
+/// crate::csv_text text of the whole source lane over the save's own header, many clusters.
 fn whole_record(depth: scope_core::acq::Depth, tb: Tb, dual: bool, ch: usize, number: u8) {
     use fpgamap::regs::status::{DONE_ANY, STOPPED};
     let mut setup = Setup { depth, tb, ..Setup::default() };
@@ -221,8 +223,8 @@ fn csv_k64_held_record_is_saved_whole_over_many_clusters() {
     whole_record(scope_core::acq::Depth::K64, Tb::Us50, false, 0, 1);
 }
 
-/// The outcome fields of the CSV save (saved, refused at once, ended without a drive), as in the SAVE lines
-/// recorded at master 43f683f31 (fw file_lines tests pin the lines of the same fields).
+/// The outcome fields of the CSV save (saved, refused at once, ended without a drive), as in the
+/// SAVE lines recorded at master 43f683f31 (fw file_lines tests pin the lines of the same fields).
 #[test]
 fn csv_save_reply_lines_recorded() {
     let setup = Setup::default();

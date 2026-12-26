@@ -1,12 +1,14 @@
-//! The drive as a PC formats it: `mkfs.fat` with its default cluster size and with 1, 2, 4 and 8 sectors per cluster, on
-//! the partition and on the whole drive. Each image is mounted, written, read, compared with mtools, checked by fsck.fat.
+//! The drive as a PC formats it: `mkfs.fat` with its default cluster size and with 1, 2, 4 and 8
+//! sectors per cluster, on the partition and on the whole drive. Each image is mounted, written,
+//! read, compared with mtools, checked by fsck.fat.
 use super::*;
 use crate::test_support::Unlocked;
 
 const VOL: usize = 0x3F000;
 const TABLE_PATH: &str = "SYSTEM/TABLE.BIN";
 
-/// The 8 MB drive after `mkfs.fat -S 4096 <args>` on its partition, or on the whole drive (`whole`).
+/// The 8 MB drive after `mkfs.fat -S 4096 <args>` on its partition, or on the whole drive
+/// (`whole`).
 pub(crate) fn formatted(name: &str, whole: bool, args: &[&str]) -> Vec<u8> {
     let mut d = crate::test_drive::drive();
     let at = if whole { 0 } else { VOL };
@@ -279,8 +281,8 @@ fn a_fat_longer_than_needed() {
     fsck_clean("fat2", &m.d[VOL..]);
 }
 
-/// Every value of the sectors per cluster and of the FAT size: mounted or refused, never a panic, and a mounted volume
-/// has an address for its last cluster.
+/// Every value of the sectors per cluster and of the FAT size: mounted or refused, never a panic,
+/// and a mounted volume has an address for its last cluster.
 #[test]
 fn any_cluster_and_fat_size_is_mounted_or_refused() {
     let image = crate::test_drive::drive()[..VOL + SECTOR].to_vec();

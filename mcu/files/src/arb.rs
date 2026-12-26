@@ -1,19 +1,21 @@
-//! The arbitrary-wave file reader (ARB1.CSV.. ARB8.CSV in the drive's root) and its table load, a polled job
-//! as `log::LogWriter`: each `ArbLoad::poll` reads at most ONE cluster through `Lend::lend`. No table in RAM: pass 1
-//! counts the values N and finds min / max, pass 2 reads the file again and feeds the virtual table samples in order
-//! to `fpgamap::gen::Upload` (9-sample window). Integer arithmetic only.
+//! The arbitrary-wave file reader (ARB1.CSV.. ARB8.CSV in the drive's root) and its table load, a
+//! polled job as `log::LogWriter`: each `ArbLoad::poll` reads at most ONE cluster through
+//! `Lend::lend`. No table in RAM: pass 1 counts the values N and finds min / max, pass 2 reads the
+//! file again and feeds the virtual table samples in order to `fpgamap::gen::Upload` (9-sample
+//! window). Integer arithmetic only.
 //!
-//! Text: one value per line; decimal, optional sign, fraction, exponent (`-1.5`, `+.5`, `2e-3`, `7.`); text after the
-//! number in a field is ignored (the volts unit of crate::csv_text rows: `0,-1.23V`). A line whose first field does not
-//! start with a number is skipped (headers, blank lines); of several comma-separated fields the last one that starts
-//! with a number counts. A line that holds a `;` is read as a `;`-separated one instead (a German
-//! spreadsheet's `0;0,5`): fields end at `;` only, `,` and `.` are both the decimal point, the last
-//! field that starts with a number counts; a line without `;` is read as above.
-//! A UTF-8 byte order mark (EF BB BF) at the file start is ignored. CR LF and LF lines; the last
-//! line may lack its end. 2..=65536 values.
-//! Mapping: virtual sample i (0..TABLE_LEN) = value floor(i x N / TABLE_LEN), scaled min -> 0, max -> 16383 (floor).
-//! Values keep 9 significant digits (more are cut); the scaling works in fixed point with 14 digits relative to the
-//! larger of |min| and |max| (exact for every file whose values need fewer digits).
+//! Text: one value per line; decimal, optional sign, fraction, exponent (`-1.5`, `+.5`, `2e-3`,
+//! `7.`); text after the number in a field is ignored (the volts unit of crate::csv_text rows:
+//! `0,-1.23V`). A line whose first field does not start with a number is skipped (headers, blank
+//! lines); of several comma-separated fields the last one that starts with a number counts. A line
+//! that holds a `;` is read as a `;`-separated one instead (a German spreadsheet's `0;0,5`): fields
+//! end at `;` only, `,` and `.` are both the decimal point, the last field that starts with a
+//! number counts; a line without `;` is read as above. A UTF-8 byte order mark (EF BB BF) at the
+//! file start is ignored. CR LF and LF lines; the last line may lack its end. 2..=65536 values.
+//! Mapping: virtual sample i (0..TABLE_LEN) = value floor(i x N / TABLE_LEN), scaled min -> 0, max
+//! -> 16383 (floor). Values keep 9 significant digits (more are cut); the scaling works in fixed
+//! point with 14 digits relative to the larger of |min| and |max| (exact for every file whose
+//! values need fewer digits).
 use crate::arb_text::{Dec, Parser, code, scaling};
 use crate::{FileResult, Lend, LendDeadline, NotLent};
 use fat::{Entry, Sector, Volume};
@@ -28,7 +30,8 @@ pub const MAX_VALUES: u32 = 65_536;
 /// Fewest values.
 pub const MIN_VALUES: u32 = 2;
 
-/// The value count and range of a whole text (pass 1 over memory; the job does the same per cluster).
+/// The value count and range of a whole text (pass 1 over memory; the job does the same per
+/// cluster).
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Count {
     pub n: u32,
@@ -64,8 +67,8 @@ struct Feed {
 }
 
 impl Feed {
-    /// Value `v` (the next one) to the sink: every virtual sample i with floor(i x N / TABLE_LEN) = j. False when all
-    /// N values are in (a value beyond the count: Bad file).
+    /// Value `v` (the next one) to the sink: every virtual sample i with floor(i x N / TABLE_LEN) =
+    /// j. False when all N values are in (a value beyond the count: Bad file).
     fn value(
         &mut self,
         count: &Count,
@@ -92,7 +95,8 @@ impl Feed {
     }
 }
 
-/// The virtual table samples of a whole text in memory, in order (host tests, the oracle comparison); Err = Bad file.
+/// The virtual table samples of a whole text in memory, in order (host tests, the oracle
+/// comparison); Err = Bad file.
 #[cfg(test)]
 pub fn samples_of(text: &[u8], mut sink: impl FnMut(usize, u16)) -> Result<(), FileResult> {
     let mut count = Count::default();
@@ -126,7 +130,8 @@ pub enum Start {
 pub enum ArbPass {
     /// Idle, or a step done / a lend refused within the deadline.
     Pending,
-    /// Points 1..1023 written: the caller ends it with `finish` (point 0, settings, output on) or `abort`.
+    /// Points 1..1023 written: the caller ends it with `finish` (point 0, settings, output on) or
+    /// `abort`.
     Ready,
     /// The load failed (the job is idle): the note; the caller plays the previous shape / output
     /// state again when `ArbLoad::table_lost`.
@@ -152,7 +157,8 @@ pub struct ArbLoad {
     /// The table the GEN screen draws for the file slot (`ArbLoad::preview`).
     preview: TablePreview,
     deadline: LendDeadline,
-    /// The file's first cluster and length (cluster 0 = not looked up yet: the start's lend was refused).
+    /// The file's first cluster and length (cluster 0 = not looked up yet: the start's lend was
+    /// refused).
     size: u32,
     cluster: u16,
     /// Next cluster index of the file.
@@ -203,7 +209,8 @@ impl ArbLoad {
         self.step == Step::Render
     }
 
-    /// A file load runs (`active` without the render): what settings-only GEN edits wait for (`Link::running`).
+    /// A file load runs (`active` without the render): what settings-only GEN edits wait for
+    /// (`Link::running`).
     pub fn loading(&self) -> bool {
         self.table_feed() == TableFeed::File
     }
@@ -217,16 +224,17 @@ impl ArbLoad {
         }
     }
 
-    /// Begin a built-in table (`gen::Upload` over passes): output stopped as `Upload::start`, the position 0.
-    /// The file preview stays (the GEN screen draws a built-in shape from its setting).
+    /// Begin a built-in table (`gen::Upload` over passes): output stopped as `Upload::start`, the
+    /// position 0. The file preview stays (the GEN screen draws a built-in shape from its setting).
     pub fn render_start<B: Bus>(&mut self, bus: &mut B) {
         self.feed = Feed::default();
         self.step = Step::Render;
         self.upload.start(bus);
     }
 
-    /// One pass of a running render: the next slice of the table of `g` (`Upload::render`, bounded). Ready = all
-    /// samples fed: the caller ends it with `finish` (as a file load). Idle or a file load: Pending.
+    /// One pass of a running render: the next slice of the table of `g` (`Upload::render`,
+    /// bounded). Ready = all samples fed: the caller ends it with `finish` (as a file load). Idle
+    /// or a file load: Pending.
     pub fn render_poll<B: Bus>(&mut self, bus: &mut B, g: &Gen) -> ArbPass {
         if self.step != Step::Render {
             return ArbPass::Pending;
@@ -303,7 +311,8 @@ impl ArbLoad {
         ArbPass::Failed(note)
     }
 
-    /// The lent part of `poll`: the file looked up again (gone / changed = Bad file), cluster `at` read and parsed.
+    /// The lent part of `poll`: the file looked up again (gone / changed = Bad file), cluster `at`
+    /// read and parsed.
     fn cluster_step<D: Lend, B: Bus>(
         &mut self,
         d: &mut D,
@@ -378,8 +387,8 @@ impl ArbLoad {
         Ok(())
     }
 
-    /// After `ArbPass::Ready`: point 0 (through the address wrap), the settings of `g` and, with `on`, the output on
-    /// (off = the table is loaded, the output stays off). Idle after.
+    /// After `ArbPass::Ready`: point 0 (through the address wrap), the settings of `g` and, with
+    /// `on`, the output on (off = the table is loaded, the output stays off). Idle after.
     pub fn finish<B: Bus>(
         &mut self,
         bus: &mut B,
@@ -395,8 +404,8 @@ impl ArbLoad {
         Some(self.upload.finish(bus, cal, g, on, applied))
     }
 
-    /// The load ends without playing (Ready but no calibration record): idle; the caller restores the previous shape.
-    /// A built-in render that ends so keeps the file preview (`render_start`).
+    /// The load ends without playing (Ready but no calibration record): idle; the caller restores
+    /// the previous shape. A built-in render that ends so keeps the file preview (`render_start`).
     pub fn abort(&mut self) {
         let render = self.step == Step::Render;
         self.step = Step::Idle;
@@ -416,7 +425,8 @@ pub struct Link {
     feed: TableFeed,
 }
 
-/// The generator write the pass has not taken yet (the last one of the pass counts). `stale`: see `Take::stale`.
+/// The generator write the pass has not taken yet (the last one of the pass counts). `stale`: see
+/// `Take::stale`.
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
 enum Want {
     #[default]
@@ -443,16 +453,18 @@ impl Want {
 /// `Link::take`: what the pass does first.
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
 pub struct Take {
-    /// A running load is aborted (`ArbLoad::abort`): the table was (or is about to be) written by something else.
+    /// A running load is aborted (`ArbLoad::abort`): the table was (or is about to be) written by
+    /// something else.
     pub abort: bool,
     /// The file slot to start (`arb_start`).
     pub slot: Option<u8>,
     /// A built-in table to feed over the next passes (`ArbLoad::render_start`).
     pub render: bool,
-    /// The generator table does not hold the Type the app had before this request: the request overwrote an earlier
-    /// write of the same pass that was never taken (two Type changes before one pass: a panel key and console KEY
-    /// lines / SCPI in one main-loop pass), or it is the replay of a revert (`Link::replayed`). A failed request then
-    /// reverts with a replay (fw `arb_revert`), else the row would show a Type the table never got.
+    /// The generator table does not hold the Type the app had before this request: the request
+    /// overwrote an earlier write of the same pass that was never taken (two Type changes before
+    /// one pass: a panel key and console KEY lines / SCPI in one main-loop pass), or it is the
+    /// replay of a revert (`Link::replayed`). A failed request then reverts with a replay (fw
+    /// `arb_revert`), else the row would show a Type the table never got.
     pub stale: bool,
 }
 
@@ -464,8 +476,9 @@ impl Link {
     pub fn request(&mut self, slot: u8) {
         self.want = Want::Slot { slot, stale: self.want.untaken() };
     }
-    /// The pending request replays a revert (fw `arb_revert`): the table holds neither it nor the Type before it (a load
-    /// was aborted or failed, or the reverted request was stale); its own failure replays too (built-in 0 is rendered).
+    /// The pending request replays a revert (fw `arb_revert`): the table holds neither it nor the
+    /// Type before it (a load was aborted or failed, or the reverted request was stale); its own
+    /// failure replays too (built-in 0 is rendered).
     pub fn replayed(&mut self) {
         if let Want::Slot { stale, .. } = &mut self.want {
             *stale = true;
@@ -475,8 +488,9 @@ impl Link {
     pub fn output_off(&mut self) {
         self.want = Want::OutputOff { stale: self.want.untaken() };
     }
-    /// A built-in table is wanted (the app's current setting): the pass feeds it over several passes
-    /// (`ArbLoad::render_start`); it supersedes a pending request and a running load or render.
+    /// A built-in table is wanted (the app's current setting): the pass feeds it over several
+    /// passes (`ArbLoad::render_start`); it supersedes a pending request and a running load or
+    /// render.
     pub fn render(&mut self) {
         self.want = Want::Render;
     }
@@ -490,7 +504,8 @@ impl Link {
     pub fn set_feed(&mut self, feed: TableFeed) {
         self.feed = feed;
     }
-    /// A request or a supersede mark waits for `take` (the pass has nothing to do while this is false).
+    /// A request or a supersede mark waits for `take` (the pass has nothing to do while this is
+    /// false).
     pub fn pending(&self) -> bool {
         self.want != Want::Nothing
     }
@@ -505,6 +520,7 @@ impl Link {
     }
 }
 
-/// The job's RAM (fw static, the budget <= 116 B with the fw glue); the parser keeps a `,` and a `;` reading of the line.
+/// The job's RAM (fw static, the budget <= 116 B with the fw glue); the parser keeps a `,` and a
+/// `;` reading of the line.
 const _: () =
     assert!(core::mem::size_of::<ArbLoad>() <= 108 + core::mem::size_of::<TablePreview>());

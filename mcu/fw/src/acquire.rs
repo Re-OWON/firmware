@@ -50,10 +50,12 @@ pub(crate) struct Fw {
     host: ClockScanHost,
     /// The read-out arbiter (`Acquire::readout`).
     readout: &'static ReadOut,
-    /// The self-cal correction every start applies on top of the master (stored in the settings file; ZERO = none).
+    /// The self-cal correction every start applies on top of the master (stored in the settings
+    /// file; ZERO = none).
     correction: Correction,
-    /// The phase stored for a configuration key (settings::PhaseKey: image id 0xBE + build 0x06 + image kind 0x05),
-    /// applied after a check instead of a scan (phase::Choice::establish). None = none (boot loads it).
+    /// The phase stored for a configuration key (settings::PhaseKey: image id 0xBE + build 0x06 +
+    /// image kind 0x05), applied after a check instead of a scan (phase::Choice::establish). None =
+    /// none (boot loads it).
     stored: Option<CapPhase>,
     /// The signal generator's state.
     pub(crate) generator: Generator,
@@ -74,8 +76,9 @@ impl StartPort for Fw {
     }
 }
 
-/// Acquisition owner (field `acquire` of `AcqState`, main loop only): the engine (`fpgamap::acquire::Acquire`, reached
-/// as the field `engine`: RUN/STOP, screenshot hold, trigger readings, phase choice) and its fw port.
+/// Acquisition owner (field `acquire` of `AcqState`, main loop only): the engine
+/// (`fpgamap::acquire::Acquire`, reached as the field `engine`: RUN/STOP, screenshot hold, trigger
+/// readings, phase choice) and its fw port.
 pub struct Acquire {
     pub engine: fpgamap::acquire::Acquire,
     pub(crate) fw: Fw,
@@ -113,7 +116,8 @@ impl Acquire {
         self.fw.stored = stored.map(|p| CapPhase { phase: p.phase % phase::PERIOD, ..p });
     }
 
-    /// (loaded key, stored-phase use) of the last phase choice (console PHASE?); None before the first.
+    /// (loaded key, stored-phase use) of the last phase choice (console PHASE?); None before the
+    /// first.
     #[cfg(feature = "debug-cmds")]
     pub fn phase_key(&self) -> Option<(PhaseKey, KeyUse)> {
         self.engine.loaded_key().map(|k| (k, self.engine.phase().key_use()))

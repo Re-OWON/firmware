@@ -1,10 +1,10 @@
 //! Host-test harness: the menu with the two owners the instrument gives it, in one value, so the
-//! menu tests keep their calls. `Menu` = `crate::menu::Menu` + the user's choices (`UserSettings`, owned by
-//! app::command::App::settings in the instrument) + the FFT view itself (owned by the take-run's
-//! view config: the whole `Fft`, as the app holds it; app::controls::fft_options / fft_item_store /
-//! fft_math_guard / fft_view_store model it here, not a rebuild from the menu's option indices,
-//! which lose every field the menu does not show, e.g. the CH1+CH2 turn). Every other method is the
-//! real menu's (Deref).
+//! menu tests keep their calls. `Menu` = `crate::menu::Menu` + the user's choices (`UserSettings`,
+//! owned by app::command::App::settings in the instrument) + the FFT view itself (owned by the
+//! take-run's view config: the whole `Fft`, as the app holds it; app::controls::fft_options /
+//! fft_item_store / fft_math_guard / fft_view_store model it here, not a rebuild from the menu's
+//! option indices, which lose every field the menu does not show, e.g. the CH1+CH2 turn). Every
+//! other method is the real menu's (Deref).
 extern crate std;
 use crate::menu::{
     self, Event, Item, Key, PATH_END, SETTINGS, Setting, TOP, UserSettings, shown_page_for,
@@ -55,8 +55,8 @@ impl Menu {
         }
     }
 
-    /// A key as the instrument runs it: the menu key on the choices + FFT options; an `Event::Fft(item)` moves the
-    /// view's item to its next option (app::controls::fft_item_store).
+    /// A key as the instrument runs it: the menu key on the choices + FFT options; an
+    /// `Event::Fft(item)` moves the view's item to its next option (app::controls::fft_item_store).
     pub(crate) fn key(&mut self, key: Key, now_ms: u32) -> Event {
         let r = self.menu.key(&mut self.user, self.fft.menu_options(), key, now_ms);
         let e = r.event;

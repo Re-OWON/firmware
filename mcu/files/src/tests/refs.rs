@@ -1,5 +1,5 @@
-//! Host tests of the REF glue (`RefIo::key_event`, `image_loaded`, `query`, `Missing::Empty`). The harness is the parent
-//! module's (`Ram`, `file`, `without`, `readout`).
+//! Host tests of the REF glue (`RefIo::key_event`, `image_loaded`, `query`, `Missing::Empty`). The
+//! harness is the parent module's (`Ram`, `file`, `without`, `readout`).
 use super::*;
 use crate::refs::{RefIo, RefQuery, TakeRunView};
 use fpgamap::regs::addr::REF_SHOW;
@@ -147,15 +147,17 @@ fn r4_returns_after_the_mask_when_the_drive_is_free_again() {
     assert_eq!(io.shown().band(), Band::None);
 }
 
-/// A saved NREF.BIN keeps its words biased by 128 (a record saved before the REF layer took signed spans loads as
-/// before): Display On reads the file and uploads the signed span words of the layer.
+/// A saved NREF.BIN keeps its words biased by 128 (a record saved before the REF layer took signed
+/// spans loads as before): Display On reads the file and uploads the signed span words of the
+/// layer.
 #[test]
 fn ref_display_on_uploads_the_signed_words_of_the_biased_record() {
     use super::save::slot_words;
     use fpgamap::regs::addr::SPAN_DATA;
     let (mut d, mut f, mut u) = (ram(), ref_fpga(), UserSettings::new());
     let mut io = saved(&mut d, &mut f, &mut u, 1);
-    // the record holds the biased words: spans (top 0, bottom 0), (1, -1), (2, -2) of `run_of` as 0x8080, 0x817F, 0x827E
+    // the record holds the biased words: spans (top 0, bottom 0), (1, -1), (2, -2) of `run_of` as
+    // 0x8080, 0x817F, 0x827E
     let first = |d: &mut Ram| slot_words(d, 1).expect("the saved slot")[..3].to_vec();
     assert_eq!(first(&mut d), [0x8080, 0x817F, 0x827E]);
     let before = f.writes().len();
@@ -190,7 +192,8 @@ fn ref_key_event_off_hides_the_slot_on_reloads_it_and_a_target_key_touches_no_dr
         "Display On reloads slot R3 from NREF.BIN"
     );
     assert_eq!(u.get(Setting::RefDisplay), 1, "the menu value = the mask bit");
-    // Target -> R4 (not shown): Display re-synced to Off without any drive access (every lend would be refused)
+    // Target -> R4 (not shown): Display re-synced to Off without any drive access (every lend would
+    // be refused)
     d.grants = Some(0);
     u.set(Setting::RefSlot, 3);
     let (used, redraw) = key(&mut io, RefKey::Target, &mut u, &mut d, &mut f);
@@ -227,8 +230,8 @@ fn ref_image_loaded_clears_the_shown_slots_and_drops_a_pending_save() {
     assert!(foreign.writes().is_empty(), "a foreign image has no REF registers");
 }
 
-/// The fields of the REF? query data as one line (a test dump of the files data, not the console line: the mapping
-/// onto console::reply::refs is tested in fw console_cmd file_lines).
+/// The fields of the REF? query data as one line (a test dump of the files data, not the console
+/// line: the mapping onto console::reply::refs is tested in fw console_cmd file_lines).
 fn ref_fields(q: RefQuery) -> std::string::String {
     let mut s = std::format!("mask {:x}", q.mask);
     for (n, slot) in q.read_slots().iter().enumerate() {
@@ -288,8 +291,9 @@ fn ref_query_lists_empty_and_saved_slots_and_names_a_busy_or_missing_drive() {
     assert_eq!(ref_fields(io.query(&mut d)), "mask 4 ERR No drive");
 }
 
-/// The REF? query data (empty, one saved slot with its CRC, refused mid-way, refused, no drive), the fields of the
-/// lines recorded at master 43f683f31 (fw file_lines tests pin the lines of the same fields).
+/// The REF? query data (empty, one saved slot with its CRC, refused mid-way, refused, no drive),
+/// the fields of the lines recorded at master 43f683f31 (fw file_lines tests pin the lines of the
+/// same fields).
 #[test]
 fn ref_query_reply_lines_recorded() {
     let (mut d, mut f, mut u) = (ram(), ref_fpga(), UserSettings::new());
@@ -313,8 +317,9 @@ fn ref_query_reply_lines_recorded() {
     assert_eq!(ref_fields(io.query(&mut d)), "mask 4 ERR No drive");
 }
 
-/// What a store that cannot open shows (D2 causes): Display On names `text` for R2 and shows nothing, Save ends with
-/// `text`, `REF?` ends with ERR `text`; the Ram disk is neither written nor changed by any of it.
+/// What a store that cannot open shows (D2 causes): Display On names `text` for R2 and shows
+/// nothing, Save ends with `text`, `REF?` ends with ERR `text`; the Ram disk is neither written nor
+/// changed by any of it.
 fn assert_no_store_names(d: &mut Ram, writes_before_open: u32, text: &str, cause: Missing) {
     let image = d.d.clone();
     let mut f = ref_fpga();
@@ -397,7 +402,8 @@ fn ref_no_flash_reads_no_drive() {
     assert_no_store_names(&mut d, 0, "No drive", Missing::NoDrive);
 }
 
-/// Rewrites cluster `slot` of the saved NREF.BIN through `edit` (a host or a bit flip changing the stored bytes).
+/// Rewrites cluster `slot` of the saved NREF.BIN through `edit` (a host or a bit flip changing the
+/// stored bytes).
 fn edit_slot(d: &mut Ram, slot: u32, edit: impl FnOnce(&mut [u8; fat::SECTOR])) {
     let v = fat::Volume::mount(d).unwrap();
     let e = v.lookup(d, "SYSTEM/NREF.BIN").unwrap().unwrap();
@@ -407,7 +413,8 @@ fn edit_slot(d: &mut Ram, slot: u32, edit: impl FnOnce(&mut [u8; fat::SECTOR])) 
     v.write_block_at(d, "SYSTEM/NREF.BIN", &e, slot, &b).unwrap();
 }
 
-/// Display On of the Target slot `slot` on a fresh RefIo: what the info line names, and that nothing is shown.
+/// Display On of the Target slot `slot` on a fresh RefIo: what the info line names, and that
+/// nothing is shown.
 fn display_on_names(
     d: &mut Ram,
     slot: u8,
@@ -521,8 +528,9 @@ mod shown_write {
         assert_eq!((r.mask(), r.info(2), r.missing()), (0, None, None));
     }
 
-    /// The Mask band is one upload to R4 (no file access here), the user's mask / info stay, another slot's
-    /// show keeps the band's bit, R4 not shown before: ref_show loses bit 3 at the end; shown before: the caller reloads.
+    /// The Mask band is one upload to R4 (no file access here), the user's mask / info stay,
+    /// another slot's show keeps the band's bit, R4 not shown before: ref_show loses bit 3 at the
+    /// end; shown before: the caller reloads.
     #[test]
     fn mask_band_in_r4_keeps_the_users_state() {
         let words = || (0..300u16).map(|c| 0x8000 + c);

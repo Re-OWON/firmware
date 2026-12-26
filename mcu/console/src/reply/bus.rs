@@ -7,7 +7,8 @@ pub fn reg(reg: u8, value: u16) -> impl ReplyText {
     move |out: &mut Line| raw::put_words(out, "REG", &words![reg, value])
 }
 
-/// `DSET <d> bus <SNCTL0>/<SNWTCFG0>` (the EXMC write timing read back) as the record `%DSET <d> <ctl> <wt>`.
+/// `DSET <d> bus <SNCTL0>/<SNWTCFG0>` (the EXMC write timing read back) as the record
+/// `%DSET <d> <ctl> <wt>`.
 pub fn dset(d: u8, ctl: u32, wt: u32) -> impl ReplyText {
     move |out: &mut Line| raw::put_words(out, "DSET", &words![d, ctl, wt])
 }
@@ -28,8 +29,8 @@ pub struct ReadTest {
     pub first: Option<(u32, u16)>,
 }
 
-/// `XR n <n> wrong <n> be <hex4> b06 <hex4> us <us> bus <ctl>/<wt>[ first <i> <hex4>]` as the record `%XR <n> <wrong> <be> <b06> <us> <ctl> <wt>
-/// <has first> <i> <got>`.
+/// `XR n <n> wrong <n> be <hex4> b06 <hex4> us <us> bus <ctl>/<wt>[ first <i> <hex4>]` as the
+/// record `%XR <n> <wrong> <be> <b06> <us> <ctl> <wt> <has first> <i> <got>`.
 pub fn xr(t: &ReadTest) -> impl ReplyText + '_ {
     move |out: &mut Line| {
         let (i, got) = t.first.unwrap_or((0, 0));

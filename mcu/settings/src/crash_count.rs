@@ -1,7 +1,8 @@
-//! Restarts by the watchdog in a row, kept in RAM that survives a reset: how the bootloader finds an
-//! app that crashes at every start. The bootloader counts and starts the USB rescue at `RESCUE_AT`;
-//! the app sets the count to 0 once it has run for `GOOD_RUN_MS`. Any other kind of reset ends the
-//! row. The count is two words, the second a check value, so the random RAM after power-on reads as
+//! Restarts by the watchdog in a row, kept in RAM that survives a reset: how the bootloader finds
+//! an app that crashes at every start. The bootloader counts and starts the USB rescue at
+//! `RESCUE_AT`; the app sets the count to 0 once it has run for `GOOD_RUN_MS`. Any other kind of
+//! reset ends the row. The count is two words, the second a check value, so the random RAM after
+//! power-on reads as
 //! 0. Pure part: the words are read and written by the bootloader's run.rs and by fw/src/fault.rs.
 
 /// The last 8 bytes of the RAM that survives a reset (fw/memory.x PRESERVED ends below them).
@@ -9,7 +10,8 @@ pub const ADDRESS: u32 = 0x2000_FFE8;
 /// Restarts in a row at which the bootloader starts the rescue instead of the app.
 pub const RESCUE_AT: u32 = 3;
 /// Uptime after which the app counts as running. Longer than the longest watchdog period: 3000
-/// counts of 256 clocks take 19.2 s at 40 kHz and 25.6 s at 30 kHz, the slowest the oscillator gets.
+/// counts of 256 clocks take 19.2 s at 40 kHz and 25.6 s at 30 kHz, the slowest the oscillator
+/// gets.
 pub const GOOD_RUN_MS: u32 = 30_000;
 const CHECK: u32 = u32::from_le_bytes(*b"Loop");
 

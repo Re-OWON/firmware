@@ -1,5 +1,5 @@
-//! Host tests of a restart or a power-off while a file is being written (FWHOST harness: the fw's own passes on a RAM drive):
-//! what the drive holds afterwards.
+//! Host tests of a restart or a power-off while a file is being written (FWHOST harness: the fw's
+//! own passes on a RAM drive): what the drive holds afterwards.
 use super::host_harness::{Harness, drive_with};
 use crate::drive_flash;
 use files::logger::LogSource;
@@ -32,8 +32,8 @@ enum End {
     PowerOff,
 }
 
-/// The next pass restarts the scope (System > Unsafe drive, console REBOOT) or switches it off (auto power-off: the path of
-/// the power key and of the low battery).
+/// The next pass restarts the scope (System > Unsafe drive, console REBOOT) or switches it off
+/// (auto power-off: the path of the power key and of the low battery).
 fn end(h: &mut Harness, how: End) {
     match how {
         End::Restart => {
@@ -114,7 +114,8 @@ fn unfinished_save(how: End) {
     assert_eq!(file("IMAGE1.BMP").map(|b| b.len()), None, "{how:?}");
 }
 
-/// The unit runs on while the power key is held: a save that had no file yet makes none then; if the power stays, it goes on.
+/// The unit runs on while the power key is held: a save that had no file yet makes none then; if
+/// the power stays, it goes on.
 #[test]
 fn no_file_is_made_after_the_power_off() {
     let mut h = Harness::boot(drive_with(&[]));

@@ -1,4 +1,5 @@
-//! The bus sequences of `scope_core::spans` (the model and the pure parts are there; re-exported here).
+//! The bus sequences of `scope_core::spans` (the model and the pure parts are there; re-exported
+//! here).
 use scope_core::spans::*;
 
 mod math;
@@ -10,8 +11,9 @@ use scope_core::window::ChanY;
 
 use crate::{Bus, regs};
 
-/// The trace port writes of `words`, live traces and references alike: span_ptr = {lane [11:9], column 0}, then one
-/// span_data word per column; the port wraps column 299 to column 0 of the next lane of the group (0 -> 1 -> 2, 3 -> .. -> 6).
+/// The trace port writes of `words`, live traces and references alike: span_ptr = {lane [11:9],
+/// column 0}, then one span_data word per column; the port wraps column 299 to column 0 of the next
+/// lane of the group (0 -> 1 -> 2, 3 -> .. -> 6).
 #[inline(always)]
 pub(crate) fn push_lanes<B: Bus>(bus: &mut B, lane: usize, words: impl Iterator<Item = u16>) {
     bus.set_ptr(regs::SPAN_PTR, (lane << 9) as u16);
@@ -33,8 +35,8 @@ fn clear_frame(frame: &mut Frame) {
     frame.iter_mut().for_each(|lane| lane.fill(EMPTY));
 }
 
-/// STATUS [6] SPAN_PENDING: a swap of the span port's buffers is pending (the back buffer is the one about to be shown);
-/// nothing may be written until it is done.
+/// STATUS [6] SPAN_PENDING: a swap of the span port's buffers is pending (the back buffer is the
+/// one about to be shown); nothing may be written until it is done.
 pub fn swap_pending<B: Bus>(bus: &mut B) -> bool {
     bus.read_row(regs::STATUS) & regs::status::SPAN_PENDING != 0
 }
@@ -134,7 +136,8 @@ impl FrameUpload {
     /// # Safety
     /// `p` is valid for writes of a `FrameUpload` and aligned; it is fully initialized afterwards.
     pub unsafe fn init(p: *mut Self) {
-        // SAFETY: the caller's `p`; every field is written exactly once (the `init_matches_new` test compares them).
+        // SAFETY: the caller's `p`; every field is written exactly once (the `init_matches_new`
+        // test compares them).
         unsafe {
             let spans: *mut Span = addr_of_mut!((*p).bufs).cast();
             for i in 0..2 * 2 * SPAN_COLS {
@@ -179,9 +182,10 @@ impl FrameUpload {
         self.shown_ok
     }
 
-    /// A run starts. Nothing owed: `cur` = the buffer not shown, cleared now. A frame owed: it stays untouched and
-    /// the run takes the other buffer (the shown one) only at its first write (`claim`), by when the owed frame has
-    /// normally gone up (the swap clears within one LCD frame) and `shown` stays valid.
+    /// A run starts. Nothing owed: `cur` = the buffer not shown, cleared now. A frame owed: it
+    /// stays untouched and the run takes the other buffer (the shown one) only at its first write
+    /// (`claim`), by when the owed frame has normally gone up (the swap clears within one LCD
+    /// frame) and `shown` stays valid.
     #[inline(never)]
     pub fn start(&mut self) {
         self.claimed = false;
@@ -191,7 +195,8 @@ impl FrameUpload {
         }
     }
 
-    /// The run's first write: `cur` = the buffer not owed (else the one not shown), cleared to EMPTY.
+    /// The run's first write: `cur` = the buffer not owed (else the one not shown), cleared to
+    /// EMPTY.
     fn claim(&mut self) {
         if !self.claimed {
             self.claimed = true;
@@ -201,8 +206,9 @@ impl FrameUpload {
         }
     }
 
-    /// The run's first lane-2 write: cleared to EMPTY. Callers: `cur_with_lane2` (nothing owed) and the end of the run
-    /// (`lane2_mut` before `finished`, `finished`), where an owed frame is superseded by `finished` (see the type doc).
+    /// The run's first lane-2 write: cleared to EMPTY. Callers: `cur_with_lane2` (nothing owed) and
+    /// the end of the run (`lane2_mut` before `finished`, `finished`), where an owed frame is
+    /// superseded by `finished` (see the type doc).
     fn claim_lane2(&mut self) {
         if !self.lane2_claimed {
             self.lane2_claimed = true;
@@ -212,14 +218,15 @@ impl FrameUpload {
     }
 
     /// Span lane 2 of the running run (Trend). Only right before `finished`
-    /// (Trend draws at the run's end): a frame still owed goes at that `finished` (see the type doc).
+    /// (Trend draws at the run's end): a frame still owed goes at that `finished` (see the type
+    /// doc).
     pub fn lane2_mut(&mut self) -> &mut [Span; SPAN_COLS] {
         self.claim_lane2();
         &mut self.lane2
     }
 
-    /// `cur_mut` and lane 2 at once (the Math read writes CH1, CH2 and Math in one pass). None while a
-    /// frame is owed (its lane 2 is this one buffer): the caller waits (see the type doc).
+    /// `cur_mut` and lane 2 at once (the Math read writes CH1, CH2 and Math in one pass). None
+    /// while a frame is owed (its lane 2 is this one buffer): the caller waits (see the type doc).
     pub fn cur_with_lane2(&mut self) -> Option<(&mut Frame, &mut [Span; SPAN_COLS])> {
         if self.owed.is_some() {
             return None;
@@ -234,15 +241,17 @@ impl FrameUpload {
         &self.lane2
     }
 
-    /// `shown_lane2` holds the whole last uploaded lane 2 (false from a run's lane-2 claim to the next upload).
+    /// `shown_lane2` holds the whole last uploaded lane 2 (false from a run's lane-2 claim to the
+    /// next upload).
     pub fn shown_lane2_valid(&self) -> bool {
         self.shown_ok && self.lane2_shown_ok
     }
 
-    /// The finished frame is changed again (deferred FFT publish: lane 1): if `cur` is the shown buffer it moves to
-    /// the other one (copy), so the S lines keep the uploaded frame. Returns the buffer to change; `finished` follows.
-    /// Only with no run between its `start` and its first write: `claim` clears the frame of a run
-    /// that has not written yet (the deferred FFT publish runs with no run active).
+    /// The finished frame is changed again (deferred FFT publish: lane 1): if `cur` is the shown
+    /// buffer it moves to the other one (copy), so the S lines keep the uploaded frame. Returns the
+    /// buffer to change; `finished` follows. Only with no run between its `start` and its first
+    /// write: `claim` clears the frame of a run that has not written yet (the deferred FFT publish
+    /// runs with no run active).
     pub fn redraw(&mut self) -> &mut Frame {
         self.claim();
         if self.cur == self.shown {
@@ -253,7 +262,8 @@ impl FrameUpload {
         self.cur_mut()
     }
 
-    /// The frame in `cur` is final (uploaded by the next `pass`); a frame owed in the other buffer is dropped (counted).
+    /// The frame in `cur` is final (uploaded by the next `pass`); a frame owed in the other buffer
+    /// is dropped (counted).
     pub fn finished(&mut self, draw: bool) {
         self.claim(); // a run without a write finishes the cleared frame
         self.claim_lane2(); // a run without a lane-2 owner finishes lane 2 EMPTY
@@ -268,12 +278,14 @@ impl FrameUpload {
         self.owed.is_some()
     }
 
-    /// Frames dropped since the last call (replaced by a newer finished frame, or no acquisition setup).
+    /// Frames dropped since the last call (replaced by a newer finished frame, or no acquisition
+    /// setup).
     pub fn take_dropped(&mut self) -> u32 {
         core::mem::take(&mut self.dropped)
     }
 
-    /// An all-EMPTY frame to the port: written into the buffer not `cur` (the own spans stay readable).
+    /// An all-EMPTY frame to the port: written into the buffer not `cur` (the own spans stay
+    /// readable).
     fn upload_clear<B: Bus>(&mut self, bus: &mut B) -> bool {
         if swap_pending(bus) {
             return false;
@@ -391,7 +403,8 @@ pub fn display_lanes<B: crate::Bus>(
     let mut buf = [[0i8; trig_align::SRC_MAX]; 2];
     let record = part.samples(acq);
     read_source(bus, single, win, record, count, &mut buf);
-    // the pops before the first and after the last sample of the record are held copies: no ETS bin takes them
+    // the pops before the first and after the last sample of the record are held copies: no ETS bin
+    // takes them
     let (from, to) = crate::window::record_pops(win, record, count);
     let fed = (from as usize, to as usize);
     let src = align.lane & 1;
@@ -425,8 +438,8 @@ pub fn display_lanes<B: crate::Bus>(
     }
 }
 
-/// The `count` source points per lane of an aligned read (<= trig_align::SRC_MAX) of `win` into `buf`, with the samples `record`
-/// of the record only (`window::pop_source`).
+/// The `count` source points per lane of an aligned read (<= trig_align::SRC_MAX) of `win` into
+/// `buf`, with the samples `record` of the record only (`window::pop_source`).
 #[inline(always)]
 fn read_source<B: crate::Bus>(
     bus: &mut B,
@@ -553,7 +566,8 @@ mod tests {
         // SAFETY: a byte fill of the slot's own memory; `init` then writes every field.
         unsafe { core::ptr::write_bytes(slot.as_mut_ptr().cast::<u8>(), 0xAA, size_of_val(&slot)) };
         let b = FrameUpload::new();
-        // SAFETY: the slot is valid and aligned; `init` writes every field, so `assume_init_ref` is sound.
+        // SAFETY: the slot is valid and aligned; `init` writes every field, so `assume_init_ref` is
+        // sound.
         let a = unsafe {
             FrameUpload::init(slot.as_mut_ptr());
             slot.assume_init_ref()
@@ -592,7 +606,8 @@ mod tests {
         use fpga_model::RegFile;
         use std::vec::Vec;
 
-        /// Deterministic spans of both lanes: drawn columns (bottom <= top in the plot rows) and some EMPTY ones.
+        /// Deterministic spans of both lanes: drawn columns (bottom <= top in the plot rows) and
+        /// some EMPTY ones.
         fn random_spans(seed: u32) -> [[Span; SPAN_COLS]; 2] {
             let mut x = seed.wrapping_mul(2654435761) | 1;
             let mut next = || {
@@ -642,8 +657,9 @@ mod tests {
             assert_eq!(Span { top: 99, bottom: -100 }.port_word(), 0x639C);
         }
 
-        /// Two uploads with a frame between: the second is shown, no column of the first left in front; the back
-        /// buffer holds the frame before last (why every upload writes all 300 columns of both lanes).
+        /// Two uploads with a frame between: the second is shown, no column of the first left in
+        /// front; the back buffer holds the frame before last (why every upload writes all 300
+        /// columns of both lanes).
         #[test]
         fn second_upload_replaces_every_column() {
             let (a, b) = (random_spans(7), random_spans(8));
@@ -665,8 +681,8 @@ mod tests {
             clean(&p);
         }
 
-        /// The access list of one pass = the sequence: STATUS read, span_ptr 0, the 300 data words of lane 0, of lane 1
-        /// and of lane 2 (EMPTY: no owner), swap; nothing else.
+        /// The access list of one pass = the sequence: STATUS read, span_ptr 0, the 300 data words
+        /// of lane 0, of lane 1 and of lane 2 (EMPTY: no owner), swap; nothing else.
         #[test]
         fn write_sequence() {
             let s = random_spans(11);
@@ -697,7 +713,8 @@ mod tests {
             f.finished(draw);
         }
 
-        /// FrameUpload on a port with a swap pending: frame `a` uploaded, its swap not taken yet; `shown` holds `a`.
+        /// FrameUpload on a port with a swap pending: frame `a` uploaded, its swap not taken yet;
+        /// `shown` holds `a`.
         fn pending_port(a: &Frame) -> (Port, FrameUpload) {
             let mut p = SpanPort::bus();
             let mut f = FrameUpload::new();
@@ -718,9 +735,9 @@ mod tests {
             assert_eq!(*m, p.front_spans(), "{what}: shown != the port's shown spans");
         }
 
-        /// Retry rule (a): pending at the first attempt, then `frame()`, then the next pass uploads the frame; the
-        /// frame costs exactly 1 + 903 bus accesses (the refused try's STATUS read; STATUS, 902 writes), the writes in
-        /// address order with lane 2 EMPTY; nothing is dropped.
+        /// Retry rule (a): pending at the first attempt, then `frame()`, then the next pass uploads
+        /// the frame; the frame costs exactly 1 + 903 bus accesses (the refused try's STATUS read;
+        /// STATUS, 902 writes), the writes in address order with lane 2 EMPTY; nothing is dropped.
         #[test]
         #[expect(
             clippy::needless_range_loop,
@@ -768,7 +785,8 @@ mod tests {
         }
 
         /// A frame finished during a pending swap stays owed and unchanged while the next run
-        /// starts and fills the other buffer; it is uploaded on the first pass after the swap clears.
+        /// starts and fills the other buffer; it is uploaded on the first pass after the swap
+        /// clears.
         #[test]
         #[expect(
             clippy::needless_range_loop,
@@ -859,8 +877,8 @@ mod tests {
             clean(&p);
         }
 
-        /// A run that starts while a frame is owed fills the shown buffer: `shown_valid` is false until the next
-        /// upload, which makes the finished frame the S lines again.
+        /// A run that starts while a frame is owed fills the shown buffer: `shown_valid` is false
+        /// until the next upload, which makes the finished frame the S lines again.
         #[test]
         fn run_started_with_an_owed_frame_invalidates_shown_until_upload() {
             let (a, b, c) = (random_spans(48), random_spans(49), random_spans(50));
@@ -880,8 +898,9 @@ mod tests {
             clean(&p);
         }
 
-        /// Retry rule (c): pending, then the acquisition setup is gone: the owed frame is dropped (+1) and never
-        /// shown; the clear upload (retried while pending) is the last upload: front all EMPTY.
+        /// Retry rule (c): pending, then the acquisition setup is gone: the owed frame is dropped
+        /// (+1) and never shown; the clear upload (retried while pending) is the last upload: front
+        /// all EMPTY.
         #[test]
         #[expect(
             clippy::needless_range_loop,
@@ -1123,7 +1142,8 @@ mod lane2_tests {
         }))
     }
 
-    /// The lanes that are on, of a whole record, from one read of `win`; a lane that is off stays EMPTY.
+    /// The lanes that are on, of a whole record, from one read of `win`; a lane that is off stays
+    /// EMPTY.
     fn lanes<B: Bus>(
         bus: &mut B,
         acq: &Acq,
@@ -1207,7 +1227,8 @@ mod lane2_tests {
         clean(&p);
     }
 
-    /// A run without a lane-2 owner (Math and Trend off) uploads lane 2 EMPTY (the trace of the run before goes).
+    /// A run without a lane-2 owner (Math and Trend off) uploads lane 2 EMPTY (the trace of the run
+    /// before goes).
     #[test]
     fn run_without_owner_clears_lane2() {
         let (mut p, mut f) = (SpanPort::bus(), FrameUpload::new());
@@ -1218,8 +1239,9 @@ mod lane2_tests {
         clean(&p);
     }
 
-    /// One lane-2 buffer: a run's lane-2 read is refused while a frame is still owed (swap pending);
-    /// once that frame is up the read goes ahead: nothing dropped, S 3 lines invalid until the next upload, which is whole.
+    /// One lane-2 buffer: a run's lane-2 read is refused while a frame is still owed (swap
+    /// pending); once that frame is up the read goes ahead: nothing dropped, S 3 lines invalid
+    /// until the next upload, which is whole.
     #[test]
     fn lane2_claim_waits_for_the_owed_frame() {
         let (mut p, mut f) = (SpanPort::bus(), FrameUpload::new());
@@ -1233,7 +1255,8 @@ mod lane2_tests {
         *f.cur_with_lane2().unwrap().1 = lane(12);
         f.finished(true);
         assert!(!f.pass(&mut p, true).uploaded && f.owed());
-        // run C: its lane-2 read waits while B is owed (B untouched), then goes ahead after B's upload
+        // run C: its lane-2 read waits while B is owed (B untouched), then goes ahead after B's
+        // upload
         f.start();
         assert!(f.cur_with_lane2().is_none() && f.owed());
         assert!(!f.pass(&mut p, true).uploaded);
@@ -1280,7 +1303,8 @@ mod lane2_tests {
         };
         let y = ChanY::default();
         let edge = trig_align::Edge { level: 0, falling: false };
-        // + 1: drawn with vectors (column o = outputs o - 1 and o), the drawn edge is one column right of the outputs
+        // + 1: drawn with vectors (column o = outputs o - 1 and o), the drawn edge is one column
+        //   right of the outputs
         let want = |early: f64| {
             trig_align::nominal_skip(&win, ratio) - ((early * f64::from(ratio)).round() as u16) + 1
         };
@@ -1294,8 +1318,9 @@ mod lane2_tests {
                 let plain = lanes(&mut bus, &acq, &win, [y; 2], true, &mut al);
                 assert_eq!(bus.pops, count as usize);
                 skips[own] = al.skip.expect("the crossing is found");
-                // the skip puts the drawn edge (trig_align::crossing_out: the line fit of the drawn outputs) on column 150;
-                // above ratio 16 the drawn staircase lags the samples' crossing by up to one output
+                // the skip puts the drawn edge (trig_align::crossing_out: the line fit of the drawn
+                // outputs) on column 150; above ratio 16 the drawn staircase lags the samples'
+                // crossing by up to one output
                 assert!(
                     skips[own].abs_diff(want(early[own])) <= 1,
                     "{early:?} lane {lane} ratio {ratio}: skip {}, want {} +-1",
@@ -1338,8 +1363,8 @@ mod lane2_tests {
         assert_eq!((al.skip, f), (Some(trig_align::nominal_skip(&win, ratio)), g));
     }
 
-    /// An INTERP window of `acq` with the Math op `op` on a lane at position `pos`: the window, the Math, the pops of
-    /// its read (the lead included) and the lead.
+    /// An INTERP window of `acq` with the Math op `op` on a lane at position `pos`: the window, the
+    /// Math, the pops of its read (the lead included) and the lead.
     fn interp_math(
         op: scope_core::chan_math::Op,
         pos: i32,
@@ -1362,8 +1387,9 @@ mod lane2_tests {
         (acq, win, math, read.win_len, lead)
     }
 
-    /// The low-pass Math trace of a constant source code 40 at position 20 is the ground-referenced 40 - 20 = 20 in
-    /// every drawn column (the filter runs on codes above the position and the drawn code is taken back to it).
+    /// The low-pass Math trace of a constant source code 40 at position 20 is the ground-referenced
+    /// 40 - 20 = 20 in every drawn column (the filter runs on codes above the position and the
+    /// drawn code is taken back to it).
     #[test]
     fn lpf_interp_trace_is_referenced_to_the_source_position() {
         use scope_core::chan_math::Op;
@@ -1391,8 +1417,9 @@ mod lane2_tests {
         }
     }
 
-    /// A cut record whose first written sample lies inside the filter's lead: the lead's unwritten samples are popped
-    /// and not filtered, the read pops exactly `count` words, and the constant trace is as without the cut.
+    /// A cut record whose first written sample lies inside the filter's lead: the lead's unwritten
+    /// samples are popped and not filtered, the read pops exactly `count` words, and the constant
+    /// trace is as without the cut.
     #[test]
     fn lpf_interp_cut_record_inside_the_lead_pops_the_count() {
         use scope_core::chan_math::Op;
@@ -1505,9 +1532,10 @@ mod lane2_tests {
         edge_sits_at_the_trigger_column(|c| f(c0 + c * 40.0).round() as i32);
     }
 
-    /// The edge position as the unit check (the unit script's `crossing`) and the eye take it: least-squares line
-    /// through the column mid points within +-25 % of the drawn extent around `level`, its crossing of `level` (a
-    /// staircase of the 16-phase interpolation, ratio > 16, is measured by its middle, not by its steps). None = < 2 points.
+    /// The edge position as the unit check (the unit script's `crossing`) and the eye take it:
+    /// least-squares line through the column mid points within +-25 % of the drawn extent around
+    /// `level`, its crossing of `level` (a staircase of the 16-phase interpolation, ratio > 16, is
+    /// measured by its middle, not by its steps). None = < 2 points.
     fn drawn_edge_column(out: &[Span; SPAN_COLS], level: f64) -> Option<f64> {
         let cols: std::vec::Vec<(f64, f64)> = out
             .iter()
@@ -1533,8 +1561,9 @@ mod lane2_tests {
         Some(mx + (level - my) / slope)
     }
 
-    /// A 5 ns/div edge recorded on a unit (CH1 = S 1, GEN PULS 100 kHz RISE=20, INTERP ratio 40, drawn with vectors: column c = points c - 1 and c): the drawn
-    /// point of columns 0..300 (the code shared by the spans of columns c and c + 1), codes.
+    /// A 5 ns/div edge recorded on a unit (CH1 = S 1, GEN PULS 100 kHz RISE=20, INTERP ratio 40,
+    /// drawn with vectors: column c = points c - 1 and c): the drawn point of columns 0..300 (the
+    /// code shared by the spans of columns c and c + 1), codes.
     #[rustfmt::skip]
     const UNIT_EDGE: [i8; 300] = [
         -50, -50, -50, -50, -50, -50, -50, -50, -50, -50, -50, -50, -50, -50, -50, -50, -49, -49, -49, -49, -49, -49, -49, -49, -49, -49, -49, -49,
@@ -1549,8 +1578,8 @@ mod lane2_tests {
         41, 42, 42, 42, 42, 42, 42, 42, 43, 43, 43, 43, 43, 43, 43, 43, 43
     ];
 
-    /// The recorded edge without the steps of its interpolation: the line through the (centre column, value) of each run of
-    /// equal drawn points, and the column where it crosses 0.
+    /// The recorded edge without the steps of its interpolation: the line through the (centre
+    /// column, value) of each run of equal drawn points, and the column where it crosses 0.
     fn edge_line(edge: &[i8]) -> (impl Fn(f64) -> f64, f64) {
         let mut steps: Vec<(f64, f64)> = Vec::new();
         let mut a = 0;
@@ -1577,9 +1606,9 @@ mod lane2_tests {
         (f, c0)
     }
 
-    /// Drawn point `i` of an INTERP window read from the source samples `x(k)` (k = the read's pop index): point n lies
-    /// (n - win_len / 2) / r samples after the trigger sample, source index 3 + SPARE + half_span; the 8 taps of phase
-    /// floor(16 k / r), rounded half up.
+    /// Drawn point `i` of an INTERP window read from the source samples `x(k)` (k = the read's pop
+    /// index): point n lies (n - win_len / 2) / r samples after the trigger sample, source index
+    /// 3 + SPARE + half_span; the 8 taps of phase floor(16 k / r), rounded half up.
     fn interp_point(win: &Window, ratio: u16, i: i32, x: &dyn Fn(i32) -> i32) -> i32 {
         use scope_core::interp::{COEF, TAPS};
         let r = i32::from(ratio);
@@ -1590,9 +1619,10 @@ mod lane2_tests {
         (f64::from(sum) / 16384.0 + 0.5).floor().clamp(-128.0, 127.0) as i32
     }
 
-    /// The spans of a window whose first `points` points are read, point n at row `point(n)` (clamped to the screen):
-    /// point n belongs to column floor(300 n / win_len); a column spans its points, with vectors also the point before
-    /// them, with dots also the point after them (ZIP: only its own points). A column is drawn when its last point is read.
+    /// The spans of a window whose first `points` points are read, point n at row `point(n)`
+    /// (clamped to the screen): point n belongs to column floor(300 n / win_len); a column spans
+    /// its points, with vectors also the point before them, with dots also the point after them
+    /// (ZIP: only its own points). A column is drawn when its last point is read.
     fn point_spans(
         win: &Window,
         points: i32,
@@ -1619,8 +1649,9 @@ mod lane2_tests {
         })
     }
 
-    /// The trace of one channel for a read of `count` words with the samples `x(k)`, computed without the readers and
-    /// ColumnSpans: PASS and ZIP points as read, INTERP points by `interp_point`, each at row `row(code)`.
+    /// The trace of one channel for a read of `count` words with the samples `x(k)`, computed
+    /// without the readers and ColumnSpans: PASS and ZIP points as read, INTERP points by
+    /// `interp_point`, each at row `row(code)`.
     fn expected_lane(
         win: &Window,
         count: u16,
@@ -1636,9 +1667,10 @@ mod lane2_tests {
         }
     }
 
-    /// The Math trace for a read of `count` words with the samples `a(k)`, `b(k)`, computed without the pair stream:
-    /// PASS and INTERP combine the two channels' points with `code`; the ZIP points 2i, 2i + 1 = the lowest and the
-    /// highest code of any pair out of the two extremes of each channel.
+    /// The Math trace for a read of `count` words with the samples `a(k)`, `b(k)`, computed without
+    /// the pair stream: PASS and INTERP combine the two channels' points with `code`; the ZIP
+    /// points 2i, 2i + 1 = the lowest and the highest code of any pair out of the two extremes of
+    /// each channel.
     fn expected_math(
         win: &Window,
         count: u16,
@@ -1661,9 +1693,10 @@ mod lane2_tests {
         }
     }
 
-    /// CH1, CH2 and their sum for PASS, ZIP and INTERP windows in both styles, every column as `expected_lane` / `expected_math` computes it
-    /// from the input samples. The Math read draws the lanes as the read without Math does,
-    /// also with a position and a scale on CH2, whose trace is the one of its own ChanY.
+    /// CH1, CH2 and their sum for PASS, ZIP and INTERP windows in both styles, every column as
+    /// `expected_lane` / `expected_math` computes it from the input samples. The Math read draws
+    /// the lanes as the read without Math does, also with a position and a scale on CH2, whose
+    /// trace is the one of its own ChanY.
     #[test]
     fn display_math_draws_both_lanes_and_their_sum() {
         use scope_core::chan_math::{Lane, Math, Op};
@@ -1794,11 +1827,13 @@ mod lane2_tests {
     }
 
     /// Math = LPF1 of a sine record (amplitude 60 codes, period 11 samples at Fs/22, 200 at
-    /// Fs/399: about twice the cutoff; INTERP 100) in one ZIP, one PASS and one INTERP time base (4K, Sample). Right of column 30
-    /// the Math lane's peak-to-peak / CH1's = the single-pole |H| at the sine's frequency within +-10 % (the filter
-    /// runs per record sample, so its cutoff is the promised fraction of the sample rate in every window mode). The left
-    /// 30 columns are within 2 codes of a reference IIR (f64) run from the record start and drawn the same way (the
-    /// display window's samples; ZIP = a PASS window of its span), so the read's lead hides the filter's start.
+    /// Fs/399: about twice the cutoff; INTERP 100) in one ZIP, one PASS and one INTERP time base
+    /// (4K, Sample). Right of column 30 the Math lane's peak-to-peak / CH1's = the single-pole |H|
+    /// at the sine's frequency within +-10 % (the filter runs per record sample, so its cutoff is
+    /// the promised fraction of the sample rate in every window mode). The left 30 columns are
+    /// within 2 codes of a reference IIR (f64) run from the record start and drawn the same way
+    /// (the display window's samples; ZIP = a PASS window of its span), so the read's lead hides
+    /// the filter's start.
     #[test]
     fn lpf_math_lane_ripple_is_the_single_pole_gain() {
         use crate::window;
@@ -1818,7 +1853,8 @@ mod lane2_tests {
                 let acq = lpf_acq_of(tb);
                 let win = Window::of(&acq);
                 let k = i32::from(CUTOFF_SHIFTS[cutoff as usize]);
-                // the INTERP screen holds ~150 samples: one period of 100 (|H| 0.24) fits right of column 30
+                // the INTERP screen holds ~150 samples: one period of 100 (|H| 0.24) fits right of
+                // column 30
                 let period = match (cutoff, win.mode) {
                     (0, _) => 11.0,
                     (_, Mode::Interp(_)) => 100.0,
@@ -1895,10 +1931,11 @@ mod lane2_tests {
         }
     }
 
-    /// The burst read of `display_math` (two chunk slots, halves drawn during the bursts) draws every lane
-    /// as `expected_lane` / `expected_math` computes it from the samples and pops `count` words: PASS and ZIP windows of every
-    /// timebase, the three ops at equal and unequal V/div (one point's code: `Math::code`, proven over every code pair
-    /// in chan_math), vectors / dots, full and odd / short pop counts.
+    /// The burst read of `display_math` (two chunk slots, halves drawn during the bursts) draws
+    /// every lane as `expected_lane` / `expected_math` computes it from the samples and pops
+    /// `count` words: PASS and ZIP windows of every timebase, the three ops at equal and unequal
+    /// V/div (one point's code: `Math::code`, proven over every code pair in chan_math), vectors /
+    /// dots, full and odd / short pop counts.
     #[test]
     fn display_math_bursts_draw_every_lane_from_the_samples() {
         use scope_core::chan_math::{Lane, Math, Op};
@@ -1942,7 +1979,8 @@ mod lane2_tests {
                 _ => pass += 1,
             }
             let full = win.win_len;
-            // ZIP windows pop whole (max, min) pairs: even counts only (PairStream::lane_a's PEAK chunk rule)
+            // ZIP windows pop whole (max, min) pairs: even counts only (PairStream::lane_a's PEAK
+            // chunk rule)
             let odd_ok = !matches!(win.mode, scope_core::window::Mode::Zip(_));
             for count in [full, full - 1, 1, 2, 33, 34, 62, 64, 66, 96, 97]
                 .into_iter()

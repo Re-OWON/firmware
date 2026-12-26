@@ -24,7 +24,8 @@ mod cold;
 pub struct SelfCalRun {
     pub(crate) model: SelfCal,
     pub(crate) due_ms: u32,
-    /// The ms at which the step gives up waiting for its updates: the missing ones count as no result.
+    /// The ms at which the step gives up waiting for its updates: the missing ones count as no
+    /// result.
     give_up_ms: u32,
     pub(crate) acc: Acc,
     /// The averaged samples of the last step (console SCAL?).
@@ -41,7 +42,8 @@ struct SelfCalEnd {
 }
 
 #[cfg(feature = "debug-cmds")]
-/// The running gain measurement of the ADC halves from the generator's sine (`App::half_gain`): not a Self-cal.
+/// The running gain measurement of the ADC halves from the generator's sine (`App::half_gain`): not
+/// a Self-cal.
 pub struct GainMeas {
     run: GainRun,
     /// The ms from which measure updates count.
@@ -257,8 +259,8 @@ impl App {
 
     /// The Self-cal menu item: a running autoset ends, the generator output goes off
     /// (`idle_for_selfcal`), the run
-    /// replaces the last end and its first step starts. false = the first step did not start: no run (the caller ends
-    /// it with `selfcal_end`, `SelfCalNote::NoAcquisition`).
+    /// replaces the last end and its first step starts. false = the first step did not start: no
+    /// run (the caller ends it with `selfcal_end`, `SelfCalNote::NoAcquisition`).
     pub fn selfcal_begin<P: Ports>(&mut self, ports: &mut P, ms: u32) -> bool {
         self.idle_for_selfcal(ports);
         self.selfcal = SelfCalState::Run(SelfCalRun::new());
@@ -290,8 +292,8 @@ impl App {
         (period * 2 * u64::from(n)).min(u64::from(u32::MAX)) as u32
     }
 
-    /// A fresh measure update: counts toward the running step once its settle time is over (the first update after a
-    /// restart still shows the old level).
+    /// A fresh measure update: counts toward the running step once its settle time is over (the
+    /// first update after a restart still shows the old level).
     pub fn selfcal_measured(&mut self, ms: u32) {
         let meas = &self.meas_last;
         let settled = |due_ms: u32| reached(ms, due_ms);
@@ -307,8 +309,9 @@ impl App {
         }
     }
 
-    /// One step once the averaged updates are in; Some((note, Done)) when the run ended (`selfcal().last()` = how it
-    /// ended, its model's correction = the one to store on Done). The caller ends it with `selfcal_end`.
+    /// One step once the averaged updates are in; Some((note, Done)) when the run ended
+    /// (`selfcal().last()` = how it ended, its model's correction = the one to store on Done). The
+    /// caller ends it with `selfcal_end`.
     pub fn selfcal_step<P: Ports>(
         &mut self,
         ports: &mut P,
@@ -344,7 +347,8 @@ impl App {
         Some((note, done))
     }
 
-    /// After a run: the stored correction (`stored`, None = none) in force and the user's acquisition back.
+    /// After a run: the stored correction (`stored`, None = none) in force and the user's
+    /// acquisition back.
     pub fn selfcal_end<P: Ports>(
         &mut self,
         ports: &mut P,
@@ -364,8 +368,9 @@ impl App {
         let _ = self.start(Start::SelfCalEnd, ports);
     }
 
-    /// A console / recall restart ends a running Self-cal: the stored correction back in force before the caller's
-    /// restart (no last run left). true = a run was cancelled (note Cancel); no run = no change.
+    /// A console / recall restart ends a running Self-cal: the stored correction back in force
+    /// before the caller's restart (no last run left). true = a run was cancelled (note Cancel); no
+    /// run = no change.
     pub fn selfcal_cancel<P: Ports>(&mut self, ports: &mut P, stored: &Option<Correction>) -> bool {
         let back = match self.selfcal.back() {
             Some(back) => back,
@@ -378,7 +383,8 @@ impl App {
     }
 
     /// Any key (panel, console KEY, remote) cancels a running Self-cal: the ended run stays, the
-    /// stored correction comes back and the user's acquisition restarts (`selfcal_end`). true = a run was cancelled (note Cancel).
+    /// stored correction comes back and the user's acquisition restarts (`selfcal_end`). true = a
+    /// run was cancelled (note Cancel).
     pub fn selfcal_key_cancel<P: Ports>(
         &mut self,
         ports: &mut P,
@@ -386,7 +392,8 @@ impl App {
     ) -> bool {
         #[cfg(feature = "debug-cmds")]
         if let Some(back) = self.selfcal.back() {
-            // a gain measurement leaves no end: the correction in force before it back, the user's acquisition restarts
+            // a gain measurement leaves no end: the correction in force before it back, the user's
+            // acquisition restarts
             self.selfcal = SelfCalState::Idle;
             self.gain_end(ports, Some(back));
             return true;
@@ -400,12 +407,13 @@ impl App {
     }
 
     #[cfg(feature = "debug-cmds")]
-    /// Console `SCAL GAIN <ch>`: the gain ratio of the ADC halves from the generator's sine at TONE_UHZ on that
-    /// channel (`scope_core::half_gain`). The first call starts it, the same call returns `Run`
-    /// until it ends, then the result once. The generator is checked and never changed: anything
-    /// but that sine is refused. It ends with `in_force` and the user's acquisition back; a key or
-    /// a console restart cancels it (`selfcal_cancel`); a kind of record whose updates do not come
-    /// within 2 x AVG_UPDATES periods ends it as `GainFail::NoSignal`. Storing is the caller's.
+    /// Console `SCAL GAIN <ch>`: the gain ratio of the ADC halves from the generator's sine at
+    /// TONE_UHZ on that channel (`scope_core::half_gain`). The first call starts it, the same call
+    /// returns `Run` until it ends, then the result once. The generator is checked and never
+    /// changed: anything but that sine is refused. It ends with `in_force` and the user's
+    /// acquisition back; a key or a console restart cancels it (`selfcal_cancel`); a kind of record
+    /// whose updates do not come within 2 x AVG_UPDATES periods ends it as `GainFail::NoSignal`.
+    /// Storing is the caller's.
     #[inline(never)]
     pub fn half_gain<P: Ports>(
         &mut self,
@@ -468,8 +476,8 @@ impl App {
     }
 
     #[cfg(feature = "debug-cmds")]
-    /// The words of the records due now in force and the acquisition started; updates count after `wait` ms. false = it
-    /// did not start.
+    /// The words of the records due now in force and the acquisition started; updates count after
+    /// `wait` ms. false = it did not start.
     fn gain_apply<P: Ports>(&mut self, ports: &mut P, ms: u32, wait: u32) -> bool {
         let SelfCalState::Gain(g) = &mut self.selfcal else {
             return false;

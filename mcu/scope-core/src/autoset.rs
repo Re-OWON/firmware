@@ -21,8 +21,9 @@ pub const TARGET_DIV: u64 = 5;
 /// HYPOTHESIS: the noise is below this at every range; the peak-to-peak codes of an open input
 /// read at each range would prove it.
 pub const FLAT_CODES: u8 = 8;
-/// A level this close to the rails counts as clipped (signed codes). The measure levels saturate at +119 / -120 (unit
-/// measured on both channels), not at the ADC's -128..127: 120 never flagged the top rail. 2 codes margin, still above the
+/// A level this close to the rails counts as clipped (signed codes). The measure levels saturate at
+/// +119 / -120 (unit measured on both channels), not at the ADC's -128..127: 120 never flagged the
+/// top rail. 2 codes margin, still above the
 /// +-100 px screen edge a fitted signal stays inside.
 pub const CLIP_CODE: i8 = 117;
 /// At least this many periods across the 12 screen divisions.
@@ -44,8 +45,9 @@ pub const MAX_PASSES: u8 = 12;
 /// Timebase when no period is found (1 ms/div).
 pub const TB_DEFAULT: Tb = Tb::Ms1;
 
-/// The level results of one channel measure that the autoset and the self-cal both judge (`clipped`, `flat`); the
-/// mean is relative to the reference the producer names (autoset: the GND marker; self-cal: the screen centre).
+/// The level results of one channel measure that the autoset and the self-cal both judge
+/// (`clipped`, `flat`); the mean is relative to the reference the producer names (autoset: the GND
+/// marker; self-cal: the screen centre).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LevelSample {
     /// Mean in milli-codes.
@@ -77,12 +79,14 @@ impl LevelSample {
 /// One channel's settled measure results at the Setup the pass ran with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ChMeas {
-    /// The levels, the mean relative to the GND marker in milli-codes (measure::Update::mean_gnd_milli_code).
+    /// The levels, the mean relative to the GND marker in milli-codes
+    /// (measure::Update::mean_gnd_milli_code).
     pub level: LevelSample,
-    /// Period (measure::period_ps at the pass's sample rate, or the FPGA counter's when `hidden`), None = no edges.
+    /// Period (measure::period_ps at the pass's sample rate, or the FPGA counter's when `hidden`),
+    /// None = no edges.
     pub period_ps: Option<u64>,
-    /// The record does not show the period: too short, or sampled too slowly (flat, or an alias of a longer period). Its
-    /// levels say nothing about the signal.
+    /// The record does not show the period: too short, or sampled too slowly (flat, or an alias of
+    /// a longer period). Its levels say nothing about the signal.
     pub hidden: bool,
 }
 
@@ -321,16 +325,17 @@ impl Autoset {
         self.clip = Some((top - 2).clamp(0, i16::from(CLIP_CODE)) as i8);
     }
 
-    /// The Setup the first pass measures with: the user's channels and ranges, Auto sweep (records without a trigger).
-    /// Also an edge trigger without holdoff: a pulse, runt or serial trigger finds nothing in a
-    /// plain signal and a long holdoff hides edges, so every pass and the Setup AUTO ends with
-    /// carry them.
+    /// The Setup the first pass measures with: the user's channels and ranges, Auto sweep (records
+    /// without a trigger). Also an edge trigger without holdoff: a pulse, runt or serial trigger
+    /// finds nothing in a plain signal and a long holdoff hides edges, so every pass and the Setup
+    /// AUTO ends with carry them.
     pub fn begin(user: &Setup) -> Setup {
         let mut s = *user;
         s.trig_qual = TrigQual::EDGE;
         s.sweep = Sweep::Auto;
         s.h_pos_ps = 0;
-        // A slow user timebase would make the first pass wait minutes; the no-edge search goes slower.
+        // A slow user timebase would make the first pass wait minutes; the no-edge search goes
+        // slower.
         s.tb = s.tb.min(TB_DEFAULT);
         s
     }
@@ -641,8 +646,9 @@ impl Autoset {
 /// Signal + offset room in divisions: POS_SPAN (3 div) of position + 4 div of half screen.
 pub(crate) const OFFSET_ROOM_DIV: u64 = (POS_SPAN / PX_PER_DIV) as u64 + 4;
 
-/// Whether a signal of `vpp_uv` around a mean of `mean_uv` (absolute, from GND) fits range `r`: at most TARGET_DIV
-/// divisions tall and its far edge within OFFSET_ROOM_DIV of GND (centred by the position, still on screen).
+/// Whether a signal of `vpp_uv` around a mean of `mean_uv` (absolute, from GND) fits range `r`: at
+/// most TARGET_DIV divisions tall and its far edge within OFFSET_ROOM_DIV of GND (centred by the
+/// position, still on screen).
 pub fn fits(vpp_uv: u64, mean_uv: u64, r: u8) -> bool {
     let vdiv = u64::from(vdiv_uv(r));
     vpp_uv <= TARGET_DIV * vdiv && mean_uv + vpp_uv / 2 <= OFFSET_ROOM_DIV * vdiv
@@ -658,15 +664,15 @@ fn mean_px(mean_milli_code: i32, vdiv_old: u64, vdiv_new: u64) -> i64 {
     i64::from(mean_milli_code) * vdiv_old as i64 / vdiv_new as i64 / 1000
 }
 
-/// Position (px of the GND marker) that puts a mean of `mean_milli_code` (measured at `vdiv_old`) at screen centre at
-/// `vdiv_new`, clamped to the position span.
+/// Position (px of the GND marker) that puts a mean of `mean_milli_code` (measured at `vdiv_old`)
+/// at screen centre at `vdiv_new`, clamped to the position span.
 pub fn centre_pos(mean_milli_code: i32, vdiv_old: u64, vdiv_new: u64) -> i32 {
     let px = mean_px(mean_milli_code, vdiv_old, vdiv_new);
     (-px).clamp(-i64::from(POS_SPAN), i64::from(POS_SPAN)) as i32
 }
 
-/// Records a pass waits for after applying its Setup (the first may still hold the old setup, the second runs with
-/// the thresholds of the old range; the third is clean).
+/// Records a pass waits for after applying its Setup (the first may still hold the old setup, the
+/// second runs with the thresholds of the old range; the third is clean).
 pub const SETTLE_RECORDS: u64 = 3;
 /// Measure update period of the app (ms) the settle time adds once.
 pub const SETTLE_UPDATE_MS: u64 = 100;
@@ -691,9 +697,10 @@ pub fn settle_ms(s: &Setup) -> u32 {
         as u32
 }
 
-/// Time (ms) after applying `s` until the measure results come from a record of `s` even on an edge-less input: the
-/// first record comes only after the FPGA auto timeout, then the settle records (an autoset
-/// pass on a flat input read the previous setup's results after `settle_ms` alone, 400 ms < AUTO_TIMEOUT_MS).
+/// Time (ms) after applying `s` until the measure results come from a record of `s` even on an
+/// edge-less input: the first record comes only after the FPGA auto timeout, then the settle
+/// records (an autoset pass on a flat input read the previous setup's results after `settle_ms`
+/// alone, 400 ms < AUTO_TIMEOUT_MS).
 pub fn fresh_ms(s: &Setup) -> u32 {
     settle_ms(s).saturating_add(AUTO_TIMEOUT_MS as u32)
 }
@@ -759,8 +766,8 @@ mod tests {
         }
     }
 
-    /// A clipping ADC view of a sine of `vpp_uv` around `dc_uv` at Setup `s` channel 0 (measure levels saturate at the
-    /// rails measured on the device +119 / -120).
+    /// A clipping ADC view of a sine of `vpp_uv` around `dc_uv` at Setup `s` channel 0 (measure
+    /// levels saturate at the rails measured on the device +119 / -120).
     fn adc_view(s: &Setup, dc_uv: i64, vpp_uv: i64, period_ps: u64) -> ChMeas {
         adc_view_rails(s, dc_uv, vpp_uv, period_ps, (-120, 119))
     }
@@ -792,8 +799,9 @@ mod tests {
 
     #[test]
     fn small_ac_on_large_dc_converges_on_screen() {
-        // 2 V DC + 0.4 Vpp at 1 V/div; 5 V rail + 1 Vpp ripple. Device: 1 Vpp on +1 V from 200 mV/div
-        // pos 0 (top at the +119 rail: was not 'clipped' with CLIP_CODE 120 -> ended at 200 mV/div off screen).
+        // 2 V DC + 0.4 Vpp at 1 V/div; 5 V rail + 1 Vpp ripple. Device: 1 Vpp on +1 V from 200
+        // mV/div pos 0 (top at the +119 rail: was not 'clipped' with CLIP_CODE 120 -> ended at 200
+        // mV/div off screen).
         let r200 = VDIV_UV.iter().position(|&v| v == 200_000).unwrap() as u8;
         let def = Setup::default().ch[0].range;
         for (dc, vpp, r0) in [
@@ -880,7 +888,8 @@ mod tests {
 
     #[test]
     fn fw_glue_helpers() {
-        // mean relative to the GND marker: record mean 30 codes, trace at +10 -> 20 codes above GND; p2p = max - min.
+        // mean relative to the GND marker: record mean 30 codes, trace at +10 -> 20 codes above
+        // GND; p2p = max - min.
         let mut s = Setup::default();
         s.ch[0].pos = 10;
         let l = crate::meas_stream::SignalLevels {
@@ -942,7 +951,8 @@ mod tests {
 
     #[test]
     fn helpers() {
-        // 2 Vpp -> 500 mV/div (4 div), 3 Vpp -> 1 V/div (5 div = 5 V >= 3 V; 500 mV x 5 = 2.5 V too small).
+        // 2 Vpp -> 500 mV/div (4 div), 3 Vpp -> 1 V/div (5 div = 5 V >= 3 V; 500 mV x 5 = 2.5 V too
+        // small).
         assert_eq!(VDIV_UV[fit_range(2_000_000, 0) as usize], 500_000);
         assert_eq!(VDIV_UV[fit_range(3_000_000, 0) as usize], 1_000_000);
         assert_eq!(fit_range(u64::MAX / 8, 0), RANGE_MAX);
@@ -998,7 +1008,8 @@ mod tests {
         let Step::Again(n2) = a.step(&n, [Some(sine(40, 20_000, Some(10_000_000))), None]) else {
             panic!()
         };
-        // 320 mVpp -> 100 mV/div (3.2 div); mean 160 mV = 40 px at 100 mV/div -> pos -40, level +40.
+        // 320 mVpp -> 100 mV/div (3.2 div); mean 160 mV = 40 px at 100 mV/div -> pos -40, level
+        // +40.
         assert_eq!(
             (VDIV_UV[n2.ch[0].range as usize], n2.ch[0].pos, n2.trig_level_px),
             (100_000, -40, 40)
@@ -1060,8 +1071,9 @@ mod tests {
 
     #[test]
     fn flat_record_at_a_fast_timebase_searches_slower() {
-        // Seen on the device: 200 Hz 400 mVpp square from a 20 kHz setup (10 us/div, 1 V/div): the pass record held one
-        // level (p2p 0, mean -5 codes); the old model kept 10 us/div and stopped.
+        // Seen on the device: 200 Hz 400 mVpp square from a 20 kHz setup (10 us/div, 1 V/div): the
+        // pass record held one level (p2p 0, mean -5 codes); the old model kept 10 us/div and
+        // stopped.
         let mut a = Autoset::new();
         let mut s = Setup::default();
         s.ch[1].on = false;
@@ -1134,7 +1146,8 @@ mod tests {
 
     #[test]
     fn a_trigger_source_that_is_off_does_not_stop_the_search() {
-        // CH1 on, CH2 off but the trigger source: a slow square looks flat at 10 us/div, and AUTO triggers on CH1.
+        // CH1 on, CH2 off but the trigger source: a slow square looks flat at 10 us/div, and AUTO
+        // triggers on CH1.
         let mut a = Autoset::new();
         let mut s = Setup { tb: Tb::Us5, trig_source: ChannelId::Ch2, ..Setup::default() };
         s.ch[1].on = false;
@@ -1235,7 +1248,8 @@ mod tests {
         }
     }
 
-    /// AUTO on sines (Hz, uVpp per channel; 0 Hz = channel off) from timebase `tb`: the final Setup and the passes.
+    /// AUTO on sines (Hz, uVpp per channel; 0 Hz = channel off) from timebase `tb`: the final Setup
+    /// and the passes.
     fn auto_on(tb: Tb, sig: [(f64, f64); 2]) -> (Setup, u8) {
         let mut user = Setup { tb, ..Setup::default() };
         for c in 0..2 {
@@ -1351,7 +1365,8 @@ mod tests {
     }
 
     /// A channel that clips in every record of its own timebase, or whose period reads differently
-    /// in each pass: AUTO ends at the largest range or after `MAX_PASSES`, at the source's timebase.
+    /// in each pass: AUTO ends at the largest range or after `MAX_PASSES`, at the source's
+    /// timebase.
     #[test]
     fn a_hidden_channel_that_never_settles_ends_at_the_sources_timebase() {
         let fast = sine(100, 0, Some(1_000_000));
@@ -1413,8 +1428,8 @@ mod tests {
         assert_eq!(kept, [], "(level of the looks in codes, looks, end range)");
     }
 
-    /// A tone at a multiple of the sample rate is a flat record or a slow alias at the user's timebase; AUTO still ends
-    /// on its own period and height. 500 us/div samples at 500 kSa/s.
+    /// A tone at a multiple of the sample rate is a flat record or a slow alias at the user's
+    /// timebase; AUTO still ends on its own period and height. 500 us/div samples at 500 kSa/s.
     #[test]
     fn a_tone_above_the_sample_rate_is_found() {
         for (f, vpp) in [

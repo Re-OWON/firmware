@@ -1,5 +1,6 @@
-//! One engine, several transports (fw: USBTMC and the CDC console's `SCPI <msg>` lines): the refusal while a
-//! message is suspended and the output overflow rule live here once. Host tests: tests.rs (session_*).
+//! One engine, several transports (fw: USBTMC and the CDC console's `SCPI <msg>` lines): the
+//! refusal while a message is suspended and the output overflow rule live here once. Host tests:
+//! tests.rs (session_*).
 
 use crate::{Device, Error, Full, Output, Run, Scpi};
 
@@ -12,8 +13,9 @@ pub enum Transport {
 
 /// A transport's response sink of one engine run (`execute` / `resume`).
 pub trait Reply: Output {
-    /// The run overflowed (`Full`): drop the output by the transport's rule and end the reply with the failed query's
-    /// empty line (seen on the device: an empty response made the waiting read end with nothing and queued -420).
+    /// The run overflowed (`Full`): drop the output by the transport's rule and end the reply with
+    /// the failed query's empty line (seen on the device: an empty response made the waiting read
+    /// end with nothing and queued -420).
     fn overflowed(&mut self);
 }
 
@@ -33,7 +35,8 @@ impl<D: Device> ScpiSession<D> {
         self.engine.owner()
     }
 
-    /// A message is suspended: no message starts (USBTMC holds its request, the console refuses its line).
+    /// A message is suspended: no message starts (USBTMC holds its request, the console refuses its
+    /// line).
     pub fn busy(&self) -> bool {
         self.owner().is_some()
     }
@@ -46,8 +49,8 @@ impl<D: Device> ScpiSession<D> {
         self.engine.status_byte(mav)
     }
 
-    /// Executes a message of `from`. None = refused, nothing ran: a message (either transport's) is suspended.
-    /// `Run::Suspended` makes `from` the owner; an overflow ends the message (`end`).
+    /// Executes a message of `from`. None = refused, nothing ran: a message (either transport's) is
+    /// suspended. `Run::Suspended` makes `from` the owner; an overflow ends the message (`end`).
     pub fn execute(
         &mut self,
         from: Transport,
@@ -62,15 +65,16 @@ impl<D: Device> ScpiSession<D> {
         Some(self.end(r, out))
     }
 
-    /// Continues the owner's suspended message (`message` and `out` are the owner's). Without an owner: Complete,
-    /// nothing runs.
+    /// Continues the owner's suspended message (`message` and `out` are the owner's). Without an
+    /// owner: Complete, nothing runs.
     pub fn resume(&mut self, device: &mut D::Run<'_>, message: &[u8], out: &mut dyn Reply) -> Run {
         let r = self.engine.resume(device, message, out);
         self.end(r, out)
     }
 
-    /// Device clear of `from` (USBTMC INITIATE_CLEAR, or the transport dropped the owner's message: USB reset).
-    /// Drops the suspension only if `from` owns it: another transport's suspended message is not this one's to drop.
+    /// Device clear of `from` (USBTMC INITIATE_CLEAR, or the transport dropped the owner's message:
+    /// USB reset). Drops the suspension only if `from` owns it: another transport's suspended
+    /// message is not this one's to drop.
     pub fn device_clear(&mut self, from: Transport) {
         if self.owner() == Some(from) {
             self.engine.device_clear();

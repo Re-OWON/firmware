@@ -3,15 +3,16 @@
 //! FPGA REF RAM.
 //!
 //! FPGA REF layer: 4 slots (span_ptr lanes 3..6) x 300 columns of one
-//! 16-bit word each; the layer holds the signed span words of the live lanes (`spans::Span::port_word`). A pixel of
-//! plot column c, trace row y (+y up, -100..=99) shows the REF colour when the slot's ref_show bit is set and the
-//! column's bottom <= y <= top. A column without a trace holds the empty span, which never hits; the upload always
-//! writes all 300 columns. Below the CH spans, above the graticule; one colour for all slots. Write-only: the MCU keeps
-//! no copy (the file is the copy).
+//! 16-bit word each; the layer holds the signed span words of the live lanes
+//! (`spans::Span::port_word`). A pixel of plot column c, trace row y (+y up, -100..=99) shows the
+//! REF colour when the slot's ref_show bit is set and the column's bottom <= y <= top. A column
+//! without a trace holds the empty span, which never hits; the upload always writes all 300
+//! columns. Below the CH spans, above the graticule; one colour for all slots. Write-only: the MCU
+//! keeps no copy (the file is the copy).
 //!
-//! The saved record keeps its own word, the span biased by 128 (`word`: `top + 128`, `bottom + 128` as unsigned
-//! bytes), so records saved before the layer took signed words still load; `port_word` converts at the upload
-//! (`fpgamap::refwave::upload`).
+//! The saved record keeps its own word, the span biased by 128 (`word`: `top + 128`, `bottom + 128`
+//! as unsigned bytes), so records saved before the layer took signed words still load; `port_word`
+//! converts at the upload (`fpgamap::refwave::upload`).
 //!
 //! Slot record (one cluster, `CLUSTER` bytes; all multi-byte fields LE):
 //! - 0..4 magic "NREF", 4..6 version, 6 source channel (0 = CH1), 7 V/div index (fe range), 8
@@ -39,7 +40,8 @@ pub const COLS: usize = crate::spans::SPAN_COLS;
 /// The record's cluster (= fat::SECTOR; settings tests check it).
 pub const CLUSTER: usize = 4096;
 
-/// The record word of an undrawn column (spans::EMPTY, biased): bottom byte 255 > top byte 0, never hit.
+/// The record word of an undrawn column (spans::EMPTY, biased): bottom byte 255 > top byte 0, never
+/// hit.
 pub const EMPTY_RECORD_WORD: u16 = 0x00FF;
 
 const MAGIC: [u8; 4] = *b"NREF";
@@ -97,8 +99,8 @@ pub const fn word_hit(word: u16, y: i32) -> bool {
     bottom <= y && y <= top
 }
 
-/// The span word the REF layer holds for a record word: both bytes signed instead of biased by 128, so the top bit of
-/// each byte flips (EMPTY_RECORD_WORD -> `spans::EMPTY_WORD`).
+/// The span word the REF layer holds for a record word: both bytes signed instead of biased by 128,
+/// so the top bit of each byte flips (EMPTY_RECORD_WORD -> `spans::EMPTY_WORD`).
 pub const fn port_word(word: u16) -> u16 {
     word ^ 0x8080
 }
@@ -126,8 +128,8 @@ pub enum Stale {
     Lost,
 }
 
-/// The record's Info when the cluster holds a valid record (magic, version, CRC, every field and word in range); the
-/// words stay in the cluster (`words`): no 600 B copy on the stack.
+/// The record's Info when the cluster holds a valid record (magic, version, CRC, every field and
+/// word in range); the words stay in the cluster (`words`): no 600 B copy on the stack.
 pub fn decode(b: &[u8; CLUSTER]) -> Option<Info> {
     classify(b).ok()
 }
@@ -177,7 +179,8 @@ mod tests {
         assert!(word_hit(0x8080, 0) && !word_hit(0x8080, 1) && !word_hit(0x8080, -1));
         // rows no signed byte holds: 0 +- 256 is not row 0
         assert!(!word_hit(0x8080, 256) && !word_hit(0x8080, -256));
-        // the record word converts to the signed span word of the layer: the same hit for every row and span
+        // the record word converts to the signed span word of the layer: the same hit for every row
+        // and span
         assert_eq!(port_word(EMPTY_RECORD_WORD), crate::spans::EMPTY_WORD);
         for (top, bottom) in [(0i8, 0i8), (99, -100), (5, -3), (-100, -100), (99, 99)] {
             let s = Span { top, bottom };
@@ -219,7 +222,8 @@ mod tests {
         assert_eq!(resealed(&|b| b[RANGE_AT] = RANGE_MAX + 1), None, "range high");
         assert_eq!(resealed(&|b| b[TB_AT] = crate::timebase::TIMEBASES as u8), None, "timebase");
         assert_eq!(resealed(&|b| b[PROBE_AT] = 6), None, "probe");
-        // a word below the plot (bottom -101), above it (top 100), upside down (bottom > top, not EMPTY)
+        // a word below the plot (bottom -101), above it (top 100), upside down (bottom > top, not
+        // EMPTY)
         for bad in [(27u16 << 8) | 27, (228 << 8) | 100, (100 << 8) | 101] {
             assert_eq!(
                 resealed(&|b| b[WORDS_AT + 20..WORDS_AT + 22].copy_from_slice(&bad.to_le_bytes())),
@@ -231,7 +235,8 @@ mod tests {
         let mut b = good;
         b[WORDS_AT + 5] ^= 1;
         assert_eq!(decode(&b), None, "CRC");
-        // the reason: no magic = never saved, magic + another version, magic + version + any failure = lost
+        // the reason: no magic = never saved, magic + another version, magic + version + any
+        // failure = lost
         assert_eq!(classify(&[0u8; CLUSTER]), Err(Stale::Empty));
         assert_eq!(classify(&[0xFFu8; CLUSTER]), Err(Stale::Empty));
         let mut b = good;

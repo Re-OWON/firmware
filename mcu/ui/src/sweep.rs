@@ -1,13 +1,13 @@
-//! Band sweep: a requested redraw = only the requested bands drawn from the current state and uploaded in ascending
-//! order, spread over passes by a time budget (the interface v3 overlay pointer places each band
-//! alone, glass::display::begin_band).
-//! A request during a sweep runs one more sweep of its bands after it; of a tracked change only the
-//! bands drawn before it wait for that sweep (they show the older state until then).
+//! Band sweep: a requested redraw = only the requested bands drawn from the current state and
+//! uploaded in ascending order, spread over passes by a time budget (the interface v3 overlay
+//! pointer places each band alone, glass::display::begin_band). A request during a sweep runs one
+//! more sweep of its bands after it; of a tracked change only the bands drawn before it wait for
+//! that sweep (they show the older state until then).
 //!
-//! The sequencer only: no bus or DMA code here. Its hardware contact (palette + backlight at a sweep start, the band
-//! pointer + the band push) is a `BandSink` the firmware implements over `fpgamap::glass` and its DMA; time is a cycle
-//! counter function; the redraw request mask is a function polled at a sweep start. All generic (monomorphised, no dyn
-//! besides the draw callback).
+//! The sequencer only: no bus or DMA code here. Its hardware contact (palette + backlight at a
+//! sweep start, the band pointer + the band push) is a `BandSink` the firmware implements over
+//! `fpgamap::glass` and its DMA; time is a cycle counter function; the redraw request mask is a
+//! function polled at a sweep start. All generic (monomorphised, no dyn besides the draw callback).
 
 use crate::BandFrame;
 use crate::screen::{Drawn, Page, Screen};
@@ -31,9 +31,11 @@ fn page_slot(page: Page) -> u8 {
 enum PageSweep {
     /// No page change waiting for its sweep.
     None,
-    /// `track` saw a page change; its bands wait for the next sweep start (a sweep running at the change ends first).
+    /// `track` saw a page change; its bands wait for the next sweep start (a sweep running at the
+    /// change ends first).
     Changed,
-    /// The sweep that started after the change runs; its end (complete or a failed push) ends the page sweep.
+    /// The sweep that started after the change runs; its end (complete or a failed push) ends the
+    /// page sweep.
     Running,
 }
 
@@ -50,24 +52,25 @@ pub enum SweepEnd {
 pub trait BandSink {
     /// Kind of a failed band push (kept as the sweep's `last_push_error`).
     type Error: Copy;
-    /// A sweep's first band: palette and backlight (registers may be at power-up after RELOAD). No push runs here.
+    /// A sweep's first band: palette and backlight (registers may be at power-up after RELOAD). No
+    /// push runs here.
     fn begin_sweep(&mut self, backlight: u16);
-    /// Place band `band` and push its `bytes`; `during` runs once while the push runs (the next band is drawn there).
-    /// Returns after `during` has run and the push has ended.
+    /// Place band `band` and push its `bytes`; `during` runs once while the push runs (the next
+    /// band is drawn there). Returns after `during` has run and the push has ended.
     fn push_while(
         &mut self,
         band: usize,
         bytes: &[u8],
         during: impl FnOnce(),
     ) -> Result<(), Self::Error>;
-    /// Error path test (console XE): the failing bus access that stands in for a band push (no push runs; the sweep
-    /// still runs `during` after it).
+    /// Error path test (console XE): the failing bus access that stands in for a band push (no push
+    /// runs; the sweep still runs `during` after it).
     #[cfg(any(test, feature = "debug-cmds"))]
     fn bus_fault(&mut self) -> Result<(), Self::Error>;
 }
 
-/// The hardware side one sweep call works with: the band sink, the cycle clock (rate = `Sweep::per_us`) and the
-/// backlight the sweep's first band sets (`BandSink::begin_sweep`).
+/// The hardware side one sweep call works with: the band sink, the cycle clock (rate =
+/// `Sweep::per_us`) and the backlight the sweep's first band sets (`BandSink::begin_sweep`).
 pub struct SweepIo<'a, S, C> {
     pub sink: &'a mut S,
     pub clock: C,
@@ -85,9 +88,11 @@ pub const LIGHT_WINDOW: usize = 4;
 /// The one-pass limit of `Sweep::step_in_pass`.
 #[derive(Clone, Copy, Debug)]
 pub struct PassLimit {
-    /// A band starts only if the pass time so far plus its estimate stays within this (us from the pass start).
+    /// A band starts only if the pass time so far plus its estimate stays within this (us from the
+    /// pass start).
     pub target_us: u32,
-    /// The sweep's own time cap per pass (us from the sweep start; the pass budget of `Sweep::step`).
+    /// The sweep's own time cap per pass (us from the sweep start; the pass budget of
+    /// `Sweep::step`).
     pub sweep_us: u32,
     /// Passes in a row without a band after which one band runs anyway.
     pub max_deferred: u16,
@@ -280,7 +285,8 @@ impl<'b, E: Copy> Sweep<'b, E> {
             self.page = slot;
             self.page_sweep = PageSweep::Changed;
         }
-        // in place (Drawn::update): one new Drawn on a frame besides the kept one (fw stack-frame check: every frame <= 1024 B)
+        // in place (Drawn::update): one new Drawn on a frame besides the kept one (fw stack-frame
+        // check: every frame <= 1024 B)
         let drawn = &mut self.drawn;
         let changed = match drawn {
             Some(old) => old.update(&mut self.fft_memo, s, held),
@@ -359,14 +365,16 @@ impl<'b, E: Copy> Sweep<'b, E> {
         self.step(frame, draw, SweepIo { sink, clock: &clock, backlight }, Some(budget));
     }
 
-    /// Draw + upload bands until the sweep ends or the next band would pass `budget_us` (None = to the end of the
-    /// sweep; at least one band per call). Predictive: a further band starts only if the pass time so far plus the
-    /// band's estimate (its own last measured time, `band_us`; a band not measured yet: the slowest band of this
-    /// sweep) is <= `budget_us`, so a pass ends near the budget instead of up to one band past it, and one slow band
-    /// gets a pass of its own without slowing the other bands' passes. Idle: the pending bands (tracked, requested) start a sweep.
-    /// A sweep's first band calls `begin_sweep` first. Each band is drawn while the sink pushes the previous one;
-    /// every return comes after the last push call (the sink waits there), so outside step() the bus never carries a
-    /// running push. A failed push ends the sweep and requests every band again; the result is then true.
+    /// Draw + upload bands until the sweep ends or the next band would pass `budget_us` (None = to
+    /// the end of the sweep; at least one band per call). Predictive: a further band starts only if
+    /// the pass time so far plus the band's estimate (its own last measured time, `band_us`; a band
+    /// not measured yet: the slowest band of this sweep) is <= `budget_us`, so a pass ends near the
+    /// budget instead of up to one band past it, and one slow band gets a pass of its own without
+    /// slowing the other bands' passes. Idle: the pending bands (tracked, requested) start a sweep.
+    /// A sweep's first band calls `begin_sweep` first. Each band is drawn while the sink pushes the
+    /// previous one; every return comes after the last push call (the sink waits there), so outside
+    /// step() the bus never carries a running push. A failed push ends the sweep and requests every
+    /// band again; the result is then true.
     fn step<S: BandSink<Error = E>>(
         &mut self,
         frame: &mut Frame,
@@ -383,12 +391,14 @@ impl<'b, E: Copy> Sweep<'b, E> {
         self.passes = self.passes.saturating_add(1);
         let mut bufs = [frame, &mut *self.back];
         let mut pushed = Ok(());
-        // The first band is drawn here; every push then runs while the next band is drawn into the other buffer.
+        // The first band is drawn here; every push then runs while the next band is drawn into the
+        // other buffer.
         let mut t0 = start;
         let mut go = false;
         if let Some(b) = self.next {
             if self.done == 0 {
-                // No push runs here: a sweep starts in a fresh step() call (the previous one waited at its return).
+                // No push runs here: a sweep starts in a fresh step() call (the previous one waited
+                // at its return).
                 sink.begin_sweep(backlight);
             }
             let cur = &mut *bufs[usize::from(self.done & 1)];
@@ -404,7 +414,8 @@ impl<'b, E: Copy> Sweep<'b, E> {
             } else {
                 (&mut *second[0], &mut *first[0])
             };
-            // after the push has started: the band's time, the sweep's continuation, the next band drawn into `other`
+            // after the push has started: the band's time, the sweep's continuation, the next band
+            // drawn into `other`
             let overlap = || {
                 let now = clock();
                 // draw + wait for the previous push
@@ -517,8 +528,9 @@ impl<'b, E: Copy> Sweep<'b, E> {
     /// The bands are drawn from what `draw` shows at the call and nothing is tracked here: a
     /// change since the last `track` is not drawn unless a request covers it
     /// (`finish_tracking` draws it).
-    /// A push error (the result of `step`, not the saturating `push_errors` count) ends the call: the failed sweep re-requests
-    /// ALL_BANDS, so a persistent push fault would spin here without a watchdog kick; the caller's loop retries on its next pass.
+    /// A push error (the result of `step`, not the saturating `push_errors` count) ends the call:
+    /// the failed sweep re-requests ALL_BANDS, so a persistent push fault would spin here without a
+    /// watchdog kick; the caller's loop retries on its next pass.
     pub fn finish<S: BandSink<Error = E>>(
         &mut self,
         frame: &mut Frame,
@@ -577,14 +589,16 @@ impl<'b, E: Copy> Sweep<'b, E> {
     }
 }
 
-/// Full-screen redraw request: what the screen values do not carry (an FPGA reload lost the overlay, a `SCREEN n`
-/// test screen, a boot); changed values mark their own bands (`Sweep::track`). Owned by the firmware's UI state and
-/// taken by the sweep's `requested` poll (`|| redraw.take()`).
+/// Full-screen redraw request: what the screen values do not carry (an FPGA reload lost the
+/// overlay, a `SCREEN n` test screen, a boot); changed values mark their own bands
+/// (`Sweep::track`). Owned by the firmware's UI state and taken by the sweep's `requested` poll
+/// (`|| redraw.take()`).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Redraw {
     /// Every band requested since the last take.
     all: bool,
-    /// The `SCREEN n` test screen the sweep draws (None = the live screen); a `request` ends it, a take keeps it.
+    /// The `SCREEN n` test screen the sweep draws (None = the live screen); a `request` ends it, a
+    /// take keeps it.
     test_screen: Option<u8>,
 }
 
@@ -672,10 +686,10 @@ mod tests {
     #[derive(Clone, Copy, Debug, PartialEq)]
     struct Fault;
 
-    /// Host model of the firmware sink (fw pass::screen `BandPush`): begin_sweep = glass::display `write_palette` +
-    /// `set_backlight`; push_while = glass::display `begin_band` + fw `dma` `push_while`, whose `during` runs once after
-    /// the push started and whose error returns before it (`self.finish()?`); bus_fault = fw `dma` `fault_probe`
-    /// (always a bus error).
+    /// Host model of the firmware sink (fw pass::screen `BandPush`): begin_sweep = glass::display
+    /// `write_palette` + `set_backlight`; push_while = glass::display `begin_band` + fw `dma`
+    /// `push_while`, whose `during` runs once after the push started and whose error returns before
+    /// it (`self.finish()?`); bus_fault = fw `dma` `fault_probe` (always a bus error).
     #[derive(Default)]
     struct Sink {
         begins: Vec<u16>,
@@ -718,7 +732,8 @@ mod tests {
         }
     }
 
-    /// Draw = mark pixel (0, y0) with the band number (low nibble of byte 0) and spend 100 clock ticks.
+    /// Draw = mark pixel (0, y0) with the band number (low nibble of byte 0) and spend 100 clock
+    /// ticks.
     fn draw_fn<'a>(
         clock: &'a Cell<u32>,
         drawn: &'a mut Vec<(usize, usize)>,
@@ -736,7 +751,8 @@ mod tests {
         SWEEP_TEXT_TICKS.fetch_add(7, core::sync::atomic::Ordering::Relaxed)
     }
 
-    /// The Sweep keeps the text work (cycles, calls, glyphs) of the slowest band; LOOP CLEAR resets it.
+    /// The Sweep keeps the text work (cycles, calls, glyphs) of the slowest band; LOOP CLEAR resets
+    /// it.
     #[test]
     fn slowest_band_keeps_its_text_stats() {
         use embedded_graphics::mono_font::{MonoTextStyleBuilder, ascii::FONT_6X10};
@@ -750,7 +766,8 @@ mod tests {
         let mut sweep: Sweep<'_, Fault> = Sweep::new(&mut back, 2);
         let clock = Cell::new(0u32);
         let style = MonoTextStyleBuilder::new().font(&FONT_6X10).text_color(Code::new(5)).build();
-        // band 2 is the slow one (1000 ticks) and draws 2 lines (3 + 4 glyphs); the others 1 line of 1 glyph, 100 ticks
+        // band 2 is the slow one (1000 ticks) and draws 2 lines (3 + 4 glyphs); the others 1 line
+        // of 1 glyph, 100 ticks
         let mut draw = |f: &mut Frame| {
             let y = f.y0() as i32;
             let line = |s| Text::with_baseline(s, Point::new(0, y), style, Baseline::Top);
@@ -802,7 +819,8 @@ mod tests {
         let mut drawn = Vec::new();
         let mut draw = draw_fn(&clock, &mut drawn);
         let mut sink = Sink::default();
-        // a first sweep measures every band (100 us; the first band of a pass measures its draw only)
+        // a first sweep measures every band (100 us; the first band of a pass measures its draw
+        // only)
         let mut pass = |sweep: &mut Sweep<'_, Fault>,
                         sink: &mut Sink,
                         req: BandMask,
@@ -826,8 +844,9 @@ mod tests {
         );
         assert!(sweep.idle());
         assert!(sweep.band_us().iter().all(|&t| t == 100));
-        // A heavy pass with no lighter pass seen since the sweep began draws (no pass seen could hold the band:
-        // 4450 + 100 > 4500 and the lightest seen is this pass): nothing waits for a lighter pass that may not come
+        // A heavy pass with no lighter pass seen since the sweep began draws (no pass seen could
+        // hold the band: 4450 + 100 > 4500 and the lightest seen is this pass): nothing waits for a
+        // lighter pass that may not come
         let before_heavy = sink.pushes.len();
         pass(&mut sweep, &mut sink, ALL_BANDS, 4450, LIMIT);
         assert_eq!((sweep.deferred, sweep.stats.deferred_total), (0, 0));
@@ -836,27 +855,31 @@ mod tests {
             pass(&mut sweep, &mut sink, 0, 4450, LIMIT);
         }
         assert_eq!(sweep.stats.deferred_total, 0);
-        // a light pass (500 us) starts a sweep of its own, cut after one band by a small sweep cap: the sweep runs on
+        // a light pass (500 us) starts a sweep of its own, cut after one band by a small sweep cap:
+        // the sweep runs on
         let small = PassLimit { sweep_us: 150, ..LIMIT };
         let pushed = sink.pushes.len();
         pass(&mut sweep, &mut sink, ALL_BANDS, 500, small);
         assert_eq!(sink.pushes.len() - pushed, 1);
         assert!(!sweep.idle());
-        // heavy passes (4450 us used + 100 us band > 4500) after a light one in the same sweep: no band, counted;
-        // the band fits the lightest pass seen (500)
+        // heavy passes (4450 us used + 100 us band > 4500) after a light one in the same sweep: no
+        // band, counted; the band fits the lightest pass seen (500)
         let pushed = sink.pushes.len();
         pass(&mut sweep, &mut sink, 0, 4450, small);
         assert_eq!((sink.pushes.len(), sweep.deferred, sweep.stats.deferred_total), (pushed, 1, 1));
-        // the deferred request is not asked again (nothing re-requested) and survives to the light pass
+        // the deferred request is not asked again (nothing re-requested) and survives to the light
+        // pass
         pass(&mut sweep, &mut sink, 0, 4450, small);
         assert_eq!((sink.pushes.len(), sweep.deferred), (pushed, 2));
-        // a light pass (500 us used): budget min(3000, 4000) = 3000: the sweep bands within it (100 us each, a
-        // further band starts while elapsed + 100 <= 3000: 30 bands > BANDS, the whole sweep)
+        // a light pass (500 us used): budget min(3000, 4000) = 3000: the sweep bands within it (100
+        // us each, a further band starts while elapsed + 100 <= 3000: 30 bands > BANDS, the whole
+        // sweep)
         pass(&mut sweep, &mut sink, 0, 500, LIMIT);
         assert_eq!(sweep.deferred, 0);
         assert!(sweep.idle());
         assert_eq!(sink.pushes.len() - pushed, BANDS - 1);
-        // starvation guard: 3 deferrals in a row, the 4th pass draws at least one band although it does not fit
+        // starvation guard: 3 deferrals in a row, the 4th pass draws at least one band although it
+        // does not fit
         let before = sink.pushes.len();
         pass(&mut sweep, &mut sink, ALL_BANDS, 500, small);
         assert_eq!(sink.pushes.len() - before, 1);
@@ -866,7 +889,8 @@ mod tests {
         }
         pass(&mut sweep, &mut sink, 0, 5000, small);
         assert_eq!((sweep.deferred, sink.pushes.len() - before > 1), (0, true));
-        // a running sweep: the pass's remaining time bounds the bands (4300 used: budget 200: bands at 100 and 200 us)
+        // a running sweep: the pass's remaining time bounds the bands (4300 used: budget 200: bands
+        // at 100 and 200 us)
         let mut sweep2: Sweep<'_, Fault> = Sweep::new(sweep.back, 1);
         sweep2.page_band_us[usize::from(sweep2.page)] = [100; BANDS];
         let b0 = sink.pushes.len();
@@ -884,12 +908,13 @@ mod tests {
     }
 
     /// A page change sweeps the new page with that page's own band costs, and a
-    /// band that no pass can hold does not wait. Grid: band cost {1000, 4200, 6000} us x pass load before the sweep
-    /// {200, 800, 2000} us (a constant load: no lighter pass ever comes, so any wait is idle time); fw limit (target
-    /// 4500, sweep 3000, max_deferred 8). Every one of the 6 page changes, between every pair of grid points (the
-    /// page left and the page entered differ in cost and load), completes in <= BANDS + 2 passes counted as loop
-    /// iterations from the edge (the first pass that tracks the new page). Before a band that did not fit
-    /// (4200 + 800, 6000 + any) waited the old cap of 64 passes, 30 x 65 passes a sweep.
+    /// band that no pass can hold does not wait. Grid: band cost {1000, 4200, 6000} us x pass load
+    /// before the sweep {200, 800, 2000} us (a constant load: no lighter pass ever comes, so any
+    /// wait is idle time); fw limit (target 4500, sweep 3000, max_deferred 8). Every one of the 6
+    /// page changes, between every pair of grid points (the page left and the page entered differ
+    /// in cost and load), completes in <= BANDS + 2 passes counted as loop iterations from the edge
+    /// (the first pass that tracks the new page). Before a band that did not fit (4200 + 800,
+    /// 6000 + any) waited the old cap of 64 passes, 30 x 65 passes a sweep.
     #[test]
     fn mode_change_sweeps_in_bands_plus_two_passes() {
         use crate::screen::{Overlay, Page};
@@ -904,7 +929,8 @@ mod tests {
         let cost = Cell::new(0u32);
         let mut draw = |_: &mut Frame| clock.set(clock.get() + cost.get());
         let mut sink = Sink::default();
-        // passes from the edge to page `p`'s complete sweep (no band left) at (band cost, pass load), bands pushed
+        // passes from the edge to page `p`'s complete sweep (no band left) at (band cost, pass
+        // load), bands pushed
         let mut to = |sweep: &mut Sweep<'_, Fault>,
                       sink: &mut Sink,
                       p: Page,
@@ -969,7 +995,8 @@ mod tests {
             assert_eq!(bands, BANDS);
             assert!(passes <= BANDS + 2, "first visit of {p:?}: {passes} passes");
         }
-        // 1000 us bands at 800 us load: budget min(3000, 3700): 3 bands a pass, and nothing ever waited
+        // 1000 us bands at 800 us load: budget min(3000, 3700): 3 bands a pass, and nothing ever
+        // waited
         let mut scope: Sweep<'_, Fault> = Sweep::new(fresh.back, 1);
         let _ = to(&mut scope, &mut sink, Page::Gen, 1000, 800);
         let (passes, _) = to(&mut scope, &mut sink, Page::Scope, 1000, 800);
@@ -978,8 +1005,9 @@ mod tests {
     }
 
     /// A band that one light pass could hold but the later passes cannot waits at
-    /// most `max_deferred` passes: pass loads one 100 us pass then 900 us passes, band cost 4000 us (100 + 4000 fits
-    /// the 4500 us target, 900 + 4000 does not), a 30-band sweep ends within BANDS x (max_deferred + 1) passes.
+    /// most `max_deferred` passes: pass loads one 100 us pass then 900 us passes, band cost 4000 us
+    /// (100 + 4000 fits the 4500 us target, 900 + 4000 does not), a 30-band sweep ends within BANDS
+    /// x (max_deferred + 1) passes.
     #[test]
     fn one_light_pass_does_not_hold_a_sweep_beyond_the_cap() {
         const FW: PassLimit = PassLimit { target_us: 4500, sweep_us: 3000, max_deferred: 8 };
@@ -1016,9 +1044,9 @@ mod tests {
         );
     }
 
-    /// `last_wall_us` runs from the first pass with a request waiting (deferred passes included) to the
-    /// end of the last sweep of all bands, `full_sweeps` counts those sweeps; `clear_deferred` zeroes both and the
-    /// deferred counter.
+    /// `last_wall_us` runs from the first pass with a request waiting (deferred passes included) to
+    /// the end of the last sweep of all bands, `full_sweeps` counts those sweeps; `clear_deferred`
+    /// zeroes both and the deferred counter.
     #[test]
     fn wall_time_counts_the_deferred_passes() {
         let (mut front, mut back) = (Frame::new(), Frame::new());
@@ -1050,7 +1078,8 @@ mod tests {
             (true, 1, 100 * BANDS as u32),
             "first sweep: wall = its draw time"
         );
-        // light pass 500: one band; the clock idles 1000 us (other work); a heavy pass defers; the rest draws
+        // light pass 500: one band; the clock idles 1000 us (other work); a heavy pass defers; the
+        // rest draws
         clock.set(clock.get() + 5);
         pass(&mut sweep, ALL_BANDS, 500, one);
         clock.set(clock.get() + 1000);
@@ -1128,8 +1157,9 @@ mod tests {
         let mut drawn = Vec::new();
         let mut draw = draw_fn(&clock, &mut drawn);
         let mut sink = Sink::default();
-        // 100 ticks per band, budget 300 us at 1 tick/us: the budget is checked after each push starts, so the
-        // pass pushes bands 0, 1, 2 (at 100 and 200 a further band ends <= 300, so it goes on; at 300 it stops).
+        // 100 ticks per band, budget 300 us at 1 tick/us: the budget is checked after each push
+        // starts, so the pass pushes bands 0, 1, 2 (at 100 and 200 a further band ends <= 300, so
+        // it goes on; at 300 it stops).
         if sweep.idle() {
             sweep.pending |= ALL_BANDS;
         }
@@ -1196,7 +1226,8 @@ mod tests {
         let mut drawn = Vec::new();
         let mut draw = draw_fn(&clock, &mut drawn);
         let mut sink = Sink::default();
-        // a budget that cuts after every second band: the parity must carry over passes (done counts the sweep)
+        // a budget that cuts after every second band: the parity must carry over passes (done
+        // counts the sweep)
         loop {
             if sweep.idle() {
                 sweep.pending |= ALL_BANDS;
@@ -1468,8 +1499,8 @@ mod tests {
         assert_eq!(sweep.deferred, 0);
     }
 
-    /// Run one full sweep (every band) at `budget_us`, band `b` costing `cost(b)` us (1 tick/us); returns per pass
-    /// (bands pushed, pass time in us).
+    /// Run one full sweep (every band) at `budget_us`, band `b` costing `cost(b)` us (1 tick/us);
+    /// returns per pass (bands pushed, pass time in us).
     fn sweep_passes(
         sweep: &mut Sweep<'_, Fault>,
         front: &mut Frame,
@@ -1508,15 +1539,15 @@ mod tests {
 
     #[test]
     fn budget_is_predictive_2ms_bands() {
-        // 2 ms bands, 3 ms budget (fw SWEEP_BUDGET_US): after one band 2 + 2 > 3, so each pass = one band, 2 ms
-        // (the rule 'elapsed < budget' would go on at 2 ms and ended at 4 ms)
+        // 2 ms bands, 3 ms budget (fw SWEEP_BUDGET_US): after one band 2 + 2 > 3, so each pass =
+        // one band, 2 ms (the rule 'elapsed < budget' would go on at 2 ms and ended at 4 ms)
         let (mut front, mut back) = (Frame::new(), Frame::new());
         let mut sweep: Sweep<'_, Fault> = Sweep::new(&mut back, 1);
         let passes = sweep_passes(&mut sweep, &mut front, &|_| 2_000, 3_000);
         assert_eq!(passes.len(), BANDS);
         assert!(passes.iter().all(|&(n, us)| n >= 1 && us <= 3_000), "{passes:?}");
-        // 1 ms bands (a fresh sweep state: no 2 ms estimate carried over): 1 + 1, 2 + 1 <= 3 go on, 3 + 1 > 3
-        // stops: three bands per pass, never past the budget
+        // 1 ms bands (a fresh sweep state: no 2 ms estimate carried over): 1 + 1, 2 + 1 <= 3 go on,
+        // 3 + 1 > 3 stops: three bands per pass, never past the budget
         let mut back2 = Frame::new();
         let mut sweep: Sweep<'_, Fault> = Sweep::new(&mut back2, 1);
         let passes = sweep_passes(&mut sweep, &mut front, &|_| 1_000, 3_000);
@@ -1536,11 +1567,13 @@ mod tests {
 
     #[test]
     fn each_band_is_estimated_by_its_own_last_time() {
-        // band 0 light (500 us), band 1 heavy (4.5 ms, e.g. the Stats panel), the rest 500 us; budget 3 ms
+        // band 0 light (500 us), band 1 heavy (4.5 ms, e.g. the Stats panel), the rest 500 us;
+        // budget 3 ms
         let cost = |b: usize| if b == 1 { 4_500 } else { 500 };
         let (mut front, mut back) = (Frame::new(), Frame::new());
         let mut sweep: Sweep<'_, Fault> = Sweep::new(&mut back, 1);
-        // first sweep after boot: nothing measured, band 0 (500) predicts 1000 <= 3000, so band 1 joins the first pass
+        // first sweep after boot: nothing measured, band 0 (500) predicts 1000 <= 3000, so band 1
+        // joins the first pass
         let first = sweep_passes(&mut sweep, &mut front, &cost, 3_000);
         assert_eq!(first[0], (2, 5_000));
         assert_eq!(sweep.sweep_band_us, 4_500);
@@ -1549,24 +1582,29 @@ mod tests {
             (1, 4_500),
             "LOOP SWEEP? names the heavy band"
         );
-        // the rest of that sweep is not measured yet: estimated by the 4.5 ms band, 1 band each (500 + 4500 > 3000)
+        // the rest of that sweep is not measured yet: estimated by the 4.5 ms band, 1 band each
+        // (500 + 4500 > 3000)
         assert!(first[1..].iter().all(|&(n, _)| n == 1), "{first:?}");
         assert_eq!(*sweep.band_us(), core::array::from_fn(|b| cost(b) as u16));
-        // the next sweep: band 1 alone (its own 4.5 ms), every other pass packs 500 us bands (500 + 500 ...)
+        // the next sweep: band 1 alone (its own 4.5 ms), every other pass packs 500 us bands (500 +
+        // 500 ...)
         let second = sweep_passes(&mut sweep, &mut front, &cost, 3_000);
         assert_eq!(&second[..3], [(1, 500), (1, 4_500), (6, 3_000)]);
         assert!(second[2..].iter().all(|&(_, us)| us <= 3_000), "{second:?}");
-        // band 1 light again: its last time (4.5 ms) cuts the pass before it once, then its new time packs it
+        // band 1 light again: its last time (4.5 ms) cuts the pass before it once, then its new
+        // time packs it
         let light = sweep_passes(&mut sweep, &mut front, &|_| 500, 3_000);
         assert_eq!(light[0], (1, 500), "band 1 still estimated 4.5 ms: {light:?}");
         assert_eq!(sweep.band_us()[1], 500);
         let packed = sweep_passes(&mut sweep, &mut front, &|_| 500, 3_000);
         assert_eq!(packed.len(), BANDS.div_ceil(6), "500 us bands: 6 per pass: {packed:?}");
-        // a band turning slow is unknown as slow until measured: its first sweep overshoots that one pass
+        // a band turning slow is unknown as slow until measured: its first sweep overshoots that
+        // one pass
         let huge = |b: usize| if b == 3 { 70_000 } else { 500 };
         let first_huge = sweep_passes(&mut sweep, &mut front, &huge, 3_000);
         assert_eq!(first_huge[0], (4, 71_500), "{first_huge:?}");
-        // saturating: above 65535 us the entry is u16::MAX (a pass of its own, never a wrapped small estimate)
+        // saturating: above 65535 us the entry is u16::MAX (a pass of its own, never a wrapped
+        // small estimate)
         assert_eq!(sweep.band_us()[3], u16::MAX);
         let next_huge = sweep_passes(&mut sweep, &mut front, &huge, 3_000);
         assert_eq!(&next_huge[..2], [(3, 1_500), (1, 70_000)]);
@@ -1575,8 +1613,9 @@ mod tests {
     #[test]
     fn one_slow_band_gets_a_pass_of_its_own() {
         // 29 bands of 900 us, one of 7000 us (each position), budget 3000 (fw SWEEP_BUDGET_US): the
-        // second full sweep takes <= 12 passes, every pass <= 3000 us except the slow band's, which holds it alone
-        // (before the max-based estimate gave one band per pass for the whole sweep, 30 passes)
+        // second full sweep takes <= 12 passes, every pass <= 3000 us except the slow band's, which
+        // holds it alone (before the max-based estimate gave one band per pass for the whole sweep,
+        // 30 passes)
         for slow in 0..BANDS {
             let cost = |b: usize| if b == slow { 7_000 } else { 900 };
             let (mut front, mut back) = (Frame::new(), Frame::new());
@@ -1957,7 +1996,8 @@ mod tests {
             sweep.track(&scope, false);
         }
         assert_eq!((sweep.band_us()[0], sweep.band_us()[28]), (730, 2156));
-        // (wall us, deferred passes, passes, load of the pass that drew band 28) of a redraw request at pass 0
+        // (wall us, deferred passes, passes, load of the pass that drew band 28) of a redraw
+        // request at pass 0
         let mut redraw = |sweep: &mut Sweep<'_, Fault>,
                           light: &dyn Fn(usize) -> bool|
          -> (u32, u32, usize, u32) {

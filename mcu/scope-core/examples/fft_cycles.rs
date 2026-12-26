@@ -1,10 +1,11 @@
 //! Cycle proxy: the take-run FFT (fft_mcu::Run, the fw's call order: 64-pop `load` pieces, then
 //! the `ComputeStep`s per read) as a thumbv7em-none-eabihf program for qemu-arm user mode. The
 //! same crate, release profile and Thumb-2 code generation as the fw. Build it with
-//! `--features cycle-proxy`, run it under qemu-arm one instruction per translation block and count the executed instructions between the marker syscalls (one
-//! getpid before every load / compute step), weighted with the Cortex-M4 cycle table.
-//! argv[1] = window (r / h / f) + size (8 = 8K, 6 = 16K), e.g. `h6`. Prints the peak bin, peak code and a column
-//! checksum (same before / after a bit-exact change).
+//! `--features cycle-proxy`, run it under qemu-arm one instruction per translation block and count
+//! the executed instructions between the marker syscalls (one getpid before every load / compute
+//! step), weighted with the Cortex-M4 cycle table. argv[1] = window (r / h / f) + size (8 = 8K, 6 =
+//! 16K), e.g. `h6`. Prints the peak bin, peak code and a column checksum (same before / after a
+//! bit-exact change).
 #![cfg_attr(target_os = "none", no_std, no_main)]
 
 #[cfg(not(target_os = "none"))]
@@ -24,8 +25,9 @@ mod thumb {
 
     use crate::qemu::{exit, mark, put, put_hex};
 
-    /// The fw's call boundaries: `Run::load` and `Run::compute` are functions of their own in the fw ELF (not inlined
-    /// into the pop / step loop), so their register allocation is not the caller's.
+    /// The fw's call boundaries: `Run::load` and `Run::compute` are functions of their own in the
+    /// fw ELF (not inlined into the pop / step loop), so their register allocation is not the
+    /// caller's.
     #[inline(never)]
     fn load(run: &mut Run, read: u8, first: usize, pops: &[u16], arena: &mut [[i16; 2]; M]) {
         run.load(read, first, pops, arena);
@@ -57,8 +59,8 @@ mod thumb {
         let (n, reads) = (size.n() as usize, size.reads());
         let arena = &mut *core::ptr::addr_of_mut!(ARENA);
         let pops = &mut *core::ptr::addr_of_mut!(POPS);
-        // A triangle of 100 codes peak, period 74 samples, + 2 codes of LCG noise; the high byte as the FIFO pops carry
-        // flag bits (meas_stream::code takes the low byte).
+        // A triangle of 100 codes peak, period 74 samples, + 2 codes of LCG noise; the high byte as
+        // the FIFO pops carry flag bits (meas_stream::code takes the low byte).
         let mut lcg = 12345u32;
         for (i, p) in pops.iter_mut().enumerate() {
             lcg = lcg.wrapping_mul(1664525).wrapping_add(1013904223);

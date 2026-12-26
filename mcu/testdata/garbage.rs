@@ -1,13 +1,14 @@
 //! The shared seeded-garbage helper of the host tests.
 //! No dependency, no fuzz crate: a crate's test module includes this file with
-//! `#[path = "../../testdata/garbage.rs"] mod garbage;` (path relative to the including file) and calls
-//! `garbage::run(name, seed, garbage::ROUNDS, |rng, round| ...)`.
+//! `#[path = "../../testdata/garbage.rs"] mod garbage;` (path relative to the including file) and
+//! calls `garbage::run(name, seed, garbage::ROUNDS, |rng, round| ...)`.
 //!
 //! One round = one fresh `Lcg` whose seed derives from (seed, round): a failing round prints
 //! `garbage <name>: seed .. round .. round-seed ..` on stderr before the panic goes on, and
-//! `garbage::replay(name, round_seed, f)` re-runs exactly that round on fresh state. State kept across rounds
-//! (a persistent decoder / state machine) is reproduced by running from the base seed.
-//! "Bounded step count": every loop a round drives itself takes `Budget::tick`, which panics past its limit.
+//! `garbage::replay(name, round_seed, f)` re-runs exactly that round on fresh state. State kept
+//! across rounds (a persistent decoder / state machine) is reproduced by running from the base
+//! seed. "Bounded step count": every loop a round drives itself takes `Budget::tick`, which panics
+//! past its limit.
 #![allow(dead_code)]
 extern crate std;
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};

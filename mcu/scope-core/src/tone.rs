@@ -1,19 +1,20 @@
-//! Tone bin (frequency response, phase / delay): one single-bin DFT (Goertzel bin, computed as a direct
-//! correlation) of a record lane at a known frequency, the generator's. It runs inside the measure take's read 0
-//! (meas_stream::LevelHistogram::with_tone: the same pops, no sample copy, no new buffer), so CH1
-//! and CH2 of one shown record each give one complex bin; gain, phase and delay are ratios of the
-//! two bins.
+//! Tone bin (frequency response, phase / delay): one single-bin DFT (Goertzel bin, computed as a
+//! direct correlation) of a record lane at a known frequency, the generator's. It runs inside the
+//! measure take's read 0 (meas_stream::LevelHistogram::with_tone: the same pops, no sample copy, no
+//! new buffer), so CH1 and CH2 of one shown record each give one complex bin; gain, phase and delay
+//! are ratios of the two bins.
 //!
-//! Correlation: X = sum x[n] (cos - j sin)(2 pi r n), r = f / rate cycles per sample as a Q32 phase step; the sine
-//! comes from the FFT's Q15 table (fft_mcu::sin_q, period 16384: phase >> 18, rounded), so host and target give
-//! bit-identical sums (integer only). Integer cycles: only the first `len` samples count, `len` = the longest prefix
-//! holding a whole number of periods (floor(N r) / r): the negative-frequency image cancels to
-//! within one sample's share, no window is needed; `Acc::finish` removes the DC share.
-//! A sine of amplitude A on the bin gives |X| = A len 32768 / 2.
+//! Correlation: X = sum x[n] (cos - j sin)(2 pi r n), r = f / rate cycles per sample as a Q32 phase
+//! step; the sine comes from the FFT's Q15 table (fft_mcu::sin_q, period 16384: phase >> 18,
+//! rounded), so host and target give bit-identical sums (integer only). Integer cycles: only the
+//! first `len` samples count, `len` = the longest prefix holding a whole number of periods (floor(N
+//! r) / r): the negative-frequency image cancels to within one sample's share, no window is needed;
+//! `Acc::finish` removes the DC share. A sine of amplitude A on the bin gives |X| = A len 32768
+//! / 2.
 //!
-//! Limits (`Cfg::of`): >= MIN_CYCLES periods in the record and r <= MAX_STEP (0.4 cycles / sample: well below
-//! Nyquist, no alias of the tone itself); else no bin ('-'). A peak-detect record (min / max pairs) has no sample
-//! rate in the DFT sense: the caller passes no tone.
+//! Limits (`Cfg::of`): >= MIN_CYCLES periods in the record and r <= MAX_STEP (0.4 cycles / sample:
+//! well below Nyquist, no alias of the tone itself); else no bin ('-'). A peak-detect record (min /
+//! max pairs) has no sample rate in the DFT sense: the caller passes no tone.
 
 use crate::fft_mcu::{QN, cos_q, sin_q};
 
@@ -21,15 +22,16 @@ use crate::fft_mcu::{QN, cos_q, sin_q};
 pub const MIN_CYCLES: u64 = 2;
 /// Largest phase step: 0.4 cycles per sample (Q32 format).
 pub const MAX_STEP: u64 = (4u64 << 32) / 10;
-/// Smallest squared bin magnitude a ratio is formed from: a tone of 1/4 code amplitude (|X| = A 32768 / 2 = 4096), below
-/// which the 8-bit quantisation and noise dominate.
+/// Smallest squared bin magnitude a ratio is formed from: a tone of 1/4 code amplitude (|X| = A
+/// 32768 / 2 = 4096), below which the 8-bit quantisation and noise dominate.
 const MIN_MAG2: f32 = 4096.0 * 4096.0;
 /// Samples summed in i32 before the i64 add: |x cos| <= 128 x 32768 = 2^22, 256 of them < 2^31.
 const INNER: usize = 256;
 
-/// The phase step f / rate in Q32 (cycles per sample x 2^32) from the tone `f_uhz` and the rate in uHz, in u64 only: both
-/// shifted right until the rate fits 31 bits (a relative error of 2^-31, one step LSB). u64::MAX = above 0.4 cycles per
-/// sample (more than MAX_STEP; the shifted numerator would overflow) or no rate.
+/// The phase step f / rate in Q32 (cycles per sample x 2^32) from the tone `f_uhz` and the rate in
+/// uHz, in u64 only: both shifted right until the rate fits 31 bits (a relative error of 2^-31, one
+/// step LSB). u64::MAX = above 0.4 cycles per sample (more than MAX_STEP; the shifted numerator
+/// would overflow) or no rate.
 pub fn step_q32(f_uhz: u64, rate_uhz: u64) -> u64 {
     if rate_uhz == 0 || f_uhz.saturating_mul(5) > rate_uhz.saturating_mul(2) {
         return u64::MAX;
@@ -38,7 +40,8 @@ pub fn step_q32(f_uhz: u64, rate_uhz: u64) -> u64 {
     ((f_uhz >> sh) << 32) / (rate_uhz >> sh).max(1)
 }
 
-/// The tone of one measure read: phase step (Q32 cycles per sample) and the number of samples summed.
+/// The tone of one measure read: phase step (Q32 cycles per sample) and the number of samples
+/// summed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Cfg {
     pub step: u32,
@@ -46,8 +49,8 @@ pub struct Cfg {
 }
 
 impl Cfg {
-    /// The tone at `f_uhz` (uHz) in a record of `n` samples at `rate_milli_sps`; None = fewer than MIN_CYCLES
-    /// periods, above MAX_STEP or no rate.
+    /// The tone at `f_uhz` (uHz) in a record of `n` samples at `rate_milli_sps`; None = fewer than
+    /// MIN_CYCLES periods, above MAX_STEP or no rate.
     pub fn of(f_uhz: u64, rate_milli_sps: u64, n: u32) -> Option<Cfg> {
         if rate_milli_sps == 0 || f_uhz == 0 {
             return None;
@@ -57,8 +60,8 @@ impl Cfg {
         if step == 0 || step > MAX_STEP {
             return None;
         }
-        // whole periods and their length from the exact ratio (the rounded step would lose one at an exact fit); u64
-        // only (records <= 2^16 samples at <= 25 MHz in uHz: n f < 2^62)
+        // whole periods and their length from the exact ratio (the rounded step would lose one at
+        // an exact fit); u64 only (records <= 2^16 samples at <= 25 MHz in uHz: n f < 2^62)
         let cycles = u64::from(n).checked_mul(f_uhz)? / rate_uhz;
         if cycles < MIN_CYCLES {
             return None;
@@ -68,9 +71,9 @@ impl Cfg {
     }
 }
 
-/// The finished bin of one lane: X / len = re + j im (Q15 products per sample: codes x 32768, |re|, |im| <= 2^22,
-/// cut to whole units), at phase step `step` (never 0: Cfg::of). 12 B with the Option (the step's niche): LevelResult carries
-/// one per copy (AcqState budget, fw pass/state.rs).
+/// The finished bin of one lane: X / len = re + j im (Q15 products per sample: codes x 32768, |re|,
+/// |im| <= 2^22, cut to whole units), at phase step `step` (never 0: Cfg::of). 12 B with the Option
+/// (the step's niche): LevelResult carries one per copy (AcqState budget, fw pass/state.rs).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Bin {
     pub re: i32,
@@ -101,7 +104,8 @@ impl Acc {
         Acc { cfg, phase: 0, n: 0, re: 0, im: 0 }
     }
 
-    /// Adds the next pops (FIFO words: the low byte is the signed code, meas_stream::code); past `len` nothing counts.
+    /// Adds the next pops (FIFO words: the low byte is the signed code, meas_stream::code); past
+    /// `len` nothing counts.
     pub fn add(&mut self, pops: &[u16]) {
         let room = (self.cfg.len - self.n) as usize;
         let pops = &pops[..pops.len().min(room)];
@@ -140,8 +144,8 @@ impl Acc {
         let Cfg { step, len } = self.cfg;
         // d; |d| <= t: `len` misses the end of the last period by less than one sample
         let rest = step.wrapping_mul(len) as i32;
-        // sin(d / 2) / sin(t / 2) = d / t (1 + (t^2 - d^2) / 24), angles of 2^32 per turn: 5 % low at
-        // MAX_STEP, so a twentieth of the DC share stays there
+        // sin(d / 2) / sin(t / 2) = d / t (1 + (t^2 - d^2) / 24), angles of 2^32 per turn: 5 % low
+        // at MAX_STEP, so a twentieth of the DC share stays there
         const PER_24: f32 = 8.917e-20; // (2 pi / 2^32)^2 / 24
         let (t, d) = (step as f32, rest as f32);
         let share = mean * d / (t * len as f32) * (1.0 + PER_24 * (t * t - d * d));
@@ -153,25 +157,29 @@ impl Acc {
     }
 }
 
-/// Both bins of one record at one tone, each with its scale (uV per code at the probe tip: V/div x probe / codes per
-/// div); None = a missing bin, bins of different tones / lengths, or a tone below MIN_MAG2.
+/// Both bins of one record at one tone, each with its scale (uV per code at the probe tip: V/div x
+/// probe / codes per div); None = a missing bin, bins of different tones / lengths, or a tone below
+/// MIN_MAG2.
 fn pair(a: Option<Bin>, b: Option<Bin>) -> Option<(Bin, Bin)> {
     let (a, b) = (a?, b?);
     (a.step == b.step && a.mag2() >= MIN_MAG2 && b.mag2() >= MIN_MAG2).then_some((a, b))
 }
 
-/// Gain of CH2 over CH1 in milli-dB: 20 log10(|X2| scale2 / (|X1| scale1)), `scale` = uV per code of each channel.
+/// Gain of CH2 over CH1 in milli-dB: 20 log10(|X2| scale2 / (|X1| scale1)), `scale` = uV per code
+/// of each channel.
 pub fn gain_mdb(ch1: Option<Bin>, ch2: Option<Bin>, scale: [u64; 2]) -> Option<i32> {
     let (a, b) = pair(ch1, ch2)?;
     // 20 log10(r) = 10 log10(r^2): the squares, no square root
-    // scale = V/div (up to 1e7 uV) x probe (up to 1000) = 1e10: past u32, so no u32 clamp; the scale ratio first (f32)
+    // scale = V/div (up to 1e7 uV) x probe (up to 1000) = 1e10: past u32, so no u32 clamp; the
+    // scale ratio first (f32)
     let [ka, kb] = scale.map(|k| k.max(1) as f32);
     let kr = kb / ka;
     let ratio2 = (b.mag2() / a.mag2()) * (kr * kr);
     Some(libm::roundf(10.0 * core::f32::consts::LOG10_E * libm::logf(ratio2) * 1000.0) as i32)
 }
 
-/// Phase of CH2 relative to CH1 in milli-degrees, (-180000, 180000]: arg(X2 conj X1); positive = CH2 leads.
+/// Phase of CH2 relative to CH1 in milli-degrees, (-180000, 180000]: arg(X2 conj X1); positive =
+/// CH2 leads.
 #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub fn phase_mdeg(ch1: Option<Bin>, ch2: Option<Bin>) -> Option<i32> {
     let (a, b) = pair(ch1, ch2)?;
@@ -182,15 +190,15 @@ pub fn phase_mdeg(ch1: Option<Bin>, ch2: Option<Bin>) -> Option<i32> {
     Some(if mdeg <= -180_000 { mdeg + 360_000 } else { mdeg })
 }
 
-/// CH1 -> CH2 delay in ps at the tone `f_uhz`: the phase lag of CH2 as time, -phase / (360 f), within half a period
-/// (positive = CH2 later).
+/// CH1 -> CH2 delay in ps at the tone `f_uhz`: the phase lag of CH2 as time, -phase / (360 f),
+/// within half a period (positive = CH2 later).
 pub fn delay_ps(ch1: Option<Bin>, ch2: Option<Bin>, f_uhz: u64) -> Option<i64> {
     let mdeg = phase_mdeg(ch1, ch2)?;
     if f_uhz == 0 {
         return None;
     }
-    // t = -mdeg / 360000 / f; ps = 1e12 t = -mdeg 1e15 / (360 f_uHz) = -mdeg 2.5e13 / (9 f_uHz): |mdeg| <= 180000
-    // keeps the product under 4.5e18 (i64 fits), f_uHz exact
+    // t = -mdeg / 360000 / f; ps = 1e12 t = -mdeg 1e15 / (360 f_uHz) = -mdeg 2.5e13 / (9 f_uHz):
+    // |mdeg| <= 180000 keeps the product under 4.5e18 (i64 fits), f_uHz exact
     let f_uhz = i64::try_from(f_uhz).ok()?;
     Some(-i64::from(mdeg) * 25_000_000_000_000 / (9 * f_uhz))
 }
@@ -199,7 +207,8 @@ pub fn delay_ps(ch1: Option<Bin>, ch2: Option<Bin>, f_uhz: u64) -> Option<i64> {
 mod tests {
     use super::*;
 
-    /// Codes of A cos(2 pi f n / rate + phi) + dc + a small deterministic noise (+-`noise` codes), as FIFO pops.
+    /// Codes of A cos(2 pi f n / rate + phi) + dc + a small deterministic noise (+-`noise` codes),
+    /// as FIFO pops.
     fn sine(
         n: usize,
         f_hz: f64,
@@ -234,7 +243,8 @@ mod tests {
         a.finish(sum as f32 / pops.len() as f32)
     }
 
-    /// Gain within 0.1 dB and phase within 1 degree over tones, record lengths, amplitudes, DC and noise.
+    /// Gain within 0.1 dB and phase within 1 degree over tones, record lengths, amplitudes, DC and
+    /// noise.
     #[test]
     fn synthetic_sine_gain_and_phase() {
         let rate = 1.0e6;
@@ -266,7 +276,8 @@ mod tests {
         }
     }
 
-    /// The channel scales enter the ratio: CH2 at 2x the V/div of CH1 with the same codes reads +6.02 dB.
+    /// The channel scales enter the ratio: CH2 at 2x the V/div of CH1 with the same codes reads
+    /// +6.02 dB.
     #[test]
     fn scales_and_delay() {
         let (rate, f) = (1.0e6, 1_000.0);
@@ -280,8 +291,9 @@ mod tests {
         assert!((d - 125_000_000).abs() <= 125_000_000 / 45, "{d}");
     }
 
-    /// Scales past u32 (10 V/div x probe 1000 = 1e10 uV per div) enter the ratio unclamped: the same codes at
-    /// 1e10 against 1e6 uV (1 V/div x 1) read +80 dB on CH2, -80 dB on CH1; 5 V/div x 1000 against 1 V/div x 1 = +73.98 dB.
+    /// Scales past u32 (10 V/div x probe 1000 = 1e10 uV per div) enter the ratio unclamped: the
+    /// same codes at 1e10 against 1e6 uV (1 V/div x 1) read +80 dB on CH2, -80 dB on CH1; 5 V/div x
+    /// 1000 against 1 V/div x 1 = +73.98 dB.
     #[test]
     fn scales_past_u32() {
         let (rate, f) = (1.0e6, 1_000.0);
@@ -297,7 +309,8 @@ mod tests {
         assert!(g.abs() <= 100, "equal scales: {g}");
     }
 
-    /// No bin: too few periods, above 0.4 cycles / sample, a short read; no ratio from a flat lane or mixed tones.
+    /// No bin: too few periods, above 0.4 cycles / sample, a short read; no ratio from a flat lane
+    /// or mixed tones.
     #[test]
     fn limits() {
         assert_eq!(

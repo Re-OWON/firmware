@@ -1,12 +1,13 @@
 //!  (RAM review): the display hold of the span frame, HOR menu page 2 F3 "Hold": Normal / Average /
-//! Envelope / Persist; Mask (a pass/fail test of the running frames against a band). Pure (no bus): the
-//! take run's finished frame (fpgamap::take_run, before `FrameUpload::finished`) goes through
+//! Envelope / Persist; Mask (a pass/fail test of the running frames against a band). Pure (no bus):
+//! the take run's finished frame (fpgamap::take_run, before `FrameUpload::finished`) goes through
 //! `Hold::apply`, which updates the per-column state from it and writes the held view back into the
 //! same frame (edited in place: no frame copy on the stack). Measurements keep reading the raw
 //! record; only the displayed column spans are held (lane 1 = CH2, the Math or the FFT trace, as
 //! drawn).
 //!
-//! Storage: ONE buffer of 2 lanes x 300 words (2400 B) whose words are per-mode views of the same bytes:
+//! Storage: ONE buffer of 2 lanes x 300 words (2400 B) whose words are per-mode views of the same
+//! bytes:
 //! - Average: {top, bottom} as i16 in 1/64 row (`avg_word`), recursion weight 1/16;
 //! - Envelope / Persist: two `Span` generations {newer, older} (`gens_word`; Envelope uses the
 //!   newer only = the union since the last reset);
@@ -17,23 +18,23 @@
 //! - lane 1 only, while Trend is on: the same 300 words are the raw i32 trend values
 //!   (`trend_push`), a ring; the trace is drawn from them with the statistics range (`draw_trend`).
 //!
-//! A mode change refills the words (`reset`; Envelope -> Mask re-views the union in place, same `Span` half), so a
-//! word is only ever read in the view it was written in; switching the lane-1 owner to or from Trend refills lane 1's
-//! half in place (`set_trend_owner`: no 1200 B temporary).
+//! A mode change refills the words (`reset`; Envelope -> Mask re-views the union in place, same
+//! `Span` half), so a word is only ever read in the view it was written in; switching the lane-1
+//! owner to or from Trend refills lane 1's half in place (`set_trend_owner`: no 1200 B temporary).
 //!
-//! Reset rules: a mode change, a Setup change (`Hold::adopt`) and the first running record after a RUN/STOP stop
-//! (RUN after STOP). Trend leaving lane 1 is no reset: lane 0's state, the Mask band and the counts stay, lane 1
-//! starts empty (no band: Mask takes it from the next running frame that feeds lane 1 and tests it
-//! from the frame after; a held record shows its own lane 1);
+//! Reset rules: a mode change, a Setup change (`Hold::adopt`) and the first running record after a
+//! RUN/STOP stop (RUN after STOP). Trend leaving lane 1 is no reset: lane 0's state, the Mask band
+//! and the counts stay, lane 1 starts empty (no band: Mask takes it from the next running frame
+//! that feeds lane 1 and tests it from the frame after; a held record shows its own lane 1);
 //! another trace on lane 1 (CH2 <-> FFT, an FFT config that draws it another way, or an FFT of
-//! another Math choice) restarts lane 1 alone (empty, `own_lane1`) in Average / Envelope /
-//! Persist; Mask keeps lane 1's band: a band taken while the FFT view drew lane 1 is replaced
-//! the way Trend's is (the first running Ch2 / Math frame gives it, the next is tested), a
-//! Ch2 / Math band stays, lane 1 untested while another owner draws it;
-//! with Acquisition ETS on, a Trend switch in either direction restarts the bins. Mask: a Setup change leaves Mask (mode Normal, `take_mask_off` = the menu's "Mask off"); a RUN
-//! after STOP keeps the band and the counts. Frozen on a held record: a STOP-held record (and a Single record
-//! already fed, a stepped segment) only shows the state, it never updates it (Mask: never counted,
-//! never asks for a stop).
+//! another Math choice) restarts lane 1 alone (empty, `own_lane1`) in Average / Envelope / Persist;
+//! Mask keeps lane 1's band: a band taken while the FFT view drew lane 1 is replaced the way
+//! Trend's is (the first running Ch2 / Math frame gives it, the next is tested), a Ch2 / Math band
+//! stays, lane 1 untested while another owner draws it; with Acquisition ETS on, a Trend switch in
+//! either direction restarts the bins. Mask: a Setup change leaves Mask (mode Normal,
+//! `take_mask_off` = the menu's "Mask off"); a RUN after STOP keeps the band and the counts. Frozen
+//! on a held record: a STOP-held record (and a Single record already fed, a stepped segment) only
+//! shows the state, it never updates it (Mask: never counted, never asks for a stop).
 
 use crate::setup::Setup;
 use crate::spans::LaneOwner;
@@ -68,7 +69,8 @@ pub const AVG_UNIT_SHIFT: u32 = 6;
 /// Average recursion weight 1/16: avg += (new - avg) / 16.
 pub const AVG_WEIGHT_SHIFT: u32 = 4;
 
-/// Persist generation length: a span younger than this is always shown, one older than twice this never.
+/// Persist generation length: a span younger than this is always shown, one older than twice this
+/// never.
 pub const PERSIST_GEN_MS: u32 = 2000;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -133,8 +135,8 @@ pub fn union(a: Span, b: Span) -> Span {
     }
 }
 
-/// One Average step in 1/64 row: avg + round((new - avg) / 16) (round half up; monotone in both, so a column's top
-/// average never falls below its bottom average).
+/// One Average step in 1/64 row: avg + round((new - avg) / 16) (round half up; monotone in both, so
+/// a column's top average never falls below its bottom average).
 fn avg_step(avg: i16, new_row: i8) -> i16 {
     let d = (i32::from(new_row) << AVG_UNIT_SHIFT) - i32::from(avg);
     (i32::from(avg) + ((d + (1 << (AVG_WEIGHT_SHIFT - 1))) >> AVG_WEIGHT_SHIFT)) as i16
@@ -159,8 +161,9 @@ pub struct Feed<'a> {
     pub stopped: bool,
     /// Single sweep: a record generation is fed once (its later runs re-take the same held record)
     pub single: bool,
-    /// A held segmented record (`setup::fed_once`'s segment term): every record generation is the stepped
-    /// segment k, so a new generation restarts the hold and shows segment k alone, RUN/STOP-held or not.
+    /// A held segmented record (`setup::fed_once`'s segment term): every record generation is the
+    /// stepped segment k, so a new generation restarts the hold and shows segment k alone,
+    /// RUN/STOP-held or not.
     pub stepped: bool,
     /// model / main-loop time in ms (Persist generations)
     pub ms: u32,
@@ -184,21 +187,25 @@ enum Lane1Words {
 struct Tags {
     /// What lane 1's words are (switching resets the half)
     lane1_words: Lane1Words,
-    /// Trend points in the ring (the newest at the last column; fewer than SPAN_COLS = the left columns are empty)
+    /// Trend points in the ring (the newest at the last column; fewer than SPAN_COLS = the left
+    /// columns are empty)
     trend_len: u16,
     /// the ring word of column 0 (< SPAN_COLS): a push writes there and moves it one on
     trend_head: u16,
-    /// the measurement type (measure::Kind index) of the ring's points; a push of another type restarts the ring
+    /// the measurement type (measure::Kind index) of the ring's points; a push of another type
+    /// restarts the ring
     trend_kind: u8,
     /// `Stats::resets` as of the last `trend_follow_resets`: another count = the statistics were
     /// reset since
     trend_resets: u8,
-    /// the auto-scale range of the trace = the statistics (min, max) of that type; lo > hi (`NO_RANGE`) = nothing to draw; no Option: it would cost 4 B of the Hold size budget
+    /// the auto-scale range of the trace = the statistics (min, max) of that type; lo > hi
+    /// (`NO_RANGE`) = nothing to draw; no Option: it would cost 4 B of the Hold size budget
     trend_range: (i32, i32),
     mode: HoldMode,
     /// no frame fed since the last reset: the frame passes unchanged until one is
     fresh: bool,
-    /// the last frame was of a RUN/STOP-held record: the next running one is a RUN after STOP (reset)
+    /// the last frame was of a RUN/STOP-held record: the next running one is a RUN after STOP
+    /// (reset)
     stopped_seen: bool,
     /// the last `apply` only showed the state (held record): a lane-1 redraw does not feed either
     frozen: bool,
@@ -206,29 +213,32 @@ struct Tags {
     setup: Option<Setup>,
     /// record generation of the last fed frame (Single: fed once)
     fed_gen: u32,
-    /// Persist: start of the newer generation (a multiple of PERSIST_GEN_MS after the first fed frame)
+    /// Persist: start of the newer generation (a multiple of PERSIST_GEN_MS after the first fed
+    /// frame)
     gen_start_ms: u32,
     /// `Feed::ms` of the last fed frame (a lane-1 redraw feeds at this time)
     last_ms: u32,
     /// Mask: running frames tested / failed since Mask was entered
     mask_tested: u32,
     mask_failed: u32,
-    /// A Setup change left Mask; set until `take_mask_off` (the menu's Hold still says Mask until then)
+    /// A Setup change left Mask; set until `take_mask_off` (the menu's Hold still says Mask until
+    /// then)
     mask_off: bool,
     /// On fail = Stop (the menu's choice, `set_on_fail_stop`)
     stop_on_fail: bool,
-    /// The first failing frame under On fail = Stop asked for the RUN/STOP stop; no further frame is
-    /// tested until `take_stop` clears it
+    /// The first failing frame under On fail = Stop asked for the RUN/STOP stop; no further frame
+    /// is tested until `take_stop` clears it
     stop_wanted: bool,
-    /// `Feed::lane1` of the last fed frame (the owner of an Envelope union's lane 1); `Trend` = lane 1 holds nothing
-    /// (Trend left it or another trace took it, no frame fed since: a held record shows its own lane 1)
+    /// `Feed::lane1` of the last fed frame (the owner of an Envelope union's lane 1); `Trend` =
+    /// lane 1 holds nothing (Trend left it or another trace took it, no frame fed since: a held
+    /// record shows its own lane 1)
     lane1_fed: LaneOwner,
     /// `Feed::fft` of lane 1's held trace
     fft_fed: u32,
     /// The FFT trace took a spectrum since lane 1 was fed (`Hold::new_spectrum`)
     spectrum_new: bool,
-    /// The owner of lane 1 the Mask band was taken from (lane 1 is tested only while it still owns it); `Trend` =
-    /// lane 1 has no band (Trend left it since)
+    /// The owner of lane 1 the Mask band was taken from (lane 1 is tested only while it still owns
+    /// it); `Trend` = lane 1 has no band (Trend left it since)
     mask_lane1: LaneOwner,
 }
 
@@ -276,7 +286,8 @@ pub struct Hold {
     /// Lane 1's half: hold words, or (`Lane1Words::Trend`) the Trend ring as i32 bit patterns
     lane1: [u32; SPAN_COLS],
     tags: Tags,
-    /// Acquisition ETS (hold_ets.rs): its bins are this buffer's words while the Hold mode is Normal
+    /// Acquisition ETS (hold_ets.rs): its bins are this buffer's words while the Hold mode is
+    /// Normal
     ets: ets::Ets,
 }
 
@@ -302,13 +313,15 @@ impl Hold {
     /// B).
     ///
     /// # Safety
-    /// `p` is valid for writes and aligned for `Hold`; afterwards it holds a `Hold` equal to `Hold::new()`.
+    /// `p` is valid for writes and aligned for `Hold`; afterwards it holds a `Hold` equal to
+    /// `Hold::new()`.
     pub unsafe fn init(p: *mut Self) {
         use core::ptr::addr_of_mut;
-        // Values written as literals, not read from `const { Hold::new() }`: that const put a 2.4 KB mostly-zero
-        // image of Hold in flash (gate: +3 KB in .text_fmt_slow). `init_fields_exhaustive` below fails to
-        // build when a field is added; `init_matches_new` checks the values against `new()`.
-        // SAFETY: the caller's `p`; each field place is written once.
+        // Values written as literals, not read from `const { Hold::new() }`: that const put a 2.4
+        // KB mostly-zero image of Hold in flash (gate: +3 KB in .text_fmt_slow).
+        // `init_fields_exhaustive` below fails to build when a field is added; `init_matches_new`
+        // checks the values against `new()`. SAFETY: the caller's `p`; each field place is written
+        // once.
         unsafe {
             addr_of_mut!((*p).lane0).write_bytes(0, 1);
             addr_of_mut!((*p).lane1).write_bytes(0, 1);
@@ -352,8 +365,8 @@ impl Hold {
         self.reset();
     }
 
-    /// A Setup change left Mask (the mode is Normal now): true once, then the menu's Hold goes Normal with
-    /// the note "Mask off" (fw pass_measure).
+    /// A Setup change left Mask (the mode is Normal now): true once, then the menu's Hold goes
+    /// Normal with the note "Mask off" (fw pass_measure).
     pub fn take_mask_off(&mut self) -> bool {
         core::mem::take(&mut self.tags.mask_off)
     }
@@ -368,8 +381,8 @@ impl Hold {
         core::mem::take(&mut self.tags.stop_wanted)
     }
 
-    /// The lane whose Mask band is drawn as the REF R4 trace: lane 0 (CH1) when it has a band column, else
-    /// lane 1; None = no band yet (not in Mask, or the first frame not fed).
+    /// The lane whose Mask band is drawn as the REF R4 trace: lane 0 (CH1) when it has a band
+    /// column, else lane 1; None = no band yet (not in Mask, or the first frame not fed).
     pub fn mask_ref_lane(&self) -> Option<usize> {
         (0..2).find(|&l| (0..SPAN_COLS).any(|c| self.mask_band(l, c).is_some()))
     }
@@ -379,8 +392,8 @@ impl Hold {
         MaskCounts { tested: self.tags.mask_tested, failed: self.tags.mask_failed }
     }
 
-    /// The Mask band of lane `lane` at column `col` (None = not in Mask, no band yet, lane 1 owned by Trend,
-    /// or an empty band column: any drawn span there fails).
+    /// The Mask band of lane `lane` at column `col` (None = not in Mask, no band yet, lane 1 owned
+    /// by Trend, or an empty band column: any drawn span there fails).
     pub fn mask_band(&self, lane: usize, col: usize) -> Option<Span> {
         if self.tags.mode != HoldMode::Mask || self.tags.fresh {
             return None;
@@ -400,7 +413,8 @@ impl Hold {
         }
     }
 
-    /// The hold words of lane `lane` (None = lane 1 while Trend owns it: its words are the Trend ring).
+    /// The hold words of lane `lane` (None = lane 1 while Trend owns it: its words are the Trend
+    /// ring).
     fn words(&self, lane: usize) -> Option<&[u32; SPAN_COLS]> {
         match lane {
             0 => Some(&self.lane0),
@@ -418,8 +432,8 @@ impl Hold {
         }
     }
 
-    /// `f(lane, words)` on lane 0's hold words, and on lane 1's unless Trend owns it (the one rule: Trend's lane is not
-    /// the hold's).
+    /// `f(lane, words)` on lane 0's hold words, and on lane 1's unless Trend owns it (the one rule:
+    /// Trend's lane is not the hold's).
     fn for_hold_lanes(&mut self, mut f: impl FnMut(usize, &mut [u32; SPAN_COLS])) {
         f(0, &mut self.lane0);
         if self.tags.lane1_words == Lane1Words::Hold {
@@ -432,9 +446,10 @@ impl Hold {
         self.tags.lane1_words == Lane1Words::Trend
     }
 
-    /// Trend takes (`on`) or leaves lane 1; a switch resets that half IN PLACE (an empty ring / empty hold
-    /// words): the half is one `[u32; 300]` whose words are read in the owner's view, so no 1200 B value is built
-    /// (a `Lane1::Trend([0; 300])` assignment can put such a temporary on the stack; fw limit 1024 B per frame).
+    /// Trend takes (`on`) or leaves lane 1; a switch resets that half IN PLACE (an empty ring /
+    /// empty hold words): the half is one `[u32; 300]` whose words are read in the owner's view, so
+    /// no 1200 B value is built (a `Lane1::Trend([0; 300])` assignment can put such a temporary on
+    /// the stack; fw limit 1024 B per frame).
     pub fn set_trend_owner(&mut self, on: bool) {
         if on == self.trend_owner() {
             return;
@@ -479,7 +494,8 @@ impl Hold {
         self.tags.trend_len = (self.tags.trend_len + 1).min(SPAN_COLS as u16);
     }
 
-    /// The trace's auto-scale range = the statistics (min, max) of the trend type (None = no statistics yet).
+    /// The trace's auto-scale range = the statistics (min, max) of the trend type (None = no
+    /// statistics yet).
     pub fn set_trend_range(&mut self, range: Option<(i32, i32)>) {
         self.tags.trend_range = range.unwrap_or(NO_RANGE);
     }
@@ -515,10 +531,11 @@ impl Hold {
         self.lane1[(usize::from(self.tags.trend_head) + col) % SPAN_COLS] as i32
     }
 
-    /// Draws the Trend trace into `lane` (lane 1 of the finished frame), all 300 columns from the raw ring
-    /// every time (a range change rescales the whole trace). Column c shows its point as one row; from the second
-    /// point on the span also reaches the previous column's row (a step is one tall column, a ramp stays monotone).
-    /// Columns without a point stay undrawn. No range = nothing drawn.
+    /// Draws the Trend trace into `lane` (lane 1 of the finished frame), all 300 columns from the
+    /// raw ring every time (a range change rescales the whole trace). Column c shows its point as
+    /// one row; from the second point on the span also reaches the previous column's row (a step is
+    /// one tall column, a ramp stays monotone). Columns without a point stay undrawn. No range =
+    /// nothing drawn.
     pub fn draw_trend(&self, lane: &mut [Span; SPAN_COLS]) {
         lane.fill(EMPTY);
         let (lo, hi) = self.tags.trend_range;
@@ -535,7 +552,8 @@ impl Hold {
         }
     }
 
-    /// The held column of lane `lane` (None = not drawn by the hold: Normal, nothing fed, Trend lane, undrawn column).
+    /// The held column of lane `lane` (None = not drawn by the hold: Normal, nothing fed, Trend
+    /// lane, undrawn column).
     pub fn column(&self, lane: usize, col: usize) -> Option<Span> {
         if matches!(self.tags.mode, HoldMode::Normal | HoldMode::Mask) || self.tags.fresh {
             return None;
@@ -544,8 +562,8 @@ impl Hold {
         Some(view(self.tags.mode, w)).filter(|s| !s.is_empty())
     }
 
-    /// The hold over a finished frame: reset rules, then (not frozen) the frame updates the state, then the frame
-    /// becomes the held view. Normal: the frame is unchanged.
+    /// The hold over a finished frame: reset rules, then (not frozen) the frame updates the state,
+    /// then the frame becomes the held view. Normal: the frame is unchanged.
     pub fn apply(&mut self, frame: &mut Frame, feed: Feed) {
         if self.tags.mode == HoldMode::Normal {
             return;
@@ -564,8 +582,9 @@ impl Hold {
             self.tags.stopped_seen = false;
             self.reset();
         }
-        // A stepped segment (a new generation of a held segmented record) replaces the held picture, so
-        // Persist / Envelope show segment k alone, not the picture frozen at the stop or the overlay of the steps.
+        // A stepped segment (a new generation of a held segmented record) replaces the held
+        // picture, so Persist / Envelope show segment k alone, not the picture frozen at the stop
+        // or the overlay of the steps.
         if feed.stepped && !self.tags.fresh && feed.gen != self.tags.fed_gen {
             self.reset();
         }
@@ -627,9 +646,9 @@ impl Hold {
         self.tags.spectrum_new = true;
     }
 
-    /// Lane 1 is drawn as another trace than the held one (another owner, or the FFT trace drawn another way): its
-    /// state starts empty, also while frozen (a held record then shows its own lane 1). Lane 0 keeps its state; the Trend
-    /// ring is not the hold's.
+    /// Lane 1 is drawn as another trace than the held one (another owner, or the FFT trace drawn
+    /// another way): its state starts empty, also while frozen (a held record then shows its own
+    /// lane 1). Lane 0 keeps its state; the Trend ring is not the hold's.
     fn own_lane1(&mut self, owner: LaneOwner, fft: u32) {
         if !self.trend_owner() && (owner, fft) != (self.tags.lane1_fed, self.tags.fft_fed) {
             self.lane1.fill(empty_word(self.tags.mode));
@@ -637,8 +656,9 @@ impl Hold {
         }
     }
 
-    /// Lane 1 of the finished frame was redrawn as the FFT trace (deferred FFT publish; `fft` = `Feed::fft`): fed as a new
-    /// displayed lane (at the last fed time) unless the state is frozen, then shown.
+    /// Lane 1 of the finished frame was redrawn as the FFT trace (deferred FFT publish; `fft` =
+    /// `Feed::fft`): fed as a new displayed lane (at the last fed time) unless the state is frozen,
+    /// then shown.
     pub fn redraw_lane1(&mut self, lane: &mut [Span; SPAN_COLS], fft: u32) {
         if matches!(self.tags.mode, HoldMode::Normal | HoldMode::Mask) || self.tags.fresh {
             return;
@@ -709,7 +729,8 @@ impl Hold {
         }
     }
 
-    /// Persist: the newer generation becomes the older one every PERSIST_GEN_MS; two generations old = dropped.
+    /// Persist: the newer generation becomes the older one every PERSIST_GEN_MS; two generations
+    /// old = dropped.
     fn roll(&mut self, ms: u32) {
         if self.tags.mode != HoldMode::Persist {
             return;

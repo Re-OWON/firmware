@@ -1,4 +1,5 @@
-//! The bus sequences of `scope_core::fe` (the model and the pure parts are there; re-exported here).
+//! The bus sequences of `scope_core::fe` (the model and the pure parts are there; re-exported
+//! here).
 use scope_core::channel::ChannelId;
 use scope_core::fe::*;
 
@@ -12,8 +13,8 @@ pub fn write_dmm_aux<B: Bus>(bus: &mut B, power: bool, aux1: bool) {
 }
 
 /// Write all front-end rows (interface v3): each row group of both channels in turn (CH1 / lane A
-/// first), the order of the bus words being the tests' order. The thresholds sit on the pad code and
-/// the clamp values come from the same `Fe` words (`clamp_rows`).
+/// first), the order of the bus words being the tests' order. The thresholds sit on the pad code
+/// and the clamp values come from the same `Fe` words (`clamp_rows`).
 pub fn write_fe<B: Bus>(fe: &Fe, bus: &mut B, bw_limit: [bool; 2]) {
     let k5 = fe.clamp_rows();
     let groups: [([Setting; 2], [u16; 2]); 8] = [

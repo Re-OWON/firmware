@@ -1,6 +1,7 @@
 //! Integer helpers shared across the crates (rounding division, integer square root).
 //!
-//! The i32 `div_round` of chan_math stays private there: its Math hot loop is tuned (one unsigned division, inlined).
+//! The i32 `div_round` of chan_math stays private there: its Math hot loop is tuned (one unsigned
+//! division, inlined).
 
 /// `v` limited to the i32 range.
 pub fn sat_i32(v: i64) -> i32 {
@@ -55,9 +56,9 @@ pub fn div_round_u(n: u64, d: u64) -> u64 {
     (n + d / 2) / d
 }
 
-/// `n / d` (panics with `d` = 0). The only 128-bit division of the fw: this core has no library routine for it, every
-/// `/` on 128 bits becomes a loop of about 700 B in place (128-bit `/` elsewhere = call this). Shift and subtract, one
-/// step per quotient bit.
+/// `n / d` (panics with `d` = 0). The only 128-bit division of the fw: this core has no library
+/// routine for it, every `/` on 128 bits becomes a loop of about 700 B in place (128-bit `/`
+/// elsewhere = call this). Shift and subtract, one step per quotient bit.
 #[cfg_attr(target_os = "none", optimize(size))]
 #[inline(never)]
 pub fn div_u128(n: u128, d: u128) -> u128 {
@@ -209,7 +210,8 @@ mod tests {
         assert_eq!(cold::div_round(-1, 3), 0);
     }
 
-    /// Equal to the form `(2|n| + |d|) / (2|d|) * sign` (the selfcal copy it replaces) over a sweep.
+    /// Equal to the form `(2|n| + |d|) / (2|d|) * sign` (the selfcal copy it replaces) over a
+    /// sweep.
     #[test]
     fn div_round_equals_the_double_numerator_form() {
         for n in -200i64..=200 {

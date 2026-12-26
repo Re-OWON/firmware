@@ -8,9 +8,10 @@
 //! ours too (docs/PROVENANCE.md, "the default colours and their names").
 use crate::{BAND_ROWS, Code, Frame};
 
-/// One glyph record (the generator's `Glyph { c, adv, dx, dy, w, h, off }` without `c`, compact device types): `dx` / `dy` =
-/// the bitmap's top-left from the pen at the baseline (dy < 0 above it). The code point is the record's index in the
-/// face's dense range, or the key of its extras entry.
+/// One glyph record (the generator's `Glyph { c, adv, dx, dy, w, h, off }` without `c`, compact
+/// device types): `dx` / `dy` = the bitmap's top-left from the pen at the baseline (dy < 0 above
+/// it). The code point is the record's index in the face's dense range, or the key of its extras
+/// entry.
 pub struct Glyph {
     pub adv: u8,
     pub dx: i8,
@@ -26,8 +27,9 @@ const _: () = assert!(core::mem::size_of::<Glyph>() == 8);
 pub struct PFont {
     /// Cap height in rows above the baseline.
     pub cap: u8,
-    /// Code point of `glyphs[0]`; `glyphs` is the dense range `first..first + glyphs.len()` (a point of the range the
-    /// face lacks is a record with `adv == 0`; every real glyph has `adv != 0`, the lookup relies on it).
+    /// Code point of `glyphs[0]`; `glyphs` is the dense range `first..first + glyphs.len()` (a
+    /// point of the range the face lacks is a record with `adv == 0`; every real glyph has
+    /// `adv != 0`, the lookup relies on it).
     pub first: u8,
     pub glyphs: &'static [Glyph],
     /// Glyphs outside the dense range (or that sit in a sparse range), by code point.
@@ -60,7 +62,8 @@ impl PFont {
         s.chars().map(|c| self.glyph(c).map_or(0, |g| i32::from(g.adv))).sum()
     }
 
-    /// Every character the face has a glyph record for (host decoders match a dump against these, `read_bar`).
+    /// Every character the face has a glyph record for (host decoders match a dump against these,
+    /// `read_bar`).
     #[cfg(any(test, feature = "test-support"))]
     pub fn chars(&self) -> impl Iterator<Item = char> + '_ {
         let dense = self
@@ -72,8 +75,9 @@ impl PFont {
         dense.chain(self.extras.iter().map(|(c, _)| u32::from(*c))).filter_map(char::from_u32)
     }
 
-    /// Advance and ink of `ch` exactly as `text` draws it: the pen advance, and `ink` called with (dx, dy) of every set
-    /// pixel from the pen x and the baseline row. None when the face has no record of `ch` itself (no space fallback).
+    /// Advance and ink of `ch` exactly as `text` draws it: the pen advance, and `ink` called with
+    /// (dx, dy) of every set pixel from the pen x and the baseline row. None when the face has no
+    /// record of `ch` itself (no space fallback).
     #[cfg(any(test, feature = "test-support"))]
     pub fn glyph_ink(&self, ch: char, mut ink: impl FnMut(i32, i32)) -> Option<i32> {
         let g = self.lookup(ch as u32)?;
@@ -108,8 +112,8 @@ pub const FACE_M: &PFont = &crate::face_tables::FACE_M;
 /// The XL face of the fresh look (own drawing H1, `faces/H1_XL.txt`).
 pub const FACE_XL: &PFont = &crate::face_tables::FACE_XL;
 
-/// Text with the pen at (x, baseline `base`); returns the advance. Only the glyph rows inside the band `f` holds are
-/// visited (a line that misses the band costs the row test only).
+/// Text with the pen at (x, baseline `base`); returns the advance. Only the glyph rows inside the
+/// band `f` holds are visited (a line that misses the band costs the row test only).
 pub fn text(f: &mut Frame, face: &PFont, s: &str, x: i32, base: i32, c: Code) -> i32 {
     let (band0, band1) = (f.y0() as i32, (f.y0() + BAND_ROWS) as i32);
     let mut pen = x;
@@ -180,8 +184,9 @@ mod tests {
             assert_eq!(FACE_XL.glyph(c).unwrap() as *const Glyph, sp, "{c:?}");
         }
     }
-    /// The glyphs of a glyph text file (mcu/ui/faces/*.txt): (code, advance, ink pixels from the pen at the
-    /// baseline; the '<' row is y = -1). The generator reads the same files; this reads them again on its own.
+    /// The glyphs of a glyph text file (mcu/ui/faces/*.txt): (code, advance, ink pixels from the
+    /// pen at the baseline; the '<' row is y = -1). The generator reads the same files; this reads
+    /// them again on its own.
     #[expect(
         clippy::type_complexity,
         reason = "the tuple / closure type is the shape of one table row or callback, read once at this place; an alias used once only adds an indirection"

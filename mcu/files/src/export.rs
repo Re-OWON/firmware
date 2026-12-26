@@ -1,9 +1,8 @@
-//! The one fixed-row export path of DECODE.CSV, BODE.CSV and FFT.CSV (`decode_csv`, `bode_csv`, `fft_csv`): every line of
-//! such a file is exactly `row` bytes, a header line its text only (`Layout`), so the length is
-//! known at the open. This
-//! module owns what the three exports share: the request (accept or refuse with a note), the end-of-save checks and the
-//! outcome (`poll`), the line buffer (`Line`) and the cluster fill loop (`Layout::fill`, `Rows`). A
-//! kind keeps only its
+//! The one fixed-row export path of DECODE.CSV, BODE.CSV and FFT.CSV (`decode_csv`, `bode_csv`,
+//! `fft_csv`): every line of such a file is exactly `row` bytes, a header line its text only
+//! (`Layout`), so the length is known at the open. This module owns what the three exports share:
+//! the request (accept or refuse with a note), the end-of-save checks and the outcome (`poll`), the
+//! line buffer (`Line`) and the cluster fill loop (`Layout::fill`, `Rows`). A kind keeps only its
 //! head (what the lines are made from) and its line maker.
 use crate::{FileResult, FileSave, Lend, Outcome, Pass, SECTOR, SaveTail, Source};
 use core::fmt::{self, Write};
@@ -43,8 +42,8 @@ impl<H> Export<H> {
         self.save.percent()
     }
 
-    /// Accept the request (`refuse` None: the lines are made in the write steps, the data is "in" at once) or refuse it
-    /// with the note as the outcome at once.
+    /// Accept the request (`refuse` None: the lines are made in the write steps, the data is "in"
+    /// at once) or refuse it with the note as the outcome at once.
     pub(crate) fn start(&mut self, ms: u32, refuse: Option<FileResult>) -> Option<Outcome> {
         start(&mut self.save, ms, refuse)
     }
@@ -63,7 +62,8 @@ fn overdue(save: &FileSave, ms: u32) -> Option<FileResult> {
 
 fn start(save: &mut FileSave, ms: u32, refuse: Option<FileResult>) -> Option<Outcome> {
     if let Some(note) = refuse {
-        // a refused request leaves the export that may be running as it was (start time, lend deadline, name, step)
+        // a refused request leaves the export that may be running as it was (start time, lend
+        // deadline, name, step)
         return Some(Outcome::new(note, save.name(), ms, ms, SaveTail::Bytes(0)));
     }
     save.begin(save.name(), ms);
@@ -72,8 +72,8 @@ fn start(save: &mut FileSave, ms: u32, refuse: Option<FileResult>) -> Option<Out
     None
 }
 
-/// A kind's pass after its early-end check: `end` = Some(note) ends the save now (a changed source or the deadline), else
-/// one skeleton step (one cluster). Some = the export ended.
+/// A kind's pass after its early-end check: `end` = Some(note) ends the save now (a changed source
+/// or the deadline), else one skeleton step (one cluster). Some = the export ended.
 pub(crate) fn step<D: Lend>(
     save: &mut FileSave,
     drive: &mut D,
@@ -82,7 +82,8 @@ pub(crate) fn step<D: Lend>(
     src: &mut dyn Source,
 ) -> Option<Outcome> {
     if let Some(note) = end {
-        // a file of this export is removed in a later granted lend (the outcome comes then), else the outcome now
+        // a file of this export is removed in a later granted lend (the outcome comes then), else
+        // the outcome now
         if !save.abandon(note) {
             return Some(done(save, note, ms, 0));
         }
@@ -98,7 +99,8 @@ fn done(save: &mut FileSave, note: FileResult, ms: u32, len: u32) -> Outcome {
     save.outcome(note, ms, SaveTail::Bytes(len))
 }
 
-/// A fixed line buffer of `row` bytes; a write that does not fit is an error (nothing of it is written).
+/// A fixed line buffer of `row` bytes; a write that does not fit is an error (nothing of it is
+/// written).
 pub(crate) struct Line {
     pub(crate) b: [u8; MAX_ROW],
     pub(crate) n: usize,
@@ -106,7 +108,8 @@ pub(crate) struct Line {
 }
 
 impl Write for Line {
-    // out of line: the kinds write a dozen pieces a line, one copy of the bounds checks and panic paths (cold slow zone)
+    // out of line: the kinds write a dozen pieces a line, one copy of the bounds checks and panic
+    // paths (cold slow zone)
     #[inline(never)]
     fn write_str(&mut self, s: &str) -> fmt::Result {
         let end = self.n + s.len();

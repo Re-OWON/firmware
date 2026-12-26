@@ -1,4 +1,5 @@
-//! Host tests of a save cut by a power-off or a restart (`FileSave::cut`), at every step of the save.
+//! Host tests of a save cut by a power-off or a restart (`FileSave::cut`), at every step of the
+//! save.
 use super::{NoWait, Ram, file, fsck_clean, ram, readout};
 use crate::shot::ShotIo;
 use crate::{FileResult, FileSave, Pass, SECTOR, Source};
@@ -36,8 +37,9 @@ fn old_file(d: &mut Ram, name: &str, len: u32) {
     }
 }
 
-/// Cut before each step of a save that replaces an older file: the older file whole (nothing opened yet), no file, or the
-/// finished one; the removal is a few sector writes; a scope that runs on ends the save as a write error.
+/// Cut before each step of a save that replaces an older file: the older file whole (nothing opened
+/// yet), no file, or the finished one; the removal is a few sector writes; a scope that runs on
+/// ends the save as a write error.
 #[test]
 fn a_save_cut_at_any_step_leaves_no_partial_file() {
     let (mut most, mut removed) = (0, 0);

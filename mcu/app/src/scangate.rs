@@ -21,13 +21,15 @@ pub enum ScanEntry {
 /// What is going on at the entry.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ScanBusy {
-    /// An SCPI `CHn?` screen wait is open (fpgamap screen_wait::ScreenWait, open while its record is taken).
+    /// An SCPI `CHn?` screen wait is open (fpgamap screen_wait::ScreenWait, open while its record
+    /// is taken).
     pub screen_wait: bool,
     /// A CSV file save is running (fw csv_io::CsvIo::active).
     pub csv: bool,
     /// A flash screenshot save is running (fw shot_io::ShotIo::active).
     pub shot: bool,
-    /// A held record: RUN/STOP stopped, or a finished Single (fw acquire::is_stopped / acquire::held).
+    /// A held record: RUN/STOP stopped, or a finished Single (fw acquire::is_stopped /
+    /// acquire::held).
     pub held: bool,
 }
 

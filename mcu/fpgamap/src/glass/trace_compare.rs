@@ -9,8 +9,8 @@
 //! REF > graticule > black. Only pixels where the overlay is key are judged (the caller feeds
 //! exactly those).
 //!
-//! Per judged pixel: expected = the channel whose colour the composed picture (`compose`) shows there,
-//! else "no trace colour". A mismatch is `near` when its row is within 1 of an edge (top /
+//! Per judged pixel: expected = the channel whose colour the composed picture (`compose`) shows
+//! there, else "no trace colour". A mismatch is `near` when its row is within 1 of an edge (top /
 //! bottom) of a drawn span of either channel in that column (the interpolated tolerance), else
 //! `far`.
 //!
@@ -36,7 +36,8 @@ pub struct TraceResult {
     pub far: u32,
     /// x, y, read colour, expected colour (0 = no trace colour) of the first mismatch.
     pub first: Option<Mismatch>,
-    /// Every key pixel (whole screen) vs crate::glass::compose (the MCU's own picture): match / mismatch.
+    /// Every key pixel (whole screen) vs crate::glass::compose (the MCU's own picture): match /
+    /// mismatch.
     pub composed: [u32; 2],
     /// x, y, read colour, composed colour of the first composed mismatch.
     pub composed_first: Option<Mismatch>,
@@ -50,10 +51,11 @@ impl TraceResult {
 
 pub struct TraceCompare<'a> {
     spans: &'a [[Span; SPAN_COLS]; 2],
-    /// The shown REF slots' words for the composed count (crate::glass::compose::Layers::refs; REF pixels are no trace colour
-    /// for the span counts).
+    /// The shown REF slots' words for the composed count (crate::glass::compose::Layers::refs; REF
+    /// pixels are no trace colour for the span counts).
     refs: [Option<&'a [u16; scope_core::refwave::COLS]>; scope_core::refwave::SLOTS],
-    /// The shown span lane 2 (None = the image has none, or it is not held whole): palette 10 in the composed count.
+    /// The shown span lane 2 (None = the image has none, or it is not held whole): palette 10 in
+    /// the composed count.
     lane2: Option<&'a [Span; SPAN_COLS]>,
     seen: Option<&'a mut [[Span; SPAN_COLS]; 2]>,
     pub r: TraceResult,
@@ -99,8 +101,9 @@ impl<'a> TraceCompare<'a> {
         TraceCompare { seen: Some(seen), ..Self::new(spans) }
     }
 
-    /// One read-back pixel at screen (x, y) where the overlay is key, against the composed picture. Every pixel goes
-    /// into the composed counts, one inside the plot area also into the span counts.
+    /// One read-back pixel at screen (x, y) where the overlay is key, against the composed picture.
+    /// Every pixel goes into the composed counts, one inside the plot area also into the span
+    /// counts.
     pub fn pixel(&mut self, x: usize, y: usize, got: u16) {
         let want = Layers { spans: self.spans, refs: self.refs, lane2: self.lane2 }.under(x, y);
         let mismatch = Mismatch { x: x as u16, y: y as u16, got, expected: want };
@@ -112,7 +115,8 @@ impl<'a> TraceCompare<'a> {
         let (expected, seen) = (channel_of(want), channel_of(got));
         if let (Some(ch), Some(extents)) = (seen, self.seen.as_deref_mut()) {
             let extent = &mut extents[ch][c];
-            // a trace row fits i8 (-100 ..= 100); EMPTY = top -128 / bottom 127: the first pixel sets both
+            // a trace row fits i8 (-100 ..= 100); EMPTY = top -128 / bottom 127: the first pixel
+            // sets both
             extent.top = extent.top.max(trace_y as i8);
             extent.bottom = extent.bottom.min(trace_y as i8);
         }
@@ -325,8 +329,8 @@ mod tests {
         assert_eq!((with.r.mismatched(), without.r.mismatched()), (0, 0));
     }
 
-    /// Span lane 2 (palette 10): a lane-2 pixel is a composed match only with the lane given; the span
-    /// counts (CH1 / CH2) ignore it.
+    /// Span lane 2 (palette 10): a lane-2 pixel is a composed match only with the lane given; the
+    /// span counts (CH1 / CH2) ignore it.
     #[test]
     fn composed_with_lane2() {
         let s = spans();

@@ -26,7 +26,8 @@ pub(crate) fn pass_power(
             && !w.files.power_off_ms.is_some_and(|at| app::timers::reached(at, due_ms))
     });
     let key = hw.power_key.poll(&hw.port_a, now);
-    // the window is only asked when a power-off is due (cold path); the low-battery power-off is never refused
+    // the window is only asked when a power-off is due (cold path); the low-battery power-off is
+    // never refused
     let verdict = if key | power.auto_off_due {
         power.slot_a_window.power_off(hw.uptime.ms32(), key, w.usb.disk.busy())
     } else {
@@ -41,11 +42,13 @@ pub(crate) fn pass_power(
             crate::pass::files::log_end(w.acq, w.ui, source, note, time.uptime.ms32());
         }
         if verdict == app::flashwin::PowerOff::Restart && !low_battery_due {
-            // slot A without an image: the power key restarts the update step (`pass::fpga_update::finish`)
+            // slot A without an image: the power key restarts the update step
+            // (`pass::fpga_update::finish`)
             w.pending.reboot_at = Some(now);
         } else {
             store.port_a.release_power_hold();
-            // the unit runs on while the key is held: no file step until the power is gone (pass_files)
+            // the unit runs on while the key is held: no file step until the power is gone
+            // (pass_files)
             w.files.power_off_ms = Some(time.uptime.ms32());
         }
     }
@@ -67,8 +70,8 @@ pub(crate) fn pass_power(
 /// The LOOP? statistics of the pass that just ended (top to top).
 #[inline]
 fn loop_pass_top(w: &mut Work<'_>, diag: &mut DiagState, now: u32) {
-    // exempt also when a settings save ran in it or an exempt task (the one task list: Self-cal, a CSV /
-    // screenshot save) ran at its top or still runs now
+    // exempt also when a settings save ran in it or an exempt task (the one task list: Self-cal, a
+    // CSV / screenshot save) ran at its top or still runs now
     let saves = (w.files.saver.writes, w.files.saver.errors);
     let cal = crate::task::list(w.acq.app.selfcal(), w.files, &w.usb.disk, w.acq.acquire.readout())
         .exempt();
@@ -92,7 +95,8 @@ fn battery_poll(hw: &mut Hw, w: &mut Work<'_>, power: &mut PowerState, ms: u32) 
         crate::fault::clear_restart_count();
     }
     let reading = hw.battery_source(power.battery_force).reading();
-    // the mean over a window, latched; the power drops NOTE_MS after the note (save first, key path)
+    // the mean over a window, latched; the power drops NOTE_MS after the note (save first, key
+    // path)
     if power.low_battery.push(reading.map(|(mv, _)| mv)) == app::low_battery::Verdict::PowerOff
         && power.low_battery_off_at.is_none()
     {

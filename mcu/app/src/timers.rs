@@ -15,7 +15,8 @@ use ui::menu::{Setting, UserSettings};
 pub const BACKLIGHT_MS: [Option<u32>; 4] = [Some(30_000), Some(60_000), Some(120_000), None];
 /// Auto-dim options in ms (index = `Setting::AutoDim`; None = Off).
 pub const DIM_MS: [Option<u32>; 4] = [None, Some(15_000), Some(30_000), Some(60_000)];
-/// The dimmed backlight duty (per mille, the scale of `Brightness`: 20 %); never above the chosen Brightness.
+/// The dimmed backlight duty (per mille, the scale of `Brightness`: 20 %); never above the chosen
+/// Brightness.
 pub const DIM_DUTY: u16 = 200;
 /// Shutdown-time options in ms (index = `Setting::ShutdownTime`; None = Unlimited).
 pub const SHUTDOWN_MS: [Option<u32>; 4] =
@@ -118,7 +119,8 @@ pub struct Timers {
     waking_hold: bool,
 }
 
-/// Option `index` of `table`, an index past the options = the last one (same clamp as the menu draw).
+/// Option `index` of `table`, an index past the options = the last one (same clamp as the menu
+/// draw).
 fn option(table: &[Option<u32>; 4], index: u8) -> Option<u32> {
     table[(index as usize).min(table.len() - 1)]
 }
@@ -154,7 +156,8 @@ impl Timers {
         core::mem::replace(&mut self.lamp, Lamp::Lit) != Lamp::Lit
     }
 
-    /// A key event at `now_ms`; `repeat` = 0 for the press, > 0 for its auto-repeats (`keyrep::Press`).
+    /// A key event at `now_ms`; `repeat` = 0 for the press, > 0 for its auto-repeats
+    /// (`keyrep::Press`).
     pub fn key(&mut self, now_ms: u32, repeat: u16) -> KeyDone {
         self.last_key_ms = now_ms;
         self.last_activity_ms = now_ms;
@@ -222,9 +225,10 @@ impl Timers {
         }
     }
 
-    /// The fw's periodic poll: `active` (remote use, or a busy task of the fw's task list: a running Self-cal, CSV save,
-    /// data log, ARB load or drive transfer) counts as activity at `now_ms`, so the auto power-off stays off while it
-    /// lasts and counts from its end; then `tick`.
+    /// The fw's periodic poll: `active` (remote use, or a busy task of the fw's task list: a
+    /// running Self-cal, CSV save, data log, ARB load or drive transfer) counts as activity at
+    /// `now_ms`, so the auto power-off stays off while it lasts and counts from its end; then
+    /// `tick`.
     pub fn poll(&mut self, now_ms: u32, active: bool, limits: Limits, on_battery: bool) -> Due {
         if active {
             self.activity(now_ms);
@@ -412,8 +416,9 @@ mod tests {
         assert_eq!(t.tick(119 * 60_000, UNLIMITED, 2), Due::PowerOff);
     }
 
-    /// : a busy task polled every 2 s (the fw's POWER_POLL_MS) holds the 30-min auto power-off off however
-    /// long it runs; the count restarts at its end and the power-off still fires 30 min later.
+    /// : a busy task polled every 2 s (the fw's POWER_POLL_MS) holds the 30-min auto power-off off
+    /// however long it runs; the count restarts at its end and the power-off still fires 30 min
+    /// later.
     #[test]
     fn a_busy_task_holds_the_auto_power_off_off() {
         const POLL_MS: u32 = 2_000;

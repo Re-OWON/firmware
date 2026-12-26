@@ -13,23 +13,26 @@ use crate::main_screen::{Coupling, MainView, Pill, PowerShown, Quantity};
 use crate::{Code, Frame};
 use scope_core::focus::Focus;
 
-/// The memory bar's record line: columns of the first and the last record sample (`main_screen` bar_col).
+/// The memory bar's record line: columns of the first and the last record sample (`main_screen`
+/// bar_col).
 pub const MEMORY_LINE: (i32, i32) = (122, 221);
-/// Text groups (`main_screen::TextBlocks`): the timebase / sample rate text is drawn in the top bar (true) or the bottom
-/// bar (false).
+/// Text groups (`main_screen::TextBlocks`): the timebase / sample rate text is drawn in the top bar
+/// (true) or the bottom bar (false).
 pub const TIMEBASE_IN_TOP: bool = false;
 pub const RATE_IN_TOP: bool = true;
-/// The SI prefix table of every `live()` chrome text of this look (`quantity::chrome3`: rate, V/div scale, trigger level,
-/// Math scale; `quantity::look_eng4`: trigger delay; `quantity::timebase_text`: the micro of the timebase label).
-/// Unit rule: number, prefix and unit with no gap, micro = the Greek mu (U+03BC): "1.00V", "400mV",
-/// "250kSa/s", "500.0μs", "500μs", "10.0kV^2"; the no-prefix group is empty ("250Sa/s").
+/// The SI prefix table of every `live()` chrome text of this look (`quantity::chrome3`: rate, V/div
+/// scale, trigger level, Math scale; `quantity::look_eng4`: trigger delay;
+/// `quantity::timebase_text`: the micro of the timebase label). Unit rule: number, prefix and unit
+/// with no gap, micro = the Greek mu (U+03BC): "1.00V", "400mV", "250kSa/s", "500.0μs", "500μs",
+/// "10.0kV^2"; the no-prefix group is empty ("250Sa/s").
 pub const CHROME_PREFIX: [&str; 8] = ["p", "n", "μ", "m", "", "k", "M", "G"];
-/// The zero of the `live()` chrome texts (trigger level, T offset): the no-prefix group, "0.00V" / "0.000s" (a zero
-/// shows no pico prefix; of the shot-issues review).
+/// The zero of the `live()` chrome texts (trigger level, T offset): the no-prefix group, "0.00V" /
+/// "0.000s" (a zero shows no pico prefix; of the shot-issues review).
 pub const CHROME_ZERO: crate::text::ZeroStyle = crate::text::ZeroStyle::NoPrefix;
 
-/// Baseline of every text of the top strip rows 2..=16 (state pill, sample rate, record length, trigger delay; the DMM
-/// page state and range texts, the GEN page output note): the S face's cap height sits centred on the pill rows.
+/// Baseline of every text of the top strip rows 2..=16 (state pill, sample rate, record length,
+/// trigger delay; the DMM page state and range texts, the GEN page output note): the S face's cap
+/// height sits centred on the pill rows.
 pub(crate) const STRIP_BASE: i32 = 13;
 /// The rows (y0, y1) a text on `STRIP_BASE` can ink: the S face's cap to its descender.
 #[cfg(any(test, feature = "test-support"))] // host checker rects only (rects.rs), not firmware
@@ -41,8 +44,8 @@ const BLACK_INK: Code = Code::BLACK;
 const IDENT: [Code; 4] = [CH1, CH2, GREY2, ORANGE];
 /// First row of the bottom status cells (identity bar 221..=222, body 223..=239).
 const CELLS_Y: i32 = 221;
-/// First row of the status cells while a menu is open (tray B, mock r1_3b: cells 196..=214 between the menu tab and the
-/// tray; `menu_cells`).
+/// First row of the status cells while a menu is open (tray B, mock r1_3b: cells 196..=214 between
+/// the menu tab and the tray; `menu_cells`).
 const MENU_CELLS_Y: i32 = 196;
 /// The fresh look draws the status cells at the menu stage while a menu is open (`screen::draw`).
 pub const MENU_CELLS: bool = true;
@@ -54,7 +57,8 @@ fn down_triangle(f: &mut Frame, cx: i32, y0: i32, widths: &[i32], c: Code) {
     }
 }
 
-/// Coupling symbol, 7 x 3 px from (x, y): DC = line over dashes, AC = wave, GND = ground bars (today's shapes).
+/// Coupling symbol, 7 x 3 px from (x, y): DC = line over dashes, AC = wave, GND = ground bars
+/// (today's shapes).
 fn coupling_icon(f: &mut Frame, x: i32, y: i32, c: Coupling, ink: Code) {
     match c {
         Coupling::Dc => {
@@ -75,8 +79,9 @@ fn coupling_icon(f: &mut Frame, x: i32, y: i32, c: Coupling, ink: Code) {
     }
 }
 
-/// Edge symbol 7 x 10 px from (x, y): rising = low left, high right with an arrowhead on the vertical (rows y+3 / y+4 /
-/// y+5 of widths 1 / 3 / 5 centred on x+3, tip up); falling mirrored (rows y+6 / y+5 / y+4, tip down).
+/// Edge symbol 7 x 10 px from (x, y): rising = low left, high right with an arrowhead on the
+/// vertical (rows y+3 / y+4 / y+5 of widths 1 / 3 / 5 centred on x+3, tip up); falling mirrored
+/// (rows y+6 / y+5 / y+4, tip down).
 fn edge_icon(f: &mut Frame, x: i32, y: i32, rising: bool, ink: Code) {
     let (low, high) = if rising { (x, x + 6) } else { (x + 6, x) };
     vline(f, x + 3, y, y + 9, ink);
@@ -97,27 +102,30 @@ fn cut_corner_box(f: &mut Frame, x0: i32, x1: i32, c: Code) {
     }
 }
 
-/// The state pill x0..=x1, rows 2..=16, the 4 corner pixels cut, the ink of `text` centred on the pill columns (as many
-/// blank columns left as right; also the DMM / GEN page label and the GEN output pill).
+/// The state pill x0..=x1, rows 2..=16, the 4 corner pixels cut, the ink of `text` centred on the
+/// pill columns (as many blank columns left as right; also the DMM / GEN page label and the GEN
+/// output pill).
 pub(crate) fn pill(f: &mut Frame, x0: i32, x1: i32, fill_c: Code, text: &str, ink: Code) {
     cut_corner_box(f, x0, x1, fill_c);
     face::text(f, FACE_S, text, tab_tag_pen(FACE_S, text, (x0, x1)), STRIP_BASE, ink);
 }
 
-/// The WAIT state pill: the pill outline only (1 px border in `c`, the 4 corners cut), GROUND inside, `text` in `c`
-/// (ink centred as `pill`).
+/// The WAIT state pill: the pill outline only (1 px border in `c`, the 4 corners cut), GROUND
+/// inside, `text` in `c` (ink centred as `pill`).
 fn outlined_pill(f: &mut Frame, x0: i32, x1: i32, c: Code, text: &str) {
     cut_corner_box(f, x0, x1, c);
     rect(f, Area { x0: x0 + 1, x1: x1 - 1, y0: 3, y1: 15 }, GROUND);
     face::text(f, FACE_S, text, tab_tag_pen(FACE_S, text, (x0, x1)), STRIP_BASE, c);
 }
 
-/// The trigger delay text ends here in every state (chip or not): last pen position + 1 (the widest "-999.9ms" starts at 239).
+/// The trigger delay text ends here in every state (chip or not): last pen position + 1 (the widest
+/// "-999.9ms" starts at 239).
 pub(crate) const DELAY_END: i32 = 283;
 
 /// First row of the trigger-time marker (a downward triangle of 5 rows).
 const TIME_MARKER_Y: i32 = 20;
-/// The last row of the top bar (the plot frame is row 19): `top_strip` and the DMM / GEN head lines draw nothing below.
+/// The last row of the top bar (the plot frame is row 19): `top_strip` and the DMM / GEN head lines
+/// draw nothing below.
 pub(crate) const TOP_STRIP_END: i32 = 18;
 
 /// Top strip rows 0..=18.
@@ -139,8 +147,8 @@ fn top_strip(f: &mut Frame, v: &MainView) {
     if v.trig_pos_shown {
         down_triangle(f, v.trig_col_bar, 3, &[7, 5, 3, 1], ORANGE);
     }
-    // delay: HOR / TRIG focus chips the delay in that cell role's identity colour (one focus colour per role, the
-    // same fill as its focused status cell body), black ink
+    // delay: HOR / TRIG focus chips the delay in that cell role's identity colour (one focus colour
+    // per role, the same fill as its focused status cell body), black ink
     let (chip, tag_ink, val_ink) = match v.focus {
         Focus::Horizontal => (Some(IDENT[2]), BLACK_INK, BLACK_INK),
         Focus::Trigger => (Some(IDENT[3]), BLACK_INK, BLACK_INK),
@@ -154,8 +162,8 @@ fn top_strip(f: &mut Frame, v: &MainView) {
     power_icons(f, &v.power);
 }
 
-/// USB plug + battery (today's geometry, cols 287..=315, rows 4..=15): the top-bar power symbol of every fresh page
-/// (scope strip, DMM, GEN).
+/// USB plug + battery (today's geometry, cols 287..=315, rows 4..=15): the top-bar power symbol of
+/// every fresh page (scope strip, DMM, GEN).
 pub(crate) fn power_icons(f: &mut Frame, v: &PowerShown) {
     if v.external {
         vline(f, 290, 4, 15, WHITE);
@@ -188,16 +196,20 @@ pub(crate) fn power_icons(f: &mut Frame, v: &PowerShown) {
     }
 }
 
-/// Rows of a channel zero marker above and below its centre row (the tab, rows row-5..=row+5): `main_screen` marker_row
-/// clamps the centre row by it, so the whole marker stays inside the trace area at either clamp end.
+/// Rows of a channel zero marker above and below its centre row (the tab, rows row-5..=row+5):
+/// `main_screen` marker_row clamps the centre row by it, so the whole marker stays inside the trace
+/// area at either clamp end.
 pub const ZERO_MARKER_HALF: i32 = 5;
-/// Rows of the trigger level marker above and below its centre row (the tab, rows row-5..=row+5), as `ZERO_MARKER_HALF`.
+/// Rows of the trigger level marker above and below its centre row (the tab, rows row-5..=row+5),
+/// as `ZERO_MARKER_HALF`.
 pub const LEVEL_MARKER_HALF: i32 = 5;
-/// Columns of a zero marker's tab body: 8 wide, then the bevel col 8 and the pointer col 9 (the body 0..=8
-/// with the tag centred on it mirrors the level marker's 311..=319; the "M" ink is cols 1..=7, blank cols 0 and 8).
+/// Columns of a zero marker's tab body: 8 wide, then the bevel col 8 and the pointer col 9 (the
+/// body 0..=8 with the tag centred on it mirrors the level marker's 311..=319; the "M" ink is cols
+/// 1..=7, blank cols 0 and 8).
 const ZERO_TAB: (i32, i32) = (0, 7);
 
-/// First and last ink column of `s` in `face` with the pen at 0, from the glyph boxes (no bitmap walk); (0, -1) = no ink.
+/// First and last ink column of `s` in `face` with the pen at 0, from the glyph boxes (no bitmap
+/// walk); (0, -1) = no ink.
 pub(crate) fn ink_cols(face: &face::PFont, s: &str) -> (i32, i32) {
     let (mut pen, mut lo, mut hi) = (0, i32::MAX, i32::MIN);
     for ch in s.chars() {
@@ -212,19 +224,22 @@ pub(crate) fn ink_cols(face: &face::PFont, s: &str) -> (i32, i32) {
     if lo > hi { (0, -1) } else { (lo, hi) }
 }
 
-/// Row pitch of two stacked zero tabs: edge to edge, as two markers exactly 11 rows apart are drawn unstacked.
+/// Row pitch of two stacked zero tabs: edge to edge, as two markers exactly 11 rows apart are drawn
+/// unstacked.
 const ZERO_TAB_PITCH: i32 = 2 * ZERO_MARKER_HALF + 1;
 
-/// Where a channel's zero marker goes: the centre row of its tab and the rows its arrow may ink (both ends inclusive).
+/// Where a channel's zero marker goes: the centre row of its tab and the rows its arrow may ink
+/// (both ends inclusive).
 #[derive(Clone, Copy)]
 struct ZeroPlace {
     tab_row: i32,
     arrow_rows: (i32, i32),
 }
 
-/// Zero marker places of CH1 and CH2: two tabs closer than `ZERO_TAB_PITCH` stack edge to edge (CH1 above on equal
-/// rows), centred on the two zero rows inside the trace area, and the pointers split at the middle row (equal rows
-/// give the pointer rows up to the middle to the upper tab, the rest to the lower); else each tab sits on its row.
+/// Zero marker places of CH1 and CH2: two tabs closer than `ZERO_TAB_PITCH` stack edge to edge (CH1
+/// above on equal rows), centred on the two zero rows inside the trace area, and the pointers split
+/// at the middle row (equal rows give the pointer rows up to the middle to the upper tab, the rest
+/// to the lower); else each tab sits on its row.
 fn zero_places(v: &MainView) -> [ZeroPlace; 2] {
     use crate::cursor::{ROW_MAX, ROW_MIN};
     let rows = [v.ch[0].zero_row, v.ch[1].zero_row];
@@ -242,24 +257,26 @@ fn zero_places(v: &MainView) -> [ZeroPlace; 2] {
     places
 }
 
-/// Pen column that centres the ink of `s` in `face` on the columns `tab` = (first, last), both inclusive
-/// (the zero tab `ZERO_TAB` + bevel column, where the Math tag "M" is 7 columns of ink inside 9 and keeps a blank column each side; the level tab `LEVEL_TAB`; the
-/// CH tag box of a status cell).
+/// Pen column that centres the ink of `s` in `face` on the columns `tab` = (first, last), both
+/// inclusive (the zero tab `ZERO_TAB` + bevel column, where the Math tag "M" is 7 columns of ink
+/// inside 9 and keeps a blank column each side; the level tab `LEVEL_TAB`; the CH tag box of a
+/// status cell).
 pub(crate) fn tab_tag_pen(face: &face::PFont, s: &str, tab: (i32, i32)) -> i32 {
     let (lo, hi) = ink_cols(face, s);
     let (t0, t1) = tab;
     t0 + (t1 - t0 + 1 - (hi - lo + 1)) / 2 - lo
 }
 
-/// Columns of the trigger level marker's tab: 8 wide, the H1 S "T" ink is 7 columns (cols 312..=318 by `tab_tag_pen`), so
-/// the last tab column (319) is the blank column right of the T; the blank column left of it is the pointer column 311
-/// (the T does not fill the tab edge to edge).
+/// Columns of the trigger level marker's tab: 8 wide, the H1 S "T" ink is 7 columns (cols 312..=318
+/// by `tab_tag_pen`), so the last tab column (319) is the blank column right of the T; the blank
+/// column left of it is the pointer column 311 (the T does not fill the tab edge to edge).
 pub(crate) const LEVEL_TAB: (i32, i32) = (312, 319);
 /// The trigger-state pill in every state; the host scope check masks this live state.
 pub const STATE_PILL: Area = Area { x0: 2, x1: 41, y0: 2, y1: 16 };
 
-/// A channel zero marker: tab body cols 0..=7 and bevel col 8 round the tab row, the tag in black, the pointer col 9
-/// on the zero row (run on to the tab's bevel rows when stacked) inside `place.arrow_rows`.
+/// A channel zero marker: tab body cols 0..=7 and bevel col 8 round the tab row, the tag in black,
+/// the pointer col 9 on the zero row (run on to the tab's bevel rows when stacked) inside
+/// `place.arrow_rows`.
 fn zero_marker(f: &mut Frame, row: i32, place: ZeroPlace, tag: &str, c: Code) {
     let tab = place.tab_row;
     let (lo, hi) = place.arrow_rows;
@@ -294,9 +311,10 @@ fn zero_marker(f: &mut Frame, row: i32, place: ZeroPlace, tag: &str, c: Code) {
     );
 }
 
-/// The trigger level marker: tab cols 312..=319 rows row-5..=row+5, the pointer col 311 rows row-4..=row+4 (cut
-/// corners, the T's 8 rows are row-4..=row+3; col 311 is the graticule frame line, the marker's only pixels inside the plot), "T" in black with its ink
-/// (cols 312..=318) centred in the tab.
+/// The trigger level marker: tab cols 312..=319 rows row-5..=row+5, the pointer col 311 rows
+/// row-4..=row+4 (cut corners, the T's 8 rows are row-4..=row+3; col 311 is the graticule frame
+/// line, the marker's only pixels inside the plot), "T" in black with its ink (cols 312..=318)
+/// centred in the tab.
 fn level_marker(f: &mut Frame, row: i32) {
     if !f.rows_hit(row - LEVEL_MARKER_HALF, row + LEVEL_MARKER_HALF) {
         return;
@@ -315,16 +333,19 @@ fn level_marker(f: &mut Frame, row: i32) {
     face::text(f, FACE_S, "T", tab_tag_pen(FACE_S, "T", LEVEL_TAB), row + 4, BLACK_INK);
 }
 
-/// Pen columns of the TRIG cell's level text relative to the cell (x0+12 ..= x0+61, 50 columns, the same pen column as
-/// the CH scale text): the number in the M face and the SI prefix + unit in the S face on the M baseline at every level
-/// text the format can produce, so the face never flips while the level knob turns. The widest split text "-20.0mV"
-/// is 50 pen columns (M "-20.0" + S "mV") and fills the slot exactly; its last column is the blank right bearing of the
-/// S face's "V" (advance 8), so the ink ends at x0+60. The coupling icon starts at x0+64 (the same 7 px
-/// right cell margin as the channel cells), so at least 3 blank ink columns separate text and icon. The trigger source
-/// is not a digit: the edge icon at x0+3 carries the source identity colour (CH1 / CH2), which frees the columns.
+/// Pen columns of the TRIG cell's level text relative to the cell (x0+12 ..= x0+61, 50 columns, the
+/// same pen column as the CH scale text): the number in the M face and the SI prefix + unit in the
+/// S face on the M baseline at every level text the format can produce, so the face never flips
+/// while the level knob turns. The widest split text "-20.0mV" is 50 pen columns (M "-20.0" + S
+/// "mV") and fills the slot exactly; its last column is the blank right bearing of the S face's "V"
+/// (advance 8), so the ink ends at x0+60. The coupling icon starts at x0+64 (the same 7 px right
+/// cell margin as the channel cells), so at least 3 blank ink columns separate text and icon. The
+/// trigger source is not a digit: the edge icon at x0+3 carries the source identity colour (CH1 /
+/// CH2), which frees the columns.
 pub(crate) const LEVEL_SLOT: (i32, i32) = (12, 61);
 
-/// Column of the TRIG cell's coupling icon relative to the cell (the icon is 7 columns wide, cell width 78).
+/// Column of the TRIG cell's coupling icon relative to the cell (the icon is 7 columns wide, cell
+/// width 78).
 pub(crate) const TRIG_ICON_X: i32 = 64;
 
 /// Pen column of a CH cell's scale text relative to the cell.
@@ -338,18 +359,19 @@ pub(crate) fn split_fits(number: &str, unit: &str, room: i32) -> bool {
     FACE_M.width(number) + FACE_S.width(unit) <= room
 }
 
-/// Draw a status-cell value from pen column `x` on `base` into a slot of `room` columns: the number in M and the
-/// prefix + unit in S side by side on one baseline (the unit is smaller than the number); returns the drawn width.
-/// Two tiers: that split when it fits; else the whole text in the S face (a fallback tier; the widest split
-/// "-20.0" M + "mV" S is 50 pen columns, wider than a 40-column slot; the TRIG level slot is 50 columns and
-/// never uses it).
+/// Draw a status-cell value from pen column `x` on `base` into a slot of `room` columns: the number
+/// in M and the prefix + unit in S side by side on one baseline (the unit is smaller than the
+/// number); returns the drawn width. Two tiers: that split when it fits; else the whole text in the
+/// S face (a fallback tier; the widest split "-20.0" M + "mV" S is 50 pen columns, wider than a
+/// 40-column slot; the TRIG level slot is 50 columns and never uses it).
 fn value_text(f: &mut Frame, q: Quantity, x: i32, room: i32, base: i32, ink: Code) -> i32 {
     let number_face = if split_fits(q.number, q.unit, room) { FACE_M } else { FACE_S };
     let w = face::text(f, number_face, q.number, x, base, ink);
     w + face::text(f, FACE_S, q.unit, x + w, base, ink)
 }
 
-/// Columns of a CH status cell's tag box relative to the cell (cols x0+2..=x0+10; x0+9 would clip the Math tag "M").
+/// Columns of a CH status cell's tag box relative to the cell (cols x0+2..=x0+10; x0+9 would clip
+/// the Math tag "M").
 const CH_TAG_BOX: (i32, i32) = (2, 10);
 
 /// The HOR cell's ETS tag and colour (`MainView::ets`; None = Off: the mode tag). The colour alone
@@ -367,8 +389,8 @@ pub(crate) fn ets_tag(
     }
 }
 
-/// Pen column of the HOR cell's timebase label relative to the cell (the label ends at x0+60 at the latest, clear of the
-/// "Sa" tag at x0+62).
+/// Pen column of the HOR cell's timebase label relative to the cell (the label ends at x0+60 at the
+/// latest, clear of the "Sa" tag at x0+62).
 pub(crate) const HOR_VALUE_X: i32 = 14;
 /// Columns of the HOR cell's timebase slot (x0+14..=x0+60).
 pub(crate) const HOR_VALUE_ROOM: i32 = 47;
@@ -438,8 +460,8 @@ fn tag_box(f: &mut Frame, (x0, y0): (i32, i32)) {
     rect(f, area, GROUND);
 }
 
-/// A CH cell: the tag in the identity colour (on its own GROUND box when focused, the value stays black),
-/// the scale and the coupling icon; an OFF channel shows "CHn OFF" only.
+/// A CH cell: the tag in the identity colour (on its own GROUND box when focused, the value stays
+/// black), the scale and the coupling icon; an OFF channel shows "CHn OFF" only.
 fn ch_cell(f: &mut Frame, v: &MainView, k: usize, at: (i32, i32), focused: bool) {
     let (x0, y0) = at;
     let (m_base, s_base) = (y0 + CELL_BASE_M, y0 + CELL_BASE_S);
@@ -497,7 +519,8 @@ fn status_cell(f: &mut Frame, v: &MainView, k: usize, y0: i32) {
     }
 }
 
-/// Draw the whole main screen overlay for `v` (status cells at row 221 while no menu is open; `menu_cells` else).
+/// Draw the whole main screen overlay for `v` (status cells at row 221 while no menu is open;
+/// `menu_cells` else).
 pub fn draw(f: &mut Frame, v: &MainView) {
     f.clear(GROUND);
     rect(f, KEY_AREA, Code::KEY);
@@ -521,8 +544,9 @@ pub fn draw(f: &mut Frame, v: &MainView) {
     }
 }
 
-/// The open menu's status cells (tray B, mock r1_3b): GROUND over rows 196..=214, the four cells at row 196 (the same
-/// `status_cell` as row 221). Drawn by `screen::draw` at the menu stage, after the cursors and the measure readout.
+/// The open menu's status cells (tray B, mock r1_3b): GROUND over rows 196..=214, the four cells at
+/// row 196 (the same `status_cell` as row 221). Drawn by `screen::draw` at the menu stage, after
+/// the cursors and the measure readout.
 pub fn menu_cells(f: &mut Frame, v: &MainView) {
     if !f.rows_hit(MENU_CELLS_Y, MENU_CELLS_Y + 18) {
         return;
@@ -541,8 +565,8 @@ pub fn menu_cells(f: &mut Frame, v: &MainView) {
 mod strip_tests {
     use super::*;
 
-    /// Strip rate gap: a 9-char rate ("5.00MSa/s") and the record length keep >= 2 blank columns between them,
-    /// and the record length still ends left of the memory line.
+    /// Strip rate gap: a 9-char rate ("5.00MSa/s") and the record length keep >= 2 blank columns
+    /// between them, and the record length still ends left of the memory line.
     #[test]
     fn rate_and_record_length_keep_a_gap() {
         let mut t = crate::main_screen::LiveText::new();

@@ -1,4 +1,5 @@
-//! Shared helpers of the display_mock integration tests: the register mock of the FPGA overlay + read-back, the picture helpers.
+//! Shared helpers of the display_mock integration tests: the register mock of the FPGA overlay +
+//! read-back, the picture helpers.
 #![allow(dead_code, unused_imports)]
 extern crate std;
 use fpga_model::{Behaviour, Written};
@@ -19,8 +20,8 @@ use ui::{BAND_WORDS, FRAME_WORDS, Frame, HEIGHT, Image, UI_PALETTE, WIDTH, code_
 pub const FPGA_LAYER: u16 = 0x0841;
 pub const PIXELS: usize = WIDTH * HEIGHT;
 
-/// The FPGA overlay + read-back behind the register file (module doc): the writes and the register values are the
-/// model's log and `written`.
+/// The FPGA overlay + read-back behind the register file (module doc): the writes and the register
+/// values are the model's log and `written`.
 pub struct Screen {
     pub now: u32,
     pub overlay: Vec<u16>,
@@ -28,15 +29,16 @@ pub struct Screen {
     pub composite: Vec<u16>,
     pub fill_us: u32,
     pub never_ready: bool,
-    /// The FIFO delivers the word of this pixel twice (a duplicated 0x63 word: later pixels shift by one).
+    /// The FIFO delivers the word of this pixel twice (a duplicated 0x63 word: later pixels shift
+    /// by one).
     pub dup_at: Option<usize>,
     pub start: Option<u32>,
     pub filled: bool,
     pub fifo: VecDeque<u16>,
 }
 
-/// The register file shared by reference (fpga-model Shared), so tests keep reading it while `&Mock` is lent as the
-/// bus and the wait closures advance its time.
+/// The register file shared by reference (fpga-model Shared), so tests keep reading it while
+/// `&Mock` is lent as the bus and the wait closures advance its time.
 pub type Mock = fpga_model::Shared<Screen>;
 
 pub fn mock(frame: &Image) -> Mock {
@@ -101,7 +103,8 @@ impl Behaviour for Screen {
 
     fn write(&mut self, reg: u8, value: u16, _: &Written) {
         match (reg, value) {
-            // FPGA compose stage (interface v3): 0x03 = word address of the next 0x01 word, + 1 per word, 19199 -> 0
+            // FPGA compose stage (interface v3): 0x03 = word address of the next 0x01 word, + 1 per
+            // word, 19199 -> 0
             (OVERLAY_PTR, p) => self.ovl_ptr = p as usize,
             (OVERLAY_DATA, w) => {
                 let p = self.ovl_ptr;
@@ -166,7 +169,8 @@ impl Waiter for MockTime<'_> {
     }
 }
 
-/// Capture compare with the expected overlay redrawn band by band from `draw` (as the firmware does).
+/// Capture compare with the expected overlay redrawn band by band from `draw` (as the firmware
+/// does).
 pub fn shot(m: &Mock, draw: fn(&mut Frame)) -> (ShotCompare, u32) {
     let mut time = MockTime::new(m);
     let mut band = Box::new(Frame::new());
@@ -174,8 +178,8 @@ pub fn shot(m: &Mock, draw: fn(&mut Frame)) -> (ShotCompare, u32) {
     (r, time.kicks)
 }
 
-/// One usb screenshot over the mock: the bytes the sink took (it takes the first `take` bytes, then refuses), the
-/// result, the kicks; chunks never exceed CHUNK.
+/// One usb screenshot over the mock: the bytes the sink took (it takes the first `take` bytes, then
+/// refuses), the result, the kicks; chunks never exceed CHUNK.
 pub fn stream_shot(
     m: &Mock,
     take: usize,
@@ -208,7 +212,8 @@ pub fn stream_shot(
     (host.bytes, r, host.time.kicks)
 }
 
-/// The main screen composed with traces + graticule (fpgamap::glass::compose), as the read-back shows it.
+/// The main screen composed with traces + graticule (fpgamap::glass::compose), as the read-back
+/// shows it.
 pub fn composed_main() -> Vec<u16> {
     use scope_core::spans::{SPAN_COLS, Span};
     let mut spans = [[scope_core::spans::EMPTY; SPAN_COLS]; 2];

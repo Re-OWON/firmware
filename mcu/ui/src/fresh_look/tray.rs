@@ -1,9 +1,11 @@
 //! The fresh-look tray (tray B): four cells over rows
-//! `TOP ..= BOTTOM` on a GROUND strip, cell k at x 80k+1 ..= 80k+78 (`softkeys::box_cols`), each a SURFACE (or, selected,
-//! WHITE) box with its title (S face, GREY2 / BLACK) and value (S face, WHITE / BLACK) centred, an optional chevron. A cell with
-//! a title and no value is one line: the title alone, vertically centred (`TITLE_ONLY_BASE`) in the value ink.
-//! A primitive only: no focus or pressed state; the Choice peek list is drawn over a cell by fresh_look/menu_bar.rs. Band-aware: a band that misses the
-//! tray rows costs the row test only. Compiled in both looks (lib.rs: the host bar reader reads its geometry); only the fresh screens draw it.
+//! `TOP ..= BOTTOM` on a GROUND strip, cell k at x 80k+1 ..= 80k+78 (`softkeys::box_cols`), each a
+//! SURFACE (or, selected, WHITE) box with its title (S face, GREY2 / BLACK) and value (S face,
+//! WHITE / BLACK) centred, an optional chevron. A cell with a title and no value is one line: the
+//! title alone, vertically centred (`TITLE_ONLY_BASE`) in the value ink. A primitive only: no focus
+//! or pressed state; the Choice peek list is drawn over a cell by fresh_look/menu_bar.rs.
+//! Band-aware: a band that misses the tray rows costs the row test only. Compiled in both looks
+//! (lib.rs: the host bar reader reads its geometry); only the fresh screens draw it.
 
 use crate::Code;
 use crate::Frame;
@@ -17,16 +19,18 @@ pub const TOP: i32 = 215;
 /// Last row of the tray.
 pub const BOTTOM: i32 = TOP + 24;
 
-/// Title and value baselines of a cell (the S face: cap 8 rows, descent 2): the title descenders end at TOP+11, the value caps
-/// start at TOP+13, so row TOP+12 is empty in a two-line cell (asserted over every menu string in
-/// menu_bar_tests).
+/// Title and value baselines of a cell (the S face: cap 8 rows, descent 2): the title descenders
+/// end at TOP+11, the value caps start at TOP+13, so row TOP+12 is empty in a two-line cell
+/// (asserted over every menu string in menu_bar_tests).
 pub const TITLE_BASE: i32 = TOP + 10;
 pub const VALUE_BASE: i32 = TOP + 21;
-/// Baseline of a title-only cell (title, empty value): the one line sits vertically centred in the box rows TOP+1..=TOP+23,
-/// drawn in the value ink (WHITE, BLACK when selected) as the one line of the cell.
+/// Baseline of a title-only cell (title, empty value): the one line sits vertically centred in the
+/// box rows TOP+1..=TOP+23, drawn in the value ink (WHITE, BLACK when selected) as the one line of
+/// the cell.
 pub const TITLE_ONLY_BASE: i32 = TOP + 16;
 
-/// The eight pixels of the chevron of a cell whose last column is `x1` (centred on row TOP+12 at x1-8, GREY2).
+/// The eight pixels of the chevron of a cell whose last column is `x1` (centred on row TOP+12 at
+/// x1-8, GREY2).
 pub fn chevron_pixels(x1: i32) -> [(i32, i32); 8] {
     let (x, y) = (x1 - 8, TOP + 12);
     let mut p = [(0, 0); 8];
@@ -53,8 +57,8 @@ pub fn ground(f: &mut Frame) {
     }
 }
 
-/// Cell `k` (0..=3): box rows TOP+1..=TOP+23, title baseline TOP+10, value baseline TOP+21 (a title without a value:
-/// `TITLE_ONLY_BASE`, value ink), chevron centred on row TOP+12 at x1-8.
+/// Cell `k` (0..=3): box rows TOP+1..=TOP+23, title baseline TOP+10, value baseline TOP+21 (a title
+/// without a value: `TITLE_ONLY_BASE`, value ink), chevron centred on row TOP+12 at x1-8.
 pub fn cell(f: &mut Frame, k: i32, it: &Item<'_>) {
     if !f.rows_hit(TOP + 1, TOP + 23) {
         return;

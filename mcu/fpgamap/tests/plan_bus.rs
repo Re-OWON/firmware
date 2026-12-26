@@ -1,6 +1,7 @@
-//! What each kind of take plan does on the FPGA bus: the register writes and the points popped between them, in order.
-//! `PLANS` holds the recorded sequences as a CRC per kind, so a change of the plan's types that moves one write or one
-//! pop fails here, as does a moved compute step. A wanted change of the read-out changes the table.
+//! What each kind of take plan does on the FPGA bus: the register writes and the points popped
+//! between them, in order. `PLANS` holds the recorded sequences as a CRC per kind, so a change of
+//! the plan's types that moves one write or one pop fails here, as does a moved compute step. A
+//! wanted change of the read-out changes the table.
 use fpga_model::RegFile;
 use fpgamap::take::write_step;
 use scope_core::acq::{Acq, Depth};

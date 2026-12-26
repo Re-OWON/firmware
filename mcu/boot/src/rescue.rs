@@ -2,8 +2,9 @@
 //! REOWON.UPP onto it; once the drive has been quiet for a moment and holds a good package that is
 //! new (`host_brought_package`), the package is flashed and the unit restarts. The copy
 //! itself is the only write to the drive.
-//! In the installer the file is a vendor `Scope.upp`, and the original bootloader is told to install it. In the restorer it
-//! is a file the way back needs, or a file for the bootloader in place.
+//! In the installer the file is a vendor `Scope.upp`, and the original bootloader is told to
+//! install it. In the restorer it is a file the way back needs, or a file for the bootloader in
+//! place.
 
 use crate::chip::Hardware;
 use crate::clock::{Clock, SYSCLK_HZ};
@@ -78,15 +79,17 @@ pub fn run(
     port_b.clear_pins(1 << PULL_UP);
 
     loop {
-        // No interrupt: the bus events are latched here and from every flash wait of a sector write.
+        // No interrupt: the bus events are latched here and from every flash wait of a sector
+        // write.
         let mut service = || {
             clock.kick();
             USBD.on_interrupt();
         };
         service();
         device.poll(&mut [&mut scsi]);
-        // Not Configured (suspend, bus reset, cable out) inside a command the transport keeps: it fails once, the PC sends
-        // the whole command again. `abort` alone forgets the progress, the rest of a WRITE would go to the command's first blocks.
+        // Not Configured (suspend, bus reset, cable out) inside a command the transport keeps: it
+        // fails once, the PC sends the whole command again. `abort` alone forgets the progress, the
+        // rest of a WRITE would go to the command's first blocks.
         let configured = device.state() == UsbDeviceState::Configured;
         if configured {
             disk.attached();
@@ -116,8 +119,8 @@ pub fn run(
                 return false;
             }
             port_b.set_pins(1 << PULL_UP);
-            // After a failed write the restart finds an app that is not valid and tries the file again;
-            // the installer and the restorer start from the top.
+            // After a failed write the restart finds an app that is not valid and tries the file
+            // again; the installer and the restorer start from the top.
             let _ = update(&mut chip, &mut source, block);
             true
         });

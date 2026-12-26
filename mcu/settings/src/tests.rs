@@ -1,5 +1,6 @@
-//! Host tests: record codec, A/B newest-wins, power cut during a save = the old copy loads, host change over USB,
-//! file creation on the made-up drive image (testdata/drive.rs) and on a mkfs.fat superfloppy (fsck.fat -n clean, mtools read-back).
+//! Host tests: record codec, A/B newest-wins, power cut during a save = the old copy loads, host
+//! change over USB, file creation on the made-up drive image (testdata/drive.rs) and on a mkfs.fat
+//! superfloppy (fsck.fat -n clean, mtools read-back).
 use super::blocks::{ENDS_V1, PHASE_PERIOD};
 use super::*;
 use crate::store::{content_crc, newer};
@@ -33,11 +34,12 @@ const PH_PAYLOAD: usize = PH_LEN - 4;
 const CAL_PAYLOAD: usize = 2 * 16 * 2 * 2;
 const CAL_LEN: usize = 4 + CAL_PAYLOAD + 4;
 
-/// The test unit's `master_crc`; the wrappers below bind every codec call of the tests to it, so a test about
-/// the binding itself passes another master to the `super::` function.
+/// The test unit's `master_crc`; the wrappers below bind every codec call of the tests to it, so a
+/// test about the binding itself passes another master to the `super::` function.
 const MASTER: u32 = 0x4D41_5354;
 
-/// The factory menu values the tests pass (what the fw takes from ui::menu): a value no test state uses at its tail.
+/// The factory menu values the tests pass (what the fw takes from ui::menu): a value no test state
+/// uses at its tail.
 const DEF_V: u8 = 0xDE;
 const DEF: [u8; M] = [DEF_V; M];
 
@@ -189,8 +191,8 @@ fn codec_round_trip_and_rejects() {
     };
     encode(&d, &SlotOp::Keep, Slots::Empty, 1, &mut b);
     assert_eq!(decode::<M>(&b), Some((1, d)));
-    // Other M: more menu values than the record holds loads (the rest = defaults), fewer is rejected; erased, torn,
-    // one flipped bit, out-of-range field with a valid CRC.
+    // Other M: more menu values than the record holds loads (the rest = defaults), fewer is
+    // rejected; erased, torn, one flipped bit, out-of-range field with a valid CRC.
     let wide = decode::<{ M + 1 }>(&b).unwrap();
     assert_eq!(
         (wide.0, wide.1.current.menu[..M] == d.current.menu, wide.1.current.menu[M]),
@@ -234,7 +236,8 @@ fn newer_wraps() {
     assert!(newer(0, u32::MAX) && newer(3, 0xFFFF_FFF0));
 }
 
-/// Create on the drive image (SYSTEM directory, TABLE.BIN untouched), alternate A/B, reopen = newest.
+/// Create on the drive image (SYSTEM directory, TABLE.BIN untouched), alternate A/B, reopen =
+/// newest.
 #[test]
 fn create_save_reopen_on_the_unit_drive() {
     let mut m = drive();
@@ -270,7 +273,8 @@ fn create_save_reopen_on_the_unit_drive() {
     assert_eq!(mtype("t1", vol, "SYSTEM/TABLE.BIN"), table0);
 }
 
-/// Power cut during a save (torn at several points) -> the previous record loads; the next save succeeds.
+/// Power cut during a save (torn at several points) -> the previous record loads; the next save
+/// succeeds.
 #[test]
 fn power_cut_keeps_the_old_copy() {
     let n = record_len(M) + 4;
@@ -297,8 +301,9 @@ fn power_cut_keeps_the_old_copy() {
     }
 }
 
-/// Superfloppy (host reformat without MBR): SYSTEM is created too; a deleted or replaced file is never re-created
-/// by save (USB owns metadata), a host change of the entry -> remount + lookup once.
+/// Superfloppy (host reformat without MBR): SYSTEM is created too; a deleted or replaced file is
+/// never re-created by save (USB owns metadata), a host change of the entry -> remount + lookup
+/// once.
 #[test]
 fn superfloppy_and_host_changes() {
     let mut m = superfloppy();
@@ -396,7 +401,8 @@ fn host_replace_continues_from_the_highest_seq() {
     let (mut st, _) = open_(&mut m, &mut buf, true).unwrap();
     st.save(&mut m, &mut buf, &DEF, &saved(1), &SlotOp::Keep).unwrap();
     st.save(&mut m, &mut buf, &DEF, &saved(2), &SlotOp::Keep).unwrap();
-    // Host: delete NSETUP.BIN, write a restored one into new clusters (seq 10 in copy A, 9 in copy B).
+    // Host: delete NSETUP.BIN, write a restored one into new clusters (seq 10 in copy A, 9 in copy
+    // B).
     let v = Volume::mount(&mut m).unwrap();
     let old = v.lookup(&mut m, PATH).unwrap().unwrap();
     let sec = old.at - (old.at - v.base) % SECTOR as u32;
@@ -434,7 +440,8 @@ fn selfcal_block_survives_version_change_and_factory() {
     c.bw_on[1][1] = -3;
     s.selfcal = Some(c);
     assert!(st.save(&mut m, &mut buf, &DEF, &s, &SlotOp::Keep).unwrap());
-    // A correction-only change is written (content CRC covers the blocks, the BW cell too); unchanged is not.
+    // A correction-only change is written (content CRC covers the blocks, the BW cell too);
+    // unchanged is not.
     let mut s2 = s;
     s2.selfcal.as_mut().unwrap()[scope_core::channel::ChannelId::Ch1][1][1] = 1;
     assert!(st.save(&mut m, &mut buf, &DEF, &s2, &SlotOp::Keep).unwrap());
@@ -452,8 +459,9 @@ fn selfcal_block_survives_version_change_and_factory() {
     let (_, l) = open_(&mut m.copy_image(), &mut buf, false).unwrap();
     let l = l.unwrap();
     assert_eq!((l.selfcal, l.current), (s2.selfcal, state(0)));
-    // Another settings VERSION in both copies: settings load as the caller's defaults, the calibration stays and the
-    // seq continues from the highest header (the next save is the newest).
+    // Another settings VERSION in both copies: settings load as the caller's defaults, the
+    // calibration stays and the seq continues from the highest header (the next save is the
+    // newest).
     let n = m.writes.len();
     for a in [m.writes[n - 1], m.writes[n - 2]] {
         m.d[a as usize + 4] = 0x7F;
@@ -486,8 +494,8 @@ fn selfcal_block_survives_version_change_and_factory() {
     assert_eq!(decode::<M>(&b).unwrap().1.selfcal, None);
 }
 
-/// Both copies of another settings VERSION: the correction comes back with what that same copy says it was measured on, so
-/// a Self-cal of this build asks for no new one.
+/// Both copies of another settings VERSION: the correction comes back with what that same copy says
+/// it was measured on, so a Self-cal of this build asks for no new one.
 #[test]
 fn cal_on_is_restored_from_the_copy_of_the_correction() {
     let mut m = drive();
@@ -521,9 +529,10 @@ fn cal_on_is_restored_from_the_copy_of_the_correction() {
     assert_eq!((out.current, out.selfcal, out.selfcal_on), (state(99), Some(c), Some(ON)));
 }
 
-/// A copy written before the BW block existed (SCAL block alone, 0xFF after the phase block) loads its
-/// ends unchanged with no BW cell (no forced re-cal: both limit states apply the ends as before); a torn BW block
-/// reads the same, and the SCAL block stays the layout before the bandwidth cell (GZER / PHA3 offsets unchanged).
+/// A copy written before the BW block existed (SCAL block alone, 0xFF after the phase block) loads
+/// its ends unchanged with no BW cell (no forced re-cal: both limit states apply the ends as
+/// before); a torn BW block reads the same, and the SCAL block stays the layout before the
+/// bandwidth cell (GZER / PHA3 offsets unchanged).
 #[test]
 fn old_selfcal_block_loads_without_bw_cell() {
     assert_eq!(
@@ -555,8 +564,8 @@ fn old_selfcal_block_loads_without_bw_cell() {
     assert_eq!(get_cal(&no_scal), None);
 }
 
-/// A copy written before the ADC halves block existed loads its ends and BW cells unchanged, the halves not measured; a
-/// torn block reads the same; a change of the halves alone is saved.
+/// A copy written before the ADC halves block existed loads its ends and BW cells unchanged, the
+/// halves not measured; a torn block reads the same; a change of the halves alone is saved.
 #[test]
 fn old_selfcal_block_loads_without_adc_halves() {
     use scope_core::fe::HalfMatch;
@@ -589,8 +598,8 @@ fn old_selfcal_block_loads_without_adc_halves() {
     assert_eq!(l.unwrap().selfcal, Some(c));
 }
 
-/// A record the parser accepts with every calibration word the same in all ranges (the parser refuses a zeroed record):
-/// offset DAC 15000 .. 14000, ADC gain 1000, the rest 0.
+/// A record the parser accepts with every calibration word the same in all ranges (the parser
+/// refuses a zeroed record): offset DAC 15000 .. 14000, ADC gain 1000, the rest 0.
 fn plain_cal() -> scope_core::fe::Cal {
     let mut r = vec![0u8; 0x900];
     for cell in 0..32 {
@@ -601,9 +610,10 @@ fn plain_cal() -> scope_core::fe::Cal {
     scope_core::fe::Cal::parse(&r).unwrap()
 }
 
-/// The self-cal (and its BW cells) loads only against the master it was measured against; a changed master
-/// (one DAC table cell), an old format 1 "SCAL" block and a torn block read as no correction, the settings record
-/// itself loads as before, and a save binds the block to the Store's master.
+/// The self-cal (and its BW cells) loads only against the master it was measured against; a changed
+/// master (one DAC table cell), an old format 1 "SCAL" block and a torn block read as no
+/// correction, the settings record itself loads as before, and a save binds the block to the
+/// Store's master.
 #[test]
 fn selfcal_is_bound_to_its_master() {
     let mut cal = plain_cal();
@@ -647,7 +657,8 @@ fn selfcal_is_bound_to_its_master() {
     let mut torn_master = b;
     torn_master[CAL2_AT + 5] ^= 1;
     assert_eq!(super::get_cal(&torn_master, master), None);
-    // an old format 1 block (what a file written before holds at CAL_AT, no SCA2 block): no correction
+    // an old format 1 block (what a file written before holds at CAL_AT, no SCA2 block): no
+    // correction
     let mut old = [0xFFu8; SECTOR];
     super::encode(
         &saved(1),
@@ -665,8 +676,8 @@ fn selfcal_is_bound_to_its_master() {
     assert_eq!(super::get_cal(&old, master), None);
     assert_eq!(super::decode::<M>(&old, master, &DEF).unwrap().1.selfcal, None);
 
-    // through the Store: a file saved on this unit loads here and not under another master; the foreign open keeps
-    // the record
+    // through the Store: a file saved on this unit loads here and not under another master; the
+    // foreign open keeps the record
     let mut m = drive();
     let mut buf = [0u8; SECTOR];
     let mut out = Saved {
@@ -707,8 +718,8 @@ fn selfcal_is_bound_to_its_master() {
 
 #[test]
 fn gen_zero_block_saved_loaded_and_kept() {
-    // Generator zero trim: a trim-only change is written, loads back, survives a factory reset and a version change; a torn
-    // block reads as None and does not touch the self-cal block.
+    // Generator zero trim: a trim-only change is written, loads back, survives a factory reset and
+    // a version change; a torn block reads as None and does not touch the self-cal block.
     let mut m = drive();
     let mut buf = [0u8; SECTOR];
     let (mut st, _) = open_(&mut m, &mut buf, true).unwrap();
@@ -750,8 +761,9 @@ fn gen_zero_block_saved_loaded_and_kept() {
 
 #[test]
 fn cap_phase_block_saved_loaded_and_kept() {
-    // Capture phase: a phase-only change is written, loads back, survives a factory reset and a version
-    // change (header torn); a torn block reads as None and touches neither the self-cal nor the gen zero block.
+    // Capture phase: a phase-only change is written, loads back, survives a factory reset and a
+    // version change (header torn); a torn block reads as None and touches neither the self-cal nor
+    // the gen zero block.
     let mut m = drive();
     let mut buf = [0u8; SECTOR];
     let (mut st, _) = open_(&mut m, &mut buf, true).unwrap();
@@ -796,8 +808,8 @@ fn cap_phase_block_saved_loaded_and_kept() {
     assert_eq!((get_ph(&b), get_gz(&b)), (None, Some(7)));
 }
 
-/// A stored phase past the last one of the period reads as an absent block (never wrapped to another phase); the
-/// last valid one stays.
+/// A stored phase past the last one of the period reads as an absent block (never wrapped to
+/// another phase); the last valid one stays.
 #[test]
 fn stored_phase_of_the_period_or_more_is_absent() {
     for (phase, want) in
@@ -815,7 +827,8 @@ fn stored_phase_of_the_period_or_more_is_absent() {
 const KEY: PhaseKey = PhaseKey { image: 0x53C3, build: 0x1A2B, kind: 1 };
 
 // The stored phase is used only on the configuration it was scanned on. Under the
-// id-only rule (before) `stored_phase_for` compared `key.image` alone: the build / kind tests then got Stored(12).
+// id-only rule (before) `stored_phase_for` compared `key.image` alone: the build / kind tests then
+// got Stored(12).
 #[test]
 fn cap_phase_key_match_uses_the_stored_phase() {
     assert_eq!(stored_phase_for(Some(CapPhase { key: KEY, phase: 12 }), KEY), Stored::Match(12));
@@ -841,8 +854,9 @@ fn cap_phase_kind_mismatch_scans() {
 }
 
 /// A file written before a valid settings record (VERSION unchanged) with a format-1 phase block
-/// ("PHAS", image id + phase, no build / kind). It loads with every other setting, the phase as none: the first
-/// start() scans. The id-only rule read that block as the stored phase of image KEY.image.
+/// ("PHAS", image id + phase, no build / kind). It loads with every other setting, the phase as
+/// none: the first start() scans. The id-only rule read that block as the stored phase of image
+/// KEY.image.
 #[test]
 fn cap_phase_old_format_block_scans_and_keeps_the_settings() {
     let mut m = drive();
@@ -875,9 +889,10 @@ fn cap_phase_old_format_block_scans_and_keeps_the_settings() {
     assert_eq!((d.phase, d.current, d.gen_zero), (None, s.current, s.gen_zero));
 }
 
-/// A format-2 phase block ("PHA2", the layout of format 3, a phase chosen by the longest clean run: 46 on the unit,
-/// the window that draws CH2 one ADC sample ahead of CH1) is no stored phase either: the first start() scans once and
-/// stores the new choice. Every other setting of that file loads; a format-3 block (what `save` writes) round-trips.
+/// A format-2 phase block ("PHA2", the layout of format 3, a phase chosen by the longest clean run:
+/// 46 on the unit, the window that draws CH2 one ADC sample ahead of CH1) is no stored phase
+/// either: the first start() scans once and stores the new choice. Every other setting of that file
+/// loads; a format-3 block (what `save` writes) round-trips.
 #[test]
 fn cap_phase_format2_block_scans_once_and_format3_round_trips() {
     let mut m = drive();
@@ -918,7 +933,8 @@ fn slots_live_on_the_drive() {
     assert_eq!(st.load_slot::<_, M>(&mut m, &mut buf, &DEF, 0), Ok(None));
     assert_eq!(st.save(&mut m, &mut buf, &DEF, &saved(1), &SlotOp::Put(0, state(11))), Ok(true));
     assert_eq!(st.save(&mut m, &mut buf, &DEF, &saved(1), &SlotOp::Put(7, state(12))), Ok(true));
-    // The lent buffer holds a stale record with other slots (e.g. a sector the host read): it must not leak in.
+    // The lent buffer holds a stale record with other slots (e.g. a sector the host read): it must
+    // not leak in.
     let mut stale = [0u8; SECTOR];
     encode(&saved(5), &SlotOp::Put(3, state(13)), Slots::Empty, 1, &mut stale);
     buf = stale;
@@ -991,7 +1007,8 @@ fn slots_survive_a_host_rewrite_of_the_newest_copy() {
     let (mut st, _) = open_(&mut m, &mut buf, true).unwrap();
     st.save(&mut m, &mut buf, &DEF, &saved(1), &SlotOp::Put(4, state(21))).unwrap();
     st.save(&mut m, &mut buf, &DEF, &saved(2), &SlotOp::Put(5, state(22))).unwrap();
-    // Corrupt the newest copy (current = state(2)) on the medium: one byte of its current state, CRC now wrong.
+    // Corrupt the newest copy (current = state(2)) on the medium: one byte of its current state,
+    // CRC now wrong.
     let v = Volume::mount(&mut m).unwrap();
     let e = v.lookup(&mut m, PATH).unwrap().unwrap();
     let mut probe = [0u8; SECTOR];
@@ -1029,7 +1046,8 @@ fn setup_k32_round_trip() {
     assert_eq!(decode_setup(&b).map(|d| d.depth), Some(Depth::K32));
 }
 
-/// Deep-depth byte 13 value 3 = K64, round trip with one channel on; loaded with two channels on it becomes 32K.
+/// Deep-depth byte 13 value 3 = K64, round trip with one channel on; loaded with two channels on it
+/// becomes 32K.
 #[test]
 fn setup_k64_one_channel_only() {
     let mut s = Setup::default();
@@ -1090,8 +1108,8 @@ mod nref_store {
     }
 
     /// The unit drive: absent + no create -> NotFound (fw: no store, "No drive"); created at boot
-    /// (16384 B, all empty); save R1 and R4, reload after a reopen; fsck clean, mtools reads the file,
-    /// the original firmware's file untouched.
+    /// (16384 B, all empty); save R1 and R4, reload after a reopen; fsck clean, mtools reads the
+    /// file, the original firmware's file untouched.
     #[test]
     fn save_reload_on_the_unit_drive() {
         let mut m = drive();
@@ -1141,8 +1159,8 @@ mod nref_store {
         assert_eq!(load(&mut st, &mut m, 1), None);
     }
 
-    /// A foreign NREF.BIN (wrong size) -> BadFile at open, nothing written (fw: "No drive"); a file the host deleted
-    /// while USB runs is never created again by a save.
+    /// A foreign NREF.BIN (wrong size) -> BadFile at open, nothing written (fw: "No drive"); a file
+    /// the host deleted while USB runs is never created again by a save.
     #[test]
     fn foreign_and_host_deleted_file() {
         let mut m = superfloppy();
@@ -1173,9 +1191,10 @@ mod nref_store {
     }
 }
 
-/// A record stored with M menu values (current + S1 + S8) loads in a build with M + 3: the current state and the slots
-/// read at the stored stride, the three appended values at the caller's defaults; the next save writes M + 3 and keeps
-/// the slots; a build with fewer values rejects the new record; a stored count below MENU_MIN is rejected.
+/// A record stored with M menu values (current + S1 + S8) loads in a build with M + 3: the current
+/// state and the slots read at the stored stride, the three appended values at the caller's
+/// defaults; the next save writes M + 3 and keeps the slots; a build with fewer values rejects the
+/// new record; a stored count below MENU_MIN is rejected.
 #[test]
 fn record_with_fewer_menu_values_loads_and_the_next_save_widens_it() {
     const N: usize = M + 3;
@@ -1207,7 +1226,8 @@ fn record_with_fewer_menu_values_loads_and_the_next_save_widens_it() {
     assert_eq!(st.load_slot::<_, N>(&mut m, &mut buf, &DEFN, 0), Ok(Some(wide(state(11)))));
     assert_eq!(st.load_slot::<_, N>(&mut m, &mut buf, &DEFN, 7), Ok(Some(wide(state(12)))));
     assert_eq!(st.load_slot::<_, N>(&mut m, &mut buf, &DEFN, 3), Ok(None));
-    // the next save writes M + 3, S1 and S8 intact, S4 still empty; a change keeps the new menu values
+    // the next save writes M + 3, S1 and S8 intact, S4 still empty; a change keeps the new menu
+    // values
     let mut next = out;
     next.current.menu[M + 1] = 5;
     assert_eq!(st.save(&mut m, &mut buf, &DEFN, &next, &SlotOp::Keep), Ok(true));
@@ -1217,8 +1237,8 @@ fn record_with_fewer_menu_values_loads_and_the_next_save_widens_it() {
     assert_eq!(st2.load_slot::<_, N>(&mut m, &mut buf, &DEFN, 0), Ok(Some(wide(state(11)))));
     assert_eq!(st2.load_slot::<_, N>(&mut m, &mut buf, &DEFN, 7), Ok(Some(wide(state(12)))));
     assert_eq!(st2.load_slot::<_, N>(&mut m, &mut buf, &DEFN, 3), Ok(None));
-    // the old build (M) does not read the new record (more stored values than it knows): it falls back to the
-    // other copy, the record of the first two saves
+    // the old build (M) does not read the new record (more stored values than it knows): it falls
+    // back to the other copy, the record of the first two saves
     let mut old = saved(0);
     let (st_old, found) = Store::open(&mut m, &mut buf, false, MASTER, &mut old).unwrap();
     assert!(found == Found::Loaded && st_old.seq() < st2.seq());
@@ -1263,8 +1283,8 @@ fn serial_value_above_12_bits_is_rejected() {
     assert_eq!(decode_setup(&s), None);
 }
 
-/// Copy A of a NSETUP.BIN written by the build before the generator block (master 05c45d7ec encode, VERSION 6, M 37):
-/// seq 7, current = state(3), gen zero -12, S1 = state(1), S3 = state(5).
+/// Copy A of a NSETUP.BIN written by the build before the generator block (master 05c45d7ec encode,
+/// VERSION 6, M 37): seq 7, current = state(3), gen zero -12, S1 = state(1), S3 = state(5).
 const FIXTURE_V6: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../testdata/nsetup_v6_m37.bin");
 
 /// The saved generator: Square 12.345 kHz 1.5 Vpp.
@@ -1352,8 +1372,8 @@ fn record_without_generator_loads(b: Sector) {
         (decode::<M>(&n), slots(&n)),
         (Some((8, with)), [Some(state(1)), None, Some(state(5))])
     );
-    // VERSION unchanged: every byte before the block equals the save without it (what a build without the block
-    // validates and loads), the block region alone differs
+    // VERSION unchanged: every byte before the block equals the save without it (what a build
+    // without the block validates and loads), the block region alone differs
     let mut old = b;
     encode(&want, &SlotOp::Keep, Slots::Kept, 8, &mut old);
     assert_eq!((old[..GN_AT] == n[..GN_AT], u16::from_le_bytes([n[4], n[5]])), (true, 6));
@@ -1377,7 +1397,8 @@ fn gen_block_round_trip_torn_and_content() {
         Some((3, Saved { gen: None, ..s })),
         "torn block = power-up generator; the record loads"
     );
-    // a generator-only difference is content: the save it rides writes it (not skipped as an equal record)
+    // a generator-only difference is content: the save it rides writes it (not skipped as an equal
+    // record)
     let mut g = gen_square();
     g[3] ^= 1;
     let mut b2 = [0u8; SECTOR];
@@ -1392,7 +1413,8 @@ fn gen_change_alone_arms_no_save() {
     assert_eq!(s.gen, Some(gen_square()), "taken: it rides the next save");
     assert!(!s.take(state(1), [0; GEN_SAVED_LEN]));
     assert!(s.take(state(2), [0; GEN_SAVED_LEN]), "a setting change arms the save");
-    // on the drive: the record saved, a generator-only change (no save armed) leaves it, the next setting save carries it
+    // on the drive: the record saved, a generator-only change (no save armed) leaves it, the next
+    // setting save carries it
     let mut m = superfloppy();
     let mut buf = [0u8; SECTOR];
     let (mut st, _) = open_(&mut m, &mut buf, true).unwrap();
@@ -1409,8 +1431,9 @@ fn gen_change_alone_arms_no_save() {
 
 const ON: CalOn = CalOn { image: 0x53C4, build: 0xC1C1, rev: scope_core::selfcal::ARITH_REV };
 
-/// A record with centre cells survives save and load; the record before the block and a torn block load everything else
-/// unchanged, without centre cells and without `CalOn`; a change of the cells or of `CalOn` alone is a new content.
+/// A record with centre cells survives save and load; the record before the block and a torn block
+/// load everything else unchanged, without centre cells and without `CalOn`; a change of the cells
+/// or of `CalOn` alone is a new content.
 #[test]
 fn centre_cells_and_cal_on_are_stored() {
     let mut c = scope_core::selfcal::ZERO;
@@ -1479,9 +1502,10 @@ fn selfcal_check_table() {
     }
 }
 
-/// The gain ratio of the ADC halves measured with a signal has its own block: a change of it alone is written, it loads
-/// back, survives a factory reset, a cleared correction and another settings VERSION. A record without the block and a
-/// torn block load everything else unchanged with "not measured".
+/// The gain ratio of the ADC halves measured with a signal has its own block: a change of it alone
+/// is written, it loads back, survives a factory reset, a cleared correction and another settings
+/// VERSION. A record without the block and a torn block load everything else unchanged with "not
+/// measured".
 #[test]
 fn half_gain_block_saved_loaded_and_kept() {
     let mut m = drive();
@@ -1523,8 +1547,9 @@ fn half_gain_block_saved_loaded_and_kept() {
     assert_eq!(decode::<M>(&b).unwrap().1, Saved { half_gain: [0; 2], ..s });
 }
 
-/// A stored signal gain replaces the gain of a Self-cal result and of the stored correction; the trims stay. A
-/// correction without a match of the halves gets no gain alone, and no Self-cal fills the stored signal gain.
+/// A stored signal gain replaces the gain of a Self-cal result and of the stored correction; the
+/// trims stay. A correction without a match of the halves gets no gain alone, and no Self-cal fills
+/// the stored signal gain.
 #[test]
 fn half_gain_replaces_the_gain_of_a_measured_match_only() {
     use scope_core::fe::HalfMatch;
@@ -1549,8 +1574,8 @@ fn half_gain_replaces_the_gain_of_a_measured_match_only() {
     assert_eq!((s.half_gain, s.selfcal), ([16_094, 0], Some(scope_core::selfcal::ZERO)));
 }
 
-/// A correction of arithmetic revision 1 (its gain of the halves from two points) loads with that gain, is applied and
-/// asks for a new Self-cal; the stored signal gain stays "not measured".
+/// A correction of arithmetic revision 1 (its gain of the halves from two points) loads with that
+/// gain, is applied and asks for a new Self-cal; the stored signal gain stays "not measured".
 #[test]
 fn revision_1_applies_and_asks_for_selfcal() {
     let mut c = scope_core::selfcal::ZERO;

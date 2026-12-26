@@ -1,8 +1,10 @@
 //! The SPI0 drive of one file access: flash + port + watchdog kick + the MSC block buffer, as one
-//! argument. `Drive` is the FAT layer's byte-addressed `fat::Disk` (read kicks the watchdog; write_sector = the
-//! erase and programs the sector needs + read-back verify; program = the journal records of crate `fat`) and lends the MSC block (msc::Disk::lend: None while a host READ/WRITE holds it).
-//! `lend` hands the closure the Drive itself (as the fat::Disk) and the lent sector together: the MSC reference is
-//! taken out of the Drive for the closure's run and put back after it (no second borrow of the block).
+//! argument. `Drive` is the FAT layer's byte-addressed `fat::Disk` (read kicks the watchdog;
+//! write_sector = the erase and programs the sector needs + read-back verify; program = the journal
+//! records of crate `fat`) and lends the MSC block (msc::Disk::lend: None while a host READ/WRITE
+//! holds it). `lend` hands the closure the Drive itself (as the fat::Disk) and the lent sector
+//! together: the MSC reference is taken out of the Drive for the closure's run and put back after
+//! it (no second borrow of the block).
 use crate::drive_flash::{FlashError, SpiFlash};
 use crate::gpio::PortA;
 use crate::msc;
@@ -36,13 +38,15 @@ pub struct Drive<'a, 'b> {
     kick: &'a mut dyn FnMut(),
     /// None during a `lend` (the closure holds the block) and for the boot Drive (no MSC yet).
     msc: Option<&'a mut msc::Disk<'b>>,
-    /// What happened while the MSC reference was out, reported when it comes back (`msc::Disk::after_access`): CHANGED =
-    /// `medium_changed` was called; META = a `write_sector` / `program` below `data` ran (FAT, root directory, journal).
+    /// What happened while the MSC reference was out, reported when it comes back
+    /// (`msc::Disk::after_access`): CHANGED = `medium_changed` was called; META = a `write_sector`
+    /// / `program` below `data` ran (FAT, root directory, journal).
     pending: u8,
     /// `fat::Disk::table_open`: true only inside `restore_table`.
     table_open: bool,
-    /// Drive address where the mounted volume's data area starts (`fat::Volume::data` of the BPB, read at each attach of the
-    /// drive: `table_guard_session`; msc::Disk::data_start). 0 = unknown (the boot Drive; the data start is never 0): every write then counts as metadata.
+    /// Drive address where the mounted volume's data area starts (`fat::Volume::data` of the BPB,
+    /// read at each attach of the drive: `table_guard_session`; msc::Disk::data_start). 0 = unknown
+    /// (the boot Drive; the data start is never 0): every write then counts as metadata.
     data: u32,
 }
 
@@ -65,12 +69,14 @@ impl<'a, 'b> Drive<'a, 'b> {
         }
     }
 
-    /// Boot only, before the MSC disk exists (Saver::open / RefIo::open pass the raw block themselves): `lend` = Busy.
+    /// Boot only, before the MSC disk exists (Saver::open / RefIo::open pass the raw block
+    /// themselves): `lend` = Busy.
     pub fn boot(flash: Option<&'a SpiFlash>, port: &'a PortA, kick: &'a mut dyn FnMut()) -> Self {
         Drive { flash, port, kick, msc: None, pending: 0, table_open: false, data: 0 }
     }
 
-    /// A firmware write at drive address `addr`: below the data start it is metadata (`Disk::after_access` at the end of `lend`).
+    /// A firmware write at drive address `addr`: below the data start it is metadata
+    /// (`Disk::after_access` at the end of `lend`).
     #[inline(never)]
     fn note_write(&mut self, addr: u32) {
         if addr < self.data || self.data == 0 {
@@ -78,7 +84,8 @@ impl<'a, 'b> Drive<'a, 'b> {
         }
     }
 
-    /// Take the block from a half-done MSC transfer (msc::Disk::flush_abort: power-off / reboot flush; the PC's command fails once).
+    /// Take the block from a half-done MSC transfer (msc::Disk::flush_abort: power-off / reboot
+    /// flush; the PC's command fails once).
     pub fn abort(&mut self) {
         if let Some(m) = self.msc.as_deref_mut() {
             m.flush_abort();
@@ -128,14 +135,16 @@ impl fat::Disk for Drive<'_, '_> {
     type Error = DriveError;
     fn read(&mut self, addr: u32, buf: &mut [u8]) -> Result<(), DriveError> {
         let f = self.flash.ok_or(DriveError::Absent)?;
-        // Every fat walk is bounded; a long legal one (65536-entry directory) must not trip the watchdog.
+        // Every fat walk is bounded; a long legal one (65536-entry directory) must not trip the
+        // watchdog.
         (self.kick)();
         Ok(f.read(self.port, addr, buf)?)
     }
     fn write_sector(&mut self, addr: u32, data: &Sector) -> Result<(), DriveError> {
         let f = self.flash.ok_or(DriveError::Absent)?;
         self.note_write(addr);
-        // update_sector reads back (FlashError::Verify): a failed program must not advance seq/next (store sees it).
+        // update_sector reads back (FlashError::Verify): a failed program must not advance seq/next
+        // (store sees it).
         Ok(f.update_sector(self.port, addr, data, self.kick)?)
     }
     fn program(&mut self, addr: u32, data: &[u8]) -> Result<bool, DriveError> {
@@ -154,8 +163,8 @@ impl fat::Disk for Drive<'_, '_> {
 /// End a FAT or directory write that a power cut interrupted (`fat::recover`), then cut a data log
 /// it left at its
 /// full length (`files::logger::recover`): once at boot, before the first file is
-/// opened and before USB starts, with the later MSC block. No drive, no volume or a flash error: the file opens
-/// after it meet the same and report it.
+/// opened and before USB starts, with the later MSC block. No drive, no volume or a flash error:
+/// the file opens after it meet the same and report it.
 #[inline(never)] // its frame is gone before main's deep calls
 pub(crate) fn recover(
     flash: Option<&SpiFlash>,

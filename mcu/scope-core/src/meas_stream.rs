@@ -104,12 +104,12 @@ impl TimingResult {
     }
 }
 
-/// Band samples of one edge for a least-squares line fit (measured: the last mid crossing alone jittered by
-/// noise / slope, +-2..8 steps per period on the unit's 1250-step sine / ramp; FPGA within 1). The episode starts at the
-/// last sample on the far side of the fit band (mid -+ fit) and ends at the first sample beyond its near side (the edge is
-/// confirmed earlier at mid +- hyst and held pending until then).
-/// An edge of a cycle that turns back inside the fit band has no such episode of its own:
-/// `Timing::close` takes its interpolated mid crossing.
+/// Band samples of one edge for a least-squares line fit (measured: the last mid crossing alone
+/// jittered by noise / slope, +-2..8 steps per period on the unit's 1250-step sine / ramp; FPGA
+/// within 1). The episode starts at the last sample on the far side of the fit band (mid -+ fit)
+/// and ends at the first sample beyond its near side (the edge is confirmed earlier at mid +- hyst
+/// and held pending until then). An edge of a cycle that turns back inside the fit band has no such
+/// episode of its own: `Timing::close` takes its interpolated mid crossing.
 #[derive(Clone, Copy, Debug, Default)]
 struct Fit {
     k0: i64,
@@ -152,12 +152,12 @@ impl Acc {
         self.sxy += i64::from(k) * i64::from(y);
     }
 
-    /// `push` of m consecutive samples k .. k + m - 1 (sv = sum of y, sjv = sum of j * y, j = 0 .. m - 1) in closed
-    /// form: x = k + j, so sx = m k + S1, sxx = m k^2 + 2 k S1 + S2 (S1 = sum j, S2 = sum j^2) and sxy = k sv + sjv;
-    /// all exact integers = the same sums as m `push` calls (acc_push_run_equals_push).
-    /// k + m <= 2^16: S2 < 2^46.
-    /// S1 / S2 of a run below 1024 samples in i32 ((m - 1) m (2 m - 1) < 2^31): the i64 `/ 6` is a library divide on the
-    /// M4 (~150 cycles per run; a PEAK record's in-band runs are 1..2 samples, one per pair).
+    /// `push` of m consecutive samples k .. k + m - 1 (sv = sum of y, sjv = sum of j * y, j = 0 ..
+    /// m - 1) in closed form: x = k + j, so sx = m k + S1, sxx = m k^2 + 2 k S1 + S2 (S1 = sum j,
+    /// S2 = sum j^2) and sxy = k sv + sjv; all exact integers = the same sums as m `push` calls
+    /// (acc_push_run_equals_push). k + m <= 2^16: S2 < 2^46. S1 / S2 of a run below 1024 samples in
+    /// i32 ((m - 1) m (2 m - 1) < 2^31): the i64 `/ 6` is a library divide on the M4 (~150 cycles
+    /// per run; a PEAK record's in-band runs are 1..2 samples, one per pair).
     fn push_run(&mut self, k: i32, m: i32, sv: i32, sjv: i64) {
         let (s1, s2) = if m < 1024 {
             (i64::from(m * (m - 1) / 2), i64::from((m - 1) * m * (2 * m - 1) / 6))
@@ -182,8 +182,8 @@ struct Episode {
 }
 
 impl Episode {
-    /// Restart at k (a far-side sample). The snapshot is copied only when samples were pushed since the last one
-    /// (equal n = no push since = equal sums; this runs on every far-side sample).
+    /// Restart at k (a far-side sample). The snapshot is copied only when samples were pushed since
+    /// the last one (equal n = no push since = equal sums; this runs on every far-side sample).
     fn reset(&mut self, k: i32, acc: &Acc) {
         if self.at.n != acc.n {
             self.at = *acc;
@@ -191,8 +191,8 @@ impl Episode {
         self.k0 = k;
     }
 
-    /// The episode's sums relative to k0 (x = k - k0): n = dN, sx = dSX - k0 dN, sxx = dSXX - 2 k0 dSX + k0^2 dN,
-    /// sxy = dSXY - k0 dSY.
+    /// The episode's sums relative to k0 (x = k - k0): n = dN, sx = dSX - k0 dN, sxx = dSXX - 2 k0
+    /// dSX + k0^2 dN, sxy = dSXY - k0 dSY.
     fn fit(&self, acc: &Acc) -> Fit {
         let k0 = i64::from(self.k0);
         let (n, sx, sy) = (
@@ -206,8 +206,8 @@ impl Episode {
 }
 
 impl Fit {
-    /// Time (1/256 steps) where the fitted line crosses `level`, clamped to the episode [k0, k]; None below FIT_MIN
-    /// samples or with a slope of the wrong sign.
+    /// Time (1/256 steps) where the fitted line crosses `level`, clamped to the episode [k0, k];
+    /// None below FIT_MIN samples or with a slope of the wrong sign.
     fn cross(&self, level: i16, rising: bool, k: i64) -> Option<i64> {
         if self.n < FIT_MIN {
             return None;
@@ -237,7 +237,8 @@ impl Fit {
     /// `rel_wide` in i64, exact under `small`: a <= n sxx < 2^35, |b| <= n |sxy| + sx |sy| < 2^34 +
     /// 2^35, |SUB sx b| < 2^61, |n level - sy| < 2^17 + 2^18, |SUB (n level - sy) a| < 2^62: the
     /// numerator stays below 2^63 (fit_cross_small_equals_wide). One 64-bit divide instead of the
-    /// i128 products and divide (Timing::close ~1900 -> ~540 cycles per edge on the M4 cycle proxy).
+    /// i128 products and divide (Timing::close ~1900 -> ~540 cycles per edge on the M4 cycle
+    /// proxy).
     #[inline(always)]
     fn rel_small(&self, level: i16, rising: bool) -> Option<i64> {
         let n = self.n;
@@ -250,18 +251,20 @@ impl Fit {
     }
 }
 
-/// One edge direction's state. The falling edge is timed as the rising edge of the negated codes and levels
-/// (`toward`, `Thresholds::toward`), so `Timing::sample` writes the edge logic once; index
-/// `rising as usize`.
+/// One edge direction's state. The falling edge is timed as the rising edge of the negated codes
+/// and levels (`toward`, `Thresholds::toward`), so `Timing::sample` writes the edge logic once;
+/// index `rising as usize`.
 #[derive(Clone, Copy, Debug, Default)]
 struct Dir {
     /// Last mid crossing in this direction (1/256 steps).
     mid: Option<i32>,
-    /// Last start-level crossing (10 % rising, 90 % falling), cleared when the opposite state is entered.
+    /// Last start-level crossing (10 % rising, 90 % falling), cleared when the opposite state is
+    /// entered.
     start: Option<i32>,
     /// This edge's fit episode start (Acc snapshot).
     ep: Episode,
-    /// Confirmed edge waiting for the end of its fit episode: the mid-crossing fallback time (1/256 steps).
+    /// Confirmed edge waiting for the end of its fit episode: the mid-crossing fallback time (1/256
+    /// steps).
     pend: Option<i32>,
 }
 
@@ -356,7 +359,8 @@ pub struct Timing {
     /// None until the first sample; true = high (above mid + hyst seen last), false = low.
     high: Option<bool>,
     last_edge: Option<i32>,
-    /// In-band sums of both edges' fits (Acc); per-direction crossings, episode start and pending edge (Dir).
+    /// In-band sums of both edges' fits (Acc); per-direction crossings, episode start and pending
+    /// edge (Dir).
     acc: Acc,
     dirs: [Dir; 2],
     r: TimingResult,
@@ -377,8 +381,9 @@ pub struct Timing {
 /// Codes per `add_pairs` stage (stack, u8 codes; Timing::add of a PEAK record).
 const PAIR_STAGE: usize = 64;
 
-/// The zone thresholds of `lv`, ascending (equal ones stay): the 10 / 90 % levels, mid, mid +- hyst, mid +- fit. Every
-/// level `Timing::sample` compares a sample with is one of them (`zone_bounds`).
+/// The zone thresholds of `lv`, ascending (equal ones stay): the 10 / 90 % levels, mid, mid +-
+/// hyst, mid +- fit. Every level `Timing::sample` compares a sample with is one of them
+/// (`zone_bounds`).
 fn zone_thresholds(lv: &Thresholds) -> [i16; 7] {
     let mut th = [
         lv.lo10,
@@ -389,7 +394,8 @@ fn zone_thresholds(lv: &Thresholds) -> [i16; 7] {
         lv.mid + lv.fit,
         lv.hi90,
     ];
-    // insertion sort (in order already unless the amplitude is a few codes: hyst / fit have a floor)
+    // insertion sort (in order already unless the amplitude is a few codes: hyst / fit have a
+    // floor)
     for i in 1..th.len() {
         let (t, mut j) = (th[i], i);
         while j > 0 && th[j - 1] > t {
@@ -401,13 +407,15 @@ fn zone_thresholds(lv: &Thresholds) -> [i16; 7] {
     th
 }
 
-/// Inclusive value range of the zone of `a` among the ascending thresholds `th`: (a, a) when `a` equals one, else the
-/// open interval between the nearest threshold below and above (Timing::add zone fast path). One scan up to the first
-/// threshold >= a (the unsorted form scanned all 7 twice, ~210 cycles per zone change on the M4
-/// cycle proxy = 18 % of a PEAK 10 kHz run; zone_bounds_equals_reference).
+/// Inclusive value range of the zone of `a` among the ascending thresholds `th`: (a, a) when `a`
+/// equals one, else the open interval between the nearest threshold below and above (Timing::add
+/// zone fast path). One scan up to the first threshold >= a (the unsorted form scanned all 7 twice,
+/// ~210 cycles per zone change on the M4 cycle proxy = 18 % of a PEAK 10 kHz run;
+/// zone_bounds_equals_reference).
 #[inline(always)]
 fn zone_bounds(th: &[i16; 7], a: i16) -> (i16, i16) {
-    // thresholds below a, counted without a branch (7 x load, compare, conditional add: no loop at opt-level "s")
+    // thresholds below a, counted without a branch (7 x load, compare, conditional add: no loop at
+    // opt-level "s")
     let below = |t: i16| usize::from(t < a);
     let i = below(th[0])
         + below(th[1])
@@ -422,8 +430,9 @@ fn zone_bounds(th: &[i16; 7], a: i16) -> (i16, i16) {
     (if i > 0 { th[i - 1] + 1 } else { i16::MIN }, if i < th.len() { th[i] - 1 } else { i16::MAX })
 }
 
-/// Samples at the start of `rest` inside the zone lo ..= lo + span (`add_samples` far-zone run: no fit sums). A
-/// function of its own: inlined into `add_samples` the scan kept its pointer on the stack (8 instructions per sample).
+/// Samples at the start of `rest` inside the zone lo ..= lo + span (`add_samples` far-zone run: no
+/// fit sums). A function of its own: inlined into `add_samples` the scan kept its pointer on the
+/// stack (8 instructions per sample).
 #[inline(never)]
 fn run_len(rest: &[u8], lo: i32, span: u32) -> usize {
     rest.iter().position(|&p| (i32::from(v2(p as i8)) - lo) as u32 > span).unwrap_or(rest.len())
@@ -469,13 +478,14 @@ impl Timing {
         }
     }
 
-    /// PEAK: the pairs of `pops` as (m, m) through `add_samples` (u8 codes, the fw's one instance), PAIR_STAGE codes at
-    /// a time; an odd end keeps its min for the next call.
-    // Hot like add_samples (fw/memory.x: no cold pattern): the per-pop loop of every PEAK Timing measure; from slow
-    // flash it was the largest step of a PEAK run. Own frame: the stage stays off add's caller.
-    // The pair loop holds no state across pops (a pair left open by the call before is closed first, an odd last pop
-    // kept after): 2 loads, the mid, 2 stores per pair; the per-pop `pair_min` take / set form cost 26 cycles per pop
-    // on the M4 cycle proxy. `add_samples` is chunk-invariant (chunk_invariant), so the stage cuts are free.
+    /// PEAK: the pairs of `pops` as (m, m) through `add_samples` (u8 codes, the fw's one instance),
+    /// PAIR_STAGE codes at a time; an odd end keeps its min for the next call.
+    // Hot like add_samples (fw/memory.x: no cold pattern): the per-pop loop of every PEAK Timing
+    // measure; from slow flash it was the largest step of a PEAK run. Own frame: the stage stays
+    // off add's caller. The pair loop holds no state across pops (a pair left open by the call
+    // before is closed first, an odd last pop kept after): 2 loads, the mid, 2 stores per pair; the
+    // per-pop `pair_min` take / set form cost 26 cycles per pop on the M4 cycle proxy.
+    // `add_samples` is chunk-invariant (chunk_invariant), so the stage cuts are free.
     #[inline(never)]
     // hot per-sample path, instantiated in fw (fw crate at "z")
     #[cfg_attr(target_os = "none", optimize(speed))]
@@ -514,12 +524,14 @@ impl Timing {
     #[cfg_attr(target_os = "none", optimize(speed))]
     fn add_samples(&mut self, pops: &[u8]) {
         // Zone fast path (replaces an earlier beyond-every-threshold skip, which a sine left
-        // for ~59 % of its samples): a sample in the same zone as the previous one (`zone_bounds`: strictly between the
-        // same two thresholds, or equal to the same one) meeting no pending close changes no crossing, close or hysteresis
-        // state in `sample`; it only advances k / prev, resets a fit episode (n == 0 after the first, so only k0 moves)
-        // or pushes both fits inside the band. Bit-exact vs `sample` alone (zone_skip_equals_sample, golden hash).
+        // for ~59 % of its samples): a sample in the same zone as the previous one (`zone_bounds`:
+        // strictly between the same two thresholds, or equal to the same one) meeting no pending
+        // close changes no crossing, close or hysteresis state in `sample`; it only advances k /
+        // prev, resets a fit episode (n == 0 after the first, so only k0 moves) or pushes both fits
+        // inside the band. Bit-exact vs `sample` alone (zone_skip_equals_sample, golden hash).
         // Pending edges: every close threshold (mid +- fit, mid +- hyst) is in `th`, so a same-zone
-        // sample meets a close condition iff `a` does; the run is taken when `a` meets none of a pending edge's.
+        // sample meets a close condition iff `a` does; the run is taken when `a` meets none of a
+        // pending edge's.
         let (lv, th) = (self.lv, self.th);
         let mut i = 0;
         while i < pops.len() {
@@ -529,16 +541,18 @@ impl Timing {
                 let (lo, hi) = zone_bounds(&th, a);
                 let (far_up, far_down) = (Self::far::<true>(lv, a), Self::far::<false>(lv, a));
                 let push = !far_up && !far_down;
-                // the run of samples in a's zone, as two specialised loops (one loop with both pushes
-                // inlined spilled its state to the stack, ~25 instructions per sample even without a push)
-                // out of the zone as one unsigned compare, (v - lo) as u32 > hi - lo (a v below lo wraps to a huge
-                // value; hi - lo <= 65535): per sample a load, a subtract, a compare (the two signed compares against
-                // i16 bounds took 12 instructions per sample at opt-level "s")
+                // the run of samples in a's zone, as two specialised loops (one loop with both
+                // pushes inlined spilled its state to the stack, ~25 instructions per sample even
+                // without a push) out of the zone as one unsigned compare, (v - lo) as u32 > hi -
+                // lo (a v below lo wraps to a huge value; hi - lo <= 65535): per sample a load, a
+                // subtract, a compare (the two signed compares against i16 bounds took 12
+                // instructions per sample at opt-level "s")
                 let rest = &pops[i..];
                 let (lo32, span) = (i32::from(lo), (i32::from(hi) - i32::from(lo)) as u32);
                 let out = |p: u8| (i32::from(v2(p as i8)) - lo32) as u32 > span;
                 let m = if push {
-                    // inside the band both fits get the same samples: run-local sums, added once (Acc::push_run);
+                    // inside the band both fits get the same samples: run-local sums, added once
+                    // (Acc::push_run);
                     // |v| <= 256 and m < 2^16 (`LevelHistogram::MAX_N` = u16::MAX) keep sv in i32;
                     // j * v = i32 x i32 -> i64 (SMLAL)
                     let (mut m, mut sv, mut sjv) = (0i32, 0i32, 0i64);
@@ -589,7 +603,8 @@ impl Timing {
     /// p99 5000 -> 10000 us).
     #[inline(always)]
     fn sample(&mut self, lv: Thresholds, v: i16) {
-        // a pending edge is timed when its fit episode ends: beyond the fit band, or the opposite edge confirmed
+        // a pending edge is timed when its fit episode ends: beyond the fit band, or the opposite
+        // edge confirmed
         if self.pending_ends::<true>(lv, v) {
             self.close(true, v);
         }
@@ -603,7 +618,8 @@ impl Timing {
         if !far_up && !far_down {
             self.acc.push(self.k, v);
         }
-        // the state v is in beyond mid +- hyst (high = rising), the rising side first as an if / else if
+        // the state v is in beyond mid +- hyst (high = rising), the rising side first as an if /
+        // else if
         if self.k == 0 {
             self.high = if Self::beyond::<true>(lv, v) {
                 Some(true)
@@ -616,7 +632,8 @@ impl Timing {
             let a = self.prev;
             self.crossings::<true>(lv, a, v);
             self.crossings::<false>(lv, a, v);
-            // hysteresis confirm of the state v enters; from the opposite state that edge pends (fallback: its mid crossing)
+            // hysteresis confirm of the state v enters; from the opposite state that edge pends
+            // (fallback: its mid crossing)
             if Self::beyond::<true>(lv, v) && self.high != Some(true) {
                 self.confirm::<true>();
             } else if Self::beyond::<false>(lv, v) && self.high != Some(false) {
@@ -656,8 +673,8 @@ impl Timing {
         toward(R, v) >= lv.toward(R).mid + lv.hyst
     }
 
-    /// Direction `R`'s mid / start / end level crossings of the step prev `a` -> `x` (a < x in that frame holds for
-    /// one direction at most).
+    /// Direction `R`'s mid / start / end level crossings of the step prev `a` -> `x` (a < x in that
+    /// frame holds for one direction at most).
     #[inline(always)]
     fn crossings<const R: bool>(&mut self, lv: Thresholds, a: i16, x: i16) {
         let (i, l, a, x) = (usize::from(R), lv.toward(R), toward(R, a), toward(R, x));
@@ -679,7 +696,8 @@ impl Timing {
         }
     }
 
-    /// Hysteresis confirm of direction `R`'s state: from the opposite state its edge pends (fallback: its mid crossing).
+    /// Hysteresis confirm of direction `R`'s state: from the opposite state its edge pends
+    /// (fallback: its mid crossing).
     #[inline(always)]
     fn confirm<const R: bool>(&mut self) {
         let i = usize::from(R);
@@ -733,7 +751,8 @@ impl Timing {
         self.last_edge = Some(t);
     }
 
-    /// Result so far; an edge still pending at the record end is timed from its partial fit episode.
+    /// Result so far; an edge still pending at the record end is timed from its partial fit
+    /// episode.
     pub fn finish(mut self) -> TimingResult {
         // at most one edge is pending (an opposite confirm closes the other first)
         self.close(true, self.prev);
@@ -795,10 +814,11 @@ mod tests {
     }
 
     /// A PEAK record of a square (every pair = (min, max) over its 2 samples, a +-3 code band on
-    /// both levels): read as plain samples the falling edge pair (base - 3, top + 3) after a top pair gives one bogus
-    /// rising edge per period (the cause, pinned: about twice the rising count, period about half); with the pair
-    /// adapter period and duty are within 1 step and 1 % at depth 4000 (one-read replay: kept u8 codes, Step::Replay
-    /// chunks) and 32768 (two reads: FIFO pops, odd chunks).
+    /// both levels): read as plain samples the falling edge pair (base - 3, top + 3) after a top
+    /// pair gives one bogus rising edge per period (the cause, pinned: about twice the rising
+    /// count, period about half); with the pair adapter period and duty are within 1 step and 1 %
+    /// at depth 4000 (one-read replay: kept u8 codes, Step::Replay chunks) and 32768 (two reads:
+    /// FIFO pops, odd chunks).
     #[test]
     fn peak_pairs_time_as_their_mid() {
         fn peak_square(n: usize, period: f64, duty: f64, base: i8, top: i8) -> Vec<i8> {
@@ -839,7 +859,8 @@ mod tests {
             );
             let pp = p.period().unwrap() as f64 / SUB as f64;
             assert!(pp < 0.7 * period, "{depth} {period}: plain period {pp}");
-            // the adapter: replay (u8 kept codes) at 4000, FIFO pops in odd chunks at 32768 (both reads of the record)
+            // the adapter: replay (u8 kept codes) at 4000, FIFO pops in odd chunks at 32768 (both
+            // reads of the record)
             let t = if depth == 4000 {
                 let kept: Vec<u8> = pops.iter().map(|&p| p as u8).collect();
                 let mut t = Timing::with_pairs(lv, true);
@@ -1567,8 +1588,9 @@ mod tests {
     }
 
     /// The zone fast path of `add` leaves the whole Timing state equal to `sample` per value,
-    /// for sine / square / ramp / triangle / noise / flat records, both levels sources, any chunking.
-    /// Acc::push_run == m Acc::push calls (every field), random k / m (0 .. 9000) / codes (absolute k).
+    /// for sine / square / ramp / triangle / noise / flat records, both levels sources, any
+    /// chunking. Acc::push_run == m Acc::push calls (every field), random k / m (0 .. 9000) / codes
+    /// (absolute k).
     #[test]
     fn acc_push_run_equals_push() {
         let mut seed = 0x1234_5678u32;
@@ -1646,14 +1668,14 @@ mod tests {
         }
     }
 
-    /// `Timing::cross` is exact under negation of a, b and level (the falling edge = the rising edge of the negated codes
-    /// and levels, Thresholds::toward): (level - a) SUB / (b - a) truncates toward zero, so (-x) /
-    /// (-y) == x / y. Edge cases: non-divisible quotients of both signs (rounding toward zero),
-    /// level == a, level == b, the extreme code range (codes x 2 of i8, +-256); a == b never
-    /// reaches the division (`sample` divides only after a < b in the direction's frame, which a ==
-    /// b fails in both frames). Fit::rel_small (i64) = Fit::rel_wide (i128) for every fit `small`
-    /// admits: its corners (no i64 overflow: the test profile panics on one) and random sums
-    /// inside; a fit beyond the bounds is not `small`.
+    /// `Timing::cross` is exact under negation of a, b and level (the falling edge = the rising
+    /// edge of the negated codes and levels, Thresholds::toward): (level - a) SUB / (b - a)
+    /// truncates toward zero, so (-x) / (-y) == x / y. Edge cases: non-divisible quotients of both
+    /// signs (rounding toward zero), level == a, level == b, the extreme code range (codes x 2 of
+    /// i8, +-256); a == b never reaches the division (`sample` divides only after a < b in the
+    /// direction's frame, which a == b fails in both frames). Fit::rel_small (i64) = Fit::rel_wide
+    /// (i128) for every fit `small` admits: its corners (no i64 overflow: the test profile panics
+    /// on one) and random sums inside; a fit beyond the bounds is not `small`.
     #[test]
     fn fit_cross_small_equals_wide() {
         let mut lcg = 0x2545_f491_4f6c_dd1du64;
@@ -1729,9 +1751,9 @@ mod tests {
         }
     }
 
-    /// `zone_bounds` over the sorted thresholds = the definition over the unsorted ones (the form it replaces), for every
-    /// code x 2 and beyond, over level sets from flat-ish (hyst / fit at their floor, thresholds out of order or equal)
-    /// to full scale.
+    /// `zone_bounds` over the sorted thresholds = the definition over the unsorted ones (the form
+    /// it replaces), for every code x 2 and beyond, over level sets from flat-ish (hyst / fit at
+    /// their floor, thresholds out of order or equal) to full scale.
     #[test]
     fn zone_bounds_equals_reference() {
         fn reference(th: &[i16; 7], a: i16) -> (i16, i16) {
@@ -1786,8 +1808,8 @@ mod tests {
         assert!(sets > 1000);
     }
 
-    /// PEAK `add` in any chunking (1 pop, odd, a stage, across stages, empty calls with a pair open) = the (m, m)
-    /// stream of the whole record through the plain `add`.
+    /// PEAK `add` in any chunking (1 pop, odd, a stage, across stages, empty calls with a pair
+    /// open) = the (m, m) stream of the whole record through the plain `add`.
     #[test]
     fn pairs_chunk_invariant() {
         let x = sine(37.3, 90.0, 5.0);
@@ -1820,7 +1842,8 @@ mod tests {
 
     /// `Acc::push_run` at the edge of its i32 form (m = 1023 / 1024) and at the ends of the range
     /// (k + m <= 2^16, the samples of a read: `Acc` keeps n, sx in u32) = the closed form in i64
-    /// (the i32 product (m - 1) m (2 m - 1) stays below 2^31: the test profile panics on an overflow).
+    /// (the i32 product (m - 1) m (2 m - 1) stays below 2^31: the test profile panics on an
+    /// overflow).
     #[test]
     fn push_run_narrow_equals_wide() {
         for m in [0i64, 1, 2, 3, 100, 1022, 1023, 1024, 1025, 4096, 1 << 16] {
@@ -1897,8 +1920,9 @@ mod tests {
     fn zone_skip_equals_sample() {
         let mut rng = Lcg(12345);
         let mut recs: Vec<Vec<i8>> = Vec::new();
-        // pending-path records, first so a damage names them: slow edges that dip back into the band
-        // after rising past level d, and a record that ends on a slow ramp at d (edge still pending at the end)
+        // pending-path records, first so a damage names them: slow edges that dip back into the
+        // band after rising past level d, and a record that ends on a slow ramp at d (edge still
+        // pending at the end)
         let seg = |r: &mut Vec<i8>, to: i32, n: usize| {
             let from = i32::from(*r.last().unwrap_or(&-100));
             r.extend((1..=n).map(|j| (from + (to - from) * j as i32 / n as i32) as i8));
@@ -1916,8 +1940,8 @@ mod tests {
             seg(&mut r, d, 300);
             recs.push(r);
         }
-        // a jump past mid +- fit confirms and meets the close in one sample; the record ends flat after it, so a
-        // stale pending edge would stay in the compared state
+        // a jump past mid +- fit confirms and meets the close in one sample; the record ends flat
+        // after it, so a stale pending edge would stay in the compared state
         for d in [-20, -10, -5, -2, 0, 3] {
             for up in [true, false] {
                 let sg = if up { 1 } else { -1 };
@@ -2049,9 +2073,9 @@ mod tests {
         }
     }
 
-    /// 1250-step sine / ramp of +-62 codes (the unit's 1 kHz at 4K, 0.1-0.3 code/step) + sigma 0.5 noise (unit GND
-    /// sigma 0.48/0.55), 40 phases: period within 1 step (measured on the device: last mid crossing 2.4-8 steps,
-    /// amp/20 fit band 1.08).
+    /// 1250-step sine / ramp of +-62 codes (the unit's 1 kHz at 4K, 0.1-0.3 code/step) + sigma 0.5
+    /// noise (unit GND sigma 0.48/0.55), 40 phases: period within 1 step (measured on the device:
+    /// last mid crossing 2.4-8 steps, amp/20 fit band 1.08).
     #[test]
     fn slow_slope_period_with_noise() {
         for kind in 0..2 {
@@ -2073,9 +2097,10 @@ mod tests {
         }
     }
 
-    /// Coherent sampling (10 / 12.5 samples per period) spreads a sine / ramp over ~all codes evenly: no plateau, so
-    /// top / base sit at the signal extremes: from the noise-free extreme - 1 code out to the record max / min (noise
-    /// may lift the extreme), never an interior code (device records: SIN 100k base 0, RAMP 100k top 47/17 = arbitrary mode).
+    /// Coherent sampling (10 / 12.5 samples per period) spreads a sine / ramp over ~all codes
+    /// evenly: no plateau, so top / base sit at the signal extremes: from the noise-free extreme -
+    /// 1 code out to the record max / min (noise may lift the extreme), never an interior code
+    /// (device records: SIN 100k base 0, RAMP 100k top 47/17 = arbitrary mode).
     #[test]
     fn coherent_sampling_levels_are_extremes() {
         for kind in 0..2 {
@@ -2107,9 +2132,9 @@ mod tests {
         }
     }
 
-    /// The device's 10 kHz square at 20 us/div (2500 steps per period, 1.6 periods, ~2.4-step edges, max 65 /
-    /// min -65 vs plateau +-62): overshoot 3 codes decaying with tau 100 steps + sigma 0.5 noise. top / base = the
-    /// plateau within 1 code, not the overshoot extreme.
+    /// The device's 10 kHz square at 20 us/div (2500 steps per period, 1.6 periods, ~2.4-step
+    /// edges, max 65 / min -65 vs plateau +-62): overshoot 3 codes decaying with tau 100 steps +
+    /// sigma 0.5 noise. top / base = the plateau within 1 code, not the overshoot extreme.
     #[test]
     fn square_with_overshoot_levels() {
         let mut r = Lcg(11);
@@ -2138,7 +2163,8 @@ mod tests {
     }
 
     /// No plateau in a slope segment or a small signal (device record SIN_1000_2us: record = a
-    /// 13-code slope, own top/base 0/-1; SMALL_1000_200us: 6-code sine, top 0 of max 2): top/base = max/min.
+    /// 13-code slope, own top/base 0/-1; SMALL_1000_200us: 6-code sine, top 0 of max 2): top/base =
+    /// max/min.
     #[test]
     fn slope_segment_and_small_sine_levels_are_extremes() {
         let mut r = Lcg(5);
@@ -2164,8 +2190,9 @@ mod tests {
         }
     }
 
-    /// A DC level with noise skewed inside its code range (device record GND CH1: -3..0, mean -1.04,
-    /// sigma 0.5): top = base = the level, not the range extremes; a 4-code-step square is no single level.
+    /// A DC level with noise skewed inside its code range (device record GND CH1: -3..0, mean
+    /// -1.04, sigma 0.5): top = base = the level, not the range extremes; a 4-code-step square is
+    /// no single level.
     #[test]
     fn dc_noise_is_one_level() {
         let mut r = Lcg(9);
@@ -2195,8 +2222,8 @@ mod tests {
         assert!(l.top == 2 && l.base == -2, "square: top {} base {}", l.top, l.base);
     }
 
-    /// Narrow pulses fill less than the noise share of a DC level but lie far from it: the levels are the rail and the
-    /// pulse top, and the pulses are timed.
+    /// Narrow pulses fill less than the noise share of a DC level but lie far from it: the levels
+    /// are the rail and the pulse top, and the pulses are timed.
     #[test]
     fn narrow_pulses_have_amplitude_and_period() {
         for duty in [0.01, 0.02] {
@@ -2213,13 +2240,14 @@ mod tests {
         }
     }
 
-    /// Unit record shape (SQUare 100 Hz, 1 V/div = 25 codes/div, +-12.5 code levels between two codes,
-    /// sigma 0.2 .. 0.8 noise, 8K record = 2.8 periods): top / base = the level modes, VAMP = top - base within 1
-    /// code of the true amplitude for every level phase (the unit image, FPGA persistence top / base: ch2 1.04 auto =
-    /// +1 code, 1.08 single = +2 codes; this MCU measure has no merge / hold of LevelResult between takes: auto and
-    /// single feed the same pops to `finish`, which is a pure function of the record, checked here by a re-feed in
-    /// other chunks). A level tilting by 4+ codes is no flat level and falls back to the
-    /// extremes (the test scans only <= 3 codes of tilt).
+    /// Unit record shape (SQUare 100 Hz, 1 V/div = 25 codes/div, +-12.5 code levels between two
+    /// codes, sigma 0.2 .. 0.8 noise, 8K record = 2.8 periods): top / base = the level modes, VAMP
+    /// = top - base within 1 code of the true amplitude for every level phase (the unit image, FPGA
+    /// persistence top / base: ch2 1.04 auto = +1 code, 1.08 single = +2 codes; this MCU measure
+    /// has no merge / hold of LevelResult between takes: auto and single feed the same pops to
+    /// `finish`, which is a pure function of the record, checked here by a re-feed in other
+    /// chunks). A level tilting by 4+ codes is no flat level and falls back to the extremes (the
+    /// test scans only <= 3 codes of tilt).
     #[test]
     fn dithering_square_levels_are_modes() {
         for sigma in [0.2, 0.5, 0.8] {
@@ -2247,7 +2275,8 @@ mod tests {
                             && (f64::from(l.base) - lo).abs() <= 1.0,
                         "{at}"
                     );
-                    // the same record in other chunks = the same levels (a held single record re-reads the same pops)
+                    // the same record in other chunks = the same levels (a held single record
+                    // re-reads the same pops)
                     let mut again = LevelHistogram::default();
                     for c in x.iter().map(|&c| i16::from(c) as u16).collect::<Vec<_>>().chunks(333)
                     {
@@ -2282,13 +2311,13 @@ mod tests {
         text.replace(", no_period: None", "")
     }
 
-    /// Every TimingResult field of fixed sample streams (plain and PEAK-pair mode, chunks 2048 and 333)
-    /// equals the Debug text recorded on the Option<i64>-field Timing (f8e5f7ead6, 12-16; the guard
-    /// for a Timing state representation change), except the `rise` and `fall` sums of three of
-    /// the nine streams (the sines of 1250 and 400 steps, the square of 37.3 steps with 9 codes):
-    /// those are the sums that `Thresholds::scale_swings` scales (b5f60bc649, 8c9e2e5bfd), each
-    /// recalculated by hand as the recorded sum x its factor (amp 248, 12, 22: 0.98799, 0.93999,
-    /// 0.96667); every other field of every text is still the recorded one.
+    /// Every TimingResult field of fixed sample streams (plain and PEAK-pair mode, chunks 2048
+    /// and 333) equals the Debug text recorded on the Option<i64>-field Timing (f8e5f7ead6, 12-16;
+    /// the guard for a Timing state representation change), except the `rise` and `fall` sums of
+    /// three of the nine streams (the sines of 1250 and 400 steps, the square of 37.3 steps with 9
+    /// codes): those are the sums that `Thresholds::scale_swings` scales (b5f60bc649, 8c9e2e5bfd),
+    /// each recalculated by hand as the recorded sum x its factor (amp 248, 12, 22: 0.98799,
+    /// 0.93999, 0.96667); every other field of every text is still the recorded one.
     #[test]
     #[expect(
         clippy::vec_init_then_push,
@@ -2410,7 +2439,8 @@ mod tests {
         assert_eq!(h, GOLDEN, "golden hash {h:#x}");
     }
 
-    /// The tone bin of `levels` over a sine of `amp` codes: 10 cycles of 100 samples, 1000 pops in chunks of 300.
+    /// The tone bin of `levels` over a sine of `amp` codes: 10 cycles of 100 samples, 1000 pops in
+    /// chunks of 300.
     fn tone_bin(cfg: Option<crate::tone::Cfg>, amp: f64) -> Option<crate::tone::Bin> {
         let pops: Vec<u16> = (0..1000)
             .map(|n| {
@@ -2424,8 +2454,8 @@ mod tests {
         l.finish().unwrap().tone
     }
 
-    /// A tone in the pops is binned (one bin per lane, at the asked step), so the gain of a lane at half the amplitude
-    /// reads 20 log10 (0.5) = -6.02 dB; no tone asked, no bin.
+    /// A tone in the pops is binned (one bin per lane, at the asked step), so the gain of a lane at
+    /// half the amplitude reads 20 log10 (0.5) = -6.02 dB; no tone asked, no bin.
     #[test]
     fn a_tone_in_the_pops_gives_a_bin_that_measures_gain() {
         use crate::tone::{Cfg, gain_mdb};
@@ -2443,7 +2473,8 @@ mod tests {
         assert_eq!(tone_bin(None, 80.0), None, "no tone asked, no bin");
     }
 
-    /// Codes of a square half with its level spread over three codes: 10 % one below, 80 % the level, 10 % one above.
+    /// Codes of a square half with its level spread over three codes: 10 % one below, 80 % the
+    /// level, 10 % one above.
     fn spread(level: i8, n: usize) -> impl Iterator<Item = u16> {
         (0..n).map(move |k| {
             i16::from(
@@ -2459,7 +2490,8 @@ mod tests {
         })
     }
 
-    /// A small noisy square (levels 6 / -7, each spread over three codes): top and base are the levels, not the extremes.
+    /// A small noisy square (levels 6 / -7, each spread over three codes): top and base are the
+    /// levels, not the extremes.
     #[test]
     fn a_noisy_small_square_keeps_its_levels_as_top_and_base() {
         let mut l = LevelHistogram::default();
@@ -2472,8 +2504,9 @@ mod tests {
         assert_eq!((r.top, r.base), (6, -7));
     }
 
-    /// A half whose samples spread over eight codes with a bump at the mode is no plateau (the mode +- 2 codes hold
-    /// 430 of 730 samples, 3 440 against the 5 840 the density asks): top and base stay the extremes.
+    /// A half whose samples spread over eight codes with a bump at the mode is no plateau (the mode
+    /// +- 2 codes hold 430 of 730 samples, 3 440 against the 5 840 the density asks): top and base
+    /// stay the extremes.
     #[test]
     fn a_half_with_a_bump_but_no_dense_plateau_keeps_its_extremes() {
         // codes 0..=7, mirrored below zero as -1..=-8

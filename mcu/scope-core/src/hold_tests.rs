@@ -71,10 +71,10 @@ fn hold_state_size() {
     assert!(n <= 2444 + 64 + 60 + 8, "{n}");
 }
 
-/// Average tracks the f64 recursion avg += (x - avg) / 16 (per column, top and bottom). The i16 state in 1/64 row
-/// rounds each step (<= 1/128 row), so its distance to the exact recursion stays <= 8/64 row in the worst case (a
-/// constant input inside the rounding dead band: e' = 15/16 e + r, |r| <= 1/2 unit); over a noisy input the mean
-/// distance is within 1/64 row.
+/// Average tracks the f64 recursion avg += (x - avg) / 16 (per column, top and bottom). The i16
+/// state in 1/64 row rounds each step (<= 1/128 row), so its distance to the exact recursion stays
+/// <= 8/64 row in the worst case (a constant input inside the rounding dead band: e' = 15/16 e + r,
+/// |r| <= 1/2 unit); over a noisy input the mean distance is within 1/64 row.
 #[test]
 fn average_tracks_f64_recursion() {
     let mut h = hold(HoldMode::Average);
@@ -189,7 +189,8 @@ fn average_noise_band_falls() {
     assert!(normal >= 3.0 * average, "Normal {normal} Average {average}");
 }
 
-/// Envelope of a sine whose phase steps by 1/32 period per record covers the amplitude band in every column.
+/// Envelope of a sine whose phase steps by 1/32 period per record covers the amplitude band in
+/// every column.
 #[test]
 fn envelope_fills_amplitude_band() {
     let mut h = hold(HoldMode::Envelope);
@@ -209,7 +210,8 @@ fn envelope_fills_amplitude_band() {
     }
 }
 
-/// Persist: a span is shown while younger than 2 s and gone once older than 4 s (model time, a record every 100 ms).
+/// Persist: a span is shown while younger than 2 s and gone once older than 4 s (model time, a
+/// record every 100 ms).
 #[test]
 fn persist_drops_old_span() {
     for start in [0u32, 50, 1999, 3000, u32::MAX - 2500] {
@@ -239,7 +241,8 @@ fn persist_drops_old_span() {
     }
 }
 
-/// Reset rules: a mode change, a Setup change and RUN after STOP restart the hold; a held record shows it frozen.
+/// Reset rules: a mode change, a Setup change and RUN after STOP restart the hold; a held record
+/// shows it frozen.
 #[test]
 fn reset_and_freeze_rules() {
     let mut h = hold(HoldMode::Envelope);
@@ -271,12 +274,14 @@ fn reset_and_freeze_rules() {
     assert_eq!(feed_row(&mut h, 4, single(5, 80)), row(4));
     assert_eq!(feed_row(&mut h, 20, single(5, 90)), row(4));
     assert_eq!(feed_row(&mut h, 20, single(6, 100)), Span { top: 20, bottom: 4 });
-    // a Setup change on a held record (pan): restarts, the frame passes until a running record feeds
+    // a Setup change on a held record (pan): restarts, the frame passes until a running record
+    // feeds
     let pan = Feed { setup: setup_of(9), gen: 7, stopped: true, ..running(110) };
     assert_eq!(feed_row(&mut h, 30, pan), row(30));
 }
 
-/// The Trend owner takes lane 1's half: the hold leaves lane 1 as drawn, lane 0 is still held; leaving resets.
+/// The Trend owner takes lane 1's half: the hold leaves lane 1 as drawn, lane 0 is still held;
+/// leaving resets.
 #[test]
 fn trend_owns_lane1_half() {
     let mut h = hold(HoldMode::Envelope);
@@ -296,9 +301,9 @@ fn trend_owns_lane1_half() {
     assert_eq!(fr[1][0], row(1));
 }
 
-/// Trend leaving lane 1 in Mask keeps lane 0's band and the counts: the next frame is tested, not adopted. Lane 1
-/// has no band (the ring overwrote its words) until the next running frame takes it: that frame is
-/// not tested on lane 1, the frame after it is.
+/// Trend leaving lane 1 in Mask keeps lane 0's band and the counts: the next frame is tested, not
+/// adopted. Lane 1 has no band (the ring overwrote its words) until the next running frame takes
+/// it: that frame is not tested on lane 1, the frame after it is.
 #[test]
 fn trend_off_in_mask_keeps_lane0_band() {
     let (on, off) = (row(0), row(60));
@@ -337,9 +342,9 @@ fn trend_cycle_in_mask_does_not_test_empty_lane1() {
     assert!(!test_frame(&mut h, cols(&[], off), running(10)));
 }
 
-/// Trend on, off in Mask: the next running frame gives lane 1's band (the same widening as the first
-/// frame, not failing); a frame inside it passes, a frame outside it fails. Lane 0's band and the
-/// counts stay.
+/// Trend on, off in Mask: the next running frame gives lane 1's band (the same widening as the
+/// first frame, not failing); a frame inside it passes, a frame outside it fails. Lane 0's band and
+/// the counts stay.
 #[test]
 fn trend_off_in_mask_takes_lane1_band_again() {
     let (on, inside, outside) = (row(0), row(3), row(60));
@@ -397,8 +402,8 @@ fn stepped_frames_in_mask_are_not_counted() {
     assert_eq!(counts(&h), (1, 1));
 }
 
-/// Trend leaving Average / Envelope / Persist keeps lane 0's held state; lane 1 starts empty (its own mode's empty
-/// word: the next frame is its first).
+/// Trend leaving Average / Envelope / Persist keeps lane 0's held state; lane 1 starts empty (its
+/// own mode's empty word: the next frame is its first).
 #[test]
 fn trend_off_keeps_lane0_state_and_empties_lane1() {
     for mode in [HoldMode::Average, HoldMode::Envelope, HoldMode::Persist] {
@@ -420,7 +425,8 @@ fn trend_off_keeps_lane0_state_and_empties_lane1() {
     }
 }
 
-/// Trend leaving on a STOP-held record: lane 0 shows its held state, lane 1 shows the held record's trace.
+/// Trend leaving on a STOP-held record: lane 0 shows its held state, lane 1 shows the held record's
+/// trace.
 #[test]
 fn trend_off_on_held_record_shows_lane1_trace() {
     for mode in [HoldMode::Average, HoldMode::Envelope, HoldMode::Persist] {
@@ -453,7 +459,8 @@ fn trend_lane(h: &Hold) -> [Span; SPAN_COLS] {
     lane
 }
 
-/// A ramp of 300 values gives monotonic span rows across the columns, from the low to the high trace row.
+/// A ramp of 300 values gives monotonic span rows across the columns, from the low to the high
+/// trace row.
 #[test]
 fn trend_ramp_is_monotonic() {
     let mut h = trend_hold((0, 299));
@@ -489,7 +496,8 @@ fn trend_ring_gives_the_newest_300_points_oldest_first() {
     }
 }
 
-/// A value step gives one step column (the tall span joining the two levels); the others are one row.
+/// A value step gives one step column (the tall span joining the two levels); the others are one
+/// row.
 #[test]
 fn trend_step_is_one_step_column() {
     let mut h = trend_hold((0, 100));
@@ -504,8 +512,8 @@ fn trend_step_is_one_step_column() {
     assert_eq!(lane[201], row(TREND_ROW_HIGH));
 }
 
-/// RAM review the statistics min/max widen after 150 points -> all 300 columns are redrawn on the new scale
-/// (from the raw ring); a ring not yet full draws only its points.
+/// RAM review the statistics min/max widen after 150 points -> all 300 columns are redrawn on the
+/// new scale (from the raw ring); a ring not yet full draws only its points.
 #[test]
 fn trend_widen_redraws_all_columns() {
     let mut h = trend_hold((0, 100));
@@ -556,7 +564,8 @@ fn a_user_setting_restarts_the_hold() {
     }
 }
 
-/// Trend ring units: frequency mHz -> Hz, time ps -> ns (rounded), levels uV as is; saturates at the i32 range.
+/// Trend ring units: frequency mHz -> Hz, time ps -> ns (rounded), levels uV as is; saturates at
+/// the i32 range.
 #[test]
 fn trend_scaled_units() {
     assert_eq!(trend_scaled(Kind::Freq, 1_000_000_000_000, None), 1_000_000_000); // 1 GHz
@@ -574,7 +583,8 @@ fn trend_scaled_units() {
 
 type Cols = Vec<(usize, Span)>;
 
-/// Lane 0 drawn at the given (column, span)s, everything else undrawn; lane 1 = `l1` in every column.
+/// Lane 0 drawn at the given (column, span)s, everything else undrawn; lane 1 = `l1` in every
+/// column.
 fn cols(drawn: &[(usize, Span)], l1: Span) -> Frame {
     frame_of(|lane, c| match lane {
         0 => drawn.iter().find(|(dc, _)| *dc == c).map_or(EMPTY, |(_, s)| *s),
@@ -586,7 +596,8 @@ fn span(top: i32, bottom: i32) -> Span {
     Span { top: top as i8, bottom: bottom as i8 }
 }
 
-/// Mask with its band taken from `src` (entered from Normal: the first frame after entry, not counted).
+/// Mask with its band taken from `src` (entered from Normal: the first frame after entry, not
+/// counted).
 fn mask_from(src: Frame, lane1: LaneOwner) -> std::boxed::Box<Hold> {
     let mut h = hold(HoldMode::Mask);
     let mut fr = src;
@@ -605,8 +616,9 @@ fn test_frame(h: &mut Hold, fr: Frame, feed: Feed) -> bool {
     counts(h).1 != failed
 }
 
-/// The band = the source widened by 2 columns and 5 rows each way, clamped at the screen edges (columns 0 / 299,
-/// rows Y_TOP / Y_BOTTOM); columns out of reach of any drawn source column have no band.
+/// The band = the source widened by 2 columns and 5 rows each way, clamped at the screen edges
+/// (columns 0 / 299, rows Y_TOP / Y_BOTTOM); columns out of reach of any drawn source column have
+/// no band.
 #[test]
 fn mask_widening_at_screen_edges() {
     let src = cols(&[(0, row(Y_TOP)), (150, span(10, 0)), (SPAN_COLS - 1, row(Y_BOTTOM))], EMPTY);
@@ -667,7 +679,8 @@ fn mask_pass_fail_by_one_row_and_column() {
     assert_eq!(counts(&h), (4, 3));
 }
 
-/// Undrawn columns of the tested frame are ignored: an empty frame passes, a partial trace inside the band passes.
+/// Undrawn columns of the tested frame are ignored: an empty frame passes, a partial trace inside
+/// the band passes.
 #[test]
 fn mask_empty_columns_ignored() {
     let line: Cols = (0..SPAN_COLS).map(|c| (c, row(0))).collect();
@@ -677,8 +690,8 @@ fn mask_empty_columns_ignored() {
     assert_eq!(counts(&h), (2, 0));
 }
 
-/// A held record (STOP-held, the re-runs of a Single record) is never counted, whatever it shows; RUN after STOP keeps
-/// the band and the counts; a new Single record counts.
+/// A held record (STOP-held, the re-runs of a Single record) is never counted, whatever it shows;
+/// RUN after STOP keeps the band and the counts; a new Single record counts.
 #[test]
 fn mask_held_record_not_counted() {
     let mut h = mask_from(cols(&[(150, row(0))], EMPTY), LaneOwner::Ch2);
@@ -701,8 +714,8 @@ fn mask_held_record_not_counted() {
     assert_eq!(counts(&h), (4, 2));
 }
 
-/// Lane 1 is tested while Ch2 or Math owns it (the owner the band was taken from); not for the FFT view nor while
-/// Trend owns lane 1 (its half is the ring: no band).
+/// Lane 1 is tested while Ch2 or Math owns it (the owner the band was taken from); not for the FFT
+/// view nor while Trend owns lane 1 (its half is the ring: no band).
 #[test]
 fn mask_lane1_owners_and_trend() {
     let (on, off) = (row(0), row(60));
@@ -739,7 +752,8 @@ fn mask_lane1_owners_and_trend() {
     assert_eq!(counts(&h), (2, 1));
 }
 
-/// A Setup change leaves Mask: mode Normal, "Mask off" taken once; Mask is not re-entered before it is taken.
+/// A Setup change leaves Mask: mode Normal, "Mask off" taken once; Mask is not re-entered before it
+/// is taken.
 #[test]
 fn mask_setup_change_leaves_mask() {
     let mut h = mask_from(cols(&[(150, row(0))], EMPTY), LaneOwner::Ch2);
@@ -758,7 +772,8 @@ fn mask_setup_change_leaves_mask() {
     assert_eq!(counts(&h), (0, 0));
 }
 
-/// Entering Mask from a fed Envelope takes the envelope union per column (widened); its setup key is kept.
+/// Entering Mask from a fed Envelope takes the envelope union per column (widened); its setup key
+/// is kept.
 #[test]
 fn mask_from_envelope_union() {
     let mut h = hold(HoldMode::Envelope);
@@ -782,8 +797,8 @@ fn mask_from_envelope_union() {
     assert_eq!(h.mode(), HoldMode::Normal);
 }
 
-/// On fail = Stop asks for the RUN/STOP stop at the first failing frame (once), and tests nothing more until
-/// it is taken; On fail = Count never asks.
+/// On fail = Stop asks for the RUN/STOP stop at the first failing frame (once), and tests nothing
+/// more until it is taken; On fail = Count never asks.
 #[test]
 fn mask_on_fail_stop_asks_once_at_the_first_failing_frame() {
     let ramp: Cols = (0..SPAN_COLS).map(|c| (c, row(c as i32 % 40 - 20))).collect();
@@ -844,7 +859,8 @@ fn mask_band_equals_oracle() {
 #[test]
 fn init_matches_new() {
     let mut slot = core::mem::MaybeUninit::<Hold>::uninit();
-    // SAFETY: the slot is valid and aligned; `init` writes every field, so `assume_init_ref` is sound.
+    // SAFETY: the slot is valid and aligned; `init` writes every field, so `assume_init_ref` is
+    // sound.
     let a = unsafe {
         slot.as_mut_ptr().cast::<u8>().write_bytes(0xA5, core::mem::size_of::<Hold>());
         Hold::init(slot.as_mut_ptr());

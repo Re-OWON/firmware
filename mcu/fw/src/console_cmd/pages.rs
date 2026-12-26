@@ -63,7 +63,8 @@ pub(super) fn console_pages(out: &mut Line, cmd: PageCmd, acq: &AcqState) {
     }
 }
 
-/// SHADOWR?: one raw FFT input page of the shown run. Own frame (its page buffer stays out of console_pages's frame).
+/// SHADOWR?: one raw FFT input page of the shown run. Own frame (its page buffer stays out of
+/// console_pages's frame).
 #[inline(never)]
 fn raw_page(out: &mut Line, page: u8, acq: &AcqState) {
     // B3: only the finished RAW run of the shown record
@@ -77,8 +78,9 @@ fn raw_page(out: &mut Line, page: u8, acq: &AcqState) {
     }
 }
 
-/// SHADOWF?: the FFT result: the summary (no page) of the newest finished FFT run of the shown record, also while
-/// a loop run is Running; the column pages of the shown run (run-bound). Own frame.
+/// SHADOWF?: the FFT result: the summary (no page) of the newest finished FFT run of the shown
+/// record, also while a loop run is Running; the column pages of the shown run (run-bound). Own
+/// frame.
 #[inline(never)]
 fn fft_page(out: &mut Line, page: Option<u8>, acq: &AcqState) {
     let (setup, rec) = (acq.app.acq_setup(), acq.acquire.engine.record());

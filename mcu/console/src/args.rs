@@ -1,5 +1,6 @@
-//! Argument parsing of the console grammar (an argument word matches in either case, `same`): the one number parser (`dec`, `signed`), name arguments (`channel`, `window`), hex, and the
-//! argument parsers of GEN / GEN MOD, SHADOW FFT, XW, FFT 1 and SCAL SET with their argument types.
+//! Argument parsing of the console grammar (an argument word matches in either case, `same`): the
+//! one number parser (`dec`, `signed`), name arguments (`channel`, `window`), hex, and the argument
+//! parsers of GEN / GEN MOD, SHADOW FFT, XW, FFT 1 and SCAL SET with their argument types.
 
 use super::*;
 #[cfg(feature = "debug-cmds")]
@@ -40,9 +41,10 @@ pub(crate) fn hex(s: &[u8]) -> Option<u32> {
     s.iter().try_fold(0, |v, &d| Some((v << 4) | u32::from(nibble(d)?)))
 }
 
-/// The shared argument reader of the grammar: the words of an argument, split at each space. `strict` keeps empty
-/// words (two spaces = an empty word, which no number or name takes: `GEN`, `GEN MOD`, `SHADOWM?`); `loose` skips
-/// them. One non-generic reader for every multi-word argument (each `split` closure was its own iterator copy).
+/// The shared argument reader of the grammar: the words of an argument, split at each space.
+/// `strict` keeps empty words (two spaces = an empty word, which no number or name takes: `GEN`,
+/// `GEN MOD`, `SHADOWM?`); `loose` skips them. One non-generic reader for every multi-word argument
+/// (each `split` closure was its own iterator copy).
 #[derive(Clone)]
 pub(crate) struct Words<'a> {
     rest: Option<&'a [u8]>,
@@ -101,7 +103,8 @@ pub(crate) fn crc_range(s: &[u8]) -> Option<(u32, u32, Option<u32>)> {
     Some((addr, len, expected))
 }
 
-/// Largest `RISE` / `FALL` the console takes (ns); the screen clamps it to its own limit for the period.
+/// Largest `RISE` / `FALL` the console takes (ns); the screen clamps it to its own limit for the
+/// period.
 #[cfg(feature = "debug-cmds")]
 pub const GEN_EDGE_NS_MAX: u32 = 1_000_000_000;
 
@@ -121,7 +124,8 @@ pub(crate) fn dec_uhz(s: &[u8]) -> Option<u64> {
     Some(u64::from(dec(int)?) * 1_000_000 + f * 10u64.pow(6 - frac.len() as u32))
 }
 
-/// `GEN MOD <mode>` arguments. Integers only like `GEN`: AM depth in 0.1 %, modulating rates in 0.1 Hz.
+/// `GEN MOD <mode>` arguments. Integers only like `GEN`: AM depth in 0.1 %, modulating rates in 0.1
+/// Hz.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GenModCmd {
     Off,
@@ -150,8 +154,9 @@ pub enum GenModCmd {
 }
 
 impl GenModCmd {
-    /// The settings change a `GEN MOD <mode> ..` makes (the GenMod setters' clamps, as an SCPI set does): the one mapping of the fw
-    /// `console_gen_mod` and the uirender `GENMOD=` read-back. `f_uhz` = the carrier (the burst period's lower limit).
+    /// The settings change a `GEN MOD <mode> ..` makes (the GenMod setters' clamps, as an SCPI set
+    /// does): the one mapping of the fw `console_gen_mod` and the uirender `GENMOD=` read-back.
+    /// `f_uhz` = the carrier (the burst period's lower limit).
     pub fn apply(self, m: &mut scope_core::gen_settings::GenMod, f_uhz: u64) {
         use scope_core::gen_settings::ModMode;
         match self {
@@ -244,7 +249,8 @@ pub(crate) fn gen_args(s: &[u8]) -> Option<scope_core::gen::Gen> {
     let keywords = [lit!(b"SYM"), lit!(b"DUTY"), lit!(b"RISE"), lit!(b"FALL")];
     let mut taken = [false; 4];
     for w in a {
-        // positional offset, load; after the first keyword only keywords, each once and only with the shape that has it
+        // positional offset, load; after the first keyword only keywords, each once and only with
+        // the shape that has it
         let permille = |v: &[u8]| dec(v).filter(|&p| p <= 1000).map(|p| p as u16);
         let edge_ns = |v: &[u8]| dec(v).filter(|&n| n <= GEN_EDGE_NS_MAX);
         let (name, val) = match w.iter().position(|&b| b == b'=') {
@@ -341,12 +347,13 @@ pub enum XwMode {
     Plain,
     /// `N`: every overlay word followed by a write to an unmapped single-bit neighbour of 0x01.
     Neighbours,
-    /// `D`: each band pushed by DMA (bus-adjacent writes) while the CPU reads 32-bit snapshot pairs.
+    /// `D`: each band pushed by DMA (bus-adjacent writes) while the CPU reads 32-bit snapshot
+    /// pairs.
     Dma,
 }
 
-/// Longest `XW` frame count per command: 0.78 s per frame (capture-bound, measured on the device), 2 frames = 1.6 s inside the
-/// 2 s HEARTBEAT stall limit.
+/// Longest `XW` frame count per command: 0.78 s per frame (capture-bound, measured on the device),
+/// 2 frames = 1.6 s inside the 2 s HEARTBEAT stall limit.
 pub const XW_MAX_FRAMES: u32 = 2;
 
 /// Lowest EXMC write data setup in HCLK that `DSET` and `XW` take: the bus write test runs the
@@ -395,8 +402,8 @@ pub(crate) fn selfcal_cell(name: &[u8]) -> Option<scope_core::selfcal::Cell> {
     scope_core::selfcal::Cell::from_number(i as u8)
 }
 
-/// `SCAL SET` arguments: `<1|2> <range 0..15> <LO|HI|BW|MI> <code>`, code signed (-4096..4096; the legal limit per cell is
-/// the fw's check).
+/// `SCAL SET` arguments: `<1|2> <range 0..15> <LO|HI|BW|MI> <code>`, code signed (-4096..4096; the
+/// legal limit per cell is the fw's check).
 #[cfg(feature = "debug-cmds")]
 pub(crate) fn selfcal_set(s: &[u8]) -> Option<SelfcalCmd> {
     let mut it = Words::loose(s);
@@ -409,7 +416,8 @@ pub(crate) fn selfcal_set(s: &[u8]) -> Option<SelfcalCmd> {
 }
 
 /// `FFT 1..` arguments as the view config: window, source 1 CH1 / 2 CH2 / 3 Math / 4 CH1+CH2
-/// (CH1 takes the first turn), size code 0..4 (4 = 16K), zoom, start bin 0..8191, mode N / A / M, avg_k, linear, marker, ref_code, gain.
+/// (CH1 takes the first turn), size code 0..4 (4 = 16K), zoom, start bin 0..8191, mode N / A / M,
+/// avg_k, linear, marker, ref_code, gain.
 #[cfg(feature = "debug-cmds")]
 pub(crate) fn fft_view(s: &[u8]) -> Option<Fft> {
     let mut it = Words::loose(s);
@@ -568,8 +576,8 @@ pub(crate) fn sector_read(s: &[u8]) -> Option<FlashCmd<'static>> {
     it.end().then_some(FlashCmd::SectorRead { sector, page })
 }
 
-/// The one number parser of the grammar: unsigned decimal of 1..=10 digits that fits a u32, else None (checked, no
-/// wrap). Every caller bounds the value itself.
+/// The one number parser of the grammar: unsigned decimal of 1..=10 digits that fits a u32, else
+/// None (checked, no wrap). Every caller bounds the value itself.
 pub(crate) fn dec(s: &[u8]) -> Option<u32> {
     if s.is_empty() || s.len() > 10 || !s.iter().all(u8::is_ascii_digit) {
         return None;
@@ -692,7 +700,8 @@ mod gen_tests {
         gen_args(line).unwrap()
     }
 
-    /// The setting the fw `console_gen` and `uirender --gen` share, per shape, keyword field and load.
+    /// The setting the fw `console_gen` and `uirender --gen` share, per shape, keyword field and
+    /// load.
     #[test]
     fn gen_maps_each_shape_and_keyword() {
         let shape = |line: &[u8]| args(line).shape;

@@ -14,14 +14,14 @@ unsafe impl Plain for KeptCodes {}
 /// The read-0 codes of one lane.
 pub(super) type KeptCodes = [u8; scope_core::take::MEASURE_MAX_POPS as usize];
 
-/// meas-alias-v3 the running means of the record a run takes, into `out` (measure::Update::run_mean). Read at
-/// the run's first take: a running acquisition's take freezes the newest record, whose 33.5 ms mean window
-/// (measure::RUN_MEAN_PS) ends about now. A held record keeps the means of its first take for
-/// every later run of the same record generation: the input may change after the STOP, and the
-/// readings of a held record must not follow it. Whether the means are of the signal in the
-/// record at all (a burst, a Normal record long after its trigger) is decided from the record
-/// (`Update::run_mean_is_of_the_record`), not here.
-/// Use: once per run.
+/// meas-alias-v3 the running means of the record a run takes, into `out`
+/// (measure::Update::run_mean). Read at the run's first take: a running acquisition's take freezes
+/// the newest record, whose 33.5 ms mean window (measure::RUN_MEAN_PS) ends about now. A held
+/// record keeps the means of its first take for every later run of the same record generation: the
+/// input may change after the STOP, and the readings of a held record must not follow it. Whether
+/// the means are of the signal in the record at all (a burst, a Normal record long after its
+/// trigger) is decided from the record (`Update::run_mean_is_of_the_record`), not here. Use: once
+/// per run.
 #[inline(never)]
 pub(super) fn capture_run_means<B: Bus>(
     bus: &mut B,
@@ -48,9 +48,9 @@ pub(super) fn capture_run_means<B: Bus>(
 }
 
 /// One-read measure: the kept read-0 codes of `lane` = its arena half (`Lane::half`,
-/// MEASURE_MAX_POPS bytes); None unless the run owns the arena and its plan keeps codes there (scope_core::take::Plan::codes_in_arena).
-/// `owner` = Results::arena_owner(true).
-/// The slice borrows `arena` (main loop only, inside a run: `poll`).
+/// MEASURE_MAX_POPS bytes); None unless the run owns the arena and its plan keeps codes there
+/// (scope_core::take::Plan::codes_in_arena). `owner` = Results::arena_owner(true). The slice
+/// borrows `arena` (main loop only, inside a run: `poll`).
 #[inline(always)] // a select of the half, smaller in its callers
 pub(super) fn kept_codes<'r>(
     arena: &'r mut Arena,
@@ -108,9 +108,10 @@ pub const STAGE: usize = 64;
 pub(super) const DMA_STAGE: usize = 128;
 
 /// Pops `count` elements of `fifo` in pieces of N, the burst (fw: DMA) filling
-/// the next piece while `consume(offset, piece)` runs on the current one (FIFO order kept: one transfer at a time, each
-/// started after the previous one ended). The burst is idle at every return (fw: the display push and the debug reads
-/// find the DMA free; Dma::wait disables the channel on an error too). Ok = `clock` cycles spent waiting for the burst.
+/// the next piece while `consume(offset, piece)` runs on the current one (FIFO order kept: one
+/// transfer at a time, each started after the previous one ended). The burst is idle at every
+/// return (fw: the display push and the debug reads find the DMA free; Dma::wait disables the
+/// channel on an error too). Ok = `clock` cycles spent waiting for the burst.
 // hot per-sample path, instantiated in fw (fw crate at "z")
 #[cfg_attr(target_os = "none", optimize(speed))]
 pub(crate) fn pop_burst<const N: usize, T: Burst>(
@@ -135,7 +136,8 @@ pub(crate) fn pop_burst<const N: usize, T: Burst>(
         let (x, y) = bufs.split_at_mut(1);
         let (now, next) = if cur == 0 { (&x[0], &mut y[0]) } else { (&y[0], &mut x[0]) };
         if at + n < count {
-            // the next piece is read while the current one is consumed; the wait is what is left after that
+            // the next piece is read while the current one is consumed; the wait is what is left
+            // after that
             let mut consumed = 0;
             io.read_while(fifo, &mut next[..(count - at - n).min(N)], || {
                 consume(at, &now[..n]);
@@ -178,8 +180,9 @@ enum Layout {
     Words(Lane),
 }
 
-/// The points of the FIFO words `words`: a word is one point of both channels (CH1 low byte, CH2 high byte), or in a
-/// SINGLE record (`single`) two points of the one channel, which both places get.
+/// The points of the FIFO words `words`: a word is one point of both channels (CH1 low byte, CH2
+/// high byte), or in a SINGLE record (`single`) two points of the one channel, which both places
+/// get.
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(speed))] // hot per-sample path
 #[expect(
@@ -201,8 +204,9 @@ fn split_words(single: bool, words: &[u16], [a, b]: &mut [[u16; STAGE]; 2]) {
             a.as_chunks_mut::<2>().0.iter_mut().zip(b.as_chunks_mut::<2>().0).zip(&mut pairs)
         {
             let w = u32::from(w[0]) | u32::from(w[1]) << 16;
-            // SAFETY: `a` and `b` are arrays of two u16 = 4 bytes each, the write needs no alignment; the low half of
-            // the value is the first element (little endian, host and M4). As two u16 stores the CH2 half stays split.
+            // SAFETY: `a` and `b` are arrays of two u16 = 4 bytes each, the write needs no
+            // alignment; the low half of the value is the first element (little endian, host and
+            // M4). As two u16 stores the CH2 half stays split.
             unsafe {
                 a.as_mut_ptr().cast::<u32>().write_unaligned(w & 0x00FF_00FF);
                 b.as_mut_ptr().cast::<u32>().write_unaligned(w >> 8 & 0x00FF_00FF);
@@ -302,8 +306,9 @@ pub(super) fn word_pairs(words: &[u16], sink: &mut impl DecodeSink) {
     }
 }
 
-/// Timing of a measure read (FIFO read 1 or the FFT-input-codes replay): `codes` as their low bytes `low(c)` (the u8
-/// code), staged STAGE at a time. Timing runs on u8 codes only in fw (one Timing::add instance; fast flash).
+/// Timing of a measure read (FIFO read 1 or the FFT-input-codes replay): `codes` as their low bytes
+/// `low(c)` (the u8 code), staged STAGE at a time. Timing runs on u8 codes only in fw (one
+/// Timing::add instance; fast flash).
 // hot per-sample path, instantiated in fw (fw crate at "z")
 #[cfg_attr(target_os = "none", optimize(speed))]
 pub(super) fn feed_timing<C: Copy>(t: &mut Timing, codes: &[C], low: impl Fn(C) -> u8) {
@@ -325,13 +330,14 @@ pub trait DecodeSink {
     /// = the pass's time, `skip` = as `end`'s (the decode job's held pre-roll drops the entries
     /// before the window).
     fn begin(&mut self, ms: u32, take: scope_core::take::DecodeTake, skip: u32);
-    /// One-lane samples, in order: the code is the low byte of each (meas_stream::code), the high byte is not zero for CH1 of
-    /// a DUAL record (`Layout::Words`).
+    /// One-lane samples, in order: the code is the low byte of each (meas_stream::code), the high
+    /// byte is not zero for CH1 of a DUAL record (`Layout::Words`).
     fn pops(&mut self, pops: &[u16]);
     /// Two-lane sample pairs (lane A, lane B), in order.
     fn pairs(&mut self, pairs: &[[u16; 2]]);
-    /// The decode read's last Pop step ended (all `len` samples fed); `skip` = window samples before the read's first
-    /// sample (scope_core::take::Plan::decode_skip, final since the display take's READY).
+    /// The decode read's last Pop step ended (all `len` samples fed); `skip` = window samples
+    /// before the read's first sample (scope_core::take::Plan::decode_skip, final since the display
+    /// take's READY).
     fn end(&mut self, ms: u32, skip: u32);
 }
 
@@ -359,11 +365,13 @@ impl DecodeSink for scope_core::decode::job::DecodeJob {
     }
 }
 
-/// The gain rows the ETS bins and placement use for the record (`EtsRun::gain`): the rows in force (`RecordView::gain`), except
-/// the identity 1024 where the stored codes are not of the form floor(n x gain / 1024 + 1/2): with the acquisition low-pass or
-/// high resolution (averaged codes), in a GND input (the position replaces the sample) and in the interleaved SINGLE read (its
-/// two points per word come from alternating ADC groups with gain and gain + skew). `trig_align::code64` of 1024 is the old
-/// `code << 6`, so those reads are byte-identical to before.
+/// The gain rows the ETS bins and placement use for the record (`EtsRun::gain`): the rows in force
+/// (`RecordView::gain`), except the identity 1024 where the stored codes are not of the form
+/// floor(n x gain / 1024 + 1/2): with the acquisition low-pass or high resolution (averaged codes),
+/// in a GND input (the position replaces the sample) and in the interleaved SINGLE read (its two
+/// points per word come from alternating ADC groups with gain and gain + skew).
+/// `trig_align::code64` of 1024 is the old `code << 6`, so those reads are byte-identical to
+/// before.
 pub(super) fn ets_gain_of(
     s: &Setup,
     acq: &scope_core::acq::Acq,
@@ -455,8 +463,9 @@ mod tests {
         })
     }
 
-    /// The gain rows reach the ETS read only where the codes are of the gain stage's form; the acquisition low-pass,
-    /// high resolution, a GND input and the interleaved SINGLE read give the identity 1024.
+    /// The gain rows reach the ETS read only where the codes are of the gain stage's form; the
+    /// acquisition low-pass, high resolution, a GND input and the interleaved SINGLE read give the
+    /// identity 1024.
     #[test]
     fn d3_ets_gain_is_the_identity_where_the_codes_are_not_of_the_gain_stage_form() {
         use scope_core::acq::{Acq, AcqMode};
@@ -478,9 +487,9 @@ mod tests {
         assert_eq!(ets_gain_of(&g, &acq, false, rows), [963, 1024], "GND on CH2 only");
     }
 
-    /// Every lane choice gets its codes in order, also an odd count, for one FIFO word per point. A read of CH1 only (the
-    /// FFT, 32768 points a run at 16K) hands on the DMA pieces themselves: split into STAGE points it made the 16K FFT
-    /// view 12 to 16 % slower.
+    /// Every lane choice gets its codes in order, also an odd count, for one FIFO word per point. A
+    /// read of CH1 only (the FFT, 32768 points a run at 16K) hands on the DMA pieces themselves:
+    /// split into STAGE points it made the 16K FFT view 12 to 16 % slower.
     #[test]
     fn pop_each_hands_on_each_lane_for_one_word_per_point() {
         for count in [1usize, 63, 64, 129, 1000, 1024] {
@@ -516,8 +525,8 @@ mod tests {
         }
     }
 
-    /// The decode read of both channels is a lane of its own: with a Math op on, neither its plan step nor `pop_each`
-    /// takes it for the Math stream.
+    /// The decode read of both channels is a lane of its own: with a Math op on, neither its plan
+    /// step nor `pop_each` takes it for the Math stream.
     #[test]
     fn a_pop_of_decode_pairs_is_not_read_as_math() {
         use scope_core::take::{Config, DecodeTake};

@@ -1,6 +1,8 @@
-// Derived from stm32-usbd 0.8.0 (src/registers.rs, src/pac/usb), MIT License, Copyright (c) 2018 Matti Virkkunen.
-//! GD32F303 USBD register map: the STM32F103 USBFS layout (GD32 names in brackets). Registers are 32 bits wide at a
-//! 4-byte step, only the low 16 bits are used. Byte offsets from the register block base.
+// Derived from stm32-usbd 0.8.0 (src/registers.rs, src/pac/usb), MIT License, Copyright (c) 2018
+// Matti Virkkunen.
+//! GD32F303 USBD register map: the STM32F103 USBFS layout (GD32 names in brackets). Registers are
+//! 32 bits wide at a 4-byte step, only the low 16 bits are used. Byte offsets from the register
+//! block base.
 
 /// USBD_EPxCS (EPxR), endpoint numbers 0..7: one register per endpoint at 4 * n.
 pub const ENDPOINT_COUNT: usize = 8;
@@ -26,8 +28,8 @@ pub const CONTROL_SUSPEND_ENABLE: u16 = 1 << 11;
 pub const CONTROL_WAKEUP_ENABLE: u16 = 1 << 12;
 pub const CONTROL_TRANSFER_ENABLE: u16 = 1 << 15;
 
-// INTERRUPT_FLAGS (ISTR) bits. RESET/SUSP/WKUP clear on a written 0 (a written 1 keeps them); CTR is read-only, set
-// while any endpoint has CTR_RX or CTR_TX.
+// INTERRUPT_FLAGS (ISTR) bits. RESET/SUSP/WKUP clear on a written 0 (a written 1 keeps them); CTR
+// is read-only, set while any endpoint has CTR_RX or CTR_TX.
 pub const FLAG_RESET: u16 = 1 << 10;
 pub const FLAG_SUSPEND: u16 = 1 << 11;
 pub const FLAG_WAKEUP: u16 = 1 << 12;
@@ -43,8 +45,9 @@ pub const fn clear_flag(flag: u16) -> u16 {
 pub const DEVICE_ENABLE: u16 = 1 << 7;
 pub const DEVICE_ADDRESS_MASK: u16 = 0x7F;
 
-// Endpoint register (EPxR) fields. CTR_RX/CTR_TX clear on a written 0 (written 1 = unchanged); DTOG_* and STAT_* flip
-// on a written 1 (written 0 = unchanged); SETUP is read-only; EP_TYPE, EP_KIND and EA are plain read/write.
+// Endpoint register (EPxR) fields. CTR_RX/CTR_TX clear on a written 0 (written 1 = unchanged);
+// DTOG_* and STAT_* flip on a written 1 (written 0 = unchanged); SETUP is read-only; EP_TYPE,
+// EP_KIND and EA are plain read/write.
 pub const EP_TRANSFER_RX: u16 = 1 << 15;
 pub const EP_TOGGLE_RX: u16 = 1 << 14;
 pub const EP_STATUS_RX_SHIFT: u32 = 12;
@@ -88,8 +91,8 @@ pub const fn status_tx(epr: u16) -> EndpointStatus {
     EndpointStatus::from_bits(epr >> EP_STATUS_TX_SHIFT)
 }
 
-/// The write value that changes nothing: hardware-set CTR bits written 1, toggle fields written 0, plain fields as read
-/// (stm32-usbd `set_invariant_values`).
+/// The write value that changes nothing: hardware-set CTR bits written 1, toggle fields written 0,
+/// plain fields as read (stm32-usbd `set_invariant_values`).
 pub const fn epr_unchanged(epr: u16) -> u16 {
     (epr & EP_TYPE_KIND_ADDRESS) | EP_TRANSFER_RX | EP_TRANSFER_TX
 }
@@ -110,7 +113,8 @@ pub const fn epr_set_status_tx(epr: u16, status: EndpointStatus) -> u16 {
     epr_unchanged(epr) | ((epr ^ ((status as u16) << EP_STATUS_TX_SHIFT)) & EP_STATUS_TX)
 }
 
-// Buffer descriptor table (packet RAM, BTABLE = 0): per endpoint 4 half-words at USB-local byte address 8 * n.
+// Buffer descriptor table (packet RAM, BTABLE = 0): per endpoint 4 half-words at USB-local byte
+// address 8 * n.
 pub const fn descriptor_address_tx(index: usize) -> usize {
     8 * index
 }

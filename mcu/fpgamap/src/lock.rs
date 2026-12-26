@@ -1,7 +1,8 @@
-//! What the app does when an FPGA PLL lost its lock (register 0x4A, sticky until the FPGA is loaded again): the state
-//! machines of the image may have taken a bad clock edge and no register shows it, so the image is loaded once more and
-//! every setting is written again. Once only: a lock that is lost again has a cause a reload does not remove, and a scope
-//! that reloads over and over cannot be used at all.
+//! What the app does when an FPGA PLL lost its lock (register 0x4A, sticky until the FPGA is loaded
+//! again): the state machines of the image may have taken a bad clock edge and no register shows
+//! it, so the image is loaded once more and every setting is written again. Once only: a lock that
+//! is lost again has a cause a reload does not remove, and a scope that reloads over and over
+//! cannot be used at all.
 
 use crate::Bus;
 
@@ -14,7 +15,8 @@ pub enum LockAction {
     Nothing,
     /// Load the image again (`image::reload`), write every setting, tell the user.
     Reload,
-    /// The lock was lost again after the reload, or the reload did not happen: tell the user, change nothing.
+    /// The lock was lost again after the reload, or the reload did not happen: tell the user,
+    /// change nothing.
     Report,
 }
 
@@ -32,8 +34,8 @@ impl LockWatch {
         LockWatch { reloaded: false, reported: false }
     }
 
-    /// `lost` = `read_lock_lost`. `may_reload` = false puts the reload off to a later poll: a file save reads the record
-    /// out, or the image in the flash is only half written.
+    /// `lost` = `read_lock_lost`. `may_reload` = false puts the reload off to a later poll: a file
+    /// save reads the record out, or the image in the flash is only half written.
     pub fn step(&mut self, lost: bool, may_reload: bool) -> LockAction {
         if !lost {
             self.reported = false;
@@ -49,8 +51,8 @@ impl LockWatch {
     }
 }
 
-/// 0x4A bit 0: a PLL lost its lock since the image started. Only on an image of this register map: 0x4A means something
-/// else on others. An image of this map without the row reads 0.
+/// 0x4A bit 0: a PLL lost its lock since the image started. Only on an image of this register map:
+/// 0x4A means something else on others. An image of this map without the row reads 0.
 pub fn read_lock_lost<B: Bus>(bus: &mut B) -> bool {
     bus.read_row(crate::regs::PLL_LOCK_LOST) & 1 != 0
 }
@@ -75,7 +77,8 @@ mod tests {
         assert_eq!([0, 1, 0, 0].map(|v| poll(&mut w, v)), [Nothing, Reload, Nothing, Nothing]);
     }
 
-    /// Also the reload that did not clear the bit (the image ignored the key): a report, no second try.
+    /// Also the reload that did not clear the bit (the image ignored the key): a report, no second
+    /// try.
     #[test]
     fn lost_again_is_reported_once_per_loss() {
         let mut w = LockWatch::new();

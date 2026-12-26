@@ -1,5 +1,5 @@
-//! The argument type of the console `SHADOW LOOP`: the console parses it (`console::args`), the app layer's
-//! `take_loop::LoopRunner` and the fw act on it. No behaviour, only the values.
+//! The argument type of the console `SHADOW LOOP`: the console parses it (`console::args`), the app
+//! layer's `take_loop::LoopRunner` and the fw act on it. No behaviour, only the values.
 
 use crate::fft::FftRequest;
 

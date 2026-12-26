@@ -107,9 +107,9 @@ pub(crate) fn band_gain(b: &Band, flat_mode: u16, corr: i32, a_mv: u32) -> i64 {
     g
 }
 
-/// What of the record limits the amplitude by frequency: the top band line and the flatness (the gain word clamps
-/// there first), with the band scales of the noise label. Small, so the generator settings can
-/// carry it (`GenCal::flat_limit`).
+/// What of the record limits the amplitude by frequency: the top band line and the flatness (the
+/// gain word clamps there first), with the band scales of the noise label. Small, so the generator
+/// settings can carry it (`GenCal::flat_limit`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FlatLimit {
     top: Band,
@@ -127,8 +127,9 @@ pub(crate) const UV_CODE_DEFAULT: [u16; 2] = [60, 369];
 pub(crate) const TOP_LO_MV_DEFAULT: u16 = 501;
 
 impl Band {
-    /// Open-circuit uV per DAC code on this band: the table full scale (16384 codes) x gain / 65536 spans the band's
-    /// amplitude, so one code = 4 x hi_mv / hi_gain mV (4000 x hi_mv / hi_gain uV).
+    /// Open-circuit uV per DAC code on this band: the table full scale (16384 codes) x gain / 65536
+    /// spans the band's amplitude, so one code = 4 x hi_mv / hi_gain mV (4000 x hi_mv / hi_gain
+    /// uV).
     #[inline(never)]
     pub fn uv_per_code(&self) -> u16 {
         (4000 * u32::from(self.hi_mv) + u32::from(self.hi_gain) / 2)
@@ -138,15 +139,17 @@ impl Band {
     }
 }
 
-/// The generator noise (gen_mode noise_lvl `k` 1..=7) peak-to-peak in DAC codes x 128: +-510 x 2^(k-7) codes
-/// = 1020 x 2^k / 128 (four summed LFSR slices, saturating: the bound the sum can reach).
+/// The generator noise (gen_mode noise_lvl `k` 1..=7) peak-to-peak in DAC codes x 128: +-510 x
+/// 2^(k-7) codes = 1020 x 2^k / 128 (four summed LFSR slices, saturating: the bound the sum can
+/// reach).
 pub const fn noise_codes_x128(k: u8) -> u32 {
     if k == 0 || k > 7 { 0 } else { 1020 << k }
 }
 
-/// The noise of level `k` in uV peak-to-peak at the load `load`: `noise_codes_x128` x the open-circuit uV per code
-/// (`uv_code`), then the load divider R / (R + 50) (High Z: open circuit). The open-circuit product stays in u32
-/// (255 << 7 x 65535 < 2^32: the codes are a multiple of 4, so the x4 / 128 cancels to x1 / 32 exactly).
+/// The noise of level `k` in uV peak-to-peak at the load `load`: `noise_codes_x128` x the
+/// open-circuit uV per code (`uv_code`), then the load divider R / (R + 50) (High Z: open circuit).
+/// The open-circuit product stays in u32 (255 << 7 x 65535 < 2^32: the codes are a multiple of 4,
+/// so the x4 / 128 cancels to x1 / 32 exactly).
 pub fn noise_uv_at_load(k: u8, uv_code: u16, load: Load) -> u32 {
     let oc = (noise_codes_x128(k) >> 2) * u32::from(uv_code) / 32;
     match load {
@@ -159,8 +162,9 @@ pub fn noise_uv_at_load(k: u8, uv_code: u16, load: Load) -> u32 {
     }
 }
 
-/// The noise label of level `k` for a setup (`GenSettings::noise_uvpp`): the uV per code of the band the amplitude
-/// `at_load_mv` (mVpp at the load) uses (the record's, else the sample record's), at `load`.
+/// The noise label of level `k` for a setup (`GenSettings::noise_uvpp`): the uV per code of the
+/// band the amplitude `at_load_mv` (mVpp at the load) uses (the record's, else the sample
+/// record's), at `load`.
 pub(crate) fn noise_uvpp(cal: Option<&FlatLimit>, load: Load, at_load_mv: i64, k: u8) -> u32 {
     let oc = load.open_circuit(at_load_mv).max(0) as u32;
     let uv = match cal {
@@ -183,17 +187,19 @@ impl FlatLimit {
         u32::from(self.top.hi_mv)
     }
 
-    /// Largest open-circuit amplitude (mVpp) at f whose gain still fits the 16-bit word without the clamp, at most
-    /// `max_mv`: = `max_mv` where the flatness never overflows. The gain grows with the amplitude, so a bisection
-    /// within the top band finds the edge (a record whose top band already overflows at its lower end gives that end).
+    /// Largest open-circuit amplitude (mVpp) at f whose gain still fits the 16-bit word without the
+    /// clamp, at most `max_mv`: = `max_mv` where the flatness never overflows. The gain grows with
+    /// the amplitude, so a bisection within the top band finds the edge (a record whose top band
+    /// already overflows at its lower end gives that end).
     pub fn max_mv_at(&self, f_uhz: u64) -> u32 {
         self.max_mv_for_corr(flat_corr_of(&self.flat, f_uhz))
     }
 
-    /// Largest amplitude whose gain fits at every frequency of lo..=hi (uHz), so one constant amplitude serves a sweep or
-    /// an FM range: the minimum of `max_mv_at` over the range. The correction is piecewise linear between the FLAT_HZ
-    /// knots and the gain grows with it, so the minimum limit lies at the largest correction, which is at an end of
-    /// the range or at a knot inside it: the ends plus the knots between are enough.
+    /// Largest amplitude whose gain fits at every frequency of lo..=hi (uHz), so one constant
+    /// amplitude serves a sweep or an FM range: the minimum of `max_mv_at` over the range. The
+    /// correction is piecewise linear between the FLAT_HZ knots and the gain grows with it, so the
+    /// minimum limit lies at the largest correction, which is at an end of the range or at a knot
+    /// inside it: the ends plus the knots between are enough.
     pub fn max_mv_in(&self, lo_uhz: u64, hi_uhz: u64) -> u32 {
         let (lo, hi) = (lo_uhz.min(hi_uhz), lo_uhz.max(hi_uhz));
         let mut corr = flat_corr_of(&self.flat, lo).max(flat_corr_of(&self.flat, hi));
@@ -227,7 +233,8 @@ impl FlatLimit {
 }
 
 impl GenCal {
-    /// Parse a TABLE.BIN-layout record; None if too short or the band table, its gain words or the offset line are unusable (erased or damaged record).
+    /// Parse a TABLE.BIN-layout record; None if too short or the band table, its gain words or the
+    /// offset line are unusable (erased or damaged record).
     pub fn parse(rec: &[u8]) -> Option<GenCal> {
         GenCal::parse_shifted(rec, 0)
     }
@@ -265,9 +272,10 @@ impl GenCal {
                 hi_mv: u(p + 4),
                 hi_gain: u(p + 6),
             };
-            // A gain word of 0 gives no output and 0xFFFF is the erased value (and the clamp of `gain`): neither is a
-            // calibration point of a band line. The gain rises with the amplitude, and both ends of
-            // the bands rise from band to band (`band` takes the first one that reaches).
+            // A gain word of 0 gives no output and 0xFFFF is the erased value (and the clamp of
+            // `gain`): neither is a calibration point of a band line. The gain rises with the
+            // amplitude, and both ends of the bands rise from band to band (`band` takes the first
+            // one that reaches).
             if b.hi_mv <= b.lo_mv
                 || b.hi_gain <= b.lo_gain
                 || (b.lo_mv <= below.lo_mv || b.hi_mv <= below.hi_mv) && k > 0
@@ -333,14 +341,14 @@ impl GenCal {
         }
     }
 
-    /// Largest open-circuit amplitude (mVpp) at f whose gain fits the 16-bit word without the clamp (the output then
-    /// is the set amplitude), at most `max_mv`; see `FlatLimit::max_mv_at`.
+    /// Largest open-circuit amplitude (mVpp) at f whose gain fits the 16-bit word without the clamp
+    /// (the output then is the set amplitude), at most `max_mv`; see `FlatLimit::max_mv_at`.
     pub fn max_mv_at(&self, f_uhz: u64) -> u32 {
         self.flat_limit().max_mv_at(f_uhz)
     }
 
-    /// The offset line moved by `counts` band-ref codes at every offset (zero trim, the same counts as
-    /// fe::GenOff::trimmed so gen on at 0 mV = gen off).
+    /// The offset line moved by `counts` band-ref codes at every offset (zero trim, the same counts
+    /// as fe::GenOff::trimmed so gen on at 0 mV = gen off).
     pub fn trimmed(mut self, counts: i32) -> GenCal {
         self.line[1] += counts;
         self.line[3] += counts;
@@ -424,8 +432,9 @@ pub enum Shape {
     /// good, CAN good) are the GEN Types UART / LIN / CAN (and `:FUNCtion` UART / LIN / CAN); all
     /// five play through the console `GEN BITS<p>`. Not in the saved setup.
     Bits(u8),
-    /// The arbitrary-wave file slot n (1..=8, ARB<n>.CSV): the table comes from the file (files::arb), never from
-    /// `sample` / `apply` (`sample` gives 0, `apply` is never called with it).
+    /// The arbitrary-wave file slot n (1..=8, ARB<n>.CSV): the table comes from the file
+    /// (files::arb), never from `sample` / `apply` (`sample` gives 0, `apply` is never called with
+    /// it).
     File(u8),
     /// DC: constant table at mid-scale: the output is the offset alone, no amplitude or frequency.
     Dc,
@@ -532,8 +541,8 @@ pub fn regs(cal: &GenCal, g: &Gen) -> GenRegs {
     }
 }
 
-/// Table sample i (0..TABLE_LEN) of a shape at f (f only for pulse edge times); phase 0 = start of the period.
-/// One sample; a caller taking many of one (shape, f) builds a `Sampler` once instead.
+/// Table sample i (0..TABLE_LEN) of a shape at f (f only for pulse edge times); phase 0 = start of
+/// the period. One sample; a caller taking many of one (shape, f) builds a `Sampler` once instead.
 pub fn sample(shape: Shape, f_uhz: u64, i: usize) -> u16 {
     Sampler::new(shape, f_uhz).at(i)
 }
@@ -582,7 +591,8 @@ impl Sampler {
         let i = (i % TABLE_LEN) as u32;
         match self.shape {
             Shape::Sine => {
-                // Quarter wave in f32 (the M4F FPU is single precision; f64 would be soft float), mirrored: exact symmetry.
+                // Quarter wave in f32 (the M4F FPU is single precision; f64 would be soft float),
+                // mirrored: exact symmetry.
                 let q = n / 4;
                 let (k, j) = (i / q, i % q);
                 let j = if k % 2 == 1 { q - j } else { j };
@@ -819,9 +829,9 @@ pub(crate) mod tests {
         assert_eq!(Load::HighZ.at_load_max(4999), 4999);
     }
 
-    /// An erased or damaged record is refused, by `parse` and by `parse_master`: all 0xFF, all 0x00,
-    /// a band gain word of 0 or 0xFFFF, the offset line outside the PWM period; the made-up record
-    /// parses.
+    /// An erased or damaged record is refused, by `parse` and by `parse_master`: all 0xFF, all
+    /// 0x00, a band gain word of 0 or 0xFFFF, the offset line outside the PWM period; the made-up
+    /// record parses.
     #[test]
     fn damaged_record_is_refused() {
         let set = |t: &mut [u8], at: usize, v: u16| t[at..at + 2].copy_from_slice(&v.to_le_bytes());
@@ -911,9 +921,10 @@ pub(crate) mod tests {
         assert!(GenCal::parse(&device_table()).is_some());
     }
 
-    /// The made-up record (testdata/record.rs) through every step from the bytes to the registers. The expected values are
-    /// worked out from the numbers of that file: two bands 20 mV..500 mV = 1340..33300 and 501 mV..5 V = 5440..54200,
-    /// flatness 0, 80, 300, 600, 1000, 1500, 2200 (1 / 10000) at 1, 5, 10 .. 30 MHz, offset line -1 V = 8500, 1 V = 5100.
+    /// The made-up record (testdata/record.rs) through every step from the bytes to the registers.
+    /// The expected values are worked out from the numbers of that file: two bands 20 mV..500 mV =
+    /// 1340..33300 and 501 mV..5 V = 5440..54200, flatness 0, 80, 300, 600, 1000, 1500, 2200 (1
+    /// / 10000) at 1, 5, 10 .. 30 MHz, offset line -1 V = 8500, 1 V = 5100.
     #[test]
     fn made_up_record() {
         let c = cal();
@@ -932,7 +943,8 @@ pub(crate) mod tests {
         assert_eq!(GenCal::parse(&TABLE[..OFS_LINE]), None);
 
         let mhz = |f: u64| f * 1_000_000_000_000;
-        // band line at 1 Hz (flatness 0): 5440 + 499 x 48760 / 4499 = 10848.1; 1340 - 10 x 31960 / 480 = 674.2
+        // band line at 1 Hz (flatness 0): 5440 + 499 x 48760 / 4499 = 10848.1; 1340 - 10 x 31960 /
+        // 480 = 674.2
         assert_eq!(
             [20, 500, 501, 5000, 1000, 10].map(|a| c.gain(a, 1_000_000)),
             [1340, 33_300, 5440, 54_200, 10_848, 674]
@@ -946,7 +958,8 @@ pub(crate) mod tests {
         assert_eq!((c.gain(5000, mhz(30)), c.gain(1000, mhz(30))), (0xFFFF, 13_235));
         // 4955 mV: 53712 x 1.22 = 65528.6 fits, 4956 mV: 53723 x 1.22 = 65542.1 does not
         assert_eq!(c.max_mv_at(mhz(30)), 4955);
-        // mode 0: + 2200 x 500 / 1500 = 733.3 at 1000 mV, no correction up to 500 mV (1340 + 380 x 31960 / 480 = 26641.7)
+        // mode 0: + 2200 x 500 / 1500 = 733.3 at 1000 mV, no correction up to 500 mV (1340 + 380 x
+        // 31960 / 480 = 26641.7)
         let c0 = GenCal { flat_mode: 0, ..c };
         assert_eq!((c0.gain(1000, mhz(30)), c0.gain(400, mhz(30))), (10_848 + 733, 26_642));
 
@@ -955,7 +968,8 @@ pub(crate) mod tests {
         assert_eq!([-1000, 0, 1000].map(|o| c.trimmed(-15).offset_code(o)), [8485, 6785, 5085]);
         assert_eq!((c.offset_code(-100_000), c.offset_code(100_000)), (BAND_PWM_PERIOD - 1, 0));
 
-        // sine 1 kHz (2^40 / 125000 = 8796093.02), 1 Vpp High Z; 3 Vpp at 50 ohm = the 5 V end; 0 = the low band
+        // sine 1 kHz (2^40 / 125000 = 8796093.02), 1 Vpp High Z; 3 Vpp at 50 ohm = the 5 V end; 0 =
+        // the low band
         let g = Gen { load: Load::HighZ, ..Gen::default() };
         assert_eq!(
             regs(&c, &g),
@@ -987,8 +1001,8 @@ pub(crate) mod tests {
         assert_eq!(GenCal::parse(&table[..OFS_LINE]), None);
     }
 
-    /// The noise label scale: uV per code of the sample record's bands (4000 x hi_mv / hi_gain), the codes of each level
-    /// (+-510 x 2^(k-7)), the load divider.
+    /// The noise label scale: uV per code of the sample record's bands (4000 x hi_mv / hi_gain),
+    /// the codes of each level (+-510 x 2^(k-7)), the load divider.
     #[test]
     fn noise_scale_codes_and_load() {
         let c = cal();
@@ -1002,7 +1016,8 @@ pub(crate) mod tests {
             (0..=8).map(noise_codes_x128).collect::<std::vec::Vec<_>>(),
             [0, 2040, 4080, 8160, 16320, 32640, 65280, 130560, 0]
         );
-        // level 7 at 369 uV / code: 1020 codes = 376 mV open circuit; High Z the same, 50 ohm half, 150 ohm 3/4
+        // level 7 at 369 uV / code: 1020 codes = 376 mV open circuit; High Z the same, 50 ohm half,
+        // 150 ohm 3/4
         assert_eq!(noise_uv_at_load(7, 369, Load::HighZ), 376_380);
         assert_eq!(noise_uv_at_load(7, 369, Load::Ohm(50)), 188_190);
         assert_eq!(noise_uv_at_load(7, 369, Load::Ohm(150)), 282_285);
@@ -1066,7 +1081,9 @@ pub(crate) mod tests {
         assert_eq!(c.max_mv_at(1_000_000_000), c.max_mv());
         for mhz in [25, 30, 40, 50] {
             let m = c.max_mv_at(f(mhz));
-            // 25 MHz: the top gain x the flatness factor still fits (made-up record: 54200 x 1.15 = 62330; the instrument's: 54227 x 1.1531 = 62530; the limit stays the record's); from 30 MHz on it overflows.
+            // 25 MHz: the top gain x the flatness factor still fits (made-up record: 54200 x 1.15 =
+            // 62330; the instrument's: 54227 x 1.1531 = 62530; the limit stays the record's); from
+            // 30 MHz on it overflows.
             assert_eq!(m < c.max_mv(), mhz >= 30, "{mhz} MHz");
             let raw = |a| band_gain(&c.bands[1], c.flat_mode, c.flat_corr(f(mhz)), a);
             assert!(raw(m) <= 0xFFFF && c.gain(m, f(mhz)) <= 0xFFFF, "{mhz} MHz fits");
@@ -1099,7 +1116,8 @@ pub(crate) mod tests {
         let gen_off = crate::fe::Cal::parse(&device_table()).unwrap().gen_off;
         assert_eq!(c.offset_code(0), gen_off.band_ref); // = gen-off value 0x1A7E
         assert_eq!((c.offset_code(-100_000), c.offset_code(100_000)), (BAND_PWM_PERIOD - 1, 0));
-        // the zero trim moves every offset by the same codes, gen on at 0 mV = the trimmed gen-off value.
+        // the zero trim moves every offset by the same codes, gen on at 0 mV = the trimmed gen-off
+        // value.
         let t = c.trimmed(-15);
         assert_eq!(
             (t.offset_code(-1000), t.offset_code(0), t.offset_code(1000)),
@@ -1125,7 +1143,8 @@ pub(crate) mod tests {
         let g = Gen { load: Load::HighZ, ..Gen::default() };
         let r = regs(&c, &g);
         assert_eq!(r, GenRegs { band_word: 0x0A8C, band_ref: 6782, gain: 10848, phase: 8_796_093 });
-        // Default 50 ohm: 1 Vpp at the load = 2 Vpp open circuit; 3 Vpp at 50 ohm clamps to 5000 mV.
+        // Default 50 ohm: 1 Vpp at the load = 2 Vpp open circuit; 3 Vpp at 50 ohm clamps to 5000
+        // mV.
         assert_eq!(regs(&c, &Gen::default()).gain, c.gain(2000, 1_000_000_000));
         assert_eq!(regs(&c, &Gen { ampl_mv: 3000, ..Gen::default() }).gain, 54227);
         assert_eq!(regs(&c, &Gen { ampl_mv: 0, ..Gen::default() }).band_word, 0x2134);
@@ -1197,7 +1216,8 @@ pub(crate) mod tests {
         }
     }
 
-    /// The bit pattern shape: table word i = level of bit floor(i x nbits / 8192), FULL high / 0 low, every pattern.
+    /// The bit pattern shape: table word i = level of bit floor(i x nbits / 8192), FULL high / 0
+    /// low, every pattern.
     #[test]
     fn bits_tables() {
         for (p, (pat, pm)) in
@@ -1239,13 +1259,13 @@ pub(crate) mod tests {
         }
     }
 
-    /// The 16 arbitrary shapes at 9 to 17 table samples each, against values worked out apart from the code under test:
-    /// the closed formulas of the `Arb` doc comments evaluated in double precision by a separate script (Bessel J1 / Y1 by
-    /// their power series, the normalizing extrema searched numerically), never the output of
-    /// `sample`, never a recorded table. A pair is (table sample i of 8192, DAC code 0..=16383 =
-    /// floor(level x 16383 + 1/2)). The code runs the
-    /// level in f32, so the pairs agree within 1 code (about 0.006 % of full scale). The staircases are tested on both
-    /// sides of each step (i = 1023 / 1024 ...).
+    /// The 16 arbitrary shapes at 9 to 17 table samples each, against values worked out apart from
+    /// the code under test: the closed formulas of the `Arb` doc comments evaluated in double
+    /// precision by a separate script (Bessel J1 / Y1 by their power series, the normalizing
+    /// extrema searched numerically), never the output of `sample`, never a recorded table. A pair
+    /// is (table sample i of 8192, DAC code 0..=16383 = floor(level x 16383 + 1/2)). The code runs
+    /// the level in f32, so the pairs agree within 1 code (about 0.006 % of full scale). The
+    /// staircases are tested on both sides of each step (i = 1023 / 1024 ...).
     #[test]
     fn arb_shapes_at_known_points() {
         #[rustfmt::skip]
@@ -1354,7 +1374,8 @@ pub(crate) mod tests {
         }
     }
 
-    /// The u64 phase step equals the u128 round(f x 2^40 / 125e12) over the generator range and beyond.
+    /// The u64 phase step equals the u128 round(f x 2^40 / 125e12) over the generator range and
+    /// beyond.
     #[test]
     fn phase_step_matches_u128() {
         let wide = |f: u64| {
@@ -1408,9 +1429,10 @@ pub(crate) mod tests {
         (out, last)
     }
 
-    /// gen_core Source playback at table address a = 8 i + f: lower point i, upper = i + 1 (earlier capture point 1023: the address-8191
-    /// word, weight f / 6 up to f = 6; interface v3: point 0, f / 8); clean jump: lower while f <= pos, then upper;
-    /// lower +- round_half_up(|diff| x weight / 2^16) (falling: (Q + 2^15 - 1) >> 16).
+    /// gen_core Source playback at table address a = 8 i + f: lower point i, upper = i + 1 (earlier
+    /// capture point 1023: the address-8191 word, weight f / 6 up to f = 6; interface v3: point 0,
+    /// f / 8); clean jump: lower while f <= pos, then upper; lower +- round_half_up(|diff| x weight
+    /// / 2^16) (falling: (Q + 2^15 - 1) >> 16).
     fn play(lower: (u16, u8), upper: (u16, u8), f: u32, earlier_last: bool) -> u16 {
         let weight: u64 = if upper.1 & 8 != 0 {
             if f <= u32::from(upper.1 & 7) { 0 } else { 1 << 16 }
@@ -1468,7 +1490,8 @@ pub(crate) mod tests {
                     let p = point(s, k);
                     assert_eq!(p.0, sample(shape, f_uhz, 8 * k), "{shape:?} k={k}");
                     if k > 0 {
-                        // earlier capture point 0 = the stale segment before the upload; its last segment = the CHANGE
+                        // earlier capture point 0 = the stale segment before the upload; its last
+                        // segment = the CHANGE
                         assert_eq!(p, v2[k], "{shape:?} f={f_uhz} k={k}");
                     }
                     jumps += usize::from(p.1 != 0);

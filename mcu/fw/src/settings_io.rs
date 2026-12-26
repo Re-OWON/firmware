@@ -1,9 +1,9 @@
-//! Saved settings on the SPI0 drive (record + A/B logic in crate settings; the drive = drive::Drive): the
-//! debounced saver of the main loop.
-//! Order (settings crate doc): open/create only at boot before the USB pull-up connects; later only in-place rewrites,
-//! with the MSC block buffer lent while no READ/WRITE runs. Save = DEBOUNCE_MS after the last change (and no host
-//! block write meanwhile), at most one debounced write per MIN_INTERVAL_MS, and at once on power-off (the key path,
-//! before PA1 drops) and before a reboot. Every sector write is read back.
+//! Saved settings on the SPI0 drive (record + A/B logic in crate settings; the drive =
+//! drive::Drive): the debounced saver of the main loop. Order (settings crate doc): open/create
+//! only at boot before the USB pull-up connects; later only in-place rewrites, with the MSC block
+//! buffer lent while no READ/WRITE runs. Save = DEBOUNCE_MS after the last change (and no host
+//! block write meanwhile), at most one debounced write per MIN_INTERVAL_MS, and at once on
+//! power-off (the key path, before PA1 drops) and before a reboot. Every sector write is read back.
 use crate::drive::Drive;
 use app::command::App;
 use fat::Sector;
@@ -21,10 +21,11 @@ pub type State = settings::State<SETTINGS>;
 pub type Saved = settings::Saved<SETTINGS>;
 pub type SlotOp = settings::SlotOp<SETTINGS>;
 
-/// Quiet time after the last change before the record is written (several key presses = one flash write).
+/// Quiet time after the last change before the record is written (several key presses = one flash
+/// write).
 pub const DEBOUNCE_MS: u32 = 3000;
-/// Minimum time between two debounced writes (a PC script changing a setting every few seconds must not
-/// wear the 2 sectors out in weeks); power-off and reboot write at once.
+/// Minimum time between two debounced writes (a PC script changing a setting every few seconds must
+/// not wear the 2 sectors out in weeks); power-off and reboot write at once.
 pub const MIN_INTERVAL_MS: u32 = 60_000;
 
 /// Defaults = Default Setting (the power-on state): Setup::default() + the menu's power-on values.
@@ -33,15 +34,16 @@ pub fn defaults() -> State {
     State { setup: Setup::default(), menu: u.values(), measures: u.measures() }
 }
 
-/// `ui::menu::appended_values`: what a record stored with fewer menu values gets for the rest. One shared copy
-/// (not inlined into its two callers).
+/// `ui::menu::appended_values`: what a record stored with fewer menu values gets for the rest. One
+/// shared copy (not inlined into its two callers).
 #[inline(never)]
 fn default_menu() -> [u8; SETTINGS] {
     ui::menu::appended_values()
 }
 
-/// `st` as the record holds it (ui::menu::saved_form: Reference > Display at 0). Every state entering the Saver goes
-/// through it (note, open, Save Setting), so a REF display change never differs from the stored state.
+/// `st` as the record holds it (ui::menu::saved_form: Reference > Display at 0). Every state
+/// entering the Saver goes through it (note, open, Save Setting), so a REF display change never
+/// differs from the stored state.
 fn saved_form(st: State) -> State {
     State { menu: ui::menu::saved_form(st.menu), ..st }
 }
@@ -53,13 +55,16 @@ pub enum Opened {
     Loaded,
     /// The file was made at this start (all copies zero): defaults, nothing lost.
     Fresh,
-    /// No valid record; every copy with the magic is of another format (an update): defaults, one write is armed.
+    /// No valid record; every copy with the magic is of another format (an update): defaults, one
+    /// write is armed.
     OtherVersion,
-    /// No valid record for another reason (torn, bad CRC, stray bytes): defaults, one write is armed.
+    /// No valid record for another reason (torn, bad CRC, stray bytes): defaults, one write is
+    /// armed.
     Damaged,
     /// No flash on the board: defaults, never written.
     NoDrive,
-    /// No usable file (unsupported volume, a foreign NSETUP.BIN, drive full, read error): defaults, never written.
+    /// No usable file (unsupported volume, a foreign NSETUP.BIN, drive full, read error): defaults,
+    /// never written.
     NoStore,
 }
 
@@ -76,7 +81,8 @@ impl Opened {
         }
     }
 
-    /// The boot note of this start (None: the saved settings were used, or the file is new and nothing was lost).
+    /// The boot note of this start (None: the saved settings were used, or the file is new and
+    /// nothing was lost).
     pub const fn fallback(self) -> Option<ui::note::SettingsFallback> {
         use ui::note::SettingsFallback as F;
         // indexed by the variant
@@ -128,7 +134,8 @@ pub enum SlotEnd {
 
 pub struct Saver {
     store: Option<settings::Store>,
-    /// The content as it should be on the drive (current state, self-cal, gen zero, generator state; S1..S8 live on the drive only).
+    /// The content as it should be on the drive (current state, self-cal, gen zero, generator
+    /// state; S1..S8 live on the drive only).
     pub saved: Saved,
     /// A Save Setting / Factory slot change not written yet (rides the next save, no debounce).
     pending: SlotOp,
@@ -151,7 +158,8 @@ pub struct Saver {
 }
 
 impl Saver {
-    /// Defaults, no store yet; open() fills it. #[inline(always)]: built in the caller's (main's, bottom) frame.
+    /// Defaults, no store yet; open() fills it. #[inline(always)]: built in the caller's (main's,
+    /// bottom) frame.
     #[inline(always)]
     pub fn new() -> Saver {
         Saver {
@@ -170,9 +178,11 @@ impl Saver {
         }
     }
 
-    /// Boot only, before USB connects (may create SYSTEM/NSETUP.BIN). `buf` = the MSC block buffer, not yet lent.
-    /// The record is decoded in place into self.saved (stack guard: no stack frame above 1 KB, see stack_guard.rs; S1..S8 stay on the drive).
-    /// `master` = `acquire::generator::master_settings_crc()`: the stored self-cal loads only against the master it was measured on.
+    /// Boot only, before USB connects (may create SYSTEM/NSETUP.BIN). `buf` = the MSC block buffer,
+    /// not yet lent. The record is decoded in place into self.saved (stack guard: no stack frame
+    /// above 1 KB, see stack_guard.rs; S1..S8 stay on the drive). `master` =
+    /// `acquire::generator::master_settings_crc()`: the stored self-cal loads only against the
+    /// master it was measured on.
     pub fn open(&mut self, drive: &mut Drive, buf: &mut Sector, master: u32) {
         if !drive.present() {
             self.opened = Opened::NoDrive;
@@ -187,18 +197,21 @@ impl Saver {
                 settings::Found::OtherVersion => Opened::OtherVersion,
                 settings::Found::Damaged => Opened::Damaged,
             };
-            // The file keeps no valid record until a setting changes; one write now makes the next start load. What the
-            // open took from the file (self-cal, gen zero, half gain, phase) is in `saved` and rides it.
+            // The file keeps no valid record until a setting changes; one write now makes the next
+            // start load. What the open took from the file (self-cal, gen zero, half gain, phase)
+            // is in `saved` and rides it.
             if matches!(self.opened, Opened::OtherVersion | Opened::Damaged) {
                 self.touch(0);
             }
         }
-        // a record saved with Display On (an older record stored it as a plain menu value): kept in saved form, so
-        // the boot's Display Off (ref_io::sync_menu) is no change and writes nothing.
+        // a record saved with Display On (an older record stored it as a plain menu value): kept in
+        // saved form, so the boot's Display Off (ref_io::sync_menu) is no change and writes
+        // nothing.
         self.saved.current = saved_form(self.saved.current);
     }
 
-    /// A store opened at boot: touch() / note() changes reach NSETUP.BIN (false = RAM only until reboot).
+    /// A store opened at boot: touch() / note() changes reach NSETUP.BIN (false = RAM only until
+    /// reboot).
     pub fn has_store(&self) -> bool {
         self.store.is_some()
     }
@@ -231,15 +244,16 @@ impl Saver {
         self.hold = false;
     }
 
-    /// Change the stored content (current state, self-cal, gen zero) and mark it for the next write.
+    /// Change the stored content (current state, self-cal, gen zero) and mark it for the next
+    /// write.
     pub fn update(&mut self, ms: u32, change: impl FnOnce(&mut Saved)) {
         change(&mut self.saved);
         self.touch(ms);
     }
 
-    /// Save Setting (Put) / console SLOT CLR (Clear) / Factory Setting (ClearAll): the slot change rides the next save, written without the
-    /// debounce. false = refused: no drive, or an earlier slot change it would lose is not written yet (USB
-    /// busy); the user retries.
+    /// Save Setting (Put) / console SLOT CLR (Clear) / Factory Setting (ClearAll): the slot change
+    /// rides the next save, written without the debounce. false = refused: no drive, or an earlier
+    /// slot change it would lose is not written yet (USB busy); the user retries.
     pub fn slot_op(&mut self, op: SlotOp, ms: u32) -> bool {
         let replaces = match (self.pending, op) {
             (SlotOp::Keep, _) | (_, SlotOp::ClearAll) => true,
@@ -262,7 +276,8 @@ impl Saver {
         self.slot_end.take()
     }
 
-    /// Recall Setting: slot i from the drive (a slot change not written yet wins). Err = why not (`LoadError::note`).
+    /// Recall Setting: slot i from the drive (a slot change not written yet wins). Err = why not
+    /// (`LoadError::note`).
     pub fn load_slot(&mut self, i: usize, drive: &mut Drive) -> Result<Option<State>, LoadError> {
         match self.pending {
             SlotOp::Put(p, st) if p == i => return Ok(Some(st)),
@@ -280,8 +295,9 @@ impl Saver {
         }
     }
 
-    /// Nothing to write (no change since the last write): takes `host_blocks` (the drive's host block write count) as
-    /// `poll` would, so the pass may skip `poll`. With a change waiting the count is left to `poll`, which compares it.
+    /// Nothing to write (no change since the last write): takes `host_blocks` (the drive's host
+    /// block write count) as `poll` would, so the pass may skip `poll`. With a change waiting the
+    /// count is left to `poll`, which compares it.
     pub fn quiet(&mut self, host_blocks: u32) -> bool {
         let quiet = self.dirty_at.is_none();
         if quiet {
@@ -311,7 +327,8 @@ mod tests {
         saver.follow(&mut app, 20);
         assert_eq!(saver.dirty_at, Some(10), "the debounce runs from the change");
 
-        // the stored content replaced behind the App (Factory Setting): the running state comes back
+        // the stored content replaced behind the App (Factory Setting): the running state comes
+        // back
         let running = saver.saved.current;
         saver.saved.current = defaults();
         saver.touch(30);

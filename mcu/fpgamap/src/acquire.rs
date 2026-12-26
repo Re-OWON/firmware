@@ -1,8 +1,11 @@
-//! Acquisition owner on the interface v3 FPGA image (moved from the fw's acquire.rs): the image gate
-//! of a start, the start sequence with the capture phase of the loaded configuration (`phase::Choice`), the RUN/STOP state
-//! (`RunState`) with the screenshot hold, the record generation (`RecordView`), the trigger readings. Generic over `Bus`; the fw parts of a start
-//! (the internal-flash calibration record, the stored phase of the settings, the read-out arbiter static, the watchdog kick, the DWT scan time base) come through `StartPort`. The fw's
-//! `acquire::Acquire` = this engine + its port (generator trim and live setting, self-cal correction, stored phase).
+//! Acquisition owner on the interface v3 FPGA image (moved from the fw's acquire.rs): the image
+//! gate of a start, the start sequence with the capture phase of the loaded configuration
+//! (`phase::Choice`), the RUN/STOP state (`RunState`) with the screenshot hold, the record
+//! generation (`RecordView`), the trigger readings. Generic over `Bus`; the fw parts of a start
+//! (the internal-flash calibration record, the stored phase of the settings, the read-out arbiter
+//! static, the watchdog kick, the DWT scan time base) come through `StartPort`. The fw's
+//! `acquire::Acquire` = this engine + its port (generator trim and live setting, self-cal
+//! correction, stored phase).
 use crate::acq::{trig_levels_moved, write_trig_levels};
 use crate::phase::{self, Choice, ScanHost};
 use crate::{Bus, image, regs};
@@ -13,16 +16,18 @@ use scope_core::readout::{Holder, ReadOut};
 use scope_core::record_view::RecordView;
 use scope_core::setup::Setup;
 
-/// RUN/STOP state of the started acquisition with the screenshot hold (Save -> Image stops a running recorder for the
-/// read-back; `shot_release` resumes it). Every `start` -> `Running`.
+/// RUN/STOP state of the started acquisition with the screenshot hold (Save -> Image stops a
+/// running recorder for the read-back; `shot_release` resumes it). Every `start` -> `Running`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum RunState {
     /// Running (the RUN/STOP key not pressed since the last start or resume).
     Running,
-    /// Running for the user (top bar), the recorder stopped by a screenshot: `shot_release` resumes it.
+    /// Running for the user (top bar), the recorder stopped by a screenshot: `shot_release` resumes
+    /// it.
     ShotHold,
-    /// Stopped by the RUN/STOP key. `shot` = pressed while a screenshot held the recorder and that screenshot is not yet
-    /// released: a RUN/STOP resume before the release returns to `ShotHold` without a write (the release resumes once).
+    /// Stopped by the RUN/STOP key. `shot` = pressed while a screenshot held the recorder and that
+    /// screenshot is not yet released: a RUN/STOP resume before the release returns to `ShotHold`
+    /// without a write (the release resumes once).
     Stopped { shot: bool },
 }
 
@@ -34,8 +39,8 @@ impl RunState {
 
 /// Result of `Acquire::start`.
 pub enum Outcome {
-    /// Not the image of this fw's register map, or no image answers (read image id 0xBE, map_rev 0x04 of
-    /// image::Loaded): nothing written.
+    /// Not the image of this fw's register map, or no image answers (read image id 0xBE, map_rev
+    /// 0x04 of image::Loaded): nothing written.
     NotClean {
         id: u16,
         map_rev: u16,
@@ -50,8 +55,8 @@ pub enum Outcome {
 
 /// The fw side of a start (fw acquire.rs: `Fw`).
 pub trait StartPort {
-    /// The calibration in use (master record with the self-cal correction for the 20 MHz limit state `bw_limit` per
-    /// channel, Setup::bw_limit); None = it does not parse (Outcome::NoCal).
+    /// The calibration in use (master record with the self-cal correction for the 20 MHz limit
+    /// state `bw_limit` per channel, Setup::bw_limit); None = it does not parse (Outcome::NoCal).
     fn cal(&self, bw_limit: [bool; 2]) -> Option<Cal>;
     /// The stored phase's use for configuration `key` (fw: settings::stored_phase_for).
     fn stored(&self, key: PhaseKey) -> Stored;
@@ -61,8 +66,8 @@ pub trait StartPort {
     fn host(&self) -> &dyn ScanHost;
 }
 
-/// The FPGA running trigger mean of channel `ch` (TRIG_MEAN_CH, ADC codes): signed 8.8 fixed point read as its
-/// integer part (floor).
+/// The FPGA running trigger mean of channel `ch` (TRIG_MEAN_CH, ADC codes): signed 8.8 fixed point
+/// read as its integer part (floor).
 pub fn trig_mean<B: Bus>(bus: &mut B, ch: ChannelId) -> i8 {
     (bus.read_signed(regs::TRIG_MEAN_CH[ch.index()]) >> 8) as i8
 }
@@ -83,8 +88,9 @@ pub struct SegmentView {
 pub struct Acquire {
     /// The front-end words of the last front_end() write (start): console `FE?`.
     last_fe: Option<Fe>,
-    /// Running trigger means per channel (ADC codes, FPGA TRIG_MEAN_CH1 / _CH2, signed 8.8 fixed point read as its high byte = floor; one mean period = 2^22
-    /// clocks): the AC trigger level reference. Read by read_trig_means() every measure period.
+    /// Running trigger means per channel (ADC codes, FPGA TRIG_MEAN_CH1 / _CH2, signed 8.8 fixed
+    /// point read as its high byte = floor; one mean period = 2^22 clocks): the AC trigger level
+    /// reference. Read by read_trig_means() every measure period.
     trig_mean: [i32; 2],
     /// The means of both channels the FPGA thresholds were placed for (start, follow_trig_mean).
     placed_means: [i16; 2],
@@ -95,9 +101,11 @@ pub struct Acquire {
     /// record).
     record_gen: u32,
     run: RunState,
-    /// Capture phase of the loaded FPGA configuration (phase::Choice: chosen at the first start() after a configuration).
+    /// Capture phase of the loaded FPGA configuration (phase::Choice: chosen at the first start()
+    /// after a configuration).
     choice: Choice,
-    /// The configuration the current phase was chosen on (console PHASE?), None before the first choice.
+    /// The configuration the current phase was chosen on (console PHASE?), None before the first
+    /// choice.
     loaded: Option<PhaseKey>,
     /// A clean scan's phase with its configuration, not yet taken for the settings (take_scan).
     scanned: Option<CapPhase>,
@@ -111,7 +119,8 @@ pub struct Acquire {
     /// an arm; None = the registers hold the shape of `split`. The next arm (`shot_release`, a
     /// RUN/STOP resume) makes it `split`.
     written_split: Option<i16>,
-    /// Segments of the sequence a screenshot stopped (1 = none): the release resumes it with SEG_SEL at the newest of the new one.
+    /// Segments of the sequence a screenshot stopped (1 = none): the release resumes it with
+    /// SEG_SEL at the newest of the new one.
     shot_segments: u8,
 }
 
@@ -140,8 +149,9 @@ impl Acquire {
         self.seg_pick = None;
     }
 
-    /// The gain row (signed 12 bit, `Fe::gain` as `fe::write_fe` writes it) of each ADC group of the last start, 1024 before
-    /// any: the gains in force for the record shown, which a later setting changes only by a new start.
+    /// The gain row (signed 12 bit, `Fe::gain` as `fe::write_fe` writes it) of each ADC group of
+    /// the last start, 1024 before any: the gains in force for the record shown, which a later
+    /// setting changes only by a new start.
     pub fn ets_gain(&self) -> [i16; 2] {
         self.last_fe.as_ref().map_or([1024; 2], |fe| fe.gain.map(|g| ((g << 4) as i16) >> 4))
     }
@@ -171,7 +181,8 @@ impl Acquire {
     }
 
     /// Write `setup` and start the acquisition if the image
-    /// of this map is loaded. A fresh configuration chooses its phase first (phase::Choice::chosen).
+    /// of this map is loaded. A fresh configuration chooses its phase first
+    /// (phase::Choice::chosen).
     pub fn start<B: Bus, P: StartPort + ?Sized>(
         &mut self,
         bus: &mut B,
@@ -250,26 +261,30 @@ impl Acquire {
         self.loaded
     }
 
-    /// The phase choice of the loaded configuration (console PHASE?: state, check, trace, trim, log count).
+    /// The phase choice of the loaded configuration (console PHASE?: state, check, trace, trim, log
+    /// count).
     pub fn phase(&self) -> &Choice {
         &self.choice
     }
 
-    /// The next start() scans the phase (Self-cal with the inputs open, console PHASE SCAN), the stored phase is replaced
-    /// by a clean result. Called only past `console::scan_gate` (Go), directly before its start(): the forced scan is
-    /// one-shot and start() drops it also on its NotClean / NoCal returns, so a refused start leaves no scan pending for a
-    /// later start() from another path. A held record is NOT kept over the scan (start() runs: Running); the gate
+    /// The next start() scans the phase (Self-cal with the inputs open, console PHASE SCAN), the
+    /// stored phase is replaced by a clean result. Called only past `console::scan_gate` (Go),
+    /// directly before its start(): the forced scan is one-shot and start() drops it also on its
+    /// NotClean / NoCal returns, so a refused start leaves no scan pending for a later start() from
+    /// another path. A held record is NOT kept over the scan (start() runs: Running); the gate
     /// refuses PHASE SCAN under STOP and over a finished Single instead.
     pub fn rescan_phase(&mut self) {
         self.choice.rescan();
     }
 
-    /// A new FPGA configuration is loaded (RELOAD): the next start() chooses the phase again (stored + check, or scan).
+    /// A new FPGA configuration is loaded (RELOAD): the next start() chooses the phase again
+    /// (stored + check, or scan).
     pub fn forget_phase(&mut self) {
         self.choice.forget();
     }
 
-    /// Console PHASE n (0..PERIOD-1, unit diagnosis): apply now and keep it until the next configuration.
+    /// Console PHASE n (0..PERIOD-1, unit diagnosis): apply now and keep it until the next
+    /// configuration.
     pub fn set_phase<B: Bus>(&mut self, bus: &mut B, p: u8) {
         self.choice.set(bus, p);
     }
@@ -339,8 +354,9 @@ impl Acquire {
         crate::start::held(&self.record(), setup, bus.read_row(regs::STATUS))
     }
 
-    /// Show segment `k` of the held segmented record `setup` (`start::select_segment`) and bump the record
-    /// generation once. False (nothing written, no bump) unless the record is held, segmented and `k` is finished.
+    /// Show segment `k` of the held segmented record `setup` (`start::select_segment`) and bump the
+    /// record generation once. False (nothing written, no bump) unless the record is held,
+    /// segmented and `k` is finished.
     pub fn select_segment<B: Bus>(
         &mut self,
         bus: &mut B,
@@ -362,9 +378,10 @@ impl Acquire {
     /// The segmented record `setup` as `:ACQuire:SEGMents:COUNt?` / `INDex?` / `TIME?` read it:
     /// a `SegmentView` (finished segments, the segment shown, its trigger time in core clocks). The
     /// shown segment is the picked one
-    /// while this record generation is, else the newest finished (SEG_SEL after a start, stop or resume). The time
-    /// is read only while held (SEG_SEL is the shown segment then; while filling it is not) and is 0 otherwise.
-    /// All 0 (`SegmentView::default()`) for a record that is not segmented.
+    /// while this record generation is, else the newest finished (SEG_SEL after a start, stop or
+    /// resume). The time is read only while held (SEG_SEL is the shown segment then; while filling
+    /// it is not) and is 0 otherwise. All 0 (`SegmentView::default()`) for a record that is not
+    /// segmented.
     pub fn segment_view<B: Bus>(&self, bus: &mut B, setup: &Setup) -> SegmentView {
         if setup.acq().derive().segments() <= 1 {
             return SegmentView::default();
@@ -372,8 +389,9 @@ impl Acquire {
         self.segment_view_held(bus, |bus| self.held(bus, setup))
     }
 
-    /// `segment_view` of a record the caller knows is segmented, with its held state from `held` (read only when a
-    /// segment finished): the fw's draw pass passes the STATUS read it already made (one poll).
+    /// `segment_view` of a record the caller knows is segmented, with its held state from `held`
+    /// (read only when a segment finished): the fw's draw pass passes the STATUS read it already
+    /// made (one poll).
     pub fn segment_view_held<B: Bus>(
         &self,
         bus: &mut B,
@@ -389,12 +407,11 @@ impl Acquire {
         SegmentView { count, index, time_clocks: time }
     }
 
-    /// RUN/STOP key on a started acquisition: running -> stopped; held (stopped or a finished Single) -> running (re-arms
-    /// the Single in one press). Returns the new stopped state. The stop abandons the record in flight and freezes the last
-    /// finished one except in deep mode and roll (`start::stop`). The resume of the shown `setup`
-    /// re-arms with the
-    /// split of its h_pos (`start::resume_setup`).
-    /// The screenshot hold carries over (RunState::Stopped { shot }).
+    /// RUN/STOP key on a started acquisition: running -> stopped; held (stopped or a finished
+    /// Single) -> running (re-arms the Single in one press). Returns the new stopped state. The
+    /// stop abandons the record in flight and freezes the last finished one except in deep mode and
+    /// roll (`start::stop`). The resume of the shown `setup` re-arms with the split of its h_pos
+    /// (`start::resume_setup`). The screenshot hold carries over (RunState::Stopped { shot }).
     pub fn run_stop<B: Bus>(&mut self, bus: &mut B, setup: &Setup) -> bool {
         let stop = match self.run {
             // stopping (stop not yet acknowledged) counts as stopped here: the key then resumes
@@ -409,9 +426,10 @@ impl Acquire {
         if stop {
             crate::start::stop(&mut *bus, setup);
         } else if shot {
-            // the screenshot read-back still runs on the stopped recorder: no RUN / CMD_ARM (a running recorder would
-            // mosaic it); the one resume is `shot_release`'s. The record and its split stay as they
-            // are until that arm, and so does SEG_SEL (not written here): the picked segment stays.
+            // the screenshot read-back still runs on the stopped recorder: no RUN / CMD_ARM (a
+            // running recorder would mosaic it); the one resume is `shot_release`'s. The record and
+            // its split stay as they are until that arm, and so does SEG_SEL (not written here):
+            // the picked segment stays.
             let mut written = self.written_split.unwrap_or(self.split);
             crate::start::resume_prepare(&mut *bus, setup, &mut written);
             self.written_split = (written != self.split).then_some(written);
@@ -452,8 +470,8 @@ impl Acquire {
         }
     }
 
-    /// End of a screenshot (saved or refused): resume what shot_hold stopped, unless the user stopped it meanwhile
-    /// (RUN/STOP) or a restart (start()) already runs a new acquisition.
+    /// End of a screenshot (saved or refused): resume what shot_hold stopped, unless the user
+    /// stopped it meanwhile (RUN/STOP) or a restart (start()) already runs a new acquisition.
     pub fn shot_release<B: Bus>(&mut self, bus: &mut B) {
         match self.run {
             RunState::ShotHold => {
@@ -481,7 +499,8 @@ struct StartGate {
 }
 
 /// BUNDLE gate of a start: on a Match the one reader has read build 0x06 and the image kind 0x05
-/// too (the configuration key); the calibration record must parse. Err = the refusal, nothing written.
+/// too (the configuration key); the calibration record must parse. Err = the refusal, nothing
+/// written.
 fn start_gate<B: Bus, P: StartPort + ?Sized>(
     bus: &mut B,
     port: &P,

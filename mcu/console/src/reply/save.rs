@@ -1,6 +1,6 @@
-//! The "SAVE <name> <note> ms <n> <tail>" CDC line of a finished or refused file save (CSV waveform, screenshot). The
-//! values come from the files crate's `Outcome` (plain data); fw `console_cmd::file_lines`
-//! maps it here.
+//! The "SAVE <name> <note> ms <n> <tail>" CDC line of a finished or refused file save (CSV
+//! waveform, screenshot). The values come from the files crate's `Outcome` (plain data); fw
+//! `console_cmd::file_lines` maps it here.
 use super::line;
 use crate::ReplyText;
 use core::fmt::Write as _;
@@ -33,8 +33,8 @@ mod tests {
         assert_eq!(text(plain("IMAGE3.BMP", "No drive", 0)), "SAVE IMAGE3.BMP No drive ms 0\r\n");
     }
 
-    /// The SAVE lines recorded at 43f683f31 (files crate tests `*_save_reply_lines_recorded`, files still
-    /// formatting), from the values those saves end with.
+    /// The SAVE lines recorded at 43f683f31 (files crate tests `*_save_reply_lines_recorded`, files
+    /// still formatting), from the values those saves end with.
     #[test]
     fn recorded_lines() {
         assert_eq!(text(bytes("WAVE6.CSV", "Busy", 0, 0)), "SAVE WAVE6.CSV Busy ms 0 bytes 0\r\n");

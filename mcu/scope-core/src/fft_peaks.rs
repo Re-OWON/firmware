@@ -1,16 +1,18 @@
 //! FFT peak table + THD: the top five peaks of the shown spectrum (frequency, dBFS) and the total
-//! harmonic distortion of the strongest one, from the trace the view draws (`fft_view::Trace`: what is on the screen,
-//! so Average / Max hold show their own table).
+//! harmonic distortion of the strongest one, from the trace the view draws (`fft_view::Trace`: what
+//! is on the screen, so Average / Max hold show their own table).
 //!
-//! Resolution: a peak is one of the 300 view columns (a column folds the strongest of its bins), so its frequency is
-//! the column centre, span / 300 wide; the strongest peak takes the exact bin of the last run (`Trace::peak`) when
-//! that bin lies in its column. A peak is a local maximum outside the DC lobe columns (`fft_mcu::dc_bins`), at least
-//! MIN_SEP columns from a stronger one, within WINDOW_CODES (60 dB) of the strongest and at least NOISE_CODES (10 dB)
-//! above the trace minimum. THD = sqrt(sum of the harmonic powers 2..=HARMONICS / fundamental power) (the amplitude ratio) of the
-//! harmonics that lie inside the shown span and clear the same threshold (a harmonic in a neighbouring column of the
-//! fundamental cannot be resolved: no THD). The harmonic's level is the strongest of its column and the two next to it;
-//! without the exact bin the fundamental lies anywhere in its column, so harmonic h is searched h / 2 columns to each
-//! side, and harmonics too close for that give no THD.
+//! Resolution: a peak is one of the 300 view columns (a column folds the strongest of its bins), so
+//! its frequency is the column centre, span / 300 wide; the strongest peak takes the exact bin of
+//! the last run (`Trace::peak`) when that bin lies in its column. A peak is a local maximum outside
+//! the DC lobe columns (`fft_mcu::dc_bins`), at least MIN_SEP columns from a stronger one, within
+//! WINDOW_CODES (60 dB) of the strongest and at least NOISE_CODES (10 dB) above the trace minimum.
+//! THD = sqrt(sum of the harmonic powers 2..=HARMONICS / fundamental power) (the amplitude ratio)
+//! of the harmonics that lie inside the shown span and clear the same threshold (a harmonic in a
+//! neighbouring column of the fundamental cannot be resolved: no THD). The harmonic's level is the
+//! strongest of its column and the two next to it; without the exact bin the fundamental lies
+//! anywhere in its column, so harmonic h is searched h / 2 columns to each side, and harmonics too
+//! close for that give no THD.
 //!
 //! The DC lobe columns take no part in the comparison of a column with its left neighbour, so
 //! the first column after them may be a peak and row 0 is the marker's peak (`Trace::peak`: the
@@ -26,7 +28,8 @@ use crate::num::isqrt;
 
 /// Rows of the table.
 pub const ROWS: usize = 5;
-/// Fewest columns between two table peaks (a Hann main lobe is four bins wide; a column holds at least one bin).
+/// Fewest columns between two table peaks (a Hann main lobe is four bins wide; a column holds at
+/// least one bin).
 pub const MIN_SEP: usize = 4;
 /// Peaks must be within this many codes of the strongest (60 dB; 1 code = 3.0103 / 64 dB).
 const WINDOW_CODES: i32 = 1276;
@@ -35,16 +38,18 @@ const NOISE_CODES: i32 = 213;
 /// Highest harmonic of the THD.
 pub const HARMONICS: u64 = 6;
 
-/// The peaks, strongest first: screen column and level of each, THD. Packed (the table is copied into the screen view and
-/// the label: columns instead of 64-bit frequencies keep it at 32 bytes, fw stack frames); the frequency of a row is the
-/// centre of its column in the shown span (`row`), the strongest peak's own bin when it lies in its column.
+/// The peaks, strongest first: screen column and level of each, THD. Packed (the table is copied
+/// into the screen view and the label: columns instead of 64-bit frequencies keep it at 32 bytes,
+/// fw stack frames); the frequency of a row is the centre of its column in the shown span (`row`),
+/// the strongest peak's own bin when it lies in its column.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
 pub struct PeakTable {
     col: [u16; ROWS],
     tenth_db: [i16; ROWS],
     /// Row 0's exact bin frequency minus its column centre (mHz); 0 = the column centre.
     exact0: i32,
-    /// THD in 0.01 % plus one; 0 = no strongest peak, no resolvable harmonic inside the span or none above the threshold.
+    /// THD in 0.01 % plus one; 0 = no strongest peak, no resolvable harmonic inside the span or
+    /// none above the threshold.
     thd1: u32,
     /// Rows in use (rows 0..n).
     n: u8,
@@ -81,7 +86,8 @@ impl PeakTable {
         self.n
     }
 
-    /// THD in 0.01 %; None = no strongest peak, no resolvable harmonic inside the span or none above the threshold.
+    /// THD in 0.01 %; None = no strongest peak, no resolvable harmonic inside the span or none
+    /// above the threshold.
     pub fn thd_centi(&self) -> Option<u32> {
         self.thd1.checked_sub(1)
     }
@@ -128,7 +134,8 @@ fn first_peak_column(start: u32, span: u32, dc: u32) -> usize {
     }
 }
 
-/// The table of trace `t` at view `f` and sample rate `rate_milli_sps`; every row None for a trace without a run.
+/// The table of trace `t` at view `f` and sample rate `rate_milli_sps`; every row None for a trace
+/// without a run.
 #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub fn build(t: &Trace, f: &Fft, rate_milli_sps: u64) -> PeakTable {
     let mut out = PeakTable::default();

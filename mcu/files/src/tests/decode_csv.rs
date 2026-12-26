@@ -1,7 +1,7 @@
-//! Host tests of the decode event list export (decode_csv::DecodeCsvIo): a held 64K UART record listed page by page
-//! (one re-decode per page, the job fed by the test as the fw's take-run passes do), the file
-//! against the frames the generator wrote, the pages' seams (the carried line), refusals, and a
-//! record that changes during the export.
+//! Host tests of the decode event list export (decode_csv::DecodeCsvIo): a held 64K UART record
+//! listed page by page (one re-decode per page, the job fed by the test as the fw's take-run passes
+//! do), the file against the frames the generator wrote, the pages' seams (the carried line),
+//! refusals, and a record that changes during the export.
 use super::*;
 use crate::decode_csv::{DecodeCsvIo, NAME, ROW};
 use scope_core::acq::Depth;
@@ -20,8 +20,8 @@ fn lvl(b: bool) -> u16 {
     i16::from(if b { 50i8 } else { -50 }) as u16
 }
 
-/// A 64K UART record (115200 8N1 at 1 MS/s, byte k = k as u8 back to back, one idle bit between): the record and the
-/// frames' bytes (as decode::job's uart_64k test record).
+/// A 64K UART record (115200 8N1 at 1 MS/s, byte k = k as u8 back to back, one idle bit between):
+/// the record and the frames' bytes (as decode::job's uart_64k test record).
 fn uart_64k() -> (Vec<u16>, usize) {
     const BAUD: u64 = 115_200;
     let (rate, n) = (u64::from(RATE), 65_536u64);
@@ -90,9 +90,9 @@ fn export(
     panic!("the export did not end");
 }
 
-/// Every frame of the record is a line in order: the file is ROW-byte lines, the header, then entry i with index i + 1,
-/// the time rising from the trigger, the Data column = byte i (Hex), no error; the seams between pages carry the
-/// right entries; the count = the frames the generator wrote.
+/// Every frame of the record is a line in order: the file is ROW-byte lines, the header, then entry
+/// i with index i + 1, the time rising from the trigger, the Data column = byte i (Hex), no error;
+/// the seams between pages carry the right entries; the count = the frames the generator wrote.
 #[test]
 fn export_lists_every_frame_of_a_64k_record() {
     let (rec, frames) = uart_64k();
@@ -154,8 +154,8 @@ fn another_record_of_the_same_shape_ends_the_export() {
     assert_eq!(file(&mut d, NAME), None);
 }
 
-/// An export with the job on another page than 0 (the table's cursor page) waits for the pages it needs; no list or no
-/// entries, a running export and an unstarted acquisition are refused at once.
+/// An export with the job on another page than 0 (the table's cursor page) waits for the pages it
+/// needs; no list or no entries, a running export and an unstarted acquisition are refused at once.
 #[test]
 fn refusals_and_the_page_wait() {
     let (rec, _) = uart_64k();
@@ -186,8 +186,8 @@ fn refusals_and_the_page_wait() {
     );
 }
 
-/// The record changes while the export runs (another key: a new record, no list page): the export ends "No data" once the
-/// page wait runs out, the partly written file removed.
+/// The record changes while the export runs (another key: a new record, no list page): the export
+/// ends "No data" once the page wait runs out, the partly written file removed.
 #[test]
 fn a_changed_record_ends_the_export() {
     let (rec, _) = uart_64k();

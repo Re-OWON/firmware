@@ -1,10 +1,11 @@
 //! HDS307S application layer: between "a key / SCPI asked for X" and "registers written".
-//! `controls` = the key policy (menu choices, arrows, chords, centring -> the acquisition Setup); `scpi_tree` = the SCPI
-//! command tree on the instrument model; `command` = Command -> App::apply (the one path of the
-//! key and SCPI front-ends, `scpi_link` = the SCPI one). `no_std`, no allocation, no device access: the fw supplies the bus.
-//! Second job: the fw main-loop logic that needs host tests lives here too (`diag`, `keyscan`, `keyrep`, `timers`,
-//! `low_battery`, `loophold`, `scangate`, `frame_hold`); the fw main loop feeds it readings and does the I/O.
-//! Host tests (cwd `mcu/`): `cargo test -p app --target x86_64-unknown-linux-gnu`.
+//! `controls` = the key policy (menu choices, arrows, chords, centring -> the acquisition Setup);
+//! `scpi_tree` = the SCPI command tree on the instrument model; `command` = Command -> App::apply
+//! (the one path of the key and SCPI front-ends, `scpi_link` = the SCPI one). `no_std`, no
+//! allocation, no device access: the fw supplies the bus. Second job: the fw main-loop logic that
+//! needs host tests lives here too (`diag`, `keyscan`, `keyrep`, `timers`, `low_battery`,
+//! `loophold`, `scangate`, `frame_hold`); the fw main loop feeds it readings and does the I/O. Host
+//! tests (cwd `mcu/`): `cargo test -p app --target x86_64-unknown-linux-gnu`.
 #![no_std]
 #![forbid(unsafe_code)]
 

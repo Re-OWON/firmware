@@ -1,4 +1,5 @@
-//! Host tests of the FRAME? hold (frame_hold.rs): valid at once, becomes valid, timeout, ordering, wrap.
+//! Host tests of the FRAME? hold (frame_hold.rs): valid at once, becomes valid, timeout, ordering,
+//! wrap.
 use crate::frame_hold::{FRAME_HOLD_TIMEOUT_MS as T, FrameHold, FrameHoldStep::*};
 
 #[test]

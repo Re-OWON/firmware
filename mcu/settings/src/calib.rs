@@ -1,9 +1,10 @@
-//! The saved copy of this unit's factory calibration: SYSTEM/CALIB.BIN on the user drive, for the owner to copy to a PC.
-//! Layout, little endian: magic "CALB", length of the data (u32), CRC-32 of the data, then the data = the internal flash
-//! from `fe::MASTER_ADDR` to its end, unchanged.
-//! `keep` writes the file at boot when it is absent or damaged, after `fixed_file::open` gave it a whole cluster chain of
-//! its own. The data comes from the calibration area, never from the damaged file. A valid copy is never written again, also when the flash
-//! now holds other bytes: that is the case the copy exists for. Nothing here writes the internal flash.
+//! The saved copy of this unit's factory calibration: SYSTEM/CALIB.BIN on the user drive, for the
+//! owner to copy to a PC. Layout, little endian: magic "CALB", length of the data (u32), CRC-32 of
+//! the data, then the data = the internal flash from `fe::MASTER_ADDR` to its end, unchanged.
+//! `keep` writes the file at boot when it is absent or damaged, after `fixed_file::open` gave it a
+//! whole cluster chain of its own. The data comes from the calibration area, never from the damaged
+//! file. A valid copy is never written again, also when the flash now holds other bytes: that is
+//! the case the copy exists for. Nothing here writes the internal flash.
 use super::{DIR, Error, crc32, fixed_file};
 use fat::{Disk, Entry, SECTOR, Sector, Volume};
 use scope_core::fe::{Cal, MASTER_LEN};
@@ -34,8 +35,9 @@ pub fn sound(flash: &[u8; LEN]) -> bool {
     Cal::parse_master(&flash[..MASTER_LEN]).is_some()
 }
 
-/// The state of the file against the calibration area `flash`. With `write` (boot, before USB starts only), an absent or
-/// damaged copy is written first if `flash` is `sound`. An entry of another size or a directory = BadFile, never written.
+/// The state of the file against the calibration area `flash`. With `write` (boot, before USB
+/// starts only), an absent or damaged copy is written first if `flash` is `sound`. An entry of
+/// another size or a directory = BadFile, never written.
 pub fn keep<D: Disk>(
     disk: &mut D,
     buf: &mut Sector,

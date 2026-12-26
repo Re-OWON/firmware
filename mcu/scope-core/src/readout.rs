@@ -1,21 +1,22 @@
-//! The read-out arbiter: who may read the FPGA's record FIFOs (CMD_TAKE .. CMD_RELEASE) or the 0x60-0x64 read-back,
-//! and the one window-code buffer those readers share. Before, every reader asked the others'
-//! `active()` flags in its own ad-hoc condition; now a reader `claim`s a `Holder` and the take sequences
-//! (`window::take`, `window::take_record`, `start::take_record`, `csv::RecordExport::take`, `take::write_step`,
-//! `phase::measure`) require `&mut Claim`, so a reader that forgot to claim does not compile. A claim is released when
-//! it is dropped.
+//! The read-out arbiter: who may read the FPGA's record FIFOs (CMD_TAKE .. CMD_RELEASE) or the
+//! 0x60-0x64 read-back, and the one window-code buffer those readers share. Before, every reader
+//! asked the others' `active()` flags in its own ad-hoc condition; now a reader `claim`s a `Holder`
+//! and the take sequences (`window::take`, `window::take_record`, `start::take_record`,
+//! `csv::RecordExport::take`, `take::write_step`, `phase::measure`) require `&mut Claim`, so a
+//! reader that forgot to claim does not compile. A claim is released when it is dropped.
 //!
-//! The table (`ROWS`, one row per requester, the sites named in its comments; "refuses" = the claim fails while that
-//! holder holds; "preempts" = the caller aborts that holder first, then claims, as the key / SCPI paths did with
-//! `TakeRunner::abort`; a claim made while a preempted holder still holds fails like a refusal).
-//! Derived from the ad-hoc exclusion the sites had; host test `table_rows` writes every row out.
+//! The table (`ROWS`, one row per requester, the sites named in its comments; "refuses" = the claim
+//! fails while that holder holds; "preempts" = the caller aborts that holder first, then claims, as
+//! the key / SCPI paths did with `TakeRunner::abort`; a claim made while a preempted holder still
+//! holds fails like a refusal). Derived from the ad-hoc exclusion the sites had; host test
+//! `table_rows` writes every row out.
 //!
-//! A holder never claims twice at once (its own bit set: refused). `Scan` claims around the phase choice of a start
-//! (fw acquire.rs `Acquire::start`: the takes of `phase::measure`); its entries also query the gate (`refusing`) first
-//! and preempt the take-run before the restart. The window buffer (`Claim::codes`) belongs to
-//! Screen and Csv only; the table makes the two refuse each other (host test
-//! `window_users_exclude_each_other`). What each holder uses is in `uses`; the build fails when two
-//! that share something may hold at once.
+//! A holder never claims twice at once (its own bit set: refused). `Scan` claims around the phase
+//! choice of a start (fw acquire.rs `Acquire::start`: the takes of `phase::measure`); its entries
+//! also query the gate (`refusing`) first and preempt the take-run before the restart. The window
+//! buffer (`Claim::codes`) belongs to Screen and Csv only; the table makes the two refuse each
+//! other (host test `window_users_exclude_each_other`). What each holder uses is in `uses`; the
+//! build fails when two that share something may hold at once.
 //!
 //! The take loop (on from boot) ends a run and starts the next one in the same pass, also on a held
 //! record, so a TakeLoop claim is held at every console dispatch: a Console that it refused got
@@ -207,8 +208,8 @@ impl ReadOut {
         self.held.get() & bit(h) != 0
     }
 
-    /// `h` holds and the table makes `req` refuse it (the gate queries of the scan entries, the key and console
-    /// refusals; the same test as `claim` minus the preempt rows).
+    /// `h` holds and the table makes `req` refuse it (the gate queries of the scan entries, the key
+    /// and console refusals; the same test as `claim` minus the preempt rows).
     pub fn blocked_by(&self, req: Holder, h: Holder) -> bool {
         self.is_held(h) && rule(req, h) == Rule::Refuse
     }
@@ -223,7 +224,8 @@ impl ReadOut {
         HOLDERS.into_iter().find(|&h| self.is_held(h) && h != req && rule(req, h) == Rule::Preempt)
     }
 
-    /// Claim for `holder`: None while a holder refuses it, one it preempts still holds, or it holds already.
+    /// Claim for `holder`: None while a holder refuses it, one it preempts still holds, or it holds
+    /// already.
     pub fn claim(&self, holder: Holder) -> Option<Claim<'_>> {
         let blocked = HOLDERS
             .into_iter()
@@ -235,9 +237,10 @@ impl ReadOut {
         Some(Claim { owner: self, holder })
     }
 
-    /// Claim for `holder` after the holder it preempts (`preempts`) is aborted by `abort` (the caller drops that claim,
-    /// e.g. fw `TakeRunner::abort` for a loop run); Err(the first holder in the way: a refuser, a
-    /// preempted one `abort` left holding, or `holder` itself) for the busy reply.
+    /// Claim for `holder` after the holder it preempts (`preempts`) is aborted by `abort` (the
+    /// caller drops that claim, e.g. fw `TakeRunner::abort` for a loop run); Err(the first holder
+    /// in the way: a refuser, a preempted one `abort` left holding, or `holder` itself) for the
+    /// busy reply.
     pub fn claim_preempting(
         &self,
         holder: Holder,
@@ -282,18 +285,20 @@ impl<'a> Claim<'a> {
     pub fn codes(&mut self) -> &mut [i8; crate::window::WIN_MAX as usize] {
         assert!(owns_window(self.holder), "{:?} has no window buffer", self.holder);
         // The check after `uses` proves the exclusion for every holder of the window codes.
-        // SAFETY: only a Screen or Csv claim gets here, they refuse each other and a holder claims once, so this is the
-        // only live claim with the buffer; the returned `&mut` is tied to this `&mut self`, as every `view` slice is
-        // to a `&self` of it, so neither outlives the claim nor overlaps the other (main loop only, no interrupts).
+        // SAFETY: only a Screen or Csv claim gets here, they refuse each other and a holder claims
+        // once, so this is the only live claim with the buffer; the returned `&mut` is tied to this
+        // `&mut self`, as every `view` slice is to a `&self` of it, so neither outlives the claim
+        // nor overlaps the other (main loop only, no interrupts).
         unsafe { &mut *self.owner.codes.get() }
     }
 
-    /// The first `n` codes written through `codes` (the CSV save's rows, the SCPI reply of a screen read-out), borrowed
-    /// from this claim: no `codes` call and no release while the slice lives.
+    /// The first `n` codes written through `codes` (the CSV save's rows, the SCPI reply of a screen
+    /// read-out), borrowed from this claim: no `codes` call and no release while the slice lives.
     pub fn view(&self, n: usize) -> &[i8] {
         assert!(owns_window(self.holder), "{:?} has no window buffer", self.holder);
-        // SAFETY: as `codes` (this claim owns the buffer, no other claim can write it); the slice borrows `self`, so
-        // `codes` (`&mut self`) and the release (drop) of this claim wait for its end.
+        // SAFETY: as `codes` (this claim owns the buffer, no other claim can write it); the slice
+        // borrows `self`, so `codes` (`&mut self`) and the release (drop) of this claim wait for
+        // its end.
         unsafe { &(&*self.owner.codes.get())[..n] }
     }
 }
@@ -321,7 +326,8 @@ mod tests {
     use super::*;
     use std::vec::Vec;
 
-    /// Every (requester, holder) pair: the claim result is the table row; a holder with its claim dropped is free again.
+    /// Every (requester, holder) pair: the claim result is the table row; a holder with its claim
+    /// dropped is free again.
     #[test]
     fn every_holder_pair() {
         for req in HOLDERS {
@@ -384,9 +390,9 @@ mod tests {
     }
 
     /// The take loop starts its next run in the pass its last one ended, so a loop claim is held at
-    /// every console dispatch. The console read-out (fw console_cmd record.rs `record_dump`) preempts it and gets the
-    /// read-out; before, `TakeLoop` refused `Console` and RDUMP? answered `read-out busy` for as
-    /// long as the loop ran.
+    /// every console dispatch. The console read-out (fw console_cmd record.rs `record_dump`)
+    /// preempts it and gets the read-out; before, `TakeLoop` refused `Console` and RDUMP? answered
+    /// `read-out busy` for as long as the loop ran.
     #[test]
     fn console_read_out_preempts_the_running_loop() {
         use core::cell::RefCell;
@@ -410,7 +416,8 @@ mod tests {
             assert_eq!(aborted, Some(Holder::TakeLoop));
             assert!(run.borrow().is_none(), "the loop run was aborted");
         }
-        // a console SHADOW single run and the window users still refuse, named for the busy reply; nothing aborted
+        // a console SHADOW single run and the window users still refuse, named for the busy reply;
+        // nothing aborted
         for held in [Holder::TakeRun, Holder::Screen, Holder::Csv] {
             let ro = ReadOut::new();
             let _h = ro.claim(held).unwrap();
@@ -433,8 +440,8 @@ mod tests {
         c.codes();
     }
 
-    /// The scan's claim: refused under the screen wait, the CSV save and the screenshot; coexists with a
-    /// waiting REF save and a console read.
+    /// The scan's claim: refused under the screen wait, the CSV save and the screenshot; coexists
+    /// with a waiting REF save and a console read.
     #[test]
     fn scan_claim_under_each_holder() {
         use Holder::*;

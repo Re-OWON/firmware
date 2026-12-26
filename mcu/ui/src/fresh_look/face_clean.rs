@@ -14,14 +14,16 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::string::String;
 use std::vec::Vec;
 
-/// The ink pixels of `ch` as (x, y) from the pen at the baseline, with its advance; None for a character the face lacks.
+/// The ink pixels of `ch` as (x, y) from the pen at the baseline, with its advance; None for a
+/// character the face lacks.
 fn ink_of(f: &PFont, ch: char) -> Option<(i32, Vec<(i32, i32)>)> {
     let mut v = Vec::new();
     let adv = f.glyph_ink(ch, |x, y| v.push((x, y)))?;
     Some((adv, v))
 }
 
-/// True when the ink of `l` (pen 0) is 8-adjacent to or overlaps the ink of `r` (pen at the advance of `l`).
+/// True when the ink of `l` (pen 0) is 8-adjacent to or overlaps the ink of `r` (pen at the advance
+/// of `l`).
 fn touches(f: &PFont, l: char, r: char) -> bool {
     let (Some((adv, a)), Some((_, b))) = (ink_of(f, l), ink_of(f, r)) else { return false };
     a.iter().any(|&(ax, ay)| {
@@ -30,7 +32,8 @@ fn touches(f: &PFont, l: char, r: char) -> bool {
 }
 
 std::thread_local! {
-    /// (face table address, left, right) -> touching, so a recorder that puts 10^6 strings pays one pair test per pair.
+    /// (face table address, left, right) -> touching, so a recorder that puts 10^6 strings pays one
+    /// pair test per pair.
     static MEMO: RefCell<HashMap<(usize, char, char), bool>> = RefCell::new(HashMap::new());
 }
 
@@ -44,8 +47,9 @@ fn touches_memo(f: &PFont, l: char, r: char) -> bool {
     t
 }
 
-/// Panics when `text` has a character `f` lacks (a glyphless character would draw as a space) or two neighbouring
-/// characters whose ink touches (XL included: its pairs are also pinned by `xl_shared_row_gap`).
+/// Panics when `text` has a character `f` lacks (a glyphless character would draw as a space) or
+/// two neighbouring characters whose ink touches (XL included: its pairs are also pinned by
+/// `xl_shared_row_gap`).
 pub fn assert_text(f: &PFont, text: &str) {
     let cs: Vec<char> = text.chars().collect();
     for &c in &cs {
@@ -67,7 +71,8 @@ fn same(v: Vec<i32>) -> Option<i32> {
     v.iter().all(|&x| x == v[0]).then_some(v[0])
 }
 
-/// The most frequent horizontal ink-run length over all rows of the glyph (a tie goes to the smaller length).
+/// The most frequent horizontal ink-run length over all rows of the glyph (a tie goes to the
+/// smaller length).
 fn stem_of(f: &PFont, ch: char) -> i32 {
     let ink: BTreeSet<(i32, i32)> =
         ink_of(f, ch).map(|g| g.1).unwrap_or_default().into_iter().collect();
@@ -92,7 +97,8 @@ fn top_of(f: &PFont, ch: char) -> i32 {
     ink_of(f, ch).map_or(0, |g| g.1.iter().map(|&(_, y)| -y).max().unwrap_or(0))
 }
 
-/// Background regions of the glyph box that are 4-connected, do not reach the box edge and are not ink.
+/// Background regions of the glyph box that are 4-connected, do not reach the box edge and are not
+/// ink.
 fn enclosed(f: &PFont, ch: char) -> usize {
     let g: &Glyph = f.glyph(ch).unwrap();
     let (w, h) = (g.w as usize, g.h as usize);
@@ -124,7 +130,8 @@ fn enclosed(f: &PFont, ch: char) -> usize {
     regions
 }
 
-/// Glyph-set measures of one face; each of the first four must hold exactly (stem / xh / digadv one value, no lost counter).
+/// Glyph-set measures of one face; each of the first four must hold exactly (stem / xh / digadv one
+/// value, no lost counter).
 fn metrics(f: &PFont) -> (Option<i32>, Option<i32>, Option<i32>, usize) {
     let per = |set: &str, m: &dyn Fn(char) -> i32| same(set.chars().map(m).collect());
     let lost = [('e', 1), ('a', 1), ('o', 1), ('0', 1), ('8', 2), ('B', 2)]
@@ -139,7 +146,8 @@ fn metrics(f: &PFont) -> (Option<i32>, Option<i32>, Option<i32>, usize) {
     )
 }
 
-/// The distinct touching (left, right) pairs among `strings`, and how many distinct pairs were looked at.
+/// The distinct touching (left, right) pairs among `strings`, and how many distinct pairs were
+/// looked at.
 fn touching_pairs(f: &PFont, strings: &BTreeSet<String>) -> BTreeSet<(char, char)> {
     let mut hit = BTreeSet::new();
     for s in strings {
@@ -168,14 +176,15 @@ fn digit_set() -> BTreeSet<String> {
     v
 }
 
-/// Every ordered pair of the face charset (100 x 100 for S and for M: ASCII 0x20..=0x7E plus `Ω μ Δ ± °`).
+/// Every ordered pair of the face charset (100 x 100 for S and for M: ASCII 0x20..=0x7E plus
+/// `Ω μ Δ ± °`).
 fn charset_pairs(f: &PFont) -> BTreeSet<String> {
     let cs: Vec<char> = f.chars().collect();
     cs.iter().flat_map(|&a| cs.iter().map(move |&b| std::format!("{a}{b}"))).collect()
 }
 
-/// S strings of the menus (tab names upper case, every title, option and peek entry, the Page cell) and M strings (none: the
-/// menus draw S only; the M texts come from the recorders' `put`).
+/// S strings of the menus (tab names upper case, every title, option and peek entry, the Page cell)
+/// and M strings (none: the menus draw S only; the M texts come from the recorders' `put`).
 fn menu_strings() -> BTreeSet<String> {
     let mut v = BTreeSet::new();
     each_menu(&mut |def| {
@@ -201,9 +210,10 @@ fn menu_strings() -> BTreeSet<String> {
     v
 }
 
-/// Of the product faces S and M: zero defects on the menu strings, the digit set, all 100 x 100 ordered pairs of the face charset
-/// and the glyph-set measures; the recorders of the chrome / dmm / gen pages assert their own texts through `assert_text`. The counts print with
-/// `--nocapture` (one line per face: the touching pairs of the digit set and of all pairs).
+/// Of the product faces S and M: zero defects on the menu strings, the digit set, all 100 x 100
+/// ordered pairs of the face charset and the glyph-set measures; the recorders of the chrome / dmm
+/// / gen pages assert their own texts through `assert_text`. The counts print with `--nocapture`
+/// (one line per face: the touching pairs of the digit set and of all pairs).
 #[test]
 fn face_clean() {
     let menus = menu_strings();
@@ -242,7 +252,8 @@ fn face_clean() {
 }
 
 /// XL: over all ordered pairs of the 14 inked XL glyphs, at the pen positions of
-/// `face::text` no two ink pixels touch and every row both glyphs ink has at least 4 empty columns between them.
+/// `face::text` no two ink pixels touch and every row both glyphs ink has at least 4 empty columns
+/// between them.
 #[test]
 #[expect(
     clippy::type_complexity,

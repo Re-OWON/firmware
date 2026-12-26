@@ -1,9 +1,11 @@
 //! The fresh look of the GEN page (pixel reference
-//! `uirender --fresh-check`): page label pill, output pill and power symbol on top, the shape name (M face), the preview
-//! (SURFACE box, LINE midline, GREEN curve), the rows (label S face, value number M face and its prefix + unit S face; the selected one SURFACE_HI with a
-//! GREEN bar and the edited digit underlined), the tray (`crate::tray`, no selected cell).
-//! States the mock lacks (invented here, listed in the A2 C2 hand-back): the output note (RED pill "OUT OFF" + the note
-//! right-aligned in the top bar), the OUT OFF pill, the scroll marks, the "No table loaded" note, rows 5 and 6.
+//! `uirender --fresh-check`): page label pill, output pill and power symbol on top, the shape name
+//! (M face), the preview (SURFACE box, LINE midline, GREEN curve), the rows (label S face, value
+//! number M face and its prefix + unit S face; the selected one SURFACE_HI with a GREEN bar and the
+//! edited digit underlined), the tray (`crate::tray`, no selected cell). States the mock lacks
+//! (invented here, listed in the A2 C2 hand-back): the output note (RED pill "OUT OFF" + the note
+//! right-aligned in the top bar), the OUT OFF pill, the scroll marks, the "No table loaded" note,
+//! rows 5 and 6.
 
 use super::{GenView, MAX_ROWS, Output, PreviewCache, curve, table_missing};
 use crate::band_work::BandWork;
@@ -18,11 +20,13 @@ use crate::{Code, Frame};
 pub const PREVIEW: Area = Area { x0: 10, x1: 309, y0: 24, y1: 96 };
 /// The preview's midline row (LINE).
 pub const MIDLINE: i32 = 60;
-/// The curve: 60 rows high, centred on the midline (rows 30..=90; each column one row thicker below, as the mock).
+/// The curve: 60 rows high, centred on the midline (rows 30..=90; each column one row thicker
+/// below, as the mock).
 pub(crate) const PREVIEW_H: i64 = 60;
 pub(crate) const CURVE_BOTTOM: i32 = MIDLINE + PREVIEW_H as i32 / 2;
 const _: () = assert!(CURVE_BOTTOM < PREVIEW.y1 && CURVE_BOTTOM - (PREVIEW_H as i32) > PREVIEW.y0);
-/// First row top and row pitch (rows y .. y + 16); label / value columns and baselines (y + 12 / y + 14).
+/// First row top and row pitch (rows y .. y + 16); label / value columns and baselines (y + 12 /
+/// y + 14).
 pub const ROW_Y0: i32 = 104;
 pub const ROW_PITCH: i32 = 17;
 pub const LABEL_X: i32 = 16;
@@ -37,21 +41,23 @@ pub const OUT_PILL: (i32, i32) = (46, 101);
 pub const NOTE_END: (i32, i32) = (284, crate::main_chrome::STRIP_BASE);
 /// The shape name: pen x, baseline (M face).
 pub const TITLE_AT: (i32, i32) = (108, 14);
-/// The (invented) scroll marks: pen x (S face, GREY2, on the label baseline of the first / last row).
+/// The (invented) scroll marks: pen x (S face, GREY2, on the label baseline of the first / last
+/// row).
 pub const MARK_X: i32 = 300;
 /// The Load row's unit.
 pub(crate) const LOAD_UNIT: &str = "\u{3a9}";
 #[cfg(test)]
 pub(crate) const MARK_INK: Code = GREY2;
 
-/// Screen rows of the visible row `i`: the row band y .. y + 16 (fill, texts, the digit underline at y + 15..y + 16).
+/// Screen rows of the visible row `i`: the row band y .. y + 16 (fill, texts, the digit underline
+/// at y + 15..y + 16).
 pub(crate) const fn row_rows(i: usize) -> (i32, i32) {
     let y = ROW_Y0 + ROW_PITCH * i as i32;
     (y, y + ROW_PITCH - 1)
 }
 
-/// Rows shown while a menu is open over the page: those whose band ends above the menu's first row (`menu::BAR_TOP`,
-/// the tab chip; rows 4 and 5 would be clipped by it).
+/// Rows shown while a menu is open over the page: those whose band ends above the menu's first row
+/// (`menu::BAR_TOP`, the tab chip; rows 4 and 5 would be clipped by it).
 pub(crate) const MENU_ROWS: usize = rows_above(crate::menu::BAR_TOP);
 const fn rows_above(top: i32) -> usize {
     let mut n = 0;
@@ -62,10 +68,10 @@ const fn rows_above(top: i32) -> usize {
 }
 const _: () = assert!(MENU_ROWS >= 1 && MENU_ROWS <= MAX_ROWS);
 
-/// A row value as (M-face part, S-face part): the number (sign, digits, point) in M and the prefix +
-/// unit in S, as the scope status cells (`main_chrome::value_text`), the split the formatter made
-/// (`QuantityBuf`); a text value ("Off", "Sine": its number part is the whole text) or one whose
-/// split does not fit the slot stays whole in M.
+/// A row value as (M-face part, S-face part): the number (sign, digits, point) in M and the
+/// prefix + unit in S, as the scope status cells (`main_chrome::value_text`), the split the
+/// formatter made (`QuantityBuf`); a text value ("Off", "Sine": its number part is the whole text)
+/// or one whose split does not fit the slot stays whole in M.
 pub(crate) fn value_parts(whole: &str, number_len: u8) -> (&str, &str) {
     let (number, unit) = whole.split_at(usize::from(number_len));
     if !split_fits(number, unit, VALUE_ROOM) {
@@ -142,7 +148,8 @@ pub fn draw_cached(
         face::text(f, FACE_S, unit, VALUE_X + w, y + 14, Code::WHITE);
     }
     // Scroll marks (invented): more rows above / below the window.
-    // the last visible row (a window that has rows below it is full: `MENU_ROWS` or `MAX_ROWS` rows)
+    // the last visible row (a window that has rows below it is full: `MENU_ROWS` or `MAX_ROWS`
+    // rows)
     let (top, last) = (row_rows(0), row_rows(usize::from(v.n_rows).saturating_sub(1)));
     if v.more_above && f.rows_hit(top.0, top.1) {
         face::text(f, FACE_S, "^", MARK_X, top.0 + 12, GREY2);
@@ -163,10 +170,12 @@ pub fn draw_cached(
     }
 }
 
-/// F2 tray cell title (invented): the value under it names the field the selected row changes to (`GenView::alternate`,
-/// e.g. Frequency -> Period); not "Switch", which on the channel menu means on / off.
+/// F2 tray cell title (invented): the value under it names the field the selected row changes to
+/// (`GenView::alternate`, e.g. Frequency -> Period); not "Switch", which on the channel menu means
+/// on / off.
 pub(crate) const TRAY_ALTERNATE_TITLE: &str = "Swap to";
-/// F3 / F4 tray cells (invented): one-line actions (title only, `tray::cell`), the row selection up / down.
+/// F3 / F4 tray cells (invented): one-line actions (title only, `tray::cell`), the row selection up
+/// / down.
 pub(crate) const TRAY_PREV_ROW: &str = "Previous";
 pub(crate) const TRAY_NEXT_ROW: &str = "Next";
 
@@ -186,7 +195,8 @@ fn preview(
     rect(f, a, SURFACE);
     hline(f, a.x0, a.x1, MIDLINE, LINE);
     if table_missing(shape, table) {
-        // the table of this file slot is not loaded (loading, or the load failed); invented: the note on the midline
+        // the table of this file slot is not loaded (loading, or the load failed); invented: the
+        // note on the midline
         face::text_c(f, FACE_S, "No table loaded", a.x0, a.x1, MIDLINE - 4, GREY2);
         return;
     }

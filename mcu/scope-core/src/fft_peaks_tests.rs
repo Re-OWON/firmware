@@ -9,7 +9,8 @@ fn fft() -> Fft {
     Fft { on: true, ..Fft::default() }
 }
 
-/// A trace with the dBFS codes `lines` (column, code) over a flat floor, column codes as the run gives them.
+/// A trace with the dBFS codes `lines` (column, code) over a flat floor, column codes as the run
+/// gives them.
 fn trace(lines: &[(usize, i32)], floor: i32) -> Trace {
     trace_with_peak(lines, floor, (0, FLOOR_CODE))
 }
@@ -62,7 +63,8 @@ fn five_peaks_strongest_first_with_column_centre_frequency() {
 #[test]
 fn exact_bin_of_the_run_peak_replaces_the_column_centre() {
     let f = fft();
-    // column 100 = bins 2731..=2757 (first_bin = ceil(c 8192 / 300)); the run's peak bin 2740 = 274.0 kHz
+    // column 100 = bins 2731..=2757 (first_bin = ceil(c 8192 / 300)); the run's peak bin 2740 =
+    // 274.0 kHz
     let (a, b) = fft::range_milli_hz(&f, RATE);
     let t = trace_with_peak(&[(100, -600)], -3000, (2740, -600));
     assert_eq!(build(&t, &f, RATE).row(0, a, b).unwrap().milli_hz, 274_000_000);
@@ -119,7 +121,8 @@ fn zoomed_view_places_rows_in_the_shown_span() {
 #[test]
 fn thd_of_second_and_third_harmonic() {
     let f = fft();
-    // fundamental column 20; 2nd at 40 (-40 dB = 1 %), 3rd at 60 (-60 dB = 0.1 %): THD = sqrt(1e-4 + 1e-6) = 1.005 %
+    // fundamental column 20; 2nd at 40 (-40 dB = 1 %), 3rd at 60 (-60 dB = 0.1 %): THD =
+    // sqrt(1e-4 + 1e-6) = 1.005 %
     let (c1, h2, h3) = (-500, -500 - code(40.0), -500 - code(60.0));
     // exact bin so the harmonics land at the multiples of f0 (bin 563 = column 20.6 -> column 20)
     let t = trace_with_peak(&[(20, c1), (40, h2), (60, h3)], -5000, (560, c1 as i16));

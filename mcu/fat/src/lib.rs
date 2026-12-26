@@ -53,8 +53,9 @@
 // writes the entry (size) before the FAT (tail freed): a cut at any step leaves at worst a
 // full-length file or a chain longer than its entry.
 
-/// The app's one CRC-32. Its source file and not the crate: a dependency would reorder the bootloader image, which links
-/// this crate too (the image on the instruments must stay reproducible byte for byte).
+/// The app's one CRC-32. Its source file and not the crate: a dependency would reorder the
+/// bootloader image, which links this crate too (the image on the instruments must stay
+/// reproducible byte for byte).
 #[path = "../../scope-core/src/crc.rs"]
 mod crc;
 mod journal;
@@ -81,8 +82,8 @@ const FAT12_EOC: u16 = 0xFFF;
 const FAT12_MAX_CLUSTERS: u32 = 4084;
 /// FAT12 values from here up = end of chain.
 const FAT12_EOC_MIN: u16 = 0xFF8;
-/// FAT spec: a directory holds at most 65536 entries; a longer chain is cyclic or corrupt (every directory walk is
-/// bounded, a self-linked directory cluster must not hang the boot).
+/// FAT spec: a directory holds at most 65536 entries; a longer chain is cyclic or corrupt (every
+/// directory walk is bounded, a self-linked directory cluster must not hang the boot).
 const DIR_MAX_ENTRIES: u32 = 65536;
 /// Fixed time stamp of created entries (no RTC): 1980-01-01 00:00.
 const FAT_DATE: u16 = 0x0021;
@@ -93,12 +94,14 @@ pub trait Disk {
     fn read(&mut self, addr: u32, buf: &mut [u8]) -> Result<(), Self::Error>;
     /// Replace one whole sector (`addr` sector-aligned): erase + program on NOR flash.
     fn write_sector(&mut self, addr: u32, data: &Sector) -> Result<(), Self::Error>;
-    /// Program `data` (inside one 256-byte page) without an erase: bits only go from 1 to 0. Ok(false) = this disk has no
-    /// such write (the default), so its volumes get no journal; empty `data` only asks.
+    /// Program `data` (inside one 256-byte page) without an erase: bits only go from 1 to 0.
+    /// Ok(false) = this disk has no such write (the default), so its volumes get no journal; empty
+    /// `data` only asks.
     fn program(&mut self, _addr: u32, _data: &[u8]) -> Result<bool, Self::Error> {
         Ok(false)
     }
-    /// True only while the restore of `SYSTEM/TABLE.BIN` runs: the changing functions of `Volume` may then change that file.
+    /// True only while the restore of `SYSTEM/TABLE.BIN` runs: the changing functions of `Volume`
+    /// may then change that file.
     fn table_open(&self) -> bool {
         false
     }
@@ -119,11 +122,12 @@ pub enum Error<E> {
     NotAPlainFile,
     NoDirSpace,
     NoSpace,
-    /// The entry or its chain changed since it was looked up (host write over USB): nothing written.
+    /// The entry or its chain changed since it was looked up (host write over USB): nothing
+    /// written.
     Changed,
     OutOfRange,
-    /// The call would change `SYSTEM/TABLE.BIN` or the directory `SYSTEM` through a chain that holds
-    /// a cluster of either: nothing written.
+    /// The call would change `SYSTEM/TABLE.BIN` or the directory `SYSTEM` through a chain that
+    /// holds a cluster of either: nothing written.
     Protected,
 }
 
@@ -139,7 +143,8 @@ pub struct Volume {
     pub base: u32,
     pub fat: u32,
     pub fats: u16,
-    /// Sectors per cluster: a power of two. A u16 as `fats`, so a `Volume` stays 28 bytes (the size of the app's data log is bounded).
+    /// Sectors per cluster: a power of two. A u16 as `fats`, so a `Volume` stays 28 bytes (the size
+    /// of the app's data log is bounded).
     pub cluster_sectors: u16,
     pub root: u32,
     pub root_entries: u32,
@@ -147,10 +152,11 @@ pub struct Volume {
     pub clusters: u32,
 }
 
-/// Where a sequential read of one file stands: the cluster `cluster` is number `index` of the chain starting at
-/// `first` (`first` 0 = nowhere). A `Cursor` is a local of one read loop of a file that nothing writes meanwhile
-/// (read-only drive in the bootloader, a loop of reads in the app); it holds no more than a FAT position, so a
-/// loop that writes or a later pass makes a new one (`Cursor::default()`). A jump back or another file starts over.
+/// Where a sequential read of one file stands: the cluster `cluster` is number `index` of the chain
+/// starting at `first` (`first` 0 = nowhere). A `Cursor` is a local of one read loop of a file that
+/// nothing writes meanwhile (read-only drive in the bootloader, a loop of reads in the app); it
+/// holds no more than a FAT position, so a loop that writes or a later pass makes a new one
+/// (`Cursor::default()`). A jump back or another file starts over.
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
 pub struct Cursor {
     first: u16,
@@ -208,7 +214,8 @@ impl Entry {
     }
 }
 
-/// "NAME.EXT" -> the 11-byte space-padded upper-case 8.3 form; None for anything that is not a plain 8.3 name.
+/// "NAME.EXT" -> the 11-byte space-padded upper-case 8.3 form; None for anything that is not a
+/// plain 8.3 name.
 pub fn name83(s: &str) -> Option<[u8; 11]> {
     let (base, ext) = match s.split_once('.') {
         Some((b, e)) => (b, e),
@@ -314,7 +321,8 @@ impl Volume {
             return Err(Error::Unsupported);
         }
         let clusters = (total - meta) / spc;
-        // FAT12 only, and every entry inside the first FAT sector (1.5 B per entry, clusters 0..clusters+1).
+        // FAT12 only, and every entry inside the first FAT sector (1.5 B per entry, clusters
+        // 0..clusters+1).
         if clusters == 0
             || clusters > FAT12_MAX_CLUSTERS
             || (clusters + 2) * 3 / 2 + 1 > SECTOR as u32
@@ -366,9 +374,10 @@ impl Volume {
         Ok(if c & 1 == 1 { v >> 4 } else { v & 0xFFF })
     }
 
-    /// Call `f` with the drive address of each entry slot of `dir` in order, until it returns Some; None past the end
-    /// (root area end, end of chain, broken chain, a cycle, DIR_MAX_ENTRIES slots). One FAT read per directory
-    /// cluster; a cyclic chain is detected within twice its length (Brent: compare with a mark moved at powers of 2).
+    /// Call `f` with the drive address of each entry slot of `dir` in order, until it returns Some;
+    /// None past the end (root area end, end of chain, broken chain, a cycle, DIR_MAX_ENTRIES
+    /// slots). One FAT read per directory cluster; a cyclic chain is detected within twice its
+    /// length (Brent: compare with a mark moved at powers of 2).
     fn walk_dir<D: Disk, R>(
         &self,
         disk: &mut D,
@@ -435,8 +444,8 @@ impl Volume {
         Ok(found.flatten())
     }
 
-    /// Resolve a '/'-separated 8.3 path from the root. None = the root itself ("") or a missing component (a missing
-    /// file is not an error: the caller creates it or reports it).
+    /// Resolve a '/'-separated 8.3 path from the root. None = the root itself ("") or a missing
+    /// component (a missing file is not an error: the caller creates it or reports it).
     pub fn lookup<D: Disk>(
         &self,
         disk: &mut D,
@@ -469,8 +478,9 @@ impl Volume {
         }
     }
 
-    /// Drive address of byte `offset` of the chain starting at `first` (walks the FAT from `cur` when it is the same
-    /// chain at or before the target, else from `first`; Changed on a short/broken chain).
+    /// Drive address of byte `offset` of the chain starting at `first` (walks the FAT from `cur`
+    /// when it is the same chain at or before the target, else from `first`; Changed on a
+    /// short/broken chain).
     fn chain_addr<D: Disk>(
         &self,
         disk: &mut D,
@@ -497,7 +507,8 @@ impl Volume {
         }
     }
 
-    /// Read up to buf.len() bytes of file `e` from `offset`; returns the count (0 at/after the end).
+    /// Read up to buf.len() bytes of file `e` from `offset`; returns the count (0 at/after the
+    /// end).
     pub fn read<D: Disk>(
         &self,
         disk: &mut D,
@@ -508,8 +519,8 @@ impl Volume {
         self.read_from(disk, e, offset, buf, &mut Cursor::default())
     }
 
-    /// `read` that continues from `cur` (the chain position the last call left) instead of the first cluster: a
-    /// sequential read costs one FAT step per cluster, not per sector.
+    /// `read` that continues from `cur` (the chain position the last call left) instead of the
+    /// first cluster: a sequential read costs one FAT step per cluster, not per sector.
     pub fn read_from<D: Disk>(
         &self,
         disk: &mut D,

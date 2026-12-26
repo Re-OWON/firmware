@@ -32,25 +32,27 @@ pub struct Setup {
     pub sweep: Sweep,
     /// Trigger level in pixels above the source channel's GND marker (25 per division).
     pub trig_level_px: i32,
-    /// Horizontal (trigger) position: trigger time right of the screen centre in ps (negative = left; manual p13). Kept
-    /// in time across timebase changes (the picture scales about the centre); Window::at clamps it to the record.
+    /// Horizontal (trigger) position: trigger time right of the screen centre in ps (negative =
+    /// left; manual p13). Kept in time across timebase changes (the picture scales about the
+    /// centre); Window::at clamps it to the record.
     pub h_pos_ps: i64,
     /// Trigger menu Coupling AC: the level is an offset from the source's running mean
     /// (TRIG_LEVEL_MODE 1), else absolute (pos + level).
     pub trig_ac: bool,
-    /// Trigger type, condition, time, band and holdoff (menu TriggerType.. TriggerHoldoff; saved in the setup
-    /// bytes, settings VERSION 5).
+    /// Trigger type, condition, time, band and holdoff (menu TriggerType.. TriggerHoldoff; saved in
+    /// the setup bytes, settings VERSION 5).
     pub trig_qual: TrigQual,
-    /// The Measure > Decode options the serial trigger matches with; `PackedOptions::ZERO` for every
-    /// other trigger type, so a change of them restarts the acquisition in Mode Serial only.
+    /// The Measure > Decode options the serial trigger matches with; `PackedOptions::ZERO` for
+    /// every other trigger type, so a change of them restarts the acquisition in Mode Serial only.
     pub trig_decode: PackedOptions,
-    /// HOR XY mode: the FPGA xy block plots CH1 (X, right) against CH2 (Y, up) over the whole record
-    /// (register 0xD0 xy_on). Not in the settings record: it follows the saved menu value (apply_menu).
+    /// HOR XY mode: the FPGA xy block plots CH1 (X, right) against CH2 (Y, up) over the whole
+    /// record (register 0xD0 xy_on). Not in the settings record: it follows the saved menu value
+    /// (apply_menu).
     pub xy: bool,
     /// Acquisition mode in effect: the menu value with XY and the FFT view off (apply_menu: Sample
-    /// there); not in the settings record (it follows the saved menu value, as `xy`). One field for Peak and HiRes: the
-    /// Setup byte budget (const assert below). The FPGA PEAK row = AcqDerived::peak_active, its
-    /// hires_log2 = `AcqRegs::hires_log2`.
+    /// there); not in the settings record (it follows the saved menu value, as `xy`). One field for
+    /// Peak and HiRes: the Setup byte budget (const assert below). The FPGA PEAK row =
+    /// AcqDerived::peak_active, its hires_log2 = `AcqRegs::hires_log2`.
     pub mode: AcqMode,
     /// The Segments choice (runtime only, not in the settings record) and the acquisition low-pass
     /// (the menu value is saved).
@@ -102,7 +104,9 @@ impl PartialEq for Setup {
 const _: () = assert!(core::mem::size_of::<Setup>() <= 56);
 
 impl Default for Setup {
-    /// Both channels on, DC, 1 V/div at the BNC (range 10: `fe::VDIV_UV[10]`; the screen shows it x the probe factor, 10.0 V at the menu default 10X), centred; 500 us/div, 4K, CH1 rising auto at the GND level.
+    /// Both channels on, DC, 1 V/div at the BNC (range 10: `fe::VDIV_UV[10]`; the screen shows it x
+    /// the probe factor, 10.0 V at the menu default 10X), centred; 500 us/div, 4K, CH1 rising auto
+    /// at the GND level.
     fn default() -> Self {
         let ch = Channel { on: true, coupling: Coupling::Dc, range: 10, pos: 0, invert: false };
         Setup {
@@ -220,9 +224,10 @@ impl Setup {
         crate::window::Place::of(&self.record_acq(rec.split), self.roll())
     }
 
-    /// The channel the trigger threshold and the level marker belong to: the Source item for every trigger type but
-    /// Serial; there the channel the serial engine reads (`serial_rows::source_ch2`: the decode input, for I2C / SPI the
-    /// data lane), which `TrigRegs::write` also sets as the source row, whatever the edge Source item says.
+    /// The channel the trigger threshold and the level marker belong to: the Source item for every
+    /// trigger type but Serial; there the channel the serial engine reads
+    /// (`serial_rows::source_ch2`: the decode input, for I2C / SPI the data lane), which
+    /// `TrigRegs::write` also sets as the source row, whatever the edge Source item says.
     pub fn trig_channel(&self) -> ChannelId {
         if self.trig_qual.kind == TrigKind::Serial {
             ChannelId::of(crate::serial_rows::source_ch2(self.trig_decode.get()))
@@ -253,12 +258,12 @@ impl Setup {
     }
 }
 
-/// The xy block rows of `setup`. The mapping per channel is the identity (off 0, scale 1.0, pos 0): live
-/// sample codes are already screen pixels (the front-end gain carries the V/div, the offset DAC the position; module
-/// doc), so X / Y show each channel at its own V/div per division (25 px) and its position moves the figure, as in the
-/// time view. The FPGA plots one dot per DUAL record element; one channel off = an empty plane.
-/// Live trace: the analog offset DAC carries the channel position, so render Y_POS/Y_OFF = 0 and
-/// Y_SCALE = 1.0.
+/// The xy block rows of `setup`. The mapping per channel is the identity (off 0, scale 1.0, pos 0):
+/// live sample codes are already screen pixels (the front-end gain carries the V/div, the offset
+/// DAC the position; module doc), so X / Y show each channel at its own V/div per division (25 px)
+/// and its position moves the figure, as in the time view. The FPGA plots one dot per DUAL record
+/// element; one channel off = an empty plane. Live trace: the analog offset DAC carries the channel
+/// position, so render Y_POS/Y_OFF = 0 and Y_SCALE = 1.0.
 ///
 /// HYPOTHESIS: the trace sits at its GND marker with these rows; a unit trace off its marker shows
 /// it wrong.
@@ -280,40 +285,44 @@ pub fn display_window(setup: &Setup, rec: &RecordView) -> Window {
     }
 }
 
-/// FFT of the shown record (review): a running roll record is written continuously (valid only up to TAKE_LEN,
-/// the part before is stale), so it has no FFT (the FFT slot stays empty: 'no record'); the held (`stopped`) roll record
-/// and every non-roll record have one. A roll record with fewer than N valid samples has none either (take::Plan).
+/// FFT of the shown record (review): a running roll record is written continuously (valid only up
+/// to TAKE_LEN, the part before is stale), so it has no FFT (the FFT slot stays empty: 'no
+/// record'); the held (`stopped`) roll record and every non-roll record have one. A roll record
+/// with fewer than N valid samples has none either (take::Plan).
 pub fn fft_allowed(setup: &Setup, rec: &RecordView) -> bool {
     rec.stopped || !setup.roll()
 }
 
-/// Screenshot (Save -> Image): true = stop the running recorder for the read-back (fw acquire::shot_hold). A roll keeps
-/// running: the release would restart it and clear the roll; the fw holds the screen uploads while a shot runs, so the
-/// file still shows the key-press picture (roll review). A deep record (`AcqDerived::deep`, one
-/// store) keeps running the same way: a stop request would cut the record in flight, so a
-/// screenshot never cuts a deep record.
+/// Screenshot (Save -> Image): true = stop the running recorder for the read-back (fw
+/// acquire::shot_hold). A roll keeps running: the release would restart it and clear the roll; the
+/// fw holds the screen uploads while a shot runs, so the file still shows the key-press picture
+/// (roll review). A deep record (`AcqDerived::deep`, one store) keeps running the same way: a stop
+/// request would cut the record in flight, so a screenshot never cuts a deep record.
 pub fn shot_stops(setup: &Setup) -> bool {
     let (acq, roll) = setup.centred_acq();
     !roll && !acq.derive().deep()
 }
 
-/// The written part of a taken record (one classifier for the display, the SCPI screen read-out, the
-/// CSV exports and the measure / FFT plan), read once per take after its READY.
+/// The written part of a taken record (one classifier for the display, the SCPI screen read-out,
+/// the CSV exports and the measure / FFT plan), read once per take after its READY.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Partial {
-    /// A roll record (running or held, roll review): written in its last `Acq::roll_filled(take_len)`
-    /// samples (`take_len` = TAKE_LEN), the samples before are stale data of an earlier fill.
+    /// A roll record (running or held, roll review): written in its last
+    /// `Acq::roll_filled(take_len)` samples (`take_len` = TAKE_LEN), the samples before are stale
+    /// data of an earlier fill.
     Roll { take_len: u16 },
-    /// A record that can be cut (`Acq::may_be_cut`): written in these samples (`TakenRecord::samples`).
-    /// `triggered` = false: its window counts from the end of the record (`Acq::zero`).
+    /// A record that can be cut (`Acq::may_be_cut`): written in these samples
+    /// (`TakenRecord::samples`). `triggered` = false: its window counts from the end of the record
+    /// (`Acq::zero`).
     Cut { samples: Samples, triggered: bool },
     /// Every other record: all of it (no register read).
     Whole,
 }
 
 impl Partial {
-    /// The part of a READY take of `acq` (`roll` = `Acq::roll` of its setup). `read` reads the record's rows (the bus
-    /// side: fpgamap `take::read_part`); a record that is always whole reads nothing.
+    /// The part of a READY take of `acq` (`roll` = `Acq::roll` of its setup). `read` reads the
+    /// record's rows (the bus side: fpgamap `take::read_part`); a record that is always whole reads
+    /// nothing.
     pub fn of(acq: &Acq, roll: bool, read: impl FnOnce() -> TakenRecord) -> Partial {
         if roll {
             Partial::Roll { take_len: read().len }
@@ -327,17 +336,17 @@ impl Partial {
         }
     }
 
-    /// The window of the take counted from the trigger, but the record has none: the take is to be placed again
-    /// (`Acq::zero(true)`, CMD_REWINDOW) before it is read.
+    /// The window of the take counted from the trigger, but the record has none: the take is to be
+    /// placed again (`Acq::zero(true)`, CMD_REWINDOW) before it is read.
     pub fn untriggered(self) -> bool {
         matches!(self, Partial::Cut { triggered: false, .. })
     }
 
-    /// The points of `win` that hold no written sample, as (leading, trailing): a roll record = (`Window::roll_miss`,
-    /// 0), a cut deep record = `Window::cut_mask`, a whole record (0, 0). An INTERP window of any record = `mask_at`
-    /// without a trigger alignment: the window at the end of the pan range of a whole record has points after the last
-    /// sample. The display lanes (fpgamap spans) and the CSV window rows (fpgamap csv `WindowRows::mask`) leave them
-    /// empty.
+    /// The points of `win` that hold no written sample, as (leading, trailing): a roll record =
+    /// (`Window::roll_miss`, 0), a cut deep record = `Window::cut_mask`, a whole record (0, 0). An
+    /// INTERP window of any record = `mask_at` without a trigger alignment: the window at the end
+    /// of the pan range of a whole record has points after the last sample. The display lanes
+    /// (fpgamap spans) and the CSV window rows (fpgamap csv `WindowRows::mask`) leave them empty.
     #[inline(never)]
     pub fn mask(self, acq: &Acq, win: &Window) -> (u32, u32) {
         if let crate::window::Mode::Interp(ratio) = win.mode {
@@ -350,15 +359,16 @@ impl Partial {
         }
     }
 
-    /// `mask` of an INTERP window whose trace starts after `skip` outputs (`Window::interp_mask`; `skip` of the trigger
-    /// alignment).
+    /// `mask` of an INTERP window whose trace starts after `skip` outputs (`Window::interp_mask`;
+    /// `skip` of the trigger alignment).
     #[inline(never)]
     pub fn mask_at(self, acq: &Acq, win: &Window, skip: u16) -> (u32, u32) {
         win.interp_mask(self.samples(acq), skip)
     }
 
     /// The written samples [lo, hi) of the record of `acq` (0 .. depth): a roll record = its last
-    /// `Acq::roll_filled` samples, a cut deep record = its `Samples` (a complete one = all of it), a whole record = all of it. The same rule as take::Plan::set_partial.
+    /// `Acq::roll_filled` samples, a cut deep record = its `Samples` (a complete one = all of it),
+    /// a whole record = all of it. The same rule as take::Plan::set_partial.
     pub fn samples(self, acq: &Acq) -> Samples {
         let depth = acq.depth.samples();
         match self {
@@ -371,13 +381,14 @@ impl Partial {
     }
 }
 
-/// Screen points of `setup`'s read-out (`window::SCREEN_POINTS`) to leave out, as (leading, trailing), from the
-/// written part `part` of the taken record: a roll record, running or held, = the screen points of
-/// the stale part before its last `Acq::roll_filled(take_len)` samples (`Window::screen_skip`, the
-/// same part the display leaves empty), trailing 0; a cut deep record = `Window::screen_cut`
-/// of its display window; a complete or whole record (0, 0): always 600 points, those after its last sample (INTERP
-/// window at the end of the pan range) hold the value of that one. A complete deep SINGLE record counts without its last
-/// sample (`TakenRecord::samples`), so it is cut there.
+/// Screen points of `setup`'s read-out (`window::SCREEN_POINTS`) to leave out, as (leading,
+/// trailing), from the written part `part` of the taken record: a roll record, running or held, =
+/// the screen points of the stale part before its last `Acq::roll_filled(take_len)` samples
+/// (`Window::screen_skip`, the same part the display leaves empty), trailing 0; a cut deep record =
+/// `Window::screen_cut` of its display window; a complete or whole record (0, 0): always 600
+/// points, those after its last sample (INTERP window at the end of the pan range) hold the value
+/// of that one. A complete deep SINGLE record counts without its last sample
+/// (`TakenRecord::samples`), so it is cut there.
 #[cfg_attr(target_os = "none", optimize(size))] // off the hot path: size
 pub fn screen_cut(setup: &Setup, rec: &RecordView, part: Partial) -> (usize, usize) {
     let points = crate::window::SCREEN_POINTS;
@@ -395,40 +406,43 @@ pub fn screen_cut(setup: &Setup, rec: &RecordView, part: Partial) -> (usize, usi
 
 /// The acquisition ends by itself: a Single record, or a segmented one (`AcqDerived::segments` > 1:
 /// the recorder
-/// fills every segment, then holds, status [0] stopped = 1). Its finished state is the finished-Single hold
-/// (`fpgamap::start::held`; RUN/STOP re-arms), and the hold modes feed a record generation once (`hold::Feed::single`).
+/// fills every segment, then holds, status [0] stopped = 1). Its finished state is the
+/// finished-Single hold (`fpgamap::start::held`; RUN/STOP re-arms), and the hold modes feed a
+/// record generation once (`hold::Feed::single`).
 pub fn stops_by_itself(setup: &Setup) -> bool {
     setup.sweep == Sweep::Single || setup.segmented()
 }
 
-/// The hold modes feed one record generation once (`hold::Feed::single`): a Single record, and a held
-/// segmented record (`held` = its generation is held, `fpgamap::start::held`), whose every segment step is one
-/// generation (playback; `stepped`: each step restarts Persist / Envelope); a segmented record still filling feeds
-/// every frame (each shows the newest finished segment), as a running acquisition.
+/// The hold modes feed one record generation once (`hold::Feed::single`): a Single record, and a
+/// held segmented record (`held` = its generation is held, `fpgamap::start::held`), whose every
+/// segment step is one generation (playback; `stepped`: each step restarts Persist / Envelope); a
+/// segmented record still filling feeds every frame (each shows the newest finished segment), as a
+/// running acquisition.
 pub fn fed_once(setup: &Setup, held: bool) -> bool {
     setup.sweep == Sweep::Single || stepped(setup, held)
 }
 
-/// A held segmented record: its record generations are the stepped segments (playback), each shown alone
-/// (`hold::Feed::stepped`): Persist / Envelope restart on a segment change, also on a RUN/STOP-held sequence.
+/// A held segmented record: its record generations are the stepped segments (playback), each shown
+/// alone (`hold::Feed::stepped`): Persist / Envelope restart on a segment change, also on a
+/// RUN/STOP-held sequence.
 pub fn stepped(setup: &Setup, held: bool) -> bool {
     held && setup.segmented()
 }
 
 /// The record in flight is abandoned at a stop: slot mode with a triggered (non-roll) run. A
-/// segmented record is a slot-mode record (never deep, never roll: `acq::seg_log2_of`): a stop abandons the
-/// segment in flight and the finished segments stay (0x1C seg_count). Deep mode
-/// has one store (`AcqDerived::deep`): abandoning its record would leave nothing to show, so it
-/// keeps the STOP_REQ-first order
-/// and the recorder ends the record at the stop request as far as written; a roll keeps its frozen
-/// scan record (abandoning it would leave nothing to show either).
+/// segmented record is a slot-mode record (never deep, never roll: `acq::seg_log2_of`): a stop
+/// abandons the segment in flight and the finished segments stay (0x1C seg_count). Deep mode has
+/// one store (`AcqDerived::deep`): abandoning its record would leave nothing to show, so it keeps
+/// the STOP_REQ-first order and the recorder ends the record at the stop request as far as written;
+/// a roll keeps its frozen scan record (abandoning it would leave nothing to show either).
 pub fn stop_abandons(setup: &Setup) -> bool {
     shot_stops(setup) // the same rule: neither a roll nor a deep record is stopped / abandoned
 }
 
-/// A record taken (or a result computed) for `setup` in record generation `gen` (fw acquire::record_gen, bumped by
-/// every start and RUN/STOP press) still belongs to the shown acquisition `now` of generation `now_gen`: same setup and
-/// no restart / since. A same-setup restart holds a new record, so the setup alone does not decide.
+/// A record taken (or a result computed) for `setup` in record generation `gen` (fw
+/// acquire::record_gen, bumped by every start and RUN/STOP press) still belongs to the shown
+/// acquisition `now` of generation `now_gen`: same setup and no restart / since. A same-setup
+/// restart holds a new record, so the setup alone does not decide.
 pub fn same_record(setup: &Setup, gen: u32, now: Option<&Setup>, now_gen: u32) -> bool {
     now == Some(setup) && gen == now_gen
 }
@@ -509,11 +523,12 @@ mod tests {
         assert!(!same_record(&s, 7, None, 7));
     }
 
-    /// Review table (section 2): the effective segment count of every `Depth` x channel count x Peak x
-    /// timebase x choice (0..=5) = min(2^choice, the most that fit the record format), written out per (depth, format)
-    /// here, not derived from `seg_log2_of`. A segmented record is a slot record (never deep), its ring is one segment,
-    /// its arming need stays below that ring at both split ends, it ends by itself (held like a finished Single) and a
-    /// STOP abandons the segment in flight. Roll is 1 at every choice.
+    /// Review table (section 2): the effective segment count of every `Depth` x channel count x
+    /// Peak x timebase x choice (0..=5) = min(2^choice, the most that fit the record format),
+    /// written out per (depth, format) here, not derived from `seg_log2_of`. A segmented record is
+    /// a slot record (never deep), its ring is one segment, its arming need stays below that ring
+    /// at both split ends, it ends by itself (held like a finished Single) and a STOP abandons the
+    /// segment in flight. Roll is 1 at every choice.
     #[expect(
         clippy::match_same_arms,
         reason = "the arms stay apart: each names its own case of the table, so a later change of one case does not silently change the other"
@@ -687,7 +702,8 @@ mod tests {
         assert_eq!(feed_row(30, 2, false, true, 300), span(30, 30));
         assert_eq!(feed_row(40, 2, false, true, 400), span(30, 30));
         assert_eq!(feed_row(-20, 3, false, true, 500), span(-20, -20));
-        // RUN/STOP held: the stop (generation 4) and each step (generation 5, 6) show their own segment
+        // RUN/STOP held: the stop (generation 4) and each step (generation 5, 6) show their own
+        // segment
         assert_eq!(feed_row(50, 4, true, true, 600), span(50, 50));
         assert_eq!(
             feed_row(60, 5, true, true, 700),
@@ -719,8 +735,8 @@ mod tests {
         }
     }
 
-    /// At K4 DUAL (any timebase): split in [-2000, 1993] = post in [TRIG_LATENCY, 3999], pre + post + 1 =
-    /// 4000; inside today's pan range the words stay the centred ones.
+    /// At K4 DUAL (any timebase): split in [-2000, 1993] = post in [TRIG_LATENCY, 3999], pre +
+    /// post + 1 = 4000; inside today's pan range the words stay the centred ones.
     #[test]
     fn k4_dual_split_bounds() {
         let a = Setup { tb: Tb::Us200, ..Setup::default() }.acq();

@@ -1,6 +1,6 @@
-//! The product screen as one value: `Screen` (plain data the firmware fills from its state) and `draw` (the whole
-//! frame in its z-order). The host renderer (mcu/host `--product`) draws through the same call, so a host PNG is the
-//! screen the unit shows for the same values.
+//! The product screen as one value: `Screen` (plain data the firmware fills from its state) and
+//! `draw` (the whole frame in its z-order). The host renderer (mcu/host `--product`) draws through
+//! the same call, so a host PNG is the screen the unit shows for the same values.
 
 use crate::Frame;
 use crate::band_work::{BandWork, Direct};
@@ -27,7 +27,8 @@ use cold::{draw_dmm, draw_gen, fft_label_table};
 /// Which screen the pass shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Page {
-    /// The `SCREEN n` test screen (index into `screens::ALL`; out of range = the live screen of `Page::Scope`).
+    /// The `SCREEN n` test screen (index into `screens::ALL`; out of range = the live screen of
+    /// `Page::Scope`).
     Test(usize),
     Dmm,
     Gen,
@@ -74,8 +75,9 @@ impl<A> Overlay<A> {
     }
 }
 
-/// THE page rule (fw `pass::screen::screen_view!` and the note reader `pass::notes::shown_note`): a `SCREEN n` test
-/// screen in range (index into `screens::ALL`) beats the mode's page; none or out of range = the mode's live page.
+/// THE page rule (fw `pass::screen::screen_view!` and the note reader `pass::notes::shown_note`): a
+/// `SCREEN n` test screen in range (index into `screens::ALL`) beats the mode's page; none or out
+/// of range = the mode's live page.
 #[inline(never)] // one body for every `screen_view!`
 pub fn page(test_screen: Option<usize>, mode: scope_core::instrument::Mode) -> Page {
     use scope_core::instrument::Mode;
@@ -150,7 +152,8 @@ pub struct Screen<'a> {
     /// The user's option values, measures and decode options the menu and the readouts show.
     pub user: &'a menu::UserSettings,
     pub cursors: &'a cursor::Cursors,
-    /// The setup the chrome shows: the running one, else the user's (not the defaults while no acquisition runs).
+    /// The setup the chrome shows: the running one, else the user's (not the defaults while no
+    /// acquisition runs).
     pub shown: &'a Setup,
     /// The split of the shown record (`RecordView::split`), of the setup's h_pos while none runs.
     pub split: i16,
@@ -162,11 +165,13 @@ pub struct Screen<'a> {
     pub gen_ui: &'a gen_screen::GenUi,
     /// The loaded file table of the GEN preview (fw: files::arb::ArbLoad::preview).
     pub arb_table: &'a scope_core::gen::TablePreview,
-    /// The preview curve of the shown setting, filled before the band draw (fw: UiState::gen_preview,
-    /// `PreviewCache::update` each pass); a cache of another setting is not read (the band draw then fills its own).
+    /// The preview curve of the shown setting, filled before the band draw (fw:
+    /// UiState::gen_preview, `PreviewCache::update` each pass); a cache of another setting is not
+    /// read (the band draw then fills its own).
     pub gen_preview: &'a gen_screen::PreviewCache,
     pub dmm_ui: &'a dmm::Session,
-    /// Frequency counter of the trigger source (None = '-': not yet measured, other source, or no acquisition).
+    /// Frequency counter of the trigger source (None = '-': not yet measured, other source, or no
+    /// acquisition).
     pub counter_freq: Option<u64>,
     /// Hold = Mask running: the readout "Mask <failed>/<tested>".
     pub mask: Option<MaskCounts>,
@@ -188,8 +193,8 @@ pub struct Screen<'a> {
     pub overlay: Overlay<about::About<'a>>,
     /// The note line, drawn last in every page.
     pub note: &'a note::Note,
-    /// The held record's decoded bytes of the shown window, their window samples per plot column x 256
-    /// (scope_core::decode::job::DecodeJob::entries) and the job's change stamp (the bus row's
+    /// The held record's decoded bytes of the shown window, their window samples per plot column x
+    /// 256 (scope_core::decode::job::DecodeJob::entries) and the job's change stamp (the bus row's
     /// redraw).
     pub decode: Decoded<'a>,
 }
@@ -205,8 +210,8 @@ pub struct FftShown {
     pub lanes: [Option<Peak>; 2],
     /// `fft_table`; None = the Peaks item is off.
     pub table: Option<LaneTable>,
-    /// The width of the drawn peak table, kept over the bands of a frame (`fft_label::draw`); None =
-    /// no band has drawn it.
+    /// The width of the drawn peak table, kept over the bands of a frame (`fft_label::draw`); None
+    /// = no band has drawn it.
     pub table_width: Cell<Option<i32>>,
 }
 
@@ -234,7 +239,8 @@ pub struct Decoded<'a> {
     pub stamp: u32,
     /// Why the job has no key (the last decode pass; None = it has one): the bus row's reason text.
     pub idle: Option<scope_core::decode::job::Idle>,
-    /// The event list's page (DecodeJob::page; None = no list key or decoding): the table (event_list).
+    /// The event list's page (DecodeJob::page; None = no list key or decoding): the table
+    /// (event_list).
     pub page: Option<scope_core::decode::job::Page<'a>>,
 }
 
@@ -254,8 +260,8 @@ fn draw_decode(frame: &mut Frame, v: &Screen<'_>, held: bool, work: impl BandWor
     }
 }
 
-/// The event list table's view of `v` (Measure > Decode List on; menu open or closed: its keys are the arrows); `held` =
-/// `draw`'s run-and-held state (no table in RUN: event_list::view).
+/// The event list table's view of `v` (Measure > Decode List on; menu open or closed: its keys are
+/// the arrows); `held` = `draw`'s run-and-held state (no table in RUN: event_list::view).
 fn list_view<'a>(v: &Screen<'a>, held: bool) -> Option<event_list::ListView<'a>> {
     let trig_sample = if held && v.user.decode_list() {
         v.shown.record_acq(v.split).derive().trig_sample
@@ -272,9 +278,10 @@ fn list_view<'a>(v: &Screen<'a>, held: bool) -> Option<event_list::ListView<'a>>
     )
 }
 
-/// The bus row's and the table's redraw key in one word (Drawn::decode): the bus row's entry count (<= MAX_ENTRIES), and
-/// with the table shown its selection + 1 and whether its page is done (the job's stamp covers the page's content); 0 = no
-/// table (RUN <-> STOP changes the key: the panel bands redraw). `held` = `draw`'s run-and-held state.
+/// The bus row's and the table's redraw key in one word (Drawn::decode): the bus row's entry count
+/// (<= MAX_ENTRIES), and with the table shown its selection + 1 and whether its page is done (the
+/// job's stamp covers the page's content); 0 = no table (RUN <-> STOP changes the key: the panel
+/// bands redraw). `held` = `draw`'s run-and-held state.
 fn decode_len_key(v: &Screen<'_>, held: bool) -> usize {
     // the entry count takes the low 8 bits of the key
     const _: () =
@@ -289,14 +296,14 @@ fn draw_menu(frame: &mut Frame, v: &Screen<'_>) {
     menu::draw(frame, &menu::view(v.menu, v.user, fft_items(v.fft.cfg)));
 }
 
-/// The texts of the status cells (the bottom-bar group, whatever rows the cells are drawn on; `TextBlocks::in_band` keys it
-/// on the closed-menu rows 223..238).
+/// The texts of the status cells (the bottom-bar group, whatever rows the cells are drawn on;
+/// `TextBlocks::in_band` keys it on the closed-menu rows 223..238).
 const CELL_TEXTS: main_screen::TextBlocks =
     main_screen::TextBlocks { top_bar: false, bottom_bar: true };
 
 /// The look's status cells of an open menu (`main_screen::menu_cells`, `MENU_CELLS`) from the same
-/// live view as the main screen, rebuilt here so `draw` keeps no MainView over its later stages (stack frame). `held` =
-/// `draw`'s run-and-held state.
+/// live view as the main screen, rebuilt here so `draw` keeps no MainView over its later stages
+/// (stack frame). `held` = `draw`'s run-and-held state.
 #[inline(never)] // own stack frame (fw stack-frame check)
 fn draw_menu_cells(frame: &mut Frame, v: &Screen<'_>, held: bool, work: impl BandWork) {
     if !main_screen::MENU_CELLS
@@ -310,7 +317,8 @@ fn draw_menu_cells(frame: &mut Frame, v: &Screen<'_>, held: bool, work: impl Ban
     main_screen::menu_cells(frame, &main_screen::MainView { menu_open: true, ..live });
 }
 
-/// The live view of the scope screen `v` (`live_input` + `main_screen::live_through`) with the texts of `blocks` into `text`.
+/// The live view of the scope screen `v` (`live_input` + `main_screen::live_through`) with the
+/// texts of `blocks` into `text`.
 #[inline(always)]
 fn scope_live<'a>(
     v: &Screen<'_>,
@@ -328,7 +336,8 @@ fn scope_live<'a>(
     main_screen::live_through(&inp, text, blocks, work)
 }
 
-/// The whole screen into `frame` (one band; the caller sweeps the bands). `held` = the record is held (STOP marker).
+/// The whole screen into `frame` (one band; the caller sweeps the bands). `held` = the record is
+/// held (STOP marker).
 // Its own stack frame (the fw checks every frame against the 1 KB limit), not folded into the
 // fw caller.
 #[inline(never)]
@@ -357,8 +366,9 @@ pub(crate) fn draw_through(frame: &mut Frame, v: &Screen<'_>, held: bool, work: 
                 scope_live(v, stopped, &mut text, main_screen::TextBlocks::in_band(frame), work);
             main_screen::draw(frame, &main_screen::MainView { menu_open: menu.is_open(), ..live });
             let cursor_kind = cursor::Kind::from_menu(user);
-            // The FFT label (rows 33..56, 33..68 with both spectra; top right) + the range text under M:, before the cursors (drawn last)
-            // the range text and the REF info lines stack below the readout box
+            // The FFT label (rows 33..56, 33..68 with both spectra; top right) + the range text
+            // under M:, before the cursors (drawn last) the range text and the REF info lines stack
+            // below the readout box
             let (range_top, ref_top) = left_tops(user, cursors, v.fft.is_on(), &v.refs);
             let label = LabelInputs::of(v).and_then(|i| fft_label_of(&i));
             fft_label::draw(frame, label.as_ref(), range_top, &v.fft.table_width, work);
@@ -381,7 +391,8 @@ pub(crate) fn draw_through(frame: &mut Frame, v: &Screen<'_>, held: bool, work: 
                 v.cursor_focus,
                 fft_label::last_row(label.as_ref(), math_label.is_some()),
             );
-            // REF: the REF info lines upper left, below the cursor readout box and the FFT range text
+            // REF: the REF info lines upper left, below the cursor readout box and the FFT range
+            // text
             if v.refs.mask() != 0 || v.refs.missing().is_some() {
                 main_screen::ref_info_through(frame, &v.refs, ref_top, work);
             }
@@ -417,8 +428,8 @@ pub(crate) fn draw_through(frame: &mut Frame, v: &Screen<'_>, held: bool, work: 
                 // the trigger source's frequency counter (top right); '-' until the next refresh.
                 readouts::draw_counter(frame, shown.trig_source, v.counter_freq, work);
             }
-            // The decode bus row (label only while the entry list is empty; feeds it from the held record);
-            // not drawn while a menu is open
+            // The decode bus row (label only while the entry list is empty; feeds it from the held
+            // record); not drawn while a menu is open
             draw_decode(frame, v, stopped, work);
             // the fresh status cells above the menu tray (after cursors, readouts)
             draw_menu_cells(frame, v, stopped, work);
@@ -461,18 +472,20 @@ pub(crate) fn trig_ac(user: &menu::UserSettings) -> bool {
     user.get(menu::Setting::TriggerCoupling) == 1
 }
 
-/// The menu bar rows (bar + its boxes, to the screen bottom; fresh: from the menu tab, incl. the status cells it moves).
+/// The menu bar rows (bar + its boxes, to the screen bottom; fresh: from the menu tab, incl. the
+/// status cells it moves).
 pub const MENU_ROWS: (i32, i32) = (menu::BAR_TOP, crate::HEIGHT as i32 - 1);
 /// The top bar rows (battery / external power symbol).
 pub const TOP_BAR_ROWS: (i32, i32) = (0, crate::draw::KEY_AREA.y0 - 1);
 
-/// The measurement readout's last row (above the open menu bar or, fresh, its tab, else above the trace area bottom).
+/// The measurement readout's last row (above the open menu bar or, fresh, its tab, else above the
+/// trace area bottom).
 pub fn meas_bottom(menu: &menu::Menu) -> i32 {
     if menu.is_open() { menu::BAR_TOP - 2 } else { cursor::ROW_MAX - 1 }
 }
 
-/// (first row of the FFT range box, first row of the first REF info line) of a screen (main_screen::left_stack of the
-/// cursor readout rows, FFT on, the REF lines shown).
+/// (first row of the FFT range box, first row of the first REF info line) of a screen
+/// (main_screen::left_stack of the cursor readout rows, FFT on, the REF lines shown).
 pub fn left_tops(
     user: &menu::UserSettings,
     cursors: &cursor::Cursors,
@@ -500,8 +513,8 @@ pub fn math_label(
 /// compares this whole value and cannot miss an input.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct LabelInputs {
-    /// The view config; a CH1+CH2 source always with the same turn (the turn changes with every take
-    /// and is not shown).
+    /// The view config; a CH1+CH2 source always with the same turn (the turn changes with every
+    /// take and is not shown).
     view: scope_core::fft::Fft,
     /// What the sample rate follows from (`rate_milli_sps`), as the shown setup holds it: the rate
     /// itself is built only when the label is.
@@ -575,22 +588,25 @@ fn fft_label_plain(i: &LabelInputs) -> Option<fft_label::FftLabel> {
     Some(l)
 }
 
-/// The dBV Unit's level scales of the shown ranges and probes into `l` (`FftLabel::set_dbv`). Out of line: the label stays in
-/// memory in `fft_label_plain` instead of being rebuilt field by field around this step.
+/// The dBV Unit's level scales of the shown ranges and probes into `l` (`FftLabel::set_dbv`). Out
+/// of line: the label stays in memory in `fft_label_plain` instead of being rebuilt field by field
+/// around this step.
 #[inline(never)]
 fn dbv_label(l: &mut fft_label::FftLabel, i: &LabelInputs) {
     let scale = |c: usize| fft_label::LevelScale::of(i.range[c], i.probe[c]);
     l.set_dbv([scale(0), scale(1)]);
 }
 
-/// The probes of CH1 / CH2 (the dBV level offset of `fft_label`); one body for both label call sites of a pass.
+/// The probes of CH1 / CH2 (the dBV level offset of `fft_label`); one body for both label call
+/// sites of a pass.
 #[inline(never)]
 fn probes(user: &menu::UserSettings) -> [Probe; 2] {
     ChannelId::each(|c| user.probe(c))
 }
 
-/// The FFT label of a pass (label, range text and `FFT?`); None = FFT off. The plain one, or with the
-/// peak table when `fft_table` built one (the hot path never enters the cold `fft_label_table`).
+/// The FFT label of a pass (label, range text and `FFT?`); None = FFT off. The plain one, or with
+/// the peak table when `fft_table` built one (the hot path never enters the cold
+/// `fft_label_table`).
 #[inline]
 pub fn fft_label_of(i: &LabelInputs) -> Option<fft_label::FftLabel> {
     if i.table.is_some() { fft_label_table(i) } else { fft_label_plain(i) }
@@ -672,8 +688,8 @@ fn tb_ps(s: &Setup) -> u64 {
     s.tb.ns() * 1000
 }
 
-/// Volts/div of channel `c` at the probe tip in uV: VDIV_UV is at the BNC, x the menu PROBE factor (1X / 10X;
-/// as the csv does it in csv_io).
+/// Volts/div of channel `c` at the probe tip in uV: VDIV_UV is at the BNC, x the menu PROBE factor
+/// (1X / 10X; as the csv does it in csv_io).
 pub fn tip_vdiv_uv(user: &menu::UserSettings, s: &Setup, c: ChannelId) -> u64 {
     let r = (s.ch[c.index()].range as usize).min(scope_core::fe::VDIV_UV.len() - 1);
     u64::from(scope_core::fe::VDIV_UV[r]) * u64::from(user.probe(c).factor())
@@ -690,7 +706,8 @@ pub fn cursor_scale(user: &menu::UserSettings, s: &Setup) -> cursor::Scale {
     let centre = (cursor::ROW_MIN + cursor::ROW_MAX) / 2;
     cursor::Scale {
         tb_ps,
-        // the trigger marker's column (T:0 at trace column 150, cursor::TRIG_COL), also off the screen
+        // the trigger marker's column (T:0 at trace column 150, cursor::TRIG_COL), also off the
+        // screen
         trig_col: main_screen::trig_col(s.h_pos_ps, tb_ps),
         vdiv_uv: ChannelId::each(|c| tip_vdiv_uv(user, s, c)),
         zero_row: [centre - s.ch[0].pos, centre - s.ch[1].pos],

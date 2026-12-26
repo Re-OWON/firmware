@@ -18,8 +18,9 @@ const CAL_END: usize = MASTER_SHIFT + MASTER_LEN;
 /// Place of the check value.
 const CHECK: usize = TABLE_BYTES as usize - 4;
 
-/// Two bytes in the calibration part that the original firmware writes in normal use, no calibration: 0x272 is set when a
-/// menu page is drawn, 0x308 keeps the language over a settings reset.
+/// Two bytes in the calibration part that the original firmware writes in normal use, no
+/// calibration: 0x272 is set when a menu page is drawn, 0x308 keeps the language over a settings
+/// reset.
 const NOT_CAL: [usize; 2] = [0x272, 0x308];
 
 /// What SYSTEM/TABLE.BIN holds.
@@ -47,17 +48,18 @@ impl State {
     }
 }
 
-/// The state of the file against the calibration area `flash`. With `write`, a file that differs or is missing is written
-/// first, if `flash` is `sound`; the answer is then what the drive holds after it, so a failed write is no `Equal`.
-/// The caller of a write must have the drive to itself, look up the write guard again and report the change to the PC.
+/// The state of the file against the calibration area `flash`. With `write`, a file that differs or
+/// is missing is written first, if `flash` is `sound`; the answer is then what the drive holds
+/// after it, so a failed write is no `Equal`. The caller of a write must have the drive to itself,
+/// look up the write guard again and report the change to the PC.
 pub fn keep<D: Disk>(disk: &mut D, buf: &mut Sector, flash: &[u8; LEN], write: bool) -> State {
     let mut write = write
         && sound(flash)
         // refused = the file's chain is not its own, and nothing below may free or write it
         && Volume::mount(disk).is_ok_and(|vol| vol.own_table_chain(disk, buf));
     loop {
-        // A new file is filled with 0xFF: all zeros carry a right check value, and a power cut would leave them to the
-        // original firmware as settings.
+        // A new file is filled with 0xFF: all zeros carry a right check value, and a power cut
+        // would leave them to the original firmware as settings.
         match fixed_file::open(
             disk,
             buf,
@@ -102,8 +104,8 @@ pub fn keep<D: Disk>(disk: &mut D, buf: &mut Sector, flash: &[u8; LEN], write: b
     }
 }
 
-/// Puts the check value in: the original firmware's CRC, polynomial 0x1021 in a 32-bit register over signed bytes.
-/// True = it was right before.
+/// Puts the check value in: the original firmware's CRC, polynomial 0x1021 in a 32-bit register
+/// over signed bytes. True = it was right before.
 fn seal(buf: &mut Sector) -> bool {
     let mut c = 0i32;
     for &b in &buf[..CHECK] {

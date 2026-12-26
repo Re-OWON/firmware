@@ -1,5 +1,6 @@
-//! Application layer of the fw crate: the main loop's state structs and pass functions (one module per owner) and the
-//! helpers they call. Placement: `scpi_link` is cold (memory.x slow block by module pattern).
+//! Application layer of the fw crate: the main loop's state structs and pass functions (one module
+//! per owner) and the helpers they call. Placement: `scpi_link` is cold (memory.x slow block by
+//! module pattern).
 pub(crate) mod acq;
 pub(crate) mod battery;
 #[cfg_attr(

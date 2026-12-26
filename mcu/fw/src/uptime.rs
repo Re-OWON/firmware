@@ -21,7 +21,8 @@ impl Uptime {
         Uptime { last: Cell::new(now), ms: Cell::new(0), rest: Cell::new(0) }
     }
 
-    /// Call with Clock::now_cycles() every main-loop pass and from the kick closure (at least once per 35.8 s wrap).
+    /// Call with Clock::now_cycles() every main-loop pass and from the kick closure (at least once
+    /// per 35.8 s wrap).
     pub fn update(&self, now: u32) {
         const CYCLES_PER_MS: u32 = crate::clock::CYCLES_PER_MS;
         let elapsed = now.wrapping_sub(self.last.get());

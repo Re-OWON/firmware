@@ -4,7 +4,8 @@ extern crate std;
 use crate::{Full, Output};
 use std::vec::Vec;
 
-/// `Output` into memory; `.0` = the bytes written, `.1` = the capacity (`Full` when a write would pass it).
+/// `Output` into memory; `.0` = the bytes written, `.1` = the capacity (`Full` when a write would
+/// pass it).
 pub struct Sink(pub Vec<u8>, pub usize);
 
 impl Sink {

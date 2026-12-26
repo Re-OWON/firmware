@@ -9,8 +9,8 @@ use app::timers::Limits;
 use core::cell::LazyCell;
 
 /// The start of a message or of its resumed run (apply_ops follows each run, so no op is pending
-/// here): the DMM screen state goes into the Instrument, and the run's `Remote` gets the fw-only facts,
-/// read when a handler first asks. What the App holds is read through the Remote.
+/// here): the DMM screen state goes into the Instrument, and the run's `Remote` gets the fw-only
+/// facts, read when a handler first asks. What the App holds is read through the Remote.
 pub(crate) fn remote_facts<'a, B: fpgamap::Bus>(
     i: &mut instrument::Instrument,
     ui: &mut UiState,
@@ -32,11 +32,13 @@ fn read_facts<'a>(acq: &'a AcqState, fpga: &mut impl fpgamap::Bus) -> Facts<'a> 
     // SCPI menu applies as the key path's
     let choices = app::controls::menu_choices(app.settings(), &acq.take_run);
     Facts {
-        // the calibrated level limit also before the first GEN entry (set_mode sets it only on entering GEN), so a
-        // remote generator set in OSC mode or after ':MODe AG' in the same message clamps at the unit's limit.
+        // the calibrated level limit also before the first GEN entry (set_mode sets it only on
+        // entering GEN), so a remote generator set in OSC mode or after ':MODe AG' in the same
+        // message clamps at the unit's limit.
         gen_cal: acq.acquire.gen_cal(),
-        // a running self-cal or SCAL GAIN owns the acquisition (its own setups), so no record read-out then either; no
-        // acquisition or a csv save between its take and pops = no read-out.
+        // a running self-cal or SCAL GAIN owns the acquisition (its own setups), so no record
+        // read-out then either; no acquisition or a csv save between its take and pops = no
+        // read-out.
         screen_available: setup.is_some()
             && !acq.acquire.readout().is_held(scope_core::readout::Holder::Csv)
             && !app.selfcal().active(),
@@ -50,7 +52,8 @@ fn read_facts<'a>(acq: &'a AcqState, fpga: &mut impl fpgamap::Bus) -> Facts<'a> 
             roll: shown.acq().roll(shown.sweep, shown.xy),
         }),
         // HEAD DATALEN: the points the next CHn? returns (a roll record: its written part; a cut
-        // deep record: its written part; TAKE_LEN / TAKE_START / TAKE_REF of the last take, read only for those)
+        // deep record: its written part; TAKE_LEN / TAKE_START / TAKE_REF of the last take, read
+        // only for those)
         screen_len: scope_core::window::SCREEN_POINTS
             - if setup.is_some() {
                 let rec = engine.record();
@@ -76,7 +79,8 @@ fn read_facts<'a>(acq: &'a AcqState, fpga: &mut impl fpgamap::Bus) -> Facts<'a> 
     }
 }
 
-/// After each execute / resume of a message: apply its ops (`apply_ops`) and queue the error the apply reports.
+/// After each execute / resume of a message: apply its ops (`apply_ops`) and queue the error the
+/// apply reports.
 pub(crate) fn scpi_after(
     usb: &mut UsbState,
     ui: &mut UiState,
@@ -90,9 +94,10 @@ pub(crate) fn scpi_after(
     }
 }
 
-/// The message's ops in message order after an execute, each the way the key path does it (app::scpi_link::apply_ops):
-/// any op ends a running self-cal (Cancel, user setup back) or autoset like any key; self-cal through the menu action
-/// (main loop `act`, same pass); DMM state back + its plan (`dmm::Session::remote_apply`).
+/// The message's ops in message order after an execute, each the way the key path does it
+/// (app::scpi_link::apply_ops): any op ends a running self-cal (Cancel, user setup back) or autoset
+/// like any key; self-cal through the menu action (main loop `act`, same pass); DMM state back +
+/// its plan (`dmm::Session::remote_apply`).
 pub(crate) fn apply_ops(
     i: &mut instrument::Instrument,
     ui: &mut UiState,
@@ -109,7 +114,8 @@ pub(crate) fn apply_ops(
     selfcal_cancel(fpga, acq, ui, &files.saver.saved.selfcal, cause);
     let mode_before = acq.app.mode();
     let limits_before = Limits::chosen(acq.app.settings());
-    // autoset end, Mode, Trigger Center wait, menu values, Setup, generator, Run/Stop, Autoset (host-tested)
+    // autoset end, Mode, Trigger Center wait, menu values, Setup, generator, Run/Stop, Autoset
+    // (host-tested)
     let done = {
         let mut page = ScanPage::new(&mut ui.sweep, ui.frame, dma, *clock);
         let (app, mut ports) = acq.app_view_paged(&mut *fpga, &mut page);
@@ -122,8 +128,8 @@ pub(crate) fn apply_ops(
         // like the Mode key (pass::keys), a menu does not follow `:MODe` to the next screen
         ui.menu.close();
     }
-    // Manual burst triggers, after the message's generator op: one gen_mode[3] flip each (Burst + manual, output
-    // on; the tree checked the mode, an output off here starts nothing)
+    // Manual burst triggers, after the message's generator op: one gen_mode[3] flip each (Burst +
+    // manual, output on; the tree checked the mode, an output off here starts nothing)
     for _ in 0..done.gen_trigs {
         acq.acquire.modulation_trigger(&mut *fpga, acq.app.gen_settings().modulation());
     }

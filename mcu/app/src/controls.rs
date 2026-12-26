@@ -31,10 +31,12 @@ pub use cold::{
 
 /// Pixels per press of a position / level key (0.2 div; see the module text).
 pub const STEP_PX: i32 = 5;
-/// The trigger level stays on screen: |reference + level| <= 4 divisions (the screen is 8 divisions tall).
+/// The trigger level stays on screen: |reference + level| <= 4 divisions (the screen is 8 divisions
+/// tall).
 pub const LEVEL_SPAN_PX: i32 = 4 * PX_PER_DIV;
 
-/// Running trigger means per channel in ADC codes (FPGA TRIG_MEAN_CH1 / _CH2, one code = one pixel), read by the fw.
+/// Running trigger means per channel in ADC codes (FPGA TRIG_MEAN_CH1 / _CH2, one code = one
+/// pixel), read by the fw.
 pub type Means = [i32; 2];
 /// No mean read yet (DC trigger coupling does not use it).
 pub const NO_MEANS: Means = [0, 0];
@@ -54,9 +56,10 @@ pub fn hor_centre(s: &mut Setup) -> bool {
     s.h_pos_ps != was
 }
 
-/// Trigger center (HDS300 manual Trigger 'Trigger center: the trigger position is set in the middle of the waveform'): the
-/// trigger level to the middle of the source's record extremes (`min`, `max` in codes = px above the screen centre,
-/// stats WIN_MIN / WIN_MAX), counted from the level reference (DC: GND marker, AC: running mean); true = `s` changed.
+/// Trigger center (HDS300 manual Trigger 'Trigger center: the trigger position is set in the middle
+/// of the waveform'): the trigger level to the middle of the source's record extremes (`min`, `max`
+/// in codes = px above the screen centre, stats WIN_MIN / WIN_MAX), counted from the level
+/// reference (DC: GND marker, AC: running mean); true = `s` changed.
 pub fn trig_centre(s: &mut Setup, min: i32, max: i32, means: Means) -> bool {
     let was = s.trig_level_px;
     let sum = min + max;
@@ -104,13 +107,15 @@ impl CentreWait {
     }
 }
 
-/// Up + Down together (HDS300 manual p12): the channel's vertical position back to the centre; true = `s` changed.
+/// Up + Down together (HDS300 manual p12): the channel's vertical position back to the centre; true
+/// = `s` changed.
 pub fn pos_centre(s: &mut Setup, c: ChannelId) -> bool {
     let pos = &mut s.ch[c.index()].pos;
     core::mem::replace(pos, 0) != 0
 }
 
-/// The two-key chords (HDS300 manual p12-13), the fw maps its Left+Right / Up+Down key events to these.
+/// The two-key chords (HDS300 manual p12-13), the fw maps its Left+Right / Up+Down key events to
+/// these.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ChordKey {
     LeftRight,
@@ -126,7 +131,8 @@ pub enum Chord {
     PosCentre(ChannelId),
     /// Trigger Center (`CentreWait` on the source's last record extremes).
     TrigCentre,
-    /// CURSOR focus Up+Down: the active cursor line(s) to the centre (`ui::cursor::Cursors::centre`).
+    /// CURSOR focus Up+Down: the active cursor line(s) to the centre
+    /// (`ui::cursor::Cursors::centre`).
     CursorCentre,
     /// FFT focus Up+Down: the reference level to its default (`fft_ref_default`).
     FftRefDefault,
@@ -135,9 +141,10 @@ pub enum Chord {
     None,
 }
 
-/// Chord table: Left+Right = Hor Center in every focus except FFT (start frequency to 0 Hz); Up+Down = the
-/// channel position to 0 (channel focus), Trigger Center (Trigger focus), the active cursor line(s) to the centre (Cursor
-/// focus), the reference level to default (FFT focus), nothing in the HOR focus.
+/// Chord table: Left+Right = Hor Center in every focus except FFT (start frequency to 0 Hz);
+/// Up+Down = the channel position to 0 (channel focus), Trigger Center (Trigger focus), the active
+/// cursor line(s) to the centre (Cursor focus), the reference level to default (FFT focus), nothing
+/// in the HOR focus.
 pub const fn chord(focus: Focus, key: ChordKey) -> Chord {
     match (key, focus) {
         (ChordKey::LeftRight, Focus::Fft) => Chord::FftStartZero,
@@ -158,14 +165,16 @@ pub const FFT_REF_STEP: i32 = 21;
 /// Largest reference code (12 bit register 0xA9).
 pub const FFT_REF_MAX: u16 = 4095;
 
-/// The reference level "Up+Down in FFT focus" returns to: the view's unit default (`Fft::default_ref`, the one
-/// rule `Fft::with_unit` also uses): dB = 0 dBFS at the top row, linear = the 0 dBFS code (the dB reference in the linear unit clips every
-/// column to the top row).
+/// The reference level "Up+Down in FFT focus" returns to: the view's unit default
+/// (`Fft::default_ref`, the one rule `Fft::with_unit` also uses): dB = 0 dBFS at the top row,
+/// linear = the 0 dBFS code (the dB reference in the linear unit clips every column to the top
+/// row).
 pub fn fft_ref_default(f: &Fft) -> u16 {
     f.default_ref()
 }
 
-/// Pan step in bins: a quarter division of the shown span (12 divisions = `span_bins`), at least one bin.
+/// Pan step in bins: a quarter division of the shown span (12 divisions = `span_bins`), at least
+/// one bin.
 pub fn fft_pan_step(f: &Fft) -> u32 {
     (fft::span_bins(f) / 48).max(1)
 }
@@ -185,7 +194,8 @@ pub fn fft_start_to_zero(f: &mut Fft) -> bool {
 }
 
 /// Horizontal position step multiplier by the key repeat number (the record end at a fast
-/// timebase is ~16k single steps away): x1 for the first 10 repeats (~1.5 s held), then x10, x100, x1000 per second.
+/// timebase is ~16k single steps away): x1 for the first 10 repeats (~1.5 s held), then x10, x100,
+/// x1000 per second.
 pub fn h_step_mult(repeat: u16) -> u32 {
     match repeat {
         0..=10 => 1,
@@ -197,7 +207,8 @@ pub fn h_step_mult(repeat: u16) -> u32 {
 
 // ---- key policy over the App's ports: focus, arrows, chords, menu choices, the FFT view ----
 
-/// What the arrows act on: the stored focus (set by the CH1/2, HOR, Trig keys and the Cursor / FFT rows).
+/// What the arrows act on: the stored focus (set by the CH1/2, HOR, Trig keys and the Cursor / FFT
+/// rows).
 pub fn focus(menu: &Menu, settings: &UserSettings) -> Focus {
     menu.focus(settings)
 }
@@ -213,7 +224,8 @@ pub fn arrow_of(key: Key) -> Option<Arrow> {
     }
 }
 
-/// The chord a key is half of (Left+Right / Up+Down events of the key panel), None for the other keys.
+/// The chord a key is half of (Left+Right / Up+Down events of the key panel), None for the other
+/// keys.
 pub fn chord_of_key(key: Key) -> Option<ChordKey> {
     match key {
         Key::UpDown => Some(ChordKey::UpDown),
@@ -229,9 +241,9 @@ pub fn fft_options<V: FftView + ?Sized>(view: &V) -> MenuOptions {
     view.fft_view().unwrap_or_default().menu_options()
 }
 
-/// A Measure > FFT item press (`Event::Fft`) or peek Up step (`Event::FftBack`, `back`): the item's next (previous)
-/// option into the take-run view config (every other field of the view stays; no view yet = the
-/// power-up view).
+/// A Measure > FFT item press (`Event::Fft`) or peek Up step (`Event::FftBack`, `back`): the item's
+/// next (previous) option into the take-run view config (every other field of the view stays; no
+/// view yet = the power-up view).
 pub fn fft_item_store<V: FftView + ?Sized>(
     item: MenuItem,
     back: bool,

@@ -1,4 +1,5 @@
-//! Screen and image replies: `SCREEN`, `SHOT?`, `XW`, `PIX?`, `SCREENSHOT`, abort tails, `FPGA?` / `RELOAD` image text.
+//! Screen and image replies: `SCREEN`, `SHOT?`, `XW`, `PIX?`, `SCREENSHOT`, abort tails, `FPGA?` /
+//! `RELOAD` image text.
 use super::raw::{self, words};
 use super::{line, line_bare};
 use crate::ReplyText;
@@ -15,8 +16,8 @@ pub fn screen(n: usize, name: &str, words: usize, us: u32) -> impl ReplyText + '
     })
 }
 
-/// `SHOT match .. first ..` (fpgamap::glass::shot_compare::ShotCompare) as the record `%SHOT <match> <mismatch> <key> <timeouts> <prev> <next>
-/// <first: 0|1 x y got exp>`.
+/// `SHOT match .. first ..` (fpgamap::glass::shot_compare::ShotCompare) as the record
+/// `%SHOT <match> <mismatch> <key> <timeouts> <prev> <next> <first: 0|1 x y got exp>`.
 pub fn shot(r: &fpgamap::glass::shot_compare::ShotCompare) -> impl ReplyText + '_ {
     raw::rec("SHOT", move |o| {
         o.ws(&words![r.matched, r.mismatched, r.key, !r.complete, r.shift_prev, r.shift_next]);
@@ -49,8 +50,8 @@ pub fn abort_tail(text: &[u8]) -> impl ReplyText + '_ {
     })
 }
 
-/// `ERR <command> needs the fpga image <id> map_rev <n>, read <id> map_rev <n>` (a command that reads the screenshot rows on an
-/// image that is not this app's).
+/// `ERR <command> needs the fpga image <id> map_rev <n>, read <id> map_rev <n>` (a command that
+/// reads the screenshot rows on an image that is not this app's).
 pub(crate) fn wrong_image(command: &str, need: ImageId, read: ImageId) -> impl ReplyText + '_ {
     line(move |out| {
         let _ = write!(
@@ -158,7 +159,9 @@ pub struct ImageLoaded<'a> {
     pub state: &'a str,
 }
 
-/// The image tokens of a record: `<id> <map_rev> <has build> <build> <expect id> <expect map_rev> <state>` (the text of `write_image`).
+/// The image tokens of a record:
+/// `<id> <map_rev> <has build> <build> <expect id> <expect map_rev> <state>` (the text of
+/// `write_image`).
 pub fn image_tokens(r: &mut raw::Rec, l: &ImageLoaded) {
     r.ws(&words![
         l.id,
@@ -171,8 +174,8 @@ pub fn image_tokens(r: &mut raw::Rec, l: &ImageLoaded) {
     r.tok(l.state);
 }
 
-/// `FPGA <reg> <ready hex4> <image> bus <ctl>/<wt> image_kind <hex|->`; kind None = not this fw's image. The record `%FPGA <reg> <ready> <image tokens>
-/// <ctl> <wt> <has kind> <kind>`.
+/// `FPGA <reg> <ready hex4> <image> bus <ctl>/<wt> image_kind <hex|->`; kind None = not this fw's
+/// image. The record `%FPGA <reg> <ready> <image tokens> <ctl> <wt> <has kind> <kind>`.
 pub fn fpga<'a>(
     ready_reg: u8,
     ready: u16,

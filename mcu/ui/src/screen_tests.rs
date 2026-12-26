@@ -1,6 +1,6 @@
 //! ui::screen::draw against the composition the firmware's draw_screen made earlier (`legacy`: the
-//! same calls in the same order, copied from fw/src/pass/screen.rs): the z-order must stay, every frame
-//! byte equal.
+//! same calls in the same order, copied from fw/src/pass/screen.rs): the z-order must stay, every
+//! frame byte equal.
 
 use crate::band_work::{BandWork, Direct};
 use crate::fixture::run_peak;
@@ -245,8 +245,9 @@ fn cursor_scale_and_tip_vdiv_follow_the_probe_factor() {
     assert_eq!(sc.zero_row, [centre - 25, centre + 7]);
 }
 
-/// A time cursor on the trigger marker's column reads 0 at every horizontal position and timebase, the
-/// next column reads one pixel of time, the largest positions at the fastest timebase do not overflow.
+/// A time cursor on the trigger marker's column reads 0 at every horizontal position and timebase,
+/// the next column reads one pixel of time, the largest positions at the fastest timebase do not
+/// overflow.
 #[test]
 #[expect(
     clippy::field_reassign_with_default,
@@ -272,8 +273,9 @@ fn time_cursor_on_the_trigger_marker_reads_zero() {
             if on_screen {
                 assert_eq!(v, [0, tb_ps / px], "tb {tb:?} h {h}");
             }
-            // lines at the screen edges: the time from the trigger also with the trigger off the screen (no clamp),
-            // within one column of the exact (c - TRIG_COL) px - h; the distance of the lines does not depend on h
+            // lines at the screen edges: the time from the trigger also with the trigger off the
+            // screen (no clamp), within one column of the exact (c - TRIG_COL) px - h; the distance
+            // of the lines does not depend on h
             let c = cursor::Cursors { rows: [0, 0], cols: [cursor::COL_MIN, cursor::COL_MAX] };
             let v = c.values(cursor::Kind::Time, &sc).unwrap();
             let d0 = c.values(cursor::Kind::Time, &cursor_scale_at(&m, &s, 0)).unwrap();
@@ -313,8 +315,9 @@ fn live_input_marks_run_and_stop_and_takes_the_trigger_mean_of_the_source() {
     assert_eq!(run.trig_mean_px, [7, 9][s.trig_source.index()]);
 }
 
-/// With the Serial trigger the level marker / readout (trig_source, mean) name the engine's lane (I2C: the data
-/// lane CH2) although the edge Source item says CH1; the lane swap bit moves it to CH1; Edge keeps the Source item.
+/// With the Serial trigger the level marker / readout (trig_source, mean) name the engine's lane
+/// (I2C: the data lane CH2) although the edge Source item says CH1; the lane swap bit moves it to
+/// CH1; Edge keeps the Source item.
 #[test]
 fn live_input_names_the_serial_engine_lane_for_the_trigger_level() {
     use scope_core::acq::{TrigKind, TrigQual};
@@ -361,8 +364,9 @@ fn about(on_ms: u64) -> about::About<'static> {
 }
 
 /// `Drawn` is a hand mirror of `Screen`, and a `Screen` field left out of `Drawn::of` means stale
-/// bands with no compiler error. This exhaustive pattern (no `..`) stops compiling when a field is added to `Screen`; the
-/// author then decides here which `Drawn` member mirrors it (or why none does) and extends `screen::dirty`.
+/// bands with no compiler error. This exhaustive pattern (no `..`) stops compiling when a field is
+/// added to `Screen`; the author then decides here which `Drawn` member mirrors it (or why none
+/// does) and extends `screen::dirty`.
 #[test]
 fn every_screen_field_is_accounted_for_in_drawn() {
     let o = own();
@@ -489,8 +493,9 @@ fn dirty_about_panel_marks_the_panel_per_minute() {
     assert_eq!(screen::dirty(&drawn(&view(&o, Page::Scope, Overlay::None)), &a), ALL_BANDS);
 }
 
-/// About and the image-mismatch panel show on the DMM and GEN screens too (their next key only closes the panel):
-/// the pixels change, and opening, the minute step and closing are marked for the sweep.
+/// About and the image-mismatch panel show on the DMM and GEN screens too (their next key only
+/// closes the panel): the pixels change, and opening, the minute step and closing are marked for
+/// the sweep.
 #[test]
 fn overlay_panels_show_on_the_dmm_and_gen_pages() {
     let o = own();
@@ -630,8 +635,9 @@ fn dirty_chrome_inputs_mark_every_band() {
 
 // ---- running / held / triggered mark the top bar rows, proven against the rendered bands
 
-/// Assert every band whose image differs between the two passes is set in `screen::dirty` of their `Drawn`s (a band
-/// draw is pure: Frame::begin clears); returns (dirty mask, mask of the bands whose image differs).
+/// Assert every band whose image differs between the two passes is set in `screen::dirty` of their
+/// `Drawn`s (a band draw is pure: Frame::begin clears); returns (dirty mask, mask of the bands
+/// whose image differs).
 fn assert_dirty_covers(
     what: &str,
     old: &Screen<'_>,
@@ -720,7 +726,8 @@ fn ctx_view<'a>(name: &str, o: &'a Own) -> Screen<'a> {
 fn dirty_covers_every_changed_band_on_status_flips() {
     for (name, o) in status_contexts() {
         let base = Screen { running: true, triggered: true, ..ctx_view(name, &o) };
-        // (what, old (view, held), new (view, held)): each single flag both ways, then triggered + held together
+        // (what, old (view, held), new (view, held)): each single flag both ways, then triggered +
+        // held together
         let flips: [(&str, (Screen<'_>, bool), (Screen<'_>, bool)); 10] = [
             (
                 "triggered off",
@@ -769,9 +776,11 @@ fn dirty_covers_every_changed_band_on_status_flips() {
             let (dirty, differ) =
                 assert_dirty_covers(&std::format!("{name}: {what}"), &a, ah, &b, bh);
             if name == "plain" {
-                // the plain screen: exactly the top bar rows, and the flips are visible there (not a vacuous pass)
+                // the plain screen: exactly the top bar rows, and the flips are visible there (not
+                // a vacuous pass)
                 assert_eq!(dirty, rows(screen::TOP_BAR_ROWS), "{what}");
-                // fresh look: Run vs Stop-less Running (held off) draws the same top strip; the held flips show it
+                // fresh look: Run vs Stop-less Running (held off) draws the same top strip; the
+                // held flips show it
                 let invisible_in_fresh = what.starts_with("running") && !what.contains("held");
                 assert!(
                     invisible_in_fresh || differ != 0,
@@ -920,8 +929,9 @@ fn dirty_decode_idle_reason_marks_the_bus_row() {
     assert_eq!(screen::dirty(&drawn(&v), &drawn(&hold)), 0);
 }
 
-/// Measure Source Math: the readout source index, probe and unit; the Math item Off measures nothing (no unit,
-/// `measure_math` false) while the Source stays Math (the readout then shows '-', measure::source_value).
+/// Measure Source Math: the readout source index, probe and unit; the Math item Off measures
+/// nothing (no unit, `measure_math` false) while the Source stays Math (the readout then shows '-',
+/// measure::source_value).
 #[test]
 fn math_measure_source_follows_the_math_item() {
     let mut m = crate::menu_harness::Menu::default();
@@ -968,8 +978,8 @@ fn math_measure_source_follows_the_math_item() {
     assert_ne!(screen::dirty(&drawn(&v), &drawn(&x)), 0, "values of the Math source are drawn");
 }
 
-/// Five statistics pushes inside one 500 ms readout tick (the fw pushes every fresh 100 ms tick) mark
-/// the Stats rows dirty once, at the latch; Trend labels follow the same stamp.
+/// Five statistics pushes inside one 500 ms readout tick (the fw pushes every fresh 100 ms tick)
+/// mark the Stats rows dirty once, at the latch; Trend labels follow the same stamp.
 #[test]
 fn dirty_stats_rows_follow_the_latched_stamp_not_each_push() {
     let mut o = own();
@@ -1055,8 +1065,9 @@ fn bode_plot_owning_the_trend_lane_draws_no_trend_labels() {
     );
 }
 
-/// Statsband a Stats stamp change marks the rows of the lines shown, not the six-type panel; a change of
-/// the type count (the user settings differ) repaints at least the rows of the larger panel.
+/// Statsband a Stats stamp change marks the rows of the lines shown, not the six-type panel; a
+/// change of the type count (the user settings differ) repaints at least the rows of the larger
+/// panel.
 #[test]
 fn dirty_stats_marks_only_the_shown_lines() {
     let mut o = own();
@@ -1118,8 +1129,9 @@ fn band_hashes(v: &Screen<'_>, held: bool) -> [u64; BANDS] {
     out
 }
 
-/// Screen rows (inclusive) that can hold a formatted text of `v`: the top and bottom bar texts, the label block (FFT or
-/// Math label, top right) and the FFT range, the cursor readout box (also dodged below the label block), the REF info lines.
+/// Screen rows (inclusive) that can hold a formatted text of `v`: the top and bottom bar texts, the
+/// label block (FFT or Math label, top right) and the FFT range, the cursor readout box (also
+/// dodged below the label block), the REF info lines.
 fn text_rows(v: &Screen<'_>) -> std::vec::Vec<(i32, i32)> {
     let mut rows = std::vec![main_screen::TOP_BAR_TEXT_ROWS, main_screen::BOTTOM_BAR_TEXT_ROWS];
     let label = label_of(v.shown, &v.fft);
@@ -1292,9 +1304,10 @@ fn bands_without_text_rows_format_no_values() {
 }
 
 /// The cursor readout box, the FFT range text and the REF info lines never share a
-/// pixel: every combination of (no / voltage / time cursors, with the voltage lines at the top, middle, bottom) x FFT
-/// on / off x (no / two shown / "missing" REF lines). Each text is drawn alone into a blank frame at the place
-/// `screen::left_tops` gives (the same call the screen draw makes); the box is its `readout_area` (top left).
+/// pixel: every combination of (no / voltage / time cursors, with the voltage lines at the top,
+/// middle, bottom) x FFT on / off x (no / two shown / "missing" REF lines). Each text is drawn
+/// alone into a blank frame at the place `screen::left_tops` gives (the same call the screen draw
+/// makes); the box is its `readout_area` (top left).
 #[test]
 fn readout_box_range_text_and_ref_lines_share_no_pixel() {
     let fft = scope_core::fft::Fft { on: true, ..Default::default() };
@@ -1316,7 +1329,8 @@ fn readout_box_range_text_and_ref_lines_share_no_pixel() {
         (1, cursor::Kind::Volt(scope_core::channel::ChannelId::Ch1)),
         (3, cursor::Kind::Time),
     ] {
-        // voltage line pairs: default (upper / lower), both at the top, around the middle, both at the bottom
+        // voltage line pairs: default (upper / lower), both at the top, around the middle, both at
+        // the bottom
         for rows in [None, Some([30, 40]), Some([100, 110]), Some([200, 210]), Some([30, 210])] {
             let mut o = own();
             o.menu.set(menu::Setting::CursorType, ctype);
@@ -1336,7 +1350,8 @@ fn readout_box_range_text_and_ref_lines_share_no_pixel() {
                             ..FftShown::default()
                         },
                     );
-                    // the range text alone: the label's own block at the top right is not part of the left stack
+                    // the range text alone: the label's own block at the top right is not part of
+                    // the left stack
                     let range = changed(&render(|f| {
                         fft_label::draw(f, label.as_ref(), range_top, &Default::default(), Direct);
                     }))
@@ -1379,7 +1394,8 @@ fn readout_box_range_text_and_ref_lines_share_no_pixel() {
                         range.is_disjoint(&refl),
                         "{ctx}: range text overlaps the REF info lines"
                     );
-                    // a REF line below a top box starts right under it, not 4 lines down regardless of the kind
+                    // a REF line below a top box starts right under it, not 4 lines down regardless
+                    // of the kind
                     if let (Some(a), false) = (area, refl.is_empty()) {
                         if a.y0 <= main_screen::REF_INFO_ROW && !fft_on {
                             assert_eq!(ref_top, a.y1 + 1, "{ctx}");
@@ -1575,13 +1591,15 @@ fn dodged_box_clears_the_labels(
 /// Time cursors whose active line is inside the box's top-left columns dodge
 /// the readout box to the top right (`cursor::readout_place`); a label block may sit there: the FFT
 /// label (rows 33..56),
-/// the FFT label of a CH1+CH2 view with both spectra (three lines, rows 33..68) or the Math label (one line, rows
-/// 33..44), so the dodged box must start right below the block's last row (`fft_label::last_row`). For every active
-/// choice (A / B / both) x label (none / FFT / FFT both spectra / Math) x (no / two) REF lines: the dodged box (the area
-/// `screen::draw` gives it: `cursor::readout_area`, checked against the pixels `cursor::draw_stacked` paints) shares
-/// no pixel with the label block or the REF lines, starts on the row after the block, and is really dodged. The old
-/// placement (box at the top of the trace area, `cursor::draw_stacked`) is checked to overlap the label block: the test
-/// fails there; the old fixed top (row 57, the two-line FFT block's next row) fails the both-spectra and Math cases.
+/// the FFT label of a CH1+CH2 view with both spectra (three lines, rows 33..68) or the Math label
+/// (one line, rows 33..44), so the dodged box must start right below the block's last row
+/// (`fft_label::last_row`). For every active choice (A / B / both) x label (none / FFT / FFT both
+/// spectra / Math) x (no / two) REF lines: the dodged box (the area `screen::draw` gives it:
+/// `cursor::readout_area`, checked against the pixels `cursor::draw_stacked` paints) shares no
+/// pixel with the label block or the REF lines, starts on the row after the block, and is really
+/// dodged. The old placement (box at the top of the trace area, `cursor::draw_stacked`) is checked
+/// to overlap the label block: the test fails there; the old fixed top (row 57, the two-line FFT
+/// block's next row) fails the both-spectra and Math cases.
 #[test]
 fn dodged_readout_box_and_fft_label_block_share_no_pixel() {
     let mut two = refs::RefShown::new();
@@ -1616,8 +1634,9 @@ fn dodged_readout_box_and_fft_label_block_share_no_pixel() {
     assert_eq!(checked, 3 * 4 * 2);
 }
 
-/// The System (DMM, GEN) and Save (GEN) overlays draw the menu bar over rows 209..239 of the mode screen; closing
-/// restores the mode screen's own bar; opening, an item step and closing mark every band.
+/// The System (DMM, GEN) and Save (GEN) overlays draw the menu bar over rows 209..239 of the mode
+/// screen; closing restores the mode screen's own bar; opening, an item step and closing mark every
+/// band.
 #[test]
 fn overlay_menu_draws_over_the_dmm_and_gen_soft_key_rows_and_marks_the_page() {
     let bar_diff = |a: &Image, b: &Image| {
@@ -1718,8 +1737,9 @@ fn math_keeps_the_ch2_box_and_draws_the_math_label() {
 
 // ---- the GEN page's band clip changes no band image ----
 
-/// The corpus: every GEN shape (Sine, Square, Ramp, Pulse with edges and the row window scrolled, a built-in Arb,
-/// a file ARB with its table loaded and without) and the open Save / System menus over the GEN page.
+/// The corpus: every GEN shape (Sine, Square, Ramp, Pulse with edges and the row window scrolled, a
+/// built-in Arb, a file ARB with its table loaded and without) and the open Save / System menus
+/// over the GEN page.
 #[expect(
     clippy::vec_init_then_push,
     reason = "the test appends the cases one by one, each with its own helper call; a vec! literal would lose that"
@@ -2015,8 +2035,8 @@ fn band_count_status_only_scope() {
     }
 }
 
-/// The one page rule (fw screen_view! + shown_note): a test screen in range beats every mode; none or out
-/// of range = the mode's live page.
+/// The one page rule (fw screen_view! + shown_note): a test screen in range beats every mode; none
+/// or out of range = the mode's live page.
 #[test]
 fn page_test_screen_beats_mode() {
     use scope_core::instrument::Mode;
@@ -2035,8 +2055,8 @@ fn page_test_screen_beats_mode() {
     }
 }
 
-/// The one overlay rule (fw screen_view! + the SETUP2? / SETUP3? code): About beats the image panel (the
-/// panel is not asked then), the image panel beats none; codes 0 / 1 / 2.
+/// The one overlay rule (fw screen_view! + the SETUP2? / SETUP3? code): About beats the image panel
+/// (the panel is not asked then), the image panel beats none; codes 0 / 1 / 2.
 #[test]
 fn overlay_about_beats_image() {
     use crate::fpga_image::ImageNote;
@@ -2067,8 +2087,11 @@ fn overlay_about_beats_image() {
     );
 }
 
-/// `Drawn` holds change keys, not the values of the analysis views: its size is what `Drawn::update` holds twice on its fw stack
-/// frame (fw stack-frame check: update <= 960 B). Host sizes (816 with `Menu::list_sel`: the host Menu had no padding left, the fw Menu stays within its 72 B guard; 832 with the ten serial-trigger Settings, +10 B of UserSettings padded to 16 on the host, main sizes the fw frame); the fw's are smaller (8 B `&str`).
+/// `Drawn` holds change keys, not the values of the analysis views: its size is what
+/// `Drawn::update` holds twice on its fw stack frame (fw stack-frame check: update <= 960 B). Host
+/// sizes (816 with `Menu::list_sel`: the host Menu had no padding left, the fw Menu stays within
+/// its 72 B guard; 832 with the ten serial-trigger Settings, +10 B of UserSettings padded to 16 on
+/// the host, main sizes the fw frame); the fw's are smaller (8 B `&str`).
 #[test]
 fn drawn_holds_keys_not_view_values() {
     assert!(
@@ -2078,8 +2101,8 @@ fn drawn_holds_keys_not_view_values() {
     );
 }
 
-/// A file table of the same GEN settings: a load runs through slot 0 (`ArbLoad` clears the preview at its start), so
-/// the GEN page redraws when it starts and when it ends, with equal settings.
+/// A file table of the same GEN settings: a load runs through slot 0 (`ArbLoad` clears the preview
+/// at its start), so the GEN page redraws when it starts and when it ends, with equal settings.
 #[test]
 fn dirty_gen_table_load_marks_the_gen_page() {
     let mut o = own();
@@ -2144,8 +2167,9 @@ fn dirty_fft_peak_table_change_marks_every_band() {
     assert_eq!(screen::dirty(&a, &at(None)), crate::ALL_BANDS);
 }
 
-/// `Drawn::update` takes the FFT label key from the `FftMemo` while the label inputs repeat (no `fft_label`
-/// call), gives the `Drawn::of` result, and rebuilds it when an input changes (the peak's shown value, the view config).
+/// `Drawn::update` takes the FFT label key from the `FftMemo` while the label inputs repeat (no
+/// `fft_label` call), gives the `Drawn::of` result, and rebuilds it when an input changes (the
+/// peak's shown value, the view config).
 #[test]
 fn update_memoizes_the_fft_label_key() {
     use scope_core::fft::{Fft, Unit};
@@ -2180,9 +2204,10 @@ fn update_memoizes_the_fft_label_key() {
     }
 }
 
-/// The `FftMemo` keeps only what the label reads of the shown `Setup` (sample rate, channels on, ranges): a changed
-/// field the label reads (a time base = the sample rate, a channel's range with the dBV Unit) rebuilds the key, a changed field it
-/// does not read (a channel's position, the trigger source) keeps it.
+/// The `FftMemo` keeps only what the label reads of the shown `Setup` (sample rate, channels on,
+/// ranges): a changed field the label reads (a time base = the sample rate, a channel's range with
+/// the dBV Unit) rebuilds the key, a changed field it does not read (a channel's position, the
+/// trigger source) keeps it.
 #[test]
 fn memo_compares_the_setup_fields_the_label_reads() {
     use scope_core::fft::{Fft, Unit};

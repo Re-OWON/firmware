@@ -1,6 +1,7 @@
-//! Pixel goldens: one CRC-32 per named state of the product screen over the whole 320 x 240 frame, taken twice
-//! (the screen swept band by band in order, and every band drawn alone in reverse order into a fresh buffer).
-//! The table is `pixel_golden_table.rs`; a changed picture fails by state name.
+//! Pixel goldens: one CRC-32 per named state of the product screen over the whole 320 x 240 frame,
+//! taken twice (the screen swept band by band in order, and every band drawn alone in reverse order
+//! into a fresh buffer). The table is `pixel_golden_table.rs`; a changed picture fails by state
+//! name.
 
 extern crate std;
 use crate::BandFrame;
@@ -93,8 +94,8 @@ fn menu_after(keys: &[Key]) -> Menu {
     m
 }
 
-/// Every page of every menu level under `user`'s choices, the menu open over the scope screen. `only` keeps the states
-/// whose name has it.
+/// Every page of every menu level under `user`'s choices, the menu open over the scope screen.
+/// `only` keeps the states whose name has it.
 fn menu_page_cases(user: &crate::menu::UserSettings, prefix: &str, only: &str) -> Vec<Case> {
     every_menu_page(user)
         .into_iter()
@@ -328,7 +329,8 @@ fn scope_cases() -> Vec<Case> {
     out
 }
 
-/// Popups, prompts and the Upgrade box of the open menu over the scope screen, and the decode bus row.
+/// Popups, prompts and the Upgrade box of the open menu over the scope screen, and the decode bus
+/// row.
 fn popup_cases() -> Vec<Case> {
     use crate::menu::{Act, UpgradeState};
     let mut out = Vec::new();
@@ -407,8 +409,8 @@ fn popup_cases() -> Vec<Case> {
     out
 }
 
-/// The meter page: link states, every function, hold, REL, statistics, notes. Payloads b1..b7 as the chip sends them
-/// (dmm_tests `pl`: code / range nibbles, count big endian, b4..b7).
+/// The meter page: link states, every function, hold, REL, statistics, notes. Payloads b1..b7 as
+/// the chip sends them (dmm_tests `pl`: code / range nibbles, count big endian, b4..b7).
 fn dmm_cases() -> Vec<Case> {
     use dmm::{Link, Session};
     fn running() -> Session {
@@ -475,8 +477,8 @@ fn dmm_cases() -> Vec<Case> {
     out
 }
 
-/// The generator page: every shape, the modulation modes, the ARB preview (built-in, loaded file, no table), the row
-/// cursor, the output state, the menus over it.
+/// The generator page: every shape, the modulation modes, the ARB preview (built-in, loaded file,
+/// no table), the row cursor, the output state, the menus over it.
 #[expect(
     clippy::vec_init_then_push,
     reason = "the test appends the golden cases one by one, each with its own check in between; a vec! literal would lose that"
@@ -582,7 +584,8 @@ fn the_screens_keep_their_pixels() {
         assert!(seen.insert(c.name.clone()), "two states are named '{}'", c.name);
         let img = swept(c);
         let crc = crc32(img.as_bytes());
-        // Review aid: PIXEL_GOLDEN_PPM=<empty dir> writes one picture per state (key colour dark grey).
+        // Review aid: PIXEL_GOLDEN_PPM=<empty dir> writes one picture per state (key colour dark
+        // grey).
         if let Some(dir) = std::env::var_os("PIXEL_GOLDEN_PPM") {
             let file = c.name.replace(|ch: char| !ch.is_ascii_alphanumeric(), "_");
             crate::tests::write_ppm(
@@ -599,9 +602,10 @@ fn the_screens_keep_their_pixels() {
         got.push((c.name.clone(), crc));
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
-    // A state that looks like another proves nothing for its own change: the pairs below look alike on purpose
-    // (the Info and Hint tones are both white; XY and the stop / single marks draw no overlay pixel of their own;
-    // test screen 2 holds the number of the deleted skeleton with an all-key screen).
+    // A state that looks like another proves nothing for its own change: the pairs below look alike
+    // on purpose (the Info and Hint tones are both white; XY and the stop / single marks draw no
+    // overlay pixel of their own; test screen 2 holds the number of the deleted skeleton with an
+    // all-key screen).
     const ALIKE: [(&str, &str); 5] = [
         ("test screen key", "test screen reserved"),
         ("scope note hint", "scope note info"),

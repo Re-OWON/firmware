@@ -37,11 +37,13 @@ pub const STB_MAV: u8 = 1 << 4;
 pub const STB_ESB: u8 = 1 << 5;
 pub const STB_RQS: u8 = 1 << 6;
 
-/// The transport's response sink: bytes, not text (binary replies). `Full` = no room; the message is dropped.
+/// The transport's response sink: bytes, not text (binary replies). `Full` = no room; the message
+/// is dropped.
 pub trait Output {
     fn write_bytes(&mut self, bytes: &[u8]) -> Result<(), Full>;
-    /// Bytes `write_bytes` still takes (a handler whose reply exceeds the transport buffer suspends before it is full
-    /// and continues once the partial reply left: `Response::room`). Default: unbounded.
+    /// Bytes `write_bytes` still takes (a handler whose reply exceeds the transport buffer suspends
+    /// before it is full and continues once the partial reply left: `Response::room`). Default:
+    /// unbounded.
     fn room(&self) -> usize {
         usize::MAX
     }
@@ -71,11 +73,12 @@ impl ErrorPop<'_> {
     }
 }
 
-/// Handler of a command (set) form. Take every parameter (or call `params.done()`) before changing the device:
-/// leftover items are -108 after the handler ran.
+/// Handler of a command (set) form. Take every parameter (or call `params.done()`) before changing
+/// the device: leftover items are -108 after the handler ran.
 pub type SetFn<D> = for<'v> fn(&mut <D as Device>::Run<'v>, &mut Call) -> Result<(), Error>;
-/// Handler of a query form: writes the response data (no separators, no terminator) with `write!` or `bytes()`.
-/// A failed write may be returned with `?` (fmt::Error -> -400); the engine sees the overflow itself.
+/// Handler of a query form: writes the response data (no separators, no terminator) with `write!`
+/// or `bytes()`. A failed write may be returned with `?` (fmt::Error -> -400); the engine sees the
+/// overflow itself.
 pub type QueryFn<D> =
     for<'v> fn(&mut <D as Device>::Run<'v>, &mut Call, &mut Response) -> Result<(), Error>;
 
@@ -91,7 +94,8 @@ pub fn system_error_next<D: Device>(
     Ok(())
 }
 
-/// One keyword of the command tree. `keyword` uses SCPI notation: the capital letters (and digits) form the short form.
+/// One keyword of the command tree. `keyword` uses SCPI notation: the capital letters (and digits)
+/// form the short form.
 pub struct Node<D: Device> {
     pub keyword: &'static str,
     pub item: D::Item,
@@ -133,8 +137,9 @@ impl<D: Device> Item<D> for Handlers<D> {
     }
 }
 
-/// A command tree's device. `Run<'v>` = what the handlers (and the common commands) get for one engine run (execute /
-/// resume): built by the caller around the run, it may borrow the caller's state for that run only (a safe read view). A device without borrows: `type Run<'v> = Self`.
+/// A command tree's device. `Run<'v>` = what the handlers (and the common commands) get for one
+/// engine run (execute / resume): built by the caller around the run, it may borrow the caller's
+/// state for that run only (a safe read view). A device without borrows: `type Run<'v> = Self`.
 pub trait Device: Sized + 'static {
     type Run<'v>: Common;
     /// What its nodes do (`Handlers<Self>` when every node has its own handlers).
@@ -151,7 +156,8 @@ pub trait Common {
     fn self_test(&mut self) -> i32 {
         0
     }
-    /// `*TRG`: one trigger (a device without a triggerable function: -113, as any undefined header).
+    /// `*TRG`: one trigger (a device without a triggerable function: -113, as any undefined
+    /// header).
     fn trigger(&mut self) -> Result<(), Error> {
         Err(Error::UNDEFINED_HEADER)
     }
@@ -188,10 +194,12 @@ pub struct Scpi<D: Device> {
     sre: u8,
 }
 
-/// The response message of one `execute`. Implements `fmt::Write` for text; `bytes()` for binary data.
+/// The response message of one `execute`. Implements `fmt::Write` for text; `bytes()` for binary
+/// data.
 pub struct Response<'a> {
     out: &'a mut dyn Output,
-    /// The previous response was text (a ';' goes before the next text response, '\n' after the last).
+    /// The previous response was text (a ';' goes before the next text response, '\n' after the
+    /// last).
     last_text: bool,
     /// An earlier response of this message (text or binary) is queued: the MAV of `*STB?`.
     answered: bool,
@@ -199,7 +207,8 @@ pub struct Response<'a> {
     separator_due: bool,
     raw: bool,
     failed: bool,
-    /// The current response wrote bytes (a handler suspending after a partial reply continues it: no second ';').
+    /// The current response wrote bytes (a handler suspending after a partial reply continues it:
+    /// no second ';').
     wrote: bool,
 }
 
@@ -299,7 +308,8 @@ impl Write for Response<'_> {
 pub fn keyword_matches(pattern: &str, input: &str) -> bool {
     let short_len =
         pattern.bytes().take_while(|b| b.is_ascii_uppercase() || b.is_ascii_digit()).count();
-    // A keyword like "CH1" is all short form; trailing digits after lower case ("MEASurement2") are not used by the tree.
+    // A keyword like "CH1" is all short form; trailing digits after lower case ("MEASurement2") are
+    // not used by the tree.
     input.eq_ignore_ascii_case(pattern) || input.eq_ignore_ascii_case(&pattern[..short_len])
 }
 
@@ -319,7 +329,8 @@ impl<D: Device> Scpi<D> {
         self.esr
     }
 
-    /// Status byte for `*STB?` and USB488 READ_STATUS_BYTE; `mav` = the transport holds an unread response.
+    /// Status byte for `*STB?` and USB488 READ_STATUS_BYTE; `mav` = the transport holds an unread
+    /// response.
     pub fn status_byte(&self, mav: bool) -> u8 {
         let mut stb = 0;
         if !self.errors.is_empty() {
@@ -337,8 +348,9 @@ impl<D: Device> Scpi<D> {
         stb
     }
 
-    /// Device clear (USBTMC INITIATE_CLEAR, 488.2 5.8): input/output state of the transport is dropped by the
-    /// transport; a suspended message is dropped here (the fw ends the read-out it waits for).
+    /// Device clear (USBTMC INITIATE_CLEAR, 488.2 5.8): input/output state of the transport is
+    /// dropped by the transport; a suspended message is dropped here (the fw ends the read-out it
+    /// waits for).
     pub fn device_clear(&mut self) {
         self.suspended = None;
     }
@@ -349,9 +361,9 @@ impl<D: Device> Scpi<D> {
         self.suspended.as_ref().map(|(from, _)| *from)
     }
 
-    /// Executes one program message of `from`. Err only when `out` is full (the transport drops the partial output; a
-    /// suspension is dropped with it). `Run::Suspended`: a handler waits for fw data, call `resume` with the same
-    /// message and output once it is there.
+    /// Executes one program message of `from`. Err only when `out` is full (the transport drops the
+    /// partial output; a suspension is dropped with it). `Run::Suspended`: a handler waits for fw
+    /// data, call `resume` with the same message and output once it is there.
     pub fn execute(
         &mut self,
         from: Transport,
@@ -364,8 +376,8 @@ impl<D: Device> Scpi<D> {
         self.run(from, device, message, out, start)
     }
 
-    /// Continues a suspended message at the unit that suspended (that unit runs again). Without a suspension:
-    /// `Run::Complete`, nothing written.
+    /// Continues a suspended message at the unit that suspended (that unit runs again). Without a
+    /// suspension: `Run::Complete`, nothing written.
     pub fn resume(
         &mut self,
         device: &mut D::Run<'_>,
@@ -405,8 +417,9 @@ impl<D: Device> Scpi<D> {
             let (unit, next, terminator) = split_unit(rest);
             let unit = unit.trim_ascii_start();
             if !unit.is_empty() && !skip_to_terminator {
-                // a suspending handler that wrote nothing re-runs as if it came first; one that wrote part of its
-                // reply (the transport sends it meanwhile) continues it without a second ';'
+                // a suspending handler that wrote nothing re-runs as if it came first; one that
+                // wrote part of its reply (the transport sends it meanwhile) continues it without a
+                // second ';'
                 let mut here = ResumeAt {
                     offset: message.len() - rest.len(),
                     base,
@@ -422,7 +435,8 @@ impl<D: Device> Scpi<D> {
                     }
                     Err(UnitError::Stop(Stop::Error(e))) => {
                         self.push_error(e);
-                        // IEEE 488.2 6.1.6.1.3: after a command error the rest of the message is not executed.
+                        // IEEE 488.2 6.1.6.1.3: after a command error the rest of the message is
+                        // not executed.
                         if e.is_command_error() {
                             skip_to_terminator = true;
                         }
@@ -457,7 +471,8 @@ impl<D: Device> Scpi<D> {
         Ok(())
     }
 
-    /// One message unit. `base` is updated as soon as the header resolves (before the handler runs).
+    /// One message unit. `base` is updated as soon as the header resolves (before the handler
+    /// runs).
     fn unit(
         &mut self,
         device: &mut D::Run<'_>,
@@ -651,9 +666,10 @@ impl<E: Into<Stop>> From<E> for UnitError {
     }
 }
 
-/// Splits at the first ';' or '\n' outside quotes and outside a definite block. A '#' that starts no complete block
-/// and no `#H`/`#Q`/`#B` number ends the scan: the rest of the message is one unit (it gets -161 and nothing of it runs).
-/// Returns (unit, rest after the separator, separator was '\n').
+/// Splits at the first ';' or '\n' outside quotes and outside a definite block. A '#' that starts
+/// no complete block and no `#H`/`#Q`/`#B` number ends the scan: the rest of the message is one
+/// unit (it gets -161 and nothing of it runs). Returns (unit, rest after the separator, separator
+/// was '\n').
 #[expect(
     clippy::match_same_arms,
     reason = "the arms stay apart: each names its own case of the table, so a later change of one case does not silently change the other"
@@ -672,8 +688,9 @@ fn split_unit(message: &[u8]) -> (&[u8], Option<&[u8]>, bool) {
                     i += len;
                     continue;
                 }
-                // `#0` (indefinite block: ends with the transfer), a cut or malformed block, a bare '#': -161 and the
-                // rest of the transfer is that block's payload, not commands. `#H` `#Q` `#B` are numbers.
+                // `#0` (indefinite block: ends with the transfer), a cut or malformed block, a bare
+                // '#': -161 and the rest of the transfer is that block's payload, not commands.
+                // `#H` `#Q` `#B` are numbers.
                 if !matches!(message.get(i + 1), Some(b'H' | b'h' | b'Q' | b'q' | b'B' | b'b')) {
                     return (message, None, false);
                 }

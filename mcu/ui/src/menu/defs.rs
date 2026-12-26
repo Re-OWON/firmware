@@ -2,16 +2,17 @@
 use super::*;
 use crate::note::UNIT_GAP;
 
-/// Settings no menu item shows (nothing reads them): each keeps its byte of the stored record, and a loaded byte is
-/// limited to the option count it was written under.
+/// Settings no menu item shows (nothing reads them): each keeps its byte of the stored record, and
+/// a loaded byte is limited to the option count it was written under.
 pub const RETIRED: [(Setting, u8); 2] = [
     (Setting::Refresh, 1),      // High, Low
     (Setting::MeasureType, 15), // the Type popup's highlight (`Menu` holds it)
 ];
 
 /// The acts are ONE list; the macro declares the enum, `ALL` (declaration order) and `code` (= the
-/// index in `ALL`, the number the console `SETUP3?` reply names an item-box note's act by), so a new act cannot get a
-/// code without being in `ALL` (before: a hand-kept `ALL` and a hand-numbered `code` could drift, `from_code` None).
+/// index in `ALL`, the number the console `SETUP3?` reply names an item-box note's act by), so a
+/// new act cannot get a code without being in `ALL` (before: a hand-kept `ALL` and a hand-numbered
+/// `code` could drift, `from_code` None).
 macro_rules! acts {
     ($( $(#[$m:meta])* $v:ident, )*) => {
         /// Actions the menu cannot carry out itself.
@@ -47,8 +48,8 @@ acts! {
     CallSetting,
     SaveReference,
     SaveFile,
-    /// The Shot key (`app::key_route::route_of`): the Save -> File -> Image save with the File Type setting ignored
-    /// (manual: the Shot key saves the screen as a BMP on every screen).
+    /// The Shot key (`app::key_route::route_of`): the Save -> File -> Image save with the File Type
+    /// setting ignored (manual: the Shot key saves the screen as a BMP on every screen).
     SaveImage,
     DefaultSetting,
     FactorySetting,
@@ -58,8 +59,9 @@ acts! {
     Upgrade,
     /// A press on the Upgrade item while armed (= console DISARM; no confirm: the safe direction).
     UpgradeDisarm,
-    /// No action, the key of the lane-1 owner note ("FFT off" on the Math item, "Math off" on the FFT
-    /// item): choosing one owner of span lane 1 switches the previous one off (spans::LaneOwner).
+    /// No action, the key of the lane-1 owner note ("FFT off" on the Math item, "Math off" on the
+    /// FFT item): choosing one owner of span lane 1 switches the previous one off
+    /// (spans::LaneOwner).
     Lane1,
     /// Save > File with Type Log csv: F4 starts the data log (the file LOG<n>.CSV).
     LogStart,
@@ -71,34 +73,39 @@ acts! {
     /// HOR page 3 "Segments" changed (`UserSettings::seg_choice`): the fw copies the choice into
     /// `Setup::segments` and re-applies (it takes effect at the next record start).
     Segments,
-    /// HOR page 3 "Segment" pressed while held: select the next segment (+1, wrapping at the count shown by
-    /// `Menu::segments` finished); the fw routes it to `Acquire::select_segment` and sets `MenuInputs::segments` again.
+    /// HOR page 3 "Segment" pressed while held: select the next segment (+1, wrapping at the count
+    /// shown by `Menu::segments` finished); the fw routes it to `Acquire::select_segment` and sets
+    /// `MenuInputs::segments` again.
     SegmentNext,
-    /// Measure > Bode "Go": the menu set `UserSettings::bode_running` and took the Trend lane; the app starts
-    /// the sweep on its next measure tick (app::bode). No fw action.
+    /// Measure > Bode "Go": the menu set `UserSettings::bode_running` and took the Trend lane; the
+    /// app starts the sweep on its next measure tick (app::bode). No fw action.
     BodeGo,
-    /// F4 while the sweep runs: clears the run bit (the app stops it and restores the generator frequency).
+    /// F4 while the sweep runs: clears the run bit (the app stops it and restores the generator
+    /// frequency).
     BodeStop,
-    /// The decode event list (Measure > Decode page 2 List On) takes the arrows: Up / Down one row, Left / Right one
-    /// page (64 rows), Left + Right jumps the window to the selected frame (its first sample in the screen centre).
-    /// The fw moves `Menu::list_cursor` within the job's entry count
-    /// (decode::table::Cursor::moved).
+    /// The decode event list (Measure > Decode page 2 List On) takes the arrows: Up / Down one row,
+    /// Left / Right one page (64 rows), Left + Right jumps the window to the selected frame (its
+    /// first sample in the screen centre). The fw moves `Menu::list_cursor` within the job's entry
+    /// count (decode::table::Cursor::moved).
     ListUp,
     ListDown,
     ListPageUp,
     ListPageDown,
     ListJump,
-    /// Measure > Decode page 2 Export: the whole event list to DECODE.CSV (one re-decode per 64 rows).
+    /// Measure > Decode page 2 Export: the whole event list to DECODE.CSV (one re-decode per 64
+    /// rows).
     DecodeExport,
-    /// Measure > Bode page 2 Export: the sweep's points to BODE.CSV (files::bode_csv, rows read from the Trend ring).
+    /// Measure > Bode page 2 Export: the sweep's points to BODE.CSV (files::bode_csv, rows read
+    /// from the Trend ring).
     BodeExport,
     /// Measure > FFT page 3 Export: the held view's columns and peak table to FFT.CSV.
     FftExport,
     /// System > System > Unsafe drive: restart into the bootloader's USB drive (the one the
     /// System key at power-on starts), where the host has the whole drive and no app writes.
     Unsafe,
-    /// System page 2 Restore (shown while SYSTEM/TABLE.BIN differs or is missing, `UserSettings::table_restore`): the fw
-    /// writes the file again from this scope's calibration (`fw::drive::restore_table`).
+    /// System page 2 Restore (shown while SYSTEM/TABLE.BIN differs or is missing,
+    /// `UserSettings::table_restore`): the fw writes the file again from this scope's calibration
+    /// (`fw::drive::restore_table`).
     Restore,
 }
 
@@ -108,8 +115,8 @@ impl Act {
         self as u8
     }
 
-    /// The act writes to the drive (a file, a REF or a setting slot): the fw refuses it while the battery is low or the
-    /// USB host has just written. Exhaustive, so a new act must answer.
+    /// The act writes to the drive (a file, a REF or a setting slot): the fw refuses it while the
+    /// battery is low or the USB host has just written. Exhaustive, so a new act must answer.
     pub const fn writes_drive(self) -> bool {
         match self {
             Act::SaveSetting
@@ -154,9 +161,9 @@ impl Act {
     }
 }
 
-/// What the Upgrade item shows: the bootloader's update flag (status page word 2) in `MenuInputs::upgrade`, from
-/// three writers: `effects` on a written flag, the fw after a console ARM/DISARM, and the fw's poll (an arm from an
-/// earlier boot, a flag changed elsewhere).
+/// What the Upgrade item shows: the bootloader's update flag (status page word 2) in
+/// `MenuInputs::upgrade`, from three writers: `effects` on a written flag, the fw after a console
+/// ARM/DISARM, and the fw's poll (an arm from an earlier boot, a flag changed elsewhere).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum UpgradeState {
     Idle = 0,
@@ -175,13 +182,15 @@ impl UpgradeState {
 /// What a key press did (for the instrument and the redraw).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Event {
-    /// The key is not a menu key in this state (the caller handles it: arrows, RUN/STOP, Auto, ...).
+    /// The key is not a menu key in this state (the caller handles it: arrows, RUN/STOP, Auto,
+    /// ...).
     Ignored,
     /// The bar changed (opened, page, submenu, closed, confirm prompt): redraw only.
     Redraw,
     Set(Setting, u8),
-    /// A Math / Invert / Trend field was pressed (a packed `UserSettings` field, no `Setting`): the menu choices apply
-    /// again (the channel enables follow). The console `KEY` reply names this, not a setting that was not touched.
+    /// A Math / Invert / Trend field was pressed (a packed `UserSettings` field, no `Setting`): the
+    /// menu choices apply again (the channel enables follow). The console `KEY` reply names this,
+    /// not a setting that was not touched.
     Reapply,
     /// A Measure > FFT item was pressed: its next option goes into the FFT view config (the owner,
     /// take_run::set_fft_view; app::controls::fft_item_store) and the menu choices apply. A
@@ -189,7 +198,8 @@ pub enum Event {
     /// fast-flash margin).
     Fft(scope_core::fft::MenuItem),
     /// Up in the peek list of a Measure > FFT item with more than two options: its previous option
-    /// (`MenuItem::prev_option`) into the FFT view config, as `Fft` otherwise (one byte, `Event` keeps its size).
+    /// (`MenuItem::prev_option`) into the FFT view config, as `Fft` otherwise (one byte, `Event`
+    /// keeps its size).
     FftBack(scope_core::fft::MenuItem),
     Do(Act),
 }
@@ -214,34 +224,39 @@ impl From<Event> for KeyResult {
 pub enum Field {
     Fft(scope_core::fft::MenuItem),
     Decode(scope_core::decode::menu::DecodeItem),
-    /// Measure > Auto > Show: Off / On / Stats / All (`UserSettings::show`, not saved beyond MeasureOn).
+    /// Measure > Auto > Show: Off / On / Stats / All (`UserSettings::show`, not saved beyond
+    /// MeasureOn).
     Show,
-    /// CH1 / CH2 page 2 Math: Off / A+B / A-B / AxB / LPF1 / LPF2 (`UserSettings::math`, not saved): the Math trace owns
-    /// span lane 1 (fpgamap::take_run::TakeRunner::set_math).
+    /// CH1 / CH2 page 2 Math: Off / A+B / A-B / AxB / LPF1 / LPF2 (`UserSettings::math`, not
+    /// saved): the Math trace owns span lane 1 (fpgamap::take_run::TakeRunner::set_math).
     Math,
-    /// CH1 / CH2 page 3 Cutoff of the Math LPF (`UserSettings::math_cutoff`, not saved): the -3 dB point as a fraction of
-    /// the sample rate (chan_math::CUTOFF_OPTIONS); applies while Math is LPF1 / LPF2.
+    /// CH1 / CH2 page 3 Cutoff of the Math LPF (`UserSettings::math_cutoff`, not saved): the -3 dB
+    /// point as a fraction of the sample rate (chan_math::CUTOFF_OPTIONS); applies while Math is
+    /// LPF1 / LPF2.
     MathCutoff,
     /// CH1 / CH2 page 2 Invert: Off / On of the channel (`UserSettings::invert`): negated ADC
     /// gain in the front end (scope_core::fe::front_end), the zero marker stays.
     Invert(ChannelId),
-    /// HOR page 2 Hold: Normal / Average / Envelope / Persist (`UserSettings::hold`, not saved): the display
-    /// hold of the span frames (fpgamap::take_run::TakeRunner::set_hold).
+    /// HOR page 2 Hold: Normal / Average / Envelope / Persist (`UserSettings::hold`, not saved):
+    /// the display hold of the span frames (fpgamap::take_run::TakeRunner::set_hold).
     Hold,
-    /// HOR page 2 On fail (`UserSettings::on_fail_stop`, not saved): Count / Stop, shown in F1 while Hold =
-    /// Mask (`shown_page_for`).
+    /// HOR page 2 On fail (`UserSettings::on_fail_stop`, not saved): Count / Stop, shown in F1
+    /// while Hold = Mask (`shown_page_for`).
     OnFail,
-    /// HOR page 3 Segments: Off / 2 / 4 / 8 / 16 (`UserSettings::seg_choice`, not saved), shown clamped to
-    /// the effective count (`MenuInputs::segments`).
+    /// HOR page 3 Segments: Off / 2 / 4 / 8 / 16 (`UserSettings::seg_choice`, not saved), shown
+    /// clamped to the effective count (`MenuInputs::segments`).
     Segments,
-    /// HOR page 3 Segment: "k/N", a press selects the next one, only while a segmented record is held.
+    /// HOR page 3 Segment: "k/N", a press selects the next one, only while a segmented record is
+    /// held.
     Segment,
-    /// Measure > Auto > Trend: Off / On (`UserSettings::trend`, not saved): the first chosen type's trend owns
-    /// span lane 1 (fpgamap::take_run::TakeRunner::set_trend), switching Math / the FFT view off.
+    /// Measure > Auto > Trend: Off / On (`UserSettings::trend`, not saved): the first chosen type's
+    /// trend owns span lane 1 (fpgamap::take_run::TakeRunner::set_trend), switching Math / the FFT
+    /// view off.
     Trend,
     /// Measure > Bode Start, Stop, Points (`UserSettings::bode`, not saved; scope_core::bode).
     Bode(BodeItem),
-    /// Measure > Decode page 2 List: Off / On (`UserSettings::decode_list`, not saved): the event list table.
+    /// Measure > Decode page 2 List: Off / On (`UserSettings::decode_list`, not saved): the event
+    /// list table.
     DecodeList,
 }
 
@@ -262,20 +277,22 @@ pub enum Item {
         value: u8,
     },
     /// A Measure > FFT or Measure > Decode item: each press selects the next option of that field;
-    /// the value lives in the FFT menu options the caller passes in and in `UserSettings::decode`, not in a `Setting` (not in the
-    /// saved-settings record). One variant for both: a second `Item` variant grew the hot main loop by 1.4 KB.
+    /// the value lives in the FFT menu options the caller passes in and in `UserSettings::decode`,
+    /// not in a `Setting` (not in the saved-settings record). One variant for both: a second `Item`
+    /// variant grew the hot main loop by 1.4 KB.
     Field {
         title: &'static str,
         item: Field,
         options: &'static [&'static str],
     },
-    /// A long list opened as a popup on its first press: the menu holds the highlighted entry, the checked
-    /// entries are `UserSettings::measures` (Measure > Auto > Type).
+    /// A long list opened as a popup on its first press: the menu holds the highlighted entry, the
+    /// checked entries are `UserSettings::measures` (Measure > Auto > Type).
     Checklist {
         title: &'static str,
         options: &'static [&'static str],
     },
-    /// `confirm` = a second press of the same key carries it out (manual: Default F3 twice, Factory F2 twice).
+    /// `confirm` = a second press of the same key carries it out (manual: Default F3 twice, Factory
+    /// F2 twice).
     Action {
         title: &'static str,
         label: &'static str,
@@ -375,7 +392,8 @@ pub(crate) fn fft_after(
     item.put(fft, if back { item.prev_option(o, math_on) } else { item.next_option(o, math_on) })
 }
 
-/// The FFT view's Source is the Math stream (the Math option is its op: FFT and Math stay on together).
+/// The FFT view's Source is the Math stream (the Math option is its op: FFT and Math stay on
+/// together).
 pub(super) fn fft_of_math(fft: scope_core::fft::MenuOptions) -> bool {
     scope_core::fft::MenuItem::Source.get(fft) == scope_core::fft::Source::MATH_OPTION
 }
@@ -395,12 +413,13 @@ const CH_MATH_SRC: &[&str] = &["CH1", "CH2", "Math"];
 /// The FFT item's Source options (Measure Source keeps CH_MATH_SRC).
 const FFT_SRC: &[&str] = &["CH1", "CH2", "Math", "CH1+CH2"];
 const COUPLING: &[&str] = &["DC", "AC", "Ground"];
-/// Feature decision (memory feature-decisions): 10X probe only, 1X = the probe switch position; then the current
-/// probes by their output scale (user::PROBE_FACTOR order): the readouts of that channel are in A.
+/// Feature decision (memory feature-decisions): 10X probe only, 1X = the probe switch position;
+/// then the current probes by their output scale (user::PROBE_FACTOR order): the readouts of that
+/// channel are in A.
 const PROBE: &[&str] = &["1X", "10X", "1mV/A", "10mV/A", "100mV/A", "1V/A"];
 const BANDWIDTH: &[&str] = &["Full", "20MHz"];
-/// The measurement types (Kind::ALL order): the one name table `measure_view::TYPE_NAMES` (fresh, a type's
-/// list entry and readout label are one name).
+/// The measurement types (Kind::ALL order): the one name table `measure_view::TYPE_NAMES` (fresh, a
+/// type's list entry and readout label are one name).
 pub const MEASURE_TYPES: &[&str] = &crate::measure_view::TYPE_NAMES;
 /// The Type popup's entries: the types, then "Clear all" (no type checked).
 /// The last entry is no type: it has no bit in the measures mask and no box.
@@ -428,7 +447,8 @@ pub(super) const MEASURE_LIST: [&str; 17] = {
 };
 const _: () = assert!(MEASURE_LIST.len() == MEASURE_TYPES.len() + 1);
 pub(super) const SLOTS_8: &[&str] = &["1", "2", "3", "4", "5", "6", "7", "8"];
-/// What the File no. item shows (index = Type wave/image, then the number - 1; same order as `SLOTS_8`).
+/// What the File no. item shows (index = Type wave/image, then the number - 1; same order as
+/// `SLOTS_8`).
 pub(crate) const FILE_NAMES: [[&str; 8]; 3] = [
     ["WAVE1", "WAVE2", "WAVE3", "WAVE4", "WAVE5", "WAVE6", "WAVE7", "WAVE8"],
     ["IMAGE1", "IMAGE2", "IMAGE3", "IMAGE4", "IMAGE5", "IMAGE6", "IMAGE7", "IMAGE8"],
@@ -484,9 +504,10 @@ pub static CH2: MenuDef = channel!(Ch2, "CH2", 1, Ch2Switch, Ch2Coupling, Ch2Pro
 /// HOR page 3 Segments options, index = `UserSettings::seg_choice` (0 = Off, n = 2^n segments).
 pub const SEGMENTS_OPTIONS: [&str; 5] = ["Off", "2", "4", "8", "16"];
 
-/// HOR page 3 Low-pass options, index = k of the FPGA's acquisition low-pass (0 = Off): the -3 dB corner of the two
-/// cascaded 2^k boxcars with one channel on (SINGLE: the 250 MSa/s a / b sequence) and with both on (DUAL: half).
-/// `shown_page_for` shows the DUAL table with both channels on; both have 5 options (`value_max`).
+/// HOR page 3 Low-pass options, index = k of the FPGA's acquisition low-pass (0 = Off): the -3 dB
+/// corner of the two cascaded 2^k boxcars with one channel on (SINGLE: the 250 MSa/s a / b
+/// sequence) and with both on (DUAL: half). `shown_page_for` shows the DUAL table with both
+/// channels on; both have 5 options (`value_max`).
 pub const LOW_PASS_SINGLE: [&str; 5] = ["Off", "45MHz", "20MHz", "10MHz", "5MHz"];
 pub const LOW_PASS_DUAL: [&str; 5] = ["Off", "22MHz", "10MHz", "5MHz", "2.5MHz"];
 
@@ -592,8 +613,9 @@ macro_rules! decode_menu {
     };
 }
 
-/// Measure key (two pages: F1 Auto, F2 Cursor, F3 FFT; page 2 F1 Decode, F2 Bode): F1 automatic measurement, F2 cursor measurement (manual 'Press [Measure] and the F1/F2 key'; the panel
-/// has no Cursor key).
+/// Measure key (two pages: F1 Auto, F2 Cursor, F3 FFT; page 2 F1 Decode, F2 Bode): F1 automatic
+/// measurement, F2 cursor measurement (manual 'Press [Measure] and the F1/F2 key'; the panel has no
+/// Cursor key).
 pub static MEASURE: MenuDef = MenuDef {
     id: MenuId::Measure,
     name: "Measure",
@@ -615,9 +637,9 @@ pub static MEASURE: MenuDef = MenuDef {
 };
 
 /// Measure > Decode: Decode Off / UART / I2C / SPI / CAN / LIN, Input(s), Setup >, Format.
-/// One menu per protocol (the Input item and the Setup differ): `MEASURE_DECODE` is the UART one and the target of the
-/// Measure menu's Decode slot; opening it and every press on the Decode item swap in `decode_def` of the chosen
-/// protocol (`DECODE_MENUS`, indexed by `Protocol`).
+/// One menu per protocol (the Input item and the Setup differ): `MEASURE_DECODE` is the UART one
+/// and the target of the Measure menu's Decode slot; opening it and every press on the Decode item
+/// swap in `decode_def` of the chosen protocol (`DECODE_MENUS`, indexed by `Protocol`).
 pub static MEASURE_DECODE: MenuDef =
     decode_menu!(MeasureDecode, "Input", CH_SRC, Item::Sub { title: "Setup", menu: &DECODE_SETUP });
 static DECODE_I2C: MenuDef =
@@ -685,8 +707,8 @@ pub(crate) static DECODE_OFF: MenuDef = MenuDef {
     ]],
 };
 
-/// The Decode menu for options `o`: `DECODE_OFF` while the on bit is clear (also for an old saved off + LIN value), else the
-/// menu of the protocol in use.
+/// The Decode menu for options `o`: `DECODE_OFF` while the on bit is clear (also for an old saved
+/// off + LIN value), else the menu of the protocol in use.
 pub fn decode_def(o: scope_core::decode::menu::DecodeOptions) -> &'static MenuDef {
     if scope_core::decode::menu::DecodeItem::Decode.get(o) == 0 {
         &DECODE_OFF
@@ -784,7 +806,9 @@ pub static MEASURE_AUTO: MenuDef = MenuDef {
     ]],
 };
 
-/// Measure > FFT: the view fields (three pages); the FFT is always the 16K take (Depth::S16K via menu_choices; K8..K1 stay console-only); a running roll record has no FFT, the held one has the 16K FFT.
+/// Measure > FFT: the view fields (three pages); the FFT is always the 16K take (Depth::S16K via
+/// menu_choices; K8..K1 stay console-only); a running roll record has no FFT, the held one has the
+/// 16K FFT.
 pub static MEASURE_FFT: MenuDef = MenuDef {
     id: MenuId::MeasureFft,
     name: "FFT",
@@ -932,7 +956,8 @@ pub static TRIGGER: MenuDef = MenuDef {
             Item::Action { title: "Force", label: "", act: Act::Force, confirm: false },
             Item::Next,
         ],
-        // The trigger types; `visible` hides what the type does not use. Pages 3 / 4: at most 3 + 2 items of the 5 (Slope shows all of them).
+        // The trigger types; `visible` hides what the type does not use. Pages 3 / 4: at most 3 + 2
+        // items of the 5 (Slope shows all of them).
         [
             Item::Choice { title: "Mode", setting: Setting::TriggerType, options: TRIG_MODES },
             Item::Choice {
@@ -943,8 +968,8 @@ pub static TRIGGER: MenuDef = MenuDef {
             Item::Choice { title: "Time", setting: Setting::TriggerTime, options: &TRIG_TIME_TEXT },
             Item::Next,
         ],
-        // Page 4 = Band, Holdoff; page 5 (Mode Serial only, `visible`; Next skips it for every other mode) = the
-        // "Serial" sub menu (the value needs up to 5 pages of its own).
+        // Page 4 = Band, Holdoff; page 5 (Mode Serial only, `visible`; Next skips it for every
+        // other mode) = the "Serial" sub menu (the value needs up to 5 pages of its own).
         [
             Item::Choice { title: "Band", setting: Setting::TriggerBand, options: &TRIG_BAND_TEXT },
             Item::Choice {
@@ -1028,14 +1053,14 @@ pub const TRIG_SERIAL_PAGE: u8 = 4;
 pub const NIBBLES: &[&str] =
     &["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "A", "B", "C", "D", "E", "F"];
 
-/// Mode options, index = `acq::TrigKind` (= `Setting::TriggerType`). Serial is refused unless the image has it and the
-/// decode protocol's lanes are on (`UserSettings::set` stores Edge then).
+/// Mode options, index = `acq::TrigKind` (= `Setting::TriggerType`). Serial is refused unless the
+/// image has it and the decode protocol's lanes are on (`UserSettings::set` stores Edge then).
 pub const TRIG_MODES: &[&str] = &["Edge", "Pulse", "Timeout", "Runt", "Slope", "Window", "Serial"];
 /// Condition options: false = longer than the time, true = shorter (`acq::TrigQual::shorter`).
 pub const TRIG_CONDITIONS: &[&str] = &["Longer", "Shorter"];
 
-/// Option text built at compile time from the tables of `fpgamap::acq` (one option per index; the values are typed once,
-/// there): the bytes and the used length.
+/// Option text built at compile time from the tables of `fpgamap::acq` (one option per index; the
+/// values are typed once, there): the bytes and the used length.
 type Txt = ([u8; 8], usize);
 
 const fn put_num(t: &mut Txt, mut v: u64) {
@@ -1063,9 +1088,9 @@ const fn put_str(t: &mut Txt, s: &[u8]) {
     t.1 += s.len();
 }
 
-/// "20ns" .. "500ms", "1s", "20s" of a time in ns (the 1-2-5 table is whole in its unit); no space between number and
-/// unit (`note::UNIT_GAP`). The micro prefix is `main_chrome::CHROME_PREFIX`, as in the header readouts: "500μs"
-/// (U+03BC, a glyph of the menu face).
+/// "20ns" .. "500ms", "1s", "20s" of a time in ns (the 1-2-5 table is whole in its unit); no space
+/// between number and unit (`note::UNIT_GAP`). The micro prefix is `main_chrome::CHROME_PREFIX`, as
+/// in the header readouts: "500μs" (U+03BC, a glyph of the menu face).
 const fn time_txt(ns: u64) -> Txt {
     const MICRO: &[u8] = crate::main_chrome::CHROME_PREFIX[2].as_bytes();
     let (div, prefix): (u64, &[u8]) = if ns < 1_000 {
@@ -1094,8 +1119,8 @@ pub(super) const SHOW_TEXT: [&str; 4] = ["Off", "On", "Stats", "All"];
 /// The System > "Menu time" options, one per `MENU_TIME_MS` entry (state.rs asserts it).
 pub(super) const MENU_TIME_TEXT: [&str; 5] = ["5s", "10s", "20s", "30s", "60s"];
 
-/// "0.5div", "1div", "2div", "4div": band index b is 2^b half divisions (`acq::band_codes`); "div" is a unit, so it
-/// follows the number without a space (`note::UNIT_GAP`).
+/// "0.5div", "1div", "2div", "4div": band index b is 2^b half divisions (`acq::band_codes`); "div"
+/// is a unit, so it follows the number without a space (`note::UNIT_GAP`).
 const fn band_txt(b: usize) -> Txt {
     let mut t = ([0u8; 8], 0);
     if b == 0 {
@@ -1148,7 +1173,8 @@ static BAND_BYTES: [Txt; TRIG_BANDS] = {
 pub static TRIG_TIME_TEXT: [&str; TRIG_TIMES] = strs(&TIME_BYTES);
 /// Band options, index = `Setting::TriggerBand` (`acq::TRIG_BANDS` entries).
 pub static TRIG_BAND_TEXT: [&str; TRIG_BANDS] = strs(&BAND_BYTES);
-/// Holdoff options, index = `Setting::TriggerHoldoff`: Off, then every time (`acq::TRIG_HOLDOFFS` entries).
+/// Holdoff options, index = `Setting::TriggerHoldoff`: Off, then every time (`acq::TRIG_HOLDOFFS`
+/// entries).
 pub static TRIG_HOLDOFF_TEXT: [&str; TRIG_HOLDOFFS] = {
     let mut o = ["Off"; TRIG_HOLDOFFS];
     let mut i = 1;
@@ -1216,7 +1242,8 @@ pub static SAVE: MenuDef = MenuDef {
 };
 
 /// The Save overlay of the GEN screen: Setting and Reference are scope-only and hidden; F3 the
-/// file number of the image file, F4 the screenshot (`Act::SaveImage`: the Shot key's save, File Type ignored).
+/// file number of the image file, F4 the screenshot (`Act::SaveImage`: the Shot key's save, File
+/// Type ignored).
 pub static SAVE_GEN: MenuDef = MenuDef {
     id: MenuId::SaveGen,
     name: "Save",
@@ -1254,7 +1281,8 @@ pub static SYSTEM_DISPLAY: MenuDef = MenuDef {
             Item::Next,
         ],
         [
-            // Auto dim: after the chosen time without a key the backlight drops to a low level, on battery only.
+            // Auto dim: after the chosen time without a key the backlight drops to a low level, on
+            // battery only.
             Item::Choice { title: "Auto dim", setting: Setting::AutoDim, options: AUTO_DIM },
             Item::Info { title: "Turned on", info: Info::TurnedOn },
             Item::Empty,
@@ -1347,8 +1375,9 @@ const fn raise_menu(def: &MenuDef, max: &mut [Option<u8>; SETTINGS]) {
     }
 }
 
-/// Built from the menu tree by the compiler. A setting that no item, no row for unshown settings and not the
-/// record-only decode word covers stops the build: a loaded byte of it would not be limited.
+/// Built from the menu tree by the compiler. A setting that no item, no row for unshown settings
+/// and not the record-only decode word covers stops the build: a loaded byte of it would not be
+/// limited.
 static VALUE_MAX: [u8; SETTINGS] = {
     let mut max = [None; SETTINGS];
     let mut i = 0;
@@ -1381,13 +1410,15 @@ pub fn value_max() -> [u8; SETTINGS] {
     VALUE_MAX
 }
 
-/// After a Shot-key image save: File no. advances by one, 8 wraps to 1, so quick shots do not overwrite each other.
+/// After a Shot-key image save: File no. advances by one, 8 wraps to 1, so quick shots do not
+/// overwrite each other.
 pub fn advance_file_number(u: &mut UserSettings) {
     let n = u.get(Setting::FileNumber) as usize;
     u.set(Setting::FileNumber, ((n + 1) % SLOTS_8.len()) as u8);
 }
 
-/// HOR page 2's F1 item while Hold = Mask (the page has no free slot: it takes Hor Center's place there).
+/// HOR page 2's F1 item while Hold = Mask (the page has no free slot: it takes Hor Center's place
+/// there).
 pub const HOR_ON_FAIL: Item =
     Item::Field { title: "On fail", item: Field::OnFail, options: &["Count", "Stop"] };
 
@@ -1499,14 +1530,15 @@ pub fn page_reachable(def: &MenuDef, page: u8, u: &UserSettings) -> bool {
     shown_page_for(def, page, u)[..3].iter().any(|i| *i != Item::Empty)
 }
 
-/// The "p/n" of the page switch: `n` counts the reachable pages of `def` only (Trigger: 2 to 5), `p` is the
-/// 1-based position of `page` among them (test `trigger_page_label_counts_reachable_pages`).
+/// The "p/n" of the page switch: `n` counts the reachable pages of `def` only (Trigger: 2 to 5),
+/// `p` is the 1-based position of `page` among them (test
+/// `trigger_page_label_counts_reachable_pages`).
 pub fn page_label(def: &MenuDef, page: u8, u: &UserSettings) -> &'static str {
     label_of(page_pos(def, page, u))
 }
 
-/// (reachable pages of `def`, 0-based position of `page` among them): the numbers of `page_label` (the fresh menu
-/// tab's dots).
+/// (reachable pages of `def`, 0-based position of `page` among them): the numbers of `page_label`
+/// (the fresh menu tab's dots).
 pub fn page_pos(def: &MenuDef, page: u8, u: &UserSettings) -> (u8, u8) {
     let (mut count, mut pos) = (0, 0);
     for p in 0..def.pages.len() as u8 {

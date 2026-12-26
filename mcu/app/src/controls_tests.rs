@@ -1,4 +1,5 @@
-//! Host tests of the key policy (app/src/controls.rs; a child module of it, so the private helpers are in reach).
+//! Host tests of the key policy (app/src/controls.rs; a child module of it, so the private helpers
+//! are in reach).
 
 use super::*;
 use scope_core::acq::Sweep;
@@ -32,8 +33,8 @@ fn menu_of(s: &Setup) -> AcqChoices {
 }
 
 /// Over every menu choice (channels, depth, Peak, XY, sweep) x FFT size x timebase, the FFT view
-/// on gives the depth of the FFT size and a record that is not deep (one slot: a STOP keeps the last complete record);
-/// off again gives the menu's depth back.
+/// on gives the depth of the FFT size and a record that is not deep (one slot: a STOP keeps the
+/// last complete record); off again gives the menu's depth back.
 #[test]
 fn fft_view_record_is_never_deep() {
     let mut n = 0;
@@ -92,7 +93,8 @@ fn fft_view_record_is_never_deep() {
 fn trigger_centre_is_the_middle_of_the_extremes() {
     let mut s = Setup::default();
     s.ch[0].pos = 25;
-    // DC: the level counts from the GND marker (pos 25): middle of 10..90 = 50 -> 25 above the marker
+    // DC: the level counts from the GND marker (pos 25): middle of 10..90 = 50 -> 25 above the
+    // marker
     assert!(trig_centre(&mut s, 10, 90, NO_MEANS));
     assert_eq!(s.trig_level_px, 25);
     assert!(!trig_centre(&mut s, 10, 90, NO_MEANS), "already there");
@@ -118,9 +120,10 @@ fn trigger_centre_is_the_middle_of_the_extremes() {
     assert!(s.trig_level_px + level_ref(&s, NO_MEANS) >= -LEVEL_SPAN_PX);
 }
 
-/// Up (one single press of the physical chord, the level steps, the restart clears the record), then the
-/// Up+Down chord before the next 100 ms measurement: the chord waits, the next record centres the level at
-/// (min+max)/2. On 45ba30c93 the chord found no record, showed "No signal" and the level stayed one step off.
+/// Up (one single press of the physical chord, the level steps, the restart clears the record),
+/// then the Up+Down chord before the next 100 ms measurement: the chord waits, the next record
+/// centres the level at (min+max)/2. On 45ba30c93 the chord found no record, showed "No signal" and
+/// the level stayed one step off.
 #[test]
 fn trigger_centre_chord_after_a_level_step_centres_on_the_next_record() {
     let (min, max) = (-30i32, 70i32);
@@ -179,7 +182,8 @@ fn pending_trigger_centre_without_a_record_until_its_deadline_is_no_signal() {
     // a record at hand wins over an expired deadline
     let tick = waiting(deadline).tick(&mut s, Some((-10, 90)), deadline + 500, NO_MEANS);
     assert_eq!(tick, CentreTick::Centred(true));
-    // wrapping ms counter: chord at u32::MAX - 100, deadline = chord + 1000 wraps past u32::MAX to 899
+    // wrapping ms counter: chord at u32::MAX - 100, deadline = chord + 1000 wraps past u32::MAX to
+    // 899
     let wrapped = (u32::MAX - 100).wrapping_add(1000);
     assert_eq!(wrapped, 899);
     let mut at = |now_ms| waiting(wrapped).tick(&mut s, None, now_ms, NO_MEANS);
@@ -210,9 +214,9 @@ fn tb_of(label: &str) -> Tb {
     Tb::ALL.into_iter().find(|t| t.label() == label).unwrap()
 }
 
-/// Normal at 100 ms/div (a record takes >= 1.3 s): the chord does not give up at 1000 ms, the first record
-/// at 1400 ms centres, and with none the note comes at the deadline. On 80da4fbd4 (flat 1000 ms) the tick at
-/// chord + 1000 ms gave NoSignal and the level never centred.
+/// Normal at 100 ms/div (a record takes >= 1.3 s): the chord does not give up at 1000 ms, the first
+/// record at 1400 ms centres, and with none the note comes at the deadline. On 80da4fbd4 (flat 1000
+/// ms) the tick at chord + 1000 ms gave NoSignal and the level never centred.
 #[test]
 fn pending_trigger_centre_waits_for_a_slow_timebase_record() {
     let mut s = Setup { tb: tb_of("100ms"), sweep: Sweep::Normal, ..Setup::default() };
@@ -290,7 +294,8 @@ fn peak_choice_follows_xy_and_fft() {
     m.menu.mode = AcqMode::Sample;
     assert!(apply_menu(&mut s, &m, NO_MEANS));
     assert!(!s.mode.is_peak());
-    // Guard: one channel at 64K with the Peak setting stores 32K (also with XY on: the setting caps)
+    // Guard: one channel at 64K with the Peak setting stores 32K (also with XY on: the setting
+    // caps)
     let mut one = Setup::default();
     let mut m = menu_of(&one);
     m.menu.on = [true, false];
@@ -339,9 +344,9 @@ fn held_key_acceleration_and_pos_centre() {
     assert!(!pos_centre(&mut s, ChannelId::Ch2));
 }
 
-/// A change of trigger type, condition, time, band or holdoff (menu values TriggerType.. TriggerHoldoff)
-/// reaches the Setup and restarts the acquisition (apply_menu true = stop -> start writes the trigger rows), in
-/// Auto / Normal / Single alike; the same values again = no restart.
+/// A change of trigger type, condition, time, band or holdoff (menu values TriggerType..
+/// TriggerHoldoff) reaches the Setup and restarts the acquisition (apply_menu true = stop -> start
+/// writes the trigger rows), in Auto / Normal / Single alike; the same values again = no restart.
 #[test]
 fn trigger_type_change_restarts() {
     use scope_core::acq::{TrigKind, TrigQual};
@@ -655,8 +660,8 @@ fn ac_trigger_level_counts_from_the_running_mean() {
     assert_eq!(level_ref(&d, [50, -7]), -7);
 }
 
-/// In Serial the level reference (DC position / AC mean), the Center source and the SCPI level channel are the
-/// engine's lane (I2C: CH2 by default), not the edge Source item.
+/// In Serial the level reference (DC position / AC mean), the Center source and the SCPI level
+/// channel are the engine's lane (I2C: CH2 by default), not the edge Source item.
 #[test]
 fn serial_level_reference_is_the_engine_lane() {
     use scope_core::acq::{TrigKind, TrigQual};
@@ -949,7 +954,8 @@ fn arrow_in_cursor_and_fft_focus_changes_nothing() {
 }
 
 fn fft_zoomed() -> Fft {
-    // N = 8192: B = 4096 bins, zoom 2 = span 1024, pan range start 0..=3072, step span / 48 = 21 bins
+    // N = 8192: B = 4096 bins, zoom 2 = span 1024, pan range start 0..=3072, step span / 48 = 21
+    // bins
     Fft {
         zoom: 2,
         size: scope_core::fft::Size::K8,
@@ -1058,8 +1064,8 @@ fn fft_up_down_chord_sets_the_reference_level_to_default() {
 }
 
 /// Up+Down in the linear unit returns to the linear default (the window's 0 dBFS code),
-/// not the dB 0 (every column at or above the reference = full scale: a flat line on the top row). A tone column and the
-/// floor draw on different rows after the chord.
+/// not the dB 0 (every column at or above the reference = full scale: a flat line on the top row).
+/// A tone column and the floor draw on different rows after the chord.
 #[test]
 fn fft_up_down_chord_in_linear_leaves_a_trace() {
     use scope_core::fft::Window as Win;

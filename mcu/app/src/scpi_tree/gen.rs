@@ -131,8 +131,8 @@ fn load_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Err
 
 /// INF = High Z, a number = ohm (clamped by GenSettings).
 fn load_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
-    // INF / a number in ohm with the 488.2 multipliers (`1k`, `1kOHM` = 1000; a bare `1M` would be milli); other
-    // mnemonics -224. `scaled` rejects another unit with -224 too.
+    // INF / a number in ohm with the 488.2 multipliers (`1k`, `1kOHM` = 1000; a bare `1M` would be
+    // milli); other mnemonics -224. `scaled` rejects another unit with -224 too.
     let mut peek = call.params;
     let ohm = match peek.required()? {
         Param::Mnemonic(m) if m.eq_ignore_ascii_case("INF") => {
@@ -172,8 +172,8 @@ pub(super) fn channel_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
 }
 
 // ---- generator modulation ----
-// A set edits the staged settings, a query reads them. A value clamps as the GenSettings setters do; only `:FUNCtion:MODulation`
-// switches the mode.
+// A set edits the staged settings, a query reads them. A value clamps as the GenSettings setters
+// do; only `:FUNCtion:MODulation` switches the mode.
 
 const MOD_MODES: &[&str] = &["OFF", "SWEep", "AM", "FM", "BURSt"];
 const SPACINGS: &[&str] = &["LINear", "LOGarithmic"];
@@ -280,8 +280,9 @@ fn burst_period_set(g: &mut GenSettings, call: &mut Call) -> Result<(), Error> {
         g.set_mod_manual(true);
     } else {
         g.set_mod_manual(false);
-        // Clamped against the carrier in every mode: the burst period is its own field (the sweep time is
-        // another), kept >= its carrier minimum in every mode, so a period read back right after the set is already valid.
+        // Clamped against the carrier in every mode: the burst period is its own field (the sweep
+        // time is another), kept >= its carrier minimum in every mode, so a period read back right
+        // after the set is already valid.
         g.set_mod(ModField::Period, us);
     }
     Ok(())
@@ -295,7 +296,8 @@ fn burst_period_get(g: &GenSettings, out: &mut Response) -> fmt::Result {
     }
 }
 
-/// One manual burst trigger: Burst mode in manual start only (else -221), after the message's generator op.
+/// One manual burst trigger: Burst mode in manual start only (else -221), after the message's
+/// generator op.
 pub(super) fn gen_trigger(i: &mut Remote) -> Result<(), Error> {
     let g = i.gen();
     let m = g.modulation();
@@ -414,7 +416,8 @@ pub(super) static FUNCTION: [Node<Instrument>; 18] = [
     branch!("AM", &GEN_AM),
     branch!("FM", &GEN_FM),
     branch!("BURSt", &GEN_BURST),
-    // Noise level 0..=7 (0 = off), any mode; clamps like the other setters; needs the modulation image like they do.
+    // Noise level 0..=7 (0 = off), any mode; clamps like the other setters; needs the modulation
+    // image like they do.
     mod_node!(
         "NOISe",
         |g, call| {

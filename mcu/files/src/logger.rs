@@ -1,7 +1,8 @@
 //! Data log of the app: the row text, the interval and the flush policy on the `log::LogWriter`.
-//! Scope mode: one row per interval = elapsed seconds, then the shown auto-measure values as plain numbers in the header's unit (no value = empty field);
-//! DMM mode: elapsed seconds, the reading text, its unit and the range text. Host-tested (tests/logger.rs); the fw
-//! feeds it the clock, the values and the drive (fw pass files.rs) and starts / stops it (keys.rs, power.rs).
+//! Scope mode: one row per interval = elapsed seconds, then the shown auto-measure values as plain
+//! numbers in the header's unit (no value = empty field); DMM mode: elapsed seconds, the reading
+//! text, its unit and the range text. Host-tested (tests/logger.rs); the fw feeds it the clock, the
+//! values and the drive (fw pass files.rs) and starts / stops it (keys.rs, power.rs).
 use crate::log::{LogPass, LogWriter, PENDING, Push, State};
 use crate::{FileResult, Lend, SECTOR};
 use core::fmt::Write as _;
@@ -38,11 +39,12 @@ const DMM_ROW_MAX: usize = ELAPSED_MAX + 3 * (1 + size_of::<Text24>()) + LINE_EN
 pub const ROW_MAX: usize = scope_row_max(SINGLE_KINDS);
 const _: () = assert!(SHOWN_MAX as usize <= SINGLE_KINDS && DMM_ROW_MAX <= ROW_MAX);
 const _: () = assert!(ROW_MAX <= PENDING, "the writer refuses a row longer than its buffer");
-/// Flush at least this often while rows wait (ms); also when the pending buffer cannot take one more row.
+/// Flush at least this often while rows wait (ms); also when the pending buffer cannot take one
+/// more row.
 pub const FLUSH_MS: u32 = 10_000;
 
-/// Unit of measure type `k` (`TYPE_NAMES` order): Freq Hz, Period / Rise / Fall / +PW / -PW s, levels in
-/// `level` (V, A for a current probe, W, V^2 or A^2 for Math AxB).
+/// Unit of measure type `k` (`TYPE_NAMES` order): Freq Hz, Period / Rise / Fall / +PW / -PW s,
+/// levels in `level` (V, A for a current probe, W, V^2 or A^2 for Math AxB).
 fn type_unit(k: Kind, level: LevelUnit) -> &'static str {
     match k {
         Kind::Freq => "Hz",
@@ -59,8 +61,8 @@ fn type_unit(k: Kind, level: LevelUnit) -> &'static str {
 /// What a log records.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum LogSource {
-    /// The shown auto-measure types (mask of `UserSettings::measures_shown`) of channel `ch`; `unit` = the
-    /// unit of its levels at the start (`UserSettings::level_unit`: the header's).
+    /// The shown auto-measure types (mask of `UserSettings::measures_shown`) of channel `ch`;
+    /// `unit` = the unit of its levels at the start (`UserSettings::level_unit`: the header's).
     Scope { mask: u16, ch: Source, unit: LevelUnit },
     /// The DMM reading.
     Dmm,
@@ -153,9 +155,10 @@ fn number(r: &mut Row, v: Value, unit: LevelUnit) {
     }
 }
 
-/// One scope row at `elapsed_ms`: the values of the types of `mask` (`values` None = no values of the logged channel
-/// on hand: all fields empty), levels at the probe tip in `unit` (the one set now). A level in another
-/// unit than the header's (`start_unit`: the probe or the Math choice changed during the log) is an empty field.
+/// One scope row at `elapsed_ms`: the values of the types of `mask` (`values` None = no values of
+/// the logged channel on hand: all fields empty), levels at the probe tip in `unit` (the one set
+/// now). A level in another unit than the header's (`start_unit`: the probe or the Math choice
+/// changed during the log) is an empty field.
 pub fn scope_row(
     elapsed_ms: u32,
     mask: u16,
@@ -258,8 +261,9 @@ impl Logger {
         self.writer.written()
     }
 
-    /// Request a log to root file `name` at interval option `interval`: the header is queued, the first row is due at
-    /// once, the file is created by the next `poll`. Err: the writer's (Busy, BadName).
+    /// Request a log to root file `name` at interval option `interval`: the header is queued, the
+    /// first row is due at once, the file is created by the next `poll`. Err: the writer's (Busy,
+    /// BadName).
     pub fn start(
         &mut self,
         name: &str,
@@ -287,8 +291,9 @@ impl Logger {
         ms.wrapping_sub(self.start_ms)
     }
 
-    /// Queue the due row (call after `due`): the next row is one interval after the last one's due time. A full
-    /// pending buffer keeps the row due and forces a flush; a full file ends the log (LogFull).
+    /// Queue the due row (call after `due`): the next row is one interval after the last one's due
+    /// time. A full pending buffer keeps the row due and forces a flush; a full file ends the log
+    /// (LogFull).
     pub fn push_row(&mut self, row: &Row, ms: u32) {
         match self.writer.push(row.bytes()) {
             Push::Queued => {
@@ -313,10 +318,9 @@ impl Logger {
         self.writer.stop()
     }
 
-    /// Before a power-off or a restart: stop the log and end its file in one step (rows flushed, file cut to length).
-    /// None: no log ran, its end is told already, or the drive refused (no retry: the caller has
-    /// dropped the PC's
-    /// transfer, waiting would not help).
+    /// Before a power-off or a restart: stop the log and end its file in one step (rows flushed,
+    /// file cut to length). None: no log ran, its end is told already, or the drive refused (no
+    /// retry: the caller has dropped the PC's transfer, waiting would not help).
     pub fn finish<D: Lend>(&mut self, drive: &mut D, ms: u32) -> Option<(FileResult, u32)> {
         if self.stop() { self.poll(drive, ms) } else { None }
     }

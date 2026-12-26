@@ -1,15 +1,16 @@
-//! Measure > Bode page 2 Export: the points of the finished (or stopped) sweep as BODE.CSV in the drive root: the header
-//! line `Frequency_Hz,Gain_dB`, then one line per point (Hz with 3 decimals, gain with 3 decimals, CRLF ended).
+//! Measure > Bode page 2 Export: the points of the finished (or stopped) sweep as BODE.CSV in the
+//! drive root: the header line `Frequency_Hz,Gain_dB`, then one line per point (Hz with 3 decimals,
+//! gain with 3 decimals, CRLF ended).
 //!
 //! Every point line is exactly `SHORT_ROW` bytes (right-padded with spaces before the CRLF, so a
 //! reader's number parse trims them):
 //! the file length is known before the first cluster (`Source::len`); the header line has no
 //! padding. The gains are
-//! read from the Trend ring (hold::Hold::trend_points, oldest first; point k is the word k x `Sweep::cols`, every point
-//! fills that many columns) at each cluster, 0 B of copy. A gap point (bode::GAP: no tone found) is a line with an
-//! empty gain field; every measured gain is written, also one outside the plot's range.
-//! A new Go during the export (the ring is rewritten), a released plot, or `crate::SAVE_DEADLINE_MS` ends the
-//! save early (file removed, note).
+//! read from the Trend ring (hold::Hold::trend_points, oldest first; point k is the word k x
+//! `Sweep::cols`, every point fills that many columns) at each cluster, 0 B of copy. A gap point
+//! (bode::GAP: no tone found) is a line with an empty gain field; every measured gain is written,
+//! also one outside the plot's range. A new Go during the export (the ring is rewritten), a
+//! released plot, or `crate::SAVE_DEADLINE_MS` ends the save early (file removed, note).
 use crate::export::{Export, Layout, Line, MAX_ROW, Pad, Rows, SHORT_ROW, step};
 use crate::{FileResult, Lend, Outcome};
 use core::fmt::Write;
@@ -54,8 +55,9 @@ impl BodeCsvIo {
         Export::with_head(NAME, 0)
     }
 
-    /// Start the export of the sweep's plot. The outcome at once when it cannot start: "Busy" (an export runs), "No data"
-    /// (no finished or stopped sweep whose plot the Trend ring still holds).
+    /// Start the export of the sweep's plot. The outcome at once when it cannot start: "Busy" (an
+    /// export runs), "No data" (no finished or stopped sweep whose plot the Trend ring still
+    /// holds).
     pub fn request(&mut self, sweep: &Sweep, hold: &Hold, ms: u32) -> Option<Outcome> {
         let rows = sweep.done_points();
         let refuse = if !self.idle() {
@@ -69,8 +71,8 @@ impl BodeCsvIo {
         self.start(ms, refuse)
     }
 
-    /// One pass: the early-end checks (a new Go rewrites the ring, a released plot), then one skeleton step. Some = the
-    /// export ended.
+    /// One pass: the early-end checks (a new Go rewrites the ring, a released plot), then one
+    /// skeleton step. Some = the export ended.
     pub fn poll<D: Lend>(
         &mut self,
         drive: &mut D,

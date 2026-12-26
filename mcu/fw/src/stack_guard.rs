@@ -29,7 +29,8 @@ const GUARD_REGION: u32 = 0;
 const MPU_TYPE_DREGION_SHIFT: u32 = 8;
 const MPU_TYPE_DREGION_MASK: u32 = 0xFF;
 const CTRL_ENABLE: u32 = 1 << 0;
-/// Background map = default memory map for privileged code (everything outside the guard behaves as without MPU).
+/// Background map = default memory map for privileged code (everything outside the guard behaves as
+/// without MPU).
 const CTRL_PRIVDEFENA: u32 = 1 << 2;
 
 unsafe extern "C" {
@@ -61,15 +62,18 @@ fn guard_size() -> u32 {
 }
 
 pub fn enable(mpu: &mut cortex_m::peripheral::MPU) {
-    // The RAM base (memory.x asserts _stack_end == ORIGIN(RAM)): aligned to the guard size by construction.
+    // The RAM base (memory.x asserts _stack_end == ORIGIN(RAM)): aligned to the guard size by
+    // construction.
     let base = core::ptr::addr_of!(_stack_end) as u32;
     let size = guard_size();
     // RASR SIZE field: region size = 2^(SIZE + 1) bytes.
     let rasr_size = size.trailing_zeros() - 1;
-    // SAFETY: the guard covers only stack bytes below `base + size`, far below the current stack pointer at init.
+    // SAFETY: the guard covers only stack bytes below `base + size`, far below the current stack
+    // pointer at init.
     unsafe {
         mpu.ctrl.write(0);
-        // Regions other than the guard: disabled (RNR select + RASR = 0), no stale bootloader mapping stays active.
+        // Regions other than the guard: disabled (RNR select + RASR = 0), no stale bootloader
+        // mapping stays active.
         let regions = (mpu._type.read() >> MPU_TYPE_DREGION_SHIFT) & MPU_TYPE_DREGION_MASK;
         for region in (0..regions).filter(|&r| r != GUARD_REGION) {
             mpu.rnr.write(region);
@@ -83,10 +87,11 @@ pub fn enable(mpu: &mut cortex_m::peripheral::MPU) {
     cortex_m::asm::isb();
 }
 
-/// LOOP? stack line: (never-written bytes above the guard, stack bytes above the guard). cortex-m-rt `paint-stack` fills the stack
-/// with app::diag::PAINT at reset; the deepest use (main loop, interrupts, fault stacking) ends the painted run.
-/// The guard itself is not read (no access: a read would fault). Scan bound = the current stack pointer; ~18 KB at
-/// most = a few hundred us, so only on a `LOOP?` query.
+/// LOOP? stack line: (never-written bytes above the guard, stack bytes above the guard).
+/// cortex-m-rt `paint-stack` fills the stack with app::diag::PAINT at reset; the deepest use (main
+/// loop, interrupts, fault stacking) ends the painted run. The guard itself is not read (no access:
+/// a read would fault). Scan bound = the current stack pointer; ~18 KB at most = a few hundred us,
+/// so only on a `LOOP?` query.
 #[cfg(not(test))]
 pub fn stack_free() -> (u32, u32) {
     let base = core::ptr::addr_of!(_stack_end) as u32;
@@ -94,7 +99,8 @@ pub fn stack_free() -> (u32, u32) {
     let low = base + guard_size();
     let sp = cortex_m::register::msp::read() & !3;
     let n = (sp.saturating_sub(low) / 4) as usize;
-    // SAFETY: [low, sp) is RAM above the guard and below the live stack pointer (unused stack, read only).
+    // SAFETY: [low, sp) is RAM above the guard and below the live stack pointer (unused stack, read
+    // only).
     let words = (0..n).map(|i| unsafe { core::ptr::read_volatile((low as *const u32).add(i)) });
     ((app::diag::painted_words(words) * 4) as u32, top - low)
 }

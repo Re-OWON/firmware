@@ -10,7 +10,8 @@
 
 use crate::{Func, Input, Reading, Unit};
 
-/// Decimals of the stored keys: the frame's `exp` is 1..=4, so every count scales up by a power of ten.
+/// Decimals of the stored keys: the frame's `exp` is 1..=4, so every count scales up by a power of
+/// ten.
 pub const KEY_EXP: u8 = 4;
 
 /// What the stored values belong to: a change restarts the statistics (different quantity or

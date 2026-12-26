@@ -18,8 +18,8 @@ fn names(keys: &[Key]) -> String {
     keys.iter().map(|k| k.name()).collect::<Vec<_>>().join(" ")
 }
 
-/// The scope-screen menu after `keys` (10 ms apart, as the bar dumps) and the last event; `set` puts settings in first, as the
-/// menu finds them when the keys open it.
+/// The scope-screen menu after `keys` (10 ms apart, as the bar dumps) and the last event; `set`
+/// puts settings in first, as the menu finds them when the keys open it.
 pub fn menu_after(
     keys: &[Key],
     set: impl FnOnce(&mut UserSettings),
@@ -34,7 +34,8 @@ pub fn menu_after(
     (m, u, last)
 }
 
-/// `menu_after` for the `--bar-dumps` and `--uic-dumps` scenes: the save-file kind and number (`file`) set first, no event.
+/// `menu_after` for the `--bar-dumps` and `--uic-dumps` scenes: the save-file kind and number
+/// (`file`) set first, no event.
 pub fn menu_open(keys: &[Key], file: Option<(u8, u8)>) -> (Menu, UserSettings) {
     let (m, u, _) = menu_after(keys, |u| {
         if let Some((kind, number)) = file {
@@ -58,8 +59,8 @@ fn scope_scene(
     Scene::product(name, &s, false).indexed(names(keys), why)
 }
 
-/// The GEN screen after `keys` from the power-up GenUi, with the note line the fw raises for the last key (limit refusals,
-/// scope keys on the GEN screen: ui::note).
+/// The GEN screen after `keys` from the power-up GenUi, with the note line the fw raises for the
+/// last key (limit refusals, scope keys on the GEN screen: ui::note).
 fn gen_scene(name: &'static str, keys: &[Key]) -> Scene {
     let fx = gen_fixture(keys);
     let (m, u) = (Menu::new(), UserSettings::new());
@@ -89,7 +90,8 @@ fn gen_fixture(keys: &[Key]) -> Fixture {
 pub fn build() -> Vec<Scene> {
     use Key::*;
     let fx = Fixture::default();
-    // About: SYSTEM F2 (System page) F2 = About (Event::Do(Act::About) opens the panel; the panel is the overlay over the closed bar)
+    // About: SYSTEM F2 (System page) F2 = About (Event::Do(Act::About) opens the panel; the panel
+    // is the overlay over the closed bar)
     let about = ui::about::About {
         model: "HDS307S",
         serial: "0001",
@@ -103,7 +105,8 @@ pub fn build() -> Vec<Scene> {
     let (closed, user) = (Menu::new(), UserSettings::new());
     let s = fx.screen(Page::Scope, &closed, &user, Overlay::About(about));
     let mut v = vec![Scene::product("about", &s, false).indexed(names(&keys), "")];
-    // cursor_time_us: Measure > Cursor (key F2) > Type (key F1) three times = Time; the timebase is a knob / SCPI setting, not a menu key
+    // cursor_time_us: Measure > Cursor (key F2) > Type (key F1) three times = Time; the timebase is
+    // a knob / SCPI setting, not a menu key
     let mut fx_us = Fixture::default();
     assert_eq!(Tb::Us100.label(), "100us");
     fx_us.shown.tb = Tb::Us100;
@@ -116,13 +119,15 @@ pub fn build() -> Vec<Scene> {
         Overlay::None,
         "timebase 100us/div (tb 13) set directly in the fixture; the unit script sets it first",
     ));
-    // measure_type_list: Measure > Auto (key F1) > Type (key F3) opens the list on the first entry, nothing ticked
+    // measure_type_list: Measure > Auto (key F1) > Type (key F3) opens the list on the first entry,
+    // nothing ticked
     let keys = [Measure, F1, F3];
     let (m, u, _) = menu_after(&keys, |_| ());
     assert!(m.list_open() && u.measures() == 0);
     v.push(scope_scene("measure_type_list", &fx, &keys, Overlay::None, ""));
-    // the list shows a 13-entry window around the highlight (17 entries: ui fresh_look menu_bar peek_window): the highlight at 7..10 scrolls it
-    // by 1..4 entries (highlight on window row 6), the other highlights keep it at the ends
+    // the list shows a 13-entry window around the highlight (17 entries: ui fresh_look menu_bar
+    // peek_window): the highlight at 7..10 scrolls it by 1..4 entries (highlight on window row 6),
+    // the other highlights keep it at the ends
     for (name, at) in [
         ("measure_type_list_at7", 7usize),
         ("measure_type_list_at8", 8),
@@ -141,7 +146,8 @@ pub fn build() -> Vec<Scene> {
             "the Type list scrolled: highlight on window row 6",
         ));
     }
-    // measure_mean_readout: Down x6 to Mean, F3 ticks it, Return closes the list (the menu stays); a value of -50 mV at the BNC (10X probe: -500.0mV) in the fixture
+    // measure_mean_readout: Down x6 to Mean, F3 ticks it, Return closes the list (the menu stays);
+    // a value of -50 mV at the BNC (10X probe: -500.0mV) in the fixture
     let mut fx_mean = Fixture::default();
     fx_mean.meas.values[6] = Some(scope_core::measure::Value::Uv(-50_000));
     let keys = [Measure, F1, F3, Down, Down, Down, Down, Down, Down, F3, Return];
@@ -153,7 +159,8 @@ pub fn build() -> Vec<Scene> {
     v.push(gen_scene("gen_load", &[F4, F4, F4]));
     v.push(gen_scene("gen_limit_note", &[F4, Up, Up]));
     v.push(gen_scene("gen_scope_key", &[Ch1]));
-    // dmm_failed: the link fails after the 10 s start timeout (DMMPWR 0): a time and a power state, not a key
+    // dmm_failed: the link fails after the 10 s start timeout (DMMPWR 0): a time and a power state,
+    // not a key
     let mut fx_dmm = Fixture::default();
     fx_dmm.dmm_ui.enter();
     fx_dmm.dmm_ui.start_timeout();
@@ -193,7 +200,8 @@ pub fn run(dir: &Path) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    /// `--uic-dumps` writes a dump per scene (each with the FRAME rows and an end line) and the index with one line per scene.
+    /// `--uic-dumps` writes a dump per scene (each with the FRAME rows and an end line) and the
+    /// index with one line per scene.
     #[test]
     fn uic_dumps_write_all_scenes_and_the_index() {
         let dir = crate::scratch::Scratch::new("uic_dumps");

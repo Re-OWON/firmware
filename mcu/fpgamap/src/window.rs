@@ -1,4 +1,5 @@
-//! The bus sequences of `scope_core::window` (the model and the pure parts are there; re-exported here).
+//! The bus sequences of `scope_core::window` (the model and the pure parts are there; re-exported
+//! here).
 use scope_core::window::*;
 
 use crate::{Bus, regs};
@@ -10,9 +11,9 @@ pub use cold::{ScreenCut, screen_points_cut, screen_take};
 // `take`, `ready`, `release` and `rewindow` do not read their claim. It is the proof that the
 // caller holds the read-out, whose one take in the FPGA they act on.
 
-/// One read-out record, cooperative (the main loop keeps serving keys, USB and the watchdog): `take`
-/// once, `ready` polled once per pass up to the fw's deadline, then `screen_points_cut` (pops + release), or `release`
-/// when READY did not come.
+/// One read-out record, cooperative (the main loop keeps serving keys, USB and the watchdog):
+/// `take` once, `ready` polled once per pass up to the fw's deadline, then `screen_points_cut`
+/// (pops + release), or `release` when READY did not come.
 pub fn take<B: Bus>(bus: &mut B, _claim: &mut Claim<'_>) {
     bus.strobe_word(regs::CMD_TAKE, 1);
 }
@@ -48,9 +49,10 @@ pub fn rewindow<B: Bus>(bus: &mut B, _claim: &mut Claim<'_>) {
     bus.strobe_word(regs::CMD_REWINDOW, 1);
 }
 
-/// Pops `count` points per lane of a READY take with single FIFO reads: `f` gets (CH1, CH2) of each point, in a SINGLE
-/// record (`single`) the point of the one channel in both places. A FIFO word is {CH2, CH1}, in SINGLE two points of
-/// the one channel, the low byte first; the high byte of the last word is dropped if `count` is odd.
+/// Pops `count` points per lane of a READY take with single FIFO reads: `f` gets (CH1, CH2) of each
+/// point, in a SINGLE record (`single`) the point of the one channel in both places. A FIFO word is
+/// {CH2, CH1}, in SINGLE two points of the one channel, the low byte first; the high byte of the
+/// last word is dropped if `count` is odd.
 #[inline(always)]
 pub fn pop_points<B: Bus>(bus: &mut B, single: bool, count: u16, mut f: impl FnMut([i8; 2])) {
     if !single {
@@ -81,13 +83,13 @@ pub fn record_pops(win: &Window, record: Samples, count: u16) -> (i32, i32) {
     if from >= to { (0, count_i) } else { (from, to) }
 }
 
-/// `pop_points` of the PASS source of the INTERP window `win`, with the samples `record` of its record
-/// (`scope_core::setup::Partial::samples`): the points before the first sample of the record take
-/// the value of that one, those after its last sample the value of the last. The ring holds an old
-/// record there, and the 8 taps of an interpolated point, the search for the crossing and the ETS
-/// bins reach up to 7 samples past the window, so also a whole record with its window at the end of
-/// the pan range has such points. A held value and not no point: the points next to the border are
-/// between samples of the record and are to be drawn; the masks
+/// `pop_points` of the PASS source of the INTERP window `win`, with the samples `record` of its
+/// record (`scope_core::setup::Partial::samples`): the points before the first sample of the record
+/// take the value of that one, those after its last sample the value of the last. The ring holds an
+/// old record there, and the 8 taps of an interpolated point, the search for the crossing and the
+/// ETS bins reach up to 7 samples past the window, so also a whole record with its window at the
+/// end of the pan range has such points. A held value and not no point: the points next to the
+/// border are between samples of the record and are to be drawn; the masks
 /// (`scope_core::setup::Partial::mask`, `Window::screen_cut`) leave out the points outside the
 /// record. Without any sample of the record in the source the points come as read (none is shown).
 /// The one place of this rule: the display (spans) and the screen read-out (`window_points`).
@@ -121,13 +123,13 @@ pub fn pop_source<B: Bus>(
     });
 }
 
-/// The points of both lanes (`pop_points`) of window `win` from `count` pops per lane of a READY take of
-/// `take_window(win)`, in order: PASS / ZIP = as read (ZIP: the (max, min) pairs), INTERP = the 8-tap MCU
-/// interpolation of the PASS source (`pop_source` with the samples `record` of the record,
-/// `scope_core::setup::Partial::samples`; `interp::Shift`; the first win_len outputs after the
-/// nominal skip). With count = take_pops(win) exactly win_len points. One implementation for the
-/// display (spans) and the screen read-out (`screen_points_cut`); inlined into each caller (its own
-/// section: the display's hot, the screen's cold).
+/// The points of both lanes (`pop_points`) of window `win` from `count` pops per lane of a READY
+/// take of `take_window(win)`, in order: PASS / ZIP = as read (ZIP: the (max, min) pairs), INTERP =
+/// the 8-tap MCU interpolation of the PASS source (`pop_source` with the samples `record` of the
+/// record, `scope_core::setup::Partial::samples`; `interp::Shift`; the first win_len outputs after
+/// the nominal skip). With count = take_pops(win) exactly win_len points. One implementation for
+/// the display (spans) and the screen read-out (`screen_points_cut`); inlined into each caller (its
+/// own section: the display's hot, the screen's cold).
 #[inline(always)]
 pub fn window_points<B: Bus>(
     bus: &mut B,
@@ -150,9 +152,10 @@ pub fn window_points<B: Bus>(
     }
 }
 
-/// The window rows for `win` placed `at`. The FPGA copies them at CMD_TAKE and CMD_REWINDOW and at no other time, so
-/// every take and re-window writes its own window first and nothing has to be written back after it. The window is
-/// written as it is: INTERP has no row, a read-out takes `take_window` of it.
+/// The window rows for `win` placed `at`. The FPGA copies them at CMD_TAKE and CMD_REWINDOW and at
+/// no other time, so every take and re-window writes its own window first and nothing has to be
+/// written back after it. The window is written as it is: INTERP has no row, a read-out takes
+/// `take_window` of it.
 pub fn write<B: Bus>(bus: &mut B, win: &Window, at: Place) {
     let [zip_m1, offset, words] = at.rows(win);
     bus.set(regs::ZIP_M1, zip_m1);
@@ -201,7 +204,8 @@ mod tests {
             b.writes(),
             vec![(addr::ZIP_M1, 0), (addr::WIN_OFFSET, 5), (addr::WIN_WORDS, 151)]
         );
-        // record takes read from the record start: measure / FFT / T1 read the record from its first element
+        // record takes read from the record start: measure / FFT / T1 read the record from its
+        // first element
         assert_eq!(scope_core::take::record_window(4000).first(), 0);
         let mut b = RegFile::default();
         Render::default().write(&mut b);
@@ -236,9 +240,9 @@ mod tests {
         );
     }
 
-    /// A screen take writes the window it is given, then takes; nothing is written back. The display window INTERP 4 has
-    /// no row: its take window is the PASS source from start - 3 - SPARE (4), ceil(600 / 4) + 7 + 2 SPARE points
-    /// (trig_align).
+    /// A screen take writes the window it is given, then takes; nothing is written back. The
+    /// display window INTERP 4 has no row: its take window is the PASS source from start - 3 -
+    /// SPARE (4), ceil(600 / 4) + 7 + 2 SPARE points (trig_align).
     #[test]
     fn screen_take_writes_its_own_window_once() {
         use regs::status::{DONE_ANY, STOPPED};
@@ -266,8 +270,8 @@ mod tests {
         }
     }
 
-    /// A hold with no DONE record takes nothing (answer at once); a DONE record, a running acquisition
-    /// or scan take as before.
+    /// A hold with no DONE record takes nothing (answer at once); a DONE record, a running
+    /// acquisition or scan take as before.
     #[test]
     fn take_record_skips_a_hold_without_record() {
         use regs::status::{DONE_ANY, STOPPED};

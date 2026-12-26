@@ -1,15 +1,17 @@
-//! Frequency response ("Bode"): the generator steps over log-spaced frequencies; at each the measure read 0
-//! of CH1 and CH2 bins the tone (tone.rs) and the gain CH2 / CH1 goes into the Trend lane at a fixed range (no
-//! autoscale). Ratio only: the plot is CH2 against CH1, whatever the generator's own level; a point above the
-//! generator shape's limit (`gen::Shape::max_uhz`) ends the sweep. Menu: Measure > Bode (Start, Stop, Points, Go); the app runs it (app::bode), this module is
-//! the plan.
+//! Frequency response ("Bode"): the generator steps over log-spaced frequencies; at each the
+//! measure read 0 of CH1 and CH2 bins the tone (tone.rs) and the gain CH2 / CH1 goes into the Trend
+//! lane at a fixed range (no autoscale). Ratio only: the plot is CH2 against CH1, whatever the
+//! generator's own level; a point above the generator shape's limit (`gen::Shape::max_uhz`) ends
+//! the sweep. Menu: Measure > Bode (Start, Stop, Points, Go); the app runs it (app::bode), this
+//! module is the plan.
 //!
-//! A point counts after SETTLE fresh measure updates whose two bins are at the point's tone (`tone::Bin::step` = the
-//! point's phase step at the record's rate: a record of the previous tone, or one bined with the previous tone, does
-//! not count); after GIVE_UP fresh updates without that it is a gap (too few periods in the record, above 0.4 x the
-//! sample rate, a channel off or flat), drawn at the bottom edge of the plot.
-//! The ring holds the gains as measured; the plot (hold::Hold::draw_trend) shows those outside PLOT_MDB at its edge,
-//! BODE.CSV (files::bode_csv) writes them all.
+//! A point counts after SETTLE fresh measure updates whose two bins are at the point's tone
+//! (`tone::Bin::step` = the point's phase step at the record's rate: a record of the previous tone,
+//! or one bined with the previous tone, does not count); after GIVE_UP fresh updates without that
+//! it is a gap (too few periods in the record, above 0.4 x the sample rate, a channel off or flat),
+//! drawn at the bottom edge of the plot. The ring holds the gains as measured; the plot
+//! (hold::Hold::draw_trend) shows those outside PLOT_MDB at its edge, BODE.CSV (files::bode_csv)
+//! writes them all.
 
 use crate::gen_settings::{FreqDependent, GenSettings};
 
@@ -32,11 +34,14 @@ pub const OPTION_COUNTS: [u8; 3] = [START_HZ.len() as u8, STOP_HZ.len() as u8, P
 pub const MAX_HZ: u32 = 25_000_000;
 /// The plot's fixed range (milli-dB): +20 dB at the top, -60 dB at the bottom = 10 dB per division.
 pub const PLOT_MDB: (i32, i32) = (-60_000, 20_000);
-/// The value of a point without a gain (`Point::value`): far below any gain, so the plot draws it at its bottom.
+/// The value of a point without a gain (`Point::value`): far below any gain, so the plot draws it
+/// at its bottom.
 pub const GAP: i32 = i32::MIN;
-/// The Trend ring's kind tag of the sweep's points (hold::Hold::trend_push; not a measure kind index).
+/// The Trend ring's kind tag of the sweep's points (hold::Hold::trend_push; not a measure kind
+/// index).
 pub const TREND_KIND: u8 = 0xB0;
-/// Fresh updates at the point's tone before one counts (the first may hold a record begun before the step).
+/// Fresh updates at the point's tone before one counts (the first may hold a record begun before
+/// the step).
 pub const SETTLE: u8 = 2;
 /// Fresh updates after a point's step without a counted value: the point is a gap.
 pub const GIVE_UP: u8 = 12;
@@ -53,8 +58,9 @@ pub fn range(start: u8, stop: u8) -> Option<(u32, u32)> {
     (stop_hz > start_hz).then_some((start_hz, stop_hz))
 }
 
-/// Frequency of point `i` of `n` (uHz): start x (stop / start)^(i / (n - 1)), as start x exp(t ln(stop / start)): the
-/// exp / log pair is shared with the GEN arb math, so the sweep pulls no powf (and with it no software sqrt) into the image.
+/// Frequency of point `i` of `n` (uHz): start x (stop / start)^(i / (n - 1)), as start x exp(t
+/// ln(stop / start)): the exp / log pair is shared with the GEN arb math, so the sweep pulls no
+/// powf (and with it no software sqrt) into the image.
 // Use: once per sweep point.
 #[inline(never)]
 pub fn freq_uhz(start_hz: u32, stop_hz: u32, n: u16, i: u16) -> u64 {
@@ -77,8 +83,8 @@ pub fn step_of(f_uhz: u64, rate_milli_sps: u64) -> u32 {
         .unwrap_or(u32::MAX)
 }
 
-/// One plotted point: `value` = the measured gain in milli-dB, not clamped to PLOT_MDB, or GAP; repeated over `cols` columns;
-/// `first` = the plot restarts with it.
+/// One plotted point: `value` = the measured gain in milli-dB, not clamped to PLOT_MDB, or GAP;
+/// repeated over `cols` columns; `first` = the plot restarts with it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Point {
     pub value: i32,
@@ -91,8 +97,8 @@ pub struct Point {
 pub enum Step {
     /// Nothing: the point is not in yet.
     Wait,
-    /// Plot `point`, then set the generator to `next` uHz (None = the sweep ended: the generator back to the
-    /// frequency it had at Go, `Sweep::restore_uhz`).
+    /// Plot `point`, then set the generator to `next` uHz (None = the sweep ended: the generator
+    /// back to the frequency it had at Go, `Sweep::restore_uhz`).
     Point { point: Point, next: Option<u64> },
 }
 
@@ -220,13 +226,14 @@ impl Sweep {
         self.freq_uhz_at(self.i)
     }
 
-    /// Points a finished or stopped sweep put in the plot (0 = none yet / running / plot released): the rows of the
-    /// Bode export (files::bode_csv).
+    /// Points a finished or stopped sweep put in the plot (0 = none yet / running / plot released):
+    /// the rows of the Bode export (files::bode_csv).
     pub fn done_points(&self) -> u16 {
         if self.plot && !self.active { self.i } else { 0 }
     }
 
-    /// Trend ring columns one point of this sweep takes (the export reads point k at ring word k x this).
+    /// Trend ring columns one point of this sweep takes (the export reads point k at ring word k x
+    /// this).
     pub fn cols(&self) -> u16 {
         COLS / self.n.max(1)
     }
@@ -241,8 +248,9 @@ impl Sweep {
         (self.i, self.n)
     }
 
-    /// A fresh measure update: `steps` = the tone step of CH1's and CH2's bins (None = no bin), `rate_milli_sps` of
-    /// the record, `gain_mdb` = the gain of this update (tone::gain_mdb; None = no ratio).
+    /// A fresh measure update: `steps` = the tone step of CH1's and CH2's bins (None = no bin),
+    /// `rate_milli_sps` of the record, `gain_mdb` = the gain of this update (tone::gain_mdb; None =
+    /// no ratio).
     pub fn measured(
         &mut self,
         steps: [Option<u32>; 2],
@@ -282,8 +290,8 @@ mod tests {
     extern crate std;
     use super::*;
 
-    /// Every sweep point (all Start x Stop x Points options) is within 2 ppm of the `powf` form (the f32 pow of the
-    /// ratio, then the same whole Hz / uHz split); the end points are exact.
+    /// Every sweep point (all Start x Stop x Points options) is within 2 ppm of the `powf` form
+    /// (the f32 pow of the ratio, then the same whole Hz / uHz split); the end points are exact.
     #[test]
     fn exp_log_form_matches_powf() {
         let pow_form = |start: u32, stop: u32, n: u16, i: u16| -> f64 {
@@ -328,8 +336,8 @@ mod tests {
         assert!(STOP_HZ.iter().all(|&f| f <= MAX_HZ));
     }
 
-    /// The points come in order once SETTLE updates at the point's tone arrived; a stale tone never counts; a point
-    /// without a value is a gap after GIVE_UP; the last point ends the sweep.
+    /// The points come in order once SETTLE updates at the point's tone arrived; a stale tone never
+    /// counts; a point without a value is a gap after GIVE_UP; the last point ends the sweep.
     #[test]
     fn sweep_steps() {
         let rate = 1_000_000_000; // 1 MSa/s

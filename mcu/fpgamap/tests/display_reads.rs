@@ -28,7 +28,8 @@ fn deep(depth: Depth, ch_on: [bool; 2]) -> Acq {
         .expect("a deep record")
 }
 
-/// A code that differs between neighbours and between channels (`step` odd), -90 ..= 90: never clamped by ChanY.
+/// A code that differs between neighbours and between channels (`step` odd), -90 ..= 90: never
+/// clamped by ChanY.
 fn wave(n: usize, step: usize) -> Vec<i8> {
     (0..n).map(|k| ((k * step + k / 256) % 181) as i32 as i16 - 90).map(|v| v as i8).collect()
 }
@@ -53,13 +54,15 @@ fn draw_aligned(
     draw_style(acq, roll, take, win, on, true, align)
 }
 
-/// Take of the window of `win`, READY, the written part (placed again from the end without a trigger).
+/// Take of the window of `win`, READY, the written part (placed again from the end without a
+/// trigger).
 fn taken(acq: &Acq, roll: bool, take: Take, win: &Window) -> (RegFile<Take>, Place, Partial) {
     let live = take.live.clone();
     let mut b = RegFile::with(take);
     b.set(regs::ROLL, u16::from(roll));
     if roll {
-        // ROLL acts at a record start, which drops the record in flight: the filling record comes after the arm
+        // ROLL acts at a record start, which drops the record in flight: the filling record comes
+        // after the arm
         b.strobe(regs::CMD_ARM);
         b.live = live;
     }
@@ -103,8 +106,9 @@ fn draw_style(
     (out, b)
 }
 
-/// PASS window of 300 points in the style Vectors: column k holds point k and is joined to point k - 1 before it.
-/// `point(k)` = None: no sample, the column stays empty and nothing is joined to it.
+/// PASS window of 300 points in the style Vectors: column k holds point k and is joined to point
+/// k - 1 before it. `point(k)` = None: no sample, the column stays empty and nothing is joined to
+/// it.
 fn joined(point: impl Fn(usize) -> Option<i8>) -> [Span; SPAN_COLS] {
     std::array::from_fn(|k| match (point(k), k.checked_sub(1).and_then(&point)) {
         (Some(p), Some(q)) => Span { top: p.max(q), bottom: p.min(q) },
@@ -113,7 +117,8 @@ fn joined(point: impl Fn(usize) -> Option<i8>) -> [Span; SPAN_COLS] {
     })
 }
 
-/// The same window in the style Join: column k is joined to the first point of the next column, not to the one before.
+/// The same window in the style Join: column k is joined to the first point of the next column, not
+/// to the one before.
 fn joined_to_next(point: impl Fn(usize) -> Option<i8>) -> [Span; SPAN_COLS] {
     std::array::from_fn(|k| {
         match (point(k), Some(k + 1).filter(|&n| n < SPAN_COLS).and_then(&point)) {
@@ -170,8 +175,9 @@ fn both_lanes_of_a_dual_record_in_one_pass() {
     }
 }
 
-/// SINGLE: two samples in a word, the low byte first; the trigger sample is one of the two samples of its element. An odd
-/// number of points ends on the low byte of its last word. The FIFO holds no lane: the shown one gets the points.
+/// SINGLE: two samples in a word, the low byte first; the trigger sample is one of the two samples
+/// of its element. An odd number of points ends on the low byte of its last word. The FIFO holds no
+/// lane: the shown one gets the points.
 #[test]
 fn single_record_in_either_lane() {
     let x = wave(65536, 5);
@@ -206,8 +212,8 @@ fn single_record_in_either_lane() {
     }
 }
 
-/// ZIP 3, 300 groups: column k is (max, min) of the samples 3 k, 3 k + 1, 3 k + 2 of the window. DUAL gives a word of
-/// maxima and a word of minima per group, SINGLE one word per group.
+/// ZIP 3, 300 groups: column k is (max, min) of the samples 3 k, 3 k + 1, 3 k + 2 of the window.
+/// DUAL gives a word of maxima and a word of minima per group, SINGLE one word per group.
 #[test]
 fn zip_window_draws_the_extremes_of_each_group() {
     let zip = |a: &Acq| Window::new(Mode::Zip(3), a.derive().trig_sample - 450, 600);
@@ -234,8 +240,9 @@ fn zip_window_draws_the_extremes_of_each_group() {
     assert_eq!(b.reads_of(addr::RECORD_FIFO), 300);
 }
 
-/// The window begins 100 samples before the first sample of the record (the trigger came 50 samples after it): the ring
-/// holds nothing there (Record::FILL), those columns stay empty and the first drawn one is not joined to them.
+/// The window begins 100 samples before the first sample of the record (the trigger came 50 samples
+/// after it): the ring holds nothing there (Record::FILL), those columns stay empty and the first
+/// drawn one is not joined to them.
 #[test]
 fn window_that_begins_before_the_record() {
     let a = deep(Depth::K32, [true, true]);
@@ -253,9 +260,9 @@ fn window_that_begins_before_the_record() {
     }
 }
 
-/// Stopped before the trigger, 20000 of 32768 samples: the record ends where the whole one would have ended, so its
-/// samples are 12768 .. 32768. The window is placed a second time, from the end. One window lies in the written part, one
-/// begins 100 samples before it.
+/// Stopped before the trigger, 20000 of 32768 samples: the record ends where the whole one would
+/// have ended, so its samples are 12768 .. 32768. The window is placed a second time, from the end.
+/// One window lies in the written part, one begins 100 samples before it.
 #[test]
 fn record_stopped_before_its_trigger() {
     let a = deep(Depth::K32, [true, true]);
@@ -287,8 +294,9 @@ fn record_stopped_before_its_trigger() {
     }
 }
 
-/// A running roll record holds 200 samples of its ring: a LIVE take, no trigger, the window counts from the newest
-/// sample. The first 100 columns of the last 300 samples lie before the record, the others show samples 0 .. 200.
+/// A running roll record holds 200 samples of its ring: a LIVE take, no trigger, the window counts
+/// from the newest sample. The first 100 columns of the last 300 samples lie before the record, the
+/// others show samples 0 .. 200.
 #[test]
 fn filling_roll_record_grows_from_the_right() {
     for (depth, on) in
@@ -335,9 +343,10 @@ fn filling_roll_record_grows_from_the_right() {
     }
 }
 
-/// The ZIP window of a running roll record (`Window::roll`: the last 300 groups) in every format, the record filled with
-/// one group, half of the window and one element more, the whole window, the whole record. A column shows the extremes of
-/// its group, or nothing when a sample of the group lies before the record.
+/// The ZIP window of a running roll record (`Window::roll`: the last 300 groups) in every format,
+/// the record filled with one group, half of the window and one element more, the whole window, the
+/// whole record. A column shows the extremes of its group, or nothing when a sample of the group
+/// lies before the record.
 #[test]
 fn filling_roll_record_in_a_zip_window() {
     for (depth, on, mode, format) in [
@@ -362,7 +371,8 @@ fn filling_roll_record_in_a_zip_window() {
             take.live = Some(Record::new(format, a.derive().regs.ring_log2(), 40, samples, None));
             let (out, b) = draw(&a, true, take, &win, on);
             for l in 0..2 {
-                // the window and the record end together: group k begins 300 zip - k zip samples before the end
+                // the window and the record end together: group k begins 300 zip - k zip samples
+                // before the end
                 let want: [Span; SPAN_COLS] =
                     std::array::from_fn(|k| match filled.checked_sub((300 - k) * zip) {
                         _ if !on[l] => OLD,
@@ -379,10 +389,11 @@ fn filling_roll_record_in_a_zip_window() {
     }
 }
 
-/// Stopped 40 elements after the trigger: the record holds its trigger, the window reaches past its end, where the ring
-/// holds nothing of it. Those columns stay empty; a ZIP group with one sample past the end is not drawn at all. Every
-/// format, both styles, windows from an even and an odd sample. A SINGLE trigger is one of two samples and the FPGA does not
-/// tell which, so its last sample is never drawn.
+/// Stopped 40 elements after the trigger: the record holds its trigger, the window reaches past its
+/// end, where the ring holds nothing of it. Those columns stay empty; a ZIP group with one sample
+/// past the end is not drawn at all. Every format, both styles, windows from an even and an odd
+/// sample. A SINGLE trigger is one of two samples and the FPGA does not tell which, so its last
+/// sample is never drawn.
 #[test]
 fn record_stopped_shortly_after_its_trigger() {
     const POST: usize = 40;
@@ -461,7 +472,8 @@ fn record_stopped_shortly_after_its_trigger() {
     }
 }
 
-/// An edge that rises by `slope` codes per sample and crosses code 0 half a sample before the trigger sample, held at
+/// An edge that rises by `slope` codes per sample and crosses code 0 half a sample before the
+/// trigger sample, held at
 /// +-100 far from it.
 fn edge_at(trigger: usize, n: usize, slope: i32) -> Vec<i8> {
     (0..n as i32)
@@ -474,8 +486,9 @@ fn middle(s: &Span) -> f64 {
     (f64::from(s.top) + f64::from(s.bottom)) / 2.0
 }
 
-/// The columns 100 ..= 200 follow the line of `slope` codes per column through code 0 at column `cross`, to 1.5 codes: the
-/// rounding of a point, half a column of the joined trace and half an output of the skip.
+/// The columns 100 ..= 200 follow the line of `slope` codes per column through code 0 at column
+/// `cross`, to 1.5 codes: the rounding of a point, half a column of the joined trace and half an
+/// output of the skip.
 #[expect(
     clippy::needless_range_loop,
     reason = "the index is also a value here (sample number, address, step), so an iterator over the slice would hide the pairing the loop states"
@@ -522,9 +535,10 @@ fn interp(ch_on: [bool; 2]) -> (Acq, Window, usize) {
         .expect("an INTERP window")
 }
 
-/// INTERP, DUAL: the source points of both lanes come in one pass. With the trigger edge the crossing of the level is
-/// drawn at the centre column 150 and the other lane takes the same shift; without it the trigger SAMPLE is at column 150
-/// and the crossing half a sample (ratio / 2 columns) before it.
+/// INTERP, DUAL: the source points of both lanes come in one pass. With the trigger edge the
+/// crossing of the level is drawn at the centre column 150 and the other lane takes the same shift;
+/// without it the trigger SAMPLE is at column 150 and the crossing half a sample (ratio / 2
+/// columns) before it.
 #[test]
 fn interpolated_window_aligns_both_lanes_to_the_trigger_edge() {
     let (a, win, ratio) = interp([true, true]);
@@ -579,14 +593,16 @@ fn interpolated_window_aligns_both_lanes_to_the_trigger_edge() {
     }
 }
 
-/// INTERP, SINGLE: the trigger sample is the first or the second sample of its element; the crossing stays at column 150.
+/// INTERP, SINGLE: the trigger sample is the first or the second sample of its element; the
+/// crossing stays at column 150.
 #[test]
 fn interpolated_single_window_keeps_the_edge_in_the_centre() {
     for (on, l) in [([true, false], 0u8), ([false, true], 1)] {
         let (a, win, ratio) = interp(on);
         let (n, t) = (a.depth.samples() as usize, a.derive().trig_sample as usize);
         for second in [0u8, 1] {
-            // the element holds samples t and t + 1: with `second` the record begins one sample earlier
+            // the element holds samples t and t + 1: with `second` the record begins one sample
+            // earlier
             let x = edge_at(t + second as usize, n, 4);
             let record = Record::new(
                 Fmt::Single,
@@ -615,7 +631,8 @@ fn sum() -> Math {
     Math::new(Op::Add, Lane { pos: 0, vdiv_uv: 100_000 }, Lane { pos: 0, vdiv_uv: 100_000 })
 }
 
-/// Take, READY and the Math read of `win` in pieces of `piece` points (0 = one call); (CH1, CH2, Math).
+/// Take, READY and the Math read of `win` in pieces of `piece` points (0 = one call); (CH1, CH2,
+/// Math).
 fn draw_math(
     a: &Acq,
     take: Take,
@@ -675,7 +692,8 @@ fn draw_math(
     ([out[0], out[1], lane2], b)
 }
 
-/// Math CH1 + CH2 over a PASS window: one word holds the pair of codes that is added. In one call and in pieces.
+/// Math CH1 + CH2 over a PASS window: one word holds the pair of codes that is added. In one call
+/// and in pieces.
 #[test]
 fn math_adds_the_two_samples_of_a_word() {
     let a = deep(Depth::K32, [true, true]);
@@ -701,7 +719,8 @@ fn math_adds_the_two_samples_of_a_word() {
     }
 }
 
-/// Math over ZIP groups: a word of maxima, then a word of minima. The sum lies within max + max and min + min.
+/// Math over ZIP groups: a word of maxima, then a word of minima. The sum lies within max + max and
+/// min + min.
 #[test]
 fn math_of_a_zip_window_spans_the_sums_of_the_extremes() {
     let a = deep(Depth::K32, [true, true]);
@@ -729,8 +748,9 @@ fn math_of_a_zip_window_spans_the_sums_of_the_extremes() {
     }
 }
 
-/// Math of a record stopped 40 samples after its trigger: the three traces end at the same column, PASS and ZIP, in one call
-/// and in pieces. The low-pass filter of a constant gives the constant, although it reads a ZIP window sample by sample.
+/// Math of a record stopped 40 samples after its trigger: the three traces end at the same column,
+/// PASS and ZIP, in one call and in pieces. The low-pass filter of a constant gives the constant,
+/// although it reads a ZIP window sample by sample.
 #[test]
 fn math_ends_where_a_stopped_record_ends() {
     let a = deep(Depth::K32, [true, true]);
@@ -780,8 +800,9 @@ fn math_ends_where_a_stopped_record_ends() {
     }
 }
 
-/// The window begins 100 samples before the first sample of the record, or shortly after it. The filter starts at that sample, not at what an
-/// earlier record left before it in the ring: the low-pass of a constant is the constant from the first drawn column on.
+/// The window begins 100 samples before the first sample of the record, or shortly after it. The
+/// filter starts at that sample, not at what an earlier record left before it in the ring: the
+/// low-pass of a constant is the constant from the first drawn column on.
 #[test]
 fn filter_starts_at_the_first_sample_of_the_record() {
     let a = deep(Depth::K32, [true, true]);
@@ -790,8 +811,9 @@ fn filter_starts_at_the_first_sample_of_the_record() {
     let lane = Lane { pos: 0, vdiv_uv: 100_000 };
     for cutoff in [0, 4] {
         let filter = Math::new(Op::Lpf1, lane, lane).with_cutoff(cutoff);
-        // ZIP is read sample by sample for the filter: column 33 = samples 99 .. 102 of the window, two of them written
-        // from 10 samples after the first one: the samples that are only filtered begin before the record
+        // ZIP is read sample by sample for the filter: column 33 = samples 99 .. 102 of the window,
+        // two of them written from 10 samples after the first one: the samples that are only
+        // filtered begin before the record
         for (mode, win_len, before, empty) in
             [(Mode::Pass, 300, 150, 100), (Mode::Zip(3), 600, 150, 33), (Mode::Pass, 300, 40, 0)]
         {
@@ -851,10 +873,11 @@ fn math_of_an_interpolated_window_is_aligned_with_its_lanes() {
     }
 }
 
-/// Fast time base: 8 samples make one drawn point (3 before it, 4 after it), and the read takes 4 more on each side. The window
-/// lies over the first or the last sample of the record: a stopped one (its missing samples hold an old record, here
-/// Record::FILL) or a whole one with the window at the end of the pan range (the ring holds its other end there, or FILL).
-/// The record is constant near the window, so every drawn column shows that constant and nothing else.
+/// Fast time base: 8 samples make one drawn point (3 before it, 4 after it), and the read takes 4
+/// more on each side. The window lies over the first or the last sample of the record: a stopped
+/// one (its missing samples hold an old record, here Record::FILL) or a whole one with the window
+/// at the end of the pan range (the ring holds its other end there, or FILL). The record is
+/// constant near the window, so every drawn column shows that constant and nothing else.
 struct Border {
     what: &'static str,
     acq: Acq,
@@ -966,8 +989,9 @@ fn borders(ch_on: [bool; 2]) -> Vec<Border> {
 }
 
 impl Border {
-    /// The columns between two samples of the record, without a trigger edge (`between_samples`): the trigger sample of
-    /// the centred window is at column 150, a panned one shows the same place of its window there.
+    /// The columns between two samples of the record, without a trigger edge (`between_samples`):
+    /// the trigger sample of the centred window is at column 150, a panned one shows the same place
+    /// of its window there.
     fn columns(&self) -> (usize, usize) {
         let trigger =
             self.win.first() + self.acq.derive().trig_sample - Window::of(&self.acq).first();
@@ -1074,7 +1098,8 @@ fn interpolated_filter_uses_only_samples_of_the_record() {
     }
 }
 
-/// The screen read-out (SCPI) of a border: 600 points, two per column, those without a sample of the record left out.
+/// The screen read-out (SCPI) of a border: 600 points, two per column, those without a sample of
+/// the record left out.
 #[test]
 fn screen_readout_uses_only_samples_of_the_record() {
     for on in [[true, true], [true, false], [false, true]] {
@@ -1137,9 +1162,10 @@ fn drawn(what: &str, lane: &[Span; SPAN_COLS]) -> (usize, usize) {
     (from, to)
 }
 
-/// The columns whose point lies between two samples of the record [lo, hi), or on one: column k lies
-/// (k + skip) / ratio samples after the first sample drawn without a skip, 4 before the window (the spare samples).
-/// Without an edge the trigger sample, which the window counts from, is at column 150.
+/// The columns whose point lies between two samples of the record [lo, hi), or on one: column k
+/// lies (k + skip) / ratio samples after the first sample drawn without a skip, 4 before the window
+/// (the spare samples). Without an edge the trigger sample, which the window counts from, is at
+/// column 150.
 fn between_samples(
     win: &Window,
     trigger: i32,
@@ -1165,9 +1191,9 @@ fn skip_iff_edge(what: &str, align: &Align, edge: bool) {
     assert_eq!(align.skip.is_some(), edge, "{what}: skip {:?}", align.skip);
 }
 
-/// Which columns are empty at the border of a record, with the shift of the trigger alignment: the edge crosses the
-/// level up to 1.5 samples before its trigger sample or 1 after it, the record ends `after` samples after the trigger.
-/// Lanes in both styles and Math.
+/// Which columns are empty at the border of a record, with the shift of the trigger alignment: the
+/// edge crosses the level up to 1.5 samples before its trigger sample or 1 after it, the record
+/// ends `after` samples after the trigger. Lanes in both styles and Math.
 #[test]
 #[expect(
     clippy::needless_range_loop,
@@ -1194,7 +1220,8 @@ fn columns_between_samples_of_the_record_are_drawn_and_no_others() {
         let ratio = win.interp_source().unwrap().1;
         for half_samples in [-3, -1, 0, 1, 2] {
             for after in [2, 3, 5] {
-                // 20 codes per sample, code 0 at half_samples / 2 from the trigger sample; the lane runs on to the end
+                // 20 codes per sample, code 0 at half_samples / 2 from the trigger sample; the lane
+                // runs on to the end
                 let code = |k: i32| ((k - t) * 20 - half_samples * 10).clamp(-100, 100) as i8;
                 let ch: Vec<i8> = (0..t + after).map(code).collect();
                 let record = Record::new(
@@ -1329,11 +1356,13 @@ fn ets_border_bins(
     want
 }
 
-/// ETS with the window over a border of the record: the bins take samples of the record only (a sample of the source
-/// outside the record is a held copy of the first / last one, `window::pop_source`, and must not fill a bin), so the
-/// filled bins are exactly those a sample of the record lands in (hold_ets.rs: sample s of the source at column
-/// (s - 3) * ratio - place, bin = column / width), and a record that covers a part of the screen never locks. Records
-/// that end `after` samples after the trigger and / or begin `before` samples before it, many phases of the edge.
+/// ETS with the window over a border of the record: the bins take samples of the record only (a
+/// sample of the source outside the record is a held copy of the first / last one,
+/// `window::pop_source`, and must not fill a bin), so the filled bins are exactly those a sample of
+/// the record lands in (hold_ets.rs: sample s of the source at column (s - 3) * ratio - place, bin
+/// = column / width), and a record that covers a part of the screen never locks. Records that end
+/// `after` samples after the trigger and / or begin `before` samples before it, many phases of the
+/// edge.
 fn ets_bins_at_the_border(cases_of_record: &[(i32, i32)]) {
     use scope_core::hold::{EtsRun, EtsState};
     let setup = &scope_core::setup::Setup::default();
@@ -1356,7 +1385,8 @@ fn ets_bins_at_the_border(cases_of_record: &[(i32, i32)]) {
             // the place of the last case, if it was placed
             let mut prev: Option<i32> = None;
             for eighth in -12..=8i32 {
-                // 20 codes per sample, the level crossing `eighth` / 8 samples after the trigger sample
+                // 20 codes per sample, the level crossing `eighth` / 8 samples after the trigger
+                // sample
                 let code = |k: i32| {
                     (((k - t) * 20) as f32 - eighth as f32 * 2.5).round().clamp(-100.0, 100.0) as i8
                 };
@@ -1425,15 +1455,17 @@ fn ets_bins_at_the_border(cases_of_record: &[(i32, i32)]) {
     );
 }
 
-/// The record ends a few samples after the trigger (a SINGLE / deep record stopped early): `ets_bins_at_the_border`.
+/// The record ends a few samples after the trigger (a SINGLE / deep record stopped early):
+/// `ets_bins_at_the_border`.
 #[test]
 fn ets_bins_at_the_end_of_the_record_take_samples_of_the_record_only() {
     ets_bins_at_the_border(&[(1000, 2), (1000, 5), (1000, 12), (1000, 40)]);
 }
 
-/// The record begins a few samples before the trigger, or both borders: the first pops are held copies of its first
-/// sample; `ets_read` gets the start index (`window::record_pops`) and `ets_feed` skips those pops (the column keeps the
-/// index of the whole take). A deep record has all its pre-trigger samples before the trigger fires: no display reaches this.
+/// The record begins a few samples before the trigger, or both borders: the first pops are held
+/// copies of its first sample; `ets_read` gets the start index (`window::record_pops`) and
+/// `ets_feed` skips those pops (the column keeps the index of the whole take). A deep record has
+/// all its pre-trigger samples before the trigger fires: no display reaches this.
 #[test]
 fn ets_bins_at_the_start_of_the_record_take_samples_of_the_record_only() {
     ets_bins_at_the_border(&[(1, 1000), (4, 1000), (10, 1000), (3, 3), (6, 9)]);

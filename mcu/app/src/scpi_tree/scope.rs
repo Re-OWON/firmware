@@ -170,8 +170,9 @@ pub(super) static HORIZONTAL: [Node<Instrument>; 5] = [
 /// The user choices of `:ACQuire:SEGMents`, index = `SegLp::segments` (log2 of the count).
 const SEGMENTS: &[&str] = &["OFF", "2", "4", "8", "16"];
 
-/// `:ACQuire:SEGMents` = the user's choice (runtime only, not in the saved settings); the record's count follows the
-/// rule (`AcqDerived::segments`: the depth and format cap it, deep and roll records ignore it).
+/// `:ACQuire:SEGMents` = the user's choice (runtime only, not in the saved settings); the record's
+/// count follows the rule (`AcqDerived::segments`: the depth and format cap it, deep and roll
+/// records ignore it).
 fn seg_choice_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
     call.params.done()?;
     out.write_str(SEGMENTS[(i.user().seg_lp.segments() as usize).min(SEGMENTS.len() - 1)])?;
@@ -184,15 +185,16 @@ fn seg_choice_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
     i.edit_user(|u| u.seg_lp.set_segments(choice as u8))
 }
 
-/// `:ACQuire:SEGMents:COUNt?` = the finished segments of the sequence (0 when the record is not segmented).
+/// `:ACQuire:SEGMents:COUNt?` = the finished segments of the sequence (0 when the record is not
+/// segmented).
 fn seg_count_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
     call.params.done()?;
     write!(out, "{}", u32::from(i.facts().seg.count))?;
     Ok(())
 }
 
-/// `:ACQuire:SEGMents:INDex?` = the shown segment (0-based): the one this message selected, else the selected one
-/// while held, else the newest finished.
+/// `:ACQuire:SEGMents:INDex?` = the shown segment (0-based): the one this message selected, else
+/// the selected one while held, else the newest finished.
 fn seg_index_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
     call.params.done()?;
     let index = match i.pending.last(Op::Segment(0)) {
@@ -203,9 +205,9 @@ fn seg_index_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<()
     Ok(())
 }
 
-/// `:ACQuire:SEGMents:INDex k` (0-based) shows segment k of the held sequence (spans, measure, FFT, decode, CSV and
-/// CHn? follow it). -221 unless the segmented record is held (stopped or finished) with a finished segment, -222 for
-/// k outside 0..COUNt-1 (nothing is written either way).
+/// `:ACQuire:SEGMents:INDex k` (0-based) shows segment k of the held sequence (spans, measure, FFT,
+/// decode, CSV and CHn? follow it). -221 unless the segmented record is held (stopped or finished)
+/// with a finished segment, -222 for k outside 0..COUNt-1 (nothing is written either way).
 fn seg_index_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
     let k = call.params.integer()?;
     call.params.done()?;
@@ -218,9 +220,10 @@ fn seg_index_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
     i.push(Op::Segment(k as u8))
 }
 
-/// `:ACQuire:SEGMents:TIME?` = the shown segment's trigger time after segment 0's, in seconds (8 ns steps, segment 0 =
-/// 0). -221 while the sequence is not held or has no finished segment, and while this message's `INDex` set is
-/// pending (the time of the new segment is known only after the fw applied it).
+/// `:ACQuire:SEGMents:TIME?` = the shown segment's trigger time after segment 0's, in seconds (8 ns
+/// steps, segment 0 = 0). -221 while the sequence is not held or has no finished segment, and while
+/// this message's `INDex` set is pending (the time of the new segment is known only after the fw
+/// applied it).
 fn seg_time_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
     call.params.done()?;
     if !i.stopped() || i.facts().seg.count == 0 || i.pending.last(Op::Segment(0)).is_some() {
@@ -346,9 +349,10 @@ fn serial_data_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<
     Ok(())
 }
 
-/// `:TRIGger:SERial:DATA <n>`: the value the serial trigger matches (UART byte / SPI word 0..255, I2C 7-bit address
-/// 0..127, LIN ID 0..63, CAN ID 0..2047, or 0..0x1FFFFFFF with `:EXTended ON`); set whatever the Mode is, used in
-/// Mode Serial. Digits 3..7 take the bits above the three nibbles (zero outside CAN Ext).
+/// `:TRIGger:SERial:DATA <n>`: the value the serial trigger matches (UART byte / SPI word 0..255,
+/// I2C 7-bit address 0..127, LIN ID 0..63, CAN ID 0..2047, or 0..0x1FFFFFFF with `:EXTended ON`);
+/// set whatever the Mode is, used in Mode Serial. Digits 3..7 take the bits above the three nibbles
+/// (zero outside CAN Ext).
 fn serial_data_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
     let n = call.params.integer()?;
     call.params.done()?;
@@ -373,7 +377,8 @@ fn serial_data2_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result
     Ok(())
 }
 
-/// `:TRIGger:SERial:DATA2 <0..255>`: the second value (the data byte of CAN / UART / I2C; used with `DATA2:STATe ON`).
+/// `:TRIGger:SERial:DATA2 <0..255>`: the second value (the data byte of CAN / UART / I2C; used with
+/// `DATA2:STATe ON`).
 fn serial_data2_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
     let n = call.params.integer()?;
     call.params.done()?;
@@ -436,9 +441,9 @@ pub(super) fn running_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> 
     Ok(())
 }
 
-/// Selfcorrec needs a running acquisition (-241) and scope mode (-221; the self-cal menu exists only there);
-/// AUToseton (`autoset_s`) needs scope mode only: with no acquisition it tries the start again like RUN. A running
-/// self-cal ends like on a key (fw apply_ops).
+/// Selfcorrec needs a running acquisition (-241) and scope mode (-221; the self-cal menu exists
+/// only there); AUToseton (`autoset_s`) needs scope mode only: with no acquisition it tries the
+/// start again like RUN. A running self-cal ends like on a key (fw apply_ops).
 fn scope_action_allowed(i: &Remote, scope_mode_only: bool) -> Result<(), Error> {
     if !i.acquisition() {
         return Err(Error::HARDWARE_MISSING);
@@ -628,9 +633,10 @@ pub(super) fn decode_data_query(
     Ok(())
 }
 
-/// `:DECode:COUNt?` = the entries of the whole stopped record (the list's count, whichever page shows); with the list
-/// off only the shown window is decoded: its entries, at most `MAX_ENTRIES` (64). -230 while the
-/// held record is decoding, -221 after a set of this message that makes the list old.
+/// `:DECode:COUNt?` = the entries of the whole stopped record (the list's count, whichever page
+/// shows); with the list off only the shown window is decoded: its entries, at most `MAX_ENTRIES`
+/// (64). -230 while the held record is decoding, -221 after a set of this message that makes the
+/// list old.
 fn decode_count_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
     call.params.done()?;
     decode_held(i)?;
@@ -645,19 +651,21 @@ fn decode_count_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result
 
 use scope_core::decode::menu::DecodeItem;
 
-/// `:DECode:TYPE` words = the menu's Decode item options (`DecodeItem::Decode`: Off, then `Protocol::DECODE`).
+/// `:DECode:TYPE` words = the menu's Decode item options (`DecodeItem::Decode`: Off, then
+/// `Protocol::DECODE`).
 const DECODE_TYPE: &[&str] =
     &["OFF", "UART", "I2C", "SPI", "CAN", "LIN", "DMX", "ONEWire", "NEC", "MODBus", "WS2812"];
-/// `:DECode:INPut` words = the menu's Input item options (`DecodeItem::Input`): the channel of a one-lane protocol; I2C / SPI
-/// lane order CH1+CH2 (CH1) or CH2+CH1 (CH2).
+/// `:DECode:INPut` words = the menu's Input item options (`DecodeItem::Input`): the channel of a
+/// one-lane protocol; I2C / SPI lane order CH1+CH2 (CH1) or CH2+CH1 (CH2).
 const DECODE_INPUT: &[&str] = &["CH1", "CH2"];
 // `DecodeItem::Decode.get` is 0 (Off) or 1 + the protocol's place in `Protocol::DECODE`,
 // `Input.get` one bit: both tables hold every value, so the two index reads below stay in range
 // (APP-126).
 const _: () = assert!(DECODE_TYPE.len() == 1 + scope_core::decode::menu::Protocol::DECODE.len());
 
-/// The rate list of the protocol's Baud item: the first `DecodeItem::Baud.options_in` of `BAUDS` for UART / LIN / Modbus (16 for
-/// UART / Modbus, 8 for LIN: `DecodeItem::put` would clamp a LIN rate beyond them silently), CAN `CAN_RATES`, none for the rest.
+/// The rate list of the protocol's Baud item: the first `DecodeItem::Baud.options_in` of `BAUDS`
+/// for UART / LIN / Modbus (16 for UART / Modbus, 8 for LIN: `DecodeItem::put` would clamp a LIN
+/// rate beyond them silently), CAN `CAN_RATES`, none for the rest.
 fn decode_rates(o: scope_core::decode::menu::DecodeOptions) -> &'static [u32] {
     use scope_core::decode::menu::{BAUDS, CAN_RATES, Protocol as P, protocol};
     match protocol(o) {
@@ -693,8 +701,8 @@ fn decode_input_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result
     Ok(())
 }
 
-/// `:DECode:BAUD <n>`: the rate of the protocol's menu list by value, a `DecodeItem::Baud.put` of its index; -222 for a rate
-/// not in the list (also a protocol without a rate item).
+/// `:DECode:BAUD <n>`: the rate of the protocol's menu list by value, a `DecodeItem::Baud.put` of
+/// its index; -222 for a rate not in the list (also a protocol without a rate item).
 fn decode_baud_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
     let n = call.params.integer()?;
     call.params.done()?;

@@ -13,8 +13,8 @@ use scope_core::user::Setting;
 use scope_core::window::Mode;
 use ui::menu::Event;
 
-/// `name_fn!(f, Enum: A, B, ..)` = `pub fn f(Enum) -> &'static str` with an exhaustive match returning each variant's own
-/// identifier.
+/// `name_fn!(f, Enum: A, B, ..)` = `pub fn f(Enum) -> &'static str` with an exhaustive match
+/// returning each variant's own identifier.
 macro_rules! name_fn {
     ($f:ident, $t:ident: $($v:ident),+ $(,)?) => {
                pub fn $f(x: $t) -> &'static str {

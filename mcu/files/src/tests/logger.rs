@@ -1,4 +1,5 @@
-//! Host tests of the app data log (logger::Logger): row text, empty field, "Log full", the stop before a power-off.
+//! Host tests of the app data log (logger::Logger): row text, empty field, "Log full", the stop
+//! before a power-off.
 extern crate std;
 use super::{file, ram};
 use crate::FileResult;
@@ -12,7 +13,8 @@ const VOLT: LevelUnit = LevelUnit::Probe(Probe::X1);
 
 const TYPES_FREQ_VPP: u16 = 1 | 1 << 5; // Freq, Pk-pk
 
-/// Peak-to-peak header name of the active look (the spelling follows the look: workspace feature unification).
+/// Peak-to-peak header name of the active look (the spelling follows the look: workspace feature
+/// unification).
 const PKPK: &str = scope_core::measure::TYPE_NAMES[5];
 
 fn text(bytes: Vec<u8>) -> String {
@@ -122,7 +124,8 @@ fn scope_row_of_a_product_is_in_its_unit() {
     assert!(scope_row(u32::MAX, levels, Some(&most), watt, watt).as_str().ends_with("\r\n"));
 }
 
-/// A current probe: header and values in A; a probe changed between V and A during the log leaves the levels empty.
+/// A current probe: header and values in A; a probe changed between V and A during the log leaves
+/// the levels empty.
 #[test]
 fn scope_row_of_a_current_probe_is_in_amperes() {
     let amps = LevelUnit::Probe(Probe::of_option(3));
@@ -343,8 +346,8 @@ fn file_full_ends_the_log_with_note_log_full() {
 }
 
 /// Every power-off and restart calls `Logger::finish` (fw pass/state.rs `flush_now`): the
-/// rows waiting are flushed and the file cut, with the log started a moment ago (rows only in RAM) and with a refused
-/// lend (no hang).
+/// rows waiting are flushed and the file cut, with the log started a moment ago (rows only in RAM)
+/// and with a refused lend (no hang).
 #[test]
 fn finish_before_power_off_flushes_and_cuts_the_file() {
     for _path in ["power key", "auto power-off", "low battery"] {

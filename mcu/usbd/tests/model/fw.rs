@@ -1,6 +1,7 @@
-//! The fw side of the tests: bus + UsbDevice built, then the USBD interrupt unmasked (fw order), then main loop
-//! passes that call `UsbDevice::poll`. The interrupt entry `Peripheral::on_interrupt` runs after every hardware event
-//! while the model requests the interrupt line (on the chip it preempts the main loop within microseconds).
+//! The fw side of the tests: bus + UsbDevice built, then the USBD interrupt unmasked (fw order),
+//! then main loop passes that call `UsbDevice::poll`. The interrupt entry
+//! `Peripheral::on_interrupt` runs after every hardware event while the model requests the
+//! interrupt line (on the chip it preempts the main loop within microseconds).
 
 use usb_device::bus::UsbBusAllocator;
 use usb_device::class::UsbClass;
@@ -13,18 +14,20 @@ use super::{Handshake, UsbdModel, Variant};
 
 pub type Bus = UsbBus<UsbdModel>;
 
-/// GET_DESCRIPTOR(DEVICE), wLength 18: three 8-byte IN packets (bMaxPacketSize0 = 8, the usb-device default).
+/// GET_DESCRIPTOR(DEVICE), wLength 18: three 8-byte IN packets (bMaxPacketSize0 = 8, the usb-device
+/// default).
 pub const GET_DEVICE_DESCRIPTOR: [u8; 8] = [0x80, 0x06, 0x00, 0x01, 0x00, 0x00, 18, 0];
 pub const DEVICE_DESCRIPTOR_LENGTH: usize = 18;
-/// main loop pass time of an ordinary pass and the host's control-transfer timeout (Linux usbtmc and usbfs: 5 s), in
-/// model microseconds
+/// main loop pass time of an ordinary pass and the host's control-transfer timeout (Linux usbtmc
+/// and usbfs: 5 s), in model microseconds
 pub const PASS_US: u64 = 1_000;
 pub const HOST_TIMEOUT_US: u64 = 5_000_000;
 
 pub struct Fw {
     peripheral: &'static Peripheral<UsbdModel>,
     device: UsbDevice<'static, Bus>,
-    /// interrupt entries after which the model still requested the line (on the chip: an interrupt storm)
+    /// interrupt entries after which the model still requested the line (on the chip: an interrupt
+    /// storm)
     pub interrupt_left_requested: u32,
     pub interrupt_entries: u32,
     pub now_us: u64,
@@ -58,8 +61,8 @@ impl Fw {
         fw
     }
 
-    /// The enumeration-descriptor test device: all three strings set (manufacturer, product, serial) and IADs on,
-    /// like the fw's builder call in fw/src/pass/boot.rs.
+    /// The enumeration-descriptor test device: all three strings set (manufacturer, product,
+    /// serial) and IADs on, like the fw's builder call in fw/src/pass/boot.rs.
     pub fn build_three_strings(
         peripheral: &'static Peripheral<UsbdModel>,
         bus: &'static UsbBusAllocator<Bus>,
@@ -148,8 +151,9 @@ impl Fw {
         self.interrupt();
     }
 
-    /// Data stage of a control IN transfer whose SETUP was ACKed: IN tokens until a short packet or `length` bytes, a
-    /// main pass after each packet and each NAK. `None` = no data within the 5 s timeout.
+    /// Data stage of a control IN transfer whose SETUP was ACKed: IN tokens until a short packet or
+    /// `length` bytes, a main pass after each packet and each NAK. `None` = no data within the 5 s
+    /// timeout.
     pub fn data_stage(&mut self, length: usize, deadline: u64) -> Option<Vec<u8>> {
         self.pass(PASS_US);
         let mut data = Vec::new();
@@ -172,8 +176,9 @@ impl Fw {
         }
     }
 
-    /// Host side of a control IN transfer after its first SETUP attempt: retry a SETUP that got no handshake, the data
-    /// stage, then the status ZLP (NAKed until the device re-arms EP0). `None` = timeout (errno 110 on the host).
+    /// Host side of a control IN transfer after its first SETUP attempt: retry a SETUP that got no
+    /// handshake, the data stage, then the status ZLP (NAKed until the device re-arms EP0). `None`
+    /// = timeout (errno 110 on the host).
     pub fn finish_control_in(
         &mut self,
         packet: [u8; 8],
@@ -201,8 +206,9 @@ impl Fw {
         }
     }
 
-    /// A control request without data stage (SETUP, then the status IN ZLP, NAKed until the device has answered); the
-    /// classes are polled on every pass. false = no answer within the host's timeout.
+    /// A control request without data stage (SETUP, then the status IN ZLP, NAKed until the device
+    /// has answered); the classes are polled on every pass. false = no answer within the host's
+    /// timeout.
     pub fn control_no_data(
         &mut self,
         classes: &mut [&mut dyn UsbClass<Bus>],
@@ -231,7 +237,8 @@ impl Fw {
         false
     }
 
-    /// One GET_DESCRIPTOR(DEVICE) at the ordinary cadence; true = the 18-byte device descriptor came back.
+    /// One GET_DESCRIPTOR(DEVICE) at the ordinary cadence; true = the 18-byte device descriptor
+    /// came back.
     pub fn get_device_descriptor(&mut self) -> bool {
         let acked = self.host_setup(GET_DEVICE_DESCRIPTOR) == Handshake::Ack;
         is_device_descriptor(&self.finish_control_in(

@@ -1,4 +1,5 @@
-//! Number formats of the SCPI replies (integer arithmetic: no float formatting code in the fw) and the parameter helpers.
+//! Number formats of the SCPI replies (integer arithmetic: no float formatting code in the fw) and
+//! the parameter helpers.
 
 use core::cmp::Ordering;
 use core::fmt::{self, Write};
@@ -38,7 +39,8 @@ pub(crate) fn sci(out: &mut dyn Write, v: i64, exp10: i32, d: u32) -> fmt::Resul
 
 /// C '%.{d}f' of num / den (den > 0; a result that rounds to 0 prints unsigned).
 pub(crate) fn fixed(out: &mut dyn Write, num: i64, den: i64, d: u32) -> fmt::Result {
-    // the one fixed-point text of the fw's cold writers (a result that rounds to 0 prints unsigned there too)
+    // the one fixed-point text of the fw's cold writers (a result that rounds to 0 prints unsigned
+    // there too)
     scope_core::text::rounded(out, div_round(num.saturating_mul(10i64.pow(d)), den), d, d)
 }
 
@@ -80,8 +82,8 @@ pub(crate) fn eng_sig(
     write!(out, "{prefix}{unit}")
 }
 
-/// Index of the candidate nearest to `target` (> 0) on a log scale; candidates are integers in units of 10^`unit`
-/// (> 0). Exact (no f64): a tie keeps the earlier candidate.
+/// Index of the candidate nearest to `target` (> 0) on a log scale; candidates are integers in
+/// units of 10^`unit` (> 0). Exact (no f64): a tie keeps the earlier candidate.
 pub(super) fn nearest(
     target: Dec,
     unit: i32,
@@ -96,7 +98,8 @@ pub(super) fn nearest(
     best.map_or(0, |b| b.0)
 }
 
-/// `c` strictly nearer to `t` than `b` on a log scale: max(c, t) / min(c, t) < max(b, t) / min(b, t).
+/// `c` strictly nearer to `t` than `b` on a log scale: max(c, t) / min(c, t) < max(b, t) / min(b,
+/// t).
 fn log_closer(t: Dec, unit: i32, c: u64, b: u64) -> bool {
     let e = t.exp.saturating_sub(unit);
     let at_or_above = |x: u64| cmp_pow10(t.mant.into(), e, x.into()) != Ordering::Greater;
@@ -114,8 +117,8 @@ fn log_closer(t: Dec, unit: i32, c: u64, b: u64) -> bool {
     }
 }
 
-/// `v` if v > 0, else -222. Any size is taken: `nearest` compares exactly (saturating exponents), so
-/// a value beyond the old f64 range picks the largest / smallest entry instead of an error.
+/// `v` if v > 0, else -222. Any size is taken: `nearest` compares exactly (saturating exponents),
+/// so a value beyond the old f64 range picks the largest / smallest entry instead of an error.
 pub(super) fn positive(v: Dec) -> Result<Dec, Error> {
     if !v.neg && v.mant != 0 { Ok(v) } else { Err(Error::DATA_OUT_OF_RANGE) }
 }

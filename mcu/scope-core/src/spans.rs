@@ -10,8 +10,8 @@
 use crate::window::{ChanY, Mode};
 
 /// The one extra trace beside CH1. Choosing one switches the previous one off with a note line
-/// (`UserSettings::take_lane1`; the FFT view of the Math stream goes with Math). CH2 stays acquired,
-/// triggered and measured.
+/// (`UserSettings::take_lane1`; the FFT view of the Math stream goes with Math). CH2 stays
+/// acquired, triggered and measured.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LaneOwner {
     /// No choice: lane 1 = CH2.
@@ -24,7 +24,8 @@ pub enum LaneOwner {
     Trend,
 }
 
-/// Span table entries per channel = the plot columns (window::COLS; the compositor's span port has columns 0..299).
+/// Span table entries per channel = the plot columns (window::COLS; the compositor's span port has
+/// columns 0..299).
 pub const SPAN_COLS: usize = crate::window::COLS as usize;
 
 /// Screen rows: y = -100 (bottom) ..= 99 (top), 0 = the centre.
@@ -54,7 +55,8 @@ impl Span {
     }
 }
 
-/// The span port word of an undrawn column (EMPTY: top -128, bottom 127), also the compositor's power-up content.
+/// The span port word of an undrawn column (EMPTY: top -128, bottom 127), also the compositor's
+/// power-up content.
 pub const EMPTY_WORD: u16 = EMPTY.port_word();
 
 /// Both lanes of one trace frame (lane 0 = CH1, lane 1 = CH2).
@@ -173,13 +175,15 @@ impl<'a> ColumnSpans<'a> {
         }
     }
 
-    /// Next window point (sample code as popped). Points beyond `npts` are ignored (the window's end).
+    /// Next window point (sample code as popped). Points beyond `npts` are ignored (the window's
+    /// end).
     pub fn push(&mut self, code: i8) {
         self.push_inline(code);
     }
 
-    /// `push` inlined into the caller (fpgamap spans::display_math draws 2-3 lanes per popped index;
-    /// the call frame of `push` was ~20 of its ~65 cycles). Other callers use `push` (one copy in the flash).
+    /// `push` inlined into the caller (fpgamap spans::display_math draws 2-3 lanes per popped
+    /// index; the call frame of `push` was ~20 of its ~65 cycles). Other callers use `push` (one
+    /// copy in the flash).
     #[inline(always)]
     pub fn push_inline(&mut self, code: i8) {
         let n = u32::from(self.pos.n);
@@ -189,8 +193,8 @@ impl<'a> ColumnSpans<'a> {
         let y = self.y.y(code);
         let drawn = n >= self.miss && n < self.end;
         let col = usize::from(self.pos.col);
-        // Join: the pending column takes this point (the first of the next column; not an undrawn tail point) and is
-        // written.
+        // Join: the pending column takes this point (the first of the next column; not an undrawn
+        // tail point) and is written.
         if let Some(mut s) = self.pos.pend.take() {
             if drawn {
                 s.top = s.top.max(y);
@@ -265,7 +269,8 @@ mod tests {
         out
     }
 
-    /// Independent reference: column of point n by the closed form, then the style rule as set algebra.
+    /// Independent reference: column of point n by the closed form, then the style rule as set
+    /// algebra.
     fn reference(
         c: &[i8],
         y: ChanY,
@@ -318,7 +323,8 @@ mod tests {
     #[test]
     fn spans_match_reference_all_styles() {
         let y = ChanY { off: -3, scale: 0x300, pos: 5 };
-        // npts >= ncol (PASS / ZIP, columns of several points) and npts < ncol (INTERP-like, one point per column)
+        // npts >= ncol (PASS / ZIP, columns of several points) and npts < ncol (INTERP-like, one
+        // point per column)
         for npts in [600, 300, 1000, 301, 450, 100, 7] {
             let c = codes(npts, npts as u32);
             for &st in &STYLES {
@@ -398,7 +404,8 @@ mod tests {
         let c: Vec<i8> = (0..600).map(|n| if n < 4 { 0 } else { 50 }).collect();
         let span = |st| run(&c, ChanY::default(), st, (0, 0));
         let s = |top, bottom| Span { top, bottom };
-        // vectors: column 2 reaches back to point 3; join: column 1 reaches forward to point 4; zip: neither
+        // vectors: column 2 reaches back to point 3; join: column 1 reaches forward to point 4;
+        // zip: neither
         assert_eq!(span(Style::Vectors)[..4], [s(0, 0), s(0, 0), s(50, 0), s(50, 50)]);
         assert_eq!(span(Style::Join)[..4], [s(0, 0), s(50, 0), s(50, 50), s(50, 50)]);
         assert_eq!(span(Style::Zip)[..4], [s(0, 0), s(0, 0), s(50, 50), s(50, 50)]);

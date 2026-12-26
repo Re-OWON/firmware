@@ -19,28 +19,30 @@ pub const ARENA_POINTS: usize = ARENA_BYTES / 4;
 /// Pops per Pop step (DMA ~0.14 us per pop = ~0.3 ms, + the consumer).
 pub const CHUNK_POPS: u16 = 2048;
 
-/// Pops per Timing step (measure read 1 pops and Step::Replay; loop-p99): Timing::add costs ~1 us per
-/// sample on the unit, up to ~2.4 us on edge-rich records (LOOP STEPS? tag 9 4859 us for a 2048-pop replay),
-/// so a 2048 step started near the end of the pass budget made a 5-10 ms pass; 512 bounds a Timing
-/// step to ~1.2 ms (the fw pass budget TAKE_RUN_PASS_BUDGET_US chains ~6 of them per pass: same
-/// Timing work per run).
+/// Pops per Timing step (measure read 1 pops and Step::Replay; loop-p99): Timing::add costs ~1 us
+/// per sample on the unit, up to ~2.4 us on edge-rich records (LOOP STEPS? tag 9 4859 us for a
+/// 2048-pop replay), so a 2048 step started near the end of the pass budget made a 5-10 ms pass;
+/// 512 bounds a Timing step to ~1.2 ms (the fw pass budget TAKE_RUN_PASS_BUDGET_US chains ~6 of
+/// them per pass: same Timing work per run).
 pub const TIMING_CHUNK_POPS: u16 = 512;
 
-/// Record indices per step of a paired display read (`set_display_read`: the Math trace on, one step reads both lanes and
-/// draws CH1 + Math [+ CH2]) of a PASS / ZIP window (the Math LPF read of a ZIP window is its
-/// whole span + lead (m8deep 1 ms/div K32: 30256 indices, one step of 100.9 ms on the unit = ~3.3 us per index),
-/// so the read pops in steps of this many indices (~1.7 ms, chained by PASS_FIT_US like the Timing steps) and the
-/// display step resumes the filter and the column binning (fpgamap spans::display_math_at, take-run
-/// Run::disp). Even (a PEAK record's ZIP pairs stay whole in one step). An INTERP window's paired
-/// read (lead + source <= 256 + trig_align::SRC_MAX) and the unpaired reads (<= take_window) stay
-/// one Pop per lane.
+/// Record indices per step of a paired display read (`set_display_read`: the Math trace on, one
+/// step reads both lanes and draws CH1 + Math [+ CH2]) of a PASS / ZIP window (the Math LPF read of
+/// a ZIP window is its whole span + lead (m8deep 1 ms/div K32: 30256 indices, one step of 100.9 ms
+/// on the unit = ~3.3 us per index), so the read pops in steps of this many indices (~1.7 ms,
+/// chained by PASS_FIT_US like the Timing steps) and the display step resumes the filter and the
+/// column binning (fpgamap spans::display_math_at, take-run Run::disp). Even (a PEAK record's ZIP
+/// pairs stay whole in one step). An INTERP window's paired read (lead + source <= 256 +
+/// trig_align::SRC_MAX) and the unpaired reads (<= take_window) stay one Pop per lane.
 pub const DISPLAY_CHUNK_POPS: u16 = TIMING_CHUNK_POPS;
 const _: () = assert!(DISPLAY_CHUNK_POPS % 2 == 0);
 
-/// Pops per step of one take-list entry: TIMING_CHUNK_POPS for the Timing work (measure read 1, the replay), else
-/// CHUNK_POPS. Divides CHUNK_POPS, so `first` of every step stays a multiple of TIMING_CHUNK_POPS (u16 up to K64).
+/// Pops per step of one take-list entry: TIMING_CHUNK_POPS for the Timing work (measure read 1, the
+/// replay), else CHUNK_POPS. Divides CHUNK_POPS, so `first` of every step stays a multiple of
+/// TIMING_CHUNK_POPS (u16 up to K64).
 const fn chunk_pops(user: ReadFor, read: Read) -> u32 {
-    // The decoders cost like Timing per sample (a feed per sample), so decode steps are Timing-sized too
+    // The decoders cost like Timing per sample (a feed per sample), so decode steps are
+    // Timing-sized too
     let timing = matches!(
         (user.purpose(), read),
         (Purpose::Measure, Read::Second | Read::Replay) | (Purpose::Decode, _)
@@ -59,9 +61,9 @@ const _: () = assert!(
 /// only, measure itself reads the whole record; 8192 = one arena half).
 pub const MEASURE_MAX_POPS: u16 = 8192;
 
-// Levels takes the read-0 pops of one lane (the whole record up to MAX_N, also when fed from the FFT pops): exact sums
-// need n <= LevelHistogram::MAX_N (measure_pops caps K64's 65536 at 65535); Timing fit sums
-// (meas_stream.rs Fit::push_run S2, sxx) are exact i64 up to ~1.66e6 band samples.
+// Levels takes the read-0 pops of one lane (the whole record up to MAX_N, also when fed from the
+// FFT pops): exact sums need n <= LevelHistogram::MAX_N (measure_pops caps K64's 65536 at 65535);
+// Timing fit sums (meas_stream.rs Fit::push_run S2, sxx) are exact i64 up to ~1.66e6 band samples.
 const _: () = {
     let mut i = 0;
     while i < crate::acq::Depth::ALL.len() {
@@ -71,8 +73,8 @@ const _: () = {
     }
 };
 
-/// Measure pops per lane and read of a `depth`-sample record: the whole record (deep-depth review), at most
-/// LevelHistogram::MAX_N = 65535 (deep-depth a K64 record measures its first 65535 of 65536
+/// Measure pops per lane and read of a `depth`-sample record: the whole record (deep-depth review),
+/// at most LevelHistogram::MAX_N = 65535 (deep-depth a K64 record measures its first 65535 of 65536
 /// samples; the histogram bins stay u16).
 pub const fn measure_pops_of(depth: u32) -> u32 {
     if depth > crate::meas_stream::LevelHistogram::MAX_N {
@@ -136,19 +138,21 @@ pub struct Plan {
     cursor: Cursor,
     claimed: bool,
     aborted: bool,
-    /// The written samples [lo, hi) of a partly written record, from the first READY: a roll record's last
-    /// `Acq::roll_filled` or a cut deep record's written part (`set_partial`); None = a
-    /// complete record (or the registers not read yet). lo <= hi <= depth.
+    /// The written samples [lo, hi) of a partly written record, from the first READY: a roll
+    /// record's last `Acq::roll_filled` or a cut deep record's written part (`set_partial`); None =
+    /// a complete record (or the registers not read yet). lo <= hi <= depth.
     valid: Option<Samples>,
     /// The take list (`takes`) of `cfg` and `valid`, its only inputs: built in `new` and rebuilt by
-    /// `set_valid` (the one writer of `valid`; `cfg` is fixed from `new`), so it is never stale. The
-    /// first `list_len` entries are used; `cursor` stands in one of them or behind the last.
+    /// `set_valid` (the one writer of `valid`; `cfg` is fixed from `new`), so it is never stale.
+    /// The first `list_len` entries are used; `cursor` stands in one of them or behind the last.
     list: [(ReadFor, Read); TAKES_MAX],
     list_len: u8,
-    /// The PASS window the display take reads when it is not the display window's own (`set_display_read`), as
-    /// (samples it starts before `take_window(display)`, its length; 0 = none): 4 B (fw AcqState size guard).
+    /// The PASS window the display take reads when it is not the display window's own
+    /// (`set_display_read`), as (samples it starts before `take_window(display)`, its length; 0 =
+    /// none): 4 B (fw AcqState size guard).
     display_read: (u16, u16),
-    /// `set_display_read` ran (the Math trace on): the display read goes in DISPLAY_CHUNK_POPS steps unless INTERP.
+    /// `set_display_read` ran (the Math trace on): the display read goes in DISPLAY_CHUNK_POPS
+    /// steps unless INTERP.
     display_paired: bool,
 }
 
@@ -188,8 +192,9 @@ impl Plan {
         Ok(p)
     }
 
-    /// Builds the cached take list (`list`) from `cfg` and `valid` (`new`, `set_valid`) and works the
-    /// cursor's entry out again: the run is in entry 0 at most, the display, which every list has.
+    /// Builds the cached take list (`list`) from `cfg` and `valid` (`new`, `set_valid`) and works
+    /// the cursor's entry out again: the run is in entry 0 at most, the display, which every list
+    /// has.
     fn cache_takes(&mut self) {
         let (list, n) = self.takes();
         self.list = list;
@@ -220,7 +225,8 @@ impl Plan {
         self.cursor = cursor;
     }
 
-    /// The first step of the run: its CMD_TAKE with the display window (`Step::Done` without a channel).
+    /// The first step of the run: its CMD_TAKE with the display window (`Step::Done` without a
+    /// channel).
     pub fn first_take(&self) -> Step {
         if self.list_len == 0 { Step::Done } else { self.take_step(Purpose::Display, 0, false) }
     }
@@ -247,21 +253,21 @@ impl Plan {
         }
     }
 
-    /// Preemption (another readout user, a setting change, a READY deadline): the remaining steps become Release (if
-    /// claimed), Done.
+    /// Preemption (another readout user, a setting change, a READY deadline): the remaining steps
+    /// become Release (if claimed), Done.
     pub fn abort(&mut self) {
         self.aborted = true;
     }
 
     /// A READY deadline on the current step means "no record yet" (outcome waiting, not a failure):
-    /// the step is the WaitReady of the run's CMD_TAKE (not of a re-window: a claimed record is READY at once, so a
-    /// deadline there is a failure) and the sweep is Normal (a run-mode take answers only a record finished after the
-    /// previous release, and Normal makes one only on a trigger event). Auto (auto-trigger records) and Single keep
-    /// the failure.
-    /// That WaitReady is step 1: the run's first FIFO read (never a replay) starts with the CMD_TAKE
-    /// (step 0, rewindow false), every later read re-windows (tests.rs normal_wait_without_trigger_is_waiting walks
-    /// the plans). A position test, not a `current` call: this sits in TakeRunner::poll (fast
-    /// flash, R5).
+    /// the step is the WaitReady of the run's CMD_TAKE (not of a re-window: a claimed record is
+    /// READY at once, so a deadline there is a failure) and the sweep is Normal (a run-mode take
+    /// answers only a record finished after the previous release, and Normal makes one only on a
+    /// trigger event). Auto (auto-trigger records) and Single keep the failure. That WaitReady is
+    /// step 1: the run's first FIFO read (never a replay) starts with the CMD_TAKE (step 0,
+    /// rewindow false), every later read re-windows (tests.rs
+    /// normal_wait_without_trigger_is_waiting walks the plans). A position test, not a `current`
+    /// call: this sits in TakeRunner::poll (fast flash, R5).
     pub fn ready_timeout_waits(&self, sweep: crate::acq::Sweep) -> bool {
         sweep == crate::acq::Sweep::Normal
             && !self.aborted
@@ -269,11 +275,12 @@ impl Plan {
             && self.cursor.at == 1
     }
 
-    /// The written part of a partly written record, called once with the display take's READY (step 1:
-    /// the plan's later steps are then built from the valid part), later calls and calls past the first
-    /// take are ignored: a roll record is valid only in its last `Acq::roll_filled` samples (the ones before
-    /// are stale data of an earlier fill; `take_len` = TAKE_LEN 0x5A, valid from take ready), a cut deep record
-    /// in its written samples; measure and FFT read only those. A complete record stays whole.
+    /// The written part of a partly written record, called once with the display take's READY (step
+    /// 1: the plan's later steps are then built from the valid part), later calls and calls past
+    /// the first take are ignored: a roll record is valid only in its last `Acq::roll_filled`
+    /// samples (the ones before are stale data of an earlier fill; `take_len` = TAKE_LEN 0x5A,
+    /// valid from take ready), a cut deep record in its written samples; measure and FFT read only
+    /// those. A complete record stays whole.
     pub fn set_partial(&mut self, acq: &Acq, part: crate::setup::Partial) {
         let samples = part.samples(acq);
         let cut = matches!(part, crate::setup::Partial::Cut { .. });
@@ -284,8 +291,8 @@ impl Plan {
         }
     }
 
-    /// The display take reads `read` (`chan_math::display_read`: the Math LPF's read of the display window).
-    /// Before the first step only; a later call changes nothing.
+    /// The display take reads `read` (`chan_math::display_read`: the Math LPF's read of the display
+    /// window). Before the first step only; a later call changes nothing.
     pub fn set_display_read(&mut self, read: Window) {
         if (self.cursor.entry, self.cursor.at) != (0, 0) {
             return;
@@ -302,7 +309,8 @@ impl Plan {
         self.cache_takes();
     }
 
-    /// The window the display take writes: `set_display_read`, else `take_window` of the display window.
+    /// The window the display take writes: `set_display_read`, else `take_window` of the display
+    /// window.
     fn display_take(&self) -> Window {
         let w = crate::window::take_window(&self.cfg.display);
         match self.display_read {
@@ -311,7 +319,8 @@ impl Plan {
         }
     }
 
-    /// The first call before the display take's READY ends sets the valid part (later calls are ignored).
+    /// The first call before the display take's READY ends sets the valid part (later calls are
+    /// ignored).
     fn set_valid(&mut self, samples: Samples) {
         if self.valid.is_none() && self.cursor.entry == 0 && self.cursor.at <= 1 {
             self.valid = Some(samples);
@@ -319,7 +328,8 @@ impl Plan {
         }
     }
 
-    /// Valid samples of the record (all of them unless a roll record is partly written or a deep record cut).
+    /// Valid samples of the record (all of them unless a roll record is partly written or a deep
+    /// record cut).
     fn valid(&self) -> u32 {
         self.valid.map_or(self.cfg.depth, |s| s.hi - s.lo)
     }
@@ -329,15 +339,16 @@ impl Plan {
         self.valid.map_or(0, |s| s.lo)
     }
 
-    /// A complete SINGLE record as large as its ring: only its last sample is missing, because the trigger is one of the
-    /// two samples of its element and nobody knows which (`TakenRecord::samples`).
+    /// A complete SINGLE record as large as its ring: only its last sample is missing, because the
+    /// trigger is one of the two samples of its element and nobody knows which
+    /// (`TakenRecord::samples`).
     fn one_short(&self) -> bool {
         self.valid == Some(Samples::whole(self.cfg.depth - 1))
     }
 
-    /// The decode read's (start, len) in record samples: the window `first.. first + len` clipped to
-    /// the valid part (roll / cut record) and, `live`, to LIVE_DECODE_MAX samples; None = no decode read (not
-    /// configured, its lane off, or no valid sample in the window).
+    /// The decode read's (start, len) in record samples: the window `first.. first + len` clipped
+    /// to the valid part (roll / cut record) and, `live`, to LIVE_DECODE_MAX samples; None = no
+    /// decode read (not configured, its lane off, or no valid sample in the window).
     fn decode_part(&self) -> Option<(u32, u32)> {
         let d = self.cfg.decode.filter(|_| self.decode_lane().is_some())?;
         let (lo, hi) = (self.valid_start(), self.valid_start() + self.valid());
@@ -364,8 +375,9 @@ impl Plan {
         self.decode_part().is_some()
     }
 
-    /// Samples of the window before the decode read's first (the valid part starts later): the decode
-    /// job shifts its entries by this to keep window sample indices. Final once the display take's READY ran.
+    /// Samples of the window before the decode read's first (the valid part starts later): the
+    /// decode job shifts its entries by this to keep window sample indices. Final once the display
+    /// take's READY ran.
     pub fn decode_skip(&self) -> u32 {
         match (self.cfg.decode, self.decode_part()) {
             (Some(d), Some((start, _))) => start - d.first,
@@ -383,22 +395,23 @@ impl Plan {
         self.cfg.measure && self.valid() > 0
     }
 
-    /// The FFT take of this run: the configured one when the valid part holds its N samples. If only
-    /// the last sample of the record is missing (`one_short`), the FFT still takes N: in half of the
-    /// records the last point is then the sample before the first one. The FFT is circular, so with
-    /// Rect these are N samples in a row; Hann and FlatTop weigh the last point with about 0.
+    /// The FFT take of this run: the configured one when the valid part holds its N samples. If
+    /// only the last sample of the record is missing (`one_short`), the FFT still takes N: in half
+    /// of the records the last point is then the sample before the first one. The FFT is circular,
+    /// so with Rect these are N samples in a row; Hann and FlatTop weigh the last point with
+    /// about 0.
     fn fft(&self) -> Option<FftTake> {
         self.cfg.fft.filter(|f| self.one_short() || self.valid() >= u32::from(f.size.n()))
     }
 
-    /// The configured FFT take is dropped: a roll / cut deep record with fewer than N valid samples (no FFT result
-    /// this run).
+    /// The configured FFT take is dropped: a roll / cut deep record with fewer than N valid samples
+    /// (no FFT result this run).
     pub fn fft_skipped(&self) -> bool {
         self.cfg.fft.is_some() && self.fft().is_none()
     }
 
-    /// First sample of the FFT window: the newest N valid samples of a partly written record (roll: the record end;
-    /// cut deep record: the stop), the first N of a complete one.
+    /// First sample of the FFT window: the newest N valid samples of a partly written record (roll:
+    /// the record end; cut deep record: the stop), the first N of a complete one.
     fn fft_start(&self, f: FftTake) -> u32 {
         match self.valid {
             Some(s) if !self.one_short() => s.hi - u32::from(f.size.n()),
@@ -407,12 +420,12 @@ impl Plan {
     }
 
     /// Shared FFT pops: the lane whose levels (measure read 0) are fed from
-    /// its FFT read 0 pops instead of an own measure read: measure and FFT on, the FFT source channel on. Same samples by
-    /// construction: both reads use record_window (PASS, start 0) on the one record of the run (one take, re-windows; in
-    /// run and hold alike), and the FFT pops
-    /// N >= depth of them (a deep record longer than N measures with its own reads), so the first `depth` FFT pops
-    /// are the measure read 0 pops. That lane has no measure read 0; FFT read 0 runs before measure read 1 (timing
-    /// needs the levels).
+    /// its FFT read 0 pops instead of an own measure read: measure and FFT on, the FFT source
+    /// channel on. Same samples by construction: both reads use record_window (PASS, start 0) on
+    /// the one record of the run (one take, re-windows; in run and hold alike), and the FFT pops
+    /// N >= depth of them (a deep record longer than N measures with its own reads), so the first
+    /// `depth` FFT pops are the measure read 0 pops. That lane has no measure read 0; FFT read 0
+    /// runs before measure read 1 (timing needs the levels).
     pub fn levels_lane(&self) -> Option<Lane> {
         let f = self.fft()?;
         let lane = f.lane();
@@ -475,16 +488,17 @@ impl Plan {
         self.measuring() && self.measure_slots().get(slot as usize) == Some(&MeasureSlot::Kept)
     }
 
-    /// Measure pops per lane and read: the whole valid part of the record (deep-depth review), K64 65535
-    /// (`measure_pops_of`).
+    /// Measure pops per lane and read: the whole valid part of the record (deep-depth review), K64
+    /// 65535 (`measure_pops_of`).
     pub fn measure_pops(&self) -> u32 {
         measure_pops_of(self.valid())
     }
 
     /// One-read measure: the measure read-0 codes of `lane` (MEASURE_MAX_POPS bytes, the arena half
     /// `Lane::half`) stay in the arena and are replayed into Timing (Step::Replay) instead of a
-    /// measure read 1. Only when the arena is free for them (codes_in_arena): with an FFT in the plan or `arena_busy` no lane keeps own codes (the levels lane
-    /// may replay the FFT input codes instead, `fft_codes_lane`; every other measured lane reads twice).
+    /// measure read 1. Only when the arena is free for them (codes_in_arena): with an FFT in the
+    /// plan or `arena_busy` no lane keeps own codes (the levels lane may replay the FFT input codes
+    /// instead, `fft_codes_lane`; every other measured lane reads twice).
     pub fn keeps_codes(&self, lane: Lane) -> bool {
         self.measuring()
             && self.valid() <= u32::from(MEASURE_MAX_POPS)
@@ -492,19 +506,21 @@ impl Plan {
             && self.measured(lane)
     }
 
-    /// One-read measure: the arena may hold the kept codes (no FFT configured, the arena free at the start).
-    /// Follows the configured FFT, not this run's `fft()`: a skipped FFT (cut / roll record) of a deferred carrier
-    /// still leaves the arena to the pending FFT, so that plan reads twice.
+    /// One-read measure: the arena may hold the kept codes (no FFT configured, the arena free at
+    /// the start). Follows the configured FFT, not this run's `fft()`: a skipped FFT (cut / roll
+    /// record) of a deferred carrier still leaves the arena to the pending FFT, so that plan reads
+    /// twice.
     pub fn codes_in_arena(&self) -> bool {
         self.cfg.fft.is_none() && !self.cfg.arena_busy
     }
 
     /// Fallback (two FIFO reads cost 16.6 % of the loop rate): the levels lane whose Timing
-    /// replays the FFT input codes in the arena (Step::Replay after the FFT read-0 pops) instead of a measure read 1.
-    /// Those codes are the measure read-0 samples: levels_lane (N >= depth, window start 0, so depth = N), and an 8K
-    /// FFT stores code n as arena point n / 2, part n % 2 (fft_mcu::Run::load, raw_store alike). Not for 16K (its
-    /// arena holds the radix-4 first-stage sums, not codes) nor `arena_busy` (the arena is not this run's); a
-    /// skipped FFT has no levels lane. The replay runs before compute step 0, which windows the codes in place.
+    /// replays the FFT input codes in the arena (Step::Replay after the FFT read-0 pops) instead of
+    /// a measure read 1. Those codes are the measure read-0 samples: levels_lane (N >= depth,
+    /// window start 0, so depth = N), and an 8K FFT stores code n as arena point n / 2, part n % 2
+    /// (fft_mcu::Run::load, raw_store alike). Not for 16K (its arena holds the radix-4 first-stage
+    /// sums, not codes) nor `arena_busy` (the arena is not this run's); a skipped FFT has no levels
+    /// lane. The replay runs before compute step 0, which windows the codes in place.
     pub fn fft_codes_lane(&self) -> Option<Lane> {
         self.levels_lane()
             .filter(|_| self.fft().is_some_and(|f| f.size == FftSize::K8) && !self.cfg.arena_busy)
@@ -581,12 +597,13 @@ impl Plan {
             if shared == Some(measure) {
                 push(ReadFor::Fft, Read::First);
             }
-            // one-read measure: the replay of the lanes with codes in the arena right behind the FFT read-0 pops (the
-            // levels of fft_codes_lane are finished, its codes complete), then read 1 from the FIFO for the other
-            // lanes. The replay first (early compute start): the FFT input codes are free from its end, so a
-            // deferred carrier's compute may start in the READY wait of that measure read 1
-            // (fpgamap take-run: FFT_NEXT is Loaded at the replay's last step). RAM lanes (no FFT)
-            // have no FIFO read 1 at all: same order as before.
+            // one-read measure: the replay of the lanes with codes in the arena right behind the
+            // FFT read-0 pops (the levels of fft_codes_lane are finished, its codes complete), then
+            // read 1 from the FIFO for the other lanes. The replay first (early compute start): the
+            // FFT input codes are free from its end, so a deferred carrier's compute may start in
+            // the READY wait of that measure read 1 (fpgamap take-run: FFT_NEXT is Loaded at the
+            // replay's last step). RAM lanes (no FFT) have no FIFO read 1 at all: same order as
+            // before.
             if self.has_lanes(measure, Read::Replay) {
                 push(measure, Read::Replay);
             }
@@ -602,15 +619,17 @@ impl Plan {
                 push(ReadFor::Fft, Read::Second);
             }
         }
-        // FFT read 0's compute after the replay of its input codes (a deferred compute runs after the plan anyway)
+        // FFT read 0's compute after the replay of its input codes (a deferred compute runs after
+        // the plan anyway)
         if self.fft_codes_lane().is_some() && !self.cfg.defer_compute {
             push(ReadFor::Fft, Read::LateCompute);
         }
         (t, n)
     }
 
-    /// The FFT read whose compute steps run after the plan (defer_compute): the last read (`FftSize::reads` - 1; 16K
-    /// read 1, its read 0 computes in the plan). None = no deferred compute (or no FFT this run).
+    /// The FFT read whose compute steps run after the plan (defer_compute): the last read
+    /// (`FftSize::reads` - 1; 16K read 1, its read 0 computes in the plan). None = no deferred
+    /// compute (or no FFT this run).
     pub fn deferred_read(&self) -> Option<u8> {
         self.fft().filter(|_| self.cfg.defer_compute).map(|f| f.size.reads() - 1)
     }
@@ -618,9 +637,10 @@ impl Plan {
     /// The pop geometry of the take-list entry the cursor `at` stands in.
     fn read_shape(&self, user: ReadFor, read: Read, at: &Cursor) -> ReadShape {
         let Cursor { per_lane, lanes, .. } = *at;
-        // A display read is one Pop (the display step draws the whole read in one call), except a Math PASS / ZIP read:
-        // DISPLAY_CHUNK_POPS steps, the display step resumes it (the Math LPF read of a ZIP window: its span + lead, up to
-        // u16::MAX). Two lanes share a step of the other reads: half the points each, so a step costs the same time.
+        // A display read is one Pop (the display step draws the whole read in one call), except a
+        // Math PASS / ZIP read: DISPLAY_CHUNK_POPS steps, the display step resumes it (the Math LPF
+        // read of a ZIP window: its span + lead, up to u16::MAX). Two lanes share a step of the
+        // other reads: half the points each, so a step costs the same time.
         let chunk = match user {
             ReadFor::Display
                 if self.display_paired && self.cfg.display.interp_source().is_none() =>
@@ -636,8 +656,9 @@ impl Plan {
         ReadShape { per_lane, chunk, chunks: per_lane.div_ceil(chunk), lanes }
     }
 
-    /// Steps of one read: Take (CMD_TAKE / CMD_REWINDOW), WaitReady, Pops (all lanes together), [FFT
-    /// compute steps unless the deferred read (`deferred_read`)], [Release: the last FIFO read only].
+    /// Steps of one read: Take (CMD_TAKE / CMD_REWINDOW), WaitReady, Pops (all lanes together),
+    /// [FFT compute steps unless the deferred read (`deferred_read`)], [Release: the last FIFO read
+    /// only].
     fn entry_steps(&self, user: ReadFor, read: Read, shape: &ReadShape, releases: bool) -> u32 {
         let number = match read {
             Read::First => 0,
@@ -658,10 +679,10 @@ impl Plan {
     }
 
     /// The step at the cursor. The first FIFO read (the display) takes the record, the others
-    /// re-window it, the last releases it; the one replay entry is never first and may stand before a
-    /// FIFO read (measure read 1 of the other lane, the FFT reads) or after the last one (then before
-    /// the late compute). A decode without a written sample stands where its read would, behind the
-    /// display.
+    /// re-window it, the last releases it; the one replay entry is never first and may stand before
+    /// a FIFO read (measure read 1 of the other lane, the FFT reads) or after the last one (then
+    /// before the late compute). A decode without a written sample stands where its read would,
+    /// behind the display.
     fn step(&self) -> Step {
         let Cursor { entry, at, steps, releases, .. } = self.cursor;
         let Some(&(user, read)) = self.take_list().get(usize::from(entry)) else {
@@ -731,7 +752,8 @@ impl Cursor {
         Cursor { per_lane: 0, at: 0, steps: 0, lanes: [None; 2], entry: 0, releases: false };
 }
 
-/// The pop geometry of one take-list entry: `per_lane` points of each of `lanes` in `chunks` chunks of `chunk` points.
+/// The pop geometry of one take-list entry: `per_lane` points of each of `lanes` in `chunks` chunks
+/// of `chunk` points.
 struct ReadShape {
     per_lane: u32,
     chunk: u32,
@@ -775,7 +797,8 @@ mod tests {
     use crate::timebase::Tb;
     use Lane::{Ch1, Ch2, DecodePairs};
 
-    /// A cut record with `take_len` elements that ends `after` elements before the end of the record.
+    /// A cut record with `take_len` elements that ends `after` elements before the end of the
+    /// record.
     fn cut_part(acq: &Acq, take_len: u16, after: u16) -> crate::setup::Partial {
         let dom = acq.derive().sample_dom() as i32;
         let hi = acq.depth.samples() as i32 - dom * i32::from(after);
@@ -829,8 +852,9 @@ mod tests {
         }
     }
 
-    /// loop-p99: every Timing step (measure read 1 pops, Step::Replay) is <= TIMING_CHUNK_POPS and the steps of a lane
-    /// cover its record contiguously from 0; the other pops keep CHUNK_POPS steps (levels read 0 of a deep record).
+    /// loop-p99: every Timing step (measure read 1 pops, Step::Replay) is <= TIMING_CHUNK_POPS and
+    /// the steps of a lane cover its record contiguously from 0; the other pops keep CHUNK_POPS
+    /// steps (levels read 0 of a deep record).
     #[test]
     fn timing_steps_bounded() {
         let k8 = Some(FftTake { size: FftSize::K8, source: FftSource::Ch2 });
@@ -845,7 +869,8 @@ mod tests {
         for (c, replay) in cases {
             let mut p = Plan::new(c).unwrap();
             let total = p.measure_pops();
-            // next expected `first` of the Timing steps per lane, levels pops > TIMING_CHUNK_POPS seen
+            // next expected `first` of the Timing steps per lane, levels pops > TIMING_CHUNK_POPS
+            // seen
             let (mut next, mut replays, mut wide_levels) = ([0u32; 3], 0, false);
             walk_plan(&mut p, |p, _| match p.current() {
                 step @ (Step::Replay { .. }
@@ -884,9 +909,9 @@ mod tests {
         }
     }
 
-    /// A FIFO word holds a point of both channels, so a read with two lanes is one pass: every step names both lanes and
-    /// the steps of a read follow each other without a gap. The points of a step together stay within the chunk of one
-    /// lane.
+    /// A FIFO word holds a point of both channels, so a read with two lanes is one pass: every step
+    /// names both lanes and the steps of a read follow each other without a gap. The points of a
+    /// step together stay within the chunk of one lane.
     #[test]
     fn two_lanes_are_read_in_one_pass() {
         let mut p = Plan::new(cfg(32768, [true, true], true, None)).unwrap();
@@ -908,8 +933,8 @@ mod tests {
         assert_eq!(next, [600, 32768, 32768]);
     }
 
-    /// MCU interpolation: an INTERP display takes its PASS source (start - 3 - SPARE, ceil(n / i) + 7 + 2 SPARE per lane:
-    /// trig_align); the display window itself is never written.
+    /// MCU interpolation: an INTERP display takes its PASS source (start - 3 - SPARE, ceil(n / i) +
+    /// 7 + 2 SPARE per lane: trig_align); the display window itself is never written.
     #[test]
     fn interp_display_takes_pass_source() {
         let win = Window::new(Mode::Interp(10), 2000 - 8 - 1, 300);
@@ -956,8 +981,8 @@ mod tests {
         );
     }
 
-    /// `set_display_read` (the Math LPF's read of a ZIP display: PASS, its span + lead) is the display take's
-    /// window and pop count.
+    /// `set_display_read` (the Math LPF's read of a ZIP display: PASS, its span + lead) is the
+    /// display take's window and pop count.
     #[test]
     fn display_read_is_taken() {
         let win = Window::new(Mode::Zip(10), 475, 600);
@@ -996,7 +1021,8 @@ mod tests {
         assert_eq!(*seen.last().unwrap(), Step::Release);
     }
 
-    /// Pops per purpose = window x lanes, measure = depth (<= 8191) x lanes x 2 reads, FFT = N x reads; takes = 1 per read.
+    /// Pops per purpose = window x lanes, measure = depth (<= 8191) x lanes x 2 reads, FFT = N x
+    /// reads; takes = 1 per read.
     #[test]
     fn totals() {
         // one-read measure: no FFT = read 0 only, timing replays the kept codes
@@ -1004,13 +1030,15 @@ mod tests {
         assert_eq!(run(&mut p), ([1200, 16000, 0], 0, 2));
         let k8 = Some(FftTake { size: FftSize::K8, source: FftSource::Ch2 });
         let mut p = Plan::new(cfg(8192, [true, true], true, k8)).unwrap();
-        // shared FFT pops (fallback): lane 1 (FFT source) = levels from the FFT pops, timing replayed from the FFT
-        // input codes in the arena (no FIFO pops); lane 0 = both measure reads
+        // shared FFT pops (fallback): lane 1 (FFT source) = levels from the FFT pops, timing
+        // replayed from the FFT input codes in the arena (no FIFO pops); lane 0 = both measure
+        // reads
         assert_eq!(run(&mut p), ([1200, 2 * 8192, 8192], u32::from(FFT_COMPUTE_STEPS), 4));
         let k16 = Some(FftTake { size: FftSize::K16, source: FftSource::Ch1 });
         let mut p = Plan::new(cfg(16384, [true, false], false, k16)).unwrap();
         assert_eq!(run(&mut p), ([600, 0, 2 * 16384], 2 * u32::from(FFT_COMPUTE_STEPS), 3));
-        // deep-depth K32 dual = the whole record, two FIFO reads per lane, no replay (32768 > MEASURE_MAX_POPS)
+        // deep-depth K32 dual = the whole record, two FIFO reads per lane, no replay (32768 >
+        // MEASURE_MAX_POPS)
         let mut p = Plan::new(cfg(32768, [true, true], true, None)).unwrap();
         assert_eq!(ram_lanes(&p), [false; 2]);
         assert_eq!(run(&mut p), ([1200, 2 * 2 * 32768, 0], 0, 3));
@@ -1040,9 +1068,9 @@ mod tests {
         assert_eq!(run(&mut p), ([600, 2 * 65535, 2 * 16384], 2 * u32::from(FFT_COMPUTE_STEPS), 5));
     }
 
-    /// A deferred 16K FFT take computes read 0 in the plan (8 Compute steps right behind its pops; read 1
-    /// reuses the arena) and defers read 1's: Release directly after read 1's last Pop, no Compute step after it; the
-    /// pops and takes are those of the inline plan.
+    /// A deferred 16K FFT take computes read 0 in the plan (8 Compute steps right behind its pops;
+    /// read 1 reuses the arena) and defers read 1's: Release directly after read 1's last Pop, no
+    /// Compute step after it; the pops and takes are those of the inline plan.
     #[test]
     fn deferred_compute_16k() {
         for (ch_on, measure, src) in [
@@ -1097,11 +1125,11 @@ mod tests {
         }
     }
 
-    /// Deferred FFT compute: a deferred 8K FFT take = the same pops and takes, no Compute step; the FFT pops are followed
-    /// by the replay of their codes (the FFT source lane's Timing), that by the re-window of the other lane's measure
-    /// read 1 (its READY wait = a compute step of this take, early compute start), the run's one Release right
-    /// after the last FIFO pop; arena_busy (no FFT) = no RAM lane, every measured lane reads twice (16K:
-    /// `deferred_compute_16k`).
+    /// Deferred FFT compute: a deferred 8K FFT take = the same pops and takes, no Compute step; the
+    /// FFT pops are followed by the replay of their codes (the FFT source lane's Timing), that by
+    /// the re-window of the other lane's measure read 1 (its READY wait = a compute step of this
+    /// take, early compute start), the run's one Release right after the last FIFO pop; arena_busy
+    /// (no FFT) = no RAM lane, every measured lane reads twice (16K: `deferred_compute_16k`).
     #[test]
     fn deferred_compute() {
         let k8 = Some(FftTake { size: FftSize::K8, source: FftSource::Ch2 });
@@ -1145,7 +1173,8 @@ mod tests {
         let mut p =
             Plan::new(Config { defer_compute: true, ..cfg(8192, [true, true], true, k8) }).unwrap();
         assert_eq!(run(&mut p), ([1200, 2 * 8192, 8192], 0, 4));
-        // arena busy, no FFT: nothing kept, both lanes = both measure reads (display + 2 measure takes)
+        // arena busy, no FFT: nothing kept, both lanes = both measure reads (display + 2 measure
+        // takes)
         let busy =
             Plan::new(Config { arena_busy: true, ..cfg(8000, [true, true], true, None) }).unwrap();
         assert_eq!((ram_lanes(&busy), busy.codes_in_arena()), ([false, false], false));
@@ -1160,8 +1189,9 @@ mod tests {
         assert_eq!((ram_lanes(&free), free.codes_in_arena()), ([true, true], true));
     }
 
-    /// Shared FFT pops + one-read measure (replays listed as (Measure, Replay, lanes)): (takes in order as (purpose, read, lanes), levels lane). The levels lane has no measure
-    /// read 0 take (none at all when it is the only lane on), FFT read 0 runs before measure read 1; without
+    /// Shared FFT pops + one-read measure (replays listed as (Measure, Replay, lanes)): (takes in
+    /// order as (purpose, read, lanes), levels lane). The levels lane has no measure read 0 take
+    /// (none at all when it is the only lane on), FFT read 0 runs before measure read 1; without
     /// measure or FFT the order is unchanged (FFT source off = refused by Plan::new).
     #[expect(
         clippy::type_complexity,
@@ -1188,9 +1218,10 @@ mod tests {
         (v, p.levels_lane())
     }
 
-    /// Walk of a roll plan over a simulated record (`record[i]` = the code of sample i): `take_len` is given at the first
-    /// READY like the fw, the pops are read from the record at the window of their take. Returns (measure read-0 levels
-    /// of lane 0, measure pops, FFT take windows, FFT pops).
+    /// Walk of a roll plan over a simulated record (`record[i]` = the code of sample i): `take_len`
+    /// is given at the first READY like the fw, the pops are read from the record at the window of
+    /// their take. Returns (measure read-0 levels of lane 0, measure pops, FFT take windows, FFT
+    /// pops).
     fn roll_walk(
         acq: &Acq,
         take_len: u16,
@@ -1239,8 +1270,9 @@ mod tests {
         (levels.finish(), m_pops, f_wins, f_pops)
     }
 
-    /// Measure: a roll record is measured over its written part only (the last domain x take_len samples);
-    /// the stale part (here code 100: pk-pk would be ~100) is never read; nothing written = no measure take at all.
+    /// Measure: a roll record is measured over its written part only (the last domain x take_len
+    /// samples); the stale part (here code 100: pk-pk would be ~100) is never read; nothing written
+    /// = no measure take at all.
     #[test]
     fn roll_measure_reads_the_written_part_only() {
         let a = Acq {
@@ -1289,8 +1321,9 @@ mod tests {
         assert_eq!(starts[0], (0, depth as u16), "the whole record from sample 0");
     }
 
-    /// FFT: on a roll record the FFT takes the newest N samples (window start depth - N) and only when N are
-    /// written; a shorter written part skips the FFT (fft_skipped). A non-roll record reads from sample 0.
+    /// FFT: on a roll record the FFT takes the newest N samples (window start depth - N) and only
+    /// when N are written; a shorter written part skips the FFT (fft_skipped). A non-roll record
+    /// reads from sample 0.
     #[test]
     fn roll_fft_takes_the_newest_n_when_written() {
         let a = Acq {
@@ -1366,7 +1399,8 @@ mod tests {
         Acq { tb, depth, ch_on, mode, split: 0, seg_choice: 0, lp: 0 }
     }
 
-    /// The deep records that a stop can cut, in the order of `CUT_ROWS`: K32 DUAL, K32 PEAK, K64 SINGLE.
+    /// The deep records that a stop can cut, in the order of `CUT_ROWS`: K32 DUAL, K32 PEAK, K64
+    /// SINGLE.
     fn deep_acqs() -> [Acq; 3] {
         use crate::acq::Depth;
         [
@@ -1376,9 +1410,9 @@ mod tests {
         ]
     }
 
-    /// The written samples [lo, hi) of a cut record, as the rows (deep record, take_short, take_len,
-    /// lo, hi): hi = depth - sample_dom x take_short, lo = hi - sample_dom x take_len; a saturated
-    /// take_short puts the whole range below 0 (nothing written).
+    /// The written samples [lo, hi) of a cut record, as the rows (deep record, take_short,
+    /// take_len, lo, hi): hi = depth - sample_dom x take_short, lo = hi - sample_dom x take_len; a
+    /// saturated take_short puts the whole range below 0 (nothing written).
     const CUT_ROWS: [(usize, u16, u16, i32, i32); 45] = [
         (0, 0, 32768, 0, 32768),
         (0, 0, 16384, 16384, 32768),
@@ -1427,8 +1461,9 @@ mod tests {
         (2, 65535, 0, -65534, -65534),
     ];
 
-    /// What a plan of a cut deep record reads: the pops per measure read and lane, the FFT takes and
-    /// pops, and the measure levels of the codes read in measure read 0 (stale samples are code 100).
+    /// What a plan of a cut deep record reads: the pops per measure read and lane, the FFT takes
+    /// and pops, and the measure levels of the codes read in measure read 0 (stale samples are code
+    /// 100).
     struct CutRead {
         plan: Plan,
         m_pops: [[u32; 2]; 2],
@@ -1657,8 +1692,9 @@ mod tests {
         let k8b = Some(FftTake { size: FftSize::K8, source: FftSource::Ch2 });
         let k16a = Some(FftTake { size: FftSize::K16, source: FftSource::Ch1 });
         use Read::{First, Replay, Second};
-        // Fallback: the levels lane's timing = a replay of the FFT input codes right behind the FFT read (before the
-        // other lane's measure read 1: the codes are free for the compute from the replay's end)
+        // Fallback: the levels lane's timing = a replay of the FFT input codes right behind the FFT
+        // read (before the other lane's measure read 1: the codes are free for the compute from the
+        // replay's end)
         assert_eq!(
             take_list(cfg(8192, [true, true], true, k8b)),
             (
@@ -1739,9 +1775,9 @@ mod tests {
         );
     }
 
-    /// A SINGLE record as large as its ring holds one sample less for certain. Its FFT is that of a whole record: N points
-    /// from sample 0, also when N is the record's length; measure and its replay leave the last sample out. Table: the
-    /// 16K and 8K records in segments, the 64K record.
+    /// A SINGLE record as large as its ring holds one sample less for certain. Its FFT is that of a
+    /// whole record: N points from sample 0, also when N is the record's length; measure and its
+    /// replay leave the last sample out. Table: the 16K and 8K records in segments, the 64K record.
     #[test]
     fn full_ring_record_keeps_its_fft() {
         use crate::acq::Depth;
@@ -1767,7 +1803,8 @@ mod tests {
                 })
                 .expect("a record as large as its ring");
             let ring = a.derive().regs.ring_elems();
-            // the trigger in the middle: post = ring / 2 - 1 elements after it, a full ring from the next element on
+            // the trigger in the middle: post = ring / 2 - 1 elements after it, a full ring from
+            // the next element on
             let part = crate::setup::Partial::of(&a, false, || crate::window::TakenRecord {
                 len: ring as u16,
                 start: 0,
@@ -1858,8 +1895,8 @@ mod tests {
         v
     }
 
-    /// Order: the display take first (CMD_TAKE); every later read re-windows the claimed record (no Release in between);
-    /// one Release, the last step.
+    /// Order: the display take first (CMD_TAKE); every later read re-windows the claimed record (no
+    /// Release in between); one Release, the last step.
     #[test]
     fn order() {
         let k16 = Some(FftTake { size: FftSize::K16, source: FftSource::Ch1 });
@@ -1968,8 +2005,8 @@ mod tests {
         }
     }
 
-    /// The owner table over all 8 inputs (run, deferred, raw FFT); a REF borrow only while the arena
-    /// is free.
+    /// The owner table over all 8 inputs (run, deferred, raw FFT); a REF borrow only while the
+    /// arena is free.
     #[test]
     fn arena_owner_table() {
         use Owner::*;
@@ -1990,13 +2027,15 @@ mod tests {
         }
     }
 
-    /// Per lane of a walked plan: (measure read 0 pops, measure read 1 pops, FFT read 0 pops, replayed codes).
+    /// Per lane of a walked plan: (measure read 0 pops, measure read 1 pops, FFT read 0 pops,
+    /// replayed codes).
     fn lane_reads(c: Config) -> [[u32; 4]; 2] {
         lane_reads_with(c, |_| {}).1
     }
 
-    /// `lane_reads` of a plan walked like the fw: `at_ready` runs at every WaitReady (set_partial; the
-    /// plan ignores calls past the display take's READY). Returns the plan at its end (valid part set) and the reads.
+    /// `lane_reads` of a plan walked like the fw: `at_ready` runs at every WaitReady (set_partial;
+    /// the plan ignores calls past the display take's READY). Returns the plan at its end (valid
+    /// part set) and the reads.
     fn lane_reads_with(c: Config, mut at_ready: impl FnMut(&mut Plan)) -> (Plan, [[u32; 4]; 2]) {
         let mut p = Plan::new(c).unwrap();
         let mut n = [[0u32; 4]; 2];
@@ -2025,8 +2064,8 @@ mod tests {
         (p, n)
     }
 
-    /// The valid-part setters the fw calls at the display take's READY: none (whole record), a roll record with 1000
-    /// written samples, a cut K32 deep record (take_len 1000, take_short 0).
+    /// The valid-part setters the fw calls at the display take's READY: none (whole record), a roll
+    /// record with 1000 written samples, a cut K32 deep record (take_len 1000, take_short 0).
     #[expect(
         clippy::type_complexity,
         reason = "the tuple / closure type is the shape of one table row or callback, read once at this place; an alias used once only adds an indirection"
@@ -2063,9 +2102,10 @@ mod tests {
         [("whole", whole), ("roll", roll), ("cut", cut)]
     }
 
-    /// Fw-block every plan with an FFT whose FFT a roll / cut record skips (fewer than N valid samples;
-    /// a deferred carrier's arena is then owned by the pending FFT): no RAM lane, no replay, and each measured lane reads
-    /// measure read 0 and read 1 from the FIFO, measure_pops() each.
+    /// Fw-block every plan with an FFT whose FFT a roll / cut record skips (fewer than N valid
+    /// samples; a deferred carrier's arena is then owned by the pending FFT): no RAM lane, no
+    /// replay, and each measured lane reads measure read 0 and read 1 from the FIFO, measure_pops()
+    /// each.
     #[test]
     fn skipped_fft_plans_measure_twice() {
         let mut plans = 0;
@@ -2147,8 +2187,9 @@ mod tests {
     }
 
     /// Fw-block fallback: every plan, cut / roll / whole: a lane replays only when the arena holds
-    /// its codes: the kept read-0 codes (codes_in_arena: no FFT configured, arena not busy) or, for the levels lane of
-    /// an unskipped 8K FFT, the FFT input codes (then exactly measure_pops() of them).
+    /// its codes: the kept read-0 codes (codes_in_arena: no FFT configured, arena not busy) or, for
+    /// the levels lane of an unskipped 8K FFT, the FFT input codes (then exactly measure_pops() of
+    /// them).
     #[test]
     fn replay_only_from_codes_in_arena() {
         let (mut kept, mut fft_codes) = (0, 0);
@@ -2168,10 +2209,11 @@ mod tests {
         assert!(kept > 0 && fft_codes > 0, "{kept} {fft_codes}");
     }
 
-    /// Fallback, every plan with measure on and a levels lane: that lane times from the FFT input codes
-    /// when the arena holds them (8K, not busy): no measure read 0 or 1 from the FIFO, its levels from the shared FFT
-    /// read-0 pops, measure_pops() codes replayed; the other measured lane reads 0 and 1 from the FIFO. A 16K FFT or
-    /// a busy arena keeps the levels lane's FIFO read 1.
+    /// Fallback, every plan with measure on and a levels lane: that lane times from the FFT input
+    /// codes when the arena holds them (8K, not busy): no measure read 0 or 1 from the FIFO, its
+    /// levels from the shared FFT read-0 pops, measure_pops() codes replayed; the other measured
+    /// lane reads 0 and 1 from the FIFO. A 16K FFT or a busy arena keeps the levels lane's FIFO
+    /// read 1.
     #[test]
     fn levels_lane_times_from_fft_codes() {
         let (mut replayed, mut fifo) = (0, 0);
@@ -2205,11 +2247,12 @@ mod tests {
         assert!(replayed > 0 && fifo > 0, "{replayed} {fifo}");
     }
 
-    /// Fallback, every plan cut / roll / whole whose levels lane replays the FFT input codes: the Replay steps
-    /// of that lane are one block right behind the last FFT read-0 pop (its levels finished, the codes complete) and
-    /// before the first Compute step (compute step 0 windows the arena in place); a deferred carrier has no Compute
-    /// step in its plan. Early compute start: a second measured lane's read 1 (its Take + READY wait) comes
-    /// after the block, so the codes are free in that wait; no FFT pop follows the block (the arena is not rewritten).
+    /// Fallback, every plan cut / roll / whole whose levels lane replays the FFT input codes: the
+    /// Replay steps of that lane are one block right behind the last FFT read-0 pop (its levels
+    /// finished, the codes complete) and before the first Compute step (compute step 0 windows the
+    /// arena in place); a deferred carrier has no Compute step in its plan. Early compute start: a
+    /// second measured lane's read 1 (its Take + READY wait) comes after the block, so the codes
+    /// are free in that wait; no FFT pop follows the block (the arena is not rewritten).
     #[test]
     fn fft_codes_replay_between_fft_pops_and_compute() {
         let (mut plans, mut waits) = (0, 0);
@@ -2266,15 +2309,16 @@ mod tests {
             }
             plans += 1;
         }
-        // depth 8192 x (CH1+CH2 source A / B, CH1 only, CH2 only) x defer off / on, whole records only (the roll / cut
-        // setters leave fewer than N valid samples: FFT skipped)
+        // depth 8192 x (CH1+CH2 source A / B, CH1 only, CH2 only) x defer off / on, whole records
+        // only (the roll / cut setters leave fewer than N valid samples: FFT skipped)
         assert_eq!((plans, waits), (8, 4));
     }
 
     /// Fallback, every plan with measure on and an FFT or arena_busy: no RAM lane, and each
-    /// measured lane gets both measure reads (read 0 = its own measure read, or for the levels lane the shared FFT read
-    /// 0 pops: the same record samples); read 1 from the FIFO, except the levels lane whose arena holds the FFT input
-    /// codes (the table's `codes` lane): there read 1 = the replay of those codes.
+    /// measured lane gets both measure reads (read 0 = its own measure read, or for the levels lane
+    /// the shared FFT read 0 pops: the same record samples); read 1 from the FIFO, except the
+    /// levels lane whose arena holds the FFT input codes (the table's `codes` lane): there read 1 =
+    /// the replay of those codes.
     #[test]
     fn fft_or_busy_plans_measure_twice() {
         let mut plans = 0;
@@ -2300,10 +2344,10 @@ mod tests {
         assert!(plans > 50, "{plans}");
     }
 
-    /// Every plan of `every_plan`: the fw sets arena_busy = (arena_owner at the start != Free; no run
-    /// is active then); codes_in_arena() is true exactly when that owner is Free and the plan has no FFT, and the
-    /// replay of kept codes (RAM lanes) only then (the FFT-input-codes replay of the levels lane is not a RAM lane:
-    /// `levels_lane_times_from_fft_codes`).
+    /// Every plan of `every_plan`: the fw sets arena_busy = (arena_owner at the start != Free; no
+    /// run is active then); codes_in_arena() is true exactly when that owner is Free and the plan
+    /// has no FFT, and the replay of kept codes (RAM lanes) only then (the FFT-input-codes replay
+    /// of the levels lane is not a RAM lane: `levels_lane_times_from_fft_codes`).
     #[test]
     fn codes_in_arena_iff_free_without_fft() {
         for Row { c, codes, .. } in lane_table().into_iter().filter(|r| r.name == "whole") {
@@ -2383,8 +2427,8 @@ mod tests {
         assert_eq!(Plan::new(cfg(8192, [true, false], false, k8)).err(), Some(Error::FftSourceOff));
     }
 
-    /// overdue (deferred compute, mode 2 burst): the age of the last finished FFT run only; runs without a
-    /// finished FFT (failed, or skipped for a decode read) add their time.
+    /// overdue (deferred compute, mode 2 burst): the age of the last finished FFT run only; runs
+    /// without a finished FFT (failed, or skipped for a decode read) add their time.
     #[test]
     fn fft_pacer_overdue_is_the_result_age() {
         let mut p = FftPacer::new();
@@ -2403,8 +2447,8 @@ mod tests {
         assert!(p.overdue(), "saturating");
     }
 
-    /// NB fft the view goes off and on again (`FFT 0`, `FFT 1`): the on edge restarts the pacing (the age of the
-    /// earlier config is gone); staying on or going off leaves the pacer as it is.
+    /// NB fft the view goes off and on again (`FFT 0`, `FFT 1`): the on edge restarts the pacing
+    /// (the age of the earlier config is gone); staying on or going off leaves the pacer as it is.
     #[test]
     fn fft_pacer_take_on_edge_restarts_the_age() {
         let mut p = FftPacer::new();
@@ -2440,8 +2484,9 @@ mod tests {
     }
 
     /// `decode: None` plans carry no Decode step; with `Some` every plan gains exactly 1 Take
-    /// (re-window, right after the display pops) + 1 WaitReady + ceil(len / TIMING_CHUNK_POPS) Pops of <= 512 samples
-    /// each, the other steps keep their order, and the plan still ends Release (once), Done.
+    /// (re-window, right after the display pops) + 1 WaitReady + ceil(len / TIMING_CHUNK_POPS) Pops
+    /// of <= 512 samples each, the other steps keep their order, and the plan still ends Release
+    /// (once), Done.
     #[test]
     fn decode_read_adds_one_take() {
         let mut n = 0;
@@ -2531,9 +2576,10 @@ mod tests {
     }
 
     /// The cached take list equals a fresh `takes()` and every step equals the step of the
-    /// fresh list (the pre-C15 per-call `step_at`) after each mutator (`new`, `done`, `set_partial`,
-    /// `abort`) over the plan matrix (measure / Math, FFT, decode, roll and cut valid parts set before, at and after
-    /// the display take's READY), so a stale cache is impossible.
+    /// fresh list (the pre-C15 per-call `step_at`) after each mutator (`new`, `done`,
+    /// `set_partial`, `abort`) over the plan matrix (measure / Math, FFT, decode, roll and cut
+    /// valid parts set before, at and after the display take's READY), so a stale cache is
+    /// impossible.
     #[test]
     fn cached_take_list_is_never_stale() {
         fn same(p: &Walked) {
@@ -2584,7 +2630,8 @@ mod tests {
                     else {
                         continue;
                     };
-                    // (set at pos, the setter): roll take lens and cut parts at pos 0, 1 (the display READY) and 3 (ignored)
+                    // (set at pos, the setter): roll take lens and cut parts at pos 0, 1 (the
+                    // display READY) and 3 (ignored)
                     for set_at in [0u32, 1, 3] {
                         for set in 0..5u8 {
                             for abort_at in [None, Some(2u32), Some(5)] {
@@ -2635,8 +2682,8 @@ mod tests {
         assert!(n > 10_000 && changed > 0, "n {n} changed {changed}");
     }
 
-    /// The take list holds every combination (capacity 8): measure (channels or Math), FFT 8K / 16K,
-    /// deferred / busy arena and a decode read.
+    /// The take list holds every combination (capacity 8): measure (channels or Math), FFT 8K /
+    /// 16K, deferred / busy arena and a decode read.
     #[test]
     fn take_list_fits_with_decode() {
         let mut most = 0;
@@ -2669,8 +2716,8 @@ mod tests {
         assert_eq!(most, 7, "worst case 6 + the decode read");
     }
 
-    /// The decode read follows the valid part of a roll / cut record (start shifted: `decode_skip`) and
-    /// RUN's LIVE_DECODE_MAX; held reads the whole window; a pair read needs both channels.
+    /// The decode read follows the valid part of a roll / cut record (start shifted: `decode_skip`)
+    /// and RUN's LIVE_DECODE_MAX; held reads the whole window; a pair read needs both channels.
     #[test]
     fn decode_read_clipped() {
         let c = |decode| Config { decode: Some(decode), ..cfg(65536, [true, true], false, None) };
@@ -2692,7 +2739,8 @@ mod tests {
             take(c(decode_take(65000, 30000, Ch2, false)), None),
             Some(part_window(65000, 536))
         );
-        // a written part [40000, 50000): the window from 30000 starts at 40000 (10000 skipped), ends at 50000
+        // a written part [40000, 50000): the window from 30000 starts at 40000 (10000 skipped),
+        // ends at 50000
         let part: fn(&mut Plan) = |p| p.set_valid(Samples { lo: 40000, hi: 50000 });
         assert_eq!(
             take(c(decode_take(30000, 30000, Ch1, false)), Some(part)),
@@ -2736,8 +2784,8 @@ mod tests {
         );
     }
 
-    /// The K16 measure thinning rule (`renew_slot`): only slots measured and >= MEAS_RENEW_MS old, the
-    /// oldest first, a tie to the lower slot.
+    /// The K16 measure thinning rule (`renew_slot`): only slots measured and >= MEAS_RENEW_MS old,
+    /// the oldest first, a tie to the lower slot.
     #[test]
     fn renew_slot_staleness() {
         let m = u32::MAX;

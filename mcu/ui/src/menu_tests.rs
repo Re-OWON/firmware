@@ -3,7 +3,8 @@ extern crate std;
 use crate::menu::*;
 use crate::power_floor::Low;
 use crate::softkeys::{BOX_CHARS, MENU_Y0, box_cols};
-// the menu with its two owners (choices, FFT options) in one value: the test calls stay as they were
+// the menu with its two owners (choices, FFT options) in one value: the test calls stay as they
+// were
 use crate::menu_harness::{Menu, bar_view};
 use crate::{Code, carbon};
 use scope_core::channel::ChannelId;
@@ -26,11 +27,13 @@ pub(crate) fn titles(item: &Item) -> std::vec::Vec<&'static str> {
 }
 
 /// (review): no option of any menu item in the fresh look is number + space + unit (every
-/// `MenuDef` option, the draw-time swapped-in items with Log csv's Interval, and LOG_INTERVAL itself).
+/// `MenuDef` option, the draw-time swapped-in items with Log csv's Interval, and LOG_INTERVAL
+/// itself).
 #[test]
 fn fresh_menu_options_have_no_number_space_unit() {
-    // a number word ("20", "0.5") then a space and a word that starts with a letter (the unit); a name with a digit
-    // ("CH1 V", "SCL1 SDA2": channel + quantity, signal pairs) is not a number and keeps its space in both looks
+    // a number word ("20", "0.5") then a space and a word that starts with a letter (the unit); a
+    // name with a digit ("CH1 V", "SCL1 SDA2": channel + quantity, signal pairs) is not a number
+    // and keeps its space in both looks
     fn spaced_unit(text: &str) -> bool {
         let is_number = |w: &str| {
             w.bytes().any(|b| b.is_ascii_digit())
@@ -93,7 +96,8 @@ pub(crate) fn each_menu(f: &mut dyn FnMut(&'static MenuDef)) {
     for (_, def) in TOP {
         walk(def, 1, f);
     }
-    // the Decode menus of the other protocols (reached by the Decode item) and the Decode Off menu (`decode_def`)
+    // the Decode menus of the other protocols (reached by the Decode item) and the Decode Off menu
+    // (`decode_def`)
     for def in DECODE_MENUS[1..].iter().copied().chain([&DECODE_OFF]) {
         walk(def, 2, f);
     }
@@ -122,8 +126,8 @@ fn no_submenu_is_all_empty() {
     });
 }
 
-/// The draw-time items of `shown_page_for` as test-only one-page menus, slot as shown: "On fail" in F1 (Hold = Mask, HOR
-/// page 2), Interval in F3 and Start / Stop in F4 (Type Log csv, Save > File).
+/// The draw-time items of `shown_page_for` as test-only one-page menus, slot as shown: "On fail" in
+/// F1 (Hold = Mask, HOR page 2), Interval in F3 and Start / Stop in F4 (Type Log csv, Save > File).
 static SWAPPED_IN: [MenuDef; 2] = [
     MenuDef {
         id: MenuId::Hor,
@@ -341,12 +345,14 @@ fn no_menu_item_whose_setting_has_no_fw_reader() {
     }
 }
 
-/// The `RETIRED` settings keep their slot: a stored value is clamped to the old option count, not dropped.
+/// The `RETIRED` settings keep their slot: a stored value is clamped to the old option count, not
+/// dropped.
 #[test]
 fn retired_settings_keep_their_slots_and_clamp() {
     let mut m = Menu::new();
     m.set_values(&[255; SETTINGS]);
-    // the old option counts as literals: Refresh = High / Low; MeasureType = the 16 types of the popup
+    // the old option counts as literals: Refresh = High / Low; MeasureType = the 16 types of the
+    // popup
     let old_top = [(Setting::Refresh, 1u8), (Setting::MeasureType, 15)];
     assert_eq!(RETIRED.len(), old_top.len());
     for (s, top) in old_top {
@@ -523,7 +529,8 @@ fn press(m: &mut Menu, keys: &[Key]) -> Event {
     last
 }
 
-/// Measure > Auto > Show cycles Off / On / Stats / All; the fetch mask follows (All = the 12 kinds).
+/// Measure > Auto > Show cycles Off / On / Stats / All; the fetch mask follows (All = the 12
+/// kinds).
 #[test]
 fn measure_show_cycles_off_on_stats_all() {
     use Key::*;
@@ -695,8 +702,9 @@ fn measure_f3_opens_the_fft_menu() {
     assert_eq!(m.current().map(|(d, _)| d.name), Some(MEASURE_FFT.name));
 }
 
-/// Measure > FFT, one test row per item: key sequence -> `Fft` field -> `view_take` (the console FFT
-/// command writes the same fields). Page 1 F1 On, F2 Source, F3 Window; page 2 (key F4) F1 Mode, F2 Zoom, F3 Unit; the length is always 16K, so there is no page 3.
+/// Measure > FFT, one test row per item: key sequence -> `Fft` field -> `view_take` (the console
+/// FFT command writes the same fields). Page 1 F1 On, F2 Source, F3 Window; page 2 (key F4) F1
+/// Mode, F2 Zoom, F3 Unit; the length is always 16K, so there is no page 3.
 #[test]
 #[expect(
     clippy::type_complexity,
@@ -762,15 +770,16 @@ fn fft_menu_shows_the_set_view() {
         ..scope_core::fft::Fft::DEFAULT
     });
     press(&mut m, &[Key::Measure, Key::F3]);
-    // F2 Source: CH2 -> CH1+CH2 (Math is off, skipped), zoom stays; the turn starts at CH2 (Source::with_option from CH2)
+    // F2 Source: CH2 -> CH1+CH2 (Math is off, skipped), zoom stays; the turn starts at CH2
+    // (Source::with_option from CH2)
     press(&mut m, &[Key::F2]);
     assert_eq!(view(&m).source, scope_core::fft::Source::Both { next_ch2: true });
     assert!(view(&m).zoom == 2 && view(&m).on);
 }
 
-/// An item press changes only its own field of the view the app holds; the fields the menu does not show
-/// (size, start bin, reference, marker) and the CH1+CH2 turn stay (the harness holds the whole view, never a rebuild
-/// from the option indices).
+/// An item press changes only its own field of the view the app holds; the fields the menu does not
+/// show (size, start bin, reference, marker) and the CH1+CH2 turn stay (the harness holds the whole
+/// view, never a rebuild from the option indices).
 #[test]
 fn fft_menu_press_keeps_the_fields_the_menu_does_not_show() {
     use scope_core::fft::{Fft, Mode, Source};
@@ -927,8 +936,8 @@ fn hor_length_cycles_to_32k() {
     assert_eq!(m.user.choices().depth, scope_core::acq::Depth::K4);
 }
 
-/// Deep-depth with exactly one channel on HOR "Length" cycles 4K, 8K, 32K, 64K; with two channels (the default)
-/// the cycle skips 64K; value 3 = Depth::K64.
+/// Deep-depth with exactly one channel on HOR "Length" cycles 4K, 8K, 32K, 64K; with two channels
+/// (the default) the cycle skips 64K; value 3 = Depth::K64.
 #[test]
 fn hor_length_64k_only_with_one_channel() {
     let mut m = Menu::new();
@@ -947,7 +956,8 @@ fn hor_length_64k_only_with_one_channel() {
     assert!(!seen.contains(&Event::Set(Setting::RecordLength, LENGTH_64K)), "{seen:?}");
 }
 
-/// Acquisition HiRes = choices().mode HiRes (value 2, not Peak); the F1 cycle Sample -> Peak -> HiRes -> Sample; the value is saved with the others (a record value 2 stays 2) and
+/// Acquisition HiRes = choices().mode HiRes (value 2, not Peak); the F1 cycle Sample -> Peak ->
+/// HiRes -> Sample; the value is saved with the others (a record value 2 stays 2) and
 #[test]
 fn acquisition_hires_choice_and_cycle() {
     let mut m = Menu::new();
@@ -974,8 +984,9 @@ fn acquisition_hires_choice_and_cycle() {
     assert_eq!(n.values()[Setting::Acquisition as usize], 2);
 }
 
-/// Acquisition Peak = choices().mode Peak (value 1); with Peak the Length cycle skips 64K even with one
-/// channel, and a stored 64K becomes 32K when Peak is chosen (the stored value; Sample again keeps 32K).
+/// Acquisition Peak = choices().mode Peak (value 1); with Peak the Length cycle skips 64K even with
+/// one channel, and a stored 64K becomes 32K when Peak is chosen (the stored value; Sample again
+/// keeps 32K).
 #[test]
 fn acquisition_peak_choice_and_64k_cap() {
     let mut m = Menu::new();
@@ -1022,7 +1033,8 @@ pub(crate) fn bar(m: &Menu) -> std::boxed::Box<crate::Image> {
     crate::tests::image(|b| draw(b, &bar_view(m)))
 }
 
-/// Upgrade-review the flag state redraws the bar only when it changed and the Upgrade item is on screen.
+/// Upgrade-review the flag state redraws the bar only when it changed and the Upgrade item is on
+/// screen.
 #[test]
 fn upgrade_input_reports_redraw_only_on_the_open_page() {
     let mut m = Menu::new();
@@ -1165,7 +1177,8 @@ fn upgrade_bounce_guard_counts_the_arming_key_only() {
 }
 
 /// Box-lag review the Upgrade box follows the flag on the press that wrote it (no fw poll, no hand
-/// `set_inputs` between the presses). Reference pictures: a fresh menu with the state / note set by hand.
+/// `set_inputs` between the presses). Reference pictures: a fresh menu with the state / note set by
+/// hand.
 #[test]
 fn upgrade_box_follows_the_written_flag_and_the_effects_count() {
     let reference = |state: UpgradeState, note: Option<&'static str>| {
@@ -1237,7 +1250,8 @@ fn upgrade_presses_write_the_flag_once_or_not_at_all() {
     assert_eq!((fx.arm_calls, fx.disarm_calls), (1, 0));
     assert_eq!(m.note(Act::Upgrade), None);
     assert_eq!(m.upgrade(), UpgradeState::Armed, "the written flag sets the state");
-    // below the floor and unreadable: no write, a note in the box (a menu of its own: `m` is armed now)
+    // below the floor and unreadable: no write, a note in the box (a menu of its own: `m` is armed
+    // now)
     for (battery, note) in [(Err(Low::Below(3499)), "Low bat"), (Err(Low::NoReading), "Bat ?")] {
         let mut idle = Menu::new();
         open_upgrade_page(&mut idle, 0);
@@ -1317,7 +1331,8 @@ fn menu_time_choice_changes_the_close_time() {
     assert!(m.tick(100_000 + 5_000), "closes at 5 s");
 }
 
-/// System > System page 1 starts with Shutdown; the slot that was Language reads as the log interval.
+/// System > System page 1 starts with Shutdown; the slot that was Language reads as the log
+/// interval.
 #[test]
 fn visible_if_language_item_is_gone() {
     let mut m = Menu::new();
@@ -1336,7 +1351,8 @@ fn visible_if_language_item_is_gone() {
 }
 
 /// Cursor A/B/AB hidden while Type is None:
-/// with Type None the Cursor menu shows only Type; F2..F4 do nothing. Type CH1 Voltage shows A / B / AB again.
+/// with Type None the Cursor menu shows only Type; F2..F4 do nothing. Type CH1 Voltage shows A / B
+/// / AB again.
 #[test]
 fn visible_if_cursor_ab_hidden_while_type_none() {
     let mut m = Menu::new();
@@ -1360,7 +1376,8 @@ fn visible_if_cursor_ab_hidden_while_type_none() {
 }
 
 /// File Source applies to Wave only:
-/// with File Type Image, Source is hidden and the page re-packs: F3 = Save, no empty F-key before it.
+/// with File Type Image, Source is hidden and the page re-packs: F3 = Save, no empty F-key before
+/// it.
 #[test]
 fn visible_if_file_source_hidden_for_image_and_page_repacks() {
     let mut m = Menu::new();
@@ -1447,7 +1464,8 @@ fn shown_items(
                 items.push((path.clone(), slot, item));
                 if let Item::Sub { menu, .. } = item {
                     for sp in 0..menu.pages.len() as u8 {
-                        // F4 skips the pages with nothing to show (`page_reachable`): the press count is the reachable pages before `sp`
+                        // F4 skips the pages with nothing to show (`page_reachable`): the press
+                        // count is the reachable pages before `sp`
                         let u = menu_of(values, proto).user;
                         if !page_reachable(menu, sp, &u) {
                             continue;
@@ -1492,13 +1510,15 @@ fn check_packed_field(
     }
 }
 
-/// Every shown item has a fw reader and changes a console-readable setting. Walks the shown pages of the whole
-/// tree (every top menu, sub-menu and page) in each visible-if state (Cursor Type None / set, File Type Wave / Image, Trigger Mode Edge / Slope),
-/// presses each Choice / Radio and checks (a) the press reports `Event::Set`, (b) `Menu::values()` (the array the fw
-/// copies into the SCPI model for the console, main.rs `remote_facts`: `i.menu = menu.values()`) holds the reported value
-/// at the setting's index, a Choice also changes it, (c) the set of settings reached is exactly all settings but the
-/// unused-slot ones (`RETIRED`), i.e. the reviewed reader list of `no_menu_item_whose_setting_has_no_fw_reader`. Items that are no
-/// settings (Sub, Next, Info) need nothing; every shown Action has a fw handler (main.rs menu_key / effects).
+/// Every shown item has a fw reader and changes a console-readable setting. Walks the shown pages
+/// of the whole tree (every top menu, sub-menu and page) in each visible-if state (Cursor Type None
+/// / set, File Type Wave / Image, Trigger Mode Edge / Slope), presses each Choice / Radio and
+/// checks (a) the press reports `Event::Set`, (b) `Menu::values()` (the array the fw copies into
+/// the SCPI model for the console, main.rs `remote_facts`: `i.menu = menu.values()`) holds the
+/// reported value at the setting's index, a Choice also changes it, (c) the set of settings reached
+/// is exactly all settings but the unused-slot ones (`RETIRED`), i.e. the reviewed reader list of
+/// `no_menu_item_whose_setting_has_no_fw_reader`. Items that are no settings (Sub, Next, Info) need
+/// nothing; every shown Action has a fw handler (main.rs menu_key / effects).
 #[test]
 fn every_shown_item_changes_a_console_readable_setting() {
     use std::vec::Vec;
@@ -1601,7 +1621,8 @@ fn every_shown_item_changes_a_console_readable_setting() {
     );
 }
 
-/// The decode options word in the values: the Decode items show it (`Field::Decode`), no Choice item does.
+/// The decode options word in the values: the Decode items show it (`Field::Decode`), no Choice
+/// item does.
 const RECORD_ONLY: [Setting; 2] = [Setting::DecodeLo, Setting::DecodeHi];
 
 // ---- confirm panel -------------------------------------------------------------------------
@@ -1692,7 +1713,8 @@ fn confirm_panel_return_cancels_only() {
 #[test]
 fn confirm_panel_other_key_cancels_and_acts() {
     for (name, armed) in PANELS {
-        // Auto, Run/Stop and the arrows are the fw's keys: Ignored hands them back to the caller, which acts.
+        // Auto, Run/Stop and the arrows are the fw's keys: Ignored hands them back to the caller,
+        // which acts.
         for key in [Key::Auto, Key::RunStop, Key::Up] {
             let mut m = armed();
             assert!(panel_shown(&m), "{name}");
@@ -1737,8 +1759,8 @@ fn confirm_panel_texts_differ_per_action() {
     assert_ne!(d, s);
 }
 
-/// Every other key cancels the confirm and then does its job (Auto / Run-Stop / arrows are the fw's, handed
-/// back as Ignored); the old code swallowed them (Redraw).
+/// Every other key cancels the confirm and then does its job (Auto / Run-Stop / arrows are the
+/// fw's, handed back as Ignored); the old code swallowed them (Redraw).
 #[test]
 fn confirm_other_keys_are_handed_back_to_the_fw() {
     for key in [
@@ -1771,7 +1793,8 @@ fn shot_save_advances_the_file_number_and_wraps_8_to_1() {
 
 // ---- the running Self-cal panel ------------------------------------------------------------
 
-/// What the fw draws for a screen with this menu: the menu, then the run panel (draw_screen's two calls).
+/// What the fw draws for a screen with this menu: the menu, then the run panel (draw_screen's two
+/// calls).
 fn screen_with_run_panel(m: &Menu) -> std::boxed::Box<crate::Image> {
     crate::tests::image(|b| {
         draw(b, &bar_view(m));
@@ -1781,8 +1804,8 @@ fn screen_with_run_panel(m: &Menu) -> std::boxed::Box<crate::Image> {
     })
 }
 
-/// "Self-cal running - any key cancels" stays up from the run's start until its end or cancel. The old code
-/// drew nothing during the run (only the item box "Running").
+/// "Self-cal running - any key cancels" stays up from the run's start until its end or cancel. The
+/// old code drew nothing during the run (only the item box "Running").
 #[test]
 fn selfcal_running_shows_its_panel_until_end_or_cancel() {
     let panel_up = |m: &Menu| {
@@ -2030,7 +2053,8 @@ fn type_list_popup_draws_checks() {
     press(&mut m, &[F3, F3]); // open, check Freq; the highlight moves to Period
     let f = bar(&m);
     let at = |x: i32, y: i32| f.get(x as usize, y as usize);
-    // entry k spans rows row0 + 12k ..= row0 + 12k + 11; the square sits at cols 165..171, rows +2..+8
+    // entry k spans rows row0 + 12k ..= row0 + 12k + 11; the square sits at cols 165..171, rows
+    // +2..+8
     assert_eq!(at(168, row0 + 2 + 3), ink, "Freq checked: filled square in the entry ink");
     assert_eq!(
         at(168, row0 + 12 + 2 + 3),
@@ -2047,7 +2071,8 @@ fn type_list_popup_draws_checks() {
 }
 
 /// CH1, F4 (page 2), F2 sets Math = A+B and the reply says so (Reapply), not "Set(Ch1Switch, 0)"
-/// (that read as CH1 switched; Ch1Switch 0 = On); Switch is untouched, a second F2 goes to the next Math option.
+/// (that read as CH1 switched; Ch1Switch 0 = On); Switch is untouched, a second F2 goes to the next
+/// Math option.
 #[test]
 fn ch1_f4_f2_sets_math_and_replies_reapply_not_a_channel_switch() {
     let mut m = Menu::new();
@@ -2063,8 +2088,8 @@ fn ch1_f4_f2_sets_math_and_replies_reapply_not_a_channel_switch() {
     assert_eq!(scope_core::chan_math::MATH_OPTIONS[m.user.math() as usize], "A-B");
 }
 
-/// CH page 2 F3 = Invert Off / On per channel (runtime only): each press toggles that channel's bit and
-/// re-applies the menu (a no-change Set); the user Setup's channel takes it (`put_choices` sets
+/// CH page 2 F3 = Invert Off / On per channel (runtime only): each press toggles that channel's bit
+/// and re-applies the menu (a no-change Set); the user Setup's channel takes it (`put_choices` sets
 /// `Setup.ch[i].invert`, which the front end reads); the saved values do not change.
 #[test]
 fn ch_page2_invert_toggles_the_channel_and_reaches_the_setup() {
@@ -2087,9 +2112,9 @@ fn ch_page2_invert_toggles_the_channel_and_reaches_the_setup() {
     assert_eq!((m.user.invert(ChannelId::Ch1), m.user.invert(ChannelId::Ch2)), (1, 0));
 }
 
-/// HOR page 2 F3 = Hold Normal / Average / Envelope / Persist / Mask, runtime only: each press steps
-/// the option (a redraw; the fw reads it at every take-run start), the slot shows it, the saved
-/// values do not change.
+/// HOR page 2 F3 = Hold Normal / Average / Envelope / Persist / Mask, runtime only: each press
+/// steps the option (a redraw; the fw reads it at every take-run start), the slot shows it, the
+/// saved values do not change.
 #[test]
 fn hor_page2_hold_steps_the_mode() {
     let mut m = Menu::new();
@@ -2111,8 +2136,9 @@ fn hor_page2_hold_steps_the_mode() {
     assert_eq!(m.values(), saved, "not in the saved record");
 }
 
-/// Hold is refused while the FFT view shows CH1+CH2 (both lanes are the spectra), noted on the Hold item; it steps
-/// again after the view leaves CH1+CH2; turning CH1+CH2 on switches a Hold mode in force to Normal (noted).
+/// Hold is refused while the FFT view shows CH1+CH2 (both lanes are the spectra), noted on the Hold
+/// item; it steps again after the view leaves CH1+CH2; turning CH1+CH2 on switches a Hold mode in
+/// force to Normal (noted).
 #[test]
 fn hold_refused_while_the_fft_shows_both_channels() {
     use scope_core::fft::MenuItem;
@@ -2231,8 +2257,8 @@ fn fft_source_entering_math_keeps_math_on() {
     assert_eq!(m.note(Act::Lane1), None);
 }
 
-/// Measure > Auto F4 = Trend Off / On (runtime only): the slot shows it, the saved values do not change, and
-/// lane 1 has one owner (Trend on = Math off, noted on the slot).
+/// Measure > Auto F4 = Trend Off / On (runtime only): the slot shows it, the saved values do not
+/// change, and lane 1 has one owner (Trend on = Math off, noted on the slot).
 #[test]
 fn measure_auto_f4_trend_toggles_and_takes_lane1() {
     let mut m = Menu::new();
@@ -2252,8 +2278,8 @@ fn measure_auto_f4_trend_toggles_and_takes_lane1() {
     assert_eq!(m.values(), saved, "not in the saved record");
 }
 
-/// Lane 1 owners from the menu state (at most one of Trend / the FFT view / Math; the FFT view of the Math stream
-/// is the Math owner's view, so it counts with Math).
+/// Lane 1 owners from the menu state (at most one of Trend / the FFT view / Math; the FFT view of
+/// the Math stream is the Math owner's view, so it counts with Math).
 fn lane1_owners(m: &Menu) -> (bool, bool, bool) {
     let fft_on = scope_core::fft::MenuItem::OnOff.get(m.options()) == 1;
     (
@@ -2263,8 +2289,9 @@ fn lane1_owners(m: &Menu) -> (bool, bool, bool) {
     )
 }
 
-/// From the legal state FFT view of the Math stream (FFT on, Source Math, Math on), Trend On takes lane 1 from
-/// both: Math off AND the FFT view off (the early return after Math off left Trend and FFT both on).
+/// From the legal state FFT view of the Math stream (FFT on, Source Math, Math on), Trend On takes
+/// lane 1 from both: Math off AND the FFT view off (the early return after Math off left Trend and
+/// FFT both on).
 #[test]
 fn trend_on_from_fft_of_math_takes_lane1_from_both() {
     use scope_core::fft::{Fft, MenuItem};
@@ -2282,8 +2309,8 @@ fn trend_on_from_fft_of_math_takes_lane1_from_both() {
     assert_eq!(MenuItem::Source.get(m.options()), 0, "the Math source went to CH1 with Math off");
 }
 
-/// (plain paths of the same helper): Trend On over Math only, over an FFT of a channel only, and every
-/// owner switch leaves exactly one owner.
+/// (plain paths of the same helper): Trend On over Math only, over an FFT of a channel only, and
+/// every owner switch leaves exactly one owner.
 #[test]
 fn lane1_has_one_owner_on_every_path() {
     use scope_core::fft::{Fft, MenuItem};
@@ -2332,8 +2359,8 @@ fn math_off_redirects_the_fft_math_source() {
     assert_eq!(m.note(Act::Lane1), Some("FFT CH1"));
 }
 
-/// FFT Source skips Math while the Math item is off (CH1 -> CH2 -> CH1+CH2 -> CH1); with Math on it cycles
-/// through Math.
+/// FFT Source skips Math while the Math item is off (CH1 -> CH2 -> CH1+CH2 -> CH1); with Math on it
+/// cycles through Math.
 #[test]
 fn fft_source_skips_math_while_math_is_off() {
     use scope_core::fft::MenuItem;
@@ -2352,8 +2379,9 @@ fn fft_source_skips_math_while_math_is_off() {
     assert_eq!(MenuItem::Source.get(m.options()), 2, "Math on: the Math source is offered");
 }
 
-/// Hold = Mask shows "On fail" (Count / Stop) in HOR page 2 F1 in place of Hor Center (the page has no free
-/// slot), F3 stays Hold; F1 toggles the runtime-only choice; leaving Mask brings Hor Center back.
+/// Hold = Mask shows "On fail" (Count / Stop) in HOR page 2 F1 in place of Hor Center (the page has
+/// no free slot), F3 stays Hold; F1 toggles the runtime-only choice; leaving Mask brings Hor Center
+/// back.
 #[test]
 fn hor_page2_on_fail_shows_only_while_hold_is_mask() {
     let titles = |m: &Menu| {
@@ -2387,8 +2415,8 @@ fn hor_page2_on_fail_shows_only_while_hold_is_mask() {
     assert_eq!(m.key(Key::F1, 0), Event::Do(Act::HorCenter), "Hor Center acts again");
 }
 
-/// Save > File with Type Log csv: F1 Type, F2 File no. (LOG<n>), F3 Interval (1 s / 10 s / 60 s), F4 Start;
-/// while the log runs F4 reads Stop; Source is not shown.
+/// Save > File with Type Log csv: F1 Type, F2 File no. (LOG<n>), F3 Interval (1 s / 10 s / 60 s),
+/// F4 Start; while the log runs F4 reads Stop; Source is not shown.
 #[test]
 fn save_file_log_csv_page_has_interval_and_start_stop() {
     let mut m = Menu::new();
@@ -2412,8 +2440,8 @@ fn save_file_log_csv_page_has_interval_and_start_stop() {
     );
 }
 
-/// The titles of the five trigger items shown on TRIG pages 3 and 4 ("-" = no item), per type; reached by the
-/// page key (key F4) from page 1.
+/// The titles of the five trigger items shown on TRIG pages 3 and 4 ("-" = no item), per type;
+/// reached by the page key (key F4) from page 1.
 fn trig_pages(m: &mut Menu) -> [std::vec::Vec<&'static str>; 2] {
     let t = |m: &Menu, page: u8| {
         shown_page_for(&TRIGGER, page, &m.user)
@@ -2456,8 +2484,8 @@ fn trigger_pages_3_4_show_the_items_of_the_type() {
     }
 }
 
-/// The page switch skips every page without a shown item and the label counts the reachable pages only:
-/// Edge 1/4..4/4 (never the empty serial page), Serial 1/5..5/5.
+/// The page switch skips every page without a shown item and the label counts the reachable pages
+/// only: Edge 1/4..4/4 (never the empty serial page), Serial 1/5..5/5.
 #[test]
 fn trigger_page_label_counts_reachable_pages() {
     let cycle = |m: &mut Menu| {
@@ -2556,9 +2584,9 @@ fn trigger_option_lists_follow_the_tables() {
 }
 
 /// Mode Serial = TRIG page 5 "Serial": its pages follow the protocol (labels
-/// CAN Std Data Off 1/2, CAN Ext Data On 1/5, I2C Data On 1/3); the digits, ID Ext, Data and R/W make the
-/// Setup's serial value (0 in every other mode); Next skips page 5
-/// in every other mode; the mode is refused (stored Edge) for I2C / SPI unless both channels are on.
+/// CAN Std Data Off 1/2, CAN Ext Data On 1/5, I2C Data On 1/3); the digits, ID Ext, Data and R/W
+/// make the Setup's serial value (0 in every other mode); Next skips page 5 in every other mode;
+/// the mode is refused (stored Edge) for I2C / SPI unless both channels are on.
 #[test]
 fn trigger_serial_page_value_and_refusals() {
     use scope_core::decode::menu::{Protocol, with_protocol};
@@ -2705,8 +2733,9 @@ fn the_shown_serial_trigger_digits_are_the_id_the_trigger_matches() {
     assert_eq!(wrong, [""; 0]);
 }
 
-/// A protocol press in Mode Serial changes the trigger's Setup, so its event makes the app apply the menu (also when the
-/// new protocol cannot run and Mode falls back to Edge); in another mode it is a redraw only.
+/// A protocol press in Mode Serial changes the trigger's Setup, so its event makes the app apply
+/// the menu (also when the new protocol cannot run and Mode falls back to Edge); in another mode it
+/// is a redraw only.
 #[test]
 fn protocol_press_applies_a_serial_trigger() {
     let on_protocol_item = || {
@@ -2731,7 +2760,8 @@ fn protocol_press_applies_a_serial_trigger() {
     assert_eq!(m.key(Key::F1, 30), Event::Redraw, "Edge does not use the protocol");
 }
 
-/// Every act that puts a file, a REF or a setting slot on the drive takes the fw's battery / host-write guard.
+/// Every act that puts a file, a REF or a setting slot on the drive takes the fw's battery /
+/// host-write guard.
 #[test]
 fn every_save_and_export_act_writes_the_drive() {
     for &a in Act::ALL {
@@ -2743,8 +2773,8 @@ fn every_save_and_export_act_writes_the_drive() {
     }
 }
 
-/// A step of Length, Acquisition, Mode or a channel Switch names the stored value in its event, whatever the other choices
-/// refuse, and never stays on the entry it left.
+/// A step of Length, Acquisition, Mode or a channel Switch names the stored value in its event,
+/// whatever the other choices refuse, and never stays on the entry it left.
 #[test]
 fn step_event_carries_the_stored_value() {
     use scope_core::decode::menu::{Protocol, with_protocol};
@@ -2784,7 +2814,8 @@ fn step_event_carries_the_stored_value() {
     }
 }
 
-/// Mode Serial that cannot run (I2C with one channel) is skipped by both step directions; the event names the stored value.
+/// Mode Serial that cannot run (I2C with one channel) is skipped by both step directions; the event
+/// names the stored value.
 #[test]
 fn mode_step_skips_a_refused_serial() {
     use scope_core::decode::menu::{Protocol, with_protocol};
@@ -2805,10 +2836,11 @@ fn mode_step_skips_a_refused_serial() {
     }
 }
 
-/// Mode Serial shows the "Serial" sub menu on TRIG page 5 (F1; no other mode shows it); its page 1 starts with Protocol
-/// and every page keeps Next on F4 in every protocol; a Protocol press writes the decode protocol bits only: with decode
-/// Off the on bit stays clear (the trigger reads the protocol, the Decode menu stays the Off one), with decode On the
-/// Decode menu is the new protocol's.
+/// Mode Serial shows the "Serial" sub menu on TRIG page 5 (F1; no other mode shows it); its page 1
+/// starts with Protocol and every page keeps Next on F4 in every protocol; a Protocol press writes
+/// the decode protocol bits only: with decode Off the on bit stays clear (the trigger reads the
+/// protocol, the Decode menu stays the Off one), with decode On the Decode menu is the new
+/// protocol's.
 #[test]
 fn trigger_protocol_item_sets_the_decode_protocol_bits() {
     use scope_core::decode::menu::{DecodeItem, Protocol, is_on, protocol};
@@ -2836,7 +2868,8 @@ fn trigger_protocol_item_sets_the_decode_protocol_bits() {
         for page in 0..TRIG_SERIAL.pages.len() as u8 {
             assert_eq!(shown_page_for(&TRIG_SERIAL, page, &m.user)[3], Item::Next, "{pr:?} {page}");
         }
-        // page 1 per protocol: ID Std/Ext = CAN; R/W in ID's slot = I2C; Data = CAN / UART / I2C; the rest re-packs
+        // page 1 per protocol: ID Std/Ext = CAN; R/W in ID's slot = I2C; Data = CAN / UART / I2C;
+        // the rest re-packs
         let name = |i: Item| match i {
             Item::Empty => "-",
             Item::Choice { title, .. } => title,
@@ -2893,8 +2926,8 @@ fn overlay_is(m: &Menu, def: &'static MenuDef) -> bool {
     matches!(m.current(), Some((d, 0)) if core::ptr::eq(d, def))
 }
 
-/// The System key opens the whole System menu as an overlay (DMM and GEN), F1 acts on its items (Display sub), Return
-/// goes up and then closes, the same key closes; Mode closes (`Menu::close`).
+/// The System key opens the whole System menu as an overlay (DMM and GEN), F1 acts on its items
+/// (Display sub), Return goes up and then closes, the same key closes; Mode closes (`Menu::close`).
 #[test]
 fn system_overlay_opens_acts_and_closes() {
     for gen_screen in [false, true] {
@@ -2927,7 +2960,8 @@ fn system_overlay_opens_acts_and_closes() {
     }
 }
 
-/// Keys the overlay does not use are swallowed while it is open: the mode screen gets none and no scope menu opens.
+/// Keys the overlay does not use are swallowed while it is open: the mode screen gets none and no
+/// scope menu opens.
 #[test]
 fn overlay_swallows_other_keys() {
     let mut m = Menu::new();
@@ -2953,8 +2987,8 @@ fn overlay_swallows_other_keys() {
     }
 }
 
-/// GEN Save overlay: only the file number (images) and the screenshot; Setting and Reference are hidden; F4 = the Shot
-/// key's save; the Save key again or Return closes; System replaces it.
+/// GEN Save overlay: only the file number (images) and the screenshot; Setting and Reference are
+/// hidden; F4 = the Shot key's save; the Save key again or Return closes; System replaces it.
 #[test]
 fn gen_save_overlay_shows_file_number_and_screenshot_only() {
     let mut m = Menu::new();
@@ -3001,8 +3035,9 @@ fn gen_save_overlay_has_a_path_code() {
     assert_eq!(back.path_code(&m.user), code);
 }
 
-/// Every menu state reached by the Sub / Next keys from each top key is read back by `path_code` and rebuilt by `from_path_code`
-/// into a menu that draws the same bar (the host render of `uirender --scope` takes the code from the `SETUP3?` reply).
+/// Every menu state reached by the Sub / Next keys from each top key is read back by `path_code`
+/// and rebuilt by `from_path_code` into a menu that draws the same bar (the host render of
+/// `uirender --scope` takes the code from the `SETUP3?` reply).
 #[test]
 fn path_code_round_trips_every_menu_path() {
     use crate::menu::{Menu as M, UserSettings};
@@ -3054,15 +3089,17 @@ fn path_code_round_trips_every_menu_path() {
     );
 }
 
-/// The bar a menu draws, as pixels (menu::draw into a whole screen: the softkey bar sits in the last bands, a single `Frame` is band 0 only).
+/// The bar a menu draws, as pixels (menu::draw into a whole screen: the softkey bar sits in the
+/// last bands, a single `Frame` is band 0 only).
 fn draw_bytes(m: &crate::menu::Menu, u: &UserSettings) -> std::vec::Vec<u8> {
     let (mut img, mut band) = (crate::Image::new(), crate::Frame::new());
     img.render(&mut band, |f| crate::menu::draw(f, &crate::menu::view(m, u, 0)));
     img.as_bytes().to_vec()
 }
 
-/// An act is read back by its `code` (the `SETUP3?` reply names the item-box note's act with it) and the replayed confirm key / note the host
-/// render of `uirender --scope` sets draw a bar that differs from the open menu's.
+/// An act is read back by its `code` (the `SETUP3?` reply names the item-box note's act with it)
+/// and the replayed confirm key / note the host render of `uirender --scope` sets draw a bar that
+/// differs from the open menu's.
 #[test]
 fn act_codes_round_trip_and_confirm_and_note_draw() {
     use crate::menu::{Act, Menu as M, UserSettings};
@@ -3127,8 +3164,9 @@ fn decode_off_menu_shows_the_decode_and_format_items_only() {
     assert_eq!(open_titles(&m), ["Decode", "Input", "Setup"]);
 }
 
-/// F2 (Format, the page re-packs) on the Off menu steps Hex -> ASCII -> Dec on the kept format bits, the menu stays the Off menu,
-/// Decode and the protocol bits are untouched, and the format is still set after the decode goes On.
+/// F2 (Format, the page re-packs) on the Off menu steps Hex -> ASCII -> Dec on the kept format
+/// bits, the menu stays the Off menu, Decode and the protocol bits are untouched, and the format is
+/// still set after the decode goes On.
 #[test]
 fn decode_off_format_change_is_kept_after_on() {
     use scope_core::decode::menu::{DecodeItem, Format, Protocol, format};
@@ -3167,8 +3205,8 @@ fn decode_off_format_change_is_kept_after_on() {
     assert_eq!(open_titles(&m), ["Decode", "Format"]);
 }
 
-/// The Baud item of the UART / Modbus Setup steps through 16 bauds up to 2000000 and wraps to 1200; the LIN
-/// Setup stays at 8 (115200, then 1200).
+/// The Baud item of the UART / Modbus Setup steps through 16 bauds up to 2000000 and wraps to 1200;
+/// the LIN Setup stays at 8 (115200, then 1200).
 #[test]
 fn decode_setup_baud_steps_to_2m_for_uart_and_modbus_only() {
     use scope_core::decode::menu::{DecodeItem, Protocol, baud, with_protocol};
@@ -3216,8 +3254,8 @@ fn protocol_of(m: &Menu) -> scope_core::decode::menu::Protocol {
     scope_core::decode::menu::protocol(m.user.decode())
 }
 
-/// Off -> UART -> I2C ->... -> LIN -> Off by F1 presses, the menu follows each step; the round trip ends
-/// on the Off menu and one more press is UART again.
+/// Off -> UART -> I2C ->... -> LIN -> Off by F1 presses, the menu follows each step; the round trip
+/// ends on the Off menu and one more press is UART again.
 #[test]
 fn decode_off_uart_off_round_trip_by_keys() {
     use scope_core::decode::menu::{DecodeItem, Protocol};
@@ -3247,10 +3285,12 @@ fn decode_off_uart_off_round_trip_by_keys() {
     );
 }
 
-// -- (fresh look): F1..F4 focus with no menu, the peek list ---------------------------------------------------
+// -- (fresh look): F1..F4 focus with no menu, the peek
+// list ---------------------------------------------------
 
-/// The first closed-menu F press moves the focus to its status cell (F3 = HOR; F1 at power-up would open CH1 at once,
-/// its cell has the focus); then a menu key opens its menu, another switches, the same closes, F4 turns the pages.
+/// The first closed-menu F press moves the focus to its status cell (F3 = HOR; F1 at power-up would
+/// open CH1 at once, its cell has the focus); then a menu key opens its menu, another switches, the
+/// same closes, F4 turns the pages.
 #[test]
 fn keys_open_switch_close() {
     use scope_core::focus::Focus;
@@ -3280,8 +3320,8 @@ fn keys_open_switch_close() {
     assert!(!m.is_open(), "Return at level 1 closes");
 }
 
-/// Step 3: with no menu, Fk focuses cell k (CH1, CH2, HOR, TRIG) without opening; a press on the focused cell
-/// is its TOP key (opens the menu, the same key closes it as the TOP key does).
+/// Step 3: with no menu, Fk focuses cell k (CH1, CH2, HOR, TRIG) without opening; a press on the
+/// focused cell is its TOP key (opens the menu, the same key closes it as the TOP key does).
 #[test]
 fn f_keys_focus_the_status_cells_with_no_menu() {
     use scope_core::focus::Focus;
@@ -3308,8 +3348,9 @@ fn f_keys_focus_the_status_cells_with_no_menu() {
     assert_eq!(m.key(Key::F2, 60), Event::Set(Setting::Ch1Coupling, 1));
 }
 
-/// Step 4: a Choice press opens the peek list over its slot for PEEK_MS; Down / Up step it (each step restarts
-/// the time); the expiry clears it in `tick` without a `true` (no `menu_closed`), the menu stays open.
+/// Step 4: a Choice press opens the peek list over its slot for PEEK_MS; Down / Up step it (each
+/// step restarts the time); the expiry clears it in `tick` without a `true` (no `menu_closed`), the
+/// menu stays open.
 #[test]
 fn peek_opens_steps_and_expires() {
     let mut m = Menu::new();
@@ -3349,8 +3390,9 @@ fn peek_opens_steps_and_expires() {
     assert_eq!(entries.len(), 8, "the eight file numbers");
 }
 
-/// Step 4: the peek closes on close(), a TOP key, Return (going up one level in the same press), Next, a
-/// non-Choice F key (Event as without the peek) and any other key (which then acts; no `cancelled`).
+/// Step 4: the peek closes on close(), a TOP key, Return (going up one level in the same press),
+/// Next, a non-Choice F key (Event as without the peek) and any other key (which then acts; no
+/// `cancelled`).
 #[test]
 fn peek_closes_on_other_keys() {
     let open = || {
@@ -3422,8 +3464,8 @@ fn peek_on_overlays() {
     assert!(!m.is_open(), "Return closes the level as before");
 }
 
-/// (behaviour change, fresh look): Cursor Type F1 then Up within 1500 ms steps the Type; after 1500 ms Up is the
-/// caller's again (it moves the cursor line).
+/// (behaviour change, fresh look): Cursor Type F1 then Up within 1500 ms steps the Type; after 1500
+/// ms Up is the caller's again (it moves the cursor line).
 #[test]
 fn cursor_type_f1_then_up_within_1500_ms_steps_the_type_after_1500_ms_moves_the_line() {
     let mut m = Menu::new();
@@ -3459,8 +3501,8 @@ fn field_menu(path: &[Key]) -> Menu {
     m
 }
 
-/// What a Field step leaves (the step's event, the user model, the FFT options, the note, the open menu and
-/// page, the peek shown): two menus that compare equal here draw and apply the same.
+/// What a Field step leaves (the step's event, the user model, the FFT options, the note, the open
+/// menu and page, the peek shown): two menus that compare equal here draw and apply the same.
 #[expect(
     clippy::type_complexity,
     reason = "the tuple is the shape of one table row or callback, read once at this place; an alias used once only adds an indirection"
@@ -3486,8 +3528,9 @@ fn field_after(
     )
 }
 
-/// Task 1: a press on a Field slot with a list acts as before (same Event) and opens the peek list over the
-/// slot: entries = the item's options, current = the option the slot shows; Segment (no list) opens none.
+/// Task 1: a press on a Field slot with a list acts as before (same Event) and opens the peek list
+/// over the slot: entries = the item's options, current = the option the slot shows; Segment (no
+/// list) opens none.
 #[test]
 #[expect(
     clippy::type_complexity,
@@ -3572,7 +3615,8 @@ fn field_press_opens_the_peek_with_its_options() {
     assert_eq!(m.user.math(), 1);
 }
 
-/// Task 2: Down in a Field's peek list = one more press of the slot (same event, side effects, notes, peek).
+/// Task 2: Down in a Field's peek list = one more press of the slot (same event, side effects,
+/// notes, peek).
 #[test]
 fn field_peek_down_equals_a_press() {
     use Key::*;
@@ -3607,7 +3651,8 @@ fn field_peek_down_equals_a_press() {
 fn field_peek_up_steps_back_with_the_forward_side_effects() {
     use Key::*;
     use scope_core::fft::{Fft, Source};
-    // Math Up 2 -> 1: Reapply, no note; 1 -> Off with the FFT of Math: the "FFT CH1" note (the source goes to CH1)
+    // Math Up 2 -> 1: Reapply, no note; 1 -> Off with the FFT of Math: the "FFT CH1" note (the
+    // source goes to CH1)
     let mut m = field_menu(&[Ch1, F4]);
     m.user.set_math(1);
     m.store_view(&Fft { on: true, source: Source::Math, ..Fft::DEFAULT });
@@ -3620,7 +3665,8 @@ fn field_peek_up_steps_back_with_the_forward_side_effects() {
     assert_eq!((m.user.math(), m.note(Act::Lane1)), (0, Some("FFT CH1")), "Up 1 -> Off");
     assert_eq!(MenuItem::Source.get(m.options()), 0, "fft_math_guard: Source CH1");
     assert_eq!(bar_view(&m).peek_shown(), Some((1, 0, scope_core::chan_math::MATH_OPTIONS)));
-    // Math Up Off -> the last option with Trend on: Trend off (noted), one step (no Off / A+B / A-B in between)
+    // Math Up Off -> the last option with Trend on: Trend off (noted), one step (no Off / A+B / A-B
+    // in between)
     m.store_view(&Fft::DEFAULT); // FFT off (with it on, Math on also presses it off, as F2)
     m.user.set_trend(true);
     assert_eq!(m.key(Up, 40), Event::Reapply);
@@ -3628,7 +3674,8 @@ fn field_peek_up_steps_back_with_the_forward_side_effects() {
         (m.user.math() as usize, m.user.trend(), m.note(Act::Lane1)),
         (scope_core::chan_math::MATH_OPTIONS.len() - 1, false, Some("Trend off"))
     );
-    // FFT Source Up CH1 -> CH1+CH2 with a Hold mode on: Hold Normal plus the note; Up CH1+CH2 with Math off = CH2
+    // FFT Source Up CH1 -> CH1+CH2 with a Hold mode on: Hold Normal plus the note; Up CH1+CH2 with
+    // Math off = CH2
     let mut m = field_menu(&[Measure, F3]);
     m.store_view(&Fft { on: true, source: Source::Ch1, ..Fft::DEFAULT });
     assert_eq!(m.key(F2, 10), Event::Fft(MenuItem::Source));
@@ -3669,7 +3716,8 @@ fn field_peek_up_steps_back_with_the_forward_side_effects() {
     assert_eq!(m.key(Up, 20), Event::Set(Setting::MeasureOn, 0));
     assert_eq!(m.key(Up, 30), Event::Set(Setting::MeasureOn, 1));
     assert_eq!(m.user.show(), 3, "All");
-    // Segments: the entries above the setup's largest are skipped: Up from Off lands on the largest; none possible = Off
+    // Segments: the entries above the setup's largest are skipped: Up from Off lands on the
+    // largest; none possible = Off
     let mut m = field_menu(&[Hor, F4, F4]);
     m.menu.set_inputs(m.menu.inputs().with_segments(SegShown {
         count: 1,
@@ -3731,7 +3779,8 @@ fn field_peek_two_options_up_equals_down() {
     }
 }
 
-/// The FFT back step adds no byte to `Event` (two bytes: `Set(Setting, u8)`; the fw main loop compares it).
+/// The FFT back step adds no byte to `Event` (two bytes: `Set(Setting, u8)`; the fw main loop
+/// compares it).
 #[test]
 fn event_size_unchanged_by_the_fft_back_step() {
     assert_eq!(core::mem::size_of::<Event>(), 2);
@@ -3772,7 +3821,8 @@ fn closed_f_keys_from_cursor_and_fft_focus_match_the_top_key() {
             assert!(!t.is_open());
             assert_eq!(f.focus(), cell, "{fk:?} fft={fft}");
             assert_eq!(f.focus(), t.focus(), "{fk:?} fft={fft}: same as {top:?}");
-            // leaving CURSOR / FFT afterwards changes nothing (the focus is not CURSOR / FFT any more)
+            // leaving CURSOR / FFT afterwards changes nothing (the focus is not CURSOR / FFT any
+            // more)
             if fft {
                 f.fft_switched(false);
             } else {
@@ -3783,7 +3833,8 @@ fn closed_f_keys_from_cursor_and_fft_focus_match_the_top_key() {
     }
 }
 
-/// Utility > Display page 2: F1 cycles Auto dim Off / 15 s / 30 s / 60 s (default Off), the setting is clamped to 4 options.
+/// Utility > Display page 2: F1 cycles Auto dim Off / 15 s / 30 s / 60 s (default Off), the setting
+/// is clamped to 4 options.
 #[test]
 fn display_page_2_auto_dim_cycles_four_options() {
     let mut m = Menu::new();
@@ -3800,7 +3851,8 @@ fn display_page_2_auto_dim_cycles_four_options() {
     assert_eq!(m.get(Setting::AutoDim), 3, "a loaded value is clamped to the last option");
 }
 
-/// CH page 2 Math cycles through LPF1 / LPF2 and page 3 LPF cutoff steps the five cutoff options (not saved).
+/// CH page 2 Math cycles through LPF1 / LPF2 and page 3 LPF cutoff steps the five cutoff options
+/// (not saved).
 #[test]
 fn math_lpf_options_and_the_cutoff_item() {
     let mut m = Menu::new();
@@ -3825,9 +3877,9 @@ fn math_lpf_options_and_the_cutoff_item() {
     assert_eq!(CH1.pages.len(), 3);
 }
 
-/// Measure page 2 F2 = Bode: Start / Stop / Points step the `UserSettings::bode` bytes (runtime only),
-/// page 2 F1 Go sets the run bit and takes the Trend lane (Math off), the slot then reads Stop, which clears the run bit;
-/// F2 Export is the act BodeExport.
+/// Measure page 2 F2 = Bode: Start / Stop / Points step the `UserSettings::bode` bytes (runtime
+/// only), page 2 F1 Go sets the run bit and takes the Trend lane (Math off), the slot then reads
+/// Stop, which clears the run bit; F2 Export is the act BodeExport.
 #[test]
 fn measure_bode_menu_items_go_and_stop_swap() {
     let m = field_menu(&[Key::Measure, Key::F4, Key::F2]);
@@ -3865,10 +3917,10 @@ fn measure_bode_menu_items_go_and_stop_swap() {
     assert_eq!(m.values(), saved, "nothing of it is in the saved record");
 }
 
-/// HOR page 3 F3 Low-pass (Setting AcqLowPass): Off, then k 1..4 in the F key's cycle; the option texts follow the channel
-/// count (both on = DUAL corners, else SINGLE); choices().lp = the value and the Setup keeps it in XY and the FFT view;
-/// every k is allowed (no image capability gates it); a stored k loads clamped to the options; saved with the
-/// others.
+/// HOR page 3 F3 Low-pass (Setting AcqLowPass): Off, then k 1..4 in the F key's cycle; the option
+/// texts follow the channel count (both on = DUAL corners, else SINGLE); choices().lp = the value
+/// and the Setup keeps it in XY and the FFT view; every k is allowed (no image capability gates
+/// it); a stored k loads clamped to the options; saved with the others.
 #[test]
 fn hor_low_pass_choice_texts_and_cycle() {
     let words = |m: &Menu| match shown_page_for(&HOR, 2, &m.user)[2] {
@@ -3914,7 +3966,8 @@ fn hor_low_pass_choice_texts_and_cycle() {
     assert_eq!(n.values()[Setting::AcqLowPass as usize], 2);
 }
 
-/// A Radio-only setting (Cursor active: A / B / AB) is bounded by its own slots: a stored byte above 2 is cut.
+/// A Radio-only setting (Cursor active: A / B / AB) is bounded by its own slots: a stored byte
+/// above 2 is cut.
 #[test]
 fn value_max_of_a_radio_setting() {
     assert_eq!(value_max()[Setting::CursorActive as usize], 2);
@@ -3925,7 +3978,8 @@ fn value_max_of_a_radio_setting() {
     assert!(m.values()[Setting::CursorActive as usize] <= 2);
 }
 
-/// Measure > Auto > Show is a Field over the stored On / Off byte: a damaged record loads as On, not as 255.
+/// Measure > Auto > Show is a Field over the stored On / Off byte: a damaged record loads as On,
+/// not as 255.
 #[test]
 fn a_damaged_measure_on_byte_loads_as_on() {
     let mut m = Menu::new();
@@ -3935,8 +3989,8 @@ fn a_damaged_measure_on_byte_loads_as_on() {
     assert_eq!(m.get(Setting::MeasureOn), 1);
 }
 
-/// System page 2: a confirm prompt for Factory (key F1) is up; the F key of Self-cal (key F2) arms Self-cal instead (at once and
-/// later), and a second F2 after the bounce time carries it out.
+/// System page 2: a confirm prompt for Factory (key F1) is up; the F key of Self-cal (key F2) arms
+/// Self-cal instead (at once and later), and a second F2 after the bounce time carries it out.
 #[test]
 fn a_second_confirm_item_rearms() {
     let slot_armed = |m: &Menu| m.menu.confirm_slot();
@@ -3956,7 +4010,8 @@ fn a_second_confirm_item_rearms() {
     }
 }
 
-/// The Type popup of the Auto measure page takes Up / Down and Return even while the decode event list owns the arrows.
+/// The Type popup of the Auto measure page takes Up / Down and Return even while the decode event
+/// list owns the arrows.
 #[test]
 fn type_popup_takes_the_keys() {
     let mut m = Menu::new();
@@ -4002,7 +4057,8 @@ fn math_off_with_the_fft_view_off_and_source_math_notes_ch1() {
     assert_eq!(m.note(Act::Lane1), Some("FFT CH1"));
 }
 
-/// Math off with the FFT on a channel gives no note; the FFT of Math gives "FFT CH1" (math_off_redirects_the_fft_math_source).
+/// Math off with the FFT on a channel gives no note; the FFT of Math gives "FFT CH1"
+/// (math_off_redirects_the_fft_math_source).
 #[test]
 fn math_off_with_an_fft_of_a_channel_notes_nothing() {
     use scope_core::fft::Fft;
@@ -4025,7 +4081,8 @@ fn system_page2_f3(restorable: bool) -> Item {
     shown_page_for(&SYSTEM, 1, &u)[2]
 }
 
-/// The item is in the page only while the file differs or is missing (the fw sets the flag), else the slot is Empty.
+/// The item is in the page only while the file differs or is missing (the fw sets the flag), else
+/// the slot is Empty.
 #[test]
 fn restore_item_is_in_system_page_2_only_while_the_table_flag_is_set() {
     assert_eq!(system_page2_f3(false), Item::Empty);
@@ -4084,8 +4141,8 @@ fn collect_confirms(
     }
 }
 
-/// Every confirm item of every menu (the table flag set, so Restore is in) has a confirm panel with a title and a line, and
-/// every text line of the panels fits inside the frame.
+/// Every confirm item of every menu (the table flag set, so Restore is in) has a confirm panel with
+/// a title and a line, and every text line of the panels fits inside the frame.
 #[test]
 fn every_confirm_item_has_a_panel_with_a_title_and_text_inside_the_frame() {
     let mut u = UserSettings::new();
@@ -4127,8 +4184,8 @@ fn every_confirm_item_has_a_panel_with_a_title_and_text_inside_the_frame() {
     );
 }
 
-/// Writes the review renders of the Restore item, both panels and the boot note when HDS_RENDER_DIR is set (PPM; the
-/// caller converts them to PNG).
+/// Writes the review renders of the Restore item, both panels and the boot note when HDS_RENDER_DIR
+/// is set (PPM; the caller converts them to PNG).
 #[test]
 fn write_restore_renders_when_asked() {
     let Ok(dir) = std::env::var("HDS_RENDER_DIR") else { return };

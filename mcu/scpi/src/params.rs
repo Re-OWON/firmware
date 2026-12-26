@@ -1,17 +1,19 @@
-//! Program data (IEEE 488.2 7.7) of one message unit: the text after the header, items separated by ','.
+//! Program data (IEEE 488.2 7.7) of one message unit: the text after the header, items separated by
+//! ','.
 //!
-//! `Params::parse` checks the syntax of the whole list before a handler runs (a malformed list never executes);
-//! handlers then take items in order with the typed accessors and call `done()` before acting (items left over =
-//! -108 before any effect); the engine calls `done()` afterwards as the backstop for handlers that do not.
-//! Only leading whitespace is trimmed outside items: a definite block's payload may end in whitespace.
+//! `Params::parse` checks the syntax of the whole list before a handler runs (a malformed list
+//! never executes); handlers then take items in order with the typed accessors and call `done()`
+//! before acting (items left over = -108 before any effect); the engine calls `done()` afterwards
+//! as the backstop for handlers that do not. Only leading whitespace is trimmed outside items: a
+//! definite block's payload may end in whitespace.
 
 use core::cmp::Ordering;
 
 use crate::{Error, keyword_matches};
 
-/// Decimal numeric value `(-1)^neg x mant x 10^exp`, exact: the parameter path has no binary floating point (the f64
-/// soft-float routines it pulled in cost 3.5 KB of flash). Up to 19 significant digits (`decimal_value`).
-/// Compared by value: 1e1 = 10, -0 = 0.
+/// Decimal numeric value `(-1)^neg x mant x 10^exp`, exact: the parameter path has no binary
+/// floating point (the f64 soft-float routines it pulled in cost 3.5 KB of flash). Up to 19
+/// significant digits (`decimal_value`). Compared by value: 1e1 = 10, -0 = 0.
 #[derive(Debug, Clone, Copy)]
 pub struct Dec {
     pub neg: bool,
@@ -21,7 +23,8 @@ pub struct Dec {
 
 /// Compares `a x 10^e` with `b` exactly.
 pub fn cmp_pow10(mut a: u128, e: i32, mut b: u128) -> Ordering {
-    // Scale the side the exponent belongs to; stop once that side is past the other (a 0 never grows).
+    // Scale the side the exponent belongs to; stop once that side is past the other (a 0 never
+    // grows).
     let up = e >= 0;
     let (x, y) = if up { (&mut a, &mut b) } else { (&mut b, &mut a) };
     let mut n = e.unsigned_abs();
@@ -183,8 +186,8 @@ pub enum Param<'a> {
     Number { value: Dec, suffix: &'a str },
     /// Character data (7.7.1): a mnemonic such as `ON`, `MAXimum`, `CH1`.
     Mnemonic(&'a str),
-    /// String data (7.7.5) as written, without the outer quotes; a doubled quote inside is still doubled
-    /// (`Param::string_into` undoes it).
+    /// String data (7.7.5) as written, without the outer quotes; a doubled quote inside is still
+    /// doubled (`Param::string_into` undoes it).
     Str { raw: &'a [u8], quote: u8 },
     /// Definite-length arbitrary block data (7.7.6): the payload bytes.
     Block(&'a [u8]),
@@ -199,7 +202,8 @@ impl<'a> Param<'a> {
         let mut i = 0;
         while i < raw.len() {
             let b = raw[i];
-            // A quote inside the raw text is always doubled (parse checked it): keep one, skip the other.
+            // A quote inside the raw text is always doubled (parse checked it): keep one, skip the
+            // other.
             i += if b == quote { 2 } else { 1 };
             *buf.get_mut(n).ok_or(Error::STRING_DATA)? = b;
             n += 1;
@@ -251,13 +255,15 @@ impl<'a> Params<'a> {
     }
 
     /// Required plain numeric item: a suffix is -138, nothing is taken
-    /// from it (`LOAD 1k` is not 1 ohm); -104 for another type. Items with a unit use `number_unit` or `scaled`.
+    /// from it (`LOAD 1k` is not 1 ohm); -104 for another type. Items with a unit use `number_unit`
+    /// or `scaled`.
     pub fn number(&mut self) -> Result<Dec, Error> {
         self.number_unit("")
     }
 
-    /// Required numeric item that takes the one unit `unit` without a multiplier (`%`, `DIV`; case-insensitive,
-    /// whitespace before it allowed) or no suffix; any other suffix = -131. `""` = no unit (`number`).
+    /// Required numeric item that takes the one unit `unit` without a multiplier (`%`, `DIV`;
+    /// case-insensitive, whitespace before it allowed) or no suffix; any other suffix = -131. `""`
+    /// = no unit (`number`).
     pub fn number_unit(&mut self, unit: &str) -> Result<Dec, Error> {
         match self.required()? {
             Param::Number { value, suffix }
@@ -271,10 +277,11 @@ impl<'a> Params<'a> {
         }
     }
 
-    /// Required numeric item in one of `units` (e.g. `&["V"]`, `&["S"]`, `&["HZ"]`), the suffix's multiplier applied
-    /// (IEEE 488.2 7.7.3, case-insensitive: EX PE T G MA K M U N P F A; "MHZ" / "MOHM" = mega; a bare "A" / "MA" is an
-    /// ampere, refused unless `units` has it). No suffix = the base
-    /// unit; a multiplier without a unit is allowed (`1m`); another unit = -131. -104 for another type.
+    /// Required numeric item in one of `units` (e.g. `&["V"]`, `&["S"]`, `&["HZ"]`), the suffix's
+    /// multiplier applied (IEEE 488.2 7.7.3, case-insensitive: EX PE T G MA K M U N P F A; "MHZ" /
+    /// "MOHM" = mega; a bare "A" / "MA" is an ampere, refused unless `units` has it). No suffix =
+    /// the base unit; a multiplier without a unit is allowed (`1m`); another unit = -131. -104 for
+    /// another type.
     pub fn scaled(&mut self, units: &[&str]) -> Result<Dec, Error> {
         let (value, suffix) = match self.required()? {
             Param::Number { value, suffix } => (value, suffix),
@@ -292,7 +299,8 @@ impl<'a> Params<'a> {
         let mega_exception = unit_len > 0
             && prefix.eq_ignore_ascii_case("M")
             && (suffix.eq_ignore_ascii_case("MHZ") || suffix.eq_ignore_ascii_case("MOHM"));
-        // `A` / `MA` is the ampere (milliampere): a list without it refuses it rather than read atto / mega
+        // `A` / `MA` is the ampere (milliampere): a list without it refuses it rather than read
+        // atto / mega
         if unit_len == 0
             && !units.is_empty()
             && (prefix.eq_ignore_ascii_case("A") || prefix.eq_ignore_ascii_case("MA"))
@@ -327,7 +335,8 @@ impl<'a> Params<'a> {
         Ok(Dec { exp: value.exp.saturating_add(i32::from(shift)), ..value })
     }
 
-    /// Required numeric item without suffix rounded to the nearest integer (488.2 7.7.2.4 rounding); -222 outside i32.
+    /// Required numeric item without suffix rounded to the nearest integer (488.2 7.7.2.4
+    /// rounding); -222 outside i32.
     pub fn integer(&mut self) -> Result<i32, Error> {
         // the 2^32 cap is outside i32 on both sides
         i32::try_from(self.number()?.ratio(Scale::ONE, 1 << 32))
@@ -341,8 +350,8 @@ impl<'a> Params<'a> {
         self.pick(choices, keyword_matches)
     }
 
-    /// As `choice`, but whole words only (case-insensitive, no short form): for value tables whose words are not SCPI
-    /// keywords ('2.4V' would have the short form '2').
+    /// As `choice`, but whole words only (case-insensitive, no short form): for value tables whose
+    /// words are not SCPI keywords ('2.4V' would have the short form '2').
     pub fn choice_exact(&mut self, choices: &[&str]) -> Result<usize, Error> {
         self.pick(choices, str::eq_ignore_ascii_case)
     }
@@ -356,7 +365,8 @@ impl<'a> Params<'a> {
         choices.iter().position(|c| same(c, text)).ok_or(Error::ILLEGAL_PARAMETER_VALUE)
     }
 
-    /// Required boolean (SCPI-99 7.3): ON / OFF or a number without suffix (non-zero after rounding = true).
+    /// Required boolean (SCPI-99 7.3): ON / OFF or a number without suffix (non-zero after rounding
+    /// = true).
     pub fn boolean(&mut self) -> Result<bool, Error> {
         match self.required()? {
             Param::Mnemonic(m) if m.eq_ignore_ascii_case("ON") => Ok(true),
@@ -383,8 +393,9 @@ impl<'a> Params<'a> {
     }
 }
 
-/// Total length of a definite block `#<n><len><payload>` starting at `s[0] == b'#'`; None if `s` does not hold
-/// a complete one (`#0` indefinite, `#` alone, non-digits, payload shorter than announced).
+/// Total length of a definite block `#<n><len><payload>` starting at `s[0] == b'#'`; None if `s`
+/// does not hold a complete one (`#0` indefinite, `#` alone, non-digits, payload shorter than
+/// announced).
 pub fn definite_block_len(s: &[u8]) -> Option<usize> {
     if s.first() != Some(&b'#') {
         return None;
@@ -406,8 +417,8 @@ pub fn definite_block_len(s: &[u8]) -> Option<usize> {
 }
 
 /// Parses one item at the start of `s` (no leading whitespace) and the separator after it.
-/// Returns the item, its length in `s`, and the text after the ',' (leading whitespace removed), or an empty slice
-/// at the end.
+/// Returns the item, its length in `s`, and the text after the ',' (leading whitespace removed), or
+/// an empty slice at the end.
 fn item(s: &[u8]) -> Result<(Param<'_>, usize, &[u8]), Error> {
     let (p, used) = match s[0] {
         b'"' | b'\'' => string(s)?,
@@ -437,10 +448,11 @@ fn item(s: &[u8]) -> Result<(Param<'_>, usize, &[u8]), Error> {
     }
 }
 
-/// Value and used length of the decimal at the start of `s` (`[+-]digits[.digits][ws E[+-]digits]`; no mantissa digit =
-/// `NUMERIC_DATA`; an `E` without exponent digits is not part of the number). Own scanner: core's f64 parse has a
-/// 1652 B frame, over the stack guard's 1 KB limit (fw/src/stack_guard.rs). Up to 19 significant digits are kept
-/// (more = truncated); the exponent saturates.
+/// Value and used length of the decimal at the start of `s` (`[+-]digits[.digits][ws E[+-]digits]`;
+/// no mantissa digit = `NUMERIC_DATA`; an `E` without exponent digits is not part of the number).
+/// Own scanner: core's f64 parse has a 1652 B frame, over the stack guard's 1 KB limit
+/// (fw/src/stack_guard.rs). Up to 19 significant digits are kept (more = truncated); the exponent
+/// saturates.
 pub(crate) fn decimal_value(s: &[u8]) -> Result<(Dec, usize), Error> {
     let (neg, mut i) = match s.first() {
         Some(b'-') => (true, 1),
@@ -522,7 +534,8 @@ fn string(s: &[u8]) -> Result<(Param<'_>, usize), Error> {
 }
 
 /// '#' starts a definite block (`#1`..`#9`) or non-decimal numeric data (`#H`, `#Q`, `#B`).
-/// `#` alone, `#0` (indefinite block: it would swallow the rest of the message) and a truncated block = -161.
+/// `#` alone, `#0` (indefinite block: it would swallow the rest of the message) and a truncated
+/// block = -161.
 fn hash(s: &[u8]) -> Result<(Param<'_>, usize), Error> {
     let radix = match s.get(1) {
         Some(b'H' | b'h') => 16,
@@ -539,8 +552,8 @@ fn hash(s: &[u8]) -> Result<(Param<'_>, usize), Error> {
     Ok((Param::Number { value: Dec { neg: false, mant: value, exp: 0 }, suffix: "" }, end))
 }
 
-/// `[+-] digits [. digits] [E [+-] digits]`, then optional whitespace + suffix (letters, '/', digits after a letter;
-/// or a lone '%').
+/// `[+-] digits [. digits] [E [+-] digits]`, then optional whitespace + suffix (letters, '/',
+/// digits after a letter; or a lone '%').
 fn decimal(s: &[u8]) -> Result<(Param<'_>, usize), Error> {
     let (value, i) = decimal_value(s)?;
     let ws = s[i..].iter().take_while(|b| b.is_ascii_whitespace()).count();

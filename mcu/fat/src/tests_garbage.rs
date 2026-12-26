@@ -1,7 +1,7 @@
 //! Mount + directory walk + lookup + file read on byte-mutated copies of the made-up drive image
-//! (testdata/drive.rs); never a panic, every library call reads a bounded number of times (a corrupt chain,
-//! a self-linked directory, a host-written BPB must not hang the boot). The image is mutated in place and restored
-//! after each round (an undo log), 8 MB are not copied per round.
+//! (testdata/drive.rs); never a panic, every library call reads a bounded number of times (a
+//! corrupt chain, a self-linked directory, a host-written BPB must not hang the boot). The image is
+//! mutated in place and restored after each round (an undo log), 8 MB are not copied per round.
 use super::*;
 use crate::test_support::MemDisk;
 
@@ -12,8 +12,9 @@ use crate::test_support::MemDisk;
 )]
 mod garbage;
 
-/// Reads one library call may make: every directory walk is bounded by DIR_MAX_ENTRIES slots (one entry read per
-/// slot + one FAT read per 16 slots), a file read by its 4 GB size over the buffer given (64 B).
+/// Reads one library call may make: every directory walk is bounded by DIR_MAX_ENTRIES slots (one
+/// entry read per slot + one FAT read per 16 slots), a file read by its 4 GB size over the buffer
+/// given (64 B).
 const CALL_READS: u32 = 3 * DIR_MAX_ENTRIES;
 
 /// `MemDisk` that counts the reads of the current call.
@@ -34,7 +35,8 @@ impl Disk for Counting {
     }
 }
 
-/// Every directory of the volume (depth <= 4, at most `*budget` entries looked at in all), files read 64 B.
+/// Every directory of the volume (depth <= 4, at most `*budget` entries looked at in all), files
+/// read 64 B.
 fn walk(v: &Volume, d: &mut Counting, dir: Dir, depth: u32, budget: &mut u32) {
     let mut found: Vec<Entry> = Vec::new();
     d.reads = 0;
@@ -73,7 +75,8 @@ fn garbage_mount_and_walk() {
     let image = crate::test_drive::drive();
     let mut d = Counting { m: MemDisk::new(image), reads: 0 };
     let v0 = Volume::mount(&mut d).expect("the unmutated drive mounts");
-    // The metadata of the volume (boot sectors, FAT, root, the first data clusters) takes most hits.
+    // The metadata of the volume (boot sectors, FAT, root, the first data clusters) takes most
+    // hits.
     let meta_end = (v0.data + 64 * SECTOR as u32) as usize;
     let len = d.m.d.len();
     let mut mounted = 0u32;

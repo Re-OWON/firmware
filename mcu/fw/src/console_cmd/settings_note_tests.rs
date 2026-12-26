@@ -1,4 +1,5 @@
-//! Host tests of the boot notes for a start on factory settings (FWHOST harness: the fw's own boot on a RAM drive).
+//! Host tests of the boot notes for a start on factory settings (FWHOST harness: the fw's own boot
+//! on a RAM drive).
 use super::host_harness::{Harness, drive_with};
 use crate::drive_flash;
 use crate::settings_io::Opened;
@@ -8,7 +9,8 @@ fn copies(image: &[u8]) -> Vec<usize> {
     (0..image.len() / 512).map(|i| i * 512).filter(|&a| image[a..a + 4] == *b"NSET").collect()
 }
 
-/// A drive whose settings file holds a valid record (with a generator zero and half gains) in both copies.
+/// A drive whose settings file holds a valid record (with a generator zero and half gains) in both
+/// copies.
 fn saved_drive() -> Vec<u8> {
     let mut h = Harness::boot(drive_with(&[]));
     for k in 0..2i16 {
@@ -176,7 +178,8 @@ fn no_flash_and_foreign_file_are_no_store() {
     assert_eq!(h2.s.ui.note.tone(), ui::note::Tone::Error);
 }
 
-/// The boot saves the calibration (SYSTEM/CALIB.BIN) without a note; the next start keeps the file as it is.
+/// The boot saves the calibration (SYSTEM/CALIB.BIN) without a note; the next start keeps the file
+/// as it is.
 #[cfg(feature = "debug-cmds")]
 #[test]
 fn boot_saves_the_calibration_once() {
@@ -198,7 +201,8 @@ fn table_note(h: &Harness) -> Option<String> {
     h.s.ui.note.text().map(String::from)
 }
 
-/// The confirmed item: `restore_act` as `menu_act_run` calls it (the harness has no DMA double, so no `pass_menu_act`).
+/// The confirmed item: `restore_act` as `menu_act_run` calls it (the harness has no DMA double, so
+/// no `pass_menu_act`).
 fn run_restore(h: &mut Harness) {
     use crate::pass::state::{Store, Time};
     let ms = h.ms;
@@ -227,7 +231,8 @@ fn boot_with_a_differing_table_shows_the_note_and_the_menu_item() {
     assert!(matches!(restore_slot(&h), ui::menu::Item::Action { act: ui::menu::Act::Restore, .. }));
 }
 
-/// The call order of `boot_notes` is what decides: TABLE.BIN after Self-cal, before the settings note.
+/// The call order of `boot_notes` is what decides: TABLE.BIN after Self-cal, before the settings
+/// note.
 #[test]
 fn table_note_comes_after_selfcal_needed_and_before_the_settings_note() {
     use settings::table::State;

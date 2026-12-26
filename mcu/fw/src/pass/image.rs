@@ -22,8 +22,10 @@ pub(crate) fn restore_normal(bus: &mut impl fpgamap::Bus, dma: &mut crate::dma::
     crate::console_cmd::dset::hold(bus, dma, crate::console_cmd::dset::WRITE_DSET_NORMAL)
 }
 
-/// BUNDLE (re)read the image just loaded (boot, RELOAD) with the one reader, `fpgamap::image::Loaded::read`
-/// (0x49, id, map_rev, build, and the image kind only on this fw's image), kept in `UiState::image` for the panel. The same read opens or closes the write gate of the bus (`fpgamap::image::Gated::load`).
+/// BUNDLE (re)read the image just loaded (boot, RELOAD) with the one reader,
+/// `fpgamap::image::Loaded::read` (0x49, id, map_rev, build, and the image kind only on this fw's
+/// image), kept in `UiState::image` for the panel. The same read opens or closes the write gate of
+/// the bus (`fpgamap::image::Gated::load`).
 // Use: boot / RELOAD.
 pub(crate) fn load_image(
     image: &mut fpgamap::image::Loaded,
@@ -69,9 +71,10 @@ pub(crate) fn boot_ready_wait(fpga: &mut impl fpgamap::Bus, kick: &mut dyn FnMut
     }
 }
 
-/// A PLL of the FPGA lost its lock (0x4A; rule: fpgamap::lock): the image is loaded once more and every setting written
-/// again, as by the console RELOAD; a further loss only shows the note. main_pass calls it every lock::POLL_MS. The reload
-/// waits for a file save, and while slot A is being written: its image is not complete then.
+/// A PLL of the FPGA lost its lock (0x4A; rule: fpgamap::lock): the image is loaded once more and
+/// every setting written again, as by the console RELOAD; a further loss only shows the note.
+/// main_pass calls it every lock::POLL_MS. The reload waits for a file save, and while slot A is
+/// being written: its image is not complete then.
 // Use: 2 polls per second.
 #[inline(never)]
 pub(crate) fn lock_poll(
@@ -103,14 +106,16 @@ pub(crate) fn lock_poll(
     }
 }
 
-/// What a loaded image starts: the modulation rows are at their power-up value (the next pass syncs them).
+/// What a loaded image starts: the modulation rows are at their power-up value (the next pass syncs
+/// them).
 // Use: image load.
 #[inline(never)]
 pub(crate) fn image_features(acq: &mut crate::pass::state::AcqState) {
     acq.acquire.fw.generator.modrun.image_loaded();
 }
 
-/// About page: open it; the FPGA rows are read now (0xBE image ID; interface v3: map_rev 0x04, build 0x06).
+/// About page: open it; the FPGA rows are read now (0xBE image ID; interface v3: map_rev 0x04,
+/// build 0x06).
 // Use: key path.
 #[inline(never)]
 pub(crate) fn about_open(

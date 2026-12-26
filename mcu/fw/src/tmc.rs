@@ -62,7 +62,8 @@ impl Output for ResponseOut<'_, '_> {
     }
 }
 
-/// Overflow: the whole reply is dropped (the response leaves only after the message ends), then the empty line.
+/// Overflow: the whole reply is dropped (the response leaves only after the message ends), then the
+/// empty line.
 impl Reply for ResponseOut<'_, '_> {
     fn overflowed(&mut self) {
         self.0.clear();
@@ -81,19 +82,21 @@ impl<'a, B: UsbBus> TmcClass<'a, B> {
         }
     }
 
-    /// One main-loop pass (after `device.poll`). `run` executes a complete message on the session (the caller builds
-    /// the run's device: remote_facts facts + the App view). A message starts only while the session is not busy (either
-    /// transport's suspended message); a suspended one waits here (request held, Bulk-OUT NAKs) for `resume`, except a
-    /// flushed one (`flush`): Bulk-OUT takes the host's requests for its partial response (usbtmc `can_receive`).
+    /// One main-loop pass (after `device.poll`). `run` executes a complete message on the session
+    /// (the caller builds the run's device: remote_facts facts + the App view). A message starts
+    /// only while the session is not busy (either transport's suspended message); a suspended one
+    /// waits here (request held, Bulk-OUT NAKs) for `resume`, except a flushed one (`flush`):
+    /// Bulk-OUT takes the host's requests for its partial response (usbtmc `can_receive`).
     pub fn service(
         &mut self,
         scpi: &mut ScpiSession<Instrument>,
         run: impl FnOnce(&mut ScpiSession<Instrument>, &[u8], &mut dyn Reply) -> Option<Run>,
     ) {
         self.receive();
-        // A device clear (INITIATE_CLEAR in this pass's poll): the loop above read every packet that was waiting in
-        // Bulk-OUT and the state machine dropped them (sent before the clear); the clear is taken here, before
-        // `respond`, so a command sent after it runs on the cleared engine and is not cleared again.
+        // A device clear (INITIATE_CLEAR in this pass's poll): the loop above read every packet
+        // that was waiting in Bulk-OUT and the state machine dropped them (sent before the clear);
+        // the clear is taken here, before `respond`, so a command sent after it runs on the cleared
+        // engine and is not cleared again.
         if self.state.take_cleared() {
             // a CDC message's suspension is not this transport's to drop
             scpi.device_clear(Transport::Usbtmc);
@@ -101,7 +104,8 @@ impl<'a, B: UsbBus> TmcClass<'a, B> {
         if self.state.take_overrun() {
             scpi.push_error(scpi::Error::INPUT_BUFFER_OVERRUN);
         }
-        // a response larger than OUTPUT_SIZE is dropped whole: -400 (the session's overflow rule, ResponseOut)
+        // a response larger than OUTPUT_SIZE is dropped whole: -400 (the session's overflow rule,
+        // ResponseOut)
         let start = if scpi.busy() {
             MessageStart::Nothing
         } else {
@@ -145,8 +149,8 @@ impl<'a, B: UsbBus> TmcClass<'a, B> {
         }
     }
 
-    /// The suspended message's reply does not fit OUTPUT_SIZE (a `:DECode:DATA?` page): its partial response leaves
-    /// now, `drained` = it left (the glue resumes the message then).
+    /// The suspended message's reply does not fit OUTPUT_SIZE (a `:DECode:DATA?` page): its partial
+    /// response leaves now, `drained` = it left (the glue resumes the message then).
     pub fn flush(&mut self) {
         self.state.flush();
     }
@@ -155,9 +159,9 @@ impl<'a, B: UsbBus> TmcClass<'a, B> {
         self.state.drained()
     }
 
-    /// Continues the suspended message if it is this transport's (`run`: remote_facts + the read-out outcome, then
-    /// `ScpiSession::resume`).
-    /// The state machine dropped it meanwhile (device clear, USB reset): the session's suspension is dropped too.
+    /// Continues the suspended message if it is this transport's (`run`: remote_facts + the
+    /// read-out outcome, then `ScpiSession::resume`). The state machine dropped it meanwhile
+    /// (device clear, USB reset): the session's suspension is dropped too.
     pub fn resume(
         &mut self,
         scpi: &mut ScpiSession<Instrument>,
@@ -231,8 +235,8 @@ impl<B: UsbBus> UsbClass<B> for TmcClass<'_, B> {
         }
         let Some(target) = self.target(&req) else { return };
         let mut buf = [0u8; CONTROL_REPLY_MAX];
-        // a Bulk-IN packet waiting in the FIFO now (the endpoint register, not an IN-complete flag: usb-device
-        // handles this SETUP before the IN-complete of the same poll, B)
+        // a Bulk-IN packet waiting in the FIFO now (the endpoint register, not an IN-complete flag:
+        // usb-device handles this SETUP before the IN-complete of the same poll, B)
         let in_fifo_loaded = crate::usb::USBD.in_packet_waiting(self.bulk_in.address());
         let _ =
             match self.state.control_in(req.request, req.value, target, in_fifo_loaded, &mut buf) {

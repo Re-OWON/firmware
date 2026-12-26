@@ -1,9 +1,10 @@
 //! The user's saved choices: the menu option values (`Setting` index -> option index), the chosen
 //! automatic
-//! measurement types and the Measure > Decode options, in one `UserSettings` the instrument owns; the menu (ui::menu)
-//! borrows it for a key or a draw. The saved-settings record holds the values and the measures mask (settings::State),
-//! the acquisition `Setup`'s menu fields are derived from it (`put_choices`). The FFT view options are not here: the FFT
-//! view config has one owner, the take-run (fpgamap::take_run, R3).
+//! measurement types and the Measure > Decode options, in one `UserSettings` the instrument owns;
+//! the menu (ui::menu) borrows it for a key or a draw. The saved-settings record holds the values
+//! and the measures mask (settings::State), the acquisition `Setup`'s menu fields are derived from
+//! it (`put_choices`). The FFT view options are not here: the FFT view config has one owner, the
+//! take-run (fpgamap::take_run, R3).
 
 use crate::acq::{Slope, Sweep};
 use crate::channel::ChannelId;
@@ -21,8 +22,8 @@ use crate::spans::LaneOwner;
 
 mod cold;
 
-/// Menu PROBE options -> factor: 1X, 10X, then the current probes 1 / 10 / 100 / 1000 mV per ampere (A per BNC volt
-/// 1000 / 100 / 10 / 1; the same micro-unit counts as the volts).
+/// Menu PROBE options -> factor: 1X, 10X, then the current probes 1 / 10 / 100 / 1000 mV per ampere
+/// (A per BNC volt 1000 / 100 / 10 / 1; the same micro-unit counts as the volts).
 pub const PROBE_FACTOR: [u16; 6] = [1, 10, 1000, 100, 10, 1];
 /// The first PROBE option of a current probe.
 pub const PROBE_AMP_FIRST: u8 = 2;
@@ -135,13 +136,15 @@ pub enum Setting {
     TriggerBand,
     /// 0 = off, k = time table entry k - 1 (29 options).
     TriggerHoldoff,
-    /// (Appended) the serial trigger's value digits 2 / 1 / 0 (hex nibbles; TRIG > Serial "Digit 2/1/0"): the CAN ID
-    /// [11:0] (masked to 11 bits standard), the I2C 7-bit address (low 7 bits of digits 1 / 0), LIN ID / byte / word
-    /// in digits 1 / 0. The setup bytes 33..35 keep these 12 bits.
+    /// (Appended) the serial trigger's value digits 2 / 1 / 0 (hex nibbles; TRIG > Serial "Digit
+    /// 2/1/0"): the CAN ID [11:0] (masked to 11 bits standard), the I2C 7-bit address (low 7 bits
+    /// of digits 1 / 0), LIN ID / byte / word in digits 1 / 0. The setup bytes 33..35 keep these 12
+    /// bits.
     TriggerDigit2,
     TriggerDigit1,
     TriggerDigit0,
-    /// (Appended) HOR page 3 Low-pass: the acquisition low-pass k 0..=4 (0 = Off; FPGA row 0x23 acq_lp).
+    /// (Appended) HOR page 3 Low-pass: the acquisition low-pass k 0..=4 (0 = Off; FPGA row 0x23
+    /// acq_lp).
     AcqLowPass,
     /// (Appended: a record without them loads them as 0) TRIG > Serial "ID": 0 = Std (11 bit),
     /// 1 = Ext (29 bit, CAN only).
@@ -159,15 +162,17 @@ pub enum Setting {
     TriggerByteLo,
     /// TRIG > Serial "R/W" (I2C): 0 = Either, 1 = Write, 2 = Read.
     TriggerRw,
-    /// The Measure > Decode options word (`UserSettings::decode`), low / high byte: no menu item shows them, they are in
-    /// the values for the saved record. `UserSettings::set_values` leaves them, `load_decode` takes them.
+    /// The Measure > Decode options word (`UserSettings::decode`), low / high byte: no menu item
+    /// shows them, they are in the values for the saved record. `UserSettings::set_values` leaves
+    /// them, `load_decode` takes them.
     DecodeLo,
     DecodeHi,
 }
 
 pub const SETTINGS: usize = Setting::DecodeHi as usize + 1;
 
-/// The options word of a record written without one: Parity index 3 does not exist, so no menu state has this word.
+/// The options word of a record written without one: Parity index 3 does not exist, so no menu
+/// state has this word.
 const DECODE_NOT_STORED: u16 = 0xFFFF;
 
 /// The decode options in `values`; None = not stored.
@@ -187,20 +192,23 @@ const fn put_decode(values: &mut [u8; SETTINGS], d: Option<PackedOptions>) {
     [values[Setting::DecodeLo as usize], values[Setting::DecodeHi as usize]] = w.to_le_bytes();
 }
 
-/// The menu values a record stored with fewer values gets for the rest: the power-on ones in saved form, the decode
-/// options marked as not stored (`UserSettings::load_decode` keeps the ones in force then).
+/// The menu values a record stored with fewer values gets for the rest: the power-on ones in saved
+/// form, the decode options marked as not stored (`UserSettings::load_decode` keeps the ones in
+/// force then).
 pub fn appended_values() -> [u8; SETTINGS] {
     let mut values = saved_form(UserSettings::default().values());
     put_decode(&mut values, None);
     values
 }
 
-/// Number of automatic measurement types (bit k of the measures mask = type k, ui::menu::MEASURE_TYPES): the 12 of one
-/// Source and the three CH2-against-CH1 types Gain, Phase, Delay (entries 12-14); tied to `Kind::COUNT`.
+/// Number of automatic measurement types (bit k of the measures mask = type k,
+/// ui::menu::MEASURE_TYPES): the 12 of one Source and the three CH2-against-CH1 types Gain, Phase,
+/// Delay (entries 12-14); tied to `Kind::COUNT`.
 pub const MEASURE_KINDS: usize = crate::measure::Kind::COUNT;
 /// The types of one Source (entries 0-11, before the pair types): what the Show = All panel lists.
-/// Manual v3-additions / Measure chapter (Stats): "All shows the 12 kinds of the Source in one panel"; Gain, Phase and
-/// Delay need the generator and read CH2 against CH1 whatever the Source is, so they join the readout only when chosen.
+/// Manual v3-additions / Measure chapter (Stats): "All shows the 12 kinds of the Source in one
+/// panel"; Gain, Phase and Delay need the generator and read CH2 against CH1 whatever the Source
+/// is, so they join the readout only when chosen.
 pub const SINGLE_KINDS: usize = crate::measure::Kind::Gain.index();
 const _: () = assert!(
     !crate::measure::Kind::ALL[SINGLE_KINDS - 1].is_pair()
@@ -241,7 +249,8 @@ enum Panel {
 pub struct UserSettings {
     /// Option index per `Setting`.
     values: [u8; SETTINGS],
-    /// Chosen automatic measurement types (bit k = type k), at most `SHOWN_MAX`; one bit per `Kind`.
+    /// Chosen automatic measurement types (bit k = type k), at most `SHOWN_MAX`; one bit per
+    /// `Kind`.
     measures: u16,
     /// The Show panel, kept while Measure is off.
     panel: Panel,
@@ -365,19 +374,19 @@ impl UserSettings {
         self.get(Setting::MeasureSource) == MEASURE_SOURCE_MATH && self.math() != 0
     }
 
-    /// Set one value (a menu key, SCPI, loaded settings); the draw clamps an index past the options to the last option.
-    /// The callers stay inside the options: the keys step by the item's option count, loaded
-    /// settings go through `set_values`, every SCPI word is held by
-    /// `every_menu_node_vocabulary_is_within_the_menu_options` (app).
-    /// A 64K record length that the channels / acquisition do not allow becomes 32K
-    /// (`coerce_length`).
+    /// Set one value (a menu key, SCPI, loaded settings); the draw clamps an index past the options
+    /// to the last option. The callers stay inside the options: the keys step by the item's option
+    /// count, loaded settings go through `set_values`, every SCPI word is held by
+    /// `every_menu_node_vocabulary_is_within_the_menu_options` (app). A 64K record length that the
+    /// channels / acquisition do not allow becomes 32K (`coerce_length`).
     pub fn set(&mut self, s: Setting, v: u8) {
         self.values[s as usize] = v;
         self.normalize();
     }
 
-    /// The rules between the values, applied after every change of them: Acquisition ETS uses the Hold buffer, so it
-    /// sets Hold to Normal (`set_hold` is the other direction); a refused 64K becomes 32K, a refused Mode Serial Edge.
+    /// The rules between the values, applied after every change of them: Acquisition ETS uses the
+    /// Hold buffer, so it sets Hold to Normal (`set_hold` is the other direction); a refused 64K
+    /// becomes 32K, a refused Mode Serial Edge.
     #[inline(never)] // three callers (size: one copy)
     fn normalize(&mut self) {
         if self.ets() {
@@ -412,9 +421,10 @@ impl UserSettings {
         self.set_seg_choice(0);
     }
 
-    /// Replace all values (loaded or recalled settings), each clamped to `max` (a record from another build never
-    /// leaves an index past the options; ui::menu::value_max). The decode options stay (`load_decode`, `set_decode`): a
-    /// remote message stages them apart from the values.
+    /// Replace all values (loaded or recalled settings), each clamped to `max` (a record from
+    /// another build never leaves an index past the options; ui::menu::value_max). The decode
+    /// options stay (`load_decode`, `set_decode`): a remote message stages them apart from the
+    /// values.
     pub fn set_values(&mut self, values: &[u8; SETTINGS], max: &[u8; SETTINGS]) {
         let decode = decode_of(&self.values);
         for (v, (&new, &m)) in self.values.iter_mut().zip(values.iter().zip(max)) {
@@ -429,7 +439,8 @@ impl UserSettings {
         self.measures
     }
 
-    /// The types whose values the readout fetches: the chosen ones (On, Stats), the 12 `SINGLE_KINDS` (All), 0 while Show is Off.
+    /// The types whose values the readout fetches: the chosen ones (On, Stats), the 12
+    /// `SINGLE_KINDS` (All), 0 while Show is Off.
     pub fn measures_shown(&self) -> u16 {
         if self.get(Setting::MeasureOn) == 0 {
             0
@@ -456,8 +467,9 @@ impl UserSettings {
         };
     }
 
-    /// Replace the chosen measurement types (a Type list check, loaded or recalled settings): bits past
-    /// `MEASURE_KINDS` are dropped and at most `SHOWN_MAX` types stay (lowest bits first), as Add/Delete would allow.
+    /// Replace the chosen measurement types (a Type list check, loaded or recalled settings): bits
+    /// past `MEASURE_KINDS` are dropped and at most `SHOWN_MAX` types stay (lowest bits first), as
+    /// Add/Delete would allow.
     #[cfg_attr(target_os = "none", optimize(size))] // off the hot path: size
     pub fn set_measures(&mut self, mask: u16) {
         let mut m = mask & ((1u32 << MEASURE_KINDS) - 1) as u16;
@@ -477,7 +489,8 @@ impl UserSettings {
         self.normalize();
     }
 
-    /// The Math LPF cutoff option (chan_math::CUTOFF_OPTIONS index); runtime only (not saved); used while Math is an LPF.
+    /// The Math LPF cutoff option (chan_math::CUTOFF_OPTIONS index); runtime only (not saved); used
+    /// while Math is an LPF.
     pub fn math_cutoff(&self) -> u8 {
         self.math_cutoff
     }
@@ -492,8 +505,8 @@ impl UserSettings {
         crate::chan_math::pack(self.math(), self.math_cutoff())
     }
 
-    /// Measure > Decode page 2 List: the decode event list table is shown (the fw decodes the whole held record,
-    /// decode::job::Key::listing). Runtime only (not saved).
+    /// Measure > Decode page 2 List: the decode event list table is shown (the fw decodes the whole
+    /// held record, decode::job::Key::listing). Runtime only (not saved).
     pub fn decode_list(&self) -> bool {
         self.decode_list
     }
@@ -520,8 +533,9 @@ impl UserSettings {
         self.trend = on;
     }
 
-    /// The HOR page 3 "Segments" choice, 0 = Off, n = 2^n segments (0..=`SEG_CHOICE_MAX`); the effective count
-    /// is `acq::seg_log2_of` (the menu shows the choice clamped to it). Runtime only.
+    /// The HOR page 3 "Segments" choice, 0 = Off, n = 2^n segments (0..=`SEG_CHOICE_MAX`); the
+    /// effective count is `acq::seg_log2_of` (the menu shows the choice clamped to it). Runtime
+    /// only.
     pub fn seg_choice(&self) -> u8 {
         self.segments
     }
@@ -562,8 +576,8 @@ impl UserSettings {
         self.bode[i] = v.min(crate::bode::OPTION_COUNTS[i] - 1);
     }
 
-    /// The Bode sweep runs (the F4 item of Measure > Bode reads Stop); runtime only. The app ends it
-    /// (app::bode): last point, Trend off.
+    /// The Bode sweep runs (the F4 item of Measure > Bode reads Stop); runtime only. The app ends
+    /// it (app::bode): last point, Trend off.
     pub fn bode_running(&self) -> bool {
         self.bode_running
     }
@@ -581,8 +595,8 @@ impl UserSettings {
         self.log_running = on;
     }
 
-    /// SYSTEM/TABLE.BIN holds another calibration or is missing: System page 2 offers Restore; runtime only (the fw
-    /// sets it at the boot and after a restore, `*RST` keeps it).
+    /// SYSTEM/TABLE.BIN holds another calibration or is missing: System page 2 offers Restore;
+    /// runtime only (the fw sets it at the boot and after a restore, `*RST` keeps it).
     pub fn table_restore(&self) -> bool {
         self.table_restore
     }
@@ -613,7 +627,8 @@ impl UserSettings {
         }
     }
 
-    /// Acquisition ETS chosen (hold_ets.rs; the bus runs as Sample: `choices` maps it to AcqMode::Sample).
+    /// Acquisition ETS chosen (hold_ets.rs; the bus runs as Sample: `choices` maps it to
+    /// AcqMode::Sample).
     pub fn ets(&self) -> bool {
         crate::acq::AcqChoice::of(self.values[Setting::Acquisition as usize])
             == crate::acq::AcqChoice::Ets
@@ -629,8 +644,8 @@ impl UserSettings {
         decode_of(&self.values).unwrap_or(PackedOptions::DEFAULT)
     }
 
-    /// The decode options of loaded or recalled `values`, before `set_values` (Mode Serial is checked against them); a
-    /// record written without them keeps the ones in force.
+    /// The decode options of loaded or recalled `values`, before `set_values` (Mode Serial is
+    /// checked against them); a record written without them keeps the ones in force.
     pub fn load_decode(&mut self, values: &[u8; SETTINGS]) {
         if let Some(d) = decode_of(values) {
             self.set_decode(d.get());
@@ -643,9 +658,9 @@ impl UserSettings {
         Probe::of_option(self.get([Setting::Ch1Probe, Setting::Ch2Probe][ch.index()]))
     }
 
-    /// The acquired channels of `choices` (`MenuChoices::on`: the Switch values, both with Math on) without building
-    /// the whole choice set: the menu draw path reads it every pass (Low-pass corner labels),
-    /// `choices` is cold.
+    /// The acquired channels of `choices` (`MenuChoices::on`: the Switch values, both with Math on)
+    /// without building the whole choice set: the menu draw path reads it every pass (Low-pass
+    /// corner labels), `choices` is cold.
     pub fn acq_on(&self) -> [bool; 2] {
         let on =
             [self.get(Setting::Ch1Switch) == SWITCH_ON, self.get(Setting::Ch2Switch) == SWITCH_ON];
@@ -660,9 +675,9 @@ impl UserSettings {
         AcqChoices { menu: self.choices(), runtime }
     }
 
-    /// The Trigger menu values of a Setup's trigger fields (the inverse of `choices` for the trigger rows): an autoset
-    /// chose them; the Setup is then derived from these values again (`put_choices`).
-    /// Of the qualifier only the type and the holdoff are written.
+    /// The Trigger menu values of a Setup's trigger fields (the inverse of `choices` for the
+    /// trigger rows): an autoset chose them; the Setup is then derived from these values again
+    /// (`put_choices`). Of the qualifier only the type and the holdoff are written.
     pub fn set_trigger(
         &mut self,
         trig_source: ChannelId,
@@ -716,7 +731,8 @@ mod probe_tests {
 mod measure_mask_tests {
     use super::*;
 
-    /// The mask spans every `Kind` (Gain, Phase, Delay are bits 12-14, Duty bit 15); All lists only the 12 single kinds.
+    /// The mask spans every `Kind` (Gain, Phase, Delay are bits 12-14, Duty bit 15); All lists only
+    /// the 12 single kinds.
     #[test]
     fn set_measures_keeps_the_pair_type_bits() {
         assert_eq!((MEASURE_KINDS, SINGLE_KINDS), (16, 12));
@@ -812,8 +828,8 @@ mod tests {
         }
     }
 
-    /// Decode on 1-Wire, NEC or WS2812 ends Mode Serial and refuses it: they have no byte the serial
-    /// trigger could match.
+    /// Decode on 1-Wire, NEC or WS2812 ends Mode Serial and refuses it: they have no byte the
+    /// serial trigger could match.
     #[test]
     fn decode_only_protocols_have_no_serial_trigger() {
         let kind = |u: &UserSettings| u.choices().trig_qual.kind;
@@ -964,7 +980,8 @@ mod exclusion_tests {
         });
     }
 
-    /// Values that choose ETS (a remote menu write, a recalled setup) win over the Hold mode in force; any other values keep it.
+    /// Values that choose ETS (a remote menu write, a recalled setup) win over the Hold mode in
+    /// force; any other values keep it.
     #[test]
     fn loaded_ets_sets_hold_to_normal() {
         let max = [u8::MAX; SETTINGS];
@@ -978,7 +995,8 @@ mod exclusion_tests {
         u.set_values(&v, &max);
         assert_eq!((u.ets(), u.hold()), (true, 0));
     }
-    /// The stored record length is the one that runs: 64K only with one acquired channel (Math acquires both) and no Peak.
+    /// The stored record length is the one that runs: 64K only with one acquired channel (Math
+    /// acquires both) and no Peak.
     #[test]
     fn stored_length_is_the_acquired_length() {
         random_changes(20_000, |u, _, at| {

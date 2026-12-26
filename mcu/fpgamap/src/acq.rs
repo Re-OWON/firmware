@@ -1,4 +1,5 @@
-//! The bus sequences of `scope_core::acq` (the model and the pure parts are there; re-exported here).
+//! The bus sequences of `scope_core::acq` (the model and the pure parts are there; re-exported
+//! here).
 use scope_core::acq::*;
 use scope_core::channel::ChannelId;
 
@@ -30,15 +31,17 @@ impl crate::WriteRegs for AcqRegs {
 }
 
 impl crate::WriteRegs for TrigRegs {
-    /// Thresholds before source/slope so the new edge never sees the old channel's levels; sweep; then the
-    /// time and the holdoff (low word first, the high word commits) and the type word LAST, so a new type never runs
-    /// on the old time. Written at a start only (a change restarts the acquisition: Setup inequality);
-    /// `Acquire::follow_trig_mean` alone writes the thresholds between two starts.
+    /// Thresholds before source/slope so the new edge never sees the old channel's levels; sweep;
+    /// then the time and the holdoff (low word first, the high word commits) and the type word
+    /// LAST, so a new type never runs on the old time. Written at a start only (a change restarts
+    /// the acquisition: Setup inequality); `Acquire::follow_trig_mean` alone writes the thresholds
+    /// between two starts.
     ///
-    /// With the serial type the rows come from the decode setup (`serial_rows::trigger_rows`, CAN with its stuff-bit framing): the source is the decode
-    /// input (the data lane for I2C / SPI), the slope the start edge, `trig_time` the bit period; I2C / SPI take the
-    /// other channel as the clock with the same thresholds (DECISION: one trigger level; the clock channel has its own
-    /// rows 0x35-0x38). Pattern, mask and cfg go before the type word, like the time.
+    /// With the serial type the rows come from the decode setup (`serial_rows::trigger_rows`, CAN
+    /// with its stuff-bit framing): the source is the decode input (the data lane for I2C / SPI),
+    /// the slope the start edge, `trig_time` the bit period; I2C / SPI take the other channel as
+    /// the clock with the same thresholds (DECISION: one trigger level; the clock channel has its
+    /// own rows 0x35-0x38). Pattern, mask and cfg go before the type word, like the time.
     fn write<B: Bus>(&self, bus: &mut B) {
         let serial = serial_rows_of(self);
         let source = write_thresholds(bus, self, serial.as_ref());
@@ -126,8 +129,8 @@ pub(crate) fn write_levels<B: Bus>(bus: &mut B, ch: ChannelId, [hi, lo]: [u16; 2
     bus.set(regs::TRIG_LO_CH[ch.index()], lo);
 }
 
-/// The serial trigger rows of `r`: pattern, mask, then the config. Every word every time (0 for a one-frame value), so no
-/// word of a longer frame stays.
+/// The serial trigger rows of `r`: pattern, mask, then the config. Every word every time (0 for a
+/// one-frame value), so no word of a longer frame stays.
 pub(crate) fn write_serial<B: Bus>(bus: &mut B, r: &scope_core::serial_rows::SerialRows) {
     regs::SER_PATTERN.write(bus, r.pattern);
     regs::SER_MASK.write(bus, r.mask);
@@ -211,9 +214,10 @@ mod tests {
         );
     }
 
-    /// The deep predicate over every depth x Peak x channel count x timebase: a record is deep when it does not fit half
-    /// the store (scope-core `deep_is_the_record_bytes_rule` has the byte edges): K4 / K8 / S8K / S16K never (S16K fits a slot
-    /// exactly in DUAL, SINGLE and PEAK), K32 in DUAL and PEAK but not in SINGLE (32768 samples = one slot), K64 always.
+    /// The deep predicate over every depth x Peak x channel count x timebase: a record is deep when
+    /// it does not fit half the store (scope-core `deep_is_the_record_bytes_rule` has the byte
+    /// edges): K4 / K8 / S8K / S16K never (S16K fits a slot exactly in DUAL, SINGLE and PEAK), K32
+    /// in DUAL and PEAK but not in SINGLE (32768 samples = one slot), K64 always.
     #[test]
     fn deep_at_every_setting() {
         let (mut deep_seen, mut k32_single) = (0, 0);
@@ -246,8 +250,8 @@ mod tests {
         assert!(deep_seen > 0 && k32_single > 0);
     }
 
-    /// An active PEAK record is in the sample domain (2 samples per element) as SINGLE: trigger sample
-    /// N/2 for K4, K8 and K32, as in DUAL.
+    /// An active PEAK record is in the sample domain (2 samples per element) as SINGLE: trigger
+    /// sample N/2 for K4, K8 and K32, as in DUAL.
     #[test]
     fn peak_trig_sample_is_the_sample_domain_one() {
         for depth in [Depth::K4, Depth::K8, Depth::K32] {
@@ -510,8 +514,8 @@ mod tests {
         );
     }
 
-    /// The serial type writes the decode setup's rows before the type word; the one-lane source / slope /
-    /// bit period replace the edge ones; I2C also writes the other channel's thresholds.
+    /// The serial type writes the decode setup's rows before the type word; the one-lane source /
+    /// slope / bit period replace the edge ones; I2C also writes the other channel's thresholds.
     #[test]
     fn serial_rows_are_written_before_the_type() {
         use scope_core::decode::menu::{self as dm, Protocol};
@@ -643,8 +647,9 @@ mod tests {
         assert_eq!(regs::ser_cfg::FRAMING.get(cfg), scope_core::serial_rows::FRAMING_CAN);
     }
 
-    /// The written rows drive the bit-true trigger model (fpga_model::trigger): a 10-clock pulse fires a
-    /// pulse-width trigger "longer than 50 ns" (6 clocks) at the beat that ends it, and not "shorter than 50 ns".
+    /// The written rows drive the bit-true trigger model (fpga_model::trigger): a 10-clock pulse
+    /// fires a pulse-width trigger "longer than 50 ns" (6 clocks) at the beat that ends it, and not
+    /// "shorter than 50 ns".
     #[test]
     fn trig_rows_drive_the_trigger_model() {
         use fpga_model::trigger::{TrigModel, TrigRows, TrigSettings};

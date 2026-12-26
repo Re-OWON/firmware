@@ -1,7 +1,7 @@
-//! The menu-side model of the panel keys (moved out of `controls`, `ui` sits below the app crate and
-//! needs these): what the arrows act on (Focus, FocusState and its events), the arrow keys, the acquisition's menu
-//! choices, the record depth rules and the held-key step multiplier. The key policy on top (menu choices / arrows /
-//! chords -> Setup) is `app::controls`.
+//! The menu-side model of the panel keys (moved out of `controls`, `ui` sits below the app crate
+//! and needs these): what the arrows act on (Focus, FocusState and its events), the arrow keys, the
+//! acquisition's menu choices, the record depth rules and the held-key step multiplier. The key
+//! policy on top (menu choices / arrows / chords -> Setup) is `app::controls`.
 use crate::acq::Sweep;
 use crate::acq::{Depth, Slope};
 use crate::channel::ChannelId;
@@ -27,7 +27,8 @@ pub enum Focus {
     Trigger,
     /// The cursor lines: moved by `ui::cursor`, not by `arrow` (no Setup change).
     Cursor,
-    /// The FFT view: reference level and pan; they are FFT view settings, not the Setup (`fft_arrow`).
+    /// The FFT view: reference level and pan; they are FFT view settings, not the Setup
+    /// (`fft_arrow`).
     Fft,
 }
 
@@ -45,15 +46,17 @@ pub enum FocusEvent {
     CursorMenuOpened { type_on: bool },
     /// Cursor Type set; `type_on` = the new Type != None.
     CursorTypeSet { type_on: bool },
-    /// Measure > FFT menu opened (`ui::menu` press); only while the FFT view is On it takes the focus.
+    /// Measure > FFT menu opened (`ui::menu` press); only while the FFT view is On it takes the
+    /// focus.
     FftMenuOpened { fft_on: bool },
     /// FFT switched On (true) / Off (false).
     FftSwitched(bool),
 }
 
-/// The stored focus (one byte next to `Menu::channel`, test `focus_state_is_one_byte`): the focus and the focus before
-/// CURSOR / FFT (the one to return to) as two codes, packed and unpacked only by `pack`, `now_code` and `before_code`.
-/// Codes 0 CH1, 1 CH2, 2 HOR, 3 TRIG, 4 CURSOR, 5 FFT. Not saved in the settings (power-up CH1).
+/// The stored focus (one byte next to `Menu::channel`, test `focus_state_is_one_byte`): the focus
+/// and the focus before CURSOR / FFT (the one to return to) as two codes, packed and unpacked only
+/// by `pack`, `now_code` and `before_code`. Codes 0 CH1, 1 CH2, 2 HOR, 3 TRIG, 4 CURSOR, 5 FFT. Not
+/// saved in the settings (power-up CH1).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FocusState(u8);
 
@@ -96,8 +99,8 @@ impl FocusState {
         }
     }
 
-    /// The stored state of `f` with no focus before (CH1): a host render of a read-back focus (console `FOCUS?` reply, uirender
-    /// --scope), which carries only the focus the arrows act on.
+    /// The stored state of `f` with no focus before (CH1): a host render of a read-back focus
+    /// (console `FOCUS?` reply, uirender --scope), which carries only the focus the arrows act on.
     pub const fn of(f: Focus) -> FocusState {
         FocusState(Self::code(f))
     }
@@ -106,7 +109,8 @@ impl FocusState {
         Self::decode(self.now_code())
     }
 
-    /// The focus before CURSOR / FFT (the high nibble): where the arrows go when CURSOR has nothing to move.
+    /// The focus before CURSOR / FFT (the high nibble): where the arrows go when CURSOR has nothing
+    /// to move.
     pub const fn before(self) -> Focus {
         Self::decode(self.before_code())
     }
@@ -115,18 +119,20 @@ impl FocusState {
         self.0
     }
 
-    /// Entering CURSOR / FFT: the focus before = the one it is entered from (kept when already there).
+    /// Entering CURSOR / FFT: the focus before = the one it is entered from (kept when already
+    /// there).
     const fn enter(self, to: u8) -> FocusState {
         if self.now_code() == to { self } else { Self::pack(to, self.now_code()) }
     }
 
-    /// Leaving CURSOR / FFT back to the focus before (that one has no "before" of its own then: CH1); unchanged when the
-    /// focus is not `from`.
+    /// Leaving CURSOR / FFT back to the focus before (that one has no "before" of its own then:
+    /// CH1); unchanged when the focus is not `from`.
     const fn leave(self, from: u8) -> FocusState {
         if self.now_code() == from { Self::pack(self.before_code(), 0) } else { self }
     }
 
-    /// FFT is off: a stored "FFT before CURSOR" would bring the focus back to a stale FFT (CH1 instead).
+    /// FFT is off: a stored "FFT before CURSOR" would bring the focus back to a stale FFT (CH1
+    /// instead).
     const fn forget_fft_before(self) -> FocusState {
         if self.before_code() == Self::FFT { Self::pack(self.now_code(), 0) } else { self }
     }
@@ -175,7 +181,8 @@ pub struct AcqChoices {
 }
 
 /// The record depth of an FFT view record: depth = the FFT size, so the record fits one recorder
-/// slot and is never deep (acq::AcqRegs::deep): a STOP freezes the last complete record and the FFT has its N samples.
+/// slot and is never deep (acq::AcqRegs::deep): a STOP freezes the last complete record and the FFT
+/// has its N samples.
 pub const fn fft_depth(size: FftSize) -> Depth {
     match size {
         FftSize::K8 => Depth::S8K,
@@ -190,17 +197,18 @@ pub const fn depth_allowed(on: [bool; 2], depth: Depth, peak: bool) -> bool {
     !matches!(depth, Depth::K64) || (on[0] != on[1] && !peak)
 }
 
-/// The depth stored for `depth` with channels `on` and the Acquisition setting `peak`: 64K becomes 32K unless exactly
-/// one channel is on and Peak is off (the stored setting changes, menu / SCPI / HEAD show 32K;
-/// turning the channel off or Peak off again keeps 32K).
+/// The depth stored for `depth` with channels `on` and the Acquisition setting `peak`: 64K becomes
+/// 32K unless exactly one channel is on and Peak is off (the stored setting changes, menu / SCPI /
+/// HEAD show 32K; turning the channel off or Peak off again keeps 32K).
 pub const fn coerce_depth(on: [bool; 2], depth: Depth, peak: bool) -> Depth {
     if depth_allowed(on, depth, peak) { depth } else { Depth::K32 }
 }
 
 /// Held-arrow step multiplier by the repeat number: x1 for the press and repeats 1-5 (the first
-/// 500 ms of repeating), x5 for repeats 6-15, x25 from repeat 16 on (repeats come every 100 ms after 500 ms, so x5 from
-/// 1.0 s and x25 from 2.0 s of hold). A single press (repeat 0) is always one step. Channel position, trigger level
-/// (here) and the cursor lines (ui::cursor, via app::keyrep) use it; the horizontal position has `h_step_mult`.
+/// 500 ms of repeating), x5 for repeats 6-15, x25 from repeat 16 on (repeats come every 100 ms
+/// after 500 ms, so x5 from 1.0 s and x25 from 2.0 s of hold). A single press (repeat 0) is always
+/// one step. Channel position, trigger level (here) and the cursor lines (ui::cursor, via
+/// app::keyrep) use it; the horizontal position has `h_step_mult`.
 pub const fn step_mult(repeat: u16) -> i32 {
     match repeat {
         0..=5 => 1,

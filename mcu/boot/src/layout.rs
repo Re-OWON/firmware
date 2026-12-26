@@ -1,7 +1,8 @@
 //! Flash and RAM layout as the bootloader sees it.
 //!
-//! App base: chosen from the measured images (`--profile boot`, bytes of the .bin, vector table to the end of
-//! .data; the reset stub is 308 B of it, the 260 B before boot_start are padding). Rule: 0x08004000 if variant R <= 14336 B, else 0x08006000 if R <= 22528 B.
+//! App base: chosen from the measured images (`--profile boot`, bytes of the .bin, vector table to
+//! the end of .data; the reset stub is 308 B of it, the 260 B before boot_start are padding). Rule:
+//! 0x08004000 if variant R <= 14336 B, else 0x08006000 if R <= 22528 B.
 //!   variant N (no USB)      6768 B
 //!   variant R (`rescue`)   22404 B  -> 0x08006000, 124 B below the 22528 B limit
 
@@ -18,7 +19,8 @@ pub const ORIGINAL_APP_BASE: u32 = 0x0800_C800;
 include!(concat!(env!("OUT_DIR"), "/app_region.rs"));
 /// The status page follows the app region.
 pub const STATUS_PAGE: u32 = APP_END;
-/// The app record = the last 16 bytes of the app region: magic, image length, CRC-32, reserved (erased).
+/// The app record = the last 16 bytes of the app region: magic, image length, CRC-32, reserved
+/// (erased).
 pub const RECORD: u32 = APP_END - 16;
 pub const RECORD_PAGE: u32 = APP_END - PAGE;
 /// Longest image: up to the record.

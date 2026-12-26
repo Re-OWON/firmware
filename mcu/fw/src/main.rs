@@ -29,7 +29,8 @@
 //! Trigger Center wait, GEN screen state) is owned by `AcqState.app`; keys and SCPI both reach it
 //! through
 //! `App::apply` (crate `app`).
-// FWHOST: `cargo test` builds this crate for the host (console_cmd/host_harness.rs runs `boot` and `main_pass`).
+// FWHOST: `cargo test` builds this crate for the host (console_cmd/host_harness.rs runs `boot` and
+// `main_pass`).
 #![cfg_attr(not(test), no_std)]
 #![cfg_attr(not(test), no_main)]
 // the boot and driver paths main uses are not built in the host test
@@ -241,7 +242,8 @@ use gd32f3::gd32f303 as pac;
 
 use usb_device::prelude::*;
 
-/// The FPGA bus of `Hw` behind the write gate of the loaded image (`fpgamap::image::Gated`): EXMC on the target; the host harness's FPGA double in the host test (FWHOST).
+/// The FPGA bus of `Hw` behind the write gate of the loaded image (`fpgamap::image::Gated`): EXMC
+/// on the target; the host harness's FPGA double in the host test (FWHOST).
 #[cfg(not(test))]
 pub(crate) type Fpga = fpgamap::image::Gated<fpga_bus::FpgaBus>;
 #[cfg(test)]
@@ -251,7 +253,8 @@ mod test_drive;
 #[cfg(test)]
 pub(crate) type Fpga = fpgamap::image::Gated<console_cmd::host_harness::HostFpga>;
 
-/// Drivers and the peripheral blocks the loop still names (moved out of the PAC peripherals after boot).
+/// Drivers and the peripheral blocks the loop still names (moved out of the PAC peripherals after
+/// boot).
 pub(crate) struct Hw {
     pub(crate) port_a: gpio::PortA,
     pub(crate) power_key: power_key::PowerKey,
@@ -273,8 +276,9 @@ pub(crate) struct Hw {
     pub(crate) clock: crate::clock::Clock,
 }
 
-/// The drivers and every owner: the main-loop schedule splits it into the disjoint borrows each pass takes
-/// (`console_dispatch` and its handlers take explicit owners too: no function takes `State`).
+/// The drivers and every owner: the main-loop schedule splits it into the disjoint borrows each
+/// pass takes (`console_dispatch` and its handlers take explicit owners too: no function takes
+/// `State`).
 pub(crate) struct State<'a> {
     pub(crate) hw: &'a mut Hw,
     pub(crate) acq: &'static mut AcqState,
@@ -311,7 +315,8 @@ impl State<'_> {
 const USB_VID_PID: UsbVidPid = UsbVidPid(0x5345, 0x1235);
 
 /// Liveness counter for the SWD host scripts: +1 per main-loop pass. The host reads it over the
-/// AP without halting; unchanged over 2 s (or S_LOCKUP) = stalled -> the host halts the core (FWDGT held, PA1 kept).
+/// AP without halting; unchanged over 2 s (or S_LOCKUP) = stalled -> the host halts the core (FWDGT
+/// held, PA1 kept).
 #[unsafe(no_mangle)]
 // static: debugger-read: liveness counter read over SWD
 pub static HEARTBEAT: AtomicU32 = AtomicU32::new(0);
@@ -321,8 +326,8 @@ fn main() -> ! {
     let dp = pac::Peripherals::take().unwrap();
     let mut cp = cortex_m::Peripherals::take().unwrap();
 
-    // Reset cause (recovery): the RCU_RSTSCK flags are read once, before anything else, kept for `UP?` and cleared in
-    // hardware (RSTFC) so that the next reset shows only its own cause.
+    // Reset cause (recovery): the RCU_RSTSCK flags are read once, before anything else, kept for
+    // `UP?` and cleared in hardware (RSTFC) so that the next reset shows only its own cause.
     let reset_flags = dp.RCU.rstsck.read().bits();
     dp.RCU.rstsck.modify(|_, w| w.rstfc().set_bit());
 
@@ -381,19 +386,21 @@ fn main() -> ! {
         gpioe,
         clock,
     };
-    // the owner slots and the static buffers, taken once (the sector block: lent to the file opens, then the drive's)
+    // the owner slots and the static buffers, taken once (the sector block: lent to the file opens,
+    // then the drive's)
     let (slots, bufs) = take_owners();
     usb::pull_up_init_disconnected(&hw.rcu, &hw.gpiob);
     // Real detach: hold D+ released 100 ms so the host sees a disconnect.
     usb::hold_detached(&mut Time::new(hw.clock, &hw.uptime).kick());
     let mut pending = Pending::default();
-    // the saved settings are opened (created when absent) in `boot` while the pull-up is released: the host owns the
-    // drive's metadata once it mounts it.
+    // the saved settings are opened (created when absent) in `boot` while the pull-up is released:
+    // the host owns the drive's metadata once it mounts it.
     let mut s = boot(&mut hw, slots, bufs, &mut pending);
-    // Attach only now: the host's first descriptor read must find the main loop polling; attached before the
-    // boot acquisition start (CAPPHASE scan) the reads went unanswered (-71) and the host gave up (swd_app_1104).
-    // USB events from here on are captured in the USBD interrupt, the poll below reads them.
-    // The guard of SYSTEM/TABLE.BIN against the PC's writes is armed before the host can write (`table_guard_session`).
+    // Attach only now: the host's first descriptor read must find the main loop polling; attached
+    // before the boot acquisition start (CAPPHASE scan) the reads went unanswered (-71) and the
+    // host gave up (swd_app_1104). USB events from here on are captured in the USBD interrupt, the
+    // poll below reads them. The guard of SYSTEM/TABLE.BIN against the PC's writes is armed before
+    // the host can write (`table_guard_session`).
     drive::table_guard_session(
         true,
         s.hw.flash.as_ref().ok(),
@@ -429,10 +436,11 @@ fn without_clock(
     }
 }
 
-/// The owners on the drivers `hw` (after the driver bring-up and the USB detach of `main`): the slots and the static
-/// buffers handed to `boot::init_*`, the saved settings and SYSTEM/NREF.BIN opened on the drive, the FPGA image read
-/// (caps, menus) and the first acquisition started; the main screen requested. FWHOST: the host harness
-/// (console_cmd/host_harness.rs `Harness::boot`) boots through this function on its host doubles.
+/// The owners on the drivers `hw` (after the driver bring-up and the USB detach of `main`): the
+/// slots and the static buffers handed to `boot::init_*`, the saved settings and SYSTEM/NREF.BIN
+/// opened on the drive, the FPGA image read (caps, menus) and the first acquisition started; the
+/// main screen requested. FWHOST: the host harness (console_cmd/host_harness.rs `Harness::boot`)
+/// boots through this function on its host doubles.
 pub(crate) fn boot<'a>(
     hw: &'a mut Hw,
     slots: &'static mut Owners,
@@ -453,12 +461,14 @@ pub(crate) fn boot<'a>(
         acquire::generator::master_settings_crc(),
     );
     kick();
-    // the reference waveform file SYSTEM/NREF.BIN (8.x-REF): same rules, same call site, same lent block
+    // the reference waveform file SYSTEM/NREF.BIN (8.x-REF): same rules, same call site, same lent
+    // block
     files
         .ref_io
         .open(&mut drive::Drive::boot(hw.flash.as_ref().ok(), &hw.port_a, &mut kick), msc_block);
     kick();
-    // the copy of the factory calibration (SYSTEM/CALIB.BIN), written when absent or damaged; the internal flash is only read
+    // the copy of the factory calibration (SYSTEM/CALIB.BIN), written when absent or damaged; the
+    // internal flash is only read
     files.calib.open(
         &mut drive::Drive::boot(hw.flash.as_ref().ok(), &hw.port_a, &mut kick),
         msc_block,
@@ -478,7 +488,8 @@ pub(crate) fn boot<'a>(
         clock,
     );
     let power = init_power(&mut slots.power);
-    // BUNDLE power-on configured the one image at SPI1 offset 0; no switch here (bounded wait for 0x49 = 1 only)
+    // BUNDLE power-on configured the one image at SPI1 offset 0; no switch here (bounded wait for
+    // 0x49 = 1 only)
     boot_ready_wait(&mut hw.fpga, &mut kick);
     load_image(&mut ui.image, &mut ui.redraw, &mut hw.fpga); // image state once per image load
     image_features(acq);
@@ -486,12 +497,13 @@ pub(crate) fn boot<'a>(
     // one attempt per start
     drop(kick);
     let updated = pass::fpga_update::finish(hw, ui, &mut usb.disk);
-    // 8.x-REF no REF shown (an MCU reset keeps a running image's layer); power-up configuration: generator output on
-    // (acquire::start keeps the gen as set) -> off.
-    // first trace at power-up on the interface v3 image (no write on any other image; console ACQ restarts it).
+    // 8.x-REF no REF shown (an MCU reset keeps a running image's layer); power-up configuration:
+    // generator output on (acquire::start keeps the gen as set) -> off. first trace at power-up on
+    // the interface v3 image (no write on any other image; console ACQ restarts it).
     image_loaded_start(hw, acq, ui, &mut files.ref_io, true); // acq_setup was None
-    // Boot: draw the main screen + palette + backlight from the loaded settings once (before: only on the first key/menu
-    // event, so the boot overlay stayed up and the backlight unset until then).
+    // Boot: draw the main screen + palette + backlight from the loaded settings once (before: only
+    // on the first key/menu event, so the boot overlay stayed up and the backlight unset until
+    // then).
     ui.redraw.request();
     hw.uptime.update(clock.now_cycles()); // the note's time counts from here
     pass::selfcal::boot_notes(ui, acq, files, hw.uptime.ms32());
@@ -503,8 +515,8 @@ pub(crate) fn boot<'a>(
 /// One main-loop pass: the schedule below (the order must stay). Each pass takes `Work` or the
 /// owners it
 /// uses (disjoint borrows of `s`'s fields); `pending` carries the cross-pass hand-offs (state.rs
-/// `Pending`). FWHOST: the host harness (console_cmd/host_harness.rs `Harness::pass`) runs this function
-/// with every pass.
+/// `Pending`). FWHOST: the host harness (console_cmd/host_harness.rs `Harness::pass`) runs this
+/// function with every pass.
 pub(crate) fn main_pass(s: &mut State) {
     let (hw, mut work, power, diag, console) = s.split();
     let w = &mut work;

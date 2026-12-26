@@ -83,8 +83,9 @@ pub fn dump_header<'a>(h: &'a DumpHeader<'a>) -> impl ReplyText + 'a {
     })
 }
 
-/// The written part of the held record's take (`RDUMP? <lane> W`): samples [lo, hi) of 0..depth and the part kind
-/// (`whole`: every sample, `cut`: a deep record cut by a stop request, `roll`: a roll record).
+/// The written part of the held record's take (`RDUMP? <lane> W`): samples [lo, hi) of 0..depth and
+/// the part kind (`whole`: every sample, `cut`: a deep record cut by a stop request, `roll`: a roll
+/// record).
 pub struct DumpWritten<'a> {
     pub lane: ChannelId,
     pub lo: u32,

@@ -1,5 +1,6 @@
 //! Host tests of `acquire::Acquire`: the start's image gate and register sequence, RUN/STOP and the
-//! screenshot hold. Reference sequences are the `start::*` / `phase::apply` writes on the same model bus.
+//! screenshot hold. Reference sequences are the `start::*` / `phase::apply` writes on the same
+//! model bus.
 extern crate std;
 use super::*;
 use fpga_model::{Answers, RegFile};
@@ -9,7 +10,8 @@ use std::vec::Vec;
 
 use crate::test_record::TABLE;
 
-/// Register model: the v3 image of this map answers (image::scope_image), STATUS as set (`answer`); every access logged.
+/// Register model: the v3 image of this map answers (image::scope_image), STATUS as set (`answer`);
+/// every access logged.
 type Fpga = RegFile<Answers>;
 
 fn fpga() -> Fpga {
@@ -113,11 +115,13 @@ fn acquire_start_writes_the_start_sequence() {
         (a.run_state(), a.record()),
         (RunState::Running, RecordView { stopped: false, gen: 1, gain: a.ets_gain(), split: 0 })
     );
-    // The record carries the gain rows of the start's front-end write (`Fe::gain` of this setup, the test table's calibration)
+    // The record carries the gain rows of the start's front-end write (`Fe::gain` of this setup,
+    // the test table's calibration)
     assert_eq!(a.record().gain, [974, 954]);
 }
 
-/// start: a foreign image or a calibration that does not parse writes nothing; the generation is bumped anyway.
+/// start: a foreign image or a calibration that does not parse writes nothing; the generation is
+/// bumped anyway.
 #[test]
 fn acquire_start_refuses_a_foreign_image_and_no_cal() {
     let mut p = port();
@@ -128,14 +132,16 @@ fn acquire_start_refuses_a_foreign_image_and_no_cal() {
         Outcome::NotClean { id: 0x1234, map_rev: 0 }
     ));
     bus.answer(regs::addr::IMAGE_ID, regs::IMAGE_ID_V3);
-    // an erased master record (flash 0xFF) is what the fw port gives: None, so no start and no trace, and no panic
+    // an erased master record (flash 0xFF) is what the fw port gives: None, so no start and no
+    // trace, and no panic
     p.cal = scope_core::fe::Cal::parse_master(&[0xFF; scope_core::fe::MASTER_LEN]);
     assert!(p.cal.is_none());
     assert!(matches!(a.start(&mut bus, &p, &Setup::default()), Outcome::NoCal));
     assert_eq!((bus.writes().len(), a.record().gen, a.loaded_key()), (0, 2, None));
 }
 
-/// start with a pending phase choice whose read-out claim is refused: no choice, no phase write, the choice pending.
+/// start with a pending phase choice whose read-out claim is refused: no choice, no phase write,
+/// the choice pending.
 #[test]
 fn acquire_start_without_the_scan_claim_chooses_nothing() {
     let (p, setup) = (port(), Setup::default());
@@ -153,7 +159,8 @@ fn acquire_start_without_the_scan_claim_chooses_nothing() {
     assert_eq!((a.phase().state(), a.loaded_key(), a.take_scan()), (None, None, None));
 }
 
-/// RUN/STOP: running -> start::stop, Stopped; stopped -> start::resume_setup, Running; each press a new generation.
+/// RUN/STOP: running -> start::stop, Stopped; stopped -> start::resume_setup, Running; each press a
+/// new generation.
 #[test]
 fn acquire_run_stop_stops_and_resumes() {
     let p = port();
@@ -185,8 +192,9 @@ fn acquire_run_stop_stops_and_resumes() {
     assert_eq!(a.run_state(), RunState::Running);
 }
 
-/// Screenshot: shot_hold stops a running recorder (ShotHold, the user's RUN/STOP state unchanged), shot_release
-/// resumes it; under STOP nothing is written; a start in between leaves nothing to resume.
+/// Screenshot: shot_hold stops a running recorder (ShotHold, the user's RUN/STOP state unchanged),
+/// shot_release resumes it; under STOP nothing is written; a start in between leaves nothing to
+/// resume.
 #[test]
 fn acquire_shot_hold_and_release() {
     let setup = shot_setup();
@@ -282,10 +290,11 @@ fn shot_hold_and_release_bump_the_record_generation() {
 }
 
 /// Segment playback on the bus model. A start writes SEG_LOG2 (the count) and SEG_SEL = the newest
-/// segment; while filling (not held) nothing is selected; on the finished sequence selecting segment k writes exactly
-/// SEG_SEL = k, CMD_RELEASE, CMD_TAKE (no CMD_ARM, no other write) and bumps the record generation once; an
-/// unfinished k or a setup without segments writes nothing. A STOP mid-sequence holds the newest finished segment
-/// (SEG_SEL = SEG_COUNT - 1 after the abandon form); RUN/STOP on the held sequence re-arms with SEG_SEL = the newest.
+/// segment; while filling (not held) nothing is selected; on the finished sequence selecting
+/// segment k writes exactly SEG_SEL = k, CMD_RELEASE, CMD_TAKE (no CMD_ARM, no other write) and
+/// bumps the record generation once; an unfinished k or a setup without segments writes nothing. A
+/// STOP mid-sequence holds the newest finished segment (SEG_SEL = SEG_COUNT - 1 after the abandon
+/// form); RUN/STOP on the held sequence re-arms with SEG_SEL = the newest.
 #[test]
 fn acquire_select_segment_is_seg_sel_release_take() {
     let p = port();
@@ -395,9 +404,10 @@ fn the_time_of_a_sequence_that_finished_by_itself_is_read() {
     );
 }
 
-/// `segment_view` (the SCPI COUNt / INDex / TIME facts). Not segmented: all 0. Filling: the newest finished
-/// segment, time 0 (SEG_SEL is not the shown one then). Held: the newest, or the picked segment until the record
-/// generation changes (a step, STOP, RUN/STOP, start); the time is SEG_TIME of SEG_SEL.
+/// `segment_view` (the SCPI COUNt / INDex / TIME facts). Not segmented: all 0. Filling: the newest
+/// finished segment, time 0 (SEG_SEL is not the shown one then). Held: the newest, or the picked
+/// segment until the record generation changes (a step, STOP, RUN/STOP, start); the time is
+/// SEG_TIME of SEG_SEL.
 #[test]
 fn segment_view_follows_the_pick_and_the_generation() {
     let p = port();

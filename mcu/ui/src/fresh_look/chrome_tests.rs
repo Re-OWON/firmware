@@ -1,4 +1,5 @@
-//! Tests pinning the fresh look's geometry and colours (test rule: file-gated to the default build, lib.rs).
+//! Tests pinning the fresh look's geometry and colours (test rule: file-gated to the default build,
+//! lib.rs).
 
 extern crate std;
 use crate::face::{FACE_M, FACE_S};
@@ -10,7 +11,8 @@ use std::collections::BTreeMap;
 use std::string::String;
 use std::vec::Vec;
 
-/// Roll review no trigger position markers in roll (look geometry: probe time triangle tip (col, 24), memory-bar tick tip row 6).
+/// Roll review no trigger position markers in roll (look geometry: probe time triangle tip (col,
+/// 24), memory-bar tick tip row 6).
 #[test]
 fn roll_hides_the_trigger_markers() {
     use crate::main_screen::{MainView, REFERENCE_VIEW, draw};
@@ -22,7 +24,8 @@ fn roll_hides_the_trigger_markers() {
     assert_ne!(off.get(t, 24), carbon::ORANGE);
     assert_ne!(off.get(k, 6), carbon::ORANGE);
     // The edge icon's arrowhead sits on the vertical (TRIG cell: icon at (244, 226); rising rows
-    // y+3 / y+4 / y+5 of widths 1 / 3 / 5, falling mirrored): col 245 = x+1 is inked on row y+5 rising, row y+4 falling
+    // y+3 / y+4 / y+5 of widths 1 / 3 / 5, falling mirrored): col 245 = x+1 is inked on row y+5
+    // rising, row y+4 falling
     let falling = image(|b| draw(b, &MainView { rising: false, ..REFERENCE_VIEW }));
     // The edge icon is in the trigger source colour (REFERENCE_VIEW: CH1), not ORANGE
     assert_eq!(
@@ -68,14 +71,15 @@ fn focus_fills_exactly_its_cell() {
     assert_eq!(probe(Focus::Horizontal), ([g, g, carbon::GREY2, g], carbon::GREY2));
     assert_eq!(probe(Focus::Trigger), ([g, g, g, carbon::ORANGE], carbon::ORANGE));
     assert_eq!(probe(Focus::Cursor), ([g, g, g, g], g));
-    // One focus colour per cell role, the focused cell body (cell 2 HOR, cell 3 TRIG) == its delay chip
+    // One focus colour per cell role, the focused cell body (cell 2 HOR, cell 3 TRIG) == its delay
+    // chip
     for (f, cell) in [(Focus::Horizontal, 2), (Focus::Trigger, 3)] {
         let (bodies, chip) = probe(f);
         assert_eq!(bodies[cell], chip, "{f:?}: focused cell body == delay chip");
     }
     // The focused CH cell keeps its tag in the identity colour on a GROUND box (cols x0+2..=x0+10,
-    // rows y0+4..=y0+16, x0 = 1, y0 = 221), the value stays black; the tag ink of "1" / "2" / "M" is centred inside the
-    // box with one blank box column each side (cols x0+3..=x0+9)
+    // rows y0+4..=y0+16, x0 = 1, y0 = 221), the value stays black; the tag ink of "1" / "2" / "M"
+    // is centred inside the box with one blank box column each side (cols x0+3..=x0+9)
     let img = image(|b| focus_demo(b, Focus::Channel(scope_core::channel::ChannelId::Ch1)));
     assert_eq!(img.get(1 + 2, 221 + 4), g, "tag box corner");
     let tag_ink = (1 + 2..=1 + 10)
@@ -83,7 +87,8 @@ fn focus_fills_exactly_its_cell() {
         .filter(|&(x, y)| img.get(x, y) == carbon::CH1)
         .count();
     assert!(tag_ink >= 1, "CH1 tag ink inside the box");
-    // The focused TRIG cell (x0 = 241) keeps its edge icon in the source colour on the same GROUND box
+    // The focused TRIG cell (x0 = 241) keeps its edge icon in the source colour on the same GROUND
+    // box
     let img = image(|b| focus_demo(b, Focus::Trigger));
     assert_eq!(img.get(241 + 2, 221 + 4), g, "TRIG edge icon box corner");
     let icon_ink = (241 + 2..=241 + 10)
@@ -201,8 +206,8 @@ fn fill_scale_and_level(slots: &mut [Slot; 5]) {
             slots[0].put(&number, &unit);
         }
     }
-    // trigger level: -250..=250 px (10 divisions each way: any on-screen level from any on-screen position) of 25 per
-    // division x V/div x probe, negative with its minus sign
+    // trigger level: -250..=250 px (10 divisions each way: any on-screen level from any on-screen
+    // position) of 25 per division x V/div x probe, negative with its minus sign
     for &v in &vdivs {
         for p in [1i64, 10] {
             for px in -250i64..=250 {
@@ -258,8 +263,8 @@ fn fill_timebase(slots: &mut [Slot; 5]) {
         let crate::main_screen::Quantity { number, unit } = q.view();
         let l = std::format!("{number}{unit}");
         slots[4].put(number, unit);
-        // The label starts at x0+14 and ends at x0+60 at the latest (the "Sa" tag sits at x0+62); measured
-        // as drawn (M number + S unit)
+        // The label starts at x0+14 and ends at x0+60 at the latest (the "Sa" tag sits at x0+62);
+        // measured as drawn (M number + S unit)
         let end = crate::main_chrome::HOR_VALUE_X + FACE_M.width(number) + FACE_S.width(unit);
         assert!(end <= 60 + 1, "timebase label {l:?} ends at x0+{} > x0+60", end - 1);
     }
@@ -315,7 +320,8 @@ fn slot_fit_records_overflows() {
     assert_eq!(n, 0, "SLOT-FIT overflows (see the SLOT-FIT overflow lines with --nocapture)");
 }
 
-/// The live input of the marker tests: CH1 and CH2 on at `pos`, trigger on `src` at `level` px, 10 V/div.
+/// The live input of the marker tests: CH1 and CH2 on at `pos`, trigger on `src` at `level` px, 10
+/// V/div.
 fn marker_input(pos: [i32; 2], src: usize, level: i32) -> crate::main_screen::LiveInput {
     use crate::main_screen::{Coupling, LiveChannel, LiveInput, PowerInput};
     let ch = |pos_px| LiveChannel {
@@ -348,10 +354,11 @@ fn marker_input(pos: [i32; 2], src: usize, level: i32) -> crate::main_screen::Li
     }
 }
 
-/// Marker clamp: through `main_screen::live` + `draw`, every channel position and the trigger level at
-/// both clamp ends (top and bottom, either trigger source): no zero or level marker pixel in the marker columns (0..=9,
-/// 311..=319) outside the plot rows 19..=220, and the marker reaches the clamp end (its tab on the first / last trace
-/// row). Marker pixels = the pixels that differ from the same view with every marker at the screen centre.
+/// Marker clamp: through `main_screen::live` + `draw`, every channel position and the trigger level
+/// at both clamp ends (top and bottom, either trigger source): no zero or level marker pixel in the
+/// marker columns (0..=9, 311..=319) outside the plot rows 19..=220, and the marker reaches the
+/// clamp end (its tab on the first / last trace row). Marker pixels = the pixels that differ from
+/// the same view with every marker at the screen centre.
 #[test]
 fn markers_stay_in_the_plot_at_both_clamp_ends() {
     use crate::cursor::{ROW_MAX, ROW_MIN};
@@ -381,8 +388,8 @@ fn markers_stay_in_the_plot_at_both_clamp_ends() {
                     }
                     // each marker's tab reaches its clamp end: CH zero tab col 0, level tab col 319
                     let end = |p: i32| if p > 0 { ROW_MIN } else { ROW_MAX };
-                    // (both at the same end: the tabs stack, CH1 above CH2, so the outer tab reaches
-                    // the end and the other sits one tab pitch inside it)
+                    // (both at the same end: the tabs stack, CH1 above CH2, so the outer tab
+                    // reaches the end and the other sits one tab pitch inside it)
                     let pitch = 2 * crate::main_chrome::ZERO_MARKER_HALF + 1;
                     let (row0, row1) = match (pos0 == pos1, pos0 > 0) {
                         (false, _) => (end(pos0), end(pos1)),
@@ -411,7 +418,8 @@ fn zero_marker_tag_ink_inside_the_tab() {
     use crate::main_screen::{LiveText, TextBlocks, draw, live};
     let mut t = LiveText::new();
     let v = live(&marker_input([0, 0], 0, 25), &mut t, TextBlocks::ALL);
-    // both zero rows are equal, so the tabs are stacked: CH2's tab centre is the zero row + 6 (ZERO_TAB_PITCH 11, gap 0)
+    // both zero rows are equal, so the tabs are stacked: CH2's tab centre is the zero row + 6
+    // (ZERO_TAB_PITCH 11, gap 0)
     let tab_row = v.ch[1].zero_row + 6;
     for tag in ["1", "2"] {
         let mut tagged = v;
@@ -434,8 +442,9 @@ fn zero_marker_tag_ink_inside_the_tab() {
         assert!(ink > 0, "tag {tag:?} draws ink");
     }
     // The level marker's "T" (7 columns, H1 S) inks cols 312..=318 of the tab 312..=319,
-    // so col 319 is blank-of-T inside the tab and col 311 is the pointer (ORANGE rows level-4..=level+4, the cut corners
-    // rows level-5 and level+5 only: the frame line pixel is not orange); both sides of the T are ORANGE on the T's top-bar row.
+    // so col 319 is blank-of-T inside the tab and col 311 is the pointer (ORANGE rows
+    // level-4..=level+4, the cut corners rows level-5 and level+5 only: the frame line pixel is not
+    // orange); both sides of the T are ORANGE on the T's top-bar row.
     let img = image(|b| draw(b, &v));
     let level = v.trig_level_row;
     let orange = |x: i32, y: i32| img.get(x as usize, y as usize) == carbon::ORANGE;
@@ -469,7 +478,8 @@ fn zero_marker_tag_ink_inside_the_tab() {
         (level - 4..=level + 4).contains(&top) && (level - 4..=level + 4).contains(&bottom),
         "T rows {top}..={bottom} inside the pointer rows"
     );
-    // The host AC-coupling mask uses LEVEL_MARKER_COLS; every marker column lies inside it, and its ends are drawn.
+    // The host AC-coupling mask uses LEVEL_MARKER_COLS; every marker column lies inside it, and its
+    // ends are drawn.
     let (c0, c1) = crate::rects::LEVEL_MARKER_COLS;
     let cols: std::vec::Vec<i32> =
         (300..=319).filter(|&x| (level - 5..=level + 5).any(|y| orange(x, y))).collect();
@@ -533,8 +543,8 @@ fn fresh_chrome_texts_follow_the_unit_rule() {
     }
 }
 
-/// The Math scale (lower-case kilo): Mul of two 100 V/div lanes (10X probes) is 1e16 uV^2 = 10 kV^2;
-/// two current probes read A^2.
+/// The Math scale (lower-case kilo): Mul of two 100 V/div lanes (10X probes) is 1e16 uV^2 = 10
+/// kV^2; two current probes read A^2.
 #[test]
 fn math_scale_text_reads_square_units() {
     use scope_core::{chan_math::Unit, measure::LevelUnit};
@@ -556,7 +566,8 @@ fn bottom_cell_units_are_drawn_in_the_s_face() {
     use scope_core::focus::Focus;
     let mut inp = marker_input([0, 0], 0, 25);
     let mut t = LiveText::new();
-    // Split of the three bottom-cell texts, and the unit columns drawn in the r1_1-like view are the S face
+    // Split of the three bottom-cell texts, and the unit columns drawn in the r1_1-like view are
+    // the S face
     use crate::face::{self, FACE_M, FACE_S};
     use crate::main_chrome::{HOR_VALUE_ROOM, HOR_VALUE_X, LEVEL_SLOT, SCALE_ROOM, SCALE_X};
     use crate::main_screen::Quantity;
@@ -655,8 +666,9 @@ fn state_pill_rect_covers_every_pill_state() {
     assert_eq!((lo_x, hi_x, lo_y, hi_y), (x0, x1, y0, y1), "pill state pixels span vs STATE_PILL");
 }
 
-/// (a unit run found the USB plug on external power outside the mask: 107 px host mismatch): the host GEN mask uses
-/// POWER_ICONS; every pixel that differs between power states (USB, battery bars, charging, low-battery warn) lies inside it.
+/// (a unit run found the USB plug on external power outside the mask: 107 px host mismatch): the
+/// host GEN mask uses POWER_ICONS; every pixel that differs between power states (USB, battery
+/// bars, charging, low-battery warn) lies inside it.
 #[test]
 fn power_icons_rect_covers_every_power_state() {
     use crate::main_screen::{MainView, PowerShown, draw};
@@ -717,9 +729,9 @@ fn power_icons_rect_covers_every_power_state() {
 
 /// (shot-issues): every level text shape of the format range (as `slot_fit_records_overflows`
 /// enumerates them) is drawn by `value_text` in the M number + S unit split (never the whole-S
-/// fallback, so the face does not flip as the level knob turns) with at least 3 blank columns between the text's pen
-/// end and the coupling icon; the widest split text fills the slot exactly (49 columns) and the icon keeps the 7 px
-/// right cell margin of the channel cells.
+/// fallback, so the face does not flip as the level knob turns) with at least 3 blank columns
+/// between the text's pen end and the coupling icon; the widest split text fills the slot exactly
+/// (49 columns) and the icon keeps the 7 px right cell margin of the channel cells.
 #[test]
 fn trig_level_text_keeps_gap_to_coupling_icon() {
     use crate::main_chrome::{LEVEL_SLOT, TRIG_ICON_X};
@@ -747,7 +759,8 @@ fn trig_level_text_keeps_gap_to_coupling_icon() {
                 let width = FACE_M.width(number) + FACE_S.width(unit);
                 let gap = TRIG_ICON_X - (lo + width);
                 assert!(text.ends_with('V'), "level {text:?}: every level text ends in the unit V");
-                // the pen gap counts from the end of V's blank right bearing: pen gap 2 = 3 blank ink columns
+                // the pen gap counts from the end of V's blank right bearing: pen gap 2 = 3 blank
+                // ink columns
                 assert!(
                     gap >= 2,
                     "level {text:?}: pen gap {gap} px (< 3 blank ink columns) to the coupling icon (M {number:?} + S {unit:?}, width {width})"
@@ -794,8 +807,8 @@ fn zero_pair_view(
     v
 }
 
-/// Pixels of the left marker strip (cols 0..=9, trace-area rows) where `v` drawn with channel k's tag differs from the
-/// same view with that tag blank: the tag's ink.
+/// Pixels of the left marker strip (cols 0..=9, trace-area rows) where `v` drawn with channel k's
+/// tag differs from the same view with that tag blank: the tag's ink.
 fn zero_tag_ink(v: crate::main_screen::MainView<'static>, k: usize) -> usize {
     use crate::cursor::{ROW_MAX, ROW_MIN};
     let mut blank = v;
@@ -814,9 +827,10 @@ fn zero_tag_ink(v: crate::main_screen::MainView<'static>, k: usize) -> usize {
 }
 
 /// Two zero rows 0, 5 and 10 apart (the tabs would overlap), with the "2" and the Math "M" tag, and
-/// both clamped to the top or bottom of the trace area: both tabs show in full (11 rows of their colour in cols 0..=7),
-/// both tags ink exactly as when drawn alone, each pointer (col 9) sits on its own zero row (equal rows: CH1's tip,
-/// CH2's pointer just below it), the bevel col 8 holds the channel colour on rows tab-4..=tab+4, and every marker pixel stays in cols 0..=9.
+/// both clamped to the top or bottom of the trace area: both tabs show in full (11 rows of their
+/// colour in cols 0..=7), both tags ink exactly as when drawn alone, each pointer (col 9) sits on
+/// its own zero row (equal rows: CH1's tip, CH2's pointer just below it), the bevel col 8 holds the
+/// channel colour on rows tab-4..=tab+4, and every marker pixel stays in cols 0..=9.
 #[test]
 fn near_zero_markers_stack_both_tabs() {
     use crate::cursor::{ROW_MAX, ROW_MIN};
@@ -853,7 +867,8 @@ fn near_zero_markers_stack_both_tabs() {
                     .filter(|&y| (0..=7usize).any(|x| img.get(x, y as usize) == ident[k]));
                 let first = tab_rows.clone().next().expect("tab rows");
                 assert_eq!(tab_rows.count(), 11, "rows {a},{b} tag {tag2:?}: ch{k} tab rows shown");
-                // The bevel col 8 holds the own colour on rows tab-4..=tab+4 and not on tab-5 and tab+5
+                // The bevel col 8 holds the own colour on rows tab-4..=tab+4 and not on tab-5 and
+                // tab+5
                 for y in first..first + 11 {
                     let bevel = (first + 1..=first + 9).contains(&y);
                     assert_eq!(
@@ -905,9 +920,10 @@ fn distant_zero_markers_unchanged() {
     }
 }
 
-/// The HOR cell shows the Acquisition mode in effect ("Sa" / "Pk" / "HR", `acq_tag`): per mode a label is
-/// drawn, inside the slot x0+62..=x0+75 of the HOR cell (x0 = 161, y0 = 221), ink rows y0+6..=y0+13 and clear of the
-/// timebase value; the three differ; in the focused cell the ink is black.
+/// The HOR cell shows the Acquisition mode in effect ("Sa" / "Pk" / "HR", `acq_tag`): per mode a
+/// label is drawn, inside the slot x0+62..=x0+75 of the HOR cell (x0 = 161, y0 = 221), ink rows
+/// y0+6..=y0+13 and clear of the timebase value; the three differ; in the focused cell the ink is
+/// black.
 #[test]
 fn hor_cell_shows_the_acquisition_mode() {
     use crate::main_screen::{MainView, REFERENCE_VIEW, acq_tag, draw};
@@ -956,9 +972,10 @@ fn hor_cell_shows_the_acquisition_mode() {
 }
 
 /// With the acquisition low-pass on (`MainView::acq_lp`) the HOR
-/// tag draws the mode text raised (ink rows y0+4..=y0+11, row y0+12 blank in the slot x0+62..=x0+75, y0 = 221) and
-/// the low-pass icon under it, exactly: hline x0+62..=x0+68 at y0+13, px (x0+69, y0+14), px (x0+70, y0+15), hline
-/// x0+71..=x0+75 at y0+16; black in the focused cell; no ink elsewhere in the slot columns; the plain tag is unchanged.
+/// tag draws the mode text raised (ink rows y0+4..=y0+11, row y0+12 blank in the slot
+/// x0+62..=x0+75, y0 = 221) and the low-pass icon under it, exactly: hline x0+62..=x0+68 at y0+13,
+/// px (x0+69, y0+14), px (x0+70, y0+15), hline x0+71..=x0+75 at y0+16; black in the focused cell;
+/// no ink elsewhere in the slot columns; the plain tag is unchanged.
 #[test]
 fn hor_cell_shows_the_low_pass() {
     use crate::main_screen::{MainView, REFERENCE_VIEW, acq_tag, draw};
@@ -1042,10 +1059,11 @@ fn live_view_takes_mode_and_low_pass() {
     }
 }
 
-/// With Acquisition ETS the HOR cell shows "ETS" in place of the mode tag (also with the low-pass on: no LP
-/// icon), right-aligned in the cell (ink x0+50..=x0+76, rows y0+6..=y0+13), dim GREY2 (the mode tag's grey) while the
-/// bins fill, WHITE when locked (same pixels), "ETS?" in ORANGE after a timeout (more pixels); the timebase of an ETS
-/// setting ("5ns" .. "50ns") is drawn as without ETS; Off = the mode tag as before.
+/// With Acquisition ETS the HOR cell shows "ETS" in place of the mode tag (also with the low-pass
+/// on: no LP icon), right-aligned in the cell (ink x0+50..=x0+76, rows y0+6..=y0+13), dim GREY2
+/// (the mode tag's grey) while the bins fill, WHITE when locked (same pixels), "ETS?" in ORANGE
+/// after a timeout (more pixels); the timebase of an ETS setting ("5ns" .. "50ns") is drawn as
+/// without ETS; Off = the mode tag as before.
 #[test]
 fn hor_cell_shows_the_ets_state() {
     use super::main_chrome::ets_tag;
@@ -1129,7 +1147,8 @@ fn focused_hor_cell_tells_the_ets_states_apart() {
     assert!(differs(&states[1], &states[2]), "locked and timed out look alike");
 }
 
-/// `live()` prints the sample rate and the Math scale with the look's kilo glyph ("k"); the no-prefix group has no space.
+/// `live()` prints the sample rate and the Math scale with the look's kilo glyph ("k"); the
+/// no-prefix group has no space.
 #[test]
 fn live_chrome_uses_the_looks_kilo_glyph() {
     use crate::main_screen::{LiveText, TextBlocks, live};
@@ -1142,7 +1161,8 @@ fn live_chrome_uses_the_looks_kilo_glyph() {
     assert_eq!(live(&inp, &mut t, TextBlocks::ALL).sample_rate, "1.25MSa/s");
     inp.rate_milli_sps = 250_000;
     assert_eq!(live(&inp, &mut t, TextBlocks::ALL).sample_rate, "250Sa/s");
-    // Math Mul of two 100 V/div lanes (10X probes): 1e16 uV^2 = 10 kV^2; two current probes read A^2.
+    // Math Mul of two 100 V/div lanes (10X probes): 1e16 uV^2 = 10 kV^2; two current probes read
+    // A^2.
     const SCALE: Unit = Unit::Product(10_000_000_000_000);
     let mut m = crate::text::Text24::new();
     crate::main_screen::math_scale_text(&mut m, SCALE, LevelUnit::SquareVolt).unwrap();

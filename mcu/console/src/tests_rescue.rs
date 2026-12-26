@@ -1,5 +1,6 @@
-//! Host tests of the build without debug-cmds (console/Cargo.toml): the rescue set parses as in the full grammar,
-//! every debug command is an unknown command. cargo test -p console --no-default-features --target x86_64-unknown-linux-gnu
+//! Host tests of the build without debug-cmds (console/Cargo.toml): the rescue set parses as in the
+//! full grammar, every debug command is an unknown command. cargo test -p console
+//! --no-default-features --target x86_64-unknown-linux-gnu
 extern crate std;
 use super::*;
 

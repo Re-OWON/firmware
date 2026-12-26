@@ -1,4 +1,5 @@
-//! The bus sequences of `scope_core::setup` (the model and the pure parts are there; re-exported here).
+//! The bus sequences of `scope_core::setup` (the model and the pure parts are there; re-exported
+//! here).
 use scope_core::setup::*;
 
 use crate::WriteRegs;
@@ -26,9 +27,9 @@ pub fn held(rec: &RecordView, setup: &Setup, status: u16) -> bool {
     (rec.stopped || stops_by_itself(setup)) && status & regs::status::STOPPED != 0
 }
 
-/// Take the shown record for a read-out (SCPI CHn?, CSV save; the caller wrote the window): the roll flag comes from
-/// `setup` as `start` writes it. A held roll record is taken; a triggered hold with no finished record answers false at
-/// once.
+/// Take the shown record for a read-out (SCPI CHn?, CSV save; the caller wrote the window): the
+/// roll flag comes from `setup` as `start` writes it. A held roll record is taken; a triggered hold
+/// with no finished record answers false at once.
 pub fn take_record<B: Bus>(
     bus: &mut B,
     setup: &Setup,
@@ -37,9 +38,10 @@ pub fn take_record<B: Bus>(
     crate::window::take_record(bus, setup.roll(), claim)
 }
 
-/// Screen read-out take (SCPI `:DATa:WAVe:SCReen:CHn?`, fw instrument.rs) of the shown record of `setup` (`stopped` =
-/// RUN/STOP held): the take window of its display window (`display_window`: h-pos and roll included; INTERP = the
-/// PASS source), placed at `Setup::place`, then `take_record`. False = no take.
+/// Screen read-out take (SCPI `:DATa:WAVe:SCReen:CHn?`, fw instrument.rs) of the shown record of
+/// `setup` (`stopped` = RUN/STOP held): the take window of its display window (`display_window`:
+/// h-pos and roll included; INTERP = the PASS source), placed at `Setup::place`, then
+/// `take_record`. False = no take.
 pub fn screen_take<B: Bus>(
     bus: &mut B,
     setup: &Setup,
@@ -57,8 +59,8 @@ pub fn screen_take<B: Bus>(
 
 /// The written part of the READY screen take (a roll, running or held: TAKE_LEN). None = the record
 /// has
-/// no trigger and its window was placed again (`take::placed_part`): wait for READY once more. `at` = `Setup::place`
-/// at the take.
+/// no trigger and its window was placed again (`take::placed_part`): wait for READY once more. `at`
+/// = `Setup::place` at the take.
 pub fn screen_part<B: Bus>(
     bus: &mut B,
     setup: &Setup,
@@ -76,10 +78,10 @@ pub fn screen_part<B: Bus>(
     )
 }
 
-/// Screen read-out of the taken, READY record of lane `ch` (`screen_take`, `part` = `screen_part`): the written screen
-/// points only. `begin` gets their count (`SCREEN_POINTS` - the `screen_cut` points) once before the first code, so the
-/// SCPI length header is known before the data; `emit` gets the codes (`window::screen_points_cut`). The
-/// caller then releases the record.
+/// Screen read-out of the taken, READY record of lane `ch` (`screen_take`, `part` = `screen_part`):
+/// the written screen points only. `begin` gets their count (`SCREEN_POINTS` - the `screen_cut`
+/// points) once before the first code, so the SCPI length header is known before the data; `emit`
+/// gets the codes (`window::screen_points_cut`). The caller then releases the record.
 pub fn screen_readout<B: Bus>(
     bus: &mut B,
     setup: &Setup,
@@ -108,8 +110,8 @@ pub fn start<B: Bus>(bus: &mut B, cal: &Cal, setup: &Setup) -> scope_core::fe::F
     start_at_mean(bus, cal, setup, [0; 2])
 }
 
-/// Trigger Force (HDS300 manual Trigger 'Force: forcibly generates a trigger signal, mainly used in Normal and Single'):
-/// the cmd_force strobe (register 0x30, data ignored).
+/// Trigger Force (HDS300 manual Trigger 'Force: forcibly generates a trigger signal, mainly used in
+/// Normal and Single'): the cmd_force strobe (register 0x30, data ignored).
 pub fn force<B: Bus>(bus: &mut B) {
     bus.strobe(regs::CMD_FORCE);
 }
@@ -162,7 +164,8 @@ pub fn resume<B: Bus>(bus: &mut B) {
 /// `split` (`RecordView::split`) is not that of h_pos (panned past its range) re-arms with the
 /// split of h_pos:
 /// the record shape (PRE, POST) of `shown`, then `resume` (CMD_ARM applies them). `split` follows.
-/// Segmented: SEG_SEL back to the newest segment of the new sequence (a step or a STOP moved it), as `start`.
+/// Segmented: SEG_SEL back to the newest segment of the new sequence (a step or a STOP moved it),
+/// as `start`.
 pub fn resume_setup<B: Bus>(bus: &mut B, shown: &Setup, split: &mut i16) {
     resume_prepare(bus, shown, split);
     resume_segments(bus, shown.acq().derive().segments());
@@ -179,7 +182,8 @@ pub fn resume_prepare<B: Bus>(bus: &mut B, shown: &Setup, split: &mut i16) {
     }
 }
 
-/// `resume` of a sequence of `segments` segments: SEG_SEL to the newest one first (1 = no segments: untouched).
+/// `resume` of a sequence of `segments` segments: SEG_SEL to the newest one first (1 = no segments:
+/// untouched).
 pub fn resume_segments<B: Bus>(bus: &mut B, segments: u32) {
     if segments > 1 {
         bus.set(regs::SEG_SEL, newest_segment(segments));
@@ -226,15 +230,12 @@ pub fn select_segment<B: Bus>(
     true
 }
 
-/// Horizontal-position-only change from the shown setup `shown` to `user` (fw restart_with; `held` = `held`, `stopped`
-/// = the RUN/STOP state): the h_pos_ps both have from now on. A running roll ignores h_pos: that of
-/// `user`. A running
-/// record: None (the caller restarts it). A held record keeps the split it was recorded with: user
-/// h_pos clamps to
-/// that record's own range (`Window::pan_range_ps`; a held roll pans its end view,
-/// `display_window`). Nothing is
-/// written: the record shape stays until `resume_setup`, and the next take writes the window of the
-/// result.
+/// Horizontal-position-only change from the shown setup `shown` to `user` (fw restart_with; `held`
+/// = `held`, `stopped` = the RUN/STOP state): the h_pos_ps both have from now on. A running roll
+/// ignores h_pos: that of `user`. A running record: None (the caller restarts it). A held record
+/// keeps the split it was recorded with: user h_pos clamps to that record's own range
+/// (`Window::pan_range_ps`; a held roll pans its end view, `display_window`). Nothing is written:
+/// the record shape stays until `resume_setup`, and the next take writes the window of the result.
 pub fn pan(shown: &Setup, user: &Setup, held: bool, rec: &RecordView) -> Option<i64> {
     let acq = shown.record_acq(rec.split);
     // the SHOWN timebase with the USER's sweep / XY (not `Setup::roll`)
@@ -318,7 +319,8 @@ mod tests {
         }
     }
 
-    /// d2 re-review a held roll record (STOPPED, no DONE_ANY) is taken; a triggered hold with no record is not.
+    /// d2 re-review a held roll record (STOPPED, no DONE_ANY) is taken; a triggered hold with no
+    /// record is not.
     #[test]
     fn take_record_follows_the_roll_of_the_setup() {
         let roll =
@@ -339,8 +341,9 @@ mod tests {
     }
 
     /// A triggered, still filling Normal record. Slot mode (abandon form) reads
-    /// STOPPED on the first status read and is held; deep mode (one store, STOP_REQ first) too: the recorder cuts the
-    /// record at the stop request, DONE as far as written (done_any 1 on that read); roll holds at once.
+    /// STOPPED on the first status read and is held; deep mode (one store, STOP_REQ first) too: the
+    /// recorder cuts the record at the stop request, DONE as far as written (done_any 1 on that
+    /// read); roll holds at once.
     #[test]
     fn stop_holds_on_the_first_status_read_except_in_deep_mode() {
         let cal = Cal::parse(TABLE).unwrap();
@@ -420,7 +423,8 @@ mod tests {
         let mut bus = RegFile::default();
         start(&mut bus, &cal, &Setup { xy: true, ..Setup::default() });
         assert_eq!(last(&bus, regs::addr::XY_ON), Some(1));
-        // identity mapping: codes are screen pixels (V/div in the front-end gain, position in the offset DAC)
+        // identity mapping: codes are screen pixels (V/div in the front-end gain, position in the
+        // offset DAC)
         for (off, scale, pos) in [
             (regs::addr::XY_OFF_CH1, regs::addr::XY_SCALE_CH1, regs::addr::XY_POS_CH1),
             (regs::addr::XY_OFF_CH2, regs::addr::XY_SCALE_CH2, regs::addr::XY_POS_CH2),
@@ -473,7 +477,8 @@ mod tests {
                 "start wrote gen reg {r:#04x}"
             );
         }
-        // No window: every take writes its own (window::write); a start writes no window row and takes nothing.
+        // No window: every take writes its own (window::write); a start writes no window row and
+        // takes nothing.
         for r in [
             regs::addr::ZIP_M1,
             regs::addr::WIN_OFFSET,
@@ -519,13 +524,15 @@ mod tests {
         Setup { tb: scope_core::acq::ROLL_FROM_TB, ..Setup::default() }
     }
 
-    /// Roll case: AUTO at 50 ms/div writes ROLL 1; Normal there and the phase scan setup stay ROLL 0; a roll ignores h_pos.
+    /// Roll case: AUTO at 50 ms/div writes ROLL 1; Normal there and the phase scan setup stay ROLL
+    /// 0; a roll ignores h_pos.
     #[test]
     fn start_writes_roll_1_in_auto_at_the_roll_timebase_only() {
         let cal = Cal::parse(TABLE).unwrap();
         let roll = roll_setup();
         assert_eq!(roll_rows(&roll), [1]);
-        // a roll ignores h_pos: the same rows (the record has no split, the window is written by the take)
+        // a roll ignores h_pos: the same rows (the record has no split, the window is written by
+        // the take)
         let (mut moved, mut still) = (RegFile::default(), RegFile::default());
         start(&mut moved, &cal, &Setup { h_pos_ps: 3_000_000_000, ..roll });
         start(&mut still, &cal, &roll);
@@ -540,7 +547,8 @@ mod tests {
     #[test]
     fn display_window_of_a_stopped_roll_pans_to_older_samples_and_a_triggered_one_is_unchanged() {
         let (setup, roll) = (Setup::default(), roll_setup());
-        // display_window: stopped roll at h_pos 0 = the running picture (no jump at STOP); h_pos pans to older samples.
+        // display_window: stopped roll at h_pos 0 = the running picture (no jump at STOP); h_pos
+        // pans to older samples.
         let acq = roll.acq();
         assert_eq!(display_window(&roll, &RecordView::STOPPED), Window::roll(&acq));
         let older =
@@ -561,7 +569,8 @@ mod tests {
     #[test]
     fn image_save_in_roll_writes_no_stop_request_and_a_triggered_one_stops() {
         let (setup, roll) = (Setup::default(), roll_setup());
-        // Image save in roll writes no STOP_REQ (the fw stops only when shot_stops); triggered still stops.
+        // Image save in roll writes no STOP_REQ (the fw stops only when shot_stops); triggered
+        // still stops.
         for (s, stops) in [(roll, false), (setup, true)] {
             let mut bus = RegFile::default();
             if shot_stops(&s) {
@@ -571,8 +580,9 @@ mod tests {
         }
     }
 
-    /// A screenshot stops the recorder only where a stop cuts nothing: never for a deep record (one store,
-    /// a stop request cuts the record in flight) nor in roll; every other (slot, triggered) setup stops. Over Depth::ALL.
+    /// A screenshot stops the recorder only where a stop cuts nothing: never for a deep record (one
+    /// store, a stop request cuts the record in flight) nor in roll; every other (slot, triggered)
+    /// setup stops. Over Depth::ALL.
     #[test]
     fn shot_never_stops_a_deep_record() {
         let mut deep_seen = 0;
@@ -613,7 +623,8 @@ mod tests {
             [(regs::addr::RUN, 0), (regs::addr::CMD_RUN_HOLD, 0), (regs::addr::STOP_REQ, 1)],
             "hold first, then the stop request"
         );
-        // deep mode and roll: the stop request first (the deep record is cut as far as written / the scan record freezes)
+        // deep mode and roll: the stop request first (the deep record is cut as far as written /
+        // the scan record freezes)
         for setup in [
             Setup { depth: Depth::K32, ..Setup::default() },
             Setup { tb: scope_core::acq::ROLL_FROM_TB, ..Setup::default() },
@@ -640,14 +651,16 @@ mod tests {
         );
     }
 
-    /// K4 (200 us/div, both channels, 250 samples/div, 12 divisions = 3000 samples = ZIP 10 over 300 columns; pan range +-2 div). STOP with the trigger at
-    /// +5 div (split 750 = 1250 samples - the pan range of 500: trigger sample 4000 / 2 + 750 = 2750, pre 2750, post
-    /// 4000 - 2750 - 1 = 1249), then h_pos 0 =
-    /// across the pan limit: the shown setup keeps the record's split, h_pos clamps to the held record's own range (+1
-    /// div), the display window stays inside the held record with its trigger h_pos right of the centre, and nothing
-    /// is written (no record shape row, no run / arm write, no window: the next take writes its own). RUN then writes
-    /// the new shape (h_pos +1 div = inside the pan range: split 0, pre 2000, post 1999) before CMD_ARM, and the shown
-    /// setup becomes the user's. A running record restarts (pan None); a running roll ignores h_pos.
+    /// K4 (200 us/div, both channels, 250 samples/div, 12 divisions = 3000 samples = ZIP 10 over
+    /// 300 columns; pan range +-2 div). STOP with the trigger at +5 div (split 750 = 1250 samples -
+    /// the pan range of 500: trigger sample 4000 / 2 + 750 = 2750, pre 2750, post 4000 - 2750 - 1 =
+    /// 1249), then h_pos 0 = across the pan limit: the shown setup keeps the record's split, h_pos
+    /// clamps to the held record's own range (+1 div), the display window stays inside the held
+    /// record with its trigger h_pos right of the centre, and nothing is written (no record shape
+    /// row, no run / arm write, no window: the next take writes its own). RUN then writes the new
+    /// shape (h_pos +1 div = inside the pan range: split 0, pre 2000, post 1999) before CMD_ARM,
+    /// and the shown setup becomes the user's. A running record restarts (pan None); a running roll
+    /// ignores h_pos.
     #[test]
     fn held_record_keeps_its_split_until_run() {
         let cal = Cal::parse(TABLE).unwrap();
@@ -854,9 +867,9 @@ mod tests {
         (announced.get().expect("count announced"), codes)
     }
 
-    /// A running roll read-out gives the written screen points only (the right part of the full read-out,
-    /// no stale code, count known before the first code); take_len 0 = none, a full record = 600;
-    /// non-roll = 600.
+    /// A running roll read-out gives the written screen points only (the right part of the full
+    /// read-out, no stale code, count known before the first code); take_len 0 = none, a full
+    /// record = 600; non-roll = 600.
     #[test]
     fn screen_readout_of_a_running_roll_is_the_written_part() {
         use scope_core::{
@@ -908,8 +921,9 @@ mod tests {
             let part = Partial::of(&triggered.acq(), triggered.roll(), || complete);
             assert!(!matches!(part, Partial::Roll { .. }), "{part:?}");
             assert_eq!(screen_cut(&triggered, &RecordView::RUNNING, part), (0, 0));
-            // the window at the end of the record: the trace ends at the last sample, the read-out goes on to 600 points
-            // (a complete SINGLE deep record counts without its last sample, `TakenRecord::samples`)
+            // the window at the end of the record: the trace ends at the last sample, the read-out
+            // goes on to 600 points (a complete SINGLE deep record counts without its last sample,
+            // `TakenRecord::samples`)
             let acq = triggered.acq();
             let end =
                 Setup { h_pos_ps: scope_core::window::Window::pan_range_ps(&acq).0, ..triggered };
@@ -991,8 +1005,9 @@ mod tests {
         assert!(partial > 0, "no partial case covered");
     }
 
-    /// Read-out bus of a roll record: window point p pops 100 when it lies in the stale part (p x span < stale x win_len,
-    /// stale = samples before the written tail), else 1; `single` = a SINGLE record (two points in a word).
+    /// Read-out bus of a roll record: window point p pops 100 when it lies in the stale part (p x
+    /// span < stale x win_len, stale = samples before the written tail), else 1; `single` = a
+    /// SINGLE record (two points in a word).
     struct RollRecord {
         stale_point: std::vec::Vec<bool>,
         single: bool,

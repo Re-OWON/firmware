@@ -1,4 +1,5 @@
-//! Host tests of the MCU FFT (scope-core/src/fft_mcu.rs; a child module of it: the private items are in reach).
+//! Host tests of the MCU FFT (scope-core/src/fft_mcu.rs; a child module of it: the private items
+//! are in reach).
 
 use super::*;
 use crate::fft_ref::{self, DB_PER_CODE, bin_db};
@@ -63,8 +64,8 @@ const WINDOWS: [Window; 3] = [Window::Rect, Window::Hann, Window::FlatTop];
 /// Computational floor bound (dBFS; sine_on_bin asserts the mean column <= this).
 const FLOOR_DBFS: f64 = -73.5;
 
-/// Tolerance at reference level `w` dB from the floor: half a code (rounding) + the floor added as a vector
-/// (-36 dB: 0.16 dB; -60 dB: 1.9 dB).
+/// Tolerance at reference level `w` dB from the floor: half a code (rounding) + the floor added as
+/// a vector (-36 dB: 0.16 dB; -60 dB: 1.9 dB).
 fn floor_tol(w: f64) -> f64 {
     DB_PER_CODE / 2.0 + 20.0 * (1.0 + 10f64.powf((FLOOR_DBFS - w) / 20.0)).log10()
 }
@@ -100,8 +101,8 @@ fn check_columns_by(
     got
 }
 
-/// The FIFO word's upper byte is not part of the code (meas_stream::code): pops with it zeroed or set give the
-/// spectrum of the sign-extended pops, both sizes.
+/// The FIFO word's upper byte is not part of the code (meas_stream::code): pops with it zeroed or
+/// set give the spectrum of the sign-extended pops, both sizes.
 #[test]
 fn pops_low_byte_only() {
     for size in [FftSize::K8, FftSize::K16] {
@@ -169,7 +170,8 @@ fn row_twiddles_equal_runtime() {
 
 /// The Q31 twiddle scale, independent of the product test (which derives its reference from the
 /// same Twiddle): q31 spot values, Twiddle::of == q31 of the Q15 table, and every component within
-/// half a Q15 step (2^15 in Q31; table rounded, sin_table_exact) + the saturation 1 of cos / sin 2 pi t / QN in f64.
+/// half a Q15 step (2^15 in Q31; table rounded, sin_table_exact) + the saturation 1 of cos / sin 2
+/// pi t / QN in f64.
 #[test]
 fn twiddle_q31_scale() {
     assert_eq!(q31(32768), i32::MAX);
@@ -187,7 +189,8 @@ fn twiddle_q31_scale() {
     }
 }
 
-/// Pass-2 row stages (table twiddles) = the generic fused stages, bit for bit, on random full-range rows.
+/// Pass-2 row stages (table twiddles) = the generic fused stages, bit for bit, on random full-range
+/// rows.
 #[test]
 fn fused_row_equals_generic() {
     let mut x = 0x1234_5678u32;
@@ -241,7 +244,8 @@ fn row_load_equals_per_element_shift() {
             };
             assert_eq!(got[m], want, "t {t} m {m} d {d}");
         }
-        // row_stages (align_left: the load fused into the first stage pair) == row_load + fused_stages_row
+        // row_stages (align_left: the load fused into the first stage pair) == row_load +
+        // fused_stages_row
         let mut want = got;
         fused_stages_row(&mut want);
         let mut fused = [[-1i32; 2]; GROUP];
@@ -308,7 +312,8 @@ fn flush_equals_full_log2() {
         };
         let level = |p: u64| if p == 0 { None } else { Some(log2_q16(p) + base) };
         let code = level(p).map_or(FLOOR_CODE, code_of);
-        // the column before: around the new code (ties and one-code steps), far off, the floor, below the floor
+        // the column before: around the new code (ties and one-code steps), far off, the floor,
+        // below the floor
         let before = match i % 7 {
             0 => FLOOR_CODE,
             1 => i16::MIN,
@@ -378,7 +383,8 @@ fn post_per_bin_bins(
     // the strongest bin outside the DC lobe; p = 0: none yet
     let (mut best_bin, mut best_p) = (0u16, 0u32);
     for &(bin, k) in bins {
-        // pass 2 left the bin power (8K: |2X|^2, 16K: |Z|^2) as a pseudo-float in the output's own slot.
+        // pass 2 left the bin power (8K: |2X|^2, 16K: |Z|^2) as a pseudo-float in the output's own
+        // slot.
         let p = slot_get(&arena[rev(k)]);
         if bin < start {
             continue;
@@ -487,8 +493,9 @@ fn assert_pair_close(z: [i32; 2], zm: [i32; 2], k: usize) {
         );
     }
 }
-/// Bound of `pair_pf` in scratch LSB of 2X: two floor halvings (E, O: <= 1 each on 2X per component), the twiddle
-/// product (two roundings, on X: <= 2 on 2X) and the halved O's error through the product; as a vector length.
+/// Bound of `pair_pf` in scratch LSB of 2X: two floor halvings (E, O: <= 1 each on 2X per
+/// component), the twiddle product (two roundings, on X: <= 2 on 2X) and the halved O's error
+/// through the product; as a vector length.
 const PAIR_LSB: f64 = 8.0;
 
 /// i32 pair power within PAIR_LSB scratch LSB of the reference exact one: 10^5 random (z, zm, k)
@@ -529,7 +536,8 @@ fn rect_window_equals_samples() {
     assert_eq!(x, want);
 }
 
-/// pair_rows = pair_pf with the reference twiddle of each bin, for every row r = 1..GROUP (random scratch rows).
+/// pair_rows = pair_pf with the reference twiddle of each bin, for every row r = 1..GROUP (random
+/// scratch rows).
 #[test]
 fn pair_rows_equals_pair_pf() {
     let mut next = rng(0x0f1e_2d3c_4b5a_6978);
@@ -558,8 +566,8 @@ fn pair_rows_equals_pair_pf() {
     }
 }
 
-/// The first-quadrant twiddles = Twiddle::of for every pass 1 index (multiples of QN / M below QUARTER), and for
-/// every ta below QUARTER.
+/// The first-quadrant twiddles = Twiddle::of for every pass 1 index (multiples of QN / M below
+/// QUARTER), and for every ta below QUARTER.
 #[test]
 fn pass1_twiddle_equals_of() {
     for ta in 0..QUARTER {
@@ -570,8 +578,8 @@ fn pass1_twiddle_equals_of() {
     assert_eq!((0..QUARTER).step_by(QN / M).count(), 1024);
 }
 
-/// Pass 1 column stages (first-quadrant twiddles) = the generic fused stages, bit for bit, every column j on random
-/// pass 1 input (the pre arena: |component| <= 16384 sqrt 2).
+/// Pass 1 column stages (first-quadrant twiddles) = the generic fused stages, bit for bit, every
+/// column j on random pass 1 input (the pre arena: |component| <= 16384 sqrt 2).
 #[test]
 fn column_equals_generic() {
     let mut next = rng(0x7777_1234_5678_9abc);
@@ -612,7 +620,8 @@ fn column_shifts_equal_exact() {
             }
         }
         if t % 2 == 0 {
-            // one component on a threshold +- 1 (65535 x 2^(k-1) for k >= 1, 32768 for k = 0), either sign
+            // one component on a threshold +- 1 (65535 x 2^(k-1) for k >= 1, 32768 for k = 0),
+            // either sign
             let k = (next() % 15) as u32;
             let edge = if k == 0 { 32768 } else { 65535 << (k - 1) } + (next() % 3) as i32 - 1;
             let v = &mut g[(next() % 64) as usize][(next() % 2) as usize];
@@ -641,7 +650,8 @@ fn log2_accuracy() {
     }
 }
 
-/// Read 0 of a 16K take loaded twice gives the spectrum of one load (its window weights count once).
+/// Read 0 of a 16K take loaded twice gives the spectrum of one load (its window weights count
+/// once).
 #[test]
 fn read_0_loaded_again_keeps_the_level() {
     let pops = pops_of(&noise(16384, 91, 100));
@@ -663,10 +673,11 @@ fn read_0_loaded_again_keeps_the_level() {
     assert_eq!(spectrum(2), spectrum(1));
 }
 
-/// A sine on a bin centre (amplitude 127 = -0.07 dBFS), all sizes and windows: peak bin exact, peak level and
-/// every column above -60 dB as the f64 reference within floor_tol (fold: col 72 = the flat-top bin
-/// 996 alone at -35.9 dB, 0.13 dB = -76 dBFS computation, so a flat 0.1 dB did not hold); computational floor (mean column) <= -73.5 dBFS (measured
-/// -74.3 .. -95.8; the 8-bit codes' own floor is -77.5 .. -96.8).
+/// A sine on a bin centre (amplitude 127 = -0.07 dBFS), all sizes and windows: peak bin exact, peak
+/// level and every column above -60 dB as the f64 reference within floor_tol (fold: col 72 = the
+/// flat-top bin 996 alone at -35.9 dB, 0.13 dB = -76 dBFS computation, so a flat 0.1 dB did not
+/// hold); computational floor (mean column) <= -73.5 dBFS (measured -74.3 .. -95.8; the 8-bit
+/// codes' own floor is -77.5 .. -96.8).
 #[test]
 fn sine_on_bin() {
     for size in SIZES {
@@ -687,8 +698,9 @@ fn sine_on_bin() {
     }
 }
 
-/// Two tones off the bin grid (leakage skirts) + a -60.6 dBFS tone: columns vs f64 within 0.1 dB above -40 dB,
-/// within 1 dB above -60 dB (the computational floor, ~-75 dBFS per column, adds as a vector: -15 dB = +-1.4 dB).
+/// Two tones off the bin grid (leakage skirts) + a -60.6 dBFS tone: columns vs f64 within 0.1 dB
+/// above -40 dB, within 1 dB above -60 dB (the computational floor, ~-75 dBFS per column, adds as a
+/// vector: -15 dB = +-1.4 dB).
 #[test]
 fn two_tones_columns() {
     for size in SIZES {
@@ -702,7 +714,8 @@ fn two_tones_columns() {
     }
 }
 
-/// Full-scale stress (block exponent, i16 bounds): a clipped square wave and a constant -128 (DC +6 dB).
+/// Full-scale stress (block exponent, i16 bounds): a clipped square wave and a constant -128 (DC +6
+/// dB).
 #[test]
 fn full_scale() {
     for size in SIZES {
@@ -720,8 +733,8 @@ fn full_scale() {
     }
 }
 
-/// GND (codes -1..1 noise) floor at most 3 dB above the f64 floor (mean column level), and no lower than
-/// 1 dB below it; an all-zero record = FLOOR_CODE everywhere.
+/// GND (codes -1..1 noise) floor at most 3 dB above the f64 floor (mean column level), and no lower
+/// than 1 dB below it; an all-zero record = FLOOR_CODE everywhere.
 #[test]
 fn gnd_floor() {
     for size in SIZES {
@@ -746,9 +759,10 @@ fn gnd_floor() {
 }
 
 /// A device record (SHADOWR? dump in testdata/ramp_1210.hex: ramp, tone bin 33 at
-/// -6.6 dBFS, floor bins -82..-90 dBFS). Every column vs f64 within Rect 0.2 / Hann 0.25 / FlatTop 0.45 dB, mean
-/// bias <= 0.03 dB (new core: 0.09 / 0.14 / 0.33, 0.005; the i16 stages + full-scale i16 store: 0.33 / 0.56 / 0.80,
-/// +0.08 mean: FAILS). A synthetic ramp does not reproduce it (its floor = the added noise, old core 0.06 dB).
+/// -6.6 dBFS, floor bins -82..-90 dBFS). Every column vs f64 within Rect 0.2 / Hann 0.25 / FlatTop
+/// 0.45 dB, mean bias <= 0.03 dB (new core: 0.09 / 0.14 / 0.33, 0.005; the i16 stages + full-scale
+/// i16 store: 0.33 / 0.56 / 0.80, +0.08 mean: FAILS). A synthetic ramp does not reproduce it (its
+/// floor = the added noise, old core 0.06 dB).
 #[recorded::recorded("scope-core/src/testdata/ramp_1210.hex")]
 #[test]
 fn ramp_floor_exact() {
@@ -790,8 +804,8 @@ fn pf_round_trip() {
     }
 }
 
-/// The 16K pass 2 encoder (normalised 32-bit form) == pf_enc of the 64-bit sum of the squares: points of every
-/// magnitude and sign, with the powers of two and their neighbours.
+/// The 16K pass 2 encoder (normalised 32-bit form) == pf_enc of the 64-bit sum of the squares:
+/// points of every magnitude and sign, with the powers of two and their neighbours.
 #[test]
 #[expect(
     clippy::unusual_byte_groupings,
@@ -831,10 +845,10 @@ fn pf_enc_point_equals_pf_enc() {
     }
 }
 
-/// A -7 dBFS tone off the bin grid + sparse +-1 noise (floor ~-72 .. -74 dBFS, the device's case): the noise
-/// columns (20..300) within 0.3 dB of the f64 reference on average and no column above it by > 2 dB, both sizes,
-/// all windows. Per-stage i16 rounding of the last stages gave +1.2 dB mean / +3.1 dB max (Hann 8K); the fused
-/// i32 stages give <= 0.1 mean.
+/// A -7 dBFS tone off the bin grid + sparse +-1 noise (floor ~-72 .. -74 dBFS, the device's case):
+/// the noise columns (20..300) within 0.3 dB of the f64 reference on average and no column above it
+/// by > 2 dB, both sizes, all windows. Per-stage i16 rounding of the last stages gave +1.2 dB mean
+/// / +3.1 dB max (Hann 8K); the fused i32 stages give <= 0.1 mean.
 #[test]
 fn small_tone_floor() {
     for size in SIZES {
@@ -866,8 +880,9 @@ fn n_of(size: FftSize) -> usize {
     size.n() as usize
 }
 
-/// O4: dif4_add (Rect = 32 x code) + twiddle + an M-point DFT give the N-point DFT bins 4k + r (f64 reference, N =
-/// 64, chunks of 5 to cross the quarter boundaries); r = 1, the fw's 16K read 1 (read 0 = `fold2_add`).
+/// O4: dif4_add (Rect = 32 x code) + twiddle + an M-point DFT give the N-point DFT bins 4k + r (f64
+/// reference, N = 64, chunks of 5 to cross the quarter boundaries); r = 1, the fw's 16K read 1
+/// (read 0 = `fold2_add`).
 #[test]
 fn dif4_matches_dft() {
     const N: usize = 64;
@@ -918,14 +933,15 @@ fn fold_clamped_start() {
 }
 
 /// Fold (the FPGA fold formula): zoomed / shifted views incl. the start clamp (start past
-/// B - span) and the zoom clamp (span >= 512): columns vs fft_ref::fold within floor_tol above -60 dB, peak = the f64
-/// strongest bin of the span outside the DC lobe (within floor_tol).
+/// B - span) and the zoom clamp (span >= 512): columns vs fft_ref::fold within floor_tol above -60
+/// dB, peak = the f64 strongest bin of the span outside the DC lobe (within floor_tol).
 #[test]
 fn fold_columns_and_peak() {
     for size in SIZES {
         let n = size.n() as usize;
         let b = n / 2;
-        // a tone in every tested span (the top one at B - 300 for the clamped start), else the peak is floor noise
+        // a tone in every tested span (the top one at B - 300 for the clamped start), else the peak
+        // is floor noise
         let codes = sine(
             n,
             120.0,
@@ -962,8 +978,8 @@ fn fold_columns_and_peak() {
                 let s0 = (start as usize).min(b - span);
                 let lo = s0.max(dc_bins(win, 0));
                 let pk = (lo..s0 + span).fold(lo, |p, k| if db[k] > db[p] { k } else { p });
-                // near-ties (300.5 between bins 300 / 301) resolve by the computation: the chosen bin is in the
-                // search range and within floor_tol of the f64 maximum
+                // near-ties (300.5 between bins 300 / 301) resolve by the computation: the chosen
+                // bin is in the search range and within floor_tol of the f64 maximum
                 let g = got.peak_bin as usize;
                 assert!(
                     g >= lo && g < s0 + span && db[pk] - db[g] <= floor_tol(db[pk]),
@@ -974,8 +990,8 @@ fn fold_columns_and_peak() {
     }
 }
 
-/// Peak search skips the DC main lobe (rect 0, Hann 0-1, flat-top 0-4): a large DC offset + a smaller on-bin tone
-/// just outside the lobe -> peak = the tone.
+/// Peak search skips the DC main lobe (rect 0, Hann 0-1, flat-top 0-4): a large DC offset + a
+/// smaller on-bin tone just outside the lobe -> peak = the tone.
 #[test]
 fn peak_skips_dc_lobe() {
     for size in SIZES {
@@ -1023,8 +1039,8 @@ fn a_low_tone_of_a_short_view_is_the_peak() {
 
 /// The 8K take shown as an N = 4096 / 2048 / 1024 view (`view_shifted`): a sine at view bin v
 /// (8K bin v 2^shift, and an off-bin tone half a view bin up) peaks at view bin v,
-/// with the 8K level; its column is the one of view bin v in the N / 2-bin span (column = ((v - start) 300) >> log2
-/// span) and is the highest column; zoom / start count view bins.
+/// with the 8K level; its column is the one of view bin v in the N / 2-bin span (column = ((v -
+/// start) 300) >> log2 span) and is the highest column; zoom / start count view bins.
 #[test]
 fn small_n_view_peak_bin() {
     let n = 8192usize;
@@ -1033,7 +1049,8 @@ fn small_n_view_peak_bin() {
         let shown = Size::from_code(shift).unwrap();
         for win in WINDOWS {
             for v in [60usize, 150, 333, b - 40] {
-                // tone half-way into view bin v: 8K bin v 2^shift + 2^(shift-1) (on the 8K bin grid)
+                // tone half-way into view bin v: 8K bin v 2^shift + 2^(shift-1) (on the 8K bin
+                // grid)
                 for off in [0usize, 1 << (shift - 1)] {
                     let codes = sine(n, 120.0, &[(((v << shift) + off) as f64, 1.0)]);
                     let pops = pops_of(&codes);
@@ -1054,7 +1071,8 @@ fn small_n_view_peak_bin() {
                     let top =
                         (0..COLUMNS).fold(0, |m, c| if s.cols[c] > s.cols[m] { c } else { m });
                     assert!(top.abs_diff(col) <= 1, "{shift} {win:?} v {v}: column {top} vs {col}");
-                    // zoomed: a span of 512 view bins around the tone puts it in column (v - start) 300 / 512
+                    // zoomed: a span of 512 view bins around the tone puts it in column (v - start)
+                    // 300 / 512
                     let start = v.saturating_sub(100).min(b - 512);
                     let fold = Fold { start: start as u16, zoom: 3 };
                     let mut r = Run::view_shifted(FftSize::K8, win, fold, shown);
@@ -1151,10 +1169,11 @@ fn zero_dbfs_code_is_the_peak_dbfs_offset() {
 }
 
 /// In the linear unit at its default reference (`Fft::with_unit(Unit::Linear)`) a tone of X dBFS
-/// (Run::peak_dbfs = the FFT label / `FFT?` level) draws its top at 199 x 10^(X / 20) rows above the bottom, within 2 rows:
-/// every window and size, zoom x1 Normal and zoom x2 Average (5 runs, k = 2). Bin-centred tones: the scalloping of an
-/// off-bin tone is in both the label and the column (same peak bin power), so the rule holds there too. The zoom x2
-/// peak column code equals the zoom x1 one (the fold is a per-column maximum of the same bin powers).
+/// (Run::peak_dbfs = the FFT label / `FFT?` level) draws its top at 199 x 10^(X / 20) rows above
+/// the bottom, within 2 rows: every window and size, zoom x1 Normal and zoom x2 Average (5 runs, k
+/// = 2). Bin-centred tones: the scalloping of an off-bin tone is in both the label and the column
+/// (same peak bin power), so the rule holds there too. The zoom x2 peak column code equals the zoom
+/// x1 one (the fold is a per-column maximum of the same bin powers).
 #[test]
 fn linear_row_is_the_dbfs_amplitude() {
     use crate::fft::{Fft, Mode, Unit};
@@ -1201,10 +1220,11 @@ fn linear_row_is_the_dbfs_amplitude() {
     }
 }
 
-/// In the dB unit at one reference (ref_code 1000, the default gain) the same sine, on a bin centre, draws its peak at
-/// the same row in every window (tolerance 1 row: the coherent-gain offsets agree within 0.5 code = 0.03 row, plus the
-/// row rounding), and the readout beside it (Run::peak_dbfs, Trace::dbfs_code of the peak column) says the same dBFS.
-/// Every size, amplitudes -0.1 .. -28 dBFS.
+/// In the dB unit at one reference (ref_code 1000, the default gain) the same sine, on a bin
+/// centre, draws its peak at the same row in every window (tolerance 1 row: the coherent-gain
+/// offsets agree within 0.5 code = 0.03 row, plus the row rounding), and the readout beside it
+/// (Run::peak_dbfs, Trace::dbfs_code of the peak column) says the same dBFS. Every size, amplitudes
+/// -0.1 .. -28 dBFS.
 #[test]
 fn db_row_of_the_same_dbfs_is_the_same_in_every_window() {
     use crate::fft::{Fft, Unit};
@@ -1242,8 +1262,9 @@ fn db_row_of_the_same_dbfs_is_the_same_in_every_window() {
     }
 }
 
-/// The default dB view shows a full-scale tone whole: a 0 dBFS sine peaks in rows 0..=99 without the clamp (one step down
-/// moves it) in every window, and the bottom of the code range is still on the plot.
+/// The default dB view shows a full-scale tone whole: a 0 dBFS sine peaks in rows 0..=99 without
+/// the clamp (one step down moves it) in every window, and the bottom of the code range is still on
+/// the plot.
 #[test]
 fn full_scale_tone_is_inside_the_default_view() {
     use crate::fft::Fft;
@@ -1396,9 +1417,10 @@ fn pass2_pair_per_bin(
     }
 }
 
-/// Pair powers vs per-bin powers: the stored pseudo-floats of the pass-2 pair equal (16K) / are within PAIR_LSB scratch
-/// LSB of (8K, `pair_pf`) the reference per-bin ones on
-/// 200 random conjugate row pairs of random full-range i16 arenas (r = 0 and 32 are the single-row cases), both sizes.
+/// Pair powers vs per-bin powers: the stored pseudo-floats of the pass-2 pair equal (16K) / are
+/// within PAIR_LSB scratch LSB of (8K, `pair_pf`) the reference per-bin ones on 200 random
+/// conjugate row pairs of random full-range i16 arenas (r = 0 and 32 are the single-row cases),
+/// both sizes.
 #[test]
 fn pair_power_equals_per_bin_power() {
     let mut next = rng(0x1234_5678_9abc_def1);
@@ -1445,8 +1467,8 @@ fn pair_power_equals_per_bin_power() {
     }
 }
 
-/// The packed-halfword rotation == the plain products, every twiddle angle j of the table (the +32768 cases
-/// included) with y up to the |component| <= 16384 sqrt 2 bound.
+/// The packed-halfword rotation == the plain products, every twiddle angle j of the table (the
+/// +32768 cases included) with y up to the |component| <= 16384 sqrt 2 bound.
 #[test]
 fn rotate_packed_equals_plain() {
     let mut next = rng(0xdead_beef_0bad_f00d);
@@ -1496,8 +1518,8 @@ fn dif4_add_per_sample(r: u8, first: usize, x: &[u16], y: &mut [[i16; 2]], win: 
     sum_w
 }
 
-/// The per-segment dif4_add == the per-sample form on random pop chunks (segments cross the q boundaries), read 1 (the
-/// fw's only dif4 read), all windows.
+/// The per-segment dif4_add == the per-sample form on random pop chunks (segments cross the q
+/// boundaries), read 1 (the fw's only dif4 read), all windows.
 #[test]
 fn dif4_add_segments_equal_per_sample() {
     let mut next = rng(0x0123_4567_89ab_cdef);
@@ -1519,9 +1541,10 @@ fn dif4_add_segments_equal_per_sample() {
     }
 }
 
-/// 16K read 0: `fold2_add` (segments, table walks, FlatTop blocks) == the per-sample fold z[n mod 8192] (n < 8192:
-/// =, else +=) shr(weight(win, n, 16384) code, 8) on random pop chunks (crossing the quarter and half boundaries),
-/// all windows, a full-range record (the |z| <= 32768 bound: no i16 overflow in the debug build) and noise.
+/// 16K read 0: `fold2_add` (segments, table walks, FlatTop blocks) == the per-sample fold z[n mod
+/// 8192] (n < 8192: =, else +=) shr(weight(win, n, 16384) code, 8) on random pop chunks (crossing
+/// the quarter and half boundaries), all windows, a full-range record (the |z| <= 32768 bound: no
+/// i16 overflow in the debug build) and noise.
 #[test]
 fn fold2_add_equals_per_sample() {
     let mut next = rng(0x2468_ace0_1357_9bdf);
@@ -1549,8 +1572,8 @@ fn fold2_add_equals_per_sample() {
     }
 }
 
-/// The table walks of `pre` == the general cos_q / sin_q forms: Hann 8K weight (cos_first_half, every
-/// n <= N / 2 and every j <= 2 QUARTER), the 16K read 1 twiddles for every point m.
+/// The table walks of `pre` == the general cos_q / sin_q forms: Hann 8K weight (cos_first_half,
+/// every n <= N / 2 and every j <= 2 QUARTER), the 16K read 1 twiddles for every point m.
 #[test]
 fn pre_twiddles_equal_cos_sin() {
     for j in 0..=2 * QUARTER {
@@ -1676,14 +1699,15 @@ fn load_8k_flat_equals_per_sample() {
 
 const VECTORS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/vectors");
 
-/// The 0 dBFS column code per window (Window discriminant: Rect, Hann, FlatTop) of the FPGA-unit codes the golden vector recorded
-/// (1920 + 128 log2 cg): the view now uses the one `ZERO_DBFS_CODE`; the vector is never regenerated.
+/// The 0 dBFS column code per window (Window discriminant: Rect, Hann, FlatTop) of the FPGA-unit
+/// codes the golden vector recorded (1920 + 128 log2 cg): the view now uses the one
+/// `ZERO_DBFS_CODE`; the vector is never regenerated.
 const RECORDED_ZERO_DBFS: [i32; 3] = [1920, 1792, 1637];
 
-/// The golden cases: both sizes x all windows x {sine on/off bin, two tones, noise, full-scale square}, plain +
-/// FPGA view (odd signal index); `step` sees the arena after every compute step.
-/// Per case: key, spectrum, the FPGA-unit offset in codes (0: dBFS), the f64 reference columns (dBFS; 16K only, the
-/// arithmetic of the vector is not the 16K one).
+/// The golden cases: both sizes x all windows x {sine on/off bin, two tones, noise, full-scale
+/// square}, plain + FPGA view (odd signal index); `step` sees the arena after every compute step.
+/// Per case: key, spectrum, the FPGA-unit offset in codes (0: dBFS), the f64 reference columns
+/// (dBFS; 16K only, the arithmetic of the vector is not the 16K one).
 fn golden_cases(mut step: impl FnMut(&[[i16; 2]; M])) -> Vec<(String, Spectrum, i32, Vec<f64>)> {
     let mut out = Vec::new();
     for size in SIZES {
@@ -1766,26 +1790,30 @@ pub(crate) fn assert_s2(key: &str, got: &Spectrum, want: &str, visible: i16) -> 
 }
 pub(crate) const S2_CODES: i32 = 10;
 
-/// The column floor of the MCU FFT arithmetic (dBFS), from the K8 golden cases against f64 (`s2_f64_k8_floor`): on
-/// noiseless synthetic records the rounding of the i16 arena store and the twiddles leaves columns at ~-105 dBFS (the
-/// vector the golden K8 spectra recorded misses S2 vs f64 by up to 75 codes at -99 dBFS, either way).
+/// The column floor of the MCU FFT arithmetic (dBFS), from the K8 golden cases against f64
+/// (`s2_f64_k8_floor`): on noiseless synthetic records the rounding of the i16 arena store and the
+/// twiddles leaves columns at ~-105 dBFS (the vector the golden K8 spectra recorded misses S2 vs
+/// f64 by up to 75 codes at -99 dBFS, either way).
 const ARITH_FLOOR_DBFS: f64 = -105.0;
 
-/// S2 tolerance (codes) of a column whose f64 reference is `f` dBFS: S2_CODES + the arithmetic floor added as a vector
-/// of either phase (ARITH_FLOOR_DBFS; -80 dBFS: +10 codes, -90: +38, -99: +107).
+/// S2 tolerance (codes) of a column whose f64 reference is `f` dBFS: S2_CODES + the arithmetic
+/// floor added as a vector of either phase (ARITH_FLOOR_DBFS; -80 dBFS: +10 codes, -90: +38, -99:
+/// +107).
 fn s2_f64_tol(f: f64) -> i32 {
     let a = 10f64.powf((ARITH_FLOOR_DBFS - f) / 20.0).min(0.999);
     S2_CODES
         + ((-(1.0 - a).log10() * 20.0).max((1.0 + a).log10() * 20.0) / DB_PER_CODE).ceil() as i32
 }
 
-/// PLAN S2 of a spectrum against the f64 reference `f64_cols` (dBFS; `offset` = the FPGA-unit offset of `got` in
-/// codes), the judge of the 16K spectra (its even bins come from the folded 8K real path, not the
-/// arithmetic the vectors recorded): the peak bin and code as the recorded vector line `want` (S2_CODES); every
-/// column whose reference is at or above `visible_db` within s2_f64_tol of it (S2 + the arithmetic floor) or no
-/// farther from it than the recorded arithmetic (the 16K read 1 bins kept its arithmetic: its columns may sit where
-/// the recorded ones did); a column below `visible_db` stays below it or no higher than the recorded
-/// arithmetic's own floor (+ S2_CODES). Returns the largest code deviation (peak code vs the vector, judged columns vs f64).
+/// PLAN S2 of a spectrum against the f64 reference `f64_cols` (dBFS; `offset` = the FPGA-unit
+/// offset of `got` in codes), the judge of the 16K spectra (its even bins come from the folded 8K
+/// real path, not the arithmetic the vectors recorded): the peak bin and code as the recorded
+/// vector line `want` (S2_CODES); every column whose reference is at or above `visible_db` within
+/// s2_f64_tol of it (S2 + the arithmetic floor) or no farther from it than the recorded arithmetic
+/// (the 16K read 1 bins kept its arithmetic: its columns may sit where the recorded ones did); a
+/// column below `visible_db` stays below it or no higher than the recorded arithmetic's own floor
+/// (+ S2_CODES). Returns the largest code deviation (peak code vs the vector, judged columns vs
+/// f64).
 pub(crate) fn assert_s2_f64(
     key: &str,
     got: &Spectrum,
@@ -1859,8 +1887,8 @@ fn golden_within_s2() {
     );
 }
 
-/// ARITH_FLOOR_DBFS holds for the 8K spectra (the arithmetic the 16K read 0 shares): every K8 golden case passes
-/// assert_s2_f64 at -100 dBFS.
+/// ARITH_FLOOR_DBFS holds for the 8K spectra (the arithmetic the 16K read 0 shares): every K8
+/// golden case passes assert_s2_f64 at -100 dBFS.
 #[recorded::recorded("scope-core/tests/vectors/fft_golden_spectra.txt")]
 #[test]
 fn s2_f64_k8_floor() {

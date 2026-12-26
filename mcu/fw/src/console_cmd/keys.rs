@@ -1,4 +1,5 @@
-//! Console domain handler: keys, acquisition start, measure, FFT view, setup / phase queries (cold: mcu/README.md, flash placement).
+//! Console domain handler: keys, acquisition start, measure, FFT view, setup / phase queries (cold:
+//! mcu/README.md, flash placement).
 use super::setup_query;
 use crate::pass::keys::cold::key_press;
 use crate::pass::keys::fft_view_apply;
@@ -15,7 +16,8 @@ use scope_core::channel::ChannelId;
 use scope_core::timebase::Tb;
 use ui::screen::{FftShown, LabelInputs, fft_label_of};
 
-/// Console lines of keys and acquisition control: KEY, KEY HOLD, ACQ, measurements, FFT, setup query.
+/// Console lines of keys and acquisition control: KEY, KEY HOLD, ACQ, measurements, FFT, setup
+/// query.
 #[inline(never)]
 pub(super) fn console_keys(
     out: &mut Line,
@@ -29,7 +31,8 @@ pub(super) fn console_keys(
     let Work { acq, ui, usb, files, .. } = &mut *w;
     match cmd {
         // A console key = a panel key (including the Self-cal cancel of the panel path).
-        // the same keyrep path as a held key (press, arrow repeats x1/x5/x25), released after hold_ms
+        // the same keyrep path as a held key (press, arrow repeats x1/x5/x25), released after
+        // hold_ms
         KeyCmd::Hold(key, hold_ms) => {
             let ok = ui.console_hold.start(key, hold_ms, ms);
             out.say(reply::key_hold(key.name(), hold_ms, ok));
@@ -159,7 +162,8 @@ fn key_reply(
     ));
 }
 
-/// Console `SLOT?`: per slot S1..S8 `Saver::load_slot` (read-only; a change not written yet counts as written).
+/// Console `SLOT?`: per slot S1..S8 `Saver::load_slot` (read-only; a change not written yet counts
+/// as written).
 #[inline(never)]
 fn slot_query(out: &mut Line, hw: &mut Hw, usb: &mut UsbState, files: &mut FileState) {
     let mut kick = Time::new(hw.clock, &hw.uptime).kick();

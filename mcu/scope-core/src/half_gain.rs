@@ -1,20 +1,22 @@
-//! Gain ratio of the two ADC halves from a signal: the unit's own generator, sine TONE_UHZ, on one channel alone (which
-//! both halves sample, `selfcal`). Console `SCAL GAIN`; the result is stored once and kept across Self-cal runs.
+//! Gain ratio of the two ADC halves from a signal: the unit's own generator, sine TONE_UHZ, on one
+//! channel alone (which both halves sample, `selfcal`). Console `SCAL GAIN`; the result is stored
+//! once and kept across Self-cal runs.
 //!
-//! Three kinds of record, each read as the magnitude of its tone bin (`tone`), RECORDS of each, summed. The pads carry
-//! own = p and other = k p:
+//! Three kinds of record, each read as the magnitude of its tone bin (`tone`), RECORDS of each,
+//! summed. The pads carry own = p and other = k p:
 //!   S: gain words +1, +1       (`HalfMatch::Sum`)   |X| ~ 1 + k
 //!   P: gain words +1, -1       (`HalfMatch::Probe`) |X| ~ |1 - k|
 //!   K: gain words +1, -922/1024 (`HalfMatch::Skew`) |X| ~ 1 - 0.9 k
-//! P / S gives k or 1 / k; K / S tells which of the two. A change of the generator level between the records enters k only
-//! times 1 - k (0.2 % of level = 0.004 % of k).
-//! K / S alone would give k too, but up to 0.14 % off: the FPGA rounds pad x 922 / 1024 to a whole code, a sawtooth of 10
-//! codes period that changes the fundamental of a 66-code sine by about 0.1 % (test `skew_words_alone_are_biased`). The
-//! words +-1.0 round nothing.
+//! P / S gives k or 1 / k; K / S tells which of the two. A change of the generator level between
+//! the records enters k only times 1 - k (0.2 % of level = 0.004 % of k). K / S alone would give k
+//! too, but up to 0.14 % off: the FPGA rounds pad x 922 / 1024 to a whole code, a sawtooth of 10
+//! codes period that changes the fundamental of a 66-code sine by about 0.1 % (test
+//! `skew_words_alone_are_biased`). The words +-1.0 round nothing.
 //!
-//! The same rounding acts on every trace shown: the gain words near 0.94 change the fundamental of each half by up to
-//! about 0.2 %, by an amount that depends on level and offset. The shown codes of a perfectly matched pair therefore
-//! differ by up to 0.4 % in fitted amplitude (calculated), and a ratio read from them is not the ratio at the pads.
+//! The same rounding acts on every trace shown: the gain words near 0.94 change the fundamental of
+//! each half by up to about 0.2 %, by an amount that depends on level and offset. The shown codes
+//! of a perfectly matched pair therefore differ by up to 0.4 % in fitted amplitude (calculated),
+//! and a ratio read from them is not the ratio at the pads.
 //! At the pads, fitted from records of one unit (CH1 | CH2): 100 kHz 1.013 | 1.013, 300 kHz
 //! 1.014 | 1.016, 1 MHz 1.018 | 1.021, 3.003 MHz 1.025 | 1.025. One gain word matches one
 //! frequency.
@@ -28,8 +30,8 @@ use crate::num::div_round;
 use crate::selfcal::{HALF_GAIN_MAX, HALF_RANGE, Sample, half_setup};
 use crate::setup::Setup;
 
-/// The generator frequency (uHz): 16 whole periods in the record, off the 1 MHz grid so the ADC codes are not hit at the
-/// same phases in every period.
+/// The generator frequency (uHz): 16 whole periods in the record, off the 1 MHz grid so the ADC
+/// codes are not hit at the same phases in every period.
 pub const TONE_UHZ: u64 = 1_003_000_000_000;
 /// The range the ratio is measured at (that of the Self-cal steps of the halves).
 pub const RANGE: u8 = HALF_RANGE;
@@ -45,7 +47,8 @@ const NO_SIGNAL_MC: i32 = 10_000;
 /// HYPOTHESIS: 3000 mVpp gives about 66 codes; a unit run where it fits another amplitude shows it
 /// wrong.
 const AMP_MC: core::ops::RangeInclusive<i32> = 55_000..=75_000;
-/// Largest difference of half the peak-to-peak from the bin's amplitude, percent: a square wave is 21 % off, a triangle 23 %.
+/// Largest difference of half the peak-to-peak from the bin's amplitude, percent: a square wave is
+/// 21 % off, a triangle 23 %.
 const SINE_PCT: i32 = 8;
 
 /// Why no ratio was measured (nothing is stored then).
@@ -169,7 +172,8 @@ fn usable(amp: i32, s: &Sample) -> Result<(), GainFail> {
     Ok(())
 }
 
-/// The ratio from the summed magnitudes S, P, K (module header); None = off by more than HALF_GAIN_MAX.
+/// The ratio from the summed magnitudes S, P, K (module header); None = off by more than
+/// HALF_GAIN_MAX.
 fn ratio([s, p, k]: [u32; 3]) -> Option<HalfGain> {
     let (s, p, k) = (i64::from(s), i64::from(p), i64::from(k));
     let e5 = |num: i64, den: i64| {
@@ -192,7 +196,8 @@ fn ratio([s, p, k]: [u32; 3]) -> Option<HalfGain> {
     })
 }
 
-/// A simulated unit for the tests of the halves (also `selfcal`'s): one channel alone on both ADC halves.
+/// A simulated unit for the tests of the halves (also `selfcal`'s): one channel alone on both ADC
+/// halves.
 #[cfg(test)]
 pub(crate) mod model {
     use super::*;
@@ -203,8 +208,8 @@ pub(crate) mod model {
     /// B - A (codes) at each pad level -128..=127 of the channel that is on.
     pub type Diff = [f64; 256];
 
-    /// Straight line plus two jumps of 1.2 codes at -32 and +30 (between them the line's own offset), the size and the
-    /// places seen on the unit.
+    /// Straight line plus two jumps of 1.2 codes at -32 and +30 (between them the line's own
+    /// offset), the size and the places seen on the unit.
     pub fn staircase(slope: f64, offset: f64) -> Diff {
         core::array::from_fn(|i| {
             let x = i as f64 - 128.0;
@@ -249,9 +254,10 @@ pub(crate) mod model {
         0.3 * (0..12).map(|_| u()).sum::<f64>() / 2.0 // uniform -1..1: variance 1/3; rms 0.3 codes
     }
 
-    /// One record of the channel that is on alone: pad level = `pos` through the offset DAC (calibrated on the own half) +
-    /// `wave`(time, s), noise 0.3 codes, 8-bit steps, then the FPGA arithmetic (clamp rows, trim, gain / 1024 rounded).
-    /// Mean of the halves A and B in codes, and the measure update (with the tone bin at TONE_UHZ).
+    /// One record of the channel that is on alone: pad level = `pos` through the offset DAC
+    /// (calibrated on the own half) + `wave`(time, s), noise 0.3 codes, 8-bit steps, then the FPGA
+    /// arithmetic (clamp rows, trim, gain / 1024 rounded). Mean of the halves A and B in codes, and
+    /// the measure update (with the tone bin at TONE_UHZ).
     pub fn record(
         cal: &Cal,
         s: &Setup,
@@ -344,8 +350,8 @@ mod tests {
         unreachable!()
     }
 
-    /// The staircase of `selfcal`'s tests: the ratio of the fundamentals is met within 0.05 % for both channels, for a
-    /// larger and a smaller other half and over the accepted amplitudes.
+    /// The staircase of `selfcal`'s tests: the ratio of the fundamentals is met within 0.05 % for
+    /// both channels, for a larger and a smaller other half and over the accepted amplitudes.
     #[test]
     fn signal_ratio_is_met_on_the_staircase() {
         let mut seed = 11;
@@ -372,8 +378,8 @@ mod tests {
         }
     }
 
-    /// The ratio from the skewed words alone: more than 0.08 % off at some amplitude (the rounding of 922 / 1024), while the
-    /// words +-1.0 of the same runs are not.
+    /// The ratio from the skewed words alone: more than 0.08 % off at some amplitude (the rounding
+    /// of 922 / 1024), while the words +-1.0 of the same runs are not.
     #[test]
     fn skew_words_alone_are_biased() {
         let (d, mut seed) = (staircase(0.009, -1.7), 5);
@@ -410,7 +416,8 @@ mod tests {
             first(&|t| 66.0 * (std::f64::consts::TAU * 0.5e6 * t).sin()),
             GainStep::Failed(GainFail::NoSignal)
         );
-        // a half 15 % larger or smaller is a fault (its larger peak-to-peak may be named NotSine before)
+        // a half 15 % larger or smaller is a fault (its larger peak-to-peak may be named NotSine
+        // before)
         let mags =
             |k: f64| [1.0 + k, (1.0 - k).abs(), 1.0 - k * 922.0 / 1024.0].map(|v| (v * 4e6) as u32);
         assert_eq!((ratio(mags(1.15)), ratio(mags(0.85))), (None, None));

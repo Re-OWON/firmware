@@ -1,5 +1,6 @@
-//! Random-input test: the engine on random program messages (test tree of tests.rs); never a panic, a message ends
-//! (Complete, or Suspended with a bounded number of resumes), the error queue drains.
+//! Random-input test: the engine on random program messages (test tree of tests.rs); never a panic,
+//! a message ends (Complete, or Suspended with a bounded number of resumes), the error queue
+//! drains.
 use super::*;
 
 #[path = "../../../testdata/garbage.rs"]

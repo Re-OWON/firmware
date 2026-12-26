@@ -24,7 +24,8 @@ pub(crate) fn differs_in(
     y.into_iter().any(|y| x.clone().any(|x| a.get(x, y) != b.get(x, y)))
 }
 
-/// The whole screen as the firmware sweeps it: `draw` runs once per band, the bands land in an `Image`.
+/// The whole screen as the firmware sweeps it: `draw` runs once per band, the bands land in an
+/// `Image`.
 pub(crate) fn image(mut draw: impl FnMut(&mut Frame)) -> Box<Image> {
     let mut img = Box::new(Image::new());
     let mut band = Box::new(Frame::new());
@@ -32,7 +33,8 @@ pub(crate) fn image(mut draw: impl FnMut(&mut Frame)) -> Box<Image> {
     img
 }
 
-/// Binary PPM of `img` (key = dark grey) for the host review renders; the caller converts it to PNG.
+/// Binary PPM of `img` (key = dark grey) for the host review renders; the caller converts it to
+/// PNG.
 pub(crate) fn write_ppm(img: &Image, path: &str) {
     let mut out = std::format!("P6\n{WIDTH} {HEIGHT}\n255\n").into_bytes();
     for y in 0..HEIGHT {
@@ -43,7 +45,8 @@ pub(crate) fn write_ppm(img: &Image, path: &str) {
     std::fs::write(path, out).unwrap();
 }
 
-/// Overlay contract (interface v3 overlay, natural nibble order): each 0x01 word = 4 pixels, pixel 4w + k = nibble k (row-major 320 x 240).
+/// Overlay contract (interface v3 overlay, natural nibble order): each 0x01 word = 4 pixels, pixel
+/// 4w + k = nibble k (row-major 320 x 240).
 #[test]
 fn upload_word_nibble_order_matches_the_fpga_contract() {
     let f = image(|b| {
@@ -145,7 +148,8 @@ fn out_of_range_reads_key_and_writes_clip() {
 
 #[test]
 fn fill_solid_equals_pixel_by_pixel_fill() {
-    // Pseudo-random rectangles (odd/even edges, clipped, empty) on a patterned frame: byte fill == draw_iter.
+    // Pseudo-random rectangles (odd/even edges, clipped, empty) on a patterned frame: byte fill ==
+    // draw_iter.
     let mut seed = 0x1234_5678u32;
     let mut next = |m: i32| {
         seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
@@ -173,8 +177,8 @@ fn fill_solid_equals_pixel_by_pixel_fill() {
     }
 }
 
-/// A band keeps only its BAND_ROWS rows (writes outside dropped, reads outside = key), begin() clears and moves it,
-/// rows_hit is the band overlap test.
+/// A band keeps only its BAND_ROWS rows (writes outside dropped, reads outside = key), begin()
+/// clears and moves it, rows_hit is the band overlap test.
 #[test]
 fn band_keeps_only_its_rows() {
     let mut f = frame();
@@ -228,7 +232,8 @@ fn band_keeps_only_its_rows() {
     assert_eq!(BANDS * BAND_ROWS, HEIGHT);
 }
 
-/// The chrome number format: 3 significant digits truncated, no space, lower-case k, the look's micro.
+/// The chrome number format: 3 significant digits truncated, no space, lower-case k, the look's
+/// micro.
 #[test]
 fn chrome3_texts() {
     use crate::quantity::chrome3;
@@ -255,9 +260,9 @@ fn q<'a>(number: &'a str, unit: &'a str) -> crate::main_screen::Quantity<'a> {
     crate::main_screen::Quantity { number, unit }
 }
 
-/// Live markers (device shot: GND trace at the centre, static markers at +-2 div): markers follow the position.
-/// The zero trigger level and zero T offset of `live()` print the look's zero (no-prefix group
-/// "0.00V" / "0.000s"); a non-zero value is unchanged.
+/// Live markers (device shot: GND trace at the centre, static markers at +-2 div): markers follow
+/// the position. The zero trigger level and zero T offset of `live()` print the look's zero
+/// (no-prefix group "0.00V" / "0.000s"); a non-zero value is unchanged.
 #[test]
 fn live_zero_level_and_offset_follow_the_look() {
     use crate::main_screen::{Coupling, LiveChannel, LiveInput, LiveText, PowerInput, live};
@@ -299,8 +304,9 @@ fn live_zero_level_and_offset_follow_the_look() {
     assert_eq!(s.as_str(), "0.00V");
 }
 
-/// The Math V^2 scale up to 1e20 uV^2 (both channels at 10 V/div x 1000 = 100 MV^2 per div; the text clamped at i64::MAX
-/// = 9.2e18 uV^2 = "9.22MV^2"): the value below the old clamp and the top value read as their true size.
+/// The Math V^2 scale up to 1e20 uV^2 (both channels at 10 V/div x 1000 = 100 MV^2 per div; the
+/// text clamped at i64::MAX = 9.2e18 uV^2 = "9.22MV^2"): the value below the old clamp and the top
+/// value read as their true size.
 #[test]
 fn math_scale_text_uv2_up_to_1e20() {
     use crate::main_screen::math_scale_text;
@@ -522,7 +528,8 @@ fn live_view_trigger_time_follows_the_h_position() {
     );
     inp.h_pos_ps = -2_500_000_000_000; // far left: marker kept on screen
     assert_eq!(live(&inp, &mut t, TextBlocks::ALL).trig_time_col, crate::cursor::COL_MIN + 4);
-    // roll review no trigger position markers in roll (time pentagon tip (col, 30), top-bar triangle row 9)
+    // roll review no trigger position markers in roll (time pentagon tip (col, 30), top-bar
+    // triangle row 9)
     inp.h_pos_ps = 0;
     let v = live(&inp, &mut t, TextBlocks::ALL);
     // marker pixels: the look's chrome_tests (roll_hides_the_trigger_markers)
@@ -554,7 +561,8 @@ fn look_eng4_digits() {
     }
 }
 
-/// The fw redraws only the top bar (rows 0..KEY_AREA.y0) on a power change; every power state differs there only.
+/// The fw redraws only the top bar (rows 0..KEY_AREA.y0) on a power change; every power state
+/// differs there only.
 #[test]
 fn power_slot_changes_stay_in_the_top_bar() {
     use crate::draw::KEY_AREA;

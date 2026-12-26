@@ -1,5 +1,6 @@
-//! Drawing primitives of the overlay screens (rectangles, lines, text at a baseline) and the trace-area geometry they
-//! clip to. Every screen module draws through these; they sit below the screens.
+//! Drawing primitives of the overlay screens (rectangles, lines, text at a baseline) and the
+//! trace-area geometry they clip to. Every screen module draws through these; they sit below the
+//! screens.
 
 use crate::{Code, Frame};
 use embedded_graphics::prelude::*;
@@ -30,8 +31,8 @@ pub(crate) fn px(f: &mut Frame, x: i32, y: i32, c: Code) {
     }
 }
 
-/// Lines and boxes go through `fill_solid` (whole bytes, clipped to the band; a per-pixel `px` made a key-area
-/// rect ~176 us of a 229 us host draw).
+/// Lines and boxes go through `fill_solid` (whole bytes, clipped to the band; a per-pixel `px` made
+/// a key-area rect ~176 us of a 229 us host draw).
 pub(crate) fn hline(f: &mut Frame, x0: i32, x1: i32, y: i32, c: Code) {
     rect(f, Area { x0, x1, y0: y, y1: y }, c);
 }
@@ -74,7 +75,8 @@ pub(crate) fn text_width(s: &str) -> i32 {
 pub(crate) const CELL_H: i32 = 12;
 pub(crate) const CELL_BASE: i32 = 9;
 
-/// Opaque text cell with its top row on `top`: the cell (text width x CELL_H) filled, then FACE_S at `top + CELL_BASE`.
+/// Opaque text cell with its top row on `top`: the cell (text width x CELL_H) filled, then FACE_S
+/// at `top + CELL_BASE`.
 pub(crate) fn text_cell(f: &mut Frame, s: &str, x: i32, top: i32, ink: Code, fill: Code) {
     if !f.rows_hit(top, top + CELL_H - 1) {
         return;
@@ -84,9 +86,9 @@ pub(crate) fn text_cell(f: &mut Frame, s: &str, x: i32, top: i32, ink: Code, fil
     text(f, s, x, top + CELL_BASE, ink);
 }
 
-/// A readout text in the slot `x .. x_end` (exclusive) with its baseline on `row`: the `label` at `x`, the
-/// `value` ends at `x_end` (numbers right-aligned to the slot end); an empty label right-aligns the value
-/// alone. A slot narrower than the text grows to the text width.
+/// A readout text in the slot `x .. x_end` (exclusive) with its baseline on `row`: the `label` at
+/// `x`, the `value` ends at `x_end` (numbers right-aligned to the slot end); an empty label
+/// right-aligns the value alone. A slot narrower than the text grows to the text width.
 pub(crate) fn slot_text(
     f: &mut Frame,
     (label, value): (&str, &str),
@@ -105,7 +107,8 @@ fn put_slot(f: &mut Frame, (label, value): (&str, &str), x: i32, value_x: i32, r
     text(f, value, value_x, row, c);
 }
 
-/// `slot_text` as an opaque cell with its top row on `top`: the slot `x .. x_end` x CELL_H filled with `fill`, then the text.
+/// `slot_text` as an opaque cell with its top row on `top`: the slot `x .. x_end` x CELL_H filled
+/// with `fill`, then the text.
 pub(crate) fn slot_cell(
     f: &mut Frame,
     s: (&str, &str),
@@ -163,9 +166,9 @@ pub(crate) fn value_text(f: &mut Frame, s: &str, x: i32, x_end: i32, row: i32, c
 }
 
 /// Per-view checks (FACE_S through `text` / `slot_text` / `slot_cell`): the ink stays
-/// inside each view's box and the numbers end at their slot end (the value's last ink column within the right bearing
-/// of the slot end). The note line, the decode row, the About and mismatch panels keep their own box tests
-/// (note_tests `check`, decode_view_tests, about / fpga_image tests).
+/// inside each view's box and the numbers end at their slot end (the value's last ink column within
+/// the right bearing of the slot end). The note line, the decode row, the About and mismatch panels
+/// keep their own box tests (note_tests `check`, decode_view_tests, about / fpga_image tests).
 #[cfg(test)]
 mod fresh_view_tests {
     use super::*;
@@ -179,8 +182,9 @@ mod fresh_view_tests {
         xs.fold(None, |s, x| Some(s.map_or((x, x), |(a, _): (i32, i32)| (a, x))))
     }
 
-    /// The value of a slot ends at `x_end`: last ink column in `x_end - 4 ..= x_end - 1` (FACE_S right bearing <= 3: "1"); the
-    /// search runs to `x_end + 2` (the next slot or a frame starts further right).
+    /// The value of a slot ends at `x_end`: last ink column in `x_end - 4 ..= x_end - 1` (FACE_S
+    /// right bearing <= 3: "1"); the search runs to `x_end + 2` (the next slot or a frame starts
+    /// further right).
     fn ends_at_slot_end(img: &Image, c: Code, x0: i32, x_end: i32, y0: i32, y1: i32, what: &str) {
         let (first, last) =
             ink_span(img, c, x0, x_end + 2, y0, y1).unwrap_or_else(|| panic!("{what}: no ink"));

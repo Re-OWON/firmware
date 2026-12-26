@@ -210,14 +210,14 @@ fn upload_spans(p: &mut TakeRunPass<'_>) {
 #[inline(never)]
 fn pass_loop_tick(p: &mut TakeRunPass<'_>, stepped: bool) {
     // count the run that just ended, start the next one (RUN or held; a host read-out first).
-    // Runs also during self-cal and autoset: their passes read the measurements of these runs (a pass's
-    // restart fails the run in flight, `same`); PHASE SCAN, RELOAD and the Self-cal Done rescan do not wait
-    // for the run: past their gate (scan_gate) they abort it first (scan_preempt: no failed count, no
-    // LOOP_RETRY_MS delay), and PHASE SCAN / RELOAD then run inside their command handler, so no pass
-    // (and no run) happens during the scan. A pending Save -> Reference takes the finished run's spans first (8.x-REF).
-    // The decode job's key (RUN and held alike; the reason for none goes to the bus row); its reads ride
-    // on the loop's runs (no own take, no claim): held runs read until the job is Done, RUN runs
-    // paced (decode::job)
+    // Runs also during self-cal and autoset: their passes read the measurements of these runs (a
+    // pass's restart fails the run in flight, `same`); PHASE SCAN, RELOAD and the Self-cal Done
+    // rescan do not wait for the run: past their gate (scan_gate) they abort it first
+    // (scan_preempt: no failed count, no LOOP_RETRY_MS delay), and PHASE SCAN / RELOAD then run
+    // inside their command handler, so no pass (and no run) happens during the scan. A pending Save
+    // -> Reference takes the finished run's spans first (8.x-REF). The decode job's key (RUN and
+    // held alike; the reason for none goes to the bus row); its reads ride on the loop's runs (no
+    // own take, no claim): held runs read until the job is Done, RUN runs paced (decode::job)
     let want = decode_want(p.fpga, p.acq);
     let acq = &mut *p.acq;
     acq.decode.note_idle(want.err());
@@ -228,7 +228,8 @@ fn pass_loop_tick(p: &mut TakeRunPass<'_>, stepped: bool) {
         end: app::take_loop::RunEnd::of(acq.take_run.outcome()),
         fft_take_on: acq.loop_fft_take_on,
         held: acq.loop_hold.held(),
-        // Only while a console SHADOW result is kept (the held check reads the bus only for a failed / waiting one)
+        // Only while a console SHADOW result is kept (the held check reads the bus only for a
+        // failed / waiting one)
         #[cfg(feature = "debug-cmds")]
         console_kept: acq.take_loop.console_holds()
             && acq.take_run.result_current(

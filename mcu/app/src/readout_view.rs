@@ -1,6 +1,6 @@
-//! Measure readout decisions of the measure tick: Math-source gating, the statistics push on a fresh run, the
-//! MEAS_SHOW_MS latch, the chosen kinds, the Trend kind + range and the counter source. Plain inputs, no bus: the fw
-//! keeps the stats snap and the bus reads. Cold, own frames.
+//! Measure readout decisions of the measure tick: Math-source gating, the statistics push on a
+//! fresh run, the MEAS_SHOW_MS latch, the chosen kinds, the Trend kind + range and the counter
+//! source. Plain inputs, no bus: the fw keeps the stats snap and the bus reads. Cold, own frames.
 use fpgamap::take_run::RunMeas;
 use scope_core::channel::ChannelId;
 use scope_core::{
@@ -14,14 +14,16 @@ use ui::screen::{CounterShown, MeasShown};
 
 mod cold;
 
-/// Measurement readout refresh at most this often (readable digits; each refresh = one frame redraw + upload).
+/// Measurement readout refresh at most this often (readable digits; each refresh = one frame
+/// redraw + upload).
 pub const MEAS_SHOW_MS: u32 = 500;
 
 /// No counter value for this long after a change of the channel's front end: the FPGA edge levels
 /// follow the new signal after at most 16 ticks and the last pair with a false event is replaced 4
 /// ticks later (671 ms).
 pub const COUNTER_HOLD_MS: u32 = 700;
-/// One tick of the FPGA stats block (2^22 clocks): a signal with a longer period replaces a wrong pair later, after up to 3 periods more.
+/// One tick of the FPGA stats block (2^22 clocks): a signal with a longer period replaces a wrong
+/// pair later, after up to 3 periods more.
 const COUNTER_TICK_MS: u32 = 33;
 
 /// The longest hold: the widest `ticks` the register table holds is 2^27 clocks = 1074 ms (the
@@ -34,16 +36,20 @@ const _: () = assert!(
         <= 4_000
 );
 
-/// Holds the counter readings of a channel back after a V/div, offset, coupling, invert, on/off, 20 MHz bandwidth
-/// limit or probe change, and after a change between two samples of one channel and one of each (`AcqRegs::interleave`):
-/// the second ADC lane then changes its input, and its first samples can be a false edge. The readings are blanked where they are read from the FPGA, so the screen and the USB replies follow the same rule.
+/// Holds the counter readings of a channel back after a V/div, offset, coupling, invert, on/off, 20
+/// MHz bandwidth limit or probe change, and after a change between two samples of one channel and
+/// one of each (`AcqRegs::interleave`): the second ADC lane then changes its input, and its first
+/// samples can be a false edge. The readings are blanked where they are read from the FPGA, so the
+/// screen and the USB replies follow the same rule.
 pub struct CounterHold {
-    /// Front end, 20 MHz bandwidth limit, probe factor and `interleave` of the last look; None = none yet (a hold starts with the first one).
+    /// Front end, 20 MHz bandwidth limit, probe factor and `interleave` of the last look; None =
+    /// none yet (a hold starts with the first one).
     seen: [Option<(Channel, bool, u64, bool)>; 2],
     since: [u32; 2],
     /// Length of the running hold; 0 = none.
     hold_ms: [u32; 2],
-    /// Period of the last shown reading (0 = none): the signal at the input is the same after the change.
+    /// Period of the last shown reading (0 = none): the signal at the input is the same after the
+    /// change.
     period_ms: [u32; 2],
 }
 
@@ -66,7 +72,8 @@ impl CounterHold {
     }
 }
 
-/// What the screen last showed of the readout: the caches the redraw compare reads (held state .. statistics).
+/// What the screen last showed of the readout: the caches the redraw compare reads (held state ..
+/// statistics).
 pub struct ReadoutShown {
     /// the held state the top bar last showed (a finished Single changes it without a key).
     held: bool,
@@ -80,7 +87,8 @@ pub struct ReadoutShown {
     meas: MeasShown,
     /// Statistics of the readout source's kinds over the finished runs.
     stats: Stats,
-    /// Kinds (bit = `Kind::index`) a running data log writes; they are refreshed whether shown or not (0 = no log).
+    /// Kinds (bit = `Kind::index`) a running data log writes; they are refreshed whether shown or
+    /// not (0 = no log).
     log_mask: u16,
 }
 
@@ -180,9 +188,10 @@ impl ReadoutShown {
         counter(&mut self.counter, &self.counter_hold, s, setup, meas_last, ms);
     }
 
-    /// The statistics follow the Source (reset on a Setup / Source change); a fresh run pushes every kind. Every
-    /// MEAS_SHOW_MS (while a measurement is chosen or the Trend is on) the Stats stamp latches and the chosen and the logged kinds' values
-    /// are stored (a shown change redraws: ui::screen::dirty).
+    /// The statistics follow the Source (reset on a Setup / Source change); a fresh run pushes
+    /// every kind. Every MEAS_SHOW_MS (while a measurement is chosen or the Trend is on) the Stats
+    /// stamp latches and the chosen and the logged kinds' values are stored (a shown change
+    /// redraws: ui::screen::dirty).
     #[inline(never)]
     pub fn readout(
         &mut self,
@@ -241,8 +250,9 @@ impl Default for ReadoutShown {
     }
 }
 
-/// Source Math reads `math_take` (ground 0, the Math item's unit) while the Math item is on and both channels
-/// are; a channel reads its `meas_last` while it is on; else None ('-' for every value).
+/// Source Math reads `math_take` (ground 0, the Math item's unit) while the Math item is on and
+/// both channels are; a channel reads its `meas_last` while it is on; else None ('-' for every
+/// value).
 pub(crate) fn source_update(
     src: Source,
     s: &UserSettings,
@@ -287,7 +297,8 @@ pub fn trend(hold: &mut Hold, stats: &Stats, s: &UserSettings, setup: &Setup, fr
 }
 
 /// Frequency counter: every MEAS_SHOW_MS while Counter is on, `shown` (the mHz = the
-/// source's stats events / ticks) is refreshed. `hold`: a held source channel shows no value at once, and its first value right after the hold.
+/// source's stats events / ticks) is refreshed. `hold`: a held source channel shows no value at
+/// once, and its first value right after the hold.
 #[inline(never)]
 fn counter(
     shown: &mut CounterShown,

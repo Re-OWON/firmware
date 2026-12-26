@@ -91,9 +91,9 @@ fn write_app_region(out: &Path, origin: u32, length: u32, ram_end: u32) {
     fs::write(out.join("app_region.rs"), text).unwrap();
 }
 
-/// The restorer: the first two vectors at our app base, the program in the erased gap behind the original bootloader, and
-/// what does not fit there in the app region of the original bootloader, with the vectors that one looks for. The pages in
-/// between are the ones it overwrites.
+/// The restorer: the first two vectors at our app base, the program in the erased gap behind the
+/// original bootloader, and what does not fit there in the app region of the original bootloader,
+/// with the vectors that one looks for. The pages in between are the ones it overwrites.
 fn restorer_script(script: &str, app_base: u32) -> String {
     let base = layout_address("ORIGINAL_APP_BASE");
     let original_app = format!("  ORIGINAL_APP : ORIGIN = {base}, LENGTH = 0x10000");

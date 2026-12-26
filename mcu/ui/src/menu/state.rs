@@ -19,8 +19,8 @@ const MENU_TIME_MS: [u32; 5] = [5_000, 10_000, 20_000, 30_000, 60_000];
 // One time per option of the "Menu time" item (`Menu::tick` clamps an index past them).
 const _: () = assert!(MENU_TIME_MS.len() == defs::MENU_TIME_TEXT.len());
 
-/// A confirming second press counts only this long after the first (key bounce / a nervous double tap
-/// must not turn one press into arm + confirm; the keypad debounce is ~9 ms).
+/// A confirming second press counts only this long after the first (key bounce / a nervous double
+/// tap must not turn one press into arm + confirm; the keypad debounce is ~9 ms).
 pub const CONFIRM_MIN_MS: u32 = 400;
 
 /// Menu depth: top menu + two submenu levels (Measure > Decode > Setup; the others use one).
@@ -56,29 +56,33 @@ const OVERLAY_SAVE_GEN: u8 = TOP.len() as u8 + 1;
 /// `Menu::path_code`: the slot of the last open level.
 pub const PATH_END: u8 = 0xFF;
 
-/// The menu's navigation state: the open path, the confirm prompt, notes, the selected channel, the arrow focus, the
-/// Type list popup. The option values it shows and sets are the model's (`UserSettings`, R3) and the FFT items show
-/// the FFT view's options (owner: the take-run's view config, R3): a key or a draw borrows them.
+/// The menu's navigation state: the open path, the confirm prompt, notes, the selected channel, the
+/// arrow focus, the Type list popup. The option values it shows and sets are the model's
+/// (`UserSettings`, R3) and the FFT items show the FFT view's options (owner: the take-run's view
+/// config, R3): a key or a draw borrows them.
 #[derive(Clone)]
 pub struct Menu {
     path: [Option<(&'static MenuDef, u8)>; DEPTH],
-    /// Slot (0..3) waiting for its confirming second press, and the time of the first press; or (the peek
-    /// list) the Choice slot whose peek list is up and the time of its last step (one storage: the Menu size guard
-    /// below has no slack, review).
+    /// Slot (0..3) waiting for its confirming second press, and the time of the first press; or
+    /// (the peek list) the Choice slot whose peek list is up and the time of its last step (one
+    /// storage: the Menu size guard below has no slack, review).
     pub(super) armed: Option<Armed>,
     last_key_ms: u32,
-    /// Result text of an action that runs on after the key (screenshot: "Saving", "Saved", an error), shown in the box
-    /// of the item with that Act until the next key.
+    /// Result text of an action that runs on after the key (screenshot: "Saving", "Saved", an
+    /// error), shown in the box of the item with that Act until the next key.
     note: Option<ItemNote>,
-    /// The channel the vertical controls act on (0 = CH1, 1 = CH2): the last channel menu opened; it stays when the
-    /// menu closes (manual p12: the CH1/CH2 keys pick the channel the direction keys act on).
+    /// The channel the vertical controls act on (0 = CH1, 1 = CH2): the last channel menu opened;
+    /// it stays when the menu closes (manual p12: the CH1/CH2 keys pick the channel the direction
+    /// keys act on).
     channel: ChannelId,
-    /// What the arrows act on: set by the CH1/2, HOR, Trig keys and the Cursor / FFT rows, unchanged by
-    /// a menu close, the Mode key and any other key; power-up CH1; not saved in the settings.
+    /// What the arrows act on: set by the CH1/2, HOR, Trig keys and the Cursor / FFT rows,
+    /// unchanged by a menu close, the Mode key and any other key; power-up CH1; not saved in the
+    /// settings.
     focus: scope_core::focus::FocusState,
     /// The Type list popup (`Item::Checklist`) is open over its box.
     pub(super) list_open: bool,
-    /// The highlighted entry of that popup (`MEASURE_LIST` index); it stays while the popup is closed.
+    /// The highlighted entry of that popup (`MEASURE_LIST` index); it stays while the popup is
+    /// closed.
     pub(super) type_at: u8,
     /// What the menu shows but does not own (`set_inputs`).
     pub(super) inputs: MenuInputs,
@@ -112,8 +116,8 @@ const CELLS: [(Key, &MenuDef, scope_core::focus::Focus); 4] = {
     ]
 };
 
-// RAM guard (fw stack-frame check): the menu is in the UI state and copied into screen::Drawn, twice
-// in the frame of its update.
+// RAM guard (fw stack-frame check): the menu is in the UI state and copied into screen::Drawn,
+// twice in the frame of its update.
 #[cfg(target_pointer_width = "32")]
 const _: () = assert!(core::mem::size_of::<Menu>() <= 72);
 
@@ -128,8 +132,9 @@ pub enum MenuChange {
 }
 
 impl Menu {
-    /// Compare what `draw` (and the widgets reading the menu) show against `old`; key times are not drawn.
-    /// The model the menu shows is compared by the caller (ui::screen::dirty: `UserSettings`, the FFT view).
+    /// Compare what `draw` (and the widgets reading the menu) show against `old`; key times are not
+    /// drawn. The model the menu shows is compared by the caller (ui::screen::dirty:
+    /// `UserSettings`, the FFT view).
     pub fn drawn_change(&self, old: &Menu) -> MenuChange {
         if self.path != old.path
             || self.armed != old.armed
@@ -175,7 +180,8 @@ impl Menu {
         self.page_shows(|i| matches!(i, Item::Info { info: Info::TurnedOn, .. }))
     }
 
-    /// The "Segments" option shown: the choice clamped to the effective count (Off while no segments are possible).
+    /// The "Segments" option shown: the choice clamped to the effective count (Off while no
+    /// segments are possible).
     pub(super) fn seg_option(&self, u: &UserSettings) -> u8 {
         u.seg_choice().min(self.inputs.seg.max_log2())
     }
@@ -187,8 +193,9 @@ impl Menu {
 
     /// What the arrows act on (the stored focus).
     ///
-    /// CURSOR with Cursor Type None has no line to move (Type set to None by `set_values`: SCPI, a settings recall, Factory
-    /// default): derived here, at read time, so every set path is covered, the arrows go to the focus before.
+    /// CURSOR with Cursor Type None has no line to move (Type set to None by `set_values`: SCPI, a
+    /// settings recall, Factory default): derived here, at read time, so every set path is covered,
+    /// the arrows go to the focus before.
     pub fn focus(&self, u: &UserSettings) -> scope_core::focus::Focus {
         let f = self.focus.focus();
         if f == scope_core::focus::Focus::Cursor && !u.cursor_type_on() {
@@ -198,8 +205,8 @@ impl Menu {
         }
     }
 
-    /// The focus a host render draws (uirender --scope with the console `FOCUS?` reply); the fw sets it only
-    /// through keys and `fft_switched`.
+    /// The focus a host render draws (uirender --scope with the console `FOCUS?` reply); the fw
+    /// sets it only through keys and `fft_switched`.
     #[cfg(any(test, feature = "test-support"))]
     pub fn set_focus(&mut self, f: scope_core::focus::Focus) {
         self.focus = scope_core::focus::FocusState::of(f);
@@ -237,10 +244,10 @@ impl Menu {
         self.disarm();
     }
 
-    /// One key on the DMM / GEN screen (`app::key_route::KeyRoute::Overlay`): the System key opens the System
-    /// menu (GEN: the Save key the `SAVE_GEN` menu); the same key closes it, Return goes up one level, F1..F4 act on the
-    /// shown items. While an overlay is open the key is swallowed otherwise (`Ignored`: the mode screen gets no key, no
-    /// scope menu opens).
+    /// One key on the DMM / GEN screen (`app::key_route::KeyRoute::Overlay`): the System key opens
+    /// the System menu (GEN: the Save key the `SAVE_GEN` menu); the same key closes it, Return goes
+    /// up one level, F1..F4 act on the shown items. While an overlay is open the key is swallowed
+    /// otherwise (`Ignored`: the mode screen gets no key, no scope menu opens).
     pub fn overlay_key(
         &mut self,
         u: &mut UserSettings,
@@ -274,8 +281,9 @@ impl Menu {
         }
     }
 
-    /// The open path as numbers the console reads back (`SETUP3?`): `[top + 1 (0 = closed), page, slot, page, slot, page]`; a
-    /// slot is the Sub item of that level's page that opened the next level, `PATH_END` on the last open level.
+    /// The open path as numbers the console reads back (`SETUP3?`):
+    /// `[top + 1 (0 = closed), page, slot, page, slot, page]`; a slot is the Sub item of that
+    /// level's page that opened the next level, `PATH_END` on the last open level.
     pub fn path_code(&self, u: &UserSettings) -> [u8; 6] {
         let mut out = [0, 0, PATH_END, 0, PATH_END, 0];
         let Some((top, _)) = self.path[0] else { return out };
@@ -296,8 +304,9 @@ impl Menu {
         out
     }
 
-    /// The menu `path_code` describes, reached the way the keys reach it (top key, then the Sub slot's F key) on a copy of the settings `u`; None = a code
-    /// no menu has. `list` = the Type list popup is open.
+    /// The menu `path_code` describes, reached the way the keys reach it (top key, then the Sub
+    /// slot's F key) on a copy of the settings `u`; None = a code no menu has. `list` = the Type
+    /// list popup is open.
     #[cfg(any(test, feature = "test-support"))]
     pub fn from_path_code(
         code: [u8; 6],
@@ -357,7 +366,8 @@ impl Menu {
         self.note == Some(ItemNote::SelfCalRunning)
     }
 
-    /// Remove the item-box note of `act` (its result moved to the note line, `note::Note`; no other act's note goes).
+    /// Remove the item-box note of `act` (its result moved to the note line, `note::Note`; no other
+    /// act's note goes).
     pub fn clear_note(&mut self, act: Act) {
         if self.note.is_some_and(|n| n.act() == act) {
             self.note = None;
@@ -395,8 +405,9 @@ impl Menu {
         }
     }
 
-    /// The confirm question and the peek list are gone (their key, another key, Return, menu time). True = a confirm
-    /// question was up (a peek list never counts: closing it changes no returned Event).
+    /// The confirm question and the peek list are gone (their key, another key, Return, menu time).
+    /// True = a confirm question was up (a peek list never counts: closing it changes no returned
+    /// Event).
     fn disarm(&mut self) -> bool {
         matches!(self.armed.take(), Some(Armed::Confirm(..)))
     }
@@ -520,7 +531,8 @@ impl Menu {
         }
     }
 
-    /// Menu time: closes the bar `Setting::MenuTime` after the last key. True = closed now (redraw).
+    /// Menu time: closes the bar `Setting::MenuTime` after the last key. True = closed now
+    /// (redraw).
     pub fn tick(&mut self, u: &UserSettings, now_ms: u32) -> bool {
         self.follow_decode(u);
         // Same clamp as draw (last option for an index past the options).
@@ -529,8 +541,8 @@ impl Menu {
             self.close();
             return true;
         }
-        // An expired peek list goes without a `true` (the menu stays open, no `menu_closed`): the redraw comes
-        // from `drawn_change` (Sweep::track)
+        // An expired peek list goes without a `true` (the menu stays open, no `menu_closed`): the
+        // redraw comes from `drawn_change` (Sweep::track)
         if matches!(self.armed, Some(Armed::Peek(_, at)) if now_ms.wrapping_sub(at) >= PEEK_MS) {
             self.armed = None;
         }
@@ -547,8 +559,8 @@ mod tests {
         SegShown { count, max: 4, held: false, finished: 1, k: 0, ts_clocks: 0 }
     }
 
-    /// `drawn_change` answers All for a change of any one drawn field, Bar for a new Turned-on minute or the upgrade state,
-    /// Same otherwise (the path compares the page too).
+    /// `drawn_change` answers All for a change of any one drawn field, Bar for a new Turned-on
+    /// minute or the upgrade state, Same otherwise (the path compares the page too).
     #[test]
     #[expect(
         clippy::type_complexity,
@@ -599,8 +611,8 @@ mod tests {
         assert_eq!(up.drawn_change(&base), MenuChange::Bar);
     }
 
-    /// Calls `body` in a thread and fails when it does not finish in time: a `Next` that never ends must fail the test
-    /// instead of hanging it (the spinning thread dies with the test process).
+    /// Calls `body` in a thread and fails when it does not finish in time: a `Next` that never ends
+    /// must fail the test instead of hanging it (the spinning thread dies with the test process).
     fn within_secs<T: Send + 'static>(secs: u64, body: impl FnOnce() -> T + Send + 'static) -> T {
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
@@ -610,7 +622,8 @@ mod tests {
             .expect("Next did not end within the time")
     }
 
-    /// Every (menu, page) of the tree with its open path: the Sub items below the deepest level would need path[DEPTH].
+    /// Every (menu, page) of the tree with its open path: the Sub items below the deepest level
+    /// would need path[DEPTH].
     fn walk(
         path: &mut std::vec::Vec<&'static MenuDef>,
         out: &mut std::vec::Vec<(std::vec::Vec<&'static MenuDef>, u8)>,
@@ -629,8 +642,8 @@ mod tests {
         }
     }
 
-    /// Next goes to the first page after this one with a shown item (cyclic), or stays when there is none; the tree has no
-    /// Sub item at level DEPTH.
+    /// Next goes to the first page after this one with a shown item (cyclic), or stays when there
+    /// is none; the tree has no Sub item at level DEPTH.
     #[test]
     fn next_reaches_the_first_reachable_page_and_ends() {
         let result = within_secs(20, || {

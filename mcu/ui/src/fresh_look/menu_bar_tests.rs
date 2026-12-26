@@ -33,13 +33,15 @@ fn changed_bands(a: &Image, b: &Image) -> crate::BandMask {
     m
 }
 
-/// Mock r2_24 (tray B open / close = bands 23..29): opening the Trigger menu over the scope screen changes exactly the
-/// bands of rows 184..239 (tab, moved status cells, tray), and `screen::dirty` marks a superset of them.
+/// Mock r2_24 (tray B open / close = bands 23..29): opening the Trigger menu over the scope screen
+/// changes exactly the bands of rows 184..239 (tab, moved status cells, tray), and `screen::dirty`
+/// marks a superset of them.
 #[test]
 fn tray_b_open_close_changes_bands_23_to_29() {
     let fx = crate::fixture::Fixture::default();
     let mut m = Menu::default();
-    // focus on TRIG first (the key path sets it on open): the pair then differs by the menu alone (as the mock pair)
+    // focus on TRIG first (the key path sets it on open): the pair then differs by the menu alone
+    // (as the mock pair)
     m.key(Key::Trigger, 0);
     m.key(Key::Return, 10);
     assert!(
@@ -69,8 +71,8 @@ fn tray_b_open_close_changes_bands_23_to_29() {
     assert_eq!(screen::MENU_ROWS, (184, 239), "the menu rows start at the tab");
 }
 
-/// A voltage cursor on row 200 (inside the status cells' rows 196..214 of an open menu) leaves the cell pixels intact:
-/// the cells are drawn at the menu stage, after the cursors.
+/// A voltage cursor on row 200 (inside the status cells' rows 196..214 of an open menu) leaves the
+/// cell pixels intact: the cells are drawn at the menu stage, after the cursors.
 #[test]
 fn cursor_at_row_200_leaves_the_open_menu_cells_intact() {
     let mut fx = crate::fixture::Fixture::default();
@@ -155,7 +157,8 @@ fn upgrade_cell_shows_state() {
     }
 }
 
-/// The menu tab: the def name in upper case, CH1 yellow for the CH1 menu, WHITE for Trigger; one dot per page.
+/// The menu tab: the def name in upper case, CH1 yellow for the CH1 menu, WHITE for Trigger; one
+/// dot per page.
 #[test]
 fn tab_name_colour_and_dots() {
     let mut m = Menu::new();
@@ -175,7 +178,8 @@ fn tab_name_colour_and_dots() {
         !inks(&trig).contains(&crate::carbon::CH1) && inks(&trig).contains(&crate::Code::WHITE),
         "Trigger tab text WHITE"
     );
-    // dots at x 15 + the measured "TRIGGER" width + 3 + 6p, rows 188..190; page 1 shown = WHITE, the next GREY1
+    // dots at x 15 + the measured "TRIGGER" width + 3 + 6p, rows 188..190; page 1 shown = WHITE,
+    // the next GREY1
     let w = FACE_S.width("TRIGGER");
     assert_eq!(
         trig.get(tab_dot_x(w, 0) as usize, 189),
@@ -187,8 +191,8 @@ fn tab_name_colour_and_dots() {
         crate::carbon::GREY1,
         "dot of the next page"
     );
-    // the name's ink rows (WHITE over the name columns): exactly 186..=193 (baseline TAB_TEXT.1 = 194, cap 8 rows) in the
-    // tab rows 184..=195, so two empty rows lie over and under it
+    // the name's ink rows (WHITE over the name columns): exactly 186..=193 (baseline TAB_TEXT.1 =
+    // 194, cap 8 rows) in the tab rows 184..=195, so two empty rows lie over and under it
     let name_rows: Vec<usize> = (184..=195usize)
         .filter(|&y| {
             (TAB_TEXT.0 as usize..(TAB_TEXT.0 + w) as usize)
@@ -199,7 +203,8 @@ fn tab_name_colour_and_dots() {
 }
 
 /// For every menu name (SAVE included) at least one empty column lies between the last ink column
-/// of the upper-case name (pen x `TAB_TEXT.0`) and dot 0, and the dots of up to 5 pages stay inside the tab box.
+/// of the upper-case name (pen x `TAB_TEXT.0`) and dot 0, and the dots of up to 5 pages stay inside
+/// the tab box.
 #[test]
 fn tab_dot_clear_of_name_ink() {
     let s = FACE_S;
@@ -226,7 +231,8 @@ fn tab_dot_clear_of_name_ink() {
                 def.name
             );
             if pages >= 4 {
-                // the room right of the last dot equals the room left of the name: the box is symmetric about the content
+                // the room right of the last dot equals the room left of the name: the box is
+                // symmetric about the content
                 assert_eq!(
                     box_end - last_dot_end,
                     TAB_TEXT.0 - TAB_X0,
@@ -392,7 +398,8 @@ fn slot_fit_list_has_no_overflow() {
 }
 
 ///  More than 13 entries show 13, the current one 6 below the window top where the ends allow
-/// (Trigger Holdoff, 29 entries: current 0, 6, 7, 28 = first shown 0, 0, 1, 16), the column top at row 26.
+/// (Trigger Holdoff, 29 entries: current 0, 6, 7, 28 = first shown 0, 0, 1, 16), the column top at
+/// row 26.
 #[test]
 fn peek_window_of_13() {
     let mut holdoff = 0;
@@ -410,8 +417,9 @@ fn peek_window_of_13() {
     assert_eq!(peek_window(3, 2), (0, 3, 146), "3 entries: all, top 146 (rows 148..183 + pad)");
 }
 
-/// Mock r2_23 (peek list = band_mask(148, 183)): the CH1 menu after `Ch1` against `Ch1, F2, F2, F2` (Coupling back at
-/// DC, the peek up) differs in exactly those bands; `screen::dirty` marks a superset; the expiry frame is the first.
+/// Mock r2_23 (peek list = band_mask(148, 183)): the CH1 menu after `Ch1` against `Ch1, F2, F2, F2`
+/// (Coupling back at DC, the peek up) differs in exactly those bands; `screen::dirty` marks a
+/// superset; the expiry frame is the first.
 #[test]
 fn peek_list_changes_bands_148_to_183() {
     let fx = crate::fixture::Fixture::default();

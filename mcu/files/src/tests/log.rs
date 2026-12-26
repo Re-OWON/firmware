@@ -1,6 +1,7 @@
-//! Host tests of the data log writer (log::LogWriter) on the RAM drive (testdata/drive.rs): every image is checked
-//! by fsck.fat -n (dosfstools) after start, after each flush, after stop, and after a cut at every write step (the
-//! drive's write sequence recorded, the image rebuilt from each prefix of it); the file read back with mtools.
+//! Host tests of the data log writer (log::LogWriter) on the RAM drive (testdata/drive.rs): every
+//! image is checked by fsck.fat -n (dosfstools) after start, after each flush, after stop, and
+//! after a cut at every write step (the drive's write sequence recorded, the image rebuilt from
+//! each prefix of it); the file read back with mtools.
 extern crate std;
 use super::{Ram, delete, ram};
 use crate::log::{LOG_BLOCKS, LogPass, LogWriter, PENDING, Push};
@@ -262,7 +263,8 @@ fn log_cut_at_every_write_step_fsck() {
                 assert!(!ok && entry.is_none() && text.contains("Reclaimed"), "cut {k}: {text}");
                 assert!(!text.contains("Truncat"), "cut {k}: {text}");
             }
-            // the stop's directory write done, the FAT not yet: the chain is longer than the entry (fsck truncates)
+            // the stop's directory write done, the FAT not yet: the chain is longer than the entry
+            // (fsck truncates)
             k if k == n - 1 => {
                 assert_eq!(entry.unwrap().size, log.len() as u32);
                 assert!(!ok && text.contains("cluster chain length is >"), "cut {k}: {text}");

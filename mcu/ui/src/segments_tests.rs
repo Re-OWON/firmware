@@ -38,7 +38,8 @@ fn segments_item_cycles_the_choice_and_shows_it_clamped_to_the_capacity() {
         assert_eq!(m.key(Key::F1, 0), Event::Do(Act::Segments));
         assert_eq!(m.user.seg_choice(), want);
     }
-    // capacity 4 (8K DUAL): a choice of 16 shows as 4 (clamp) and the next press goes on from the shown option
+    // capacity 4 (8K DUAL): a choice of 16 shows as 4 (clamp) and the next press goes on from the
+    // shown option
     m.user.set_seg_choice(4);
     m.menu.set_inputs(m.menu.inputs().with_segments(SegShown {
         count: 4,
@@ -128,8 +129,8 @@ fn ink_in(img: &crate::Image, rows: (i32, i32), code: Code) -> usize {
     n
 }
 
-/// Both states render (filling: "Seg 3/8", held: "2/8 +1.000ms" and the Segment item "2/8"); HDS_RENDER_DIR set = the PPMs
-/// for the review PNGs are written.
+/// Both states render (filling: "Seg 3/8", held: "2/8 +1.000ms" and the Segment item "2/8");
+/// HDS_RENDER_DIR set = the PPMs for the review PNGs are written.
 #[test]
 fn filling_and_held_render() {
     let mut m = page3();
@@ -175,7 +176,8 @@ fn seg_choice_shares_its_byte_without_side_effects() {
     assert_eq!(u.seg_choice(), 4, "clamped (from 2, so a refused 9 is seen)");
 }
 
-/// The packed segment state (7 bytes) keeps every field at its limits: 16 finished, k 15, a 40-bit time, held.
+/// The packed segment state (7 bytes) keeps every field at its limits: 16 finished, k 15, a 40-bit
+/// time, held.
 #[test]
 fn segment_state_round_trips_at_the_field_limits() {
     let mut m = crate::menu::Menu::new();
@@ -205,8 +207,8 @@ fn segment_state_round_trips_at_the_field_limits() {
 }
 
 /// The segment count / capacity math of fw seg_sync (`menu::seg_plan`): not segmented (no
-/// work unless page 3 shows or a count was shown), segmented (count, started only while running), HOR page 3 (the
-/// capacity at the largest choice).
+/// work unless page 3 shows or a count was shown), segmented (count, started only while running),
+/// HOR page 3 (the capacity at the largest choice).
 #[test]
 fn seg_plan_counts_and_capacity() {
     use crate::menu::{SegPlan, seg_plan};
@@ -224,14 +226,16 @@ fn seg_plan_counts_and_capacity() {
         seg_plan(&m.menu, &off, Some(off)),
         Some(SegPlan { count: 1, started: false, max: 16 })
     );
-    // segmented: the user setup (not started), the running one (started); capacity = last max, at least the count
+    // segmented: the user setup (not started), the running one (started); capacity = last max, at
+    // least the count
     let m = Menu::new();
     assert_eq!(seg_plan(&m.menu, &on, None), Some(SegPlan { count: 4, started: false, max: 4 }));
     assert_eq!(
         seg_plan(&m.menu, &off, Some(on)),
         Some(SegPlan { count: 4, started: true, max: 4 })
     );
-    // HOR page 3: the user setup at the largest choice (8 at the default setup), also with nothing segmented
+    // HOR page 3: the user setup at the largest choice (8 at the default setup), also with nothing
+    // segmented
     let m = page3();
     assert_eq!(seg_plan(&m.menu, &off, None), Some(SegPlan { count: 1, started: false, max: 8 }));
     assert_eq!(seg_plan(&m.menu, &on, Some(on)), Some(SegPlan { count: 4, started: true, max: 8 }));

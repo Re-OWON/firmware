@@ -31,7 +31,8 @@ fn word_at(text: &str, pat: &str) -> bool {
     })
 }
 
-/// A row of a per-channel pair is also read through the generated pair array (`regs::EVENTS_CH`, `regs::FIFO`).
+/// A row of a per-channel pair is also read through the generated pair array (`regs::EVENTS_CH`,
+/// `regs::FIFO`).
 fn pair_array(name: &str) -> Option<&str> {
     name.strip_suffix(['1', '2'])
         .filter(|n| n.ends_with("_CH"))

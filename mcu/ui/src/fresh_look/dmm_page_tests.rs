@@ -1,5 +1,6 @@
-//! Fresh-look DMM page drawing tests (default build only): the mock r1_5 geometry (`dmm_screen::page`
-//! consts) and the states the mock lacks, each named `invented_*` (REL chip, meter state texts, note line, OL in RED).
+//! Fresh-look DMM page drawing tests (default build only): the mock r1_5 geometry
+//! (`dmm_screen::page` consts) and the states the mock lacks, each named `invented_*` (REL chip,
+//! meter state texts, note line, OL in RED).
 use super::*;
 use crate::BandFrame;
 use crate::Code;
@@ -46,7 +47,8 @@ fn invented_meter_state_texts() {
     let _ = s.frame(&[0x30, 0, 0, 0, 0, 0x20, 0]);
     let streaming = img(&s);
     for f in [&off, &starting, &streaming] {
-        // the state text sits on the function name's pen, S face GREY2, rows 3..=12; the value place holds the GREY2 dashes
+        // the state text sits on the function name's pen, S face GREY2, rows 3..=12; the value
+        // place holds the GREY2 dashes
         assert!(count(f, (48, 200), (2, 13), GREY2) > 20);
         assert!(count(f, (60, 248), VALUE_ROWS, GREY2) > 50, "dashes in the value place");
         assert_eq!(count(f, (0, 320), VALUE_ROWS, Code::WHITE), 0);
@@ -147,7 +149,8 @@ fn power_symbol_from_the_view() {
     assert_eq!(img(&d).get(290, 4), GROUND, "no power state: no plug");
 }
 
-/// Every band drawn into a band buffer full of junk equals the screen image (the page is opaque and band-exact).
+/// Every band drawn into a band buffer full of junk equals the screen image (the page is opaque and
+/// band-exact).
 #[test]
 fn band_draw_equals_full_draw() {
     let mut d = running();
@@ -177,8 +180,9 @@ fn band_draw_equals_full_draw() {
     }
 }
 
-/// One DMM slot of the slot-fit record (the chrome form of `chrome_tests::slot_fit_records_overflows`): the face, the room and
-/// per text shape (digits as #) the widest instance with the frame it came from.
+/// One DMM slot of the slot-fit record (the chrome form of
+/// `chrome_tests::slot_fit_records_overflows`): the face, the room and per text shape (digits as #)
+/// the widest instance with the frame it came from.
 struct FitSlot {
     name: &'static str,
     face: &'static crate::face::PFont,
@@ -284,7 +288,8 @@ fn fill_state_and_note_texts(sl: &mut FitSlots) {
     }
 }
 
-/// Slots 3..9: the frames decoded per code, bit subsets, range and count (value, unit, range, name).
+/// Slots 3..9: the frames decoded per code, bit subsets, range and count (value, unit, range,
+/// name).
 fn fill_decoded_readings(sl: &mut FitSlots) {
     // Readings: per code the bits it reads. (b4 sign / mV, b5, b6, b7 masks; exp is the b4 bits
     // 3 / 4 / 5 alone.)
@@ -396,12 +401,14 @@ fn print_slot_fit(sl: &FitSlots) -> usize {
     n
 }
 
-/// Asserts 0 overflows (the printed list stays for `--nocapture`): the widest text of each DMM slot against its room (function name x 48..167,
-/// left half of the top bar beside the range; range text right-aligned to 284 from x 168; state texts x 48..284; value
-/// (XL) x 10..247; unit x 254..311; the note x 20..309; tray values 78). The readings are decoded frames
-/// (`dmm::decode`, no session): for each frame code the bits that code reads (decode: b4 sign, exp,
-/// the mV bit; b5 AC/DC; b6 auto and the F / uV bits; b7 the Ohm / Cont / Diode / unit bits, the cap mF bit), the range nibble
-/// 0..=15, the counts 0, 1999, 65534 and 0xFFFF (the value slot per count), exp 1..4, both signs. Run with `--nocapture`.
+/// Asserts 0 overflows (the printed list stays for `--nocapture`): the widest text of each DMM slot
+/// against its room (function name x 48..167, left half of the top bar beside the range; range text
+/// right-aligned to 284 from x 168; state texts x 48..284; value (XL) x 10..247; unit x 254..311;
+/// the note x 20..309; tray values 78). The readings are decoded frames (`dmm::decode`, no
+/// session): for each frame code the bits that code reads (decode: b4 sign, exp, the mV bit; b5
+/// AC/DC; b6 auto and the F / uV bits; b7 the Ohm / Cont / Diode / unit bits, the cap mF bit), the
+/// range nibble 0..=15, the counts 0, 1999, 65534 and 0xFFFF (the value slot per count), exp 1..4,
+/// both signs. Run with `--nocapture`.
 #[test]
 fn slot_fit_list() {
     use crate::face::{FACE_M, FACE_S, FACE_XL};
@@ -449,7 +456,8 @@ fn ink_cols(
 
 #[test]
 fn invented_last_function_named_on_a_page_without_reading() {
-    // an Ohm reading, then the V-input start frame: another input, nothing is named (the plain page)
+    // an Ohm reading, then the V-input start frame: another input, nothing is named (the plain
+    // page)
     let mut d = running();
     let _ = d.frame(&pl(0xB, 0, 1234, 0x20, 0, 0x30, 0));
     let _ = d.frame(&ZERO_V);
@@ -516,7 +524,8 @@ fn last_function_other_pages_unchanged() {
     assert_eq!(count(&starting, (254, 312), (100, 130), GREY2), 0);
 }
 
-/// The host check's reading rows `READING_ROWS` hold every XL glyph's ink and start at the face cap row (no looser, no tighter).
+/// The host check's reading rows `READING_ROWS` hold every XL glyph's ink and start at the face cap
+/// row (no looser, no tighter).
 #[test]
 fn value_rows_cover_every_xl_glyph() {
     let xl = FACE_XL;
@@ -535,7 +544,8 @@ fn value_rows_cover_every_xl_glyph() {
     assert_eq!(top, READING_ROWS.0, "no XL glyph reaches the first row of READING_ROWS");
 }
 
-/// The note line's rows `NOTE_ROWS` hold every S glyph's ink (the host decodes the note over them) and a drawn note leaves no red outside them.
+/// The note line's rows `NOTE_ROWS` hold every S glyph's ink (the host decodes the note over them)
+/// and a drawn note leaves no red outside them.
 #[test]
 fn note_rows_cover_the_note_line() {
     let s = FACE_S;
@@ -566,7 +576,8 @@ fn note_rows_cover_the_note_line() {
     assert_eq!(all, inside, "no red 40 rows above or below NOTE_ROWS");
 }
 
-/// Ink box (x0, x1, y0, y1) of every pixel not GROUND on the top strip rows 0..40 after `no_reading(s, ink, last)` (the dashes sit in the value rows, below).
+/// Ink box (x0, x1, y0, y1) of every pixel not GROUND on the top strip rows 0..40 after
+/// `no_reading(s, ink, last)` (the dashes sit in the value rows, below).
 fn state_ink(s: &str, ink: Code, last: Option<&dmm::Reading>) -> (i32, i32, i32, i32) {
     let f = crate::tests::image(|b| {
         b.clear(GROUND);
@@ -586,11 +597,14 @@ fn state_ink(s: &str, ink: Code, last: Option<&dmm::Reading>) -> (i32, i32, i32,
     )
 }
 
-/// Every state text the page can show without a last function (on the name's pen, `STATE_LEFT`) and with one (right-aligned to `RANGE_END`) lies inside the
-/// range / state rect the host DMM check masks (rects.rs `dmm_page.range_state`; master: left edge 100, "Hold - no reading" starts at 48).
+/// Every state text the page can show without a last function (on the name's pen, `STATE_LEFT`) and
+/// with one (right-aligned to `RANGE_END`) lies inside the range / state rect the host DMM check
+/// masks (rects.rs `dmm_page.range_state`; master: left edge 100, "Hold - no reading" starts at
+/// 48).
 #[test]
 fn state_texts_lie_inside_the_range_state_rect() {
-    // the latest measuring frame's function: the widest name a non-measuring frame carries (DC mV, as the test above) and a plain DC V
+    // the latest measuring frame's function: the widest name a non-measuring frame carries (DC mV,
+    // as the test above) and a plain DC V
     let mut d = running();
     let _ = d.frame(&pl(1, 2, 1234, 0x10, 0x01, 0x20, 0));
     let mv = d.last_function().expect("last function");
@@ -627,7 +641,8 @@ fn range_state_rect() -> (i32, i32, i32, i32) {
     r.expect("dmm_page.range_state exported")
 }
 
-/// Own feature (Min/Max/Avg): the line under the rule appears only with the statistics on, in the three columns.
+/// Own feature (Min/Max/Avg): the line under the rule appears only with the statistics on, in the
+/// three columns.
 #[test]
 fn invented_stats_line_under_the_rule() {
     use crate::dmm_screen::page::STATS_AT;

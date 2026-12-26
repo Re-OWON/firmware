@@ -1,5 +1,5 @@
-//! A sequential read of a file walks the FAT once per cluster, not once per sector from the first cluster
-//! and gives the bytes of a fresh read after a write, a truncation or a jump back.
+//! A sequential read of a file walks the FAT once per cluster, not once per sector from the first
+//! cluster and gives the bytes of a fresh read after a write, a truncation or a jump back.
 use super::*;
 use crate::test_support::MemDisk as Mem;
 use crate::tests::clusters::formatted;
@@ -41,7 +41,8 @@ fn with_file(name: &str, sectors: &str, clusters: usize) -> (Counting, Volume, E
     (Counting { m, fat, fat_reads: 0 }, v, e, bytes)
 }
 
-/// The file in pieces of `piece` bytes; the FAT reads it took. `kept` = one Cursor over the whole read.
+/// The file in pieces of `piece` bytes; the FAT reads it took. `kept` = one Cursor over the whole
+/// read.
 fn read_pieces(
     d: &mut Counting,
     v: &Volume,
@@ -108,8 +109,8 @@ fn a_read_after_a_write_a_truncation_or_a_jump_back_is_a_fresh_read() {
     let n = v.read_from(&mut d, &e, 29 * SECTOR as u32, &mut buf, &mut cur).unwrap();
     assert!(buf[..n] == fresh(&mut d, &v, &e, 29 * SECTOR, 3 * SECTOR)[..]);
     assert_eq!(buf[SECTOR..2 * SECTOR], block);
-    // a truncation: the file shorter in new clusters; a fresh cursor reads the new file, a kept one of the
-    // old chain does not match it (another first cluster) and starts over
+    // a truncation: the file shorter in new clusters; a fresh cursor reads the new file, a kept one
+    // of the old chain does not match it (another first cluster) and starts over
     let mut sec = [0u8; SECTOR];
     let (e2, old) = v.replace_len(&mut d, &mut sec, "BIG.BIN", 5 * SECTOR as u32).unwrap();
     v.free_chain(&mut d, &mut sec, old).unwrap();

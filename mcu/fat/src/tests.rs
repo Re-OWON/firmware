@@ -264,7 +264,8 @@ fn boot_code_that_starts_with_a_jump_does_not_hide_partition_0() {
 
 #[test]
 fn superfloppy_mkdir_create_fsck_clean() {
-    // A host reformat without a partition table: 8 MB, 4096 B sectors, 1 sector/cluster, FAT12, 1 FAT, 512 root entries.
+    // A host reformat without a partition table: 8 MB, 4096 B sectors, 1 sector/cluster, FAT12, 1
+    // FAT, 512 root entries.
     let p = std::env::temp_dir().join(format!("fat_test_{}_mkfs.img", std::process::id()));
     let st = Command::new("mkfs.fat")
         .args(["-C", "-F", "12", "-S", "4096", "-s", "1", "-f", "1", "-r", "512", "-n", "HDS"])
@@ -325,7 +326,8 @@ fn rejects_other_geometries_and_names() {
 
 #[test]
 fn create_len_sizes_the_file_in_bytes_in_the_root() {
-    // Screenshot file: IMAGEn.BMP = 153,666 B -> 38 clusters, size field exact, last cluster writable, fsck clean.
+    // Screenshot file: IMAGEn.BMP = 153,666 B -> 38 clusters, size field exact, last cluster
+    // writable, fsck clean.
     let mut m = drive();
     let v = Volume::mount(&mut m).unwrap();
     let mut buf = [0u8; SECTOR];
@@ -370,7 +372,8 @@ fn open_len_creates_a_missing_file_then_reuses_it() {
 
 #[test]
 fn remove_frees_a_host_file_with_its_long_name() {
-    // CSV export replace: a host-written waveform1.csv (long-name entry + 3 clusters) is removed fsck-clean, then recreated.
+    // CSV export replace: a host-written waveform1.csv (long-name entry + 3 clusters) is removed
+    // fsck-clean, then recreated.
     let mut m = drive();
     let p = tmp("remove_in", &m.d[0x3F000..]);
     let src = std::env::temp_dir().join(format!("fat_test_{}_wave.csv", std::process::id()));
@@ -414,8 +417,9 @@ fn remove_frees_a_host_file_with_its_long_name() {
     fsck_clean("remove_recreate", &m.d[0x3F000..]);
 }
 
-/// `remove` with a path (`settings::table::keep` replaces SYSTEM/TABLE.BIN of another size): a host-written file with a
-/// long name in the sub directory goes with its long-name entries, fsck-clean, and nothing around it changes.
+/// `remove` with a path (`settings::table::keep` replaces SYSTEM/TABLE.BIN of another size): a
+/// host-written file with a long name in the sub directory goes with its long-name entries,
+/// fsck-clean, and nothing around it changes.
 #[test]
 fn remove_in_a_sub_directory_with_a_long_name() {
     let mut m = drive();
@@ -466,13 +470,14 @@ fn remove_in_a_sub_directory_with_a_long_name() {
     );
 }
 
-/// A file in the first entry of a second directory cluster: the walk back over long-name entries stops at the cluster
-/// start. The 32 bytes in front of it (the end of the previous sector, here the data of TABLE.BIN) look like a long-name
-/// entry and must not be marked deleted.
+/// A file in the first entry of a second directory cluster: the walk back over long-name entries
+/// stops at the cluster start. The 32 bytes in front of it (the end of the previous sector, here
+/// the data of TABLE.BIN) look like a long-name entry and must not be marked deleted.
 #[test]
 fn remove_stops_at_the_start_of_a_directory_cluster() {
     let mut m = drive();
-    // FAT12: SYSTEM = clusters 2, 4; the new file's data = cluster 5 (the entry of cluster n is at byte n * 3 / 2)
+    // FAT12: SYSTEM = clusters 2, 4; the new file's data = cluster 5 (the entry of cluster n is at
+    // byte n * 3 / 2)
     m.d[0x40003..0x40009].copy_from_slice(&[0x04, 0xF0, 0xFF, 0xFF, 0xFF, 0xFF]);
     let mut e = [0u8; 32];
     e[..11].copy_from_slice(b"LATER   TXT");
@@ -505,8 +510,9 @@ fn remove_stops_at_the_start_of_a_directory_cluster() {
 
 #[test]
 fn replace_len_reuses_the_chain_or_keeps_the_old_file_until_the_new_chain_is_in() {
-    // CSV export replace: same cluster count = entry + chain reused (one directory-sector write, no FAT write); another
-    // count = new chain first, entry repointed, old chain freed by free_chain (a later step); full drive = old file intact.
+    // CSV export replace: same cluster count = entry + chain reused (one directory-sector write, no
+    // FAT write); another count = new chain first, entry repointed, old chain freed by free_chain
+    // (a later step); full drive = old file intact.
     let mut m = drive();
     let v = Volume::mount(&mut m).unwrap();
     let mut buf = [0u8; SECTOR];
@@ -562,9 +568,9 @@ fn free_runs(m: &mut Mem, v: &Volume) -> (u32, u32) {
 }
 
 /// A whole-record K32 CSV (~460 KB) on a drive without room for it: replace_len answers NoSpace
-/// before any write (0 sector writes), the old WAVE1.CSV and the FAT byte for byte as before. Both a drive with fewer
-/// free clusters than the file needs and one with enough free clusters but no contiguous run of them (alloc is
-/// contiguous first-fit: the export needs one free run).
+/// before any write (0 sector writes), the old WAVE1.CSV and the FAT byte for byte as before. Both
+/// a drive with fewer free clusters than the file needs and one with enough free clusters but no
+/// contiguous run of them (alloc is contiguous first-fit: the export needs one free run).
 #[test]
 fn replace_len_without_room_for_a_k32_export_writes_nothing() {
     let mut m = drive();
@@ -637,8 +643,9 @@ fn remove_refuses_a_file_that_is_not_the_one_looked_up() {
     assert_eq!(v.remove(&mut m, &mut buf, "", &host), Err(Error::Changed), "already gone");
 }
 
-/// fsck.fat -n of a state with exactly `n` lost (unreferenced, allocated) clusters and nothing else wrong: the
-/// by-design window between `replace_len` (new chain in, old chain unreferenced) and `free_chain(old)`.
+/// fsck.fat -n of a state with exactly `n` lost (unreferenced, allocated) clusters and nothing else
+/// wrong: the by-design window between `replace_len` (new chain in, old chain unreferenced) and
+/// `free_chain(old)`.
 fn fsck_lost(name: &str, vol: &[u8], n: u32) {
     let p = tmp(name, vol);
     let out =
@@ -660,11 +667,12 @@ fn fsck_lost(name: &str, vol: &[u8], n: u32) {
 }
 
 /// The fw save path replayed on the drive image with
-/// IMAGE1.BMP (153666 B) present. Call order as the `files` crate's CSV save: Step::Open = `replace_len`, Step::Free = `free_chain(old)`
-/// when old >= 2, Step::Write = `write_block_at` per cluster, abort = `free_chain(old)` (Free step only) + `remove`.
-/// WAVE1.CSV sizes 398079, 804934, 193717, 231322 (each a different cluster count = new chain, old freed), then a WAVE2.CSV
-/// abort from the Write step and one from the Free step. fsck.fat clean after every step; at the end the free-cluster count
-/// = start - the clusters of the live files (IMAGE1.BMP + the last WAVE1.CSV).
+/// IMAGE1.BMP (153666 B) present. Call order as the `files` crate's CSV save: Step::Open =
+/// `replace_len`, Step::Free = `free_chain(old)` when old >= 2, Step::Write = `write_block_at` per
+/// cluster, abort = `free_chain(old)` (Free step only) + `remove`. WAVE1.CSV sizes 398079, 804934,
+/// 193717, 231322 (each a different cluster count = new chain, old freed), then a WAVE2.CSV abort
+/// from the Write step and one from the Free step. fsck.fat clean after every step; at the end the
+/// free-cluster count = start - the clusters of the live files (IMAGE1.BMP + the last WAVE1.CSV).
 #[test]
 fn replay_fw_save_path_fsck_clean() {
     let mut m = drive();
@@ -686,14 +694,16 @@ fn replay_fw_save_path_fsck_clean() {
     let (free_img, _) = free_runs(&mut m, &v);
     assert_eq!(free0 - free_img, image, "IMAGE1.BMP was created here (38 clusters)");
     fsck_clean("d7_image1", &m.d[0x3F000..]);
-    // the four WAVE1.CSV exports: Open, Free (when a chain is replaced), Write all clusters, fsck clean after each step
+    // the four WAVE1.CSV exports: Open, Free (when a chain is replaced), Write all clusters, fsck
+    // clean after each step
     let mut prev = 0u32;
     for (n, len) in [398_079u32, 804_934, 193_717, 231_322].into_iter().enumerate() {
         let (e, old) = v.replace_len(&mut m, &mut buf, "WAVE1.CSV", len).unwrap();
         assert_eq!(e.size, len);
         assert_eq!(old != 0, prev != 0, "export {n}: a replaced file hands back its chain");
         if old >= 2 {
-            // by design (replace_len doc): the replaced chain has no entry until the Free step = lost clusters only
+            // by design (replace_len doc): the replaced chain has no entry until the Free step =
+            // lost clusters only
             fsck_lost("d7_open", &m.d[0x3F000..], cl(prev));
         } else {
             fsck_clean("d7_open", &m.d[0x3F000..]);
@@ -733,8 +743,8 @@ fn replay_fw_save_path_fsck_clean() {
     v.remove(&mut m, &mut buf, "", &e).unwrap();
     assert_eq!(v.lookup(&mut m, "WAVE2.CSV"), Ok(None));
     fsck_clean("d7_w2_write_abort", &m.d[0x3F000..]);
-    // WAVE2.CSV abort from the Free step: a complete export (57 clusters), then a new one of another size (new chain,
-    // old chain not yet freed); both freed
+    // WAVE2.CSV abort from the Free step: a complete export (57 clusters), then a new one of
+    // another size (new chain, old chain not yet freed); both freed
     let (e, _) = v.replace_len(&mut m, &mut buf, "WAVE2.CSV", 231_322).unwrap();
     for i in 0..cl(231_322) {
         v.write_block_at(&mut m, "WAVE2.CSV", &e, i, &pattern(120 + i as u8)).unwrap();

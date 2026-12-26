@@ -1,5 +1,6 @@
-//! Host tests of the FFT export (fft_csv::FftCsvIo): a held view (synthetic column codes with a 10 kHz line at 1 MS/s,
-//! 16K points), the file against the columns and the peak table, a CH1+CH2 view, refusals and a trace that changes.
+//! Host tests of the FFT export (fft_csv::FftCsvIo): a held view (synthetic column codes with a 10
+//! kHz line at 1 MS/s, 16K points), the file against the columns and the peak table, a CH1+CH2
+//! view, refusals and a trace that changes.
 use super::*;
 use crate::export::SHORT_ROW;
 use crate::fft_csv::{FftCsvIo, NAME, Scale};
@@ -20,8 +21,8 @@ fn view() -> Fft {
     Fft { on: true, peaks: true, ..Fft::default() }
 }
 
-/// A trace whose columns are code `base` with a line of `top` at column `at`; the run's peak recorded as the label's
-/// (bin of the line, the line's dBFS code).
+/// A trace whose columns are code `base` with a line of `top` at column `at`; the run's peak
+/// recorded as the label's (bin of the line, the line's dBFS code).
 fn trace(f: &Fft, base: i16, at: usize, top: i16) -> Trace {
     let mut cols = [base; COLUMNS];
     cols[at] = top;
@@ -53,8 +54,9 @@ fn run(io: &mut FftCsvIo, d: &mut Ram, traces: &[Trace; 2]) -> Outcome {
     panic!("the export did not end");
 }
 
-/// One spectrum: header, 300 column rows (centre frequency rising, level in dBFS tenths), the peak section; the strongest
-/// file row is the peak table's row 1 column and the levels agree within 0.1 dB.
+/// One spectrum: header, 300 column rows (centre frequency rising, level in dBFS tenths), the peak
+/// section; the strongest file row is the peak table's row 1 column and the levels agree within 0.1
+/// dB.
 #[test]
 fn export_writes_the_columns_and_the_peak_table() {
     let f = view();
@@ -109,7 +111,8 @@ fn export_writes_the_columns_and_the_peak_table() {
     println!("{}", l[COLUMNS + 1..].concat().replace("\r\n", "\n"));
 }
 
-/// CH1+CH2 with both shown: a level field per lane, the header names both; refusals: FFT off, no spectrum, a running export.
+/// CH1+CH2 with both shown: a level field per lane, the header names both; refusals: FFT off, no
+/// spectrum, a running export.
 #[test]
 fn both_lanes_and_refusals() {
     let f = Fft { source: FftSource::Both { next_ch2: false }, ..view() };
@@ -147,7 +150,8 @@ fn both_lanes_and_refusals() {
     );
 }
 
-/// A new FFT run while the file is written (the columns differ from the request's) ends the export "No data".
+/// A new FFT run while the file is written (the columns differ from the request's) ends the export
+/// "No data".
 #[test]
 fn a_changed_trace_ends_the_export() {
     let f = view();
@@ -181,8 +185,8 @@ fn an_equal_change_of_two_columns_ends_the_export() {
     assert_eq!(run(&mut io, &mut d, &flat(&[200, 232])).note, FileResult::NoData);
 }
 
-/// The dBV Unit: the header and the peak header name dBV and every level is the dBFS export's level plus the channel's
-/// offset (CH1+CH2: each lane its own); the Math source stays dBFS.
+/// The dBV Unit: the header and the peak header name dBV and every level is the dBFS export's level
+/// plus the channel's offset (CH1+CH2: each lane its own); the Math source stays dBFS.
 #[test]
 fn dbv_unit_writes_dbv_levels() {
     const OFF: [Scale; 2] =

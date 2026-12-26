@@ -224,7 +224,8 @@ fn count(verdicts: &[(u32, Verdict)], v: Verdict) -> usize {
     verdicts.iter().filter(|x| x.1 == v).count()
 }
 
-/// The device's format (two places of the files), and formats of a PC: the default (4 sectors per cluster), 2 and 8.
+/// The device's format (two places of the files), and formats of a PC: the default (4 sectors per
+/// cluster), 2 and 8.
 fn drives() -> [Vec<u8>; 5] {
     [drive(), drive_moved(), formatted(&[]), formatted(&["-s", "2"]), formatted(&["-s", "8"])]
 }
@@ -474,8 +475,9 @@ fn no_guard_without_a_complete_table() {
     assert_eq!(find(vec![0xFF; 0x80_0000]), None);
 }
 
-/// A drive whose lookup of TABLE.BIN reads four directory blocks: `SYSTEM` is in the second block of the root,
-/// TABLE.BIN in the second block of `SYSTEM`'s first cluster, and the root starts with a deleted entry.
+/// A drive whose lookup of TABLE.BIN reads four directory blocks: `SYSTEM` is in the second block
+/// of the root, TABLE.BIN in the second block of `SYSTEM`'s first cluster, and the root starts with
+/// a deleted entry.
 fn drive_deep() -> Vec<u8> {
     let mut d = formatted(&["-s", "2"]);
     let (v, system, table) = places(&d);
@@ -516,9 +518,9 @@ fn places(d: &[u8]) -> (Volume, u32, u32) {
     (v, system, table)
 }
 
-/// A PC makes the journal hold an open record of `image` for the block at `target`, and then changes the bytes of the
-/// block at `edit` so that the next boot takes it for a write of our own that was cut. The PC is stopped at the first
-/// refusal. The drive after that boot.
+/// A PC makes the journal hold an open record of `image` for the block at `target`, and then
+/// changes the bytes of the block at `edit` so that the next boot takes it for a write of our own
+/// that was cut. The PC is stopped at the first refusal. The drive after that boot.
 fn boot_after_crafted_record(
     d: &[u8],
     target: u32,
@@ -577,7 +579,8 @@ fn a_fat_head_broken_for_a_crafted_record_keeps_the_table() {
     assert!(faults.is_empty(), "{faults:#?}");
 }
 
-/// Every directory block that the lookup of TABLE.BIN reads: its first entry zeroed, or made one that no PC writes.
+/// Every directory block that the lookup of TABLE.BIN reads: its first entry zeroed, or made one
+/// that no PC writes.
 #[test]
 fn a_directory_head_broken_for_a_crafted_record_keeps_the_table() {
     let zeroed: Vec<(usize, u8)> = (0..ENTRY).map(|i| (i, 0)).collect();
@@ -603,8 +606,8 @@ fn a_directory_head_broken_for_a_crafted_record_keeps_the_table() {
     assert!(faults.is_empty(), "{faults:#?}");
 }
 
-/// The zeroed first entry of `SYSTEM` alone hides the file, and the file's own cluster is then a target of the journal
-/// through any directory entry that leads there.
+/// The zeroed first entry of `SYSTEM` alone hides the file, and the file's own cluster is then a
+/// target of the journal through any directory entry that leads there.
 #[test]
 fn a_hidden_table_is_not_overwritten() {
     let mut d = drive();
@@ -639,8 +642,9 @@ fn a_hidden_table_is_not_overwritten() {
     assert!(hidden.is_empty() && kept, "before the boot: {hidden:?}, content kept: {kept}");
 }
 
-/// A zero as the first byte of any entry in front of `SYSTEM` (root) or TABLE.BIN (`SYSTEM`), in the block of that entry
-/// or in an earlier one, hides the file for `lookup`; the guard refuses it. A deleted mark (byte 0xE5) in its place passes.
+/// A zero as the first byte of any entry in front of `SYSTEM` (root) or TABLE.BIN (`SYSTEM`), in
+/// the block of that entry or in an earlier one, hides the file for `lookup`; the guard refuses it.
+/// A deleted mark (byte 0xE5) in its place passes.
 #[test]
 fn a_zero_in_a_later_entry_in_front_of_the_file_is_refused() {
     let mut faults = Vec::new();
@@ -674,7 +678,8 @@ fn a_zero_in_a_later_entry_in_front_of_the_file_is_refused() {
     assert!(faults.is_empty(), "{faults:#?}");
 }
 
-/// What some systems do while a volume is mounted: the top two bits of FAT entry 1 say "in use" and "disk errors".
+/// What some systems do while a volume is mounted: the top two bits of FAT entry 1 say "in use" and
+/// "disk errors".
 #[test]
 fn a_dirty_mark_in_the_fat_passes() {
     for d in drives().into_iter().chain([drive_deep()]) {
@@ -690,7 +695,8 @@ fn a_dirty_mark_in_the_fat_passes() {
     }
 }
 
-/// A label goes into the first free entry of the root, also when that is the first one of a block, and is changed there.
+/// A label goes into the first free entry of the root, also when that is the first one of a block,
+/// and is changed there.
 #[test]
 fn a_new_volume_label_passes() {
     for (n, d) in drives().into_iter().chain([drive_deep()]).enumerate() {

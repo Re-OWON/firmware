@@ -1,10 +1,11 @@
-//! Capture phase choice of a fresh FPGA configuration (boot, RELOAD; ex fw acquire.rs `establish` / `calibrate` /
-//! `check` / `traced`): the stored phase of the loaded configuration's key after a `check_logged`, else a
-//! scan (`calibrate`), with the poll budgets, the watchdog kicks inside the waits and the trace / scan log the
-//! console reports (PHASE?, PHASE LOG?). Generic over the `Bus` and a watchdog kick callback; the time base and the
-//! scan log ring are the caller's (`ScanHost`: the fw's DWT + static ring). The configuration key (scope_core::phase::PhaseKey)
-//! and the stored phase stay with the caller: it hands in the lookup result (`Stored`) and stores a clean
-//! scan (`Choice::take_scanned`). Host tests: tests/phase_choice.rs (bus model `Eye`).
+//! Capture phase choice of a fresh FPGA configuration (boot, RELOAD; ex fw acquire.rs `establish` /
+//! `calibrate` / `check` / `traced`): the stored phase of the loaded configuration's key after a
+//! `check_logged`, else a scan (`calibrate`), with the poll budgets, the watchdog kicks inside the
+//! waits and the trace / scan log the console reports (PHASE?, PHASE LOG?). Generic over the `Bus`
+//! and a watchdog kick callback; the time base and the scan log ring are the caller's (`ScanHost`:
+//! the fw's DWT + static ring). The configuration key (scope_core::phase::PhaseKey) and the stored
+//! phase stay with the caller: it hands in the lookup result (`Stored`) and stores a clean scan
+//! (`Choice::take_scanned`). Host tests: tests/phase_choice.rs (bus model `Eye`).
 use super::{
     Check, CheckBudget, Record, Scan, ScanCtx, ScanWindow, Trace, calibrate, check_logged,
     scan_offsets, scan_setup,
@@ -15,8 +16,9 @@ use scope_core::fe::Cal;
 use scope_core::readout::Claim;
 use scope_core::setup::Setup;
 
-/// What a choice needs besides the bus and the claim: the calibration, the user setup (the scan setup derives from it),
-/// the host's watchdog kick (every SCAN_KICK_POLLS waits), time base and scan log.
+/// What a choice needs besides the bus and the claim: the calibration, the user setup (the scan
+/// setup derives from it), the host's watchdog kick (every SCAN_KICK_POLLS waits), time base and
+/// scan log.
 pub struct ScanEnv<'a> {
     pub cal: &'a Cal,
     pub setup: &'a Setup,
@@ -43,9 +45,10 @@ pub enum KeyUse {
     Match,
 }
 
-/// Phase scan bounds in 10 us polls (`ScanHost::poll`): 0.8 s per record, 10 s per scan. One record may take
-/// SCAN_RECORD_POLLS (0.8 s > the FPGA forced record after 0.537 s without a trigger edge, autoset::AUTO_TIMEOUT_MS: the
-/// first record after the scan setup came later than 0.3 s on the device), the whole scan SCAN_BUDGET_POLLS.
+/// Phase scan bounds in 10 us polls (`ScanHost::poll`): 0.8 s per record, 10 s per scan. One record
+/// may take SCAN_RECORD_POLLS (0.8 s > the FPGA forced record after 0.537 s without a trigger edge,
+/// autoset::AUTO_TIMEOUT_MS: the first record after the scan setup came later than 0.3 s on the
+/// device), the whole scan SCAN_BUDGET_POLLS.
 pub const SCAN_RECORD_POLLS: u32 = 80_000;
 pub const SCAN_BUDGET_POLLS: u32 = 1_000_000;
 /// Watchdog reload period inside the scan waits: 1 s of polls, far below the ~19 s FWDGT, so the
@@ -53,25 +56,27 @@ pub const SCAN_BUDGET_POLLS: u32 = 1_000_000;
 /// counted) does not race the FWDGT; the budgets still bound every scan, so a hung FPGA ends the
 /// scan, not the kicks.
 pub const SCAN_KICK_POLLS: u32 = 100_000;
-/// Check of a stored phase, one budget per stage (CheckBudget). Until one 1.5 s budget covered all: on a cold
-/// power-on the centring took 3-4 trim steps (48 / 60 records) and the budget ran out at the first judged phase (PHASE?
-/// `settle 20 budget void 46 ms 1581`), so the stored phase stayed unchecked.
-/// Centring: CENTRE_RECORDS_MAX (96) records. Cold records cost up to ~2_200 polls each (150_000
-/// polls spent by >= 69 / >= 81 records; warm ~720 polls, PHASE LOG? 8.4 ms apart), the first after
-/// the scan setup up to ~54_000 (forced record, autoset::AUTO_TIMEOUT_MS): 96 x 2_200 = 211_200 ->
-/// 2.2 s.
+/// Check of a stored phase, one budget per stage (CheckBudget). Until one 1.5 s budget covered all:
+/// on a cold power-on the centring took 3-4 trim steps (48 / 60 records) and the budget ran out at
+/// the first judged phase (PHASE? `settle 20 budget void 46 ms 1581`), so the stored phase stayed
+/// unchecked. Centring: CENTRE_RECORDS_MAX (96) records. Cold records cost up to ~2_200 polls each
+/// (150_000 polls spent by >= 69 / >= 81 records; warm ~720 polls, PHASE LOG? 8.4 ms apart), the
+/// first after the scan setup up to ~54_000 (forced record, autoset::AUTO_TIMEOUT_MS): 96 x 2_200 =
+/// 211_200 -> 2.2 s.
 pub const CHECK_CENTRE_BUDGET_POLLS: u32 = 250_000;
-/// Settle + 3 judged phases: 26..47 records when settled (~0.7 s cold); 1.5 s. Out of budget = Unproven = the stored
-/// phase is kept, so a RELOAD does not block for the post-RELOAD settle tail.
-/// Worst case (boot): check 4.0 s + Glitch rescan SCAN_BUDGET_POLLS 10 s = 14.0 s of polls (+ ~5 % record read-out
-/// outside the polls, 1581 ms for 1.5 s) ~14.8 s; the waits reload the watchdog (SCAN_KICK_POLLS), the UI waits that long.
+/// Settle + 3 judged phases: 26..47 records when settled (~0.7 s cold); 1.5 s. Out of budget =
+/// Unproven = the stored phase is kept, so a RELOAD does not block for the post-RELOAD settle tail.
+/// Worst case (boot): check 4.0 s + Glitch rescan SCAN_BUDGET_POLLS 10 s = 14.0 s of polls (+ ~5 %
+/// record read-out outside the polls, 1581 ms for 1.5 s) ~14.8 s; the waits reload the watchdog
+/// (SCAN_KICK_POLLS), the UI waits that long.
 pub const CHECK_VERDICT_BUDGET_POLLS: u32 = 150_000;
 
 use scope_core::phase::Stored;
 
 /// The caller's time base and scan log (fw: the DWT cycle counter, the debugger-read static ring).
 pub trait ScanHost {
-    /// One poll wait (fw: 10 us by the DWT; a slow-flash asm::delay took ~30 us), so the poll counts are time.
+    /// One poll wait (fw: 10 us by the DWT; a slow-flash asm::delay took ~30 us), so the poll
+    /// counts are time.
     fn poll(&self);
     /// Watchdog kick, every SCAN_KICK_POLLS polls of a scan.
     fn kick(&self);
@@ -213,7 +218,8 @@ impl Choice {
         self.checked = None;
     }
 
-    /// The next establish scans (forget + one-shot force): a clean result replaces the stored phase.
+    /// The next establish scans (forget + one-shot force): a clean result replaces the stored
+    /// phase.
     pub fn rescan(&mut self) {
         self.forget();
         self.next = NextChoice::Scan;
@@ -266,8 +272,9 @@ impl Choice {
         }
     }
 
-    /// Phase of a fresh configuration: the stored phase of its key after a check (Clean / Unproven keep it), else a
-    /// scan (`calibrate`). The scan setup is written; the caller writes the user setup and applies the phase afterwards.
+    /// Phase of a fresh configuration: the stored phase of its key after a check (Clean / Unproven
+    /// keep it), else a scan (`calibrate`). The scan setup is written; the caller writes the user
+    /// setup and applies the phase afterwards.
     #[inline(never)]
     pub fn establish<B: Bus>(
         &mut self,
@@ -284,7 +291,8 @@ impl Choice {
             Stored::NoneStored => (KeyUse::None, None),
         };
         self.key_use = key_use;
-        // a forced scan (Self-cal Done, PHASE SCAN) that finds no clean run keeps the stored phase too
+        // a forced scan (Self-cal Done, PHASE SCAN) that finds no clean run keeps the stored phase
+        // too
         let forced = matches!(rule, NextChoice::Scan | NextChoice::PauseBeforeForcedScan);
         if let Some(p) = keep.filter(|_| !forced) {
             let check = self.check(bus, claim, env, p);
@@ -301,11 +309,13 @@ impl Choice {
         Some(self.calibrate(bus, claim, env, keep))
     }
 
-    /// Scan every phase with the scan setup (calibrate) and keep the centre of the clean run (FALLBACK if no
-    /// phase or every phase is clean or the lanes never flip at GND). ~1 s after a settled offset (settle + 2 records per phase); up to
-    /// ~5.5 s settle after an offset step / RELOAD; at most SCAN_BUDGET_POLLS (~10 s) in all. A clean result waits in
-    /// take_scanned. `keep` = the stored phase of this key (a Glitch check's rescan or a forced scan): kept when the
-    /// scan finds no clean run (a large input crossing GND glitches every phase), no bad phase or does not settle, else FALLBACK.
+    /// Scan every phase with the scan setup (calibrate) and keep the centre of the clean run
+    /// (FALLBACK if no phase or every phase is clean or the lanes never flip at GND). ~1 s after a
+    /// settled offset (settle + 2 records per phase); up to ~5.5 s settle after an offset step /
+    /// RELOAD; at most SCAN_BUDGET_POLLS (~10 s) in all. A clean result waits in take_scanned.
+    /// `keep` = the stored phase of this key (a Glitch check's rescan or a forced scan): kept when
+    /// the scan finds no clean run (a large input crossing GND glitches every phase), no bad phase
+    /// or does not settle, else FALLBACK.
     fn calibrate<B: Bus>(
         &mut self,
         bus: &mut B,
@@ -337,8 +347,9 @@ impl Choice {
         check
     }
 
-    /// `job` (the scan or the check of a stored phase) on the scan setup (written first), with the waits (one
-    /// ScanHost::poll each, `kick` every SCAN_KICK_POLLS) and the trace / log / duration for PHASE? and PHASE LOG?.
+    /// `job` (the scan or the check of a stored phase) on the scan setup (written first), with the
+    /// waits (one ScanHost::poll each, `kick` every SCAN_KICK_POLLS) and the trace / log / duration
+    /// for PHASE? and PHASE LOG?.
     #[inline(never)]
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     fn traced<B: Bus>(
@@ -391,8 +402,8 @@ impl Choice {
     }
 }
 
-/// The scan setup's register writes (start::start) in their own frame: inlined, start's frame pushed traced past the
-/// stack guard's 1 KB (fw stack_guard.rs: no frame > 1 KB).
+/// The scan setup's register writes (start::start) in their own frame: inlined, start's frame
+/// pushed traced past the stack guard's 1 KB (fw stack_guard.rs: no frame > 1 KB).
 #[inline(never)]
 fn write_scan_setup<B: Bus>(bus: &mut B, cal: &Cal, scan: &Setup) {
     crate::start::start(bus, cal, scan);

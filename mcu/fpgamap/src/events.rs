@@ -15,7 +15,8 @@ pub const DEFINED: u16 = regs::events::RECORD_DONE
     | regs::events::FIFO_UNDERRUN
     | regs::events::STREAM_OVERRUN;
 
-/// Slots of `EventCounts::underrun_by`: one per read-out `Holder` (`Holder as usize`) + the last one = nobody held.
+/// Slots of `EventCounts::underrun_by`: one per read-out `Holder` (`Holder as usize`) + the last
+/// one = nobody held.
 pub const BY_SLOTS: usize = HOLDERS.len() + 1;
 /// Slot of 'no holder held the read-out at the poll'.
 pub const BY_NONE: usize = HOLDERS.len();
@@ -53,13 +54,14 @@ pub struct EventCounts {
     /// bit 4: a pointer row written beyond its stream
     pub stream_overrun: u32,
     /// Bit 0 (record done) sightings: one per pass that read it set, wrapping (the host reads it
-    /// before and after an action and judges 'a record finished' by the count rising; the register bit itself is
-    /// cleared by `poll` within one pass, so `REG? 15` almost never shows it). Not shown in `LOOP?` (no room): `LOOP EV?`.
+    /// before and after an action and judges 'a record finished' by the count rising; the register
+    /// bit itself is cleared by `poll` within one pass, so `REG? 15` almost never shows it). Not
+    /// shown in `LOOP?` (no room): `LOOP EV?`.
     pub record_done: u32,
     /// The fifo underrun sightings by the read-out holder at that poll (slot = `Holder as usize`,
-    /// `BY_NONE` = nobody held). The poll runs once per main-loop pass, so a holder here held across the pass boundary
-    /// in which the bit was read. Holders may coexist (readout::rule): each held one is counted, so the slots can sum
-    /// to more than `fifo_underrun`.
+    /// `BY_NONE` = nobody held). The poll runs once per main-loop pass, so a holder here held
+    /// across the pass boundary in which the bit was read. Holders may coexist (readout::rule):
+    /// each held one is counted, so the slots can sum to more than `fifo_underrun`.
     pub underrun_by: [u32; BY_SLOTS],
 }
 
@@ -73,8 +75,8 @@ impl EventCounts {
         }
     }
 
-    /// Count the error bits of one read events word seen while `readout` was held as it is now; returns the bits to
-    /// write back to clear them (0 = no write).
+    /// Count the error bits of one read events word seen while `readout` was held as it is now;
+    /// returns the bits to write back to clear them (0 = no write).
     pub fn count(&mut self, word: u16, readout: &ReadOut) -> u16 {
         let seen = word & DEFINED;
         if seen & regs::events::FIFO_UNDERRUN != 0 {
@@ -96,8 +98,8 @@ impl EventCounts {
         seen
     }
 
-    /// One pass: read 0x0F, count, write the read bits back (one read, at most one write). `readout` = the arbiter,
-    /// for the underrun attribution.
+    /// One pass: read 0x0F, count, write the read bits back (one read, at most one write).
+    /// `readout` = the arbiter, for the underrun attribution.
     pub fn poll<B: Bus>(&mut self, bus: &mut B, readout: &ReadOut) {
         let clear = self.count(bus.read_events(regs::EVENTS), readout);
         if clear != 0 {
@@ -181,7 +183,8 @@ mod tests {
 
     #[test]
     fn clear_writes_back_only_the_read_bits() {
-        // bit 4 sets between the read and the write: the write carries bits 3 and 0 only, bit 4 is read next pass
+        // bit 4 sets between the read and the write: the write carries bits 3 and 0 only, bit 4 is
+        // read next pass
         let (mut c, mut m) = (EventCounts::new(), model(0b001001));
         let clear = c.count(m.read_events(regs::EVENTS), &ReadOut::new());
         m.pending |= 1 << 4;

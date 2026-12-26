@@ -1,6 +1,7 @@
-//! Host tests of SYSTEM/TABLE.BIN (`table::keep`): what it says and does with a missing, equal, differing, foreign or
-//! unusable file, with a drive that is no volume, with a calibration that is not sound, and a power cut at every flash
-//! operation of the restore. The file is the original firmware's: its own settings, this unit's calibration, a check value.
+//! Host tests of SYSTEM/TABLE.BIN (`table::keep`): what it says and does with a missing, equal,
+//! differing, foreign or unusable file, with a drive that is no volume, with a calibration that is
+//! not sound, and a power cut at every flash operation of the restore. The file is the original
+//! firmware's: its own settings, this unit's calibration, a check value.
 use super::calib::{self, LEN, sound};
 use super::table::{PATH, State, keep};
 use super::tests_calib::{Chip, area, file};
@@ -30,7 +31,8 @@ fn query<D: Disk>(d: &mut D, flash: &[u8; LEN]) -> State {
     keep(d, &mut [0; SECTOR], flash, false)
 }
 
-/// The original firmware's check value of `b`: CRC, polynomial 0x1021, 32-bit register, signed bytes.
+/// The original firmware's check value of `b`: CRC, polynomial 0x1021, 32-bit register, signed
+/// bytes.
 fn check_value(b: &[u8]) -> [u8; 4] {
     let mut c = 0i32;
     for &x in b {
@@ -92,8 +94,8 @@ fn put_file<D: Disk<Error = ()>>(d: &mut D, bytes: &[u8]) {
     v.write_block_at(&mut Unlocked(d), PATH, &e, 0, &sector).unwrap();
 }
 
-/// A file `len` bytes long with `dest` (a path with mtools' "::") written by the PC: `mcopy` makes a long name where the
-/// name is not a plain 8.3 name in capitals.
+/// A file `len` bytes long with `dest` (a path with mtools' "::") written by the PC: `mcopy` makes
+/// a long name where the name is not a plain 8.3 name in capitals.
 fn host_file(d: &mut MemDisk, dest: &str, len: usize) {
     static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -128,7 +130,8 @@ fn long_names(d: &MemDisk) -> usize {
         .count()
 }
 
-/// The two files beside TABLE.BIN that no restore may touch: SYSTEM/CALIB.BIN (made by the boot) and KEEP.TXT in the root.
+/// The two files beside TABLE.BIN that no restore may touch: SYSTEM/CALIB.BIN (made by the boot)
+/// and KEEP.TXT in the root.
 fn with_other_files(mut d: MemDisk) -> MemDisk {
     assert_eq!(calib::keep(&mut d, &mut [0; SECTOR], &area(), true), Ok(calib::State::Equal));
     let (v, mut buf) = (Volume::mount(&mut d).unwrap(), [0; SECTOR]);
@@ -143,7 +146,8 @@ fn others<D: Disk<Error = ()>>(d: &mut D) -> [Option<std::vec::Vec<u8>>; 2] {
     [file(d, "SYSTEM/CALIB.BIN"), file(d, "KEEP.TXT")]
 }
 
-/// The unit's calibration area as the original firmware's emulation left it in table_A.bin: that master, then a pattern.
+/// The unit's calibration area as the original firmware's emulation left it in table_A.bin: that
+/// master, then a pattern.
 fn unit_area(table: &[u8]) -> [u8; LEN] {
     let mut a = area();
     a[..MASTER_LEN].copy_from_slice(&table[MASTER_SHIFT..CAL_END]);
@@ -156,7 +160,8 @@ fn recorded_table() -> std::vec::Vec<u8> {
 }
 
 /// What the original firmware writes when it finds no TABLE.BIN (its test case "A file missing",
-/// its code run on the unit's drive image): this unit's calibration area gives the same bytes, with SYSTEM or without it.
+/// its code run on the unit's drive image): this unit's calibration area gives the same bytes, with
+/// SYSTEM or without it.
 #[recorded("../../work/main/table_bin_emu/table_A.bin")]
 #[test]
 fn missing_gives_the_file_the_original_firmware_makes() {
@@ -264,8 +269,8 @@ fn the_record_of_an_instrument_is_written_back_equal() {
     assert_eq!(file(&mut d, PATH).unwrap()[MASTER_SHIFT..CAL_END], table[MASTER_SHIFT..CAL_END]);
 }
 
-/// The two bytes of the calibration part that the original firmware writes in normal use are no difference: the file stays.
-/// Their neighbours are.
+/// The two bytes of the calibration part that the original firmware writes in normal use are no
+/// difference: the file stays. Their neighbours are.
 #[test]
 fn bytes_of_normal_use_do_not_differ() {
     let (mut d, flash) = (without_file(), area());
@@ -284,7 +289,8 @@ fn bytes_of_normal_use_do_not_differ() {
     }
 }
 
-/// Its own settings, a right check value and this unit's calibration: it is what the original firmware saves, kept.
+/// Its own settings, a right check value and this unit's calibration: it is what the original
+/// firmware saves, kept.
 #[test]
 fn settings_of_the_original_firmware_with_a_right_check_value_are_kept() {
     let (mut d, flash) = (without_file(), area());
@@ -300,7 +306,8 @@ fn settings_of_the_original_firmware_with_a_right_check_value_are_kept() {
     assert_eq!(file(&mut d, PATH).unwrap(), f);
 }
 
-/// Another size, with a long name, in two clusters or none: removed with its long name and its clusters, then made anew.
+/// Another size, with a long name, in two clusters or none: removed with its long name and its
+/// clusters, then made anew.
 #[test]
 fn a_file_of_another_size_is_replaced() {
     let flash = area();
@@ -338,14 +345,16 @@ fn a_file_of_another_size_is_replaced() {
         let other = others(&mut d);
         assert_eq!(query(&mut d, &flash), State::Differs, "{len} bytes with a long name");
         assert_eq!(restore(&mut d, &flash), State::Equal, "{len} bytes with a long name");
-        // the right size is written in place and keeps its name; another size is removed with its long-name entries
+        // the right size is written in place and keeps its name; another size is removed with its
+        // long-name entries
         assert_eq!(long_names(&d) == 0, len != 2156, "{len} bytes with a long name");
         assert_eq!(file(&mut d, PATH).unwrap(), good_file);
         assert_eq!(others(&mut d), other);
     }
 }
 
-/// The cases left open by decision: the file stays Differs, nothing is written, every other file is untouched.
+/// The cases left open by decision: the file stays Differs, nothing is written, every other file is
+/// untouched.
 #[test]
 fn a_directory_or_a_protected_file_of_another_size_stays_differs() {
     let flash = area();
@@ -382,8 +391,8 @@ fn with_fat(entries: &[(u16, u16)]) -> MemDisk {
     d
 }
 
-/// A FAT that does not give the file exactly one cluster of its own: the restore gives it a new one and frees nothing.
-/// Cluster 3 is the file's, clusters from 1000 on are free.
+/// A FAT that does not give the file exactly one cluster of its own: the restore gives it a new one
+/// and frees nothing. Cluster 3 is the file's, clusters from 1000 on are free.
 #[test]
 fn a_broken_cluster_chain_is_left_and_the_file_gets_its_own_cluster() {
     const END: u16 = 0xFFF;
@@ -495,7 +504,8 @@ fn a_second_entry_at_the_cluster_of_the_table_keeps_its_bytes() {
     }
 }
 
-/// A restore that finds the file and the calibration unsound writes nothing: an erased or torn master is never copied.
+/// A restore that finds the file and the calibration unsound writes nothing: an erased or torn
+/// master is never copied.
 #[test]
 #[expect(
     clippy::type_complexity,
@@ -522,8 +532,8 @@ fn an_unsound_calibration_writes_nothing() {
     }
 }
 
-/// A drive that is no volume, or a damaged one: no panic, nothing written outside the volume, and where there is no volume
-/// nothing at all.
+/// A drive that is no volume, or a damaged one: no panic, nothing written outside the volume, and
+/// where there is no volume nothing at all.
 #[test]
 fn a_garbage_drive_writes_nothing() {
     let flash = area();
@@ -561,8 +571,9 @@ fn a_garbage_drive_writes_nothing() {
     }
 }
 
-/// Cut `restore` on `image` at every flash operation. The file is then equal, differing or missing, never zeros that carry a
-/// right check value, every other file of the drive is unchanged, and the next restore ends equal and writes nothing more.
+/// Cut `restore` on `image` at every flash operation. The file is then equal, differing or missing,
+/// never zeros that carry a right check value, every other file of the drive is unchanged, and the
+/// next restore ends equal and writes nothing more.
 fn cut_everywhere(name: &str, image: std::vec::Vec<u8>, flash: &[u8; LEN], least_ops: usize) {
     let start = Chip { d: image, ops: 0, read: (0, 0), cut: None, dead: false };
     let other = others(&mut start.clone());

@@ -86,7 +86,8 @@ impl Unit {
         self.host_takes();
     }
 
-    /// READ(10) of one block, then held passes until the block and its status are there or the host gives up.
+    /// READ(10) of one block, then held passes until the block and its status are there or the host
+    /// gives up.
     fn read_block(&mut self, served: bool) -> usize {
         let mut cbw = Vec::new();
         cbw.extend_from_slice(&0x43425355u32.to_le_bytes());

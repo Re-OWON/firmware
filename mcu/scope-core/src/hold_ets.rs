@@ -1,9 +1,10 @@
 //! Equivalent-time sampling (ETS): HOR page 1 Acquisition "ETS". The FPGA
-//! has no trigger-fraction register; the phase of a record against the sample clock is the trig_align skip
-//! (`trig_align::phase_of`): the trace is drawn `skip` interpolated outputs late, so source sample s of the take lands
-//! on output (= column) c = (s - 3) x ratio - skip (its phase-0 output, `interp::point` phase 0 = the sample itself).
-//! Over records of an asynchronous signal the residue skip mod ratio takes every value, so the columns between the
-//! samples of one record are filled by the samples of other records.
+//! has no trigger-fraction register; the phase of a record against the sample clock is the
+//! trig_align skip (`trig_align::phase_of`): the trace is drawn `skip` interpolated outputs late,
+//! so source sample s of the take lands on output (= column) c = (s - 3) x ratio - skip (its
+//! phase-0 output, `interp::point` phase 0 = the sample itself). Over records of an asynchronous
+//! signal the residue skip mod ratio takes every value, so the columns between the samples of one
+//! record are filled by the samples of other records.
 //!
 //! Storage: the Hold buffer's words (hold.rs, Hold mode Normal while ETS is chosen: the words are
 //! unused then), one bin per column (2 columns when ratio > ETS_WIDE_RATIO), word = {mean i16 in
@@ -29,7 +30,8 @@ pub const ETS_MIN_RATIO: u16 = 5;
 pub const ETS_WIDE_RATIO: u16 = 20;
 /// Fed records a bin stays filled without a hit; records without lock before the timeout clear.
 pub const ETS_AGE: u16 = 256;
-/// Smallest code step of the crossing's sample bracket a record is fed with (a shallow slope gives no phase).
+/// Smallest code step of the crossing's sample bracket a record is fed with (a shallow slope gives
+/// no phase).
 pub const ETS_MIN_STEP: i16 = 8;
 /// Longest run of adjacent empty bins a locked lane may have (worst interpolation gap).
 pub const ETS_MAX_GAP: usize = 3;
@@ -64,10 +66,12 @@ pub struct EtsRun<'a> {
     pub setup: &'a Setup,
     /// RUN/STOP stopped (RecordView::stopped): the bins are frozen, the shown state kept
     pub stopped: bool,
-    /// the setup may feed: edge trigger, not Single, not segmented, not 64K, no XY, the display read not paired (Math)
+    /// the setup may feed: edge trigger, not Single, not segmented, not 64K, no XY, the display
+    /// read not paired (Math)
     pub eligible: bool,
-    /// the gain row of each lane in force for the record (signed 12 bit, 1024 = identity; `trig_align::code64`): the
-    /// acquisition low-pass / high resolution, a GND input and the interleaved SINGLE read give 1024
+    /// the gain row of each lane in force for the record (signed 12 bit, 1024 = identity;
+    /// `trig_align::code64`): the acquisition low-pass / high resolution, a GND input and the
+    /// interleaved SINGLE read give 1024
     pub gain: [i16; 2],
 }
 
@@ -85,9 +89,10 @@ pub struct EtsSrc<'a> {
 pub struct EtsPhase {
     /// the drawn skip (outputs)
     pub skip: u16,
-    /// the ETS placement skip (`trig_align::ets_place`: the crossing on the source samples by a 16-tap windowed sinc;
-    /// the drawn skip's crossing comes from the drawn outputs, whose interpolation error near Nyquist moves it with the
-    /// phase by up to +-2 columns at 0.4 cycle per sample and would smear the bins)
+    /// the ETS placement skip (`trig_align::ets_place`: the crossing on the source samples by a
+    /// 16-tap windowed sinc; the drawn skip's crossing comes from the drawn outputs, whose
+    /// interpolation error near Nyquist moves it with the phase by up to +-2 columns at 0.4 cycle
+    /// per sample and would smear the bins)
     pub place: u16,
     /// crossing found, skip unclamped and bracket step >= ETS_MIN_STEP
     pub ok: bool,
@@ -234,9 +239,9 @@ impl Hold {
         self.ets.state == EtsState::Lock
     }
 
-    /// Clears the bins and the histogram and sets the state to `state` (the counts fed / rejected stay: `ETS?`
-    /// totals since ETS was chosen). One out-of-line copy for its five callers (flash growth: each
-    /// inlined copy carried the histogram clear and both lane fills).
+    /// Clears the bins and the histogram and sets the state to `state` (the counts fed / rejected
+    /// stay: `ETS?` totals since ETS was chosen). One out-of-line copy for its five callers (flash
+    /// growth: each inlined copy carried the histogram clear and both lane fills).
     // ETS-only, once per ETS record; size over speed
     #[cfg_attr(target_os = "none", optimize(size))]
     #[inline(never)]
@@ -248,7 +253,8 @@ impl Hold {
         self.for_hold_lanes(|_, words| words.fill(bin_word(MEAN_EMPTY, 0)));
     }
 
-    /// A Hold reset (mode change, Trend switch, a CH1+CH2 FFT frame) refilled the words: the bins start again.
+    /// A Hold reset (mode change, Trend switch, a CH1+CH2 FFT frame) refilled the words: the bins
+    /// start again.
     pub(super) fn ets_restart(&mut self) {
         self.ets_clear(EtsState::Fill);
     }
@@ -266,8 +272,9 @@ impl Hold {
         SPAN_COLS / bin_cols(u16::from(self.ets.ratio))
     }
 
-    /// Source samples `x` (the INTERP take, trig_align) drawn `skip` outputs late into the bins of `lane`; the samples
-    /// before `from` (held copies of the first sample of the record) feed no bin, the index of the others stays that of `x`.
+    /// Source samples `x` (the INTERP take, trig_align) drawn `skip` outputs late into the bins of
+    /// `lane`; the samples before `from` (held copies of the first sample of the record) feed no
+    /// bin, the index of the others stays that of `x`.
     // ETS-only, once per ETS record; size over speed
     #[cfg_attr(target_os = "none", optimize(size))]
     fn ets_feed(&mut self, lane: usize, src: EtsSrc<'_>, ratio: u16, skip: u16, gain: i16) {
@@ -286,9 +293,9 @@ impl Hold {
         }
     }
 
-    /// Bins unhit for ETS_AGE fed records become empty (every ETS_AGE fed records, so a stamp never wraps unseen).
-    /// The histogram is halved: it judges about the records of the bins, not the whole session, so
-    /// a signal that turns to one residue loses the lock.
+    /// Bins unhit for ETS_AGE fed records become empty (every ETS_AGE fed records, so a stamp never
+    /// wraps unseen). The histogram is halved: it judges about the records of the bins, not the
+    /// whole session, so a signal that turns to one residue loses the lock.
     fn ets_age(&mut self) {
         self.ets.hist.iter_mut().for_each(|h| *h /= 2);
         let stamp = self.ets.stamp;
@@ -405,7 +412,8 @@ impl Hold {
             if self.ets.stamp.is_multiple_of(ETS_AGE) {
                 self.ets_age();
             }
-            // the bin class of the record: its columns' residue (-place) mod ratio (bin = column / width)
+            // the bin class of the record: its columns' residue (-place) mod ratio (bin = column /
+            // width)
             let h = ((ratio - phase.place % ratio) % ratio) as usize * ETS_HIST / ratio as usize;
             self.ets.hist[h] = self.ets.hist[h].saturating_add(1);
             self.ets.place = phase.place;
@@ -414,8 +422,8 @@ impl Hold {
         } else {
             self.ets.rejected = self.ets.rejected.wrapping_add(1);
         }
-        // the timeout counts every record since the last fed record that kept the lock (a rejected record never
-        // renews it: gen off times out with the bins full)
+        // the timeout counts every record since the last fed record that kept the lock (a rejected
+        // record never renews it: gen off times out with the bins full)
         let locked = self.ets_locked(lane);
         if locked && phase.ok {
             self.ets.unlocked = 0;
@@ -453,9 +461,10 @@ impl Hold {
         self.ets.state == EtsState::Lock
     }
 
-    /// The SPAN_COLS points of `lane` drawn from the bin means (codes): one per column; an empty bin linearly
-    /// between its nearest filled neighbours (outer ones on the line of the two nearest filled bins); 2-column bins linearly between
-    /// the bin centres (the first and last column extrapolated from the two outer centres).
+    /// The SPAN_COLS points of `lane` drawn from the bin means (codes): one per column; an empty
+    /// bin linearly between its nearest filled neighbours (outer ones on the line of the two
+    /// nearest filled bins); 2-column bins linearly between the bin centres (the first and last
+    /// column extrapolated from the two outer centres).
     pub fn ets_points(&self, lane: usize, mut f: impl FnMut(i8)) {
         let words = if lane == 0 { &self.lane0 } else { &self.lane1 };
         let w = bin_cols(u16::from(self.ets.ratio));
@@ -467,8 +476,9 @@ impl Hold {
         let line = |p: usize, q: usize, b: usize| {
             mean(p) + (mean(q) - mean(p)) * (b as i32 - p as i32) / (q as i32 - p as i32)
         };
-        // the value of bin b: its mean, else on the line of the nearest filled bins before and after it; an outer empty
-        // bin continues the line of the two nearest filled bins (a repeat drew the edge flat)
+        // the value of bin b: its mean, else on the line of the nearest filled bins before and
+        // after it; an outer empty bin continues the line of the two nearest filled bins (a repeat
+        // drew the edge flat)
         let bin = |b: usize| {
             if self.ets_filled(lane, b) {
                 return mean(b);
@@ -486,9 +496,10 @@ impl Hold {
             let v = if w == 1 {
                 m
             } else {
-                // 3:1 towards the bin centre on this column's side (left half: bin b - 1, right half: b + 1); the first
-                // and last column, with no bin on their side, extrapolate 5:-1 from the bin on the other side (one
-                // formula pair for the four cases: flash growth)
+                // 3:1 towards the bin centre on this column's side (left half: bin b - 1, right
+                // half: b + 1); the first and last column, with no bin on their side, extrapolate
+                // 5:-1 from the bin on the other side (one formula pair for the four cases: flash
+                // growth)
                 let (side, other) = if c % 2 == 0 {
                     (b.wrapping_sub(1), b + 1)
                 } else {
@@ -594,9 +605,9 @@ mod tests {
         h.lane0
     }
 
-    /// A fed source sample s lands in the bin of column (s - 3) x ratio - skip (its phase-0 output); 1 column
-    /// per bin up to ratio 20, 2 above; first hit = the sample, later hits mean += (v - mean) / 4 in 1/64 code; a bin
-    /// unhit for 256 fed records is empty.
+    /// A fed source sample s lands in the bin of column (s - 3) x ratio - skip (its phase-0
+    /// output); 1 column per bin up to ratio 20, 2 above; first hit = the sample, later hits mean
+    /// += (v - mean) / 4 in 1/64 code; a bin unhit for 256 fed records is empty.
     #[test]
     #[expect(
         clippy::needless_range_loop,
@@ -660,9 +671,10 @@ mod tests {
         }
     }
 
-    /// Bins side: a stopped record, a not eligible setup (not Single / edge trigger / ...), a ratio below
-    /// 5, a record without phase (no crossing, clamped skip, bracket step < 8: `EtsPhase::ok` false, trig_align
-    /// `phase_of` tests) and the other lane without a fed trigger-lane read leave the bins unchanged.
+    /// Bins side: a stopped record, a not eligible setup (not Single / edge trigger / ...), a ratio
+    /// below 5, a record without phase (no crossing, clamped skip, bracket step < 8: `EtsPhase::ok`
+    /// false, trig_align `phase_of` tests) and the other lane without a fed trigger-lane read leave
+    /// the bins unchanged.
     #[test]
     fn d3_only_a_phased_running_eligible_record_feeds() {
         let ratio = 10;
@@ -724,8 +736,9 @@ mod tests {
         assert_eq!(h.lane1, lane1, "no trigger-lane read in this frame");
     }
 
-    /// Fill -> Lock when every bin is filled with balanced residues; a setup change and RUN after STOP
-    /// clear the bins; 256 records without lock = Timeout with clear bins; STOP keeps the shown state.
+    /// Fill -> Lock when every bin is filled with balanced residues; a setup change and RUN after
+    /// STOP clear the bins; 256 records without lock = Timeout with clear bins; STOP keeps the
+    /// shown state.
     #[test]
     fn d6_clear_rules_and_states() {
         let ratio = 10;
@@ -876,8 +889,8 @@ mod tests {
         }
     }
 
-    /// `ETS?` facts: state, filled / total bins, fed and rejected counts, the 20-entry residue histogram
-    /// (entry = (-place) mod ratio x 20 / ratio, the bin class).
+    /// `ETS?` facts: state, filled / total bins, fed and rejected counts, the 20-entry residue
+    /// histogram (entry = (-place) mod ratio x 20 / ratio, the bin class).
     #[test]
     fn d9_report() {
         let x = ramp(23);
@@ -895,7 +908,8 @@ mod tests {
         let r = h.ets_report();
         assert_eq!((r.state, r.total, r.fed, r.rejected), (EtsState::Fill, 150, 4, 1));
         let mut hist = [0u16; ETS_HIST];
-        // entry = bin class (-place) mod 40 x 20 / 40: places 80, 81, 81, 119 = column residues 0, 39, 39, 1
+        // entry = bin class (-place) mod 40 x 20 / 40: places 80, 81, 81, 119 = column residues 0,
+        // 39, 39, 1
         hist[0] = 2;
         hist[19] = 2;
         assert_eq!(r.hist, hist);
@@ -918,8 +932,8 @@ mod tests {
         *state % n
     }
 
-    /// Feeds `records` records of `ratio`, placement residue from `residue(record, rng)`; returns the
-    /// states.
+    /// Feeds `records` records of `ratio`, placement residue from `residue(record, rng)`; returns
+    /// the states.
     fn feed_residues(
         ratio: u16,
         records: usize,
@@ -975,10 +989,10 @@ mod tests {
     }
 
     /// Lock loss (unit run: locked at fed 859, fill at 998, never relocked): an
-    /// asynchronous source whose phase distribution starves one bin class (the unit's class 16 = placement residues 7
-    /// and 8 at ratio 40: 0 of 163 fed records, 1 of 272) but fills every other class. Its empty class leaves one empty
-    /// bin in every 20 (coverage holds, ETS_MAX_GAP 3): it locks within 40 records and keeps the lock for all 1100
-    /// records.
+    /// asynchronous source whose phase distribution starves one bin class (the unit's class 16 =
+    /// placement residues 7 and 8 at ratio 40: 0 of 163 fed records, 1 of 272) but fills every
+    /// other class. Its empty class leaves one empty bin in every 20 (coverage holds, ETS_MAX_GAP
+    /// 3): it locks within 40 records and keeps the lock for all 1100 records.
     #[test]
     fn lockloss_starved_class_keeps_lock() {
         let (h, states) = feed_residues(40, 1100, |i, rng| {
@@ -1016,9 +1030,10 @@ mod tests {
         assert_eq!(h.ets_report().hist[16], 1, "class 16 starved: {:?}", h.ets_report());
     }
 
-    /// The balance rule's fast-edge case (a wrong trace must never be drawn): one residue for 3 of every 4
-    /// records (an edge faster than one sample: no sample on it, the placement collapses), the rest scattered over all
-    /// residues, so every bin fills; it never locks and times out after ETS_AGE records.
+    /// The balance rule's fast-edge case (a wrong trace must never be drawn): one residue for 3 of
+    /// every 4 records (an edge faster than one sample: no sample on it, the placement collapses),
+    /// the rest scattered over all residues, so every bin fills; it never locks and times out after
+    /// ETS_AGE records.
     #[test]
     fn lockloss_one_residue_for_most_records_stays_unlocked() {
         for ratio in [10u16, 20, 40] {
@@ -1233,8 +1248,9 @@ mod tests {
         assert_eq!(u.choices().mode, crate::acq::AcqMode::Sample, "ETS runs the bus as Sample");
     }
 
-    /// One case (rise, ratio) of one `ets_meas_run`: records to Lock and to ready (1-based), the ETS and single-capture
-    /// rise errors at the ready record, their rms over the `post` records from ready (errors in samples).
+    /// One case (rise, ratio) of one `ets_meas_run`: records to Lock and to ready (1-based), the
+    /// ETS and single-capture rise errors at the ready record, their rms over the `post` records
+    /// from ready (errors in samples).
     #[derive(Clone, Copy, Debug)]
     struct MeasCase {
         rise: f64,
@@ -1345,8 +1361,9 @@ mod tests {
         let take = Take { x, win, acq, ratio, edge, vectors: true };
         let mut q = with_place(phase_of(&take), &take, 1024);
         if q.ok {
-            // x[s] = wave(s - ti + frac): the rising crossing (level 0) at s = ti - frac, `frac` samples
-            // before the trigger sample; ets_place: (nominal_skip + vectors) - before x ratio, rounded
+            // x[s] = wave(s - ti + frac): the rising crossing (level 0) at s = ti - frac, `frac`
+            // samples before the trigger sample; ets_place: (nominal_skip + vectors) - before x
+            // ratio, rounded
             let truth =
                 (f64::from(nominal_skip(win, ratio) + 1) - frac * f64::from(ratio) + 0.5).floor();
             pe.sum += f64::from(q.place) - truth;
@@ -1455,19 +1472,21 @@ mod tests {
     }
 
     /// Rise-time accuracy of `Timing` over the locked ETS points
-    /// against `Timing` over the single record, one run of `seed`. A square wave of Gaussian-filtered edges (+-50 codes,
-    /// half period 16.37 samples, asynchronous), 1 code rms noise, rounded; each record a uniform random trigger phase;
-    /// the record (4000 samples, trigger at 2000) gives the levels (Levels2) and the single-capture rise, its source take
-    /// (the INTERP window's, `trig_index`) the phase (`phase_of` + `with_place`) and the ETS feed (`ets_read`) until
-    /// ready; then `Timing` with that record's levels over `ets_points` (1 column = 1 / ratio sample). The display lane's
-    /// codes are the measure read's: both are `meas_stream::code` of the record's FIFO pops (spans.rs `lane_skip`,
-    /// meas_stream `Sample for u16`); invert and position act in the analog front end (fe.rs `front_end`) before both.
-    /// Ready: Lock and, k > 0, every trigger-lane bin
-    /// filled with >= k hits since the clear (the hits counted here as `ets_feed` places them); k = 0 = Lock.
-    /// `exact`: the placement skip of a fed record is the true one (the edge's crossing is `frac` samples before
-    /// the trigger sample, placed as `ets_place` places it), i.e. bin placement error 0 up to the column rounding.
-    /// Also returns the mean and rms placement error of `with_place` against the true placement (columns) over the
-    /// phased records.
+    /// against `Timing` over the single record, one run of `seed`. A square wave of
+    /// Gaussian-filtered edges (+-50 codes, half period 16.37 samples, asynchronous), 1 code rms
+    /// noise, rounded; each record a uniform random trigger phase; the record (4000 samples,
+    /// trigger at 2000) gives the levels (Levels2) and the single-capture rise, its source take
+    /// (the INTERP window's, `trig_index`) the phase (`phase_of` + `with_place`) and the ETS feed
+    /// (`ets_read`) until ready; then `Timing` with that record's levels over `ets_points` (1
+    /// column = 1 / ratio sample). The display lane's codes are the measure read's: both are
+    /// `meas_stream::code` of the record's FIFO pops (spans.rs `lane_skip`, meas_stream
+    /// `Sample for u16`); invert and position act in the analog front end (fe.rs `front_end`)
+    /// before both. Ready: Lock and, k > 0, every trigger-lane bin filled with >= k hits since the
+    /// clear (the hits counted here as `ets_feed` places them); k = 0 = Lock. `exact`: the
+    /// placement skip of a fed record is the true one (the edge's crossing is `frac` samples before
+    /// the trigger sample, placed as `ets_place` places it), i.e. bin placement error 0 up to the
+    /// column rounding. Also returns the mean and rms placement error of `with_place` against the
+    /// true placement (columns) over the phased records.
     fn ets_meas_run(seed: u64, k: u16, exact: bool, post: usize) -> (Vec<MeasCase>, (f64, f64)) {
         let plan = MeasPlan { k, exact, post };
         let mut pe = PlaceErr::default();
@@ -1486,9 +1505,9 @@ mod tests {
         (out, (pe.sum / pe.n.max(1) as f64, (pe.sq / pe.n.max(1) as f64).sqrt()))
     }
 
-    /// The runs' table (one line per case) and the keep-rule counts over the 9 cases of ratios 5, 10, 20 (40 printed):
-    /// (ETS rms error at ready <= 10 % of the rise, <= half the single-capture rms error, mean records to ready <= 2x
-    /// mean records to Lock).
+    /// The runs' table (one line per case) and the keep-rule counts over the 9 cases of ratios 5,
+    /// 10, 20 (40 printed): (ETS rms error at ready <= 10 % of the rise, <= half the single-capture
+    /// rms error, mean records to ready <= 2x mean records to Lock).
     fn ets_meas_judge(what: &str, runs: &[Vec<MeasCase>]) -> (u32, u32, u32) {
         let (mut within, mut half, mut recs) = (0, 0, 0);
         for c in 0..runs[0].len() {
@@ -1520,11 +1539,12 @@ mod tests {
         (within, half, recs)
     }
 
-    /// Keep rule of the rise-time accuracy, 16 runs: at the first locked record ETS rise error <= 10 % of the true rise in all 9 cases
-    /// and <= half the single-capture error in >= 6 of 9 (ratios 5, 10, 20: 25 is no fw INTERP ratio, 40 printed). Result
-    /// (rms over the runs at lock): within 10 % 9/9, half 5/9 -> NOT met, no fw change; the 64-record rms after lock meets
-    /// it (8/9). A change that makes the first-locked ETS rise meet the rule
-    /// fails here (re-open the question), so does an ETS steady-state rise error above 10 %.
+    /// Keep rule of the rise-time accuracy, 16 runs: at the first locked record ETS rise error <=
+    /// 10 % of the true rise in all 9 cases and <= half the single-capture error in >= 6 of 9
+    /// (ratios 5, 10, 20: 25 is no fw INTERP ratio, 40 printed). Result (rms over the runs at
+    /// lock): within 10 % 9/9, half 5/9 -> NOT met, no fw change; the 64-record rms after lock
+    /// meets it (8/9). A change that makes the first-locked ETS rise meet the rule fails here
+    /// (re-open the question), so does an ETS steady-state rise error above 10 %.
     #[test]
     fn ets_meas_d2_rise_keep_rule() {
         let runs: Vec<Vec<MeasCase>> =
@@ -1549,15 +1569,18 @@ mod tests {
     }
 
     /// Ready variants, 16 runs per variant, judged by `ets_meas_judge`.
-    /// Variant 1: ready = Lock + every trigger-lane bin hit >= k times (k = 1, 2, 4), the measured placement. Variant 2 (variant 1 fails for
-    /// every k): the same with the true placement (`exact`, bin placement error 0), at lock (k = 0) and k = 1, 2, 4.
-    /// Result: variant 1 accuracy met for k = 1, 2, 4 (within 10 % 9/9; half the single error 6/9, 8/9, 9/9) but
-    /// records to ready 3.9-5.4x (k 1), 5.8-9.6x (k 2), 10.2-14.3x (k 4) the records to Lock (0/9 <= 2x: filling every
-    /// residue class is a coupon collection, ~n ln n records for n classes, Lock allows 3-bin gaps) -> fail for every k.
-    /// Variant 2: `with_place` placement error against the truth mean ~0, rms 0.92 columns (noise jitter); with it forced to
-    /// 0 the at-lock rule is still 9/9, 5/9 (ratio 5 rise 4: ETS/single 1.14): the first-lock error is the one-hit
-    /// noisy bins and the gaps, not the placement -> the rise-time question closes (no trigger-fraction register).
-    /// A change that makes a variant 1 variant meet the keep rule fails here (re-open the ready variants).
+    /// Variant 1: ready = Lock + every trigger-lane bin hit >= k times (k = 1, 2, 4), the measured
+    /// placement. Variant 2 (variant 1 fails for every k): the same with the true placement
+    /// (`exact`, bin placement error 0), at lock (k = 0) and k = 1, 2, 4. Result: variant 1
+    /// accuracy met for k = 1, 2, 4 (within 10 % 9/9; half the single error 6/9, 8/9, 9/9) but
+    /// records to ready 3.9-5.4x (k 1), 5.8-9.6x (k 2), 10.2-14.3x (k 4) the records to Lock (0/9
+    /// <= 2x: filling every residue class is a coupon collection, ~n ln n records for n classes,
+    /// Lock allows 3-bin gaps) -> fail for every k. Variant 2: `with_place` placement error against
+    /// the truth mean ~0, rms 0.92 columns (noise jitter); with it forced to 0 the at-lock rule is
+    /// still 9/9, 5/9 (ratio 5 rise 4: ETS/single 1.14): the first-lock error is the one-hit noisy
+    /// bins and the gaps, not the placement -> the rise-time question closes (no trigger-fraction
+    /// register). A change that makes a variant 1 variant meet the keep rule fails here (re-open
+    /// the ready variants).
     #[test]
     fn ets_meas2_ready_k_keep_rule() {
         let mut d9_met = false;

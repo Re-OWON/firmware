@@ -1,14 +1,18 @@
-//! The glass: everything between the overlay frame and the LCD that talks to FPGA registers or models what the FPGA
-//! shows, without drawing a pixel itself (the drawing is the `ui` crate, which depends on fpgamap, never the reverse):
-//! - `display`: overlay upload (0x03 / 0x01), palette (0xC0..), backlight (0xAD), progress bar (0x7D);
+//! The glass: everything between the overlay frame and the LCD that talks to FPGA registers or
+//! models what the FPGA shows, without drawing a pixel itself (the drawing is the `ui` crate, which
+//! depends on fpgamap, never the reverse):
+//! - `display`: overlay upload (0x03 / 0x01), palette (0xC0..), backlight (0xAD), progress bar
+//!   (0x7D);
 //! - `shot_compare`: the SHOT? read-back compare against the overlay and the PIX? raw pixel read;
 //! - `readback`: the 0x60..0x64 read-back of the glass (windows of 1,920 pixels, ready handshake);
-//! - `shot` (BMP file target), `shot_stream` (USB console target), `frame_dump` (FRAME? lines) (`lines` = the framing they share; their host collectors are the crate `dump-collect`);
-//! - `compose` / `trace_compare`: the MCU's own model of the composite picture and the span read-back check.
+//! - `shot` (BMP file target), `shot_stream` (USB console target), `frame_dump` (FRAME? lines)
+//!   (`lines` = the framing they share; their host collectors are the crate `dump-collect`);
+//! - `compose` / `trace_compare`: the MCU's own model of the composite picture and the span
+//!   read-back check.
 //!
-//! Overlay pixel codes are plain `u8` 0..=15 here (0 = colour key, 1 = white, 2 = black, 3..15 = palette registers
-//! 0xC0..0xCC); `ui::Code` is the embedded-graphics colour type over the same numbers. `BandFrame` is what the
-//! display logic needs of the ui band renderer `ui::Frame`.
+//! Overlay pixel codes are plain `u8` 0..=15 here (0 = colour key, 1 = white, 2 = black, 3..15 =
+//! palette registers 0xC0..0xCC); `ui::Code` is the embedded-graphics colour type over the same
+//! numbers. `BandFrame` is what the display logic needs of the ui band renderer `ui::Frame`.
 
 pub mod compose;
 pub mod display;
@@ -36,9 +40,11 @@ pub const FRAME_BYTES: usize = WIDTH * HEIGHT / 2;
 /// 16-bit words of one full-screen upload to FPGA register 0x01 (overlay_ptr 0x03 = 0 .. 19199).
 pub const FRAME_WORDS: usize = FRAME_BYTES / 2;
 
-/// Rows of one band: the UI is rendered in bands of 8 rows (1,280 B) instead of a 38,400 B full frame (RAM).
+/// Rows of one band: the UI is rendered in bands of 8 rows (1,280 B) instead of a 38,400 B full
+/// frame (RAM).
 pub const BAND_ROWS: usize = 8;
-/// Bands per screen; band b = rows 8b..8b + 7 = upload words b * BAND_WORDS.. (row-major upload order).
+/// Bands per screen; band b = rows 8b..8b + 7 = upload words b * BAND_WORDS.. (row-major upload
+/// order).
 pub const BANDS: usize = HEIGHT / BAND_ROWS;
 pub const BAND_BYTES: usize = WIDTH * BAND_ROWS / 2;
 pub const BAND_WORDS: usize = BAND_BYTES / 2;
@@ -70,15 +76,17 @@ pub const CARBON_PALETTE: [u16; 14] = [
     DEFAULT_PALETTE[13],
 ];
 
-/// The palette of the UI build: the boot write (`display::write_palette`) and the code -> colour map use this one name.
+/// The palette of the UI build: the boot write (`display::write_palette`) and the code -> colour
+/// map use this one name.
 pub const UI_PALETTE: [u16; 14] = CARBON_PALETTE;
 
 /// Frame codes of the CH1 / CH2 trace colour (palette 2 / 3 = yellow 0xFF20 / light blue 0x6E3E).
 pub const CODE_CH1: u8 = 3 + 2;
 pub const CODE_CH2: u8 = 3 + 3;
 
-/// RGB565 the LCD shows for a frame code (0..=15; `UI_PALETTE` registers as written at boot); None = key (FPGA layers).
-/// The single code -> colour map: firmware read-back compare and host renders both use it.
+/// RGB565 the LCD shows for a frame code (0..=15; `UI_PALETTE` registers as written at boot); None
+/// = key (FPGA layers). The single code -> colour map: firmware read-back compare and host renders
+/// both use it.
 pub const fn code_rgb565(code: u8) -> Option<u16> {
     match code & 0x0F {
         0 => None,
@@ -88,7 +96,8 @@ pub const fn code_rgb565(code: u8) -> Option<u16> {
     }
 }
 
-/// The band renderer as the display logic sees it (implemented by `ui::Frame`): one band of 8 rows of the overlay.
+/// The band renderer as the display logic sees it (implemented by `ui::Frame`): one band of 8 rows
+/// of the overlay.
 pub trait BandFrame {
     /// Start band `band` (< BANDS): rows BAND_ROWS * band.., all key.
     fn begin(&mut self, band: usize);

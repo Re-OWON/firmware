@@ -1,12 +1,13 @@
-//! Host tests of the screenshot save (shot::ShotIo): the lend refused mid-file, a read-back timeout.
-//! The harness is the parent module's (`Ram`, `file`, `fsck_clean`).
+//! Host tests of the screenshot save (shot::ShotIo): the lend refused mid-file, a read-back
+//! timeout. The harness is the parent module's (`Ram`, `file`, `fsck_clean`).
 use super::*;
 use crate::shot::ShotIo;
 use fpgamap::glass::shot::{FILE_BYTES, Shot};
 use fpgamap::regs::addr::{SHOT_ADDR_HI, SHOT_ADDR_LO, SHOT_FIFO, SHOT_READY, SHOT_STROBE};
 use scope_core::readout::Holder;
 
-/// How the 0x64 ready of the glass read-back answers (protocol: fpgamap::glass::readback::read_window).
+/// How the 0x64 ready of the glass read-back answers (protocol:
+/// fpgamap::glass::readback::read_window).
 #[derive(Clone, Copy, PartialEq)]
 enum Ready {
     /// 0 for the first read (the capture runs), then 1.
@@ -241,8 +242,8 @@ fn shot_read_back_dead_from_the_start_keeps_the_older_picture_whole() {
     fsck_clean("after a read-back dead from the start", &d);
 }
 
-/// C28-6: a file the USB host put under the name while the removal waited stays (Partial::remove compares the
-/// entry).
+/// C28-6: a file the USB host put under the name while the removal waited stays (Partial::remove
+/// compares the entry).
 #[test]
 fn shot_failed_new_file_removal_keeps_a_file_the_host_put_there() {
     let ro = readout();
@@ -282,8 +283,9 @@ fn shot_request_reports_a_refusal_and_does_not_disturb_the_running_save() {
     assert!(io.idle());
 }
 
-/// The outcome fields of the screenshot save (saved, busy past the lend deadline; no tail), as in the SAVE lines
-/// recorded at master 43f683f31 (fw file_lines tests pin the lines of the same fields).
+/// The outcome fields of the screenshot save (saved, busy past the lend deadline; no tail), as in
+/// the SAVE lines recorded at master 43f683f31 (fw file_lines tests pin the lines of the same
+/// fields).
 #[test]
 fn shot_save_reply_lines_recorded() {
     let ro = readout();

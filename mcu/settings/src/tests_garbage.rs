@@ -1,6 +1,7 @@
-//! Random-input tests of the settings file, the reference store and the upgrade record: random sectors, and valid
-//! records mutated with every checksum made right again, so the field decode behind the checks is reached.
-//! After a load every field of an accepted record is inside the range its user indexes with (`in_range`).
+//! Random-input tests of the settings file, the reference store and the upgrade record: random
+//! sectors, and valid records mutated with every checksum made right again, so the field decode
+//! behind the checks is reached. After a load every field of an accepted record is inside the range
+//! its user indexes with (`in_range`).
 use super::*;
 use crate::nref::RefStore;
 use fat::SECTOR;
@@ -108,7 +109,8 @@ fn valid_copy(rng: &mut garbage::Lcg) -> Sector {
     b
 }
 
-/// Values a byte of a record is mutated to: the bounds of the ranges the decode checks, else any byte.
+/// Values a byte of a record is mutated to: the bounds of the ranges the decode checks, else any
+/// byte.
 fn mutated_byte(rng: &mut garbage::Lcg) -> u8 {
     if rng.chance(2) {
         *rng.pick(&[
@@ -140,8 +142,8 @@ fn mutated_byte(rng: &mut garbage::Lcg) -> u8 {
     }
 }
 
-/// 1..=4 byte changes in a valid copy (setup fields most often), then every checksum right again (one round in eight
-/// keeps the damaged ones: the rejects).
+/// 1..=4 byte changes in a valid copy (setup fields most often), then every checksum right again
+/// (one round in eight keeps the damaged ones: the rejects).
 fn mutate(rng: &mut garbage::Lcg, b: &mut Sector) {
     let l = state_len(stored_m(b).clamp(MENU_MIN, M));
     for _ in 0..1 + rng.below(4) {
@@ -164,10 +166,11 @@ fn mutate(rng: &mut garbage::Lcg, b: &mut Sector) {
     }
 }
 
-/// Every field of a loaded Setup is inside the range its user indexes with: the channel range and position (front
-/// end tables), the timebase (`TB_LABEL`), the trigger source (2 channels), the trigger qualifier indices (time, band,
-/// holdoff tables), the depth (it fits the channel count). A byte that is read as any value (trigger level, horizontal
-/// position, measures mask) is re-clamped by its user, see `decode_setup`.
+/// Every field of a loaded Setup is inside the range its user indexes with: the channel range and
+/// position (front end tables), the timebase (`TB_LABEL`), the trigger source (2 channels), the
+/// trigger qualifier indices (time, band, holdoff tables), the depth (it fits the channel count). A
+/// byte that is read as any value (trigger level, horizontal position, measures mask) is re-clamped
+/// by its user, see `decode_setup`.
 fn in_range(s: &Setup) {
     for c in &s.ch {
         assert!((RANGE_MIN..=RANGE_MAX).contains(&c.range), "range {}", c.range);
@@ -197,7 +200,8 @@ fn in_range(s: &Setup) {
 struct Reached {
     accepted: u32,
     rejected: u32,
-    /// Accepted copies whose Setup differs from the one the round started from: the field decode was reached.
+    /// Accepted copies whose Setup differs from the one the round started from: the field decode
+    /// was reached.
     changed: u32,
     blocks: u32,
     opened: u32,
@@ -242,7 +246,8 @@ fn settings_record_survives_mutated_and_random_sectors() {
     let mut reached = Reached::default();
     garbage::run("settings record", 0x5E71_0001, garbage::ROUNDS, |rng, round| {
         let b = if round % 4 == 3 {
-            // random bytes behind a right magic, version and stored M, checksums right: the field decode on noise
+            // random bytes behind a right magic, version and stored M, checksums right: the field
+            // decode on noise
             let mut b = [0u8; SECTOR];
             b.iter_mut().for_each(|v| *v = rng.byte());
             b[0..4].copy_from_slice(&MAGIC);
@@ -275,7 +280,8 @@ fn settings_record_survives_mutated_and_random_sectors() {
     assert!(reached.blocks > 0 && reached.slots > 0, "{reached:?}");
 }
 
-/// The first byte offset of each stored copy of NSETUP.BIN on the made-up drive (a sector holding the magic).
+/// The first byte offset of each stored copy of NSETUP.BIN on the made-up drive (a sector holding
+/// the magic).
 fn copy_offsets(m: &Mem) -> Vec<usize> {
     (0..m.d.len() / SECTOR).map(|i| i * SECTOR).filter(|&a| m.d[a..a + 4] == MAGIC).collect()
 }
@@ -357,8 +363,8 @@ fn settings_store_survives_mutated_copies_on_the_drive() {
     assert!(reached.opened > 100 && reached.slots > 100, "{reached:?}");
 }
 
-/// The reference store: random and mutated NREF.BIN clusters (record CRC right again) load or read empty, never a
-/// panic; a loaded record is inside the ranges its user indexes with.
+/// The reference store: random and mutated NREF.BIN clusters (record CRC right again) load or read
+/// empty, never a panic; a loaded record is inside the ranges its user indexes with.
 #[test]
 fn reference_store_survives_mutated_clusters() {
     use scope_core::spans::Span;
@@ -385,7 +391,8 @@ fn reference_store_survives_mutated_clusters() {
             0 => c.iter_mut().for_each(|v| *v = rng.byte()),
             _ => {
                 for _ in 0..1 + rng.below(4) {
-                    // header, scales, words or anywhere; 0xFF = the erased state of an unwritten cluster
+                    // header, scales, words or anywhere; 0xFF = the erased state of an unwritten
+                    // cluster
                     let i = if rng.chance(3) {
                         rng.below(10)
                     } else {
@@ -428,8 +435,9 @@ fn reference_store_survives_mutated_clusters() {
     assert!(reached.0 > 100 && reached.1 > 100);
 }
 
-/// The upgrade record: `plan` on random flash pages (random log, torn words, any word 2) never panics, never writes
-/// words 0 to 3 outside a rewrite, programs only erased words, reaches the wanted flag, and refuses an unknown flag.
+/// The upgrade record: `plan` on random flash pages (random log, torn words, any word 2) never
+/// panics, never writes words 0 to 3 outside a rewrite, programs only erased words, reaches the
+/// wanted flag, and refuses an unknown flag.
 #[test]
 fn upgrade_record_plan_on_random_pages() {
     use crate::upgrade_record::{

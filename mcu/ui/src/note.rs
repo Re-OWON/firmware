@@ -1,14 +1,16 @@
 //! The note line: one line of text at the top centre
-//! of the screen (`BAND`), in every mode, in one of three tones (`Tone`): white information (3 s), a white hint (a refused
-//! key or a limit, 5 s), a red failure (not saved, write error, Full, Busy, exists, No drive, USB host writing, battery
-//! low, Self-cal fail; 5 s). The result of a long run (Self-cal) and
-//! the boot notes of a failed start (settings, calibration record, FPGA clock) stay until the next key; any key clears it and still does its job. The fresh look frames the note box with a 1-px
-//! LINE border so it reads as a box over the GEN preview. One slot (`Note`) owned by the fw main loop, drawn last by
-//! every screen (`draw`).
+//! of the screen (`BAND`), in every mode, in one of three tones (`Tone`): white information (3 s),
+//! a white hint (a refused key or a limit, 5 s), a red failure (not saved, write error, Full, Busy,
+//! exists, No drive, USB host writing, battery low, Self-cal fail; 5 s). The result of a long run
+//! (Self-cal) and the boot notes of a failed start (settings, calibration record, FPGA clock) stay
+//! until the next key; any key clears it and still does its job. The fresh look frames the note box
+//! with a 1-px LINE border so it reads as a box over the GEN preview. One slot (`Note`) owned by
+//! the fw main loop, drawn last by every screen (`draw`).
 //!
-//! `Message` lists what the line can say, `Note::show` shows it; a result with no text here stays where it was (the menu
-//! item box, `menu::Menu::set_note`) and `show` returns false. A number touches its unit and the Ohm sign as the Greek
-//! capital omega (the faces carry it): "2.500Vpp at 50Ω".
+//! `Message` lists what the line can say, `Note::show` shows it; a result with no text here stays
+//! where it was (the menu item box, `menu::Menu::set_note`) and `show` returns false. A number
+//! touches its unit and the Ohm sign as the Greek capital omega (the faces carry it): "2.500Vpp at
+//! 50Ω".
 
 use crate::draw::outline;
 use crate::draw::{Area, rect, text, text_width};
@@ -21,9 +23,10 @@ use scope_core::selfcal::Fail;
 
 mod cold;
 
-/// The note band (the rows of the note box around the 12-row `draw::text` cell, baseline `BASELINE`): inside the trace
-/// area, covers the trigger-time marker while shown (`INFO_MS` / `ERROR_MS`). Rows 20..=34 = the LINE frame
-/// rows 20 and 34 around the FACE_S glyph rows 22..=32 (one PANEL row of air on each side).
+/// The note band (the rows of the note box around the 12-row `draw::text` cell, baseline
+/// `BASELINE`): inside the trace area, covers the trigger-time marker while shown (`INFO_MS` /
+/// `ERROR_MS`). Rows 20..=34 = the LINE frame rows 20 and 34 around the FACE_S glyph rows 22..=32
+/// (one PANEL row of air on each side).
 pub const BAND: Area = Area { x0: 0, x1: WIDTH as i32 - 1, y0: 20, y1: 34 };
 pub(crate) const BASELINE: i32 = 30;
 /// Longest note text. The longest text, "Upgrade armed: switch off and on to update",
@@ -45,8 +48,8 @@ pub(crate) const UNIT_GAP: &str = "";
 /// The Ohm text of the GEN limit note (the Greek capital omega).
 const OHM_TEXT: &str = "\u{3a9}";
 
-/// Keys that belong to the scope screen only: on the DMM and GEN screens they show the scope-key note.
-/// Save and System are not in the set (their overlays are).
+/// Keys that belong to the scope screen only: on the DMM and GEN screens they show the scope-key
+/// note. Save and System are not in the set (their overlays are).
 pub const fn scope_key_refused(key: Key) -> bool {
     // one mask test on the key number (hot flash: the screens' key() call this)
     const MASK: u32 = 1 << Key::Ch1 as u32
@@ -57,17 +60,18 @@ pub const fn scope_key_refused(key: Key) -> bool {
     MASK >> key as u32 & 1 != 0
 }
 
-/// The tone of a note: its ink and its time. Red is kept for what failed; what the unit merely refused or clamped
-/// (nothing lost, the user only has to do something else) is a white hint that stays as long as an error.
+/// The tone of a note: its ink and its time. Red is kept for what failed; what the unit merely
+/// refused or clamped (nothing lost, the user only has to do something else) is a white hint that
+/// stays as long as an error.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Tone {
     /// White, 3 s: a done action (saved, recalled, Self-cal done, upgrade armed).
     Info,
-    /// White, 5 s (`ERROR_MS`): a refused key or a limit (scope key on DMM/GEN, GEN limits, empty slot, no ARB file,
-    /// no signal for the Trigger Center chord).
+    /// White, 5 s (`ERROR_MS`): a refused key or a limit (scope key on DMM/GEN, GEN limits, empty
+    /// slot, no ARB file, no signal for the Trigger Center chord).
     Hint,
-    /// Red, 5 s: a failure (data not saved, write error, Full, Busy, file exists, No drive, USB host writing, battery
-    /// low, Self-cal fail).
+    /// Red, 5 s: a failure (data not saved, write error, Full, Busy, file exists, No drive, USB
+    /// host writing, battery low, Self-cal fail).
     Error,
 }
 
@@ -80,13 +84,15 @@ pub enum SettingsFallback {
     OtherVersion,
     /// The drive has no flash: nothing is kept.
     NoDrive,
-    /// The drive is there but the settings file cannot be used (unsupported volume, foreign file, full, read error).
+    /// The drive is there but the settings file cannot be used (unsupported volume, foreign file,
+    /// full, read error).
     NoStore,
 }
 
 pub use scope_core::file_result::FileResult;
 
-/// How the update file ended at this start: its FPGA part, or the whole file when the bootloader did not take it.
+/// How the update file ended at this start: its FPGA part, or the whole file when the bootloader
+/// did not take it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum FpgaUpdate {
     /// Right in the flash; only power-on loads it.
@@ -96,8 +102,9 @@ pub enum FpgaUpdate {
     BatteryLow,
     /// The image power-on loads is untouched.
     NotWritten,
-    /// The image power-on loads is missing, since this start or an earlier one; the running FPGA is the last one. No key
-    /// tries the write again without a switch-off, so the text names only what keeps the scope on.
+    /// The image power-on loads is missing, since this start or an earlier one; the running FPGA is
+    /// the last one. No key tries the write again without a switch-off, so the text names only what
+    /// keeps the scope on.
     Broken,
     /// As `Broken`, but a power-off loses nothing: a power-on found it missing, or no FPGA runs.
     Missing,
@@ -157,22 +164,23 @@ pub enum Message<'a> {
     /// Factory Setting: the defaults run, the write that erases S1..S8 failed and is not tried
     /// again.
     SettingsNotErased,
-    /// The end of a file action on the named file. `Note::show` is false for a result with no text: the caller keeps
-    /// its `word` in the item box.
+    /// The end of a file action on the named file. `Note::show` is false for a result with no text:
+    /// the caller keeps its `word` in the item box.
     File(FileResult, &'a str),
     BatteryLow,
     UsbHostWriting,
-    /// Boot: the stored Self-cal was measured on another FPGA build or fw arithmetic (settings::selfcal_check).
+    /// Boot: the stored Self-cal was measured on another FPGA build or fw arithmetic
+    /// (settings::selfcal_check).
     SelfCalNeeded,
-    /// Boot: the calibration record in the internal flash is erased or damaged (`Cal::parse_master` refused it), so no
-    /// acquisition starts.
+    /// Boot: the calibration record in the internal flash is erased or damaged (`Cal::parse_master`
+    /// refused it), so no acquisition starts.
     CalibrationBad,
     /// A start was refused: the FPGA does not answer with the image of this firmware.
     FpgaImageBad,
     /// Boot: the settings of this start are the factory ones.
     Settings(SettingsFallback),
-    /// Boot: SYSTEM/TABLE.BIN (the original firmware's copy of the calibration) differs from the calibration in this
-    /// scope's flash. The Restore item of System page 2 writes it again.
+    /// Boot: SYSTEM/TABLE.BIN (the original firmware's copy of the calibration) differs from the
+    /// calibration in this scope's flash. The Restore item of System page 2 writes it again.
     TableChanged,
     /// Boot: the drive has no SYSTEM/TABLE.BIN.
     TableMissing,
@@ -185,30 +193,34 @@ pub enum Message<'a> {
         max_mv: u32,
         ohm: Option<u16>,
     },
-    /// An Offset step refused by the level limit: the largest offset magnitude the amplitude leaves.
+    /// An Offset step refused by the level limit: the largest offset magnitude the amplitude
+    /// leaves.
     GenOffsetLimit {
         max_mv: u32,
     },
     /// An Up / Down step that did not move at the field's limit (High, Low, the smallest
     /// Amplitude, the modulation rows ...).
     GenEdge,
-    /// A Freq/Period step clamped at the top frequency of the shape of this name (all are >= 1 MHz).
+    /// A Freq/Period step clamped at the top frequency of the shape of this name (all are >= 1
+    /// MHz).
     GenFreqMax {
         max_uhz: u64,
         shape: &'a str,
     },
     /// A Freq/Period step clamped at the lowest frequency.
     GenFreqMin,
-    /// A scope key (`scope_key_refused`) on the DMM / GEN screen: one text for every such key, what was refused - what
-    /// to do.
+    /// A scope key (`scope_key_refused`) on the DMM / GEN screen: one text for every such key, what
+    /// was refused - what to do.
     ScopeKey(Key),
-    /// Trigger Center (the menu item and the Up+Down chord) with the source off, nothing running or no record of it.
+    /// Trigger Center (the menu item and the Up+Down chord) with the source off, nothing running or
+    /// no record of it.
     NoSignal,
-    /// A setting changed on a held record (STOP or a finished Single): the chrome keeps the held record's Setup, the
-    /// change waits for RUN.
+    /// A setting changed on a held record (STOP or a finished Single): the chrome keeps the held
+    /// record's Setup, the change waits for RUN.
     AppliesAtRun,
-    /// The image was loaded again after a lost PLL lock (the user may not have been looking). The settings are back,
-    /// only the generator output stays off after a load, so the text says so when it was on.
+    /// The image was loaded again after a lost PLL lock (the user may not have been looking). The
+    /// settings are back, only the generator output stays off after a load, so the text says so
+    /// when it was on.
     FpgaRestarted {
         generator_was_on: bool,
     },
@@ -381,7 +393,8 @@ enum Span {
     UntilKey,
 }
 
-/// The note slot: text, tone, time of showing, and the short result tag the console reads (`tag`, e.g. Self-cal "Done").
+/// The note slot: text, tone, time of showing, and the short result tag the console reads (`tag`,
+/// e.g. Self-cal "Done").
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Note {
     buf: [u8; MAX_CHARS],
@@ -422,7 +435,8 @@ impl Note {
         }
     }
 
-    /// A note showing `text` in `tone` (the host render of what `SETUP3?` read back; the time of showing is not part of the picture).
+    /// A note showing `text` in `tone` (the host render of what `SETUP3?` read back; the time of
+    /// showing is not part of the picture).
     pub fn showing(text: &str, tone: Tone) -> Note {
         let mut n = Note::new();
         n.put(0, tone, Span::UntilKey, "", format_args!("{text}"));
@@ -466,8 +480,8 @@ impl Note {
         self.put(now_ms, Tone::Info, Span::UntilKey, "", text);
     }
 
-    /// The band rectangle the shown text, its PANEL margin and (fresh) its LINE frame fill (the whole picture of the note);
-    /// None = no note.
+    /// The band rectangle the shown text, its PANEL margin and (fresh) its LINE frame fill (the
+    /// whole picture of the note); None = no note.
     pub fn area(&self) -> Option<Area> {
         let s = self.text()?;
         // even: the note stays centred on the 320-px row
@@ -476,7 +490,8 @@ impl Note {
         Some(Area { x0, x1: x0 + w - 1, y0: BAND.y0, y1: BAND.y1 })
     }
 
-    /// Draw the note (last in the screen's draw: it covers what is under it). Nothing when none is shown.
+    /// Draw the note (last in the screen's draw: it covers what is under it). Nothing when none is
+    /// shown.
     pub fn draw(&self, f: &mut Frame) {
         let (Some(s), Some(a)) = (self.text(), self.area()) else { return };
         rect(f, a, carbon::SURFACE);

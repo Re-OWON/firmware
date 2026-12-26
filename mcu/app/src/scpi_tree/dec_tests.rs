@@ -1,9 +1,9 @@
 //! The state every numeric set message leaves, against an independent f64 count of its parameter:
 //! exact counts, the half-count midpoints between them (the rounding edges), SI-prefixed forms,
-//! geometric midpoints of the nearest-candidate setters, random 1..19 digit inputs and the f64 range
-//! ends. The messages run through the engine and the tree; the reference side parses and scales in
-//! f64 and stores its count by the setter of the state. Every difference is classified; an
-//! unclassified one fails. `--nocapture` prints the table.
+//! geometric midpoints of the nearest-candidate setters, random 1..19 digit inputs and the f64
+//! range ends. The messages run through the engine and the tree; the reference side parses and
+//! scales in f64 and stores its count by the setter of the state. Every difference is classified;
+//! an unclassified one fails. `--nocapture` prints the table.
 
 use super::*;
 use crate::command::App;
@@ -550,7 +550,8 @@ fn text(m: i128, exp: i32, style: u32) -> String {
     }
 }
 
-/// Texts of `m x 10^exp` (base unit): plain forms, and SI-prefixed forms when the setter takes a unit.
+/// Texts of `m x 10^exp` (base unit): plain forms, and SI-prefixed forms when the setter takes a
+/// unit.
 fn forms(out: &mut Vec<String>, m: i128, exp: i32, units: Option<&[&str]>) {
     for style in 0..3 {
         out.push(text(m, exp, style));

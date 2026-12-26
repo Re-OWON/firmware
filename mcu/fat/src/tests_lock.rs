@@ -1,7 +1,8 @@
-//! Host tests of the firmware's lock on `SYSTEM/TABLE.BIN` (`Volume::locked`, `Error::Protected`): every changing
-//! function of `Volume` called on the file's entry, or on a root file whose chain holds the file's cluster (a cross-link
-//! the PC can make), is refused and leaves the image and the write log untouched. The drive is the made-up unit drive
-//! (testdata/drive.rs, no journal: MemDisk has no `program`).
+//! Host tests of the firmware's lock on `SYSTEM/TABLE.BIN` (`Volume::locked`, `Error::Protected`):
+//! every changing function of `Volume` called on the file's entry, or on a root file whose chain
+//! holds the file's cluster (a cross-link the PC can make), is refused and leaves the image and the
+//! write log untouched. The drive is the made-up unit drive (testdata/drive.rs, no journal: MemDisk
+//! has no `program`).
 use super::*;
 use crate::test_support::{MemDisk as Mem, Unlocked};
 
@@ -12,7 +13,8 @@ fn data() -> Sector {
     [0x5A; SECTOR]
 }
 
-/// The unit drive, its volume, the file's entry and a root file `LINK.BIN` whose chain is the file's cluster.
+/// The unit drive, its volume, the file's entry and a root file `LINK.BIN` whose chain is the
+/// file's cluster.
 fn linked() -> (Mem, Volume, Entry, Entry) {
     let mut m = Mem::new(crate::test_drive::drive());
     let v = Volume::mount(&mut m).unwrap();
@@ -26,7 +28,8 @@ fn linked() -> (Mem, Volume, Entry, Entry) {
     (m, v, t, l)
 }
 
-/// `op` on a copy of `m` is refused with Protected, and the copy is byte-identical and was never written.
+/// `op` on a copy of `m` is refused with Protected, and the copy is byte-identical and was never
+/// written.
 fn refused(what: &str, m: &Mem, v: &Volume, op: impl Fn(&Volume, &mut Mem, &mut Sector) -> R) {
     let mut c = m.copy_image();
     let mut buf = [0u8; SECTOR];
@@ -34,7 +37,8 @@ fn refused(what: &str, m: &Mem, v: &Volume, op: impl Fn(&Volume, &mut Mem, &mut 
     assert!(c.writes.is_empty() && c.d == m.d, "{what}: the image changed");
 }
 
-/// The name is taken by the file: an error that is not a change (only Exists: the entry is never rewritten).
+/// The name is taken by the file: an error that is not a change (only Exists: the entry is never
+/// rewritten).
 fn untouched(what: &str, m: &Mem, v: &Volume, op: impl Fn(&Volume, &mut Mem, &mut Sector) -> R) {
     let mut c = m.copy_image();
     let mut buf = [0u8; SECTOR];
@@ -67,7 +71,8 @@ fn chain_that_holds_the_cluster_is_refused_by_every_changing_function() {
     refused("write_block", &m, &v, |v, m, _| v.write_block(m, "", &l, 0, &data()));
     refused("append", &m, &v, |v, m, b| v.append(m, b, "", &l, 0, &[1, 2, 3]));
     refused("shrink_file", &m, &v, |v, m, b| v.shrink_file(m, b, "", &l, 0).map(|_| ()));
-    // a chain that leads to the cluster further on: the cross-linked file is the second cluster of a chain
+    // a chain that leads to the cluster further on: the cross-linked file is the second cluster of
+    // a chain
     let mut c = m.copy_image();
     let mut buf = [0u8; SECTOR];
     let long = v.create_len(&mut c, &mut buf, "", "LONG.BIN", 2 * SECTOR as u32).unwrap();

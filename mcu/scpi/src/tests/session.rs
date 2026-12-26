@@ -2,8 +2,9 @@
 
 use super::*;
 
-/// Reply of the session tests: both fw overflow rules (fw/src/tmc.rs ResponseOut: the whole response buffer is
-/// cleared = mark 0; fw cdc_tx::TxQueue::scpi_reply: back to the mark taken when the run started), then the empty line.
+/// Reply of the session tests: both fw overflow rules (fw/src/tmc.rs ResponseOut: the whole
+/// response buffer is cleared = mark 0; fw cdc_tx::TxQueue::scpi_reply: back to the mark taken when
+/// the run started), then the empty line.
 struct Rsink {
     out: Sink,
     mark: usize,
@@ -81,8 +82,9 @@ fn session_suspend_sets_and_clears_owner() {
     }
 }
 
-/// While a message is suspended no message starts, of either transport (fw: USBTMC holds its request, the console
-/// answers "ERR SCPI busy"); nothing runs, nothing is written, the owner stays.
+/// While a message is suspended no message starts, of either transport (fw: USBTMC holds its
+/// request, the console answers "ERR SCPI busy"); nothing runs, nothing is written, the owner
+/// stays.
 #[test]
 fn session_busy_refuses_every_transport() {
     let mut t = Ts::new();
@@ -107,8 +109,8 @@ fn session_busy_refuses_every_transport() {
     assert_eq!(other.out.0, b"7\n");
 }
 
-/// Device clear drops the suspension only for its owner (fw: a USBTMC INITIATE_CLEAR leaves a CDC message
-/// suspended); without a suspension it is harmless.
+/// Device clear drops the suspension only for its owner (fw: a USBTMC INITIATE_CLEAR leaves a CDC
+/// message suspended); without a suspension it is harmless.
 #[test]
 fn session_device_clear_drops_only_own_suspension() {
     let mut t = Ts::new();
@@ -169,8 +171,8 @@ fn session_overflow_on_execute() {
     assert_eq!(t.errors(), [-400]);
 }
 
-/// Overflow while resuming: the message ends, the owner is cleared, -400 queued; what was written before the
-/// resume's mark stays (CDC: sent during the wait).
+/// Overflow while resuming: the message ends, the owner is cleared, -400 queued; what was written
+/// before the resume's mark stays (CDC: sent during the wait).
 #[test]
 fn session_overflow_on_resume_clears_owner() {
     let mut t = Ts::new();

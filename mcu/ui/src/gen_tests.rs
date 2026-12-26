@@ -10,8 +10,9 @@ use scope_core::gen::{Arb, Gen, Load, Shape};
 #[path = "fresh_look/gen_page_tests.rs"]
 mod fresh_page;
 
-/// The tests' pair of the app's generator settings (`App::gen`) and the screen state (`App::gen_ui`); the settings
-/// methods are reached through Deref, the screen's take the settings from the pair.
+/// The tests' pair of the app's generator settings (`App::gen`) and the screen state
+/// (`App::gen_ui`); the settings methods are reached through Deref, the screen's take the settings
+/// from the pair.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub(crate) struct Rig {
     pub s: GenSettings,
@@ -270,7 +271,8 @@ fn levels_at_the_load() {
     assert_eq!(g.get(Field::High) - g.get(Field::Low), 10);
 }
 
-/// With an odd amplitude, Up / Down on the 1 mV digit of the Offset row crosses zero one mV at a time and shows no limit note.
+/// With an odd amplitude, Up / Down on the 1 mV digit of the Offset row crosses zero one mV at a
+/// time and shows no limit note.
 #[test]
 fn offset_row_steps_one_mv_across_zero_without_a_note() {
     let mut g = Rig::new();
@@ -459,7 +461,8 @@ fn scope_keys_are_refused_with_a_note() {
     }
 }
 
-/// Console `GEN` (fw console_gen): the GEN screen takes the setting; `Gen` as the console maps its arguments.
+/// Console `GEN` (fw console_gen): the GEN screen takes the setting; `Gen` as the console maps its
+/// arguments.
 fn console_gen(shape: Shape, hz: u64, mvpp: u32, offset_mv: i32, load: Load) -> Gen {
     Gen { shape, f_uhz: hz * 1_000_000, ampl_mv: mvpp, offset_mv, load }
 }
@@ -511,7 +514,8 @@ fn console_gen_other_shapes_load_and_off() {
 
 #[test]
 fn console_gen_fractional_hz_and_shape_params_read_back_exact() {
-    // What GEN? reads (s.gen()) is what the screen took, fractional Hz and the shape parameters included
+    // What GEN? reads (s.gen()) is what the screen took, fractional Hz and the shape parameters
+    // included
     let mut g = Rig::new();
     for want in [
         console_gen_uhz(Shape::Sine, 1_500_000, 1000, 0, Load::Ohm(50)),
@@ -532,7 +536,8 @@ fn console_gen_fractional_hz_and_shape_params_read_back_exact() {
 
 #[test]
 fn console_gen_clamps_to_the_screen_limits() {
-    // 20 Vpp at 50 ohm: the screen's limit (what the generator then gets); a failed earlier write's note is gone
+    // 20 Vpp at 50 ohm: the screen's limit (what the generator then gets); a failed earlier write's
+    // note is gone
     let mut g = Rig::new();
     g.ui.set_note(GenNote::NoCal);
     g.take(Some(&console_gen(Shape::Sine, 1000, 20_000, 0, Load::Ohm(50))));
@@ -588,14 +593,16 @@ fn t34_frequency_entry_is_10_presses() {
     assert_eq!(presses, 10);
 }
 
-/// Left/Right move over all digits of every numeric field, the digits stay in place (the prefix follows the value).
+/// Left/Right move over all digits of every numeric field, the digits stay in place (the prefix
+/// follows the value).
 #[test]
 fn free_cursor_fixed_digits() {
     let mut g = Rig::new();
     // 1 kHz, the cursor on the 10^6 digit: "0001.0000kHz", the cursor on the first 0.
     press(&mut g, Key::Left, 3);
     assert_eq!(val(&g, Field::Freq), ("0001.0000kHz".into(), Some(0)));
-    // The leading zeros reach up to the cursor digit and no further; the prefix stays that of the value.
+    // The leading zeros reach up to the cursor digit and no further; the prefix stays that of the
+    // value.
     press(&mut g, Key::Right, 1);
     assert_eq!(val(&g, Field::Freq), ("001.0000kHz".into(), Some(0)));
     press(&mut g, Key::Right, 2);
@@ -628,7 +635,8 @@ fn carry_up_and_borrow_down_across_digits() {
     press(&mut g, Key::Right, 3); // 1 Hz digit
     assert_eq!(g.cursor(Field::Freq), Some(0));
     assert_eq!(val(&g, Field::Freq), ("999.0Hz".into(), Some(2)));
-    // 999 Hz + 1 Hz = 1000 Hz: the carry runs through all three digits; the prefix follows the value.
+    // 999 Hz + 1 Hz = 1000 Hz: the carry runs through all three digits; the prefix follows the
+    // value.
     assert_eq!(g.key(Key::Up), GenEvent::Changed);
     assert_eq!(g.gen().f_uhz, 1_000_000_000);
     assert_eq!(val(&g, Field::Freq), ("1.0000kHz".into(), Some(4)));
@@ -659,7 +667,8 @@ fn clamp_at_the_amplitude_limit_sets_the_refused_note() {
     assert_eq!(g.field(), Field::Ampl);
     g.set(Field::Ampl, 2000);
     assert_eq!(g.cursor(Field::Ampl), Some(0));
-    // 2.000 + 1 V is cut to the limit: changed, with the note; the next Up is refused, with the note.
+    // 2.000 + 1 V is cut to the limit: changed, with the note; the next Up is refused, with the
+    // note.
     assert_eq!(g.key(Key::Up), GenEvent::Changed);
     assert_eq!(g.get(Field::Ampl), 2500);
     assert_eq!(g.limit_refused(), Some((2500, Some(50))));
@@ -671,7 +680,8 @@ fn clamp_at_the_amplitude_limit_sets_the_refused_note() {
     assert_eq!(g.key(Key::Down), GenEvent::Changed);
     assert_eq!(g.get(Field::Ampl), 2400);
     assert_eq!(g.limit_refused(), None);
-    // The minimum 0.010 Vpp: Down at the lowest digit is refused (no note text for the lower limit).
+    // The minimum 0.010 Vpp: Down at the lowest digit is refused (no note text for the lower
+    // limit).
     g.set(Field::Ampl, 10);
     press(&mut g, Key::Right, 5);
     assert_eq!(g.cursor(Field::Ampl), Some(-3));
@@ -688,8 +698,8 @@ fn clamp_at_the_amplitude_limit_sets_the_refused_note() {
     assert_eq!(g.limit_refused(), Some((5000, None)));
 }
 
-/// Batch2 an Offset step past the level limit sets `offset_limit_refused` (largest offset magnitude = peak -
-/// amplitude / 2), a step that fits and the other fields set none.
+/// Batch2 an Offset step past the level limit sets `offset_limit_refused` (largest offset magnitude
+/// = peak - amplitude / 2), a step that fits and the other fields set none.
 #[test]
 fn clamp_at_the_offset_limit_sets_the_refused_value() {
     let mut g = Rig::new(); // 2.500 Vpp at 50 Ohm: peak 1.250 V
@@ -736,7 +746,8 @@ fn clamp_at_the_offset_limit_sets_the_refused_value() {
     assert_eq!(g.offset_limit_refused(), None);
 }
 
-/// The Type list has 27 entries (16 built-in names, ARB1..ARB8, then UART / LIN / CAN); the row and the top bar show ARB<n>.
+/// The Type list has 27 entries (16 built-in names, ARB1..ARB8, then UART / LIN / CAN); the row and
+/// the top bar show ARB<n>.
 #[test]
 fn type_list_file_slots_and_top_bar() {
     let mut g = Rig::new();
@@ -891,7 +902,8 @@ fn mod_row_follows_load_and_scrolls_the_window() {
     is(&g, 3, "Mod", "Sweep");
     is(&g, 4, "Stop", "10.000kHz");
     is(&g, 5, "Spacing", "Lin");
-    // A shape change to a shorter menu keeps the cursor on a row (the index: Spacing's, now Noise) (Arb: 5 + Mod + 2 + Noise = 9 rows).
+    // A shape change to a shorter menu keeps the cursor on a row (the index: Spacing's, now Noise)
+    // (Arb: 5 + Mod + 2 + Noise = 9 rows).
     g.key(Key::F1);
     assert_eq!(g.kind, Kind::Arb);
     assert_eq!(g.ui.row(&g.s), Row::Noise);
@@ -1125,7 +1137,8 @@ fn burst_rows_and_manual_at_the_lowest_period_step() {
 // ---- the file preview from the loaded table ----
 
 /// A key edit of the carrier (frequency Down = longer carrier period) keeps the burst period >= its
-/// carrier-derived minimum (clamped up, as a Cycles step does), in every mode; the sweep time is left alone.
+/// carrier-derived minimum (clamped up, as a Cycles step does), in every mode; the sweep time is
+/// left alone.
 #[test]
 fn carrier_key_edit_keeps_burst_period_at_the_minimum() {
     let mut g = Rig::new();
@@ -1196,7 +1209,8 @@ fn noise_row_steps_levels_and_shows_mvpp_at_the_load() {
     let mut g = on_noise();
     is(&g, 5, "Noise", "Off");
     assert_eq!(g.noise(), 0);
-    // Up: the 7 levels as the added amplitude (default 1 Vpp at 50 ohm = top band, 369 uV / code open circuit), then wraps to Off
+    // Up: the 7 levels as the added amplitude (default 1 Vpp at 50 ohm = top band, 369 uV / code
+    // open circuit), then wraps to Off
     for (k, text) in [
         (1, "2.94 mVpp"),
         (2, "5.88 mVpp"),
@@ -1228,7 +1242,8 @@ fn noise_row_follows_load_and_amplitude_band() {
     // High Z: no divider
     g.s.set_high_z(true);
     is(&g, 5, "Noise", "376 mVpp");
-    // a small amplitude is on band 0 (60 uV / code open circuit; 100 mVpp at the 50 ohm load = 200 mV open circuit)
+    // a small amplitude is on band 0 (60 uV / code open circuit; 100 mVpp at the 50 ohm load = 200
+    // mV open circuit)
     g.s.set_high_z(false);
     g.s.set(Field::Ampl, 100);
     is(&g, 5, "Noise", "30.6 mVpp");

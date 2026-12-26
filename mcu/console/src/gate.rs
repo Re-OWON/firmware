@@ -26,7 +26,8 @@ pub enum Refusal {
     /// A band push failed while the screen was drawn for the read-back, so the glass is part new,
     /// part old: `ERR <command> screen not complete, retry`.
     GlassCut(ReadBack),
-    /// The FPGA image is not this app's; `read` = its id and map_rev: `ERR <command> needs the fpga image ..`.
+    /// The FPGA image is not this app's; `read` = its id and map_rev:
+    /// `ERR <command> needs the fpga image ..`.
     WrongImage { command: ReadBack, read: fpgamap::image::ImageId },
 }
 
@@ -75,8 +76,8 @@ impl ReadBack {
         }
     }
 
-    /// Refused on an image that is not this app's: only an image of this app's map has the rows 0x60-0x65, on another one
-    /// the read-back would wait for a ready that never comes.
+    /// Refused on an image that is not this app's: only an image of this app's map has the rows
+    /// 0x60-0x65, on another one the read-back would wait for a ready that never comes.
     pub fn check_image(self, image: &Loaded) -> Result<(), Refusal> {
         if image.is_match() {
             return Ok(());
@@ -84,16 +85,18 @@ impl ReadBack {
         Err(Refusal::WrongImage { command: self, read: image.id_rev() })
     }
 
-    /// The one gate of every read-back: the image first, then the read-out arbiter as a `Shot` reader. Ok(Some(claim)) =
-    /// it runs and the handler holds the claim until it returns; Ok(None) = a screenshot, which takes no claim here: the
-    /// USB target only waits for a flash save's end, and that save claims `Shot` itself at its request.
+    /// The one gate of every read-back: the image first, then the read-out arbiter as a `Shot`
+    /// reader. Ok(Some(claim)) = it runs and the handler holds the claim until it returns; Ok(None)
+    /// = a screenshot, which takes no claim here: the USB target only waits for a flash save's end,
+    /// and that save claims `Shot` itself at its request.
     pub fn admit<'a>(
         self,
         image: &Loaded,
         readout: &'a ReadOut,
     ) -> Result<Option<Claim<'a>>, Refusal> {
         match self {
-            // The first two only upload bands; the handler of XW reads the image from the FPGA again and checks that one.
+            // The first two only upload bands; the handler of XW reads the image from the FPGA
+            // again and checks that one.
             ReadBack::Screen | ReadBack::Frame | ReadBack::BusWriteTest => {}
             ReadBack::Shot
             | ReadBack::Pixels

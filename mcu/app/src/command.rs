@@ -1,11 +1,11 @@
-//! The one path from "a key / SCPI / the console asked for X" to "registers written": the front-ends
-//! turn their input into `Command`s and `App::apply` carries them out over the fw's `ports`
-//! (acquisition engine, generator, take-run FFT view). `scope_key` = the key front-end, `generator`
-//! = the generator commands; the SCPI front-end is `scpi_link`.
+//! The one path from "a key / SCPI / the console asked for X" to "registers written": the
+//! front-ends turn their input into `Command`s and `App::apply` carries them out over the fw's
+//! `ports` (acquisition engine, generator, take-run FFT view). `scope_key` = the key front-end,
+//! `generator` = the generator commands; the SCPI front-end is `scpi_link`.
 //!
-//! `App` owns the application state (the fw keeps one value in its owners): the user Setup, the shown
-//! Setup, the last measure results, the autoset run, the Trigger Center wait, the screen mode, the
-//! DMM link request and the generator screen state.
+//! `App` owns the application state (the fw keeps one value in its owners): the user Setup, the
+//! shown Setup, the last measure results, the autoset run, the Trigger Center wait, the screen
+//! mode, the DMM link request and the generator screen state.
 use crate::acquisition::StartNote;
 use crate::autoset::AutosetRun;
 use crate::controls::{self, CentreWait, Means, fft_math_guard, menu_choices};
@@ -47,74 +47,83 @@ pub enum Command<'a> {
     /// The user Setup becomes this (SCPI settings); a change restarts a running acquisition
     /// (`App::restart_with`, which a key that changed the user Setup in place calls).
     SetUser(Setup),
-    /// SCPI Measure > Decode options (`Op::Decode`): as the menu's Decode fields, the fw reads them when it draws / decodes.
+    /// SCPI Measure > Decode options (`Op::Decode`): as the menu's Decode fields, the fw reads them
+    /// when it draws / decodes.
     SetDecode(scope_core::decode::menu::DecodeOptions),
     /// Scope / DMM / GEN screen (Mode key, `:MODe`).
     Mode(Mode),
-    /// SCPI menu values (`Op::Menu`, `Menu::values` order): the user's choices become these (`ui::menu::load_values`).
-    /// The fw's follow-ups of a menu change run after it (`App::apply_ref_menu`).
+    /// SCPI menu values (`Op::Menu`, `Menu::values` order): the user's choices become these
+    /// (`ui::menu::load_values`). The fw's follow-ups of a menu change run after it
+    /// (`App::apply_ref_menu`).
     MenuValues(&'a [u8; ui::menu::SETTINGS]),
     /// `*RST` (`UserSettings::reset`), ahead of the message's own ops. An FFT view of the Math
     /// stream goes to CH1.
     ResetChoices,
     /// RUN/STOP key: toggle a started acquisition; after a refused start: start.
     RunStopToggle,
-    /// `:RUNning RUN|STOP`: a started acquisition to the asked held state; RUN after a refused start:
-    /// start, Err(-241) when it is refused again.
+    /// `:RUNning RUN|STOP`: a started acquisition to the asked held state; RUN after a refused
+    /// start: start, Err(-241) when it is refused again.
     RunStop { stop: bool },
     /// AUTO key / `:AUToseton`: start the autoset passes; `ms` = now.
     /// Err(-241) = the start was refused.
     Autoset { ms: u32 },
     /// Trigger Force on a started acquisition.
     Force,
-    /// `:ACQuire:SEGMents:INDex k`: show segment k of the held segmented record (`Ports::select_segment`);
-    /// Err(-221) when it refuses (the record changed since the message was read).
+    /// `:ACQuire:SEGMents:INDex k`: show segment k of the held segmented record
+    /// (`Ports::select_segment`); Err(-221) when it refuses (the record changed since the message
+    /// was read).
     SelectSegment { k: u8 },
-    /// The generator settings become this (`:GEN...`): off, retune on the same table, or a new configuration.
+    /// The generator settings become this (`:GEN...`): off, retune on the same table, or a new
+    /// configuration.
     Gen(GenSettings),
-    /// One key on the GEN screen: output changes go to the generator (digit edits on the same table: retune, no gap). A
-    /// failed write turns the output off with the reason on the screen (`gen_result`; a key: the note is the report).
-    /// Ok(true) = a GEN key.
+    /// One key on the GEN screen: output changes go to the generator (digit edits on the same
+    /// table: retune, no gap). A failed write turns the output off with the reason on the screen
+    /// (`gen_result`; a key: the note is the report). Ok(true) = a GEN key.
     GenKey(Key),
-    /// The file selection found no file or its load failed (the fw pass): the Type (and shape kind) goes back to
-    /// the one before the selection (`type_fallback`; built-in 0 when there is none); the fw re-renders the settings. The
-    /// next Type key steps from the failed slot (`GenUi::type_failed`): F2 Next walks past a missing ARB<n>.CSV. Only a
-    /// selection by a generator key arms that (`arb_by_key`); it ends on a GEN page entry and on a drive change (`drive_changed`).
+    /// The file selection found no file or its load failed (the fw pass): the Type (and shape kind)
+    /// goes back to the one before the selection (`type_fallback`; built-in 0 when there is none);
+    /// the fw re-renders the settings. The next Type key steps from the failed slot
+    /// (`GenUi::type_failed`): F2 Next walks past a missing ARB<n>.CSV. Only a selection by a
+    /// generator key arms that (`arb_by_key`); it ends on a GEN page entry and on a drive change
+    /// (`drive_changed`).
     GenArbRevert,
     /// A recalled setting (the Setup `App::load_state` returned) becomes the user Setup and
-    /// the acquisition restarts with it (`Start::Restart`: a running autoset ends). Err(-241) = the start
-    /// was refused.
+    /// the acquisition restarts with it (`Start::Restart`: a running autoset ends). Err(-241) = the
+    /// start was refused.
     Recall(Setup),
 }
 
-/// The acquisition start sequences whose engine outcome the caller reports (`App::start`). Every one ends with the
-/// engine's start; `acq_setup` follows the outcome.
+/// The acquisition start sequences whose engine outcome the caller reports (`App::start`). Every
+/// one ends with the engine's start; `acq_setup` follows the outcome.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Start {
-    /// Restart with the user Setup (console FFT / SHADOW DEPTH / SCAL SET / SCAL ABORT, recall): the last
-    /// measure results go, a running autoset ends.
+    /// Restart with the user Setup (console FFT / SHADOW DEPTH / SCAL SET / SCAL ABORT, recall):
+    /// the last measure results go, a running autoset ends.
     Restart,
-    /// Console ACQ: start with this Setup; it becomes the user Setup when the acquisition started; a running autoset ends.
+    /// Console ACQ: start with this Setup; it becomes the user Setup when the acquisition started;
+    /// a running autoset ends.
     Acquire(Setup),
-    /// An FPGA image is (re)loaded (boot, console RELOAD): the last measure results go, a running autoset ends, a fresh
-    /// configuration (`fresh`) gets the generator off (`App::gen_off`), then the start with the
-    /// user Setup.
+    /// An FPGA image is (re)loaded (boot, console RELOAD): the last measure results go, a running
+    /// autoset ends, a fresh configuration (`fresh`) gets the generator off (`App::gen_off`), then
+    /// the start with the user Setup.
     ImageLoaded { fresh: bool },
     /// One Self-cal step: restart with the model's Setup (its correction is already in force).
     SelfCalStep(Setup),
-    /// Self-cal ended (Done / Fail / Cancel / No acq): restart with the user Setup (the stored correction is in force).
+    /// Self-cal ended (Done / Fail / Cancel / No acq): restart with the user Setup (the stored
+    /// correction is in force).
     SelfCalEnd,
 }
 
-/// The application state the commands act on: the user Setup, the running acquisition's Setup, the last measurements,
-/// the autoset run, the Trigger Center wait, the screen mode, the DMM link request and the generator screen state. The
-/// fw keeps one value in its owners; the engine ports (`Ports`) are passed per call.
+/// The application state the commands act on: the user Setup, the running acquisition's Setup, the
+/// last measurements, the autoset run, the Trigger Center wait, the screen mode, the DMM link
+/// request and the generator screen state. The fw keeps one value in its owners; the engine ports
+/// (`Ports`) are passed per call.
 ///
 /// The fields are private to this crate: the fw reads them through the getters and changes them
 /// through `apply` / `start` / `autoset_step` and the named setters below.
 pub struct App {
-    /// The user's saved choices (menu option values, measures, decode): the one stored truth of the Setup's
-    /// menu-derived fields (`scope_core::user::put_choices` derives them).
+    /// The user's saved choices (menu option values, measures, decode): the one stored truth of the
+    /// Setup's menu-derived fields (`scope_core::user::put_choices` derives them).
     pub(crate) settings: Tracked<UserSettings>,
     pub(crate) user: Tracked<Setup>,
     pub(crate) acq_setup: Option<Setup>,
@@ -123,8 +132,8 @@ pub struct App {
     pub(crate) centre: CentreWait,
     pub(crate) mode: Mode,
     pub(crate) dmm_request: Option<DmmRequest>,
-    /// What the last change of the acquisition has to tell the user (`take_start_note`; key_after_menu
-    /// and apply_ops clear it first).
+    /// What the last change of the acquisition has to tell the user (`take_start_note`;
+    /// key_after_menu and apply_ops clear it first).
     pub(crate) start_note: Option<StartNote>,
     /// The user's sweep at the last start or STOP: another one chosen later arms a held record
     /// (`restart_with`).
@@ -133,12 +142,13 @@ pub struct App {
     pub(crate) gen: Tracked<GenSettings>,
     /// The GEN screen's own state: row selection, alternate bits, digit cursors, key notes.
     pub(crate) gen_ui: GenUi,
-    /// The (kind, Type) pair (`GenSettings::type_pair`) before the last change of either (`type_fallback`).
+    /// The (kind, Type) pair (`GenSettings::type_pair`) before the last change of either
+    /// (`type_fallback`).
     pub(crate) arb_prev: scope_core::gen_settings::TypePair,
     /// The frequency and sweep stop / FM deviation before that change (`TypeCut`).
     pub(crate) arb_cut: generator::TypeCut,
-    /// The last change of the (kind, Type) pair came from a generator key (not SCPI / the console): only then does a failed
-    /// file selection steer the next Type key (`GenUi::type_failed`).
+    /// The last change of the (kind, Type) pair came from a generator key (not SCPI / the console):
+    /// only then does a failed file selection steer the next Type key (`GenUi::type_failed`).
     pub(crate) arb_by_key: bool,
     /// What the SCPI message of the `Command::Gen` being applied set itself (`TypeCut`).
     pub(crate) gen_set_by: generator::SetByMessage,
@@ -165,9 +175,10 @@ pub fn load_settings(
 }
 
 impl App {
-    /// The boot state: `settings` = the user's choices (loaded or default), `user` = the user Setup (loaded or default)
-    /// with its menu-derived fields from `settings` (`put_choices`), nothing running, scope screen, no request.
-    /// The fw starts with `fresh` and `load_boot` instead (the same App, built in its place).
+    /// The boot state: `settings` = the user's choices (loaded or default), `user` = the user Setup
+    /// (loaded or default) with its menu-derived fields from `settings` (`put_choices`), nothing
+    /// running, scope screen, no request. The fw starts with `fresh` and `load_boot` instead (the
+    /// same App, built in its place).
     pub fn new(user: Setup, settings: UserSettings) -> App {
         let mut app = Self::fresh();
         *app.settings = settings;
@@ -261,8 +272,9 @@ impl App {
         user
     }
 
-    /// The user's saved choices (menu option values, measures, decode). Written only through `apply`
-    /// (`Command::MenuValues`, `SetUser`, `Recall`, the trigger chord), `load_state` and the named setters below.
+    /// The user's saved choices (menu option values, measures, decode). Written only through
+    /// `apply` (`Command::MenuValues`, `SetUser`, `Recall`, the trigger chord), `load_state` and
+    /// the named setters below.
     pub fn settings(&self) -> &UserSettings {
         &self.settings
     }
@@ -278,7 +290,8 @@ impl App {
         menu.key(&mut self.settings, fft, key, ms)
     }
 
-    /// A key on the menu overlay (fw pass keys; `gen_screen` = the GEN screen is shown): `Menu::overlay_key`.
+    /// A key on the menu overlay (fw pass keys; `gen_screen` = the GEN screen is shown):
+    /// `Menu::overlay_key`.
     pub fn menu_overlay_key(
         &mut self,
         menu: &mut Menu,
@@ -295,7 +308,8 @@ impl App {
         self.settings.set_log_running(on);
     }
 
-    /// SYSTEM/TABLE.BIN differs or is missing (fw: the boot and a restore): the System menu offers Restore.
+    /// SYSTEM/TABLE.BIN differs or is missing (fw: the boot and a restore): the System menu offers
+    /// Restore.
     pub fn set_table_restore(&mut self, on: bool) {
         self.settings.set_table_restore(on);
     }
@@ -310,8 +324,8 @@ impl App {
         ui::menu::advance_file_number(&mut self.settings);
     }
 
-    /// The Reference I/O's write-back into the choices (files::refs `key_event` / `poll_save` / `image_loaded` /
-    /// `sync_menu` return it): Reference > Display = what is shown.
+    /// The Reference I/O's write-back into the choices (files::refs `key_event` / `poll_save` /
+    /// `image_loaded` / `sync_menu` return it): Reference > Display = what is shown.
     pub fn apply_ref_menu(&mut self, w: RefMenuWrite) {
         w.apply(&mut self.settings);
     }
@@ -391,8 +405,9 @@ impl App {
         self.restart(ports, *self.user)
     }
 
-    /// The menu choices (settings + the view's depth and FFT view) into the user Setup; true = it changed. No restart
-    /// here (boot, console SHADOW DEPTH): the caller's `Start::Restart` (or the boot start) follows.
+    /// The menu choices (settings + the view's depth and FFT view) into the user Setup; true = it
+    /// changed. No restart here (boot, console SHADOW DEPTH): the caller's `Start::Restart` (or the
+    /// boot start) follows.
     pub fn menu_apply<V: FftView + ?Sized>(&mut self, view: &V, means: Means) -> bool {
         controls::apply_menu(&mut self.user, &menu_choices(&self.settings, view), means)
     }
@@ -531,8 +546,8 @@ impl App {
         }
     }
 
-    /// Enter `next`; the DMM link follows (`dmm_request`), the GEN screen takes the generator calibration's open-circuit
-    /// limit. Shared by the Mode key and SCPI `:MODe`.
+    /// Enter `next`; the DMM link follows (`dmm_request`), the GEN screen takes the generator
+    /// calibration's open-circuit limit. Shared by the Mode key and SCPI `:MODe`.
     fn set_mode<P: Ports>(&mut self, ports: &P, next: Mode) {
         let before = self.mode;
         self.mode = next;

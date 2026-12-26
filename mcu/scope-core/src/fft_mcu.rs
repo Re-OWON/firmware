@@ -48,7 +48,8 @@ pub const M: usize = ARENA_POINTS;
 const LOG2_M: u32 = 12;
 /// View columns (c < 300).
 pub const COLUMNS: usize = 300;
-/// Power code of an empty bin: -200 dB (ref_fft FLOOR_DB) in 1/64 octave = -200 / (10 log10 2) x 64.
+/// Power code of an empty bin: -200 dB (ref_fft FLOOR_DB) in 1/64 octave = -200 / (10 log10 2)
+/// x 64.
 pub const FLOOR_CODE: i16 = -4252;
 /// Displayed span of the view (the FPGA fold's rule): span = B >> zoom bins (B = N / 2), zoom
 /// clamped so a column covers >= 1 bin (span >= 512), start clamped to B - span; column of bin k =
@@ -60,8 +61,8 @@ pub struct Fold {
 }
 
 impl Fold {
-    /// log2 of the span (bins across the 300 columns) of a spectrum of 2^log2_b bins: B >> zoom, zoom clamped so a
-    /// column covers >= 1 bin.
+    /// log2 of the span (bins across the 300 columns) of a spectrum of 2^log2_b bins: B >> zoom,
+    /// zoom clamped so a column covers >= 1 bin.
     #[inline(always)]
     pub fn log2_span(self, log2_b: u32) -> u32 {
         log2_b - u32::from(self.zoom).min(log2_b - 9)
@@ -73,7 +74,8 @@ impl Fold {
         (self.start.min(((1u32 << log2_b) - (1 << l)) as u16) as usize, l)
     }
 
-    /// The start bin the view shows for an `n`-point FFT (n = 2^k >= 1024): `start` clamped to B - span.
+    /// The start bin the view shows for an `n`-point FFT (n = 2^k >= 1024): `start` clamped to B -
+    /// span.
     pub fn clamped_start(self, n: u32) -> u16 {
         debug_assert!(n >= 1024 && n.is_power_of_two(), "no FFT size: {n}");
         self.span(n.trailing_zeros() - 1).0 as u16
@@ -117,8 +119,8 @@ const fn sin_table() -> [u16; QUARTER + 1] {
 /// sin(2 pi i / 16384) in Q15 (32768 = 1), i = 0..=4096 (flash, 8 KB).
 static SIN_Q: [u16; QUARTER + 1] = sin_table();
 
-/// sin(2 pi j / QN) in Q15, any j. Inlined: an out-of-line call per butterfly / window sample cost ~70 cycles
-/// on the device.
+/// sin(2 pi j / QN) in Q15, any j. Inlined: an out-of-line call per butterfly / window sample cost
+/// ~70 cycles on the device.
 #[inline(always)]
 pub(crate) const fn sin_q(j: usize) -> i32 {
     // Branch-free (a quadrant match compiles to a jump table per lookup): odd quadrants mirror the
@@ -134,9 +136,10 @@ pub(crate) const fn cos_q(j: usize) -> i32 {
     sin_q(j + QUARTER)
 }
 
-/// y (cos - j sin) for a point y = [re, im] and Q15 c, s (|c|, |s| <= 32768): [shr(re c + im s, 15), shr(im c - re s, 15)].
-/// Both sums are one packed 16-bit dot product (re / im and c / s as the halfwords of a word) when c and s fit i16;
-/// +32768 does not (W^0 and W^-j: the plain products).
+/// y (cos - j sin) for a point y = [re, im] and Q15 c, s (|c|, |s| <= 32768): [shr(re c + im s,
+/// 15), shr(im c - re s, 15)]. Both sums are one packed 16-bit dot product (re / im and c / s as
+/// the halfwords of a word) when c and s fit i16; +32768 does not (W^0 and W^-j: the plain
+/// products).
 #[inline(always)]
 fn rotate(y: [i16; 2], c: i32, s: i32) -> [i16; 2] {
     let (yr, yi) = (i32::from(y[0]), i32::from(y[1]));
@@ -210,8 +213,8 @@ use window::{
 pub struct Spectrum {
     /// Power code (1/64 octave; `ZERO_DBFS_CODE` = 0 dBFS) per view column.
     pub cols: [i16; COLUMNS],
-    /// Strongest bin of the displayed span outside the DC main lobe (lowest bin on a tie) and its power code; bin 0 /
-    /// FLOOR_CODE when every such bin is empty.
+    /// Strongest bin of the displayed span outside the DC main lobe (lowest bin on a tie) and its
+    /// power code; bin 0 / FLOOR_CODE when every such bin is empty.
     pub peak_bin: u16,
     pub peak_code: i16,
 }
@@ -241,25 +244,29 @@ pub struct Run {
     win: Window,
     /// Sum of the window weights over the N samples, Q15.
     sum_w: i64,
-    /// Block exponent of the current read (stage shifts so far; the fused store may make it negative).
+    /// Block exponent of the current read (stage shifts so far; the fused store may make it
+    /// negative).
     exp: i32,
-    /// Pass 1: each column's store shift k_j (the fewest right shifts that fit its stage 0-5 output in i16). After
-    /// pass 1 (`align_columns`): column j's load shift into the pass 2 scratch, FRAC - (kmax - k_j) as an i8 (negative
-    /// = rounded right shift).
+    /// Pass 1: each column's store shift k_j (the fewest right shifts that fit its stage 0-5 output
+    /// in i16). After pass 1 (`align_columns`): column j's load shift into the pass 2 scratch,
+    /// FRAC - (kmax - k_j) as an i8 (negative = rounded right shift).
     col_k: [u8; GROUP],
-    /// Pass 1: the largest column shift so far = the read's common exponent; pass 2 aligns each column to it.
+    /// Pass 1: the largest column shift so far = the read's common exponent; pass 2 aligns each
+    /// column to it.
     kmax: u32,
     /// After pass 1: every column aligns by a left shift (kmax - k_j <= FRAC for all j).
     align_left: bool,
-    /// `col_k` holds the pass 2 load shifts (`align_columns` ran since the last pass 1 step): `compute` aligns first when a pass 2
-    /// step comes before pass 1 finished (a safe pub fn: any step order), so `align_left` is never stale for `row_stages`.
+    /// `col_k` holds the pass 2 load shifts (`align_columns` ran since the last pass 1 step):
+    /// `compute` aligns first when a pass 2 step comes before pass 1 finished (a safe pub fn: any
+    /// step order), so `align_left` is never stale for `row_stages`.
     aligned: bool,
     cols: [i16; COLUMNS],
     /// Peak bin and its Q16 level; None until a non-empty bin of the search range.
     peak: Option<(u16, i32)>,
     fold: Fold,
-    /// The view's N = 8192 >> fold_shift (8K take only): the fold merges 2^fold_shift adjacent 8K bins into
-    /// one view bin (maximum power), so the columns and the peak bin are the view's N / 2 bins; 0 = N is the take's.
+    /// The view's N = 8192 >> fold_shift (8K take only): the fold merges 2^fold_shift adjacent 8K
+    /// bins into one view bin (maximum power), so the columns and the peak bin are the view's N / 2
+    /// bins; 0 = N is the take's.
     fold_shift: u8,
 }
 
@@ -269,11 +276,11 @@ impl Run {
         Self::view_shifted(size, win, fold, Size::K8)
     }
 
-    /// The view run of the 8K take as a view of size `shown` (N = 8192 >> shift): view bin v = the 8K bins
-    /// v 2^shift .. (v + 1) 2^shift - 1 (their strongest), `fold` and the peak bin count view bins. The level
-    /// stays the 8K one (the coherent gain sum_w / N is the same at every N). No effect on a 16K take.
-    /// The shift is an argument, not a step on a finished Run: a Run moved by value costs its caller a
-    /// second copy of `cols` on the stack.
+    /// The view run of the 8K take as a view of size `shown` (N = 8192 >> shift): view bin v = the
+    /// 8K bins v 2^shift .. (v + 1) 2^shift - 1 (their strongest), `fold` and the peak bin count
+    /// view bins. The level stays the 8K one (the coherent gain sum_w / N is the same at every N).
+    /// No effect on a 16K take. The shift is an argument, not a step on a finished Run: a Run moved
+    /// by value costs its caller a second copy of `cols` on the stack.
     pub fn view_shifted(size: FftSize, win: Window, fold: Fold, shown: Size) -> Self {
         Run {
             size,
@@ -361,7 +368,8 @@ impl Run {
     }
 
     /// The peak in dBFS: Spectrum::peak_bin / peak_code without
-    /// `ZERO_DBFS_CODE`; (0, FLOOR_CODE) when every bin is empty. What the FFT label and `FFT?` show.
+    /// `ZERO_DBFS_CODE`; (0, FLOOR_CODE) when every bin is empty. What the FFT label and `FFT?`
+    /// show.
     #[inline(never)]
     pub fn peak_dbfs(&self) -> Peak {
         match self.peak {
@@ -385,8 +393,9 @@ impl Run {
             // Read 0: the load windowed the folded record (`fold2_add`).
             FftSize::K16 if read == 0 => {}
             FftSize::K16 => {
-                // Read 1: y W_16384^m, W = cos - j sin; |y| <= 16384 sqrt 2: rotated components fit i16. The angle m
-                // stays in the first quadrant: cos = T[QUARTER - m], sin = T[m] (test pre_twiddles_equal_cos_sin).
+                // Read 1: y W_16384^m, W = cos - j sin; |y| <= 16384 sqrt 2: rotated components fit
+                // i16. The angle m stays in the first quadrant: cos = T[QUARTER - m], sin = T[m]
+                // (test pre_twiddles_equal_cos_sin).
                 const _: () = assert!(M == QUARTER);
                 for (m, p) in arena.iter_mut().enumerate() {
                     *p = rotate(*p, i32::from(SIN_Q[QUARTER - m]), i32::from(SIN_Q[m]));
@@ -422,11 +431,13 @@ impl Run {
         }
     }
 
-    /// Column shifts k_j -> the pass 2 load shifts (`col_k`, `align_left`): column j is stored at k_j and the read's
-    /// exponent is kmax, so its points load at FRAC - (kmax - k_j) (left while the scratch's fraction bits hold it).
+    /// Column shifts k_j -> the pass 2 load shifts (`col_k`, `align_left`): column j is stored at
+    /// k_j and the read's exponent is kmax, so its points load at FRAC - (kmax - k_j) (left while
+    /// the scratch's fraction bits hold it).
     fn align_columns(&mut self) {
-        // Every load shift is clamped to <= FRAC (only a step order the take plan never runs has a k_j above kmax) and align_left is
-        // read off the shifts themselves: the unsafe hint in `row_stages` holds whatever col_k held.
+        // Every load shift is clamped to <= FRAC (only a step order the take plan never runs has a
+        // k_j above kmax) and align_left is read off the shifts themselves: the unsafe hint in
+        // `row_stages` holds whatever col_k held.
         let mut left = true;
         for k in self.col_k.iter_mut() {
             let sh = (FRAC as i32 - (self.kmax as i32 - i32::from(*k))).min(FRAC as i32);
@@ -453,10 +464,11 @@ impl Run {
         }
     }
 
-    /// Pass 2 row b: `row_load` + `fused_stages_row`, bit for bit (test row_stages_equal_load_and_stages). The common
-    /// case (`align_left`) reads the row in the first stage pair (no load pass: the load shifts on the points as the
-    /// butterfly reads them), sums of every butterfly first, then one loop per twiddle power (as
-    /// `fused_stages_column`; butterfly 0 has W^0: no products).
+    /// Pass 2 row b: `row_load` + `fused_stages_row`, bit for bit (test
+    /// row_stages_equal_load_and_stages). The common case (`align_left`) reads the row in the first
+    /// stage pair (no load pass: the load shifts on the points as the butterfly reads them), sums
+    /// of every butterfly first, then one loop per twiddle power (as `fused_stages_column`;
+    /// butterfly 0 has W^0: no products).
     #[inline(never)]
     #[cfg_attr(target_os = "none", optimize(speed))]
     fn row_stages(&self, arena: &[[i16; 2]; M], g: &mut [[i32; 2]; GROUP], b: usize) {
@@ -470,8 +482,8 @@ impl Run {
             let point = |q: usize| {
                 let i = m + Q * q;
                 let sh = u32::from(self.col_k[i]);
-                // SAFETY: align_left = every load shift is in 0..=FRAC (align_columns); tells the compiler that the
-                // shift needs no masking.
+                // SAFETY: align_left = every load shift is in 0..=FRAC (align_columns); tells the
+                // compiler that the shift needs no masking.
                 unsafe { core::hint::assert_unchecked(sh <= FRAC) };
                 [i32::from(row[i][0]) << sh, i32::from(row[i][1]) << sh]
             };
@@ -490,10 +502,11 @@ impl Run {
         row_stages_tail(g);
     }
 
-    /// Pass 2, quarter `q`: for r in the quarter's range of 0..=32, rows b = rev6(r) and b' = rev6(-r mod 64) (bins
-    /// k = r mod 64 and their conjugates M - k) get stages 6-11 in i32; each bin's power, from i32 (8K: 2X = Z[k] +
-    /// conj Z[M-k] + W_8192^k (Z[k] - conj Z[M-k]) / j; 16K: |Z[k]|^2), replaces the bin's own arena slot as a
-    /// pseudo-float (both rows are read before either is written).
+    /// Pass 2, quarter `q`: for r in the quarter's range of 0..=32, rows b = rev6(r) and b' =
+    /// rev6(-r mod 64) (bins k = r mod 64 and their conjugates M - k) get stages 6-11 in i32; each
+    /// bin's power, from i32 (8K: 2X = Z[k] + conj Z[M-k] + W_8192^k (Z[k] - conj Z[M-k]) / j; 16K:
+    /// |Z[k]|^2), replaces the bin's own arena slot as a pseudo-float (both rows are read before
+    /// either is written).
     #[cfg_attr(target_os = "none", optimize(speed))]
     fn pass2(&mut self, q: usize, real: bool, arena: &mut [[i16; 2]; M]) {
         const R: [(usize, usize); 4] = [(0, 8), (9, 16), (17, 24), (25, 32)];
@@ -530,8 +543,9 @@ impl Run {
                     pair_rows(g, &gc, rev6(b), out, out_c);
                 }
             }
-            // r = 0 and r = 32: the conjugate bin M - k = 64 ((64 - [r != 0] - q) mod 64) + r is in the row itself
-            // (q = rev6(m)); each pair is handled at its lower position, k = 0 and k = M / 2 are their own conjugates.
+            // r = 0 and r = 32: the conjugate bin M - k = 64 ((64 - [r != 0] - q) mod 64) + r is in
+            // the row itself (q = rev6(m)); each pair is handled at its lower position, k = 0 and k
+            // = M / 2 are their own conjugates.
             true => {
                 let r = rev6(b);
                 let borrow = usize::from(r != 0);
@@ -559,9 +573,10 @@ impl Run {
         }
     }
 
-    /// Fold the pass 2 bin powers of read `read` into the view columns and the peak. 8K: bins k; 16K read 0: bins 2k
-    /// (`fold2_add`); read 1: bins 4k + 1 and the bins 4k + 3: the record is real, so X[N - n] = conj X[n] and the
-    /// output k >= 2048 of read 1 (bin 4k + 1 >= N / 2) has the power of bin N - (4k + 1) = 4 (4095 - k) + 3.
+    /// Fold the pass 2 bin powers of read `read` into the view columns and the peak. 8K: bins k;
+    /// 16K read 0: bins 2k (`fold2_add`); read 1: bins 4k + 1 and the bins 4k + 3: the record is
+    /// real, so X[N - n] = conj X[n] and the output k >= 2048 of read 1 (bin 4k + 1 >= N / 2) has
+    /// the power of bin N - (4k + 1) = 4 (4095 - k) + 3.
     #[cfg_attr(target_os = "none", optimize(speed))]
     #[expect(
         clippy::match_same_arms,
@@ -578,17 +593,20 @@ impl Run {
         }
     }
 
-    /// Fold the bins stride k + phase (8K stride 1, 16K read 0 (phase 0) stride 2, read 1 stride 4, k < bins) into the view columns and the peak. Column c
-    /// covers the bins first_bin(c) .. first_bin(c + 1) - 1 (first_bin(c) = start + ceil(c 2^log2_span / COLUMNS)), so it
-    /// is the k range [k_of(first_bin(c)), k_of(first_bin(c + 1))) and its inner loop is a plain maximum over the bins'
-    /// slots; the peak search (bins outside the DC lobe) only runs on the k from k_dc on. Bin k's power sits in the
-    /// slot of output k ^ slot_flip (flip = M - 1: the mirrored outputs, output M - 1 - k).
+    /// Fold the bins stride k + phase (8K stride 1, 16K read 0 (phase 0) stride 2, read 1 stride 4,
+    /// k < bins) into the view columns and the peak. Column c covers the bins first_bin(c) ..
+    /// first_bin(c + 1) - 1 (first_bin(c) = start + ceil(c 2^log2_span / COLUMNS)), so it is the k
+    /// range [k_of(first_bin(c)), k_of(first_bin(c + 1))) and its inner loop is a plain maximum
+    /// over the bins' slots; the peak search (bins outside the DC lobe) only runs on the k from
+    /// k_dc on. Bin k's power sits in the slot of output k ^ slot_flip (flip = M - 1: the mirrored
+    /// outputs, output M - 1 - k).
     #[cfg_attr(target_os = "none", optimize(speed))]
     fn fold_bins(&mut self, arena: &[[i16; 2]; M], phase: usize, slot_flip: usize) {
         let rev = |k: usize| (k as u16).reverse_bits() as usize >> (16 - LOG2_M);
         let (bins, off, log2_b, stride_log2) = match (self.size, phase) {
             (FftSize::K8, _) => (M, level_offset(LOAD_SHIFT_8K), 12, 0),
-            // read 0: the 8K real path on the folded record (arena = 128 w code as 8K), bins 2k of the 16K sum_w
+            // read 0: the 8K real path on the folded record (arena = 128 w code as 8K), bins 2k of
+            // the 16K sum_w
             (FftSize::K16, 0) => (M, level_offset(LOAD_SHIFT_8K), 13, 1),
             (FftSize::K16, _) => (M / 2, level_offset(LOAD_SHIFT_16K_READ1), 13, 2),
         };
@@ -607,9 +625,9 @@ impl Run {
             (((bin.saturating_sub(phase) + (1 << stride_log2) - 1) >> stride_log2) << shift)
                 .min(bins)
         };
-        // pass 2 left the bin power (8K: |X|^2, 16K: |Z|^2) as a pseudo-float in the bin's own slot; the maxima compare
-        // the pseudo-floats themselves (pf_enc is strictly monotone; decoded once per column / peak, measured: the
-        // per-bin u64 decode was most of post).
+        // pass 2 left the bin power (8K: |X|^2, 16K: |Z|^2) as a pseudo-float in the bin's own
+        // slot; the maxima compare the pseudo-floats themselves (pf_enc is strictly monotone;
+        // decoded once per column / peak, measured: the per-bin u64 decode was most of post).
         let power = |k: usize| slot_get(&arena[rev(k) ^ slot_flip]);
         // the strongest bin power of the k range, four bins per step
         let strongest = |from: usize, to: usize| {
@@ -625,9 +643,9 @@ impl Run {
             max
         };
         let k_dc = k_of(dc);
-        // The strongest bin outside the DC lobe (p = 0: none yet): the bin loop only keeps the maxima; the first
-        // column part whose maximum beats every earlier one holds the bin (the first k of the largest power), found
-        // by one more scan of that part after the loop.
+        // The strongest bin outside the DC lobe (p = 0: none yet): the bin loop only keeps the
+        // maxima; the first column part whose maximum beats every earlier one holds the bin (the
+        // first k of the largest power), found by one more scan of that part after the loop.
         let (mut best_from, mut best_p) = (0usize, 0u32);
         let mut k0 = k_of(first_bin(0));
         for c in 0..COLUMNS {

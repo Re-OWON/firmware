@@ -80,20 +80,21 @@ const COPIES: u32 = 2;
 /// Saved setups S1..S8 (manual 'Save Settings').
 pub const SLOTS: usize = 8;
 const MAGIC: [u8; 4] = *b"NSET";
-/// Bump on any change of the setup bytes or the header: a record of another VERSION fails validation and the app
-/// starts from defaults. Appending menu values needs no bump (stored M, see `MENU_MIN`).
+/// Bump on any change of the setup bytes or the header: a record of another VERSION fails
+/// validation and the app starts from defaults. Appending menu values needs no bump (stored M, see
+/// `MENU_MIN`).
 const VERSION: u16 = 6;
 /// Menu value count of the first VERSION 6 record: the least stored M that loads (appended settings
 /// only grow M). The app's menu table (`ui::menu::SETTINGS`) never holds fewer: the fw asserts it.
 pub const MENU_MIN: usize = 37;
 const HEADER: usize = 13;
 pub const SETUP_LEN: usize = 35;
-/// First byte of the blocks behind the record in a copy (module `blocks`); the record must end before
-/// it.
+/// First byte of the blocks behind the record in a copy (module `blocks`); the record must end
+/// before it.
 const CAL_AT: usize = 3072;
 
-/// What a self-cal correction was measured on: the FPGA image (id 0xBE, build 0x06) and the revision of the fw's
-/// arithmetic (`scope_core::selfcal::ARITH_REV`).
+/// What a self-cal correction was measured on: the FPGA image (id 0xBE, build 0x06) and the
+/// revision of the fw's arithmetic (`scope_core::selfcal::ARITH_REV`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CalOn {
     pub image: u16,
@@ -115,15 +116,16 @@ pub enum CalCheck {
     NoneStored,
     /// Measured on this FPGA build and arithmetic: applied, no note.
     Fits,
-    /// Measured on another build or arithmetic, or not known on which (a record of an older fw): applied, and the note
-    /// "Self-cal needed" is shown.
+    /// Measured on another build or arithmetic, or not known on which (a record of an older fw):
+    /// applied, and the note "Self-cal needed" is shown.
     Repeat,
 }
 
 impl CalCheck {
-    /// The stored correction is put in force. Also for `Repeat`: its cells are mostly the offsets of the analog front end
-    /// (up to several codes), which no build changes; the digital part of an image or of the fw's rounding moves the
-    /// level by about one code. Dropping it would leave the larger error until the next Self-cal.
+    /// The stored correction is put in force. Also for `Repeat`: its cells are mostly the offsets
+    /// of the analog front end (up to several codes), which no build changes; the digital part of
+    /// an image or of the fw's rounding moves the level by about one code. Dropping it would leave
+    /// the larger error until the next Self-cal.
     pub const fn applies(self) -> bool {
         !matches!(self, CalCheck::NoneStored)
     }
@@ -133,7 +135,8 @@ impl CalCheck {
     }
 }
 
-/// `stored` = a correction is stored, `on` = what it was measured on (None = not known), `now` = the running system.
+/// `stored` = a correction is stored, `on` = what it was measured on (None = not known), `now` =
+/// the running system.
 pub fn selfcal_check(stored: bool, on: Option<CalOn>, now: CalOn) -> CalCheck {
     match (stored, on) {
         (false, _) => CalCheck::NoneStored,
@@ -142,8 +145,8 @@ pub fn selfcal_check(stored: bool, on: Option<CalOn>, now: CalOn) -> CalCheck {
     }
 }
 
-/// The identity of a unit's calibration master for the self-cal block: CRC-32 over its offset DAC tables, dac_lo then
-/// dac_hi, channel 1 then 2, 16 ranges each, u16 LE (the order of `fe::Cal`).
+/// The identity of a unit's calibration master for the self-cal block: CRC-32 over its offset DAC
+/// tables, dac_lo then dac_hi, channel 1 then 2, 16 ranges each, u16 LE (the order of `fe::Cal`).
 pub fn master_crc(cal: &scope_core::fe::Cal) -> u32 {
     /// Two tables (dac_lo, dac_hi) x 2 channels x 16 ranges x 2 bytes.
     const TABLE_BYTES: usize = 2 * 2 * 16 * 2;
@@ -189,8 +192,8 @@ pub struct Saved<const M: usize> {
     pub selfcal_on: Option<CalOn>,
     /// Generator zero trim in band-ref counts (None = never set: the master record alone).
     pub gen_zero: Option<i16>,
-    /// Per channel the gain of the other ADC half measured with a signal (`HalfMatch::gain`, console SCAL GAIN; 0 = not
-    /// measured: the correction keeps the gain of the Self-cal sweep).
+    /// Per channel the gain of the other ADC half measured with a signal (`HalfMatch::gain`,
+    /// console SCAL GAIN; 0 = not measured: the correction keeps the gain of the Self-cal sweep).
     pub half_gain: [i16; 2],
     /// Stored capture phase (None = never scanned clean: the first start() scans).
     pub phase: Option<CapPhase>,
@@ -212,7 +215,8 @@ impl<const M: usize> Saved<M> {
         }
     }
 
-    /// Stores a Self-cal result; a gain of the halves measured with a signal replaces the one of its sweep.
+    /// Stores a Self-cal result; a gain of the halves measured with a signal replaces the one of
+    /// its sweep.
     pub fn set_selfcal(&mut self, mut c: Correction, on: Option<CalOn>) {
         for ch in ChannelId::BOTH {
             put_half_gain(&mut c, ch, self.half_gain[ch.index()]);
@@ -220,17 +224,17 @@ impl<const M: usize> Saved<M> {
         (self.selfcal, self.selfcal_on) = (Some(c), on);
     }
 
-    /// Stores the gain of the halves of channel `ch` measured with a signal; true = the stored correction takes it
-    /// too. False: there is none, or it has no match of the halves (its trim is missing), so the gain waits for the next
-    /// Self-cal.
+    /// Stores the gain of the halves of channel `ch` measured with a signal; true = the stored
+    /// correction takes it too. False: there is none, or it has no match of the halves (its trim is
+    /// missing), so the gain waits for the next Self-cal.
     pub fn set_half_gain(&mut self, ch: ChannelId, gain: i16) -> bool {
         self.half_gain[ch.index()] = gain;
         self.selfcal.as_mut().is_some_and(|c| put_half_gain(c, ch, gain))
     }
 
-    /// The running state of one pass (fw settings_io `Saver::note`): true = `now` differs from the current state (the
-    /// caller arms a save). The generator state `gen` is taken silently: a generator change alone arms no write (flash
-    /// wear); it rides the next save.
+    /// The running state of one pass (fw settings_io `Saver::note`): true = `now` differs from the
+    /// current state (the caller arms a save). The generator state `gen` is taken silently: a
+    /// generator change alone arms no write (flash wear); it rides the next save.
     pub fn take(&mut self, now: State<M>, gen: GenSaved) -> bool {
         self.gen = Some(gen);
         let changed = now != self.current;
@@ -239,7 +243,8 @@ impl<const M: usize> Saved<M> {
     }
 }
 
-/// `gain` (0 = none) into the measured match of the halves of channel `ch`; false = nothing changed hands.
+/// `gain` (0 = none) into the measured match of the halves of channel `ch`; false = nothing changed
+/// hands.
 fn put_half_gain(c: &mut Correction, ch: ChannelId, gain: i16) -> bool {
     let put = gain != 0 && c.halves[ch.index()].gain() != 0;
     if put {
@@ -248,8 +253,8 @@ fn put_half_gain(c: &mut Correction, ch: ChannelId, gain: i16) -> bool {
     put
 }
 
-/// S1..S8 live on the drive only (not in RAM, to save RAM). A save carries the slots of the newest valid copy over and
-/// applies one of these.
+/// S1..S8 live on the drive only (not in RAM, to save RAM). A save carries the slots of the newest
+/// valid copy over and applies one of these.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SlotOp<const M: usize> {
     Keep,
@@ -264,7 +269,8 @@ pub enum SlotOp<const M: usize> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error<E> {
     Fat(fat::Error<E>),
-    /// NSETUP.BIN exists but is not a file of exactly 2 sectors (a host put it there): never written.
+    /// NSETUP.BIN exists but is not a file of exactly 2 sectors (a host put it there): never
+    /// written.
     BadFile,
     /// What the caller asked to store is out of range (a state field, a slot index): nothing
     /// written.
@@ -398,7 +404,8 @@ pub fn decode_setup(b: &[u8; SETUP_LEN]) -> Option<Setup> {
     s.depth = match b[at::DEPTH] {
         0 => Depth::K4,
         1 => Depth::K8,
-        // deep record (deep-depth review, no version bump: an older firmware rejects the record -> defaults)
+        // deep record (deep-depth review, no version bump: an older firmware rejects the record ->
+        // defaults)
         2 => Depth::K32,
         // one-channel 64K (deep-depth): loaded with another channel count it becomes 32K
         3 => scope_core::focus::coerce_depth([s.ch[0].on, s.ch[1].on], Depth::K64, false),
@@ -417,7 +424,8 @@ pub fn decode_setup(b: &[u8; SETUP_LEN]) -> Option<Setup> {
         _ => return None,
     };
     s.trig_level_px = i32::from(i16::from_le_bytes([b[at::TRIG_LEVEL], b[at::TRIG_LEVEL + 1]]));
-    // Any value: the controls re-clamp it to the record at the next change, Window::at at every start.
+    // Any value: the controls re-clamp it to the record at the next change, Window::at at every
+    // start.
     s.h_pos_ps = i64::from_le_bytes(b[at::H_POS..at::H_POS + 8].try_into().unwrap());
     s.trig_ac = flag(b[at::TRIG_AC])?;
     let serial = u16::from_le_bytes([b[at::SERIAL], b[at::SERIAL + 1]]);
@@ -458,9 +466,10 @@ pub const fn record_len(m: usize) -> usize {
     HEADER + (1 + SLOTS) * state_len(m)
 }
 
-/// `out` holds a valid copy stored with fewer menu values (`old`): lay S1..S8 out at the stride of M, last slot first
-/// (the new stride is larger, so no slot is overwritten before it moved); every slot's appended values take
-/// `defaults` (an empty slot too: its bitmap bit keeps `check` from reading it).
+/// `out` holds a valid copy stored with fewer menu values (`old`): lay S1..S8 out at the stride of
+/// M, last slot first (the new stride is larger, so no slot is overwritten before it moved); every
+/// slot's appended values take `defaults` (an empty slot too: its bitmap bit keeps `check` from
+/// reading it).
 fn widen_slots<const M: usize>(out: &mut Sector, old: usize, defaults: &[u8; M]) {
     let (lo, l) = (state_len(old), state_len(M));
     for slot in (1..=SLOTS).rev() {
@@ -533,9 +542,9 @@ pub fn encode<const M: usize>(
     out[n..n + 4].copy_from_slice(&crc.to_le_bytes());
 }
 
-/// Decode a copy into `out` (written only when the copy is valid, see `check`); returns its seq. In place: the fw
-/// stack guard allows no frame > 1 KB and a Saved is ~0.7 KB. `master` = `master_crc` of this unit (see `get_cal`).
-/// `defaults` = the menu values past the copy's stored count.
+/// Decode a copy into `out` (written only when the copy is valid, see `check`); returns its seq. In
+/// place: the fw stack guard allows no frame > 1 KB and a Saved is ~0.7 KB. `master` = `master_crc`
+/// of this unit (see `get_cal`). `defaults` = the menu values past the copy's stored count.
 pub fn decode_into<const M: usize>(
     b: &Sector,
     master: u32,

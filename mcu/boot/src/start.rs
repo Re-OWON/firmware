@@ -6,12 +6,14 @@ use boot::layout::APP_BASE;
 use core::arch::asm;
 use core::arch::global_asm;
 
-// The reset stub, first code after reset: PA1 power hold, the Save-held slot failsafe, then `boot_start`. Own source.
+// The reset stub, first code after reset: PA1 power hold, the Save-held slot failsafe, then
+// `boot_start`. Own source.
 #[cfg(not(feature = "swap"))]
 global_asm!(include_str!("reset_stub.S"), options(raw));
 
-// The installer and the restorer are entered by a bootloader, the original one with its 1 ms SysTick interrupt running and
-// PRIMASK 0, or by a reset through the interim page 0. All get the core state of a reset: a pending interrupt would end in `fault`.
+// The installer and the restorer are entered by a bootloader, the original one with its 1 ms
+// SysTick interrupt running and PRIMASK 0, or by a reset through the interim page 0. All get the
+// core state of a reset: a pending interrupt would end in `fault`.
 #[cfg(feature = "swap")]
 global_asm!(
     ".section .text,\"ax\"",
@@ -41,7 +43,8 @@ global_asm!(
     ".ltorg",
 );
 
-// Where the two bootloaders look for the first two vectors of the restorer: ours at the app base, the original one at its own.
+// Where the two bootloaders look for the first two vectors of the restorer: ours at the app base,
+// the original one at its own.
 #[cfg(feature = "restore")]
 global_asm!(
     ".section .app_vectors,\"a\"",
@@ -52,8 +55,9 @@ global_asm!(
     ".word _boot_reset",
 );
 
-// Vector table: SP, reset, 14 system exceptions (all end in `fault`: the watchdog resets). No interrupt vectors.
-// `boot_start` sits at offset 0x144 (link.x), where the stub branches to it. `.data` and `.bss` may be empty.
+// Vector table: SP, reset, 14 system exceptions (all end in `fault`: the watchdog resets). No
+// interrupt vectors. `boot_start` sits at offset 0x144 (link.x), where the stub branches to it.
+// `.data` and `.bss` may be empty.
 global_asm!(
     ".section .boot_vectors,\"a\"",
     ".global BOOT_VECTORS",

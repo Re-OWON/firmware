@@ -72,8 +72,9 @@ pub enum Handshake {
     Ack,
     Nak,
     Stall,
-    /// ACKed but dropped as a repeat: the DATA PID did not match the receiver's toggle (OUT: the device dropped the
-    /// packet and kept its toggle; IN: the host dropped it, the device toggled on the ACK)
+    /// ACKed but dropped as a repeat: the DATA PID did not match the receiver's toggle (OUT: the
+    /// device dropped the packet and kept its toggle; IN: the host dropped it, the device toggled
+    /// on the ACK)
     Discarded,
     /// no handshake (endpoint disabled, device not enabled, or a discarded SETUP)
     None,
@@ -84,7 +85,8 @@ struct State {
     /// registers by offset / 4 (0x00..=0x50)
     registers: [u16; 21],
     packet_ram: [u16; 256],
-    /// the host's DATA PID for the next packet (OUT) / expected from the device (IN), false = DATA0, by endpoint
+    /// the host's DATA PID for the next packet (OUT) / expected from the device (IN), false =
+    /// DATA0, by endpoint
     host_out_data1: [bool; ENDPOINT_COUNT],
     host_in_data1: [bool; ENDPOINT_COUNT],
     resets_answered: u32,
@@ -206,17 +208,20 @@ impl UsbdModel {
         self.state.lock().unwrap().resets_answered
     }
 
-    /// The host stops the bus (3 ms without a frame): ISTR SUSP set, the endpoint registers and toggles stay.
+    /// The host stops the bus (3 ms without a frame): ISTR SUSP set, the endpoint registers and
+    /// toggles stay.
     pub fn host_suspend(&self) {
         self.state.lock().unwrap().registers[reg(INTERRUPT_FLAGS)] |= FLAG_SUSPEND;
     }
 
-    /// The host drives resume on a suspended bus: ISTR WKUP set, the endpoint registers and toggles stay.
+    /// The host drives resume on a suspended bus: ISTR WKUP set, the endpoint registers and toggles
+    /// stay.
     pub fn host_resume(&self) {
         self.state.lock().unwrap().registers[reg(INTERRUPT_FLAGS)] |= FLAG_WAKEUP;
     }
 
-    /// The host side of CLEAR_FEATURE(ENDPOINT_HALT) (USB 2.0 9.4.5): its toggle for `ep` goes to DATA0.
+    /// The host side of CLEAR_FEATURE(ENDPOINT_HALT) (USB 2.0 9.4.5): its toggle for `ep` goes to
+    /// DATA0.
     pub fn host_clear_halt(&self, ep: usize, direction_in: bool) {
         let mut s = self.state.lock().unwrap();
         if direction_in {
@@ -296,7 +301,8 @@ impl UsbdModel {
                 SetupWhileRxPending::AckDrop => Handshake::Ack,
             };
         }
-        // otherwise a SETUP is accepted whatever STAT_RX says (USB 2.0 8.5.3: a device must accept SETUP)
+        // otherwise a SETUP is accepted whatever STAT_RX says (USB 2.0 8.5.3: a device must accept
+        // SETUP)
         s.store_rx(ep, &packet);
         let epr = s.epr(ep);
         s.set_epr(ep, epr | EP_TRANSFER_RX | EP_SETUP);
@@ -390,7 +396,8 @@ impl Hardware for UsbdModel {
         let s = self.state.lock().unwrap();
         let value = s.registers[reg(offset)];
         if offset == INTERRUPT_FLAGS {
-            // CTR and EP_ID (lowest endpoint number with a CTR flag; no isochronous / double-buffered priority)
+            // CTR and EP_ID (lowest endpoint number with a CTR flag; no isochronous /
+            // double-buffered priority)
             let flagged =
                 (0..ENDPOINT_COUNT).find(|&ep| s.epr(ep) & (EP_TRANSFER_RX | EP_TRANSFER_TX) != 0);
             let transfer = match flagged {

@@ -1,5 +1,6 @@
-//! Random-input test: the console grammar on random lines (every feature set); never a panic, every byte answers
-//! at once (feed has no loop), the payload / SCPI accessors of whatever line came last stay inside their buffers.
+//! Random-input test: the console grammar on random lines (every feature set); never a panic, every
+//! byte answers at once (feed has no loop), the payload / SCPI accessors of whatever line came last
+//! stay inside their buffers.
 extern crate std;
 use super::*;
 use std::vec::Vec;

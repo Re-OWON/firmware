@@ -62,15 +62,16 @@ pub enum Target {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OutResult {
     Ok,
-    /// Protocol error (bad header, bTag check, unknown MsgID, transfer ended early): halt Bulk-OUT (USBTMC 3.2.2.3).
+    /// Protocol error (bad header, bTag check, unknown MsgID, transfer ended early): halt Bulk-OUT
+    /// (USBTMC 3.2.2.3).
     Stall,
 }
 
 /// How one run of a message ended (the closure of `Tmc::respond` and `Tmc::resume`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MessageRun {
-    /// The message ended, its response goes out. A response that did not fit ends here too: the glue
-    /// has replaced it (`Sink::clear`, then its failure reply).
+    /// The message ended, its response goes out. A response that did not fit ends here too: the
+    /// glue has replaced it (`Sink::clear`, then its failure reply).
     Complete,
     /// The message continues in a later main-loop pass through `Tmc::resume`; the host's request
     /// waits and Bulk-OUT NAKs meanwhile.
@@ -119,8 +120,8 @@ enum Phase {
     Ready,
     /// Runs in `respond` or `resume`, or is suspended between them.
     Executing,
-    /// Suspended on a full output buffer (`flush`): its partial response leaves in transfers without
-    /// EOM; the next `resume` continues it.
+    /// Suspended on a full output buffer (`flush`): its partial response leaves in transfers
+    /// without EOM; the next `resume` continues it.
     Flushing,
     /// INITIATE_CLEAR ran and the glue has not taken it (`take_cleared`).
     Cleared,
@@ -219,7 +220,8 @@ impl<const IN: usize, const OUT: usize> Default for Tmc<IN, OUT> {
 
 impl<const IN: usize, const OUT: usize> Tmc<IN, OUT> {
     /// A buffer that fills a Linux URB does not compile: the driver reads a transfer of exactly one
-    /// URB without the zero-length packet behind it, and that answers its next request with 0 bytes.
+    /// URB without the zero-length packet behind it, and that answers its next request with 0
+    /// bytes.
     pub const fn new() -> Self {
         const { assert!(wire_len(OUT) < LINUX_URB) };
         Tmc { input: [0; IN], output: [0; OUT], state: State::new() }
@@ -231,10 +233,11 @@ impl<const IN: usize, const OUT: usize> Tmc<IN, OUT> {
         self.state = State::new();
     }
 
-    /// False while a received message waits for execution: the glue leaves Bulk-OUT unread (NAK) until then.
-    /// A flushing message (suspended on a full output buffer) takes Bulk-OUT again while no request
-    /// waits: its partial response leaves only on the host's REQUEST_DEV_DEP_MSG_IN, which a NAKed Bulk-OUT never
-    /// delivered (unit: 0 bytes, 4 read timeouts). A new message there interrupts it (`bulk_out`).
+    /// False while a received message waits for execution: the glue leaves Bulk-OUT unread (NAK)
+    /// until then. A flushing message (suspended on a full output buffer) takes Bulk-OUT again
+    /// while no request waits: its partial response leaves only on the host's
+    /// REQUEST_DEV_DEP_MSG_IN, which a NAKed Bulk-OUT never delivered (unit: 0 bytes, 4 read
+    /// timeouts). A new message there interrupts it (`bulk_out`).
     pub fn can_receive(&self) -> bool {
         match self.state.phase {
             Phase::Idle | Phase::Receiving(_) | Phase::Cleared => true,
@@ -245,15 +248,17 @@ impl<const IN: usize, const OUT: usize> Tmc<IN, OUT> {
 
     /// One Bulk-OUT packet (`pkt.len() < PACKET` = short packet, end of transfer).
     ///
-    /// While a device clear is untaken (`take_cleared`) the packet is dropped: it was sent before the clear, the host
-    /// sends nothing until CHECK_CLEAR_STATUS answers SUCCESS (USBTMC 4.2.1.6, HYPOTHESIS: from the spec text; no
-    /// unit capture of the order) and the glue reads Bulk-OUT empty before it takes the flag.
+    /// While a device clear is untaken (`take_cleared`) the packet is dropped: it was sent before
+    /// the clear, the host sends nothing until CHECK_CLEAR_STATUS answers SUCCESS (USBTMC 4.2.1.6,
+    /// HYPOTHESIS: from the spec text; no unit capture of the order) and the glue reads Bulk-OUT
+    /// empty before it takes the flag.
     pub fn bulk_out(&mut self, pkt: &[u8]) -> OutResult {
         let short = pkt.len() < PACKET;
         let (mut rx, data) = match self.state.phase {
             Phase::Cleared => return OutResult::Ok,
             Phase::Receiving(rx) => (rx, pkt),
-            // a ZLP after a transfer that ended on a full packet (USB short-packet rule on the host side)
+            // a ZLP after a transfer that ended on a full packet (USB short-packet rule on the host
+            // side)
             _ if pkt.is_empty() => return OutResult::Ok,
             _ => {
                 if pkt.len() < HEADER || pkt[1] != !pkt[2] || pkt[1] == 0 {
@@ -264,8 +269,9 @@ impl<const IN: usize, const OUT: usize> Tmc<IN, OUT> {
                 match pkt[0] {
                     DEV_DEP_MSG_OUT => {
                         if !matches!(self.state.phase, Phase::Idle) {
-                            // only while flushing (`can_receive`): the host sends a new message instead of reading the
-                            // rest, the suspended query and its unsent response are dropped (488.2 6.3.2.3, -410)
+                            // only while flushing (`can_receive`): the host sends a new message
+                            // instead of reading the rest, the suspended query and its unsent
+                            // response are dropped (488.2 6.3.2.3, -410)
                             self.drop_output();
                             self.drop_message();
                             self.state.interrupted = true;
@@ -312,8 +318,8 @@ impl<const IN: usize, const OUT: usize> Tmc<IN, OUT> {
         OutResult::Stall
     }
 
-    /// The complete program message waiting for execution (None while assembling, or after an input overrun:
-    /// see `take_overrun`).
+    /// The complete program message waiting for execution (None while assembling, or after an input
+    /// overrun: see `take_overrun`).
     #[cfg(test)]
     fn message(&self) -> Option<&[u8]> {
         matches!(self.state.phase, Phase::Ready)
@@ -321,7 +327,8 @@ impl<const IN: usize, const OUT: usize> Tmc<IN, OUT> {
             .flatten()
     }
 
-    /// The message did not fit the input buffer (dropped): the glue queues -363. Clears the flag and the message.
+    /// The message did not fit the input buffer (dropped): the glue queues -363. Clears the flag
+    /// and the message.
     pub fn take_overrun(&mut self) -> bool {
         let overrun = matches!(self.state.phase, Phase::Ready) && self.state.input_len > IN;
         if overrun {
@@ -330,7 +337,8 @@ impl<const IN: usize, const OUT: usize> Tmc<IN, OUT> {
         overrun
     }
 
-    /// Starts the response of the current message. True = an unread response was dropped (the glue queues -410).
+    /// Starts the response of the current message. True = an unread response was dropped (the glue
+    /// queues -410).
     fn begin_response(&mut self) -> bool {
         let unread = self.message_available() || matches!(self.state.bulk_in, BulkIn::Transfer(_));
         // a request that arrived before execution belongs to this message: kept
@@ -346,9 +354,10 @@ impl<const IN: usize, const OUT: usize> Tmc<IN, OUT> {
             .write(bytes)
     }
 
-    /// The executing message suspended because its response does not fit the output buffer: the bytes written so far
-    /// go out now in transfers without EOM (one per host request), the last transfer of the message carries EOM.
-    /// `drained` tells when the glue resumes it (the buffer then takes OUT bytes again).
+    /// The executing message suspended because its response does not fit the output buffer: the
+    /// bytes written so far go out now in transfers without EOM (one per host request), the last
+    /// transfer of the message carries EOM. `drained` tells when the glue resumes it (the buffer
+    /// then takes OUT bytes again).
     pub fn flush(&mut self) {
         if matches!(self.state.phase, Phase::Executing) {
             self.state.phase = Phase::Flushing;
@@ -371,8 +380,8 @@ impl<const IN: usize, const OUT: usize> Tmc<IN, OUT> {
         if unread { MessageStart::DroppedUnread } else { MessageStart::Started }
     }
 
-    /// Continues the executing message (same contract as `respond`'s `f`). False = none executing (a device clear or
-    /// USB reset dropped it: the glue drops the engine's suspension).
+    /// Continues the executing message (same contract as `respond`'s `f`). False = none executing
+    /// (a device clear or USB reset dropped it: the glue drops the engine's suspension).
     pub fn resume(&mut self, f: impl FnOnce(&[u8], &mut Sink<'_>) -> MessageRun) -> bool {
         if !matches!(self.state.phase, Phase::Executing | Phase::Flushing) {
             return false;
@@ -406,13 +415,15 @@ impl<const IN: usize, const OUT: usize> Tmc<IN, OUT> {
         self.state.input_len = 0;
     }
 
-    /// A request arrived with nothing to answer (empty EOM transfer sent): the glue queues -420. Clears the flag.
+    /// A request arrived with nothing to answer (empty EOM transfer sent): the glue queues -420.
+    /// Clears the flag.
     pub fn take_unterminated(&mut self) -> bool {
         core::mem::take(&mut self.state.unterminated)
     }
 
-    /// INITIATE_CLEAR ran: the glue resets the engine's message state (488.2 device clear). Clears the flag; `bulk_out`
-    /// drops packets until then, so the glue calls it after its Bulk-OUT read loop and before `respond`.
+    /// INITIATE_CLEAR ran: the glue resets the engine's message state (488.2 device clear). Clears
+    /// the flag; `bulk_out` drops packets until then, so the glue calls it after its Bulk-OUT read
+    /// loop and before `respond`.
     pub fn take_cleared(&mut self) -> bool {
         let cleared = matches!(self.state.phase, Phase::Cleared);
         if cleared {
@@ -437,7 +448,8 @@ impl<const IN: usize, const OUT: usize> Tmc<IN, OUT> {
     }
 
     /// Starts the transfer that answers a waiting request, if its answer is there. True =
-    /// `in_packet` has a packet for the endpoint; the glue builds it only once the endpoint takes it.
+    /// `in_packet` has a packet for the endpoint; the glue builds it only once the endpoint takes
+    /// it.
     pub fn in_due(&mut self) -> bool {
         if self.state.request.is_some() && matches!(self.state.bulk_in, BulkIn::Nothing) {
             self.arm_tx();
@@ -445,9 +457,9 @@ impl<const IN: usize, const OUT: usize> Tmc<IN, OUT> {
         !matches!(self.state.bulk_in, BulkIn::Nothing)
     }
 
-    /// Next Bulk-IN packet into `buf` (length returned, 0 = ZLP); None = nothing to send. Call `in_sent` after the
-    /// endpoint accepted it (the endpoint refuses while its last packet waits in the FIFO); until then the same packet
-    /// is returned again.
+    /// Next Bulk-IN packet into `buf` (length returned, 0 = ZLP); None = nothing to send. Call
+    /// `in_sent` after the endpoint accepted it (the endpoint refuses while its last packet waits
+    /// in the FIFO); until then the same packet is returned again.
     pub fn in_packet(&mut self, buf: &mut [u8; PACKET]) -> Option<usize> {
         if !self.in_due() {
             return None;
@@ -470,7 +482,8 @@ impl<const IN: usize, const OUT: usize> Tmc<IN, OUT> {
         Some(len)
     }
 
-    /// The packet from the last `in_packet` is loaded into the endpoint (committed to the transfer; collected later).
+    /// The packet from the last `in_packet` is loaded into the endpoint (committed to the transfer;
+    /// collected later).
     pub fn in_sent(&mut self) {
         let BulkIn::Transfer(mut tx) = self.state.bulk_in else {
             self.state.bulk_in = BulkIn::Nothing;
@@ -520,11 +533,12 @@ impl<const IN: usize, const OUT: usize> Tmc<IN, OUT> {
         });
     }
 
-    /// Bulk-IN data still owed to the host after an abort/clear: the ZLP to load, or a packet in the endpoint FIFO
-    /// (`in_fifo_loaded`: the glue reads the endpoint's own state at the request; B: a flag cleared by
-    /// the IN-complete callback was stale when the USB stack handled the SETUP first). An abort/clear does not
-    /// withdraw a loaded packet: CHECK_*_STATUS reports it (PENDING, D0 = 1) and the host drains it (USBTMC
-    /// 4.2.1.5/4.2.1.7), so no stale packet meets the next bTag.
+    /// Bulk-IN data still owed to the host after an abort/clear: the ZLP to load, or a packet in
+    /// the endpoint FIFO (`in_fifo_loaded`: the glue reads the endpoint's own state at the request;
+    /// B: a flag cleared by the IN-complete callback was stale when the USB stack handled the SETUP
+    /// first). An abort/clear does not withdraw a loaded packet: CHECK_*_STATUS reports it
+    /// (PENDING, D0 = 1) and the host drains it (USBTMC 4.2.1.5/4.2.1.7), so no stale packet meets
+    /// the next bTag.
     fn in_pending(&self, in_fifo_loaded: bool) -> bool {
         matches!(self.state.bulk_in, BulkIn::Terminator) || in_fifo_loaded
     }
@@ -587,8 +601,9 @@ impl<const IN: usize, const OUT: usize> Tmc<IN, OUT> {
         self.state.interrupt = None;
     }
 
-    /// A class control-IN request (bRequest, wValue, recipient; `in_fifo_loaded` = a Bulk-IN packet waits in the
-    /// endpoint FIFO now). Writes the response into `buf` and returns its length; None = not supported (stall).
+    /// A class control-IN request (bRequest, wValue, recipient; `in_fifo_loaded` = a Bulk-IN packet
+    /// waits in the endpoint FIFO now). Writes the response into `buf` and returns its length; None
+    /// = not supported (stall).
     pub fn control_in(
         &mut self,
         request: u8,
@@ -697,7 +712,8 @@ impl Sink<'_> {
         Ok(())
     }
 
-    /// Drops what this message wrote so far (the glue then writes its failure reply, e.g. SCPI's empty line).
+    /// Drops what this message wrote so far (the glue then writes its failure reply, e.g. SCPI's
+    /// empty line).
     pub fn clear(&mut self) {
         self.truncate(0);
     }
@@ -718,8 +734,9 @@ impl Sink<'_> {
     }
 }
 
-/// INITIATE_ABORT_BULK_OUT/IN reply (status, tag) into `buf[0..2]`; true = the transfer with `tag` is in progress and
-/// is aborted now (SUCCESS); another tag in progress answers NOT_IN_PROGRESS with that tag, none FAILED.
+/// INITIATE_ABORT_BULK_OUT/IN reply (status, tag) into `buf[0..2]`; true = the transfer with `tag`
+/// is in progress and is aborted now (SUCCESS); another tag in progress answers NOT_IN_PROGRESS
+/// with that tag, none FAILED.
 fn abort_reply(buf: &mut [u8; CONTROL_REPLY_MAX], current_tag: Option<u8>, tag: u8) -> bool {
     let (status, shown) = match current_tag {
         Some(t) if t != tag => (STATUS_TRANSFER_NOT_IN_PROGRESS, t),

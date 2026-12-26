@@ -39,8 +39,9 @@ pub(crate) fn pass_usb_service(
     });
     scpi_after(usb, ui, acq, files, ms, hw);
     let fpga = &mut hw.fpga;
-    // a CHn? query suspended its message; the changes before it are applied (above), so the record is
-    // taken from the acquisition they started. READY is polled once per pass; then the owner resumes the message.
+    // a CHn? query suspended its message; the changes before it are applied (above), so the record
+    // is taken from the acquisition they started. READY is polled once per pass; then the owner
+    // resumes the message.
     if let Some(ch) = wait_start(usb, ui, ms) {
         screen_start(fpga, acq, usb, ms, ch);
     }
@@ -93,9 +94,11 @@ pub(crate) fn pass_usb_resume(hw: &mut Hw, w: &mut Work, console: &console::Cons
     pass_drive_step(&mut usb.scsi, &mut usb.disk, usb.device.state(), flash, port_a, &mut kick);
 }
 
-/// One step of the running mass-storage command (at most one block of the flash). It must follow every `device.poll`:
-/// the main pass does it in `pass_usb_resume`, a console command that holds the pass in `console_cmd::screen::HeldUsb`.
-/// (Named pass_*: runs on every pass, hot by the memory.x pattern.) Without it a drive READ gets two packets per pass, so passes of seconds let the host's 30 s command time run out.
+/// One step of the running mass-storage command (at most one block of the flash). It must follow
+/// every `device.poll`: the main pass does it in `pass_usb_resume`, a console command that holds
+/// the pass in `console_cmd::screen::HeldUsb`. (Named pass_*: runs on every pass, hot by the
+/// memory.x pattern.) Without it a drive READ gets two packets per pass, so passes of seconds let
+/// the host's 30 s command time run out.
 pub(crate) fn pass_drive_step(
     scsi: &mut ScsiT,
     disk: &mut crate::msc::Disk<'static>,
@@ -104,8 +107,9 @@ pub(crate) fn pass_drive_step(
     port_a: &crate::gpio::PortA,
     kick: &mut dyn FnMut(),
 ) {
-    // a call without the command callback (no command / dropped by a bus reset) or a non-Configured device
-    // clears the READ/WRITE progress. Commands are answered even without a flash (NOT READY).
+    // a call without the command callback (no command / dropped by a bus reset) or a non-Configured
+    // device clears the READ/WRITE progress. Commands are answered even without a flash (NOT
+    // READY).
     crate::drive::table_guard_session(
         state == UsbDeviceState::Configured,
         flash,

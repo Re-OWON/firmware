@@ -74,7 +74,8 @@ pub fn depth(samples: u32, acquiring: bool) -> impl ReplyText {
     })
 }
 
-/// The state lines of `SHADOW?` before a finished run: `idle`, `running`, `waiting`, `stale`, `failed <why>`.
+/// The state lines of `SHADOW?` before a finished run: `idle`, `running`, `waiting`, `stale`,
+/// `failed <why>`.
 pub fn state<'a>(name: &'a str, why: Option<&'a dyn Display>) -> impl ReplyText + 'a {
     line(move |out| {
         let _ = match why {
@@ -132,7 +133,8 @@ pub fn compare<'a>(c: &'a Compare, refs: impl FnOnce(&mut Rec) + 'a) -> impl Rep
             c.timeouts,
         ]);
         r.first4(c.first);
-        // MCU-rendered screenshot check: every key pixel vs fpgamap::glass::compose (overlay pixels = `overlay`)
+        // MCU-rendered screenshot check: every key pixel vs fpgamap::glass::compose (overlay pixels
+        // = `overlay`)
         r.ws(&c.composed);
         r.first4(c.composed_first);
         refs(r);

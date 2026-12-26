@@ -34,8 +34,8 @@ impl FrameHold {
         FrameHold { waiting: 0, since_ms: 0 }
     }
 
-    /// A FRAME? line arrived at `now_ms`: `Serve` at once when the shown frame is complete and none waits before it
-    /// (replies stay in request order), else the request is held.
+    /// A FRAME? line arrived at `now_ms`: `Serve` at once when the shown frame is complete and none
+    /// waits before it (replies stay in request order), else the request is held.
     pub fn request(&mut self, now_ms: u32, shown_all_valid: bool) -> FrameHoldStep {
         if self.waiting == 0 && shown_all_valid {
             return FrameHoldStep::Serve;
@@ -50,8 +50,8 @@ impl FrameHold {
         FrameHoldStep::Idle
     }
 
-    /// One console pass at `now_ms`: `Serve` for the oldest held request when the frame is complete or its wait ran
-    /// out; the next held one then waits from `now_ms`.
+    /// One console pass at `now_ms`: `Serve` for the oldest held request when the frame is complete
+    /// or its wait ran out; the next held one then waits from `now_ms`.
     pub fn step(&mut self, now_ms: u32, shown_all_valid: bool) -> FrameHoldStep {
         if self.waiting == 0 {
             return FrameHoldStep::Idle;

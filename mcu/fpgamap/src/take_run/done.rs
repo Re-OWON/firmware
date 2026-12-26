@@ -17,11 +17,13 @@ pub(super) fn poll_done(
 ) {
     let Run { plan, setup: s, win, gen, .. } = run;
     let gen = *gen;
-    // compute overlap: a deferred take that never left FftWait (FFT skipped, or the run failed before its FFT pops)
-    // has no FFT_NEXT: that slot is still the pending FFT of the run before (untouched, its compute goes on)
+    // compute overlap: a deferred take that never left FftWait (FFT skipped, or the run failed
+    // before its FFT pops) has no FFT_NEXT: that slot is still the pending FFT of the run before
+    // (untouched, its compute goes on)
     let next_is_own = res.end_wait(run.deferred);
     if plan.fft_skipped() && *outcome == Outcome::Running {
-        // Fewer than N written samples: no FFT of this run (the slot of this run, not a kept result)
+        // Fewer than N written samples: no FFT of this run (the slot of this run, not a kept
+        // result)
         if next_is_own {
             res.fft_next = None;
         } else {
@@ -29,12 +31,13 @@ pub(super) fn poll_done(
         }
     }
     if next_is_own && *outcome == Outcome::Running {
-        // its pops are complete (not failed / aborted), compute_step may run it now: Loaded here unless the replay
-        // of its input codes loaded it already (`load_next`; its early compute steps stay done)
+        // its pops are complete (not failed / aborted), compute_step may run it now: Loaded here
+        // unless the replay of its input codes loaded it already (`load_next`; its early compute
+        // steps stay done)
         res.load_next();
     } else if next_is_own {
-        // a failed carrier leaves no FFT: also not one loaded early at its replay's end (it never published:
-        // `TakeRunner::compute_pending` holds the last step back until this Done)
+        // a failed carrier leaves no FFT: also not one loaded early at its replay's end (it never
+        // published: `TakeRunner::compute_pending` holds the last step back until this Done)
         res.fft_next = None;
     }
     if *outcome == Outcome::Running {
@@ -43,7 +46,8 @@ pub(super) fn poll_done(
         if let Some(f) = res.fft.as_mut() {
             f.done = true;
             if let Some(cfg) = f.view.filter(|_| f.kept) {
-                // FFT pacing: the kept FFT trace replaces this run's CH2 spans again (no trace update)
+                // FFT pacing: the kept FFT trace replaces this run's CH2 spans again (no trace
+                // update)
                 f.view_marker = res.view.draw(&bufs.view_trace, bufs.frame.cur_mut(), &cfg, s);
             } else if let Some(cfg) = f.view {
                 // FFT view: trace state update (a trace-settings change restarts it), then the
@@ -116,9 +120,9 @@ fn publish_meas(res: &mut Results, states: &mut [MeasState; 2], run: &Run, ms: u
     (latest.seq, latest.math_source) = (res.meas_seq, math_source);
 }
 
-/// The published values to renew in place; before the first ones: an empty set of `setup` and `gen`.
-/// Own frame: the empty set is built on the stack (528 B), beside publish_meas's results it breaks
-/// the 1 KB frame limit.
+/// The published values to renew in place; before the first ones: an empty set of `setup` and
+/// `gen`. Own frame: the empty set is built on the stack (528 B), beside publish_meas's results it
+/// breaks the 1 KB frame limit.
 #[inline(never)]
 fn latest_or_empty<'a>(
     latest: &'a mut Option<LatestMeas>,
@@ -153,8 +157,9 @@ pub(super) fn hold_frame(
     // The view this frame was drawn with (None: FFT off, or this run has no FFT and lane 1 shows
     // CH2)
     let view = res.fft.as_ref().and_then(|f| f.view.as_ref());
-    // A CH1+CH2 FFT view takes both lanes: no hold over it (the menu refuses Hold then); the held state restarts, so
-    // leaving the view returns lane 0 to the CH1 time trace at the next finished run
+    // A CH1+CH2 FFT view takes both lanes: no hold over it (the menu refuses Hold then); the held
+    // state restarts, so leaving the view returns lane 0 to the CH1 time trace at the next finished
+    // run
     if view.is_some_and(|f| f.source.is_both()) {
         bufs.hold.reset();
         return;
@@ -171,8 +176,8 @@ pub(super) fn hold_frame(
     if bufs.hold.mode() == HoldMode::Normal {
         return;
     }
-    // The record generation was held at a run's first take (`capture_run_means`; it stays held until
-    // the generation changes)
+    // The record generation was held at a run's first take (`capture_run_means`; it stays held
+    // until the generation changes)
     let gen_held = matches!(res.held_run_means, Some((g, _)) if g == *gen);
     let single = scope_core::setup::fed_once(s, gen_held);
     let stepped = scope_core::setup::stepped(s, gen_held);
@@ -189,7 +194,8 @@ pub(super) fn hold_frame(
     bufs.hold.apply(bufs.frame.cur_mut(), feed);
 }
 
-/// The finished run's FFT summary into `latest_fft`; a run without a finished spectrum (FFT off, RAW) clears it.
+/// The finished run's FFT summary into `latest_fft`; a run without a finished spectrum (FFT off,
+/// RAW) clears it.
 #[inline(never)]
 pub(super) fn publish_latest_fft(res: &Results, bufs: &mut TakeRunBufs) {
     bufs.latest_fft = res.fft.as_ref().and_then(FftState::summary);

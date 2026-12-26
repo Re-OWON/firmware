@@ -1,28 +1,30 @@
 //! Protocol decode bus row of the main screen.
 //!
-//! One row of 14 pixel rows (`ROW_TOP..=ROW_BOTTOM` = 179..192) across the trace area: the protocol label ("UART 9600
-//! 8N1", "I2C", "SPI Rise MSB", "CAN 125k", "LIN 9600") at the row's left end, then per decoded entry one box with angled
-//! (chamfered) ends over its time span, in MAGENTA; the entry as text inside
-//! (`decode::text::entry_text`: "41" / "A" / "65" per the Format item, "S" / "P" / "50W" / "100" /
-//! "BRK" ... by kind) when the box is wide enough, else only the box; an entry with any fault
-//! (parity, framing, NAK, stuff, CRC ...) is drawn red (box and text).
+//! One row of 14 pixel rows (`ROW_TOP..=ROW_BOTTOM` = 179..192) across the trace area: the protocol
+//! label ("UART 9600 8N1", "I2C", "SPI Rise MSB", "CAN 125k", "LIN 9600") at the row's left end,
+//! then per decoded entry one box with angled (chamfered) ends over its time span, in MAGENTA; the
+//! entry as text inside (`decode::text::entry_text`: "41" / "A" / "65" per the Format item, "S" /
+//! "P" / "50W" / "100" / "BRK" ... by kind) when the box is wide enough, else only the box; an
+//! entry with any fault (parity, framing, NAK, stuff, CRC ...) is drawn red (box and text).
 //!
 //! Label over the data: the held decode covers the whole window, so a box can start
-//! anywhere, the left edge included. The label (and the idle reason after it) is drawn last on its own panel: the band
-//! background over the full row height from the first plot column to one column right of the text (`label_end`). A box
-//! under the panel is cut square at the panel's right edge (no chamfer there: it did not start there, it continues behind
-//! the label), and its text is centred in the part right of the panel. Not clipping the boxes to the right of the label:
-//! a clipped box would show a chamfered start at the panel edge, a start time the data does not have.
+//! anywhere, the left edge included. The label (and the idle reason after it) is drawn last on its
+//! own panel: the band background over the full row height from the first plot column to one column
+//! right of the text (`label_end`). A box under the panel is cut square at the panel's right edge
+//! (no chamfer there: it did not start there, it continues behind the label), and its text is
+//! centred in the part right of the panel. Not clipping the boxes to the right of the label: a
+//! clipped box would show a chamfered start at the panel edge, a start time the data does not have.
 //!
-//! The row is not drawn while a menu is open: the menu bar (rows 209..239) and its Type-list popup / confirm panel reach up
-//! to the measurement readout, and the bar's top border sits at row 209 only, but the open menu is the user's focus and the
-//! row at 179..192 would overlap the list popup (TODO_later); the decision here: closed menu only.
+//! The row is not drawn while a menu is open: the menu bar (rows 209..239) and its Type-list popup
+//! / confirm panel reach up to the measurement readout, and the bar's top border sits at row 209
+//! only, but the open menu is the user's focus and the row at 179..192 would overlap the list popup
+//! (TODO_later); the decision here: closed menu only.
 //!
-//! Which decoded bytes and where: `Entry` start / end are sample indices of the shown window, 0 = its first sample at the
-//! first plot column (scope-core decode::job: the decode read starts at the window's first sample,
-//! the decoder counts from 0, `run_end` shifts by take::Plan::decode_skip back to window samples);
-//! the caller passes the window's samples per plot column (x 256, decode::job::per_px_q8), so the
-//! same draw serves any window of the record.
+//! Which decoded bytes and where: `Entry` start / end are sample indices of the shown window, 0 =
+//! its first sample at the first plot column (scope-core decode::job: the decode read starts at the
+//! window's first sample, the decoder counts from 0, `run_end` shifts by take::Plan::decode_skip
+//! back to window samples); the caller passes the window's samples per plot column (x 256,
+//! decode::job::per_px_q8), so the same draw serves any window of the record.
 use crate::cursor::{COL_MAX, COL_MIN};
 use crate::draw::{Area, hline, rect, text, text_width};
 use crate::menu::Menu;
@@ -97,8 +99,9 @@ pub fn draw(f: &mut Frame, v: &DecodeView) {
     draw_row(f, o, v.entries, idle_text(v.idle), v.per_px_q8);
 }
 
-/// The right edge column of the label panel (protocol label + the idle reason) of the options `o`: where the entry boxes start to
-/// show (the host render masks right of it, `uirender --scope`: the held record's entries are not in the `SETUP?` reply).
+/// The right edge column of the label panel (protocol label + the idle reason) of the options `o`:
+/// where the entry boxes start to show (the host render masks right of it, `uirender --scope`: the
+/// held record's entries are not in the `SETUP?` reply).
 pub fn panel_end(o: DecodeOptions, idle: Option<Idle>) -> i32 {
     label_end(label_text(o).as_str(), idle_text(idle))
 }
@@ -138,7 +141,8 @@ fn draw_row(
         let colour = if e.fault == Fault::None { carbon::MAGENTA } else { carbon::RED };
         bus_box(f, (x0, x1), right, colour);
         // the visible part right of the label panel; inner width between the chamfers (2 px each
-        // end) and the side lines; a part too narrow for one glyph shows no text, nothing is formatted
+        // end) and the side lines; a part too narrow for one glyph shows no text, nothing is
+        // formatted
         let v0 = x0.max(panel_end + 1);
         if x1 - v0 + 1 < text_width("0") + 6 {
             continue;
@@ -179,8 +183,9 @@ enum RightEnd {
     Open,
 }
 
-/// One box x0..=x1 over rows ROW_TOP..=ROW_BOTTOM: filled with the band background, outline `c`, closed ends chamfered by 2 pixels
-/// (rows 0 / 13 start 2 columns in, rows 1 / 12 one column in); a box under 5 columns is a solid bar.
+/// One box x0..=x1 over rows ROW_TOP..=ROW_BOTTOM: filled with the band background, outline `c`,
+/// closed ends chamfered by 2 pixels (rows 0 / 13 start 2 columns in, rows 1 / 12 one column in); a
+/// box under 5 columns is a solid bar.
 fn bus_box(f: &mut Frame, (x0, x1): (i32, i32), right: RightEnd, c: Code) {
     if x1 - x0 < 4 {
         rect(f, Area { x0, x1, y0: ROW_TOP, y1: ROW_BOTTOM }, c);

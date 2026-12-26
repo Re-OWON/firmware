@@ -4,10 +4,12 @@
 //! The bus sequences that drive these models are in fpgamap.
 //! Host tests (cwd `mcu/`): `cargo test -p scope-core --target x86_64-unknown-linux-gnu`.
 #![cfg_attr(not(test), no_std)]
-// Arm DSP intrinsics (fft_mcu::rotate: SMUAD / SMUSDX); the module `core::arch::arm` is gated by the NEON feature.
+// Arm DSP intrinsics (fft_mcu::rotate: SMUAD / SMUSDX); the module `core::arch::arm` is gated by
+// the NEON feature.
 #![cfg_attr(target_arch = "arm", feature(stdarch_arm_dsp, stdarch_arm_neon_intrinsics))]
 
-// the test helpers behind `test-support` use `std` (Box::leak) when another crate's host tests enable the feature
+// the test helpers behind `test-support` use `std` (Box::leak) when another crate's host tests
+// enable the feature
 #[cfg(all(feature = "test-support", not(test)))]
 extern crate std;
 
@@ -25,11 +27,13 @@ pub mod fft_peaks;
 pub mod fft_view;
 pub mod file_result;
 pub mod focus;
-/// Generator output model (shape tables, register values, calibration record; the bus sequences are `fpgamap::gen`).
+/// Generator output model (shape tables, register values, calibration record; the bus sequences are
+/// `fpgamap::gen`).
 pub mod gen;
 /// Generator shape kinds and settings fields with their labels.
 pub mod gen_field;
-/// Generator modulation (sweep / AM / FM / burst settings and their pure maths; the bus writes are `fpgamap::gen`).
+/// Generator modulation (sweep / AM / FM / burst settings and their pure maths; the bus writes are
+/// `fpgamap::gen`).
 pub mod gen_mod;
 /// Generator settings model (shape / frequency / levels at the load; the modulation is `gen_mod`).
 pub mod gen_settings;

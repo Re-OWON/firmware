@@ -1,4 +1,5 @@
-//! The instrument model behind the SCPI tree: pending ops, the Instrument state, the per-message Facts and the Remote a handler gets.
+//! The instrument model behind the SCPI tree: pending ops, the Instrument state, the per-message
+//! Facts and the Remote a handler gets.
 
 use super::{Suspended, gen_trigger, vocab_word};
 use crate::command::App;
@@ -22,9 +23,9 @@ use ui::menu::{SETTINGS, Setting, UserSettings};
 /// paths kept.
 pub use scope_core::instrument::{Mode, Status};
 
-/// One change a handler emits, as a small tag; the payloads of the state ops (menu values, user Setup, generator) are
-/// staged once per kind in `Pending`. The fw applies the tags after the message in message order
-/// (app::scpi_link::apply_ops walks them in place).
+/// One change a handler emits, as a small tag; the payloads of the state ops (menu values, user
+/// Setup, generator) are staged once per kind in `Pending`. The fw applies the tags after the
+/// message in message order (app::scpi_link::apply_ops walks them in place).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Op {
     /// The staged menu values (Menu::values order; Command::MenuValues, then the fw's follow-ups).
@@ -41,7 +42,8 @@ pub enum Op {
     Autoset,
     /// Self-calibration start (fw: the System menu action).
     SelfCal,
-    /// One manual burst trigger (`*TRG`, `:FUNCtion:BURSt:TRIGger`), after the message's generator op.
+    /// One manual burst trigger (`*TRG`, `:FUNCtion:BURSt:TRIGger`), after the message's generator
+    /// op.
     GenTrig,
     /// Show segment k (0-based) of the held segmented record (Command::SelectSegment).
     Segment(u8),
@@ -161,8 +163,8 @@ impl Pending {
         self.set_by = SetByMessage::default();
     }
 
-    /// Queue `op` (see the type). The one overflow place: more than PENDING ops in a message = -223 (Too much
-    /// data), `op` dropped (its payload is not staged: `stage_*` check here first).
+    /// Queue `op` (see the type). The one overflow place: more than PENDING ops in a message = -223
+    /// (Too much data), `op` dropped (its payload is not staged: `stage_*` check here first).
     pub fn push(&mut self, op: Op) -> Result<(), Error> {
         let n = self.len as usize;
         if op.is_state() {
@@ -221,19 +223,21 @@ impl Default for Pending {
     }
 }
 
-/// The SCPI state the fw keeps between messages (fw: UsbState::instrument): this message's ops, the DMM screen state
-/// and the record read-out. Handlers get it inside a `Remote` (one engine run).
+/// The SCPI state the fw keeps between messages (fw: UsbState::instrument): this message's ops, the
+/// DMM screen state and the record read-out. Handlers get it inside a `Remote` (one engine run).
 pub struct Instrument {
-    /// This message's changes in message order (applied by the fw after the message: `pending`, `clear_pending`).
+    /// This message's changes in message order (applied by the fw after the message: `pending`,
+    /// `clear_pending`).
     pub(super) pending: Pending,
-    /// A `:DMM` handler changed `dmm` (state and/or its queued plan; fw: `dmm::Session::remote_apply` after the message).
+    /// A `:DMM` handler changed `dmm` (state and/or its queued plan; fw:
+    /// `dmm::Session::remote_apply` after the message).
     pub dmm_changed: bool,
     /// The DMM screen state (fw DMM_UI): last frame, hold, range goal.
     pub dmm: Session,
     pub version: &'static str,
     pub serial: &'static str,
-    /// A `:MEASurement:CHn:GAIN? / PHASe? / DELay?` was asked since the last `*RST`: its one owner; the fw passes it
-    /// to `App::tone_uhz`, which then bins the generator tone for the pair values.
+    /// A `:MEASurement:CHn:GAIN? / PHASe? / DELay?` was asked since the last `*RST`: its one owner;
+    /// the fw passes it to `App::tone_uhz`, which then bins the generator tone for the pair values.
     pub pair_asked: bool,
     /// What a suspended query waits for (fw pass/usb_io.rs `wait_start`, `usb_resume_read`).
     pub suspended: Suspended,
@@ -243,19 +247,22 @@ pub struct Instrument {
 /// borrowed by the run's `Remote` next to the App, never copied into the Instrument.
 #[derive(Clone, Copy)]
 pub struct Facts<'a> {
-    /// The calibrated generator level limit (fw: Acquire::gen_cal), applied to the App's generator settings read here.
+    /// The calibrated generator level limit (fw: Acquire::gen_cal), applied to the App's generator
+    /// settings read here.
     pub gen_cal: Option<scope_core::gen::GenCal>,
     /// A record read-out can start (an acquisition runs, no csv save holds it, no self-cal owns
     /// it): the first CHn? of an executed message asks (`ScreenRead::Unchecked`).
     pub screen_available: bool,
-    /// Run/Stop held (fw: the shown acquisition is held); the message's ops overlay it (`Remote::stopped`).
+    /// Run/Stop held (fw: the shown acquisition is held); the message's ops overlay it
+    /// (`Remote::stopped`).
     pub stopped: bool,
     /// The split of the shown record (`RecordView::split`): the trigger sample of the event list.
     pub record_split: i16,
     /// The top bar's acquisition state (fw main_screen, the shown setup).
     pub status: Status,
-    /// Points the next CHn? returns, HEAD `DATALEN` (fw: from the shown acquisition and the last TAKE_LEN;
-    /// SCREEN_POINTS less the points without a written sample, `scope_core::setup::screen_cut`).
+    /// Points the next CHn? returns, HEAD `DATALEN` (fw: from the shown acquisition and the last
+    /// TAKE_LEN; SCREEN_POINTS less the points without a written sample,
+    /// `scope_core::setup::screen_cut`).
     pub screen_len: usize,
     /// Running means of the trigger sources (AC trigger level reference).
     pub means: Means,
@@ -294,16 +301,17 @@ impl<'a, F: FnOnce() -> Facts<'a>> ReadFacts for LazyCell<Facts<'a>, F> {
     }
 }
 
-/// The segment state of the shown acquisition, read by fw remote_facts from the FPGA (0 for a record that is not
-/// segmented: `fpgamap::start::segment_count`, `Acquire::segment_shown`).
+/// The segment state of the shown acquisition, read by fw remote_facts from the FPGA (0 for a
+/// record that is not segmented: `fpgamap::start::segment_count`, `Acquire::segment_shown`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SegFacts {
     /// Finished segments (0x1C SEG_COUNT).
     pub count: u8,
-    /// The segment shown: the selected one while held (`Acquire::select_segment`), else the newest finished one.
+    /// The segment shown: the selected one while held (`Acquire::select_segment`), else the newest
+    /// finished one.
     pub index: u8,
-    /// The shown segment's trigger time after segment 0's, in core clocks (`fpgamap::start::segment_time_clocks`);
-    /// meaningful while held with `count` > 0.
+    /// The shown segment's trigger time after segment 0's, in core clocks
+    /// (`fpgamap::start::segment_time_clocks`); meaningful while held with `count` > 0.
     pub time_clocks: u64,
 }
 
@@ -348,8 +356,9 @@ impl Facts<'static> {
     }
 }
 
-/// One engine run's device (`scpi::Device::Run`): the Instrument plus safe borrows of the App (menu, user Setup,
-/// generator, mode, measurements, the shown acquisition) and the fw facts. Reads overlay this message's pending ops.
+/// One engine run's device (`scpi::Device::Run`): the Instrument plus safe borrows of the App
+/// (menu, user Setup, generator, mode, measurements, the shown acquisition) and the fw facts. Reads
+/// overlay this message's pending ops.
 pub struct Remote<'v> {
     pub(super) inst: &'v mut Instrument,
     pub(super) app: &'v App,
@@ -357,8 +366,8 @@ pub struct Remote<'v> {
     /// The points a `Ready` outcome popped: DATALEN for the rest of the run, whatever the record
     /// holds since.
     popped: Option<usize>,
-    /// The run's screen read-out state (`:DATa:WAVe:SCReen:CHn?`, cooperative, the query suspends): the codes of a
-    /// `Ready` outcome are borrowed from the fw's read-out buffer for this run only.
+    /// The run's screen read-out state (`:DATa:WAVe:SCReen:CHn?`, cooperative, the query suspends):
+    /// the codes of a `Ready` outcome are borrowed from the fw's read-out buffer for this run only.
     pub screen: ScreenRead<'v>,
 }
 
@@ -435,8 +444,8 @@ impl<'v> Remote<'v> {
         Remote::resumed(inst, app, facts, ScreenRead::Unchecked)
     }
 
-    /// The resumed run of a message a CHn? query suspended: `read` = the fw's read-out outcome (`Ready` codes stay
-    /// in the fw's buffer while this run lives).
+    /// The resumed run of a message a CHn? query suspended: `read` = the fw's read-out outcome
+    /// (`Ready` codes stay in the fw's buffer while this run lives).
     pub fn resumed(
         inst: &'v mut Instrument,
         app: &'v App,
@@ -456,8 +465,8 @@ impl<'v> Remote<'v> {
         self.facts.facts()
     }
 
-    /// An acquisition runs (fw: FPGA up, acq setup present). Without it STOP and Selfcorrec answer -241;
-    /// RUN and AUToseton try the start again and answer -241 when it is refused.
+    /// An acquisition runs (fw: FPGA up, acq setup present). Without it STOP and Selfcorrec answer
+    /// -241; RUN and AUToseton try the start again and answer -241 when it is refused.
     pub fn acquisition(&self) -> bool {
         self.app.acq_setup().is_some()
     }
@@ -467,7 +476,8 @@ impl<'v> Remote<'v> {
         (!self.pending.reset).then(|| self.app.meas_last())
     }
 
-    /// The Setup the measurements were taken with = the shown acquisition (else the user's; default after a *RST).
+    /// The Setup the measurements were taken with = the shown acquisition (else the user's; default
+    /// after a *RST).
     pub fn meas_setup(&self) -> Setup {
         if self.pending.reset {
             return Setup::default();
@@ -529,8 +539,9 @@ impl<'v> Remote<'v> {
         self.stage_choices(next)
     }
 
-    /// Generator settings: this message's staged ones, else the App's with the calibrated limit (`gen_cal`, also
-    /// before the first GEN entry, so a remote set in OSC mode or after ':MODe AG' clamps at the unit's limit).
+    /// Generator settings: this message's staged ones, else the App's with the calibrated limit
+    /// (`gen_cal`, also before the first GEN entry, so a remote set in OSC mode or after ':MODe AG'
+    /// clamps at the unit's limit).
     pub fn gen(&self) -> GenSettings {
         if self.pending.has(Op::Gen) {
             return self.pending.gen;
@@ -661,7 +672,8 @@ impl<'v> Remote<'v> {
         self.tip_vdiv_uv_of(self.user(), c)
     }
 
-    /// V/div at the probe tip in uV of `setup`'s channel `c` (the header reports the shown Setup, not the user's).
+    /// V/div at the probe tip in uV of `setup`'s channel `c` (the header reports the shown Setup,
+    /// not the user's).
     pub(super) fn tip_vdiv_uv_of(&self, setup: &Setup, c: ChannelId) -> u64 {
         u64::from(vdiv_uv(setup.ch[c.index()].range)) * u64::from(self.probe(c).factor())
     }
@@ -686,7 +698,8 @@ impl<'v> Remote<'v> {
         call: &mut Call,
     ) -> Result<(), Error> {
         let v = if let Some(on_option) = on_option {
-            // a two-word ON / OFF vocabulary: a boolean parameter; `on_option` = the option index of ON
+            // a two-word ON / OFF vocabulary: a boolean parameter; `on_option` = the option index
+            // of ON
             let on = call.params.boolean()?;
             if on { on_option } else { 1 - on_option }
         } else {
@@ -740,7 +753,8 @@ impl Common for Remote<'_> {
         if self.mode() != Mode::Osc {
             let _ = self.push(Op::Mode(Mode::Osc));
         }
-        // the FFT view and the depth override stay on: the Setup the next key would build from the same choices
+        // the FFT view and the depth override stay on: the Setup the next key would build from the
+        // same choices
         let u = self.setup_of(&next, Setup::default());
         let _ = self.stage(&next, &u, true);
         let _ = self.pending.stage_gen(&gen);

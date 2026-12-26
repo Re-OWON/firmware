@@ -1,7 +1,7 @@
 //! One `Screen` fixture: the owned values a `screen::Screen` borrows, with the defaults the host
-//! renders and the ui screen tests share (the instrument's power-up state, battery 3.9 V, triggered, no overlay). Built
-//! only for ui's own tests and for the host `uirender`
-//! (feature `test-support`), never in the firmware.
+//! renders and the ui screen tests share (the instrument's power-up state, battery 3.9 V,
+//! triggered, no overlay). Built only for ui's own tests and for the host `uirender` (feature
+//! `test-support`), never in the firmware.
 use crate::main_screen::{
     Coupling, LiveChannel, LiveInput, LiveText, PowerInput, Status, TextBlocks, draw, live,
 };
@@ -10,14 +10,16 @@ use crate::{Frame, cursor, gen_screen, main_screen, menu, note, refs};
 use scope_core::channel::ChannelId;
 use scope_core::setup::Setup;
 
-/// The owned state of a screen except the menu and the user's settings (each caller varies those per picture).
+/// The owned state of a screen except the menu and the user's settings (each caller varies those
+/// per picture).
 pub struct Fixture {
     pub cursors: cursor::Cursors,
     pub shown: Setup,
     pub gen: gen_screen::GenSettings,
     pub gen_ui: gen_screen::GenUi,
     pub arb_table: scope_core::gen::TablePreview,
-    /// Empty unless a caller fills it (`gen_preview.update(&gen)`); empty = the bands sample the curve.
+    /// Empty unless a caller fills it (`gen_preview.update(&gen)`); empty = the bands sample the
+    /// curve.
     pub gen_preview: gen_screen::PreviewCache,
     pub dmm_ui: dmm::Session,
     pub meas: crate::screen::MeasShown,
@@ -48,8 +50,9 @@ pub fn run_peak(bin: u16, code: i16) -> Option<scope_core::fft::RunPeak> {
 }
 
 impl Fixture {
-    /// The `Screen` of `page` over this state with `menu` / `user`: running, triggered, counter 1 MHz, no FFT, REF, mask or
-    /// decode list, trigger means 0. Callers override single fields by struct update (`Screen { fft, ..fx.screen(..) }`).
+    /// The `Screen` of `page` over this state with `menu` / `user`: running, triggered, counter 1
+    /// MHz, no FFT, REF, mask or decode list, trigger means 0. Callers override single fields by
+    /// struct update (`Screen { fft, ..fx.screen(..) }`).
     pub fn screen<'a>(
         &'a self,
         page: Page,

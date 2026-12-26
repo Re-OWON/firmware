@@ -1,14 +1,16 @@
 //! Case: an EP0 SETUP that arrives while the status ZLP
-//! of the previous control transfer is still unread (the main loop's pass is long, no `poll()` for > 5 ms).
+//! of the previous control transfer is still unread (the main loop's pass is long, no `poll()`
+//! for > 5 ms).
 //!
-//! Main's reading of the review's "section (3)" (that section is not in the review file): the case = a new EP0 SETUP
-//! arrives while CTR_RX of an earlier OUT / status ZLP is still pending. Three hardware models (model/mod.rs): Discard
-//! (host retries; the poll-time driver survives), AcceptUnflagged (variant S: the poll-time driver reads the ZLP, finds
-//! COUNT 8, BufferOverflow, no re-arm -> EP0 dead until the next SETUP), AckDrop (variant D: the SETUP is gone, the
-//! host's IN tokens are NAKed until its 5 s timeout). The poll-time driver (commit 6c5ae591a, test commit
-//! 938bce0d5) FAILs AcceptUnflagged and AckDrop and PASSes Discard; the interrupt-time capture PASSes all
-//! three: the interrupt entry clears CTR_RX of the ZLP and re-arms EP0 within the interrupt latency, before the next
-//! SETUP can arrive.
+//! Main's reading of the review's "section (3)" (that section is not in the review file): the case
+//! = a new EP0 SETUP arrives while CTR_RX of an earlier OUT / status ZLP is still pending. Three
+//! hardware models (model/mod.rs): Discard (host retries; the poll-time driver survives),
+//! AcceptUnflagged (variant S: the poll-time driver reads the ZLP, finds COUNT 8, BufferOverflow,
+//! no re-arm -> EP0 dead until the next SETUP), AckDrop (variant D: the SETUP is gone, the host's
+//! IN tokens are NAKed until its 5 s timeout). The poll-time driver (commit 6c5ae591a, test commit
+//! 938bce0d5) FAILs AcceptUnflagged and AckDrop and PASSes Discard; the interrupt-time capture
+//! PASSes all three: the interrupt entry clears CTR_RX of the ZLP and re-arms EP0 within the
+//! interrupt latency, before the next SETUP can arrive.
 //!
 //! Unit evidence: variant S VERIFIED - 59/400 EP0 requests lost
 //! with the take loop on; in every failing window EP0R = 0x6260 (CTR_RX 0, STAT_RX NAK, SETUP 0,
@@ -24,8 +26,9 @@ use model::{Handshake, SetupBlockedWhen, SetupWhileRxPending, Variant, all_varia
 /// the long main loop pass (no poll) around the status ZLP and the next SETUP
 const LONG_PASS_US: u64 = 6_000;
 
-/// Back-to-back control transfers, the second SETUP right after the first one's status ZLP inside one long main pass.
-/// Returns (second request answered, third request answered = EP0 alive afterwards).
+/// Back-to-back control transfers, the second SETUP right after the first one's status ZLP inside
+/// one long main pass. Returns (second request answered, third request answered = EP0 alive
+/// afterwards).
 fn back_to_back_in_long_pass(variant: Variant) -> (bool, bool) {
     let mut fw = Fw::boot(variant);
     fw.bus_reset();

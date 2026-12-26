@@ -14,8 +14,9 @@ pub use app::scpi_tree::{Facts, Instrument, Remote, SegFacts};
 /// `*IDN?` serial field = the USB serial string (pass/boot.rs).
 pub const SERIAL: &str = "0001";
 
-/// `*IDN?` version field: `<console::VERSION>+<app build id>` (fw build.rs, TODO; About keeps VERSION: 8-char field),
-/// so the replies of two app builds differ. One source for the version: `console::VERSION`.
+/// `*IDN?` version field: `<console::VERSION>+<app build id>` (fw build.rs, TODO; About keeps
+/// VERSION: 8-char field), so the replies of two app builds differ. One source for the version:
+/// `console::VERSION`.
 pub const APP_VERSION: &str = match core::str::from_utf8(&JOINED) {
     Ok(text) => text,
     Err(_) => panic!("APP_VERSION is not UTF-8"),

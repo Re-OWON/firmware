@@ -1,5 +1,5 @@
-//! Instrument-level state types shared by the key path, the SCPI tree and the screens (R2 defined outside
-//! app::scpi_tree and ui).
+//! Instrument-level state types shared by the key path, the SCPI tree and the screens (R2 defined
+//! outside app::scpi_tree and ui).
 
 /// Instrument mode (SCPI `:MODe` OSC | DMM | AG).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -35,8 +35,9 @@ pub struct StatusFacts {
 }
 
 impl Status {
-    /// The top-bar state (main_screen): stopped -> Stop; Single armed or Normal untriggered -> Ready;
-    /// triggered -> Trig; else Auto. `roll` (fpgamap Acq::roll: AUTO roll timebase) running -> Scan, stopped -> Stop.
+    /// The top-bar state (main_screen): stopped -> Stop; Single armed or Normal untriggered ->
+    /// Ready; triggered -> Trig; else Auto. `roll` (fpgamap Acq::roll: AUTO roll timebase) running
+    /// -> Scan, stopped -> Stop.
     pub fn of(facts: StatusFacts) -> Status {
         let StatusFacts { stopped, single, auto_sweep, triggered, roll } = facts;
         if stopped {

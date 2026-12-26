@@ -11,7 +11,8 @@ use scope_core::measure::{CLOCK_HZ, StatsRaw};
 // first, masked to its generated width). The record extremes come from the take (SignalLevels::min
 // / max).
 
-// counter_milli_hz multiplies the events by the clock in mHz: the widest count of the register table must fit u64
+// counter_milli_hz multiplies the events by the clock in mHz: the widest count of the register
+// table must fit u64
 const _: () = assert!(regs::EVENTS_CH[0].mask().checked_mul(CLOCK_HZ as u64 * 1000).is_some());
 
 /// Latch every stats row of both channels at once: events and ticks of one read belong
@@ -35,7 +36,8 @@ mod tests {
     use fpga_model::{Answers, RegFile};
     use std::vec::Vec;
 
-    /// Snap first, then the counter rows of the asked channel only (low word first, bits above the row width masked); no other row.
+    /// Snap first, then the counter rows of the asked channel only (low word first, bits above the
+    /// row width masked); no other row.
     #[test]
     fn stats_snap_then_counter_rows_of_the_channel() {
         // reads return the rows below, every other row 0; every access logged

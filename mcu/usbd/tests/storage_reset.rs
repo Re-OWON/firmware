@@ -1,10 +1,11 @@
 //! The drive class (the crate usbmsc, as in the app and the rescue) on the register
 //! model: after an invalid command block
-//! the class stalls both bulk endpoints and waits for the Bulk-Only Mass Storage Reset (USB MSC BOT 5.3.4); the host then
-//! clears both halts (two CLEAR_FEATURE) and sends the next command. The class handles the reset request itself
-//! (usbmsc, from usbd-storage 4.0.0: `control_out`; 3.0.0 had it in `control_in`, where usb-device never calls it for a host-to-device
-//! request); the toggles of both endpoints are reset by the bus at the SETUP read (one invalid block = an odd packet
-//! count).
+//! the class stalls both bulk endpoints and waits for the Bulk-Only Mass Storage Reset (USB MSC BOT
+//! 5.3.4); the host then clears both halts (two CLEAR_FEATURE) and sends the next command. The
+//! class handles the reset request itself (usbmsc, from usbd-storage 4.0.0: `control_out`; 3.0.0
+//! had it in `control_in`, where usb-device never calls it for a host-to-device request); the
+//! toggles of both endpoints are reset by the bus at the SETUP read (one invalid block = an odd
+//! packet count).
 
 mod model;
 
@@ -50,14 +51,16 @@ fn boot() -> (Fw, Drive) {
     (fw, drive)
 }
 
-/// A command block the drive does not accept: 31 bytes with a wrong signature (one OUT packet = an odd count).
+/// A command block the drive does not accept: 31 bytes with a wrong signature (one OUT packet = an
+/// odd count).
 fn invalid_block() -> Vec<u8> {
     let mut cbw = test_unit_ready(1);
     cbw[0] ^= 0xFF;
     cbw
 }
 
-/// Send `cbw` as one OUT packet of at most 64 bytes and run the drive's command (TEST UNIT READY: pass).
+/// Send `cbw` as one OUT packet of at most 64 bytes and run the drive's command (TEST UNIT READY:
+/// pass).
 fn command(fw: &mut Fw, drive: &mut Drive, cbw: &[u8]) -> Handshake {
     let handshake = fw.host_out(EP, cbw);
     fw.pass_with(&mut [&mut *drive], 1000);
@@ -120,7 +123,8 @@ fn without_the_storage_reset_the_drive_stays_halted() {
         assert!(fw.control_no_data(&mut [&mut drive], clear_halt(index)));
         fw.model().host_clear_halt(EP, direction_in);
     }
-    // the clears alone unstall the endpoints, but the drive is still waiting for the reset: the next poll halts them again
+    // the clears alone unstall the endpoints, but the drive is still waiting for the reset: the
+    // next poll halts them again
     fw.pass_with(&mut [&mut drive], 1000);
     assert_eq!(fw.host_out(EP, &test_unit_ready(4)), Handshake::Stall);
 }

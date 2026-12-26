@@ -19,8 +19,8 @@
 //! for a write of our own that was cut (`journal::whole`, the one definition). The next boot would
 //! write the image of a journal record there, and a PC can write such a record too; an empty first
 //! entry hides the file at once. The bytes compared, and why an ordinary PC never breaks them:
-//! - FAT, bytes 0 to 2: the media byte (F0, F8) and the ones behind it are written by a format only.
-//!   The top two bits of byte 2 are free: the marks "in use" and "disk errors".
+//! - FAT, bytes 0 to 2: the media byte (F0, F8) and the ones behind it are written by a format
+//!   only. The top two bits of byte 2 are free: the marks "in use" and "disk errors".
 //! - Directory, first entry, byte 0: zero ends the directory, and `SYSTEM` or the file comes behind
 //!   it; a delete writes E5. Bytes 1 to 10: a name has no character below the space.
 //! - Byte 11: the top two attribute bits are reserved, always 0; `.` is always a directory.
@@ -233,12 +233,13 @@ impl Volume {
         Ok(())
     }
 
-    /// Gives `SYSTEM/TABLE.BIN` a chain of its own if its chain is broken (another number of clusters
-    /// than its size needs, no end mark) or shared (a link of another chain leads into it, or it
-    /// holds a cluster of the directory `SYSTEM`): a new cluster with a copy of its first block (no
-    /// such block: any bytes), then the entry leads there. The old chain stays as it is: nobody can
-    /// tell which of its clusters are another file's. A sound chain, or no file = no write. False =
-    /// refused or failed: the entry is as before. `owns_chain` tells what counts as sharing.
+    /// Gives `SYSTEM/TABLE.BIN` a chain of its own if its chain is broken (another number of
+    /// clusters than its size needs, no end mark) or shared (a link of another chain leads into it,
+    /// or it holds a cluster of the directory `SYSTEM`): a new cluster with a copy of its first
+    /// block (no such block: any bytes), then the entry leads there. The old chain stays as it is:
+    /// nobody can tell which of its clusters are another file's. A sound chain, or no file = no
+    /// write. False = refused or failed: the entry is as before. `owns_chain` tells what counts as
+    /// sharing.
     pub fn own_table_chain<D: Disk>(&self, disk: &mut D, buf: &mut Sector) -> bool {
         let e = match self.lookup(disk, TABLE_PATH) {
             Ok(Some(e)) if !e.is_dir() => e,

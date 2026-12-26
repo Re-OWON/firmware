@@ -1,6 +1,7 @@
-//! A register file shared by reference: `&Shared<B>` is a bus, so a test keeps reading and changing the model (its
-//! log, `written`, the behaviour's fields through `borrow()` / `borrow_mut()`) while the code under test holds the
-//! bus, e.g. inside a wait closure that advances the model's time between two bus accesses.
+//! A register file shared by reference: `&Shared<B>` is a bus, so a test keeps reading and changing
+//! the model (its log, `written`, the behaviour's fields through `borrow()` / `borrow_mut()`) while
+//! the code under test holds the bus, e.g. inside a wait closure that advances the model's time
+//! between two bus accesses.
 use crate::{Behaviour, RegFile};
 use regs::Bus;
 use std::cell::RefCell;
@@ -21,7 +22,8 @@ impl<B: Behaviour> Deref for Shared<B> {
     }
 }
 
-/// Each access borrows the register file for itself only (a test's borrow held across a bus call panics: a test bug).
+/// Each access borrows the register file for itself only (a test's borrow held across a bus call
+/// panics: a test bug).
 impl<B: Behaviour> Bus for &Shared<B> {
     fn write_raw(&mut self, reg: u8, value: u16) {
         self.0.borrow_mut().write_raw(reg, value);

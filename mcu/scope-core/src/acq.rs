@@ -8,7 +8,8 @@
 use crate::decode::menu::PackedOptions;
 use crate::timebase::{TIMEBASES, Tb};
 
-/// `unit` x the 1-2-5 sequence at index `i`: 1, 2, 5, 10, 20, 50, 100, ... (`Tb::ns`, `trig_time_ns`).
+/// `unit` x the 1-2-5 sequence at index `i`: 1, 2, 5, 10, 20, 50, 100, ... (`Tb::ns`,
+/// `trig_time_ns`).
 pub const fn one_two_five(i: usize, unit: u64) -> u64 {
     let mut v = [1u64, 2, 5][i % 3] * unit;
     let mut e = i / 3;
@@ -43,8 +44,9 @@ const ROW_ONE_CH: [[u8; TIMEBASES]; 2] = [
     ],
 ];
 
-/// 125 MHz clocks per element for rate index 3..39 (exact 125 MHz / nominal rate); 0 = index not used on the HDS307S
-/// (0/1: 1 GSa/s, 500 MSa/s need 8/4 samples per clock; 4, 6, 9: 100/50/10 MSa/s are no integer divider; 2 = interleave).
+/// 125 MHz clocks per element for rate index 3..39 (exact 125 MHz / nominal rate); 0 = index not
+/// used on the HDS307S (0/1: 1 GSa/s, 500 MSa/s need 8/4 samples per clock; 4, 6, 9: 100/50/10
+/// MSa/s are no integer divider; 2 = interleave).
 pub const RATE_DIV: [u32; 40] = [
     0,
     0,
@@ -103,9 +105,9 @@ pub enum Depth {
     /// running one none); K8's rate row (same sample rate, longer record).
     S8K = 2,
     S16K = 3,
-    /// Record 32768 samples per channel (deep-depth review): the v3 recorder's deep mode (the whole store, 32768
-    /// elements) in DUAL and PEAK; a SINGLE K32 record (32768 one-byte samples) fits one slot and is a slot record
-    /// (`AcqRegs::deep`). Rate row derived (`fit_rate_index`).
+    /// Record 32768 samples per channel (deep-depth review): the v3 recorder's deep mode (the whole
+    /// store, 32768 elements) in DUAL and PEAK; a SINGLE K32 record (32768 one-byte samples) fits
+    /// one slot and is a slot record (`AcqRegs::deep`). Rate row derived (`fit_rate_index`).
     K32 = 4,
     /// Deep record 65536 samples, one channel only: SINGLE at every timebase (INTERLEAVE = 1,
     /// packed SINGLE below 250 MSa/s), depth word 0 (0 in the sample domain = 65536, map_rev 3).
@@ -185,19 +187,22 @@ pub struct Acq {
     pub depth: Depth,
     /// [CH1, CH2] on.
     pub ch_on: [bool; 2],
-    /// Acquisition mode chosen (`Setup::mode`; XY / FFT view on give Sample, app::controls::apply_menu). The FPGA PEAK
-    /// row is written only where `peak_active` holds (elsewhere a Peak record is a Sample one); HiRes writes the 0x23
-    /// row's `hires_log2` = `AcqRegs::hires_log2` (k, derived from the interval at write time, never stored).
+    /// Acquisition mode chosen (`Setup::mode`; XY / FFT view on give Sample,
+    /// app::controls::apply_menu). The FPGA PEAK row is written only where `peak_active` holds
+    /// (elsewhere a Peak record is a Sample one); HiRes writes the 0x23 row's `hires_log2` =
+    /// `AcqRegs::hires_log2` (k, derived from the interval at write time, never stored).
     pub mode: AcqMode,
-    /// Place of the trigger in the record: samples right of the record's middle (`trig_sample` = N/2 + split).
-    /// 0 = the centred record; set from the horizontal position beyond the window's pan range (pan first, split the
-    /// rest: `Window::split_for`, `setup::Setup::acq`); even in SINGLE / PEAK (one element = 2 samples); held within
-    /// `split_bounds` by `regs`.
+    /// Place of the trigger in the record: samples right of the record's middle (`trig_sample` =
+    /// N/2 + split). 0 = the centred record; set from the horizontal position beyond the window's
+    /// pan range (pan first, split the rest: `Window::split_for`, `setup::Setup::acq`); even in
+    /// SINGLE / PEAK (one element = 2 samples); held within `split_bounds` by `regs`.
     pub split: i32,
-    /// The user's Segments choice as log2 of the segment count (0 = off, 1..4 = 2..16 segments; values above 4
-    /// act as 4); `setup::Setup::acq` gives 0 in roll. The record's effective count is `AcqRegs::seg_log2` (`seg_log2_of`).
+    /// The user's Segments choice as log2 of the segment count (0 = off, 1..4 = 2..16 segments;
+    /// values above 4 act as 4); `setup::Setup::acq` gives 0 in roll. The record's effective count
+    /// is `AcqRegs::seg_log2` (`seg_log2_of`).
     pub seg_choice: u8,
-    /// The acquisition low-pass k 0..=4 (0 = off; menu Low-pass, `SegLp::lp`): row 0x23 `acq_lp` = `AcqRegs::lp`.
+    /// The acquisition low-pass k 0..=4 (0 = off; menu Low-pass, `SegLp::lp`): row 0x23 `acq_lp` =
+    /// `AcqRegs::lp`.
     pub lp: u8,
 }
 
@@ -207,7 +212,8 @@ pub struct AcqRegs {
     pub ch_enable: u16,
     pub sample_div: u32,
     pub interleave: bool,
-    /// Samples per channel in the record (no register: `ring_log2`, `pre` and `post` follow from it).
+    /// Samples per channel in the record (no register: `ring_log2`, `pre` and `post` follow from
+    /// it).
     pub samples: u32,
     /// Row 0x16: elements before the trigger element.
     pub pre: u16,
@@ -215,16 +221,18 @@ pub struct AcqRegs {
     pub post: u16,
     /// Row 0x23: Peak = the PEAK bit (one (min, max) pair per channel and element, sample domain:
     /// `AcqDerived::peak_active`;
-    /// a Peak setting where it is inactive gives Sample); HiRes = bits 4:1 `hires_log2` (0 otherwise).
+    /// a Peak setting where it is inactive gives Sample); HiRes = bits 4:1 `hires_log2` (0
+    /// otherwise).
     pub mode: AcqMode,
-    /// The effective segments, log2 (`seg_log2_of`; 0 = one record, no segments): rows `ring_log2` and `sequence`.
+    /// The effective segments, log2 (`seg_log2_of`; 0 = one record, no segments): rows `ring_log2`
+    /// and `sequence`.
     pub seg_log2: u8,
     /// Row 0x23 bits 7:5 `acq_lp` = `Acq::lp` (0 = off); independent of the mode.
     pub lp: u8,
 }
 
-/// The Acquisition setting (menu Acquisition: Sample, Peak, HiRes; `setup::Setup::mode`, `Acq::mode`, `AcqRegs::mode`):
-/// one field, so Peak and HiRes never come together.
+/// The Acquisition setting (menu Acquisition: Sample, Peak, HiRes; `setup::Setup::mode`,
+/// `Acq::mode`, `AcqRegs::mode`): one field, so Peak and HiRes never come together.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AcqMode {
     Sample = 0,
@@ -302,15 +310,16 @@ pub const SEG_LOG2_MAX: u8 = 4;
 /// Bytes of the recorder store (two slots; segments split it into 2^n parts of `STORE_BYTES >> n`).
 pub const STORE_BYTES: u32 = 2 * SLOT_BYTES;
 
-/// The one rule of the effective segment count: the segments setting a record of `regs` (its `seg_log2`
-/// ignored) runs with for the user choice `choice` (log2, `Acq::seg_choice`): the largest n <= min(choice, 4) whose
-/// segment (`STORE_BYTES >> n`: segment k at byte k x (65536 >> n)) holds the whole record
-/// (`AcqRegs::record_bytes`); 0 for a deep record (`AcqRegs::deep`: one record over the whole store, the FPGA ignores
-/// 0x1B there) and for choice 0. Roll is 0 by its choice (`setup::Setup::acq`). Gives the review table (section 2):
-/// 4K DUAL / PEAK 8, 4K SINGLE 16, 8K DUAL 4, 8K SINGLE 8, S8K SINGLE 8, S16K SINGLE 4, 32K SINGLE 2, deep and
-/// 64K 1 (count = 1 << n). S8K / S16K / 32K run with depth = segment capacity (zero element margin, safe: the window
-/// is then the whole ring); with segments on, S8K / S16K lose 81 samples at the right h-pos end (S8K 4032 vs 4113,
-/// S16K 8128 vs 8209).
+/// The one rule of the effective segment count: the segments setting a record of `regs` (its
+/// `seg_log2` ignored) runs with for the user choice `choice` (log2, `Acq::seg_choice`): the
+/// largest n <= min(choice, 4) whose segment (`STORE_BYTES >> n`: segment k at byte k x (65536 >>
+/// n)) holds the whole record (`AcqRegs::record_bytes`); 0 for a deep record (`AcqRegs::deep`: one
+/// record over the whole store, the FPGA ignores 0x1B there) and for choice 0. Roll is 0 by its
+/// choice (`setup::Setup::acq`). Gives the review table (section 2): 4K DUAL / PEAK 8, 4K SINGLE
+/// 16, 8K DUAL 4, 8K SINGLE 8, S8K SINGLE 8, S16K SINGLE 4, 32K SINGLE 2, deep and 64K 1 (count = 1
+/// << n). S8K / S16K / 32K run with depth = segment capacity (zero element margin, safe: the window
+/// is then the whole ring); with segments on, S8K / S16K lose 81 samples at the right h-pos end
+/// (S8K 4032 vs 4113, S16K 8128 vs 8209).
 pub const fn seg_log2_of(regs: &AcqRegs, choice: u8) -> u8 {
     if regs.deep() {
         return 0;
@@ -323,7 +332,8 @@ pub const fn seg_log2_of(regs: &AcqRegs, choice: u8) -> u8 {
     n
 }
 
-/// Bytes of one ring of a record without segments (`ring_log2` 1: two rings); a deep record has the whole store.
+/// Bytes of one ring of a record without segments (`ring_log2` 1: two rings); a deep record has the
+/// whole store.
 pub const SLOT_BYTES: u32 = 32768;
 
 /// First roll (scan) timebase: 50 ms/div (12 divisions = 0.6 s per screen). Roll where one
@@ -333,8 +343,8 @@ pub const SLOT_BYTES: u32 = 32768;
 /// ms/div that a user judges differently shows it wrong.
 pub const ROLL_FROM_TB: Tb = Tb::Ms50;
 
-/// Fixed part of a take's READY deadline: the take / re-window, the status poll cadence and the recorder's AUTO
-/// trigger timeout margin (`Acq::ready_deadline_ms`).
+/// Fixed part of a take's READY deadline: the take / re-window, the status poll cadence and the
+/// recorder's AUTO trigger timeout margin (`Acq::ready_deadline_ms`).
 pub const READY_BASE_MS: u32 = 3_000;
 
 /// Longest READY deadline (`Acq::ready_deadline_ms`).
@@ -347,20 +357,23 @@ impl Acq {
         self.split as i16
     }
 
-    /// Roll (scan) mode: AUTO sweep, XY off, timebase >= ROLL_FROM_TB. Normal / Single stay triggered at every timebase.
+    /// Roll (scan) mode: AUTO sweep, XY off, timebase >= ROLL_FROM_TB. Normal / Single stay
+    /// triggered at every timebase.
     pub fn roll(&self, sweep: Sweep, xy: bool) -> bool {
         sweep == Sweep::Auto && !xy && self.tb >= ROLL_FROM_TB
     }
 
-    /// Samples per lane a roll record holds so far (`take_len` = TAKE_LEN, register 0x5A, from take ready): the LAST
-    /// `roll_filled` samples of the record are written, the ones before are stale data of an earlier fill. domain x
-    /// take_len (`sample_dom`: 2 samples per element for SINGLE and PEAK) capped at the depth; 0xFFFF saturates.
+    /// Samples per lane a roll record holds so far (`take_len` = TAKE_LEN, register 0x5A, from take
+    /// ready): the LAST `roll_filled` samples of the record are written, the ones before are stale
+    /// data of an earlier fill. domain x take_len (`sample_dom`: 2 samples per element for SINGLE
+    /// and PEAK) capped at the depth; 0xFFFF saturates.
     pub fn roll_filled(&self, take_len: u16) -> u32 {
         let depth = self.depth.samples();
         (self.derive().sample_dom() * u32::from(take_len)).min(depth)
     }
 
-    /// Time one record takes to fill (ms, depth / sample rate; ~13.1 div x timebase with the deep-depth F5 rate rule).
+    /// Time one record takes to fill (ms, depth / sample rate; ~13.1 div x timebase with the
+    /// deep-depth F5 rate rule).
     pub fn record_ms(&self) -> u64 {
         u64::from(self.depth.samples()) * 1_000_000 / self.derive().rate_milli_sps().max(1)
     }
@@ -419,14 +432,15 @@ impl Acq {
         Acq { split: 0, ..*self }
     }
 
-    /// The sample of the record at which the FPGA counts 0 (row 0x50): the trigger sample, in a record without a trigger
-    /// (`untriggered`: roll, a deep record stopped before its trigger) the end of the record.
+    /// The sample of the record at which the FPGA counts 0 (row 0x50): the trigger sample, in a
+    /// record without a trigger (`untriggered`: roll, a deep record stopped before its trigger) the
+    /// end of the record.
     pub fn zero(&self, untriggered: bool) -> i32 {
         if untriggered { self.depth.samples() as i32 } else { self.derive().trig_sample }
     }
 
-    /// The taken record can hold less than the samples of the record: a deep one that a stop request cut, or a SINGLE
-    /// one as large as its ring (its last sample, `TakenRecord::samples`).
+    /// The taken record can hold less than the samples of the record: a deep one that a stop
+    /// request cut, or a SINGLE one as large as its ring (its last sample, `TakenRecord::samples`).
     pub fn may_be_cut(&self) -> bool {
         let r = self.centred_regs();
         r.deep() || r.single() && r.samples / 2 == r.ring_elems()
@@ -536,7 +550,8 @@ impl AcqDerived {
     }
 }
 
-/// Time from sample to sample in ps of the rate index `i` (`AcqDerived::sample_ps`): 8 ns per clock.
+/// Time from sample to sample in ps of the rate index `i` (`AcqDerived::sample_ps`): 8 ns per
+/// clock.
 const fn sample_ps_of(i: u8) -> u64 {
     let per_clk = if i == RATE_INTERLEAVE { 2 } else { 1 };
     8_000 / per_clk * RATE_DIV[i as usize] as u64
@@ -587,12 +602,13 @@ impl AcqRegs {
         if self.interleave || self.mode.is_peak() { 2 } else { 1 }
     }
 
-    /// The recorder runs this record in deep mode, one record over the whole store (no second slot to keep the last
-    /// finished record while the next one fills): = the record does not fit one
-    /// slot (`SLOT_BYTES`). The depth word counts DUAL elements of 2 bytes (a slot holds 16384), SINGLE samples of 1
-    /// byte (32768) or PEAK samples, 2 per 4-byte element (16384); deep = the word above that (an exact fit is a slot
-    /// record), or the word 0 (= 65536 samples) in the sample domain (INTERLEAVE or PEAK; PEAK decides first, as the
-    /// recorder's Mux). The slots build (iface.SLOTS_MAX = 2) switches to deep mode on this term; start::stop keeps the
+    /// The recorder runs this record in deep mode, one record over the whole store (no second slot
+    /// to keep the last finished record while the next one fills): = the record does not fit one
+    /// slot (`SLOT_BYTES`). The depth word counts DUAL elements of 2 bytes (a slot holds 16384),
+    /// SINGLE samples of 1 byte (32768) or PEAK samples, 2 per 4-byte element (16384); deep = the
+    /// word above that (an exact fit is a slot record), or the word 0 (= 65536 samples) in the
+    /// sample domain (INTERLEAVE or PEAK; PEAK decides first, as the recorder's Mux). The slots
+    /// build (iface.SLOTS_MAX = 2) switches to deep mode on this term; start::stop keeps the
     /// finish-the-record order for it.
     pub const fn deep(&self) -> bool {
         self.record_bytes() > SLOT_BYTES
@@ -603,9 +619,10 @@ impl AcqRegs {
         self.interleave && !self.mode.is_peak()
     }
 
-    /// `pre` and `post` for the trigger sample `trig` of the record. A SINGLE trigger is one of the two samples of its
-    /// element, so the record gets one element more after it, if the ring has the place: then both samples have
-    /// `samples - trig` samples from the trigger on. In a full ring the last sample can be missing (`TakenRecord`).
+    /// `pre` and `post` for the trigger sample `trig` of the record. A SINGLE trigger is one of the
+    /// two samples of its element, so the record gets one element more after it, if the ring has
+    /// the place: then both samples have `samples - trig` samples from the trigger on. In a full
+    /// ring the last sample can be missing (`TakenRecord`).
     const fn with_trigger(self, trig: u32) -> AcqRegs {
         let dom = self.sample_dom();
         let elems = self.samples / dom;
@@ -613,7 +630,8 @@ impl AcqRegs {
         AcqRegs { pre: (trig / dom) as u16, post: (elems - trig / dom - 1 + spare) as u16, ..self }
     }
 
-    /// Row 0x1B: the store is 2^n rings. 0 = one deep record, 1 = two rings, with segments one ring for each.
+    /// Row 0x1B: the store is 2^n rings. 0 = one deep record, 1 = two rings, with segments one ring
+    /// for each.
     pub const fn ring_log2(&self) -> u8 {
         if self.deep() {
             0
@@ -629,8 +647,9 @@ impl AcqRegs {
         (STORE_BYTES >> self.ring_log2()) / if self.mode.is_peak() { 4 } else { 2 }
     }
 
-    /// Store bytes of the whole record: DUAL elements of 2 bytes, SINGLE samples of 1 byte, PEAK samples of 2
-    /// bytes (a 4-byte element holds 2); the depth word 0 = 65536 samples in the sample domain (`deep`).
+    /// Store bytes of the whole record: DUAL elements of 2 bytes, SINGLE samples of 1 byte, PEAK
+    /// samples of 2 bytes (a 4-byte element holds 2); the depth word 0 = 65536 samples in the
+    /// sample domain (`deep`).
     pub const fn record_bytes(&self) -> u32 {
         self.samples * if self.interleave && !self.mode.is_peak() { 1 } else { 2 }
     }
@@ -640,7 +659,8 @@ impl AcqRegs {
         1 << self.seg_log2
     }
 
-    /// The record fills segments: it ends by itself after the last one, as a Single (`setup::stops_by_itself`).
+    /// The record fills segments: it ends by itself after the last one, as a Single
+    /// (`setup::stops_by_itself`).
     pub const fn segmented(&self) -> bool {
         self.seg_log2 > 0
     }
@@ -653,9 +673,10 @@ impl AcqRegs {
         if self.mode.is_peak() && !self.interleave { 2 * base - 1 } else { base - 1 }
     }
 
-    /// K of the 0x23 row's `hires_log2` field = min(floor(log2(interval in clocks)), `HIRES_LOG2_MAX`) in HiRes,
-    /// else 0; so 2^k <= interval always (the FPGA averages 2^k samples per output sample, never more than the clocks
-    /// between two outputs). The interval = `v3_sample_reload` + 1.
+    /// K of the 0x23 row's `hires_log2` field = min(floor(log2(interval in clocks)),
+    /// `HIRES_LOG2_MAX`) in HiRes, else 0; so 2^k <= interval always (the FPGA averages 2^k samples
+    /// per output sample, never more than the clocks between two outputs). The interval =
+    /// `v3_sample_reload` + 1.
     pub fn hires_log2(&self) -> u8 {
         if !matches!(self.mode, AcqMode::HiRes) {
             return 0;
@@ -670,7 +691,8 @@ pub use trig::*;
 
 /// TRIG_SWEEP values; `Auto` forces a record when no trigger edge comes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-// u8 (was u16): keeps setup::Setup at 56 B with the serial word in TrigQual; the register value is `as u16`.
+// u8 (was u16): keeps setup::Setup at 56 B with the serial word in TrigQual; the register value is
+// `as u16`.
 #[repr(u8)]
 pub enum Sweep {
     Auto = 0,
@@ -707,11 +729,11 @@ mod tests {
     use super::*;
     use crate::timebase::Tb;
 
-    /// The READY deadline = base + one record time, capped. AUTO non-roll (up to 20 ms/div) stays within
-    /// a record of at most 0.4 s; the slow Normal / Single timebases get their record time (up to the cap); never above the cap
-    /// nor below the base.
-    /// The shared 1-2-5 generator keeps both tables: the timebase (5 ns, 10, 20, 50 ... per division) and the trigger
-    /// times (20 ns, 50, 100, 200 ... 20 s), equal to the two loops it replaced.
+    /// The READY deadline = base + one record time, capped. AUTO non-roll (up to 20 ms/div) stays
+    /// within a record of at most 0.4 s; the slow Normal / Single timebases get their record time
+    /// (up to the cap); never above the cap nor below the base. The shared 1-2-5 generator keeps
+    /// both tables: the timebase (5 ns, 10, 20, 50 ... per division) and the trigger times (20 ns,
+    /// 50, 100, 200 ... 20 s), equal to the two loops it replaced.
     #[test]
     fn one_two_five_generates_both_tables() {
         for (n, tb) in Tb::ALL.into_iter().enumerate() {
@@ -729,8 +751,8 @@ mod tests {
         );
     }
 
-    /// `deep` = `record_bytes() > SLOT_BYTES` equals the per-format slot capacity rule it replaced, for every depth word
-    /// of the formats that can have it (a DUAL record has no word 0).
+    /// `deep` = `record_bytes() > SLOT_BYTES` equals the per-format slot capacity rule it replaced,
+    /// for every depth word of the formats that can have it (a DUAL record has no word 0).
     #[test]
     fn deep_is_the_record_bytes_rule() {
         for (peak, interleave) in [(false, false), (false, true), (true, false), (true, true)] {
@@ -945,8 +967,9 @@ mod tests {
         assert_eq!(Tb::S1000.ns(), 1_000_000_000_000);
     }
 
-    /// Nominal sample rate of rate index `i` (3..=39) in MSa/s: 125, 100, 62.5 (the step standing in for 50), then four
-    /// steps per decade 10^(8-g) / 2^m (m = 0..3, i = 5 + 4g + m): 50, 25, 12.5, 10, 5, 2.5, 1.25, 1, ... 0.25 kSa/s.
+    /// Nominal sample rate of rate index `i` (3..=39) in MSa/s: 125, 100, 62.5 (the step standing
+    /// in for 50), then four steps per decade 10^(8-g) / 2^m (m = 0..3, i = 5 + 4g + m): 50, 25,
+    /// 12.5, 10, 5, 2.5, 1.25, 1, ... 0.25 kSa/s.
     fn nominal_msps(i: usize) -> f64 {
         match i {
             3 => 125.0,
@@ -991,7 +1014,8 @@ mod tests {
             assert!(i >= 2 && RATE_DIV[i] != 0, "{a:?} index {i}");
             if i >= 3 {
                 let d = RATE_DIV[i];
-                // exact: 125e6 / (10^(8-g) / 2^m) Hz = 125e6 * 2^m / 10^(8-g); the three head steps by their rates
+                // exact: 125e6 / (10^(8-g) / 2^m) Hz = 125e6 * 2^m / 10^(8-g); the three head steps
+                // by their rates
                 let exact = match i {
                     3 => 1,
                     4 => 1,
@@ -1067,8 +1091,9 @@ mod tests {
         assert_eq!((r.samples, r.pre, r.post), (32768, 16384, 16383));
     }
 
-    /// Rates never rise with the timebase. A record spans 12.8 to 16 divisions below the maximum rate (250 samples/div
-    /// per 4000; 312.5 where the 62.5 MSa/s step stands in for 50) and at least 12.8 at it.
+    /// Rates never rise with the timebase. A record spans 12.8 to 16 divisions below the maximum
+    /// rate (250 samples/div per 4000; 312.5 where the 62.5 MSa/s step stands in for 50) and at
+    /// least 12.8 at it.
     #[test]
     fn record_spans_12_8_to_16_div() {
         // the menu depths (the take-run depths are K8's rates over a longer record: 13.1 / 26.2 div
@@ -1106,8 +1131,9 @@ mod tests {
         }
     }
 
-    /// With Peak chosen, the PEAK row is on only where the display window is ZIP and the record DUAL
-    /// (no interleave, divider >= 2); K64 never. Prints the active timebase range per depth and channel count.
+    /// With Peak chosen, the PEAK row is on only where the display window is ZIP and the record
+    /// DUAL (no interleave, divider >= 2); K64 never. Prints the active timebase range per depth
+    /// and channel count.
     #[test]
     fn peak_active_only_dual_zip() {
         use crate::window::{Mode, Window};
@@ -1140,7 +1166,8 @@ mod tests {
                             !r.interleave && r.sample_div >= 2 && depth != Depth::K64,
                             "{a:?} {r:?}"
                         );
-                        // the reload interval = 2 x div: one (min, max) pair per 2 x div clocks, the nominal rate
+                        // the reload interval = 2 x div: one (min, max) pair per 2 x div clocks,
+                        // the nominal rate
                         assert_eq!(r.v3_sample_reload(), 2 * r.sample_div - 1, "{a:?}");
                         active.push(tb);
                     } else if matches!(Window::of(&a).mode, Mode::Zip(_)) {
@@ -1279,7 +1306,8 @@ mod tests {
             [trig_time_ns(0), trig_time_ns(1), trig_time_ns(2), trig_time_ns(TRIG_TIMES - 1)],
             [20, 50, 100, 20_000_000_000]
         );
-        // 20 ns = 2.5 clocks -> 3; 50 ns = 6.25 -> 6; 100 ns = 12.5 -> 13; 1 us = 125; 20 s = 2.5e9 (fits u32)
+        // 20 ns = 2.5 clocks -> 3; 50 ns = 6.25 -> 6; 100 ns = 12.5 -> 13; 1 us = 125; 20 s = 2.5e9
+        // (fits u32)
         assert_eq!(
             [time_clocks(0), time_clocks(1), time_clocks(2), time_clocks(5)],
             [3, 6, 13, 125]
@@ -1313,8 +1341,9 @@ mod tests {
         );
     }
 
-    /// Band types put hi / lo at level +- half band (0.5 / 1 / 2 / 4 div = 13 / 25 / 50 / 100 codes),
-    /// saturated; edge / pulse / timeout keep the hysteresis; type word with the condition for pulse width / slope only.
+    /// Band types put hi / lo at level +- half band (0.5 / 1 / 2 / 4 div = 13 / 25 / 50 / 100
+    /// codes), saturated; edge / pulse / timeout keep the hysteresis; type word with the condition
+    /// for pulse width / slope only.
     #[test]
     fn trigger_band_and_type_words() {
         assert_eq!(

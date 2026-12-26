@@ -1,9 +1,9 @@
 //! Host UART decode of a sample record, to compare with another reading of the same codes: the
 //! real `scope_core::decode::uart::Uart` (the firmware's byte sampler) on codes read from stdin.
 //! `cargo build --target x86_64-unknown-linux-gnu -p scope-core --example uart_dec`, then
-//! `uart_dec BAUD BITS(7|8) PARITY(none|even|odd) SAMPLE_RATE < codes.bin`: stdin = one signed ADC code per byte (i8 as u8),
-//! stdout = one line per decoded byte `start end byte fault` (fault = the `decode::list::Fault`
-//! name, `None` = clean).
+//! `uart_dec BAUD BITS(7|8) PARITY(none|even|odd) SAMPLE_RATE < codes.bin`: stdin = one signed ADC
+//! code per byte (i8 as u8), stdout = one line per decoded byte `start end byte fault` (fault = the
+//! `decode::list::Fault` name, `None` = clean).
 use scope_core::decode::level::Range;
 use scope_core::decode::uart::{Bits, Config, EntryList, Parity, Uart};
 use std::io::{Read, Write};
@@ -46,7 +46,8 @@ fn main() {
     let th = r.threshold().expect("record swing too small");
     let mut u = Uart::new(Config { baud, bits, parity, sample_rate: rate }, th).expect("config");
     let mut list = EntryList::new();
-    // chunks of 256, like the decode job feeds them; the list is drained so a long record never fills it
+    // chunks of 256, like the decode job feeds them; the list is drained so a long record never
+    // fills it
     let mut out = std::io::stdout().lock();
     for ch in pops.chunks(256) {
         u.feed_pops(&mut list, ch);

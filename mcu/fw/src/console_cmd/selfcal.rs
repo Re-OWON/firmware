@@ -1,4 +1,5 @@
-//! Console domain handler: Self-cal and generator calibration (cold: mcu/README.md, flash placement).
+//! Console domain handler: Self-cal and generator calibration (cold: mcu/README.md, flash
+//! placement).
 use crate::pass::screen::ScanPage;
 use crate::pass::selfcal::{CancelCause, selfcal_cancel};
 use crate::pass::state::{AcqState, FileState, Pass, UiState};
@@ -22,8 +23,8 @@ pub(super) fn console_selfcal(
     match cmd {
         SelfcalCmd::Query(None) => selfcal_query(out, acq, ui, files),
         SelfcalCmd::Query(Some(console::CellQuery { ch, cell: end })) => {
-            // The correction in force: the running model's, else the applied one (the stored one, or
-            // a console SCAL SET override in RAM).
+            // The correction in force: the running model's, else the applied one (the stored one,
+            // or a console SCAL SET override in RAM).
             selfcal_end_reply(
                 out,
                 acq.app.selfcal().run().map(|r| r.model().current()),
@@ -33,7 +34,8 @@ pub(super) fn console_selfcal(
             );
         }
         SelfcalCmd::Set { ch, range, end, code } => {
-            // RAM only: saver.saved.selfcal (what the saver writes) stays, so no store write follows.
+            // RAM only: saver.saved.selfcal (what the saver writes) stays, so no store write
+            // follows.
             let cell = scope_core::selfcal::CellAt { ch, range, cell: end };
             if acq.app.selfcal().active() {
                 out.say(console::reply::selfcal::set(console::reply::selfcal::SetOutcome::Running));
@@ -122,7 +124,8 @@ fn half_gain_reply(
     match answer {
         GainAnswer::Run => out.say(gain(ch, Gain::Run)),
         GainAnswer::Done(Ok(h)) => {
-            // stored for this and every later Self-cal; the stored correction with it takes effect at once
+            // stored for this and every later Self-cal; the stored correction with it takes effect
+            // at once
             let mut in_force = false;
             files.saver.update(ms, |s| in_force = s.set_half_gain(ch, h.gain));
             if let (true, Some(c)) = (in_force, &files.saver.saved.selfcal) {
@@ -217,7 +220,8 @@ pub(crate) fn phase_reply(out: &mut Line, ac: &acquire::Acquire) {
         acquire::Check::Unproven => "unproven",
     });
     // The configuration key the phase was chosen on (image id / build / kind, hex) and what the
-    // stored phase was at that choice: match (used, after its check), mismatch (another key: scanned), none
+    // stored phase was at that choice: match (used, after its check), mismatch (another key:
+    // scanned), none
     let key = ac.phase_key().map(|(k, used)| {
         let used = match used {
             acquire::KeyUse::Match => "match",
@@ -230,8 +234,8 @@ pub(crate) fn phase_reply(out: &mut Line, ac: &acquire::Acquire) {
     out.say(phase(Some(&Phase { phase: p, how, check, key, trace })));
 }
 
-/// `PLOG <page> n <records> from <first>: <phase>[g]:<neg a>/<neg b>@<ms> ...` (12 per page: <= 20 B each in LINE_CAP 336, oldest kept first; g =
-/// glitches; negative samples of 512 per lane).
+/// `PLOG <page> n <records> from <first>: <phase>[g]:<neg a>/<neg b>@<ms> ...` (12 per page: <= 20
+/// B each in LINE_CAP 336, oldest kept first; g = glitches; negative samples of 512 per lane).
 pub(crate) fn phase_log_reply(out: &mut Line, ac: &acquire::Acquire, page: u8) {
     const PAGE: u32 = console::PHASE_LOG_PAGE_RECORDS as u32;
     // the console's `PHASE LOG? <page>` limit is these pages of this log
@@ -245,8 +249,9 @@ pub(crate) fn phase_log_reply(out: &mut Line, ac: &acquire::Acquire, page: u8) {
     out.say(console::reply::selfcal::plog(page, count, first, entries));
 }
 
-/// Console `SCAL? <1|2> <LO|HI|BW|AD|MI>`: one cell of one channel over the 16 ranges, from `running` (a Self-cal run's
-/// model) or else the correction applied (stored, or a SCAL SET override). Cold (console only): mcu/README.md, flash placement.
+/// Console `SCAL? <1|2> <LO|HI|BW|AD|MI>`: one cell of one channel over the 16 ranges, from
+/// `running` (a Self-cal run's model) or else the correction applied (stored, or a SCAL SET
+/// override). Cold (console only): mcu/README.md, flash placement.
 #[inline(never)]
 pub(crate) fn selfcal_end_reply(
     out: &mut Line,
@@ -347,8 +352,8 @@ mod tests {
         assert_eq!(h.line("SCAL SET 1 7 HI -31"), "%SCALSET 6 53c3 0\r\n");
     }
 
-    /// With the backlight dark a console `KEY` only wakes it (as a panel key does): it does not cancel
-    /// a running Self-cal; the next key (lit) cancels, as on the panel path.
+    /// With the backlight dark a console `KEY` only wakes it (as a panel key does): it does not
+    /// cancel a running Self-cal; the next key (lit) cancels, as on the panel path.
     #[test]
     fn console_key_on_a_dark_backlight_does_not_cancel_the_selfcal() {
         let mut h = Harness::boot(drive_with(&[]));

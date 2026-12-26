@@ -106,7 +106,8 @@ fn replug_arms_the_guard_again_and_the_session_end_clears_the_latch() {
     bad[7] ^= 1;
     assert!(r.pc_write(data, &bad).is_some());
     assert!(r.disk.pc_writes_stopped());
-    // the bus leaves Configured, comes back: drive::table_guard_session finds the guard again; the latch stays
+    // the bus leaves Configured, comes back: drive::table_guard_session finds the guard again; the
+    // latch stays
     r.disk.unplugged();
     assert!(r.disk.replug_due());
     r.arm(image.clone());
@@ -127,7 +128,8 @@ fn replug_arms_the_guard_again_and_the_session_end_clears_the_latch() {
 fn normal_copy_and_delete_pass_with_no_refusal() {
     let image = crate::test_drive::drive();
     let mut r = Rig::new(image.clone());
-    // the PC copies two files into the root, then deletes the first: the blocks each step changes, as the PC writes them
+    // the PC copies two files into the root, then deletes the first: the blocks each step changes,
+    // as the PC writes them
     let mut after = Mem(image.clone());
     let v = Volume::mount(&mut after).unwrap();
     let mut s = [0u8; SECTOR];
@@ -156,8 +158,8 @@ fn normal_copy_and_delete_pass_with_no_refusal() {
 fn equal_block_passes_without_the_guard_judging_it() {
     let image = crate::test_drive::drive();
     let (data, fat) = table_block(&image);
-    // The guard comes from the good drive; the flash then holds a FAT in which the file's entry is not an end of chain
-    // (`check_fat` refuses that block as soon as it is judged).
+    // The guard comes from the good drive; the flash then holds a FAT in which the file's entry is
+    // not an end of chain (`check_fat` refuses that block as soon as it is judged).
     let mut other = image.clone();
     let mut m = Mem(image.clone());
     let v = Volume::mount(&mut m).unwrap();
@@ -210,8 +212,9 @@ fn session_looks_up_the_guard_only_after_the_bus_left_configured_and_keeps_the_l
     assert!(r.pc_write(data, &bad).is_some(), "the guard was found again");
 }
 
-/// The latch: a refusal, then a bus reset (not Configured, then Configured) in the middle of the PC's writes: the next write
-/// (the directory block of a file whose FAT block was refused) is still refused.
+/// The latch: a refusal, then a bus reset (not Configured, then Configured) in the middle of the
+/// PC's writes: the next write (the directory block of a file whose FAT block was refused) is still
+/// refused.
 #[test]
 fn refusal_bus_reset_configured_next_write_is_still_refused() {
     let image = crate::test_drive::drive();
@@ -229,7 +232,8 @@ fn refusal_bus_reset_configured_next_write_is_still_refused() {
     assert!(r.flash() == image, "flash untouched");
 }
 
-/// The latch: ALLOW (prevent = 0) and a replug end the PC's session: the next session writes normally again.
+/// The latch: ALLOW (prevent = 0) and a replug end the PC's session: the next session writes
+/// normally again.
 #[test]
 fn allow_and_a_replug_end_the_latch_and_the_next_session_writes() {
     let image = crate::test_drive::drive();
@@ -259,8 +263,8 @@ fn allow_and_a_replug_end_the_latch_and_the_next_session_writes() {
     }
 }
 
-/// A calibration area whose master is the one in the test drive's TABLE.BIN (the drive's file has a wrong check value, so a
-/// restore writes it).
+/// A calibration area whose master is the one in the test drive's TABLE.BIN (the drive's file has a
+/// wrong check value, so a restore writes it).
 fn calibration() -> [u8; settings::calib::LEN] {
     let mut a = [0x5A; settings::calib::LEN];
     let master = &crate::test_drive::record::TABLE[scope_core::fe::MASTER_SHIFT..]
@@ -331,7 +335,8 @@ fn restore_table_keeps_the_latch_set_by_a_refusal() {
 
 // ---- The stale-mount rule on the Disk and on the Drive that reports the firmware metadata writes
 
-/// The scope's own save as `files` does it: a file created in the root through `Drive::lend` (FAT + root directory + journal).
+/// The scope's own save as `files` does it: a file created in the root through `Drive::lend` (FAT +
+/// root directory + journal).
 fn fw_save(r: &mut Rig, name: &str) {
     let mut kick = || {};
     let mut drive = crate::drive::Drive::new(Some(&r.flash), &r.port, &mut kick, &mut r.disk);
@@ -348,10 +353,12 @@ fn a_save_while_a_host_reads_makes_the_mount_stale_and_only_allow_or_a_replug_en
     assert!(r.disk.begin_write());
     fw_save(&mut r, "WAVE3.CSV");
     assert!(r.disk.mount.stale());
-    // the PC's writes (the FAT, the root directory, a data block) are refused, before any flash access, every time
+    // the PC's writes (the FAT, the root directory, a data block) are refused, before any flash
+    // access, every time
     assert!(!r.disk.begin_write() && !r.disk.begin_write() && !r.disk.begin_write());
     assert_eq!(r.disk.mount.refused, 3);
-    // a probe's reads, the host's re-reads after the unit attention, a bus reset (Disk::abort) and a bus state of Configured clear nothing
+    // a probe's reads, the host's re-reads after the unit attention, a bus reset (Disk::abort) and
+    // a bus state of Configured clear nothing
     for _ in 0..30 {
         r.disk.begin_read();
     }
@@ -359,7 +366,8 @@ fn a_save_while_a_host_reads_makes_the_mount_stale_and_only_allow_or_a_replug_en
     r.disk.bus_state(UsbDeviceState::Configured);
     r.disk.prevent_allow(true);
     assert!(r.disk.mount.stale() && !r.disk.begin_write());
-    // the unmount: ALLOW (the block-63 write before it was refused too), then the next mount is fresh
+    // the unmount: ALLOW (the block-63 write before it was refused too), then the next mount is
+    // fresh
     r.disk.prevent_allow(false);
     assert!(!r.disk.mount.stale() && !r.disk.mount.session());
     assert!(r.disk.begin_write());
@@ -497,8 +505,9 @@ fn a_failed_write_counts_as_a_change_of_the_drive() {
     assert!(r.disk.take_host_write() && !r.disk.take_host_write());
 }
 
-/// INQUIRY data: 36 bytes, the additional-length byte counts the bytes after it, vendor 8 and product 16 bytes in ASCII,
-/// padded with spaces (SPC-2 T10 vendor identification at 8..16, product identification at 16..32, revision at 32..36).
+/// INQUIRY data: 36 bytes, the additional-length byte counts the bytes after it, vendor 8 and
+/// product 16 bytes in ASCII, padded with spaces (SPC-2 T10 vendor identification at 8..16, product
+/// identification at 16..32, revision at 32..36).
 #[test]
 fn inquiry_names_fill_their_fields() {
     assert_eq!(INQUIRY.len(), 36);

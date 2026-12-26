@@ -1,19 +1,21 @@
 //! SPI1 bus gate: the MCU cannot
-//! reset, hold or tri-state the FPGA, and an FPGA without a configured image (reg 0x49 != 1) may still drive the
-//! configuration flash bus (PB12 CS, PB13 SCK, PB15 MOSI). So no erase/program starts unless
-//! - reg 0x49 reads 1 for READY_READS (= image::STABLE = 20) reads in a row (a configured image leaves SPI1 alone), or
-//! - the bus, sampled with the pins as floating inputs for at least QUIET_MS, shows PB12 high on every sample (no
-//!   PB12 edge) and zero PB13 edges.
+//! reset, hold or tri-state the FPGA, and an FPGA without a configured image (reg 0x49 != 1) may
+//! still drive the configuration flash bus (PB12 CS, PB13 SCK, PB15 MOSI). So no erase/program
+//! starts unless
+//! - reg 0x49 reads 1 for READY_READS (= image::STABLE = 20) reads in a row (a configured image
+//!   leaves SPI1 alone), or
+//! - the bus, sampled with the pins as floating inputs for at least QUIET_MS, shows PB12 high on
+//!   every sample (no PB12 edge) and zero PB13 edges.
 //! Otherwise `write_gate` returns `Busy` (console `S1E ERR bus busy ...` / `S1W ERR bus busy ...`).
 //! Pure logic: the fw (config_flash.rs) supplies
 //! the time source (DWT cycles), the pin levels (GPIOB ISTAT) and the 0x49 reads.
-//! Sampled counts are lower bounds: an SCK faster than half the sample rate aliases, but a running clock still shows
-//! edges (n = samples, so the rate is n / ms).
+//! Sampled counts are lower bounds: an SCK faster than half the sample rate aliases, but a running
+//! clock still shows edges (n = samples, so the rate is n / ms).
 
 use core::fmt;
 
-/// The bus pins of the gate. The value is the pin's bit in the level word handed to `sample` and its
-/// place in `BusStats::pins` and in the reply text.
+/// The bus pins of the gate. The value is the pin's bit in the level word handed to `sample` and
+/// its place in `BusStats::pins` and in the reply text.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Pin {
     Cs,
@@ -96,7 +98,8 @@ impl BusStats {
     }
 }
 
-/// `us <n> n <samples> PB12 <first>><last> e <edges> PB13 ... PB15 ... gap_us <n>` (the body of the `bus busy` reply).
+/// `us <n> n <samples> PB12 <first>><last> e <edges> PB13 ... PB15 ... gap_us <n>` (the body of the
+/// `bus busy` reply).
 impl fmt::Display for BusStats {
     #[inline(never)]
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
@@ -116,9 +119,10 @@ impl fmt::Display for BusStats {
     }
 }
 
-/// Sample the levels for `ms` milliseconds. `now` = a free-running u32 tick counter (wraps; `ticks_per_ms` ticks per
-/// ms), `levels` = the level word (`Pin::level`), `kick` is called about once per ms (watchdog). At
-/// least one sample is taken; the run ends at the first sample at or after `ms`.
+/// Sample the levels for `ms` milliseconds. `now` = a free-running u32 tick counter (wraps;
+/// `ticks_per_ms` ticks per ms), `levels` = the level word (`Pin::level`), `kick` is called about
+/// once per ms (watchdog). At least one sample is taken; the run ends at the first sample at or
+/// after `ms`.
 // Use: console S1E / S1W only.
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
@@ -204,8 +208,8 @@ impl fmt::Display for Busy {
     }
 }
 
-/// May an erase/program start? `read_ready` reads reg 0x49 once per call; `sample_quiet` samples the bus for
-/// QUIET_MS (called only when 0x49 was not 1 READY_READS times in a row).
+/// May an erase/program start? `read_ready` reads reg 0x49 once per call; `sample_quiet` samples
+/// the bus for QUIET_MS (called only when 0x49 was not 1 READY_READS times in a row).
 // Use: console S1E / S1W only.
 #[inline(never)]
 pub fn write_gate(
@@ -235,7 +239,8 @@ mod tests {
     use core::cell::Cell;
     use std::string::ToString;
 
-    /// 1 tick = 1 us here (ticks_per_ms = 1000); `wave(t)` = the level word at tick t; every sample advances `step` ticks.
+    /// 1 tick = 1 us here (ticks_per_ms = 1000); `wave(t)` = the level word at tick t; every sample
+    /// advances `step` ticks.
     fn run(ms: u32, step: u32, wave: impl Fn(u32) -> u8) -> (BusStats, u32) {
         let clock = Cell::new(0x_FFFF_F000u32); // starts just before the u32 wrap
         let t0 = clock.get();
@@ -256,7 +261,8 @@ mod tests {
 
     const CS_HIGH: u8 = Pin::Cs.level(true);
 
-    /// An idle bus (CS high, SCK and MOSI low) for 50 ms: quiet, no edges, the whole run is one gap; kicked each ms.
+    /// An idle bus (CS high, SCK and MOSI low) for 50 ms: quiet, no edges, the whole run is one
+    /// gap; kicked each ms.
     #[test]
     fn idle_bus_is_quiet() {
         let (s, kicks) = run(QUIET_MS, 10, |_| CS_HIGH);
@@ -294,7 +300,8 @@ mod tests {
                 && !s.pin(Pin::Mosi).first
                 && s.pin(Pin::Mosi).last
         );
-        // longest idle: the last SCK edge (31 000 us) to the end (60 000 us); 0..10 ms and 20..30 ms are shorter
+        // longest idle: the last SCK edge (31 000 us) to the end (60 000 us); 0..10 ms and 20..30
+        // ms are shorter
         assert_eq!(s.gap, 60_000 - 31_000);
         assert_eq!(s.samples, 6001);
     }
@@ -343,7 +350,8 @@ mod tests {
         assert_eq!((busy.ready_reads, busy.ready_word), (19, 0x5A5A));
     }
 
-    /// Refusal 2: 0x49 != 1 and PB12 low (held low, or pulsed low once) without any PB13 edge: bus busy.
+    /// Refusal 2: 0x49 != 1 and PB12 low (held low, or pulsed low once) without any PB13 edge: bus
+    /// busy.
     #[test]
     fn gate_refuses_cs_low_when_not_ready() {
         let busy = write_gate(ready_reads(&[0]), || run(QUIET_MS, 10, |_| 0).0).unwrap_err();
@@ -355,7 +363,8 @@ mod tests {
         assert!(write_gate(ready_reads(&[0]), || run(QUIET_MS - 1, 10, |_| CS_HIGH).0).is_err());
     }
 
-    /// Worst-case reply lines (fw main.rs prefixes, all fields at their maximum) fit console::LINE_CAP (336 incl. CRLF).
+    /// Worst-case reply lines (fw main.rs prefixes, all fields at their maximum) fit
+    /// console::LINE_CAP (336 incl. CRLF).
     #[test]
     fn worst_reply_fits_a_line() {
         let p = PinStats { first: true, last: true, edges: u32::MAX };

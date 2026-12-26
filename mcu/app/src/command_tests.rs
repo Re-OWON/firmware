@@ -1,7 +1,8 @@
-//! Host tests: the key path and the SCPI path (FFT: the console FFT path, there is no SCPI FFT node) give
-//! equal register-write logs and equal Setups for timebase, channel on/off, Run/Stop, Autoset, Mode and FFT on. Both
-//! front-ends run as the fw runs them (fw keys.rs menu_key, fw scpi_link.rs remote_facts /
-//! apply_ops, fw keys.rs fft_view_apply) over the real start sequence on a logging bus.
+//! Host tests: the key path and the SCPI path (FFT: the console FFT path, there is no SCPI FFT
+//! node) give equal register-write logs and equal Setups for timebase, channel on/off, Run/Stop,
+//! Autoset, Mode and FFT on. Both front-ends run as the fw runs them (fw keys.rs menu_key, fw
+//! scpi_link.rs remote_facts / apply_ops, fw keys.rs fft_view_apply) over the real start sequence
+//! on a logging bus.
 extern crate std;
 use crate::acquisition::StartRefused;
 use scope_core::timebase::Tb;
@@ -24,11 +25,11 @@ use scpi::test_support::Sink;
 use scpi::{Run, Scpi, Transport};
 use ui::menu::{Event, Key, Menu, UserSettings};
 
-/// Engine model. start = fpgamap::start::start, the register sequence of fw acquire::Acquire::start (zero calibration
-/// record; the capture-phase writes of the fw are not modelled); held / run_stop = fw Acquire::held /
-/// run_stop on the stopped flag (stop: fpgamap::start::stop, resume: fpgamap::start::resume_setup); FFT view and depth =
-/// fw take_run::TakeRunner::fft_view_cfg / set_fft_view / depth; the generator writes one marker
-/// row (GEN_ON) per call.
+/// Engine model. start = fpgamap::start::start, the register sequence of fw acquire::Acquire::start
+/// (zero calibration record; the capture-phase writes of the fw are not modelled); held / run_stop
+/// = fw Acquire::held / run_stop on the stopped flag (stop: fpgamap::start::stop, resume:
+/// fpgamap::start::resume_setup); FFT view and depth = fw take_run::TakeRunner::fft_view_cfg /
+/// set_fft_view / depth; the generator writes one marker row (GEN_ON) per call.
 pub(crate) struct Engine {
     cal: Cal,
     stopped: bool,
@@ -40,7 +41,8 @@ pub(crate) struct Engine {
     view: Option<Fft>,
     /// The record depth override (console `SHADOW DEPTH`).
     pub(crate) depth: Option<Depth>,
-    /// cal_master gives `cal` (fw Acquire::master: the parsed master record), false = it does not parse
+    /// cal_master gives `cal` (fw Acquire::master: the parsed master record), false = it does not
+    /// parse
     master: bool,
     /// the correction in force (fw Acquire::set_correction: stored for the next start)
     correction: scope_core::selfcal::Correction,
@@ -49,8 +51,8 @@ pub(crate) struct Engine {
     /// the logging bus the port writes to (fw: AppPorts' `&FpgaBus`)
     pub(crate) bus: RegFile,
 }
-/// The fw's file-load mirror (files::arb `Link::running`) and the generator writes the engine saw (fw
-/// Acquire::set_gen / retune_gen: a file slot is only requested there, never rendered).
+/// The fw's file-load mirror (files::arb `Link::running`) and the generator writes the engine saw
+/// (fw Acquire::set_gen / retune_gen: a file slot is only requested there, never rendered).
 #[derive(Default)]
 pub(crate) struct ArbModel {
     pub(crate) loading: bool,
@@ -129,8 +131,9 @@ impl Ports for Engine {
         }
         self.stopped = stop;
     }
-    /// fw fpgamap::acquire::Acquire::select_segment: held and segmented and k < SEG_COUNT, else nothing written; the
-    /// write is fpgamap::start::select_segment's SEG_SEL (RELEASE / TAKE need a read-out claim: not modelled).
+    /// fw fpgamap::acquire::Acquire::select_segment: held and segmented and k < SEG_COUNT, else
+    /// nothing written; the write is fpgamap::start::select_segment's SEG_SEL (RELEASE / TAKE need
+    /// a read-out claim: not modelled).
     fn select_segment(&mut self, shown: &Setup, k: u8) -> bool {
         if shown.acq().derive().segments() <= 1 || !self.stopped || k >= self.seg_count {
             return false;
@@ -148,7 +151,8 @@ impl Ports for Engine {
         if let Some(id) = self.arb.refuse {
             return Err(id);
         }
-        // the model's registers: a recognisable word per setting (fw Acquire::set_gen returns gen::apply's GenRegs)
+        // the model's registers: a recognisable word per setting (fw Acquire::set_gen returns
+        // gen::apply's GenRegs)
         Ok(g.map(|g| scope_core::gen::GenRegs {
             band_word: g.ampl_mv as u16,
             band_ref: 7,
@@ -175,8 +179,8 @@ impl Ports for Engine {
     }
 }
 
-/// One unit: the App, the menu, the fw screen state a key route touches, the engine and the bus (menu_key_tests uses
-/// it for the key route tests).
+/// One unit: the App, the menu, the fw screen state a key route touches, the engine and the bus
+/// (menu_key_tests uses it for the key route tests).
 pub(crate) struct Unit {
     pub(crate) app: App,
     pub(crate) menu: Menu,
@@ -191,7 +195,8 @@ pub(crate) struct Unit {
 }
 
 impl Unit {
-    /// Boot as the fw does: the menu choices into the default Setup (fw boot), one start_shown; the log starts empty.
+    /// Boot as the fw does: the menu choices into the default Setup (fw boot), one start_shown; the
+    /// log starts empty.
     pub(crate) fn boot() -> Unit {
         let mut u = Unit {
             app: App::new(Setup::default(), UserSettings::new()),
@@ -224,7 +229,8 @@ impl Unit {
         u
     }
 
-    /// One key as fw menu_key routes it (no About page open): `App::key`, then for a scope key `key_after_menu`.
+    /// One key as fw menu_key routes it (no About page open): `App::key`, then for a scope key
+    /// `key_after_menu`.
     pub(crate) fn key(&mut self, key: Key) -> Event {
         self.key_did(key).0
     }
@@ -235,7 +241,8 @@ impl Unit {
         format!("{:?}", crate::command::KeyReply(event, did))
     }
 
-    /// The fw menu_key stages without the hardware menu effects (disk, kick, battery: fw `menu_effects`).
+    /// The fw menu_key stages without the hardware menu effects (disk, kick, battery: fw
+    /// `menu_effects`).
     fn key_did(&mut self, key: Key) -> (Event, crate::command::KeyDid) {
         let ms = 1000;
         let u = self;
@@ -351,7 +358,8 @@ impl Unit {
     }
 }
 
-/// The key unit and the SCPI unit after their action: equal register-write logs, user Setup, shown Setup, mode, run state.
+/// The key unit and the SCPI unit after their action: equal register-write logs, user Setup, shown
+/// Setup, mode, run state.
 fn assert_same(k: &Unit, s: &Unit, what: &str) {
     assert_eq!(k.engine.bus.writes(), s.engine.bus.writes(), "{what}: register writes");
     assert_eq!(*k.app.user, *s.app.user, "{what}: user Setup");
@@ -449,9 +457,9 @@ fn a_setting_change_in_stop_keeps_stop_and_run_starts_with_it() {
     }
 }
 
-/// A finished Single (held by `stops_by_itself`; the model's `stopped` stands for the held record) re-arms on
-/// `:TRIG:SWE AUTO` then `:TRIG:SWE SING` (the unit script re-arms each take so): every sweep write is a start, the
-/// unit answers `:RUNN?` RUN.
+/// A finished Single (held by `stops_by_itself`; the model's `stopped` stands for the held record)
+/// re-arms on `:TRIG:SWE AUTO` then `:TRIG:SWE SING` (the unit script re-arms each take so): every
+/// sweep write is a start, the unit answers `:RUNN?` RUN.
 #[test]
 fn finished_single_sweep_auto_then_single_restarts() {
     let mut u = Unit::boot();
@@ -587,8 +595,8 @@ fn stop_then_sweep_single_arms() {
     assert_eq!(u.app.acq_setup.map(|a| a.sweep), Some(scope_core::acq::Sweep::Single));
 }
 
-/// F5: a settings recall replaces the whole Setup, so it restarts and runs even from STOP (`Command::Recall` ->
-/// `Start::Restart`); every other write keeps STOP.
+/// F5: a settings recall replaces the whole Setup, so it restarts and runs even from STOP
+/// (`Command::Recall` -> `Start::Restart`); every other write keeps STOP.
 #[test]
 fn recall_in_stop_runs() {
     let mut u = Unit::boot();
@@ -601,8 +609,9 @@ fn recall_in_stop_runs() {
     assert_eq!((*u.app.user(), *u.app.acq_setup()), (s, Some(s)));
 }
 
-/// RUN/STOP and AUTO are handled outside the menu (key_after_menu); the console reply names what they
-/// did instead of the menu's `Ignored`; keys that did nothing (AUTO without an acquisition) and arrows stay `Ignored`.
+/// RUN/STOP and AUTO are handled outside the menu (key_after_menu); the console reply names what
+/// they did instead of the menu's `Ignored`; keys that did nothing (AUTO without an acquisition)
+/// and arrows stay `Ignored`.
 #[test]
 fn key_reply_names_run_stop_and_autoset() {
     let mut u = Unit::boot();
@@ -612,7 +621,8 @@ fn key_reply_names_run_stop_and_autoset() {
     assert!(!u.engine.stopped);
     assert_eq!(u.key_reply(Key::Auto), "Autoset");
     assert!(u.app.autoset.is_some());
-    // the menu's own events keep their text; an arrow the menu ignores keeps `Ignored` (it acts on the focus)
+    // the menu's own events keep their text; an arrow the menu ignores keeps `Ignored` (it acts on
+    // the focus)
     let hor = Unit::boot().key(Key::Hor);
     assert_ne!(hor, Event::Ignored);
     assert_eq!(Unit::boot().key_reply(Key::Hor), format!("{hor:?}"));
@@ -631,7 +641,8 @@ fn autoset_key_and_scpi_write_the_same() {
     s.scpi(":AUToseton");
     assert!(k.app.autoset.is_some() && !k.engine.bus.writes().is_empty());
     assert_same(&k, &s, "autoset");
-    // the next key (the HOR menu) / a remote Setup change ends it: back to the user's Setup on both paths
+    // the next key (the HOR menu) / a remote Setup change ends it: back to the user's Setup on both
+    // paths
     k.key(Key::Hor);
     s.scpi(":HOR:SCAL 1ms");
     for u in [&k, &s] {
@@ -640,7 +651,8 @@ fn autoset_key_and_scpi_write_the_same() {
     }
 }
 
-/// An op after `:AUToseton` in one message ends the autoset as the same op in a second message does.
+/// An op after `:AUToseton` in one message ends the autoset as the same op in a second message
+/// does.
 #[test]
 fn an_op_after_autoset_in_one_message_ends_it() {
     for then in [":CH1:SCAL 1", ":RUNN STOP"] {
@@ -679,7 +691,8 @@ fn mode_key_and_scpi_set_the_same() {
     assert_same(&k, &s, "mode OSC");
 }
 
-/// The Measure menu key sequence whose last press switches the FFT view on (Event::Fft): searched on the menu model.
+/// The Measure menu key sequence whose last press switches the FFT view on (Event::Fft): searched
+/// on the menu model.
 fn fft_on_keys() -> Vec<Key> {
     let fs = [Key::F1, Key::F2, Key::F3, Key::F4];
     for a in fs {
@@ -777,7 +790,8 @@ fn record_of(min: i8, max: i8) -> [Option<scope_core::measure::Update>; 2] {
     ]
 }
 
-/// A booted unit stopped on a record whose CH1 extremes are `min`, `max` codes (the shown Setup's screen rows).
+/// A booted unit stopped on a record whose CH1 extremes are `min`, `max` codes (the shown Setup's
+/// screen rows).
 fn held_with_record(min: i8, max: i8) -> Unit {
     let mut u = Unit::boot();
     u.app.meas_last = record_of(min, max);
@@ -926,7 +940,8 @@ fn autoset_step_waits_for_settle_time_and_updates_and_ends_when_nothing_is_measu
     // settle time not over: no pass
     assert!(!u.app.autoset_step(&mut u.engine, &mut u.note, due.wrapping_sub(1)));
     assert!(u.engine.bus.writes().is_empty());
-    // no measure result (Unit::boot measures nothing): the run ends with a restart of the unchanged user Setup
+    // no measure result (Unit::boot measures nothing): the run ends with a restart of the unchanged
+    // user Setup
     let user = *u.app.user();
     assert!(u.app.autoset_step(&mut u.engine, &mut u.note, due));
     assert_eq!(
@@ -939,15 +954,16 @@ fn autoset_step_waits_for_settle_time_and_updates_and_ends_when_nothing_is_measu
 }
 
 /// A record saved with the unchanged layout (setup, menu [u8; M], measures) loads into the
-/// user's choices (`UserSettings`, App-owned) and into the Setup's menu-derived fields exactly as the boot did before
-/// the choices moved out of the menu: values through `load_values` (clamped), measures, and the Setup through
-/// `put_choices` + `clamp_ranges` (the old boot's `menu_apply`).
+/// user's choices (`UserSettings`, App-owned) and into the Setup's menu-derived fields exactly as
+/// the boot did before the choices moved out of the menu: values through `load_values` (clamped),
+/// measures, and the Setup through `put_choices` + `clamp_ranges` (the old boot's `menu_apply`).
 #[test]
 fn saved_record_loads_into_user_settings() {
     use settings::{Context, Saved, SlotOp, Slots, State, decode, encode};
     use ui::menu::{LENGTH_64K, SETTINGS, Setting, load_values};
 
-    // a record whose menu differs from the power-on one in several rows, and a Setup far from its menu fields
+    // a record whose menu differs from the power-on one in several rows, and a Setup far from its
+    // menu fields
     let mut menu = UserSettings::new().values();
     menu[Setting::Ch2Switch as usize] = 1;
     menu[Setting::RecordLength as usize] = LENGTH_64K;
@@ -1006,7 +1022,8 @@ fn saved_record_loads_into_user_settings() {
     assert_eq!(app.settings.values()[Setting::CursorType as usize], 1);
     assert_eq!(app.user().depth, scope_core::acq::Depth::K64);
 
-    // the Setup's menu fields as the old boot derived them: put_choices + clamp_ranges on the saved Setup
+    // the Setup's menu fields as the old boot derived them: put_choices + clamp_ranges on the saved
+    // Setup
     let mut old = back.current.setup;
     scope_core::user::put_choices(&mut old, &want.acq_choices());
     crate::controls::clamp_ranges(&mut old, NO_MEANS);
@@ -1072,8 +1089,9 @@ fn can_id_trigger_survives_a_restart() {
     assert_eq!(after.user().trig_decode, before.user().trig_decode);
 }
 
-/// A record written before the decode options were in it loads as it did: every value, and the decode options in force stay
-/// (the power-on ones at the boot, the current ones at the recall of such a slot).
+/// A record written before the decode options were in it loads as it did: every value, and the
+/// decode options in force stay (the power-on ones at the boot, the current ones at the recall of
+/// such a slot).
 #[test]
 fn record_without_decode_options_loads_unchanged() {
     use scope_core::decode::menu::{DEFAULT, Protocol, with_protocol};
@@ -1120,8 +1138,9 @@ fn record_without_decode_options_loads_unchanged() {
     assert_eq!(saved_form(booted.values()), saved_form(back.current.menu));
 }
 
-/// The run the fw drives per pass (fw keys.rs Self-cal item -> selfcal_begin, fw measure.rs pass_measure ->
-/// selfcal_measured, pass_tasks -> selfcal_step + selfcal_end). Unit::boot measures nothing, so each update is [None; 2].
+/// The run the fw drives per pass (fw keys.rs Self-cal item -> selfcal_begin, fw measure.rs
+/// pass_measure -> selfcal_measured, pass_tasks -> selfcal_step + selfcal_end). Unit::boot measures
+/// nothing, so each update is [None; 2].
 fn selfcal_running() -> (Unit, u32) {
     let mut u = with_autoset();
     u.app.gen.on = true;
@@ -1300,10 +1319,10 @@ fn gen_console_take_and_refusal_go_through_the_app() {
     );
 }
 
-/// A built-in table's render whose finish fails (fw pass `render_step`: no calibration record, id 0; an
-/// image without the generator, another id) = the output off in the engine (a `set_gen(None)` write, the live setting
-/// dropped), off on the screen and the note the GEN screen shows for a failed generator write; before, the render only
-/// ended and the output silently stayed off.
+/// A built-in table's render whose finish fails (fw pass `render_step`: no calibration record, id
+/// 0; an image without the generator, another id) = the output off in the engine (a `set_gen(None)`
+/// write, the live setting dropped), off on the screen and the note the GEN screen shows for a
+/// failed generator write; before, the render only ended and the output silently stayed off.
 #[test]
 fn gen_render_failed_turns_the_output_off_with_the_note() {
     for (id, note) in [
@@ -1353,7 +1372,8 @@ fn fft_menu_sequence_draws_a_spectrum_like_the_console_command() {
     );
     let console_rows = rows_of(&console.view.unwrap());
     assert!(console_rows.iter().any(|&r| r != console_rows[0]), "console FFT 1 draws a peak");
-    // the menu: item presses (each item press steps to its next option; Zoom x1 = one step (zoom 1), Window Hann -> Rect = one)
+    // the menu: item presses (each item press steps to its next option; Zoom x1 = one step (zoom
+    // 1), Window Hann -> Rect = one)
     for item in [MenuItem::OnOff, MenuItem::Zoom, MenuItem::Mode, MenuItem::Unit, MenuItem::Window]
     {
         fft_item_store(item, false, false, &mut menu);
@@ -1425,8 +1445,9 @@ fn gen_next(u: &mut Unit, n: usize) {
     }
 }
 
-/// Selecting ARB<n> asks the engine for the file slot (never a built-in table); the Type row holds ARB<n>; with the output
-/// off the request is made too (the table loads, the output stays off); the output state stays the settings' own.
+/// Selecting ARB<n> asks the engine for the file slot (never a built-in table); the Type row holds
+/// ARB<n>; with the output off the request is made too (the table loads, the output stays off); the
+/// output state stays the settings' own.
 #[test]
 fn gen_type_file_slot_is_requested_not_rendered() {
     use scope_core::gen::Shape;
@@ -1473,8 +1494,8 @@ fn gen_type_file_slot_is_requested_not_rendered() {
     assert!(matches!(u.engine.arb.sets.last().unwrap().map(|g| g.shape), Some(Shape::Arb(_))));
 }
 
-/// No file / failed load: the fw pass sends GenArbRevert: the Type goes back to the one before the selection; a second
-/// failure (the previous one fails too) = built-in 0.
+/// No file / failed load: the fw pass sends GenArbRevert: the Type goes back to the one before the
+/// selection; a second failure (the previous one fails too) = built-in 0.
 #[test]
 fn gen_type_revert_goes_back_then_to_builtin_0() {
     let mut u = Unit::boot();
@@ -1487,7 +1508,8 @@ fn gen_type_revert_goes_back_then_to_builtin_0() {
         (15, None),
         "Type value as it was"
     );
-    // the previous one fails too (a replay of a file that went missing): no previous left = built-in 0
+    // the previous one fails too (a replay of a file that went missing): no previous left =
+    // built-in 0
     assert_eq!(u.app.apply(Command::GenArbRevert, &mut u.engine), Ok(true));
     assert_eq!(
         (u.app.gen_settings().kind, u.app.gen_settings().arb()),
@@ -1771,8 +1793,9 @@ fn gen_file_revert_keeps_a_frequency_set_at_the_file_limit() {
     }
 }
 
-/// The failed entry onto the Arb kind (F1 from a shape whose Type value still holds a file slot) leaves that shape with
-/// built-in 0: the next F1 reaches Arb again at built-in 0, not at the failing slot.
+/// The failed entry onto the Arb kind (F1 from a shape whose Type value still holds a file slot)
+/// leaves that shape with built-in 0: the next F1 reaches Arb again at built-in 0, not at the
+/// failing slot.
 #[test]
 fn gen_f1_reaches_arb_after_a_failed_entry() {
     use scope_core::gen_settings::Kind;
@@ -1814,10 +1837,12 @@ fn gen_f1_reaches_arb_after_a_failed_entry() {
 }
 
 /// Two Type keys before one fw files pass (a panel key in `pass_keys` and a
-/// console KEY line in the same main-loop pass): ARB1 then ARB2 from built-in 15, both requests reach the engine (the fw
-/// link keeps only ARB2, its take is stale: files `Link::take`). No ARB2.CSV: the revert lands on ARB1, which the table
-/// never got; the fw replays the settings (stale take), so the engine is asked for ARB1 again; no ARB1.CSV either: the
-/// revert of the revert = built-in 0, replayed as a built-in table. The row never names a Type the engine was not asked for.
+/// console KEY line in the same main-loop pass): ARB1 then ARB2 from built-in 15, both requests
+/// reach the engine (the fw link keeps only ARB2, its take is stale: files `Link::take`). No
+/// ARB2.CSV: the revert lands on ARB1, which the table never got; the fw replays the settings
+/// (stale take), so the engine is asked for ARB1 again; no ARB1.CSV either: the revert of the
+/// revert = built-in 0, replayed as a built-in table. The row never names a Type the engine was not
+/// asked for.
 #[test]
 fn gen_two_type_keys_before_one_pass() {
     use scope_core::gen::Shape;
@@ -1857,8 +1882,9 @@ fn gen_two_type_keys_before_one_pass() {
     );
 }
 
-/// A Type key after a failed slot that lies on the other side of the shown one steps on from the shown one
-/// (ARB2 fails from ARB1, Down = built-in 15, not ARB1 again; ARB8 fails from UART (Down), Up = LIN).
+/// A Type key after a failed slot that lies on the other side of the shown one steps on from the
+/// shown one (ARB2 fails from ARB1, Down = built-in 15, not ARB1 again; ARB8 fails from UART
+/// (Down), Up = LIN).
 #[test]
 fn gen_type_key_after_a_failed_slot_on_the_other_side() {
     let mut u = Unit::boot();
@@ -1897,10 +1923,11 @@ fn gen_type_key_after_a_failed_slot_on_the_other_side() {
 }
 
 /// On the unit (a run of the F2 key from ARB15 gave FILE1, then FILE1 forever): only ARB1.CSV
-/// loads; every other file slot fails, and the fw pass reverts it (fw pass/files.rs `arb_requests`: `Start::Missing`
-/// -> `arb_revert` -> `Command::GenArbRevert`). F2 Next from built-in 15 must still reach every Type entry: ARB1 loads,
-/// ARB2..ARB8 are each tried once (the Type goes back to ARB1, the previous shape keeps playing), then UART LIN CAN and
-/// the wrap to built-in 0. Down walks back the same way from UART to ARB1.
+/// loads; every other file slot fails, and the fw pass reverts it (fw pass/files.rs `arb_requests`:
+/// `Start::Missing` -> `arb_revert` -> `Command::GenArbRevert`). F2 Next from built-in 15 must
+/// still reach every Type entry: ARB1 loads, ARB2..ARB8 are each tried once (the Type goes back to
+/// ARB1, the previous shape keeps playing), then UART LIN CAN and the wrap to built-in 0. Down
+/// walks back the same way from UART to ARB1.
 #[test]
 fn gen_type_next_walks_past_missing_files() {
     use scope_core::gen::Shape;
@@ -1935,7 +1962,8 @@ fn gen_type_next_walks_past_missing_files() {
         .collect();
     assert_eq!(tried, [1, 2, 3, 4, 5, 6, 7, 8], "each file slot requested once");
     assert!(u.app.gen_settings().on, "a missing file keeps the previous shape playing");
-    // Down from UART: ARB8..ARB2 fail (back to UART, then each further down from the failed slot), ARB1 loads
+    // Down from UART: ARB8..ARB2 fail (back to UART, then each further down from the failed slot),
+    // ARB1 loads
     let mut u2 = Unit::boot();
     gen_type_row(&mut u2);
     gen_next(&mut u2, 24); // UART
@@ -1953,7 +1981,8 @@ fn gen_type_next_walks_past_missing_files() {
         u3.engine.arb.sets.iter().filter(|g| g.map(|g| g.shape) == Some(Shape::File(2))).count(),
         2
     );
-    // no file at all: from built-in 15 each of ARB1..ARB8 is tried once and reverts to 15, then UART
+    // no file at all: from built-in 15 each of ARB1..ARB8 is tried once and reverts to 15, then
+    // UART
     let mut u4 = Unit::boot();
     gen_type_row(&mut u4);
     gen_next(&mut u4, 15);
@@ -1967,7 +1996,8 @@ fn gen_type_next_walks_past_missing_files() {
         })
         .collect();
     assert_eq!(seen, [15, 15, 15, 15, 15, 15, 15, 15, 24], "8 reverts to built-in 15, then UART");
-    // a revert of a revert (the landing's replay fails too): built-in 0, the next F2 = the failed slot + 1
+    // a revert of a revert (the landing's replay fails too): built-in 0, the next F2 = the failed
+    // slot + 1
     let mut u5 = Unit::boot();
     gen_type_row(&mut u5);
     gen_next(&mut u5, 16); // ARB1
@@ -1983,8 +2013,9 @@ fn gen_type_next_walks_past_missing_files() {
     assert_eq!(u5.app.gen_settings().arb(), 18, "ARB3: the failed slot (ARB2) + 1");
 }
 
-/// While a load runs: a settings-only edit is refused (note "Busy", nothing written, the settings as before); a Type key
-/// goes through (the pass aborts the load); SCPI / console get the busy error, GEN OFF always goes through.
+/// While a load runs: a settings-only edit is refused (note "Busy", nothing written, the settings
+/// as before); a Type key goes through (the pass aborts the load); SCPI / console get the busy
+/// error, GEN OFF always goes through.
 #[test]
 fn gen_edits_while_a_file_load_runs() {
     use scope_core::gen_settings::Field;
@@ -2071,9 +2102,9 @@ fn refused_mod_key_keeps_the_screens_alternate_field() {
     );
 }
 
-/// The segments choice through SCPI restarts the acquisition with the Segments Setup (the count written),
-/// INDex selects through `Command::SelectSegment` and `Ports::select_segment` (SEG_SEL = k), a refusal at the facts
-/// writes nothing, and the App refuses a step the engine refuses (-221).
+/// The segments choice through SCPI restarts the acquisition with the Segments Setup (the count
+/// written), INDex selects through `Command::SelectSegment` and `Ports::select_segment` (SEG_SEL =
+/// k), a refusal at the facts writes nothing, and the App refuses a step the engine refuses (-221).
 #[test]
 fn segments_scpi_end_to_end() {
     let mut u = Unit::boot();
@@ -2113,7 +2144,8 @@ fn segments_scpi_end_to_end() {
     let out = u.app.apply(Command::SelectSegment { k: 2 }, &mut u.engine);
     assert_eq!(out.err(), Some(scpi::Error::SETTINGS_CONFLICT));
     assert_eq!(u.engine.picked, [2]);
-    // not segmented: refused (RUN first: in STOP the change waits for RUN and the held segmented record stays shown)
+    // not segmented: refused (RUN first: in STOP the change waits for RUN and the held segmented
+    // record stays shown)
     u.scpi(":ACQ:SEGM OFF");
     assert_eq!(u.app.acq_setup.map(|s| s.seg_lp.segments()), Some(2), "STOP keeps the held record");
     u.scpi(":RUNNing RUN");
@@ -2158,10 +2190,11 @@ fn segments_scpi_with_the_fft_view_on() {
     }
 }
 
-/// One Segments choice: `:ACQuire:SEGMents` shows on HOR page 3 (UserSettings::seg_choice, SetUser) and the
-/// page 3 Segments press goes on from it into the user Setup (Act::Segments: the menu apply, a restart); a recall (not
-/// in the record) shows Off. The Segment press while held selects the next segment through the INDex path
-/// (Command::SelectSegment), wrapping at the finished count.
+/// One Segments choice: `:ACQuire:SEGMents` shows on HOR page 3 (UserSettings::seg_choice, SetUser)
+/// and the page 3 Segments press goes on from it into the user Setup (Act::Segments: the menu
+/// apply, a restart); a recall (not in the record) shows Off. The Segment press while held selects
+/// the next segment through the INDex path (Command::SelectSegment), wrapping at the finished
+/// count.
 #[test]
 fn segments_menu_follows_scpi_and_segment_next_wraps() {
     use ui::menu::{Act, SegShown};
@@ -2226,8 +2259,8 @@ fn segments_menu_follows_scpi_and_segment_next_wraps() {
 
 /// Rule 4: console `GEN` through `App::gen_console` writes what the old fw path wrote
 /// (`App::apply(GenTake)`,
-/// then `Acquire::set_gen` with the screen's setting, a refusal `GenRefused`): same engine calls, same marker writes,
-/// same screen state.
+/// then `Acquire::set_gen` with the screen's setting, a refusal `GenRefused`): same engine calls,
+/// same marker writes, same screen state.
 #[test]
 fn gen_console_command_equals_the_old_direct_path() {
     use scope_core::gen::{Gen, Load, Shape};
@@ -2242,7 +2275,8 @@ fn gen_console_command_equals_the_old_direct_path() {
         // new: one command
         let mut n = Unit::boot();
         let written = n.app.gen_console(&mut n.engine, next);
-        // old: GenTake, then the engine write with the screen's setting (fw console_gen before this change)
+        // old: GenTake, then the engine write with the screen's setting (fw console_gen before this
+        // change)
         let mut o = Unit::boot();
         assert!(o.app.gen_take(&mut o.engine, next).is_ok());
         let mut shown = o.app.gen_settings().gen();
@@ -2282,8 +2316,9 @@ fn gen_console_command_equals_the_old_direct_path() {
     );
 }
 
-/// `Command::MenuValues` loads the SCPI menu values as `ui::menu::load_values` does (the menu's clamp),
-/// acts, writes no register (the follow-ups and the Setup apply are the fw's) and touches no other App state.
+/// `Command::MenuValues` loads the SCPI menu values as `ui::menu::load_values` does (the menu's
+/// clamp), acts, writes no register (the follow-ups and the Setup apply are the fw's) and touches
+/// no other App state.
 #[test]
 fn menu_values_command_loads_the_values() {
     use ui::menu::{Setting, load_values};
@@ -2404,8 +2439,8 @@ fn gen_type_failed_select_from_scpi_or_console_does_not_steer_the_key() {
     assert_eq!(u.app.gen_settings().arb(), 16);
 }
 
-/// A key failure followed by a GEN page entry: the next F2 steps from the shown Type (the files may have changed while
-/// the user was elsewhere).
+/// A key failure followed by a GEN page entry: the next F2 steps from the shown Type (the files may
+/// have changed while the user was elsewhere).
 #[test]
 fn gen_type_failed_slot_ends_on_page_entry() {
     let mut u = Unit::boot();
@@ -2419,7 +2454,8 @@ fn gen_type_failed_slot_ends_on_page_entry() {
     assert_eq!(u.app.gen_settings().arb(), 17, "ARB2 again (the shown ARB1 + 1), not ARB3");
 }
 
-/// A key failure followed by a drive change (a copy over USB): the next F2 steps from the shown Type and reaches the new file.
+/// A key failure followed by a drive change (a copy over USB): the next F2 steps from the shown
+/// Type and reaches the new file.
 #[test]
 fn gen_type_failed_slot_ends_on_a_drive_change() {
     let mut u = Unit::boot();
@@ -2457,7 +2493,8 @@ fn gain_unit() -> (Unit, scope_core::selfcal::Correction) {
 }
 
 #[cfg(feature = "debug-cmds")]
-/// One settled update of channel `ch` whose tone bin has `amp` codes; the levels are those of a sine of 66 codes.
+/// One settled update of channel `ch` whose tone bin has `amp` codes; the levels are those of a
+/// sine of 66 codes.
 fn gain_feed(u: &mut Unit, ch: u8, amp: f64, ms: u32) {
     use scope_core::meas_stream::SignalLevels;
     let bin = scope_core::tone::Bin {
@@ -2486,7 +2523,8 @@ fn gain_feed(u: &mut Unit, ch: u8, amp: f64, ms: u32) {
 }
 
 #[cfg(feature = "debug-cmds")]
-/// Feeds a running gain measurement with the bins of the ratio `k` = other / own to its end, from `ms` on.
+/// Feeds a running gain measurement with the bins of the ratio `k` = other / own to its end, from
+/// `ms` on.
 fn gain_run(u: &mut Unit, ch: u8, k: f64, back: &scope_core::selfcal::Correction, mut ms: u32) {
     use scope_core::fe::HalfMatch;
     let s = 66.0;
@@ -2810,7 +2848,8 @@ fn half_gain_with_updates_is_not_given_up() {
     assert!(ms > 18_000, "the run is longer than the bound of a kind");
 }
 
-/// `*RST` with Invert On: the Setup and the menu's Invert choice both end Off, so the next menu apply changes nothing.
+/// `*RST` with Invert On: the Setup and the menu's Invert choice both end Off, so the next menu
+/// apply changes nothing.
 #[test]
 fn reset_clears_invert_in_the_menu_choices() {
     let mut u = Unit::boot();
@@ -2831,7 +2870,8 @@ fn reset_clears_invert_in_the_menu_choices() {
     );
 }
 
-/// A recall of a stored Setup with Invert Off while Invert is On: the menu choice ends Off with the Setup.
+/// A recall of a stored Setup with Invert Off while Invert is On: the menu choice ends Off with the
+/// Setup.
 #[test]
 fn recall_clears_invert_in_the_menu_choices() {
     let mut u = Unit::boot();
@@ -2842,8 +2882,8 @@ fn recall_clears_invert_in_the_menu_choices() {
     assert_eq!(u.app.settings.acq_choices().runtime.invert, [false, false]);
 }
 
-/// A record the parser accepts with every calibration word the same in all ranges (the parser refuses a zeroed record):
-/// offset DAC 15000 .. 14000, ADC gain 1000, the rest 0.
+/// A record the parser accepts with every calibration word the same in all ranges (the parser
+/// refuses a zeroed record): offset DAC 15000 .. 14000, ADC gain 1000, the rest 0.
 fn plain_cal() -> Cal {
     let mut r = [0u8; 0x900];
     for cell in 0..32 {
@@ -2908,7 +2948,8 @@ fn a_changed_part_of_the_stored_state_is_marked_once() {
 /// the choices loaded apart (`load_settings`), then `App::new(setup, choices)`.
 /// A record that differs from the defaults in the Setup (time base, trigger level), the choices
 /// (trigger mode, probe, Ch2 switch) and the measures; the defaults record. It fails when
-/// `load_boot` skips the load of the choices, the Setup, the menu-derived Setup fields (`put_choices`) or the armed sweep.
+/// `load_boot` skips the load of the choices, the Setup, the menu-derived Setup fields
+/// (`put_choices`) or the armed sweep.
 #[test]
 fn start_in_place_is_the_app_of_choices_loaded_apart() {
     use scope_core::acq::Sweep;

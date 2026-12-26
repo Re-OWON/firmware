@@ -16,7 +16,8 @@ pub(super) fn console_scpi(
     t: Pass,
 ) {
     // a USBTMC message is suspended (screen read): the engine has one owner
-    // (the console's own suspended line stops the feed, console_dispatch: a busy session here is USBTMC's)
+    // (the console's own suspended line stops the feed, console_dispatch: a busy session here is
+    // USBTMC's)
     if usb.scpi.busy() {
         queue_reply(usb.cdc_tx, console::lit!(b"ERR SCPI busy (USBTMC read in progress)\r\n"));
         return;

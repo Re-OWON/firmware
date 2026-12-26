@@ -53,7 +53,8 @@ fn reset_cause_names() {
     assert_eq!(cause(0xFFFF_FFFF), "por+pin+sw+fwdgt+wwdgt+lp");
 }
 
-/// Feed one line (terminated by `end`) and return the action of its terminator; bytes before it must return None.
+/// Feed one line (terminated by `end`) and return the action of its terminator; bytes before it
+/// must return None.
 fn line<'c>(c: &'c mut Console, text: &[u8], end: u8) -> Action<'c> {
     for &b in text {
         assert!(matches!(c.feed(b), Action::None), "byte before the end returned an action");
@@ -862,7 +863,8 @@ fn every_command_maps_to_its_action() {
     assert!(matches!(line(&mut c, b"DMM?", b'\r'), Action::Device(DeviceCmd::DmmRead)));
     assert!(matches!(line(&mut c, b"DMMUI?", b'\r'), Action::Device(DeviceCmd::DmmUi)));
     assert!(!matches!(line(&mut c, b"DMMUI", b'\r'), Action::Device(DeviceCmd::DmmUi)));
-    // DMMTX, DMMPAT, S1BUS? and SHADOW SPREAD, SHADOW DEFER and SHADOW CHAIN had no user and are gone: unknown in every build
+    // DMMTX, DMMPAT, S1BUS? and SHADOW SPREAD, SHADOW DEFER and SHADOW CHAIN had no user and are
+    // gone: unknown in every build
     for gone in [
         &b"DMMTX cc"[..],
         b"DMMTX 5",
@@ -916,7 +918,8 @@ fn numeric_arguments_are_range_checked() {
     assert_eq!(reply_text(line(&mut c, b"BL x", b'\n')), b"ERR duty 0..1000\r\n");
     assert_eq!(reply_text(line(&mut c, b"KEY F5", b'\n')), b"ERR key name\r\n");
     assert_eq!(reply_text(line(&mut c, b"BL 99999999999", b'\n')), b"ERR duty 0..1000\r\n");
-    // the one checked number parser: a value past u32 or a bound the old length cap implied is refused by its caller
+    // the one checked number parser: a value past u32 or a bound the old length cap implied is
+    // refused by its caller
     assert_eq!(reply_text(line(&mut c, b"PIX? 4294967295", b'\n')), b"ERR pixel 0..76784\r\n");
     assert_eq!(reply_text(line(&mut c, b"PIX? 4294967296", b'\n')), b"ERR pixel 0..76784\r\n");
     assert_eq!(reply_text(line(&mut c, b"GENZ -4097", b'\n')), b"ERR GENZ <-4096..4096>\r\n");
@@ -1063,12 +1066,13 @@ fn xw_args() {
     }
 }
 
-/// The FPGA register file shared by reference (fpga-model Shared): the writes in order (the read-back registers
-/// 0x60-0x65 of fpgamap::glass::readback); reads return 0.
+/// The FPGA register file shared by reference (fpga-model Shared): the writes in order (the
+/// read-back registers 0x60-0x65 of fpgamap::glass::readback); reads return 0.
 type RecBus = fpga_model::Shared<()>;
 
-/// The fw order of a read-back command (main.rs Shot / Pixels / XW arms, screenshot()): the busy check first, the
-/// read-back (modelled by one 0x60 strobe) only when `ReadBack::admit` lets it run.
+/// The fw order of a read-back command (main.rs Shot / Pixels / XW arms, screenshot()): the busy
+/// check first, the read-back (modelled by one 0x60 strobe) only when `ReadBack::admit` lets it
+/// run.
 fn dispatch(
     c: &mut Console,
     text: &[u8],
@@ -1169,8 +1173,8 @@ fn xw_and_dset_take_the_same_write_setups() {
 #[test]
 fn fft_query_reply_prints_the_label_values() {
     use scope_core::fft::{Fft, Peak};
-    // 250 kSa/s (acq::Acq K4 tb 16 one channel), N 8192, zoom 2, peak bin 100 at -64 (one octave = -3.0 dB)
-    // the console-only 8K view
+    // 250 kSa/s (acq::Acq K4 tb 16 one channel), N 8192, zoom 2, peak bin 100 at -64 (one octave =
+    // -3.0 dB) the console-only 8K view
     let f = Fft { on: true, zoom: 2, size: scope_core::fft::Size::K8, ..Fft::default() };
     let l = ui::fft_label::FftLabel::new(&f, 250_000_000, Some(Peak { bin: 100, code: -64 }));
     let a = fft_query_reply(l.as_ref());
@@ -1206,8 +1210,8 @@ fn dset_xr_args() {
 }
 
 /// The fw `screenshot` gate (fw/src/console_cmd/screen.rs) asks the arbiter's `Shot` holder and
-/// `refusing(Shot)`. A CSV save holds `Csv`: `Shot` refuses it (readout::rule), so the flash target is busy, the USB target
-/// (console read-back only, no Shot claim) is not.
+/// `refusing(Shot)`. A CSV save holds `Csv`: `Shot` refuses it (readout::rule), so the flash target
+/// is busy, the USB target (console read-back only, no Shot claim) is not.
 #[test]
 fn screenshot_usb_runs_during_a_csv_save_flash_is_busy() {
     use scope_core::readout::{Holder, ReadOut};
@@ -1227,7 +1231,8 @@ fn screenshot_usb_runs_during_a_csv_save_flash_is_busy() {
     assert_eq!(reply_text(gate(&flash).unwrap()), b"ERR SCREENSHOT busy\r\n");
 }
 
-/// C28-7: a SCREENSHOT FLASH request the save refused after the gate let it through answers the gate's own busy line.
+/// C28-7: a SCREENSHOT FLASH request the save refused after the gate let it through answers the
+/// gate's own busy line.
 #[test]
 fn screenshot_flash_refused_request_replies_the_gate_busy_line() {
     let flash = ReadBack::Screenshot(ShotTarget::Flash);
@@ -1249,9 +1254,9 @@ fn screenshot_of_a_cut_glass_replies_that_the_screen_is_not_complete() {
     }
 }
 
-/// SHOT?, PIX? and SCREENSHOT on an image whose state is not Match (another id or map_rev, a missing or unknown image kind, no
-/// ready word) answer at once with the XW wording and the image read; on the matching image they run, and the other
-/// screen commands are never refused by it.
+/// SHOT?, PIX? and SCREENSHOT on an image whose state is not Match (another id or map_rev, a
+/// missing or unknown image kind, no ready word) answer at once with the XW wording and the image
+/// read; on the matching image they run, and the other screen commands are never refused by it.
 #[test]
 fn screenshot_commands_are_refused_on_an_image_that_is_not_match() {
     use fpgamap::{
@@ -1314,8 +1319,8 @@ fn screenshot_commands_are_refused_on_an_image_that_is_not_match() {
 }
 
 /// SHOT? / PIX? / XW claim `Holder::Shot` of the read-out arbiter, so every holder the table lets
-/// refuse `Shot` (readout::rule: a Shot save, a CSV save) answers the busy reply, and none of the others does. Derived
-/// from the table: a new refuser row is covered without a change here.
+/// refuse `Shot` (readout::rule: a Shot save, a CSV save) answers the busy reply, and none of the
+/// others does. Derived from the table: a new refuser row is covered without a change here.
 #[test]
 fn readback_commands_are_refused_by_every_holder_that_refuses_shot() {
     use scope_core::readout::{HOLDERS, Holder, ReadOut, Rule, rule};
@@ -1361,7 +1366,8 @@ fn readback_commands_are_refused_by_every_holder_that_refuses_shot() {
         refusers += usize::from(rule(Holder::Shot, held) == Rule::Refuse);
     }
     assert_eq!(refusers, 2, "the table: Shot is refused by Shot and Csv");
-    // the claim is held for the handler only: released on drop, the next command runs; the others claim nothing
+    // the claim is held for the handler only: released on drop, the next command runs; the others
+    // claim nothing
     let ro = ReadOut::new();
     let Action::Screen(shot) = line(&mut c, b"SHOT?", b'\n') else { panic!() };
     drop(readback_claim(&shot, &ro).ok().unwrap());
@@ -1369,7 +1375,8 @@ fn readback_commands_are_refused_by_every_holder_that_refuses_shot() {
     let held = readback_claim(&shot, &ro).ok().unwrap();
     assert!(readback_claim(&shot, &ro).is_err(), "a second read-back while one runs is busy");
     drop(held);
-    // SCREEN n and FRAME? upload bands: they take the claim too, so a flash screenshot save (and a CSV save) refuses them
+    // SCREEN n and FRAME? upload bands: they take the claim too, so a flash screenshot save (and a
+    // CSV save) refuses them
     for text in [&b"FRAME?"[..], b"SCREEN 1"] {
         let Action::Screen(upload) = line(&mut c, text, b'\n') else { panic!() };
         let held = readback_claim(&upload, &ro).ok().unwrap();
@@ -1380,7 +1387,8 @@ fn readback_commands_are_refused_by_every_holder_that_refuses_shot() {
         assert!(readback_claim(&upload, &ro).is_err(), "{text:?} while a Shot save runs is busy");
         drop(save);
     }
-    // SHADOW? after finished spans: the wrong image is refused, a Shot holder makes it busy, else it claims Shot
+    // SHADOW? after finished spans: the wrong image is refused, a Shot holder makes it busy, else
+    // it claims Shot
     let take_run = |image: &fpgamap::image::Loaded| ReadBack::TakeRunCompare.admit(image, &ro);
     let refused = take_run(&fpgamap::image::Loaded::NONE).err().unwrap();
     assert!(reply_text(refused).starts_with(b"ERR SHADOW? needs the fpga image"));
@@ -1396,9 +1404,10 @@ fn readback_commands_are_refused_by_every_holder_that_refuses_shot() {
     );
 }
 
-/// Cold-literal guard: `reply(&str)` stays public for the fw and reply modules, but a string literal in
-/// parse.rs / args.rs is anonymous rodata under fat LTO and would land in the fast flash zone unnoticed.
-/// Every literal there must sit in `lit!(b"..")` (named static, which the cold list places) or in a `static`/`const` item line (named).
+/// Cold-literal guard: `reply(&str)` stays public for the fw and reply modules, but a string
+/// literal in parse.rs / args.rs is anonymous rodata under fat LTO and would land in the fast flash
+/// zone unnoticed. Every literal there must sit in `lit!(b"..")` (named static, which the cold list
+/// places) or in a `static`/`const` item line (named).
 #[test]
 fn parse_and_args_literals_are_all_lit() {
     for (name, src) in
@@ -1410,7 +1419,8 @@ fn parse_and_args_literals_are_all_lit() {
             .map(|l| l.split("//").next().unwrap().replace("'\"'", ""))
             .collect::<Vec<_>>()
             .join("\n");
-        // Every `lit!(b"..")` (it may span lines) out, its line breaks kept so a hit reports the right line.
+        // Every `lit!(b"..")` (it may span lines) out, its line breaks kept so a hit reports the
+        // right line.
         let mut rest = code.clone();
         while let Some(i) = rest.find("lit!(b\"") {
             let j = rest[i + 7..].find('"').expect("unterminated lit!") + i + 7;
@@ -1435,11 +1445,11 @@ fn parse_and_args_literals_are_all_lit() {
     }
 }
 
-/// A fixed-text reply outside parse.rs / args.rs is `reply_lit(lit!(b".."))`, never `reply("..")` (anonymous rodata in the
-/// fast flash zone). `reply(&str)` stays for built text. Every source file of this crate (its
-/// test files apart) and of the fw's console_cmd is read from the directory, so a new file is
-/// scanned without a list; a `reply(` whose literal is on the next line counts, a `//` inside a
-/// string does not cut the line.
+/// A fixed-text reply outside parse.rs / args.rs is `reply_lit(lit!(b".."))`, never `reply("..")`
+/// (anonymous rodata in the fast flash zone). `reply(&str)` stays for built text. Every source file
+/// of this crate (its test files apart) and of the fw's console_cmd is read from the directory, so
+/// a new file is scanned without a list; a `reply(` whose literal is on the next line counts, a
+/// `//` inside a string does not cut the line.
 #[test]
 fn fixed_text_replies_are_lit() {
     let here = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));

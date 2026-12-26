@@ -1,8 +1,9 @@
 //! The usb target of the screenshot (Screenshot(target usb|flash), as
-//! changed): the FPGA read-back of the glass (crate::glass::readback) streamed as ASCII lines over the CDC console (console
-//! `SCREENSHOT`), no flash write, no full-frame buffer: window by window, each word run-length encoded into a small
-//! chunk buffer handed to the caller's sink. Encoder and the capture loop here (no_std, no allocation), the host decoder
-//! and `Collector` are in the crate `dump-collect` (used by mcu/host `uirender --shot`).
+//! changed): the FPGA read-back of the glass (crate::glass::readback) streamed as ASCII lines over
+//! the CDC console (console `SCREENSHOT`), no flash write, no full-frame buffer: window by window,
+//! each word run-length encoded into a small chunk buffer handed to the caller's sink. Encoder and
+//! the capture loop here (no_std, no allocation), the host decoder and `Collector` are in the crate
+//! `dump-collect` (used by mcu/host `uirender --shot`).
 //!
 //! Lines (each ends CR LF; hex digits lower case):
 //! - `P <y:3> <pairs>`  screen row y (000..239), x ascending: pairs `cccc` + `rr` without
@@ -13,7 +14,8 @@
 //! - `SHOT abort <row> host|ready`  row = the P row being sent; host = the host took no bytes (fw:
 //!   500 ms, 3 s summed, as FRAME?), ready = 0x64 stayed 0 (READY_TIMEOUT_US)
 //!
-//! Other lines in the stream (replies queued before the dump) are not part of it (`Collector` skips them).
+//! Other lines in the stream (replies queued before the dump) are not part of it (`Collector` skips
+//! them).
 
 use crate::Bus;
 use crate::glass::lines::{END_MAX, HEX, Out, dec3};
@@ -48,7 +50,8 @@ impl Abort {
     }
 }
 
-/// Run-length encoder of the P lines: pixels in screen order (row-major, top row first) in, chunks out.
+/// Run-length encoder of the P lines: pixels in screen order (row-major, top row first) in, chunks
+/// out.
 pub struct Encoder {
     x: usize,
     y: usize,
@@ -134,8 +137,9 @@ pub trait Port: Waiter {
     fn send(&mut self, bytes: &[u8]) -> bool;
 }
 
-/// The usb screenshot: SETTLE_MS, the 40 windows encoded straight into `port` (a kick per window), the
-/// end line. Err = (the P row in flight, why); the caller sends the abort line (`lines::CutDump`).
+/// The usb screenshot: SETTLE_MS, the 40 windows encoded straight into `port` (a kick per window),
+/// the end line. Err = (the P row in flight, why); the caller sends the abort line
+/// (`lines::CutDump`).
 pub fn capture(bus: &mut impl Bus, port: &mut dyn Port) -> Result<(), (usize, Abort)> {
     port.kick();
     port.wait_us(SETTLE_MS * 1000);

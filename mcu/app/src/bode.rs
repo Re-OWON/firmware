@@ -34,7 +34,8 @@ impl App {
         .then(|| self.gen.f_uhz())
     }
 
-    /// The sweep's plot owns the Trend lane (running or finished, while Trend is on): the measure Trend does not push.
+    /// The sweep's plot owns the Trend lane (running or finished, while Trend is on): the measure
+    /// Trend does not push.
     pub fn bode_plot(&self) -> bool {
         self.bode.plot() && self.settings.trend()
     }
@@ -44,9 +45,9 @@ impl App {
         &self.bode
     }
 
-    /// One measure tick (`fresh` = a new update in `meas_last`): starts / stops the sweep as the run bit says, and with
-    /// a fresh update maybe finishes a point (Some = plot it). `note` (at `ms`) says why a Go or a
-    /// point was refused.
+    /// One measure tick (`fresh` = a new update in `meas_last`): starts / stops the sweep as the
+    /// run bit says, and with a fresh update maybe finishes a point (Some = plot it). `note` (at
+    /// `ms`) says why a Go or a point was refused.
     #[inline]
     pub fn bode_tick<P: Ports>(
         &mut self,
@@ -144,7 +145,8 @@ impl App {
         }
     }
 
-    /// The generator at `f_uhz` (output on with `on`, else as it is); false = refused (a file load runs, write failed).
+    /// The generator at `f_uhz` (output on with `on`, else as it is); false = refused (a file load
+    /// runs, write failed).
     fn bode_gen<P: Ports>(&mut self, ports: &mut P, f_uhz: u64, on: bool) -> bool {
         let mut next = *self.gen;
         next.set(Field::Freq, f_uhz as i64);
@@ -175,7 +177,8 @@ mod tests {
     use scope_core::measure::StatsRaw;
     use scope_core::tone::Bin;
 
-    /// A measure update whose two-channel bin sits at `f_uhz` (CH2 half the amplitude of CH1, in phase).
+    /// A measure update whose two-channel bin sits at `f_uhz` (CH2 half the amplitude of CH1, in
+    /// phase).
     fn bins(setup: &scope_core::setup::Setup, f_uhz: u64, amp: i32) -> Option<measure::Update> {
         let step = NonZeroU32::new(step_of(f_uhz, setup.acq().derive().rate_milli_sps())).unwrap();
         let levels = SignalLevels {
@@ -191,8 +194,8 @@ mod tests {
         Some(measure::Update { levels, timing: None, run_mean: None, stats: StatsRaw::default() })
     }
 
-    /// A unit with the generator on at 7 kHz, both channels shown, Trend on and Go pressed (Start 100 Hz, Stop 10 kHz,
-    /// 50 points).
+    /// A unit with the generator on at 7 kHz, both channels shown, Trend on and Go pressed (Start
+    /// 100 Hz, Stop 10 kHz, 50 points).
     fn go() -> Unit {
         let mut u = Unit::boot();
         let mut setup = u.app.acq_setup.unwrap();
@@ -414,8 +417,9 @@ mod tests {
         assert!(u.app.gen.on && u.app.bode_plot(), "the points stay on the screen");
     }
 
-    /// Go: the first tick writes the first point's frequency to the generator (output on); two fresh updates at the
-    /// tone make the point (CH2 half of CH1 = -6 dB), the generator steps on; the last point restores the 7 kHz.
+    /// Go: the first tick writes the first point's frequency to the generator (output on); two
+    /// fresh updates at the tone make the point (CH2 half of CH1 = -6 dB), the generator steps on;
+    /// the last point restores the 7 kHz.
     #[test]
     fn go_steps_the_generator_and_plots_the_gain() {
         let mut u = go();
@@ -448,7 +452,8 @@ mod tests {
         assert!(!u.app.bode_plot());
     }
 
-    /// Stop (run bit cleared) mid-sweep restores the generator frequency; Stop not above Start never starts.
+    /// Stop (run bit cleared) mid-sweep restores the generator frequency; Stop not above Start
+    /// never starts.
     #[test]
     fn stop_restores_and_a_bad_range_does_not_start() {
         let mut u = go();
@@ -475,7 +480,8 @@ mod tests {
         assert_eq!(u.app.gen.f_uhz(), 7_000_000_000);
     }
 
-    /// The tone the measure reads: the generator frequency while its output is on and a pair type or the sweep asks.
+    /// The tone the measure reads: the generator frequency while its output is on and a pair type
+    /// or the sweep asks.
     #[test]
     fn tone_follows_the_generator_only_when_asked() {
         let mut u = go();
@@ -495,8 +501,9 @@ mod tests {
         assert_eq!(u.app.tone_uhz(true), None, "remote ask, output off");
     }
 
-    /// A sweep running mid-way (two points done), then `end` happens; 20 further fresh ticks (each fed at the generator's
-    /// frequency, as a unit that still sweeps would) leave the output off, the Go frequency and no sweep.
+    /// A sweep running mid-way (two points done), then `end` happens; 20 further fresh ticks (each
+    /// fed at the generator's frequency, as a unit that still sweeps would) leave the output off,
+    /// the Go frequency and no sweep.
     fn ends_with(end: impl FnOnce(&mut Unit)) {
         let mut u = go();
         tick(&mut u, false);
@@ -513,8 +520,8 @@ mod tests {
         assert!(!u.app.bode.active() && !u.app.settings.bode_running());
     }
 
-    /// The output switched off mid-sweep (GEN screen / SCPI = `Command::Gen` with the output off): the sweep ends on the
-    /// next tick and nothing switches the output on again.
+    /// The output switched off mid-sweep (GEN screen / SCPI = `Command::Gen` with the output off):
+    /// the sweep ends on the next tick and nothing switches the output on again.
     #[test]
     fn output_off_mid_sweep_ends_it() {
         ends_with(|u| {
@@ -533,7 +540,8 @@ mod tests {
         });
     }
 
-    /// Self-cal starts between Go and the first tick: no sweep starts afterwards and the output stays off.
+    /// Self-cal starts between Go and the first tick: no sweep starts afterwards and the output
+    /// stays off.
     #[test]
     fn self_cal_start_cancels_a_go_not_yet_ticked() {
         let mut u = go();
@@ -554,7 +562,8 @@ mod tests {
         });
     }
 
-    /// A reloaded image that keeps the generator: the sweep ends, the Go frequency is written back, the output stays on.
+    /// A reloaded image that keeps the generator: the sweep ends, the Go frequency is written back,
+    /// the output stays on.
     #[test]
     fn image_loaded_not_fresh_restores_and_keeps_the_output() {
         let mut u = go();

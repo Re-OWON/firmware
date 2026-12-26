@@ -79,8 +79,8 @@ fn run_with<R>(
     result(&sh)
 }
 
-/// A setup with the channels `on` whose record is neither a roll nor deep: the first timebase with a record of the
-/// format DUAL or SINGLE and no peak detection.
+/// A setup with the channels `on` whose record is neither a roll nor deep: the first timebase with
+/// a record of the format DUAL or SINGLE and no peak detection.
 fn setup(depth: Depth, on: [bool; 2], single: bool) -> Setup {
     let at = |tb: Tb| {
         let mut s = Setup {
@@ -114,7 +114,8 @@ fn wave(n: usize, low: i8) -> Vec<i8> {
     x
 }
 
-/// DUAL: both channels are measured over the whole record in one pass, whatever window the rows held before.
+/// DUAL: both channels are measured over the whole record in one pass, whatever window the rows
+/// held before.
 #[test]
 fn dual_run_measures_every_sample_of_both_channels() {
     let s = setup(Depth::S8K, [true, true], false);
@@ -146,7 +147,8 @@ fn dual_run_measures_every_sample_of_both_channels() {
     );
 }
 
-/// SINGLE: a word holds two samples of the one channel, so the measure read of n samples pops n / 2 words.
+/// SINGLE: a word holds two samples of the one channel, so the measure read of n samples pops n / 2
+/// words.
 #[test]
 fn single_run_measures_the_one_channel() {
     for on in [[true, false], [false, true]] {
@@ -154,7 +156,8 @@ fn single_run_measures_the_one_channel() {
         let a = s.acq();
         let n = a.depth.samples() as usize;
         let x = wave(n, -80);
-        // lane 0: the trigger element holds the trigger sample first, the record begins at sample 0 of the window
+        // lane 0: the trigger element holds the trigger sample first, the record begins at sample 0
+        // of the window
         let record = Record::new(
             Fmt::Single,
             a.derive().regs.ring_log2(),
@@ -185,8 +188,9 @@ fn tone(n: usize, cycles: usize) -> Vec<i8> {
         .collect()
 }
 
-/// The FFT of one channel sees that channel only: its tone sits in the bin of its periods, 6 dB below full scale (two
-/// octaves of power, 64 codes each), whether the FIFO word holds two channels or two samples.
+/// The FFT of one channel sees that channel only: its tone sits in the bin of its periods, 6 dB
+/// below full scale (two octaves of power, 64 codes each), whether the FIFO word holds two channels
+/// or two samples.
 #[test]
 fn fft_run_finds_the_tone_of_its_channel() {
     for (on, single, source, bin) in [
@@ -219,7 +223,8 @@ fn fft_run_finds_the_tone_of_its_channel() {
                 let f = sh.fft();
                 let p = f.expect("a spectrum").summary;
                 assert_eq!(p.peak_bin, bin, "{on:?} {source:?}");
-                // the level map of the view (fft_mcu, "FPGA units"): 1920 + 128 log2(0.5) for the Hann window at 0 dBFS
+                // the level map of the view (fft_mcu, "FPGA units"): 1920 + 128 log2(0.5) for the
+                // Hann window at 0 dBFS
                 assert!(
                     (p.peak_code - (1920 - 128) + 128).abs() <= 3,
                     "{on:?} {source:?}: level {}",
@@ -231,8 +236,8 @@ fn fft_run_finds_the_tone_of_its_channel() {
     }
 }
 
-/// The FIFO words of one run with the 16K FFT, both channels on, whichever channel the FFT takes: one word
-/// per point and read, a read of one channel costs no second read for the other.
+/// The FIFO words of one run with the 16K FFT, both channels on, whichever channel the FFT takes:
+/// one word per point and read, a read of one channel costs no second read for the other.
 #[test]
 fn fft_16k_run_reads_each_point_once_per_read() {
     for (source, bin) in [(FftSource::Ch1, 600), (FftSource::Ch2, 3400)] {
@@ -253,16 +258,17 @@ fn fft_16k_run_reads_each_point_once_per_read() {
         run_with(&s, &mut b, extra, &mut (), |sh| {
             assert_eq!(sh.fft().expect("a spectrum").summary.peak_bin, bin, "{source:?}");
         });
-        // the record twice for the FFT, then the measure of CH1, the channel this run renews: its timing, and its levels
-        // unless the FFT pops of CH1 carry them (the CH1 source: 3 passes; the CH2 source: 4, and
-        // no pass of CH2 beyond the two of the FFT)
+        // the record twice for the FFT, then the measure of CH1, the channel this run renews: its
+        // timing, and its levels unless the FFT pops of CH1 carry them (the CH1 source: 3 passes;
+        // the CH2 source: 4, and no pass of CH2 beyond the two of the FFT)
         let passes = 2 + 1 + usize::from(source != FftSource::Ch1);
         assert_eq!((b.burst_pops, b.writes_to(addr::CMD_TAKE)), (passes * 16384, 1), "{source:?}");
     }
 }
 
-/// The decode read of 1737 samples from sample 301: of both channels as pairs, of one of two channels, and of a SINGLE
-/// record, where the read begins on the second sample of an element and spans several bursts.
+/// The decode read of 1737 samples from sample 301: of both channels as pairs, of one of two
+/// channels, and of a SINGLE record, where the read begins on the second sample of an element and
+/// spans several bursts.
 #[test]
 fn decode_read_feeds_the_samples_in_order() {
     let (first, len) = (301usize, 1737usize);
