@@ -36,7 +36,9 @@ pub fn label<W: Write>(w: &mut W, o: DecodeOptions) -> core::fmt::Result {
             w.write_str("LIN ")?;
             write_dec(w, u64::from(baud(o)), 0)
         }
-        Protocol::Dmx | Protocol::OneWire | Protocol::Nec | Protocol::Modbus => label_cold(w, o),
+        Protocol::Dmx | Protocol::OneWire | Protocol::Nec | Protocol::Modbus | Protocol::Ws2812 => {
+            label_cold(w, o)
+        }
     }
 }
 
@@ -106,7 +108,7 @@ pub fn entry_text<W: Write>(w: &mut W, e: &Entry, f: Format) -> core::fmt::Resul
         Kind::Start | Kind::Stop | Kind::Break | Kind::Sync | Kind::Error => {
             w.write_str(e.kind.words().tag)
         }
-        Kind::Reset | Kind::Device | Kind::Command | Kind::Repeat | Kind::Code => {
+        Kind::Reset | Kind::Device | Kind::Command | Kind::Repeat | Kind::Code | Kind::Led => {
             entry_text_cold(w, e, f)
         }
     }

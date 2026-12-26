@@ -647,7 +647,7 @@ use scope_core::decode::menu::DecodeItem;
 
 /// `:DECode:TYPE` words = the menu's Decode item options (`DecodeItem::Decode`: Off, then `Protocol::DECODE`).
 const DECODE_TYPE: &[&str] =
-    &["OFF", "UART", "I2C", "SPI", "CAN", "LIN", "DMX", "ONEWire", "NEC", "MODBus"];
+    &["OFF", "UART", "I2C", "SPI", "CAN", "LIN", "DMX", "ONEWire", "NEC", "MODBus", "WS2812"];
 /// `:DECode:INPut` words = the menu's Input item options (`DecodeItem::Input`): the channel of a one-lane protocol; I2C / SPI
 /// lane order CH1+CH2 (CH1) or CH2+CH1 (CH2).
 const DECODE_INPUT: &[&str] = &["CH1", "CH2"];
@@ -667,8 +667,9 @@ fn decode_rates(o: scope_core::decode::menu::DecodeOptions) -> &'static [u32] {
     }
 }
 
-/// `:DECode:TYPE OFF|UART|I2C|SPI|CAN|LIN|DMX|ONEWire|NEC|MODBus`: `DecodeItem::Decode.put` on the options word the menu edits
-/// (a protocol switches the decode on, OFF off; the fw reads the word when it draws / decodes).
+/// `:DECode:TYPE OFF|UART|I2C|SPI|CAN|LIN|DMX|ONEWire|NEC|MODBus|WS2812`: `DecodeItem::Decode.put`
+/// on the options word the menu edits (a protocol switches the decode on, OFF off; the fw reads
+/// the word when it draws / decodes).
 fn decode_type_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
     let v = call.params.choice(DECODE_TYPE)?;
     call.params.done()?;

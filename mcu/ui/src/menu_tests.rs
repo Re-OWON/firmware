@@ -3231,7 +3231,7 @@ fn decode_off_uart_off_round_trip_by_keys() {
         // Decode, Input, and Setup when the protocol has something to set up
         let setup = !matches!(
             protocol_of(&m),
-            Protocol::I2c | Protocol::Dmx | Protocol::OneWire | Protocol::Nec
+            Protocol::I2c | Protocol::Dmx | Protocol::OneWire | Protocol::Nec | Protocol::Ws2812
         );
         assert_eq!(open_titles(&m).len(), 2 + usize::from(setup), "on menu");
     }
@@ -3516,7 +3516,10 @@ fn field_press_opens_the_peek_with_its_options() {
             Event::Redraw,
             0,
             1,
-            &["Off", "UART", "I2C", "SPI", "CAN", "LIN", "DMX", "1-Wire", "NEC", "Modbus"],
+            &[
+                "Off", "UART", "I2C", "SPI", "CAN", "LIN", "DMX", "1-Wire", "NEC", "Modbus",
+                "WS2812",
+            ],
         ),
         (
             &[Measure, F1],

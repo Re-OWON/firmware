@@ -329,11 +329,13 @@ fn build(o: DecodeOptions, v: SerialValue) -> SerialRows {
                 },
             )
         }
-        // 1-Wire and NEC come here only with decode off (`user::serial_trigger_ok`): the trigger then runs as UART
+        // 1-Wire, NEC and WS2812 come here only with decode off (`user::serial_trigger_ok`): the
+        // trigger then runs as UART
         menu::Protocol::Uart
         | menu::Protocol::Modbus
         | menu::Protocol::OneWire
-        | menu::Protocol::Nec => {
+        | menu::Protocol::Nec
+        | menu::Protocol::Ws2812 => {
             let c = menu::config(o, 0);
             byte(v.id as u8, if c.bits == Bits::Eight { 8 } else { 7 }, c.parity, c.baud)
         }

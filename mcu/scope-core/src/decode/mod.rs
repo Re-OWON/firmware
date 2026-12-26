@@ -28,3 +28,4 @@ pub mod table;
 pub mod text;
 /// UART decode of a held record: pure, chunked input, into the job's 64-entry list.
 pub mod uart;
+pub mod ws2812;

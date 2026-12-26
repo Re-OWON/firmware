@@ -62,6 +62,8 @@ pub enum Kind {
     Command = 14,
     /// NEC IR repeat code (value 0).
     Repeat = 15,
+    /// WS2812 LED: value = its number in the frame (modulo 256) << 24 | its colour 0xRRGGBB.
+    Led = 16,
 }
 
 /// The words of one entry kind, in the order of `Kind` (the one table; `Kind::words`).
@@ -78,7 +80,7 @@ const fn words(name: &'static str, tag: &'static str, tag_value: bool) -> KindWo
     KindWords { name, tag, tag_value }
 }
 
-const KIND_WORDS: [KindWords; 16] = [
+const KIND_WORDS: [KindWords; 17] = [
     words("Data", "D", true),
     words("Addr", "A", true),
     words("Start", "S", false),
@@ -95,6 +97,7 @@ const KIND_WORDS: [KindWords; 16] = [
     words("Dev", "DV", true),
     words("Cmd", "CM", true),
     words("Rep", "REP", false),
+    words("LED", "LD", true),
 ];
 
 impl Kind {
@@ -435,6 +438,7 @@ mod tests {
             (Kind::Device, "Dev", "DV", true),
             (Kind::Command, "Cmd", "CM", true),
             (Kind::Repeat, "Rep", "REP", false),
+            (Kind::Led, "LED", "LD", true),
         ];
         for (i, (k, name, tag, tag_value)) in all.into_iter().enumerate() {
             assert_eq!(k as usize, i);

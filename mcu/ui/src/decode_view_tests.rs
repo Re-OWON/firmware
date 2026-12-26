@@ -116,7 +116,8 @@ fn menu_path_has_the_clause_items() {
             (
                 "Decode",
                 std::vec![
-                    "Off", "UART", "I2C", "SPI", "CAN", "LIN", "DMX", "1-Wire", "NEC", "Modbus"
+                    "Off", "UART", "I2C", "SPI", "CAN", "LIN", "DMX", "1-Wire", "NEC", "Modbus",
+                    "WS2812"
                 ]
             ),
             ("Input", std::vec!["CH1", "CH2"]),
