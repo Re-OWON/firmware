@@ -80,6 +80,10 @@ module tb_xy;
             if (want !== 0) outputs;            // `kind`, `xy` and `front` stay
           end
           check("no end", want, 0);
+          // the clock in which `want` fell (nothing is checked there by the loop): the shown plane is unchanged until the next
+          // frame toggle (xy.py new_frame), so `xy` and `front` are still the values of the whole draw
+          check("xy at finish", xy, next_xy);
+          check("front at finish", front, next_front);
           next_want = 0; wrong = 0;
           for (r = 0; r < 200; r = r + 1) begin
             got = $fscanf(file, "%h", dots); expect_fields(1);
