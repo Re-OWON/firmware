@@ -191,6 +191,9 @@ above 0x08040000; it prints the fast-flash margin; needs `objdump`, `nm` and `re
 
     sh toolchain/flash/stack_frames.sh
 
+Installing your own build is not supported with this tree: the package tool, the SWD flash script and the bundle scripts named
+below are not published. To install the released files, follow `docs/INSTALL.md`.
+
 Update package: a package tool of the authors' toolchain (not published) writes an app-only package from the release ELF (release
 builds only; it asserts the app region's size, `mcu/fw/memory.x`).
 
