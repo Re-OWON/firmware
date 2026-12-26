@@ -119,10 +119,10 @@ fn trigger_centre_with_measure_source_math_centres_on_the_signal() {
     // the measure tick of the pass
     let mut hold = app::readout_view::CounterHold::NEW;
     let fresh = pass_measure_update(&mut h.s.hw.fpga, acq, &mut hold, &setup);
-    assert_eq!(fresh, Fresh::All, "a new measurement of the channels and Math");
+    assert_eq!(fresh, true, "a new measurement of the channels and Math");
     let fresh = pass_measure_update(&mut h.s.hw.fpga, acq, &mut hold, &setup);
-    assert_eq!(fresh, Fresh::No, "the same run");
-    assert!(acq.app.meas_last()[0].is_some_and(|m| m.math_mean.is_some()), "the mean of Math");
+    assert_eq!(fresh, false, "the same run");
+    assert!(acq.math_take(&setup).is_some_and(|m| m.power.is_some()), "the power values");
     assert_eq!(acq.app.meas_last().map(|m| m.is_some()), [true, true], "the channels' values");
     // the power kinds need the periods of both channels beside the Math stream
     let periods = |m: Option<scope_core::measure::Update>| m.and_then(|u| u.timing?.periods());
@@ -184,7 +184,7 @@ fn gain_run_with_measure_source_math_counts_the_channel_measures() {
     assert!(acq.take_run.active(), "the loop started the gain run");
     let rec = acq.acquire.engine.record();
     let mut hold = app::readout_view::CounterHold::NEW;
-    let mut fresh = [Fresh::No; 4];
+    let mut fresh = [false; 4];
     for (k, ms) in [0u32, 100, 200, 300].into_iter().enumerate() {
         let record = fpgamap::take_run::RunRecord { setup: Some(&setup), held: true, view: rec };
         acq.take_run.start(&mut m, record, Default::default(), ms, Holder::TakeRun).expect("start");
@@ -197,7 +197,7 @@ fn gain_run_with_measure_source_math_counts_the_channel_measures() {
         }
         fresh[k] = pass_measure_update(&mut h.s.hw.fpga, acq, &mut hold, &setup);
     }
-    assert_eq!(fresh, [Fresh::All; 4], "every run is a new measurement");
+    assert_eq!(fresh, [true; 4], "every run is a new measurement");
     assert!(acq.app.meas_last()[0].is_some_and(|u| u.levels.tone.is_some()), "the tone bin");
     // the end of the run gives the user's source back
     {

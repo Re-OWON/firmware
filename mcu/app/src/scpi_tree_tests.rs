@@ -232,19 +232,22 @@ fn measurement_nodes() {
 fn math_level_items_answer_only_with_measure_source_math() {
     use scope_core::meas_stream::SignalLevels;
     use scope_core::measure::{Kind, Value, math_value};
-    static RUN: fpgamap::take_run::RunMeas = fpgamap::take_run::RunMeas {
-        levels: Some(SignalLevels {
-            n: 1000,
-            min: -50,
-            max: 75,
-            top: 50,
-            base: -25,
-            sum: 10_000,
-            sq: 400_000,
-            tone: None,
-        }),
-        timing: None,
-        run_mean: None,
+    static RUN: fpgamap::take_run::MathMeas = fpgamap::take_run::MathMeas {
+        run: fpgamap::take_run::RunMeas {
+            levels: Some(SignalLevels {
+                n: 1000,
+                min: -50,
+                max: 75,
+                top: 50,
+                base: -25,
+                sum: 10_000,
+                sq: 400_000,
+                tone: None,
+            }),
+            timing: None,
+            run_mean: None,
+        },
+        power: None,
     };
     let mut b = Bench::new();
     let mut setup = b.app.acq_setup.unwrap();
@@ -264,7 +267,8 @@ fn math_level_items_answer_only_with_measure_source_math() {
     b.app.settings.set_math(3);
     assert_eq!(ask(&mut b), none, "the Source is CH1");
     b.app.settings.set(Setting::MeasureSource, scope_core::user::MEASURE_SOURCE_MATH);
-    let u = scope_core::measure::Update::of(RUN.levels, None, None, Default::default()).unwrap();
+    let u =
+        scope_core::measure::Update::of(RUN.run.levels, None, None, Default::default()).unwrap();
     let unit = b.app.settings.math_unit(&setup).unwrap();
     let got = ask(&mut b);
     assert_eq!(got[0], "3.0000e+00", "75 codes = 3 div");
@@ -301,10 +305,13 @@ fn math_power_items_answer_for_a_voltage_and_a_current() {
         tone: None,
     };
     // the product of both, mean 24.5 of 25 codes
-    static RUN: fpgamap::take_run::RunMeas = fpgamap::take_run::RunMeas {
-        levels: Some(SignalLevels { sum: 24_500, ..SQUARE }),
-        timing: None,
-        run_mean: None,
+    static RUN: fpgamap::take_run::MathMeas = fpgamap::take_run::MathMeas {
+        run: fpgamap::take_run::RunMeas {
+            levels: Some(SignalLevels { sum: 24_500, ..SQUARE }),
+            timing: None,
+            run_mean: None,
+        },
+        power: Some(scope_core::measure::Power { rms: [25_000; 2], mean: 24_500, seq: 1 }),
     };
     let timing = TimingResult { rising: 11, last_rise: 10 * 100 * 256, ..Default::default() };
     let mut b = Bench::new();
@@ -313,10 +320,8 @@ fn math_power_items_answer_for_a_voltage_and_a_current() {
         (ch.on, ch.pos, ch.range) = (true, 0, 10); // 1 V/div at the BNC
     }
     b.app.acq_setup = Some(setup);
-    b.app.meas_last = [(); 2].map(|()| {
-        let u = Update::of(Some(SQUARE), Some(timing), None, StatsRaw::default())?;
-        Some(Update { math_mean: Some(24_500), ..u })
-    });
+    b.app.meas_last =
+        [(); 2].map(|()| Update::of(Some(SQUARE), Some(timing), None, StatsRaw::default()));
     b.facts.math = Some(&RUN);
     b.app.settings.set(Setting::Ch1Probe, 0); // 1X
     b.app.settings.set(Setting::Ch2Probe, 5); // a current probe of 1 V/A
@@ -462,7 +467,7 @@ fn measurement_pair_and_duty_nodes() {
             sq: 0,
             tone: Some(Bin { re, im, step }),
         };
-        Some(Update { levels, timing, run_mean: None, math_mean: None, stats: StatsRaw::default() })
+        Some(Update { levels, timing, run_mean: None, stats: StatsRaw::default() })
     };
     let num = |b: &mut Bench, q: &str| b.run(q).parse::<f64>().unwrap();
     b.run(":MEAS:CH2:PDUT?");
@@ -1261,9 +1266,7 @@ fn head_json_reports_the_measured_frequency_and_the_run_state() {
         fall: sums(6),
         no_period: None,
     };
-    let upd = |timing| {
-        Some(Update { levels, timing, run_mean: None, math_mean: None, stats: StatsRaw::default() })
-    };
+    let upd = |timing| Some(Update { levels, timing, run_mean: None, stats: StatsRaw::default() });
     // CH1 has a period, CH2 none (no edges): 0.000
     b.app.meas_last = [upd(Some(timing)), upd(None)];
     let h = b.head();

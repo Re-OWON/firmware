@@ -12,7 +12,7 @@ use crate::meas_stream::{SUB, SignalLevels, Sums, TimingResult};
 use crate::user::Probe;
 
 mod cold;
-pub use cold::{pair_value, power_value};
+pub use cold::{Power, pair_value};
 
 /// Sample period in ps x rate in mSa/s: 1e12 ps per s x 1e3 mSa per Sa
 /// (period_ps = PS_MILLI_SPS / rate_milli_sps).
@@ -107,9 +107,6 @@ pub struct Update {
     /// = not captured. It covers the `RUN_MEAN_PS` before that take, so it can be of another
     /// signal than the record.
     pub run_mean: Option<i8>,
-    /// Beside a Math source: the mean of the Math stream that goes with the results of both
-    /// channels, in milli-codes (fpgamap `LatestMeas::math_mean`).
-    pub math_mean: Option<i32>,
     /// FPGA reciprocal counter of the last snap.
     pub stats: StatsRaw,
 }
@@ -123,13 +120,7 @@ impl Update {
         run_mean: Option<i8>,
         stats: StatsRaw,
     ) -> Option<Update> {
-        levels.filter(|l| l.n > 0).map(|levels| Update {
-            levels,
-            timing,
-            run_mean,
-            math_mean: None,
-            stats,
-        })
+        levels.filter(|l| l.n > 0).map(|levels| Update { levels, timing, run_mean, stats })
     }
 
     /// `mean_gnd_milli_code` for a ground `pos` and a sample rate (the Math stream has ground 0).
@@ -207,9 +198,9 @@ pub enum Kind {
     /// High width / period in 1/1000 (the stream's mean high and low widths); appended after the
     /// pair types so every bit of a saved measures mask keeps its type.
     Duty,
-    /// RMS of CH1 x RMS of CH2 of a voltage and a current: `power_value`.
+    /// RMS of CH1 x RMS of CH2 of a voltage and a current: `Power::value`.
     Apparent,
-    /// Mean of the Math product over `Apparent`: `power_value`.
+    /// Mean of the Math product over `Apparent`: `Power::value`.
     PowerFactor,
 }
 
@@ -250,7 +241,7 @@ impl Kind {
         matches!(self, Kind::Gain | Kind::Phase | Kind::Delay)
     }
 
-    /// A kind of the Math product of a voltage and a current (`power_value`).
+    /// A kind of the Math product of a voltage and a current (`Power::value`).
     pub const fn is_power(self) -> bool {
         matches!(self, Kind::Apparent | Kind::PowerFactor)
     }
@@ -596,6 +587,10 @@ pub struct Stats {
     /// statistics (the Trend ring) compares it with the count it saw last, so a reset is seen even
     /// if no run is pushed on its edge.
     resets: u8,
+    /// `Power::seq` of the last push (None: it had no power values).
+    power_seq: Option<u32>,
+    /// The last push renewed the power kinds.
+    power_new: bool,
     key: Option<(crate::setup::Setup, Source, u8, [Probe; 2])>,
 }
 
@@ -610,6 +605,8 @@ impl Stats {
             stamp: 0,
             shown_stamp: 0,
             resets: 0,
+            power_seq: None,
+            power_new: false,
             key: None,
         }
     }
@@ -621,6 +618,11 @@ impl Stats {
     /// The number of resets so far (wrapping): see the field.
     pub fn resets(&self) -> u8 {
         self.resets
+    }
+
+    /// The last push renewed the value of `kind`.
+    pub fn renewed(&self, kind: Kind) -> bool {
+        self.power_new || !kind.is_power()
     }
 
     pub fn stamp(&self) -> u32 {
@@ -672,10 +674,13 @@ impl Stats {
         true
     }
 
-    /// One finished run's values. `power` = it renewed the values of the power kinds, else these
-    /// keep what they have (the last two kinds).
-    pub fn push(&mut self, values: &[Option<Value>; Kind::COUNT], power: bool) {
-        let n = if power { Kind::COUNT } else { Kind::Apparent as usize };
+    /// One finished run's values. `power_seq` = `Power::seq` of the power values among them: the
+    /// power kinds (the last two) count each number once, also over a `clear`, and keep what they
+    /// have in the pushes between. None = no power values.
+    pub fn push(&mut self, values: &[Option<Value>; Kind::COUNT], power_seq: Option<u32>) {
+        self.power_new = power_seq.is_none() || power_seq != self.power_seq;
+        self.power_seq = power_seq;
+        let n = if self.power_new { Kind::COUNT } else { Kind::Apparent as usize };
         for (s, v) in self.kinds[..n].iter_mut().zip(values) {
             s.cur = NO_CUR;
             if let Some(x) = v.map(|v| raw(v).max(NO_CUR + 1)) {
@@ -953,7 +958,6 @@ mod tests {
             levels: l,
             timing: Some(t),
             run_mean: Some(-128),
-            math_mean: None,
             stats: StatsRaw { events: 0x3FF_FFFF, ticks: 0x7FF_FFFF },
         };
         let mut worst = 0;
@@ -991,7 +995,6 @@ mod tests {
             levels: levels(0, 0, 0, 0, 100, 0, 0),
             timing: None,
             run_mean: None,
-            math_mean: None,
             stats: StatsRaw::default(),
         };
         let mut b = Buf(std::string::String::new());
@@ -1034,13 +1037,7 @@ mod tests {
             fall: st(3, 4),
             no_period: None,
         };
-        let u = Update {
-            levels: l,
-            timing: Some(t),
-            run_mean: None,
-            math_mean: None,
-            stats: StatsRaw::default(),
-        };
+        let u = Update { levels: l, timing: Some(t), run_mean: None, stats: StatsRaw::default() };
         let vdiv = i64::from(crate::fe::VDIV_UV[s.ch[1].range as usize]);
         let v = |k| value(&u, &s, ChannelId::Ch2, k);
         assert_eq!(v(Kind::Freq), Some(Value::MilliHz(rate / 100)));
@@ -1067,7 +1064,6 @@ mod tests {
             levels: levels(3, 3, 3, 3, n, 3 * i64::from(n), 9 * u64::from(n)),
             timing: None,
             run_mean: None,
-            math_mean: None,
             stats: StatsRaw::default(),
         };
         for k in [Kind::Freq, Kind::Period, Kind::Rise, Kind::Fall, Kind::PosWidth, Kind::NegWidth]
@@ -1143,13 +1139,7 @@ mod tests {
             no_period: None,
         };
         let l = levels(0, 127, 127, 0, n, 63 * i64::from(n), 63 * 63 * u64::from(n));
-        Update {
-            levels: l,
-            timing: Some(t),
-            run_mean: None,
-            math_mean: None,
-            stats: StatsRaw::default(),
-        }
+        Update { levels: l, timing: Some(t), run_mean: None, stats: StatsRaw::default() }
     }
 
     #[test]
@@ -1247,13 +1237,7 @@ mod tests {
             fall: st(2, 4),
             no_period: None,
         };
-        let u = Update {
-            levels: l,
-            timing: Some(t),
-            run_mean: None,
-            math_mean: None,
-            stats: StatsRaw::default(),
-        };
+        let u = Update { levels: l, timing: Some(t), run_mean: None, stats: StatsRaw::default() };
         let vdiv = 2_000_000u64; // the unit: 2 V per math division (Add / Sub at the probe tip)
         let m = |k| math_value(&u, &s, Unit::Uv(vdiv), k);
         assert_eq!(m(Kind::Amp), Some(Value::Uv(2 * vdiv as i64)));
@@ -1620,7 +1604,6 @@ mod tests {
         let off = |take: i32, rm: i8| Update {
             levels: SignalLevels { sum: i64::from(take) * 4, ..u.levels },
             run_mean: Some(rm),
-            math_mean: None,
             ..u
         };
         assert_eq!(
@@ -1654,7 +1637,7 @@ mod tests {
         for (f, v) in
             [(Some(1000), Some(-5)), (None, Some(10)), (Some(3000), Some(-4)), (Some(2000), None)]
         {
-            s.push(&vals(f, v), true);
+            s.push(&vals(f, v), None);
         }
         let f = s.kind(0);
         assert_eq!(
@@ -1671,12 +1654,12 @@ mod tests {
         assert_eq!(s.kind(3).mean(), None);
         assert_eq!(s.kind(3).count, 0);
         let mut n = Stats::new();
-        n.push(&vals(None, Some(-5)), true);
-        n.push(&vals(None, Some(-6)), true);
+        n.push(&vals(None, Some(-5)), None);
+        n.push(&vals(None, Some(-6)), None);
         assert_eq!(n.kind(6).mean(), Some(-6), "-11 / 2 = -5.5 rounds away from zero");
-        n.push(&vals(None, Some(i64::MAX - 1)), true);
+        n.push(&vals(None, Some(i64::MAX - 1)), None);
         let mean = n.kind(6).mean();
-        n.push(&vals(None, Some(i64::MAX)), true);
+        n.push(&vals(None, Some(i64::MAX)), None);
         assert_eq!(
             (n.kind(6).mean(), n.kind(6).count),
             (mean, 2),
@@ -1697,7 +1680,7 @@ mod tests {
                     a[6] = Some(Value::Product(1_000_000_000_000_000));
                     a
                 },
-                true,
+                None,
             );
         }
         let k = s.kind(6);
@@ -1718,7 +1701,7 @@ mod tests {
             let x = (state >> 33) as i64 % 5_000_000_000_000_000 + bias;
             let mut a = [None; Kind::COUNT];
             a[6] = Some(Value::Product(x));
-            s.push(&a, true);
+            s.push(&a, None);
             (sum, n) = (sum + i128::from(x), n + 1);
             let half = n / 2;
             let want = if sum >= 0 { (sum + half) / n } else { (sum - half) / n };
@@ -1738,7 +1721,7 @@ mod tests {
         s.kinds[6].min = 7_000_000_000_000_000;
         s.kinds[6].max = 7_000_000_000_000_000;
         for x in [7_000_000_000_000_000 + near, 7_000_000_000_000_000 - 1, 1] {
-            s.push(&vals(None, Some(x)), true);
+            s.push(&vals(None, Some(x)), None);
         }
         let k = s.kind(6);
         // sum = 7e15 * (n - 2) + 7e15 + near + 7e15 - 1 = 7e15 * n + near - 1 over n = i32::MAX
@@ -1746,7 +1729,7 @@ mod tests {
         let max = i128::from(i32::MAX);
         let want = 7_000_000_000_000_000i128 + (i128::from(near) - 1 + max / 2) / max;
         assert_eq!(i128::from(k.mean().unwrap()), want);
-        s.push(&vals(None, Some(0)), true);
+        s.push(&vals(None, Some(0)), None);
         assert_eq!(
             (s.kind(6).count, s.kind(6).cur(), s.kind(6).min()),
             (i32::MAX as u32, Some(0), Some(0))
@@ -1758,27 +1741,27 @@ mod tests {
         let mut s = Stats::new();
         let setup = crate::setup::Setup::default();
         assert!(s.track(&setup, Source::CH1, 0, [Probe::X1; 2]), "first call = new key");
-        s.push(&vals(Some(5), None), true);
+        s.push(&vals(Some(5), None), None);
         assert!(!s.track(&setup, Source::CH1, 0, [Probe::X1; 2]));
         assert_eq!(s.kind(0).count, 1, "same setup + source keeps");
         assert!(s.track(&setup, Source::CH2, 0, [Probe::X1; 2]), "Source change resets");
         assert_eq!((s.kind(0).count, s.kind(0).cur()), (0, None));
-        s.push(&vals(Some(5), None), true);
+        s.push(&vals(Some(5), None), None);
         assert!(s.track(&setup, Source::Math, 3, [Probe::X1; 2]), "Math source resets");
         assert_eq!(s.math_key(), Some((3, [Probe::X1; 2])));
-        s.push(&vals(Some(5), None), true);
+        s.push(&vals(Some(5), None), None);
         assert!(!s.track(&setup, Source::Math, 3, [Probe::X1; 2]));
         assert!(s.track(&setup, Source::Math, 4, [Probe::X1; 2]), "another Math choice resets");
         assert_eq!(s.kind(0).count, 0);
         let mut other = setup;
         other.trig_source = other.trig_source.other();
         assert!(s.track(&other, Source::CH2, 0, [Probe::X1; 2]), "Setup change resets");
-        s.push(&vals(Some(5), None), true);
+        s.push(&vals(Some(5), None), None);
         assert!(s.track(&other, Source::CH2, 0, [Probe::X1, Probe::X10]), "a probe change resets");
         assert_eq!(s.kind(0).count, 0);
         assert_eq!(s.kind(0).count, 0);
         let st = s.stamp();
-        s.push(&vals(Some(7), None), true);
+        s.push(&vals(Some(7), None), None);
         assert_ne!(s.stamp(), st);
         s.clear();
         assert_eq!(
@@ -1795,9 +1778,34 @@ mod tests {
         assert_eq!(stats_page(0b1, 1).count(), 0);
     }
 
-    /// The updates of a record of 4000 samples of both channels (`a`, `b`: code of a sample) and of
-    /// their product, whose trace is limited to the code span.
-    fn power_record(a: impl Fn(f64) -> f64, b: impl Fn(f64) -> f64) -> [Option<Update>; 2] {
+    /// The power kinds count each number of `Power::seq` once, also when a reset lies between two
+    /// pushes of it; no power values take the current value away and count nothing.
+    #[test]
+    fn power_statistics_count_each_measurement_once() {
+        let mut s = Stats::new();
+        let push = |s: &mut Stats, seq: Option<u32>| {
+            let of_kind =
+                |k: Kind| (!k.is_power() || seq.is_some()).then_some(Value::PowerFactor(7));
+            s.push(&Kind::ALL.map(of_kind), seq);
+            let k = [Kind::Mean, Kind::PowerFactor].map(|k| s.kind(k.index()));
+            (k[0].count, k[1].count, k[1].cur().is_some(), s.renewed(Kind::PowerFactor))
+        };
+        assert_eq!(push(&mut s, None), (1, 0, false, true));
+        assert_eq!(push(&mut s, Some(4)), (2, 1, true, true));
+        assert_eq!(push(&mut s, Some(4)), (3, 1, true, false));
+        assert_eq!(push(&mut s, Some(6)), (4, 2, true, true));
+        s.clear();
+        assert_eq!(push(&mut s, Some(6)), (1, 0, false, false), "counted before the reset");
+        assert_eq!(push(&mut s, Some(7)), (2, 1, true, true));
+        assert_eq!(push(&mut s, None), (3, 1, false, true));
+    }
+
+    /// The updates of a record of 4000 samples of both channels (`a`, `b`: code of a sample) and the
+    /// mean of their product, whose trace is limited to the code span (None = clipped).
+    fn power_record(
+        a: impl Fn(f64) -> f64,
+        b: impl Fn(f64) -> f64,
+    ) -> ([Option<Update>; 2], Option<i32>) {
         let code = |v: f64| v.round().clamp(-128.0, 127.0) as i8;
         let (a, b): (Vec<i8>, Vec<i8>) =
             (0..4000).map(|i| (code(a(f64::from(i))), code(b(f64::from(i))))).unzip();
@@ -1805,7 +1813,19 @@ mod tests {
             a.iter().zip(&b).map(|(&a, &b)| code(f64::from(a) * f64::from(b) / 25.0)).collect();
         let of = |codes: &[i8]| record_update(codes, false, None);
         let math = Some(of(&product).levels).filter(|l| !l.clipped());
-        [&a, &b].map(|codes| Some(Update { math_mean: math.map(|l| l.mean_milli(0)), ..of(codes) }))
+        ([&a, &b].map(|codes| Some(of(codes))), math.map(|l| l.mean_milli(0)))
+    }
+
+    /// The value of the power kind `k` of a record.
+    fn power_value(
+        (meas, mean): &([Option<Update>; 2], Option<i32>),
+        s: &crate::setup::Setup,
+        unit: MathUnit,
+        k: Kind,
+    ) -> Option<Value> {
+        let rms = |ch: ChannelId| meas[ch.index()]?.power_rms(s, ch);
+        let rms = [rms(ChannelId::Ch1)?, rms(ChannelId::Ch2)?];
+        Power { rms, mean: (*mean)?, seq: 0 }.value(unit, k)
     }
 
     /// A sine of `amp` codes and 310 samples per period (12.9 periods in the record).
@@ -1826,7 +1846,7 @@ mod tests {
         let meas = power_record(sine(50.0, 0.0), sine(40.0, 60.0));
         let rms = [0, 1].map(|c| {
             match value_scaled(
-                meas[c].as_ref().unwrap(),
+                meas.0[c].as_ref().unwrap(),
                 s.acq().derive().rate_milli_sps(),
                 s.ch[c].pos,
                 MathUnit::Uv(1_000_000),
@@ -1871,11 +1891,12 @@ mod tests {
     #[test]
     fn power_values_are_none_without_a_whole_signal() {
         let (s, unit) = (both_on(), MathUnit::Product(1_000_000_000));
-        let none = |r: &[Option<Update>; 2], s: &crate::setup::Setup, unit, what: &str| {
-            for k in [Kind::Apparent, Kind::PowerFactor] {
-                assert_eq!(power_value(r, s, unit, k), None, "{what} {k:?}");
-            }
-        };
+        let none =
+            |r: &([Option<Update>; 2], Option<i32>), s: &crate::setup::Setup, unit, what: &str| {
+                for k in [Kind::Apparent, Kind::PowerFactor] {
+                    assert_eq!(power_value(r, s, unit, k), None, "{what} {k:?}");
+                }
+            };
         let good = power_record(sine(50.0, 0.0), sine(40.0, 0.0));
         assert!(power_value(&good, &s, unit, Kind::PowerFactor).is_some());
         assert_eq!(power_value(&good, &s, unit, Kind::Mean), None, "no power kind");
@@ -1885,7 +1906,7 @@ mod tests {
             off.ch[c].on = false;
             none(&good, &off, unit, "channel off");
             let mut missing = good;
-            missing[c] = None;
+            missing.0[c] = None;
             none(&missing, &s, unit, "no update");
         }
         let peak = crate::setup::Setup { mode: crate::acq::AcqMode::Peak, ..s };
@@ -1911,13 +1932,7 @@ mod tests {
         let upd = |re, im| {
             let mut l = levels(-10, 10, 8, -8, 1000, 0, 0);
             l.tone = Some(crate::tone::Bin { re, im, step });
-            Some(Update {
-                levels: l,
-                timing: None,
-                run_mean: None,
-                math_mean: None,
-                stats: StatsRaw::default(),
-            })
+            Some(Update { levels: l, timing: None, run_mean: None, stats: StatsRaw::default() })
         };
         let meas = [upd(16384, 0), upd(0, 8192)];
         let at =
@@ -1964,13 +1979,7 @@ mod tests {
         let upd = |re, im| {
             let mut l = levels(-10, 10, 8, -8, 1000, 0, 0);
             l.tone = Some(crate::tone::Bin { re, im, step });
-            Some(Update {
-                levels: l,
-                timing: None,
-                run_mean: None,
-                math_mean: None,
-                stats: StatsRaw::default(),
-            })
+            Some(Update { levels: l, timing: None, run_mean: None, stats: StatsRaw::default() })
         };
         let meas = [upd(16384, 0), upd(0, 16384)];
         let Some(Value::SignedPs(d)) = pair_value(&meas, &setup, [Probe::X1; 2], Kind::Delay)
@@ -1999,7 +2008,6 @@ mod tests {
             levels: levels(-50, 75, 50, -25, 1000, 10_000, 400_000),
             timing: None,
             run_mean: None,
-            math_mean: None,
             stats: StatsRaw::default(),
         };
         let field = |ch: ChannelId, key: &str| -> i64 {

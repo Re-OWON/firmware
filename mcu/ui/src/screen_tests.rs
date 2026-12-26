@@ -991,7 +991,7 @@ fn dirty_stats_rows_follow_the_latched_stamp_not_each_push() {
     let vals =
         [Some(scope_core::measure::Value::MilliHz(1_000_000)); scope_core::measure::Kind::COUNT];
     for _ in 0..5 {
-        o.stats.push(&vals, true);
+        o.stats.push(&vals, None);
         assert_eq!(
             screen::dirty(&before, &drawn(&view(&o, Page::Scope, Overlay::None))),
             0,
@@ -1013,7 +1013,7 @@ fn dirty_stats_rows_follow_the_latched_stamp_not_each_push() {
     );
     o.menu.user.set_trend(true);
     let t0 = drawn(&view(&o, Page::Scope, Overlay::None));
-    o.stats.push(&vals, true);
+    o.stats.push(&vals, None);
     assert_eq!(
         screen::dirty(&t0, &drawn(&view(&o, Page::Scope, Overlay::None))),
         0,
@@ -1035,7 +1035,7 @@ fn bode_plot_owning_the_trend_lane_draws_no_trend_labels() {
     o.menu.user.set_measures(0b1);
     let vals =
         [Some(scope_core::measure::Value::MilliHz(1_000_000)); scope_core::measure::Kind::COUNT];
-    o.stats.push(&vals, true);
+    o.stats.push(&vals, None);
     o.stats.latch_shown();
     let frame = |o: &Own, bode_plot: bool| {
         let v = Screen { bode_plot, ..view(o, Page::Scope, Overlay::None) };
@@ -1056,7 +1056,7 @@ fn bode_plot_owning_the_trend_lane_draws_no_trend_labels() {
     let trend_rows = rows(measure_view::TREND_ROWS);
     assert_eq!(screen::dirty(&own_by_measure, &own_by_bode), trend_rows, "labels go");
     assert_eq!(screen::dirty(&own_by_bode, &own_by_measure), trend_rows, "labels come back");
-    o.stats.push(&vals, true);
+    o.stats.push(&vals, None);
     o.stats.latch_shown();
     assert_eq!(
         screen::dirty(&own_by_bode, &drawn_of(&o, true)),
@@ -1078,7 +1078,7 @@ fn dirty_stats_marks_only_the_shown_lines() {
     let vals =
         [Some(scope_core::measure::Value::MilliHz(1_000_000)); scope_core::measure::Kind::COUNT];
     let before = drawn(&view(&o, Page::Scope, Overlay::None));
-    o.stats.push(&vals, true);
+    o.stats.push(&vals, None);
     o.stats.latch_shown();
     let after = drawn(&view(&o, Page::Scope, Overlay::None));
     let bands_24_27: BandMask = 0b1111 << 24;
