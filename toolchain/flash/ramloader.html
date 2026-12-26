@@ -719,6 +719,93 @@ class WebSerialPort {
   }
 }
 
+// ---------------------------------------------------------------- what the page allows
+/* The state of the page (the object of Controller, below) -> what may be done now. `gates` is the one table: per action the
+   ordered [ok, sentence] pairs; the first that fails is the reason the action is blocked, as a sentence for the user. The buttons
+   show allowedActions, the Controller asks blockedBy before it sends anything. */
+const FILE_AREAS = TOOL.UPDATE_ORDER;
+const WRITE_AREAS = FILE_AREAS.filter((area) => area !== "boot");
+const BUSY = "Another step is still running: wait until it has finished.";
+const NOT_CONNECTED = "The scope is not connected: connect first.";
+const LINK_LOST = "The link to the scope is lost: check the cable and connect again.";
+const NO_FOLDER = "This browser cannot save into a folder: take the backup as downloads and choose the saved files again.";
+const FPGA_B_SWITCH = "FPGA slot B is the frozen fallback: it is written only when its switch is on.";
+const BACKUP_SENTENCE = {
+  none: "Nothing is written before a backup of the unit has been read back from the disk and found equal: take a backup first, or load the folder of an earlier one.",
+  saved: "The backup files are saved but not compared with the unit yet: choose the saved files again.",
+  stale: "The unit was written after this backup, so it no longer shows the unit as it is: take a new backup first.",
+};
+
+function gates(s) {
+  const idle = [!s.busy, BUSY];
+  const online = [s.link === "connected", s.link === "lost" ? LINK_LOST : NOT_CONNECTED];
+  const backedUp = [s.backup === "proven", BACKUP_SENTENCE[s.backup]];
+  const folder = [s.folderSupported, NO_FOLDER];
+  return {
+    connect: [idle, [s.serialSupported, NO_SERIAL], [s.link !== "connected", "The scope is connected already."]],
+    readState: [idle, online],
+    backupFolder: [idle, online, folder],
+    backupDownload: [idle, online],
+    loadFolder: [idle, online, folder],
+    loadFiles: [idle, online],
+    chooseFile: [idle], chooseUpdateFile: [idle], removeFile: [idle], setUnfreeze: [idle], setBootConfirmed: [idle],
+    write: [idle, online, backedUp, [WRITE_AREAS.some((area) => s.files[area]), "Choose the files to write first."],
+      [!s.files.fpga_b || s.unfreeze, FPGA_B_SWITCH], [!s.fileProblems.write, s.fileProblems.write]],
+    boot: [idle, online, backedUp, [!!s.files.boot, "Choose the bootloader file first."],
+      [s.bootConfirmed, "Confirm first that you know the risk of writing the bootloader."], [!s.fileProblems.boot, s.fileProblems.boot]],
+  };
+}
+
+function allowedActions(s) { return Object.fromEntries(Object.entries(gates(s)).map(([action, pairs]) => [action, pairs.every(([ok]) => ok)])); }
+
+// The sentence that says why `action` is blocked now, or null when it is allowed.
+function blockedBy(s, action) {
+  const pairs = gates(s)[action];
+  if (!pairs) throw new Error(`no such action: ${action}`);
+  const blocking = pairs.find(([ok]) => !ok);
+  return blocking ? blocking[1] : null;
+}
+
+// What leaving the page (closing the tab, reloading) would cost, or null when nothing is at stake.
+function leaveWarning(s) {
+  if (s.afterCommit || s.busy === "boot") {
+    return "The bootloader is being written: leaving now, or unplugging the scope, can leave it unable to start.";
+  }
+  if (s.busy === "write") return "A write is running: leaving now, or unplugging the scope, leaves an area of the flash unfinished.";
+  return null;
+}
+
+const BUSY_TEXT = {
+  connect: "connecting", readState: "reading the state", backupFolder: "taking the backup", backupDownload: "taking the backup",
+  loadFolder: "comparing the backup with the unit", loadFiles: "comparing the backup with the unit", chooseFile: "reading the file",
+  chooseUpdateFile: "reading the file", write: "writing", boot: "writing the bootloader",
+};
+
+// The one next thing the user does: {id, text}.
+function nextStep(s) {
+  const step = (id, text) => ({id, text});
+  if (!s.serialSupported) return step("unsupported", NO_SERIAL);
+  if (s.busy) return step("wait", `Wait: the page is ${BUSY_TEXT[s.busy]}.`);
+  if (s.afterCommit) return step("wait", "Wait: the loader is writing the bootloader. Do not unplug the scope.");
+  if (s.written.length && !Object.keys(s.files).length) return step("done", "Everything chosen is written. You can disconnect the scope.");
+  if (s.link !== "connected") {
+    return s.link === "lost" ? step("connect", LINK_LOST) : step("connect", "Start the loader on the scope, connect the USB cable, then press Connect.");
+  }
+  if (s.backup === "saved") return step("loadFiles", BACKUP_SENTENCE.saved);
+  if (s.backup === "none" || s.backup === "stale") {
+    return step("backup", s.backup === "stale" ? BACKUP_SENTENCE.stale : "Take a backup of the scope, or load the folder of an earlier one.");
+  }
+  const chosen = WRITE_AREAS.some((area) => s.files[area]);
+  if (!chosen && !s.files.boot) {
+    return step("chooseFiles", "Choose the files to write.");
+  }
+  if (s.files.fpga_b && !s.unfreeze) return step("switch", FPGA_B_SWITCH);
+  if (s.fileProblems.write) return step("fixFiles", s.fileProblems.write);
+  if (chosen) return step("write", "Press Write: the files are written and read back.");
+  if (s.fileProblems.boot) return step("fixFiles", s.fileProblems.boot);
+  return s.bootConfirmed ? step("boot", "Press Write bootloader.") : step("confirmBoot", "Confirm the risk of writing the bootloader, then press Write bootloader.");
+}
+
 // ---------------------------------------------------------------- export
 // What ramloader_page_test.mjs reaches (it runs this very script); the drawing code gets the same object.
 const RL = {
@@ -726,6 +813,7 @@ const RL = {
   crc32, encode, FrameReader, Link, Hello, Session, replyDeadlineS, writeDeadlineS, resendTimes, refusalSentence, DOING, SENTENCES,
   Failure, LinkLost, Refused, SessionLost, Interrupted, verifyBackup, FolderStore, DownloadStore, readChosen, parseUpdateFile, sourceBytes,
   isUpdateFile, hex8, toHex, HELLO_HEAD, ROW_BYTES, WebSerialPort, browserClock, NO_SERIAL, NOT_RUNNING,
+  FILE_AREAS, WRITE_AREAS, BACKUP_SENTENCE, gates, allowedActions, blockedBy, leaveWarning, nextStep,
 };
 //@SCRIPT-4
 </script>

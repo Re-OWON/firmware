@@ -816,6 +816,97 @@ test("rig: the cable pulled in a WRITE (a stream error): a lost link at once, th
   assert.equal(await bytesOf("fpga_a", 0, image.length), hex(image));
 });
 
+// ---- what the page allows (gates, allowedActions, blockedBy, leaveWarning, nextStep: pure functions of the state)
+const baseState = (patch = {}) => ({serialSupported: true, folderSupported: true, link: "none", busy: null, afterCommit: false, backup: "none",
+  unfreeze: false, bootConfirmed: false, files: {}, upp: null, unit: null, status: null, progress: null, message: null, error: null, written: [],
+  fileProblems: {write: null, boot: null}, ...patch});
+const FILE = {name: "x.bin", length: 100};
+const ready = (patch = {}) => baseState({link: "connected", backup: "proven", ...patch});
+
+test("allowed actions: no write before a proven backup, in every state of the backup", () => {
+  const files = {app: FILE};
+  assert.equal(RL.allowedActions(ready({files})).write, true);
+  for (const backup of ["none", "saved", "stale"]) {
+    const s = ready({files, backup});
+    assert.equal(RL.allowedActions(s).write, false, backup);
+    assert.equal(RL.blockedBy(s, "write"), RL.BACKUP_SENTENCE[backup]);
+    plain(RL.blockedBy(s, "write"));
+  }
+  assert.equal(RL.allowedActions(ready({files, link: "lost", backup: "none"})).write, false);
+  assert.ok(RL.blockedBy(ready({files, link: "lost"}), "write").includes("link to the scope is lost"));
+  assert.ok(RL.blockedBy(ready({link: "none"}), "write").includes("not connected"));
+  assert.equal(RL.blockedBy(ready(), "write"), "Choose the files to write first.");
+});
+
+test("allowed actions: no bootloader write without its confirmation; slot B only with its switch", () => {
+  const boot = ready({files: {boot: FILE}});
+  assert.equal(RL.allowedActions(boot).boot, false);
+  assert.ok(RL.blockedBy(boot, "boot").includes("risk of writing the bootloader"));
+  assert.equal(RL.allowedActions({...boot, bootConfirmed: true}).boot, true);
+  assert.equal(RL.allowedActions({...boot, bootConfirmed: true, backup: "stale"}).boot, false);
+  assert.equal(RL.allowedActions({...boot, bootConfirmed: true, files: {}}).boot, false);
+  const slotB = ready({files: {fpga_b: FILE}});
+  assert.equal(RL.allowedActions(slotB).write, false);
+  assert.equal(RL.blockedBy(slotB, "write"), "FPGA slot B is the frozen fallback: it is written only when its switch is on.");
+  assert.equal(RL.allowedActions({...slotB, unfreeze: true}).write, true);
+  const problem = ready({files: {app: FILE}, fileProblems: {write: "The file is no good.", boot: null}});
+  assert.equal(RL.blockedBy(problem, "write"), "The file is no good.");
+  for (const s of [boot, slotB, problem, baseState(), ready({files: {app: FILE}})]) {
+    for (const action of Object.keys(RL.gates(s))) {
+      const why = RL.blockedBy(s, action);
+      assert.equal(why === null, RL.allowedActions(s)[action], action);
+      if (why !== null) plain(why);
+    }
+  }
+  assert.throws(() => RL.blockedBy(baseState(), "format"), /no such action/);
+});
+
+test("allowed actions: connecting, the folder and a running step", () => {
+  assert.equal(RL.allowedActions(baseState()).connect, true);
+  assert.equal(RL.allowedActions(baseState({link: "lost"})).connect, true);
+  assert.equal(RL.allowedActions(ready()).connect, false);
+  assert.equal(RL.blockedBy(baseState({serialSupported: false}), "connect"), RL.NO_SERIAL);
+  const noFolder = ready({folderSupported: false});
+  assert.equal(RL.allowedActions(noFolder).backupFolder, false);
+  assert.equal(RL.allowedActions(noFolder).backupDownload, true);
+  assert.equal(RL.allowedActions(noFolder).loadFolder, false);
+  const busy = ready({busy: "write", files: {app: FILE}});
+  for (const [action, allowed] of Object.entries(RL.allowedActions(busy))) assert.equal(allowed, false, `${action} while a step runs`);
+  assert.equal(RL.blockedBy(busy, "write"), "Another step is still running: wait until it has finished.");
+  assert.equal(RL.allowedActions(baseState()).chooseFile, true);
+  assert.equal(RL.allowedActions(baseState()).backupFolder, false);
+});
+
+test("leave warning: a write, the bootloader write and the time after COMMIT; nothing else", () => {
+  assert.equal(RL.leaveWarning(baseState()), null);
+  assert.equal(RL.leaveWarning(ready({busy: "backupFolder"})), null);
+  assert.ok(plain(RL.leaveWarning(ready({busy: "write"}))).includes("unfinished"));
+  assert.ok(plain(RL.leaveWarning(ready({busy: "boot"}))).includes("bootloader"));
+  assert.ok(plain(RL.leaveWarning(ready({afterCommit: true, link: "lost"}))).includes("unable to start"));
+});
+
+test("next step: one plain sentence for every state of the page, in the order of the work", () => {
+  const next = (patch) => RL.nextStep(baseState(patch));
+  assert.equal(next({serialSupported: false}).id, "unsupported");
+  assert.equal(next({busy: "write", link: "connected"}).id, "wait");
+  assert.equal(next({afterCommit: true, link: "lost"}).id, "wait");
+  assert.equal(next({}).id, "connect");
+  assert.ok(next({link: "lost"}).text.includes("link to the scope is lost"));
+  const on = {link: "connected"};
+  assert.equal(next({...on}).id, "backup");
+  assert.equal(next({...on, backup: "saved"}).id, "loadFiles");
+  assert.equal(next({...on, backup: "stale"}).id, "backup");
+  assert.equal(next({...on, backup: "proven"}).id, "chooseFiles");
+  assert.equal(next({...on, backup: "proven", files: {fpga_b: FILE}}).id, "switch");
+  assert.equal(next({...on, backup: "proven", files: {app: FILE}, fileProblems: {write: "Bad file.", boot: null}}).id, "fixFiles");
+  assert.equal(next({...on, backup: "proven", files: {app: FILE}}).id, "write");
+  assert.equal(next({...on, backup: "proven", files: {boot: FILE}}).id, "confirmBoot");
+  assert.equal(next({...on, backup: "proven", files: {boot: FILE}, bootConfirmed: true}).id, "boot");
+  assert.equal(next({...on, backup: "stale", written: [{area: "app"}]}).id, "done");
+  assert.equal(next({backup: "stale", written: [{area: "boot"}]}).id, "done");
+  for (const s of [{}, {link: "lost"}, on, {...on, backup: "saved"}, {...on, backup: "proven", files: {boot: FILE}}]) plain(next(s).text);
+});
+
 //@GROUP-END
 //@CASES
 
