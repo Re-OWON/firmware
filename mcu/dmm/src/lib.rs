@@ -331,6 +331,68 @@ const fn bit(b: u8, n: u8) -> bool {
     b & (1 << n) != 0
 }
 
+/// The function and unit of a resistance frame (code 0xB) from b1, b4, b6 and b7.
+#[inline(always)]
+fn res_func_unit(b1: u8, b4: u8, b6: u8, b7: u8) -> (Func, Unit) {
+    let func = if bit(b7, 1) {
+        Func::Diode
+    } else if bit(b7, 3) {
+        Func::Cont
+    } else {
+        Func::Ohm
+    };
+    // The last matching bit wins; the MOhm/kOhm bits count only inside the b7 bit4|bit3
+    // block and the uV/mV bits only inside the diode block (b4 bit1 is set in plain Ohm
+    // frames of this chip: measured on the device, '83.43 mV' on the 2kOhm range when read
+    // at top level).
+    let mut unit = Unit::None;
+    if bit(b7, 4) || bit(b7, 3) {
+        unit = Unit::Ohm;
+        if bit(b7, 2) {
+            unit = Unit::MOhm;
+        }
+        if bit(b7, 0) {
+            unit = Unit::KOhm;
+        }
+    }
+    if bit(b7, 1) {
+        unit = Unit::V;
+        if bit(b6, 6) {
+            unit = Unit::MicroV;
+        }
+        if bit(b4, 1) {
+            unit = Unit::MilliV;
+        }
+    }
+    // This device's chip sends b7 = 0 in Ohm (measured), so no bit selects a unit: the unit
+    // follows the range (names 200Ohm | 2k 20k 200k | 2M 20M 100M).
+    if func == Func::Ohm && unit == Unit::None {
+        unit = match b1 & 0x0F {
+            0 => Unit::Ohm,
+            1..=3 => Unit::KOhm,
+            4..=6 => Unit::MOhm,
+            _ => Unit::None,
+        };
+    }
+    (func, unit)
+}
+
+/// The unit of a capacitance frame (code 0xE) from b6 and b7: the last matching bit wins.
+#[inline(always)]
+fn cap_unit(b6: u8, b7: u8) -> Unit {
+    let mut unit = Unit::None;
+    if bit(b7, 7) {
+        unit = Unit::MilliF;
+    }
+    if bit(b6, 7) {
+        unit = Unit::NanoF;
+    }
+    if bit(b6, 6) {
+        unit = Unit::MicroF;
+    }
+    unit
+}
+
 /// Decodes payload b1..b7. None for a payload shorter than PAYLOAD_MIN. Codes without a function
 /// (0xC, unknown) give func/input None, a V / A frame without the b5 AC/DC bit func None
 /// (`Reading::measuring`); a unit no bit selects is Unit::None.
@@ -368,61 +430,10 @@ pub fn decode(p: &[u8]) -> Option<Reading> {
         7 => (ac_dc(Func::Aca, Func::Dca), Some(Input::MilliA), Unit::MilliA),
         9 => (ac_dc(Func::Aca, Func::Dca), Some(Input::MicroA), Unit::MicroA),
         0xB => {
-            let func = if bit(b7, 1) {
-                Func::Diode
-            } else if bit(b7, 3) {
-                Func::Cont
-            } else {
-                Func::Ohm
-            };
-            // The last matching bit wins; the MOhm/kOhm bits count only inside the b7 bit4|bit3
-            // block and the uV/mV bits only inside the diode block (b4 bit1 is set in plain Ohm
-            // frames of this chip: measured on the device, '83.43 mV' on the 2kOhm range when read
-            // at top level).
-            let mut unit = Unit::None;
-            if bit(b7, 4) || bit(b7, 3) {
-                unit = Unit::Ohm;
-                if bit(b7, 2) {
-                    unit = Unit::MOhm;
-                }
-                if bit(b7, 0) {
-                    unit = Unit::KOhm;
-                }
-            }
-            if bit(b7, 1) {
-                unit = Unit::V;
-                if bit(b6, 6) {
-                    unit = Unit::MicroV;
-                }
-                if bit(b4, 1) {
-                    unit = Unit::MilliV;
-                }
-            }
-            // This device's chip sends b7 = 0 in Ohm (measured), so no bit selects a unit: the unit
-            // follows the range (names 200Ohm | 2k 20k 200k | 2M 20M 100M).
-            if func == Func::Ohm && unit == Unit::None {
-                unit = match b1 & 0x0F {
-                    0 => Unit::Ohm,
-                    1..=3 => Unit::KOhm,
-                    4..=6 => Unit::MOhm,
-                    _ => Unit::None,
-                };
-            }
+            let (func, unit) = res_func_unit(b1, b4, b6, b7);
             (Some(func), Some(Input::Res), unit)
         }
-        0xE => {
-            let mut unit = Unit::None;
-            if bit(b7, 7) {
-                unit = Unit::MilliF;
-            }
-            if bit(b6, 7) {
-                unit = Unit::NanoF;
-            }
-            if bit(b6, 6) {
-                unit = Unit::MicroF;
-            }
-            (Some(Func::Cap), Some(Input::Cap), unit)
-        }
+        0xE => (Some(Func::Cap), Some(Input::Cap), cap_unit(b6, b7)),
         _ => (None, None, Unit::None),
     };
     Some(Reading {
