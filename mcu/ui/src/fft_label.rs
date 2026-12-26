@@ -358,7 +358,7 @@ impl FftLabel {
     /// The console `FFT?` reply body (no line end): "FFT hz_per_div <Hz> start_hz <Hz> stop_hz <Hz> peak_hz <Hz|-> peak_db <dB|->",
     /// Hz with three decimals (mHz resolution), dB with one; in the dBV Unit each peak ends with
     /// " peak_unit <dBV|dBA>", without it the levels are dBFS.
-    pub fn query<W: Write>(&self, w: &mut W) -> core::fmt::Result {
+    pub fn query(&self, w: &mut dyn Write) -> core::fmt::Result {
         w.write_str("FFT hz_per_div ")?;
         milli(w, self.hz_per_div_milli)?;
         w.write_str(" start_hz ")?;
@@ -386,8 +386,8 @@ const PEAK2: PeakNames = [" peak2_hz ", " peak2_db ", " peak2_unit "];
 
 /// One peak of the `FFT?` reply ("-" with no peak); the unit field only when the level is not in
 /// dBFS.
-fn peak_fields<W: Write>(
-    w: &mut W,
+fn peak_fields(
+    w: &mut dyn Write,
     names: &PeakNames,
     peak: Option<PeakLevel>,
     scale: Option<&LevelScale>,
@@ -400,7 +400,7 @@ fn peak_fields<W: Write>(
     }
     w.write_str(db)?;
     match peak {
-        Some(p) => level(w, p, scale)?,
+        Some(p) => scope_core::text::rounded(w, i64::from(level_tenths(p, scale)), 1, 1)?,
         None => w.write_str("-")?,
     }
     if scale.is_some() {
@@ -410,9 +410,14 @@ fn peak_fields<W: Write>(
     Ok(())
 }
 
-/// The number of a peak's level on `scale`, in tenths.
+/// A peak's level on `scale`, in tenths.
+fn level_tenths(p: PeakLevel, scale: Option<&LevelScale>) -> i32 {
+    p.tenth_db + scale.map_or(0, |s| s.off_tenths)
+}
+
+/// The number of a peak's level on `scale`, one decimal.
 fn level<W: Write>(w: &mut W, p: PeakLevel, scale: Option<&LevelScale>) -> core::fmt::Result {
-    tenths(w, p.tenth_db + scale.map_or(0, |s| s.off_tenths))
+    tenths(w, level_tenths(p, scale))
 }
 
 /// "THD 0.35%" (two decimals below 10 %, one below 1000 %); "THD -" = none.
@@ -452,9 +457,9 @@ fn freq<W: Write>(w: &mut W, v: u64, digits: u32) -> core::fmt::Result {
     si(w, v.min(i64::MAX as u64) as i64, -3, "Hz", &STYLE.with_digits(digits as u8))
 }
 
-/// mHz as "<Hz>.<3 decimals>".
-fn milli<W: Write>(w: &mut W, v: u64) -> core::fmt::Result {
-    crate::text::fixed(w, false, v, 3)
+/// mHz as "<Hz>.<3 decimals>" (`FFT?` only: the shared `rounded`, no digit writer of its own).
+fn milli(w: &mut dyn Write, v: u64) -> core::fmt::Result {
+    scope_core::text::rounded(w, v.min(i64::MAX as u64) as i64, 3, 3)
 }
 
 /// Tenths as "-6.0".
