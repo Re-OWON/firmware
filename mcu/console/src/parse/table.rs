@@ -14,6 +14,7 @@ use fpgamap::image::Target;
 use scope_core::channel::ChannelId;
 #[cfg(feature = "debug-cmds")]
 use scope_core::take_loop_args::TakeLoop;
+#[cfg(feature = "debug-cmds")]
 use scope_core::timebase::Tb;
 
 /// How a row takes a line.

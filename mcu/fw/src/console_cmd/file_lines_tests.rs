@@ -130,8 +130,11 @@ fn ref_err_after_the_slots_read_and_only_read_slots_are_listed() {
 
 #[test]
 fn ref_other_format_and_lost_slots_are_named() {
-    let slots =
-        [(0, Err(Stale::OtherFormat)), (1, Err(Stale::Lost)), (2, info(0, 10, Tb::Us500, 1, 0xab5144bb))];
+    let slots = [
+        (0, Err(Stale::OtherFormat)),
+        (1, Err(Stale::Lost)),
+        (2, info(0, 10, Tb::Us500, 1, 0xab5144bb)),
+    ];
     assert_eq!(
         refs(0, 4, &slots, None),
         "REF mask 0 R1 format R2 lost R3 CH1 range 10 tb 15 probe 1 crc ab5144bb R4 -\r\n"

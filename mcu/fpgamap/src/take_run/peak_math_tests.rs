@@ -7,7 +7,7 @@ use scope_core::acq::AcqMode;
 /// A setup whose record is a PEAK one (`AcqDerived::peak_active`) of 8K samples, DUAL, whole.
 fn peak_setup() -> Setup {
     let base = Setup { depth: Depth::S8K, mode: AcqMode::Peak, ..Setup::default() };
-    for tb in 0..scope_core::acq::TIMEBASES as u8 {
+    for tb in scope_core::timebase::Tb::ALL {
         let s = Setup { tb, ..base };
         let acq = s.acq();
         if acq.derive().peak_active() && !acq.roll(s.sweep, s.xy) {

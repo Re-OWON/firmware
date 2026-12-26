@@ -417,7 +417,7 @@ const SETUP_KEYS: [&str; 27] = [
 fn setup_value(s: &mut Setup, key: &str, v: &mut Words) -> Result<bool, BadWord> {
     match key {
         "tb" => {
-            s.tb = Tb::from_index(v.num::<u8>()?.into()).ok_or(BadWord { field: "", value: 0 })?
+            s.tb = Tb::from_index(v.num::<u8>()?.into()).ok_or(BadWord { field: "", value: 0 })?;
         }
         "sweep" => s.sweep = v.named(Sweep::from_name)?,
         "trig" => {
