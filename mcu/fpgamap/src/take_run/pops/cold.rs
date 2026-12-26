@@ -18,7 +18,8 @@ pub(in crate::take_run) fn start_timing(state: &mut MeasState, setup: &Setup) {
     }
 }
 
-/// The tone bin of a channel lane's measure read 0 of `total` pops (None: no tone, a peak-detect record of min / max pairs, too few periods; tone::Cfg::of).
+/// The tone bin of a channel lane's measure read 0 of `total` pops (None: no tone, a peak-detect
+/// record of min / max pairs, too few periods; tone::Cfg::of).
 #[inline(never)] // never a part of a hot caller
 #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub(super) fn tone_cfg(
