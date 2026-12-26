@@ -181,12 +181,10 @@ class FrontEnd(wiring.Component):
         # 0x20/0x21 SAMPLE_RELOAD = interval - 1 itself (docs/46 §4); the MCU builds it
         # (mcu/fpgamap AcqRegs::v3_sample_reload: 2 x div - 1 for dual PEAK, else max(div, 1) - 1),
         # so no PEAK doubling and no div - 1 carry here. One (min, max) pair per interval in PEAK.
-        # snapshot of the shadow, registered each clock (one snapshot: reload, single and peak
-        # always belong together)
+        # shadow snapshot, registered each clock (one snapshot: reload, single, peak stay together)
         reload_reg = st.sample_div   # the two sample_reload rows, never half-written
-        # stage 1 registers the value, its zero chunks and the modes (no reductions in front of the
-        # load select); stage 2 = the load point (>= 2 clocks after the shadow write; a register
-        # pair is never half-written)
+        # stage 1 registers the value, zero chunks and modes (no reduction before the load select);
+        # stage 2 = load point (>= 2 clocks after the shadow write; no register pair half-written)
         reload_s1 = Signal(INTERVAL_BITS)
         # power-up: the registered reload_next is 0, so its zero flags start at 1 (a 0 flag with
         # count 0 at the first elem_end would start a 2^30-clock element: the element former stalls)
@@ -204,8 +202,7 @@ class FrontEnd(wiring.Component):
             hires_s1.eq(peak_row.hires_log2),
         ]
         reload_next = Signal(INTERVAL_BITS)                   # interval - 1
-        # reload_next == 0 (registered with it; power-up as above)
-        reload_next_zero = Signal(init=1)
+        reload_next_zero = Signal(init=1)  # reload_next == 0, registered with it; power-up as above
         single_next = Signal()
         peak_next = Signal()
         hires_next = Signal(4)
@@ -220,8 +217,7 @@ class FrontEnd(wiring.Component):
             window_mask_next.eq((Const(1, 16) << hires_s1) - 1),
         ]
 
-        # 0x22 interleave: single channel (lane 0 = group a = first)
-        single = Signal()
+        single = Signal()  # 0x22 interleave: single channel (lane 0 = group a = first)
         peak = Signal()                              # 0x23 = 1
         # packed SINGLE (docs/32): interleave at a slow rate (reload_next != 0). The groups' samples
         # sit 4 ns apart there, not half an interval, so an element = two consecutive interval
@@ -229,10 +225,8 @@ class FrontEnd(wiring.Component):
         # reload_next 0 (250 MSa/s) keeps (a, b). PEAK is per group and ignores interleave (the MCU
         # never sets both). Loaded with single / peak / reload_next (same load point).
         packed = Signal(name="packed")
-        # clocks left in the element being formed
-        count = Signal(INTERVAL_BITS)
-        # first beat of an element (PEAK min/max restart)
-        first = Signal(init=1)
+        count = Signal(INTERVAL_BITS)  # clocks left in the element being formed
+        first = Signal(init=1)  # first beat of an element (PEAK min/max restart)
         # elem_end = (count == 0) as a register, derived from count's next value (the zero compare
         # as the count mux select missed timing on the 125 MHz capture clock)
         elem_end = Signal(init=1)
@@ -266,15 +260,13 @@ class FrontEnd(wiring.Component):
             # the element's min/max in the clock after elem_end
             elem_low[g], elem_high[g] = acc_low, acc_high
         # ---- element index; the element is emitted one clock after elem_end: then acc_low/acc_high
-        #      hold its
-        # min/max including the last beat -------------------------
+        #      hold its min/max including the last beat -------------------------
         idx = Signal(IDX_BITS)                       # index of the element being formed
         emit, emit_peak, emit_single = Signal(name="emit"), Signal(name="emit_peak"), Signal(name="emit_single")
         emit_idx = Signal(IDX_BITS)
         emit_packed = Signal(name="emit_packed")
-        # packed: pair_second = the interval ending now completes the pair (toggles per interval
-        # end, 0 while not packed); pair_a = group a's mean of the pair's first interval (taken in
-        # the clock after its end)
+        # packed: pair_second = this interval end completes the pair (toggles per interval end, 0 if
+        # not packed); pair_a = group a's mean of the first interval (taken a clock after its end)
         pair_second = Signal(name="pair_second")
         pair_a = Signal(signed(8), name="pair_a")
         elem_out = Signal(name="elem_out")           # this interval end emits an element

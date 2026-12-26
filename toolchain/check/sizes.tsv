@@ -25,9 +25,6 @@ filelines	fpga/verify/model/selftest.py	-	1236
 filelines	fpga/verify/trigger/ref_model.py	-	1578
 filelines	fpga/verify/v3stim/truth.py	-	1925
 filelines	fpga/verify/v3stim/truth_selftest.py	-	902
-wide	fpga/hds307s/frontend.py	-	1
-wide	fpga/hds307s/iface.py	-	1
-wide	fpga/hds307s/regmap_scan.py	-	1
 wide	fpga/hds307s/rows_fectl.py	-	1
 wide	fpga/hds307s/rows_frontend.py	-	1
 wide	fpga/hds307s/rows_gen.py	-	1
@@ -35,10 +32,6 @@ wide	fpga/hds307s/rows_pads.py	-	1
 wide	fpga/hds307s/rows_recorder.py	-	1
 wide	fpga/hds307s/rows_trigger.py	-	3
 wide	fpga/hds307s/rows_trigser.py	-	2
-wide	fpga/hds307s/stats.py	-	1
-wide	fpga/hds307s/store.py	-	1
-wide	fpga/hds307s/testbank.py	-	1
-wide	fpga/hds307s/top.py	-	1
 wide	fpga/verify/all.sh	-	1
 wide	fpga/verify/chip/flow_build.sh	-	4
 wide	fpga/verify/chip/flow_seed.sh	-	1
@@ -50,7 +43,6 @@ wide	fpga/verify/chip/verify.sh	-	1
 wide	fpga/verify/cosim/libkey.sh	-	2
 wide	fpga/verify/emit_check.sh	-	1
 wide	fpga/verify/emit_sums_tree.sh	-	3
-wide	fpga/verify/facade/tb_rows.py	-	1
 wide	fpga/verify/facade/verify.sh	-	1
 wide	fpga/verify/frontend/verify.sh	-	1
 wide	fpga/verify/lib.sh	-	1
@@ -62,10 +54,10 @@ wide	fpga/verify/trigger/ref_model.py	-	3
 wide	fpga/verify/v3stim/replay.py	-	2
 wide	fpga/verify/v3stim/truth.py	-	3
 wide	fpga/verify/v3stim/truth_selftest.py	-	1
-wide	toolchain/check/mcu_arch.sh	-	10
+wide	toolchain/check/mcu_arch.sh	-	8
 wide	toolchain/flash/flashmap_test.py	-	6
 wide	toolchain/flash/hot_calls.py	-	8
-wide	toolchain/flash/stack_frames.sh	-	8
+wide	toolchain/flash/stack_frames.sh	-	7
 exempt	mcu/testdata/drive.rs	allow	-	shared test helper: each crate uses its part
 exempt	mcu/testdata/garbage.rs	allow	-	shared test helper: each crate uses its part
 exempt	mcu/ui/tests/display_mock_support/mod.rs	allow	-	shared test helper: each test uses its part

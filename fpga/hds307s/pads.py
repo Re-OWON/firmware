@@ -82,8 +82,7 @@ class Pads(wiring.Component):
             "adc": Out(AdcIn), "exmc": Out(Exmc), "dac": In(14), "lcd": In(Lcd), "board": In(Board), "gen_pins": In(GenPins),
             "dac_clk_on": In(1),                         # core: the DAC clock pad runs (gen.py)
             "sleep": In(SleepRow),                       # register 0xB9
-            # clocks and resets (clocks.py); the pad registers use the domains core, ps and lcd of
-            # chip.py
+            # clocks and resets (clocks.py); pad registers use domains core, ps and lcd of chip.py
             "clk_lcd_out": In(1),                        # goes straight to the pad lcd_pclk
             "lock": In(2),                               # PLL locks, asynchronous
             "lock_lost": In(1),                          # a lock was lost, sticky

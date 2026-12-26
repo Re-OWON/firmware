@@ -1,7 +1,7 @@
 # Register rows: base ABI rows (docs/46 section 1) and the status / events rows of the facade window
 # 0x00-0x0F, plus the strobe-path rows 0x49 / 0x4A / 0xBE and the backlight row 0xAD. Every image
-# answers the base rows. Assembled with the other row files by regmap_v3.py (the one table; Row
-# notes: regtypes.py).
+# answers the base rows. Assembled with the other row files by
+# regmap_v3.py (the one table; Row notes: regtypes.py).
 from hds307s.regtypes import Row, See, event, own_read, setting, status, stream, IMAGE_ID_V3, MAP_REV, RELOAD_KEY_B, RELOAD_KEY
 
 ROWS = [

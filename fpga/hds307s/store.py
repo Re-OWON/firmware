@@ -48,11 +48,10 @@ class Store(wiring.Component):
             for r in range(ROWS):
                 m.d.sync += col_we[r][c].eq(we1 & hit & (addr1[14:16] == r))
 
-        # ---- read: turn counter -> request accepted (T0) -> address registered (T1) -> RAM read
-        #      latch (T2) -> the RAM's
-        # output register (T3, BRAM32K OUTREG: the long route to the row mux starts at a register)
-        # -> row mux registered = rvalid/rdata (T4 =
-        # STORE_READ_LAT) ------------------------------------------------------------------------
+        # ---- read: turn counter -> request accepted
+        #      (T0) -> address registered (T1) -> RAM read latch (T2) -> the RAM's output register
+        # (T3, BRAM32K OUTREG: the long route to the row mux starts at a register) -> row mux
+        # registered = rvalid/rdata (T4 = STORE_READ_LAT) ----------------------------------------
         readers = [getattr(self, f"rd_{n}") for n in READERS]
         turn = Signal(range(N_READERS))
         m.d.sync += turn.eq(Mux(turn == N_READERS - 1, 0, turn + 1))

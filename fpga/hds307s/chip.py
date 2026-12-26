@@ -7,8 +7,8 @@
 #   u_testbank  on-device self-tests (testbank.py), only in the test and unit images
 # Chip(spec): the image (top.ImageSpec, built by emit.py).
 # Emit: `python -m hds307s.emit chip OUTDIR` (module name hds307s_fpga, plus the clock constraints
-# clocks.sdc). Verification: fpga/verify/chip/verify.sh (chip testbench + budget synthesis),
-# fpga/verify/chip/pnr.sh (place and route).
+# clocks.sdc). Verification: fpga/verify/chip/verify.sh and pnr.sh (chip testbench + budget
+# synthesis; place and route).
 from amaranth.hdl import ClockDomain, ClockSignal, Elaboratable, IOPort, Module, ResetSignal, Signal
 from amaranth.lib.wiring import connect
 

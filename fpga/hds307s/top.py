@@ -1,13 +1,13 @@
-# Core top: instantiates the blocks and wires them by the docs/31 interfaces (block list and data
-# flow: docs/30-amaranth-fpga §2). Clock domains core / lcd are inputs (clocks.py drives them;
-# DOMAINS in iface.py). The chip top with clocks, pads and the reload trigger is chip.py (docs/43).
-# Host registers: the facade over regmap_v3 (docs/46). Image variants: one ImageSpec (kind, build)
-# per image, built only by the CLI entry emit.py (environment HDS_IMAGE / HDS_BUILD) and passed down
-# chip.py -> Top: product (default), debug (product + page 1 of the unit test bank) and unit
-# (product + the whole bank with the delay measurement). The core is the same in all. This module
-# reads no environment, so a testbench result does not depend on the shell. Verification:
-# fpga/verify/chip/ (chip testbench + budget synthesis), fpga/verify/cosim/ (Verilator model of the
-# core).
+# Core top: instantiates the blocks and wires them by the
+# docs/31 interfaces (block list and data flow: docs/30-amaranth-fpga §2). Clock domains core / lcd
+# are inputs (clocks.py drives them; DOMAINS in iface.py). The chip top with clocks, pads and the
+# reload trigger is chip.py (docs/43). Host registers: the facade over regmap_v3 (docs/46). Image
+# variants: one ImageSpec (kind, build) per image, built only by the CLI entry emit.py (environment
+# HDS_IMAGE / HDS_BUILD) and passed down chip.py -> Top: product (default), debug (product + page 1
+# of the unit test bank) and unit (product + the whole bank with the delay measurement). The core is
+# the same in all. This module reads no environment, so a testbench result does not depend on the
+# shell. Verification: fpga/verify/chip/ (chip testbench + budget synthesis), fpga/verify/cosim/
+# (Verilator model of the core).
 from dataclasses import dataclass
 from types import SimpleNamespace
 

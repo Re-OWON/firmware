@@ -3,10 +3,10 @@
 # trigger, record slots, sample store, recorder parts, write streams, read window, pad groups) and
 # the packed register rows PeakRow and FeRow. No register table here: a block's settings and status
 # records are typed structs in the block's own module; regrecords.py packs the status into read
-# words and checks every struct against the table. Used by every block module, top.py, facade.py and
-# emit.py. Signatures are written from the SOURCE's view (Out = driven by the source); a sink takes
-# `In(sig)` = the flipped signature. The only logic is in the two helpers ring_geometry and
-# stream_word; verified through the block verifications (fpga/verify/<blk>/).
+# words and checks every struct against the table. Used by every block module,
+# top.py, facade.py and emit.py. Signatures are written from the SOURCE's view (Out = driven by the
+# source); a sink takes `In(sig)` = the flipped signature. The only logic is in the two helpers
+# ring_geometry and stream_word; verified through the block verifications (fpga/verify/<blk>/).
 from amaranth.hdl import *
 from amaranth.lib import data, enum, wiring
 from amaranth.lib.wiring import In, Out

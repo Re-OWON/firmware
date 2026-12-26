@@ -48,11 +48,11 @@ CONVERTER = {"IOTYPE": "LVCMOS33", "DRIVE": "8", "SLEWRATE": "FAST", "PULLMODE":
 OUT18 = {"IOTYPE": "LVCMOS18", "DRIVE": "4", "SLEWRATE": UNSET, "PULLMODE": "NONE"}
 # IN18 / BI18: inputs and the EXMC data bus, LVCMOS18, PULLUP. EXMC strobes (exmc_ne0 / nwe / noe)
 # are active low and float before the MCU's EXMC init (MCU reset, bootloader, SWD halt): low ne0 +
-# noe turns the FPGA data-bus drivers on (facade.py d_oe), low ne0 + nwe is a register write
-# (facade.py we_s, multiboot.py); pull-up = the idle level = no access. One rule for every IN / BI
-# pad (one group, no per-net exception). HYPOTHESIS H-pad-pullup "db: no pull bit set; validated by
-# the running image" (PULLUP is in no db expression; NONE sets MC12_USR_PD, so NONE would change
-# bits on these pads).
+# noe turns the FPGA data-bus drivers on
+# (facade.py d_oe), low ne0 + nwe is a register write (facade.py we_s, multiboot.py); pull-up = the
+# idle level = no access. One rule for every IN / BI pad (one group, no per-net exception).
+# HYPOTHESIS H-pad-pullup "db: no pull bit set; validated by the running image" (PULLUP is in no db
+# expression; NONE sets MC12_USR_PD, so NONE would change bits on these pads).
 IN18 = {"IOTYPE": "LVCMOS18", "DRIVE": UNSET, "SLEWRATE": UNSET, "PULLMODE": "PULLUP"}
 BI18 = {"IOTYPE": "LVCMOS18", "DRIVE": "4", "SLEWRATE": UNSET, "PULLMODE": "PULLUP"}
 # SRMODE ASYNC (db bit MC1_RST_ASYN_<n>; ASYNC is the only SRMODE value in the db): the IOL-wide
