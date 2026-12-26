@@ -105,7 +105,9 @@ UNIT_TRIES = 5
 def reply_deadline_s(length=0, unit_bytes=0):
     """Seconds the loader may take for one request before it counts as lost. `length`: bytes the command runs over (CRC and PROOF: the
     range; the last piece of a CHECK or WRITE: the whole stream, which it checks or reads back); `unit_bytes`: the erase unit a WRITE
-    piece completes (0 = none)."""
+    piece may have to erase (0 = none). That is EVERY WRITE piece, not only the one that crosses the end of a unit: the engine works in
+    4 KB windows (mcu/ramloader/src/engine/stream.rs process_unit) and erases the 64 KB block at the piece that closes the first
+    differing window, and the old validity mark (FPGA block 0, the APP record page: pre_erase_mark) at the first window."""
     unit = UNIT_TRIES * (UNIT_TRY_S + UNIT_TRY_S_PER_64K * unit_bytes / 65536) if unit_bytes else 0.0
     return BASE_S + length / SCAN_BYTES_PER_S + unit
 

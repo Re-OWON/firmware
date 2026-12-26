@@ -20,6 +20,7 @@ SCAN_BYTES_PER_S = 2_000_000
 INTERNAL_BYTES = 0x80000
 BOOT_WRITE_S = 4.0           # the write of the bootloader after COMMIT (a stand-in: not measured)
 FPGA_AREAS = ("fpga_a", "fpga_b")
+WINDOW = 4096                # mcu/ramloader/src/engine WINDOW: the engine checks, erases and programs window by window
 
 
 class Unit:
@@ -94,6 +95,11 @@ class LoaderModel:
         self.busy_after = 0.0            # seconds the loader works with no host after the reply it just gave (COMMIT's write)
         self.commit_fault = False        # the write of COMMIT leaves the bootloader half written and BOOT unfinished (a flash fault)
         self.hang_after_commit = False   # the loader never answers again after its COMMIT reply
+        self.restart_in_commit = False   # the loader restarts during the write of COMMIT: half written BOOT, `unfinished` back to 0
+                                         # (it is RAM: README "Write engine"), no session after the COMMIT reply
+        self.restart_now = False
+        self.first_erase_s = 0.0         # seconds of the piece that closes the first differing 4 KB window of a WRITE (stream.rs
+                                         # process_unit + pre_erase_mark: the old mark is erased there, and the 64 KB block)
         self.read_glitch = {}            # (area, offset) -> byte mask, applied once to a READ reply: a transfer fault
         self.stream_glitch = {}          # (command, offset) -> byte mask, applied once to a received piece: a RAM fault
         self.slow = {}                   # command name -> seconds, to model a long command
@@ -129,6 +135,9 @@ class LoaderModel:
         except Refusal as err:
             frame, cost = W.encode(W.ERROR_KIND, seq, struct.pack("<BBI", err.reason, kind, err.detail)), 0.0
         self.last_reply = (frame, cost)
+        if self.restart_now:
+            self.restart_now, self.next_seq, self.last_reply, self.unfinished = False, None, None, set()
+            self.session_clear()
         return frame, cost
 
     def execute(self, kind, payload):
@@ -220,7 +229,10 @@ class LoaderModel:
         image = self.boot_ready[2]
         # README "Data piece": the COMMIT reply is sent, then the loader writes. README Commands/STATUS: it is alive afterwards and
         # answers STATUS and CRC (answer a of main, 12-26); a fault is shown by `unfinished`; it does not restart by itself.
-        if self.commit_fault:
+        if self.restart_in_commit:
+            self.unit.put("boot", 0, image[:len(image) // 2])
+            self.restart_now = True
+        elif self.commit_fault:
             self.unit.put("boot", 0, image[:len(image) // 2])
             self.unfinished.add("boot")
         else:
@@ -277,12 +289,30 @@ class LoaderModel:
         if offset == 0:
             stream = self.stream = Stream(command, key, flags)
             self.boot_ready = None if command == "BOOT" else self.boot_ready
+        before = len(stream.data)
         stream.data += data
+        extra = 0.0
         if command == "WRITE":
+            extra = self.first_window_cost(name, stream, start, before)
             self.program_ready_units(name, stream, start, unit_bytes)
         if len(stream.data) < total:
-            return struct.pack("<IB", len(stream.data), 0)
-        return self.finish(command, name, stream, start, crc)
+            body = struct.pack("<IB", len(stream.data), 0)
+        else:
+            body = self.finish(command, name, stream, start, crc)
+        if not extra:
+            return body
+        body, cost = body if isinstance(body, tuple) else (body, 0.0)
+        return body, cost + extra
+
+    def first_window_cost(self, name, stream, start, before):
+        """`first_erase_s` for the piece that completes the first 4 KB window (WINDOW of stream.rs) that differs from the flash."""
+        if getattr(stream, "erase_taken", False):
+            return 0.0
+        for lo in range(before // WINDOW * WINDOW, len(stream.data) // WINDOW * WINDOW, WINDOW):
+            if lo + WINDOW > before and self.unit.bytes_of(name, start + lo, WINDOW) != bytes(stream.data[lo:lo + WINDOW]):
+                stream.erase_taken = True
+                return self.first_erase_s
+        return 0.0
 
     def program_ready_units(self, name, stream, start, unit_bytes):
         """Units whose bytes are all in: erase and program the ones that differ from the flash (equal ones are skipped)."""
