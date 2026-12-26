@@ -1499,48 +1499,47 @@ fn parse_and_args_literals_are_all_lit() {
 }
 
 /// A fixed-text reply outside parse.rs / args.rs is `reply_lit(lit!(b".."))`, never `reply("..")` (anonymous rodata in the
-/// fast flash zone). `reply(&str)` stays for built text. The fw console_cmd files are read from the sibling crate.
+/// fast flash zone). `reply(&str)` stays for built text. Every source file of this crate (its
+/// test files apart) and of the fw's console_cmd is read from the directory, so a new file is
+/// scanned without a list; a `reply(` whose literal is on the next line counts, a `//` inside a
+/// string does not cut the line.
 #[test]
 fn fixed_text_replies_are_lit() {
-    let files = [
-        ("lib.rs", include_str!("lib.rs")),
-        ("reply/bus.rs", include_str!("reply/bus.rs")),
-        ("reply/device.rs", include_str!("reply/device.rs")),
-        ("reply/flash.rs", include_str!("reply/flash.rs")),
-        ("reply/keys.rs", include_str!("reply/keys.rs")),
-        ("reply/loop_stat.rs", include_str!("reply/loop_stat.rs")),
-        ("reply/pages.rs", include_str!("reply/pages.rs")),
-        ("reply/record.rs", include_str!("reply/record.rs")),
-        ("reply/refs.rs", include_str!("reply/refs.rs")),
-        ("reply/save.rs", include_str!("reply/save.rs")),
-        ("reply/screen.rs", include_str!("reply/screen.rs")),
-        ("reply/selfcal.rs", include_str!("reply/selfcal.rs")),
-        ("reply/take_run.rs", include_str!("reply/take_run.rs")),
-        ("fw console_cmd/device.rs", include_str!("../../fw/src/console_cmd/device.rs")),
-        ("fw console_cmd/dset.rs", include_str!("../../fw/src/console_cmd/dset.rs")),
-        ("fw console_cmd/flash.rs", include_str!("../../fw/src/console_cmd/flash.rs")),
-        ("fw console_cmd/keys.rs", include_str!("../../fw/src/console_cmd/keys.rs")),
-        ("fw console_cmd/loop_stat.rs", include_str!("../../fw/src/console_cmd/loop_stat.rs")),
-        ("fw console_cmd/mod.rs", include_str!("../../fw/src/console_cmd/mod.rs")),
-        ("fw console_cmd/pages.rs", include_str!("../../fw/src/console_cmd/pages.rs")),
-        ("fw console_cmd/probe.rs", include_str!("../../fw/src/console_cmd/probe.rs")),
-        ("fw console_cmd/record.rs", include_str!("../../fw/src/console_cmd/record.rs")),
-        ("fw console_cmd/scpi.rs", include_str!("../../fw/src/console_cmd/scpi.rs")),
-        ("fw console_cmd/screen.rs", include_str!("../../fw/src/console_cmd/screen.rs")),
-        ("fw console_cmd/selfcal.rs", include_str!("../../fw/src/console_cmd/selfcal.rs")),
-        ("fw console_cmd/take_run.rs", include_str!("../../fw/src/console_cmd/take_run.rs")),
-    ];
-    for (name, src) in files {
-        for (n, l) in src.lines().enumerate() {
-            let code = l.split("//").next().unwrap();
-            let bare = code
-                .match_indices("reply(\"")
-                .any(|(i, _)| !code[..i].ends_with(|c: char| c.is_alphanumeric() || c == '_'));
+    let here = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut files = std::vec::Vec::new();
+    for dir in ["src", "src/reply", "src/parse", "../fw/src/console_cmd"] {
+        for entry in std::fs::read_dir(here.join(dir)).unwrap_or_else(|e| panic!("{dir}: {e}")) {
+            let path = entry.unwrap().path();
+            let name: std::string::String = path.file_name().unwrap().to_str().unwrap().into();
+            let test_file = name.contains("test") || name == "host_harness.rs";
+            if name.ends_with(".rs")
+                && !test_file
+                && !["args.rs", "parse.rs"].contains(&name.as_str())
+            {
+                files.push((std::format!("{dir}/{name}"), std::fs::read_to_string(&path).unwrap()));
+            }
+        }
+    }
+    assert!(files.len() > 30, "{} files read", files.len());
+    for (name, src) in &files {
+        // a line comment out: the first `//` with an even number of quotes before it
+        let code: std::string::String = src
+            .lines()
+            .map(|l| {
+                let cut =
+                    l.match_indices("//").find(|&(i, _)| l[..i].matches('"').count() % 2 == 0);
+                cut.map_or(l, |(i, _)| &l[..i])
+            })
+            .collect::<std::vec::Vec<_>>()
+            .join("\n");
+        for (i, _) in code.match_indices("reply(") {
+            let named = code[..i].ends_with(|c: char| c.is_alphanumeric() || c == '_');
+            let bare = code[i + 6..].trim_start().starts_with('"');
             assert!(
-                !bare,
+                named || !bare,
                 "{name}:{}: reply(\"..\") with a bare literal (use reply_lit(lit!(b\"..\"))): {}",
-                n + 1,
-                l.trim()
+                code[..i].matches('\n').count() + 1,
+                code[i..].lines().next().unwrap().trim()
             );
         }
     }
