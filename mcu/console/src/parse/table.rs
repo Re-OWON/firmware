@@ -200,14 +200,6 @@ grammar! {
         REG_Q: number_u8(b"REG? ", 0, 255, b"ERR register 0..255") =>
             Action::Probe(ProbeCmd::RegRead(n as u8)),
         REG: rest(b"REG ", b"ERR REG <0..255> <0..65535>") => Action::Probe(reg_write(arg)?),
-        // DSET takes 0 or WRITE_DSET_MIN..=WRITE_DSET_MAX (the action refuses 1..=5);
-        // XW takes the same range
-        DSET: number_u8(b"DSET ", 0, crate::WRITE_DSET_MAX as u32, b"ERR DSET <0|6..10>") =>
-            Action::Probe(ProbeCmd::WriteDset(
-                (n == 0 || n >= u32::from(crate::WRITE_DSET_MIN)).then_some(n as u8)?
-            )),
-        XR: number(b"XR ", 1, crate::XR_MAX_READS, b"ERR XR <1..250000>") =>
-            Action::Probe(ProbeCmd::BusReadTest(n)),
         // Loop
         LOOP_STAT: exact(b"LOOP?") => Action::Loop(LoopCmd::Stat),
         LOOP_BINS: exact(b"LOOP BINS?") => Action::Loop(LoopCmd::Bins),
@@ -237,8 +229,6 @@ grammar! {
         FRAME_ANY: rest(b"FRAME?", b"ERR FRAME? takes no argument") => return None,
         PIX: number(b"PIX? ", 0, (ui::WIDTH * ui::HEIGHT) as u32 - 16, b"ERR pixel 0..76784") =>
             Action::Screen(ScreenCmd::Pixels(n)),
-        XW: rest(b"XW ", b"ERR XW <dset 6..10> <frames 1..2> [<seed>] [N|D]") =>
-            Action::Screen(ScreenCmd::BusWriteTest(bus_write_test(arg)?)),
         SHOT_PACE: number(b"SHOT? ", 0, fpgamap::glass::shot_compare::MAX_PACE_US, b"ERR pace 0..10 us") =>
             Action::Screen(ScreenCmd::Shot(n)),
         // Scpi

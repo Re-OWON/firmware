@@ -15,13 +15,6 @@ pub(crate) use cold::reload_image;
 mod hot;
 pub(crate) use hot::{about_input, image_note};
 
-/// Restore the normal FPGA write timing (SNWTCFG0_WRITE); returns the read-back. For paths that
-/// only restore
-/// (flash / image load: the loaded image is unknown; `DSET 0`).
-pub(crate) fn restore_normal(bus: &mut impl fpgamap::Bus, dma: &mut crate::dma::Dma) -> (u32, u32) {
-    crate::console_cmd::dset::hold(bus, dma, crate::console_cmd::dset::WRITE_DSET_NORMAL)
-}
-
 /// BUNDLE (re)read the image just loaded (boot, RELOAD) with the one reader,
 /// `fpgamap::image::Loaded::read` (0x49, id, map_rev, build, and the image kind only on this fw's
 /// image), kept in `UiState::image` for the panel. The same read opens or closes the write gate of

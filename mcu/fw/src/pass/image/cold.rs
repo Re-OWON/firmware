@@ -76,7 +76,6 @@ pub(crate) fn reload_image(
     let reloaded = fpga_reload::reload(
         &mut hw.fpga,
         &hw.gpiob,
-        &mut hw.dma,
         target,
         &mut Time::new(hw.clock, &hw.uptime).kick(),
     );

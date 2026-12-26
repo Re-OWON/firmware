@@ -256,6 +256,7 @@ impl Dma {
 
     /// The transfer started by `push_while` / `read_while` has ended (complete or bus error); only
     /// meaningful inside its `during`.
+    #[cfg(test)]
     pub fn transfer_ended(&self) -> bool {
         let f = self.dma.intf.read();
         f.ftfif0().bit_is_set() || f.errif0().bit_is_set()

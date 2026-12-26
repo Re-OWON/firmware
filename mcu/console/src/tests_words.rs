@@ -97,10 +97,6 @@ const DEVICE_AND_PROBE: &[Taken] = taken! {
     b"SLEEPTEST 600" => Device(DeviceCmd::SleepTest(600)),
     b"REG? 255" => Probe(ProbeCmd::RegRead(255)),
     b"REG 255 65535" => Probe(ProbeCmd::RegWrite { register: 255, value: 65535 }),
-    b"DSET 0" => Probe(ProbeCmd::WriteDset(0)),
-    b"DSET 6" => Probe(ProbeCmd::WriteDset(6)),
-    b"DSET 10" => Probe(ProbeCmd::WriteDset(10)),
-    b"XR 250000" => Probe(ProbeCmd::BusReadTest(250_000)),
 };
 
 #[cfg(feature = "debug-cmds")]
@@ -128,9 +124,6 @@ const LOOP_AND_SCREEN: &[Taken] = taken! {
     b"SCREENSHOT" => Screen(ScreenCmd::Screenshot(ShotTarget::Usb)),
     b"SCREENSHOT FLASH" => Screen(ScreenCmd::Screenshot(ShotTarget::Flash)),
     b"PIX? 76784" => Screen(ScreenCmd::Pixels(76784)),
-    b"XW 6 2 99 N" => Screen(ScreenCmd::BusWriteTest(BusWriteTest {
-        dset: 6, frames: 2, seed: 99, mode: XwMode::Neighbours,
-    })),
     b"SHOT? 10" => Screen(ScreenCmd::Shot(10)),
     b"SCPI *IDN?" => Scpi(b"*IDN?"),
 };
@@ -251,15 +244,10 @@ const DEBUG_REFUSED: &[Refused] = &[
     (b"REG 1", b"ERR REG <0..255> <0..65535>"),
     (b"REG 256 1", b"ERR REG <0..255> <0..65535>"),
     (b"REG 1 65536", b"ERR REG <0..255> <0..65535>"),
-    (b"DSET 5", b"ERR DSET <0|6..10>"),
-    (b"DSET 11", b"ERR DSET <0|6..10>"),
-    (b"XR 0", b"ERR XR <1..250000>"),
-    (b"XR 250001", b"ERR XR <1..250000>"),
     (b"SCREEN 200", b"ERR screen number"),
     (b"SCREENSHOT X", b"ERR SCREENSHOT [FLASH]"),
     (b"FRAME? 1", b"ERR FRAME? takes no argument"),
     (b"PIX? 76785", b"ERR pixel 0..76784"),
-    (b"XW 3 1", b"ERR XW <dset 6..10> <frames 1..2> [<seed>] [N|D]"),
     (b"KEY NOPE", b"ERR key name"),
     (b"KEY NOPE HOLD 5", b"ERR key name"),
     (b"KEY AUTO HOLD 0", b"ERR HOLD <1..10000 ms>"),

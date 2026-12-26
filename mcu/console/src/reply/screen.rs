@@ -1,10 +1,9 @@
-//! Screen and image replies: `SCREEN`, `SHOT?`, `XW`, `PIX?`, `SCREENSHOT`, abort tails, `FPGA?` /
+//! Screen and image replies: `SCREEN`, `SHOT?`, `PIX?`, `SCREENSHOT`, abort tails, `FPGA?` /
 //! `RELOAD` image text.
 use super::raw::{self, words};
 use super::{line, line_bare};
 use crate::ReplyText;
 use core::fmt::Write;
-use fpgamap::glass::Mismatch;
 use fpgamap::image::ImageId;
 
 /// `SCREEN <n> <name> words <n> us <us>` as the record `%SCREEN <n> <name> <words> <us>`.
@@ -62,80 +61,6 @@ pub(crate) fn wrong_image(command: &str, need: ImageId, read: ImageId) -> impl R
             read.id,
             u32::from(read.map_rev)
         );
-    })
-}
-
-/// The p99 / over-5-ms pair read of an `XW D` run (the loop-time gate).
-#[derive(Default)]
-pub struct XwPairs {
-    pub count: u32,
-    pub zero: u32,
-    pub q_min: u32,
-    pub q_max: u32,
-    pub ticks_min: u32,
-    pub ticks_max: u32,
-}
-
-/// The first failing frame of an `XW` run: its number and its first wrong pixel.
-#[derive(Clone, Copy)]
-pub struct XwFirst {
-    pub frame: u8,
-    pub at: Mismatch,
-}
-
-/// The values of the `XW` reply (fw diag BusWriteResult + the command).
-pub struct XwReport {
-    pub dset: u8,
-    pub regs: (u32, u32),
-    pub frames: u8,
-    pub words: u32,
-    pub bad_frames: u32,
-    pub mismatched: u32,
-    pub timeouts: u32,
-    pub shift_prev: u32,
-    pub shift_next: u32,
-    pub upload_cycles: u32,
-    /// Some = XwMode::Dma (push errors + pair reads shown).
-    pub dma: Option<(u32, XwPairs)>,
-    /// First failing frame and its first wrong pixel.
-    pub first: Option<XwFirst>,
-}
-
-/// The record `%XW <dset> <snctl0> <snwtcfg0> <frames> <words> <bad_frames> <mismatch> <timeouts>
-/// <prev> <next> <upload_cyc> <dma 0|1> <push_err> <pairs count zero q_min q_max ticks_min
-/// ticks_max> <first 0|1 frame x y got exp>` (the host decoder prints the text form).
-pub fn xw(r: &XwReport) -> impl ReplyText + '_ {
-    raw::rec("XW", move |o| {
-        o.ws(&words![
-            r.dset,
-            r.regs.0,
-            r.regs.1,
-            r.frames,
-            r.words,
-            r.bad_frames,
-            r.mismatched,
-            r.timeouts,
-            r.shift_prev,
-            r.shift_next,
-            r.upload_cycles,
-        ]);
-        let no_pairs = XwPairs::default();
-        let (push, p) = match &r.dma {
-            Some((push, p)) => (Some(push), p),
-            None => (None, &no_pairs),
-        };
-        o.ws(&words![
-            push.is_some(),
-            push.copied().unwrap_or(0),
-            p.count,
-            p.zero,
-            p.q_min,
-            p.q_max,
-            p.ticks_min,
-            p.ticks_max,
-        ]);
-        let (frame, m) = r.first.map_or((0, Mismatch::default()), |f| (f.frame, f.at));
-        o.ws(&words![r.first.is_some(), frame, m.x, m.y, m.got, m.expected,]);
     })
 }
 
@@ -231,6 +156,7 @@ mod tests {
     extern crate std;
     use super::*;
     use crate::reply::text;
+    use fpgamap::glass::Mismatch;
 
     fn max_mismatch() -> Mismatch {
         Mismatch { x: u16::MAX, y: u16::MAX, got: u16::MAX, expected: u16::MAX }
@@ -258,11 +184,11 @@ mod tests {
         assert_eq!(out.as_bytes(), b"\r\n\xff\xfe");
         assert_eq!(
             text(wrong_image(
-                "XW",
+                "SHOT?",
                 ImageId { id: 0x30e1, map_rev: 4 },
                 ImageId { id: 0xffff, map_rev: 0 }
             )),
-            "ERR XW needs the fpga image 30e1 map_rev 4, read ffff map_rev 0\r\n"
+            "ERR SHOT? needs the fpga image 30e1 map_rev 4, read ffff map_rev 0\r\n"
         );
         assert_eq!(
             text(pix(12, &[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 0xffff], true)),
@@ -285,63 +211,6 @@ mod tests {
         c.first = Some(Mismatch { x: 3, y: 4, got: 0xf800, expected: 0x07e0 });
         assert_eq!(text(shot(&c)), "%SHOT 5 6 7 0 8 9 1 3 4 f800 7e0\r\n");
         text(shot(&compare(u32::MAX)));
-    }
-
-    #[test]
-    fn xw_text_and_worst_case() {
-        let m = u32::MAX;
-        let mut r = XwReport {
-            dset: 8,
-            regs: (0x1234, 0xabcd),
-            frames: 3,
-            words: 57_600,
-            bad_frames: 0,
-            mismatched: 0,
-            timeouts: 0,
-            shift_prev: 0,
-            shift_next: 0,
-            upload_cycles: 99,
-            dma: None,
-            first: None,
-        };
-        assert_eq!(
-            text(xw(&r)),
-            "%XW 8 1234 abcd 3 e100 0 0 0 0 0 63 0 0 0 0 0 0 0 0 0 0 0 0 0 0\r\n"
-        );
-        // a different count per field
-        (r.bad_frames, r.mismatched, r.timeouts, r.shift_prev, r.shift_next) = (1, 2, 3, 4, 5);
-        assert_eq!(
-            text(xw(&r)),
-            "%XW 8 1234 abcd 3 e100 1 2 3 4 5 63 0 0 0 0 0 0 0 0 0 0 0 0 0 0\r\n"
-        );
-        r.dma = Some((
-            2,
-            XwPairs { count: 10, zero: 1, q_min: 5, q_max: 6, ticks_min: 7, ticks_max: 8 },
-        ));
-        r.first =
-            Some(XwFirst { frame: 1, at: Mismatch { x: 2, y: 3, got: 0xaaaa, expected: 0xbbbb } });
-        assert_eq!(
-            text(xw(&r)),
-            "%XW 8 1234 abcd 3 e100 1 2 3 4 5 63 1 2 a 1 5 6 7 8 1 1 2 3 aaaa bbbb\r\n"
-        );
-        let w = XwReport {
-            dset: 15,
-            regs: (m, m),
-            frames: u8::MAX,
-            words: m,
-            bad_frames: m,
-            mismatched: m,
-            timeouts: m,
-            shift_prev: m,
-            shift_next: m,
-            upload_cycles: m,
-            dma: Some((
-                m,
-                XwPairs { count: m, zero: m, q_min: m, q_max: m, ticks_min: m, ticks_max: m },
-            )),
-            first: Some(XwFirst { frame: u8::MAX, at: max_mismatch() }),
-        };
-        text(xw(&w));
     }
 
     #[test]

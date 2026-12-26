@@ -1,6 +1,6 @@
 //! Argument parsing of the console grammar (an argument word matches in either case, `same`): the
 //! one number parser (`dec`, `signed`), name arguments (`channel`, `window`), hex, and the argument
-//! parsers of GEN / GEN MOD, SHADOW FFT, XW, FFT 1 and SCAL SET with their argument types.
+//! parsers of GEN / GEN MOD, SHADOW FFT, FFT 1 and SCAL SET with their argument types.
 
 use super::*;
 #[cfg(feature = "debug-cmds")]
@@ -331,64 +331,6 @@ pub(crate) fn take_run_fft(s: &[u8]) -> Option<FftRequest> {
     it.end().then_some(FftRequest { take: FftTake { size, source }, window, raw })
 }
 
-/// Arguments of `XW` (bus write timing test).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct BusWriteTest {
-    pub dset: u8,
-    pub frames: u8,
-    pub seed: u32,
-    pub mode: XwMode,
-}
-
-/// How `XW` uploads the overlay words.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum XwMode {
-    /// CPU writes, one per word (software-spaced).
-    Plain,
-    /// `N`: every overlay word followed by a write to an unmapped single-bit neighbour of 0x01.
-    Neighbours,
-    /// `D`: each band pushed by DMA (bus-adjacent writes) while the CPU reads 32-bit snapshot
-    /// pairs.
-    Dma,
-}
-
-/// Longest `XW` frame count per command: 0.78 s per frame (capture-bound, measured on the device),
-/// 2 frames = 1.6 s inside the 2 s HEARTBEAT stall limit.
-pub const XW_MAX_FRAMES: u32 = 2;
-
-/// Lowest EXMC write data setup in HCLK that `DSET` and `XW` take: the bus write test runs the
-/// setting it names.
-pub const WRITE_DSET_MIN: u8 = 6;
-/// Highest write data setup in HCLK that `DSET` and `XW` take (the write timing of the boot init).
-pub const WRITE_DSET_MAX: u8 = 10;
-
-#[cfg(feature = "debug-cmds")]
-pub(crate) fn bus_write_test(s: &[u8]) -> Option<BusWriteTest> {
-    let mut it = Words::loose(s);
-    let dset = dec(it.next()?)?;
-    let frames = dec(it.next()?)?;
-    let mut seed = None;
-    let mut mode = XwMode::Plain;
-    for w in it.by_ref().take(2) {
-        match w {
-            l if same(l, lit!(b"N")) && mode == XwMode::Plain => mode = XwMode::Neighbours,
-            l if same(l, lit!(b"D")) && mode == XwMode::Plain => mode = XwMode::Dma,
-            w if mode == XwMode::Plain && seed.is_none() => {
-                seed = Some(dec(w).filter(|&s| s <= 99_999)?);
-            }
-            _ => return None,
-        }
-    }
-    let seed = seed.unwrap_or(1);
-    if !it.end()
-        || !(u32::from(WRITE_DSET_MIN)..=u32::from(WRITE_DSET_MAX)).contains(&dset)
-        || !(1..=XW_MAX_FRAMES).contains(&frames)
-    {
-        return None;
-    }
-    Some(BusWriteTest { dset: dset as u8, frames: frames as u8, seed, mode })
-}
-
 /// The correction cell names of `selfcal_cell` (a named static: cold rodata, see `lit!`).
 #[cfg(feature = "debug-cmds")]
 static SELFCAL_CELLS: [[u8; 2]; 5] = [*b"LO", *b"HI", *b"BW", *b"AD", *b"MI"];
@@ -657,7 +599,7 @@ mod word_tests {
             lit!(b"GEN MOD BURST 3 MANUAL"),
             lit!(b"GEN OFF"),
             lit!(b"BAT FORCE OFF"),
-            lit!(b"XW 6 1 5 N"),
+            lit!(b"PIX? 12"),
             lit!(b"RDUMP? 1 H"),
             lit!(b"SCAL SET 1 9 MI 5"),
             lit!(b"SCREENSHOT FLASH"),

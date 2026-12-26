@@ -2,7 +2,7 @@
 //! mcu/console/README.md; its grammar: one row of mcu/console/src/parse/table.rs.
 
 use crate::Reply;
-use crate::args::{BusWriteTest, GenModCmd, S1wData};
+use crate::args::{GenModCmd, S1wData};
 use scope_core::channel::ChannelId;
 use scope_core::fft::Fft;
 use scope_core::fft::FftRequest;
@@ -89,10 +89,6 @@ pub enum DeviceCmd {
 pub enum ProbeCmd {
     /// `FPGA?`: the loaded image against the one this app expects.
     FpgaRead,
-    /// `DSET <0|6..10>`: EXMC write data setup in HCLK; 0 = the value of the boot init.
-    WriteDset(u8),
-    /// `XR <n>`: bus read test, n reads that alternate two registers (`XR_MAX_READS`).
-    BusReadTest(u32),
     /// `REG? <r>`: one FPGA register read; a FIFO register pops.
     RegRead(u8),
     /// `REG <r> <v>`: one FPGA register write.
@@ -135,8 +131,6 @@ pub enum ScreenCmd {
     Screenshot(ShotTarget),
     /// `SHOT? [<us>]`: compares the glass with the drawn frame; us = wait between two reads.
     Shot(u32),
-    /// `XW <dset> <frames> [<seed>] [N|D]`: bus write test over random overlay frames.
-    BusWriteTest(BusWriteTest),
     /// `PIX? <p>`: 16 read-back words from pixel p, row by row.
     Pixels(u32),
     /// `NOTE?`: the note line of the page that is up.
