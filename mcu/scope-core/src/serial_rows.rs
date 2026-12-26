@@ -806,28 +806,18 @@ mod tests {
         (0..line.n).map(|i| line.get(i)).collect()
     }
 
-    /// The type 6 stimulus of the FPGA trigger reference testbench (which reads the file,
-    /// replays it on its counter-exact engine model and the RTL, and requires these hits). One-byte cases: the rows
-    /// of `serial_rows` (UART each test byte + 0x5A, LIN ID 0x2A + 0x2B) on the PATTERNS lines
-    /// at 20 x (1 -+ 2 %) clocks per bit. The others (`trigger_rows`): CAN std ID / std + data byte on the
-    /// PATTERNS frame, CAN ext ID / ext + data on a stuffed frame of its own, a std ID on that ext frame (IDE compared:
-    /// no hit), all at -+ 3 %; UART byte 1 + byte 2 at 7N1 /
-    /// 8N1 / 8E1 across a 3-bit gap (-+ 2 %, K = 1), byte 2 wrong and the pair of bytes 2 + 3 (a hit: the
-    /// engine compares every byte with the one before it);
-    /// I2C address + R/W + data with R/W compared / masked, wrong data, wrong R/W, address only. DUAL (1 sample /
-    /// clock, lane a) and SINGLE (2 samples / clock, lanes a b) for the one-lane cases; levels +-100. Expected hits
-    /// from `async_hits` / `i2c_hits`. Writes testdata/trigger_serial.txt when its content changed.
-    #[test]
-    fn serial_trigger_vectors() {
-        let mut cases: Vec<(String, SerialRows, Stim, bool)> = Vec::new();
-        let line_of =
-            |p: &pat::Pattern| (0..p.nbits as usize).map(|i| p.level(i)).collect::<Vec<bool>>();
-        let can_p = PATTERNS
-            .iter()
-            .zip(&MEANINGS)
-            .find(|(p, m)| matches!(p.protocol, pat::Protocol::Can) && m.crc_ok)
-            .unwrap()
-            .0;
+    /// One vector case: label, the rows under test, the stimulus, whether the engine must hit.
+    type Case = (String, SerialRows, Stim, bool);
+
+    /// The bit levels of a PATTERNS line, one per bit cell.
+    fn line_of(p: &pat::Pattern) -> Vec<bool> {
+        (0..p.nbits as usize).map(|i| p.level(i)).collect()
+    }
+
+    /// The one-byte cases of `serial_rows`: UART each test byte + 0x5A, LIN ID 0x2A + 0x2B, on the
+    /// PATTERNS lines at 20 x (1 -+ 2 %) clocks per bit.
+    fn uart_lin_cases() -> Vec<Case> {
+        let mut cases = Vec::new();
         for (p, m) in PATTERNS.iter().zip(&MEANINGS) {
             match p.protocol {
                 pat::Protocol::Uart => {
@@ -854,17 +844,37 @@ mod tests {
                 _ => {}
             }
         }
+        cases
+    }
+
+    /// CAN standard ID / standard + data byte on the PATTERNS frame at -+ 3 %.
+    fn can_std_cases() -> Vec<Case> {
+        let can_p = PATTERNS
+            .iter()
+            .zip(&MEANINGS)
+            .find(|(p, m)| matches!(p.protocol, pat::Protocol::Can) && m.crc_ok)
+            .unwrap()
+            .0;
         let can = opts(menu::Protocol::Can);
         let (id, d0) = (u32::from(pat::CAN_ID), pat::CAN_DATA[0]);
-        for (lab, v, good) in [
+        [
             ("can11_100", val(id, false, None, None), true),
             ("can11_101", val(id + 1, false, None, None), false),
             ("can11d_100_a5", val(id, false, Some(d0), None), true),
             ("can11d_100_a4", val(id, false, Some(d0 ^ 1), None), false),
-        ] {
-            cases.push((lab.into(), trigger_rows(can, v), Stim::Line(line_of(can_p), 30), good));
-        }
-        // extended data frame, DLC 1, data 0x5A, 15 stand-in CRC bits (not compared); ID-A 0x3E0 has runs of 5
+        ]
+        .into_iter()
+        .map(|(lab, v, good)| {
+            (lab.to_string(), trigger_rows(can, v), Stim::Line(line_of(can_p), 30), good)
+        })
+        .collect()
+    }
+
+    /// CAN extended ID / extended + data byte on a stuffed frame of its own, and a standard ID on
+    /// that extended frame (IDE compared: no hit), at -+ 3 %.
+    fn can_ext_cases() -> Vec<Case> {
+        // extended data frame, DLC 1, data 0x5A, 15 stand-in CRC bits (not compared);
+        // ID-A 0x3E0 has runs of 5
         let ext: u32 = 0x0F83_E0F5;
         let logical: Vec<bool> = [false]
             .into_iter()
@@ -878,15 +888,25 @@ mod tests {
             .collect();
         let line = can_line(&logical);
         assert!(line.len() > logical.len() + 24, "stuff bits in the ext frame");
-        for (lab, v, good) in [
+        let can = opts(menu::Protocol::Can);
+        [
             ("can29_0f83e0f5", val(ext, true, None, None), true),
             ("can29_0f83e0b5", val(ext ^ 0x40, true, None, None), false),
             ("can29d_0f83e0f5_5a", val(ext, true, Some(0x5A), None), true),
             ("can29d_0f83e0f5_5b", val(ext, true, Some(0x5B), None), false),
             ("can11_3e0_on_ext", val(ext >> 18, false, None, None), false),
-        ] {
-            cases.push((lab.into(), trigger_rows(can, v), Stim::Line(line.clone(), 30), good));
-        }
+        ]
+        .into_iter()
+        .map(|(lab, v, good)| {
+            (lab.to_string(), trigger_rows(can, v), Stim::Line(line.clone(), 30), good)
+        })
+        .collect()
+    }
+
+    /// UART byte 1 + byte 2 at 7N1 / 8N1 / 8E1 across a 3-bit gap (-+ 2 %, K = 1), byte 2 wrong
+    /// and the pair of bytes 2 + 3 (a hit: the engine compares every byte with the one before it).
+    fn uart_pair_cases() -> Vec<Case> {
+        let mut cases = Vec::new();
         for (bits, parity, tag) in [(1u8, 0u8, "7n1"), (0, 0, "8n1"), (0, 1, "8e1")] {
             let o = DecodeItem::Parity
                 .put(DecodeItem::Bits.put(opts(menu::Protocol::Uart), bits), parity);
@@ -914,6 +934,11 @@ mod tests {
                 ));
             }
         }
+        cases
+    }
+
+    /// I2C address + R/W + data with R/W compared / masked, wrong data, wrong R/W, address only.
+    fn i2c_cases() -> Vec<Case> {
         let i2c = opts(menu::Protocol::I2c);
         let frame = |rw: bool| {
             i2c_beats(
@@ -924,7 +949,7 @@ mod tests {
                     .collect::<Vec<_>>(),
             )
         };
-        for (lab, v, read, good) in [
+        [
             ("i2c2_52w_5c", val(0x52, false, Some(0x5C), Some(false)), false, true),
             ("i2c2_52w_5d", val(0x52, false, Some(0x5D), Some(false)), false, false),
             ("i2c2_53w_5c", val(0x53, false, Some(0x5C), Some(false)), false, false),
@@ -932,93 +957,132 @@ mod tests {
             ("i2c2_52x_5c_on_w", val(0x52, false, Some(0x5C), None), false, true),
             ("i2c2_52x_5c_on_r", val(0x52, false, Some(0x5C), None), true, true),
             ("i2c2_52x_on_r", val(0x52, false, None, None), true, true),
-        ] {
-            cases.push((lab.into(), trigger_rows(i2c, v), Stim::I2c(frame(read)), good));
-        }
-        assert_eq!(cases.len(), 7 + 9 + 9 + 7);
-        let mut out = String::from(
-            "# serial trigger (type 6) vectors, written by mcu/scope-core/src/serial_rows.rs serial_trigger_vectors;\n\
-             # read by fpga/verify/trigger/ref_model.py. V label single T slope(1 = falling) pattern mask cfg\n\
-             # (pattern / mask 64 bit, cfg = row 0x48); R la lb count = count clock entries (DUAL: lane\n\
-             # a = source, lane b = the I2C clock; SINGLE: la = first, lb = second sample); H beat = expected engine hit\n\
-             # (vector-relative beat of the last sample; the event follows 5 clocks later with trig.idx = beat + 2)\n",
+        ]
+        .into_iter()
+        .map(|(lab, v, read, good)| {
+            (lab.to_string(), trigger_rows(i2c, v), Stim::I2c(frame(read)), good)
+        })
+        .collect()
+    }
+
+    /// The file's header: its writer, reader and the line formats.
+    const VECTOR_HEADER: &str = "# serial trigger (type 6) vectors, written by mcu/scope-core/src/serial_rows.rs serial_trigger_vectors;\n\
+         # read by fpga/verify/trigger/ref_model.py. V label single T slope(1 = falling) pattern mask cfg\n\
+         # (pattern / mask 64 bit, cfg = row 0x48); R la lb count = count clock entries (DUAL: lane\n\
+         # a = source, lane b = the I2C clock; SINGLE: la = first, lb = second sample); H beat = expected engine hit\n\
+         # (vector-relative beat of the last sample; the event follows 5 clocks later with trig.idx = beat + 2)\n";
+
+    /// One vector of the file: its V line, the R runs of equal clock entries, the H hits.
+    fn emit_vector(
+        out: &mut String,
+        (label, single, t): (String, bool, usize),
+        r: &SerialRows,
+        pairs: Vec<(i32, i32)>,
+        hits: Vec<usize>,
+    ) {
+        *out += &format!(
+            "V {label} {} {t} {} {:#06x} {:#06x} {:#06x}",
+            u8::from(single),
+            u8::from(!r.rising),
+            r.pattern,
+            r.mask,
+            r.cfg
         );
-        let v = |b: bool| if b { 100 } else { -100 };
-        let mut emit = |label: String,
-                        single: bool,
-                        t: usize,
-                        r: &SerialRows,
-                        pairs: Vec<(i32, i32)>,
-                        hits: Vec<usize>| {
-            out += &format!(
-                "V {label} {} {t} {} {:#06x} {:#06x} {:#06x}",
-                u8::from(single),
-                u8::from(!r.rising),
-                r.pattern,
-                r.mask,
-                r.cfg
-            );
-            out += "\n";
-            let mut c = 0;
-            while c < pairs.len() {
-                let mut e = c;
-                while e < pairs.len() && pairs[e] == pairs[c] {
-                    e += 1;
-                }
-                out += &format!("R {} {} {}\n", pairs[c].0, pairs[c].1, e - c);
-                c = e;
+        *out += "\n";
+        let mut c = 0;
+        while c < pairs.len() {
+            let mut e = c;
+            while e < pairs.len() && pairs[e] == pairs[c] {
+                e += 1;
             }
-            for b in hits {
-                out += &format!("H {b}\n");
+            *out += &format!("R {} {} {}\n", pairs[c].0, pairs[c].1, e - c);
+            c = e;
+        }
+        for b in hits {
+            *out += &format!("H {b}\n");
+        }
+    }
+
+    /// A lane level in the file: +-100.
+    fn lane_level(b: bool) -> i32 {
+        if b { 100 } else { -100 }
+    }
+
+    /// The vectors of one `Stim::Line` case: DUAL and SINGLE, each at both clock errors.
+    fn line_vectors(
+        out: &mut String,
+        (label, r, good): (&str, &SerialRows, bool),
+        line: &[bool],
+        e: i64,
+    ) {
+        for single in [false, true] {
+            for err in [-e, e] {
+                let pact = (T as i64 * 10 * (1000 + err) / 1000) as usize; // tenths of a clock per bit
+                let nclk = LEAD + (line.len() * pact).div_ceil(10) + TAIL;
+                let level =
+                    |u: usize| line[(u.saturating_sub(LEAD * 10) / pact).min(line.len() - 1)];
+                let slots: Vec<Vec<bool>> = (0..nclk)
+                    .map(|c| {
+                        if single {
+                            vec![level(c * 10), level(c * 10 + 5)]
+                        } else {
+                            vec![level(c * 10)]
+                        }
+                    })
+                    .collect();
+                let hits = async_hits(r, &slots, line[0]);
+                assert_eq!(
+                    !hits.is_empty(),
+                    good,
+                    "{label} single {single} err {err}: hits {hits:?}"
+                );
+                let pairs = slots
+                    .iter()
+                    .map(|s| {
+                        if single {
+                            (lane_level(s[0]), lane_level(s[1]))
+                        } else {
+                            (lane_level(s[0]), 0)
+                        }
+                    })
+                    .collect();
+                let tag = format!(
+                    "{label}_{}_{}",
+                    if single { "s" } else { "d" },
+                    if err < 0 { "fast" } else { "slow" }
+                );
+                emit_vector(out, (tag, single, T), r, pairs, hits);
             }
-        };
+        }
+    }
+
+    /// The type 6 stimulus of the FPGA trigger reference testbench (which reads the file,
+    /// replays it on its counter-exact engine model and the RTL, and requires these hits). The
+    /// cases are those of `uart_lin_cases`, `can_std_cases`, `can_ext_cases`, `uart_pair_cases`
+    /// and `i2c_cases`; DUAL (1 sample / clock, lane a) and SINGLE (2 samples / clock, lanes a b)
+    /// for the one-lane cases; levels +-100. Expected hits from `async_hits` / `i2c_hits`.
+    /// Writes testdata/trigger_serial.txt when its content changed.
+    #[test]
+    fn serial_trigger_vectors() {
+        let mut cases = uart_lin_cases();
+        cases.extend(can_std_cases());
+        cases.extend(can_ext_cases());
+        cases.extend(uart_pair_cases());
+        cases.extend(i2c_cases());
+        assert_eq!(cases.len(), 7 + 9 + 9 + 7);
+        let mut out = String::from(VECTOR_HEADER);
         for (label, r, stim, good) in cases.iter() {
             match stim {
-                Stim::Line(line, e) => {
-                    for single in [false, true] {
-                        for err in [-*e, *e] {
-                            let pact = (T as i64 * 10 * (1000 + err) / 1000) as usize; // tenths of a clock per bit
-                            let nclk = LEAD + (line.len() * pact).div_ceil(10) + TAIL;
-                            let level = |u: usize| {
-                                line[(u.saturating_sub(LEAD * 10) / pact).min(line.len() - 1)]
-                            };
-                            let slots: Vec<Vec<bool>> = (0..nclk)
-                                .map(|c| {
-                                    if single {
-                                        vec![level(c * 10), level(c * 10 + 5)]
-                                    } else {
-                                        vec![level(c * 10)]
-                                    }
-                                })
-                                .collect();
-                            let hits = async_hits(r, &slots, line[0]);
-                            assert_eq!(
-                                !hits.is_empty(),
-                                *good,
-                                "{label} single {single} err {err}: hits {hits:?}"
-                            );
-                            let pairs = slots
-                                .iter()
-                                .map(|s| if single { (v(s[0]), v(s[1])) } else { (v(s[0]), 0) })
-                                .collect();
-                            let tag = format!(
-                                "{label}_{}_{}",
-                                if single { "s" } else { "d" },
-                                if err < 0 { "fast" } else { "slow" }
-                            );
-                            emit(tag, single, T, r, pairs, hits);
-                        }
-                    }
-                }
+                Stim::Line(line, e) => line_vectors(&mut out, (label, r, *good), line, *e),
                 Stim::I2c(beats) => {
                     let hits = i2c_hits(r, beats);
                     assert_eq!(!hits.is_empty(), *good, "{label}: hits {hits:?}");
-                    emit(
-                        format!("{label}_d"),
-                        false,
-                        4,
+                    let pairs = beats.iter().map(|&(d, c)| (lane_level(d), lane_level(c)));
+                    emit_vector(
+                        &mut out,
+                        (format!("{label}_d"), false, 4),
                         r,
-                        beats.iter().map(|&(d, c)| (v(d), v(c))).collect(),
+                        pairs.collect(),
                         hits,
                     );
                 }
