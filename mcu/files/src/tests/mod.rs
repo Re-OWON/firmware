@@ -35,6 +35,7 @@ mod log;
 mod logger;
 mod package;
 mod partial;
+mod pass_work;
 mod refs;
 mod save;
 mod save_cut;

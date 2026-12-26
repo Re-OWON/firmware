@@ -20,7 +20,7 @@ use std::vec::Vec;
 /// The glass read-back as fpgamap::glass::readback::read_window drives it (protocol in that module's doc): the 0x60 strobe requests the window at 0x61 | 0x62 << 16; the first 0x64
 /// read after it is 0 (the stale "done" gone), then 1; 0x63 pops the window's words in order. Pixel p = `pixel(p)`.
 #[derive(Default)]
-struct Glass {
+pub(super) struct Glass {
     start: usize,
     popped: usize,
     ready_reads: u32,
@@ -50,7 +50,7 @@ impl fpga_model::Behaviour for Glass {
     }
 }
 
-type GlassBus = fpga_model::RegFile<Glass>;
+pub(super) type GlassBus = fpga_model::RegFile<Glass>;
 
 /// The BMP fpgamap::glass::shot builds from the same read-back (Shot::fill per cluster, cut to FILE_BYTES).
 fn bmp() -> Vec<u8> {
