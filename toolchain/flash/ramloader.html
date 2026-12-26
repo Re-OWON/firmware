@@ -53,9 +53,10 @@ section.card[data-next="true"] .badge { display: inline-block; }
 .files .name { font-weight: 600; }
 button, input[type="file"]::file-selector-button { font: inherit; font-weight: 600; padding: .45rem .95rem; border-radius: 6px; border: 1px solid var(--accent);
   background: var(--accent); color: var(--on-accent); cursor: pointer; }
-input[type="file"]::file-selector-button { margin-right: .6rem; }
+input[type="file"]::file-selector-button { margin-right: .6rem; background: transparent; color: var(--accent-text); }
+section.boot input[type="file"]:enabled::file-selector-button { border-color: var(--danger); color: var(--danger); }
 button.quiet { background: transparent; color: var(--accent-text); }
-button.danger, section.boot input[type="file"]::file-selector-button { background: var(--danger); border-color: var(--danger); color: var(--on-danger); }
+button.danger { background: var(--danger); border-color: var(--danger); color: var(--on-danger); }
 button:disabled, input[type="file"]:disabled::file-selector-button, input[type="file"]:disabled { background: var(--off); border-color: var(--line); color: var(--on-off); cursor: not-allowed; }
 input[type="file"] { font: inherit; max-width: 100%; }
 input[type="file"]:disabled { background: transparent; border: 0; }
@@ -1342,7 +1343,7 @@ const RLPage = (() => {
       el("section", {class: "panel notice", id: "progress", hidden: ""}, el("p", {"data-id": "progress"}),
         el("progress", {"data-id": "bar", max: "100", "aria-label": "Progress"})),
       el("section", {class: "panel error", id: "error", role: "alert", hidden: ""}, el("h2", {}, "This did not work"), el("p", {"data-id": "errorText"}),
-        el("dl", {class: "facts"}, el("dt", {}, "The unit now"), el("dd", {"data-id": "errorNow"}), el("dt", {}, "What to do"), el("dd", {"data-id": "errorTodo"}))),
+        el("dl", {class: "facts"}, el("dt", {}, "The unit now"), el("dd", {"data-id": "errorNow"}), el("dt", {"data-id": "errorTodoLabel"}, "What to do"), el("dd", {"data-id": "errorTodo"}))),
       el("section", {class: "panel notice", id: "message", role: "status", hidden: ""}, el("p", {"data-id": "message"})));
   }
 
@@ -1470,7 +1471,10 @@ const RLPage = (() => {
       if (value === null) bar.removeAttribute("value"); else bar.value = value;
     }
     show(text("errorText", ui.top).parentElement, !!s.error);
-    if (s.error) { set(text("errorText", ui.top), s.error.text); set(text("errorNow", ui.top), s.error.now); set(text("errorTodo", ui.top), s.error.todo); }
+    if (s.error) { set(text("errorText", ui.top), s.error.text); set(text("errorNow", ui.top), s.error.now); set(text("errorTodo", ui.top), s.error.todo);
+      const same = s.error.todo === step.text;         // the banner above says it already
+      show(text("errorTodoLabel", ui.top), !same); show(text("errorTodo", ui.top), !same);
+    }
     const note = s.message || ui.notice || "";
     show(text("message", ui.top).parentElement, !!note);
     set(text("message", ui.top), note);
