@@ -1723,10 +1723,11 @@ mod tests {
         }
     }
 
-    /// The device's CH2 range 4 limit cycle (+0.40 / -0.35 code between two adjacent codes) and noise sd ~0.19 code: a
-    /// simpler loop (one update, tol 300, no bracket) fails; averaging + margin + bracket converge on every seed, and the
-    /// stored correction puts every range's marker within the tolerance or half the longer code step, plus
-    /// TOL_MARGIN_MC for the averaged-mean noise (noise-free check).
+    /// The device's CH2 range 4 limit cycle (+0.40 / -0.35 code between two adjacent codes) and
+    /// noise sd ~0.19 code: a simpler loop (one update, tol 300, no bracket) fails; averaging +
+    /// margin + bracket converge on every seed, and the stored correction puts every range's
+    /// marker within the tolerance or half the longer code step, plus TOL_MARGIN_MC for the
+    /// averaged-mean noise (noise-free check).
     #[test]
     #[expect(
         clippy::field_reassign_with_default,
