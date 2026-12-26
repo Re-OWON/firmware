@@ -243,8 +243,8 @@ impl Setup {
             slope: self.slope,
             sweep: self.sweep,
             relative: self.trig_ac,
-            // AC: offset from the running mean. HYPOTHESIS: 1 px is 1 code, as in DC; the trigger
-            // point of a signal with a known mean proves it. The FPGA sum wraps modulo 256:
+            // AC: offset from the running mean. 1 px is 1 code, as in DC (checked on the device
+            // with a sine around a known mean). The FPGA sum wraps modulo 256:
             // controls keeps mean + level on the screen at each change. Both couplings share one
             // level.
             level: if self.trig_ac {
@@ -265,8 +265,7 @@ impl Setup {
 /// element; one channel off = an empty plane. Live trace: the analog offset DAC carries the channel
 /// position, so render Y_POS/Y_OFF = 0 and Y_SCALE = 1.0.
 ///
-/// HYPOTHESIS: the trace sits at its GND marker with these rows; a unit trace off its marker shows
-/// it wrong.
+/// The trace sits at its GND marker with these rows (checked on the device, input coupling GND).
 pub fn render(setup: &Setup) -> Render {
     Render { xy: setup.xy, ..Render::default() }
 }

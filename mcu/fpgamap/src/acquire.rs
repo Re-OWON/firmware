@@ -336,7 +336,7 @@ impl Acquire {
     /// record's own range; `start::pan`); Some(the h_pos_ps of both) = done that way (no restart,
     /// the record stays). A running roll ignores h_pos (scope_core::setup::display_window: the
     /// window stays at the record end, no restart). None = running: the caller restarts.
-    /// HYPOTHESIS: the read-out re-renders the held record at the new window; pan after STOP shows.
+    /// The read-out renders the held record again at the new window (checked on the device).
     pub fn pan<B: Bus>(&self, bus: &mut B, shown: &Setup, user: &Setup) -> Option<i64> {
         let held = self.held(bus, shown);
         crate::start::pan(shown, user, held, &self.record())

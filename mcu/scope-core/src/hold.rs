@@ -591,8 +591,7 @@ impl Hold {
         // A STOP-held record is the last running record (already fed), and a Single record is the
         // same record for all runs of its generation; so neither feeds again. A held segmented
         // record feeds each generation (stepped segment) once, stopped or not.
-        // HYPOTHESIS: the STOP-held record is the last fed one; a band that changes at STOP shows
-        // it wrong.
+        // Checked on the device: Mean and RMS keep their values at STOP.
         self.tags.frozen = if feed.stepped {
             !self.tags.fresh && feed.gen == self.tags.fed_gen
         } else {

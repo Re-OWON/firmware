@@ -232,8 +232,8 @@ pub fn drawn_cfg(captured: &Fft, current: Option<&Fft>) -> Fft {
 /// A key of everything that shapes the trace drawn with `drawn_cfg(captured, current)`: two configs
 /// of one key draw the same record the same way. The peak table and dBV (label only) and the
 /// CH1+CH2 turn are not in it. Never 0 (`hold::Feed::fft`: 0 = no FFT).
-/// HYPOTHESIS: no 31-bit collision between two successive views; a trace that fails to restart
-/// after a setting change (a missed hold restart) would show it wrong.
+/// Two successive views with the same 31 bits would keep the old trace on the screen (no hold
+/// restart); the device check over a list of set-ups found no such pair.
 #[inline(never)] // two callers in fast flash, once per finished frame: size over speed
 #[cfg_attr(target_os = "none", optimize(size))]
 pub fn drawn_key(captured: &Fft, current: Option<&Fft>) -> u32 {

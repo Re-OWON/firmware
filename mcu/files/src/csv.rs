@@ -19,9 +19,9 @@ use scope_core::record_view::RecordView;
 use scope_core::setup::Setup;
 use scope_core::user::{Probe, ProbeUnit};
 
-// HYPOTHESIS: popping one lane and releasing is enough; RDUMP? (first / last page, CRC)
-// giving the bytes of the file would prove it. The record of a running acquisition = the
-// screen window (window.rs).
+// Popping one lane and releasing is enough: on the device the file had the bytes of RDUMP?.
+// The record of a running acquisition = the screen window (window.rs).
+//
 // A whole-record take pops the source lane alone for the whole record (the other lane's FIFO is
 // full and stalled, as the take-run's per-lane measure reads), and K64 reads its 65536 samples
 // through the 0xFFFF win_len row (the fetch does not stop at the end of the window; see
