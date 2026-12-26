@@ -116,39 +116,39 @@ fn tone_ink(tone: Tone) -> Code {
 /// The GEN limit, scope-key, no-signal and upgrade put sites of the table.
 fn gen_put_sites() -> [(&'static str, Message<'static>, Tone, Option<u32>); 8] {
     [
-        (
-            "Max 2.500Vpp at 50\u{3a9}",
-            Message::GenLimit { max_mv: 2500, ohm: Some(50) },
-            Tone::Hint,
-            Some(ERROR_MS),
-        ),
-        (
-            "Max 5.000Vpp at High Z",
-            Message::GenLimit { max_mv: 5000, ohm: None },
-            Tone::Hint,
-            Some(ERROR_MS),
-        ),
-        (
-            "Max offset 1.250V at this amplitude",
-            Message::GenOffsetLimit { max_mv: 1250 },
-            Tone::Hint,
-            Some(ERROR_MS),
-        ),
-        (
-            "Max 25.000MHz for Sine",
-            Message::GenFreqMax { max_uhz: 25_000_000_000_000, shape: "Sine" },
-            Tone::Hint,
-            Some(ERROR_MS),
-        ),
-        ("Min 0.1Hz", Message::GenFreqMin, Tone::Hint, Some(ERROR_MS)),
-        ("Scope key - Mode to the scope", Message::ScopeKey(Key::Ch1), Tone::Hint, Some(ERROR_MS)),
-        ("No signal", Message::NoSignal, Tone::Hint, Some(ERROR_MS)),
-        (
-            "Upgrade armed: switch off and on to update",
-            Message::UpgradeArmed,
-            Tone::Info,
-            Some(INFO_MS),
-        ),
+    (
+        "Max 2.500Vpp at 50\u{3a9}",
+        Message::GenLimit { max_mv: 2500, ohm: Some(50) },
+        Tone::Hint,
+        Some(ERROR_MS),
+    ),
+    (
+        "Max 5.000Vpp at High Z",
+        Message::GenLimit { max_mv: 5000, ohm: None },
+        Tone::Hint,
+        Some(ERROR_MS),
+    ),
+    (
+        "Max offset 1.250V at this amplitude",
+        Message::GenOffsetLimit { max_mv: 1250 },
+        Tone::Hint,
+        Some(ERROR_MS),
+    ),
+    (
+        "Max 25.000MHz for Sine",
+        Message::GenFreqMax { max_uhz: 25_000_000_000_000, shape: "Sine" },
+        Tone::Hint,
+        Some(ERROR_MS),
+    ),
+    ("Min 0.1Hz", Message::GenFreqMin, Tone::Hint, Some(ERROR_MS)),
+    ("Scope key - Mode to the scope", Message::ScopeKey(Key::Ch1), Tone::Hint, Some(ERROR_MS)),
+    ("No signal", Message::NoSignal, Tone::Hint, Some(ERROR_MS)),
+    (
+        "Upgrade armed: switch off and on to update",
+        Message::UpgradeArmed,
+        Tone::Info,
+        Some(INFO_MS),
+    ),
     ]
 }
 
@@ -156,44 +156,44 @@ fn gen_put_sites() -> [(&'static str, Message<'static>, Tone, Option<u32>); 8] {
 fn later_put_sites() -> [(&'static str, Message<'static>, Tone, Option<u32>); 8] {
     const UNTIL_KEY: Option<u32> = None;
     [
-        ("At limit", Message::GenEdge, Tone::Hint, Some(ERROR_MS)),
-        ("Stopped: applies at Run", Message::AppliesAtRun, Tone::Hint, Some(ERROR_MS)),
-        (
-            "Saved WAVE3.CSV, list cut",
-            Message::File(FileResult::ListCut, "WAVE3.CSV"),
-            Tone::Hint,
-            Some(ERROR_MS),
-        ),
-        (
-            "Done - not saved, lost at power-off",
-            Message::SelfCal(SelfCalNote::Unsaved),
-            Tone::Error,
-            UNTIL_KEY,
-        ),
-        (
-            "No factory calibration record",
-            Message::SelfCal(SelfCalNote::NoCalibration),
-            Tone::Error,
-            UNTIL_KEY,
-        ),
-        (
-            "Bode: Stop must be above Start",
-            Message::Bode(BodeRefused::Range),
-            Tone::Hint,
-            Some(ERROR_MS),
-        ),
-        (
-            "No gen cal",
-            Message::Bode(BodeRefused::Generator(crate::gen_screen::GenNote::NoCal)),
-            Tone::Error,
-            Some(ERROR_MS),
-        ),
-        (
-            "FPGA updated: switch off and on",
-            Message::FpgaUpdate(FpgaUpdate::Written),
-            Tone::Info,
-            UNTIL_KEY,
-        ),
+    ("At limit", Message::GenEdge, Tone::Hint, Some(ERROR_MS)),
+    ("Stopped: applies at Run", Message::AppliesAtRun, Tone::Hint, Some(ERROR_MS)),
+    (
+        "Saved WAVE3.CSV, list cut",
+        Message::File(FileResult::ListCut, "WAVE3.CSV"),
+        Tone::Hint,
+        Some(ERROR_MS),
+    ),
+    (
+        "Done - not saved, lost at power-off",
+        Message::SelfCal(SelfCalNote::Unsaved),
+        Tone::Error,
+        UNTIL_KEY,
+    ),
+    (
+        "No factory calibration record",
+        Message::SelfCal(SelfCalNote::NoCalibration),
+        Tone::Error,
+        UNTIL_KEY,
+    ),
+    (
+        "Bode: Stop must be above Start",
+        Message::Bode(BodeRefused::Range),
+        Tone::Hint,
+        Some(ERROR_MS),
+    ),
+    (
+        "No gen cal",
+        Message::Bode(BodeRefused::Generator(crate::gen_screen::GenNote::NoCal)),
+        Tone::Error,
+        Some(ERROR_MS),
+    ),
+    (
+        "FPGA updated: switch off and on",
+        Message::FpgaUpdate(FpgaUpdate::Written),
+        Tone::Info,
+        UNTIL_KEY,
+    ),
     ]
 }
 
@@ -242,13 +242,10 @@ fn every_variant_has_a_row(table: &[(&str, Message, Tone, Option<u32>)]) {
     }
 }
 
-/// Tone table: every put site of the note, its tone, ink and time. Red only for failures (not saved, write
-/// error, Self-cal fail); a refused key or a limit is a white hint that lasts as long as an error (ERROR_MS); Self-cal
-/// results stay until the next key.
-#[test]
-fn tone_table_every_put_site() {
-    const UNTIL_KEY: Option<u32> = None;
-    let table: [(&str, Message, Tone, Option<u32>); 39] = [
+/// The put sites of the setting slots, the files, the low battery and the USB host write: all last
+/// a fixed time (INFO_MS, or ERROR_MS for errors and hints).
+fn store_put_sites() -> [(&'static str, Message<'static>, Tone, Option<u32>); 16] {
+    [
         ("Saved to S1", Message::SettingSaved(0), Tone::Info, Some(INFO_MS)),
         ("Recalled S1", Message::SettingRecalled(0), Tone::Info, Some(INFO_MS)),
         ("S1 is empty", Message::SettingEmpty(0), Tone::Hint, Some(ERROR_MS)),
@@ -300,9 +297,14 @@ fn tone_table_every_put_site() {
         ),
         ("Battery low - not saved", Message::BatteryLow, Tone::Error, Some(ERROR_MS)),
         ("USB host writing - retry", Message::UsbHostWriting, Tone::Error, Some(ERROR_MS)),
+    ]
+}
+
+/// The put sites of the self-calibration: needed (a hint) and every result (until the next key).
+fn self_cal_put_sites() -> [(&'static str, Message<'static>, Tone, Option<u32>); 8] {
+    const UNTIL_KEY: Option<u32> = None;
+    [
         ("Self-cal needed", Message::SelfCalNeeded, Tone::Hint, Some(ERROR_MS)),
-        ("Calibration record bad - no trace", Message::CalibrationBad, Tone::Error, UNTIL_KEY),
-        ("FPGA image does not answer - no trace", Message::FpgaImageBad, Tone::Error, UNTIL_KEY),
         ("Self-cal done", Message::SelfCal(SelfCalNote::Done), Tone::Info, UNTIL_KEY),
         (
             "Inputs not idle - disconnect them",
@@ -335,6 +337,16 @@ fn tone_table_every_put_site() {
             UNTIL_KEY,
         ),
         ("Self-cal cancelled", Message::SelfCal(SelfCalNote::Cancelled), Tone::Info, UNTIL_KEY),
+    ]
+}
+
+/// The put sites of a bad calibration record and of the FPGA (image, clock, update): until the
+/// next key.
+fn fpga_and_record_put_sites() -> [(&'static str, Message<'static>, Tone, Option<u32>); 7] {
+    const UNTIL_KEY: Option<u32> = None;
+    [
+        ("Calibration record bad - no trace", Message::CalibrationBad, Tone::Error, UNTIL_KEY),
+        ("FPGA image does not answer - no trace", Message::FpgaImageBad, Tone::Error, UNTIL_KEY),
         (
             "FPGA clock fault: restarted",
             Message::FpgaRestarted { generator_was_on: false },
@@ -360,6 +372,15 @@ fn tone_table_every_put_site() {
             Tone::Error,
             UNTIL_KEY,
         ),
+    ]
+}
+
+/// The put sites of the settings fallbacks and of TABLE.BIN: until the next key, but for the
+/// restore result.
+fn settings_fallback_and_table_put_sites()
+-> [(&'static str, Message<'static>, Tone, Option<u32>); 8] {
+    const UNTIL_KEY: Option<u32> = None;
+    [
         (
             "Settings lost - factory settings loaded",
             Message::Settings(SettingsFallback::Damaged),
@@ -388,8 +409,19 @@ fn tone_table_every_put_site() {
         ("TABLE.BIN missing: System 2/2 > Restore", Message::TableMissing, Tone::Hint, UNTIL_KEY),
         ("TABLE.BIN restored", Message::TableRestored(true), Tone::Info, Some(INFO_MS)),
         ("TABLE.BIN not restored", Message::TableRestored(false), Tone::Error, Some(ERROR_MS)),
-    ];
-    let mut table = std::vec::Vec::from(table);
+    ]
+}
+
+/// Tone table: every put site of the note, its tone, ink and time. Red only for failures (not
+/// saved, write error, Self-cal fail); a refused key or a limit is a white hint that lasts as long
+/// as an error (ERROR_MS); Self-cal results stay until the next key.
+#[test]
+fn tone_table_every_put_site() {
+    let mut table = std::vec::Vec::new();
+    table.extend(store_put_sites());
+    table.extend(self_cal_put_sites());
+    table.extend(fpga_and_record_put_sites());
+    table.extend(settings_fallback_and_table_put_sites());
     table.extend(gen_put_sites());
     table.extend(later_put_sites());
     every_variant_has_a_row(&table);
