@@ -262,13 +262,11 @@ fn timing_by_definition(y: &[i64], lv: &new_ms::Thresholds, even: i128) -> new_m
         new_ms::Sums { sum: swings.sum * factor / 65536, ..swings }
     };
     let rise = slopes(true);
-    let varies = frequency_varies(&edges);
-    // from a hyst of 8 codes on every edge counts
-    let least = if varies { 16 } else { hyst };
-    let (rises, high, low) = counted_edges(&edges, least, rise.count as usize);
-    // Below a hyst of 8 codes, and when fewer than 3/4 of these edges swing from 10 % to 90 %,
-    // noise made the times between them uneven: their variance is above 1/even of their
-    // mean squared.
+    // every edge counts, as from a hyst of 8 codes on
+    let hyst = if frequency_varies(&edges) { 16 } else { hyst };
+    let (rises, high, low) = counted_edges(&edges, hyst, rise.count as usize);
+    // Below a hyst of 8 codes, when fewer than 3/4 of these edges swing from 10 % to 90 %, noise
+    // made the times uneven: their variance is above 1/even of their mean squared.
     let gaps: Vec<i128> = rises.windows(2).map(|w| i128::from(w[1] - w[0])).collect();
     let (n, sum) = (gaps.len() as i128, gaps.iter().sum::<i128>());
     let variance_n2 = n * gaps.iter().map(|g| g * g).sum::<i128>() - sum * sum;
@@ -277,7 +275,7 @@ fn timing_by_definition(y: &[i64], lv: &new_ms::Thresholds, even: i128) -> new_m
         let parts = edges.windows(2).filter(|w| w[0].0 == up && w[1].0 != up);
         parts.map(|w| w[1].1 - w[0].1).min()
     };
-    let uneven = noise && even * variance_n2 > sum * sum && !varies;
+    let uneven = noise && even * variance_n2 > sum * sum;
     let [high_kept, low_kept] =
         if uneven { drop_missed([high, low], [true, false].map(shortest)) } else { [high, low] };
     new_ms::TimingResult {
@@ -349,8 +347,8 @@ fn measure_equals_its_definition() {
 /// modulated by 60 %, so that high or low widths alone hold missed cycles, or whose frequency is by
 /// 50 %, as plain samples and as the (min, max) pairs of a PEAK record: `Timing` gives what
 /// the definition gives for the samples, or for the middles of the pairs. These are exact below a
-/// span of 32 codes, where the times of the edges must be more even (1/36), and whole codes, rounded
-/// down, from there on. With missed cycles the verdict of the pairs is taken as given.
+/// span of 32 codes, where the times of the edges must be more even (1/36), and whole codes,
+/// rounded down, from there on. With missed cycles the verdict of the pairs is taken as given.
 #[test]
 fn timing_of_small_noisy_records_equals_its_definition() {
     let mut r = Lcg(2512);

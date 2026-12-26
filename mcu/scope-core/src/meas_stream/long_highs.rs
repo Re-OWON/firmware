@@ -1,5 +1,5 @@
-//! The high and low parts between the edges of a record, counted once per edge: which high parts are
-//! long, and whether the parts change smoothly. `LongHighs::judge_edges` (`cold`) judges them.
+//! The high and low parts between the edges of a record, counted once per edge: which high parts
+//! are long, and whether the parts change smoothly. `LongHighs::judge_edges` (`cold`) judges them.
 
 /// The high parts longer than 1 / `NOISE_WIDTH` of the longest one so far, and the times of their
 /// rising edges. Noise larger than hyst crosses mid several times at a slow edge: the parts between
@@ -17,7 +17,7 @@ pub(super) struct LongHighs {
     pub(super) high_to_last: i32,
     /// The shortest low [0] and high [1] part of the record (1/256 steps).
     pub(super) shortest: [i32; 2],
-    /// The part before the last edge, and the jumps from one part to the next (`LongHighs::follow`).
+    /// The part before the last edge; the jumps from one part to the next (`LongHighs::follow`).
     pub(super) part: i32,
     pub(super) jumps: u32,
 }
