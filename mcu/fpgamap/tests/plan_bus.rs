@@ -27,6 +27,11 @@ fn channels(lanes: [Option<Lane>; 2]) -> u8 {
 
 const DECODES: [Lane; 3] = [Lane::Ch1, Lane::Ch2, Lane::DecodePairs];
 
+/// The depths of fewer samples than the 8K FFT has points: that FFT fills up with zeros.
+const SHORT: &[Depth] = &[Depth::K4, Depth::K8];
+/// The depths that fill the 8K FFT.
+const FULL: &[Depth] = &[Depth::S8K, Depth::S16K, Depth::K32, Depth::K64];
+
 /// The bus traffic of a set of plans.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct Traffic {
@@ -82,10 +87,10 @@ impl Traffic {
         panic!("the plan does not end");
     }
 
-    /// The plans of `configs` over every depth, channel choice, display mode and written part.
-    fn of(configs: &[Config]) -> Traffic {
+    /// The plans of `configs` over `depths`, channel choices, display modes and written parts.
+    fn of(configs: &[Config], depths: impl Iterator<Item = Depth>) -> Traffic {
         let mut t = Traffic::default();
-        for depth in [Depth::K4, Depth::K8, Depth::S8K, Depth::S16K, Depth::K32, Depth::K64] {
+        for depth in depths {
             let acq = Setup { depth, ..Setup::default() }.acq();
             let n = acq.depth.samples();
             let cut =
@@ -191,7 +196,18 @@ fn every_plan_kind_keeps_its_bus_traffic() {
         ("fft 16K deferred", deferred(aged(ffts(MEASURE, K16)))),
         ("fft and decode", ffts(MEASURE, K8).into_iter().flat_map(decodes).collect()),
     ];
-    let got: Vec<_> = kinds.iter().map(|(name, configs)| (*name, Traffic::of(configs))).collect();
+    let mut got = Vec::new();
+    for (name, configs) in &kinds {
+        // the reads of an 8K FFT of a short record are rows of their own
+        if configs.iter().any(|c| c.fft.is_some_and(|f| f.size == K8)) {
+            got.push((name.to_string(), Traffic::of(configs, FULL.iter().copied())));
+            let short = Traffic::of(configs, SHORT.iter().copied());
+            got.push((format!("{name}, short record"), short));
+        } else {
+            let all = SHORT.iter().chain(FULL).copied();
+            got.push((name.to_string(), Traffic::of(configs, all)));
+        }
+    }
     let table: String = got
         .iter()
         .map(|(name, t)| {
@@ -200,13 +216,15 @@ fn every_plan_kind_keeps_its_bus_traffic() {
         .collect();
     let want: Vec<_> = PLANS
         .iter()
-        .map(|&(name, plans, writes, points, crc)| (name, Traffic { plans, writes, points, crc }))
+        .map(|&(name, plans, writes, points, crc)| {
+            (name.to_string(), Traffic { plans, writes, points, crc })
+        })
         .collect();
     assert!(got == want, "the bus traffic is now\n{table}");
 }
 
 /// (kind, plans run, registers written, points popped, CRC of the sequence).
-const PLANS: [(&str, u32, u32, u64, u32); 21] = [
+const PLANS: [(&str, u32, u32, u64, u32); 28] = [
     ("display", 864, 3240, 1041660, 0x83E77F12),
     ("measure", 864, 6048, 15031134, 0xA47E3B30),
     ("measure math", 864, 4176, 5704818, 0x358C624D),
@@ -216,11 +234,17 @@ const PLANS: [(&str, u32, u32, u64, u32); 21] = [
     ("decode, measure", 5184, 43488, 102808554, 0x1F17F2C4),
     ("decode, measure math", 5184, 32256, 46850658, 0xA52AA667),
     ("fft 8K", 720, 4920, 3860760, 0x8F7DDD9B),
+    ("fft 8K, short record", 360, 2280, 1298700, 0x167118B8),
     ("fft 8K, measure", 720, 9528, 26737668, 0xAE2DA3FB),
+    ("fft 8K, measure, short record", 360, 4296, 3458628, 0xFC57C3FC),
     ("fft 8K, measure math", 720, 7704, 17626224, 0xF737D917),
+    ("fft 8K, measure math, short record", 360, 3528, 2652252, 0x09067927),
     ("fft 8K, measure thinned", 2880, 34512, 76895256, 0x514BF57A),
+    ("fft 8K, measure thinned, short record", 1440, 16032, 12106656, 0x8E104B5D),
     ("fft 8K, measure math thinned", 2880, 36672, 78556776, 0xAA3513D0),
+    ("fft 8K, measure math thinned, short record", 1440, 17472, 13402656, 0x8E14C5FB),
     ("fft 8K deferred", 2880, 34512, 76895256, 0xEDC07FA1),
+    ("fft 8K deferred, short record", 1440, 16032, 12106656, 0xFFB55C23),
     ("fft 16K", 540, 4620, 8732370, 0xE4D065C2),
     ("fft 16K, measure", 540, 8124, 29846766, 0xBF4934BF),
     ("fft 16K, measure math", 540, 6732, 21440328, 0x1AD46660),
@@ -228,6 +252,7 @@ const PLANS: [(&str, u32, u32, u64, u32); 21] = [
     ("fft 16K, measure math thinned", 2160, 31536, 93934722, 0x3F5A957A),
     ("fft 16K deferred", 2160, 29856, 92075682, 0x3A6A161C),
     ("fft and decode", 4320, 67728, 182214522, 0xB323B460),
+    ("fft and decode, short record", 2160, 31056, 26731104, 0xCD6E435D),
 ];
 
 /// The Pops of no points (a decode read of a record with no written sample) are in the plans: the
