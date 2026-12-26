@@ -275,8 +275,7 @@ fn a_log_of_all_single_types_has_every_row_whole() {
     });
     let mut d = ram();
     let mut l = Logger::new();
-    l.start("LOG1.CSV", 0, LogSource::Scope { mask, ch: Source::CH1, unit: VOLT }, 0)
-        .unwrap();
+    l.start("LOG1.CSV", 0, LogSource::Scope { mask, ch: Source::CH1, unit: VOLT }, 0).unwrap();
     for ms in (0..20_000).step_by(20) {
         if l.due(ms) {
             l.push_row(&scope_row(l.elapsed_ms(ms), mask, Some(&v), VOLT, VOLT), ms);
