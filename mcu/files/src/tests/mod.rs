@@ -42,6 +42,7 @@ mod save_cut;
 mod save_reads;
 mod shared_chain;
 mod shot;
+mod start_reads;
 
 /// RAM drive: the image bytes (fat tests.rs `Mem`) plus the MSC lend as drive.rs `Drive::lend` answers it: no flash
 /// = NoDrive, a host transfer = Busy (`refuse`), else the closure with a block of its own.
