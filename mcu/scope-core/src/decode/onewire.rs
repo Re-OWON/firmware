@@ -99,8 +99,8 @@ impl OneWire {
 
     /// The next samples (FIFO pops, meas_stream::code) of the window, in order, any number per
     /// call.
-    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     #[inline(never)]
+    #[cfg_attr(target_os = "none", optimize(size))] // slow flash: rule at `job::Decoder::feed`
     pub fn feed_pops(&mut self, list: &mut EntryList, pops: &[u16]) {
         for &p in pops {
             if let Some(edge) = self.e.step(v2(code(p))) {
