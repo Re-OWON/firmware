@@ -28,11 +28,11 @@ ORIGINAL_APP_BASE = 0x0800C800   # stock-bootloader-app: where the STOCK V8.8.2 
                               # stock firmware the cosim rigs and the golden tests run on, NOT the base of our app (that is APP_BASE)
 
 
-def parse_memory_x(path=MEMORY_X):
-    """(ORIGIN, LENGTH) of the FLASH statement of a linker script; AssertionError when it is not exactly one."""
+def parse_memory_x(path=MEMORY_X, region='FLASH'):
+    """(ORIGIN, LENGTH) of the statement of one memory region of a linker script; AssertionError when it is not exactly one."""
     text = open(path).read()
-    m = re.findall(r'^[ \t]*FLASH[ \t]*:[ \t]*ORIGIN[ \t]*=[ \t]*(0x[0-9A-Fa-f_]+)[ \t]*,[ \t]*LENGTH[ \t]*=[ \t]*(0x[0-9A-Fa-f_]+)', text, re.M)
-    assert len(m) == 1, f'{path}: expected exactly one `FLASH : ORIGIN = .., LENGTH = ..` line, found {len(m)}'
+    m = re.findall(rf'^[ \t]*{region}[ \t]*:[ \t]*ORIGIN[ \t]*=[ \t]*(0x[0-9A-Fa-f_]+)[ \t]*,[ \t]*LENGTH[ \t]*=[ \t]*(0x[0-9A-Fa-f_]+)', text, re.M)
+    assert len(m) == 1, f'{path}: expected exactly one `{region} : ORIGIN = .., LENGTH = ..` line, found {len(m)}'
     return int(m[0][0].replace('_', ''), 16), int(m[0][1].replace('_', ''), 16)
 
 
