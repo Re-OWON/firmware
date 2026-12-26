@@ -3098,7 +3098,7 @@ fn a_changed_math_choice_measures_math_again() {
         sh.upload_spans(&mut m, true);
         let l = sh.latest_meas(Some(&s), REC).expect("published");
         assert_eq!(l.math_source, math);
-        let shown = if math { vec![l.math] } else { l.ch.to_vec() };
+        let shown = if math { vec![l.math.run] } else { l.ch.to_vec() };
         (l.seq, shown.iter().map(|c| format!("{c:?}")).collect::<Vec<_>>())
     };
     let new = || TakeRunner::new(arena(), bufs(), scope_core::readout::leaked(), no_cycles);
@@ -3124,11 +3124,11 @@ fn a_changed_math_choice_measures_math_again() {
     }
 }
 
-/// The mean of the Math stream beside the channels' results is of the run that measured them, not
-/// of a later one; with an FFT take, whose runs measure one lane each, it is the newest. A clipped
-/// product or another Math choice takes it away at once.
+/// The power values are of a run that measured Math and both channels, and stay until the next such
+/// run; with an FFT take, whose runs measure one lane each, until Math ends the turns of a signal
+/// that stood still. A clipped product or another Math choice takes them away at once.
 #[test]
-fn the_mean_of_math_goes_with_the_results_of_the_channels() {
+fn the_power_values_are_of_one_signal() {
     let s = setup();
     let (mut big, mut small) = (tone_model(&s, 100, 50.0), tone_model(&s, 100, 25.0));
     let mut clipped = tone_model(&s, 100, 100.0);
@@ -3147,86 +3147,67 @@ fn the_mean_of_math_goes_with_the_results_of_the_channels() {
         sh.upload_spans(&mut *m, true);
         *sh.latest_meas(Some(&s), REC).expect("published")
     };
-    let own = |l: &LatestMeas| l.math.levels.map(|m| m.mean_milli(0));
+    let own = |l: &LatestMeas| l.math.run.levels.map(|m| m.mean_milli(0));
+    let mean = |l: &LatestMeas| l.math.power.map(|p| p.mean);
     let first = run(&mut sh, &mut big, 0, None);
-    assert!(first.math_mean.is_some() && first.math_mean == own(&first));
-    assert!(first.paired_since(None));
+    assert!(mean(&first).is_some() && mean(&first) == own(&first));
     let between = run(&mut sh, &mut small, 20, None);
     assert_ne!(own(&between), own(&first), "Math is measured in every run");
-    assert_eq!(between.math_mean, first.math_mean);
-    assert!(!between.paired_since(Some(first.seq)));
+    assert_eq!(between.math.power, first.math.power);
     let whole = run(&mut sh, &mut small, 600, None);
-    assert_eq!(whole.math_mean, own(&between));
+    assert_eq!(whole.math.power.map(|p| (p.mean, p.seq)), own(&between).map(|m| (m, whole.seq)));
     let after = run(&mut sh, &mut small, 620, None);
-    assert!(after.paired_since(Some(between.seq)), "the run before the newest measured all");
-    assert!(!after.paired_since(Some(whole.seq)));
+    assert_eq!(after.math.power, whole.math.power, "not measured again");
     let over = run(&mut sh, &mut clipped, 640, None);
-    assert!(over.math_mean.is_none() && over.paired_since(Some(after.seq)));
-    // the channels are older than Math: they take their turns first
-    let turns = [1200, 1210, 1220].map(|ms| run(&mut sh, &mut big, ms, fft).math_mean);
-    assert_eq!(turns, [None, None, own(&first)], "FFT: the newest");
-    // the statistics take a mean with the channels only when it stands since before their turns
-    let paired = |sh: &mut TakeRunner, m: &mut Model, ms: u32| {
-        let last = sh.latest_meas(Some(&s), REC).unwrap().seq;
-        [0, 10, 20].map(|at| run(sh, m, ms + at, fft).paired_since(Some(last)))
+    assert_eq!(over.math.power, None, "a clipped product");
+    let turns = |sh: &mut TakeRunner, m: &mut Model, ms: u32| {
+        [0, 10, 20].map(|at| run(sh, m, ms + at, fft).math.power)
     };
-    assert_eq!(paired(&mut sh, &mut big, 1800), [false, false, true], "steady");
-    assert_eq!(paired(&mut sh, &mut small, 2400), [false; 3], "the signal has changed");
-    assert_eq!(paired(&mut sh, &mut small, 3000), [false, false, true], "steady again");
+    assert_eq!(turns(&mut sh, &mut big, 1200), [None; 3], "no Math result to compare with");
+    let steady = turns(&mut sh, &mut big, 1800);
+    assert_eq!((steady[0], steady[1], steady[2].map(|p| p.mean)), (None, None, own(&first)));
+    assert_eq!(turns(&mut sh, &mut small, 2400), [steady[2]; 3], "the signal has changed");
+    let again = turns(&mut sh, &mut small, 3000);
+    assert_eq!((again[0], again[1]), (steady[2], steady[2]));
+    assert_eq!(again[2].map(|p| p.mean), own(&whole), "steady again");
     choice(&mut sh, 1);
-    assert_eq!(sh.latest_meas(Some(&s), REC).unwrap().math_mean, None, "another choice");
+    assert!(sh.latest_meas(Some(&s), REC).unwrap().math.power.is_none(), "another choice");
 }
 
-/// Runs with an FFT take, the channels first and Math last in the turns: a look that comes only
-/// after later runs (the measure tick is slower than the runs) still sees the pair of a steady
-/// signal until the next run of CH1, and sees no pair when a Math run met another signal.
+/// Beside an FFT take a clipped channel takes the power values away with its own run, and they come
+/// back only from whole results of one signal.
 #[test]
-fn a_late_look_pairs_no_mean_of_another_signal() {
+fn a_clipped_channel_beside_an_fft_takes_the_power_values_away() {
     let s = setup();
-    let (mut big, mut small) = (tone_model(&s, 100, 50.0), tone_model(&s, 100, 25.0));
-    let take = FftTake { size: FftSize::K8, source: scope_core::take::FftSource::Ch1 };
-    let fft = Some(fft::FftRequest::new(take, fft::Window::Hann));
+    let (mut whole, mut clipped) = (tone_model(&s, 100, 50.0), tone_model(&s, 100, 150.0));
     let (mut sh, _ro) = fresh();
-    sh.set_math(OpChoice::of(3), [1, 1], true);
-    let mut run = |m: &mut Model, ms: u32| -> LatestMeas {
-        let rec = RunRecord { setup: Some(&s), held: true, view: REC };
-        sh.start(&mut *m, rec, RunReads { fft, ..Default::default() }, ms, Holder::TakeRun)
-            .expect("start");
-        while sh.active() {
-            sh.poll(&mut *m, Some(&s), ms, REC, &mut ());
-        }
-        sh.upload_spans(&mut *m, true);
-        *sh.latest_meas(Some(&s), REC).expect("published")
+    let mut run = spaced_runs(&s, &mut sh);
+    let mut has = |m: &mut Model, turn: u32| {
+        [0, 100, 200].map(|at| run(m, true, turn * 500 + at).math.power.is_some())
     };
-    let mut turns = |ms: u32, models: [bool; 3]| {
-        let mut at = ms;
-        models.map(|is_big| {
-            at += 10;
-            run(if is_big { &mut big } else { &mut small }, at)
-        })
-    };
-    let first = turns(0, [true; 3]);
-    assert!(first[0].math_mean.is_none() && first[0].ch[0].levels.is_some(), "channels first");
-    assert!(first[2].math_mean.is_some(), "Math ends the turns");
-    let steady = turns(600, [true; 3]);
-    let looks = steady.map(|l| l.paired_since(Some(first[2].seq)));
-    assert_eq!(looks, [false, false, true], "steady: the pair stands from the Math run");
-    // runs without a due lane: the pair stands for the late look
-    let idle = turns(640, [true; 3]);
-    let looks = idle.map(|l| l.paired_since(Some(first[2].seq)));
-    assert_eq!(looks, [true; 3], "no lane due: the look after each of them sees the pair");
-    let channel = turns(1100, [true; 3]);
-    let looks = channel.map(|l| l.paired_since(Some(first[2].seq)));
-    assert_eq!(looks, [false, false, true], "after the next CH1 run only the Math run's pair");
-    let changed = turns(1700, [false; 3]);
-    let looks = changed.map(|l| l.paired_since(Some(channel[2].seq)));
-    assert_eq!(looks, [false; 3], "the Math run met another signal");
-    let again = turns(2300, [false, true, true]);
-    let looks = again.map(|l| l.paired_since(Some(changed[2].seq)));
-    assert_eq!(looks, [false; 3], "the run of CH1 met the signal before, Math the new one");
-    let steady = turns(2900, [true; 3]);
-    let looks = steady.map(|l| l.paired_since(Some(again[2].seq)));
-    assert_eq!(looks, [false, false, true], "steady again");
+    assert_eq!(has(&mut whole, 0), [false; 3]);
+    assert_eq!(has(&mut whole, 1), [false, false, true]);
+    assert_eq!(has(&mut clipped, 2), [false; 3], "from the run of CH1 on");
+    assert_eq!(has(&mut whole, 3), [false; 3], "Math was clipped before");
+    assert_eq!(has(&mut whole, 4), [false, false, true]);
+}
+
+/// A steady signal beside an FFT take gives new power values once per turn of Math, at any number
+/// of runs between: the statistics count each number once.
+#[test]
+fn a_steady_signal_beside_an_fft_renews_the_power_values_once_per_math_turn() {
+    let s = setup();
+    let mut m = tone_model(&s, 100, 50.0);
+    for step in [40, 100] {
+        let (mut sh, _ro) = fresh();
+        let mut run = spaced_runs(&s, &mut sh);
+        let looks: Vec<_> = (0..5000).step_by(step).map(|ms| run(&mut m, true, ms)).collect();
+        let mut seqs: Vec<_> = looks.iter().filter_map(|l| Some(l.math.power?.seq)).collect();
+        seqs.dedup();
+        let turns: Vec<_> = (2..=looks.last().unwrap().seq).collect();
+        assert_eq!(seqs, turns, "every Math turn after the first one");
+        assert!(turns.len() >= 7, "{turns:?}");
+    }
 }
 
 /// The runs of an FFT take (or none) of a Math source, 100 ms apart as the live runs are, so that
@@ -3250,24 +3231,40 @@ fn spaced_runs<'a>(
     }
 }
 
-/// After the run of a lane that leaves the three results apart, the next run without an FFT take
-/// measures Math alone (the channels are younger than MEAS_RENEW_MS) and raises `seq` by one: that
-/// is no pair of the three, however the no-pair state is marked.
+/// After the run of one channel the next run without an FFT take measures Math alone (the channels
+/// are younger than MEAS_RENEW_MS): that is no measurement of all three on one signal.
 #[test]
-fn a_run_of_math_alone_after_a_channel_run_is_no_pair() {
+fn a_run_of_math_alone_after_a_channel_run_keeps_the_power_values() {
     let s = setup();
     let mut m = tone_model(&s, 100, 50.0);
     let (mut sh, _ro) = fresh();
     let mut run = spaced_runs(&s, &mut sh);
-    let turns = [0, 100, 200].map(|ms| run(&mut m, true, ms));
-    assert!(turns[2].math_mean.is_some(), "Math ends the turns");
-    let channel = run(&mut m, true, 500);
-    assert_eq!(channel.seq, turns[2].seq, "the run of CH1 is no Math measurement");
-    assert!(!channel.paired_since(Some(turns[2].seq)), "the run of CH1 itself");
-    let alone = run(&mut m, false, 510);
+    let turns = [0, 100, 200, 500, 600, 700].map(|ms| run(&mut m, true, ms));
+    let power = turns[5].math.power.expect("the second Math run");
+    let channel = run(&mut m, true, 1000);
+    assert_eq!(channel.seq, turns[5].seq, "the run of CH1 is no Math measurement");
+    let alone = run(&mut m, false, 1010);
     assert_eq!(alone.seq, channel.seq + 1, "Math alone is measured (a new measurement)");
-    assert!(!alone.paired_since(Some(channel.seq)), "Math alone: no pair of the three");
-    assert!(!alone.paired_since(Some(turns[2].seq)), "also for a look that missed the run of CH1");
+    assert_eq!([channel, alone].map(|l| l.math.power), [Some(power); 2]);
+}
+
+/// The FFT goes off for one run between the turns of the channels, and the signal changes there:
+/// Math of that run is no proof for the channel measured before it.
+#[test]
+fn a_run_of_math_alone_between_the_channel_runs_pairs_no_older_channel() {
+    let s = setup();
+    let (mut big, mut small) = (tone_model(&s, 100, 50.0), tone_model(&s, 100, 25.0));
+    let (mut sh, _ro) = fresh();
+    let mut run = spaced_runs(&s, &mut sh);
+    let old = [0, 100, 200, 500, 600, 700].map(|ms| run(&mut big, true, ms))[5];
+    let old = power_shown(&old).expect("the second Math run");
+    run(&mut big, true, 1000);
+    run(&mut small, false, 1050);
+    let looks: Vec<_> =
+        (11..30).map(|k| power_shown(&run(&mut small, true, k * 100)).expect("a value")).collect();
+    let new = looks[18];
+    assert!(3 * new[0] < old[0], "{old:?} {new:?}");
+    assert!(looks.iter().all(|&l| l == old || l == new), "{old:?} {looks:?}");
 }
 
 /// The AC part of Math decides too: at 90 degrees between the channels the mean of the product is
@@ -3281,21 +3278,55 @@ fn a_changed_amplitude_at_a_zero_mean_is_no_pair() {
     let (mut sh, _ro) = fresh();
     let mut run = spaced_runs(&s, &mut sh);
     let first = [0, 100, 200].map(|ms| run(&mut big, true, ms));
-    let before = first[2].math_mean.expect("Math measured");
+    let math = |l: &LatestMeas| l.math.run.levels.expect("Math measured");
+    let before = math(&first[2]).mean_milli(0);
     assert!(before.abs() < 1000, "the mean of the product is {before} milli-codes");
-    let halved = [500, 600, 700].map(|ms| run(&mut small, true, ms));
-    assert!(halved[2].math_mean.is_some_and(|m| m.abs() < 1000));
-    assert!(
-        halved[2].math_var < first[2].math_var / 8,
-        "{} {}",
-        halved[2].math_var,
-        first[2].math_var
-    );
-    assert!(!halved[2].paired_since(Some(first[2].seq)), "the amplitude halved between");
-    let steady = [1000, 1100, 1200].map(|ms| run(&mut small, true, ms));
-    assert!(steady[2].paired_since(Some(halved[2].seq)), "the same signal in both Math runs");
-    let again = [1500, 1600, 1700].map(|ms| run(&mut small, true, ms));
-    assert!(again[2].paired_since(Some(steady[2].seq)), "and again");
+    let steady = [500, 600, 700].map(|ms| run(&mut big, true, ms));
+    let old = steady[2].math.power.expect("the same signal in both Math runs");
+    let halved = [1000, 1100, 1200].map(|ms| run(&mut small, true, ms));
+    assert!(math(&halved[2]).mean_milli(0).abs() < 1000);
+    let variance = [&steady[2], &halved[2]].map(|l| math(l).variance());
+    assert!(variance[1] < variance[0] / 8, "{variance:?}");
+    assert_eq!(halved.map(|l| l.math.power), [Some(old); 3], "the amplitude halved between");
+    let steady = [1500, 1600, 1700].map(|ms| run(&mut small, true, ms));
+    let new = steady[2].math.power.expect("the same signal in both Math runs");
+    assert!(new.rms[0] * 3 < old.rms[0] * 2, "{old:?} {new:?}");
+}
+
+/// The apparent power (of 1 VA per division) and the power factor as the readers show them.
+fn power_shown(l: &LatestMeas) -> Option<[i64; 2]> {
+    use scope_core::chan_math::Unit;
+    use scope_core::measure::{Kind, raw};
+    let power = l.math.power?;
+    let value = |k| power.value(Unit::Product(1_000_000_000), k).map(raw);
+    Some([value(Kind::Apparent)?, value(Kind::PowerFactor)?])
+}
+
+/// The amplitude of both inputs jumps at any run of the turns beside an FFT take: every look shows
+/// the power values before the jump or those after it, never none and never a mix, and the new ones
+/// at most 2 s after the jump.
+#[test]
+fn an_amplitude_jump_beside_an_fft_shows_the_old_or_the_new_power() {
+    let s = setup();
+    let (mut big, mut small) = (tone_model(&s, 100, 50.0), tone_model(&s, 100, 25.0));
+    for (jump, to_small) in (15..20).flat_map(|jump| [(jump, true), (jump, false)]) {
+        let (mut sh, _ro) = fresh();
+        let mut run = spaced_runs(&s, &mut sh);
+        let looks: Vec<_> = (0..40)
+            .map(|k| {
+                let m = if (k >= jump) == to_small { &mut small } else { &mut big };
+                power_shown(&run(m, true, k * 100))
+            })
+            .collect();
+        let (old, new) = (looks[14].expect("the old signal"), looks[39].expect("the new signal"));
+        assert!(old[0].max(new[0]) > 3 * old[0].min(new[0]), "{old:?} {new:?}");
+        assert!(old[1] >= 950 && new[1] >= 950, "{old:?} {new:?}");
+        for (k, look) in looks.iter().enumerate().skip(14) {
+            let of = |v: [i64; 2]| *look == Some(v);
+            let late = k as u32 >= jump + 20;
+            assert!(of(new) || of(old) && !late, "jump at run {jump}, run {k}: {looks:?}");
+        }
+    }
 }
 
 /// The variance of the Math levels is exact for a plain signal and does not overflow at the
@@ -3984,7 +4015,7 @@ fn math_source_runs(
         }
         sh.upload_spans(&mut m, true);
         let latest = *sh.latest_meas(Some(&s), REC).expect("published");
-        (latest, sh.latest_math(Some(&s), REC).copied(), m.pops - popped)
+        (latest, sh.latest_math(Some(&s), REC).map(|m| m.run), m.pops - popped)
     }
 }
 

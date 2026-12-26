@@ -52,9 +52,8 @@ fn digest(value: &impl core::fmt::Debug) -> u32 {
 /// `linear` and `dbv`, a compute step as its number, the held split as `RecSplit(n)` with
 /// `i32::MIN` for none, three types of the level measurement and the run's measure copy `RunMeas`
 /// under their names of then, the copy with the flag `math`, never set in it, the timing result
-/// without its `no_period` field while that is None, the published results without `math_mean` and
-/// `paired_seq` while the mean is None, without `math_var`, and the mark of no pair as the number
-/// after the run's.
+/// without its `no_period` field while that is None, and the Math result `MathMeas` as its `run`
+/// while it has no power values.
 fn recorded_words(mut text: std::string::String) -> std::string::String {
     for (unit, linear, dbv) in [("Db", false, false), ("Linear", true, false), ("DbV", false, true)]
     {
@@ -81,28 +80,13 @@ fn recorded_words(mut text: std::string::String) -> std::string::String {
     // the timing result's `no_period` field was not there; a set one (a PEAK pair read that
     // missed cycles) stays in the text and so in the digest
     text = text.replace(", no_period: None", "");
-    // the mean of Math beside the channels and the number of its run were not there; a set mean
-    // stays in the digest
-    // the variance of the Math levels beside it was not there either; the no-pair state was the
-    // number after the run's
-    while let Some(at) = text.find(", math_var: ") {
-        let end = at + text[at..].find(", paired_seq: ").expect("the pair mark");
-        text.replace_range(at..end, "");
-        let mark = at + ", paired_seq: ".len();
-        let seq = &text[..at];
-        let seq = seq.rfind("seq: ").map(|s| &seq[s + 5..]).and_then(|s| s.split(',').next());
-        let seq: u32 = seq.and_then(|s| s.parse().ok()).expect("the number of the run");
-        if text[mark..].starts_with("None") {
-            text.replace_range(mark..mark + 4, &(seq + 1).to_string());
-        } else {
-            let close = mark + text[mark..].find(')').expect("the mark");
-            let number = text[mark + 5..close].to_string();
-            text.replace_range(mark..close + 1, &number);
-        }
-    }
-    while let Some(at) = text.find("math_mean: None, paired_seq: ") {
-        let end = at + text[at..].find("ch: [").expect("the results of the channels");
-        text.replace_range(at..end, "");
+    // the power values beside the Math result were not there; set ones stay in the digest
+    while let Some(at) = text.find("MathMeas { run: ") {
+        let tail = at + text[at..].find(", power: ").expect("the power values");
+        let none = ", power: None }";
+        let end = if text[tail..].starts_with(none) { tail + none.len() } else { tail };
+        text.replace_range(tail..end, "");
+        text.replace_range(at..at + "MathMeas { run: ".len(), "");
     }
     // the split of a record is `RecordView::split`; the recorded Setup text carries "none held"
     text = text.replace("seg_lp: ", &std::format!("rec_split: RecSplit({}), seg_lp: ", i32::MIN));

@@ -619,7 +619,7 @@ mod tests {
             for (k, slot) in vals.iter_mut().enumerate() {
                 *slot = Some(Value::Uv(100_000 * (i + 1) * (k as i64 + 1)));
             }
-            st.push(&vals, true);
+            st.push(&vals, None);
         }
         st.latch_shown();
         let empty = scope_core::measure::Stats::new();
@@ -657,7 +657,7 @@ mod tests {
         let mut st = scope_core::measure::Stats::new();
         let mut a = [None; Kind::COUNT];
         a[0] = Some(Value::MilliHz(1_000_000));
-        st.push(&a, true);
+        st.push(&a, None);
         let view = MeasureView {
             mask: 0b11_1111,
             ch: Source::CH1,
@@ -720,7 +720,7 @@ mod tests {
         let mut st = scope_core::measure::Stats::new();
         let mut a = [None; Kind::COUNT];
         a[0] = Some(Value::MilliHz(1_000_000));
-        st.push(&a, true);
+        st.push(&a, None);
         let view = MeasureView {
             mask: 0b11_1111,
             ch: Source::CH1,
@@ -854,7 +854,7 @@ mod tests {
         let mut all = [None; Kind::COUNT];
         for uv in [200_000, 1_000_000, -300_000] {
             all[5] = Some(Value::Uv(uv));
-            st.push(&all, true);
+            st.push(&all, None);
         }
         let (hi, lo) = trend_labels(5, &st, LevelUnit::Probe(Probe::X10)).unwrap();
         assert_eq!((hi.as_str(), lo.as_str()), ("Mx:10.00V", "Mn:-3.000V"));
@@ -895,7 +895,7 @@ mod tests {
         let mut st = scope_core::measure::Stats::new();
         for i in 0..4 {
             vals[0] = Some(Value::Uv(100_000 * i));
-            st.push(&vals, true);
+            st.push(&vals, None);
         }
         let mask = 1 << 0 | 1 << 3 | 1 << 5;
         let v = MeasureView {

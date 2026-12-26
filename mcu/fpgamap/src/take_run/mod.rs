@@ -36,6 +36,7 @@ use scope_core::fft_mcu;
 use scope_core::fft_view::{self, Trace};
 use scope_core::hold::{self, Hold, HoldMode};
 use scope_core::meas_stream::{LevelHistogram, SignalLevels, Timing, TimingResult};
+use scope_core::measure::Power;
 use scope_core::setup::Setup;
 use scope_core::spans::LaneOwner;
 use scope_core::spans::{SPAN_COLS, Span};
@@ -118,6 +119,20 @@ impl RunMeas {
     }
 }
 
+/// The Math stream's result with the power values that go with it.
+#[derive(Clone, Copy, Debug)]
+pub struct MathMeas {
+    pub run: RunMeas,
+    /// From the last run that found both channels and Math on one signal (`publish_meas`), kept
+    /// until the next one; None before the first, and as soon as one of the three results gives no
+    /// power value.
+    pub power: Option<Power>,
+}
+
+impl MathMeas {
+    const NONE: Self = MathMeas { run: RunMeas::NONE, power: None };
+}
+
 /// The measure results of the newest finished run: its acquisition setup, record generation
 /// (acquire::record_gen), a sequence number (+1 per published run that renewed a lane of the
 /// measure source; a run that only carried their published values keeps it: the fw counts a changed
@@ -128,20 +143,10 @@ pub struct LatestMeas {
     pub setup: Setup,
     pub gen: u32,
     pub seq: u32,
-    /// The mean of the Math stream in milli-codes that goes with `ch`, from the same record (runs
-    /// with an FFT take: the newest); None = not measured, or the newest is clipped.
-    pub math_mean: Option<i32>,
-    /// The variance of the Math levels (code squared, `SignalLevels::variance`) beside
-    /// `math_mean`, 0 while that is None: the AC part, which `still_the_same` compares too.
-    pub math_var: u32,
-    /// `seq` as of the last run that gave a `math_mean` of the signal in `ch`, or took it away; an
-    /// FFT run gives one when the mean and variance are still those from before the channels'
-    /// turns. None (`paired_since` is false) once a later run renewed one of the three alone.
-    pub paired_seq: Option<u32>,
     /// The channels' results; with a Math source up to MEAS_RENEW_MS older than the run.
     pub ch: [RunMeas; 2],
     /// The Math stream's result, empty with a channel source.
-    pub math: RunMeas,
+    pub math: MathMeas,
     /// The measure source of the run is the Math stream, not the channels.
     pub math_source: bool,
 }
@@ -152,20 +157,13 @@ impl LatestMeas {
         setup == Some(&self.setup) && self.gen == rec.gen
     }
 
-    /// A run after the one of number `last` renewed `paired_seq` (not only the newest run: several
-    /// can end between two looks); None = no run seen yet. False in the no-pair state.
-    pub fn paired_since(&self, last: Option<u32>) -> bool {
-        let runs = last.map_or(u32::MAX, |last| self.seq.wrapping_sub(last));
-        self.paired_seq.is_some_and(|paired| self.seq.wrapping_sub(paired) < runs)
-    }
-
     /// The result in lane slot `slot` (`Lane::slot`).
     fn of_slot(&self, slot: usize) -> &RunMeas {
-        self.ch.get(slot).unwrap_or(&self.math)
+        self.ch.get(slot).unwrap_or(&self.math.run)
     }
 
     fn of_slot_mut(&mut self, slot: usize) -> &mut RunMeas {
-        self.ch.get_mut(slot).unwrap_or(&mut self.math)
+        self.ch.get_mut(slot).unwrap_or(&mut self.math.run)
     }
 }
 
@@ -558,8 +556,7 @@ impl<'a> TakeRunner<'a> {
         // run's setup, generation and FFT stay), and the next run measures again.
         // The channels' values do not depend on the choice.
         if let Some(l) = self.res.latest_meas.as_mut() {
-            l.math = RunMeas::NONE;
-            (l.math_mean, l.math_var) = (None, 0);
+            l.math = MathMeas::NONE;
         }
         self.res.meas_renewed[Lane::Math.slot()] = RenewedAt::NEVER;
         // An FFT of the Math signal before is not one of this: with the view off or on Math the
@@ -735,9 +732,9 @@ impl<'a> TakeRunner<'a> {
     /// The Math stream's measure result of the newest finished run while it belongs to the shown
     /// record; None = no such result (the measure source is the channels, Math is not measured yet,
     /// or no run finished).
-    pub fn latest_math(&self, setup: Option<&Setup>, rec: RecordView) -> Option<&RunMeas> {
+    pub fn latest_math(&self, setup: Option<&Setup>, rec: RecordView) -> Option<&MathMeas> {
         let l = self.latest_meas(setup, rec)?;
-        (l.math_source && l.math.levels.is_some()).then_some(&l.math)
+        (l.math_source && l.math.run.levels.is_some()).then_some(&l.math)
     }
 
     /// The FFT summary of the newest finished FFT run while it belongs to the shown record (same

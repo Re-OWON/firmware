@@ -906,7 +906,6 @@ mod tests {
             levels: l,
             timing: None,
             run_mean: None,
-            math_mean: None,
             stats: Default::default(),
         };
         let c = ch_meas(&u, &s, ChannelId::Ch1);
@@ -1932,7 +1931,6 @@ mod tests {
             },
             timing: Some(TimingResult { rising: 10, last_rise, ..TimingResult::default() }),
             run_mean: None,
-            math_mean: None,
             stats: crate::measure::StatsRaw { events: 10, ticks: 12_500_000 },
         };
         let tall = ch_meas(&update(50), &s, ChannelId::Ch1);

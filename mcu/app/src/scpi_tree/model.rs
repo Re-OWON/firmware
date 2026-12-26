@@ -286,7 +286,7 @@ pub struct Facts<'a> {
     /// The held decode job (fw AcqState::decode), read by `:DECode:DATA?` / `:DECode:COUNt?`.
     pub decode: &'a scope_core::decode::job::DecodeJob,
     /// The Math measure result of the shown record (`:MEASurement:MATH`); None = no such run.
-    pub math: Option<&'a fpgamap::take_run::RunMeas>,
+    pub math: Option<&'a fpgamap::take_run::MathMeas>,
 }
 
 /// The facts of a run, read on demand: every call of a run gives the same sample, so a message sees

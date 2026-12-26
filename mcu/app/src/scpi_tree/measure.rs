@@ -30,8 +30,9 @@ pub(super) fn meas_query(
         Source::Channel(ch) => measure::value(m[ch.index()].as_ref()?, &setup, ch, kind),
         Source::Math => {
             let s = i.app().settings();
-            let u = source_update(source, s, &setup, m, i.facts().math)?;
-            math_value(kind, s, &setup, m, &u)
+            let math = i.facts().math;
+            let u = source_update(source, s, &setup, m, math)?;
+            math_value(kind, s, &setup, math?.power.as_ref(), &u)
         }
     });
     let factor = match source {
