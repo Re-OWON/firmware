@@ -258,7 +258,8 @@ impl Setup {
 /// doc), so X / Y show each channel at its own V/div per division (25 px) and its position moves the figure, as in the
 /// time view. The FPGA plots one dot per DUAL record element; one channel off = an empty plane.
 /// Live trace: the analog offset DAC carries the channel position, so render Y_POS/Y_OFF = 0 and
-/// Y_SCALE = 1.0
+/// Y_SCALE = 1.0.
+///
 /// HYPOTHESIS: the trace sits at its GND marker with these rows; a unit trace off its marker shows
 /// it wrong.
 pub fn render(setup: &Setup) -> Render {

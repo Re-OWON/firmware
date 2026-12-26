@@ -272,8 +272,8 @@ impl RefIo {
         self.shown.sync_menu(u)
     }
 
-    /// The menu bar closed by the menu time (main loop, Menu::tick): the "No waveform saved" line ends with it (block
-    /// review; a key that leaves the Reference menu goes through `RefIo::key_event`).
+    /// The menu bar closed by the menu time (main loop, Menu::tick): the "No waveform saved" line ends with it (a
+    /// key that leaves the Reference menu goes through `RefIo::key_event`).
     #[inline(never)]
     pub fn menu_closed(&mut self) {
         self.shown.menu_seen(false); // the caller redraws (the bar closed)

@@ -123,8 +123,9 @@ pub fn draw(f: &mut Frame, d: &DmmView) {
 }
 
 /// The page without a value: the user text `s` in `ink` and the dashes in the value place. With the function `last` of the latest
-/// measuring frame its name and unit are drawn as for a reading and the text moves right-aligned to `RANGE_END`
-/// (HYPOTHESIS: the S face GREY2 text takes the range text's place; the unit GREY2 like the dashes).
+/// measuring frame its name and unit are drawn as for a reading and the text moves right-aligned to `RANGE_END`.
+///
+/// HYPOTHESIS: the S face GREY2 text takes the range text's place; the unit GREY2 like the dashes.
 pub(crate) fn no_reading(f: &mut Frame, s: &str, ink: Code, last: Option<&dmm::Reading>) {
     match last.and_then(|r| Some((r, r.func?))) {
         Some((r, func)) => {
