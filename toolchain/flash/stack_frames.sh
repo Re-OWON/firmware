@@ -2,6 +2,10 @@
 # Stack frame rule (mcu/fw/src/stack_guard.rs: frames <= 1 KB keep an overflow close to the MPU guard at the RAM base,
 # where it faults and is recorded; the statics lie above the stack, an overflow never reaches them). Lists every function whose `sub sp` exceeds LIMIT in the release fw ELF and exits 1
 # when one is not in ALLOWED (main = the bottom frame, entered with the whole stack free; further allowances by name).
+# The count sees only `sub sp, #imm` per function: not alloca or a computed frame size,
+# not the depth of the call chain (the sum of frames on the longest path); the stack
+# painted on the unit (console high-water mark) covers both.
+# Exit 1 also when objdump lists no function at all (a wrong ELF would pass with 0 frames).
 # Gate: exit 1 also when main's frame > MAINMAX
 # (2048 B), when the total flash end + MARGIN > STATUS_PAGE (TOTAL-FLASH),
 # or when a hot symbol (fft_mcu SIN_Q, main, TakeRunner::poll and its per-step callees, Sweep::step) lies at or above HOT_END. The cold list (every
@@ -37,15 +41,16 @@ MAINMAX=2048
 MARGIN=4096     # free flash below STATUS_PAGE
 STACKMIN=$((65280 - 49972 - 1024))  # RAM less statics budget (mcu/README.md) less guard
 arm-none-eabi-objdump -d -C --no-show-raw-insn "$ELF" | awk -v lim=$LIMIT -v ok="$ALLOWED" -v mmax=$MAINMAX '
-  /^[0-9a-f]+ <.*>:$/ { fn = $0; next }
+  /^[0-9a-f]+ <.*>:$/ { fn = $0; nfn++; next }
   /sub(\.w|w)?[ \t]+sp, (sp, )?#[0-9]+/ {
     match($0, /#[0-9]+/); n = substr($0, RSTART + 1, RLENGTH - 1) + 0
     if (fn ~ /__cortex_m_rt_main/ && n > mf) mf = n   # main frame at any size (was only > lim: printed 0 B for 872)
     if (n > lim) { tag = (fn ~ ok) ? "allowed" : "OVER"; if (tag == "OVER") bad++; printf "%s %d %s\n", tag, n, substr(fn, 1, 120) }
   }
-  END { print (bad ? "FAIL" : "PASS"), bad + 0, "frame(s) >", lim
+  END { print (bad ? "FAIL" : "PASS"), bad + 0, "frame(s) >", lim, "in", nfn + 0, "fn read"
+        if (!nfn) print "FAIL no function read from the ELF (objdump listed none)"
         print (mf > mmax ? "FAIL main frame" : "PASS main frame"), mf + 0, "B (limit", mmax, "B)"
-        exit (bad || mf > mmax ? 1 : 0) }'
+        exit (bad || !nfn || mf > mmax ? 1 : 0) }'
 rc=$?
 # Fast-flash margin: GD32F303 runs zero-wait only below HOT_END; .rodata_fast (tables + hot crates + main loop) ends below it
 # (checked at the link, mcu/fw/memory.x). Prints the margin and the slow-region code size.

@@ -4,7 +4,7 @@
 //! 1024 B), based at the RAM base = aligned to any size by construction, no rounding loss. A
 //! deeper stack access faults on the guard; an access that jumps over it lands below 0x20000000
 //! (outside RAM), never on the statics: they are above the stack top. The stack-frame budget check
-//! in toolchain/flash fails below 14272 B stack total (= `_stack_start` - guard top; guard 1024 B).
+//! in toolchain/flash fails below 14284 B stack total (= `_stack_start` - guard top; guard 1024 B).
 //! MPU present on this part: MPU_TYPE 0x800 = 8 regions (read over SWD). `enable` disables every
 //! region but the guard (RASR is UNKNOWN at reset on ARMv7-M, and a bootloader ran before us), the
 //! count read from MPU_TYPE DREGION. The fault: data access to the guard -> MemManage (not

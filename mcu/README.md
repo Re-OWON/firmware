@@ -259,7 +259,7 @@ below are the gate output). `ELF` = `mcu/target/thumbv7em-none-eabihf/release/hd
 | code above 0x08040000 (`__etext` less 0x08040000) | 40844 B | | | `sh toolchain/flash/stack_frames.sh` |
 | total flash, app and its initial data | ends at 0x0807ac44 | 0x0807d000 less 4096 B = 0x0807c000 | 5052 B | `sh toolchain/flash/stack_frames.sh` |
 | static RAM (`.data` 28 B, `.bss`, `.preserved`) | 49296 B (RAM end 0x2000ff00 less `_stack_start` 0x20003e70) | 49972 B budget | 676 B | `arm-none-eabi-size -A ELF`, `arm-none-eabi-nm ELF` for `_stack_start` |
-| stack region (below the statics, 1024 B guard at its base) | 14960 B | at least 14272 B | 688 B | `sh toolchain/flash/stack_frames.sh` |
+| stack region (below the statics, 1024 B guard at its base) | 14960 B | at least 14284 B | 676 B | `sh toolchain/flash/stack_frames.sh` |
 | worst single stack frame | `main`, 1144 B | 2048 B for `main`, 1 KB for any other | 904 B | `sh toolchain/flash/stack_frames.sh` |
 | loop time per pass | measured on the scope at the next flash | | | console `LOOP?` |
 
