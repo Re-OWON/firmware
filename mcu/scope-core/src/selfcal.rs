@@ -158,17 +158,22 @@ impl Point {
     }
 }
 
-/// Converged when the mean is this close to the GND marker (milli-codes) or within half a DAC step,
-/// plus TOL_MARGIN_MC.
+/// Converged when the mean is this close to the GND marker (milli-codes) or within half a DAC step.
 pub const TOL_MC: i64 = 300;
-/// Margin on top of max(TOL_MC, half step) for the residual noise of the averaged mean.
+/// Margin of `tolerance_mc` for the noise and drift of a later reading.
 pub const TOL_MARGIN_MC: i64 = 150;
 
-/// Converged band (milli-codes) of an end point whose master DAC span is `span` (DAC codes over 2
-/// POS_SPAN pixels). `span` is not 0: `Cal::usable` refuses a calibration with equal end codes,
+/// The band (milli-codes) a corrected trace stays in, for a master DAC span `span` (DAC codes over
+/// 2 POS_SPAN pixels). `span` is not 0: `Cal::usable` refuses a calibration with equal end codes,
 /// `with_cell` a cell.
 pub fn tolerance_mc(span: i32) -> i64 {
-    TOL_MC.max(half_step_mc(span)) + TOL_MARGIN_MC
+    accept_mc(span) + TOL_MARGIN_MC
+}
+
+/// The error (milli-codes) a point ends with while closer DAC codes may exist: without
+/// TOL_MARGIN_MC, else a later reading has no margin left.
+fn accept_mc(span: i32) -> i64 {
+    TOL_MC.max(half_step_mc(span))
 }
 
 /// Half a DAC step in milli-codes.
@@ -178,7 +183,7 @@ fn half_step_mc(span: i32) -> i64 {
 
 /// The centre points (MID_POINT, BW_POINT) leave a first reading as it is only within this distance
 /// of their target (or half a DAC step, where the next code is no closer): the noise margin of the
-/// averaged mean. Later readings of the centre cell end at `tolerance_mc` as at the ends; those of
+/// averaged mean. Later readings of the centre cell end at `accept_mc` as at the ends; those of
 /// the bw_on cell do not, its target is already off the marker.
 const CENTRE_TOL_MC: i64 = TOL_MARGIN_MC;
 
@@ -195,11 +200,12 @@ fn bw_target_mc(left: [i16; 3], span: i32) -> i64 {
     (centre - middle).clamp(-limit, limit)
 }
 
-// One DAC code can move the averaged mean by more than twice the tolerance (+0.40 / -0.35 code
-// between two adjacent codes at CH2 range 4; 1.24 px for one code, 0.53 nominal, at CH2 range 9 end
-// point 1), so a bracket of adjacent codes ends whatever its error (SelfCal::channel).
-// HYPOTHESIS: an uneven DAC step (0.64-1.77x nominal over codes -4..+4 of CH1 range 9 end point 1);
-// a plateau over those codes shows it wrong. The bracket search is the same under either cause.
+// One DAC code can move the averaged mean by more than twice the tolerance, most of all at pos 0,
+// where the level crosses the mid-scale of the ADC. So a bracket of adjacent codes ends whatever
+// its error (SelfCal::channel): half of that step is the smallest error in reach.
+// HYPOTHESIS: the widths of the ADC codes differ; an input ramp at a fixed DAC code proves it. The
+// extra step follows the level, not the DAC code, and is as large for one DAC code as for many. The
+// bracket search is the same under any cause.
 
 /// Analog settle time (ms) after the attenuator relay switched (fe::RANGE_BITS atten, register
 /// 0x2A), before the step's records count. The level drifts by -15..-20 mV (about 1.2 px at 20
@@ -548,10 +554,15 @@ impl SelfCal {
         let first_at_centre = self.point == Point::Mid
             && self.below[c.index()].is_none()
             && self.above[c.index()].is_none();
+        // After the last move a reading within `tolerance_mc` ends the point: a closer code is no
+        // reason to fail the run.
+        let last = self.iter[c.index()] == MAX_ITER;
         let tolerance = if first_at_centre || self.point == Point::Bw {
             CENTRE_TOL_MC.max(half_step_mc(span))
-        } else {
+        } else if last {
             tolerance_mc(span)
+        } else {
+            accept_mc(span)
         };
         // within the tolerance, or no DAC code closer by the record's slope (nearer than half a DAC
         // step).
@@ -1712,8 +1723,8 @@ mod tests {
         let iters: Vec<_> = sc.trace().map(|e| e.iter).collect();
         assert_eq!(iters, [[1, 1], [2, 2], [3, 3], [3, 3]], "no NoConverge: 3 moves each");
 
-        // Range 10 end point 1 of the same run (reference, unchanged): 0 -> -2 / -4, then both
-        // within the tolerance.
+        // Range 10 end point 1 of the same run: 0 -> -2 / -4, then CH1 is done; CH2 (+386 mc, more
+        // than one code) goes on inside its bracket, the reading there is on the line of its ends.
         let mut sc = SelfCal { range: 10, point: Point::Hi, ..SelfCal::new() };
         assert_eq!(sc.step(&master, [flat(74374), flat(73937)]), Progress::Again);
         assert_eq!(
@@ -1721,11 +1732,40 @@ mod tests {
             (-2, -4)
         );
         assert_eq!(sc.step(&master, [flat(74853), flat(75386)]), Progress::Again);
+        assert_eq!(sc.position(), (10, Point::Hi, [1, 2]));
+        assert_eq!(sc.step(&master, [flat(74853), flat(75024)]), Progress::Again);
         assert_eq!(sc.position(), (10, Point::Mid, [0, 0]));
         assert_eq!(
             (sc.current()[ChannelId::Ch1][6][1], sc.current()[ChannelId::Ch2][6][1]),
-            (-2, -4)
+            (-2, -3)
         );
+    }
+
+    /// Recorded readings between TOL_MC and `tolerance_mc` with closer DAC codes left (at range 7
+    /// one code is about 50 mc): the point goes on. Ended there, the noise and drift of a later
+    /// reading put the trace outside `tolerance_mc`.
+    #[test]
+    fn reading_inside_the_noise_margin_is_corrected_further() {
+        let master = Cal::parse(TABLE).unwrap();
+        let at = |range, point| SelfCal { range, point, ..SelfCal::new() };
+        // range 7 dac_hi end: CH1 is done, CH2 is not.
+        let mut sc = at(7, Point::Hi);
+        assert_eq!(sc.step(&master, [flat(74934), flat(75388)]), Progress::Again);
+        assert_eq!(sc.position(), (7, Point::Hi, [0, 1]));
+        assert_ne!(sc.current().cell(ChannelId::Ch2, 7, Cell::Hi), 0);
+        // range 4 dac_hi end: the second code is still off by most of a step, the third is not.
+        let mut sc = at(4, Point::Hi);
+        for (ch1, code) in [(75734, 1), (75397, 2), (75001, 2)] {
+            assert_eq!(sc.step(&master, [flat(ch1), flat(75000)]), Progress::Again);
+            assert_eq!(sc.current().cell(ChannelId::Ch1, 4, Cell::Hi), code, "{ch1}");
+        }
+        assert_eq!(sc.position(), (4, Point::Mid, [0, 0]));
+        // range 6 centre, second reading.
+        let mut sc = at(6, Point::Mid);
+        for ch1 in [275, -424] {
+            assert_eq!(sc.step(&master, [flat(ch1), flat(0)]), Progress::Again);
+        }
+        assert_eq!(sc.position(), (6, Point::Mid, [2, 0]));
     }
 
     /// CH1 at -1 still 700 mc off (2.65 half steps, past the old bracket's 600 mc acceptance) on
@@ -1814,7 +1854,7 @@ mod tests {
     }
 
     /// On any monotone front end (per-code slope 0.3..2.5x the record) every run ends Done, and
-    /// every end point's code is within the tolerance or no worse than both neighbour codes.
+    /// every end point's code is within `tolerance_mc` or no worse than both neighbour codes.
     /// (Inside the tolerance a neighbour can be closer when the local slope is < 1x: the tolerance
     /// accepts by design.)
     #[test]
@@ -1822,6 +1862,7 @@ mod tests {
         let master = Cal::parse(TABLE).unwrap();
         let mut seed = 7u64;
         let (mut most_steps, mut steps_sum, mut points) = (0u32, 0u32, 0u32);
+        let mut in_margin = 0u32;
         for run in 0..1000 {
             let board = MonotoneTable::new(&master, &mut seed);
             let mut sc = SelfCal::new();
@@ -1882,6 +1923,8 @@ mod tests {
                         // (+1 mc: the search sees the mean rounded to whole milli-codes)
                         let no_worse = |n: i64| err <= off(n) + 1.0;
                         let best_of_neighbours = no_worse(k - 1) && no_worse(k + 1);
+                        let accepted = err <= accept_mc(span) as f64 + 0.5;
+                        in_margin += u32::from(!accepted && !best_of_neighbours);
                         assert!(
                             err <= tolerance_mc(span) as f64 + 0.5 || best_of_neighbours,
                             "run {run} ch{c} r{r} p{p} code {k} err {err}"
@@ -1895,6 +1938,8 @@ mod tests {
             most_steps,
             f64::from(steps_sum) / f64::from(points)
         );
+        // Only a point that used all its moves ends in the margin of `tolerance_mc`.
+        assert!(in_margin * 1000 < points * 2, "{in_margin} of {points} points x 2 channels");
     }
 
     #[test]
