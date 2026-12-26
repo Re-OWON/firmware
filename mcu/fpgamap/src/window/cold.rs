@@ -2,6 +2,15 @@
 //! `mcu/fw/memory.x` places each module of this name in the slow flash.
 use super::*;
 
+/// How many screen points a read-out makes and which of them it leaves out: `points` in all, without the first `skip`
+/// and the last `tail`.
+#[derive(Clone, Copy)]
+pub struct ScreenCut {
+    pub points: usize,
+    pub skip: usize,
+    pub tail: usize,
+}
+
 /// The taken, READY record of lane `ch` (a take of `take_window(display)`, see `screen_take`;
 /// `single` = the record format, `Place`; `record` = the samples of the record,
 /// `scope_core::setup::Partial::samples`) as `points` screen points; the caller releases the
@@ -24,11 +33,10 @@ pub fn screen_points_cut<B: Bus>(
     single: bool,
     display: &Window,
     record: Samples,
-    points: usize,
-    skip: usize,
-    tail: usize,
+    cut: ScreenCut,
     mut emit: impl FnMut(i8),
 ) {
+    let ScreenCut { points, skip, tail } = cut;
     let n = (display.win_len as usize).clamp(1, WIN_MAX as usize);
     let end = points.saturating_sub(tail);
     let (mut j, mut k) = (0usize, 0usize);

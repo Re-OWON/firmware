@@ -8,7 +8,6 @@ extern crate std;
 
 /// The record of the authors' instrument, only for tests marked `#[recorded("testdata/TABLE.BIN")]`: their expected values
 /// were worked out from that record.
-#[allow(dead_code)] // not every crate has such a test
 pub fn device_table() -> std::vec::Vec<u8> {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../testdata/TABLE.BIN");
     std::fs::read(path).unwrap_or_else(|e| panic!("{path}: {e}"))

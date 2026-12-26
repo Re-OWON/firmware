@@ -1,8 +1,6 @@
 //! Main-loop pass of the CDC console: line feed and the per-domain command handlers (one file per domain, cold: memory.x slow block).
 use crate::Hw;
-use crate::pass::state::{
-    AcqState, DiagState, FileState, Pass, Pending, PowerState, UiState, UsbState, Work,
-};
+use crate::pass::state::{DiagState, Pass, PowerState, Work};
 use app::frame_hold::FrameHoldStep;
 use console::{Action, Line, ScreenCmd};
 
@@ -81,40 +79,15 @@ use {
 };
 use {device::console_device, flash::console_flash, probe::console_probe};
 
-/// What a command leaves behind: its reply line (empty = no reply) and the work of later passes.
-#[cfg(feature = "debug-cmds")]
-pub(crate) struct Answer<'a> {
-    pub(crate) out: &'a mut Line,
-    pub(crate) pending: &'a mut Pending,
-}
-
 /// The held FRAME? of `console_dispatch`: served at the first pass that sees the shown frame complete or when its wait ran
 /// out. Own frame (its reply line kept console_dispatch above 1024 B at opt-level z).
 #[cfg(feature = "debug-cmds")]
 #[inline(never)]
-fn frame_hold_serve(
-    hw: &mut Hw,
-    acq: &mut AcqState,
-    ui: &mut UiState,
-    usb: &mut UsbState,
-    files: &mut FileState,
-    power: &mut PowerState,
-    pending: &mut Pending,
-    t: Pass,
-) {
-    if pending.frame_hold.step(t.ms, acq.take_run.shown_all_valid()) == FrameHoldStep::Serve {
+fn frame_hold_serve(hw: &mut Hw, w: &mut Work<'_>, power: &mut PowerState, t: Pass) {
+    if w.pending.frame_hold.step(t.ms, w.acq.take_run.shown_all_valid()) == FrameHoldStep::Serve {
         let mut out = Line::new();
-        console_screen(
-            Answer { out: &mut out, pending },
-            ScreenCmd::Frame,
-            hw,
-            acq,
-            ui,
-            usb,
-            files,
-            power,
-        );
-        queue_reply(usb.cdc_tx, out.as_bytes());
+        console_screen(&mut out, ScreenCmd::Frame, hw, w, power);
+        queue_reply(w.usb.cdc_tx, out.as_bytes());
     }
 }
 
@@ -136,7 +109,7 @@ pub(crate) fn console_dispatch(
     #[cfg(feature = "debug-cmds")]
     device::hang_due(hw, w.usb, w.files, w.pending, t);
     #[cfg(feature = "debug-cmds")]
-    frame_hold_serve(hw, w.acq, w.ui, w.usb, w.files, power, w.pending, t);
+    frame_hold_serve(hw, w, power, t);
     // a terminal that opens starts clean: no half line and no reply of the one before;
     // a bus reset clears DTR
     if console.link(w.usb.serial.dtr()) {
@@ -167,16 +140,14 @@ pub(crate) fn console_dispatch(
             Action::Screen(ScreenCmd::Frame) => {
                 match w.pending.frame_hold.request(t.ms, w.acq.take_run.shown_all_valid()) {
                     FrameHoldStep::Serve => {
-                        let a = Answer { out: &mut out, pending: w.pending };
-                        console_screen(a, ScreenCmd::Frame, hw, w.acq, w.ui, w.usb, w.files, power);
+                        console_screen(&mut out, ScreenCmd::Frame, hw, w, power);
                     }
                     FrameHoldStep::Idle => {} // held: other lines go on, the dump follows (step above)
                 }
             }
             #[cfg(feature = "debug-cmds")]
             Action::Screen(c) => {
-                let a = Answer { out: &mut out, pending: w.pending };
-                console_screen(a, c, hw, w.acq, w.ui, w.usb, w.files, power);
+                console_screen(&mut out, c, hw, w, power);
             }
             #[cfg(feature = "debug-cmds")]
             Action::Keys(c) => {

@@ -325,7 +325,12 @@ impl TrigModel {
             };
         }
 
-        // stage 3: the qualifier walks over the two samples of the beat
+        self.qualify(&r);
+        self.pipeline_end(&r, s, arm, force)
+    }
+
+    /// Stage 3 of `clock`: the qualifier walks over the two samples of the beat; `r` = the registers before the posedge.
+    fn qualify(&mut self, r: &Self) {
         let d = r.decoded;
         let settling = r.restarts.contains(&true);
         let by_zone = d.runt || d.slope;
@@ -377,7 +382,17 @@ impl TrigModel {
         };
         self.q_event = !settling && (hits[0] || hits[1] || (d.timeout && due && !r.consumed));
         self.q_lane = hits[1] && !hits[0];
+    }
 
+    /// Stages 4 to 6 of `clock`: the beat's way to the event; returns what `clock` returns.
+    fn pipeline_end(
+        &mut self,
+        r: &Self,
+        s: &TrigSettings,
+        arm: bool,
+        force: bool,
+    ) -> Option<TrigEvent> {
+        let d = r.decoded;
         // stages 4 and 5: a consumed timeout also removes its later beats that are on the way here (no serial engine)
         self.waited = r.q_event && !r.consumed;
         self.waited_lane = r.q_lane;

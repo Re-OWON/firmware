@@ -158,8 +158,9 @@ def read_wides():
     for n, (blk, rows, lsb, w, signed) in sorted(V.STATUS_FIELDS.items()):
         if len(rows) >= 2:
             assert lsb == 0 and not signed and w <= 64 and len(rows) <= 4, n
-            lines += ["/// %s: %d-bit value in %d read rows %s, low row first (regmap_v3.STATUS_FIELDS)." % (n, w, len(rows), ", ".join("0x%02X" % a for a in rows)),
-                  "pub const %s: crate::ReadWide<%d> = crate::ReadWide { rows: [%s], width: %d };" % (n.upper(), len(rows), ", ".join("0x%02X" % a for a in rows), w)]
+            row_list = ", ".join("0x%02X" % a for a in rows)
+            lines += ["/// %s: %d-bit value in %d read rows %s, low row first (regmap_v3.STATUS_FIELDS)." % (n, w, len(rows), row_list),
+                      "pub const %s: crate::ReadWide<%d> = crate::ReadWide { rows: [%s], width: %d };" % (n.upper(), len(rows), row_list, w)]
     return lines
 
 
@@ -305,8 +306,9 @@ def row_kind():
 
 def keyed_writes():
     """read rows a write also reaches (regmap_v3.STROBE_PATH write key)"""
+    keyed = ", ".join("(0x%02X, 0x%04X)" % (a, t[2]) for a, t in sorted(V.STROBE_PATH.items()) if t[2] is not None)
     return ["/// Read rows a write also reaches (regmap_v3.STROBE_PATH write key: 0xBE reload): (row, key), by address.",
-            "pub const KEYED_WRITES: &[(u8, u16)] = &[%s];" % ", ".join("(0x%02X, 0x%04X)" % (a, t[2]) for a, t in sorted(V.STROBE_PATH.items()) if t[2] is not None), ""]
+            "pub const KEYED_WRITES: &[(u8, u16)] = &[%s];" % keyed, ""]
 
 
 TABLES = (header, typed_rows, numbered_families, pairs, wide_values, read_wides, field_packers, addr_module,

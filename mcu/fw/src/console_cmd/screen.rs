@@ -1,12 +1,11 @@
 //! Console domain handler: screen: test screens, screenshots, read-back compares, band dumps, bus write test, note / focus / REF queries (cold: memory.x slow block by module pattern).
-use crate::console_cmd::Answer;
 use crate::pass::screen::{
     BandHw, FrameState, Glass, draw_screen, finish_sweep, held_refresh, screen_view,
     shot_hold_scope, sweep_finish, task_percent,
 };
 use crate::pass::screen::{ShotRefused, screenshot_flash};
 use crate::pass::state::{
-    AcqState, CDC_STORE, FileState, PowerState, ScsiT, Store, Time, UiState, UsbBusT, UsbState,
+    AcqState, CDC_STORE, FileState, PowerState, ScsiT, Store, Time, UiState, UsbBusT, Work,
 };
 use crate::pass::usb_io::pass_drive_step;
 use crate::{Hw, acquire, clock, shot_compare};
@@ -26,16 +25,13 @@ use usbd_serial::SerialPort;
 /// write test, note / focus / REF queries.
 #[inline(never)]
 pub(super) fn console_screen(
-    answer: Answer<'_>,
+    out: &mut Line,
     cmd: ScreenCmd,
     hw: &mut Hw,
-    acq: &mut AcqState,
-    ui: &mut UiState,
-    usb: &mut UsbState,
-    files: &mut FileState,
+    w: &mut Work<'_>,
     power: &PowerState,
 ) {
-    let Answer { out, pending } = answer;
+    let Work { acq, ui, usb, files, pending } = &mut *w;
     // Refused on a foreign image and while another reader owns the read-out; the claim lasts until this handler returns.
     let admitted =
         ReadBack::of(&cmd).map_or(Ok(None), |r| r.admit(&ui.image, acq.acquire.readout()));
@@ -53,7 +49,7 @@ pub(super) fn console_screen(
             out.say(reply::screen(n, name, words, us));
         }
         ScreenCmd::Shot(pace_us) => {
-            shot_compare(Answer { out, pending }, pace_us, hw, acq, ui, usb, power, files);
+            shot_compare(out, pace_us, hw, w, power);
         }
         // The screen as console lines (fpgamap::glass::frame_dump), no read-back, no
         // flash write, no FPGA register beyond the band sweep finished first; one handler invocation.
@@ -129,17 +125,8 @@ fn pixels_query(out: &mut Line, hw: &mut Hw, start: u32) {
 
 /// SHOT?: finish the running sweep, then the read-back compare of the glass.
 #[inline(never)]
-fn shot_compare(
-    answer: Answer<'_>,
-    pace_us: u32,
-    hw: &mut Hw,
-    acq: &mut AcqState,
-    ui: &mut UiState,
-    usb: &mut UsbState,
-    power: &PowerState,
-    files: &mut FileState,
-) {
-    let Answer { out, pending } = answer;
+fn shot_compare(out: &mut Line, pace_us: u32, hw: &mut Hw, w: &mut Work<'_>, power: &PowerState) {
+    let Work { acq, ui, usb, files, pending } = &mut *w;
     // the compare holds the pass for a whole read-back: LOOP? exempt
     pending.loop_exempt = true; // the compare holds its pass (0.7 to 0.9 s)
     // A key in the same pass (or the same CDC packet) requested a redraw, or a sweep is half

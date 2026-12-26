@@ -81,14 +81,12 @@ pub(super) fn crossing_at(x: &[i8], trig: i32, m: i32, e: Edge, ratio: u16, vect
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))] // ETS-only, once per ETS record; size over speed
 pub fn with_place(p: crate::hold::EtsPhase, t: &Take, gain: i16) -> crate::hold::EtsPhase {
-    let Take { x, win, acq, ratio, edge, vectors } = *t;
+    let Take { x, win, acq, edge, .. } = *t;
     if !p.ok {
         return p;
     }
     let trig = trig_index(win, acq);
-    match bracket(x, trig, edge)
-        .and_then(|m| ets_place(x, trig, m, edge, win, ratio, vectors, gain))
-    {
+    match bracket(x, trig, edge).and_then(|m| ets_place(t, trig, m, gain)) {
         Some(place) => crate::hold::EtsPhase { place, ..p },
         None => crate::hold::EtsPhase { ok: false, ..p },
     }
