@@ -4,8 +4,9 @@
 //! Writes: every erase/program address passes `fpgamap::image::erase_ok` (a 64 KiB block) /
 //! `program_ok` (one page in slot A [0, 0x0C0000) or slot B [0x100000, 0x200000); block 0x0D0000 is
 //! never programmed); no chip-erase command. Bus gate (`fpgamap::spi1bus::write_gate`): reg 0x49 ==
-//! 1 for 20 reads in a row, or a quiet bus over 50 ms, else `BusBusy` (an FPGA without a configured
-//! image may still drive the bus).
+//! 1 for 20 reads in a row, or a quiet bus over 50 ms, else `BusBusy` (an FPGA without a
+//! configured image may still drive the bus). A program with no FPGA bus passes [`no_fpga_bus`] as
+//! `ready` and takes the quiet way only.
 
 use crate::clock::Clock;
 use crate::gpio::PinMode;
@@ -37,8 +38,14 @@ const RELEASED: HighModes = HighModes::new(PIN_CS, [PinMode::InputFloating; 4]);
 /// PB12..PB15 released (the one writer): SPI1 between operations, the FPGA bus boot init, the FPGA
 /// reload.
 #[inline(always)]
-pub(crate) fn release_pins(gpiob: &PortB) {
+pub fn release_pins(gpiob: &PortB) {
     gpiob.set_high_modes(RELEASED);
+}
+
+/// The `ready` of a program that has no FPGA register bus (the RAM loader): reg 0x49 is never 1, so
+/// the write gate takes the quiet-bus way only.
+pub fn no_fpga_bus() -> u16 {
+    0
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -82,8 +89,8 @@ impl Spi1Flash {
     }
 
     /// `new` on the chip double (drivers/src/nor_host.rs): no register write.
-    #[cfg(test)]
-    pub(crate) fn host(spi: pac::SPI1, clock: Clock) -> Self {
+    #[cfg(feature = "test-support")]
+    pub fn host(spi: pac::SPI1, clock: Clock) -> Self {
         Spi1Flash { spi, clock }
     }
 
@@ -172,19 +179,19 @@ impl Spi1Flash {
         result
     }
 
-    #[cfg(not(test))]
+    #[cfg(not(feature = "test-support"))]
     fn enable(&self) {
         self.spi.ctl0.modify(|_, w| w.spien().set_bit());
     }
-    #[cfg(not(test))]
+    #[cfg(not(feature = "test-support"))]
     fn disable(&self) {
         crate::nor::sent(self.spi.wire()); // a stuck block is switched off all the same
         self.spi.ctl0.modify(|_, w| w.spien().clear_bit());
     }
     /// The chip double (drivers/src/nor_host.rs) has no peripheral to switch.
-    #[cfg(test)]
+    #[cfg(feature = "test-support")]
     fn enable(&self) {}
-    #[cfg(test)]
+    #[cfg(feature = "test-support")]
     fn disable(&self) {}
 
     /// The NOR core on SPI1 with PB12 as CS (only inside `with_bus`, which owns the pins).

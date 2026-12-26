@@ -7,8 +7,8 @@
 //! so the mean is divided by [`READING_HIGH_PERMILLE`]. The verdict latches: once `PowerOff`, it
 //! stays.
 //!
-//! HYPOTHESIS: the divider ratio and the 3 % are the board's; a unit reading against a meter
-//! proves both.
+//! HYPOTHESIS: the divider ratio (`drivers::adc`) and the 3 % are the board's; a unit reading
+//! against a meter proves both.
 
 pub use ui::power_floor::Low;
 
@@ -31,25 +31,6 @@ pub fn flash_floor(reading_mv: Option<u32>) -> Result<(), Low> {
         Some(mv) if mv < FLASH_MIN_READING_MV => Err(Low::Below(mv)),
         Some(_) => Ok(()),
     }
-}
-
-/// Internal reference voltage (nominal, mV).
-const VREFINT_MV: u32 = 1200;
-/// Battery divider ratio in per mille (see the module header).
-const DIVIDER_PERMILLE: u32 = 1459;
-/// Highest 12-bit conversion result.
-const FULL_SCALE: u32 = 4095;
-/// Supply range of the MCU (GD32F303 operating conditions, mV). A reference conversion that gives a
-/// supply outside it is a failed conversion: the MCU would not run.
-const SUPPLY_MV: core::ops::RangeInclusive<u32> = 2600..=3600;
-
-/// Supply and battery voltage (mV) of one reading. None = the reference conversion failed, so there
-/// is no reading (a failed one must not count as an empty battery).
-pub fn millivolts(battery_raw: u32, vrefint_raw: u32) -> Option<(u32, u32)> {
-    let supply_mv = (VREFINT_MV * FULL_SCALE).checked_div(vrefint_raw)?;
-    SUPPLY_MV
-        .contains(&supply_mv)
-        .then(|| (supply_mv, battery_raw * supply_mv / FULL_SCALE * DIVIDER_PERMILLE / 1000))
 }
 
 /// Cutoff on the corrected mean (mV).
@@ -194,20 +175,13 @@ mod tests {
     }
 
     #[test]
-    fn failed_reference_conversion_is_no_reading() {
-        assert_eq!(millivolts(3150, 1462), Some((3361, 3771)));
-        for vrefint_raw in [0, 1, 255, 256, 1364, 1891, 4095] {
-            assert_eq!(millivolts(3150, vrefint_raw), None, "raw {vrefint_raw}");
-        }
-        // one failed conversion between good ones at 3.7 V does not switch the unit off
+    fn one_missing_reading_between_good_ones_does_not_switch_off() {
+        // 3.7 V readings (the ADC gives None for a failed reference conversion): one gap between
+        // good ones does not switch the unit off
         let mut l = LowBattery::new();
         for i in 0..3 * WINDOW {
-            let vrefint_raw = if i == WINDOW + 3 { 0 } else { 1462 };
-            assert_eq!(
-                l.push(millivolts(3091, vrefint_raw).map(|(_, mv)| mv)),
-                Verdict::Ok,
-                "poll {i}"
-            );
+            let reading = if i == WINDOW + 3 { None } else { Some(3700) };
+            assert_eq!(l.push(reading), Verdict::Ok, "poll {i}");
         }
     }
 

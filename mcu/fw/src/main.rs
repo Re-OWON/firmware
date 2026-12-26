@@ -43,26 +43,10 @@
     )
 )]
 mod acquire;
-#[cfg_attr(
-    test,
-    expect(
-        dead_code,
-        reason = "host test build: the pass loop and the hardware paths are not run"
-    )
-)]
-mod adc;
 #[cfg(test)]
 #[path = "../build_id.rs"]
 mod build_id;
 mod cdc_tx;
-#[cfg_attr(
-    test,
-    expect(
-        dead_code,
-        reason = "host test build: the pass loop and the hardware paths are not run"
-    )
-)]
-mod config_flash;
 #[cfg_attr(
     not(feature = "debug-cmds"),
     expect(
@@ -186,7 +170,7 @@ mod usb;
 #[path = "../../usbd/tests/model/mod.rs"]
 mod usbd_model;
 use console_cmd::console_dispatch;
-use drivers::{clock, drive_flash, gpio, msc, nor, ports};
+use drivers::{adc, clock, config_flash, drive_flash, gpio, msc, nor, ports};
 use fpgamap::glass::display;
 #[cfg(feature = "debug-cmds")]
 use fpgamap::glass::shot_compare;

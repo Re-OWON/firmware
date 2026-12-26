@@ -36,14 +36,14 @@ Paths are below `mcu/` unless they start with `fpga/` or `docs/`.
 | fact | where |
 |---|---|
 | clock set-up for 120 MHz: PLL and regulator order. HYPOTHESIS: the crystal is 12 MHz | `drivers/src/clock.rs`, `setup_120mhz` and header |
-| battery divider and reference channel of the ADC, external-power sense on PB0. The scale factor is our calibration | `fw/src/adc.rs`, header |
+| battery divider and reference channel of the ADC, external-power sense on PB0. The scale factor is our calibration | `drivers/src/adc.rs`, header |
 | PB0 as the source of the charging bolt. HYPOTHESIS: PB0 is a status output of the charger | `ui/src/main_screen.rs`, `PowerInput.external` |
 | FPGA bus: pin masks, bus mode word (our access timing differs), register 0x49 = "design is up". HYPOTHESIS: PB12 to PB15 must be released before the bus pins are set | `fw/src/fpga_bus.rs`, header, `GPIOD_EXMC_PINS`, `GPIOE_EXMC_PINS`, `SNCTL0_SRAM16_EXT` |
 | power key on PA0, power hold on PA1 | `drivers/src/gpio.rs`, header |
 | power-off order: battery monitor, save the settings, release the power hold | `app/src/low_battery.rs` |
 | battery level of the measurement warning, 3.5 V | `ui/src/main_screen.rs`, `BAR_MV[0]` |
 | key matrix pins, scan phases and bits; 21 scan words (idle, 18 keys, 2 chords); idle word 3ff | `fw/src/keypad.rs`, header; `app/src/keyscan.rs`, `KEY_TABLE`; `console/README.md`, `KEY?` |
-| flash chips: their id codes, SPI pins, speeds and pin states | `drivers/src/drive_flash.rs`, `drivers/src/nor.rs` and `fw/src/config_flash.rs`, headers |
+| flash chips: their id codes, SPI pins, speeds and pin states | `drivers/src/drive_flash.rs`, `drivers/src/nor.rs` and `drivers/src/config_flash.rs`, headers |
 | USB: clock divider, polarity of the D+ pull-up on PB1, packet memory layout | `fw/src/usb.rs`, header and `USBD` |
 | FPGA balls, IO standards and clock input. Statements that were not measured are marked HYPOTHESIS there | `docs/09-fpga-pinout.md`, `fpga/hds307s/pins.py` |
 

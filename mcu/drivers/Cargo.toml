@@ -8,6 +8,8 @@ description = "The chip drivers the app (fw) and the own bootloader (boot) share
 [dependencies]
 cortex-m.workspace = true
 # no "rt" feature: the bootloader has a vector table of its own; fw turns "rt" on in its Cargo.toml
+fpgamap = { path = "../fpgamap" }   # config_flash: the write ranges and the bus gate of the FPGA configuration flash
+scope-core = { path = "../scope-core" }   # config_flash: the CRC-32 of a flash range
 gd32f3 = { workspace = true, features = ["gd32f303"] }
 usb-device = { workspace = true, optional = true }
 # the app and the bootloader take the same copy (`mcu/fw/Cargo.toml` says what it changes)
