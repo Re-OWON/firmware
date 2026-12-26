@@ -444,6 +444,28 @@ fn no_range_kick_while_the_keys_of_a_set_wait() {
     assert_eq!(d.queued(), None, "the old input's frame queues no RANGE press");
 }
 
+/// After an earlier `:DMM` set the range kick's own plan is no set key: the frames behind it still
+/// wait `SWITCH_SETTLE_FRAMES` before a second RANGE press.
+#[test]
+fn one_range_kick_per_settle_time_after_a_set() {
+    let mv0 = pl(1, 0, 5, 0x03, 0x02, 0, 0);
+    let mut d = running();
+    assert!(d.queue_set(crate::auto_plan(), None));
+    d.frame_in(&mv0); // older than the keys of the set
+    assert!(d.next_plan(false).is_some());
+    assert_eq!(d.next_plan(false), None, "the set is through");
+    d.frame_in(&mv0);
+    assert_eq!(d.queued(), Some(crate::kick_plan()), "the first kick");
+    d.frame_in(&mv0); // a frame while the kick plan waits
+    assert!(d.next_plan(false).is_some());
+    d.frame_in(&mv0); // a frame while the kick is on the link
+    assert_eq!(d.next_plan(false), None, "the kick is through");
+    for _ in 0..SWITCH_SETTLE_FRAMES {
+        d.frame_in(&mv0);
+        assert_eq!(d.queued(), None, "no second kick inside the settle time");
+    }
+}
+
 /// A chip key (or a `:DMM` set) between the reload and the first measuring frame is the newer
 /// wish: the resume of the old function and range must not undo it nor press RANGE on it.
 #[test]

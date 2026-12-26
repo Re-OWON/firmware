@@ -37,6 +37,7 @@ impl Lcg {
     /// 0..n (n > 0), from the high bits: bit k of this generator repeats after 2^(k + 1) steps, so
     /// a remainder by a power of two would repeat after a few hundred draws.
     pub fn below(&mut self, n: u32) -> u32 {
+        debug_assert!(n > 0, "below(0) has no value");
         ((u64::from(self.u32()) * u64::from(n)) >> 32) as u32
     }
     pub fn chance(&mut self, one_in: u32) -> bool {

@@ -2781,8 +2781,9 @@ fn half_gain_without_any_update_ends_as_no_signal() {
 }
 
 /// The bound is per kind of record and starts again with the next kind, so a run that gets its
-/// updates is not cut: 18 updates 1 s apart (over the bound of the first kind, 8 x 2 x 650 ms)
-/// are still a running measurement.
+/// updates is not cut: 18 updates 1.4 s apart (the 8 of a kind take 9.8 s, close under the bound
+/// of a kind, 8 x 2 x 650 ms; all 18 take more than that bound) are still a running measurement.
+/// A bound cut by 2.4 s ends the first kind (a bound cut by 0.8 s does not).
 #[cfg(feature = "debug-cmds")]
 #[test]
 fn half_gain_with_updates_is_not_given_up() {
@@ -2796,13 +2797,14 @@ fn half_gain_with_updates_is_not_given_up() {
     for _ in 0..18 {
         gain_feed(&mut u, 0, 66.0, ms);
         assert_eq!(u.app.selfcal_step(&mut u.engine, ms), None);
-        ms += 1000;
+        ms += 1400;
         assert_eq!(
             u.app.half_gain(&mut u.engine, ms, scope_core::channel::ChannelId::Ch1, &stored),
             GainAnswer::Run,
             "at {ms} ms"
         );
     }
+    assert!(ms > 18_000, "the run is longer than the bound of a kind");
 }
 
 /// `*RST` with Invert On: the Setup and the menu's Invert choice both end Off, so the next menu apply changes nothing.

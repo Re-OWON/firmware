@@ -498,6 +498,7 @@ impl Session {
             let state = to.and_then(SetAsk::queued).or(before);
             self.asked = Some(Asked { state, sending, rel, auto });
             self.plan = plan;
+            self.kick_wait = 0; // the set's keys are newer than the press the wait counts from
             if to.is_some() {
                 self.resume = None; // a new function is newer than the resume after a reload
             }
@@ -595,7 +596,6 @@ impl Session {
             return self.resume_step(&r);
         }
         if self.set_keys_waiting() {
-            self.kick_wait = 0;
             return None; // the frame is older than the keys the range goal and the kick follow
         }
         if r.range_kick() {
