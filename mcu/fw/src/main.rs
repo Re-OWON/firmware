@@ -508,16 +508,6 @@ pub(crate) fn boot<'a>(
 pub(crate) fn main_pass(s: &mut State) {
     let (hw, mut work, power, diag, console) = s.split();
     let w = &mut work;
-    // LOOP STAGES?: one cycle-counter read per stage boundary, each stage's span summed per stage
-    // (app::diag::StageStats); a stage built out of the host harness keeps 0
-    #[cfg(feature = "debug-cmds")]
-    let mut lap = hw.clock.now_cycles();
-    macro_rules! lap {
-        ($stage:ident) => {
-            #[cfg(feature = "debug-cmds")]
-            diag.stages.lap(app::diag::Stage::$stage, &mut lap, hw.clock.now_cycles())
-        };
-    }
     // First: pass heartbeat, watchdog kick, DWT time (`t`, handed to the later passes by value),
     // LOOP? statistics of the pass
     // that ended, power key / low battery / auto power-off (settings saved, power hold dropped),
@@ -527,54 +517,40 @@ pub(crate) fn main_pass(s: &mut State) {
     if t.ms.wrapping_sub(w.ui.lock_polled_ms) >= fpgamap::lock::POLL_MS {
         lock_poll(hw, w.acq, w.ui, w.files, power, w.pending, t.ms);
     }
-    lap!(Power);
     // Key scan -> key events -> `menu_key` (menu, DMM / GEN screens, acquisition setup), DMM link.
     pass_keys(hw, w, power.battery_force, t);
-    lap!(Keys);
     // Menu timeout, the take-run-loop hold on the DMM / GEN screen.
     pass_timed(&mut hw.fpga, w.acq, w.ui, &mut w.files.ref_io, t.ms);
-    lap!(Timed);
     // The measure tick (readout, counter, top-bar state).
     pass_measure(&mut hw.fpga, w.acq, w.ui, t.ms);
-    lap!(Measure);
     // The FPGA events register once per pass (`pass/measure.rs`).
     pass_events(&mut hw.fpga, w.acq.acquire.readout(), w.ui, diag);
-    lap!(Events);
     // Trigger Center wait, Self-cal and autoset passes, storing a scanned capture phase, a pending
     // reboot
     // (`Pending::reboot_at`, set by console REBOOT in an earlier pass).
     pass_tasks(hw, w, t);
-    lap!(Tasks);
     // `device.poll`, the CDC bytes of the pass.
     pass_usb_poll(w.usb);
-    lap!(UsbPoll);
     // CDC console lines: one match over the nested `console::Action` domain, one handler per
     // domain.
     console_dispatch(hw, w, power, diag, console, t);
-    lap!(Console);
     // USBTMC service with `remote_facts` / `apply_ops` (pass/scpi_link.rs) around each SCPI
     // message; a CHn? query's screen read-out start (a host read-out aborts the take run).
     pass_usb_service(hw, w.acq, w.ui, w.usb, w.files, t.ms);
-    lap!(UsbService);
     // The take run steps within the pass budget (`fpgamap::take_run`, glue take_run.rs), the span
     // upload, the run count and next
     // start; none while a page change's redraw runs (`Sweep::page_sweep`) unless a screenshot holds
     // the sweep (pass_draw).
     let page_sweep = w.ui.sweep.page_sweep() && !w.files.exports.shot.active();
     pass_take_run(hw, w.acq, diag, t.ms, page_sweep, w.usb.instrument.pair_asked);
-    lap!(TakeRun);
     // The suspended screen read-out resumes, CDC transmit, mass storage commands.
     pass_usb_resume(hw, w, console, t.ms);
-    lap!(UsbResume);
     // Mass storage commands, menu actions (save / recall settings, Self-cal, file saves).
     pass_menu_act(hw, w, power, t.ms);
-    lap!(MenuAct);
     // The debounced settings saver, reference, screenshot and CSV save steps (settings_io.rs,
     // files::refs, files::shot, files::csv).
     pass_files(hw, w, t.ms);
-    lap!(Files);
     // Last: the band sweep draws the requested screen bands from the state this pass left and
     // uploads them (`Sweep::step`).
     pass_draw(hw, w, power, diag);
-    lap!(Draw);
 }
