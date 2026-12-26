@@ -452,7 +452,8 @@ fn pk_line<W: Write>(
 fn freq<W: Write>(w: &mut W, v: u64, digits: u32) -> core::fmt::Result {
     use crate::text::{PREFIX_LOWER, SiStyle, si};
     use scope_core::numfmt::Cut;
-    const CUT: Cut = Cut { digits: 0, round: false, full_int: Some(3), lo: -1, hi: 2 };
+    const CUT: Cut =
+        Cut { digits: 0, round: false, full_int: Some(3), lo: -1, hi: 2, raise: false };
     const STYLE: SiStyle = SiStyle::new(CUT, &PREFIX_LOWER, crate::text::ZeroStyle::Bare);
     si(w, v.min(i64::MAX as u64) as i64, -3, "Hz", &STYLE.with_digits(digits as u8))
 }
@@ -467,7 +468,7 @@ fn tenths<W: Write>(w: &mut W, v: i32) -> core::fmt::Result {
     crate::text::fixed(w, v < 0, u64::from(v.unsigned_abs()), 1)
 }
 
-/// The Math label (the Math trace draws on span lane 2, the CH2 box keeps CH2; `amp` = both channels have a current probe): one line
+/// The Math label (the Math trace draws on span lane 2, the CH2 box keeps CH2): one line
 /// "Math <op> <unit>/div scale" at the label rows' first line, top right, in the lane-2 colour (frame code of palette
 /// register 10 = the compositor's lane-2 colour, palette_10 0xCA). The FFT label never shows with it (the menu keeps Math
 /// and the FFT view exclusive); the cursor readout box stacks below it as below the FFT label.
@@ -475,7 +476,7 @@ pub fn draw_math(
     f: &mut Frame,
     op: &str,
     unit: Option<scope_core::chan_math::Unit>,
-    amp: bool,
+    level: scope_core::measure::LevelUnit,
     work: impl BandWork,
 ) {
     let Some(u) = unit else { return };
@@ -485,7 +486,7 @@ pub fn draw_math(
     }
     let mut a = Text24::new();
     let _ = a.write_str("Math ").and_then(|()| a.write_str(op)).and_then(|()| a.write_char(' '));
-    let _ = work.format(|| crate::main_screen::math_scale_text(&mut a, u, amp));
+    let _ = work.format(|| crate::main_screen::math_scale_text(&mut a, u, level));
     label_block(f, RIGHT, (ROW_TOP, bottom), base(0), (&[], &[a.as_str()]), MATH_INK);
 }
 

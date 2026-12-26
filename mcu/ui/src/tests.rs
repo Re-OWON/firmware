@@ -305,10 +305,10 @@ fn live_zero_level_and_offset_follow_the_look() {
 fn math_scale_text_uv2_up_to_1e20() {
     use crate::main_screen::math_scale_text;
     use crate::quantity::chrome3;
-    use scope_core::chan_math::Unit;
-    let text = |u: Unit, amp: bool| {
+    use scope_core::{chan_math::Unit, measure::LevelUnit};
+    let text = |u: Unit, level: LevelUnit| {
         let mut s = crate::text::Text24::new();
-        math_scale_text(&mut s, u, amp).unwrap();
+        math_scale_text(&mut s, u, level).unwrap();
         std::string::String::from(s.as_str())
     };
     let reference = |v: i64, exp: i32, unit: &str| {
@@ -317,22 +317,28 @@ fn math_scale_text_uv2_up_to_1e20() {
         std::string::String::from(s.as_str())
     };
     // below the old clamp (9.2e18): 9.0e18 uV^2 = 9.00 MV^2
-    assert_eq!(text(Unit::Uv2(9_000_000_000_000_000_000), false), reference(9_000_000, 0, "V^2"));
+    assert_eq!(
+        text(Unit::Product(9_000_000_000_000_000), LevelUnit::SquareVolt),
+        reference(9_000_000, 0, "V^2")
+    );
     // the top value 1e20 uV^2 = 1e8 V^2 = 100 MV^2 (the clamp read 9.22MV^2), also as current
     assert_eq!(
-        text(Unit::Uv2(100_000_000_000_000_000_000), false),
+        text(Unit::Product(100_000_000_000_000_000), LevelUnit::SquareVolt),
         reference(100_000_000, 0, "V^2")
     );
     assert_eq!(
-        text(Unit::Uv2(100_000_000_000_000_000_000), true),
+        text(Unit::Product(100_000_000_000_000_000), LevelUnit::SquareAmpere),
         reference(100_000_000, 0, "A^2")
     );
     // literals, not the chrome3 path the code itself uses: a shared unit-factor error shows here
-    assert_eq!(text(Unit::Uv2(9_000_000_000_000_000_000), false), "9.00MV^2");
-    assert_eq!(text(Unit::Uv2(100_000_000_000_000_000_000), false), "100MV^2");
-    assert_eq!(text(Unit::Uv2(100_000_000_000_000_000_000), true), "100MA^2");
+    assert_eq!(text(Unit::Product(9_000_000_000_000_000), LevelUnit::SquareVolt), "9.00MV^2");
+    assert_eq!(text(Unit::Product(100_000_000_000_000_000), LevelUnit::SquareVolt), "100MV^2");
+    assert_eq!(text(Unit::Product(100_000_000_000_000_000), LevelUnit::SquareAmpere), "100MA^2");
     // one step above the old clamp keeps counting: 9.3e18 = 9.30 MV^2
-    assert_eq!(text(Unit::Uv2(9_300_000_000_000_000_000), false), reference(9_300_000, 0, "V^2"));
+    assert_eq!(
+        text(Unit::Product(9_300_000_000_000_000), LevelUnit::SquareVolt),
+        reference(9_300_000, 0, "V^2")
+    );
 }
 
 #[test]

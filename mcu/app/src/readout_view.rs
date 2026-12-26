@@ -193,9 +193,13 @@ impl ReadoutShown {
         fresh: bool,
     ) {
         let src = s.measure_source();
-        // the values of another Math choice are no statistics of this one
         let probe = [0, 1].map(|c| s.probe(c));
-        self.stats.track(setup, src, if src == Source::Math { s.math_packed() } else { 0 }, probe);
+        // the values of another Math choice are no statistics of this one, and have another unit
+        let math = (src == Source::Math).then(|| (s.math_packed(), probe));
+        if self.stats.math_key() != math {
+            self.meas.values = [None; Kind::COUNT];
+        }
+        self.stats.track(setup, src, math.map_or(0, |m| m.0), probe);
         let unit = s.math_unit(setup);
         let u = source_update(src, s, setup, meas_last, math_take);
         // Gain / Phase / Delay: CH2 against CH1 whichever channel is the Source; a Math source has
@@ -238,7 +242,7 @@ impl Default for ReadoutShown {
 
 /// Source Math reads `math_take` (ground 0, the Math item's unit) while the Math item is on and both channels
 /// are; a channel reads its `meas_last` while it is on; else None ('-' for every value).
-fn source_update(
+pub(crate) fn source_update(
     src: Source,
     s: &UserSettings,
     setup: &Setup,
@@ -257,7 +261,7 @@ fn source_update(
 /// reset of the statistics empties the ring first) and the trace's range = the statistics' min /
 /// max (None = nothing chosen / no value).
 #[inline(never)]
-pub fn trend(hold: &mut Hold, stats: &Stats, s: &UserSettings, fresh: bool) {
+pub fn trend(hold: &mut Hold, stats: &Stats, s: &UserSettings, setup: &Setup, fresh: bool) {
     // before every return: a reset empties the ring even while no kind is chosen or Trend is off
     hold.trend_follow_resets(stats.resets());
     if !s.trend() || !hold.trend_owner() {
@@ -269,17 +273,16 @@ pub fn trend(hold: &mut Hold, stats: &Stats, s: &UserSettings, fresh: bool) {
     }
     let kind = chosen.trailing_zeros() as usize;
     let k = stats.kind(kind);
-    let scaled = Kind::ALL[kind.min(Kind::COUNT - 1)];
+    let unit = s.math_unit(setup).filter(|_| s.measure_source() == Source::Math);
+    let scaled = |raw| trend_scaled(Kind::ALL[kind.min(Kind::COUNT - 1)], raw, unit);
     if let (true, Some(cur)) = (fresh, k.cur()) {
-        hold.trend_push(kind as u8, trend_scaled(scaled, cur), false);
+        hold.trend_push(kind as u8, scaled(cur), false);
     }
     // the ring's points are of its own kind: a chosen kind without points (no value yet since the
     // ring took another kind) shows an empty lane, never the other kind's points on this kind's
     // scale
     let range = k.min().zip(k.max()).filter(|_| hold.trend_has_points_of(kind as u8));
-    hold.set_trend_range(
-        range.map(|(min, max)| (trend_scaled(scaled, min), trend_scaled(scaled, max))),
-    );
+    hold.set_trend_range(range.map(|(min, max)| (scaled(min), scaled(max))));
 }
 
 /// Frequency counter: every MEAS_SHOW_MS while Counter is on, `shown` (the mHz = the

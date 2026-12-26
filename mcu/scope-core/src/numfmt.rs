@@ -16,6 +16,8 @@ pub struct Cut {
     /// Lowest and highest SI group (decimal exponent / 3) the text may use: -5 = f .. 3 = G.
     pub lo: i8,
     pub hi: i8,
+    /// A number with 3 integer digits goes to the next group ("0.88V" for 888 mV): one digit less.
+    pub raise: bool,
 }
 
 /// A number ready to print: `-`? `q` with `decimals` of its digits after the point, then the prefix of `group`.
@@ -41,7 +43,7 @@ pub fn si_split(v: i64, base_exp: i32, c: Cut) -> Si {
 
 /// One cut with the leading digit at exponent `lead`; the flag = rounding carried into one more digit.
 fn cut_at(a: u64, base_exp: i32, lead: i32, c: Cut) -> (Si, bool) {
-    let group = lead.div_euclid(3).clamp(i32::from(c.lo), i32::from(c.hi));
+    let group = (lead + i32::from(c.raise)).div_euclid(3).clamp(i32::from(c.lo), i32::from(c.hi));
     let int_digits = (lead - 3 * group + 1).max(1) as u32;
     let digits = u32::from(c.digits);
     let (keep, decimals) = if let Some(k) = c.full_int {
@@ -70,11 +72,22 @@ fn cut_at(a: u64, base_exp: i32, lead: i32, c: Cut) -> (Si, bool) {
 mod tests {
     use super::*;
 
-    const TRUNC4: Cut = Cut { digits: 4, round: false, full_int: None, lo: -4, hi: 3 };
-    const ROUND3: Cut = Cut { digits: 3, round: true, full_int: None, lo: -5, hi: 3 };
+    const TRUNC4: Cut =
+        Cut { digits: 4, round: false, full_int: None, lo: -4, hi: 3, raise: false };
+    const ROUND3: Cut = Cut { digits: 3, round: true, full_int: None, lo: -5, hi: 3, raise: false };
 
     fn si(neg: bool, q: u64, decimals: u32, group: i32) -> Si {
         Si { neg, q, decimals, group }
+    }
+
+    #[test]
+    fn raise_moves_only_a_number_with_three_integer_digits() {
+        let raised = Cut { digits: 3, raise: true, ..TRUNC4 };
+        assert_eq!(si_split(-888_000, -6, raised), si(true, 88, 2, 0)); // -0.88
+        assert_eq!(si_split(88_800, -6, raised), si(false, 888, 1, -1)); // 88.8m
+        assert_eq!(si_split(8_880, -6, raised), si(false, 888, 2, -1)); // 8.88m
+        // the highest group stays
+        assert_eq!(si_split(888_000_000_000, 0, raised), si(false, 888, 0, 3));
     }
 
     #[test]
@@ -94,18 +107,18 @@ mod tests {
 
     #[test]
     fn top_group_pads_or_keeps_the_integer() {
-        let pad = Cut { digits: 3, round: false, full_int: None, lo: -4, hi: 0 };
+        let pad = Cut { digits: 3, round: false, full_int: None, lo: -4, hi: 0, raise: false };
         assert_eq!(si_split(1_972_000_000_000_000, -12, pad), si(false, 1970, 0, 0));
         let whole = Cut { full_int: Some(4), ..pad };
         assert_eq!(si_split(1_972_000_000_000_000, -12, whole), si(false, 1972, 0, 0));
-        let mhz = Cut { digits: 4, round: false, full_int: Some(3), lo: -1, hi: 2 };
+        let mhz = Cut { digits: 4, round: false, full_int: Some(3), lo: -1, hi: 2, raise: false };
         assert_eq!(si_split(1_234_567_890_123, -3, mhz), si(false, 12345, 1, 2)); // 1234.5M
         assert_eq!(si_split(i64::MIN, 0, pad), si(true, 9_220_000_000_000_000_000, 0, 0));
     }
 
     #[test]
     fn below_the_lowest_group_one_integer_digit() {
-        let us = Cut { digits: 4, round: false, full_int: Some(4), lo: -2, hi: 0 };
+        let us = Cut { digits: 4, round: false, full_int: Some(4), lo: -2, hi: 0, raise: false };
         assert_eq!(si_split(5, -9, us), si(false, 5, 3, -2)); // 0.005u
     }
 }

@@ -175,9 +175,9 @@ pub(super) fn log_step(hw: &mut Hw, w: &mut Work<'_>, ms: u32) {
     if files.log.due(ms) {
         let t = files.log.elapsed_ms(ms);
         let row = match source {
-            LogSource::Scope { mask, ch, probe } => {
+            LogSource::Scope { mask, ch, unit } => {
                 let values = ui.readout.meas().of(ch);
-                scope_row(t, mask, values, probe, acq.app.settings().measure_probe())
+                scope_row(t, mask, values, unit, acq.app.settings().level_unit())
             }
             LogSource::Dmm => dmm_row(t, ui.dmm_ui.shown().as_ref()),
         };

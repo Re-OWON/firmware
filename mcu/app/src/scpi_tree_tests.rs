@@ -207,6 +207,63 @@ fn measurement_nodes() {
     assert!(b.err().starts_with("-113,"));
 }
 
+/// The six level items of the Math stream answer in the unit of the choice (AxB at 1 V/div: 1 V^2
+/// per div); no value while the Measure Source is a channel, without a Math run, after a `*RST`.
+#[test]
+fn math_level_items_answer_only_with_measure_source_math() {
+    use scope_core::meas_stream::SignalLevels;
+    use scope_core::measure::{Kind, Value, math_value};
+    static RUN: fpgamap::take_run::RunMeas = fpgamap::take_run::RunMeas {
+        levels: Some(SignalLevels {
+            n: 1000,
+            min: -50,
+            max: 75,
+            top: 50,
+            base: -25,
+            sum: 10_000,
+            sq: 400_000,
+            tone: None,
+        }),
+        timing: None,
+        run_mean: None,
+    };
+    let mut b = Bench::new();
+    let mut setup = b.app.acq_setup.unwrap();
+    for ch in &mut setup.ch {
+        (ch.on, ch.pos, ch.range) = (true, 0, 10); // 1 V/div at the BNC
+    }
+    b.app.acq_setup = Some(setup);
+    b.facts.math = Some(&RUN);
+    let ask = |b: &mut Bench| {
+        ["MAX", "MIN", "PKPK", "VAMP", "AVERage", "RMS"]
+            .map(|item| b.run(&std::format!(":MEASurement:MATH:{item}?")))
+    };
+    let none = ["9.91e37"; 6];
+    for probe in [Setting::Ch1Probe, Setting::Ch2Probe] {
+        b.app.settings.set(probe, 0); // 1X
+    }
+    b.app.settings.set_math(3);
+    assert_eq!(ask(&mut b), none, "the Source is CH1");
+    b.app.settings.set(Setting::MeasureSource, scope_core::user::MEASURE_SOURCE_MATH);
+    let u = scope_core::measure::Update::of(RUN.levels, None, None, Default::default()).unwrap();
+    let unit = b.app.settings.math_unit(&setup).unwrap();
+    let got = ask(&mut b);
+    assert_eq!(got[0], "3.0000e+00", "75 codes = 3 div");
+    for (text, kind) in
+        got.iter().zip([Kind::Max, Kind::Min, Kind::PkPk, Kind::Amp, Kind::Mean, Kind::Rms])
+    {
+        let Some(Value::Product(n)) = math_value(&u, &setup, unit, kind) else {
+            panic!("{kind:?} is a product")
+        };
+        let (want, got) = (n as f64 / 1e9, text.parse::<f64>().unwrap());
+        assert!((got - want).abs() <= want.abs() * 1e-4, "{kind:?} {got} {want}");
+    }
+    b.facts.math = None;
+    assert_eq!(ask(&mut b), none, "no Math run");
+    b.facts.math = Some(&RUN);
+    assert_eq!(b.run("*RST;:MEASurement:MATH:MAX?"), "9.91e37");
+}
+
 /// Every one of the 16 `:MEASurement` items answers in SI units at the probe tip, each with a number of its own
 /// formula: 1 V/div = 25 codes of 40 mV, a time of N steps = N / rate seconds. CH2 at 2 V/div and 10X reads 20 times
 /// the level items of CH1, the same time items, and the pair items follow both channels' scale.

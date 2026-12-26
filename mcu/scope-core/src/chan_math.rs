@@ -28,7 +28,7 @@
 //! Math code m (0 = 0 V / 0 V^2, `fe::PX_PER_DIV` codes per division of `Math::unit`):
 //! - Add / Sub: the unit is the coarser V/div vC = max(vA, vB): m = round((a vA +- b vB) / vC);
 //!   equal V/div: a +- b;
-//! - Mul: the unit is vA x vB per division (uV^2 per div): the product a vA/25 x b vB/25 = m (vA
+//! - Mul: the unit is vA x vB per division: the product a vA/25 x b vB/25 = m (vA
 //!   vB)/25, so m = round(a b / 25), independent of the V/div ratio.
 //!
 //! Rounding: half away from zero (`div_round`), exact integer arithmetic (i32 only: no i64 division
@@ -99,9 +99,24 @@ pub struct Lane {
 pub enum Unit {
     /// Add / Sub: uV per division (the coarser source V/div).
     Uv(u64),
-    /// Mul: uV^2 per division (vdivA x vdivB, up to 1e20: beyond u64).
-    Uv2(u128),
+    /// Mul: nano-units (nW, nV^2 or nA^2, `UserSettings::math_level_unit`) per division: vdivA x
+    /// vdivB, up to 1e17. Exact: every V/div is a multiple of `VDIV_STEP_UV`.
+    Product(u64),
 }
+
+/// Every `fe::VDIV_UV` is a multiple of this; so a `Unit::Product` is a multiple of its square,
+/// which is one nano-unit per milli-code (`measure`).
+const VDIV_STEP_UV: u32 = 5_000;
+
+const _: () = {
+    let mut k = 0;
+    while k < crate::fe::VDIV_UV.len() {
+        assert!(crate::fe::VDIV_UV[k].is_multiple_of(VDIV_STEP_UV));
+        k += 1;
+    }
+    // uV^2 -> nano-units / 1000, division -> milli-codes / (PX_PER_DIV x 1000)
+    assert!(VDIV_STEP_UV * VDIV_STEP_UV / 1000 == PX_PER_DIV as u32 * 1000);
+};
 
 /// Round half away from zero of n / d, d > 0. Inlined: a constant `d` (Mul) needs no division instruction.
 #[inline(always)]
@@ -178,7 +193,7 @@ impl Math {
     pub fn unit(&self) -> Unit {
         match self.op {
             Op::Add | Op::Sub => Unit::Uv(self.vdiv_uv[0].max(self.vdiv_uv[1])),
-            Op::Mul => Unit::Uv2(u128::from(self.vdiv_uv[0]) * u128::from(self.vdiv_uv[1])),
+            Op::Mul => Unit::Product(self.vdiv_uv[0] / 1000 * self.vdiv_uv[1]),
             Op::Lpf1 => Unit::Uv(self.vdiv_uv[0]),
             Op::Lpf2 => Unit::Uv(self.vdiv_uv[1]),
         }
@@ -352,10 +367,12 @@ impl PairStream {
     }
 
     /// The record-take form of `lane_b` (FFT / measure takes are PASS records: not PEAK): lane B's pops
-    /// (the same record indices as the staged A chunk) are replaced in place by the math codes clipped to the i8 code
-    /// span (`span_code`) as FIFO pops (meas_stream::code reads the low byte), so the existing consumers (fft_mcu::Run::load,
-    /// Levels, Timing) take them unchanged: 1 math division = PX_PER_DIV codes, 0 dBFS / full scale = +-128 codes
-    /// (+-5.12 div of `Math::unit`), as a channel's ADC span. Returns the pops combined (min(staged, pops)).
+    /// (the same record indices as the staged A chunk) are replaced in place by the math codes as
+    /// `math_pop`s. The low byte is the code clipped to the i8 code span, as in a FIFO pop
+    /// (meas_stream::code reads it), so the existing consumers (fft_mcu::Run::load, Timing) take
+    /// them unchanged: 1 math division = PX_PER_DIV codes, 0 dBFS / full scale = +-128 codes
+    /// (+-5.12 div of `Math::unit`), as a channel's ADC span. Returns the pops combined
+    /// (min(staged, pops)).
     // this crate's code for the per-sample loops, not the size-first caller's (fpgamap take-run
     // `pop_each`, in fw)
     #[inline(never)]
@@ -366,7 +383,7 @@ impl PairStream {
         let m = &self.math;
         if let Some(f) = self.lpf.as_mut() {
             for (i, p) in b.iter_mut().enumerate() {
-                *p = i16::from(span_code(f.step(a[i], code(*p)) as i16)) as u16;
+                *p = math_pop(f.step(a[i], code(*p)));
             }
             self.n = 0;
             return n;
@@ -452,11 +469,32 @@ fn codes<K: Kernel>(k: K, pos: [i32; 2], a: &[i8], b: &[u16], out: &mut [i16]) {
     }
 }
 
-/// `b[i] = span_code(Math::code(a[i], b[i]))` as a pop (`PairStream::lane_b_pops`), equal lengths.
+/// The codes one step of the high byte of a `math_pop` stands for.
+const EXCESS_STEP: u32 = 8;
+
+/// Math code `m` as a pop: the low byte = `m` clipped to the i8 code span (`span_code`), the high
+/// byte = what the clip took off, in `EXCESS_STEP` codes (0 = not clipped; at most 190, see the i16
+/// range in the header). `pop_excess` reads it.
+#[inline(always)]
+fn math_pop(m: i32) -> u16 {
+    let c = span_code(m as i16);
+    let off = (m - i32::from(c)).unsigned_abs();
+    u16::from_le_bytes([c as u8, ((off + EXCESS_STEP / 2) / EXCESS_STEP) as u8])
+}
+
+/// What the clip of `math_pop` took off the math code of `pop`, within half an `EXCESS_STEP`:
+/// code(pop) + this is the math code. A product of two full-screen signals reaches 16 div; its mean
+/// is wrong without it.
+#[inline(always)]
+pub fn pop_excess(pop: u16) -> i32 {
+    let off = i32::from(pop >> 8) * EXCESS_STEP as i32;
+    if code(pop) < 0 { -off } else { off }
+}
+
+/// `b[i] = math_pop(Math::code(a[i], b[i]))` (`PairStream::lane_b_pops`), equal lengths.
 fn codes_in_place<K: Kernel>(k: K, pos: [i32; 2], a: &[i8], b: &mut [u16]) {
     for (p, &ca) in b.iter_mut().zip(a) {
-        *p = i16::from(span_code(k.m(i32::from(ca) - pos[0], i32::from(code(*p)) - pos[1]) as i16))
-            as u16;
+        *p = math_pop(k.m(i32::from(ca) - pos[0], i32::from(code(*p)) - pos[1]));
     }
 }
 
@@ -719,7 +757,7 @@ mod tests {
             assert_eq!(Math::new(Op::Add, a, lane(0, vb)).unit(), Unit::Uv(vb.max(1_000_000)));
             let mul = Math::new(Op::Mul, a, lane(0, vb));
             assert_eq!(mul.code(100, 37), 148, "Mul vB {vb}: 3700 / 25");
-            assert_eq!(mul.unit(), Unit::Uv2(1_000_000 * u128::from(vb)));
+            assert_eq!(mul.unit(), Unit::Product(1000 * vb));
         }
     }
 
@@ -745,7 +783,7 @@ mod tests {
                         assert_eq!(m.unit(), Unit::Uv(va.max(vb)), "Add unit {ra} {rb} {pa} {pb}");
                         assert_eq!(
                             tip(3, [pa, pb]).unit(),
-                            Unit::Uv2(u128::from(va) * u128::from(vb)),
+                            Unit::Product(va / 1000 * vb),
                             "Mul unit {ra} {rb} {pa} {pb}"
                         );
                         assert_eq!(tip(4, [pa, pb]).unit(), Unit::Uv(va), "Lpf1 unit");
@@ -781,7 +819,7 @@ mod tests {
                 "{} V/div",
                 match m.unit() {
                     Unit::Uv(v) => v / 1_000_000,
-                    Unit::Uv2(_) => 0,
+                    Unit::Product(_) => 0,
                 }
             ),
             "10000 V/div"
@@ -916,7 +954,8 @@ mod tests {
     }
 
     /// The per-op kernels of `PairStream::lane_b` (plain + PEAK) and `lane_b_pops` give exactly
-    /// `Math::code` / `Math::peak` (span_code for the pops form): every (A, B) code pair, every op, equal V/div
+    /// `Math::code` / `Math::peak` (span_code + the excess for the pops form): every (A, B) code
+    /// pair, every op, equal V/div
     /// (q = 1) at several grounds, unequal ratios (q > 1) and a reduced huge ratio; PEAK pairs exhaustive over the
     /// sorted extremes on a 17-code grid incl. both ends plus pseudo-random raw (unsorted) pairs.
     #[test]
@@ -960,10 +999,12 @@ mod tests {
                 assert_eq!(ps.lane_b_pops(&mut pops), chunk.len());
                 for (i, &(ca, cb)) in chunk.iter().enumerate() {
                     assert_eq!(out[i], m.code(ca, cb), "{m:?} code({ca}, {cb})");
-                    assert_eq!(
-                        pops[i],
-                        i16::from(span_code(m.code(ca, cb))) as u16,
-                        "{m:?} pops({ca}, {cb})"
+                    let (want, pop) = (m.code(ca, cb), pops[i]);
+                    assert_eq!(code(pop), span_code(want), "{m:?} pops({ca}, {cb})");
+                    let off = i32::from(want) - i32::from(code(pop)) - pop_excess(pop);
+                    assert!(
+                        off.unsigned_abs() <= EXCESS_STEP / 2,
+                        "{m:?} excess({ca}, {cb}): {off}"
                     );
                 }
             }

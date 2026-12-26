@@ -515,25 +515,19 @@ fn amp_unit(amp: bool) -> &'static str {
     if amp { "A" } else { "V" }
 }
 
-/// The Math scale text ("10.0kV^2"): V for Add / Sub, V^2 for Mul, A / A^2 with two current-probe channels (`amp`), through `chrome3`.
+/// The Math scale text ("10.0kV^2") of one division `u` in the unit `level`, through `chrome3`.
 /// The SI prefix scales the whole squared unit (instrument convention): "10.0kV^2" = 10 k(V^2) = 1e4 V^2, not (kV)^2.
 pub fn math_scale_text(
     w: &mut crate::text::Text24,
     u: scope_core::chan_math::Unit,
-    amp: bool,
+    level: scope_core::measure::LevelUnit,
 ) -> core::fmt::Result {
-    let (v, exp, unit) = match u {
-        scope_core::chan_math::Unit::Uv(v) => (v as i64, -6, amp_unit(amp)),
-        scope_core::chan_math::Unit::Uv2(v) => {
-            // up to 1e20 uV^2 (10 V/div x 1000 on both channels): past i64 the value counts in mV^2 (3 digits shown, the cut digits are below them)
-            let unit = if amp { "A^2" } else { "V^2" };
-            match i64::try_from(v) {
-                Ok(v) => (v, -12, unit),
-                Err(_) => ((v / 1000).min(i64::MAX as u128) as i64, -9, unit),
-            }
-        }
+    use scope_core::chan_math::Unit;
+    let (v, exp) = match u {
+        Unit::Uv(v) => (v, -6),
+        Unit::Product(v) => (v, -9),
     };
-    chrome3(w, v, exp, unit)
+    chrome3(w, v as i64, exp, level.text())
 }
 
 /// Record length text: a multiple of 1024 in binary K ("64K" = 65536 samples, the Length menu and :ACQuire:DEPMem names),

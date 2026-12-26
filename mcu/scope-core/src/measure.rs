@@ -6,6 +6,7 @@
 //! relative
 //! to the screen centre; level values count from the channel's GND marker (`Setup::ch[c].pos`).
 //! The arithmetic is integer with rounding (`milli_code_to_uv` truncates toward zero, up to 1 uV).
+use crate::chan_math::Unit as MathUnit;
 use crate::channel::ChannelId;
 use crate::meas_stream::{SUB, SignalLevels, Sums, TimingResult};
 use crate::user::Probe;
@@ -222,6 +223,12 @@ impl Kind {
     pub const fn is_pair(self) -> bool {
         matches!(self, Kind::Gain | Kind::Phase | Kind::Delay)
     }
+
+    /// A level (its values are `Value::Uv`, of AxB `Value::Product`).
+    pub const fn is_level(self) -> bool {
+        use Kind::{Amp, Max, Mean, Min, PkPk, Rms};
+        matches!(self, Amp | Min | Max | PkPk | Mean | Rms)
+    }
 }
 
 const _: () = {
@@ -247,6 +254,32 @@ pub enum Value {
     SignedPs(i64),
     /// Duty in 1/1000 (shown as percent).
     Permille(i64),
+    /// A level of AxB at the probe tips in nano-units (nW, nV^2, nA^2: the `LevelUnit`).
+    Product(i64),
+}
+
+/// The unit of a Source's levels (`Kind::is_level`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LevelUnit {
+    /// `Value::Uv` in the unit of this probe, times its factor.
+    Probe(Probe),
+    /// `Value::Product` of a voltage and a current.
+    Watt,
+    /// `Value::Product` of two voltages.
+    SquareVolt,
+    /// `Value::Product` of two currents.
+    SquareAmpere,
+}
+
+impl LevelUnit {
+    pub fn text(self) -> &'static str {
+        match self {
+            LevelUnit::Probe(p) => p.unit().text(),
+            LevelUnit::Watt => "W",
+            LevelUnit::SquareVolt => "V^2",
+            LevelUnit::SquareAmpere => "A^2",
+        }
+    }
 }
 
 /// The value of measurement `k` on channel `ch` from its last update; None = no value ('-' on the screen: no edges,
@@ -255,23 +288,19 @@ pub enum Value {
 pub fn value(u: &Update, setup: &crate::setup::Setup, ch: ChannelId, k: Kind) -> Option<Value> {
     let c = ch.index();
     let vdiv = u64::from(crate::fe::vdiv_uv(setup.ch[c].range));
-    value_scaled(u, setup.acq().derive().rate_milli_sps(), setup.ch[c].pos, Some(vdiv), k)
+    value_scaled(u, setup.acq().derive().rate_milli_sps(), setup.ch[c].pos, MathUnit::Uv(vdiv), k)
 }
 
 /// The value of measurement `k` of the Math stream (take::MATH_LANE): ground 0, 1 div = `unit`. Add / Sub: uV
-/// at the probe tip (the unit includes the probe factor: show it with probe 1). Mul: V^2, which `Value` cannot express:
-/// the level kinds are None, the time kinds are as for a channel.
+/// at the probe tip (the unit includes the probe factor: `UserSettings::math_level_unit` has factor
+/// 1). Mul: `Value::Product`; the time kinds are as for a channel.
 pub fn math_value(
     u: &Update,
     setup: &crate::setup::Setup,
-    unit: crate::chan_math::Unit,
+    unit: MathUnit,
     k: Kind,
 ) -> Option<Value> {
-    let vdiv = match unit {
-        crate::chan_math::Unit::Uv(v) => Some(v),
-        crate::chan_math::Unit::Uv2(_) => None,
-    };
-    value_scaled(u, setup.acq().derive().rate_milli_sps(), 0, vdiv, k)
+    value_scaled(u, setup.acq().derive().rate_milli_sps(), 0, unit, k)
 }
 
 /// The Measure Source: an input channel or the Math stream.
@@ -309,7 +338,7 @@ pub fn source_value(
     source: Source,
     u: Option<&Update>,
     setup: &crate::setup::Setup,
-    math_unit: Option<crate::chan_math::Unit>,
+    math_unit: Option<MathUnit>,
     k: Kind,
 ) -> Option<Value> {
     let u = u?;
@@ -319,15 +348,33 @@ pub fn source_value(
     }
 }
 
-/// The value core: ground `pos` (codes), `vdiv_uv` = uV per division (None = no level unit: the level kinds are None).
-fn value_scaled(u: &Update, rate: u64, pos: i32, vdiv_uv: Option<u64>, k: Kind) -> Option<Value> {
-    let level = |milli_codes: i64| vdiv_uv.map(|v| Value::Uv(milli_code_to_uv(milli_codes, v)));
+/// The nano-units one milli-code of a product with the unit `Product(per_div)` stands for (exact:
+/// `chan_math::VDIV_STEP_UV`); up to 4e12, so a value of 1648 codes stays in i64.
+pub fn product_step(per_div: u64) -> i64 {
+    per_div as i64 / (i64::from(crate::fe::PX_PER_DIV) * 1000)
+}
+
+/// The value core: ground `pos` (codes), `unit` = one division. A product easily leaves the code
+/// span (16 div for two full-screen signals): its extremes are None then, its mean and RMS count
+/// the clipped part.
+fn value_scaled(u: &Update, rate: u64, pos: i32, unit: MathUnit, k: Kind) -> Option<Value> {
+    let level = |milli_codes: i64| {
+        Some(match unit {
+            MathUnit::Uv(v) => Value::Uv(milli_code_to_uv(milli_codes, v)),
+            MathUnit::Product(v) => Value::Product(milli_codes * product_step(v)),
+        })
+    };
     let codes = |n: i64| level(n * 1000);
     let l = &u.levels;
+    let clipped = |c: i8| matches!(unit, MathUnit::Product(_)) && (c == i8::MIN || c == i8::MAX);
     let gnd = i64::from(pos);
     match k {
         Kind::Freq => Some(Value::MilliHz(u.freq_milli_hz(rate)?)),
         Kind::Period => Some(Value::Ps(u.period_ps(rate)?)),
+        Kind::Amp if clipped(l.top) || clipped(l.base) => None,
+        Kind::Min if clipped(l.min) => None,
+        Kind::Max if clipped(l.max) => None,
+        Kind::PkPk if clipped(l.min) || clipped(l.max) => None,
         Kind::Amp => codes(i64::from(l.top) - i64::from(l.base)),
         Kind::Min => codes(i64::from(l.min) - gnd),
         Kind::Max => codes(i64::from(l.max) - gnd),
@@ -400,14 +447,14 @@ pub fn report<W: core::fmt::Write>(
     write!(w, " g={}", setup.ch[ch.index()].pos)
 }
 
-/// A value as one i64 for the statistics: uV at the BNC, ps, mHz (all far below i64::MAX in range).
+/// A value as one i64 for the statistics: uV at the BNC, ps, mHz, nano-units of a product.
 #[expect(
     clippy::match_same_arms,
     reason = "the arms stay apart: each names its own case of the table, so a later change of one case does not silently change the other"
 )]
 pub fn raw(v: Value) -> i64 {
     match v {
-        Value::Uv(x) => x,
+        Value::Uv(x) | Value::Product(x) => x,
         Value::Ps(x) | Value::MilliHz(x) => x.min(i64::MAX as u64) as i64,
         Value::MilliDb(x) | Value::MilliDeg(x) | Value::SignedPs(x) | Value::Permille(x) => x,
     }
@@ -483,6 +530,10 @@ pub struct Stats {
     key: Option<(crate::setup::Setup, Source, u8, [Probe; 2])>,
 }
 
+/// What the Math values follow beside the Setup: `UserSettings::math_packed` and both probes, whose
+/// factors and units are in the values.
+pub type MathKey = (u8, [Probe; 2]);
+
 impl Stats {
     pub const fn new() -> Stats {
         Stats {
@@ -523,6 +574,11 @@ impl Stats {
         self.resets = self.resets.wrapping_add(1);
         self.stamp = self.stamp.wrapping_add(1);
         self.shown_stamp = self.stamp; // a reset shows at once
+    }
+
+    /// The Math key of the last `track`; None = a channel, or no call yet.
+    pub fn math_key(&self) -> Option<MathKey> {
+        self.key.filter(|k| k.1 == Source::Math).map(|k| (k.2, k.3))
     }
 
     /// Follow the shown measurement: a Setup, Source, Math or probe choice (`math`:
@@ -707,7 +763,7 @@ mod tests {
             [Kind::Freq, Kind::Period, Kind::PosWidth, Kind::NegWidth, Kind::Duty]
                 .into_iter()
                 .chain([Kind::Rise, Kind::Fall])
-                .map(|k| value_scaled(&u, RATE, 0, None, k))
+                .map(|k| value_scaled(&u, RATE, 0, MathUnit::Uv(1), k))
                 .collect::<Vec<_>>()
         };
         for f_hz in [59_000_000, 60_000_000, 61_000_000, 65_000_000, 70_000_000] {
@@ -742,7 +798,7 @@ mod tests {
                 Kind::Rise,
                 Kind::Fall,
             ]
-            .map(|k| value_scaled(&u, RATE, 0, None, k))
+            .map(|k| value_scaled(&u, RATE, 0, MathUnit::Uv(1), k))
         };
         assert_eq!(read(3.2), [None; 7]);
         assert!(read(25.3).iter().all(Option::is_some), "{:?}", read(25.3));
@@ -761,7 +817,7 @@ mod tests {
             crate::meas_stream::Timing::new(crate::meas_stream::Thresholds::of(&l).unwrap());
         t.add(&crate::meas_stream::kept_codes(&pops));
         let u = Update::of(Some(l), Some(t.finish()), None, StatsRaw::default()).unwrap();
-        let read = |k| value_scaled(&u, RATE, 0, None, k);
+        let read = |k| value_scaled(&u, RATE, 0, MathUnit::Uv(1), k);
         assert_eq!(read(Kind::PosWidth), Some(Value::Ps(16_000)));
         assert_eq!([Kind::Freq, Kind::Period, Kind::NegWidth, Kind::Duty].map(read), [None; 4]);
     }
@@ -941,6 +997,72 @@ mod tests {
 
     /// The Math source's values: ground 0 (the channel positions do not shift them), 1 div = the Math unit; AxB
     /// (V^2: no Value) keeps the time kinds only; Math Off (no unit) and no update = '-'.
+    /// The update of AxB over 8 periods of two sines of `div` divisions peak each, CH2 `phase_deg`
+    /// behind CH1.
+    fn product_of_sines(div: f64, phase_deg: f64) -> Update {
+        use crate::chan_math::{Lane, Math, Op, PairStream, STAGE_POPS};
+        let lane = Lane { pos: 0, vdiv_uv: 1_000_000 };
+        let mut stream = PairStream::new(Math::new(Op::Mul, lane, lane), false);
+        let mut levels = crate::meas_stream::LevelHistogram::of_math();
+        let pop = |i: usize, deg: f64| {
+            let t = i as f64 / 400.0 * std::f64::consts::TAU - deg.to_radians();
+            u16::from((div * f64::from(crate::fe::PX_PER_DIV) * t.sin()).round() as i8 as u8)
+        };
+        for i in (0..3200).step_by(STAGE_POPS) {
+            let a: Vec<u16> = (i..i + STAGE_POPS).map(|i| pop(i, 0.0)).collect();
+            let mut b: Vec<u16> = (i..i + STAGE_POPS).map(|i| pop(i, phase_deg)).collect();
+            stream.lane_a(&a);
+            assert_eq!(stream.lane_b_pops(&mut b), STAGE_POPS);
+            levels.add(&b);
+        }
+        Update::of(levels.finish(), None, None, StatsRaw::default()).unwrap()
+    }
+
+    /// The product of two sines within the screen leaves the code span (4 div each: 16 div); its
+    /// mean and RMS are those of the whole product: A^2 / 2 in phase, 0 at 90 degrees, RMS A^2 x
+    /// sqrt(3 / 8).
+    #[test]
+    fn a_product_beyond_the_code_span_keeps_its_mean_and_rms() {
+        for div in [2.0, 3.0, 4.0] {
+            let peak = div * div * 25_000.0; // milli-codes
+            let u = product_of_sines(div, 0.0);
+            let near = |got: f64, want: f64| (got - want).abs() <= 0.01 * peak;
+            let mean = f64::from(u.levels.mean_milli(0));
+            assert!(near(mean, peak / 2.0), "{div} div: mean {mean} of {peak}");
+            let rms = f64::from(u.levels.rms_milli(0, 0));
+            assert!(near(rms, peak * 0.375f64.sqrt()), "{div} div: RMS {rms} of {peak}");
+            let mean = f64::from(product_of_sines(div, 90.0).levels.mean_milli(0));
+            assert!(near(mean, 0.0), "{div} div at 90 degrees: mean {mean}");
+        }
+    }
+
+    /// Two sines of 2 V amplitude, CH2 with a 1 V/A probe: the mean of AxB is the real power, 2.00
+    /// W in phase and 0 at 90 degrees, also at 500 mV/div where the product (16 div) leaves the
+    /// code span; its extremes read '-' there.
+    #[test]
+    fn mean_of_the_product_is_the_real_power() {
+        use crate::chan_math::Unit;
+        let s = crate::setup::Setup::default();
+        for (vdiv_uv, div, max_known) in [(1_000_000u64, 2.0, true), (500_000, 4.0, false)] {
+            let unit = Unit::Product(vdiv_uv / 1000 * vdiv_uv);
+            let watts = |u: &Update, k| match math_value(u, &s, unit, k) {
+                Some(Value::Product(nano)) => Some(nano as f64 / 1e9),
+                None => None,
+                v => panic!("{k:?}: {v:?}"),
+            };
+            let u = product_of_sines(div, 0.0);
+            let mean = watts(&u, Kind::Mean).unwrap();
+            assert!((mean - 2.0).abs() <= 0.04, "{vdiv_uv} uV/div: {mean} W");
+            let rms = watts(&u, Kind::Rms).unwrap();
+            assert!((rms - 6f64.sqrt()).abs() <= 0.05, "{vdiv_uv} uV/div: RMS {rms} W");
+            for k in [Kind::Amp, Kind::Max, Kind::PkPk] {
+                assert_eq!(watts(&u, k).is_some(), max_known, "{k:?} at {vdiv_uv} uV/div");
+            }
+            let mean = watts(&product_of_sines(div, 90.0), Kind::Mean).unwrap();
+            assert!(mean.abs() <= 0.04, "{vdiv_uv} uV/div at 90 degrees: {mean} W");
+        }
+    }
+
     #[test]
     fn math_source_values() {
         use crate::chan_math::Unit;
@@ -992,10 +1114,21 @@ mod tests {
         );
         assert_eq!(m(Kind::Freq), Some(Value::MilliHz(rate / 100)));
         assert_eq!(m(Kind::NegWidth), Some(Value::Ps(60 * step_ps)));
-        // AxB: V^2 has no Value variant: level kinds None, time kinds as for a channel
-        let mul = |k| math_value(&u, &s, Unit::Uv2(4_000_000_000_000), k);
-        for k in [Kind::Amp, Kind::Min, Kind::Max, Kind::PkPk, Kind::Mean, Kind::Rms] {
-            assert_eq!(mul(k), None, "{k:?}");
+        // AxB, 4 V^2 per division: the levels in nano-units, the time kinds as for a channel
+        let mul = |k| math_value(&u, &s, Unit::Product(4_000_000_000), k);
+        for (k, codes) in [
+            (Kind::Amp, 50),
+            (Kind::Min, -26),
+            (Kind::Max, 27),
+            (Kind::PkPk, 53),
+            (Kind::Mean, -5),
+            (Kind::Rms, 25),
+        ] {
+            let got = match mul(k) {
+                Some(Value::Product(n)) => n,
+                v => panic!("{k:?}: {v:?}"),
+            };
+            assert!((got - codes * 160_000_000).abs() <= 80_000_000, "{k:?}: {got}");
         }
         assert_eq!(mul(Kind::Period), Some(Value::Ps(100 * step_ps)));
         assert_eq!(mul(Kind::PosWidth), Some(Value::Ps(40 * step_ps)));
@@ -1389,6 +1522,7 @@ mod tests {
         assert_eq!((s.kind(0).count, s.kind(0).cur()), (0, None));
         s.push(&vals(Some(5), None));
         assert!(s.track(&setup, Source::Math, 3, [Probe::X1; 2]), "Math source resets");
+        assert_eq!(s.math_key(), Some((3, [Probe::X1; 2])));
         s.push(&vals(Some(5), None));
         assert!(!s.track(&setup, Source::Math, 3, [Probe::X1; 2]));
         assert!(s.track(&setup, Source::Math, 4, [Probe::X1; 2]), "another Math choice resets");

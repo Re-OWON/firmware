@@ -9,7 +9,7 @@ use crate::draw::{KEY_AREA, text_cell, text_width};
 use crate::measure_view::put_value;
 use crate::text::{Text24, Text32, write_dec};
 use core::fmt::Write as _;
-use scope_core::measure::Value;
+use scope_core::measure::{LevelUnit, Value};
 
 /// The height of one readout line.
 const LINE_H: i32 = crate::draw::CELL_H;
@@ -26,7 +26,7 @@ pub const COUNTER_ROWS: (i32, i32) = (KEY_AREA.y0 + 3, KEY_AREA.y0 + 3 + LINE_H 
 pub fn counter_line(ch: usize, milli_hz: Option<u64>) -> Text24 {
     let mut t = Text24::new();
     let _ = t.write_str(if ch & 1 == 0 { "CH1 f:" } else { "CH2 f:" });
-    put_value(&mut t, milli_hz.map(Value::MilliHz), scope_core::user::Probe::X1);
+    put_value(&mut t, milli_hz.map(Value::MilliHz), LevelUnit::Probe(scope_core::user::Probe::X1));
     t
 }
 
@@ -91,7 +91,8 @@ pub fn seg_of(sel: u8, count: u8) -> Text24 {
 pub fn seg_time<W: core::fmt::Write>(w: &mut W, ns: u64) -> core::fmt::Result {
     use crate::text::{PREFIX_READOUT, SiStyle, si};
     use scope_core::numfmt::Cut;
-    const CUT: Cut = Cut { digits: 4, round: false, full_int: Some(4), lo: -2, hi: 0 };
+    const CUT: Cut =
+        Cut { digits: 4, round: false, full_int: Some(4), lo: -2, hi: 0, raise: false };
     const STYLE: SiStyle = SiStyle::new(CUT, &PREFIX_READOUT, crate::text::ZeroStyle::Engine);
     si(w, ns.min(i64::MAX as u64) as i64, -9, "s", &STYLE)
 }
