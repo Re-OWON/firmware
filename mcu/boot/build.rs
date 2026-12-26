@@ -1,5 +1,5 @@
 //! Writes the link script (the workspace config passes `-Tlink.x`; this crate has no cortex-m-rt,
-//! so the file is its own), the app region of `fw/memory.x` and the installer's payload. That the
+//! so the file is its own), the constants of `fw/memory.x` and the installer's payload. That the
 //! image is built from project source only is the code gate's check `inputs`.
 use std::{
     env, fs,
@@ -9,19 +9,22 @@ use std::{
 /// Path of the bootloader image (.bin, variant R) for the feature `install`.
 const PAYLOAD: &str = "REOWON_BOOTLOADER";
 const BOOTLOADER_LENGTH: &str = "LENGTH = 0x5800";
-/// The linker script of the app: its FLASH line is the one place the app region is set.
+/// The linker script of the app: the one place the app region (its FLASH line) and the RAM of both
+/// programs (its RAM line) are set.
 const APP_SCRIPT: &str = "../fw/memory.x";
+/// The one place the addresses of the original bootloader are set.
+const LAYOUT: &str = "src/layout.rs";
 /// Bytes after the FLASH region: the app record (src/layout.rs RECORD).
 const RECORD_BYTES: u32 = 16;
 
 /// The bootloader the installer carries, checked and with its CRC-32 (zlib).
-fn write_payload(path: &Path, out: &Path) {
+fn write_payload(path: &Path, out: &Path, ram_end: u32) {
     println!("cargo:rerun-if-changed={}", path.display());
     let image = fs::read(path).unwrap();
     let vector = |at: usize| u32::from_le_bytes(image[at..at + 4].try_into().unwrap());
     let end = 0x0800_0000 + image.len() as u32;
     assert!(
-        image.len() <= 0x5800 && vector(0) == 0x2000_FF00,
+        image.len() <= 0x5800 && vector(0) == ram_end,
         "{}: not the bootloader image",
         path.display()
     );
@@ -43,29 +46,46 @@ fn write_payload(path: &Path, out: &Path) {
     fs::write(out.join("payload.rs"), text).unwrap();
 }
 
-/// (origin, length) of the FLASH line of the app's linker script.
-fn app_flash_region() -> (u32, u32) {
-    println!("cargo:rerun-if-changed={APP_SCRIPT}");
-    let script = fs::read_to_string(APP_SCRIPT).unwrap();
-    let hex = |text: &str| u32::from_str_radix(text.trim().trim_start_matches("0x"), 16).unwrap();
-    let mut lines = script.lines().filter(|line| {
-        line.trim_start()
-            .strip_prefix("FLASH")
-            .is_some_and(|rest| rest.trim_start().starts_with(':'))
-    });
-    let line = lines.next().expect("memory.x: no FLASH line");
-    assert!(lines.next().is_none(), "memory.x: more than one FLASH line");
+fn hex(text: &str) -> u32 {
+    let digits = text.trim().trim_start_matches("0x").replace('_', "");
+    u32::from_str_radix(&digits, 16).unwrap()
+}
+
+/// What follows the colon on the one line `<name> : ..` of `text` (from the file `path`).
+fn after<'a>(path: &str, text: &'a str, name: &str) -> &'a str {
+    let mut found = text
+        .lines()
+        .filter_map(|line| line.trim_start().strip_prefix(name)?.trim_start().strip_prefix(':'));
+    let rest = found.next().unwrap_or_else(|| panic!("{path}: no line {name}"));
+    assert!(found.next().is_none(), "{path}: more than one line {name}");
+    rest
+}
+
+/// (origin, length) of the memory region `name` of the app's linker script.
+fn region(script: &str, name: &str) -> (u32, u32) {
+    let line = after(APP_SCRIPT, script, name);
     let (origin, length) = line.split_once("ORIGIN =").unwrap().1.split_once(", LENGTH =").unwrap();
     (hex(origin), hex(length))
 }
 
+/// The value of the address constant `name` of src/layout.rs, as the link script takes it.
+fn layout_address(name: &str) -> String {
+    println!("cargo:rerun-if-changed={LAYOUT}");
+    let text = fs::read_to_string(LAYOUT).unwrap();
+    let value = after(LAYOUT, &text, &format!("pub const {name}"));
+    let value = value.split_once('=').unwrap().1.trim_end_matches(';');
+    format!("{:#010x}", hex(value))
+}
+
 /// The constants of src/layout.rs that the app's linker script owns.
-fn write_app_region(out: &Path, origin: u32, length: u32) {
+fn write_app_region(out: &Path, origin: u32, length: u32, ram_end: u32) {
     let text = format!(
         "/// First address of the app: the FLASH origin of the app's linker script.\n\
          pub const APP_BASE: u32 = {origin:#010x};\n\
          /// End of the app region (exclusive) = the status page: FLASH region and app record.\n\
-         pub const APP_END: u32 = {:#010x};\n",
+         pub const APP_END: u32 = {:#010x};\n\
+         /// First RAM byte that survives a reset: the end of the RAM region.\n\
+         pub const PRESERVED: u32 = {ram_end:#010x};\n",
         origin + length + RECORD_BYTES
     );
     fs::write(out.join("app_region.rs"), text).unwrap();
@@ -75,7 +95,7 @@ fn write_app_region(out: &Path, origin: u32, length: u32) {
 /// what does not fit there in the app region of the original bootloader, with the vectors that one looks for. The pages in
 /// between are the ones it overwrites.
 fn restorer_script(script: &str, app_base: u32) -> String {
-    let base = "0x0800C800"; // ORIGINAL_APP_BASE
+    let base = layout_address("ORIGINAL_APP_BASE");
     let original_app = format!("  ORIGINAL_APP : ORIGIN = {base}, LENGTH = 0x10000");
     let regions = format!("APP : ORIGIN = {app_base:#010x}, LENGTH = 8\n{original_app}");
     let placed = "\
@@ -97,9 +117,21 @@ fn main() {
     println!("cargo:rerun-if-changed=link.x");
 
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
-    let (app_base, app_length) = app_flash_region();
-    write_app_region(&out, app_base, app_length);
-    let mut script = fs::read_to_string("link.x").unwrap();
+    println!("cargo:rerun-if-changed={APP_SCRIPT}");
+    let app_script = fs::read_to_string(APP_SCRIPT).unwrap();
+    let (app_base, app_length) = region(&app_script, "FLASH");
+    let (ram_origin, ram_length) = region(&app_script, "RAM");
+    let ram_end = ram_origin + ram_length;
+    assert_eq!(
+        region(&app_script, "PRESERVED").0,
+        ram_end,
+        "memory.x: PRESERVED does not start at the end of RAM"
+    );
+    write_app_region(&out, app_base, app_length, ram_end);
+    let mut script = fs::read_to_string("link.x")
+        .unwrap()
+        .replace("@RAM_ORIGIN@", &format!("{ram_origin:#X}"))
+        .replace("@RAM_LENGTH@", &format!("{ram_length:#X}"));
     let (origin, reset) = if env::var_os("CARGO_FEATURE_INSTALL").is_some() {
         println!("cargo:rerun-if-env-changed={PAYLOAD}");
         write_payload(
@@ -107,18 +139,19 @@ fn main() {
                 env::var_os(PAYLOAD).unwrap_or_else(|| panic!("feature install needs {PAYLOAD}")),
             ),
             &out,
+            ram_end,
         );
         // room for the payload; the original bootloader takes much more
         assert!(script.contains(BOOTLOADER_LENGTH));
         script = script.replace(BOOTLOADER_LENGTH, "LENGTH = 0x10000");
-        ("0x0800C800", "program_entry") // ORIGINAL_APP_BASE
+        (layout_address("ORIGINAL_APP_BASE"), "program_entry")
     } else if env::var_os("CARGO_FEATURE_RESTORE").is_some() {
         script = restorer_script(&script, app_base);
-        ("0x08008800", "program_entry") // ORIGINAL_BOOTLOADER_END
+        (layout_address("ORIGINAL_BOOTLOADER_END"), "program_entry")
     } else {
-        ("0x08000000", "reset_hold")
+        ("0x08000000".into(), "reset_hold")
     };
-    let script = script.replace("@ORIGIN@", origin).replace("@RESET@", reset);
+    let script = script.replace("@ORIGIN@", &origin).replace("@RESET@", reset);
     fs::write(out.join("link.x"), script).unwrap();
     println!("cargo:rustc-link-search={}", out.display());
 }

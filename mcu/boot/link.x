@@ -1,13 +1,13 @@
-/* Own bootloader. build.rs fills in ORIGIN and the reset entry. Every reserved length below is asserted against
-   boot::layout by the host tests. */
+/* Own bootloader. build.rs fills in the FLASH origin, the RAM region (the RAM line of
+   mcu/fw/memory.x) and the reset entry. The host tests check the lengths against boot::layout. */
 MEMORY
 {
   FLASH : ORIGIN = @ORIGIN@, LENGTH = 0x5800
   /* FLASH = the 0x6000 bytes below the app base less one 2 KB page of reserve */
   /*@REGIONS@*/
-  /* 0x2000FF00-0x2000FFFF = the app's .preserved fault record, the restart count and the SWD trampoline: outside this
-     RAM; only run.rs writes there, the restart count at 0x2000FFE8 (8 bytes, settings crash_count) */
-  RAM   : ORIGIN = 0x20000000, LENGTH = 0xFF00
+  /* Behind this RAM: the app's .preserved fault record, the restart count and the SWD trampoline.
+     Only run.rs writes there: the restart count (8 bytes, settings crash_count). */
+  RAM   : ORIGIN = @RAM_ORIGIN@, LENGTH = @RAM_LENGTH@
 }
 ENTRY(@RESET@)
 EXTERN(BOOT_VECTORS boot_start)

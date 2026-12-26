@@ -14,7 +14,7 @@ pub const FLASH_BASE: u32 = 0x0800_0000;
 pub const ORIGINAL_BOOTLOADER_END: u32 = 0x0800_8800;
 /// First address of the app region of the original bootloader; the installer runs here.
 pub const ORIGINAL_APP_BASE: u32 = 0x0800_C800;
-// APP_BASE and APP_END: the FLASH line of mcu/fw/memory.x, taken over by build.rs.
+// APP_BASE and APP_END (FLASH line) and PRESERVED (RAM line) of mcu/fw/memory.x, by build.rs.
 include!(concat!(env!("OUT_DIR"), "/app_region.rs"));
 /// The status page follows the app region.
 pub const STATUS_PAGE: u32 = APP_END;
@@ -32,8 +32,6 @@ pub const CALIBRATION: Range<u32> = 0x0807_D800..0x0808_0000;
 
 pub const RAM_START: u32 = 0x2000_0000;
 pub const RAM_END: u32 = 0x2001_0000;
-/// First RAM byte that survives a reset for the app (mcu/fw/memory.x PRESERVED); link.x keeps the bootloader below it.
-pub const PRESERVED: u32 = 0x2000_FF00;
 
 /// The one owner of the word check: the start of a word (a page start is one).
 /// `Chip::program` writes the word at the address it gets, so the three `*writable` ranges and

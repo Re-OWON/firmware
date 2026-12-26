@@ -59,7 +59,7 @@ Console word `SHADOW` = a take run (historic word, stays on the wire).
 ```
 front-ends   keys (keypad + app::keyrep)   SCPI tree (scpi engine)   console parser
                    \                      |                     /   (diagnostic arms go straight to drivers / diag)
-app          Command -> App::apply(cmd, &mut impl Bus, ports); App = user / acquisition Setup, screen mode, last measurements,
+app          Command -> App::apply(cmd, ports); App = user / acquisition Setup, screen mode, last measurements,
              AUTO passes, Trigger Center wait, DMM request, GenSettings; controls, scpi_tree, scpi_link, keyrep, timers,
              low_battery, save_guard, loophold, scangate, diag, crash_record (host-tested)
 services     ui (draw only)   fpgamap: sequences over Bus (start, window, phase, front end, gen, image, glass) + pure analysis
@@ -73,19 +73,18 @@ The nine rules, as they hold in the code now (rules 1, 5, 6, 8, 9 and the `main.
 the architecture gate script, which the host test `mcu/app/tests/mcu_arch.rs` runs):
 
 1. Only `mcu/fw`, `mcu/drivers` and the chip modules of the own bootloader (`mcu/boot/src/{chip,installer,rescue,run,start}.rs`) name `gd32f3` / `cortex_m` (script check 2).
-2. Only `main.rs` and the drivers own peripherals; the rest gets `&mut impl Bus` or a port. The ports are `gpio::PortA` and `ports::{PortB, PortC, PortE, Rcu}` (each holds its
-   PAC block by value; `fw/src/pass/{dmm,screen,state}.rs` name no `pac` type). The fw pass functions (`fw/src/pass/`) name neither `Hw` nor
-   `FpgaBus`: they take `&mut impl Bus` (generic, monomorphised to the one `FpgaBus`, no `dyn`), the `Time` / `Store` borrow bundles (a `Drive` only via `Store::drive`)
-   (`pass/state.rs`: clock + uptime, flash + port A) and the single drivers they use (`&mut Dma`, `&mut DmmLink`, `&mut Keypad`,
-   `&PortB` / `&PortC` / `&PortE` / `&Rcu`, the battery ADC); `main` cuts these from `Hw` per call (macros `time!` / `store!`).
+2. Only `main.rs` and the drivers own peripherals: `main` holds every driver in the one `Hw`, and no file of
+   `fw/src/pass/` names a `pac` type or `FpgaBus`. A pass function takes the drivers it uses (the FPGA as `&mut impl Bus`,
+   others as `&mut Dma`, `&PortB`, .. or as the bundles `Time`, `Store`, `Io` of `pass/state.rs`). It takes `&mut Hw` only
+   when it uses several drivers or calls a function that does.
 3. One `Bus` trait: `regs::Bus` (re-exported as `fpgamap::Bus`; plus `Burst`, the FIFO read into a slice); `usbd::Hardware` is the USB register
    access, not a second FPGA bus.
-4. Front-ends produce `Command`s, never call `acquire::*` or write registers: the keys and the SCPI tree go through
-   `App::apply` (the GEN screen keys: `Command::GenKey`; console `GEN`: `Command::GenConsole`, `pass/keys.rs:gen_key`, `console_gen`).
-   (Exceptions: the console's diagnostic arms go straight to drivers by design. Direct
-   `restart` / `start_shown` calls outside `App::apply`: `main.rs:main`, `fw/src/pass/keys.rs:pass_menu_act`,
-   `app/src/selfcal.rs:selfcal_apply`, `selfcal_set_cell`, `selfcal_end`, `console_cmd/take_run.rs:console_take_run`,
-   `console_cmd/keys.rs:console_keys`, `console_cmd/selfcal.rs:console_selfcal` (2), `console_cmd/flash.rs:console_flash`.)
+4. Front-ends (keys, SCPI, console) produce requests and write no register: `app`, `scpi` and `console` name no `Bus`
+   outside their tests. Every start and every RUN/STOP of the acquisition comes from a method of `App`
+   (`App::start_shown` is the one caller of `Ports::start`): what a user asks for is a `Command` for `App::apply` or a key
+   for `App::key` / `App::key_after_menu`; a start with its own sequence (image load, Self-cal step, console restart) is a
+   `Start` for `App::start`. The console's diagnostic arms (`fw/src/console_cmd/`) alone go straight to drivers and
+   engine, by design; they too start the acquisition only through `App`.
 5. A `static` in `fw` carries a one-line reason: ISR-shared, debugger-read, buffer >= 1 KB, taken-flag, static-lifetime (a value an API borrows as `&'static`; script check 5; the
    statics of other crates are not scanned).
 6. The pure analysis modules (`measure`, `meas_stream`, `fft_mcu`, `interp`, `decode::uart`, `decode::level`, `wave_math`, `chan_math`, `hold`) do not name `Bus`

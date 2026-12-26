@@ -19,9 +19,10 @@
 MEMORY
 {
   FLASH : ORIGIN = 0x08006000, LENGTH = 0x76FF0
-  /* 0x20000000-0x2000FEFF = stack (bottom, MPU guard at the RAM base) + statics (top) */
+  /* 0x20000000-0x2000FEFF = stack (bottom, MPU guard at the RAM base) + statics (top).
+     The bootloader runs in the same RAM: mcu/boot/build.rs takes this line. */
   RAM   : ORIGIN = 0x20000000, LENGTH = 0xFF00
-  /* Survives a system reset: the bootloader's RAM ends at 0x2000FEFF (mcu/boot/link.x).
+  /* Survives a system reset: starts where RAM ends (mcu/boot/build.rs checks it).
      0x2000FFE8-0x2000FFEF = restart count shared with the bootloader; 0x2000FFF0-0x2000FFFF = free
      for the reset code of a debugger. */
   PRESERVED : ORIGIN = 0x2000FF00, LENGTH = 0xE8

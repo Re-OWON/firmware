@@ -775,7 +775,7 @@ fn an_unaligned_flash_address_is_refused_like_one_outside_the_range() {
 /// HYPOTHESIS: the image behaves as this check shows; the emulator run would show it wrong.
 #[test]
 fn preserved_ram_and_bkp_data_unchanged_at_the_jump_when_save_is_not_held() {
-    let link = include_str!("../link.x");
+    let link = include_str!(concat!(env!("OUT_DIR"), "/link.x"));
     assert!(link.contains("RAM   : ORIGIN = 0x20000000, LENGTH = 0xFF00"));
     assert!(
         link.contains("_boot_stack_top = ORIGIN(RAM) + LENGTH(RAM);"),
@@ -797,12 +797,7 @@ fn preserved_ram_and_bkp_data_unchanged_at_the_jump_when_save_is_not_held() {
             (run, run, run),
             "{name}"
         );
-        assert_eq!(count("PRESERVED"), usize::from(name == "layout.rs"), "{name}");
-        assert_eq!(
-            count("0x2000_FF") + count("0x2000FF"),
-            usize::from(name == "layout.rs"),
-            "{name}"
-        );
+        assert_eq!(count("PRESERVED") + count("0x2000_FF") + count("0x2000FF"), 0, "{name}");
     }
     // the stub: no backup-domain address, no PMU, in the part before the Save decision no SysTick or GPIOB either, and the
     // Save decision ends in `boot_start` (the not-held branch: no wait, nothing but what is put back)
