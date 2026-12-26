@@ -87,7 +87,7 @@ module tb;
   `define MBOOT dut.u_pads.u_mboot.mboot
   `define UT_BANK dut.u_testbank
 `endif
-  // Writes at the fastest timing the firmware can select (mcu/fw/src/console_cmd/dset.rs WRITE_DSET_MIN): extended mode A,
+  // Writes faster than the firmware's own: the fastest timing that was measured on the unit (docs/41-facade.md): extended mode A,
   // address setup 5 HCLK (41.7 ns), data phase 6 HCLK, idle 1 HCLK. NWE is low for the data phase - 1 = 5 HCLK (41.7 ns),
   // NE0 one HCLK longer (GD32F30x user manual Rev 2.9, figure 21-9). The firmware's normal data phase is 10 HCLK.
   task wr(input [7:0] a, input [15:0] d); begin
