@@ -137,9 +137,11 @@ class RecordWriter(wiring.Component):
         # are enough. `idx` rises by 1, so an element that comes with the event is the one after the
         # newest written. Both numbers that the trigger element is compared with are therefore ready
         # before the event, and two short distances are left for its clock:
-        #   extent.ref   the first element not written yet. The trigger element is before it: it is written
-        #   first_open   `post` elements before that. The trigger element is before it: the last element of the record,
-        #                trig.idx + post, is written, too. The trigger element is `first_open`: the next element is the last
+        #   extent.ref   the first element not written yet. The trigger element is before it: it is
+        #                written
+        #   first_open   `post` elements before that. The trigger element is before it: the last
+        #                element of the record, trig.idx + post, is written, too. The trigger
+        #                element is `first_open`: the next element is the last
         # No event comes more than TRIG_LATENCY elements late. With `post` = TRIG_LATENCY + 2 at
         # least two elements are missing after the clock of the event, and every larger `post`
         # counts as that.

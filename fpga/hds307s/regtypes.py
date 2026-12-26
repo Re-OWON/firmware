@@ -5,38 +5,48 @@
 #
 # Row(addr, name, kind, width, ...): the first three values are positional, every other column is a
 # keyword.
-#   kind "W" settings word, "S" strobe, "R" read (no side effect), "T" write stream data (at its pointer, then +1),
-#        "Q" read stream (FIFO pop), "P" stream pointer, "E" events (read; writing 1 clears the bit)
-#   width = the bits the FPGA uses, 16 when not stated; the MCU writes 16-bit words, the bits above are dropped. A settings
-#           row must not state it: its width comes from the block's settings struct
-#   images = the image kinds that have the row (names of IMAGE_KINDS in regmap_v3.py); () = every image. Unit test rows
-#            only: every image has every row of the facade
+#   kind "W" settings word, "S" strobe, "R" read (no side effect), "T" write stream data (at its
+#        pointer, then +1), "Q" read stream (FIFO pop), "P" stream pointer, "E" events (read;
+#        writing 1 clears the bit)
+#   width = the bits the FPGA uses, 16 when not stated; the MCU writes 16-bit words, the bits above
+#           are dropped. A settings row must not state it: its width comes from the block's settings
+#           struct
+#   images = the image kinds that have the row (names of IMAGE_KINDS in regmap_v3.py); () = every
+#            image. Unit test rows only: every image has every row of the facade
 #   apply = when a written settings value reaches the block; not stated = with its own write
-#           "high": the rows of a value wider than one word that its block uses all the time: the low words wait in the
-#           facade, the write of the highest word changes the whole value in one clock
-#           "row": the written value waits in the facade and reaches the block at the next record start, in the clock of
-#           cmd.record_start (APPLY row, docs/46 §4 row 0x10); "any" / "rise" / "fall": the write (any / its rising
-#           / falling edge) is a record-start event
-#   sinks = where the row goes, one constructor per role. `field` is a field of the block's struct (<Block>Settings,
-#           <Block>Status in the block's module), which is the one place that states its width, sign and position. A field
-#           wider than 16 bit has one row per word, at adjacent addresses, low word first
+#           "high": the rows of a value wider than one word that its block uses all the time: the
+#           low words wait in the facade, the write of the highest word changes the whole value in
+#           one clock
+#           "row": the written value waits in the facade and reaches the block at the next record
+#           start, in the clock of cmd.record_start (APPLY row, docs/46 §4 row 0x10); "any" / "rise"
+#           / "fall": the write (any / its rising / falling edge) is a record-start event
+#   sinks = where the row goes, one constructor per role. `field` is a field of the block's struct
+#           (<Block>Settings, <Block>Status in the block's module), which is the one place that
+#           states its width, sign and position. A field wider than 16 bit has one row per word, at
+#           adjacent addresses, low word first
 #           setting(block, field)                  W row: a block settings field
-#           status(block, field, lsb=)             R row: a block status field; lsb = its place in a row of several fields
-#           event(block, field, lsb=)              E row: a one-clock pulse of the block's status struct sets this event
-#                                                  bit; block "facade" = a pulse made there
-#           stream(block)                          T / P row, or a W row without a register (gen_jump, the palette): the
-#                                                  block takes the write stream
-#           command(block)                         S row: the block takes the strobe as the command of the row's name on
-#                                                  its `cmd` port (block "top" = clocks.py, through Top.cmd)
+#           status(block, field, lsb=)             R row: a block status field; lsb = its place in a
+#                                                  row of several fields
+#           event(block, field, lsb=)              E row: a one-clock pulse of the block's status
+#                                                  struct sets this event bit; block "facade" = a
+#                                                  pulse made there
+#           stream(block)                          T / P row, or a W row without a register
+#                                                  (gen_jump, the palette): the block takes the
+#                                                  write stream
+#           command(block)                         S row: the block takes the strobe as the command
+#                                                  of the row's name on its `cmd` port (block "top"
+#                                                  = clocks.py, through Top.cmd)
 #           own_read(block)                        R row the block answers itself
-#   doc = docs/46 table text: a note (a table row), Follows(addr) (a table row of the head row at addr) or See(where)
+#   doc = docs/46 table text: a note (a table row), Follows(addr) (a table row of the head row at
+#         addr) or See(where)
 #   packed = the struct (<Name>Row) that names the sub-fields of a packed W row, from bit 0 up
 #   base = answered by every image, never moved (docs/46 §1)
-#   strobe = (read value, write key or None): the row is answered by the pad layer pads.py on the strobe path (no
-#            core clock, no facade term); its sink is own_read("pads")
+#   strobe = (read value, write key or None): the row is answered by the pad layer pads.py on the
+#            strobe path (no core clock, no facade term); its sink is own_read("pads")
 # Set by regmap_v3.py when the table is assembled, never in a row file:
 #   owner = the window owner (WINDOWS in regmap_v3.py)
-#   width, signed (two's complement), fields ((name, lsb, width), ...) = of a settings row, from the structs
+#   width, signed (two's complement), fields ((name, lsb, width), ...) = of a settings row, from the
+#     structs
 from typing import NamedTuple
 
 # image ID of interface v3; later revisions of it change MAP_REV (0x04) only

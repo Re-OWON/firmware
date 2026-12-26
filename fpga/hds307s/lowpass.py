@@ -3,7 +3,8 @@
 # clock of delay. Lanes: single = 0: two channels, each lane filtered on its own at 125 MSa/s.
 # single = 1: both lanes carry one channel at 250 MSa/s, in the order lane 0, lane 1, lane 0, ..;
 # the sums run over that merged sequence. Arithmetic (L = 2^k, x = input, S1 = sum of the last L x):
-#   u = (4 S1 + 2 L) >> k        first boxcar in units of 1/4 code, plus 1/2 code for the rounding of the output
+#   u = (4 S1 + 2 L) >> k        first boxcar in units of 1/4 code, plus 1/2 code for the rounding
+#                                of the output
 #   out = (sum of the last L u) >> (k + 2)
 # Latency: LATENCY clocks, then the group delay of L - 1 samples. A new k or mode is settled after
 # 2 + LATENCY + 2 L clocks. Clock domain: sync. Verification: fpga/verify/frontend/ (tb_lowpass.v).

@@ -4,7 +4,8 @@
 #   cmd_gen_restart, gen_data / gen_jump stream words (gen.py) --> Points (point address counter)
 #   gen_phase, gen_gain, slope table ---> Ramp: phase step and gain, fixed or by the table
 #   phase_inc --------------------------> Timebase: ONE phase accumulator --> index
-#   index + points ---------------------> Source: table (1024 points + jump info, 2 BRAM9K), interpolation in one MULT18
+#   index + points ---------------------> Source: table (1024 points + jump info, 2 BRAM9K),
+#                                          interpolation in one MULT18
 #   noise_lvl --------------------------> Noise: pseudo-random numbers, added to the wave by gen.py
 # The MCU uploads 1024 points + clean-jump info (the jump rule is the MCU's: mcu/fpgamap
 # gen::point). The generator plays the uploaded table only (the MCU uploads every shape, docs/46 §4
@@ -217,8 +218,8 @@ class Timebase(wiring.Component):
             m.d.sync += [remaining.eq(remaining - 1), last.eq(remaining == 2)]
             with m.If(last):
                 m.d.sync += running.eq(0)
-        # zero next = clear, or idle next: burst & (stop | not starting from idle | final carry); the carry-out
-        # enters one AND-OR at the end (start implies not running)
+        # zero next = clear, or idle next: burst & (stop | not starting from idle | final carry);
+        # the carry-out enters one AND-OR at the end (start implies not running)
         zero_early = self.clear | (self.burst & (self.stop | (~start & ~running)))
         m.d.sync += zero.eq(zero_early | (self.burst & running & last & cycle_end))
         return m

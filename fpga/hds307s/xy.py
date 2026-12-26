@@ -2,7 +2,8 @@
 # element of a DUAL record into a 200 x 100 bit XY plane of compose. A frame toggle asks for a
 # record; at the grant it clears the hidden plane, draws the whole record there and gives the ring
 # back. The next toggle shows it.
-#   y = ((sample + off) x scale >> 10) + pos per channel, dot at column XY_COL0 + y1, row XY_ROW0 - y2
+#   y = ((sample + off) x scale >> 10) + pos per channel, dot at column XY_COL0 + y1,
+#       row XY_ROW0 - y2
 # SINGLE / PEAK record or a channel off: the plane stays empty. The plane RAMs and the picture are
 # in compose. Clock domain: core. Verification: fpga/verify/xy/.
 from amaranth.hdl import *

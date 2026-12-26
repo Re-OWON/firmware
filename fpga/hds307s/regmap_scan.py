@@ -1,8 +1,9 @@
 # Reads the block sources for the register table without importing them: the table is also read by
 # the MCU build, which has no Amaranth, so this file uses the standard library only.
-#   read_structs: the fields of every record struct. A block declares a setting once, in its <Block>Settings struct; the
-#     table takes width, sign and order from there.
-#   unread_settings: a settings field must be read by its block (`regmap_v3.py --block-sources`, fpga/verify/emit_check.sh).
+#   read_structs: the fields of every record struct. A block declares a setting once, in its
+#     <Block>Settings struct; the table takes width, sign and order from there.
+#   unread_settings: a settings field must be read by its block
+#     (`regmap_v3.py --block-sources`, fpga/verify/emit_check.sh).
 import ast
 import os
 import re

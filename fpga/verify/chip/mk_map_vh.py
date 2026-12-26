@@ -1,9 +1,10 @@
-# Chip tb helper (cwd = fpga/, Amaranth venv; run by chip/verify.sh): writes chip_map.vh in OUT = one `define
-# per interface v3 register and per unit test row (TEST_ROWS), R_<NAME> = its address (fpga/hds307s/regmap_v3.py, the
-# one source), plus IMAGE_ID = IMAGE_ID_V3, MAP_REV, UT_REV = UNIT_REV, KIND_PRODUCT/KIND_DEBUG/KIND_UNIT
-# (regmap_v3.IMAGE_KINDS) and BUILD (env HDS_BUILD, the same value chip/verify.sh gives the emit).
-# FACADE_SETTINGS = all settings registers of the facade in one concatenation (r_<name>; wait_<name> for a row that waits for
-# a later write), for the reset rows of tb_reset.vh.
+# Chip tb helper (cwd = fpga/, Amaranth venv; run by chip/verify.sh): writes chip_map.vh in OUT =
+# one `define per interface v3 register and per unit test row (TEST_ROWS), R_<NAME> = its address
+# (fpga/hds307s/regmap_v3.py, the one source), plus IMAGE_ID = IMAGE_ID_V3, MAP_REV, UT_REV =
+# UNIT_REV, KIND_PRODUCT/KIND_DEBUG/KIND_UNIT (regmap_v3.IMAGE_KINDS) and BUILD (env HDS_BUILD, the
+# same value chip/verify.sh gives the emit).
+# FACADE_SETTINGS = all settings registers of the facade in one concatenation (r_<name>; wait_<name>
+# for a row that waits for a later write), for the reset rows of tb_reset.vh.
 # The chip tb writes and reads registers by these names.   python verify/chip/mk_map_vh.py OUT
 import os, sys
 sys.path.insert(0, os.getcwd())

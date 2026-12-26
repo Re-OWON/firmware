@@ -9,7 +9,8 @@
 #
 #   chosen    its strobe is not set, if in this clock          then
 #   FINISH    restart, or run falls without a stop request     drop in the next clock, no record
-#   GRANT     (never)                                          the reader keeps its ring over every command
+#   GRANT     (never)                                          the reader keeps its ring over every
+#                                                              command
 #   START     restart, or run = 0, or a stop request           the next clock is a CHOOSE again
 #
 # Verification: fpga/verify/slot_manager/.

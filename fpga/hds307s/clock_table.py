@@ -116,14 +116,15 @@ _PRE = {net: pre for _, pre, net in GCLKS}
 DOMAIN_MHZ = {domain: {net: mhz for _, _, net, mhz in PLL_CLOCKS}[_PRE[net]] for domain, net in DOMAIN_CLOCK.items()}
 
 # Two periods of the core clock besides its true 8 ns, both judged in ns:
-#  - sign-off (analysis of the finished bitstream, sta_args() and pll_post.py): a phase step of the capture clock moves
-#    its edge by one eighth of the oscillator period of PLL0 and so shortens one core period by that much, to 7.875 ns.
-#    Every setup path of the core is judged at that period. The sign-off holds no jitter allowance: a path that passes it
-#    at slack 0 has no margin for the jitter of the two cascaded PLLs, and the achieved slack is what the report states.
-#  - place and route (sdc()): one more step shorter, 7.75 ns. The router stops improving a path once it meets this
-#    number, so a path that passes there keeps 0.125 ns against the sign-off figure, as a margin against the
-#    differences between the delay model of the router and the analysis of the bitstream (chosen, not measured; the
-#    jitter has no figure here).
+#  - sign-off (analysis of the finished bitstream, sta_args() and pll_post.py): a phase step of the
+#    capture clock moves its edge by one eighth of the oscillator period of PLL0 and so shortens one
+#    core period by that much, to 7.875 ns. Every setup path of the core is judged at that period.
+#    The sign-off holds no jitter allowance: a path that passes it at slack 0 has no margin for the
+#    jitter of the two cascaded PLLs, and the achieved slack is what the report states.
+#  - place and route (sdc()): one more step shorter, 7.75 ns. The router stops improving a path once
+#    it meets this number, so a path that passes there keeps 0.125 ns against the sign-off figure,
+#    as a margin against the differences between the delay model of the router and the analysis of
+#    the bitstream (chosen, not measured; the jitter has no figure here).
 PHASE_STEP_NS = 1000 / (output_mhz("pll0", 0) * PLL0_PARAMS["CLKC0_DIV"]) / 8
 CORE_SIGNOFF_NS = 1000 / DOMAIN_MHZ["core"] - PHASE_STEP_NS
 CORE_CONSTRAINT_NS = CORE_SIGNOFF_NS - PHASE_STEP_NS

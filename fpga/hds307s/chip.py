@@ -2,7 +2,8 @@
 # port per chip pin (pins.py), named as the pin. Four parts side by side, each with a signature; all
 # connections between them are here:
 #   u_clocks    PLLs, global clock buffers, capture phase stepper (clocks.py, clock_table.py)
-#   u_pads      pad registers, pin order, external bus pads, sleep gates and reload trigger (pads.py, multiboot.py)
+#   u_pads      pad registers, pin order, external bus pads, sleep gates and reload trigger
+#               (pads.py, multiboot.py)
 #   u_core      the oscilloscope itself (top.py), the same in every image
 #   u_testbank  on-device self-tests (testbank.py), only in the test and unit images
 # Chip(spec): the image (top.ImageSpec, built by emit.py).

@@ -3,19 +3,22 @@
 # pattern) & mask == 0. Sample i is compared with pattern bit N - 1 - i. The hit is a register,
 # valid one clock after the last sample's beat was at the inputs' register. Line type
 # (ser_cfg.mode):
-#   ASYNC  start = a data edge in the slope direction after K idle bit cells; samples at T/2 + i T clocks after it
-#   I2C    start = data falls while the clock is high (also inside a frame); samples at the rising clock edges
+#   ASYNC  start = a data edge in the slope direction after K idle bit cells; samples at T/2 + i T
+#          clocks after it
+#   I2C    start = data falls while the clock is high (also inside a frame); samples at the rising
+#          clock edges
 #   SPI    start = the first clock edge of the selected polarity after a pause, also inside a frame;
 #          it is sample 0, the next N - 1 edges of that polarity follow
 # Frame type (ser_cfg.framing), for ASYNC:
 #   PLAIN      N samples one bit period apart
-#   CAN        bit stuffing: the sample after 5 equal ones is not taken, a 6th equal one drops the frame. Every start edge
-#              inside the frame restarts the bit grid. K is CAN_IDLE, more than stuffing allows inside a frame
-#   UART_PAIR  two UART bytes of F = N / 2 bits. After each byte the frame waits for the next start edge, which restarts
-#              the bit grid. From the second byte on the latest two bytes are compared at the end of every byte; the frame
-#              never ends
-# Idle count (ASYNC): steps T/2 + i T clocks after the last change of the data line, saturates
-#   at 15. A settings write counts as such a change: rest seen under the old settings opens no frame.
+#   CAN        bit stuffing: the sample after 5 equal ones is not taken, a 6th equal one drops the
+#              frame. Every start edge inside the frame restarts the bit grid. K is CAN_IDLE, more
+#              than stuffing allows inside a frame
+#   UART_PAIR  two UART bytes of F = N / 2 bits. After each byte the frame waits for the next start
+#              edge, which restarts the bit grid. From the second byte on the latest two bytes are
+#              compared at the end of every byte; the frame never ends
+# Idle count (ASYNC): steps T/2 + i T clocks after the last change of the data line, saturates at
+#   15. A settings write counts as such a change: rest seen under the old settings opens no frame.
 # SPI pause: more than 4 clock periods between two selected edges, or more than 2^20 clocks (8.4 ms)
 #   since the last one or the settings write. The period is measured between edges: the latest
 #   interval that was no pause, or the latest one when the one before it was a pause too (a clock

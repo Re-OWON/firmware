@@ -1,6 +1,7 @@
 # Memory mapping probes (Amaranth venv; run by probes/run_probes.sh): do the RAM shapes docs/31
 # needs map onto EG4 RAMs without extra logic?
-#   cd fpga && python -m verify.probes.mem_probes OUTDIR ; then the quick synth of the build tools on OUTDIR
+#   cd fpga && python -m verify.probes.mem_probes OUTDIR ; then the quick synth of the build tools
+#     on OUTDIR
 # p_span:    1024 x 16, write core / read lcd (span RAM, expect 2 BRAM9K)
 # p_overlay: 76800 x 4, write core / read lcd (overlay, expect 38 BRAM9K)
 # p_store:   4096 x 8, write + read core (one store RAM, expect 1 BRAM32K)

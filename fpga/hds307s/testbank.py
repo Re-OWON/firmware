@@ -11,20 +11,28 @@
 # from reset and is 0 while it is held; a running core clock whose release never comes reads as
 # stopped (row 0x4A tells the two apart). Verification: fpga/verify/chip/ (chip testbench, -DTEST
 # for the debug image, -DUT for the unit image). Page 1 (debug and unit images):
-#   0x91..0x97  (0x93 is no row) edge counter of each global clock (UT_CLOCKS), bits 27..12 of a free-running 28-bit counter in
-#               that clock, Gray coded and registered in its own clock (an asynchronous read sees at most one bit in
-#               flight); the host reads an entry twice ~1 s apart: f = delta * 4096 / dt (16 bits wrap after 2.1 s at 125 MHz)
-#   0x99        bit 0 PLL3 extlock, bit 1 PLL0 extlock (raw PLL outputs; secondary evidence, the counters decide; read twice)
-#   0x9A/0x9B   PLL0 psdone / psstep pulses since power-up (`ps` clock, Gray coded; HYPOTHESIS: one psdone per psstep)
-#   0x9C..0x9F  BRAM probe in `ut_10m` after power-up: 512 x 16 block RAM with an INIT pattern read back at every address,
-#               then a write to one address and a read of it in the next clock:
-#               0x9C = bit 0 done, bit 1 init mismatch seen; 0x9D = init mismatch count; 0x9E is no row (reads 0);
+#   0x91..0x97  (0x93 is no row) edge counter of each global clock (UT_CLOCKS), bits 27..12 of a
+#               free-running 28-bit counter in that clock, Gray coded and registered in its own
+#               clock (an asynchronous read sees at most one bit in flight); the host reads an entry
+#               twice ~1 s apart: f = delta * 4096 / dt (16 bits wrap after 2.1 s at 125 MHz)
+#   0x99        bit 0 PLL3 extlock, bit 1 PLL0 extlock (raw PLL outputs; secondary evidence, the
+#               counters decide; read twice)
+#   0x9A/0x9B   PLL0 psdone / psstep pulses since power-up (`ps` clock, Gray coded; HYPOTHESIS: one
+#               psdone per psstep)
+#   0x9C..0x9F  BRAM probe in `ut_10m` after power-up: 512 x 16 block RAM with an INIT pattern read
+#               back at every address, then a write to one address and a read of it in the next
+#               clock:
+#               0x9C = bit 0 done, bit 1 init mismatch seen; 0x9D = init mismatch count; 0x9E is no
+#               row (reads 0);
 #               0x9F = the read after the write (WRITE_DATA if the write took)
 # TDC rows (unit image):
-#   0x90        layout revision UNIT_REV (the host refuses a decode against another layout; the debug image reads 0)
-#   0xD8        bits 3..0 TDC window sequence (+1 per window), bit 4 armed (2^24 ps clocks after power-up), bits 10..5 arm A6 index of 0xDF
-#   0xD9..0xDE  TDC holds of arms A0 half / A1 lut / A2 carry / A3 fan / A4 bram / A5 dsp (4 LUT4 + MULT18
-#               input-register setup on the capture clock): ones of diff_k in the last 2^15 captures
+#   0x90        layout revision UNIT_REV (the host refuses a decode against another layout; the
+#               debug image reads 0)
+#   0xD8        bits 3..0 TDC window sequence (+1 per window), bit 4 armed (2^24 ps clocks after
+#               power-up), bits 10..5 arm A6 index of 0xDF
+#   0xD9..0xDE  TDC holds of arms A0 half / A1 lut / A2 carry / A3 fan / A4 bram / A5 dsp (4 LUT4 +
+#               MULT18 input-register setup on the capture clock): ones of diff_k in the last 2^15
+#               captures
 #   0xDF        arm A6 on-chip variation: hold of capture pair 0xD8[10:5]
 # TDC (time-to-digital converter: measures path delays on silicon by sweeping the capture clock
 # phase; arms A0..A6 = the paths under test): launch = toggle FF in `ps` (clk_125_pll0ref, never
@@ -257,12 +265,12 @@ class UnitTestBank(wiring.Component):
         """A6 on-chip variation: the same launch net into TDC_OCV_N capture pairs placed freely; per pair delay_k - core_k
         (clock arrival) from the same sweep as A0..A5, read one pair at a time behind a 64:1 mux (row 0xDF): -> the
         index of the pair whose hold 0xDF shows (latched with it)"""
-        # Own CE per capture = armed | ring[k] of a one-hot ring: 64 identical FFs (same D, same clock) would be merged
-        # into one by synthesis; the 64 ring outputs are 64 different enables that are not
-        # constants, so the captures stay apart (once armed every CE is 1; before, a capture runs 1
-        # clock in 64 and its result is not read). The pairs are spread by connectivity only, no
-        # placement pins; that the ring enables pull the pairs apart is a HYPOTHESIS; the spread of
-        # the 64 measured holds (row 0xDF over the index) decides
+        # Own CE per capture = armed | ring[k] of a one-hot ring: 64 identical FFs (same D, same
+        # clock) would be merged into one by synthesis; the 64 ring outputs are 64 different enables
+        # that are not constants, so the captures stay apart (once armed every CE is 1; before, a
+        # capture runs 1 clock in 64 and its result is not read). The pairs are spread by
+        # connectivity only, no placement pins; that the ring enables pull the pairs apart is a
+        # HYPOTHESIS; the spread of the 64 measured holds (row 0xDF over the index) decides
         ring = Signal(TDC_OCV_N, name="ut_ocv_ring", init=1)
         m.d.ut_core += ring.eq(ring.rotate_left(1))
         ocv_diff = Signal(TDC_OCV_N, name="ut_ocv_diff")

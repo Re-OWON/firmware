@@ -4,9 +4,12 @@
 #
 # Every layer gives a 5-bit colour index (table below); one 32 x 16 LUT RAM turns the index into
 # RGB565. The parts:
-#   _layer_writers  core clock: write stream (iface.stream_word) and XY plane into the layer memories and the palette
-#   _scan, _graticule, _progress_bar, _pixel    lcd clock: position counters, layer reads, colour index, pins
-#   _screenshot     both clocks: 1920 colour indexes captured as the scan passes them, read back as RGB565 (0x60-0x64)
+#   _layer_writers  core clock: write stream (iface.stream_word) and XY plane into the layer
+#     memories and the palette
+#   _scan, _graticule, _progress_bar, _pixel    lcd clock: position counters, layer reads, colour
+#     index, pins
+#   _screenshot     both clocks: 1920 colour indexes captured as the scan passes them, read back as
+#     RGB565 (0x60-0x64)
 # Settings: the compose record (regmap_v3 NATIVE), sent to the lcd clock once per frame in vertical
 # blank. Verification: fpga/verify/compose/.
 from amaranth.hdl import *
