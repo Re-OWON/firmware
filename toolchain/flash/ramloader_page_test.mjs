@@ -651,6 +651,32 @@ test("rig: the cable pulled in a WRITE (a stream error): a lost link at once, th
   assert.equal(await bytesOf("fpga_a", 0, image.length), hex(image));
 });
 
+// ---- the colours of the page: every text colour on every background it is drawn on, at least 4.5:1 (WCAG AA), light and dark
+function luminance(hexColor) {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hexColor.slice(i, i + 2), 16) / 255).map((c) => c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+const contrast = (a, b) => { const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x); return (hi + 0.05) / (lo + 0.05); };
+const colourVars = (block) => Object.fromEntries([...block.matchAll(/--([a-z-]+):\s*(#[0-9a-fA-F]{6})\s*;/g)].map((m) => [m[1], m[2]]));
+
+test("colours: every text colour on every background it is drawn on has a contrast of at least 4.5:1, light and dark", () => {
+  const css = /<style>([\s\S]*?)<\/style>/.exec(readFileSync(htmlPath, "utf8"))[1];
+  const light = colourVars(/:root \{([^}]*)\}/.exec(css)[1]);
+  const dark = colourVars(/@media \(prefers-color-scheme: dark\) \{\s*:root \{([^}]*)\}/.exec(css)[1]);
+  const names = Object.keys(light);
+  assert.ok(names.length >= 12 && JSON.stringify(Object.keys(dark)) === JSON.stringify(names), "both schemes define the same variables");
+  const PAIRS = [["text", "bg"], ["text", "card"], ["muted", "bg"], ["muted", "card"], ["text", "accent-soft"], ["muted", "accent-soft"],
+    ["accent-text", "card"], ["accent-text", "bg"], ["accent-text", "accent-soft"], ["on-accent", "accent"], ["on-danger", "danger"], ["danger", "card"],
+    ["danger", "danger-soft"], ["text", "danger-soft"], ["muted", "danger-soft"], ["on-off", "off"]];
+  for (const [scheme, vars] of [["light", light], ["dark", dark]]) {
+    for (const [fg, bg] of PAIRS) {
+      assert.ok(vars[fg] && vars[bg], `${scheme}: --${fg} or --${bg} is not defined`);
+      assert.ok(contrast(vars[fg], vars[bg]) >= 4.5, `${scheme}: --${fg} ${vars[fg]} on --${bg} ${vars[bg]} is ${contrast(vars[fg], vars[bg]).toFixed(2)}:1`);
+    }
+  }
+  assert.ok(Math.abs(contrast("#000000", "#ffffff") - 21) < 1e-9 && Math.abs(contrast("#777777", "#ffffff") - 4.48) < 0.01, "the ratio is the WCAG formula");
+});
+
 // ---- what the page allows (gates, allowedActions, blockedBy, leaveWarning, nextStep: pure functions of the state)
 const baseState = (patch = {}) => ({serialSupported: true, folderSupported: true, link: "none", busy: null, afterCommit: false, backup: "none",
   unfreeze: false, bootConfirmed: false, files: {}, upp: null, unit: null, status: null, progress: null, message: null, error: null, written: [],
