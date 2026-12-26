@@ -379,7 +379,7 @@ pub(crate) fn draw_through(frame: &mut Frame, v: &Screen<'_>, held: bool, work: 
                 v.cursor_focus,
                 fft_label::last_row(label.as_ref(), math_label.is_some()),
             );
-            // 8.x-REF the REF info lines upper left, below the cursor readout box and the FFT range text
+            // REF: the REF info lines upper left, below the cursor readout box and the FFT range text
             if v.refs.mask() != 0 || v.refs.missing().is_some() {
                 main_screen::ref_info_through(frame, &v.refs, ref_top, work);
             }

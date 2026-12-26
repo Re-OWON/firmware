@@ -1448,7 +1448,7 @@ fn readback_commands_are_refused_by_every_holder_that_refuses_shot() {
 
 /// Cold-literal guard: `reply(&str)` stays public for the fw and reply modules, but a string literal in
 /// parse.rs / args.rs is anonymous rodata under fat LTO and would land in the fast flash zone unnoticed.
-/// Every literal there must sit in `lit!(b"..")` (named static, cold via memory.x) or in a `static`/`const` item line (named).
+/// Every literal there must sit in `lit!(b"..")` (named static, which the cold list places) or in a `static`/`const` item line (named).
 #[test]
 fn parse_and_args_literals_are_all_lit() {
     for (name, src) in

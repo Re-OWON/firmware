@@ -1,4 +1,4 @@
-//! Console domain handler: Self-cal and generator calibration (cold: memory.x slow block by module pattern).
+//! Console domain handler: Self-cal and generator calibration (cold: mcu/README.md, flash placement).
 use crate::pass::screen::ScanPage;
 use crate::pass::selfcal::{CancelCause, selfcal_cancel};
 use crate::pass::state::{AcqState, FileState, Pass, UiState};
@@ -243,7 +243,7 @@ pub(crate) fn phase_log_reply(out: &mut Line, ac: &acquire::Acquire, page: u8) {
 }
 
 /// Console `SCAL? <1|2> <LO|HI|BW|AD|MI>`: one cell of one channel over the 16 ranges, from `running` (a Self-cal run's
-/// model) or else the correction applied (stored, or a SCAL SET override). Cold (console only): placed by the memory.x cold block.
+/// model) or else the correction applied (stored, or a SCAL SET override). Cold (console only): mcu/README.md, flash placement.
 #[inline(never)]
 pub(crate) fn selfcal_end_reply(
     out: &mut Line,
@@ -264,7 +264,7 @@ pub(crate) fn selfcal_end_reply(
 /// of the running acquisition (acquire::start writes the corrected offset DAC ends, the stored
 /// correction's path). RAM only, lost at power-off, reboot, or a Self-cal run. Returns
 /// the reply (or ERR). Own frame (the master record copy; stack-frame budget check); cold (console
-/// only; placed by the module pattern of fw/memory.x).
+/// only: mcu/README.md, flash placement).
 #[inline(never)]
 pub(crate) fn selfcal_set_cell(
     out: &mut Line,

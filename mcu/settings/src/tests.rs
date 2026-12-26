@@ -1567,7 +1567,7 @@ fn a_setup_with_a_trigger_source_past_ch2_is_refused() {
     }
 }
 
-/// A slot index past S8 is refused before any byte is encoded or written (STORE-95).
+/// A slot index past S8 is refused before any byte is encoded or written.
 #[test]
 fn a_slot_index_past_s8_is_invalid_and_writes_nothing() {
     let mut m = drive();

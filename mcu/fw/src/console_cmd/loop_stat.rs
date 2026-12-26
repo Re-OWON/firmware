@@ -1,4 +1,4 @@
-//! Console domain handler: main-loop pass statistics (LOOP*) (cold: memory.x slow block by module pattern).
+//! Console domain handler: main-loop pass statistics (LOOP*) (cold: mcu/README.md, flash placement).
 //! The reply text is `console::reply::loop_stat` (plain values in, text pinned by the host tests there).
 use crate::clock;
 use crate::pass::state::{AcqState, DiagState, UiState};

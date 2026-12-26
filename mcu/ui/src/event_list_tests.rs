@@ -310,7 +310,7 @@ fn list_cursor_move_redraws_only_a_shown_table() {
     assert_eq!(screen::dirty(&run0, &run1), 0, "RUN: no table, nothing to redraw");
 }
 
-/// UIB-43 / OM-16: the title counts screens of `ROWS` entries, not job pages of 64: eight screens
+/// The title counts screens of `ROWS` entries, not job pages of 64: eight screens
 /// in a row do not
 /// share a page number. The longest title leaves the "Event list" label alone.
 #[test]

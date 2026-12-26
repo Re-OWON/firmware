@@ -1,4 +1,4 @@
-//! Console domain handler: record takes and RDUMP? (cold: memory.x slow block by module pattern).
+//! Console domain handler: record takes and RDUMP? (cold: mcu/README.md, flash placement).
 //! The reply text is `console::reply::record` (plain values in, text pinned by the host tests
 //! there).
 use crate::Hw;

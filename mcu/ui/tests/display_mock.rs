@@ -239,7 +239,7 @@ fn run_shot(
     panic!("screenshot did not finish");
 }
 
-/// 8.x-REF the composed picture (fpgamap::glass::compose, what the read-back shows) of a scene with R1 shown differs from
+/// REF: the composed picture (fpgamap::glass::compose, what the read-back shows) of a scene with R1 shown differs from
 /// the same scene without it exactly at the REF pixels (key overlay pixels where the REF colour shows).
 #[test]
 fn composed_picture_with_ref() {
@@ -294,7 +294,7 @@ fn composed_picture_with_ref() {
     }
 }
 
-/// 8.x-REF the REF info lines (0, 1 and 4 shown slots, the empty-slot text): upper left in the plot, REF colour,
+/// REF: the REF info lines (0, 1 and 4 shown slots, the empty-slot text): upper left in the plot, REF colour,
 /// never on the top bar; nothing drawn with no REF state.
 #[test]
 fn ref_info_lines() {

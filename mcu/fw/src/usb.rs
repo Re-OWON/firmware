@@ -34,7 +34,7 @@ fn enable_clock() {
 /// latches (registers + atomics only; no usb-device or class object here). `UsbDevice::poll` in the main loop reads
 /// the latches (a status ZLP is acknowledged here within the interrupt latency, so a SETUP that
 /// follows within a long main pass is not stored unflagged; seen in an ep0 probe on the unit).
-#[cfg(not(test))] // FWHOST: target only
+#[cfg(not(test))] // target only
 #[interrupt]
 fn USBD_LP_CAN0_RX0() {
     USBD.on_interrupt();

@@ -193,7 +193,7 @@ impl Saver {
                 self.touch(0);
             }
         }
-        // a record saved with Display On (a pre-8.x-REF build stored it as a plain menu value): kept in saved form, so
+        // a record saved with Display On (an older record stored it as a plain menu value): kept in saved form, so
         // the boot's Display Off (ref_io::sync_menu) is no change and writes nothing.
         self.saved.current = saved_form(self.saved.current);
     }

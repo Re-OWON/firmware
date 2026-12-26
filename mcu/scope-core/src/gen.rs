@@ -515,7 +515,7 @@ pub fn phase_step(f_uhz: u64) -> u64 {
 }
 
 /// Register values for a setting (frequency clamped to the shape's range, amplitude to the record's).
-// Cold (setting change / SCPI / test path): it lies in the slow flash, kept out of the fast-flash hot patterns (see fw/memory.x).
+// cold (setting change / SCPI / test path): mcu/README.md, flash placement
 #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub fn regs(cal: &GenCal, g: &Gen) -> GenRegs {
     let f = g.f_clamped();
@@ -882,7 +882,7 @@ pub(crate) mod tests {
         }
     }
 
-    /// SCB-64: a record with 3 to 5 bands (`parse_shifted` takes them): every band keeps its own
+    /// A record with 3 to 5 bands (`parse_shifted` takes them): every band keeps its own
     /// scale in the label.
     #[test]
     fn the_noise_scale_follows_every_band_of_a_longer_record() {

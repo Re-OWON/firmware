@@ -1,4 +1,4 @@
-//! Console domain handler: take runs (cold: memory.x slow block by module pattern).
+//! Console domain handler: take runs (cold: mcu/README.md, flash placement).
 use crate::pass::screen::{ScanPage, draw_screen, screen_view};
 use crate::pass::selfcal::{CancelCause, selfcal_cancel};
 use crate::pass::state::{AcqState, FileState, Pass, PowerState, Store, Time, UiState, Work};
@@ -212,7 +212,7 @@ fn take_run_compare_reply(
     // pixels feed the trace compare (spans take-run)
     super::screen::finish_running_sweep(hw, acq, ui, power, files);
     let mut kick = Time::new(hw.clock, &hw.uptime).kick();
-    // 8.x-REF the shown REF slots' words into the arena (no run is active: the
+    // REF: the shown REF slots' words into the arena (no run is active: the
     // outcome is Spans; none starts during this handler) so 'composed' models the REF layer
     let (view, held) = (screen_view!(ui, acq, power, files), ui.held_drawn);
     let mask = files.ref_io.shown().mask();
@@ -333,8 +333,8 @@ fn write_compare_refs(
     console::reply::refs::compare_tail(out, mask, files::refs::compare_have(refs));
 }
 
-/// The `SHADOW LOOP?` reply (field order fixed for the tools: new fields only at the end). Cold (console only; the
-/// placement is by the module pattern of fw/memory.x).
+/// The `SHADOW LOOP?` reply (field order fixed for the tools: new fields only at the end). Cold (console only:
+/// mcu/README.md, flash placement).
 #[inline(never)]
 pub(crate) fn take_loop_reply(
     out: &mut Line,

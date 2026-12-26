@@ -107,7 +107,7 @@ pub fn drawn_key(v: &Option<ListView<'_>>) -> Option<(u16, Option<(u16, u16)>)> 
     v.as_ref().map(|v| (v.cursor.sel, v.page.map(|p| (p.total, p.first))))
 }
 
-// Cold (a list is shown): the whole module sits in the memory.x cold block.
+// cold (a list is shown): mcu/README.md, flash placement
 #[inline(never)]
 pub fn draw(f: &mut Frame, v: &ListView<'_>, work: impl BandWork) {
     if !f.rows_hit(PANEL.y0, PANEL.y1) {

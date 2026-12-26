@@ -23,7 +23,7 @@ mod preview;
 mod rows;
 mod view;
 
-// The page drawing: a child module, so its symbols stay under `gen_screen::` (fw memory.x cold block);
+// The page drawing: a child module, so its symbols stay under `gen_screen::` (cold: mcu/README.md, flash placement);
 // pub(crate) for the test files (row geometry).
 #[path = "fresh_look/gen_page.rs"]
 pub(crate) mod page;
@@ -255,7 +255,7 @@ impl GenUi {
     /// and the output on (`Some`) / off (`None`: the settings stay). Clamped to the screen's limits like a key (the limits
     /// of the loaded calibration, `GenSettings::set_cal`); `s.gen()` is what then goes to the
     /// generator (one source of truth).
-    // Cold (console only): it lies in the slow flash, kept out of the fast-flash hot patterns (fw/memory.x).
+    // cold (console only): mcu/README.md, flash placement
     #[inline(never)]
     pub fn take(&mut self, s: &mut GenSettings, g: Option<&Gen>) {
         self.st.note = GenNote::None;

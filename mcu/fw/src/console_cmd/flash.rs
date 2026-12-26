@@ -1,4 +1,4 @@
-//! Console domain handler: SPI0 / SPI1 flash and FPGA reload (cold: memory.x slow block by module pattern).
+//! Console domain handler: SPI0 / SPI1 flash and FPGA reload (cold: mcu/README.md, flash placement).
 use crate::console_cmd::probe::image_loaded;
 use crate::pass::battery::BatterySource;
 use crate::pass::image::reload_image;
@@ -159,7 +159,7 @@ fn reload_reply(
 }
 
 /// S1E / S1W reply: `<cmd> ok` | `<cmd> ERR bus busy...` (recovery, fpgamap::spi1bus::Busy) | `<cmd> ERR <error>`.
-// Cold (console path): placed by the module pattern of fw/memory.x.
+// cold (console path): mcu/README.md, flash placement
 #[inline(never)]
 pub(crate) fn spi1_result_reply(out: &mut Line, cmd: &str, r: Result<(), config_flash::Spi1Error>) {
     use console::reply::flash::{Spi1Result, spi1_result};
@@ -223,7 +223,7 @@ pub(crate) fn sread_reply(
 
 /// The console refusal of a flash write below the floor: `[<command> ]ERR low battery <mV> mV < <floor>` or
 /// `[<command> ]ERR battery unreadable`.
-// Cold (console path): placed by the module pattern of fw/memory.x.
+// cold (console path): mcu/README.md, flash placement
 #[inline(never)]
 pub(crate) fn low_battery_reply(out: &mut Line, command: &str, low: app::low_battery::Low) {
     use console::reply::flash::LowBattery;

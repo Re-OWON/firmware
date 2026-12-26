@@ -1,4 +1,4 @@
-//! Console domain handler: device: ARM / REBOOT, status page, DMM link, uptime, the no-kick HANG, generator trim, backlight, keypad, battery (cold: memory.x slow block by module pattern).
+//! Console domain handler: device: ARM / REBOOT, status page, DMM link, uptime, the no-kick HANG, generator trim, backlight, keypad, battery (cold: mcu/README.md, flash placement).
 //! The reply text is `console::reply::device` (plain values in, text pinned by the host tests there).
 use super::queue_reply;
 use crate::console_cmd::flash::low_battery_reply;
@@ -404,7 +404,7 @@ pub(crate) fn console_arm(
 
 #[cfg(test)]
 fn crash_reply(out: &mut Line) {
-    out.say(reply::crash_none()); // FWHOST: no preserved RAM on the host
+    out.say(reply::crash_none()); // no preserved RAM on the host
 }
 
 /// `CRASH?`: the crash record decoded (app::crash_record::crash_of). The record is read, not

@@ -4,8 +4,8 @@ use super::*;
 
 impl Message<'_> {
     /// The text of a file result that names no file: the scope screens' note line and the DMM
-    /// screen's note line show it (the other results keep their `word`). Inside `Message` for the
-    /// cold pattern of `fw/memory.x`.
+    /// screen's note line show it (the other results keep their `word`). It sits in `Message`
+    /// so that the symbol name matches the cold list.
     #[inline(never)]
     pub(crate) fn nameless_file_text(result: FileResult) -> &'static str {
         match result {

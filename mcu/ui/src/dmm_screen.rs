@@ -12,7 +12,7 @@ use dmm::stats::StatValue;
 pub use dmm::text::{range_text, stat_text, unit_text, value_text};
 use dmm::{Func, Group, Input, Meter, Note, Plan, Reading, Session};
 
-// The page drawing: a child module, so its symbols stay under `dmm_screen::` (fw memory.x cold block).
+// The page drawing: a child module, so its symbols stay under `dmm_screen::` (cold: mcu/README.md, flash placement).
 #[path = "fresh_look/dmm_page.rs"]
 pub(crate) mod page;
 pub use page::draw;

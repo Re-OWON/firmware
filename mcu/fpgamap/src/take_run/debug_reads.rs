@@ -44,7 +44,7 @@ fn ref_and_seen(
 /// RAW run: the codes of read 0 into the arena as the FFT input record for `raw_page` (8K: arena
 /// point n / 2, part n % 2 = code n, as `Run::load`; 16K: code n = byte n, 16384 = ARENA_BYTES, the
 /// pops of reads 1-3 are not stored).
-#[inline(never)] // cold (test rows only): memory.x places it outside the hot block
+#[inline(never)] // cold (test rows): mcu/README.md, flash placement
 pub(super) fn raw_store(
     size: FftSize,
     first: usize,

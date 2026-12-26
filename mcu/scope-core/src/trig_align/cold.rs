@@ -4,7 +4,7 @@ use super::*;
 
 /// `crossing_out` from its sample bracket `m` (`bracket`): `phase_of` finds the bracket once for
 /// the crossing and the step check (flash growth). Never inlined, size-optimised and placed in
-/// the cold zone (fw memory.x): the fit's per-column glue is ~0.9 KB of fast flash; its cycles
+/// the cold zone: the fit's per-column glue is ~0.9 KB of fast flash; its cycles
 /// are `drawn_point`'s 8-tap points (hot, one copy), the glue is a few instructions per column.
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))]
@@ -76,8 +76,7 @@ pub(super) fn crossing_at(x: &[i8], trig: i32, m: i32, e: Edge, ratio: u16, vect
 
 /// `phase_of`'s phase with the ETS placement (`ets_place`; only on an ETS read: Sample never pays
 /// the sinc search); no placement in range = not ok. Never inlined: once per ETS record, placed
-/// in the cold zone with `ets_place` inlined into it (fw memory.x cold block, the sinc search is
-/// off the fast flash).
+/// in the cold zone with `ets_place` inlined into it (the sinc search is off the fast flash).
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))] // ETS-only, once per ETS record; size over speed
 pub fn with_place(p: crate::hold::EtsPhase, t: &Take, gain: i16) -> crate::hold::EtsPhase {

@@ -265,8 +265,7 @@ pub struct Facts<'a> {
     pub fft_size: scope_core::take::FftSize,
     /// The console `SHADOW DEPTH` record depth override (take_run::depth): a menu apply uses it
     /// instead of the menu's depth, as the key path's menu_choices does (else an SCPI menu write
-    /// and the next key Set compute two Setups from one menu, and the second restart ends a STOP;
-    /// 8.x-REF unit run).
+    /// and the next key Set compute two Setups from one menu, and the second restart ends a STOP).
     pub depth_override: Option<scope_core::acq::Depth>,
     /// The segmented record of the shown acquisition (`SegFacts`; all 0 when it is not segmented).
     pub seg: SegFacts,

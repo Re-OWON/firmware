@@ -2,7 +2,7 @@
 //! `mcu/fw/memory.x` places each module of this name in the slow flash.
 use super::*;
 
-/// The label of the four protocols (DMX512, 1-Wire, NEC, Modbus): cold (memory.x), called from
+/// The label of the four protocols (DMX512, 1-Wire, NEC, Modbus): called from
 /// `label` only while one of them is selected.
 #[inline(never)]
 pub(super) fn label_cold<W: Write>(w: &mut W, o: DecodeOptions) -> core::fmt::Result {
@@ -20,7 +20,7 @@ pub(super) fn label_cold<W: Write>(w: &mut W, o: DecodeOptions) -> core::fmt::Re
 }
 
 /// The box text of 1-Wire Reset, NEC and Modbus address (Device) and command, NEC Repeat and the
-/// DMX start code (Code): cold (memory.x), called from `entry_text` only for those
+/// DMX start code (Code): called from `entry_text` only for those
 /// kinds. Any other kind never reaches it.
 #[inline(never)]
 pub(super) fn entry_text_cold<W: Write>(w: &mut W, e: &Entry, f: Format) -> core::fmt::Result {

@@ -102,7 +102,7 @@ pub fn build() -> Vec<Scene> {
     let (closed, user) = (Menu::new(), UserSettings::new());
     let s = fx.screen(Page::Scope, &closed, &user, Overlay::About(about));
     let mut v = vec![Scene::product("about", &s, false).indexed(names(&keys), "")];
-    // cursor_time_us: Measure > Cursor (F2) > Type (F1) three times = Time; the timebase is a knob / SCPI setting, not a menu key
+    // cursor_time_us: Measure > Cursor (key F2) > Type (key F1) three times = Time; the timebase is a knob / SCPI setting, not a menu key
     let mut fx_us = Fixture::default();
     assert_eq!(scope_core::acq::TB_LABEL[13], "100us");
     fx_us.shown.tb = 13;
@@ -115,7 +115,7 @@ pub fn build() -> Vec<Scene> {
         Overlay::None,
         "timebase 100us/div (tb 13) set directly in the fixture; the unit script sets it first",
     ));
-    // measure_type_list: Measure > Auto (F1) > Type (F3) opens the list on the first entry, nothing ticked
+    // measure_type_list: Measure > Auto (key F1) > Type (key F3) opens the list on the first entry, nothing ticked
     let keys = [Measure, F1, F3];
     let (m, u, _) = menu_after(&keys, |_| ());
     assert!(m.list_open() && u.measures() == 0);
