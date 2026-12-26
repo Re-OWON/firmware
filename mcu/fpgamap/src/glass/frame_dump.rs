@@ -21,6 +21,7 @@
 //!   partial: take FRAME? again)
 //! - `FRAME abort <row>`  the host took no bytes (fw: 500 ms, 3 s summed); row = the F row being
 //!   sent
+//!
 //! Other lines in the stream (replies queued before the dump) are not part of it (`Collector` skips them).
 
 use scope_core::spans::{SPAN_COLS, Span};

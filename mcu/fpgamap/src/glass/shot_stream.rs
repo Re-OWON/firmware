@@ -12,6 +12,7 @@
 //!   (`line_sum`)
 //! - `SHOT abort <row> host|ready`  row = the P row being sent; host = the host took no bytes (fw:
 //!   500 ms, 3 s summed, as FRAME?), ready = 0x64 stayed 0 (READY_TIMEOUT_US)
+//!
 //! Other lines in the stream (replies queued before the dump) are not part of it (`Collector` skips them).
 
 use crate::Bus;
