@@ -127,6 +127,36 @@ fn capture_compare_clean_composite_matches_every_overlay_pixel() {
     }
 }
 
+/// The composite is built from the words the upload wrote, not from the expected picture: a band
+/// the upload dropped or a wrong word shows as mismatched pixels of the compare.
+#[test]
+fn capture_compare_sees_what_the_upload_wrote() {
+    let mut band = Box::new(Frame::new());
+    let mut tampered = 0;
+    for (name, draw) in screens::ALL {
+        let m = mock(&Image::new());
+        assert_eq!(upload_all(&mut &m, &mut *band, &mut |b| draw(b)), FRAME_WORDS, "{name}");
+        let composite = composite_of_overlay(&m.borrow().overlay);
+        m.borrow_mut().composite = composite.clone();
+        let (r, _) = shot(&m, draw);
+        assert_eq!((r.mismatched, r.complete), (0, true), "{name}: the upload shows the picture");
+        // one wrong word (4 pixels, none of them key) of the overlay: the compare counts them
+        let mut bad = m.borrow().overlay.clone();
+        let Some(at) = bad.iter().position(|&w| (0..4).all(|k| (w >> (4 * k)) & 0xF >= 2)) else {
+            continue; // a screen of FPGA layers: no such word
+        };
+        tampered += 1;
+        bad[at] ^= 0x1111;
+        let differing = 4;
+        m.borrow_mut().composite = composite_of_overlay(&bad);
+        m.borrow_mut().start = None;
+        m.borrow_mut().filled = false;
+        let (r, _) = shot(&m, draw);
+        assert_eq!(r.mismatched, differing, "{name}: the wrong word is counted");
+    }
+    assert!(tampered >= 3, "{tampered} screens have a word of drawn pixels");
+}
+
 #[test]
 fn never_ready_stops_with_one_timeout() {
     let f = main_frame();

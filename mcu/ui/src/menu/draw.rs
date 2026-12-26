@@ -442,7 +442,11 @@ mod fresh_panel_tests {
         for (k, _) in MEASURE_LIST.iter().enumerate().take(13) {
             let y0 = row0 + 12 * k as i32;
             let ink = if k == 2 { crate::look::SELECT_INK } else { ink_off };
-            let cols = ink_cols(&img, ink, Area { x0: x0 + 16, x1, y0, y1: y0 + 11 });
+            let cols = ink_cols(
+                &img,
+                ink,
+                Area { x0: x0 + 16, x1: crate::WIDTH as i32 - 1, y0, y1: y0 + 11 },
+            );
             assert!(!cols.is_empty() && *cols.last().unwrap() <= x1, "entry {k}: {cols:?}");
         }
     }

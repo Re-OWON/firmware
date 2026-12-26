@@ -234,6 +234,11 @@ fn seg_plan_counts_and_capacity() {
     let m = page3();
     assert_eq!(seg_plan(&m.menu, &off, None), Some(SegPlan { count: 1, started: false, max: 8 }));
     assert_eq!(seg_plan(&m.menu, &on, Some(on)), Some(SegPlan { count: 4, started: true, max: 8 }));
+    // page 3, running 4-segment record, deeper user Setup (capacity 1): the
+    // capacity stays at least the shown count (the doc of SegPlan::max)
+    let deep = Setup { depth: scope_core::acq::Depth::K32, ..on };
+    let plan = seg_plan(&m.menu, &deep, Some(on)).unwrap();
+    assert_eq!((plan.count, plan.max >= plan.count), (4, true), "{plan:?}");
     // the shown state: held only for a started record, the FPGA rows as read
     let p = SegPlan { count: 4, started: true, max: 16 };
     assert_eq!(
