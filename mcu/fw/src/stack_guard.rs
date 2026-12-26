@@ -1,8 +1,8 @@
 //! Stack overflow guard: the stack lies BELOW the statics (memory.x `.stack`): it grows down from
-//! `_stack_start` (= start of .data, ~0x20004940 today) towards `_stack_end` = the RAM base
-//! 0x20000000. An MPU region with no access covers the lowest `_stack_guard_size` bytes (memory.x,
+//! `_stack_start` (= start of .data) towards `_stack_end` = the RAM base.
+//! An MPU region with no access covers the lowest `_stack_guard_size` bytes (memory.x,
 //! 1024 B), based at the RAM base = aligned to any size by construction, no rounding loss. A
-//! deeper stack access faults on the guard; an access that jumps over it lands below 0x20000000
+//! deeper stack access faults on the guard; an access that jumps over it lands below the RAM base
 //! (outside RAM), never on the statics: they are above the stack top. The stack-frame budget check
 //! in toolchain/flash fails below 14284 B stack total (= `_stack_start` - guard top; guard 1024 B).
 //! MPU present on this part: MPU_TYPE 0x800 = 8 regions (read over SWD). `enable` disables every
@@ -54,7 +54,7 @@ fn guard_size() -> u32 {
     core::ptr::addr_of!(_stack_guard_size) as u32
 }
 
-/// FWHOST host double (the host link has no memory.x): memory.x `_stack_guard_size = 1024`.
+/// Host test double (the host link has no memory.x): the `_stack_guard_size` of memory.x, 1024.
 #[cfg(test)]
 fn guard_size() -> u32 {
     1024
@@ -99,8 +99,8 @@ pub fn stack_free() -> (u32, u32) {
     ((app::diag::painted_words(words) * 4) as u32, top - low)
 }
 
-/// FWHOST host double: the host test has no stack guard (no memory.x), so the old "guard not
-/// enabled yet" answer.
+/// Host test double: the host test has no stack guard (no memory.x), so the answer is the one
+/// for "guard not enabled yet".
 #[cfg(test)]
 pub fn stack_free() -> (u32, u32) {
     (0, 0)

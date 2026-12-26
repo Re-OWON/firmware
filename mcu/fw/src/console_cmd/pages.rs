@@ -1,5 +1,5 @@
-//! Console domain handler: paged take-run / FFT dumps (cold: memory.x slow block by module
-//! pattern). The reply text is `console::reply::pages` (plain values in, text pinned by the host
+//! Console domain handler: paged take-run / FFT dumps
+//! (cold: mcu/README.md, flash placement). The reply text is `console::reply::pages` (plain values in, text pinned by the host
 //! tests there).
 use crate::pass::state::AcqState;
 use crate::take_run;

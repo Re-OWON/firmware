@@ -1,4 +1,4 @@
-//! Main-loop pass of the CDC console: line feed and the per-domain command handlers (one file per domain, cold: memory.x slow block).
+//! Main-loop pass of the CDC console: line feed and the per-domain command handlers (one file per domain; cold: mcu/README.md, flash placement).
 use crate::Hw;
 use crate::pass::state::{DiagState, Pass, PowerState, Work};
 use app::frame_hold::FrameHoldStep;

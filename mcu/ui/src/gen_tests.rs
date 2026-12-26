@@ -1365,7 +1365,7 @@ fn a_width_step_at_the_duty_limit_sets_the_limit_note() {
     assert!(g.edge_refused(), "998 -> 999 permille cut");
 }
 
-/// UIA-30: an Up / Down that does not move at a limit sets the edge note on the modulation rows,
+/// An Up / Down that does not move at a limit sets the edge note on the modulation rows,
 /// High, Low and the smallest Amplitude; a step that moves sets none.
 #[test]
 fn up_and_down_at_a_limit_set_the_edge_note() {

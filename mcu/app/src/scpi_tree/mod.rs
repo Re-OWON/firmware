@@ -327,7 +327,7 @@ mod vocab_tests {
         }
     }
 
-    /// SCB-180: `UserSettings::set` stores an index as it is, so every SCPI word of every menu
+    /// `UserSettings::set` stores an index as it is, so every SCPI word of every menu
     /// node must be an option (the walk covers each `TreeItem::Menu` of the tree, not the listed
     /// ones above), and the values a handler computes (probe unit, serial data nibbles,
     /// brightness) stay inside their settings' maxima.

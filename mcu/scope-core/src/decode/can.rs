@@ -792,7 +792,7 @@ mod tests {
         h
     }
 
-    /// OM-40: pins the whole result (positions included, not only kind / value / fault) of `bit`
+    /// Pins the whole result (positions included, not only kind / value / fault) of `bit`
     /// over every frame kind and fault of the table, so a restructuring cannot move one.
     #[test]
     fn entries_of_every_case_are_pinned() {

@@ -798,7 +798,7 @@ fn dirty_trigger_mean_counts_only_with_ac_trigger() {
     );
 }
 
-/// UIB-103: the AC mean moves the level marker only (the one reader of `trig_mean_px`); every
+/// The AC mean moves the level marker only (the one reader of `trig_mean_px`); every
 /// band that renders differently is marked, so the incremental frame equals a full redraw.
 #[test]
 fn dirty_trigger_mean_marks_the_marker_bands_and_covers_every_changed_band() {

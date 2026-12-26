@@ -440,7 +440,7 @@ fn drive_with_files() -> Vec<u8> {
     d
 }
 
-/// FR-23: a PC writes a record with a right checksum for a cluster that holds no directory. The cluster stays, the record is done.
+/// A PC writes a record with a right checksum for a cluster that holds no directory. The cluster stays, the record is done.
 #[test]
 fn a_crafted_record_never_overwrites_file_data() {
     let mut linked = drive_with_files();

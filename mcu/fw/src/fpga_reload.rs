@@ -29,7 +29,7 @@ pub fn reload(
     })
 }
 
-/// FWHOST: the key sequence without the pins, the bus timing and the 1 ms waits (no host double).
+/// Host test double: the key sequence without the pins, the bus timing and the 1 ms waits (no host double).
 #[cfg(test)]
 pub fn reload(
     fpga: &mut impl fpgamap::Bus,

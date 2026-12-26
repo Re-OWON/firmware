@@ -640,7 +640,7 @@ fn a_hidden_table_is_not_overwritten() {
 }
 
 /// A zero as the first byte of any entry in front of `SYSTEM` (root) or TABLE.BIN (`SYSTEM`), in the block of that entry
-/// or in an earlier one, hides the file for `lookup`; the guard refuses it. A deleted mark (E5) in its place passes.
+/// or in an earlier one, hides the file for `lookup`; the guard refuses it. A deleted mark (byte 0xE5) in its place passes.
 #[test]
 fn a_zero_in_a_later_entry_in_front_of_the_file_is_refused() {
     let mut faults = Vec::new();

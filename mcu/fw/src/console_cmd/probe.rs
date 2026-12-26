@@ -1,4 +1,4 @@
-//! Console domain handler: bus probes: FPGA image state, register read / write, DSET, XR (cold: memory.x slow block by module pattern).
+//! Console domain handler: bus probes: FPGA image state, register read / write, DSET, XR (cold: mcu/README.md, flash placement).
 use crate::Hw;
 use crate::console_cmd::dset;
 use crate::pass::state::{Pending, UiState};
@@ -67,7 +67,7 @@ const _: () = assert!(console::XR_MAX_READS <= 1_900_000, "XR longer than a tent
 /// `XR <n>`: n CPU reads alternating the image ID 0xBE and the build 0x06 at the bus timing set now;
 /// expected = each register's first read; reply `XR n <n> wrong <w> be <hex4> b06 <hex4> us <us> bus <ctl>/<wt>
 /// [first <i> <got>]` (i = read index of the first wrong read).
-// Cold (test path): placed by the module pattern of fw/memory.x.
+// cold (test path): mcu/README.md, flash placement
 pub(crate) fn bus_read_test(
     out: &mut Line,
     clock: crate::clock::Clock,

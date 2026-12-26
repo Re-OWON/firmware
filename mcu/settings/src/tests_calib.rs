@@ -285,7 +285,7 @@ fn break_chain(d: &mut MemDisk) {
     }
 }
 
-/// A broken cluster chain (FR-28, too short): the file is made anew from the calibration area in the same boot call, whole, and
+/// A broken cluster chain (too short): the file is made anew from the calibration area in the same boot call, whole, and
 /// the FAT has no fault afterwards.
 #[test]
 fn broken_chain_is_made_anew() {

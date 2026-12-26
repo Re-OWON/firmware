@@ -107,7 +107,7 @@ mod tests {
             ]
         );
         assert_eq!(shown(&ImageNote { kind: Some(0), ..kind })[1], "Read  53C4 2.0 kind 0000");
-        // a minor revision of two digits keeps the kind on the line (UIB-58: 24 bytes cut it off)
+        // a minor revision of two digits keeps the kind on the line (24 bytes cut it off)
         let wide = ImageNote {
             id: 0x53C4,
             map_rev: 0x0A10,

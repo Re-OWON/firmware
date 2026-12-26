@@ -1,5 +1,5 @@
 //! The SCPI front-end: a message's queued `Op`s -> `Command`s in message order, each
-//! the way the key path does it (cold: slow flash by the memory.x `3app9scpi_link` pattern).
+//! the way the key path does it (cold: mcu/README.md, flash placement).
 use crate::command::{App, Command, Ports};
 use crate::scpi_tree::{Instrument, Mode, Op};
 use ui::menu::UserSettings;

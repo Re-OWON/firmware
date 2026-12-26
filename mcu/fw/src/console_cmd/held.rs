@@ -1,5 +1,5 @@
-//! Console domain handler: the Hold / decode query lines `DECODE?`, `MASK?`, `ETS?` (cold: memory.x
-//! slow block by module pattern). The reply texts are `console::reply::held`.
+//! Console domain handler: the Hold / decode query lines `DECODE?`, `MASK?`, `ETS?`
+//! (cold: mcu/README.md, flash placement). The reply texts are `console::reply::held`.
 use crate::Hw;
 use crate::pass::state::AcqState;
 use console::reply::held as reply;

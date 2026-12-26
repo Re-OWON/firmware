@@ -1533,7 +1533,7 @@ fn depmem_64k_one_channel_only() {
     assert_eq!((b.app.user.depth, b.run(":ACQuire:DEPMem?").as_str()), (Depth::K32, "32K"));
 }
 
-/// 8.x-REF (unit): with the console `SHADOW DEPTH` override set (fw remote_facts -> `depth_override`), an SCPI
+/// With the console `SHADOW DEPTH` override set (fw remote_facts -> `depth_override`), an SCPI
 /// menu write applies the override as the key path does (Setup unchanged, no SETUP change = no restart ending a STOP).
 #[test]
 fn menu_write_keeps_depth_override() {

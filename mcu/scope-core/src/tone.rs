@@ -128,7 +128,7 @@ impl Acc {
     /// sum: S = sum of e^(-j t n) over `len` samples = e^(j (t - d) / 2) sin(d / 2) / sin(t / 2),
     /// t = the angle of one step, d = that of `len` steps past the whole turns. |S| <= 1, but
     /// m = 75 codes against a tone of 1 code in 1500 samples is up to 1 dB or 6 degrees.
-    // Cold (once per lane and take; fw memory.x names it): kept out of the hot
+    // cold (once per lane and take): mcu/README.md, flash placement; kept out of the hot
     // LevelHistogram::finish.
     #[inline(never)]
     pub fn finish(&self, mean: f32) -> Option<Bin> {

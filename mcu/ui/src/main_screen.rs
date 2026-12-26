@@ -240,7 +240,7 @@ pub fn ref_info_line(
     timebase_text(w, tb)
 }
 
-/// The REF info lines upper left in the plot (8.x-REF, manual 'Display On': address number and waveform
+/// The REF info lines upper left in the plot (manual 'Display On': address number and waveform
 /// information upper left): one line per shown slot (R1 first), then the last Display On that found nothing
 /// ("R<n>: No waveform saved"); REF colour (palette 12 = the FPGA REF_COLOUR) on the panel colour as the cursor
 /// readout. `first_row` = the top row of the first line (`left_stack`: below the cursor readout box and the FFT range text).
@@ -355,7 +355,7 @@ pub struct PowerInput {
     /// HYPOTHESIS: PB0 = charger STAT or nPG, so the bolt does not mean 'not full';
     /// PB0 read on a full battery proves it.
     pub external: bool,
-    /// 8.x-LOWBAT: the low-battery power-off is pending (note before the power drops).
+    /// The low-battery power-off is pending (note before the power drops).
     pub low_battery_off: bool,
 }
 

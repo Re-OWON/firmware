@@ -222,7 +222,7 @@ pub fn usb_startup_delay() {
     cortex_m::asm::delay(2 * CYCLES_PER_US);
 }
 
-/// FWHOST host test double (console_cmd/host_harness.rs): the DWT counter is a per-thread value the
+/// Host test double (console_cmd/host_harness.rs): the DWT counter is a per-thread value the
 /// harness sets (`set_ms`); every read advances it by 1 us so a busy wait ends; the watchdog kick
 /// does nothing.
 #[cfg(feature = "test-support")]

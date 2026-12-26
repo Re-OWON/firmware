@@ -57,7 +57,7 @@ impl Line {
         }
     }
     /// Writes the reply `r` at the end of the line.
-    // Inlined: the code of a reply stays under its own `console::reply` name (cold: memory.x).
+    // Inlined: the code of a reply stays under its own `console::reply` name (cold: mcu/README.md, flash placement).
     #[inline(always)]
     pub fn say(&mut self, r: impl ReplyText) {
         r.write(self);

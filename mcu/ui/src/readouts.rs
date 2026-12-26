@@ -155,7 +155,7 @@ mod tests {
     fn mask_line_text_and_place() {
         assert_eq!(mask_line(3, 120).as_str(), "Mask 3/120");
         assert_eq!(mask_line(0, 0).as_str(), "Mask 0/0");
-        // both counts at their largest: 26 bytes, no number lost (UIB-121: 24 bytes cut the last)
+        // both counts at their largest: 26 bytes, no number lost (24 bytes cut the last)
         assert_eq!(mask_line(u32::MAX, u32::MAX).as_str(), "Mask 4294967295/4294967295");
         let f = crate::tests::image(|b| draw_mask(b, 0, 7, crate::band_work::Direct));
         let (r0, r1) = COUNTER_ROWS;

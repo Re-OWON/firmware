@@ -3,7 +3,7 @@
 use super::*;
 
 impl Decoder {
-    /// The decoder of the four protocols (DMX512, 1-Wire, NEC, Modbus): cold (memory.x), called
+    /// The decoder of the four protocols (DMX512, 1-Wire, NEC, Modbus): called
     /// from `new` only while one of them is selected; `th` = the input lane's threshold.
     #[inline(never)]
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size

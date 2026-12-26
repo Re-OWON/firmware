@@ -1,4 +1,4 @@
-//! Console domain handler: console SCPI lines (cold: memory.x slow block by module pattern).
+//! Console domain handler: console SCPI lines (cold: mcu/README.md, flash placement).
 use super::queue_reply;
 use crate::pass::scpi_link::{remote_facts, scpi_after};
 use crate::pass::state::{AcqState, FileState, Pass, UiState, UsbState};

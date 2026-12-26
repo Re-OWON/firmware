@@ -344,7 +344,7 @@ fn stats_keys_and_texts() {
     assert_eq!(key(&mut off, Key::Down), DmmEvent::Ignored);
 }
 
-/// UIB-34: a key without a function on the DMM screen (arrows) leaves the note and the SCPI range
+/// A key without a function on the DMM screen (arrows) leaves the note and the SCPI range
 /// goal alone.
 #[test]
 fn keys_without_a_dmm_function_keep_the_note_and_the_range_goal() {
@@ -403,7 +403,7 @@ fn an_f_key_without_a_target_changes_nothing() {
     }
 }
 
-/// UIB-36: the REL refusal says what `dmm::rel_plan` refuses (AC and a held display), nothing it
+/// The REL refusal says what `dmm::rel_plan` refuses (AC and a held display), nothing it
 /// allows.
 #[test]
 fn rel_refusal_text_names_ac_and_hold() {
@@ -412,7 +412,7 @@ fn rel_refusal_text_names_ac_and_hold() {
     assert!(!t.contains("DC") && !t.contains("resistance"), "{t}");
 }
 
-/// UIB-37: with the display held, the statistics of another quantity (SCPI CONFigure) carry the
+/// With the display held, the statistics of another quantity (SCPI CONFigure) carry the
 /// unit of that quantity,
 /// not the unit of the held reading.
 #[test]

@@ -1,4 +1,4 @@
-//! Console domain handler: screen: test screens, screenshots, read-back compares, band dumps, bus write test, note / focus / REF queries (cold: memory.x slow block by module pattern).
+//! Console domain handler: screen: test screens, screenshots, read-back compares, band dumps, bus write test, note / focus / REF queries (cold: mcu/README.md, flash placement).
 use crate::pass::screen::{
     BandHw, FrameState, Glass, draw_screen, finish_sweep, held_refresh, screen_view,
     shot_hold_scope, sweep_finish, task_percent,
@@ -99,7 +99,7 @@ pub(super) fn console_screen(
         ScreenCmd::FocusQuery => focus_query(out, &ui.menu, acq.app.settings()),
         ScreenCmd::GenUiQuery => out.say(console::reply::keys::gen_ui(&acq.app.gen_ui().state())),
         ScreenCmd::RefQuery => {
-            // 8.x-REF shown mask + the stored slots (reads NREF.BIN: a file access, LOOP? exempt)
+            // REF: shown mask + the stored slots (reads NREF.BIN: a file access, LOOP? exempt)
             pending.loop_exempt = true;
             let mut kick = hw.time().kick();
             let q = files.ref_io.query(&mut hw.store().drive(&mut kick, &mut usb.disk));

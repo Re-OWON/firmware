@@ -19,7 +19,7 @@ fn master_bytes() -> &'static [u8] {
     // SAFETY: the calibration master record lies inside the internal flash (read only, never written by this app).
     #[cfg(not(test))]
     return unsafe { core::slice::from_raw_parts(MASTER_ADDR as *const u8, MASTER_LEN) };
-    // FWHOST host test double (console_cmd/host_harness.rs): the master part of the made-up record testdata/record.rs.
+    // Host test double (console_cmd/host_harness.rs): the master part of the made-up record testdata/record.rs.
     // A test can take the record away (`NO_MASTER`: a missing or damaged record reads as zeros).
     #[cfg(test)]
     return if NO_MASTER.with(Cell::get) {
@@ -47,7 +47,7 @@ pub fn calibration() -> &'static [u8; CALIB_LEN] {
     return &HOST_AREA;
 }
 
-/// FWHOST: the made-up master record with zeros behind it.
+/// Host test double: the made-up master record with zeros behind it.
 #[cfg(test)]
 const HOST_AREA: [u8; CALIB_LEN] = {
     let (mut a, mut i) = ([0; CALIB_LEN], 0);

@@ -15,7 +15,7 @@ const SCB_VTOR: u32 = 0xE000_ED08;
 // First code after reset, before RAM init (cortex-m-rt calls `__pre_init`): mask interrupts BEFORE
 // moving VTOR, so no bootloader interrupt can run on half-initialised app RAM and none can land in an
 // app handler before the app is ready. Interrupts are enabled again by the drivers that need them.
-#[cfg(not(test))] // FWHOST: Arm code, target only
+#[cfg(not(test))] // Arm code, target only
 core::arch::global_asm!(
     ".section .text.__pre_init,\"ax\"",
     ".global __pre_init",
