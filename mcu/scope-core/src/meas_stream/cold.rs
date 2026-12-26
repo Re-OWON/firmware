@@ -29,7 +29,7 @@ impl Fit {
 /// Noise reaches this hyst (codes x 2) at most: above it every edge is one of the signal. Not
 /// derived: 8 codes are the hyst of an amplitude of 160 codes, and the signals the rules below were
 /// fitted on have noise of at most 8 codes.
-const NOISE_HYST: i16 = 16;
+pub(crate) const NOISE_HYST: i16 = 16;
 /// The longest high part (1/256 steps) from which on short ones are noise: in a faster signal a
 /// long part is one with missed edges, and the short ones are right.
 const NOISE_LONGEST: i32 = 12 * SUB32;
@@ -48,7 +48,13 @@ const EVEN_VARIANCE_HALF_CODES: u64 = 36;
 
 /// Widths are alike when their mean is at most 20 / 19 of the shortest one: noise makes short parts
 /// at the edges, and a part that holds missed cycles raises the mean. A larger ratio lets widths
-/// with missed cycles in them pass. The products stay below 2^24 x 20: they fit i32.
+/// with missed cycles in them pass. Chosen, not derived: of 20 / 19, 17 / 16, 24 / 23 and 32 / 31
+/// on generated records (192 per row; the 38 noise rows of sines and squares, and the sines of 4
+/// to 60 codes with a modulated amplitude or frequency), 20 / 19 is the largest ratio with no wrong
+/// width in a noise row and at most 1 wrong in 192 records of any other row; 17 / 16 shows 2
+/// in a row, 24 / 23 and 32 / 31 give back no more right ones (commit d201014211). Just
+/// above the ratio a right width is hidden: the user sees '-'.
+/// The products stay below 2^24 x 20: they fit i32.
 fn alike(widths: Sums, shortest: i32) -> bool {
     widths.sum as i32 * 19 <= shortest * widths.count as i32 * 20
 }

@@ -349,6 +349,8 @@ fn measure_equals_its_definition() {
 /// the definition gives for the samples, or for the middles of the pairs. These are exact below a
 /// span of 32 codes, where the times of the edges must be more even (1/36), and whole codes,
 /// rounded down, from there on. With missed cycles the verdict of the pairs is taken as given.
+/// The offset is cut so that no sample wraps in i8; the counts `even` and `uneven` hold the
+/// records the variance rule judged, so that they show it has seen both kinds.
 #[test]
 fn timing_of_small_noisy_records_equals_its_definition() {
     let mut r = Lcg(2512);
@@ -362,6 +364,9 @@ fn timing_of_small_noisy_records_equals_its_definition() {
         let (modulated, fm) = (case % 4 == 0, case % 8 == 2);
         let (noise, depth) = if modulated { (0, 0.6) } else { (noise, 0.0) };
         let (noise, deviation) = if fm { (0, 0.5) } else { (noise, 0.0) };
+        // amplitude, offset and noise together stay within i8: no sample wraps
+        let room = 127 - amp as i32 - noise;
+        let off = off.clamp(-room, room);
         // plain samples time a varying frequency well enough to need its rule only below 8 steps
         let decades = if fm && !pairs { 5000.0 } else { 500.0 };
         let period = 10f64.powf(0.7 + f64::from(r.below(1000)) / decades);
@@ -374,7 +379,8 @@ fn timing_of_small_noisy_records_equals_its_definition() {
             let v = amp * (1.0 + depth * wave(700.0)) / (1.0 + depth) * carrier;
             off + v.round() as i32 + i32::from(r.code(-noise, noise))
         };
-        let mut x: Vec<i8> = (0..2000).map(|n| sample(n) as i8).collect();
+        let mut x: Vec<i8> =
+            (0..2000).map(|n| i8::try_from(sample(n)).expect("a sample within i8")).collect();
         if pairs {
             x.as_chunks_mut::<2>().0.iter_mut().for_each(|p| p.sort());
         }
@@ -406,10 +412,15 @@ fn timing_of_small_noisy_records_equals_its_definition() {
             missed += 1;
         } else {
             let form = usize::from(pairs) + usize::from(pairs && !half_codes);
-            let verdict = if got.no_period.is_some() { &mut uneven } else { &mut even };
-            verdict[form] += 1;
-            // its times are uneven, and too few of its edges swing to tell that it is a signal
+            // too few of its edges swing from 10 % to 90 % to tell that it is a signal
             let few_swings = 4 * got.rise.count < 3 * got.rising;
+            // the variance rule judges only these (`judge_edges`; one with a frequency that
+            // varies is exempt too, which is not seen from here)
+            if got.no_period.is_some() {
+                uneven[form] += 1;
+            } else if few_swings && lv.hyst < new_ms::cold::NOISE_HYST {
+                even[form] += 1;
+            }
             varying[usize::from(pairs)] +=
                 usize::from(fm && got.rising > 9 && few_swings && got.periods().is_some());
             dropped += usize::from(got.rising > 2 && (got.high.count == 0 || got.low.count == 0));
