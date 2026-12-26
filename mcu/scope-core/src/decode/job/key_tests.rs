@@ -98,15 +98,29 @@ fn list_keys_are_equal_for_the_same_read() {
     }
 }
 
-/// A roll record that just started: no read, and the job says so (done, no page).
+/// A roll record that just started: no read, and the job says so (done, no page). A 64K record
+/// without a written sample (the unwritten tail of 65536 does not fit its 16 bits) reads one
+/// sample, which lists nothing: the job ends done, without entries or page.
 #[test]
 fn a_list_of_an_empty_part_ends_without_a_read() {
     for depth in Depth::ALL {
         let n = depth.samples();
-        for at in [1, n / 2, n - 1, n] {
+        for at in [0, 1, n / 2, n - 1, n] {
             let k = window_keys()[4].listing_part(depth, (at, at));
             let mut j = DecodeJob::new();
-            assert_eq!(j.run_take(Some(k), 0), None, "{depth:?} at {at}");
+            let take = j.run_take(Some(k), 0);
+            if (depth, at) == (Depth::K64, 0) {
+                let take = take.expect("the one-sample read");
+                assert_eq!((take.first, take.len), (0, 1));
+                j.run_begin(0, take, 0);
+                j.feed(&[0]);
+                j.run_end(0, 0);
+                assert_eq!(j.run_take(Some(k), 0), None, "one read only");
+                assert_eq!((j.entries().0.len(), j.page().is_none()), (0, true));
+                assert_eq!((j.phase(), j.page(), j.stats().span), (Phase::Done, None, 1));
+                continue;
+            }
+            assert_eq!(take, None, "{depth:?} at {at}");
             assert_eq!((j.phase(), j.page(), j.stats().span), (Phase::Done, None, 0));
         }
     }
