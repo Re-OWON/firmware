@@ -3,15 +3,16 @@
 //! hardware: the protocol (`protocol`: the frame codec, the request and reply types and the
 //! sequence rules), the map between the wire areas and the flash
 //! layout (`areas`, over the loader's own map `layout`, `fpga_image` and the formats it checks:
-//! `formats`, `crc`, `swap`, `battery`), the two SPI flash chips (`nor`, `spi_flash`, `bus_quiet`),
-//! the write engine (`engine`) that answers every command and the USB serial device (`cdc`, on the
-//! driver `usb`). The binary adds the start-up and the register code. `no_std`, no allocation.
-//! The wire format and every command are in `ramloader/README.md`.
-//! Host tests (cwd `ramloader/`, its own workspace):
+//! `formats`, `crc`, `swap`, `app_start`, `battery`), the two SPI flash chips (`nor`, `spi_flash`,
+//! `bus_quiet`), the write engine (`engine`) that answers every command and the USB serial device
+//! (`cdc`, on the driver `usb`). The binary adds the start-up and the register code. `no_std`, no
+//! allocation. The wire format and every command are in `ramloader/README.md`. Host tests (cwd
+//! `ramloader/`, its own workspace):
 //! `cargo test -p ramloader --target x86_64-unknown-linux-gnu`.
 #![cfg_attr(not(test), no_std)]
 #![forbid(unsafe_code)]
 
+pub mod app_start;
 pub mod areas;
 pub mod battery;
 pub mod bootwrite;

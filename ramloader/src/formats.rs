@@ -1,7 +1,7 @@
 //! What the loader tells from the flash by form: the app record and its magic, the vectors of an
-//! app, the marker of our bootloader and whether the layout is ours. Must agree with
-//! `boot::update` (MAGIC, `valid_app`), `boot::package::check_vectors` and `boot::layout`
-//! (BOOT_MARKER, `is_ours`); a host test of the agreement compares them.
+//! app, the marker of our bootloader, and whose layout it is. Must agree with `boot::update`
+//! (MAGIC, `valid_app`), `boot::package::check_vectors`, `boot::layout` (BOOT_MARKER, `is_ours`)
+//! and `boot::original_backup` (CODE, KNOWN); a host test of the agreement compares them.
 
 use crate::crc::{self, CrcUnit};
 use crate::flash::BootFlash;
@@ -16,6 +16,23 @@ pub const BOOT_MARKER_AT: u32 = FLASH_BASE + 0x40;
 /// The 8 bytes of the marker as two words.
 pub const BOOT_MARKER: [u32; 2] = [u32::from_le_bytes(*b"REOW"), u32::from_le_bytes(*b"BOOT")];
 
+/// Bytes of the original bootloader, from the flash base on.
+pub const ORIGINAL_CODE_BYTES: u32 = 0x8004;
+/// CRC-32 of these bytes in the one version that may be replaced.
+pub const ORIGINAL_CODE_CRC: u32 = 0xD859_BAE6;
+
+/// Whose flash layout the chip holds, by the flash alone. It decides what may be written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Layout {
+    /// `is_ours`: every area by its own rule.
+    Ours,
+    /// Not ours and `is_original`, or the write that replaces it has begun: a whole bootloader
+    /// (BOOT and COMMIT) and nothing else.
+    Original,
+    /// Anything else, e.g. erased, half written or another bootloader: nothing.
+    Unknown,
+}
+
 /// The flash layout is ours (the areas may be written) when our bootloader is recognised at the
 /// flash base (marker) OR the magic of the app record is there. The record alone would refuse the
 /// repair after a power cut in an app write (no record then). Neither sign: every area is read
@@ -23,6 +40,12 @@ pub const BOOT_MARKER: [u32; 2] = [u32::from_le_bytes(*b"REOW"), u32::from_le_by
 pub fn is_ours(chip: &impl BootFlash) -> bool {
     BOOT_MARKER.iter().zip([0, 4]).all(|(word, at)| chip.word(BOOT_MARKER_AT + at) == *word)
         || chip.word(RECORD) == APP_MAGIC
+}
+
+/// The known original bootloader is whole at the flash base. It takes the CRC unit.
+pub fn is_original<C: BootFlash + CrcUnit>(chip: &mut C) -> bool {
+    chip.kick();
+    crc::of_flash(chip, FLASH_BASE, ORIGINAL_CODE_BYTES) == ORIGINAL_CODE_CRC
 }
 
 /// Initial stack pointer inside the RAM, reset vector a Thumb address inside the image.

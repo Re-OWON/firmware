@@ -25,6 +25,7 @@ use crate::formats;
 use crate::fpga_image as image;
 use crate::layout::{self, Grant, Rule, Space};
 use crate::protocol::{Area, Chunk, Phase, Progress, Reason, Reply, Stage, UNFREEZE};
+use crate::spi_flash::chip_answers;
 
 /// Retry an erase up to `TRIES` times; the watchdog is kicked before each try.
 fn erase_tries<D: Device>(
@@ -166,9 +167,7 @@ impl<'a, D: Device> Engine<'a, D> {
         match shape {
             Shape::App => {
                 let mut rec = [0u8; 12];
-                self.device
-                    .read(Space::Internal, layout::RECORD, &mut rec)
-                    .map_err(|_| refuse(Reason::FlashFault, layout::RECORD))?;
+                self.device.read(Space::Internal, layout::RECORD, &mut rec)?;
                 let magic = u32::from_le_bytes([rec[0], rec[1], rec[2], rec[3]]);
                 let len = u32::from_le_bytes([rec[4], rec[5], rec[6], rec[7]]);
                 let stored = u32::from_le_bytes([rec[8], rec[9], rec[10], rec[11]]);
@@ -225,7 +224,7 @@ impl<'a, D: Device> Engine<'a, D> {
             return Err(refuse(Reason::FlashFault, 0));
         }
         if matches!(spec.space, Space::Spi0 | Space::Spi1)
-            && self.device.jedec(spec.space) == [0; 3]
+            && !chip_answers(self.device.jedec(spec.space))
         {
             return Err(refuse(Reason::FlashFault, 0));
         }
@@ -318,9 +317,11 @@ impl<'a, D: Device> Engine<'a, D> {
         let keeps_tail = shape == Shape::Drive && filled < step as usize;
         let valid = if keeps_tail { step as usize } else { filled };
         if keeps_tail {
-            self.device
-                .read(spec.space, addr + filled as u32, &mut self.scratch.buf[filled..valid])
-                .map_err(|_| refuse(Reason::FlashFault, addr))?;
+            self.device.read(
+                spec.space,
+                addr + filled as u32,
+                &mut self.scratch.buf[filled..valid],
+            )?;
         }
         if writing {
             // data that differs from the CHECK pass is caught here, before any flash is touched
@@ -502,9 +503,7 @@ impl<'a, D: Device> Engine<'a, D> {
         while at < step {
             let want = (step - at).min(CHUNK as u32) as usize;
             let read = read_len(space, want);
-            self.device
-                .read(space, addr + at, &mut self.scratch.chunk[..read])
-                .map_err(|_| refuse(Reason::FlashFault, addr + at))?;
+            self.device.read(space, addr + at, &mut self.scratch.chunk[..read])?;
             for i in 0..want {
                 let pos = at as usize + i;
                 if space == Space::Internal && addr + pos as u32 >= layout::RECORD {
@@ -620,9 +619,7 @@ impl<'a, D: Device> Engine<'a, D> {
             self.device.kick();
             let want = (length - at).min(CHUNK as u32) as usize;
             let read = read_len(spec.space, want);
-            self.device
-                .read(spec.space, base + at, &mut self.scratch.chunk[..read])
-                .map_err(|_| refuse(Reason::FlashFault, base + at))?;
+            self.device.read(spec.space, base + at, &mut self.scratch.chunk[..read])?;
             if fpga && at < HEADER_BYTES as u32 {
                 let end = (at + want as u32).min(HEADER_BYTES as u32);
                 for pos in at..end {
@@ -663,9 +660,7 @@ impl<'a, D: Device> Engine<'a, D> {
                 // the same reader the bootloader uses. A mark that did not take is a flash fault;
                 // the area is left unfinished.
                 let mut rec = [0u8; 12];
-                self.device
-                    .read(Space::Internal, layout::RECORD, &mut rec)
-                    .map_err(|_| refuse(Reason::FlashFault, layout::RECORD))?;
+                self.device.read(Space::Internal, layout::RECORD, &mut rec)?;
                 let ok = u32::from_le_bytes([rec[0], rec[1], rec[2], rec[3]]) == formats::APP_MAGIC
                     && u32::from_le_bytes([rec[4], rec[5], rec[6], rec[7]]) == length
                     && u32::from_le_bytes([rec[8], rec[9], rec[10], rec[11]]) == crc;
@@ -676,9 +671,7 @@ impl<'a, D: Device> Engine<'a, D> {
                 program_tries(&mut self.device, Space::Spi1, spec.start, &head)?;
                 // read the header back and confirm it, as `program` does not verify (see device.rs)
                 let mut back = [0u8; HEADER_BYTES];
-                self.device
-                    .read(Space::Spi1, spec.start, &mut back)
-                    .map_err(|_| refuse(Reason::FlashFault, spec.start))?;
+                self.device.read(Space::Spi1, spec.start, &mut back)?;
                 if back == head { Ok(()) } else { Err(refuse(Reason::FlashFault, spec.start)) }
             }
             Shape::Drive => Ok(()),

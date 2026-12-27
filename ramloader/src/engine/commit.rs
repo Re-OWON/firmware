@@ -1,15 +1,15 @@
 //! BOOT and COMMIT: a whole bootloader arrives in RAM, COMMIT accepts it, and after the reply has
-//! left the port `Engine::run_commit` writes it with `swap::replace`.
+//! left the port `Engine::run_commit` writes it with `swap`.
 //!
-//! Until the write nothing of the flash changes, and it starts only when the image is whole and of
-//! our own form, the host proved its backup, no other area is unfinished, the app is valid (page 0
-//! starts it while the write runs, so a cut leaves a unit that starts) and the battery is good.
+//! Until the write nothing of the flash changes. COMMIT asks for a whole image of our form, a
+//! proven backup, no other unfinished area, a good battery and a flash that `may_replace` allows.
 
 use super::{Device, Engine, Refuse, refuse, write_refusal};
+use crate::app_start;
 use crate::bootwrite::{BOOTLOADER_MAX, stack_pointer_ok};
 use crate::crc::Crc;
-use crate::flash::BootFlash;
-use crate::formats;
+use crate::flash::{BootFlash, FlashFault};
+use crate::formats::{self, Layout};
 use crate::layout::{self, APP_BASE, FLASH_BASE, Grant, PAGE};
 use crate::protocol::{Area, Chunk, Phase, Progress, Reason, Reply, Stage};
 use crate::swap;
@@ -104,18 +104,36 @@ impl<D: Device> Engine<'_, D> {
         let spec = layout::spec(layout::Area::Boot);
         let grant = Grant { ours: self.ours(), unfreeze: false };
         if !layout::erase_ok(layout::Area::Boot, 0, spec.size, grant) {
-            return Err(refuse(write_refusal(spec.rule, grant), 0));
+            // to tell the original layout takes the CRC unit of an open stream, which ends anyway
+            self.end_flash_stream();
+            if self.found_layout() != Layout::Original {
+                return Err(refuse(write_refusal(spec.rule, grant), 0));
+            }
         }
         let length = chunk.total_length;
         if chunk.start != 0 || length == 0 || length > BOOTLOADER_MAX {
             return Err(refuse(Reason::OutOfRange, 0));
         }
-        // one stream at a time: an open CHECK or WRITE ends here
+        self.end_flash_stream();
+        self.boot = BootImage::Receiving { length, crc: chunk.total_crc, consumed: 0 };
+        Ok(())
+    }
+
+    /// One stream at a time: an open CHECK or WRITE ends here.
+    fn end_flash_stream(&mut self) {
         if self.stream.take().is_some() {
             self.phase = Phase::Idle;
         }
-        self.boot = BootImage::Receiving { length, crc: chunk.total_crc, consumed: 0 };
-        Ok(())
+    }
+
+    /// Page 0 starts the app while the write runs, so a cut leaves a unit that starts: the app must
+    /// be valid by its record on our layout, have the vectors of an app on the original one.
+    fn may_replace(&mut self) -> bool {
+        match self.found_layout() {
+            Layout::Ours => formats::valid_app(self.device.boot_parts().0).is_some(),
+            Layout::Original => app_start::page_0(self.device.boot_parts().0).is_some(),
+            Layout::Unknown => false,
+        }
     }
 
     /// Accept the image in RAM. Nothing is written before `run_commit`.
@@ -123,7 +141,7 @@ impl<D: Device> Engine<'_, D> {
         let BootImage::Ready { length: whole, crc: confirmed } = self.boot else {
             return Err(refuse(Reason::WrongPhase, 0));
         };
-        // the CRC unit belongs to an open stream, and the check of the app needs it
+        // the CRC unit belongs to an open stream, and the check of the flash needs it
         if self.stream.is_some() {
             return Err(refuse(Reason::WrongPhase, 0));
         }
@@ -133,8 +151,7 @@ impl<D: Device> Engine<'_, D> {
         // BOOT itself does not count: a COMMIT may follow one that met a flash fault
         let mut others = self.unfinished;
         others.remove(Area::Boot);
-        let (chip, _) = self.device.boot_parts();
-        if !self.proof_ok || !others.is_empty() || formats::valid_app(chip).is_none() {
+        if !self.proof_ok || !others.is_empty() || !self.may_replace() {
             return Err(refuse(Reason::NotReady, 0));
         }
         self.battery_ok()?;
@@ -149,9 +166,10 @@ impl<D: Device> Engine<'_, D> {
     /// the host can send the COMMIT again.
     pub fn run_commit(&mut self) {
         let BootImage::Committed { length, crc } = self.boot else { return };
+        let ours = self.ours();
         self.unfinished.insert(Area::Boot);
         let (chip, image) = self.device.boot_parts();
-        // `replace` begins with an interim page 0 whatever the flash holds
+        // `swap` begins with an interim page 0 whatever the flash holds
         let equal =
             (0..PAGES * PAGE).step_by(4).all(|at| chip.word(FLASH_BASE + at) == word(image, at));
         let read = |page: u32, buf: &mut [u8]| {
@@ -162,10 +180,20 @@ impl<D: Device> Engine<'_, D> {
             }
             Ok(())
         };
-        let app = app_vectors(chip);
-        let done = equal || swap::replace(chip, app, PAGES, read, &mut self.scratch.buf).is_ok();
-        self.boot = if done {
+        let buf = &mut self.scratch.buf;
+        let written = if equal {
+            Ok(())
+        } else if ours {
+            swap::replace(chip, app_vectors(chip), PAGES, read, buf)
+        } else {
+            // COMMIT saw the vectors of this app, and no request since could change them
+            app_start::page_0(chip)
+                .ok_or(FlashFault)
+                .and_then(|start| swap::replace_checked(chip, &start, PAGES, read, buf))
+        };
+        self.boot = if written.is_ok() {
             self.unfinished.remove(Area::Boot);
+            self.ours = Some(true);
             BootImage::Empty
         } else {
             BootImage::Ready { length, crc }
@@ -173,7 +201,7 @@ impl<D: Device> Engine<'_, D> {
     }
 }
 
-/// The stack pointer and the reset vector of the app: what an interim page 0 holds.
+/// The stack pointer and the reset vector of the app: the interim page 0 on our layout.
 fn app_vectors(chip: &impl BootFlash) -> [u32; 2] {
     [chip.word(APP_BASE), chip.word(APP_BASE + 4)]
 }

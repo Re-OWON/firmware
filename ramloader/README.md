@@ -199,7 +199,9 @@ part-written slot is never a valid image) and the failsafe slot, and the read-ba
 This is weaker than "the whole unit in RAM before its erase" and is stated so on purpose.
 
 **Bootloader write** (`src/engine/commit.rs`). The whole image arrives in RAM (`bootwrite::BOOT_BUFFER`, 22 KB); a
-longer one is `OutOfRange`, off our layout BOOT is `ReadOnly`.
+longer one is `OutOfRange`, off our layout BOOT is `ReadOnly`, except over the known original
+bootloader (CRC-32 of its code, `formats::is_original`): HELLO then lists BOOT as whole and all else read only, and a
+COMMIT replaces it ("Over the original bootloader" below).
 
 - The end of BOOT also checks the form: stack pointer in RAM, odd reset vector inside the image, the marker of our
   bootloader. Any other file is `NotReady` and nothing is left to commit.
@@ -212,6 +214,13 @@ longer one is `OutOfRange`, off our layout BOOT is `ReadOnly`.
   only from an erase of page 0 until its reset vector is written, twice in a write. An equal image writes no page.
 - Each page has five tries. After a fault the BOOT bit of `unfinished` is set (HELLO, STATUS), the image stays in RAM and
   the same COMMIT can be sent again: BOOT itself does not count as an unfinished area. After a HELLO, BOOT comes first.
+- Over the original bootloader the app above has no record, so COMMIT asks for its vectors only: a stack pointer in RAM
+  and an odd reset vector inside the app region, else `NotReady`. Page 0 first gets a small start code (`app_start`: PA1
+  high, VTOR, jump) that starts that app, then the other pages are written, then all of them are read back and compared, and
+  page 0 is written last. A page that differs keeps the start code and is a fault. A power cut leaves the original
+  bootloader, the start of the original app, or the new bootloader; nothing starts only inside the two writes of page 0. After
+  a fault, a HELLO or a new start of the loader the layout still counts as the original one, so BOOT and COMMIT can be
+  sent again. The finished write makes the layout ours: the APP WRITE may follow in the same session.
 - The loader stays alive after the write and never restarts by itself; RESET is the host's.
 - While no bootloader starts (page 0 starts the app itself, or is erased) and the app is valid, a WRITE of the APP is
   `NotReady`: a cut in it would leave nothing that starts. COMMIT first. With an invalid app the WRITE passes.
