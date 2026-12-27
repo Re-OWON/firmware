@@ -6,9 +6,9 @@ use std::format;
 use std::string::String;
 
 use crate::command::{Command, FftView, Start};
-use crate::command_tests::Unit;
+use crate::command_tests::{Unit, assert_same};
 use crate::controls::NO_MEANS;
-use scope_core::acq::{Depth, TrigKind};
+use scope_core::acq::{Depth, OtherLevel, TrigKind};
 use scope_core::decode::menu::DecodeItem;
 use scope_core::fft::{Fft, Source};
 use ui::menu::{Key, Setting, UserSettings};
@@ -28,7 +28,7 @@ pub(crate) fn recall(u: &mut Unit, st: &crate::command::SavedState) {
     let _ = u.app.apply(Command::Recall(setup), &mut u.engine);
 }
 
-const COMMANDS: [&str; 24] = [
+const COMMANDS: [&str; 26] = [
     ":CH1:DISPlay OFF",
     ":CH1:DISPlay ON",
     ":CH2:DISPlay OFF",
@@ -44,6 +44,8 @@ const COMMANDS: [&str; 24] = [
     ":ACQuire:SEGMents OFF",
     ":TRIGger:TYPE SERial",
     ":TRIGger:TYPE EDGE",
+    ":TRIGger:QUALifier HIGH",
+    ":TRIGger:QUALifier LOW",
     ":DECode:TYPE I2C",
     ":DECode:TYPE UART",
     ":DECode:TYPE NEC",
@@ -175,7 +177,7 @@ fn console_fft_takes_lane_1_from_math_and_trend() {
 }
 
 /// Lane 1 has at most one owner, the FFT view of CH1+CH2 runs without a Hold mode, and Mode Serial
-/// is stored only while it can run.
+/// and the trigger qualifier are stored only while they can run.
 #[test]
 fn every_path_keeps_the_exclusions() {
     for seed in [0x9E37_79B9_7F4A_7C15, 0xD1B5_4A32_D192_ED03] {
@@ -195,6 +197,11 @@ fn every_path_keeps_the_exclusions() {
                 !serial || s.serial_allowed(),
                 "{at}: Mode Serial with decode {}",
                 DecodeItem::Decode.get(s.decode())
+            );
+            assert!(
+                s.get(Setting::TriggerQualifier) == 0 || s.qualifier_refused().is_none(),
+                "{at}: Qualifier with {:?}",
+                s.qualifier_refused()
             );
         });
     }
@@ -420,4 +427,124 @@ fn a_horizontal_offset_lands_on_a_whole_sample() {
     }
     let mut u = Unit::boot();
     assert_eq!(u.scpi(":HORizontal:SCALe 5ns;:HORizontal:OFFSet 1;:HORizontal:OFFSet?"), "1.60");
+}
+
+/// A unit with the Trigger menu on the page of the Qualifier item (its second item in Mode Edge).
+fn at_qualifier() -> Unit {
+    let mut u = Unit::boot();
+    for key in [Key::Trigger, Key::F4, Key::F4, Key::F4] {
+        u.key(key);
+    }
+    u
+}
+
+fn qualifier(u: &Unit) -> (u8, OtherLevel) {
+    (u.app.settings.get(Setting::TriggerQualifier), u.app.user.trig_qual.other)
+}
+
+#[test]
+fn the_qualifier_item_and_its_scpi_word_write_the_same() {
+    let mut k = at_qualifier();
+    let mut s = at_qualifier();
+    for (word, stored) in [
+        ("HIGH", (1, OtherLevel::High)),
+        ("LOW", (2, OtherLevel::Low)),
+        ("OFF", (0, OtherLevel::Any)),
+    ] {
+        k.key(Key::F2);
+        s.scpi(&format!(":TRIGger:QUALifier {word}"));
+        assert_eq!(s.scpi(":SYSTem:ERRor?;:TRIGger:QUALifier?"), format!("0,\"No error\";{word}"));
+        assert_eq!((qualifier(&k), qualifier(&s)), (stored, stored), "{word}");
+        assert_eq!(k.app.acq_setup, Some(*k.app.user), "{word}: the acquisition runs it");
+        assert_same(&k, &s, word);
+        assert_eq!(k.note.text(), None, "{word}");
+    }
+}
+
+/// With one channel, or an image without the qualifier, the item stays Off and names the cause,
+/// and the SCPI word is a settings conflict.
+#[test]
+fn a_refused_qualifier_stays_off_and_names_its_cause() {
+    type Refuse = fn(&mut Unit);
+    let causes: [(Refuse, &str); 3] = [
+        (|u| drop(u.scpi(":CH1:DISPlay OFF")), "Qualifier off: needs CH1 and CH2"),
+        (|u| drop(u.scpi(":CH2:DISPlay OFF")), "Qualifier off: needs CH1 and CH2"),
+        (|u| u.app.set_image_qualifier(false), "Qualifier: FPGA image has none"),
+    ];
+    for (refuse, note) in causes {
+        let mut u = at_qualifier();
+        refuse(&mut u);
+        for word in ["HIGH", "LOW"] {
+            u.scpi(&format!(":TRIGger:QUALifier {word}"));
+            assert_eq!(u.scpi(":SYSTem:ERRor?"), "-221,\"Settings conflict\"", "{note}: {word}");
+            assert_eq!(qualifier(&u), (0, OtherLevel::Any), "{note}: {word}");
+        }
+        u.scpi(":TRIGger:QUALifier OFF");
+        assert!(u.scpi(":SYSTem:ERRor?").starts_with("0,"), "{note}: OFF is always taken");
+        assert_eq!(u.note.text(), None, "{note}: no note before the key");
+        u.key(Key::F2);
+        assert_eq!(qualifier(&u), (0, OtherLevel::Any), "{note}: key");
+        assert_eq!(u.note.text(), Some(note));
+    }
+}
+
+/// What takes the second channel or the image's qualifier away ends a set qualifier: in the
+/// settings and in the Setup. The key that did it names the cause.
+#[test]
+fn a_set_qualifier_ends_with_its_channel_or_image() {
+    let set = || {
+        let mut u = Unit::boot();
+        u.scpi(":TRIGger:QUALifier LOW");
+        assert_eq!(qualifier(&u), (2, OtherLevel::Low));
+        u
+    };
+    let mut u = set();
+    u.scpi(":CH2:DISPlay OFF");
+    assert_eq!(qualifier(&u), (0, OtherLevel::Any), "SCPI");
+    assert_eq!(u.app.acq_setup, Some(*u.app.user));
+
+    let mut u = set();
+    u.key(Key::Ch2);
+    assert_eq!((qualifier(&u), u.note.text()), ((2, OtherLevel::Low), None), "menu only");
+    u.key(Key::F1); // Switch
+    assert_eq!(qualifier(&u), (0, OtherLevel::Any), "key");
+    assert_eq!(u.note.text(), Some("Qualifier off: needs CH1 and CH2"));
+
+    let mut u = set();
+    u.app.set_image_qualifier(false);
+    assert_eq!(qualifier(&u), (0, OtherLevel::Any), "image");
+    u.app.set_image_qualifier(true);
+    assert_eq!(qualifier(&u), (0, OtherLevel::Any), "an ended qualifier does not come back");
+}
+
+/// Math acquires a channel whose Switch is Off, so the qualifier has its samples.
+#[test]
+fn math_allows_the_qualifier_with_one_channel_shown() {
+    let mut u = Unit::boot();
+    u.scpi(":CH2:DISPlay OFF");
+    for key in [Key::Ch1, Key::F4, Key::F2] {
+        u.key(key);
+    }
+    assert_ne!(u.app.settings.math(), 0);
+    u.scpi(":TRIGger:QUALifier HIGH");
+    assert!(u.scpi(":SYSTem:ERRor?").starts_with("0,"));
+    assert_eq!(qualifier(&u), (1, OtherLevel::High));
+    u.app.settings.set_math(0);
+    assert_eq!(u.app.settings.get(Setting::TriggerQualifier), 0, "Math off ends it");
+}
+
+/// `*RST` sets the qualifier Off and keeps what the loaded image has.
+#[test]
+fn rst_ends_the_qualifier_and_keeps_the_image_flag() {
+    let mut u = Unit::boot();
+    u.scpi(":TRIGger:QUALifier HIGH");
+    u.scpi("*RST");
+    assert_eq!(qualifier(&u), (0, OtherLevel::Any));
+    u.scpi(":TRIGger:QUALifier HIGH");
+    assert_eq!(qualifier(&u), (1, OtherLevel::High), "the image still has it");
+    u.app.set_image_qualifier(false);
+    u.scpi("*RST");
+    u.scpi(":TRIGger:QUALifier HIGH");
+    assert!(u.scpi(":SYSTem:ERRor?").starts_with("-221,"), "the image still has none");
+    assert_eq!(qualifier(&u), (0, OtherLevel::Any));
 }

@@ -360,7 +360,7 @@ impl Unit {
 
 /// The key unit and the SCPI unit after their action: equal register-write logs, user Setup, shown
 /// Setup, mode, run state.
-fn assert_same(k: &Unit, s: &Unit, what: &str) {
+pub(crate) fn assert_same(k: &Unit, s: &Unit, what: &str) {
     assert_eq!(k.engine.bus.writes(), s.engine.bus.writes(), "{what}: register writes");
     assert_eq!(*k.app.user, *s.app.user, "{what}: user Setup");
     assert_eq!(k.app.acq_setup, s.app.acq_setup, "{what}: shown Setup");
