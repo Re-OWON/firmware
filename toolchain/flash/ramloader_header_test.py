@@ -70,6 +70,24 @@ def test_refusals():
     expect_error("not in", make_image(entry=0x81))  # target 0x80 >= image length 64
 
 
+def test_check_loadable_refuses_another_link_address_and_a_long_image():
+    rh.check_loadable(rh.fill(make_image(length=rh.MAX_LEN)))  # exactly MAX_LEN is allowed
+    elsewhere = bytearray(make_image())
+    elsewhere[8:12] = (0x2000_0000).to_bytes(4, "little")
+    expect_loadable("links at 0x20000000", rh.fill(bytes(elsewhere)))
+    expect_loadable("over MAX_LEN", rh.fill(make_image(length=rh.MAX_LEN + 4)))
+    expect_loadable("CRC is", make_image())  # an unfilled CRC
+
+
+def expect_loadable(fragment, image):
+    try:
+        rh.check_loadable(image)
+    except rh.HeaderError as err:
+        assert fragment in str(err), f"got {err!r}, wanted {fragment!r}"
+        return
+    raise AssertionError(f"expected a HeaderError containing {fragment!r}")
+
+
 def main():
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     for test in tests:

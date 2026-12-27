@@ -9,6 +9,7 @@ it, the same value a starter recomputes before it branches.
 Usage:
   ramloader_header.py fill  IN.bin OUT.bin   # write the CRC-32 into IN, save as OUT
   ramloader_header.py check IMAGE.bin        # verify a finished image (fields and CRC)
+  (check_loadable(): check() plus the link address and the length limit, as the app's RAMLOADGO refuses them)
 
 Exit 0 on success; 2 on a malformed image or a CRC mismatch.
 """
@@ -21,6 +22,8 @@ LEN = 32
 CRC_AT = 28
 MAGIC = int.from_bytes(b"RLDR", "little") | 0x8000_0000  # 0xD2444C52
 FORMAT = 1
+LINK_ADDR = 0x2000_2000  # loader_image.rs LINK_ADDR: the one address an image may be linked for
+MAX_LEN = 24 * 1024  # loader_image.rs MAX_LEN
 
 _AT_MAGIC = 0
 _AT_FORMAT = 4
@@ -87,6 +90,16 @@ def check(image):
     want = computed_crc(image)
     if stored != want:
         raise HeaderError(f"CRC is 0x{stored:08X}, computed 0x{want:08X}")
+
+
+def check_loadable(image):
+    """`check` plus what the starters refuse: another link address, or an image over MAX_LEN. Raises HeaderError."""
+    check(image)
+    link = _u32(image, _AT_LINK_ADDR)
+    if link != LINK_ADDR:
+        raise HeaderError(f"image links at 0x{link:08X}, not 0x{LINK_ADDR:08X}")
+    if len(image) > MAX_LEN:
+        raise HeaderError(f"image is {len(image)} B, over MAX_LEN {MAX_LEN}")
 
 
 def _main(argv):
