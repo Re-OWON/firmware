@@ -270,7 +270,7 @@ class Compose(wiring.Component):
         # stream overrun (docs/46 §3 event [4]): a pointer word beyond its stream, never a wrap by a
         # data word. The compares see the whole 16-bit word (also the bits the pointer register
         # drops), registered at the word; one clock later their OR, a bad overlay pointer -> word 0
-        ovl_beyond, span_beyond = Signal(), Signal()
+        ovl_beyond, span_beyond = Signal(name="ovl_beyond"), Signal(name="span_beyond")
         m.d.sync += [
             ovl_beyond.eq(stream_word(ws, regmap_v3.ADDR["overlay_ptr"]) & (ws.data >= PIXELS // 4)),
             span_beyond.eq(stream_word(ws, regmap_v3.ADDR["span_ptr"])
