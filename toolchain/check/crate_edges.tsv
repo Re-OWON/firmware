@@ -80,6 +80,7 @@ ramloader	fpgamap	dep
 ramloader	memmove	dep
 ramloader	settings	build
 ramloader	usbd	dep
+ramloader	usbd	dev
 scope-core	regs	dep
 scope-core	testdata/recorded	dev
 settings	fat	dep
