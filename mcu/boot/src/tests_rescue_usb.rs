@@ -24,8 +24,8 @@ const VARIANT: Variant = Variant {
 /// The drive's two bulk endpoints are index 1 (IN and OUT).
 const EP: usize = 1;
 const PACKET: usize = 64;
-/// One drive block (boot/src/run.rs `Drive`: a flash sector) = this many data packets.
-const BLOCK: usize = 512;
+/// One drive block: a flash sector.
+const BLOCK: usize = SECTOR_SIZE;
 /// Passes the PC waits for a handshake other than NAK (its 30 s command time).
 const PATIENCE: u32 = 200;
 const FAILED: u8 = 1;
@@ -173,7 +173,7 @@ fn a_refused_write_sends_its_status_in_the_poll_of_the_last_data_packet() {
         pc.write(0x41, &vec![0x5A; blocks * BLOCK]);
         assert_eq!(
             pc.status(),
-            Some((FAILED, 0)),
+            Some((FAILED, ((blocks - 1) * BLOCK) as u32)),
             "write of {blocks} blocks: the PC waits for the status of the refused write"
         );
     }
