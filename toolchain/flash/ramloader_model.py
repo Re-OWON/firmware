@@ -23,7 +23,6 @@ FLOOR_MV = 3400              # the flash floor of the battery (memory: flash onl
 SCAN_BYTES_PER_S = 2_000_000
 INTERNAL_BYTES = 0x80000
 BOOT_WRITE_S = 4.0           # the write of the bootloader after COMMIT (a stand-in: not measured)
-FPGA_AREAS = ("fpga_a", "fpga_b")
 WINDOW = 4096                # mcu/ramloader/src/engine WINDOW: the engine checks, erases and programs window by window
 
 
@@ -328,9 +327,9 @@ class LoaderModel:
             if lo >= hi or start + len(stream.data) < hi:
                 break
             new = bytes(stream.data[lo - start:hi - start])
-            if name in FPGA_AREAS:
-                # answer b of main (12-26): the last block of an FPGA image is erased whole, the rest of it reads 0xFF. ASSUMPTION for the
-                # drive and the app: the README holds such a unit whole in RAM, so the bytes behind the stream stay as they were.
+            if name != "drive":
+                # README "Write engine": the last unit of an app or FPGA image is erased whole and reads 0xFF behind it; a drive sector keeps
+                # its bytes behind the stream. (The app's record in the last page of the area is not modelled.)
                 end = min(first + unit_bytes, self.unit.areas[name][4])
                 new, hi = new + b"\xFF" * (end - hi), end
             if self.unit.bytes_of(name, lo, hi - lo) != new:

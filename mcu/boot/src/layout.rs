@@ -54,6 +54,13 @@ pub const fn writable(address: u32) -> bool {
     word_start(address) && address >= APP_BASE && address < STATUS_PAGE + PAGE
 }
 
+/// The pages the RAM loader may erase or program in the internal flash: the app region only
+/// (image + record). The status page, calibration, identity/option bytes, the bootloader and its
+/// data pages are all outside it and refused.
+pub const fn loader_app_writable(address: u32) -> bool {
+    word_start(address) && address >= APP_BASE && address < APP_END
+}
+
 /// The pages the installer may erase or program: the bootloader below the app, and the status page.
 pub const fn installer_writable(address: u32) -> bool {
     word_start(address)
@@ -86,6 +93,23 @@ const _: () = {
     assert!(
         !writable(last_word) && !installer_writable(last_word) && !restorer_writable(last_word)
     );
+};
+
+// Compile-time proof: the RAM loader writes the app region only. The status page, every page of
+// the calibration range (and its last word), the option bytes and the bootloader below the app are
+// all refused; the app image, its record and the record page are allowed.
+const _: () = {
+    assert!(!loader_app_writable(STATUS_PAGE) && !loader_app_writable(STATUS_PAGE + PAGE - 4));
+    let mut address = CALIBRATION.start;
+    while address < CALIBRATION.end {
+        assert!(!loader_app_writable(address));
+        address += PAGE;
+    }
+    assert!(!loader_app_writable(CALIBRATION.end - 4));
+    assert!(!loader_app_writable(OPT.start) && !loader_app_writable(OPT.end - 4));
+    assert!(!loader_app_writable(FLASH_BASE) && !loader_app_writable(APP_BASE - 4));
+    assert!(loader_app_writable(APP_BASE) && loader_app_writable(APP_END - 4));
+    assert!(loader_app_writable(RECORD) && loader_app_writable(RECORD_PAGE));
 };
 
 /// Offset of the marker of our bootloader image: right behind the 16-word vector table, in the
