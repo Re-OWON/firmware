@@ -73,12 +73,8 @@ host	fpgamap	dep
 host	scope-core	dep
 host	testdata/recorded	dev
 host	ui	dep
-ramloader	app	dep
-ramloader	boot	dep
 ramloader	drivers	dep
-ramloader	fpgamap	dep
 ramloader	memmove	dep
-ramloader	settings	build
 ramloader	usbd	dep
 ramloader	usbd	dev
 scope-core	regs	dep
