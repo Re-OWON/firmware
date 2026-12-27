@@ -1,5 +1,5 @@
-//! `ramloader::formats` against `boot::update` (the app record), `boot::package` (the vectors) and
-//! `boot::layout` (the marker and the sign of our layout), on good and broken flash images.
+//! `ramloader::formats` against `boot::update` (the app record), `boot::package` (the vectors),
+//! `boot::layout` (the marker and the sign of our layout) and `boot::original_backup`, on good and broken flash images.
 
 use crate::common::{Double, Rng, zlib_crc};
 use boot::layout as owner;
@@ -158,4 +158,11 @@ fn layout_sign_gives_the_answer_of_the_bootloader() {
         ours += usize::from(mine);
     }
     assert!(ours >= 3 && ours < cases.len(), "both answers occur: {ours}");
+}
+
+#[test]
+fn the_original_bootloader_is_the_one_the_installer_may_replace() {
+    use boot::original_backup as original;
+    assert_eq!(copy::ORIGINAL_CODE_BYTES, original::CODE);
+    assert!(original::known(copy::ORIGINAL_CODE_CRC));
 }

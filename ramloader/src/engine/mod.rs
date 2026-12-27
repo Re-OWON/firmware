@@ -25,6 +25,7 @@ use self::commit::BootImage;
 
 use crate::areas::{self, Geo};
 use crate::battery::{self as low_battery, Low};
+use crate::formats::{self, Layout};
 use crate::layout::{self, Grant, Rule, Space};
 use crate::protocol::{
     Area, AreaSet, Handler, Hello, Phase, Range, Reason, Reply, Request, Status,
@@ -182,7 +183,8 @@ pub struct Engine<'a, D> {
     phase: Phase,
     proof_ok: bool,
     /// `is_ours` of the flash, read once per start of the loader (the record is one of its signs,
-    /// the first APP erase removes it, so the cached value outlives a HELLO).
+    /// the first APP erase removes it, so the cached value outlives a HELLO). A finished
+    /// bootloader write makes it true: the marker is in the flash then.
     ours: Option<bool>,
     unfinished: AreaSet,
     stream: Option<Stream>,
@@ -226,6 +228,16 @@ impl<'a, D: Device> Engine<'a, D> {
                 ours
             }
         }
+    }
+
+    /// Whose layout the flash has. It takes the CRC unit when the layout is not ours, so no stream
+    /// may be open.
+    fn found_layout(&mut self) -> Layout {
+        if self.ours() {
+            return Layout::Ours;
+        }
+        let (chip, _) = self.device.boot_parts();
+        if formats::is_original(chip) { Layout::Original } else { Layout::Unknown }
     }
 
     /// The device, for the loader's main loop (power key, watchdog).
@@ -286,7 +298,11 @@ impl<'a, D: Device> Engine<'a, D> {
         self.boot.end_session();
         self.phase = Phase::Idle;
         let battery_mv = self.device.battery_reading_mv();
-        let ours = self.ours();
+        let areas = match self.found_layout() {
+            Layout::Ours => areas::table(true),
+            Layout::Original => areas::original_table(),
+            Layout::Unknown => areas::table(false),
+        };
         Reply::Hello(Hello {
             protocol: crate::protocol::PROTOCOL_VERSION,
             loader_version: LOADER_VERSION,
@@ -295,7 +311,7 @@ impl<'a, D: Device> Engine<'a, D> {
             jedec_drive: self.device.jedec(Space::Spi0),
             jedec_fpga: self.device.jedec(Space::Spi1),
             unfinished: self.unfinished,
-            areas: areas::table(ours),
+            areas,
         })
     }
 

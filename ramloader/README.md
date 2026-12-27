@@ -194,7 +194,9 @@ part-written slot is never a valid image) and the failsafe slot, and the read-ba
 This is weaker than "the whole unit in RAM before its erase" and is stated so on purpose.
 
 **Bootloader write** (`src/engine/commit.rs`). The whole image arrives in RAM (`bootwrite::BOOT_BUFFER`, 22 KB); a
-longer one is `OutOfRange`, off our layout BOOT is `ReadOnly`.
+longer one is `OutOfRange`, off our layout BOOT is `ReadOnly`, except over the known original
+bootloader (CRC-32 of its code, `formats::is_original`): HELLO then lists BOOT as whole and all else read only, BOOT is
+taken into RAM, and COMMIT is still `NotReady`.
 
 - The end of BOOT also checks the form: stack pointer in RAM, odd reset vector inside the image, the marker of our
   bootloader. Any other file is `NotReady` and nothing is left to commit.
