@@ -24,6 +24,7 @@ drivers = { path = "../drivers" }   # the same chip drivers as the app
 gd32f3 = { workspace = true, features = ["gd32f303"] }
 usbd = { path = "../usbd", default-features = false, optional = true }
 usb-device = { workspace = true, optional = true }
+usbd-serial = { version = "0.2.2", optional = true }   # the serial port of the rescue, the crate of the app
 # same crate as the app (usbmsc): handles the Bulk-Only Mass Storage Reset, so the host recovers a stalled drive
 # without a port reset, and sends the status of a refused WRITE with its last data packet
 usbmsc = { path = "../usbmsc", features = ["scsi", "bbb"], optional = true }
@@ -40,7 +41,7 @@ drivers = { path = "../drivers", features = ["mass-storage", "test-support"] }
 
 [features]
 # Variant R: System key held at power-on (or no valid app) = USB mass storage of drive 1:. Without it = variant N.
-rescue = ["drivers/mass-storage", "dep:usbd", "dep:usb-device", "dep:usbmsc"]
+rescue = ["drivers/mass-storage", "dep:usbd", "dep:usb-device", "dep:usbd-serial", "dep:usbmsc"]
 # The installer: an app of the original bootloader that carries variant R (its .bin: env REOWON_BOOTLOADER) and puts it in
 # the place of that bootloader. Built and packed as Scope.upp by a script of the authors' toolchain (not published).
 install = ["swap"]

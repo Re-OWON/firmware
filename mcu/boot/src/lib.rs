@@ -6,7 +6,7 @@
 pub mod crc;
 pub mod install;
 pub mod layout;
-pub mod loader;
+pub mod load;
 pub mod original_backup;
 pub mod package;
 pub mod restore;
