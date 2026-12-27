@@ -178,7 +178,7 @@ class Top(wiring.Component):
         connect(m, b.facade.wstream, b.compose.wstream)  # overlay, spans, palette
         connect(m, b.facade.wstream, b.gen.wstream)      # generator table
         connect(m, b.readout.fifo, b.facade.record_fifo)
-        connect(m, b.compose.shot, b.facade.shot)
+        connect(m, b.compose.shot_fifo, b.facade.shot_fifo)
 
         # to the pad layer (chip.py)
         m.d.comb += [self.cmd.eq(b.facade.cmd), self.top_settings.eq(b.facade.top_settings)]

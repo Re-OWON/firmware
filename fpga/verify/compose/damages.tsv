@@ -74,6 +74,6 @@ compose.py	(ws.data[9:12] >= LANES)	(ws.data[9:12] > LANES)	main	stream_overrun
 # reference tops compared unsigned: a negative top covers the whole column
 compose.py	rp.data[8:16].as_signed()\n            m.d.comb += [rp.addr.eq(plot_col_next), ref_hit[n]	rp.data[8:16]\n            m.d.comb += [rp.addr.eq(plot_col_next), ref_hit[n]	main	lcd col
 # screenshot data valid while a capture is open: the term shot_ready is dropped from shot.valid
-compose.py	self.shot.valid.eq(self.status.shot_ready & (rd_ptr != SHOT_WORDS))	self.shot.valid.eq((rd_ptr != SHOT_WORDS))	main	shot_valid while shot_ready 0
+compose.py	self.shot_fifo.valid.eq(self.status.shot_ready & (rd_ptr != SHOT_WORDS))	self.shot_fifo.valid.eq((rd_ptr != SHOT_WORDS))	main	shot_valid while shot_ready 0
 # an ignored strobe (start beyond the last pixel) leaves the read pointer: the older capture reads as valid
 compose.py	m.d.sync += rd_ptr.eq(SHOT_WORDS)	m.d.sync += rd_ptr.eq(rd_ptr)	main	shot start 131071

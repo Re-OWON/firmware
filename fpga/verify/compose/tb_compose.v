@@ -26,8 +26,8 @@ module tb_compose;
   wire span_pending = status[`S_SPAN_PENDING_LSB], shot_ready = status[`S_SHOT_READY_LSB];   // read rows status (0x0E) / shot_ready
   compose dut(.clk(clk), .rst(1'b0), .lcd_clk(lcd_clk), .lcd_rst(1'b0),
     .xy_plane__frame(frame), .xy_plane__xy(xy), .xy_plane__front(xyf), .xy_plane__xy_we(xyw), .xy_plane__xy_addr(xya), .xy_plane__xy_bit(xyb),
-    .wstream__valid(wv), .wstream__addr(wa), .wstream__data(wd), .shot__pop(pop), .shot__data(shot_data),
-    .shot__valid(shot_valid), .lcd__rgb(rgb), .lcd__hsync(hs), .lcd__vsync(vs), .lcd__de(de),
+    .wstream__valid(wv), .wstream__addr(wa), .wstream__data(wd), .shot_fifo__pop(pop), .shot_fifo__data(shot_data),
+    .shot_fifo__valid(shot_valid), .lcd__rgb(rgb), .lcd__hsync(hs), .lcd__vsync(vs), .lcd__de(de),
     .settings(settings), .cmd(cmd), .status(status),
     .span_swap(span_swap), .stream_overrun(stream_overrun));
   always #4 clk = ~clk;          // core
