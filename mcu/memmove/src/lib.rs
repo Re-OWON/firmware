@@ -1,7 +1,7 @@
-//! `memmove` of the app and the RAM loader: the strong symbols here win at the link over the weak
-//! ones of `compiler_builtins`, whose unrolled copies in both directions are 1.4 KB. Ranges that do
-//! not overlap go to `memcpy`; an overlap (a buffer moved up, an element taken out) runs a short
-//! loop.
+//! `memmove` of the app (`fw` only; the RAM loader links its own `mem.rs`): the strong symbols
+//! here win at the link over the weak ones of `compiler_builtins`, whose unrolled copies in both
+//! directions are 1.4 KB. Ranges that do not overlap go to `memcpy`; an overlap (a buffer moved
+//! up, an element taken out) runs a short loop.
 #![cfg_attr(not(test), no_std)]
 
 /// Called for whole pixel rows by the screen passes: `mcu/fw/memory.x` places it in the fast
