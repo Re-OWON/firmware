@@ -1,26 +1,29 @@
 //! WS2812 / SK6812 (RGB) LED strip decode of a held record: pure, `no_std`, no heap, fixed RAM. One
-//! lane (the `Input` channel: the strip's data line, idle low); the API the job calls (decode::job
-//! module doc "Decoder API"): `new` once the input lane's threshold is known, then `feed_pops`.
+//! lane (the `Input` channel: the strip's data line, idle low): `new` once the input lane's
+//! threshold is known, then `feed_pops`, and `finish` at the end of the read.
 //!
-//! Timing (read from the level runs): a bit is a high pulse, shorter than `ONE_NS` = 0, longer = 1
-//! (nominal 0.4 us / 0.8 us); the low between the pulses is not measured; a low of `RESET_US` or
-//! more ends the frame (the strip latches). 24 bits per LED, MSB first, in the order G, R, B.
+//! Timing (read from the level runs): a bit is a high pulse and the low after it, the high longer
+//! than 3/4 of the low = 1, else 0 (nominal WS2812 0.8 / 0.45 us and 0.4 / 0.85 us, SK6812 0.6 /
+//! 0.6 us and 0.3 / 0.9 us); before a low over `PAUSE_NS` the high alone counts, 1 from `ONE_NS`
+//! on. A low of `RESET_US` or more ends the frame (the strip latches). 24 bits per LED, MSB first,
+//! in the order G, R, B.
 //!
 //! Entries (start / end = first sample of the LED's first pulse / last sample of its last pulse):
 //! `Led` (value = the LED's number in the frame, counted from 0 modulo 256, in bits 24..31, and its
-//! colour 0xRRGGBB below), listed when its 24th bit has been read. A frame ends at a reset low; the
-//! bits of a last LED that are fewer than 24 are one `Error` entry (fault `Framing`), and so is a
-//! high pulse of `RESET_US` or more (no strip sends it): the frame is lost, the decoder waits for
-//! the next reset. A frame starts at a reset low, or at the first sample of the record when the
-//! line is low there; a record that starts inside a pulse waits for the first reset. The sample
-//! rate must be at least 5 MS/s (`CfgError` below: no list).
+//! colour 0xRRGGBB below), listed when the low after its last pulse or the read ends. The bits of a
+//! last LED that are fewer than 24 are one `Error` entry (fault `Framing`), and so is a high pulse
+//! of `RESET_US` or more (no strip sends it): the frame is lost. A frame starts only after a reset
+//! low: a record that starts inside a frame shows nothing of it. The sample rate must be at least
+//! 5 MS/s (`CfgError` below: no list). Under 10 MS/s a pulse is 2 to 4 samples: a WS2812 0 over
+//! 0.4 us before a pause, and an SK6812 1 with a low over 0.6 us, can read wrong.
 use crate::decode::edges::{Edge, Edges};
 use crate::decode::level::{CfgError, Threshold};
 use crate::decode::list::{Entry, EntryList, Fault, Kind};
-use crate::meas_stream::{code, v2};
 
-/// A high pulse shorter than this is a 0, ns.
+/// Before a pause a high pulse shorter than this is a 0, ns.
 pub const ONE_NS: u64 = 550;
+/// A low longer than this is a pause between two bits, not a part of the bit, ns.
+const PAUSE_NS: u64 = 1200;
 /// A low of at least this ends the frame, us.
 pub const RESET_US: u64 = 50;
 /// Least sample rate, samples/s.
@@ -34,6 +37,8 @@ pub struct Ws2812 {
     e: Edges,
     /// First sample of the LED being read.
     led_at: u32,
+    /// The last high pulse, samples.
+    high: u32,
     /// The bits of that LED so far, first bit highest.
     word: u32,
     /// Bits read of it.
@@ -48,13 +53,8 @@ impl Ws2812 {
     /// The decoder for a record at `sample_rate` samples/s with the input lane's threshold; Err =
     /// not decodable.
     pub fn new(sample_rate: u32, th: Threshold) -> Result<Ws2812, CfgError> {
-        Ok(Ws2812 { e: Edges::new(sample_rate, MIN_RATE, th)?, ..Ws2812::empty() })
-    }
-
-    /// A decoder with no config (a static's initial value: decode::job::DecodeJob::new; `new`
-    /// replaces it).
-    const fn empty() -> Ws2812 {
-        Ws2812 { e: Edges::empty(), led_at: 0, word: 0, n: 0, led: 0, in_frame: false }
+        let e = Edges::new(sample_rate, MIN_RATE, th)?;
+        Ok(Ws2812 { e, led_at: 0, high: 0, word: 0, n: 0, led: 0, in_frame: false })
     }
 
     /// Samples fed so far.
@@ -65,44 +65,59 @@ impl Ws2812 {
 
     /// The next samples (FIFO pops, meas_stream::code) of the window, in order, any number per
     /// call.
-    #[inline(never)]
-    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn feed_pops(&mut self, list: &mut EntryList, pops: &[u16]) {
-        for &p in pops {
-            if let Some(edge) = self.e.step(v2(code(p))) {
-                self.edge(list, edge);
-            }
+        // the tracker runs beside `self`: `edge` reads only its rate
+        let mut e = self.e;
+        e.feed(pops, |edge| self.edge(list, edge));
+        self.e = e;
+    }
+
+    /// The read is over: the pulse before its last low is a bit.
+    pub fn finish(&mut self, list: &mut EntryList) {
+        if self.in_frame && self.e.level() == Some(false) {
+            self.bit(list, self.e.since(), self.e.run());
         }
     }
 
     fn edge(&mut self, list: &mut EntryList, Edge { rising, at, from }: Edge) {
+        let run = at - from;
+        let long = self.e.us(run) >= RESET_US;
         if rising {
-            // a low run ended: a reset starts a frame (the first run of the record too)
-            if from == 0 || self.e.us(at - from) >= RESET_US {
+            if self.in_frame {
+                self.bit(list, from, run);
+            }
+            if long {
                 self.cut(list, from);
                 (self.in_frame, self.led) = (true, 0);
             }
-        } else if self.in_frame {
-            // a high run ended: one bit
-            if self.e.us(at - from) >= RESET_US {
-                self.cut(list, at);
-                self.in_frame = false;
-                return;
-            }
+        } else if long {
+            self.cut(list, at);
+            self.in_frame = false;
+        } else {
             if self.n == 0 {
                 self.led_at = from;
             }
-            self.word = self.word << 1 | u32::from(self.e.ns(at - from) >= ONE_NS);
-            self.n += 1;
-            if self.n == LED_BITS {
-                // wire order G, R, B -> 0xRRGGBB
-                let w = self.word;
-                let rgb = (w >> 8 & 0xFF) << 16 | (w >> 16 & 0xFF) << 8 | (w & 0xFF);
-                let value = u32::from(self.led) << 24 | rgb;
-                list.push(Entry::new(Kind::Led, self.led_at, at - 1, value, Fault::None));
-                self.led = self.led.wrapping_add(1);
-                self.n = 0;
-            }
+            self.high = run;
+        }
+    }
+
+    /// One bit: the last high pulse, which ended before sample `at`, and `low` samples after it.
+    fn bit(&mut self, list: &mut EntryList, at: u32, low: u32) {
+        let one = if self.e.ns(low) > PAUSE_NS {
+            self.e.ns(self.high) >= ONE_NS
+        } else {
+            4 * self.high > 3 * low
+        };
+        self.word = self.word << 1 | u32::from(one);
+        self.n += 1;
+        if self.n == LED_BITS {
+            // wire order G, R, B -> 0xRRGGBB
+            let w = self.word;
+            let rgb = (w >> 8 & 0xFF) << 16 | (w >> 16 & 0xFF) << 8 | (w & 0xFF);
+            let value = u32::from(self.led) << 24 | rgb;
+            list.push(Entry::new(Kind::Led, self.led_at, at - 1, value, Fault::None));
+            self.led = self.led.wrapping_add(1);
+            self.n = 0;
         }
     }
 
@@ -120,22 +135,7 @@ impl Ws2812 {
 mod tests {
     use super::*;
     use crate::decode::level::Range;
-
-    const HI: i8 = 50;
-    const LO: i8 = -40;
-    const RATE: u32 = 10_000_000; // 100 ns per sample
-
-    /// Level runs in ns -> pops (a run of `ns` ns is `ns / 100` samples).
-    fn pops(runs: &[(bool, u32)]) -> Vec<u16> {
-        let mut out = Vec::new();
-        for &(lvl, ns) in runs {
-            for _ in 0..ns / 100 {
-                let noise = ((out.len() * 7919) % 7) as i8 - 3;
-                out.push(i16::from(if lvl { HI } else { LO } + noise) as u16);
-            }
-        }
-        out
-    }
+    use crate::decode::test_support::pops;
 
     /// The LEDs' colours as 0xRRGGBB, sent as G, R, B MSB first; then a reset low of `reset_us`.
     fn frame(out: &mut Vec<(bool, u32)>, leds: &[u32], reset_us: u32) {
@@ -150,15 +150,21 @@ mod tests {
         out.push((false, reset_us * 1000));
     }
 
+    /// The entries of `runs` at 10 MS/s, fed in chunks of `chunk`.
     fn run(runs: &[(bool, u32)], chunk: usize) -> Vec<Entry> {
-        let p = pops(runs);
+        run_at(10_000_000, runs, chunk)
+    }
+
+    fn run_at(rate: u32, runs: &[(bool, u32)], chunk: usize) -> Vec<Entry> {
+        let p = pops(runs, 1_000_000_000 / rate);
         let mut r = Range::new();
         r.add_pops(&p);
-        let mut d = Ws2812::new(RATE, r.threshold().unwrap()).unwrap();
+        let mut d = Ws2812::new(rate, r.threshold().unwrap()).unwrap();
         let mut l = EntryList::new();
         for c in p.chunks(chunk) {
             d.feed_pops(&mut l, c);
         }
+        d.finish(&mut l);
         assert_eq!(d.samples(), p.len() as u32);
         l.entries().to_vec()
     }
@@ -225,6 +231,38 @@ mod tests {
         frame(&mut r, &[0x112233], 60);
         let e = run(&r, 50);
         assert_eq!(vals(&e), vec![(Kind::Led, 0x112233, Fault::None)]);
+    }
+
+    #[test]
+    fn a_record_starting_in_a_bit_gap_waits_for_the_reset() {
+        let mut r = vec![(false, 400)];
+        for _ in 0..10 {
+            r.extend([(true, 800), (false, 400)]);
+        }
+        frame(&mut r, &[0x112233, 0x778899], 60);
+        frame(&mut r, &[0x445566], 60);
+        assert_eq!(vals(&run(&r, 50)), vec![(Kind::Led, 0x445566, Fault::None)]);
+    }
+
+    /// The least rate takes 2 or 3 samples of a 420 ns pulse, by its phase: the low after it tells
+    /// the bit. The 1 of an SK6812 is as long as its low.
+    #[test]
+    fn pulses_off_the_sample_grid_decode_at_the_least_rate() {
+        let leds = [0x000001, 0x123457, 0xFF00A5, 0x5A5A5B];
+        for (zero, one) in [((420, 830), (810, 440)), ((310, 890), (600, 600))] {
+            let mut r = vec![(false, 60_190)];
+            for bit in leds.iter().flat_map(|c| {
+                let grb = (c >> 8 & 0xFF) << 16 | (c >> 16 & 0xFF) << 8 | (c & 0xFF);
+                (0..24).rev().map(move |k| grb >> k & 1 != 0)
+            }) {
+                let (high, low) = if bit { one } else { zero };
+                r.extend([(true, high), (false, low)]);
+            }
+            r.push((false, 60_000));
+            let got: Vec<u32> = run_at(MIN_RATE, &r, 64).iter().map(|e| e.value).collect();
+            let want: Vec<u32> = (0..).zip(leds).map(|(n, c)| n << 24 | c).collect();
+            assert_eq!(got, want, "zero {zero:?} one {one:?}");
+        }
     }
 
     #[test]

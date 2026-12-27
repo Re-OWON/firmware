@@ -22,7 +22,6 @@
 use crate::decode::edges::{Edge, Edges};
 use crate::decode::level::{CfgError, Threshold};
 use crate::decode::list::{Entry, EntryList, Fault, Kind};
-use crate::meas_stream::{code, v2};
 
 /// Leader burst band, us.
 pub const LEADER_US: (u64, u64) = (7000, 11000);
@@ -43,7 +42,6 @@ const fn within(v: u64, b: (u64, u64)) -> bool {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(u8)]
 enum St {
     /// Waiting for a leader burst.
     Idle,
@@ -73,13 +71,8 @@ impl Nec {
     /// The decoder for a record at `sample_rate` samples/s with the input lane's threshold; Err =
     /// not decodable.
     pub fn new(sample_rate: u32, th: Threshold) -> Result<Nec, CfgError> {
-        Ok(Nec { e: Edges::new(sample_rate, MIN_RATE, th)?, ..Nec::empty() })
-    }
-
-    /// A decoder with no config (a static's initial value: decode::job::DecodeJob::new; `new`
-    /// replaces it).
-    const fn empty() -> Nec {
-        Nec { e: Edges::empty(), lead: 0, bits_at: 0, cmd_at: 0, word: 0, n: 0, st: St::Idle }
+        let e = Edges::new(sample_rate, MIN_RATE, th)?;
+        Ok(Nec { e, lead: 0, bits_at: 0, cmd_at: 0, word: 0, n: 0, st: St::Idle })
     }
 
     /// Samples fed so far.
@@ -91,11 +84,10 @@ impl Nec {
     /// The next samples (FIFO pops, meas_stream::code) of the window, in order, any number per
     /// call.
     pub fn feed_pops(&mut self, list: &mut EntryList, pops: &[u16]) {
-        for &p in pops {
-            if let Some(edge) = self.e.step(v2(code(p))) {
-                self.edge(list, edge);
-            }
-        }
+        // the tracker runs beside `self`: `edge` reads only its rate
+        let mut e = self.e;
+        e.feed(pops, |edge| self.edge(list, edge));
+        self.e = e;
     }
 
     fn edge(&mut self, list: &mut EntryList, Edge { rising, at, from }: Edge) {
@@ -176,21 +168,9 @@ impl Nec {
 mod tests {
     use super::*;
     use crate::decode::level::Range;
+    use crate::decode::test_support::pops;
 
-    const HI: i8 = 50;
-    const LO: i8 = -40;
     const RATE: u32 = 200_000; // 5 us per sample
-
-    fn pops(runs: &[(bool, u32)]) -> Vec<u16> {
-        let mut out = Vec::new();
-        for &(lvl, us) in runs {
-            for _ in 0..us / 5 {
-                let noise = ((out.len() * 7919) % 7) as i8 - 3;
-                out.push(i16::from(if lvl { HI } else { LO } + noise) as u16);
-            }
-        }
-        out
-    }
 
     /// A frame: leader, space, 32 bits LSB first of `word`, stop burst, then `tail` us idle.
     fn frame(out: &mut Vec<(bool, u32)>, word: u32, tail: u32) {
@@ -209,7 +189,7 @@ mod tests {
     }
 
     fn run(runs: &[(bool, u32)], chunk: usize) -> Vec<Entry> {
-        let p = pops(runs);
+        let p = pops(runs, 5);
         let mut r = Range::new();
         r.add_pops(&p);
         let mut d = Nec::new(RATE, r.threshold().unwrap()).unwrap();

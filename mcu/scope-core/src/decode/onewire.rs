@@ -23,7 +23,6 @@
 use crate::decode::edges::{Edge, Edges};
 use crate::decode::level::{CfgError, Threshold};
 use crate::decode::list::{Entry, EntryList, Fault, Kind};
-use crate::meas_stream::{code, v2};
 
 /// Shortest low pulse taken as a reset, us.
 pub const RESET_MIN_US: u64 = 400;
@@ -38,14 +37,14 @@ pub const ONE_MAX_US: u64 = 15;
 pub const MIN_RATE: u32 = 1_000_000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(u8)]
 enum St {
     /// Between pulses (or none seen yet).
     Idle,
-    /// A reset pulse ended: the presence pulse may follow (`reset_*`).
-    Presence,
-    /// The record started in a low pulse of unknown length, which rose at `reset_rise`.
-    CutLow,
+    /// A reset pulse from sample `start` ended, the line rose at `rise`: the presence pulse may
+    /// follow.
+    Presence { start: u32, rise: u32 },
+    /// The record started in a low pulse of unknown length, which rose at `rise`.
+    CutLow { rise: u32 },
 }
 
 /// The decoder state (RAM: the job's `Decoder` enum holds it; budget in decode::job).
@@ -55,9 +54,6 @@ pub struct OneWire {
     /// The presence window in samples (`Edges::run_over`): a high run this long after a reset pulse
     /// is no presence.
     presence_end: u32,
-    /// The reset pulse: first sample, and the sample the line rose.
-    reset_start: u32,
-    reset_rise: u32,
     /// The byte in progress: first sample of its first slot, last sample of its last slot's low,
     /// bits so far (LSB first) and their count.
     byte_start: u32,
@@ -72,23 +68,15 @@ impl OneWire {
     /// not decodable.
     pub fn new(sample_rate: u32, th: Threshold) -> Result<OneWire, CfgError> {
         let e = Edges::new(sample_rate, MIN_RATE, th)?;
-        Ok(OneWire { e, presence_end: e.run_over(PRESENCE_WINDOW_US), ..OneWire::empty() })
-    }
-
-    /// A decoder with no config (a static's initial value: decode::job::DecodeJob::new; `new`
-    /// replaces it).
-    const fn empty() -> OneWire {
-        OneWire {
-            e: Edges::empty(),
-            presence_end: 0,
-            reset_start: 0,
-            reset_rise: 0,
+        Ok(OneWire {
+            e,
+            presence_end: e.run_over(PRESENCE_WINDOW_US),
             byte_start: 0,
             byte_end: 0,
             bits: 0,
             n: 0,
             st: St::Idle,
-        }
+        })
     }
 
     /// Samples fed so far.
@@ -100,24 +88,30 @@ impl OneWire {
     /// The next samples (FIFO pops, meas_stream::code) of the window, in order, any number per
     /// call.
     pub fn feed_pops(&mut self, list: &mut EntryList, pops: &[u16]) {
-        for &p in pops {
-            if let Some(edge) = self.e.step(v2(code(p))) {
-                self.edge(list, edge);
-            }
-            // no presence pulse came: the window has run out while the line stayed high
-            if self.st == St::Presence
-                && self.e.level() == Some(true)
-                && self.e.run() >= self.presence_end
-            {
-                self.reset(list, false, self.reset_rise - 1);
-            }
+        // the tracker runs beside `self`: `edge` reads only its rate
+        let mut e = self.e;
+        e.feed(pops, |edge| self.edge(list, edge));
+        self.e = e;
+        if e.level() == Some(true) {
+            self.high(list, e.run());
         }
     }
 
-    fn edge(&mut self, list: &mut EntryList, edge: Edge) {
-        let Edge { rising, at, from } = edge;
+    /// The line is high for `run` samples: past the presence window no presence pulse came.
+    fn high(&mut self, list: &mut EntryList, run: u32) {
+        match self.st {
+            St::Presence { start, rise } if run >= self.presence_end => {
+                self.st = St::Idle;
+                Self::reset(list, start, rise - 1, false);
+            }
+            _ => {}
+        }
+    }
+
+    fn edge(&mut self, list: &mut EntryList, Edge { rising, at, from }: Edge) {
         if !rising {
-            return; // a pulse is judged by its length at its end
+            // the pulse that starts here is judged by its length at its end
+            return self.high(list, at - from);
         }
         let low_us = self.e.us(at - from);
         let st = core::mem::replace(&mut self.st, St::Idle);
@@ -128,27 +122,23 @@ impl OneWire {
         if (self.n, self.bits) == (1, 0) && self.byte_start < near && from - self.byte_end > near {
             self.n = 0; // the record's first pulse: the presence pulse of a reset before it
         }
-        if st == St::Presence {
+        if let St::Presence { start, rise } = st {
             // the presence pulse is the low pulse that just ended: it started inside the window,
-            // else `feed_pops` had ended the wait
+            // else `high` had ended the wait
             if low_us < RESET_MIN_US {
-                self.reset(list, true, at - 1);
-                return;
+                return Self::reset(list, start, at - 1, true);
             }
-            self.reset(list, false, self.reset_rise - 1);
+            Self::reset(list, start, rise - 1, false);
         }
         if low_us >= RESET_MIN_US {
             self.cut(list);
-            self.reset_start = from;
-            self.reset_rise = at;
-            self.st = St::Presence;
+            self.st = St::Presence { start: from, rise: at };
         } else if from == 0 {
             // the record starts inside this low pulse: its length, so its meaning, is not known
-            self.reset_rise = at;
-            self.st = St::CutLow;
+            self.st = St::CutLow { rise: at };
         } else if low_us <= SLOT_MAX_US {
             let zero = low_us >= ONE_MAX_US;
-            if st == St::CutLow && zero && from - self.reset_rise < near {
+            if zero && matches!(st, St::CutLow { rise } if from - rise < near) {
                 return;
             }
             if self.n == 0 {
@@ -173,12 +163,11 @@ impl OneWire {
         }
     }
 
-    /// The reset closes: `present` = a presence pulse was seen; it ends at `end`.
-    fn reset(&mut self, list: &mut EntryList, present: bool, end: u32) {
-        self.st = St::Idle;
+    /// The entry of a reset, samples `start` to `end`: `present` = a presence pulse was seen.
+    fn reset(list: &mut EntryList, start: u32, end: u32, present: bool) {
         list.push(Entry::new(
             Kind::Reset,
-            self.reset_start,
+            start,
             end,
             u32::from(present),
             if present { Fault::None } else { Fault::NoAck },
@@ -205,22 +194,9 @@ impl OneWire {
 mod tests {
     use super::*;
     use crate::decode::level::Range;
+    use crate::decode::test_support::{HI, LO, pops};
 
-    const HI: i8 = 50;
-    const LO: i8 = -40;
     const RATE: u32 = 1_000_000; // 1 sample per us
-
-    /// A bus as (level, microseconds) runs at RATE, with a little deterministic noise.
-    fn pops(runs: &[(bool, u32)]) -> Vec<u16> {
-        let mut out = Vec::new();
-        for &(lvl, us) in runs {
-            for _ in 0..us {
-                let noise = ((out.len() * 7919) % 7) as i8 - 3;
-                out.push(i16::from(if lvl { HI } else { LO } + noise) as u16);
-            }
-        }
-        out
-    }
 
     /// Master write / read slot of `bit`: low 6 us (1) or 60 us (0), high to 70 us in all.
     fn slot(out: &mut Vec<(bool, u32)>, bit: bool) {
@@ -250,7 +226,7 @@ mod tests {
     }
 
     fn run(runs: &[(bool, u32)], chunk: usize) -> Vec<Entry> {
-        let p = pops(runs);
+        let p = pops(runs, 1);
         let mut r = Range::new();
         r.add_pops(&p);
         let mut d = OneWire::new(RATE, r.threshold().unwrap()).unwrap();

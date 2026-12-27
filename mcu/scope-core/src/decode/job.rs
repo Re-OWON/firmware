@@ -197,6 +197,7 @@ impl Decoder {
         match self {
             Decoder::Modbus(d) => d.finish(list),
             Decoder::I2c(d) => d.finish(list),
+            Decoder::Ws2812(d) => d.finish(list),
             _ => {}
         }
     }
