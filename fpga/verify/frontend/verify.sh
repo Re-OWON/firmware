@@ -8,6 +8,8 @@
 set -e
 B=frontend; O=fpga/build/verify_$B; V=fpga/verify/$B; mkdir -p $O/full
 . fpga/verify/lib.sh; . fpga/verify/damage.sh
+python3 -I fpga/verify/check_names.py $V/damages.tsv main,short $V/tb_$B.v
+python3 -I fpga/verify/check_names.py $V/damages.tsv lowpass $V/tb_lowpass.v
 # fields.vh: offsets of the settings record fields that the testbench drives
 (cd fpga && $PY -m hds307s.emit $B "$ABS/$O/full" && $PY verify/native/mk_fields_vh.py $B > "$ABS/$O/full/fields.vh")
 dut() {

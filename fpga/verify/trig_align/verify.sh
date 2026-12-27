@@ -9,6 +9,7 @@
 set -e
 B=trig_align; O=fpga/build/verify_$B; V=fpga/verify/$B; mkdir -p $O/full
 . fpga/verify/lib.sh; . fpga/verify/damage.sh
+python3 -I fpga/verify/check_names.py $V/damages.tsv main $V/tb_$B.v
 # fields.vh: settings record of the front end (+ Commands); tfields.vh: settings record of the trigger (prefix T, vector tset)
 (cd fpga && $PY verify/native/mk_fields_vh.py frontend > "$ABS/$O/full/fields.vh" &&
   $PY verify/native/mk_fields_vh.py trigger --prefix T --vec tset > "$ABS/$O/full/tfields.vh" &&

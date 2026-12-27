@@ -16,6 +16,7 @@
 set -e
 B=chip; O=fpga/build/verify_$B; V=fpga/verify/$B; mkdir -p $O/base $O/synth
 . fpga/verify/lib.sh; . fpga/verify/damage.sh
+python3 -I fpga/verify/check_names.py $V/damages.tsv product,test,unit $V/tb_chip.v $V/tb_reset.vh
 export HDS_BUILD=C0DE   # known build word (register 0x06); the testbench reads it back (`BUILD, mk_map_vh.py)
 if [ -n "${NETLIST_V:-}" ]; then
   export TB_TIMEOUT="${TB_TIMEOUT:-14400}"   # one netlist simulation takes longer than the 3600 s of lib.sh

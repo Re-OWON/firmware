@@ -79,11 +79,11 @@ trigger.py	sample >= hi	sample > hi	ref	group 1
 # lane: always 0
 trigger.py	self.trig.lane.eq(real & (lane | second))	self.trig.lane.eq(0)	ref	group 2
 # packed SINGLE: the second slot is group b, which is not recorded
-trigger.py	Mux(beat.single, ~beat.packed, source)	Mux(beat.single, 1, source)	block_short	packed
+trigger.py	Mux(beat.single, ~beat.packed, source)	Mux(beat.single, 1, source)	block_short	packed ofs_b
 # packed SINGLE: the lane does not name the interval of the event
-trigger.py	self.trig.lane.eq(real & (lane | second))	self.trig.lane.eq(real & lane)	block_short	packed
+trigger.py	self.trig.lane.eq(real & (lane | second))	self.trig.lane.eq(real & lane)	block_short	packed ofs_b
 # packed SINGLE: the interval is that of the beat after the event's
-trigger.py	self.raw.beat.second, self.LATENCY - 1,	self.raw.beat.second, self.LATENCY - 2,	block_short	packed
+trigger.py	self.raw.beat.second, self.LATENCY - 1,	self.raw.beat.second, self.LATENCY - 2,	block_short	packed ofs_b
 # lane: the window type always names slot 0
 trigger.py	lane.eq(hits[1] & ~hits[0])	lane.eq(hits[1] & ~hits[0] & ~is_window)	ref	group 2
 # slope: the time runs from the first leaving of idle, a return to idle does not start it again

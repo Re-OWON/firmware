@@ -1,0 +1,251 @@
+# Checks that no damage can prove, read by check_names.py: folder of the damages.tsv	variant	check name	reason
+# A reason that starts with OPEN is a gap to close, not a proof: write the damage and delete the line.
+slot_manager	table	port rules	the segment table has no port to the record writer, so the bench runs no port rule on it (`RULED = 0 in ports.vh)
+compose	main	REF upload while pending	OPEN: no damage written, nothing shows yet that this check can fail
+compose	main	frame pixels	OPEN: no damage written, nothing shows yet that this check can fail
+compose	main	hsync period	OPEN: no damage written, nothing shows yet that this check can fail
+compose	main	shot_ready never set after shot_strobe	OPEN: no damage written, nothing shows yet that this check can fail
+compose	main	shot_ready never set after the second capture	OPEN: no damage written, nothing shows yet that this check can fail
+compose	main	shot_ready never set after the shot at start	OPEN: no damage written, nothing shows yet that this check can fail
+compose	main	span_pending	OPEN: no damage written, nothing shows yet that this check can fail
+compose	main	span_swap at	OPEN: no damage written, nothing shows yet that this check can fail
+compose	main	stream_overrun on REF uploads / wraps	OPEN: no damage written, nothing shows yet that this check can fail
+compose	main	stream_overrun on a full overlay upload	OPEN: no damage written, nothing shows yet that this check can fail
+compose	main	swaps	OPEN: no damage written, nothing shows yet that this check can fail
+compose	main	vsync period	OPEN: no damage written, nothing shows yet that this check can fail
+stats	main	(e) sets seen A	OPEN: no damage written, nothing shows yet that this check can fail
+stats	main	(e) strobe	OPEN: no damage written, nothing shows yet that this check can fail
+stats	main	(g) SINGLE	OPEN: no damage written, nothing shows yet that this check can fail
+stats	main	(g) back	OPEN: no damage written, nothing shows yet that this check can fail
+stats	main	ch2 hold	OPEN: no damage written, nothing shows yet that this check can fail
+stats	main	reg idx	OPEN: no damage written, nothing shows yet that this check can fail
+fectl	main	CH2 inv	OPEN: no damage written, nothing shows yet that this check can fail
+fectl	main	CH2 mux	OPEN: no damage written, nothing shows yet that this check can fail
+fectl	main	atten	OPEN: no damage written, nothing shows yet that this check can fail
+fectl	main	aux	OPEN: no damage written, nothing shows yet that this check can fail
+fectl	main	backlight full	OPEN: no damage written, nothing shows yet that this check can fail
+fectl	main	backlight off	OPEN: no damage written, nothing shows yet that this check can fail
+fectl	main	both inv	OPEN: no damage written, nothing shows yet that this check can fail
+fectl	main	both mux	OPEN: no damage written, nothing shows yet that this check can fail
+fectl	main	buzzer off	OPEN: no damage written, nothing shows yet that this check can fail
+fectl	main	bw	OPEN: no damage written, nothing shows yet that this check can fail
+fectl	main	coupling 2 (pin = bit 0 only)	OPEN: no damage written, nothing shows yet that this check can fail
+fectl	main	gain 2	OPEN: no damage written, nothing shows yet that this check can fail
+fectl	main	none inv	OPEN: no damage written, nothing shows yet that this check can fail
+fectl	main	none mux	OPEN: no damage written, nothing shows yet that this check can fail
+fectl	main	ofs1 duty	OPEN: no damage written, nothing shows yet that this check can fail
+fectl	main	ofs1 duty 0	OPEN: no damage written, nothing shows yet that this check can fail
+gen	main,quick	1024-point pattern at phase_inc 2^30 = one point per DAC clock (3000 clocks)	OPEN: no damage written, nothing shows yet that this check can fail
+gen	main,quick	DAC clock follows the applied gen_on, not the row	OPEN: no damage written, nothing shows yet that this check can fail
+gen	main,quick	DAC clock off before the first gen_on	OPEN: no damage written, nothing shows yet that this check can fail
+gen	main,quick	DAC clock on while gen_on 1	OPEN: no damage written, nothing shows yet that this check can fail
+gen	main,quick	apply with the restart bit: the phase restarts once (two clocks at point 0)	OPEN: no damage written, nothing shows yet that this check can fail
+gen	main,quick	apply without the restart bit: the phase runs on	OPEN: no damage written, nothing shows yet that this check can fail
+gen	main,quick	band word duty	OPEN: no damage written, nothing shows yet that this check can fail
+gen	main,quick	burst idle: code = table point 0 (n13(8))	OPEN: no damage written, nothing shows yet that this check can fail
+gen	main,quick	cmd_gen_restart restarts the upload: table 0x2468	OPEN: no damage written, nothing shows yet that this check can fail
+gen	main,quick	full-scale steps: points 0 and 16383 in turn, smooth and with a jump, exact at every fraction	OPEN: no damage written, nothing shows yet that this check can fail
+gen	main,quick	gen_data after a complete table writes from point 0 (wrap)	OPEN: no damage written, nothing shows yet that this check can fail
+gen	main,quick	gen_off pin while gen_output 0	OPEN: no damage written, nothing shows yet that this check can fail
+gen	main,quick	gen_off pin while gen_output 1	OPEN: no damage written, nothing shows yet that this check can fail
+gen	main,quick	gen_on 0	OPEN: no damage written, nothing shows yet that this check can fail
+gen	main,quick	gen_on 0: DAC clock off	OPEN: no damage written, nothing shows yet that this check can fail
+gen	main,quick	gen_on 0: clocks with the mid code before the DAC clock stops	OPEN: no damage written, nothing shows yet that this check can fail
+gen	main,quick	jumps: clean step at position 7, other segments interpolate exactly	OPEN: no damage written, nothing shows yet that this check can fail
+gen	main,quick	manual: N = 65535 at 4 samples/cycle exact (262140 samples), then point 0	OPEN: no damage written, nothing shows yet that this check can fail
+gen	main,quick	manual: count 0 = no burst on a command	OPEN: no damage written, nothing shows yet that this check can fail
+gen	main,quick	manual: first command = one burst of 3 cycles, then idle 3000 clocks	OPEN: no damage written, nothing shows yet that this check can fail
+gen	main,quick	manual: no burst without a command (period 400 ignored)	OPEN: no damage written, nothing shows yet that this check can fail
+gen	main,quick	manual: second command = one burst of 3 cycles, then idle 3000 clocks	OPEN: no damage written, nothing shows yet that this check can fail
+gen	main,quick	no restart bit: 33 -> 35 addresses/clock mid-cycle: no restart, no mixed step	OPEN: no damage written, nothing shows yet that this check can fail
+gen	main,quick	noise level 0 after noise: manual burst of 3 cycles exact, then point 0	OPEN: no damage written, nothing shows yet that this check can fail
+gen	main,quick	noise level 0: 2000 clocks all exactly 8192	OPEN: no damage written, nothing shows yet that this check can fail
+gen	main,quick	noise level 7 at full scale: not every clock on the rail	OPEN: no damage written, nothing shows yet that this check can fail
+gen	main,quick	noise level 7 at full scale: saturates at 16383 (no wrap), reaches the rail	OPEN: no damage written, nothing shows yet that this check can fail
+gen	main,quick	noise level 7 at zero: saturates at 0 (no wrap), reaches the rail	OPEN: no damage written, nothing shows yet that this check can fail
+gen	main,quick	noise level 7: successive codes differ in most clocks (>= 1500 of 2000)	OPEN: no damage written, nothing shows yet that this check can fail
+gen	main,quick	output gate closed (mid code) after 1023 points	OPEN: no damage written, nothing shows yet that this check can fail
+gen	main,quick	output gate open (table) after point 1023	OPEN: no damage written, nothing shows yet that this check can fail
+gen	main,quick	output gate still open (table) after a cmd_gen_restart	OPEN: no damage written, nothing shows yet that this check can fail
+gen	main,quick	power-up: no upload yet -> mid code 0x2000	OPEN: no damage written, nothing shows yet that this check can fail
+gen	main,quick	power-up: the DAC clock never runs on another code	OPEN: no damage written, nothing shows yet that this check can fail
+gen	main,quick	ramp + burst: 5 bursts (period 3000), idle between them, the ramp goes on	OPEN: no damage written, nothing shows yet that this check can fail
+gen	main,quick	ramp off: slope table loaded, step and gain stay	OPEN: no damage written, nothing shows yet that this check can fail
+gen	main,quick	ramp tables of mod_step read: Sweep Lin, Log up, Log down, AM, FM	OPEN: no damage written, nothing shows yet that this check can fail
+gen	main,quick	ramp wrap: every clock exact, the phase runs on	OPEN: no damage written, nothing shows yet that this check can fail
+gen	main,quick	ramp wrap: step = gen_phase, gain = gen_gain	OPEN: no damage written, nothing shows yet that this check can fail
+gen	main,quick	ramp: 128 segments, 13 clocks per tick: every clock exact	OPEN: no damage written, nothing shows yet that this check can fail
+gen	main,quick	ramp: an apply with the ramp bit 0 stops it at the applied values	OPEN: no damage written, nothing shows yet that this check can fail
+gen	main,quick	ramp: every clock plays the old or the new step and gain	OPEN: no damage written, nothing shows yet that this check can fail
+gen	main,quick	ramp: step and gain change together, no third pair of values, across the hi word	OPEN: no damage written, nothing shows yet that this check can fail
+gen	main,quick	switch-off with a new gain and offset: from the old wave straight to the mid code	OPEN: no damage written, nothing shows yet that this check can fail
+gen	main,quick	switch-on with a new gain and offset: no code of the old ones	OPEN: no damage written, nothing shows yet that this check can fail
+gen	main,quick	switch-on with a restart and a new phase step: the wave starts at point 0	OPEN: no damage written, nothing shows yet that this check can fail
+gen	main,quick	table 0x2468 x gain 0x8000 = 0x2234	OPEN: no damage written, nothing shows yet that this check can fail
+gen	main,quick	table const 0x1234 x 0xFFFF (centred gain; stock gives 0x1233)	OPEN: no damage written, nothing shows yet that this check can fail
+frontend	main,short	H checked	counts the stimulus of the bench: it guards that the rows above it ran
+frontend	main,short	H k change	OPEN: no damage written, nothing shows yet that this check can fail
+frontend	main,short	H packed hi-res elements checked	counts the stimulus of the bench: it guards that the rows above it ran
+frontend	main,short	P packed elements checked	counts the stimulus of the bench: it guards that the rows above it ran
+frontend	main,short	idx cyc	OPEN: no damage written, nothing shows yet that this check can fail
+trig_align	main	burst	OPEN: no damage written, nothing shows yet that this check can fail
+trig_align	main	burstidx	OPEN: no damage written, nothing shows yet that this check can fail
+trig_align	main	cover	counts the stimulus of the bench: it guards that the rows above it ran
+trig_align	main	d	OPEN: no damage written, nothing shows yet that this check can fail
+trig_align	main	ev	OPEN: no damage written, nothing shows yet that this check can fail
+trig_align	main	forced	OPEN: no damage written, nothing shows yet that this check can fail
+trig_align	main	kcover	counts the stimulus of the bench: it guards that the rows above it ran
+trig_align	main	range	OPEN: no damage written, nothing shows yet that this check can fail
+trig_align	main	wrap	counts the stimulus of the bench: it guards that the rows above it ran
+trigger	block_short	after force gap	OPEN: no damage written, nothing shows yet that this check can fail
+trigger	block_short	auto qualified k	OPEN: no damage written, nothing shows yet that this check can fail
+trigger	block_short	auto seg	OPEN: no damage written, nothing shows yet that this check can fail
+trigger	block_short	auto seg 1 (edges)	OPEN: no damage written, nothing shows yet that this check can fail
+trigger	block_short	edge after the level_mode writes	OPEN: no damage written, nothing shows yet that this check can fail
+trigger	block_short	force events	OPEN: no damage written, nothing shows yet that this check can fail
+trigger	block_short	force not forced	OPEN: no damage written, nothing shows yet that this check can fail
+trigger	block_short	force under holdoff	OPEN: no damage written, nothing shows yet that this check can fail
+trigger	block_short	forced event H	OPEN: no damage written, nothing shows yet that this check can fail
+trigger	block_short	holdoff	OPEN: no damage written, nothing shows yet that this check can fail
+trigger	block_short	level_mode write on DC levels	OPEN: no damage written, nothing shows yet that this check can fail
+trigger	block_short	mean16 seg	OPEN: no damage written, nothing shows yet that this check can fail
+trigger	block_short	packed force	OPEN: no damage written, nothing shows yet that this check can fail
+trigger	block_short	probe level	OPEN: no damage written, nothing shows yet that this check can fail
+trigger	block_short	saturation k	OPEN: no damage written, nothing shows yet that this check can fail
+trigger	block_short	source select	OPEN: no damage written, nothing shows yet that this check can fail
+trigger	block_short	trig_wait	OPEN: no damage written, nothing shows yet that this check can fail
+trigger	block_short	trig_wait CH1 only, source CH1	OPEN: no damage written, nothing shows yet that this check can fail
+trigger	block_short	trig_wait CH1 only, source CH2	OPEN: no damage written, nothing shows yet that this check can fail
+trigger	block_short	trig_wait CH2 only, source CH2	OPEN: no damage written, nothing shows yet that this check can fail
+trigger	block_short	trig_wait after edge	OPEN: no damage written, nothing shows yet that this check can fail
+trigger	block_short	trig_wait after forced event	OPEN: no damage written, nothing shows yet that this check can fail
+trigger	block_short	trig_wait after re-arm	OPEN: no damage written, nothing shows yet that this check can fail
+trigger	block_short	trig_wait after timeout	OPEN: no damage written, nothing shows yet that this check can fail
+trigger	block_short	trig_wait timed out	OPEN: no damage written, nothing shows yet that this check can fail
+trigger	ref	ref	counts the stimulus of the bench: it guards that the rows above it ran
+trigger	spi_short	SPI	reads the input file of the bench, no output of the design
+trigger	spi_short	SPI vector file without its end	reads the input file of the bench, no output of the design
+chip	product,test,unit	0x04 map_rev = regmap_v3.MAP_REV	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	0x05 image_kind: not the debug image	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	0x05 image_kind: not the product image	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	0x05 image_kind: not the unit image	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	0x06 build = env HDS_BUILD of the emit	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	0x0F (v3 events) not a bank read	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	0x49 fpga_ready != 1	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	0x49 on the strobe path	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	0x49 reads 0 before the release	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	0x49 reads 0 on a PLL3 lock loss with the core clock stopped	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	0x49 reads 0 while PLL0 has no lock	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	0x49 reads 1 after the PLL0 lock is back	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	0x49 reads 1 after the PLL3 lock is back	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	0x49 reads 1 after the core clock and the PLL3 lock are back	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	0x49 reads 1 after the release	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	0x4A reads 0x16 before the release	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	0x4A reads 0x1E after a start with both locks	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	0x52 (v3 win_words) not a bank read	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	0x5E (v3 record_fifo) not a bank read	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	0x90 ut_rev = regmap_v3.UNIT_REV (chip_map.vh)	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	0x93 is no bank row: reads 0	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	0x98 is no bank row: reads 0	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	0xD7 (free, between the xy rows and the TDC rows) not a bank read	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	0xDF is a bank read	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	0xE0 (free, after the TDC rows) not a bank read	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	32K record: a CH2 sample is not the code at the pins	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	32K record: a window is not ready (status [4])	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	32K record: no finished record (status [0] stopped, [1] record there)	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	32K record: the first window does not follow the pins of both channels	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	A0 half: 0 or 32768 in zero-delay sim	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	A1 lut hold 0 (polarity kept)	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	A2 .. A5: a row counts while another arm is inverted	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	A2 carry hold 0 (armed: carry out = launch)	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	A2 counts 32768 when inverted	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	A3 fan hold 0	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	A3 unaffected	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	A4 bram hold 0 (do[0] = launch)	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	A4 counts 32768 when inverted	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	A5 counts 32768 when inverted	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	A5 dsp hold 0 (p[0] = launch two clocks later)	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	A5 unaffected (a dsp hold wired to A1 reads 32768)	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	A6 ocv hold 0 (every capture pair = launch)	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	A6 pair 37 counts 32768 when inverted	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	A6 pair 37 hold 0 while pair 38 is inverted (mux index exact)	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	CH1 signal path: a sample on the bus is not the code at the pins	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	CH2 signal path: a sample bit never changes	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	CH2 signal path: the words read do not follow the CH2 pins	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	LCD pads: a colour bit pad is stuck, not seen at 0 and at 1	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	LCD pads: the pad colour is not the core colour on every pixel	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	PLL0 reset low after its start	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	adc_clk0: no edge within 1 us	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	bank BRAM init mismatches	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	bank BRAM probe not done/ok	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	bank PLL locks != 3	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	bank psstep count != 544	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	bus pads driven by a status read strobe with NE0 high	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	bus pads still driven after a read cycle	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	capture phase stepper still moving after 200 us	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	clocks: lcd_pclk / adc_clk0 / adc_clk1 not at their frequency	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	dac_clk stopped with gen_on = 1	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	dac_clk: no edge within 1 us	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	events [2] span_swap cleared by W1C	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	full: 0x90 absent, reads 0	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	generator output connected before the PLL lock	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	lcd_18 high during the reset	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	mid code is clocked into the DAC at switch-off: the row alone stops the clock	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	mid code is held by the DAC during an upload	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	no FIFO underrun on the shot reads	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	out0 / out2 / out26 (ser2 clk, data, latch) not idle high	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	out28 / out29 band PWMs: pad order or levels (word FFFF/ref 0, then swapped)	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	out30 gen_off: not low with gen_output 1 or high with 0	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	out35 does not toggle	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	out38 / out39 do not follow ch_enable (out38 = not CH2, out39 = not CH1)	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	out46 offset PWM high at offset_ch1 = 0	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	out46 offset PWM low at offset_ch1 = FFFF	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	out47 offset PWM CH2: not high at FFFF or low at 0	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	packed SINGLE: a sample of the window reads x or z	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	packed SINGLE: no finished record without a force (status [0] stopped, [1] record there)	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	packed SINGLE: the record is not triggered	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	packed SINGLE: the samples are not the ramp of group a	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	packed SINGLE: the taken record is not ready (status [4])	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	product: 0x92 page 1 absent, reads 0	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	product: 0x9C BRAM probe absent: reads 0	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	reload to slot A with all PLL clocks stopped	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	reload to slot B with all PLL clocks stopped	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	reload without the PLL3 lock	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	reload: key A with a double NWE edge selects and fires	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	reload: key B with a double NWE edge	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	reload: other key for 4 ns in the key write	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	reload: other key for 4 ns in the release write	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	reload: release with a double NWE edge	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	reload: release with all PLL clocks stopped	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	reload: the same key three times falls once	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	reload: the second key B selects slot B without a pulse	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	reset: core and lcd run after the release	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	reset: core, lcd and ps are clocked while they are held	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	reset: held until 2048 clocks of both locks	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	reset: lcd domain (compose scan) changes before the release	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	reset: released after 2048 clocks of both locks	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	shot_ready within one LCD frame	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	signal path: FIFO underrun in the window	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	signal path: events [1] record_ready before a take	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	signal path: no finished record (status [0] stopped, [1] record there)	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	signal path: the taken record is not ready (status [4])	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	sleep 0: adc_clk0 / dac_clk not restored	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	sleep 0: dac_clk vs adc_clk0 phase changed	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	sleep 0b011: core read (0x04) failed	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	sleep 0b111: adc_clk0 / dac_clk not held low	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	sleep 0b111: core read (0x04) failed (bit 2 deferred: core runs)	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	status [6] span_pending after span_ptr + span_data + cmd_span_swap	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	status [6] span_pending cleared at the next LCD frame start	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	tdc_status bit 4 armed	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	tdc_status sequence advanced >= 2 windows in 600 us	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	tdc_status[10:5] = A6 index 37 latched with the hold	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	tdc_status[10:5] still 37	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	test: 0x92 page 1 answers (125 MHz counter not 0)	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	the generator plays again after the upload	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	trigger: the record stopped on a quiet input without a trigger event	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	trigger: words 31 / 32 are not the quiet level 0xC0 and the step 0x40	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	unit image: map_rev = regmap_v3.MAP_REV	OPEN: no damage written, nothing shows yet that this check can fail
+chip	product,test,unit	write right after cmd_cap_phase lost (offset_ch1 = 0: out46 low)	OPEN: no damage written, nothing shows yet that this check can fail
+xy	main	bench.txt	reads the input file of the bench, no output of the design
+readout	main	bench.txt	reads the input file of the bench, no output of the design
+prefetch	main	bench.txt	reads the input file of the bench, no output of the design

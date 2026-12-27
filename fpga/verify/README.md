@@ -86,6 +86,7 @@ entries name the tool that is missing here.
 | `emit_pair_sums.sh`, `emit_sums_tree.sh`, `image_emit_sums.sh` | sha256 of the emitted Verilog: of two git commits (`emit_pair_sums.sh`), of this tree (`emit_sums_tree.sh`), of the three images product, debug and unit (`image_emit_sums.sh`); compare lists from one host and venv only | see the script headers | local |
 | `lib.sh` | shared parts of the verify.sh files: `good` (undamaged run of a variant), `run_tb` (compile + simulate -> `ok bad`), `expect_checks`, `synth` (quick synth + cell counts), `verdict` (the VERDICT line and the exit status) | - | - |
 | `signs.py` | `s8` / `s16` two's-complement helpers of the host models (`v3stim/truth.py`, `trigger/ref_model.py`) | - | - |
+| `check_names.py`, `no_damage.tsv` | every check name of a Verilog bench has a damage that proves it, or a line with the reason; every `verify.sh` with a Verilog bench calls it. Not called: `facade/` (its Python bench makes the names per register row), `port_rules/` (breaks one line per rule itself), `model/` (no Verilog) | - | - |
 | `damage.sh` | `damages`: runs every line of the block's `damages.tsv` | - | - |
 | `damage.py` | format of the damage tables (read its header); applies one damage, judges one log | - | - |
 | `dmg_check.py` | every damage of a `.py` file finds its text exactly once; prints `<n> anchors, 0 bad` per table | `python3 -I fpga/verify/dmg_check.py [BLOCK...]` | local |
@@ -108,7 +109,7 @@ of the variant fails, `anchor missing` (text not found, or nothing changed), emi
 `TIMEOUT`, no `RESULT` line), and `no line 'BAD <row>'; seen: ...` with the rows that did fail.
 
 To add a damage: pick the behaviour the testbench must protect, write the smallest change that breaks it, name the row
-that must see it, run `dmg_check.py`, then the block. If it is not caught, add the missing check to the testbench first;
+that must see it, run `dmg_check.py` and `check_names.py`, then the block. If it is not caught, add the missing check to the testbench first;
 never weaken a damage to get a PASS. A change of the number of checks needs the new number in `checks.tsv` (a line
 `<variant> TAB <number>` per variant); the run prints the number it counted.
 
