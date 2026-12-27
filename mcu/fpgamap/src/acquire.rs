@@ -300,8 +300,8 @@ impl Acquire {
 
     /// Place the relative trigger thresholds of the started `setup` for the mean last read
     /// (`read_trig_means`): the thresholds are written again only when a channel's words move by
-    /// more than `MEAN_DEAD_BAND` (the source channel; with I2C / SPI also the clock channel, which
-    /// has its own mean), and not into a stopped or held acquisition. Clear of the ends
+    /// more than `MEAN_DEAD_BAND` (the source channel; with I2C / SPI or a qualifier also the other
+    /// one, which has its own mean), and not into a stopped or held acquisition. Clear of the ends
     /// of the codes they do not depend on the mean, so nothing is written.
     pub fn follow_trig_mean<B: Bus>(&mut self, bus: &mut B, setup: &Setup) {
         let Some(fe) = &self.last_fe else { return };

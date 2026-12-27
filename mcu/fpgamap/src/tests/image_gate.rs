@@ -67,6 +67,34 @@ fn scope_image_refuses_all_but_v3_of_this_map_rev() {
     }
 }
 
+/// The level qualifier of the edge trigger is there from map 4.2 on; an image this app does not
+/// run on tells nothing.
+#[test]
+fn the_level_qualifier_is_in_the_image_from_map_4_2() {
+    let has = |ready: u16, id: u16, rev: u16| {
+        let rows = [
+            (FPGA_READY, ready),
+            (IMAGE_ID, id),
+            (MAP_REV, rev),
+            (IMAGE_KIND, regs::image_kind::PRODUCT),
+        ];
+        let mut bus = RegFile::with((Answers::new(&rows), Otherwise(0)));
+        image::Loaded::read(&mut bus).has_level_qualifier()
+    };
+    let id = regs::IMAGE_ID_V3;
+    assert_eq!(has(1, id, 0x0402), Some(true));
+    assert_eq!(has(1, id, 0x0401), Some(false));
+    for (ready, id, rev) in [
+        (1, id, 0x0400),
+        (1, id, 0x0502),
+        (1, 0x53C3, 0x0402),
+        (1, FACTORY_ID, 0x0402),
+        (0, id, 0x0402),
+    ] {
+        assert_eq!(has(ready, id, rev), None, "ready {ready}, {id:#06x} {rev:#06x}");
+    }
+}
+
 /// The write gate (`image::Gated`) behind an image that answers `id` / `rev`, after a reload from
 /// the matching image: `before`
 /// ran on the matching one, the result = the writes of `after`.
