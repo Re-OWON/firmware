@@ -538,6 +538,13 @@ fn staging_view() -> (*mut u8, usize) {
     (addr_of_mut!(STAGING).cast::<u8>(), size_of::<Staging>())
 }
 
+/// The address of `STAGING`, the source of the RAM loader's start copy (`handover::start_loader`).
+/// `memory.x` asserts it is at or above `settings::loader_image::LINK_ADDR`, so a forward word copy
+/// to that link address is correct. Only caller: the RAM loader start.
+pub(crate) fn staging_start() -> *const u32 {
+    addr_of_mut!(STAGING).cast::<u32>()
+}
+
 /// The RAM loader's whole staging buffer as a byte slice, for as long as `f` runs. Takes
 /// `&mut AcqState` so no acquisition owner can reach the same bytes meanwhile: the take-run owner
 /// (the other writer of `STAGING`) lives under `AcqState`, so this exclusive borrow bars it, and

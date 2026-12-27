@@ -319,7 +319,7 @@ fn main() -> ! {
     let mut port_a = gpio::PortA::take(dp.GPIOA, &dp.RCU);
     let clock = clock::Clock::new(dp.FWDGT);
     clock.kick();
-    handover::quiesce_bootloader_state(&dp.RCU, &dp.DMA0, &dp.DMA1, &mut cp);
+    handover::quiesce(&dp.RCU, &dp.DMA0, &dp.DMA1, &mut cp);
     stack_guard::enable(&mut cp.MPU);
     // Power switch key (PA0) timing uses the DWT cycle counter.
     clock.start_counter(&mut cp);

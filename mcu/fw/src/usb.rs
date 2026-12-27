@@ -45,7 +45,7 @@ fn USBD_LP_CAN0_RX0() {
 /// Unmask the USBD interrupt and enable interrupts (PRIMASK, set by handover `__pre_init`, is
 /// cleared here: this is the app's first interrupt source). Call after the `UsbDevice` build (bus
 /// enabled, CTL interrupt enables set) and before the pull-up attach. Every other NVIC line stays
-/// disabled (handover::quiesce_bootloader_state).
+/// disabled (handover::quiesce).
 pub fn enable_interrupt() {
     // SAFETY: the handler only touches the USBD registers and the usbd atomics; no main-loop
     // critical section relies on PRIMASK staying set (all use interrupt::free / critical_section).

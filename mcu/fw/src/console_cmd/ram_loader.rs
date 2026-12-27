@@ -1,14 +1,16 @@
 //! Console domain handler of the rescue RAM loader (in every build, not a debug command): take a
 //! loader image into the staging buffer line by line and start it. The pure take state is
 //! `app::ram_loader::RamLoader` (held in `AcqState`); this handler does the byte writes into the
-//! staging view (`pass::state::with_staging`) and, on `RAMLOADGO`, the checks before the start. The
-//! start (the register-only copy and the branch) is part d; here a passed `RAMLOADGO` answers that
-//! it is not built yet and gives the buffer back. While a take is active `pass_take_run` holds the
-//! acquisition off and `console_dispatch` refuses every other command.
-use crate::Hw;
+//! staging view (`pass::state::with_staging`) and the checks on `RAMLOADGO`. On a passed check it
+//! draws the note line and hands over to the loader (`handover::start_loader`); nothing returns. A
+//! failed check cancels the take, so the buffer is given back and the acquisition runs again. While
+//! a take is active `pass_take_run` holds the acquisition off and `console_dispatch` refuses every
+//! other command.
 use crate::console_cmd::flash::low_battery_reply;
 use crate::pass::battery::BatterySource;
-use crate::pass::state::{Pass, PowerState, Work, with_staging};
+use crate::pass::screen::{BandHw, show_busy_page};
+use crate::pass::state::{Pass, PowerState, Time, Work, staging_start, with_staging};
+use crate::{Hw, handover};
 use app::ram_loader::LoadError;
 use console::{Line, RamLoadCmd};
 use settings::loader_image::{self, Refusal};
@@ -57,9 +59,9 @@ pub(super) fn console_ram_loader(
     }
 }
 
-/// `RAMLOADGO`: the image is whole, run every check, then (part d is the jump) answer that the
-/// start is not built yet. A failed check and the not-built end both cancel the take, so the buffer
-/// is given back and the acquisition runs again.
+/// `RAMLOADGO`: the image is whole, run every check, then draw the note and hand over to the loader
+/// (`handover::start_loader`; never returns). A failed check cancels the take, so the buffer is
+/// given back and the acquisition runs again.
 fn ram_load_start(out: &mut Line, hw: &mut Hw, w: &mut Work<'_>, power: &mut PowerState) {
     // 1. every declared byte is in
     let Some(len) = w.acq.ram_loader.image_len().filter(|_| w.acq.ram_loader.complete()) else {
@@ -68,19 +70,21 @@ fn ram_load_start(out: &mut Line, hw: &mut Hw, w: &mut Work<'_>, power: &mut Pow
         return;
     };
     // 2. the header, link address, length, entry and CRC of the staged image
-    let refusal =
-        with_staging(w.acq, |buf| loader_image::check(&mut buf[..len as usize], crc32).err());
-    if let Some(r) = refusal {
-        w.acq.ram_loader.cancel();
-        out.say(console::reply_lit(match r {
-            Refusal::NoHeader => console::lit!(b"ERR RAMLOADGO no header"),
-            Refusal::LinkAddress => console::lit!(b"ERR RAMLOADGO link address"),
-            Refusal::Length => console::lit!(b"ERR RAMLOADGO length"),
-            Refusal::Entry => console::lit!(b"ERR RAMLOADGO entry"),
-            Refusal::Crc => console::lit!(b"ERR RAMLOADGO crc"),
-        }));
-        return;
-    }
+    let header =
+        match with_staging(w.acq, |buf| loader_image::check(&mut buf[..len as usize], crc32)) {
+            Ok(h) => h,
+            Err(r) => {
+                w.acq.ram_loader.cancel();
+                out.say(console::reply_lit(match r {
+                    Refusal::NoHeader => console::lit!(b"ERR RAMLOADGO no header"),
+                    Refusal::LinkAddress => console::lit!(b"ERR RAMLOADGO link address"),
+                    Refusal::Length => console::lit!(b"ERR RAMLOADGO length"),
+                    Refusal::Entry => console::lit!(b"ERR RAMLOADGO entry"),
+                    Refusal::Crc => console::lit!(b"ERR RAMLOADGO crc"),
+                }));
+                return;
+            }
+        };
     // 3. the battery floor (as S1E: the jump leaves the app, so a weak cell must not brown out)
     let floor = app::low_battery::flash_floor(
         BatterySource { adc: &hw.battery, gpiob: &hw.gpiob, force: power.battery_force }.mv(),
@@ -96,9 +100,22 @@ fn ram_load_start(out: &mut Line, hw: &mut Hw, w: &mut Work<'_>, power: &mut Pow
         out.say(console::reply_lit(console::lit!(b"ERR RAMLOADGO drive busy")));
         return;
     }
-    // every check passed; the register-only copy and the branch are part d
-    w.acq.ram_loader.cancel();
-    out.say(console::reply_lit(console::lit!(b"ERR RAMLOADGO not built")));
+    // every check passed: the note on the glass, then the handover (never returns).
+    hand_over_to_loader(hw, w, &header);
+}
+
+/// Draw the note line and start the loader. The source is the whole staging buffer
+/// (`staging_start`, at or above `LINK_ADDR` by the memory.x assert); `words` rounds the image
+/// length up to words; the entry is `LINK_ADDR + entry_offset` and carries the Thumb bit. Never
+/// returns.
+fn hand_over_to_loader(hw: &mut Hw, w: &mut Work<'_>, header: &loader_image::Header) -> ! {
+    let io = BandHw { fpga: &mut hw.fpga, dma: &mut hw.dma, clock: hw.clock };
+    show_busy_page(&mut w.ui.sweep, w.ui.frame, io, ui::update_page::Page::RamLoader);
+    let src = staging_start();
+    let words = header.image_length.div_ceil(4) as usize;
+    let entry = loader_image::LINK_ADDR + header.entry_offset;
+    let mut kick = Time::new(hw.clock, &hw.uptime).kick();
+    handover::start_loader(&hw.gpiob, &mut kick, src, words, entry)
 }
 
 /// The CRC-32 (zlib form) `loader_image::check` runs over the image.
@@ -113,6 +130,15 @@ mod tests {
     use console::{Action, Console};
     use settings::loader_image::{Header, LEN, LINK_ADDR, MAX_LEN};
     use std::{format, string::String, vec::Vec};
+
+    /// The staging buffer is the one process-global static (`pass::state::with_staging` reads and
+    /// writes `STAGING`), shared by every harness; so parallel tests that stage would race on it.
+    /// Each staging test holds this lock for its duration, which serialises them.
+    fn exclusive_staging() -> std::sync::MutexGuard<'static, ()> {
+        // static-lifetime: host-test lock that serialises the staging tests
+        static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
 
     /// A whole valid loader image of `len` bytes (header + a body) with the CRC that fits it.
     fn image(len: usize) -> Vec<u8> {
@@ -169,6 +195,7 @@ mod tests {
 
     #[test]
     fn fwhost_a_whole_image_stands_in_staging_and_check_accepts_it() {
+        let _staging = exclusive_staging();
         let mut h = Harness::boot(crate::console_cmd::host_harness::drive_with(&[]));
         let img = image(MAX_LEN); // 24576 bytes, line by line
         stage(&mut h, &img);
@@ -183,18 +210,22 @@ mod tests {
     }
 
     #[test]
-    fn fwhost_a_refused_start_lets_the_acquisition_run_again() {
+    fn fwhost_a_passing_start_hands_over_to_the_loader() {
+        let _staging = exclusive_staging();
         let mut h = Harness::boot(crate::console_cmd::host_harness::drive_with(&[]));
         h.s.power.battery_force = Some(3600);
         stage(&mut h, &image(256));
-        // every check passes, so the start is refused only because it is not built yet, and the
-        // take is given back
-        assert_eq!(run(&mut h, RamLoadCmd::Start), "ERR RAMLOADGO not built");
-        assert!(!h.s.acq.ram_loader.active(), "the take is given back");
+        // every check passes, so the start draws the note and hands over; the host double of the
+        // handover panics (the harness way of a path that never returns on the target)
+        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            run(&mut h, RamLoadCmd::Start)
+        }));
+        assert_eq!(r.unwrap_err().downcast_ref::<&str>(), Some(&"ram loader start"));
     }
 
     #[test]
     fn fwhost_each_start_check_has_its_refusal() {
+        let _staging = exclusive_staging();
         let mut h = Harness::boot(crate::console_cmd::host_harness::drive_with(&[]));
         h.s.power.battery_force = Some(3600);
 
@@ -246,6 +277,7 @@ mod tests {
 
     #[test]
     fn fwhost_a_missing_or_doubled_write_line_is_refused() {
+        let _staging = exclusive_staging();
         let mut h = Harness::boot(crate::console_cmd::host_harness::drive_with(&[]));
         assert_eq!(run(&mut h, RamLoadCmd::Begin { len: 300 }), "RAMLOAD ok");
         assert_eq!(write_line(&mut h, 0, &[1; 128]), "RAMLOADW ok");
@@ -280,6 +312,7 @@ mod tests {
 
     #[test]
     fn fwhost_a_take_stops_the_acquisition_and_cancel_restarts_it() {
+        let _staging = exclusive_staging();
         let mut h = Harness::boot(crate::console_cmd::host_harness::drive_with(&[]));
         grant_a_record(&mut h);
         // the first line of a take stops the acquisition: no FIFO read while it is active
@@ -297,6 +330,7 @@ mod tests {
 
     #[test]
     fn fwhost_a_take_times_out_and_the_acquisition_runs_again() {
+        let _staging = exclusive_staging();
         let mut h = Harness::boot(crate::console_cmd::host_harness::drive_with(&[]));
         assert_eq!(run(&mut h, RamLoadCmd::Begin { len: 300 }), "RAMLOAD ok");
         assert!(h.s.acq.ram_loader.active());
@@ -311,6 +345,7 @@ mod tests {
 
     #[test]
     fn fwhost_a_guarded_command_does_nothing_while_a_take_runs() {
+        let _staging = exclusive_staging();
         let mut h = Harness::boot(crate::console_cmd::host_harness::drive_with(&[]));
         // the take starts; the staging is held
         assert_eq!(h.line("RAMLOAD 300").trim(), "RAMLOAD ok");
