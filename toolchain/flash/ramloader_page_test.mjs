@@ -633,7 +633,7 @@ test("update file: its app and its FPGA image are written, nothing for the other
   assert.equal(app.loadAddress, session.hello.row("app").start);
   await session.writeArea("app", app.data);
   assert.equal(await bytesOf("app", 0, app.data.length), hex(app.data));
-  same(await model.query("programmed"), [["app", 0], ["app", 2048]]);
+  same(await model.query("programmed"), [["app", 0], ["app", 2048], ["app", 0x76800]]);      // the record comes last
   await session.writeArea("fpga_a", fpga.data);
   assert.equal(await bytesOf("fpga_a", 0, fpga.data.length), hex(fpga.data));
   for (const [area, words] of [["boot", "the bootloader"], ["drive", "the drive"], ["fpga_b", "FPGA slot B"]]) {

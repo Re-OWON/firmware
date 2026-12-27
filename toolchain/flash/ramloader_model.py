@@ -16,11 +16,11 @@ from collections import Counter
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import ramloader_pin as P  # noqa: E402
 import ramloader_wire as W  # noqa: E402
+from battery import FLASH_FLOOR as FLOOR_MV  # noqa: E402
 from ramloader_wire import AREAS, KINDS  # noqa: E402
 
 REASON = {name: code for code, name in W.REASONS.items()}
 NO_DETAIL = 0
-FLOOR_MV = 3400              # the flash floor of the battery (memory: flash only at 3.4 V and above)
 SCAN_BYTES_PER_S = 2_000_000
 INTERNAL_BYTES = 0x80000
 OPT_ADDRESS, OPT_BYTES = 0x1FFFF7E0, 48  # mcu/boot/src/layout.rs OPT: flash size, unique id, option bytes
@@ -29,7 +29,10 @@ MODEL_IMAGE = W.LoaderImage(22504, 0x5A17C3E8, 22400, 0x90D2461B)     # what the
 MODEL_PIN = P.pin_text("5e" * 32, MODEL_IMAGE)
 ORIGINAL_CODE_BYTES, ORIGINAL_CODE_CRC = 0x8004, 0xD859BAE6      # mcu/boot/src/original_backup.rs CODE, KNOWN (the original bootloader)
 MARKER_AT, MARKER = 0x40, b"REOWBOOT"                           # ramloader/src/formats.rs BOOT_MARKER_AT (from the flash base), BOOT_MARKER
-RECORD_AT, RECORD_MAGIC = 0x7CFF0, b"ReOW"                      # formats.rs RECORD (from the flash base), APP_MAGIC
+RECORD_AT, RECORD_MAGIC = 0x7CFF0, b"ReOW"                      # layout.rs RECORD (from the flash base), formats.rs APP_MAGIC
+APP_AT, BOOT_BYTES, PAGE = 0x6000, 0x6000, 2048                 # layout.rs APP_BASE (from the flash base), the BOOT area, PAGE
+APP_MAX = RECORD_AT - APP_AT                                    # layout.rs APP_MAX: an app ends below its record
+RECORD_PAGE = APP_MAX // PAGE * PAGE                            # layout.rs RECORD_PAGE, as an offset in the app area
 WINDOW = 4096                # ramloader/src/engine WINDOW: the engine checks, erases and programs window by window
 
 
@@ -54,6 +57,11 @@ def forged_crc_tail(prefix, target):
     return tail.to_bytes(4, "little")
 
 
+def app_record(length, crc):
+    """formats.rs valid_app reads it: magic, length and CRC-32 of the app."""
+    return struct.pack("<4sII", RECORD_MAGIC, length, crc)
+
+
 class Unit:
     """The memories of the unit and its area table. Areas are views into three memories: the internal flash, the drive and the
     configuration flash (SPI1)."""
@@ -65,11 +73,11 @@ class Unit:
                        "drive": bytearray(rng.randbytes(drive_bytes)), "spi1": bytearray(rng.randbytes(a + gap + b))}
         # area: (memory, base in it, access, start in the loader's address space, length, unit bytes)
         self.areas = {
-            "internal": ("internal", 0, W.ACCESS_READ_ONLY, 0x08000000, INTERNAL_BYTES, 2048),
-            "boot": ("internal", 0, W.ACCESS_WHOLE, 0x08000000, 0x6000, 2048),
-            "app": ("internal", 0x6000, W.ACCESS_WHOLE, 0x08006000, 0x77000, 2048),
-            "status": ("internal", 0x7D000, W.ACCESS_READ_ONLY, 0x0807D000, 0x800, 2048),
-            "cal": ("internal", 0x7D800, W.ACCESS_READ_ONLY, 0x0807D800, 0x2800, 2048),
+            "internal": ("internal", 0, W.ACCESS_READ_ONLY, 0x08000000, INTERNAL_BYTES, 4),
+            "boot": ("internal", 0, W.ACCESS_WHOLE, 0x08000000, BOOT_BYTES, PAGE),
+            "app": ("internal", APP_AT, W.ACCESS_WHOLE, 0x08006000, 0x77000, PAGE),
+            "status": ("internal", 0x7D000, W.ACCESS_READ_ONLY, 0x0807D000, 0x800, PAGE),
+            "cal": ("internal", 0x7D800, W.ACCESS_READ_ONLY, 0x0807D800, 0x2800, PAGE),
             "opt": ("opt", 0, W.ACCESS_READ_ONLY, OPT_ADDRESS, OPT_BYTES, 4),
             "drive": ("drive", 0, W.ACCESS_UNITS, 0, drive_bytes, 4096),
             "fpga_a": ("spi1", 0, W.ACCESS_UNITS, 0, a, 65536),
@@ -160,6 +168,7 @@ class LoaderModel:
 
     def session_clear(self):
         self.proven, self.checked, self.stream, self.boot_ready = False, None, None, None
+        self.app_is_there = False        # the passed CHECK found this very app and its record in the flash
 
     def layout(self):
         """engine/mod.rs ours(): the flash is read once per start of the loader and the answer kept, so a half written page 0 does
@@ -305,6 +314,8 @@ class LoaderModel:
         image = self.boot_ready[2]
         # README "Data piece": the COMMIT reply is sent, then the loader writes. README Commands/STATUS: it is alive afterwards and
         # answers STATUS and CRC (answer a of main, 12-26); a fault is shown by `unfinished`; it does not restart by itself.
+        # commit.rs run_commit: every page of the area is written, the rest behind the image erased; after a fault the image stays in
+        # RAM, so the same COMMIT can be sent again
         if self.restart_in_commit:
             self.unit.put("boot", 0, image[:len(image) // 2])
             self.restart_now = True
@@ -312,11 +323,11 @@ class LoaderModel:
             self.unit.put("boot", 0, image[:len(image) // 2])
             self.unfinished.add("boot")
         else:
-            self.unit.put("boot", 0, image)
+            self.unit.put("boot", 0, image.ljust(BOOT_BYTES, b"\xFF"))
             self.unfinished.discard("boot")
+            self.boot_ready = None
             self.layout_kept = "ours"         # loader: `ours` is set after a finished BOOT, the same session goes on with the rules of ours
         self.busy_after = BOOT_WRITE_S
-        self.boot_ready = None
         self.gone = self.hang_after_commit
         return b""
 
@@ -344,7 +355,8 @@ class LoaderModel:
         area_len, unit_bytes, access = self.unit.areas[name][4], self.unit.areas[name][5], self.access_of(name)
         if (access == W.ACCESS_READ_ONLY) or (access == W.ACCESS_UNITS_FLAG and not flags & W.UNFREEZE):
             raise Refusal("ReadOnly")
-        if start + total > area_len or (access == W.ACCESS_WHOLE and start) or (access >= W.ACCESS_UNITS and start % unit_bytes):
+        room = APP_MAX if name == "app" else area_len
+        if start + total > room or (access == W.ACCESS_WHOLE and start) or (access >= W.ACCESS_UNITS and start % unit_bytes):
             raise Refusal("OutOfRange")
         key = (code, start, total, crc)
         stream = self.stream
@@ -392,8 +404,15 @@ class LoaderModel:
         return 0.0
 
     def program_ready_units(self, name, stream, start, unit_bytes):
-        """Units whose bytes are all in: erase and program the ones that differ from the flash (equal ones are skipped)."""
+        """Units whose bytes are all in: erase and program the ones that differ from the flash (equal ones are skipped). Of an app the
+        record page is erased first of all, unless the app and its record are there (stream.rs pre_erase_mark, equal_image)."""
+        if name == "app" and self.app_is_there:
+            return
         total = stream.key[2]
+        if name == "app" and not getattr(stream, "units_done", 0) and len(stream.data) >= min(PAGE, total):
+            self.unfinished.add(name)
+            self.erased.append((name, RECORD_PAGE))
+            self.unit.put(name, RECORD_PAGE, b"\xFF" * PAGE)
         done = getattr(stream, "units_done", 0)
         while True:
             first = (start // unit_bytes + done) * unit_bytes          # area offset of the unit
@@ -403,16 +422,22 @@ class LoaderModel:
             new = bytes(stream.data[lo - start:hi - start])
             if name != "drive":
                 # README "Write engine": the last unit of an app or FPGA image is erased whole and reads 0xFF behind it; a drive sector keeps
-                # its bytes behind the stream. (The app's record in the last page of the area is not modelled.)
+                # its bytes behind the stream
                 end = min(first + unit_bytes, self.unit.areas[name][4])
                 new, hi = new + b"\xFF" * (end - hi), end
             if self.unit.bytes_of(name, lo, hi - lo) != new:
                 self.unfinished.add(name)
-                self.erased.append((name, first))
+                if (name, first) != ("app", RECORD_PAGE):       # that page was erased with the old record
+                    self.erased.append((name, first))
                 self.programmed.append((name, first))
                 self.unit.put(name, lo, new)
             done += 1
         stream.units_done = done
+
+    def holds_app(self, app, crc):
+        """stream.rs unit_equals_flash and equal_image: every page of the app with its erased rest, up to the record, and the record itself."""
+        pages = app.ljust(-(-len(app) // PAGE) * PAGE, b"\xFF")[:APP_MAX]
+        return self.unit.bytes_of("app", 0, len(pages)) == pages and self.unit.bytes_of("app", APP_MAX, 12) == app_record(len(app), crc)
 
     def finish(self, command, name, stream, start, crc):
         mine = zlib.crc32(bytes(stream.data))
@@ -422,9 +447,13 @@ class LoaderModel:
         total = len(stream.data)
         if command == "CHECK":
             self.checked = stream.key
+            self.app_is_there = name == "app" and self.holds_app(bytes(stream.data), crc)
         elif command == "WRITE":
             if self.unit.bytes_of(name, start, total) != bytes(stream.data):
                 raise Refusal("FlashFault", self.unit.areas[name][3] + start)
+            if name == "app" and not self.app_is_there:
+                self.unit.put(name, APP_MAX, app_record(total, crc))       # stream.rs write_mark: the record comes last
+                self.programmed.append((name, RECORD_PAGE))
             self.unfinished.discard(name)
             cost = total / SCAN_BYTES_PER_S
             return struct.pack("<IB", total, 1), cost
