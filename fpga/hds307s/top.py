@@ -148,6 +148,7 @@ class Top(wiring.Component):
         m.d.comb += [
             b.frontend.settings.eq(b.facade.frontend_settings),
             b.trigger.settings.eq(b.facade.trigger_settings),
+            b.trigger.qualifier.eq(0),          # off: no register row
             b.trigger.restart.eq(b.facade.trigger_restart),
             b.trigger.cmd.eq(b.facade.cmd),
             b.facade.trigger_status.eq(b.trigger.status),
