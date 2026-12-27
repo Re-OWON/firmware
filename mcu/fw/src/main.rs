@@ -480,7 +480,7 @@ pub(crate) fn boot<'a>(
     // 0x49 = 1 only)
     boot_ready_wait(&mut hw.fpga, &mut kick);
     load_image(&mut ui.image, &mut ui.redraw, &mut hw.fpga); // image state once per image load
-    image_features(acq);
+    image_features(&ui.image, acq);
     // the update file of this app (1:/REOWON.UPP): its FPGA part is written and the file deleted,
     // one attempt per start
     drop(kick);

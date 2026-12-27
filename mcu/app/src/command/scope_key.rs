@@ -6,8 +6,10 @@ use crate::controls::{
     fft_math_guard, focus, source_extremes,
 };
 use core::fmt;
+use scope_core::acq::OtherLevel;
 use scope_core::fft::Fft;
 use scope_core::focus::Focus;
+use scope_core::user::Setting;
 use ui::menu::{Act, Event, Key, KeyResult, Menu};
 use ui::note::{Message, Note};
 
@@ -185,6 +187,12 @@ impl App {
     ) -> bool {
         let means = ports.trig_means();
         let math_on = self.settings.math() != 0;
+        // the item was pressed, or the change (a channel or Math off) ended a set qualifier
+        let qualifier = matches!(k.event, Event::Set(Setting::TriggerQualifier, _))
+            || self.user.trig_qual.other != OtherLevel::Any;
+        if let Some(cause) = self.settings.qualifier_refused().filter(|_| qualifier) {
+            note.show(k.ms, Message::Qualifier(cause));
+        }
         match k.event {
             Event::Set(..) | Event::Reapply => {
                 fft_math_guard(math_on, ports); // Math off takes the FFT's Math source with it

@@ -314,6 +314,13 @@ impl App {
         self.settings.set_table_restore(on);
     }
 
+    /// The loaded FPGA image has the level qualifier of the edge trigger or not (fw: every image
+    /// load, before the acquisition starts on it).
+    pub fn set_image_qualifier(&mut self, has: bool) {
+        self.settings.set_image_qualifier(has);
+        self.user.trig_qual = self.settings.choices().trig_qual;
+    }
+
     /// The menu's Hold value (fw: a Setup change left Mask -> Normal).
     pub fn set_hold(&mut self, mode: scope_core::hold::HoldMode) {
         self.settings.set_hold(mode as u8);

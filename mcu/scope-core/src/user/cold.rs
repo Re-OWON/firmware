@@ -85,6 +85,7 @@ impl UserSettings {
         next.log_running = self.log_running;
         next.bode_running = self.bode_running;
         next.table_restore = self.table_restore;
+        next.image_qualifier = self.image_qualifier;
         *self = next;
     }
 
@@ -98,6 +99,25 @@ impl UserSettings {
     /// Mode Serial can run now (`serial_trigger_ok`).
     pub fn serial_allowed(&self) -> bool {
         serial_trigger_ok(self.acq_on(), self.decode())
+    }
+
+    /// Why TRIG > Qualifier stays Off now; None = it can be set. Math acquires a channel whose
+    /// Switch is Off, so it counts as on.
+    pub fn qualifier_refused(&self) -> Option<QualifierRefused> {
+        if !self.image_qualifier {
+            Some(QualifierRefused::Image)
+        } else if self.acq_on() != [true; 2] {
+            Some(QualifierRefused::OneChannel)
+        } else {
+            None
+        }
+    }
+
+    /// The loaded FPGA image has the level qualifier or not (the fw sets it at every image load,
+    /// `*RST` keeps it).
+    pub fn set_image_qualifier(&mut self, has: bool) {
+        self.image_qualifier = has;
+        self.normalize();
     }
 
     /// Not inlined: fw/memory.x places it in the slow flash by name.

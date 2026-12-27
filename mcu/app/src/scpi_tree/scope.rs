@@ -402,7 +402,7 @@ pub(super) const SLOPE: &[&str] = &["RISe", "FALL"];
 static EDGE_CHILDREN: [Node<Instrument>; 2] =
     [node!("LEVel", Some(level_s), Some(level_q)), menu_node!("SOURce", TriggerSource, CH_SRC)];
 static SINGLE: [Node<Instrument>; 1] = [menu_node!("EDGe", TriggerSlope, SLOPE, &EDGE_CHILDREN)];
-pub(super) static TRIGGER: [Node<Instrument>; 8] = [
+pub(super) static TRIGGER: [Node<Instrument>; 9] = [
     node!("STATus", None, Some(trig_status_q)),
     menu_node!("EDGe", TriggerSlope, SLOPE, &EDGE_CHILDREN),
     branch!("SINGle", &SINGLE),
@@ -410,8 +410,11 @@ pub(super) static TRIGGER: [Node<Instrument>; 8] = [
     node!("SWEep", Some(sweep_s), Some(sweep_q)),
     menu_node!("SOURce", TriggerSource, CH_SRC),
     menu_node!("TYPE", TriggerType, TRIG_TYPE),
+    menu_node!("QUALifier", TriggerQualifier, TRIG_QUALIFIER),
     branch!("SERial", &SERIAL_CHILDREN),
 ];
+/// The level of the other channel an edge needs.
+const TRIG_QUALIFIER: &[&str] = &["OFF", "HIGH", "LOW"];
 
 // ---- system ----
 
