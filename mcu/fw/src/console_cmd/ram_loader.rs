@@ -11,9 +11,9 @@ use crate::pass::battery::BatterySource;
 use crate::pass::screen::{BandHw, show_busy_page};
 use crate::pass::state::{Pass, PowerState, Time, Work, staging_start, with_staging};
 use crate::{Hw, handover};
-use app::ram_loader::LoadError;
 use console::{Line, RamLoadCmd};
 use settings::loader_image::{self, Refusal};
+use settings::loader_take::LoadError;
 
 /// `RAMLOAD` / `RAMLOADW` / `RAMLOADX` / `RAMLOADGO`.
 #[inline(never)]
