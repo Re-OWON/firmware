@@ -32,9 +32,12 @@ usbmsc = { path = "../usbmsc", features = ["scsi", "bbb"], optional = true }
 
 [dev-dependencies]
 fat = { path = "../fat", features = ["test-support"] }
+# tests_load.rs: the rows of the serial port go through the app's grammar too
+console = { path = "../console" }
 # tests_rescue_usb.rs: the rescue's drive class on the register model of usbd (usbd/tests/model)
 usbd = { path = "../usbd", default-features = false }
 usb-device.workspace = true
+usbd-serial = "0.2.2"
 usbmsc = { path = "../usbmsc", features = ["scsi", "bbb"] }
 critical-section = { workspace = true, features = ["std"] }
 # tests_rescue_usb.rs: the drive handler of the rescue (`Disk::handle`) on the flash and port doubles

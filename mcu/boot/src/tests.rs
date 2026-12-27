@@ -29,7 +29,7 @@ enum Op {
 /// 512 KB of flash with the FMC rules of the GD32F303 (2 KB pages; a word programs only when
 /// erased).
 #[derive(Clone)]
-struct Model {
+pub(crate) struct Model {
     mem: Vec<u8>,
     ops: Vec<Op>,
     /// Power fails during operation number n (0-based): it is done halfway, nothing works after it.
@@ -41,7 +41,7 @@ struct Model {
 }
 
 impl Model {
-    fn new() -> Model {
+    pub(crate) fn new() -> Model {
         let mut mem = vec![0xFF; 0x80000];
         // stand-ins for the bootloader, the status page and the calibration pages: any change shows
         mem[..(APP_BASE - FLASH) as usize].fill(0xB0);
@@ -118,7 +118,7 @@ impl Chip for Model {
 }
 
 /// CRC-32 written down a second time, bit by bit over bytes (zlib form).
-fn zlib(bytes: &[u8]) -> u32 {
+pub(crate) fn zlib(bytes: &[u8]) -> u32 {
     !bytes.iter().fold(u32::MAX, |crc, &byte| {
         (0..8).fold(
             crc ^ u32::from(byte),
@@ -961,6 +961,7 @@ const NOT_IMAGE_SOURCES: &[(&str, &str)] = &[
     ("tests_areas.rs", "test code, not in an image"),
     ("tests_garbage.rs", "test code, not in an image"),
     ("tests_install.rs", "test code, not in an image"),
+    ("tests_load.rs", "test code, not in an image"),
     ("tests_rescue_usb.rs", "test code, not in an image"),
     ("tests_restore.rs", "test code, not in an image"),
 ];

@@ -26,6 +26,8 @@ mod tests_garbage;
 #[cfg(test)]
 mod tests_install;
 #[cfg(test)]
+mod tests_load;
+#[cfg(test)]
 mod tests_rescue_usb;
 #[cfg(test)]
 mod tests_restore;

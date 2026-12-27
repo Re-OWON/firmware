@@ -261,6 +261,7 @@ dependencies = [
 name = "hds307s-boot"
 version = "0.1.0"
 dependencies = [
+ "console",
  "cortex-m",
  "critical-section",
  "drivers",
