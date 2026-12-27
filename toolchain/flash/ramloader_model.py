@@ -14,6 +14,7 @@ import zlib
 from collections import Counter
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import flashmap  # noqa: E402
 import ramloader_pin as P  # noqa: E402
 import ramloader_wire as W  # noqa: E402
 from ramloader_wire import AREAS, KINDS  # noqa: E402
@@ -27,7 +28,7 @@ OPT_ADDRESS, OPT_BYTES = 0x1FFFF7E0, 48  # mcu/boot/src/layout.rs OPT: flash siz
 BOOT_WRITE_S = 4.0           # the write of the bootloader after COMMIT (a stand-in: not measured)
 MODEL_IMAGE = W.LoaderImage(22504, 0x5A17C3E8, 22400, 0x90D2461B)     # what the model names in its IMAGE reply (made-up CRCs)
 MODEL_PIN = P.pin_text("5e" * 32, MODEL_IMAGE)
-ORIGINAL_CODE_BYTES, ORIGINAL_CODE_CRC = 0x8004, 0xD859BAE6      # mcu/boot/src/original_backup.rs CODE, KNOWN (the original bootloader)
+ORIGINAL_CODE_BYTES, ORIGINAL_CODE_CRC = flashmap.ORIGINAL_CODE_BYTES, flashmap.ORIGINAL_CODE_CRC
 MARKER_AT, MARKER = 0x40, b"REOWBOOT"                           # ramloader/src/formats.rs BOOT_MARKER_AT (from the flash base), BOOT_MARKER
 RECORD_AT, RECORD_MAGIC = 0x7CFF0, b"ReOW"                      # formats.rs RECORD (from the flash base), APP_MAGIC
 WINDOW = 4096                # ramloader/src/engine WINDOW: the engine checks, erases and programs window by window
@@ -96,7 +97,7 @@ class Unit:
         flash = self.memory["internal"]
         if flash[MARKER_AT:MARKER_AT + len(MARKER)] == MARKER or flash[RECORD_AT:RECORD_AT + len(RECORD_MAGIC)] == RECORD_MAGIC:
             return "ours"
-        return "original" if zlib.crc32(flash[:ORIGINAL_CODE_BYTES]) == ORIGINAL_CODE_CRC else "unknown"
+        return "original" if flashmap.is_original_bootloader(flash) else "unknown"
 
     @classmethod
     def real(cls, layout="ours"):

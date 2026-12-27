@@ -13,6 +13,7 @@ variables FLASH_BASE FLASH_END PAGE_BYTES APP_BASE APP_MAX STATUS_PAGE HOT_END; 
 import os
 import re
 import sys
+import zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MEMORY_X = os.path.join(HERE, '..', '..', 'mcu', 'fw', 'memory.x')
@@ -32,6 +33,9 @@ CALIBRATION = 0x0807D800
 # fact of the stock firmware the cosim rigs and the golden tests run on, NOT the base of our app
 # (that is APP_BASE)
 ORIGINAL_APP_BASE = 0x0800C800
+# the code of the known original bootloader from FLASH_BASE on and its CRC-32; ties:
+# mcu/boot/src/original_backup.rs CODE, KNOWN (boot_own_install_original_test.py)
+ORIGINAL_CODE_BYTES, ORIGINAL_CODE_CRC = 0x8004, 0xD859BAE6
 
 
 def parse_memory_x(path=MEMORY_X, region='FLASH'):
@@ -65,6 +69,11 @@ def swd_writable(lo, hi, installer=False):
     page, never the calibration pages, never the option bytes."""
     first = FLASH_BASE if installer else APP_BASE
     return first <= lo < hi <= STATUS_PAGE and lo % PAGE_BYTES == 0 and hi % PAGE_BYTES == 0
+
+
+def is_original_bootloader(flash):
+    """`flash` (bytes from FLASH_BASE on) starts with the known original bootloader. The bytes behind its code are not judged."""
+    return len(flash) >= ORIGINAL_CODE_BYTES and zlib.crc32(flash[:ORIGINAL_CODE_BYTES]) == ORIGINAL_CODE_CRC
 
 
 def rust_lit(v):
