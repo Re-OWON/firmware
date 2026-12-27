@@ -317,6 +317,10 @@ fn main() -> ! {
 
     // Power-hold first: while PA1 is low the unit switches itself off.
     let mut port_a = gpio::PortA::take(dp.GPIOA, &dp.RCU);
+    // The free watchdog: started here, as the bootloader does, so that a start from bare reset (a
+    // power cut in the bootloader write: no bootloader ran) is watched too; on a running one it
+    // only reloads (same key, prescaler, reload).
+    drivers::power::start_watchdog(&dp.FWDGT);
     let clock = clock::Clock::new(dp.FWDGT);
     clock.kick();
     handover::quiesce(&dp.RCU, &dp.DMA0, &dp.DMA1, &mut cp);

@@ -1,7 +1,8 @@
 //! The clock driver: `Clock` reads the DWT cycle counter (120 MHz, wraps every 35.8 s; time
 //! base of every wait, pass statistic and the uptime) and is the only writer of the watchdog
-//! reload (free watchdog, started by the bootloader except under a debugger, ~19 s, cannot be
-//! stopped; `kick` reloads it). `Clock` is a zero-size `Copy` handle; `new` consumes FWDGT.
+//! reload (free watchdog, started by the bootloader or by the app's `main`
+//! (`power::start_watchdog`), except under a debugger, ~19 s, cannot be stopped; `kick` reloads
+//! it). `Clock` is a zero-size `Copy` handle; `new` consumes FWDGT.
 //! `setup_120mhz`: 120 MHz from the external crystal in GD32F30x firmware-library order (HXTAL / 2
 //! x 20 into the PLL, LDO high-driver mode before the PLL switch).
 //! HYPOTHESIS: the crystal is 12 MHz; the 48 MHz USB clock would prove it, as USB only works if
@@ -24,8 +25,8 @@ pub const CYCLES_PER_US: u32 = SYSCLK_HZ / 1_000_000;
 pub struct Clock(());
 
 impl Clock {
-    /// Takes the watchdog peripheral (the bootloader started it; it cannot be stopped). The cycle
-    /// counter reads 0 until `start_counter`.
+    /// Takes the watchdog peripheral (the bootloader or `main` started it; it cannot be stopped).
+    /// The cycle counter reads 0 until `start_counter`.
     #[inline]
     pub fn new(_fwdgt: pac::FWDGT) -> Clock {
         Clock(())
