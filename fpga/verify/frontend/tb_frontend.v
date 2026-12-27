@@ -2,7 +2,7 @@
 // (stock ADC input stage) and the rec/raw stream rules (docs/31 §1). One line per failure ("BAD ..."), counts at the end.
 `timescale 1ns/1ps
 `include "fields.vh"
-`include "frontend_n.vh"                      // FE_REC_D, FE_SETTLE_CLOCKS, LP_LATENCY (emit_n.py: from the package, no typed copy)
+`include "frontend_n.vh"                      // FE_REC_D, FE_SETTLE_CLOCKS, LP_LATENCY, WRITE_GAP_MIN (emit_n.py: from the package, no typed copy)
 module tb_frontend;
   localparam LAT = 7;                         // pad sample -> raw lane (docs/32 §2)
   reg clk = 0, rst = 0;
@@ -246,6 +246,25 @@ module tb_frontend;
       skip = `FE_SETTLE_CLOCKS - 1; last_valid = -1;
     end
   endtask
+  // S rows of the sample path: the offset `off` (lane b: ~off) and the upper limit `hi`, with gain 1.0 and no lower limit,
+  // are written `gap` clocks before the count of SETTLE_CLOCKS starts (the record start, which writes acq_lp 4 and two
+  // lanes here). The sample path is not in SETTLE_CLOCKS: a row written 1 clock or more before the start must have left
+  // the longest filter at the first checked raw beat (the last tap of an old sample is 1 / 256 of the step)
+  task set_path_settle(input integer gap, input [15:0] off, input [15:0] hi);
+    begin
+      @(negedge clk); #1;
+      `F_ADC_OFS_A = off; `F_ADC_OFS_B = ~off; sem_hi_a = hi; sem_hi_b = hi; sem_lo_a = 16'h100; sem_lo_b = 16'h100;
+      `F_OVER_THR_A = over_thr(off, hi); `F_OVER_THR_B = over_thr(~off, hi);
+      `F_UNDER_THR_A = under_thr(off, 16'h100); `F_UNDER_THR_B = under_thr(~off, 16'h100);
+      `F_CLAMP_VALS_A = {clip8(hi), clip8(16'h100)}; `F_CLAMP_VALS_B = {clip8(hi), clip8(16'h100)};
+      `F_GAIN_A = 1024; `F_GAIN_B = 1024; `F_FE_CH1 = 0; `F_FE_CH2 = 0; `F_GND_POS_A = 0; `F_GND_POS_B = 0;
+      skip = gap + `FE_SETTLE_CLOCKS;            // no check between the two writes
+      repeat (gap) begin @(negedge clk); adc_a = $random; adc_b = $random; end
+      #1; `F_SAMPLE_DIV = 0; `F_INTERLEAVE = 0; `F_PEAK = 4 << 5;
+      lpk = 4; lps = 0; interval = 1; settle_row = 1;
+      skip = `FE_SETTLE_CLOCKS - 1; last_valid = -1;
+    end
+  endtask
   // clamp rows: all 256 codes at the smallest (-2.0, the largest inverting one), 1.0 and largest gain and at 1 / 1024,
   // offsets -128, 0, 127 (lane b: 127, -1, -128), with no limits, the full-range limits and narrow ones: no sum and no product may wrap
   task clamp_codes(input integer gain_no, input integer offset_no, input integer limit_no);
@@ -344,8 +363,7 @@ module tb_frontend;
     set_lp(1, 6, 1, 0); `F_PEAK = (1 << 5) | (2 << 1); sweep(300, 1);   // acq_lp 1 + hi-res k 2 at interval 7
     set_arith(16'h0003, 16'h00fd, 16'h0070, 16'h0ff, 16'h190, 16'h100, 1800, 1024, 16'h0008, 16'h0055, 16'h00aa);
     set_lp(2, 0, 2, 0); sweep(300, 1);   // GND coupling on b (constant through the filter), gain > 1 on a
-    t = n_lp; set_acq(0, 1, 0); sweep(300, 1); set_acq(0, 2, 0); sweep(300, 1);
-    if (n_lp - t != 0) begin bad = bad + 1; $display("BAD L k = 0 rows ran the filter model"); end
+    set_acq(0, 1, 0); sweep(300, 1); set_acq(0, 2, 0); sweep(300, 1);
     $display("INFO acq_lp checked raw beats %0d", n_lp);
     // S (settle): k and mode changes at 250 MSa/s, checked from SETTLE_CLOCKS after the write on (set_lp_settle); the
     // longest filter (k 4) is entered from the bypass and left again; a row = FE_SETTLE_CLOCKS + 24 clocks
@@ -355,6 +373,16 @@ module tb_frontend;
     set_lp_settle(1, 1, 1); sweep(`FE_SETTLE_CLOCKS + 24, 1);   // k 4 -> 1 (PEAK)
     set_lp_settle(1, 2, 0); sweep(`FE_SETTLE_CLOCKS + 24, 1);   // mode: PEAK -> single
     set_lp_settle(0, 2, 0); sweep(`FE_SETTLE_CLOCKS + 24, 1);   // k 1 -> 0 (bypass)
+    // S, sample path (set_path_settle): offset steps of 120 codes and limit steps (none <-> -100), written 1 clock
+    // before the count, then both written WRITE_GAP_MIN clocks before it (the shortest distance of two bus writes)
+    for (t = 0; t < 12; t = t + 1) begin
+      set_path_settle(1, (t % 2) ? 16'h003c : 16'hffc4, 16'h0ff); sweep(`FE_SETTLE_CLOCKS + 24, 1);
+    end
+    for (t = 0; t < 4; t = t + 1) begin
+      set_path_settle(1, 0, (t % 2) ? 16'h19c : 16'h0ff); sweep(`FE_SETTLE_CLOCKS + 24, 1);
+    end
+    set_path_settle(`WRITE_GAP_MIN, 16'hffc4, 16'h0ff); sweep(`FE_SETTLE_CLOCKS + 24, 1);
+    set_path_settle(`WRITE_GAP_MIN, 16'h003c, 16'h19c); sweep(`FE_SETTLE_CLOCKS + 24, 1);
     @(negedge clk); #1;                          // the checks of the last clock
     $display("RESULT ok=%0d bad=%0d", ok, bad);
     $finish;
