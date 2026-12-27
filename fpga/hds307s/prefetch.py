@@ -149,8 +149,8 @@ class HeadFifo(wiring.Component):
         write = self.w_valid & self.run
         next_head = Mux(popped, head_plus1, head)
         # the RAM output shows mem[head] one clock after the address. `fresh`: it was read in the
-        # clock of its write, so it shows the old word. head and tail differ by `level`, so an
-        # address compare is not needed
+        # clock of its write, so the word is undefined (eg4.block_ram) and is not given out; the
+        # next clock reads it again. head and tail differ by `level`, so no address compare
         shown, fresh = Signal(name="shown"), Signal(name="fresh")
         m.d.sync += [shown.eq(nonempty), fresh.eq(write & Mux(popped, one, ~nonempty))]
         m.d.comb += [

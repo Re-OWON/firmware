@@ -27,8 +27,9 @@ def pwm(m, cnt, end, duties=(), domain="sync"):
 
 
 def block_ram(width, depth, init=()):
-    """a Memory that maps to block RAM without extra logic. no_rw_check: the design never reads the address it writes in
-    the same clock (yosys otherwise adds a bypass: address compare + data register + mux, ~1 LUT + 2.5 FF per bit).
+    """a Memory that maps to block RAM without extra logic. no_rw_check: the word read in the clock of its write is
+    undefined; every user discards it (yosys otherwise adds a bypass: address compare + data register + mux, ~1 LUT +
+    2.5 FF per bit).
     init: power-up words (BRAM INIT, encoded as the vendor tool TD does; works on the device), default all 0"""
     return Memory(shape=width, depth=depth, init=list(init), attrs={"ram_style": "block", "no_rw_check": 1}, src_loc_at=1)
 
@@ -70,7 +71,7 @@ def write_port(memory, name, domain="sync"):
 
 def read_port(memory, name, domain="sync"):
     """a read port of `memory` whose nets are <name>__addr, <name>__data and <name>__en (domain "comb": asynchronous,
-    always enabled). A read at an address written in the same clock returns the old word (not transparent)"""
+    always enabled). Not transparent; of a block_ram() the word read in the clock of its write is undefined"""
     return ReadPort(ReadPort.Signature(addr_width=ceil_log2(memory.depth), shape=memory.shape), memory=memory,
                     domain=domain, path=(name,))
 
