@@ -18,12 +18,10 @@ def down_counter(cnt, load, load_value, reload=None):
     return Mux(load, load_value, Mux(cnt[-1], cnt if reload is None else reload, (cnt - 1)[:len(cnt)]))
 
 
-def pwm(m, cnt, period, duties=(), end=None, domain="sync"):
-    """a period counter 0 .. period - 1 on `domain` (wraps when `end`, default cnt == period - 1) and one compare
-    cnt < duty per duty register (so the output is high while counter < register). Returns the compare bits, to be
-    registered or gated by the caller"""
-    if end is None:
-        end = cnt == period - 1
+def pwm(m, cnt, end, duties=(), domain="sync"):
+    """a period counter on `domain` that wraps to 0 after the clock in which `end` is 1 (cnt == period - 1, or its
+    registered form) and one compare cnt < duty per duty register (so the output is high while counter < register).
+    Returns the compare bits, to be registered or gated by the caller"""
     m.d[domain] += cnt.eq(Mux(end, 0, cnt + 1))
     return [cnt < duty for duty in duties]
 

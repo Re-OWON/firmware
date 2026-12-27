@@ -22,5 +22,3 @@ CAPTURE = [
         sinks=(command("top"),),
         doc=Follows(0xB0)),
 ]
-
-ROWS = SLEEP + CAPTURE
