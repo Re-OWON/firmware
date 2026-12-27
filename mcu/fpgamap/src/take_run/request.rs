@@ -2,13 +2,11 @@
 
 use super::*;
 
-/// The record a run reads.
+/// The record a run reads: finished, or standing still for the run (the caller checks it).
 #[derive(Clone, Copy)]
 pub struct RunRecord<'a> {
     /// The acquisition that made the record; None = nothing was started (the run is refused).
     pub setup: Option<&'a Setup>,
-    /// The record stands still for the run (acquire::held); false = the run is refused.
-    pub held: bool,
     pub view: RecordView,
 }
 

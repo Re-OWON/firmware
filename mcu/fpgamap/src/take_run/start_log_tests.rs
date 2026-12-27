@@ -45,7 +45,7 @@ impl Log {
 
 fn held(setup: &Setup, gen: u32) -> RunRecord<'_> {
     let view = RecordView { stopped: true, gen, gain: [1024; 2], split: 0 };
-    RunRecord { setup: Some(setup), held: true, view }
+    RunRecord { setup: Some(setup), view }
 }
 
 /// A take-run after `runs` finished runs of `reads`, the FFT view `view` set before.
@@ -200,12 +200,9 @@ fn starts_with_math(s: &Setup) -> String {
 fn other_starts(s: &Setup) -> String {
     let ch1 = fft_of(FftSize::K8, scope_core::take::FftSource::Ch1, false);
     let mut text = String::new();
-    for (setup, is_held) in [(None, true), (Some(s), false)] {
-        let mut log = after(s, ch1, 1, None);
-        let record = RunRecord { setup, held: is_held, ..held(s, LOOP_GEN) };
-        log.start(record, ch1, 200);
-        text += &log.text;
-    }
+    let mut log = after(s, ch1, 1, None);
+    log.start(RunRecord { setup: None, ..held(s, LOOP_GEN) }, ch1, 200);
+    text += &log.text;
     let mut log = after(s, ch1, 1, None);
     let claim = log.sh.readout.claim(Holder::Screen);
     log.start(held(s, LOOP_GEN), ch1, 200);
@@ -411,8 +408,6 @@ Ok(false) bus
 Ok(false) bus
   run 977730ad flags 0c545979 results 1bc51648
 Err("no acquisition") bus
-  run c175a5b9 flags 0c545979 results 5dda18ee
-Err("record not held (STOP or a finished Single first)") bus
   run c175a5b9 flags 0c545979 results 5dda18ee
 Err("read-out busy") bus fft held 4fe9e57f
   run 710b77c9 flags 0c545979 results 9791b5b2

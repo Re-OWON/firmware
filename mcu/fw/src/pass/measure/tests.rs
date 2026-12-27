@@ -105,7 +105,7 @@ fn trigger_centre_with_measure_source_math_centres_on_the_signal() {
         acq.app.runs_measure_math(),
     );
     let rec = acq.acquire.engine.record();
-    let record = fpgamap::take_run::RunRecord { setup: Some(&setup), held: true, view: rec };
+    let record = fpgamap::take_run::RunRecord { setup: Some(&setup), view: rec };
     acq.take_run.start(&mut m, record, Default::default(), 0, Holder::TakeRun).expect("start");
     while acq.take_run.active() {
         if acq.take_run.compute_pending() {
@@ -186,7 +186,7 @@ fn gain_run_with_measure_source_math_counts_the_channel_measures() {
     let mut hold = app::readout_view::CounterHold::NEW;
     let mut fresh = [false; 4];
     for (k, ms) in [0u32, 100, 200, 300].into_iter().enumerate() {
-        let record = fpgamap::take_run::RunRecord { setup: Some(&setup), held: true, view: rec };
+        let record = fpgamap::take_run::RunRecord { setup: Some(&setup), view: rec };
         acq.take_run.start(&mut m, record, Default::default(), ms, Holder::TakeRun).expect("start");
         while acq.take_run.active() {
             if acq.take_run.compute_pending() {

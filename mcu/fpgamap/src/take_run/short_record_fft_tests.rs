@@ -14,7 +14,7 @@ fn held_view(depth: Depth, view: &fft::Fft) -> (Setup, TakeRunner<'static>) {
     let ch_on = [s.ch[0].on, s.ch[1].on];
     let fft = fft::view_take(Some(*view), ch_on, Some(depth.samples()));
     assert!(fft.is_some(), "{depth:?}: the view asks for a take");
-    let record = RunRecord { setup: Some(&s), held: true, view: REC };
+    let record = RunRecord { setup: Some(&s), view: REC };
     let reads = RunReads { fft, ..RunReads::default() };
     sh.start(&mut m, record, reads, 0, Holder::TakeLoop).unwrap();
     run(&mut sh, &mut m, &s);
@@ -169,7 +169,7 @@ fn raw_codes_after_a_short_record_are_zero() {
     sh.arena.as_flattened_mut().fill(77);
     let take = FftTake { size: FftSize::K8, source: scope_core::take::FftSource::Ch1 };
     let fft = Some(fft::FftRequest { raw: true, ..fft::FftRequest::new(take, fft::Window::Hann) });
-    let record = RunRecord { setup: Some(&s), held: true, view: REC };
+    let record = RunRecord { setup: Some(&s), view: REC };
     let reads = RunReads { fft, ..RunReads::default() };
     sh.start(&mut m, record, reads, 0, Holder::TakeLoop).unwrap();
     run(&mut sh, &mut m, &s);

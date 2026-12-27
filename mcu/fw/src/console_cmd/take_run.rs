@@ -68,16 +68,20 @@ fn take_run_start_reply(
 ) {
     if acq.acquire.readout().refusing(scope_core::readout::Holder::TakeRun).is_some() {
         out.say(reply::busy());
+    } else if acq
+        .app
+        .acq_setup()
+        .as_ref()
+        .is_some_and(|s| !acq.acquire.engine.held(&mut hw.fpga, s))
+    {
+        out.say(reply::start(Err(&"record not held (STOP or a finished Single first)")));
     } else {
-        let held =
-            acq.app.acq_setup().as_ref().is_some_and(|s| acq.acquire.engine.held(&mut hw.fpga, s));
         // a loop run it preempts is not counted (nor this run)
         acq.take_loop.preempted();
         let started = acq.take_run.start(
             &mut hw.fpga,
             fpgamap::take_run::RunRecord {
                 setup: acq.app.acq_setup().as_ref(),
-                held,
                 view: acq.acquire.engine.record(),
             },
             fpgamap::take_run::RunReads { fft: f, ..Default::default() },

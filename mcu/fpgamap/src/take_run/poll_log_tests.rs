@@ -135,7 +135,7 @@ impl Log {
         let Log { sh, text } = self;
         m.clear_log();
         let published = std::format!("{:?}", sh.res.latest_meas);
-        let record = RunRecord { setup: Some(case.s), held: true, view: case.rec };
+        let record = RunRecord { setup: Some(case.s), view: case.rec };
         let carries = sh.start(&mut *m, record, case.reads, 100, Holder::TakeLoop);
         write!(text, "{carries:?}:").unwrap();
         let mut spy = DecodeSpy::default();
@@ -506,17 +506,16 @@ fn a_run_without_its_record_is_refused() {
     one.ch[1].on = false;
     let k16 = fft_of(FftSize::K16, scope_core::take::FftSource::Ch1, false);
     let ch2 = fft_of(FftSize::K8, scope_core::take::FftSource::Ch2, false);
-    for (setup, held, reads, why) in [
-        (None, true, RunReads::default(), "no acquisition"),
-        (Some(&s), false, RunReads::default(), "record not held (STOP or a finished Single first)"),
-        (Some(&s), true, k16, "record shorter than the FFT"),
-        (Some(&one), true, ch2, "FFT source channel off"),
+    for (setup, reads, why) in [
+        (None, RunReads::default(), "no acquisition"),
+        (Some(&s), k16, "record shorter than the FFT"),
+        (Some(&one), ch2, "FFT source channel off"),
     ] {
         let mut log = Log::new();
         let mut m = model(&s);
         m.clear_log();
         let started =
-            log.sh.start(&mut m, RunRecord { setup, held, view: REC }, reads, 0, Holder::TakeRun);
+            log.sh.start(&mut m, RunRecord { setup, view: REC }, reads, 0, Holder::TakeRun);
         assert_eq!(started, Err(why));
         assert!(!log.sh.active() && log.sh.outcome == Outcome::Idle && m.log().is_empty());
         assert!(log.sh.readout.claim(Holder::TakeRun).is_some(), "the claim is free again");
