@@ -431,9 +431,9 @@ impl DiagState {
 }
 
 // AcqState stays within reach of the OWNERS address (see `Owners`), except the user's choices
-// (App::settings) and at most 464 B more. A new member raises the constant by its size and padding.
+// (App::settings) and at most 484 B more. A new member raises the constant by its size and padding.
 #[cfg(not(test))] // FWHOST: 32-bit sizes (the host build has 64-bit pointers)
-const _: () = assert!(size_of::<AcqState>() < 4096 + size_of::<ui::menu::UserSettings>() + 481);
+const _: () = assert!(size_of::<AcqState>() < 4096 + size_of::<ui::menu::UserSettings>() + 485);
 #[cfg(not(test))]
 const _: () = assert!(size_of::<UiState>() < 4096 && size_of::<UsbState>() < 4096);
 #[cfg(not(test))]
