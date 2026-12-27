@@ -18,9 +18,12 @@ pub const MAGIC: u32 = u32::from_le_bytes(*b"RLDR") | 0x8000_0000;
 pub const FORMAT: u16 = 1;
 /// Where the image is linked: above the statics of the bootloader, below its stack.
 pub const LINK_ADDR: u32 = 0x2000_2000;
-/// Most bytes of an image, header included; its zeroed memory lies in the same region. Both
-/// starters hold this much in one piece, and both keep the RAM up to `LINK_ADDR + MAX_LEN` free.
+/// Most loaded bytes of an image, header included. Both starters hold this much in one piece, and
+/// both keep the RAM up to `LINK_ADDR + MAX_LEN` free.
 pub const MAX_LEN: usize = 24 * 1024;
+/// The loader's working memory, zeroed or filled by the loader itself: above its buffer for a whole
+/// bootloader, below the fault record of the app and the bootloader (`mcu/fw/memory.x`, PRESERVED).
+pub const WORK: core::ops::Range<u32> = 0x2000_D800..0x2000_FF00;
 
 /// Field offsets inside the header (little-endian words and half-words).
 mod at {
