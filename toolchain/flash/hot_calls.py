@@ -5,7 +5,7 @@ Walks the call graph of the release ELF from the per-band roots (`ui::screen::dr
 `ui::Sweep::step`) and the fw per-pass helpers (`pass::screen::hot::draw_screen`, `sweep_track`) and
 lists every reachable function at or above HOT_END (flashmap.py: GD32F303 slow flash,
 mcu/fw/memory.x). A hot function in slow flash costs every band of every pass (examples:
-Frame::text, Rectangle::intersection). FAIL on any such callee not in ALLOW. Edges (pointer_edges,
+ui::face::text, Rectangle::intersection). FAIL on any such callee not in ALLOW. Edges (pointer_edges,
 the same as the hot set of `--same-hot`): `bl` / `b.w` / `b` to a function start, and the
 functions whose address a body loads (a function pointer, the methods of a vtable). A pointer that
 arrives as an argument or a RAM word is not seen (`--same-hot --list` counts the `blx rN` sites);

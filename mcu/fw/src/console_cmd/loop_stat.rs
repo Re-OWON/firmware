@@ -65,13 +65,11 @@ pub(super) fn console_loop(
         }
         LoopCmd::Bins => out.say(reply::numbers("BINS", &diag.loop_stat.bins)),
         LoopCmd::Sweep => {
-            let t = ui.sweep.stats().max_band_text;
             out.say(reply::sweep(
                 diag.max_pass_sw_us,
                 diag.max_sw_us,
                 ui.sweep.stats().max_band,
                 ui.sweep.stats().max_band_us,
-                (ui.sweep.max_band_text_us(), t.calls, t.glyphs),
                 (
                     ui.sweep.stats().deferred_total,
                     ui.sweep.stats().full_sweeps,
