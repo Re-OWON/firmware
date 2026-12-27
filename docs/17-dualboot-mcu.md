@@ -168,6 +168,104 @@ installs that file: the unit is back on the original firmware, or the installer 
 a file that it refuses, so the user keeps a second copy. The drive needs 14 free clusters in a row (53,268 B at 4 KB) for
 the backup; INSTALL.md says it as delete files or format.
 
+## RAM loader
+
+A second program that runs from RAM with its own USB serial port and reads, checks and writes the flash areas below on the
+request of a host (`mcu/ramloader`; frame, commands and error replies: `mcu/ramloader/README.md`). It is the way to take a
+backup of the unit's three flash chips and to write the app, the FPGA image and the drive without the user drive and the
+update flag. The host side is a tool of the authors' toolchain (not published). Status: the code and its host tests are in
+the tree; nothing of this chapter has run on a unit yet ("not yet run on a unit"). The COMMIT step, the write of the
+bootloader area, is not built: the loader refuses BOOT and COMMIT with `NotReady`, and this chapter says nothing
+of how that step will work.
+
+### Starting the loader
+
+- From our app, over the console (`RAMLOAD`, `RAMLOADW`, `RAMLOADGO`, `RAMLOADX`: `mcu/console/README.md`). The host sends the
+  image line by line into the staging buffer; the acquisition stops while it does (5 s without a line drops the take).
+  `RAMLOADGO` checks header, link address, length, entry and CRC (below), the battery floor and that no drive transfer runs,
+  draws the page "Starting the RAM loader", detaches the USB device, copies the image to its link address and branches to it.
+  The loader then appears as the USB serial device 5345:1236, product "HDS307S loader".
+- From our bootloader, file `1:/RAMLOAD.BIN` (`mcu/boot/src/loader.rs`, `run.rs`). Only when there is no valid app and no usable
+  `REOWON.UPP`, the System key is not held and fewer than 3 restarts came in a row (`crash_count::RESCUE_AT`); the rescue
+  drive then is the path as before. The file must be 32 bytes to 24 KB and pass the header check. The bootloader reads the
+  drive and writes nothing. A unit has this path only when its bootloader was built from a tree that has it.
+
+### Image header
+
+The first 32 bytes of the loader image (`mcu/settings/src/loader_image.rs`, filled by the link script `mcu/ramloader/link.x`,
+CRC word by a host step). Little endian.
+
+| Offset | Size | Field |
+|---|---|---|
+| 0x00 | 4 | magic: the text `RLDR` with the top bit of its last letter set, bytes `52 4C 44 D2`; no 7-bit text is a magic |
+| 0x04 | 2 | format, 1 |
+| 0x06 | 2 | header length, 32 |
+| 0x08 | 4 | link address, 0x20002000 |
+| 0x0C | 4 | entry offset from the link address: odd (Thumb), at least 32, inside the image |
+| 0x10 | 4 | image length in bytes, header included; at most 24,576 and equal to the bytes at hand |
+| 0x14 | 2 | loader version, 1 |
+| 0x16 | 10 | reserved, 0 |
+| 0x1C | 4 | CRC-32 (zlib) over the whole image with this word read as 0 |
+
+A starter refuses, each with its own reason: no header of this format, another link address, a length over 24,576 or not the
+bytes at hand, an entry that is even, inside the header or outside the image, a wrong CRC-32.
+
+### RAM map of the loader
+
+| Addresses | Use |
+|---|---|
+| 0x20000000-0x20001FFF | the loader's stack, 8 KB; it grows down from the link address |
+| 0x20002000-0x20007FFF | the loaded image, 24 KB (`LINK_ADDR`, `MAX_LEN`); header, vectors, code, data. A link assert holds the image inside it; the bootloader's statics end below it and its stack stays above 0x20008000 (link asserts in `mcu/boot/build.rs`) |
+| 0x20008000-0x2000D7FF | 22 KB kept free for a whole bootloader image; not used by any step that is built |
+| 0x2000D800-0x2000FEFF | working memory (`settings::loader_image::WORK`): the zeroed `.bss` and the scratch buffers of the write engine; not part of the image, not loaded |
+| 0x2000FF00 up | never touched: fault record and restart count of the app and the bootloader |
+
+### Areas
+
+The loader has one fixed table of areas (`mcu/ramloader/src/areas.rs` over `boot/src/layout.rs`); HELLO lists it. A host names an
+area and, for the ranges, an offset and length in whole erase units; the loader refuses any other. The access is that of a
+unit with our layout (our bootloader or an app record is found at the flash base); on any other layout every area is read only.
+
+| Code | Area | Where | Size | Unit | Access |
+|---|---|---|---|---|---|
+| 1 | INTERNAL | internal flash 0x08000000-0x0807FFFF | 512 KB | 4 B | read only: the backup, and the proof of it |
+| 2 | BOOT | 0x08000000-0x08005FFF | 24 KB | 2 KB | whole only; written by no step that is built |
+| 3 | APP | 0x08006000-0x0807CFFF | 487,424 B | 2 KB | whole image only; its record (last 16 B) is written last |
+| 4 | STATUS | 0x0807D000-0x0807D7FF | 2 KB | 2 KB | read only |
+| 5 | CAL | 0x0807D800-0x0807FFFF | 10 KB | 2 KB | read only |
+| 6 | OPT | 0x1FFFF7E0-0x1FFFF80F, chip id words and option bytes | 48 B | 4 B | read only |
+| 7 | DRIVE | SPI0 (user drive) 0-0x7FFFFF | 8 MB | 4 KB | any range of whole sectors, a stream starts at a sector |
+| 8 | FPGA_A | SPI1 0x000000-0x0BFFFF (slot A) | 768 KB | 64 KB | any range of whole blocks |
+| 9 | GAP | SPI1 0x0C0000-0x0FFFFF (the jump record lies at 0x0D0000) | 256 KB | 64 KB | read only |
+| 10 | FPGA_B | SPI1 0x100000-0x1FFFFF (slot B, the failsafe image) | 1 MB | 64 KB | as FPGA_A, and only with the unfreeze flag |
+
+Rules that hold before any erase (`README.md`, "Write engine"): a WRITE needs a passed CHECK of the same stream (the whole data
+arrived and its CRC-32 matched), the proof of a backup (the host sends the CRC-32 it read over the whole internal flash and the
+loader computes the same CRC itself), a battery reading of 3500 mV or more (the 3.4 V flash rule through the board's reading),
+answering chip and flash ids and a quiet SPI1 bus. A unit that already equals the new data is skipped. The old validity mark
+(APP record page, FPGA block 0) is erased first and written last, after a read-back CRC-32 of the whole range; an area whose
+mark is not written yet is in the `unfinished` set of HELLO and STATUS. An FPGA unit of 64 KB does not fit the loader's RAM:
+for it the promise rests on the CHECK pass, the mark written last and the failsafe slot, not on holding the unit before its
+erase (`README.md`, "RAM and the confirm-before-erase promise").
+
+### What a failure leaves
+
+The loader writes only after a CHECK and a proof; each failure below is read from the code, none has been cut on a unit yet.
+The `unfinished` set lives in the loader's RAM: it is gone when the loader restarts, and the bytes in the flash then say what
+is left (the app record, the FPGA header).
+
+| Failure | During CHECK or backup | During APP | During FPGA_A | During DRIVE | During BOOT |
+|---|---|---|---|---|---|
+| bad or missing data | a wrong CRC-32 is `CrcMismatch`, a lost frame is sent again by the host (same sequence number, answered once); nothing is written | a piece of other data than the CHECK saw is caught before its unit is erased; a piece out of order is refused and changes nothing | same | same | not built |
+| USB link lost, host gone | nothing to lose; the loader waits, a backup folder has no manifest until its last file | the loader waits; 30 minutes without a valid request switch the unit off; after a reconnect HELLO names the unfinished area, the host sends the proof and CHECK again and WRITE skips the units already equal | same | same, units already written are skipped | not built |
+| power cut | nothing written; a backup folder without manifest is no backup | the app record was erased first, so the app is not valid: the bootloader takes `REOWON.UPP` from the drive, else the loader file if the bootloader has it, else the rescue drive | slot A has no valid image (block 0 header erased first); window W4 of "Install and way back"; holding the Save key at power-on makes the FPGA load slot B (section "Save held at power-on", not tested behind our bootloader) | the file system may be damaged; no mark on the unit says so, only the host's manifest knows what the drive held | not built; the bootloader swap of the install has two spans with no start, window W3 (page 0 erased until its reset vector is written, twice) |
+| flash fault | the CRC differs: reported | 5 tries per erase and per program, then `FlashFault` with the address; no record is written | same, no header | same | not built |
+| watchdog | the loader kicks it in every wait | a hang resets the unit within about 19 s: the same as a power cut | same | same | not built |
+
+The two page-0 spans, named: the first is the erase of page 0 of the bootloader until the interim vector words (stack pointer and
+reset vector) are written, the second the same for the final page 0. Each takes about 0.1 s (as in W3); a cut inside one leaves no
+reset vector and needs an SWD probe (window W3). The loader's own BOOT step, which is not built, is not described here.
+
 ## Status page: the update flag as a log
 
 Arming and disarming program one erased flash word each, so no erase can be cut and words 0 to 3 (CRC, flag, gate

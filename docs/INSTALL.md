@@ -93,6 +93,46 @@ drive appears" below. When the original bootloader refuses the vendor's file (wr
 from the drive like every update file. The screen stays dark and there is no menu: connect USB, copy the vendor's `Scope.upp`
 to the drive that appears and wait 3 seconds. The scope restarts and tries again.
 
+## Backup and put-back with the RAM loader
+
+For a scope that already runs the Re:OWON firmware. The RAM loader is a small second program that the firmware starts from the
+PC. It reads the scope's three flash chips into a folder on the PC, and writes the firmware, the FPGA image and the drive
+back. Its image and its PC tool belong to the authors' toolchain and are not published yet; not yet run on a unit. The
+loader does not write the bootloader: that step is not built, and the loader refuses it. Developer view:
+[17-dualboot-mcu.md](17-dualboot-mcu.md), section "RAM loader".
+
+You need the charger connected, a battery reading of 3.5 V or more (the loader refuses to write below it), the USB cable, and
+a PC folder with room for about 11 MB for each backup.
+
+1. **Start the loader.** The scope runs the firmware, the cable is connected. The PC tool sends the loader image to the scope
+   over the firmware's serial console. The screen shows "Starting the RAM loader", the scope's usual USB devices
+   disappear from the PC, and a serial port "HDS307S loader" appears. This is not a restart: the scope runs the loader until you reset it,
+   or until it has had no request for 30 minutes (then it switches itself off).
+2. **Take the backup.** Name a new folder. The tool reads the internal flash, its option bytes, the drive and the FPGA chip, reads
+   each once more, and compares the loader's own checksum with the stored bytes. The folder holds `internal.bin` (512 KB),
+   `option.bin`, `drive.bin` (8 MB), `fpga.bin` (2 MB) and, written last, `manifest.json`. A folder without
+   `manifest.json` is no backup. Keep the folder.
+3. **Put back or write.** The tool writes to the scope only after a backup was proven to the loader: you name the backup folder in
+   every writing command. It writes the firmware and the FPGA image of a `REOWON.UPP` (`update`), the drive from
+   `drive.bin` (`write drive`), the failsafe slot only when you say so (`--unfreeze`). It writes only what differs and reads
+   every unit back. The loader writes images of ours: it refuses an FPGA image of the original firmware.
+4. **Leave.** Reset or switch the scope off with the power key; it starts the firmware again.
+
+A cut during these steps:
+
+- **USB cable out or the PC stops during the backup or a read:** nothing was written. The tool reconnects by itself twice; if it
+  stops, plug the cable in again and run the same command. Take the backup again in a new folder.
+- **Cable out during a write:** the loader stays up. Plug in again and run the same command with the same backup folder: the
+  tool proves the backup again and the loader skips every unit that is already right. If the scope was switched off or reset in
+  between, the loader is gone with what it remembered: the firmware or the FPGA image may be incomplete, see the next point.
+- **Power cut (battery, charger) during a write of the firmware:** the firmware is not valid until its record is written, which
+  is last. The scope starts with a dark screen; connect USB, the rescue drive appears, copy `REOWON.UPP` to it and wait 3 seconds
+  (as in "When a step is refused").
+- **Power cut during the write of the FPGA image:** the same moment as item 4 of "Power cuts" (about a minute): a scope with
+  no valid FPGA image in slot A, with the same repair (flash clip or the FPGA's JTAG).
+- **Power cut during a write of the drive:** the drive may be damaged. Format it from the PC when it shows up, or put
+  `drive.bin` back.
+
 ## When a step is refused
 
 The scope shows no message of its own in these steps. A refusal looks like this: the screen stays dark, and when you connect
