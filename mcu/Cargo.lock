@@ -323,11 +323,15 @@ name = "loader-agreement"
 version = "0.1.0"
 dependencies = [
  "app",
+ "critical-section",
  "drivers",
  "fpgamap",
  "hds307s-boot",
  "ramloader",
  "settings",
+ "usb-device",
+ "usbd",
+ "usbd-serial",
 ]
 
 [[package]]
@@ -413,13 +417,9 @@ name = "ramloader"
 version = "0.1.0"
 dependencies = [
  "cortex-m",
- "critical-section",
  "drivers",
  "gd32f3",
  "memmove",
- "usb-device",
- "usbd",
- "usbd-serial",
 ]
 
 [[package]]

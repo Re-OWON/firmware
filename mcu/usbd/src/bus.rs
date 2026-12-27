@@ -63,19 +63,13 @@ impl<H: Hardware> UsbBus<H> {
     /// Clock on and the bus allocator for usb-device.
     #[inline(never)]
     pub fn new(peripheral: &'static Peripheral<H>) -> UsbBusAllocator<Self> {
-        UsbBusAllocator::new(Self::without_allocator(peripheral))
-    }
-
-    /// Clock on and the bus itself, for a device that owns it instead of usb-device's allocator:
-    /// the caller calls `enable()` after `alloc_ep`.
-    pub fn without_allocator(peripheral: &'static Peripheral<H>) -> Self {
         peripheral.hardware.enable_clock();
-        UsbBus {
+        UsbBusAllocator::new(UsbBus {
             peripheral,
             endpoints: [Endpoint::default(); ENDPOINT_COUNT],
             next_free_packet_ram: ENDPOINT_COUNT * 8,
             interfaces: Mutex::new(Cell::new(InterfaceEndpoints::new())),
-        }
+        })
     }
 
     fn hw(&self) -> &H {
