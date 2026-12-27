@@ -57,7 +57,7 @@ Every build (rescue set):
 | `RAMLOAD <bytes>` | start taking a RAM-loader image of this many bytes into the staging buffer; the acquisition stops while a take runs and its on-screen trace freezes; a take drops after 5 s with no line | `RAMLOAD ok`, `ERR RAMLOAD <why>` |
 | `RAMLOADW <off> <hex bytes>` | the next line of the image: 1 to 128 bytes at byte offset `off` (hex), which must equal the bytes taken so far | `RAMLOADW ok`, `ERR RAMLOADW <why>` (not started, wrong offset, past the end) |
 | `RAMLOADX` | drop the image being taken; the acquisition runs again | `RAMLOADX ok` |
-| `RAMLOADGO` | the image is whole: check its header, link address, length, entry and CRC, the battery floor and that no drive transfer runs, then start it | `ERR RAMLOADGO <why>` (`ERR low battery ..` as the flash commands); on a pass no answer: the app detaches from USB and the loader appears as 5345:1236 (`toolchain/flash/ramloader.py start`) |
+| `RAMLOADGO` | the image is whole: check its header, link address, length, entry and CRC, the battery floor and that no drive transfer runs, then start it | `ERR RAMLOADGO <why>` (`ERR low battery ..` as the flash commands); on a pass no answer: the app detaches from USB and the loader appears as USB device 5345:1236 |
 
 While a RAM-loader take runs (`RAMLOAD` until `RAMLOADGO`, `RAMLOADX` or the 5 s time-out) the staging buffer is the acquisition memory: the acquisition stops, its trace on the glass freezes at the last frame, and every console command but the `RAMLOAD*` ones is refused with `ERR taking image`.
 
