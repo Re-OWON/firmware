@@ -244,7 +244,7 @@ test("backup: five files with lengths from HELLO, CRC-32 and SHA-256 of the byte
   const manifest = JSON.parse(Buffer.from(dir.files.get("manifest.json")).toString());
   same(manifest, JSON.parse(JSON.stringify(record)));
   const INTERNAL = session.hello.row("internal").length;
-  const sizes = {"internal.bin": INTERNAL, "option.bin": 32, "drive.bin": 0x10000, "fpga.bin": 0x30000 + 0x10000 + 0x20000};
+  const sizes = {"internal.bin": INTERNAL, "option.bin": 48, "drive.bin": 0x10000, "fpga.bin": 0x30000 + 0x10000 + 0x20000};
   for (const [name, size] of Object.entries(sizes)) {
     const data = dir.files.get(name);
     assert.equal(data.length, size); assert.equal(manifest.files[name].length, size);

@@ -22,6 +22,7 @@ NO_DETAIL = 0
 FLOOR_MV = 3400              # the flash floor of the battery (memory: flash only at 3.4 V and above)
 SCAN_BYTES_PER_S = 2_000_000
 INTERNAL_BYTES = 0x80000
+OPT_ADDRESS, OPT_BYTES = 0x1FFFF7E0, 48  # mcu/boot/src/layout.rs OPT: flash size, unique id, option bytes
 BOOT_WRITE_S = 4.0           # the write of the bootloader after COMMIT (a stand-in: not measured)
 WINDOW = 4096                # mcu/ramloader/src/engine WINDOW: the engine checks, erases and programs window by window
 
@@ -33,7 +34,7 @@ class Unit:
     def __init__(self, drive_bytes, spi1_slots, seed=1):
         rng = random.Random(seed)
         a, gap, b = spi1_slots
-        self.memory = {"internal": bytearray(rng.randbytes(INTERNAL_BYTES)), "opt": bytearray(rng.randbytes(32)),
+        self.memory = {"internal": bytearray(rng.randbytes(INTERNAL_BYTES)), "opt": bytearray(rng.randbytes(OPT_BYTES)),
                        "drive": bytearray(rng.randbytes(drive_bytes)), "spi1": bytearray(rng.randbytes(a + gap + b))}
         # area: (memory, base in it, access, start in the loader's address space, length, unit bytes)
         self.areas = {
@@ -42,7 +43,7 @@ class Unit:
             "app": ("internal", 0x6000, W.ACCESS_WHOLE, 0x08006000, 0x77000, 2048),
             "status": ("internal", 0x7D000, W.ACCESS_READ_ONLY, 0x0807D000, 0x800, 2048),
             "cal": ("internal", 0x7D800, W.ACCESS_READ_ONLY, 0x0807D800, 0x2800, 2048),
-            "opt": ("opt", 0, W.ACCESS_READ_ONLY, 0x1FFFF800, 32, 4),
+            "opt": ("opt", 0, W.ACCESS_READ_ONLY, OPT_ADDRESS, OPT_BYTES, 4),
             "drive": ("drive", 0, W.ACCESS_UNITS, 0, drive_bytes, 4096),
             "fpga_a": ("spi1", 0, W.ACCESS_UNITS, 0, a, 65536),
             "gap": ("spi1", a, W.ACCESS_READ_ONLY, a, gap, 65536),
