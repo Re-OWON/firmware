@@ -77,15 +77,17 @@ fn layout_address(name: &str) -> String {
     format!("{:#010x}", hex(value))
 }
 
-/// The constants of src/layout.rs that the app's linker script owns.
-fn write_app_region(out: &Path, origin: u32, length: u32, ram_end: u32) {
+/// The constants of src/layout.rs that the linker scripts own.
+fn write_app_region(out: &Path, (origin, length): (u32, u32), ram_end: u32, bootloader_max: u32) {
     let text = format!(
         "/// First address of the app: the FLASH origin of the app's linker script.\n\
          pub const APP_BASE: u32 = {origin:#010x};\n\
          /// End of the app region (exclusive) = the status page: FLASH region and app record.\n\
          pub const APP_END: u32 = {:#010x};\n\
          /// First RAM byte that survives a reset: the end of the RAM region.\n\
-         pub const PRESERVED: u32 = {ram_end:#010x};\n",
+         pub const PRESERVED: u32 = {ram_end:#010x};\n\
+         /// Longest bootloader image: the FLASH length of link.x.\n\
+         pub const BOOTLOADER_MAX: u32 = {bootloader_max:#x};\n",
         origin + length + RECORD_BYTES
     );
     fs::write(out.join("app_region.rs"), text).unwrap();
@@ -127,9 +129,12 @@ fn main() {
         ram_end,
         "memory.x: PRESERVED does not start at the end of RAM"
     );
-    write_app_region(&out, app_base, app_length, ram_end);
-    let mut script = fs::read_to_string("link.x")
-        .unwrap()
+    let own_script = fs::read_to_string("link.x").unwrap();
+    // its origin is a placeholder, so `region` does not read this line
+    let (_, bootloader_max) =
+        after("link.x", &own_script, "FLASH").split_once("LENGTH =").expect("link.x: no LENGTH");
+    write_app_region(&out, (app_base, app_length), ram_end, hex(bootloader_max));
+    let mut script = own_script
         .replace("@RAM_ORIGIN@", &format!("{ram_origin:#X}"))
         .replace("@RAM_LENGTH@", &format!("{ram_length:#X}"));
     let (origin, reset) = if env::var_os("CARGO_FEATURE_INSTALL").is_some() {

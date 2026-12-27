@@ -17,7 +17,8 @@ pub const FLASH_BASE: u32 = 0x0800_0000;
 pub const ORIGINAL_BOOTLOADER_END: u32 = 0x0800_8800;
 /// First address of the app region of the original bootloader; the installer runs here.
 pub const ORIGINAL_APP_BASE: u32 = 0x0800_C800;
-// APP_BASE and APP_END (FLASH line) and PRESERVED (RAM line) of mcu/fw/memory.x, by build.rs.
+// APP_BASE and APP_END (FLASH line) and PRESERVED (RAM line) of mcu/fw/memory.x, BOOTLOADER_MAX
+// (FLASH line) of mcu/boot/link.x, by build.rs.
 include!(concat!(env!("OUT_DIR"), "/app_region.rs"));
 /// The status page follows the app region.
 pub const STATUS_PAGE: u32 = APP_END;
@@ -59,6 +60,18 @@ pub const fn writable(address: u32) -> bool {
 /// data pages are all outside it and refused.
 pub const fn loader_app_writable(address: u32) -> bool {
     word_start(address) && address >= APP_BASE && address < APP_END
+}
+
+/// The pages the RAM loader may erase or program when it replaces the bootloader: those below the
+/// app, nothing else.
+pub const fn loader_boot_writable(address: u32) -> bool {
+    word_start(address) && address >= FLASH_BASE && address < APP_BASE
+}
+
+/// A stack pointer a program of this chip starts with: a word address above the first byte of the
+/// RAM, at most its end.
+pub const fn stack_pointer_ok(sp: u32) -> bool {
+    word_start(sp) && sp > RAM_START && sp <= RAM_END
 }
 
 /// The pages the installer may erase or program: the bootloader below the app, and the status page.
@@ -110,6 +123,19 @@ const _: () = {
     assert!(!loader_app_writable(FLASH_BASE) && !loader_app_writable(APP_BASE - 4));
     assert!(loader_app_writable(APP_BASE) && loader_app_writable(APP_END - 4));
     assert!(loader_app_writable(RECORD) && loader_app_writable(RECORD_PAGE));
+};
+
+// Compile-time proof: with the bootloader write of the RAM loader the app, the status page, the
+// calibration range and the option bytes are refused; the longest bootloader fits its pages.
+const _: () = {
+    let mut address = APP_BASE;
+    while address < CALIBRATION.end {
+        assert!(!loader_boot_writable(address) && !loader_boot_writable(address + PAGE - 4));
+        address += PAGE;
+    }
+    assert!(!loader_boot_writable(OPT.start) && !loader_boot_writable(OPT.end - 4));
+    assert!(loader_boot_writable(FLASH_BASE) && loader_boot_writable(APP_BASE - 4));
+    assert!(FLASH_BASE + BOOTLOADER_MAX <= APP_BASE);
 };
 
 /// Offset of the marker of our bootloader image: right behind the 16-word vector table, in the
