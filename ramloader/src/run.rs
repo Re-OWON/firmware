@@ -15,8 +15,8 @@ use gd32f3::gd32f303 as pac;
 use ramloader::cdc::{DATA_PACKET_BYTES, SerialDevice, State};
 use ramloader::crc::SoftUnit;
 use ramloader::engine::{Engine, LoaderImage, Scratch};
-use ramloader::protocol::{Handler, IDLE_MS, Kind, Link, Reply, Request};
-use ramloader::runtime::{self, Deadline, IdleOff};
+use ramloader::protocol::{Handler, IDLE_MS, Link, Reply, Request};
+use ramloader::runtime::{self, Action, Deadline, IdleOff};
 use ramloader::spi_flash::{Drive, FpgaFlash};
 use usb_registers::UsbRegisters;
 
@@ -43,13 +43,6 @@ static mut SCRATCH: MaybeUninit<Scratch> = MaybeUninit::uninit();
 /// stack frame, so it lives in a static (set once at start-up) rather than a stack local.
 static mut ENGINE: MaybeUninit<Engine<'static, Chips<'static>>> = MaybeUninit::uninit();
 
-/// What a reply tells the run loop to do once the reply has left the port.
-#[derive(Clone, Copy)]
-enum Action {
-    Reset,
-    PowerOff,
-}
-
 /// Wraps the engine as the `Link`'s handler so the run loop learns a RESET or OFF reply: the engine
 /// answers `Reply::Reset` / `Reply::Off` directly, this records which so the loop acts after the
 /// reply bytes are on their way out (no action before the host has its answer).
@@ -61,12 +54,7 @@ struct Acting<'e> {
 impl Handler for Acting<'_> {
     fn handle(&mut self, request: Request<'_>) -> Reply<'_> {
         let reply = self.engine.handle(request);
-        let kind = reply.kind_byte();
-        if kind == Kind::Reset.code() {
-            self.pending = Some(Action::Reset);
-        } else if kind == Kind::Off.code() {
-            self.pending = Some(Action::PowerOff);
-        }
+        self.pending = runtime::action_after(&reply).or(self.pending);
         reply
     }
 }
