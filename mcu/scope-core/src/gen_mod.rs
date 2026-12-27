@@ -496,6 +496,23 @@ mod tests {
         }
     }
 
+    #[test]
+    fn burst_min_clocks_is_exact_at_the_ends_of_count_and_frequency() {
+        for count in [0, 1, 2, u16::MAX - 1, u16::MAX] {
+            for f_uhz in [0, 1, MIN_UHZ - 1, MIN_UHZ, MIN_UHZ + 1, MAX_UHZ - 1, MAX_UHZ, u64::MAX] {
+                let n = u128::from(count.max(1));
+                let f = f_uhz.clamp(MIN_UHZ, MAX_UHZ);
+                let nominal = (n * u128::from(DAC_HZ) * 1_000_000).div_ceil(u128::from(f));
+                let stepped = (n << PHASE_BITS).div_ceil(u128::from(phase_step(f)));
+                assert_eq!(
+                    u128::from(burst_min_clocks(count, f_uhz)),
+                    nominal.max(stepped) + 1,
+                    "count {count} f {f_uhz}"
+                );
+            }
+        }
+    }
+
     fn mg(g_f_hz: u64) -> Gen {
         Gen {
             shape: Shape::Sine,
