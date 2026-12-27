@@ -29,7 +29,7 @@ compose.py	Mux(span_lane == LANES - 1, REF_LANE0,	Mux(span_lane == LANES, REF_LA
 # live lane 2 does not wrap to lane 0 but goes on into the reference lanes
 compose.py	Mux(span_lane == LIVE_LANES - 1, 0,	Mux(span_lane == LIVE_LANES, 0,	main	lcd col
 # reference lanes: column above 299 not reported
-compose.py	(ws.data[:9] >= PLOT_COLS)	((ws.data[:9] >= PLOT_COLS) & (ws.data[9:12] < REF_LANE0))	main	stream_overrun 0x
+compose.py	(ws.data[:9] >= PLOT_COLS)	((ws.data[:9] >= PLOT_COLS) & (ws.data[9:12] < REF_LANE0))	main	stream_overrun 0x68
 # span column 299 does not advance the lane
 compose.py	span_col_last.eq(span_col == PLOT_COLS - 1)	span_col_last.eq(span_col == PLOT_COLS)	main	lcd col
 # span lane 1 wraps to lane 0 (lane 2 skipped)
@@ -63,12 +63,12 @@ compose.py	rd_ptr = Signal(11, init=SHOT_WORDS)	rd_ptr = Signal(11, init=0)	main
 # screenshot data still valid after the last word
 compose.py	(rd_ptr != SHOT_WORDS)	(rd_ptr != SHOT_WORDS + 1)	main	shot_valid after the last word
 # overlay pointer bit 15 dropped from the overrun compare
-compose.py	(ws.data >= PIXELS // 4)	(ws.data[:15] >= PIXELS // 4)	main	stream_overrun 0x
+compose.py	(ws.data >= PIXELS // 4)	(ws.data[:15] >= PIXELS // 4)	main	stream_overrun 0x03
 # span pointer bits above the lane not reported as overrun
-compose.py	| (ws.data[12:] != 0))	)	main	stream_overrun 0x
+compose.py	| (ws.data[12:] != 0))	)	main	stream_overrun 0x68
 
 # the lane that does not exist (7) is not reported as overrun
-compose.py	(ws.data[9:12] >= LANES)	(ws.data[9:12] > LANES)	main	stream_overrun 0x
+compose.py	(ws.data[9:12] >= LANES)	(ws.data[9:12] > LANES)	main	stream_overrun 0x68
 # reference tops compared unsigned: a negative top covers the whole column
 compose.py	rp.data[8:16].as_signed()\n            m.d.comb += [rp.addr.eq(plot_col_next), ref_hit[n]	rp.data[8:16]\n            m.d.comb += [rp.addr.eq(plot_col_next), ref_hit[n]	main	lcd col
 # screenshot data valid while a capture is open: the term shot_ready is dropped from shot.valid
