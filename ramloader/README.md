@@ -2,21 +2,26 @@
 
 A program that runs from RAM with its own USB serial port and reads, checks and writes the flash areas
 of the unit on the request of a host.
-The library half (`src/protocol/`, `handler.rs`, `areas.rs`, `cdc.rs`, `runtime.rs`) has no hardware: `no_std`, no
-allocation, `forbid(unsafe_code)`. The binary half (`src/main.rs`, `start.rs`, `chip.rs`, `run.rs` and
-the register code `gpio.rs`, `clock.rs`, `spi.rs`, `fmc.rs`, `adc.rs`, `run/usb_registers.rs`) is the start-up code, the
-chip and the USB port; the image starts with the header of `image_header`. It uses no other crate of `mcu/`: direct
-dependencies are `gd32f3` and `cortex-m`.
+It is a workspace of its own beside `mcu/`: own `Cargo.toml`, `Cargo.lock`, toolchain file and target directory. It uses
+no code of the app or of the bootloader; the direct dependencies are `gd32f3` and `cortex-m`. Where it must agree with
+them (flash map, app record, FPGA header, CRC-32, battery floor, image header) it holds its own copy, and the host tests
+of `../mcu/loader-agreement` compare each copy with the original.
+The library half has no hardware: `no_std`, no allocation, `forbid(unsafe_code)`. The binary half is the start-up code,
+the chip and the USB port; the image starts with the header of `src/image_header.rs`. Which file is in which half: "Code".
 The binary also holds the memory functions (`src/mem.rs`: `memcpy`, `memmove`, `memset`, `memcmp`, the ARM
 `__aeabi_*` names), short volatile loops in place of the 2.4 KB of `compiler_builtins`; their host tests are
 `tests/mem.rs`.
 `src/cdc.rs` is a USB serial device for the loader: endpoint 0 and one CDC-ACM function, every descriptor in the one
 table of `src/cdc/descriptors.rs`. It has no data buffer: a received packet stays in its endpoint (NAK) until `read` takes
 it. A request it does not know is refused with STALL. `src/usb.rs` below it drives the chip's USB block by polling, with
-three fixed endpoints; `src/run/usb_registers.rs` is its access to the chip. `loader-agreement/tests/cdc/` runs both on
+three fixed endpoints; `src/run/usb_registers.rs` is its access to the chip. `../mcu/loader-agreement/tests/cdc/` runs both on
 a register model and compares them with `usb-device` + `usbd-serial`, the reference.
-Host tests: `cargo test -p ramloader --target x86_64-unknown-linux-gnu` (from `ramloader/`, its own workspace);
-the crate is a workspace member, so the workspace test run takes it.
+Build: `cargo build --release` in `ramloader/`. Host tests, same directory: `cargo test --target
+x86_64-unknown-linux-gnu`; the test run of `mcu/` does not include them.
+
+State: two read-only runs (HELLO, STATUS, READ, CRC) on a scope with the original firmware passed: all
+ten areas, 11,534,384 B, every CRC-32 of the bytes read equal to the loader's. No write by the loader has run on a scope
+yet; PROOF, CHECK, WRITE, BOOT and COMMIT have run in the host tests only.
 
 The host asks, the loader answers, one request at a time. The port is a plain serial port: a system
 service may send AT text to it, bytes arrive in any split, the browser may reopen the port in the middle
@@ -242,13 +247,36 @@ nothing else).
 
 ## Code
 
+Library (`src/lib.rs`), host-tested. Files are below `src/`.
+
 | file | what |
 |---|---|
 | `protocol/frame.rs` | `SYNC`, `encode`, `Parser` (`push`, `poll`, `idle`, `reset`), `IDLE_MS` |
-| `protocol/request.rs`, `reply.rs`, `area.rs` | the typed commands, `Request::{encode, decode}`, `Reply::{encode, decode}`, `Area`, `AreaTable`, `AreaSet`; one coded-value list per enum (`wire_enum!`) |
+| `protocol/request.rs`, `protocol/reply.rs`, `protocol/area.rs` | the typed commands, `Request::{encode, decode}`, `Reply::{encode, decode}`, `Area`, `AreaTable`, `AreaSet`; one coded-value list per enum (`wire_enum!`) |
 | `protocol/link.rs` | `Link`: parser + sequence rules + cached last reply; `Handler` = what the loader does with a `Request` |
-| `protocol/crc.rs` | `Crc32`, implemented for every `CrcUnit` |
-| `protocol/wire.rs` | bounds-checked field reading and writing |
+| `protocol/crc.rs`, `protocol/wire.rs` | the frame CRC (`Crc32`, for every `CrcUnit`); bounds-checked field reading and writing |
+| `layout.rs` | the flash map and its rules: `APP_BASE`, `APP_END`, `RECORD`, `STATUS_PAGE`, `CALIBRATION`, `OPT`, `DRIVE_BYTES`, `spec` (place, size, erase unit and `Rule` of each area), `read_ok`, `erase_ok`, `loader_app_writable` |
+| `areas.rs` | wire area to flash area, and the table HELLO lists |
+| `fpga_image.rs` | the FPGA flash: `BLOCK`, `SLOT_A_END`, `SLOT_B`, `erase_ok`, `program_ok`, `is_own_image` |
+| `formats.rs` | what the flash holds: app record (`APP_MAGIC`, `valid_app`), marker of our bootloader (`BOOT_MARKER`), `is_ours` |
+| `image_header.rs` | header of the loader image and its RAM: `MAGIC`, `FORMAT`, `LEN`, `LINK_ADDR`, `MAX_LEN`, `WORK`; `build.rs` puts them into the link script |
+| `bootwrite.rs`, `swap.rs` | bootloader write: `BOOTLOADER_MAX`, `BOOT_BUFFER`, `loader_boot_writable`; the order of the page writes |
+| `engine/mod.rs`, `engine/stream.rs`, `engine/commit.rs`, `engine/image.rs` | every command: the gates, CHECK and WRITE, BOOT and COMMIT, IMAGE |
+| `engine/device.rs` | the traits the engine runs over (`Memories`, `Environment`, `Crc32Stream`) |
+| `nor.rs`, `spi_flash.rs`, `bus_quiet.rs` | command sequences of an SPI flash; the two chips and what may be erased in them; the quiet rule of the SPI1 bus |
+| `flash.rs`, `crc.rs`, `battery.rs` | the internal flash as a trait; CRC-32 on the CRC unit; battery reading and floor (3500 mV) |
+| `cdc.rs`, `cdc/descriptors.rs`, `usb.rs`, `usb/registers.rs` | the USB serial device and the polling USB driver below it |
+| `runtime.rs` | timing and link state of the run loop |
+
+Binary (`src/main.rs`), the only code that touches the chip:
+
+| file | what |
+|---|---|
+| `start.rs` | vector table, start-up, `LOADER_VERSION` |
+| `run.rs`, `run/usb_registers.rs` | bring-up and run loop; access to the USB block |
+| `chip.rs` | internal flash, SPI flashes, battery and CRC unit behind the traits of the engine |
+| `gpio.rs`, `clock.rs`, `spi.rs`, `fmc.rs`, `adc.rs` | the registers of one block each |
+| `mem.rs` | the memory functions |
 
 The loader's main loop: for every received byte `link.push(byte)` and `while let Some(reply) =
 link.serve(&mut chip, &mut handler) { send(reply) }` (`Link::receive` does it for a slice); every 10 ms or
@@ -257,13 +285,47 @@ so, if a frame is incomplete and no byte came for `IDLE_MS`, `link.idle(...)`; o
 
 ## RAM map
 
-| addresses | use |
-|---|---|
-| 0x20000000 to 0x20001FFF | stack, 8 KB |
-| 0x20002000 to 0x20007FFF | the loaded image, 24 KB (`image_header`: `LINK_ADDR`, `MAX_LEN`; a link assert holds it) |
-| 0x20008000 to 0x2000D7FF | buffer for a whole bootloader, 22 KB (its flash region) |
-| 0x2000D800 to 0x2000FEFF | working memory: zeroed memory and the scratch buffers of the write engine (`image_header::WORK`; its own link region) |
-| 0x2000FF00 up | never touched: fault record and restart counter of the app and the bootloader |
+| addresses | use | owner |
+|---|---|---|
+| 0x20000000 to 0x20001FFF | stack, 8 KB, down from the image | `link.x` `_loader_stack_top` = `LINK_ADDR` |
+| 0x20002000 to 0x20007FFF | the loaded image, 24 KB; a link assert holds it | `src/image_header.rs` `LINK_ADDR`, `MAX_LEN` |
+| 0x20008000 to 0x2000D7FF | buffer for a whole new bootloader, 22 KB | `src/bootwrite.rs` `BOOT_BUFFER`, `BOOTLOADER_MAX` |
+| 0x2000D800 to 0x2000FEFF | working memory, 9984 B, not loaded: zeroed `.bss` (4564 B) and the scratch buffers of the write engine (5120 B) | `src/image_header.rs` `WORK` |
+| 0x2000FF00 up | never touched: fault record and restart counter of the app and the bootloader | end of `WORK` |
+
+## Size
+
+Loaded bytes (`arm-none-eabi-objcopy -O binary` of the release build) of the 24,576 of `MAX_LEN`, oldest state first. The
+drivers were replaced in parts built side by side: "alone" is a part on the state with the own flash map, without the others.
+
+| state | loaded | free |
+|---|---|---|
+| BOOT and COMMIT added | 22320 | 2256 |
+| own flash map, image header and record check | 22232 | 2344 |
+| own memory functions and SPI flash logic | 22184 | 2392 |
+| the same and own internal-flash and battery drivers | 22072 | 2504 |
+| the same without those, with own pin, clock and SPI drivers | 21232 | 3344 |
+| own USB driver alone | 20248 | 4328 |
+| all own drivers together | 19272 | 5304 |
+| own workspace, code in the gap behind the header (present) | 19184 | 5392 |
+
+The present image by module: the sizes `arm-none-eabi-nm -S` gives for functions and constants, each address once. A
+function counts for the module it is written in; what the compiler inlined counts for the caller. The assembler code of
+`start` has no size in the file: it counts up to the next symbol.
+
+| module | bytes | module | bytes | module | bytes |
+|---|---|---|---|---|---|
+| `engine` | 4896 | `usb` | 440 | `gpio` | 250 |
+| `protocol` | 3882 | `layout` | 364 | `start` | 240 |
+| `run` | 2712 | `spi` | 320 | `mem` | 178 |
+| `cdc` | 1808 | `crc` | 272 | `areas` | 156 |
+| `nor` | 664 | `formats` | 268 | `clock` | 126 |
+| `chip` | 560 | `swap` | 262 | `adc` | 118 |
+| `spi_flash`, `fpga_image` | 74 each | `fmc` | 64 | no module | 902 |
+
+"No module" is code of `core` and `compiler_builtins` and the pieces the compiler shares between functions. The sum is
+18,630; header 32, constants without a symbol 488 and alignment 34 make the 19,184. The deepest stack is 3560 of 8192 B
+(static count over the calls).
 
 ## Tests
 
