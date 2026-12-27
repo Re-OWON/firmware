@@ -28,14 +28,18 @@ REG = {
 COUPLING_GND = 2                    # fe_chN coupling code (iface.FeRow): GND
 # Timing the record model and the benches rely on (clocks):
 REC_D = 1  # rec.valid comes this many clocks after the clock behind the element's last raw beat
-# Settings write -> every element that leaves after this has no old setting in it: the low-pass is
-# settled (settings registers, stage registers, two boxcars of the longest length), then the sample
-# register (1) and the rec delay. In simulation the low-pass alone settles 9 clocks earlier (33
-# against 42); the sum is an upper bound.
-SETTLE_CLOCKS = LOWPASS_SETTLE_CLOCKS + 1 + REC_D
+# Record start (the write that applies sample_div, interleave, peak / acq_lp) -> every element that
+# leaves after this has no old setting in it. Parts: the low-pass is settled (settings registers,
+# stage registers, two boxcars of the longest length; an upper bound, in simulation 33 of 42), the
+# sample register, the rec delay. Not in the sum: the rows of the sample path, written at least
+# WRITE_GAP_MIN clocks before the start (iface.SAMPLE_PATH_CLOCKS). Simulated at acq_lp 4, two
+# lanes: an offset or threshold written in the clock of the start leaves 1 old element, written 1
+# clock earlier none.
+SAMPLE_REGISTER_CLOCKS = 1
+SETTLE_CLOCKS = LOWPASS_SETTLE_CLOCKS + SAMPLE_REGISTER_CLOCKS + REC_D
 # bits of the sample interval - 1: the largest reload the MCU writes, 2 x 500,000,000 - 1 (slowest
+# rate, dual-channel PEAK), is below 2^30
 INTERVAL_BITS = 30
-                                    # rate, dual-channel PEAK), is below 2^30
 # High resolution: the mean of 2^k samples, k = 0..15. The samples are added as sample x 2^(15 - k),
 # so the mean always sits in bits [15:23] of the sum and needs no output shifter. The sum starts at
 # half a code (2^14) for the rounding. 2^k samples of -128..127 x 2^(15 - k) + 2^14 fit 23 signed
@@ -80,7 +84,7 @@ class FrontEnd(wiring.Component):
         })
 
     def sample_path(self, m, g):
-        """pad sample -> 8-bit corrected sample D: 6 clocks (in reg, offset, clamp, MULT18 in + out, product, saturation),
+        """pad sample -> 8-bit corrected sample D: SAMPLE_PATH_CLOCKS = 6 (in reg, offset, clamp, MULT18 in + out, product, saturation),
         GND select inside the saturation register (loaded from the record: a coupling / position write applies 2 clocks later);
         the 7th clock is the sample register (elaborate, behind the acquisition low-pass)"""
         st = self.settings
