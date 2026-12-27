@@ -3,15 +3,19 @@
 mcu/ramloader/README.md, and a serial port (EmuPort) with a virtual clock and injectable faults. Host only; no port, no scope.
 Every behaviour cites its place in the README ("Sequence numbers", "Commands", "Write engine", "Error reply") or in
 mcu/ramloader/src/protocol/link.rs (Session::answer). What the README leaves open is marked ASSUMPTION.
-Reads: nothing. Writes: nothing. A library; run directly it refuses any argument."""
+Reads: stdin in `serve` mode (see Server). Writes: stdout in `serve` mode. A library; run as `ramloader_model.py serve` it is the model for
+the tests of the web page (ramloader.html); any other argument is refused."""
+import json
+import os
 import random
 import struct
 import sys
 import zlib
 from collections import Counter
 
-import ramloader_wire as W
-from ramloader_wire import AREAS, KINDS
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import ramloader_wire as W  # noqa: E402
+from ramloader_wire import AREAS, KINDS  # noqa: E402
 
 REASON = {name: code for code, name in W.REASONS.items()}
 NO_DETAIL = 0
@@ -20,6 +24,7 @@ SCAN_BYTES_PER_S = 2_000_000
 INTERNAL_BYTES = 0x80000
 BOOT_WRITE_S = 4.0           # the write of the bootloader after COMMIT (a stand-in: not measured)
 FPGA_AREAS = ("fpga_a", "fpga_b")
+WINDOW = 4096                # mcu/ramloader/src/engine WINDOW: the engine checks, erases and programs window by window
 
 
 class Unit:
@@ -94,6 +99,11 @@ class LoaderModel:
         self.busy_after = 0.0            # seconds the loader works with no host after the reply it just gave (COMMIT's write)
         self.commit_fault = False        # the write of COMMIT leaves the bootloader half written and BOOT unfinished (a flash fault)
         self.hang_after_commit = False   # the loader never answers again after its COMMIT reply
+        self.restart_in_commit = False   # the loader restarts during the write of COMMIT: half written BOOT, `unfinished` back to 0
+                                         # (it is RAM: README "Write engine"), no session after the COMMIT reply
+        self.restart_now = False
+        self.first_erase_s = 0.0         # seconds of the piece that closes the first differing 4 KB window of a WRITE (stream.rs
+                                         # process_unit + pre_erase_mark: the old mark is erased there, and the 64 KB block)
         self.read_glitch = {}            # (area, offset) -> byte mask, applied once to a READ reply: a transfer fault
         self.stream_glitch = {}          # (command, offset) -> byte mask, applied once to a received piece: a RAM fault
         self.slow = {}                   # command name -> seconds, to model a long command
@@ -129,6 +139,9 @@ class LoaderModel:
         except Refusal as err:
             frame, cost = W.encode(W.ERROR_KIND, seq, struct.pack("<BBI", err.reason, kind, err.detail)), 0.0
         self.last_reply = (frame, cost)
+        if self.restart_now:
+            self.restart_now, self.next_seq, self.last_reply, self.unfinished = False, None, None, set()
+            self.session_clear()
         return frame, cost
 
     def execute(self, kind, payload):
@@ -220,7 +233,10 @@ class LoaderModel:
         image = self.boot_ready[2]
         # README "Data piece": the COMMIT reply is sent, then the loader writes. README Commands/STATUS: it is alive afterwards and
         # answers STATUS and CRC (answer a of main, 12-26); a fault is shown by `unfinished`; it does not restart by itself.
-        if self.commit_fault:
+        if self.restart_in_commit:
+            self.unit.put("boot", 0, image[:len(image) // 2])
+            self.restart_now = True
+        elif self.commit_fault:
             self.unit.put("boot", 0, image[:len(image) // 2])
             self.unfinished.add("boot")
         else:
@@ -277,12 +293,30 @@ class LoaderModel:
         if offset == 0:
             stream = self.stream = Stream(command, key, flags)
             self.boot_ready = None if command == "BOOT" else self.boot_ready
+        before = len(stream.data)
         stream.data += data
+        extra = 0.0
         if command == "WRITE":
+            extra = self.first_window_cost(name, stream, start, before)
             self.program_ready_units(name, stream, start, unit_bytes)
         if len(stream.data) < total:
-            return struct.pack("<IB", len(stream.data), 0)
-        return self.finish(command, name, stream, start, crc)
+            body = struct.pack("<IB", len(stream.data), 0)
+        else:
+            body = self.finish(command, name, stream, start, crc)
+        if not extra:
+            return body
+        body, cost = body if isinstance(body, tuple) else (body, 0.0)
+        return body, cost + extra
+
+    def first_window_cost(self, name, stream, start, before):
+        """`first_erase_s` for the piece that completes the first 4 KB window (WINDOW of stream.rs) that differs from the flash."""
+        if getattr(stream, "erase_taken", False):
+            return 0.0
+        for lo in range(before // WINDOW * WINDOW, len(stream.data) // WINDOW * WINDOW, WINDOW):
+            if lo + WINDOW > before and self.unit.bytes_of(name, start + lo, WINDOW) != bytes(stream.data[lo:lo + WINDOW]):
+                stream.erase_taken = True
+                return self.first_erase_s
+        return 0.0
 
     def program_ready_units(self, name, stream, start, unit_bytes):
         """Units whose bytes are all in: erase and program the ones that differ from the flash (equal ones are skipped)."""
@@ -402,5 +436,162 @@ class EmuPort:
         self.reopened += 1
 
 
+class Server:
+    """`serve` mode: one JSON object per line in, one per line out, for a host program that runs the page's script against this model
+    (stdin/stdout, the clock is the virtual one of EmuPort). A request is {"op": NAME, ...}; the reply is {"ok": true, ...} or
+    {"error": TEXT}. Frames are hex text. Faults are chosen by name (op "fault"), never by code. Ops: new, new_port, unit, model,
+    fault, send, advance, reopen, query."""
+
+    SIZES = {"small": Unit.small, "real": Unit.real}
+    MODEL_SWITCHES = ("commit_fault", "hang_after_commit", "restart_in_commit")
+    UNIT_SETTINGS = ("battery_mv", "chip_id")
+
+    def __init__(self):
+        self.unit = self.port = self.faults = None
+        self.rules = {}
+
+    def handle(self, request):
+        method = getattr(self, "op_" + str(request.get("op")), None)
+        if method is None:
+            return {"error": "unknown op %r" % request.get("op")}
+        return method(request)
+
+    def op_new(self, request):
+        """A new unit (name "small" or "real", or {"drive_bytes", "slots": [a, gap, b], "seed"}) with a new port on a new model."""
+        size = request.get("unit", "small")
+        self.unit = self.SIZES[size]() if isinstance(size, str) else Unit(size["drive_bytes"], tuple(size["slots"]), size.get("seed", 1))
+        return self.install(EmuPort(self.unit, Faults()))
+
+    def op_new_port(self, request):
+        """The same unit and model behind a new port: the next run of a tool, which finds the unit as the last one left it."""
+        port = EmuPort(self.unit)
+        port.model = self.port.model
+        return self.install(port)
+
+    def install(self, port):
+        self.port, self.faults, self.rules = port, port.faults, {"request": {"lost": set(), "damaged": set(), "cut_kinds": set()},
+                                                                 "reply": {"lost": set(), "damaged": set(), "lost_kinds": set()}}
+        self.faults.request = lambda i, frame: self.damage("request", i, frame, 9)
+        self.faults.reply = lambda i, frame: self.damage("reply", i, frame, -1)
+        return {"ok": True}
+
+    def damage(self, side, index, frame, byte):
+        rule = self.rules[side]
+        if side == "request" and frame[4] in rule["cut_kinds"]:        # the link goes at this request: the loader never gets it
+            self.faults.cut_at = index
+            return None
+        if side == "reply" and frame[4] in rule["lost_kinds"]:
+            return None
+        if index in rule["lost"] or "all" in rule["lost"]:
+            return None
+        return flip_bit(frame, byte) if index in rule["damaged"] else frame
+
+    def op_unit(self, request):
+        for name, value in request.get("set", {}).items():
+            if name not in self.UNIT_SETTINGS:
+                return {"error": "unit has no setting %r" % name}
+            setattr(self.unit, name, value)
+        for poke in request.get("poke", []):
+            self.unit.memory[poke["memory"]][poke["offset"]] ^= poke["xor"]
+        return {"ok": True}
+
+    def op_model(self, request):
+        for name, value in request.get("set", {}).items():
+            if name == "slow":
+                self.port.model.slow = dict(value)
+            elif name == "first_erase_s":
+                self.port.model.first_erase_s = float(value)
+            elif name in self.MODEL_SWITCHES:
+                setattr(self.port.model, name, bool(value))
+            else:
+                return {"error": "model has no switch %r" % name}
+        return {"ok": True}
+
+    def op_fault(self, request):
+        name, model = request["name"], self.port.model
+        if name in ("request_lost", "request_damaged", "reply_lost", "reply_damaged"):
+            side, kind = name.split("_")
+            self.rules[side][kind] |= set(request["at"]) if request["at"] != "all" else {"all"}
+        elif name == "cut_at_request_of":
+            self.rules["request"]["cut_kinds"].add(W.KINDS[request["kind"]])
+        elif name == "reply_lost_of":
+            self.rules["reply"]["lost_kinds"].add(W.KINDS[request["kind"]] | W.REPLY_FLAG)
+        elif name == "no_kind_faults":
+            self.rules["request"]["cut_kinds"].clear()
+            self.rules["reply"]["lost_kinds"].clear()
+        elif name == "cut_at":
+            self.faults.cut_at = request["value"]
+        elif name == "reopen_fails":
+            self.faults.reopen_fails = bool(request["value"])
+        elif name == "read_glitch":
+            model.read_glitch[(request["area"], request["offset"])] = request["mask"]
+        elif name == "stream_glitch":
+            model.stream_glitch[(request["command"], request["offset"])] = request["mask"]
+        elif name == "cut_in_write":
+            model.on_piece = self.cut_once(request["offset"])
+        elif name == "battery_drop_in_write":
+            model.on_piece = self.battery_drop(request["offset"], request["mv"])
+        elif name == "no_hook":
+            model.on_piece = None
+        else:
+            return {"error": "unknown fault %r" % name}
+        return {"ok": True}
+
+    def cut_once(self, offset):
+        done = []
+
+        def cut(command, at):
+            if command == "WRITE" and at >= offset and not done:
+                done.append(at)
+                self.faults.cut_at = self.port.sent
+        return cut
+
+    def battery_drop(self, offset, mv):
+        def drop(command, at):
+            if command == "WRITE" and at >= offset:
+                self.unit.battery_mv = mv
+        return drop
+
+    def op_send(self, request):
+        self.port.send(bytes.fromhex(request["data"]))
+        return {"ok": True}
+
+    def op_advance(self, request):
+        data = self.port.receive(request["s"])
+        return {"ok": True, "data": data.hex(), "t": self.port.t, "down": self.port.down}
+
+    def op_reopen(self, request):
+        try:
+            self.port.reopen()
+        except OSError as err:
+            return {"error": str(err)}
+        return {"ok": True, "t": self.port.t}
+
+    def op_query(self, request):
+        port, model = self.port, self.port.model
+        answers = {"executed": lambda: dict(model.executed), "programmed": lambda: [list(x) for x in model.programmed],
+                   "erased": lambda: [list(x) for x in model.erased], "unfinished": lambda: sorted(model.unfinished),
+                   "reopened": lambda: port.reopened, "gone": lambda: model.gone, "proven": lambda: model.proven,
+                   "sent": lambda: port.sent, "now": lambda: port.t, "battery_mv": lambda: self.unit.battery_mv,
+                   "bytes": lambda: self.unit.bytes_of(request["area"], request["offset"], request["length"]).hex()}
+        if request["what"] not in answers:
+            return {"error": "unknown query %r" % request["what"]}
+        return {"ok": True, "value": answers[request["what"]]()}
+
+
+def serve(lines, out):
+    """Answer every line of `lines` with one line on `out` until the lines end."""
+    server = Server()
+    for line in lines:
+        try:
+            reply = server.handle(json.loads(line))
+        except (KeyError, ValueError, TypeError, AttributeError) as err:
+            reply = {"error": "%s: %s" % (type(err).__name__, err)}
+        out.write(json.dumps(reply) + "\n")
+        out.flush()
+
+
 if __name__ == "__main__":
-    sys.exit("ramloader_model.py is a library: run ramloader.py --emu")
+    if sys.argv[1:] != ["serve"]:
+        sys.exit("ramloader_model.py is a library: run ramloader.py --emu; `ramloader_model.py serve` is the model for the page tests")
+    serve(sys.stdin, sys.stdout)

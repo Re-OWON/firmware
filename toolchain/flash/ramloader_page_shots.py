@@ -1,0 +1,34 @@
+#!/usr/bin/env python3
+"""Screenshots of the drawing of ramloader.html: seven states of the page (first view, connected without backup, backup proven, writing, link
+lost during a write, bootloader confirmation, after an error), each at 1400 and 400 px, light and dark (ramloader_page_shots.mjs, headless
+Chrome from file://; a console error fails the run). Reads: ramloader.html, the oracle of ramloader_page_test.py. Writes the PNG files into
+the directory given and HTML copies into a temporary directory. Opens no serial port. Run: python3 -I toolchain/flash/ramloader_page_shots.py OUTDIR"""
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import ramloader_page_test as T  # noqa: E402
+
+
+def main():
+    node, chrome = shutil.which("node"), shutil.which("google-chrome") or shutil.which("chromium")
+    if node is None or chrome is None or len(sys.argv) != 2:
+        print("usage: ramloader_page_shots.py OUTDIR (needs node and google-chrome)")
+        return 1
+    with tempfile.TemporaryDirectory() as tmp:
+        oracle = os.path.join(tmp, "oracle.json")
+        with open(oracle, "w") as f:
+            json.dump(T.oracle(), f)
+        run = subprocess.run([node, os.path.join(HERE, "ramloader_page_shots.mjs"), os.path.join(HERE, "ramloader.html"), oracle,
+                              os.path.join(HERE, "ramloader_model.py"), os.path.abspath(sys.argv[1]), os.path.join(tmp, "html"), chrome],
+                             timeout=170, check=False)
+    return run.returncode
+
+
+if __name__ == "__main__":
+    sys.exit(main())

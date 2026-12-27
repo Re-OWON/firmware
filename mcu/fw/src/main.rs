@@ -102,7 +102,7 @@ mod instrument;
     )
 )]
 mod keypad;
-mod memmove;
+extern crate memmove as _; // the strong `memmove` symbols and their ARM names
 #[cfg(test)]
 mod msc_refused_tests;
 #[cfg(test)]

@@ -1,0 +1,117 @@
+// The states of ramloader.html for the screenshots of its drawing: each state is made by the page's own Controller over the fake port and
+// the model of the loader (ramloader_page_rig.mjs, the helpers of the page test), written as JSON, then drawn by the page's own RLPage.draw
+// in a per-shot copy of the HTML (a script appended to the copy; the page itself has no test branch). Headless Chrome takes the pictures and
+// every console message of level error fails the run. Run by ramloader_page_shots.py, which gives the arguments:
+// HTML path, oracle JSON path, model path, output directory, scratch directory, Chrome path. Opens no serial port.
+import {spawnSync} from "node:child_process";
+import {readFileSync, writeFileSync, mkdirSync} from "node:fs";
+import {join} from "node:path";
+import {makeHarness, blob} from "./ramloader_page_rig.mjs";
+
+const [htmlPath, oraclePath, modelPath, outDir, scratch, chrome] = process.argv.slice(2);
+const html = readFileSync(htmlPath, "utf8");
+const RL = new Function(/<script>([\s\S]*?)<\/script>/.exec(html)[1] + "\nreturn RL;")();
+const {model, MemDir, newUnit} = makeHarness({RL, ORACLE: JSON.parse(readFileSync(oraclePath, "utf8")), modelPath});
+const PIECE = RL.WIRE.PIECE_BYTES;
+const fileOf = (name, bytes) => ({name, arrayBuffer: async () => Uint8Array.from(bytes).buffer});
+
+// ---------------------------------------------------------------- the seven states, each from a fresh unit
+const snapshot = (s) => JSON.parse(JSON.stringify(s));
+
+async function page(onState = () => {}) {
+  const rig = await newUnit(), c = new RL.Controller({serial: rig.serial, clock: rig.clock, folderSupported: true, download() {}, date: () => "2026-12-26T00:00:00+00:00",
+    onChange: (s) => onState(s)});
+  const ok = async (promise) => { const r = await rig.run(promise); if (!r.ok) throw new Error(`step failed: ${r.text}`); };
+  return {rig, c, ok};
+}
+const proven = async (extra) => { const p = await page(extra); await p.ok(p.c.connect()); await p.ok(p.c.backupFolder(new MemDir())); return p; };
+
+const BUILDERS = {
+  "1_first_view": async () => (await page()).c.state,
+  "2_connected_no_backup": async () => { const p = await page(); await p.ok(p.c.connect()); return p.c.state; },
+  "3_backup_proven": async () => {
+    const p = await proven();
+    await p.c.chooseFile("app", fileOf("hds307s-fw.bin", blob(30000, 3)));
+    await p.c.chooseFile("fpga_a", fileOf("fpga-image.bin", blob(150000, 4)));
+    return p.c.state;
+  },
+  "4_writing": async () => {
+    let shown = null;
+    const p = await proven((s) => { if (!shown && s.busy === "write" && s.progress && s.progress.what === "write" && s.progress.done >= 0.45 * s.progress.total) shown = snapshot(s); });
+    await p.c.chooseFile("fpga_a", fileOf("fpga-image.bin", blob(150000, 4)));
+    await p.c.chooseFile("app", fileOf("hds307s-fw.bin", blob(30000, 3)));
+    await p.ok(p.c.write());
+    return shown;
+  },
+  "5_link_lost_in_write": async () => {
+    const p = await proven();
+    await p.c.chooseFile("fpga_a", fileOf("fpga-image.bin", blob(150000, 4)));
+    await model.fault("cut_in_write", {offset: 70 * PIECE});
+    await model.fault("reopen_fails", {value: true});
+    const r = await p.rig.run(p.c.write());
+    if (r.ok) throw new Error("the write was meant to lose its link");
+    return p.c.state;
+  },
+  "6_bootloader_confirmation": async () => {
+    const p = await proven();
+    await p.c.chooseFile("boot", fileOf("bootloader.bin", blob(12000, 6)));
+    return p.c.state;
+  },
+  "7_after_an_error": async () => {
+    const p = await proven();
+    await p.c.chooseFile("fpga_a", fileOf("fpga-image.bin", blob(150000, 4)));
+    await model.call({op: "unit", set: {battery_mv: 3000}});
+    const r = await p.rig.run(p.c.write());
+    if (r.ok) throw new Error("the write was meant to be refused for the battery");
+    return p.c.state;
+  },
+};
+
+// ---------------------------------------------------------------- Chrome
+// Headless Chrome keeps a layout width of at least 500 px in --dump-dom, so the height of a page at 400 px is measured in an iframe of that
+// width. The value of preferredColorScheme that gives the dark scheme is read from the page itself (matchMedia), not assumed.
+const FLAGS = ["--headless=new", "--no-sandbox", "--disable-gpu", "--hide-scrollbars", "--enable-logging=stderr", "--v=0", "--allow-file-access-from-files"];
+
+// Runs Chrome; a console message of level error or an uncaught error fails the run.
+function chromeCall(args) {
+  const r = spawnSync(chrome, [...FLAGS, ...args], {encoding: "utf8", timeout: 60000, maxBuffer: 1 << 26});
+  if (r.status !== 0) throw new Error(`chrome: ${r.status} ${r.stderr.slice(-300)}`);
+  const errors = r.stderr.split("\n").filter((l) => /CONSOLE/.test(l) && /(ERROR|Uncaught)/i.test(l));
+  if (errors.length) throw new Error(`console error: ${errors.join(" | ")}`);
+  return r.stdout;
+}
+
+const DARK_QUERY = "matchMedia('(prefers-color-scheme: dark)').matches";
+const measure = (width, target) => `<iframe id="f" src="file://${target}" style="width:${width}px;height:1000px;border:0"></iframe><script>
+  document.getElementById("f").onload = () => { const w = document.getElementById("f").contentWindow;
+    document.title = JSON.stringify({h: Math.ceil(w.document.documentElement.scrollHeight), dark: w.${DARK_QUERY}}); };</script>`;
+const unquote = (out) => JSON.parse(/<title>(.*?)<\/title>/.exec(out)[1].replace(/&quot;/g, '"'));
+
+function shoot(name, state, width, dark) {
+  const tag = `${name}_${width}_${dark ? "dark" : "light"}`, page = join(scratch, `${tag}.html`), meter = join(scratch, `${tag}_measure.html`);
+  writeFileSync(page, html.replace("</body>", `<script>RLPage.draw(${JSON.stringify(state)});</script></body>`));
+  writeFileSync(meter, measure(width, page));
+  const scheme = `--blink-settings=preferredColorScheme=${dark ? DARK : 1 - DARK}`;
+  const info = unquote(chromeCall([scheme, "--virtual-time-budget=3000", `--window-size=${width},1000`, "--dump-dom", `file://${meter}`]));
+  if (info.dark !== dark) throw new Error(`${name}: the colour scheme asked for is not the one the page got`);
+  const png = join(outDir, `${tag}.png`);
+  chromeCall([scheme, `--window-size=${width},${info.h}`, `--screenshot=${png}`, `file://${page}`]);
+  return png;
+}
+
+mkdirSync(outDir, {recursive: true});
+mkdirSync(scratch, {recursive: true});
+let DARK = 0;                                   // the Blink value of the dark scheme; found below
+for (const v of [0, 1]) {
+  const probe = join(scratch, `probe${v}.html`);
+  writeFileSync(probe, `<script>document.title = JSON.stringify({dark: ${DARK_QUERY}});</script>`);
+  if (unquote(chromeCall([`--blink-settings=preferredColorScheme=${v}`, "--dump-dom", `file://${probe}`])).dark) DARK = v;
+}
+const written = [];
+for (const [name, build] of Object.entries(BUILDERS)) {
+  const state = await build();
+  for (const [width, dark] of [[1400, false], [400, false], [1400, true], [400, true]]) written.push(shoot(name, state, width, dark));
+  writeFileSync(join(scratch, `${name}.json`), JSON.stringify(state, null, 1));
+}
+console.log(written.join("\n"));
+model.close();

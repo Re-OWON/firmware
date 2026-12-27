@@ -32,6 +32,7 @@ usbmsc = { path = "../usbmsc", features = ["scsi", "bbb"] }
 sessionguard = { path = "../sessionguard" }   # the stale-mount rule (two flags), host-tested
 scpi = { path = "../scpi" }
 usbtmc = { path = "../usbtmc" }
+memmove = { path = "../memmove" }   # memmove and its ARM ABI names (the strong symbols; fast flash by the module `hot`)
 
 [features]
 default = ["debug-cmds"]  # the unit image has every debug command

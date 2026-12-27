@@ -151,7 +151,22 @@ fn main() {
     } else {
         ("0x08000000".into(), "reset_hold")
     };
-    let script = script.replace("@ORIGIN@", &origin).replace("@RESET@", reset);
+    // Only the variants that start the RAM loader (run.rs, not swap) prove its image region is
+    // free RAM. The numbers are settings::loader_image LINK_ADDR and LINK_ADDR + MAX_LEN; a host
+    // test (boot::tests) holds them equal to the constants.
+    let loader_assert = if env::var_os("CARGO_FEATURE_SWAP").is_some() {
+        String::new()
+    } else {
+        concat!(
+            "ASSERT(_ebss <= 0x20002000, \"the bootloader statics reach into the RAM loader image region\");\n",
+            "ASSERT(_boot_stack_top - 4096 >= 0x20008000, \"less than 4 KB between the RAM loader image and the bootloader stack\");"
+        )
+        .into()
+    };
+    let script = script
+        .replace("@ORIGIN@", &origin)
+        .replace("@RESET@", reset)
+        .replace("/*@LOADER_RAM_ASSERT@*/", &loader_assert);
     fs::write(out.join("link.x"), script).unwrap();
     println!("cargo:rustc-link-search={}", out.display());
 }

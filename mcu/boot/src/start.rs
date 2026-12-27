@@ -134,6 +134,16 @@ pub fn jump() -> ! {
     }
 }
 
+#[cfg(all(feature = "rescue", not(feature = "swap")))]
+/// Start the RAM loader at `entry` (a Thumb address inside the image at `LINK_ADDR`). The image
+/// was checked (header, link address, CRC) and its entry sets up its own stack, vector table and
+/// clocks as its first action, so the bootloader only masks interrupts and branches; PRIMASK stays
+/// 1 and nothing of the bootloader is used after.
+pub fn jump_loader(entry: u32) -> ! {
+    // SAFETY: `entry` is a checked Thumb address in free RAM; the loader takes over the core state.
+    unsafe { asm!("cpsid i", "bx {0}", in(reg) entry, options(noreturn)) }
+}
+
 #[panic_handler]
 fn panic(_: &core::panic::PanicInfo) -> ! {
     // The watchdog resets (a debugger that holds it finds the loop).
