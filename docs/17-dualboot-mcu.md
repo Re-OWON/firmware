@@ -171,29 +171,35 @@ the backup; INSTALL.md says it as delete files or format.
 ## RAM loader
 
 A second program that runs from RAM with its own USB serial port and reads, checks and writes the flash areas below on the
-request of a host (`mcu/ramloader`; frame, commands and error replies: `mcu/ramloader/README.md`). It is the way to take a
-backup of the unit's three flash chips and to write the app, the FPGA image and the drive without the user drive and the
-update flag. The host side is a tool of the authors' toolchain (not published). Status: the code and its host tests are in
-the tree; nothing of this chapter has run on a unit yet ("not yet run on a unit"). The COMMIT step, the write of the
-bootloader area, is not built: the loader refuses BOOT and COMMIT with `NotReady`, and this chapter says nothing
-of how that step will work.
+request of a host. Its source is a workspace of its own, `ramloader/`, which uses no code of the app or the bootloader;
+frame, commands, error replies and size are in `ramloader/README.md`. It is the way to take a backup of the scope's three
+flash chips and to write the app, the bootloader, the FPGA image and the drive without the user drive and the update flag.
+The host tool for backup and writing belongs to the authors' toolchain (not published).
+
+Status:
+- Done: two read-only runs on a scope with the original firmware V8.8.2. All ten areas were read, 11,534,384 B; the CRC-32 of
+  the bytes read equals the one the loader computes in every area, the internal flash equals a read over SWD, and both runs
+  gave the same ten CRC-32s.
+- Not yet run on a scope: every write (APP, FPGA, DRIVE, BOOT with COMMIT), the backup proof, and the start from our app. The
+  code and its host tests are in the tree.
+- Open: the first install of our firmware through the loader, and an interface to the loader in our bootloader. Their design
+  is not decided; this chapter does not describe them.
 
 ### Starting the loader
 
-- From our app, over the console (`RAMLOAD`, `RAMLOADW`, `RAMLOADGO`, `RAMLOADX`: `mcu/console/README.md`). The host sends the
-  image line by line into the staging buffer; the acquisition stops while it does (5 s without a line drops the take).
+- From our app (not yet run on a scope), over the console (`RAMLOAD`, `RAMLOADW`, `RAMLOADGO`, `RAMLOADX`:
+  `mcu/console/README.md`). The host sends the image line by line into the staging buffer; the acquisition stops while it does (5 s without a line drops the take).
   `RAMLOADGO` checks header, link address, length, entry and CRC (below), the battery floor and that no drive transfer runs,
   draws the page "Starting the RAM loader", detaches the USB device, copies the image to its link address and branches to it.
   The loader then appears as the USB serial device 5345:1236, product "HDS307S loader".
-- From our bootloader, file `1:/RAMLOAD.BIN` (`mcu/boot/src/loader.rs`, `run.rs`). Only when there is no valid app and no usable
-  `REOWON.UPP`, the System key is not held and fewer than 3 restarts came in a row (`crash_count::RESCUE_AT`); the rescue
-  drive then is the path as before. The file must be 32 bytes to 24 KB and pass the header check. The bootloader reads the
-  drive and writes nothing. A unit has this path only when its bootloader was built from a tree that has it.
+- From the original firmware V8.8.2, over its USB serial port: `toolchain/ramlaunch/` (a Web Serial page and a Node.js
+  driver over one library), described in [50-stock-ram-launch.md](50-stock-ram-launch.md). Both read-only runs started here.
+- From our bootloader: open (see "Status").
 
 ### Image header
 
-The first 32 bytes of the loader image (`mcu/settings/src/loader_image.rs`, filled by the link script `mcu/ramloader/link.x`,
-CRC word by a host step). Little endian.
+The first 32 bytes of the loader image (`ramloader/src/image_header.rs`, filled by the link script `ramloader/link.x`,
+CRC word by a host step; our app checks it with its own copy, `mcu/settings/src/loader_image.rs`). Little endian.
 
 | Offset | Size | Field |
 |---|---|---|
@@ -215,21 +221,22 @@ bytes at hand, an entry that is even, inside the header or outside the image, a 
 | Addresses | Use |
 |---|---|
 | 0x20000000-0x20001FFF | the loader's stack, 8 KB; it grows down from the link address |
-| 0x20002000-0x20007FFF | the loaded image, 24 KB (`LINK_ADDR`, `MAX_LEN`); header, vectors, code, data. A link assert holds the image inside it; the bootloader's statics end below it and its stack stays above 0x20008000 (link asserts in `mcu/boot/build.rs`) |
-| 0x20008000-0x2000D7FF | 22 KB kept free for a whole bootloader image; not used by any step that is built |
-| 0x2000D800-0x2000FEFF | working memory (`settings::loader_image::WORK`): the zeroed `.bss` and the scratch buffers of the write engine; not part of the image, not loaded |
+| 0x20002000-0x20007FFF | the loaded image, 24 KB (`LINK_ADDR`, `MAX_LEN` in `ramloader/src/image_header.rs`); header, vectors, code, constants. A link assert holds the image inside it |
+| 0x20008000-0x2000D7FF | 22 KB: a whole new bootloader image between BOOT and COMMIT (`BOOT_BUFFER` in `ramloader/src/bootwrite.rs`) |
+| 0x2000D800-0x2000FEFF | working memory (`WORK` in `ramloader/src/image_header.rs`): the zeroed `.bss` and the scratch buffers of the write engine; not part of the image, not loaded |
 | 0x2000FF00 up | never touched: fault record and restart count of the app and the bootloader |
 
 ### Areas
 
-The loader has one fixed table of areas (`mcu/ramloader/src/areas.rs` over `boot/src/layout.rs`); HELLO lists it. A host names an
+The loader has one fixed table of areas (`ramloader/src/areas.rs` over `ramloader/src/layout.rs`); HELLO lists it. A host names an
 area and, for the ranges, an offset and length in whole erase units; the loader refuses any other. The access is that of a
-unit with our layout (our bootloader or an app record is found at the flash base); on any other layout every area is read only.
+unit with our layout (the marker of our bootloader or the magic of the app record is in the flash); on any other layout,
+the original firmware included, every area is read only.
 
 | Code | Area | Where | Size | Unit | Access |
 |---|---|---|---|---|---|
 | 1 | INTERNAL | internal flash 0x08000000-0x0807FFFF | 512 KB | 4 B | read only: the backup, and the proof of it |
-| 2 | BOOT | 0x08000000-0x08005FFF | 24 KB | 2 KB | whole only; written by no step that is built |
+| 2 | BOOT | 0x08000000-0x08005FFF | 24 KB | 2 KB | whole image only, at most 22 KB, through BOOT and COMMIT (below) |
 | 3 | APP | 0x08006000-0x0807CFFF | 487,424 B | 2 KB | whole image only; its record (last 16 B) is written last |
 | 4 | STATUS | 0x0807D000-0x0807D7FF | 2 KB | 2 KB | read only |
 | 5 | CAL | 0x0807D800-0x0807FFFF | 10 KB | 2 KB | read only |
@@ -239,32 +246,39 @@ unit with our layout (our bootloader or an app record is found at the flash base
 | 9 | GAP | SPI1 0x0C0000-0x0FFFFF (the jump record lies at 0x0D0000) | 256 KB | 64 KB | read only |
 | 10 | FPGA_B | SPI1 0x100000-0x1FFFFF (slot B, the failsafe image) | 1 MB | 64 KB | as FPGA_A, and only with the unfreeze flag |
 
-Rules that hold before any erase (`README.md`, "Write engine"): a WRITE needs a passed CHECK of the same stream (the whole data
+Rules that hold before any erase (`ramloader/README.md`, "Write engine"): a WRITE needs a passed CHECK of the same stream (the whole data
 arrived and its CRC-32 matched), the proof of a backup (the host sends the CRC-32 it read over the whole internal flash and the
 loader computes the same CRC itself), a battery reading of 3500 mV or more (the 3.4 V flash rule through the board's reading),
 answering chip and flash ids and a quiet SPI1 bus. A unit that already equals the new data is skipped. The old validity mark
 (APP record page, FPGA block 0) is erased first and written last, after a read-back CRC-32 of the whole range; an area whose
 mark is not written yet is in the `unfinished` set of HELLO and STATUS. An FPGA unit of 64 KB does not fit the loader's RAM:
 for it the promise rests on the CHECK pass, the mark written last and the failsafe slot, not on holding the unit before its
-erase (`README.md`, "RAM and the confirm-before-erase promise").
+erase (`ramloader/README.md`, "RAM and the confirm-before-erase promise").
+
+The bootloader goes its own way (`ramloader/README.md`, "Bootloader write"): BOOT brings the whole image into RAM and checks its
+CRC-32 and its form, COMMIT repeats length and CRC-32 and is refused without the backup proof, without a valid app, while
+another area is unfinished or below the battery floor. Then page 0 first gets the vectors of the app, the other pages follow,
+and page 0 is written last. An equal image writes no page.
 
 ### What a failure leaves
 
-The loader writes only after a CHECK and a proof; each failure below is read from the code, none has been cut on a unit yet.
+The loader writes only after a CHECK and a proof; each failure below is read from the code; no write has run on a scope yet, and
+none of the failures has been provoked on one.
 The `unfinished` set lives in the loader's RAM: it is gone when the loader restarts, and the bytes in the flash then say what
 is left (the app record, the FPGA header).
 
 | Failure | During CHECK or backup | During APP | During FPGA_A | During DRIVE | During BOOT |
 |---|---|---|---|---|---|
-| bad or missing data | a wrong CRC-32 is `CrcMismatch`, a lost frame is sent again by the host (same sequence number, answered once); nothing is written | a piece of other data than the CHECK saw is caught before its unit is erased; a piece out of order is refused and changes nothing | same | same | not built |
-| USB link lost, host gone | nothing to lose; the loader waits, a backup folder has no manifest until its last file | the loader waits; 30 minutes without a valid request switch the unit off; after a reconnect HELLO names the unfinished area, the host sends the proof and CHECK again and WRITE skips the units already equal | same | same, units already written are skipped | not built |
-| power cut | nothing written; a backup folder without manifest is no backup | the app record was erased first, so the app is not valid: the bootloader takes `REOWON.UPP` from the drive, else the loader file if the bootloader has it, else the rescue drive | slot A has no valid image (block 0 header erased first); window W4 of "Install and way back"; holding the Save key at power-on makes the FPGA load slot B (section "Save held at power-on", not tested behind our bootloader) | the file system may be damaged; no mark on the unit says so, only the host's manifest knows what the drive held | not built; the bootloader swap of the install has two spans with no start, window W3 (page 0 erased until its reset vector is written, twice) |
-| flash fault | the CRC differs: reported | 5 tries per erase and per program, then `FlashFault` with the address; no record is written | same, no header | same | not built |
-| watchdog | the loader kicks it in every wait | a hang resets the unit within about 19 s: the same as a power cut | same | same | not built |
+| bad or missing data | a wrong CRC-32 is `CrcMismatch`, a lost frame is sent again by the host (same sequence number, answered once); nothing is written | a piece of other data than the CHECK saw is caught before its unit is erased; a piece out of order is refused and changes nothing | same | same | the image is only in RAM: a wrong CRC-32 is `CrcMismatch`, a file that is not our bootloader `NotReady`; nothing is written |
+| USB link lost, host gone | nothing to lose; the loader waits, a backup folder has no manifest until its last file | the loader waits; 30 minutes without a valid request switch the unit off; after a reconnect HELLO names the unfinished area, the host sends the proof and CHECK again and WRITE skips the units already equal | same | same, units already written are skipped | before COMMIT nothing is written; after its reply the loader writes without the host, and HELLO names BOOT as unfinished only if a page failed |
+| power cut | nothing written; a backup folder without manifest is no backup | the app record was erased first, so the app is not valid: the bootloader takes `REOWON.UPP` from the drive, else it shows the rescue drive | slot A has no valid image (block 0 header erased first); window W4 of "Install and way back"; holding the Save key at power-on makes the FPGA load slot B (section "Save held at power-on", not tested behind our bootloader) | the file system may be damaged; no mark on the unit says so, only the host's manifest knows what the drive held | the old bootloader, a page 0 that starts the app, or the new bootloader; two spans of page 0 have no start, window W3 (below) |
+| flash fault | the CRC differs: reported | 5 tries per erase and per program, then `FlashFault` with the address; no record is written | same, no header | same | 5 tries per page; then BOOT is unfinished, the image stays in RAM and the same COMMIT can be sent again |
+| watchdog | the loader kicks it in every wait | a hang resets the unit within about 19 s: the same as a power cut | same | same | same |
 
 The two page-0 spans, named: the first is the erase of page 0 of the bootloader until the interim vector words (stack pointer and
 reset vector) are written, the second the same for the final page 0. Each takes about 0.1 s (as in W3); a cut inside one leaves no
-reset vector and needs an SWD probe (window W3). The loader's own BOOT step, which is not built, is not described here.
+reset vector and needs an SWD probe (window W3). The loader's COMMIT has the same two spans (`ramloader/src/swap.rs`).
+While page 0 does not start a bootloader, the loader refuses a WRITE over a valid app (`NotReady`): COMMIT comes first.
 
 ## Status page: the update flag as a log
 

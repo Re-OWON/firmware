@@ -97,9 +97,13 @@ to the drive that appears and wait 3 seconds. The scope restarts and tries again
 
 For a scope that already runs the Re:OWON firmware. The RAM loader is a small second program that the firmware starts from the
 PC. It reads the scope's three flash chips into a folder on the PC, and writes the firmware, the FPGA image and the drive
-back. Its image and its PC tool belong to the authors' toolchain and are not published yet; not yet run on a unit. The
-loader does not write the bootloader: that step is not built, and the loader refuses it. Developer view:
+back. Its source is in `ramloader/`; the PC tool belongs to the authors' toolchain and is not published yet. Developer view:
 [17-dualboot-mcu.md](17-dualboot-mcu.md), section "RAM loader".
+
+**What has been tried:** reading. Two runs read all three chips of a scope with the original firmware, and every checksum was
+right. **Not yet run on a scope:** the start from the Re:OWON firmware (step 1) and everything that writes (step 3), so
+the parts about writing and about cuts describe the program, not an experience. **Open:** the first install of the
+Re:OWON firmware through the loader. Until that is decided, install as described above.
 
 You need the charger connected, a battery reading of 3.5 V or more (the loader refuses to write below it), the USB cable, and
 a PC folder with room for about 11 MB for each backup.
@@ -114,7 +118,7 @@ a PC folder with room for about 11 MB for each backup.
    `manifest.json` is no backup. Keep the folder.
 3. **Put back or write.** The tool writes to the scope only after a backup was proven to the loader: you name the backup folder in
    every writing command. It writes the firmware and the FPGA image of a `REOWON.UPP` (`update`), the drive from
-   `drive.bin` (`write drive`), the failsafe slot only when you say so (`--unfreeze`). It writes only what differs and reads
+   `drive.bin` (`write drive`), the bootloader (`boot`), the failsafe slot only when you say so (`--unfreeze`). It writes only what differs and reads
    every unit back. The loader writes images of ours: it refuses an FPGA image of the original firmware.
 4. **Leave.** Reset or switch the scope off with the power key; it starts the firmware again.
 
@@ -130,6 +134,8 @@ A cut during these steps:
   (as in "When a step is refused").
 - **Power cut during the write of the FPGA image:** the same moment as item 4 of "Power cuts" (about a minute): a scope with
   no valid FPGA image in slot A, with the same repair (flash clip or the FPGA's JTAG).
+- **Power cut during a write of the bootloader:** the scope starts with the old bootloader, straight into the firmware, or with
+  the new bootloader. In two moments of about 0.1 s each it does not start at all any more and needs an SWD probe.
 - **Power cut during a write of the drive:** the drive may be damaged. Format it from the PC when it shows up, or put
   `drive.bin` back.
 
