@@ -460,3 +460,17 @@ impl<H: Hardware> usb_device::bus::UsbBus for UsbBus<H> {
         });
     }
 }
+
+impl<H: Hardware> UsbBus<H> {
+    /// Clock on and the bus itself, for a device that takes it by value instead of usb-device's
+    /// allocator.
+    pub fn by_value(peripheral: &'static Peripheral<H>) -> Self {
+        peripheral.hardware.enable_clock();
+        UsbBus {
+            peripheral,
+            endpoints: [Endpoint::default(); ENDPOINT_COUNT],
+            next_free_packet_ram: ENDPOINT_COUNT * 8,
+            interfaces: Mutex::new(Cell::new(InterfaceEndpoints::new())),
+        }
+    }
+}
