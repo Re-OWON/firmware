@@ -45,8 +45,9 @@ export function makeHarness({RL, ORACLE, modelPath}) {
 
   // ---------------------------------------------------------------- a Link port straight on the model (no streams, no timers)
   class ModelPort {
-    constructor() { this.t = 0; }
+    constructor() { this.t = 0; this.pinText = ORACLE.image.pin; }
     now() { return this.t; }
+    loaderPin() { return RL.parsePin(this.pinText); }
     async send(bytes) { await model.call({op: "send", data: hex(bytes)}); }
     async receive(waitS) { const r = await model.call({op: "advance", s: waitS}); this.t = r.t; return unhex(r.data); }
     async sleep(seconds) { await this.receive(seconds); }

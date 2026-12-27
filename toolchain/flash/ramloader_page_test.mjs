@@ -10,6 +10,12 @@ const ORACLE = JSON.parse(readFileSync(oraclePath, "utf8"));
 const scripts = [...readFileSync(htmlPath, "utf8").matchAll(/<script>([\s\S]*?)<\/script>/g)];
 assert.equal(scripts.length, 2, "the page has two scripts: the core and the drawing (the test runs the core)");
 const RL = new Function(scripts[0][1] + "\nreturn RL;")();
+// The page's core with another pin line (null: none): the pages a user can have. RL itself holds the pin of the model's image.
+const PIN_LINE = /^const LOADER_PIN = .*;$/m;
+function coreWithPin(text) {
+  assert.ok(PIN_LINE.test(scripts[0][1]));
+  return new Function(scripts[0][1].replace(PIN_LINE, () => `const LOADER_PIN = ${text === null ? "null" : `'${text}'`};`) + "\nreturn RL;")();
+}
 
 // the model of the loader, the virtual clock, the fake navigator.serial and the fake folder: ramloader_page_rig.mjs (shared with the shots)
 import {makeHarness, unhex, hex, blob} from "./ramloader_page_rig.mjs";
@@ -92,6 +98,9 @@ test("constants equal those of ramloader_wire.py and ramloader.py (DONE 4)", () 
   same([...RL.SYNC], ORACLE.sync);
   same(RL.WIRE, ORACLE.wire);
   same(RL.KINDS, ORACLE.kinds);
+  same(RL.WRITE_KINDS, ORACLE.write_kinds);
+  same(RL.IMAGE_FIELDS, ORACLE.image.fields);
+  same(RL.LOADER_LIMITS, ORACLE.image.limits);
   same(RL.AREAS, ORACLE.areas);
   same(RL.ACCESS, ORACLE.access);
   same(Object.fromEntries(Object.entries(RL.REASONS).map(([code, name]) => [String(code), name])), ORACLE.reasons);
@@ -1330,6 +1339,118 @@ test("stream: a loader that keeps asking for another offset ends after three res
 });
 
 //@GROUP-END
+// ---- the pin of the loader image (the tool: ramloader_pin_test.py)
+const pinWith = (fields) => JSON.stringify({...JSON.parse(ORACLE.image.pin), ...fields});
+const REFUSED_PINS = {
+  "no pin": [null, "No loader image is pinned"], "wrong header CRC": [pinWith({header_crc: "00000001"}), "not the pinned one"],
+  "wrong read-only CRC": [pinWith({read_only_crc: "00000001"}), "not the pinned one"], "wrong size": [pinWith({image_length: 22500}), "not the pinned one"],
+  "wrong read-only size": [pinWith({read_only_length: 22396}), "not the pinned one"], "damaged pin": [ORACLE.image.damaged.cut, "damaged"],
+};
+const ONE_PIECE = (() => {
+  const data = blob(32, 81), crc = RL.crc32(data), piece = (area) => {
+    const out = new Uint8Array(18 + 32), v = new DataView(out.buffer);
+    out[0] = area; v.setUint32(10, 32, true); v.setUint32(14, crc, true); out.set(data, 18);
+    return out;
+  };
+  const commit = new Uint8Array(8);
+  new DataView(commit.buffer).setUint32(0, 32, true); new DataView(commit.buffer).setUint32(4, crc, true);
+  return {WRITE: piece(RL.AREAS.drive), BOOT: piece(RL.AREAS.boot), COMMIT: commit};
+})();
+const kindsSent = (rig) => rig.written.map((frame) => RL.KIND_NAMES[frame[4]]);
+
+// A session of the core `core` over its own WebSerialPort on a fresh unit: what the page does with a scope.
+async function pinSession(core) {
+  const rig = await newUnit(), port = new core.WebSerialPort(rig.serial, rig.clock);
+  await port.choose();
+  await rig.run(port.open());
+  const session = new core.Session(port, () => {}, DATE);
+  await rig.run(session.connect());
+  return {rig, session};
+}
+
+async function refusedRequests(core, {rig, session}, kinds, word) {
+  for (const kind of kinds) {
+    await raises(core.NotPinned, () => rig.run(session.ask(kind, ONE_PIECE[kind])), word, "nothing is written");
+    const sent = kindsSent(rig);
+    assert.ok(!sent.some((name) => RL.WRITE_KINDS.includes(name)), `${kind}: ${sent}`);
+  }
+}
+
+test("pin: the same damaged lines as in the tool are refused, the right line names the image", () => {
+  same(RL.parsePin(ORACLE.image.pin), ORACLE.image.model);
+  for (const [name, text] of Object.entries(ORACLE.image.damaged)) {
+    let error = null;
+    try { RL.parsePin(text); } catch (err) { error = err; }
+    assert.ok(error instanceof RL.NotPinned && plain(error.message).includes("damaged"), name);
+  }
+});
+
+test("pin: no writing request leaves the page without the right pin; each leaves with it", async () => {
+  for (const [name, [text, word]] of Object.entries(REFUSED_PINS)) {
+    const core = coreWithPin(text), page = await pinSession(core);
+    await refusedRequests(core, page, RL.WRITE_KINDS, word);
+    assert.equal(kindsSent(page.rig).includes("IMAGE"), !["no pin", "damaged pin"].includes(name), name);
+  }
+  for (const kind of RL.WRITE_KINDS) {
+    const {rig, session} = await pinSession(RL);
+    try { await rig.run(session.ask(kind, ONE_PIECE[kind])); } catch (err) {        // the loader answers: no CHECK, no bootloader before
+      assert.ok(err instanceof RL.Refused && ["NotChecked", "WrongPhase"].includes(RL.REASONS[err.reason]), `${kind}: ${err.message}`);
+    }
+    same(kindsSent(rig), ["HELLO", "IMAGE", kind]);
+  }
+});
+
+test("pin: the cases above see a removed check", async () => {
+  for (const kind of RL.WRITE_KINDS) {
+    const core = coreWithPin(null), page = await pinSession(core);
+    page.session.link.requirePinnedImage = async () => {};
+    await assert.rejects(refusedRequests(core, page, [kind], "No loader image is pinned"));
+    same(kindsSent(page.rig), ["HELLO", kind]);
+  }
+});
+
+test("pin: a loader that does not name its image is read, not written", async () => {
+  const page = await pinSession(RL), {rig, session} = page;
+  await model.call({op: "model", set: {no_image_kind: true}});
+  await refusedRequests(RL, page, RL.WRITE_KINDS, "does not name its image");
+  assert.equal((await rig.run(session.read("app", 0, 16))).length, 16);
+  assert.equal(await rig.run(session.crc("app", 0, 16)), RL.crc32(unhex(await model.query("bytes", {area: "app", offset: 0, length: 16}))));
+  assert.equal((await rig.run(session.status())).phase, 0);
+});
+
+test("pin: a page without a pin connects and backs up, and stops a write and the bootloader with one sentence", async () => {
+  const core = coreWithPin(null), rig = await newUnit();
+  const c = new core.Controller({serial: rig.serial, clock: rig.clock, folderSupported: true, download() {}, date: DATE});
+  ok(await rig.run(c.connect()));
+  ok(await rig.run(c.backupFolder(new MemDir())));
+  await c.chooseFile("drive", fileOf("drive.bin", blob(5000, 82)));
+  await c.chooseFile("boot", fileOf("boot.bin", blob(5000, 83)));
+  c.setBootConfirmed(true);
+  for (const act of [() => c.write(), () => c.boot()]) {
+    const result = await rig.run(act());
+    same([result.ok, !!result.blocked], [false, false]);
+    assert.ok(plain(c.state.error.text).includes("No loader image is pinned"), c.state.error.text);
+  }
+  assert.ok(!kindsSent(rig).some((name) => ["CHECK", ...RL.WRITE_KINDS].includes(name)));
+});
+
+test("pin: a new session asks again, one session asks once", async () => {
+  const session = await sessionOn(await fresh());
+  await session.link.requirePinnedImage();
+  await session.link.requirePinnedImage();
+  assert.equal((await model.query("executed")).IMAGE, 1);
+  await model.call({op: "model", set: {image: [22504, 1, 22400, 1]}});
+  await session.reconnect();
+  for (const kind of RL.WRITE_KINDS) await raises(RL.NotPinned, () => session.ask(kind, ONE_PIECE[kind]), "not the pinned one");
+});
+
+test("a loader whose code changed refuses the bootloader", async () => {
+  const {session} = await provenSession(await fresh()), before = await model.query("bytes", {area: "boot", offset: 0, length: 0x6000});
+  await model.call({op: "model", set: {image_changed: true}});
+  const err = await raises(RL.Refused, () => session.bootImage(blob(5000, 84)), "has changed since its start", "90d2461a");
+  assert.equal(RL.REASONS[err.reason], "ImageChanged");
+  assert.equal(await model.query("bytes", {area: "boot", offset: 0, length: 0x6000}), before);
+});
 //@CASES
 
 // ---------------------------------------------------------------- run
