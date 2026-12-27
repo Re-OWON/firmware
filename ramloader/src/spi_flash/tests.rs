@@ -300,8 +300,7 @@ fn a_stuck_bus_fails_the_command_moves_no_more_byte_and_the_next_command_starts_
 
     let (mut fpga, bus) = fpga();
     bus.stuck_after.set(Some(0));
-    fpga.read(0, &mut buf);
-    assert_eq!((buf, fpga.read_id()), ([0xFF; 4], [0xFF; 3]), "as with no chip");
+    assert_eq!(fpga.read_id(), [0xFF; 3], "as with no chip");
     bus.events();
     assert_eq!(fpga.erase_block(0), Err(FlashFault));
     assert!(!bus.events().contains(&command(&[0x06])));
@@ -332,9 +331,65 @@ fn an_fpga_flash_write_samples_the_bus_reads_the_id_and_holds_the_bus_per_operat
     ];
     assert_eq!(bus.events(), [&cleared[..], &program].concat());
     let mut back = [0; 2];
-    fpga.read(0x10_00FE, &mut back);
+    assert_eq!(fpga.read(0x10_00FE, &mut back), Ok(()));
     assert_eq!(back, [7, 8]);
-    assert_eq!(bus.events(), [Claim, command(&[0x03, 0x10, 0, 0xFE, 0, 0]), Release]);
+    let read = [Claim, command(&[0x03, 0x10, 0, 0xFE, 0, 0]), Release];
+    assert_eq!(bus.events(), [&cleared[..], &read].concat());
+}
+
+#[test]
+fn an_fpga_flash_read_fails_on_a_stuck_bus_a_driven_bus_and_without_a_chip() {
+    let mut buf = [0; 4];
+    // stuck from the start, in the ID, in the read command and in its data
+    for bytes in [0, 2, 4, 6, 9] {
+        let (mut fpga, bus) = fpga();
+        bus.stuck_after.set(Some(bytes));
+        assert_eq!(fpga.read(0, &mut buf), Err(FlashFault), "stuck after {bytes} bytes");
+        bus.stuck_after.set(None);
+        assert_eq!(fpga.read(0, &mut buf), Ok(()));
+    }
+    let (mut fpga, bus) = fpga();
+    bus.quiet.set(false);
+    assert_eq!(fpga.read(0, &mut buf), Err(FlashFault));
+    assert_eq!(bus.events(), [Sample], "a driven bus is left alone");
+    for id in [[0; 3], [0xFF; 3]] {
+        let bus = chip(id);
+        let mut fpga = FpgaFlash::new(bus.clone(), bus.clone());
+        assert_eq!(fpga.read(0, &mut buf), Err(FlashFault), "{id:?}");
+    }
+}
+
+#[test]
+fn fpga_flash_reads_going_up_share_one_sample_per_64_kb() {
+    let (mut fpga, bus) = fpga();
+    let samples = |bus: &Bus| bus.events().iter().filter(|e| **e == Sample).count();
+    let mut buf = [0; 1024];
+    for address in (0..0x10_0000).step_by(buf.len()) {
+        assert_eq!(fpga.read(address, &mut buf), Ok(()));
+    }
+    assert_eq!(samples(&bus), 16, "1 MB");
+    // the same bytes again, a step back and the first read after a write
+    assert_eq!(fpga.read(0x1_0000, &mut buf), Ok(()));
+    assert_eq!(fpga.read(0x1_0000, &mut buf), Ok(()));
+    assert_eq!(fpga.read(0, &mut buf), Ok(()));
+    assert_eq!(samples(&bus), 3);
+    assert_eq!(fpga.program_page(0, &[0]), Ok(()));
+    assert_eq!(fpga.read(1024, &mut buf), Ok(()));
+    assert_eq!(samples(&bus), 2);
+}
+
+#[test]
+fn a_bus_driven_in_mid_backup_fails_the_next_sample_and_every_read_until_it_is_quiet() {
+    let (mut fpga, bus) = fpga();
+    let mut buf = [0; 1024];
+    assert_eq!(fpga.read(0, &mut buf), Ok(()));
+    bus.quiet.set(false);
+    let fault = (0..0x10_0000).step_by(1024).skip(1).find(|&at| fpga.read(at, &mut buf).is_err());
+    assert_eq!(fault, Some(0x1_0000));
+    assert_eq!(fpga.read(0x1_0400, &mut buf), Err(FlashFault));
+    assert_eq!(fpga.read(0x400, &mut buf), Err(FlashFault), "the old sample clears nothing");
+    bus.quiet.set(true);
+    assert_eq!(fpga.read(0x1_0000, &mut buf), Ok(()));
 }
 
 #[test]
