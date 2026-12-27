@@ -133,10 +133,23 @@ impl ImageState {
 
 /// The (id, map_rev) this app was built for (generated from fpga/hds307s/regmap_v3): scope features
 /// (acquisition, generator) run only on the image whose register map this fw was built from,
-/// interface v3 image ID (0xBE) AND the map revision (0x04) of the generated table (`regs`), so a
-/// later v3 revision with moved rows is refused too.
+/// interface v3 image ID (0xBE) AND the map revision (0x04) of the generated table (`regs`), or an
+/// older revision down to `OLDEST_MAP_REV`; a later one is refused, its rows may have moved.
 pub const EXPECTED: ImageId =
     ImageId { id: crate::regs::IMAGE_ID_V3, map_rev: crate::regs::MAP_REV_V3 };
+
+/// The oldest map revision this app runs on: the revisions from here to `EXPECTED` only add rows
+/// and bits. An older image ignores a bit it does not have.
+const OLDEST_MAP_REV: u16 = 0x0401;
+const _: () = assert!(
+    OLDEST_MAP_REV <= EXPECTED.map_rev && OLDEST_MAP_REV >> 8 == EXPECTED.map_rev >> 8,
+    "another major revision moves rows"
+);
+
+/// This app runs on an image of `id` and `map_rev`.
+const fn runs_on(id: u16, map_rev: u16) -> bool {
+    id == EXPECTED.id && OLDEST_MAP_REV <= map_rev && map_rev <= EXPECTED.map_rev
+}
 
 /// An image as the texts show it: the interface ID (0xBE) and the map revision (0x04).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -177,14 +190,13 @@ impl Loaded {
         let ready_word = ready_word(bus);
         let id = bus.read_row(IMAGE_ID);
         let v3 = (id == IMAGE_ID_V3).then(|| (bus.read_row(MAP_REV), bus.read_row(BUILD)));
-        let ours =
-            ready_word == 1 && v3.is_some_and(|(map_rev, _)| ImageId { id, map_rev } == EXPECTED);
+        let ours = ready_word == 1 && v3.is_some_and(|(map_rev, _)| runs_on(id, map_rev));
         Loaded::judge(ready_word, id, v3, ours.then(|| bus.read_row(IMAGE_KIND)))
     }
 
-    /// The rows as read and the state they mean: Match only on 0x49 = 1 and this app's (id,
-    /// map_rev) (`EXPECTED`) with a known image kind; any other ready image = Mismatch; 0x49 != 1 =
-    /// Missing whatever 0xBE reads. `v3` = (map_rev, build), `kind`: None = not read.
+    /// The rows as read and the state they mean: Match only on 0x49 = 1 and an (id, map_rev) this
+    /// app runs on (`runs_on`) with a known image kind; any other ready image = Mismatch; 0x49 != 1
+    /// = Missing whatever 0xBE reads. `v3` = (map_rev, build), `kind`: None = not read.
     pub const fn judge(
         ready_word: u16,
         id: u16,
@@ -195,9 +207,7 @@ impl Loaded {
         let state = match (v3, kind) {
             _ if ready_word != 1 => ImageState::Missing,
             // the kinds of regs::image_kind (0, what an absent row reads, is none)
-            (Some((map_rev, _)), Some(PRODUCT | DEBUG | UNIT))
-                if id == EXPECTED.id && map_rev == EXPECTED.map_rev =>
-            {
+            (Some((map_rev, _)), Some(PRODUCT | DEBUG | UNIT)) if runs_on(id, map_rev) => {
                 ImageState::Match
             }
             _ => ImageState::Mismatch,
@@ -591,9 +601,9 @@ mod tests {
         assert_eq!((Target::A.key(), Target::B.key()), (RELOAD_KEY, RELOAD_KEY_B));
     }
 
-    /// BUNDLE (proof of the image-mismatch screen path): `Loaded::state` is Match only on 0x49 =
-    /// 1 + this app's (id, map_rev); a ready foreign image = Mismatch; 0x49 != 1 = Missing whatever
-    /// 0xBE reads.
+    /// BUNDLE (proof of the image-mismatch screen path): `Loaded::state` is Match only on 0x49 = 1
+    /// and an (id, map_rev) this app runs on; a ready foreign image = Mismatch; 0x49 != 1 = Missing
+    /// whatever 0xBE reads.
     #[test]
     fn loaded_state_match_mismatch_missing() {
         use crate::regs::{IMAGE_ID_V3, MAP_REV_V3};
@@ -603,8 +613,9 @@ mod tests {
         assert_eq!(EXPECTED, ImageId { id: IMAGE_ID_V3, map_rev: MAP_REV_V3 });
         assert_eq!(l(1, IMAGE_ID_V3, MAP_REV_V3).state(), ImageState::Match);
         assert!(l(1, IMAGE_ID_V3, MAP_REV_V3).is_match());
+        assert_eq!(l(1, IMAGE_ID_V3, OLDEST_MAP_REV).state(), ImageState::Match, "oldest map_rev");
         assert_eq!(
-            l(1, IMAGE_ID_V3, MAP_REV_V3 - 1).state(),
+            l(1, IMAGE_ID_V3, OLDEST_MAP_REV - 1).state(),
             ImageState::Mismatch,
             "older map_rev"
         );
@@ -685,6 +696,12 @@ mod tests {
                 "block gate, kind {kind:#x}"
             );
         }
+        // the oldest map revision: its kind is read too, and the write gate opens
+        let mut bus = Gated::new(regs_of(1, IMAGE_ID_V3, OLDEST_MAP_REV, image_kind::PRODUCT));
+        assert_eq!(bus.load().state(), ImageState::Match);
+        assert_eq!(read_rows(bus.ungated()), [FPGA_READY, IMAGE_ID, MAP_REV, BUILD, IMAGE_KIND]);
+        bus.write_raw(RUN, 1);
+        assert_eq!(bus.ungated().writes().len(), 1, "write gate, oldest map_rev");
         // another map revision: Mismatch, build read, kind not; the original firmware's image: only
         // 0x49 and 0xBE read
         let mut other_rev = regs_of(1, IMAGE_ID_V3, MAP_REV_V3 + 1, 1);

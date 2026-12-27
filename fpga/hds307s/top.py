@@ -19,7 +19,7 @@ from .iface import *
 from .eg4 import keep_reg
 from .noreset import holds
 from .frontend import FrontEnd
-from .trigger import Trigger, TrigSweep
+from .trigger import Trigger, TrigSweep, TrigTypeRow
 from .record_capture import RecordCapture
 from .store import Store
 from .readout import Readout
@@ -61,9 +61,8 @@ class ImageSpec:
 
 
 class Top(wiring.Component):
-    # both readers fetch groups of 4 words: address bits 1:0 = 0. The level qualifier of the trigger
-    # is off: no register row feeds it
-    tied = ("store.rd_xy__addr", "store.rd_host__addr", "trigger.qualifier")
+    # both readers fetch groups of 4 words: address bits 1:0 = 0
+    tied = ("store.rd_xy__addr", "store.rd_host__addr")
 
     def __init__(self, spec, own_domains=True):
         """The Facade decodes regmap_v3 (interface v3, docs/46). spec = the image (ImageSpec): its kind (0x05),
@@ -146,10 +145,12 @@ class Top(wiring.Component):
         # host bus and registers (docs/31 mechanisms C, D; which block has which port: the register
         # table, regmap_v3)
         connect(m, wiring.flipped(self.exmc), b.facade.exmc)
+        trig_type = data.View(TrigTypeRow, b.facade.trigger_settings.trig_type)
         m.d.comb += [
             b.frontend.settings.eq(b.facade.frontend_settings),
             b.trigger.settings.eq(b.facade.trigger_settings),
-            b.trigger.qualifier.eq(0),
+            b.trigger.qualifier.on.eq(trig_type.qual_on),
+            b.trigger.qualifier.low.eq(trig_type.qual_low),
             b.trigger.restart.eq(b.facade.trigger_restart),
             b.trigger.cmd.eq(b.facade.cmd),
             b.facade.trigger_status.eq(b.trigger.status),

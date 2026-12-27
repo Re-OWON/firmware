@@ -57,7 +57,7 @@ class TriggerSettings(data.Struct):
     trig_hi_ch2: signed(8)
     trig_lo_ch2: signed(8)
     ch_enable: 2
-    trig_type: 4
+    trig_type: 6
     trig_time: 32
     trig_holdoff: 32
     ser_pattern: 64
@@ -104,11 +104,13 @@ class TrigType(enum.Enum, shape=3):
 class TrigTypeRow(data.Struct):
     type: 3
     cond: 1
+    # the LevelQualifier below: the top level feeds the port `qualifier` from these two bits
+    qual_on: 1
+    qual_low: 1
 
 
 # level qualifier of the edge type (docs/33-trigger.md, "Level qualifier"): `on`, and `low` = the
-# level the other channel must have (0 = high, 1 = low). No register row feeds it, the top level
-# holds it off
+# level the other channel must have (0 = high, 1 = low)
 class LevelQualifier(data.Struct):
     on: 1
     low: 1

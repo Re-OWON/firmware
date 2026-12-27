@@ -116,8 +116,8 @@ Scan: the recorder's arm excludes scan, so no type and no holdoff acts there. A 
 wanted level: high (`qualifier.low` = 0) or low (1). The level is the hysteresis state of the other channel with its own hi / lo
 pair (between the two the last level counts), taken at the beat of the edge: a level that changes in the same beat counts with its
 new value. An edge with the wrong level is no event: it starts no holdoff and does not restart the auto timeout. SINGLE beats hold
-no sample of the other channel, there the qualifier has no effect. The other types ignore it. No register row feeds this
-port of the trigger block: `top.py` holds it off.
+no sample of the other channel, there the qualifier has no effect. The other types ignore it. `top.py` feeds this
+port of the trigger block from `trig_type` [4] (`on`) and [5] (`low`); a write to the row restarts the qualifier like any trigger row.
 
 ### 2.2 Serial pattern trigger (type 6)
 `fpga/hds307s/trigser.py` (owner `trigger.py`: its `hit` joins the other types at pipeline stage 5). Type 6 = `trig_type` [2:0] = 6.
