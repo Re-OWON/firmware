@@ -64,7 +64,7 @@ def published():
 
 
 def copy_tree(dest, cg):
-    files = cg.rel_files(['mcu'], ('.rs', '.toml', '.x', '.S', '.py')) + cg.rel_files(['fpga'], ('.py', '.sh'))
+    files = cg.rel_files(cg.RUST_TOPS, ('.rs', '.toml', '.x', '.S', '.py')) + cg.rel_files(['fpga'], ('.py', '.sh'))
     files += cg.rel_files(['toolchain'], ('.py', '.sh', '.tsv', '.txt'))
     files += ['fpga/README.md']   # the structure check reads its rows
     for rel in files:

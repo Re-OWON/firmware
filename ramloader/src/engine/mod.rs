@@ -23,12 +23,15 @@ pub use image::LoaderImage;
 
 use self::commit::BootImage;
 
+use crate::app_start;
 use crate::areas::{self, Geo};
 use crate::battery::{self as low_battery, Low};
+use crate::formats::{self, Layout};
 use crate::layout::{self, Grant, Rule, Space};
 use crate::protocol::{
     Area, AreaSet, Handler, Hello, Phase, Range, Reason, Reply, Request, Status,
 };
+use crate::swap;
 
 /// The working window: the 4 KB RAM block. A drive sector (4 KB) and two app pages fit; the FPGA
 /// 64 KB block is handled in these windows (see the README's confirm-before-erase note).
@@ -182,7 +185,8 @@ pub struct Engine<'a, D> {
     phase: Phase,
     proof_ok: bool,
     /// `is_ours` of the flash, read once per start of the loader (the record is one of its signs,
-    /// the first APP erase removes it, so the cached value outlives a HELLO).
+    /// the first APP erase removes it, so the cached value outlives a HELLO). A finished
+    /// bootloader write makes it true: the marker is in the flash then.
     ours: Option<bool>,
     unfinished: AreaSet,
     stream: Option<Stream>,
@@ -225,6 +229,23 @@ impl<'a, D: Device> Engine<'a, D> {
                 self.ours = Some(ours);
                 ours
             }
+        }
+    }
+
+    /// Whose layout the flash has. It takes the CRC unit when the layout is not ours, so no stream
+    /// may be open. The original layout stays that until its replacement is finished: a fault
+    /// leaves BOOT unfinished, a power cut the page 0 that starts the app.
+    fn found_layout(&mut self) -> Layout {
+        if self.ours() {
+            return Layout::Ours;
+        }
+        let begun = self.unfinished.contains(Area::Boot);
+        let (chip, _) = self.device.boot_parts();
+        let starts_app = |start: [u32; app_start::WORDS]| swap::page_0_starts(chip, &start);
+        if begun || app_start::page_0(chip).is_some_and(starts_app) || formats::is_original(chip) {
+            Layout::Original
+        } else {
+            Layout::Unknown
         }
     }
 
@@ -286,7 +307,11 @@ impl<'a, D: Device> Engine<'a, D> {
         self.boot.end_session();
         self.phase = Phase::Idle;
         let battery_mv = self.device.battery_reading_mv();
-        let ours = self.ours();
+        let areas = match self.found_layout() {
+            Layout::Ours => areas::table(true),
+            Layout::Original => areas::original_table(),
+            Layout::Unknown => areas::table(false),
+        };
         Reply::Hello(Hello {
             protocol: crate::protocol::PROTOCOL_VERSION,
             loader_version: LOADER_VERSION,
@@ -295,7 +320,7 @@ impl<'a, D: Device> Engine<'a, D> {
             jedec_drive: self.device.jedec(Space::Spi0),
             jedec_fpga: self.device.jedec(Space::Spi1),
             unfinished: self.unfinished,
-            areas: areas::table(ours),
+            areas,
         })
     }
 

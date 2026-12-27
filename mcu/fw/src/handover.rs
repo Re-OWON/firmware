@@ -6,7 +6,7 @@
 //! whatever else may be left (`quiesce`). The RAM-loader start runs that same `quiesce`, then
 //! copies the staged image to its link address and branches to its entry (`start_loader`,
 //! `copy_and_jump`); the loader brings the core to a reset-clean
-//! state itself (mcu/ramloader/src/start.rs), so this path only detaches USB, masks, quiesces and
+//! state itself (ramloader/src/start.rs), so this path only detaches USB, masks, quiesces and
 //! jumps.
 
 use core::ptr::write_volatile;

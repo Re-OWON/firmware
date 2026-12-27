@@ -49,7 +49,7 @@ pub fn lines(a: &About) -> [(&'static str, Text24); 5] {
             "{:04X} {} {:04x}",
             a.image_id,
             crate::fpga_image::rev_text(rev).as_str(),
-            build
+            u32::from(build)
         ),
         None => write!(out[3].1, "{:04X}", a.image_id),
     };

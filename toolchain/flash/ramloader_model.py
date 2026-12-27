@@ -27,14 +27,38 @@ OPT_ADDRESS, OPT_BYTES = 0x1FFFF7E0, 48  # mcu/boot/src/layout.rs OPT: flash siz
 BOOT_WRITE_S = 4.0           # the write of the bootloader after COMMIT (a stand-in: not measured)
 MODEL_IMAGE = W.LoaderImage(22504, 0x5A17C3E8, 22400, 0x90D2461B)     # what the model names in its IMAGE reply (made-up CRCs)
 MODEL_PIN = P.pin_text("5e" * 32, MODEL_IMAGE)
+ORIGINAL_CODE_BYTES, ORIGINAL_CODE_CRC = 0x8004, 0xD859BAE6      # mcu/boot/src/original_backup.rs CODE, KNOWN (the original bootloader)
+MARKER_AT, MARKER = 0x40, b"REOWBOOT"                           # ramloader/src/formats.rs BOOT_MARKER_AT (from the flash base), BOOT_MARKER
+RECORD_AT, RECORD_MAGIC = 0x7CFF0, b"ReOW"                      # formats.rs RECORD (from the flash base), APP_MAGIC
 WINDOW = 4096                # ramloader/src/engine WINDOW: the engine checks, erases and programs window by window
+
+
+def forged_crc_tail(prefix, target):
+    """The 4 bytes that, appended to `prefix`, give the whole the CRC-32 `target`. CRC-32 is affine over GF(2) in those bytes: the
+    32 unit vectors make 32 columns, an XOR basis over them solves the 32 equations. A unit of the original layout needs flash whose
+    first 0x8004 bytes have the CRC-32 of the original bootloader, and that bootloader's bytes are not in the repository."""
+    base = zlib.crc32(prefix + bytes(4))
+    basis = []                              # (reduced column, the set of tail bits whose columns made it); insertion order
+    for bit in range(32):
+        column, made = zlib.crc32(prefix + (1 << bit).to_bytes(4, "little")) ^ base, 1 << bit
+        for pivot, how in basis:
+            if column ^ pivot < column:
+                column, made = column ^ pivot, made ^ how
+        assert column, "the CRC-32 map of the tail is not invertible"
+        basis.append((column, made))
+    want, tail = base ^ target, 0
+    for pivot, how in basis:
+        if want ^ pivot < want:
+            want, tail = want ^ pivot, tail ^ how
+    assert want == 0
+    return tail.to_bytes(4, "little")
 
 
 class Unit:
     """The memories of the unit and its area table. Areas are views into three memories: the internal flash, the drive and the
     configuration flash (SPI1)."""
 
-    def __init__(self, drive_bytes, spi1_slots, seed=1):
+    def __init__(self, drive_bytes, spi1_slots, seed=1, layout="ours"):
         rng = random.Random(seed)
         a, gap, b = spi1_slots
         self.memory = {"internal": bytearray(rng.randbytes(INTERNAL_BYTES)), "opt": bytearray(rng.randbytes(OPT_BYTES)),
@@ -55,16 +79,34 @@ class Unit:
         self.battery_mv = 4000
         self.chip_id = 0x0F300E04
         self.jedec_drive, self.jedec_fpga = bytes([0xEF, 0x40, 0x17]), bytes([0xEF, 0x40, 0x15])
+        flash = self.memory["internal"]
+        flash[MARKER_AT:MARKER_AT + len(MARKER)] = bytes(len(MARKER))       # random bytes are never a sign of ours
+        flash[RECORD_AT:RECORD_AT + len(RECORD_MAGIC)] = bytes(len(RECORD_MAGIC))
+        if layout == "ours":
+            flash[MARKER_AT:MARKER_AT + len(MARKER)] = MARKER
+        elif layout == "original":
+            flash[ORIGINAL_CODE_BYTES - 4:ORIGINAL_CODE_BYTES] = forged_crc_tail(bytes(flash[:ORIGINAL_CODE_BYTES - 4]), ORIGINAL_CODE_CRC)
+        else:
+            assert layout == "unknown", layout
+
+    def layout(self):
+        """Decided by the flash alone (design 12-27 section 1; formats.rs is_ours, is_original): "ours" = the marker of our bootloader or
+        the magic of the app record; "original" = not ours and the CRC-32 of the first 0x8004 bytes is that of the original bootloader;
+        else "unknown"."""
+        flash = self.memory["internal"]
+        if flash[MARKER_AT:MARKER_AT + len(MARKER)] == MARKER or flash[RECORD_AT:RECORD_AT + len(RECORD_MAGIC)] == RECORD_MAGIC:
+            return "ours"
+        return "original" if zlib.crc32(flash[:ORIGINAL_CODE_BYTES]) == ORIGINAL_CODE_CRC else "unknown"
 
     @classmethod
-    def real(cls):
+    def real(cls, layout="ours"):
         """The sizes of the unit: 8 MB drive, 2 MB configuration flash with slot A below 0xC0000 and slot B from 0x100000."""
-        return cls(8 << 20, (0xC0000, 0x40000, 0x100000))
+        return cls(8 << 20, (0xC0000, 0x40000, 0x100000), layout=layout)
 
     @classmethod
-    def small(cls):
+    def small(cls, layout="ours"):
         """Same layout, small memories, for tests."""
-        return cls(0x10000, (0x30000, 0x10000, 0x20000))
+        return cls(0x10000, (0x30000, 0x10000, 0x20000), layout=layout)
 
     def bytes_of(self, area, offset, length):
         memory, base = self.areas[area][:2]
@@ -95,6 +137,7 @@ class LoaderModel:
         self.next_seq = None
         self.last_reply = None
         self.unfinished = set()          # README "Write engine": an area with an erased unit and no validity mark
+        self.layout_kept = None          # RAM: layout read from the flash at the first need of a start of the loader
         self.session_clear()
         self.executed = Counter()        # commands executed, not repeated from the cache
         self.erased, self.programmed = [], []     # (area, offset of the unit) in the order done
@@ -117,6 +160,18 @@ class LoaderModel:
 
     def session_clear(self):
         self.proven, self.checked, self.stream, self.boot_ready = False, None, None, None
+
+    def layout(self):
+        """engine/mod.rs ours(): the flash is read once per start of the loader and the answer kept, so a half written page 0 does
+        not change it inside a start; a finished BOOT sets it to ours. Only a restart of the loader forgets it."""
+        if self.layout_kept is None:
+            self.layout_kept = self.unit.layout()
+        return self.layout_kept
+
+    def access_of(self, name):
+        """The access of a row now: ours = the table; original = only BOOT whole; unknown = every row read only (design section 1, areas.rs)."""
+        layout, access = self.layout(), self.unit.areas[name][2]
+        return access if layout == "ours" else W.ACCESS_WHOLE if layout == "original" and name == "boot" else W.ACCESS_READ_ONLY
 
     # README "Sequence numbers"; link.rs Session::answer
     def feed(self, data):
@@ -147,6 +202,7 @@ class LoaderModel:
         self.last_reply = (frame, cost)
         if self.restart_now:
             self.restart_now, self.next_seq, self.last_reply, self.unfinished = False, None, None, set()
+            self.layout_kept = None
             self.session_clear()
         return frame, cost
 
@@ -166,7 +222,7 @@ class LoaderModel:
             raise Refusal("BadPayload")
         self.session_clear()
         unit = self.unit
-        rows = b"".join(struct.pack("<BBIII", AREAS[n], acc, start, length, ub) for n, (_, _, acc, start, length, ub) in unit.areas.items())
+        rows = b"".join(struct.pack("<BBIII", AREAS[n], self.access_of(n), start, length, ub) for n, (_, _, _, start, length, ub) in unit.areas.items())
         mask = sum(1 << AREAS[n] for n in self.unfinished)
         return struct.pack("<BHHI3s3sHB", W.PROTOCOL, 7, unit.battery_mv, unit.chip_id, unit.jedec_drive, unit.jedec_fpga, mask,
                            len(unit.areas)) + rows
@@ -239,7 +295,8 @@ class LoaderModel:
         if (length, crc) != self.boot_ready[:2]:
             raise Refusal("CrcMismatch", self.boot_ready[1])
         # ASSUMPTION: README Error reply says NotReady for "an area unfinished"; an unfinished BOOT itself must not block its own retry
-        if not self.proven or self.unfinished - {"boot"}:
+        # design 12-27 section 1: COMMIT needs a flash that is ours (its valid app: not modelled) or the original; unknown is refused
+        if not self.proven or self.unfinished - {"boot"} or self.layout() == "unknown":
             raise Refusal("NotReady")
         if self.unit.battery_mv < FLOOR_MV:
             raise Refusal("BatteryLow")
@@ -257,6 +314,7 @@ class LoaderModel:
         else:
             self.unit.put("boot", 0, image)
             self.unfinished.discard("boot")
+            self.layout_kept = "ours"         # loader: `ours` is set after a finished BOOT, the same session goes on with the rules of ours
         self.busy_after = BOOT_WRITE_S
         self.boot_ready = None
         self.gone = self.hang_after_commit
@@ -283,7 +341,7 @@ class LoaderModel:
             raise Refusal("NoSuchArea")
         if flags & ~W.UNFREEZE or offset + len(data) > total or start + total >= 1 << 32 or (command == "BOOT" and name != "boot"):
             raise Refusal("BadPayload")
-        _, _, access, _, area_len, unit_bytes = self.unit.areas[name]
+        area_len, unit_bytes, access = self.unit.areas[name][4], self.unit.areas[name][5], self.access_of(name)
         if (access == W.ACCESS_READ_ONLY) or (access == W.ACCESS_UNITS_FLAG and not flags & W.UNFREEZE):
             raise Refusal("ReadOnly")
         if start + total > area_len or (access == W.ACCESS_WHOLE and start) or (access >= W.ACCESS_UNITS and start % unit_bytes):

@@ -6,6 +6,12 @@
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FlashFault;
 
+/// A read that failed (a stuck or driven bus, no chip) and the address it began at.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ReadFault {
+    pub address: u32,
+}
+
 /// Word access to the internal flash and its watchdog: what `swap`, `formats` and `crc` need.
 pub trait BootFlash {
     /// The flash word at `address`: a word start inside the flash or its system memory.

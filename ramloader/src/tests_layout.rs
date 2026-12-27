@@ -3,11 +3,17 @@
 //! follow the tests of `boot::layout`; the crate `loader-agreement` tests that the two copies are
 //! equal. The compile-time proof is under the table in `layout`.
 
+use crate::areas;
+use crate::crc::{Crc, CrcUnit, SoftUnit};
 use crate::flash::{BootFlash, FlashFault};
-use crate::formats::{APP_MAGIC, BOOT_MARKER, BOOT_MARKER_AT, is_ours};
+use crate::formats::{
+    APP_MAGIC, BOOT_MARKER, BOOT_MARKER_AT, ORIGINAL_CODE_BYTES, ORIGINAL_CODE_CRC, is_original,
+    is_ours,
+};
 use crate::fpga_image as image;
 use crate::fpga_image::{HEADER_BYTES, is_own_image};
 use crate::layout::*;
+use crate::protocol::{self, Access};
 
 /// The internal flash as a read-only `BootFlash`: only `word` is used here.
 struct Flash(Vec<u8>);
@@ -50,6 +56,50 @@ impl BootFlash for Flash {
         Err(FlashFault)
     }
     fn kick(&mut self) {}
+}
+
+/// The flash and the CRC unit, as `is_original` takes them.
+struct WithCrc(Flash, SoftUnit);
+
+impl BootFlash for WithCrc {
+    fn word(&self, address: u32) -> u32 {
+        self.0.word(address)
+    }
+    fn erase(&mut self, _: u32) -> Result<(), FlashFault> {
+        Err(FlashFault)
+    }
+    fn program(&mut self, _: u32, _: u32) -> Result<(), FlashFault> {
+        Err(FlashFault)
+    }
+    fn kick(&mut self) {}
+}
+
+impl CrcUnit for WithCrc {
+    fn crc_reset(&mut self) {
+        self.1.crc_reset();
+    }
+    fn crc_word(&mut self, word: u32) {
+        self.1.crc_word(word);
+    }
+    fn crc_state(&self) -> u32 {
+        self.1.crc_state()
+    }
+}
+
+/// Bytes with the length and the CRC-32 of the original bootloader: a pattern whose last word is
+/// solved for that CRC, by running the CRC backwards over one word.
+pub(crate) fn original_bootloader() -> Vec<u8> {
+    let mut code: Vec<u8> = (0..ORIGINAL_CODE_BYTES - 4).map(|at| (at * 31 % 251) as u8).collect();
+    code[..4].copy_from_slice(&0x2000_5000u32.to_le_bytes());
+    code[4..8].copy_from_slice(&(FLASH_BASE + 0x221).to_le_bytes());
+    let mut unit = SoftUnit::new();
+    Crc::start(&mut unit).feed(&mut unit, &code);
+    let mut state = !ORIGINAL_CODE_CRC;
+    for _ in 0..32 {
+        state = if state >> 31 == 1 { ((state ^ 0xEDB8_8320) << 1) | 1 } else { state << 1 };
+    }
+    code.extend((state ^ unit.crc_state().reverse_bits()).to_le_bytes());
+    code
 }
 
 /// The grant the loader forms from the flash and the host's flag.
@@ -120,19 +170,34 @@ fn page_zero_with_the_two_app_vectors_and_a_valid_record_counts_by_the_record() 
     assert!(erase_ok(Area::Boot, 0, spec(Area::Boot).size, grant(&chip, false)));
 }
 
+/// The rows of a HELLO that may be written.
+fn writable(table: &protocol::AreaTable) -> Vec<(protocol::Area, Access)> {
+    let rows = table.iter();
+    rows.filter(|row| row.access != Access::ReadOnly).map(|row| (row.area, row.access)).collect()
+}
+
 #[test]
-fn original_firmware_every_area_is_read_only() {
-    // words of the original app region and bootloader, not ours: no marker, no record magic
-    let mut chip = Flash::erased();
-    for (index, byte) in chip.0.iter_mut().enumerate() {
-        *byte = (index as u8).wrapping_mul(31) ^ 0x5C;
+fn unknown_flash_every_area_is_read_only() {
+    // no marker, no record magic, and one bit away from the known original bootloader
+    for at in [0, 0x40, ORIGINAL_CODE_BYTES as usize - 1] {
+        let mut chip = Flash::erased();
+        chip.0[..ORIGINAL_CODE_BYTES as usize].copy_from_slice(&original_bootloader());
+        chip.0[at] ^= 1;
+        assert!(!is_ours(&chip) && all_read_only(&chip));
+        assert!(!erase_ok(Area::FpgaB, 0, image::BLOCK, grant(&chip, true)));
+        assert!(!is_original(&mut WithCrc(chip, SoftUnit::new())), "{at:#x}");
     }
-    chip.set(FLASH_BASE, 0x2000_5000);
-    chip.set(FLASH_BASE + 4, 0x0800_0221);
-    chip.set(RECORD, 0x0008_0000);
-    assert!(!is_ours(&chip) && all_read_only(&chip));
-    // the original bootloader's `ReOW`-less record page also with the unfreeze flag
-    assert!(!erase_ok(Area::FpgaB, 0, image::BLOCK, grant(&chip, true)));
+    assert!(!is_original(&mut WithCrc(Flash::erased(), SoftUnit::new())));
+    assert_eq!(writable(&areas::table(false)), []);
+}
+
+#[test]
+fn original_flash_only_boot_is_writable() {
+    let mut chip = Flash::erased();
+    chip.0[..ORIGINAL_CODE_BYTES as usize].copy_from_slice(&original_bootloader());
+    assert!(!is_ours(&chip) && all_read_only(&chip), "no area by the rules of our layout");
+    assert!(is_original(&mut WithCrc(chip, SoftUnit::new())));
+    assert_eq!(writable(&areas::original_table()), [(protocol::Area::Boot, Access::Whole)]);
 }
 
 #[test]

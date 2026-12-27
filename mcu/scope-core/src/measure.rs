@@ -478,13 +478,18 @@ pub fn report<W: core::fmt::Write>(
     opt(w, "f", u.freq_milli_hz(rate))?;
     opt(w, "T", u.period_ps(rate))?;
     opt(w, "d", u.duty_permille().map(u64::from))?;
+    // m and r count from the channel's GND marker, as in autoset::ch_meas
+    let mean_uv = milli_code_to_uv(i64::from(u.mean_gnd_milli_code(setup, ch)), vdiv);
+    // RMS in milli-codes around the GND marker
+    let rms_uv =
+        milli_code_to_uv(i64::from(u.rms_milli_code_at(rate, setup.ch[ch.index()].pos)), vdiv);
+    w.write_str(" m=")?;
+    crate::text::rounded(w, mean_uv, 0, 0)?;
+    w.write_str(" r=")?;
+    crate::text::rounded(w, rms_uv, 0, 0)?;
     write!(
         w,
-        " m={} r={} lv={}/{} mm={}/{} pp={} n={} ev={} tk={}",
-        // m and r count from the channel's GND marker, as in autoset::ch_meas
-        milli_code_to_uv(i64::from(u.mean_gnd_milli_code(setup, ch)), vdiv),
-        // RMS in milli-codes around the GND marker
-        milli_code_to_uv(i64::from(u.rms_milli_code_at(rate, setup.ch[ch.index()].pos)), vdiv),
+        " lv={}/{} mm={}/{} pp={} n={} ev={} tk={}",
         i32::from(l.top),
         i32::from(l.base),
         i32::from(l.min),

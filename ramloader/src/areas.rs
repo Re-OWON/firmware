@@ -74,10 +74,9 @@ pub fn read_ok(area: Area, offset: u32, len: u32) -> bool {
     }
 }
 
-/// The access a HELLO row reports: everything read only on a layout that is not ours, else the
-/// area's rule.
-fn access(rule: Rule, ours: bool) -> Access {
-    if !ours {
+/// The access a HELLO row reports: the area's rule where the area is writable at all.
+fn access(rule: Rule, writable: bool) -> Access {
+    if !writable {
         return Access::ReadOnly;
     }
     match rule {
@@ -88,15 +87,25 @@ fn access(rule: Rule, ours: bool) -> Access {
     }
 }
 
-/// The table of every area for the HELLO reply, with the access of `ours`.
+/// The table of every area for the HELLO reply: on our layout each area by its rule, else all of
+/// them read only.
 pub fn table(ours: bool) -> AreaTable {
+    rows(|_| ours)
+}
+
+/// The table on the original layout: only a whole bootloader may be written.
+pub fn original_table() -> AreaTable {
+    rows(|area| area == Area::Boot)
+}
+
+fn rows(writable: impl Fn(Area) -> bool) -> AreaTable {
     let mut table = AreaTable::new();
     for &area in Area::ALL {
         let geo = geometry(area);
         // `push` fails only past `MAX_AREAS`; `Area::ALL` has one entry per area.
         let _ = table.push(AreaInfo {
             area,
-            access: access(geo.rule, ours),
+            access: access(geo.rule, writable(area)),
             start: geo.start,
             length: geo.size,
             unit_bytes: geo.unit,

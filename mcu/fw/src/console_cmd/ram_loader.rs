@@ -27,7 +27,11 @@ pub(super) fn console_ram_loader(
 ) {
     match cmd {
         RamLoadCmd::Begin { len } => match w.acq.ram_loader.begin(len, t.ms) {
-            Ok(()) => out.say(console::reply_lit(console::lit!(b"RAMLOAD ok"))),
+            Ok(()) => {
+                #[cfg(feature = "debug-cmds")]
+                w.acq.acquire.forget_phase_log();
+                out.say(console::reply_lit(console::lit!(b"RAMLOAD ok")));
+            }
             Err(_) => out.say(console::reply_lit(console::lit!(b"ERR RAMLOAD length"))),
         },
         RamLoadCmd::Write { off, data } => {

@@ -7,6 +7,10 @@
 //! a page the two vector words are written last, the reset vector after the stack pointer: a page 0
 //! with a reset vector is complete.
 //!
+//! `replace_checked` differs in two things: its interim page 0 holds a start code beside the
+//! vectors, for an app that does not go on here, and it reads every page behind page 0 back before
+//! page 0 is written for good, so that app starts for as long as a page is wrong.
+//!
 //! The unit does not start after a power cut in one of two spans: from an erase of page 0 until its
 //! reset vector is written, once for the interim and once for the final content.
 
@@ -38,6 +42,44 @@ pub fn replace(
     chip: &mut impl BootFlash,
     program: [u32; 2],
     pages: u32,
+    read: impl FnMut(u32, &mut [u8]) -> Result<(), FlashFault>,
+    buf: &mut [u8],
+) -> Result<(), FlashFault> {
+    write(chip, Interim::Vectors, &program, pages, read, buf)
+}
+
+/// As `replace`, with `start` = the first words of the interim page 0. All pages behind page 0 are
+/// compared with the new content once more after the last of them is written; a page that differs
+/// is a fault, and page 0 stays the interim one.
+pub fn replace_checked(
+    chip: &mut impl BootFlash,
+    start: &[u32],
+    pages: u32,
+    read: impl FnMut(u32, &mut [u8]) -> Result<(), FlashFault>,
+    buf: &mut [u8],
+) -> Result<(), FlashFault> {
+    write(chip, Interim::StartCode, start, pages, read, buf)
+}
+
+/// True when page 0 is the interim one of `replace_checked`.
+pub fn page_0_starts(chip: &impl BootFlash, start: &[u32]) -> bool {
+    holds(chip, FLASH_BASE, &|word| interim(start, word))
+}
+
+/// What the interim page 0 holds.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Interim {
+    /// The two vectors of the running program; a page 0 that begins with them stays as it is.
+    Vectors,
+    /// Vectors and a start code; the pages behind page 0 are read back before it goes.
+    StartCode,
+}
+
+fn write(
+    chip: &mut impl BootFlash,
+    kind: Interim,
+    start: &[u32],
+    pages: u32,
     mut read: impl FnMut(u32, &mut [u8]) -> Result<(), FlashFault>,
     buf: &mut [u8],
 ) -> Result<(), FlashFault> {
@@ -46,18 +88,28 @@ pub fn replace(
         chip.kick();
         read(index, buf)?;
     }
-    if !begun(chip, program) {
-        write_page(chip, 0, |word| interim(program, word))?;
+    let vectors = [chip.word(FLASH_BASE), chip.word(FLASH_BASE + 4)];
+    if kind == Interim::StartCode || vectors != start {
+        write_page(chip, 0, |word| interim(start, word))?;
     }
     for index in 1..pages {
         read(index, buf)?;
         write_page(chip, index, |word| word_of(buf, word))?;
     }
+    if kind == Interim::StartCode {
+        for index in 1..pages {
+            chip.kick();
+            read(index, buf)?;
+            if !holds(chip, FLASH_BASE + index * PAGE, &|word| word_of(buf, word)) {
+                return Err(FlashFault);
+            }
+        }
+    }
     read(0, buf)?;
     let last = write_page(chip, 0, |word| word_of(buf, word));
     if last.is_err() {
         // better a unit that tries again at the next start than one that does not start
-        let _ = write_page(chip, 0, |word| interim(program, word));
+        let _ = write_page(chip, 0, |word| interim(start, word));
     }
     last
 }
@@ -67,8 +119,8 @@ fn word_of(buf: &[u8], word: u32) -> u32 {
     u32::from_le_bytes([buf[at], buf[at + 1], buf[at + 2], buf[at + 3]])
 }
 
-fn interim(program: [u32; 2], word: u32) -> u32 {
-    program.get(word as usize).copied().unwrap_or(u32::MAX)
+fn interim(start: &[u32], word: u32) -> u32 {
+    start.get(word as usize).copied().unwrap_or(u32::MAX)
 }
 
 fn write_page(

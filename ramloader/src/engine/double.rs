@@ -10,7 +10,7 @@ extern crate std;
 use super::{BootParts, Crc32Stream, Environment, FlashFault, LoaderImage, Memories};
 use crate::bootwrite::{BOOTLOADER_MAX, loader_boot_writable};
 use crate::crc::CrcUnit;
-use crate::flash::BootFlash;
+use crate::flash::{BootFlash, ReadFault};
 use crate::formats;
 use crate::fpga_image;
 use crate::layout::{self, Space};
@@ -70,11 +70,16 @@ pub struct Flash {
     pub erase_calls: u32,
     /// An erase at this address always fails (a flash fault).
     pub fail_erase_addr: Option<u32>,
+    /// A read of this space that covers this address fails (a stuck or driven bus).
+    pub fail_read: Option<(Space, u32)>,
     /// A program stores the bit-inverse, so a read-back never matches (a flash fault).
     pub corrupt_program: bool,
     /// A program whose start address is this one stores the bit-inverse (a flash fault at one spot,
     /// e.g. the validity mark alone), so only that write fails its read-back.
     pub corrupt_addr: Option<u32>,
+    /// An erase of the first address also clears the byte at the second one, in another page (a
+    /// flash fault that the read-back of the erased page does not see).
+    pub disturb: Option<(u32, u32)>,
     /// The power goes at this operation of the log (0-based, counted over the erases and programs
     /// that run), torn the given way; afterwards every operation fails (`dead`).
     pub cut: Option<(usize, Torn)>,
@@ -120,8 +125,10 @@ impl Flash {
             kicks: 0,
             erase_calls: 0,
             fail_erase_addr: None,
+            fail_read: None,
             corrupt_program: false,
             corrupt_addr: None,
+            disturb: None,
             cut: None,
             dead: false,
         }
@@ -168,6 +175,9 @@ impl Flash {
         let map = self.map(space);
         for a in addr..addr + count {
             map.remove(&a);
+        }
+        if let Some((_, other)) = self.disturb.filter(|(erased, _)| *erased == addr) {
+            self.internal.insert(other, 0);
         }
         if torn.is_some() { Err(FlashFault) } else { Ok(()) }
     }
@@ -255,7 +265,11 @@ impl Fake {
 }
 
 impl Memories for Fake {
-    fn read(&mut self, space: Space, addr: u32, buf: &mut [u8]) -> Result<(), FlashFault> {
+    fn read(&mut self, space: Space, addr: u32, buf: &mut [u8]) -> Result<(), ReadFault> {
+        let covered = addr..addr + buf.len() as u32;
+        if self.fail_read.is_some_and(|(bad, at)| bad == space && covered.contains(&at)) {
+            return Err(ReadFault { address: addr });
+        }
         let map = self.map(space);
         for (i, slot) in buf.iter_mut().enumerate() {
             *slot = map.get(&(addr + i as u32)).copied().unwrap_or(0xFF);
