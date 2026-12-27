@@ -203,7 +203,7 @@ CRC word by a host step; our app checks it with its own copy, `mcu/settings/src/
 
 | Offset | Size | Field |
 |---|---|---|
-| 0x00 | 4 | magic: the text `RLDR` with the top bit of its last letter set, bytes `52 4C 44 D2`; no 7-bit text is a magic |
+| 0x00 | 4 | magic: the text `RLDR` with the top bit of its last letter set, bytes `0x52 0x4C 0x44 0xD2`; no 7-bit text is a magic |
 | 0x04 | 2 | format, 1 |
 | 0x06 | 2 | header length, 32 |
 | 0x08 | 4 | link address, 0x20002000 |

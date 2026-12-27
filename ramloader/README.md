@@ -19,7 +19,7 @@ a register model and compares them with `usb-device` + `usbd-serial`, the refere
 Build: `cargo build --release` in `ramloader/`. Host tests, same directory: `cargo test --target
 x86_64-unknown-linux-gnu`; the test run of `mcu/` does not include them.
 
-State: two read-only runs (HELLO, STATUS, READ, CRC) on a scope with the original firmware passed: V7092 and V7097, all
+State: two read-only runs (HELLO, STATUS, READ, CRC) on a scope with the original firmware passed: all
 ten areas, 11,534,384 B, every CRC-32 of the bytes read equal to the loader's. No write by the loader has run on a scope
 yet; PROOF, CHECK, WRITE, BOOT and COMMIT have run in the host tests only.
 
@@ -295,19 +295,19 @@ so, if a frame is incomplete and no byte came for `IDLE_MS`, `link.idle(...)`; o
 
 ## Size
 
-Loaded bytes (`arm-none-eabi-objcopy -O binary` of the release build) of the 24,576 of `MAX_LEN`. V-numbers and hand-backs
-are entries of the authors' work log. The steps D8 and D9 were built side by side on the state after D5.
+Loaded bytes (`arm-none-eabi-objcopy -O binary` of the release build) of the 24,576 of `MAX_LEN`, oldest state first. The
+drivers were replaced in parts built side by side: "alone" is a part on the state with the own flash map, without the others.
 
-| state | loaded | free | record |
-|---|---|---|---|
-| D3: BOOT and COMMIT added | 22320 | 2256 | V7072 |
-| D5 (with D6): own flash map, image header and record check | 22232 | 2344 | V7075 |
-| D8, part 1: own memory functions and SPI flash logic | 22184 | 2392 | hand-back rl-own-d8 |
-| D8, own flash and battery drivers on part 1 | 22072 | 2504 | hand-back rl-own-d8b |
-| D8, own pin, clock and SPI drivers on part 1 | 21232 | 3344 | hand-back rl-own-d8c |
-| D9: own USB driver, without D8 | 20248 | 4328 | hand-back rl-own-d9 |
-| D8 and D9 joined | 19272 | 5304 | hand-back rl-own-join |
-| D10: own workspace, code in the gap behind the header | 19184 | 5392 | hand-back rl-own-d10 |
+| state | loaded | free |
+|---|---|---|
+| BOOT and COMMIT added | 22320 | 2256 |
+| own flash map, image header and record check | 22232 | 2344 |
+| own memory functions and SPI flash logic | 22184 | 2392 |
+| the same and own internal-flash and battery drivers | 22072 | 2504 |
+| the same without those, with own pin, clock and SPI drivers | 21232 | 3344 |
+| own USB driver alone | 20248 | 4328 |
+| all own drivers together | 19272 | 5304 |
+| own workspace, code in the gap behind the header (present) | 19184 | 5392 |
 
 The present image by module: the sizes `arm-none-eabi-nm -S` gives for functions and constants, each address once. A
 function counts for the module it is written in; what the compiler inlined counts for the caller. The assembler code of
@@ -325,7 +325,7 @@ function counts for the module it is written in; what the compiler inlined count
 
 "No module" is code of `core` and `compiler_builtins` and the pieces the compiler shares between functions. The sum is
 18,630; header 32, constants without a symbol 488 and alignment 34 make the 19,184. The deepest stack is 3560 of 8192 B
-(static, hand-back rl-own-d10).
+(static count over the calls).
 
 ## Tests
 
