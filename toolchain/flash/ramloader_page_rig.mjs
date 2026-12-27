@@ -43,10 +43,15 @@ export function makeHarness({RL, ORACLE, modelPath}) {
   }
   const model = new Model();
 
-  // ---------------------------------------------------------------- a Link port straight on the model (no streams, no timers)
+  // ---------------------------------------------------------------- a Session straight on the model (no streams, no timers)
+  // `transport` is the plain {send, receive(ms)} of the tools; the port is the host of the page (clock, pin, reopen) over the same model.
   class ModelPort {
-    constructor() { this.t = 0; }
+    constructor() {
+      this.t = 0; this.pinText = ORACLE.image.pin;
+      this.transport = {send: (bytes) => this.send(bytes), receive: (ms) => this.receive(ms / 1000)};
+    }
     now() { return this.t; }
+    loaderPin() { return RL.parsePin(this.pinText); }
     async send(bytes) { await model.call({op: "send", data: hex(bytes)}); }
     async receive(waitS) { const r = await model.call({op: "advance", s: waitS}); this.t = r.t; return unhex(r.data); }
     async sleep(seconds) { await this.receive(seconds); }

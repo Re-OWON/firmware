@@ -10,6 +10,12 @@ const ORACLE = JSON.parse(readFileSync(oraclePath, "utf8"));
 const scripts = [...readFileSync(htmlPath, "utf8").matchAll(/<script>([\s\S]*?)<\/script>/g)];
 assert.equal(scripts.length, 2, "the page has two scripts: the core and the drawing (the test runs the core)");
 const RL = new Function(scripts[0][1] + "\nreturn RL;")();
+// The page's core with another pin line (null: none): the pages a user can have. RL itself holds the pin of the model's image.
+const PIN_LINE = /^const LOADER_PIN = .*;$/m;
+function coreWithPin(text) {
+  assert.ok(PIN_LINE.test(scripts[0][1]));
+  return new Function(scripts[0][1].replace(PIN_LINE, () => `const LOADER_PIN = ${text === null ? "null" : `'${text}'`};`) + "\nreturn RL;")();
+}
 
 // the model of the loader, the virtual clock, the fake navigator.serial and the fake folder: ramloader_page_rig.mjs (shared with the shots)
 import {makeHarness, unhex, hex, blob} from "./ramloader_page_rig.mjs";
@@ -36,7 +42,7 @@ async function raises(Kind, fn, ...words) {
 }
 
 const DATE = () => "2026-12-26T00:00:00+00:00";
-const sessionOn = async (port = new ModelPort(), progress = () => {}) => { const s = new RL.Session(port, progress, DATE); await s.connect(); return s; };
+const sessionOn = async (port = new ModelPort(), progress = () => {}) => { const s = new RL.Session(port.transport, port, progress, DATE); await s.connect(); return s; };
 
 // A session that has taken a backup of its unit into `dir` and shown it to the loader as proof (what the page does before a write).
 async function provenSession(port = new ModelPort(), dir = new MemDir(), progress = () => {}) {
@@ -92,6 +98,9 @@ test("constants equal those of ramloader_wire.py and ramloader.py (DONE 4)", () 
   same([...RL.SYNC], ORACLE.sync);
   same(RL.WIRE, ORACLE.wire);
   same(RL.KINDS, ORACLE.kinds);
+  same(RL.WRITE_KINDS, ORACLE.write_kinds);
+  same(RL.IMAGE_FIELDS, ORACLE.image.fields);
+  same(RL.LOADER_LIMITS, ORACLE.image.limits);
   same(RL.AREAS, ORACLE.areas);
   same(RL.ACCESS, ORACLE.access);
   same(Object.fromEntries(Object.entries(RL.REASONS).map(([code, name]) => [String(code), name])), ORACLE.reasons);
@@ -149,7 +158,7 @@ async function webPort(rig) {
 
 async function webSession(rig, progress = () => {}) {
   const port = await webPort(rig);
-  const session = new RL.Session(port, progress, DATE);
+  const session = new RL.Session(port.transport, port, progress, DATE);
   await rig.run(session.connect());
   return {port, session};
 }
@@ -170,7 +179,7 @@ test("port: a normal request over the streams, the open options and the clock ar
   assert.equal(rig.opens, 1);
   assert.equal(session.hello.row("drive").length, 0x10000);
   const t0 = rig.clock.now();
-  await rig.run(session.port.sleep(2.0));
+  await rig.run(session.host.sleep(2.0));
   assert.ok(Math.abs(rig.clock.now() - t0 - 2.0) < 1e-6);
   assert.equal((await rig.run(session.status())).phase, 0);
 });
@@ -178,11 +187,11 @@ test("port: a normal request over the streams, the open options and the clock ar
 test("port: a receive that timed out leaves its read pending and the bytes of that read reach the next receive", async () => {
   const rig = await newUnit();
   const port = await webPort(rig);
-  same(await rig.run(port.receive(0.2)), new Uint8Array(0));
-  same(await rig.run(port.receive(0.2)), new Uint8Array(0));
+  same(await rig.run(port.transport.receive(200)), new Uint8Array(0));
+  same(await rig.run(port.transport.receive(200)), new Uint8Array(0));
   rig.serial.port.deliver(Uint8Array.of(1, 2, 3));
-  same([...await rig.run(port.receive(0.2))], [1, 2, 3]);
-  const waiting = port.receive(5);
+  same([...await rig.run(port.transport.receive(200))], [1, 2, 3]);
+  const waiting = port.transport.receive(5000);
   rig.serial.port.deliver(Uint8Array.of(9));
   same([...await rig.run(waiting)], [9]);
 });
@@ -197,7 +206,7 @@ test("port: a cut that is silent ends in the sentence of the deadline; a stream 
   assert.equal(session.link.resent, 2);                  // at 0.5 s and 1.5 s; the next would be at 3.5 s
   const rig2 = await newUnit();
   const second = await webSession(rig2);
-  const waiting = second.port.receive(5);
+  const waiting = second.port.transport.receive(5000);
   rig2.serial.port.unplug();
   await raises(RL.LinkLost, () => rig2.run(waiting), "closed by the browser");
   await raises(RL.LinkLost, () => rig2.run(second.session.status()), "refused the data");
@@ -244,7 +253,7 @@ test("backup: five files with lengths from HELLO, CRC-32 and SHA-256 of the byte
   const manifest = JSON.parse(Buffer.from(dir.files.get("manifest.json")).toString());
   same(manifest, JSON.parse(JSON.stringify(record)));
   const INTERNAL = session.hello.row("internal").length;
-  const sizes = {"internal.bin": INTERNAL, "option.bin": 32, "drive.bin": 0x10000, "fpga.bin": 0x30000 + 0x10000 + 0x20000};
+  const sizes = {"internal.bin": INTERNAL, "option.bin": 48, "drive.bin": 0x10000, "fpga.bin": 0x30000 + 0x10000 + 0x20000};
   for (const [name, size] of Object.entries(sizes)) {
     const data = dir.files.get(name);
     assert.equal(data.length, size); assert.equal(manifest.files[name].length, size);
@@ -332,10 +341,71 @@ test("link: a reply that takes 6 s is one execution (the copies are dropped); th
   await raises(RL.LinkLost, () => session.crc("boot", 0, 100), "does not answer", "checking a range");
 });
 
+// A transport that is nothing but {send, receive(ms)} over the model, no Web Serial class: receive waits the WHOLE ms (the contract of the
+// tools: what arrived within ms), so every early return of the session is the page's own. The clock is the model's (advance).
+function plainTransport() {
+  const state = {t: 0, sent: 0, receives: [], reopened: 0};
+  const advance = async (seconds) => { const r = await model.call({op: "advance", s: seconds}); state.t = r.t; return unhex(r.data); };
+  const transport = {
+    async send(bytes) { state.sent++; await model.call({op: "send", data: hex(bytes)}); },
+    async receive(ms) {
+      state.receives.push(ms);
+      const end = state.t + ms / 1000, chunks = [];
+      while (state.t < end - 1e-9) chunks.push(...await advance(end - state.t));
+      return Uint8Array.from(chunks);
+    },
+  };
+  const host = {
+    now: () => state.t, sleep: (seconds) => transport.receive(seconds * 1000), loaderPin: () => RL.parsePin(ORACLE.image.pin),
+    reopen: async () => { await model.call({op: "reopen"}); state.reopened++; },
+  };
+  return {state, transport, host};
+}
+
+test("transport: the session runs over a plain {send, receive(ms)} object that waits its whole ms, replies are seen within one slice", async () => {
+  await fresh();
+  const {state, transport, host} = plainTransport();
+  same(Object.keys(transport).sort(), ["receive", "send"]);
+  const session = new RL.Session(transport, host, () => {}, DATE);
+  await session.connect();
+  assert.equal(session.hello.row("drive").length, 0x10000);
+  assert.equal((await session.status()).phase, 0);
+  // the cost of the whole-ms wait: at most one slice more per request than the early return of the model port
+  const requests = 20, t0 = state.t, sent0 = state.sent;
+  for (let i = 0; i < requests; i++) await session.status();
+  const slow = (state.t - t0) / (state.sent - sent0);
+  const port = await fresh();
+  const early = await sessionOn(port);
+  const p0 = port.t;
+  for (let i = 0; i < requests; i++) await early.status();
+  const fast = (port.t - p0) / requests;
+  assert.ok(slow - fast <= RL.RECEIVE_SLICE_S + 1e-9, `per request ${slow} s against ${fast} s`);
+  assert.ok(state.receives.every((ms) => ms <= RL.RECEIVE_SLICE_S * 1000 + 1e-9), "no receive of the session is longer than a slice");
+  // the backup and a write over it: framing, proof and pin are the page's, the transport only moves bytes
+  await model.call({op: "new", unit: "small"});
+  const second = plainTransport();
+  const proven = new RL.Session(second.transport, second.host, () => {}, DATE);
+  await proven.connect();
+  const store = new RL.FolderStore(new MemDir());
+  const record = await proven.backup(store);
+  await proven.prove(await RL.verifyBackup(await store.readAll(), proven.hello, "the folder", record.files));
+  const image = blob(3 * PIECE, 70);
+  same(await proven.writeArea("fpga_a", image), {area: "fpga_a", offset: 0, length: image.length, crc32: RL.crc32(image)});
+  assert.equal(await bytesOf("fpga_a", 0, image.length), hex(image));
+});
+
+test("transport: a loader that is silent ends in the deadline sentence over the plain transport, the reopen is the host's", async () => {
+  await fresh();
+  await model.fault("request_lost", {at: "all"});
+  const {state, transport, host} = plainTransport();
+  await raises(RL.LinkLost, () => new RL.Session(transport, host, () => {}, DATE).connect(), "connecting", "cable");
+  assert.ok(state.t >= RL.DEADLINE.BASE_S - 1e-6 && state.t < RL.DEADLINE.BASE_S + 1);
+});
+
 test("link: a dead loader gives one sentence naming what was done, after the base deadline", async () => {
   const port = await fresh();
   await model.fault("request_lost", {at: "all"});
-  await raises(RL.LinkLost, () => new RL.Session(port, () => {}, DATE).connect(), "connecting", "cable");
+  await raises(RL.LinkLost, () => new RL.Session(port.transport, port, () => {}, DATE).connect(), "connecting", "cable");
   assert.ok(port.now() >= RL.DEADLINE.BASE_S - 1e-6 && port.now() < RL.DEADLINE.BASE_S + 1);
 });
 
@@ -620,7 +690,7 @@ test("rig: a cut in a WRITE, the page reopens the port by getPorts() and writes 
   assert.equal(await model.query("reopened"), 1);
   assert.equal(rig.opens, 2);
   assert.ok(rig.clock.now() - t0 >= RL.DEADLINE.BASE_S + RL.TOOL.RECONNECT_PAUSE_S);
-  assert.equal(session.port.port, rig.serial.port);
+  assert.equal(session.host.port, rig.serial.port);
   same(await model.query("programmed"), [["fpga_a", 0], ["fpga_a", UNIT64K], ["fpga_a", 2 * UNIT64K]]);
   assert.equal(await bytesOf("fpga_a", 0, image.length), hex(image));
   same(await model.query("unfinished"), []);
@@ -1266,7 +1336,7 @@ class StreamLoader {
   async send(bytes) {
     for (const frame of this.reader.feed(bytes)) this.answer(frame);
   }
-  async receive(waitS) { const data = this.out.splice(0).flatMap((f) => [...f]); if (!data.length) this.t += waitS; return Uint8Array.from(data); }
+  async receive(ms) { const data = this.out.splice(0).flatMap((f) => [...f]); if (!data.length) this.t += ms / 1000; return Uint8Array.from(data); }
   reply(frame, payload) { this.out.push(RL.encode(frame.kind | RL.WIRE.REPLY_FLAG, frame.seq, payload)); }
   refuse(frame, reason, detail) {
     const payload = new Uint8Array(6), v = new DataView(payload.buffer);
@@ -1291,7 +1361,7 @@ class StreamLoader {
 async function streamThrough(script, size = 5 * PIECE + 100) {
   const data = blob(size, 60), loader = new StreamLoader(size), events = [];
   loader.script = script(data);
-  const session = new RL.Session(loader, (e) => events.push(e.done), DATE);
+  const session = new RL.Session(loader, loader, (e) => events.push(e.done), DATE);
   session.hello = {row: () => ({unitBytes: 4096})};
   const crc = await session.stream("CHECK", "app", 0, 0, data);
   return {crc, loader, events, data};
@@ -1314,22 +1384,134 @@ test("stream: the loader is ahead of the page (it took a piece whose reply was l
 });
 
 test("stream: a loader that keeps asking for another offset ends after three resyncs; an offset outside the data is not followed", async () => {
-  const size = 3 * PIECE, session = new RL.Session(new StreamLoader(size), () => {}, DATE);
+  const size = 3 * PIECE, stubbornLoader = new StreamLoader(size), session = new RL.Session(stubbornLoader, stubbornLoader, () => {}, DATE);
   session.hello = {row: () => ({unitBytes: 4096})};
-  const stubborn = session.port;
+  const stubborn = session.host;
   let tries = 0;
   stubborn.answer = function (frame) { tries++; this.refuse(frame, "BadOffset", PIECE); };
   const err = await raises(RL.Refused, () => session.stream("CHECK", "app", 0, 0, blob(size, 61)), "expected the next piece of data at offset");
   assert.equal(RL.REASONS[err.reason], "BadOffset");
   assert.equal(tries, 4, "the first request and three resyncs");
-  const outside = new RL.Session(new StreamLoader(size), () => {}, DATE);
+  const outsideLoader = new StreamLoader(size), outside = new RL.Session(outsideLoader, outsideLoader, () => {}, DATE);
   outside.hello = session.hello;
-  outside.port.answer = function (frame) { this.refuse(frame, "BadOffset", size); };
+  outside.host.answer = function (frame) { this.refuse(frame, "BadOffset", size); };
   await raises(RL.Refused, () => outside.stream("CHECK", "app", 0, 0, blob(size, 62)), `offset ${size}`);
-  assert.equal(outside.port.requests.length, 0);
+  assert.equal(outside.host.requests.length, 0);
 });
 
 //@GROUP-END
+// ---- the pin of the loader image (the tool: ramloader_pin_test.py)
+const pinWith = (fields) => JSON.stringify({...JSON.parse(ORACLE.image.pin), ...fields});
+const REFUSED_PINS = {
+  "no pin": [null, "No loader image is pinned"], "wrong header CRC": [pinWith({header_crc: "00000001"}), "not the pinned one"],
+  "wrong read-only CRC": [pinWith({read_only_crc: "00000001"}), "not the pinned one"], "wrong size": [pinWith({image_length: 22500}), "not the pinned one"],
+  "wrong read-only size": [pinWith({read_only_length: 22396}), "not the pinned one"], "damaged pin": [ORACLE.image.damaged.cut, "damaged"],
+};
+const ONE_PIECE = (() => {
+  const data = blob(32, 81), crc = RL.crc32(data), piece = (area) => {
+    const out = new Uint8Array(18 + 32), v = new DataView(out.buffer);
+    out[0] = area; v.setUint32(10, 32, true); v.setUint32(14, crc, true); out.set(data, 18);
+    return out;
+  };
+  const commit = new Uint8Array(8);
+  new DataView(commit.buffer).setUint32(0, 32, true); new DataView(commit.buffer).setUint32(4, crc, true);
+  return {WRITE: piece(RL.AREAS.drive), BOOT: piece(RL.AREAS.boot), COMMIT: commit};
+})();
+const kindsSent = (rig) => rig.written.map((frame) => RL.KIND_NAMES[frame[4]]);
+
+// A session of the core `core` over its own WebSerialPort on a fresh unit: what the page does with a scope.
+async function pinSession(core) {
+  const rig = await newUnit(), port = new core.WebSerialPort(rig.serial, rig.clock);
+  await port.choose();
+  await rig.run(port.open());
+  const session = new core.Session(port.transport, port, () => {}, DATE);
+  await rig.run(session.connect());
+  return {rig, session};
+}
+
+async function refusedRequests(core, {rig, session}, kinds, word) {
+  for (const kind of kinds) {
+    await raises(core.NotPinned, () => rig.run(session.ask(kind, ONE_PIECE[kind])), word, "nothing is written");
+    const sent = kindsSent(rig);
+    assert.ok(!sent.some((name) => RL.WRITE_KINDS.includes(name)), `${kind}: ${sent}`);
+  }
+}
+
+test("pin: the same damaged lines as in the tool are refused, the right line names the image", () => {
+  same(RL.parsePin(ORACLE.image.pin), ORACLE.image.model);
+  for (const [name, text] of Object.entries(ORACLE.image.damaged)) {
+    let error = null;
+    try { RL.parsePin(text); } catch (err) { error = err; }
+    assert.ok(error instanceof RL.NotPinned && plain(error.message).includes("damaged"), name);
+  }
+});
+
+test("pin: no writing request leaves the page without the right pin; each leaves with it", async () => {
+  for (const [name, [text, word]] of Object.entries(REFUSED_PINS)) {
+    const core = coreWithPin(text), page = await pinSession(core);
+    await refusedRequests(core, page, RL.WRITE_KINDS, word);
+    assert.equal(kindsSent(page.rig).includes("IMAGE"), !["no pin", "damaged pin"].includes(name), name);
+  }
+  for (const kind of RL.WRITE_KINDS) {
+    const {rig, session} = await pinSession(RL);
+    try { await rig.run(session.ask(kind, ONE_PIECE[kind])); } catch (err) {        // the loader answers: no CHECK, no bootloader before
+      assert.ok(err instanceof RL.Refused && ["NotChecked", "WrongPhase"].includes(RL.REASONS[err.reason]), `${kind}: ${err.message}`);
+    }
+    same(kindsSent(rig), ["HELLO", "IMAGE", kind]);
+  }
+});
+
+test("pin: the cases above see a removed check", async () => {
+  for (const kind of RL.WRITE_KINDS) {
+    const core = coreWithPin(null), page = await pinSession(core);
+    page.session.link.requirePinnedImage = async () => {};
+    await assert.rejects(refusedRequests(core, page, [kind], "No loader image is pinned"));
+    same(kindsSent(page.rig), ["HELLO", kind]);
+  }
+});
+
+test("pin: a loader that does not name its image is read, not written", async () => {
+  const page = await pinSession(RL), {rig, session} = page;
+  await model.call({op: "model", set: {no_image_kind: true}});
+  await refusedRequests(RL, page, RL.WRITE_KINDS, "does not name its image");
+  assert.equal((await rig.run(session.read("app", 0, 16))).length, 16);
+  assert.equal(await rig.run(session.crc("app", 0, 16)), RL.crc32(unhex(await model.query("bytes", {area: "app", offset: 0, length: 16}))));
+  assert.equal((await rig.run(session.status())).phase, 0);
+});
+
+test("pin: a page without a pin connects and backs up, and stops a write and the bootloader with one sentence", async () => {
+  const core = coreWithPin(null), rig = await newUnit();
+  const c = new core.Controller({serial: rig.serial, clock: rig.clock, folderSupported: true, download() {}, date: DATE});
+  ok(await rig.run(c.connect()));
+  ok(await rig.run(c.backupFolder(new MemDir())));
+  await c.chooseFile("drive", fileOf("drive.bin", blob(5000, 82)));
+  await c.chooseFile("boot", fileOf("boot.bin", blob(5000, 83)));
+  c.setBootConfirmed(true);
+  for (const act of [() => c.write(), () => c.boot()]) {
+    const result = await rig.run(act());
+    same([result.ok, !!result.blocked], [false, false]);
+    assert.ok(plain(c.state.error.text).includes("No loader image is pinned"), c.state.error.text);
+  }
+  assert.ok(!kindsSent(rig).some((name) => ["CHECK", ...RL.WRITE_KINDS].includes(name)));
+});
+
+test("pin: a new session asks again, one session asks once", async () => {
+  const session = await sessionOn(await fresh());
+  await session.link.requirePinnedImage();
+  await session.link.requirePinnedImage();
+  assert.equal((await model.query("executed")).IMAGE, 1);
+  await model.call({op: "model", set: {image: [22504, 1, 22400, 1]}});
+  await session.reconnect();
+  for (const kind of RL.WRITE_KINDS) await raises(RL.NotPinned, () => session.ask(kind, ONE_PIECE[kind]), "not the pinned one");
+});
+
+test("a loader whose code changed refuses the bootloader", async () => {
+  const {session} = await provenSession(await fresh()), before = await model.query("bytes", {area: "boot", offset: 0, length: 0x6000});
+  await model.call({op: "model", set: {image_changed: true}});
+  const err = await raises(RL.Refused, () => session.bootImage(blob(5000, 84)), "has changed since its start", "90d2461a");
+  assert.equal(RL.REASONS[err.reason], "ImageChanged");
+  assert.equal(await model.query("bytes", {area: "boot", offset: 0, length: 0x6000}), before);
+});
 //@CASES
 
 // ---------------------------------------------------------------- run

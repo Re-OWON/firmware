@@ -1,16 +1,17 @@
 #!/usr/bin/env python3
 """The wire of the RAM loader on the host side: frames, the request/reply link with its resends and deadlines, and the plain
-sentence of every refusal. The specification is mcu/ramloader/README.md; this module only speaks it.
+sentence of every refusal. The specification is ramloader/README.md; this module only speaks it.
 Reads: nothing. Writes: nothing. A library (ramloader.py and ramloader_model.py import it); run directly it refuses any argument."""
 import struct
 import sys
 import zlib
+from typing import NamedTuple
 
 SYNC = bytes([0xD5, 0xA5, 0x52, 0x4C])
 HEADER_LEN, MAX_PAYLOAD, CRC_LEN = 9, 1024, 4
 PROTOCOL = 1
 REPLY_FLAG, ERROR_KIND = 0x80, 0xFF
-IDLE_S = 0.100               # mcu/ramloader/src/protocol/frame.rs IDLE_MS: a frame cut for this long is given up by the loader
+IDLE_S = 0.100               # ramloader/src/protocol/frame.rs IDLE_MS: a frame cut for this long is given up by the loader
 TICK_S = 1e-6               # clock resolution slack: a wait that ends a rounding error before its time must not turn into a busy loop
 SILENCE_S = 0.250            # README "Receiving": no reply within this long, then wait this long again before the resend
 PIECE_BYTES = 1004           # README "Data piece": what a host sends per piece (the payload limit allows 1006)
@@ -18,18 +19,24 @@ CHUNK_HEADER = 18
 READ_BYTES = 1024
 UNFREEZE = 1
 
-KINDS = {"HELLO": 1, "CRC": 2, "READ": 3, "CHECK": 4, "WRITE": 5, "BOOT": 6, "COMMIT": 7, "STATUS": 8, "RESET": 9, "OFF": 10, "PROOF": 11}
+KINDS = {"HELLO": 1, "CRC": 2, "READ": 3, "CHECK": 4, "WRITE": 5, "BOOT": 6, "COMMIT": 7, "STATUS": 8, "RESET": 9, "OFF": 10, "PROOF": 11,
+         "IMAGE": 12}
+WRITE_KINDS = ("WRITE", "BOOT", "COMMIT")     # what leads to a changed flash: sent only to the pinned loader image (Link.ask)
 AREAS = {"internal": 1, "boot": 2, "app": 3, "status": 4, "cal": 5, "opt": 6, "drive": 7, "fpga_a": 8, "gap": 9, "fpga_b": 10}
 AREA_NAMES = {code: name for name, code in AREAS.items()}
 ACCESS_READ_ONLY, ACCESS_WHOLE, ACCESS_UNITS, ACCESS_UNITS_FLAG = 0, 1, 2, 3
 REASONS = {1: "UnknownKind", 2: "BadPayload", 3: "NoSuchArea", 4: "BadSequence", 5: "NeedHello", 6: "ReadOnly", 7: "OutOfRange",
            8: "NotChecked", 9: "CrcMismatch", 10: "BatteryLow", 11: "WrongPhase", 12: "FlashFault", 13: "BadOffset", 14: "NotReady",
-           15: "Internal"}
+           15: "Internal", 16: "ImageChanged"}
 KIND_NAMES = {code: name for name, code in KINDS.items()}
 
 
 class Failure(Exception):
     """A stop with one plain sentence for the user."""
+
+
+class NotPinned(Failure):
+    """The loader that runs is not the pinned image, or no usable pin is at hand: nothing is written through it."""
 
 
 class LinkLost(Failure):
@@ -46,6 +53,25 @@ class Refused(Failure):
 
 class SessionLost(Refused):
     """The loader does not know this session (NeedHello, BadSequence): connect again with HELLO."""
+
+
+class LoaderImage(NamedTuple):
+    """The reply of IMAGE (README "IMAGE"): which loader image runs. The pin holds the same four numbers of its image."""
+    image_length: int
+    header_crc: int
+    read_only_length: int
+    read_only_crc: int
+
+    LAYOUT = struct.Struct("<IIII")
+
+    @classmethod
+    def unpack(cls, payload):
+        if len(payload) != cls.LAYOUT.size:
+            raise Failure("The loader's IMAGE reply is not readable: the tool and the loader differ in version.")
+        return cls(*cls.LAYOUT.unpack(payload))
+
+    def __str__(self):
+        return "%d bytes, header CRC-32 %08x, read-only part %d bytes with CRC-32 %08x" % self
 
 
 def encode(kind, seq, payload=b""):
@@ -106,7 +132,7 @@ def reply_deadline_s(length=0, unit_bytes=0):
     """Seconds the loader may take for one request before it counts as lost. `length`: bytes the command runs over (CRC and PROOF: the
     range; the last piece of a CHECK or WRITE: the whole stream, which it checks or reads back); `unit_bytes`: the erase unit a WRITE
     piece may have to erase (0 = none). That is EVERY WRITE piece, not only the one that crosses the end of a unit: the engine works in
-    4 KB windows (mcu/ramloader/src/engine/stream.rs process_unit) and erases the 64 KB block at the piece that closes the first
+    4 KB windows (ramloader/src/engine/stream.rs process_unit) and erases the 64 KB block at the piece that closes the first
     differing window, and the old validity mark (FPGA block 0, the APP record page: pre_erase_mark) at the first window."""
     unit = UNIT_TRIES * (UNIT_TRY_S + UNIT_TRY_S_PER_64K * unit_bytes / 65536) if unit_bytes else 0.0
     return BASE_S + length / SCAN_BYTES_PER_S + unit
@@ -132,18 +158,49 @@ def resend_times():
 
 class Link:
     """One request at a time over a port: send, wait for the reply of that sequence number, resend the same frame while silent.
-    `port` has send(bytes), receive(wait_s) -> bytes (b'' on timeout), now(), sleep(s)."""
+    `port` has send(bytes), receive(wait_s) -> bytes (b'' on timeout), now(), sleep(s) and loader_pin() -> LoaderImage (NotPinned: none).
+    A command of WRITE_KINDS leaves only after the loader named the pinned image in this session."""
 
     def __init__(self, port, seq=0):
         self.port, self.seq = port, seq
         self.reader = FrameReader()
         self.dropped = 0         # frames that were not the reply awaited (duplicates of an earlier reply, late answers)
         self.resent = 0
+        self.image_is_pinned = False
 
     def reconnect(self):
         self.reader = FrameReader()
 
     def ask(self, kind_name, payload, deadline_s):
+        """`exchange` behind the rule of the pin: every request of a host tool goes through here."""
+        if kind_name == "HELLO":
+            self.image_is_pinned = False         # a new session can be with another loader
+        elif kind_name in WRITE_KINDS:
+            self.require_pinned_image()
+        return self.exchange(kind_name, payload, deadline_s)
+
+    def image(self):
+        """The image the loader runs, or None when the loader does not know the request."""
+        try:
+            return LoaderImage.unpack(self.ask("IMAGE", b"", reply_deadline_s()))
+        except Refused as err:
+            if REASONS.get(err.reason) != "UnknownKind":
+                raise
+            return None
+
+    def require_pinned_image(self):
+        """NotPinned unless the loader runs the image of the port's pin. Asked once per session, before its first CHECK or BOOT piece
+        (the loader does not answer IMAGE while a CHECK or WRITE stream is open)."""
+        if self.image_is_pinned:
+            return
+        pin, running = self.port.loader_pin(), self.image()
+        if running is None:
+            raise NotPinned("The loader does not name its image, so it is not the pinned one: nothing is written. Start the pinned loader.")
+        if running != pin:
+            raise NotPinned("The loader that runs is not the pinned one: nothing is written. It has %s; pinned is %s." % (running, pin))
+        self.image_is_pinned = True
+
+    def exchange(self, kind_name, payload, deadline_s):
         """Reply payload of the request; Refused for an error reply, LinkLost when nothing came within `deadline_s`."""
         kind, seq = KINDS[kind_name], self.seq
         frame = encode(kind, seq, payload)
@@ -209,6 +266,8 @@ SENTENCES = {
     "BadOffset": "The loader expected the next piece of data at offset %(detail)d.",
     "NotReady": "The loader is not ready for %(cmd)s: no backup proof is accepted yet, an area is unfinished, or the app is not valid.",
     "Internal": "The loader could not build its reply.",
+    "ImageChanged": "The code of the loader in memory has changed since its start (CRC-32 now %(detail)08x), so it "
+                    "writes no bootloader: start the loader again.",
 }
 PROOF_MISMATCH = ("The loader's CRC-32 of the internal flash is %(detail)08x, not the one of the stored backup: the backup is of "
                   "another state of the unit, take a new one.")

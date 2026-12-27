@@ -1,0 +1,8 @@
+{
+  "name": "reowon-ramlaunch",
+  "private": true,
+  "description": "Node.js driver of stock_stream.js: loads the RAM loader on a scope with stock firmware",
+  "dependencies": {
+    "@serialport/bindings-cpp": "^13.0.1"
+  }
+}

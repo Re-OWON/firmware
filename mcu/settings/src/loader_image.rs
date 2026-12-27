@@ -11,8 +11,8 @@
 pub const LEN: usize = 32;
 /// Offset of the CRC-32 word inside the header.
 pub const CRC_AT: usize = 28;
-/// First byte of the image: `b"RLDR"` little-endian, a word whose first byte has the top bit set
-/// so it is no 7-bit text.
+/// First word of the image: `b"RLDR"` little-endian with the top bit of its last byte set, so it is
+/// no 7-bit text (bytes 0x52 0x4C 0x44 0xD2).
 pub const MAGIC: u32 = u32::from_le_bytes(*b"RLDR") | 0x8000_0000;
 /// The header format this module reads and writes.
 pub const FORMAT: u16 = 1;

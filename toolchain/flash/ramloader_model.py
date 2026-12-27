@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """A model of the RAM loader for ramloader.py --emu and its tests: memories, the sequence rules, the commands and the refusals of
-mcu/ramloader/README.md, and a serial port (EmuPort) with a virtual clock and injectable faults. Host only; no port, no scope.
+ramloader/README.md, and a serial port (EmuPort) with a virtual clock and injectable faults. Host only; no port, no scope.
 Every behaviour cites its place in the README ("Sequence numbers", "Commands", "Write engine", "Error reply") or in
-mcu/ramloader/src/protocol/link.rs (Session::answer). What the README leaves open is marked ASSUMPTION.
+ramloader/src/protocol/link.rs (Session::answer). What the README leaves open is marked ASSUMPTION.
 Reads: stdin in `serve` mode (see Server). Writes: stdout in `serve` mode. A library; run as `ramloader_model.py serve` it is the model for
 the tests of the web page (ramloader.html); any other argument is refused."""
 import json
@@ -14,6 +14,7 @@ import zlib
 from collections import Counter
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import ramloader_pin as P  # noqa: E402
 import ramloader_wire as W  # noqa: E402
 from ramloader_wire import AREAS, KINDS  # noqa: E402
 
@@ -22,8 +23,11 @@ NO_DETAIL = 0
 FLOOR_MV = 3400              # the flash floor of the battery (memory: flash only at 3.4 V and above)
 SCAN_BYTES_PER_S = 2_000_000
 INTERNAL_BYTES = 0x80000
+OPT_ADDRESS, OPT_BYTES = 0x1FFFF7E0, 48  # mcu/boot/src/layout.rs OPT: flash size, unique id, option bytes
 BOOT_WRITE_S = 4.0           # the write of the bootloader after COMMIT (a stand-in: not measured)
-WINDOW = 4096                # mcu/ramloader/src/engine WINDOW: the engine checks, erases and programs window by window
+MODEL_IMAGE = W.LoaderImage(22504, 0x5A17C3E8, 22400, 0x90D2461B)     # what the model names in its IMAGE reply (made-up CRCs)
+MODEL_PIN = P.pin_text("5e" * 32, MODEL_IMAGE)
+WINDOW = 4096                # ramloader/src/engine WINDOW: the engine checks, erases and programs window by window
 
 
 class Unit:
@@ -33,7 +37,7 @@ class Unit:
     def __init__(self, drive_bytes, spi1_slots, seed=1):
         rng = random.Random(seed)
         a, gap, b = spi1_slots
-        self.memory = {"internal": bytearray(rng.randbytes(INTERNAL_BYTES)), "opt": bytearray(rng.randbytes(32)),
+        self.memory = {"internal": bytearray(rng.randbytes(INTERNAL_BYTES)), "opt": bytearray(rng.randbytes(OPT_BYTES)),
                        "drive": bytearray(rng.randbytes(drive_bytes)), "spi1": bytearray(rng.randbytes(a + gap + b))}
         # area: (memory, base in it, access, start in the loader's address space, length, unit bytes)
         self.areas = {
@@ -42,7 +46,7 @@ class Unit:
             "app": ("internal", 0x6000, W.ACCESS_WHOLE, 0x08006000, 0x77000, 2048),
             "status": ("internal", 0x7D000, W.ACCESS_READ_ONLY, 0x0807D000, 0x800, 2048),
             "cal": ("internal", 0x7D800, W.ACCESS_READ_ONLY, 0x0807D800, 0x2800, 2048),
-            "opt": ("opt", 0, W.ACCESS_READ_ONLY, 0x1FFFF800, 32, 4),
+            "opt": ("opt", 0, W.ACCESS_READ_ONLY, OPT_ADDRESS, OPT_BYTES, 4),
             "drive": ("drive", 0, W.ACCESS_UNITS, 0, drive_bytes, 4096),
             "fpga_a": ("spi1", 0, W.ACCESS_UNITS, 0, a, 65536),
             "gap": ("spi1", a, W.ACCESS_READ_ONLY, a, gap, 65536),
@@ -101,6 +105,9 @@ class LoaderModel:
         self.restart_in_commit = False   # the loader restarts during the write of COMMIT: half written BOOT, `unfinished` back to 0
                                          # (it is RAM: README "Write engine"), no session after the COMMIT reply
         self.restart_now = False
+        self.image = MODEL_IMAGE
+        self.image_changed = False       # the code in RAM differs from the one at the start (README "IMAGE"): COMMIT is refused
+        self.no_image_kind = False       # a loader image that is older than the IMAGE request
         self.first_erase_s = 0.0         # seconds of the piece that closes the first differing 4 KB window of a WRITE (stream.rs
                                          # process_unit + pre_erase_mark: the old mark is erased there, and the 64 KB block)
         self.read_glitch = {}            # (area, offset) -> byte mask, applied once to a READ reply: a transfer fault
@@ -145,7 +152,7 @@ class LoaderModel:
 
     def execute(self, kind, payload):
         name = W.KIND_NAMES.get(kind)
-        if name is None:
+        if name is None or (name == "IMAGE" and self.no_image_kind):
             raise Refusal("UnknownKind")
         self.executed[name] += 1
         body, cost = getattr(self, "do_" + name.lower())(payload), self.slow.get(name, 0.0)
@@ -201,6 +208,13 @@ class LoaderModel:
         self.proven = True
         return b"", INTERNAL_BYTES / SCAN_BYTES_PER_S
 
+    def do_image(self, payload):
+        if payload:
+            raise Refusal("BadPayload")
+        if self.stream and self.stream.command != "BOOT":
+            raise Refusal("WrongPhase")
+        return W.LoaderImage.LAYOUT.pack(*self.image)
+
     def do_status(self, payload):
         if payload:
             raise Refusal("BadPayload")
@@ -229,6 +243,8 @@ class LoaderModel:
             raise Refusal("NotReady")
         if self.unit.battery_mv < FLOOR_MV:
             raise Refusal("BatteryLow")
+        if self.image_changed:
+            raise Refusal("ImageChanged", self.image.read_only_crc ^ 1)
         image = self.boot_ready[2]
         # README "Data piece": the COMMIT reply is sent, then the loader writes. README Commands/STATUS: it is alive afterwards and
         # answers STATUS and CRC (answer a of main, 12-26); a fault is shown by `unfinished`; it does not restart by itself.
@@ -377,17 +393,22 @@ def flip_bit(frame, byte=-1):
 
 
 class EmuPort:
-    """A Link port on a model: virtual clock, replies ready `cost` seconds after the loader gets to the request."""
+    """A Link port on a model: virtual clock, replies ready `cost` seconds after the loader gets to the request. It reaches no unit, so
+    its pin is that of the model's image and not ramloader.pin."""
 
     def __init__(self, unit, faults=None):
         self.model, self.faults = LoaderModel(unit), faults or Faults()
         self.t, self.busy_until, self.last_rx = 0.0, 0.0, 0.0
         self.queue = []                 # (ready time, frame)
         self.down = False
+        self.pin_text = MODEL_PIN
         self.sent = self.replies = self.reopened = 0
 
     def now(self):
         return self.t
+
+    def loader_pin(self):
+        return P.parse(self.pin_text)
 
     def sleep(self, seconds):
         self.receive(seconds)
@@ -442,7 +463,7 @@ class Server:
     fault, send, advance, reopen, query."""
 
     SIZES = {"small": Unit.small, "real": Unit.real}
-    MODEL_SWITCHES = ("commit_fault", "hang_after_commit", "restart_in_commit")
+    MODEL_SWITCHES = ("commit_fault", "hang_after_commit", "restart_in_commit", "image_changed", "no_image_kind")
     UNIT_SETTINGS = ("battery_mv", "chip_id")
 
     def __init__(self):
@@ -500,6 +521,8 @@ class Server:
                 self.port.model.slow = dict(value)
             elif name == "first_erase_s":
                 self.port.model.first_erase_s = float(value)
+            elif name == "image":
+                self.port.model.image = W.LoaderImage(*value)
             elif name in self.MODEL_SWITCHES:
                 setattr(self.port.model, name, bool(value))
             else:

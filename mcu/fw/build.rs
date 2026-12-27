@@ -18,6 +18,12 @@ fn main() {
     fs::copy("memory.x", out.join("memory.x")).unwrap();
     println!("cargo:rustc-link-search={}", out.display());
     println!("cargo:rerun-if-changed=memory.x");
+    // Functions and literals with equal bytes are linked once. Nothing may tell two of them apart
+    // by address: a named read-only static that is compared by address needs contents of its own.
+    if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("none") {
+        println!("cargo:rustc-link-arg-bins=--icf=all");
+        println!("cargo:rustc-link-arg-bins=--ignore-data-address-equality");
+    }
 
     // App build id: `*IDN?` version field = `<VERSION>+<commit>[.dirty][.nodebug]`, so two app
     // builds differ (s3_exit --table same-image check). Dirty = an uncommitted change in SOURCES.

@@ -91,10 +91,10 @@ footer { padding-bottom: 2rem; color: var(--muted); font-size: .875rem; }
 <main id="app"><noscript>This page needs JavaScript.</noscript></main>
 <script>
 "use strict";
-/* The web page of the RAM loader (protocol: mcu/ramloader/README.md). It does what the host tool
+/* The web page of the RAM loader (protocol: ramloader/README.md). It does what the host tool
    toolchain/flash/ramloader.py does, with the same frames, rules and order; where the two differ the tool is right.
-   Three parts: the protocol core (Link, Session: the port and the clock are arguments), the Web Serial adapter
-   (WebSerialPort) and one pure function from the session state to the allowed actions (allowedActions). The drawing
+   Three parts: the protocol core (Link, Session: a {send, receive} transport and a host with the clock are arguments), the
+   Web Serial adapter (WebSerialTransport for the bytes, WebSerialPort for choosing, opening and reopening) and one pure function from the session state to the allowed actions (allowedActions). The drawing
    code at the end only shows what they give. Reads: the files the user chooses. Writes: the backup folder the user
    chooses, and the unit. It opens no network connection. */
 
@@ -105,12 +105,14 @@ const WIRE = {
   HEADER_LEN: 9, MAX_PAYLOAD: 1024, CRC_LEN: 4, PROTOCOL: 1, REPLY_FLAG: 0x80, ERROR_KIND: 0xFF, IDLE_S: 0.100, TICK_S: 1e-6,
   SILENCE_S: 0.250, PIECE_BYTES: 1004, CHUNK_HEADER: 18, READ_BYTES: 1024, UNFREEZE: 1,
 };
-const KINDS = {HELLO: 1, CRC: 2, READ: 3, CHECK: 4, WRITE: 5, BOOT: 6, COMMIT: 7, STATUS: 8, RESET: 9, OFF: 10, PROOF: 11};
+const KINDS = {HELLO: 1, CRC: 2, READ: 3, CHECK: 4, WRITE: 5, BOOT: 6, COMMIT: 7, STATUS: 8, RESET: 9, OFF: 10, PROOF: 11, IMAGE: 12};
+const WRITE_KINDS = ["WRITE", "BOOT", "COMMIT"];     // sent only to the pinned loader image (Link.ask)
 const AREAS = {internal: 1, boot: 2, app: 3, status: 4, cal: 5, opt: 6, drive: 7, fpga_a: 8, gap: 9, fpga_b: 10};
 const ACCESS = {READ_ONLY: 0, WHOLE: 1, UNITS: 2, UNITS_FLAG: 3};
 const REASONS = {
   1: "UnknownKind", 2: "BadPayload", 3: "NoSuchArea", 4: "BadSequence", 5: "NeedHello", 6: "ReadOnly", 7: "OutOfRange",
   8: "NotChecked", 9: "CrcMismatch", 10: "BatteryLow", 11: "WrongPhase", 12: "FlashFault", 13: "BadOffset", 14: "NotReady", 15: "Internal",
+  16: "ImageChanged",
 };
 const DEADLINE = {BASE_S: 3.0, SCAN_BYTES_PER_S: 100000, UNIT_TRY_S: 2.0, UNIT_TRY_S_PER_64K: 8.0, UNIT_TRIES: 5};
 const USB = {vendor: 0x5345, product: 0x1236};
@@ -119,6 +121,11 @@ const TOOL = {
   UPDATE_ORDER: ["fpga_b", "fpga_a", "drive", "app", "boot"],
   BACKUP_FILES: [["internal.bin", ["internal"]], ["option.bin", ["opt"]], ["drive.bin", ["drive"]], ["fpga.bin", ["fpga_a", "gap", "fpga_b"]]],
 };
+// Page only (the tool has no such constant): the longest a reply waits for the end of a receive of a transport that waits its whole ms.
+const RECEIVE_SLICE_S = 0.005;
+const LOADER_LIMITS = {HEADER_LEN: 32, MAX_LEN: 24576};
+// The one loader image this page writes through: the line of toolchain/flash/ramloader.pin, null = none. ramloader_pin.py writes it.
+const LOADER_PIN = null;
 const KIND_NAMES = Object.fromEntries(Object.entries(KINDS).map(([name, code]) => [code, name]));
 const AREA_NAMES = Object.fromEntries(Object.entries(AREAS).map(([name, code]) => [code, name]));
 const EMPTY = new Uint8Array(0);
@@ -173,6 +180,8 @@ function view(bytes) { return new DataView(bytes.buffer, bytes.byteOffset, bytes
 
 // ---------------------------------------------------------------- failures
 class Failure extends Error {}
+// The loader that runs is not the pinned image, or the page has no usable pin: nothing is written through it.
+class NotPinned extends Failure {}
 class LinkLost extends Failure {}
 class Refused extends Failure {
   constructor(reason, requestKind, detail) {
@@ -256,7 +265,7 @@ function* resendTimes() {
 const DOING = {
   HELLO: "connecting", CRC: "checking a range", READ: "reading", CHECK: "checking the data", WRITE: "writing", BOOT: "sending the bootloader",
   COMMIT: "confirming the bootloader", STATUS: "asking for the state", RESET: "restarting the loader", OFF: "switching off",
-  PROOF: "accepting the backup",
+  PROOF: "accepting the backup", IMAGE: "asking which loader runs",
 };
 const UNKNOWN_AFTER_COMMIT = (why) => `The loader did not answer after the confirmation of the bootloader (${why}): whether the bootloader is written is not ` +
   "known. Do not restart the unit or switch it off; wait a little, then press Connect, and take the battery out only when nothing else helps.";
@@ -279,6 +288,7 @@ const SENTENCES = {
   BadOffset: (d) => `The loader expected the next piece of data at offset ${d.detail}.`,
   NotReady: (d) => `The loader is not ready for ${d.doing}: no backup is accepted as proof yet, an area is unfinished, or the app is not valid.`,
   Internal: () => "The loader could not build its reply.",
+  ImageChanged: (d) => `The code of the loader in memory has changed since its start (CRC-32 now ${hex8(d.detail)}), so it writes no bootloader: start the loader again.`,
 };
 const PROOF_MISMATCH = (d) => `The loader's CRC-32 of the internal flash is ${hex8(d.detail)}, not the one of the stored backup: ` +
   "the backup is of another state of the unit, take a new one.";
@@ -292,36 +302,101 @@ function refusalSentence(reason, requestKind, detail) {
   return text({doing, detail});
 }
 
+// ---------------------------------------------------------------- the pinned loader image
+// The four numbers that name a loader image, in the order of the loader's reply.
+const IMAGE_FIELDS = ["image_length", "header_crc", "read_only_length", "read_only_crc"];
+const imageText = (i) => `${i.image_length} bytes, header CRC-32 ${hex8(i.header_crc)}, read-only part ${i.read_only_length} bytes with CRC-32 ${hex8(i.read_only_crc)}`;
+
+function unpackImage(payload) {
+  if (payload.length !== 4 * IMAGE_FIELDS.length) throw new Failure("The loader's answer about its image is not readable: this page and the loader differ in version.");
+  return Object.fromEntries(IMAGE_FIELDS.map((name, i) => [name, view(payload).getUint32(4 * i, true)]));
+}
+
+// The image a pin line names (the rules of ramloader_pin.py parse); a NotPinned sentence for no pin and for a damaged one.
+function parsePin(text) {
+  if (text === null) throw new NotPinned("No loader image is pinned in this page: nothing is written to the scope. Its state and a backup can still be read.");
+  let pin = null;
+  try { pin = JSON.parse(text); } catch (err) { /* not readable: refused below */ }
+  const crc = (value) => typeof value === "string" && /^[0-9a-f]{8}$/.test(value);
+  const size = (value, limit) => Number.isInteger(value) && value >= LOADER_LIMITS.HEADER_LEN && value <= limit;
+  const good = pin !== null && typeof pin === "object" && Object.keys(pin).sort().join() === ["sha256", ...IMAGE_FIELDS].sort().join() &&
+    typeof pin.sha256 === "string" && /^[0-9a-f]{64}$/.test(pin.sha256) && crc(pin.header_crc) && crc(pin.read_only_crc) &&
+    size(pin.image_length, LOADER_LIMITS.MAX_LEN) && size(pin.read_only_length, pin.image_length);
+  if (!good) throw new NotPinned("The pin of the loader image in this page is damaged: nothing is written to the scope. Get the page again.");
+  return {image_length: pin.image_length, header_crc: parseInt(pin.header_crc, 16), read_only_length: pin.read_only_length, read_only_crc: parseInt(pin.read_only_crc, 16)};
+}
+
 // ---------------------------------------------------------------- the link
-/* One request at a time over a port: send, wait for the reply of that sequence number, resend the same frame while silent.
-   `port` has async send(bytes), async receive(waitS) -> bytes (empty on timeout), now() and async sleep(s). */
+/* One request at a time over a transport: send, wait for the reply of that sequence number, resend the same frame while silent.
+   `transport` is the one of the tools, {async send(bytes): done when the bytes have left the PC; async receive(ms) -> what arrived
+   within ms}. It may wait the whole ms; the early return the loader protocol needs is made here (receiveEarly). `host` is what only this
+   page has: now(), async sleep(s), async reopen() and loaderPin() -> the pinned image (NotPinned: none). A request of WRITE_KINDS leaves
+   only after the loader named that image in this session. */
 class Link {
-  constructor(port, seq = 0) {
-    this.port = port; this.seq = seq; this.reader = new FrameReader(); this.dropped = 0; this.resent = 0;
+  constructor(transport, host, seq = 0) {
+    this.transport = transport; this.host = host; this.seq = seq; this.reader = new FrameReader(); this.dropped = 0; this.resent = 0;
+    this.imageIsPinned = false;
   }
 
   reconnect() { this.reader = new FrameReader(); }
 
+  // `exchange` behind the rule of the pin: every request of this page goes through here.
   async ask(kindName, payload, deadlineS) {
-    const kind = KINDS[kindName], seq = this.seq, port = this.port;
+    if (kindName === "HELLO") this.imageIsPinned = false;                 // a new session can be with another loader
+    else if (WRITE_KINDS.includes(kindName)) await this.requirePinnedImage();
+    return this.exchange(kindName, payload, deadlineS);
+  }
+
+  // The image the loader runs, or null when the loader does not know the request.
+  async image() {
+    try { return unpackImage(await this.ask("IMAGE", EMPTY, replyDeadlineS())); } catch (err) {
+      if (!(err instanceof Refused) || REASONS[err.reason] !== "UnknownKind") throw err;
+      return null;
+    }
+  }
+
+  // NotPinned unless the loader runs the pinned image of the port. Asked once per session, before its first CHECK or BOOT piece (the loader
+  // does not name its image while a CHECK or WRITE stream is open).
+  async requirePinnedImage() {
+    if (this.imageIsPinned) return;
+    const pin = this.host.loaderPin(), running = await this.image();
+    if (running === null) throw new NotPinned("The loader does not name its image, so it is not the pinned one: nothing is written. Start the pinned loader.");
+    if (IMAGE_FIELDS.some((name) => running[name] !== pin[name])) {
+      throw new NotPinned(`The loader that runs is not the pinned one: nothing is written. It has ${imageText(running)}; pinned is ${imageText(pin)}.`);
+    }
+    this.imageIsPinned = true;
+  }
+
+  // What the transport gives for `waitS` seconds, but at the first bytes: a transport that waits its whole ms is asked in slices of
+  // RECEIVE_SLICE_S, so a reply is seen at most one slice after it arrived (a transport that returns early is not slowed down).
+  async receiveEarly(waitS) {
+    const {transport, host} = this, end = host.now() + waitS;
+    for (;;) {
+      const left = end - host.now(), data = await transport.receive(Math.max(0.0, Math.min(left, RECEIVE_SLICE_S)) * 1000);
+      if (data.length || end - host.now() <= WIRE.TICK_S) return data;
+    }
+  }
+
+  async exchange(kindName, payload, deadlineS) {
+    const kind = KINDS[kindName], seq = this.seq, {transport, host} = this;
     const frame = encode(kind, seq, payload);
-    const t0 = port.now();
-    await port.send(frame);
+    const t0 = host.now();
+    await transport.send(frame);
     const resends = resendTimes();
     let due = resends.next().value, quietSince = t0;
     for (;;) {
-      const now = port.now();
+      const now = host.now();
       if (now - t0 >= deadlineS - WIRE.TICK_S) {
         throw new LinkLost(`The loader does not answer within ${deadlineS.toFixed(0)} s while ${DOING[kindName]}: check the cable and the unit, then start again.`);
       }
-      const data = await port.receive(Math.max(0.0, Math.min(due, deadlineS) - (now - t0)));
+      const data = await this.receiveEarly(Math.max(0.0, Math.min(due, deadlineS) - (now - t0)));
       let frames;
-      if (data.length) { quietSince = port.now(); frames = this.reader.feed(data); }
-      else frames = port.now() - quietSince >= WIRE.IDLE_S ? this.reader.idle() : [];
+      if (data.length) { quietSince = host.now(); frames = this.reader.feed(data); }
+      else frames = host.now() - quietSince >= WIRE.IDLE_S ? this.reader.idle() : [];
       const reply = this.replyOf(frames, kind, seq);
       if (reply !== null) { this.seq = (seq + 1) & 0xFFFF; return this.payloadOf(reply); }
-      if (port.now() - t0 >= due - WIRE.TICK_S) {
-        await port.send(frame);
+      if (host.now() - t0 >= due - WIRE.TICK_S) {
+        await transport.send(frame);
         this.resent += 1;
         due = resends.next().value;
       }
@@ -386,8 +461,8 @@ function isoDate() { return new Date().toISOString().slice(0, 19) + "+00:00"; }
 
 /* One connection: HELLO done, requests one at a time. `progress({what, area, done, total})` tells how far a long step is. */
 class Session {
-  constructor(port, progress = () => {}, date = isoDate) {
-    this.port = port; this.link = new Link(port); this.progress = progress; this.date = date;
+  constructor(transport, host, progress = () => {}, date = isoDate) {
+    this.transport = transport; this.host = host; this.link = new Link(transport, host); this.progress = progress; this.date = date;
     this.hello = null; this.proofCrc = null; this.at = [0, 0];
   }
 
@@ -400,8 +475,8 @@ class Session {
 
   // Open the port again, say HELLO, and present the backup proof again (the loader starts a session at HELLO).
   async reconnect() {
-    await this.port.sleep(TOOL.RECONNECT_PAUSE_S);
-    await this.port.reopen();
+    await this.host.sleep(TOOL.RECONNECT_PAUSE_S);
+    await this.host.reopen();
     this.link.reconnect();
     await this.connect();
     if (this.proofCrc === null) return;
@@ -428,7 +503,7 @@ class Session {
 
   // The page's recovery after a lost link: HELLO is done; the same checks as after the confirmation, for the bootloader `crc` of `length` bytes.
   recoverBoot(length, crc) {
-    return this.finishCommit(length, crc, this.port.now() + writeDeadlineS(length, this.hello.row("boot").unitBytes), null);
+    return this.finishCommit(length, crc, this.host.now() + writeDeadlineS(length, this.hello.row("boot").unitBytes), null);
   }
 
   async reconnected() {
@@ -549,6 +624,7 @@ class Session {
   async writeArea(area, data, offset = 0, unfreeze = false) {
     const flags = this.checkWritable(area, data, offset, unfreeze), label = AREA_LABEL[area];
     const crc = await this.resumable(async () => {
+      await this.link.requirePinnedImage();        // before the CHECK: no long check of data that is then not written
       await this.stream("CHECK", area, flags, offset, data);
       return this.stream("WRITE", area, flags, offset, data);
     }, `writing ${label}`);
@@ -572,8 +648,8 @@ class Session {
      it. A lost link or session from its first byte on goes one way: open the port again and HELLO WITHOUT the backup proof, within the
      deadline of the write, then the checks of `afterCommit`. */
   async commitBoot(length, crc) {
-    const deadline = this.port.now() + writeDeadlineS(length, this.hello.row("boot").unitBytes);
-    this.progress({what: "commit-sent", deadlineS: deadline - this.port.now()});
+    const deadline = this.host.now() + writeDeadlineS(length, this.hello.row("boot").unitBytes);
+    this.progress({what: "commit-sent", deadlineS: deadline - this.host.now()});
     let lost = null;
     try { await this.ask("COMMIT", pack("II", length, crc)); } catch (err) {
       if (!(err instanceof LinkLost || err instanceof SessionLost)) throw err;
@@ -602,11 +678,11 @@ class Session {
   // The port again and HELLO with no proof (a proof would be refused: the write changed the internal flash), again and again until `deadline`.
   async helloAfterCommit(deadline, cause) {
     for (;;) {
-      await this.port.sleep(TOOL.RECONNECT_PAUSE_S);
+      await this.host.sleep(TOOL.RECONNECT_PAUSE_S);
       try {
-        await this.port.reopen();
+        await this.host.reopen();
         this.link.reconnect();
-        this.hello = new Hello(await this.link.ask("HELLO", Uint8Array.of(WIRE.PROTOCOL), Math.max(DEADLINE.BASE_S, deadline - this.port.now())));
+        this.hello = new Hello(await this.link.ask("HELLO", Uint8Array.of(WIRE.PROTOCOL), Math.max(DEADLINE.BASE_S, deadline - this.host.now())));
         this.proofCrc = null;
         return;
       } catch (err) {
@@ -614,7 +690,7 @@ class Session {
         else if (err instanceof Failure) throw new Interrupted(UNKNOWN_AFTER_COMMIT(reasonOf(err)));
         else throw err;
       }
-      if (this.port.now() >= deadline) throw new Interrupted(UNKNOWN_AFTER_COMMIT(reasonOf(cause)));
+      if (this.host.now() >= deadline) throw new Interrupted(UNKNOWN_AFTER_COMMIT(reasonOf(cause)));
     }
   }
 
@@ -790,12 +866,53 @@ const reasonOf = (err) => String(err && err.message ? err.message : err).replace
 // A port that is cut refuses to be closed in the usual order; every step is tried on its own.
 async function ignoringErrors(step) { try { await step(); } catch (err) { /* the port is gone already */ } }
 
-/* The Link port over a Web Serial port. `serial` is navigator.serial, `clock` has now() and timer(seconds) -> {promise, cancel}.
-   A receive that times out leaves its read pending (a read cannot be taken back); the bytes of that read reach the next receive. */
+/* The {send, receive} transport of the tools on the streams of a Web Serial port (the same two calls as in ramlaunch/reowon_launcher.html).
+   receive(ms) waits the whole ms and returns what arrived. A read that is pending at the end is kept (a read cannot be taken back); its
+   bytes reach the next receive. `clock` has timer(seconds) -> {promise, cancel}. */
+class WebSerialTransport {
+  constructor(clock) { this.clock = clock; this.reader = this.writer = null; this.pending = null; }
+
+  attach(reader, writer) { this.reader = reader; this.writer = writer; this.pending = null; }
+
+  // The streams are let go in the order that works on a port that is cut; every step is tried on its own.
+  async detach() {
+    const {reader, writer} = this;
+    this.reader = this.writer = this.pending = null;
+    if (reader) { await ignoringErrors(() => reader.cancel()); await ignoringErrors(() => reader.releaseLock()); }
+    if (writer) await ignoringErrors(() => writer.releaseLock());
+  }
+
+  async send(bytes) {
+    try { await this.writer.write(bytes); } catch (err) { throw new LinkLost(`The serial port refused the data (${reasonOf(err)}): check the cable.`); }
+  }
+
+  async receive(ms) {
+    const timer = this.clock.timer(ms / 1000), chunks = [];
+    for (;;) {
+      if (this.pending === null) {
+        if (!this.reader) { timer.cancel(); throw new LinkLost("The serial port is not open: check the cable."); }
+        this.pending = this.reader.read().then((r) => r, (err) => ({done: true, err}));
+      }
+      const winner = await Promise.race([this.pending, timer.promise.then(() => null)]);
+      if (winner === null) return chunks.length ? concat(...chunks) : EMPTY;
+      this.pending = null;
+      if (winner.done) {
+        timer.cancel();
+        throw new LinkLost(`The serial port was closed by the browser or the unit (${winner.err ? reasonOf(winner.err) : "no more data"}): check the cable.`);
+      }
+      chunks.push(winner.value);
+    }
+  }
+}
+
+/* The host of a Session on a Web Serial port: choosing, opening and reopening the port, the clock and the pinned image. `serial` is
+   navigator.serial, `clock` has now() and timer(seconds). The bytes go through `transport`. */
 class WebSerialPort {
   constructor(serial, clock) {
-    this.serial = serial; this.clock = clock; this.port = null; this.reader = this.writer = null; this.pending = null;
+    this.serial = serial; this.clock = clock; this.port = null; this.transport = new WebSerialTransport(clock);
   }
+
+  loaderPin() { return parsePin(LOADER_PIN); }
 
   async choose() {
     if (!this.serial) throw new Failure(NO_SERIAL);
@@ -808,8 +925,7 @@ class WebSerialPort {
   async open() {
     try {
       await this.port.open({baudRate: TOOL.BAUD});
-      this.reader = this.port.readable.getReader();
-      this.writer = this.port.writable.getWriter();
+      this.transport.attach(this.port.readable.getReader(), this.port.writable.getWriter());
     } catch (err) {
       await this.close();
       throw new LinkLost(`The serial port cannot be opened (${reasonOf(err)}).`);
@@ -817,11 +933,8 @@ class WebSerialPort {
   }
 
   async close() {
-    const {reader, writer, port} = this;
-    this.reader = this.writer = this.pending = null;
-    if (reader) { await ignoringErrors(() => reader.cancel()); await ignoringErrors(() => reader.releaseLock()); }
-    if (writer) await ignoringErrors(() => writer.releaseLock());
-    if (port) await ignoringErrors(() => port.close());
+    await this.transport.detach();
+    if (this.port) await ignoringErrors(() => this.port.close());
   }
 
   // The unit was unplugged and plugged in again, or the loader restarted: close, find the unit among the ports the user allowed, open.
@@ -836,23 +949,6 @@ class WebSerialPort {
 
   now() { return this.clock.now(); }
   sleep(seconds) { return this.clock.timer(seconds).promise; }
-
-  async send(bytes) {
-    try { await this.writer.write(bytes); } catch (err) { throw new LinkLost(`The serial port refused the data (${reasonOf(err)}): check the cable.`); }
-  }
-
-  async receive(waitS) {
-    if (this.pending === null) {
-      this.pending = this.reader.read().then((r) => r, (err) => ({done: true, err}));
-    }
-    const timer = this.clock.timer(waitS);
-    const winner = await Promise.race([this.pending, timer.promise.then(() => null)]);
-    timer.cancel();
-    if (winner === null) return EMPTY;
-    this.pending = null;
-    if (winner.done) throw new LinkLost(`The serial port was closed by the browser or the unit (${winner.err ? reasonOf(winner.err) : "no more data"}): check the cable.`);
-    return winner.value;
-  }
 }
 
 // ---------------------------------------------------------------- what the page allows
@@ -1053,7 +1149,7 @@ class Controller {
       await port.choose();
       this.port = port;
       await port.open();
-      this.session = new Session(port, (e) => this.onProgress(e), this.date);
+      this.session = new Session(port.transport, port, (e) => this.onProgress(e), this.date);
       const hello = await this.session.connect();
       if (this.state.afterCommit && this.pendingBoot) {          // the bootloader may be half written: that is looked at before anything else
         this.set({link: "connected", unit: describeUnit(hello)});
@@ -1260,10 +1356,10 @@ class Controller {
 // ---------------------------------------------------------------- export
 // What ramloader_page_test.mjs reaches (it runs this very script); the drawing code gets the same object.
 const RL = {
-  SYNC, WIRE, KINDS, AREAS, ACCESS, REASONS, DEADLINE, USB, TOOL, UPP, KIND_NAMES, AREA_NAMES, AREA_LABEL,
+  SYNC, WIRE, KINDS, AREAS, ACCESS, REASONS, WRITE_KINDS, LOADER_LIMITS, LOADER_PIN, IMAGE_FIELDS, parsePin, NotPinned, DEADLINE, USB, TOOL, UPP, KIND_NAMES, AREA_NAMES, AREA_LABEL,
   crc32, encode, FrameReader, Link, Hello, Session, replyDeadlineS, writeDeadlineS, resendTimes, refusalSentence, DOING, SENTENCES,
   Failure, LinkLost, Refused, SessionLost, Interrupted, BootWritten, UNKNOWN_AFTER_COMMIT, verifyBackup, FolderStore, DownloadStore, readChosen, parseUpdateFile, sourceBytes,
-  isUpdateFile, hex8, toHex, HELLO_HEAD, ROW_BYTES, WebSerialPort, browserClock, NO_SERIAL, NOT_RUNNING,
+  isUpdateFile, hex8, toHex, HELLO_HEAD, ROW_BYTES, WebSerialPort, WebSerialTransport, RECEIVE_SLICE_S, browserClock, NO_SERIAL, NOT_RUNNING,
   FILE_AREAS, WRITE_AREAS, BUSY_TEXT, BACKUP_SENTENCE, gates, allowedActions, blockedBy, leaveWarning, nextStep, Controller,
 };
 </script>

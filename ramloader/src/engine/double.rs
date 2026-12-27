@@ -1,0 +1,413 @@
+//! A flash double for the host tests of the write engine: byte-addressed internal, drive (SPI0)
+//! and FPGA (SPI1) memories that answer the `Memories`, `Environment` and `Crc32Stream` traits, an
+//! ordered log of every erase and program (so a test can cut a write after any entry), a running
+//! CRC that mirrors the GD32 unit (zlib, as `crc`), and switches to inject the faults a test
+//! needs (a battery reading, the chip id, the bus, the JEDEC ids, the ownership mark, an erase that
+//! always fails at one address, a program that corrupts).
+
+extern crate std;
+
+use super::{BootParts, Crc32Stream, Environment, FlashFault, LoaderImage, Memories};
+use crate::bootwrite::{BOOTLOADER_MAX, loader_boot_writable};
+use crate::crc::CrcUnit;
+use crate::flash::BootFlash;
+use crate::formats;
+use crate::fpga_image;
+use crate::layout::{self, Space};
+use std::boxed::Box;
+use std::collections::BTreeMap;
+use std::ops::{Deref, DerefMut};
+use std::vec::Vec;
+
+/// An erase or a program the engine asked the flash to do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OpKind {
+    Erase,
+    Program,
+}
+
+/// How far an erase or a program got before the power went: nothing of it (`Before`), its first
+/// half (`Half`, a half-erased or half-programmed unit) or the whole of it and then the power went
+/// (`After`). Mirrors the installer's `Torn` in mcu/boot/src/tests_install.rs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Torn {
+    Before,
+    Half,
+    After,
+}
+
+/// One logged flash operation: what, where and how long (a test can cut after each one).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Op {
+    pub kind: OpKind,
+    pub space: Space,
+    pub addr: u32,
+    pub len: u32,
+}
+
+/// The three memories as sparse maps (an absent byte reads as erased, `0xFF`), the op log, the
+/// running CRC and the environment switches a test sets.
+#[derive(Clone)]
+pub struct Flash {
+    internal: BTreeMap<u32, u8>,
+    drive: BTreeMap<u32, u8>,
+    spi1: BTreeMap<u32, u8>,
+    pub ops: Vec<Op>,
+    stream_crc: u32,
+    /// The data register of the CRC unit as `crc` drives it.
+    crc_state: u32,
+    pub battery_mv: Option<u32>,
+    pub chip_id: u32,
+    pub spi1_quiet: bool,
+    pub jedec_drive: [u8; 3],
+    pub jedec_fpga: [u8; 3],
+    pub ours: bool,
+    /// How often `is_ours` was asked of the chip (the engine must read it once per session).
+    pub ours_calls: u32,
+    /// How often the watchdog was kicked.
+    pub kicks: u32,
+    /// Calls to `erase` (failed tries included), to prove the retry count.
+    pub erase_calls: u32,
+    /// An erase at this address always fails (a flash fault).
+    pub fail_erase_addr: Option<u32>,
+    /// A program stores the bit-inverse, so a read-back never matches (a flash fault).
+    pub corrupt_program: bool,
+    /// A program whose start address is this one stores the bit-inverse (a flash fault at one spot,
+    /// e.g. the validity mark alone), so only that write fails its read-back.
+    pub corrupt_addr: Option<u32>,
+    /// The power goes at this operation of the log (0-based, counted over the erases and programs
+    /// that run), torn the given way; afterwards every operation fails (`dead`).
+    pub cut: Option<(usize, Torn)>,
+    dead: bool,
+}
+
+/// The device double: the flash and environment, and beside them the RAM for a new bootloader, so
+/// the engine can borrow both at once. A test reaches the fields of `Flash` through it.
+pub struct Fake {
+    flash: Flash,
+    image: Box<[u8; BOOTLOADER_MAX as usize]>,
+}
+
+impl Deref for Fake {
+    type Target = Flash;
+    fn deref(&self) -> &Flash {
+        &self.flash
+    }
+}
+
+impl DerefMut for Fake {
+    fn deref_mut(&mut self) -> &mut Flash {
+        &mut self.flash
+    }
+}
+
+impl Flash {
+    fn new() -> Flash {
+        Flash {
+            internal: BTreeMap::new(),
+            drive: BTreeMap::new(),
+            spi1: BTreeMap::new(),
+            ops: Vec::new(),
+            stream_crc: u32::MAX,
+            crc_state: u32::MAX,
+            battery_mv: Some(4000),
+            chip_id: 0x1234_5678,
+            spi1_quiet: true,
+            jedec_drive: [0xEF, 0x40, 0x18],
+            jedec_fpga: [0xC8, 0x40, 0x15],
+            ours: true,
+            ours_calls: 0,
+            kicks: 0,
+            erase_calls: 0,
+            fail_erase_addr: None,
+            corrupt_program: false,
+            corrupt_addr: None,
+            cut: None,
+            dead: false,
+        }
+    }
+
+    fn map(&mut self, space: Space) -> &mut BTreeMap<u32, u8> {
+        match space {
+            Space::Internal => &mut self.internal,
+            Space::Spi0 => &mut self.drive,
+            Space::Spi1 => &mut self.spi1,
+        }
+    }
+
+    /// Log an operation and tell how far it gets before the power fails. `Err` = the power is
+    /// already gone (a later try of the same unit, or a later unit): it does nothing and fails.
+    fn begin_op(&mut self, op: Op) -> Result<Option<Torn>, ()> {
+        if self.dead {
+            return Err(());
+        }
+        self.ops.push(op);
+        match self.cut {
+            Some((at, torn)) if at == self.ops.len() - 1 => {
+                self.dead = true;
+                Ok(Some(torn))
+            }
+            _ => Ok(None),
+        }
+    }
+
+    fn erase_unit(&mut self, space: Space, addr: u32, unit: u32) -> Result<(), FlashFault> {
+        self.erase_calls += 1;
+        if self.fail_erase_addr == Some(addr) {
+            return Err(FlashFault);
+        }
+        let torn = self
+            .begin_op(Op { kind: OpKind::Erase, space, addr, len: unit })
+            .map_err(|()| FlashFault)?;
+        // a cut leaves the unit before, half or wholly erased; everything after it stays programmed
+        let count = match torn {
+            Some(Torn::Before) => 0,
+            Some(Torn::Half) => unit / 2,
+            _ => unit,
+        };
+        let map = self.map(space);
+        for a in addr..addr + count {
+            map.remove(&a);
+        }
+        if torn.is_some() { Err(FlashFault) } else { Ok(()) }
+    }
+
+    fn program_bytes(&mut self, space: Space, addr: u32, data: &[u8]) -> Result<(), FlashFault> {
+        let corrupt = self.corrupt_program || self.corrupt_addr == Some(addr);
+        let torn = self
+            .begin_op(Op { kind: OpKind::Program, space, addr, len: data.len() as u32 })
+            .map_err(|()| FlashFault)?;
+        // a cut writes nothing, the first half of the bytes, or all of them before the power goes
+        let count = match torn {
+            Some(Torn::Before) => 0,
+            Some(Torn::Half) => data.len() / 2,
+            _ => data.len(),
+        };
+        let map = self.map(space);
+        for (i, &b) in data[..count].iter().enumerate() {
+            let at = addr + i as u32;
+            let old = map.get(&at).copied().unwrap_or(0xFF);
+            // NOR flash: a program only clears bits (old AND new); a corrupt program inverts first.
+            let new = if corrupt { b ^ 0xFF } else { b };
+            map.insert(at, old & new);
+        }
+        if torn.is_some() { Err(FlashFault) } else { Ok(()) }
+    }
+}
+
+impl Fake {
+    /// A chip ready for a write: a good battery, a live chip and bus, known JEDEC ids, our mark
+    /// and a page 0 whose vectors start a bootloader (entry of mcu/boot/link.x).
+    pub fn new() -> Fake {
+        let mut flash = Flash::new();
+        for (at, word) in [(0, layout::RAM_END), (4, layout::FLASH_BASE + 0x145)] {
+            let bytes = u32::to_le_bytes(word);
+            flash.internal.extend((layout::FLASH_BASE + at..).zip(bytes));
+        }
+        Fake { flash, image: Box::new([0; BOOTLOADER_MAX as usize]) }
+    }
+
+    /// After a power cut the loader's RAM is gone but the flash keeps exactly what landed: a fresh
+    /// double over the same three memories, with the op log, the cut, the faults and the running
+    /// CRC cleared for the next run and the environment switches kept (it is the same unit, same
+    /// battery).
+    pub fn persisted(&self) -> Fake {
+        let old = self.flash.clone();
+        let flash = Flash {
+            internal: old.internal,
+            drive: old.drive,
+            spi1: old.spi1,
+            battery_mv: old.battery_mv,
+            chip_id: old.chip_id,
+            spi1_quiet: old.spi1_quiet,
+            jedec_drive: old.jedec_drive,
+            jedec_fpga: old.jedec_fpga,
+            ours: old.ours,
+            ..Flash::new()
+        };
+        Fake { flash, ..Fake::new() }
+    }
+
+    /// The APP record judged by the reader `formats::valid_app` (not a
+    /// copy): `Some((len, crc))` only when the flash holds exactly one whole, CRC-matching image.
+    pub fn app_valid(&self) -> Option<(u32, u32)> {
+        formats::valid_app(&mut self.flash.clone())
+    }
+
+    /// The app and everything behind it in the internal flash, the drive and the FPGA flash hold
+    /// the same bytes as in `other`.
+    pub fn same_outside_the_bootloader(&self, other: &Fake) -> bool {
+        let behind = layout::APP_BASE..;
+        self.internal.range(behind.clone()).eq(other.internal.range(behind))
+            && self.drive == other.drive
+            && self.spi1 == other.spi1
+    }
+
+    /// The FPGA block-0 header the engine writes last, judged by `fpga_image`: `true` only when
+    /// a whole own image is there (the trigger bits of `is_own_image`).
+    pub fn fpga_header_is_image(&self) -> bool {
+        let mut head = [0u8; fpga_image::HEADER_BYTES];
+        for (i, slot) in head.iter_mut().enumerate() {
+            *slot = self.spi1.get(&(i as u32)).copied().unwrap_or(0xFF);
+        }
+        fpga_image::is_own_image(&head)
+    }
+}
+
+impl Memories for Fake {
+    fn read(&mut self, space: Space, addr: u32, buf: &mut [u8]) -> Result<(), FlashFault> {
+        let map = self.map(space);
+        for (i, slot) in buf.iter_mut().enumerate() {
+            *slot = map.get(&(addr + i as u32)).copied().unwrap_or(0xFF);
+        }
+        Ok(())
+    }
+
+    fn erase(&mut self, space: Space, addr: u32, unit: u32) -> Result<(), FlashFault> {
+        self.flash.erase_unit(space, addr, unit)
+    }
+
+    fn program(&mut self, space: Space, addr: u32, data: &[u8]) -> Result<(), FlashFault> {
+        self.flash.program_bytes(space, addr, data)
+    }
+}
+
+impl BootParts for Fake {
+    fn boot_parts(
+        &mut self,
+    ) -> (&mut (impl BootFlash + CrcUnit), &mut [u8; BOOTLOADER_MAX as usize]) {
+        (&mut self.flash, &mut self.image)
+    }
+}
+
+impl Environment for Fake {
+    fn battery_reading_mv(&mut self) -> Option<u32> {
+        self.battery_mv
+    }
+
+    fn kick(&mut self) {
+        self.kicks += 1;
+    }
+
+    fn spi1_quiet(&mut self) -> bool {
+        self.spi1_quiet
+    }
+
+    fn chip_id(&mut self) -> u32 {
+        self.chip_id
+    }
+
+    fn jedec(&mut self, space: Space) -> [u8; 3] {
+        match space {
+            Space::Spi0 => self.jedec_drive,
+            Space::Spi1 => self.jedec_fpga,
+            Space::Internal => [0; 3],
+        }
+    }
+
+    fn is_ours(&mut self) -> bool {
+        self.ours_calls += 1;
+        self.ours
+    }
+}
+
+/// The loader image of the tests: 8 bytes of `.data` behind 64 read-only ones.
+pub const LOADER_IMAGE: LoaderImage = LoaderImage { length: 72, read_only: &LOADER_BYTES };
+const LOADER_BYTES: [u8; 64] = {
+    let mut bytes = [0xA5; 64];
+    bytes[28] = 0x01;
+    bytes
+};
+
+impl Crc32Stream for Fake {
+    fn crc_begin(&mut self) {
+        self.stream_crc = u32::MAX;
+    }
+
+    fn crc_feed(&mut self, bytes: &[u8]) {
+        self.stream_crc = zlib_feed(self.stream_crc, bytes);
+    }
+
+    fn crc_running(&self) -> u32 {
+        self.stream_crc
+    }
+
+    fn crc_end(&mut self) -> u32 {
+        !self.stream_crc
+    }
+}
+
+/// zlib CRC-32 running state (reflected 0xEDB88320), as `crc` on the chip; `state` starts at
+/// `u32::MAX` and the finished CRC is `!state`.
+pub fn zlib_feed(mut state: u32, bytes: &[u8]) -> u32 {
+    for &byte in bytes {
+        state ^= u32::from(byte);
+        for _ in 0..8 {
+            state = (state >> 1) ^ (0xEDB8_8320 & (state & 1).wrapping_neg());
+        }
+    }
+    state
+}
+
+/// zlib CRC-32 of a byte slice (what the host states as the total CRC of a stream).
+pub fn zlib(bytes: &[u8]) -> u32 {
+    !zlib_feed(u32::MAX, bytes)
+}
+
+/// The GD32 CRC unit's table (polynomial 0x04C11DB7, highest bit first, eight bits per step), the
+/// unreflected form `crc` drives; identical to the installer's `CRC_UNIT`
+/// (mcu/boot/src/tests_install.rs).
+const CRC_UNIT: [u32; 256] = {
+    let mut table = [0; 256];
+    let mut index = 0;
+    while index < 256 {
+        let (mut crc, mut bit) = ((index as u32) << 24, 0);
+        while bit < 8 {
+            crc = (crc << 1) ^ if crc >> 31 == 1 { 0x04C1_1DB7 } else { 0 };
+            bit += 1;
+        }
+        table[index] = crc;
+        index += 1;
+    }
+    table
+};
+
+/// The internal flash as the bootloader's modules see it: `swap` writes it through the same
+/// log, cut and faults as the engine's own writes, and `formats::valid_app` judges the APP
+/// record with its own rule. The CRC unit is the GD32's (`crc`): words go in bit-reversed
+/// and the state comes out bit-reversed. It is the one the engine's stream CRC runs on, so its
+/// reset loses that one.
+impl BootFlash for Flash {
+    fn word(&self, address: u32) -> u32 {
+        let mut bytes = [0xFFu8; 4];
+        for (i, slot) in bytes.iter_mut().enumerate() {
+            *slot = self.internal.get(&(address + i as u32)).copied().unwrap_or(0xFF);
+        }
+        u32::from_le_bytes(bytes)
+    }
+    fn erase(&mut self, page: u32) -> Result<(), FlashFault> {
+        assert!(loader_boot_writable(page), "{page:#x}");
+        self.erase_unit(Space::Internal, page, layout::PAGE)
+    }
+    fn program(&mut self, address: u32, word: u32) -> Result<(), FlashFault> {
+        assert!(loader_boot_writable(address), "{address:#x}");
+        self.program_bytes(Space::Internal, address, &word.to_le_bytes())
+    }
+    fn kick(&mut self) {
+        self.kicks += 1;
+    }
+}
+
+impl CrcUnit for Flash {
+    fn crc_reset(&mut self) {
+        self.crc_state = u32::MAX;
+        self.stream_crc = 0;
+    }
+    fn crc_word(&mut self, word: u32) {
+        self.crc_state = (0..4)
+            .fold(self.crc_state ^ word, |crc, _| (crc << 8) ^ CRC_UNIT[(crc >> 24) as usize]);
+    }
+    fn crc_state(&self) -> u32 {
+        self.crc_state
+    }
+}
