@@ -4,7 +4,7 @@
 (function (root) {
   "use strict";
 
-  // ---- scalar addresses (from send_sequence.py / build.py) ----
+  // ---- scalar addresses (from the owner's send-sequence and build scripts) ----
   var RES          = 0x200053D2;              // resident load address
   var NOWIN_BASE   = 0x20002BD2;              // stream start address
   var NOWIN_WIN    = 0x200035D2;              // guaranteed window address
@@ -21,9 +21,9 @@
   var ARM_HEX   = "3a444f574e6c6f61643a545854202334393939396161616161616161616161616161616161616161616161616161616161616161616161616161616161616161";
   // START (60 B): the start packet (re-arm + chain arithmetic)
   var START_HEX = "3a444f574e6c6f61643a5458546161616161616161616161616161616161616111111111e424ef0ec19f010851515151525252521906010861233141";
-  // PATCH2 (32 B): load-nowin entry-1 stub (asm/patch2.bin)
+  // PATCH2 (32 B): load-nowin entry-1 stub (assembled from the owner's patch2 source)
   var PATCH2_HEX= "05490020c8800138088040f25067c2f20007024b184700bf4ae8002041020308";
-  // trampoline TEMPLATE (20 B, asm/tramp.bin); word[16:20] is patched per resident length
+  // trampoline TEMPLATE (20 B, assembled from the owner's tramp source); word[16:20] is patched per resident length
   var TRAMP_TEMPLATE_HEX = "002002490860024b184700bf3c050020d3530020";
   var TXT_CMD_STR = ":DOWNload:TXT ON"; // stock command that starts the TXT handler
 
