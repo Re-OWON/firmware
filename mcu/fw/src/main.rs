@@ -480,7 +480,7 @@ pub(crate) fn boot<'a>(
     // 0x49 = 1 only)
     boot_ready_wait(&mut hw.fpga, &mut kick);
     load_image(&mut ui.image, &mut ui.redraw, &mut hw.fpga); // image state once per image load
-    image_features(acq);
+    image_features(&ui.image, acq);
     // the update file of this app (1:/REOWON.UPP): its FPGA part is written and the file deleted,
     // one attempt per start
     drop(kick);
@@ -513,6 +513,11 @@ pub(crate) fn main_pass(s: &mut State) {
     // that ended, power key / low battery / auto power-off (settings saved, power hold dropped),
     // battery poll.
     let t = pass_power(hw, w, power, diag);
+    // A RAM-loader take owns the take-run memory until the reset: none of the passes below runs.
+    if w.acq.ram_loader.active() {
+        console_cmd::ram_loader::take_pass(hw, w, power, diag, console, t);
+        return;
+    }
     // before the passes that use the FPGA
     if t.ms.wrapping_sub(w.ui.lock_polled_ms) >= fpgamap::lock::POLL_MS {
         lock_poll(hw, w.acq, w.ui, w.files, power, w.pending, t.ms);

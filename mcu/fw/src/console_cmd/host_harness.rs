@@ -96,14 +96,19 @@ pub(crate) const GLASS_COLOR: u16 = 0x1234;
 /// `Loaded::read`); its glass read-back gives a picture of `GLASS_COLOR`; every other read answers
 /// 0 (fpga-model `()`: no record, no status bit).
 pub(crate) fn fpga() -> crate::Fpga {
+    fpga_of(fpgamap::regs::MAP_REV_V3)
+}
+
+/// `fpga` with an image of the register map `map_rev`.
+fn fpga_of(map_rev: u16) -> crate::Fpga {
     use fpgamap::regs::{
-        BUILD, FPGA_READY, IMAGE_ID, IMAGE_ID_V3, IMAGE_KIND, MAP_REV, MAP_REV_V3, SHOT_READY,
+        BUILD, FPGA_READY, IMAGE_ID, IMAGE_ID_V3, IMAGE_KIND, MAP_REV, SHOT_READY,
     };
     crate::Fpga::new(HostFpga(
         RegFile::with(Answers::new(&[
             (FPGA_READY.addr(), 1),
             (IMAGE_ID.addr(), IMAGE_ID_V3),
-            (MAP_REV.addr(), MAP_REV_V3),
+            (MAP_REV.addr(), map_rev),
             (BUILD.addr(), 0x1221),
             (IMAGE_KIND.addr(), fpgamap::regs::image_kind::PRODUCT),
             (SHOT_READY.addr(), 1),
@@ -115,7 +120,7 @@ pub(crate) fn fpga() -> crate::Fpga {
 
 /// main.rs `Hw` on the host doubles (main's driver bring-up has no host form: it is the register
 /// set-up).
-fn host_hw(clock: clock::Clock) -> Hw {
+fn host_hw(clock: clock::Clock, map_rev: u16) -> Hw {
     // SAFETY: host build: the PAC handles are zero-sized tokens; only SPI1 is taken, and
     // `Spi1Flash::host` writes no register.
     let dp = unsafe { gd32f3::gd32f303::Peripherals::steal() };
@@ -125,7 +130,7 @@ fn host_hw(clock: clock::Clock) -> Hw {
     Hw {
         port_a: gpio::host_port_a(),
         power_key: power_key::PowerKey::new(),
-        fpga: fpga(),
+        fpga: fpga_of(map_rev),
         dmm: dmm_link::DmmLink::new(dmm_link::host_usart(), receive),
         battery: Err(adc::AdcError::Conversion),
         uptime: uptime::Uptime::new(clock.now_cycles()),
@@ -202,6 +207,17 @@ pub(crate) fn drive_with(files: &[(&str, &[u8])]) -> Vec<u8> {
     d.0
 }
 
+/// Held by a test whose harness runs on `STAGING` (`Harness::boot_on_staging`) or that reads the
+/// staging view: the one process-global buffer, so such tests run one after the other.
+pub(crate) type StagingLock = std::sync::MutexGuard<'static, ()>;
+
+/// Takes the staging lock (a test that panicked while holding it does not block the next).
+pub(crate) fn staging_lock() -> StagingLock {
+    // static-lifetime: host-test lock that serialises the staging tests
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
 /// The fw state of one harness (main.rs `State` on leaked host `Hw` and `Pending`) and the fw time.
 pub(crate) struct Harness {
     pub(crate) s: State<'static>,
@@ -223,7 +239,12 @@ impl Harness {
     /// main.rs `boot` on the drive `image` (one harness per test thread: the flash and the clock
     /// doubles are per thread).
     pub(crate) fn boot(image: Vec<u8>) -> Harness {
-        let mut h = Harness::boot_bare(image);
+        Harness::boot_on(image, fpgamap::regs::MAP_REV_V3)
+    }
+
+    /// `boot` with an FPGA image of the register map `map_rev`.
+    fn boot_on(image: Vec<u8>, map_rev: u16) -> Harness {
+        let mut h = Harness::boot_with(image, None, map_rev);
         h.attach();
         h.passes(PASSES_PER_LINE);
         h
@@ -232,11 +253,33 @@ impl Harness {
     /// `boot` without the passes after it: the FPGA log holds exactly the bus accesses of main.rs
     /// `boot`.
     pub(crate) fn boot_bare(image: Vec<u8>) -> Harness {
+        Harness::boot_with(image, None, fpgamap::regs::MAP_REV_V3)
+    }
+
+    /// `boot` on the take-run memory of the fw's own `STAGING` (zeroed arena, as after a reset),
+    /// for the tests of the RAM-loader take: what a staged image overwrites is what the passes
+    /// use. `_lock` (`staging_lock`) is held by the test for the life of the harness.
+    pub(crate) fn boot_on_staging(_lock: &StagingLock, image: Vec<u8>) -> Harness {
+        // SAFETY: the lock lets one test at a time in, and that test dropped its earlier harness
+        // (one `Harness` binding per test, reassigned), so no other reference is in use.
+        let mem = unsafe { crate::pass::state::staging_mem() };
+        *mem.arena = [[0; 2]; scope_core::take::ARENA_POINTS];
+        let mut h = Harness::boot_with(image, Some(mem), fpgamap::regs::MAP_REV_V3);
+        h.attach();
+        h.passes(PASSES_PER_LINE);
+        h
+    }
+
+    /// `boot_bare`; `staging` replaces the harness's own take-run memory.
+    fn boot_with(image: Vec<u8>, staging: Option<take_run::Mem>, map_rev: u16) -> Harness {
         drive_flash::host::load(image);
         clock::host::set_ms(0);
         usb::host::power_up();
-        let hw = leak(host_hw(clock::host::clock()));
-        let (slots, bufs) = host_owners();
+        let hw = leak(host_hw(clock::host::clock(), map_rev));
+        let (slots, mut bufs) = host_owners();
+        if let Some(mem) = staging {
+            bufs.take_run = mem;
+        }
         let s = crate::boot(hw, slots, bufs, leak(Pending::default()));
         Harness { s, check: console::Console::new(), ms: 0, heard: Vec::new() }
     }
@@ -1665,6 +1708,28 @@ mod tests {
         }
         h.passes(2 * crate::settings_io::DEBOUNCE_MS / PASS_MS);
         assert_eq!(h.s.files.saver.writes, before + 1, "settings written once the host is quiet");
+    }
+
+    /// A stored trigger qualifier is back after a power-off with an FPGA image that has it (map
+    /// 4.2); with an image without it (map 4.1) the unit starts with it Off and refuses it.
+    #[test]
+    fn fwhost_boot_keeps_a_stored_qualifier_only_on_an_image_that_has_it() {
+        const QUERY: &str = "SCPI :TRIGger:QUALifier?";
+        let mut h = Harness::boot(drive_with(&[]));
+        h.passes(2 * crate::settings_io::DEBOUNCE_MS / PASS_MS);
+        assert!(h.line(QUERY).contains("OFF"));
+        h.line("SCPI :TRIGger:QUALifier LOW");
+        h.passes(2 * crate::settings_io::DEBOUNCE_MS / PASS_MS);
+        let drive = drive_flash::host::image();
+        for (map_rev, kept) in [(0x0402, "LOW"), (0x0401, "OFF")] {
+            let mut h = Harness::boot_on(drive.clone(), map_rev);
+            assert_eq!(h.s.ui.image.id_rev().map_rev, map_rev);
+            let reply = h.line(QUERY);
+            assert!(reply.contains(kept), "map {map_rev:#06x}: {reply}");
+            h.line("SCPI :TRIGger:QUALifier HIGH");
+            let (reply, set) = (h.line(QUERY), if kept == "OFF" { "OFF" } else { "HIGH" });
+            assert!(reply.contains(set), "map {map_rev:#06x} after a set: {reply}");
+        }
     }
 
     /// The harness as a console on stdin / stdout for the unit's ETS / generator script `--host`

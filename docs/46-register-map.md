@@ -1,10 +1,10 @@
 # 46 - FPGA register map (interface v3)
 
 The register interface between the MCU firmware and the FPGA: every address the MCU writes or reads over the EXMC bus,
-its kind, width and meaning. The current interface is called **interface v3** (image ID 0x53C4, `map_rev` 4.1 = 0x0401). Earlier
+its kind, width and meaning. The current interface is called **interface v3** (image ID 0x53C4, `map_rev` 4.2 = 0x0402). Earlier
 map generations existed during development; they are not described here.
 
-Every change of the map is a new `map_rev` (§7): the firmware supports exactly one value.
+Every change of the map is a new `map_rev` (§7): the firmware supports the current value and the older ones named in the image check (§1).
 
 - **Data source:** `fpga/hds307s/regmap_v3.py` defines the map (addresses, names, kinds, widths, windows, image kinds, status /
   event bits, wide values, APPLY rows). The tables of §1-§4 are generated from it (row notes = its `DOC_*` data,
@@ -41,8 +41,8 @@ Every change of the map is a new `map_rev` (§7): the firmware supports exactly 
   command (`cmd.record_start`, one clock per such write; the recorder restarts on it) and as the new run / stop value,
   so no record starts with half-old settings.
 - **Image check:** the firmware enables scope features only when 0xBE reads 0x53C4 (`mcu/fpgamap/src/image.rs`
-  `scope_image`); later compatible revisions change `map_rev` (0x04) only. The firmware supports exactly one `map_rev`;
-  on any other value it uses the base ABI (§1) only. A row that no firmware code reads does not change `map_rev`: row
+  `scope_image`); later compatible revisions change `map_rev` (0x04) only. The firmware runs on `map_rev` 4.2 and 4.1
+  (`OLDEST_MAP_REV`); on any other value it uses the base ABI (§1) only. A row that no firmware code reads does not change `map_rev`: row
   0x4A `pll_lock_lost` was added to `map_rev` 12 that way, and an image without it reads 0 there.
 
 Kinds used in the tables: **W** settings word, **S** strobe (command), **R** read without side effect, **T** write-stream
@@ -61,7 +61,7 @@ are in the debug and unit images only, never in the product image.
 |---|---|---|---|
 | 0x01 | overlay_data | T | next overlay word at overlay_ptr, then pointer + 1 (wraps 19199 -> 0) |
 | 0x03 | overlay_ptr | P | word address 0..19199 of the next overlay_data word, so the MCU can upload a changed band of the screen alone; a value > 19199 (bit 15 included) sets the event stream_overrun |
-| 0x04 | map_rev | R | 0x0401 = the revision of this table, [15:8] major, [7:0] minor; the history of the revisions is in the section Revision history |
+| 0x04 | map_rev | R | 0x0402 = the revision of this table, [15:8] major, [7:0] minor; the history of the revisions is in the section Revision history |
 | 0x05 | image_kind | R | which image is loaded, one value per kind (§3); the firmware refuses an image with any other value |
 | 0x06 | build | R | first 4 hex digits of the git commit the image was built from |
 | 0x49 | fpga_ready | R | bit 0 = both PLLs are locked, else 0; answered on the strobe path (the firmware polls it at boot and after a reload, with a time limit) |
@@ -161,7 +161,7 @@ none (its 10-bit pointer = the table size). [5] to [15] read 0.
 | 0x39/0x3A | trig_time_lo, trig_time_hi | W | 32-bit time of types 1 / 2 / 4 (trig_type) in clocks of 8 ns (COMMIT: the write of trig_time_hi changes both words; trig_time_lo waits in the facade); type 6: the bit period in clocks (async, 16 .. 2^20 - 1); I2C and SPI do not use it |
 | 0x3B/0x3C | trig_holdoff_lo, trig_holdoff_hi | W | 32-bit holdoff in clocks of 8 ns (COMMIT: the write of trig_holdoff_hi changes both words; trig_holdoff_lo waits in the facade): a real (not forced) event fires H + 2 clocks after the last real event or later (H = this value); 0 = off (2 clocks are the shortest re-arm) |
 | 0x3D/0x3E | trig_mean_ch1, trig_mean_ch2 | R | running mean per channel over 2^22 clocks, signed 16 bit = ADC codes * 256 (8 integer + 8 fractional bits; the high byte = the floor of the mean in codes) |
-| 0x3F | trig_type | W | [2:0] trigger type: 0 edge, 1 pulse width (ends at the edge back to idle), 2 timeout (idle longer than the time), 3 runt (mid zone entered from idle returns to idle, depth >= 4 codes past the idle-side threshold, mid >= 2 clocks; shallower runts do not fire), 4 slope (idle -> active through mid), 5 window (rising: enters high or low; falling: enters mid), 6 serial pattern (rows ser_pattern_0, ser_mask_0 and ser_cfg), 7 reserved: no signal event; [3] condition of types 1 / 4: 0 = longer than the time, 1 = shorter (docs/33); levels hi / lo of the source; relative levels saturate to -128..127 for every type; runt depth limits: thr_lo + 4 / thr_hi - 4; the qualified event restarts the auto timeout (status bit 2, trig_wait). Write time / holdoff first, type last |
+| 0x3F | trig_type | W | [2:0] trigger type: 0 edge, 1 pulse width (ends at the edge back to idle), 2 timeout (idle longer than the time), 3 runt (mid zone entered from idle returns to idle, depth >= 4 codes past the idle-side threshold, mid >= 2 clocks; shallower runts do not fire), 4 slope (idle -> active through mid), 5 window (rising: enters high or low; falling: enters mid), 6 serial pattern (rows ser_pattern_0, ser_mask_0 and ser_cfg), 7 reserved: no signal event; [3] condition of types 1 / 4: 0 = longer than the time, 1 = shorter (docs/33); [4] type 0 only: the edge fires only while the other channel has the level of [5] (0 = high, 1 = low; its own hi / lo rows; no effect in SINGLE); levels hi / lo of the source; relative levels saturate to -128..127 for every type; runt depth limits: thr_lo + 4 / thr_hi - 4; the qualified event restarts the auto timeout (status bit 2, trig_wait). Write time / holdoff first, type last |
 | 0x40-0x43 | ser_pattern_0..3 | W | serial trigger (type 6) pattern, 64 bits, low word first: sample i of a frame of N lands at bit N - 1 - i (docs/33 §2.2). Live, not staged: each word reaches the trigger with its own write, so a frame that ends between two words compares with a mix; write all four words before trig_type selects type 6 |
 | 0x44-0x47 | ser_mask_0..3 | W | serial trigger compare mask, 64 bits, low word first: a frame hits iff (samples ^ ser_pattern) & ser_mask == 0. Live like ser_pattern. The mask must be 0 above bit N - 1 (the firmware keeps this): else samples of older frames take part in the compare |
 | 0x48 | ser_cfg | W | serial trigger config: [5:0] N - 1 samples (N = 2 .. 64), [7:6] mode 0 async / 1 I2C / 2 SPI (modes 1 / 2: the other channel is the clock, DUAL only), [8] SPI clock edge (1 = falling), [12:9] idle count K (bit cells unchanged before a start, mode 0; SPI starts after a pause of the clock: more than 4 measured clock periods, or 8.4 ms since its last edge or the write), [14:13] framing (async only): 0 plain, 1 CAN (stuff bits skipped, a stuff error drops the frame, every start edge restarts the bit grid, idle count K = 6 instead of [12:9]), 2 UART byte pair (N = 2 F: waits for a start edge after each byte of F bits, compares the latest two bytes at each byte end); trig_time >= 16 for every async frame (plain, CAN, UART pair), not used by I2C and SPI; a write drops a running frame (docs/33 §2.2) |
@@ -226,7 +226,7 @@ plumbing are gone.
 ## 7. Revision history
 
 `map_rev` (row 0x04) = [15:8] major (an address or a meaning changed), [7:0] minor (rows added). The revisions 2 to 12 below are
-from before this split, on image ID 0x53C3, a plain count with the addresses of their time; the firmware supports exactly one value. Revision 1 is the first
+from before this split, on image ID 0x53C3, a plain count with the addresses of their time; the image check (§1) says which values the firmware supports. Revision 1 is the first
 v3 table (no history kept). The current value is `MAP_REV` in `fpga/hds307s/regtypes.py`; the last revision below must equal
 it.
 
@@ -248,3 +248,4 @@ it.
 | 3.0 | addresses and meanings changed. Serial trigger: one config row, 0x48 ser_cfg = [5:0] N - 1, [7:6] mode, [8] SPI clock edge, [12:9] idle count K, [14:13] framing; row 0x4B is gone. Pattern and mask are one 64-bit value each: the rows are named ser_pattern_0..3 and ser_mask_0..3, the addresses 0x40-0x47 stay. Generator: 0x87 gen_mode [4:2] = noise_lvl (the reserved bit is gone); 0x8D is the command cmd_gen_restart. Status 0x0E: trig_wait = [2] only, [3] reads 0. Row 0x7C grid_solid is gone: the graticule is always dots. Screenshot: shot_start is 17 bits (0x61 low word, 0x62 bit 0 = start bit 16), the row 0x65 shot_enable is gone: a strobe always captures. Trace port: one signed span format in every lane (the REF byte bias of 128 is gone), lanes 0..2 live, 3..6 REF slots 0..3, lane 7 is an overrun; the resample mode is one bit (internal).. Records (47-record-contract.md): 0x13 roll, 0x16 pre, 0x18 post (exact, 15 bits), 0x1A sequence, 0x1B ring_log2; 0x50 win_offset, 0x51 zip_m1, 0x52 win_words, 0x5C take_start, 0x5D take_ref / take_triggered, one FIFO row 0x5E record_fifo, event [1] record_ready; 0x17, 0x19 and 0x5F are gone |
 | 4.0 | a meaning changed. Serial trigger, SPI mode: a frame starts at the first selected clock edge after a pause of more than 4 measured clock periods, also inside a frame; ser_cfg [12:9] (idle count K) and trig_time (0x39 / 0x3A) have no effect in this mode |
 | 4.1 | rows added: the generator's ramp, 0xAA gen_slope, 0xAB gen_ramp_clocks, 0xAC gen_ramp_ticks, 0xAE gen_ramp_last, and gen_mode [5] ramp (docs/42, section Ramp) |
+| 4.2 | bits added: level qualifier of the edge trigger, 0x3F trig_type [4] on, [5] wanted level of the other channel (docs/33, section Level qualifier) |

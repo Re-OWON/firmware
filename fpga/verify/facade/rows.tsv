@@ -7,7 +7,7 @@
 name	kind	width	signed	apply	sinks	fields	addr
 overlay_data	T	16	0	-	compose.:0:0:0	-	0x01
 overlay_ptr	P	15	0	-	compose.:0:0:0	-	0x03
-map_rev	R	16	0	-	facade.:0:0:0	rev:1025	0x04
+map_rev	R	16	0	-	facade.:0:0:0	rev:1026	0x04
 image_kind	R	16	0	-	facade.:0:0:0	product:1 debug:2 unit:3	0x05
 build	R	16	0	-	facade.:0:0:0	-	0x06
 status	R	16	0	-	recorder.stopped:0:0:1 recorder.done_any:0:1:1 trigger.trig_wait:0:2:1 readout.take_ready:0:4:1 compose.span_pending:0:6:1	-	0x0e
@@ -58,7 +58,7 @@ trig_holdoff_lo	W	16	0	high	trigger.trig_holdoff:0:0:32	-	0x3b
 trig_holdoff_hi	W	16	0	high	trigger.trig_holdoff:1:0:32	-	0x3c
 trig_mean_ch1	R	16	1	-	trigger.trig_mean_ch1:0:0:16	-	0x3d
 trig_mean_ch2	R	16	1	-	trigger.trig_mean_ch2:0:0:16	-	0x3e
-trig_type	W	4	0	-	trigger.trig_type:0:0:4	type:0:3 cond:3:1	0x3f
+trig_type	W	6	0	-	trigger.trig_type:0:0:6	type:0:3 cond:3:1 qual_on:4:1 qual_low:5:1	0x3f
 ser_pattern_0	W	16	0	-	trigger.ser_pattern:0:0:64	-	0x40
 ser_pattern_1	W	16	0	-	trigger.ser_pattern:1:0:64	-	0x41
 ser_pattern_2	W	16	0	-	trigger.ser_pattern:2:0:64	-	0x42

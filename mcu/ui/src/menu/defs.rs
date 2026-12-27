@@ -954,8 +954,8 @@ pub static TRIGGER: MenuDef = MenuDef {
             Item::Choice { title: "Time", setting: Setting::TriggerTime, options: &TRIG_TIME_TEXT },
             Item::Next,
         ],
-        // Page 4 = Band, Holdoff; page 5 (Mode Serial only, `visible`; Next skips it for every
-        // other mode) = the "Serial" sub menu (the value needs up to 5 pages of its own).
+        // Page 4 = Band or Qualifier, Holdoff; page 5 (Mode Serial only, `visible`; Next skips it
+        // for every other mode) = the "Serial" sub menu (the value needs up to 5 pages of its own).
         [
             Item::Choice { title: "Band", setting: Setting::TriggerBand, options: &TRIG_BAND_TEXT },
             Item::Choice {
@@ -963,7 +963,7 @@ pub static TRIGGER: MenuDef = MenuDef {
                 setting: Setting::TriggerHoldoff,
                 options: &TRIG_HOLDOFF_TEXT,
             },
-            Item::Empty,
+            TRIG_QUALIFIER,
             Item::Next,
         ],
         [Item::Sub { title: "Serial", menu: &TRIG_SERIAL }, Item::Empty, Item::Empty, Item::Next],
@@ -1014,6 +1014,15 @@ pub static TRIG_SERIAL: MenuDef = MenuDef {
         ],
     ],
 };
+
+/// TRIG page 4 (Mode Edge): the level the other channel needs at the edge. `shown_item` names the
+/// channel that is not the Source.
+const TRIG_QUALIFIER: Item = Item::Choice {
+    title: "Qualifier",
+    setting: Setting::TriggerQualifier,
+    options: &["Off", "CH2 high", "CH2 low"],
+};
+const QUALIFIER_BY_CH1: &[&str] = &["Off", "CH1 high", "CH1 low"];
 
 /// TRIG > Serial page 1 "Data" (CAN data byte 1, UART byte 2, I2C data byte).
 const TRIG_DATA_ON: Item =
@@ -1465,6 +1474,12 @@ fn shown_item(item: &Item, u: &UserSettings) -> Item {
                 matches!(u.trigger_kind(), TrigKind::Pulse | TrigKind::Timeout | TrigKind::Slope)
             }
             Setting::TriggerBand => u.trigger_kind().banded(),
+            Setting::TriggerQualifier => {
+                if u.trigger_kind() == TrigKind::Edge && u.get(Setting::TriggerSource) == 1 {
+                    return Item::Choice { title, setting, options: QUALIFIER_BY_CH1 };
+                }
+                u.trigger_kind() == TrigKind::Edge
+            }
             // TRIG > Serial follows the protocol: ID Std / Ext and Digit 7 to 2 = CAN, R/W in the
             // place of ID = I2C, the data byte = CAN / UART / I2C.
             Setting::TriggerIdExt => match protocol() {

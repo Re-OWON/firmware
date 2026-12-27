@@ -172,6 +172,9 @@ listed_enum! {
         /// 16 bits in the record's own field (`UserSettings::load_measures`). No menu item shows it
         /// and `UserSettings::set_values` leaves it.
         MeasuresHigh,
+        /// (Appended: a record without it loads it as 0) TRIG page 4 "Qualifier": the level of the
+        /// other channel the edge trigger asks for, 0 = Off, 1 = High, 2 = Low (acq::OtherLevel).
+        TriggerQualifier,
     }
 }
 
@@ -286,6 +289,17 @@ pub struct UserSettings {
     log_running: bool,
     /// SYSTEM/TABLE.BIN differs or is missing (the System page shows Restore).
     table_restore: bool,
+    /// The loaded FPGA image has the level qualifier of the edge trigger.
+    image_qualifier: bool,
+}
+
+/// Why the edge trigger cannot ask for a level of the other channel.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum QualifierRefused {
+    /// The FPGA image has no level qualifier.
+    Image,
+    /// One channel is acquired: the FPGA has no sample of the other one.
+    OneChannel,
 }
 
 /// System settings `*RST` leaves as they are (SCPI-99 `*RST`: no communication / display
@@ -352,6 +366,7 @@ impl UserSettings {
             bode_running: false,
             log_running: false,
             table_restore: false,
+            image_qualifier: true, // until the image is read: a stored choice stays
         }
     }
 
@@ -393,7 +408,7 @@ impl UserSettings {
 
     /// The rules between the values, applied after every change of them: Acquisition ETS uses the
     /// Hold buffer, so it sets Hold to Normal (`set_hold` is the other direction); a refused 64K
-    /// becomes 32K, a refused Mode Serial Edge.
+    /// becomes 32K, a refused Mode Serial Edge, a refused trigger qualifier Off.
     #[inline(never)] // three callers (size: one copy)
     fn normalize(&mut self) {
         if self.ets() {
@@ -402,6 +417,9 @@ impl UserSettings {
         let math = self.math() != 0;
         coerce_length(&mut self.values, math);
         coerce_serial(self);
+        if self.qualifier_refused().is_some() {
+            self.values[Setting::TriggerQualifier as usize] = 0;
+        }
         coerce_serial_digits(self);
     }
 
@@ -415,11 +433,12 @@ impl UserSettings {
         &self.values
     }
 
-    /// Equal menu values; the values from the Decode options word on, which no menu item shows, are
-    /// not compared.
+    /// Equal menu values; the values no menu item shows (the Decode options word, `MeasuresHigh`)
+    /// are not compared.
     pub fn same_menu(&self, other: &Self) -> bool {
         const MENU: usize = Setting::DecodeLo as usize;
         self.values[..MENU] == other.values[..MENU]
+            && self.get(Setting::TriggerQualifier) == other.get(Setting::TriggerQualifier)
     }
 
     /// The choices of a loaded or recalled state that its menu values do not hold: Invert is in the
@@ -565,7 +584,8 @@ impl UserSettings {
         self.segments = n.min(SEG_CHOICE_MAX);
     }
 
-    /// `set` would store `v` for `s` as it is (a refused 64K or Mode Serial becomes another value).
+    /// `set` would store `v` for `s` as it is (a refused 64K, Mode Serial or trigger
+    /// qualifier becomes another value).
     #[cfg_attr(target_os = "none", optimize(size))] // off the hot path: size
     pub fn allowed(&self, s: Setting, v: u8) -> bool {
         match s {
@@ -575,6 +595,7 @@ impl UserSettings {
             Setting::TriggerType => {
                 v != crate::acq::TrigKind::Serial as u8 || self.serial_allowed()
             }
+            Setting::TriggerQualifier => v == 0 || self.qualifier_refused().is_none(),
             _ => true,
         }
     }
@@ -698,7 +719,8 @@ impl UserSettings {
 
     /// The Trigger menu values of a Setup's trigger fields (the inverse of `choices` for the
     /// trigger rows): an autoset chose them; the Setup is then derived from these values again
-    /// (`put_choices`). Of the qualifier only the type and the holdoff are written.
+    /// (`put_choices`). Of the qualifier the type, the holdoff and the level of the
+    /// other channel are written.
     pub fn set_trigger(
         &mut self,
         trig_source: ChannelId,
@@ -709,6 +731,7 @@ impl UserSettings {
     ) {
         self.set(Setting::TriggerType, trig_qual.kind as u8);
         self.set(Setting::TriggerHoldoff, trig_qual.holdoff);
+        self.set(Setting::TriggerQualifier, trig_qual.other as u8);
         self.set(Setting::TriggerSource, trig_source as u8);
         self.set(Setting::TriggerSlope, u8::from(slope == Slope::Falling));
         self.set(
@@ -927,6 +950,7 @@ mod exclusion_tests {
             (Setting::Acquisition, ACQ_ETS as usize + 1),
             (Setting::RecordLength, LENGTH_64K as usize + 1),
             (Setting::TriggerType, crate::acq::TrigKind::Serial as usize + 1),
+            (Setting::TriggerQualifier, crate::acq::OtherLevel::Low as usize + 1),
         ];
         let mut u = UserSettings::new();
         let mut fft: MenuOptions = 0;
@@ -938,7 +962,7 @@ mod exclusion_tests {
             }
         };
         for step in 0..steps {
-            let what = match rnd(7) {
+            let what = match rnd(8) {
                 0 => {
                     let mut v = u.values();
                     for (s, n) in ruled {
@@ -982,6 +1006,10 @@ mod exclusion_tests {
                     let word = u16::from_le_bytes([rnd(256), rnd(256)]);
                     u.set_decode(DecodeOptions::unpack(word));
                     "set_decode"
+                }
+                7 => {
+                    u.set_image_qualifier(rnd(4) != 0);
+                    "set_image_qualifier"
                 }
                 _ => {
                     let (s, n) = ruled[rnd(ruled.len()) as usize];
@@ -1046,6 +1074,31 @@ mod exclusion_tests {
                 u.decode().pack()
             );
         });
+    }
+
+    /// The trigger qualifier is stored only while both channels are acquired on an image that has
+    /// it; what `allowed` promises is what `set` stores.
+    #[test]
+    fn stored_qualifier_can_run() {
+        let mut set = 0;
+        random_changes(20_000, |u, _, at| {
+            let value = u.get(Setting::TriggerQualifier);
+            let can_run = u.image_qualifier && u.acq_on() == [true; 2];
+            assert!(
+                value == 0 || can_run,
+                "{at}: channels {:?}, image {}",
+                u.acq_on(),
+                u.image_qualifier
+            );
+            set += u32::from(value != 0);
+            for v in 0..3 {
+                let mut next = *u;
+                next.set(Setting::TriggerQualifier, v);
+                let stored = next.get(Setting::TriggerQualifier) == v;
+                assert_eq!(stored, u.allowed(Setting::TriggerQualifier, v), "{at}: {v}");
+            }
+        });
+        assert!(set > 100, "the walk sets the qualifier: {set}");
     }
 
     /// Math acquires a channel whose Switch is Off, so an I2C serial trigger runs then; it ends

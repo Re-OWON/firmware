@@ -139,21 +139,18 @@ pub fn sums(sum_us: &[u64], rd_ms: u64, cons_ms: u64) -> impl ReplyText + '_ {
     })
 }
 
-/// `%SWEEP <maxsw> <slowest> <band> <band us> <text us> <calls> <glyphs> <deferred> <full> <wall>`
-/// (raw record; host text
-/// `SWEEP maxsw <us> slowest <us> band <index> <us> text <us> calls <n> glyphs <n> deferred <n>`
-/// `full <n> wall <us>`) (band = the slowest band since LOOP CLEAR; text = what `Frame::text`
-/// spent in that band; deferred = the total of passes that waited with a band pending, over all
-/// bands and sweeps (the fw cap of 8 passes in a row is per band, so a 30-band sweep adds up to
-/// 240), full = sweeps completed with all 30 bands, wall = first pending pass to the end of the
-/// last such sweep, all since LOOP CLEAR: the passes' sweep time cannot show a band that
-/// waited). `deferred_full_wall` = (deferred, full, wall us).
+/// `%SWEEP <maxsw> <slowest> <band> <band us> <deferred> <full> <wall>` (raw record; host text
+/// `SWEEP maxsw <us> slowest <us> band <index> <us> deferred <n> full <n> wall <us>`). band = the
+/// slowest band since LOOP CLEAR; deferred = the total of passes that waited with a band pending,
+/// over all bands and sweeps (the fw cap of 8 passes in a row is per band, so a 30-band sweep adds
+/// up to 240), full = sweeps completed with all 30 bands, wall = first pending pass to the end of
+/// the last such sweep, all since LOOP CLEAR: the passes' sweep time cannot show a band that
+/// waited. `deferred_full_wall` = (deferred, full, wall us).
 pub fn sweep(
     maxsw_us: u32,
     slowest_us: u32,
     band: u8,
     band_us: u32,
-    text: (u32, u32, u32),
     deferred_full_wall: (u32, u32, u32),
 ) -> impl ReplyText {
     move |out: &mut Line| {
@@ -165,9 +162,6 @@ pub fn sweep(
                 slowest_us,
                 band,
                 band_us,
-                text.0,
-                text.1,
-                text.2,
                 deferred_full_wall.0,
                 deferred_full_wall.1,
                 deferred_full_wall.2,
@@ -313,15 +307,14 @@ mod tests {
     #[test]
     fn sweep_record() {
         assert_eq!(
-            text(sweep(4512, 6001, 7, 3900, (1200, 14, 96), (2, 5, 61_500))),
-            "%SWEEP 11a0 1771 7 f3c 4b0 e 60 2 5 f03c\r\n"
+            text(sweep(4512, 6001, 7, 3900, (2, 5, 61_500))),
+            "%SWEEP 11a0 1771 7 f3c 2 5 f03c\r\n"
         );
         text(sweep(
             0x7fff_ffff,
             0x7fff_ffff,
             u8::MAX,
             0x7fff_ffff,
-            (0x7fff_ffff, 0x7fff_ffff, 0x7fff_ffff),
             (0x7fff_ffff, 0x7fff_ffff, 0x7fff_ffff),
         ));
     }

@@ -1,19 +1,50 @@
 //! Console domain handler of the rescue RAM loader (in every build, not a debug command): take a
 //! loader image into the staging buffer line by line and start it. The pure take state is
 //! `app::ram_loader::RamLoader` (held in `AcqState`); this handler does the byte writes into the
-//! staging view (`pass::state::with_staging`) and the checks on `RAMLOADGO`. On a passed check it
-//! draws the note line and hands over to the loader (`handover::start_loader`); nothing returns. A
-//! failed check cancels the take, so the buffer is given back and the acquisition runs again. While
-//! a take is active `pass_take_run` holds the acquisition off and `console_dispatch` refuses every
-//! other command.
+//! staging view (`pass::state::with_staging`) and the checks on `RAMLOADGO`. The staging buffer is
+//! the take-run memory, so a take owns it from the first `RAMLOAD` to the reset: `main_pass` runs
+//! `take_pass` only, and the take ends in the loader (`handover::start_loader`) or, on `RAMLOADX`,
+//! the time-out or a refused `RAMLOADGO`, in the restart of console REBOOT.
+use crate::console_cmd::console_dispatch;
+use crate::console_cmd::device::REBOOT_DELAY_CYCLES;
 use crate::console_cmd::flash::low_battery_reply;
+use crate::pass::acq::pass_reboot;
 use crate::pass::battery::BatterySource;
 use crate::pass::screen::{BandHw, show_busy_page};
-use crate::pass::state::{Pass, PowerState, Time, Work, staging_start, with_staging};
+use crate::pass::state::{DiagState, Pass, PowerState, Time, Work, staging_start, with_staging};
+use crate::pass::usb_io::{pass_usb_poll, pass_usb_send};
 use crate::{Hw, handover};
+use app::ram_loader::BeginRefusal;
 use console::{Line, RamLoadCmd};
-use settings::loader_image::{self, Refusal};
+use settings::loader_image::{self, Header, Refusal};
 use settings::loader_take::LoadError;
+
+/// The main-loop pass while a take owns the take-run memory (`RamLoader::active`), in place of
+/// every pass of `main_pass` behind `pass_power`: the USB poll, the console (the loader's lines;
+/// every other one is refused), the time-out, the restart of an ended take, CDC transmit and the
+/// drive. No key, measure, SCPI over USBTMC, file step, take run or draw: each uses the take-run
+/// memory or starts a task that does. The glass keeps its last frame.
+#[inline(never)]
+pub(crate) fn take_pass(
+    hw: &mut Hw,
+    w: &mut Work<'_>,
+    power: &mut PowerState,
+    diag: &mut DiagState,
+    console: &mut console::Console,
+    t: Pass,
+) {
+    pass_usb_poll(w.usb);
+    console_dispatch(hw, w, power, diag, console, t);
+    w.acq.ram_loader.tick(t.ms, app::ram_loader::TIMEOUT_MS);
+    // An ended take restarts the scope as console REBOOT does (the reply goes out, the files and
+    // settings are flushed). REBOOT refuses to cut a drive transfer; here the restart waits for
+    // its end (the drive is served below).
+    if w.acq.ram_loader.ended() && w.pending.reboot_at.is_none() && !w.usb.disk.busy() {
+        w.pending.reboot_at = Some(t.now.wrapping_add(REBOOT_DELAY_CYCLES));
+    }
+    pass_reboot(hw, w, t.now);
+    pass_usb_send(hw, w.usb);
+}
 
 /// `RAMLOAD` / `RAMLOADW` / `RAMLOADX` / `RAMLOADGO`.
 #[inline(never)]
@@ -26,20 +57,30 @@ pub(super) fn console_ram_loader(
     t: Pass,
 ) {
     match cmd {
-        RamLoadCmd::Begin { len } => match w.acq.ram_loader.begin(len, t.ms) {
-            Ok(()) => {
-                #[cfg(feature = "debug-cmds")]
-                w.acq.acquire.forget_phase_log();
-                out.say(console::reply_lit(console::lit!(b"RAMLOAD ok")));
+        RamLoadCmd::Begin { len } => {
+            let first = !w.acq.ram_loader.active();
+            match w.acq.ram_loader.begin(len, t.ms) {
+                Ok(()) => {
+                    if first {
+                        // the run in flight is released while its buffers still stand
+                        w.acq.take_run.abort(&mut hw.fpga);
+                    }
+                    #[cfg(feature = "debug-cmds")]
+                    w.acq.acquire.forget_phase_log();
+                    out.say(console::reply_lit(console::lit!(b"RAMLOAD ok")));
+                }
+                Err(e) => out.say(console::reply_lit(match e {
+                    BeginRefusal::Length => console::lit!(b"ERR RAMLOAD length"),
+                    BeginRefusal::Restarting => console::lit!(b"ERR RAMLOAD restarting"),
+                })),
             }
-            Err(_) => out.say(console::reply_lit(console::lit!(b"ERR RAMLOAD length"))),
-        },
+        }
         RamLoadCmd::Write { off, data } => {
             let mut bytes = [0u8; console::S1W_MAX];
             let bytes = data.decode(&mut bytes);
             match w.acq.ram_loader.write(off, bytes.len() as u32, t.ms) {
-                // SAFETY of the copy: the tracker took the line, so `off + bytes.len() <= len <=
-                // MAX_LEN <= staging length`; the acquisition is held off while the take is active.
+                // the tracker took the line, so `off + bytes.len() <= len <= MAX_LEN <= staging
+                // length`
                 Ok(()) => {
                     with_staging(w.acq, |buf| {
                         buf[off as usize..off as usize + bytes.len()].copy_from_slice(bytes);
@@ -56,63 +97,80 @@ pub(super) fn console_ram_loader(
             }
         }
         RamLoadCmd::Cancel => {
-            w.acq.ram_loader.cancel();
+            w.acq.ram_loader.end();
             out.say(console::reply_lit(console::lit!(b"RAMLOADX ok")));
         }
-        RamLoadCmd::Start => ram_load_start(out, hw, w, power),
+        RamLoadCmd::Start => {
+            // without a take nothing ends, so nothing restarts
+            let Some(len) = w.acq.ram_loader.image_len() else {
+                out.say(console::reply_lit(console::lit!(b"ERR RAMLOADGO not started")));
+                return;
+            };
+            match start_checks(out, hw, w, power, len as usize) {
+                Some(header) => hand_over_to_loader(hw, w, &header),
+                None => w.acq.ram_loader.end(),
+            }
+        }
     }
 }
 
-/// `RAMLOADGO`: the image is whole, run every check, then draw the note and hand over to the loader
-/// (`handover::start_loader`; never returns). A failed check cancels the take, so the buffer is
-/// given back and the acquisition runs again.
-fn ram_load_start(out: &mut Line, hw: &mut Hw, w: &mut Work<'_>, power: &mut PowerState) {
+/// The checks of `RAMLOADGO` on the take of `len` bytes, in order. A failed one says its refusal
+/// and gives None; with all passed, the header of the staged image.
+fn start_checks(
+    out: &mut Line,
+    hw: &Hw,
+    w: &mut Work<'_>,
+    power: &PowerState,
+    len: usize,
+) -> Option<Header> {
     // 1. every declared byte is in
-    let Some(len) = w.acq.ram_loader.image_len().filter(|_| w.acq.ram_loader.complete()) else {
-        w.acq.ram_loader.cancel();
+    if !w.acq.ram_loader.complete() {
         out.say(console::reply_lit(console::lit!(b"ERR RAMLOADGO incomplete")));
-        return;
-    };
+        return None;
+    }
     // 2. the header, link address, length, entry and CRC of the staged image
-    let header =
-        match with_staging(w.acq, |buf| loader_image::check(&mut buf[..len as usize], crc32)) {
-            Ok(h) => h,
-            Err(r) => {
-                w.acq.ram_loader.cancel();
-                out.say(console::reply_lit(match r {
-                    Refusal::NoHeader => console::lit!(b"ERR RAMLOADGO no header"),
-                    Refusal::LinkAddress => console::lit!(b"ERR RAMLOADGO link address"),
-                    Refusal::Length => console::lit!(b"ERR RAMLOADGO length"),
-                    Refusal::Entry => console::lit!(b"ERR RAMLOADGO entry"),
-                    Refusal::Crc => console::lit!(b"ERR RAMLOADGO crc"),
-                }));
-                return;
-            }
-        };
+    let header = match with_staging(w.acq, |buf| loader_image::check(&mut buf[..len], crc32)) {
+        Ok(h) => h,
+        Err(r) => {
+            out.say(console::reply_lit(match r {
+                Refusal::NoHeader => console::lit!(b"ERR RAMLOADGO no header"),
+                Refusal::LinkAddress => console::lit!(b"ERR RAMLOADGO link address"),
+                Refusal::Length => console::lit!(b"ERR RAMLOADGO length"),
+                Refusal::Entry => console::lit!(b"ERR RAMLOADGO entry"),
+                Refusal::Crc => console::lit!(b"ERR RAMLOADGO crc"),
+            }));
+            return None;
+        }
+    };
     // 3. the battery floor (as S1E: the jump leaves the app, so a weak cell must not brown out)
     let floor = app::low_battery::flash_floor(
         BatterySource { adc: &hw.battery, gpiob: &hw.gpiob, force: power.battery_force }.mv(),
     );
     if let Err(low) = floor {
-        w.acq.ram_loader.cancel();
         low_battery_reply(out, "RAMLOADGO", low);
-        return;
+        return None;
     }
-    // 4. no mass-storage transfer may hold the drive (the loader reuses its paths)
-    if w.usb.disk.lend_keep(|_, held| ((), held)).is_none() {
-        w.acq.ram_loader.cancel();
-        out.say(console::reply_lit(console::lit!(b"ERR RAMLOADGO drive busy")));
-        return;
+    // 4. no task runs: a drive transfer (the loader reuses its paths), a data log, a file save, an
+    // arbitrary-wave load or a Self-cal would be cut by the jump
+    let tasks =
+        crate::task::list(w.acq.app.selfcal(), w.files, &w.usb.disk, w.acq.acquire.readout());
+    if tasks.busy() {
+        out.say(console::reply_lit(console::lit!(b"ERR RAMLOADGO busy")));
+        return None;
     }
-    // every check passed: the note on the glass, then the handover (never returns).
-    hand_over_to_loader(hw, w, &header);
+    Some(header)
 }
 
-/// Draw the note line and start the loader. The source is the whole staging buffer
-/// (`staging_start`, at or above `LINK_ADDR` by the memory.x assert); `words` rounds the image
-/// length up to words; the entry is `LINK_ADDR + entry_offset` and carries the Thumb bit. Never
-/// returns.
-fn hand_over_to_loader(hw: &mut Hw, w: &mut Work<'_>, header: &loader_image::Header) -> ! {
+/// Write a pending settings change (the flush of REBOOT; no task runs, `start_checks`), draw the
+/// note line and start the loader. The source is the whole staging buffer (`staging_start`, at or
+/// above `LINK_ADDR` by the memory.x assert); `words` rounds the image length up to words; the
+/// entry is `LINK_ADDR + entry_offset` and carries the Thumb bit. Never returns.
+fn hand_over_to_loader(hw: &mut Hw, w: &mut Work<'_>, header: &Header) -> ! {
+    {
+        let mut kick = hw.time().kick();
+        // the loader follows: no end of a log to tell
+        let _ = w.files.flush_now(&mut hw.store().drive(&mut kick, &mut w.usb.disk));
+    }
     let io = BandHw { fpga: &mut hw.fpga, dma: &mut hw.dma, clock: hw.clock };
     show_busy_page(&mut w.ui.sweep, w.ui.frame, io, ui::update_page::Page::RamLoader);
     let src = staging_start();
@@ -130,33 +188,47 @@ fn crc32(bytes: &[u8]) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::console_cmd::host_harness::Harness;
+    use crate::console_cmd::host_harness::{
+        Harness, PASS_MS, PASSES_PER_LINE, StagingLock, drive_with, staging_lock,
+    };
     use console::{Action, Console};
-    use settings::loader_image::{Header, LEN, LINK_ADDR, MAX_LEN};
-    use std::{format, string::String, vec::Vec};
+    use settings::loader_image::{LEN, LINK_ADDR, MAX_LEN};
+    use std::panic::{AssertUnwindSafe, catch_unwind};
+    use std::{format, string::String, vec, vec::Vec};
 
-    /// The staging buffer is the one process-global static (`pass::state::with_staging` reads and
-    /// writes `STAGING`), shared by every harness; so parallel tests that stage would race on it.
-    /// Each staging test holds this lock for its duration, which serialises them.
-    fn exclusive_staging() -> std::sync::MutexGuard<'static, ()> {
-        // static-lifetime: host-test lock that serialises the staging tests
-        static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-        LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    /// Passes in which an ended take must have restarted the scope (the reply leaves first).
+    const RESTART_PASSES: u32 = 20;
+
+    /// A scope on the fw's own `STAGING` with a battery that passes the floor: what the take
+    /// overwrites is what the passes would use.
+    fn scope(lock: &StagingLock) -> Harness {
+        let h = Harness::boot_on_staging(lock, drive_with(&[]));
+        h.s.power.battery_force = Some(3600);
+        h
     }
 
-    /// A whole valid loader image of `len` bytes (header + a body) with the CRC that fits it.
-    fn image(len: usize) -> Vec<u8> {
-        let header = Header {
-            link_addr: LINK_ADDR,
-            entry_offset: 0x41,
-            image_length: len as u32,
-            loader_version: 7,
-        };
+    /// `len` bytes with `header` in front and the CRC that fits them.
+    fn image_of(header: Header, len: usize) -> Vec<u8> {
         let mut bytes: Vec<u8> = (0..len).map(|n| n as u8).collect();
         bytes[..LEN].copy_from_slice(&header.pack(0));
         let crc = crc32(&bytes);
         bytes[..LEN].copy_from_slice(&header.pack(crc));
         bytes
+    }
+
+    /// The header of a loadable image of `len` bytes.
+    fn header(len: usize) -> Header {
+        Header {
+            link_addr: LINK_ADDR,
+            entry_offset: 0x41,
+            image_length: len as u32,
+            loader_version: 7,
+        }
+    }
+
+    /// A whole valid loader image of `len` bytes.
+    fn image(len: usize) -> Vec<u8> {
+        image_of(header(len), len)
     }
 
     /// Runs one `RamLoadCmd` through the handler on the harness state (no passes, so the test keeps
@@ -170,25 +242,19 @@ mod tests {
         String::from_utf8_lossy(out.as_bytes()).trim_end().into()
     }
 
-    /// Takes the image `bytes` into staging over `RAMLOADW` lines of up to 128 bytes, after a
-    /// `RAMLOAD <len>`; asserts every line is taken. Returns nothing; the staging holds the image.
-    fn stage(h: &mut Harness, bytes: &[u8]) {
-        assert_eq!(run(h, RamLoadCmd::Begin { len: bytes.len() as u32 }), "RAMLOAD ok");
-        for (i, chunk) in bytes.chunks(console::S1W_MAX).enumerate() {
-            let off = (i * console::S1W_MAX) as u32;
-            let r = write_line(h, off, chunk);
-            assert_eq!(r, "RAMLOADW ok", "chunk {i}");
-        }
-    }
-
-    /// One `RAMLOADW <off> <hex bytes>` line through the handler.
-    fn write_line(h: &mut Harness, off: u32, bytes: &[u8]) -> String {
+    /// The text of one `RAMLOADW <off> <hex bytes>` line.
+    fn write_text(off: usize, bytes: &[u8]) -> String {
         let mut text = format!("RAMLOADW {off:x} ");
         for b in bytes {
             text.push_str(&format!("{b:02x}"));
         }
+        text
+    }
+
+    /// One `RAMLOADW` line through the handler.
+    fn write_line(h: &mut Harness, off: usize, bytes: &[u8]) -> String {
         let mut c = Console::new();
-        for &b in text.as_bytes() {
+        for &b in write_text(off, bytes).as_bytes() {
             c.feed(b);
         }
         match c.feed(b'\n') {
@@ -197,105 +263,17 @@ mod tests {
         }
     }
 
-    #[test]
-    fn fwhost_a_whole_image_stands_in_staging_and_check_accepts_it() {
-        let _staging = exclusive_staging();
-        let mut h = Harness::boot(crate::console_cmd::host_harness::drive_with(&[]));
-        let img = image(MAX_LEN); // 24576 bytes, line by line
-        stage(&mut h, &img);
-        // the staged bytes equal the image as sent, and loader_image::check accepts it
-        let crate::State { acq, .. } = &mut h.s;
-        let ok = with_staging(acq, |buf| {
-            assert_eq!(&buf[..img.len()], &img[..], "staged bytes differ from the image");
-            let mut copy = img.clone();
-            loader_image::check(&mut copy, crc32).is_ok()
-        });
-        assert!(ok, "loader_image::check rejects a whole valid image");
-    }
-
-    #[test]
-    fn fwhost_a_passing_start_hands_over_to_the_loader() {
-        let _staging = exclusive_staging();
-        let mut h = Harness::boot(crate::console_cmd::host_harness::drive_with(&[]));
-        h.s.power.battery_force = Some(3600);
-        stage(&mut h, &image(256));
-        // every check passes, so the start draws the note and hands over; the host double of the
-        // handover panics (the harness way of a path that never returns on the target)
-        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            run(&mut h, RamLoadCmd::Start)
-        }));
-        assert_eq!(r.unwrap_err().downcast_ref::<&str>(), Some(&"ram loader start"));
-    }
-
-    #[test]
-    fn fwhost_each_start_check_has_its_refusal() {
-        let _staging = exclusive_staging();
-        let mut h = Harness::boot(crate::console_cmd::host_harness::drive_with(&[]));
-        h.s.power.battery_force = Some(3600);
-
-        // incomplete: fewer bytes than declared
-        assert_eq!(run(&mut h, RamLoadCmd::Begin { len: 256 }), "RAMLOAD ok");
-        assert_eq!(run(&mut h, RamLoadCmd::Start), "ERR RAMLOADGO incomplete");
-
-        // bad header (first word is not the magic)
-        let mut bad = image(256);
-        bad[0] ^= 0xFF;
-        stage(&mut h, &bad);
-        assert_eq!(run(&mut h, RamLoadCmd::Start), "ERR RAMLOADGO no header");
-
-        // wrong link address
-        let wrong = {
-            let header = Header {
-                link_addr: 0x2000_0000,
-                entry_offset: 0x41,
-                image_length: 256,
-                loader_version: 7,
-            };
-            let mut b: Vec<u8> = (0..256).map(|n| n as u8).collect();
-            b[..LEN].copy_from_slice(&header.pack(0));
-            let crc = crc32(&b);
-            b[..LEN].copy_from_slice(&header.pack(crc));
-            b
-        };
-        stage(&mut h, &wrong);
-        assert_eq!(run(&mut h, RamLoadCmd::Start), "ERR RAMLOADGO link address");
-
-        // bad CRC (a body byte flipped after the CRC was computed)
-        let mut crc_bad = image(256);
-        crc_bad[200] ^= 1;
-        stage(&mut h, &crc_bad);
-        assert_eq!(run(&mut h, RamLoadCmd::Start), "ERR RAMLOADGO crc");
-
-        // low battery: the ADC is unreadable and no force (the %LOWBAT record, as S1E's refusal)
-        h.s.power.battery_force = None;
-        stage(&mut h, &image(256));
-        assert_eq!(run(&mut h, RamLoadCmd::Start), "%LOWBAT 9 RAMLOADGO 0 0 0");
-
-        // a running drive transfer
-        h.s.power.battery_force = Some(3600);
-        stage(&mut h, &image(256));
-        h.s.usb.disk.host_set_busy(true);
-        assert_eq!(run(&mut h, RamLoadCmd::Start), "ERR RAMLOADGO drive busy");
-        h.s.usb.disk.host_set_busy(false);
-    }
-
-    #[test]
-    fn fwhost_a_missing_or_doubled_write_line_is_refused() {
-        let _staging = exclusive_staging();
-        let mut h = Harness::boot(crate::console_cmd::host_harness::drive_with(&[]));
-        assert_eq!(run(&mut h, RamLoadCmd::Begin { len: 300 }), "RAMLOAD ok");
-        assert_eq!(write_line(&mut h, 0, &[1; 128]), "RAMLOADW ok");
-        // a doubled line (offset 0 again) and a missing line (offset jumps ahead): both refused,
-        // the take is kept
-        assert_eq!(write_line(&mut h, 0, &[2; 128]), "ERR RAMLOADW offset");
-        assert_eq!(write_line(&mut h, 256, &[3; 44]), "ERR RAMLOADW offset");
-        // a write before a begin is refused
-        run(&mut h, RamLoadCmd::Cancel);
-        assert_eq!(write_line(&mut h, 0, &[1; 4]), "ERR RAMLOADW not started");
+    /// `RAMLOAD <len>` and then `bytes` in `RAMLOADW` lines of up to 128 bytes; every line must be
+    /// taken. `bytes` shorter than `len` leaves the take incomplete.
+    fn stage(h: &mut Harness, len: usize, bytes: &[u8]) {
+        assert_eq!(run(h, RamLoadCmd::Begin { len: len as u32 }), "RAMLOAD ok");
+        for (i, chunk) in bytes.chunks(console::S1W_MAX).enumerate() {
+            assert_eq!(write_line(h, i * console::S1W_MAX, chunk), "RAMLOADW ok", "chunk {i}");
+        }
     }
 
     /// Answers the harness FPGA so one record is granted (as `fwhost_a_granted_record_becomes_a_
-    /// trace`): a take would read the FIFO and swap the trace spans.
+    /// trace`): a take run would read the FIFO.
     fn grant_a_record(h: &mut Harness) {
         use fpgamap::regs;
         let fpga = &mut h.s.hw.fpga.ungated().0;
@@ -306,59 +284,159 @@ mod tests {
         ] {
             fpga.rows.answer(reg, value);
         }
+        fpga.clear_log();
     }
 
-    /// True when the passes since the last `clear_log` read the record FIFO (a take ran).
+    /// True when the passes since `grant_a_record` read the record FIFO (a take run ran).
     fn took_a_record(h: &mut Harness) -> bool {
         use fpgamap::regs;
         h.s.hw.fpga.ungated().0.ops().iter().any(|op| *op == ('r', regs::RECORD_FIFO.dma_source()))
     }
 
-    #[test]
-    fn fwhost_a_take_stops_the_acquisition_and_cancel_restarts_it() {
-        let _staging = exclusive_staging();
-        let mut h = Harness::boot(crate::console_cmd::host_harness::drive_with(&[]));
-        grant_a_record(&mut h);
-        // the first line of a take stops the acquisition: no FIFO read while it is active
-        assert_eq!(run(&mut h, RamLoadCmd::Begin { len: 300 }), "RAMLOAD ok");
-        h.s.hw.fpga.ungated().0.clear_log();
-        h.passes(crate::console_cmd::host_harness::PASSES_PER_LINE);
-        assert!(!took_a_record(&mut h), "a record was taken while the loader was active");
-        // cancel gives the buffer back: the acquisition runs again
-        run(&mut h, RamLoadCmd::Cancel);
-        grant_a_record(&mut h);
-        h.s.hw.fpga.ungated().0.clear_log();
-        h.passes(crate::console_cmd::host_harness::PASSES_PER_LINE);
-        assert!(took_a_record(&mut h), "no record after the take was cancelled");
+    /// The next `passes` passes end in the restart of the scope (the host double of the reset
+    /// panics "restart") and none of them runs the take loop on the staged bytes.
+    fn restarts_within(h: &mut Harness, passes: u32) {
+        grant_a_record(h);
+        let end = catch_unwind(AssertUnwindSafe(|| h.passes(passes)));
+        let panic = end.expect_err("the scope ran on after the take ended");
+        assert_eq!(panic.downcast_ref::<&str>(), Some(&"restart"), "a pass failed on staged bytes");
+        assert!(!took_a_record(h), "a record was taken on the staged bytes");
     }
 
     #[test]
-    fn fwhost_a_take_times_out_and_the_acquisition_runs_again() {
-        let _staging = exclusive_staging();
-        let mut h = Harness::boot(crate::console_cmd::host_harness::drive_with(&[]));
-        assert_eq!(run(&mut h, RamLoadCmd::Begin { len: 300 }), "RAMLOAD ok");
-        assert!(h.s.acq.ram_loader.active());
-        // no line for the time-out: the next passes drop the take
-        h.passes(app::ram_loader::TIMEOUT_MS / crate::console_cmd::host_harness::PASS_MS + 2);
-        assert!(!h.s.acq.ram_loader.active(), "the take did not time out");
+    fn fwhost_a_take_over_many_passes_keeps_every_image_byte_and_starts_the_loader() {
+        let lock = staging_lock();
+        let mut h = scope(&lock);
+        let img = image(MAX_LEN);
         grant_a_record(&mut h);
-        h.s.hw.fpga.ungated().0.clear_log();
-        h.passes(crate::console_cmd::host_harness::PASSES_PER_LINE);
-        assert!(took_a_record(&mut h), "no record after the time-out");
+        assert_eq!(h.line(&format!("RAMLOAD {}", img.len())).trim(), "RAMLOAD ok");
+        for (i, chunk) in img.chunks(console::S1W_MAX).enumerate() {
+            let reply = h.line(&write_text(i * console::S1W_MAX, chunk));
+            assert_eq!(reply.trim(), "RAMLOADW ok", "chunk {i}");
+        }
+        assert!(!took_a_record(&mut h), "a record was taken while the image was staged");
+        let staged = with_staging(h.s.acq, |buf| buf[..img.len()].to_vec());
+        let differ: Vec<usize> = (0..img.len()).filter(|&n| staged[n] != img[n]).collect();
+        assert!(differ.is_empty(), "staged bytes changed by a pass at offsets {differ:?}");
+        // every check passes: the host double of the handover panics (it never returns)
+        let start = catch_unwind(AssertUnwindSafe(|| h.line("RAMLOADGO")));
+        assert_eq!(start.unwrap_err().downcast_ref::<&str>(), Some(&"ram loader start"));
+    }
+
+    #[test]
+    fn fwhost_a_cancelled_take_of_ff_bytes_restarts_the_scope() {
+        let lock = staging_lock();
+        let mut h = scope(&lock);
+        stage(&mut h, MAX_LEN, &vec![0xFF; MAX_LEN]);
+        assert_eq!(run(&mut h, RamLoadCmd::Cancel), "RAMLOADX ok");
+        restarts_within(&mut h, RESTART_PASSES);
+    }
+
+    #[test]
+    fn fwhost_a_take_of_ff_bytes_that_gets_no_line_for_the_time_out_restarts_the_scope() {
+        let lock = staging_lock();
+        let mut h = scope(&lock);
+        stage(&mut h, MAX_LEN, &vec![0xFF; MAX_LEN]); // the lines came at 0 ms (`run`)
+        grant_a_record(&mut h);
+        h.passes((app::ram_loader::TIMEOUT_MS - h.ms) / PASS_MS - 1);
+        assert!(!took_a_record(&mut h), "a record was taken while the take waited");
+        restarts_within(&mut h, 1 + RESTART_PASSES);
+    }
+
+    #[test]
+    fn fwhost_each_refused_start_has_its_reply_and_restarts_the_scope() {
+        let lock = staging_lock();
+        let bad = |edit: fn(&mut Header)| {
+            let mut h = header(256);
+            edit(&mut h);
+            image_of(h, 256)
+        };
+        let mut flipped = image(256);
+        flipped[200] ^= 1;
+        // (declared length, staged bytes, forced battery mV, the refusal)
+        let cases: [(usize, Vec<u8>, Option<u32>, &str); 7] = [
+            (256, vec![0xFF; 128], Some(3600), "ERR RAMLOADGO incomplete"),
+            (MAX_LEN, vec![0xFF; MAX_LEN], Some(3600), "ERR RAMLOADGO no header"),
+            (256, bad(|h| h.link_addr = 0x2000_0000), Some(3600), "ERR RAMLOADGO link address"),
+            (256, bad(|h| h.image_length = 252), Some(3600), "ERR RAMLOADGO length"),
+            (256, bad(|h| h.entry_offset = 0x40), Some(3600), "ERR RAMLOADGO entry"),
+            (256, flipped, Some(3600), "ERR RAMLOADGO crc"),
+            // the ADC of the harness reads nothing: the %LOWBAT record, as the flash commands
+            (256, image(256), None, "%LOWBAT 9 RAMLOADGO 0 0 0"),
+        ];
+        let mut failed = Vec::new();
+        for (len, bytes, battery, refusal) in cases {
+            let mut h = scope(&lock);
+            h.s.power.battery_force = battery;
+            let case = catch_unwind(AssertUnwindSafe(|| {
+                stage(&mut h, len, &bytes);
+                assert_eq!(run(&mut h, RamLoadCmd::Start), refusal);
+                restarts_within(&mut h, RESTART_PASSES);
+            }));
+            if case.is_err() {
+                failed.push(refusal);
+            }
+        }
+        assert!(failed.is_empty(), "no clean restart after: {failed:?}");
+    }
+
+    #[test]
+    fn fwhost_a_start_while_the_drive_transfers_is_refused_and_the_restart_waits_for_it() {
+        let lock = staging_lock();
+        let mut h = scope(&lock);
+        stage(&mut h, 256, &image(256));
+        h.s.usb.disk.host_set_busy(true);
+        assert_eq!(run(&mut h, RamLoadCmd::Start), "ERR RAMLOADGO busy");
+        // the transfer is not cut: no restart, no take run, and no new take
+        grant_a_record(&mut h);
+        for _ in 0..RESTART_PASSES {
+            // the drive step of a pass ends the harness's transfer (no command behind it)
+            h.s.usb.disk.host_set_busy(true);
+            h.passes(1);
+        }
+        assert!(!took_a_record(&mut h), "a record was taken on the staged bytes");
+        assert_eq!(run(&mut h, RamLoadCmd::Begin { len: 256 }), "ERR RAMLOAD restarting");
+        restarts_within(&mut h, RESTART_PASSES);
+    }
+
+    #[test]
+    fn fwhost_cancel_and_start_without_a_take_do_not_restart_the_scope() {
+        let lock = staging_lock();
+        let mut h = scope(&lock);
+        assert_eq!(h.line("RAMLOADX").trim(), "RAMLOADX ok");
+        assert_eq!(h.line("RAMLOADGO").trim(), "ERR RAMLOADGO not started");
+        grant_a_record(&mut h);
+        h.passes(RESTART_PASSES + PASSES_PER_LINE);
+        assert!(h.s.pending.reboot_at.is_none(), "a restart is due");
+        assert!(took_a_record(&mut h), "the acquisition stopped");
+    }
+
+    #[test]
+    fn fwhost_a_missing_or_doubled_write_line_is_refused() {
+        let lock = staging_lock();
+        let mut h = scope(&lock);
+        assert_eq!(run(&mut h, RamLoadCmd::Begin { len: 300 }), "RAMLOAD ok");
+        assert_eq!(write_line(&mut h, 0, &[1; 128]), "RAMLOADW ok");
+        // a doubled line (offset 0 again) and a missing line (offset jumps ahead): both refused,
+        // the take is kept
+        assert_eq!(write_line(&mut h, 0, &[2; 128]), "ERR RAMLOADW offset");
+        assert_eq!(write_line(&mut h, 256, &[3; 44]), "ERR RAMLOADW offset");
+        assert_eq!(write_line(&mut h, 128, &[3; 128]), "RAMLOADW ok");
+        // a write without a take is refused
+        let mut h = scope(&lock);
+        assert_eq!(write_line(&mut h, 0, &[1; 4]), "ERR RAMLOADW not started");
     }
 
     #[test]
     fn fwhost_a_guarded_command_does_nothing_while_a_take_runs() {
-        let _staging = exclusive_staging();
-        let mut h = Harness::boot(crate::console_cmd::host_harness::drive_with(&[]));
-        // the take starts; the staging is held
+        let lock = staging_lock();
+        let mut h = scope(&lock);
         assert_eq!(h.line("RAMLOAD 300").trim(), "RAMLOAD ok");
-        grant_a_record(&mut h);
         // a guarded command is refused and does nothing (S1CRC? is a rescue command the harness
         // routes; it never runs while a take is active)
-        h.s.hw.fpga.ungated().0.clear_log();
+        grant_a_record(&mut h);
         assert_eq!(h.line("S1CRC? 0 100").trim(), "ERR taking image");
         assert!(!took_a_record(&mut h), "a guarded command let a record through");
-        assert!(h.s.acq.ram_loader.active(), "the guarded command dropped the take");
+        assert_eq!(h.line("RAMLOADW 0 00").trim(), "RAMLOADW ok", "the take was dropped");
     }
 }

@@ -57,7 +57,7 @@ class TriggerSettings(data.Struct):
     trig_hi_ch2: signed(8)
     trig_lo_ch2: signed(8)
     ch_enable: 2
-    trig_type: 4
+    trig_type: 6
     trig_time: 32
     trig_holdoff: 32
     ser_pattern: 64
@@ -104,6 +104,16 @@ class TrigType(enum.Enum, shape=3):
 class TrigTypeRow(data.Struct):
     type: 3
     cond: 1
+    # the LevelQualifier below: the top level feeds the port `qualifier` from these two bits
+    qual_on: 1
+    qual_low: 1
+
+
+# level qualifier of the edge type (docs/33-trigger.md, "Level qualifier"): `on`, and `low` = the
+# level the other channel must have (0 = high, 1 = low)
+class LevelQualifier(data.Struct):
+    on: 1
+    low: 1
 
 
 class Trigger(wiring.Component):
@@ -135,6 +145,7 @@ class Trigger(wiring.Component):
             "trig": Out(TriggerPort),
             "debug": Out(TriggerDebug),
             "settings": In(TriggerSettings),
+            "qualifier": In(LevelQualifier),
             # a trigger row was written; high in the first clock of its new value
             "restart": In(1),
             "cmd": In(Commands),
@@ -160,8 +171,10 @@ class Trigger(wiring.Component):
         # writes, 2 clocks, loses nothing)
         consumed = Signal(name="timeout_consumed")
         event, lane, serial_in, is_timeout = self._qualifier(m, zones, settling, consumed)
-        serial_hit = self._serial(m, serial_in, clock_zone, settling)
-        merged, merged_lane = self._merge(m, event, lane, serial_hit, consumed)
+        other_high = self._other_level(m, clock_zone)
+        level_wrong = self._level_qualifier(m, other_high)
+        serial_hit = self._serial(m, serial_in, other_high, settling)
+        merged, merged_lane = self._merge(m, event & ~level_wrong, lane, serial_hit, consumed)
         force = self._auto(m, merged, is_timeout)
         self._event(m, merged, merged_lane, force, consumed, restarts[-1], is_timeout)
         m.d.comb += [self.status.trig_mean_ch1.eq(mean["a"]), self.status.trig_mean_ch2.eq(mean["b"])]
@@ -193,7 +206,8 @@ class Trigger(wiring.Component):
         return mean
 
     def _samples(self, m, source):
-        """stage 1: the source channel's samples in time order; the other channel (clock line of the serial types).
+        """stage 1: the source channel's samples in time order; the other channel (clock line of the
+        serial types, level qualifier of the edge type).
         Packed SINGLE records group a only, so the trigger must not see group b there"""
         beat = self.raw.beat
         ch1, ch2 = beat.lane[0].as_signed(), beat.lane[1].as_signed()
@@ -336,18 +350,32 @@ class Trigger(wiring.Component):
             m.d.sync += [event.eq(0), timed.eq(0), idle_stay.eq(state == falling)]
         return event, lane, {"d_lvl": state, "d_start": edges, "d_chg": changed}, is_timeout
 
-    def _serial(self, m, serial_in, clock_zone, settling):
+    def _other_level(self, m, clock_zone):
+        """the other channel's hysteresis state after the beat at stage 3 (its own thresholds): 1 = high"""
+        clock_level = Signal()
+        clock_now = clock_zone.hi | (clock_level & ~clock_zone.lo)
+        m.d.sync += clock_level.eq(clock_now)
+        return clock_now
+
+    def _level_qualifier(self, m, other_high):
+        """beside stage 3, valid with `event`: the edge type is qualified by the level of the other channel and that level
+        is not the wanted one at the beat of the edge. A SINGLE beat holds no sample of the other channel: no qualifier"""
+        wanted = Signal(name="level_wanted")
+        is_edge = data.View(TrigTypeRow, self.settings.trig_type).type == TrigType.EDGE
+        m.d.sync += wanted.eq(self.qualifier.on & is_edge & ~self.raw.beat.single)
+        level_wrong = Signal()
+        m.d.sync += level_wrong.eq(wanted & (other_high == self.qualifier.low))
+        return level_wrong
+
+    def _serial(self, m, serial_in, clock_now, settling):
         """the serial pattern engine beside stages 3 and 4: its hit is a register, valid with stage 4 of the same beat.
         No frame runs from the write to the restart beat"""
         st = self.settings
-        clock_level = Signal()                       # hysteresis state of the clock line
-        clock_now = clock_zone.hi | (clock_level & ~clock_zone.lo)
         serial_type = delay(m, data.View(TrigTypeRow, st.trig_type).type == TrigType.SERIAL, 1, "is_serial")
         m.submodules.serial = ser = SerialTrigger()
         longest = (1 << ser.PERIOD_BITS) - 1
         bit_time = Signal(ser.PERIOD_BITS)           # a longer time counts as the longest one
-        m.d.sync += [clock_level.eq(clock_now),
-                     bit_time.eq(Mux(st.trig_time[ser.PERIOD_BITS:] != 0, longest, st.trig_time[:ser.PERIOD_BITS]))]
+        m.d.sync += bit_time.eq(Mux(st.trig_time[ser.PERIOD_BITS:] != 0, longest, st.trig_time[:ser.PERIOD_BITS]))
         m.d.comb += [getattr(ser, name).eq(value) for name, value in serial_in.items()]
         m.d.comb += [ser.c_lvl.eq(clock_now), ser.single.eq(self.raw.beat.single),
                      ser.serial.eq(serial_type), ser.cfg_chg.eq(settling), ser.time.eq(bit_time),

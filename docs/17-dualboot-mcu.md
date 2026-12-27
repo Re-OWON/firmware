@@ -188,8 +188,8 @@ Status:
 ### Starting the loader
 
 - From our app (not yet run on a scope), over the console (`RAMLOAD`, `RAMLOADW`, `RAMLOADGO`, `RAMLOADX`:
-  `mcu/console/README.md`). The host sends the image line by line into the staging buffer; the acquisition stops while it does (5 s without a line drops the take).
-  `RAMLOADGO` checks header, link address, length, entry and CRC (below), the battery floor and that no drive transfer runs,
+  `mcu/console/README.md`). The host sends the image line by line into the staging buffer; the take owns that buffer from its first line to the reset: the scope shows its last frame and serves only the console (`RAMLOADX`, 5 s without a line or a refused `RAMLOADGO` restart the scope).
+  `RAMLOADGO` checks header, link address, length, entry and CRC (below), the battery floor and that no task runs (drive transfer, data log, file save, Self-cal), writes a pending settings change,
   draws the page "Starting the RAM loader", detaches the USB device, copies the image to its link address and branches to it.
   The loader then appears as the USB serial device 5345:1236, product "HDS307S loader".
 - From the original firmware V8.8.2, over its USB serial port: `toolchain/ramlaunch/` (a Web Serial page and a Node.js

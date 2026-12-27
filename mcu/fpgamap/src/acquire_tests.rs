@@ -987,3 +987,52 @@ fn a_serial_ac_words_with_each_channels_mean_stay_in_the_codes() {
     }
     assert!(checked > 5000, "{checked}");
 }
+
+/// An edge trigger with a wanted level of the other channel, in AC: that channel's words are the
+/// level line placed for its own mean, at the start and after its mean alone moved, and stay inside
+/// the codes. Without a wanted level no word of the other channel is written.
+#[test]
+fn the_qualifier_words_follow_the_mean_of_the_other_channel() {
+    use scope_core::acq::{OtherLevel, TrigQual};
+    use scope_core::channel::ChannelId;
+    let mut moved = 0;
+    for (source, level) in [ChannelId::Ch1, ChannelId::Ch2]
+        .into_iter()
+        .flat_map(|c| [-120, -110, 0, 110, 120].map(|l| (c, l)))
+    {
+        let other = source.other().index();
+        for (wanted, mean) in [OtherLevel::High, OtherLevel::Low, OtherLevel::Any]
+            .into_iter()
+            .flat_map(|w| [-110, -60, 60, 110].map(|m| (w, m)))
+        {
+            let s = Setup {
+                trig_source: source,
+                trig_ac: true,
+                trig_level_px: level,
+                trig_qual: TrigQual { other: wanted, ..TrigQual::EDGE },
+                ..Setup::default()
+            };
+            let mut means = [0; 2];
+            let (mut a, mut bus, top, before) = start_with_means(&s, means);
+            means[other] = mean;
+            set_means(&mut bus, means);
+            a.read_trig_means(&mut bus);
+            a.follow_trig_mean(&mut bus, &s);
+            let after = threshold_words(bus.take(), before);
+            let what = (source, level, wanted, mean, top, before, after);
+            assert_eq!(after[source.index()], before[source.index()], "source {what:?}");
+            if wanted == OtherLevel::Any {
+                assert_eq!([before[other], after[other]], [[0; 2]; 2], "not used {what:?}");
+                continue;
+            }
+            assert_eq!(before[other], before[source.index()], "equal means {what:?}");
+            let trig = s.trig();
+            assert_eq!(after[other], trig.levels_within(top, mean), "placed {what:?}");
+            assert_eq!(after, start_with_means(&s, means).3, "as a new start {what:?}");
+            let [hi, lo] = after[other];
+            assert!(hi >= lo && hi + mean <= top && lo + mean >= -top, "codes {what:?}");
+            moved += u32::from(after != before);
+        }
+    }
+    assert!(moved > 10, "the moves write the words: {moved}");
+}

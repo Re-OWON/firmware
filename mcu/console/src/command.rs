@@ -54,7 +54,7 @@ pub enum RamLoadCmd<'a> {
     Write { off: u32, data: S1wData<'a> },
     /// `RAMLOADGO`: the image is whole, check it and start it.
     Start,
-    /// `RAMLOADX`: drop the image being taken (the acquisition runs again).
+    /// `RAMLOADX`: drop the image being taken (the scope then restarts).
     Cancel,
 }
 

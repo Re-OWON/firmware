@@ -6,7 +6,8 @@ use super::*;
 const FACTORY_ID: u16 = 0x5307;
 
 /// Scope features only on the image of the map the fw is built from: 0xBE = 0x53C4 (interface v3
-/// with the owner map) AND map_rev (0x04, [15:8] major, [7:0] minor) = the generated MAP_REV_V3;
+/// with the owner map) AND map_rev (0x04, [15:8] major, [7:0] minor) = the generated MAP_REV_V3 or
+/// 4.1, the map without the level qualifier;
 /// every other image (the map before it 0x53C3 with map_rev 4-12, older layouts 0x53C2 / 0x53C1,
 /// the factory image `FACTORY_ID`, its bit 13/14-swapped read, bus idle/float values) or another
 /// map revision is refused (image::Loaded::state Mismatch).
@@ -14,7 +15,7 @@ const FACTORY_ID: u16 = 0x5307;
 #[test]
 fn scope_image_refuses_all_but_v3_of_this_map_rev() {
     let (id, rev) = (regs::IMAGE_ID_V3, regs::MAP_REV_V3);
-    assert_eq!((id, rev), (0x53C4, 0x0401));
+    assert_eq!((id, rev), (0x53C4, 0x0402));
     let kind_of = |id: u16, rev: u16, kind: u16| {
         RegFile::with((
             Answers::new(&[(FPGA_READY, 1), (IMAGE_ID, id), (MAP_REV, rev), (IMAGE_KIND, kind)]),
@@ -24,6 +25,7 @@ fn scope_image_refuses_all_but_v3_of_this_map_rev() {
     let fpga = |id: u16, rev: u16| kind_of(id, rev, regs::image_kind::PRODUCT);
     let state = |id, rev| image::Loaded::read(&mut fpga(id, rev)).state();
     assert_eq!(state(id, rev), image::ImageState::Match);
+    assert_eq!(state(id, 0x0401), image::ImageState::Match, "the map without the level qualifier");
     for kind in [0, 4, 0xFFFF] {
         assert_eq!(
             image::Loaded::read(&mut kind_of(id, rev, kind)).state(),
@@ -34,7 +36,7 @@ fn scope_image_refuses_all_but_v3_of_this_map_rev() {
     for old in (4..=12).chain([rev]) {
         assert_eq!(state(0x53C3, old), image::ImageState::Mismatch, "old image, map_rev {old}");
     }
-    for other in [0, 12, rev + 1, rev - 1, rev + 0x100, rev - 0x100, 0xFFFF] {
+    for other in [0, 12, rev + 1, 0x0400, rev + 0x100, rev - 0x100, 0xFFFF] {
         assert_eq!(state(id, other), image::ImageState::Mismatch, "map_rev {other:#06x}");
     }
     for other in [0x53C2u16, 0x53C1, FACTORY_ID, 0x3307, 0x33C4, 0x0000, 0xFFFF] {
@@ -62,6 +64,34 @@ fn scope_image_refuses_all_but_v3_of_this_map_rev() {
             "map_rev not read on a foreign image"
         );
         assert_eq!(old.ops(), [('r', FPGA_READY), ('r', IMAGE_ID)]);
+    }
+}
+
+/// The level qualifier of the edge trigger is there from map 4.2 on; an image this app does not
+/// run on tells nothing.
+#[test]
+fn the_level_qualifier_is_in_the_image_from_map_4_2() {
+    let has = |ready: u16, id: u16, rev: u16| {
+        let rows = [
+            (FPGA_READY, ready),
+            (IMAGE_ID, id),
+            (MAP_REV, rev),
+            (IMAGE_KIND, regs::image_kind::PRODUCT),
+        ];
+        let mut bus = RegFile::with((Answers::new(&rows), Otherwise(0)));
+        image::Loaded::read(&mut bus).has_level_qualifier()
+    };
+    let id = regs::IMAGE_ID_V3;
+    assert_eq!(has(1, id, 0x0402), Some(true));
+    assert_eq!(has(1, id, 0x0401), Some(false));
+    for (ready, id, rev) in [
+        (1, id, 0x0400),
+        (1, id, 0x0502),
+        (1, 0x53C3, 0x0402),
+        (1, FACTORY_ID, 0x0402),
+        (0, id, 0x0402),
+    ] {
+        assert_eq!(has(ready, id, rev), None, "ready {ready}, {id:#06x} {rev:#06x}");
     }
 }
 

@@ -100,10 +100,16 @@ pub(crate) fn lock_poll(
 }
 
 /// What a loaded image starts: the modulation rows are at their power-up value (the next pass syncs
-/// them).
+/// them), and the menu follows what the image has.
 // Use: image load.
 #[inline(never)]
-pub(crate) fn image_features(acq: &mut crate::pass::state::AcqState) {
+pub(crate) fn image_features(
+    image: &fpgamap::image::Loaded,
+    acq: &mut crate::pass::state::AcqState,
+) {
+    if let Some(has) = image.has_level_qualifier() {
+        acq.app.set_image_qualifier(has);
+    }
     acq.acquire.fw.generator.modrun.image_loaded();
 }
 

@@ -11,6 +11,7 @@ use crate::selfcal_note::SelfCalNote;
 use crate::tests::image;
 use crate::{Code, Frame, HEIGHT, WIDTH, carbon};
 use scope_core::selfcal::Fail;
+use scope_core::user::QualifierRefused;
 use std::vec::Vec;
 
 /// The screens the note draws over (it shows in every mode): scope reference, GEN, DMM.
@@ -115,7 +116,7 @@ fn tone_ink(tone: Tone) -> Code {
 }
 
 /// The GEN limit, scope-key, no-signal and upgrade put sites of the table.
-fn gen_put_sites() -> [(&'static str, Message<'static>, Tone, Option<u32>); 8] {
+fn gen_put_sites() -> [(&'static str, Message<'static>, Tone, Option<u32>); 10] {
     [
         (
             "Max 2.500Vpp at 50\u{3a9}",
@@ -144,6 +145,18 @@ fn gen_put_sites() -> [(&'static str, Message<'static>, Tone, Option<u32>); 8] {
         ("Min 0.1Hz", Message::GenFreqMin, Tone::Hint, Some(ERROR_MS)),
         ("Scope key - Mode to the scope", Message::ScopeKey(Key::Ch1), Tone::Hint, Some(ERROR_MS)),
         ("No signal", Message::NoSignal, Tone::Hint, Some(ERROR_MS)),
+        (
+            "Qualifier: FPGA image has none",
+            Message::Qualifier(QualifierRefused::Image),
+            Tone::Hint,
+            Some(ERROR_MS),
+        ),
+        (
+            "Qualifier off: needs CH1 and CH2",
+            Message::Qualifier(QualifierRefused::OneChannel),
+            Tone::Hint,
+            Some(ERROR_MS),
+        ),
         (
             "Upgrade armed: switch off and on to update",
             Message::UpgradeArmed,
@@ -230,12 +243,13 @@ fn variant_of(m: &Message) -> usize {
         Message::FpgaUpdate(_) => 25,
         Message::Bode(_) => 26,
         Message::UpgradeArmed => 27,
+        Message::Qualifier(_) => 28,
     }
 }
 
 /// Every `Message` variant has at least one row in the table.
 fn every_variant_has_a_row(table: &[(&str, Message, Tone, Option<u32>)]) {
-    for v in 0..=27 {
+    for v in 0..=28 {
         assert!(
             table.iter().any(|row| variant_of(&row.1) == v),
             "no table row for Message variant {v}"

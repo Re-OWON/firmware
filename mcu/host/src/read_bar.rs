@@ -548,7 +548,7 @@ mod tests {
         );
         assert!(b.slots.iter().all(|s| s.unexplained == 0), "{b:?}");
         assert_eq!(b.page(), None);
-        // A time option with the micro "μ" of the menu face; Edge = Holdoff alone on page 4
+        // A time option with the micro "μ" of the menu face; Edge = Holdoff, Qualifier on page 4
         let t200us = (0..scope_core::acq::TRIG_TIMES)
             .position(|i| scope_core::acq::trig_time_ns(i) == 200_000)
             .unwrap();
@@ -556,6 +556,7 @@ mod tests {
         let holdoff_200us = |u: &mut UserSettings| u.set(Setting::TriggerHoldoff, t200us as u8 + 1);
         let b = read(&menu_rows_set(&[Key::Trigger, Key::F4, Key::F4, Key::F4], holdoff_200us));
         assert_eq!(tv(&b, 0), ("Holdoff".to_string(), "200μs".to_string()));
+        assert_eq!(tv(&b, 1), ("Qualifier".to_string(), "Off".to_string()));
         assert_eq!(b.page().as_deref(), Some("4/4"));
         assert!(b.slots.iter().all(|s| s.unexplained == 0), "{b:?}");
     }

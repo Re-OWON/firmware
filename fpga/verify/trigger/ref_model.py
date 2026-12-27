@@ -30,9 +30,13 @@ import os
 import random
 import sys
 from collections import namedtuple
+from functools import partial
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))   # -I drops the script dir
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path[:0] = [HERE, os.path.join(HERE, "..")]         # -I drops the script dir
 from signs import s8                                     # noqa: E402  (fpga/verify/signs.py)
+from qual_rows import qual_rows                          # noqa: E402
+from spi_pause import SpiPause                           # noqa: E402
 
 SEED = 0x5440
 RUNT_DEPTH = 4              # runt: the mid stay reaches RUNT_DEPTH codes past the idle-side threshold
@@ -45,8 +49,6 @@ SETTLE = 2                  # the restart beat enters this many clocks after a s
 SER_LAG = 2                 # the serial engine looks at beat b in clock entry b + SER_LAG (no effect on the position)
 SER_T_MAX = (1 << 20) - 1   # the longest bit time of the serial engine; a longer one counts as this
 FRAMING_PLAIN, FRAMING_CAN, FRAMING_UART_PAIR = range(3)     # ser_cfg [14:13]
-SPI_PAUSE = 4               # SPI: an interval above this many clock periods is a pause
-SPI_LONGEST = 1 << 20       # .. and one above this many beats
 CAN_IDLE = 6                # idle bits before a CAN frame, fixed in the engine
 FORCE_DELAY = 1             # clock entry of a forced event - clock entry of the force strobe (it belongs to no sample)
 RUNT_ARM_PHASE = 3          # the directed runt rows are armed again every 12 beats, at this phase of their beats
@@ -206,6 +208,9 @@ class Model:
         s = dict(s, hi=s["hi2"] if s["source"] else s["hi1"], lo=s["lo2"] if s["source"] else s["lo1"], lanes=src)
         self.q.append(self.beat(t, xs, s))
         self.ser_input(e, s)
+        # level qualifier of the edge type: the other channel's state after this beat; SINGLE has no such sample
+        if s["type"] == 0 and s.get("qual_on", 0) and not e["single"] and self.ser.c_above == s.get("qual_low", 0):
+            self.q[t] = (False, 1, None)
         # a write stops the serial engine from the write to the restart beat
         stopped = any(0 <= t - w <= SETTLE + 1 for w in self.writes[-4:])
         if t >= SER_LAG and self.ser.step(*self.ser_in[t - SER_LAG], written, stopped):
@@ -238,25 +243,6 @@ class Model:
         self.arm_q, self.force = arm, e["force"]
         self.t += 1
         return out
-
-
-class SpiPause:
-    """SPI: is a selected clock edge the first one after a pause? No counters, docs/33
-    section 2.2. stop(b) = a settings write with the restart beat b, edge(b) = an edge at beat b"""
-
-    def __init__(self, b=0):
-        self.stop(b)
-
-    def stop(self, b):
-        self.last, self.edge_seen, self.period, self.was_pause = b, False, None, False
-
-    def edge(self, b):
-        interval = b - self.last
-        pause = interval > SPI_LONGEST or bool(self.period and interval > SPI_PAUSE * self.period)
-        if self.edge_seen and (not pause or self.was_pause):   # not the time from a write
-            self.period = interval
-        self.last, self.edge_seen, self.was_pause = b, True, pause
-        return pause
 
 
 class SerModel:
@@ -1028,7 +1014,7 @@ def cfg_change_rows(plan):
 # "BAD group <number>" besides the "BAD ref type" line.
 G_EDGE, G_LANE, G_FORCE, G_RUNT, G_HOLDOFF, G_SLOPE, G_LONG_T, G_SLOW, G_SER_NEXT, G_RESYNC, G_SLIDE, G_HOLD_MAX, \
     G_RESTART, G_RESTART_SER, G_APPLY, G_SER_LONG, G_TIMEOUT_ONCE, G_SER_IDLE, G_WRITE_DC, G_WRITE_HOLDOFF, \
-    G_WRITE_I2C, G_SER_RANDOM, G_WRITE_IDLE = range(1, 24)
+    G_WRITE_I2C, G_SER_RANDOM, G_WRITE_IDLE, G_QUAL = range(1, 25)
 LIT_LEAD = 9 + EV         # entries before the body, arm low: low, high, low long enough that this edge is over before arm
 
 
@@ -1547,7 +1533,8 @@ def write_txt(path, plan, seed):
 
 
 def set_word(s, group):
-    return "%074x" % (group << 288 | s.get("ser_pattern", 0) << 128 | s.get("ser_mask", 0) << 192 | s.get("ser_cfg", 0) << 256
+    return "%075x" % (s.get("qual_on", 0) << 296 | s.get("qual_low", 0) << 297 | group << 288
+                      | s.get("ser_pattern", 0) << 128 | s.get("ser_mask", 0) << 192 | s.get("ser_cfg", 0) << 256
                       | (s["type"] | s["cond"] << 3) | s["time"] << 4 | s["holdoff"] << 36 | (s["hi1"] & 255) << 68
                       | (s["lo1"] & 255) << 76 | (s["hi2"] & 255) << 84 | (s["lo2"] & 255) << 92
                       | s["source"] << 100 | s["slope"] << 101)
@@ -1569,6 +1556,7 @@ def main():
     plan += ser_vectors() + ser_rows()
     rows, judged = ser_random(random.Random(seed + 4))
     plan += rows
+    plan += qual_rows(partial(literal, group=G_QUAL), runs)
     plan += literal_last()
     written, wrong = [], []
     m = Model()
