@@ -20,6 +20,7 @@ use crate::selfcal_note::SelfCalNote;
 use crate::{Code, Frame, WIDTH, carbon};
 use core::fmt::{self, Write};
 use scope_core::selfcal::Fail;
+use scope_core::user::QualifierRefused;
 
 mod cold;
 
@@ -215,6 +216,8 @@ pub enum Message<'a> {
     /// Trigger Center (the menu item and the Up+Down chord) with the source off, nothing running or
     /// no record of it.
     NoSignal,
+    /// TRIG > Qualifier stays or went Off.
+    Qualifier(QualifierRefused),
     /// A setting changed on a held record (STOP or a finished Single): the chrome keeps the held
     /// record's Setup, the change waits for RUN.
     AppliesAtRun,
@@ -261,6 +264,7 @@ impl Message<'_> {
             | Message::GenFreqMin
             | Message::ScopeKey(_)
             | Message::NoSignal
+            | Message::Qualifier(_)
             | Message::Bode(BodeRefused::Range)
             | Message::AppliesAtRun => (Tone::Hint, Span::Timed),
             Message::File(..)
@@ -337,6 +341,12 @@ impl fmt::Display for Message<'_> {
             Message::GenFreqMin => return write!(f, "Min 0.1{UNIT_GAP}Hz"),
             Message::ScopeKey(_) => slow_str!("Scope key - Mode to the scope"),
             Message::NoSignal => slow_str!("No signal"),
+            Message::Qualifier(QualifierRefused::Image) => {
+                slow_str!("Qualifier: FPGA image has none")
+            }
+            Message::Qualifier(QualifierRefused::OneChannel) => {
+                slow_str!("Qualifier off: needs CH1 and CH2")
+            }
             Message::AppliesAtRun => slow_str!("Stopped: applies at Run"),
             Message::FpgaClockFault => slow_str!("FPGA clock fault: switch off and on"),
             Message::FpgaUpdate(end) => end.text(),

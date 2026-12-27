@@ -71,6 +71,7 @@ pub(super) fn choices(values: &[u8; SETTINGS]) -> crate::focus::MenuChoices {
             time: get(S::TriggerTime),
             band: get(S::TriggerBand),
             holdoff: get(S::TriggerHoldoff),
+            other: crate::acq::OtherLevel::from_index(get(S::TriggerQualifier)),
             serial_word: crate::acq::SerialWord::ZERO, // UserSettings::choices sets it
         },
         trig_decode: PackedOptions::ZERO, // UserSettings::choices sets it

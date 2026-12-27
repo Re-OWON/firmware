@@ -70,13 +70,18 @@ fn has_clock_lane(serial: Option<&scope_core::serial_rows::SerialRows>) -> bool 
     serial.is_some_and(|r| regs::ser_cfg::MODE.get(r.cfg) != scope_core::serial_rows::MODE_ASYNC)
 }
 
+/// The trigger `t` reads the other channel against its thresholds: as the clock lane of I2C / SPI
+/// or for the level qualifier of the edge type.
+fn uses_other_channel(t: &TrigRegs, serial: Option<&scope_core::serial_rows::SerialRows>) -> bool {
+    has_clock_lane(serial) || regs::trig_type::QUAL_ON.get(t.kind) != 0
+}
+
 /// The threshold rows of the trigger `t` (`serial`: its `serial_rows_of`), returning the source
 /// row value: the one home of the channel rule, for the start (`TrigRegs::write`) and the mean
 /// follow (`write_trig_levels`). The words go to the source channel (with the serial type the
-/// decode input, for I2C / SPI the data lane); I2C / SPI write the clock lane the same level in
-/// words placed for the clock channel's own mean (`clock_hi` / `clock_lo`), because the FPGA
+/// decode input, for I2C / SPI the data lane); a used other channel (`uses_other_channel`) gets the
+/// same level in words placed for its own mean (`clock_hi` / `clock_lo`), because the FPGA
 /// offsets each lane's words by that lane's own mean (the `_thresholds` of the fpga trigger).
-/// Async serial types have no clock lane.
 fn write_thresholds<B: Bus>(
     bus: &mut B,
     t: &TrigRegs,
@@ -85,7 +90,7 @@ fn write_thresholds<B: Bus>(
     let source = serial.map_or(t.source, |r| u16::from(r.source_ch2));
     let ch = ChannelId::of(source == 1);
     write_levels(bus, ch, [t.hi, t.lo]);
-    if has_clock_lane(serial) {
+    if uses_other_channel(t, serial) {
         write_levels(bus, ch.other(), [t.clock_hi, t.clock_lo]);
     }
     source
@@ -104,8 +109,8 @@ pub(crate) fn write_trig_levels<B: Bus>(
 }
 
 /// Whether the words `write_trig_levels` writes for `means` differ by more than `MEAN_DEAD_BAND`
-/// from those for the `placed` means: on the source channel, and with a clock lane (I2C / SPI) on
-/// that channel's words too.
+/// from those for the `placed` means: on the source channel, and on the other channel's words where
+/// the trigger uses them (`uses_other_channel`).
 pub(crate) fn trig_levels_moved(
     trig: &scope_core::acq::Trig,
     top_code: i16,
@@ -119,7 +124,7 @@ pub(crate) fn trig_levels_moved(
         })
     };
     far([p.hi, p.lo], [n.hi, n.lo])
-        || (has_clock_lane(serial_rows_of(&n).as_ref())
+        || (uses_other_channel(&n, serial_rows_of(&n).as_ref())
             && far([p.clock_hi, p.clock_lo], [n.clock_hi, n.clock_lo]))
 }
 

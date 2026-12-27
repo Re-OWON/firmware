@@ -215,6 +215,14 @@ impl Loaded {
         Loaded { ready_word, id, v3, kind, state }
     }
 
+    /// The level qualifier of the edge trigger (0x3F bits 4 and 5) is in this image; None = the
+    /// image is not one this app runs on.
+    pub fn has_level_qualifier(&self) -> Option<bool> {
+        const SINCE: u16 = 0x0402;
+        let (map_rev, _) = self.v3.filter(|_| self.state == ImageState::Match)?;
+        Some(map_rev >= SINCE)
+    }
+
     /// 0x49 as read (the texts show it).
     pub const fn ready_word(&self) -> u16 {
         self.ready_word

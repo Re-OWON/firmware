@@ -57,7 +57,7 @@ use fat::Sector;
 use scope_core::acq::Sweep;
 use scope_core::acq::{Depth, Slope};
 use scope_core::acq::{
-    SerialValue, SerialWord, TRIG_BANDS, TRIG_HOLDOFFS, TRIG_TIMES, TrigKind, TrigQual,
+    OtherLevel, SerialValue, SerialWord, TRIG_BANDS, TRIG_HOLDOFFS, TRIG_TIMES, TrigKind, TrigQual,
 };
 use scope_core::channel::ChannelId;
 use scope_core::crc::crc32;
@@ -445,6 +445,7 @@ pub fn decode_setup(b: &[u8; SETUP_LEN]) -> Option<Setup> {
         time: b[at::TRIG_TIME],
         band: b[at::TRIG_BAND],
         holdoff: b[at::TRIG_HOLDOFF],
+        other: OtherLevel::Any, // the record's menu values hold it
         serial_word: SerialWord::ZERO,
     }
     .with_serial_value(SerialValue { id: u32::from(serial), ..SerialValue::default() });

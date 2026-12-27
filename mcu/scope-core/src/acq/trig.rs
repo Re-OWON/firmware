@@ -93,6 +93,38 @@ impl TrigKind {
     }
 }
 
+/// What the edge trigger asks of the other channel at the edge (row 0x3F bits 4 and 5): its level
+/// against the trigger level line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[repr(u8)]
+pub enum OtherLevel {
+    /// Nothing: every edge of the source triggers.
+    #[default]
+    Any = 0,
+    High = 1,
+    Low = 2,
+}
+
+impl OtherLevel {
+    /// The level of its setting value; 3 and above = any.
+    pub const fn from_index(v: u8) -> Self {
+        match v {
+            1 => Self::High,
+            2 => Self::Low,
+            _ => Self::Any,
+        }
+    }
+
+    /// Bits 4 (qualifier on) and 5 (wanted level low) of the type word.
+    const fn type_bits(self) -> u16 {
+        match self {
+            Self::Any => 0,
+            Self::High => 1 << 4,
+            Self::Low => 1 << 4 | 1 << 5,
+        }
+    }
+}
+
 /// The trigger qualifier as the user sets it (Setting TriggerType.. TriggerHoldoff; all 0 = edge,
 /// today's trigger). Indices are kept as set; the register words clamp them (`time_clocks`,
 /// `holdoff_clocks`, `band_codes`).
@@ -108,6 +140,8 @@ pub struct TrigQual {
     pub band: u8,
     /// Holdoff index: 0 = off, k = `TRIG_TIMES[k - 1]`.
     pub holdoff: u8,
+    /// The wanted level of the other channel (edge only).
+    pub other: OtherLevel,
     /// The serial trigger value (`SerialWord`); 0 unless `kind` is Serial. Read it with
     /// `serial_value()`, set it with `with_serial_value`.
     pub serial_word: SerialWord,
@@ -160,6 +194,7 @@ impl TrigQual {
         time: 0,
         band: 0,
         holdoff: 0,
+        other: OtherLevel::Any,
         serial_word: SerialWord::ZERO,
     };
 
@@ -279,7 +314,7 @@ impl Trig {
     }
 
     /// `regs` with the thresholds of `levels_within`: the source channel's with its own mean
-    /// (`means`: the running mean of each channel, CH1 first), the clock lane's (`clock_hi`,
+    /// (`means`: the running mean of each channel, CH1 first), the other lane's (`clock_hi`,
     /// `clock_lo`) with the mean of the other channel, which the FPGA adds to that lane's words.
     pub fn regs_within(&self, top_code: i16, means: [i16; 2]) -> TrigRegs {
         let src = usize::from(self.source == ChannelId::Ch2);
@@ -287,6 +322,7 @@ impl Trig {
         let [clock_hi, clock_lo] = self.levels_within(top_code, means[1 - src]);
         let q = self.qual;
         let ch2 = self.source == ChannelId::Ch2;
+        let other = if q.kind == TrigKind::Edge { q.other } else { OtherLevel::Any };
         TrigRegs {
             source: u16::from(ch2),
             slope: u16::from(self.slope == Slope::Falling),
@@ -299,7 +335,8 @@ impl Trig {
             time: time_clocks(q.time),
             holdoff: holdoff_clocks(q.holdoff),
             kind: q.kind as u16
-                | u16::from(q.shorter && matches!(q.kind, TrigKind::Pulse | TrigKind::Slope)) << 3,
+                | u16::from(q.shorter && matches!(q.kind, TrigKind::Pulse | TrigKind::Slope)) << 3
+                | other.type_bits(),
             serial: q.serial_word,
             decode: self.decode,
         }
@@ -315,12 +352,13 @@ pub struct TrigRegs {
     /// Upper and lower threshold (ADC codes) of the source channel (`source`: 0 = CH1, 1 = CH2).
     pub hi: u16,
     pub lo: u16,
-    /// The words of the clock lane (the other channel) of I2C / SPI: the same level placed for that
-    /// channel's own mean (equal to `hi` / `lo` with equal means).
+    /// The words of the other channel (the clock lane of I2C / SPI, the qualifier's): the same
+    /// level placed for that channel's own mean (equal to `hi` / `lo` with equal means).
     pub clock_hi: u16,
     pub clock_lo: u16,
     /// Trigger time (rows 0x39 / 0x3A) and holdoff (0x3B / 0x3C) in 8 ns clocks; type word (0x3F:
-    /// [2:0] type, [3] condition shorter, set for pulse width / slope only).
+    /// [2:0] type, [3] condition shorter, set for pulse width / slope only, [4] and [5] the level
+    /// of the other channel, set for edge only).
     pub time: u32,
     pub holdoff: u32,
     pub kind: u16,
