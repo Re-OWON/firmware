@@ -167,3 +167,8 @@ fn the_original_bootloader_is_the_one_the_installer_may_replace() {
     assert_eq!(copy::ORIGINAL_CODE_BYTES, original::CODE);
     assert!(original::known(copy::ORIGINAL_CODE_CRC));
 }
+
+#[test]
+fn the_app_of_the_original_layout_begins_where_the_bootloader_says() {
+    assert_eq!(ramloader::app_start::ORIGINAL_APP_BASE, boot::layout::ORIGINAL_APP_BASE);
+}

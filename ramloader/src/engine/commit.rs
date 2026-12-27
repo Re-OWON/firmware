@@ -1,13 +1,14 @@
 //! BOOT and COMMIT: a whole bootloader arrives in RAM, COMMIT accepts it, and after the reply has
-//! left the port `Engine::run_commit` writes it with `swap::replace`.
+//! left the port `Engine::run_commit` writes it with `swap`.
 //!
 //! Until the write nothing of the flash changes. COMMIT asks for a whole image of our form, a
 //! proven backup, no other unfinished area, a good battery and a flash that `may_replace` allows.
 
 use super::{Device, Engine, Refuse, refuse, write_refusal};
+use crate::app_start;
 use crate::bootwrite::{BOOTLOADER_MAX, stack_pointer_ok};
 use crate::crc::Crc;
-use crate::flash::BootFlash;
+use crate::flash::{BootFlash, FlashFault};
 use crate::formats::{self, Layout};
 use crate::layout::{self, APP_BASE, FLASH_BASE, Grant, PAGE};
 use crate::protocol::{Area, Chunk, Phase, Progress, Reason, Reply, Stage};
@@ -125,13 +126,13 @@ impl<D: Device> Engine<'_, D> {
         }
     }
 
-    /// On our layout the app must be valid: page 0 starts it while the write runs, so a cut leaves
-    /// a unit that starts.
+    /// Page 0 starts the app while the write runs, so a cut leaves a unit that starts: the app must
+    /// be valid by its record on our layout, have the vectors of an app on the original one.
     fn may_replace(&mut self) -> bool {
         match self.found_layout() {
             Layout::Ours => formats::valid_app(self.device.boot_parts().0).is_some(),
-            // TODO: allow it when an interim page 0 that starts the original app is written first
-            Layout::Original | Layout::Unknown => false,
+            Layout::Original => app_start::page_0(self.device.boot_parts().0).is_some(),
+            Layout::Unknown => false,
         }
     }
 
@@ -165,9 +166,10 @@ impl<D: Device> Engine<'_, D> {
     /// the host can send the COMMIT again.
     pub fn run_commit(&mut self) {
         let BootImage::Committed { length, crc } = self.boot else { return };
+        let ours = self.ours();
         self.unfinished.insert(Area::Boot);
         let (chip, image) = self.device.boot_parts();
-        // `replace` begins with an interim page 0 whatever the flash holds
+        // `swap` begins with an interim page 0 whatever the flash holds
         let equal =
             (0..PAGES * PAGE).step_by(4).all(|at| chip.word(FLASH_BASE + at) == word(image, at));
         let read = |page: u32, buf: &mut [u8]| {
@@ -178,9 +180,18 @@ impl<D: Device> Engine<'_, D> {
             }
             Ok(())
         };
-        let app = app_vectors(chip);
-        let done = equal || swap::replace(chip, app, PAGES, read, &mut self.scratch.buf).is_ok();
-        self.boot = if done {
+        let buf = &mut self.scratch.buf;
+        let written = if equal {
+            Ok(())
+        } else if ours {
+            swap::replace(chip, app_vectors(chip), PAGES, read, buf)
+        } else {
+            // COMMIT saw the vectors of this app, and no request since could change them
+            app_start::page_0(chip)
+                .ok_or(FlashFault)
+                .and_then(|start| swap::replace_checked(chip, &start, PAGES, read, buf))
+        };
+        self.boot = if written.is_ok() {
             self.unfinished.remove(Area::Boot);
             self.ours = Some(true);
             BootImage::Empty
@@ -190,7 +201,7 @@ impl<D: Device> Engine<'_, D> {
     }
 }
 
-/// The stack pointer and the reset vector of the app: what an interim page 0 holds.
+/// The stack pointer and the reset vector of the app: the interim page 0 on our layout.
 fn app_vectors(chip: &impl BootFlash) -> [u32; 2] {
     [chip.word(APP_BASE), chip.word(APP_BASE + 4)]
 }

@@ -26,7 +26,8 @@ pub const ORIGINAL_CODE_CRC: u32 = 0xD859_BAE6;
 pub enum Layout {
     /// `is_ours`: every area by its own rule.
     Ours,
-    /// Not ours and `is_original`: a whole bootloader (BOOT and COMMIT) and nothing else.
+    /// Not ours and `is_original`, or the write that replaces it has begun: a whole bootloader
+    /// (BOOT and COMMIT) and nothing else.
     Original,
     /// Anything else, e.g. erased, half written or another bootloader: nothing.
     Unknown,

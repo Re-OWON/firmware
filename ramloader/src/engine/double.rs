@@ -75,6 +75,9 @@ pub struct Flash {
     /// A program whose start address is this one stores the bit-inverse (a flash fault at one spot,
     /// e.g. the validity mark alone), so only that write fails its read-back.
     pub corrupt_addr: Option<u32>,
+    /// An erase of the first address also clears the byte at the second one, in another page (a
+    /// flash fault that the read-back of the erased page does not see).
+    pub disturb: Option<(u32, u32)>,
     /// The power goes at this operation of the log (0-based, counted over the erases and programs
     /// that run), torn the given way; afterwards every operation fails (`dead`).
     pub cut: Option<(usize, Torn)>,
@@ -122,6 +125,7 @@ impl Flash {
             fail_erase_addr: None,
             corrupt_program: false,
             corrupt_addr: None,
+            disturb: None,
             cut: None,
             dead: false,
         }
@@ -168,6 +172,9 @@ impl Flash {
         let map = self.map(space);
         for a in addr..addr + count {
             map.remove(&a);
+        }
+        if let Some((_, other)) = self.disturb.filter(|(erased, _)| *erased == addr) {
+            self.internal.insert(other, 0);
         }
         if torn.is_some() { Err(FlashFault) } else { Ok(()) }
     }

@@ -10,8 +10,7 @@ use crate::flash::BootFlash;
 use crate::formats;
 use crate::layout::{self, APP_BASE, CALIBRATION, FLASH_BASE, PAGE, Space};
 use crate::protocol::{
-    Access, Area, Chunk, DATA_MAX, Handler, Phase, Progress, Range, Reason, Reply, Request, Stage,
-    Status,
+    Area, Chunk, DATA_MAX, Handler, Phase, Progress, Range, Reason, Reply, Request, Stage, Status,
 };
 
 type Loader = Engine<'static, Fake>;
@@ -394,26 +393,6 @@ fn a_boot_stream_off_our_layout_is_read_only() {
     assert_eq!(boot(&mut eng, &img), Err((Reason::ReadOnly, 0)));
 }
 
-/// The original layout takes a BOOT into RAM, HELLO says so, and its COMMIT writes nothing yet.
-#[test]
-fn on_the_original_layout_boot_arrives_and_commit_is_not_ready() {
-    let mut device = unit(&crate::tests_layout::original_bootloader(), None);
-    device.ours = false;
-    let mut eng = unproven(device);
-    match eng.handle(Request::Hello { protocol: crate::protocol::PROTOCOL_VERSION }) {
-        Reply::Hello(hello) => {
-            let writable = hello.areas.iter().filter(|row| row.access != Access::ReadOnly);
-            assert_eq!(writable.map(|row| row.area).collect::<Vec<_>>(), [Area::Boot]);
-        }
-        other => panic!("hello {other:?}"),
-    }
-    prove(&mut eng);
-    let img = bootloader(3 * PAGE, 7);
-    assert_eq!(boot(&mut eng, &img).unwrap().stage, Stage::Done);
-    assert_eq!(commit(&mut eng, &img), Err((Reason::NotReady, 0)));
-    nothing_written(&mut eng);
-}
-
 #[test]
 fn a_lost_boot_piece_goes_on_at_the_offset_the_loader_names() {
     let (mut eng, img) = healthy();
@@ -760,3 +739,5 @@ fn over_foreign_bytes_in_page_0_and_in_the_app_record_the_loader_answers() {
         assert!(eng.device_mut().ops.is_empty());
     }
 }
+
+mod original;
