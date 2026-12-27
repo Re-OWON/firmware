@@ -1,4 +1,40 @@
 # file	old	new	variant	expected row (format: fpga/verify/damage.py)
 
 # offset DAC PWM period one clock short
-fectl.v	15'h752f	15'h752e	main	ofs2 duty
+fectl.py	OFS_PWM_PERIOD = 30000	OFS_PWM_PERIOD = 29999	main	ofs2 duty
+
+# the coupling relays of the channels swapped
+fectl.py	Cat(fe1.coupling[0], fe2.coupling[0])	Cat(fe2.coupling[0], fe1.coupling[0])	main	coupling
+
+# attenuator pin of CH2 stuck at 1
+fectl.py	self.board.atten.eq(Cat(fe1.atten, fe2.atten))	self.board.atten.eq(Cat(fe1.atten, fe2.atten) | 2)	main	atten 2
+
+# bandwidth limit pin of CH1 stuck at 1
+fectl.py	self.board.bw_limit.eq(Cat(fe1.bw_limit, fe2.bw_limit))	self.board.bw_limit.eq(Cat(fe1.bw_limit, fe2.bw_limit) | 1)	main	bw 2
+
+# gain bits reversed
+fectl.py	Cat(fe1.gain, fe2.gain)	Cat(fe1.gain[::-1], fe2.gain[::-1])	main	gain
+
+# aux pattern pin stuck at 1
+fectl.py	self.board.aux_sw[1].eq(aux.pattern)	self.board.aux_sw[1].eq(aux.pattern | 1)	main	aux pattern off
+
+# aux gate high one clock longer
+fectl.py	AUX_GATE_PERIOD, AUX_GATE_HIGH = 2315, 1204	AUX_GATE_PERIOD, AUX_GATE_HIGH = 2315, 1205	main	aux gate
+
+# aux gate runs with the power bit off
+fectl.py	aux.power & aux_high	(aux.power | 1) & aux_high	main	aux gate off
+
+# ADC input switch pins swapped
+fectl.py	self.board.adc_mux.eq(Cat(~ch2_on, ~ch1_on))	self.board.adc_mux.eq(Cat(~ch1_on, ~ch2_on))	main	CH1 mux
+
+# ADC clock inverted only with both channels off
+fectl.py	self.board.adc_clk0_inv.eq(~(ch1_on & ch2_on))	self.board.adc_clk0_inv.eq(~(ch1_on | ch2_on))	main	CH1 inv
+
+# backlight inverted
+fectl.py	self.board.backlight.eq(bl_high)	self.board.backlight.eq(~bl_high)	main	backlight 300
+
+# buzzer high one tick longer
+fectl.py	tone_cnt < TONE_HIGH	tone_cnt < TONE_HIGH + 1	main	buzzer on
+
+# tone period one tick short
+fectl.py	TONE_PERIOD, TONE_HIGH = 5208, 2604	TONE_PERIOD, TONE_HIGH = 5207, 2604	main	toggle period

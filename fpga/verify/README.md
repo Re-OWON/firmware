@@ -70,7 +70,7 @@ entries name the tool that is missing here.
 | `record_capture/` | slot manager, record writer and segment table connected: the same bench at the outer ports, with the port rules (`port_rules/port_rules.v`) between manager and writer | `verify.sh` | long run |
 | `compose/` | compositor (LCD pixels, overlay, REF, screenshot) | `verify.sh` | long run |
 | `gen/` | signal generator (table upload, gain, band PWMs) | `verify.sh` | long run |
-| `fectl/` | front-end control + board outputs (relays, PWMs, serial frames) | `verify.sh` | long run |
+| `fectl/` | front-end control + board outputs (relays, gain, PWMs, tone) | `verify.sh` | long run |
 | `trig_align/` | front end + trigger together: distance of `trig.idx` to the newest rec element at every event | `verify.sh` | long run |
 | `model/` | the record model (`record_model.py`, docs/47) and its self-test, which also holds the replay and reader benches that `record_writer/`, `record_capture/`, `slot_manager/`, `prefetch/`, `readout/` and `xy/` use; pure Python, no Verilog | `verify.sh` | local |
 | `facade/` | host register interface v3 (`tb_v3.py` runs the Python source under amaranth.sim) | `verify.sh` | long run |
