@@ -1420,8 +1420,8 @@ mod tests {
             for (v, bits) in [(0, 0), (1, 0x10), (2, 0x30), (3, 0)] {
                 for shorter in [false, true] {
                     let word = |other| {
-                        let mut run = crate::setup::Setup::default();
-                        run.trig_qual = TrigQual { kind, shorter, other, ..TrigQual::EDGE };
+                        let trig_qual = TrigQual { kind, shorter, other, ..TrigQual::EDGE };
+                        let run = crate::setup::Setup { trig_qual, ..Default::default() };
                         run.trig().regs().kind
                     };
                     let want = if kind == TrigKind::Edge { bits } else { 0 };
