@@ -1,0 +1,45 @@
+//! What the loader tells from the flash by form: the app record and its magic, the vectors of an
+//! app, the marker of our bootloader and whether the layout is ours. Must agree with
+//! `boot::update` (MAGIC, `valid_app`), `boot::package::check_vectors` and `boot::layout`
+//! (BOOT_MARKER, `is_ours`); a host test of the agreement compares them.
+
+use crate::crc::{self, CrcUnit};
+use crate::flash::BootFlash;
+use crate::layout::{APP_BASE, APP_MAX, FLASH_BASE, RAM_END, RAM_START, RECORD};
+
+/// The magic of the app record.
+pub const APP_MAGIC: u32 = u32::from_le_bytes(*b"ReOW");
+
+/// Offset of the marker of our bootloader image: right behind the 16-word vector table, in the
+/// padding before `boot_start` (`boot/link.x` `.boot_marker`).
+pub const BOOT_MARKER_AT: u32 = FLASH_BASE + 0x40;
+/// The 8 bytes of the marker as two words.
+pub const BOOT_MARKER: [u32; 2] = [u32::from_le_bytes(*b"REOW"), u32::from_le_bytes(*b"BOOT")];
+
+/// The flash layout is ours (the areas may be written) when our bootloader is recognised at the
+/// flash base (marker) OR the magic of the app record is there. The record alone would refuse the
+/// repair after a power cut in an app write (no record then). Neither sign: every area is read
+/// only.
+pub fn is_ours(chip: &impl BootFlash) -> bool {
+    BOOT_MARKER.iter().zip([0, 4]).all(|(word, at)| chip.word(BOOT_MARKER_AT + at) == *word)
+        || chip.word(RECORD) == APP_MAGIC
+}
+
+/// Initial stack pointer inside the RAM, reset vector a Thumb address inside the image.
+pub fn vectors_ok(sp: u32, reset: u32, len: u32) -> bool {
+    let sp_ok = sp > RAM_START && sp <= RAM_END && sp.is_multiple_of(4);
+    sp_ok && reset & 1 == 1 && reset >= APP_BASE + 8 && reset < APP_BASE + len
+}
+
+/// Length and CRC of the app if the flash holds exactly that image.
+pub fn valid_app<C: BootFlash + CrcUnit>(chip: &mut C) -> Option<(u32, u32)> {
+    let [magic, len, stored] = [0, 4, 8].map(|field| chip.word(RECORD + field));
+    if magic != APP_MAGIC || !(8..=APP_MAX).contains(&len) {
+        return None;
+    }
+    if !vectors_ok(chip.word(APP_BASE), chip.word(APP_BASE + 4), len) {
+        return None;
+    }
+    chip.kick();
+    (crc::of_flash(chip, APP_BASE, len) == stored).then_some((len, stored))
+}

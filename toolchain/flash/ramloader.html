@@ -91,7 +91,7 @@ footer { padding-bottom: 2rem; color: var(--muted); font-size: .875rem; }
 <main id="app"><noscript>This page needs JavaScript.</noscript></main>
 <script>
 "use strict";
-/* The web page of the RAM loader (protocol: mcu/ramloader/README.md). It does what the host tool
+/* The web page of the RAM loader (protocol: ramloader/README.md). It does what the host tool
    toolchain/flash/ramloader.py does, with the same frames, rules and order; where the two differ the tool is right.
    Three parts: the protocol core (Link, Session: a {send, receive} transport and a host with the clock are arguments), the
    Web Serial adapter (WebSerialTransport for the bytes, WebSerialPort for choosing, opening and reopening) and one pure function from the session state to the allowed actions (allowedActions). The drawing

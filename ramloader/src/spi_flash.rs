@@ -1,0 +1,145 @@
+//! The two SPI flash chips and what may be done to them: the user drive on SPI0 and the FPGA
+//! configuration flash on SPI1, both over the command core `nor`. Every erase and program is
+//! refused here, before any bus access, when its address is outside the rule of the chip.
+
+use crate::flash::FlashFault;
+use crate::fpga_image;
+use crate::layout::{DRIVE_BYTES, DRIVE_SECTOR, PROGRAM_PAGE};
+use crate::nor::{Erase, Nor, NorBus};
+
+#[cfg(test)]
+mod tests;
+
+/// The drive chips of the board, both 8 MB with 4 KB sectors: Macronix MX25L64 and GigaDevice
+/// GD25Q64. Any other ID (a dead bus reads all zeros or all ones) is no drive.
+const DRIVE_IDS: [[u8; 3]; 2] = [[0xC2, 0x20, 0x17], [0xC8, 0x40, 0x17]];
+/// The IDs of a bus without a chip.
+const NO_CHIP: [[u8; 3]; 2] = [[0; 3], [0xFF; 3]];
+
+/// Longest wait for the drive: 3 s at 120 MHz (sector erase at most 300 ms, page program 5 ms).
+const DRIVE_BUSY_CYCLES: u32 = 360_000_000;
+/// Longest wait for the FPGA flash: 6 s at 120 MHz (block erase at most about 2 s).
+const FPGA_BUSY_CYCLES: u32 = 720_000_000;
+
+/// The user drive.
+pub struct Drive<B> {
+    nor: Nor<B>,
+    id: [u8; 3],
+}
+
+impl<B: NorBus> Drive<B> {
+    /// Reads the ID of the chip on `bus`; only a chip of `DRIVE_IDS` is a drive.
+    pub fn open(bus: B) -> Result<Self, FlashFault> {
+        let mut nor = Nor::new(bus, DRIVE_BUSY_CYCLES);
+        let id = nor.read_id()?;
+        if DRIVE_IDS.contains(&id) { Ok(Drive { nor, id }) } else { Err(FlashFault) }
+    }
+
+    pub fn id(&self) -> [u8; 3] {
+        self.id
+    }
+
+    pub fn read(&mut self, address: u32, buf: &mut [u8]) -> Result<(), FlashFault> {
+        Self::check_range(address, buf.len())?;
+        self.nor.read(address, buf)
+    }
+
+    pub fn erase_sector(&mut self, address: u32) -> Result<(), FlashFault> {
+        if !address.is_multiple_of(DRIVE_SECTOR) {
+            return Err(FlashFault);
+        }
+        Self::check_range(address, DRIVE_SECTOR as usize)?;
+        self.nor.erase(Erase::Sector4K, address)
+    }
+
+    /// Programs `data` inside one erased page and reads it back.
+    pub fn program_page(&mut self, address: u32, data: &[u8]) -> Result<(), FlashFault> {
+        Self::check_range(address, data.len())?;
+        if (address % PROGRAM_PAGE) as usize + data.len() > PROGRAM_PAGE as usize {
+            return Err(FlashFault);
+        }
+        self.nor.program(address, data)?;
+        if self.nor.holds(address, data)? { Ok(()) } else { Err(FlashFault) }
+    }
+
+    fn check_range(address: u32, len: usize) -> Result<(), FlashFault> {
+        if address <= DRIVE_BYTES && len <= (DRIVE_BYTES - address) as usize {
+            Ok(())
+        } else {
+            Err(FlashFault)
+        }
+    }
+}
+
+/// The hold on a bus that belongs to the FPGA between two operations.
+pub trait SharedBus {
+    /// The pins become the MCU's, chip select high first.
+    fn claim(&mut self);
+    /// The pins float again.
+    fn release(&mut self);
+    /// `bus_quiet::is_quiet` of the floating pins.
+    fn is_quiet(&mut self) -> bool;
+}
+
+/// The FPGA configuration flash. The loader has no register bus to the FPGA, so a quiet bus is the
+/// one condition that clears a write.
+pub struct FpgaFlash<B, S> {
+    nor: Nor<B>,
+    shared: S,
+}
+
+impl<B: NorBus, S: SharedBus> FpgaFlash<B, S> {
+    pub const fn new(bus: B, shared: S) -> Self {
+        FpgaFlash { nor: Nor::new(bus, FPGA_BUSY_CYCLES), shared }
+    }
+
+    /// All ones, as with no chip, when the bus is stuck.
+    pub fn read_id(&mut self) -> [u8; 3] {
+        self.claimed(Nor::read_id).unwrap_or([0xFF; 3])
+    }
+
+    /// All ones, as with no chip, when the bus is stuck: every image check refuses that.
+    pub fn read(&mut self, address: u32, buf: &mut [u8]) {
+        if self.claimed(|nor| nor.read(address, buf)).is_err() {
+            buf.fill(0xFF);
+        }
+    }
+
+    pub fn is_bus_quiet(&mut self) -> bool {
+        self.shared.is_quiet()
+    }
+
+    pub fn erase_block(&mut self, address: u32) -> Result<(), FlashFault> {
+        if !fpga_image::erase_ok(address) {
+            return Err(FlashFault);
+        }
+        self.clear_to_write()?;
+        self.claimed(|nor| nor.erase(Erase::Block64K, address))
+    }
+
+    /// Programs `data` inside one erased page of a slot. No read-back here: the engine checks the
+    /// whole range.
+    pub fn program_page(&mut self, address: u32, data: &[u8]) -> Result<(), FlashFault> {
+        if !fpga_image::program_ok(address, data.len() as u32) {
+            return Err(FlashFault);
+        }
+        self.clear_to_write()?;
+        self.claimed(|nor| nor.program(address, data))
+    }
+
+    /// The FPGA leaves the bus alone, then a chip answers.
+    fn clear_to_write(&mut self) -> Result<(), FlashFault> {
+        if self.shared.is_quiet() && !NO_CHIP.contains(&self.read_id()) {
+            Ok(())
+        } else {
+            Err(FlashFault)
+        }
+    }
+
+    fn claimed<R>(&mut self, operation: impl FnOnce(&mut Nor<B>) -> R) -> R {
+        self.shared.claim();
+        let result = operation(&mut self.nor);
+        self.shared.release();
+        result
+    }
+}

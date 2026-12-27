@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """A model of the RAM loader for ramloader.py --emu and its tests: memories, the sequence rules, the commands and the refusals of
-mcu/ramloader/README.md, and a serial port (EmuPort) with a virtual clock and injectable faults. Host only; no port, no scope.
+ramloader/README.md, and a serial port (EmuPort) with a virtual clock and injectable faults. Host only; no port, no scope.
 Every behaviour cites its place in the README ("Sequence numbers", "Commands", "Write engine", "Error reply") or in
-mcu/ramloader/src/protocol/link.rs (Session::answer). What the README leaves open is marked ASSUMPTION.
+ramloader/src/protocol/link.rs (Session::answer). What the README leaves open is marked ASSUMPTION.
 Reads: stdin in `serve` mode (see Server). Writes: stdout in `serve` mode. A library; run as `ramloader_model.py serve` it is the model for
 the tests of the web page (ramloader.html); any other argument is refused."""
 import json
@@ -27,7 +27,7 @@ OPT_ADDRESS, OPT_BYTES = 0x1FFFF7E0, 48  # mcu/boot/src/layout.rs OPT: flash siz
 BOOT_WRITE_S = 4.0           # the write of the bootloader after COMMIT (a stand-in: not measured)
 MODEL_IMAGE = W.LoaderImage(22504, 0x5A17C3E8, 22400, 0x90D2461B)     # what the model names in its IMAGE reply (made-up CRCs)
 MODEL_PIN = P.pin_text("5e" * 32, MODEL_IMAGE)
-WINDOW = 4096                # mcu/ramloader/src/engine WINDOW: the engine checks, erases and programs window by window
+WINDOW = 4096                # ramloader/src/engine WINDOW: the engine checks, erases and programs window by window
 
 
 class Unit:

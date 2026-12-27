@@ -1,0 +1,406 @@
+//! The write engine: the state machine behind CHECK and WRITE for APP, DRIVE, FPGA_A and FPGA_B,
+//! over the traits in `device`, and behind BOOT and COMMIT (`commit`). HELLO, STATUS, CRC, READ and
+//! PROOF are answered here, IMAGE in `image`. Pure code, no hardware, host-tested on flash doubles.
+//!
+//! The rules it keeps are in `ramloader/README.md` ("Write engine"): WRITE needs a passed CHECK of
+//! the same stream, the battery floor, the backup proof, the ids and a quiet SPI1 bus; CHECK proves
+//! the whole data arrived (CRC) and the image form; WRITE skips units equal to the flash, erases
+//! and programs the rest with retries, reads the range back and writes the validity mark last.
+
+mod commit;
+mod device;
+mod image;
+
+#[cfg(test)]
+mod double;
+#[cfg(test)]
+mod tests;
+#[cfg(test)]
+mod tests_commit;
+
+pub use device::{BootParts, Crc32Stream, Device, Environment, FlashFault, Memories};
+pub use image::LoaderImage;
+
+use self::commit::BootImage;
+
+use crate::areas::{self, Geo};
+use crate::battery::{self as low_battery, Low};
+use crate::layout::{self, Grant, Rule, Space};
+use crate::protocol::{
+    Area, AreaSet, Handler, Hello, Phase, Range, Reason, Reply, Request, Status,
+};
+
+/// The working window: the 4 KB RAM block. A drive sector (4 KB) and two app pages fit; the FPGA
+/// 64 KB block is handled in these windows (see the README's confirm-before-erase note).
+const WINDOW: usize = 4096;
+/// Most windows a stream can have: the whole drive (8 MB / 4 KB).
+const MAX_WINDOWS: usize = (layout::DRIVE_BYTES / WINDOW as u32) as usize;
+/// Bytes of a flash read / read-back sub-chunk and of a READ reply.
+const CHUNK: usize = 1024;
+/// Tries per erase and per program before a unit stops the stream.
+const TRIES: u8 = 5;
+/// The internal-flash header of an FPGA image, written last of block 0.
+const HEADER_BYTES: usize = crate::fpga_image::HEADER_BYTES;
+/// The loader's version, reported by HELLO.
+pub const LOADER_VERSION: u16 = 1;
+
+/// Why a request is refused, with the detail of its error reply.
+struct Refuse {
+    reason: Reason,
+    detail: u32,
+}
+
+fn refuse(reason: Reason, detail: u32) -> Refuse {
+    Refuse { reason, detail }
+}
+
+impl From<FlashFault> for Refuse {
+    fn from(_: FlashFault) -> Refuse {
+        // a fault with no address known (a read); a flash op with an address uses `refuse` itself
+        refuse(Reason::FlashFault, 0)
+    }
+}
+
+/// One bit per window of the stream: its bytes equal the flash, so WRITE may skip the window.
+#[derive(Clone, Copy)]
+struct WindowBits([u64; MAX_WINDOWS / 64]);
+
+impl WindowBits {
+    const fn new() -> WindowBits {
+        WindowBits([0; MAX_WINDOWS / 64])
+    }
+
+    fn set(&mut self, index: usize, value: bool) {
+        if let Some(word) = self.0.get_mut(index / 64) {
+            let bit = 1 << (index % 64);
+            if value {
+                *word |= bit;
+            } else {
+                *word &= !bit;
+            }
+        }
+    }
+
+    fn get(&self, index: usize) -> bool {
+        self.0.get(index / 64).is_some_and(|word| word & (1 << (index % 64)) != 0)
+    }
+}
+
+/// The three shapes of a write, each with its own erase unit and validity mark: the APP image
+/// (pages of 2 KB, the record last), the user drive (sectors of 4 KB, no mark) and an FPGA image
+/// (64 KB blocks programmed in 4 KB windows, the block-0 header last).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Shape {
+    App,
+    Drive,
+    Fpga,
+}
+
+impl Shape {
+    /// The window held in RAM and the unit of the equality bits and the running-CRC marks: a page
+    /// (APP), a sector (drive) or a 4 KB slice of a 64 KB block (FPGA).
+    fn step(self) -> u32 {
+        match self {
+            Shape::App => layout::PAGE,
+            Shape::Drive => layout::DRIVE_SECTOR,
+            Shape::Fpga => WINDOW as u32,
+        }
+    }
+}
+
+/// A CHECK that passed, kept for the WRITE gate: the same `(area, start, length, crc)` must be
+/// written. What the CHECK found per window lives in the engine's tables (`equal`, `marks`), which
+/// no request overwrites while this holds.
+#[derive(Clone, Copy)]
+struct Checked {
+    area: Area,
+    start: u32,
+    length: u32,
+    crc: u32,
+}
+
+/// An open CHECK or WRITE stream.
+struct Stream {
+    writing: bool,
+    shape: Shape,
+    area: Area,
+    spec: Geo,
+    start: u32,
+    length: u32,
+    crc: u32,
+    /// Bytes of the stream consumed so far (= the offset the next piece must carry).
+    consumed: u32,
+    /// Bytes in `buf` of the current window.
+    filled: usize,
+    /// The current window's offset from `start`.
+    window_from: u32,
+    /// The old validity mark was erased first (APP record page, FPGA block 0).
+    mark_erased: bool,
+    /// The current FPGA 64 KB block was erased, so all its windows are programmed.
+    block_erased: bool,
+    /// A WRITE whose data already equal the flash and whose validity mark is valid for this very
+    /// length and CRC: nothing is erased or programmed and the mark stays (README: a re-flash of
+    /// the same image touches no flash).
+    equal_image: bool,
+    /// The first bytes of an FPGA image (block 0), written last; also the APP vectors live here.
+    header: [u8; HEADER_BYTES],
+}
+
+impl Stream {
+    fn next_offset(&self) -> u32 {
+        self.consumed
+    }
+}
+
+/// The engine's large working buffers: the 4 KB window and the 1 KB flash/READ sub-chunk. Borrowed
+/// by `Engine` as a `&mut Scratch`, taken once as a `&'static mut` at start-up.
+pub struct Scratch {
+    /// The current window (and a scratch for the proof).
+    buf: [u8; WINDOW],
+    /// A READ reply and the flash sub-chunks of compare and read-back.
+    chunk: [u8; CHUNK],
+}
+
+impl Scratch {
+    pub const fn new() -> Scratch {
+        Scratch { buf: [0; WINDOW], chunk: [0; CHUNK] }
+    }
+}
+
+impl Default for Scratch {
+    fn default() -> Scratch {
+        Scratch::new()
+    }
+}
+
+/// The engine: the session state, the borrowed buffers and the device behind the traits.
+pub struct Engine<'a, D> {
+    device: D,
+    image: LoaderImage,
+    /// CRC-32 of the read-only bytes of `image` when the loader started.
+    image_crc: u32,
+    phase: Phase,
+    proof_ok: bool,
+    /// `is_ours` of the flash, read once per start of the loader (the record is one of its signs,
+    /// the first APP erase removes it, so the cached value outlives a HELLO).
+    ours: Option<bool>,
+    unfinished: AreaSet,
+    stream: Option<Stream>,
+    checked: Option<Checked>,
+    boot: BootImage,
+    /// The window and sub-chunk.
+    scratch: &'a mut Scratch,
+    /// The low 16 bits of the running CRC at the end of each window of the last passed CHECK; WRITE
+    /// confirms each window against it before it touches the flash (confirm-before-erase).
+    marks: [u16; MAX_WINDOWS],
+    /// Equality per window: an opened CHECK clears it and writes it, the WRITE after it reads it.
+    equal: WindowBits,
+}
+
+impl<'a, D: Device> Engine<'a, D> {
+    pub fn new(mut device: D, image: LoaderImage, scratch: &'a mut Scratch) -> Engine<'a, D> {
+        Engine {
+            image_crc: image.crc(&mut device),
+            image,
+            device,
+            phase: Phase::Idle,
+            proof_ok: false,
+            ours: None,
+            unfinished: AreaSet::new(),
+            stream: None,
+            checked: None,
+            boot: BootImage::Empty,
+            scratch,
+            marks: [0; MAX_WINDOWS],
+            equal: WindowBits::new(),
+        }
+    }
+
+    /// `is_ours` of the flash, read once and cached for the session.
+    fn ours(&mut self) -> bool {
+        match self.ours {
+            Some(ours) => ours,
+            None => {
+                let ours = self.device.is_ours();
+                self.ours = Some(ours);
+                ours
+            }
+        }
+    }
+
+    /// The device, for the loader's main loop (power key, watchdog).
+    pub fn device_mut(&mut self) -> &mut D {
+        &mut self.device
+    }
+
+    fn battery_ok(&mut self) -> Result<(), Refuse> {
+        let reading = self.device.battery_reading_mv();
+        match low_battery::flash_floor(reading) {
+            Ok(()) => Ok(()),
+            Err(Low::NoReading) => Err(refuse(Reason::BatteryLow, 0)),
+            Err(Low::Below(mv)) => Err(refuse(Reason::BatteryLow, mv)),
+        }
+    }
+}
+
+impl<'a, D: Device> Handler for Engine<'a, D> {
+    fn handle(&mut self, request: Request<'_>) -> Reply<'_> {
+        let kind = request.kind().code();
+        match request {
+            Request::Read(range) => self.read(range),
+            other => match self.dispatch(other) {
+                Ok(reply) => reply,
+                Err(Refuse { reason, detail }) => {
+                    Reply::Error { reason, request_kind: kind, detail }
+                }
+            },
+        }
+    }
+}
+
+impl<'a, D: Device> Engine<'a, D> {
+    fn dispatch(&mut self, request: Request<'_>) -> Result<Reply<'_>, Refuse> {
+        match request {
+            Request::Hello { .. } => Ok(self.hello()),
+            Request::Status => Ok(self.status()),
+            Request::Crc(range) => self.crc(range),
+            Request::Proof { crc } => self.proof(crc),
+            Request::Image => self.running_image(),
+            Request::Check(chunk) => self.piece(chunk, false),
+            Request::Write(chunk) => self.piece(chunk, true),
+            Request::Boot(chunk) => self.boot_piece(&chunk),
+            Request::Commit { length, crc } => self.commit(length, crc),
+            Request::Reset => Ok(Reply::Reset),
+            Request::Off => Ok(Reply::Off),
+            // READ is answered before dispatch; Read here is unreachable.
+            Request::Read(_) => Err(refuse(Reason::Internal, 0)),
+        }
+    }
+
+    /// A HELLO starts a session: the proof, a passed CHECK and an open stream of the one before are
+    /// gone. The `unfinished` set and the ownership describe the flash, not the session, and stay.
+    fn hello(&mut self) -> Reply<'static> {
+        self.proof_ok = false;
+        self.checked = None;
+        self.stream = None;
+        self.boot.end_session();
+        self.phase = Phase::Idle;
+        let battery_mv = self.device.battery_reading_mv();
+        let ours = self.ours();
+        Reply::Hello(Hello {
+            protocol: crate::protocol::PROTOCOL_VERSION,
+            loader_version: LOADER_VERSION,
+            battery_mv: battery_mv.unwrap_or(0).min(u32::from(u16::MAX)) as u16,
+            chip_id: self.device.chip_id(),
+            jedec_drive: self.device.jedec(Space::Spi0),
+            jedec_fpga: self.device.jedec(Space::Spi1),
+            unfinished: self.unfinished,
+            areas: areas::table(ours),
+        })
+    }
+
+    fn status(&mut self) -> Reply<'static> {
+        let (area, next_offset) = match (&self.stream, self.boot) {
+            (Some(s), _) => (Some(s.area), s.next_offset()),
+            (None, BootImage::Receiving { consumed, .. }) => (Some(Area::Boot), consumed),
+            _ => (None, 0),
+        };
+        let phase = match self.boot {
+            BootImage::Empty => self.phase,
+            BootImage::Receiving { .. } => Phase::Checking,
+            BootImage::Ready { .. } | BootImage::Committed { .. } => Phase::BootReady,
+        };
+        let battery_mv =
+            self.device.battery_reading_mv().unwrap_or(0).min(u32::from(u16::MAX)) as u16;
+        Reply::Status(Status { phase, area, next_offset, battery_mv, unfinished: self.unfinished })
+    }
+
+    fn read(&mut self, range: Range) -> Reply<'_> {
+        let len = range.length as usize;
+        if !areas::read_ok(range.area, range.offset, range.length) || len > CHUNK {
+            let reason = read_reason(range.area, range.offset, range.length);
+            return Reply::Error { reason, request_kind: 3, detail: 0 };
+        }
+        let geo = areas::geometry(range.area);
+        let addr = geo.start + range.offset;
+        match self.device.read(geo.space, addr, &mut self.scratch.chunk[..len]) {
+            Ok(()) => Reply::Read(&self.scratch.chunk[..len]),
+            Err(_) => Reply::Error { reason: Reason::FlashFault, request_kind: 3, detail: addr },
+        }
+    }
+
+    fn crc(&mut self, range: Range) -> Result<Reply<'static>, Refuse> {
+        // the one CRC accumulator belongs to an open stream
+        if self.stream.is_some() {
+            return Err(refuse(Reason::WrongPhase, 0));
+        }
+        if !areas::read_ok(range.area, range.offset, range.length) {
+            return Err(refuse(read_reason(range.area, range.offset, range.length), 0));
+        }
+        let geo = areas::geometry(range.area);
+        let crc = self.crc_range(geo.space, geo.start + range.offset, range.length)?;
+        Ok(Reply::Crc { crc })
+    }
+
+    fn proof(&mut self, crc: u32) -> Result<Reply<'static>, Refuse> {
+        // only when idle: the one CRC accumulator is free then, and a backup is taken before writes
+        if self.stream.is_some() || self.phase != Phase::Idle {
+            return Err(refuse(Reason::WrongPhase, 0));
+        }
+        let internal = areas::geometry(Area::Internal);
+        let computed = self.crc_range(internal.space, internal.start, internal.size)?;
+        if computed != crc {
+            return Err(refuse(Reason::CrcMismatch, computed));
+        }
+        self.proof_ok = true;
+        Ok(Reply::Proven)
+    }
+
+    /// CRC-32 over `len` bytes at `addr` of `space`, read in `CHUNK` sub-reads (internal reads are
+    /// word-rounded). The one accumulator must be free.
+    fn crc_range(&mut self, space: Space, addr: u32, len: u32) -> Result<u32, Refuse> {
+        self.device.crc_begin();
+        let mut at = 0u32;
+        while at < len {
+            self.device.kick();
+            let want = (len - at).min(CHUNK as u32) as usize;
+            let read = read_len(space, want);
+            self.device.read(space, addr + at, &mut self.scratch.chunk[..read])?;
+            self.device.crc_feed(&self.scratch.chunk[..want]);
+            at += want as u32;
+        }
+        Ok(self.device.crc_end())
+    }
+}
+
+/// Read length for a sub-read: whole words for the internal flash.
+fn read_len(space: Space, want: usize) -> usize {
+    match space {
+        Space::Internal => want.next_multiple_of(4),
+        _ => want,
+    }
+}
+
+/// The reason a read is refused: a zero or arithmetically impossible length is malformed, anything
+/// else in range is out of range. The area's own `read_ok` (in `areas`) has already said no.
+fn read_reason(area: Area, offset: u32, len: u32) -> Reason {
+    let size = areas::geometry(area).size;
+    if len == 0 || len > size || offset.checked_add(len).is_none() {
+        Reason::BadPayload
+    } else {
+        Reason::OutOfRange
+    }
+}
+
+/// The refusal of a write the area table forbids: a way the rule never allows (or a layout that is
+/// not ours) is `ReadOnly`; anything else left is a range error.
+fn write_refusal(rule: Rule, grant: Grant) -> Reason {
+    let allowed = match rule {
+        Rule::ReadOnly => false,
+        Rule::Whole | Rule::Range => grant.ours,
+        Rule::RangeUnfrozen => grant.ours && grant.unfreeze,
+    };
+    if allowed { Reason::OutOfRange } else { Reason::ReadOnly }
+}
+
+mod stream;

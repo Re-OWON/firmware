@@ -1,0 +1,275 @@
+# ramloader - the RAM loader of the HDS307S
+
+A program that runs from RAM with its own USB serial port and reads, checks and writes the flash areas
+of the unit on the request of a host.
+The library half (`src/protocol/`, `handler.rs`, `areas.rs`, `cdc.rs`, `runtime.rs`) has no hardware: `no_std`, no
+allocation, `forbid(unsafe_code)`. The binary half (`src/main.rs`, `start.rs`, `chip.rs`, `run.rs` and
+the register code `gpio.rs`, `clock.rs`, `spi.rs`, `fmc.rs`, `adc.rs`, `run/usb_registers.rs`) is the start-up code, the
+chip and the USB port; the image starts with the header of `image_header`. It uses no other crate of `mcu/`: direct
+dependencies are `gd32f3` and `cortex-m`.
+The binary also holds the memory functions (`src/mem.rs`: `memcpy`, `memmove`, `memset`, `memcmp`, the ARM
+`__aeabi_*` names), short volatile loops in place of the 2.4 KB of `compiler_builtins`; their host tests are
+`tests/mem.rs`.
+`src/cdc.rs` is a USB serial device for the loader: endpoint 0 and one CDC-ACM function, every descriptor in the one
+table of `src/cdc/descriptors.rs`. It has no data buffer: a received packet stays in its endpoint (NAK) until `read` takes
+it. A request it does not know is refused with STALL. `src/usb.rs` below it drives the chip's USB block by polling, with
+three fixed endpoints; `src/run/usb_registers.rs` is its access to the chip. `loader-agreement/tests/cdc/` runs both on
+a register model and compares them with `usb-device` + `usbd-serial`, the reference.
+Host tests: `cargo test -p ramloader --target x86_64-unknown-linux-gnu` (from `ramloader/`, its own workspace);
+the crate is a workspace member, so the workspace test run takes it.
+
+The host asks, the loader answers, one request at a time. The port is a plain serial port: a system
+service may send AT text to it, bytes arrive in any split, the browser may reopen the port in the middle
+of a frame. Everything below is written so that none of this can start a command by accident.
+
+## Frame
+
+All numbers are little endian. One frame, request or reply:
+
+| offset | size | field | |
+|---|---|---|---|
+| 0 | 4 | start word | `D5 A5 52 4C` (the first byte has the top bit set: no 7-bit text holds it) |
+| 4 | 1 | kind | request: the command (below); reply: the request's kind or'ed with `0x80`; error reply: `0xFF` |
+| 5 | 2 | sequence | see "Sequence numbers" |
+| 7 | 2 | length | payload bytes, at most 1024 |
+| 9 | length | payload | layout per kind |
+| 9+length | 4 | CRC-32 | over bytes 0 to 8+length (start word to the last payload byte) |
+
+The CRC-32 is the zlib one (reflected, polynomial 0xEDB88320, start and end value all ones; Python
+`zlib.crc32`), computed by `crc` (`src/crc.rs`) on the CRC unit. The longest frame is
+1037 bytes. Examples (checked by the tests `hello_frame_has_the_documented_bytes` and
+`read_frame_has_the_documented_bytes`):
+
+```
+HELLO, seq 0x0102, protocol 1:      D5 A5 52 4C 01 02 01 01 00 01 6F BD CC 1F
+READ drive 0x1000, 0x400 bytes, seq 7:
+  D5 A5 52 4C 03 07 00 09 00 | 07 00 10 00 00 00 04 00 00 | 8E 0A 3B 67
+```
+
+## Receiving (the loader's parser)
+
+The parser keeps the bytes of one frame in progress (1037 bytes) and nothing else; bytes before a start
+word are dropped. A frame is handed on only if the start word, the length (at most 1024) and the CRC-32
+are right. If they are not, one byte is dropped and the bytes held are searched again, because the next
+real frame may begin inside a false one. So garbage never moves the loader out of step, two frames in one
+read are both found, and one byte per read gives the same replies as one read.
+
+A false frame with a long length field would hold the bytes of the next frame until its own end. Two
+things end the wait:
+- the loader calls `Link::idle` when no byte has arrived for `IDLE_MS` (100 ms) while a frame is
+  incomplete: the first held byte is dropped and the rest searched again, which finds a real frame
+  held behind it;
+- the port was closed or reopened (`Link::reset`): the held bytes are forgotten.
+
+Host rules that follow: send every frame in one write or in writes less than 100 ms apart; if no reply
+came within 250 ms, wait that long before sending again (a half-sent frame of the previous attempt is
+given up by then), then send the same frame again with the same sequence number; after opening the port,
+start with HELLO. Never send a frame for an answer you did not ask for.
+
+## Sequence numbers
+
+The host numbers its requests; the reply carries the number of its request.
+- HELLO is taken with any number; the next expected one is then that number plus 1 (16 bits, wrapping).
+  A host starts at any value, e.g. 0, and a reconnecting host starts again with HELLO.
+- Any other request must carry the expected number. It is answered once and the expected number
+  advances. This holds also when the answer is an error reply (an unknown kind, a bad payload, a refusal
+  of the command): the number is used up.
+- A request with the number of the last answered one (expected minus 1) gets that reply again, byte
+  for byte, and is not executed again: the host did not see the reply. Resend with the same number.
+- Any other number, and any request before the first HELLO, gets an error reply `BadSequence` (detail =
+  the expected number) or `NeedHello`; nothing else happens and that reply is not repeated later.
+
+A frame that fails the start word, length or CRC check is not answered at all.
+
+## Commands
+
+Request kind, payload, and the reply payload. `u8/u16/u32` little endian. An area is the code of the table
+below; an offset counts from the start of the area. A payload longer or shorter than its layout is
+refused with `BadPayload`.
+
+| kind | command | request payload | reply payload |
+|---|---|---|---|
+| 1 | HELLO | protocol u8 (= 1) | protocol u8, loader_version u16, battery_mv u16, chip_id u32, jedec_drive 3 B, jedec_fpga 3 B, unfinished u16 (area set), count u8, then `count` rows of 14 B: area u8, access u8, start u32, length u32, unit_bytes u32 |
+| 2 | CRC | area u8, offset u32, length u32 (length >= 1, offset+length no overflow) | crc u32: the CRC-32 the loader computes over those bytes of the area |
+| 3 | READ | area u8, offset u32, length u32 (1 to 1024) | the bytes (the payload is exactly `length` long) |
+| 4 | CHECK | data piece | progress |
+| 5 | WRITE | data piece | progress |
+| 6 | BOOT | data piece, area = 2 (BOOT) | progress |
+| 7 | COMMIT | length u32, crc u32 of the BOOT image once more | empty |
+| 11 | PROOF | crc u32: the CRC-32 the host read over the whole internal flash | empty: the proof was accepted |
+| 8 | STATUS | empty | phase u8, area u8 (0 = none), next_offset u32, battery_mv u16, unfinished u16 |
+| 9 | RESET | empty | empty, sent before the loader resets |
+| 10 | OFF | empty | empty, sent before the loader switches the unit off |
+| 12 | IMAGE | empty | image_length u32, header_crc u32, read_only_length u32, read_only_crc u32: which loader image runs (below) |
+
+Areas (`area u8`): 1 INTERNAL (the whole internal flash, read only: the backup and its CRC proof), 2 BOOT,
+3 APP, 4 STATUS, 5 CAL, 6 OPT, 7 DRIVE, 8 FPGA_A, 9 GAP, 10 FPGA_B. What each is, where it lies and what may
+be done to it is the loader's area table; HELLO lists it. `access` in a row: 0 read only,
+1 written whole only, 2 written in erase units, 3 written in erase units and only with the unfreeze flag.
+`start` is a bus address for the internal flash and a byte offset in the chip for the two SPI flashes.
+The `unfinished` set has bit n for area code n.
+
+**Data piece** (CHECK, WRITE, BOOT): area u8, flags u8, start u32, offset u32, total_length u32,
+total_crc u32, then 1 to 1006 data bytes (a host sends 1004; the payload stays within 1024). Every piece
+repeats what the whole stream is (area, stream start, total length, total CRC-32), so a piece of another
+stream is told apart. A stream covers the area bytes `[start, start + total_length)`, so it need not begin
+at 0: a part of the drive can be written. `offset` counts from `start`; `offset + data length` must not
+pass `total_length`, and `start + total_length` must not overflow the area address space. `flags` bit 0 is
+the unfreeze flag the host sets to write the frozen FPGA slot B; it is ignored on every other area and no
+other bit is allowed (`BadPayload`). The host sends the pieces of a stream in order from offset 0; a piece
+that is not the next one is refused with `BadOffset` (detail = the offset expected) and changes nothing. The
+reply to a piece is the **progress**: next_offset u32 (where the next piece must start, counted from
+`start`), stage u8 (0 more, 1 done).
+`done` after the last piece means: CHECK, the CRC-32 of all data equals `total_crc`; WRITE, every unit is
+written and read back and the CRC-32 equals `total_crc`; BOOT, the whole image is in RAM and its CRC-32
+equals `total_crc`. A wrong CRC-32 gives `CrcMismatch` (detail = the one the loader computed). That CHECK
+must pass before WRITE of the same (area, offset, length, CRC) is accepted, and the rules of each area, are
+the flash engine's: the protocol carries them as the reasons below.
+
+**COMMIT** is a separate frame that repeats the length and CRC-32 of the BOOT image, so one damaged data
+frame cannot start the write of the bootloader. Its reply is sent, then the loader writes (see "Bootloader write").
+
+**PROOF** carries the CRC-32 the host read over the whole internal flash (512 KB). The loader computes the
+same CRC itself and accepts the proof only when the two are equal (else `CrcMismatch`, detail = the one the
+loader computed); it is the host's proof that it read a backup. No WRITE of any area erases a byte before a
+proof was accepted in this session (`NotReady` otherwise). A session starts at HELLO, which forgets the
+proof, a passed CHECK and an open stream; the `unfinished` set stays. A write of the internal flash changes
+its CRC-32, so a session after an APP write needs a new backup. READ, CRC and CHECK do not need it, so a backup
+is always possible first.
+
+**IMAGE** names the loader image that runs. `image_length` is the count of loaded bytes and `header_crc` the CRC-32
+word of the header (offset 28), as they are in RAM. `read_only_crc` is the CRC-32 the loader computes at the request
+over the first `read_only_length` bytes of the image: header, vectors, code and constants, up to `.data`. Nothing writes
+those bytes after the start, so every run of one image file gives the same four numbers, and the host computes them from
+the file. Not covered: `.data` (its load values count only in `header_crc`, which a starter checked before the branch),
+`.bss`, the buffers and the stack. While a CHECK or WRITE stream is open the answer is `WrongPhase`.
+The loader takes the same CRC-32 at its start and again before it accepts a COMMIT; a difference is `ImageChanged`.
+
+## Write engine
+
+CHECK and WRITE of an area are run by `src/engine` over traits (memories, battery, watchdog, the quiet
+SPI1 bus, the CRC unit), so the same state machine runs on the unit and on flash doubles in the host tests.
+The rules:
+
+- WRITE is refused unless a CHECK of the **same** `(area, start, total_length, total_crc)` passed in this
+  session (`NotChecked`), the battery reading is at or above the flash floor (`BatteryLow`), the backup
+  proof was accepted (`NotReady`), the chip and flash ids answer and the SPI1 bus is quiet (`FlashFault`).
+  The area rule, range and unfreeze flag are the area table's (`ReadOnly`, `OutOfRange`). A WRITE consumes
+  its CHECK: a second WRITE of the same stream needs its own CHECK first (no CHECK outlives a WRITE).
+- CHECK streams the whole range once, computes its CRC-32 and compares it to `total_crc` (`CrcMismatch`);
+  it writes nothing. For an APP stream it checks the image form (stack pointer, reset vector, length) and
+  for an FPGA stream the image header; it records, per erase unit, whether that unit already equals the
+  flash, so WRITE can skip it.
+- A re-flash of the same image touches no flash: when every unit already equals the flash **and** the
+  validity mark is already valid for this very length and CRC (APP, the record's magic, length and CRC;
+  FPGA, the header, which is among the compared bytes), the WRITE erases and programs nothing — not even
+  the mark — and answers `done`.
+- Otherwise the old validity mark is erased first of all (the APP record page, FPGA block 0), so a cut can
+  never leave an old valid mark over a half-new image; the area enters the `unfinished` set before that
+  first erase. WRITE then erases and programs only the units that CHECK found different; an equal unit is
+  skipped. Data that differs from the CHECK pass is caught (per-unit running CRC) before that unit's erase.
+  Each erase and each program is retried up to 5 times; a unit that still fails stops the stream with
+  `FlashFault` (detail = the address). A 64 KB FPGA block is erased only when one of the windows the image
+  covers in it differs; windows behind the image's end in an equal last block are not compared.
+- A stream need not end at the end of an erase unit; the last unit is erased whole. On the drive the bytes
+  of that sector behind the stream keep their old value: they are read before the erase, programmed again and
+  compared (a stream starts at a sector, else `OutOfRange`). Behind an APP or FPGA image the rest of the last
+  page or 64 KB block reads `0xFF`; pages and blocks after it are not touched.
+- After the last unit the whole range is read back and its CRC-32 must equal `total_crc`; only then the
+  validity mark is written last (APP, the record, its magic last; FPGA, the image header of block 0). The
+  mark is then read back and confirmed, because `program` does not verify that bytes landed; a mark that
+  does not read back is a `FlashFault` and the area stays `unfinished`.
+- An area whose WRITE has erased a unit and whose mark is not yet written is in the `unfinished` set
+  (HELLO and STATUS). After a lost link the host reconnects with HELLO, sends PROOF, repeats CHECK (the written units
+  now equal the flash and are skipped) and WRITE, which writes only the units still missing. An error
+  inside a WRITE piece ends the stream: a continuing piece is then refused (`WrongPhase`) and a fresh
+  CHECK or WRITE starts clean.
+
+RAM and the confirm-before-erase promise: the loader has one 4 KB block plus the 22 KB BOOT buffer. The
+drive erase unit (4 KB) and an app page (2 KB) fit, so such a unit is held whole in RAM and compared to
+the flash before its erase. The FPGA erase unit is 64 KB and does not fit; a 64 KB block that CHECK found
+different is erased before all of its new bytes are in hand. The promise there rests not on RAM but on the
+CHECK pass (the whole new image arrived and its CRC matched once), the header-last validity mark (a
+part-written slot is never a valid image) and the failsafe slot, and the read-back CRC after the write.
+This is weaker than "the whole unit in RAM before its erase" and is stated so on purpose.
+
+**Bootloader write** (`src/engine/commit.rs`). The whole image arrives in RAM (`bootwrite::BOOT_BUFFER`, 22 KB); a
+longer one is `OutOfRange`, off our layout BOOT is `ReadOnly`.
+
+- The end of BOOT also checks the form: stack pointer in RAM, odd reset vector inside the image, the marker of our
+  bootloader. Any other file is `NotReady` and nothing is left to commit.
+- COMMIT is refused without a whole image or while a stream is open (`WrongPhase`), with another length or CRC-32
+  (`CrcMismatch`), without the backup proof, while another area is unfinished or the app is not valid by its record
+  (`NotReady`), below the battery floor (`BatteryLow`), and when the loader's own code in RAM is not the one of its start
+  (`ImageChanged`).
+- After the reply `swap` writes: page 0 first gets the vectors of the app, then the pages that differ, page 0
+  last. A power cut leaves the old bootloader, a page 0 that starts the app, or the new bootloader; nothing starts
+  only from an erase of page 0 until its reset vector is written, twice in a write. An equal image writes no page.
+- Each page has five tries. After a fault the BOOT bit of `unfinished` is set (HELLO, STATUS), the image stays in RAM and
+  the same COMMIT can be sent again: BOOT itself does not count as an unfinished area. After a HELLO, BOOT comes first.
+- The loader stays alive after the write and never restarts by itself; RESET is the host's.
+- While no bootloader starts (page 0 starts the app itself, or is erased) and the app is valid, a WRITE of the APP is
+  `NotReady`: a cut in it would leave nothing that starts. COMMIT first. With an invalid app the WRITE passes.
+
+**phase** (STATUS): 0 idle, 1 a CHECK or BOOT stream is open, 2 a CHECK passed, 3 a WRITE is running, 4 the BOOT
+image is whole in RAM and confirmed (COMMIT may follow).
+
+## Error reply
+
+Kind `0xFF`, payload: reason u8, request_kind u8 (the kind byte of the request, as received), detail u32.
+
+| reason | name | meaning, detail |
+|---|---|---|
+| 1 | UnknownKind | the kind byte is no command |
+| 2 | BadPayload | payload too short / long, a length of 0 or above its limit, a piece past its total |
+| 3 | NoSuchArea | the area code is none |
+| 4 | BadSequence | detail = the sequence number expected |
+| 5 | NeedHello | a request other than HELLO before the first HELLO |
+| 6 | ReadOnly | the area, or the way asked for, is not writable |
+| 7 | OutOfRange | offset or length outside the area, or not whole units |
+| 8 | NotChecked | WRITE without a passed CHECK of the same stream |
+| 9 | CrcMismatch | detail = the CRC-32 the loader computed |
+| 10 | BatteryLow | the battery is below the floor of the command |
+| 11 | WrongPhase | the command does not fit the state of the session |
+| 12 | FlashFault | detail = the address |
+| 13 | BadOffset | a piece that is not the next one; detail = the offset expected |
+| 14 | NotReady | a condition of the command is not met (no backup proof; BOOT: not our bootloader; COMMIT: an area unfinished, no valid app; APP WRITE: "Bootloader write") |
+| 15 | Internal | the loader could not build its reply |
+| 16 | ImageChanged | COMMIT: the read-only bytes of the running loader changed; detail = their CRC-32 now |
+
+A request that is refused by an error reply changes no state of the loader (the sequence number is used up,
+nothing else).
+
+## Code
+
+| file | what |
+|---|---|
+| `protocol/frame.rs` | `SYNC`, `encode`, `Parser` (`push`, `poll`, `idle`, `reset`), `IDLE_MS` |
+| `protocol/request.rs`, `reply.rs`, `area.rs` | the typed commands, `Request::{encode, decode}`, `Reply::{encode, decode}`, `Area`, `AreaTable`, `AreaSet`; one coded-value list per enum (`wire_enum!`) |
+| `protocol/link.rs` | `Link`: parser + sequence rules + cached last reply; `Handler` = what the loader does with a `Request` |
+| `protocol/crc.rs` | `Crc32`, implemented for every `CrcUnit` |
+| `protocol/wire.rs` | bounds-checked field reading and writing |
+
+The loader's main loop: for every received byte `link.push(byte)` and `while let Some(reply) =
+link.serve(&mut chip, &mut handler) { send(reply) }` (`Link::receive` does it for a slice); every 10 ms or
+so, if a frame is incomplete and no byte came for `IDLE_MS`, `link.idle(...)`; on a closed port
+`link.reset()`.
+
+## RAM map
+
+| addresses | use |
+|---|---|
+| 0x20000000 to 0x20001FFF | stack, 8 KB |
+| 0x20002000 to 0x20007FFF | the loaded image, 24 KB (`image_header`: `LINK_ADDR`, `MAX_LEN`; a link assert holds it) |
+| 0x20008000 to 0x2000D7FF | buffer for a whole bootloader, 22 KB (its flash region) |
+| 0x2000D800 to 0x2000FEFF | working memory: zeroed memory and the scratch buffers of the write engine (`image_header::WORK`; its own link region) |
+| 0x2000FF00 up | never touched: fault record and restart counter of the app and the bootloader |
+
+## Tests
+
+`src/protocol/tests.rs` (codec: the CRC against zlib, documented frame bytes, every request and reply
+through encode and decode, refused fields) and `tests_stream.rs` (each single flipped bit of four frames, a
+frame cut at every byte with and without reconnect, repeated and skipped sequence numbers, a length field
+above the limit, 4 KB of AT text, two frames in one read, one byte per read, false headers). A bad frame
+is tested for: handler not called, no reply, the same next sequence number, and the next good frame
+answered.
