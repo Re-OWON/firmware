@@ -1412,6 +1412,27 @@ mod tests {
         );
     }
 
+    /// Bits 4 and 5 of the type word (qualifier on, wanted level low) follow the wanted level of
+    /// the other channel with the edge type only; no other bit changes with it.
+    #[test]
+    fn only_the_edge_type_asks_for_a_level_of_the_other_channel() {
+        for kind in [0u8, 1, 2, 3, 4, 5, 6].map(TrigKind::from_index) {
+            for (v, bits) in [(0, 0), (1, 0x10), (2, 0x30), (3, 0)] {
+                for shorter in [false, true] {
+                    let word = |other| {
+                        let mut run = crate::setup::Setup::default();
+                        run.trig_qual = TrigQual { kind, shorter, other, ..TrigQual::EDGE };
+                        run.trig().regs().kind
+                    };
+                    let want = if kind == TrigKind::Edge { bits } else { 0 };
+                    let plain = word(OtherLevel::Any);
+                    assert_eq!(plain & 0x37, kind as u16, "{kind:?}");
+                    assert_eq!(word(OtherLevel::from_index(v)), plain | want, "{kind:?} {v}");
+                }
+            }
+        }
+    }
+
     #[test]
     fn trig_level_oracle() {
         // Rising: hi = pos + level, lo = 12 codes (`TRIG_HYST`) below it.

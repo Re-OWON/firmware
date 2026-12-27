@@ -950,6 +950,7 @@ mod exclusion_tests {
             (Setting::Acquisition, ACQ_ETS as usize + 1),
             (Setting::RecordLength, LENGTH_64K as usize + 1),
             (Setting::TriggerType, crate::acq::TrigKind::Serial as usize + 1),
+            (Setting::TriggerQualifier, crate::acq::OtherLevel::Low as usize + 1),
         ];
         let mut u = UserSettings::new();
         let mut fft: MenuOptions = 0;
@@ -961,7 +962,7 @@ mod exclusion_tests {
             }
         };
         for step in 0..steps {
-            let what = match rnd(7) {
+            let what = match rnd(8) {
                 0 => {
                     let mut v = u.values();
                     for (s, n) in ruled {
@@ -1005,6 +1006,10 @@ mod exclusion_tests {
                     let word = u16::from_le_bytes([rnd(256), rnd(256)]);
                     u.set_decode(DecodeOptions::unpack(word));
                     "set_decode"
+                }
+                7 => {
+                    u.set_image_qualifier(rnd(4) != 0);
+                    "set_image_qualifier"
                 }
                 _ => {
                     let (s, n) = ruled[rnd(ruled.len()) as usize];
@@ -1069,6 +1074,31 @@ mod exclusion_tests {
                 u.decode().pack()
             );
         });
+    }
+
+    /// The trigger qualifier is stored only while both channels are acquired on an image that has
+    /// it; what `allowed` promises is what `set` stores.
+    #[test]
+    fn stored_qualifier_can_run() {
+        let mut set = 0;
+        random_changes(20_000, |u, _, at| {
+            let value = u.get(Setting::TriggerQualifier);
+            let can_run = u.image_qualifier && u.acq_on() == [true; 2];
+            assert!(
+                value == 0 || can_run,
+                "{at}: channels {:?}, image {}",
+                u.acq_on(),
+                u.image_qualifier
+            );
+            set += u32::from(value != 0);
+            for v in 0..3 {
+                let mut next = *u;
+                next.set(Setting::TriggerQualifier, v);
+                let stored = next.get(Setting::TriggerQualifier) == v;
+                assert_eq!(stored, u.allowed(Setting::TriggerQualifier, v), "{at}: {v}");
+            }
+        });
+        assert!(set > 100, "the walk sets the qualifier: {set}");
     }
 
     /// Math acquires a channel whose Switch is Off, so an I2C serial trigger runs then; it ends
