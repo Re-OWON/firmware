@@ -135,6 +135,24 @@ impl SpiFlash {
         if nor.equals(address, data)? { Ok(()) } else { Err(FlashError::Verify) }
     }
 
+    /// Erase one 4 KB sector, no program and no read-back: the RAM loader erases each sector
+    /// before it programs the host's pages into it (erase and program are separate commands).
+    /// A non-sector-aligned address is `OutOfRange`.
+    #[inline]
+    pub fn erase_sector(
+        &self,
+        port: &PortA,
+        address: u32,
+        kick: &mut dyn FnMut(),
+    ) -> Result<(), FlashError> {
+        if !(address as usize).is_multiple_of(SECTOR_SIZE) {
+            return Err(FlashError::OutOfRange);
+        }
+        Self::check_range(address, SECTOR_SIZE)?;
+        self.nor(port).erase(CMD_SECTOR_ERASE_4K, address, kick)?;
+        Ok(())
+    }
+
     #[inline]
     fn check_range(address: u32, len: usize) -> Result<(), FlashError> {
         match address.checked_add(len as u32) {

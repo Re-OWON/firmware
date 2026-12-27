@@ -64,6 +64,24 @@ fn a_sector_with_struck_out_first_bytes_that_the_image_sets_again_is_erased() {
     assert_eq!(drive_flash::host::wear().erases - before, 1);
 }
 
+/// `erase_sector` brings one sector to all-0xFF without touching the rest, and refuses a
+/// non-sector-aligned address (the RAM loader erases a sector before it programs it).
+#[test]
+fn erase_sector_clears_one_sector_and_refuses_an_unaligned_address() {
+    let mut image = vec![0xA5; drive_flash::CAPACITY as usize];
+    image[AT as usize..][..SECTOR_SIZE].copy_from_slice(&[0x3C; SECTOR_SIZE]);
+    drive_flash::host::load(image.clone());
+    let flash = drive_flash::host::flash(clock::host::clock());
+    let port = gpio::host_port_a();
+    flash.erase_sector(&port, AT, &mut || {}).unwrap();
+    image[AT as usize..][..SECTOR_SIZE].copy_from_slice(&[0xFF; SECTOR_SIZE]);
+    assert!(drive_flash::host::image() == image, "only the one sector is erased");
+    assert_eq!(
+        flash.erase_sector(&port, AT + 4, &mut || {}),
+        Err(drive_flash::FlashError::OutOfRange),
+    );
+}
+
 /// The SPI flags stop coming, in the middle of a command or before it: every operation ends with
 /// an error (a failed read may leave part of the sector in the buffer: it is no data), and the
 /// next one works once the block does.
