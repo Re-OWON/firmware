@@ -1,5 +1,6 @@
 //! `ramloader::formats` against `boot::update` (the app record), `boot::package` (the vectors),
-//! `boot::layout` (the marker and the sign of our layout) and `boot::original_backup`, on good and broken flash images.
+//! `boot::layout` (the marker and the sign of our layout) and `boot::original_backup`, on
+//! good and broken flash images.
 
 use crate::common::{Double, Rng, zlib_crc};
 use boot::layout as owner;

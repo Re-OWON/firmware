@@ -1,8 +1,8 @@
 //! BOOT and COMMIT: a whole bootloader arrives in RAM, COMMIT accepts it, and after the reply has
 //! left the port `Engine::run_commit` writes it with `swap::replace`.
 //!
-//! Until the write nothing of the flash changes. COMMIT asks for a whole image of our form, a proven
-//! backup, no other unfinished area, a good battery and a flash that `may_replace` allows.
+//! Until the write nothing of the flash changes. COMMIT asks for a whole image of our form, a
+//! proven backup, no other unfinished area, a good battery and a flash that `may_replace` allows.
 
 use super::{Device, Engine, Refuse, refuse, write_refusal};
 use crate::bootwrite::{BOOTLOADER_MAX, stack_pointer_ok};
