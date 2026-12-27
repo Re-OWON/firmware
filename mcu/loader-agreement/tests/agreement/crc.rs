@@ -1,7 +1,6 @@
 //! `ramloader::crc` against `boot::crc` and the CRC-32 of zlib, on seeded random data.
 
 use crate::common::{Double, Rng, zlib_crc};
-use boot::Chip;
 use ramloader::crc::{self as copy, CrcUnit, SoftUnit};
 use ramloader::layout::{APP_BASE, CALIBRATION, FLASH_BASE};
 
@@ -55,18 +54,31 @@ fn crc_of_parts_is_that_of_the_bootloader() {
     assert_eq!(loader_crc(&bytes), zlib_crc(&bytes));
 }
 
-#[test]
-fn crc_unit_in_software_is_the_state_of_the_chip_unit_model() {
-    let mut rng = Rng(5);
-    let mut soft = SoftUnit::new();
-    let mut chip = Double::erased(0);
-    CrcUnit::crc_reset(&mut chip);
-    for _ in 0..200 {
-        let word = rng.next_u32();
-        soft.crc_word(word);
-        CrcUnit::crc_word(&mut chip, word);
-        assert_eq!(soft.crc_state(), Chip::crc_state(&chip));
+/// The CRC unit of the chip as its data sheet gives it: polynomial 0x04C11DB7, start value all
+/// ones, one 32-bit word per write, no reflection.
+fn chip_unit_after(words: &[u32]) -> u32 {
+    let mut state = u32::MAX;
+    for &word in words {
+        state ^= word;
+        for _ in 0..32 {
+            state = if state >> 31 == 1 { state << 1 ^ 0x04C1_1DB7 } else { state << 1 };
+        }
     }
+    state
+}
+
+#[test]
+fn soft_crc_unit_follows_the_polynomial_and_start_value_of_the_chip_unit() {
+    let mut rng = Rng(5);
+    let words: Vec<u32> = (0..200).map(|_| rng.next_u32()).collect();
+    let mut soft = SoftUnit::new();
+    assert_eq!(soft.crc_state(), chip_unit_after(&[]));
+    for (count, &word) in words.iter().enumerate() {
+        soft.crc_word(word);
+        assert_eq!(soft.crc_state(), chip_unit_after(&words[..=count]));
+    }
+    soft.crc_reset();
+    assert_eq!(soft.crc_state(), chip_unit_after(&[]));
 }
 
 #[test]

@@ -60,6 +60,12 @@ fn app_record_check_gives_the_answer_of_the_bootloader() {
         chip.set(RECORD + 4, bad_len);
         cases.push((format!("length {bad_len:#x}"), chip));
     }
+    // an image that runs over the record into it, with a CRC that fits: only the length refuses it
+    let mut over = app(100, SP, RESET);
+    over.set(RECORD + 4, APP_MAX + 4);
+    let start = (APP_BASE - FLASH_BASE) as usize;
+    over.set(RECORD + 8, zlib_crc(&over.flash[start..start + APP_MAX as usize + 4]));
+    cases.push(("over the record".into(), over));
     cases.push(("erased".into(), blank()));
     let mut no_record = app(100, SP, RESET);
     no_record.set(RECORD, u32::MAX);
