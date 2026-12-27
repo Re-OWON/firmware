@@ -422,8 +422,8 @@ pub struct TakeRunner<'a> {
     run: Option<Run<'a>>,
     since_ms: u32,
     outcome: Outcome,
-    /// B1: `SHADOW DEPTH` record depth override (None = the menu's, else Depth::S8K / S16K); read
-    /// by the fw's menu_choices.
+    /// The record depth override of the debug command `SHADOW DEPTH` (`TakeRunner::depth`).
+    #[cfg(feature = "debug-cmds")]
     depth: Option<Depth>,
     /// The generator frequency (uHz) the measure read 0 of each channel lane correlates with
     /// (tone.rs; None = no tone bin: neither Gain / Phase / Delay chosen nor a frequency-response
@@ -523,13 +523,19 @@ impl Default for TakeRunBufs {
 pub type RefWords = [[u16; scope_core::refwave::COLS]; scope_core::refwave::SLOTS];
 
 impl<'a> TakeRunner<'a> {
-    /// The record depth override of `SHADOW DEPTH` (None = the menu's depth).
+    /// The record depth override of `SHADOW DEPTH` (None = the menu's depth, always without
+    /// `debug-cmds`).
     pub fn depth(&self) -> Option<Depth> {
-        self.depth
+        #[cfg(feature = "debug-cmds")]
+        let depth = self.depth;
+        #[cfg(not(feature = "debug-cmds"))]
+        let depth = None;
+        depth
     }
 
     /// `SHADOW DEPTH`: the record depth override, None = the menu's depth (the caller re-applies
     /// the menu and restarts the acquisition).
+    #[cfg(feature = "debug-cmds")]
     pub fn set_depth(&mut self, depth: Option<Depth>) {
         self.depth = depth;
     }
@@ -621,6 +627,7 @@ impl<'a> TakeRunner<'a> {
             run: None,
             since_ms: 0,
             outcome: Outcome::Idle,
+            #[cfg(feature = "debug-cmds")]
             depth: None,
             tone_uhz: None,
             res: Results::new(),

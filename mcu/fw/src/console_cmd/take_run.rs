@@ -5,6 +5,7 @@ use crate::pass::state::{AcqState, FileState, Pass, PowerState, Store, Time, UiS
 use crate::{Hw, shot_compare, take_run};
 use console::reply::take_run as reply;
 use console::{Line, TakeRunCmd};
+#[cfg(feature = "debug-cmds")]
 use scope_core::acq::Depth;
 use scope_core::channel::ChannelId;
 
@@ -47,6 +48,7 @@ pub(super) fn console_take_run(
                 acq.take_run.spans_owed(),
             );
         }
+        #[cfg(feature = "debug-cmds")]
         TakeRunCmd::Depth(d) => take_run_depth_reply(out, d, hw, acq, ui, files),
         TakeRunCmd::Query => {
             take_run_query_reply(out, hw, w, power);
@@ -130,6 +132,7 @@ fn take_run_meas_stats_reply(
 
 /// `SHADOW DEPTH <n>`: the record depth override, then the acquisition restart. Own frame (the App
 /// start's ports and the restart stay out of console_take_run's frame).
+#[cfg(feature = "debug-cmds")]
 #[inline(never)]
 fn take_run_depth_reply(
     out: &mut Line,
