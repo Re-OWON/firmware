@@ -416,7 +416,6 @@ dependencies = [
  "critical-section",
  "drivers",
  "gd32f3",
- "memmove",
  "usb-device",
  "usbd",
  "usbd-serial",
