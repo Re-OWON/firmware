@@ -125,7 +125,7 @@ const TOOL = {
 const RECEIVE_SLICE_S = 0.005;
 const LOADER_LIMITS = {HEADER_LEN: 32, MAX_LEN: 24576};
 // The one loader image this page writes through: the line of toolchain/flash/ramloader.pin, null = none. ramloader_pin.py writes it.
-const LOADER_PIN = null;
+const LOADER_PIN = '{"sha256": "15425f0136629707fd696701f844a527d7d5d909460fdbdf158e09cf5e0bcb28", "image_length": 19184, "header_crc": "77135474", "read_only_length": 19184, "read_only_crc": "09cd5c3d"}';
 const KIND_NAMES = Object.fromEntries(Object.entries(KINDS).map(([name, code]) => [code, name]));
 const AREA_NAMES = Object.fromEntries(Object.entries(AREAS).map(([name, code]) => [code, name]));
 const EMPTY = new Uint8Array(0);
