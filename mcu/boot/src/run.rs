@@ -12,9 +12,13 @@ use crate::power;
 #[cfg(not(feature = "swap"))]
 use boot::update;
 use boot::{ReadFault, Source};
+#[cfg(all(feature = "rescue", not(feature = "swap")))]
+use boot::{ReadOnly, loader};
 use gd32f3::gd32f303 as pac;
 #[cfg(not(feature = "swap"))]
 use settings::crash_count;
+#[cfg(all(feature = "rescue", not(feature = "swap")))]
+use settings::loader_image;
 
 #[cfg(not(feature = "swap"))]
 /// System key: PC14 to GND (keypad.rs direct keys). PC13 = Save is the slot glitch of the reset
@@ -51,6 +55,14 @@ fn restarts(rcu: &pac::RCU) -> u32 {
 fn keep_restarts(count: u32) {
     // SAFETY: as in `restarts`.
     unsafe { RESTARTS.write_volatile(crash_count::words(count)) };
+}
+
+/// The start after the rescue or the RAM loader tries the app again: no count and no watchdog flag
+/// left over (the flag survives every reset but a power-on).
+#[cfg(all(feature = "rescue", not(feature = "swap")))]
+fn forget_restarts(rcu: &pac::RCU) {
+    keep_restarts(0);
+    rcu.rstsck.modify(|_, w| w.rstfc().set_bit());
 }
 
 #[cfg(not(feature = "swap"))]
@@ -137,6 +149,29 @@ pub extern "C" fn run() -> ! {
             }
             crate::start::jump();
         }
+        // No valid app and no usable package. Before the rescue drive, try a RAM loader from
+        // `1:/RAMLOAD.BIN`: read it to its link address, check header and CRC, start it. The System
+        // key is not held here (the guard above), so a loader that resets at once cannot lock the
+        // rescue out: holding System always serves the plain rescue drive instead. Below RESCUE_AT
+        // `update::boot` returns None only without a valid app; a valid app that crashes at every
+        // start gets the rescue drive, not the loader.
+        #[cfg(feature = "rescue")]
+        if restarts < crash_count::RESCUE_AT {
+            if flash.is_none() {
+                flash = open_flash(&mut spi, &p.RCU, &mut port_a, clock);
+            }
+            if let Some(drive) = flash.as_ref().map(|flash| Drive { flash, port: &port_a }) {
+                // SAFETY: LINK_ADDR..LINK_ADDR + MAX_LEN is free RAM (link.x asserts the
+                // bootloader's statics end below it and its stack stays above); written by nobody
+                // else while the bootloader runs.
+                let image =
+                    unsafe { &mut *(loader_image::LINK_ADDR as *mut [u8; loader_image::MAX_LEN]) };
+                if let Ok(entry) = loader::load(&mut chip, &mut ReadOnly(drive), image) {
+                    forget_restarts(&p.RCU);
+                    crate::start::jump_loader(entry);
+                }
+            }
+        }
     }
 
     #[cfg(all(feature = "rescue", not(feature = "swap")))]
@@ -144,10 +179,7 @@ pub extern "C" fn run() -> ! {
         if flash.is_none() {
             flash = open_flash(&mut spi, &p.RCU, &mut port_a, clock);
         }
-        // The restart after the rescue tries the app again: no count and no watchdog flag left
-        // over.
-        keep_restarts(0);
-        p.RCU.rstsck.modify(|_, w| w.rstfc().set_bit());
+        forget_restarts(&p.RCU);
     }
     no_app(chip, flash, &port_a, p.GPIOB, &p.RCU, clock, block)
 }

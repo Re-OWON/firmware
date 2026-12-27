@@ -31,3 +31,7 @@ SECTIONS
 _boot_reset = @RESET@;
 ASSERT(boot_start == ORIGIN(FLASH) + 0x144 || boot_start == ORIGIN(FLASH) + 0x145, "boot_start is not where the reset stub jumps");
 ASSERT(_ebss + 4096 <= _boot_stack_top, "less than 4 KB stack");
+/* The RAM loader's image region (settings::loader_image: LINK_ADDR .. LINK_ADDR + MAX_LEN) must be
+   free RAM: the bootloader's statics end at or below LINK_ADDR, and at least 4 KB of its stack sit
+   above the region end. Only the variants that start the loader (not swap) are checked (build.rs). */
+/*@LOADER_RAM_ASSERT@*/
