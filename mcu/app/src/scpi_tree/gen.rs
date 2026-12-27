@@ -3,6 +3,7 @@
 use super::{FUNCTIONS, Instrument, Op, Remote, SHAPES, TreeItem, fixed, on_off, sci};
 use core::fmt::{self, Write};
 use scope_core::gen_settings::{self, Field, GenSettings, Kind, ModField, ModMode};
+use scope_core::text::rounded;
 use scpi::{Call, Error, Node, Param, Response, Scale};
 
 // ---- generator ----
@@ -124,7 +125,7 @@ fn load_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Err
     if i.gen().high_z() {
         out.write_str("INF")?;
     } else {
-        write!(out, "{}", i.gen().get(Field::Ohm))?;
+        rounded(out, i.gen().get(Field::Ohm), 0, 0)?;
     }
     Ok(())
 }
@@ -425,7 +426,7 @@ pub(super) static FUNCTION: [Node<Instrument>; 18] = [
             g.set_noise(n);
             Ok(())
         },
-        |g, out| write!(out, "{}", g.noise())
+        |g, out| write!(out, "{}", u32::from(g.noise()))
     ),
     // Not carried: BUZZer (module note).
 ];

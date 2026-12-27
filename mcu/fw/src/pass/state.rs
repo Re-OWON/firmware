@@ -4,6 +4,8 @@
 //! in `main.rs`. Field visibility: `pub(in crate::pass)` = only the pass functions and boot's
 //! `init_*` use it; `pub(crate)` = the console handlers (console_cmd/), `main` or a driver module
 //! use it too.
+mod staging;
+
 use crate::pass::battery::BatterySource;
 use crate::pass::screen::{ScanPage, Sweep};
 use crate::{
@@ -18,6 +20,7 @@ use files::refs::RefIo;
 use fpgamap::take_run::{MathMeas, StepTag};
 use scope_core::readout::ReadOut;
 use scope_core::take::DeferMode;
+use staging::Staging;
 use usb_device::prelude::UsbDevice;
 use usbd_serial::SerialPort;
 use usbmsc::subclass::scsi::Scsi;
@@ -495,30 +498,6 @@ static mut FRAME: ui::Frame = ui::Frame::new();
 /// The second band buffer (Sweep::back; DMA source while FRAME is drawn, and the other way round).
 // static: buffer >= 1 KB: the 1,280 B second band
 static mut FRAME_BACK: ui::Frame = ui::Frame::new();
-/// The take-run memory and the RAM loader's staging view in one `#[repr(C)]` static, side by side
-/// with no padding before the first field, so a byte view can span all of it: the RAM loader image
-/// may be `settings::loader_image::MAX_LEN` bytes (`staging_view`). Only two writers touch it, both
-/// in the main loop: the TakeRunner's run buffers (span frames, compare extents, measure states,
-/// FFT view trace) and the O3/O4 arena (take::ARENA_BYTES = 16 KB: FFT points, kept read-0 codes, a
-/// RAW record or the REF words, as `arena_owner` says). The RAM loader stops both before it stages.
-#[repr(C)]
-struct Staging {
-    /// The TakeRunner's run buffers (uninit = .bss, written in place by `take_run::new`).
-    bufs: MaybeUninit<fpgamap::take_run::TakeRunBufs>,
-    /// The O3/O4 arena.
-    arena: [[i16; 2]; scope_core::take::ARENA_POINTS],
-    /// Reserve so the staging view spans a whole image even when the two buffers above pack shorter
-    /// than `MAX_LEN` (today they do, by `STAGING_RESERVE` bytes). `.bss`: no flash cost, only RAM
-    /// the stack would hold; 0 bytes once the two buffers reach `MAX_LEN` on their own.
-    reserve: MaybeUninit<[u8; STAGING_RESERVE]>,
-}
-
-/// Bytes the staging view would miss `MAX_LEN` by without `Staging::reserve`.
-const STAGING_RESERVE: usize = settings::loader_image::MAX_LEN.saturating_sub(
-    size_of::<MaybeUninit<fpgamap::take_run::TakeRunBufs>>()
-        + size_of::<[[i16; 2]; scope_core::take::ARENA_POINTS]>(),
-);
-
 // static: buffer >= 1 KB: the merged take-run memory (~24 KB). `#[unsafe(no_mangle)]`: the forward
 // copy of the RAM loader (console_cmd::ram_loader) is correct only when the source lies at or above
 // its target `settings::loader_image::LINK_ADDR`; mcu/fw/memory.x asserts that at link time on this
@@ -527,6 +506,8 @@ const STAGING_RESERVE: usize = settings::loader_image::MAX_LEN.saturating_sub(
 static mut STAGING: Staging = Staging {
     bufs: MaybeUninit::uninit(),
     arena: [[0; 2]; scope_core::take::ARENA_POINTS],
+    #[cfg(feature = "debug-cmds")]
+    scan_log: crate::acquire::ScanLog::EMPTY,
     reserve: MaybeUninit::uninit(),
 };
 
@@ -536,6 +517,13 @@ static mut STAGING: Staging = Staging {
 /// owner touches the two fields; `console_cmd::ram_loader` holds that off before the first line.
 fn staging_view() -> (*mut u8, usize) {
     (addr_of_mut!(STAGING).cast::<u8>(), size_of::<Staging>())
+}
+
+/// The phase scan's log in `STAGING`. Main loop only: `acquire::scan_host` writes and reads it.
+#[cfg(feature = "debug-cmds")]
+pub(crate) fn scan_log() -> *mut crate::acquire::ScanLog {
+    // SAFETY: only the address of the field is formed, no reference and no access
+    unsafe { addr_of_mut!((*addr_of_mut!(STAGING)).scan_log) }
 }
 
 /// The address of `STAGING`, the source of the RAM loader's start copy (`handover::start_loader`).
@@ -556,8 +544,6 @@ pub(crate) fn with_staging<R>(_acq: &mut AcqState, f: impl FnOnce(&mut [u8]) -> 
     // `STAGING`; this exclusive borrow means no other code reads or writes it now.
     f(unsafe { core::slice::from_raw_parts_mut(ptr, len) })
 }
-/// The staging view spans at least a whole image: a longer one could not be staged here.
-const _: () = assert!(size_of::<Staging>() >= settings::loader_image::MAX_LEN);
 
 /// The read-out arbiter with the window codes of the screen read-out and the CSV save. Everything
 /// reaches it through `Acquire::readout` (main loop only).

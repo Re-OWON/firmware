@@ -8,18 +8,22 @@ use fpgamap::phase;
 /// `from <first>`).
 #[cfg(feature = "debug-cmds")]
 pub const PHASE_LOG_LEN: usize = 42;
-/// Per-lane scan log ring of the last scan (`Acquire::phase_log`): two statics, debugger-read, 252
-/// B in total (the 256-record rings of 1536 B cost the stack margin). Entry: phase::log_entry;
-/// `PHASE_LOG_MS` = ms since the scan start, u16 saturating (longest recorded scan 10363 ms). Main
-/// loop only (the scan).
+/// Per-lane scan log ring of the last scan (`Acquire::phase_log`), 252 B: a field of the staging
+/// static (`pass::state::scan_log`), so the RAM loader's image may overwrite it; `RAMLOAD` drops
+/// the log first (`Acquire::forget_phase_log`). Main loop only (the scan).
 #[cfg(feature = "debug-cmds")]
-const _: () = assert!(size_of::<[u32; PHASE_LOG_LEN]>() + size_of::<[u16; PHASE_LOG_LEN]>() <= 256);
-// static: debugger-read (42 x u32 = 168 B)
+pub(crate) struct ScanLog {
+    /// `phase::log_entry` of each record.
+    entries: [u32; PHASE_LOG_LEN],
+    /// ms since the scan start, saturating (longest recorded scan 10363 ms).
+    ms: [u16; PHASE_LOG_LEN],
+}
 #[cfg(feature = "debug-cmds")]
-static mut PHASE_LOG: [u32; PHASE_LOG_LEN] = [0; PHASE_LOG_LEN];
-// static: debugger-read (42 x u16 = 84 B, saturating ms)
+impl ScanLog {
+    pub(crate) const EMPTY: Self = ScanLog { entries: [0; PHASE_LOG_LEN], ms: [0; PHASE_LOG_LEN] };
+}
 #[cfg(feature = "debug-cmds")]
-static mut PHASE_LOG_MS: [u16; PHASE_LOG_LEN] = [0; PHASE_LOG_LEN];
+const _: () = assert!(size_of::<ScanLog>() <= 256);
 
 /// The phase scan's time base and log ring on the device (phase::ScanHost): a poll = 10 us by the
 /// DWT (asm::delay(1_200) from slow flash took ~30 us: 10_000 polls = 302 ms), ms = `CYCLES_PER_MS`
@@ -41,11 +45,12 @@ impl phase::ScanHost for ClockScanHost {
     #[cfg(feature = "debug-cmds")]
     fn log(&self, n: u32, entry: u32, ms: u32) {
         let i = n as usize % PHASE_LOG_LEN;
-        // SAFETY: main loop only (the scan); PHASE_LOG, PHASE_LOG_MS are read by phase_log in the
-        // same loop.
+        let log = crate::pass::state::scan_log();
+        // SAFETY: main loop only (the scan); `phase_log` reads in the same loop, and no scan runs
+        // while the RAM loader stages (`pass_take_run`).
         unsafe {
-            (*core::ptr::addr_of_mut!(PHASE_LOG))[i] = entry;
-            (*core::ptr::addr_of_mut!(PHASE_LOG_MS))[i] = u16::try_from(ms).unwrap_or(u16::MAX);
+            (*log).entries[i] = entry;
+            (*log).ms[i] = u16::try_from(ms).unwrap_or(u16::MAX);
         }
     }
     #[cfg(not(feature = "debug-cmds"))]
@@ -61,14 +66,14 @@ impl Acquire {
             return None;
         }
         let i = n as usize % PHASE_LOG_LEN;
-        // SAFETY: main loop only (PHASE_LOG, PHASE_LOG_MS are written by the scan in the same
-        // loop).
-        let (e, ms) = unsafe {
-            (
-                (*core::ptr::addr_of!(PHASE_LOG))[i],
-                u32::from((*core::ptr::addr_of!(PHASE_LOG_MS))[i]),
-            )
-        };
+        let log = crate::pass::state::scan_log();
+        // SAFETY: main loop only (the scan writes in the same loop).
+        let (e, ms) = unsafe { ((*log).entries[i], u32::from((*log).ms[i])) };
         Some((phase::log_fields(e), ms))
+    }
+
+    /// The RAM loader takes the log's memory: no record of the last scan is reported any more.
+    pub fn forget_phase_log(&mut self) {
+        self.engine.phase_mut().forget_log();
     }
 }

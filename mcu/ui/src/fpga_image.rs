@@ -38,7 +38,7 @@ const LINE_H: i32 = 16;
 /// A map_rev word as "major.minor" ([15:8] major, [7:0] minor), e.g. 0x0200 -> "2.0".
 pub(crate) fn rev_text(rev: u16) -> Text24 {
     let mut t = Text24::new();
-    let _ = write!(t, "{}.{}", rev >> 8, rev & 0xFF);
+    let _ = write!(t, "{}.{}", u32::from(rev >> 8), u32::from(rev & 0xFF));
     t
 }
 

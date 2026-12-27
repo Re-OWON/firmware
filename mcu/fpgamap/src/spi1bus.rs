@@ -203,7 +203,10 @@ impl fmt::Display for Busy {
         write!(
             f,
             "bus busy 49 {:04x} ready {}/{} {}",
-            self.ready_word, self.ready_reads, READY_READS, self.bus
+            u32::from(self.ready_word),
+            self.ready_reads,
+            READY_READS,
+            self.bus
         )
     }
 }
