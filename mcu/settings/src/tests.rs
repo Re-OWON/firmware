@@ -1342,6 +1342,34 @@ fn checked_in_v6_record_round_trips_through_the_user_settings() {
     }
 }
 
+/// Records without the trigger qualifier load it Off: the checked-in one, and one with every menu
+/// value before it, whose last value stays the setting it is.
+#[recorded::recorded("testdata/nsetup_v6_m37.bin")]
+#[test]
+fn a_record_without_the_qualifier_loads_it_off() {
+    use scope_core::user::{SETTINGS, Setting, appended_values};
+    const BEFORE: usize = Setting::TriggerQualifier as usize;
+    assert_eq!(Setting::MeasuresHigh as usize + 1, BEFORE, "the stored order");
+    let defaults = appended_values();
+    let loaded = |b: &Sector| super::decode::<SETTINGS>(b, MASTER, &defaults).unwrap().1.current;
+    let b: Sector = std::fs::read(FIXTURE_V6).unwrap().try_into().unwrap();
+    assert_eq!(loaded(&b).menu[BEFORE], 0);
+
+    let menu: [u8; BEFORE] = core::array::from_fn(|i| 1 + i as u8 % 2);
+    let current = State { setup: Setup::default(), menu, measures: 0 };
+    let mut b = [0u8; SECTOR];
+    super::encode(
+        &Saved::new(current),
+        &SlotOp::Keep,
+        Slots::Empty,
+        Context { seq: 1, master: MASTER, defaults: &menu },
+        &mut b,
+    );
+    let after = loaded(&b).menu;
+    assert_eq!(after[..BEFORE], menu);
+    assert_eq!(after[BEFORE], 0);
+}
+
 /// The same content written by this build: two saves, S1 then S3, without a generator block.
 #[test]
 fn record_without_generator_block_loads_with_slots() {
