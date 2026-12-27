@@ -2,14 +2,14 @@
 // (stock ADC input stage) and the rec/raw stream rules (docs/31 §1). One line per failure ("BAD ..."), counts at the end.
 `timescale 1ns/1ps
 `include "fields.vh"
-`include "frontend_n.vh"                      // FE_REC_D, FE_SETTLE_CLOCKS, LP_LATENCY, WRITE_GAP_MIN (emit_n.py: from the package, no typed copy)
+`include "frontend_n.vh"                      // FE_REC_D, FE_SETTLE_CLOCKS, LP_LATENCY, WRITE_GAP_MIN, FE_RESTART_CLOCKS (emit_n.py: from the package, no typed copy)
 module tb_frontend;
   localparam LAT = 7;                         // pad sample -> raw lane (docs/32 §2)
-  reg clk = 0, rst = 0;
+  reg clk = 0, rst = 0, restart = 0;
   reg [7:0] adc_a = 0, adc_b = 0;
   reg [`SETTINGS_W-1:0] settings = 0;
   wire rec_valid; wire [50:0] rec_elem; wire [35:0] raw_beat;
-  frontend dut(.clk(clk), .rst(rst), .adc__a(adc_a), .adc__b(adc_b), .settings(settings),
+  frontend dut(.clk(clk), .rst(rst), .adc__a(adc_a), .adc__b(adc_b), .settings(settings), .restart(restart),
                .rec__valid(rec_valid), .rec__elem(rec_elem), .raw__beat(raw_beat));
   always #4 clk = ~clk;
 
@@ -265,6 +265,25 @@ module tb_frontend;
       skip = `FE_SETTLE_CLOCKS - 1; last_valid = -1;
     end
   endtask
+  // R rows: the interval `slow` (reload, spc 1 = interleave) runs for run_n clocks, then the reload `div` is written
+  // together with the restart pulse (the record start). The element that the restart cuts short may be valid up to
+  // FE_RESTART_CLOCKS after the write; the first element of the new interval must follow exactly one element time
+  // later, whatever the phase of the old interval and of its pair was. The element rows check the later ones
+  task restart_row(input integer slow, input integer spc, input integer run_n, input integer div);
+    integer n, lim, clocks;
+    begin
+      @(negedge clk); #1; `F_SAMPLE_DIV = slow; `F_INTERLEAVE = spc; interval = slow + 1; last_valid = -1; wr_cyc = cyc;
+      sweep(run_n, 1);
+      @(negedge clk); #1; `F_SAMPLE_DIV = div; interval = div + 1; last_valid = -1; wr_cyc = cyc; restart = 1;
+      @(negedge clk); #1; restart = 0;
+      repeat (`FE_RESTART_CLOCKS - 1) @(negedge clk);
+      clocks = ((spc && div != 0) ? 2 : 1) * (div + 1); n = 0; lim = clocks + 2500;
+      while (lim > 0) begin @(negedge clk); #1; n = n + 1; lim = rec_valid ? 0 : lim - 1; end
+      if (n !== clocks) begin bad = bad + 1; $display("BAD restart first element %0d clocks behind the cut one, exp %0d", n, clocks); end
+      else ok = ok + 1;
+      sweep(60, 1);
+    end
+  endtask
   // clamp rows: all 256 codes at the smallest (-2.0, the largest inverting one), 1.0 and largest gain and at 1 / 1024,
   // offsets -128, 0, 127 (lane b: 127, -1, -128), with no limits, the full-range limits and narrow ones: no sum and no product may wrap
   task clamp_codes(input integer gain_no, input integer offset_no, input integer limit_no);
@@ -383,6 +402,10 @@ module tb_frontend;
     end
     set_path_settle(`WRITE_GAP_MIN, 16'hffc4, 16'h0ff); sweep(`FE_SETTLE_CLOCKS + 24, 1);
     set_path_settle(`WRITE_GAP_MIN, 16'h003c, 16'h19c); sweep(`FE_SETTLE_CLOCKS + 24, 1);
+    // R (restart_row): reload 999 -> 0 at three phases of the old interval (without the restart the first new element
+    // waits for the rest of it); packed SINGLE 999 -> 4 from the first and the second interval of a pair; packed -> 0
+    restart_row(999, 0, 1503, 0); restart_row(999, 0, 2004, 0); restart_row(999, 0, 2990, 0);
+    restart_row(999, 1, 2300, 4); restart_row(999, 1, 3300, 4); restart_row(999, 1, 2300, 0);
     @(negedge clk); #1;                          // the checks of the last clock
     $display("RESULT ok=%0d bad=%0d", ok, bad);
     $finish;

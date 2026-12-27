@@ -10,6 +10,8 @@ from hds307s import frontend, iface, lowpass
 out = sys.argv[1]
 os.makedirs(out, exist_ok=True)
 with open(os.path.join(out, "frontend_n.vh"), "w") as f:
-    f.write("`define FE_REC_D %d\n`define FE_SETTLE_CLOCKS %d\n`define LP_LATENCY %d\n`define LP_SETTLE_CLOCKS %d\n`define WRITE_GAP_MIN %d\n" % (
-        frontend.REC_D, frontend.SETTLE_CLOCKS, lowpass.LATENCY, lowpass.SETTLE_CLOCKS, iface.WRITE_GAP_MIN))
+    f.write("`define FE_REC_D %d\n`define FE_SETTLE_CLOCKS %d\n`define LP_LATENCY %d\n`define LP_SETTLE_CLOCKS %d\n`define WRITE_GAP_MIN %d\n"
+            "`define FE_RESTART_CLOCKS %d\n" % (
+        frontend.REC_D, frontend.SETTLE_CLOCKS, lowpass.LATENCY, lowpass.SETTLE_CLOCKS, iface.WRITE_GAP_MIN,
+        frontend.RESTART_CLOCKS))
 print("wrote frontend_n.vh")

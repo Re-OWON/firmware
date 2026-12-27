@@ -171,6 +171,7 @@ class Top(wiring.Component):
         recorder_settings, recorder_status = b.facade.recorder_settings, b.facade.recorder_status
         m.d.comb += [
             b.recorder.restart.eq(b.facade.cmd.record_start),
+            b.frontend.restart.eq(b.facade.cmd.record_start),
             b.recorder.run.eq(recorder_settings.run), b.recorder.stop_req.eq(recorder_settings.stop_req),
             b.recorder.mode.n.eq(recorder_settings.n), b.recorder.mode.sequence.eq(recorder_settings.sequence),
             b.recorder.mode.roll.eq(recorder_settings.roll),
