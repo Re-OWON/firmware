@@ -402,6 +402,7 @@ version = "0.1.0"
 dependencies = [
  "app",
  "cortex-m",
+ "critical-section",
  "drivers",
  "fpgamap",
  "gd32f3",
