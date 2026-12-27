@@ -10,10 +10,7 @@ use crate::{Hw, acquire, msc};
 use files::refs::RefIo;
 
 mod cold;
-use cold::{tasks_reboot, tasks_store_phase};
-
-mod hot;
-use hot::tasks_steps;
+use cold::{tasks_reboot, tasks_steps, tasks_store_phase};
 
 /// The take loop's FFT: its mode's (`SHADOW LOOP FFT ..`, wins), else
 /// the take of an on FFT view (`FFT 1`, scope_core::fft::view_take; None while the view's source
