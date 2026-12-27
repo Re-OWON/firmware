@@ -79,10 +79,7 @@ loader-agreement	drivers	dev
 loader-agreement	fpgamap	dev
 loader-agreement	ramloader	dev
 loader-agreement	settings	dev
-ramloader	drivers	dep
-ramloader	memmove	dep
-ramloader	usbd	dep
-ramloader	usbd	dev
+loader-agreement	usbd	dev
 scope-core	regs	dep
 scope-core	testdata/recorded	dev
 settings	fat	dep
