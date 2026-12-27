@@ -21,7 +21,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)   # python -I: no script directory on the path
 from rust_text import brace_map, mask_rust, rust_functions, rust_tokens  # noqa: E402
 ROOT = os.path.abspath(os.environ.get('CODE_GATE_ROOT') or os.path.join(HERE, '..', '..'))
-# The Rust trees: the embedded workspace and the RAM loader, which is its own workspace beside it (own lock file, own target)
+# The Rust trees: the embedded workspace and the RAM loader (its own workspace beside it)
 RUST_TOPS = ['mcu', 'ramloader']
 SKIP_DIRS = {'target', 'vendor', '__pycache__', '.git', 'node_modules'}
 # S8 of the page: limits of a function, a parameter list, a file; WIDE_MAX = script line columns

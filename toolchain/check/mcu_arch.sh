@@ -7,7 +7,8 @@
 # exit 1 if any check fails, 2 on an unknown argument. Usage: toolchain/check/mcu_arch.sh [-a]
 # [--no-elf]   (-a lists every violation; --no-elf leaves out check 6, the quick gate uses it)
 #   2 `gd32f3|cortex_m` (a manifest: `cortex-m`, not in a comment) only inside mcu/fw and
-#     mcu/drivers (other crates' src and Cargo.toml; the root Cargo.toml only names versions); the RAM loader, ramloader/ beside mcu/, is scanned too
+#     mcu/drivers (other crates' src and Cargo.toml; the root Cargo.toml only names versions); the RAM loader
+#     (ramloader/ beside mcu/) is scanned too
 #   3 forbidden Cargo edges in mcu/*/Cargo.toml: fpga-model outside [dev-dependencies] (also
 #     [target.<cfg>.dev-dependencies]) / the optional `span-port-model` feature; also refused: a
 #     dependency line that enables `span-port-model` outside [dev-dependencies], a [features] line
