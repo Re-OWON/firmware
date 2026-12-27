@@ -1698,13 +1698,14 @@ fn too_many_ops_is_too_much_data() {
 
 /// The op queue is small tags (the state payloads staged once in Pending), so the fw frames that
 /// hold an Instrument or walk the queue stay small. 24 B of the limit are the generator record's
-/// noise scale per band (`gen::FlatLimit::band_uv`).
+/// noise scale per band (`gen::FlatLimit::band_uv`), 8 B the trigger qualifier and its image flag
+/// (two bytes in `UserSettings`; the generator record rounds the size up to a multiple of 8).
 #[test]
 fn op_queue_is_small() {
     use core::mem::size_of;
     let (op, pending) = (size_of::<Op>(), size_of::<crate::scpi_tree::Pending>());
     assert!(op <= 2, "Op {op}");
-    assert!(pending <= 280, "Pending {pending}");
+    assert!(pending <= 288, "Pending {pending}");
 }
 
 #[test]
