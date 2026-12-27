@@ -417,7 +417,6 @@ name = "ramloader"
 version = "0.1.0"
 dependencies = [
  "cortex-m",
- "drivers",
  "gd32f3",
 ]
 

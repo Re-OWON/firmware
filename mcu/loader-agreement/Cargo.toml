@@ -11,7 +11,7 @@ boot = { package = "hds307s-boot", path = "../boot" }   # layout, update, packag
 app = { path = "../app" }                # low_battery
 fpgamap = { path = "../fpgamap" }        # image, spi1bus
 settings = { path = "../settings" }      # loader_image
-drivers = { path = "../drivers" }        # drive_flash
+drivers = { path = "../drivers" }        # adc, drive_flash
 # tests/cdc: the register model of `usbd` and the reference device (usb-device + usbd-serial)
 usbd = { path = "../usbd", default-features = false }
 usb-device = { workspace = true }
