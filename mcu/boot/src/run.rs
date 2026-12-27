@@ -55,7 +55,7 @@ fn keep_restarts(count: u32) {
 
 /// The start after the rescue (or the RAM loader it started) tries the app again: no count and no
 /// watchdog flag left over (the flag survives every reset but a power-on).
-#[cfg(all(feature = "rescue", not(feature = "swap")))]
+#[cfg(feature = "rescue")]
 fn forget_restarts(rcu: &pac::RCU) {
     keep_restarts(0);
     rcu.rstsck.modify(|_, w| w.rstfc().set_bit());
@@ -147,7 +147,7 @@ pub extern "C" fn run() -> ! {
         }
     }
 
-    #[cfg(all(feature = "rescue", not(feature = "swap")))]
+    #[cfg(feature = "rescue")]
     {
         if flash.is_none() {
             flash = open_flash(&mut spi, &p.RCU, &mut port_a, clock);
@@ -169,9 +169,9 @@ fn no_app(
     clock: Clock,
     block: &mut [u8; SECTOR_SIZE],
 ) -> ! {
-    #[cfg(feature = "rescue")]
+    #[cfg(feature = "drive")]
     crate::rescue::run(chip, flash, port_a, crate::ports::PortB::new(gpiob), rcu, clock, block);
-    #[cfg(not(feature = "rescue"))]
+    #[cfg(not(feature = "drive"))]
     {
         let _ = (chip, flash, gpiob, rcu, block);
         let mut key = power::PowerKey::new();

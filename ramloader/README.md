@@ -3,14 +3,15 @@
 A program that runs from RAM with its own USB serial port and reads, checks and writes the flash areas
 of the unit on the request of a host.
 It is a workspace of its own beside `mcu/`: own `Cargo.toml`, `Cargo.lock`, toolchain file and target directory. It uses
-no code of the app or of the bootloader; the direct dependencies are `gd32f3` and `cortex-m`. Where it must agree with
+no code of the app, and of the bootloader only the memory functions (crate `../mcu/memloops`, no dependency of its own);
+the other direct dependencies are `gd32f3` and `cortex-m`. Where it must agree with
 them (flash map, app record, FPGA header, CRC-32, battery floor, image header) it holds its own copy, and the host tests
 of `../mcu/loader-agreement` compare each copy with the original.
 The library half has no hardware: `no_std`, no allocation, `forbid(unsafe_code)`. The binary half is the start-up code,
 the chip and the USB port; the image starts with the header of `src/image_header.rs`. Which file is in which half: "Code".
-The binary also holds the memory functions (`src/mem.rs`: `memcpy`, `memmove`, `memset`, `memcmp`, the ARM
+The binary also holds the memory functions (crate `memloops`: `memcpy`, `memmove`, `memset`, `memcmp`, the ARM
 `__aeabi_*` names), short volatile loops in place of the 2.4 KB of `compiler_builtins`; their host tests are
-`tests/mem.rs`.
+in that crate.
 `src/cdc.rs` is a USB serial device for the loader: endpoint 0 and one CDC-ACM function, every descriptor in the one
 table of `src/cdc/descriptors.rs`. It has no data buffer: a received packet stays in its endpoint (NAK) until `read` takes
 it. A request it does not know is refused with STALL. `src/usb.rs` below it drives the chip's USB block by polling, with
@@ -285,7 +286,6 @@ Binary (`src/main.rs`), the only code that touches the chip:
 | `run.rs`, `run/usb_registers.rs` | bring-up and run loop; access to the USB block |
 | `chip.rs` | internal flash, SPI flashes, battery and CRC unit behind the traits of the engine |
 | `gpio.rs`, `clock.rs`, `spi.rs`, `fmc.rs`, `adc.rs` | the registers of one block each |
-| `mem.rs` | the memory functions |
 
 The loader's main loop: for every received byte `link.push(byte)` and `while let Some(reply) =
 link.serve(&mut chip, &mut handler) { send(reply) }` (`Link::receive` does it for a slice); every 10 ms or

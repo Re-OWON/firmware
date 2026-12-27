@@ -1,7 +1,8 @@
 //! The rows of the rescue's serial port: a PC sends a RAM loader image (crate `ramloader`) and
 //! starts it. Grammar and `ok` answers are those of the app console (`console/README.md`,
 //! `RAMLOAD` to `RAMLOADGO`). The bytes go straight to their place, the RAM at `LINK_ADDR`; no
-//! time-out and no battery check: the loader checks the battery itself.
+//! time-out and no battery check: the loader checks the battery itself. An `ERR` answer is one
+//! short reason without the row's name.
 
 use crate::Chip;
 use crate::crc::Crc;
@@ -30,10 +31,10 @@ pub enum Row<'a> {
     Begin {
         len: u32,
     },
-    /// The hex digits of 1 to `ROW_BYTES` bytes at byte offset `off`.
+    /// 1 to `ROW_BYTES` bytes at byte offset `off`.
     Write {
         off: u32,
-        digits: &'a [[u8; 2]],
+        bytes: &'a [u8],
     },
     Cancel,
     Start,
@@ -46,39 +47,44 @@ enum Outcome {
     Start(u32),
 }
 
-/// An unsigned number of 1 to `digits` digits, no prefix and no sign; None for anything else.
+/// An unsigned number of 1 to `digits` (at most 10) digits, no prefix and no sign; None for
+/// anything else.
 fn number(text: &[u8], radix: u32, digits: usize) -> Option<u32> {
-    if !(1..=digits).contains(&text.len()) {
+    if text.is_empty() || text.len() > digits {
         return None;
     }
-    text.iter().try_fold(0u32, |value, &digit| {
-        value.checked_mul(radix)?.checked_add(char::from(digit).to_digit(radix)?)
-    })
+    let mut value = 0u64;
+    for &byte in text {
+        value = value * u64::from(radix) + u64::from(char::from(byte).to_digit(radix)?);
+    }
+    u32::try_from(value).ok()
 }
 
-fn write_row(arguments: &[u8]) -> Option<Row<'_>> {
+/// The arguments of a `RAMLOADW` row; the hex digits become the bytes in place.
+fn write_row(arguments: &mut [u8]) -> Option<Row<'_>> {
     let space = arguments.iter().position(|&byte| byte == b' ')?;
     let off = number(&arguments[..space], 16, 8)?;
-    let (digits, odd) = arguments[space + 1..].as_chunks::<2>();
-    let good = odd.is_empty()
-        && (1..=ROW_BYTES).contains(&digits.len())
-        && digits.as_flattened().iter().all(u8::is_ascii_hexdigit);
-    good.then_some(Row::Write { off, digits })
+    let digits = &mut arguments[space + 1..];
+    let count = digits.len() / 2;
+    if digits.len() % 2 != 0 || !(1..=ROW_BYTES).contains(&count) {
+        return None;
+    }
+    for at in 0..count {
+        digits[at] = number(&digits[2 * at..][..2], 16, 2)? as u8;
+    }
+    Some(Row::Write { off, bytes: &digits[..count] })
 }
 
-/// The row in `line` (without its end), or the answer that refuses it.
-pub fn parse(line: &[u8]) -> Result<Row<'_>, &'static str> {
-    let mut parts = line.splitn(2, |&byte| byte == b' ');
-    match (parts.next().unwrap_or_default(), parts.next()) {
-        (b"RAMLOAD", Some(len)) => {
-            number(len, 10, 10).map(|len| Row::Begin { len }).ok_or("ERR RAMLOAD <bytes>\r\n")
-        }
-        (b"RAMLOADW", Some(arguments)) => {
-            write_row(arguments).ok_or("ERR RAMLOADW <hex offset> <2..256 hex digits>\r\n")
-        }
-        (b"RAMLOADX", None) => Ok(Row::Cancel),
-        (b"RAMLOADGO", None) => Ok(Row::Start),
-        _ => Err("ERR unknown command\r\n"),
+/// The row in `line` (without its end), None for anything else. The line is used up.
+pub fn parse(line: &mut [u8]) -> Option<Row<'_>> {
+    let space = line.iter().position(|&byte| byte == b' ').unwrap_or(line.len());
+    let (word, arguments) = line.split_at_mut(space);
+    match (&*word, arguments) {
+        (b"RAMLOAD", [_, len @ ..]) => number(len, 10, 10).map(|len| Row::Begin { len }),
+        (b"RAMLOADW", [_, arguments @ ..]) => write_row(arguments),
+        (b"RAMLOADX", []) => Some(Row::Cancel),
+        (b"RAMLOADGO", []) => Some(Row::Start),
+        _ => None,
     }
 }
 
@@ -161,32 +167,30 @@ impl<'a> Load<'a> {
         if len == 0 {
             return None;
         }
-        let Some(line) = self.line.get(..len) else {
-            return Some(Outcome::Answer("ERR line too long\r\n"));
+        let Some(line) = self.line.get_mut(..len) else {
+            return Some(Outcome::Answer("ERR too long\r\n"));
         };
         let answer = match parse(line) {
-            Err(refusal) => refusal,
-            Ok(Row::Begin { len }) => match self.take.begin(len) {
+            None => "ERR syntax\r\n",
+            Some(Row::Begin { len }) => match self.take.begin(len) {
                 Ok(()) => "RAMLOAD ok\r\n",
-                Err(_) => "ERR RAMLOAD length\r\n",
+                Err(_) => "ERR length\r\n",
             },
-            Ok(Row::Write { off, digits }) => match self.take.write(off, digits.len() as u32) {
+            Some(Row::Write { off, bytes }) => match self.take.write(off, bytes.len() as u32) {
                 Ok(()) => {
                     // the take holds `off` + bytes inside the declared length, at most MAX_LEN
-                    for (byte, digits) in self.image[off as usize..].iter_mut().zip(digits) {
-                        *byte = number(digits, 16, 2).unwrap_or(0) as u8; // `parse` saw the digits
-                    }
+                    self.image[off as usize..][..bytes.len()].copy_from_slice(bytes);
                     "RAMLOADW ok\r\n"
                 }
-                Err(LoadError::NotStarted) => "ERR RAMLOADW not started\r\n",
-                Err(LoadError::Gap { .. }) => "ERR RAMLOADW offset\r\n",
-                Err(LoadError::Overrun | LoadError::Length) => "ERR RAMLOADW past end\r\n",
+                Err(LoadError::NotStarted) => "ERR not started\r\n",
+                Err(LoadError::Gap { .. }) => "ERR offset\r\n",
+                Err(LoadError::Overrun | LoadError::Length) => "ERR past end\r\n",
             },
-            Ok(Row::Cancel) => {
+            Some(Row::Cancel) => {
                 self.take.cancel();
                 "RAMLOADX ok\r\n"
             }
-            Ok(Row::Start) => match self.start(chip, drive_at_rest) {
+            Some(Row::Start) => match self.start(chip, drive_at_rest) {
                 Ok(entry) => return Some(Outcome::Start(entry)),
                 Err(refusal) => refusal,
             },
@@ -198,10 +202,10 @@ impl<'a> Load<'a> {
     /// `RAMLOADGO` again once the drive is at rest.
     fn start(&mut self, chip: &mut impl Chip, drive_at_rest: bool) -> Result<u32, &'static str> {
         let Some(len) = self.take.image_len().filter(|_| self.take.complete()) else {
-            return Err("ERR RAMLOADGO incomplete\r\n");
+            return Err("ERR incomplete\r\n");
         };
         if !drive_at_rest {
-            return Err("ERR RAMLOADGO drive busy\r\n");
+            return Err("ERR drive busy\r\n");
         }
         let header = loader_image::check(&mut self.image[..len as usize], |bytes| {
             let mut crc = Crc::start(chip);
@@ -209,11 +213,11 @@ impl<'a> Load<'a> {
             crc.finish(chip)
         })
         .map_err(|refusal| match refusal {
-            Refusal::NoHeader => "ERR RAMLOADGO no header\r\n",
-            Refusal::LinkAddress => "ERR RAMLOADGO link address\r\n",
-            Refusal::Length => "ERR RAMLOADGO length\r\n",
-            Refusal::Entry => "ERR RAMLOADGO entry\r\n",
-            Refusal::Crc => "ERR RAMLOADGO crc\r\n",
+            Refusal::NoHeader => "ERR header\r\n",
+            Refusal::LinkAddress => "ERR link addr\r\n",
+            Refusal::Length => "ERR length\r\n",
+            Refusal::Entry => "ERR entry\r\n",
+            Refusal::Crc => "ERR crc\r\n",
         })?;
         Ok(header.link_addr + header.entry_offset)
     }

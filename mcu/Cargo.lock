@@ -267,6 +267,7 @@ dependencies = [
  "fat",
  "fpgamap",
  "gd32f3",
+ "memloops",
  "settings",
  "usb-device",
  "usbd",
@@ -334,6 +335,10 @@ dependencies = [
  "usbd",
  "usbd-serial",
 ]
+
+[[package]]
+name = "memloops"
+version = "0.1.0"
 
 [[package]]
 name = "memmove"
@@ -419,6 +424,7 @@ version = "0.1.0"
 dependencies = [
  "cortex-m",
  "gd32f3",
+ "memloops",
 ]
 
 [[package]]
