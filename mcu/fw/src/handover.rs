@@ -2,10 +2,12 @@
 //! to the rescue RAM loader when a staged image is started.
 //!
 //! The bootloader leaves PRIMASK 1, VTOR at its table, the clock up, PA1 high and the free watchdog
-//! running; the app stops and resets whatever else may be left (`quiesce`). The RAM-loader start
-//! runs that same `quiesce`, then copies the staged image to its link address and branches to its
-//! entry (`start_loader`, `copy_and_jump`); the loader brings the core to a reset-clean state
-//! itself (mcu/ramloader/src/start.rs), so this path only detaches USB, masks, quiesces and jumps.
+//! running (from bare reset `main` starts it, `power::start_watchdog`); the app stops and resets
+//! whatever else may be left (`quiesce`). The RAM-loader start runs that same `quiesce`, then
+//! copies the staged image to its link address and branches to its entry (`start_loader`,
+//! `copy_and_jump`); the loader brings the core to a reset-clean
+//! state itself (mcu/ramloader/src/start.rs), so this path only detaches USB, masks, quiesces and
+//! jumps.
 
 use core::ptr::write_volatile;
 use gd32f3::gd32f303 as pac;
