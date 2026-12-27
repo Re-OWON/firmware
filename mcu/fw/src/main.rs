@@ -513,6 +513,11 @@ pub(crate) fn main_pass(s: &mut State) {
     // that ended, power key / low battery / auto power-off (settings saved, power hold dropped),
     // battery poll.
     let t = pass_power(hw, w, power, diag);
+    // A RAM-loader take owns the take-run memory until the reset: none of the passes below runs.
+    if w.acq.ram_loader.active() {
+        console_cmd::ram_loader::take_pass(hw, w, power, diag, console, t);
+        return;
+    }
     // before the passes that use the FPGA
     if t.ms.wrapping_sub(w.ui.lock_polled_ms) >= fpgamap::lock::POLL_MS {
         lock_poll(hw, w.acq, w.ui, w.files, power, w.pending, t.ms);

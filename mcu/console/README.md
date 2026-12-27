@@ -56,10 +56,10 @@ Every build (rescue set):
 | `S1W <addr> <hex bytes>` | programs 1 to 128 bytes inside one page of slot A or slot B; needs a quiet SPI1 bus | `S1W ok`, `S1W ERR <why>` |
 | `RAMLOAD <bytes>` | start taking a RAM-loader image of this many bytes into the staging buffer; the acquisition stops while a take runs and its on-screen trace freezes; a take drops after 5 s with no line | `RAMLOAD ok`, `ERR RAMLOAD <why>` |
 | `RAMLOADW <off> <hex bytes>` | the next line of the image: 1 to 128 bytes at byte offset `off` (hex), which must equal the bytes taken so far | `RAMLOADW ok`, `ERR RAMLOADW <why>` (not started, wrong offset, past the end) |
-| `RAMLOADX` | drop the image being taken; the acquisition runs again | `RAMLOADX ok` |
-| `RAMLOADGO` | the image is whole: check its header, link address, length, entry and CRC, the battery floor and that no drive transfer runs, then start it | `ERR RAMLOADGO <why>` (`ERR low battery ..` as the flash commands); on a pass no answer: the app detaches from USB and the loader appears as USB device 5345:1236 |
+| `RAMLOADX` | drop the image being taken; the scope then restarts. Without a take: nothing | `RAMLOADX ok` |
+| `RAMLOADGO` | the image is whole: check its header, link address, length, entry and CRC, the battery floor and that no task runs (`busy`: a drive transfer, a data log, a file save, an arbitrary-wave load, a Self-cal), write a pending settings change, then start it | `ERR RAMLOADGO <why>` (`ERR low battery ..` as the flash commands), then the scope restarts; `ERR RAMLOADGO not started` without a take (no restart); on a pass no answer: the app detaches from USB and the loader appears as USB device 5345:1236 |
 
-While a RAM-loader take runs (`RAMLOAD` until `RAMLOADGO`, `RAMLOADX` or the 5 s time-out) the staging buffer is the acquisition memory: the acquisition stops, its trace on the glass freezes at the last frame, and every console command but the `RAMLOAD*` ones is refused with `ERR taking image`.
+From the first `RAMLOAD` on the staging buffer, which is the acquisition memory, belongs to the take, and the scope never returns to the acquisition: the take ends in the loader or, on `RAMLOADX`, the 5 s time-out or a refused `RAMLOADGO`, in a restart as `REBOOT` (files and settings flushed; a running drive transfer is waited for; `RAMLOAD` meanwhile: `ERR RAMLOAD restarting`). During the take the glass keeps its last frame, keys (but the power key), USBTMC and file saves rest, and every console command but the `RAMLOAD*` ones is refused with `ERR taking image`.
 
 Builds with `debug-cmds` only:
 

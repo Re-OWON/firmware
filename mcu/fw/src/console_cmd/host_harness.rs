@@ -207,6 +207,17 @@ pub(crate) fn drive_with(files: &[(&str, &[u8])]) -> Vec<u8> {
     d.0
 }
 
+/// Held by a test whose harness runs on `STAGING` (`Harness::boot_on_staging`) or that reads the
+/// staging view: the one process-global buffer, so such tests run one after the other.
+pub(crate) type StagingLock = std::sync::MutexGuard<'static, ()>;
+
+/// Takes the staging lock (a test that panicked while holding it does not block the next).
+pub(crate) fn staging_lock() -> StagingLock {
+    // static-lifetime: host-test lock that serialises the staging tests
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
 /// The fw state of one harness (main.rs `State` on leaked host `Hw` and `Pending`) and the fw time.
 pub(crate) struct Harness {
     pub(crate) s: State<'static>,
@@ -233,7 +244,7 @@ impl Harness {
 
     /// `boot` with an FPGA image of the register map `map_rev`.
     fn boot_on(image: Vec<u8>, map_rev: u16) -> Harness {
-        let mut h = Harness::boot_bare_on(image, map_rev);
+        let mut h = Harness::boot_with(image, None, map_rev);
         h.attach();
         h.passes(PASSES_PER_LINE);
         h
@@ -242,15 +253,33 @@ impl Harness {
     /// `boot` without the passes after it: the FPGA log holds exactly the bus accesses of main.rs
     /// `boot`.
     pub(crate) fn boot_bare(image: Vec<u8>) -> Harness {
-        Harness::boot_bare_on(image, fpgamap::regs::MAP_REV_V3)
+        Harness::boot_with(image, None, fpgamap::regs::MAP_REV_V3)
     }
 
-    fn boot_bare_on(image: Vec<u8>, map_rev: u16) -> Harness {
+    /// `boot` on the take-run memory of the fw's own `STAGING` (zeroed arena, as after a reset),
+    /// for the tests of the RAM-loader take: what a staged image overwrites is what the passes
+    /// use. `_lock` (`staging_lock`) is held by the test for the life of the harness.
+    pub(crate) fn boot_on_staging(_lock: &StagingLock, image: Vec<u8>) -> Harness {
+        // SAFETY: the lock lets one test at a time in, and that test dropped its earlier harness
+        // (one `Harness` binding per test, reassigned), so no other reference is in use.
+        let mem = unsafe { crate::pass::state::staging_mem() };
+        *mem.arena = [[0; 2]; scope_core::take::ARENA_POINTS];
+        let mut h = Harness::boot_with(image, Some(mem), fpgamap::regs::MAP_REV_V3);
+        h.attach();
+        h.passes(PASSES_PER_LINE);
+        h
+    }
+
+    /// `boot_bare`; `staging` replaces the harness's own take-run memory.
+    fn boot_with(image: Vec<u8>, staging: Option<take_run::Mem>, map_rev: u16) -> Harness {
         drive_flash::host::load(image);
         clock::host::set_ms(0);
         usb::host::power_up();
         let hw = leak(host_hw(clock::host::clock(), map_rev));
-        let (slots, bufs) = host_owners();
+        let (slots, mut bufs) = host_owners();
+        if let Some(mem) = staging {
+            bufs.take_run = mem;
+        }
         let s = crate::boot(hw, slots, bufs, leak(Pending::default()));
         Harness { s, check: console::Console::new(), ms: 0, heard: Vec::new() }
     }
