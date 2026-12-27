@@ -22,11 +22,14 @@ STA_CLOCKS=$(cd fpga && python3 -m hds307s.clock_table sta) || exit 1   # every 
 # the analyzer does not follow EG_PHY_GCLK: data loads behind a global buffer move to its input net (VOID without a driver = exit 1)
 python3 toolchain/nextpnr_eg4/timing/gclk_through.py $P/hdssim/hds_$NAME.v $O/hds_thru.v > $O/gclk_through.txt 2>&1 \
   || { cat $O/gclk_through.txt; exit 1; }
-python3 -m prjeagle.sta.analyze --db $PRJEAGLE_DB $O/hds_thru.v $O/dec.sdf $STA_CLOCKS --tsv $O/sta.tsv > $O/sta.txt 2>&1
+python3 -m prjeagle.sta.analyze --db $PRJEAGLE_DB $O/hds_thru.v $O/dec.sdf $STA_CLOCKS --tsv $O/sta.tsv > $O/sta.txt 2>&1; rc=$?
+# 3 = a finding of the analysis (hold, untimed register): pll_post.py judges it on its own run; anything else is a broken run
+case $rc in 0|3) ;; *) echo "STA FAIL (prjeagle.sta.analyze rc=$rc: $O/sta.txt)"; tail -3 $O/sta.txt; exit 1 ;; esac
 grep -E "^clk_" $O/sta.txt | head -10
 # MCU bus pads: the clock analysis above has no pad path. Worst path from a pad to a register and from a register or pad to
 # a data pad, judged against the bus budget (docs/41 section 2)
 python3 -m prjeagle.sta.analyze --db $PRJEAGLE_DB $P/hdssim/hds_$NAME.v $O/dec.sdf --io '^exmc_' > $O/bus_io.txt 2>&1 \
   || echo "BUS_IO FAIL (prjeagle.sta.analyze --io rc != 0: $O/bus_io.txt)"
 awk -f fpga/verify/chip/bus_io.awk $O/bus_io.txt
-python3 toolchain/nextpnr_eg4/chk_dpram_tiles.py $O/routed.json 2>&1 | tail -1
+python3 toolchain/nextpnr_eg4/chk_dpram_tiles.py $O/routed.json > $O/dpram_tiles.txt 2>&1; rc=$?   # exit 1 on a violation
+tail -1 $O/dpram_tiles.txt; exit $rc

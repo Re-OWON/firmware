@@ -166,13 +166,18 @@ echo "PNR $DEV"
 touch $O/pnr_start
 # emitted-RTL sums of this job's own tree (tool versions in line 1) = the package's emit_sums.txt (the packaging step copies it)
 bash fpga/verify/emit_sums_tree.sh $O/emit_sums.txt . > $O/emit_sums.log 2>&1 &
+SUMS_PID=$!
 # the synthesis is seed-independent -> SYNTH_CACHE (flow_build.sh) = one yosys + legalize per job, the other seeds wait
 # on its lock + restore (one synthesis per seed took longer than the whole flow)
+PIDS=
 for S in $SEEDS; do
   env SYNTH_CACHE=$O/synth_cache bash fpga/verify/chip/flow_seed.sh s7pnr_s$S $S $HEAP > $O/s7pnr_s$S.run 2>&1 &
+  PIDS="$PIDS $S:$!"
 done
-wait
+SEED_RC=; for sp in $PIDS; do r=0; wait ${sp#*:} || r=$?; SEED_RC="$SEED_RC ${sp%%:*}:$r"; done
 rc=0
+# a recorded netlist may run without Amaranth: its sums are those of its own job
+wait $SUMS_PID || [ -n "${PNR_RECORDED_NL_DIR:-}" ] || { echo "PNR FAILED (emit_sums_tree.sh: $O/emit_sums.log)"; tail -3 $O/emit_sums.log; rc=1; }
 for S in $SEEDS; do
   R=$O/runs/s7pnr_s$S; L=$R/pnr.log
   [ -f $R/stamp.txt ] && echo "$DEV" >> $R/stamp.txt
@@ -181,6 +186,8 @@ for S in $SEEDS; do
   rcs=$rc; rc=0; [ -d $R ] && echo "FAILED (pnr.sh seed gates incomplete or failed: job log)" > $R/pnr_verdict.txt
   grep -q "flow rc=0" $O/s7pnr_s$S.run || { grep -q "rc=124" $O/s7pnr_s$S.run $R.out 2>/dev/null && echo "PNR FAILED (timeout, placement spin?)" \
     || echo "PNR FAILED (flow rc != 0)"; grep -m2 "^ERROR\|^FF-INIT-CHECK FAIL\|START VALUE \|Unable to find legal placement" $R.out $L 2>/dev/null | cut -c1-200; rc=1; continue; }
+  # flow_seed.sh ends 0 only when the timing analysis ran and the tile check found no violation
+  case "$SEED_RC " in *" $S:0 "*) ;; *) echo "PNR FAILED (flow_seed.sh:$SEED_RC; end of $O/s7pnr_s$S.run)"; tail -3 $O/s7pnr_s$S.run; rc=1; continue ;; esac
   # heapcfg log line: "[upstream] HeAP config 'X'"
   [ -z "${PNR_HEAPCFG:-}" ] || grep -q "HeAP config '$PNR_HEAPCFG'" $L || { echo "PNR FAILED (heapcfg not applied by $BIN)"; rc=1; continue; }
   # a hold arc the post-route repair left failing fails the seed; only a final slack < HOLD_MIN counts ('slack A -> B
