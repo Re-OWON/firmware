@@ -156,6 +156,9 @@ impl Parser {
 
     fn drop_front(&mut self, count: usize) {
         let count = count.min(self.len);
+        if count == 0 {
+            return; // called for every received byte: the held bytes stay where they are
+        }
         self.buf.copy_within(count..self.len, 0);
         self.len -= count;
     }
