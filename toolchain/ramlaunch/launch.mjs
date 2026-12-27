@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Load the RAM loader on a scope with stock firmware V8.8.2 from the command line: stock_stream.js on a serial port of this PC (Linux).
 // RAM only, no flash write.
-// usage: node launch.mjs RESIDENT.bin [--port DEVICE] [--dry | --no-usb-check]
+// usage: node launch.mjs LOADER.bin [--port DEVICE] [--dry | --no-usb-check]
 //   --port          default: the only USB serial port with the scope's stock id 5345:1234
 //   --dry           opens no port and needs no package: a stand-in answers *IDN?
 //   --no-usb-check  do not wait for the loader on USB (test on a pseudo terminal)
@@ -50,9 +50,9 @@ let options, files;
 try {
   ({values: options, positionals: files} = parseArgs({allowPositionals: true,
     options: {port: {type: "string"}, dry: {type: "boolean"}, "no-usb-check": {type: "boolean"}}}));
-  if (files.length !== 1) throw new Error("one RESIDENT.bin is needed");
+  if (files.length !== 1) throw new Error("one LOADER.bin is needed");
 } catch (err) {
-  console.error(`${err.message}\nusage: node launch.mjs RESIDENT.bin [--port DEVICE] [--dry | --no-usb-check]`);
+  console.error(`${err.message}\nusage: node launch.mjs LOADER.bin [--port DEVICE] [--dry | --no-usb-check]`);
   process.exit(2);
 }
 

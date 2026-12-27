@@ -34,9 +34,9 @@ available in Firefox or Safari). Needs <code>stock_stream.js</code> beside this 
 is a separate file that you choose here.</p>
 
 <div class="card">
-  <h2 style="font-size:1.05rem;margin-top:0">1. Pick the resident image</h2>
+  <h2 style="font-size:1.05rem;margin-top:0">1. Pick the RAM loader</h2>
   <div id="drop">
-    <p>Drop <code>resident.bin</code> here, or</p>
+    <p>Drop the RAM loader image (<code>.bin</code>) here, or</p>
     <input type="file" id="file" accept=".bin,application/octet-stream">
     <p id="fileinfo" class="muted">No file loaded.</p>
   </div>
@@ -46,7 +46,7 @@ is a separate file that you choose here.</p>
   <h2 style="font-size:1.05rem;margin-top:0">2. Connect and launch</h2>
   <div class="row">
     <button id="go" disabled>Connect &amp; launch loader</button>
-    <span id="status" class="muted">Load a resident file first.</span>
+    <span id="status" class="muted">Pick the RAM loader first.</span>
   </div>
   <progress id="prog" value="0" max="1" style="margin-top:.75rem;display:none"></progress>
 </div>
@@ -71,7 +71,7 @@ is a separate file that you choose here.</p>
   var statusEl = document.getElementById("status");
   var logEl = document.getElementById("log");
   var prog = document.getElementById("prog");
-  var resident = null;
+  var loader = null;
 
   function log(msg, cls) {
     var span = document.createElement("span");
@@ -87,13 +87,13 @@ is a separate file that you choose here.</p>
     log("navigator.serial is missing: this browser cannot talk to the serial port. Chromium-only.", "err");
   }
 
-  function loadResident(arrbuf, name) {
-    resident = new Uint8Array(arrbuf);
-    fileinfo.textContent = name + "  (" + resident.length + " bytes)";
+  function useLoader(arrbuf, name) {
+    loader = new Uint8Array(arrbuf);
+    fileinfo.textContent = name + "  (" + loader.length + " bytes)";
     fileinfo.className = "";
     try {
-      var seq = B.buildSequence(resident, B.stockZero());
-      log("Resident " + resident.length + " B. Built stream: " + seq.data.length +
+      var seq = B.buildSequence(loader, B.stockZero());
+      log("RAM loader " + loader.length + " B. Built stream: " + seq.data.length +
           " bytes in " + seq.streamPackets.length + " packets, " + seq.totalWrites + " total writes.", "ok");
       go.disabled = !("serial" in navigator);
       setStatus("Ready to launch.", "ok");
@@ -106,7 +106,7 @@ is a separate file that you choose here.</p>
 
   fileEl.addEventListener("change", function () {
     var f = fileEl.files[0]; if (!f) return;
-    f.arrayBuffer().then(function (buf) { loadResident(buf, f.name); });
+    f.arrayBuffer().then(function (buf) { useLoader(buf, f.name); });
   });
   ["dragenter", "dragover"].forEach(function (ev) {
     drop.addEventListener(ev, function (e) { e.preventDefault(); drop.classList.add("over"); });
@@ -116,7 +116,7 @@ is a separate file that you choose here.</p>
   });
   drop.addEventListener("drop", function (e) {
     var f = e.dataTransfer.files[0]; if (!f) return;
-    f.arrayBuffer().then(function (buf) { loadResident(buf, f.name); });
+    f.arrayBuffer().then(function (buf) { useLoader(buf, f.name); });
   });
 
   // the transport of stock_stream.js on a Web Serial port
@@ -141,7 +141,7 @@ is a separate file that you choose here.</p>
   }
 
   go.addEventListener("click", async function () {
-    if (!resident) return;
+    if (!loader) return;
     var port = null;
     go.disabled = true;
     try {
@@ -149,7 +149,7 @@ is a separate file that you choose here.</p>
       await port.open({ baudRate: 115200 });
       setStatus("Sending...", "muted");
       prog.style.display = "block";
-      var result = await B.launch(webSerialTransport(port), resident, {
+      var result = await B.launch(webSerialTransport(port), loader, {
         log: function (text) { log(text); },
         progress: function (sent, total) { prog.max = total; prog.value = sent; }
       });

@@ -1,11 +1,12 @@
-// Loads a program into the RAM of a scope on stock firmware V8.8.2 and starts it: builds the packets and runs the sequence.
+// Loads the RAM loader into the RAM of a scope on stock firmware V8.8.2 and starts it: builds the packets and runs the sequence.
+// Input: the loader image as its build makes it (header "RLD"); the start code behind it in RAM comes from here.
 // Used by reowon_launcher.html (browser, Web Serial) and launch.mjs (Node.js); knows neither: the port is a transport object, see launch().
 // The method: docs/50-stock-ram-launch.md. RAM only, no flash write.
 (function (root) {
   "use strict";
 
   // ---- scalar addresses (from the owner's send-sequence and build scripts) ----
-  var RES          = 0x200053D2;              // resident load address
+  var RES          = 0x200053D2;              // the loader image in the stream; the starter follows it
   var NOWIN_BASE   = 0x20002BD2;              // stream start address
   var NOWIN_WIN    = 0x200035D2;              // guaranteed window address
   var PRES_LO      = 0x2000C1D2;              // carried stock region start
@@ -13,18 +14,20 @@
   var PRES_LEN     = PRES_HI - PRES_LO;       // 0x2676 = 9846
   var NOWIN_LEN    = PRES_HI - NOWIN_BASE + 1;// 0xBC77 = 48247
   var NOWIN_RES_MAX= PRES_LO - RES;           // 0x6E00 = 28160
-  var STARTER_LEN  = 108;                     // starter appended to the image inside the resident
   var DIVERTED     = ["DMM", "CLCG", "STARTCL"]; // stock-filter prefixes no packet may start with
 
-  // ---- embedded binary constants (hex). NONE of these is the loader/resident. ----
+  // ---- embedded binary constants (hex). NONE of these is the loader. ----
   // ARM  (64 B): ":DOWNload:TXT #49999" + 0x61*44
   var ARM_HEX   = "3a444f574e6c6f61643a545854202334393939396161616161616161616161616161616161616161616161616161616161616161616161616161616161616161";
   // START (60 B): the start packet (re-arm + chain arithmetic)
   var START_HEX = "3a444f574e6c6f61643a5458546161616161616161616161616161616161616111111111e424ef0ec19f010851515151525252521906010861233141";
   // PATCH2 (32 B): load-nowin entry-1 stub (assembled from the owner's patch2 source)
   var PATCH2_HEX= "05490020c8800138088040f25067c2f20007024b184700bf4ae8002041020308";
-  // trampoline TEMPLATE (20 B, assembled from the owner's tramp source); word[16:20] is patched per resident length
+  // trampoline TEMPLATE (20 B, assembled from the owner's tramp source); word[16:20] = the address of the starter
   var TRAMP_TEMPLATE_HEX = "002002490860024b184700bf3c050020d3530020";
+  // starter (108 B, machine code of starter.S): copies the loader image to its link address 0x20002000 and enters it
+  var STARTER_HEX = "72b641f21400c4f20200016841f003010160002140f20800c4f20200072201601430013afbd140f20840c4f20200052201601430013afbd145f2d230c2f20000" +
+    "42f20001c2f20001026902f1030222f0030210f8013b01f8013b013af9d142f20000c2f20000c16808440047";
   var TXT_CMD_STR = ":DOWNload:TXT ON"; // stock command that starts the TXT handler
 
   function hexToBytes(h) {
@@ -56,13 +59,14 @@
   var ARM    = hexToBytes(ARM_HEX);        // 64 B
   var START  = hexToBytes(START_HEX);      // 60 B
   var PATCH2 = hexToBytes(PATCH2_HEX);     // 32 B
+  var STARTER= hexToBytes(STARTER_HEX);    // 108 B
   var TXT_CMD= asciiToBytes(TXT_CMD_STR);  // 16 B
   var FILLER = fillBytes(64, 0x5a);        // 0x5A*64
 
-  // tramp = template with bytes [16:20] = LE( (RES + residentLen - STARTER_LEN) | 1 )
-  function patchTramp(residentLen) {
+  // tramp = template with bytes [16:20] = LE( (RES + loaderLen) | 1 ), the starter
+  function patchTramp(loaderLen) {
     var t = hexToBytes(TRAMP_TEMPLATE_HEX).slice(); // 20 B
-    var starterAddr = ((RES + (residentLen - STARTER_LEN)) | 1) >>> 0;
+    var starterAddr = ((RES + loaderLen) | 1) >>> 0;
     t.set(le32(starterAddr), 16);
     return t;
   }
@@ -94,16 +98,27 @@
     return false;
   }
 
-  // nowin_stream(resident, stock) -> {data, packets}
-  function nowinStream(resident, stock, tramp) {
-    if (!(resident.length > 0 && resident.length <= NOWIN_RES_MAX))
-      throw new Error("resident program must be 1.." + NOWIN_RES_MAX + " bytes, got " + resident.length);
+  // The file is a loader image: magic "RLD" at 0, its own length at 16, a multiple of 4 (the starter behind it is Thumb code).
+  function checkLoader(loader) {
+    if (loader.length < 20 || String.fromCharCode(loader[0], loader[1], loader[2]) !== "RLD")
+      throw new Error("this file is not a RAM loader image");
+    var length = (loader[16] | loader[17] << 8 | loader[18] << 16 | loader[19] << 24) >>> 0;
+    if (length !== loader.length || length % 4)
+      throw new Error("the RAM loader image is damaged: its header says " + length + " bytes, the file has " + loader.length);
+    if (length + STARTER.length > NOWIN_RES_MAX)
+      throw new Error("the RAM loader image is too long: " + length + " bytes, at most " + (NOWIN_RES_MAX - STARTER.length));
+  }
+
+  // nowinStream(loader, stock) -> {data, packets}
+  function nowinStream(loader, stock, tramp) {
+    checkLoader(loader);
     if (stock.length !== PRES_LEN)
       throw new Error("stock bytes must be exactly " + PRES_LEN + ", got " + stock.length);
 
     var data = fillBytes(NOWIN_LEN, 0x5a);
     data.set(nowinHead(tramp), NOWIN_WIN - NOWIN_BASE);   // window image at 0x200035D2
-    data.set(resident,         RES      - NOWIN_BASE);    // resident at 0x200053D2
+    data.set(loader,           RES      - NOWIN_BASE);    // loader image at 0x200053D2
+    data.set(STARTER,          RES      - NOWIN_BASE + loader.length);
     data.set(stock,            PRES_LO  - NOWIN_BASE);    // carried stock bytes at 0x2000C1D2
     data[data.length - 1] = 0;                            // clear the raw-mode flag byte
 
@@ -121,7 +136,6 @@
     var pk = [];
     for (var i = 0; i < bounds.length - 1; i++) pk.push(data.slice(bounds[i], bounds[i + 1]));
 
-    if (startsDiverted(resident, 0)) throw new Error("resident starts with a diverted prefix");
     var tot = 0; for (i = 0; i < pk.length; i++) {
       tot += pk[i].length;
       if (startsDiverted(pk[i], 0) || pk[i].length === 0 || pk[i].length > 64) throw new Error("internal error building the stream");
@@ -130,11 +144,11 @@
     return { data: data, packets: pk };
   }
 
-  // Full ordered write sequence, exactly nowin_steps(resident, stock, 0.5, 0.003) + the leading *IDN?.
+  // Full ordered write sequence, with the leading *IDN?.
   // Returns { ops, data, streamPackets, tramp, totalWrites }.
-  function buildSequence(resident, stock) {
-    var tramp = patchTramp(resident.length);
-    var sr = nowinStream(resident, stock, tramp);
+  function buildSequence(loader, stock) {
+    var tramp = patchTramp(loader.length);
+    var sr = nowinStream(loader, stock, tramp);
     var ops = [
       { kind: "idn" },                                           // *IDN? (write + read, expect OWON)
       { kind: "wait", ms: 200 },                                 // wait 0.2
@@ -158,16 +172,16 @@
     return { ops: ops, data: sr.data, streamPackets: sr.packets, tramp: tramp, totalWrites: writes };
   }
 
-  // Load `resident` into the RAM of the scope and start it, over a transport:
+  // Load the image `loader` into the RAM of the scope and start it, over a transport:
   //   send(bytes)   -> Promise, done when the bytes have LEFT the PC. One call = one USB transfer: the stock firmware reads a transfer
   //                    as one command, so two short packets in one transfer are lost.
   //   receive(ms)   -> Promise of a Uint8Array: everything that arrives within `ms`
   // report (optional): log(text), progress(sent, total).
   // Ends with {sent, total, last}: last = "sent", or the error text of the last packet, whose failure is normal (the program it starts
   // takes the USB port away). Any earlier failure rejects. The caller checks on the USB bus whether the program runs.
-  async function launch(transport, resident, report) {
+  async function launch(transport, loader, report) {
     var log = (report && report.log) || function () {}, progress = (report && report.progress) || function () {};
-    var seq = buildSequence(resident, new Uint8Array(PRES_LEN)), sent = 0, total = seq.totalWrites, last = "sent";
+    var seq = buildSequence(loader, new Uint8Array(PRES_LEN)), sent = 0, total = seq.totalWrites, last = "sent";
     async function send(bytes) {
       try { await transport.send(bytes); }
       catch (e) { if (sent < total - 1) throw new Error("packet " + (sent + 1) + " of " + total + ": " + e.message); last = e.message; }
@@ -197,7 +211,7 @@
 
   root.ReowonStockStream = {
     RES: RES, NOWIN_BASE: NOWIN_BASE, NOWIN_WIN: NOWIN_WIN, PRES_LO: PRES_LO, PRES_HI: PRES_HI,
-    PRES_LEN: PRES_LEN, NOWIN_LEN: NOWIN_LEN, NOWIN_RES_MAX: NOWIN_RES_MAX, STARTER_LEN: STARTER_LEN,
+    PRES_LEN: PRES_LEN, NOWIN_LEN: NOWIN_LEN, NOWIN_RES_MAX: NOWIN_RES_MAX, STARTER: STARTER,
     ARM: ARM, START: START, PATCH2: PATCH2, TXT_CMD: TXT_CMD, FILLER: FILLER,
     hexToBytes: hexToBytes, asciiToBytes: asciiToBytes, concat: concat, fillBytes: fillBytes, le32: le32,
     patchTramp: patchTramp, windowPacket: windowPacket, nowinHead: nowinHead,
