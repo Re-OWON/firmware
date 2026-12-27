@@ -1,0 +1,17 @@
+[package]
+name = "loader-agreement"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "Host tests that the RAM loader's own copies of the flash map, formats, CRC, battery floor and page 0 writer agree with the bootloader, the app and the FPGA crate; tests only, never in a firmware image"
+
+[dev-dependencies]
+ramloader = { path = "../ramloader" }
+boot = { package = "hds307s-boot", path = "../boot" }   # layout, update, package, swap, crc and link.x
+app = { path = "../app" }                # low_battery
+fpgamap = { path = "../fpgamap" }        # image, spi1bus
+settings = { path = "../settings" }      # loader_image
+drivers = { path = "../drivers" }        # drive_flash
+
+[lints]
+workspace = true
