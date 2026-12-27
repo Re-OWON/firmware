@@ -34,7 +34,7 @@ use core::fmt::Write;
 impl Line {
     /// Writes each byte as two lower-case hex digits (a dump line); `Err` when the line is cut.
     pub(crate) fn put_hex(&mut self, bytes: impl IntoIterator<Item = u8>) -> core::fmt::Result {
-        bytes.into_iter().try_for_each(|b| write!(self, "{b:02x}"))
+        bytes.into_iter().try_for_each(|b| write!(self, "{:02x}", u32::from(b)))
     }
 }
 

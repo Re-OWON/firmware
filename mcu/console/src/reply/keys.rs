@@ -104,7 +104,7 @@ pub fn gen(o: GenOutcome) -> impl ReplyText {
                 write!(
                     out,
                     "GEN on band {:04x} ref {} gain {} phase {:012x}",
-                    band_word,
+                    u32::from(band_word),
                     u32::from(band_ref),
                     u32::from(gain),
                     phase
@@ -112,7 +112,9 @@ pub fn gen(o: GenOutcome) -> impl ReplyText {
             }
             GenOutcome::Off => write!(out, "GEN off"),
             GenOutcome::NoMaster => write!(out, "GEN no master"),
-            GenOutcome::NotClean { id } => write!(out, "GEN not clean image {id:04x}"),
+            GenOutcome::NotClean { id } => {
+                write!(out, "GEN not clean image {:04x}", u32::from(id))
+            }
             GenOutcome::Busy => write!(out, "GEN busy"),
         };
     })
@@ -153,10 +155,10 @@ pub fn gen_ui(st: &ui::gen_screen::GenUiState) -> impl ReplyText + '_ {
         let _ = write!(
             out,
             " md {:02x},{:02x},{:02x},{:02x} nt {}",
-            m[0],
-            m[1],
-            m[2],
-            m[3],
+            u32::from(m[0]),
+            u32::from(m[1]),
+            u32::from(m[2]),
+            u32::from(m[3]),
             match st.note.text() {
                 "" => "-",
                 t => t,
@@ -178,7 +180,7 @@ pub fn acq(o: AcqOutcome) -> impl ReplyText {
             AcqOutcome::Started { tb } => write!(out, "ACQ started tb {}", u32::from(tb as u8)),
             AcqOutcome::NoCal => write!(out, "ACQ ERR calibration record"),
             AcqOutcome::NotClean { id, map_rev } => {
-                write!(out, "ACQ ERR image id {:04x} map_rev {}", id, u32::from(map_rev))
+                write!(out, "ACQ ERR image id {:04x} map_rev {}", u32::from(id), u32::from(map_rev))
             }
         };
     })
