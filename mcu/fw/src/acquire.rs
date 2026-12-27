@@ -27,6 +27,8 @@ use generator::Generator;
 use scan_host::ClockScanHost;
 #[cfg(feature = "debug-cmds")]
 pub use scan_host::PHASE_LOG_LEN; // PHASE LOG? pages
+#[cfg(feature = "debug-cmds")]
+pub(crate) use scan_host::ScanLog; // its memory: pass::state
 
 use app::command::GenError;
 pub use fpgamap::phase::{Check, How, KeyUse};

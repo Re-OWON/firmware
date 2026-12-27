@@ -54,8 +54,8 @@ pub fn stat(out: &mut Line, s: &Stat) {
         s.saves,
         s.save_errors,
         s.table_refused,
-        u8::from(s.pc_writes_stopped),
-        u8::from(s.stale),
+        u32::from(s.pc_writes_stopped),
+        u32::from(s.stale),
         s.stale_refused
     );
     // no `write!` and no loop: both would add to the fast flash

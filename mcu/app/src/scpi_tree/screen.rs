@@ -10,6 +10,7 @@ use scope_core::channel::ChannelId;
 use scope_core::fe::PX_PER_DIV;
 use scope_core::measure::{self, Value};
 use scope_core::num::cold::div_round;
+use scope_core::text::rounded;
 use scope_core::user;
 use scope_core::window::SCREEN_POINTS;
 use scpi::{Call, Error, Node, Response, Stop};
@@ -61,14 +62,13 @@ pub(super) fn head_json(i: &Remote, w: &mut dyn Write) -> fmt::Result {
     let tb_ns_now = setup.tb.ns() as i64;
     w.write_str("{\"TIMEBASE\":{\"SCALE\":\"")?;
     w.write_str(setup.tb.label())?;
+    w.write_str("\",\"HOFFSET\":")?;
+    let h_offset_px =
+        div_round(setup.h_pos_ps.saturating_mul(i64::from(PX_PER_DIV)), tb_ns_now * 1000);
+    rounded(w, h_offset_px, 0, 0)?;
     write!(
         w,
-        "\",\"HOFFSET\":{}}},",
-        div_round(setup.h_pos_ps.saturating_mul(i64::from(PX_PER_DIV)), tb_ns_now * 1000)
-    )?;
-    write!(
-        w,
-        "\"SAMPLE\":{{\"FULLSCREEN\":{n},\"SLOWMOVE\":-1,\"DATALEN\":{len},\"SAMPLERATE\":\"",
+        "}},\"SAMPLE\":{{\"FULLSCREEN\":{n},\"SLOWMOVE\":-1,\"DATALEN\":{len},\"SAMPLERATE\":\"",
         n = SCREEN_POINTS,
         len = i.screen_len()
     )?;

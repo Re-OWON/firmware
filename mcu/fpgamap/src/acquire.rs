@@ -267,6 +267,11 @@ impl Acquire {
         &self.choice
     }
 
+    /// The same, to drop its scan log (`Choice::forget_log`).
+    pub fn phase_mut(&mut self) -> &mut Choice {
+        &mut self.choice
+    }
+
     /// The next start() scans the phase (Self-cal with the inputs open, console PHASE SCAN), the
     /// stored phase is replaced by a clean result. Called only past `console::scan_gate` (Go),
     /// directly before its start(): the forced scan is one-shot and start() drops it also on its

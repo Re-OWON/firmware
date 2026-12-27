@@ -212,6 +212,11 @@ impl Choice {
         self.log_count
     }
 
+    /// The host gave the log's memory to another use: the last scan has no records left.
+    pub fn forget_log(&mut self) {
+        self.log_count = 0;
+    }
+
     /// A new configuration is loaded (RELOAD): the next establish chooses again.
     pub fn forget(&mut self) {
         self.chosen = None;

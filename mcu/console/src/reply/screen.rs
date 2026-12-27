@@ -56,9 +56,9 @@ pub(crate) fn wrong_image(command: &str, need: ImageId, read: ImageId) -> impl R
         let _ = write!(
             out,
             "ERR {command} needs the fpga image {:04x} map_rev {}, read {:04x} map_rev {}",
-            need.id,
+            u32::from(need.id),
             u32::from(need.map_rev),
-            read.id,
+            u32::from(read.id),
             u32::from(read.map_rev)
         );
     })

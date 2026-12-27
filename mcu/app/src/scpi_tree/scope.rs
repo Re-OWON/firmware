@@ -372,7 +372,8 @@ fn serial_data2_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result
     write!(
         out,
         "{}",
-        (v[Setting::TriggerByteHi as usize] & 15) << 4 | (v[Setting::TriggerByteLo as usize] & 15)
+        u32::from(v[Setting::TriggerByteHi as usize] & 15) << 4
+            | u32::from(v[Setting::TriggerByteLo as usize] & 15)
     )?;
     Ok(())
 }

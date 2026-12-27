@@ -306,7 +306,7 @@ impl fmt::Display for Message<'_> {
             Message::GenLimit { max_mv, ohm } => {
                 write!(f, "Max {}{UNIT_GAP}Vpp at ", Milli(max_mv))?;
                 match ohm {
-                    Some(ohm) => return write!(f, "{ohm}{UNIT_GAP}{OHM_TEXT}"),
+                    Some(ohm) => return write!(f, "{}{UNIT_GAP}{OHM_TEXT}", u32::from(ohm)),
                     None => "High Z",
                 }
             }
