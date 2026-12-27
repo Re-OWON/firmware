@@ -137,6 +137,7 @@ class LoaderModel:
         self.next_seq = None
         self.last_reply = None
         self.unfinished = set()          # README "Write engine": an area with an erased unit and no validity mark
+        self.layout_kept = None          # RAM: layout read from the flash at the first need of a start of the loader
         self.session_clear()
         self.executed = Counter()        # commands executed, not repeated from the cache
         self.erased, self.programmed = [], []     # (area, offset of the unit) in the order done
@@ -159,10 +160,13 @@ class LoaderModel:
 
     def session_clear(self):
         self.proven, self.checked, self.stream, self.boot_ready = False, None, None, None
-        self.ours_now = False            # RAM flag: a BOOT was finished in this session, so the rules of ours hold until the next HELLO
 
     def layout(self):
-        return "ours" if self.ours_now else self.unit.layout()
+        """engine/mod.rs ours(): the flash is read once per start of the loader and the answer kept, so a half written page 0 does
+        not change it inside a start; a finished BOOT sets it to ours. Only a restart of the loader forgets it."""
+        if self.layout_kept is None:
+            self.layout_kept = self.unit.layout()
+        return self.layout_kept
 
     def access_of(self, name):
         """The access of a row now: ours = the table; original = only BOOT whole; unknown = every row read only (design section 1, areas.rs)."""
@@ -198,6 +202,7 @@ class LoaderModel:
         self.last_reply = (frame, cost)
         if self.restart_now:
             self.restart_now, self.next_seq, self.last_reply, self.unfinished = False, None, None, set()
+            self.layout_kept = None
             self.session_clear()
         return frame, cost
 
@@ -309,7 +314,7 @@ class LoaderModel:
         else:
             self.unit.put("boot", 0, image)
             self.unfinished.discard("boot")
-            self.ours_now = True              # loader: `ours` is set after a finished BOOT, the same session goes on with the rules of ours
+            self.layout_kept = "ours"         # loader: `ours` is set after a finished BOOT, the same session goes on with the rules of ours
         self.busy_after = BOOT_WRITE_S
         self.boot_ready = None
         self.gone = self.hang_after_commit
