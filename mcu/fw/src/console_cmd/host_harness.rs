@@ -334,7 +334,7 @@ impl Harness {
     /// harness's (console_cmd keys.rs `console_keys` KeyCmd::Press / SetupQuery, device.rs
     /// `console_device` Gen / GenQuery, screen.rs `console_screen` NoteQuery / GenUiQuery /
     /// CalibQuery / Shot, scpi.rs `console_scpi`, the starts
-    /// of keys.rs ACQ / FFT, take_run.rs SHADOW DEPTH and selfcal.rs SCAL GAIN / TRIM, PHASE SCAN;
+    /// of keys.rs ACQ / FFT, take_run.rs SHADOW .. and selfcal.rs SCAL GAIN / TRIM, PHASE SCAN;
     /// a line the editor answers itself).
     fn routed(&mut self, text: &str) {
         for &b in text.as_bytes() {

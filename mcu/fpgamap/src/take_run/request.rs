@@ -28,3 +28,22 @@ pub struct RunReads {
     /// carries the FFT take.
     pub decode: Option<scope_core::take::DecodeTake>,
 }
+
+impl TakeRunner<'_> {
+    /// The record depth override of `SHADOW DEPTH` (None = the menu's depth, always without
+    /// `debug-cmds`).
+    pub fn depth(&self) -> Option<Depth> {
+        #[cfg(feature = "debug-cmds")]
+        let depth = self.depth;
+        #[cfg(not(feature = "debug-cmds"))]
+        let depth = None;
+        depth
+    }
+
+    /// `SHADOW DEPTH`: the record depth override, None = the menu's depth (the caller re-applies
+    /// the menu and restarts the acquisition).
+    #[cfg(feature = "debug-cmds")]
+    pub fn set_depth(&mut self, depth: Option<Depth>) {
+        self.depth = depth;
+    }
+}

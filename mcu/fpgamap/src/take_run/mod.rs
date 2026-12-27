@@ -523,23 +523,6 @@ impl Default for TakeRunBufs {
 pub type RefWords = [[u16; scope_core::refwave::COLS]; scope_core::refwave::SLOTS];
 
 impl<'a> TakeRunner<'a> {
-    /// The record depth override of `SHADOW DEPTH` (None = the menu's depth, always without
-    /// `debug-cmds`).
-    pub fn depth(&self) -> Option<Depth> {
-        #[cfg(feature = "debug-cmds")]
-        let depth = self.depth;
-        #[cfg(not(feature = "debug-cmds"))]
-        let depth = None;
-        depth
-    }
-
-    /// `SHADOW DEPTH`: the record depth override, None = the menu's depth (the caller re-applies
-    /// the menu and restarts the acquisition).
-    #[cfg(feature = "debug-cmds")]
-    pub fn set_depth(&mut self, depth: Option<Depth>) {
-        self.depth = depth;
-    }
-
     /// Sets the FFT view config (every console FFT site of the fw).
     pub fn set_fft_view(&mut self, f: &fft::Fft) {
         self.res.view.set(f);
