@@ -1,7 +1,7 @@
 //! The image of the RAM loader (crate `ramloader`) as its starters see it: a 32-byte header, then
-//! the code. The starters are our app (console commands) and the own bootloader
-//! (`1:/RAMLOAD.BIN`): both hold the image in RAM, call `check`, put it at `LINK_ADDR` and branch
-//! to `LINK_ADDR + entry_offset`. Nothing else is shared with the starter.
+//! the code. The starters are our app (console commands) and the own bootloader (the serial port of
+//! its rescue): both hold the image in RAM, call `check`, put it at `LINK_ADDR` and branch to
+//! `LINK_ADDR + entry_offset`. Nothing else is shared with the starter.
 //!
 //! The image is linked so the header sits first (link script `.header`); the linker fills every
 //! field but the CRC, and a small host step fills the CRC once the bytes exist. The constants here

@@ -47,6 +47,7 @@ pub mod calib;
 pub mod crash_count;
 pub(crate) mod fixed_file;
 pub mod loader_image;
+pub mod loader_take;
 pub mod nref;
 mod store;
 pub mod table;
