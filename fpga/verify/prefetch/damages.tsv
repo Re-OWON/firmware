@@ -7,7 +7,7 @@ reader.py	self.rd.rvalid & self.run & ~stale	self.rd.rvalid & self.run	main	word
 prefetch.py	store.level < FIFO_DEPTH - FIFO_MARGIN	store.level < FIFO_DEPTH + FIFO_MARGIN	main	level row full_dual_1
 
 # a window that starts in the middle of a store word starts at the word
-prefetch.py	skip.eq(self.skip)	skip.eq(0)	main	word row single_start3
+prefetch.py	skip_left.eq(self.skip)	skip_left.eq(0)	main	word row single_start3
 
 # PEAK: maximum of CH1 and minimum of CH2 change places
 prefetch.py	Cat(b[0], b[2], b[1], b[3])	Cat(b[0], b[1], b[2], b[3])	main	word row peak_start0
