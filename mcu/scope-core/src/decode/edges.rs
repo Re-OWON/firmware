@@ -90,6 +90,7 @@ impl Edges {
     }
 
     /// The next sample (2 x code, meas_stream::v2); the edge when the level changed.
+    #[inline(never)] // one copy for the three `feed`s (size)
     fn step(&mut self, v2: i16) -> Option<Edge> {
         let at = self.idx;
         self.idx += 1;
