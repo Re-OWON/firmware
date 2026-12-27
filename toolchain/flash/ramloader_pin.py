@@ -26,7 +26,7 @@ PIN_FILE = os.path.join(HERE, "ramloader.pin")
 PAGE_FILE = os.path.join(HERE, "ramloader.html")
 PAGE_LINE = re.compile(r"^const LOADER_PIN = (?:null|'([^'\n]*)');$", re.M)
 FIELDS = {"sha256", *W.LoaderImage._fields}
-READ_ONLY_END = "_sdata"         # mcu/ramloader/link.x: `.data` follows the read-only sections
+READ_ONLY_END = "_sdata"         # ramloader/link.x: `.data` follows the read-only sections
 
 
 def pin_text(sha256, image):

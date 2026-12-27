@@ -1,0 +1,5 @@
+[build]
+target = "thumbv7em-none-eabihf"   # GD32F303 = Cortex-M4F
+
+[target.thumbv7em-none-eabihf]
+rustflags = ["-C", "link-arg=-Tramloader.x"]

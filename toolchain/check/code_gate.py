@@ -21,6 +21,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)   # python -I: no script directory on the path
 from rust_text import brace_map, mask_rust, rust_functions, rust_tokens  # noqa: E402
 ROOT = os.path.abspath(os.environ.get('CODE_GATE_ROOT') or os.path.join(HERE, '..', '..'))
+# The Rust trees: the embedded workspace and the RAM loader, which is its own workspace beside it (own lock file, own target)
+RUST_TOPS = ['mcu', 'ramloader']
 SKIP_DIRS = {'target', 'vendor', '__pycache__', '.git', 'node_modules'}
 # S8 of the page: limits of a function, a parameter list, a file; WIDE_MAX = script line columns
 FN_MAX, PARAMS_MAX, FILE_MAX, WIDE_MAX = 100, 7, 800, 160
@@ -178,7 +180,7 @@ def read_rows(name):
 def measure():
     """{(kind, path, item): number} of every item over its limit, and {(path, 'allow'): count}: what --write-sizes lists."""
     got = {}
-    for rel in rel_files(['mcu'], ('.rs',)):
+    for rel in rel_files(RUST_TOPS, ('.rs',)):
         fns, total = rust_sizes(rel)
         for n, lines, params in fns:
             keep(got, 'fnlines', rel, n, lines, FN_MAX)
@@ -324,7 +326,7 @@ PATH_USES = re.compile(r'#\[[^\]]*?\bpath\s*=\s*"([^"]+)"|\binclude(?:_str|_byte
 def check_paths():
     """A #[path] or include! whose target is outside its crate, outside test code, and not listed."""
     msgs = []
-    for rel in rel_files(['mcu'], ('.rs',)):
+    for rel in rel_files(RUST_TOPS, ('.rs',)):
         if is_test_file(rel):
             continue
         text = text_of(rel)
@@ -333,7 +335,7 @@ def check_paths():
         for m in PATH_USES.finditer(text):
             if mask[m.start():m.start() + 6].strip() == '':
                 continue                                # inside a comment
-            crate = '/'.join(rel.split('/')[:2]) + '/'
+            crate = 'ramloader/' if rel.startswith('ramloader/') else '/'.join(rel.split('/')[:2]) + '/'
             base = crate if m.group(3) else os.path.dirname(rel)    # CARGO_MANIFEST_DIR: the crate
             target = os.path.normpath(os.path.join(base, (m.group(3) or m.group(1) or m.group(2)).lstrip('/')))
             near = attributes_of(text, m)
@@ -381,7 +383,7 @@ def check_allow():
     exempt = {r[1] for r in rows if r[0] == 'exempt' and r[2] == 'allow'}
     listed = {r[1]: int(r[3]) for r in rows if r[0] == 'allow'}
     msgs = []
-    for rel in rel_files(['mcu'], ('.rs',)):
+    for rel in rel_files(RUST_TOPS, ('.rs',)):
         n = len(re.findall(r'#!?\[[^\]]*?\ballow\s*\(', mask_rust(text_of(rel))))
         if n and rel not in exempt and n > listed.get(rel, 0):
             msgs.append(f'{rel}: {n} `allow(` attribute(s), listed {listed.get(rel, 0)}: use `#[expect(.., reason = "..")]`')
@@ -392,7 +394,7 @@ def lint_switches():
     """Lints switched off outside an attribute: `"allow"` in a lints table (only too_many_arguments, held by sizes.tsv), a crate
     without `[lints] workspace = true` (or, as its own workspace, a lints table), `cap-lints` or `-A` in a cargo config."""
     msgs = []
-    for rel in rel_files(['mcu'], ('.toml',)):
+    for rel in rel_files(RUST_TOPS, ('.toml',)):
         doc = tomllib.loads(text_of(rel))
         tables = [doc.get('lints', {}), doc.get('workspace', {}).get('lints', {})]
         for tool in [t for table in tables for t in table.values() if isinstance(t, dict)]:
@@ -423,7 +425,7 @@ def check_coding():
 
 def style_files():
     """Rust below mcu/, Python below fpga/, and the exported tool scripts (toolchain/ entries of paths.txt)."""
-    rs = [f for f in rel_files(['mcu'], ('.rs',)) if not f.startswith('mcu/host/target/')]
+    rs = [f for f in rel_files(RUST_TOPS, ('.rs',)) if not f.startswith('mcu/host/target/')]
     paths = os.path.join(ROOT, 'toolchain', 'publish', 'paths.txt')
     lines = [l.split('  #')[0].strip() for l in open(paths, encoding='utf-8')] if os.path.exists(paths) else []
     keep_ = [l for l in lines if l.startswith('toolchain/')]
@@ -536,7 +538,7 @@ def mcu_style_msgs(kept):
     """Absolute: a line of mcu/**/*.rs that breaks a class of STYLE_PATTERNS and has no row in style_reasons.txt, whatever the base."""
     out = []
     for rel in style_files():
-        if not (rel.startswith('mcu/') and rel.endswith('.rs')):
+        if not (rel.startswith(('mcu/', 'ramloader/')) and rel.endswith('.rs')):
             continue
         for comment, whole in comment_lines(rel):
             out += [f'{rel}: class "{name}" (a kept line has a row in toolchain/publish/style_reasons.txt): {whole.strip()[:90]}'
@@ -578,7 +580,7 @@ def compare_style(mcu_absolute):
         return [f'the base {rev[:10]} is HEAD{why} (set GATE_BASE to the commit before the change)']
     msgs, saved, moved = [], dict(_TEXT), renamed_paths(rev)
     for rel in style_files():
-        if mcu_absolute and rel.startswith('mcu/') and rel.endswith('.rs'):
+        if mcu_absolute and rel.startswith(('mcu/', 'ramloader/')) and rel.endswith('.rs'):
             continue
         now = style_counts(rel)
         if not now:
@@ -626,13 +628,13 @@ CHECKS = {'sizes': check_sizes, 'edges': check_edges, 'paths': check_paths, 'inp
 
 
 def check_fmt():
-    """`cargo fmt --check` on the workspace and on mcu/host (vendor/rustfmt.toml leaves the vendored crates out)."""
+    """`cargo fmt --check` on the workspace, on mcu/host and on ramloader (vendor/rustfmt.toml leaves the vendored crates out)."""
     home = os.path.expanduser('~/.cargo/bin/cargo')
     cargo = home if os.path.exists(home) else 'cargo'
     msgs = []
-    for manifest in ('mcu/Cargo.toml', 'mcu/host/Cargo.toml'):
+    for manifest in ('mcu/Cargo.toml', 'mcu/host/Cargo.toml', 'ramloader/Cargo.toml'):
         r = subprocess.run([cargo, 'fmt', '--manifest-path', os.path.join(ROOT, manifest), '--check', '--', '-l'],
-                           capture_output=True, text=True, cwd=os.path.join(ROOT, 'mcu'))
+                           capture_output=True, text=True, cwd=os.path.join(ROOT, manifest.split('/')[0]))
         if r.returncode:
             msgs += [f'not formatted: {os.path.relpath(l, ROOT)}' for l in r.stdout.splitlines() if l.startswith('/')] or [r.stdout + r.stderr]
     return msgs
@@ -664,19 +666,21 @@ def host_triple():
 
 def clippy_runs():
     """[(name, cwd, cargo args)] of check_clippy."""
-    mcu = os.path.join(ROOT, 'mcu')
+    mcu, loader = os.path.join(ROOT, 'mcu'), os.path.join(ROOT, 'ramloader')
     host = ['--target', host_triple()]
     return [('host', mcu, ['--workspace', '--exclude', 'hds307s-fw', '--all-targets'] + host),
             ('fw tests', mcu, ['-p', 'hds307s-fw', '--tests'] + host),
             ('thumb', mcu, ['--workspace', '--exclude', 'fpga-model']),
             ('thumb rescue', mcu, ['--workspace', '--exclude', 'fpga-model', '--features', 'rescue']),
-            ('mcu/host', os.path.join(mcu, 'host'), ['--all-targets'])]
+            ('mcu/host', os.path.join(mcu, 'host'), ['--all-targets']),
+            ('ramloader host', loader, ['--all-targets'] + host),
+            ('ramloader thumb', loader, [])]
 
 
 def check_clippy():
     """Any clippy warning fails: the host target of the workspace (tests included), the test code of fw (its host
     harness; the thumb build has none), the thumb target of fw and boot without and with `--features rescue`, and
-    mcu/host (its own workspace). The lint list is `[workspace.lints]` of mcu/Cargo.toml."""
+    mcu/host and ramloader (own workspaces, host and thumb). The lint list is `[workspace.lints]` of mcu/Cargo.toml (copied into each)."""
     msgs = []
     for name, cwd, args in clippy_runs():
         msgs += [f'{name}: {m}' for m in cargo_findings(cwd, args)]

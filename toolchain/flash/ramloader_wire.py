@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """The wire of the RAM loader on the host side: frames, the request/reply link with its resends and deadlines, and the plain
-sentence of every refusal. The specification is mcu/ramloader/README.md; this module only speaks it.
+sentence of every refusal. The specification is ramloader/README.md; this module only speaks it.
 Reads: nothing. Writes: nothing. A library (ramloader.py and ramloader_model.py import it); run directly it refuses any argument."""
 import struct
 import sys
@@ -11,7 +11,7 @@ SYNC = bytes([0xD5, 0xA5, 0x52, 0x4C])
 HEADER_LEN, MAX_PAYLOAD, CRC_LEN = 9, 1024, 4
 PROTOCOL = 1
 REPLY_FLAG, ERROR_KIND = 0x80, 0xFF
-IDLE_S = 0.100               # mcu/ramloader/src/protocol/frame.rs IDLE_MS: a frame cut for this long is given up by the loader
+IDLE_S = 0.100               # ramloader/src/protocol/frame.rs IDLE_MS: a frame cut for this long is given up by the loader
 TICK_S = 1e-6               # clock resolution slack: a wait that ends a rounding error before its time must not turn into a busy loop
 SILENCE_S = 0.250            # README "Receiving": no reply within this long, then wait this long again before the resend
 PIECE_BYTES = 1004           # README "Data piece": what a host sends per piece (the payload limit allows 1006)
@@ -132,7 +132,7 @@ def reply_deadline_s(length=0, unit_bytes=0):
     """Seconds the loader may take for one request before it counts as lost. `length`: bytes the command runs over (CRC and PROOF: the
     range; the last piece of a CHECK or WRITE: the whole stream, which it checks or reads back); `unit_bytes`: the erase unit a WRITE
     piece may have to erase (0 = none). That is EVERY WRITE piece, not only the one that crosses the end of a unit: the engine works in
-    4 KB windows (mcu/ramloader/src/engine/stream.rs process_unit) and erases the 64 KB block at the piece that closes the first
+    4 KB windows (ramloader/src/engine/stream.rs process_unit) and erases the 64 KB block at the piece that closes the first
     differing window, and the old validity mark (FPGA block 0, the APP record page: pre_erase_mark) at the first window."""
     unit = UNIT_TRIES * (UNIT_TRY_S + UNIT_TRY_S_PER_64K * unit_bytes / 65536) if unit_bytes else 0.0
     return BASE_S + length / SCAN_BYTES_PER_S + unit
