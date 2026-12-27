@@ -149,6 +149,10 @@ ASSERT of `memory.x`). `toolchain/flash/stack_frames.sh` prints that margin and 
 `TakeRunner::poll`, `Sweep::step`) lies above the limit, a symbol of the cold list lies below it (script check 6), per-band
 draw code calls slow code that the allow-list of `memory.x` does not name, or a frame is > 1 KB (`main` <= 2 KB).
 
+The linker keeps one copy of functions and literals with equal bytes (`fw/build.rs`). The copy lies where the first of them in
+link order belongs; when that is the slow flash for a function of the hot path, `stack_frames.sh` reports the slow call. Two
+names can therefore have one address in the symbol list and in a back trace.
+
 ## Optimization levels and marks (`Cargo.toml`)
 
 The release level is "z" (size); `Cargo.toml` names the packages at "s" with the reason. A generic function takes the level of
