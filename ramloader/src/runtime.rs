@@ -2,6 +2,34 @@
 //! few flags, so they are tested on the host; the binary's run loop only wires them to the clock,
 //! the USB device and the power key.
 
+use crate::protocol::Reply;
+
+/// What a reply tells the run loop to do once the reply has left the port.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Action {
+    Reset,
+    PowerOff,
+}
+
+/// The action that follows `reply`. Every reply is named, so a new one needs its decision here.
+pub const fn action_after(reply: &Reply<'_>) -> Option<Action> {
+    match reply {
+        Reply::Reset => Some(Action::Reset),
+        Reply::Off => Some(Action::PowerOff),
+        Reply::Hello(_)
+        | Reply::Crc { .. }
+        | Reply::Read(_)
+        | Reply::Check(_)
+        | Reply::Write(_)
+        | Reply::Boot(_)
+        | Reply::Committed
+        | Reply::Proven
+        | Reply::Status(_)
+        | Reply::Image(_)
+        | Reply::Error { .. } => None,
+    }
+}
+
 /// The serial port counts as open while the device is configured AND the host asserts DTR (its end
 /// of the port is open). Either one dropping means the port is closed.
 pub const fn port_open(configured: bool, dtr: bool) -> bool {
@@ -98,6 +126,65 @@ impl<const HOLD: u32> PowerKey<HOLD> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::protocol::{
+        AreaSet, AreaTable, Hello, Kind, Phase, Progress, Reason, RunningImage, Stage, Status,
+    };
+
+    /// The reply the loader gives to an accepted request of `kind`.
+    fn reply_to(kind: Kind) -> Reply<'static> {
+        let progress = Progress { next_offset: 0, stage: Stage::Done };
+        let unfinished = AreaSet::new();
+        match kind {
+            Kind::Hello => Reply::Hello(Hello {
+                protocol: 1,
+                loader_version: 1,
+                battery_mv: 3900,
+                chip_id: 0,
+                jedec_drive: [0; 3],
+                jedec_fpga: [0; 3],
+                unfinished,
+                areas: AreaTable::new(),
+            }),
+            Kind::Crc => Reply::Crc { crc: 0 },
+            Kind::Read => Reply::Read(&[]),
+            Kind::Check => Reply::Check(progress),
+            Kind::Write => Reply::Write(progress),
+            Kind::Boot => Reply::Boot(progress),
+            Kind::Commit => Reply::Committed,
+            Kind::Status => Reply::Status(Status {
+                phase: Phase::Idle,
+                area: None,
+                next_offset: 0,
+                battery_mv: 3900,
+                unfinished,
+            }),
+            Kind::Reset => Reply::Reset,
+            Kind::Off => Reply::Off,
+            Kind::Proof => Reply::Proven,
+            Kind::Image => Reply::Image(RunningImage {
+                length: 0,
+                header_crc: 0,
+                read_only_length: 0,
+                read_only_crc: 0,
+            }),
+        }
+    }
+
+    #[test]
+    fn only_the_replies_to_reset_and_off_lead_to_an_action() {
+        for &kind in Kind::ALL {
+            let expected = match kind {
+                Kind::Reset => Some(Action::Reset),
+                Kind::Off => Some(Action::PowerOff),
+                _ => None,
+            };
+            assert_eq!(action_after(&reply_to(kind)), expected, "{kind:?}");
+            // a refused RESET or OFF does nothing
+            let error =
+                Reply::Error { reason: Reason::NeedHello, request_kind: kind.code(), detail: 0 };
+            assert_eq!(action_after(&error), None, "refused {kind:?}");
+        }
+    }
 
     #[test]
     fn poll_until_stops_at_the_first_ready_and_at_its_bound() {
