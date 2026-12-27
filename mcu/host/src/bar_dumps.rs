@@ -50,7 +50,7 @@ pub(crate) fn build() -> Vec<Scene> {
         ("trigger_p1", open(&[Key::Trigger], None)),
         ("trigger_p2", open(&[Key::Trigger, Key::F4], None)),
         ("trigger_p4_holdoff", {
-            // A time option with a micro unit ("200μs"); Edge re-packs page 4 to Holdoff alone
+            // A time option with a micro unit ("200μs"); Edge re-packs page 4 to Holdoff, Qualifier
             let (m, mut u) = open(&[Key::Trigger, Key::F4, Key::F4, Key::F4], None);
             let t200us = (0..scope_core::acq::TRIG_TIMES)
                 .position(|i| scope_core::acq::trig_time_ns(i) == 200_000)

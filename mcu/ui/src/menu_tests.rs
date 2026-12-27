@@ -288,9 +288,10 @@ fn no_menu_item_whose_setting_has_no_fw_reader() {
         TriggerTime,
         TriggerBand,
         TriggerHoldoff,
+        TriggerQualifier,
         TriggerDigit2,
         TriggerDigit1,
-        TriggerDigit0, // UserSettings::setup (trig_qual)
+        TriggerDigit0, // UserSettings::choices (trig_qual)
         TriggerIdExt,
         TriggerDigit3,
         TriggerDigit4,
@@ -2467,7 +2468,7 @@ fn trigger_pages_3_4_show_the_items_of_the_type() {
     }
     // type -> (page 3, page 4)
     let want: [(&str, &[&str], &[&str]); 7] = [
-        ("Edge", &["Mode"], &["Holdoff"]),
+        ("Edge", &["Mode"], &["Holdoff", "Qualifier"]),
         ("Pulse", &["Mode", "Cond", "Time"], &["Holdoff"]),
         ("Timeout", &["Mode", "Time"], &["Holdoff"]),
         ("Runt", &["Mode"], &["Band", "Holdoff"]),

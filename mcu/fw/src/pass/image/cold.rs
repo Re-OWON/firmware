@@ -21,7 +21,7 @@ pub(crate) fn after_reload(
     let fresh = reloaded == fpgamap::image::Reloaded::Loaded;
     if fresh {
         load_image(&mut ui.image, &mut ui.redraw, fpga); // image state once per image load
-        image_features(acq);
+        image_features(&ui.image, acq);
         // fresh REF layer, generator off (a fresh configuration = output on): image_loaded_start
         // below
         // new configuration: power-up phase; the stored phase after its check

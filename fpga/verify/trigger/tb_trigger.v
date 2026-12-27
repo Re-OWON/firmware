@@ -21,7 +21,7 @@ module tb_trigger;
   reg [`SETTINGS_W-1:0] settings_before = 0;
   always @(posedge clk) settings_before <= settings;
   wire restart = settings !== settings_before;
-  trigger dut(.clk(clk), .rst(rst), .raw__beat({second, packed, single, lb, la, ridx}), .trig__arm(arm), .settings(settings), .restart(restart),
+  trigger dut(.clk(clk), .rst(rst), .raw__beat({second, packed, single, lb, la, ridx}), .trig__arm(arm), .settings(settings), .qualifier(2'b00), .restart(restart),
               .cmd(cmd), .timebase(tb_time), .trig__event(ev), .trig__idx(tidx), .trig__lane(lane), .debug__forced(forced),
               .status(status));
   always #4 clk = ~clk;

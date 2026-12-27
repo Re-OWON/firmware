@@ -40,7 +40,7 @@ name_fn!(setting_name, Setting: Ch1Switch, Ch1Coupling, Ch1Probe, Ch1Bandwidth, 
             ShutdownTime, AutoDim, TriggerType, TriggerCondition, TriggerTime, TriggerBand, TriggerHoldoff, TriggerDigit2,
             TriggerDigit1, TriggerDigit0, AcqLowPass, TriggerIdExt, TriggerDigit3, TriggerDigit4, TriggerDigit5, TriggerDigit6,
             TriggerDigit7, TriggerDataOn, TriggerByteHi, TriggerByteLo, TriggerRw,
-            DecodeLo, DecodeHi, MeasuresHigh);
+            DecodeLo, DecodeHi, MeasuresHigh, TriggerQualifier);
 
 /// `Pass` / `Zip(<n>)` / `Interp(<n>)` (scope_core::window::Mode).
 pub fn write_window_mode(out: &mut impl Write, m: Mode) -> core::fmt::Result {

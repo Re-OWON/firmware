@@ -493,13 +493,14 @@ fn a_sweep_chosen_after_stop_in_an_autoset_pass_restarts_the_held_record() {
     assert_eq!((starts(&u) > before, u.app.acq_setup), (true, Some(*u.app.user)));
 }
 
-/// AUTO on a signal runs and ends with an edge trigger and no holdoff (the user
+/// AUTO on a signal runs and ends with an edge trigger, no holdoff and no qualifier (the user
 /// manual says AUTO "ensures a stable display of any waveform"): the passes, the Setup it leaves,
 /// the menu values SCPI reads. The time and band of the other types stay for the next pick.
 #[test]
-fn autoset_runs_and_ends_with_an_edge_trigger_and_no_holdoff() {
-    use scope_core::acq::{TrigKind, TrigQual};
+fn autoset_runs_and_ends_with_a_plain_edge_trigger() {
+    use scope_core::acq::{OtherLevel, TrigKind, TrigQual};
     for kind in [
+        TrigKind::Edge,
         TrigKind::Pulse,
         TrigKind::Timeout,
         TrigKind::Runt,
@@ -512,11 +513,12 @@ fn autoset_runs_and_ends_with_an_edge_trigger_and_no_holdoff() {
         u.app.settings.set(Setting::TriggerTime, 9);
         u.app.settings.set(Setting::TriggerBand, 2);
         u.app.settings.set(Setting::TriggerHoldoff, 4);
+        u.app.settings.set(Setting::TriggerQualifier, 1);
         let choices = crate::controls::menu_choices(&u.app.settings, &u.engine);
         scope_core::user::put_choices(&mut u.app.user, &choices);
         assert_eq!(
-            (u.app.user.trig_qual.kind, u.app.user.trig_qual.holdoff),
-            (kind, 4),
+            (u.app.user.trig_qual.kind, u.app.user.trig_qual.holdoff, u.app.user.trig_qual.other),
+            (kind, 4, OtherLevel::High),
             "{kind:?}"
         );
         let mut due = autoset_due(&mut u);
@@ -533,10 +535,15 @@ fn autoset_runs_and_ends_with_an_edge_trigger_and_no_holdoff() {
         assert!(u.app.autoset().is_none(), "{kind:?}: the run ended");
         assert_eq!(u.app.user.trig_qual.kind, TrigKind::Edge, "{kind:?}");
         assert_eq!(u.app.user.trig_qual.holdoff, 0, "{kind:?}");
+        assert_eq!(u.app.user.trig_qual.other, OtherLevel::Any, "{kind:?}");
         let s = &u.app.settings;
         assert_eq!(
-            (s.get(Setting::TriggerType), s.get(Setting::TriggerHoldoff)),
-            (0, 0),
+            (
+                s.get(Setting::TriggerType),
+                s.get(Setting::TriggerHoldoff),
+                s.get(Setting::TriggerQualifier)
+            ),
+            (0, 0, 0),
             "{kind:?}"
         );
         assert_eq!((s.get(Setting::TriggerTime), s.get(Setting::TriggerBand)), (9, 2), "{kind:?}");

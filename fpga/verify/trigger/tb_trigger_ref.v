@@ -6,7 +6,7 @@
 // [22] forced, [39:24] vector), ref_set.hex (per vector: [3:0] trig_type, [35:4] time, [67:36] holdoff, hi1 lo1 hi2 lo2
 // from bit 68 (8 bits each), [100] source, [101] slope, [191:128] ser_pattern, [255:192] ser_mask, [270:256]
 // ser_cfg, [295:288] check group: 0 or the number of a group of
-// rows with written-out expectations, ref_model.py G_*), ref_n.vh. One "BAD" line per mismatch, RESULT at the end. The type 6 vectors (from
+// rows with written-out expectations, ref_model.py G_*, [296] qualifier on, [297] qualifier level low), ref_n.vh. One "BAD" line per mismatch, RESULT at the end. The type 6 vectors (from
 // REF_SER_START on, after the LONG vectors) start from one rst clock (the model restarts from power-up there); LONG = 0
 // skips from REF_SHORT_CLOCKS to them.
 `timescale 1ns/1ps
@@ -20,16 +20,17 @@ module tb_trigger_ref;
   wire ev, lane, forced; wire [16:0] tidx; wire [`STATUS_W-1:0] status;
   reg [7:0] tb_time = 0;
   always @(posedge clk) tb_time <= tb_time + 1'b1;
-  trigger dut(.clk(clk), .rst(rst), .raw__beat({2'b00, single, lb, la, ridx}), .trig__arm(arm), .settings(settings), .restart(restart),
+  reg [297:0] sv = 0;
+  trigger dut(.clk(clk), .rst(rst), .raw__beat({2'b00, single, lb, la, ridx}), .trig__arm(arm), .settings(settings), .qualifier(sv[297:296]), .restart(restart),
               .cmd(cmd), .timebase(tb_time), .trig__event(ev), .trig__idx(tidx), .trig__lane(lane), .debug__forced(forced),
               .status(status));
   always #4 clk = ~clk;
 
-  reg [39:0] C [0:`REF_CLOCKS-1]; reg [295:0] S [0:`REF_VECS-1];
+  reg [39:0] C [0:`REF_CLOCKS-1]; reg [297:0] S [0:`REF_VECS-1];
   integer ok = 0, bad = 0, t, nev = 0;
   reg [7:0] shown = 0;   // [type]: a mismatch of this trigger type was printed
   reg [255:0] shown_group = 0;   // [group]: a mismatch of this check group was printed
-  reg [39:0] w; reg [295:0] sv;
+  reg [39:0] w;
   task drive(input integer k);
     begin
       w = C[k];

@@ -16,7 +16,7 @@ the trigger hand-over to the recorder (docs/31 §2).
 ## 1. Contract
 | Item | Behaviour | Rows |
 |---|---|---|
-| source | `trig_source` = 0: channel 1 (group a, lane 0), 1: channel 2 (group b, lane 1); in DUAL beats the chosen channel's sample is used twice. SINGLE beats have one channel and ignore the row. The other channel is the clock line of the serial types | `trig_source` |
+| source | `trig_source` = 0: channel 1 (group a, lane 0), 1: channel 2 (group b, lane 1); in DUAL beats the chosen channel's sample is used twice. SINGLE beats have one channel and ignore the row. The other channel is the clock line of the serial types and the level qualifier of the edge type (§2.1) | `trig_source` |
 | levels | hi and lo per source channel, 8-bit signed (the row word is cut to 8 bits); the source's pair is used | `trig_hi_ch1`, `trig_lo_ch1`, `trig_hi_ch2`, `trig_lo_ch2` |
 | relative | `trig_level_mode` = 1: threshold = level + the integer part of the running mean of the source channel, saturated to -128..127; any other value: the level alone | `trig_level_mode` |
 | hysteresis | state 1 at sample >= hi, 0 at sample <= lo (and < hi), else held; rising event = state 0 -> 1, falling (`trig_slope` = 1) = 1 -> 0 | `trig_slope` |
@@ -111,6 +111,13 @@ Single cycles at 500 us/div measured <= ~26 ms at 4K and <= ~9 ms at 8K (measure
 (type 0: the same).
 Scan: the recorder's arm excludes scan, so no type and no holdoff acts there. A type change restarts the acquisition
 (firmware). Write order: time and holdoff first, type last. The menu is specified in the design notes (not published).
+
+**Level qualifier (type 0 only).** With `qualifier.on` = 1 an edge of the source is an event only while the other channel has the
+wanted level: high (`qualifier.low` = 0) or low (1). The level is the hysteresis state of the other channel with its own hi / lo
+pair (between the two the last level counts), taken at the beat of the edge: a level that changes in the same beat counts with its
+new value. An edge with the wrong level is no event: it starts no holdoff and does not restart the auto timeout. SINGLE beats hold
+no sample of the other channel, there the qualifier has no effect. The other types ignore it. `top.py` feeds this
+port of the trigger block from `trig_type` [4] (`on`) and [5] (`low`); a write to the row restarts the qualifier like any trigger row.
 
 ### 2.2 Serial pattern trigger (type 6)
 `fpga/hds307s/trigser.py` (owner `trigger.py`: its `hit` joins the other types at pipeline stage 5). Type 6 = `trig_type` [2:0] = 6.

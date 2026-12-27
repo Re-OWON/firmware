@@ -52,8 +52,8 @@ fn digest(value: &impl core::fmt::Debug) -> u32 {
 /// `linear` and `dbv`, a compute step as its number, the held split as `RecSplit(n)` with
 /// `i32::MIN` for none, three types of the level measurement and the run's measure copy `RunMeas`
 /// under their names of then, the copy with the flag `math`, never set in it, the timing result
-/// without its `no_period` field while that is None, and the Math result `MathMeas` as its `run`
-/// while it has no power values.
+/// without its `no_period` field while that is None, the Math result `MathMeas` as its `run` while
+/// it has no power values, and the trigger without its `other` level while that is Any.
 fn recorded_words(mut text: std::string::String) -> std::string::String {
     for (unit, linear, dbv) in [("Db", false, false), ("Linear", true, false), ("DbV", false, true)]
     {
@@ -88,6 +88,8 @@ fn recorded_words(mut text: std::string::String) -> std::string::String {
         text.replace_range(tail..end, "");
         text.replace_range(at..at + "MathMeas { run: ".len(), "");
     }
+    // the wanted level of the other channel was not there; a set one stays in the digest
+    text = text.replace(", other: Any", "");
     // the split of a record is `RecordView::split`; the recorded Setup text carries "none held"
     text = text.replace("seg_lp: ", &std::format!("rec_split: RecSplit({}), seg_lp: ", i32::MIN));
     for step in scope_core::take::ComputeStep::ALL {

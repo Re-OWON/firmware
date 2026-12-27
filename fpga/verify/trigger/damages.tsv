@@ -172,3 +172,17 @@ trigser.py	(interval[-1] | (period_known & ~shorter))	period_known & (interval[-
 trigser.py	[interval.eq(0), edge_seen.eq(0)	[edge_seen.eq(0)	spi_short	SPI unexpected hit: vector 10
 # serial, SPI: the rest after a settings write counts one clock too long
 trigser.py	[interval.eq(0), edge_seen.eq(0)	[interval.eq(1), edge_seen.eq(0)	spi_short	SPI unexpected hit: vector 11
+# level qualifier: the wanted level is inverted
+trigger.py	(other_high == self.qualifier.low)	(other_high != self.qualifier.low)	ref	group 24
+# level qualifier: always wants the high level
+trigger.py	(other_high == self.qualifier.low)	~other_high	ref	group 24
+# level qualifier: the level of the beat before the edge
+trigger.py	return clock_now	return clock_level	ref	group 24
+# level qualifier: acts while it is switched off
+trigger.py	self.qualifier.on & is_edge	is_edge	ref	group 24
+# level qualifier: acts on the other types too
+trigger.py	self.qualifier.on & is_edge	self.qualifier.on	ref	group 24
+# level qualifier: acts in SINGLE
+trigger.py	is_edge & ~self.raw.beat.single	is_edge	ref	group 24
+# level qualifier: without effect
+trigger.py	event & ~level_wrong	event	ref	group 24
