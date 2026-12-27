@@ -74,7 +74,6 @@ host	scope-core	dep
 host	testdata/recorded	dev
 host	ui	dep
 ramloader	drivers	dep
-ramloader	memmove	dep
 ramloader	usbd	dep
 ramloader	usbd	dev
 scope-core	regs	dep
