@@ -16,7 +16,7 @@ use gd32f3::gd32f303 as pac;
 use ramloader::bootwrite::{BOOT_BUFFER, BOOTLOADER_MAX, loader_boot_writable};
 use ramloader::crc::{Crc, CrcUnit};
 use ramloader::engine::{BootParts, Crc32Stream, Environment, Memories};
-use ramloader::flash::{BootFlash, FlashFault};
+use ramloader::flash::{BootFlash, FlashFault, ReadFault};
 use ramloader::formats;
 use ramloader::layout::{self, Space};
 use ramloader::spi_flash::{Drive, FpgaFlash};
@@ -183,19 +183,16 @@ impl<'a> Chips<'a> {
 }
 
 impl Memories for Chips<'_> {
-    fn read(&mut self, space: Space, addr: u32, buf: &mut [u8]) -> Result<(), FlashFault> {
-        match space {
+    fn read(&mut self, space: Space, addr: u32, buf: &mut [u8]) -> Result<(), ReadFault> {
+        let result = match space {
             Space::Internal => {
                 self.internal.read_words(addr, buf);
                 Ok(())
             }
-            Space::Spi0 => self.drive.as_mut().ok_or(FlashFault)?.read(addr, buf),
-            // The FPGA read fills 0xFF on a bus fault and never errs.
-            Space::Spi1 => {
-                self.fpga.read(addr, buf);
-                Ok(())
-            }
-        }
+            Space::Spi0 => self.drive.as_mut().ok_or(FlashFault).and_then(|d| d.read(addr, buf)),
+            Space::Spi1 => self.fpga.read(addr, buf),
+        };
+        result.map_err(|FlashFault| ReadFault { address: addr })
     }
 
     fn erase(&mut self, space: Space, addr: u32, _unit: u32) -> Result<(), FlashFault> {

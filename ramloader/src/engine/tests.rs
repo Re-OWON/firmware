@@ -8,6 +8,7 @@ use super::Memories;
 use super::Scratch;
 use super::double::{Fake, LOADER_IMAGE, Op, OpKind, Torn, zlib};
 use crate::areas;
+use crate::formats;
 use crate::fpga_image as image;
 use crate::layout::{self, Space};
 use crate::protocol::{
@@ -514,6 +515,60 @@ fn write_with_a_loud_bus_is_a_flash_fault() {
     check(&mut eng, Area::App, 0, &img, crc).unwrap();
     eng.device_mut().spi1_quiet = false;
     assert_eq!(write(&mut eng, Area::App, 0, &img, crc).unwrap_err(), (Reason::FlashFault, 0));
+}
+
+#[test]
+fn a_write_to_a_flash_that_does_not_answer_is_refused_and_leaves_the_area_finished() {
+    let images = [(Area::FpgaA, fpga_image(PAGE)), (Area::Drive, pattern(WINDOW))];
+    for (area, img) in images {
+        for id in [[0; 3], [0xFF; 3]] {
+            let mut eng = ready();
+            let crc = zlib(&img);
+            check(&mut eng, area, 0, &img, crc).unwrap();
+            eng.device_mut().jedec_fpga = id;
+            eng.device_mut().jedec_drive = id;
+            // on a stuck bus no erase works either
+            eng.device_mut().fail_erase_addr = Some(0);
+            let refused = write(&mut eng, area, 0, &img, crc).unwrap_err();
+            assert_eq!(refused, (Reason::FlashFault, 0));
+            assert_eq!(eng.device_mut().erase_calls, 0, "{area:?} {id:?}");
+            assert!(eng.unfinished.is_empty(), "{area:?} {id:?}");
+        }
+    }
+}
+
+#[test]
+fn a_write_refused_for_a_flash_that_does_not_answer_does_not_block_a_later_commit() {
+    let mut eng = ready();
+    let app = app_image(1000);
+    check(&mut eng, Area::App, 0, &app, zlib(&app)).unwrap();
+    write(&mut eng, Area::App, 0, &app, zlib(&app)).unwrap();
+    let img = fpga_image(PAGE);
+    check(&mut eng, Area::FpgaA, 0, &img, zlib(&img)).unwrap();
+    eng.device_mut().jedec_fpga = [0xFF; 3];
+    eng.device_mut().fail_erase_addr = Some(0);
+    write(&mut eng, Area::FpgaA, 0, &img, zlib(&img)).unwrap_err();
+
+    let mut boot = pattern(PAGE);
+    let marker_at = formats::BOOT_MARKER_AT - layout::FLASH_BASE;
+    let words = [
+        (0, layout::RAM_END),
+        (4, layout::FLASH_BASE + 0x145),
+        (marker_at, formats::BOOT_MARKER[0]),
+        (marker_at + 4, formats::BOOT_MARKER[1]),
+    ];
+    for (at, word) in words {
+        boot[at as usize..at as usize + 4].copy_from_slice(&word.to_le_bytes());
+    }
+    let (total_length, total_crc) = (PAGE, zlib(&boot));
+    for (index, data) in boot.chunks(DATA_MAX).enumerate() {
+        let offset = (index * DATA_MAX) as u32;
+        let area = Area::Boot;
+        let chunk = Chunk { area, flags: 0, start: 0, offset, total_length, total_crc, data };
+        assert!(matches!(eng.handle(Request::Boot(chunk)), Reply::Boot(_)));
+    }
+    let commit = Request::Commit { length: total_length, crc: total_crc };
+    assert_eq!(eng.handle(commit), Reply::Committed);
 }
 
 // --- the check refusals -------------------------------------------------------------------------
@@ -1125,6 +1180,25 @@ fn crc_of_the_drive_matches_zlib() {
     eng.device_mut().program(Space::Spi0, start, &bytes).unwrap();
     let range = Range { area: Area::Drive, offset: 0, length: 1000 };
     assert_eq!(eng.handle(Request::Crc(range)), Reply::Crc { crc: zlib(&bytes) });
+}
+
+#[test]
+fn a_fault_in_an_fpga_read_is_answered_with_its_address_by_read_crc_and_check() {
+    let start = areas::geometry(Area::FpgaB).start;
+    let fault =
+        |request_kind, detail| Reply::Error { reason: Reason::FlashFault, request_kind, detail };
+    let mut eng = ready();
+    eng.device_mut().fail_read = Some((Space::Spi1, start + 0x1801));
+    let at = |offset, length| Range { area: Area::FpgaB, offset, length };
+    assert_eq!(eng.handle(Request::Read(at(0x1800, 1024))), fault(3, start + 0x1800));
+    assert!(matches!(eng.handle(Request::Read(at(0x1400, 1024))), Reply::Read(_)));
+    // CRC and CHECK read in pieces of 1 KB: the address is that of the piece
+    assert_eq!(eng.handle(Request::Crc(at(0, 0x4000))), fault(2, start + 0x1800));
+    let img = fpga_image(0x4000);
+    // equal up to the fault, so the compare gets there
+    eng.device_mut().program(Space::Spi1, start, &img).unwrap();
+    let refused = check(&mut eng, Area::FpgaB, 0, &img, zlib(&img)).unwrap_err();
+    assert_eq!(refused, (Reason::FlashFault, start + 0x1800));
 }
 
 #[test]

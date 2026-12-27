@@ -4,18 +4,26 @@
 
 use crate::bootwrite::BOOTLOADER_MAX;
 use crate::crc::CrcUnit;
-use crate::flash::BootFlash;
+use crate::flash::{BootFlash, ReadFault};
 use crate::layout::Space;
+use crate::protocol::Reason;
 
 /// A flash or chip fault of one memory operation.
 pub use crate::flash::FlashFault;
+
+impl From<ReadFault> for super::Refuse {
+    fn from(fault: ReadFault) -> Self {
+        super::refuse(Reason::FlashFault, fault.address)
+    }
+}
 
 /// The three memories the loader touches: the internal flash (addresses are bus addresses), the
 /// user drive on SPI0 and the FPGA configuration flash on SPI1 (addresses are byte offsets in the
 /// chip). The engine passes an address the area table proved in range; a double may still fail.
 pub trait Memories {
-    /// Read `buf.len()` bytes at `addr` into `buf`. Internal reads are whole words.
-    fn read(&mut self, space: Space, addr: u32, buf: &mut [u8]) -> Result<(), FlashFault>;
+    /// Read `buf.len()` bytes at `addr` into `buf`. Internal reads are whole words. A bus that is
+    /// stuck or driven, or without a chip, is an error, never data.
+    fn read(&mut self, space: Space, addr: u32, buf: &mut [u8]) -> Result<(), ReadFault>;
     /// Erase one unit of `unit` bytes at `addr` (a page of the internal flash, a sector of the
     /// drive, a 64 KB block of the FPGA flash).
     fn erase(&mut self, space: Space, addr: u32, unit: u32) -> Result<(), FlashFault>;
