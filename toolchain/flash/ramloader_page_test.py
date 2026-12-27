@@ -20,8 +20,11 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, "..", "package"))
 import package as packer  # noqa: E402
 import ramloader as R  # noqa: E402
+import ramloader_header as H  # noqa: E402
 import ramloader_model as M  # noqa: E402
+import ramloader_pin as P  # noqa: E402
 import ramloader_wire as W  # noqa: E402
+from ramloader_pin_test import DAMAGED  # noqa: E402     both parsers refuse the same lines
 
 COMMIT = "0123456789abcdef0123456789abcdef01234567"
 NODE_SECONDS = 120
@@ -69,7 +72,7 @@ def oracle():
     for _ in range(10):
         resend.append(next(gen))
     return {
-        "sync": list(W.SYNC), "wire": wire, "kinds": W.KINDS, "areas": W.AREAS, "deadline": deadline,
+        "sync": list(W.SYNC), "wire": wire, "kinds": W.KINDS, "write_kinds": list(W.WRITE_KINDS), "areas": W.AREAS, "deadline": deadline,
         "access": {"READ_ONLY": W.ACCESS_READ_ONLY, "WHOLE": W.ACCESS_WHOLE, "UNITS": W.ACCESS_UNITS, "UNITS_FLAG": W.ACCESS_UNITS_FLAG},
         "reasons": {str(code): name for code, name in W.REASONS.items()},
         "usb": {"vendor": R.USB_ID[0], "product": R.USB_ID[1]},
@@ -79,8 +82,20 @@ def oracle():
         "hello": {"head": R.HELLO_HEAD.size, "row": R.ROW.size},
         "upp": {"fields": packer.FIELDS.size, "header": packer.HEADER, "version": packer.VERSION},
         "reply_samples": reply_samples, "write_samples": write_samples, "resend": resend, "upp_cases": upp_cases(),
+        "image": {"fields": list(W.LoaderImage._fields), "limits": {"HEADER_LEN": H.LEN, "MAX_LEN": H.MAX_LEN},
+                  "model": M.MODEL_IMAGE._asdict(), "pin": M.MODEL_PIN, "damaged": DAMAGED},
         "commit": COMMIT, "boot_write_s": M.BOOT_WRITE_S,
     }
+
+
+def page_for_the_model(directory):
+    """The page with the pin of the model's image, as ramloader_pin.py would write it: the cases run the page as it is after a pin."""
+    with open(os.path.join(HERE, "ramloader.html")) as f:
+        page = P.page_with_pin(f.read(), M.MODEL_PIN)
+    path = os.path.join(directory, "ramloader.html")
+    with open(path, "w") as f:
+        f.write(page)
+    return path
 
 
 def main():
@@ -92,7 +107,7 @@ def main():
         path = os.path.join(tmp, "oracle.json")
         with open(path, "w") as f:
             json.dump(oracle(), f)
-        run = subprocess.run([node, os.path.join(HERE, "ramloader_page_test.mjs"), os.path.join(HERE, "ramloader.html"), path,
+        run = subprocess.run([node, os.path.join(HERE, "ramloader_page_test.mjs"), page_for_the_model(tmp), path,
                               os.path.join(HERE, "ramloader_model.py")], timeout=NODE_SECONDS, check=False)
     return run.returncode
 
