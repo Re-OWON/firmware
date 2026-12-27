@@ -37,7 +37,7 @@ wide	fpga/verify/chip/flow_build.sh	-	4
 wide	fpga/verify/chip/flow_seed.sh	-	1
 wide	fpga/verify/chip/net_terms_check.py	-	9
 wide	fpga/verify/chip/pll_post.py	-	2
-wide	fpga/verify/chip/pnr.sh	-	21
+wide	fpga/verify/chip/pnr.sh	-	17
 wide	fpga/verify/chip/tdc_cells.py	-	1
 wide	fpga/verify/chip/verify.sh	-	1
 wide	fpga/verify/cosim/libkey.sh	-	2

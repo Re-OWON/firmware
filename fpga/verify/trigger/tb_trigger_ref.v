@@ -7,13 +7,11 @@
 // from bit 68 (8 bits each), [100] source, [101] slope, [191:128] ser_pattern, [255:192] ser_mask, [270:256]
 // ser_cfg, [295:288] check group: 0 or the number of a group of
 // rows with written-out expectations, ref_model.py G_*), ref_n.vh. One "BAD" line per mismatch, RESULT at the end. The type 6 vectors (from
-// REF_SER_START on, after the LONG vectors) start from one rst clock (the model restarts from power-up there); LONG = 0
-// skips from REF_SHORT_CLOCKS to them.
+// REF_SER_START on) start from one rst clock (the model restarts from power-up there).
 `timescale 1ns/1ps
 `include "fields.vh"
 `include "ref_n.vh"
 module tb_trigger_ref;
-  parameter LONG = 1;   // 0: without the last vectors of ~200k clocks each (pulse T = 65535 .. 65537), REF_SHORT_CLOCKS
   reg clk = 0, rst = 0, arm = 0, restart = 0;
   reg [`SETTINGS_W-1:0] settings = 0; reg [`CMD_W-1:0] cmd = 0;
   reg [16:0] ridx = 0; reg [7:0] la = 0, lb = 0; reg single = 0;
@@ -68,7 +66,6 @@ module tb_trigger_ref;
     while (t < `REF_CLOCKS) begin
       @(negedge clk); check(t);
       t = t + 1;
-      if (!LONG && t == `REF_SHORT_CLOCKS) t = `REF_SER_START;
       if (t == `REF_SER_START) begin rst = 1; @(negedge clk); rst = 0; end
       if (t < `REF_CLOCKS) drive(t);
     end

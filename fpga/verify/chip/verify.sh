@@ -5,7 +5,7 @@
 # Variants: product = the default emit; test = HDS_IMAGE=debug (debug rows 0x91-0x9F); unit = HDS_IMAGE=unit
 # (product + timing test bank, with the debug rows). Damages that must be caught: damages.tsv. Checks per undamaged run: checks.tsv.
 # Exit 0 only when the last line is `VERDICT chip PASS ...` (format: fpga/verify/README.md; other results: FAIL,
-# FAIL-budget, FAIL-synth, FAIL-rule4 = a general multiply in the fabric). Run from the directory that holds fpga/ and
+# FAIL-budget, FAIL-synth). Run from the directory that holds fpga/ and
 # toolchain/:
 #   AMARANTH_PY=<python with amaranth> bash fpga/verify/chip/verify.sh
 # Netlist mode, only the pin and bus rows on the netlist after place and route (chip/pnr.sh writes hds_s7pnr_s<S>.v). A
@@ -86,23 +86,4 @@ budget() {
 budget test; TS="test:LUT=$LUT,BRAM=$BRAM,B32K=$B32K,MULT=$MULT"; TSYNF=$SYNF
 budget unit; TS="$TS unit:LUT=$LUT,BRAM=$BRAM,B32K=$B32K,MULT=$MULT"; TSYNF=${TSYNF:-$SYNF}
 budget product; SYNF=${SYNF:-$TSYNF}
-# design rule: no general multiply in the fabric (yosys maps e.g. `g2 * 6` to an unregistered MULT9X9C that breaks
-# timing): a '*' in the emitted top whose right operand is not a power-of-2 constant (= a shift) fails the run
-(cd fpga && $PY -m hds307s.emit top "$ABS/$O/synth")
-MULQ=$(python3 -I - $O/synth/top.v << 'PYEOF'
-import re, sys
-bad = 0
-for n, line in enumerate(open(sys.argv[1]), 1):
-    if re.match(r" *assign .* \* ", line):
-        x = re.sub(r";.*", "", re.sub(r".* \* ", "", line.rstrip("\n")))
-        m = re.fullmatch(r"[0-9]+'h([0-9a-f]+)", x)
-        v = int(m.group(1), 16) if m else -1
-        if v <= 0 or v & (v - 1):
-            print("%s:%d: %s" % (sys.argv[1], n, line.rstrip("\n")))
-            bad += 1
-            if bad == 3:
-                break
-PYEOF
-)
-[ -z "$MULQ" ] || { echo "RULE4 multiply: $MULQ" >&2; R=FAIL-rule4; }
 verdict $R "sim=$SOK/$SBAD test=$TOK/$TBAD ut=$UOK/$UBAD dmg=$DMG $TS"

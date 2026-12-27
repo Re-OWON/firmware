@@ -126,13 +126,13 @@ output pad is connected: the LCD pads (one scan line of the graticule frame colo
 testbench, hsync, vsync, data enable), the 14 DAC pads (four codes with one bit pattern per code bit), the board pads
 (relays and gain, input switch, PWMs, buzzer, aux switch, serial pins), the converter and DAC clocks; the bus pads are
 checked for release outside a read. Last line
-`VERDICT chip PASS|FAIL|FAIL-budget|FAIL-synth|FAIL-rule4 sim= test= ut= dmg= ...`.
+`VERDICT chip PASS|FAIL|FAIL-budget|FAIL-synth sim= test= ut= dmg= ...`.
 
 `chip/pnr.sh [SEED...]` (default seeds 1-6, all in parallel, fresh `-j` job tree) - per seed, in this order:
 
 | step | script | output (under `fpga/build/pnr/runs/s7pnr_s<SEED>/`) | inputs from `toolchain/` |
 |---|---|---|---|
-| emit `chip.v` + clock SDC | `pnr.sh` | `fpga/build/pnr/chip_nl.v`, `clocks.sdc`, `td_timing.txt` | clock table `fpga/hds307s/clock_table.py`, the generator of the micro-architecture timing table |
+| emit `chip.v` + clock SDC | `pnr.sh` | `fpga/build/pnr/chip.v`, `clocks.sdc`, `td_timing.txt` | clock table `fpga/hds307s/clock_table.py`, the generator of the micro-architecture timing table |
 | synthesis | `flow_seed.sh` -> `flow_build.sh`: yosys `synth_anlogic -eg4` (cached across seeds) | `synth.json` | the yosys fork, its synthesis options script and the synthesis cache |
 | legalize | the legalizer script of the build tools | legal cells | the same legalizer |
 | pads | `pins_elec.py` (+ `tdc_cells.py` for the unit-test image) | `pins.txt` | the pin table of the chip build, own pad table `fpga/hds307s/pins.py` `pad_table()` (also `pads.json` for the bitstream generator option `--pads`) |

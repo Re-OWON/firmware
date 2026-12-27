@@ -13,7 +13,6 @@
 # written down, the expected events. main() replays the list on one model, whose state carries over from row to row as in the
 # RTL, stops when a written expectation is not met, and writes
 #   ref_clk.hex, ref_set.hex, ref_n.vh in the directory OUT   for fpga/verify/trigger/tb_trigger_ref.v ($readmemh)
-#   ref_n.vh also REF_SHORT_CLOCKS: the clocks before the LONG vectors (tb parameter LONG)
 #   TXT (data only)                                  for the MCU fpga-model replay
 #   python3 -I fpga/verify/trigger/ref_model.py OUT [TXT [SEED]]        (cwd = the tree root; no amaranth needed)
 # SEED: another set of random vectors. checks.tsv and the stored TXT belong to the default one.
@@ -1563,7 +1562,6 @@ def main():
     cfg_change_rows(plan)
     armed_writes(plan, random.Random(seed + 3))
     plan += literal_rows() + restart_rows()
-    short_clocks = sum(len(r.clocks) for r in plan)       # LONG = 0 goes on from here with the serial rows
     bound_long(plan)                                      # ~200k clocks each
     nser = len(plan)                                      # these start from a fresh model (one rst clock in the testbench)
     plan += ser_vectors() + ser_rows()
@@ -1603,8 +1601,8 @@ def main():
     with open(os.path.join(out, "ref_set.hex"), "w") as f:
         f.write("\n".join(set_hex) + "\n")
     with open(os.path.join(out, "ref_n.vh"), "w") as f:
-        f.write("`define REF_CLOCKS %d\n`define REF_VECS %d\n`define REF_SHORT_CLOCKS %d\n`define REF_SER_START %d\n"
-                "`define REF_LATENCY %d\n" % (len(clk_hex), len(set_hex), short_clocks, ser_start, LATENCY))
+        f.write("`define REF_CLOCKS %d\n`define REF_VECS %d\n`define REF_SER_START %d\n"
+                "`define REF_LATENCY %d\n" % (len(clk_hex), len(set_hex), ser_start, LATENCY))
     if len(sys.argv) > 2:
         write_txt(sys.argv[2], plan, seed)
     thin = [k for k in sorted(set((t, c, sg) for t in range(6) for c in (0, 1) for sg in (0, 1)))

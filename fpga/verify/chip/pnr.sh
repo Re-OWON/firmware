@@ -27,24 +27,23 @@ case "${HDS_IMAGE:-product}" in product|debug|unit) ;;
 export HDS_IMAGE=${HDS_IMAGE:-product}
 O=fpga/build/pnr; mkdir -p $O; ABS=$PWD
 # PNR_RECORDED_NL_DIR=DIR (used by the fork replay scripts): replay a RECORDED netlist instead of emitting this tree's:
-# chip.v + chip_nl.v of DIR (a finished job's fpga/build/pnr) are copied unchanged; everything after the emit runs as usual
+# chip.v of DIR (a finished job's fpga/build/pnr) are copied unchanged; everything after the emit runs as usual
 if [ -n "${PNR_RECORDED_NL_DIR:-}" ]; then
-  [ -f "$PNR_RECORDED_NL_DIR/chip.v" ] && [ -f "$PNR_RECORDED_NL_DIR/chip_nl.v" ] || { echo "PNR_RECORDED_NL_DIR $PNR_RECORDED_NL_DIR has no chip.v + chip_nl.v"; exit 1; }
-  cp -p "$PNR_RECORDED_NL_DIR/chip.v" "$PNR_RECORDED_NL_DIR/chip_nl.v" $O/ || exit 1
+  [ -f "$PNR_RECORDED_NL_DIR/chip.v" ] || { echo "PNR_RECORDED_NL_DIR $PNR_RECORDED_NL_DIR has no chip.v"; exit 1; }
+  cp -p "$PNR_RECORDED_NL_DIR/chip.v" $O/ || exit 1
   cp -p "$PNR_RECORDED_NL_DIR/clocks.sdc" $O/ || exit 1
-  echo "PNR recorded netlist from $PNR_RECORDED_NL_DIR: chip.v $(sha256sum < $O/chip.v | cut -c1-12) chip_nl.v $(sha256sum < $O/chip_nl.v | cut -c1-12) (no emit)"
+  echo "PNR recorded netlist from $PNR_RECORDED_NL_DIR: chip.v $(sha256sum < $O/chip.v | cut -c1-12) (no emit)"
 else
 (cd fpga && ${AMARANTH_PY:-python3} -m hds307s.emit chip $ABS/$O) || { echo "PNR emit FAILED"; exit 1; }
 fi
 # the yosys fork (set up by yosys_fork, sourced below) tracks ABC bits by (name, index), so the netlist needs no \x[k] rename
 . toolchain/nextpnr_eg4/yosys_fork.sh
-[ -n "${PNR_RECORDED_NL_DIR:-}" ] || cp $O/chip.v $O/chip_nl.v
 # our pad_clk (fpga/verify/chip/pad_clk.txt; the stock file names the stock lcd_18 net; nextpnr takes -o pad_clk only once)
 # clock constraints: emit.py writes $O/clocks.sdc from the clock table (fpga/hds307s/clock_table.py); every PLL output with
 # a load, the oscillator pin and the bus write strobe. A recorded netlist brings its own clocks.sdc (its net names belong to it)
 [ -s $O/clocks.sdc ] || { echo "PNR FAILED (no $O/clocks.sdc: emit.py chip writes it; a recorded netlist needs the one of its job)"; exit 1; }
 for N in $(sed -n 's/^create_clock .*get_nets \(.*\)\]$/\1/p' $O/clocks.sdc | sed 's/.*\.//'); do
-  grep -qE "wire $N;|input $N;" $O/chip_nl.v || { echo "PNR FAILED (constrained net $N is not in chip_nl.v)"; exit 1; }
+  grep -qE "wire $N;|input $N;" $O/chip.v || { echo "PNR FAILED (constrained net $N is not in chip.v)"; exit 1; }
 done
 # PNR_NO_STOCK_REF=1: this tree lacks the references that three checks of pll_post.py compare with (the factory stock
 # image and the TD-built PLL oracle of pad T7; a clean clone has neither). Such a check whose file is missing prints
@@ -105,24 +104,15 @@ echo "PNR image: HDS_IMAGE=$HDS_IMAGE HDS_BUILD=$HDS_BUILD, map native, PNR_FORK
 # checked against TD-built references), and an image built this way passed on the scope.
 export EG4_RIPPLE_SLICE=${EG4_RIPPLE_SLICE:-l}
 echo "PNR EG4_RIPPLE_SLICE=$EG4_RIPPLE_SLICE (l = carry chains as LSLICE ripples, m = MSLICE)"
-# HeAP strict legalisation PER-CELL attempt limit = cells^2 / divisor (PNR_HEAP_DIV). Older forks override the upstream
-# divisor, so it is passed explicitly as the upstream 8 (better timing than 25 over 6 seeds); fd34d and later use the
-# upstream default and get it only when PNR_HEAP_DIV is set. A 'Unable to find legal placement' on a short carry chain
-# was not cured by a larger limit (it moved to another chain per seed); cause HYPOTHESIS: such a chain is nearly
-# unplaceable at that slice use.
-HEAP="--placer-heap-cell-placement-timeout ${PNR_HEAP_DIV:-8}"
-[ "$(fork_get $PNR_FORK heap_up)" != 1 ] || HEAP="${PNR_HEAP_DIV:+--placer-heap-cell-placement-timeout $PNR_HEAP_DIV}"   # fd34d and later: upstream flags (forks.tsv heap_up)
+# env PNR_HEAP_DIV: HeAP strict legalisation per-cell attempt limit = cells^2 / divisor (unset = the upstream default)
+HEAP="${PNR_HEAP_DIV:+--placer-heap-cell-placement-timeout $PNR_HEAP_DIV}"
 # env PNR_HEAPCFG (fork -o heapcfg: g LUT4+DFF group, s whole-slice group, c ctrl-set FF legalisation, a all types at
-# once = chains legalised before the singles fill their slices). Default gsac (better timing); PNR_HEAPCFG= (empty) =
-# none. fd34n and later have gsac as the uarch default -> unset PNR_HEAPCFG passes no option there; the stamp field and
-# the applied check below use the effective config (the uarch logs "HeAP config 'X'" for its default too).
-if [ "${PNR_HEAPCFG+set}" = set ]; then HEAP="$HEAP -o heapcfg=$PNR_HEAPCFG"
-else [ "$(fork_get $PNR_FORK gsac)" = 1 ] || HEAP="$HEAP -o heapcfg=gsac"; fi   # forks.tsv gsac
+# once = chains legalised before the singles fill their slices). Unset = gsac, the default built into the forks; empty = none.
+# The stamp field and the applied check below use the effective config (the log names it for the default too).
+[ "${PNR_HEAPCFG+set}" != set ] || HEAP="$HEAP -o heapcfg=$PNR_HEAPCFG"
 PNR_HEAPCFG=${PNR_HEAPCFG-gsac}
-# env PNR_PREDICT = fork -o predict=C,KX,KY[,B,K2X,K2Y]|fit (placer pre-route delay estimate; log tag [timing3]).
-# Default for fd34f: the median (L1) knee fit on our routed data (line below; post-place STA within ~1-2 ns of routed);
-# fd34h and later have it built in; else the fork default (fd34e: fit; fd34d: base)
-[ "$(fork_get $PNR_FORK knee)" != 1 ] || PNR_PREDICT=${PNR_PREDICT:-250,92,91,4,40,38}   # forks.tsv knee
+# env PNR_PREDICT = fork -o predict=C,KX,KY[,B,K2X,K2Y]|base|fit (placer pre-route delay estimate; log tag [timing3]).
+# Unset = the default built into the fork: its log line is the column predict of forks.tsv.
 [ -n "${PNR_PREDICT:-}" ] && HEAP="$HEAP -o predict=$PNR_PREDICT"
 # diagnosis only (off-upstream, never for an image): env PNR_HEAP_TW = HeAP timing weight (upstream 10): does net
 # criticality weighting alone pull the store q regs to their BRAM as TD does?
@@ -197,9 +187,8 @@ for S in $SEEDS; do
   # the requested value must be in the log line (fd34e and later print the estimate line on every run, base or fit)
   case ${PNR_PREDICT:-} in '') PW= ;; base) PW="estimate base" ;; fit) PW="estimate 371 + 77*|dx| + 71*|dy|" ;; *,*,*,*,*,*) PW="estimate $(echo $PNR_PREDICT | awk -F, '{printf "%s + %s|%s*|dx| + %s|%s*|dy| ps (slope after %s tiles", $1, $2, $5, $3, $6, $4}')" ;;
     *) PW="estimate $(echo $PNR_PREDICT | sed 's/,/ + /; s/,/*|dx| + /')*|dy|" ;; esac
-  # fd34h and later without PNR_PREDICT = the uarch default knee -> it must be in the log too (a stale binary under the
-  # w17fd34h name would otherwise run another predict unnoticed)
-  [ -z "${PNR_PREDICT:-}" ] && case $BIN in w17fd34h|w17fd34m|w17fd34n|w17fd34o) true;; *) false;; esac && PW="estimate 250 + 92|40*|dx| + 91|38*|dy| ps (slope after 4 tiles"
+  # without PNR_PREDICT the default of the fork must be in the log: a stale binary under the name would run another one unnoticed
+  [ -n "${PNR_PREDICT:-}" ] || PW="estimate $(fork_get $PNR_FORK predict)"
   [ -z "$PW" ] || grep -qF "[timing3] placer delay $PW" $L || { echo "PNR FAILED (predict=$PNR_PREDICT not applied by $BIN)"; rc=1; continue; }
   # the PLL premux log line proves the binary is fd34o (not a stale fd34n under its name) or a fork-ref binary: every row whose
   # forks.tsv tar column is fork-version=<describe> (ec25787n1 and later, the same rows that must print their version above)
