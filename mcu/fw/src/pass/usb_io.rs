@@ -84,6 +84,12 @@ pub(crate) fn pass_usb_resume(hw: &mut Hw, w: &mut Work, console: &console::Cons
     } else {
         usb.screen_wait.abort(&mut hw.fpga); // the message was dropped (device clear)
     }
+    pass_usb_send(hw, usb);
+}
+
+/// CDC transmit and one step of the running mass-storage command.
+#[inline(always)]
+pub(crate) fn pass_usb_send(hw: &mut Hw, usb: &mut UsbState) {
     if !usb.cdc_tx.pending().is_empty() {
         if let Ok(n) = usb.serial.write(usb.cdc_tx.pending()) {
             usb.cdc_tx.consumed(n);

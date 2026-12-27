@@ -50,7 +50,7 @@ mod pages;
     )
 )]
 mod probe;
-mod ram_loader;
+pub(crate) mod ram_loader;
 #[cfg(feature = "debug-cmds")]
 mod record;
 mod reply_queue;
@@ -84,6 +84,10 @@ use {
 #[cfg(feature = "debug-cmds")]
 #[inline(never)]
 fn frame_hold_serve(hw: &mut Hw, w: &mut Work<'_>, power: &mut PowerState, t: Pass) {
+    // not in a RAM-loader take: the frame state is in the staging buffer
+    if w.acq.ram_loader.active() {
+        return;
+    }
     if w.pending.frame_hold.step(t.ms, w.acq.take_run.shown_all_valid()) == FrameHoldStep::Serve {
         let mut out = Line::new();
         console_screen(&mut out, ScreenCmd::Frame, hw, w, power);
@@ -91,8 +95,8 @@ fn frame_hold_serve(hw: &mut Hw, w: &mut Work<'_>, power: &mut PowerState, t: Pa
     }
 }
 
-/// While a rescue RAM-loader image is being taken the staging buffer is the acquisition memory
-/// (`pass_take_run` holds the acquisition off): every command but the loader's own is refused with
+/// From the first line of a rescue RAM-loader take to the reset the staging buffer is the take's
+/// (`ram_loader::take_pass`): every command but the loader's own is refused with
 /// `ERR taking image` and does nothing. A parser reply (a refused line) still goes out. README:
 /// the trace freezes. Returns true when the line was refused (it must not run).
 fn refused_while_taking(
