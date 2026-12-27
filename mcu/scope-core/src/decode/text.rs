@@ -3,10 +3,7 @@
 //! options these read are `decode::menu`; every number is written by `text::write_dec` / `hex`
 //! (no `core::fmt::write`, it sits in slow flash).
 use crate::decode::list::{Entry, Fault, Kind};
-use crate::decode::menu::{
-    DecodeOptions, Format, Protocol, SpiEdge, SpiOrder, baud, can_bit_rate, protocol, spi_edge,
-    spi_order,
-};
+use crate::decode::menu::{DecodeOptions, Format, Protocol, SpiEdge, SpiOrder, baud, can_bit_rate};
 use crate::decode::uart::Bits;
 use crate::text::write_dec;
 use core::fmt::Write;
@@ -19,12 +16,12 @@ use cold::{entry_text_cold, label_cold};
 #[inline(never)]
 pub fn label<W: Write>(w: &mut W, o: DecodeOptions) -> core::fmt::Result {
     // Plain writes, no write!: core::fmt::write sits in slow flash.
-    match protocol(o) {
+    match o.protocol {
         Protocol::Uart => uart_label(w, o),
         Protocol::I2c => w.write_str("I2C"),
         Protocol::Spi => {
-            w.write_str(if spi_edge(o) == SpiEdge::Rising { "SPI Rise " } else { "SPI Fall " })?;
-            w.write_str(if spi_order(o) == SpiOrder::MsbFirst { "MSB" } else { "LSB" })
+            w.write_str(if o.spi_edge == SpiEdge::Rising { "SPI Rise " } else { "SPI Fall " })?;
+            w.write_str(if o.spi_order == SpiOrder::MsbFirst { "MSB" } else { "LSB" })
         }
         Protocol::Can => {
             let r = can_bit_rate(o);
@@ -44,7 +41,7 @@ pub fn label<W: Write>(w: &mut W, o: DecodeOptions) -> core::fmt::Result {
 
 fn uart_label<W: Write>(w: &mut W, o: DecodeOptions) -> core::fmt::Result {
     let bits = if o.bits == Bits::Eight { '8' } else { '7' };
-    let parity = ['N', 'E', 'O'][o.parity as usize];
+    let parity = o.parity.letter();
     w.write_str("UART ")?;
     write_dec(w, u64::from(baud(o)), 0)?;
     w.write_char(' ')?;

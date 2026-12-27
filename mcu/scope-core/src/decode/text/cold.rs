@@ -6,7 +6,7 @@ use super::*;
 /// `label` only while one of them is selected.
 #[inline(never)]
 pub(super) fn label_cold<W: Write>(w: &mut W, o: DecodeOptions) -> core::fmt::Result {
-    match protocol(o) {
+    match o.protocol {
         Protocol::Dmx => w.write_str("DMX512"),
         Protocol::OneWire => w.write_str("1-Wire"),
         Protocol::Nec => w.write_str("NEC IR"),
@@ -15,7 +15,7 @@ pub(super) fn label_cold<W: Write>(w: &mut W, o: DecodeOptions) -> core::fmt::Re
             w.write_str("Modbus ")?;
             write_dec(w, u64::from(baud(o)), 0)?;
             w.write_str(" 8")?;
-            w.write_char(['N', 'E', 'O'][o.parity as usize])
+            w.write_char(o.parity.letter())
         }
     }
 }

@@ -1,7 +1,5 @@
 //! NEC infrared remote decode of a held record: pure, `no_std`, no heap, fixed RAM. One lane (the
-//! `Input` channel: the demodulated output of an IR receiver module, idle high, the burst = low);
-//! the API the job calls (decode::job module doc "Decoder API"): `new` once the input lane's
-//! threshold is known, then `feed_pops`.
+//! `Input` channel: the demodulated output of an IR receiver module, idle high, the burst = low).
 //!
 //! Timing (read from the level runs, nominal in us, accepted band in brackets): leader burst low
 //! 9000 [7000, 11000], then high 4500 [3500, 5500] = a frame, or high 2250 [1500, 3000] = a repeat

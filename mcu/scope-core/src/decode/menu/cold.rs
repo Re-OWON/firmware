@@ -10,7 +10,7 @@ impl DecodeItem {
             DecodeItem::Decode => {
                 o.on = v != 0;
                 if o.on {
-                    o = with_protocol(o, Protocol::DECODE[v as usize - 1]);
+                    o = with_protocol(o, Protocol::ALL[v as usize - 1]);
                 }
             }
             DecodeItem::Input if o.protocol.two_lanes() => o.lanes_swapped = v == 1,
@@ -21,7 +21,7 @@ impl DecodeItem {
             DecodeItem::Format => o.format = Format::of(v),
             DecodeItem::SpiEdge => o.spi_edge = SpiEdge::of(v),
             DecodeItem::SpiOrder => o.spi_order = SpiOrder::of(v),
-            DecodeItem::Protocol => o = with_protocol(o, Protocol::ALL[v as usize]),
+            DecodeItem::Protocol => o = with_protocol(o, Protocol::TRIGGER[v as usize]),
         }
         o
     }

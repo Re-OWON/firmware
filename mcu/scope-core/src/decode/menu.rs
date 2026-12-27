@@ -1,7 +1,7 @@
 //! Measure > Decode menu fields: the options (`DecodeOptions`), their stored word (`pack` /
 //! `unpack`) and the pure helpers on them: the UART `Config` and the `DECODE?` words `input` and
 //! `baud`; the texts made from them are `decode::text`.
-//! `DecodeItem::Decode` is the menu's Decode item: Off, then `Protocol::DECODE` = `on` and the
+//! `DecodeItem::Decode` is the menu's Decode item: Off, then `Protocol::ALL` = `on` and the
 //! protocol; `DecodeItem::Input` is the lane order instead of the channel for a two-lane protocol.
 use crate::decode::uart::{Bits, Config, Parity};
 
@@ -66,7 +66,7 @@ impl DecodeOptions {
             on: w & 1 == 1,
             input_ch2: field(w, DecodeItem::Input) == 1,
             lanes_swapped: w >> SWAP_BIT == 1,
-            protocol: Protocol::DECODE[field(w, DecodeItem::Protocol) as usize],
+            protocol: Protocol::ALL[field(w, DecodeItem::Protocol) as usize],
             baud: field(w, DecodeItem::Baud),
             bits: Bits::of(field(w, DecodeItem::Bits)),
             parity: Parity::of(field(w, DecodeItem::Parity)),
@@ -144,7 +144,7 @@ pub const DEFAULT: DecodeOptions = DecodeOptions {
 /// One menu item = one field of the options.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DecodeItem {
-    /// Off, then every protocol of `Protocol::DECODE` (the on bit and the protocol).
+    /// Off, then every protocol of `Protocol::ALL` (the on bit and the protocol).
     Decode,
     /// CH1, CH2 (one lane); lane order CH1+CH2, CH2+CH1 (I2C / SPI).
     Input,
@@ -192,6 +192,15 @@ impl Bits {
 }
 
 impl Parity {
+    /// The letter in the labels (8N1).
+    pub(super) const fn letter(self) -> char {
+        match self {
+            Parity::None => 'N',
+            Parity::Even => 'E',
+            Parity::Odd => 'O',
+        }
+    }
+
     const fn of(v: u8) -> Self {
         match v {
             0 => Parity::None,
@@ -245,8 +254,8 @@ impl DecodeItem {
     /// Number of options of the item.
     pub const fn options(self) -> u8 {
         match self {
-            DecodeItem::Decode => Protocol::DECODE.len() as u8 + 1,
-            DecodeItem::Protocol => Protocol::ALL.len() as u8,
+            DecodeItem::Decode => Protocol::ALL.len() as u8 + 1,
+            DecodeItem::Protocol => Protocol::TRIGGER.len() as u8,
             DecodeItem::Input | DecodeItem::Bits | DecodeItem::SpiEdge | DecodeItem::SpiOrder => 2,
             DecodeItem::Baud => 8,
             DecodeItem::Parity | DecodeItem::Format => 3,
@@ -256,7 +265,7 @@ impl DecodeItem {
     /// Number of options of the item in `o`: `options`, but the Baud list of UART / Modbus has 16.
     pub const fn options_in(self, o: DecodeOptions) -> u8 {
         match self {
-            DecodeItem::Baud if hi_baud(o.protocol) => 16,
+            DecodeItem::Baud if matches!(o.protocol.rates(), Rates::Bauds) => BAUDS.len() as u8,
             _ => self.options(),
         }
     }
@@ -279,82 +288,184 @@ impl DecodeItem {
             DecodeItem::Format => o.format as u8,
             DecodeItem::SpiEdge => o.spi_edge as u8,
             DecodeItem::SpiOrder => o.spi_order as u8,
-            DecodeItem::Protocol => o.protocol.trigger_index(),
+            DecodeItem::Protocol => o.protocol.trigger() as u8,
         }
     }
 }
 
-/// The protocol decoded. Set through `DecodeItem::Decode` (the menu's Decode item).
+listed_enum! {
+    /// The protocol decoded, in the order of the Decode item (after Off; the option index and the
+    /// protocol field of the stored word are the place here). Set through `DecodeItem::Decode`.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum Protocol {
+        Uart,
+        I2c,
+        Spi,
+        /// CAN_H only (one lane).
+        Can,
+        Lin,
+        /// DMX512 (250 kbit/s, one lane).
+        Dmx,
+        /// 1-Wire (one lane).
+        OneWire,
+        /// NEC infrared remote (one lane).
+        Nec,
+        /// Modbus RTU on the UART bytes (one lane).
+        Modbus,
+        /// WS2812 / SK6812 LED strip (one lane).
+        Ws2812,
+    }
+}
+
+/// A protocol the serial trigger engine knows; its place in `Protocol::TRIGGER`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Protocol {
+pub enum TriggerProtocol {
     Uart,
     I2c,
     Spi,
-    /// CAN_H only (one lane).
     Can,
     Lin,
-    /// DMX512 (250 kbit/s, one lane).
     Dmx,
-    /// 1-Wire (one lane).
-    OneWire,
-    /// NEC infrared remote (one lane).
-    Nec,
-    /// Modbus RTU on the UART bytes (one lane).
-    Modbus,
-    /// WS2812 / SK6812 LED strip (one lane).
-    Ws2812,
 }
 
+/// The bit rates of a protocol.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Rates {
+    /// The Baud item chooses from all of `BAUDS`.
+    Bauds,
+    /// The Baud item chooses from the first 8 of `BAUDS`.
+    LowBauds,
+    /// The Baud item chooses from `CAN_RATES`.
+    Can,
+    /// One rate, in bit/s; no Baud item.
+    Fixed(u32),
+    /// The signal carries its clock, or the pulse lengths are fixed; no Baud item.
+    None,
+}
+
+impl Rates {
+    /// The rates the Baud item chooses from, by option index.
+    pub const fn list(self) -> &'static [u32] {
+        match self {
+            Rates::Bauds => &BAUDS,
+            Rates::LowBauds => BAUDS.split_at(8).0,
+            Rates::Can => &CAN_RATES,
+            Rates::Fixed(_) | Rates::None => &[],
+        }
+    }
+}
+
+/// What the menus, the remote commands and the serial trigger know of a protocol.
+#[derive(Clone, Copy)]
+struct Info {
+    /// The name in the Decode item, the `DECODE?` reply and the labels.
+    name: &'static str,
+    /// The `:DECode:TYPE` word.
+    scpi: &'static str,
+    /// Both channels are read: lane A = CH1, lane B = CH2; else the `Input` channel only.
+    two_lanes: bool,
+    /// The protocol of the serial trigger; None = the protocol has no byte it could match.
+    trigger: Option<TriggerProtocol>,
+    rates: Rates,
+}
+
+impl Info {
+    const fn new(
+        name: &'static str,
+        scpi: &'static str,
+        trigger: Option<TriggerProtocol>,
+        rates: Rates,
+    ) -> Info {
+        Info { name, scpi, two_lanes: false, trigger, rates }
+    }
+
+    const fn two_lanes(self) -> Info {
+        Info { two_lanes: true, ..self }
+    }
+}
+
+const DECODE_OPTIONS: usize = Protocol::ALL.len() + 1;
+
 impl Protocol {
-    /// The protocols the serial trigger knows (the TRIG page's Protocol item).
-    pub const ALL: [Protocol; 6] =
+    /// The one row of each protocol.
+    #[inline(always)] // a caller keeps only the field it reads
+    const fn info(self) -> Info {
+        use TriggerProtocol as T;
+        match self {
+            Protocol::Uart => Info::new("UART", "UART", Some(T::Uart), Rates::Bauds),
+            Protocol::I2c => Info::new("I2C", "I2C", Some(T::I2c), Rates::None).two_lanes(),
+            Protocol::Spi => Info::new("SPI", "SPI", Some(T::Spi), Rates::None).two_lanes(),
+            Protocol::Can => Info::new("CAN", "CAN", Some(T::Can), Rates::Can),
+            Protocol::Lin => Info::new("LIN", "LIN", Some(T::Lin), Rates::LowBauds),
+            Protocol::Dmx => {
+                Info::new("DMX", "DMX", Some(T::Dmx), Rates::Fixed(crate::decode::dmx::BAUD))
+            }
+            Protocol::OneWire => Info::new("1-Wire", "ONEWire", None, Rates::None),
+            Protocol::Nec => Info::new("NEC", "NEC", None, Rates::None),
+            Protocol::Modbus => Info::new("Modbus", "MODBus", Some(T::Uart), Rates::Bauds),
+            Protocol::Ws2812 => Info::new("WS2812", "WS2812", None, Rates::None),
+        }
+    }
+
+    /// The protocols of the TRIG page's Protocol item, in the order of `TriggerProtocol`.
+    pub const TRIGGER: [Protocol; 6] =
         [Protocol::Uart, Protocol::I2c, Protocol::Spi, Protocol::Can, Protocol::Lin, Protocol::Dmx];
-    /// The protocols of the Decode item, in menu order (after Off).
-    pub const DECODE: [Protocol; 10] = [
-        Protocol::Uart,
-        Protocol::I2c,
-        Protocol::Spi,
-        Protocol::Can,
-        Protocol::Lin,
-        Protocol::Dmx,
-        Protocol::OneWire,
-        Protocol::Nec,
-        Protocol::Modbus,
-        Protocol::Ws2812,
-    ];
 
-    /// The TRIG page's Protocol option of this protocol: a decode-only protocol shows as UART
-    /// there.
-    pub const fn trigger_index(self) -> u8 {
-        if (self as u8) < Protocol::ALL.len() as u8 { self as u8 } else { 0 }
+    const WORDS: ([&'static str; DECODE_OPTIONS], [&'static str; DECODE_OPTIONS]) = {
+        let (mut names, mut scpi) = (["Off"; DECODE_OPTIONS], ["OFF"; DECODE_OPTIONS]);
+        let mut i = 1;
+        while i < DECODE_OPTIONS {
+            let info = Protocol::ALL[i - 1].info();
+            (names[i], scpi[i]) = (info.name, info.scpi);
+            i += 1;
+        }
+        (names, scpi)
+    };
+    /// The options of the Decode item.
+    pub const DECODE_NAMES: &'static [&'static str] = &Protocol::WORDS.0;
+    /// The words of `:DECode:TYPE`, by the option index of the Decode item.
+    pub const DECODE_SCPI: &'static [&'static str] = &Protocol::WORDS.1;
+    /// The options of the TRIG page's Protocol item.
+    pub const TRIGGER_NAMES: &'static [&'static str] = &{
+        let mut names = [""; Protocol::TRIGGER.len()];
+        let mut i = 0;
+        while i < names.len() {
+            assert!(Protocol::TRIGGER[i].trigger() as usize == i);
+            names[i] = Protocol::TRIGGER[i].name();
+            i += 1;
+        }
+        names
+    };
+
+    /// The protocol the serial trigger runs: UART for a protocol without a trigger byte
+    /// (`has_trigger_byte`), which it can meet with the decode off only.
+    pub const fn trigger(self) -> TriggerProtocol {
+        match self.info().trigger {
+            Some(t) => t,
+            None => TriggerProtocol::Uart,
+        }
     }
 
-    /// The protocol the serial trigger runs: a decode-only protocol runs as UART (`trigger_index`).
-    pub const fn trigger(self) -> Protocol {
-        Protocol::ALL[self.trigger_index() as usize]
+    /// The protocol has a byte or word the serial trigger can match.
+    pub const fn has_trigger_byte(self) -> bool {
+        self.info().trigger.is_some()
     }
 
-    /// Lanes the protocol reads: I2C (SDA + SCL) and SPI (clock + data) both channels, lane A =
-    /// CH1, lane B = CH2; the others the `Input` channel only.
+    /// Both channels are read (I2C: SDA + SCL, SPI: clock + data), lane A = CH1, lane B = CH2;
+    /// else the `Input` channel only.
     pub const fn two_lanes(self) -> bool {
-        matches!(self, Protocol::I2c | Protocol::Spi)
+        self.info().two_lanes
     }
 
     /// The name in the Decode item, the `DECODE?` reply and the labels.
     pub const fn name(self) -> &'static str {
-        ["UART", "I2C", "SPI", "CAN", "LIN", "DMX", "1-Wire", "NEC", "Modbus", "WS2812"]
-            [self as usize]
+        self.info().name
     }
-}
 
-/// The protocol of `o`.
-pub const fn protocol(o: DecodeOptions) -> Protocol {
-    o.protocol
-}
-
-/// UART and Modbus choose from the 16 entries of `BAUDS`, every other protocol from 8.
-const fn hi_baud(p: Protocol) -> bool {
-    matches!(p, Protocol::Uart | Protocol::Modbus)
+    /// The bit rates the protocol runs at.
+    pub const fn rates(self) -> Rates {
+        self.info().rates
+    }
 }
 
 /// `o` with protocol `p`.
@@ -365,7 +476,7 @@ pub const fn with_protocol(mut o: DecodeOptions, p: Protocol) -> DecodeOptions {
     if o.protocol as u8 == p as u8 {
         return o;
     }
-    if !(hi_baud(o.protocol) && hi_baud(p)) {
+    if !matches!((o.protocol.rates(), p.rates()), (Rates::Bauds, Rates::Bauds)) {
         o.baud &= 7;
     }
     o.spi_edge = SpiEdge::Rising;
@@ -402,19 +513,9 @@ impl SpiOrder {
 
 const SWAP_BIT: u32 = 15;
 
-/// I2C / SPI lanes swapped (else SCL / CLK = CH1, SDA / DATA = CH2).
-pub const fn lanes_swapped(o: DecodeOptions) -> bool {
-    o.lanes_swapped
-}
-
 /// `o` with the lane swap `s`.
 pub const fn with_lanes_swapped(o: DecodeOptions, s: bool) -> DecodeOptions {
     DecodeOptions { lanes_swapped: s, ..o }
-}
-
-/// The SPI clock edge of `o`.
-pub const fn spi_edge(o: DecodeOptions) -> SpiEdge {
-    o.spi_edge
 }
 
 /// `o` with SPI clock edge `e`; host tests only (the menu sets the field itself).
@@ -423,25 +524,10 @@ pub const fn with_spi_edge(o: DecodeOptions, e: SpiEdge) -> DecodeOptions {
     DecodeOptions { spi_edge: e, ..o }
 }
 
-/// The SPI bit order of `o`.
-pub const fn spi_order(o: DecodeOptions) -> SpiOrder {
-    o.spi_order
-}
-
 /// `o` with SPI bit order `b`; host tests only (the menu sets the field itself).
 #[cfg(test)]
 pub const fn with_spi_order(o: DecodeOptions, b: SpiOrder) -> DecodeOptions {
     DecodeOptions { spi_order: b, ..o }
-}
-
-/// The decode is on (any protocol).
-pub const fn is_on(o: DecodeOptions) -> bool {
-    o.on
-}
-
-/// The input channel is CH2 (one-lane protocols: the Input item).
-pub const fn input_ch2(o: DecodeOptions) -> bool {
-    o.input_ch2
 }
 
 // One copy (size: inlined, the index logic costs more than a call in each of its two callers).
@@ -460,10 +546,6 @@ pub const fn can_bit_rate(o: DecodeOptions) -> u32 {
     CAN_RATES[o.baud as usize & 7]
 }
 
-pub const fn format(o: DecodeOptions) -> Format {
-    o.format
-}
-
 /// The decoder config of `o` for a record at `sample_rate` samples/s (what the main-loop feeding
 /// builds the `Uart` from).
 pub fn config(o: DecodeOptions, sample_rate: u32) -> Config {
@@ -479,25 +561,20 @@ pub fn config(o: DecodeOptions, sample_rate: u32) -> Config {
 /// The `input` word of `DECODE?`: CH1 / CH2 (one lane), CH1+CH2 / CH2+CH1 (I2C / SPI: SCL / CLK
 /// first).
 pub const fn input_name(o: DecodeOptions) -> &'static str {
-    if protocol(o).two_lanes() {
-        ["CH1+CH2", "CH2+CH1"][lanes_swapped(o) as usize]
+    if o.protocol.two_lanes() {
+        ["CH1+CH2", "CH2+CH1"][o.lanes_swapped as usize]
     } else {
-        ["CH1", "CH2"][input_ch2(o) as usize]
+        ["CH1", "CH2"][o.input_ch2 as usize]
     }
 }
 
-/// The `baud` number of `DECODE?`: the UART / LIN baud, the CAN bit rate, 0 for I2C / SPI.
-#[expect(
-    clippy::match_same_arms,
-    reason = "the arms stay apart: each names its own case of the table, so a later change of one case does not silently change the other"
-)]
+/// The `baud` number of `DECODE?`: the bit rate of the protocol, 0 for one without.
 pub const fn bus_rate(o: DecodeOptions) -> u32 {
-    match protocol(o) {
-        Protocol::Uart | Protocol::Lin | Protocol::Modbus => baud(o),
-        Protocol::Can => can_bit_rate(o),
-        Protocol::Dmx => crate::decode::dmx::BAUD,
-        Protocol::OneWire | Protocol::Nec | Protocol::Ws2812 => 0,
-        Protocol::I2c | Protocol::Spi => 0,
+    match o.protocol.rates() {
+        Rates::Bauds | Rates::LowBauds => baud(o),
+        Rates::Can => can_bit_rate(o),
+        Rates::Fixed(rate) => rate,
+        Rates::None => 0,
     }
 }
 
@@ -512,9 +589,9 @@ mod tests {
     #[test]
     fn default_is_off_ch1_9600_8n1_hex() {
         let o = DEFAULT;
-        assert!(!is_on(o) && !input_ch2(o));
+        assert!(!o.on && !o.input_ch2);
         assert_eq!(baud(o), 9600);
-        assert_eq!(format(o), Format::Hex);
+        assert_eq!(o.format, Format::Hex);
         let c = config(o, 1_000_000);
         assert_eq!(
             (c.baud, c.bits, c.parity, c.sample_rate),
@@ -559,11 +636,11 @@ mod tests {
     /// The Protocol item writes the protocol bits of `Decode` and never the on bit.
     #[test]
     fn protocol_item_leaves_the_on_bit() {
-        for (i, p) in Protocol::ALL.into_iter().enumerate() {
+        for (i, p) in Protocol::TRIGGER.into_iter().enumerate() {
             for on in [0u16, 1] {
                 let from = DecodeOptions { on: on == 1, ..DEFAULT };
                 let o = DecodeItem::Protocol.put(from, i as u8);
-                assert_eq!(protocol(o), p);
+                assert_eq!(o.protocol, p);
                 assert_eq!(o.pack() & 1, on, "on bit of {p:?}");
                 assert_eq!(DecodeItem::Protocol.get(o), i as u8);
                 assert_eq!(DecodeItem::Decode.get(o), if on == 1 { 1 + i as u8 } else { 0 });
@@ -624,10 +701,10 @@ mod tests {
 
     #[test]
     fn protocol_field_free_bits() {
-        assert_eq!(protocol(DEFAULT), Protocol::Uart);
-        for p in Protocol::ALL {
+        assert_eq!(DEFAULT.protocol, Protocol::Uart);
+        for &p in Protocol::ALL {
             let o = with_protocol(DecodeItem::Format.put(DEFAULT, 2), p);
-            assert_eq!((protocol(o), format(o), baud(o)), (p, Format::Dec, 9600));
+            assert_eq!((o.protocol, o.format, baud(o)), (p, Format::Dec, 9600));
             let items = DecodeItem::Format.put(DEFAULT, 2).pack();
             assert_eq!(o.pack() & 0x3FF, items, "the 10 item bits unchanged");
         }
@@ -639,13 +716,13 @@ mod tests {
 
     #[test]
     fn spi_fields_free_bits() {
-        assert_eq!((spi_edge(DEFAULT), spi_order(DEFAULT)), (SpiEdge::Rising, SpiOrder::MsbFirst));
+        assert_eq!((DEFAULT.spi_edge, DEFAULT.spi_order), (SpiEdge::Rising, SpiOrder::MsbFirst));
         let base = with_protocol(DecodeItem::Format.put(DEFAULT, 2), Protocol::Spi);
         for e in [SpiEdge::Rising, SpiEdge::Falling] {
             for b in [SpiOrder::MsbFirst, SpiOrder::LsbFirst] {
                 let o = with_spi_order(with_spi_edge(base, e), b);
-                assert_eq!((spi_edge(o), spi_order(o)), (e, b));
-                assert_eq!((protocol(o), format(o), baud(o)), (Protocol::Spi, Format::Dec, 9600));
+                assert_eq!((o.spi_edge, o.spi_order), (e, b));
+                assert_eq!((o.protocol, o.format, baud(o)), (Protocol::Spi, Format::Dec, 9600));
                 assert_eq!(o.pack() & 0x1FFF, base.pack(), "the item and protocol bits unchanged");
             }
         }
@@ -668,25 +745,25 @@ mod tests {
 
     #[test]
     fn decode_item_lists_protocols_and_lane_swap() {
-        // Off, then Protocol::DECODE = the on bit + the protocol field
-        assert_eq!(DecodeItem::Decode.options() as usize, Protocol::DECODE.len() + 1);
+        // Off, then Protocol::ALL = the on bit + the protocol field
+        assert_eq!(DecodeItem::Decode.options() as usize, Protocol::ALL.len() + 1);
         let mut seen = std::vec::Vec::new();
         for v in 0..DecodeItem::Decode.options() {
             let o = DecodeItem::Decode.put(DEFAULT, v);
             assert_eq!(DecodeItem::Decode.get(o), v);
-            seen.push((is_on(o), protocol(o)));
+            seen.push((o.on, o.protocol));
         }
         assert!(!seen[0].0);
-        assert_eq!(seen[1..].iter().map(|s| s.1).collect::<std::vec::Vec<_>>(), Protocol::DECODE);
+        assert_eq!(seen[1..].iter().map(|s| s.1).collect::<std::vec::Vec<_>>(), Protocol::ALL);
         assert!(seen[1..].iter().all(|s| s.0));
         // Off keeps the protocol field; On after Off restarts the list at UART
         let i2c = DecodeItem::Decode.put(DEFAULT, 2);
-        assert_eq!(protocol(DecodeItem::Decode.put(i2c, 0)), Protocol::I2c);
+        assert_eq!(DecodeItem::Decode.put(i2c, 0).protocol, Protocol::I2c);
         // Input: CH1 / CH2 one lane; lane order for I2C / SPI (bit 15), the one-lane bit untouched
         let ch2 = DecodeItem::Input.put(DEFAULT, 1);
-        assert!(input_ch2(ch2) && !lanes_swapped(ch2));
+        assert!(ch2.input_ch2 && !ch2.lanes_swapped);
         let o = DecodeItem::Input.put(i2c, 1);
-        assert!(lanes_swapped(o) && DecodeItem::Input.get(o) == 1 && !input_ch2(o));
+        assert!(o.lanes_swapped && DecodeItem::Input.get(o) == 1 && !o.input_ch2);
         assert_eq!(
             (input_name(o), input_name(i2c), input_name(ch2), input_name(DEFAULT)),
             ("CH2+CH1", "CH1+CH2", "CH2", "CH1")
@@ -699,7 +776,7 @@ mod tests {
         // SPI items = bits 13 / 14
         let spi = DecodeItem::Decode.put(DEFAULT, 3);
         let o = DecodeItem::SpiOrder.put(DecodeItem::SpiEdge.put(spi, 1), 1);
-        assert_eq!((spi_edge(o), spi_order(o)), (SpiEdge::Falling, SpiOrder::LsbFirst));
+        assert_eq!((o.spi_edge, o.spi_order), (SpiEdge::Falling, SpiOrder::LsbFirst));
     }
 
     /// UART / Modbus read the 16 entry Baud list (bit 14 = high index bit); LIN and CAN keep 8; a
@@ -716,7 +793,7 @@ mod tests {
             assert_eq!(DecodeItem::Baud.options_in(on(p)), 16);
             for (i, &b) in BAUDS.iter().enumerate() {
                 let o = DecodeItem::Baud.put(on(p), i as u8);
-                assert_eq!((DecodeItem::Baud.get(o), baud(o), protocol(o)), (i as u8, b, p));
+                assert_eq!((DecodeItem::Baud.get(o), baud(o), o.protocol), (i as u8, b, p));
                 assert_eq!(DecodeItem::Parity.get(o), 0, "other fields untouched");
             }
             assert_eq!(
@@ -744,7 +821,7 @@ mod tests {
         let u = DecodeItem::Baud.put(on(Protocol::Uart), 12);
         assert_eq!(baud(with_protocol(u, Protocol::Modbus)), 921_600);
         assert_eq!(baud(with_protocol(u, Protocol::Lin)), 19_200);
-        assert_eq!(spi_order(with_protocol(u, Protocol::Spi)), SpiOrder::MsbFirst);
+        assert_eq!(with_protocol(u, Protocol::Spi).spi_order, SpiOrder::MsbFirst);
         // the menu label and DECODE? baud
         let l = |o| text_of(|s| label(s, o));
         assert_eq!(l(u), "UART 921600 8N1");
@@ -831,16 +908,16 @@ mod tests {
         let ws = with_protocol(DEFAULT, Protocol::Ws2812);
         let (nw, ww) = (nec.pack(), ws.pack());
         assert_eq!(ww, nw | 1 << 13);
-        assert_eq!(protocol(DecodeOptions::unpack(nw)), Protocol::Nec);
-        assert_eq!(protocol(DecodeOptions::unpack(ww)), Protocol::Ws2812);
+        assert_eq!(DecodeOptions::unpack(nw).protocol, Protocol::Nec);
+        assert_eq!(DecodeOptions::unpack(ww).protocol, Protocol::Ws2812);
         assert_eq!(DecodeOptions::unpack(ww), ws);
         // a word saved by the app before WS2812 existed: NEC, bits 13 / 14 written 0
         assert_eq!(
-            protocol(DecodeOptions::unpack((Protocol::Nec as u16 * 0x400) | 1)),
+            DecodeOptions::unpack((Protocol::Nec as u16 * 0x400) | 1).protocol,
             Protocol::Nec
         );
         assert_eq!(DecodeItem::Decode.get(DecodeItem::Decode.put(DEFAULT, 10)), 10);
-        assert_eq!(protocol(DecodeItem::Decode.put(DEFAULT, 10)), Protocol::Ws2812);
+        assert_eq!(DecodeItem::Decode.put(DEFAULT, 10).protocol, Protocol::Ws2812);
         assert_eq!(DecodeItem::Decode.options(), 11);
         assert_eq!(text_of(|s| label(s, ws)), "WS2812");
         let led = Entry::new(Kind::Led, 0, 3, 7 << 24 | 0x00FF80, Fault::None);
@@ -850,23 +927,23 @@ mod tests {
 
     #[test]
     fn new_protocols_round_trip_and_label() {
-        for (i, p) in Protocol::DECODE.iter().enumerate() {
+        for (i, p) in Protocol::ALL.iter().enumerate() {
             let o = DecodeItem::Decode.put(DEFAULT, i as u8 + 1);
-            assert_eq!((protocol(o), is_on(o)), (*p, true));
+            assert_eq!((o.protocol, o.on), (*p, true));
             // the TRIG page's Protocol item shows a decode-only protocol as UART
-            assert_eq!(DecodeItem::Protocol.get(o), p.trigger_index());
+            assert_eq!(DecodeItem::Protocol.get(o), p.trigger() as u8);
         }
         // Modbus = UART field + bit 13: a change of protocol resets the bit, the same protocol
         // keeps `o`
         let m = DecodeItem::Decode.put(DEFAULT, 9);
-        assert_eq!(protocol(m), Protocol::Modbus);
-        assert_eq!(protocol(with_protocol(m, Protocol::Uart)), Protocol::Uart);
+        assert_eq!(m.protocol, Protocol::Modbus);
+        assert_eq!(with_protocol(m, Protocol::Uart).protocol, Protocol::Uart);
         assert_eq!(with_protocol(m, Protocol::Modbus), m);
         let spi = with_spi_edge(with_protocol(DEFAULT, Protocol::Spi), SpiEdge::Falling);
-        assert_eq!((protocol(spi), spi_edge(spi)), (Protocol::Spi, SpiEdge::Falling));
-        assert_eq!(protocol(with_protocol(spi, Protocol::Modbus)), Protocol::Modbus);
+        assert_eq!((spi.protocol, spi.spi_edge), (Protocol::Spi, SpiEdge::Falling));
+        assert_eq!(with_protocol(spi, Protocol::Modbus).protocol, Protocol::Modbus);
         assert_eq!(
-            spi_edge(with_protocol(with_protocol(spi, Protocol::Modbus), Protocol::Spi)),
+            with_protocol(with_protocol(spi, Protocol::Modbus), Protocol::Spi).spi_edge,
             SpiEdge::Rising
         );
         let o = DecodeItem::Parity.put(m, 1);

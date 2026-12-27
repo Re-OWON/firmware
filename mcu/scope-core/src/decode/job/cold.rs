@@ -12,7 +12,7 @@ impl Decoder {
         sample_rate: u32,
         th: Threshold,
     ) -> Result<Decoder, CfgError> {
-        Ok(match decode::menu::protocol(o) {
+        Ok(match o.protocol {
             Protocol::OneWire => Decoder::OneWire(OneWire::new(sample_rate, th)?),
             Protocol::Nec => Decoder::Nec(Nec::new(sample_rate, th)?),
             Protocol::Ws2812 => Decoder::Ws2812(Ws2812::new(sample_rate, th)?),

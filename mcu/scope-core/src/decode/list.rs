@@ -66,7 +66,7 @@ pub enum Kind {
     Led = 16,
 }
 
-/// The words of one entry kind, in the order of `Kind` (the one table; `Kind::words`).
+/// The words of one entry kind, `Kind::words`.
 pub struct KindWords {
     /// The Type column word.
     pub name: &'static str,
@@ -80,26 +80,6 @@ const fn words(name: &'static str, tag: &'static str, tag_value: bool) -> KindWo
     KindWords { name, tag, tag_value }
 }
 
-const KIND_WORDS: [KindWords; 17] = [
-    words("Data", "D", true),
-    words("Addr", "A", true),
-    words("Start", "S", false),
-    words("Stop", "P", false),
-    words("ID", "ID", true),
-    words("Ctrl", "C", true),
-    words("Check", "CK", true),
-    words("Break", "BRK", false),
-    words("Sync", "SYN", true),
-    words("Ack", "ACK", true),
-    words("Error", "ERR", false),
-    words("Code", "SC", true),
-    words("Reset", "RST", true),
-    words("Dev", "DV", true),
-    words("Cmd", "CM", true),
-    words("Rep", "REP", false),
-    words("LED", "LD", true),
-];
-
 impl Kind {
     /// The number of the value in the console records (a new variant gets the next free one).
     pub const fn wire_code(self) -> u8 {
@@ -108,7 +88,25 @@ impl Kind {
 
     /// The words of this kind.
     pub const fn words(self) -> &'static KindWords {
-        &KIND_WORDS[self as usize]
+        match self {
+            Kind::Data => const { &words("Data", "D", true) },
+            Kind::Address => const { &words("Addr", "A", true) },
+            Kind::Start => const { &words("Start", "S", false) },
+            Kind::Stop => const { &words("Stop", "P", false) },
+            Kind::Id => const { &words("ID", "ID", true) },
+            Kind::Control => const { &words("Ctrl", "C", true) },
+            Kind::Check => const { &words("Check", "CK", true) },
+            Kind::Break => const { &words("Break", "BRK", false) },
+            Kind::Sync => const { &words("Sync", "SYN", true) },
+            Kind::Ack => const { &words("Ack", "ACK", true) },
+            Kind::Error => const { &words("Error", "ERR", false) },
+            Kind::Code => const { &words("Code", "SC", true) },
+            Kind::Reset => const { &words("Reset", "RST", true) },
+            Kind::Device => const { &words("Dev", "DV", true) },
+            Kind::Command => const { &words("Cmd", "CM", true) },
+            Kind::Repeat => const { &words("Rep", "REP", false) },
+            Kind::Led => const { &words("LED", "LD", true) },
+        }
     }
 
     /// The Type column word of an entry kind.
@@ -117,7 +115,7 @@ impl Kind {
     }
 }
 
-/// Why an entry is flagged (drawn red). The decoders of may add faults (NAK, CRC / checksum, stuff
+/// Why an entry is flagged (drawn red). The decoders may add faults (NAK, CRC / checksum, stuff
 /// bit).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]

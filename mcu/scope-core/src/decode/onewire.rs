@@ -1,7 +1,5 @@
 //! 1-Wire decode of a held record (Dallas / Maxim, standard speed): pure, `no_std`, no heap, fixed
-//! RAM. One lane (the `Input` channel, the open-drain bus as a level: idle high); the API the job
-//! calls (decode::job module doc "Decoder API"): `new` once the input lane's threshold is known,
-//! then `feed_pops`.
+//! RAM. One lane (the `Input` channel, the open-drain bus as a level: idle high).
 //!
 //! Timing (standard speed, read from the low pulses): a low pulse of >= `RESET_MIN_US` (480 us; 400
 //! accepted) is the master's reset; the device answers with the presence pulse, a second low pulse

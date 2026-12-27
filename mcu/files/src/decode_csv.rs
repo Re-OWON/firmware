@@ -191,7 +191,7 @@ impl DecodeCsvIo {
                         rate_milli_sps: p.rate_milli_sps,
                         offset: p.offset,
                         trig_sample: setup.record_acq(split).derive().trig_sample,
-                        format: decode::menu::format(options),
+                        format: options.format,
                     };
                     (self.head.at, self.head.at_ms) = (0, ms);
                     None
