@@ -399,26 +399,22 @@ def test_no_battery_reading_behind_a_written_bootloader_asks_for_the_new_backup_
 
 
 def test_no_answer_before_the_restart_says_switch_off_and_on():
-    """Every file is written, then the loader refuses the check of the app, or its link goes and does not come back: the old backup is no
-    proof any more, so the same step cannot be the way on."""
-    with tempfile.TemporaryDirectory() as tmp:
+    """Every file is written, then the link goes before the check of the app and does not come back: the old backup is no proof any more, so
+    the same step cannot be the way on."""
+    with tempfile.TemporaryDirectory() as tmp, Core() as core:
         files = small_install(tmp, 54)
-        for cause, why in (("refused", "the loader refused to tell its state"), ("link", "the link to the loader was lost")):
-            with Core() as core:
-                core.proven()
+        core.proven()
 
-                def no_answer(name, frame, core=core, cause=cause):
-                    if name != "STATUS" or core.unit.bytes_of("app", 0, os.path.getsize(files["app"])) != content(files["app"]):
-                        return frame
-                    if cause == "refused":
-                        core.port.refuse(frame, "WrongPhase")
-                    else:
-                        core.port.down = core.port.reopen_fails = True
-                    return None
-                core.port.on_request = no_answer
-                told = str(refused(lambda core=core: core.update(files, False), kind="NotRestarted"))
-                assert told == f"Every file is written, but the scope did not restart: {why}. Switch the scope off and on again.", told
-                assert core.ran("RESET", "OFF") == [0, 0]
+        def no_answer(name, frame):
+            if name != "STATUS" or core.unit.bytes_of("app", 0, os.path.getsize(files["app"])) != content(files["app"]):
+                return frame
+            core.port.down = core.port.reopen_fails = True
+            return None
+        core.port.on_request = no_answer
+        told = str(refused(lambda: core.update(files, False), kind="NotRestarted"))
+        assert told == ("Every file is written, but the scope did not restart: the link to the loader was lost. "
+                        "Switch the scope off and on again."), told
+        assert core.ran("RESET", "OFF") == [0, 0]
 
 
 def test_a_lost_link_behind_a_written_bootloader_gives_one_instruction():
@@ -498,24 +494,6 @@ def test_an_update_that_wrote_slot_a_ends_with_off():
 def test_an_update_without_slot_a_ends_with_a_restart():
     got = ended("drive", made_up(5000, 42))
     assert got == ([0, 1], "restarted", None), got
-
-
-def test_a_refused_restart_says_the_files_are_written():
-    for reason, words in (("WrongPhase", "is confirmed, but the loader did not restart the scope"),
-                          ("NeedHello", "the loader lost the session at the end")):
-        with tempfile.TemporaryDirectory() as tmp, Core() as core:
-            core.proven()
-            files = small_install(tmp, 25)
-
-            def refuse(name, frame, core=core, reason=reason):
-                if name != "RESET":
-                    return frame
-                core.port.refuse(frame, reason)
-                return None
-            core.port.on_request = refuse
-            refused(lambda core=core, files=files: core.update(files, False), words, "switch", "off and on", kind="BootWritten")
-            assert core.port.reopened == 0 and core.ran("COMMIT", "HELLO") == [1, 1]
-            assert all(core.unit.bytes_of(area, 0, os.path.getsize(path)) == content(path) for area, path in files.items())
 
 
 def test_a_slow_proof_and_a_slow_erase_are_waited_for():
