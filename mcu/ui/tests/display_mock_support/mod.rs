@@ -20,8 +20,9 @@ use ui::{BAND_WORDS, FRAME_WORDS, Frame, HEIGHT, Image, UI_PALETTE, WIDTH, code_
 pub const FPGA_LAYER: u16 = 0x0841;
 pub const PIXELS: usize = WIDTH * HEIGHT;
 
-/// The FPGA overlay + read-back behind the register file (module doc): the writes and the register
-/// values are the model's log and `written`.
+/// The FPGA overlay + read-back behind the register file (the header of
+/// `mcu/ui/tests/display_mock.rs` has the register rules): the writes and the register values are
+/// the model's log and `written`.
 pub struct Screen {
     pub now: u32,
     pub overlay: Vec<u16>,
@@ -103,8 +104,6 @@ impl Behaviour for Screen {
 
     fn write(&mut self, reg: u8, value: u16, _: &Written) {
         match (reg, value) {
-            // FPGA compose stage (interface v3): 0x03 = word address of the next 0x01 word, + 1 per
-            // word, 19199 -> 0
             (OVERLAY_PTR, p) => self.ovl_ptr = p as usize,
             (OVERLAY_DATA, w) => {
                 let p = self.ovl_ptr;
@@ -122,7 +121,7 @@ impl Behaviour for Screen {
     }
 }
 
-/// The screen drawn band by band into an Image (the render the fw's band sweep corresponds to).
+/// The screen drawn band by band into an Image (as the band sweep of the firmware does).
 pub fn image(mut draw: impl FnMut(&mut Frame)) -> Box<Image> {
     let mut img = Box::new(Image::new());
     let mut band = Box::new(Frame::new());
@@ -178,7 +177,7 @@ pub fn shot(m: &Mock, draw: fn(&mut Frame)) -> (ShotCompare, u32) {
     (r, time.kicks)
 }
 
-/// One usb screenshot over the mock: the bytes the sink took (it takes the first `take` bytes, then
+/// One USB screenshot over the mock: the bytes the sink took (it takes the first `take` bytes, then
 /// refuses), the result, the kicks; chunks never exceed CHUNK.
 pub fn stream_shot(
     m: &Mock,

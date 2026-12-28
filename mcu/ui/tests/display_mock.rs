@@ -1,10 +1,9 @@
-//! Host tests of `display` against a register mock of the FPGA overlay + read-back.
-//! Mock model (interface v3, register 0x03): 0x03 = word address of the next 0x01 word, each 0x01
-//! word + 1 (19199 -> 0); 0x60 = 1 starts a capture of 1,920 composite pixels from 0x61/0x62; 0x64
-//! reads 1 while no request is open and 0 from the strobe on (as the compositor's shot_ready does);
-//! a strobe while a request is open is ignored; the scan fills the FIFO at `fill_us`; 0x63 before
-//! the fill reads 0x0000 (an empty FIFO) and consumes nothing. Time advances only through the
-//! test's `MockTime`.
+//! Host tests of the screen upload and the screen read-back (`fpgamap::glass`) on a mock of the
+//! FPGA registers (docs/46-register-map.md): 0x03 = address of the next overlay word, 0x01 = that
+//! word, then address + 1 (19199 -> 0); 0x60 = 1 captures 1,920 shown pixels from the pixel address
+//! in 0x61 / 0x62 into the FIFO 0x63, `fill_us` later. 0x64 (ready) reads 1 before the first
+//! strobe, 0 from a strobe until the FIFO is full, then 1. A strobe before that is ignored, the
+//! empty FIFO reads 0x0000. Time advances only through `MockTime`.
 extern crate std;
 mod display_mock_support;
 #[expect(dead_code, reason = "this test needs the made-up record, not the instrument's")]
@@ -22,9 +21,9 @@ use std::vec::Vec;
 use ui::{BAND_WORDS, BandFrame, FRAME_WORDS, Frame, HEIGHT, Image, UI_PALETTE, WIDTH, screens};
 
 /// Band upload: a sweep = per band overlay_ptr (0x03) = band x BAND_WORDS, then its BAND_WORDS data
-/// words, nothing else (no register 0x02 write); the FPGA overlay ends equal to the full-screen
-/// image. Dirty band: one band uploaded alone (any order) lands on its own words only; register
-/// traffic does not move the pointer; the pointer wraps 19199 -> 0.
+/// words, nothing else; the FPGA overlay ends equal to the full-screen image. Dirty band: one band
+/// uploaded alone (any order) lands on its own words only; register traffic does not move the
+/// pointer; the pointer wraps 19199 -> 0.
 #[test]
 fn upload_all_sweeps_every_band_in_contract_order() {
     let img = main_frame();
@@ -67,8 +66,8 @@ fn upload_all_sweeps_every_band_in_contract_order() {
         upload_band(&mut &m, &*band);
     }
     assert_eq!(m.borrow().overlay, all, "bands in any order = the full image");
-    // one-band redraw (fw Sweep, P7): a readout-row change = mask of its band only -> one pointer
-    // write + its words, every other word keeps the earlier image
+    // one-band redraw (as `ui::sweep` does it): a readout-row change = mask of its band only -> one
+    // pointer write + its words, every other word keeps the earlier image
     let dirty = ui::band_mask(100, 100);
     m.borrow_mut().clear_log();
     let mut b = ui::next_band(dirty, 0);
@@ -196,7 +195,7 @@ fn read_pixels_returns_the_window_from_start() {
     assert_eq!(&out[..], &m.borrow().composite[start..start + 16]);
 }
 
-// ---- BMP screenshot state machine (shot.rs) ----
+// ---- BMP screenshot state machine (mcu/fpgamap/src/glass/shot.rs) ----
 
 /// Run a whole screenshot: `ms` advances 1 per pass, the caller confirms every cluster except the
 /// first hand-out of `unconfirmed` (it must come again). Returns the file bytes (FILE_BYTES) or the
@@ -219,7 +218,7 @@ fn run_shot(
                     panic!("cluster before the settle time");
                 }
                 if skipped == Some(n) {
-                    skipped = None; // not written (MSC busy): must come again
+                    skipped = None; // not written (drive busy): must come again
                     continue;
                 }
                 s.fill(&mut { m }, n, &mut sector, &mut MockTime::new(m))?;
@@ -242,7 +241,7 @@ fn run_shot(
     panic!("screenshot did not finish");
 }
 
-/// REF: the composed picture (fpgamap::glass::compose, what the read-back shows) of a scene with R1
+/// The composed picture (fpgamap::glass::compose, what the read-back shows) of a scene with R1
 /// shown differs from the same scene without it exactly at the REF pixels (key overlay pixels where
 /// the REF colour shows).
 #[test]
@@ -298,8 +297,8 @@ fn composed_picture_with_ref() {
     }
 }
 
-/// REF: the REF info lines (0, 1 and 4 shown slots, the empty-slot text): upper left in the plot,
-/// REF colour, never on the top bar; nothing drawn with no REF state.
+/// The REF info lines (0, 1 and 4 shown slots, the empty-slot text): upper left in the plot, REF
+/// colour, never on the top bar; nothing drawn with no REF state.
 #[test]
 fn ref_info_lines() {
     use scope_core::refwave::Info;
@@ -371,8 +370,8 @@ fn ref_info_lines() {
     let ink: std::vec::Vec<usize> =
         (0..WIDTH).filter(|&x| (0..HEIGHT).any(|y| img.get(x, y) == ui::carbon::MAGENTA)).collect();
     let width = ink.last().unwrap() - ink.first().unwrap() + 1;
-    // fresh look: FACE_S (proportional): the ink spans the pen advance less the last glyph's right
-    // bearing
+    // FACE_S is proportional: the ink spans the pen advance less the right bearing of the last
+    // glyph
     let (lo, hi) = {
         let pen = ui::face::FACE_S.width("R2: No waveform saved") as usize;
         (pen - 6, pen)
@@ -393,7 +392,7 @@ fn shot_bmp_header_and_every_pixel_bottom_up() {
     numbered_composite(&m);
     let (file, _) = run_shot(&m, Some(3)).expect("no failure");
     if let Ok(path) = std::env::var("SHOT_BMP_OUT") {
-        std::fs::write(path, &file).unwrap(); // independent decode check (PIL) by hand
+        std::fs::write(path, &file).unwrap(); // to open it in another program
     }
     let u32_at = |o: usize| u32::from_le_bytes(file[o..o + 4].try_into().unwrap());
     assert_eq!(&file[..2], b"BM");
@@ -584,7 +583,7 @@ fn progress_csv_done_and_stopped() {
     }
 }
 
-// ---- usb screenshot stream (shot_stream.rs) ----
+// ---- USB screenshot stream (mcu/fpgamap/src/glass/shot_stream.rs) ----
 
 fn collect_stream(text: &[u8]) -> Box<dump_collect::shot::Collector> {
     let mut c = Box::new(dump_collect::shot::Collector::new());
@@ -700,8 +699,7 @@ fn shot_stream_end_abort_and_sum() {
 }
 
 /// Every early end names its row and reason: the host stops taking bytes (row in flight), 0x64
-/// never ready. (No enable register is written by the stream: the readback has SHOT_STROBE,
-/// SHOT_ADDR, SHOT_READY and SHOT_FIFO only.)
+/// never ready.
 #[test]
 fn shot_stream_aborts_end_with_row_and_reason() {
     use fpgamap::glass::shot_stream::Abort;
