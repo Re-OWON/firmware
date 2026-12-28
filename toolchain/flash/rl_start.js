@@ -24,8 +24,9 @@ const REPLY_PREFIXES = ["RAMLOAD", "ERR"];
 const STRAY = ["ERR syntax", "ERR too long"];
 const SWITCH_OFF_ON = "switch the scope off and on again, it then starts as usual";
 
-/* The two programs that take an image: `usb` the id of their port, `holds` what becomes of a take without RAMLOADX, `retakes` whether a
-   dropped take is begun again, `refusal` the sentence for an ERR answer of RAMLOADGO: the app's is shown as the app says it. */
+/* The two programs that take an image: `usb` the id of their port, `holds` what becomes of a take without RAMLOADX, `dropped` with
+   it, `retakes` whether a dropped take is begun again, `refusal` the sentence for an ERR answer of RAMLOADGO: the app's is shown as the
+   app says it. The app restarts the scope after RAMLOADX only if a take had begun (mcu/console/README.md). */
 const RESCUE_REFUSALS = {
   "ERR incomplete": "The rescue did not get the whole image (ERR incomplete): run start again.",
   "ERR header": "The rescue finds no loader header in the image (ERR header): build the image again and run start again.",
@@ -36,11 +37,14 @@ const RESCUE_REFUSALS = {
 };
 const STARTERS = {
   app: {
-    name: "app", usb: {vendor: USB.vendor, product: 0x1235}, retakes: false, holds: "the app drops the take after 5 s without a line",
+    name: "app", usb: {vendor: USB.vendor, product: 0x1235}, retakes: false,
+    holds: "the app drops the take after 5 s without a line and the scope restarts",
+    dropped: "RAMLOADX dropped the take, the scope restarts if the take had begun",
     refusal: (line) => line,
   },
   rescue: {
-    name: "rescue", usb: {vendor: USB.vendor, product: 0x1237}, retakes: true, holds: "the rescue keeps the take until the next RAMLOAD",
+    name: "rescue", usb: {vendor: USB.vendor, product: 0x1237}, retakes: true,
+    holds: "the rescue keeps the take until the next RAMLOAD", dropped: "RAMLOADX dropped the take and the rescue runs as before",
     refusal: (line) => (Object.hasOwn(RESCUE_REFUSALS, line) ? RESCUE_REFUSALS[line] : `The rescue refused to start the image (${line}): run start again.`),
   },
 };
@@ -151,7 +155,7 @@ class Take {
   async drop() {
     let answer = null;
     try { answer = await this.console.ask("RAMLOADX"); } catch (err) { if (!(err instanceof LinkLost)) throw err; }
-    if (answer === "RAMLOADX ok") return `RAMLOADX dropped the take and the ${this.starter.name} runs as before`;
+    if (answer === "RAMLOADX ok") return this.starter.dropped;
     return `RAMLOADX got no answer: ${this.starter.holds}`;
   }
 

@@ -189,7 +189,8 @@ function casesOf(RLStart) {
       for (const starter of both) {
         const {console: fake, error} = await run(makeImage(600), starter, {fault: {kind: "double", line: 1}});
         assert.equal(error, `The ${starter.name} refused the line at offset 256 (${fake.why("RAMLOADW", "offset")}): a line was lost or doubled; ` +
-          `RAMLOADX dropped the take and the ${starter.name} runs as before; run start again.`);
+          (starter.name === "app" ? "RAMLOADX dropped the take, the scope restarts if the take had begun"
+            : "RAMLOADX dropped the take and the rescue runs as before") + "; run start again.");
         assert.equal(fake.sent.at(-1), "RAMLOADX");
         assert.equal(fake.taking, false);
       }
@@ -311,7 +312,7 @@ function casesOf(RLStart) {
       fake.answer = (word, ...args) => { if (word === "RAMLOADX") fake.gone = true; return answer(word, ...args); };
       await assert.rejects(RLStart.start(makeImage(600), STARTERS.app, {transport: fake, clock, say() {}, loader: {}}),
         {message: "The app refused the line at offset 256 (ERR RAMLOADW offset): a line was lost or doubled; RAMLOADX got no answer: " +
-          "the app drops the take after 5 s without a line; run start again."});
+          "the app drops the take after 5 s without a line and the scope restarts; run start again."});
     },
 
     async "a port that is gone before the refusal is read ends in the bounded wait for the loader"() {
