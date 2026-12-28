@@ -3,7 +3,7 @@
 // The port values of each clock against the model are the benches of fpga/verify/model/tb_replay.v (slot_manager.v and
 // segment_table.v alone: verify.sh, variants main and table).
 //   row "take, finish, restart"   2 layouts x 2 readers x 9 x 9 orders of take and restart around a FINISH, 4 checks each
-//   row "overwritten newest"      4 checks
+//   row "overwritten newest"      3 clocks of the request x 4 checks
 //   row "segment time"            21 checks
 //   port rules                    1 check
 `timescale 1ns/1ps
@@ -120,7 +120,7 @@ module rows(input clk, output reg finished, output integer ok, output integer ba
       old_ring = ring;
       check(grants == 1 && busy, "newest first take");
       clear; end_record = 1; tick; end_record = 0;
-      while (!finish) tick;
+      for (i = 0; i < 10 && !finish; i = i + 1) tick;
       repeat (ask_at) tick;
       want[1] = 1; repeat (8) tick;
       check(finishes == 1 && grants == 0 && busy && ring == old_ring, "newest overwritten");
@@ -152,7 +152,7 @@ module rows(input clk, output reg finished, output integer ok, output integer ba
         for (take_at = -4; take_at <= 4; take_at = take_at + 1)
           for (restart_at = -4; restart_at <= 4; restart_at = restart_at + 1)
             take_finish_restart;
-    overwritten_newest;
+    overwritten_newest(2); overwritten_newest(3); overwritten_newest(4);
     segment_times;
     check(rule_errors === 0, "port rules");
     finished = 1;
