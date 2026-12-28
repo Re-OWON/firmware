@@ -1999,10 +1999,9 @@ mod tests {
 
     /// A signal too slow for the counter that never comes near GND, beside a fast one: a record
     /// that clips at a small range tells nothing of its low level, so that is the one of a later
-    /// record. It ends on the screen from every range; at 0.11 Hz the passes can miss most of it.
+    /// record. It ends on the screen from every range.
     #[test]
     fn a_slow_signal_off_gnd_that_clips_first_is_fitted() {
-        let mut missed = 0;
         for hz in [1.5, 1.23, 0.9, 0.7, 0.4, 0.23, 0.11] {
             for (dc_uv, c) in [(2e6, 0), (-2e6, 1), (3e6, 0)] {
                 for user_range in RANGE_MIN..=RANGE_MAX {
@@ -2014,13 +2013,10 @@ mod tests {
                     let code_uv = f64::from(vdiv_uv(end.range)) / f64::from(PX_PER_DIV);
                     let ends = [-1e6, 1e6].map(|v| (dc_uv + v) / code_uv + f64::from(end.pos));
                     let at = std::format!("{hz} Hz at {dc_uv} uV, ch{c} from range {user_range}");
-                    let shown = ends.iter().all(|px| px.abs() <= 100.0);
-                    assert!(shown || hz == 0.11, "{at}: {end:?} {ends:?}");
-                    missed += u8::from(!shown);
+                    assert!(ends.iter().all(|px| px.abs() <= 100.0), "{at}: {end:?} {ends:?}");
                 }
             }
         }
-        assert!(missed <= 2, "{missed} of 30 at 0.11 Hz");
     }
 
     /// Levels that move and then clip in every record: up to the largest range, then done at the
