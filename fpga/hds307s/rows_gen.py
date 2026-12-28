@@ -105,9 +105,11 @@ ROWS = [
              "tick. Written only while the applied ramp bit is 0")),
     Row(0xAB, "gen_ramp_clocks", "W",
         sinks=(setting("gen", "gen_ramp_clocks"),),
-        doc=("ramp: DAC clocks per tick - 1, 7..65535. At a tick phase step and gain change in one "
-             "clock by the slopes of the "
-             "segment. One pass of the table = clocks per tick x ticks per segment x segments; "
+        doc=("ramp: DAC clocks per tick - 1. The firmware writes 7..65535; the FPGA takes any "
+             "value and does not check it: with 1 to 5 the tick comes before the next phase step "
+             "and gain are ready, with 0 it comes after 65537 clocks. At a tick phase step and "
+             "gain change in one clock by the slopes of the segment. One pass of the table = clocks "
+             "per tick x ticks per segment x segments; "
              "then phase step and gain are "
              "gen_phase and gen_gain again and the table starts over, the phase runs on")),
     Row(0xAC, "gen_ramp_ticks", "W",

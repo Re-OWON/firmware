@@ -21,7 +21,7 @@ ROWS = [
         apply="fall", sinks=(setting("recorder", "stop_req"),),
         doc=("[0] 1 = stop request (RUN/STOP key), 0 = release (APPLY event on 1 -> 0). What "
              "happens to the record in "
-             "flight: docs/47 section 4")),
+             "flight: docs/47-record-contract.md, section Slot manager")),
     Row(0x15, "cmd_run_hold", "S",
         sinks=(command("readout"),),
         doc=("run / hold event; the firmware writes `run`, then this strobe. Ends the read-out: "
