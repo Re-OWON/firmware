@@ -1,20 +1,10 @@
 //! The CHECK and WRITE streams. One `piece` entry serves both: a new stream opens at offset 0 (the
 //! area is classified and the gate of a WRITE is checked), then each piece fills the RAM window and
-//! acts on the flash a window at a time. CHECK reads and compares only; WRITE erases and programs.
-//!
-//! The order a WRITE keeps (see `ramloader/README.md`, "Write engine"):
-//! - the old validity mark is erased first of all (APP record page, FPGA block 0), so a cut never
-//!   leaves an old valid mark over a half-new image;
-//! - a running CRC per window, recorded by CHECK, is confirmed before the window's erase or
-//!   program, so a window that differs from the CHECK pass is caught before its flash is touched;
-//! - a unit equal to the flash is skipped (APP page by page, drive sector by sector); a 64 KB FPGA
-//!   block is erased only when one of its windows differs, and then all its windows are programmed;
-//! - each erase and each program is retried up to `TRIES` times; a unit that still fails stops the
-//!   stream with `FlashFault` (detail = the address);
-//! - after the last window the whole range is read back and its CRC must equal the stated one; only
-//!   then is the mark written last (APP record, magic last; FPGA block-0 header; the two vector
-//!   words of an app of the original layout, whose first page is always written; page 0 of the
-//!   original bootloader, which starts the original app until then).
+//! acts on the flash a window at a time. CHECK reads and compares only; WRITE erases and programs
+//! in the order of `ramloader/README.md`, "Write engine": the old validity mark first, equal units
+//! skipped, each window confirmed against the CHECK pass by the low 16 bits of its running CRC, the
+//! whole range read back, the new mark written last. An FPGA block is erased before its later
+//! windows arrive: README, "RAM and the confirm-before-erase promise".
 
 use super::{
     CHUNK, Checked, Device, Engine, HEADER_BYTES, Refuse, Shape, Stream, TRIES, WINDOW, Windows,

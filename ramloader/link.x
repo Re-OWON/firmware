@@ -1,8 +1,9 @@
 /* RAM loader. It runs from RAM: a starter places the whole image at its link address, checks the
-   CRC-32 and branches to link_addr + entry_offset. The workspace .cargo/config passes -Tramloader.x (the script built from this file);
-   this crate has no cortex-m-rt, so the file is its own. build.rs writes the final script into
-   OUT_DIR and fills each @NAME@: @VERSION@ from LOADER_VERSION, the others from the constants of the same name,
-   all in ramloader/src/image_header.rs. */
+   CRC-32 and branches to link_addr + entry_offset. The workspace .cargo/config passes
+   -Tramloader.x (the script built from this file); this crate has no cortex-m-rt, so the file is
+   its own. build.rs writes the final script into OUT_DIR and fills each @NAME@: @VERSION@ from
+   LOADER_VERSION, the others from the constants of the same name, all in
+   ramloader/src/image_header.rs. */
 MEMORY
 {
   /* Image region: header, vectors, code and data, the loaded bytes. The RAM map is in ramloader/README.md. */

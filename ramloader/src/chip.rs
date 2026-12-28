@@ -1,12 +1,11 @@
 //! The flash and chip hardware behind the RAM loader's write engine on the GD32F303, as one `Chips`
 //! struct for the engine's `Memories`, `Environment` and `BootParts` traits: the internal flash
-//! (read, page erase and word program through the FMC, and the CRC unit), the user drive on SPI0,
-//! the FPGA configuration flash on SPI1, the battery ADC and the layout check.
+//! (read, page erase, word program, CRC unit), the user drive on SPI0, the FPGA configuration
+//! flash on SPI1, the battery ADC and the layout check.
 //!
-//! `crate::fmc` holds the register steps of the flash controller; this file is its only user, and
-//! every internal erase and program here first guards the address:
-//! `layout::loader_app_writable` for the engine's, `bootwrite::loader_boot_writable` for
-//! `swap`'s.
+//! `crate::fmc` holds the register steps of the flash controller; this file is its only user.
+//! Every internal erase and program first guards the address: `layout::loader_app_writable` for
+//! the engine, `bootwrite::loader_boot_writable` for `swap`.
 
 use crate::adc::BatteryAdc;
 use crate::clock::{CYCLES_PER_MS, Clock};
@@ -50,8 +49,8 @@ impl Internal {
     }
 
     /// Wait for the FMC operation, kicking the watchdog on every poll, then lock again and report
-    /// the result. A page erase can take up to ~800 ms while the watchdog needs a kick within
-    /// ~100 ms.
+    /// the result. A page erase takes up to 800 ms; the time-out only bounds an FMC that never
+    /// finishes.
     fn finish(&mut self) -> Result<(), FlashFault> {
         let start = self.clock.now_cycles();
         let mut status = self.fmc.status();
