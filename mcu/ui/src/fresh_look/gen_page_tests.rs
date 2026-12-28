@@ -1,7 +1,7 @@
 //! Fresh-look GEN page drawing tests (default build only): the geometry (`gen_screen::page` consts)
 //! and the further states, each named `invented_*` (output note, OUT OFF pill, scroll marks, the
 //! "No table loaded" note), the 6-row window with the digit underline, band draw = full draw, and
-//! the record-only slot-fit list.
+//! the slot-fit list (printed; no slot overflows).
 use super::*;
 use crate::BandFrame;
 use crate::carbon::{GREEN, GREY2, GROUND, RED, SURFACE, SURFACE_HI};
@@ -351,7 +351,7 @@ impl FitSlots {
     }
     /// `text` of measured width `w` (a slot shared by two faces measures itself).
     fn put_w(&mut self, k: usize, text: &str, w: i32, ctx: &dyn Fn() -> std::string::String) {
-        // A glyphless character or a touching pair panics (width stays record-only)
+        // A glyphless character or a touching pair panics (a width over the room is only recorded)
         crate::face_clean::assert_text(self.s[k].face, text);
         self.record(k, text, w, ctx);
     }

@@ -135,7 +135,7 @@ fn tick_square(f: &mut Frame, x: i32, y: i32, checked: bool, ink: Code) {
 const TAB_Y: (i32, i32) = (184, 195);
 pub(crate) const TAB_X0: i32 = 11;
 pub(crate) const TAB_TEXT: (i32, i32) = (15, 194);
-/// Page dots: 3 x 3 px at x `tab_dot_x`, rows 188..=190, one per page (the original draws 4).
+/// Page dots: 3 x 3 px at x `tab_dot_x`, rows 188..=190, one per page.
 /// The Trigger menu in Mode Serial has a 5th dot; it continues the 6 px pitch and the box grows by
 /// 6 px.
 const DOT_Y: (i32, i32) = (188, 190);

@@ -591,7 +591,8 @@ pub static MEASURE: MenuDef = MenuDef {
             Item::Sub { title: "FFT", menu: &MEASURE_FFT },
             Item::Next,
         ],
-        // The frequency response (gain CH2 / CH1 over a generator sweep, plotted in the Trend lane)
+        // Page 2: Decode, and Bode = the frequency response (gain CH2 / CH1 over a generator sweep,
+        // plotted in the Trend lane).
         [
             Item::Sub { title: "Decode", menu: &MEASURE_DECODE },
             Item::Sub { title: "Bode", menu: &BODE },
@@ -601,7 +602,7 @@ pub static MEASURE: MenuDef = MenuDef {
     ],
 };
 
-/// Measure > Decode: Decode Off / UART / I2C / SPI / CAN / LIN, Input(s), Setup >, Format.
+/// Measure > Decode: Decode (Off or one protocol of `Protocol::ALL`), Input(s), Setup >, Format.
 /// One menu per protocol (the Input item and the Setup differ): `MEASURE_DECODE` is the UART one
 /// and the target of the Measure menu's Decode slot; opening it and every press on the Decode item
 /// swap in `decode_def` of the chosen protocol (`decode_menu`).
@@ -676,8 +677,8 @@ pub(crate) static DECODE_OFF: MenuDef = MenuDef {
     ]],
 };
 
-/// The Decode menu for options `o`: `DECODE_OFF` while the on bit is clear (also for an old saved
-/// off + LIN value), else the menu of the protocol in use.
+/// The Decode menu for options `o`: `DECODE_OFF` while the on bit is clear (whatever protocol is
+/// stored), else the menu of the protocol in use.
 pub fn decode_def(o: scope_core::decode::menu::DecodeOptions) -> &'static MenuDef {
     if scope_core::decode::menu::DecodeItem::Decode.get(o) == 0 {
         &DECODE_OFF
@@ -1278,8 +1279,7 @@ pub static SYSTEM_DISPLAY: MenuDef = MenuDef {
 pub static SYSTEM_SYSTEM: MenuDef = MenuDef {
     id: MenuId::SystemSystem,
     name: "System",
-    // One page: Shutdown, About, Unsafe drive, no Next. Feature decision (memory
-    // feature-decisions): no CJK, English only, so no Language item.
+    // One page: Shutdown, About, Unsafe drive, no Next. English only, so no Language item.
     pages: &[[
         Item::Choice {
             title: "Shutdown",
@@ -1308,8 +1308,7 @@ pub static SYSTEM: MenuDef = MenuDef {
             Item::Next,
         ],
         [
-            // The "USB MSC/HID" item is not shown: the fw has one USB personality (its slot is Auto
-            // dim).
+            // No "USB MSC/HID" item: the fw has one USB personality, so this slot holds Factory.
             Item::Action { title: "Factory", label: "", act: Act::FactorySetting, confirm: true },
             // Manual p22 'perform automatic correction after confirming readiness'.
             Item::Action { title: "Self-cal", label: "", act: Act::SelfCal, confirm: true },

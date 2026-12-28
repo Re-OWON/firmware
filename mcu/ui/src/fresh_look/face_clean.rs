@@ -146,8 +146,7 @@ fn metrics(f: &PFont) -> (Option<i32>, Option<i32>, Option<i32>, usize) {
     )
 }
 
-/// The distinct touching (left, right) pairs among `strings`, and how many distinct pairs were
-/// looked at.
+/// The distinct touching (left, right) pairs among `strings`.
 fn touching_pairs(f: &PFont, strings: &BTreeSet<String>) -> BTreeSet<(char, char)> {
     let mut hit = BTreeSet::new();
     for s in strings {

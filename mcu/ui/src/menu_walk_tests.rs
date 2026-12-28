@@ -254,7 +254,7 @@ fn each_field_steps_through_its_options_and_wraps_at_both_ends() {
 }
 
 /// Each menu is walked over all of its own pages: the Decode item opens the Setup of the protocol
-/// in use, whose page count is not the UART one. (Was: the UART page count for every protocol.)
+/// in use, whose page count is not the UART one.
 #[test]
 fn every_page_of_the_menu_a_path_opens_is_walked() {
     for user in users() {

@@ -112,7 +112,7 @@ mod si_style_tests {
     use super::*;
 
     /// A cut that reaches past the prefix table is refused when the style is made, not when a value
-    /// is drawn. (Was: `si_number` indexed the table with `group + 4` and panicked in the draw.)
+    /// is drawn (a draw would index the table outside its end).
     #[test]
     #[should_panic(expected = "outside the prefix table")]
     fn a_cut_past_the_prefix_table_is_refused() {

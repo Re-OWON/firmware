@@ -1,5 +1,4 @@
-//! Tests pinning the fresh look's geometry and colours (test rule: file-gated to the default build,
-//! lib.rs).
+//! Tests pinning the geometry and colours of the main-screen chrome (test code only, see `lib.rs`).
 
 extern crate std;
 use crate::face::{FACE_M, FACE_S};

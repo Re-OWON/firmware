@@ -1401,8 +1401,7 @@ mod tests {
     }
 
     /// A failed push ends its sweep and the wall time with it: the retry's `last_wall_us` is the
-    /// retry's own, not the time since the failed sweep began. (Was: `wall_start` stayed set, the
-    /// figure spanned both.)
+    /// retry's own, not the time since the failed sweep began.
     #[test]
     fn a_failed_push_starts_the_wall_over() {
         let (mut front, mut back) = (Frame::new(), Frame::new());
@@ -1427,8 +1426,7 @@ mod tests {
     }
 
     /// `finish` runs the sweep that a deferral run waited for: the run's count goes, so the next
-    /// sweep's load window starts over. (Was: `deferred` stayed 1 and the window kept the passes of
-    /// the sweep before.)
+    /// sweep's load window starts over, with no pass of the sweep before.
     #[test]
     fn finish_ends_a_deferral_run() {
         let (mut front, mut back) = (Frame::new(), Frame::new());

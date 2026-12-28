@@ -18,7 +18,7 @@ outside a glyph block is an empty one; in a block it is a row of a glyph 1 pixel
 A block ends at the next `U+` line, a blank line or the end of the file; every glyph of a face has
 the same row count and baseline row.
 
-Device record = `src/face.rs` `Glyph`: per glyph 8 B (advance, dx, dy, w, h, 16-bit bit offset) of
+Device record = `src/face.rs` `Glyph`: per glyph 8 B (advance, dx, dy, w, h, 16-bit byte offset) of
 the ink box, and the packed 1 bpp bits (row-major, MSB first) of the ink box.
 """
 import argparse

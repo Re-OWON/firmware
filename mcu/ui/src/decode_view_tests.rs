@@ -84,8 +84,8 @@ fn pixels(img: &crate::Image, a: Area) -> std::vec::Vec<u8> {
 fn menu_path_has_the_clause_items() {
     let mut m = Menu::new();
     assert_eq!(decode::menu::DEFAULT, m.decode());
-    // F4 on Measure = Decode; its four slots: Decode Off/UART/I2C/SPI/CAN/LIN, Input CH1/CH2,
-    // Setup >, Format Hex/ASCII/Dec
+    // F4 on Measure = Decode; its four slots: Decode Off/UART/I2C/..., Input CH1/CH2, Setup >,
+    // Format Hex/ASCII/Dec
     press(&mut m, &[Key::Measure, Key::F4, Key::F1]);
     // Off shows the Decode and Format items only; F1 turns UART on and the full menu follows
     assert_eq!(m.current().unwrap().0.pages[0][2], crate::menu::Item::Empty);
