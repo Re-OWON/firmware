@@ -41,7 +41,10 @@ fn view<'a>(page: Option<Page<'a>>, sel: u16) -> ListView<'a> {
 }
 
 fn page(es: &[Entry], total: u16) -> Page<'_> {
-    Page { first: 0, entries: es, total, rate_milli_sps: u64::from(RATE) * 1000, offset: 0 }
+    let faults = es.iter().filter(|e| e.fault != Fault::None).count() as u16;
+    let next_fault = es.iter().position(|e| e.fault != Fault::None).map(|n| n as u16);
+    let rate_milli_sps = u64::from(RATE) * 1000;
+    Page { first: 0, entries: es, total, faults, next_fault, rate_milli_sps, offset: 0 }
 }
 
 fn render(v: &ListView<'_>) -> std::boxed::Box<crate::Image> {
@@ -221,6 +224,96 @@ fn arrows_move_the_table_with_list_on() {
     m.menu.set_inputs(m.menu.inputs().with_list_cursor(Cursor { sel: 300 }));
     assert_eq!(m.menu.list_cursor().sel, 300);
     assert_eq!(m.menu.list_cursor().page() as usize, 300 / scope_core::decode::list::MAX_ENTRIES);
+}
+
+/// Opens Decode page 2 with the decode on and List as `list` says.
+fn decode_menu(list: bool) -> Menu {
+    let mut m = Menu::new();
+    press(&mut m, &[Key::Measure, Key::F4, Key::F1, Key::F1, Key::F4]);
+    if list {
+        press(&mut m, &[Key::F2]);
+    }
+    assert!(m.is_open() && m.user.decode().on && m.user.decode_list() == list);
+    m
+}
+
+/// Return with no menu open is the list's next-error key.
+#[test]
+fn return_with_no_menu_open_asks_for_the_next_error() {
+    let mut m = decode_menu(true);
+    m.menu.close();
+    assert_eq!(press(&mut m, &[Key::Return]), Event::Do(Act::ListNextFault));
+    assert!(!m.is_open());
+}
+
+/// With the Decode menu open Return goes back level by level until it is closed, and the selection
+/// stays.
+#[test]
+fn return_with_the_decode_menu_open_closes_it() {
+    let mut m = decode_menu(true);
+    m.menu.set_inputs(m.menu.inputs().with_list_cursor(Cursor { sel: 7 }));
+    for open in [true, false] {
+        assert_eq!(press(&mut m, &[Key::Return]), Event::Redraw);
+        assert_eq!((m.is_open(), m.menu.list_cursor().sel), (open, 7));
+    }
+}
+
+/// Without the list Return is no list key: ignored with no menu open (List off, decode off, an
+/// overlay screen), and it closes a menu.
+#[test]
+fn return_outside_the_event_list_is_no_list_key() {
+    let mut m = decode_menu(false);
+    m.menu.close();
+    assert_eq!(press(&mut m, &[Key::Return]), Event::Ignored, "List off");
+    let mut m = decode_menu(true);
+    m.menu.close();
+    assert_eq!(m.overlay_key(Key::Return, 1_000_000, true), Event::Ignored, "GEN screen");
+    m.user.set_decode(DecodeItem::Decode.put(m.user.decode(), 0));
+    assert_eq!(press(&mut m, &[Key::Return]), Event::Ignored, "decode off");
+    assert_eq!(press(&mut m, &[Key::Trigger, Key::Return]), Event::Redraw, "a menu closes");
+    assert!(!m.is_open());
+}
+
+/// The title counts the errors of the record: grey at 0, else red. The largest count stands clear
+/// of the title and of the longest position text. With DECODE_PPM_DIR set the pictures go there.
+#[test]
+fn title_shows_the_error_count() {
+    let title = Area { y0: PANEL.y0 + 2, y1: PANEL.y0 + 1 + CELL_H, ..row(0) };
+    let columns = |img: &crate::Image, c: Code| {
+        let mut x = (title.x0..=title.x1)
+            .filter(|&x| (title.y0..=title.y1).any(|y| img.get(x as usize, y as usize) == c));
+        x.next().map(|first| (first, x.next_back().unwrap_or(first)))
+    };
+    let mut clean = entries();
+    clean.iter_mut().for_each(|e| e.fault = Fault::None);
+    let mut faulty = clean.clone();
+    for (n, fault) in [(2, Fault::Framing), (5, Fault::Parity), (10, Fault::Framing)] {
+        faulty[n].fault = fault;
+    }
+    let shots = [
+        ("list_no_error", page(&clean, 12), 0),
+        ("list_3_errors", page(&faulty, 12), 2),
+        (
+            "list_longest_title",
+            Page { first: 16_383 - 11, faults: u16::MAX, ..page(&faulty, u16::MAX) },
+            16_383,
+        ),
+    ];
+    let imgs = shots.map(|(name, p, sel)| {
+        let img = render(&view(Some(p), sel));
+        if let Ok(dir) = std::env::var("DECODE_PPM_DIR") {
+            crate::tests::write_ppm(&img, &std::format!("{dir}/{name}.ppm"));
+        }
+        img
+    });
+    assert_eq!(columns(&imgs[0], carbon::RED), None, "no error: no red");
+    for img in &imgs[1..] {
+        let label = columns(img, Code::WHITE).expect("the title");
+        let errors = columns(img, carbon::RED).expect("the error count");
+        let position = columns(img, carbon::SURFACE_HI).expect("the position");
+        assert!(label.1 + 4 < errors.0 && errors.1 + 4 < position.0, "{label:?} {errors:?}");
+        assert!(position.1 < PANEL.x1, "{position:?}");
+    }
 }
 
 /// The table needs a held record (manual v3-additions "Only STOP"): Decode List On with a done

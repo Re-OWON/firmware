@@ -90,6 +90,8 @@ impl DecodeJob {
             first: self.list.first_number(),
             entries: self.list.entries(),
             total: self.list.seen(),
+            faults: self.list.faults(),
+            next_fault: self.list.next_fault(),
             rate_milli_sps: k.rate_milli_sps(),
             offset: k.origin(),
         })

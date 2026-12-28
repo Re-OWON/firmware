@@ -1174,6 +1174,7 @@ fn act_has_fw_handler(a: Act) -> bool {
         | Act::ListPageUp
         | Act::ListPageDown
         | Act::ListJump
+        | Act::ListNextFault
         | Act::DecodeExport
         | Act::BodeExport
         | Act::FftExport

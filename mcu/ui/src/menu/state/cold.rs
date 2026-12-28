@@ -27,7 +27,7 @@ impl Menu {
         // Type popup or a peek list has them): the fw moves its selection / jumps (menu_act_run)
         let peek_up =
             matches!(self.armed, Some(Armed::Peek(_, at)) if now_ms.wrapping_sub(at) < PEEK_MS);
-        if let Some(a) = list_act(u, key).filter(|_| !self.list_open && !peek_up) {
+        if let Some(a) = list_act(u, key, self.is_open()).filter(|_| !self.list_open && !peek_up) {
             self.disarm();
             return Event::Do(a).into();
         }
