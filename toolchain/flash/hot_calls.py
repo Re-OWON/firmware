@@ -58,7 +58,7 @@ ALLOW = {
     r'ui::screen::cold::draw_(dmm|gen)(::<|$)|dmm_screen::|gen_screen::|(^|<)dmm::|(fpgamap|scope_core)::gen(_mod)?::': 'DMM / GEN mode screens: cold by design (memory.x cold block), no scope trace load',
     r'ui::screen::cold::fft_table$|scope_core::fft_peaks::': 'FFT peak table: built only with the Peaks item On, once per FFT screen update (cold by design, memory.x)',
     r'ui::screen::cold::fft_label_table$|fft_label::cold::draw_table': 'FFT peak table label / drawing: entered only when fft_table built a table (Peaks item On; cold by design, memory.x)',
-    r'scope_core::decode::text::cold::entry_text_cold::': 'bus row of DMX512 / 1-Wire / NEC / Modbus / WS2812: box text of these protocols, entered only while one is selected (cold by design, memory.x)',
+    r'scope_core::decode::text::cold::entry_text_cold::': 'bus row of DMX512 / 1-Wire / NEC / Modbus / WS2812 / DALI: box text of these protocols, entered only while one is selected (cold by design, memory.x)',
     # pass_draw's conditional callees (slow on purpose): each runs only on its own event, the
     # per-pass part is a compare.
     r'acquire::scope_check': 'progress bar: the image check runs only when ProgressBar::due (a self-cal / file task shows a percent)',

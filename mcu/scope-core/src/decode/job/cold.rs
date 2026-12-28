@@ -28,12 +28,13 @@ impl Decoder {
                 Modbus::new(c.baud, c.parity, sample_rate, th[0]).map(Decoder::Modbus)
             }
             Protocol::Ws2812 => Ws2812::new(sample_rate, th[0]).map(Decoder::Ws2812),
+            Protocol::Dali => Dali::new(sample_rate, th[0]).map(Decoder::Dali),
         }
     }
 
-    /// `feed` of DMX512, 1-Wire, NEC, Modbus and WS2812. The marks stand here, not at the
-    /// `feed_pops` of a protocol: the calls become part of this function, in the slow flash and for
-    /// size. The other decoders are part of `feed`, in the fast flash.
+    /// `feed` of DMX512, 1-Wire, NEC, Modbus, WS2812 and DALI. The marks stand here, not at
+    /// the `feed_pops` of a protocol: the calls become part of this function, in the slow flash and
+    /// for size. The other decoders are part of `feed`, in the fast flash.
     #[inline(never)]
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub(super) fn feed_cold(&mut self, list: &mut EntryList, pops: &[u16]) {
@@ -42,6 +43,7 @@ impl Decoder {
             Decoder::OneWire(d) => d.feed_pops(list, pops),
             Decoder::Nec(d) => d.feed_pops(list, pops),
             Decoder::Ws2812(d) => d.feed_pops(list, pops),
+            Decoder::Dali(d) => d.feed_pops(list, pops),
             Decoder::Modbus(d) => d.feed_pops(list, pops),
             // `feed` takes these
             Decoder::Uart(_)

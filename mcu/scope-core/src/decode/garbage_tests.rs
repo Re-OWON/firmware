@@ -1,9 +1,10 @@
 //! Random-input test: each protocol decoder (decode::uart / i2c / spi / can / lin / dmx / onewire /
-//! nec / modbus / ws2812, built as decode::job::Decoder::new builds them) on random records: random
-//! options, sample rate, thresholds and chunking, records of random runs (idle, bit-like, long) and
-//! pure noise. Never a panic, the list never passes MAX_ENTRIES, every entry renders in every
-//! format.
+//! nec / modbus / ws2812 / dali, built as decode::job::Decoder::new builds them) on
+//! random records: random options, sample rate, thresholds and chunking, records of random runs
+//! (idle, bit-like, long) and pure noise. Never a panic, the list never passes MAX_ENTRIES, every
+//! entry renders in every format.
 use crate::decode::can::Can;
+use crate::decode::dali::Dali;
 use crate::decode::dmx::Dmx;
 use crate::decode::i2c::I2c;
 use crate::decode::level::Threshold;
@@ -96,8 +97,8 @@ fn feed_pops(rng: &mut garbage::Lcg, rec: &[u16], mut each: impl FnMut(&[u16])) 
 #[test]
 fn garbage_decoders() {
     // ROUNDS per protocol; `built` = rounds whose config the decoder accepted: [uart, i2c, spi,
-    // can, lin, dmx, onewire, nec, modbus, ws2812]
-    let mut built = [0u32; 10];
+    // can, lin, dmx, onewire, nec, modbus, ws2812, dali]
+    let mut built = [0u32; 11];
     for (k, &p) in Protocol::ALL.iter().enumerate() {
         garbage::run("decoders", 0xDEC0_0001 + k as u32, garbage::ROUNDS, |rng, _| {
             let o: DecodeOptions = decode::menu::with_protocol(DecodeOptions::unpack(rng.u16()), p);
@@ -112,8 +113,7 @@ fn garbage_decoders() {
                 Protocol::Uart => {
                     if let Ok(mut d) = Uart::new(decode::menu::config(o, rate), th[0]) {
                         built[0] += 1;
-                        let rec = lane(rng, n, scale);
-                        feed_pops(rng, &rec, |c| d.feed_pops(&mut list, c));
+                        one_lane(rng, n, scale, |c| d.feed_pops(&mut list, c));
                     }
                 }
                 Protocol::I2c => {
@@ -129,52 +129,52 @@ fn garbage_decoders() {
                 Protocol::Can => {
                     if let Ok(mut d) = Can::new(o, rate, th[0]) {
                         built[3] += 1;
-                        let rec = lane(rng, n, scale);
-                        feed_pops(rng, &rec, |c| d.feed_pops(&mut list, c));
+                        one_lane(rng, n, scale, |c| d.feed_pops(&mut list, c));
                     }
                 }
                 Protocol::Lin => {
                     if let Ok(mut d) = Lin::new(o, rate, th[0]) {
                         built[4] += 1;
-                        let rec = lane(rng, n, scale);
-                        feed_pops(rng, &rec, |c| d.feed_pops(&mut list, c));
+                        one_lane(rng, n, scale, |c| d.feed_pops(&mut list, c));
                     }
                 }
                 Protocol::Dmx => {
                     if let Ok(mut d) = Dmx::new(rate, th[0]) {
                         built[5] += 1;
-                        let rec = lane(rng, n, scale);
-                        feed_pops(rng, &rec, |c| d.feed_pops(&mut list, c));
+                        one_lane(rng, n, scale, |c| d.feed_pops(&mut list, c));
                     }
                 }
                 Protocol::OneWire => {
                     if let Ok(mut d) = OneWire::new(rate, th[0]) {
                         built[6] += 1;
-                        let rec = lane(rng, n, scale);
-                        feed_pops(rng, &rec, |c| d.feed_pops(&mut list, c));
+                        one_lane(rng, n, scale, |c| d.feed_pops(&mut list, c));
                     }
                 }
                 Protocol::Nec => {
                     if let Ok(mut d) = Nec::new(rate, th[0]) {
                         built[7] += 1;
-                        let rec = lane(rng, n, scale);
-                        feed_pops(rng, &rec, |c| d.feed_pops(&mut list, c));
+                        one_lane(rng, n, scale, |c| d.feed_pops(&mut list, c));
                     }
                 }
                 Protocol::Modbus => {
                     let c = decode::menu::config(o, rate);
                     if let Ok(mut d) = Modbus::new(c.baud, c.parity, rate, th[0]) {
                         built[8] += 1;
-                        let rec = lane(rng, n, scale);
-                        feed_pops(rng, &rec, |c| d.feed_pops(&mut list, c));
+                        one_lane(rng, n, scale, |c| d.feed_pops(&mut list, c));
                         d.finish(&mut list);
                     }
                 }
                 Protocol::Ws2812 => {
                     if let Ok(mut d) = Ws2812::new(rate, th[0]) {
                         built[9] += 1;
-                        let rec = lane(rng, n, scale);
-                        feed_pops(rng, &rec, |c| d.feed_pops(&mut list, c));
+                        one_lane(rng, n, scale, |c| d.feed_pops(&mut list, c));
+                    }
+                }
+                Protocol::Dali => {
+                    if let Ok(mut d) = Dali::new(rate, th[0]) {
+                        built[10] += 1;
+                        one_lane(rng, n, scale, |c| d.feed_pops(&mut list, c));
+                        d.finish(&mut list);
                     }
                 }
             }
@@ -183,9 +183,14 @@ fn garbage_decoders() {
     }
     std::eprintln!(
         "garbage test: decoders built per protocol [uart i2c spi can lin dmx 1wire nec modbus \
-         ws2812]: {built:?}"
+         ws2812 dali]: {built:?}"
     );
     assert!(built.iter().all(|&b| b > 0), "a protocol never ran: {built:?}");
+}
+
+fn one_lane(rng: &mut garbage::Lcg, n: usize, scale: u32, each: impl FnMut(&[u16])) {
+    let rec = lane(rng, n, scale);
+    feed_pops(rng, &rec, each);
 }
 
 fn two_lane(

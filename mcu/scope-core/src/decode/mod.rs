@@ -1,10 +1,12 @@
-//! The bus decoders, one per protocol: UART, I2C, SPI, CAN, LIN, DMX512, 1-Wire, NEC, Modbus.
+//! The bus decoders, one per protocol: UART, I2C, SPI, CAN, LIN, DMX512, 1-Wire, NEC, Modbus,
+//! WS2812, DALI.
 //! Shared parts: the byte sampler `byte`, the thresholds `level`, the edge tracker `edges`,
 //! the options `menu`, the result list `list` with its text `text` and table `table`.
 //! The scheduler is `job`; `patterns` holds the pattern lines that the generator and the tests use.
 
 mod byte;
 pub mod can;
+pub mod dali;
 pub mod dmx;
 pub mod edges;
 #[cfg(test)]

@@ -406,7 +406,39 @@ fn popup_cases() -> Vec<Case> {
         }
     };
     out.push(c);
+    out.push(dali_case());
     out
+}
+
+/// The bus row of DALI: a query, its answer, a level for all lamps and a broken frame.
+fn dali_case() -> Case {
+    let mut c = Case::new("decode DALI held with entries");
+    let dali = scope_core::decode::menu::Protocol::ALL.len() as u8;
+    let o = scope_core::decode::menu::DecodeItem::Decode.put(c.menu.decode(), dali);
+    c.menu.user.set_decode(o);
+    c.held = true;
+    c.edit = |v| {
+        use scope_core::decode::list::{Entry, Fault, Kind};
+        static ENTRIES: [Entry; 6] = [
+            Entry::new(Kind::Device, 140, 499, 0x07, Fault::None),
+            Entry::new(Kind::Command, 500, 819, 0xA0, Fault::None),
+            Entry::new(Kind::Data, 960, 1319, 0xFE, Fault::None),
+            Entry::new(Kind::Device, 1460, 1819, 0xFE, Fault::None),
+            Entry::new(Kind::Command, 1820, 2139, 0x80, Fault::None),
+            Entry::new(Kind::Error, 2280, 2799, 0, Fault::Length),
+        ];
+        Screen {
+            decode: screen::Decoded {
+                entries: &ENTRIES,
+                per_px_q8: 10 * 256,
+                stamp: 1,
+                idle: None,
+                page: None,
+            },
+            ..v
+        }
+    };
+    c
 }
 
 /// The meter page: link states, every function, hold, REL, statistics, notes. Payloads b1..b7 as
