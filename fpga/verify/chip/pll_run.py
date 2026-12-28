@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""The loaded files of one place-and-route run and the questions that chip/pll_post.py (the rules) and
-chip/pll_ref_cmp.py (the optional comparison) ask about them. A module, no script (cwd = hds307s/).
-Reads, all below the run directory: tiles/decoded.json + tiles/tiles.txt + nl/*.json (the decoded bitstream), routed.json,
-synth.json; and the chip database meta file. Writes nothing."""
+"""The loaded files of one place-and-route run and the questions that chip/pll_post.py (the rules)
+and chip/pll_ref_cmp.py (the optional comparison) ask about them. A module, no script (cwd =
+hds307s/). Reads, all below the run directory: tiles/decoded.json + tiles/tiles.txt + nl/*.json (the
+decoded bitstream), routed.json, synth.json; and the chip database meta file. Writes nothing."""
 import json
 import os
 import re
@@ -19,10 +19,12 @@ from prjeagle.chipfacts import SITE_K  # noqa: E402
 PLL_AT = {bel.split("/")[0].lower(): "pll%d" % k for bel, k in SITE_K.items()}
 PADS = ("IOB_IN", "IOB", "EG_PHY_PAD")
 # user control inputs of a PLL; an open pin reads as 1
-CTL_NAMES = ["daddr_%d" % i for i in range(6)] + ["di_%d" % i for i in range(8)] + ["psclksel_%d" % i for i in range(3)] + \
+CTL_NAMES = ["daddr_%d" % i for i in range(6)] + ["di_%d" % i for i in range(8)] + \
+    ["psclksel_%d" % i for i in range(3)] + \
     ["dclk", "dcs", "dwe", "stdby", "psclk", "psdown", "psstep", "reset"]
-# the pad-T7 arm: PLL3 takes REFCLK_10 from pad T7 (gclkiot_4, io tile x20y71 site 1) behind an explicit global buffer. It is
-# the one use of REFCLK_10 that was measured to lock, and only at this site
+# the pad-T7 arm: PLL3 takes REFCLK_10 from pad T7 (gclkiot_4, io tile x20y71 site 1) behind an
+# explicit global buffer. It is the one use of REFCLK_10 that was measured to lock, and only at this
+# site
 ARM_PLL, ARM_SITE, ARM_FUNC, ARM_PAD = "u_clocks.pll3", "x40y71", "gclkiot_4", (20, 71, 1)
 
 
@@ -69,7 +71,8 @@ class Pll:
 
 
 def top_module(path):
-    return [m for m in json.load(open(path))["modules"].values() if m.get("attributes", {}).get("top")][0]
+    return [m for m in json.load(open(path))["modules"].values()
+            if m.get("attributes", {}).get("top")][0]
 
 
 def pib_neighbour(site):
@@ -85,18 +88,21 @@ def pll_tiles(site):
 
 def tile_mismatches(path):
     """tiles.txt of the bitstream decoder -> {tile: number of bits that no term explains}"""
-    return {ln.split()[1]: int(ln.rsplit("mismatches=", 1)[1]) for ln in open(path) if ln.startswith(".tile ")}
+    return {ln.split()[1]: int(ln.rsplit("mismatches=", 1)[1]) for ln in open(path)
+            if ln.startswith(".tile ")}
 
 
 def clk0_sources(dec, xy):
     """sources of the CLK0 arcs in the routing tile at xy of a decode"""
     at = "x%dy%d" % xy
-    return [m.group(1) for t, v in dec.items() if v.get("type") in NL.ROUTING_TYPES and t.endswith("_" + at) or t == at
+    return [m.group(1) for t, v in dec.items() if v.get("type") in NL.ROUTING_TYPES
+            and t.endswith("_" + at) or t == at
             for a in v["terms"] for m in [re.match(r"ARCVAL\(CLK0,(\w+)\)$", a)] if m]
 
 
 def pin_forms(nets, cells, cell):
-    """input pin -> driver form (open / const x / own <pin> / pll / osc / pad / fabric) of the decoded PLL `cell`"""
+    """input pin -> driver form (open / const x / own <pin> / pll / osc / pad / fabric) of the
+    decoded PLL `cell`"""
     def form(drivers):
         if not drivers:
             return "open"
@@ -116,20 +122,25 @@ class Run:
 
     def __init__(self, path, meta):
         self.dir = path
-        for name, what in (("nl/cells.json", "decoded netlist"), ("synth.json", "the global buffers before packing"),
+        for name, what in (("nl/cells.json", "decoded netlist"),
+                           ("synth.json", "the global buffers before packing"),
                            ("tiles/tiles.txt", "decode mismatch counts")):
             if not os.path.isfile(self.path(name)):
                 raise Void("%s missing (%s)" % (self.path(name), what))
         self.dec = json.load(open(self.path("tiles/decoded.json")))
-        self.nl = json.load(open(self.path("nl/cells.json")))      # PAD cells carry clock_pad, their clock function
+        # PAD cells carry clock_pad, their clock function
+        self.nl = json.load(open(self.path("nl/cells.json")))
         self.nets = json.load(open(self.path("nl/nets.json")))
         self.mismatches = tile_mismatches(self.path("tiles/tiles.txt"))
         self.cells = top_module(self.path("routed.json"))["cells"]
-        self.synth = top_module(self.path("synth.json"))           # still has the global buffers that packing merges
-        # IOB BEL -> io tile + site: a BEL X<x>Y<y>/IOB<k> is a pib location and an index, not the place of the decoded pad
+        # still has the global buffers that packing merges
+        self.synth = top_module(self.path("synth.json"))
+        # IOB BEL -> io tile + site: a BEL X<x>Y<y>/IOB<k> is a pib location and an index, not the
+        # place of the decoded pad
         self.iob = json.load(open(meta))["iob"]
         self.driver = {}                                           # bit -> driving cell
-        self.users = {}                                            # bit -> number of cell inputs on it
+        # bit -> number of cell inputs on it
+        self.users = {}
         for c in self.cells.values():
             for port, bits in c["connections"].items():
                 for b in bits:
@@ -137,7 +148,8 @@ class Run:
                         self.driver[b] = c
                     else:
                         self.users[b] = self.users.get(b, 0) + 1
-        self.plls, self.unplaced = {}, {}                          # name -> Pll; name -> BEL that is no PLL site
+        # name -> Pll; name -> BEL that is no PLL site
+        self.plls, self.unplaced = {}, {}
         for name, c in self.cells.items():
             if c["type"] == "EG_PHY_PLL":
                 bel = c.get("attributes", {}).get("NEXTPNR_BEL")
@@ -146,7 +158,8 @@ class Run:
                     continue
                 site = bel.split("/")[0].lower()
                 self.plls[name] = Pll(name, bel, site, PLL_AT[site], c, *(
-                    set(self.dec.get(t + site, {}).get("terms", [])) for t in ("pll_m_", "pll_pll_")))
+                    set(self.dec.get(t + site, {}).get("terms", []))
+                    for t in ("pll_m_", "pll_pll_")))
 
     def path(self, name):
         return os.path.join(self.dir, name)
@@ -155,9 +168,11 @@ class Run:
         return self.driver.get(bits[0]) if bits else None
 
     def ref_class(self, bits):
-        """kind of cell that drives a reference net: pad, pll, osc or fabric (packing removes the global buffers)"""
+        """kind of cell that drives a reference net: pad, pll, osc or fabric (packing removes the
+        global buffers)"""
         kind = (self.drives(bits) or {}).get("type")
-        return "pad" if kind in PADS else {"EG_PHY_PLL": "pll", "EG_PHY_OSC": "osc"}.get(kind, "fabric")
+        return "pad" if kind in PADS else {"EG_PHY_PLL": "pll", "EG_PHY_OSC": "osc"}.get(kind,
+            "fabric")
 
     def ref_pad(self, bits):
         """(x, y, site) of the io tile of the pad that drives a net, None for another driver"""
@@ -176,23 +191,28 @@ class Run:
 
     def own_gpll_loads(self, pll):
         """the reference is a gpll pad of this very PLL that has fabric loads too"""
-        return self.pad_func(pll.refclk).startswith("gpll%s_clkin" % pll.ptype[3]) and self.users.get(pll.refclk[0], 0) > 1
+        return (self.pad_func(pll.refclk).startswith("gpll%s_clkin" % pll.ptype[3])
+                and self.users.get(pll.refclk[0], 0) > 1)
 
     def clk0(self, pll):
         return clk0_sources(self.dec, pll.xy)
 
     def gclk_pad_ref(self, pll):
-        """the reference is a gclkio pad that also drives an explicit global buffer in the synthesized netlist"""
+        """the reference is a gclkio pad that also drives an explicit global buffer in the
+        synthesized netlist"""
         if not re.match(r"gclkio[lrtb]_\d$", self.pad_func(pll.refclk)):
             return False
         ref = self.synth["cells"].get(pll.name, {}).get("connections", {}).get("refclk", [])[:1]
         # refclk may be the input or the output net of that buffer
-        return bool(ref) and any(g["type"] == "EG_PHY_GCLK" and ref in (g["connections"].get("clki", [])[:1],
-                                                                        g["connections"].get("clko", [])[:1])
+        return bool(ref) and any(g["type"] == "EG_PHY_GCLK"
+                                 and ref in (g["connections"].get("clki", [])[:1],
+                                                                        g["connections"].get("clko",
+                                                                            [])[:1])
                                  for g in self.synth["cells"].values())
 
     def intent(self, name, pin):
-        """synthesized value of the decoded pin (psclksel_0 -> psclksel[0]) of cell `name`: 0 / 1 / z / signal / absent"""
+        """synthesized value of the decoded pin (psclksel_0 -> psclksel[0]) of cell `name`: 0 / 1 /
+        z / signal / absent"""
         m = re.match(r"(\w+?)_(\d)$", pin)
         base, i = (m.group(1), int(m.group(2))) if m else (pin, 0)
         bits = self.synth["cells"].get(name, {}).get("connections", {}).get(base) or []
@@ -200,5 +220,7 @@ class Run:
         return b if b in ("0", "1", "z") else "signal" if b is not None else "absent"
 
     def on_t7_arm(self, pll):
-        """the term, the cell and the site of the pad-T7 arm (whether the pad is right is a rule of pll_post.py)"""
-        return pll.name == ARM_PLL and pll.site == ARM_SITE and "ARCVAL(REFCLK,REFCLK_10)" in pll.terms
+        """the term, the cell and the site of the pad-T7 arm (whether the pad is right is a rule of
+        pll_post.py)"""
+        return (pll.name == ARM_PLL and pll.site == ARM_SITE
+                and "ARCVAL(REFCLK,REFCLK_10)" in pll.terms)
