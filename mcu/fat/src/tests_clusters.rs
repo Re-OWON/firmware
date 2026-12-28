@@ -79,8 +79,7 @@ fn table_is_restored_and_protected(
 }
 
 /// Files that end inside a block, inside a cluster, fill one, are one byte more, or take several
-/// clusters: the clusters
-/// taken, the content read by us and by the PC, and a clean fsck.
+/// clusters: the clusters taken, the content read by us and by the PC, and a clean fsck.
 fn files_of_every_length_are_read_back(
     name: &str,
     vol: usize,

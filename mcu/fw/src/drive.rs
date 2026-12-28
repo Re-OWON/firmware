@@ -163,8 +163,7 @@ impl fat::Disk for Drive<'_, '_> {
 }
 
 /// End a FAT or directory write that a power cut interrupted (`fat::recover`), then cut a data log
-/// it left at its
-/// full length (`files::logger::recover`): once at boot, before the first file is
+/// it left at its full length (`files::logger::recover`): once at boot, before the first file is
 /// opened and before USB starts, with the later MSC block. No drive, no volume or a flash error:
 /// the file opens after it meet the same and report it.
 #[inline(never)] // its frame is gone before main's deep calls

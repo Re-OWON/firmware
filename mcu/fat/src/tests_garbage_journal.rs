@@ -568,7 +568,7 @@ fn records_of_the_fat_and_directories_are_repeated() {
     }
 }
 
-/// A PC marked the volume dirty in entry 1 of the FAT it wrote after the record was made: that FAT
+/// A PC marked the volume dirty in entry 1 of the FAT it wrote after the record is made: that FAT
 /// is whole and stays.
 #[test]
 fn a_fat_with_a_dirty_mark_is_not_overwritten() {
@@ -608,7 +608,7 @@ fn the_first_fat_decides_about_a_directory_cluster() {
     let mut d = drive.clone();
     put_open_record(&mut d, second as u32, &image);
     assert!(replay_once(d.clone()).d[SLOTS as usize..] == d[SLOTS as usize..]);
-    // the first FAT half written after the record was made: nothing is repeated
+    // the first FAT half written after the record is made: nothing is repeated
     let mut d = drive;
     put_open_record(&mut d, at(7), &image);
     d[FAT as usize + 9..FAT as usize + SECTOR].fill(0xFF);

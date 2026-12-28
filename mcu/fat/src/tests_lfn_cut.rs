@@ -30,9 +30,9 @@ impl Disk for CutAfter<'_> {
 const LFN_NAME: &str = "waveform of channel one.csv"; // 27 characters = 3 long-name entries
 const SHORT: &str = "WAVEFO~1.CSV";
 
-/// The drive with `SHORT` (10 000 bytes, 3 clusters) whose three long-name entries start
-/// `lfn_in_a` entries before the end of the first of two directory sectors; the short entry
-/// follows them. Returns the drive and the slot of the first long-name entry.
+/// The drive with `SHORT` (10 000 bytes, 3 clusters) whose three long-name entries start `lfn_in_a`
+/// entries before the end of the first of two directory sectors; the short entry follows them.
+/// Returns the drive and the slot of the first long-name entry.
 fn drive_with_long_file(lfn_in_a: u32) -> (Mem, u32) {
     let mut m = Mem::new(crate::test_drive::drive());
     let v = Volume::mount(&mut m).unwrap();
@@ -147,8 +147,8 @@ fn check_cut(img: &Mem, v: &Volume, lfn_in_a: u32, k: usize) {
             assert!(mdir("a", &m).contains("waveform of channel one.csv"));
         }
         // the first sector is written: the file is whole under its short name (the name this code
-        // looks up and a PC shows), what is left of its long name is at most one fragment in
-        // front of it, fsck.fat -n only notes it
+        // looks up and a PC shows), what is left of its long name is at most one fragment in front
+        // of it, fsck.fat -n only notes it
         1 => {
             let fragment = if lfn_in_a == 2 { 1 } else { 0 };
             assert_eq!((live(&m, &v), found.is_some(), ok), ((fragment, 1), true, true), "{text}");
@@ -184,10 +184,10 @@ fn check_cut(img: &Mem, v: &Volume, lfn_in_a: u32, k: usize) {
 }
 
 /// No write order is better, so a cut between the two directory writes is accepted. The order kept
-/// (the long-name part before the short entry first) leaves the whole file under its short name,
-/// at most with one long-name fragment in front of it, until the second write; the reverse order
-/// would, after its first write, leave no entry but the long-name fragments and 3 lost clusters.
-/// No data is lost either way.
+/// (the long-name part before the short entry first) leaves the whole file under its short name, at
+/// most with one long-name fragment in front of it, until the second write; the reverse order
+/// would, after its first write, leave no entry but the long-name fragments and 3 lost clusters. No
+/// data is lost either way.
 #[test]
 fn a_cut_between_the_directory_sectors_of_a_remove_leaves_the_file_or_nothing() {
     for lfn_in_a in [2, 3] {

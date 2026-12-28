@@ -568,7 +568,7 @@ fn free_runs(m: &mut Mem, v: &Volume) -> (u32, u32) {
 }
 
 /// A whole-record K32 CSV (~460 KB) on a drive without room for it: replace_len answers NoSpace
-/// before any write (0 sector writes), the old WAVE1.CSV and the FAT byte for byte as before. Both
+/// before any write (0 sector writes), the old WAVE1.CSV and the FAT unchanged byte for byte. Both
 /// a drive with fewer free clusters than the file needs and one with enough free clusters but no
 /// contiguous run of them (alloc is contiguous first-fit: the export needs one free run).
 #[test]
@@ -623,8 +623,8 @@ fn replace_len_without_room_for_a_k32_export_writes_nothing() {
     fsck_clean("d8_frag", &m.d[0x3F000..]);
 }
 
-/// A file is removed only as the entry that was looked up: one the PC made anew under the name, and
-/// any file of a volume it formatted, stays and nothing is written.
+/// A file is removed only as the entry that `lookup` returned: one the PC made anew under the name,
+/// and any file of a volume it formatted, stays and nothing is written.
 #[test]
 fn remove_refuses_a_file_that_is_not_the_one_looked_up() {
     let mut m = drive();
@@ -666,13 +666,13 @@ fn fsck_lost(name: &str, vol: &[u8], n: u32) {
     );
 }
 
-/// The fw save path replayed on the drive image with
-/// IMAGE1.BMP (153666 B) present. Call order as the `files` crate's CSV save: Step::Open =
-/// `replace_len`, Step::Free = `free_chain(old)` when old >= 2, Step::Write = `write_block_at` per
-/// cluster, abort = `free_chain(old)` (Free step only) + `remove`. WAVE1.CSV sizes 398079, 804934,
-/// 193717, 231322 (each a different cluster count = new chain, old freed), then a WAVE2.CSV abort
-/// from the Write step and one from the Free step. fsck.fat clean after every step; at the end the
-/// free-cluster count = start - the clusters of the live files (IMAGE1.BMP + the last WAVE1.CSV).
+/// The fw save path replayed on the drive image with IMAGE1.BMP (153666 B) present. Call order as
+/// the `files` crate's CSV save: Step::Open = `replace_len`, Step::Free = `free_chain(old)` when
+/// old >= 2, Step::Write = `write_block_at` per cluster, abort = `free_chain(old)` (Free step only)
+/// + `remove`. WAVE1.CSV sizes 398079, 804934, 193717, 231322 (each a different cluster count = new
+/// chain, old freed), then a WAVE2.CSV abort from the Write step and one from the Free step.
+/// fsck.fat clean after every step; at the end the free-cluster count = start - the clusters of the
+/// live files (IMAGE1.BMP + the last WAVE1.CSV).
 #[test]
 fn replay_fw_save_path_fsck_clean() {
     let mut m = drive();
