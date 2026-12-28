@@ -136,7 +136,7 @@ oscilloscope core, no PLL0 and no register facade, and shows its picture without
   goes high for good at the first frame start after that.
 - Picture: RESTORE MODE and FPGA IMAGE BROKEN, centred, white on black, capitals 20 pixels high.
   `fpga/tools/gen_restore_text.py` draws both lines with the device font `mcu/ui/faces/H1_M.txt`
-  into the bitmap `restore_text.py`; LUTs hold it, one bit = 2 x 2 pixels. After a change
+  into the bitmap `restore_text.py`; one block RAM holds it, one bit = 2 x 2 pixels. After a change
   of the font or the text run the script again; the bench compares the pins with the font.
 - Every other output pin has a fixed level from the table `LEVELS`. `emit.py` refuses an emitted
   chip whose constant output pins are not exactly the pins of that table.

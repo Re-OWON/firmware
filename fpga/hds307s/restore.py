@@ -12,7 +12,7 @@ from .cdc import cross_flag
 from .clock_table import HIER, RESTORE_GCLKS
 from .clocks import LOCK_STABLE, add_gclks, add_pll3
 from .compose import H_START, H_SYNC, H_TOTAL, HEIGHT, V_START, V_SYNC, V_TOTAL, WIDTH, within
-from .eg4 import lut_rom, read_port
+from .eg4 import block_ram, read_port, write_port
 from .multiboot import MultibootTrigger
 from .pads import BOARD_PINS, IMAGE_ID, LCD_DE, LCD_F8, LCD_HSYNC, LCD_ON_DELAY, LCD_RGB, LCD_VSYNC, PAD_OF_BIT
 from .pads import REG_ID, REG_READY
@@ -99,8 +99,13 @@ class RestorePicture(wiring.Component):
         # the pixel at (hpos, line): 1 = white, 0 = black. One bit of the bitmap is 2 x 2 pixels, 256 bits
         # of the memory hold a row; the memory answers one clock after its address, so the address is
         # that of the next column. In text_row the bits from 6 on are 0 only in the 64 lines of the text
-        m.submodules.text_bits = bits = lut_rom(1, 256 * len(restore_text.BITMAP), text_words())
+        m.submodules.text_bits = bits = block_ram(1, 256 * len(restore_text.BITMAP), text_words())
         text = read_port(bits, "text", "lcd")
+        # WORKAROUND: a block RAM with one port in use has no vendor timing data. This write port gives the
+        # memory the cell configuration of xy_bits in compose.py; it never writes, because hsync and de are
+        # never 1 together. Its address is not that of `text`: ports with one address share one port of the cell
+        unused = write_port(bits, "text_unused_write", "lcd")
+        m.d.comb += [unused.en.eq(out.hsync & out.de), unused.addr.eq(Cat(hpos[:8], line[:5])), unused.data.eq(line[5])]
         next_column, text_row = Signal(9, name="next_column"), Signal(range(V_TOTAL), name="text_row")
         text_pixel = Signal(name="text_pixel")
         m.d.comb += [next_column.eq(hpos + 1 - H_START), text_row.eq(line - (V_START + restore_text.TOP)),
