@@ -40,6 +40,8 @@ PASS_EVENT = {
         'a command, a failed frame that stops Hold = Mask, an image load',
     r'^<hds307s_fw::pass::state::FileState>::flush_now': 'a power-off, a due reset',
     r'^hds307s_fw::pass::files::cold::log_end$': 'a power-off that ended a log',
+    r'^hds307s_fw::pass::acq::cold::tasks_arm(::<|$)':
+        'the passes of up to 400 ms after a start that changed an input setting (Acquire::is_settling)',
     r'^hds307s_fw::pass::acq::cold::tasks_(reboot|store_phase)$':
         'a due reset, a finished phase scan',
     r'^hds307s_fw::pass::keys::cold::(keys_press_run|menu_act_run)$': 'a key press, a menu action',
