@@ -3,15 +3,21 @@
 import assert from "node:assert/strict";
 import RL from "./rl_page_state.js";
 import RLStart from "./rl_start.js";
+import RLStock from "./rl_stock.js";
+import StockWebTransport from "../ramlaunch/stock_web_transport.js";
+import ReowonStockStream from "../ramlaunch/stock_stream.js";
 import {makeImage, uncheckedImage} from "./rl_start_fake.mjs";
-import {PAGE_PIN, unit, newUnit, bootPage, controllerOn, fileOf, sha256, ok, blockedWith, test, same, html} from "./ramloader_page_harness.mjs";
+import {PAGE_PIN, unit, newUnit, bootPage, controllerOn, fileOf, sha256, ok, blockedWith, raises, test, same, html} from "./ramloader_page_harness.mjs";
+import {STOCK_IDN_REPLY} from "./ramloader_page_rig.mjs";
 
 const {STARTERS, RESCUE_REFUSALS} = RLStart;
 const NEXT = {
   app: "The scope runs the Re:OWON firmware. Choose the loader file, then press Start the loader.",
   rescue: "The scope is in rescue mode. Choose the loader file, then press Start the loader.",
 };
+const ORIGINAL_NEXT = "The scope runs the original firmware. Choose the loader file, then press Start the loader.";
 const CHOOSE_AGAIN = "The loader runs. Press Connect once more and choose the scope again: it is a new port now.";
+const IDN = () => new TextEncoder().encode("*IDN?");
 
 // A page whose pin names `image`, connected to the port of `starter`. `lines`: the lines it said it sent; `waits`: the times it said it waits.
 async function starterPage(starter, {image = makeImage(), ...faults} = {}) {
@@ -123,7 +129,87 @@ test("start: a start that fails, or a Connect that is cancelled, after an unfini
 
 test("sentences: the card Connect and the progress of the start", () => {
   for (const sentence of ["Connect the scope with the USB cable and switch it on. Press Connect and choose the scope in the list of the browser.",
-    "Scope with the original firmware", "Start the loader with the command line tool first, then press Connect.",
+    "Original firmware",
     "Sending the loader to the scope: ${p.done} of ${p.total} lines.",
     "The loader is sent. The page waits until it runs on the scope."]) assert.equal(html.split(sentence).length, 2, sentence);
+});
+
+// ---- the loader started on a scope with the original firmware V8.8.2 (StockPort of ramloader_page_rig.mjs)
+
+// A page whose pin names `image`, connected to a scope on the original firmware; `opts` as StockPort (idn, failAfter).
+async function stockPage(opts = {}, image = makeImage()) {
+  const rig = await newUnit(), lines = new Set(), waits = [], stock = rig.startsFromStock(opts);
+  const c = controllerOn(rig, {pin: JSON.stringify({...JSON.parse(PAGE_PIN), sha256: sha256(image)}),
+    onChange: ({progress}) => { if (progress && progress.what === "loader") lines.add(`${progress.done} of ${progress.total}`);
+      if (progress && progress.what === "loader-wait") waits.push(rig.clock.now()); }});
+  ok(await rig.run(c.connect()));
+  assert.deepEqual([c.state.link, RL.nextStep(c.state).text], ["original", ORIGINAL_NEXT]);
+  same(stock.sent, []);                                          // P1b: Connect sent nothing to the scope
+  return {rig, c, stock, image, lines};
+}
+
+test("start original: the loader is streamed and says HELLO; the packets equal stock_stream.launch, one transfer each", async () => {
+  const {rig, c, stock, image, lines} = await stockPage();
+  rig.serial.known = true;                                       // the user chose the loader's port at an earlier visit
+  ok(await c.chooseLoaderFile(fileOf("loader.bin", image)));
+  ok(await rig.run(c.startLoader()));
+  const reference = [];                                          // what stock_stream.launch sends in Node for the same image
+  await ReowonStockStream.launch({send: async (b) => reference.push(Uint8Array.from(b)), receive: async () => STOCK_IDN_REPLY}, image);
+  same(stock.sent[0], IDN());                                    // P2: the shared identify, before any packet
+  same(stock.sent.slice(1), reference);                          // then launch's packets, one transfer each
+  assert.deepEqual([c.state.link, c.state.unit.chipId], ["connected", RL.hex8(c.session.hello.chipId)]);
+  assert.ok(lines.size > 0);                                     // the progress line is the one of the other two starts
+  blockedWith(await c.startLoader(), "The loader runs already.");
+});
+
+test("start original: the page's held writer never commits *IDN? and fails, the per-send transport answers", async () => {
+  const {rig} = await stockPage(), stock = rig.serial.console;
+  const held = new RL.WebSerialTransport(rig.clock);             // the page's persistent transport: one writer held, never closed
+  held.attach(stock.readable.getReader(), stock.writable.getWriter());
+  await raises(RL.Failure, () => rig.run(RLStock.identifyStock(held)), "did not answer *IDN?");
+  await held.detach();
+  await rig.run(RLStock.identifyStock(StockWebTransport(stock, rig.clock)));   // a writer per send, closed: the firmware answers
+});
+
+test("start original: another *IDN? answer and no answer are told, only *IDN? was sent", async () => {
+  for (const [opts, words] of [[{idn: new TextEncoder().encode("Re:OWON,0.1")}, "not the original firmware V8.8.2"],
+      [{idn: null}, "did not answer *IDN?"]]) {
+    const {rig, c, stock, image} = await stockPage(opts);
+    ok(await c.chooseLoaderFile(fileOf("loader.bin", image)));
+    assert.equal((await rig.run(c.startLoader())).ok, false);
+    assert.ok(c.state.error.text.includes(words), c.state.error.text);
+    assert.deepEqual([c.state.error.now, c.state.error.todo], ["Nothing was written to the flash.", "Press Connect and start the loader again."]);
+    same(stock.sent, [IDN()]);                                   // only *IDN? left the PC
+    assert.deepEqual([c.state.link, c.port], ["none", null]);
+    ok(await rig.run(c.connect()));
+    assert.equal(c.state.link, "original");
+  }
+});
+
+test("start original: a stream that stops part way shows the switch-off sentence, nothing was written", async () => {
+  const {rig, c, image} = await stockPage({failAfter: 3});
+  rig.serial.known = true;
+  ok(await c.chooseLoaderFile(fileOf("loader.bin", image)));
+  assert.equal((await rig.run(c.startLoader())).ok, false);
+  assert.ok(c.state.error.text.includes("stopped taking the loader stream"), c.state.error.text);
+  assert.deepEqual([c.state.error.now, c.state.error.todo],
+    ["Nothing was written to the flash.", "Switch the scope off and on again, then press Connect and start the loader again."]);
+  assert.deepEqual([c.state.link, c.port], ["none", null]);
+});
+
+test("start original: a loader port the browser does not list asks for a second Connect, then connects", async () => {
+  const {rig, c, image} = await stockPage();
+  ok(await c.chooseLoaderFile(fileOf("loader.bin", image)));
+  ok(await rig.run(c.startLoader()));                            // known stays false: the loader's port is not listed
+  assert.deepEqual([c.state.link, RL.nextStep(c.state).text], ["started", CHOOSE_AGAIN]);
+  ok(await rig.run(c.connect()));
+  assert.equal(c.state.link, "connected");
+});
+
+test("start original: a loader file that is not the page's keeps Start closed", async () => {
+  const {c} = await stockPage();
+  ok(await c.chooseLoaderFile(fileOf("other.bin", makeImage(332))));
+  assert.equal(c.state.loaderFile.fault, RL.WRONG_LOADER_FILE);
+  blockedWith(await c.startLoader(), c.state.loaderFile.fault);
+  assert.equal(c.state.link, "original");
 });

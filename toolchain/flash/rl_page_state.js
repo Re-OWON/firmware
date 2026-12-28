@@ -10,7 +10,7 @@ const {
 } = wire;
 const {AREA_LABEL, INSTALL_ORDER, UNKNOWN_FLASH, isoDate, Session, verifyBackup, FolderStore, DownloadStore, readChosen, updateFileAreas, sourceBytes,
   FirmwareMissing, unfinishedAreas} = session;
-const {SERIAL_FILTERS, programOn, loaderPorts, loaderFileFault, startLoader} = pageStart;
+const {SERIAL_FILTERS, programOn, loaderPorts, loaderFileFault, startLoader, startLoaderStock, StreamStopped} = pageStart;
 const {checkFiles, planRestore, restore, RestoreLog} = wayBack;
 
 // ---------------------------------------------------------------- the Web Serial adapter
@@ -95,6 +95,15 @@ class WebSerialPort {
     }
   }
 
+  // A scope on the original firmware: open the port but take neither the reader nor the writer, so stock_web_transport.js can use a fresh
+  // writer per send (one send = one USB transfer). Nothing is sent here; the link is told by the USB id alone.
+  async openStock() {
+    try { await this.port.open({baudRate: TOOL.BAUD}); } catch (err) {
+      await this.close();
+      throw new LinkLost(`The serial port cannot be opened (${reasonOf(err)}).`);
+    }
+  }
+
   async close() {
     await this.transport.detach();
     if (this.port) await ignoringErrors(() => this.port.close());
@@ -125,11 +134,13 @@ const LINK_LOST = "The link to the scope is lost: check the cable and connect ag
 const STARTER_NEXT = {
   app: "The scope runs the Re:OWON firmware. Choose the loader file, then press Start the loader.",
   rescue: "The scope is in rescue mode. Choose the loader file, then press Start the loader.",
+  original: "The scope runs the original firmware. Choose the loader file, then press Start the loader.",
 };
 const CHOOSE_AGAIN = "The loader runs. Press Connect once more and choose the scope again: it is a new port now.";
 const START_FIRST = "The loader does not run on the scope yet: start it first.";
 const NOTHING_WRITTEN = "Nothing was written to the flash.";
 const START_AGAIN = "Press Connect and start the loader again.";
+const SWITCH_OFF_START = "Switch the scope off and on again, then press Connect and start the loader again.";
 const NO_FOLDER = "This browser cannot save into a folder: take the backup as downloads and choose the saved files again.";
 const FPGA_B_SWITCH = "FPGA slot B is the frozen fallback: it is written only when its switch is on.";
 const BOOT_UNFINISHED = "The bootloader on the unit is not finished: write the bootloader again first, and do not switch the unit off.";
@@ -156,7 +167,7 @@ const RESTORE_NEXT = {
 };
 const NOT_BEGUN = {begun: false, area: null, now: null};
 // Why the loader does not answer on this link, for the actions that need it.
-const OFFLINE = {none: NOT_CONNECTED, lost: LINK_LOST, app: START_FIRST, rescue: START_FIRST, started: CHOOSE_AGAIN};
+const OFFLINE = {none: NOT_CONNECTED, lost: LINK_LOST, app: START_FIRST, rescue: START_FIRST, original: START_FIRST, started: CHOOSE_AGAIN};
 const unknownFlash = (s) => !!s.unit && s.unit.layout === "unknown";
 
 function gates(s) {
@@ -418,7 +429,8 @@ class Controller {
   startFailed(err) {
     const {afterCommit, unwritten} = this.state;
     if (afterCommit) return this.failed(err, {link: "lost"});
-    return this.failed(err, {link: "none"}, {now: unwritten === "app" ? NO_FIRMWARE : NOTHING_WRITTEN, todo: START_AGAIN});
+    const todo = err instanceof StreamStopped ? SWITCH_OFF_START : START_AGAIN;    // a stream that stops needs the scope off and on first
+    return this.failed(err, {link: "none"}, {now: unwritten === "app" ? NO_FIRMWARE : NOTHING_WRITTEN, todo});
   }
 
   // What a failure left behind, for the error panel.
@@ -484,8 +496,9 @@ class Controller {
       const port = new WebSerialPort(this.serial, this.clock, this.pin);
       await port.choose();
       this.port = port;
-      await port.open();
       const program = programOn(port.port);
+      if (program === "original") { await port.openStock(); this.set({link: "original"}); return; }   // sends nothing; the id tells the link
+      await port.open();
       if (program === "loader") await this.greetLoader(); else this.set({link: program});
     });
   }
@@ -510,7 +523,10 @@ class Controller {
     return this.act("startLoader", async () => {
       const onLine = (done, total) => this.set({progress: {what: "loader", area: null, done, total}});
       const onWait = () => this.set({progress: {what: "loader-wait", area: null, done: 0, total: 0}});
-      if (await startLoader(this.port, this.state.link, this.loaderImage, {onLine, onWait})) return this.greetLoader();
+      const started = this.state.link === "original"
+        ? startLoaderStock(this.port, this.loaderImage, {onLine, onWait})
+        : startLoader(this.port, this.state.link, this.loaderImage, {onLine, onWait});
+      if (await started) return this.greetLoader();
       await this.closePort();
       this.set({link: "started"});
     });

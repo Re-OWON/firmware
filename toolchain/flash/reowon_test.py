@@ -541,6 +541,27 @@ def test_install_tells_a_first_install_that_the_start_code_page_holds_other_data
             assert loader.kinds.count("COMMIT") == 1 and "WRITE" not in loader.kinds and unit.layout() == "original", loader.kinds[-5:]
 
 
+def test_every_script_of_the_page_is_a_published_file():
+    # The publish step copies exactly the files its list names, so a script
+    # src that the list holds is in the exported tree.
+    html = open(os.path.join(HERE, "ramloader.html"), encoding="utf-8").read()
+    srcs = re.findall(r'<script src="([^"]+)"', html)
+    assert srcs, "ramloader.html names no script"
+    listed = set()
+    with open(os.path.join(HERE, "..", "publish", "paths.txt"), encoding="utf-8") as f:
+        for line in f:
+            path = line.split("#", 1)[0].strip()
+            if path:
+                listed.add(path)
+    wanted = [os.path.normpath(os.path.join("toolchain/flash", s)) for s in srcs]
+    missing = [p for p in wanted if p not in listed]
+    assert not missing, "a script src of ramloader.html is on no published-file list: %s" % missing
+    # the check is not vacuous: taking any one entry out makes that script missing
+    for p in wanted:
+        reduced = listed - {p}
+        assert p in [w for w in wanted if w not in reduced], p
+
+
 def main():
     if len(sys.argv) > 1:
         print(__doc__, file=sys.stderr)

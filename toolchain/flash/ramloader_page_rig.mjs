@@ -5,9 +5,15 @@
 import assert from "node:assert/strict";
 import {EngineUnit} from "../../ramloader/host/engine_unit.mjs";
 import {FakeConsole} from "./rl_start_fake.mjs";
+import RLStock from "./rl_stock.js";
+import ReowonStockStream from "../ramlaunch/stock_stream.js";
 
 export const unhex = (text) => Uint8Array.from(Buffer.from(text, "hex"));
 export const hex = (bytes) => Buffer.from(bytes).toString("hex");
+const concatBytes = (chunks) => { let n = 0; for (const c of chunks) n += c.length; const out = new Uint8Array(n); let o = 0; for (const c of chunks) { out.set(c, o); o += c.length; } return out; };
+const sameBytes = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
+// A valid *IDN? answer of the original firmware V8.8.2 (its format, RLStock.STOCK_IDN; docs/50-stock-ram-launch.md).
+export const STOCK_IDN_REPLY = new TextEncoder().encode("OWON,HDS307S,0,V8.8.2");
 
 export function blob(n, seed = 5) {
   let state = (seed * 2654435761) >>> 0 || 1;
@@ -119,6 +125,59 @@ export function makeHarness({RL, ORACLE, program, dir}) {
     }
   }
 
+  /* A scope on the original firmware V8.8.2 (USB id *:0x1234). It models the firmware's one-transfer-per-command rule: port.readable and
+     port.writable are a fresh stream each time (as a real Web Serial port is after close), and a writer's bytes become one transfer only when
+     that writer is closed. *IDN? (one transfer) is answered with `idn` (null: no answer); a transfer of more than one packet (over 64 B, i.e.
+     two packets coalesced) loses the link, so a held writer that never closes answers nothing and a doubled send fails. After the second start
+     packet of the stream the scope jumps to the loader and leaves the USB (unplug), so the loader's port (`rig.port`) then appears. `failAfter`:
+     the stream is cut after that many packets (the scope leaves mid-stream). */
+  class StockPort extends FakePort {
+    constructor(rig, {idn = STOCK_IDN_REPLY, failAfter = null} = {}) {
+      super(rig);
+      this.lostAt = null; this.usb = {vendor: rig.vendor, product: RLStock.STOCK_PRODUCT};
+      this.idn = idn; this.failAfter = failAfter; this.received = []; this.sent = []; this.packets = 0; this.starts = 0;
+    }
+    getInfo() { return {usbVendorId: this.usb.vendor, usbProductId: this.usb.product}; }
+
+    async open(options) {
+      assert.equal(options.baudRate, ORACLE.tool.BAUD, "baud rate");
+      if (this.isOpen) throw new DOMException("The port is already open.", "InvalidStateError");
+      this.isOpen = true;
+      Object.defineProperty(this, "writable", {configurable: true, get: () => this.makeWritable()});
+      Object.defineProperty(this, "readable", {configurable: true, get: () => this.makeReadable()});
+    }
+
+    async close() { this.isOpen = false; }
+
+    unplug() { this.lost = true; this.lostAt = this.rig.clock.now(); }
+
+    makeWritable() {
+      const chunks = [];
+      return new WritableStream({
+        write: async (chunk) => { if (this.lost) throw new DOMException("The device has been lost.", "NetworkError"); chunks.push(Uint8Array.from(chunk)); },
+        close: async () => this.commit(concatBytes(chunks)),
+      });
+    }
+
+    makeReadable() {
+      return new ReadableStream({start: (controller) => {
+        if (this.lost) { controller.error(new DOMException("The device has been lost.", "NetworkError")); return; }
+        for (const bytes of this.received) controller.enqueue(bytes);
+        this.received = [];
+      }});
+    }
+
+    // One USB transfer (a writer closed): the stock firmware reads it as one command.
+    commit(bytes) {
+      this.sent.push(bytes);
+      if (bytes.length > 64) { this.unplug(); return; }          // two packets in one transfer: the firmware loses the link
+      if (sameBytes(bytes, new TextEncoder().encode("*IDN?"))) { if (this.idn) this.received.push(this.idn); return; }
+      this.packets++;
+      if (this.failAfter !== null && this.packets >= this.failAfter) { this.unplug(); return; }   // the scope leaves mid-stream
+      if (sameBytes(bytes, ReowonStockStream.START) && ++this.starts === 2) this.unplug();         // the jump: it now runs the loader
+    }
+  }
+
   /* The scope has one port at a time: the one of the starter (`console`, null: none) until that is lost, then the loader's, which getPorts
      lists `listedAfterS` later when the user has allowed it (`known`). */
   class FakeSerial {
@@ -168,6 +227,9 @@ export function makeHarness({RL, ORACLE, program, dir}) {
     // The scope runs `starter` (a row of STARTERS) instead of the loader; `faults` as in FakeConsole.
     startsFrom(starter, faults) { return (this.serial.console = new ConsolePort(this, starter, faults)); }
 
+    // The scope runs the original firmware V8.8.2 instead of the loader; `opts` as StockPort (idn, failAfter).
+    startsFromStock(opts) { return (this.serial.console = new StockPort(this, opts)); }
+
     async step() {
       const timers = [...this.clock.timers];
       if (!timers.length) return false;
@@ -216,5 +278,5 @@ export function makeHarness({RL, ORACLE, program, dir}) {
     try { return await newUnit(); } finally { unit.chips["internal.bin"] = ours; }
   }
 
-  return {originalUnit, unit, DirectPort, VirtualClock, FakePort, FakeSerial, MemDir, Rig, settle, newUnit};
+  return {originalUnit, unit, DirectPort, VirtualClock, FakePort, StockPort, FakeSerial, MemDir, Rig, settle, newUnit};
 }

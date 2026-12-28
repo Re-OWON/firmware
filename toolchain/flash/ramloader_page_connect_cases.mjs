@@ -94,7 +94,7 @@ test("port: no port chosen gives the sentence for a loader that is not running; 
   const rig = await newUnit();
   rig.serial.offered = false;
   await raises(RL.Failure, () => new RL.WebSerialPort(rig.serial, rig.clock).choose(), "No port was chosen");
-  same(rig.serial.requests, [{filters: [ORACLE.usb.product, 0x1235, 0x1237].map((usbProductId) => ({usbVendorId: ORACLE.usb.vendor, usbProductId}))}]);
+  same(rig.serial.requests, [{filters: [ORACLE.usb.product, 0x1235, 0x1237, 0x1234].map((usbProductId) => ({usbVendorId: ORACLE.usb.vendor, usbProductId}))}]);
   const blocked = {requestPort: async () => { throw new DOMException("Access denied.", "SecurityError"); }};
   await raises(RL.Failure, () => new RL.WebSerialPort(blocked, rig.clock).choose(), "did not offer", "Access denied");
   await raises(RL.Failure, () => new RL.WebSerialPort(undefined, rig.clock).choose(), "cannot use a serial port");

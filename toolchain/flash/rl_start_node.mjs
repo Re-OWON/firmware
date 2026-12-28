@@ -6,17 +6,17 @@ import {access, realpath} from "node:fs/promises";
 import {parseArgs} from "node:util";
 import RLWire from "./rl_wire.js";
 import RLStart from "./rl_start.js";
+import RLStock from "./rl_stock.js";
 import stockStream from "../ramlaunch/stock_stream.js";
 import {NodeSerialPort, readRelease, serialBinding} from "./rl_node.mjs";
 
 const {Failure, LinkLost, USB, reasonOf} = RLWire;
 const {START, STARTERS} = RLStart;
+const {STOCK_PRODUCT, identifyStock} = RLStock;
 
 // The third starter: a scope on the original firmware, started through stock_stream.js. `stock` marks the two paths (console / stream) apart.
-const STOCK = {name: "scope with the original firmware", usb: {vendor: USB.vendor, product: 0x1234}, stock: true};
+const STOCK = {name: "scope with the original firmware", usb: {vendor: USB.vendor, product: STOCK_PRODUCT}, stock: true};
 const STOCK_BAUD = 115200;        // the original firmware's USB-CDC rate (docs/50-stock-ram-launch.md)
-const STOCK_IDN_MS = 1500;        // a reply to *IDN? is expected within this (docs/50-stock-ram-launch.md)
-const STOCK_IDN = /^OWON,HDS307S,[^,]*,V8\.8\.2$/;    // the original firmware's *IDN? answer, a host-visible format (docs/16-usb-scpi.md)
 // A real clock for the loader wait, in seconds; the console starters use their NodeSerialPort for this.
 const clock = {now: () => performance.now() / 1000, sleep: (seconds) => new Promise((resolve) => setTimeout(resolve, seconds * 1000))};
 
@@ -86,16 +86,6 @@ function stockTransport(port) {
     async send(bytes) { received = []; await port.write(Buffer.from(bytes)); await port.drain(); },
     async receive(ms) { await clock.sleep(ms / 1000); return Uint8Array.from(Buffer.concat(received)); },
   };
-}
-
-// Send *IDN? and check the original firmware V8.8.2 answered, before any packet of the stream; a Failure in one sentence otherwise.
-async function identifyStock(transport) {
-  await transport.send(new TextEncoder().encode("*IDN?"));
-  const reply = new TextDecoder().decode(await transport.receive(STOCK_IDN_MS)).trim();
-  if (STOCK_IDN.test(reply)) return;
-  throw new Failure(reply
-    ? `The scope answered *IDN? with ${JSON.stringify(reply)}, which is not the original firmware V8.8.2; nothing was sent.`
-    : `The scope did not answer *IDN? within ${STOCK_IDN_MS / 1000} s; it may not be the original firmware, and nothing was sent.`);
 }
 
 // Take `image` to a scope on the original firmware (stock_stream.js), then wait for the loader and say HELLO, as for the other starters.
