@@ -40,18 +40,22 @@ BLOCKS = {
 }
 
 
+# the image that has no core and no image kind: the chip of restore.py
+RESTORE = "restore"
+
+
 @dataclass(frozen=True)
 class ImageSpec:
     """one image: kind = "product" | "debug" | "unit" (regmap_v3.IMAGE_KINDS, read at 0x05; debug =
     the product logic plus page 1 of the unit test bank, unit = plus the whole bank, chip.py),
     build = build word 0x06 (first 4 hex digits of the image commit, 0 = unset). Built only by the
-    CLI entry (emit.py)."""
+    CLI entry (emit.py), which gives kind = RESTORE to restore.py and never to Top or Chip."""
     kind: str
     build: int
 
     def __post_init__(self):
-        if self.kind not in regmap_v3.IMAGE_KINDS:
-            raise ValueError("ImageSpec kind %r: not one of %s" % (self.kind, ", ".join(regmap_v3.IMAGE_KINDS)))
+        if self.kind != RESTORE and self.kind not in regmap_v3.IMAGE_KINDS:
+            raise ValueError("ImageSpec kind %r: not one of %s" % (self.kind, ", ".join([*regmap_v3.IMAGE_KINDS, RESTORE])))
 
 
 class Top(wiring.Component):

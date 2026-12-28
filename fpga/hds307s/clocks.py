@@ -34,6 +34,37 @@ LOCK_STABLE = 2048
 assert LOCK_STABLE & (LOCK_STABLE - 1) == 0
 
 
+def pll_controls(**used):
+    """The inputs of a PLL: `used`, and const 0 at every control input that is not in it (DRP
+    daddr/di/dclk/dcs/dwe, stdby, ps*). With such an input left open the PLL does not lock on this
+    chip (an open primitive input reads 1). fpga/verify/chip/pll_post.py fails an open control pin"""
+    return {**dict(i_daddr=Const(0, 6), i_dclk=0, i_dcs=0, i_di=Const(0, 8), i_dwe=0, i_stdby=0,
+                   i_psclk=0, i_psclksel=Const(0, 3), i_psdown=0, i_psstep=0), **used}
+
+
+def pll_outputs(pll, net):
+    """clkc[4:0] of a PLL: the nets of the clock table that `net` (name -> Signal) has, an own net
+    for an output without a load"""
+    return Cat(net[name] if name in net else Signal(name="%s_c%d_unused" % (pll, k)) for k, name in enumerate(PLL_NETS[pll]))
+
+
+def add_pll3(m, net, lock):
+    """PLL3 of the clock table on the nets `net`. Its reference is the 10 MHz pad T7. The same pad
+    drives the global buffer gclk_clk_in for the reset generator, so the reference is routed over
+    that buffer: T7 -> gclk_clk_in -> REFCLK_10 of the PLL at X40Y71. The PLL locks over this route
+    for this pad and site only; pll_post.py refuses every other REFCLK_10 combination"""
+    m.submodules.pll3 = Instance(
+        "EG_PHY_PLL", **{"p_" + k: v for k, v in PLL3_PARAMS.items()},
+        o_clkc=pll_outputs("pll3", net), o_extlock=lock,
+        **pll_controls(i_fbclk=net["clk_10m"], i_refclk=net["clk_in_pad"], i_reset=0))
+
+
+def add_gclks(m, net, rows):
+    """the global clock buffers `rows` of the clock table on the nets `net`"""
+    for inst, clki, clko in rows:
+        m.submodules[inst] = Instance("EG_PHY_GCLK", i_clki=net[clki], o_clko=net[clko])
+
+
 class Clocks(wiring.Component):
     def __init__(self):
         super().__init__({
@@ -67,32 +98,15 @@ class Clocks(wiring.Component):
         pll0_psclksel = Signal(3, name="pll0_psclksel")
         pll0_psdown = Signal(name="pll0_psdown")
 
-        def outputs(pll):
-            """clkc[4:0] of a PLL: the nets of the clock table, an own net for an output without a
-            load"""
-            return Cat(net[name] if name else Signal(name="%s_c%d_unused" % (pll, k)) for k, name in enumerate(PLL_NETS[pll]))
-
-        # PLL3 reference = the 10 MHz pad T7. The same pad drives the global buffer gclk_clk_in for
-        # the reset generator, so the reference is routed over that buffer: T7 -> gclk_clk_in ->
-        # REFCLK_10 of the PLL at X40Y71. The PLL locks over this route for this pad and site only;
-        # pll_post.py refuses every other REFCLK_10 combination.
-        # Every unused PLL control input (DRP daddr/di/dclk/dcs/dwe, stdby, ps*) is driven const 0:
-        # with such an input left open the PLL does not lock on this chip (an open primitive input
-        # reads 1). fpga/verify/chip/pll_post.py fails an open control pin.
-        ctl0 = lambda **used: {**dict(i_daddr=Const(0, 6), i_dclk=0, i_dcs=0, i_di=Const(0, 8), i_dwe=0, i_stdby=0,
-                                      i_psclk=0, i_psclksel=Const(0, 3), i_psdown=0, i_psstep=0), **used}
         m.d.comb += net["clk_in_pad"].eq(self.clk_in)
-        m.submodules.pll3 = Instance(
-            "EG_PHY_PLL", **{"p_" + k: v for k, v in PLL3_PARAMS.items()},
-            o_clkc=outputs("pll3"), o_extlock=pll3_lock,
-            **ctl0(i_fbclk=net["clk_10m"], i_refclk=net["clk_in_pad"], i_reset=0))
+        add_pll3(m, net, pll3_lock)
         m.submodules.pll0 = Instance(
             "EG_PHY_PLL", **{"p_" + k: v for k, v in PLL0_PARAMS.items()},
-            o_clkc=outputs("pll0"), o_extlock=pll0_lock, o_psdone=self.pll0_psdone,
-            **ctl0(i_fbclk=net["pll0_fb"], i_psclk=net["clk_125_pll0ref"], i_psclksel=pll0_psclksel, i_psdown=pll0_psdown,
-                   i_psstep=self.pll0_psstep, i_refclk=net["clk_125_pll0ref"], i_reset=pll0_reset))
-        for inst, clki, clko in GCLKS:
-            m.submodules[inst] = Instance("EG_PHY_GCLK", i_clki=net[clki], o_clko=net[clko])
+            o_clkc=pll_outputs("pll0", net), o_extlock=pll0_lock, o_psdone=self.pll0_psdone,
+            **pll_controls(i_fbclk=net["pll0_fb"], i_psclk=net["clk_125_pll0ref"], i_psclksel=pll0_psclksel,
+                           i_psdown=pll0_psdown, i_psstep=self.pll0_psstep, i_refclk=net["clk_125_pll0ref"],
+                           i_reset=pll0_reset))
+        add_gclks(m, net, GCLKS)
         m.d.comb += self.lock.eq(Cat(pll3_lock, pll0_lock))
 
         # ---- reset generator
