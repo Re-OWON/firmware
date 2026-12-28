@@ -1,14 +1,7 @@
-// prefetch block (window position -> FIFO words) with the real store, against the host reader of
-// the record model (docs/47 section 7.3). Steps of bench.txt (made by ../model/readers.py), numbers
-// are hexadecimal:
-//   window LOW N RING FMT FIRST ZIP_M1   `run` is 0 for LOW clocks, then 1 with this window. The inputs hold random values
-//                                        until the block may look at them: 2 clocks before `run` rises, `first` 1 clock.
-//                                        LOW = 1: the window that is there already
-//   idle CLOCKS                          no word is read
-//   full LIMIT                           no word is read for LIMIT clocks; then the FIFO holds 1000 to 1024 words
-//   words ...                            ../model/fifo_reader.vh
-// In every clock: level 0 and no word from the clock after `run` falls until it rises; never more
-// than 1024 words.
+// Prefetch block (window position -> FIFO words) with the real store, against the host reader of
+// the record model (docs/47-record-contract.md, host read-out). The steps come from bench.txt (made
+// by fpga/verify/model/readers.py); their format: fpga/verify/prefetch/README.md. In every clock:
+// level 0 and no word from the clock after `run` falls until it rises; never more than 1024 words.
 `timescale 1ns/1ps
 module tb_prefetch;
   `define HOST_READER
