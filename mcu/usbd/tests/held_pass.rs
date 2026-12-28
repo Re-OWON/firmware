@@ -1,8 +1,7 @@
-//! Passes that hold the main loop for seconds (console `SHADOW?` compare, 3.59 s on the unit)
-//! against a host that reads one 4 KiB block of the drive (usbmsc) and then resets the
-//! port. The pass is the fw's: `device.poll`, the console command, one step of the drive command.
-//! `served` = the command also does both every `SERVE_US` (fw console_cmd/screen.rs
-//! `HeldUsb::serve`).
+//! Passes that hold the main loop for seconds (console `SHADOW?` compare) against a host that reads
+//! one 4 KiB block of the drive (usbmsc) and then resets the port. The pass is the fw's:
+//! `device.poll`, the console command, one step of the drive command. `served` = the command also
+//! does both every `SERVE_US` (fw console_cmd/screen.rs `HeldUsb::serve`).
 
 mod model;
 
@@ -21,7 +20,7 @@ type Drive = Scsi<BulkOnly<'static, Bus, &'static mut [u8]>>;
 
 const EP: usize = 1;
 const BLOCK: usize = 4096;
-/// `LOOP?` exmax of the unit run
+/// the longest main pass of the console `SHADOW?` compare, in microseconds
 const HELD_PASS_US: u64 = 3_589_033;
 /// one served step: 64 read-back pixels of the compare (3.59 s / 76800 px x 64)
 const SERVE_US: u64 = 3_000;
@@ -109,8 +108,7 @@ fn a_read_under_held_passes_runs_out_of_time_on_a_packet_boundary() {
     let mut unit = Unit::boot();
     let got = unit.read_block(false);
     println!("{got} B in {COMMAND_US} us");
-    // the model serves at most 2 packets per held pass (the unit moved 28 packets = 1792 B in
-    // this time: the model is the stricter one); 30 s = 9 held passes, 17 packets in them
+    // the model serves at most 2 packets per held pass; 30 s = 9 held passes, 17 packets in them
     let passes = COMMAND_US.div_ceil(HELD_PASS_US);
     assert_eq!((passes, got), (9, 17 * 64), "{got} B");
 }

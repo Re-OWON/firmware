@@ -1,11 +1,10 @@
-//! The drive class (the crate usbmsc, as in the app and the rescue) on the register
-//! model: after an invalid command block
-//! the class stalls both bulk endpoints and waits for the Bulk-Only Mass Storage Reset (USB MSC BOT
-//! 5.3.4); the host then clears both halts (two CLEAR_FEATURE) and sends the next command. The
-//! class handles the reset request itself (usbmsc, from usbd-storage 4.0.0: `control_out`; 3.0.0
-//! had it in `control_in`, where usb-device never calls it for a host-to-device request); the
-//! toggles of both endpoints are reset by the bus at the SETUP read (one invalid block = an odd
-//! packet count).
+//! The drive class (the crate usbmsc, as in the app and the rescue) on the register model: after an
+//! invalid command block the class stalls both bulk endpoints and waits for the Bulk-Only Mass
+//! Storage Reset (USB MSC BOT 5.3.4); the host then clears both halts (two CLEAR_FEATURE) and sends
+//! the next command. The class handles the reset request itself (usbmsc, from usbd-storage 4.0.0:
+//! `control_out`; 3.0.0 had it in `control_in`, where usb-device never calls it for a
+//! host-to-device request); the toggles of both endpoints are reset by the bus at the SETUP read
+//! (one invalid block = an odd packet count).
 
 mod model;
 

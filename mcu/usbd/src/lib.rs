@@ -2,23 +2,20 @@
 //
 // Copyright (c) 2018 Matti Virkkunen
 //
-// Permission is hereby granted, free of charge, to any person obtaining a copy
-// of this software and associated documentation files (the "Software"), to deal
-// in the Software without restriction, including without limitation the rights
-// to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-// copies of the Software, and to permit persons to whom the Software is
+// Permission is hereby granted, free of charge, to any person obtaining a copy of this software and
+// associated documentation files (the "Software"), to deal in the Software without restriction,
+// including without limitation the rights to use, copy, modify, merge, publish, distribute,
+// sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is
 // furnished to do so, subject to the following conditions:
 //
-// The above copyright notice and this permission notice shall be included in all
-// copies or substantial portions of the Software.
+// The above copyright notice and this permission notice shall be included in all copies or
+// substantial portions of the Software.
 //
-// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-// IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-// FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-// AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-// LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-// OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-// SOFTWARE.
+// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT
+// NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+// NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM,
+// DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+// OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 //! `usb-device` bus driver for the GD32F303 USBD (the STM32F103 USBFS register block; packet RAM
 //! 512 B, one 16-bit half-word per 32-bit word = stm32-usbd `MemoryAccess::Word16x1`; 8 endpoint
@@ -97,8 +94,7 @@ pub struct Ep0Counters {
     /// SETUP packets latched
     pub setups: u32,
     /// CTR_RX without the SETUP flag and with a count != 0: control data-stage OUT packets (e.g.
-    /// CDC SET_LINE_CODING) and a SETUP stored over a pending OUT packet without its SETUP flag
-    /// (measured on a unit)
+    /// CDC SET_LINE_CODING) and a SETUP stored over a pending OUT packet without its SETUP flag.
     pub out_without_setup: u32,
 }
 
@@ -172,7 +168,7 @@ impl<H: Hardware> Peripheral<H> {
     /// pending flag it handles so the interrupt line drops, and latches the event for `poll()`:
     /// - EP0 status ZLP: CTR_RX cleared and EP0 re-armed (STAT_RX VALID) at once, so a SETUP that
     ///   follows within the main loop's pass finds CTR_RX clear (a SETUP over a pending CTR_RX is
-    ///   stored without its SETUP flag, measured on a unit);
+    ///   stored without its SETUP flag);
     /// - EP0 SETUP: CTR_RX cleared, latched (replaces a ZLP latch); STAT_RX stays NAK until
     ///   `read()`;
     /// - other OUT packets: CTR_RX cleared, latched, not re-armed (the packet waits for `read()`);

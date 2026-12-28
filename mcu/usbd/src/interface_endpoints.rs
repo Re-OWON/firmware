@@ -45,7 +45,7 @@ impl InterfaceEndpoints {
         self.reader = matches!(setup, [0x80, 0x06, _, 0x02, ..]).then(Reader::default);
     }
 
-    /// `packet` was loaded into endpoint 0 for the host.
+    /// The device loaded `packet` into endpoint 0 for the host.
     pub(crate) fn control_packet_loaded(&mut self, packet: &[u8]) {
         let Some(mut reader) = self.reader else { return };
         for &byte in packet {

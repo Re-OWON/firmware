@@ -1,22 +1,11 @@
-//! Case: an EP0 SETUP that arrives while the status ZLP
-//! of the previous control transfer is still unread (the main loop's pass is long, no `poll()`
-//! for > 5 ms).
-//!
-//! Main's reading of the review's "section (3)" (that section is not in the review file): the case
-//! = a new EP0 SETUP arrives while CTR_RX of an earlier OUT / status ZLP is still pending. Three
-//! hardware models (model/mod.rs): Discard (host retries; the poll-time driver survives),
-//! AcceptUnflagged (variant S: the poll-time driver reads the ZLP, finds COUNT 8, BufferOverflow,
-//! no re-arm -> EP0 dead until the next SETUP), AckDrop (variant D: the SETUP is gone, the host's
-//! IN tokens are NAKed until its 5 s timeout). The poll-time driver (commit 6c5ae591a, test commit
-//! 938bce0d5) FAILs AcceptUnflagged and AckDrop and PASSes Discard; the interrupt-time capture
-//! PASSes all three: the interrupt entry clears CTR_RX of the ZLP and re-arms EP0 within the
-//! interrupt latency, before the next SETUP can arrive.
-//!
-//! Unit evidence: variant S VERIFIED - 59/400 EP0 requests lost
-//! with the take loop on; in every failing window EP0R = 0x6260 (CTR_RX 0, STAT_RX NAK, SETUP 0,
-//! STAT_TX NAK), COUNT0_RX = 8, buffer = the lost SETUP. So `AcceptUnflagged` = the real GD32F303;
-//! the other two models stay as guards. Each model runs with both triggers (`SetupBlockedWhen`:
-//! CTR_RX set / CTR_RX set or STAT_RX NAK), as the log does not separate them.
+//! Case: an EP0 SETUP that arrives while the status ZLP of the previous control transfer is still
+//! unread (the main loop's pass is long, no `poll()` for > 5 ms). The three hardware models of
+//! `model/mod.rs` (Discard, AcceptUnflagged, AckDrop) are all run with both triggers
+//! (`SetupBlockedWhen`). A driver that reads the ZLP at poll time fails AcceptUnflagged and
+//! AckDrop; the interrupt-time capture passes all three: the interrupt entry clears CTR_RX of the
+//! ZLP and re-arms EP0 within the interrupt latency, before the next SETUP can arrive. The chip
+//! behaves as AcceptUnflagged; the other two models stay as guards. The hardware behaviour:
+//! `README.md` of the crate.
 
 mod model;
 
@@ -44,9 +33,9 @@ fn back_to_back_in_long_pass(variant: Variant) -> (bool, bool) {
 
     // long main pass: the status ZLP of request 1, then the SETUP of request 2, no poll between.
     // The model has no time: `host_out` runs the interrupt entry at once, so the SETUP is never
-    // blocked here and LONG_PASS_US only moves the host clock. With a late entry (model
-    // `host_out` without `interrupt`) the variants differ: Discard NAKs the SETUP, AckDrop and
-    // AcceptUnflagged lose the second request (checked 12-25).
+    // blocked here and LONG_PASS_US only moves the host clock. With a late entry (model `host_out`
+    // without `interrupt`) the variants differ: Discard NAKs the SETUP, AckDrop and AcceptUnflagged
+    // lose the second request.
     assert_eq!(fw.host_out(0, &[]), Handshake::Ack, "{variant:?}: status ZLP of request 1");
     let second_acked = fw.host_setup(GET_DEVICE_DESCRIPTOR) == Handshake::Ack;
     fw.now_us += LONG_PASS_US;
