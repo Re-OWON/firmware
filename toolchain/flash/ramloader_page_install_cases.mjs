@@ -54,7 +54,7 @@ test("controller: a bootloader write that leaves the loader unfinished keeps the
   const silent = await second.rig.run(second.c.install());
   assert.equal(silent.ok, false);
   assert.equal(silent.text, "The loader did not answer after the confirmation of the bootloader: whether the bootloader is written is not known. " +
-    "Do not restart the scope or switch it off; wait a minute, then connect to the loader again. Cause: The loader does not answer within 3 s while connecting.");
+    "Do not restart the scope or switch it off; wait five minutes, then connect to the loader again. Cause: The loader does not answer within 3 s while connecting.");
   assert.deepEqual([second.c.state.link, second.c.state.afterCommit, second.c.state.backup], ["lost", true, "none"]);
   assert.equal(RL.leaveHeading(second.c.state), "Do not switch the scope off.");
   assert.equal(RL.leaveWarning(second.c.state), BOOT_CUT);
@@ -62,7 +62,7 @@ test("controller: a bootloader write that leaves the loader unfinished keeps the
   assert.ok(second.c.state.error.now.includes("still be writing the bootloader"));
   assert.equal(RL.nextStep(second.c.state).id, "connect");
   assert.equal(second.c.state.error.todo, RL.nextStep(second.c.state).text);
-  assert.ok(second.c.state.error.todo.includes("give the scope a minute"));
+  assert.ok(second.c.state.error.todo.includes("give the scope five minutes"));
 });
 
 // Behind a bootloader that was confirmed in a session without the backup proof: the app and FPGA slot A are owed, a new backup and Install write them.

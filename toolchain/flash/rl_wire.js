@@ -186,7 +186,7 @@ const DOING = {
   PROOF: "accepting the backup", IMAGE: "asking which loader runs",
 };
 const UNKNOWN_AFTER_COMMIT = (why) => "The loader did not answer after the confirmation of the bootloader: whether the bootloader is written is not known. " +
-  `Do not restart the scope or switch it off; wait a minute, then connect to the loader again. Cause: ${why}.`;
+  `Do not restart the scope or switch it off; wait five minutes, then connect to the loader again. Cause: ${why}.`;
 const RUN_AGAIN = "write the bootloader again (with a new backup if the loader refuses the old one)";
 const NOT_RUNNING = "No port was chosen, or the browser found no scope. Connect the scope with the USB cable and switch it on, then press Connect " +
   "again and choose it. A scope with the original firmware is in the list only after the loader was started on it.";

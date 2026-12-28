@@ -215,7 +215,7 @@ function nextStep(s) {
   if (!s.serialSupported) return step("unsupported", NO_SERIAL);
   if (s.busy) return step("wait", `Wait: the page is ${BUSY_TEXT[s.busy]}.`);
   if (s.afterCommit && s.link === "lost") {
-    return step("connect", "The link was lost while the bootloader was being written. Do not switch the scope off. Check the cable, give the scope a minute, " +
+    return step("connect", "The link was lost while the bootloader was being written. Do not switch the scope off. Check the cable, give the scope five minutes, " +
       "then press Connect: the page then checks the bootloader.");
   }
   if (s.restore.begun) return restoreStep(s);

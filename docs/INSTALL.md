@@ -182,7 +182,7 @@ Slot B of the FPGA chip is not changed. The factory calibration was never writte
 and do what the page or the tool says. It is the same step again. When the app or the bootloader was already being written, take a new
 backup into another folder first.
 
-**The loader does not answer after the bootloader was confirmed.** Leave the scope on, wait a minute, plug the USB cable in again and
+**The loader does not answer after the bootloader was confirmed.** Leave the scope on, wait five minutes, plug the USB cable in again and
 connect (tool: `status`). A scope that has restarted by itself is in one of the states of the row "bootloader" below. When the second
 try gets no answer either, or the PC shows no port of the scope, one thing is left: hold the power key for two seconds to switch the
 scope off, switch it on and go on as after a power cut. If the bootloader was half written, the scope may then not start.
