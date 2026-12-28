@@ -1,15 +1,11 @@
 # Waveform generator (spec docs/42, design docs/29-generator-design): the gen_core.py core behind
 # the block interfaces. Band PWMs (gen_band_word / gen_band_ref, out28/29), gen_off pin
-# (gen_output), the gen_data / gen_jump stream words; the settings, all loaded by one apply command
-# (cmd_gen_apply), which also stops the burst gate and, with bit 0 of its word, restarts the phase;
-# the burst trigger (cmd_gen_burst); gen_core Points / Ramp / Timebase / Source / Noise, the output
-# stage (gain MULT18, gen_on, mid code before the first full upload), the DAC register in pin order
-# and the switch of the DAC clock pad. Table playback only (docs/46 §4, §5): no wave-type register,
-# no dwell holds, no test sawtooth. One clock: core, 125 MHz, forwarded to the DAC by pads.py.
-# Ports: settings = the native gen record (register window 0x80-0x8F and the gen_ramp rows, docs/46
-# §4), wstream (table points, gen_jump, gen_slope), cmd (cmd_gen_restart, cmd_gen_apply,
-# cmd_gen_burst), dac (14-bit code) and dac_clk_on to the DAC pads in pads.py, pins (GenPins).
-# Verification: fpga/verify/gen/.
+# (gen_output), the gen_data / gen_jump stream words, the settings loaded by one apply command
+# (cmd_gen_apply), the burst trigger (cmd_gen_burst), the output stage (gain MULT18, gen_on, mid
+# code before the first full upload), the DAC register in pin order and the switch of the DAC clock
+# pad. Table playback only (docs/46 §4, §5). One clock: core, 125 MHz, forwarded to the DAC by
+# pads.py. Ports: settings (docs/46 §4), wstream, cmd, dac (14-bit code), dac_clk_on, pins
+# (GenPins). Verification: fpga/verify/gen/.
 from amaranth.hdl import *
 from amaranth.lib import data, wiring
 from amaranth.lib.wiring import In, Out
@@ -21,12 +17,9 @@ from .eg4 import mult18, pwm
 from .noreset import holds
 from .gen_core import Points, Ramp, Timebase, Source, Noise, MID_SCALE
 
-# core clocks: 10 kHz, high while counter < gen_band_word / gen_band_ref (stock RTL interface,
-# docs/09 out28/29)
+# core clocks: 10 kHz, high while counter < gen_band_word / gen_band_ref (docs/09 out28/29)
 BAND_PWM_PERIOD = 12500
-# write-stream words (regmap_v3.WSTREAM, iface.stream_word): gen_data = the next table point,
-# gen_jump = one-shot jump word of the next point, gen_slope = the next word of the ramp's slope
-# table settings of the waveform: loaded together by the apply command (the others act at once)
+# settings of the waveform: loaded together by the apply command (the others act at once)
 APPLIED_SETTINGS = ("gen_on", "gen_phase", "gen_gain", "gen_offset", "gen_mode", "gen_burst_count", "gen_burst_period",
                     "gen_ramp_clocks", "gen_ramp_ticks", "gen_ramp_last")
 # clocks for which dac_clk_on stays 1 after the applied gen_on has gone to 0. The mid code is on the
@@ -97,9 +90,8 @@ class Gen(wiring.Component):
         m.d.sync += self.pins.gen_off.eq(~st.gen_output[0])
 
         # ---- settings: `load` (registered: it enables every settings register) takes all rows in
-        #      one clock, so no step or
-        # level is ever a mix of an old and a new word. The registers load only under `load`, so
-        # they need no reset, but for the switch gen_on
+        #      one clock, so no step or level is ever a mix of an old and a new word. The
+        #      registers load only under `load`, so they need no reset, but for the switch gen_on
         load, trigger = Signal(name="settings_load"), Signal(name="gate_trigger")
         m.d.sync += [load.eq(self.cmd.cmd_gen_apply), trigger.eq(self.cmd.cmd_gen_burst)]
         # one `If(load)` for every setting; the ramp takes its step and gain rows with `taking`
@@ -143,8 +135,7 @@ class Gen(wiring.Component):
 
         # ---- output stage: gain, offset, gen_on, mid code until the first full upload, pin order
         wave = src.sample
-        # code = clamp(((wave - 8192) x gain) >> 16 + 8192 + offset, 0..16383) (stock: wave x
-        # gain >> 16 + (~gain >> 3), 14-bit wrap = this - {0, 1} at offset 0). wave - 8192 and
+        # code = clamp(((wave - 8192) x gain) >> 16 + 8192 + offset, 0..16383); wave - 8192 and
         # 8192 + offset = bit 13 inverted (wiring).
         # The wave goes straight into the DSP input register; the DSP output feeds `scaled`
         # (registered)
@@ -172,14 +163,13 @@ class Gen(wiring.Component):
         play = Signal(name="play")
         m.d.comb += play.eq(live["gen_on"] & delayed(m, live["gen_on"] & up.complete, GEN_ON_DELAY, "sync", name="gen_on"))
         dac_code = Signal(14, init=MID_SCALE)
-        m.d.sync += dac_code.eq(Mux(play, clamped, MID_SCALE))   # no test sawtooth
+        m.d.sync += dac_code.eq(Mux(play, clamped, MID_SCALE))
         dac_pins = Signal(14)
         m.d.comb += [dac_pins[pin].eq(dac_code[bit]) for bit, pin in enumerate(PIN_OF_BIT)]
         m.d.sync += self.dac.eq(dac_pins)
 
         # ---- DAC clock switch: on with the applied gen_on, off once the DAC has taken the mid code
-        #
-        # Clocks left:
+        # clk_hold = clocks left until dac_clk_on goes to 0
         clk_hold = Signal(range(DAC_CLK_HOLD + 1), init=DAC_CLK_HOLD, name="dac_clk_hold")
         with m.If(live["gen_on"]):
             m.d.sync += clk_hold.eq(DAC_CLK_HOLD)

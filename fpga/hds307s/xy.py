@@ -16,11 +16,11 @@ from .reader import WordFetch
 
 # trace area -100..+99 rows around the centre (docs/38 y row)
 Y_LIMIT = 100
-# stock simulation: the stock design clips the top at row 20 = y +99 (bottom row 219 = -100)
+# top of the trace area: y +99 = XY row 0 = screen row 19 (the bottom, y -100, is screen row 218)
 Y_TOP = 99
-# XY column = XY_COL0 + y1: CH1 up -> right (as the stock design on the device)
+# XY column = XY_COL0 + y1: CH1 up -> right
 XY_COL0 = 100
-# XY row = XY_ROW0 - y2: CH2 up -> higher row (as stock); screen row = 19 + XY row (box 19-218)
+# XY row = XY_ROW0 - y2: CH2 up -> higher row; screen row = 19 + XY row (box 19-218)
 XY_ROW0 = 99
 
 # emitted sample -> y / clip registered (s + off reg, sum, 2 DSP stages, shift, + pos, clip)
@@ -76,8 +76,8 @@ class Xy(wiring.Component):
         m.d.comb += [self.plane.xy.eq(visible), self.plane.front.eq(front)]
 
         # ---- take: ASK keeps `want` low for the one clock between two requests. While it waits,
-        #      each frame toggle withdraws the
-        # request and asks again with the new settings; a grant wins over a toggle in its clock
+        #      each frame toggle withdraws the request and asks again with the new settings; a
+        #      grant wins over a toggle in its clock
         REST, ASK, WAIT, CLEAR, DRAW = range(5)
         state = Signal(range(5))
         want, kind = Signal(name="want"), Signal(TakeKind, name="kind")
@@ -161,7 +161,7 @@ class Xy(wiring.Component):
                     m.d.sync += fin.eq(1)
 
         # ---- y pipeline: sample + off -> MULT18 (2 stages) -> >> 10 -> + pos -> clip (docs/38 y
-        #      model) ------------------
+        #      model)
         v = Signal(Y_LAT, name="v")                      # valid per stage
         # channel per stage (sample index bit 0: CH1 = 0, CH2 = 1)
         sel = Signal(Y_LAT, name="sel")
@@ -180,7 +180,7 @@ class Xy(wiring.Component):
         m.d.sync += p_shift.eq(p.as_signed()[10:34])
         y_sum_q = Signal(signed(25), name="y_sum_q")
         m.d.sync += y_sum_q.eq(p_shift + Mux(sel[4], pos[1], pos[0]))
-        # y_clip: outside -Y_LIMIT..Y_TOP -> no dot (as stock)
+        # y_clip: outside -Y_LIMIT..Y_TOP -> no dot
         y, y_clip = Signal(signed(8), name="y"), Signal(name="y_clip")
         m.d.sync += [y.eq(y_sum_q[0:8]), y_clip.eq((y_sum_q > Y_TOP) | (y_sum_q < -Y_LIMIT))]
         y_valid, y_ch = v[-1], sel[-1]
