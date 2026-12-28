@@ -80,7 +80,8 @@ module cosim_top (
     $display("WR %0t %h %h %0d", $time, d.store_wr__addr, d.store_wr__data, d.store_wr__wide); wrlog_n = wrlog_n + 1;
   end
 `endif
-// diagnosis of the host read-out (docs/47-record-contract.md), the first RDLOG accepted store requests:
+// diagnosis of the host read-out (docs/47-record-contract.md), the first RDLOG accepted store
+// requests:
 `ifdef RDLOG
   // RA = accepted request (byte address), RD = its data (lanes 3..0), PU = word into the FIFO, PO =
   // word popped by 0x5E, GR = grant of a take (the raw RecordDesc word, fpga/hds307s/iface.py)
