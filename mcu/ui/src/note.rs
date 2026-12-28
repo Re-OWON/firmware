@@ -473,13 +473,6 @@ impl Note {
         self.shown && now_ms.wrapping_sub(self.since_ms) >= limit && self.clear()
     }
 
-    /// A line of text from another module (white, until the next key). Never inlined: one copy of
-    /// the `fmt::Arguments` formatting, whose callers are the sleep-test tick only.
-    #[inline(never)]
-    pub fn show_text(&mut self, now_ms: u32, text: fmt::Arguments) {
-        self.put(now_ms, Tone::Info, Span::UntilKey, "", text);
-    }
-
     /// The band rectangle the shown text, its PANEL margin and (fresh) its LINE frame fill (the
     /// whole picture of the note); None = no note.
     pub fn area(&self) -> Option<Area> {

@@ -27,7 +27,6 @@ One line per module of `src/lib.rs`, in its order.
 - `scpi_link`: the SCPI snapshot link
 - `scpi_tree`: the SCPI command tree
 - `selfcal`: the Self-cal run
-- `sleeptest`: the sleep-current test of the console `SLEEPTEST` (debug set only)
 - `take_loop`: the `SHADOW LOOP` runner and its pass decisions (the console argument types `TakeLoop` / `FftRequest` are in scope-core `take_loop_args`)
 - `timers`: backlight time, auto dim, auto power-off, uptime
 

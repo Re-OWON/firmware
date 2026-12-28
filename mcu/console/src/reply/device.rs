@@ -265,13 +265,6 @@ pub fn backlight(duty: u16) -> impl ReplyText {
     })
 }
 
-/// `SLEEPTEST <delay s>` (the test is armed).
-pub fn sleeptest(delay_s: u16) -> impl ReplyText {
-    line(move |out| {
-        let _ = write!(out, "SLEEPTEST {}", u32::from(delay_s));
-    })
-}
-
 /// `KEY word <hex3> code <n|?> presses <n> last <n>` as the record
 /// `%KEYW <word> <has code> <code> <presses> <last>`.
 pub fn keys(word: u16, code: Option<u8>, presses: u32, last_code: u8) -> impl ReplyText {
@@ -392,7 +385,6 @@ mod tests {
         assert_eq!(text(gen_trim(-5, Some(1234))), "%GENZ -5 1 4d2\r\n");
         assert_eq!(text(gen_trim(i16::MAX, None)), "%GENZ 7fff 0 0\r\n");
         assert_eq!(text(backlight(1000)), "BL 1000\r\n");
-        assert_eq!(text(sleeptest(15)), "SLEEPTEST 15\r\n");
         assert_eq!(text(keys(0x1ff, Some(12), 3, 9)), "%KEYW 1ff 1 c 3 9\r\n");
         assert_eq!(text(keys(0x1ff, None, u32::MAX, 255)), "%KEYW 1ff 0 0 -1 ff\r\n");
         assert_eq!(text(battery_force(Some(3300))), "BAT FORCE 3300\r\n");

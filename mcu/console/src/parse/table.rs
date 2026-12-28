@@ -197,9 +197,6 @@ grammar! {
         ) => Action::Device(DeviceCmd::Gen(Some(gen_args(arg)?))),
         BL: number_u16(b"BL ", 0, 1000, b"ERR duty 0..1000") =>
             Action::Device(DeviceCmd::Backlight(n as u16)),
-        // The sleep-current test for an inline USB meter (app::sleeptest)
-        SLEEPTEST: number_u16(b"SLEEPTEST ", 0, 600, b"ERR SLEEPTEST <delay s 0..600>") =>
-            Action::Device(DeviceCmd::SleepTest(n as u16)),
         // Probe
         REG_Q: number_u8(b"REG? ", 0, 255, b"ERR register 0..255") =>
             Action::Probe(ProbeCmd::RegRead(n as u8)),

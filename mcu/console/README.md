@@ -86,7 +86,6 @@ Builds with `debug-cmds` only:
 | `GEN MOD?`, `GEN MOD OFF`, `GEN MOD SWEEP ..`, `GEN MOD AM ..`, `GEN MOD FM ..`, `GEN MOD BURST ..` | reads / sets the modulation, as SCPI `:FUNCtion:MODulation` | `%GENMOD` `device.rs` `gen_mod`, or `ERR GEN MOD refused ..` |
 | `GEN TRIG` | one burst, as `*TRG`; Burst with the manual start only | `GEN TRIG OK` or `ERR GEN TRIG needs BURST MANUAL, output on` |
 | `BL <duty>` | backlight, 0 to 1000 | `BL <duty>` |
-| `SLEEPTEST <s>` | after the delay the sleep states one after the other, for a current meter in the USB line; a key ends it | `SLEEPTEST <s>` or `ERR SLEEPTEST <why>` |
 | `REG? <r>`, `REG <r> <v>` | one FPGA register read / write, decimal; a FIFO register pops at a read; no write to 252, the display's serial bus | `%REG` `REG <r> <v>` |
 | `LOOP?` | pass times, stack reserve, sweep, USB and FPGA event counts | `%LOOP` `loop_stat.rs` `loop_status` |
 | `LOOP BINS?` | passes below 100, 250, 500 us, 1, 2, 5, 10, 20, 30, 50, 100 ms and the rest | `%BINS` `BINS <12 x n>` |
