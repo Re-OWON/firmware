@@ -179,8 +179,8 @@ impl DmmView {
     }
 }
 
-/// The statistics of `d` as the view keeps them (None before the first reading), each value with
-/// its own unit.
+/// The statistics `s` as the view keeps them (None before the first reading), each value with its
+/// own unit.
 fn stats_shown(s: &dmm::Stats) -> Option<[StatValue; 3]> {
     s.shown()
 }

@@ -1,10 +1,10 @@
 //! The sequences over the FPGA register bus of the HDS307S app (`regs::Bus`): acquisition start /
 //! stop / take, window and front-end writes, the generator, events, phase scan, SPI1 image and
-//! write gate, the take-run step machine, span upload. `no_std`, host-testable. The register
-//! table, `Bus` and `Burst` are in `regs`; the model and the pure analysis are in `scope-core`.
-//! A module here that writes the bus for a `scope-core` module of the same name (acq, fe, window,
-//! take, spans, refwave, gen; `start` for `scope_core::setup`) holds only the bus part.
-//! Host tests: see README.md.
+//! write gate, the take-run step machine, span upload. `no_std`, host-testable. The register table,
+//! `Bus` and `Burst` are in `regs`; the model and the pure analysis are in `scope-core`. A module
+//! here that writes the bus for a `scope-core` module of the same name (acq, fe, window, take,
+//! spans, refwave, gen; `start` for `scope_core::setup`) holds only the bus part. Host tests: see
+//! README.md.
 #![cfg_attr(not(test), no_std)]
 
 pub use regs::{self, Burst, Bus};

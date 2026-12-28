@@ -1,8 +1,7 @@
 //! The host take of the record read-out by the record contract (not the driver):
 //! request, grant, window placement, the FIFO of window words, release, re-window. Rows of the
-//! register map
-//! 0x50-0x5E (win_offset, zip_m1, win_words, cmd_take, cmd_release, take_len, cmd_rewindow,
-//! take_start, take_ref, record_fifo), event bit 1 record_ready.
+//! register map 0x50-0x5E (win_offset, zip_m1, win_words, cmd_take, cmd_release, take_len,
+//! cmd_rewindow, take_start, take_ref, record_fifo), event bit 1 record_ready.
 use crate::{Behaviour, Written};
 use regs::addr;
 use std::vec::Vec;
@@ -48,9 +47,9 @@ impl HostState {
     }
 }
 
-/// One record in its ring: the ring's bytes and the four values the MCU reads
-/// of it (`start`, `length`, `ref`, `triggered`) plus the trigger `lane`. Ring `2^-n` of the 64 KiB
-/// store: `65536 >> n` bytes.
+/// One record in its ring: the ring's bytes and the four values the MCU reads of it (`start`,
+/// `length`, `ref`, `triggered`) plus the trigger `lane`. Ring `2^-n` of the 64 KiB store:
+/// `65536 >> n` bytes.
 #[derive(Clone, Debug)]
 pub struct Record {
     pub fmt: Fmt,
@@ -64,8 +63,8 @@ pub struct Record {
     pub triggered: bool,
     /// SINGLE: which of the two samples crossed the level; 0 without a trigger.
     pub lane: u8,
-    /// The ring's bytes, an element at `idx mod capacity` (section 2). Bytes no element wrote hold
-    /// `Record::FILL`.
+    /// The ring's bytes, an element at `idx mod capacity` (docs/47-record-contract.md, Store
+    /// layout). Bytes no element wrote hold `Record::FILL`.
     pub bytes: Vec<u8>,
 }
 
@@ -77,12 +76,13 @@ impl Record {
     pub fn capacity(fmt: Fmt, n: u8) -> usize {
         (65536usize >> n) / fmt.elem_bytes()
     }
-    /// Samples per channel in one ring of layout `n` (section 2).
+    /// Samples per channel in one ring of layout `n` (docs/47-record-contract.md, Store layout).
     pub fn ring_samples(fmt: Fmt, n: u8) -> usize {
         Self::capacity(fmt, n) * fmt.per_elem()
     }
     /// Byte of sample `s` (per channel, from ring position 0, taken modulo the ring) of channel
-    /// `ch` (section 2.1: DUAL `2 s + ch`; SINGLE `s`; PEAK `4 (s >> 1) + 2 ch + (s & 1)`).
+    /// `ch` (docs/47-record-contract.md, Store read port: DUAL `2 s + ch`; SINGLE `s`; PEAK
+    /// `4 (s >> 1) + 2 ch + (s & 1)`).
     fn byte_of(fmt: Fmt, n: u8, s: usize, ch: usize) -> usize {
         let s = s % Self::ring_samples(fmt, n);
         match fmt {
@@ -95,8 +95,7 @@ impl Record {
     /// A record of the samples `ch` per channel in time order (SINGLE: `ch[0]` only; PEAK: minimum,
     /// maximum, minimum, ...), written from ring element `start` on. `trigger` = (element number in
     /// the record, lane) when the trigger element was written. `ref` is then `start + element`;
-    /// else the position after the newest element. The elements
-    /// fit the ring.
+    /// else the position after the newest element. The elements fit the ring.
     pub fn new(
         fmt: Fmt,
         n: u8,
@@ -154,8 +153,8 @@ pub enum Request {
     Live,
 }
 
-/// The window rows as a take or re-window copied them (section 7.2): win_offset (two's complement),
-/// win_words, zip_m1.
+/// The window rows as a take or re-window copied them (docs/47-record-contract.md, When a row takes
+/// effect): win_offset (two's complement), win_words, zip_m1.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Window {
     pub offset: i16,
@@ -340,9 +339,9 @@ impl Take {
     }
 
     /// Copy the window rows (sections 7.1, 7.2); win_words 0 is not allowed (7.3). The WIN_WORDS
-    /// field has no reset in the FPGA (a reset_less register), so a take before the first write
-    /// of it is a fault of the caller: the model stops there, as the unit would read a value that
-    /// the power-up leaves undefined.
+    /// field has no reset in the FPGA (a reset_less register), so a take before the first write of
+    /// it is a fault of the caller: the model stops there, as the unit would read a value that the
+    /// power-up leaves undefined.
     fn copy_rows(&mut self, written: &Written) {
         let w = Window {
             offset: written.or(addr::WIN_OFFSET, 0) as i16,
@@ -379,8 +378,8 @@ impl Take {
         }
     }
 
-    /// Place the window on the granted record (section 7.3): first sample = trigger sample +
-    /// win_offset, modulo the ring.
+    /// Place the window on the granted record (docs/47-record-contract.md, Window and FIFO): first
+    /// sample = trigger sample + win_offset, modulo the ring.
     fn place(&mut self) {
         let r = self.granted.as_ref().expect("a granted record");
         let ring = Record::ring_samples(r.fmt, r.n);
@@ -418,7 +417,8 @@ impl Take {
         }
     }
 
-    /// Word `k` of the window stream (section 7.3, table FIFO): low byte first item.
+    /// Word `k` of the window stream (docs/47-record-contract.md, Window and FIFO): low byte first
+    /// item.
     fn word(&self, k: usize) -> u16 {
         let r = self.granted.as_ref().expect("a granted record");
         let ring = Record::ring_samples(r.fmt, r.n);
@@ -747,8 +747,8 @@ mod contract {
         b.set(regs::WIN_WORDS, 2);
         b.clear_events(regs::EVENTS, 0xFFFF);
         b.strobe(regs::CMD_TAKE);
-        // the grant is only seen at a read: the take is still in WAIT, so this re-window
-        // does nothing
+        // the grant is only seen at a read: the take is still in WAIT, so this re-window does
+        // nothing
         b.set(regs::WIN_OFFSET, 2);
         b.strobe(regs::CMD_REWINDOW);
         assert_eq!(b.read_row(regs::STATUS), status::TAKE_READY);
@@ -914,9 +914,9 @@ mod contract {
         b.strobe(regs::CMD_TAKE);
     }
 
-    /// The field has no reset in the FPGA (win_words is not among the reset settings of the
-    /// facade, its register is reset_less): a take before the first WIN_WORDS write reads an
-    /// undefined value.
+    /// The field has no reset in the FPGA (win_words is not among the reset settings of the facade,
+    /// its register is reset_less): a take before the first WIN_WORDS write reads an undefined
+    /// value.
     #[test]
     #[should_panic(expected = "take before the first WIN_WORDS write")]
     fn take_without_a_win_words_write_fails() {

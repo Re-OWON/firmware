@@ -67,8 +67,8 @@ fn a_held_record_of_4000_or_8000_samples_shows_its_spectrum() {
     }
 }
 
-/// A roll of 8000 samples in flight has no spectrum and the label says so; the same record held
-/// has one.
+/// A roll of 8000 samples in flight has no spectrum and the label says so; the same record held has
+/// one.
 #[test]
 fn a_running_roll_of_8000_samples_still_lacks_a_spectrum() {
     let tb = scope_core::timebase::Tb::ALL
@@ -82,9 +82,9 @@ fn a_running_roll_of_8000_samples_still_lacks_a_spectrum() {
     assert!(!sh.fft_lacks_record(&s, &REC));
 }
 
-/// A 16K view of a record of 8192 samples shows the spectrum of the 8K take: its bins are
-/// rate / 8192 wide, so the peak stands on an even bin of the view, and at every zoom and start
-/// the columns, the span and the peak frequency are those of the 8K view.
+/// A 16K view of a record of 8192 samples shows the spectrum of the 8K take: its bins are rate /
+/// 8192 wide, so the peak stands on an even bin of the view, and at every zoom and start the
+/// columns, the span and the peak frequency are those of the 8K view.
 #[test]
 fn a_16k_view_of_8192_samples_shows_the_8k_spectrum() {
     for zoom in 0..=3 {
@@ -117,8 +117,8 @@ fn a_16k_view_of_8192_samples_shows_the_8k_spectrum() {
     }
 }
 
-/// A start bin of the 16K view between two bins of the 8K take (one press of the pan key at zoom
-/// x8 moves 21 bins): the tone is drawn in the column of its frequency, where the peak tick stands,
+/// A start bin of the 16K view between two bins of the 8K take (one press of the pan key at zoom x8
+/// moves 21 bins): the tone is drawn in the column of its frequency, where the peak tick stands,
 /// and the peak table gives its exact bin.
 #[test]
 fn a_16k_view_from_an_odd_bin_draws_the_tone_in_its_column() {

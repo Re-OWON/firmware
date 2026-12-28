@@ -1,9 +1,9 @@
 //! The FPGA image: which one is loaded (`Loaded`, `ImageState`), the rows it has (`has_row`), the
 //! layout of the configuration flash (SPI1), which the app only reads, and the reload trigger
 //! (`reload`). One FPGA image and one app are always shipped together. Slot A (offset 0) is
-//! configured by power-on; slot B (SLOT_B..SLOT_B_END) holds the failsafe image, reached on
-//! request only (console `RELOAD B`), never by the app on its own. Nothing of ours writes the
-//! block 0x0D0000. The reload sequence and the SPI1 layout are described in README.md.
+//! configured by power-on; slot B (SLOT_B..SLOT_B_END) holds the failsafe image, reached on request
+//! only (console `RELOAD B`), never by the app on its own. Nothing of ours writes the block
+//! 0x0D0000. The reload sequence and the SPI1 layout are described in README.md.
 
 use crate::Bus;
 
@@ -103,9 +103,9 @@ pub fn read_ready<B: Bus>(bus: &mut B) -> bool {
     ready_word(bus) == 1
 }
 
-/// The one image state of the app. Only `Match` runs scope functions; `Mismatch` and
-/// `Missing` show "FPGA image mismatch" / "FPGA image missing", refuse scope functions and keep
-/// the console and mass storage alive: the console starts the RAM loader, which writes an image.
+/// The one image state of the app. Only `Match` runs scope functions; `Mismatch` and `Missing` show
+/// "FPGA image mismatch" / "FPGA image missing", refuse scope functions and keep the console and
+/// mass storage alive: the console starts the RAM loader, which writes an image.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ImageState {
     Match,
@@ -166,8 +166,8 @@ pub struct Loaded {
     state: ImageState,
 }
 
-/// The loaded image is the one of this fw's register map (`Loaded::is_match`), for register
-/// writes outside the acquisition.
+/// The loaded image is the one of this fw's register map (`Loaded::is_match`), for register writes
+/// outside the acquisition.
 #[inline(always)] // tiny per-pass helper, kept inside its hot caller at opt-level z (hot calls)
 pub fn scope_image<B: Bus>(bus: &mut B) -> bool {
     Loaded::read(bus).is_match()

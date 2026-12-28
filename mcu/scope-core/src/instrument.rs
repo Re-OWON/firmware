@@ -1,5 +1,5 @@
-//! Instrument-level state types shared by the key path, the SCPI tree and the screens (R2 defined
-//! outside app::scpi_tree and ui).
+//! Instrument-level state types shared by the key path, the SCPI tree and the screens (defined
+//! outside `app::scpi_tree` and `ui`).
 
 /// Instrument mode (SCPI `:MODe` OSC | DMM | AG).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

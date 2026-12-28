@@ -75,12 +75,12 @@ fn uses_other_channel(t: &TrigRegs, serial: Option<&scope_core::serial_rows::Ser
     has_clock_lane(serial) || regs::trig_type::QUAL_ON.get(t.kind) != 0
 }
 
-/// The threshold rows of the trigger `t` (`serial`: its `serial_rows_of`), returning the source
-/// row value: the one home of the channel rule, for the start (`TrigRegs::write`) and the mean
-/// follow (`write_trig_levels`). The words go to the source channel (with the serial type the
-/// decode input, for I2C / SPI the data lane); a used other channel (`uses_other_channel`) gets the
-/// same level in words placed for its own mean (`clock_hi` / `clock_lo`), because the FPGA
-/// offsets each lane's words by that lane's own mean (the `_thresholds` of the fpga trigger).
+/// The threshold rows of the trigger `t` (`serial`: its `serial_rows_of`), returning the source row
+/// value: the one home of the channel rule, for the start (`TrigRegs::write`) and the mean follow
+/// (`write_trig_levels`). The words go to the source channel (with the serial type the decode
+/// input, for I2C / SPI the data lane); a used other channel (`uses_other_channel`) gets the same
+/// level in words placed for its own mean (`clock_hi` / `clock_lo`), because the FPGA offsets each
+/// lane's words by that lane's own mean (the `_thresholds` of the fpga trigger).
 fn write_thresholds<B: Bus>(
     bus: &mut B,
     t: &TrigRegs,
@@ -651,8 +651,8 @@ mod tests {
         assert_eq!(regs::ser_cfg::FRAMING.get(cfg), scope_core::serial_rows::FRAMING_CAN);
     }
 
-    /// The written rows drive the bit-true trigger model (fpga_model::trigger): a 10-clock pulse
-    /// fires a pulse-width trigger "longer than 50 ns" (6 clocks) at the beat that ends it, and not
+    /// The written rows drive the trigger model (fpga_model::trigger): a 10-clock pulse fires a
+    /// pulse-width trigger "longer than 50 ns" (6 clocks) at the beat that ends it, and not
     /// "shorter than 50 ns".
     #[test]
     fn trig_rows_drive_the_trigger_model() {

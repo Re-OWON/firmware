@@ -77,8 +77,8 @@ fn recorded_words(mut text: std::string::String) -> std::string::String {
         done += at + text[done + at..].find(" }").expect("the end of the measure copy");
         text.insert_str(done, ", math: false");
     }
-    // the timing result's `no_period` field was not there; a set one (a PEAK pair read that
-    // missed cycles) stays in the text and so in the digest
+    // the timing result's `no_period` field was not there; a set one (a PEAK pair read that missed
+    // cycles) stays in the text and so in the digest
     text = text.replace(", no_period: None", "");
     // the power values beside the Math result were not there; set ones stay in the digest
     while let Some(at) = text.find("MathMeas { run: ") {
@@ -481,8 +481,8 @@ Ok(false): 2x1 3x1 4x1 2x1 3x1 20x1 7!x1 Failed(\"acquisition changed\")
   lanes 0b84a088 meas 7c4a185a clocks e14306b3 fft 304ff7fb arena 04324fa1
 ";
 
-/// The entry of the RAW FFT run in `RECORDED`: a build without the debug commands has no
-/// such run, `all_runs` puts the text in its place.
+/// The entry of the RAW FFT run in `RECORDED`: a build without the debug commands has no such run,
+/// `all_runs` puts the text in its place.
 #[cfg(not(feature = "debug-cmds"))]
 const RECORDED_RAW_RUN: &str = "\
 Ok(true): 2x1 3x1 4x1 2x1 3x1 8x4 2x1 3x1 9x16 2x1 3x1 4x4 10x1 11x1 12x1 13x1 14x1 15x1 16x1

@@ -621,8 +621,7 @@ fn the_screens_keep_their_pixels() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
     // A state that looks like another proves nothing for its own change: the pairs below look alike
     // on purpose (the Info and Hint tones are both white; XY and the stop / single marks draw no
-    // overlay pixel of their own; test screen 2 holds the number of the deleted skeleton with an
-    // all-key screen).
+    // overlay pixel of their own; the key test screen and the reserved one draw the same picture).
     const ALIKE: [(&str, &str); 5] = [
         ("test screen key", "test screen reserved"),
         ("scope note hint", "scope note info"),

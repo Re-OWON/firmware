@@ -1,10 +1,10 @@
-//! Acquisition owner on the interface v3 FPGA image: the image gate of a start, the start
-//! sequence with the capture phase of the loaded configuration (`phase::Choice`), the RUN/STOP
-//! state (`RunState`) with the screenshot hold, the record generation (`RecordView`), the trigger
+//! Acquisition owner on the interface v3 FPGA image: the image gate of a start, the start sequence
+//! with the capture phase of the loaded configuration (`phase::Choice`), the RUN/STOP state
+//! (`RunState`) with the screenshot hold, the record generation (`RecordView`), the trigger
 //! readings. Generic over `Bus`; the firmware parts of a start (the internal-flash calibration
 //! record, the stored phase of the settings, the read-out arbiter static, the watchdog kick, the
-//! DWT scan time base) come through `StartPort`. The firmware's `acquire::Acquire` = this engine
-//! + its port (generator trim and live setting, self-cal correction, stored phase).
+//! DWT scan time base) come through `StartPort`. The firmware's `acquire::Acquire` = this engine +
+//! its port (generator trim and live setting, self-cal correction, stored phase).
 use crate::acq::{trig_levels_moved, write_trig_levels};
 use crate::phase::{self, Choice, ScanHost};
 use crate::{Bus, image, regs};
@@ -180,9 +180,8 @@ impl Acquire {
         self.run.stopped()
     }
 
-    /// Write `setup` and start the acquisition if the image
-    /// of this map is loaded. A fresh configuration chooses its phase first
-    /// (phase::Choice::chosen).
+    /// Write `setup` and start the acquisition if the image of this map is loaded. A fresh
+    /// configuration chooses its phase first (phase::Choice::chosen).
     pub fn start<B: Bus, P: StartPort + ?Sized>(
         &mut self,
         bus: &mut B,
@@ -220,10 +219,10 @@ impl Acquire {
 
     /// The phase of the loaded configuration: the chosen one, or a new choice. A pending choice
     /// (fresh configuration, forced scan) reads records: it claims the read-out (Holder::Scan)
-    /// around the choice. A refused claim (screen wait, CSV save, screenshot, an unpreempted
-    /// take run) chooses nothing, as the gate's Skip: no scan setup, no take, the phase register
-    /// and the stored phase kept; the choice stays pending for a later start and a forced scan is
-    /// spent (no scan pending for another path).
+    /// around the choice. A refused claim (screen wait, CSV save, screenshot, an unpreempted take
+    /// run) chooses nothing, as the gate's Skip: no scan setup, no take, the phase register and the
+    /// stored phase kept; the choice stays pending for a later start and a forced scan is spent (no
+    /// scan pending for another path).
     fn choose_phase<B: Bus, P: StartPort + ?Sized>(
         &mut self,
         bus: &mut B,
@@ -350,12 +349,12 @@ impl Acquire {
 
     /// A held record: stopped by RUN/STOP, or a finished Single (FPGA status stopped; manual
     /// 'Single: When a trigger is detected, a waveform is sampled and then stopped' -> top bar
-    /// 'Stop'). The decision is `start::held`: a STOP is
-    /// acknowledged at once (held on the next status read) when the record in flight is abandoned
-    /// (slot mode) or a roll; a deep record (one store) finishes first and is held once the
-    /// recorder is idle. Until the acknowledge the record counts as running. The
-    /// read-out serves the held record by itself (the register map 0x15: the readout holds while
-    /// run = 0 or a finished SINGLE record is held), so no fw mirror of the hold exists.
+    /// 'Stop'). The decision is `start::held`: a STOP is acknowledged at once (held on the next
+    /// status read) when the record in flight is abandoned (slot mode) or a roll; a deep record
+    /// (one store) finishes first and is held once the recorder is idle. Until the acknowledge the
+    /// record counts as running. The read-out serves the held record by itself (the register map
+    /// 0x15: the readout holds while run = 0 or a finished SINGLE record is held), so no fw mirror
+    /// of the hold exists.
     pub fn held<B: Bus>(&self, bus: &mut B, setup: &Setup) -> bool {
         crate::start::held(&self.record(), setup, bus.read_row(regs::STATUS))
     }
@@ -383,11 +382,10 @@ impl Acquire {
 
     /// The segmented record `setup` as `:ACQuire:SEGMents:COUNt?` / `INDex?` / `TIME?` read it:
     /// a `SegmentView` (finished segments, the segment shown, its trigger time in core clocks). The
-    /// shown segment is the picked one
-    /// while this record generation is, else the newest finished (SEG_SEL after a start, stop or
-    /// resume). The time is read only while held (SEG_SEL is the shown segment then; while filling
-    /// it is not) and is 0 otherwise. All 0 (`SegmentView::default()`) for a record that is not
-    /// segmented.
+    /// shown segment is the picked one while this record generation is, else the newest finished
+    /// (SEG_SEL after a start, stop or resume). The time is read only while held (SEG_SEL is the
+    /// shown segment then; while filling it is not) and is 0 otherwise. All 0
+    /// (`SegmentView::default()`) for a record that is not segmented.
     pub fn segment_view<B: Bus>(&self, bus: &mut B, setup: &Setup) -> SegmentView {
         if setup.acq().derive().segments() <= 1 {
             return SegmentView::default();
@@ -454,16 +452,16 @@ impl Acquire {
     }
 
     /// Screenshot (a free-running trace read back window by window over seconds gives rows of
-    /// different records, a mosaic): Save -> File -> Image stops a running recorder for
-    /// the read-back, so the file shows the record on screen at the key press. The user's RUN/STOP
+    /// different records, a mosaic): Save -> File -> Image stops a running recorder for the
+    /// read-back, so the file shows the record on screen at the key press. The user's RUN/STOP
     /// state (top bar) is not touched. The stop is the RUN/STOP one (`start::stop`): the record in
     /// flight is abandoned and the last finished record read back. Roll and deep mode (one store)
     /// are not stopped (scope_core::setup::shot_stops, a stop request would cut the deep record in
     /// flight); the held screen uploads keep the picture and the record runs on. The stop (and the
-    /// release's resume) bumps the record generation like RUN/STOP, so a take run in flight
-    /// aborts ("record changed") instead of popping on: CMD_RUN_HOLD / CMD_ARM end the read-out in
-    /// the FPGA: READY 0, the FIFO empty, the claim dropped, so CMD_REWINDOW is ignored and only a
-    /// new take delivers samples again.
+    /// release's resume) bumps the record generation like RUN/STOP, so a take run in flight aborts
+    /// ("record changed") instead of popping on: CMD_RUN_HOLD / CMD_ARM end the read-out in the
+    /// FPGA: READY 0, the FIFO empty, the claim dropped, so CMD_REWINDOW is ignored and only a new
+    /// take delivers samples again.
     pub fn shot_hold<B: Bus>(&mut self, bus: &mut B, setup: Option<&Setup>) {
         if let Some(s) = setup {
             if !(self.run.stopped() || self.held(&mut *bus, s)) && scope_core::setup::shot_stops(s)

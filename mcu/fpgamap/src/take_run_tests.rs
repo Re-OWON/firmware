@@ -309,9 +309,9 @@ fn full_run_equals_direct() {
     );
     run(&mut sh, &mut m, &s);
 
-    // measure: Levels over the lane's measure record, Timing over its codes, each in one call
-    // the whole record is measured (below the histogram's 65535), whatever the plan counts:
-    // Levels and Timing over this many pops of the model must equal the run's
+    // measure: Levels over the lane's measure record, Timing over its codes, each in one call the
+    // whole record is measured (below the histogram's 65535), whatever the plan counts: Levels and
+    // Timing over this many pops of the model must equal the run's
     let n = acq.depth.samples() as usize;
     for ch in 0..2 {
         let pops = &lane_pops(&m, ch, n)[..];
@@ -608,9 +608,9 @@ fn fft_view_turned_during_a_run_is_taken_again() {
     assert!(sh.bufs.frame.shown()[1] == shown_a);
 }
 
-/// The drawn composite lane 1 follows a trace-restarting FFT view change (Zoom / Mode /
-/// Window) within a few loop runs, whatever the press hits: between runs, a run carrying a fresh
-/// take, a kept run with a deferred FFT pending. Loop emulation of fw pass/take_run.rs: FFT pacing
+/// The drawn composite lane 1 follows a trace-restarting FFT view change (Zoom / Mode / Window)
+/// within a few loop runs, whatever the press hits: between runs, a run carrying a fresh take, a
+/// kept run with a deferred FFT pending. Loop emulation of fw pass/take_run.rs: FFT pacing
 /// (may_keep on 2 of 3 runs), deferred compute on, a compute step before each plan step while one
 /// is pending, the span upload after the run's Done.
 #[test]
@@ -890,11 +890,11 @@ fn tone_model_shifted(s: &Setup, cycles: usize, a: f64, shift: f64) -> Model {
     model_of(s, [&lane(0), &lane(1)])
 }
 
-/// AxB of a bin-centred tone f (8K record, `CYCLES` periods) of amplitude A on both
-/// lanes (around each channel's ground `pos`) = A^2 / 2 x (1 - cos 2 f): the Math FFT source (8K,
-/// paired chunks per read through fft_mcu::Run::load) peaks at bin 2f, and the Math measure source
-/// (Levels / Timing, the slot of `Lane::Math`, slot 0) measures the period of 2f within 1 step and
-/// the mean A^2 / 2 (math units: A = 2 div -> 2 div = 50 codes) within 1 code.
+/// AxB of a bin-centred tone f (8K record, `CYCLES` periods) of amplitude A on both lanes (around
+/// each channel's ground `pos`) = A^2 / 2 x (1 - cos 2 f): the Math FFT source (8K, paired chunks
+/// per read through fft_mcu::Run::load) peaks at bin 2f, and the Math measure source (Levels /
+/// Timing, the slot of `Lane::Math`, slot 0) measures the period of 2f within 1 step and the mean
+/// A^2 / 2 (math units: A = 2 div -> 2 div = 50 codes) within 1 code.
 #[test]
 fn math_source_fft_and_measure() {
     const CYCLES: usize = 100;
@@ -967,9 +967,9 @@ fn math_source_fft_and_measure() {
     );
 }
 
-/// An averaged FFT view on Math starts again when the Math operation changes: one run after
-/// AxB -> A+B the drawn trace is that of A+B alone, and no summary of AxB is given out in between.
-/// A view on CH1 (Math off: one owner of lane 1) keeps its average over a changed probe factor.
+/// An averaged FFT view on Math starts again when the Math operation changes: one run after AxB ->
+/// A+B the drawn trace is that of A+B alone, and no summary of AxB is given out in between. A view
+/// on CH1 (Math off: one owner of lane 1) keeps its average over a changed probe factor.
 #[test]
 fn a_changed_math_operation_restarts_the_fft_of_math() {
     let s = setup();
@@ -1436,8 +1436,8 @@ fn overlap_pass(
     false
 }
 
-/// Arena safety of the compute overlap, 8K: every loop run carries the deferred take and starts
-/// in the pass the run before it ended, with that run's compute still pending. For every compute
+/// Arena safety of the compute overlap, 8K: every loop run carries the deferred take and starts in
+/// the pass the run before it ended, with that run's compute still pending. For every compute
 /// spread (never outside the wait at the FFT pops .. every `n`-th pass) each run's published
 /// spectrum is the direct FFT of its own record, its Timing (replayed from the FFT input codes in
 /// the arena) the direct Timing of its own record, and the pending compute is finished before the
@@ -1853,10 +1853,10 @@ fn overlap_carrier_spread(s: &Setup, every: usize, direct: &[Spectrum]) {
     );
 }
 
-/// Part D: a carrier that fails (the record changed) or is aborted after its take was loaded early
-/// (compute steps already run in the arena) leaves no FFT of its own: FFT_NEXT is dropped, nothing
-/// of it was published (the shown result stays run 1's), and the next run takes and computes a
-/// fresh FFT of its own record.
+/// A carrier that fails (the record changed) or is aborted after its take was loaded early (compute
+/// steps already run in the arena) leaves no FFT of its own: FFT_NEXT is dropped, nothing of it was
+/// published (the shown result stays run 1's), and the next run takes and computes a fresh FFT of
+/// its own record.
 #[test]
 fn overlap_failed_carrier_drops_its_early_loaded_fft() {
     let s = two_lane_setup();
@@ -2461,8 +2461,8 @@ impl UartRoll {
         scope_core::decode::job::want(self.options, false, Some(s), rec, |_| held).expect("a key")
     }
 
-    /// One take run at `ms` with the decode read `read`; the newest `written` samples of the
-    /// record are written.
+    /// One take run at `ms` with the decode read `read`; the newest `written` samples of the record
+    /// are written.
     fn take_run(
         &self,
         s: &Setup,
@@ -2496,8 +2496,7 @@ impl UartRoll {
     /// One loop run on the held record of generation `gen` of `s` with `written` samples (a roll:
     /// the newest of the ring; else the first of a cut deep record), as the fw loop starts it: the
     /// FFT take of the size asked, the decode read of `job` and `defer`. Returns what `start`
-    /// answered (true = the run carries the FFT take) and whether the run ended with an FFT
-    /// result.
+    /// answered (true = the run carries the FFT take) and whether the run ended with an FFT result.
     fn loop_run(
         &self,
         sh: &mut TakeRunner,
@@ -2589,8 +2588,8 @@ fn held_record_too_short_for_the_fft_lets_the_decode_read() {
 }
 
 /// The dropped FFT take of a held record binds that record only, and an N the record can hold: a
-/// new generation with N samples written gets its spectrum, and an 8K take after a dropped 16K
-/// gets its spectrum when 8K are written.
+/// new generation with N samples written gets its spectrum, and an 8K take after a dropped 16K gets
+/// its spectrum when 8K are written.
 #[test]
 fn fft_dropped_for_a_held_record_does_not_bind_another_record() {
     use scope_core::decode::job::DecodeJob;
@@ -2726,10 +2725,9 @@ fn part_registers_read_once_per_run() {
     }
 }
 
-/// The share of finished frames dropped (never uploaded) over
-/// back-to-back loop runs, in the fw pass order (fw pass::take_run: up to `steps` plan steps, the
-/// span upload, the next run's start), the span port taking a swap every `lcd` passes. Returns
-/// (dropped, uploaded).
+/// The share of finished frames dropped (never uploaded) over back-to-back loop runs, in the fw
+/// pass order (fw pass::take_run: up to `steps` plan steps, the span upload, the next run's start),
+/// the span port taking a swap every `lcd` passes. Returns (dropped, uploaded).
 fn loop_drops(math: bool, steps: usize, lcd: usize) -> (u32, u32) {
     let s = Tb::ALL
         .into_iter()
@@ -2854,10 +2852,9 @@ fn math_run_ends_when_the_swap_never_clears() {
     assert!(matches!(sh.outcome, Outcome::Spans { .. }), "{:?}", sh.outcome);
 }
 
-/// A Math run (owner of span lane 2) drops no more of the finished frames than the same
-/// runs with Math off: its lane-2 read waits until the owed frame is uploaded
-/// (`FrameUpload::cur_with_lane2` None) instead of dropping it. Over several pass / LCD-frame
-/// ratios.
+/// A Math run (owner of span lane 2) drops no more of the finished frames than the same runs with
+/// Math off: its lane-2 read waits until the owed frame is uploaded (`FrameUpload::cur_with_lane2`
+/// None) instead of dropping it. Over several pass / LCD-frame ratios.
 #[test]
 fn math_drop_share_not_above_math_off() {
     for (steps, lcd) in [(1, 3), (2, 4), (3, 7), (4, 16), (6, 24), (8, 40)] {
@@ -3249,9 +3246,9 @@ fn a_run_of_math_alone_between_the_channel_runs_pairs_no_older_channel() {
     assert!(looks.iter().all(|&l| l == old || l == new), "{old:?} {looks:?}");
 }
 
-/// The AC part of Math decides too: at 90 degrees between the channels the mean of the product is
-/// 0 at any amplitude, and the variance (here 16 times smaller) shows that the signal changed
-/// between two Math runs. The next Math run of the same signal is a pair.
+/// The AC part of Math decides too: at 90 degrees between the channels the mean of the product is 0
+/// at any amplitude, and the variance (here 16 times smaller) shows that the signal changed between
+/// two Math runs. The next Math run of the same signal is a pair.
 #[test]
 fn a_changed_amplitude_at_a_zero_mean_is_no_pair() {
     let s = setup();
@@ -3317,8 +3314,8 @@ fn an_amplitude_jump_beside_an_fft_shows_the_old_or_the_new_power() {
 #[test]
 fn a_signal_that_changes_at_every_math_run_beside_an_fft_loses_the_power_values() {
     let s = setup();
-    // 100 ms apart a Math run is every 5th look, so the models cycling by 3 per look differ
-    // from one Math run to the next (variances 4 : 1.4 : 1 apart, beyond the 1/4 of `agree`)
+    // 100 ms apart a Math run is every 5th look, so the models cycling by 3 per look differ from
+    // one Math run to the next (variances 4 : 1.4 : 1 apart, beyond the 1/4 of `agree`)
     let mut cycle = [50.0, 30.0, 15.0].map(|a| tone_model(&s, 100, a));
     let mut still = tone_model(&s, 100, 25.0);
     let (mut sh, _ro) = fresh();
@@ -3338,8 +3335,8 @@ fn a_signal_that_changes_at_every_math_run_beside_an_fft_loses_the_power_values(
     assert!(new.rms[0] * 3 < old.rms[0] * 2, "{old:?} {new:?}");
 }
 
-/// The variance of the Math levels is exact for a plain signal and does not overflow at the
-/// largest record (65535 pops, Math codes of 15 bits).
+/// The variance of the Math levels is exact for a plain signal and does not overflow at the largest
+/// record (65535 pops, Math codes of 15 bits).
 #[test]
 fn the_variance_of_levels_does_not_overflow() {
     let levels = |n: u32, sum: i64, sq: u64| scope_core::meas_stream::SignalLevels {
@@ -3457,13 +3454,13 @@ fn k8_runs_measure_one_lane_in_turn() {
     }
 }
 
-/// (Unit rows m8lpf + m8deep.) The Math LPF1 display read of a ZIP window through the take-run
-/// plan at the unit's settings equals the direct spans::display_math read of the same record (the
-/// test lpf_math_lane_ripple_is_the_single_pole_gain calls display_math with the whole read in one
-/// call; the plan popped a read longer than scope_core::take::CHUNK_POPS in chunks, the display
-/// step takes one Pop of the whole read: every run ended "unexpected step", runs/s 0, the screen
-/// kept the last frame). m8lpf: 200 us/div 4K; m8deep: 1 ms/div 64K CH2 off, Math on = both
-/// channels, depth coerced (UserSettings::choices); LPF1 Fs/399 (index 4, cutoff 4 << 4).
+/// (Unit rows m8lpf + m8deep.) The Math LPF1 display read of a ZIP window through the take-run plan
+/// at the unit's settings equals the direct spans::display_math read of the same record (the test
+/// lpf_math_lane_ripple_is_the_single_pole_gain calls display_math with the whole read in one call;
+/// the plan popped a read longer than scope_core::take::CHUNK_POPS in chunks, the display step
+/// takes one Pop of the whole read: every run ended "unexpected step", runs/s 0, the screen kept
+/// the last frame). m8lpf: 200 us/div 4K; m8deep: 1 ms/div 64K CH2 off, Math on = both channels,
+/// depth coerced (UserSettings::choices); LPF1 Fs/399 (index 4, cutoff 4 << 4).
 #[test]
 fn lpf_zip_display_read_through_the_plan() {
     let tb = |l: &str| Tb::ALL.into_iter().find(|t| t.label() == l).unwrap();
@@ -3611,14 +3608,14 @@ fn lpf_zip_display_step_is_bounded() {
     assert!(over.is_empty(), "{over:?}");
 }
 
-/// An INTERP edge-trigger setup (CH1 + CH2, 8K) runs live records of
-/// a sine (period 9.7 samples, +-60 codes) whose level crossing lies a random fraction before the
-/// trigger sample, on a Sample take-run and an ETS take-run, each run on a fresh model of the same
-/// record with measure and a two-lane decode read: per run the whole bus log (writes + pops) is
-/// equal, the measure results and the decode feed are equal (they read raw takes, ETS touches only
-/// the display spans), the spans equal Sample's until ETS locks and then come from the bins (the
-/// lock is reached); a Single run on the locked ETS take-run draws Sample's spans (real-time) and
-/// STOP keeps the locked frame and state (freeze).
+/// An INTERP edge-trigger setup (CH1 + CH2, 8K) runs live records of a sine (period 9.7 samples,
+/// +-60 codes) whose level crossing lies a random fraction before the trigger sample, on a Sample
+/// take-run and an ETS take-run, each run on a fresh model of the same record with measure and a
+/// two-lane decode read: per run the whole bus log (writes + pops) is equal, the measure results
+/// and the decode feed are equal (they read raw takes, ETS touches only the display spans), the
+/// spans equal Sample's until ETS locks and then come from the bins (the lock is reached); a Single
+/// run on the locked ETS take-run draws Sample's spans (real-time) and STOP keeps the locked frame
+/// and state (freeze).
 #[test]
 fn ets_run_bus_measure_decode_equal_sample() {
     let mut s = setup();
@@ -3970,8 +3967,7 @@ fn new_record_generation_shows_no_old_spectrum() {
     assert_first_frame_is_record(&sh, &s, a, 0, "generation A");
     old_record_run(&mut sh, &s, b, 1).unwrap();
     assert_first_frame_is_record(&sh, &s, b, 1, "generation B, first frame");
-    // the compute of a later frame of the same generation is kept (no recompute per
-    // frame)
+    // the compute of a later frame of the same generation is kept (no recompute per frame)
     assert_eq!(
         old_record_run(&mut sh, &s, b, 1),
         Ok(false),

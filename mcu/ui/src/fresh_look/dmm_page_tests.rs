@@ -201,7 +201,7 @@ struct FitSlots {
 impl FitSlots {
     fn put(&mut self, k: usize, text: &str, ctx: &dyn Fn() -> std::string::String) {
         self.n += 1;
-        // A glyphless character or a touching pair panics (width stays record-only)
+        // A glyphless character or a touching pair panics (a width over the room is only recorded)
         crate::face_clean::assert_text(self.s[k].face, text);
         let w = self.s[k].face.width(text);
         let shape: std::string::String =

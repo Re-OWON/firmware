@@ -124,8 +124,8 @@ fn display_math_interp<B: Bus>(
     use scope_core::chan_math::span_code;
     let DisplayRead { win, acq, part, .. } = *read;
     let InterpSource { lead, points: count, ratio } = source;
-    // Math LPF: the read's `lead` samples first, filtered only (from the first sample of the
-    // record on); then the INTERP source window as without it
+    // Math LPF: the read's `lead` samples first, filtered only (from the first sample of the record
+    // on); then the INTERP source window as without it
     let mut lpf = scope_core::chan_math::Lpf::of(&math);
     let start = scope_core::window::take_window(win).first() - i32::from(lead);
     let unwritten = (part.samples(acq).lo as i32 - start).clamp(0, i32::from(lead)) as u16;
@@ -171,8 +171,8 @@ fn display_math_interp<B: Bus>(
 }
 
 /// Words of one `display_math` burst (two chunk slots, the CH2 points and the codes = 224 B of
-/// stack): even, a ZIP pair stays whole; more words bring the frame of `display_math` near the
-/// 1024 B limit of a stack frame.
+/// stack): even, a ZIP pair stays whole; more words bring the frame of `display_math` near the 1024
+/// B limit of a stack frame.
 const MATH_CHUNK: usize = 28;
 const _: () = assert!(MATH_CHUNK <= scope_core::chan_math::STAGE_POPS && MATH_CHUNK % 2 == 0);
 
@@ -219,9 +219,9 @@ impl PairDraw {
 /// CH1, CH2 and the Math trace from one paired read of the display window, combined by
 /// chan_math::PairStream. Math needs both channels, so the record is never SINGLE and a FIFO word
 /// is {CH2, CH1}. ZIP windows = (max, min) pairs -> interval bounds (chan_math PEAK). PASS / ZIP
-/// windows pop by FIFO bursts (`pop_burst`, the fw's DMA). INTERP windows are popped word by
-/// word, both lanes interpolated alike and the points combined; `align` as in `display_lanes`: both
-/// lanes and the Math trace start `skip` outputs late.
+/// windows pop by FIFO bursts (`pop_burst`, the fw's DMA). INTERP windows are popped word by word,
+/// both lanes interpolated alike and the points combined; `align` as in `display_lanes`: both lanes
+/// and the Math trace start `skip` outputs late.
 ///
 /// `piece` = (the read's first index of this piece, its count of FIFO words): a PASS / ZIP read may
 /// come in pieces (scope_core::take::DISPLAY_CHUNK_POPS), in order; an INTERP read is one piece.

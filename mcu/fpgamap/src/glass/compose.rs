@@ -3,8 +3,8 @@
 //! from the FPGA read-back (registers 0x60-0x64). Layer order: overlay code (not the key) > XY dot
 //! > CH1 span > CH2 span > REF > graticule > black; the graticule geometry and the REF rule are in
 //! README.md. Not drawn here: the XY plane, which the FPGA composes under the overlay
-//! (fpga/hds307s/compose), so a host re-render lacks it (TODO: a host XY plane, when a test
-//! needs the full picture).
+//! (fpga/hds307s/compose), so a host re-render lacks it (TODO: a host XY plane, when a test needs
+//! the full picture).
 
 use scope_core::refwave::SLOTS;
 use scope_core::spans::{SPAN_COLS, Span};

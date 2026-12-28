@@ -14,7 +14,7 @@ pub(super) struct RowView {
     pub(super) value: Text24,
     /// Bytes of `value` that are the number (`QuantityBuf`); the rest is prefix + unit.
     pub(super) number_len: u8,
-    /// Char index of the digit cursor in `value` (< 24).
+    /// Byte index of the digit cursor in `value` (< 24).
     pub(super) cursor: Option<u8>,
 }
 

@@ -75,8 +75,8 @@ impl Traffic {
                     self.crc = crc32(self.crc, &count.to_le_bytes());
                 }
                 Step::Pop { .. } => empty += 1,
-                // no bus traffic, but its place among the pops and takes is the plan
-                // (a deferred plan runs the same steps in another order)
+                // no bus traffic, but its place among the pops and takes is the plan (a deferred
+                // plan runs the same steps in another order)
                 Step::Compute { read, step } => {
                     self.crc = crc32(self.crc, &[b'c', read, step as u8]);
                 }

@@ -15,13 +15,13 @@ use crate::{Bus, regs};
 mod cold;
 pub use cold::start_at_mean;
 
-/// A held record: stopped by the RUN/STOP key (`stopped`), or a finished Single or
-/// segment sequence (`stops_by_itself`, the recorder holds after the last segment), and the FPGA
-/// status says stopped (`status` = register STATUS, the register map status [0]): no record is in
-/// flight any more (the record contract's stop rules). `stop` drops the record in flight
-/// of a normal record or a sequence. A deep record ends at the stop request with what was written
-/// (`TakenRecord`, `Window::cut_mask`), in roll no more elements are written. So all of them are
-/// held on the next status read. Until then the record counts as running.
+/// A held record: stopped by the RUN/STOP key (`stopped`), or a finished Single or segment sequence
+/// (`stops_by_itself`, the recorder holds after the last segment), and the FPGA status says stopped
+/// (`status` = register STATUS, the register map status [0]): no record is in flight any more (the
+/// record contract's stop rules). `stop` drops the record in flight of a normal record or a
+/// sequence. A deep record ends at the stop request with what was written (`TakenRecord`,
+/// `Window::cut_mask`), in roll no more elements are written. So all of them are held on the next
+/// status read. Until then the record counts as running.
 pub fn held(rec: &RecordView, setup: &Setup, status: u16) -> bool {
     (rec.stopped || stops_by_itself(setup)) && status & regs::status::STOPPED != 0
 }
@@ -273,11 +273,10 @@ mod tests {
     }
 
     impl Behaviour for Recorder {
-        /// The stop rules of the record contract (normal mode): run 1 ->
-        /// 0 without a stop request drops the record in flight; a stop request cuts a deep record
-        /// at once (done_any), leaves a roll record alone, finishes a triggered normal record (it
-        /// stays in flight until its FINISH, the test ends it) and drops a normal record without
-        /// its trigger, AUTO included.
+        /// The stop rules of the record contract (normal mode): run 1 -> 0 without a stop request
+        /// drops the record in flight; a stop request cuts a deep record at once (done_any), leaves
+        /// a roll record alone, finishes a triggered normal record (it stays in flight until its
+        /// FINISH, the test ends it) and drops a normal record without its trigger, AUTO included.
         fn write(&mut self, reg: u8, value: u16, _: &Written) {
             match reg {
                 regs::addr::RUN => {
@@ -314,8 +313,8 @@ mod tests {
         }
     }
 
-    /// A held roll record (STOPPED, no DONE_ANY) is taken again; a triggered hold with no
-    /// record is not.
+    /// A held roll record (STOPPED, no DONE_ANY) is taken again; a triggered hold with no record is
+    /// not.
     #[test]
     fn take_record_follows_the_roll_of_the_setup() {
         let roll =
@@ -335,10 +334,10 @@ mod tests {
         }
     }
 
-    /// A triggered, still filling Normal record. Slot mode (abandon form) reads
-    /// STOPPED on the first status read and is held; deep mode (one store, STOP_REQ first) too: the
-    /// recorder cuts the record at the stop request, DONE as far as written (done_any 1 on that
-    /// read); roll holds at once.
+    /// A triggered, still filling Normal record. Slot mode (abandon form) reads STOPPED on the
+    /// first status read and is held; deep mode (one store, STOP_REQ first) too: the recorder cuts
+    /// the record at the stop request, DONE as far as written (done_any 1 on that read); roll holds
+    /// at once.
     #[test]
     fn stop_holds_on_the_first_status_read_except_in_deep_mode() {
         let cal = Cal::parse(TABLE).unwrap();
@@ -833,8 +832,7 @@ mod tests {
     }
 
     /// Count and codes of the screen read-out of channel 1 of a roll record of `setup`; the window
-    /// point p
-    /// is stale where `stale[p]` (code 100, else 1).
+    /// point p is stale where `stale[p]` (code 100, else 1).
     fn roll_readout(
         setup: &Setup,
         rec: &RecordView,

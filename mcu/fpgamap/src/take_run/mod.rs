@@ -1,10 +1,10 @@
 //! TakeRunner driver: the MCU's own analysis of a record (the take plan): the held record (STOP /
 //! finished Single) or, in the take loop, the newest finished one. One step per main-loop pass:
 //! the display window as written, the shown lanes popped straight into `crate::spans` (no sample
-//! buffer), release. Measurements (levels, timing) and the FFT (`fft_mcu`, in the 16 KB arena)
-//! are computed from the same pops; results belong to one record (tied to the setup and the
-//! record generation). The step machine is generic over `Bus + Burst`, host-tested on the FIFO
-//! model (take_run_tests.rs). The console commands that drive it are in README.md.
+//! buffer), release. Measurements (levels, timing) and the FFT (`fft_mcu`, in the 16 KB arena) are
+//! computed from the same pops; results belong to one record (tied to the setup and the record
+//! generation). The step machine is generic over `Bus + Burst`, host-tested on the FIFO model
+//! (take_run_tests.rs). The console commands that drive it are in README.md.
 
 use crate::take;
 use crate::window;
@@ -194,8 +194,8 @@ struct Results {
     math_measured: bool,
 }
 
-/// The Math choice of the fw (`TakeRunner::set_math`): the option (None = Off) and the menu
-/// probe factors of CH1 / CH2.
+/// The Math choice of the fw (`TakeRunner::set_math`): the option (None = Off) and the menu probe
+/// factors of CH1 / CH2.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct MathChoice {
     op: Option<OpChoice>,
@@ -230,8 +230,8 @@ impl RenewedAt {
 }
 
 impl Results {
-    /// A take of `n` points on record `gen` is one the held record is too short for
-    /// (`fft_short`: the same generation, `n` at or above the smallest N it skipped).
+    /// A take of `n` points on record `gen` is one the held record is too short for (`fft_short`:
+    /// the same generation, `n` at or above the smallest N it skipped).
     fn fft_is_short(&self, gen: u32, n: u16) -> bool {
         self.fft_short.is_some_and(|(g, skipped)| g == gen && n >= skipped)
     }
@@ -451,11 +451,10 @@ pub struct TakeRunBufs {
     hold: Hold,
 }
 
-// RAM budget of `Hold`, at most 2576 B = 2432 B of words and tags
-// + 12 B for Mask (counts, Mask-off latch, lane-1 owners)
-// + 64 B for ETS (state, counts, 20-entry residue histogram)
-// + 60 B for the kept setup of the held frames
-// + 8 B for the count of statistics resets the Trend ring follows (1 B and its padding).
+// RAM budget of `Hold`, at most 2576 B = 2432 B of words and tags + 12 B for Mask (counts, Mask-off
+// latch, lane-1 owners) + 64 B for ETS (state, counts, 20-entry residue histogram) + 60 B for the
+// kept setup of the held frames + 8 B for the count of statistics resets the Trend ring follows (1
+// B and its padding).
 const _: () = assert!(core::mem::size_of::<Hold>() <= 2444 + 64 + 60 + 8);
 // all buffers together, on the 64-bit host (the thumb target is smaller)
 const _: () = assert!(core::mem::size_of::<TakeRunBufs>() <= 8000);
@@ -510,10 +509,9 @@ impl<'a> TakeRunner<'a> {
         self.res.view.set(f);
     }
 
-    /// The Math option (None = lane 1 shows CH2) and the menu probe factors of
-    /// CH1 / CH2; the runs draw it over their setup (both channels on).
-    /// `measure_math` = Measure Source Math (the runs measure the Math stream,
-    /// scope_core::take::Config::measure_math, with an op set).
+    /// The Math option (None = lane 1 shows CH2) and the menu probe factors of CH1 / CH2; the runs
+    /// draw it over their setup (both channels on). `measure_math` = Measure Source Math (the runs
+    /// measure the Math stream, scope_core::take::Config::measure_math, with an op set).
     #[cfg_attr(target_os = "none", optimize(size))] // once per run start
     #[inline(never)] // its compare inline in the fw's run start costs flash
     pub fn set_math(&mut self, op: Option<OpChoice>, probe: [u16; 2], measure_math: bool) {
@@ -531,8 +529,8 @@ impl<'a> TakeRunner<'a> {
         }
         self.res.meas_renewed[Lane::Math.slot()] = RenewedAt::NEVER;
         // An FFT of the Math signal before is not one of this: with the view off or on Math the
-        // results, the trace and its Hold start again (as `set_fft_view`); a view on CH1 / CH2
-        // goes on.
+        // results, the trace and its Hold start again (as `set_fft_view`); a view on CH1 / CH2 goes
+        // on.
         let of_math = |v: fft::Fft| !v.on || v.source.draws(scope_core::take::FftSource::Math);
         if self.res.view.cfg().is_none_or(of_math) {
             self.res.view.restart();
@@ -603,15 +601,15 @@ impl<'a> TakeRunner<'a> {
         }
     }
 
-    /// Once per main-loop pass after the run steps and before the loop's next `start`: a
-    /// finished frame goes to the compositor's span port (fpgamap::spans::FrameUpload::pass), both
-    /// lanes EMPTY in XY mode (the xy plane draws instead; an off channel's lane is EMPTY already).
-    /// While a swap is pending the frame stays owed: dropped only when a newer run starts first;
+    /// Once per main-loop pass after the run steps and before the loop's next `start`: a finished
+    /// frame goes to the compositor's span port (fpgamap::spans::FrameUpload::pass), both lanes
+    /// EMPTY in XY mode (the xy plane draws instead; an off channel's lane is EMPTY already). While
+    /// a swap is pending the frame stays owed: dropped only when a newer run starts first;
     /// otherwise retried each pass (no wait, `start` not delayed). when the acquisition setup is
     /// gone (`has_setup` false after true) an owed frame is dropped and one clear upload (both
     /// lanes EMPTY) follows, retried each pass while a swap is pending; a new acquisition cancels
-    /// it (its runs upload their own frames). Not inlined: keeps the code out of the main
-    /// loop; the span write loop itself (`spans::push_lanes`) is fast.
+    /// it (its runs upload their own frames). Not inlined: keeps the code out of the main loop; the
+    /// span write loop itself (`spans::push_lanes`) is fast.
     #[inline(never)]
     pub fn upload_spans<B: Bus>(
         &mut self,
@@ -648,9 +646,9 @@ impl<'a> TakeRunner<'a> {
         self.run.is_some()
     }
 
-    /// The finished run's (display window, record generation) while it belongs to the shown
-    /// record (same setup, same record generation); None = no finished run of this record (SHADOW?
-    /// says why).
+    /// The finished run's (display window, record generation) while it belongs to the shown record
+    /// (same setup, same record generation); None = no finished run of this record (SHADOW? says
+    /// why).
     pub fn current(&self, setup: Option<&Setup>, rec: RecordView) -> Option<(Window, u32)> {
         match self.outcome {
             Outcome::Spans { setup: s, win, gen } if setup == Some(&s) && gen == rec.gen => {

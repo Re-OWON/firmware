@@ -3,9 +3,9 @@
 //! PLL0 moves the capture clock in steps (CAP_PHASE 0xB0 = absolute target: [8] negative, [7:0]
 //! steps from the power-up phase; CMD_CAP_PHASE 0xB1 = walk there). At the power-up phase CH1
 //! captures the mid-scale code flip 0x7F <-> 0x80 two data bits late (measured: 7 % of the words
-//! 0xFF88 at GND). Eye scan (4-step grid, 256 words per lane): CH1 fails at -4..0 (=
-//! +60..+64), CH2 at +-32, every other phase clean; the pattern repeats every `PERIOD` steps (one 8
-//! ns clock period, so a step is ~125 ps). Method and window choice: below the imports.
+//! 0xFF88 at GND). Eye scan (4-step grid, 256 words per lane): CH1 fails at -4..0 (= +60..+64), CH2
+//! at +-32, every other phase clean; the pattern repeats every `PERIOD` steps (one 8 ns clock
+//! period, so a step is ~125 ps). Method and window choice: below the imports.
 use crate::{Bus, regs};
 use scope_core::channel::ChannelId;
 use scope_core::readout::Claim;
@@ -24,20 +24,20 @@ pub use choice::*;
 // image that differ by more than the window (~31 steps wide) prove it wrong, so no per-boot
 // temperature tracking is kept.
 //
-// Which clean window pairs the channels (measured with one sine on both inputs): the two
-// clean runs are about 1..31 (27 to 31 steps, between lane a's bad zone and lane b's) and 33..59
-// (between lane b's zone and lane a's). In the first the lanes are paired: at phase 16 CH2 is drawn
-// 0.0 ns from CH1. In the second CH2 is drawn 8.0 ns (one ADC sample) ahead of CH1: at phase 46.
-// The lane pairing is a property of the window, not of one phase in it. One channel at 250 MSa/s
-// works in both windows (CH1 sine fit rms 0.68 px at 46, 0.63 px at 16), so there is no separate
-// rule for that mode. `search` takes the run that starts after lane a's bad zone (else the run that
-// ends at lane b's); a stored phase of another block format is not used (settings: block "PHA3").
+// Which clean window pairs the channels (measured with one sine on both inputs): the two clean runs
+// are about 1..31 (27 to 31 steps, between lane a's bad zone and lane b's) and 33..59 (between lane
+// b's zone and lane a's). In the first the lanes are paired: at phase 16 CH2 is drawn 0.0 ns from
+// CH1. In the second CH2 is drawn 8.0 ns (one ADC sample) ahead of CH1: at phase 46. The lane
+// pairing is a property of the window, not of one phase in it. One channel at 250 MSa/s works in
+// both windows (CH1 sine fit rms 0.68 px at 46, 0.63 px at 16), so there is no separate rule for
+// that mode. `search` takes the run that starts after lane a's bad zone (else the run that ends at
+// lane b's); a stored phase of another block format is not used (settings: block "PHA3").
 
 /// PLL0 steps per capture clock period (eye scan: -64, 0 and +64 fail alike on CH1).
 pub const PERIOD: u8 = 64;
 /// Phase used when no phase is clean (large input during the scan): the clean-eye centre of the eye
-/// scan; it lies in the run after lane a's bad zone (1..31), the window that pairs
-/// the channels (header).
+/// scan; it lies in the run after lane a's bad zone (1..31), the window that pairs the channels
+/// (header).
 pub const FALLBACK: u8 = 16;
 /// A sample further than this from 0 (signed code) counts as a glitch during the scan. The scan
 /// runs in the least sensitive range with the input near GND (noise flips the mid-scale code);
@@ -118,11 +118,11 @@ pub fn glitches(words: impl IntoIterator<Item = u16>) -> u32 {
 
 /// Samples of each sign (< 0, >= 0) each lane must show, summed over a phase's judged records,
 /// before a clean phase counts: the scan only sees a bad phase where the GND code flips mid-scale
-/// (-1/0 = raw 0x7F/0x80, all bits). Settled records (`WORDS` = 512 samples per
-/// lane): 258/254, 256/256, 401/111 negative/other. A lane that has not flipped yet (CH2 after a
-/// SLOT) hides its bad zone and the centre lands next to it. The sum, not a per-record count: CH2
-/// sits at 7..80 negative of 512 per record at every phase (lane a ~256), so a per-record 32 voided
-/// 6 of 10 attempts on single dips while the lane kept flipping.
+/// (-1/0 = raw 0x7F/0x80, all bits). Settled records (`WORDS` = 512 samples per lane): 258/254,
+/// 256/256, 401/111 negative/other. A lane that has not flipped yet (CH2 after a SLOT) hides its
+/// bad zone and the centre lands next to it. The sum, not a per-record count: CH2 sits at 7..80
+/// negative of 512 per record at every phase (lane a ~256), so a per-record 32 voided 6 of 10
+/// attempts on single dips while the lane kept flipping.
 pub const MIN_SIGN: u32 = 32;
 /// Samples of each sign per lane that make a record count as flipping in the settle wait: a lane
 /// whose offset has not reached GND shows one sign only (0); the low-duty CH2 (>= 7 of 512) passes.
@@ -559,13 +559,12 @@ pub struct CheckBudget {
     pub verdict: u32,
 }
 
-/// Check a stored phase instead of scanning (the scan setup is
-/// written): centre the lanes on GND (as `calibrate`, within `budget.centre`), settle at FALLBACK,
-/// then judge `phase`, `phase - CHECK_MARGIN` and `phase + CHECK_MARGIN` as scan phases (`judge`;
-/// settle + judge within `budget.verdict`): a glitch at any = Glitch, all clean = Clean, the first
-/// without a verdict ends the check as Unproven (trace.void_phase = that phase). trace.attempts
-/// = 1. The phase applied at return is the last judged one (FALLBACK when unsettled): the caller
-/// applies the phase it keeps.
+/// Check a stored phase instead of scanning (the scan setup is written): centre the lanes on GND
+/// (as `calibrate`, within `budget.centre`), settle at FALLBACK, then judge `phase`,
+/// `phase - CHECK_MARGIN` and `phase + CHECK_MARGIN` as scan phases (`judge`; settle + judge within
+/// `budget.verdict`): a glitch at any = Glitch, all clean = Clean, the first without a verdict ends
+/// the check as Unproven (trace.void_phase = that phase). trace.attempts = 1. The phase applied at
+/// return is the last judged one (FALLBACK when unsettled): the caller applies the phase it keeps.
 pub fn check_logged<B: Bus>(
     bus: &mut B,
     claim: &mut Claim,

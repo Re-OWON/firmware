@@ -1700,8 +1700,8 @@ fn load_8k_flat_equals_per_sample() {
 const VECTORS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/vectors");
 
 /// The 0 dBFS column code per window (Window discriminant: Rect, Hann, FlatTop) of the FPGA-unit
-/// codes the golden vector recorded (1920 + 128 log2 cg): the view now uses the one
-/// `ZERO_DBFS_CODE`; the vector is never regenerated.
+/// codes the golden vector recorded (1920 + 128 log2 cg); the view uses the one `ZERO_DBFS_CODE`,
+/// and the vector is not regenerated.
 const RECORDED_ZERO_DBFS: [i32; 3] = [1920, 1792, 1637];
 
 /// The golden cases: both sizes x all windows x {sine on/off bin, two tones, noise, full-scale

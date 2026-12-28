@@ -114,7 +114,8 @@ pub enum GenEvent {
 pub struct GenUiState {
     /// Selected row index into `rows(kind)`.
     pub sel: u8,
-    /// Bit per `Row`: the row shows its alternate field.
+    /// Bit per `Row` (all modulation rows share `rows::MOD_ALT`): the row shows its alternate
+    /// field.
     pub alt: u8,
     /// First visible row of the 6-row window (`window`).
     pub scroll: u8,

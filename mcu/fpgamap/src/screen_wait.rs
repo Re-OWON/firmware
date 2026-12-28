@@ -19,8 +19,7 @@ pub struct ScreenWait<'r> {
     /// Where the window of the take is placed (`take::placed_part`).
     at: Place,
     /// The Screen claim of the read-out arbiter (the window-code buffer), from the take to the
-    /// abort or, after a Ready
-    /// poll, to `reply_done` (the reply read its codes from the buffer).
+    /// abort or, after a Ready poll, to `reply_done` (the reply read its codes from the buffer).
     claim: Option<scope_core::readout::Claim<'r>>,
 }
 
@@ -68,12 +67,11 @@ impl<'r> ScreenWait<'r> {
     }
 
     /// One poll: Some(Some(codes)) once READY came (the record popped into the read-out window-code
-    /// buffer as the screen points of its display window, released, the display window back; a
-    /// roll record gives its written points only); Some(None) = NoRecord: the deadline
-    /// passed or the acquisition changed / restarted / stopped meanwhile (released, as in csv's
-    /// Wait). None = still waiting.
-    /// The codes borrow the Screen claim's buffer (`self.claim`) until the reply is written
-    /// (`reply_done`).
+    /// buffer as the screen points of its display window, released, the display window back; a roll
+    /// record gives its written points only); Some(None) = NoRecord: the deadline passed or the
+    /// acquisition changed / restarted / stopped meanwhile (released, as in csv's Wait). None =
+    /// still waiting. The codes borrow the Screen claim's buffer (`self.claim`) until the reply is
+    /// written (`reply_done`).
     pub fn poll<B: Bus>(
         &mut self,
         bus: &mut B,
@@ -101,8 +99,8 @@ impl<'r> ScreenWait<'r> {
         Some(Some(claim.view(count)))
     }
 
-    /// The reply of a Ready poll is written (or dropped with its message): the Screen claim and
-    /// its buffer are free.
+    /// The reply of a Ready poll is written (or dropped with its message): the Screen claim and its
+    /// buffer are free.
     pub fn reply_done(&mut self) {
         self.claim = None;
     }
@@ -115,8 +113,7 @@ impl<'r> Default for ScreenWait<'r> {
 }
 
 /// The READY record of channel `ch` of the shown acquisition `setup` as its screen codes into the
-/// claim's window-code
-/// buffer, released (`screen_readout`); returns their count.
+/// claim's window-code buffer, released (`screen_readout`); returns their count.
 fn pop_codes<B: Bus>(
     bus: &mut B,
     setup: &Setup,

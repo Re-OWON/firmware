@@ -15,14 +15,13 @@ unsafe impl Plain for KeptCodes {}
 /// The read-0 codes of one lane.
 pub(super) type KeptCodes = [u8; scope_core::take::MEASURE_MAX_POPS as usize];
 
-/// meas-alias-v3 the running means of the record a run takes, into `out`
-/// (measure::Update::run_mean). Read at the run's first take: a running acquisition's take freezes
-/// the newest record, whose 33.5 ms mean window (measure::RUN_MEAN_PS) ends about now. A held
-/// record keeps the means of its first take for every later run of the same record generation: the
-/// input may change after the STOP, and the readings of a held record must not follow it. Whether
-/// the means are of the signal in the record at all (a burst, a Normal record long after its
-/// trigger) is decided from the record (`Update::run_mean_is_of_the_record`), not here. Use: once
-/// per run.
+/// Capture the running means of the record a run takes, into `out` (measure::Update::run_mean).
+/// Read at the run's first take: a running acquisition's take freezes the newest record, whose 33.5
+/// ms mean window (measure::RUN_MEAN_PS) ends about now. A held record keeps the means of its first
+/// take for every later run of the same record generation: the input may change after the STOP, and
+/// the readings of a held record must not follow it. Whether the means are of the signal in the
+/// record at all (a burst, a Normal record long after its trigger) is decided from the record
+/// (`Update::run_mean_is_of_the_record`), not here. Use: once per run.
 #[inline(never)]
 pub(super) fn capture_run_means<B: Bus>(
     bus: &mut B,
@@ -102,15 +101,14 @@ pub(super) fn finish_state(state: &mut MeasState, lane: Lane, math: &mut Option<
 
 /// Pops staged per meas_stream::add call (chunk-invariant, meas_stream test chunk_invariant).
 pub const STAGE: usize = 64;
-/// Pops per DMA piece (two on the stack = 512 B; the stack-frame check, limit 1 KB per
-/// frame).
+/// Pops per DMA piece (two on the stack = 512 B; the stack-frame check, limit 1 KB per frame).
 pub(super) const DMA_STAGE: usize = 128;
 
-/// Pops `count` elements of `fifo` in pieces of N, the burst (fw: DMA) filling
-/// the next piece while `consume(offset, piece)` runs on the current one (FIFO order kept: one
-/// transfer at a time, each started after the previous one ended). The burst is idle at every
-/// return (fw: the display push and the debug reads find the DMA free; Dma::wait disables the
-/// channel on an error too). Ok = `clock` cycles spent waiting for the burst.
+/// Pops `count` elements of `fifo` in pieces of N, the burst (fw: DMA) filling the next piece while
+/// `consume(offset, piece)` runs on the current one (FIFO order kept: one transfer at a time, each
+/// started after the previous one ended). The burst is idle at every return (fw: the display push
+/// and the debug reads find the DMA free; Dma::wait disables the channel on an error too). Ok =
+/// `clock` cycles spent waiting for the burst.
 // hot per-sample path, instantiated in fw (fw crate at "z")
 #[cfg_attr(target_os = "none", optimize(speed))]
 pub(crate) fn pop_burst<const N: usize, T: Burst>(
@@ -151,10 +149,9 @@ pub(crate) fn pop_burst<const N: usize, T: Burst>(
     Ok(wait)
 }
 
-/// Takes the pieces of `pop_each`: `piece(lane, offset, points)` . The reads
-/// share one body of `pop_each_to` and call the taker through its table, once per piece and never
-/// per point (an own trait and not `dyn FnMut`: that table holds a second body of each closure,
-/// fast flash).
+/// Takes the pieces of `pop_each`: `piece(lane, offset, points)` . The reads share one body of
+/// `pop_each_to` and call the taker through its table, once per piece and never per point (an own
+/// trait and not `dyn FnMut`: that table holds a second body of each closure, fast flash).
 trait LaneTake {
     fn piece(&mut self, lane: Lane, off: usize, points: &[u16]);
 }
@@ -368,8 +365,7 @@ impl DecodeSink for scope_core::decode::job::DecodeJob {
 /// floor(n x gain / 1024 + 1/2): with the acquisition low-pass or high resolution (averaged codes),
 /// in a GND input (the position replaces the sample) and in the interleaved SINGLE read (its two
 /// points per word come from alternating ADC groups with gain and gain + skew).
-/// `trig_align::code64` of 1024 is the old `code << 6`, so those reads are byte-identical to
-/// before.
+/// `trig_align::code64` of 1024 is `code << 6`, so those reads pass unchanged.
 pub(super) fn ets_gain_of(
     s: &Setup,
     acq: &scope_core::acq::Acq,
@@ -406,10 +402,10 @@ mod tests {
         }
     }
 
-    /// The tone bin and the rate behind it do not depend on where the trigger sits in the
-    /// record. For every timebase, depth, mode, channel set and sweep: `record_acq` at any split
-    /// and `Setup::acq` at any h_pos derive the rate and the PEAK state of the centred record,
-    /// and `tone_cfg` (one per read 0) is the same at every h_pos.
+    /// The tone bin and the rate behind it do not depend on where the trigger sits in the record.
+    /// For every timebase, depth, mode, channel set and sweep: `record_acq` at any split and
+    /// `Setup::acq` at any h_pos derive the rate and the PEAK state of the centred record, and
+    /// `tone_cfg` (one per read 0) is the same at every h_pos.
     #[test]
     fn m11_tone_cfg_rate_and_peak_do_not_depend_on_the_split() {
         use scope_core::acq::{AcqMode, Depth, Sweep};
@@ -451,7 +447,7 @@ mod tests {
         assert!(peaks > 0 && cases > 10_000, "{peaks} PEAK settings in {cases} cases");
     }
 
-    /// Every (timebase, depth, mode) of the first `tbs` timebases.
+    /// Every (timebase, depth, mode) of all timebases (`Tb::ALL`).
     fn iproduct3<'a, D: Copy, M: Copy>(
         depths: &'a [D],
         modes: &'a [M],
@@ -487,7 +483,7 @@ mod tests {
 
     /// Every lane choice gets its codes in order, also an odd count, for one FIFO word per point. A
     /// read of CH1 only (the FFT, 32768 points a run at 16K) hands on the DMA pieces themselves:
-    /// split into STAGE points it made the 16K FFT view 12 to 16 % slower.
+    /// split into STAGE points would slow the 16K FFT view.
     #[test]
     fn pop_each_hands_on_each_lane_for_one_word_per_point() {
         for count in [1usize, 63, 64, 129, 1000, 1024] {

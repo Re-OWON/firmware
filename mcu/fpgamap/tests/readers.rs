@@ -1,10 +1,10 @@
 //! Consumer check: every FPGA read item - each R / E / Q row and each status / events bit of
 //! `regs::READ_ITEMS` (generated from fpga/hds307s/regmap_v3 read_items) - has a non-test MCU
-//! reader. Reader = a use of the generated constant (`regs::NAME`, `status::NAME`,
-//! `events::NAME`, or the bare name in a file that imports from that module with `::{`) in an MCU
-//! crate's src/ outside tests: files tests.rs / *_tests.rs and everything from a file's first
-//! `#[cfg(test)]` on are skipped; comments and string literals do not count (`code_only`); mcu/host
-//! (host tools) is not MCU code.
+//! reader. Reader = a use of the generated constant (`regs::NAME`, `status::NAME`, `events::NAME`,
+//! or the bare name in a file that imports from that module with `::{`) in an MCU crate's src/
+//! outside tests: files tests.rs / *_tests.rs and everything from a file's first `#[cfg(test)]` on
+//! are skipped; comments and string literals do not count (`code_only`); mcu/host (host tools) is
+//! not MCU code.
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -39,8 +39,8 @@ fn pair_array(name: &str) -> Option<&str> {
         .or_else(|| name.strip_suffix("_A").or(name.strip_suffix("_B")))
 }
 
-/// The event bits the product only clears (`regs::events::ALL`); a new bit needs a reader or
-/// a place here.
+/// The event bits the product only clears (`regs::events::ALL`); a new bit needs a reader or a
+/// place here.
 const ONLY_CLEARED: [&str; 2] = ["RECORD_READY", "SPAN_SWAP"];
 
 fn has_reader(text: &str, module: &str, name: &str) -> bool {
@@ -52,8 +52,8 @@ fn has_reader(text: &str, module: &str, name: &str) -> bool {
     one(name) || pair_array(name).is_some_and(|array| module.is_empty() && one(array))
 }
 
-/// `text` with comments, string literals and char literals blanked (newlines kept), so a name
-/// only mentioned in a doc line or a message is no reader.
+/// `text` with comments, string literals and char literals blanked (newlines kept), so a name only
+/// mentioned in a doc line or a message is no reader.
 fn code_only(text: &str) -> String {
     let c: Vec<char> = text.chars().collect();
     let mut out = String::with_capacity(text.len());
@@ -93,8 +93,8 @@ fn code_only(text: &str) -> String {
             }
             (j + 1).min(c.len())
         } else if at(i) == '\'' && (at(i + 1) == '\\' || at(i + 2) == '\'') {
-            // a char literal ('x', '\n', '"'); a lifetime has no closing quote
-            // after a backslash the next char is the escaped one ('\'' holds a quote)
+            // a char literal ('x', '\n', '"'); a lifetime has no closing quote after a backslash
+            // the next char is the escaped one ('\'' holds a quote)
             let mut j = if at(i + 1) == '\\' { i + 3 } else { i + 2 };
             while j < c.len() && c[j] != '\'' {
                 j += 1;

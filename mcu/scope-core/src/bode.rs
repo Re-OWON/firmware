@@ -1,17 +1,10 @@
 //! Frequency response ("Bode"): the generator steps over log-spaced frequencies; at each the
-//! measure read 0 of CH1 and CH2 bins the tone (tone.rs) and the gain CH2 / CH1 goes into the Trend
+//! measure read 0 of CH1 and CH2 bins the tone (`tone`) and the gain CH2 / CH1 goes into the Trend
 //! lane at a fixed range (no autoscale). Ratio only: the plot is CH2 against CH1, whatever the
 //! generator's own level; a point above the generator shape's limit (`gen::Shape::max_uhz`) ends
-//! the sweep. Menu: Measure > Bode (Start, Stop, Points, Go); the app runs it (app::bode), this
-//! module is the plan.
-//!
-//! A point counts after SETTLE fresh measure updates whose two bins are at the point's tone
-//! (`tone::Bin::step` = the point's phase step at the record's rate: a record of the previous tone,
-//! or one bined with the previous tone, does not count); after GIVE_UP fresh updates without that
-//! it is a gap (too few periods in the record, above 0.4 x the sample rate, a channel off or flat),
-//! drawn at the bottom edge of the plot. The ring holds the gains as measured; the plot
-//! (hold::Hold::draw_trend) shows those outside PLOT_MDB at its edge, BODE.CSV (files::bode_csv)
-//! writes them all.
+//! the sweep. Menu: Measure > Bode (Start, Stop, Points, Go); the app runs it (`app::bode`), this
+//! module is the plan. Which points count and which are gaps: `mcu/scope-core/README.md`,
+//! section "bode".
 
 use crate::gen_settings::{FreqDependent, GenSettings};
 

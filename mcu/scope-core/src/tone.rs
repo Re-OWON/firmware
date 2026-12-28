@@ -1,20 +1,10 @@
 //! Tone bin (frequency response, phase / delay): one single-bin DFT (Goertzel bin, computed as a
 //! direct correlation) of a record lane at a known frequency, the generator's. It runs inside the
-//! measure take's read 0 (meas_stream::LevelHistogram::with_tone: the same pops, no sample copy, no
-//! new buffer), so CH1 and CH2 of one shown record each give one complex bin; gain, phase and delay
-//! are ratios of the two bins.
-//!
-//! Correlation: X = sum x[n] (cos - j sin)(2 pi r n), r = f / rate cycles per sample as a Q32 phase
-//! step; the sine comes from the FFT's Q15 table (fft_mcu::sin_q, period 16384: phase >> 18,
-//! rounded), so host and target give bit-identical sums (integer only). Integer cycles: only the
-//! first `len` samples count, `len` = the longest prefix holding a whole number of periods (floor(N
-//! r) / r): the negative-frequency image cancels to within one sample's share, no window is needed;
-//! `Acc::finish` removes the DC share. A sine of amplitude A on the bin gives |X| = A len 32768
-//! / 2.
-//!
-//! Limits (`Cfg::of`): >= MIN_CYCLES periods in the record and r <= MAX_STEP (0.4 cycles / sample:
-//! well below Nyquist, no alias of the tone itself); else no bin ('-'). A peak-detect record (min /
-//! max pairs) has no sample rate in the DFT sense: the caller passes no tone.
+//! measure take's read 0 (`meas_stream::LevelHistogram::with_tone`: the same pops, no sample copy,
+//! no new buffer), so CH1 and CH2 of one shown record each give one complex bin; gain, phase and
+//! delay are ratios of the two bins. Integer-only arithmetic with the FFT's Q15 sine table, so
+//! host and target sums are bit-identical. The correlation, the whole-period rule and the limits
+//! (`Cfg::of`): `mcu/scope-core/README.md`, section "tone".
 
 use crate::fft_mcu::{QN, cos_q, sin_q};
 

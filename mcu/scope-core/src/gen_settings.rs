@@ -1,16 +1,11 @@
-//! The generator settings model: shape, frequency / period, levels at the load, symmetry,
-//! duty, edges, built-in waveform, load and the open-circuit amplitude limit, with the limits that
-//! tie them together. The screen (`ui::gen_screen::GenUi`: row selection, alternate-field bits,
-//! digit cursors, the key notes), the SCPI tree and the console read / write this one struct
-//! (`App::gen`); none of them owns a copy. Saved form (`GenSettings::saved_bytes` / `restore`, the
-//! settings record's optional generator block `settings::Saved::gen`): shape, Type, frequency /
-//! period, levels, symmetry, duty, edges and load; never the output state (power-up = off), the
-//! modulation (power-up = Off) or a file / serial test frame Type (power-up shape). The generator
-//! zero trim is `settings::Saved::gen_zero`.
-//!
-//! Levels are AT THE LOAD (gen.rs): amplitude >= 10 mVpp, every level within +-peak, peak = half
-//! the record's largest open-circuit amplitude seen at the load (spec: amplitude 2.5 Vpp at 50 ohm,
-//! offset (High Z) +-(2.5 V - A/2), i.e. 5 Vpp open circuit).
+//! The generator settings model: shape, frequency / period, levels at the load, symmetry, duty,
+//! edges, built-in waveform, load and the open-circuit amplitude limit, with the limits that tie
+//! them together. The screen (`ui::gen_screen::GenUi`), the SCPI tree and the console read and
+//! write this one struct (`App::gen`); none of them owns a copy. Saved form
+//! (`GenSettings::saved_bytes` / `restore`): shape, Type, frequency / period, levels, symmetry,
+//! duty, edges and load; never the output state, the modulation or a file / serial test frame
+//! Type (all power up as off / the shape). Level limits: `mcu/scope-core/README.md`, section
+//! "gen_settings".
 
 use crate::decode;
 use crate::gen::{self, Arb, FlatLimit, Gen, GenCal, Load, Shape};

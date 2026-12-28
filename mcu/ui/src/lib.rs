@@ -129,7 +129,7 @@ mod screen_tests;
 mod segments_tests;
 #[cfg(test)]
 mod tests;
-// Tests pinning one look's geometry / colours (test rule), one cfg line each.
+// Tests pinning the geometry and colours of the main-screen chrome, one cfg line each.
 #[cfg(test)]
 #[path = "fresh_look/chrome_tests.rs"]
 mod fresh_chrome_tests;

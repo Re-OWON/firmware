@@ -1,9 +1,9 @@
 //! The usb target of the screenshot: the FPGA read-back of the glass (`crate::glass::readback`)
 //! streamed as ASCII lines over the CDC console (console `SCREENSHOT`), no flash write, no
 //! full-frame buffer: window by window, each word run-length encoded into a small chunk buffer
-//! handed to the caller's sink. The encoder and the capture loop are here (no_std, no
-//! allocation); the host decoder and `Collector` are in the crate `dump-collect` (used by
-//! mcu/host `uirender --shot`). The line formats (`P`, `SHOT end`, `SHOT abort`) are in README.md.
+//! handed to the caller's sink. The encoder and the capture loop are here (no_std, no allocation);
+//! the host decoder and `Collector` are in the crate `dump-collect` (used by mcu/host
+//! `uirender --shot`). The line formats (`P`, `SHOT end`, `SHOT abort`) are in README.md.
 
 use crate::Bus;
 use crate::glass::lines::{END_MAX, HEX, Out, dec3};

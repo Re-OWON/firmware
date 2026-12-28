@@ -1,5 +1,5 @@
-//! Start and abort of a take run: what is kept of the runs before, which FFT take the run
-//! carries, its plan.
+//! Start and abort of a take run: what is kept of the runs before, which FFT take the run carries,
+//! its plan.
 
 use super::*;
 
@@ -172,8 +172,8 @@ impl TakeRunner<'_> {
     #[cfg_attr(target_os = "none", optimize(size))] // as `start`
     fn install_fft(&mut self, s: &Setup, gen: u32, fft: &StartFft) {
         let Some(asked) = fft.take else { return };
-        // FFT view: the view of this record when it is on with the same source / window and
-        // an N the take holds (K8: N <= 8192, the fold merges bins)
+        // FFT view: the view of this record when it is on with the same source / window and an N
+        // the take holds (K8: N <= 8192, the fold merges bins)
         let view = self.res.view.cfg().filter(|c| {
             !asked.raw
                 && c.on

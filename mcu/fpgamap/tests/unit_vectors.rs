@@ -1,11 +1,11 @@
-//! Records captured on the unit, replayed as host vectors (every take-run record + result kept as
-//! a Rust host vector). Each `vectors/fft_*.txt` holds the RAW record of an FFT view run on the
-//! unit, its view rows and, per row, the device's own CH2 spans + marker (`OWN`) and the FPGA
-//! composite (`FPGA`, stored reference, not asserted). Test: the host MCU path
-//! (`rows::mcu_spectrum` cols + `rows::spans_of` = the take run) == OWN exact per row for
-//! `EXPECT same`; `EXPECT diff` = a run recorded with an older FFT core (other pass 1 exponents,
-//! radix-4 stages and Q31 products), checked within a tolerance (marker equal, spans within
-//! OLD_CORE_MAX_STEP, at most OLD_CORE_FAR columns more than one step off).
+//! Records captured on the unit, replayed as host vectors (every take-run record + result kept as a
+//! Rust host vector). Each `vectors/fft_*.txt` holds the RAW record of an FFT view run on the unit,
+//! its view rows and, per row, the device's own CH2 spans + marker (`OWN`) and the FPGA composite
+//! (`FPGA`, stored reference, not asserted). Test: the host MCU path (`rows::mcu_spectrum` cols +
+//! `rows::spans_of` = the take run) == OWN exact per row for `EXPECT same`; `EXPECT diff` = a run
+//! recorded with an older FFT core (other pass 1 exponents, radix-4 stages and Q31 products),
+//! checked within a tolerance (marker equal, spans within OLD_CORE_MAX_STEP, at most OLD_CORE_FAR
+//! columns more than one step off).
 use scope_core::fft::Window;
 
 use std::collections::HashMap;
@@ -13,11 +13,11 @@ use std::collections::HashMap;
 #[path = "../../scope-core/examples/fft_ref/rows.rs"]
 mod rows;
 
-/// The recorded runs drew a Rect column 128 codes (6 dB) above the other windows; the view
-/// draws one level at one row in every window (`fft::ZERO_DBFS_CODE`).
+/// The recorded runs drew a Rect column 128 codes (6 dB) above the other windows; the view draws
+/// one level at one row in every window (`fft::ZERO_DBFS_CODE`).
 const RECT_OLD_OFFSET: i16 = 128;
-/// The recorded runs clamped a flat-top column at -77.0 dBFS, 155 codes above the floor of
-/// -84.3 dBFS.
+/// The recorded runs clamped a flat-top column at -77.0 dBFS, 155 codes above the floor of -84.3
+/// dBFS.
 const FLATTOP_OLD_FLOOR: i16 = 155;
 
 #[recorded::recorded("fpgamap/tests/vectors/fft_*.txt")]
@@ -40,7 +40,8 @@ fn fft_unit_vectors() {
     }
     // at least one record of the current core must match exactly (only the last fftview vector so
     // far, 8K). A 16K device vector = `fft_*.txt` with 16384 CODES and `OWNC` rows (a unit script,
-    // mode fftview16, then its fftref mode with --vec FILE); none recorded yet (TODO).
+    // mode fftview16, then its fftref mode with --vec FILE); none recorded yet (TODO: add one when
+    // such a vector is recorded).
     assert!(n_same >= 1, "no EXPECT same fft vector");
 }
 
@@ -98,8 +99,8 @@ fn check_fft_vector(path: &str, text: &str) -> bool {
         }
         let host = rows::spans_of(&cols, f);
         let (h, o) = ((&*host.0, &*host.1), (&*own[name].0, &*own[name].1));
-        // flat top: the recorded level offset was fractional (1636.64 codes), the current one is
-        // whole: one step of rounding
+        // flat top: the recorded level offset is fractional, the core's is whole: one step of
+        // rounding
         let equal =
             if matches!(win, Window::FlatTop) { spans_close(h, o, 0, 1).is_ok() } else { h == o };
         if !equal {
@@ -340,8 +341,8 @@ fn gen_unit_vectors() {
 
 /// A small hand-made vector (a 25 high / 25 low square wave with 2-code edges, 200 codes): a take
 /// is compared in full, the sums of the rise and fall times included. The OWNM / OWNS of the take
-/// come from the host functions; the test is about the rule that reads them, so its damage (a
-/// wrong rise time sum, a wrong span) is what must be found.
+/// come from the host functions; the test is about the rule that reads them, so its damage (a wrong
+/// rise time sum, a wrong span) is what must be found.
 #[test]
 fn gen_vector_compared_in_full() {
     use scope_core::window::Mode;
@@ -387,9 +388,9 @@ fn gen_vector_compared_in_full() {
 /// of each held record, 4K, both lanes), judged against the generator truth with the rules of the
 /// generator loop script (F / D): period within 1 sample of fs / f (>= 3 rising edges and fs / f >=
 /// 4 samples), frequency within the same step, duty (the generator runs 50 % on every shape) within
-/// 10 permille (fs / f >= 50 samples and both widths seen). fs = AcqDerived::rate_milli_sps
-/// of the row's timebase with both channels on (the same setup). Rows OFF / SMALL are not F / D
-/// rows there either.
+/// 10 permille (fs / f >= 50 samples and both widths seen). fs = AcqDerived::rate_milli_sps of the
+/// row's timebase with both channels on (the same setup). Rows OFF / SMALL are not F / D rows there
+/// either.
 #[recorded::recorded("fpgamap/tests/vectors/gen_*.txt")]
 #[test]
 #[expect(
@@ -481,10 +482,10 @@ fn gen_measure_vs_truth() {
 }
 
 // -------------------------------------------------------------------------------------------------
-// Front-end unit vectors: `vectors/fe_*.txt` written by a unit script. One block per take
-// and on channel: `ROW <row> <take> ch<n> group <a..e>`, SETUP / SET (settings read back), GEN,
-// SHADOWM (n min max sum sq), R (first 1024 raw codes of the channel, signed bytes), FE (the words
-// of the last front_end() write, console `FE?`); the header carries the self-calibration correction
+// Front-end unit vectors: `vectors/fe_*.txt` written by a unit script. One block per take and on
+// channel: `ROW <row> <take> ch<n> group <a..e>`, SETUP / SET (settings read back), GEN, SHADOWM (n
+// min max sum sq), R (first 1024 raw codes of the channel, signed bytes), FE (the words of the last
+// front_end() write, console `FE?`); the header carries the self-calibration correction
 // (`# SCALn LO|HI` = 16 DAC codes). Test: (1) every block's FE words ==
 // `front_end(selfcal::corrected(master, header correction), the block's settings)` (the master =
 // the calibration master file of mcu/testdata, not published); (2) every row's bound re-judged from

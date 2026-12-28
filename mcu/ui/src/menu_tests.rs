@@ -25,13 +25,13 @@ pub(crate) fn titles(item: &Item) -> std::vec::Vec<&'static str> {
     }
 }
 
-/// No option of any menu item in the fresh look is number + space + unit (every `MenuDef` option,
-/// the draw-time swapped-in items with Log csv's Interval, and LOG_INTERVAL itself).
+/// No option of any menu item is number + space + unit (every `MenuDef` option, the draw-time
+/// swapped-in items with Log csv's Interval, and LOG_INTERVAL itself).
 #[test]
 fn fresh_menu_options_have_no_number_space_unit() {
     // a number word ("20", "0.5") then a space and a word that starts with a letter (the unit); a
     // name with a digit ("CH1 V", "SCL1 SDA2": channel + quantity, signal pairs) is not a number
-    // and keeps its space in both looks
+    // and keeps its space
     fn spaced_unit(text: &str) -> bool {
         let is_number = |w: &str| {
             w.bytes().any(|b| b.is_ascii_digit())

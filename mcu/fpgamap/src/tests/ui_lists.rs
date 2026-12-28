@@ -20,8 +20,8 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 /// Longest simulated settle before the first window (fw SETTLE_MS = 100 ms; the RTL holds the
-/// composite within one LCD frame, tb_chip.v 'shot ready within one LCD frame'): ops stay
-/// within the wall-time bound of a test run.
+/// composite within one LCD frame, tb_chip.v 'shot ready within one LCD frame'): ops stay within
+/// the wall-time bound of a test run.
 const SETTLE_US_MAX: u32 = 40_000;
 type Log = Rc<RefCell<Vec<String>>>;
 
@@ -192,8 +192,7 @@ pub fn lists() -> Vec<UiList> {
     let empty = [[EMPTY; SPAN_COLS]; 2];
     let bare = compose::Layers { spans: &empty, refs: compose::NO_REFS, lane2: None };
     // ui_full: palette + full overlay -> capture 0; one changed band (upload_band) and a write run
-    // across word 19199 -> 0
-    // -> capture 1
+    // across word 19199 -> 0 -> capture 1
     let mut s = Sess::new();
     s.boot_screen();
     s.op("D 17000");
@@ -211,8 +210,7 @@ pub fn lists() -> Vec<UiList> {
     let (ops, frames) = s.finish();
     let full = ("ui_full", ops, frames);
     // ui_trace: the screen, then spans on lanes 0..2 over columns 25..299 (FrameUpload::pass =
-    // span_ptr, 902 span_data
-    // words, cmd_span_swap) -> capture
+    // span_ptr, 902 span_data words, cmd_span_swap) -> capture
     let mut s = Sess::new();
     s.boot_screen();
     let mut fu = FrameUpload::new();
@@ -240,8 +238,7 @@ pub fn lists() -> Vec<UiList> {
     let (ops, frames) = s.finish();
     let trace = ("ui_trace", ops, frames);
     // ui_shot: the screen, then the screenshot capture (settle, 40 windows of 1920 pixels) and an
-    // LCD capture of the same picture; the replay compares the 76800 popped words with the LCD
-    // pins
+    // LCD capture of the same picture; the replay compares the 76800 popped words with the LCD pins
     struct Null(Rc<RefCell<Vec<String>>>);
     impl Waiter for Null {
         fn wait_us(&mut self, us: u32) {
@@ -433,8 +430,8 @@ fn v3stim_ui_lists() {
 }
 
 /// boot_full.lst adds up to BOOT_END_MS of simulated time (the ops' own waits: D, the take's READY
-/// wait, the LCD capture) and
-/// holds one take at the first redraw plus one every 20 ms after the first captured frame.
+/// wait, the LCD capture) and holds one take at the first redraw plus one every 20 ms after the
+/// first captured frame.
 #[test]
 fn boot_full_list_time_and_takes() {
     let ((_, ops, _), ms, takes) = boot_full_with_time();

@@ -2,12 +2,11 @@
 //! `mcu/fw/memory.x` places each module of this name in the slow flash.
 use super::*;
 
-/// The first window whose 0x64 wait times out (READY_TIMEOUT_US) ends the
-/// capture; `pace_us` (<= MAX_PACE_US) waits between two 0x63 reads; a kick every KICK_PIXELS (the
-/// firmware also serves USB in it: a whole compare takes seconds, one window about 90 ms).
-/// The expected overlay comes from `draw` band by band (no full frame in RAM); the caller
-/// uploaded the same state first. `trace` (span take-run check) gets every key pixel (x, y, read
-/// colour).
+/// The first window whose 0x64 wait times out (READY_TIMEOUT_US) ends the capture; `pace_us` (<=
+/// MAX_PACE_US) waits between two 0x63 reads; a kick every KICK_PIXELS (the firmware also serves
+/// USB in it: a whole compare takes seconds, one window about 90 ms). The expected overlay comes
+/// from `draw` band by band (no full frame in RAM); the caller uploaded the same state first.
+/// `trace` (span take-run check) gets every key pixel (x, y, read colour).
 // Use: SHOT? / trace compare test commands.
 #[inline(never)] // never a part of a hot caller
 #[cfg_attr(target_os = "none", optimize(size))] // cold: size-optimised in the fw build

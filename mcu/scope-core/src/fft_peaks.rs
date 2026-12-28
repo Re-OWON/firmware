@@ -1,25 +1,10 @@
 //! FFT peak table + THD: the top five peaks of the shown spectrum (frequency, dBFS) and the total
 //! harmonic distortion of the strongest one, from the trace the view draws (`fft_view::Trace`: what
-//! is on the screen, so Average / Max hold show their own table).
-//!
-//! Resolution: a peak is one of the 300 view columns (a column folds the strongest of its bins), so
-//! its frequency is the column centre, span / 300 wide; the strongest peak takes the exact bin of
-//! the last run (`Trace::peak`) when that bin lies in its column. A peak is a local maximum outside
-//! the DC lobe columns (`Trace::dc_bins`), at least MIN_SEP columns from a stronger one, within
-//! WINDOW_CODES (60 dB) of the strongest and at least NOISE_CODES (10 dB) above the trace minimum.
-//! THD = sqrt(sum of the harmonic powers 2..=HARMONICS / fundamental power) (the amplitude ratio)
-//! of the harmonics that lie inside the shown span and clear the same threshold (a harmonic in a
-//! neighbouring column of the fundamental cannot be resolved: no THD). The harmonic's level is the
-//! strongest of its column and the two next to it; without the exact bin the fundamental lies
-//! anywhere in its column, so harmonic h is searched h / 2 columns to each side, and harmonics too
-//! close for that give no THD.
-//!
-//! The DC lobe columns take no part in the comparison of a column with its left neighbour, so
-//! the first column after them may be a peak and row 0 is the marker's peak (`Trace::peak`: the
-//! strongest bin outside the lobe). A column that can hold a bin of the main lobe of the
-//! fundamental is never read as a harmonic: the lobe reaches `dc_bins` bins to each side of the
-//! peak bin, a column holds at least span / COLUMNS bins, so that many columns (rounded up) to
-//! each side; a harmonic whose search range reaches them gives no THD.
+//! is on the screen, so Average / Max hold show their own table). A peak is one of the 300 view
+//! columns: a local maximum outside the DC lobe, at least MIN_SEP columns from a stronger one,
+//! within WINDOW_CODES (60 dB) of the strongest and NOISE_CODES (10 dB) above the trace minimum.
+//! THD = sqrt(sum of the harmonic powers 2..=HARMONICS / fundamental power). Column resolution,
+//! harmonic search ranges and the DC-lobe rule: `mcu/scope-core/README.md`, section "fft_peaks".
 
 use crate::fft::{self, Fft, PeakLevel};
 use crate::fft_mcu::COLUMNS;

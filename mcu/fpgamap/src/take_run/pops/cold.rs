@@ -3,8 +3,8 @@
 use super::*;
 
 /// Timing of read 1 starts from the read-0 levels in `state` (a flat record: no timing, they stay
-/// the result; no levels: Idle); a PEAK record
-/// (`setup`'s AcqDerived::peak_active) is timed by its pair mids (Timing::of).
+/// the result; no levels: Idle); a PEAK record (`setup`'s AcqDerived::peak_active) is timed by its
+/// pair mids (Timing::of).
 // Use: once per measure read.
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size

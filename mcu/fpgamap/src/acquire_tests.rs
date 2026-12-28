@@ -264,9 +264,9 @@ fn run_stop_during_the_screenshot_of_an_armed_single_stops_it() {
     assert!(bus.take().is_empty() && a.is_stopped());
 }
 
-/// The screenshot's stop and its resume bump the record generation (as RUN/STOP), so a take run
-/// in flight across them aborts ("record changed") instead of popping a window whose CMD_REWINDOW
-/// the FPGA ignored (the claim dropped by CMD_RUN_HOLD / CMD_ARM, readout); a hold / release that
+/// The screenshot's stop and its resume bump the record generation (as RUN/STOP), so a take run in
+/// flight across them aborts ("record changed") instead of popping a window whose CMD_REWINDOW the
+/// FPGA ignored (the claim dropped by CMD_RUN_HOLD / CMD_ARM, readout); a hold / release that
 /// writes nothing keeps it.
 #[test]
 fn shot_hold_and_release_bump_the_record_generation() {
@@ -504,9 +504,9 @@ fn run_in_a_shot_stop_writes_no_run_and_the_release_resumes_once() {
     assert_eq!((a.run_state(), a.record().gen), (RunState::Running, g + 2));
 }
 
-/// A screenshot save with a RUN/STOP and a pan inside it: the recorder
-/// is stopped and its record is the one of the start, so `record().split` is that record's split
-/// until a resume arms the new record shape; the shape of the new split is written before that arm.
+/// A screenshot save with a RUN/STOP and a pan inside it: the recorder is stopped and its record is
+/// the one of the start, so `record().split` is that record's split until a resume arms the new
+/// record shape; the shape of the new split is written before that arm.
 #[test]
 fn a_shot_stop_keeps_the_split_of_the_held_record_until_the_arm() {
     use crate::WriteRegs;
@@ -830,9 +830,9 @@ fn serial_decode_cases() -> [DecodeCase; 6] {
 /// The rows of both lanes after a mean move are the rows a new start with that mean writes. The
 /// FPGA adds the mean of each channel to its own words (the `_thresholds` of the fpga trigger,
 /// `mean["b"]` for the clock lane `~source`) and the start writes the one word pair to the clock
-/// lane of I2C / SPI (`TrigRegs::write`), so a move that writes only the data lane leaves the
-/// clock lane at the old words. Async types have no clock lane: the other channel's rows stay as
-/// the start left them.
+/// lane of I2C / SPI (`TrigRegs::write`), so a move that writes only the data lane leaves the clock
+/// lane at the old words. Async types have no clock lane: the other channel's rows stay as the
+/// start left them.
 #[test]
 fn a_serial_ac_mean_move_writes_both_lanes_like_a_new_start() {
     use scope_core::acq::{TrigKind, TrigQual};

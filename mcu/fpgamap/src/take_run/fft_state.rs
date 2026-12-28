@@ -40,8 +40,8 @@ pub(super) struct FftState {
     /// spectrum, no view.
     pub(super) asked: fft::FftRequest,
     pub(super) run: fft_mcu::Run,
-    /// FFT view: the view config of the run (on, same source / window / N at the start; the
-    /// run's fold = its start + zoom), and the marker column of the finished view.
+    /// FFT view: the view config of the run (on, same source / window / N at the start; the run's
+    /// fold = its start + zoom), and the marker column of the finished view.
     pub(super) view: Option<fft::Fft>,
     pub(super) view_marker: Option<usize>,
     pub(super) done: bool,
@@ -160,8 +160,8 @@ pub(super) struct FftWait {
 }
 
 /// The FftState of a new take: `view` = the FFT view of this record (the take plan; the caller
-/// filtered it by source / window / size); columns always in power-code units
-/// (SHADOWF? codes), fold = start + zoom (start clamped by Fold).
+/// filtered it by source / window / size); columns always in power-code units (SHADOWF? codes),
+/// fold = start + zoom (start clamped by Fold).
 #[inline(never)] // two callers: one copy
 pub(super) fn fft_state(
     asked: fft::FftRequest,
@@ -290,8 +290,8 @@ pub struct LatestFft {
 }
 
 impl LatestFft {
-    /// The peak bin in points of the take (rate / N each), or of a view of fewer points: a 16K
-    /// view of the 8K take counts half bins.
+    /// The peak bin in points of the take (rate / N each), or of a view of fewer points: a 16K view
+    /// of the 8K take counts half bins.
     pub fn peak_bin_of_take(&self) -> u16 {
         let half_bins = self.view.is_some_and(|(v, _)| v.points() > u32::from(self.take.size.n()));
         self.peak_bin >> u8::from(half_bins)
@@ -430,8 +430,8 @@ impl ViewState {
     /// publish in `TakeRunner::compute_step`): a changed trace setting or a pending restart
     /// (consumed) restarts both traces, then the trace of `f`'s take gets its columns and peak, and
     /// the live CH1+CH2 config turns to the other channel: the next take is that one's.
-    /// A result of a view that differs from the live one in a restart key (the user turned the
-    /// view during its run) keeps the restart: the next run takes an FFT of the live view.
+    /// A result of a view that differs from the live one in a restart key (the user turned the view
+    /// during its run) keeps the restart: the next run takes an FFT of the live view.
     pub(super) fn update(&mut self, traces: &mut [Trace; 2], cfg: &fft::Fft, f: &FftState) {
         if self.restart || self.last.is_none_or(|l| fft_view::restarts(&l, cfg)) {
             traces.iter_mut().for_each(Trace::restart);

@@ -83,8 +83,8 @@ const _: () = assert!(RUN_MEAN_PS == (1 << 22) * 8_000);
 
 /// Half-width widening (milli-codes) of the running-mean bound for a periodic record of `pkpk`
 /// codes and period `period_ps`: the window holds a partial period r < P, adding at most a x b x P
-/// / pkpk <= pkpk x P / 4 code-ps (a = top - mean, b = mean - base) to its sum; checked on the
-/// device. Capped at 2^28 (beyond any code; also where pkpk x 1000 x P leaves u64).
+/// / pkpk <= pkpk x P / 4 code-ps (a = top - mean, b = mean - base) to its sum. Capped at 2^28
+/// (beyond any code; also where pkpk x 1000 x P leaves u64).
 pub fn run_mean_margin_milli(pkpk: u8, period_ps: u64) -> i32 {
     const CAP: u64 = 1 << 28;
     let margin = (u64::from(pkpk) * 1000)
@@ -1310,8 +1310,8 @@ mod tests {
         );
     }
 
-    /// The update of a clipped square phase-locked to the sample clock (meas-alias-v3 review
-    /// section 4): 4000 samples of `high` x code 119 then `low` x code -120 per period, through
+    /// The update of a clipped square phase-locked to the sample clock (sampling aliases the
+    /// period): 4000 samples of `high` x code 119 then `low` x code -120 per period, through
     /// meas_stream Levels / Timing as the fw take.
     fn phase_locked_square(high: usize, low: usize, run_mean: Option<i8>) -> Update {
         let period: Vec<i8> = (0..high + low).map(|i| if i < high { 119 } else { -120 }).collect();

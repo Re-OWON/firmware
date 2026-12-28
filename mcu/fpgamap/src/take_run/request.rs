@@ -22,7 +22,8 @@ pub struct RunReads {
     pub may_keep: bool,
     /// Deferred FFT compute (loop runs): an 8K take while the last result is keepable is deferred
     /// (FFT_NEXT, the last result stays shown); while one is pending, runs of its config keep the
-    /// last result and carry no take.
+    /// last result and either skip the take (the pacer) or defer theirs behind the pending one
+    /// (`FftWait`, `fft_pace`).
     pub defer: bool,
     /// The decode read (scope_core::take::Config::decode; the fw loop's runs), dropped when the run
     /// carries the FFT take.

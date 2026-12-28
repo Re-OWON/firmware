@@ -18,18 +18,16 @@ pub struct ShotCompare {
     pub key: u32,
     /// False when a window's 0x64 ready wait timed out (the capture stopped there).
     pub complete: bool,
-    /// Mismatches whose read colour equals the expected colour of the previous / next pixel in
-    /// read order
-    /// (a duplicated / skipped 0x63 word shows up here).
+    /// Mismatches whose read colour equals the expected colour of the previous / next pixel in read
+    /// order (a duplicated / skipped 0x63 word shows up here).
     pub shift_prev: u32,
     pub shift_next: u32,
     /// x, y, read colour, expected colour of the first mismatch.
     pub first: Option<Mismatch>,
 }
 
-/// Expected colour of pixel p in read order (row-major); None = key, outside the frame or
-/// outside the band in `frame`
-/// (the shift diagnostics do not look across a band edge).
+/// Expected colour of pixel p in read order (row-major); None = key, outside the frame or outside
+/// the band in `frame` (the shift diagnostics do not look across a band edge).
 fn expected_at(frame: &impl BandFrame, p: usize) -> Option<u16> {
     if p >= crate::glass::WIDTH * crate::glass::HEIGHT {
         return None;
@@ -37,9 +35,9 @@ fn expected_at(frame: &impl BandFrame, p: usize) -> Option<u16> {
     crate::glass::code_rgb565(frame.code(p % crate::glass::WIDTH, p / crate::glass::WIDTH))
 }
 
-/// Longest `pace_us` accepted: 76,800 x 10 us + 40 LCD frames ~ 1.5 s, inside the 2 s HEARTBEAT
-/// stall limit and far
-/// inside the ~19 s watchdog.
+/// Longest `pace_us` accepted: the pacing adds at most 76,800 x 10 us = 0.77 s to a compare. A
+/// whole compare takes seconds (40 windows, `capture_compare`); the ~19 s watchdog is fed by `kick`
+/// every KICK_PIXELS pixels, so this bound does not carry that limit.
 pub const MAX_PACE_US: u32 = 10;
 
 /// `capture_compare` calls `kick` once per this many pixels.
