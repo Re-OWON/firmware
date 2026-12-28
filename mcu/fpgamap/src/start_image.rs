@@ -51,7 +51,8 @@ pub enum StartAction {
 }
 
 /// The rule at the start. `power_on` = this start follows a power-on, at which the FPGA loaded
-/// slot A itself. `slot_a` = its `fingerprint` now, `loaded` = the one kept when the FPGA loaded
+/// slot A itself; a running image without the trigger is not slot A even then (the original
+/// bootloader writes slot A and starts the app without a reset). `slot_a` = its `fingerprint` now, `loaded` = the one kept when the FPGA loaded
 /// (None = not known: the last load was slot B, or an app that keeps none ran). While no image
 /// answers the FPGA may be configuring itself: the caller does not read slot A then.
 pub fn judge(
@@ -60,11 +61,11 @@ pub fn judge(
     slot_a: Option<u32>,
     loaded: Option<u32>,
 ) -> StartAction {
-    if running.state() == ImageState::Missing || power_on || slot_a.is_none() {
+    if running.state() == ImageState::Missing || slot_a.is_none() {
         StartAction::Keep
     } else if !running.has_trigger() {
         StartAction::PowerCycle
-    } else if slot_a == loaded {
+    } else if power_on || slot_a == loaded {
         StartAction::Keep
     } else {
         StartAction::Reload
@@ -127,6 +128,8 @@ mod tests {
         let foreign = Loaded::judge(1, 0x0001, None, None);
         assert_eq!(judge(&foreign, false, Some(2), None), StartAction::PowerCycle);
         assert_eq!(judge(&foreign, false, Some(2), Some(2)), StartAction::PowerCycle);
+        // slot A was written after the power-on, and the app started without a reset
+        assert_eq!(judge(&foreign, true, Some(2), None), StartAction::PowerCycle);
         assert_eq!(judge(&foreign, false, None, None), StartAction::Keep, "nothing to load");
         assert_eq!(judge(&Loaded::NONE, false, Some(2), None), StartAction::Keep, "no image");
     }

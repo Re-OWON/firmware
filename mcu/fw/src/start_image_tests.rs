@@ -77,10 +77,14 @@ fn an_empty_or_foreign_slot_a_is_not_loaded() {
 
 #[test]
 fn a_foreign_running_image_is_reported_on_console_and_scpi_and_not_reloaded() {
-    let mut h = start(slot_a(2), Some(0x0001), 0, None);
-    assert_eq!(loads(&mut h), 0);
-    h.attach();
-    let error = h.line("SCPI :SYST:ERR?");
-    assert!(error.contains("-300") && error.contains("switch off and on"), "{error}");
-    assert!(h.line("FPGA?").contains("switch the scope off and on"));
+    // the original bootloader writes slot A and starts the app without a reset: POWER_ON
+    for reset_flags in [0, POWER_ON] {
+        let mut h = start(slot_a(2), Some(0x0001), reset_flags, None);
+        assert_eq!(loads(&mut h), 0);
+        assert_eq!(h.s.hw.loaded_image.get(), None, "slot A is not what the FPGA loaded");
+        h.attach();
+        let error = h.line("SCPI :SYST:ERR?");
+        assert!(error.contains("-300") && error.contains("switch off and on"), "{error}");
+        assert!(h.line("FPGA?").contains("switch the scope off and on"));
+    }
 }
