@@ -414,7 +414,7 @@ test("sentences: other bytes in the page of the start code, and no port chosen",
 const BOOT_THERE = "The bootloader of this file was in the scope already and was not written again.";
 const NOTHING_TO_WRITE = "Nothing was written, because the bootloader of this file is in the scope already.";
 
-// A first install of `files` {area: bytes} whose link is cut at WRITE offset `cutAt`, behind its bootloader; then a page opened anew, connected
+// A first install of `files` {area: bytes} whose link is cut at the first WRITE at or behind offset `cutAt`, after its bootloader; then a page opened anew, connected
 // and with a new backup. `since()` = the requests that the unit executed for that page, by kind.
 async function pageAfterCut(files, cutAt) {
   const {rig, c: first} = await firstInstallPage();
@@ -484,7 +484,7 @@ test("install: the bootloader of the scope as the only file, firmware whole: not
 });
 
 test("install: the bootloader of the scope as the only file, firmware not whole: the missing file is named, the link stays", async () => {
-  const boot = bootBlob(9000, 92), app = appBlob(30000, 91), fpga = fpgaBlob(20 * PIECE, 93);
+  const boot = bootBlob(9000, 92), app = appBlob(30000, 91), fpga = fpgaBlob(40 * PIECE, 93);
   for (const [files, cutAt, area, unwritten] of [[{boot, app}, 2 * PIECE, "the app", "app"],
     [{boot, app, fpga_a: fpga}, Math.ceil(app.length / PIECE + 1) * PIECE, "FPGA slot A", "rest"]]) {
     const {rig, c, since, resets} = await pageAfterCut(files, cutAt);
