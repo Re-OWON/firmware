@@ -5,8 +5,8 @@ of a site comes from routed.json (NEXTPNR_BEL of the per-BEL cells: slice S pin 
 Prints per clock: endpoints, failing, then the worst endpoints grouped by register name without the
 bit index.
     sta_names.py ROUTED.json STA.tsv [TOP]
-HYPOTHESIS: slice S pin index k is FF(2S+k); the worst endpoint of a run matches the critical path
-nextpnr reports."""
+HYPOTHESIS: slice S pin index k is FF(2S+k); a run whose worst endpoint carries the register name
+of the critical path nextpnr reports would prove it."""
 import json
 import os
 import re

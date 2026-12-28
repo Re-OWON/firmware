@@ -356,8 +356,9 @@ pub struct PowerInput {
     /// `BAR_HOLD_POLLS` polls); None = no reading (ADC error / none yet): dimmed.
     pub battery_bars: Option<u8>,
     /// PB0 low = external (USB/charger) power: USB plug + charging bolt.
-    /// HYPOTHESIS: PB0 = charger STAT or nPG, so the bolt does not mean 'not full';
-    /// PB0 read on a full battery proves it.
+    /// HYPOTHESIS: PB0 follows the supply, not the charge state; PB0 still low on a full battery
+    /// with the supply plugged in would prove it (high there = a charge status output: the bolt
+    /// then means 'charging' and both symbols go out at full).
     pub external: bool,
     /// The low-battery power-off is pending (note before the power drops).
     pub low_battery_off: bool,

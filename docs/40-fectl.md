@@ -15,7 +15,7 @@ buzzer, auxiliary outputs and the idle serial front-end pins (ser2).
 | Item | Behaviour | Rows |
 |---|---|---|
 | relays + gain | pins = register bits, registered once: coupling = bit 0 of each channel's `fe_chN` (the row field is 2 bits wide), attenuator, bandwidth limit and gain (3 bits per channel, CH1 = the low bits of the 6-bit pin) from `fe_chN`; aux switch bit 1 = `dmm_aux` pattern. Which relay belongs to which channel: HYPOTHESIS (docs/09) | `fe_ch1`, `fe_ch2`, `dmm_aux` |
-| ADC input switch | `ch_enable` (bit 0 CH1, bit 1 CH2): out38 = 0 while CH2 is on, out39 = 0 while CH1 is on; the clock polarity of the first ADC (`adc_clk0_inv`) is inverted unless both channels are on (synchronised into the ADC pad clock, `pads.py`). With both pins 0 the second ADC samples CH2 in the 250 MSa/s merge. The firmware writes `ch_enable` = 1 for CH1 only; other values than 1, 2, 3 are HYPOTHESIS | `ch_enable` |
+| ADC input switch | `ch_enable` (bit 0 CH1, bit 1 CH2): out38 = 0 while CH2 is on, out39 = 0 while CH1 is on; the clock polarity of the first ADC (`adc_clk0_inv`) is inverted unless both channels are on (synchronised into the ADC pad clock, `pads.py`). With both pins 0 the second ADC samples CH2 in the 250 MSa/s merge. The firmware writes `ch_enable` = 1 for CH1 only; the value 0 (pins 1 / 1) is HYPOTHESIS: its effect on the board is not traced | `ch_enable` |
 | offset DACs | one PWM per channel, period 30000 core clocks (4.17 kHz), high while the counter is below `offset_ch1` / `offset_ch2` (0 = always low, >= 30000 = always high) | `offset_ch1`, `offset_ch2` |
 | backlight | PWM, period 1001 ticks (10.4 kHz; a tick = 12 core clocks = 96 ns), high while the counter (0 .. 1000) is below `backlight`: 0 off, >= 1001 always on (the firmware writes at most 1000) | `backlight` |
 | buzzer | `buzzer` bit 0 = tone: period 5208 ticks, high the first 2604 (2000.1 Hz) | `buzzer` |
@@ -39,7 +39,7 @@ duty (300, 1200 -> always on, 0), buzzer duty (off, on = 2604 of 5208 ticks), au
 pins belong to the chip testbench. Damage: PWM period end 29999 -> 29998 must FAIL.
 
 ## 5. Known risks
-- The channel order of the relay pins is HYPOTHESIS: a swapped channel shows as wrong coupling on the unit. The unit rows of `fe_unit` (107/107) set
+- The channel order of the attenuator, bandwidth and gain pins is HYPOTHESIS (coupling is measured on CH1): a swapped channel shows as a wrong amplitude once the two channels have different ranges. The unit rows of `fe_unit` (107/107) set
   the same range, coupling and position on both channels in every take (only the display on / off differs), so they do not tell the two channels' relays apart; the pad map
   (docs/43) is the single place to fix it.
 - ser2 frames: if a unit shows a display or front-end fault that the original boot does not, a row and the frame logic

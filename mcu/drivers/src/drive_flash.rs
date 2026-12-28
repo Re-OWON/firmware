@@ -196,7 +196,8 @@ impl SpiFlash {
 impl SpiFlash {
     /// Bring one 4 KB sector to `data` with the least wear and read it back: nothing for an equal
     /// sector, an erase only when a bit has to be set, then the pages that differ.
-    /// HYPOTHESIS: a cut erase can leave weak cells that read as erased; not seen on a unit.
+    /// HYPOTHESIS: a cut erase can leave weak cells that read as erased; a sector that reads
+    /// erased after a power cut in its erase and reads other bytes later would prove it.
     /// A write that only clears bits then programs onto them. FAT and directory sectors are erased
     /// all the same, by the strike of `journal::write_target`; for the second FAT copy and the data
     /// sectors the risk is accepted.

@@ -81,9 +81,10 @@ firmware as regs::RELOAD_KEY / RELOAD_KEY_B / RELOAD_SLOT_B: 0xD007 -> address 0
 
 The firmware writes the key twice, then 0: the first key selects the slot (or fires, when it is already selected), the
 second fires, the 0 releases, so the sequence reloads its slot from either state and the address is stable for a whole bus
-write before rebootn falls. One key write and a release reload slot A after power-up, but only select slot B. When the configuration
-controller samples dynamic_addr is a HYPOTHESIS (unit observable: `RELOAD B` with distinct A/B images reads B's build
-word 0x06). Images built before key B existed ignore it: `RELOAD B` returns `RELOAD failed no trigger`; an image with a one-write
+write before rebootn falls. One key write and a release reload slot A after power-up, but only select slot B. The vendor text
+does not say when the configuration controller samples dynamic_addr; measured on the unit, an address written at run
+time is the one the reload uses (`RELOAD B` from slot A with different images in the slots brought up the image of
+slot B). Images built before key B existed ignore it: `RELOAD B` returns `RELOAD failed no trigger`; an image with a one-write
 trigger fires on the first key and ignores the second.
 
 ### MCU prerequisites

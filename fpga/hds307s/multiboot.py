@@ -23,13 +23,13 @@ class MultibootTrigger(Elaboratable):
     straight from flip-flops (no gate that could glitch); the data bus is sampled once per write,
     at its end, so a transient during a write has no effect.
 
-    HYPOTHESIS: the configuration controller (EG_LOGIC_MBOOT, DYNAMIC address) reads the slot
-    address right at whatever point it samples dynamic_addr; docs/18 Summary (TD manual 7.3.2)
-    says a low pulse on rebootn reloads from {address, 16'h0000} and does not say when dynamic_addr
-    is sampled. With the sequence key, key, 0 the address is stable from one write before the
-    falling edge until after the rising edge, so every sample point reads the right slot. A unit
-    check would prove it: different images in both slots, console `RELOAD B`, then register 0x06
-    (build) reads the value of the slot B image.
+    The vendor text does not say when the configuration controller (EG_LOGIC_MBOOT, DYNAMIC
+    address) samples dynamic_addr (docs/18-fpga-multiboot.md Summary: a low pulse on rebootn
+    reloads from {address, 16'h0000}). With the sequence key, key, 0 the address is stable from
+    one write before the falling edge until after the rising edge, so every sample point reads
+    the right slot. Measured on the unit: an address written at run time is the one the reload
+    uses (different images in the slots, console RELOAD B from slot A brought up the image of
+    slot B).
     """
 
     def __init__(self):

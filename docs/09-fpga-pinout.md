@@ -270,7 +270,7 @@ The LCD pad order is the one used by `LCD_RGB` and the sync constants in `fpga/h
 | out28 | C5 | PB30D | 4 | out | generator band select, PWM 10 kHz (`gen_band_word`) |
 | out29 | D5 | PB30C | 4 | out | generator band select, PWM 10 kHz (`gen_band_ref`) |
 | out30 | E6 | PB28D | 4 | out | generator output relay, 1 = generator disconnected (`gen_off`) |
-| out31 | B3 | PR2A | 5 | out | coupling bit 1 (CH2; channel assignment HYPOTHESIS, bit order) |
+| out31 | B3 | PR2A | 5 | out | coupling bit 1 (CH2; the other coupling pin, CH1 is measured) |
 | out32 | C3 | PR14C | 5 | out | attenuator relay, CH2 (HYPOTHESIS, bit order) |
 | out33 | D3 | PR20A | 5 | out | bandwidth limit, CH2 (HYPOTHESIS, bit order) |
 | out34 | E3 | PR23D | 5 | out | gain code bit 5 (CH2 bit 2; HYPOTHESIS, bit order) |
@@ -284,7 +284,7 @@ The LCD pad order is the one used by `LCD_RGB` and the sync constants in `fpga/h
 | out42 | L4 | PR56C | 6 | out | gain code bit 0 (CH1; HYPOTHESIS, bit order) |
 | out43 | M3 | PR59D | 6 | out | bandwidth limit, CH1 (HYPOTHESIS, bit order) |
 | out44 | M4 | PR59C | 6 | out | gain code bit 2 (CH1; HYPOTHESIS, bit order) |
-| out45 | N1 | PR59B | 6 | out | coupling bit 0 (CH1; channel assignment HYPOTHESIS, bit order) |
+| out45 | N1 | PR59B | 6 | out | coupling bit 0 (CH1; measured on the unit: AC on CH1 centres the CH1 trace) |
 | out46 | N5 | PT30C | 7 | out | channel 1 offset DAC, PWM 4.17 kHz (period 30000 core clocks, high while the counter is below `offset_ch1`) |
 | out47 | P4 | PT33A | 7 | out | channel 2 offset DAC, PWM 4.17 kHz (same period, `offset_ch2`) |
 
