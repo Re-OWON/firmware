@@ -32,7 +32,9 @@ It starts the app or opens a serial port. It has no code that erases or programs
 
 The port (`mcu/boot/src/rescue.rs`, `load.rs`): the bootloader forgets the restart count and clears the watchdog reset flag, so the
 start after it tries the app again. It detaches the D+ pull-up (PB1) for 0.1 s, then shows a USB serial device 5345:1237,
-product "HDS307S rescue", serial number "RESCUE". The screen stays dark. The power key switches the unit off.
+product "HDS307S rescue", serial number "RESCUE". The screen stays dark. The light of the Run/Stop key (PB9)
+changes between red and green about once a second and stays red from the start of the RAM loader on; this light is on the unit from
+the next bootloader install, before that it is dark in this mode. On the way to the app the bootloader does not touch the light. The power key switches the unit off.
 
 ### Start of the RAM loader from the port
 
