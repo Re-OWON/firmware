@@ -3,7 +3,7 @@
 //! FPGA double.
 use crate::console_cmd::host_harness::{Harness, drive_with};
 use drivers::nor_host::HostSpi;
-use fpgamap::image::{HEADER_BYTES, SLOT_B, SLOT_B_END};
+use fpgamap::image::{HEADER_BYTES, HELD_AT, HELD_LEN, SLOT_B, SLOT_B_END};
 use fpgamap::regs::{IMAGE_ID, MAP_REV_V3, addr::SAMPLE_RELOAD_LO};
 
 const POWER_ON: u32 = 1 << 27;
@@ -18,6 +18,12 @@ pub(crate) fn slot_a(build: u8) -> Vec<u8> {
     header[0x38..].copy_from_slice(&[0xC3, 0, 0, 6, 0xD2, 0xB0, 0x4B, 0xB1]);
     flash[..HEADER_BYTES].copy_from_slice(&header);
     flash[FRAME_CRC] = build;
+    flash
+}
+
+/// `flash` with the write of the slot at `slot` cut before its last span.
+fn cut(mut flash: Vec<u8>, slot: u32) -> Vec<u8> {
+    flash[(slot + HELD_AT) as usize..][..HELD_LEN].fill(0xFF);
     flash
 }
 
@@ -66,14 +72,22 @@ fn the_same_image_in_slot_a_is_not_loaded() {
 }
 
 #[test]
-fn an_empty_or_foreign_slot_a_is_not_loaded() {
+fn an_empty_foreign_or_half_written_slot_a_is_not_loaded() {
     let kept = after_power_on(slot_a(1));
     let mut no_trigger = slot_a(2);
     no_trigger[0x3F] &= !1;
-    for flash in [vec![0xFF; SLOT_B_END as usize], no_trigger] {
+    for flash in [vec![0xFF; SLOT_B_END as usize], no_trigger, cut(slot_a(2), 0)] {
         let mut h = start(flash, None, 0, kept);
         assert_eq!((loads(&mut h), h.s.ui.power_cycle_needed), (0, false));
     }
+}
+
+/// A power-on on a half-written slot A leaves the failsafe image running: the install that then
+/// ends the write must be loaded at the next start.
+#[test]
+fn a_slot_a_finished_after_a_power_on_is_loaded() {
+    let kept = after_power_on(cut(slot_a(2), 0));
+    assert_eq!(loads(&mut start(slot_a(2), None, 0, kept)), 1);
 }
 
 #[test]
@@ -91,20 +105,28 @@ fn a_foreign_running_image_is_reported_on_console_and_scpi_and_not_reloaded() {
 }
 
 /// A RELOAD of an erased slot left the FPGA without an image until a power-on: slot B is erased
-/// on a scope that never had an image of ours in it.
+/// on a scope that never had an image of ours in it. A slot whose write was cut has a header, but
+/// the image does not load.
 #[test]
-fn a_reload_of_an_empty_slot_is_refused_and_the_acquisition_goes_on() {
+fn a_reload_of_an_empty_or_half_written_slot_is_refused_and_the_acquisition_goes_on() {
     let mut only_b = vec![0xFF; SLOT_B_END as usize];
-    only_b[SLOT_B as usize..][..HEADER_BYTES].copy_from_slice(&slot_a(1)[..HEADER_BYTES]);
+    only_b[SLOT_B as usize..].copy_from_slice(&slot_a(1)[..(SLOT_B_END - SLOT_B) as usize]);
     let mut only_a = slot_a(1);
     only_a[SLOT_B as usize..].fill(0xFF);
-    for (flash, filled, empty) in [(only_a, "A", "B"), (only_b, "B", "A")] {
+    let mut both = slot_a(1);
+    both.copy_within(..(SLOT_B_END - SLOT_B) as usize, SLOT_B as usize);
+    for (flash, filled, refused, why) in [
+        (only_a, "A", "B", "empty"),
+        (only_b, "B", "A", "empty"),
+        (cut(both.clone(), SLOT_B), "A", "B", "incomplete"),
+        (cut(both, 0), "B", "A", "incomplete"),
+    ] {
         let mut h = Harness::boot(drive_with(&[]));
         HostSpi::Configuration.load(flash);
         h.attach();
         h.s.hw.fpga.ungated().0.clear_log();
-        let reply = h.line(&format!("RELOAD {empty}"));
-        assert!(reply.contains(&format!("slot {empty} empty")), "{reply}");
+        let reply = h.line(&format!("RELOAD {refused}"));
+        assert!(reply.contains(&format!("slot {refused} {why}")), "{reply}");
         assert_eq!(loads(&mut h), 0);
         let written = h.s.hw.fpga.ungated().0.writes();
         assert!(

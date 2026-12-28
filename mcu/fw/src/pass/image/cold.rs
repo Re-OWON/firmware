@@ -74,7 +74,7 @@ pub(crate) fn start_image(hw: &mut Hw, ui: &mut UiState) {
         }
         StartAction::Reload => {
             let flash = (&hw.spi1, &hw.gpiob);
-            let Some(slot) = fpga_reload::loadable(&mut hw.fpga, flash, Target::A) else {
+            let Ok(slot) = fpga_reload::loadable(&mut hw.fpga, flash, Target::A) else {
                 return;
             };
             ui.lock_watch.reloaded_at_start();
@@ -106,15 +106,15 @@ pub(crate) fn send_display_setup(hw: &mut Hw, ui: &mut UiState) {
 /// The one reload of the running app: ends what runs on the loaded image, loads the image of
 /// `target` through its trigger (offset 0, or slot B), then `after_reload`. The caller asked
 /// `scan_gate_now` first and marks the pass exempt. At most fpgamap::image::RETURN_MS and, on a
-/// loaded image, the display setup (330 ms), with a watchdog kick every millisecond. None = the
-/// slot holds no bitstream: nothing was written, what ran goes on.
+/// loaded image, the display setup (330 ms), with a watchdog kick every millisecond. Err = the
+/// slot holds no whole bitstream: nothing was written, what ran goes on.
 pub(crate) fn reload_image(
     hw: &mut Hw,
     acq: &mut AcqState,
     ui: &mut UiState,
     files: &mut FileState,
     target: fpgamap::image::Target,
-) -> Option<(fpgamap::image::Reloaded, acquire::Outcome)> {
+) -> Result<(fpgamap::image::Reloaded, acquire::Outcome), fpgamap::image::NotLoadable> {
     let slot = fpga_reload::loadable(&mut hw.fpga, (&hw.spi1, &hw.gpiob), target)?;
     // the take run ends before acq_setup is replaced by the restart below (its restore needs the
     // setup and the old image)
@@ -136,5 +136,5 @@ pub(crate) fn reload_image(
         &mut Time::new(hw.clock, &hw.uptime).kick(),
     );
     let outcome = after_reload(hw, acq, ui, files, reloaded);
-    Some((reloaded, outcome))
+    Ok((reloaded, outcome))
 }

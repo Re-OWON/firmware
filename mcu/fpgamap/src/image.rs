@@ -53,28 +53,40 @@ impl Target {
     }
 }
 
-/// A slot that `reload` may load. Only `check` makes one: a reload of a slot without a bitstream
-/// leaves the FPGA without an image until a power-on.
+/// A slot that `reload` may load. Only `check` makes one: a reload of a slot without a whole
+/// bitstream leaves the FPGA without the asked image, or without any until a power-on.
 #[derive(Debug)]
 pub struct Loadable(Target);
 
+/// Why a slot is not `Loadable`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NotLoadable {
+    /// No bitstream in the slot.
+    Empty,
+    /// The write of the slot did not end (`is_held_span_erased`).
+    Incomplete,
+}
+
 impl Loadable {
-    /// None = no bitstream in the slot of `target`; nothing was written. `read` reads the
+    /// The slot of `target`, or why it cannot be loaded; nothing is written. `read` reads the
     /// configuration flash. While no image answers (0x49 != 1) the FPGA may drive the bus of that
     /// flash: the slot is not read then and counts as loadable.
     pub fn check<B: Bus>(
         bus: &mut B,
         target: Target,
-        read: impl FnOnce(u32, &mut [u8]),
-    ) -> Option<Self> {
+        read: impl Fn(u32, &mut [u8]),
+    ) -> Result<Self, NotLoadable> {
         if read_ready(bus) {
             let mut head = [0; HEADER_BYTES];
             read(target.offset(), &mut head);
             if !is_bitstream(&head) {
-                return None;
+                return Err(NotLoadable::Empty);
+            }
+            if is_held_span_erased(target.offset(), read) {
+                return Err(NotLoadable::Incomplete);
             }
         }
-        Some(Loadable(target))
+        Ok(Loadable(target))
     }
 
     pub const fn target(&self) -> Target {
@@ -432,6 +444,20 @@ pub fn is_own_image(head: &[u8; HEADER_BYTES]) -> bool {
     is_bitstream(head) && head[0x38..0x3C] == [0xC3, 0, 0, 6] && head[0x3F] & 1 != 0
 }
 
+/// First byte, in a slot, of the span the RAM loader writes last; `HELD_AT` and `HELD_LEN` are the
+/// loader's constants of the same names.
+pub const HELD_AT: u32 = 0x180;
+/// Length of that span in bytes.
+pub const HELD_LEN: usize = 0x80;
+
+/// The span written last is still erased: the slot starting at `slot` holds a header, but its write
+/// did not end. The span of a whole image is never all 0xFF.
+pub(crate) fn is_held_span_erased(slot: u32, read: impl Fn(u32, &mut [u8])) -> bool {
+    let mut span = [0; HELD_LEN];
+    read(slot + HELD_AT, &mut span);
+    span == [0xFF; HELD_LEN]
+}
+
 #[cfg(test)]
 mod tests {
     extern crate std;
@@ -580,25 +606,30 @@ mod tests {
     /// Only the slot asked for counts, and it is read only while an image answers: an FPGA that
     /// configures itself drives the bus of the flash.
     #[test]
-    fn an_empty_slot_is_not_loadable_and_a_silent_fpga_is_not_disturbed() {
+    fn an_empty_or_half_written_slot_is_not_loadable_and_a_silent_fpga_is_not_disturbed() {
         let ready = |value| RegFile::with(Answers::new(&[(crate::regs::addr::FPGA_READY, value)]));
         for (target, offset) in [(Target::A, 0), (Target::B, SLOT_B)] {
-            // the other slot holds an image
-            let only = |filled: bool| {
+            // the asked slot with the first `written` bytes of an image; the other slot is whole
+            let with = |written: u32| {
                 move |at: u32, buf: &mut [u8]| {
-                    buf.fill(0xFF);
-                    if (at == offset) == filled {
-                        buf[0x20..0x24].copy_from_slice(&[0xCC, 0x55, 0xAA, 0x33]);
+                    let slot = if at < SLOT_B { 0 } else { SLOT_B };
+                    for (at, byte) in (at - slot..).zip(buf) {
+                        *byte = match at {
+                            _ if slot == offset && at >= written => 0xFF,
+                            0x20..0x24 => [0xCC, 0x55, 0xAA, 0x33][at as usize - 0x20],
+                            _ => 0,
+                        };
                     }
                 }
             };
             let mut bus = ready(1);
-            assert!(Loadable::check(&mut bus, target, only(false)).is_none());
-            let slot = Loadable::check(&mut bus, target, only(true)).unwrap();
-            assert_eq!(slot.target(), target);
+            let mut check = |written| Loadable::check(&mut bus, target, with(written));
+            assert_eq!(check(0).unwrap_err(), NotLoadable::Empty);
+            assert_eq!(check(HELD_AT).unwrap_err(), NotLoadable::Incomplete);
+            assert_eq!(check(HELD_AT + 1).unwrap().target(), target);
             assert_eq!(bus.writes(), []);
             let silent = Loadable::check(&mut ready(0), target, |_, _| panic!("flash read"));
-            assert!(silent.is_some());
+            assert!(silent.is_ok());
         }
     }
 

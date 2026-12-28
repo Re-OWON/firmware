@@ -4,7 +4,9 @@
 //! fingerprint of slot A as the FPGA loaded it (`words`, in RAM that survives a reset) and compares
 //! it with slot A at the next start (`judge`).
 
-use crate::image::{HEADER_BYTES, ImageState, Loaded, SLOT_A_END, is_own_image};
+use crate::image::{
+    HEADER_BYTES, ImageState, Loaded, SLOT_A_END, is_held_span_erased, is_own_image,
+};
 
 /// Every image of ours has the same length of pre-load data, so its frames start here.
 const FRAMES: u32 = 0x2BC8;
@@ -17,7 +19,8 @@ const _: () = assert!(FRAMES + FRAME_COUNT * FRAME_BYTES <= SLOT_A_END);
 
 /// The fingerprint of the image in slot A: a CRC-32 (`crc` continues one) over its header and the
 /// CRC-16 of every configuration frame, so any changed logic changes it, for 2.6 KB read instead of
-/// the slot. None = no image of ours in the slot. `read` reads the configuration flash, `kick` the
+/// the slot. None = no whole image of ours in the slot: a slot whose write did not end has the
+/// header and the frame CRCs of the finished one. `read` reads the configuration flash, `kick` the
 /// watchdog.
 pub fn fingerprint(
     read: impl Fn(u32, &mut [u8]),
@@ -26,7 +29,7 @@ pub fn fingerprint(
 ) -> Option<u32> {
     let mut header = [0; HEADER_BYTES];
     read(0, &mut header);
-    if !is_own_image(&header) {
+    if !is_own_image(&header) || is_held_span_erased(0, &read) {
         return None;
     }
     let mut sum = crc(0, &header);
@@ -42,7 +45,7 @@ pub fn fingerprint(
 /// What the app does about the image it finds at its start.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StartAction {
-    /// The FPGA runs what slot A holds, or slot A holds nothing of ours to load.
+    /// The FPGA runs what slot A holds, or slot A holds no whole image of ours.
     Keep,
     /// Slot A holds another image of ours: load it through the trigger of the running one.
     Reload,

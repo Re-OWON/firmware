@@ -1,6 +1,6 @@
 //! FPGA reload: console `RELOAD [A|B]`, and at most once per start by the app itself, when slot A
 //! changed (pass/image/cold.rs `start_image`) or a PLL lost its lock (pass/image.rs `lock_poll`).
-//! A slot without a bitstream is never asked for (`loadable`).
+//! A slot without a whole bitstream is never asked for (`loadable`).
 //! PB12-15 float (the FPGA drives its configuration flash), then the bounded key sequence of
 //! `fpgamap::image::reload`. The key names the slot: A = offset 0, B = 0x100000
 //! (`fpgamap::image::Target`). What it loaded is kept for the next start (`LoadedImage`). No MCU
@@ -9,7 +9,7 @@
 use crate::config_flash::Spi1Flash;
 use crate::loaded_image::LoadedImage;
 use crate::ports::PortB;
-use fpgamap::image::{Loadable, Reloaded, Target};
+use fpgamap::image::{Loadable, NotLoadable, Reloaded, Target};
 use fpgamap::start_image::fingerprint;
 
 /// The fingerprint of slot A as it stands. Only while an image answers (0x49 = 1): the FPGA reads
@@ -18,12 +18,12 @@ pub(crate) fn slot_a(spi1: &Spi1Flash, gpiob: &PortB, kick: &mut dyn FnMut()) ->
     fingerprint(|address, buf| spi1.read(gpiob, address, buf), crc32::crc32, kick)
 }
 
-/// The slot of `target` for `reload`; None = it holds no bitstream (`Loadable::check`).
+/// The slot of `target` for `reload`, or why it cannot be loaded (`Loadable::check`).
 pub(crate) fn loadable(
     fpga: &mut impl fpgamap::Bus,
     (spi1, gpiob): (&Spi1Flash, &PortB),
     target: Target,
-) -> Option<Loadable> {
+) -> Result<Loadable, NotLoadable> {
     Loadable::check(fpga, target, |address, buf| spi1.read(gpiob, address, buf))
 }
 
