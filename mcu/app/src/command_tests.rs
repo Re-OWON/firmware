@@ -3079,3 +3079,35 @@ fn a_reset_drops_the_meter_keys_of_its_message_when_the_meter_stays_on() {
         assert_eq!(session.next_plan(false).is_some(), keys);
     }
 }
+
+/// The same for the keys of an earlier message that still wait for the busy link. The plan of a
+/// DMM key is not the message's: it stays.
+#[test]
+fn a_reset_drops_the_waiting_meter_keys_of_an_earlier_message() {
+    for (msg, set_waits) in [
+        (&b"*RST;:MODe DMM"[..], false),
+        (&b"*RST;:MODe DMM;:DMM:HOLD ON"[..], false),
+        (&b":DMM:HOLD ON"[..], true),
+    ] {
+        for key in [false, true] {
+            let mut u = Unit::boot();
+            let _ = u.app.apply(Command::Mode(Mode::Dmm), &mut u.engine);
+            let _ = u.app.take_dmm_request();
+            let mut session = dmm::Session::new();
+            session.set_link(dmm::Link::Running);
+            session.set_frames(1);
+            assert!(scpi_applied_on(&mut u, session.remote_copy(), b":DMM:CONF RES").dmm);
+            session.remote_apply(u.i.dmm);
+            assert!(session.next_plan(true).is_none(), "the link is busy");
+            if key {
+                session.queue(dmm::auto_plan());
+            }
+            if scpi_applied_on(&mut u, session.remote_copy(), msg).dmm {
+                session.remote_apply(u.i.dmm);
+            }
+            assert_eq!((u.app.mode(), u.app.take_dmm_request()), (Mode::Dmm, None));
+            let sent = session.next_plan(false).is_some();
+            assert_eq!(sent, key || set_waits, "{} key {key}", msg.escape_ascii());
+        }
+    }
+}
