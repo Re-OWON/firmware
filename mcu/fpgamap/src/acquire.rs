@@ -15,6 +15,8 @@ use scope_core::readout::{Holder, ReadOut};
 use scope_core::record_view::RecordView;
 use scope_core::setup::Setup;
 
+mod cold;
+
 /// RUN/STOP state of the started acquisition with the screenshot hold (Save -> Image stops a
 /// running recorder for the read-back; `shot_release` resumes it). Every `start` -> `Running`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -122,6 +124,10 @@ pub struct Acquire {
     /// Segments of the sequence a screenshot stopped (1 = none): the release resumes it with
     /// SEG_SEL at the newest of the new one.
     shot_segments: u8,
+    /// The analog side moves after the last change that a start wrote; the started acquisition may
+    /// wait for it. It stays over a STOP or a screenshot: the resume runs on without trigger events
+    /// until `arm_settled`.
+    settling: Option<cold::Settling>,
 }
 
 impl Acquire {
@@ -140,6 +146,7 @@ impl Acquire {
             split: 0,
             written_split: None,
             shot_segments: 1,
+            settling: None,
         }
     }
 
@@ -180,6 +187,12 @@ impl Acquire {
         self.run.stopped()
     }
 
+    /// The analog side moves: `arm_settled` is due in every pass (not in a STOP, which keeps the
+    /// wait of its acquisition for the next RUN).
+    pub fn is_settling(&self) -> bool {
+        self.settling.is_some_and(|s| !s.holds_trigger() || self.run == RunState::Running)
+    }
+
     /// Write `setup` and start the acquisition if the image of this map is loaded. A fresh
     /// configuration chooses its phase first (phase::Choice::chosen).
     pub fn start<B: Bus, P: StartPort + ?Sized>(
@@ -189,6 +202,7 @@ impl Acquire {
         setup: &Setup,
     ) -> Outcome {
         self.bump_gen();
+        let before = (self.starts_from_stop(bus), self.settling.take());
         let gate = match start_gate(&mut *bus, port, setup) {
             Ok(gate) => gate,
             Err(refused) => {
@@ -206,7 +220,7 @@ impl Acquire {
             self.scanned = Some(CapPhase { key, phase });
         }
         self.placed_means = self.means();
-        self.last_fe = Some(write_start(bus, &gate.cal, setup, self.placed_means));
+        self.write_start(bus, &gate.cal, setup, port.host(), before);
         self.split = setup.acq().split_i16();
         self.written_split = None;
         if let Some(p) = p {
@@ -517,13 +531,6 @@ fn start_gate<B: Bus, P: StartPort + ?Sized>(
     };
     let cal = port.cal(setup.bw_limit).ok_or(Outcome::NoCal)?;
     Ok(StartGate { cal, key: PhaseKey { image: image.id(), build, kind } })
-}
-
-/// The register writes of start::start, in their own frame: inlined into start() the frame would
-/// pass the 1 KB limit of the stack guard of the firmware (no frame above 1 KB).
-#[inline(never)]
-fn write_start<B: Bus>(bus: &mut B, cal: &Cal, setup: &Setup, trig_means: [i16; 2]) -> Fe {
-    crate::start::start_at_mean(bus, cal, setup, trig_means)
 }
 
 #[cfg(test)]

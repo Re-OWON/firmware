@@ -1043,3 +1043,99 @@ fn the_qualifier_words_follow_the_mean_of_the_other_channel() {
     }
     assert!(moved > 10, "the moves write the words: {moved}");
 }
+
+/// A port whose clock is set by the test (ms = stamp).
+struct Timed {
+    port: Port,
+    ms: core::cell::Cell<u32>,
+}
+
+impl ScanHost for Timed {
+    fn poll(&self) {}
+    fn kick(&self) {}
+    fn stamp(&self) -> u32 {
+        self.ms.get()
+    }
+    fn ms_since(&self, t0: u32) -> u32 {
+        self.ms.get() - t0
+    }
+    fn log(&self, _n: u32, _entry: u32, _ms: u32) {}
+}
+
+impl StartPort for Timed {
+    fn cal(&self, bw_limit: [bool; 2]) -> Option<Cal> {
+        self.port.cal(bw_limit)
+    }
+    fn stored(&self, key: PhaseKey) -> Stored {
+        self.port.stored(key)
+    }
+    fn readout(&self) -> &ReadOut {
+        &self.port.readout
+    }
+    fn host(&self) -> &dyn ScanHost {
+        self
+    }
+}
+
+/// A user's Single after a change of the position records the input at its new place, not on the
+/// way there: no CMD_ARM and no trigger event before the analog side has settled, then the trigger
+/// of the setup and CMD_ARM; a take that waits goes on. Without a change the start arms, and so
+/// does a knob in a running Auto. A STOP inside the wait does not lose the trigger of the setup.
+#[test]
+fn a_start_from_stop_arms_when_the_changed_analog_side_has_settled() {
+    let t = Timed { port: port(), ms: 0.into() };
+    let (mut a, mut bus) = (Acquire::new(), fpga());
+    a.set_phase(&mut bus, 0);
+    let auto = Setup::default();
+    let mut single = Setup { sweep: scope_core::acq::Sweep::Single, ..auto };
+    let start = |a: &mut Acquire, bus: &mut Fpga, s: &Setup| {
+        bus.take();
+        assert!(matches!(a.start(bus, &t, s), Outcome::Started));
+        bus.take()
+    };
+    let arms = |w: &[(u8, u16)]| w.iter().any(|w| w.0 == regs::addr::CMD_ARM);
+    let kind = |w: &[(u8, u16)]| w.iter().rfind(|w| w.0 == regs::addr::TRIG_TYPE).map(|w| w.1);
+    assert!(arms(&start(&mut a, &mut bus, &auto)));
+    t.ms.set(1000);
+    a.arm_settled(&mut bus, &t, false);
+    assert!(!a.is_settling());
+    assert!(arms(&start(&mut a, &mut bus, &single)), "same analog words");
+    single.ch[1].pos += 20;
+    let moved_auto = Setup { sweep: auto.sweep, ..single };
+    assert!(arms(&start(&mut a, &mut bus, &moved_auto)), "a running Auto follows the knob");
+    // the same position, but the input still moves from the knob
+    t.ms.set(1100);
+    assert!(!arms(&start(&mut a, &mut bus, &single)), "Single right after the knob");
+    t.ms.set(1249);
+    a.arm_settled(&mut bus, &t, false);
+    assert!(!arms(&bus.take()));
+    t.ms.set(1250);
+    a.arm_settled(&mut bus, &t, false);
+    assert!(arms(&bus.take()) && !a.is_settling());
+    t.ms.set(2000);
+    single.ch[1].pos += 20;
+    let w = start(&mut a, &mut bus, &single);
+    assert!(!arms(&w) && a.is_settling());
+    assert_eq!(kind(&w), Some(7), "no signal event");
+    t.ms.set(2200);
+    a.arm_settled(&mut bus, &t, false);
+    assert_eq!(bus.take(), []);
+    // STOP and RUN inside the wait: still no trigger event
+    a.run_stop(&mut bus, &single);
+    assert!(!a.is_settling());
+    a.run_stop(&mut bus, &single);
+    assert!(a.is_settling() && kind(&bus.take()).is_none());
+    let _waiting = t.port.readout.claim(Holder::Screen).unwrap();
+    t.ms.set(2250);
+    a.arm_settled(&mut bus, &t, false);
+    assert_eq!(
+        bus.take(),
+        [
+            (regs::addr::TRIG_SWEEP, 2),
+            (regs::addr::TRIG_TYPE, 0),
+            (regs::addr::CMD_ARM, 0),
+            (regs::addr::CMD_TAKE, 1)
+        ]
+    );
+    assert!(!a.is_settling());
+}

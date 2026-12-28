@@ -10,7 +10,7 @@ use crate::{Hw, acquire};
 use files::refs::RefIo;
 
 mod cold;
-use cold::{tasks_reboot, tasks_steps, tasks_store_phase};
+use cold::{tasks_arm, tasks_reboot, tasks_steps, tasks_store_phase};
 
 /// The take loop's FFT: its mode's (`SHADOW LOOP FFT ..`, wins), else the take of an on FFT view
 /// (`FFT 1`, scope_core::fft::view_take; None while the view's source channel is off or the shown
@@ -99,6 +99,9 @@ pub(crate) fn pass_tasks(hw: &mut Hw, w: &mut Work, t: Pass) {
     }
     if w.acq.app.selfcal().active() || w.acq.app.autoset().is_some() {
         tasks_steps(w.acq, w.ui, w.files, hw, ms);
+    }
+    if w.acq.acquire.engine.is_settling() {
+        tasks_arm(w.acq, &mut hw.fpga);
     }
     if let Some(scanned) = w.acq.acquire.engine.take_scan() {
         tasks_store_phase(w.acq, w.files, scanned, ms);

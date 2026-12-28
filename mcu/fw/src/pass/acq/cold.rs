@@ -29,6 +29,15 @@ pub(super) fn tasks_reboot(hw: &Hw, disk: &mut usb_disk::Disk<'static>, files: &
     crate::usb::reboot(&hw.gpiob, &mut kick);
 }
 
+/// The arm of a start that waits for the analog side, when it is due. Self-cal and autoset judge
+/// their records after a wait of their own: their starts arm in the same pass.
+#[inline(never)]
+pub(super) fn tasks_arm(acq: &mut AcqState, fpga: &mut impl fpgamap::Bus) {
+    let own_wait = acq.app.selfcal().active() || acq.app.autoset().is_some();
+    let acquire::Acquire { engine, fw } = &mut acq.acquire;
+    engine.arm_settled(fpga, &*fw, own_wait);
+}
+
 /// The Self-cal and autoset steps of `pass_tasks` (one of them runs), only while one is active.
 #[inline(never)]
 pub(super) fn tasks_steps(

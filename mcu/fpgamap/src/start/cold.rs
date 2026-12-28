@@ -12,6 +12,18 @@ pub fn start_at_mean<B: Bus>(
     setup: &Setup,
     trig_means: [i16; 2],
 ) -> scope_core::fe::Fe {
+    let (written, _) = write_setup(bus, cal, setup, trig_means);
+    run_and_arm(bus);
+    written
+}
+
+/// The settings part of `start_at_mean`; returns the front-end and the trigger words it wrote.
+pub(crate) fn write_setup<B: Bus>(
+    bus: &mut B,
+    cal: &Cal,
+    setup: &Setup,
+    trig_means: [i16; 2],
+) -> (scope_core::fe::Fe, scope_core::acq::TrigRegs) {
     // No generator writes: the generator owns its output, a restart (V/div, AUTO, Self-cal step)
     // keeps it. The fw switches it off (gen::off: power-up = output on) once per fresh
     // configuration (boot, RELOAD) before the first start.
@@ -21,15 +33,20 @@ pub fn start_at_mean<B: Bus>(
     acq.regs.write(bus);
     // A finished sequence is held on its newest segment (the one the fill showed last)
     bus.set(regs::SEG_SEL, newest_segment(acq.segments()));
-    setup.trig().regs_within(written.top_code(), trig_means).write(bus);
+    let trig = setup.trig().regs_within(written.top_code(), trig_means);
+    trig.write(bus);
     // No window: every take writes its own (window::write).
     render(setup).write(bus);
     // Roll (scope_core::acq::ROLL_FROM_TB): the recorder fills continuously and never waits for a
     // trigger
     bus.set(regs::ROLL, u16::from(setup.roll()));
+    (written, trig)
+}
+
+/// The run part of `start_at_mean`.
+pub(crate) fn run_and_arm<B: Bus>(bus: &mut B) {
     bus.set(regs::STOP_REQ, 0);
     bus.set(regs::RUN, 1);
     bus.strobe(regs::CMD_RUN_HOLD); // RUN is a level, the strobe is the run/hold event
     bus.strobe(regs::CMD_ARM);
-    written
 }
