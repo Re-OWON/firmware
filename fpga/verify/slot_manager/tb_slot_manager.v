@@ -78,10 +78,10 @@ module rows(input clk, output reg finished, output integer ok, output integer ba
   task finish_record; begin clear; end_record = 1; tick; end_record = 0; repeat (8) tick; end endtask
 
   // Row "take, finish, restart": `finish` is due in clock F; want rises in F + take_at, the restart
-  // comes in F + restart_at, each from -4 to 4. Rules (section 4): a restart up to the clock before
-  // F suppresses the finish; a waiting reader gets the record with the finish; a later one gets it
-  // while its `fresh` is set, which a restart clears for the next clock; a request that is not
-  // answered waits for the next record
+  // comes in F + restart_at, each from -4 to 4. Rules (docs/47-record-contract.md, "Slot manager"):
+  // a restart up to the clock before F suppresses the finish; a waiting reader gets the record with
+  // the finish; a later one gets it while its `fresh` is set, which a restart clears for the next
+  // clock; a request that is not answered waits for the next record
   localparam F = 9;
   integer choose_at; reg due, given; reg [49:0] old; reg [3:0] old_ring;
   task take_finish_restart;
@@ -95,11 +95,11 @@ module rows(input clk, output reg finished, output integer ok, output integer ba
       end
       due = restart_at >= 0;
       // the first CHOOSE that answers a request which has missed the finish.
-      // docs/47-record-contract.md section 4: every clock that is not an APPLY is a CHOOSE, and it
-      // knows the answer to NEXT from the clock before, but not from the clock of a START. Section
-      // 5.1, "Both readers wait for a record": the FINISH is applied in F, so `fresh` is 1 from F +
-      // 1 and F + 2 can answer. With two rings F + 1 takes the START of the next record, F + 2 is
-      // its APPLY, F + 3 has no answer and F + 4 can answer
+      // docs/47-record-contract.md, "Slot manager": every clock that is not an APPLY is a CHOOSE,
+      // and it knows the answer to NEXT from the clock before, but not from the clock of a START.
+      // The same document, "Both readers wait for a record": the FINISH is applied in F, so `fresh`
+      // is 1 from F + 1 and F + 2 can answer. With two rings F + 1 takes the START of the next
+      // record, F + 2 is its APPLY, F + 3 has no answer and F + 4 can answer
       choose_at = n == 1 ? 4 : take_at <= 2 ? 2 : take_at;
       given = due && (take_at <= -1 || restart_at >= choose_at);
       check(finishes == due && (!due || finish_at == F), "race finish");
@@ -117,9 +117,9 @@ module rows(input clk, output reg finished, output integer ok, output integer ba
   endtask
 
   // Row "overwritten newest": XY keeps the older ring, so the next record goes over the newest one,
-  // which the host has not had. Rule (section 4, START): `fresh` is cleared, so the host waits for
-  // the next record and never gets the older ring, also if it asks `ask_at` clocks after the
-  // `finish` before that START, which is 2 clocks after the `finish`
+  // which the host has not had. Rule (docs/47-record-contract.md, "Slot manager", START): `fresh`
+  // is cleared, so the host waits for the next record and never gets the older ring, also if it
+  // asks `ask_at` clocks after the `finish` before that START, which is 2 clocks after the `finish`
   task overwritten_newest(input integer ask_at);
     begin
       n = 1; r = 0; take_at = ask_at; restart_at = 0;

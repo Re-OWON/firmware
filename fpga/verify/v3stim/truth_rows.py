@@ -22,7 +22,8 @@ class Report:
         self.line(ok, "ROW %s %s %s %s" % (name, lst, "PASS" if ok else "FAIL", detail))
 
 
-ST_DONE_ANY, ST_TRIG_WAIT = 0x02, 0x04          # STATUS 0x0E, docs/46-register-map.md section 3
+# STATUS 0x0E, docs/46-register-map.md, "status (0x0E), events (0x0F)"
+ST_DONE_ANY, ST_TRIG_WAIT = 0x02, 0x04
 
 
 def mean_step(v):
@@ -39,17 +40,17 @@ def reload_of(text):
     return w.get(0x20, 0) | w.get(0x21, 0) << 16
 
 
-# docs/46-register-map.md section 0; checked in regmap_check
+# docs/46-register-map.md, "Bus and write rules"; checked in regmap_check
 APPLY_ROWS = (0x13, 0x16, 0x18, 0x1A, 0x1B, 0x20, 0x21, 0x22, 0x23)
-# copied at a take (docs/47-record-contract.md section 7.2)
+# copied at a take (docs/47-record-contract.md, "When a row takes effect")
 WINDOW_ROWS = (0x50, 0x51, 0x52)
 
 
 def take_rows(text):
     """per take of the list ('T n', or 'P n' after the list's own W 58) the settings it was made
-    with (power-up 0, docs/47-record-contract.md section 12): the APPLY rows as of the last APPLY
-    event (any write of 0x10, 0x12 0 -> 1, 0x14 1 -> 0), the window rows as of the take command, and
-    'stop' = the stop request at the take"""
+    with (power-up 0, docs/47-record-contract.md, "State after power-up"): the APPLY rows as of the
+    last APPLY event (any write of 0x10, 0x12 0 -> 1, 0x14 1 -> 0), the window rows as of the take
+    command, and 'stop' = the stop request at the take"""
     now, applied, window, out = {}, dict.fromkeys(APPLY_ROWS, 0), {}, []
 
     def copy_window():
@@ -72,13 +73,13 @@ def take_rows(text):
 
 
 def ring_elements(ring_log2, fmt):
-    """elements of one ring (docs/47-record-contract.md section 2)"""
+    """elements of one ring (docs/47-record-contract.md, "Store layout")"""
     return (65536 >> ring_log2) // (4 if fmt == "PEAK" else 2)
 
 
 def trigger_index(r):
-    """sample of the window that is the trigger sample (docs/47-record-contract.md section 7.3:
-    first sample = trigger sample + win_offset)"""
+    """sample of the window that is the trigger sample (docs/47-record-contract.md, "Window and
+    FIFO": first sample = trigger sample + win_offset)"""
     return -s16(r[0x50])
 
 
@@ -92,12 +93,12 @@ def samples_per_clock(w):
 
 def fe_code(w, g, x):
     """The raw-stream code of ADC pad code x on pad group g ('a' / 'b'): the trigger compares the
-    `raw` stream (docs/33-trigger.md head + §2), which is the front-end sample after offset + clamp
-    + gain + saturation (docs/32-frontend.md §2 arithmetic pipeline, fpga frontend.py sample_path;
-    rows docs/46-register-map.md §4 / regmap_v3: 0x24/0x25 adc_ofs, 0x26/0x27 over_thr, 0x28/0x29
-    under_thr (signed 10), 0x2A/0x2B clamp_vals {over [15:8], under [7:0]}, 0x2C/0x2D gain (signed
-    12, 1024 = 1.0), 0xA1/0xA2 fe_ch [1:0] = 2 GND). None = a GND lane or a list without the
-    front-end rows."""
+    `raw` stream (docs/33-trigger.md, head and "New inside"), which is the front-end sample after
+    offset + clamp + gain + saturation (docs/32-frontend.md, "Inside", arithmetic pipeline, fpga
+    frontend.py sample_path; rows docs/46-register-map.md, "Block windows" / regmap_v3: 0x24/0x25
+    adc_ofs, 0x26/0x27 over_thr, 0x28/0x29 under_thr (signed 10), 0x2A/0x2B clamp_vals {over [15:8],
+    under [7:0]}, 0x2C/0x2D gain (signed 12, 1024 = 1.0), 0xA1/0xA2 fe_ch [1:0] = 2 GND). None = a
+    GND lane or a list without the front-end rows."""
     i = 0 if g == "a" else 1
     if 0x2C + i not in w or (w.get(0xA1 + i, 0) & 3) == 2:
         return None
@@ -126,7 +127,7 @@ def take_phases(d, k, part=None):
     unit = take_unit((r[0x20] | (r[0x21] & 0x3FFF) << 16) + 1, fmt, r[0x51])
     a = [fe_code(w, "a", u - 128) for u in range(256)]
     b = [fe_code(w, "b", 127 - u if stim.get("binv", 0) else s8(u - 128 + stim.get("bofs", 0))) for u in range(256)]
-    # packed SINGLE: group a only (docs/32-frontend.md section 1)
+    # packed SINGLE: group a only (docs/32-frontend.md, "Contract")
     tables = [a] if fmt == "SINGLE" else [a, b]
     why = unit if isinstance(unit, str) else "take format %s, rows say %s" % (take["fmt"], fmt) if take["fmt"] != fmt else \
         "Hi-res / low-pass has no model" if r[0x23] & 0xFE else "no front-end rows or a GND lane" if any(None in t for t in tables) \
@@ -139,8 +140,8 @@ def reads_of(d, reg):
 
 
 def hysteresis(v, hi, lo):
-    """docs/33-trigger.md section 1 hysteresis state per sample: 1 at >= hi, 0 at <= lo, else held
-    (before the first of the two: the nearer level)"""
+    """docs/33-trigger.md, "Contract", hysteresis state per sample: 1 at >= hi, 0 at <= lo, else
+    held (before the first of the two: the nearer level)"""
     out, st = [], int(2 * v[0] > hi + lo)
     for x in v:
         st = 1 if x >= hi else 0 if x <= lo else st
@@ -149,7 +150,7 @@ def hysteresis(v, hi, lo):
 
 
 def trigger_phases(f, hi, lo, falling):
-    """ramp phases u at which the edge trigger fires on the periodic sequence f (docs/33-trigger.md
-    section 1 hysteresis, slope)"""
+    """ramp phases u at which the edge trigger fires on the periodic sequence f (docs/33-trigger.md,
+    "Contract", hysteresis, slope)"""
     st = hysteresis(f * 3, hi, lo)[256:]           # the first period settles the state
     return [u for u in range(256) if st[u + 256] != st[u + 255] and st[u + 256] != falling]

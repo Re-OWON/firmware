@@ -39,7 +39,7 @@ def none_rows_cases(bench):
     out.append(bench.damaged("TRIGMEAN", "clean ramp, front end ignored", case("row_trig_mean", [0xFF80, 0xFF80, 0x04])))
     out.append(bench.damaged("TRIGMEAN", "ch1 / ch2 swapped", case("row_trig_mean", [0xFF8A, 0xFF89, 0x04])))
     # STATUS before / after the force: 0x04 = trig_wait inside the power-up timeout, 0x06 = +
-    # done_any (docs/46-register-map.md section 3)
+    # done_any (docs/46-register-map.md, "status (0x0E), events (0x0F)")
     out.append(bench.good("CMDFORCE", "0x04 -> 0x06, one take", case("row_cmd_force", [0x04, 0x06])))
     out.append(bench.damaged("CMDFORCE", "force without effect", case("row_cmd_force", [0x04, 0x04])))
     out.append(bench.damaged("CMDFORCE", "trig_wait 0 at power-up", case("row_cmd_force", [0x00, 0x02])))

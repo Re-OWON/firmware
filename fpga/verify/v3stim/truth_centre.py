@@ -46,26 +46,26 @@ def centre_rows(report, name, d, ref=None):
     """TRIGPOS and CENTRE of one centre_* list; ref = the centre_dual_zip pickle (lane floors).
     TRIGPOS: centre_* lists (tests.rs: falling trigger on the default ramp, Normal sweep; MONO, no
     TRIG): take 1 = PASS window of raw samples across the trigger; the trigger sample is sample
-    -win_offset of the window (row 0x50 as the take copied it, docs/47-record-contract.md section
-    7.3; every format). Per lane the single step below -half span at index w: w + 1 = -win_offset
-    exactly: tolerance 0 for DUAL, SINGLE (W 22 0001) and PEAK (W 23 0001), so a take shifted by one
-    sample fails; only the CENTRE column below keeps its wider tolerance. PEAK (centre_peak_zip):
-    the (min, max) pair holding the wrap reads (bottom, top), so the take drops into it and out of
-    it again: up to two drops within 2 samples, the first one counts. CENTRE: centre_* lists: the
-    wrap column in take 0 (header '# centre mode M ratio R win_len N'): ZIP = the first (max, min)
-    pair with max - min > half span or whose min lies more than half span below the previous pair's
-    max (the wrap on a pair boundary), column = pair x 300 / (n / 2); PASS = first point after the
-    drop, point x 300 / n; INTERP (take 0 = the interp_source PASS take) = (index - 3 - SPARE) x
-    ratio x 300 / win_len. Target column 150 (centre_hpos: h_pos +2 div = trigger 2 div right of the
-    centre, mcu Window::at, = 200) within max(1 column, 1 sample in columns; SINGLE and PEAK 2
-    samples). centre_peak_zip = the fw's PEAK start (falling, Normal, K4, 500 us/div: ramp period
-    ~2097 samples < the 3000-sample display take, whose first wrap is the trigger one).
-    centre_hpos_min / centre_hpos_max (DUAL, tb 13 = zip 10, h_pos at the two ends of its range:
-    post the smallest / pre 0): the same TRIGPOS rule on a PASS take whose window stays inside the
-    record, with the extra headers '# centre target C|none' (the trigger marker column of the
-    display take, mcu Window::at; none = the trigger lies outside the shown window: then no CENTRE
-    row, an INFO line instead) and '# hpos ..' (information). TRIGPOS with win_offset 0 (max: the
-    trigger is the take's first sample): no wrap in the take, and the lane floor (take minimum)
+    -win_offset of the window (row 0x50 as the take copied it, docs/47-record-contract.md, "Window
+    and FIFO"; every format). Per lane the single step below -half span at index w: w + 1 =
+    -win_offset exactly: tolerance 0 for DUAL, SINGLE (W 22 0001) and PEAK (W 23 0001), so a take
+    shifted by one sample fails; only the CENTRE column below keeps its wider tolerance. PEAK
+    (centre_peak_zip): the (min, max) pair holding the wrap reads (bottom, top), so the take drops
+    into it and out of it again: up to two drops within 2 samples, the first one counts. CENTRE:
+    centre_* lists: the wrap column in take 0 (header '# centre mode M ratio R win_len N'): ZIP =
+    the first (max, min) pair with max - min > half span or whose min lies more than half span below
+    the previous pair's max (the wrap on a pair boundary), column = pair x 300 / (n / 2); PASS =
+    first point after the drop, point x 300 / n; INTERP (take 0 = the interp_source PASS take) =
+    (index - 3 - SPARE) x ratio x 300 / win_len. Target column 150 (centre_hpos: h_pos +2 div =
+    trigger 2 div right of the centre, mcu Window::at, = 200) within max(1 column, 1 sample in
+    columns; SINGLE and PEAK 2 samples). centre_peak_zip = the fw's PEAK start (falling, Normal, K4,
+    500 us/div: ramp period ~2097 samples < the 3000-sample display take, whose first wrap is the
+    trigger one). centre_hpos_min / centre_hpos_max (DUAL, tb 13 = zip 10, h_pos at the two ends of
+    its range: post the smallest / pre 0): the same TRIGPOS rule on a PASS take whose window stays
+    inside the record, with the extra headers '# centre target C|none' (the trigger marker column of
+    the display take, mcu Window::at; none = the trigger lies outside the shown window: then no
+    CENTRE row, an INFO line instead) and '# hpos ..' (information). TRIGPOS with win_offset 0 (max:
+    the trigger is the take's first sample): no wrap in the take, and the lane floor (take minimum)
     within one code of the floor of take 1 of centre_dual_zip (post-wrap bottom, same front end);
     Weak point: that only bounds the trigger to within ~1 code (~40 samples) after the wrap. The
     lengths are the EXTENT row's."""
@@ -130,15 +130,16 @@ def seg_rows(report, name, d):
     record at the segment's ring position (an unwritten segment = flat, no wrap); weak point: the
     ramp is periodic, so segment k's record equals any other's within the sampling phase, a wrong
     but written segment passes SEGPOS; SEGTIME separates them: SEGTIME the 40-bit SEG_TIME (0x54 lo,
-    0x55 mid, 0x56 hi [7:0]), copied at the write of SEG_SEL k (docs/47-record-contract.md section
-    7.2; the list writes 0x53 before each three reads): k = 0 reads 0; else a whole number m of ramp
-    periods (every segment triggers on a ramp wrap, the falling level crossing) within 2 sample
-    intervals (2 x (SAMPLE_RELOAD + 1) clocks: each trigger lands on the first sample after its
-    wrap; a SINGLE element = 2 samples), m >= k, m strictly increasing with k (segments fill in
-    order, one trigger each); SEGREWIN (header '# seg rewindow off O len L', O in samples, L in FIFO
-    words): the raw claim's STATUS read has take_ready, the STATUS read after the 0x5B write has it
-    again, the win_offset at 0x5B is O above the last hold take's, and the L words popped after the
-    re-window equal the last hold take from sample O on (the same segment record, no new take)."""
+    0x55 mid, 0x56 hi [7:0]), copied at the write of SEG_SEL k (docs/47-record-contract.md, "When a
+    row takes effect"; the list writes 0x53 before each three reads): k = 0 reads 0; else a whole
+    number m of ramp periods (every segment triggers on a ramp wrap, the falling level crossing)
+    within 2 sample intervals (2 x (SAMPLE_RELOAD + 1) clocks: each trigger lands on the first
+    sample after its wrap; a SINGLE element = 2 samples), m >= k, m strictly increasing with k
+    (segments fill in order, one trigger each); SEGREWIN (header '# seg rewindow off O len L', O in
+    samples, L in FIFO words): the raw claim's STATUS read has take_ready, the STATUS read after the
+    0x5B write has it again, the win_offset at 0x5B is O above the last hold take's, and the L words
+    popped after the re-window equal the last hold take from sample O on (the same segment record,
+    no new take)."""
     h, hc = seg_headers(d["list"]), centre_headers(d["list"])
     tk, sels = d["takes"], h.get("sels", [])
     rows = take_rows(d["list"])
@@ -186,7 +187,7 @@ def seg_rows(report, name, d):
         words = [r["value"] for r in after if r["reg"] == 0x5E]
         o, n, single = h["rw_off"], h["rw_len"], tk[-1]["fmt"] == "SINGLE"
         pops = [s8(w >> 8 * b) for w in words for b in (0, 1)] if single else None
-        # docs/47-record-contract.md section 7.3 FIFO
+        # docs/47-record-contract.md, "Window and FIFO"
         pops = [pops] if single else [[s8(w) for w in words], [s8(w >> 8) for w in words]]
         want = [v[o:o + (2 * n if single else n)] for v in tk[-1]["lanes"]]
         moved = s16(rewindow_offset(d["list"]) - rows[-1][0x50])
@@ -213,10 +214,11 @@ def lane_row(report, load):
     ramp sh 0, s1 '# ramp bofs 1' = the merged a, b stream of s0 one sample earlier, so the wrap
     edge falls on pair sample 0 (group a) in s0 and on pair sample 1 (group b) in s1, trigger.py
     stage 1): both lists write the same registers, 2 PASS takes across the trigger each. Trigger
-    sample = 2 x take_ref + lane (docs/47-record-contract.md section 7.3), so the first sample after
-    the wrap drop (step below -half span) is sample -win_offset of the window in all 4 (2 lists x 2
-    takes; all 4 equal but off by one = FAIL), whatever its pair position. A read-out that places
-    the window from the trigger element only (no lane) reads the s1 edge one index later: FAIL."""
+    sample = 2 x take_ref + lane (docs/47-record-contract.md, "Window and FIFO"), so the first
+    sample after the wrap drop (step below -half span) is sample -win_offset of the window in all 4
+    (2 lists x 2 takes; all 4 equal but off by one = FAIL), whatever its pair position. A read-out
+    that places the window from the trigger element only (no lane) reads the s1 edge one index
+    later: FAIL."""
     det, pos = [], []
     for name, bofs in LANE_LISTS:
         d = load.get(name)

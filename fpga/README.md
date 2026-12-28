@@ -139,8 +139,8 @@ counts.
   `WSTREAM`) and the source of each read row (`STATUS_FIELDS` or `own_read`). `top.py` builds the
   facade with it (one register per settings row at its own address); the block settings / status
   records and `iface.Commands` are built from it; the MCU constants (`regs`) are generated from it
-  at every build (`mcu/regs/build.rs` runs `gen_regs.py`); the docs/46 register tables (sections 1
-  to 4) are generated from it (`DOC_*` notes, `IMAGE_KINDS`):
+  at every build (`mcu/regs/build.rs` runs `gen_regs.py`); the docs/46 register tables ("Base ABI"
+  to "Block windows") are generated from it (`DOC_*` notes, `IMAGE_KINDS`):
   `python3 -I fpga/hds307s/regmap_v3.py --write-docs` rewrites them, the plain run fails when
   docs/46 is stale.
 

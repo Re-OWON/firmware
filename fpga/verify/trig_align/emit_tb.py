@@ -3,7 +3,8 @@
 # as the trigger bench) connected by `raw`, as fpga/hds307s/top.py connects them, and
 # trig_align_n.vh in OUTDIR with the timing numbers the bench takes from the package (never typed in
 # the bench): FE_REC_D, FE_SETTLE_CLOCKS, TR_LATENCY, TRIG_AHEAD (Trigger.AHEAD, the contract's
-# bound, docs/47-record-contract.md section 1). The package hds307s is taken from the current
+# bound, docs/47-record-contract.md, "Element stream and trigger"). The package hds307s is taken
+# from the current
 #   directory: cd fpga && "$AMARANTH_PY" verify/trig_align/emit_tb.py OUTDIR
 import os, sys
 sys.path.insert(0, os.getcwd())

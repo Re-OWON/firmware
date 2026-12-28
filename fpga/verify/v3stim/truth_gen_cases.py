@@ -9,7 +9,7 @@ def gen_rows_cases(bench):
     """GEN* rows: synthetic DAC streams of the checked-in lists from the docs/42-gen.md model: plain
     playback = table point (phase >> 30) of the staircase (clean jumps: a segment plays its lower
     point, gen_core.py weight 0 at jump position 7) through gen_stage; burst gate = phase held at 0
-    outside [start, start + N x P) (docs/42-gen.md section 3)"""
+    outside [start, start + N x P) (docs/42-gen.md, "Burst gate")"""
     def case(name, blocks, pts_fix=None, n_cut=0, gain_fix=None, text_fix=None, step_fix=None):
         text = lst(name)
         text = text_fix(text) if text_fix else text

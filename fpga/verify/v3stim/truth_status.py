@@ -3,12 +3,12 @@ from signs import s16
 from truth_rows import ST_DONE_ANY, ST_TRIG_WAIT, fe_code, reads_of, reload_of, ring_elements, take_rows
 from truth_text import list_regs
 
-# EVENTS 0x0F, docs/46-register-map.md section 3
+# EVENTS 0x0F, docs/46-register-map.md, "status (0x0E), events (0x0F)"
 EV_RECORD_DONE, EV_UNDERRUN, EV_OVERRUN = 0x01, 0x08, 0x10
 STATS_WINDOW = 1 << 23        # docs/37-stats.md counter: window = 2 ticks = 2^23 core clocks
 # trig_mean integer part (8.8 high byte) of whole sawtooth periods (none_rows TRIGMEAN)
 MEAN_RAMP = -1
-# docs/47-record-contract.md section 3 state PRE; the number = LATENCY of the class
+# docs/47-record-contract.md, "Record", state FILL; the number = LATENCY of the class
 # Trigger of the trigger block
 TRIG_LATENCY = 6
 
@@ -32,8 +32,8 @@ def cut_wait_us(text):
 # STATUS read; three events::EventCounts::poll reads, each followed by a clear write of every
 # defined bit):
 #   DONEANY   STATUS [1] done_any = 1 after the take (a finished record exists).
-#   TRIGWAIT  STATUS [2] = 1 (docs/46-register-map.md section 3: the ramp crosses the level once
-#             per 4.2 ms period, inside the 0.537 s auto timeout).
+#   TRIGWAIT  STATUS [2] = 1 (docs/46-register-map.md, "status (0x0E), events (0x0F)": the ramp
+#             crosses the level once per 4.2 ms period, inside the 0.537 s auto timeout).
 #   EVRECDONE poll 1 [0] record done = 1.
 #   EVUNDER   poll 2 [3] = 0 (no FIFO read since the clear), poll 3 [3] = 1 (one pop after the
 #             release = an empty FIFO).
@@ -51,15 +51,15 @@ def cut_wait_us(text):
 # row_cmd_force (Normal tb 3, '# ramp on 0' = flat input; the take is written before the force,
 # 'P' pops it):
 #   CMDFORCE  STATUS before acquire::force_trigger: done_any 0 and trig_wait [2] = 1
-#             (docs/33-trigger.md section 1 row trig_wait: the source CH1's enable until the 64th
+#             (docs/33-trigger.md, "Contract", row trig_wait: the source CH1's enable until the 64th
 #             auto tick after the last real event, and power-up counts as one: 2^26 clocks = 537
 #             ms; the read is ~2 ms after power-up); after it: done_any 1 and trig_wait still 1
 #             (forced events do not restart it, same row); the one pending take completes with
 #             samples (no BAD take; judge()).
 # row_ref_ptr (refwave::upload slot 3: span_ptr lane 6 + 300 words, the port wraps to lane 3):
 #   REFPTR    poll 1 [4] stream overrun = 0 (a wrap by data words never sets it), poll 2 after
-#             span_ptr lane 6 column 300 [4] = 1 (docs/46-register-map.md §3: a pointer row
-#             written beyond its stream).
+#             span_ptr lane 6 column 300 [4] = 1 (docs/46-register-map.md, "status (0x0E), events
+#             (0x0F)": a pointer row written beyond its stream).
 # row_stats (base start DUAL, 400 ms: the second counter window after the first edge levels,
 # 302-369 ms, docs/37-stats.md; stats_regs snap + read_stats ch 0, 1 = 8 reads: events hi, lo,
 # ticks hi, lo

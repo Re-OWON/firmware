@@ -2,7 +2,7 @@
 of them (make_takes, write_pkl, ramp), the rows the judge gives a directory of pickles (run_dir) and
 the table of the cases of one run (Bench). The take maker derives take_start / take_ref / take_len /
 fmt / zip_m1 / triggered from the list's own rows by the record contract
-(docs/47-record-contract.md section 7): pre + trigger + post in the ring of the format."""
+(docs/47-record-contract.md, "Record"): pre + trigger + post in the ring of the format."""
 import contextlib
 import io
 import os
@@ -27,7 +27,7 @@ def fmt_of(r):
 
 def make_take(r, lanes, shift=0, **over):    # take i of a run is a newer record: start i
     """one take as replay.py keeps it, made with the rows r (take_rows) the way
-    docs/47-record-contract.md section 7 says: the record holds pre elements, the trigger element
+    docs/47-record-contract.md, "Record" says: the record holds pre elements, the trigger element
     and post elements (the whole ring when they do not fit), start 0, take_ref = the element after
     the newest one's position of the trigger element; lanes = signed samples (SINGLE: one lane of 2
     n)"""

@@ -1,4 +1,4 @@
-# Shared interfaces of the FPGA blocks (spec: docs/31; a "§N" heading below = docs/31 section N).
+# Shared interfaces of the FPGA blocks (spec: docs/31-interfaces.md).
 # Contents: the clock domain names, the stream / port signatures between blocks (sample streams,
 # trigger, record slots, sample store, recorder parts, write streams, read window, pad groups) and
 # the packed register rows PeakRow and FeRow. No register table here: a block's settings and status
@@ -22,7 +22,7 @@ XY_SIZE = 200                       # plane rows / columns in pixels
 XY_ROW_BITS = XY_SIZE // 2          # bits per plane row
 XY_PLANE = XY_SIZE * XY_ROW_BITS    # plane bits
 
-# ---- §1 sample streams ---------------------------------------------------------------------------
+# ---- sample streams ---------------------------------------------------------------------------
 # element index, wraps mod 2^17. Compared by equality or by the difference mod 2^17: `a` is at or
 # past `b` if (a - b) mod 2^17 < 2^16; never by a plain < or >
 IDX_BITS = 17
@@ -46,7 +46,7 @@ RawBeat = data.StructLayout({
 })
 RawStream = wiring.Signature({"beat": Out(RawBeat)})   # valid every clock
 
-# ---- §2 trigger (source = trigger) ---------------------------------------------------------------
+# ---- trigger (source = trigger) ---------------------------------------------------------------
 TriggerPort = wiring.Signature({
     "arm": In(1),                   # level from the recorder
     "event": Out(1),                # 1-clock pulse, at most one per arm rise
@@ -58,7 +58,7 @@ TriggerDebug = wiring.Signature({
     "forced": Out(1),               # with event: no edge, the auto timeout or the force command
 })
 
-# ---- §3 readers of the store and the take port ---------------------------------------------------
+# ---- readers of the store and the take port ---------------------------------------------------
 # READERS = the reader ports of the slot manager and the store, in the order of their priority.
 # These two only: the choice of the reader in slot_manager.py is written for two (assert there), so
 # a third one needs a new choice, too, not only a name here
@@ -67,7 +67,7 @@ N_READERS = len(READERS)
 
 SEG_LOG2_MAX = 4                    # at most 2^4 = 16 segments (segment table depth)
 
-# ---- §4 sample store (source = recorder / reader) ------------------------------------------------
+# ---- sample store (source = recorder / reader) ------------------------------------------------
 STORE_ADDR_BITS = 16                # byte address over the 64K store
 
 
@@ -83,8 +83,8 @@ def ring_geometry(n, ring, bits):
     return mask, base
 
 
-# clocks from an accepted request to rvalid (docs/47 section 2.1: address register, RAM, RAM output
-# register, row mux register)
+# clocks from an accepted request to rvalid (docs/47-record-contract.md, "Store read port": address
+# register, RAM, RAM output register, row mux register)
 STORE_READ_LAT = 4
 StoreWrite = wiring.Signature({
     "we": Out(1),
@@ -93,7 +93,8 @@ StoreWrite = wiring.Signature({
     "data": Out(data.ArrayLayout(8, 4)),
     "wide": Out(1),                 # 0: 2 bytes (DUAL/SINGLE), 1: 4 bytes (PEAK)
 })
-# one port per reader (docs/47 section 2.1). The turn goes round the readers whether they ask or not
+# one port per reader (docs/47-record-contract.md, "Store read port"). The turn goes round the
+# readers whether they ask or not
 StoreRead = wiring.Signature({
     "valid": Out(1),                # level; may fall without having been accepted
     "ready": In(1),                 # this reader's turn: valid & ready = accepted
@@ -102,14 +103,15 @@ StoreRead = wiring.Signature({
     "rdata": In(data.ArrayLayout(8, 4)),   # in the clock of rvalid only
 })
 
-# ---- recorder parts and take port (docs/47 section 4.2 = connections, section 5.1 = timing) ------
+# ---- recorder parts and take port (docs/47-record-contract.md) ----------------------------------
+# connections: "Parts and their ports" there, clock by clock: "Timing"
 # The recorder is three blocks: the slot manager decides (which ring, who owns it), the record
 # writer writes one record into one ring, the segment table keeps what is known about each finished
 # ring. The store is split into 2^n rings, n = 0 .. SEG_LOG2_MAX. Commands reach the writer and the
 # manager's state one clock later; only the choice of a START or FINISH looks at the inputs run,
-# stop_req and restart themselves (docs/47 section 4.2). Every output is a register or logic behind
-# registers of its own block, with one exception: TableAccess.rd_extent, a table read in the clock
-# of its address.
+# stop_req and restart themselves (docs/47-record-contract.md, "Parts and their ports"). Every
+# output is a register or logic behind registers of its own block, with one exception:
+# TableAccess.rd_extent, a table read in the clock of its address.
 RING_BITS = SEG_LOG2_MAX            # ring number 0 .. 15
 # element position in a ring: the largest ring has 32768 elements
 POS_BITS = STORE_ADDR_BITS - 1
@@ -265,11 +267,11 @@ RecordCapturePorts = wiring.Signature({
     "trace": Out(RecordTrace),
 })
 
-# ---- §6 settings, commands, write streams (source = facade) --------------------------------------
+# ---- settings, commands, write streams (source = facade) --------------------------------------
 # Smallest distance of two bus writes at the write event, in core clocks: what a block starts on a
 # write must be finished (or able to take the next one) this many clocks later. The firmware's
-# writes take 16 HCLK = 133 ns = 16 clocks, the fastest write the console can select 12 HCLK = 100
-# ns = 12 clocks (docs/41 section 2; asserted by fpga/verify/facade).
+# writes take 16 HCLK = 133 ns = 16 clocks, the fastest of the facade bench (data setup 6 HCLK)
+# 12 HCLK = 100 ns = 12 clocks (docs/41-facade.md, "Bus timing"; asserted by fpga/verify/facade).
 WRITE_GAP_MIN = 10
 # Clocks from the pad register to the corrected sample of the front end (FrontEnd.sample_path). The
 # rows of that path (offset, clamp, gain, GND) apply at their write and are not in the settle count
@@ -342,7 +344,7 @@ class FeRow(data.Struct):
     gain: 3
 
 
-# ---- §7 read window (source = block) -------------------------------------------------------------
+# ---- read window (source = block) -------------------------------------------------------------
 FifoRead = wiring.Signature({"data": Out(16), "valid": Out(1), "pop": In(1)})
 
 # ---- block-pair and pad interfaces ---------------------------------------------------------------

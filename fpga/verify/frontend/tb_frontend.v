@@ -1,13 +1,14 @@
-// frontend block tb (docs/32-frontend.md §4; run by frontend/verify.sh): emitted frontend.v against
-// a behavioural model of the arithmetic, the ADC input stage and the rec/raw stream rules
-// (docs/31-interfaces.md §1). One line per failure ("BAD ..."), counts at the end.
+// frontend block tb (docs/32-frontend.md, "Verification"; run by frontend/verify.sh): emitted
+// frontend.v against a behavioural model of the arithmetic, the ADC input stage and the rec/raw
+// stream rules (docs/31-interfaces.md, "Sample streams"). One line per failure ("BAD ..."), counts
+// at the end.
 `timescale 1ns/1ps
 `include "fields.vh"
 // FE_REC_D, FE_SETTLE_CLOCKS, LP_LATENCY, WRITE_GAP_MIN, FE_RESTART_CLOCKS (emit_n.py: from the
 // package, no typed copy)
 `include "frontend_n.vh"
 module tb_frontend;
-  localparam LAT = 7;                         // pad sample -> raw lane (docs/32-frontend.md §2)
+  localparam LAT = 7;                // pad sample -> raw lane (docs/32-frontend.md, "Inside")
   reg clk = 0, rst = 0, restart = 0;
   reg [7:0] adc_a = 0, adc_b = 0;
   reg [`SETTINGS_W-1:0] settings = 0;
@@ -54,12 +55,12 @@ module tb_frontend;
   localparam REC_D = `FE_REC_D;
   reg [7:0] ea, eb, mn_a, mx_a, mn_b, mx_b, l0, l1, l2, l3; reg [1:0] fmt;
   integer k, j, n;
-  // hi-res (docs/32-frontend.md §2): 0x23 [4:1] = k, [0] = peak; outside PEAK a stored sample =
-  // (sum of the last min(2^k, interval) raw samples of its interval + 2^(k-1)) >> k. wr_cyc = clock
-  // of the last set_hires write: an element is checked only when the element before it left >= 8
-  // clocks after the write (that element's end applied the new settings, 2 stage registers + REC_D
-  // + 1 < 8), raw.single likewise; n_chk = checked elements; kchg = a k change pending (set_k): an
-  // element may still carry k_old, at most 2 of them, then only the new k
+  // hi-res (docs/32-frontend.md, "Inside"): 0x23 [4:1] = k, [0] = peak; outside PEAK a stored
+  // sample = (sum of the last min(2^k, interval) raw samples of its interval + 2^(k-1)) >> k.
+  // wr_cyc = clock of the last set_hires write: an element is checked only when the element before
+  // it left >= 8 clocks after the write (that element's end applied the new settings, 2 stage
+  // registers + REC_D + 1 < 8), raw.single likewise; n_chk = checked elements; kchg = a k change
+  // pending (set_k): an element may still carry k_old, at most 2 of them, then only the new k
   integer wr_cyc = -1000000, n_chk = 0, kk, k_old = 0, kchg = 0, kchg_old = 0, old_iv = 1, m_new, m_old;
   reg [7:0] e0, e1, o0, o1; reg [1:0] efmt;
   function [7:0] wmean(input integer endc, input integer kw, input integer len, input integer grp);
@@ -181,8 +182,8 @@ module tb_frontend;
   task set_acq(input integer div, input integer spc, input integer mode);
     begin
       @(negedge clk); #1; `F_SAMPLE_DIV = div; `F_INTERLEAVE = (spc >> 1) & 1; `F_PEAK = mode; lpk = 0;
-      // interface v3 (docs/46-register-map.md §4): 0x20/0x21 = interval - 1 for every mode (the MCU
-      // doubles dual PEAK)
+      // interface v3 (docs/46-register-map.md, "Block windows"): 0x20/0x21 = interval - 1 for every
+      // mode (the MCU doubles dual PEAK)
       interval = div + 1;
       skip = 3 * 16 + LAT + 4; last_valid = -1;
     end
