@@ -1,5 +1,5 @@
-//! Watchdog and the power key, shared by the own bootloader and the RAM loader: one source, so both
-//! kick the same free watchdog and switch the unit off on the same key press.
+//! Watchdog and the power key, shared by the app, the own bootloader and the RAM loader: one
+//! source, so all kick the same free watchdog and switch the unit off on the same key press.
 
 use crate::clock;
 use crate::gpio::PortA;

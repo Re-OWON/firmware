@@ -5,8 +5,13 @@ feature `test-support`. Tests: host tests in `fw` and `boot`.
 
 ## Modules
 
-- `clock`: 120 MHz set-up, cycle counter, watchdog
-- `ports`: GPIO ports, RCU; `gpio`: pin modes, port A with its power key and power hold
-- `nor`: the SPI0 NOR transfer and its commands; `drive_flash`: the SPI0 user drive
-- `adc`: the battery ADC and the external-power sense; `config_flash`: SPI1, the FPGA configuration flash (id, read and CRC only; pin release)
+- `adc`: the battery ADC and the external-power sense
+- `clock`: 120 MHz set-up, cycle counter, watchdog kick
+- `config_flash`: SPI1, the FPGA configuration flash (id, read and CRC only; pin release)
+- `drive_flash`: the SPI0 user drive
+- `gpio`: pin modes, port A with its power key and power hold
+- `host`, `nor_host`: host doubles of the register blocks and the NOR chip (feature `test-support`)
 - `msc`: USB mass storage (feature `mass-storage`); the guard of the calibration file (feature `table-guard`, app only)
+- `nor`: the SPI0 NOR transfer and its commands
+- `ports`: GPIO ports, RCU
+- `power`: the watchdog start and the power key, shared with the RAM loader

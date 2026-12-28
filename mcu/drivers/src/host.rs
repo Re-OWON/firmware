@@ -10,7 +10,7 @@ use std::boxed::Box;
 /// # Safety
 /// Every field is a plain integer cell or reserved bytes: zeros are a valid value.
 pub unsafe trait Registers {}
-// SAFETY: svd2rust blocks of `Reg` cells over u32 and reserved byte arrays (all three).
+// SAFETY: svd2rust blocks of `Reg` cells over u32 and reserved byte arrays (all four).
 unsafe impl Registers for pac::gpioa::RegisterBlock {}
 // SAFETY: as above.
 unsafe impl Registers for pac::rcu::RegisterBlock {}

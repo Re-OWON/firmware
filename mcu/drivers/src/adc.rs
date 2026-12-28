@@ -1,11 +1,11 @@
 //! Battery monitor ADC. ADC0 channel 15 = PC5 = battery divider; channel 17 = VREFINT (1.20 V
 //! nominal) -> VDDA_mV = 1200 * 4095 / raw17; battery_mV = raw15 * VDDA_mV / 4095 * k, k = 1.459
-//! (`millivolts` below, INFERRED: calibration against the cell).
-//! PB0 = external power sense, input with pull-up: 0 = USB/charger power present.
+//! (`millivolts` below). HYPOTHESIS: k is the divider ratio; a calibration against the cell would
+//! prove it. PB0 = external power sense, input with pull-up: 0 = USB/charger power present.
 //! Regular group, software trigger (ETERC + ETSRC = SWRCST), longest sample time (239.5 cycles),
 //! ADC clock = APB2 / 16 = 7.5 MHz: 239.5 cycles = 32 us >= the 17.1 us minimum sample time of
-//! VREFINT. TSVREN is set before calibration and left to settle (>= 10 us; 100 us here); the first
-//! conversion after a channel switch is discarded; every wait is bounded.
+//! VREFINT. TSVREN is set before calibration and left to settle (start-up time at most 10 us;
+//! 100 us here); the first conversion after a channel switch is discarded; every wait is bounded.
 
 use crate::gpio::PinMode;
 use crate::ports::{PortB, PortC};
