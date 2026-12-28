@@ -397,13 +397,11 @@
 "stats_ch2_sch",
 "trigger_timed",
 "trigger_serial_94_i2c_start",
-"trigger_serial_94_level",
 "trigger_serial_94_open_edge",
 "trigger_serial_94_line_changed",
 "trigger_above",
 "trigger_deep",
 "trigger_clock_level",
-"trigger_serial_94_clock_level",
 "trigger_inside",
 "trigger_zone_lo",
 "trigger_zone_hi"

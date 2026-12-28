@@ -144,6 +144,13 @@ module tb_trigger;
   endtask
 
   integer seg, wave, slope, srcsel, evcount, delay, nforced, ev_t;
+  integer sum_a, sum_b;      // one signal period of each lane: 16 x its mean
+  integer exp_forced_after;  // clocks from the event to the forced one of the auto timeout
+  integer exp_events;        // events the row waits for
+  integer n_wrong;           // events that are not the expected one
+  integer n_forced_lane0;    // forced events with lane 0
+  reg [6:0] exp_hits;        // the levels of `probe` that give an event (`hits`)
+  reg [15:0] wait_source_on; // trig_wait before the source goes off
   initial begin
     // ---- phase B: relative levels; period-16 signals with one -128 sample (state resync), constant means. Every
     // segment starts with 700 clocks without compare, in which model and trigger reach the same state --------
@@ -159,14 +166,14 @@ module tb_trigger;
         k = t % 16;
         beat(k == 0 ? -128 : (k * slope) % 90 - 20 + seg, k == 0 ? -128 : 40 - (k * 5 + seg) % 70);
         if (t == 650) begin   // model means = the period-16 average, compared with trig_mean_ch1 / trig_mean_ch2
-          s0 = 0; s1 = 0;
+          sum_a = 0; sum_b = 0;
           for (i = 0; i < 16; i = i + 1) begin
-            s0 = s0 + (i == 0 ? -128 : (i * slope) % 90 - 20 + seg);
-            s1 = s1 + (i == 0 ? -128 : 40 - (i * 5 + seg) % 70);
+            sum_a = sum_a + (i == 0 ? -128 : (i * slope) % 90 - 20 + seg);
+            sum_b = sum_b + (i == 0 ? -128 : 40 - (i * 5 + seg) % 70);
           end
-          mean_a = s0 >>> 4; mean_b = s1 >>> 4;   // integer part (floor): the relative-level model
-          if (status[31:16] !== ((s0 * 16) & 16'hffff) || status[47:32] !== ((s1 * 16) & 16'hffff)) begin   // 8 fraction bits
-            bad = bad + 1; $display("BAD mean %h %h exp %0d %0d (x16)", status[31:16], status[47:32], s0, s1);
+          mean_a = sum_a >>> 4; mean_b = sum_b >>> 4;   // integer part (floor): the relative-level model
+          if (status[31:16] !== ((sum_a * 16) & 16'hffff) || status[47:32] !== ((sum_b * 16) & 16'hffff)) begin   // 8 fraction bits
+            bad = bad + 1; $display("BAD mean %h %h exp %0d %0d (x16)", status[31:16], status[47:32], sum_a, sum_b);
           end else ok = ok + 1;
         end
       end
@@ -182,11 +189,11 @@ module tb_trigger;
       for (t = 0; t < 700; t = t + 1) begin
         beat(pat(seg, t % 16, 0), pat(seg, t % 16, 1));
         if (t == 600) begin
-          s0 = 0; s1 = 0;
-          for (i = 0; i < 16; i = i + 1) begin s0 = s0 + pat(seg, i, 0); s1 = s1 + pat(seg, i, 1); end
-          if (status[31:16] !== ((s0 * 16) & 16'hffff) || status[47:32] !== ((s1 * 16) & 16'hffff)) begin
+          sum_a = 0; sum_b = 0;
+          for (i = 0; i < 16; i = i + 1) begin sum_a = sum_a + pat(seg, i, 0); sum_b = sum_b + pat(seg, i, 1); end
+          if (status[31:16] !== ((sum_a * 16) & 16'hffff) || status[47:32] !== ((sum_b * 16) & 16'hffff)) begin
             bad = bad + 1; $display("BAD mean16 seg %0d %h %h exp %h %h", seg, status[31:16], status[47:32],
-                                    (s0 * 16) & 16'hffff, (s1 * 16) & 16'hffff);
+                                    (sum_a * 16) & 16'hffff, (sum_b * 16) & 16'hffff);
           end else ok = ok + 1;
         end
       end
@@ -214,22 +221,22 @@ module tb_trigger;
       else ok = ok + 1;
     end
     // the source goes off 20 clocks after a real event, long before the timeout: the next tick forces
-    // all the same. i = trig_wait with the source still on: the timeout has not run out
+    // all the same. trig_wait with the source still on: the timeout has not run out
     for (t = 0; t < 8; t = t + 1) beat(0, 0);
     arm = 1; evcount = 0; nforced = 0; delay = 0;
     beat(0, 110);
     for (t = 0; t < 20; t = t + 1) beat(0, 0);
-    i = trig_wait;
+    wait_source_on = trig_wait;
     @(negedge clk); arm = 0; `F_CH_ENABLE = 0;
     @(negedge clk); arm = 1;
     for (t = 0; t < 150; t = t + 1) begin
       beat(0, 0);
       if (ev) begin evcount = evcount + 1; nforced = nforced + forced; if (t > delay) delay = t; end
     end
-    if (i !== 1 || evcount !== 1 || nforced !== 1 || delay > 70) begin
+    if (wait_source_on !== 1 || evcount !== 1 || nforced !== 1 || delay > 70) begin
       bad = bad + 1;
       $display("BAD source off within the timeout: trig_wait %0d before, %0d events, %0d forced, delay %0d",
-               i, evcount, nforced, delay);
+               wait_source_on, evcount, nforced, delay);
     end else ok = ok + 1;
     @(negedge clk); arm = 0; `F_CH_ENABLE = 2;
     // the timeout is counted in ticks: event at four places of the tick period (tb_time when its edge is driven: 28, and
@@ -239,13 +246,15 @@ module tb_trigger;
       arm = 0; for (t = 0; t < 8; t = t + 1) beat(0, 0);
       while (tb_time[5:0] != (k == 0 ? 28 : 58 + k)) beat(0, 0);
       lb = 110; ev_t = T + `REF_LATENCY; delay = 0;
-      i = k == 0 ? 545 : (k == 1 ? 514 : (k == 2 ? 577 : 576));
+      exp_forced_after = k == 0 ? 545 : (k == 1 ? 514 : (k == 2 ? 577 : 576));
       for (t = 0; t < 700 && !ev; t = t + 1) begin
         beat(0, 110); if (t == 10) arm = 1;
         if (t > 10 && trig_wait === 0 && delay == 0) delay = T - ev_t;
       end
-      if (!ev || !forced || T - ev_t !== i || delay !== i - 65) begin
-        bad = bad + 1; $display("BAD auto timeout k %0d: forced after %0d exp %0d, trig_wait low after %0d exp %0d", k, T - ev_t, i, delay, i - 65);
+      if (!ev || !forced || T - ev_t !== exp_forced_after || delay !== exp_forced_after - 65) begin
+        bad = bad + 1;
+        $display("BAD auto timeout k %0d: forced after %0d exp %0d, trig_wait low after %0d exp %0d",
+                 k, T - ev_t, exp_forced_after, delay, exp_forced_after - 65);
       end else ok = ok + 1;
     end
     // ---- phase D: normal mode, cmd_force, one event per arm, trig_wait --------------------------------------------
@@ -337,12 +346,12 @@ module tb_trigger;
     for (k = 0; k < 4; k = k + 1) begin
       @(negedge clk); `F_TRIG_SOURCE = k & 1; `F_TRIG_TYPE = (k & 2) ? 5 : 0;
       case (k)
-        0: begin probe(-128, -37, -36, 126, 127, 126, 127); i = 7'b1010000; end   // edge: 220 / 210, both 127
-        1: begin probe(127, 31, 36, 31, -128, -127, -128); i = 0; end       // edge: -220 / -230, both -128: always high
-        2: begin probe(-128, -41, -36, -41, 127, 126, 127); i = 0; end            // window: both 127, no band (wrapped: -36 / -46)
-        default: begin probe(127, 31, 36, 31, -128, -127, -128); i = 0; end       // window: both -128, no band
+        0: begin probe(-128, -37, -36, 126, 127, 126, 127); exp_hits = 7'b1010000; end   // edge: 220 / 210, both 127
+        1: begin probe(127, 31, 36, 31, -128, -127, -128); exp_hits = 0; end       // edge: -220 / -230, both -128: always high
+        2: begin probe(-128, -41, -36, -41, 127, 126, 127); exp_hits = 0; end            // window: both 127, no band (wrapped: -36 / -46)
+        default: begin probe(127, 31, 36, 31, -128, -127, -128); exp_hits = 0; end       // window: both -128, no band
       endcase
-      if (hits !== i[6:0]) begin bad = bad + 1; $display("BAD thresholds k %0d hits %b exp %b", k, hits, i[6:0]); end
+      if (hits !== exp_hits) begin bad = bad + 1; $display("BAD thresholds k %0d hits %b exp %b", k, hits, exp_hits); end
       else ok = ok + 1;
     end
     // relative sums just outside the 8-bit range on the timed types: 128 -> 127 (CH1, mean 120), -129 -> -128 (CH2,
@@ -351,15 +360,15 @@ module tb_trigger;
       @(negedge clk); `F_TRIG_TIME = (k == 3) ? 2 : 0; `F_TRIG_TYPE = (k == 3) ? 4 : 1;   // slope "> 2" / pulse "> 0"
       case (k)
         // 127 / 128 -> 127: only 127 is high, 126 ends the pulse
-        0: begin cfg(0, 0, 1); `F_TRIG_HI_CH1 = 7; `F_TRIG_LO_CH1 = 8; probe(-128, 126, -128, 127, 126, -128, -128); i = 7'b0010000; end
+        0: begin cfg(0, 0, 1); `F_TRIG_HI_CH1 = 7; `F_TRIG_LO_CH1 = 8; probe(-128, 126, -128, 127, 126, -128, -128); exp_hits = 7'b0010000; end
         // -100 / -129 -> -128: -110 holds the pulse, -128 ends it
-        1: begin cfg(1, 0, 1); `F_TRIG_HI_CH2 = 20; `F_TRIG_LO_CH2 = -9; probe(-128, 0, -110, -128, -110, 0, -128); i = 7'b1001000; end
+        1: begin cfg(1, 0, 1); `F_TRIG_HI_CH2 = 20; `F_TRIG_LO_CH2 = -9; probe(-128, 0, -110, -128, -110, 0, -128); exp_hits = 7'b1001000; end
         // falling, 128 -> 127 / 100: 126 holds the low pulse, 127 ends it; 101 does not start one, 100 does
-        2: begin cfg(0, 1, 1); `F_TRIG_HI_CH1 = 8; `F_TRIG_LO_CH1 = -20; probe(127, 100, 126, 127, 101, 100, 127); i = 7'b1001000; end
+        2: begin cfg(0, 1, 1); `F_TRIG_HI_CH1 = 8; `F_TRIG_LO_CH1 = -20; probe(127, 100, 126, 127, 101, 100, 127); exp_hits = 7'b1001000; end
         // rising slope, -100 / -128: the ramp over -110 is slow enough; the direct jump takes no time
-        default: begin cfg(1, 0, 1); `F_TRIG_HI_CH2 = 20; `F_TRIG_LO_CH2 = -9; probe(-128, -110, 0, -128, 0, -110, 0); i = 7'b0000100; end
+        default: begin cfg(1, 0, 1); `F_TRIG_HI_CH2 = 20; `F_TRIG_LO_CH2 = -9; probe(-128, -110, 0, -128, 0, -110, 0); exp_hits = 7'b0000100; end
       endcase
-      if (hits !== i[6:0]) begin bad = bad + 1; $display("BAD saturation k %0d hits %b exp %b", k, hits, i[6:0]); end
+      if (hits !== exp_hits) begin bad = bad + 1; $display("BAD saturation k %0d hits %b exp %b", k, hits, exp_hits); end
       else ok = ok + 1;
     end
     // serial type at relative levels, source CH1 / CH2: each line has the mean of its own channel. I2C, the two bits 1 0.
@@ -370,18 +379,18 @@ module tb_trigger;
       `F_TRIG_HI_CH1 = 0; `F_TRIG_LO_CH1 = k ? -40 : -30; `F_TRIG_HI_CH2 = 0; `F_TRIG_LO_CH2 = k ? -30 : -40;
       for (t = 0; t < 600; t = t + 1) beat(k ? -20 : 40, k ? 40 : -20);
       while (tb_time != 8) beat(k ? -20 : 40, k ? 40 : -20);        // the means hold for the row, as in `probe`
-      evcount = 0; nforced = 0;                                     // nforced: events that are not the expected one
+      evcount = 0; n_wrong = 0;
       for (t = 0; t < 40; t = t + 1) begin
         @(negedge clk);
-        if (ev) begin evcount = evcount + 1; if (forced || lane || tidx !== pidx) nforced = nforced + 1; end
+        if (ev) begin evcount = evcount + 1; if (forced || lane || tidx !== pidx) n_wrong = n_wrong + 1; end
         // rest 0-3, START 4 (the data falls), clock low 8-13, bit 1 at 14, clock low 18-23, bit 0 at 24 = the last sample
         i = (t < 4 || (t >= 11 && t < 21)) ? 40 : 0;                                            // data line
         j = (t < 8 || (t >= 14 && t < 18) || (t >= 24 && t < 28)) ? -20 : -80;                  // clock line
         la = k ? j : i; lb = k ? i : j; ridx = ridx + 1; if (t == 24) pidx = ridx;
         arm = 1;
       end
-      if (evcount !== 1 || nforced !== 0) begin
-        bad = bad + 1; $display("BAD relative serial source %0d: %0d events, %0d at a wrong place", k, evcount, nforced);
+      if (evcount !== 1 || n_wrong !== 0) begin
+        bad = bad + 1; $display("BAD relative serial source %0d: %0d events, %0d at a wrong place", k, evcount, n_wrong);
       end else ok = ok + 1;
     end
     // a write of level_mode on DC levels, no record: lanes at 40 for good (the means are 40), edge rising, armed. Absolute
@@ -410,9 +419,9 @@ module tb_trigger;
     for (k = 0; k < (LONG ? 4 : 3); k = k + 1) begin
       @(negedge clk); arm = 0; `F_TRIG_HOLDOFF = k == 3 ? 32'h100000 : k;
       for (t = 0; t < 8; t = t + 1) beat(-100, 100);
-      i = (k == 3) ? 1 : 4; j = 0; ev_t = 0;           // ev_t = clock of the last event (2^20: the gap is measured after the force row)
+      exp_events = (k == 3) ? 1 : 4; j = 0; ev_t = 0;           // ev_t = clock of the last event (2^20: the gap is measured after the force row)
       @(negedge clk); arm = 1;
-      for (t = 0; j < i && t < 3 * (32'h100000 + 8); t = t + 1) begin
+      for (t = 0; j < exp_events && t < 3 * (32'h100000 + 8); t = t + 1) begin
         beat(-100, 100);
         if (ev) begin
           if (forced) begin bad = bad + 1; $display("BAD forced event H %0d", `F_TRIG_HOLDOFF); end
@@ -422,7 +431,7 @@ module tb_trigger;
           ev_t = T; j = j + 1; arm = 0; @(negedge clk); arm = 1; la = -100; lb = 100;
         end
       end
-      if (j != i) begin bad = bad + 1; $display("BAD holdoff %0d: %0d events", `F_TRIG_HOLDOFF, j); end
+      if (j != exp_events) begin bad = bad + 1; $display("BAD holdoff %0d: %0d events", `F_TRIG_HOLDOFF, j); end
       // forced events are not gated (H = 2^20): right after the last real event a cmd_force fires 2 clocks after it
       @(negedge clk); arm = 0; `F_TRIG_SWEEP = 1; @(negedge clk); arm = 1; cmd[`C_CMD_FORCE] = 1; @(negedge clk); cmd[`C_CMD_FORCE] = 0;
       evcount = 0; nforced = 0;
@@ -444,9 +453,14 @@ module tb_trigger;
     for (k = 0; k < 8; k = k + 1) packed_ramp(0, 0, k);
     // a forced event has lane 0 also in the second interval
     @(negedge clk); arm = 0; second = 1; for (t = 0; t < 16; t = t + 1) beat(-100, -100);
-    arm = 1; beat(-100, -100); cmd[`C_CMD_FORCE] = 1; beat(-100, -100); cmd[`C_CMD_FORCE] = 0; evcount = 0; nforced = 0;
-    for (t = 0; t < 10; t = t + 1) begin beat(-100, -100); if (ev) begin evcount = evcount + 1; nforced = nforced + (forced && !lane); end end
-    if (evcount !== 1 || nforced !== 1) begin bad = bad + 1; $display("BAD packed force: %0d events, %0d forced with lane 0", evcount, nforced); end
+    arm = 1; beat(-100, -100); cmd[`C_CMD_FORCE] = 1; beat(-100, -100); cmd[`C_CMD_FORCE] = 0; evcount = 0; n_forced_lane0 = 0;
+    for (t = 0; t < 10; t = t + 1) begin
+      beat(-100, -100);
+      if (ev) begin evcount = evcount + 1; n_forced_lane0 = n_forced_lane0 + (forced && !lane); end
+    end
+    if (evcount !== 1 || n_forced_lane0 !== 1) begin
+      bad = bad + 1; $display("BAD packed force: %0d events, %0d forced with lane 0", evcount, n_forced_lane0);
+    end
     else ok = ok + 1;
     single = 0; packed = 0; second = 0; arm = 0;
     $display("RESULT ok=%0d bad=%0d", ok, bad);

@@ -27,6 +27,18 @@ frontend.py	window_mask_next.eq((Const(1, 16) << hires_s1) - 1)	window_mask_next
 # hi-res wins over PEAK
 frontend.py	emit_peak.eq(peak),	emit_peak.eq(peak & (window_mask == 0)),	short	peak
 
+# PEAK minimum does not restart at an element: it stays at the smallest code since power-up
+frontend.py	Mux(first | below, s, acc_low)	Mux(below, s, acc_low)	short	peak
+
+# PEAK maximum does not restart at an element: it stays at the largest code since power-up
+frontend.py	Mux(first | above, s, acc_high)	Mux(above, s, acc_high)	short	peak
+
+# PEAK minimum = the first sample of the element, no later one is compared
+frontend.py	Mux(first | below, s, acc_low)	Mux(first, s, acc_low)	short	peak
+
+# PEAK maximum = the first sample of the element, no later one is compared
+frontend.py	Mux(first | above, s, acc_high)	Mux(first, s, acc_high)	short	peak
+
 # gain cut instead of rounded
 frontend.py	scaled.eq(product[10:20].as_signed() + product[9]),	scaled.eq(product[10:20].as_signed()),	short	clamp
 
