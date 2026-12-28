@@ -63,8 +63,8 @@ impl Fmt {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Window {
     pub mode: Mode,
-    /// First sample of the window, counted in the record (0 .. `Depth::samples`); row 0x50 =
-    /// `offset`.
+    /// First sample of the window, counted in the record (0 .. `Depth::samples`);
+    /// `regs::WIN_OFFSET` = `offset`.
     win_start: i32,
     /// Points in the window (spread over COLS columns).
     pub win_len: u16,
@@ -155,14 +155,15 @@ impl Window {
         self.win_start
     }
 
-    /// Row 0x50: first sample of the window minus the sample at which the FPGA counts 0 (`zero`:
-    /// `Acq::zero`, `TakenRecord::zero`), in two's complement. The FPGA adds modulo the ring, at
-    /// most 65536 samples.
+    /// `regs::WIN_OFFSET`: first sample of the window minus the sample at which the FPGA counts 0
+    /// (`zero`: `Acq::zero`, `TakenRecord::zero`), in two's complement. The FPGA adds modulo the
+    /// ring, at most 65536 samples.
     pub fn offset(&self, zero: i32) -> u16 {
         (self.first() - zero) as u16
     }
 
-    /// Row 0x52: FIFO words of the window. In DUAL and PEAK a word holds one point of each channel,
+    /// `regs::WIN_WORDS`: FIFO words of the window. In DUAL and PEAK a word holds one point of each
+    /// channel,
     /// in SINGLE two points of the one channel.
     pub fn words(&self, fmt: Fmt) -> u16 {
         if fmt == Fmt::Single { self.win_len.div_ceil(2) } else { self.win_len }
@@ -193,8 +194,9 @@ impl Window {
     }
 
     /// `Acq::split` for the horizontal position `h_pos_ps` (pan first, split the rest): 0 while the
-    /// centred record's window pans to it (`shift_range` of `Acq::centred`, today's range: every
-    /// 0x16-0x19 / 0x50 word as before); beyond it the excess samples, rounded away from 0 to even
+    /// centred record's window pans to it (`shift_range` of `Acq::centred`: every `regs::PRE`,
+    /// `regs::POST` and `regs::WIN_OFFSET` word stays the centred one); beyond it the excess
+    /// samples, rounded away from 0 to even
     /// in SINGLE / PEAK (the window then pans one sample less, it stays inside the record), within
     /// `AcqDerived::split_bounds`. `Window::at` of the split setting puts the trigger h_pos right
     /// of the centre: the window rests at the record start (right) / end (left).
@@ -230,7 +232,7 @@ impl Window {
     /// Roll render: window points before the first written element of a FILLING roll (or held roll)
     /// record, i.e. its columns stay empty (spans::ColumnSpans `miss`). The written part = the last
     /// `filled` samples of the record, filled = min(domain x take_len, depth) in u32 (domain =
-    /// AcqDerived::sample_dom: 2 samples per element for SINGLE and PEAK, else 1; take_len 0x5A
+    /// AcqDerived::sample_dom: 2 samples per element for SINGLE and PEAK, else 1; `regs::TAKE_LEN`
     /// saturates at 0xFFFF). Rounded up: a point that reaches into the stale part is never drawn,
     /// and in a ZIP window neither is the other point of its pair (`points_of`).
     pub fn roll_miss(&self, acq: &Acq, take_len: u16) -> u32 {
@@ -330,9 +332,9 @@ impl Window {
     }
 
     /// Allowed horizontal position in ps (lo <= 0 <= hi) for the setting `acq`:
-    /// every position whose trigger sample lies in [0, depth - dom x (POST_ADD + 1)]
+    /// every position whose trigger sample lies in [0, depth - dom x (`regs::TRIG_LATENCY` + 1)]
     /// (`AcqDerived::split_bounds`) with the
-    /// read-out window inside the record = today's pan range of the centred record widened by the
+    /// read-out window inside the record = the pan range of the centred record widened by the
     /// split bounds. The record's own `split` does not enter (`pan_range_ps` is that record's
     /// range).
     pub fn h_range_ps(acq: &Acq) -> (i64, i64) {
@@ -467,8 +469,8 @@ impl Samples {
     }
 }
 
-/// What the FPGA tells of a taken record (rows 0x5A, 0x5C, 0x5D; valid from take ready): positions
-/// in elements of the ring.
+/// What the FPGA tells of a taken record (`regs::TAKE_LEN`, `regs::TAKE_START`,
+/// `regs::TAKE_REF`; valid from take ready): positions in elements of the ring.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TakenRecord {
     /// Elements of the record, 1 .. 32768.
@@ -483,8 +485,8 @@ pub struct TakenRecord {
 }
 
 impl TakenRecord {
-    /// The sample of the record at which row 0x50 counts 0: the trigger sample, without a trigger
-    /// the end of the record.
+    /// The sample of the record at which `regs::WIN_OFFSET` counts 0: the trigger sample, without
+    /// a trigger the end of the record.
     pub fn zero(&self, acq: &Acq) -> i32 {
         acq.zero(!self.triggered)
     }
@@ -507,8 +509,8 @@ impl TakenRecord {
     }
 }
 
-/// Where the FPGA is to place a window: the sample of the record at which row 0x50 counts 0, and
-/// the record format.
+/// Where the FPGA is to place a window: the sample of the record at which `regs::WIN_OFFSET`
+/// counts 0, and the record format.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Place {
     /// The trigger sample; the end of the record for a roll and for a record without a trigger
@@ -529,7 +531,8 @@ impl Place {
         self.fmt == Fmt::Single
     }
 
-    /// Rows 0x51 (ratio - 1), 0x50 (first sample) and 0x52 (FIFO words) of the window `win`.
+    /// `regs::ZIP_M1` (ratio - 1), `regs::WIN_OFFSET` (first sample) and `regs::WIN_WORDS` (FIFO
+    /// words) of the window `win`.
     pub fn rows(&self, win: &Window) -> [u16; 3] {
         [win.ratios().0 - 1, win.offset(self.zero), win.words(self.fmt)]
     }

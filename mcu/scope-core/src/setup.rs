@@ -20,7 +20,7 @@ use crate::user::{ACQ_LP_MAX, SEG_CHOICE_MAX};
 
 use crate::acq::Sweep;
 
-/// Instrument state as the user sets it (the subset the first trace needs).
+/// Instrument state as the user sets it.
 #[derive(Clone, Copy, Debug, Eq)]
 pub struct Setup {
     pub ch: [Channel; 2],
@@ -46,7 +46,7 @@ pub struct Setup {
     /// every other trigger type, so a change of them restarts the acquisition in Mode Serial only.
     pub trig_decode: PackedOptions,
     /// HOR XY mode: the FPGA xy block plots CH1 (X, right) against CH2 (Y, up) over the whole
-    /// record (register 0xD0 xy_on). Not in the settings record: it follows the saved menu value
+    /// record (`regs::XY_ON`). Not in the settings record: it follows the saved menu value
     /// (apply_menu).
     pub xy: bool,
     /// Acquisition mode in effect: the menu value with XY and the FFT view off (apply_menu: Sample
@@ -243,8 +243,8 @@ impl Setup {
             slope: self.slope,
             sweep: self.sweep,
             relative: self.trig_ac,
-            // AC: offset from the running mean. 1 px is 1 code, as in DC (checked on the device
-            // with a sine around a known mean). The FPGA sum wraps modulo 256:
+            // AC: offset from the running mean. 1 px is 1 code, as in DC. The FPGA sum wraps
+            // modulo 256:
             // controls keeps mean + level on the screen at each change. Both couplings share one
             // level.
             level: if self.trig_ac {
@@ -265,7 +265,7 @@ impl Setup {
 /// element; one channel off = an empty plane. Live trace: the analog offset DAC carries the channel
 /// position, so render Y_POS/Y_OFF = 0 and Y_SCALE = 1.0.
 ///
-/// The trace sits at its GND marker with these rows (checked on the device, input coupling GND).
+/// The trace sits at its GND marker with these rows (input coupling GND).
 pub fn render(setup: &Setup) -> Render {
     Render { xy: setup.xy, ..Render::default() }
 }
@@ -273,8 +273,8 @@ pub fn render(setup: &Setup) -> Render {
 /// The display window the fw writes for `setup` (start, pan, the take-run's display takes).
 /// Triggered: the trigger `h_pos_ps` right of the centre (Window::at). Roll running: the record end
 /// (Window::roll), h_pos ignored. Roll `stopped` (RUN/STOP): the frozen end view panned by h_pos
-/// (positive = older samples), so STOP keeps the picture where it was (roll review CHANGED:
-/// Window::at would jump it to the record centre).
+/// (positive = older samples), so STOP keeps the picture where it was (Window::at would jump it
+/// to the record centre).
 pub fn display_window(setup: &Setup, rec: &RecordView) -> Window {
     let acq = setup.record_acq(rec.split);
     match (setup.roll(), rec.stopped) {
@@ -284,8 +284,8 @@ pub fn display_window(setup: &Setup, rec: &RecordView) -> Window {
     }
 }
 
-/// FFT of the shown record (review): a running roll record is written continuously (valid only up
-/// to TAKE_LEN, the part before is stale), so it has no FFT (the FFT slot stays empty: 'no
+/// FFT of the shown record: a running roll record is written continuously (valid only up
+/// to `regs::TAKE_LEN`, the part before is stale), so it has no FFT (the FFT slot stays empty: 'no
 /// record'); the held (`stopped`) roll record and every non-roll record have one. A roll record
 /// with fewer valid samples than the take reads has none either (take::Plan).
 pub fn fft_allowed(setup: &Setup, rec: &RecordView) -> bool {
@@ -294,8 +294,8 @@ pub fn fft_allowed(setup: &Setup, rec: &RecordView) -> bool {
 
 /// Screenshot (Save -> Image): true = stop the running recorder for the read-back (fw
 /// acquire::shot_hold). A roll keeps running: the release would restart it and clear the roll; the
-/// fw holds the screen uploads while a shot runs, so the file still shows the key-press picture
-/// (roll review). A deep record (`AcqDerived::deep`, one store) keeps running the same way: a stop
+/// fw holds the screen uploads while a shot runs, so the file still shows the key-press picture.
+/// A deep record (`AcqDerived::deep`, one store) keeps running the same way: a stop
 /// request would cut the record in flight, so a screenshot never cuts a deep record.
 pub fn shot_stops(setup: &Setup) -> bool {
     let (acq, roll) = setup.centred_acq();
@@ -306,9 +306,8 @@ pub fn shot_stops(setup: &Setup) -> bool {
 /// the CSV exports and the measure / FFT plan), read once per take after its READY.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Partial {
-    /// A roll record (running or held, roll review): written in its last
-    /// `Acq::roll_filled(take_len)` samples (`take_len` = TAKE_LEN), the samples before are stale
-    /// data of an earlier fill.
+    /// A roll record (running or held): written in its last `Acq::roll_filled(take_len)` samples
+    /// (`take_len` = `regs::TAKE_LEN`), the samples before are stale data of an earlier fill.
     Roll { take_len: u16 },
     /// A record that can be cut (`Acq::may_be_cut`): written in these samples
     /// (`TakenRecord::samples`). `triggered` = false: its window counts from the end of the record
@@ -430,7 +429,7 @@ pub fn stepped(setup: &Setup, held: bool) -> bool {
 
 /// The record in flight is abandoned at a stop: slot mode with a triggered (non-roll) run. A
 /// segmented record is a slot-mode record (never deep, never roll: `acq::seg_log2_of`): a stop
-/// abandons the segment in flight and the finished segments stay (0x1C seg_count). Deep mode has
+/// abandons the segment in flight and the finished segments stay (`regs::SEG_COUNT`). Deep mode has
 /// one store (`AcqDerived::deep`): abandoning its record would leave nothing to show, so it keeps
 /// the STOP_REQ-first order and the recorder ends the record at the stop request as far as written;
 /// a roll keeps its frozen scan record (abandoning it would leave nothing to show either).
@@ -522,7 +521,7 @@ mod tests {
         assert!(!same_record(&s, 7, None, 7));
     }
 
-    /// Review table (section 2): the effective segment count of every `Depth` x channel count x
+    /// The effective segment count of every `Depth` x channel count x
     /// Peak x timebase x choice (0..=5) = min(2^choice, the most that fit the record format),
     /// written out per (depth, format) here, not derived from `seg_log2_of`. A segmented record is
     /// a slot record (never deep), its ring is one segment, its arming need stays below that ring
@@ -735,7 +734,7 @@ mod tests {
     }
 
     /// At K4 DUAL (any timebase): split in [-2000, 1993] = post in [TRIG_LATENCY, 3999], pre +
-    /// post + 1 = 4000; inside today's pan range the words stay the centred ones.
+    /// post + 1 = 4000; inside the pan range the words stay the centred ones.
     #[test]
     fn k4_dual_split_bounds() {
         let a = Setup { tb: Tb::Us200, ..Setup::default() }.acq();
