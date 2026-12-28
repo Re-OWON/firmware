@@ -234,8 +234,10 @@ function casesOf(RLStart) {
 }
 
 function helloPayload() {
-  // ramloader/README.md "Commands", the reply of HELLO: protocol, version, battery, chip id, two JEDEC ids, unfinished areas, number of areas
-  return concat(pack("BHHI", 1, 7, 4000, 0x12345678), new Uint8Array(6), pack("HB", 0, 0));
+  // ramloader/README.md "Commands", the reply of HELLO: protocol, version, battery, chip id, two JEDEC ids, unfinished areas, number of areas,
+  // then one row per area: code, access, start, length, unit. The one row here is the bootloader, which every loader names.
+  return concat(pack("BHHI", 1, 7, 4000, 0x12345678), new Uint8Array(6), pack("HB", 0, 1),
+    pack("BBIII", RLWire.AREAS.boot, RLWire.ACCESS.WHOLE, 0x08000000, 24576, 2048));
 }
 
 // ---------------------------------------------------------------- the command

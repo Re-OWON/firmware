@@ -7,7 +7,7 @@ const {
   AREA_NAMES, crc32, hex8, reasonOf, Failure, LinkLost, Refused, SessionLost, Interrupted, BootWritten,
 } = wire;
 const {AREA_LABEL, INSTALL_ORDER, UNKNOWN_FLASH, isoDate, Session, verifyBackup, FolderStore, DownloadStore, readChosen, releaseParts, sourceBytes,
-  singleFileBytes, ENDS, SWITCHED_OFF_TEXT, restoreModeHint, NotRestarted, switchOffClause, unfinishedAreas, UNTESTED_DISPLAY, displayKind} = session;
+  singleFileBytes, ENDS, NEW_IMAGE_TEXT, SWITCHED_OFF_TEXT, restoreModeHint, NotRestarted, switchOffClause, unfinishedAreas, UNTESTED_DISPLAY, displayKind} = session;
 const {programOn, loaderFileFault, startLoader, startLoaderStock, StreamStopped} = pageStart;
 const {NO_SERIAL, ignoringErrors, WebSerialPort} = pagePort;
 const {checkFiles, planRestore, restore, readUnitState, wholeFirmware, stateNotRead, longestPieceS} = wayBack;
@@ -310,7 +310,8 @@ function describeUnit(session) {
 }
 
 const installedText = (areas, then) => `Installed and read back: ${areas.map((area) => AREA_LABEL[area]).join(", ")}. ${then}`;
-const RESTARTED = "The scope restarted and runs the Re:OWON firmware. You can unplug it.";
+const END_TEXT = {[ENDS.RESTARTED]: "The scope restarted and runs the Re:OWON firmware. You can unplug it.", [ENDS.RESTARTED_NEW_IMAGE]: NEW_IMAGE_TEXT,
+  [ENDS.SWITCHED_OFF]: SWITCHED_OFF_TEXT};
 const BOOT_THERE = "The bootloader of this file was in the scope already and was not written again.";
 /* The end of an install behind which the scope would start no app: `area` ("app" or "boot") is not whole, so nothing was restarted.
    `proven`: the backup is still the scope's, so the next Install asks for no new one. */
@@ -339,8 +340,10 @@ class Controller {
     this.slotBPart = null;
     // bootTry: the bootloader file of the running install; `found` = the unit had that bootloader already.
     this.pendingBoot = this.bootTry = null; this.afterBefore = false;
-    // The chip id of the unit whose FPGA slot A this page wrote and that was not switched off by the loader since; null: none.
+    // The chip id of the unit whose FPGA slot A this page wrote and whose install has not ended since; null: none.
     this.slotAWrittenOn = null;
+    // The chip id of the unit that this page met with the original firmware and that was not switched off by the loader since; null: none.
+    this.originalOn = null;
     // The way back: the files of both backups ({files, where}).
     this.original = this.present = null;
     this.state = {serialSupported: !!serial, folderSupported: !!folderSupported, link: "none", release: null, busy: null, afterCommit: false, connectFailed: false, unwritten: null, batteryLow: false, backup: "none",
@@ -508,7 +511,9 @@ class Controller {
       if (!isNoAnswer(err)) this.set({connectFailed: false});
       throw err;
     }
-    this.session.slotAWritten = this.slotAWrittenOn === this.session.hello.chipId;       // the session that wrote it may be a lost one
+    const {chipId} = this.session.hello;                       // an install may have begun in a session that was lost
+    this.session.slotAWritten = this.slotAWrittenOn === chipId;
+    if (this.session.beganOnOriginal) this.originalOn = chipId; else this.session.beganOnOriginal = this.originalOn === chipId;
     if (this.state.afterCommit && this.pendingBoot) {          // the bootloader may be half written: that is looked at before anything else
       this.set({link: "connected", unit: describeUnit(this.session)});
       this.judge();
@@ -578,10 +583,10 @@ class Controller {
       if (!(err instanceof BootWritten)) throw err;
       text = err.message;
     }
-    const found = this.bootTry && this.bootTry.found, off = end === ENDS.SWITCHED_OFF;
-    const last = missing ? NOT_RESTARTED(missing, this.state.backup === "proven") : off ? SWITCHED_OFF_TEXT : RESTARTED;
-    if (off) this.slotAWrittenOn = null;
-    const then = [found && BOOT_THERE, last, !missing && restoreModeHint(this.state.written)].filter(Boolean).join(" ");
+    const found = this.bootTry && this.bootTry.found, last = missing ? NOT_RESTARTED(missing, this.state.backup === "proven") : END_TEXT[end];
+    if (end !== null && this.session.slotAWritten) this.slotAWrittenOn = null;
+    if (end === ENDS.SWITCHED_OFF) this.originalOn = null;
+    const then = [found && BOOT_THERE, last, !missing && restoreModeHint(this.state.written, end)].filter(Boolean).join(" ");
     this.end(text || installedText(this.state.written.map((w) => w.area), then));
     if (missing) { this.set({unwritten: missing === "app" ? "app" : null}); return this.judge(); }
     this.set({unit: null, backup: "stale"});

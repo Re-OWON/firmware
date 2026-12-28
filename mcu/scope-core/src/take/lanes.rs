@@ -28,6 +28,15 @@ impl Read {
     pub(super) const fn fifo(self) -> bool {
         matches!(self, Read::First | Read::Second)
     }
+
+    /// The number of the FIFO read, as the steps carry it; None = the entry reads no FIFO.
+    pub(super) const fn number(self) -> Option<u8> {
+        match self {
+            Read::First => Some(0),
+            Read::Second => Some(1),
+            Read::Replay | Read::LateCompute | Read::NothingWritten => None,
+        }
+    }
 }
 
 /// Whom one take-list entry reads for: the purpose of its steps, with the measure of the Math

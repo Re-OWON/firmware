@@ -73,3 +73,43 @@ impl FftPacer {
         self.since_fft_ms = if fft_done { 0 } else { self.since_fft_ms.saturating_add(run_ms) };
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// overdue (deferred compute, mode 2 burst): the age of the last finished FFT run only; runs
+    /// without a finished FFT (failed, or skipped for a decode read) add their time.
+    #[test]
+    fn fft_pacer_overdue_is_the_result_age() {
+        let mut p = FftPacer::new();
+        assert!(!p.overdue());
+        for _ in 0..14 {
+            p.ran(35, false);
+        }
+        assert!(!p.overdue());
+        p.ran(35, false);
+        assert!(p.overdue());
+        p.ran(80, true);
+        assert!(!p.overdue());
+        p.ran(u32::MAX, false);
+        p.ran(u32::MAX, false);
+        p.ran(2, false); // wrapping_add would be back at 0 here
+        assert!(p.overdue(), "saturating");
+    }
+
+    /// The FFT view goes off and on again (`FFT 0`, `FFT 1`): the on edge restarts the pacing (the
+    /// age of the last FFT result is dropped); staying on or going off leaves the pacer as it is.
+    #[test]
+    fn fft_pacer_take_on_edge_restarts_the_age() {
+        let mut p = FftPacer::new();
+        p.take_switched(false, true);
+        p.ran(600, false);
+        p.take_switched(true, true);
+        assert!(p.overdue(), "staying on keeps the age");
+        p.take_switched(true, false);
+        assert!(p.overdue(), "off: the pacer is left as it is (no loop run is paced)");
+        p.take_switched(false, true);
+        assert!(!p.overdue(), "not overdue after the on edge");
+    }
+}
