@@ -172,12 +172,12 @@ test("boot: COMMIT, the loader writes alone, STATUS at the deadline of the write
   const events = [];
   const {session, port} = await provenSession(await fresh(), new MemDir(), (e) => events.push(e));
   const image = bootBlob(5000, 13), before = await unit.query("executed"), t0 = port.now();
-  const text = await session.bootImage(image);
-  plain(text);
-  assert.ok(text.includes("confirmed") && text.includes(RL.hex8(RL.crc32(image))));
+  await session.bootImage(image);
   assert.equal(await bytesOf("boot", 0, 5000), hex(image));
   assert.ok(port.now() - t0 >= ORACLE.boot_write_s);
-  same(BOOT_COUNTS(await unit.query("executed"), before), [1, 1, 1, 1]);
+  same(BOOT_COUNTS(await unit.query("executed"), before), [1, 1, 1, 0]);
+  assert.equal(await session.restart(), null);
+  assert.equal((await unit.query("executed")).RESET, 1);
   assert.equal(await unit.query("gone"), true);
   assert.ok(RL.writeDeadlineS(5000, 2048) > ORACLE.boot_write_s && ORACLE.boot_write_s > RL.replyDeadlineS());
   const sent = events.findIndex((e) => e.what === "commit-sent"), confirmed = events.findIndex((e) => e.what === "commit-confirmed");
@@ -199,7 +199,8 @@ test("boot: no proof, an image that does not fit, a flash fault after COMMIT (no
   assert.equal(await unit.query("gone"), false);
   same(await unit.query("unfinished"), ["boot"]);
   await unit.call({op: "model", set: {commit_fault: false}});
-  assert.ok((await session.bootImage(image)).includes("confirmed"));
+  await session.bootImage(image);
+  assert.equal(await bytesOf("boot", 0, 5000), hex(image));
   same(await unit.query("unfinished"), []);
   const {session: second} = await provenSession(await fresh());
   const crc = second.crc.bind(second);
@@ -238,7 +239,7 @@ test("update: one proof carries the writes of every area in the order of the too
   const {session} = await provenSession(await fresh());
   const images = {fpga_b: fpgaBlob(20000, 20000), fpga_a: fpgaBlob(70000, 70000), drive: blob(5000, 5000), app: appBlob(3000, 3000), boot: bootBlob(4000, 4000)};
   for (const area of RL.TOOL.UPDATE_ORDER) {
-    if (area === "boot") assert.ok((await session.bootImage(images.boot)).includes("confirmed"));
+    if (area === "boot") await session.bootImage(images.boot);
     else await session.writeArea(area, images[area], 0, area === "fpga_b");
   }
   assert.deepEqual([...new Set((await unit.query("programmed")).map(([area]) => area))], ["fpga_b", "fpga_a", "drive", "app", "boot"]);
@@ -279,12 +280,12 @@ test("rig: boot with COMMIT over the streams, the wait for the loader's write is
   const rig = await newUnit(), events = [];
   const {session} = await webProven(rig, (e) => events.push(e));
   const image = bootBlob(5000, 33), t0 = rig.clock.now();
-  const text = await rig.run(session.bootImage(image));
-  assert.ok(text.includes("confirmed"));
+  await rig.run(session.bootImage(image));
   assert.ok(rig.clock.now() - t0 >= ORACLE.boot_write_s);
   assert.equal(await bytesOf("boot", 0, 5000), hex(image));
-  assert.equal(await unit.query("gone"), true);
   assert.ok(events.some((e) => e.what === "commit-confirmed"));
+  assert.equal(await rig.run(session.restart()), null);
+  assert.equal(await unit.query("gone"), true);
 });
 
 test("rig: the cable pulled in a WRITE (a stream error): a lost link at once, the same port object is opened again", async () => {
