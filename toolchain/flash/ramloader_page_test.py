@@ -3,7 +3,8 @@
 (ramloader_model_server.py) through a fake navigator.serial, a virtual clock and a fake backup folder (ramloader_page_test.mjs).
 This wrapper holds what only Python can say: the constants of ramloader_wire.py and ramloader.py, deadline samples and REOWON.UPP files
 built by toolchain/package (the oracle, written to a fresh temporary file for the node run). Without node the test FAILS (it never skips).
-Reads: ramloader.html and its core files, the modules named. Writes: a temporary oracle file. Opens no port. Run: python3 -I toolchain/flash/ramloader_page_test.py
+Reads: ramloader.html and its core files, the modules named. Writes: a temporary oracle file. Opens no port.
+Run: python3 -I toolchain/flash/ramloader_page_test.py
 (cwd hds307s/)."""
 import json
 import os

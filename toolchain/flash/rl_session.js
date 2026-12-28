@@ -14,7 +14,7 @@ const AREA_LABEL = {
   opt: "the option bytes", drive: "the drive", fpga_a: "FPGA slot A", gap: "the gap between the FPGA slots", fpga_b: "FPGA slot B",
 };
 const HELLO_HEAD = 18, ROW_BYTES = 14;
-const NO_VERSION = "The loader's reply is not readable: this page and the loader differ in version.";
+const NO_VERSION = "The loader's reply is not readable: this program and the loader differ in version.";
 
 class Hello {
   constructor(payload) {
@@ -25,7 +25,7 @@ class Hello {
     this.unfinished = v.getUint16(15, true);
     const count = v.getUint8(17);
     if (payload.length < HELLO_HEAD + count * ROW_BYTES) throw new Failure(NO_VERSION);
-    if (this.protocol !== WIRE.PROTOCOL) throw new Failure(`The loader speaks protocol ${this.protocol}, this page protocol ${WIRE.PROTOCOL}.`);
+    if (this.protocol !== WIRE.PROTOCOL) throw new Failure(`The loader speaks protocol ${this.protocol}, this program protocol ${WIRE.PROTOCOL}.`);
     this.areas = {};
     for (let i = 0; i < count; i++) {
       const at = HELLO_HEAD + i * ROW_BYTES;

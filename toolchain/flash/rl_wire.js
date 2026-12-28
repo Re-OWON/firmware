@@ -179,7 +179,7 @@ const RUN_AGAIN = "write the bootloader again (with a new backup if the loader r
 const NOT_RUNNING = "The loader is not running on the scope: no port was chosen, or the browser found none. Start the loader on the scope, " +
   "connect the USB cable, then press Connect again.";
 const SENTENCES = {
-  UnknownKind: (d) => `The loader does not know the request of ${d.doing}: this page and the loader differ in version.`,
+  UnknownKind: (d) => `The loader does not know the request of ${d.doing}: this program and the loader differ in version.`,
   BadPayload: (d) => `The loader refused a request as malformed while ${d.doing}.`,
   NoSuchArea: () => "The loader has no such area.",
   BadSequence: () => "The loader lost the order of the requests: connect again.",
@@ -201,7 +201,7 @@ const PROOF_MISMATCH = (d) => `The loader's CRC-32 of the internal flash is ${he
 
 function refusalSentence(reason, requestKind, detail) {
   const name = REASONS[reason];
-  if (name === undefined) return `The loader refused the request for a reason this page does not know (code ${reason}).`;
+  if (name === undefined) return `The loader refused the request for a reason this program does not know (code ${reason}).`;
   const cmd = KIND_NAMES[requestKind];
   const doing = cmd === undefined ? `request ${requestKind}` : DOING[cmd];
   const text = name === "CrcMismatch" && cmd === "PROOF" ? PROOF_MISMATCH : SENTENCES[name];
@@ -214,7 +214,7 @@ const IMAGE_FIELDS = ["image_length", "header_crc", "read_only_length", "read_on
 const imageText = (i) => `${i.image_length} bytes, header CRC-32 ${hex8(i.header_crc)}, read-only part ${i.read_only_length} bytes with CRC-32 ${hex8(i.read_only_crc)}`;
 
 function unpackImage(payload) {
-  if (payload.length !== 4 * IMAGE_FIELDS.length) throw new Failure("The loader's answer about its image is not readable: this page and the loader differ in version.");
+  if (payload.length !== 4 * IMAGE_FIELDS.length) throw new Failure("The loader's answer about its image is not readable: this program and the loader differ in version.");
   return Object.fromEntries(IMAGE_FIELDS.map((name, i) => [name, view(payload).getUint32(4 * i, true)]));
 }
 
@@ -320,7 +320,7 @@ class Link {
 
   payloadOf(reply) {
     if (reply.kind !== WIRE.ERROR_KIND) return reply.payload;
-    if (reply.payload.length !== 6) throw new Failure("The loader sent a refusal that is not readable: this page and the loader differ in version.");
+    if (reply.payload.length !== 6) throw new Failure("The loader sent a refusal that is not readable: this program and the loader differ in version.");
     const v = view(reply.payload);
     const reason = v.getUint8(0), requestKind = v.getUint8(1), detail = v.getUint32(2, true);
     const Kind = ["NeedHello", "BadSequence"].includes(REASONS[reason]) ? SessionLost : Refused;
@@ -332,7 +332,7 @@ return {
   SYNC, WIRE, KINDS, WRITE_KINDS, AREAS, ACCESS, REASONS, DEADLINE, USB, TOOL, RECEIVE_SLICE_S, LOADER_LIMITS,
   KIND_NAMES, AREA_NAMES, EMPTY, crc32, hex8, toHex, sha256Hex, concat, pack, view, reasonOf, Failure, NotPinned, LinkLost,
   Refused, SessionLost, Interrupted, BootWritten, encode, FrameReader, replyDeadlineS, writeDeadlineS, resendTimes,
-  DOING, UNKNOWN_AFTER_COMMIT, RUN_AGAIN, NOT_RUNNING, SENTENCES, refusalSentence, IMAGE_FIELDS, parsePin, Link,
+  DOING, UNKNOWN_AFTER_COMMIT, RUN_AGAIN, NOT_RUNNING, SENTENCES, refusalSentence, IMAGE_FIELDS, imageText, parsePin, Link,
 };
 })();
 if (typeof module === "object") module.exports = RLWire;
