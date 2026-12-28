@@ -156,7 +156,7 @@ use pass::keys::{pass_keys, pass_menu_act};
 use pass::measure::pass_events;
 use pass::measure::pass_measure;
 use pass::power::pass_power;
-use pass::screen::pass_draw;
+use pass::screen::{pass_draw, pass_light};
 #[cfg_attr(
     test,
     expect(
@@ -525,7 +525,9 @@ pub(crate) fn main_pass(s: &mut State) {
     // The debounced settings saver, reference, screenshot and CSV save steps (settings_io.rs,
     // files::refs, files::shot, files::csv).
     pass_files(hw, w, t.ms);
-    // Last: the band sweep draws the requested screen bands from the state this pass left and
+    // The band sweep draws the requested screen bands from the state this pass left and
     // uploads them (`Sweep::step`).
     pass_draw(hw, w, power, diag);
+    // Last: the light shows the state the top bar was drawn from.
+    pass_light(hw, w.acq, w.ui);
 }

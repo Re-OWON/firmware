@@ -4,6 +4,7 @@ use crate::clock::Clock;
 use crate::pass::selfcal::SelfCalState;
 use crate::pass::state::{AcqState, DiagState, FileState, Mode, PowerState, UiState, Work};
 use crate::{Hw, acquire, clock, display, dma, take_run};
+use drivers::ports::Light;
 use files::shot::ShotIo;
 use scope_core::readout::ReadOut;
 use ui::sweep::SweepEnd;
@@ -394,7 +395,24 @@ impl<'a> ScanPage<'a> {
     }
 }
 
-/// The draw pass, the last of a main-loop pass: the progress bar of a running task, then the bands
+/// The light of the Run/Stop key from the state this pass left, also with the backlight off. It
+/// stays red while this firmware's image is not running: nothing measures.
+pub(crate) fn pass_light(hw: &Hw, acq: &AcqState, ui: &UiState) {
+    let facts = app::run_light::Facts {
+        mode: acq.app.mode(),
+        run: ui::screen::RunMarks {
+            started: acq.app.acq_setup().is_some(),
+            held: ui.held_drawn,
+            triggered: acq.acquire.engine.triggered(),
+        },
+        meter_hold: ui.dmm_ui.hold(),
+        generator_on: acq.app.gen_settings().on,
+    };
+    let live = ui.image.is_match() && app::run_light::live(&facts);
+    hw.run_light.set(&hw.gpiob, if live { Light::Green } else { Light::Red });
+}
+
+/// The draw pass, the last drawing step of a main-loop pass: the progress bar of a running task, then the bands
 /// of a requested redraw that fit the pass target. `diag` gives the start of the pass.
 #[inline(never)]
 pub(crate) fn pass_draw(hw: &mut Hw, w: &mut Work<'_>, power: &PowerState, diag: &DiagState) {

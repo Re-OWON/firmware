@@ -27,7 +27,7 @@ pub fn live(facts: &Facts) -> bool {
 mod tests {
     use super::*;
 
-    /// A wrong entry shows the user a green key on a stopped scope, a held reading or a dead output.
+    /// A wrong entry shows a green key on a stopped scope, a held reading or a dead output.
     #[test]
     fn the_light_is_live_by_the_state_of_the_shown_screen_alone() {
         // the state bits: started, held, meter hold, generator on
