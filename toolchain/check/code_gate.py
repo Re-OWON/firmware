@@ -20,7 +20,8 @@ import tomllib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)   # python -I: no script directory on the path
-from rust_text import STEP_ID, attributes_of, brace_map, mask_rust, rust_functions, rust_tokens, test_functions  # noqa: E402
+from rust_text import STEP_ID, attributes_of, brace_map, mask_rust  # noqa: E402
+from rust_text import rust_functions, rust_tokens, test_functions  # noqa: E402
 ROOT = os.path.abspath(os.environ.get('CODE_GATE_ROOT') or os.path.join(HERE, '..', '..'))
 # The Rust trees: the embedded workspace and the RAM loader (its own workspace beside it)
 RUST_TOPS = ['mcu', 'ramloader']
