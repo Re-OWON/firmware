@@ -23,6 +23,7 @@ re-exported here; `regs`, `Bus` and `Burst` are.
 - `glass`: the register side of the overlay frame: palette, band upload, backlight, progress word,
   pixel read-back, screenshot `shot` / `shot_stream`, `compose`, `trace_compare`, `frame_dump`, the
   `BandFrame` trait that `ui::Frame` implements (see "The glass" below)
+- `start_image`: the rule at the start of the app: fingerprint of slot A against the one the FPGA loaded
 - `image`: which FPGA image is loaded, the SPI1 layout, the reload trigger (see "Image reload")
 - `lock`: what the app does when an FPGA PLL lost its lock (one reload, then tell the user)
 - `phase`: the capture phase of the ADC clock: the scan, the check of a stored phase, the choice
@@ -40,8 +41,8 @@ re-exported here; `regs`, `Bus` and `Burst` are.
 
 ## Image reload
 
-Slot A (SPI1 offset 0) is the one image the power-on configuration loads; the app performs no
-image switch at boot. Slot B (SLOT_B..SLOT_B_END) holds the failsafe image, reached on request only
+Slot A (SPI1 offset 0) is the one image the power-on configuration loads; the app
+reloads it at its start when an update changed it (`start_image`), at most once. Slot B (SLOT_B..SLOT_B_END) holds the failsafe image, reached on request only
 (console `RELOAD B`). Nothing of ours writes the block 0x0D0000. The reload (source
 fpga/hds307s/multiboot, `MultibootTrigger`): register 0xBE = key, 1 ms, 0xBE = 0 (the reboot line
 is a low pulse: the release gives the edge); reg 0x49 leaves 1 within `LEAVE_MS` and is 1 again for
