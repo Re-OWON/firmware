@@ -96,8 +96,8 @@ acts! {
     BodeExport,
     /// Measure > FFT page 3 Export: the held view's columns and peak table to FFT.CSV.
     FftExport,
-    /// System > System > Unsafe drive: restart into the bootloader's USB drive (the one the
-    /// System key at power-on starts), where the host has the whole drive and no app writes.
+    /// System > System > Unsafe drive: the PC alone has the whole drive, SYSTEM/TABLE.BIN too, and
+    /// the scope saves nothing until it restarts. The item pressed again restarts it.
     Unsafe,
     /// System page 2 Restore (shown while SYSTEM/TABLE.BIN differs or is missing,
     /// `UserSettings::table_restore`): the fw writes the file again from this scope's calibration

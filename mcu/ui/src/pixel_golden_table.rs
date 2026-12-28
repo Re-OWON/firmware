@@ -6,7 +6,7 @@ pub(super) const GOLDEN: &[(&str, u32)] = &[
     ("popup measure cursor page, radio B", 0x8AB2E991),
     ("popup Save File note Saved", 0x19BA5453),
     ("popup Save File note error", 0xFF868611),
-    ("unsafe drive Again? prompt", 0xF9B82B34),
+    ("unsafe drive Again? prompt", 0x4190689F),
     ("decode UART on, empty bus row", 0x99DCA92A),
     ("decode UART held with entries", 0x3515C73B),
     ("scope default", 0x66796B9C),

@@ -336,7 +336,7 @@ pub(crate) fn panel_text(act: Act) -> &'static str {
             "Restore TABLE.BIN\nWrites the original firmware's settings\nfile with this scope's calibration.\nThis firmware does not use the file."
         ),
         Act::Unsafe => slow_str!(
-            "Unsafe drive\nRestarts as a USB drive for check disk\nor format on a PC. TABLE.BIN is not\nprotected there. Power key: off."
+            "Unsafe drive\nA PC can check or format the drive.\nTABLE.BIN is not protected, nothing is\nsaved. Unsafe drive again: restart."
         ),
         _ => "",
     }

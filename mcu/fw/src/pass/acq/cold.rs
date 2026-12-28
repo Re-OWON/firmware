@@ -19,17 +19,12 @@ pub(super) fn tasks_store_phase(
     acq.acquire.set_stored_phase(stored);
 }
 
-/// A due restart (console REBOOT, System > Unsafe drive): every file is ended before the reset
-/// (`FileState::flush_now`).
+/// A due restart (console REBOOT, the end of the unsafe drive): every file is ended before the
+/// reset (`FileState::flush_now`).
 #[inline(never)]
-pub(super) fn tasks_reboot(
-    hw: &Hw,
-    disk: &mut msc::Disk<'static>,
-    files: &mut FileState,
-    rescue: bool,
-) {
+pub(super) fn tasks_reboot(hw: &Hw, disk: &mut msc::Disk<'static>, files: &mut FileState) {
     let mut kick = hw.time().kick();
     // the reset follows: no end of a log to tell
     let _ = files.flush_now(&mut hw.store().drive(&mut kick, disk));
-    crate::usb::reboot(&hw.gpiob, &mut kick, rescue);
+    crate::usb::reboot(&hw.gpiob, &mut kick);
 }

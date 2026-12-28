@@ -348,7 +348,7 @@ pub(in crate::pass) const POWER_OFF_MS: u32 = 1_000;
 
 impl FileState {
     /// Every file is ended now: the power drops (power key, auto / low-battery power-off) or the
-    /// MCU resets next (console REBOOT, System > Unsafe drive), RAM is lost. The one "flush before
+    /// MCU resets next (console REBOOT), RAM is lost; or the PC gets the unsafe drive. The one "flush before
     /// power loss", bounded (each step one lend, no wait). A half-done MSC transfer would hold the
     /// buffer and skip the writes: the power goes anyway, so it is dropped.
     /// - a running data log: rows flushed, file cut to its length; its end (note, source) is
@@ -612,12 +612,9 @@ pub(crate) struct Pending {
     /// the pass): `pass_keys`, `console_dispatch`, `pass_menu_act`, `pass_files` -> `pass_power` of
     /// the next pass (LOOP? statistics of the pass that ended; cleared there).
     pub(crate) loop_exempt: bool,
-    /// DWT cycle count of a due reset (console REBOOT): `console_dispatch` -> `pass_tasks`
-    /// (settings flushed, then reset).
+    /// DWT cycle count of a due reset (console REBOOT: `console_dispatch`; the end of the unsafe
+    /// drive: `pass_menu_act`) -> `pass_tasks` (settings flushed, then reset).
     pub(crate) reboot_at: Option<u32>,
-    /// The due reset goes into the bootloader's USB drive (System > Unsafe drive), not a plain
-    /// restart.
-    pub(crate) rescue_drive: bool,
     /// DWT cycle count of a due no-kick hang (console `HANG`): `console_device` ->
     /// `console_dispatch` of a later pass (console_cmd/device.rs `hang_due`: the reply is sent
     /// first).

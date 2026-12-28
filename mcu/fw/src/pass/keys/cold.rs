@@ -86,7 +86,10 @@ pub(super) fn menu_act_run(
     let refusal = app::save_guard::save_refusal(
         a.writes_drive(),
         || hw.battery_source(power.battery_force).mv(),
-        usb.host_write_ms,
+        app::save_guard::HostUse {
+            unprotected: usb.disk.is_unprotected(),
+            wrote_ms: usb.host_write_ms,
+        },
         ms,
         SAVE_AFTER_HOST_WRITE_MS,
     );
@@ -95,6 +98,7 @@ pub(super) fn menu_act_run(
         let message = match why {
             app::save_guard::SaveRefusal::BatteryLow => Message::BatteryLow,
             app::save_guard::SaveRefusal::HostWriting => Message::UsbHostWriting,
+            app::save_guard::SaveRefusal::Unprotected => Message::DriveUnprotected,
         };
         ui.note.show(ms, message);
         // a refused act does nothing else: `setting_act` and `list_act` below also run acts that
@@ -121,9 +125,10 @@ pub(super) fn menu_act_run(
     } else if a == ui::menu::Act::Unsafe {
         if usb.disk.busy() {
             ui.menu.set_note(a, "Busy");
-        } else {
-            pending.rescue_drive = true;
+        } else if usb.disk.is_unprotected() {
             pending.reboot_at = Some(hw.clock.now_cycles());
+        } else {
+            unsafe_drive_begin(hw, acq, ui, usb, files, ms);
         }
     } else if a == ui::menu::Act::Restore {
         let Io { time, store, .. } = hw.io();
@@ -142,6 +147,30 @@ pub(super) fn menu_act_run(
     }
     setting_act(hw, w, ms, a);
     list_act(hw, w, ms, a);
+}
+
+/// System > System > Unsafe drive (confirmed): the files are ended as before a power-off, then the
+/// PC sees the drive detach and attach again, now without a guard, and the scope keeps off it until
+/// the restart (`msc::Disk::serve_unprotected`). A mode of the running app, not a restart into one:
+/// the start would have to leave out each file it opens, and no restart = none to count.
+#[inline(never)]
+fn unsafe_drive_begin(
+    hw: &mut Hw,
+    acq: &mut AcqState,
+    ui: &mut UiState,
+    usb: &mut UsbState,
+    files: &mut FileState,
+    ms: u32,
+) {
+    let mut kick = hw.time().kick();
+    let log_end = files.flush_now(&mut hw.store().drive(&mut kick, &mut usb.disk));
+    crate::usb::reattach(&hw.gpiob, &mut kick, || usb.disk.serve_unprotected());
+    if let Some((note, source)) = log_end {
+        crate::pass::files::log_end(acq, ui, source, note, ms);
+    }
+    // last: it replaces the note of the log's end
+    ui.note.show(ms, Message::DriveUnprotected);
+    ui.redraw.request();
 }
 
 /// System page 2 Restore (confirmed): SYSTEM/TABLE.BIN written again from this scope's

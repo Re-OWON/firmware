@@ -110,7 +110,7 @@ pub(crate) fn pass_tasks(hw: &mut Hw, w: &mut Work, t: Pass) {
     }
     if let Some(at) = w.pending.reboot_at {
         if app::timers::reached(now, at) {
-            tasks_reboot(hw, &mut w.usb.disk, w.files, w.pending.rescue_drive);
+            tasks_reboot(hw, &mut w.usb.disk, w.files);
         }
     }
 }

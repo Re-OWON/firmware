@@ -231,12 +231,13 @@ fn variant_of(m: &Message) -> usize {
         Message::FpgaClockFault => 24,
         Message::Bode(_) => 25,
         Message::Qualifier(_) => 26,
+        Message::DriveUnprotected => 27,
     }
 }
 
 /// Every `Message` variant has at least one row in the table.
 fn every_variant_has_a_row(table: &[(&str, Message, Tone, Option<u32>)]) {
-    for v in 0..=26 {
+    for v in 0..=27 {
         assert!(
             table.iter().any(|row| variant_of(&row.1) == v),
             "no table row for Message variant {v}"
@@ -246,7 +247,7 @@ fn every_variant_has_a_row(table: &[(&str, Message, Tone, Option<u32>)]) {
 
 /// The put sites of the setting slots, the files, the low battery and the USB host write: all last
 /// a fixed time (INFO_MS, or ERROR_MS for errors and hints).
-fn store_put_sites() -> [(&'static str, Message<'static>, Tone, Option<u32>); 16] {
+fn store_put_sites() -> [(&'static str, Message<'static>, Tone, Option<u32>); 17] {
     [
         ("Saved to S1", Message::SettingSaved(0), Tone::Info, Some(INFO_MS)),
         ("Recalled S1", Message::SettingRecalled(0), Tone::Info, Some(INFO_MS)),
@@ -299,6 +300,12 @@ fn store_put_sites() -> [(&'static str, Message<'static>, Tone, Option<u32>); 16
         ),
         ("Battery low - not saved", Message::BatteryLow, Tone::Error, Some(ERROR_MS)),
         ("USB host writing - retry", Message::UsbHostWriting, Tone::Error, Some(ERROR_MS)),
+        (
+            "Unsafe drive on: no save until a restart",
+            Message::DriveUnprotected,
+            Tone::Hint,
+            Some(ERROR_MS),
+        ),
     ]
 }
 

@@ -32,7 +32,7 @@ enum End {
     PowerOff,
 }
 
-/// The next pass restarts the scope (System > Unsafe drive, console REBOOT) or switches it off
+/// The next pass restarts the scope (console REBOOT, the end of the unsafe drive) or switches it off
 /// (auto power-off: the path of the power key and of the low battery).
 fn end(h: &mut Harness, how: End) {
     match how {

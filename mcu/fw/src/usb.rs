@@ -79,6 +79,7 @@ pub fn pull_up_disconnect(gpiob: &PortB) {
 /// disconnect.
 pub fn hold_detached(kick: &mut dyn FnMut()) {
     kick();
+    #[cfg(not(test))] // host: no time passes
     cortex_m::asm::delay(100 * clock::CYCLES_PER_MS);
     kick();
 }
@@ -89,21 +90,24 @@ pub fn detach(gpiob: &PortB, kick: &mut dyn FnMut()) {
     hold_detached(kick);
 }
 
+/// The PC sees the device detach; `detached` runs before it attaches again.
+pub fn reattach(gpiob: &PortB, kick: &mut dyn FnMut(), detached: impl FnOnce()) {
+    detach(gpiob, kick);
+    detached();
+    pull_up_connect(gpiob);
+}
+
 /// Host double of `reboot`: the harness catches the panic (console_cmd/save_cut_tests.rs).
 #[cfg(test)]
-pub fn reboot(_: &PortB, _: &mut dyn FnMut(), _: bool) -> ! {
+pub fn reboot(_: &PortB, _: &mut dyn FnMut()) -> ! {
     panic!("restart")
 }
 
-/// Detach, then reset the chip (console REBOOT after the reply went out); `rescue`: by the
-/// watchdog, into the bootloader's USB drive.
+/// Detach, then reset the chip (console REBOOT after the reply went out, the end of the unsafe
+/// drive). Not by the watchdog: the bootloader does not count this restart.
 #[cfg(not(test))]
-pub fn reboot(gpiob: &PortB, kick: &mut dyn FnMut(), rescue: bool) -> ! {
+pub fn reboot(gpiob: &PortB, kick: &mut dyn FnMut()) -> ! {
     detach(gpiob, kick);
-    // under a debugger there is no watchdog to count: a plain restart
-    if rescue && !crate::fault::debugger_used() {
-        crate::fault::restart_into_rescue();
-    }
     cortex_m::peripheral::SCB::sys_reset();
 }
 

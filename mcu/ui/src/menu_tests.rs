@@ -1601,7 +1601,7 @@ fn d2_system_system_is_one_page_without_next() {
     assert_eq!(m.key(Key::F2, 30), Event::Do(Act::About), "System, F2, F2 = About");
 }
 
-/// The unsafe drive item restarts the unit, so it asks twice.
+/// The unsafe drive item takes the protection off (or restarts the unit), so it asks twice.
 #[test]
 fn the_unsafe_drive_item_needs_the_second_press() {
     let mut m = Menu::new();
@@ -3911,7 +3911,7 @@ fn every_confirm_item_has_a_panel_with_a_title_and_text_inside_the_frame() {
     );
     assert_eq!(
         panel_text(Act::Unsafe),
-        "Unsafe drive\nRestarts as a USB drive for check disk\nor format on a PC. TABLE.BIN is not\nprotected there. Power key: off."
+        "Unsafe drive\nA PC can check or format the drive.\nTABLE.BIN is not protected, nothing is\nsaved. Unsafe drive again: restart."
     );
 }
 

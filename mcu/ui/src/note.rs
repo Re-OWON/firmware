@@ -162,6 +162,9 @@ pub enum Message<'a> {
     File(FileResult, &'a str),
     BatteryLow,
     UsbHostWriting,
+    /// The PC has the unsafe drive: said when it starts and for each save refused until the
+    /// restart.
+    DriveUnprotected,
     /// Boot: the stored Self-cal was measured on another FPGA build or fw arithmetic
     /// (settings::selfcal_check).
     SelfCalNeeded,
@@ -255,6 +258,7 @@ impl Message<'_> {
             | Message::NoSignal
             | Message::Qualifier(_)
             | Message::Bode(BodeRefused::Range)
+            | Message::DriveUnprotected
             | Message::AppliesAtRun => (Tone::Hint, Span::Timed),
             Message::File(..)
             | Message::SettingsNotErased
@@ -317,6 +321,7 @@ impl fmt::Display for Message<'_> {
                     note_text!("FPGA clock fault: restarted")
                 }
             }
+            Message::DriveUnprotected => note_text!("Unsafe drive on: no save until a restart"),
             Message::SettingsNotErased => note_text!("Write error - S1-S8 not erased"),
             Message::BatteryLow => BATTERY_LOW,
             Message::UsbHostWriting => USB_HOST_WRITING,
