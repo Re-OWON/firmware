@@ -2,7 +2,8 @@
 """The command line tool of the RAM loader (reowon.mjs, rl_node.mjs) as a user runs it: a Node process on a pseudo terminal, behind which
 the model of the loader (ramloader_model.py) answers. The backup is compared with the one ramloader.py takes of the same model unit.
 Reads: a copy of the tool (reowon_rig.py), its serial package (`npm ci` in toolchain/; without it or without node the test FAILS, it never
-skips). Writes: temporary directories. Opens no port of a scope. Exit 0 all passed, 1 not, 2 on an argument. Run: python3 -I toolchain/flash/reowon_test.py"""
+skips). Writes: temporary directories. Opens no port of a scope. Exit 0 all passed, 1 not, 2 on an argument.
+Run: python3 -I toolchain/flash/reowon_test.py"""
 import io
 import json
 import os
@@ -103,7 +104,8 @@ def stopped(loader, at, signal_number, *args, tool=None):
         run.send_signal(signal_number)
         return None
     loader.on_reply = on_reply
-    with subprocess.Popen([NODE, tool or pinned_tool(), "--port", loader.path, *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as run:
+    command = [NODE, tool or pinned_tool(), "--port", loader.path, *args]
+    with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as run:
         try:
             _, told = run.communicate(timeout=NODE_SECONDS)
         finally:
@@ -225,8 +227,9 @@ def test_a_wrong_command_line_opens_nothing():
     install = ["install", "f", "--backup", "b"]
     for args in ([], ["write"], ["status", "x"], ["backup"], ["backup", "a", "b"], ["--port", "", "status"], ["toString"], ["install"],
                  ["install", "a", "b", "--backup", "c"], [*install, "--drive", ""], ["backup", "a", "--unfreeze"],
-                 ["restore", "a", "--backup", "b", "--drive", "c"], ["update"], ["update", "f", "--backup", "b"], *([*install, "--" + gone, "x"] for gone in ("pin", "upp", "boot", "app", "fpga-a")),
-                 ["restore", "a", "--backup", "b", "--pin", "p"], ["start"], ["start", "a", "b"], ["start", "a", "--pin", "p"], ["status", "--dry"]):
+                 ["restore", "a", "--backup", "b", "--drive", "c"], ["restore", "a", "--backup", "b", "--pin", "p"],
+                 ["update"], ["update", "f", "--backup", "b"], *([*install, "--" + gone, "x"] for gone in ("pin", "upp", "boot", "app", "fpga-a")),
+                 ["start"], ["start", "a", "b"], ["start", "a", "--pin", "p"], ["status", "--dry"]):
         run = node(pinned_tool(), *args)
         assert run.returncode == 2 and run.stderr.startswith("usage: reowon.mjs"), (args, run.returncode, run.stderr)
     one_sentence(node(pinned_tool(), "--port", "/nonexistent/port", "status"), "cannot be opened")

@@ -23,7 +23,8 @@ import flashmap  # noqa: E402
 import ramloader_model as M  # noqa: E402
 import ramloader_wire as W  # noqa: E402
 from reowon_rig import changed_tool, pinned_tool, release  # noqa: E402
-from reowon_test import NODE, PtyLoader, new_backup, node, one_sentence, reowon, stopped  # noqa: E402
+from reowon_test import NODE, PtyLoader, new_backup, node  # noqa: E402
+from reowon_test import one_sentence, reowon, stopped  # noqa: E402
 
 ORIGINAL_FLAG = 2                    # ramloader/src/protocol/request.rs:21 ORIGINAL
 # ramloader/README.md "Way back": stream 2 and 3 in internal.bin
