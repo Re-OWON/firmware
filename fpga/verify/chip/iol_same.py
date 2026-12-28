@@ -1,7 +1,7 @@
 # Compares the IO tile parameters (terms PROPERTY(IOL..): pad electrical keys, output mux, IO
 # register modes) of two term lists; they come from the pin list and the netlist, not from the seed.
 # Reads two term lists of the bitgen (decoded.json directly in a run directory). The decode of
-# fpga.bin (tiles/decoded.json) has no PULLUP term: a lost pull-up is not seen in it.
+# fpga.bin (same name, in tiles/ below it) has no PULLUP term: a lost pull-up is not seen in it.
 #   python3 -I iol_same.py A_JSON B_JSON
 # Prints the counts and the first 8 tiles that differ, writes no file; last line IOL_SAME PASS or
 # IOL_SAME FAIL. Exit 0 = equal, 1 = different or an input is not readable, 2 = wrong arguments.
