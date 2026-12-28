@@ -235,9 +235,11 @@ for S in $SEEDS; do
   cp $O/hdssim/hds_s7pnr_s$S.v $R/hds.v   # pll_post reads the run's own netlist copy
   # the PLL rules and the STA; a rule that did not run has no PASS line. An absent reference design only skips its comparison
   # (line "comparison not run: <files>", kept in pll_post.txt)
-  PLLRC=0; python3 fpga/verify/chip/pll_post.py $R s7pnr_s$S toolchain/ext/nextpnr-eg4/snap/$DBN/eg4x20_meta.json > $R/pll_post.txt 2>&1 || PLLRC=$?   # meta = the run's chipdb
+  PLLRC=0; python3 fpga/verify/chip/pll_post.py $R s7pnr_s$S toolchain/ext/nextpnr-eg4/snap/$DBN/eg4x20_meta.json \
+    > $R/pll_post.txt 2>&1 || PLLRC=$?   # meta = the run's chipdb
   cat $R/pll_post.txt
-  [ $PLLRC = 0 ] && [ "$(tail -1 $R/pll_post.txt)" = "PLL_POST PASS s7pnr_s$S" ] || { echo "PNR FAILED (pll_post.py rc $PLLRC or no final PLL_POST PASS: $R/pll_post.txt)"; rc=1; continue; }
+  [ $PLLRC = 0 ] && [ "$(tail -1 $R/pll_post.txt)" = "PLL_POST PASS s7pnr_s$S" ] ||
+    { echo "PNR FAILED (pll_post.py rc $PLLRC or no final PLL_POST PASS: $R/pll_post.txt)"; rc=1; continue; }
   # with the switch the build has to be clean on its own: no setup endpoint below 0 ns (newfail.txt last line "N new failing
   # endpoints vs stock"; without the stock table every negative endpoint is NEW). Without the switch the judgement of the STA
   # stays with the package step

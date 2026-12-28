@@ -359,7 +359,7 @@ def run_step(step, run, report):
         return step(run, report)
     except Void as e:
         report.fail("PNR VOID: %s" % e)
-    except Exception as e:                   # noqa: BLE001  any error means that the step did not judge
+    except (Exception, SystemExit) as e:     # noqa: BLE001  prjeagle_env ends a refusal with SystemExit
         report.fail("PNR VOID: %s stopped: %s: %s" % (step.__name__, type(e).__name__, e))
     return None
 
