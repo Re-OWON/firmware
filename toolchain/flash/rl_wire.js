@@ -174,7 +174,7 @@ const DOING = {
   PROOF: "accepting the backup", IMAGE: "asking which loader runs",
 };
 const UNKNOWN_AFTER_COMMIT = (why) => `The loader did not answer after the confirmation of the bootloader (${why}): whether the bootloader is written is not ` +
-  "known. Do not restart the unit or switch it off; wait a little, then press Connect, and take the battery out only when nothing else helps.";
+  "known. Do not restart the unit or switch it off; wait a little, then connect to the loader again, and take the battery out only when nothing else helps.";
 const RUN_AGAIN = "write the bootloader again (with a new backup if the loader refuses the old one)";
 const NOT_RUNNING = "The loader is not running on the scope: no port was chosen, or the browser found none. Start the loader on the scope, " +
   "connect the USB cable, then press Connect again.";
@@ -220,7 +220,7 @@ function unpackImage(payload) {
 
 // The image a pin line names (the rules of ramloader_pin.py parse); a NotPinned sentence for no pin and for a damaged one.
 function parsePin(text) {
-  if (text === null) throw new NotPinned("No loader image is pinned in this page: nothing is written to the scope. Its state and a backup can still be read.");
+  if (text === null) throw new NotPinned("No loader image is pinned: nothing is written to the scope. Its state and a backup can still be read.");
   let pin = null;
   try { pin = JSON.parse(text); } catch (err) { /* not readable: refused below */ }
   const crc = (value) => typeof value === "string" && /^[0-9a-f]{8}$/.test(value);
@@ -228,7 +228,7 @@ function parsePin(text) {
   const good = pin !== null && typeof pin === "object" && Object.keys(pin).sort().join() === ["sha256", ...IMAGE_FIELDS].sort().join() &&
     typeof pin.sha256 === "string" && /^[0-9a-f]{64}$/.test(pin.sha256) && crc(pin.header_crc) && crc(pin.read_only_crc) &&
     size(pin.image_length, LOADER_LIMITS.MAX_LEN) && size(pin.read_only_length, pin.image_length);
-  if (!good) throw new NotPinned("The pin of the loader image in this page is damaged: nothing is written to the scope. Get the page again.");
+  if (!good) throw new NotPinned("The pin of the loader image is damaged: nothing is written to the scope. Get this program and its pin again.");
   return {image_length: pin.image_length, header_crc: parseInt(pin.header_crc, 16), read_only_length: pin.read_only_length, read_only_crc: parseInt(pin.read_only_crc, 16)};
 }
 

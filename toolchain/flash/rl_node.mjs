@@ -4,6 +4,7 @@
 import {mkdir, open, readFile, rename} from "node:fs/promises";
 import {join} from "node:path";
 import RLWire from "./rl_wire.js";
+import RLSession from "./rl_session.js";
 
 const {EMPTY, Failure, LinkLost, TOOL, USB, concat, parsePin, reasonOf} = RLWire;
 const READ_BYTES = 4096;
@@ -37,10 +38,10 @@ const timer = (seconds) => {
 };
 
 /** The {send, receive} transport and the host of a Session on one serial port. `path` null: the loader is found by its USB id, also after
- *  it was plugged in again. It has no pin, so no writing request leaves it (Link.requirePinnedImage). */
+ *  it was plugged in again. `pin`: the text of a pin line; null: no writing request leaves the port (Link.requirePinnedImage). */
 export class NodeSerialPort {
-  constructor(binding, path = null) {
-    this.binding = binding; this.path = path; this.port = null; this.reading = null; this.writing = Promise.resolve();
+  constructor(binding, path = null, pin = null) {
+    this.binding = binding; this.path = path; this.pin = pin; this.port = null; this.reading = null; this.writing = Promise.resolve();
   }
 
   async reopen() {
@@ -93,7 +94,7 @@ export class NodeSerialPort {
 
   now() { return performance.now() / 1000; }
   sleep(seconds) { return timer(seconds).promise; }
-  loaderPin() { return parsePin(null); }
+  loaderPin() { return parsePin(this.pin); }
 }
 
 /** A backup folder on the disk (the store of Session.backup): a file has its name only when it is complete, and is read back. */
@@ -108,6 +109,13 @@ export class DiskFolder {
       if (err.code === "ENOENT") return null;
       throw err;
     }
+  }
+
+  /** The files of a backup, name -> bytes or null, for `verifyBackup`. */
+  async readAll() {
+    const files = {};
+    for (const name of RLSession.BACKUP_NAMES) files[name] = await this.readOne(name);
+    return files;
   }
 
   async put(name, data) {
