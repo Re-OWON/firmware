@@ -11,10 +11,10 @@
 //! half a column (the skip is whole outputs).
 //! Host tests (fpgamap spans.rs, the drawn edge measured with a line fit; mean within 1.0 column of
 //! 150, spread <= 1.1 over 24 sub-sample phases, 77 INTERP settings):
-//! `drawn_crossing_sits_at_the_trigger_column_for_every_interp_setting` (a 2.5-sample ramp; mean
-//! 149.96-150.04, spread <= 1.08),
-//! `recorded_unit_edge_sits_at_the_trigger_column_for_every_interp_setting` (a recorded 5 ns/div
-//! edge; mean 149.99-150.20, spread <= 1.01) and
+//! `drawn_ramp_sits_at_the_trigger_column_for_every_interp_setting` (a 2.5-sample ramp; mean
+//! 149.96-150.04, spread <= 1.08) and
+//! `recorded_edge_sits_at_the_trigger_column_for_every_interp_setting` (a recorded 5 ns/div
+//! edge; mean 150.02-150.19, spread <= 0.96).
 //! On the unit the bound is tighter than those host tolerances on the mean: spread <= 1.25 and mean
 //! within 0.5 column of 150 (whole-output skip = 1.0 column uniform + 0.25 fit and noise allowance;
 //! 1 column = 0.2 ns at 5 ns/div). A sub-output shift is not done: the 16-phase staircase is 2.5
