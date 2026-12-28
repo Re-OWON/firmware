@@ -1,7 +1,7 @@
 // What the RAM loader's core (rl_wire.js, rl_session.js) needs from Node.js: a serial port as transport and host of a Session, and a backup
 // folder on the disk. Used by reowon.mjs. Reads and writes: the serial port it is given and the backup folder.
 // The serial package comes from toolchain/package.json (`npm ci` in toolchain/).
-import {access, mkdir, open, readFile, rename} from "node:fs/promises";
+import {mkdir, open, readFile, rename} from "node:fs/promises";
 import {join} from "node:path";
 import RLWire from "./rl_wire.js";
 
@@ -100,9 +100,12 @@ export class NodeSerialPort {
 export class DiskFolder {
   constructor(dir) { this.dir = dir; }
 
-  async hasManifest() {
-    try { await access(join(this.dir, "manifest.json")); return true; } catch (err) {
-      if (err.code === "ENOENT") return false;
+  async manifest() { return this.readOne("manifest.json"); }
+
+  /** The bytes of a file of the folder, or null when it is not there. */
+  async readOne(name) {
+    try { return new Uint8Array(await readFile(join(this.dir, name))); } catch (err) {
+      if (err.code === "ENOENT") return null;
       throw err;
     }
   }

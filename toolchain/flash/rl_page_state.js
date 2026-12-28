@@ -8,7 +8,7 @@ const {
   USB, TOOL, AREA_NAMES, EMPTY, crc32, hex8, concat, reasonOf, Failure, LinkLost, Refused, SessionLost, Interrupted,
   BootWritten, NOT_RUNNING, parsePin,
 } = wire;
-const {AREA_LABEL, isoDate, Session, verifyBackup, FolderStore, DownloadStore, readChosen, isUpdateFile, sourceBytes} = session;
+const {AREA_LABEL, isoDate, Session, verifyBackup, FolderStore, DownloadStore, readChosen, updateFileAreas, sourceBytes} = session;
 
 // ---------------------------------------------------------------- the Web Serial adapter
 const NO_SERIAL = "This browser cannot use a serial port: open this page in a current desktop browser that offers Web Serial.";
@@ -410,10 +410,7 @@ class Controller {
   chooseUpdateFile(file) {
     return this.act("chooseUpdateFile", async () => {
       const blob = await this.readFile(file);
-      if (!isUpdateFile(blob)) throw new Failure(`${file.name} is no update file (REOWON.UPP).`);
-      const areas = ["app"];
-      sourceBytes(file.name, blob, "app");
-      try { sourceBytes(file.name, blob, "fpga_a"); areas.push("fpga_a"); } catch (err) { /* an app only */ }
+      const areas = updateFileAreas(file.name, blob);
       const own = areas.find((area) => this.sources[area] && !this.sources[area].fromUpp);
       if (own) throw this.clash(this.sources[own].name, own, file.name);
       this.dropUpp();
@@ -461,39 +458,29 @@ class Controller {
     this.set({fileProblems: problems});
   }
 
-  // Every file against the unit, before anything is sent: [{area, data}] in the order of the update.
-  buildPlan() {
-    const appStart = this.session.hello.row("app").start, plan = [];
-    for (const area of WRITE_AREAS) {
-      const source = this.sources[area];
-      if (!source) continue;
-      const {data, loadAddress} = sourceBytes(source.name, source.blob, area);
-      if (loadAddress !== null && loadAddress !== appStart) {
-        throw new Failure(`${source.name} is linked for the address 0x${hex8(loadAddress)}, but the app area of the loader starts at 0x${hex8(appStart)}.`);
-      }
-      this.session.checkWritable(area, data, 0, this.state.unfreeze);
-      plan.push({area, data});
-    }
-    return plan;
+  // The chosen files of `areas`, judged before anything is sent: a plan of Session.update.
+  planOf(areas) {
+    const chosen = areas.filter((area) => this.sources[area]);
+    return chosen.length ? this.session.planUpdate(chosen.map((area) => ({area, ...this.sources[area]})), this.state.unfreeze) : [];
   }
 
+  buildPlan() { return this.planOf(WRITE_AREAS); }
+
   buildBootPlan() {
-    const source = this.sources.boot;
-    if (!source) return null;
-    const data = sourceBytes(source.name, source.blob, "boot").data;
-    this.session.checkBootImage(data);
-    return data;
+    const [item] = this.planOf(["boot"]);
+    return item ? item.data : null;
   }
 
   // ---- the writes
   write() {
     return this.act("write", async () => {
       const plan = this.buildPlan(), written = [];
-      for (const {area, data} of plan) {
-        written.push(await this.session.writeArea(area, data, 0, this.state.unfreeze));
+      await this.session.update(plan, this.state.unfreeze, (item) => {
+        const {area} = item;
+        written.push(item);
         delete this.sources[area]; delete this.state.files[area];
         this.set({written: [...written], files: {...this.state.files}, ...(area === "app" ? {backup: "stale"} : {})});
-      }
+      }, WRITE_AREAS);
       if (this.state.upp && !this.state.upp.areas.some((area) => this.sources[area])) this.set({upp: null});
       this.set({message: writtenText(written)});
       this.judge();

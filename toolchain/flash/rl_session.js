@@ -1,6 +1,6 @@
 "use strict";
-/* The session with the RAM loader: Hello, Session (read, backup, write, bootloader), the check of a stored backup, the two
-   stores of the page and the reader of an update file. Loaded after rl_wire.js, in the same two ways. */
+/* The session with the RAM loader: Hello, Session (read, backup, write, bootloader, first install and update), the check of a
+   stored backup, the two stores of the page and the reader of an update file. Loaded after rl_wire.js, in the same two ways. */
 const RLSession = ((wire) => {
 const {
   WIRE, AREAS, ACCESS, REASONS, DEADLINE, TOOL, AREA_NAMES, EMPTY, crc32, hex8, toHex, sha256Hex, concat, pack, view,
@@ -14,6 +14,21 @@ const AREA_LABEL = {
   opt: "the option bytes", drive: "the drive", fpga_a: "FPGA slot A", gap: "the gap between the FPGA slots", fpga_b: "FPGA slot B",
 };
 const HELLO_HEAD = 18, ROW_BYTES = 14;
+/* The one order of the writes, for a first install and an update: the bootloader first, because the loader takes it only while the app
+   that is there is whole. The page writes its files without a bootloader in the order of its list (TOOL.UPDATE_ORDER). */
+const INSTALL_ORDER = ["boot", "app", "fpga_b", "fpga_a", "drive"];
+/* The access of the rows once a bootloader was written in this session. The loader changes its table then, but a HELLO that asks for it
+   would forget the backup proof. */
+const INSTALLED_ACCESS = {boot: ACCESS.WHOLE, app: ACCESS.WHOLE, fpga_a: ACCESS.UNITS, drive: ACCESS.UNITS, fpga_b: ACCESS.UNITS_FLAG};
+const BOOTLOADER_MAX = 0x5800;                                       // flashmap.py BOOTLOADER_MAX
+const RAM = {start: 0x20000000, end: 0x20010000};                    // the stack of an app starts in it
+const FIRST_INSTALL = (missing) => "This unit still has the original firmware: the loader writes only the first install, the bootloader and the app " +
+  `together. Give both files in one step, the app as its own file or in a REOWON.UPP${missing.length ? ` (missing now: ${missing.map((a) => AREA_LABEL[a]).join(", ")})` : ""}.`;
+const UNKNOWN_FLASH = "The loader finds neither our bootloader nor the original firmware in this unit's flash (it is erased, half written or another " +
+  "version), so it writes nothing: this program cannot repair that state yet. Leave the unit on USB power, take a backup to keep what is there, " +
+  "and ask for help with that folder and the backup you took before the install.";
+const AFTER_BOOT_FAILED = (why) => `The bootloader is written and confirmed, but the next step failed: ${why}. The unit has no complete firmware ` +
+  "yet, so do not switch it off: take a new backup into another folder and write the app (and the other files) again.";
 const NO_VERSION = "The loader's reply is not readable: this program and the loader differ in version.";
 
 class Hello {
@@ -40,6 +55,13 @@ class Hello {
     return row;
   }
 
+  // "ours", "original" (only the bootloader can be written: the first install) or "unknown" (nothing can), as the loader's table says.
+  layout() {
+    const boot = this.row("boot");
+    if (Object.values(this.areas).some((row) => row !== boot && row.access)) return "ours";
+    return boot.access ? "original" : "unknown";
+  }
+
   unfinishedNames() { return Object.entries(AREAS).filter(([, code]) => this.unfinished >> code & 1).map(([name]) => name); }
 }
 
@@ -50,9 +72,15 @@ class Session {
   constructor(transport, host, progress = () => {}, date = isoDate) {
     this.transport = transport; this.host = host; this.link = new Link(transport, host); this.progress = progress; this.date = date;
     this.hello = null; this.proofCrc = null; this.at = [0, 0];
+    this.installed = false;                       // a bootloader was written in this session: INSTALLED_ACCESS holds, not the table of HELLO
   }
 
+  layout() { return this.installed ? "ours" : this.hello.layout(); }
+
+  access(area, installed = this.installed) { return installed && INSTALLED_ACCESS[area] || this.hello.row(area).access; }
+
   async connect() {
+    this.installed = false;
     this.hello = new Hello(await this.link.ask("HELLO", Uint8Array.of(WIRE.PROTOCOL), replyDeadlineS()));
     return this.hello;
   }
@@ -160,7 +188,8 @@ class Session {
 
   // ---- backup: every file of BACKUP_FILES, then manifest.json last. `store` keeps the files (see FolderStore, DownloadStore).
   async backup(store) {
-    if (await store.hasManifest()) throw new Failure("This folder already holds a backup (it has a manifest.json): choose another folder.");
+    const earlier = await store.manifest();
+    if (earlier !== null) throw new Failure(`${await this.whatItHolds(earlier)}: nothing was written into it, choose another folder.`);
     const files = {};
     for (const [name, areas] of TOOL.BACKUP_FILES) files[name] = await this.backupFile(store, name, areas);
     const h = this.hello;
@@ -170,6 +199,16 @@ class Session {
       protocol: h.protocol, date: this.date(), files, areas: areaTable};
     await store.put("manifest.json", new TextEncoder().encode(JSON.stringify(record, null, 2)));
     return record;
+  }
+
+  // What the backup of a manifest.json is to this unit, as the start of a refusal. The state of a unit is that of its internal flash.
+  async whatItHolds(bytes) {
+    const manifest = readManifest(bytes);
+    if (manifest === null) return "This folder already holds a backup, and its manifest.json is not readable";
+    if (!isOfUnit(manifest, this.hello)) return "This folder already holds a backup of another unit";
+    const stored = manifest.files["internal.bin"], now = await this.crc("internal", 0, this.hello.row("internal").length);
+    if (!stored || stored.crc32 !== hex8(now)) return "This folder already holds a backup of another state of this unit's flash, which may be the only good one";
+    return "This folder already holds a backup of this unit as it is now";
   }
 
   // The loader's CRC of a second read of each area must equal the CRC of the stored bytes; one difference leaves no manifest.
@@ -197,11 +236,15 @@ class Session {
   }
 
   // ---- write and boot
-  // What is refused before the loader is asked for anything; returns the flags of the WRITE requests.
-  checkWritable(area, data, offset = 0, unfreeze = false) {
-    const row = this.hello.row(area), label = AREA_LABEL[area];
-    if (row.access === ACCESS.READ_ONLY || area === "internal") throw new Failure(`The loader does not write ${label}: it is read only.`);
-    if (row.access === ACCESS.UNITS_FLAG && !unfreeze) throw new Failure(`${label} is the frozen fallback: it is written only when its switch is on.`);
+  // What is refused before the loader is asked for anything; returns the flags of the WRITE requests. `installed`: judged as after the
+  // bootloader of the same update.
+  checkWritable(area, data, offset = 0, unfreeze = false, installed = this.installed) {
+    const row = this.hello.row(area), label = AREA_LABEL[area], access = this.access(area, installed);
+    if (access === ACCESS.READ_ONLY || area === "internal") {
+      if (!installed) requireInstall(this.layout(), null);
+      throw new Failure(`The loader does not write ${label}: it is read only.`);
+    }
+    if (access === ACCESS.UNITS_FLAG && !unfreeze) throw new Failure(`${label} is the frozen fallback: it is written only when its switch is on.`);
     if (!data.length) throw new Failure(`The file for ${label} is empty.`);
     if (offset < 0 || offset + data.length > row.length) throw new Failure(`${data.length} bytes at offset ${offset} do not fit ${label} (${row.length} bytes).`);
     return unfreeze && area === "fpga_b" ? WIRE.UNFREEZE : 0;
@@ -218,22 +261,74 @@ class Session {
   }
 
   checkBootImage(image) {
-    const row = this.hello.row("boot");
-    if (!image.length || image.length > row.length) throw new Failure(`The bootloader image of ${image.length} bytes is empty or does not fit the area of ${row.length} bytes.`);
-    return row;
+    const limit = Math.min(this.hello.row("boot").length, BOOTLOADER_MAX);
+    if (this.access("boot") === ACCESS.READ_ONLY) throw new Failure(UNKNOWN_FLASH);
+    if (!image.length || image.length > limit) throw new Failure(`The bootloader image of ${image.length} bytes is empty or does not fit: a bootloader has at most ${limit} bytes.`);
   }
 
-  async bootImage(image) {
-    const row = this.checkBootImage(image), crc = crc32(image);
+  // With `reset` the unit is restarted when the bootloader is confirmed, else the session goes on (`update` writes the app next).
+  async bootImage(image, reset = true) {
+    this.checkBootImage(image);
     await this.resumable(() => this.stream("BOOT", "boot", 0, 0, image), "sending the bootloader");
-    return this.commitBoot(image.length, crc);
+    return this.commitBoot(image.length, crc32(image), reset);
+  }
+
+  // ---- first install and update
+  /* Every file against the unit, before anything is sent. `files`: [{area, name, blob}], at most one per area; the answer is the plan of
+     `update`: [{area, data}]. With a bootloader among them the other files are judged by the rows the loader has after it. */
+  planUpdate(files, unfreeze = false) {
+    requireInstall(this.layout(), files.map((file) => file.area));
+    const installed = this.installed || files.some((file) => file.area === "boot");
+    return files.map(({area, name, blob}) => {
+      const {data, loadAddress} = sourceBytes(name, blob, area);
+      if (area === "boot") this.checkBootImage(data);
+      else {
+        this.checkWritable(area, data, 0, unfreeze, installed);
+        if (area === "app") checkAppFile(name, data, loadAddress, this.hello.row("app"));
+      }
+      return {area, data};
+    });
+  }
+
+  /* Writes a plan in `order`, all in one session with one backup proof: no HELLO between the bootloader and the app. The unit is
+     restarted last, and only after a written bootloader. `onWritten(item)` hears each finished area; the answer is the list of them. */
+  async update(plan, unfreeze = false, onWritten = () => {}, order = INSTALL_ORDER) {
+    requireInstall(this.layout(), plan.map((item) => item.area));
+    const done = [];
+    let bootCrc = null;
+    for (const area of order) {
+      const item = plan.find((p) => p.area === area);
+      if (!item) continue;
+      try {
+        if (area === "boot") {
+          await this.bootImage(item.data, false);
+          bootCrc = crc32(item.data);
+          done.push({area, offset: 0, length: item.data.length, crc32: bootCrc});
+          if (this.proofCrc === null) throw new Failure("the loader forgot the backup proof when the link was lost (the flash changed since the backup).");
+        } else done.push(await this.writeArea(area, item.data, 0, unfreeze));
+      } catch (err) {
+        if (bootCrc === null || !(err instanceof Failure)) throw err;
+        throw new Failure(AFTER_BOOT_FAILED(reasonOf(err)), {cause: err});
+      }
+      onWritten(done.at(-1));
+    }
+    if (bootCrc !== null) await this.endUpdate(bootCrc);
+    return done;
+  }
+
+  async endUpdate(bootCrc) {
+    try { await this.resetUnit(bootCrc); } catch (err) {
+      if (!(err instanceof SessionLost)) throw err;
+      throw new BootWritten(`The files are written and the CRC-32 ${hex8(bootCrc)} of the bootloader is confirmed, but the loader lost the session at ` +
+        "the restart: switch the unit off and on.");
+    }
   }
 
   /* The confirmation in ONE session, never resumed or repeated in a new one (from its first byte on the loader may write the bootloader
      for seconds with no host, and may be cut, restart or lose the reply meanwhile). A refusal of it is a refusal: the loader did not take
      it. A lost link or session from its first byte on goes one way: open the port again and HELLO WITHOUT the backup proof, within the
      deadline of the write, then the checks of `afterCommit`. */
-  async commitBoot(length, crc) {
+  async commitBoot(length, crc, reset = true) {
     const deadline = this.host.now() + writeDeadlineS(length, this.hello.row("boot").unitBytes);
     this.progress({what: "commit-sent", deadlineS: deadline - this.host.now()});
     let lost = null;
@@ -241,17 +336,17 @@ class Session {
       if (!(err instanceof LinkLost || err instanceof SessionLost)) throw err;
       lost = err;
     }
-    return this.finishCommit(length, crc, deadline, lost);
+    return this.finishCommit(length, crc, deadline, lost, reset);
   }
 
   /* The loop after the confirmation (also the page's recovery when the link was lost: the new session has said HELLO already, `lost`
      is null then). A loader that restarted reports nothing unfinished, so the CRC-32 of the bootloader against the file is the only
      sign of a half written bootloader. */
-  async finishCommit(length, crc, deadline, lost) {
+  async finishCommit(length, crc, deadline, lost, reset = true) {
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
         if (lost !== null) { await this.helloAfterCommit(deadline, lost); lost = null; }
-        return await this.afterCommit(length, crc);
+        return await this.afterCommit(length, crc, reset);
       } catch (err) {
         if (err instanceof LinkLost || err instanceof SessionLost) lost = err;
         else if (err instanceof Refused) throw new Interrupted(UNKNOWN_AFTER_COMMIT(reasonOf(err)));
@@ -281,9 +376,9 @@ class Session {
   }
 
   /* The loader answers the confirmation, writes with no host, and is alive again; it does not restart by itself. Wait up to the deadline
-     of the write for its state, compare the CRC-32 of the bootloader with the file's, then restart it. Every sentence of a failure here
+     of the write for its state, compare the CRC-32 of the bootloader with the file's, then restart it (`reset`). Every sentence of a failure here
      says: do not restart or switch the unit off (the bootloader may be half written). */
-  async afterCommit(length, crc) {
+  async afterCommit(length, crc, reset) {
     const row = this.hello.row("boot");
     const status = await this.status(writeDeadlineS(length, row.unitBytes));
     if (status.unfinished >> AREAS.boot & 1) {
@@ -295,10 +390,15 @@ class Session {
       throw new Failure(`After the confirmation the loader's CRC-32 of the bootloader is ${hex8(got)}, not ${hex8(crc)}: the bootloader may be half ` +
         `written or not written at all, so do not restart the unit or switch it off, ${RUN_AGAIN}.`);
     }
+    this.installed = true;
     this.progress({what: "commit-confirmed"});
+    return reset ? this.resetUnit(crc) : `The bootloader is written and its CRC-32 ${hex8(crc)} is confirmed.`;
+  }
+
+  async resetUnit(crc) {
     try { await this.ask("RESET"); } catch (err) {
       if (err instanceof LinkLost) { /* the reply is sent before the restart, but a cut link at the restart is what a restart looks like */ }
-      else if (err instanceof SessionLost) throw err;            // `finishCommit` says HELLO once more and comes back here
+      else if (err instanceof SessionLost) throw err;            // `finishCommit` says HELLO once more, `endUpdate` tells it
       else if (err instanceof Refused) {
         throw new BootWritten(`The bootloader is written and its CRC-32 ${hex8(crc)} is confirmed, but the loader did not restart the unit ` +
           `(${reasonOf(err)}): switch it off and on.`);
@@ -306,6 +406,14 @@ class Session {
     }
     return `The bootloader is written and its CRC-32 ${hex8(crc)} is confirmed; the unit was restarted.`;
   }
+}
+
+/* What the state of the unit allows to be asked for: unknown nothing, original only the first install (bootloader and app together), ours
+   any set. `areas` null: a write of one area on its own. */
+function requireInstall(layout, areas) {
+  if (layout === "unknown") throw new Failure(UNKNOWN_FLASH);
+  const missing = areas === null ? [] : ["boot", "app"].filter((area) => !areas.includes(area));
+  if (layout === "original" && (areas === null || missing.length)) throw new Failure(FIRST_INSTALL(missing));
 }
 
 async function sequence(steps) {
@@ -322,15 +430,23 @@ async function describeFile(data) { return {length: data.length, crc32: hex8(crc
 
 function sameFile(got, want) { return got.length === want.length && got.crc32 === want.crc32 && got.sha256 === want.sha256; }
 
+// The record in the bytes of a manifest.json, or null when it is none.
+function readManifest(bytes) {
+  try {
+    const manifest = JSON.parse(new TextDecoder("utf-8", {fatal: true}).decode(bytes));
+    return manifest && typeof manifest === "object" && manifest.files ? manifest : null;
+  } catch (err) { return null; }
+}
+
+const isOfUnit = (manifest, hello) => manifest.chip_id === hex8(hello.chipId) && manifest.jedec_drive === toHex(hello.jedecDrive) &&
+  manifest.jedec_fpga === toHex(hello.jedecFpga);
+
 /* `files`: name -> bytes READ FROM THE DISK. Checks them against manifest.json (length, CRC-32, SHA-256), against `expected` (the
    record of a backup taken in this session, when there is one), and the manifest against this unit; returns the CRC-32 of the
    internal flash file, which is what the loader is shown as proof. */
 async function verifyBackup(files, hello, where, expected = null) {
-  let manifest;
-  try {
-    manifest = JSON.parse(new TextDecoder("utf-8", {fatal: true}).decode(files["manifest.json"]));
-    if (!manifest || typeof manifest !== "object" || !manifest.files) throw new TypeError("no files");
-  } catch (err) { throw new Failure(NO_BACKUP_FILES(where)); }
+  const manifest = files["manifest.json"] ? readManifest(files["manifest.json"]) : null;
+  if (manifest === null) throw new Failure(NO_BACKUP_FILES(where));
   const crcs = {};
   for (const [name] of TOOL.BACKUP_FILES) {
     const data = files[name], want = manifest.files[name];
@@ -340,9 +456,7 @@ async function verifyBackup(files, hello, where, expected = null) {
     if (expected && !sameFile(got, expected[name])) throw new Failure(`The saved file ${name} is not the one just read from the unit: save the backup again.`);
     crcs[name] = crc32(data);
   }
-  if (manifest.chip_id !== hex8(hello.chipId) || manifest.jedec_drive !== toHex(hello.jedecDrive) || manifest.jedec_fpga !== toHex(hello.jedecFpga)) {
-    throw new Failure(`The backup in ${where} is of another unit: its chip and flash ids differ from this one's.`);
-  }
+  if (!isOfUnit(manifest, hello)) throw new Failure(`The backup in ${where} is of another unit: its chip and flash ids differ from this one's.`);
   if (manifest.files["internal.bin"].length !== hello.row("internal").length) {
     throw new Failure(`The backup in ${where} has another internal flash size than the loader reports.`);
   }
@@ -355,9 +469,10 @@ const BACKUP_NAMES = ["manifest.json", ...TOOL.BACKUP_FILES.map(([name]) => name
 class FolderStore {
   constructor(dir) { this.dir = dir; }
 
-  async hasManifest() {
-    try { await this.dir.getFileHandle("manifest.json"); return true; } catch (err) {
-      if (err && err.name === "NotFoundError") return false;
+  // The bytes of the manifest.json that is there, or null.
+  async manifest() {
+    try { return await this.readOne("manifest.json"); } catch (err) {
+      if (err && err.name === "NotFoundError") return null;
       throw err;
     }
   }
@@ -389,7 +504,7 @@ class FolderStore {
 class DownloadStore {
   constructor(download) { this.download = download; }
 
-  async hasManifest() { return false; }
+  async manifest() { return null; }
 
   async put(name, data) { this.download(name, data); return null; }
 }
@@ -434,7 +549,32 @@ function sourceBytes(name, blob, area) {
   throw new Failure(`${name} holds ${pack.fpga ? "an app and an FPGA image" : "an app only"}: it has nothing for ${AREA_LABEL[area]}.`);
 }
 
+// The areas a REOWON.UPP fills; a Failure for a file that is none.
+function updateFileAreas(name, blob) {
+  if (!isUpdateFile(blob)) {
+    throw new Failure(`${name} is no update file (REOWON.UPP) for this program: it does not begin with ${TOOL.PACKAGE_MAGIC}, and a REOWON.UPP of an old version does not either.`);
+  }
+  sourceBytes(name, blob, "app");
+  return parseUpdateFile(blob).fpga ? ["app", "fpga_a"] : ["app"];
+}
+
+/* The rules for a file for the app area `row`: linked for its start, and a raw file must begin like an app (a stack in the RAM, a start
+   address inside the file). Without the second one a REOWON.UPP of an old version would be sent as an image. */
+function checkAppFile(name, data, loadAddress, row) {
+  if (loadAddress !== null) {
+    if (loadAddress === row.start) return;
+    throw new Failure(`${name} is linked for the address 0x${hex8(loadAddress)}, but the app area of the loader starts at 0x${hex8(row.start)}.`);
+  }
+  const [stack, start] = data.length < 8 ? [0, 0] : [view(data).getUint32(0, true), view(data).getUint32(4, true)];
+  const good = stack > RAM.start && stack <= RAM.end && stack % 4 === 0 && start % 2 === 1 && start >= row.start + 8 && start < row.start + data.length;
+  if (!good) {
+    throw new Failure(`${name} is no app for this unit: it has neither the ${TOOL.PACKAGE_MAGIC} header of an update file nor the start of an app image. ` +
+      "A REOWON.UPP of an old version looks like this: get the current file.");
+  }
+}
+
 return {
+  INSTALL_ORDER, INSTALLED_ACCESS, BOOTLOADER_MAX, RAM, BACKUP_NAMES, requireInstall, updateFileAreas,
   AREA_LABEL, HELLO_HEAD, ROW_BYTES, Hello, isoDate, Session, verifyBackup, FolderStore, DownloadStore, readChosen,
   UPP, parseUpdateFile, isUpdateFile, sourceBytes,
 };
