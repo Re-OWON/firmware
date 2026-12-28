@@ -1,6 +1,6 @@
-// SPI trigger against the firmware's decoder: replays mcu/testdata/trigger_spi.txt (format: its head)
-// on the tb build. Every hit of the file has to come as one event with the index of its beat, and no
-// other event. trig_time and the idle count are driven with values the engine must not use.
+// SPI trigger against the firmware's decoder: replays mcu/testdata/trigger_spi.txt (format: its
+// head) on the tb build. Every hit of the file has to come as one event with the index of its beat,
+// and no other event. trig_time and the idle count are driven with values the engine must not use.
 // LONG = 0: only the clock periods up to 1 us.
 `timescale 1ns / 1ps
 `include "fields.vh"
@@ -22,7 +22,8 @@ module tb_trigger_spi;
   integer a, b, c, i;
   reg [63:0] pat, msk; reg [15:0] cfg; reg [8*200-1:0] text; reg [7:0] kind; reg skip = 0;
 
-  // one clock with the inputs set before it; the event belongs to the beat REF_LATENCY - 1 clocks back
+  // one clock with the inputs set before it; the event belongs to the beat REF_LATENCY - 1 clocks
+  // back
   task step; begin
     ridx = beat;
     @(negedge clk);

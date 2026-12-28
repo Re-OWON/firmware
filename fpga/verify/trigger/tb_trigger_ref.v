@@ -50,7 +50,8 @@ module tb_trigger_ref;
       w = C[k]; ei = k - (`REF_LATENCY - 1);
       if (ev !== w[20] || (w[20] && (tidx !== ei || lane !== w[21] || forced !== w[22]))) begin
         bad = bad + 1;
-        // the first mismatch of each trigger type is always printed: damages.tsv names its rows by type
+        // the first mismatch of each trigger type is always printed: damages.tsv names its rows by
+        // type
         if (bad < 30 || !shown[`F_TRIG_TYPE & 7])
           $display("BAD ref type %0d cond %0d t %0d vec %0d ev %b exp %b idx %0d exp %0d lane %b exp %b forced %b exp %b",
                                `F_TRIG_TYPE & 4'd7, (`F_TRIG_TYPE >> 3) & 1'b1, k, w[39:24], ev, w[20], tidx, ei, lane, w[21], forced, w[22]);

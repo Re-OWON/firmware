@@ -6,7 +6,8 @@ SPI_LONGEST = 1 << 20       # .. and one above this many beats
 
 class SpiPause:
     """SPI: is a selected clock edge the first one after a pause? No counters, docs/33-trigger.md,
-    "Serial pattern trigger". stop(b) = a settings write with the restart beat b, edge(b) = an edge at beat b"""
+    "Serial pattern trigger". stop(b) = a settings write with the restart beat b, edge(b) = an edge
+    at beat b"""
 
     def __init__(self, b=0):
         self.stop(b)
