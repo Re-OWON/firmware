@@ -161,10 +161,12 @@ module tb_frontend;
     end
   end
 
-  // change settings at a negedge, then let the pipeline / element former settle
+  // change settings #1 after a negedge, then let the pipeline / element former settle. #1 in every task that writes or
+  // reads what the checker (the negedge block above) reads or writes: the checker of that negedge has run, the skip
+  // count starts at the next one (the order of two blocks at one edge is not defined by the language)
   task set_acq(input integer div, input integer spc, input integer mode);
     begin
-      @(negedge clk); `F_SAMPLE_DIV = div; `F_INTERLEAVE = (spc >> 1) & 1; `F_PEAK = mode; lpk = 0;
+      @(negedge clk); #1; `F_SAMPLE_DIV = div; `F_INTERLEAVE = (spc >> 1) & 1; `F_PEAK = mode; lpk = 0;
       interval = div + 1;   // interface v3 (docs/46 §4): 0x20/0x21 = interval - 1 for every mode (the MCU doubles dual PEAK)
       skip = 3 * 16 + LAT + 4; last_valid = -1;
     end
@@ -181,7 +183,7 @@ module tb_frontend;
   endfunction
   task set_arith(input [15:0] off_a, off_b, hi_a, hi_b, lo_a, lo_b, gain_a, gain_b, cpl, pos_a, pos_b);
     begin
-      @(negedge clk); `F_ADC_OFS_A = off_a; `F_ADC_OFS_B = off_b;
+      @(negedge clk); #1; `F_ADC_OFS_A = off_a; `F_ADC_OFS_B = off_b;
       `F_OVER_THR_A = over_thr(off_a, hi_a); `F_OVER_THR_B = over_thr(off_b, hi_b);
       `F_UNDER_THR_A = under_thr(off_a, lo_a); `F_UNDER_THR_B = under_thr(off_b, lo_b);
       sem_hi_a = hi_a; sem_lo_a = lo_a; sem_hi_b = hi_b; sem_lo_b = lo_b;
@@ -202,21 +204,21 @@ module tb_frontend;
   // hi-res rows: acquisition {k, peak} at interval div + 1; checks resume after the element running at the write (wr_cyc)
   task set_hires(input integer div, input integer spc, input integer pk, input integer kw);
     begin
-      @(negedge clk); `F_SAMPLE_DIV = div; `F_INTERLEAVE = (spc >> 1) & 1; `F_PEAK = (kw << 1) | (pk & 1);
+      @(negedge clk); #1; `F_SAMPLE_DIV = div; `F_INTERLEAVE = (spc >> 1) & 1; `F_PEAK = (kw << 1) | (pk & 1);
       old_iv = interval; interval = div + 1; skip = LAT + 4; last_valid = -1; wr_cyc = cyc; kchg = 0; k_old = kw;
     end
   endtask
   // k change only (interval, mode kept; no settle): elements before the apply keep k_old, then the new k
   task set_k(input integer kw);
     begin
-      @(negedge clk); k_old = (`F_PEAK >> 1) & 15; `F_PEAK = (kw << 1) | (`F_PEAK & 1); kchg = 1; kchg_old = 0;
+      @(negedge clk); #1; k_old = (`F_PEAK >> 1) & 15; `F_PEAK = (kw << 1) | (`F_PEAK & 1); kchg = 1; kchg_old = 0;
     end
   endtask
   task run_elems(input integer n);   // random data until n more checked elements (bounded: a stall is a BAD row)
     integer c0, lim;
     begin
       c0 = n_chk; lim = (n + 4) * 2 * interval + 2 * old_iv + 200;
-      while (n_chk - c0 < n && lim > 0) begin @(negedge clk); adc_a = $random; adc_b = $random; lim = lim - 1; end
+      while (n_chk - c0 < n && lim > 0) begin @(negedge clk); #1; adc_a = $random; adc_b = $random; lim = lim - 1; end
       if (n_chk - c0 < n) begin bad = bad + 1; $display("BAD H checked %0d of %0d elements (iv %0d)", n_chk - c0, n, interval); end
     end
   endtask
@@ -229,7 +231,7 @@ module tb_frontend;
   // (2 setting registers + LP_LAT + 2 L <= FE_SETTLE_CLOCKS clocks) inside skip
   task set_lp(input integer kw, input integer div, input integer spc, input integer pk);
     begin
-      @(negedge clk); `F_SAMPLE_DIV = div; `F_INTERLEAVE = (spc >> 1) & 1; `F_PEAK = (kw << 5) | (pk & 1);
+      @(negedge clk); #1; `F_SAMPLE_DIV = div; `F_INTERLEAVE = (spc >> 1) & 1; `F_PEAK = (kw << 5) | (pk & 1);
       lpk = kw > 4 ? 4 : kw; lps = (spc >> 1) & 1; interval = div + 1; skip = 3 * 16 + LAT + 4 + LP_LAT + 32; last_valid = -1; settle_row = 0;
     end
   endtask
