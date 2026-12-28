@@ -1,0 +1,199 @@
+//! Signals too slow for the FPGA counter, and rails, beside a fast signal.
+
+use super::*;
+
+/// Beside a small fast signal (5 codes at 1 V/div) and a normal one, a sine of `codes` and
+/// `hz`, slower than the counter measures, ends whole on the screen and at least 1 division
+/// tall after `most_ms` or less. In 1 of 20 starts at most, every pass meets it near one
+/// level, as it would a rail.
+fn slow_signal_is_fitted_beside_a_fast_one(hz: f64, codes: f64, noise: [u8; 3], most_ms: u32) {
+    for fast_uv in [200e3, 2e6] {
+        let mut missed = std::vec![];
+        for start in 0..40 {
+            let (tb, phase) = ([TB_DEFAULT, Tb::Us5][start % 2], start as f64 / 40.0);
+            let noise_codes = noise[start % 3];
+            let vpp_uv = codes * 40e3;
+            let slow = Input { phase, noise_codes, ..Input::sine(hz, vpp_uv) };
+            let user = user_at(1_000_000, tb, [true, true]);
+            let (n, passes, ms) = auto_with(&user, [Input::sine(1e3, fast_uv), slow]);
+            let at = std::format!("tb {tb:?} phase {phase}: {passes} passes {ms} ms {n:?}");
+            assert_eq!((n.trig_source, n.tb), (ChannelId::Ch1, fit_tb(1_000_000_000)), "{at}");
+            let fast = fit_range(fast_uv as u64, 0);
+            assert!((fast..=fast + 1).contains(&n.ch[0].range), "{at}");
+            assert!(passes < MAX_PASSES && ms <= most_ms, "{at}");
+            let px = vpp_uv * 25.0 / f64::from(vdiv_uv(n.ch[1].range));
+            if px < 25.0 || px / 2.0 + f64::from(n.ch[1].pos.abs()) > 100.0 {
+                missed.push(phase);
+            }
+        }
+        let at = std::format!("{codes} codes {hz} Hz beside {fast_uv} uV");
+        assert!(missed.len() <= 2, "{at}: missed from phases {missed:?}");
+    }
+}
+
+#[test]
+fn a_signal_too_slow_for_the_counter_is_fitted_beside_a_fast_one() {
+    for (hz, codes) in [(1.8, 8.0), (1.3, 14.0), (0.7, 8.0), (0.7, 80.0), (0.4, 30.0)] {
+        slow_signal_is_fitted_beside_a_fast_one(hz, codes, [2, 3, 4], 20_000);
+    }
+}
+
+/// The passes at even distances meet it at one level, the longer one at another. It can clip in
+/// two passes at `TB_SLOW` before the one that fits it. Without noise of 4 codes, which can
+/// read as a period (then `MAX_PASSES` ends AUTO).
+#[test]
+fn a_signal_with_a_period_of_one_pass_is_fitted_beside_a_fast_one() {
+    for (hz, codes) in [(1.1, 14.0), (1.0526, 14.0), (1.0526, 190.0), (1.0, 30.0), (1.0, 80.0)]
+    {
+        slow_signal_is_fitted_beside_a_fast_one(hz, codes, [0, 2, 3], 22_000);
+    }
+}
+
+/// A rail beside a fast signal: AUTO ends with it centred at the range of its voltage or, flat
+/// near GND, at the user's, after one longer pass more at most than the fit of both takes.
+#[test]
+fn a_rail_costs_one_longer_pass_at_most() {
+    for (rail_uv, end_uv, passes_of_fit) in [
+        (3.3e6, 500_000, [4, 3, 2]),
+        (-3.3e6, 500_000, [4, 3, 2]),
+        (200e3, 1_000_000, [4, 4, 4]),
+    ] {
+        for (tb, most) in [TB_DEFAULT, Tb::Us5, Tb::Ns200].into_iter().zip(passes_of_fit) {
+            for noise_codes in [0, 2, 3] {
+                // a quarter of a cycle that never moves on: the crest
+                let dc = Input { phase: 0.25, ..Input::sine(0.0, 2.0 * rail_uv) };
+                let rail = Input { noise_codes, ..dc };
+                let user = user_at(1_000_000, tb, [true, true]);
+                let (n, passes, ms) = auto_with(&user, [Input::sine(1e6, 200e3), rail]);
+                let at =
+                    std::format!("tb {tb:?} beside {rail:?}: {passes} passes {ms} ms {n:?}");
+                let end = range_of(end_uv);
+                let centred = centre_pos((rail_uv / 40.0) as i32, 1_000_000, u64::from(end_uv));
+                assert_eq!(n.ch[1].range, end, "{at}");
+                assert!((n.ch[1].pos - centred).abs() <= 1, "{centred} px: {at}");
+                assert!(passes <= most + 1 && ms <= u32::from(most) * 950 + 1425, "{at}");
+            }
+        }
+    }
+}
+
+/// AUTO beside a fast signal on `other`, `rail` on the other channel `c`: its end and the
+/// timebases of the passes.
+fn auto_beside_rail(user_range: u8, c: usize, rail: Input) -> (Setup, u32, std::vec::Vec<Tb>) {
+    let mut user = user_at(1_000_000, TB_DEFAULT, [true, true]);
+    user.ch[0].range = user_range;
+    user.ch[1].range = user_range;
+    let mut inputs = [Input::sine(1e3, 2e6); 2];
+    inputs[c] = rail;
+    let (mut a, mut s) = (Autoset::new(), Autoset::begin(&user));
+    let (mut ms, mut tbs) = (0, std::vec::Vec::new());
+    loop {
+        (ms, tbs) = (ms + a.pass_ms(&s), [tbs, std::vec![s.tb]].concat());
+        let m = ChannelId::each(|ch| Some(inputs[ch.index()].meas(&s, ch)));
+        match a.step(&s, m) {
+            Step::Again(n) => s = n,
+            Step::Done(n) => return (n, ms, tbs),
+        }
+    }
+}
+
+/// AUTO from `user_range` beside a fast signal, a `rail_uv` rail on channel `c`: it ends at the
+/// range of the rail, centred, with no pass at `TB_SLOW`.
+fn rail_is_fitted(rail_uv: f64, c: usize, user_range: u8) {
+    let dc = Input { phase: 0.25, ..Input::sine(0.0, 2.0 * rail_uv) };
+    let (n, ms, tbs) = auto_beside_rail(user_range, c, dc);
+    let at =
+        std::format!("{rail_uv} uV on ch{c} from range {user_range}: {n:?}, {ms} ms {tbs:?}");
+    // 0.33 div at 10 V/div is flat near GND: the range stays, as at 1 V/div with 200 mV
+    // (`a_rail_costs_one_longer_pass_at_most`)
+    let end = if user_range == RANGE_MAX { RANGE_MAX } else { range_of(500_000) };
+    assert_eq!(n.ch[c].range, end, "{at}");
+    let centred = centre_pos((rail_uv / 40.0) as i32, 1_000_000, u64::from(vdiv_uv(end)));
+    assert!((n.ch[c].pos - centred).abs() <= 1, "{centred} px: {at}");
+    // one pass per range up, the last at 500 mV/div, and one longer pass
+    assert!(!tbs.contains(&TB_SLOW) && ms <= 7_125, "{at}");
+}
+
+/// A rail clips at the user's range and at the next ones: the records show the clip level, not
+/// the rail, and that is no slow signal (before: AUTO ended at 1 V/div, after a pass at
+/// 100 ms/div).
+#[test]
+fn a_rail_from_100_mv_div_is_no_slow_signal() {
+    rail_is_fitted(3.3e6, 1, range_of(100_000));
+}
+
+#[test]
+fn a_rail_from_10_mv_div_is_no_slow_signal() {
+    rail_is_fitted(3.3e6, 1, RANGE_MIN);
+}
+
+#[test]
+fn a_rail_that_clips_is_no_slow_signal() {
+    for rail_uv in [3.3e6, -3.3e6] {
+        for c in [0, 1] {
+            for user_range in RANGE_MIN..=RANGE_MAX {
+                rail_is_fitted(rail_uv, c, user_range);
+            }
+        }
+    }
+}
+
+/// A signal too slow for the counter that never comes near GND, beside a fast one: a record
+/// that clips at a small range tells nothing of its low level, so that is the one of a later
+/// record. It ends on the screen from every range.
+#[test]
+fn a_slow_signal_off_gnd_that_clips_first_is_fitted() {
+    for hz in [1.5, 1.23, 0.9, 0.7, 0.4, 0.23, 0.11] {
+        for (dc_uv, c) in [(2e6, 0), (-2e6, 1), (3e6, 0)] {
+            for user_range in RANGE_MIN..=RANGE_MAX {
+                let mut user = user_at(1_000_000, Tb::Us5, [true, true]);
+                user.ch[c].range = user_range;
+                let mut inputs = [Input::sine(1e6, 2e6); 2];
+                inputs[c] = Input { dc_uv, ..Input::sine(hz, 2e6) };
+                let end = auto_with(&user, inputs).0.ch[c];
+                let code_uv = f64::from(vdiv_uv(end.range)) / f64::from(PX_PER_DIV);
+                let ends = [-1e6, 1e6].map(|v| (dc_uv + v) / code_uv + f64::from(end.pos));
+                let at = std::format!("{hz} Hz at {dc_uv} uV, ch{c} from range {user_range}");
+                assert!(ends.iter().all(|px| px.abs() <= 100.0), "{at}: {end:?} {ends:?}");
+            }
+        }
+    }
+}
+
+/// Levels that move and then clip in every record: up to the largest range, then done at the
+/// timebase of the source.
+#[test]
+fn a_slow_signal_that_always_clips_ends_at_the_largest_range() {
+    let fast = sine(100, 0, Some(1_000_000));
+    let clipped = LevelSample { p2p: 2, top: 119, base: 117, mean_milli_code: 118_000 };
+    let mut a = Autoset::new();
+    let mut s = user_at(100_000, fit_tb(1_000_000), [true, true]);
+    let mut slow_passes = 0;
+    let end = loop {
+        let level = if a.pass == 0 { sine(2, 0, None).level } else { clipped };
+        let slow = ChMeas { level, ..sine(2, 0, None) };
+        slow_passes += u8::from(s.tb == TB_SLOW);
+        match a.step(&s, [Some(fast), Some(slow)]) {
+            Step::Again(n) => s = n,
+            Step::Done(n) => break n,
+        }
+    };
+    assert!(a.pass <= MAX_PASSES && slow_passes >= 1, "{} passes, {slow_passes} slow", a.pass);
+    assert_eq!((end.ch[1].range, end.tb), (RANGE_MAX, fit_tb(1_000_000)));
+}
+
+/// A 1 kHz sine of 5 codes on CH1 and 80 codes of 1.05 Hz with 4 codes of noise on CH2, which
+/// is all that a record at a fast timebase shows of it.
+#[test]
+fn noise_on_a_slow_signal_does_not_become_the_source() {
+    let fast = Input::sine(1e3, 20e3);
+    for (tb, phase) in [(Tb::Ms1, 0.405), (Tb::Ms1, 0.905), (Tb::Us5, 0.405), (Tb::Us5, 0.905)]
+    {
+        let slow = Input { phase, noise_codes: 4, ..Input::sine(1.0526, 320e3) };
+        let (n, passes, ms) = auto_with(&user_at(100_000, tb, [true, true]), [fast, slow]);
+        let at = std::format!("tb {tb:?} phase {phase}: {passes} passes {ms} ms {n:?}");
+        assert_eq!((n.trig_source, n.tb), (ChannelId::Ch1, fit_tb(1_000_000_000)), "{at}");
+        assert_eq!(n.ch[1].range, fit_range(320_000, 0) + 1, "{at}");
+        assert!(passes < MAX_PASSES, "{at}");
+    }
+}
