@@ -8,7 +8,7 @@ import {join} from "node:path";
 import RL from "./rl_page_state.js";
 import RLRestore from "./rl_restore.js";
 import RLStart from "./rl_start.js";
-import {blob} from "./ramloader_page_rig.mjs";
+import {blob, fpgaBlob} from "./ramloader_page_rig.mjs";
 import {unit, newUnit, originalUnit, MemDir, controllerOn, fileOf, ok, blockedWith, test, same, kindsSent,
   bootPage, chooseToInstall, releaseFile, RELEASE_PIN} from "./ramloader_page_harness.mjs";
 
@@ -348,6 +348,17 @@ const GATES = {
     ok(await c.chooseFile("drive", fileOf("drive.bin", blob(5000, 93))));
     await refusedBy(rig, c, "Remove the files chosen in step 3 first: this step writes only the backup.");
   },
+  "restore gate: the release file that started the loader does not close the way back; a file for the drive or FPGA slot B does": async () => {
+    const {rig, c} = await readyPage();
+    ok(await c.chooseRelease(releaseFile()));
+    assert.equal(RL.blockedBy(c.state, "restore"), null);
+    for (const area of ["drive", "fpga_b"]) {
+      ok(await c.chooseFile(area, fileOf("own.bin", fpgaBlob(5000, 93))));
+      await refusedBy(rig, c, "Remove the files chosen in step 3 first: this step writes only the backup.");
+      ok(c.removeFile(area));
+      assert.equal(RL.blockedBy(c.state, "restore"), null);
+    }
+  },
   [NO_BACKUP]: async (core) => {
     const {rig, c} = await installedPage(core);
     ok(c.setRestoreConfirmed(true));
@@ -396,6 +407,31 @@ CASES["restore refused: the original backup holds our bootloader"] = async () =>
   ok(c.setRestoreConfirmed(true));
   await refusedUnwritten(page, "The backup in the folder of the original backup does not hold the original firmware (its bootloader is another one): " +
     "name the backup taken before the first install of this scope.");
+};
+
+// ---- the release file beside the way back
+CASES["restore: an original backup chosen in step 4 makes the way back the next step, with the release file still chosen"] = async () => {
+  const {rig, c, original} = await installedPage(), next = () => [RL.nextStep(c.state).id, RL.nextControl(c.state)];
+  ok(c.removeOriginal());
+  ok(await rig.run(c.backupFolder(folder("now"))));
+  ok(await c.chooseRelease(releaseFile()));
+  same(next(), ["confirmBoot", "confirm"]);
+  ok(await rig.run(c.chooseOriginalFolder(original)));
+  same([next(), banner(c)], [["restoreConfirm", "restoreConfirm"], NEXT.confirm]);
+  ok(c.setRestoreConfirmed(true));
+  same([next(), banner(c)], [["restore", "restore"], `Press ${BUTTON}.`]);
+  ok(await c.chooseFile("drive", fileOf("drive.bin", blob(5000, 93))));
+  same(next(), ["confirmBoot", "confirm"]);
+  ok(c.removeFile("drive"));
+  same(next(), ["restore", "restore"]);
+};
+
+CASES["restore: the release file is dropped behind the way back"] = async () => {
+  const {rig, c, start} = await readyPage();
+  ok(await c.chooseRelease(releaseFile()));
+  ok(await rig.run(c.restoreOriginal()));
+  endedAt(c, start);
+  assert.deepEqual([c.state.release, c.state.files, c.loaderImage], [null, {}, null]);
 };
 
 for (const [name, fn] of Object.entries(CASES)) test(name, () => fn(RL));

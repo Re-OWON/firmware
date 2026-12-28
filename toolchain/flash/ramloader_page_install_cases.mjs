@@ -482,6 +482,22 @@ test("install: the same files after a cut behind the bootloader write all but th
     ["none", null, false, "stale", {}, false]);
 });
 
+test("install: the release file stays chosen while one of its parts is left and is dropped with the last one", async () => {
+  const {rig, c} = await firstInstallPage(), kept = () => [c.state.release && c.state.release.name, Object.keys(c.state.files), !!c.loaderImage];
+  ok(await rig.run(c.backupFolder(new MemDir())));
+  await chooseToInstall(c, {fpga_a: fpgaBlob(70000, 97)});
+  await unit.fault("cut_in_write", {offset: 20 * PIECE});                     // behind the end of the app
+  await unit.fault("reopen_fails", {value: true});
+  assert.equal((await rig.run(c.install())).ok, false);
+  assert.deepEqual([kept(), c.state.unwritten], [["REOWON.UPP", ["fpga_a"], true], "rest"]);
+  await unit.fault("no_hook"); await unit.fault("reopen_fails", {value: false});
+  ok(await rig.run(c.connect()));
+  ok(await rig.run(c.backupFolder(new MemDir())));
+  assert.deepEqual(kept(), ["REOWON.UPP", ["fpga_a"], true]);
+  ok(await rig.run(c.install()));
+  assert.deepEqual(kept(), [null, [], false]);
+});
+
 test("install: the drive alone on a scope without an app: written, not restarted, the release file is asked for and then installed", async () => {
   const {rig, c, since} = await pageAfterCut({boot: bootBlob(9000, 92), app: appBlob(30000, 91)}, 2 * PIECE);
   ok(await c.chooseFile("drive", fileOf("drive.bin", blob(5000, 98))));

@@ -32,7 +32,7 @@ test("colours: every text colour on every background it is drawn on has a contra
 
 // ---- what the page allows (gates, allowedActions, blockedBy, leaveWarning, nextStep: pure functions of the state)
 const baseState = (patch = {}) => ({serialSupported: true, folderSupported: true, link: "none", busy: null, afterCommit: false, backup: "none",
-  unfreeze: false, bootConfirmed: false, files: {}, upp: null, unit: null, status: null, progress: null, message: null, error: null, written: [],
+  unfreeze: false, bootConfirmed: false, files: {}, release: null, unit: null, status: null, progress: null, message: null, error: null, written: [],
   unwritten: null, ended: null, fileProblem: null, flash: null,
   restore: {original: null, confirmed: false, begun: false}, ...patch});
 const FILE = {name: "x.bin", length: 100};
@@ -187,10 +187,10 @@ test("battery: the row shows volts, and no value when the last reading did not c
 
 test("single files: the files of the closed Single files are named in one line, those of the other rows are not", () => {
   const file = (name) => ({name, length: 100});
-  const line = (files, upp = null) => RL.singleFilesLine(ready({files, upp}));
-  for (const s of [line({}), line({boot: file("boot.bin")}), line({app: file("R.UPP"), fpga_a: file("R.UPP")}, {name: "R.UPP", areas: ["app", "fpga_a"]})]) assert.equal(s, null);
+  const line = (files, release = null) => RL.singleFilesLine(ready({files, release}));
+  for (const s of [line({}), line({boot: file("boot.bin")}), line({app: file("R.UPP"), fpga_a: file("R.UPP")}, file("R.UPP"))]) assert.equal(s, null);
   assert.equal(plain(line({fpga_b: file("b.bin"), drive: file("drive.bin"), app: file("R.UPP")})), "Install writes these single files: the drive (drive.bin), FPGA slot B (b.bin).");
-  assert.equal(line({app: file("R.UPP"), drive: file("drive.bin")}, {name: "R.UPP", areas: ["app"]}), "Install writes these single files: the drive (drive.bin).");
+  assert.equal(line({app: file("R.UPP"), drive: file("drive.bin")}, file("R.UPP")), "Install writes these single files: the drive (drive.bin).");
   // the page draws it right behind the details, where its style hides it while they are open
   assert.match(html, /areaRow\("fpga_b", .*\[slotBSwitch\]\)\)\),\n +el\("p", \{class: "small when-closed", "data-id": "singleFiles"\}\),/);
   assert.ok(html.includes("details[open] + .when-closed { display: none; }"));
