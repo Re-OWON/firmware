@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Front-end control and board outputs: testbench on the emitted block, damages, quick synthesis.
-# Damages that must be caught: damages.tsv. Checks per undamaged run: checks.tsv. Exit 0 only when the last line is
-# `VERDICT fectl PASS ...` (format: fpga/verify/README.md). Run from the directory that holds fpga/ and toolchain/:
+# Damages that must be caught: damages.tsv. Checks per undamaged run: checks.tsv. Exit 0 only when
+# the last line is `VERDICT fectl PASS ...` (format: fpga/verify/README.md). Run from the directory
+# that holds fpga/ and toolchain/:
 #   AMARANTH_PY=<python with amaranth> bash fpga/verify/fectl/verify.sh
 set -e
 B=fectl; O=fpga/build/verify_$B; V=fpga/verify/$B; mkdir -p $O/full
