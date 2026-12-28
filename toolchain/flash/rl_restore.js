@@ -51,7 +51,7 @@ async function planRestore(session, original, originalWhere, now, nowWhere) {
   const streams = streamsOf(original, hello), app = streams.find((stream) => stream.area === "app"), base = hello.row("app").start + app.start;
   const [stack, start] = [view(app.data).getUint32(0, true), view(app.data).getUint32(4, true)];
   if (!(stack > RAM.start && stack <= RAM.end && start % 2 === 1 && start >= base + 8 && start < base + app.data.length)) {
-    throw new Failure(NOT_ORIGINAL(originalWhere, "no app begins at 0x0800C800"));
+    throw new Failure(NOT_ORIGINAL(originalWhere, `no app begins at 0x${hex8(base).toUpperCase()}`));
   }
   const {batteryMv} = await session.status();
   if (batteryMv < BATTERY_FLOOR_MV) throw new Failure(wire.refusalSentence(REASONS_BY_NAME.BatteryLow, 0, 0));

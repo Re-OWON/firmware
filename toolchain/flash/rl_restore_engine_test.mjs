@@ -125,7 +125,7 @@ async function roundTrip(change) {
 }
 
 // The chip, first byte and end of an area in the chip files (ramloader/host/engine_unit.mjs AREAS).
-const PLACE = {fpga_a: ["fpga.bin", 0, 0xC0000], app: ["internal.bin", 0x6000, 0x7D000], boot: ["internal.bin", 0, 0xC800]};
+const PLACE = {fpga_a: ["fpga.bin", 0, 0xC0000], app: ["internal.bin", 0x6000, 0x7D000], boot: ["internal.bin", 0, RLRestore.ORIGINAL.appAt]};
 const changedIn = (area, before) => differences(before, chips())
   .filter(([name, first, end]) => name === PLACE[area][0] && end > PLACE[area][1] && first < PLACE[area][2]);
 const ROWS = ["boot", "app", "fpga_a"];

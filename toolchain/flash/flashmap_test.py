@@ -5,7 +5,7 @@ without exactly one FLASH line or exactly one _fast_flash_end line are refused (
 OWNBL-D6: the app base is set only by the FLASH line of memory.x: any other
 spelling of it (0x0800C800, 0x0800_C800, 0xC800, the region length 0x70800) in a file under mcu/ or toolchain/ fails, comments
 included. Excluded: history and docs (*.md, logs, toolchain/ext), toolchain/flash/blpatch/ (the stock bootloader's own
-facts), build output (target, vendor), and the lines of flashmap.py and the boot crate that define
+facts), build output (target, vendor), and the lines of flashmap.py, the boot crate and rl_restore.js that define
 ORIGINAL_APP_BASE (the base of the stock firmware, where the installer runs)."""
 import os
 import re
@@ -69,13 +69,18 @@ for page_start in range(C, E, P):
     for lo in (page_start, E - 4):
         assert not W(lo - P if lo - P >= 0 else 0, page_start + P, True) and not W(page_start, page_start + P, False)
 
+# rl_restore.js runs in the browser and cannot import flashmap.py: its copy of the stock app base equals ORIGINAL_APP_BASE.
+m = re.search(r'^const ORIGINAL = \{.*\bappAt: (0x[0-9A-Fa-f]+)\b', open(os.path.join(ROOT, 'toolchain/flash/rl_restore.js')).read(), re.M)
+assert m and int(m.group(1), 16) == flashmap.ORIGINAL_APP_BASE - flashmap.FLASH_BASE, 'rl_restore.js ORIGINAL.appAt != flashmap.ORIGINAL_APP_BASE'
+
 # The app base has one place. Spellings of 0x0800C800 / 0xC800 / the 0x70800 region length of the
 # stock layout (any case, any `_`).
 SPELLING = re.compile(r'(?i)\b0x0?800_?c800\b|\b0x_?c800\b|\b0x0?70_?800\b')
 SKIP_DIRS = {'target', 'vendor', '.git', '__pycache__', 'blpatch', 'logs', 'ext'}
 SKIP_SUFFIX = {'.md', '.bin', '.elf', '.png', '.upp', '.gz', '.pyc', '.o', '.a', '.rlib', '.rmeta', '.d', '.lock'}
 STOCK_BASE_LINES = {'toolchain/flash/flashmap.py': re.compile('^ORIGINAL_APP_BASE = '), 'mcu/boot/src/layout.rs': re.compile('^pub const ORIGINAL_APP_BASE: u32 = '),
-                    'mcu/boot/build.rs': re.compile('// ORIGINAL_APP_BASE$')}
+                    'mcu/boot/build.rs': re.compile('// ORIGINAL_APP_BASE$'),
+                    'toolchain/flash/rl_restore.js': re.compile(r'^const ORIGINAL = \{.*\bappAt: 0x')}
 FLASH_LINE = re.compile(r'^[ \t]*FLASH[ \t]*:[ \t]*ORIGIN[ \t]*=')
 
 
