@@ -174,9 +174,8 @@ def bit_faults(run, pll, ref, raw_bits=None, pins=()):
         us = (run.dec, run.nl, pin_forms(run.nets, run.nl, pll.ptype))
         them = (ref.dec, ref.nl, ref.forms())
         for a, b in ((pll.site, ref.site), (pib_neighbour(pll.site), pib_neighbour(ref.site))):
-            g, h = undeclared_ground("ours", us, pll.site, a, pins,
-                                     bad), undeclared_ground(ref.label, them, ref.site, b, pins,
-                                         bad)
+            g, h = (undeclared_ground("ours", us, pll.site, a, pins, bad),
+                    undeclared_ground(ref.label, them, ref.site, b, pins, bad))
             if g != h:
                 bad.append("pib %s GND %s vs %s %s GND %s" % (a, ",".join(g) or "-", ref.label, b,
                     ",".join(h) or "-"))
@@ -203,11 +202,10 @@ def oracle_pins(run, pll, ref, report):
     for p in pins:
         # with VCO feedback fbclk is unused; the reference design drives it only as a side route of
         # its psclk
-        if p.startswith("fbclk") and ours.get(p,
-                                              "open") == "open" and theirs.get(
-                                                  p) == theirs.get("psclk") and \
-                "PROPERTY(PLL.FEEDBK_PATH,VCO_PHASE_0)" in pll.terms and theirs.get(p,
-                    "").startswith("own "):
+        if p.startswith("fbclk") and ours.get(p, "open") == "open" and \
+                theirs.get(p) == theirs.get("psclk") and \
+                "PROPERTY(PLL.FEEDBK_PATH,VCO_PHASE_0)" in pll.terms and \
+                theirs.get(p, "").startswith("own "):
             ours[p] = theirs[p] = theirs[p] + " (TD psclk side route; ours open, TD g5_fb_vco)"
         if p in CTL_NAMES and theirs.get(p, "open") == "open" and run.intent(pll.name, p) != "1":
             report.fail("PNR VOID: TD oracle %s pin %s open (oracle RTL must tie it)" % (
