@@ -26,8 +26,8 @@ CLOCK_DOMAIN_FILES = ('chip.py', 'clocks.py', 'pads.py', 'testbank.py', 'top.py'
 DOMAIN_USE_FILES = ('cdc.py', 'chip.py', 'clocks.py', 'compose.py', 'eg4.py', 'multiboot.py', 'pads.py', 'testbank.py', 'top.py')
 # `domain="comb"` (a memory port read) and `m.d.comb` name no clock
 NO_CLOCK = ('comb',)
-# Rule 5: `Instance(` (a chip primitive) only in INSTANCE_FILES (CODING.md A3: through eg4.py and
-# the chip top).
+# Rule 5: `Instance(` (a chip primitive) only in INSTANCE_FILES (CODING.md A3: through the eg4
+# wrappers and the chip top).
 INSTANCE_FILES = ('clocks.py', 'eg4.py', 'multiboot.py', 'pads.py')
 SYNCHRONISERS = ('FFSynchronizer', 'PulseSynchronizer', 'ResetSynchronizer', 'AsyncFFSynchronizer')
 ADDRESS_NAME = re.compile(r'^(r|w|rd|wr|reg|bus)?_?addr(ess)?$')
@@ -78,8 +78,8 @@ def call_name(node):
 
 # Rule 1: no `*` between two signals: a product whose two operands are both non-constant,
 # lower-case rooted expressions (`a * b`, `self.x * self.y`, `a *= b`) in a file that imports
-# amaranth. A hardware multiplier goes through the wrappers of eg4.py (CODING.md A3); a product of
-# two parameters is written with constants (UPPER_CASE names).
+# amaranth. A hardware multiplier goes through the wrappers of the eg4 module (CODING.md A3); a
+# product of two parameters is written with constants (UPPER_CASE names).
 def star_between_signals(rel, tree):
     out = []
     for x in ast.walk(tree):
@@ -137,11 +137,12 @@ def case_literal(node):
     return isinstance(node, ast.Constant) and type(node.value) in (int, str)
 
 
-# Rule 6: a register address as a literal only in regmap_v3.py and rows_*.py: no comparison of an
-# address (`addr`, `waddr`, `rd_addr`, `r.addr` ...) with an integer, no `Row(` call, and no `with
-# m.Switch(<address>):` that holds a `m.Case` with an integer or a bit-pattern text, outside them
-# (CODING.md A1, S2). NOT seen: a Switch on an alias or an expression of an address (`Cat`, a name
-# that is no address name), a Case outside the `with` of its Switch.
+# Rule 6: a register address as a literal only in the register map and the row tables (modules
+# regmap_v3 and rows_*): no comparison of an address (`addr`, `waddr`, `rd_addr`, `r.addr` ...)
+# with an integer, no `Row(` call, and no `with m.Switch(<address>):` that holds a `m.Case` with
+# an integer or a bit-pattern text, outside them (CODING.md A1, S2). NOT seen: a Switch on an
+# alias or an expression of an address (`Cat`, a name that is no address name), a Case outside the
+# `with` of its Switch.
 def address_literals(rel, tree):
     if own_name(rel) == 'regmap_v3.py' or own_name(rel).startswith('rows_'):
         return []
@@ -239,8 +240,8 @@ def domain_use_messages(rel, tree, known):
             for n, form, name in domain_uses(tree, known)]
 
 
-# Rule 7: a synchroniser (SYNCHRONISERS, any import of amaranth.lib.cdc) only in cdc.py (CODING.md
-# A5).
+# Rule 7: a synchroniser (SYNCHRONISERS, any import of amaranth.lib.cdc) only in the cdc module
+# (CODING.md A5).
 def synchronisers(rel, tree):
     if own_name(rel) == 'cdc.py':
         return []
@@ -253,7 +254,7 @@ def synchronisers(rel, tree):
     return out
 
 
-# Rule 3: every fpga/hds307s/*.py has a name in the first column of the module table of
+# Rule 3: every source file of fpga/hds307s has a name in the first column of the module table of
 # fpga/README.md, and every name there is a file (CODING.md A1).
 def module_table(root):
     """The file names of the first column of the module table of fpga/README.md ({} when there is no
