@@ -53,8 +53,8 @@ pub(super) fn choices(values: &[u8; SETTINGS]) -> crate::focus::MenuChoices {
         ],
         depth: match get(S::RecordLength) {
             LENGTH_8K => Depth::K8,
-            LENGTH_32K => Depth::K32, // deep record (deep-depth review)
-            LENGTH_64K => Depth::K64, // one channel only (deep-depth review; coerce_length)
+            LENGTH_32K => Depth::K32, // deep record
+            LENGTH_64K => Depth::K64, // one channel only (`coerce_length`)
             _ => Depth::K4,
         },
         trig_source: ChannelId::of(get(S::TriggerSource) & 1 == 1),

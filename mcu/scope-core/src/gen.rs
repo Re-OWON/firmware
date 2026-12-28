@@ -509,7 +509,7 @@ const PHASE_DEN5: u64 = 30_517_578_125;
 const _: () = assert!(PHASE_DEN5 << 12 == DAC_HZ * 1_000_000 && PHASE_BITS == 40);
 
 /// Phase step per DAC clock for f (uHz): round(f x 2^PHASE_BITS / 125 MHz).
-// Out of line, u64 only (the earlier u128 divide cost ~650 B per copy; mod_step calls it up to 9x).
+// Out of line, u64 only (a u128 divide costs ~650 B per copy; mod_step calls it up to 9x).
 #[inline(never)]
 pub fn phase_step(f_uhz: u64) -> u64 {
     // f x 2^28 / D = (q D + r) 2^28 / D: q = f / D, (r 2^28 + D / 2) / D, r < D < 2^35 (fits u64)
@@ -1427,10 +1427,10 @@ pub(crate) mod tests {
         (out, last)
     }
 
-    /// gen_core Source playback at table address a = 8 i + f: lower point i, upper = i + 1 (earlier
-    /// capture point 1023: the address-8191 word, weight f / 6 up to f = 6; interface v3: point 0,
-    /// f / 8); clean jump: lower while f <= pos, then upper; lower +- round_half_up(|diff| x weight
-    /// / 2^16) (falling: (Q + 2^15 - 1) >> 16).
+    /// gen_core Source playback at table address a = 8 i + f: lower point i, upper = i + 1
+    /// (`earlier_last`: point 1023 reads the address-8191 word with weight f / 6 up to f = 6;
+    /// otherwise (interface v3) point 0 with f / 8); clean jump: lower while f <= pos, then upper;
+    /// lower +- round_half_up(|diff| x weight / 2^16) (falling: (Q + 2^15 - 1) >> 16).
     fn play(lower: (u16, u8), upper: (u16, u8), f: u32, earlier_last: bool) -> u16 {
         let weight: u64 = if upper.1 & 8 != 0 {
             if f <= u32::from(upper.1 & 7) { 0 } else { 1 << 16 }
@@ -1500,7 +1500,7 @@ pub(crate) mod tests {
         // square: its 2 edges (one of them the wrap 1023 -> 0 at duty 500) are clean jumps
         let sq = |i| sample(Shape::Square { duty: 500 }, 1_000_000, i);
         assert_eq!((0..POINTS).filter(|&k| point(sq, k).1 != 0).count(), 2);
-        // the wrap 1023 -> 0 of point 0, which the earlier capture does not hold (k = 0 above)
+        // the wrap 1023 -> 0 of point 0, which the `earlier_last` form does not hold (k = 0 above)
         assert_eq!(point(sq, 0), (FULL, 8 | 7));
     }
 }

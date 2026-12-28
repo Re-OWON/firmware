@@ -27,8 +27,8 @@ const _: () = assert!(
 /// The FlatTop weight at the table angle j.
 #[inline(always)]
 pub(super) fn flattop_weight(j: usize) -> i32 {
-    // Unrolled i32 sum (measured: the i64 loop with a quadrant jump per term cost
-    // ~250 cycles per weight on the unit). Exact: |acc| <= sum a_k x 32768 < 2^31
+    // Unrolled i32 sum (an i64 loop with a quadrant jump per term costs ~250 cycles
+    // per weight). Exact: |acc| <= sum a_k x 32768 < 2^31
     // (FLATTOP_FITS_I32); round(acc / 2^16) as floor(acc / 2^16) + bit 15, because acc + 2^15
     // overflows i32 at the window centre.
     let a = |k: usize| FLATTOP_Q16[k] as i32;

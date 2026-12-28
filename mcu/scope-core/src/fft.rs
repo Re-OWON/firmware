@@ -244,7 +244,7 @@ pub struct Fft {
     pub ref_code: u16,
     /// Row gain, 17 bit unsigned.
     pub gain: u32,
-    /// The label shows the peak table (top 5 peaks + THD, fft_peaks) instead of the single peak
+    /// The label shows the peak table (top 5 peaks + THD, `fft_peaks`) instead of the single peak
     /// line; a display choice of the menu (Peaks), no trace restart.
     pub peaks: bool,
 }
@@ -609,9 +609,9 @@ mod tests {
     use crate::acq::AcqMode;
     use crate::timebase::Tb;
 
-    /// The `Source` enum (was three bools) leaves the view and the take no larger: 20 and 3 bytes
-    /// before (the take is the `latest` FFT state and the take-run config's take); a Math view
-    /// takes the Math lane only with both channels on.
+    /// The `Source` enum keeps the view at 20 bytes and the take at 3 (the take is the `latest` FFT
+    /// state and the take-run config's take); a Math view takes the Math lane only with both
+    /// channels on.
     #[test]
     fn source_enum_sizes_and_math_take() {
         use crate::take::{FftSource, FftTake, Lane};

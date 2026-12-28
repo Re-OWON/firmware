@@ -4,7 +4,7 @@
 //! the menu (ui::menu) borrows it for a key or a draw. The saved-settings record holds the values
 //! and the measures mask (settings::State), the acquisition `Setup`'s menu fields are derived from
 //! it (`put_choices`). The FFT view options are not here: the FFT view config has one owner, the
-//! take-run (fpgamap::take_run, R3).
+//! take-run (`fpgamap::take_run`).
 
 use crate::acq::{Slope, Sweep};
 use crate::channel::ChannelId;

@@ -71,8 +71,7 @@ fn append(buf: &mut [u8], len: &mut u8, s: &str) -> core::fmt::Result {
 }
 
 /// `v` in decimal, left-padded with zeros to at least `width` digits; digits by `write_char`, no
-/// `core::fmt::write` (of the statsband2 review: the formatting machinery and u128 `Display` live
-/// in slow flash).
+/// `core::fmt::write` (the formatting machinery and u128 `Display` live in slow flash).
 pub fn write_dec<W: Write>(w: &mut W, v: u64, width: usize) -> core::fmt::Result {
     let mut digits = [0u8; 20]; // u64::MAX has 20 digits, least significant first
     let (mut rest, mut n) = (v, 0);
