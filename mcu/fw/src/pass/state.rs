@@ -243,6 +243,7 @@ pub(crate) struct About {
     pub(in crate::pass) image: fpgamap::image::Loaded,
     /// The scope's serial number, read when it opened.
     pub(in crate::pass) serial: &'static str,
+    pub(in crate::pass) display: scope_core::display_id::DisplayKind,
 }
 
 /// The DMM link request of a mode change (an app layer type).

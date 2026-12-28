@@ -3,8 +3,12 @@
 //! `SHUTDOWN_MS`; a key press or remote use (SCPI / console, mass-storage transfer, Self-cal)
 //! counts as activity. The behaviour per setting is in the README of this crate, section "Timers".
 
+use fpgamap::glass::display::BACKLIGHT_MAX;
+use scope_core::display_id::LampCurve;
 use scope_core::user::{AUTO_DIM_OFF, BACKLIGHT_UNLIMITED, SHUTDOWN_UNLIMITED};
 use ui::menu::{Setting, UserSettings};
+
+mod hot;
 
 /// Backlight-time options in ms (index = `Setting::BacklightTime`; None = Unlimited).
 pub const BACKLIGHT_MS: [Option<u32>; 4] = [Some(30_000), Some(60_000), Some(120_000), None];
@@ -62,9 +66,13 @@ pub enum Lamp {
 
 impl Lamp {
     /// The backlight duty (per mille) from the menu Brightness (10 % .. 100 %).
-    #[inline(always)] // runs in the hot screen pass
-    pub fn duty(self, settings: &UserSettings) -> u16 {
-        let lit = (u16::from(settings.get(Setting::Brightness)) + 1) * 100;
+    #[inline(always)] // part of `Timers::duty`, which runs in the hot screen pass
+    fn duty(self, curve: LampCurve, settings: &UserSettings) -> u16 {
+        let step = (u16::from(settings.get(Setting::Brightness)) + 1) * 10;
+        let lit = match curve {
+            LampCurve::Even => step * 10,
+            LampCurve::Raised => (step * (step / 10) + 190).min(BACKLIGHT_MAX),
+        };
         match self {
             Lamp::Lit => lit,
             Lamp::Dim => lit.min(DIM_DUTY),
@@ -110,6 +118,7 @@ pub struct Timers {
     last_key_ms: u32,
     last_activity_ms: u32,
     lamp: Lamp,
+    curve: LampCurve,
     /// The hold that woke the backlight is still down (its repeats are swallowed).
     waking_hold: bool,
 }
@@ -137,8 +146,14 @@ impl Timers {
             last_key_ms: now_ms,
             last_activity_ms: now_ms,
             lamp: Lamp::Lit,
+            curve: LampCurve::Even,
             waking_hold: false,
         }
+    }
+
+    /// The same timers for a display with the lamp `curve`.
+    pub const fn with_curve(self, curve: LampCurve) -> Timers {
+        Timers { curve, ..self }
     }
 
     pub fn lamp(&self) -> Lamp {
@@ -329,9 +344,23 @@ mod tests {
         let mut m = UserSettings::new();
         for (option, lit, dim) in [(0, 100, 100), (4, 500, DIM_DUTY), (9, 1000, DIM_DUTY)] {
             m.set(Setting::Brightness, option);
-            let duty = [Lamp::Lit, Lamp::Dim, Lamp::Dark].map(|l| l.duty(&m));
+            let duty = [Lamp::Lit, Lamp::Dim, Lamp::Dark].map(|l| l.duty(LampCurve::Even, &m));
             assert_eq!(duty, [lit, dim, 0]);
         }
+    }
+
+    /// A lower duty than this lamp's least (200 per mille): a screen too dark at Brightness 10 %.
+    #[test]
+    fn the_raised_curve_starts_at_200_and_ends_at_1000() {
+        let mut m = UserSettings::new();
+        let lit: Vec<u16> = (0..10)
+            .map(|option| {
+                m.set(Setting::Brightness, option);
+                assert_eq!(Lamp::Dim.duty(LampCurve::Raised, &m), DIM_DUTY);
+                Lamp::Lit.duty(LampCurve::Raised, &m)
+            })
+            .collect();
+        assert_eq!(lit, [200, 230, 280, 350, 440, 550, 680, 830, 1000, 1000]);
     }
 
     #[test]

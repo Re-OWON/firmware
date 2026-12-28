@@ -116,6 +116,7 @@ pub(crate) fn about_open(
         open: true,
         image: fpgamap::image::Loaded::read(fpga),
         serial: instrument::serial(),
+        display: instrument::display().kind,
     };
     redraw.request();
 }

@@ -168,6 +168,7 @@ fn overlays_equal_the_legacy_composition_and_about_beats_nothing() {
         image_id: 0x1234,
         v3: Some((1, 2)),
         on_ms: 5000,
+        display: scope_core::display_id::DisplayKind::Type1,
     };
     let n = fpga_image::ImageNote {
         missing: false,
@@ -361,7 +362,15 @@ fn rows(r: (i32, i32)) -> BandMask {
 }
 
 fn about(on_ms: u64) -> about::About<'static> {
-    about::About { model: "HDS307S", serial: "1", firmware: "fw", image_id: 0x55, v3: None, on_ms }
+    about::About {
+        model: "HDS307S",
+        serial: "1",
+        firmware: "fw",
+        image_id: 0x55,
+        v3: None,
+        on_ms,
+        display: scope_core::display_id::DisplayKind::Type1,
+    }
 }
 
 /// `Drawn` is a hand mirror of `Screen`, and a `Screen` field left out of `Drawn::of` means stale
@@ -2071,8 +2080,15 @@ fn overlay_about_beats_image() {
         expect: fpgamap::image::EXPECTED,
         kind: None,
     };
-    let about =
-        || about::About { model: "m", serial: "s", firmware: "f", image_id: 1, v3: None, on_ms: 7 };
+    let about = || about::About {
+        model: "m",
+        serial: "s",
+        firmware: "f",
+        image_id: 1,
+        v3: None,
+        on_ms: 7,
+        display: scope_core::display_id::DisplayKind::Type1,
+    };
     let k = screen::overlay_choice(true, || panic!("image asked while About is open"));
     assert_eq!((k, k.code()), (Overlay::About(()), 1));
     assert_eq!(k.map(|()| about()), Overlay::About(about()));

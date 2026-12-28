@@ -267,6 +267,7 @@ fn panel_cases() -> Vec<Case> {
         image_id: 0x1234,
         v3: Some((1, 2)),
         on_ms: 5000,
+        display: scope_core::display_id::DisplayKind::Type1,
     });
     out.push(c);
     for (name, n) in [

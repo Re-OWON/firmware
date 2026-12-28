@@ -16,6 +16,7 @@ Every `pub mod` of `src/lib.rs`; `decode` and `acq` have their own page. Private
   DFT the sweep reads
 - `chan_math`: Math channel and low-pass; `channel`: the name of an input channel
 - `decode`: the serial decoders ([src/decode/README.md](src/decode/README.md))
+- `display_id`: which LCD the identity area names, and its lamp curve
 - `fe`: front end (range, coupling, offset, calibration); `half_gain`: gain ratio of the two ADC
   halves
 - `fft`, `fft_mcu`, `fft_peaks`, `fft_view`: FFT view setting, MCU run FFT, peak table and THD,

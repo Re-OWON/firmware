@@ -32,11 +32,11 @@ pub(crate) fn timers_poll(
         test,
     );
     if relit {
-        display::set_backlight(&mut *fpga, Lamp::Lit.duty(settings));
+        display::set_backlight(&mut *fpga, timers.duty(settings));
     }
     match due {
         Due::BacklightOff | Due::Dim | Due::Undim => {
-            display::set_backlight(&mut *fpga, timers.lamp().duty(settings));
+            display::set_backlight(&mut *fpga, timers.duty(settings));
             false
         }
         Due::PowerOff => true,

@@ -7,6 +7,12 @@ pub fn serial() -> &'static str {
     serial_in(crate::acquire::generator::calibration())
 }
 
+/// The display of this scope.
+#[inline(never)]
+pub fn display() -> scope_core::display_id::DisplayId {
+    scope_core::display_id::DisplayId::of(crate::acquire::generator::calibration())
+}
+
 /// The serial number in the identity area `area`, `SERIAL_UNKNOWN` if the field holds none. Digits
 /// and letters only: a comma would split the `*IDN?` reply.
 pub(super) fn serial_in(area: &[u8; settings::calib::LEN]) -> &str {

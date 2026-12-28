@@ -1,7 +1,7 @@
 //! Timers pass helpers: the backlight register, key wake rule, the 2 s timers poll.
 use crate::display;
 use crate::pass::state::UiState;
-use app::timers::{Due, KeyUse, Lamp, Limits};
+use app::timers::{Due, KeyUse, Limits};
 
 mod hot;
 pub(crate) use hot::timers_poll;
@@ -26,7 +26,7 @@ pub(crate) fn key_acts(
     }
     let done = ui.timers.key_during_test(ms, repeat, aborts_test);
     if done.relit {
-        display::set_backlight(&mut *fpga, Lamp::Lit.duty(settings));
+        display::set_backlight(&mut *fpga, ui.timers.duty(settings));
     }
     done.used == KeyUse::Act
 }

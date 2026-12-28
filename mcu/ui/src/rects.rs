@@ -55,7 +55,7 @@ pub fn entries(emit: &mut dyn FnMut(&str, &[i32])) {
     // the soft-key bar: first row, given for the menu rows and for the cells showing the menu
     // values
     emit("geom.menu_rows", &[MENU_Y0, MENU_Y0]);
-    // the About panel text: pen x, key line baseline
+    // the confirm panel text: pen x, key line baseline
     emit("menu.panel_text", &[crate::menu::PANEL_TEXT_X, crate::menu::PANEL_KEY_Y]);
     // the note band rows y0, y1 and its text baseline / padding
     emit("note.band_rows", &[crate::note::BAND.y0, crate::note::BAND.y1]);

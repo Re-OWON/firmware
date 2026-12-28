@@ -185,7 +185,7 @@ pub(crate) fn init_ui(
                 frame: frame,
                 // timers: backlight time, auto shutdown (due = power-off at the next pass top, the
                 // key path).
-                timers: app::timers::Timers::new(0),
+                timers: app::timers::Timers::new(0).with_curve(instrument::display().lamp),
                 // held state of the sweep being drawn, read once at its start (draw_screen does no
                 // bus read), so all bands of one sweep and the SHOT? compare re-render agree with
                 // what was uploaded.
@@ -199,6 +199,7 @@ pub(crate) fn init_ui(
                     open: false,
                     image: fpgamap::image::Loaded::NONE,
                     serial: "",
+                    display: scope_core::display_id::DisplayKind::Unnamed,
                 },
                 remote_use: false,
                 #[cfg(feature = "debug-cmds")]

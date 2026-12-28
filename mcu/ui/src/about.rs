@@ -1,4 +1,5 @@
-//! About panel over the trace area: model, serial, firmware version, FPGA image, turned-on time.
+//! About panel over the trace area: model, serial, firmware version, FPGA image, turned-on time,
+//! display kind.
 //! Opened by the About item, closed by the next key (that key does nothing else).
 //! Layout: label + value in two columns, white on the panel colour, a hint line at the bottom.
 //! FPGA row: image ID (register 0xBE); on an interface v3 image also map_rev (0x04, shown as
@@ -9,6 +10,7 @@ use crate::draw::{Area, text, value_text};
 use crate::text::Text24;
 use crate::{Code, Frame};
 use core::fmt::Write as _;
+use scope_core::display_id::DisplayKind;
 
 mod cold;
 pub use cold::draw;
@@ -26,19 +28,38 @@ pub struct About<'a> {
     pub v3: Option<(u16, u16)>,
     /// Time since power-on (ms).
     pub on_ms: u64,
+    pub display: DisplayKind,
 }
 
-/// Panel area: the info panel (the confirm panel's rectangle: cols 40..279, rows 80..140).
-pub const PANEL: Area = crate::menu::PANEL_AREA;
+/// Panel area: the confirm panel's rectangle with one more line.
+pub const PANEL: Area =
+    Area { y1: crate::menu::PANEL_AREA.y1 + LINE_STEP, ..crate::menu::PANEL_AREA };
+const LINE_STEP: i32 = crate::menu::PANEL_LINE_Y[1] - crate::menu::PANEL_LINE_Y[0];
+/// Text baselines: the value rows, the interface line, the key line.
+pub(crate) const ROW_Y: [i32; 3] = crate::menu::PANEL_LINE_Y;
+const USB_Y: i32 = ROW_Y[2] + LINE_STEP;
+const KEY_Y: i32 = crate::menu::PANEL_KEY_Y + LINE_STEP;
+
+/// The display kind as the page shows it.
+pub(crate) fn display_text(kind: DisplayKind) -> &'static str {
+    match kind {
+        DisplayKind::Type1 => "type 1",
+        DisplayKind::Type2 => "type 2",
+        DisplayKind::U => "U",
+        DisplayKind::Z => "Z",
+        DisplayKind::Unnamed => "none",
+    }
+}
 
 /// The value lines, in order; the panel draws them as rows of two (left, right).
-pub fn lines(a: &About) -> [(&'static str, Text24); 5] {
+pub fn lines(a: &About) -> [(&'static str, Text24); 6] {
     let mut out = [
         ("Model", Text24::new()),
         ("Serial", Text24::new()),
         ("Firmware", Text24::new()),
         ("FPGA", Text24::new()),
         ("Turned on", Text24::new()),
+        ("Display", Text24::new()),
     ];
     let _ = out[0].1.write_str(a.model);
     let _ = out[1].1.write_str(a.serial);
@@ -54,6 +75,7 @@ pub fn lines(a: &About) -> [(&'static str, Text24); 5] {
         None => write!(out[3].1, "{:04X}", a.image_id),
     };
     let _ = turned_on(&mut out[4].1, a.on_ms);
+    let _ = out[5].1.write_str(display_text(a.display));
     out
 }
 
@@ -85,12 +107,13 @@ mod tests {
         image_id: 0x53C4,
         v3: Some((0x0200, 0xa07b)),
         on_ms: 3_725_000,
+        display: DisplayKind::Type1,
     };
 
     #[test]
-    fn lines_name_model_serial_firmware_fpga_and_turned_on() {
+    fn lines_name_model_serial_firmware_fpga_turned_on_and_display() {
         let l = lines(&A);
-        let shown: [(&str, &str); 5] = core::array::from_fn(|i| (l[i].0, l[i].1.as_str()));
+        let shown: [(&str, &str); 6] = core::array::from_fn(|i| (l[i].0, l[i].1.as_str()));
         assert_eq!(
             shown,
             [
@@ -98,7 +121,8 @@ mod tests {
                 ("Serial", "0001"),
                 ("Firmware", "0.1"),
                 ("FPGA", "53C4 2.0 a07b"),
-                ("Turned on", "01h:02m")
+                ("Turned on", "01h:02m"),
+                ("Display", "type 1")
             ]
         );
         let old = About { image_id: 0x5307, v3: None, ..A };
@@ -135,9 +159,6 @@ mod tests {
             let (label, value) = (text_width(name), text_width(value.as_str()));
             assert!(x + label < end - value, "{name}: the value reaches its label");
         }
-        assert!(
-            crate::menu::PANEL_LINE_Y[0] > PANEL.y0 + 12 && crate::menu::PANEL_KEY_Y + 2 < PANEL.y1,
-            "rows inside the frame"
-        );
+        assert!(ROW_Y[0] > PANEL.y0 + 12 && KEY_Y + 2 < PANEL.y1, "rows inside the frame");
     }
 }

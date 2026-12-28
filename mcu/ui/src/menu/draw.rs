@@ -307,10 +307,9 @@ pub(crate) const PANEL_LINE_Y: [i32; 3] = [102, 113, 124];
 pub(crate) const PANEL_KEY_Y: i32 = 135;
 pub(crate) const PANEL_TEXT_X: i32 = PANEL_AREA.x0 + 8;
 
-/// PANEL fill, white frame, the title (shared with the About panel). Drawn while a prompt is up or
-/// the page is open.
-pub(crate) fn panel_frame(f: &mut Frame, title: &str) {
-    let p = PANEL_AREA;
+/// Panel fill of `p`, white frame, the title (shared with the About panel, which is taller). Drawn
+/// while a prompt is up or the page is open.
+pub(crate) fn panel_frame(f: &mut Frame, p: Area, title: &str) {
     rect(f, p, carbon::SURFACE);
     crate::draw::outline(f, p, Code::WHITE);
     text(f, title, PANEL_TEXT_X, PANEL_TITLE_Y, carbon::GREEN);

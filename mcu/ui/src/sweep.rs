@@ -1605,6 +1605,7 @@ mod tests {
             image_id: 0,
             v3: None,
             on_ms: 0,
+            display: scope_core::display_id::DisplayKind::Type1,
         });
         let about = fx.screen(Page::Scope, &m.menu, &m.user, about);
         for reached in 1..BANDS {

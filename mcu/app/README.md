@@ -62,6 +62,8 @@ Chain: battery monitor -> settings save -> power hold (PA1) off. Cutoff 3.2 V, o
 
 - Backlight time (30 / 60 / 120 s / Unlimited): dark that long after the last key press or change of this setting by SCPI, which also relights. A key press while dark only relights; it and its auto-repeats do not act.
 - Auto dim (Off / 15 / 30 / 60 s, default Off): on battery only; any key restores the duty and acts. A dark backlight wins over the dim.
+- Lit duty: 100 to 1000 per mille in ten even steps of Brightness. On a display with kind letter 'U' the duty is
+  `step * (step / 10) + 190` (step = 10 to 100 %), at most 1000, so never below 200 (`Timers::with_curve`).
 - Shutdown time (10 / 30 / 60 min / Unlimited, default Unlimited): power-off that long after the last activity: a key press or remote use (SCPI / console, mass-storage transfer, Self-cal).
 
 ## SCPI reply spelling

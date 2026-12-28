@@ -10,7 +10,7 @@ pub(super) fn panel_draw(f: &mut Frame, p: &PanelView) {
     let (slot, act) = (p.slot, p.act);
     let text_of = panel_text(act);
     let mut parts = text_of.split('\n');
-    panel_frame(f, parts.next().unwrap_or(""));
+    panel_frame(f, PANEL_AREA, parts.next().unwrap_or(""));
     for (line, y) in parts.zip(PANEL_LINE_Y) {
         text(f, line, PANEL_TEXT_X, y, Code::WHITE);
     }
@@ -33,7 +33,7 @@ pub(super) fn panel_draw(f: &mut Frame, p: &PanelView) {
 // Use: a Self-cal runs.
 #[inline(never)]
 pub fn selfcal_panel(f: &mut Frame) {
-    panel_frame(f, slow_str!("Self-cal"));
+    panel_frame(f, PANEL_AREA, slow_str!("Self-cal"));
     text(
         f,
         slow_str!("Self-cal running - any key cancels"),

@@ -33,5 +33,6 @@ pub(crate) fn about_input(about: &About, on_ms: u64) -> ui::about::About<'static
         image_id: image.id(),
         v3: image.v3(),
         on_ms,
+        display: about.display,
     }
 }

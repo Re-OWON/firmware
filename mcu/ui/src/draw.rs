@@ -391,11 +391,11 @@ mod fresh_view_tests {
             image_id: 0x53C4,
             v3: Some((0x0200, 0xa07b)),
             on_ms: 3_725_000,
+            display: scope_core::display_id::DisplayKind::Type1,
         };
         let img = crate::tests::image(|f| about::draw(f, &a));
         only_inside(&img, Code::WHITE, about::PANEL, "About");
-        for row in 0..3 {
-            let base = crate::menu::PANEL_LINE_Y[row];
+        for base in about::ROW_Y {
             let (y0, y1) = (base - 8, base + 2);
             ends_at_slot_end(
                 &img,
@@ -406,17 +406,15 @@ mod fresh_view_tests {
                 y1,
                 "left value",
             );
-            if row < 2 {
-                ends_at_slot_end(
-                    &img,
-                    Code::WHITE,
-                    about::RIGHT_X,
-                    about::PANEL.x1 - 6,
-                    y0,
-                    y1,
-                    "right value",
-                );
-            }
+            ends_at_slot_end(
+                &img,
+                Code::WHITE,
+                about::RIGHT_X,
+                about::PANEL.x1 - 6,
+                y0,
+                y1,
+                "right value",
+            );
         }
     }
 

@@ -12,7 +12,7 @@ use scpi::Scpi;
 pub use app::scpi_tree::{Facts, Instrument, Remote, SegFacts};
 
 mod cold;
-pub use cold::serial;
+pub use cold::{display, serial};
 
 /// The serial number in the identity area at `scope_core::fe::MASTER_ADDR`: ASCII digits, then
 /// zeros up to the next field. The original firmware prints it as a C string.

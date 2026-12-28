@@ -15,7 +15,10 @@ struct AboutKey {
 impl AboutKey {
     fn of(a: about::About<'_>) -> AboutKey {
         AboutKey {
-            text: str_key(str_key(str_key(0, a.model), a.serial), a.firmware),
+            text: str_key(
+                str_key(str_key(str_key(0, a.model), a.serial), a.firmware),
+                about::display_text(a.display),
+            ),
             image_id: a.image_id,
             v3: a.v3,
             on_min: (a.on_ms / 60_000) as u32,

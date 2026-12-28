@@ -22,6 +22,7 @@ pub mod bode;
 pub mod chan_math;
 pub mod channel;
 pub mod decode;
+pub mod display_id;
 pub mod fe;
 pub mod fft;
 pub mod fft_mcu;

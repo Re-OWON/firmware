@@ -148,7 +148,7 @@ pub(super) fn finish_running_sweep(
     power: &PowerState,
     files: &mut FileState,
 ) {
-    let bl = ui.timers.lamp().duty(acq.app.settings());
+    let bl = ui.timers.duty(acq.app.settings());
     held_refresh(ui, acq, &mut hw.fpga);
     let (view, held) = (screen_view!(ui, acq, power, files), ui.held_drawn);
     let mut draw = draw_screen(&view, held);
