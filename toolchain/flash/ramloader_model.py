@@ -155,9 +155,9 @@ class Unit:
             assert layout == "unknown", layout
 
     def layout(self):
-        """Decided by the flash alone (design 12-27 section 1; formats.rs is_ours, is_original): "ours" = the marker of our bootloader or
-        the magic of the app record; "original" = not ours and the CRC-32 of the first 0x8004 bytes is that of the original bootloader;
-        else "unknown"."""
+        """Decided by the flash alone (formats.rs is_ours, is_original): "ours" = the marker of our
+        bootloader or the magic of the app record; "original" = not ours and the CRC-32 of the first
+        0x8004 bytes is that of the original bootloader; else "unknown"."""
         flash = self.memory["internal"]
         if flash[MARKER_AT:MARKER_AT + len(MARKER)] == MARKER or flash[RECORD_AT:RECORD_AT + len(RECORD_MAGIC)] == RECORD_MAGIC:
             return "ours"
@@ -259,7 +259,8 @@ class LoaderModel:
         return self.layout_kept
 
     def access_of(self, name):
-        """The access of a row now: ours = the table; original = only BOOT whole; unknown = every row read only (design section 1, areas.rs)."""
+        """The access of a row now: ours = the table; original = only BOOT whole; unknown = every
+        row read only (areas.rs)."""
         layout, access = self.layout(), self.unit.areas[name][2]
         return access if layout == "ours" else W.ACCESS_WHOLE if layout == "original" and name == "boot" else W.ACCESS_READ_ONLY
 
