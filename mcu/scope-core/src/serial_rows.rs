@@ -48,12 +48,11 @@ const _: () = {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SerialValue {
     /// CAN: the identifier (11 bits, 29 with `ext`); I2C: the 7-bit address; LIN: the ID 0..63;
-    /// UART, DMX, Modbus, 1-Wire, NEC: the (first) byte; SPI: the word. Extra high bits are
-    /// ignored.
+    /// UART, Modbus, DMX: the (first) byte; SPI: the word. Extra high bits are ignored.
     pub id: u32,
     /// CAN: `id` is a 29-bit extended identifier.
     pub ext: bool,
-    /// CAN: data byte 1; UART: byte 2; I2C: the first data byte. None = not compared.
+    /// CAN: data byte 1; UART, Modbus: byte 2; I2C: the first data byte. None = not compared.
     pub data: Option<u8>,
     /// I2C: the R/W bit.
     pub rw: ReadWrite,

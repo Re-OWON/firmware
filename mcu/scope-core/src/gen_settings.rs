@@ -3,8 +3,8 @@
 //! them together. The screen (`ui::gen_screen::GenUi`), the SCPI tree and the console read and
 //! write this one struct (`App::gen`); none of them owns a copy. Saved form
 //! (`GenSettings::saved_bytes` / `restore`): shape, Type, frequency / period, levels, symmetry,
-//! duty, edges and load; never the output state, the modulation or a file / serial test frame Type
-//! (all power up as off / the shape). Level limits: `mcu/scope-core/README.md`, section
+//! duty, edges and load; never the output state or the modulation (both power up off); a file or
+//! serial test frame Type is not restored. Level limits: `mcu/scope-core/README.md`, section
 //! "gen_settings".
 
 use crate::decode;

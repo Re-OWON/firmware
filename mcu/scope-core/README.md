@@ -81,12 +81,12 @@ Read-out interpolation on the MCU (interface v3 has no FPGA read-out interpolati
 it). `ratio` outputs per input,
 8-tap Lanczos-4 polyphase, 16 phases, coefficients normalised to 2^14 per phase.
 - Window w[0] oldest .. w[7] newest; the outputs of a window lie between w[3] and w[4]: output k
-  at w[3] + phase/16. A run over inputs x[0..n] gives (n - 7) * ratio outputs; output j of input
-  m (m >= 7) = x[m - 4] + k / ratio (the MCU starts the source take 3 samples early:
-  `Window::interp_source`).
-- Phase of output k = floor(16 k / ratio): a Bresenham step (q, rem) = divmod(16, ratio)
-  (ratio > 31: 0, 16) gives exactly this sequence (err = 16 k mod ratio).
-- Value = clamp(round_half_up(sum c * w / 2^14), -128, 127) (half up: half of 2^14 is added before the shift).
+  at w[3] + phase/16. A run over inputs x[0..n] gives (n - 7) * ratio outputs; output k of input
+  m (m >= 7) lies at x[m - 4] + k / ratio, so the source take starts 3 samples early, plus
+  `trig_align::SPARE` for the shift of the trigger alignment (`Window::interp_source`).
+- Phase of output k = floor(16 k / ratio).
+- Value = clamp(round_half_up(sum c * w / 2^14), -128, 127) (half up: half of 2^14 is added
+  before the shift).
 
 ### gen_settings
 
@@ -97,12 +97,15 @@ digit cursors, the key notes), the SCPI tree and the console read / write this o
 (`App::gen`); none of them owns a copy. Saved form (`GenSettings::saved_bytes` / `restore`, the
 settings record's optional generator block `settings::Saved::gen`): shape, Type, frequency /
 period, levels, symmetry, duty, edges and load; never the output state (power-up = off), the
-modulation (power-up = Off) or a file / serial test frame Type (power-up shape). The generator
-zero trim is `settings::Saved::gen_zero`.
+modulation (power-up = Off) or the amplitude held while the shape is DC. The saved Type may be a
+file or a serial test frame; `restore` does not take such a Type, and an Arb with one comes back
+as the power-up shape. The generator zero trim is `settings::Saved::gen_zero`.
 
 Levels are AT THE LOAD (gen.rs): amplitude >= 10 mVpp, every level within +-peak, peak = half
-the record's largest open-circuit amplitude seen at the load (spec: amplitude 2.5 Vpp at 50 ohm,
-offset (High Z) +-(2.5 V - A/2), i.e. 5 Vpp open circuit).
+the largest open-circuit amplitude (`max_oc_mv`) seen at the load. That amplitude is the
+calibration record's, lowered at the frequencies the mode reaches (the carrier, the sweep, the FM
+deviation) where the flatness correction needs the gain; without a record 5 Vpp (spec: amplitude
+2.5 Vpp at 50 ohm, offset (High Z) +-(2.5 V - A/2)).
 
 ### tone
 
@@ -210,12 +213,14 @@ i32, primed with the first sample it sees), k = `CUTOFF_SHIFTS[cutoff]`; the cut
 is `CUTOFF_OPTIONS` of the sample rate (exact for alpha = 2^-k: cos w = 1 - alpha^2 / (2 (1 -
 alpha))). State = one `Option<i32>` per PEAK bound in `Lpf` (`LpfState`, 16 B; a Sample record
 uses the lower one; no buffer); the unit is the filtered channel's V/div. The stream must run in
-record order (it does: `PairStream` lives over a whole record pass); a restart of the stream
-restarts the filter.
+record order: a `PairStream` lives over a whole record pass, or continues one
+(`PairStream::resume` with the `filter_state` of the stream before it, for a display read drawn
+over several plan steps). A new stream restarts the filter.
 Start transient (`display_read`, pre-roll): the filter starts from its priming, so the display
 take reads min(4 << k, samples before the window) samples early; they are filtered, not drawn,
 and the transient has decayed to e^-4 by the first drawn sample. Only a window at the very start
-of the record (fewer samples before it) keeps a shorter pre-roll. A Sample record is filtered
+of the record (fewer samples before it) keeps a shorter pre-roll, and the ZIP window of a
+Peak-detect record has none. A Sample record is filtered
 per sample (a ZIP window is read as a PASS window of its span, an INTERP window filters per
 source sample before the interpolation); a Peak-detect record holds min / max pairs only, so
 each bound is filtered per pair and its cutoff is relative to the pair rate, not the sample
@@ -224,8 +229,8 @@ rate.
 Channel math (MATH): the paired-lane stream. Pure, no sample buffer: the caller pops up to
 `STAGE_POPS` pops of lane A (`PairStream::lane_a`, staged here), then the same record indices of
 lane B (`PairStream::lane_b`), which emits one ground-referenced i16 math code per index into
-the caller's buffer. The caller feeds those codes to the existing consumers (spans, measure, FFT
-load).
+the caller's buffer, for the spans. `PairStream::lane_b_pops` writes them over the pops of lane B
+instead, clipped to 8 bits, for the measure and FFT takes.
 
 Codes: a sample code is the low byte of a pop (i8; 1 code = 1 screen px, `fe::PX_PER_DIV` codes
 per division, see the header of measure.rs); its ground is the channel position `pos` (the GND
@@ -233,12 +238,13 @@ marker code, `mean_gnd_milli_code` in measure.rs). Lane value a = code_A - pos_A
 pos_B (codes of the own V/div).
 Math code m (0 = 0 V / 0 V^2, `fe::PX_PER_DIV` codes per division of `Math::unit`):
 - Add / Sub: the unit is the coarser V/div vC = max(vA, vB): m = round((a vA +- b vB) / vC);
-  equal V/div: a +- b;
+  equal V/div: a +- b. A ratio of the V/div above 2^14 in lowest terms is rounded, which moves m
+  by less than 0.025 code before the rounding (`Math::new`);
 - Mul: the unit is vA x vB per division: the product a vA/25 x b vB/25 = m (vA
   vB)/25, so m = round(a b / 25), independent of the V/div ratio.
 
-Rounding: half away from zero (`div_round`), exact integer arithmetic (i32 only: no i64 division
-in the flash).
+Rounding: half away from zero (`div_round`), in i32 for every sample; only `Math::new` divides in
+64 bits.
 i16 range: |pos| <= fe::POS_SPAN = 75 (clamped in `Math::new`), so |a|, |b| <= 128 + 75 = 203;
 Add/Sub scale each lane by <= 1: |m| <= 406; Mul: |m| <= round(203^2 / 25) = 1648. Both fit i16
 with margin (clips to the screen span).
@@ -263,11 +269,10 @@ the last run (`Trace::peak`) when that bin lies in its column. A peak is a local
 the DC lobe columns (`Trace::dc_bins`), at least MIN_SEP columns from a stronger one, within
 WINDOW_CODES (60 dB) of the strongest and at least NOISE_CODES (10 dB) above the trace minimum.
 THD = sqrt(sum of the harmonic powers 2..=HARMONICS / fundamental power) (the amplitude ratio)
-of the harmonics that lie inside the shown span and clear the same threshold (a harmonic in a
-neighbouring column of the fundamental cannot be resolved: no THD). The harmonic's level is the
-strongest of its column and the two next to it; without the exact bin the fundamental lies
-anywhere in its column, so harmonic h is searched h / 2 columns to each side, and harmonics too
-close for that give no THD.
+of the harmonics that lie inside the shown span and clear the same threshold. The harmonic's level
+is the strongest of its column and the two next to it. Without the exact bin the fundamental lies
+anywhere in its column, so harmonic h is searched h / 2 columns (rounded up) to each side, and a
+harmonic less than HARMONICS + 1 columns from the fundamental gives no THD.
 
 The DC lobe columns take no part in the comparison of a column with its left neighbour, so
 the first column after them may be a peak and row 0 is the marker's peak (`Trace::peak`: the
@@ -328,8 +333,11 @@ bit / SOF / the first address bit):
   from the write, and alone until two edges have shown the period. Words with shorter pauses
   between them are one burst: only its first word can trigger. A clock below about 120 Hz never
   triggers.
-- DMX, Modbus, 1-Wire, NEC: the UART byte rows; `data` / `ext` / `rw` are ignored there and for
-  LIN / SPI.
+- Modbus: the UART rows, with byte 2 too. DMX: the one-byte rows at 250 kbit/s, 8 bits, no
+  parity. The other protocols have no serial trigger (`Protocol::has_trigger_byte`); the builder
+  gives them the UART rows.
+
+`ext` is read for CAN only, `rw` for I2C only; `data` is ignored for LIN, DMX and SPI.
 
 `source_ch2` is the channel the trigger source is set to: the decode input for the one-lane
 protocols, the DATA lane for I2C / SPI (CH2 unless the lanes are swapped; the other channel is
