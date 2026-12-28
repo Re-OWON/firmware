@@ -106,7 +106,7 @@ mod tests {
     }
 
     #[test]
-    fn s1_texts_and_worst_case() {
+    fn flash_id_and_crc_records_print_signed_hex_and_fit_the_line() {
         assert_eq!(text(s1id(0xef4018)), "%S1ID ef4018\r\n");
         assert_eq!(text(s1id(0x12)), "%S1ID 12\r\n");
         assert_eq!(text(s1crc(0xdead_beef)), "%S1CRC -21524111\r\n");
