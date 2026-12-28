@@ -1,10 +1,11 @@
-# Reader of the nextpnr fork table fpga/verify/chip/forks.tsv, sourced by sh / bash scripts (cwd = the tree root):
-#   . fpga/verify/chip/fork.sh
-#   fork_get FORK COLUMN       value of COLUMN (header name of forks.tsv) for the fork name; status 1 if there is no such fork
+# Reader of the nextpnr fork table fpga/verify/chip/forks.tsv, sourced by sh / bash scripts (cwd =
+# the tree root):  . fpga/verify/chip/fork.sh
+#   fork_get FORK COLUMN       value of COLUMN (header name of forks.tsv); status 1 if no such fork
 #   fork_get_bin BIN COLUMN    same, the row found by its binary name (w17fd34o)
 #   fork_default               the PNR_FORK default fork (the row with default=1)
 #   fork_names                 all fork names, one line, space separated
-#   fork_resolve FORK          sets DBN, exports BIN and TAR (what pnr.sh, eg4_nlflow.sh and regress_td.sh use); status 1 if unknown
+#   fork_resolve FORK          sets DBN, exports BIN and TAR (used by pnr.sh, eg4_nlflow.sh,
+#                              regress_td.sh); status 1 if unknown
 FORKS_TSV=${FORKS_TSV:-fpga/verify/chip/forks.tsv}
 _fork_col() {   # $1 = key column, $2 = key value, $3 = wanted column
   awk -F'\t' -v kc="$1" -v kv="$2" -v wc="$3" '

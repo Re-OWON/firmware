@@ -1,20 +1,8 @@
-# nextpnr forks of chip/pnr.sh PNR_FORK: ONE table read by chip/fork.sh (pnr.sh, the packaging script s7pkg
-# and the scripts regress_td and eg4_nlflow of the build tools; docs/GLOSSARY.md) and the comparison with a stored run. TAB separated; the first non-# line
-# is the header. Binary = snap/<bin> of the nextpnr fork tree, not published (lineage <bin>.src must name <tar>), chip database =
-# snap/<dbn>. Each fork = its predecessor + the change in the note column; only forks still in use are listed (the default, forks a
-# package stamp under fpga/build/pkg names, forks an open or WATCH row or a script names); the removed rows are in
-# the authors' archive, recorded runs on them are judged from their logs, not re-run.
-# pkg=1: the packaging script s7pkg may package a run of this fork; hold=1: it also needs the hold check P14M2 (docs/GLOSSARY.md);
-# column 7 (TOKEN): a recorded adoption review of TOKEN is needed before an image (a fork change is reviewed first).
-# predict = the delay estimate in the [timing3] log line of a run without PNR_PREDICT (pnr.sh checks it); default=1: the PNR_FORK default.
-# nl = the netlist nextpnr reads (chip/flow_build.sh, env PNR_NL from pnr.sh): synth = synth.json of eg4_legalize
-# (every row before ec25787n1s0, as before); synth0 = the yosys output synth0.json, legalized by the fork's own pack() (nextpnr
-# fork pack.cc legalize(), the C++ port of eg4_legalize) with the flow's legalize knobs as -o options; the binary must have
-# the [legalize] port (rows made by fork_build). eg4_legalize still runs on synth0 (synth.json = checker input; its legalize.log
-# lines must equal the fork's 'legalize:' lines). fork_get_bin finds the FIRST row of a binary (ec25787n1 for fkec25787n1).
-# tar column: a lineage TOKEN that pnr.sh greps in snap/<bin>.src, NOT a repo file (fork-version=<git describe of the fork> = a fork built by fork_build;
-# fd4_router2.patch / nextpnr_eg4_core.patch = the patch names written in the .src files of the build host's fork snapshots; neither patch
-# file exists in the repo any more); do not rename a token without rewriting the .src files there.
+# nextpnr forks of chip/pnr.sh PNR_FORK, read by chip/fork.sh (fork_get FORK COLUMN) and by the
+# scripts that name a fork; chip/pnr.sh also reads the nl and tar columns. TAB separated; the first
+# non-# line is the header. Binary = snap/<bin> of the nextpnr fork tree (not published), chip
+# database = snap/<dbn>. Only forks in use are listed. Columns pkg, hold, review, predict, default,
+# nl, tar and the note: chip/README.md.
 fork	dbn	bin	tar	pkg	hold	review	predict	default	nl	note
 fd34o	db-f92h2	w17fd34o	fd4_router2.patch	1	1	FD34O	250 + 92|40*|dx| + 91|38*|dy| ps (slope after 4 tiles	0	synth	+ PLL clkc premux-only global entry
 t1ry	db-f92h2	w17t1ry	nextpnr_eg4_core.patch	0	1	T1RY	250 + 92|40*|dx| + 91|38*|dy| ps (slope after 4 tiles	0	synth	t1rx + DFF const fold only for the no-op polarity + relation key with the full bus bit index (0 values change); behaviour may differ from opts (bitstream Y): fork_compare + regress_td

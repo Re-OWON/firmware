@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Compositor (LCD pixels, overlay, reference traces, screenshot): testbench, damages, quick synthesis.
-# Damages that must be caught: damages.tsv. Checks per undamaged run: checks.tsv. Exit 0 only when the last line is
-# `VERDICT compose PASS ...` (format: fpga/verify/README.md). Run from the directory that holds fpga/ and toolchain/:
+# Compositor (LCD pixels, overlay, reference traces, screenshot): testbench, damages, quick
+# synthesis. Damages that must be caught: damages.tsv. Checks per undamaged run: checks.tsv. Exit 0
+# only when the last line is `VERDICT compose PASS ...` (format: fpga/verify/README.md). Run from
+# the directory that holds fpga/ and toolchain/:
 #   AMARANTH_PY=<python with amaranth> bash fpga/verify/compose/verify.sh
 set -e
 B=compose; O=fpga/build/verify_$B; V=fpga/verify/$B; mkdir -p $O/full

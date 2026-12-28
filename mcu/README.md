@@ -208,13 +208,14 @@ above 0x08040000; it prints the fast-flash margin; needs `objdump`, `nm` and `re
 
     sh toolchain/flash/stack_frames.sh
 
-The host side of the RAM loader is `toolchain/flash/reowon.mjs` and the page `ramloader.html` beside it; how to install the released
-files: `docs/INSTALL.md`. The SWD flash script named below is not published.
+The host side of the RAM loader is `toolchain/flash/reowon.mjs` and the page `ramloader.html` beside it; how to install the release
+file `REOWON.UPP`: `docs/INSTALL.md`. The SWD flash script named below is not published.
 
 The app writes neither its own flash nor the FPGA images. The RAM loader does (`ramloader/README.md`): a program in RAM with its
 own USB serial port. The running app takes its image over the console (`RAMLOAD`, `RAMLOADW`, `RAMLOADGO`:
 `mcu/console/README.md`), checks it and starts it; `reowon.mjs` or the page then backs up the
-flash and writes the app, the FPGA image or both.
+flash. `reowon.mjs install FILE --backup DIR` writes the bootloader, the app and the FPGA image out of the release file; the page
+takes the app and the FPGA image out of it.
 
 FPGA images: slot A (offset 0 of the configuration flash) is the power-on image and the one an update writes. Slot B
 (`mcu/fpgamap/src/image.rs` SLOT_B) holds the failsafe image, reached through the record at 0x0D0000 (docs/18); the loader

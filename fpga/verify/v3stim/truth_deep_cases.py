@@ -3,15 +3,17 @@ window that is the trigger sample starts 0..I-1 clocks after the event of the gr
 deep32 (DUAL) and deep64 (packed SINGLE). The takes are made by ramp_take at the phase that puts the event `off` clocks before
 that sample; the event is the first ramp code whose front-end code reaches the high threshold (a rising edge from the wrap),
 found here without trigger_phases."""
-from truth import fe_code, list_rows, s8, take_rows, trigger_index
+from signs import s8
 from truth_ramp import ramp_take
+from truth_rows import fe_code, take_rows, trigger_index
+from truth_text import list_regs
 
 SH = 11
 
 
 def deep_clock(text, k, off):
     """the ramp clock of the first beat of take k such that its trigger sample starts `off` clocks after the event"""
-    r, w = take_rows(text)[k], list_rows(text)
+    r, w = take_rows(text)[k], list_regs(text)
     event = next(u for u in range(256) if fe_code(w, "a", u - 128) >= s8(w[0x35])) << SH
     clocks = (r[0x20] | (r[0x21] & 0x3FFF) << 16) + 1
     return (event + off - trigger_index(r) * clocks) % (256 << SH)

@@ -360,16 +360,14 @@ def test_every_file_is_judged_before_the_first_write():
     """The bad file is the last one in the order of the writes, or behind a good bootloader: nothing is asked of the loader."""
     with tempfile.TemporaryDirectory() as tmp, Core(M.Unit.small("original")) as core:
         upp, _, _ = make_upp(tmp)
-        only, _, _ = make_upp(tmp, "app_only.upp", fpga=False)
         wrong, _, _ = make_upp(tmp, "wrong.upp", load_address=flashmap.ORIGINAL_APP_BASE)
         broken = os.path.join(tmp, "broken.upp")
         with open(broken, "wb") as f:
             f.write(content(upp)[:-1] + bytes([content(upp)[-1] ^ 1]))
         good = small_install(tmp, 71)
         bad = save(tmp, empty=b"", large=blob(0x20000), cal=blob(100))
-        assert core.uppAreas(only) == ["app"]
         before = Counter(core.model.executed)
-        for change, words in (({"boot": upp}, "has"), ({"drive": upp}, "it has nothing for the drive"), ({"fpga_a": only}, "an app only"),
+        for change, words in (({"boot": upp}, "nothing for the bootloader"), ({"drive": upp}, "nothing for the drive"),
                               ({"app": wrong}, "is linked for the address"), ({"app": broken}, "no good update file"), ({"drive": bad["empty"]}, "is empty"),
                               ({"drive": bad["large"]}, "do not fit"), ({"boot": bad["empty"]}, "does not fit"), ({"boot": bad["large"]}, "does not fit"),
                               ({"cal": bad["cal"]}, "read only")):

@@ -95,6 +95,9 @@ footer { padding-bottom: 2rem; color: var(--muted); font-size: .875rem; }
 <script src="rl_session.js"></script>
 <script src="rl_restore.js"></script>
 <script src="rl_start.js"></script>
+<script src="../ramlaunch/stock_stream.js"></script>
+<script src="../ramlaunch/stock_web_transport.js"></script>
+<script src="rl_stock.js"></script>
 <script src="rl_page_start.js"></script>
 <script src="rl_page_state.js"></script>
 <script>
@@ -125,7 +128,7 @@ const RLPage = (() => {
     chooseBoot: "install", confirmBoot: "install", install: "install", restoreBackup: "restore", restoreConfirm: "restore", restore: "restore"};
   const BACKUP_TEXT = {none: "No backup yet.", saved: "Saved, but not compared with the scope yet.", proven: "Backup read back from the disk, equal, accepted.",
     stale: "Out of date: the scope was written after this backup."};
-  const LINK_TEXT = {none: "Not connected", connected: "Connected", lost: "Link lost", app: "Firmware runs", rescue: "Rescue mode", started: "Loader started"};
+  const LINK_TEXT = {none: "Not connected", connected: "Connected", lost: "Link lost", app: "Firmware runs", rescue: "Rescue mode", original: "Original firmware", started: "Loader started"};
   const ACCESS_TEXT = ["Backup only", "Writable", "Writable", "Writable with its switch"];
 
   let controller = null, last = null;
@@ -187,8 +190,6 @@ const RLPage = (() => {
       el("ul", {class: "files"}, fileRow("loader", "Loader file", (file) => controller.chooseLoaderFile(file), () => controller.removeLoaderFile())),
       el("div", {class: "row"}, button("Start the loader", "startLoader", () => controller.startLoader())),
       el("div", {class: "row"}, button("Read state", "readState", () => controller.readState(), "quiet")),
-      el("details", {}, el("summary", {}, "Scope with the original firmware"),
-        el("p", {}, "Start the loader with the command line tool first, then press Connect.")),
       el("dl", {class: "facts", "data-id": "unit", hidden: ""},
         el("dt", {}, "Loader"), el("dd", {"data-id": "version"}), el("dt", {}, "Battery"), el("dd", {"data-id": "battery"}),
         el("dt", {}, "Chip"), el("dd", {"data-id": "chip"}), el("dt", {}, "Unfinished"), el("dd", {"data-id": "unfinished"})),

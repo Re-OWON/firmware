@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Test of cross_bound.py: a pair that needs a path (`sync+`) fails on an analysis text without it (a cut cross.txt, an
-analyzer that died after the first pairs), passes with a path that ends in a synchroniser; plain `sync` still passes
-without a path. The line shape is the print of the prjeagle analyzer (its CROSS line) (`CROSS a -> b  inst pin d net q .. data ..
-capture clk .. delta ..`); the netlist has the instance shape that nwe_hold.py INSTANCE / PIN read (EG_* name (.pin(net))).
-Usage: python3 -I fpga/verify/chip/cross_bound_test.py; last line cross_bound_test: PASS|FAIL"""
+"""Test of the check that bounds the clock crossings: a pair that needs a path (`sync+`) fails on an
+analysis text without it (a cut cross.txt, an analyzer that died after the first pairs), passes with
+a path that ends in a synchroniser; plain `sync` still passes without a path. The line shape is the
+CROSS line of the prjeagle analyzer (`CROSS a -> b inst pin d net q .. data .. capture clk .. delta
+..`); the netlist has instances of the shape EG_* name (.pin(net)), which the check reads. Usage:
+python3 -I fpga/verify/chip/cross_bound_test.py; last line cross_bound_test: PASS|FAIL"""
 import os
 import subprocess
 import sys

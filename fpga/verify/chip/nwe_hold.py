@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Hold at the registers clocked by the write strobe pad exmc_nwe (the reload trigger) on a routed design.
-Per register input: slowest path pad exmc_nwe -> clock pin, plus the hold time of the input, minus the fastest path from any
-other pad to that input. The bus master keeps data, address and NE0 at least that long after the rise of NWE.
-    python3 fpga/verify/chip/nwe_hold.py NETLIST.v dec.sdf [LIMIT_NS]      (default 4.0; flow_seed.sh writes both files)
+"""Hold at the registers clocked by the write strobe pad exmc_nwe (the reload trigger) on a routed
+design: per register input, the slowest path pad exmc_nwe -> clock pin plus the hold time of the
+input, minus the fastest path from any other pad to that input. The bus master keeps data, address
+and NE0 at least that long after NWE rises.
+    python3 fpga/verify/chip/nwe_hold.py NETLIST.v dec.sdf [LIMIT_NS]   (default 4.0)
     python3 fpga/verify/chip/nwe_hold.py --selftest
-Clock delays are the slow corner and data delays the fast corner of the same file, which is pessimistic. Prints one line per
-register input and the registers found; last line NWE_HOLD PASS|FAIL. No register, or a register without a pad path = FAIL."""
+Clock delays are the slow corner, data delays the fast corner of dec.sdf (pessimistic).
+Last line NWE_HOLD PASS|FAIL; no register found, or one without a pad path = FAIL."""
 import re
 import sys
 
@@ -39,7 +40,8 @@ def with_bit(pin):
 
 
 def read_sdf(text):
-    """instance -> (route to an input pin, arcs into an output pin, hold per input pin); times in ps, (fast, slow)"""
+    """instance -> (route to an input pin, arcs into an output pin, hold per input pin); times in
+    ps, (fast, slow)"""
     timing = {}
     for name, body in CELL.findall(text):
         port, arc, hold = timing.setdefault(name, ({}, {}, {}))
@@ -64,7 +66,8 @@ def check(netlist, sdf, limit):
     memo = {}
 
     def fastest(net):
-        """(ps, ball) of the fastest path from a pad other than the strobe to net, None without one"""
+        """(ps, ball) of the fastest path from a pad other than the strobe to net, None without
+        one"""
         if net in memo:
             return memo[net]
         memo[net] = None                                        # a loop adds no faster path
@@ -124,7 +127,8 @@ def check(netlist, sdf, limit):
 
 
 def selftest():
-    """one register behind one LUT, times by hand: clock 2.0 + 3.0, hold 0.1, data 1.0 + 0.5 + 0.2 + 0.4 -> 3.000 ns"""
+    """one register behind one LUT, times by hand: clock 2.0 + 3.0, hold 0.1, data 1.0 + 0.5 + 0.2 +
+    0.4 -> 3.000 ns"""
     netlist = """
   EG_PHY_PAD #(.MODE("IN")) pad_s (
     .di(s_di),

@@ -1,61 +1,10 @@
 #!/usr/bin/env python3
-"""Cell parameters and ties between synthesis and bitstream (light; called by chip/pnr.sh per seed).
-Reads the decode of the bits of fpga.bin (RUN_DIR/tiles/decoded.json, toolchain/bitstream/eg4_decode.py), never the term list the
-bitgen wrote (RUN_DIR/decoded.json): a term of that list is no proof of a bit.
-Why: the bitgen silently drops a PROPERTY the bit database does not know: a cell parameter the synthesis asked for can vanish
-between synth.json and fpga.bin with no other gate noticing (an OUTREG block RAM without register bit reads one clock early).
-And unused block RAM / multiplier / pad inputs stay open, never tied
-to 0 (ties to 0 on unused block RAM address bits scrambled the LCD of every rebuilt image).
-
-(a) PARAMETERS. Cells: EG_PHY_BRAM, EG_PHY_FIFO, EG_PHY_BRAM32K, EG_PHY_MULT18, EG_PHY_PLL (parameters from routed.json, which
-    must equal synth.json per type / name / value: nextpnr changed or lost nothing) and the pad cells EG_PHY_PAD / IOB (born in
-    nextpnr, so routed.json only; synth.json has no pad cell). Per cell, located by its BEL XnYm/NAME (decoded tile x/y, block
-    prefix EMB<n> / EMB32K<n> / MULT18_<n> / PLL / IOL<n>), every parameter must have
-      - a decoded PROPERTY(<block>.<NAME>,<VALUE>) of the same value, or
-      - for the numeric PLL parameters, SELECTOR(PLL,<NAME>,<bit>) terms whose bit set is the value in the db encoding
-        (PLL_SEL_OFFSET), or
-      - an entry in NO_TERM (parameter without a bit, with its reason; a decoded term of another value still FAILs), or in
-        VALUE_ALIAS (decoded spelling differs), or
-      - a term of SHARED_BIT: two parameters set the same bit and the decode names one of them; neither term = FAIL.
-    A parameter in none of them = FAIL (cell, parameter, value printed). Block RAM, 32K block RAM and multiplier are compared
-    both ways: a decoded term the cell never asked for = FAIL too. Pads and PLLs one way only (the bitgen adds registers /
-    tristate terms of its own: TO_DFFMODE, TSMUX INV).
-(b) TIES, read from routed.json (which pins are tied is no term of a decode).
-    A constant-0 tie = a cell input on a net driven by the GND_DRV cell (or a literal "0"). Counted per cell kind on
-    UNUSED inputs only, defined by mode and width:
-      block RAM (9K, 32K): a control pin cea/ceb/wea/web/ocea/oceb/rsta/rstb/csa/csb whose paired *MUX parameter is a
-        constant (0 or 1, not SIG): the mux ignores the pin; every address bit addra/addrb (a constant address bit is depth the
-        design does not use; ASSUMPTION: which end of the address is unused for a wide word is not known, so none is exempt);
-        data bit dia/dib[i] with i >= DATA_WIDTH of its port.
-      multiplier (MULT18X18C): the control pins cea ceb cepd rstan rstbn rstpdn signeda signedb whose *MUX parameter
-        (CEAMUX ... SIGNEDBMUX) is a constant. The operand pins a/b[17:0] are all in use in this mode (18 x 18), a zero in an
-        operand is data: counted as INFO only (zero-extension of a narrow operand cannot be told from used data).
-      pad (EG_PHY_PAD / IOB): rst unless OUTRSTMUX or INRSTMUX is RST; do unless MODE is OUT / BI / BIDIR; ts unless MODE is
-        BI / BIDIR.
-    PLL control inputs are driven on purpose (OPEN-1 rule) and not counted. Above 0 = FAIL.
-(c) START CONTENT of the block RAMs (9K and 32K). The cell's INIT_xx / INITP_xx parameters of synth.json must equal the memory
-    block the decoder dumped from fpga.bin (RUN_DIR/dump/bram/t0_id<N>.bin, written by prjeagle.bitfile from the blocks of the
-    bitstream itself, not the generator's own bram/ dir). N = the decoded SELECTOR(<blk>,RID,..) of the cell's block (the
-    WID selector must give the same number). Layout of a block (1152 bytes = 1024 words of 9 bits, word 0 first, MSB first;
-    the layout of prjeagle bitgen.py, comment above init_contents, from TD oracles; the same for every DATA_WIDTH mode):
-      9K cell:  one block id N, word k = {INITP bit k, INIT byte k}   (INIT = INIT_00 .. INIT_1F, INITP = INITP_00 .. INITP_03,
-                each parameter a 256-bit string, INIT_00 the lowest bits)
-      32K cell: blocks N .. N+3 (N a multiple of 4), word k of block j = INIT byte 1024 j + k, bit 8 = 0
-    All 9 bits of every word are compared (the 8 content bits of a 32K word are the ones counted in the verdict line).
-    A cell with no INIT_xx / INITP_xx parameter at all is NOT "content 0": the generator writes no block for it (prjeagle
-    bitgen.py lines 366-367 "cells without INIT get none; presence, not value, decides" and 409 "if not (init or initp or has):
-    continue", while the RID / WID selectors are still written, line 407) and the decoder dumps only the blocks present in the
-    bitstream (prjeagle bitfile.py line 202, "for t, i, m in r["mem"]"). So such a cell is "content not defined": FAIL when a
-    block of its id exists. An all-zero INIT with the parameters present = a zero block that must exist. A dumped block that
-    no cell with INIT owns = FAIL. 0 cells compared (or no block dir given) = FAIL, never PASS.
-    (The decoder's own netlist writer, toolchain/bitstream/eg4_verilog.py bram_init_params lines 51-52 and 60, reads a missing
-    block file as 1024 zero words and writes no INIT parameter for all-zero content: in the decoded netlist "no INIT" and "zero
-    INIT" look alike. This gate is stricter on purpose: it compares the presence of the block too.)
-    (the verdict line prints cells, blocks and bits compared.)
-Data on neither table is a finding: never widen the tables to hide a FAIL.
-Usage: net_terms_check.py RUN_DIR [--bram DIR] | --synth S.json --routed R.json --decoded D.json --bram DIR | --selftest
-(RUN_DIR alone reads the files of RUN_FILES in it.)
-Last line NET_TERMS_CHECK PASS|FAIL (--selftest: NET_TERMS_CHECK SELFTEST PASS|FAIL)."""
+"""Cell parameters and ties between synthesis and bitstream, run per seed by the chip flow. Reads
+the decode of the bits of fpga.bin (RUN_DIR/tiles/decoded.json), not the term list that the bitgen
+wrote (RUN_DIR/decoded.json), because a term of that list is no proof of a bit. What it checks, its
+rules and tables: fpga/verify/chip/README.md. Usage: net_terms_check RUN_DIR [--bram DIR] | --synth
+S.json --routed R.json --decoded D.json --bram DIR | --selftest. Last line NET_TERMS_CHECK PASS|FAIL
+(--selftest: NET_TERMS_CHECK SELFTEST PASS|FAIL)."""
 import argparse
 import collections
 import copy
@@ -109,8 +58,8 @@ VALUE_ALIAS = {
     ("PAD", "MODE", "BIDIR"): "BI",
 }
 # numeric PLL parameters: decode = SELECTOR(PLL,<NAME>,<bit>) with value + offset as bit set;
-# observed on both s9 PLLs (pll_m_x0y71, pll_m_x0y0), not read from the bitgen: UNSURE until a third
-# value disagrees. No entry = offset 0.
+# HYPOTHESIS: the offsets seen on both PLL tiles hold; a third differing value would disprove it.
+# Not read from the bitgen. No entry = offset 0.
 PLL_SEL_OFFSET = {"DIV": -1, "FPHASE": 5, "ICP_CURRENT": -1}
 PLL_SEL_NAMES = r"CLKC\d_(CPHASE|DIV|FPHASE)|FREQ_LOCK_ACCURACY|GMC_GAIN|GMC_TEST|ICP_CURRENT|KVCO|LPF_CAPACITOR|LPF_RESISTOR"
 MULT_CTRL = {"cea": "CEAMUX", "ceb": "CEBMUX", "cepd": "CEPDMUX", "rstan": "RSTANMUX", "rstbn": "RSTBNMUX",
@@ -120,7 +69,8 @@ BRAM_CTRL = {"cea": "CEAMUX", "ceb": "CEBMUX", "wea": "WEAMUX", "web": "WEBMUX",
 
 
 def nv(v):
-    """Normalised parameter value: str, trailing space of bit-like strings stripped, 32-bit binary -> decimal."""
+    """Normalised parameter value: str, trailing space of bit-like strings stripped, 32-bit binary
+    -> decimal."""
     v = v.strip() if isinstance(v, str) else str(v)
     return str(int(v, 2)) if re.fullmatch("[01]{32}", v) else v
 
@@ -165,9 +115,10 @@ class Decoded:
 
 
 def block_of(cell, dec):
-    """(x, y, decoded block prefix) of a cell from its BEL, None when it has none. A pad BEL XnYm/PAD<k> (IOB<k>) sits in an
-    iol quad tile with 4 blocks IOL0..3: the quad at the pad's own x/y holds it as IOL<k>; else the quad one row up (left / right
-    edge) or one column left (bottom / top edge) holds it as IOL<2+k>. Checked on the 113 pads of s9: each finds a quad."""
+    """(x, y, decoded block prefix) of a cell from its BEL, None when it has none. A pad BEL
+    XnYm/PAD<k> (IOB<k>) sits in an iol quad tile with 4 blocks IOL0..3: the quad at the pad's own
+    x/y holds it as IOL<k>; else the quad one row up (left / right edge) or one column left (bottom
+    / top edge) holds it as IOL<2+k>. Checked on the 113 pads of s9: each finds a quad."""
     m = BEL.match(cell.get("attributes", {}).get("NEXTPNR_BEL", ""))
     if not m:
         return None
@@ -183,7 +134,8 @@ def block_of(cell, dec):
 
 
 def check_params(synth, routed, dec, out):
-    """Part (a); out = list of failure lines. Returns per-kind counters (cells, params, matched, listed)."""
+    """Part (a); out = list of failure lines. Returns per-kind counters (cells, params, matched,
+    listed)."""
     stat = collections.Counter()
     # synth.json against routed.json: nextpnr changed or lost no parameter of the checked cell types
     sc, rc = collections.Counter(), collections.Counter()
@@ -248,7 +200,8 @@ def gnd_bits(routed):
 
 
 def check_ties(routed, out):
-    """Part (b): constant-0 ties on unused inputs; returns per-kind Counter (+ the INFO operand ties)."""
+    """Part (b): constant-0 ties on unused inputs; returns per-kind Counter (+ the INFO operand
+    ties)."""
     g = gnd_bits(routed)
     tied = lambda b: b in g or b == "0"
     cnt = collections.Counter()
@@ -289,8 +242,8 @@ def check_ties(routed, out):
 
 
 def init_int(v):
-    """Value of an INIT_xx / INITP_xx parameter as the generator reads it (prjeagle bitgen.py, function param_int): a binary
-    string MSB first (x / z = 0), else an integer."""
+    """Value of an INIT_xx / INITP_xx parameter as the generator reads it (prjeagle.bitgen,
+    function param_int): a binary string MSB first (x / z = 0), else an integer."""
     if isinstance(v, int):
         return v
     v = v.strip()
@@ -334,7 +287,8 @@ def load_blocks(path):
 
 
 def check_init(synth, routed, dec, blocks, out):
-    """Part (c); returns Counter: cells, undefined, blocks, bits, badbits, and per-mode counts ("mode", label)."""
+    """Part (c); returns Counter: cells, undefined, blocks, bits, badbits, and per-mode counts
+    ("mode", label)."""
     st = collections.Counter()
     sc = {n: c for n, c in cells_of(synth)}
     owned = {}                                    # block id -> cell name
@@ -389,7 +343,7 @@ def check_init(synth, routed, dec, blocks, out):
             continue
         seen.update(mine)
         have = [rid + j in blocks and len(blocks[rid + j]) == BLOCK_BYTES for j in want]
-        # a cell counts as compared once every block of it was read
+        # a cell counts as compared when every block of it has been read
         if all(have):
             st["cells"] += 1
             st[("mode", "%s %s W=%s" % (kind, par.get("MODE", "-").strip(), par.get("DATA_WIDTH_A", "-").strip()))] += 1
@@ -445,11 +399,13 @@ def check(synth, routed, decoded, blocks=None, quiet=False):
 
 # ---------------------------------------------------------------- selftest
 def fixture():
-    """Undamaged data. Block RAM / 32K part: the real slice of an image decode (preflash tiles/decoded.json: 8 emb_32k + 3 emb_slice tiles,
-    REGMODE/OCE terms only) with one cell per decoded EMB<n> / EMB32K<n> block, in the yosys json shape of
-    fpga/build/pnr/runs/s7pnr_s1/synth.json. Pad, PLL, multiplier, GND_DRV part: values recorded from
-    a real run (decoded.json tiles iol4_b_x30y0 IOL0 and pll_m_x0y71, the MULT18_3 terms of 5/5 MULT18 blocks;
-    routed.json cells dac_d9, u_clocks.pll3, u_core.gen.source.mul_source, $PACKER_GND_DRV, GND net 61754)."""
+    """Undamaged data. Block RAM / 32K part: the real slice of an image decode (preflash
+    tiles/decoded.json: 8 emb_32k + 3 emb_slice tiles, REGMODE/OCE terms only) with one cell per
+    decoded EMB<n> / EMB32K<n> block, in the yosys json shape of
+    fpga/build/pnr/runs/s7pnr_s1/synth.json. Pad, PLL, multiplier, GND_DRV part: values recorded
+    from a real run (decoded.json tiles iol4_b_x30y0 IOL0 and pll_m_x0y71, the MULT18_3 terms of 5/5
+    MULT18 blocks; routed.json cells dac_d9, u_clocks.pll3, u_core.gen.source.mul_source,
+    $PACKER_GND_DRV, GND net 61754)."""
     G = 61754
     ref = json.load(open(os.path.join(HERE, "net_terms_ref/ni10_emb_slice.json")))
     cells, where = {}, {}
@@ -467,7 +423,7 @@ def fixture():
     # start content of the block RAMs: INIT_xx / INITP_xx parameters (random bits per cell, seeded
     # by the cell name; the first 9K cell all-zero INIT = a zero block, the last 9K cell no INIT
     # parameter at all), RID / WID selectors in its decoded tile, and the dumped blocks. Id rule of
-    # prjeagle bitgen.py, function assign_init_blocks: the 9K cells from id 4 in cell-name order,
+    # prjeagle.bitgen, function assign_init_blocks: the 9K cells from id 4 in cell-name order,
     # then the 32K cells on the next multiples of 4 (a cell without INIT still gets an id). The
     # layout is packed by the same expected_blocks() the check uses: the independent evidence is the
     # known-answer case of selftest() and the check on real decodes of build runs; the damage cases
@@ -526,7 +482,8 @@ def fixture():
 
 
 def run_dir_cases():
-    """The gate as chip/pnr.sh calls it, on a run directory whose bitgen list has every term: [(label, passed, wanted)]."""
+    """The gate as the seed flow calls it, on a run directory whose bitgen list has every term:
+    [(label, passed, wanted)]."""
     synth, routed, bits, blocks, _ = fixture()
     listed = copy.deepcopy(bits)
     listed["mult_x16y0"]["terms"].append("PROPERTY(MULT18_3.SRMODE,SYNC)")
@@ -555,8 +512,8 @@ def run_dir_cases():
 
 
 def bitless_cases():
-    """Entries of NO_TERM and SHARED_BIT that a real decode needs, each with the damage it must not hide:
-    [(label, change of (cells of synth, cells of routed, decode), wanted)]."""
+    """Entries of NO_TERM and SHARED_BIT that a real decode needs, each with the damage it must not
+    hide: [(label, change of (cells of synth, cells of routed, decode), wanted)]."""
     mult, pad = "u_core.gen.source.mul_source", "dac_d9"
 
     def pullup(term):
@@ -663,7 +620,7 @@ def selftest():
         w[word] ^= 1 << bit
         return pack_words(w)
 
-    # known answer worked by hand from the layout comment of prjeagle bitgen.py (not computed by
+    # known answer worked by hand from the layout comment of prjeagle.bitgen (not computed by
     # expected_blocks): INIT_00 bit 0 = byte 0 bit 0 = word 0 bit 0 (word 0 = 0b000000001); INITP_00
     # bit 1 = word 1 bit 8 (0b100000000); INIT_1F bit 255 = byte 1023 bit 7 = word 1023 bit 7
     # (0b010000000). Words packed 9 bits each, word 0 first: 000000001 100000000 ... = bytes 00 C0
@@ -754,7 +711,8 @@ def selftest():
 
 
 def load(run=None, **given):
-    """(synth, routed, decoded, blocks): each file as given, else the one of RUN_FILES in the run directory."""
+    """(synth, routed, decoded, blocks): each file as given, else the one of RUN_FILES in the run
+    directory."""
     path = {k: given.get(k) or (os.path.join(run, f) if run else None) for k, f in RUN_FILES.items()}
     blocks = load_blocks(path["bram"]) if path["bram"] and os.path.isdir(path["bram"]) else None
     return (*(json.load(open(path[k])) for k in ("synth", "routed", "decoded")), blocks)

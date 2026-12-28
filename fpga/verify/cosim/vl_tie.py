@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Cosim tie pass (light; called by cosim/build.sh): Verilator is 2-state, so toolchain/sim/eg4_prims.v
-reads an open pin through `EG4_Z` = 0 there (the iverilog tbs see 1'bz). An open DFF CE (keep_reg, eg4.py: CE / SR open =
-the OPEN-1 rule) then never loads: iverilog ff_q=1, Verilator ff_q=0 -> every keep_reg copy stuck at 0 in the cosim
-(e.g. the boot record is lost). This pass ties the
-open DFF pins to their open-pin value (CE 1 = enabled, SR 0 = no reset; eg4_prims.v DFF) in the Verilator copy only;
-the netlist / synthesis keeps the pins open. MULT18 open sourcea/b/acin/bcin: same product in both (probe p=15), untouched.
-Usage: vl_tie.py IN.v OUT.v  (prints the tie count)"""
+"""Ties the open pins of the DFF cells in the Verilator copy of the emitted top. Usage: vl_tie IN.v
+OUT.v; prints the number of tied pins. The chip reads an open clock enable as 1 and an open reset as
+0, and so does iverilog with toolchain/sim/eg4_prims.v. Verilator has no z state: an open enable
+would read 0 there, and a register such as keep_reg of hds307s.eg4 would never load. So CE gets 1
+and SR gets 0 here; the netlist for synthesis keeps the pins open. Open source and cascade pins of
+the multiplier cell MULT18 give the same product in both simulators and are left as they are. The
+second pass gives each clock bit one name."""
 import re
 import sys
 

@@ -3,7 +3,8 @@
 # board wiring without the swap of data bits 13 and 14
 tb_chip.v	`define B13 bus[14]\n  `define B14 bus[13]	`define B13 bus[13]\n  `define B14 bus[14]	product	0xBE image ID
 
-# PLL phase select on output 2, which is off: the phase steps do not reach the capture clock, which is the DAC clock
+# PLL phase select on output 2, which is off: the phase steps do not reach the capture clock, which
+# is the DAC clock
 chip.v	re:\.psclksel\([^)]*\)	.psclksel(3'h2)	product	capture phase steps move dac_clk
 
 # the A1 hold read at the address of the A3 hold
@@ -94,7 +95,8 @@ top.py	return ResetInserter({"core": ~released})(blk)	return blk if name == "gen
 top.py	return ResetInserter({"core": ~released})(blk)	return blk if name == "fectl" else ResetInserter({"core": ~released})(blk)	product	reset: fectl changes before the release
 # block facade without its reset
 top.py	return ResetInserter({"core": ~released})(blk)	return blk if name == "facade" else ResetInserter({"core": ~released})(blk)	product	reset: facade changes before the release
-# write path of the facade (strobe filter, sample clock, write strobe) without reset: a write before the release is taken
+# write path of the facade (strobe filter, sample clock, write strobe) without reset: a write before
+# the release is taken
 facade.py	def _bus_capture(self, m):	def _bus_capture(self, m, Signal=lambda *a, **k: Signal(*a, **k, src_loc_at=1) if k.get("name", "")[:3] == "rd_" else (reg := Signal(*a, **{**k, "reset_less": True}, src_loc_at=1), holds(reg))[0]):	product	reset: settings read 0 after the release
 # turn counter of the sample store without a reset: named as a register that holds, but it counts
 store.py	turn = Signal(range(N_READERS))	turn = Signal(range(N_READERS), reset_less=True); from .noreset import holds; holds(turn)	product	reset: store changes before the release
@@ -117,13 +119,16 @@ trigger.py	self.trig.event.eq(fire)	self.trig.event.eq(0)	product	trigger: a CH1
 # trigger: the force command does nothing
 trigger.py	self.cmd.cmd_force))]	0))]	product	trigger: one force did not end the record on a quiet input
 
-# trigger: packed SINGLE judges group b again (the second slot of a beat is group b), which crosses a code early
+# trigger: packed SINGLE judges group b again (the second slot of a beat is group b), which crosses
+# a code early
 trigger.py	slot1_is_ch2 = Mux(beat.single, ~beat.packed, source)	slot1_is_ch2 = Mux(beat.single, 1, source)	product	packed SINGLE: the trigger sample is not where group a reaches the level
 
-# frontend: packed SINGLE takes the samples of group b (record and both trigger slots): the window is placed relative to the trigger, so only the shape of the ramp tells b from a
+# frontend: packed SINGLE takes the samples of group b (record and both trigger slots): the window
+# is placed relative to the trigger, so only the shape of the ramp tells b from a
 frontend.py	m.d.comb += d.eq(lowpass.filtered[lane])	m.d.comb += d.eq(Mux(st.interleave & (st.sample_div != 0), lowpass.filtered[1 - lane], lowpass.filtered[lane]))	product	packed SINGLE: the record holds group b, not group a
 
-# frontend: packed SINGLE puts the later interval in the low byte of a word and the earlier one in the high byte
+# frontend: packed SINGLE puts the later interval in the low byte of a word and the earlier one in
+# the high byte
 frontend.py	elem.lane[0].eq(Mux(emit_packed, pair_a, mean["a"])),\n                             elem.lane[1].eq(Mux(emit_packed, mean["a"], mean["b"])),	elem.lane[0].eq(Mux(emit_packed, mean["a"], mean["a"])),\n                             elem.lane[1].eq(Mux(emit_packed, pair_a, mean["b"])),	product	packed SINGLE: the low and high byte of a word are swapped
 
 # LCD: two entries of the RGB pad order swapped (B0 and B1)

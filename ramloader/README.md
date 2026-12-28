@@ -249,7 +249,7 @@ original flag, in this order; each is cut from the backup of that same unit, and
 
 | | stream | area, start, length | written last |
 |---|---|---|---|
-| 1 | image of FPGA slot A | FPGA_A, 0, the image | its first bytes (block 0 is erased first) |
+| 1 | image of FPGA slot A | FPGA_A, 0, the whole slot (0xC0000 bytes) as the host sends it; the loader takes any length from 0x40 bytes up to the slot | its first bytes (block 0 is erased first) |
 | 2 | app | APP, 0x6800 (= 0x0800C800), up to our record at 0x0807CFF0 | its stack pointer, then its reset vector |
 | 3 | bootloader and all below the app | BOOT, 0, 0xC800 exactly | page 0, its reset vector last |
 

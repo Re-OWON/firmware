@@ -1,13 +1,11 @@
 #!/usr/bin/env python3
-"""Pre-placement gate of the unit-test image (docs/44; light; called by chip/flow_build.sh when
-HDS_IMAGE=unit): the TDC test structures survive synthesis as built. On the legalized synth.json of the unit image (HDS_IMAGE=unit): A1 / A3 / A5 = 16 distinct LUT4
-cells driving ut_tdc_lut0..7 / ut_tdc_fan0..3 / ut_tdc_dsplut0..3, 64 distinct DFF driving ut_tdc_fanI_loadJ, 6 distinct DFF driving
-ut_tdc_cap_{half,lut,carry,fan,bram,dsp,ref} with 6 distinct D nets (half and ref both take the launch net by design: A0 differs
-only in its falling-edge clock), ut_tdc_carry top bit from a carry chain of >= 24 legalized carry slices (2 bits each,
-walked over fci; e.g. 25 EG_PHY_MSLICE) or >= 48 AL_MAP_ADDER cells (unlegalized, walked over c), 1 block RAM named
-ut_tdc_mem, 1 EG_PHY_MULT18 named ut_tdc_dsp (A5), 64 distinct DFF driving ut_ocv_cap_<k> with D = the ref D net (A6:
-no merge, no LUT in front of D). Prints the counts; exit 1 = a missing or merged cell -> no pnr.
-Usage: tdc_cells.py synth.json"""
+"""Pre-placement gate of the unit-test image (HDS_IMAGE=unit; run by the chip flow after synthesis):
+the TDC test structures survive synthesis as built, on the legalized synth.json. Checks: 16 distinct
+LUT4 cells (ut_tdc_lut0..7 / fan0..3 / dsplut0..3), 64 DFF (ut_tdc_fanI_loadJ), 7 capture DFF
+ut_tdc_cap_{half,lut,carry, fan,bram,dsp,ref} with 6 distinct D nets (half and ref take the launch
+net), the carry chain of ut_tdc_carry, 1 block RAM ut_tdc_mem, 1 EG_PHY_MULT18 ut_tdc_dsp, 64 DFF
+ut_ocv_cap_<k> with D = the ref D net. Prints the counts; exit 1 = a missing or merged cell, so no
+placement. Usage: tdc_cells.py synth.json"""
 import json
 import re
 import sys

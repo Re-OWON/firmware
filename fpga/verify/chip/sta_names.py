@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
-"""Name the STA endpoints of a free-placement chip run (light; called by chip/pnr.sh per seed). prjeagle.sta.analyze writes slice / BRAM sites
-(x18y1_s2 mi[1], emb_x32y63_0 ...); the chip has no stock names, so site -> cell -> register name from routed.json
-(NEXTPNR_BEL of the per-BEL cells: slice S pin index k = FF(2S+k), HYPOTHESIS checked by the worst endpoint matching
-nextpnr's critical path). Prints per clock: endpoints, failing, then the worst endpoints grouped by register name
-without the bit index.   sta_names.py ROUTED.json STA.tsv [TOP]"""
+"""Name the STA endpoints of a free-placement chip run (run per seed by the chip flow).
+prjeagle.sta.analyze writes slice / BRAM sites (x18y1_s2 mi[1], emb_x32y63_0 ...); the register name
+of a site comes from routed.json (NEXTPNR_BEL of the per-BEL cells: slice S pin index k = FF(2S+k)).
+Prints per clock: endpoints, failing, then the worst endpoints grouped by register name without the
+bit index.
+    sta_names.py ROUTED.json STA.tsv [TOP]
+HYPOTHESIS: slice S pin index k is FF(2S+k); the worst endpoint of a run matches the critical path
+nextpnr reports."""
 import json
 import os
 import re
@@ -54,12 +57,12 @@ if not rows:
 doms = OrderedDict()
 for r in rows:
     doms.setdefault(r[1], []).append(r)
-# PLLs placed on other sites than stock's leave the stock clock names on the wrong nets: e.g. 59
-# cap125 endpoints and "0 failing" = a void STA, never a timing closure. So the domains are named by
-# their decoded names at the PLACED site (pll_post.py writes sta_domains.json next to routed.json),
-# with no stock-name fallback: both files are required, and every domain needs >= half as many
-# endpoints as cell inputs on its PLL output (sta_loads.json; a void run had 59 endpoints for ~8000
-# loads, real runs >= 1.2x)
+# PLLs placed on other sites than the reference decode's put its clock names on the wrong nets: e.g.
+# 59 cap125 endpoints and "0 failing" = a void STA, never a timing closure. So the domains are named
+# by their decoded names at the PLACED site (the PLL check writes sta_domains.json next to
+# routed.json), with no fallback to fixed names: both files are required, and every domain needs
+# >= half as many endpoints as cell inputs on its PLL output (sta_loads.json; a void run had 59
+# endpoints for ~8000 loads, real runs >= 1.2x)
 dm_f, ld_f = (os.path.join(os.path.dirname(rf), f) for f in ("sta_domains.json", "sta_loads.json"))
 if not (os.path.exists(dm_f) and os.path.exists(ld_f)):
     print("STA_NAMES VOID: %s / %s missing (pll_post.py writes them)" % (dm_f, ld_f))
@@ -68,8 +71,9 @@ dm, ld = json.load(open(dm_f)), json.load(open(ld_f))
 void = [(d, n) for d in dm for n in [sum(len(doms.get(x, ())) for x in dm[d])] if n < ld.get(d, 1) / 2 or n == 0]
 for d, n in void:
     print("STA_NAMES VOID: %s %s has %d endpoints for %s loads (< half: clock names not mapped)" % (d, dm[d], n, ld.get(d)))
-# label = our domain (sta_domains.json inverse); the decoded name is the stock name AT the placed
-# site (e.g. clk_10m = pll0 c0 = our cap125 when pll0 sits at X40Y0), kept in brackets
+# label = our domain (sta_domains.json inverse); the decoded name is the name that the vendor
+# tool gives the clock AT the placed site (e.g. clk_10m = pll0 c0 = our cap125 when pll0 sits at
+# X40Y0), kept in brackets
 ours = {x: d for d, xs in dm.items() for x in xs}
 for dom, rs in doms.items():
     rs.sort(key=lambda r: float(r[0]))

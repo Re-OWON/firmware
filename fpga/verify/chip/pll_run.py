@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""The loaded files of one place-and-route run and the questions that chip/pll_post.py (the rules)
-and chip/pll_ref_cmp.py (the optional comparison) ask about them. A module, no script (cwd =
-hds307s/). Reads, all below the run directory: tiles/decoded.json + tiles/tiles.txt + nl/*.json (the
-decoded bitstream), routed.json, synth.json; and the chip database meta file. Writes nothing."""
+"""The loaded files of one place-and-route run and the questions that the PLL rules and the optional
+reference comparison ask about them. A module, no script (cwd = hds307s/). Reads, all below the run
+directory: tiles/decoded.json + tiles/tiles.txt + nl/*.json (the decoded bitstream), routed.json,
+synth.json; and the chip database meta file. Writes nothing."""
 import json
 import os
 import re
@@ -23,7 +23,7 @@ CTL_NAMES = ["daddr_%d" % i for i in range(6)] + ["di_%d" % i for i in range(8)]
     ["psclksel_%d" % i for i in range(3)] + \
     ["dclk", "dcs", "dwe", "stdby", "psclk", "psdown", "psstep", "reset"]
 # the pad-T7 arm: PLL3 takes REFCLK_10 from pad T7 (gclkiot_4, io tile x20y71 site 1) behind an
-# explicit global buffer. It is the one use of REFCLK_10 that was measured to lock, and only at this
+# explicit global buffer. It is the one use of REFCLK_10 known to lock, and only at this
 # site
 ARM_PLL, ARM_SITE, ARM_FUNC, ARM_PAD = "u_clocks.pll3", "x40y71", "gclkiot_4", (20, 71, 1)
 
@@ -221,6 +221,6 @@ class Run:
 
     def on_t7_arm(self, pll):
         """the term, the cell and the site of the pad-T7 arm (whether the pad is right is a rule of
-        pll_post.py)"""
+        the per-seed PLL check)"""
         return (pll.name == ARM_PLL and pll.site == ARM_SITE
                 and "ARCVAL(REFCLK,REFCLK_10)" in pll.terms)

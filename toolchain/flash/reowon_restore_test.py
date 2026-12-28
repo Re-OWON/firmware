@@ -3,13 +3,13 @@
 the model of the loader answers. The model does not know the way back, so the pieces with the original flag are answered here (WayBack)
 and kept: the cases judge what the tool SENDS (flag, order, ranges, bytes) and what it refuses and tells, not what a loader writes; that is
 the emulator's part. Each mutant of the last case must fail its own case.
-Reads: the tool and its serial package. Writes: temporary directories. Opens no port of a scope. Exit 0 all passed, 1 not, 2 on an argument.
+Reads: a copy of the tool (reowon_rig.py) and its serial package. Writes: temporary directories. Opens no port of a scope.
+Exit 0 all passed, 1 not, 2 on an argument.
 Run: python3 -I toolchain/flash/reowon_restore_test.py"""
 import contextlib
 import json
 import os
 import re
-import shutil
 import signal
 import struct
 import sys
@@ -22,8 +22,9 @@ sys.path.insert(0, HERE)
 import flashmap  # noqa: E402
 import ramloader_model as M  # noqa: E402
 import ramloader_wire as W  # noqa: E402
-from reowon_test import NODE, TOOL, PtyLoader, node, one_sentence  # noqa: E402
-from reowon_test import options, reowon, saved_files, stopped  # noqa: E402
+from reowon_rig import changed_tool, pinned_tool, release  # noqa: E402
+from reowon_test import NODE, PtyLoader, new_backup, node  # noqa: E402
+from reowon_test import one_sentence, reowon, stopped  # noqa: E402
 
 ORIGINAL_FLAG = 2                    # ramloader/src/protocol/request.rs:21 ORIGINAL
 # ramloader/README.md "Way back": stream 2 and 3 in internal.bin
@@ -84,19 +85,18 @@ def installed_unit(fault=None):
     Gives (loader, paths, unit)."""
     unit = M.Unit.small("original")
     with tempfile.TemporaryDirectory() as tmp:
-        paths = saved_files(tmp) | {"original": os.path.join(tmp, "original"), "now": os.path.join(tmp, "now"), "tmp": tmp}
         with PtyLoader(unit) as loader:
-            assert reowon(loader, "backup", paths["original"]).returncode == 0
-            run = reowon(loader, "install", "--backup", paths["original"], *options(paths, "boot", "app", "pin"))
+            paths = {"tmp": tmp, "original": new_backup(loader, tmp)}
+            run = reowon(loader, "install", release(tmp)[0], "--backup", paths["original"])
             assert run.returncode == 0 and unit.layout() == "ours", run.stderr
         with WayBack(unit, fault) as loader:
-            assert reowon(loader, "backup", paths["now"]).returncode == 0
+            paths["now"] = new_backup(loader, tmp)
             loader.kinds.clear()
             yield loader, paths, unit
 
 
-def restore(loader, paths, tool=TOOL, original="original", now="now"):
-    return reowon(loader, "restore", paths[original], "--backup", paths[now], "--pin", paths["pin"], tool=tool)
+def restore(loader, paths, tool=None, original="original", now="now"):
+    return reowon(loader, "restore", paths[original], "--backup", paths[now], tool=tool)
 
 
 def file_of(paths, backup, name):
@@ -108,7 +108,7 @@ def nothing_sent(loader):
     assert not {"CHECK", "WRITE", "BOOT", "COMMIT", "RESET"} & set(loader.kinds), loader.kinds
 
 
-def the_three_streams(tool=TOOL):
+def the_three_streams(tool=None):
     with installed_unit() as (loader, paths, unit):
         run = restore(loader, paths, tool)
         assert run.returncode == 0 and run.stderr == "", (run.stdout, run.stderr)
@@ -132,7 +132,7 @@ def test_restore_sends_fpga_slot_a_the_app_and_the_bootloader_with_the_original_
     the_three_streams()
 
 
-def both_backups_of_another_unit(tool=TOOL):
+def both_backups_of_another_unit(tool=None):
     with installed_unit() as (loader, paths, unit):
         unit.chip_id ^= 0x100
         one_sentence(restore(loader, paths, tool), "of another unit")
@@ -193,9 +193,8 @@ def test_a_low_battery_is_refused():
 def test_a_restore_without_both_folders_is_a_wrong_command_line():
     for args in (["restore"], ["restore", "a"], ["restore", "--backup", "b"], ["restore", "a", "b", "--backup", "c"],
                  ["restore", "a", "--backup", "b", "--boot", "c"]):
-        run = node(TOOL, *args)
+        run = node(pinned_tool(), *args)
         assert run.returncode == 2 and run.stderr.startswith("usage: reowon.mjs"), (args, run.returncode, run.stderr)
-    one_sentence(node(TOOL, "restore", "a", "--backup", "b"), "pin")
 
 
 def pieces(length):
@@ -211,9 +210,10 @@ def test_a_stop_says_what_is_written_and_whether_the_scope_may_be_switched_off()
             (("WRITE", slot + app + 3), signal.SIGINT, ("FPGA slot A and the app of the original firmware written, the bootloader unfinished",
                                                         "do not switch the scope off"))):
         with installed_unit() as (loader, paths, _unit):
-            told = stopped(loader, at, number, "restore", paths["original"], "--backup", paths["now"], "--pin", paths["pin"])
-            for word in (*words, "reowon.mjs restore %s --backup NEW_DIR --pin %s" % (paths["original"], paths["pin"])):
+            told = stopped(loader, at, number, "restore", paths["original"], "--backup", paths["now"])
+            for word in (*words, "reowon.mjs restore %s --backup NEW_DIR" % paths["original"]):
                 assert word in told, (word, told)
+            assert "--pin" not in told, told
 
 
 def test_a_fault_of_the_flash_says_the_same_after_its_own_sentence():
@@ -222,26 +222,6 @@ def test_a_fault_of_the_flash_says_the_same_after_its_own_sentence():
         one_sentence(run, "The flash did not take the data at address 0x", "the bootloader unfinished", "do not switch the scope off",
                      "reowon.mjs restore %s --backup NEW_DIR" % paths["original"])
         assert run.stdout.count("Wrote ") == 2, run.stdout
-
-
-@contextlib.contextmanager
-def changed_tool(name, good, bad):
-    """A copy of the tool in which the text `good` of the file `name` is `bad`; gives the path of its reowon.mjs."""
-    with tempfile.TemporaryDirectory() as tmp:
-        core = os.path.join(tmp, "flash")
-        os.mkdir(core)
-        for beside in ("ramlaunch", "node_modules"):
-            os.symlink(os.path.join(os.path.dirname(HERE), beside), os.path.join(tmp, beside))
-        for other in os.listdir(HERE):
-            if re.fullmatch(r"(rl_|reowon).*\.m?js", other):
-                shutil.copy(os.path.join(HERE, other), core)
-        path = os.path.join(core, name)
-        with open(path, encoding="utf-8") as f:
-            source = f.read()
-        assert source.count(good) == 1, (name, good, source.count(good))
-        with open(path, "w", encoding="utf-8") as f:
-            f.write(source.replace(good, bad))
-        yield os.path.join(core, "reowon.mjs")
 
 
 MUTANTS = (

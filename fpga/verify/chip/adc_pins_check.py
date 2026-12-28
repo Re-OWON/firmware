@@ -1,24 +1,17 @@
 #!/usr/bin/env python3
-"""ADC pin order of the emitted chip: which pad feeds which sample bit, compared with the wiring of the board.
-
+"""ADC pin order of the emitted chip: which pad feeds which sample bit, as the board is wired.
     python3 -I adc_pins_check.py CHIP.v
-
-CHIP.v is the emitted chip (python -m hds307s.emit chip). The check starts at the sample inputs `adc__a` (CH1) and `adc__b`
-(CH2) of the front end and follows every bit through the module instances (up to the parent, or into the instance that drives
-it) to the output q0 (the rising-edge sample) of an input register EG_LOGIC_IDDR, and from its input d up to the pin of the
-top module. BOARD below is the wiring of the converters
-on the circuit board, not a copy of the design's own table.
-
-That the front end computes with these inputs is shown by the simulation (tb_chip.v, signal path).
-
-As a proof that the check can fail, the same text with two pads exchanged is checked as well and must be refused.
-The last line is ADC_PINS PASS or ADC_PINS FAIL (exit 1).
-"""
+Follows every bit of the front end inputs `adc__a` (CH1) and `adc__b` (CH2) through the module
+instances to the output q0 of the input register EG_LOGIC_IDDR and from its input d to the top pin.
+BOARD is the wiring of the converters on the circuit board, not a copy of the design's table; the
+same text with two pads exchanged must be refused. That the front end computes with these inputs
+is shown by tb_chip.v (signal path).
+Last line ADC_PINS PASS or ADC_PINS FAIL (exit 1)."""
 import re
 import sys
 
-# Pins of the converter data bits 0..7 per channel: board notes, 'ADC input stage' (found by
-# simulating the stock image: single pins driven, the codes read back)
+# Pins of the converter data bits 0..7 per channel: board notes, 'ADC input stage' (each pin
+# found by driving it alone and reading the code back)
 BOARD = {
     "CH1": ("adc__a", "adc_d8 adc_d9 adc_d10 adc_d11 adc_d12 adc_d13 adc_d14 adc_d15".split()),
     "CH2": ("adc__b", "adc_d7 adc_d6 adc_d5 adc_d4 adc_d3 adc_d2 adc_d0 adc_d1".split()),
@@ -38,8 +31,8 @@ def plain(name):
 
 
 class Chip:
-    """modules[name] = its text; inside[module] = its instances; users[module] = where it is instantiated;
-    outputs[module] = its output ports"""
+    """modules[name] = its text; inside[module] = its instances; users[module] = where it is
+    instantiated; outputs[module] = its output ports"""
 
     def __init__(self, text):
         self.modules, self.inside, self.users = {}, {}, {}
@@ -54,7 +47,8 @@ class Chip:
                 self.users.setdefault(plain(kind), []).append((parent, pins))
 
     def outside(self, module, net):
-        """(parent, net there) of the port `net` of `module`; every module of the chip is used once"""
+        """(parent, net there) of the port `net` of `module`; every module of the chip is used
+        once"""
         if len(self.users.get(module, [])) != 1:
             raise ValueError(f"module {module} is used {len(self.users.get(module, []))} times")
         parent, pins = self.users[module][0]

@@ -1,32 +1,32 @@
-// The command `start IMAGE` of the command line tool (reowon.mjs): finds the port of our app or of our bootloader (the rescue), takes the
+// The command `start FILE` of the command line tool (reowon.mjs): finds the port of our app or of our bootloader (the rescue), takes the
 // loader image over it and starts it (rl_start.js), then finds the loader's port and says HELLO.
-// Reads: the image file, the list of serial ports. Writes: the console of the starter; nothing with --dry.
+// Reads: the release file, ramloader.pin, the list of serial ports. Writes: the console of the starter; nothing with --dry.
 // The serial package comes from toolchain/package.json (`npm ci` in toolchain/).
-import {access, readFile, realpath} from "node:fs/promises";
+import {access, realpath} from "node:fs/promises";
 import {parseArgs} from "node:util";
 import RLWire from "./rl_wire.js";
 import RLStart from "./rl_start.js";
+import RLStock from "./rl_stock.js";
 import stockStream from "../ramlaunch/stock_stream.js";
-import {NodeSerialPort, serialBinding} from "./rl_node.mjs";
+import {NodeSerialPort, readRelease, serialBinding} from "./rl_node.mjs";
 
 const {Failure, LinkLost, USB, reasonOf} = RLWire;
 const {START, STARTERS} = RLStart;
+const {STOCK_PRODUCT, identifyStock} = RLStock;
 
 // The third starter: a scope on the original firmware, started through stock_stream.js. `stock` marks the two paths (console / stream) apart.
-const STOCK = {name: "scope with the original firmware", usb: {vendor: USB.vendor, product: 0x1234}, stock: true};
+const STOCK = {name: "scope with the original firmware", usb: {vendor: USB.vendor, product: STOCK_PRODUCT}, stock: true};
 const STOCK_BAUD = 115200;        // the original firmware's USB-CDC rate (docs/50-stock-ram-launch.md)
-const STOCK_IDN_MS = 1500;        // a reply to *IDN? is expected within this (docs/50-stock-ram-launch.md)
-const STOCK_IDN = /^OWON,HDS307S,[^,]*,V8\.8\.2$/;    // the original firmware's *IDN? answer, a host-visible format (docs/16-usb-scpi.md)
 // A real clock for the loader wait, in seconds; the console starters use their NodeSerialPort for this.
 const clock = {now: () => performance.now() / 1000, sleep: (seconds) => new Promise((resolve) => setTimeout(resolve, seconds * 1000))};
 
-const USAGE = `usage: reowon.mjs [--port PATH] start IMAGE [--console PATH] [--dry]
-  start IMAGE      take the RAM loader image to one scope and start it; the starter is found by its USB id:
+const USAGE = `usage: reowon.mjs [--port PATH] start FILE [--console PATH] [--dry]
+  start FILE       take the RAM loader of the release file (REOWON.UPP) to one scope and start it; the starter is found by its USB id:
     the app        the scope running our app
     the rescue     the scope in our bootloader's rescue mode
     the original   a scope with the original firmware V8.8.2, started through stock_stream.js
   --console PATH   the serial port of the starter (default: its own id; the app or the rescue first, then the original firmware)
-  --dry            check the image, tell the starter and port and the expected time, send nothing
+  --dry            check the file, tell the starter and port and the expected time, send nothing
   --port PATH      the loader's serial port (default: the one with the loader's USB id)`;
 
 // The listed ports ({path, vendorId, productId}, the ids as hex text) with this USB id.
@@ -88,16 +88,6 @@ function stockTransport(port) {
   };
 }
 
-// Send *IDN? and check the original firmware V8.8.2 answered, before any packet of the stream; a Failure in one sentence otherwise.
-async function identifyStock(transport) {
-  await transport.send(new TextEncoder().encode("*IDN?"));
-  const reply = new TextDecoder().decode(await transport.receive(STOCK_IDN_MS)).trim();
-  if (STOCK_IDN.test(reply)) return;
-  throw new Failure(reply
-    ? `The scope answered *IDN? with ${JSON.stringify(reply)}, which is not the original firmware V8.8.2; nothing was sent.`
-    : `The scope did not answer *IDN? within ${STOCK_IDN_MS / 1000} s; it may not be the original firmware, and nothing was sent.`);
-}
-
 // Take `image` to a scope on the original firmware (stock_stream.js), then wait for the loader and say HELLO, as for the other starters.
 async function stockStart(image, path, line, binding, say) {
   let port;
@@ -124,22 +114,18 @@ async function stockStart(image, path, line, binding, say) {
   }
 }
 
-async function readImage(path) {
-  try { return new Uint8Array(await readFile(path)); } catch (err) { throw new Failure(`The image ${path} cannot be read (${reasonOf(err)}).`); }
-}
-
-// {image, console, port, dry} of a `start` command line, null for a wrong one, undefined for another command.
+// {file, console, port, dry} of a `start` command line, null for a wrong one, undefined for another command.
 function commandLine(argv) {
   const options = {port: {type: "string"}, console: {type: "string"}, dry: {type: "boolean"}};
   if (parseArgs({args: argv, options, allowPositionals: true, strict: false}).positionals[0] !== "start") return undefined;
   let parsed;
   try { parsed = parseArgs({args: argv, options, allowPositionals: true}); } catch (err) { return null; }
   const {port = null, console: named = null, dry: only = false} = parsed.values;
-  return parsed.positionals.length === 2 && port !== "" && named !== "" ? {image: parsed.positionals[1], console: named, port, dry: only} : null;
+  return parsed.positionals.length === 2 && port !== "" && named !== "" ? {file: parsed.positionals[1], console: named, port, dry: only} : null;
 }
 
 async function run(line, binding, say) {
-  const image = await readImage(line.image);
+  const image = (await readRelease(line.file)).parts.loader;
   RLStart.checked(image);                                     // a bad image is told before a port is looked for
   const chosen = await startPorts(line.console, await binding.list());
   if (line.dry) { dry(image, chosen, say); return; }

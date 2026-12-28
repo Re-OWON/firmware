@@ -1,7 +1,8 @@
 #!/bin/bash
-# Test of the PLL check of one seed in chip/pnr.sh: the real text of pll_rules() and of its call in the seed loop, cut out of
-# the script, run with a made-up pll_post.py that prints given lines and ends with a given exit code. The lines are those of
-# the end of main() of chip/pll_post.py: "PLL_POST PASS <name>", "PLL_POST FAILED <name>: ...".
+# Test of the PLL check of one seed in chip/pnr.sh: the real text of pll_rules() and of its call in
+# the seed loop, cut out of the script, run with a made-up pll_post.py that prints given lines and
+# ends with a given exit code. The lines are those of the end of main() of chip/pll_post.py:
+# "PLL_POST PASS <name>", "PLL_POST FAILED <name>: ...".
 # Usage: bash fpga/verify/chip/pnr_seed_test.sh   (cwd anywhere); last line pnr_seed_test: PASS|FAIL
 H=$(cd "$(dirname "$0")" && pwd); T=$(mktemp -d); bad=0
 sed -n '/^pll_rules() {/,/^}/p' "$H/pnr.sh" > "$T/function.sh"

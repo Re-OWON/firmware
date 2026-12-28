@@ -143,7 +143,9 @@ Status:
   gave the same ten CRC-32s.
 - Not yet run on a scope: every write (APP, FPGA, DRIVE, BOOT with COMMIT, the way back), the backup proof, and the start from
   our app and from our bootloader. The code and its host tests are in the tree.
-- The way back is sent by `reowon.mjs restore`; the page does not offer it.
+- One release file, `REOWON.UPP`, holds the loader, the bootloader, the app and the image of FPGA slot A. `reowon.mjs start FILE`
+  starts its loader, `reowon.mjs install FILE --backup DIR` writes the other three, for the first install and for every update.
+- The way back is sent by `reowon.mjs restore ORIGINAL_DIR --backup DIR` or by the page, out of the first backup of the unit.
 
 ### Starting the loader
 

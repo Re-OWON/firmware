@@ -27,6 +27,7 @@ import ramloader as R  # noqa: E402
 import ramloader_header as H  # noqa: E402
 import ramloader_pin as P  # noqa: E402
 import ramloader_wire as W  # noqa: E402
+from update_file_test import PARTS, without_part  # noqa: E402
 from ramloader_pin_test import DAMAGED  # noqa: E402     both parsers refuse the same lines
 
 COMMIT = "0123456789abcdef0123456789abcdef01234567"
@@ -68,23 +69,23 @@ def upp_case(name, data):
         package = packer.parse(data)
     except ValueError as err:
         return {"name": name, "hex": data.hex(), "error": str(err)}
-    fpga = None if package.fpga is None else {"length": len(package.fpga.image), "crc": zlib.crc32(package.fpga.image),
-                                              "image_id": package.fpga.image_id, "map_rev": package.fpga.map_rev}
-    return {"name": name, "hex": data.hex(), "commit": package.commit, "load_address": package.load_address, "app_length": len(package.app),
-            "app_crc": zlib.crc32(package.app), "fpga": fpga}
+    return {"name": name, "hex": data.hex(), "commit": package.commit, "load_address": package.load_address,
+            "parts": [{"length": len(part), "crc": zlib.crc32(part)} for part in (package.loader, package.bootloader, package.app, package.fpga.image)],
+            "image_id": package.fpga.image_id, "map_rev": package.fpga.map_rev}
 
 
 def upp_cases():
     app, image = made_up_app(3000, 21), made_up_fpga(70000, 22)
-    good = packer.build(app, COMMIT, APP_ADDRESS, packer.Fpga(image, 0x1234, 3))
-    only = packer.build(app, COMMIT, APP_ADDRESS)
+    loader, bootloader = random.Random(23).randbytes(900), random.Random(24).randbytes(1100)
+    good = packer.build(packer.Package(COMMIT, APP_ADDRESS, loader, bootloader, app, packer.Fpga(image, 0x1234, 3)))
     bad_image = bytearray(good)
     bad_image[-1] ^= 1
     bad_header = bytearray(good)
     bad_header[40] ^= 1
-    return [upp_case("app and fpga", good), upp_case("app only", only), upp_case("last byte changed", bytes(bad_image)),
+    return [upp_case("app and fpga", good), upp_case("last byte changed", bytes(bad_image)),
             upp_case("header changed", bytes(bad_header)), upp_case("cut short", good[:50]), upp_case("longer", good + b"\0"),
-            upp_case("other version", good[:8] + struct.pack("<I", 2) + good[12:])]
+            upp_case("other version", good[:8] + struct.pack("<I", 1) + good[12:]),
+            *(upp_case("empty " + name, without_part(good, i)) for i, name in enumerate(PARTS))]
 
 
 def oracle(pin):

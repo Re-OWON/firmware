@@ -1,16 +1,8 @@
-"""A block's port records -> Verilog defines for its tb (Amaranth venv; run by the block verify.sh).
-Usage (cwd = fpga/): python verify/native/mk_fields_vh.py BLOCK > fields.vh
-Emits `define SETTINGS_W <record width> and one `define F_<FIELD> settings[hi:lo] and `define F_<FIELD>_LSB <offset> per field of
-the block's settings struct (regrecords.SETTINGS: the record the emitted block takes), `define CMD_W <iface.Commands width>
-and `define C_<NAME> <bit offset> per Commands field, `define WS_<NAME> 8'h<addr> per write-stream row
-(regmap_v3.WSTREAM, the address the block matches) and `define STATUS_W <width of the emitted status port> (emit.py
-Packed: 16 bits per read word of the block in v3 address order, regrecords.read_groups; a block without read words:
-the size of its status struct) and one `define S_<FIELD>_LSB <bit offset of the field's low word in that port> per
-regmap_v3.STATUS_FIELDS field of the block, so a tb never hard-codes widths, offsets or stream addresses. Event fields
-(regrecords.event_fields) are Out(1) ports of their name (emit.Packed), no define.
---prefix P --vec NAME (a second block in the same tb, e.g. readout's recorder: --prefix R --vec rset): the settings and
-status defines get the prefix P (RF_*, RS_*, RSETTINGS_W, RSTATUS_W) and the settings vector is NAME; CMD_W / C_* / WS_*
-are left out (the host block's fields.vh has them: one Commands record, one write-stream decode)."""
+"""Verilog defines of the port records of one block, for its testbench. Usage (cwd = fpga/, Python
+with Amaranth; the verify script of the block runs it): mk_fields_vh BLOCK [--prefix P --vec NAME] >
+fields.vh. The defines hold widths, bit offsets and stream addresses, taken from the register map
+and the record types, so that a testbench types none of them; fpga/verify/native/README.md lists
+them. --prefix and --vec are for a second block in the same testbench."""
 import os
 import sys
 

@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Per-seed check after routing: the PLL rules and the static timing of the decoded bitstream (cwd = hds307s/; run by
-chip/pnr.sh and the packaging). Usage: pll_post.py RUN_DIR NAME META (META = eg4x20_meta.json of the run's chip database).
-Reads RUN_DIR (chip/pll_run.py, plus hds.v, dec.sdf, fpga.bin); writes sta.txt, sta.tsv, sta_r.tsv, newfail.txt,
-sta_domains.json, sta_loads.json, gclk_through.txt, hds_thru.v there. The rules need no reference design and decide;
-chip/pll_ref_cmp.py then compares with the reference designs that are there and fails on a difference.
-Last line "PLL_POST PASS <name>" with exit code 0: every rule ran and nothing failed. Else "PLL_POST FAILED ...", exit code 1; 2 = usage.
-"TD" / "TD-seen" in a line = the vendor tool (Tang Dynasty) builds that configuration; it was found in its output."""
+"""Per-seed check after routing: the PLL rules and the static timing of the decoded bitstream (cwd =
+hds307s/; run by the seed flow and the packaging). Usage: pll_post.py RUN_DIR NAME META (META =
+eg4x20_meta.json of the run's chip database). Reads the decode, hds.v, dec.sdf and fpga.bin of
+RUN_DIR; writes sta.txt, sta.tsv, sta_r.tsv, newfail.txt, sta_domains.json, sta_loads.json,
+gclk_through.txt, hds_thru.v there. The rules decide and need no reference design; one that is there
+is compared too, and a difference fails. Last line "PLL_POST PASS <name>" (exit 0): every rule ran,
+nothing failed; else "PLL_POST FAILED ..." (exit 1, 2 = usage). "TD" / "TD-seen" in a line = the
+vendor tool (Tang Dynasty) builds that configuration."""
 import hashlib
 import json
 import os
@@ -25,23 +26,25 @@ import pll_ref_cmp  # noqa: E402
 from hds307s import clock_table  # noqa: E402  (stdlib only)
 
 TIMING = "toolchain/nextpnr_eg4"
-# PLL cell -> (output number, MHz of the analysis, short clock name) of every output with a load, from the clock table of the
-# source (the core clock at its sign-off period)
+# PLL cell -> (output number, MHz of the analysis, short clock name) of every output with a load,
+# from the clock table of the source (the core clock at its sign-off period)
 OUTS = {}
 for pll_, k_, net_, mhz_ in clock_table.PLL_CLOCKS:
     OUTS.setdefault("%s.%s" % (clock_table.HIER, pll_), []).append(
         (k_, "%.6g" % clock_table.analysis_mhz(net_, mhz_), clock_table.short_name(net_)))
-DYNCFG_BELS = ("X0Y0/PLL",)                  # the only site where the vendor tool was seen to build DYNCFG
+# the only site where the vendor tool builds DYNCFG
+DYNCFG_BELS = ("X0Y0/PLL",)
 PAD_T7_NET = "pad_iol4_t_x20y71_1_di"        # decoded net of the oscillator pad
 CTL_PINS = r"(daddr_\d|di_\d|dclk|dcs|dwe|stdby|psclk|psclksel_\d|psdown|psstep|reset)$"
 
 
-# ---- rules: each prints its lines, counts its failures in the report and returns how many things it judged; None or 0
-# means that it did not run, which fails the seed (run_rules)
+# ---- rules: each prints its lines, counts its failures in the report and returns how many things
+# it judged; None or 0 means that it did not run, which fails the seed (run_rules)
 
 def pad_fault(run, pll):
-    """why the vendor tool does not route this pad reference into refclk_11, "" if it does: a global pad on the PLL's own
-    PIO2PLL sides goes there directly; a gpll pad of another PLL is an error; its own one as single load takes PIO2PLL_8/9"""
+    """why the vendor tool does not route this pad reference into refclk_11, "" if it does: a global
+    pad on the PLL's own PIO2PLL sides goes there directly; a gpll pad of another PLL is an error;
+    its own one as single load takes PIO2PLL_8/9"""
     func = run.pad_func(pll.refclk)
     m = re.match(r"gclkio([lrtb])_\d$", func)
     if m and m.group(1) in NL.PIO2PLL_SIDES[pll.ptype]:
@@ -59,8 +62,8 @@ def pad_fault(run, pll):
 
 
 def refclk_11(run, pll):
-    """(ok text, fault text) of a reference on REFCLK_11, which the routing tile feeds: only over a global clock net, except
-    an own gpll pad with fabric loads (local routing)"""
+    """(ok text, fault text) of a reference on REFCLK_11, which the routing tile feeds: only over a
+    global clock net, except an own gpll pad with fabric loads (local routing)"""
     kind, sources = run.ref_class(pll.refclk), run.clk0(pll)
     over_global = [bool(re.match(r"GCLK\d+$", s)) for s in sources]
     if kind == "pad":
@@ -85,7 +88,7 @@ def pads_with(run, func):
 
 
 def refclk_10(run, pll):
-    """(ok text, fault text) of a reference on REFCLK_10: only the pad-T7 arm (pll_run.py ARM_*)"""
+    """(ok text, fault text) of a reference on REFCLK_10: only the pad-T7 arm (pll_run.ARM_*)"""
     if not run.on_t7_arm(pll):
         return "", ("refclk_10 (fabric a0): TD-only site, no silicon read (validated only pll3 at X40Y71/PLL from "
                     "pad T7, read on silicon)")
@@ -100,8 +103,10 @@ def refclk_10(run, pll):
 
 
 def ref_osc(run, pll):
-    """(ok text, fault text) of the internal oscillator as reference: only at X0Y71, measured only with divider 26"""
-    kind, div = run.ref_class(pll.refclk), pll.cell["parameters"].get("REFCLK_DIV", 1)     # an integer or a binary string
+    """(ok text, fault text) of the internal oscillator as reference: only at X0Y71, measured only
+    with divider 26"""
+    # an integer or a binary string
+    kind, div = run.ref_class(pll.refclk), pll.cell["parameters"].get("REFCLK_DIV", 1)
     div = int(div, 2) if isinstance(div, str) and set(div) <= {"0", "1"} else int(div)
     if kind != "osc" or pll.bel != "X0Y71/PLL":
         return "", "REFCLK,OSC with reference %s (TD g5_ref_osc: EG_PHY_OSC on X0Y71 only)" % kind
@@ -111,8 +116,9 @@ def ref_osc(run, pll):
 
 
 def ref_direct(run, pll):
-    """(ok text, fault text) of a pad reference on the direct input PIO2PLL_n: the decoded pad of that input's clock function
-    must be the design's reference pad, else the PLL runs from the neighbour pad"""
+    """(ok text, fault text) of a pad reference on the direct input PIO2PLL_n: the decoded pad of
+    that input's clock function must be the design's reference pad, else the PLL runs from the
+    neighbour pad"""
     index = NL.pio2pll_index(pll.ptype, pll.terms, pll.pll_terms)
     if index is None:
         return "", "no TD-seen reference source (%s)" % sorted(a for a in pll.terms if "REFCLK" in a)
@@ -130,7 +136,8 @@ def ref_direct(run, pll):
 
 
 def pll_reference(run, report):
-    """every PLL sits on a PLL site, its tile is configured, and its reference and feedback use an input the vendor tool uses"""
+    """every PLL sits on a PLL site, its tile is configured, and its reference and feedback use an
+    input the vendor tool uses"""
     for name, bel in run.unplaced.items():
         report.fail("PLL FAIL %s: BEL %s unknown" % (name, bel))
     for name, pll in run.plls.items():
@@ -164,7 +171,8 @@ def plls_placed(run, report):
 
 
 def pll_sites(run, report):
-    """dynamic configuration only where the vendor tool builds it; no configured PLL tile without a placed cell"""
+    """dynamic configuration only where the vendor tool builds it; no configured PLL tile without a
+    placed cell"""
     for name, pll in run.plls.items():
         if str(pll.cell.get("parameters", {}).get("DYNCFG", "")).strip() == "ENABLE" and pll.bel not in DYNCFG_BELS:
             report.fail("PLL FAIL %s on %s: DYNCFG on a site without a TD DYNCFG oracle (%s)" % (name, pll.bel, DYNCFG_BELS))
@@ -181,7 +189,8 @@ def control_pins(run, report):
     judged = 0
     for name, pll in sorted(run.plls.items()):
         forms = pll_run.pin_forms(run.nets, run.nl, pll.ptype)
-        for p in sorted(set(forms) | set(CTL_NAMES)):      # a control pin that the decode does not name is open
+        # a control pin that the decode does not name is open
+        for p in sorted(set(forms) | set(CTL_NAMES)):
             if re.match(CTL_PINS, p):
                 judged += 1
                 if forms.get(p, "open") == "open" and run.intent(name, p) != "1":
@@ -191,7 +200,8 @@ def control_pins(run, report):
 
 
 def pll_bits_explained(run, report):
-    """the decoder explains every bit of the PLL tile and of the two pib tiles that carry its pins"""
+    """the decoder explains every bit of the PLL tile and of the two pib tiles that carry its
+    pins"""
     judged = 0
     for name, pll in sorted(run.plls.items()):
         for t in pll_run.pll_tiles(pll.site):
@@ -205,8 +215,8 @@ def pll_bits_explained(run, report):
 
 
 def io_register_clocks(run, report):
-    """every clocked pad register runs from a tile clock, a global IO clock or the bank IO clock; one "IOCLK net" line each
-    (compared by the package diff)"""
+    """every clocked pad register runs from a tile clock, a global IO clock or the bank IO clock;
+    one "IOCLK net" line each (compared by the package diff)"""
     kinds, nets, faults = ioclk_kinds.ioclk_kinds(run.dec)
     for f in faults:
         report.fail("IOCLK FAIL " + f)
@@ -229,7 +239,8 @@ class Clocks:
 
     def __init__(self):
         self.args = []       # "<decoded net>=<MHz>"
-        self.names = {}      # domain -> decoded names of its clock net, at least one of them needs endpoints
+        # domain -> decoded names of its clock net, at least one of them needs endpoints
+        self.names = {}
         self.loads = {}      # domain -> cell inputs on its clock
         self.idle = []       # pad clock nets that must have no endpoint
 
@@ -249,7 +260,8 @@ def pll_clocks(run, report, clocks):
             nets = [x for x in (decoded.get("%s.clkc_%d" % (pll.ptype, n)), "%s_clkc_%d" % (pll.ptype, n)) if x]
             clocks.args += ["%s=%s" % (x, mhz) for x in nets]
             bit = pll.cell["connections"]["clkc"][n]
-            if run.users.get(bit) and kinds[bit] <= noreg_loads.NOREG_LOADS:      # timed, but no register = no endpoint
+            # timed, but no register = no endpoint
+            if run.users.get(bit) and kinds[bit] <= noreg_loads.NOREG_LOADS:
                 skipped.append((domain, sorted(kinds[bit])))
                 continue
             clocks.names[domain], clocks.loads[domain] = nets, run.users.get(bit, 0)
@@ -258,7 +270,8 @@ def pll_clocks(run, report, clocks):
 
 
 def bus_clocks(report, clocks, hds):
-    """clocks from a bus pin (clock_table.BUS_CLOCKS), found by the ball name of the pad; returns their nets"""
+    """clocks from a bus pin (clock_table.BUS_CLOCKS), found by the ball name of the pad; returns
+    their nets"""
     found = []
     for pin, period in clock_table.BUS_CLOCKS:
         nets = re.findall(r"\.di\((pad_\w+?_di)(?:_pre)?\),\s*\.ipad\(%s\)" % pin, hds)
@@ -274,8 +287,10 @@ def bus_clocks(report, clocks, hds):
 
 
 def pad_clocks(run, report, clocks, hds, bus_nets):
-    """the oscillator pad behind a global buffer = the domain clk_in; any other pad on a global = an untimed clock"""
-    # the expected ones are read from synth.json, so that a renamed instance in hds.v cannot hide one
+    """the oscillator pad behind a global buffer = the domain clk_in; any other pad on a global = an
+    untimed clock"""
+    # the expected ones are read from synth.json, so that a renamed instance in hds.v cannot hide
+    # one
     ports = run.synth.get("ports", {}).items()
     expected = sorted(p for g in run.synth["cells"].values() if g["type"] == "EG_PHY_GCLK"
                       for p, d in ports if d["direction"] == "input" and g["connections"].get("clki", [])[:1] == d["bits"][:1])
@@ -290,7 +305,8 @@ def pad_clocks(run, report, clocks, hds, bus_nets):
         if net != PAD_T7_NET:
             report.fail("PNR VOID: pad GCLK %s is not pad T7 (x20y71.1): unconstrained clock" % net)
             continue
-        n_load = len(re.findall(r"\(%s\)" % net, hds)) - 1     # cell inputs: without the output of the buffer
+        # cell inputs: without the output of the buffer
+        n_load = len(re.findall(r"\(%s\)" % net, hds)) - 1
         n_ref = len(re.findall(r"\.refclk\(%s\)" % net, hds))
         clocks.args.append("%s=%.6g" % (net, clock_table.CLK_IN_MHZ))
         if n_load == n_ref >= 1:
@@ -303,7 +319,8 @@ def pad_clocks(run, report, clocks, hds, bus_nets):
 def analyze(run, clocks):
     """static timing of the decoded netlist: writes sta.txt and sta.tsv, returns both texts"""
     database = prjeagle_env.setup()          # also puts the pinned prjeagle on PYTHONPATH
-    with open(run.path("gclk_through.txt"), "w") as f:      # the analyzer does not follow data through a global buffer
+    # the analyzer does not follow data through a global buffer
+    with open(run.path("gclk_through.txt"), "w") as f:
         if subprocess.call(["python3", TIMING + "/timing/gclk_through.py", run.path("hds.v"), run.path("hds_thru.v")],
                            stdout=f, stderr=subprocess.STDOUT):
             raise Void("GCLK output with data loads and no driver (%s)" % run.path("gclk_through.txt"))
@@ -318,7 +335,8 @@ def analyze(run, clocks):
 
 
 def static_timing(run, report):
-    """every clock domain is timed and has endpoints; writes the files that the later gates and the package read"""
+    """every clock domain is timed and has endpoints; writes the files that the later gates and the
+    package read"""
     sha = open(run.path("dump/fpga.sha256")).read().strip() if os.path.exists(run.path("dump/fpga.sha256")) else None
     image = hashlib.sha256(open(run.path("fpga.bin"), "rb").read()).hexdigest() if os.path.exists(run.path("fpga.bin")) else None
     if sha is None or sha != image:
@@ -359,7 +377,8 @@ def run_step(step, run, report):
         return step(run, report)
     except Void as e:
         report.fail("PNR VOID: %s" % e)
-    except (Exception, SystemExit) as e:     # noqa: BLE001  prjeagle_env ends a refusal with SystemExit
+    # prjeagle_env ends a refusal with SystemExit
+    except (Exception, SystemExit) as e:  # noqa: BLE001
         report.fail("PNR VOID: %s stopped: %s: %s" % (step.__name__, type(e).__name__, e))
     return None
 
