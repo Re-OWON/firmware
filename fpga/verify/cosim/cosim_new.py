@@ -16,8 +16,8 @@ import cosim_fpga as C  # noqa: E402  (no unicorn needed)
 
 
 class RawFpga(C.Fpga):
-    """One access per call only: the block accesses write_n and read_n of the base class swap the two
-    data bits."""
+    """Every access of the base class that swaps the two data bits is replaced here, the block
+    accesses write_n and read_n too."""
 
     def write(self, reg, v):
         self.n_acc += 1
@@ -31,6 +31,13 @@ class RawFpga(C.Fpga):
         if self.log is not None:
             self.log.append((self.now(), "r", reg, v))
         return v
+
+    def write_n(self, reg, vals):
+        for v in vals:
+            self.write(reg, v)
+
+    def read_n(self, reg, n):
+        return [self.read(reg) for _ in range(n)]
 
     def poll(self, reg, mask, gap_ns=1000, max_ns=1e6):
         v = self.lib.cs_poll(reg, mask, float(gap_ns), float(max_ns))
