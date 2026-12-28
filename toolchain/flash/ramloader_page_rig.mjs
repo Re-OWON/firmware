@@ -1,10 +1,9 @@
-// The helpers of the page tests: the model of the loader over stdin/stdout, a virtual clock, a fake navigator.serial with real web streams
+// The helpers of the page tests: a unit with the engine of the loader (ramloader/host/engine_unit.mjs), a virtual clock, a fake navigator.serial with real web streams
 // and a fake backup folder, one unit per Rig. Shared by ramloader_page_test.mjs and ramloader_page_shots.mjs (the shots build the states of
 // the page through the same Controller and the same fake port). `makeHarness` takes what the host has: the page's core `RL`, the oracle JSON
-// (USB id, baud rate) and the path of ramloader_model_server.py. Opens no port.
-import {spawn} from "node:child_process";
-import {createInterface} from "node:readline";
+// (USB id, baud rate) the path of the program ramloader-host and a directory for the chip files. Opens no port.
 import assert from "node:assert/strict";
+import {EngineUnit} from "../../ramloader/host/engine_unit.mjs";
 
 export const unhex = (text) => Uint8Array.from(text.match(/../g) || [], (h) => parseInt(h, 16));
 export const hex = (bytes) => Buffer.from(bytes).toString("hex");
@@ -32,50 +31,30 @@ export const fpgaBlob = (n, seed) =>
   withBytes(withBytes(blob(n, seed), 0x20, [0xCC, 0x55, 0xAA, 0x33]), 0x38, [0xC3, 0, 0, 6, 0, 0, 0, 1]);
 
 
-export function makeHarness({RL, ORACLE, serverPath}) {
-  class Model {
-    constructor() {
-      this.child = spawn("python3", ["-I", serverPath], {stdio: ["pipe", "pipe", "inherit"]});
-      this.waiting = []; this.inflight = 0;
-      createInterface({input: this.child.stdout}).on("line", (line) => this.waiting.shift()(JSON.parse(line)));
-      this.child.on("exit", () => { for (const w of this.waiting) w({error: "the model process ended"}); });
-    }
+export function makeHarness({RL, ORACLE, program, dir}) {
+  const unit = new EngineUnit({program, dir, kinds: ORACLE.kinds, areas: ORACLE.areas, bootWriteS: ORACLE.boot_write_s});
 
-    call(request) {
-      return new Promise((resolve, reject) => {
-        this.inflight++;
-        this.waiting.push((reply) => { this.inflight--; if (reply.error) reject(new Error(`model: ${reply.error}`)); else resolve(reply); });
-        this.child.stdin.write(JSON.stringify(request) + "\n");
-      });
-    }
-
-    query(what, extra = {}) { return this.call({op: "query", what, ...extra}).then((r) => r.value); }
-    fault(name, extra = {}) { return this.call({op: "fault", name, ...extra}); }
-    close() { this.child.stdin.end(); }
-  }
-  const model = new Model();
-
-  // ---------------------------------------------------------------- a Session straight on the model (no streams, no timers)
-  // `transport` is the plain {send, receive(ms)} of the tools; the port is the host of the page (clock, pin, reopen) over the same model.
-  class ModelPort {
+  // ---------------------------------------------------------------- a Session straight on the unit (no streams, no timers)
+  // `transport` is the plain {send, receive(ms)} of the tools; the port is the host of the page (clock, pin, reopen) over the same unit.
+  class DirectPort {
     constructor() {
       this.t = 0; this.pinText = ORACLE.image.pin;
       this.transport = {send: (bytes) => this.send(bytes), receive: (ms) => this.receive(ms / 1000)};
     }
     now() { return this.t; }
     loaderPin() { return RL.parsePin(this.pinText); }
-    async send(bytes) { await model.call({op: "send", data: hex(bytes)}); }
-    async receive(waitS) { const r = await model.call({op: "advance", s: waitS}); this.t = r.t; return unhex(r.data); }
+    async send(bytes) { await unit.call({op: "send", data: hex(bytes)}); }
+    async receive(waitS) { const r = await unit.call({op: "advance", s: waitS}); this.t = r.t; return unhex(r.data); }
     async sleep(seconds) { await this.receive(seconds); }
     // the contract of a port: a reopen that fails is a lost link (WebSerialPort.reopen does the same)
-    async reopen() { try { await model.call({op: "reopen"}); } catch (err) { throw new RL.LinkLost(`The serial port cannot be opened (${err.message}).`); } }
+    async reopen() { try { await unit.call({op: "reopen"}); } catch (err) { throw new RL.LinkLost(`The serial port cannot be opened (${err.message}).`); } }
   }
 
   // ---------------------------------------------------------------- virtual clock, fake navigator.serial, fake folder
   const settle = async () => {
     for (;;) {
       await new Promise((resolve) => setImmediate(resolve));
-      if (model.inflight === 0) { await new Promise((resolve) => setImmediate(resolve)); if (model.inflight === 0) return; }
+      if (unit.inflight === 0) { await new Promise((resolve) => setImmediate(resolve)); if (unit.inflight === 0) return; }
     }
   };
 
@@ -99,14 +78,14 @@ export function makeHarness({RL, ORACLE, serverPath}) {
       if (this.isOpen) throw new DOMException("The port is already open.", "InvalidStateError");
       const rig = this.rig;
       if (rig.opens > 0) {
-        try { await model.call({op: "reopen"}); } catch (err) { throw new DOMException("Failed to open serial port.", "NetworkError"); }
+        try { await unit.call({op: "reopen"}); } catch (err) { throw new DOMException("Failed to open serial port.", "NetworkError"); }
       }
       rig.opens++; rig.openPort = this; this.isOpen = true; this.lost = false;
       this.readable = new ReadableStream({start: (controller) => { this.controller = controller; }});
       this.writable = new WritableStream({write: async (chunk) => {
         if (this.lost) throw new DOMException("The device has been lost.", "NetworkError");
         rig.written.push(chunk);
-        await model.call({op: "send", data: hex(chunk)});
+        await unit.call({op: "send", data: hex(chunk)});
       }});
     }
 
@@ -153,7 +132,7 @@ export function makeHarness({RL, ORACLE, serverPath}) {
     }
   }
 
-  // One unit with its model, a clock and a fake serial; `run(promise)` lets the clock go until the promise is settled.
+  // One unit with a clock and a fake serial; `run(promise)` lets the clock go until the promise is settled.
   class Rig {
     constructor() {
       this.clock = new VirtualClock(); this.vendor = ORACLE.usb.vendor; this.product = ORACLE.usb.product;
@@ -164,7 +143,7 @@ export function makeHarness({RL, ORACLE, serverPath}) {
       const timers = [...this.clock.timers];
       if (!timers.length) return false;
       const at = Math.min(...timers.map((e) => e.at));
-      const r = await model.call({op: "advance", s: Math.max(0, at - this.clock.t)});
+      const r = await unit.call({op: "advance", s: Math.max(0, at - this.clock.t)});
       this.clock.t = r.t;
       if (r.data) { this.openPort.deliver(unhex(r.data)); await settle(); }       // the page sees the bytes before a timer of the same instant
       for (const e of timers) if (this.clock.timers.has(e) && e.at <= this.clock.t + 1e-9) { this.clock.timers.delete(e); e.resolve(); }
@@ -186,11 +165,11 @@ export function makeHarness({RL, ORACLE, serverPath}) {
     }
   }
 
-  async function newUnit(unit = "small") {
-    await model.call({op: "new", unit});
+  async function newUnit() {
+    await unit.call({op: "new"});
     return new Rig();
   }
 
 
-  return {model, ModelPort, VirtualClock, FakePort, FakeSerial, MemDir, Rig, settle, newUnit};
+  return {unit, DirectPort, VirtualClock, FakePort, FakeSerial, MemDir, Rig, settle, newUnit};
 }

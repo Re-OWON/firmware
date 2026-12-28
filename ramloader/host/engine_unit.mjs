@@ -262,7 +262,7 @@ export class EngineUnit {
     if (name === "IMAGE" && this.noImageKind) {
       const refusal = Buffer.from(frame);
       refusal[4] = ERROR_KIND;
-      return framed(refusal, Buffer.from([this.kinds.IMAGE, UNKNOWN_KIND, 0, 0, 0, 0]));
+      return framed(refusal, Buffer.from([UNKNOWN_KIND, this.kinds.IMAGE, 0, 0, 0, 0]));
     }
     if (name === "IMAGE" && this.image) {
       const numbers = Buffer.alloc(16);
