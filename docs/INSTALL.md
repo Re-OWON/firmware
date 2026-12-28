@@ -168,7 +168,7 @@ the firmware sends that display its settings. Re:OWON reads the same mark and do
 | type 2 | the same 48, three of them with other values | the same 46, with these three values | as type 1 |
 | U | one setting: the voltage that is stored in the scope | the same setting | the hidden service keys that change the stored voltage are not there |
 | Z | nothing | nothing | none |
-| none of these ("unknown" in the installer, "none" on the About page) | longer messages, which its FPGA cuts into pieces; what arrives is not known | nothing | not copied, because it would not be safe |
+| unknown (the mark is none of these) | longer messages, which its FPGA cuts into pieces; what arrives is not known | nothing | not copied, because it would not be safe |
 
 The five differences from the original firmware:
 

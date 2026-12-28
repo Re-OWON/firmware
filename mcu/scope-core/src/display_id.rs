@@ -29,7 +29,7 @@ impl DisplayKind {
             DisplayKind::Type2 => "type 2",
             DisplayKind::U => "U",
             DisplayKind::Z => "Z",
-            DisplayKind::Unnamed => "none",
+            DisplayKind::Unnamed => "unknown",
         }
     }
 }
