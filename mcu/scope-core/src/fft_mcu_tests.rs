@@ -674,10 +674,8 @@ fn read_0_loaded_again_keeps_the_level() {
 }
 
 /// A sine on a bin centre (amplitude 127 = -0.07 dBFS), all sizes and windows: peak bin exact, peak
-/// level and every column above -60 dB as the f64 reference within floor_tol (fold: col 72 = the
-/// flat-top bin 996 alone at -35.9 dB, 0.13 dB = -76 dBFS computation, so a flat 0.1 dB did not
-/// hold); computational floor (mean column) <= -73.5 dBFS (measured -74.3 .. -95.8; the 8-bit
-/// codes' own floor is -77.5 .. -96.8).
+/// level within 0.05 dB of the f64 reference, every column above -60 dB within floor_tol of it (the
+/// tolerance grows toward the computational floor); mean column level <= -73.5 dBFS.
 #[test]
 fn sine_on_bin() {
     for size in SIZES {
@@ -844,10 +842,9 @@ fn pf_enc_point_equals_pf_enc() {
     }
 }
 
-/// A -7 dBFS tone off the bin grid + sparse +-1 noise (floor ~-72 .. -74 dBFS, the device's case):
-/// the noise columns (20..300) within 0.3 dB of the f64 reference on average and no column above it
-/// by > 2 dB, both sizes, all windows. Per-stage i16 rounding of the last stages gave +1.2 dB mean
-/// / +3.1 dB max (Hann 8K); the fused i32 stages give <= 0.1 mean.
+/// A -7 dBFS tone off the bin grid + sparse +-1 noise: the noise columns (20..300) within 0.3 dB of
+/// the f64 reference on average and no column above it by > 2 dB, both sizes, all windows. Stages
+/// that round to i16 would raise this floor.
 #[test]
 fn small_tone_floor() {
     for size in SIZES {

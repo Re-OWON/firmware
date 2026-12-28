@@ -1,8 +1,8 @@
 //! MCU run FFT: the spectrum of a held record computed on the MCU in the 16 KB arena (`take.rs`
 //! ARENA_POINTS = 4096 complex points of i16), one compute step per main-loop pass
 //! (`take::Step::Compute`). A 4096-point complex radix-2 DIF FFT in two fused passes of six stages
-//! (i32 scratch, FRAC = 8), then `post`: power codes (1/64 octave of power, 0 = full-scale sine on
-//! a bin centre = 0 dBFS, FLOOR_CODE = -200 dB) folded into the 300 view columns and the peak.
+//! (i32 scratch, FRAC = 8), then `post`: power codes (1/64 octave of power, `fft::ZERO_DBFS_CODE` =
+//! 0 dBFS = full-scale sine on a bin centre, FLOOR_CODE = no power) folded into 300 view columns.
 //! 8K takes one read, 16K two. Stage layout, the 8K real split, the 16K reads and why the path is
 //! i32: `mcu/scope-core/README.md`, section "fft_mcu".
 
