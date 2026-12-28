@@ -1,8 +1,8 @@
 # iverilog with the port-width guard (a testbench port width must match the module port), sourced by
 # every fpga/verify/<blk>/verify.sh: same arguments as iverilog. A port-width mismatch (iverilog
-# "Port N (x) of module M expects W bit(s), given V." + Padding / Pruning) means a tb still wires an
-# old port shape: the compile counts as failed (non-zero exit), so the caller's "BAD iverilog" path
-# voids the run. The compile messages stay on stderr (kept in the job log).
+# "Port N (x) of module M expects W bit(s), given V." + Padding / Pruning) means a tb wires a
+# different port shape: the compile counts as failed (non-zero exit), so the caller's "BAD iverilog"
+# path voids the run. The compile messages stay on stderr (kept in the job log).
 ivl() {
   _ivl_log=$(mktemp)
   iverilog "$@" 2> "$_ivl_log"; _ivl_rc=$?

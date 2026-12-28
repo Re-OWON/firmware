@@ -1,31 +1,11 @@
 #!/usr/bin/env python3
-"""Structure rules of the Amaranth design that a text check can hold (coding guidelines S8 / A1 / A3
-/ A5, FPGA plan D8). Host only, reads fpga/hds307s/*.py and fpga/README.md; run by
-toolchain/check/code_gate.sh (default run), alone for the self-test. No rule has an exception list
-for a fault: a file that breaks a rule is fixed.
-  1 no `*` between two signals: a product whose two operands are both non-constant, lower-case rooted expressions
-    (`a * b`, `self.x * self.y`, `a *= b`) in a file that imports amaranth. A hardware multiplier goes through the
-    wrappers of eg4.py (guidelines A3); a product of two parameters is written with constants (UPPER_CASE names).
-  2 an `elaborate` method has at most 150 lines (guidelines S8).
-  3 every fpga/hds307s/*.py has a name in the first column of the module table of fpga/README.md, and every name there
-    is a file.
-  4 a clock domain only in the files that hold it (guidelines A5: product blocks run in the core clock): `ClockDomain(` only
-    in CLOCK_DOMAIN_FILES; a USE of a domain other than the core one (CORE_DOMAINS `sync`, `core`; `comb` is no clock) only in
-    DOMAIN_USE_FILES, in every form of domain_uses(): `m.d.NAME`, `m.d[NAME]`, a keyword `domain=` / `i_domain=` /
-    `o_domain=` (...`_domain`), `ClockSignal(NAME)`, `ResetSignal(NAME)`, `DomainRenamer(NAME)` or a dict of names, and the
-    text of a domain the design defines (ClockDomain, DOMAIN_CLOCK) as an argument (`cross_flag(m, a, b, "lcd")`). A name that
-    is no text (`m.d[domain]`, `domain=dom`) counts as a domain that can be any. NOT seen: a domain behind a variable that is
-    passed positionally, an alias of `m.d`, `getattr(m.d, ...)`, a name built at run time.
-  5 `Instance(` (a chip primitive) only in the files of INSTANCE_FILES (guidelines A3: through eg4.py, the chip top).
-  6 a register address as a literal only in regmap_v3.py and rows_*.py: no comparison of an address (`addr`, `waddr`,
-    `rd_addr`, `r.addr` ...) with an integer, no `Row(` call, and no `with m.Switch(<address>):` that holds a `m.Case` with an
-    integer or a bit-pattern text, outside them (guidelines A1, S2). NOT seen: a Switch on an alias or an expression of
-    an address (`Cat`, a name that is no address name), a Case outside the `with` of its Switch.
-  7 a synchroniser (FFSynchronizer, PulseSynchronizer, ResetSynchronizer, AsyncFFSynchronizer, any import of
-    amaranth.lib.cdc) only in cdc.py (guidelines A5).
-Usage: python3 -I fpga/verify/structure_check.py [ROOT]       ROOT = the hds307s dir (default: this script's ../..)
-       python3 -I fpga/verify/structure_check.py --selftest   one damaged tree per rule, prints n/n
-Last line: STRUCTURE PASS n/n | STRUCTURE FAIL <n> (<first message>); exit 0 | 1. An unknown option exits 2."""
+"""Structure rules of the Amaranth design that a text check can hold (CODING.md S8, A1, A3, A5).
+Host only, reads fpga/hds307s/*.py and fpga/README.md; run by toolchain/check/code_gate.sh
+(default run), alone for the self-test. No rule has an exception list for a fault: a file that
+breaks a rule is fixed. The seven rules are described above their functions.
+Usage: python3 -I fpga/verify/structure_check.py [ROOT]      ROOT = the hds307s dir (default ../..)
+       python3 -I fpga/verify/structure_check.py --selftest  one damaged tree per rule, prints n/n
+Last line: STRUCTURE PASS n/n | STRUCTURE FAIL <n> (<first message>); exit 0 | 1; bad option: 2."""
 import ast
 import os
 import re
@@ -46,6 +26,8 @@ CLOCK_DOMAIN_FILES = ('chip.py', 'clocks.py', 'pads.py', 'testbank.py', 'top.py'
 DOMAIN_USE_FILES = ('cdc.py', 'chip.py', 'clocks.py', 'compose.py', 'eg4.py', 'multiboot.py', 'pads.py', 'testbank.py', 'top.py')
 # `domain="comb"` (a memory port read) and `m.d.comb` name no clock
 NO_CLOCK = ('comb',)
+# Rule 5: `Instance(` (a chip primitive) only in INSTANCE_FILES (CODING.md A3: through eg4.py and
+# the chip top).
 INSTANCE_FILES = ('clocks.py', 'eg4.py', 'multiboot.py', 'pads.py')
 SYNCHRONISERS = ('FFSynchronizer', 'PulseSynchronizer', 'ResetSynchronizer', 'AsyncFFSynchronizer')
 ADDRESS_NAME = re.compile(r'^(r|w|rd|wr|reg|bus)?_?addr(ess)?$')
@@ -94,6 +76,10 @@ def call_name(node):
     return f.id if isinstance(f, ast.Name) else f.attr if isinstance(f, ast.Attribute) else ''
 
 
+# Rule 1: no `*` between two signals: a product whose two operands are both non-constant,
+# lower-case rooted expressions (`a * b`, `self.x * self.y`, `a *= b`) in a file that imports
+# amaranth. A hardware multiplier goes through the wrappers of eg4.py (CODING.md A3); a product of
+# two parameters is written with constants (UPPER_CASE names).
 def star_between_signals(rel, tree):
     out = []
     for x in ast.walk(tree):
@@ -107,6 +93,7 @@ def star_between_signals(rel, tree):
     return out
 
 
+# Rule 2: an `elaborate` method has at most ELABORATE_LIMIT lines (CODING.md S8).
 def long_elaborate(rel, tree):
     size = max([x.end_lineno - x.lineno + 1 for x in ast.walk(tree) if isinstance(x, ast.FunctionDef) and x.name == 'elaborate'],
                default=0)
@@ -150,6 +137,11 @@ def case_literal(node):
     return isinstance(node, ast.Constant) and type(node.value) in (int, str)
 
 
+# Rule 6: a register address as a literal only in regmap_v3.py and rows_*.py: no comparison of an
+# address (`addr`, `waddr`, `rd_addr`, `r.addr` ...) with an integer, no `Row(` call, and no `with
+# m.Switch(<address>):` that holds a `m.Case` with an integer or a bit-pattern text, outside them
+# (CODING.md A1, S2). NOT seen: a Switch on an alias or an expression of an address (`Cat`, a name
+# that is no address name), a Case outside the `with` of its Switch.
 def address_literals(rel, tree):
     if own_name(rel) == 'regmap_v3.py' or own_name(rel).startswith('rows_'):
         return []
@@ -198,6 +190,15 @@ def known_domains(trees):
     return names - set(CORE_DOMAINS)
 
 
+# Rule 4 (CODING.md A5: product blocks run in the core clock): `ClockDomain(` only in
+# CLOCK_DOMAIN_FILES; a USE of a domain other than the core one (CORE_DOMAINS; `comb` is no clock)
+# only in DOMAIN_USE_FILES, in every form found here: `m.d.NAME`, `m.d[NAME]`, a keyword `domain=` /
+# `i_domain=` / `o_domain=` (...`_domain`), `ClockSignal(NAME)`, `ResetSignal(NAME)`,
+# `DomainRenamer(NAME)` or a dict of names, and the text of a domain the design defines
+# (ClockDomain, DOMAIN_CLOCK) as an argument (`cross_flag(m, a, b, "lcd")`). A name that is no text
+# (`m.d[domain]`, `domain=dom`) counts as a domain that can be any. NOT seen: a domain behind a
+# variable that is passed positionally, an alias of `m.d`, `getattr(m.d, ...)`, a name built at
+# run time.
 def domain_uses(tree, known):
     """(line, form, domain) for every statement or argument of the design that names a clock domain
     other than the core one (CORE_DOMAINS; `comb` is no domain). domain is None where the name is
@@ -238,6 +239,8 @@ def domain_use_messages(rel, tree, known):
             for n, form, name in domain_uses(tree, known)]
 
 
+# Rule 7: a synchroniser (SYNCHRONISERS, any import of amaranth.lib.cdc) only in cdc.py (CODING.md
+# A5).
 def synchronisers(rel, tree):
     if own_name(rel) == 'cdc.py':
         return []
@@ -250,6 +253,8 @@ def synchronisers(rel, tree):
     return out
 
 
+# Rule 3: every fpga/hds307s/*.py has a name in the first column of the module table of
+# fpga/README.md, and every name there is a file (CODING.md A1).
 def module_table(root):
     """The file names of the first column of the module table of fpga/README.md ({} when there is no
     table)."""

@@ -49,8 +49,8 @@ for n in 3 4 5 6 7 8; do
     tail -5 "$N/emit.log"; echo "EMIT damage ($file) failed without its error"; exit 1; }
   echo "EMIT damage caught: $file ($N/emit.log)"
 done
-# unread-settings negative test (regmap_v3.unread_settings): a copied tree where gen.py no longer
-# reads its setting gen_output must FAIL the block-source check with its error text.
+# unread-settings negative test (regmap_v3.unread_settings): a copied tree where gen.py does not
+# read its setting gen_output must FAIL the block-source check with its error text.
 Z=$(mktemp -d "$ABS/fpga/build/unread_dmg.XXXXXX"); cp -r fpga/hds307s "$Z/"
 python3 -I -B fpga/verify/damage.py apply $T 2 "$Z/hds307s/gen.py"
 if python3 -I -B "$Z/hds307s/regmap_v3.py" --no-docs --block-sources > "$Z/check.log" 2>&1; then

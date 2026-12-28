@@ -1,22 +1,11 @@
-# Shared by every fpga/verify/<block>/verify.sh. Run from the directory that holds fpga/ and
-# toolchain/.
-#
-# A verify.sh sets B (block name), O (output directory) and V (its own directory), sources this
-# file, emits the design and defines two functions:
-#   dut VARIANT TREE DIR   emit the module under test of VARIANT from the package TREE/hds307s into DIR
-#   sim VARIANT DIR OUT    run the testbench of VARIANT on the files in DIR, log to $O/OUT.log, print "ok bad"
-#                          (print nothing when the run is void: compile error, timeout, no RESULT line)
-# It then calls `good VARIANT` (undamaged run), `damages` (damage.sh), `synth` and `verdict`. BASE
-# is the directory of generated files that each run starts from (default $O/full).
-#
-# From the environment: AMARANTH_PY (Python with Amaranth, default python3), TB_TIMEOUT (seconds per
-# simulation), GF_PREFLIGHT (set by the compile-only preflight of the build tools: vvp and yosys are
-# stubs, only emits and compiles count;
-# GF_IVL names the iverilog directory there; both in docs/GLOSSARY.md), VVP_SLOTS / VVP_SLOT_N /
-# VVP_SLOT_POLL (set VVP_SLOTS to a directory: at most VVP_SLOT_N, default 12, simulations hold a
-# slot at the same time, over all scripts that use the same directory; the wait for a slot is not
-# part of TB_TIMEOUT; unset = no limit), VVP_TIME (set: CPU time and peak memory of every simulation
-# to <log>.time, one INFO cpu line per block; needs GNU time in TIME).
+# Shared by every fpga/verify/<block>/verify.sh (run from the directory that holds fpga/ and
+# toolchain/). A verify.sh sets B (block name), O (output directory) and V (its own directory),
+# sources this file, emits the design and defines `dut VARIANT TREE DIR` (emit the module under
+# test of VARIANT from TREE/hds307s into DIR) and `sim VARIANT DIR OUT` (run the testbench on the
+# files in DIR, log to $O/OUT.log, print "ok bad", nothing for a void run: compile error, timeout,
+# no RESULT line). It then calls `good VARIANT`, `damages`, `synth` and `verdict`. BASE = the
+# directory of generated files that each run starts from (default $O/full). Environment variables:
+# fpga/verify/README.md, "Environment of verify.sh".
 ABS=$PWD
 PY=${AMARANTH_PY:-python3}
 BASE=$O/full
@@ -92,8 +81,8 @@ run_tb() {
 simok() { [ -n "$1" ] && [ "$1" -gt 0 ] 2> /dev/null && [ "$2" = 0 ]; }
 
 # expect_checks NAME OK BAD: print "ok bad"; the checks run must equal the number in checks.tsv
-# (NAME TAB number). A difference is one more bad: a testbench row was skipped, or rows were added
-# and the table needs the new number.
+# (NAME TAB number). A difference is one more bad: a testbench row was skipped, or rows were
+# added and the table needs the new number.
 expect_checks() {
   local want ok=$2 bad=$3
   want=$(awk -F'\t' -v n="$1" '$1 == n {print $2}' "$V/checks.tsv")
