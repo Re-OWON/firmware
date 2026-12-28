@@ -27,7 +27,7 @@ pub struct HostUse {
 }
 
 /// Save-refusal decision of the key path: only a file write (`file_write`) is refused. `mv` reads
-/// the battery and runs only for a file write; a missing reading never refuses (unlike arm / S1E).
+/// the battery and runs only for a file write; a missing reading never refuses.
 /// `window_ms` = how long a save waits after a host block write.
 pub fn save_refusal(
     file_write: bool,

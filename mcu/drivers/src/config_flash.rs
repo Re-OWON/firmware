@@ -11,8 +11,8 @@ use gd32f3::gd32f303 as pac;
 
 /// CTL0 PSC = 0b010: PCLK1 / 8 = 7.5 MHz at APB1 = 60 MHz.
 const PSC_DIV8: u8 = 0b010;
-/// 6 s at 120 MHz (64 KiB block erase max ~2 s in the GD25/MX25/W25 class, page program max 5 ms).
-const BUSY_TIMEOUT_CYCLES: u32 = 720_000_000;
+/// No busy wait: only an erase or a program waits for the chip, and nothing here starts one.
+const BUSY_TIMEOUT_CYCLES: u32 = 0;
 const PIN_CS: u8 = 12;
 /// PB12..PB15 (CS, SCK, MISO, MOSI) while an operation runs.
 const BUS_MODES: HighModes = HighModes::new(

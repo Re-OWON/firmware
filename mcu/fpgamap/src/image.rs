@@ -111,7 +111,7 @@ pub fn read_ready<B: Bus>(bus: &mut B) -> bool {
 
 /// The one image state of the app. Only `Match` runs scope functions; `Mismatch` and
 /// `Missing` show "FPGA image mismatch" / "FPGA image missing", refuse scope functions and keep
-/// console, mass storage, the SPI1 commands and ARM alive, so that a new image can be written.
+/// the console and mass storage alive: the console starts the RAM loader, which writes an image.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ImageState {
     Match,
@@ -384,11 +384,6 @@ pub fn is_own_image(head: &[u8; HEADER_BYTES]) -> bool {
     head[0x20..0x24] == [0xCC, 0x55, 0xAA, 0x33]
         && head[0x38..0x3C] == [0xC3, 0, 0, 6]
         && head[0x3F] & 1 != 0
-}
-
-/// No image starts here: the header is erased. True for no whole image, own or factory.
-pub fn header_erased(head: &[u8; HEADER_BYTES]) -> bool {
-    head.iter().all(|b| *b == 0xFF)
 }
 
 #[cfg(test)]

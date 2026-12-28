@@ -3,7 +3,7 @@
 //! Layout: label + value in two columns, white on the panel colour, a hint line at the bottom.
 //! FPGA row: image ID (register 0xBE); on an interface v3 image also map_rev (0x04, shown as
 //! major.minor) and the build commit word (0x06).
-//! No checksum line: the bootloader checks the update file itself.
+//! No checksum line: the bootloader checks the CRC-32 of the app before it starts it.
 
 use crate::draw::{Area, text, value_text};
 use crate::text::Text24;
