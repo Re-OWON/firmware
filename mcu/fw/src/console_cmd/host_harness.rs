@@ -1262,9 +1262,6 @@ mod tests {
     /// `bad` have a low stop bit (a framing error).
     fn listed_record(bad: &[u8]) -> (scope_core::decode::job::Key, Vec<u16>) {
         use scope_core::acq::Depth;
-        use scope_core::decode::menu::{DEFAULT, DecodeItem};
-        use scope_core::window::{Mode, Window};
-        const RATE: u32 = 1_000_000;
         let lvl = |b: bool| i16::from(if b { 50i8 } else { -50 }) as u16;
         // 115200 baud 8N1, byte k = k back to back (as files/src/tests/decode_csv.rs uart_64k)
         let mut bits = vec![true; 20];
@@ -1276,9 +1273,16 @@ mod tests {
         let rec: Vec<u16> = (0..65_536u64)
             .map(|i| lvl(*bits.get((i * 115_200 / 1_000_000) as usize).unwrap_or(&true)))
             .collect();
+        (window_key(300).listing(Depth::K64), rec)
+    }
+
+    /// The key of the window [1000, 1000 + `len`) of the record of `listed_record`, held.
+    fn window_key(len: u16) -> scope_core::decode::job::Key {
+        use scope_core::decode::menu::{DEFAULT, DecodeItem};
+        use scope_core::window::{Mode, Window};
+        const RATE: u32 = 1_000_000;
         let options = DecodeItem::Baud.put(DecodeItem::Decode.put(DEFAULT, 1), 7);
-        let window = Window::new(Mode::Pass, 1000, 300);
-        (scope_core::decode::job::Key::new(5, options, window, RATE).listing(Depth::K64), rec)
+        scope_core::decode::job::Key::new(5, options, Window::new(Mode::Pass, 1000, len), RATE)
     }
 
     /// The decode job reads `rec` until the page it was asked for is done.
@@ -1303,13 +1307,14 @@ mod tests {
 
     /// The press of `key` at `ms` with the menu action it asks for, then the page the event list's
     /// selection needs (`pass_menu_act` asks for it in the next pass).
-    fn press_on_the_list(h: &mut Harness, key: ui::menu::Key, ms: u32) {
+    fn press_on_the_list(h: &mut Harness, key: ui::menu::Key, ms: u32) -> ui::menu::Event {
         let (hw, mut work, power, ..) = h.s.split();
         let press = app::keyrep::Press { key, repeat: 0 };
-        let _ = crate::pass::keys::cold::key_press(hw, &mut work, press, true, ms);
+        let (event, ..) = crate::pass::keys::cold::key_press(hw, &mut work, press, true, ms);
         for _ in 0..2 {
             crate::pass::keys::pass_menu_act(hw, &mut work, power, ms);
         }
+        event
     }
 
     /// Return over the event list: with the Decode menu open it closes it and the selection stays;
@@ -1323,7 +1328,7 @@ mod tests {
         // the steps are longer than a peek list or a prompt stays
         let mut press = |h: &mut Harness, key: Key| {
             ms += 10_000;
-            press_on_the_list(h, key, ms);
+            let _ = press_on_the_list(h, key, ms);
         };
         for key in [Key::Measure, Key::F4, Key::F1, Key::F1, Key::F4, Key::F2] {
             press(&mut h, key);
@@ -1351,6 +1356,55 @@ mod tests {
         assert!(!h.s.acq.app.settings().decode_list() && !h.s.ui.menu.is_open(), "List off");
         press(&mut h, Key::Return);
         assert_eq!(h.s.ui.menu.list_cursor().sel, 5, "List off: no list key");
+    }
+
+    /// In RUN with List on there is no table: Return moves no selection, opens or closes no menu
+    /// and does not stop the acquisition, also when the record held before listed errors.
+    #[test]
+    fn fwhost_return_in_run_with_list_on_changes_nothing() {
+        use scope_core::decode::list::Fault;
+        use ui::menu::{Act, Event, Key, MenuChange};
+        let mut h = Harness::boot(drive_with(&[]));
+        let mut ms = h.ms;
+        for key in [Key::Measure, Key::F4, Key::F1, Key::F1, Key::F4, Key::F2] {
+            ms += 10_000;
+            let _ = press_on_the_list(&mut h, key, ms);
+        }
+        assert!(h.s.acq.app.settings().decode_list(), "List on");
+        let bad: Vec<u8> = (8..200).collect();
+        let (held, rec) = listed_record(&bad);
+        *h.s.acq.decode = scope_core::decode::job::DecodeJob::new();
+        decode_page(&mut h, held, &rec);
+        let sel = scope_core::decode::table::Cursor { sel: 7 };
+        h.s.ui.menu.close();
+        h.s.ui.menu.set_inputs(h.s.ui.menu.inputs().with_list_cursor(sel));
+        let want = crate::pass::take_run::decode_want(&mut h.s.hw.fpga, &h.s.acq);
+        assert!(want.is_ok_and(|k| k.live && k.list().is_none()), "RUN decodes the window");
+        // live reads replace the held page: the first finds the thresholds, the second decodes
+        let j = &mut *h.s.acq.decode;
+        for _ in 0..2 {
+            ms += 10_000;
+            let t = j.run_take(Some(window_key(4000).with_live(true)), ms).expect("a live read");
+            j.run_begin(ms, t, 0);
+            j.feed(&rec[t.first as usize..(t.first + t.len) as usize]);
+            j.run_end(ms, 0);
+        }
+        assert!(
+            j.entries().0.iter().skip(8).any(|e| e.fault != Fault::None),
+            "the bus row has errors"
+        );
+
+        let state = |h: &mut Harness| {
+            let setup = *h.s.acq.app.acq_setup();
+            let stopped = setup.map(|s| h.s.acq.acquire.engine.held(&mut h.s.hw.fpga, &s));
+            (setup, stopped, *h.s.acq.app.settings(), h.s.ui.menu.list_cursor())
+        };
+        let (before, menu) = (state(&mut h), h.s.ui.menu.clone());
+        assert_eq!((before.1, before.3, menu.is_open()), (Some(false), sel, false));
+        let event = press_on_the_list(&mut h, Key::Return, ms + 10_000);
+        assert_eq!(event, Event::Do(Act::ListNextFault), "the key reaches the list");
+        assert!(state(&mut h) == before, "selection, run state and settings stay");
+        assert_eq!(h.s.ui.menu.drawn_change(&menu), MenuChange::Same);
     }
 
     #[test]
