@@ -2,6 +2,7 @@
 //! at least 1 division between them.
 
 use super::{Autoset, Levels, MEAN_CODES, Step, code_uv};
+use crate::channel::ChannelId;
 use crate::fe::{POS_SPAN, PX_PER_DIV, RANGE_MAX};
 use crate::setup::Setup;
 
@@ -27,17 +28,22 @@ struct Placed {
 }
 
 impl Trace {
-    /// That of a signal without a period in its records, which can be taller than they showed (as
-    /// at `TB_SLOW`), has room for a quarter of the height they showed at each end.
-    fn of(levels: Levels) -> Trace {
-        let (lo_uv, hi_uv) = levels.ends_uv();
-        let room_uv = if levels.signal { 0 } else { (hi_uv - lo_uv) / 4 };
-        Trace { lo_uv: lo_uv - room_uv, hi_uv: hi_uv + room_uv }
-    }
-
-    /// Upside down: the lower trace is placed as the upper one.
-    fn mirrored(self) -> Trace {
-        Trace { lo_uv: -self.hi_uv, hi_uv: -self.lo_uv }
+    /// That of channel `ch`, CH2 upside down: the lower trace is placed as the upper one. A signal
+    /// without a period in its records can be taller than they showed (as at `TB_SLOW`): it has
+    /// room for a quarter of the height they showed at each end. If they showed it on one side of
+    /// GND only, that can be a small part: towards the edge of the screen it then has as much room
+    /// as centred at `range`, the one that fits the part.
+    fn of(ch: ChannelId, levels: Levels, range: u8) -> Trace {
+        let (lo, hi) = levels.ends_uv();
+        let (lo_uv, hi_uv) = if ch == ChannelId::Ch2 { (-hi, -lo) } else { (lo, hi) };
+        if levels.signal {
+            return Trace { lo_uv, hi_uv };
+        }
+        let room_uv = (hi_uv - lo_uv) / 4;
+        let part = lo_uv > 0 || hi_uv < 0;
+        let reach_uv = if part { EDGE_PX * code_uv(range) } else { 0 };
+        let hi_uv = (hi_uv + room_uv).max(lo_uv.midpoint(hi_uv) + reach_uv);
+        Trace { lo_uv: lo_uv - room_uv, hi_uv }
     }
 
     /// Its lowest and highest point in px from GND at `range`.
@@ -61,9 +67,9 @@ impl Trace {
     }
 }
 
-/// The positions of the `upper` and the `mirrored` lower trace at `ranges`: half of the free height
-/// or, if that is more, `GAP_PX` between them and the rest at the edges. Where the position span
-/// does not allow that, both are at the edges. None: not `GAP_PX` apart there either.
+/// The positions of the `upper` and the `lower` trace (upside down) at `ranges`: half of the free
+/// height or, if that is more, `GAP_PX` between them and the rest at the edges. Where the position
+/// span does not allow that, both are at the edges. None: not `GAP_PX` apart there either.
 fn positions(upper: Trace, lower: Trace, ranges: [u8; 2]) -> Option<[i32; 2]> {
     let height = |(lo, hi)| hi - lo;
     let free = 2 * EDGE_PX - height(upper.px(ranges[0])) - height(lower.px(ranges[1]));
@@ -80,7 +86,10 @@ fn positions(upper: Trace, lower: Trace, ranges: [u8; 2]) -> Option<[i32; 2]> {
 /// a DC part moves CH1 so far below GND, or CH2 above it, that at `RANGE_MAX` the position span
 /// does not bring it into its half.
 fn apart(levels: [Option<Levels>; 2], mut ranges: [u8; 2]) -> Option<([u8; 2], [i32; 2])> {
-    let traces = [Trace::of(levels[0]?), Trace::of(levels[1]?).mirrored()];
+    let traces = [
+        Trace::of(ChannelId::Ch1, levels[0]?, ranges[0]),
+        Trace::of(ChannelId::Ch2, levels[1]?, ranges[1]),
+    ];
     loop {
         if let Some(pos) = positions(traces[0], traces[1], ranges) {
             return Some((ranges, pos));
