@@ -1,26 +1,30 @@
 """Replay one MCU register write list (run by fpga/verify/v3stim/run.sh; <name>.lst from
-mcu/fpgamap/src/tests.rs v3stim_scenarios) on the s7top cosim lib through RawFpga (raw register writes, no
-translation): `W rr vvvv` = write, `T n` = take by docs/47 section 7: write cmd_take 0x58, poll STATUS take_ready, read
-take_len 0x5A, take_start 0x5C, take_ref 0x5D, pop n words of the one FIFO record_fifo 0x5E, write cmd_release 0x59. The list
-writes the window rows 0x50-0x52 before the `T` (they are copied at the take; n may differ from win_words, the fetch
-goes on round the ring),
-`P n` = the pop half of a take whose CMD_TAKE the list wrote itself (`W 58`, a take pending across later
-writes: the MCU shadow run's one take before a FORCE, scope-core take.rs; from the poll of take_ready on as `T`),
-`R rr` = one register read (value + ns from the end of the last write to the end of the read), `D us` = let the
-simulation run us microseconds, `L n` = capture the 20 LCD pins at n rising pixel clocks (RawFpga.lcd_start: lcd_q =
-{de, vsync, hsync, rgb[15:0]} with sync active low, fpga/verify/cosim/cosim_top.v lcd_q; pixel clock period 2 x 77.042 ns,
-cosim_top.v clk_lcd; n <= 200000 = the capture buffer of lcd_start), `Q rr mask max_us` = poll register rr until (value & mask) != 0 (RawFpga.poll, 1 us gap, bounded by max_us; the screenshot
-read-back's 0x64 ready wait of glass/shot_stream capture: mcu/fpgamap/src/glass/readback.rs ReadBack::window; a timeout prints 'BAD Q'),
-`N rr n` = pop n words of register rr in order (the 0x63 shot FIFO; kept per op in the pickle `pops`), `S n gap_ns` = n DAC samples: n times (run gap_ns, read the cosim probe1 = the top's
-DAC register in pin order, fpga/verify/cosim/cosim_top.v probe1 default; truth.py decodes it with gen.py PIN_OF_BIT),
-`A loop` / `A ramp` = the ADC source from here on (RawFpga.adc_source, cosim_top.v adc_loop): loop = both ADC inputs
-play the DAC ((code >> 6) - 128, two's complement, the generator output looped back: a serial frame from the generator table reaches the
-trigger), ramp = the cosim ramp (the power-up source; a list without A ops replays as before).
-The pickle keeps the list text + sha, the sha of the replayed top (top_sha), the lib stamp, every take's streams and take_len, the R reads and the S blocks
-(`samples`: per S op gap_ns, raw probe1 words, ns since the last write at its first sample, writes before it). Last
-line (conservation):
-'replayed n/n writes, popped m/m samples, sampled k/k dac, list sha S', preceded by 'sim <ns> ns, <evals> evals'.
-Usage: S7TOP_LIB=<lib> python3 fpga/verify/v3stim/replay.py LIST OUT.pkl"""
+mcu/fpgamap/src/tests.rs v3stim_scenarios) on the s7top cosim lib through RawFpga (raw register
+writes, no translation): `W rr vvvv` = write, `T n` = take by docs/47 section 7: write cmd_take
+0x58, poll STATUS take_ready, read take_len 0x5A, take_start 0x5C, take_ref 0x5D, pop n words of the
+one FIFO record_fifo 0x5E, write cmd_release 0x59. The list writes the window rows 0x50-0x52 before
+the `T` (they are copied at the take; n may differ from win_words, the fetch goes on round the
+ring), `P n` = the pop half of a take whose CMD_TAKE the list wrote itself (`W 58`, a take pending
+across later writes: the MCU shadow run's one take before a FORCE, scope-core take.rs; from the poll
+of take_ready on as `T`), `R rr` = one register read (value + ns from the end of the last write to
+the end of the read), `D us` = let the simulation run us microseconds, `L n` = capture the 20 LCD
+pins at n rising pixel clocks (RawFpga.lcd_start: lcd_q = {de, vsync, hsync, rgb[15:0]} with sync
+active low, fpga/verify/cosim/cosim_top.v lcd_q; pixel clock period 2 x 77.042 ns, cosim_top.v
+clk_lcd; n <= 200000 = the capture buffer of lcd_start), `Q rr mask max_us` = poll register rr until
+(value & mask) != 0 (RawFpga.poll, 1 us gap, bounded by max_us; the screenshot read-back's 0x64
+ready wait of glass/shot_stream capture: mcu/fpgamap/src/glass/readback.rs ReadBack::window; a
+timeout prints 'BAD Q'), `N rr n` = pop n words of register rr in order (the 0x63 shot FIFO; kept
+per op in the pickle `pops`), `S n gap_ns` = n DAC samples: n times (run gap_ns, read the cosim
+probe1 = the top's DAC register in pin order, fpga/verify/cosim/cosim_top.v probe1 default; truth.py
+decodes it with gen.py PIN_OF_BIT), `A loop` / `A ramp` = the ADC source from here on
+(RawFpga.adc_source, cosim_top.v adc_loop): loop = both ADC inputs play the DAC ((code >> 6) - 128,
+two's complement, the generator output looped back: a serial frame from the generator table reaches
+the trigger), ramp = the cosim ramp (the power-up source; a list without A ops replays as before).
+The pickle keeps the list text + sha, the sha of the replayed top (top_sha), the lib stamp, every
+take's streams and take_len, the R reads and the S blocks (`samples`: per S op gap_ns, raw probe1
+words, ns since the last write at its first sample, writes before it). Last line (conservation):
+'replayed n/n writes, popped m/m samples, sampled k/k dac, list sha S', preceded by 'sim <ns> ns,
+<evals> evals'. Usage: S7TOP_LIB=<lib> python3 fpga/verify/v3stim/replay.py LIST OUT.pkl"""
 import argparse
 import hashlib
 import os
@@ -42,8 +46,9 @@ APPLY_ROWS = (0x22, 0x23)
 
 
 class Format:
-    """record format DUAL / SINGLE / PEAK as the list's writes set it: rows 0x22 [0] interleave and 0x23 [0] peak, taken over at
-    an APPLY event (any write of 0x10, 0x12 run 0 -> 1, 0x14 stop request 1 -> 0)"""
+    """record format DUAL / SINGLE / PEAK as the list's writes set it: rows 0x22 [0] interleave and
+    0x23 [0] peak, taken over at an APPLY event (any write of 0x10, 0x12 run 0 -> 1, 0x14 stop
+    request 1 -> 0)"""
 
     def __init__(self):
         self.waiting = dict.fromkeys(APPLY_ROWS, 0)
@@ -64,9 +69,9 @@ class Format:
 
 
 def split_words(words, fmt):
-    """FIFO words -> signed sample codes per channel, oldest first (docs/47 section 7.3: low byte = first item). DUAL, PEAK:
-    [CH1, CH2], one sample of each per word; SINGLE: [CH1], two samples per word. With zip on the samples of a channel are
-    maximum, minimum, maximum, .. in every format"""
+    """FIFO words -> signed sample codes per channel, oldest first (docs/47 section 7.3: low byte =
+    first item). DUAL, PEAK: [CH1, CH2], one sample of each per word; SINGLE: [CH1], two samples per
+    word. With zip on the samples of a channel are maximum, minimum, maximum, .. in every format"""
     s8 = [((w & 0xFF) ^ 0x80) - 0x80 for w in words], [((w >> 8) ^ 0x80) - 0x80 for w in words]
     return [[x for pair in zip(*s8) for x in pair]] if fmt == "SINGLE" else list(s8)
 
@@ -79,8 +84,8 @@ READY_MAX_NS = 1.5e9
 
 
 def top_sha():
-    """sha256[:16] of the top the lib was built from (run.sh SHA: fpga/build/top/top.v, cwd = the tree root; V3STIM_TOP
-    names another file), None when the file is not there"""
+    """sha256[:16] of the top the lib was built from (run.sh SHA: fpga/build/top/top.v, cwd = the
+    tree root; V3STIM_TOP names another file), None when the file is not there"""
     path = os.environ.get("V3STIM_TOP", os.path.join("fpga", "build", "top", "top.v"))
     try:
         with open(path, "rb") as fh:

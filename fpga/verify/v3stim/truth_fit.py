@@ -1,8 +1,11 @@
-"""ramp_fit: the samples a take must hold when the ADC pads carry the cosim ramp (cosim_top.v: code = (c >> sh)[7:0], c + 1 per core
-clock), for the rows of truth.py that judge a whole take (ROLL, ORDER, DEEP). The model is made from the list rows and the docs alone;
-only the clock of the first sample is free (one phase per take, the same in every lane), because the recorder starts at any time.
+"""ramp_fit: the samples a take must hold when the ADC pads carry the cosim ramp (cosim_top.v: code
+= (c >> sh)[7:0], c + 1 per core clock), for the rows of truth.py that judge a whole take (ROLL,
+ORDER, DEEP). The model is made from the list rows and the docs alone; only the clock of the first
+sample is free (one phase per take, the same in every lane), because the recorder starts at any
+time.
 
-A take is a row of units, each read from its beats (core clocks counted from the first beat of unit 0):
+A take is a row of units, each read from its beats (core clocks counted from the first beat of unit
+0):
   raw        one sample at every interval of I = reload + 1 clocks (docs/32 section 1 rate; packed SINGLE: the samples of group a at
              consecutive intervals, two per element, so one per interval as well)
   PEAK       (min, max) over every clock of an interval (docs/32 section 1 PEAK; docs/47 section 2: minimum first)
@@ -10,7 +13,8 @@ A take is a row of units, each read from its beats (core clocks counted from the
 
 
 class Unit:
-    """beats of one unit: `count` beats `step` clocks apart, the next unit `advance` clocks later; `order` = its samples"""
+    """beats of one unit: `count` beats `step` clocks apart, the next unit `advance` clocks later;
+    `order` = its samples"""
 
     def __init__(self, advance, count, step, order):
         self.advance, self.count, self.step, self.order = advance, count, step, order
@@ -18,7 +22,8 @@ class Unit:
 
 
 def take_unit(clocks, fmt, zip_m1):
-    """the Unit of a take of format fmt at `clocks` core clocks per sample interval, or a reason string (no model)"""
+    """the Unit of a take of format fmt at `clocks` core clocks per sample interval, or a reason
+    string (no model)"""
     if fmt == "SINGLE" and clocks == 1:
         return "SINGLE at reload 0 has two samples per clock (LANESEQ judges it)"
     if fmt == "PEAK":
@@ -48,7 +53,8 @@ class Model:
         return self.known[key]
 
     def starts(self, got):
-        """the first-beat clocks (modulo the ramp period) at which some beat reads got[0]: a superset of the matching ones"""
+        """the first-beat clocks (modulo the ramp period) at which some beat reads got[0]: a
+        superset of the matching ones"""
         u, sh, out = self.unit, self.sh, set()
         last = (u.count - 1) * u.step
         for code in (c for c in range(256) if self.table[c] == got[0]):
@@ -91,8 +97,8 @@ def ramp_phases(lanes, tables, sh, unit, part=None):
 
 
 def zip_wraps(v):
-    """indices of the (max, min) pairs of a zip take lane that hold a ramp wrap (CENTRE row rule of truth.py); a wrap inside
-    pair k also puts pair k + 1 below k's max: one wrap"""
+    """indices of the (max, min) pairs of a zip take lane that hold a ramp wrap (CENTRE row rule of
+    truth.py); a wrap inside pair k also puts pair k + 1 below k's max: one wrap"""
     half, out = (max(v) - min(v)) / 2, []
     pairs = [(max(a, b), min(a, b)) for a, b in zip(v[0::2], v[1::2])]
     for k, (mx, mn) in enumerate(pairs):

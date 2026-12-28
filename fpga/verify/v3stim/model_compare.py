@@ -1,7 +1,8 @@
-"""Compares the replays of the same lists on two cosim models (the plain one and the activity-gated one,
-fpga/verify/cosim/libkey.sh): every field of the pickles of replay.py except `lib` must be equal, times included.
-Reads PLAIN_DIR/<list>.pkl and GATED_DIR/<list>.pkl, writes no file. Per list one line
-'MODELS <list> equal' or 'MODELS <list> DIFFERENT <field>[<index>]..: <plain> != <gated>' (the first difference), last line
+"""Compares the replays of the same lists on two cosim models (the plain one and the activity-gated
+one, fpga/verify/cosim/libkey.sh): every field of the pickles of replay.py except `lib` must be
+equal, times included. Reads PLAIN_DIR/<list>.pkl and GATED_DIR/<list>.pkl, writes no file. Per list
+one line 'MODELS <list> equal' or 'MODELS <list> DIFFERENT <field>[<index>]..: <plain> != <gated>'
+(the first difference), last line
 'MODELS PASS|FAIL <equal>/<lists>'. Exit 0 only for PASS, 1 for FAIL, 2 for a wrong call.
 Usage: python3 -I fpga/verify/v3stim/model_compare.py PLAIN_DIR GATED_DIR LIST...
        python3 -I fpga/verify/v3stim/model_compare.py --selftest"""
@@ -35,7 +36,8 @@ def first_difference(a, b, path=""):
 
 
 def replay_difference(a, b):
-    """first difference of two replay pickles; `lib` names the model and its build time, so it is left out"""
+    """first difference of two replay pickles; `lib` names the model and its build time, so it is
+    left out"""
     return first_difference(*({k: v for k, v in p.items() if k != "lib"} for p in (a, b)))
 
 

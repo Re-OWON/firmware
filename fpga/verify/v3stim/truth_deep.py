@@ -10,7 +10,8 @@ ROLL_PAIRS = 5                # whole pairs in every roll take but the just star
 
 
 def roll_snapshot(d, k, r):
-    """faults of take k of the roll pickle d, made with the rows r, against the LIVE snapshot rules (ROLL, roll_row)"""
+    """faults of take k of the roll pickle d, made with the rows r, against the LIVE snapshot rules
+    (ROLL, roll_row)"""
     take = d["takes"][k]
     ring = ring_elements(r[0x1B], take["fmt"])
     why = []

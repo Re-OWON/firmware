@@ -1,5 +1,5 @@
-"""The rows of truth.py for the lists with a raw take across the trigger: centre_* (TRIGPOS, CENTRE), seg_*
-(SEGCOUNT, SEGPOS, SEGTIME, SEGREWIN) and lane_single_* (LANE, LANESEQ)."""
+"""The rows of truth.py for the lists with a raw take across the trigger: centre_* (TRIGPOS,
+CENTRE), seg_* (SEGCOUNT, SEGPOS, SEGTIME, SEGREWIN) and lane_single_* (LANE, LANESEQ)."""
 from signs import s16, s8
 from truth_fit import zip_wraps
 from truth_rows import fe_code, reload_of, row, take_rows, trigger_index
@@ -7,8 +7,8 @@ from truth_text import lane_unit, list_regs, rewindow_offset, seg_headers, seg_r
 
 
 def centre_headers(text):
-    """tests.rs centre_* list headers: '# centre mode M ratio R win_len N tb T', '# centre target C'; single = W 22 0001,
-    peak = W 23 0001"""
+    """tests.rs centre_* list headers: '# centre mode M ratio R win_len N tb T', '# centre target
+    C'; single = W 22 0001, peak = W 23 0001"""
     h = dict(single=False, peak=False)
     for ln in text.splitlines():
         p = ln.split()
@@ -30,7 +30,8 @@ INTERP_SPARE = 4
 
 
 def wrap_column(v, h):
-    """column (0..300) of the ramp wrap in a display take lane, None = no wrap (CENTRE, centre_rows)"""
+    """column (0..300) of the ramp wrap in a display take lane, None = no wrap (CENTRE,
+    centre_rows)"""
     half, n = span(v) / 2, len(v)
     if h["mode"] == "zip":
         wraps = zip_wraps(v)
@@ -199,7 +200,8 @@ LANE_LISTS = (("lane_single_s0", 0), ("lane_single_s1", 1))
 
 
 def lane_drop(v, near):
-    """window index of the first sample after a wrap drop (step below -half span) nearest `near`; None = no drop"""
+    """window index of the first sample after a wrap drop (step below -half span) nearest `near`;
+    None = no drop"""
     half = span(v) / 2
     ds = [i + 1 for i in range(len(v) - 1) if v[i + 1] - v[i] < -half]
     return min(ds, key=lambda i: abs(i - near)) if ds else None
@@ -236,7 +238,8 @@ def lane_row(load):
 
 
 def lane_model(w, near, bofs, n):
-    """LANESEQ (lane_seq_row): the n expected window samples of a LANE list, near = the window index of the trigger sample"""
+    """LANESEQ (lane_seq_row): the n expected window samples of a LANE list, near = the window index
+    of the trigger sample"""
     out = []
     for i in range(n):
         r = i - near - bofs

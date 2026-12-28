@@ -1,7 +1,9 @@
-"""Stimulus-truth rows: judges the replay pickles of the v3stim lists (<V3_DIR>/<list>.pkl, written by run.sh) against the
-ADC ramp of the co-simulation (cosim_top.v: value = (rca >> sh)[7:0], rca + 1 per core clock). Prints 'ROW <name> <list>
+"""Stimulus-truth rows: judges the replay pickles of the v3stim lists (<V3_DIR>/<list>.pkl, written
+by run.sh) against the ADC ramp of the co-simulation (cosim_top.v: value = (rca >> sh)[7:0], rca + 1
+per core clock). Prints 'ROW <name> <list>
 PASS|FAIL <detail>' per row (UIFRAME and UISHOT lines have their own form), last 'VERDICT v3stim-truth PASS|FAIL rows=p/n
-top=<sha of the replayed top, unknown for a pickle without it>'. Writes <list>_<n>.png of every LCD capture into V3_DIR.
+top=<sha of the replayed top, unknown for a pickle without it>'. Writes <list>_<n>.png of every LCD
+capture into V3_DIR.
 Usage: python3 -I fpga/verify/v3stim/truth.py [V3_DIR | --selftest]   (default fpga/build/v3stim/v3; --selftest =
 truth_selftest.py). Exit 0 = every row PASS, 1 = a row FAIL or no row.
 Rows and the function that states the rule of each:
@@ -40,7 +42,8 @@ from truth_ui import span_rows, ui_rows   # noqa: E402
 def words_judge(take):
     """WORDS of one take: None = good, else what is wrong. Every list with takes: per take 2 lanes
     of n samples (DUAL, PEAK) or 1 lane of 2 n (SINGLE), n = the words the list asks for, and no
-    read of an empty FIFO (replay.py underrun; None = the event bit was set before: no judgement)."""
+    read of an empty FIFO (replay.py underrun; None = the event bit was set before: no
+    judgement)."""
     want = [2 * take["n"]] if take["fmt"] == "SINGLE" else [take["n"]] * 2
     got = [len(v) for v in take["lanes"]]
     if got != want:
@@ -49,7 +52,8 @@ def words_judge(take):
 
 
 def falls(seq, half):
-    """Faults of a ramp lane: drops that are no wrap (<= half the span), rises > half (a ramp wraps only down)."""
+    """Faults of a ramp lane: drops that are no wrap (<= half the span), rises > half (a ramp wraps
+    only down)."""
     return sum(1 for a, b in zip(seq, seq[1:]) if 0 < a - b <= half or b - a > half)
 
 
@@ -350,7 +354,8 @@ JUDGE_SKIPS = (
 
 
 def skip_reason(stage, name, stim):
-    """The JUDGE_SKIPS reason (text) when the list `name` with stimulus dict `stim` is skipped at `stage`, else None."""
+    """The JUDGE_SKIPS reason (text) when the list `name` with stimulus dict `stim` is skipped at
+    `stage`, else None."""
     for st, match, pats, why in JUDGE_SKIPS:
         if st == stage and (name in pats if match == "name" else name.startswith(pats) if match == "prefix"
                             else bool(stim.get("bofs", 0))):
@@ -395,8 +400,9 @@ def regmap_v3():
 
 
 def regmap_check(rows=None):
-    """[(address, expected row, regmap_v3 row)] of every REG_ROWS literal whose regmap_v3.V3 row name differs, and of every
-    address that is an APPLY row in only one of APPLY_ROWS and regmap_v3.APPLY"""
+    """[(address, expected row, regmap_v3 row)] of every REG_ROWS literal whose regmap_v3.V3 row
+    name differs, and of every address that is an APPLY row in only one of APPLY_ROWS and
+    regmap_v3.APPLY"""
     rm = regmap_v3()
     return [(a, n, rm.V3.get(a, ("absent",))[0]) for a, n in sorted((rows or REG_ROWS).items())
             if rm.V3.get(a, ("absent",))[0] != n] + [
