@@ -1,4 +1,4 @@
-# H1_S: hand-drawn (FONT-MODERN-DRAW). Rows from y=8 down to y=-1; '<' = row on the baseline.
+# H1_S: hand-drawn. Rows from y=8 down to y=-1; '<' = row on the baseline.
 FACE H1_S cap=8 xh=6 desc=2
 
 U+0020 space 3   # SPACE
