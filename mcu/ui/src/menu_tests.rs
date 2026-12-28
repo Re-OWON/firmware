@@ -85,7 +85,10 @@ pub(crate) fn each_menu(f: &mut dyn FnMut(&'static MenuDef)) {
             if let Item::Sub { menu, .. } = item {
                 // top menu + one submenu level, except Measure > Decode > Setup (DEPTH 3)
                 assert!(
-                    depth < 2 || DECODE_MENUS.iter().any(|d| core::ptr::eq(def, *d)),
+                    depth < 2
+                        || scope_core::decode::menu::Protocol::ALL
+                            .iter()
+                            .any(|&p| core::ptr::eq(def, decode_menu(p))),
                     "depth > 2 in {}",
                     menu.name
                 );
@@ -98,7 +101,11 @@ pub(crate) fn each_menu(f: &mut dyn FnMut(&'static MenuDef)) {
     }
     // the Decode menus of the other protocols (reached by the Decode item) and the Decode Off menu
     // (`decode_def`)
-    for def in DECODE_MENUS[1..].iter().copied().chain([&DECODE_OFF]) {
+    for def in scope_core::decode::menu::Protocol::ALL[1..]
+        .iter()
+        .map(|&p| decode_menu(p))
+        .chain([&DECODE_OFF])
+    {
         walk(def, 2, f);
     }
     // The items `shown_page_for` swaps in at draw time, each in the slot it takes there
@@ -2844,7 +2851,7 @@ fn mode_step_skips_a_refused_serial() {
 /// protocol's.
 #[test]
 fn trigger_protocol_item_sets_the_decode_protocol_bits() {
-    use scope_core::decode::menu::{DecodeItem, Protocol, is_on, protocol};
+    use scope_core::decode::menu::{DecodeItem, Protocol};
     let mut m = Menu::new();
     m.key(Key::Trigger, 0);
     let shown = |m: &Menu| shown_page_for(&TRIGGER, TRIG_SERIAL_PAGE, &m.user);
@@ -2863,7 +2870,7 @@ fn trigger_protocol_item_sets_the_decode_protocol_bits() {
         matches!(p4, [Item::Choice { title: "Holdoff", .. }, Item::Empty, Item::Empty, Item::Next]),
         "{p4:?}"
     );
-    for pr in Protocol::ALL {
+    for pr in Protocol::TRIGGER {
         m.user.set_decode(scope_core::decode::menu::with_protocol(m.user.decode(), pr));
         assert_eq!(shown_page_for(&TRIG_SERIAL, 0, &m.user)[0], TRIG_PROTOCOL, "{pr:?}");
         for page in 0..TRIG_SERIAL.pages.len() as u8 {
@@ -2895,13 +2902,13 @@ fn trigger_protocol_item_sets_the_decode_protocol_bits() {
     assert!(core::ptr::eq(m.current().unwrap().0, &raw const TRIG_SERIAL), "F1 opens Serial");
     m.user.set_decode(scope_core::decode::menu::with_protocol(m.user.decode(), Protocol::Uart));
     // decode Off: the protocol changes, the on bit stays clear, the Decode menu is the Off one
-    assert!(!is_on(m.user.decode()));
+    assert!(!m.user.decode().on);
     for want in
         [Protocol::I2c, Protocol::Spi, Protocol::Can, Protocol::Lin, Protocol::Dmx, Protocol::Uart]
     {
         m.key(Key::F1, 20);
-        assert_eq!(protocol(m.user.decode()), want);
-        assert!(!is_on(m.user.decode()), "Decode still Off");
+        assert_eq!(m.user.decode().protocol, want);
+        assert!(!m.user.decode().on, "Decode still Off");
         assert_eq!(DecodeItem::Decode.get(m.user.decode()), 0);
         assert!(
             core::ptr::eq(
@@ -2913,14 +2920,14 @@ fn trigger_protocol_item_sets_the_decode_protocol_bits() {
     }
     // the option names are the protocols' own
     let Item::Field { options, .. } = TRIG_PROTOCOL else { panic!("Protocol is a field") };
-    assert_eq!(options, Protocol::ALL.map(Protocol::name));
+    assert_eq!(options, Protocol::TRIGGER.map(Protocol::name));
     // decode On: the Decode menu follows the protocol
     m.user.set_decode(DecodeItem::Decode.put(m.user.decode(), 1));
     m.key(Key::F1, 30);
-    assert_eq!(protocol(m.user.decode()), Protocol::I2c);
-    assert!(is_on(m.user.decode()), "Decode still On");
+    assert_eq!(m.user.decode().protocol, Protocol::I2c);
+    assert!(m.user.decode().on, "Decode still On");
     assert_eq!(DecodeItem::Decode.get(m.user.decode()), 2);
-    assert!(core::ptr::eq(decode_def(m.user.decode()), DECODE_MENUS[1]));
+    assert!(core::ptr::eq(decode_def(m.user.decode()), decode_menu(Protocol::I2c)));
 }
 
 fn overlay_is(m: &Menu, def: &'static MenuDef) -> bool {
@@ -3170,39 +3177,33 @@ fn decode_off_menu_shows_the_decode_and_format_items_only() {
 /// still set after the decode goes On.
 #[test]
 fn decode_off_format_change_is_kept_after_on() {
-    use scope_core::decode::menu::{DecodeItem, Format, Protocol, format};
+    use scope_core::decode::menu::{DecodeItem, Format, Protocol};
     let mut m = Menu::new();
     press(&mut m, &[Key::Measure, Key::F4, Key::F1]);
-    assert_eq!(
-        (DecodeItem::Decode.get(m.user.decode()), format(m.user.decode())),
-        (0, Format::Hex)
-    );
+    assert_eq!((DecodeItem::Decode.get(m.user.decode()), m.user.decode().format), (0, Format::Hex));
     let proto = protocol_of(&m);
     press(&mut m, &[Key::F2]);
     assert_eq!(
-        (DecodeItem::Decode.get(m.user.decode()), format(m.user.decode())),
+        (DecodeItem::Decode.get(m.user.decode()), m.user.decode().format),
         (0, Format::Ascii),
         "Off, ASCII"
     );
     assert_eq!(open_titles(&m), ["Decode", "Format"], "still the Off menu");
     assert_eq!(protocol_of(&m), proto, "protocol bits untouched");
     press(&mut m, &[Key::F2]);
-    assert_eq!(format(m.user.decode()), Format::Dec);
+    assert_eq!(m.user.decode().format, Format::Dec);
     press(&mut m, &[Key::F1]);
     assert_eq!(
-        (DecodeItem::Decode.get(m.user.decode()), protocol_of(&m), format(m.user.decode())),
+        (DecodeItem::Decode.get(m.user.decode()), protocol_of(&m), m.user.decode().format),
         (1, Protocol::Uart, Format::Dec),
         "On keeps Dec"
     );
     assert_eq!(open_titles(&m), ["Decode", "Input", "Setup"]);
     // and back Off: the format stays
-    for _ in 0..Protocol::DECODE.len() {
+    for _ in 0..Protocol::ALL.len() {
         press(&mut m, &[Key::F1]);
     }
-    assert_eq!(
-        (DecodeItem::Decode.get(m.user.decode()), format(m.user.decode())),
-        (0, Format::Dec)
-    );
+    assert_eq!((DecodeItem::Decode.get(m.user.decode()), m.user.decode().format), (0, Format::Dec));
     assert_eq!(open_titles(&m), ["Decode", "Format"]);
 }
 
@@ -3252,7 +3253,7 @@ fn decode_setup_baud_steps_to_2m_for_uart_and_modbus_only() {
 }
 
 fn protocol_of(m: &Menu) -> scope_core::decode::menu::Protocol {
-    scope_core::decode::menu::protocol(m.user.decode())
+    m.user.decode().protocol
 }
 
 /// Off -> UART -> I2C ->... -> LIN -> Off by F1 presses, the menu follows each step; the round trip
@@ -3264,7 +3265,7 @@ fn decode_off_uart_off_round_trip_by_keys() {
     press(&mut m, &[Key::Measure, Key::F4, Key::F1]);
     assert_eq!(open_titles(&m), ["Decode", "Format"]);
     let mut seen = std::vec::Vec::new();
-    for _ in 0..Protocol::DECODE.len() {
+    for _ in 0..Protocol::ALL.len() {
         press(&mut m, &[Key::F1]);
         seen.push(protocol_of(&m));
         // Decode, Input, and Setup when the protocol has something to set up
@@ -3274,7 +3275,7 @@ fn decode_off_uart_off_round_trip_by_keys() {
         );
         assert_eq!(open_titles(&m).len(), 2 + usize::from(setup), "on menu");
     }
-    assert_eq!(seen, Protocol::DECODE);
+    assert_eq!(seen, Protocol::ALL);
     press(&mut m, &[Key::F1]);
     assert_eq!(DecodeItem::Decode.get(m.user.decode()), 0, "Off again");
     assert_eq!(open_titles(&m), ["Decode", "Format"]);
@@ -3701,7 +3702,7 @@ fn field_peek_up_steps_back_with_the_forward_side_effects() {
     assert_eq!(m.key(Up, 30), Event::Redraw, "Up Off -> last protocol");
     assert_eq!(
         (scope_core::decode::menu::DecodeItem::Decode.get(m.decode()) as usize, m.peek_slot()),
-        (scope_core::decode::menu::Protocol::DECODE.len(), Some(0))
+        (scope_core::decode::menu::Protocol::ALL.len(), Some(0))
     );
     // Hold Up wraps Normal -> Mask in one step; Show Up Off -> All
     let mut m = field_menu(&[Hor, F4]);

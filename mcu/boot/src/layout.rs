@@ -1,7 +1,7 @@
 //! Flash and RAM layout as the bootloader sees it.
 //!
 //! App base: chosen from the measured images (`--profile boot`, bytes of the .bin, vector table to
-//! the end of .data; the reset stub is 308 B of it, the 260 B before boot_start are padding). Rule:
+//! the end of .data; the reset stub is 308 B of it). Rule:
 //! 0x08004000 if variant R <= 14336 B, else 0x08006000 if R <= 22528 B.
 //!   variant N (no USB)      7388 B
 //!   variant R (`rescue`)   22320 B  -> 0x08006000, 208 B below the 22528 B limit
@@ -112,9 +112,8 @@ const _: () = {
     assert!(loader_app_writable(RECORD) && loader_app_writable(RECORD_PAGE));
 };
 
-/// Offset of the marker of our bootloader image: right behind the 16-word vector table, in the
-/// padding before `boot_start` (link.x `.boot_marker`, start.rs). The original bootloader has no
-/// such text there.
+/// Offset of the marker of our bootloader image: right behind the 16-word vector table
+/// (link.x `.boot_marker`, start.rs). The original bootloader has no such text there.
 pub const BOOT_MARKER_AT: u32 = FLASH_BASE + 0x40;
 /// The 8 bytes of the marker as two words.
 pub const BOOT_MARKER: [u32; 2] = [u32::from_le_bytes(*b"REOW"), u32::from_le_bytes(*b"BOOT")];

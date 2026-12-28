@@ -3,30 +3,37 @@
 use super::*;
 
 impl Decoder {
-    /// The decoder of the five protocols (DMX512, 1-Wire, NEC, Modbus, WS2812): called
-    /// from `new` only while one of them is selected; `th` = the input lane's threshold.
+    /// The decoder of options `o` (its protocol) at `sample_rate`, thresholds `th` = [lane A or the
+    /// input lane, lane B].
     #[inline(never)]
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
-    pub(super) fn new_cold(
+    pub(super) fn new(
         o: DecodeOptions,
         sample_rate: u32,
-        th: Threshold,
+        th: [Threshold; 2],
     ) -> Result<Decoder, CfgError> {
-        Ok(match decode::menu::protocol(o) {
-            Protocol::OneWire => Decoder::OneWire(OneWire::new(sample_rate, th)?),
-            Protocol::Nec => Decoder::Nec(Nec::new(sample_rate, th)?),
-            Protocol::Ws2812 => Decoder::Ws2812(Ws2812::new(sample_rate, th)?),
+        match o.protocol {
+            Protocol::Uart => {
+                Uart::new(decode::menu::config(o, sample_rate), th[0]).map(Decoder::Uart)
+            }
+            Protocol::I2c => Ok(Decoder::I2c(I2c::new(o, th))),
+            Protocol::Spi => Ok(Decoder::Spi(Spi::new(o, th))),
+            Protocol::Can => Can::new(o, sample_rate, th[0]).map(Decoder::Can),
+            Protocol::Lin => Lin::new(o, sample_rate, th[0]).map(Decoder::Lin),
+            Protocol::Dmx => Dmx::new(sample_rate, th[0]).map(Decoder::Dmx),
+            Protocol::OneWire => OneWire::new(sample_rate, th[0]).map(Decoder::OneWire),
+            Protocol::Nec => Nec::new(sample_rate, th[0]).map(Decoder::Nec),
             Protocol::Modbus => {
                 let c = decode::menu::config(o, sample_rate);
-                Decoder::Modbus(Modbus::new(c.baud, c.parity, sample_rate, th)?)
+                Modbus::new(c.baud, c.parity, sample_rate, th[0]).map(Decoder::Modbus)
             }
-            _ => Decoder::Dmx(Dmx::new(sample_rate, th)?),
-        })
+            Protocol::Ws2812 => Ws2812::new(sample_rate, th[0]).map(Decoder::Ws2812),
+        }
     }
 
-    /// `feed` of the same five protocols. The marks stand here, not at the `feed_pops` of a
-    /// protocol: the calls become part of this function, in the slow flash and for size. The other
-    /// decoders are part of `feed`, in the fast flash.
+    /// `feed` of DMX512, 1-Wire, NEC, Modbus and WS2812. The marks stand here, not at the
+    /// `feed_pops` of a protocol: the calls become part of this function, in the slow flash and for
+    /// size. The other decoders are part of `feed`, in the fast flash.
     #[inline(never)]
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub(super) fn feed_cold(&mut self, list: &mut EntryList, pops: &[u16]) {
@@ -36,7 +43,12 @@ impl Decoder {
             Decoder::Nec(d) => d.feed_pops(list, pops),
             Decoder::Ws2812(d) => d.feed_pops(list, pops),
             Decoder::Modbus(d) => d.feed_pops(list, pops),
-            _ => {}
+            // `feed` takes these
+            Decoder::Uart(_)
+            | Decoder::I2c(_)
+            | Decoder::Spi(_)
+            | Decoder::Can(_)
+            | Decoder::Lin(_) => {}
         }
     }
 }

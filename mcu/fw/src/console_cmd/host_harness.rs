@@ -377,7 +377,7 @@ impl Harness {
     /// harness's (console_cmd keys.rs `console_keys` KeyCmd::Press / SetupQuery, device.rs
     /// `console_device` Gen / GenQuery, screen.rs `console_screen` NoteQuery / GenUiQuery /
     /// CalibQuery / Shot, scpi.rs `console_scpi`, the starts
-    /// of keys.rs ACQ / FFT, take_run.rs SHADOW DEPTH and selfcal.rs SCAL GAIN / TRIM, PHASE SCAN;
+    /// of keys.rs ACQ / FFT, take_run.rs SHADOW .. and selfcal.rs SCAL GAIN / TRIM, PHASE SCAN;
     /// a line the editor answers itself).
     fn routed(&mut self, text: &str) {
         for &b in text.as_bytes() {
@@ -403,7 +403,11 @@ impl Harness {
                 | SelfcalCmd::HalfGain { .. },
             )
             | Action::Keys(KeyCmd::Acquire(_) | KeyCmd::Fft(_) | KeyCmd::FftView(_))
-            | Action::TakeRun(console::TakeRunCmd::Depth(_))
+            | Action::TakeRun(
+                console::TakeRunCmd::Depth(_)
+                | console::TakeRunCmd::Loop(_)
+                | console::TakeRunCmd::Start(_),
+            )
             | Action::RamLoad(_)
             | Action::Scpi(_) => {}
             _ => panic!(
@@ -1437,6 +1441,25 @@ mod tests {
         );
         let compare = crate::usb::host::resets_answered();
         assert_eq!((shot - before, compare - shot), (1, 1), "resets answered in SHOT?, SHADOW?");
+    }
+
+    /// `SHADOW` reads a record that stands still: a running scope refuses it, and the results of
+    /// the last run stay.
+    #[cfg(feature = "debug-cmds")]
+    #[test]
+    fn fwhost_shadow_on_a_running_scope_is_refused_and_keeps_the_results() {
+        let mut h = Harness::boot(drive_with(&[]));
+        assert!(h.line("SHADOW LOOP 0").starts_with("SHADOW LOOP off"));
+        let acq = &mut h.s.acq;
+        let spans = crate::take_run::Outcome::Spans {
+            setup: *acq.app.acq_setup().as_ref().unwrap(),
+            win: scope_core::window::Window::new(scope_core::window::Mode::Pass, 0, 300),
+            gen: acq.acquire.engine.record().gen,
+        };
+        acq.take_run.set_outcome(spans);
+        let reply = h.line("SHADOW");
+        assert!(reply.starts_with("ERR SHADOW record not held"), "{reply}");
+        assert!(matches!(h.s.acq.take_run.outcome(), crate::take_run::Outcome::Spans { .. }));
     }
 
     /// A requested redraw reaches the FPGA through the pass: every band pointed at once, its words

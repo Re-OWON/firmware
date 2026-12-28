@@ -1,6 +1,5 @@
 //! CAN decode of a held record, single-ended CAN_H: high = dominant (logical 0), low = recessive
-//! (logical 1, idle). One lane (the `Input` channel); the job calls `new` once (thresholds known),
-//! then `feed_pops` (decode::job module doc "Decoder API"). The bit rate is the 3-bit Baud field
+//! (logical 1, idle). One lane (the `Input` channel). The bit rate is the 3-bit Baud field
 //! read as `decode::menu::CAN_RATES` (10k .. 1M).
 //!
 //! Frame start: a recessive-to-dominant edge after 9.5 recessive bit times (the run is counted from

@@ -19,35 +19,43 @@ fpgamap = { path = "../fpgamap" }   # image: the erase and program rules of the 
 
 [target.'cfg(target_os = "none")'.dependencies]
 cortex-m = { workspace = true, features = ["critical-section-single-core"] }
+memloops = { path = "../memloops" }   # memcpy, memset, memcmp and their ARM ABI names as short loops
 drivers = { path = "../drivers" }   # the same chip drivers as the app
 # no "rt" feature: own vector table, link script and start-up (build.rs, src/start.rs)
 gd32f3 = { workspace = true, features = ["gd32f303"] }
 usbd = { path = "../usbd", default-features = false, optional = true }
 usb-device = { workspace = true, optional = true }
+usbd-serial = { version = "0.2.2", optional = true }   # the serial port of the rescue, the crate of the app
 # same crate as the app (usbmsc): handles the Bulk-Only Mass Storage Reset, so the host recovers a stalled drive
 # without a port reset, and sends the status of a refused WRITE with its last data packet
 usbmsc = { path = "../usbmsc", features = ["scsi", "bbb"], optional = true }
 
 [dev-dependencies]
 fat = { path = "../fat", features = ["test-support"] }
+# tests_load.rs: the rows of the serial port go through the app's grammar too
+console = { path = "../console" }
 # tests_rescue_usb.rs: the rescue's drive class on the register model of usbd (usbd/tests/model)
 usbd = { path = "../usbd", default-features = false }
 usb-device.workspace = true
+usbd-serial = "0.2.2"
 usbmsc = { path = "../usbmsc", features = ["scsi", "bbb"] }
 critical-section = { workspace = true, features = ["std"] }
 # tests_rescue_usb.rs: the drive handler of the rescue (`Disk::handle`) on the flash and port doubles
 drivers = { path = "../drivers", features = ["mass-storage", "test-support"] }
 
 [features]
-# Variant R: System key held at power-on (or no valid app) = USB mass storage of drive 1:. Without it = variant N.
-rescue = ["drivers/mass-storage", "dep:usbd", "dep:usb-device", "dep:usbmsc"]
+# Variant R: System key held at power-on (or no valid app) = USB mass storage of drive 1: and a
+# serial port that takes the RAM loader. Without it = variant N.
+rescue = ["drive", "dep:usbd-serial"]
+# The user drive as USB mass storage: the part of the rescue the installer and the restorer have too.
+drive = ["drivers/mass-storage", "dep:usbd", "dep:usb-device", "dep:usbmsc"]
 # The installer: an app of the original bootloader that carries variant R (its .bin: env REOWON_BOOTLOADER) and puts it in
 # the place of that bootloader. Built and packed as Scope.upp by a script of the authors' toolchain (not published).
 install = ["swap"]
 # The restorer: an app of our bootloader that puts the original one back. Packed as RESTORE.UPP by the same script.
 restore = ["swap"]
-# A program above the bootloader that replaces it; not used alone.
-swap = ["rescue"]
+# A program above the bootloader that replaces it; not used alone, never with `rescue`.
+swap = ["drive"]
 
 [lints]
 workspace = true

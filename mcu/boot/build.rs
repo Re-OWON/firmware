@@ -29,7 +29,7 @@ fn write_payload(path: &Path, out: &Path, ram_end: u32) {
         path.display()
     );
     assert!(
-        vector(4) % 2 == 1 && (0x0800_0144..end).contains(&vector(4)),
+        vector(4) % 2 == 1 && (0x0800_0048..end).contains(&vector(4)),
         "{}: linked at another base",
         path.display()
     );
@@ -151,7 +151,7 @@ fn main() {
     } else {
         ("0x08000000".into(), "reset_hold")
     };
-    // Only the variants that start the RAM loader (run.rs, not swap) prove its image region is
+    // Only the variants that start the RAM loader (rescue.rs, not swap) prove its image region is
     // free RAM. The numbers are settings::loader_image LINK_ADDR and LINK_ADDR + MAX_LEN; a host
     // test (boot::tests) holds them equal to the constants.
     let loader_assert = if env::var_os("CARGO_FEATURE_SWAP").is_some() {

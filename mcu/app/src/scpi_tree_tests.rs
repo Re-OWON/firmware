@@ -2726,7 +2726,7 @@ fn decode_set_type_baud_input_roundtrip() {
         (DecodeItem::Decode.get(menu), DecodeItem::Baud.get(menu), DecodeItem::Input.get(menu)),
         (1, 7, 1)
     );
-    assert!(dm::is_on(menu) && dm::input_ch2(menu) && dm::baud(menu) == 115_200);
+    assert!(menu.on && menu.input_ch2 && dm::baud(menu) == 115_200);
     // later messages read the App's word; a protocol and the rate of its own list
     assert_eq!(b.run(":DEC:TYPE?;BAUD?;INP?"), "UART;115200;CH2");
     assert_eq!(b.run(":DEC:INP CH1"), "");
@@ -2736,7 +2736,7 @@ fn decode_set_type_baud_input_roundtrip() {
     assert_eq!(dm::can_bit_rate(b.app.settings.decode()), 500_000);
     assert_eq!(b.run(":DEC:TYPE MODBUS;TYPE?"), "MODBus");
     assert_eq!(b.run(":DEC:TYPE OFF;TYPE?"), "OFF");
-    assert!(!dm::is_on(b.app.settings.decode()));
+    assert!(!b.app.settings.decode().on);
     b.no_error();
 }
 

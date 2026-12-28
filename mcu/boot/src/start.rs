@@ -56,7 +56,7 @@ global_asm!(
 );
 
 // Vector table: SP, reset, 14 system exceptions (all end in `fault`: the watchdog resets). No
-// interrupt vectors. `boot_start` sits at offset 0x144 (link.x), where the stub branches to it.
+// interrupt vectors. The reset stub branches to `boot_start`.
 // `.data` and `.bss` may be empty.
 global_asm!(
     ".section .boot_vectors,\"a\"",
@@ -103,7 +103,7 @@ global_asm!(
 );
 
 // The marker that tells the RAM loader this is our bootloader (boot::layout::is_ours): 8 bytes in
-// the padding behind the vector table (link.x, BOOT_MARKER_AT). Not in the installer and the
+// place behind the vector table (link.x, BOOT_MARKER_AT). Not in the installer and the
 // restorer: they run elsewhere.
 #[cfg(not(feature = "swap"))]
 global_asm!(
@@ -134,7 +134,7 @@ pub fn jump() -> ! {
     }
 }
 
-#[cfg(all(feature = "rescue", not(feature = "swap")))]
+#[cfg(feature = "rescue")]
 /// Start the RAM loader at `entry` (a Thumb address inside the image at `LINK_ADDR`). The image
 /// was checked (header, link address, CRC) and its entry sets up its own stack, vector table and
 /// clocks as its first action, so the bootloader only masks interrupts and branches; PRIMASK stays

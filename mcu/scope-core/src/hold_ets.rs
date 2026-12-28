@@ -308,28 +308,21 @@ impl Hold {
         });
     }
 
-    /// No run of more than ETS_MAX_GAP empty trigger-lane bins and no histogram entry above 4x its
-    /// share of the fed records + 2 records. At a small ratio (ratio < 8: 4x the share is half of
-    /// the records or more; the windows give 5 (ETS from ETS_MIN_RATIO), 10, 20 and 40 only, test
-    /// `interp_ratios_have_no_8`) also a limit on the share of one residue, which differs by the
-    /// state and by the records in the histogram: with ETS_JUDGE_MIN records or more an unlocked
-    /// lane takes the lock with no entry above half of the records + 2, and a locked one keeps it
-    /// up to 5/8 of them + 6; with fewer, the lock is taken only on an even spread (no entry above
-    /// a fifth of the records + 0.4: one residue per class at ratio 5) and kept up to half + 2. One
-    /// residue for most records (3 of 4 and a scatter: 80 %) is the fast-edge case, no phase: it is
-    /// not taken, and a lock from an earlier signal is lost when that residue passes 5/8 + 6. Two
-    /// equally frequent residues (a period of n + 1/2 samples) hold half of the records each, give
-    /// or take the counting noise: 1.8 % of the records at the weights the histogram reaches while
-    /// it ages (256 to 512 records, halved every ETS_AGE), much more at the first records. They are
-    /// locked once the records are enough and even, and the margin of the kept limit (12.5 % + 6
-    /// records, over 3 standard deviations from 40 records on and 7 at 256) holds the lock; the
-    /// limits are far from the 80 % of the fast edge. Only an excess is judged: a starved class is
-    /// not, its bins age out and coverage judges them (`lockloss_starved_class_keeps_lock`). At
-    /// ratio 7 (4x the share is 4/7 of the records + 2, under the noise of two equal phases: 231 of
-    /// 1000 seeds lost the lock) a kept lock also holds a residue entry up to the kept limit above,
-    /// the take limit (half + 2) is the one above: no 4x share rule decides there. No window has
-    /// ratio 7 or 8 (a ratio of 8 would flicker with two equal phases): this rule is reached by the
-    /// tests that feed ratio 7, not by a setting.
+    /// No run of more than ETS_MAX_GAP empty trigger-lane bins, and no histogram entry above 4x its
+    /// share of the records + 2 nor above the limit on one residue (4x the share is 80 % at ratio
+    /// 5, the lowest: test `ets_ratios_are_5_10_20_40`):
+    ///
+    /// | records in the histogram | to take the lock | to keep it |
+    /// |---|---|---|
+    /// | below ETS_JUDGE_MIN | 1/5 + 0.4 (an even spread) | 1/2 + 2 |
+    /// | from ETS_JUDGE_MIN on | 1/2 + 2 | 5/8 + 6 |
+    ///
+    /// An edge faster than one sample gives one residue for most records (3 of 4 and a scatter:
+    /// 80 %) and has no phase: it is over every limit from 35 records on. Two equally frequent
+    /// residues (a period of n + 1/2 samples) hold half of the records each, give or take the
+    /// counting noise (1.8 % at the 256 to 512 records an ageing histogram holds): they take the
+    /// lock, and the margin of the kept limit holds it. Only an excess is judged: the bins of a
+    /// starved class age out and coverage judges them (`lockloss_starved_class_keeps_lock`).
     // ETS-only, once per ETS record; size over speed
     #[cfg_attr(target_os = "none", optimize(size))]
     fn ets_locked(&self, lane: usize) -> bool {
@@ -348,19 +341,14 @@ impl Hold {
         let kept = self.ets.state == EtsState::Lock;
         (0..ETS_HIST).all(|h| {
             let entry = u32::from(self.ets.hist[h]);
-            // 4x the share (+ 2 records); at a small ratio (one residue = 1/ratio of the records,
-            // 4x it is 80 % at ratio 5) also the limit on one residue (the doc above: take / keep,
-            // before / after ETS_JUDGE_MIN)
+            // take / keep, before / after ETS_JUDGE_MIN (the doc above)
             let one_residue = match (total < ETS_JUDGE_MIN, kept) {
                 (true, false) => entry * 5 <= total + 2,
                 (false, true) => entry * 8 <= total * 5 + 48,
                 _ => entry * 2 <= total + 4,
             };
             let share = hist_share(h, ratio);
-            // ratio 7: 4x the share is 4/7 of the records, under the noise of two equal phases
-            // (half each): a kept lock lets a residue entry go up to the kept limit above instead
-            let wider = ratio == 7 && kept && share > 0;
-            (entry * ratio <= 4 * total * share + 2 * ratio || wider) && one_residue
+            entry * ratio <= 4 * total * share + 2 * ratio && one_residue
         })
     }
 
@@ -961,12 +949,11 @@ mod tests {
         (h, states)
     }
 
-    /// Which INTERP ratios a window can have (`Window::of`: ceil(COLS x sample time / screen time)
-    /// over every timebase, depth, channel set, mode and segment / low-pass choice): `ets_locked`
-    /// keeps a lock beyond the share limit at ratio 7 only (`wider`): no window has 7 or 8 (the
-    /// ratios of ETS are 5, 10, 20 and 40), so no ratio 8 flickers with two equal phases.
+    /// The INTERP ratios a window can have (`Window::of`: ceil(COLS x sample time / screen time)
+    /// over every timebase, depth, channel set, mode and segment / low-pass choice) from
+    /// ETS_MIN_RATIO on: the lock rule (`ets_locked`) is made for these.
     #[test]
-    fn interp_ratios_have_no_8() {
+    fn ets_ratios_are_5_10_20_40() {
         use crate::acq::{Acq, AcqMode, Depth};
         use crate::window::Mode;
         let mut ratios = std::collections::BTreeSet::new();
@@ -1097,47 +1084,6 @@ mod tests {
         }
     }
 
-    /// The same at ratio 6 (residues 0 and 3), where 4x the share is 2/3 of the records.
-    #[test]
-    fn two_equally_frequent_phases_at_ratio_6_keep_the_lock() {
-        for seed in seeds() {
-            let (h, states) =
-                feed_residues_of(seed, 6, 600, |_, rng| if rnd(rng, 2) == 0 { 0 } else { 3 });
-            let (lost, changes) = unlocked_after_lock(&states);
-            assert_eq!((lost, changes), (0, 0), "seed {seed}: {:?}", h.ets_report());
-        }
-    }
-
-    /// The same at ratio 7 (residues 0 and 4), where 4x the share is 4/7 of the records.
-    #[test]
-    fn two_equally_frequent_phases_at_ratio_7_keep_the_lock() {
-        for seed in seeds() {
-            let (h, states) =
-                feed_residues_of(seed, 7, 600, |_, rng| if rnd(rng, 2) == 0 { 0 } else { 4 });
-            let (lost, changes) = unlocked_after_lock(&states);
-            assert_eq!((lost, changes), (0, 0), "seed {seed}: {:?}", h.ets_report());
-        }
-    }
-
-    /// One residue for 3 of every 4 records (the rest scattered) at ratio 7: for every seed the
-    /// lock is not taken after the first records (the count of ratios 5 and 6).
-    #[test]
-    fn one_residue_for_three_of_four_records_stays_unlocked_at_ratio_7() {
-        for seed in seeds() {
-            let (h, states) =
-                feed_residues_of(
-                    seed,
-                    7,
-                    600,
-                    |i, rng| {
-                        if i % 4 != 3 { 0 } else { rnd(rng, 7) as u16 }
-                    },
-                );
-            let locked = states.iter().filter(|&&s| s == EtsState::Lock).count();
-            assert!(locked <= 12, "seed {seed}: locked {locked} times: {:?}", h.ets_report());
-        }
-    }
-
     /// An asynchronous source at ratio 5: its residue jitters over all five at random. Once locked
     /// it stays locked.
     #[test]
@@ -1149,62 +1095,35 @@ mod tests {
         }
     }
 
-    /// One residue for 3 of every 4 records (the rest scattered) at ratio 5 and 6: for every seed
-    /// the lock is not taken after the first records (the same count as the one seed above asks).
+    /// One residue for 3 of every 4 records (the rest scattered) at ratio 5: for every seed the
+    /// lock is not taken after the first records (the same count as the one seed above asks).
     #[test]
-    fn one_residue_for_three_of_four_records_stays_unlocked_at_ratios_5_and_6() {
-        for ratio in [5u16, 6] {
-            for seed in seeds() {
-                let (h, states) = feed_residues_of(seed, ratio, 600, |i, rng| {
-                    if i % 4 != 3 { 0 } else { rnd(rng, u32::from(ratio)) as u16 }
-                });
-                let locked = states.iter().filter(|&&s| s == EtsState::Lock).count();
-                assert!(
-                    locked <= 12,
-                    "ratio {ratio} seed {seed}: locked {locked} times: {:?}",
-                    h.ets_report()
+    fn one_residue_for_three_of_four_records_stays_unlocked_at_ratio_5() {
+        for seed in seeds() {
+            let (h, states) =
+                feed_residues_of(
+                    seed,
+                    5,
+                    600,
+                    |i, rng| {
+                        if i % 4 != 3 { 0 } else { rnd(rng, 5) as u16 }
+                    },
                 );
-            }
+            let locked = states.iter().filter(|&&s| s == EtsState::Lock).count();
+            assert!(locked <= 12, "seed {seed}: locked {locked} times: {:?}", h.ets_report());
         }
     }
 
-    /// The same at ratio 5 and 6 after 3000 balanced records, for every seed: the kept limit is
-    /// wider than half of the records, so the lock is lost later than the 257 records the half
-    /// limit took (480 to 540 measured), still within 3 x ETS_AGE.
+    /// The same at ratio 5 after 3000 balanced records, for every seed: the kept limit is wider
+    /// than half of the records, so the lock is lost later than at the half limit, still within
+    /// 3 x ETS_AGE.
     #[test]
-    fn a_long_balanced_run_does_not_keep_the_lock_of_a_fast_edge_at_ratios_5_and_6() {
-        const BALANCED: usize = 3000;
-        for ratio in [5u16, 6] {
-            for seed in seeds() {
-                let (h, states) =
-                    feed_residues_of(seed, ratio, BALANCED + 3 * ETS_AGE as usize, |i, rng| {
-                        if i >= BALANCED && i % 4 != 3 {
-                            0
-                        } else {
-                            rnd(rng, u32::from(ratio)) as u16
-                        }
-                    });
-                assert_eq!(states[BALANCED - 1], EtsState::Lock);
-                let lost = states[BALANCED..].iter().position(|&s| s != EtsState::Lock);
-                let lost = lost
-                    .unwrap_or_else(|| panic!("ratio {ratio} seed {seed}: {:?}", h.ets_report()));
-                assert!(
-                    lost < 3 * ETS_AGE as usize,
-                    "ratio {ratio} seed {seed}: lost after {lost} records"
-                );
-            }
-        }
-    }
-
-    /// The same at ratio 7, where the kept lock has the one-residue limit only: after 3000
-    /// balanced records the lock of a fast edge is lost within 3 x ETS_AGE, for every seed.
-    #[test]
-    fn a_long_balanced_run_does_not_keep_the_lock_of_a_fast_edge_at_ratio_7() {
+    fn a_long_balanced_run_does_not_keep_the_lock_of_a_fast_edge_at_ratio_5() {
         const BALANCED: usize = 3000;
         for seed in seeds() {
             let (h, states) =
-                feed_residues_of(seed, 7, BALANCED + 3 * ETS_AGE as usize, |i, rng| {
-                    if i >= BALANCED && i % 4 != 3 { 0 } else { rnd(rng, 7) as u16 }
+                feed_residues_of(seed, 5, BALANCED + 3 * ETS_AGE as usize, |i, rng| {
+                    if i >= BALANCED && i % 4 != 3 { 0 } else { rnd(rng, 5) as u16 }
                 });
             assert_eq!(states[BALANCED - 1], EtsState::Lock);
             let lost = states[BALANCED..].iter().position(|&s| s != EtsState::Lock);
@@ -1248,21 +1167,6 @@ mod tests {
         assert_eq!(u.choices().mode, crate::acq::AcqMode::Sample, "ETS runs the bus as Sample");
     }
 
-    /// One case (rise, ratio) of one `ets_meas_run`: records to Lock and to ready (1-based), the
-    /// ETS and single-capture rise errors at the ready record, their rms over the `post` records
-    /// from ready (errors in samples).
-    #[derive(Clone, Copy, Debug)]
-    struct MeasCase {
-        rise: f64,
-        ratio: u16,
-        lock: usize,
-        ready: usize,
-        ets: f64,
-        single: f64,
-        ets_rms: f64,
-        single_rms: f64,
-    }
-
     /// erf (Abramowitz-Stegun 7.1.26, |error| < 1.5e-7)
     fn erf(x: f64) -> f64 {
         let t = 1.0 / (1.0 + 0.3275911 * x.abs());
@@ -1301,7 +1205,7 @@ mod tests {
             .collect()
     }
 
-    /// The timebase of one INTERP `ratio` with its source window and bin geometry.
+    /// The timebase of one INTERP `ratio` with its source window.
     struct MeasRig {
         acq: crate::acq::Acq,
         win: crate::window::Window,
@@ -1309,13 +1213,9 @@ mod tests {
         /// trigger index and length of the INTERP source window
         ti: usize,
         n: usize,
-        /// columns per bin and number of bins
-        w: usize,
-        bins: usize,
     }
 
     impl MeasRig {
-        /// The fw's INTERP ratios are 40, 20, 10 (both channels) and 5 (one channel); 25 is none.
         fn of(ratio: u16) -> Self {
             use crate::acq::{Acq, AcqMode, Depth};
             use crate::window::Window;
@@ -1338,270 +1238,73 @@ mod tests {
             let (src, _) = win.interp_source().unwrap();
             let (ti, n) =
                 (crate::trig_align::trig_index(&win, &acq) as usize, src.win_len as usize);
-            let w = bin_cols(ratio);
-            MeasRig { acq, win, ratio, ti, n, w, bins: SPAN_COLS / w }
+            MeasRig { acq, win, ratio, ti, n }
         }
     }
 
-    /// Sum, sum of squares and count of the placement error of `with_place` against the truth.
-    #[derive(Default)]
-    struct PlaceErr {
-        sum: f64,
-        sq: f64,
-        n: usize,
-    }
-
-    /// `with_place` of the record `x` (trigger `frac` samples after the rising crossing); its
-    /// error against the true placement goes into `pe`, and with `exact` the placement is the
-    /// true one.
-    fn placed_take(rig: &MeasRig, x: &[i8], frac: f64, exact: bool, pe: &mut PlaceErr) -> EtsPhase {
-        use crate::trig_align::{Edge, Take, nominal_skip, phase_of, with_place};
-        let edge = Edge { level: 0, falling: false };
-        let (win, acq, ratio) = (&rig.win, &rig.acq, rig.ratio);
-        let take = Take { x, win, acq, ratio, edge, vectors: true };
-        let mut q = with_place(phase_of(&take), &take, 1024);
-        if q.ok {
-            // x[s] = wave(s - ti + frac): the rising crossing (level 0) at s = ti - frac, `frac`
-            // samples before the trigger sample; ets_place: (nominal_skip + vectors) - before x
-            // ratio, rounded
-            let truth =
-                (f64::from(nominal_skip(win, ratio) + 1) - frac * f64::from(ratio) + 0.5).floor();
-            pe.sum += f64::from(q.place) - truth;
-            pe.sq += (f64::from(q.place) - truth).powi(2);
-            pe.n += 1;
-            if exact {
-                q.place = truth as u16;
-            }
-        }
-        q
-    }
-
-    /// The rise of the record's `Timing` (the single capture) and of the ETS points of `h`, each
-    /// against `rise`, in samples.
-    fn rise_errors(h: &Hold, full: &[i8], ratio: u16, rise: f64) -> (f64, f64) {
+    /// The error of the 10-90 % rise that `Timing` reads from the ETS points of `h` (1 column =
+    /// 1 / ratio sample) with the levels of the record `full`, against `rise`, in samples.
+    fn ets_rise_error(h: &Hold, full: &[i8], ratio: u16, rise: f64) -> f64 {
         use crate::meas_stream::{LevelHistogram, Thresholds, Timing};
         let pops: Vec<u16> = full.iter().map(|&v| u16::from(v as u8)).collect();
         let mut lv = LevelHistogram::default();
         lv.add(&pops);
-        let l2 = Thresholds::of(&lv.finish().unwrap()).unwrap();
-        let mut ts = Timing::new(l2);
-        ts.add(&crate::meas_stream::kept_codes(&pops));
-        let single = ts.finish().rise.mean().unwrap() as f64 / 256.0;
         let mut pts = Vec::new();
         h.ets_points(0, |v| pts.push(v as u8));
-        let mut te = Timing::new(l2);
+        let mut te = Timing::new(Thresholds::of(&lv.finish().unwrap()).unwrap());
         te.add(&pts);
         let ets = te.finish().rise.mean().map_or(f64::NAN, |m| m as f64 / 256.0 / f64::from(ratio));
-        (ets - rise, single - rise)
+        ets - rise
     }
 
-    /// The run's knobs: `k` hits per trigger-lane bin, the true placement, the records after ready.
-    struct MeasPlan {
-        k: u16,
-        exact: bool,
-        post: usize,
-    }
-
-    /// One case (rise, ratio) of the run: records until ready, then the errors.
-    fn ets_meas_case(
-        rig: &MeasRig,
-        rise: f64,
-        plan: &MeasPlan,
-        u: &mut impl FnMut() -> f64,
-        pe: &mut PlaceErr,
-    ) -> MeasCase {
-        let (ratio, w, bins) = (rig.ratio, rig.w, rig.bins);
+    /// The rms of `ets_rise_error` over 64 records from the first locked one: records of a square
+    /// wave with the 10-90 % `rise` (`noisy_record`), each at a uniform random trigger phase, whose
+    /// source take is placed (`phase_of`, `with_place`) and fed (`ets_read`) as the firmware does.
+    fn locked_rise_error(rig: &MeasRig, rise: f64, u: &mut impl FnMut() -> f64) -> f64 {
+        use crate::trig_align::{Edge, Take, phase_of, with_place};
+        const RECORDS: usize = 64;
+        let edge = Edge { level: 0, falling: false };
+        let (win, acq, ratio) = (&rig.win, &rig.acq, rig.ratio);
         let wave = gauss_square_wave(rise);
         let mut h = on();
-        let mut hits = std::vec![0u16; bins];
-        let (mut errs, mut lock, mut ready) = (Vec::new(), 0, 0);
-        for rec in 0..4000 {
+        let mut errs = Vec::new();
+        for _ in 0..4000 {
             let frac = u();
             let full = noisy_record(&wave, frac, u);
             let x = &full[2000 - rig.ti..2000 - rig.ti + rig.n];
-            let q = placed_take(rig, x, frac, plan.exact, pe);
-            let fed = h.ets.fed;
-            let lk = h.ets_read(0, EtsSrc { x, from: 0 }, ratio, 1024, (run_of(1), q));
-            if h.ets.state == EtsState::Timeout {
-                hits.fill(0);
+            let take = Take { x, win, acq, ratio, edge };
+            let phase = with_place(phase_of(&take), &take, 1024);
+            let locked = h.ets_read(0, EtsSrc { x, from: 0 }, ratio, 1024, (run_of(1), phase));
+            if locked || !errs.is_empty() {
+                errs.push(ets_rise_error(&h, &full, ratio, rise));
             }
-            if h.ets.fed != fed {
-                for s in 0..x.len() {
-                    let c = (s as i32 - 3) * i32::from(ratio) - i32::from(q.place);
-                    if (0..SPAN_COLS as i32).contains(&c) {
-                        let b = c as usize / w;
-                        hits[b] = hits[b].saturating_add(1);
-                    }
-                }
-            }
-            if lk && lock == 0 {
-                lock = rec + 1;
-            }
-            if ready == 0 {
-                if lock == 0
-                    || plan.k > 0 && !(0..bins).all(|b| h.ets_filled(0, b) && hits[b] >= plan.k)
-                {
-                    continue;
-                }
-                ready = rec + 1;
-            }
-            errs.push(rise_errors(&h, &full, ratio, rise));
-            if errs.len() == plan.post {
-                break;
+            if errs.len() == RECORDS {
+                return (errs.iter().map(|e| e * e).sum::<f64>() / RECORDS as f64).sqrt();
             }
         }
-        assert!(
-            ready != 0,
-            "rise {rise} ratio {ratio} k {}: never ready {:?}",
-            plan.k,
-            h.ets_report()
-        );
-        let rms = |f: fn(&(f64, f64)) -> f64| {
-            (errs.iter().map(|p| f(p) * f(p)).sum::<f64>() / errs.len() as f64).sqrt()
-        };
-        MeasCase {
-            rise,
-            ratio,
-            lock,
-            ready,
-            ets: errs[0].0,
-            single: errs[0].1,
-            ets_rms: rms(|p| p.0),
-            single_rms: rms(|p| p.1),
-        }
+        panic!("rise {rise} ratio {ratio}: {} locked records {:?}", errs.len(), h.ets_report());
     }
 
-    /// Rise-time accuracy of `Timing` over the locked ETS points
-    /// against `Timing` over the single record, one run of `seed`. A square wave of
-    /// Gaussian-filtered edges (+-50 codes, half period 16.37 samples, asynchronous), 1 code rms
-    /// noise, rounded; each record a uniform random trigger phase; the record (4000 samples,
-    /// trigger at 2000) gives the levels (Levels2) and the single-capture rise, its source take
-    /// (the INTERP window's, `trig_index`) the phase (`phase_of` + `with_place`) and the ETS feed
-    /// (`ets_read`) until ready; then `Timing` with that record's levels over `ets_points` (1
-    /// column = 1 / ratio sample). The display lane's codes are the measure read's: both are
-    /// `meas_stream::code` of the record's FIFO pops (spans.rs `lane_skip`, meas_stream
-    /// `Sample for u16`); invert and position act in the analog front end (fe.rs `front_end`)
-    /// before both. Ready: Lock and, k > 0, every trigger-lane bin filled with >= k hits since the
-    /// clear (the hits counted here as `ets_feed` places them); k = 0 = Lock. `exact`: the
-    /// placement skip of a fed record is the true one (the edge's crossing is `frac` samples before
-    /// the trigger sample, placed as `ets_place` places it), i.e. bin placement error 0 up to the
-    /// column rounding. Also returns the mean and rms placement error of `with_place` against the
-    /// true placement (columns) over the phased records.
-    fn ets_meas_run(seed: u64, k: u16, exact: bool, post: usize) -> (Vec<MeasCase>, (f64, f64)) {
-        let plan = MeasPlan { k, exact, post };
-        let mut pe = PlaceErr::default();
-        let mut seed = 0x0e75_3ea5_u64 ^ seed.wrapping_mul(0x9e37_79b9_7f4a_7c15);
-        let mut u = move || {
-            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
-            ((seed >> 11) as f64 + 0.5) / (1u64 << 53) as f64
-        };
-        let mut out = Vec::new();
-        for ratio in [5u16, 10, 20, 40] {
-            let rig = MeasRig::of(ratio);
-            for rise in [1.5f64, 2.5, 4.0] {
-                out.push(ets_meas_case(&rig, rise, &plan, &mut u, &mut pe));
-            }
-        }
-        (out, (pe.sum / pe.n.max(1) as f64, (pe.sq / pe.n.max(1) as f64).sqrt()))
-    }
-
-    /// The runs' table (one line per case) and the keep-rule counts over the 9 cases of ratios 5,
-    /// 10, 20 (40 printed): (ETS rms error at ready <= 10 % of the rise, <= half the single-capture
-    /// rms error, mean records to ready <= 2x mean records to Lock).
-    fn ets_meas_judge(what: &str, runs: &[Vec<MeasCase>]) -> (u32, u32, u32) {
-        let (mut within, mut half, mut recs) = (0, 0, 0);
-        for c in 0..runs[0].len() {
-            let (rise, ratio) = (runs[0][c].rise, runs[0][c].ratio);
-            let col =
-                |f: &dyn Fn(&MeasCase) -> f64| runs.iter().map(|r| f(&r[c])).collect::<Vec<f64>>();
-            let mean = |v: &[f64]| v.iter().sum::<f64>() / v.len() as f64;
-            let rms = |v: &[f64]| (v.iter().map(|x| x * x).sum::<f64>() / v.len() as f64).sqrt();
-            let (lk, rd) = (mean(&col(&|t| t.lock as f64)), mean(&col(&|t| t.ready as f64)));
-            let (e_ets, e_single) = (rms(&col(&|t| t.ets)), rms(&col(&|t| t.single)));
-            std::println!(
-                "{what} rise {rise} ratio {ratio}: lock {lk:.1} rec, ready {rd:.1} rec ({:.2}x); ETS rms {e_ets:.3} ({:.1} %), single rms {e_single:.3} ({:.1} %), ETS/single {:.2}",
-                rd / lk,
-                100.0 * e_ets / rise,
-                100.0 * e_single / rise,
-                e_ets / e_single
-            );
-            if ratio != 40 {
-                within += u32::from(e_ets <= 0.1 * rise);
-                half += u32::from(e_ets <= 0.5 * e_single);
-                recs += u32::from(rd <= 2.0 * lk);
-            }
-        }
-        let met = within == 9 && half >= 6 && recs == 9;
-        std::println!(
-            "{what}: within 10 % {within}/9, <= half the single error {half}/9, ready <= 2x lock {recs}/9 -> {}",
-            if met { "KEEP" } else { "fail" }
-        );
-        (within, half, recs)
-    }
-
-    /// Keep rule of the rise-time accuracy, 16 runs: at the first locked record ETS rise error <=
-    /// 10 % of the true rise in all 9 cases and <= half the single-capture error in >= 6 of 9
-    /// (ratios 5, 10, 20: 25 is no fw INTERP ratio, 40 printed). Result (rms over the runs at
-    /// lock): within 10 % 9/9, half 5/9 -> NOT met, no fw change; the 64-record rms after lock
-    /// meets it (8/9). A change that makes the first-locked ETS rise meet the rule fails here
-    /// (re-open the question), so does an ETS steady-state rise error above 10 %.
+    /// The locked trace of an edge of 1.5, 2.5 and 4 samples gives its rise time within 10 % at
+    /// every ETS ratio (the mean of 16 runs' rms error).
     #[test]
-    fn ets_meas_d2_rise_keep_rule() {
-        let runs: Vec<Vec<MeasCase>> =
-            (0..16u64).map(|s| ets_meas_run(s, 0, false, 64).0).collect();
-        let (within, half, _) = ets_meas_judge("at lock", &runs);
-        for c in 0..runs[0].len() {
-            let (rise, ratio) = (runs[0][c].rise, runs[0][c].ratio);
-            let steady = runs.iter().map(|r| r[c].ets_rms).sum::<f64>() / runs.len() as f64;
-            let single = runs.iter().map(|r| r[c].single_rms).sum::<f64>() / runs.len() as f64;
-            std::println!(
-                "rise {rise} ratio {ratio}: 64-rec rms ETS {steady:.3} single {single:.3}"
-            );
-            assert!(
-                steady <= 0.1 * rise,
-                "rise {rise} ratio {ratio}: ETS steady rise error {steady:.3} > 10 %"
-            );
-        }
-        assert!(
-            within < 9 || half < 6,
-            "rise keep rule now met at first lock ({within}/9, {half}/9): re-open the question"
-        );
-    }
-
-    /// Ready variants, 16 runs per variant, judged by `ets_meas_judge`.
-    /// Variant 1: ready = Lock + every trigger-lane bin hit >= k times (k = 1, 2, 4), the measured
-    /// placement. Variant 2 (variant 1 fails for every k): the same with the true placement
-    /// (`exact`, bin placement error 0), at lock (k = 0) and k = 1, 2, 4. Result: variant 1
-    /// accuracy met for k = 1, 2, 4 (within 10 % 9/9; half the single error 6/9, 8/9, 9/9) but
-    /// records to ready 3.9-5.4x (k 1), 5.8-9.6x (k 2), 10.2-14.3x (k 4) the records to Lock (0/9
-    /// <= 2x: filling every residue class is a coupon collection, ~n ln n records for n classes,
-    /// Lock allows 3-bin gaps) -> fail for every k. Variant 2: `with_place` placement error against
-    /// the truth mean ~0, rms 0.92 columns (noise jitter); with it forced to 0 the at-lock rule is
-    /// still 9/9, 5/9 (ratio 5 rise 4: ETS/single 1.14): the first-lock error is the one-hit noisy
-    /// bins and the gaps, not the placement -> the rise-time question closes (no trigger-fraction
-    /// register). A change that makes a variant 1 variant meet the keep rule fails here (re-open
-    /// the ready variants).
-    #[test]
-    fn ets_meas2_ready_k_keep_rule() {
-        let mut d9_met = false;
-        for (exact, ks) in [(false, &[1u16, 2, 4][..]), (true, &[0u16, 1, 2, 4][..])] {
-            for &k in ks {
-                let (mut runs, mut pm, mut pe) = (Vec::new(), 0.0, 0.0);
-                for s in 0..16u64 {
-                    let (r, (m, e)) = ets_meas_run(s, k, exact, 1);
-                    runs.push(r);
-                    (pm, pe) = (pm + m / 16.0, pe + e / 16.0);
-                }
-                let what = std::format!("{} k {k}", if exact { "D10 place exact" } else { "D9" });
-                std::println!(
-                    "{what}: with_place placement error against the truth mean {pm:+.3} rms {pe:.3} columns"
-                );
-                let (within, half, recs) = ets_meas_judge(&what, &runs);
-                if !exact {
-                    d9_met |= within == 9 && half >= 6 && recs == 9;
-                }
+    fn locked_ets_rise_time_is_within_10_percent() {
+        const RUNS: u64 = 16;
+        let cases = [5u16, 10, 20, 40].map(|r| [1.5f64, 2.5, 4.0].map(|rise| (r, rise)));
+        let mut sums = [0.0; 12];
+        for run in 0..RUNS {
+            let mut seed = 0x0e75_3ea5_u64 ^ run.wrapping_mul(0x9e37_79b9_7f4a_7c15);
+            let mut u = move || {
+                seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+                ((seed >> 11) as f64 + 0.5) / (1u64 << 53) as f64
+            };
+            for (sum, &(ratio, rise)) in sums.iter_mut().zip(cases.as_flattened()) {
+                *sum += locked_rise_error(&MeasRig::of(ratio), rise, &mut u);
             }
         }
-        assert!(!d9_met, "ready keep rule now met for some k: re-open the ready variants");
+        for (sum, &(ratio, rise)) in sums.iter().zip(cases.as_flattened()) {
+            let error = sum / RUNS as f64;
+            assert!(error <= 0.1 * rise, "rise {rise} ratio {ratio}: rise error {error:.3}");
+        }
     }
 }

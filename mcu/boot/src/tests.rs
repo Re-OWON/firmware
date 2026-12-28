@@ -3,7 +3,6 @@
 //! named after it.
 
 use crate::layout::*;
-use crate::loader::{self, NoLoader};
 use crate::package::{Refused, check, check_vectors};
 use crate::update::{Failure, boot, host_brought_package, update, valid_app};
 use crate::{Chip, FlashFault, ReadFault, ReadOnly, Source, crc, u32_at};
@@ -30,7 +29,7 @@ enum Op {
 /// 512 KB of flash with the FMC rules of the GD32F303 (2 KB pages; a word programs only when
 /// erased).
 #[derive(Clone)]
-struct Model {
+pub(crate) struct Model {
     mem: Vec<u8>,
     ops: Vec<Op>,
     /// Power fails during operation number n (0-based): it is done halfway, nothing works after it.
@@ -42,7 +41,7 @@ struct Model {
 }
 
 impl Model {
-    fn new() -> Model {
+    pub(crate) fn new() -> Model {
         let mut mem = vec![0xFF; 0x80000];
         // stand-ins for the bootloader, the status page and the calibration pages: any change shows
         mem[..(APP_BASE - FLASH) as usize].fill(0xB0);
@@ -119,7 +118,7 @@ impl Chip for Model {
 }
 
 /// CRC-32 written down a second time, bit by bit over bytes (zlib form).
-fn zlib(bytes: &[u8]) -> u32 {
+pub(crate) fn zlib(bytes: &[u8]) -> u32 {
     !bytes.iter().fold(u32::MAX, |crc, &byte| {
         (0..8).fold(
             crc ^ u32::from(byte),
@@ -936,153 +935,7 @@ fn boot_time_added_by_the_app_check_is_at_most_150_ms() {
     assert!(fast_clock <= 150.0 && crystal_failed <= 150.0);
 }
 
-// ----------------------------------------------------------- the RAM loader start from the drive
-
-/// A RAM loader image of `len` bytes with `header` and the CRC-32 (zlib) that fits its bytes, the
-/// CRC word read as zero (as `settings::loader_image::check` computes it).
-fn ramload_with(header: loader_image::Header, len: usize) -> Vec<u8> {
-    let mut img: Vec<u8> = (0..len).map(|i| (i * 13 + 7) as u8).collect();
-    img[..loader_image::LEN].copy_from_slice(&header.pack(0));
-    let crc = zlib(&img);
-    img[..loader_image::LEN].copy_from_slice(&header.pack(crc));
-    img
-}
-
-/// A good RAM loader image linked at `LINK_ADDR` with `entry_offset`.
-fn ramload(len: usize, entry_offset: u32) -> Vec<u8> {
-    ramload_with(
-        loader_image::Header {
-            link_addr: loader_image::LINK_ADDR,
-            entry_offset,
-            image_length: len as u32,
-            loader_version: 3,
-        },
-        len,
-    )
-}
-
-/// `loader::load` of the file `1:/RAMLOAD.BIN` from `files`, with the image buffer that stands for
-/// the RAM at `LINK_ADDR`.
-fn load(model: &mut Model, files: &[(&str, Vec<u8>)]) -> Result<u32, NoLoader> {
-    let drive = Drive::new(drive(files));
-    let mut image = Box::new([0u8; loader_image::MAX_LEN]);
-    loader::load(model, &mut ReadOnly(drive), &mut image)
-}
-
-/// The bootloader does not start a loader from `files`; the cause is `why`. The caller (run.rs)
-/// serves the rescue drive, exactly as without a file.
-fn loader_refused(files: &[(&str, Vec<u8>)], why: NoLoader) {
-    let mut model = Model::new();
-    assert_eq!(load(&mut model, files), Err(why));
-}
-
-#[test]
-fn the_bootloader_starts_a_good_ram_loader_read_straight_to_its_link_address() {
-    let img = ramload(2000, 0x41);
-    let mut model = Model::new();
-    let drive = Drive::new(drive(&[("RAMLOAD.BIN", img.clone())]));
-    let mut image = Box::new([0u8; loader_image::MAX_LEN]);
-    let entry = loader::load(&mut model, &mut ReadOnly(drive), &mut image).unwrap();
-    // the branch target is LINK_ADDR + entry_offset
-    assert_eq!(entry, loader_image::LINK_ADDR + 0x41);
-    // read straight to LINK_ADDR and left byte for byte as on the drive (the check puts the CRC
-    // word back)
-    assert_eq!(&image[..img.len()], &img[..]);
-    assert!(image[img.len()..].iter().all(|&b| b == 0), "nothing written past the image");
-}
-
-#[test]
-fn refuses_a_ram_loader_with_a_damaged_header() {
-    let mut img = ramload(2000, 0x41);
-    img[0] ^= 0xFF; // the magic
-    loader_refused(&[("RAMLOAD.BIN", img)], NoLoader::Image(loader_image::Refusal::NoHeader));
-}
-
-#[test]
-fn refuses_a_ram_loader_linked_at_another_address() {
-    let img = ramload_with(
-        loader_image::Header {
-            link_addr: loader_image::LINK_ADDR - 0x2000,
-            entry_offset: 0x41,
-            image_length: 2000,
-            loader_version: 3,
-        },
-        2000,
-    );
-    loader_refused(&[("RAMLOAD.BIN", img)], NoLoader::Image(loader_image::Refusal::LinkAddress));
-}
-
-#[test]
-fn refuses_a_ram_loader_with_a_wrong_crc() {
-    let mut img = ramload(2000, 0x41);
-    img[1000] ^= 1; // a code byte after the header: the stored CRC does not match it
-    loader_refused(&[("RAMLOAD.BIN", img)], NoLoader::Image(loader_image::Refusal::Crc));
-}
-
-#[test]
-fn refuses_a_ram_loader_file_longer_than_the_image_region() {
-    // one byte past MAX_LEN: refused before a byte is read (the buffer is exactly MAX_LEN)
-    let img = ramload(loader_image::MAX_LEN + 1, 0x41);
-    loader_refused(&[("RAMLOAD.BIN", img)], NoLoader::Image(loader_image::Refusal::Length));
-}
-
-#[test]
-fn refuses_a_ram_loader_file_too_short_for_a_header() {
-    let img = vec![0xAAu8; loader_image::LEN - 1];
-    loader_refused(&[("RAMLOAD.BIN", img)], NoLoader::Image(loader_image::Refusal::Length));
-}
-
-#[test]
-fn no_such_file_and_an_unreadable_drive_both_leave_the_rescue_drive() {
-    // no file at all
-    loader_refused(&[("OTHER.BIN", vec![0; 100])], NoLoader::NoFile);
-    // a drive that answers no read: the mount fails, nothing is started
-    #[derive(Clone)]
-    struct DeadDrive;
-    impl Source for DeadDrive {
-        fn read(&mut self, _: u32, _: &mut [u8]) -> Result<(), ReadFault> {
-            Err(ReadFault)
-        }
-    }
-    let mut model = Model::new();
-    let mut image = Box::new([0u8; loader_image::MAX_LEN]);
-    assert_eq!(
-        loader::load(&mut model, &mut ReadOnly(DeadDrive), &mut image),
-        Err(NoLoader::NoFile)
-    );
-}
-
-#[test]
-fn a_held_system_key_serves_the_rescue_drive_and_never_the_ram_loader() {
-    // run.rs attempts the loader only inside the `!(rescue_key_held ...)` guard: a held System key
-    // makes the guard false, so the whole block (the package update and the loader) is skipped and
-    // the rescue drive is served, whatever file is on the drive.
-    let run = sources().into_iter().find(|(name, _)| name == "run.rs").unwrap().1;
-    let guard = run.find("!(rescue_key_held").expect("the key guard");
-    let load_at = run.find("loader::load").expect("the loader start");
-    let jump_at = run.find("jump_loader").expect("the loader jump");
-    let rescue_at = run.find("no_app(chip").expect("the rescue / wait that follows");
-    assert!(guard < load_at && load_at < jump_at, "the loader start sits inside the key guard");
-    assert!(jump_at < rescue_at, "the loader is tried before the rescue drive is served");
-}
-
-#[test]
-fn a_valid_app_or_a_package_is_served_as_before_with_a_ram_loader_file_present() {
-    let loader_file = ("RAMLOAD.BIN", ramload(2000, 0x41));
-    // a valid app, not armed: it starts, nothing is flashed, the loader file is never read
-    let app = image(9000, 1);
-    let mut model = unit(&app);
-    let disk = Drive::new(drive(&[loader_file.clone(), ("REOWON.UPP", file(&app))]));
-    assert!(boot(&mut model, 0, || Some(disk.clone()), &mut [0; SECTOR]).is_some());
-    assert!(model.ops.is_empty());
-    // an armed package is checked and written as before, the loader file beside it
-    let new = image(7000, 2);
-    let mut model = unit(&image(3000, 1));
-    model.arm(true);
-    let disk = Drive::new(drive(&[loader_file, ("REOWON.UPP", file(&new))]));
-    assert!(start(&mut model, &disk));
-    assert_eq!(model.app(new.len()), new);
-}
+// ----------------------------------------------------------- the RAM of the RAM loader
 
 #[test]
 fn the_link_script_frees_the_ram_loader_image_region() {
@@ -1108,6 +961,7 @@ const NOT_IMAGE_SOURCES: &[(&str, &str)] = &[
     ("tests_areas.rs", "test code, not in an image"),
     ("tests_garbage.rs", "test code, not in an image"),
     ("tests_install.rs", "test code, not in an image"),
+    ("tests_load.rs", "test code, not in an image"),
     ("tests_rescue_usb.rs", "test code, not in an image"),
     ("tests_restore.rs", "test code, not in an image"),
 ];

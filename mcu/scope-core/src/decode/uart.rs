@@ -498,6 +498,23 @@ mod tests {
         }
     }
 
+    /// A read that starts inside a byte: the next byte is listed after an idle of `frame_bits` - 1
+    /// bits, though the start falls on a data bit whose mis-framed byte would last into that idle.
+    #[test]
+    fn a_read_from_inside_a_byte_lists_the_byte_after_a_short_idle() {
+        // data bits 1 to 7 of 0x7F and its stop bit, 9 idle bits, then 55 A7 back to back
+        let rec = line("1111110 1 111111111 0 10101010 1 0 11100101 1 11", RATE, BAUD);
+        let mut u = Uart::new(
+            cfg(BAUD, Bits::Eight, Parity::None, RATE),
+            Range::from_codes(LO, HI).threshold().unwrap(),
+        )
+        .unwrap();
+        u.wait_idle();
+        let mut l = EntryList::new();
+        u.feed_pops(&mut l, &pops(&rec));
+        assert_eq!(summary(l.entries()), [(0x55, Fault::None), (0xA7, Fault::None)]);
+    }
+
     /// Window edge (unit run, window 55 1A 0A 55 A7 ..): a decode STARTING at a sample inside a
     /// frame of the back-to-back burst locks on a data bit's falling edge and mis-frames until the
     /// burst's idle gap: up to 3 bytes (start in bit 0..1 of the first frame: 55 1A 0A, the unit's

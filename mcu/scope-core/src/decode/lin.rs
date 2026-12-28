@@ -1,7 +1,5 @@
-//! LIN decode of a held record: pure, `no_std`, no heap, fixed RAM. The API the job calls
-//! (decode::job module doc "Decoder API"): `new` once the input lane's threshold is known, then
-//! `feed_pops` with the window's samples of the `Input` channel in order, entries into the job's
-//! list.
+//! LIN decode of a held record: pure, `no_std`, no heap, fixed RAM. One lane (the
+//! `Input` channel).
 //!
 //! Bytes: 8N1 at the Baud item (decode::menu), read by the UART's byte sampler
 //! (`decode::byte::ByteSampler`, shared, not copied). The break is told by the line's own level
@@ -141,7 +139,7 @@ impl Lin {
     fn step(&mut self, list: &mut EntryList, v: i16) {
         let idx = self.s.samples();
         let (edge, frame) = self.s.step_breaks(&mut self.since, v, !list.is_full());
-        if let Some(e) = edge.filter(|e| e.rising && self.s.lasts(e.at - e.from + 1, BREAK_BITS)) {
+        if let Some(e) = edge.filter(|e| e.rising && self.s.may_last(e.at - e.from, BREAK_BITS)) {
             self.end_frame(list, e.from);
             list.push(Entry::new(Kind::Break, e.from, e.at - 1, 0, Fault::None));
             self.st = St::Sync;

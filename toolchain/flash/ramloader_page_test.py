@@ -1,13 +1,12 @@
 #!/usr/bin/env python3
 """The Web Serial page of the RAM loader (ramloader.html) under node: its own script, taken out of the HTML, runs against the model
-(ramloader_model.py serve) through a fake navigator.serial, a virtual clock and a fake backup folder (ramloader_page_test.mjs).
+(ramloader_model_server.py) through a fake navigator.serial, a virtual clock and a fake backup folder (ramloader_page_test.mjs).
 This wrapper holds what only Python can say: the constants of ramloader_wire.py and ramloader.py, deadline samples and REOWON.UPP files
 built by toolchain/package (the oracle, written to a fresh temporary file for the node run). Without node the test FAILS (it never skips).
 Reads: ramloader.html, the modules named. Writes: a temporary oracle file. Opens no port. Run: python3 -I toolchain/flash/ramloader_page_test.py
 (cwd hds307s/)."""
 import json
 import os
-import random
 import shutil
 import struct
 import subprocess
@@ -30,10 +29,6 @@ COMMIT = "0123456789abcdef0123456789abcdef01234567"
 NODE_SECONDS = 120
 
 
-def blob(n, seed):
-    return random.Random(seed).randbytes(n)
-
-
 def upp_case(name, data):
     """A file and what `packer.parse` says of it: the fields, or the text of its refusal."""
     try:
@@ -47,7 +42,7 @@ def upp_case(name, data):
 
 
 def upp_cases():
-    app, image = blob(3000, 21), blob(70000, 22)
+    app, image = M.app_blob(3000, 21), M.fpga_blob(70000, 22)
     good = packer.build(app, COMMIT, 0x08006000, packer.Fpga(image, 0x1234, 3))
     only = packer.build(app, COMMIT, 0x08006000)
     bad_image = bytearray(good)
@@ -108,7 +103,7 @@ def main():
         with open(path, "w") as f:
             json.dump(oracle(), f)
         run = subprocess.run([node, os.path.join(HERE, "ramloader_page_test.mjs"), page_for_the_model(tmp), path,
-                              os.path.join(HERE, "ramloader_model.py")], timeout=NODE_SECONDS, check=False)
+                              os.path.join(HERE, "ramloader_model_server.py")], timeout=NODE_SECONDS, check=False)
     return run.returncode
 
 

@@ -3,7 +3,7 @@ name = "memmove"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
-description = "memmove and its ARM run-time ABI names of the app (`fw`; the RAM loader has its own in `ramloader/src/mem.rs`): a short word loop where ranges overlap; no_std, no dependency"
+description = "memmove and its ARM run-time ABI names of the app (`fw`; the bootloader and the RAM loader link `memloops`): a short word loop where ranges overlap; no_std, no dependency"
 
 [lints]
 workspace = true

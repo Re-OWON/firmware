@@ -25,6 +25,8 @@ mod options_tests;
 pub mod patterns;
 pub mod spi;
 pub mod table;
+#[cfg(test)]
+mod test_support;
 pub mod text;
 /// UART decode of a held record: pure, chunked input, into the job's 64-entry list.
 pub mod uart;

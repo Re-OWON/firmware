@@ -26,7 +26,7 @@ impl TakeRunner<'_> {
         ms: u32,
         who: scope_core::readout::Holder,
     ) -> Result<bool, &'static str> {
-        let RunRecord { setup, held, view: rec } = record;
+        let RunRecord { setup, view: rec } = record;
         self.abort(&mut bus);
         // the claim of the run (the table: console start / loop run); a refusing holder = busy
         let Some(claim) = self.readout.claim(who) else { return Err("read-out busy") };
@@ -36,9 +36,6 @@ impl TakeRunner<'_> {
         // it)
         let decode = reads.decode.filter(|_| fft.take.is_none());
         let Some(s) = setup else { return Err("no acquisition") };
-        if !held {
-            return Err("record not held (STOP or a finished Single first)");
-        }
         // the window the fw wrote for this setup (start.rs / acquire::pan), panned records included
         let win = scope_core::setup::display_window(s, &rec);
         let plan = self.plan_run(s, rec.gen, win, &fft, decode, ms)?;

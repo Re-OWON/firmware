@@ -6,7 +6,7 @@
 pub mod crc;
 pub mod install;
 pub mod layout;
-pub mod loader;
+pub mod load;
 pub mod original_backup;
 pub mod package;
 pub mod restore;
@@ -25,6 +25,8 @@ mod tests_areas;
 mod tests_garbage;
 #[cfg(test)]
 mod tests_install;
+#[cfg(test)]
+mod tests_load;
 #[cfg(test)]
 mod tests_rescue_usb;
 #[cfg(test)]

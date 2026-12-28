@@ -2,10 +2,7 @@
 //! Pure values; the tests are in key_tests.rs.
 
 use crate::acq::Depth;
-use crate::decode::{
-    self,
-    menu::{DecodeItem, DecodeOptions, PackedOptions},
-};
+use crate::decode::menu::{DecodeItem, DecodeOptions, PackedOptions};
 use crate::take::{DecodeTake, Lane};
 use crate::window::Window;
 
@@ -131,10 +128,10 @@ impl Key {
     /// The lanes read: both for I2C / SPI, else the decode input (0 = CH1 = FIFO_A, 1 = CH2 =
     /// FIFO_B).
     pub fn lanes(&self) -> Lanes {
-        if decode::menu::protocol(self.options.get()).two_lanes() {
+        if self.options.get().protocol.two_lanes() {
             Lanes::Both
         } else {
-            Lanes::One(u8::from(decode::menu::input_ch2(self.options.get())))
+            Lanes::One(u8::from(self.options.get().input_ch2))
         }
     }
 

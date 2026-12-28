@@ -1,7 +1,7 @@
 // The helpers of the page tests: the model of the loader over stdin/stdout, a virtual clock, a fake navigator.serial with real web streams
 // and a fake backup folder, one unit per Rig. Shared by ramloader_page_test.mjs and ramloader_page_shots.mjs (the shots build the states of
 // the page through the same Controller and the same fake port). `makeHarness` takes what the host has: the page's core `RL`, the oracle JSON
-// (USB id, baud rate) and the path of ramloader_model.py. Opens no port.
+// (USB id, baud rate) and the path of ramloader_model_server.py. Opens no port.
 import {spawn} from "node:child_process";
 import {createInterface} from "node:readline";
 import assert from "node:assert/strict";
@@ -19,11 +19,23 @@ export function blob(n, seed = 5) {
   return out;
 }
 
+function withBytes(image, at, bytes) {
+  image.set(bytes, at);
+  return image;
+}
 
-export function makeHarness({RL, ORACLE, modelPath}) {
+/** Images of the form the loader asks for: the vectors of an app, vectors and marker of our bootloader, the header of our FPGA image. */
+export const appBlob = (n, seed) => withBytes(blob(n, seed), 0, [0, 0, 1, 0x20, 1, 0x61, 0, 8]);
+export const bootBlob = (n, seed) =>
+  withBytes(withBytes(blob(n, seed), 0, [0, 0, 1, 0x20, 0x45, 1, 0, 8]), 0x40, new TextEncoder().encode("REOWBOOT"));
+export const fpgaBlob = (n, seed) =>
+  withBytes(withBytes(blob(n, seed), 0x20, [0xCC, 0x55, 0xAA, 0x33]), 0x38, [0xC3, 0, 0, 6, 0, 0, 0, 1]);
+
+
+export function makeHarness({RL, ORACLE, serverPath}) {
   class Model {
     constructor() {
-      this.child = spawn("python3", ["-I", modelPath, "serve"], {stdio: ["pipe", "pipe", "inherit"]});
+      this.child = spawn("python3", ["-I", serverPath], {stdio: ["pipe", "pipe", "inherit"]});
       this.waiting = []; this.inflight = 0;
       createInterface({input: this.child.stdout}).on("line", (line) => this.waiting.shift()(JSON.parse(line)));
       this.child.on("exit", () => { for (const w of this.waiting) w({error: "the model process ended"}); });
