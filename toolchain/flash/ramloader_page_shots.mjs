@@ -164,6 +164,13 @@ const BUILDERS = {
   },
   "12_second_click": async () => { const p = await starterPage(); await p.ok(p.c.startLoader()); return p.c.state; },
   "13_original_found": async () => { const p = await page(undefined, await originalUnit()); await p.ok(p.c.connect()); return p.c.state; },
+  "24_stock_firmware_connected": async () => {
+    const rig = await newUnit();
+    rig.startsFromStock();                        // a scope on the original firmware V8.8.2 (USB id 5345:1234)
+    const p = await page(undefined, rig);
+    await p.ok(p.c.connect());                    // card Connect, link "original", the Original firmware banner
+    return p.c.state;
+  },
   "14_first_install_ready": async () => (await firstInstallPage()).c.state,
   "15_writing_bootloader": async () => {
     let shown = null;
