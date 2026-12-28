@@ -298,10 +298,10 @@ fn choice_wraps_a_stored_phase_beyond_the_period() {
     assert_eq!((p, c.state()), (12, Some((12, phase::How::Stored))));
 }
 
-/// A paused choice stops before the scan, after the check of a stored phase; the next one scans
-/// without a second check and keeps the check's result. A stored phase that passes never pauses.
+/// A paused choice stops before the check of a stored phase and before the scan; the next one runs
+/// what the stored phase needs.
 #[test]
-fn choice_pauses_once_before_a_scan_it_needs() {
+fn choice_pauses_once_before_the_check_or_the_scan() {
     let cal = cal();
     let run = |c: &mut Choice, stored| {
         let host = Host::default();
@@ -311,13 +311,14 @@ fn choice_pauses_once_before_a_scan_it_needs() {
     for (stored, checked) in [(Stored::NoneStored, None), (Stored::Match(0), Some(Check::Glitch))] {
         let mut c = Choice::new();
         c.pause_before_scan();
-        assert_eq!((run(&mut c, stored), c.state(), c.check_result()), (None, None, checked));
+        assert_eq!((run(&mut c, stored), c.state(), c.check_result()), (None, None, None));
         assert_eq!((run(&mut c, stored), c.check_result()), (Some(15), checked));
         assert_eq!(c.take_scanned(), Some(15));
     }
     let mut c = Choice::new();
     c.pause_before_scan();
-    assert_eq!(run(&mut c, Stored::Match(12)), Some(12));
+    assert_eq!((run(&mut c, Stored::Match(12)), c.check_result()), (None, None));
+    assert_eq!((run(&mut c, Stored::Match(12)), c.take_scanned()), (Some(12), None));
     c.forget();
     assert_eq!(
         run(&mut c, Stored::NoneStored),
@@ -363,17 +364,24 @@ impl crate::Bus for Scope {
     }
 }
 
-/// The port of a start whose settings hold no phase.
-struct Unscanned {
+/// The port of a start whose settings hold `stored`.
+struct Settings {
+    stored: Stored,
     host: Host,
     readout: scope_core::readout::ReadOut,
 }
-impl StartPort for Unscanned {
+impl Settings {
+    fn holding(stored: Stored) -> Settings {
+        let readout = scope_core::readout::ReadOut::new();
+        Settings { stored, host: Host::default(), readout }
+    }
+}
+impl StartPort for Settings {
     fn cal(&self, _bw_limit: [bool; 2]) -> Option<Cal> {
         Some(cal())
     }
     fn stored(&self, _key: PhaseKey) -> Stored {
-        Stored::NoneStored
+        self.stored
     }
     fn readout(&self) -> &scope_core::readout::ReadOut {
         &self.readout
@@ -387,7 +395,7 @@ impl StartPort for Unscanned {
 /// was scanned on.
 #[test]
 fn a_clean_scan_of_a_start_is_taken_once_with_its_configuration() {
-    let port = Unscanned { host: Host::default(), readout: scope_core::readout::ReadOut::new() };
+    let port = Settings::holding(Stored::NoneStored);
     let (mut a, mut bus) = (Acquire::new(), Scope(eye(0, 0)));
     assert!(matches!(a.start(&mut bus, &port, &Setup::default()), Outcome::Started));
     let key = PhaseKey {
@@ -397,4 +405,24 @@ fn a_clean_scan_of_a_start_is_taken_once_with_its_configuration() {
     };
     assert_eq!(a.loaded_key(), Some(key));
     assert_eq!((a.take_scan(), a.take_scan()), (Some(CapPhase { key, phase: 15 }), None));
+}
+
+/// A paused start writes nothing, whatever the settings hold: the FPGA runs on with the setup the
+/// `Acquire` describes, not with the scan setup of a check that glitched. The next start checks or
+/// scans and starts.
+#[test]
+fn a_paused_start_writes_nothing_and_the_next_one_starts() {
+    for (stored, phase) in [
+        (Stored::Match(0), 15),  // glitches in its check: a scan
+        (Stored::Match(12), 12), // passes its check
+        (Stored::NoneStored, 15),
+    ] {
+        let port = Settings::holding(stored);
+        let (mut a, mut bus) = (Acquire::new(), Scope(eye(0, 0)));
+        a.pause_before_scan();
+        assert!(matches!(a.start(&mut bus, &port, &Setup::default()), Outcome::ScanDue));
+        assert_eq!((bus.0.writes(), a.phase().state()), (std::vec![], None), "{phase}");
+        assert!(matches!(a.start(&mut bus, &port, &Setup::default()), Outcome::Started));
+        assert_eq!(a.phase().state().map(|(p, _)| p), Some(phase));
+    }
 }

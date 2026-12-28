@@ -47,8 +47,9 @@ pub enum Outcome {
     },
     /// The calibration record did not parse (`StartPort::cal`): nothing written.
     NoCal,
-    /// The capture phase needs its scan of several seconds (`Acquire::pause_before_scan`): no user
-    /// setup written, nothing runs; the next start scans.
+    /// The capture phase has to be checked or scanned, which takes up to several seconds
+    /// (`Acquire::pause_before_scan`): nothing written, the FPGA runs on as before; the next start
+    /// does it.
     ScanDue,
     Started,
 }
@@ -250,8 +251,8 @@ impl Acquire {
         self.scanned.take()
     }
 
-    /// The next start returns `Outcome::ScanDue` in place of a scan the phase of the loaded
-    /// configuration needs, so that the caller can tell the user; one-shot.
+    /// The next start returns `Outcome::ScanDue` before the check or the scan the phase of the
+    /// loaded configuration needs, so that the caller can tell the user; one-shot.
     pub fn pause_before_scan(&mut self) {
         self.choice.pause_before_scan();
     }
