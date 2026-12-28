@@ -227,7 +227,7 @@ fn new_app<'a>(
 ) -> &'a mut app::command::App {
     // SAFETY: `slot` is valid for writes and aligned (a `&mut`); the write initialises it before
     // the reference to the App is made. A write through the pointer: `MaybeUninit::write` takes the
-    // App by value, a temporary of its size in this frame (measured 12-25: 1288 B more).
+    // App by value, a temporary of its size in this frame (1288 B more).
     let app = unsafe {
         slot.as_mut_ptr().write(app::command::App::fresh());
         slot.assume_init_mut()
@@ -294,13 +294,13 @@ pub(crate) fn init_acq(
         // the first start() checks the stored phase of its image instead of scanning
         acq.acquire.set_stored_phase(saver.saved.phase);
         // the generator opens with the saved shape, frequency, levels and load (output off,
-        // modulation Off as before)
+        // modulation Off)
         if let Some(g) = &saver.saved.gen {
             acq.app.restore_gen(g, acq.acquire.gen_cal().as_ref());
         }
         // the menu the user sees wins over a setup saved before the menu drove it (seen: Normal
         // shown 'Auto'), and the horizontal position / trigger level are clamped to the choices'
-        // record (put_choices + clamp_ranges, as before)
+        // record (put_choices + clamp_ranges)
         apply_menu(acq);
         acq
     }
@@ -317,7 +317,7 @@ pub(crate) fn init_power(slot: &'static mut MaybeUninit<PowerState>) -> &'static
                 input: ui::main_screen::PowerInput::default(),
                 bar_misses: 0,
                 power_polled_ms: 0u32.wrapping_sub(POWER_POLL_MS), // first poll in the first pass
-                // 8.x-LOWBAT: cutoff decision, console-forced reading (unit row), power-off time
+                // low battery: cutoff decision, console-forced reading (unit row), power-off time
                 // after the note.
                 low_battery: app::low_battery::LowBattery::new(),
                 battery_force: None,

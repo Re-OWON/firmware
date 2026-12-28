@@ -1,13 +1,9 @@
 //! Two handovers of the core state: taking over from the own bootloader at boot, and handing over
-//! to the rescue RAM loader when a staged image is started.
-//!
-//! The bootloader leaves PRIMASK 1, VTOR at its table, the clock up, PA1 high and the free watchdog
-//! running (from bare reset `main` starts it, `power::start_watchdog`); the app stops and resets
-//! whatever else may be left (`quiesce`). The RAM-loader start runs that same `quiesce`, then
-//! copies the staged image to its link address and branches to its entry (`start_loader`,
-//! `copy_and_jump`); the loader brings the core to a reset-clean
-//! state itself (ramloader/src/start.rs), so this path only detaches USB, masks, quiesces and
-//! jumps.
+//! to the rescue RAM loader when a staged image is started. The app stops and resets whatever the
+//! bootloader left (`quiesce`); the RAM-loader start runs the same `quiesce`, copies the staged
+//! image to its link address and branches to its entry (`start_loader`, `copy_and_jump`). What the
+//! bootloader leaves and why the loader path only detaches USB, masks, quiesces and jumps:
+//! `mcu/fw/README.md`.
 
 use core::ptr::write_volatile;
 use gd32f3::gd32f303 as pac;
@@ -115,8 +111,8 @@ pub fn quiesce(rcu: &pac::RCU, dma0: &pac::DMA0, dma1: &pac::DMA1, cp: &mut cort
     // so the ICPR write follows the reset pulses above. A SysTick tick that came due before
     // `__pre_init`'s cpsid (the own bootloader runs none) would stay pending in ICSR (PENDSTSET),
     // which neither SYST CSR nor the NVIC ICPR clears. The app has no SysTick handler, so the first
-    // `cpsie` (usb::enable_interrupt) took it on DefaultHandler (seen on the unit: FAULT_RECORD
-    // 'IRQ?' irqn -1). PendSV: same ICSR path, no handler either.
+    // `cpsie` (usb::enable_interrupt) took it on DefaultHandler (FAULT_RECORD
+    // 'IRQ?' showed irqn -1). PendSV: same ICSR path, no handler either.
     for icpr in cp.NVIC.icpr.iter().take(3) {
         // SAFETY: ICPR is a write-1-to-clear register of the core NVIC; clears the pending flags
         // after every line is disabled.

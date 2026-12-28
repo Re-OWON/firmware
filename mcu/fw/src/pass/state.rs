@@ -166,7 +166,7 @@ pub(crate) struct AcqState {
     /// read-out access), the last measurement per channel, the running AUTO key passes, the Trigger
     /// Center wait, the screen mode, the DMM link request, the generator screen state.
     pub(crate) app: app::command::App,
-    /// FPGA counter at the last measurement of `app.meas_last()`
+    /// Loop ms of the last measure tick (`pass::measure`), against `MEAS_PERIOD_MS`
     pub(in crate::pass) meas_at: u32,
     /// sequence number (take_run::LatestMeas::seq) of the last measurement counted by autoset /
     /// self-cal
@@ -291,7 +291,7 @@ pub(crate) struct UiState {
     /// The rule for a lost PLL lock and the time of its last poll (pass/image.rs `lock_poll`).
     pub(in crate::pass) lock_watch: fpgamap::lock::LockWatch,
     pub(crate) lock_polled_ms: u32,
-    /// The note line (UX B3, ui::note): shown by the result of a save, Self-cal, a refused GEN
+    /// The note line (`ui::note`): shown by the result of a save, Self-cal, a refused GEN
     /// step; every screen draws it last (draw_screen).
     pub(crate) note: ui::note::Note,
     /// The GEN preview curve of the shown setting; `pass_draw` updates it before the band sweep

@@ -24,7 +24,7 @@ usbd = { path = "../usbd", default-features = false }   # own GD32F303 USBD bus 
 usb-device = { workspace = true, features = ["control-buffer-256"] }
 usbd-serial = "0.2.2"
 # 4.0.0: handles the Bulk-Only Mass Storage Reset (host-to-device, `control_out`; 3.0.0 had it in `control_in`, never called
-# for it) and no longer panics on a short command block (parse_cb); the API is unchanged for us.
+# for it) and does not panic on a short command block (parse_cb); the API is unchanged for us.
 # The crate usbmsc, derived from usbd-storage 4.0.0, adds ScsiCommand::PreventAllowRemoval { prevent } (the stale-mount rule needs the
 # CDB bit; upstream drops it) + the status of a refused WRITE with its last data packet. The bootloader (boot/Cargo.toml) and the usbd
 # tests take the same crate.

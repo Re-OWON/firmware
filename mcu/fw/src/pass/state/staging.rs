@@ -18,7 +18,7 @@ pub(super) struct Staging {
     #[cfg(feature = "debug-cmds")]
     pub(super) scan_log: crate::acquire::ScanLog,
     /// Reserve so the staging view spans a whole image even when the two buffers above pack shorter
-    /// than `MAX_LEN` (today they do, by `STAGING_RESERVE` bytes). `.bss`: no flash cost, only RAM
+    /// than `MAX_LEN` (they do, by `STAGING_RESERVE` bytes). `.bss`: no flash cost, only RAM
     /// the stack would hold; 0 bytes once the two buffers reach `MAX_LEN` on their own.
     pub(super) reserve: MaybeUninit<[u8; STAGING_RESERVE]>,
 }

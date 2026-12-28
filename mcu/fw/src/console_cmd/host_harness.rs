@@ -1,16 +1,11 @@
-//! FWHOST host test harness of
-//! the fw. The fw's own boot (main.rs `boot`) and loop body (main.rs `main_pass`) run on the host:
-//! fpga-model `RegFile` as the FPGA bus (`HostFpga`, main.rs `Fpga`), the SPI0 drive as a RAM image
-//! (testdata/drive.rs; drive_flash.rs `host`), the DWT counter and the watchdog as host doubles
-//! (clock.rs `host`), the power key pressed by gpio.rs `host_power_key`, the USB classes on the
-//! USBD register model with a PC attached (usb.rs `host`); the GPIO ports, the RCU, the keypad, the
-//! DMM link's USART and DMA0 on register blocks in RAM (drivers `host`). The harness keeps no pass
-//! order of its own: a harness pass = one `main_pass` at the next fw time step. Console lines in,
-//! reply lines out (`Harness::line`): the PC sends the line's packets to the CDC port and reads its
-//! IN endpoint after every pass. A line of a domain whose handler reaches a driver without host
-//! double panics before it runs (no silent skip). Routed: the lines of `Harness::routed`. Test
-//! `fwhost_stdio` (ignored) = the harness as a stdin / stdout console for the unit's ETS /
-//! generator script (`--host`).
+//! Host test harness of the fw (`cargo test` builds this crate for the host): the fw's own `boot`
+//! and `main_pass` (main.rs) run on the host over doubles: fpga-model `RegFile` as the FPGA bus,
+//! the SPI0 drive as a RAM image, the DWT counter and the watchdog, the power key, the USB classes
+//! on the USBD register model with a PC attached, and the GPIO ports, RCU, keypad, DMM link USART
+//! and DMA0 on register blocks in RAM. A harness pass is one `main_pass` at the next fw time
+//! step; console lines go in and reply lines come out (`Harness::line`). A line of a domain whose
+//! handler reaches a driver without host double panics before it runs. The test `fwhost_stdio`
+//! (ignored) is the harness as a stdin / stdout console (`--host`). See `mcu/fw/README.md`.
 use crate::pass::state::{Buffers, Owners, Pending, UsbBufs};
 use crate::usbd_model::Handshake;
 use crate::{
@@ -578,8 +573,7 @@ mod tests {
         let _h = Harness::boot_bare(image);
         let after = drive_flash::host::image();
         assert_eq!(after[RECORD + 12..RECORD + 16], [0; 4], "record done");
-        // the clusters in use before the cut are linked as before (the boot's own files take free
-        // ones)
+        // the clusters in use before the cut stay linked (the boot's own files take free ones)
         let used = whole.iter().rposition(|&b| b != 0).unwrap();
         assert_eq!(after[FAT..FAT + used], whole[..used]);
         assert!(after[FAT + used + 8..FAT + fat::SECTOR].contains(&0), "free clusters again");

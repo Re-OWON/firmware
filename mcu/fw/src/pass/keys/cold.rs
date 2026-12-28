@@ -8,7 +8,7 @@ use ui::selfcal_note::SelfCalNote;
 /// Cold (mcu/fw/memory.x): runs once per accepted key press, never every pass. One key press, the
 /// panel's and the console's alike (a console key = a panel key by construction): `acts` false =
 /// the press only woke the backlight (event Ignored, `KeyNote::Wake`); else `menu_key`, the
-/// menu's `Do` act queued in `ui.act`, then Reference > Target / Display (8.x-REF). Returns the
+/// menu's `Do` act queued in `ui.act`, then Reference > Target / Display. Returns the
 /// event, the console note and whether a file read / REF upload ran (the LOOP? exempt flag), and
 /// what the app did beyond the menu (`KeyDid`, for the console reply).
 pub(crate) fn key_press(
@@ -270,7 +270,7 @@ pub(super) fn file_act(
             ui.menu.set_note(a, "Busy");
             ui.redraw.request();
         } else if let Some(o) = {
-            // the key preempts a take run (the loop is on by default; as a host read-out, B4
+            // the key preempts a take run (the loop is on by default; a host read-out reports
             // Failed)
             acq.take_run.abort(&mut hw.fpga);
             files.exports.csv.request(

@@ -1,35 +1,13 @@
 //! HDS307S MCU application (`hds307s-fw`): the firmware of the GD32F303 (Cortex-M4F, target
-//! thumbv7em-none-eabihf), started by the bootloader at the FLASH origin of fw/memory.x (flash
-//! layout: fw/memory.x). It drives the FPGA over the EXMC bus (fpga_bus.rs; register interface and
-//! acquisition logic: crate fpgamap), the LCD overlay (crate ui), the keys, the battery ADC, the
-//! multimeter chip (dmm_link.rs) and a USB composite device: mass storage on the SPI0 flash (drive
-//! `1:`, msc.rs), the CDC debug / rescue console (crate console: RAMLOADGO starts the
-//! RAM loader, REBOOT, `SCPI <msg>` lines, test commands) and USBTMC with the USB488 subclass
-//! (tmc.rs) with the SCPI engine (instrument.rs). Build (cwd `mcu/`): `~/.cargo/bin/cargo build
-//! --release -p hds307s-fw`; stack / fast-flash check: the stack-frame budget check in
-//! toolchain/flash/; flashed over SWD with the SWD app flash tool (toolchain/flash/). Update path
-//! without SWD: the RAM loader (console_cmd/ram_loader.rs). Without a valid app the bootloader
-//! itself offers the drive over USB (mcu/boot rescue.rs).
-//!
-//! Main loop (`main`, single-threaded; `boot` builds the state structs, then `main_pass` = a fixed
-//! schedule of pass functions; every step is bounded so one pass stays short, the watchdog is
-//! kicked per pass). State = `Hw` (drivers, a local of `main`) + the six owner structs of
-//! pass/state.rs (`AcqState`, `UiState`, `UsbState`, `FileState`, `PowerState`, `DiagState`, in the
-//! one `OWNERS` static, taken once by `take_owners`) + `Pending` (the cross-pass hand-offs, a local
-//! of `main`; each field names its producer -> consumer pass). `pass_power` returns `Pass` (the
-//! time of the pass), the later passes get it by value. Each pass function takes only the owners it
-//! uses (the schedule in `main` splits `State` into disjoint borrows; no function takes `State`,
-//! the console handlers included). The pass functions live in `pass/`; the schedule, with the
-//! reason of
-//! each position, is `main_pass` below (the order must stay: hand-offs of `Pending` and of the
-//! owners rely on it).
-//! The application state (`app::command::App`: user and acquisition setup, screen mode, last
-//! measurements, AUTO passes,
-//! Trigger Center wait, GEN screen state) is owned by `AcqState.app`; keys and SCPI both reach it
-//! through
-//! `App::apply` (crate `app`).
-// FWHOST: `cargo test` builds this crate for the host (console_cmd/host_harness.rs runs `boot` and
-// `main_pass`).
+//! thumbv7em-none-eabihf), started by the bootloader at the FLASH origin of `mcu/fw/memory.x`. It
+//! drives the FPGA over the EXMC bus (`fpga_bus.rs`; register sequences: crate fpgamap), the LCD
+//! overlay (crate ui), the keys, the battery ADC, the multimeter chip (`dmm_link.rs`) and a USB
+//! composite device: mass storage on the SPI0 flash, the CDC console (crate console) and USBTMC
+//! with the SCPI engine (`tmc.rs`, `instrument.rs`). `boot` builds the state, then `main_pass`
+//! runs a fixed schedule of bounded pass functions once per loop and kicks the watchdog.
+//! Build, update path, state ownership and the schedule: `mcu/fw/README.md`.
+// FWHOST in a comment of this crate marks code that exists for the host test harness only: `cargo
+// test` builds the crate for the host and `host_harness.rs` runs `boot` and `main_pass`.
 #![cfg_attr(not(test), no_std)]
 #![cfg_attr(not(test), no_main)]
 // the boot and driver paths main uses are not built in the host test
@@ -377,7 +355,7 @@ fn main() -> ! {
     let mut s = boot(&mut hw, slots, bufs, &mut pending);
     // Attach only now: the host's first descriptor read must find the main loop polling; attached
     // before the boot acquisition start (CAPPHASE scan) the reads went unanswered (-71) and the
-    // host gave up (swd_app_1104). USB events from here on are captured in the USBD interrupt, the
+    // host gave up. USB events from here on are captured in the USBD interrupt, the
     // poll below reads them. The guard of SYSTEM/TABLE.BIN against the PC's writes is armed before
     // the host can write (`table_guard_session`).
     drive::table_guard_session(
@@ -440,7 +418,7 @@ pub(crate) fn boot<'a>(
         acquire::generator::master_settings_crc(),
     );
     kick();
-    // the reference waveform file SYSTEM/NREF.BIN (8.x-REF): same rules, same call site, same lent
+    // the reference waveform file SYSTEM/NREF.BIN: same rules, same call site, same lent
     // block
     files
         .ref_io
@@ -473,7 +451,7 @@ pub(crate) fn boot<'a>(
     load_image(&mut ui.image, &mut ui.redraw, &mut hw.fpga); // image state once per image load
     image_features(&ui.image, acq);
     drop(kick);
-    // 8.x-REF no REF shown (an MCU reset keeps a running image's layer); power-up configuration:
+    // no REF shown (an MCU reset keeps a running image's layer); power-up configuration:
     // generator output on (acquire::start keeps the gen as set) -> off. first trace at power-up on
     // the interface v3 image (no write on any other image; console ACQ restarts it).
     image_loaded_start(hw, acq, ui, &mut files.ref_io, true); // acq_setup was None

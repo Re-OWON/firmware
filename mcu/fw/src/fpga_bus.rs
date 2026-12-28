@@ -5,7 +5,7 @@
 //! HYPOTHESIS: the order matters to the FPGA; swapping it would show. Register 0x49 = 1: design up.
 //! Timing (GD32F30x manual Rev 2.9 §21.3): extended mode A; the address leads NOE, and NOE stays
 //! high for the address setup time between reads (the FPGA filters the strobes and needs both); a
-//! read or write takes 15 HCLK.
+//! read takes 17 HCLK and a write 15 HCLK (see `SNTCFG0_READ`, `SNWTCFG0_WRITE`).
 
 use crate::gpio::PinMode;
 use crate::ports::{PortD, PortE};

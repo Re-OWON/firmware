@@ -57,7 +57,7 @@ pub(super) fn loop_start(
     // FFT pacing: the FFT take on every run (FFT rate = run rate; over a pending deferred compute
     // the run's FFT pops wait for it: fpgamap::take_run FftWait); a run with the decode read
     // keeps the last result when `start` can (same setup / take / window / view), else it carries
-    // the take too the Math trace (CH menu page 2) is on span lane 2 of this run when on
+    // the take too. The Math trace (CH menu page 2) is on span lane 2 of this run when on
     let u = acq.app.settings();
     let math = scope_core::chan_math::OpChoice::of(u.math_packed());
     acq.take_run.set_math(

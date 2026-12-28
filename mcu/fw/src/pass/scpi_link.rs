@@ -119,7 +119,7 @@ pub(crate) fn apply_ops(
     let done = {
         let mut page = ScanPage::new(&mut ui.sweep, ui.frame, dma, *clock);
         let (app, mut ports) = acq.app_view_paged(&mut *fpga, &mut page);
-        // 8.x-REF Display = what is shown
+        // Reference Display = what is shown
         app::scpi_link::apply_ops(app, &mut ports, i, |u| files.ref_io.sync_menu(u), ms)
     };
     let mut failed = done.failed;

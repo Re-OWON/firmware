@@ -43,7 +43,7 @@ const SWEEP_PASS_LIMIT: ui::sweep::PassLimit = ui::sweep::PassLimit {
 };
 /// The progress-bar percent (0x7D) of the running Self-cal / CSV save, None = no bar (also the
 /// FRAME? end line); a screenshot save shows no bar. The one task list (`task::list`).
-#[inline(always)] // per pass: stays in the main loop's fast flash (as before the move)
+#[inline(always)] // per pass: stays in the main loop's fast flash
 pub(crate) fn task_percent(
     selfcal: &SelfCalState,
     files: &FileState,

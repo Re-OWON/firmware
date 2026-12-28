@@ -26,7 +26,7 @@ const BAUD_REG: u32 = (APB1_HZ + dmm::BAUD / 2) / dmm::BAUD;
 const RING: usize = 256;
 // ISR-shared receive ring: the DMA writes it, the main loop reads it (`poll`).
 static mut RX_RING: [u8; RING] = [0; RING];
-/// No frame this long after the entry plan's TX_MODE = entry failed (own design). Unit dmmnocc: DCV
+/// No frame this long after the entry plan's TX_MODE = entry failed (own design). The DMM chip sends DCV
 /// frames 5 s after the power-up, so the wait is 5 s past that.
 pub const START_TIMEOUT_MS: u32 = 10000;
 /// Raw frames kept for `DMM?` (unit items: frame rate, bytes 1/4/5, OL bits).

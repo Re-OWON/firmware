@@ -10,9 +10,8 @@ use scope_core::acq::Depth;
 use scope_core::channel::ChannelId;
 
 /// Console lines of the take loop: single runs, loop mode, deferral and depth, run query,
-/// measurements. Cold, size: was optimize(speed) only for its frame (past 1024 B at opt-level z);
-/// the frame-heavy arms now have own frames (take_run_query_reply: the composite read-back;
-/// take_run_depth_reply: the restart).
+/// measurements. Cold, size: the frame-heavy arms have own frames (take_run_query_reply: the
+/// composite read-back; take_run_depth_reply: the restart).
 #[inline(never)]
 pub(super) fn console_take_run(
     out: &mut Line,

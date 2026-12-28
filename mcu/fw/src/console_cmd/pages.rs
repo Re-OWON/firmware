@@ -25,7 +25,7 @@ pub(super) fn console_pages(out: &mut Line, cmd: PageCmd, acq: &AcqState) {
     };
     match cmd {
         PageCmd::Spans(page) => {
-            // B3: only the finished run of the shown record
+            // only the finished run of the shown record
             match acq
                 .take_run
                 .current(acq.app.acq_setup().as_ref(), acq.acquire.engine.record())
@@ -67,7 +67,7 @@ pub(super) fn console_pages(out: &mut Line, cmd: PageCmd, acq: &AcqState) {
 /// console_pages's frame).
 #[inline(never)]
 fn raw_page(out: &mut Line, page: u8, acq: &AcqState) {
-    // B3: only the finished RAW run of the shown record
+    // only the finished RAW run of the shown record
     let gen = acq
         .take_run
         .current(acq.app.acq_setup().as_ref(), acq.acquire.engine.record())
@@ -87,7 +87,7 @@ fn fft_page(out: &mut Line, page: Option<u8>, acq: &AcqState) {
     let Some(page) = page else {
         return fft_summary_reply(out, acq.take_run.latest_fft(setup.as_ref(), rec).as_ref());
     };
-    // B3: only the finished run of the shown record
+    // only the finished run of the shown record
     let gen = acq.take_run.current(setup.as_ref(), rec).map(|c| c.1);
     fft_page_reply(out, gen.and(acq.take_run.fft()).map(|f| f.cols.as_slice()), page);
 }

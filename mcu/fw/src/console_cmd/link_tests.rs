@@ -6,7 +6,7 @@ use crate::cdc_tx::TxQueue;
 use crate::usbd_model::Handshake;
 
 /// A terminal closed in mid-line, then a new terminal sends a new line: the reply holds only that
-/// line's answer (before: `ID?` + `ID?` was one line, "ERR unknown command").
+/// line's answer (not the broken line and the new one joined: "ERR unknown command").
 #[test]
 fn a_terminal_closed_in_mid_line_leaves_no_half_line_for_the_next() {
     let mut h = Harness::boot(drive_with(&[]));

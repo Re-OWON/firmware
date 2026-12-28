@@ -70,7 +70,7 @@ SECTIONS
   {
     KEEP(*(.preserved .preserved.*));
   } > PRESERVED
-} INSERT BEFORE .uninit; /* not AFTER: _stack_end = "." after .uninit must stay in RAM */
+} INSERT BEFORE .uninit;
 
 /* The cold list: code and tables that run on an event (a key press, a message, a file action, a page
    without the trace), never in every pass. INSERT AFTER .text puts it behind all other code, in the

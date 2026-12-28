@@ -93,7 +93,7 @@ pub(super) fn console_loop(
         LoopCmd::Bands => out.say(reply::numbers("BANDS", ui.sweep.band_us())),
         LoopCmd::Clear => {
             diag.clear_statistics();
-            // The sweep diagnostics restart with the pass statistics (max_band_us was since boot)
+            // The sweep diagnostics restart with the pass statistics
             ui.sweep.clear_slowest();
             // The deferred-pass counter, the full-sweep counter and the wall time restart too
             ui.sweep.clear_deferred();

@@ -1,19 +1,10 @@
-//! Crash handling for unattended SWD work (project rule: no watchdog reset while an ST-Link
-//! debugger is connected). The free watchdog (FWDGT) cannot be stopped once the bootloader started
-//! it, and a watchdog reset while the debugger is connected would end the session. So every crash
-//! path (HardFault, unhandled interrupt, panic) ends in `stop_here`:
-//! - debugger attached (DHCSR C_DEBUGEN): BKPT -> core halted; FWDGT is held while halted
-//!   (DBGMCU_CR FWDGT_HOLD, set by openocd's stm32f1x.cfg) -> the unit stays on and the debugger
-//!   sees the crash;
-//! - a debugger was used this power cycle but is gone (DBGMCU_CR FWDGT_HOLD still set; DBGMCU is
-//!   reset only by power-on): keep reloading FWDGT -> the unit stays on until a debugger attaches;
-//! - no debugger since power-on: no reload -> FWDGT reset -> the bootloader's reset stub re-raises
-//!   PA1 -> reboot; the third restart in a row ends in the USB rescue of the bootloader (settings
-//!   crash_count).
-//!
-//! The crash is recorded in `FAULT_RECORD` (.preserved RAM of memory.x: not touched by the
-//! bootloader, survives a system reset, lost at power-off; the debugger reads it by its symbol
-//! address).
+//! Crash handling for unattended SWD work (no watchdog reset while a debugger is connected). The
+//! free watchdog cannot be stopped once the bootloader started it, so every crash path (HardFault,
+//! unhandled interrupt, panic) ends in `stop_here`, which holds the unit, halts for a debugger or
+//! lets the watchdog reset it, as the debugger state decides. The crash is recorded in
+//! `FAULT_RECORD` (the `.preserved` RAM of memory.x: not touched by the bootloader, survives a
+//! system reset, lost at power-off; the debugger reads it by its symbol address). The three cases
+//! of `stop_here` and the third-restart rule: `mcu/fw/README.md`.
 
 use app::crash_record::{
     FaultRecord, FaultStatus, KIND_HARDFAULT, KIND_UNHANDLED_IRQ, frame_record, panic_calls,

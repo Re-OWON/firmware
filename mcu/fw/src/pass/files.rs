@@ -54,7 +54,7 @@ fn files_idle(w: &mut Work<'_>) -> bool {
 }
 
 /// The note of a finished slot change: "Saved to S<n>" only when the saver wrote the slot, else the
-/// write error (S1..S8 are as before; the item box's "Saving" goes either way).
+/// write error (the item box's "Saving" goes either way).
 #[inline(never)]
 fn slot_end_note(ui: &mut UiState, files: &mut FileState, ms: u32) {
     let Some(end) = files.saver.take_slot_end() else {
