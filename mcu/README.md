@@ -214,8 +214,8 @@ file `REOWON.UPP`: `docs/INSTALL.md`. The SWD flash script named below is not pu
 The app writes neither its own flash nor the FPGA images. The RAM loader does (`ramloader/README.md`): a program in RAM with its
 own USB serial port. The running app takes its image over the console (`RAMLOAD`, `RAMLOADW`, `RAMLOADGO`:
 `mcu/console/README.md`), checks it and starts it; `reowon.mjs` or the page then backs up the
-flash. `reowon.mjs install FILE --backup DIR` writes the bootloader, the app and the FPGA image out of the release file; the page
-takes the app and the FPGA image out of it.
+flash. Both take all of it out of the one release file: the loader they start, then the bootloader, the app and the FPGA image
+they write (`reowon.mjs start FILE`, `reowon.mjs install FILE --backup DIR`).
 
 FPGA images: slot A (offset 0 of the configuration flash) is the power-on image and the one an update writes. Slot B
 (`mcu/fpgamap/src/image.rs` SLOT_B) holds the failsafe image, reached through the record at 0x0D0000 (docs/18); the loader
