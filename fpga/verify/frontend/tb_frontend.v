@@ -1,13 +1,13 @@
-// frontend block tb (docs/32 §4; run by frontend/verify.sh): emitted frontend.v against a
-// behavioural model of the stock arithmetic (stock ADC input stage) and the rec/raw stream rules
-// (docs/31 §1). One line per failure ("BAD ..."), counts at the end.
+// frontend block tb (docs/32-frontend.md §4; run by frontend/verify.sh): emitted frontend.v against
+// a behavioural model of the arithmetic, the ADC input stage and the rec/raw stream rules
+// (docs/31-interfaces.md §1). One line per failure ("BAD ..."), counts at the end.
 `timescale 1ns/1ps
 `include "fields.vh"
 // FE_REC_D, FE_SETTLE_CLOCKS, LP_LATENCY, WRITE_GAP_MIN, FE_RESTART_CLOCKS (emit_n.py: from the
 // package, no typed copy)
 `include "frontend_n.vh"
 module tb_frontend;
-  localparam LAT = 7;                         // pad sample -> raw lane (docs/32 §2)
+  localparam LAT = 7;                         // pad sample -> raw lane (docs/32-frontend.md §2)
   reg clk = 0, rst = 0, restart = 0;
   reg [7:0] adc_a = 0, adc_b = 0;
   reg [`SETTINGS_W-1:0] settings = 0;
@@ -46,20 +46,20 @@ module tb_frontend;
   // rp = {second, packed}
   reg [7:0] ra [0:HM], rb [0:HM]; reg [16:0] ri [0:HM]; reg [1:0] rp [0:HM];
   integer last_valid = -1, interval = 1, last_idx = -1;
-  // packed SINGLE (docs/32): interleave, no PEAK, reload != 0 -> element = group a at two
-  // consecutive interval ends (lane 0 = n, lane 1 = n + 1), one element per 2 intervals; n_packed
-  // counts checked packed elements
+  // packed SINGLE (docs/32-frontend.md): interleave, no PEAK, reload != 0 -> element = group a at
+  // two consecutive interval ends (lane 0 = n, lane 1 = n + 1), one element per 2 intervals;
+  // n_packed counts checked packed elements
   integer span, n_packed = 0; reg packed;
   // the rec element leaves REC_D clocks after the clock behind its last raw beat
   localparam REC_D = `FE_REC_D;
   reg [7:0] ea, eb, mn_a, mx_a, mn_b, mx_b, l0, l1, l2, l3; reg [1:0] fmt;
   integer k, j, n;
-  // hi-res (docs/32 §2): 0x23 [4:1] = k, [0] = peak; outside PEAK a stored sample = (sum of the
-  // last min(2^k, interval) raw samples of its interval + 2^(k-1)) >> k. wr_cyc = clock of the last
-  // set_hires write: an element is checked only when the element before it left >= 8 clocks after
-  // the write (that element's end applied the new settings, 2 stage registers + REC_D + 1 < 8),
-  // raw.single likewise; n_chk = checked elements; kchg = a k change pending (set_k): an element
-  // may still carry k_old, at most 2 of them, then only the new k
+  // hi-res (docs/32-frontend.md §2): 0x23 [4:1] = k, [0] = peak; outside PEAK a stored sample =
+  // (sum of the last min(2^k, interval) raw samples of its interval + 2^(k-1)) >> k. wr_cyc = clock
+  // of the last set_hires write: an element is checked only when the element before it left >= 8
+  // clocks after the write (that element's end applied the new settings, 2 stage registers + REC_D
+  // + 1 < 8), raw.single likewise; n_chk = checked elements; kchg = a k change pending (set_k): an
+  // element may still carry k_old, at most 2 of them, then only the new k
   integer wr_cyc = -1000000, n_chk = 0, kk, k_old = 0, kchg = 0, kchg_old = 0, old_iv = 1, m_new, m_old;
   reg [7:0] e0, e1, o0, o1; reg [1:0] efmt;
   function [7:0] wmean(input integer endc, input integer kw, input integer len, input integer grp);
@@ -71,10 +71,10 @@ module tb_frontend;
       wmean = sum[7:0];
     end
   endfunction
-  // acquisition low-pass (docs/32): 0x23 [7:5] acq_lp = k; k != 0: raw (and so rec) = two cascaded
-  // 2^k-sample boxcars over the corrected samples, rounded, LP_LAT clocks after the unfiltered raw
-  // beat. SINGLE: the sequence a0 b0 a1 b1 .. (lane 0 = even samples); DUAL: per lane. ua/ub = the
-  // unfiltered raw (model) per clock.
+  // acquisition low-pass (docs/32-frontend.md): 0x23 [7:5] acq_lp = k; k != 0: raw (and so rec) =
+  // two cascaded 2^k-sample boxcars over the corrected samples, rounded, LP_LAT clocks after the
+  // unfiltered raw beat. SINGLE: the sequence a0 b0 a1 b1 .. (lane 0 = even samples); DUAL: per
+  // lane. ua/ub = the unfiltered raw (model) per clock.
   localparam LP_LAT = `LP_LATENCY;
   reg [7:0] ua [0:255], ub [0:255];
   integer lpk = 0, lps = 0, n_lp = 0;
@@ -86,7 +86,8 @@ module tb_frontend;
       else lp_x = lane ? $signed(ub[n & 255]) : $signed(ua[n & 255]);
     end
   endfunction
-  // u_n = (4 S1_n + 2L) >>> k (boxcar 1 in units 1/4 code + 1/2 code), out = (sum of the last L u) >>> (k + 2)
+  // u_n = (4 S1_n + 2L) >>> k (boxcar 1 in units 1/4 code + 1/2 code), out = (sum of the last L u)
+  // >>> (k + 2)
   function [7:0] lp_out(input integer tend, input integer lane);
     integer L, nend, i, j, s1, s2;
     begin
@@ -180,8 +181,8 @@ module tb_frontend;
   task set_acq(input integer div, input integer spc, input integer mode);
     begin
       @(negedge clk); #1; `F_SAMPLE_DIV = div; `F_INTERLEAVE = (spc >> 1) & 1; `F_PEAK = mode; lpk = 0;
-      // interface v3 (docs/46 §4): 0x20/0x21 = interval - 1 for every mode (the MCU doubles dual
-      // PEAK)
+      // interface v3 (docs/46-register-map.md §4): 0x20/0x21 = interval - 1 for every mode (the MCU
+      // doubles dual PEAK)
       interval = div + 1;
       skip = 3 * 16 + LAT + 4; last_valid = -1;
     end
@@ -345,7 +346,7 @@ module tb_frontend;
     // back to the default arithmetic, settled before the rows count as "arith" again
     set_arith(0, 0, 16'h0ff, 16'h0ff, 16'h100, 16'h100, 1024, 1024, 0, 0, 0); sweep(20, 0);
     clamp_rows = 0;
-    // stock-like corner settings over all 256 codes: offset, limits (incl. lo > hi), gains (> 1
+    // corner settings over all 256 codes: offset, limits (incl. lo > hi), gains (> 1
     // overflow, negative)
     set_arith(16'h0005, 16'h00fb, 16'h0050, 16'h007f, 16'h1b0, 16'h180, 1024, 1024, 0, 0, 0); sweep(600, 0);
     set_arith(16'h007f, 16'h0080, 16'h00c8, 16'h0f0, 16'h1f0, 16'h120, 2047, 1500, 0, 0, 0); sweep(600, 0);

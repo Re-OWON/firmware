@@ -1,15 +1,8 @@
-"""ramp_fit: the samples a take must hold when the ADC pads carry the cosim ramp (cosim_top.v: code
-= (c >> sh)[7:0], c + 1 per core clock), for the rows of truth.py that judge a whole take (ROLL,
+"""The samples a take must hold when the ADC pads carry the co-simulation ramp (cosim_top.v: code =
+(c >> sh)[7:0], c + 1 per core clock), for the rows of truth.py that judge a whole take (ROLL,
 ORDER, DEEP). The model is made from the list rows and the docs alone; only the clock of the first
 sample is free (one phase per take, the same in every lane), because the recorder starts at any
-time.
-
-A take is a row of units, each read from its beats (core clocks counted from the first beat of unit
-0):
-  raw        one sample at every interval of I = reload + 1 clocks (docs/32 section 1 rate; packed SINGLE: the samples of group a at
-             consecutive intervals, two per element, so one per interval as well)
-  PEAK       (min, max) over every clock of an interval (docs/32 section 1 PEAK; docs/47 section 2: minimum first)
-  zip pair   (max, min) over a group of zip_m1 + 1 samples; the groups start at the first sample of the window (docs/47 section 7.3)"""
+time. The units a take is made of: see take_unit."""
 
 
 class Unit:
@@ -23,7 +16,13 @@ class Unit:
 
 def take_unit(clocks, fmt, zip_m1):
     """the Unit of a take of format fmt at `clocks` core clocks per sample interval, or a reason
-    string (no model)"""
+    string (no model). A take is a row of units, each read from its beats (core clocks counted from
+    the first beat of unit 0; docs/32-frontend.md, docs/47-record-contract.md):
+      raw       one sample per interval of reload + 1 clocks (packed SINGLE: the samples of group a
+                at consecutive intervals, two per element, so one per interval as well)
+      PEAK      (min, max) over every clock of an interval, the minimum first
+      zip pair  (max, min) over a group of zip_m1 + 1 samples; the groups start at the first sample
+                of the window"""
     if fmt == "SINGLE" and clocks == 1:
         return "SINGLE at reload 0 has two samples per clock (LANESEQ judges it)"
     if fmt == "PEAK":

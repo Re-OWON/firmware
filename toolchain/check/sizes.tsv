@@ -19,10 +19,8 @@ fnlines	fpga/verify/trigger/ref_model.py	ser_directed_long	111
 fnlines	fpga/verify/trigger/ref_model.py	ser_random	117
 fnlines	fpga/verify/trigger/ref_model.py	ser_scan	101
 fnlines	fpga/verify/v3stim/replay.py	main	119
-fnlines	fpga/verify/v3stim/truth_status.py	none_rows	125
 filelines	fpga/verify/model/selftest.py	-	1261
-filelines	fpga/verify/trigger/ref_model.py	-	1746
-filelines	fpga/verify/v3stim/truth_selftest.py	-	992
+filelines	fpga/verify/trigger/ref_model.py	-	1730
 wide	fpga/verify/all.sh	-	1
 wide	fpga/verify/chip/flow_build.sh	-	4
 wide	fpga/verify/chip/flow_seed.sh	-	1
@@ -33,7 +31,6 @@ wide	fpga/verify/emit_sums_tree.sh	-	1
 wide	fpga/verify/facade/verify.sh	-	1
 wide	fpga/verify/lib.sh	-	1
 wide	fpga/verify/model/verify.sh	-	1
-wide	fpga/verify/slot_manager/verify.sh	-	1
 wide	fpga/verify/trigger/ref_model.py	-	2
 wide	toolchain/check/mcu_arch.sh	-	6
 wide	toolchain/flash/flashmap_test.py	-	6

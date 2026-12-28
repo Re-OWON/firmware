@@ -1,22 +1,10 @@
-"""Stimulus-truth rows: judges the replay pickles of the v3stim lists (<V3_DIR>/<list>.pkl, written
-by run.sh) against the ADC ramp of the co-simulation (cosim_top.v: value = (rca >> sh)[7:0], rca + 1
-per core clock). Prints 'ROW <name> <list>
-PASS|FAIL <detail>' per row (UIFRAME and UISHOT lines have their own form), last 'VERDICT v3stim-truth PASS|FAIL rows=p/n
-top=<sha of the replayed top, unknown for a pickle without it>'. Writes <list>_<n>.png of every LCD
-capture into V3_DIR.
-Usage: python3 -I fpga/verify/v3stim/truth.py [V3_DIR | --selftest]   (default fpga/build/v3stim/v3; --selftest =
-truth_selftest.py). Exit 0 = every row PASS, 1 = a row FAIL or no row.
-Rows and the function that states the rule of each:
-  truth.py         REGMAP regmap_check, TAKES judge, WORDS words_judge, EXTENT extent_judge, MONO mono_row, ORDER order_row,
-                   TRIG trig_row, FRESH fresh_row, MERGE merge_judge, RATE rates, APPLY apply_row
-  truth_text.py    SCALE scale_verdict
-  truth_centre.py  TRIGPOS CENTRE centre_rows, SEGCOUNT SEGPOS SEGTIME SEGREWIN seg_rows, LANE lane_row, LANESEQ lane_seq_row
-  truth_deep.py    ROLL roll_row, DEEP deep_rows
-  truth_trig.py    TQPOS TQHOLD tq_rows, HIRES LOWPASS acq_rows
-  truth_status.py  DONEANY TRIGWAIT EVRECDONE EVUNDER TRIGMEAN CMDFORCE REFPTR STATS TAKESHORT none_rows
-  truth_ui.py      UIFRAME UISHOT ui_rows, XYDOTS xy_rows, SPAN3EVENT span_rows
-  truth_gen.py     GENTABLE GENBURST GENMANUAL gen_rows, GENNOISE noise_rows
-  truth_ser.py     SERHIT SERMISS ser_rows, SERBUS bus_rows"""
+"""Stimulus-truth rows: judges the replay pickles <V3_DIR>/<list>.pkl of run.sh against the ADC ramp
+of the co-simulation (cosim_top.v: value = (rca >> sh)[7:0], rca + 1 per core clock). Prints a line
+'ROW <name> <list> PASS|FAIL <detail>' per row, last 'VERDICT v3stim-truth PASS|FAIL rows=p/n
+top=<sha>', and writes <list>_<n>.png of every LCD capture into V3_DIR. Exit 0 = every row PASS, 1 =
+a row FAIL or no row. The rows and the module of each: fpga/verify/README.md "Rows of truth.py".
+Usage: python3 -I fpga/verify/v3stim/truth.py [V3_DIR | --selftest]   (default
+fpga/build/v3stim/v3; --selftest = truth_selftest.py)"""
 import functools
 import importlib.util
 import os
@@ -31,7 +19,7 @@ from truth_centre import centre_rows, lane_row, lane_seq_row, seg_rows   # noqa:
 from truth_deep import deep_rows, roll_row   # noqa: E402
 from truth_gen import gen_rows, noise_rows   # noqa: E402
 from truth_rows import (  # noqa: E402
-    APPLY_ROWS, ROWS, fe_code, mean_step, reload_of, ring_elements, row, samples_per_clock, take_phases, take_rows)
+    APPLY_ROWS, Report, fe_code, mean_step, reload_of, ring_elements, samples_per_clock, take_phases, take_rows)
 from truth_ser import bus_rows, ser_rows   # noqa: E402
 from truth_status import none_rows   # noqa: E402
 from truth_text import list_regs, merge_phase, scale_verdict, span, takes_differ   # noqa: E402
@@ -60,11 +48,10 @@ def falls(seq, half):
 def rates(take, reload):
     """samples per ramp code per lane (median run length unit; a code held k ramp codes = k), one
     sample per interval: SINGLE at reload 0 has two samples per clock, so only the same pair sample
-    of each element counts there; at another reload every sample is an interval of its own (docs/46
-    row 0x22).
-    RATE: record (raw record window, no take compression): samples per ramp code = 2^sh /
-    (SAMPLE_RELOAD + 1) within 1 % (an output code held k ramp codes by the gain < 1 counts as k =
-    round(run / median run); first/last run excluded)."""
+    of each element counts there; at another reload every sample is an interval of its own
+    (docs/46-register-map.md row 0x22). RATE: record (raw record window, no take compression):
+    samples per ramp code = 2^sh / (SAMPLE_RELOAD + 1) within 1 % (an output code held k ramp codes
+    by the gain < 1 counts as k = round(run / median run); first/last run excluded)."""
     got = []
     for v in take["lanes"]:
         v = v[0::2] if take["fmt"] == "SINGLE" and reload == 0 else v
@@ -84,13 +71,13 @@ def rates(take, reload):
 def merge_judge(d):
     """MERGE of one record_single* pickle: (ok, detail). A SINGLE take (record_single: ramp bofs 64)
     is one lane, CH1 merged (a, b, a, b per element). Pair phase per take: sample 0 = pair sample a
-    (phase 0) or b (phase 1): the window starts at 2 x take_ref + lane + win_offset (docs/47 section
-    7.3), so either is legal and lane is in no register; the phase = the sign of the median
-    non-wrapping pair difference (b - a = +bofs x gain); a phase-1 take is judged from sample 1.
-    Then b - a within 2 codes of its median except at a wrap. WEAK: an a / b swap inside every
-    element reads as phase 1 here (sh 3: one ramp code spans several elements), so MERGE does not
-    tell the pair order; that check is the LANESEQ row (sh 0, every sample against the a, b model),
-    the trigger-lane placement the LANE row's."""
+    (phase 0) or b (phase 1): the window starts at 2 x take_ref + lane + win_offset
+    (docs/47-record-contract.md section 7.3), so either is legal and lane is in no register; the
+    phase = the sign of the median non-wrapping pair difference (b - a = +bofs x gain); a phase-1
+    take is judged from sample 1. Then b - a within 2 codes of its median except at a wrap. Not
+    shown: an a / b swap inside every element reads as phase 1 here (sh 3: one ramp code spans
+    several elements), so MERGE does not tell the pair order; that check is the LANESEQ row (sh 0,
+    every sample against the a, b model), the trigger-lane placement the LANE row's."""
     bofs = d["stim"].get("bofs", 0)
     bad, good = [], []
     w = list_regs(d["list"])
@@ -120,12 +107,12 @@ def merge_judge(d):
 
 def extent_judge(take, r):
     """EXTENT of one take made with the rows r (take_rows): (fault or None, text). Every take
-    outside roll (docs/47 sections 3, 4, docs/46 rows 0x16 / 0x18 / 0x1B; the APPLY rows as the last
-    APPLY event before the take left them): take_triggered (0x5D [15]) = 1; elements after the
-    trigger element, take_len - 1 - (take_ref - take_start) modulo the ring, = post exactly;
-    elements before it >= pre, or the ring full when pre + post + 1 is more than it holds (65536 >>
-    ring_log2 bytes, 2 per element, PEAK 4). A deep record under a stop request may be cut: only 1
-    <= take_len <= ring there."""
+    outside roll (docs/47-record-contract.md sections 3, 4, docs/46-register-map.md rows 0x16 / 0x18
+    / 0x1B; the APPLY rows as the last APPLY event before the take left them): take_triggered (0x5D
+    [15]) = 1; elements after the trigger element, take_len - 1 - (take_ref - take_start) modulo the
+    ring, = post exactly; elements before it >= pre, or the ring full when pre + post + 1 is more
+    than it holds (65536 >> ring_log2 bytes, 2 per element, PEAK 4). A deep record under a stop
+    request may be cut: only 1 <= take_len <= ring there."""
     ring = ring_elements(r[0x1B], take["fmt"])
     before = (take["take_ref"] - take["take_start"]) % ring
     after = take["take_len"] - 1 - before
@@ -143,21 +130,21 @@ def extent_judge(take, r):
     return None, text
 
 
-def fresh_row(name, d):
+def fresh_row(report, name, d):
     """FRESH: the lists without a TRIG row (acq_*, lane_single_*, record_single*, trig_*,
     boot_full): no take is the record of the take before it (takes_differ)."""
     n = len(d["takes"])
     again = [k for k in range(1, n) if not takes_differ(d, ring_elements, samples_per_clock, k)]
-    row("FRESH", name, n > 1 and not again,
+    report.row("FRESH", name, n > 1 and not again,
         "%d takes, the record of the take before: %s" % (n, again or "none"))
 
 
-def mono_row(name, lv):
+def mono_row(report, name, lv):
     """MONO of the lanes lv of every take: every lane follows the rising ramp: pair maxima and pair
     minima never fall except at a ramp wrap (a drop > half the lane's code span), and no rise > half
     the span; a sample = signed 8-bit code. A lane = the samples of one channel in time order
     (replay.py split_words): DUAL and PEAK two lanes with one sample per FIFO word each, SINGLE one
-    lane with two samples per word (docs/47 section 7.3)."""
+    lane with two samples per word (docs/47-record-contract.md section 7.3)."""
     bad = []
     for k, tl in enumerate(lv):
         for li, v in enumerate(tl):
@@ -166,14 +153,15 @@ def mono_row(name, lv):
                 bad.append("t%d l%d %d" % (k, li, n))
             elif name == "zip" and span(v) == 0:      # zip steps ramp codes: no flat lane
                 bad.append("t%d l%d flat" % (k, li))
-    row("MONO", name, not bad, "falls " + (", ".join(bad) if bad else "0"))
+    report.row("MONO", name, not bad, "falls " + (", ".join(bad) if bad else "0"))
 
 
-def order_row(name, d, lv):
+def order_row(report, name, d, lv):
     """ORDER of the lanes lv of every take: PEAK lists: every pair of a ZIP take is (max, min)
     (first >= second), pairs that straddle a wrap excluded; the raw PASS take 1 of centre_peak_zip:
-    every element of both lanes = (min, max) of the ramp over its interval (docs/47 section 2:
-    minimum first) at one phase (take_phases), so a record without peak detection fails."""
+    every element of both lanes = (min, max) of the ramp over its interval
+    (docs/47-record-contract.md section 2: minimum first) at one phase (take_phases), so a record
+    without peak detection fails."""
     bad = []
     raw = name.startswith("centre_")      # take 1 = raw PASS take: the ramp model
     for k, tl in enumerate(lv[:1] if raw else lv):
@@ -184,11 +172,11 @@ def order_row(name, d, lv):
             if nb:
                 bad.append("t%d l%d %d/%d min-first" % (k, li, nb, len(prs)))
     fit = take_phases(d, 1)[:2] if raw and len(lv) == 2 else ("takes %d (want 2)" % len(lv) if raw else None, "")
-    row("ORDER", name, not bad and not fit[0], "out-of-order pairs " + (", ".join(bad) if bad else "0")
+    report.row("ORDER", name, not bad and not fit[0], "out-of-order pairs " + (", ".join(bad) if bad else "0")
         + ("; t1 (min, max) of the ramp model: %s" % (fit[0] or fit[1]) if raw else ""))
 
 
-def trig_row(name, d, lv):
+def trig_row(report, name, d, lv):
     """TRIG of the lanes lv of every take: triggered, not free-running: take 0 = take 1 within 1
     code + one sample's mean step (sampling phase) on the 9 pairs around the record centre (the
     takes start at different ramp phases, so equality needs the level trigger; take 1 = a new
@@ -209,14 +197,14 @@ def trig_row(name, d, lv):
     # + one element of trigger-to-sample phase
     tol = 1 + int(max(mean_step(v[0::2]) for v in lv[0]))
     ok = max(diffs) <= tol and (not need_move or moving[0] > 0) and new
-    row("TRIG", name, ok, "take0-take1 max |diff| per lane %s (tol %d) around sample %d%s%s"
+    report.row("TRIG", name, ok, "take0-take1 max |diff| per lane %s (tol %d) around sample %d%s%s"
         % (diffs, tol, cen, " centre pair span %d" % moving[0] if need_move else "",
            "" if new else "; take 1 = the record of take 0"))
 
 
-def apply_row(d):
-    """APPLY of the k2_noarm pickle (docs/46 section 4 row 0x10): APPLY writes without ARM keep the
-    running records old (take 2), the next ARM applies (take 3)"""
+def apply_row(report, d):
+    """APPLY of the k2_noarm pickle (docs/46-register-map.md section 4 row 0x10): APPLY writes
+    without ARM keep the running records old (take 2), the next ARM applies (take 3)"""
     parts = d["list"].split("\nT ")                # list text before take i = parts[0..i]
     ok, det = len(d["takes"]) == 3, []
     for i in (1, 2):
@@ -233,92 +221,94 @@ def apply_row(d):
         got = rates(d["takes"][i], reload)
         ok = ok and all(abs(g / want - 1) <= 0.01 for g in got)
         det.append("take %d %s want %.3f" % (i + 1, ", ".join("%.3f" % g for g in got), want))
-    row("APPLY", "k2_noarm", ok, "; ".join(det) or "takes %d != 3" % len(d["takes"]))
+    report.row("APPLY", "k2_noarm", ok, "; ".join(det) or "takes %d != 3" % len(d["takes"]))
 
 
 def judge(dd):
     """prints the rows of every pickle in the directory dd and the VERDICT line; True = all PASS"""
-    load = {}
+    load, report = {}, Report()
     for f in sorted(os.listdir(dd)):
         if f.endswith(".pkl"):
             with open(os.path.join(dd, f), "rb") as fh:
                 load[f[:-4]] = dict(pickle.load(fh), dir=dd)
     for a, want, got in regmap_check():
-        row("REGMAP", "regmap_v3", False, "literal 0x%02X judged as %s, regmap_v3 row %s" % (a, want, got))
+        report.row("REGMAP", "regmap_v3", False, "literal 0x%02X judged as %s, regmap_v3 row %s" % (a, want, got))
     tops = sorted({d.get("top_sha") or "unknown" for d in load.values()})    # replayed top(s)
     for name in [n for n, d in load.items() if any(t is None for t in d["takes"])]:
-        row("TAKES", name, False, "BAD take in pickle")    # no row below reads a list without takes
+        # no row below reads a list without takes
+        report.row("TAKES", name, False, "BAD take in pickle")
         del load[name]
     for name, d in load.items():
         if d["takes"]:
             bad = ["t%d: %s" % (k, w) for k, w in enumerate(words_judge(t) for t in d["takes"]) if w]
-            row("WORDS", name, not bad, "; ".join(bad) or "%d takes, %d words" % (len(d["takes"]), sum(t["n"] for t in d["takes"])))
+            report.row("WORDS", name, not bad, "; ".join(bad) or "%d takes, %d words" % (len(d["takes"]), sum(t["n"] for t in d["takes"])))
             if bad:
                 continue                          # the rows below index the lanes by the format
             ext = [extent_judge(t, r) for t, r in zip(d["takes"], take_rows(d["list"])) if not r[0x13] & 1]
             if ext:
-                row("EXTENT", name, all(w is None for w, _ in ext), "; ".join("%s%s" % ("BAD " if w else "", w or s)
+                report.row("EXTENT", name, all(w is None for w, _ in ext), "; ".join("%s%s" % ("BAD " if w else "", w or s)
                                                                              for w, s in ext))
         if skip_reason("generic", name, d["stim"]):
             continue
         peak = any(ln.split()[:3] == ["W", "23", "0001"] for ln in d["list"].splitlines())
         lv = [t["lanes"] for t in d["takes"]]
         if name != "single":                      # single (tb 3, sh 11): ramp flat over the record
-            mono_row(name, lv)
+            mono_row(report, name, lv)
         if peak:
-            order_row(name, d, lv)
+            order_row(report, name, d, lv)
         why = skip_reason("trig", name, d["stim"])
         if why:
             if why.startswith("INFO "):
                 print("INFO TRIG %s n/a: %s" % (name, why[5:]))
             continue
-        trig_row(name, d, lv)
+        trig_row(report, name, d, lv)
     if "boot" in load:
         ref = [mean_step(v) for v in load["boot"]["takes"][0]["lanes"]]
         for name in ("peak", "deep", "hpos", "zip"):
             if name in load:
-                row("SCALE", name, *scale_verdict(name, load[name], ref, mean_step, take_phases))
+                report.row("SCALE", name, *scale_verdict(name, load[name], ref, mean_step, take_phases))
     # SINGLE: one lane = CH1 merged a, b, a, b (b = ramp + bofs)
     for sname in ("record_single", "record_single_full"):
         if sname in load:
             ok, det = merge_judge(load[sname])
-            row("MERGE", sname, ok, det)
+            report.row("MERGE", sname, ok, det)
     for name in ("record", "record_single", "record_single_full"):
         if name not in load:
             continue
         d = load[name]
         want = (1 << d["stim"]["sh"]) / (reload_of(d["list"]) + 1)
         got = rates(d["takes"][0], reload_of(d["list"]))
-        row("RATE", name, all(abs(g / want - 1) <= 0.01 for g in got),
+        report.row("RATE", name, all(abs(g / want - 1) <= 0.01 for g in got),
             "samples/ramp code %s want %.3f" % (", ".join("%.3f" % g for g in got), want))
     if "k2_noarm" in load:
-        apply_row(load["k2_noarm"])
+        apply_row(report, load["k2_noarm"])
     if "roll" in load:
-        roll_row(load["roll"])
+        roll_row(report, load["roll"])
     for family in FAMILIES:                       # in table order; the lists of a family by name
         for name in sorted(load):
             rows = next((fn for prefix, fn in family if name.startswith(prefix)), None)
             if rows:
-                rows(name, load[name], load)
+                rows(report, name, load[name], load)
     if any(n.startswith("lane_") for n in load):
-        lane_row(load)
-        lane_seq_row(load)
-    p = sum(ROWS)
-    print("VERDICT v3stim-truth %s rows=%d/%d top=%s" % (
-        "PASS" if ROWS and p == len(ROWS) else "FAIL", p, len(ROWS), ",".join(tops) or "unknown"))
-    return bool(ROWS) and p == len(ROWS)
+        lane_row(report, load)
+        lane_seq_row(report, load)
+    p, n = sum(report.results), len(report.results)
+    ok = p == n > 0
+    print("VERDICT v3stim-truth %s rows=%d/%d top=%s" % ("PASS" if ok else "FAIL", p, n, ",".join(tops) or "unknown"))
+    return ok
 
 
 def alone(rows):
-    """a rows(name, pickle) function as an entry of FAMILIES, which also hands over all pickles"""
-    return lambda name, d, load: rows(name, d)
+    """a rows(report, name, pickle) function as an entry of FAMILIES, which also hands over all
+    pickles"""
+    return lambda report, name, d, load: rows(report, name, d)
 
 
 # The per-list row families (judge(), after the generic rows). A family = (list name prefix,
-# rows(name, pickle, all pickles)) pairs: a list takes the first pair that matches. The roll list
-# (ROLL) and the lane_ pair (LANE / LANESEQ, both lists at once) are judged apart.
+# rows(report, name, pickle, all pickles)) pairs: a list takes the first pair that matches. The roll
+# list (ROLL) and the lane_ pair (LANE / LANESEQ, both lists at once) are judged apart.
 FAMILIES = (
-    (("centre_", lambda name, d, load: centre_rows(name, d, load.get("centre_dual_zip"))),),
+    (("centre_", lambda report, name, d, load: centre_rows(report, name, d, load.get("centre_dual_zip"))),),
     (("seg_", alone(seg_rows)),),
     (("deep32", alone(deep_rows)), ("deep64", alone(deep_rows))),
     (("trig_", alone(tq_rows)),),

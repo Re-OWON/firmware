@@ -1,7 +1,7 @@
 """The rows of truth.py for the serial triggers: ser_uart* (SERHIT, SERMISS), ser_can / ser_i2c /
 ser_spi (SERBUS)."""
 from signs import s8
-from truth_rows import ST_DONE_ANY, hysteresis, row, samples_per_clock, take_rows, trigger_index
+from truth_rows import ST_DONE_ANY, hysteresis, samples_per_clock, take_rows, trigger_index
 from truth_text import list_regs
 
 
@@ -26,12 +26,12 @@ def ser_headers(text):
 
 
 def uart_frames(v, tb):
-    """8N1 frames of one lane: [(start edge in samples, byte | None)]: a fall through the mid threshold (half way
-    between the last high and the first low sample) while not inside a frame, bits read at the cell
-    centres e + (k + 0.5) tb; byte None when the start bit is not low or the stop bit not high.
-    Decoding starts after the first idle run of > 10 bit cells (a frame holds at most 9 high cells
-    in a row: data ff + stop), so a take that begins inside a frame is not read from a data bit as a
-    start bit (ser_uart2: '-- eb' before the sync)"""
+    """8N1 frames of one lane: [(start edge in samples, byte | None)]: a fall through the mid
+    threshold (half way between the last high and the first low sample) while not inside a frame,
+    bits read at the cell centres e + (k + 0.5) tb; byte None when the start bit is not low or the
+    stop bit not high. Decoding starts after the first idle run of > 10 bit cells (a frame holds at
+    most 9 high cells in a row: data ff + stop), so a take that begins inside a frame is not read
+    from a data bit as a start bit (ser_uart2: '-- eb' before the sync)"""
     th = (max(v) + min(v)) / 2
     hi = [x > th for x in v]
     run, i = 0, 0
@@ -52,26 +52,26 @@ def uart_frames(v, tb):
     return out
 
 
-def ser_rows(name, d):
+def ser_rows(report, name, d):
     """SERHIT / SERMISS of one ser_uart* list (tests.rs: UART 8N1 115200 frames in a generator
     table, replay.py 'A loop' = DAC looped to both ADC inputs; Normal, CH1, serial type; ser_uart =
     fw start() one-byte rows, ser_uart2 = two-byte rows with the UART pair framing): SERHIT the take
-    completes and its trigger sample lies (T >> 1) + (F - 1) T clocks (docs/33 §2.2 async grid,
-    restarted at the last segment's start edge) after the start edge of a frame (message) decoded
-    from the take as the header's want bytes (ser_uart2: the two bytes any gap apart), within T / 4;
-    SERMISS (table without the want message): STATUS done_any 0 after >= 3 table cycles, 1 after the
-    force, and the forced take decodes the near-miss frames."""
+    completes and its trigger sample lies (T >> 1) + (F - 1) T clocks (docs/33-trigger.md §2.2 async
+    grid, restarted at the last segment's start edge) after the start edge of a frame (message)
+    decoded from the take as the header's want bytes (ser_uart2: the two bytes any gap apart),
+    within T / 4; SERMISS (table without the want message): STATUS done_any 0 after >= 3 table
+    cycles, 1 after the force, and the forced take decodes the near-miss frames."""
     text = d["list"]
     h, w = ser_headers(text), list_regs(text)
     if not {"period", "frame", "want", "stim"} <= set(h):
-        row("SERHIT" if not name.endswith("_miss") else "SERMISS", name, False, "headers %s" % sorted(h))
+        report.row("SERHIT" if not name.endswith("_miss") else "SERMISS", name, False, "headers %s" % sorted(h))
         return
     spc = samples_per_clock(w)
     t, f, want = h["period"], h["frame"], h["want"]
     stim_bytes = {b for m in h["stim"] for b in m}
     tk = d["takes"]
     if len(tk) != 1 or tk[0] is None or not all(tk[0]["lanes"]):
-        row("SERHIT" if not name.endswith("_miss") else "SERMISS", name, False, "takes %s (want one with samples)" %
+        report.row("SERHIT" if not name.endswith("_miss") else "SERMISS", name, False, "takes %s (want one with samples)" %
             [None if x is None else x["take_len"] for x in tk])
         return
     t0 = trigger_index(take_rows(text)[0])
@@ -83,7 +83,7 @@ def ser_rows(name, d):
         pairs = [got[k - len(want) + 1:k + 1] for k in range(len(want) - 1, len(got))]
         ok = len(st) == 2 and st[0] & ST_DONE_ANY == 0 and st[1] & ST_DONE_ANY != 0 and clean and want not in pairs \
             and set(got) == stim_bytes
-        row("SERMISS", name, ok, "STATUS before / after the force %s; forced take frames %s (stimulus %s, want %s absent)"
+        report.row("SERMISS", name, ok, "STATUS before / after the force %s; forced take frames %s (stimulus %s, want %s absent)"
             % (["0x%04x" % x for x in st], " ".join("--" if b is None else "%02x" % b for b in got),
                " ".join("+".join("%02x" % b for b in m) for m in h["stim"]), "+".join("%02x" % b for b in want)))
         return
@@ -95,7 +95,7 @@ def ser_rows(name, d):
     # UART pair: after a byte the frame waits without a time limit for the next start edge, so the
     # bytes of the message may lie any gap apart (a message of one byte is one frame)
     ok = clean and k is not None and abs(dev) <= tol and msg == want
-    row("SERHIT", name, ok, "trigger sample %d: message %s ends %s samples before it (frame start %s + %.1f), deviation %s "
+    report.row("SERHIT", name, ok, "trigger sample %d: message %s ends %s samples before it (frame start %s + %.1f), deviation %s "
         "(tol %.1f samples = T / 4, T %d clocks, %.4f samples per clock); take frames %s" %
         (t0, None if msg is None else "+".join("--" if b is None else "%02x" % b for b in msg),
          None if k is None else "%.1f" % (t0 - fr[k][0]), None if k is None else "%.1f" % fr[k][0], off,
@@ -115,11 +115,12 @@ def bus_headers(text):
 
 
 def can_frames(data, n, bit, active):
-    """docs/33 section 2.2 mode 0 with CAN framing on the states of one line: a start edge (to the
-    state `active`) after 6 idle cells (seen at their centres = 5.5 bits unchanged), samples in the
-    cell middles, the grid restarts at every start edge, the bit after 5 equal ones is a stuff bit,
-    a 6th equal one drops the frame. bit = samples per bit. [(instant of the n-th bit in samples,
-    bits)]; the instant of an edge = half way between the last old and the first new sample"""
+    """docs/33-trigger.md section 2.2 mode 0 with CAN framing on the states of one line: a start
+    edge (to the state `active`) after 6 idle cells (seen at their centres = 5.5 bits unchanged),
+    samples in the cell middles, the grid restarts at every start edge, the bit after 5 equal ones
+    is a stuff bit, a 6th equal one drops the frame. bit = samples per bit. [(instant of the n-th
+    bit in samples, bits)]; the instant of an edge = half way between the last old and the first new
+    sample"""
     out, i, last = [], 1, 0
     while i < len(data):
         if data[i] == data[i - 1]:
@@ -203,25 +204,26 @@ def bus_message(bus, bits, active):
     return "%02x" % num(0, 8) if bus == "spi" and len(bits) == 8 else None
 
 
-def bus_rows(name, d):
-    """SERBUS (docs/33 section 2.2, docs/46 rows 0x40..0x48): the lanes of the one take become
-    hysteresis states with the list's level rows (data = the channel of trig_source, clock of I2C /
-    SPI = the other one with its own rows) and are decoded into frames of N samples. PASS = every
-    frame is a message of the table and all of them occur (the near misses were on the wire); the
-    frames with (samples ^ pattern) & mask == 0 are those with the wanted message; the trigger
-    sample (window sample -win_offset) is the last sample of a wanted frame: CAN the middle of its
-    27th bit within T / 4, I2C / SPI the 17th / 8th clock edge within 2 samples."""
+def bus_rows(report, name, d):
+    """SERBUS (docs/33-trigger.md section 2.2, docs/46-register-map.md rows 0x40..0x48): the lanes
+    of the one take become hysteresis states with the list's level rows (data = the channel of
+    trig_source, clock of I2C / SPI = the other one with its own rows) and are decoded into frames
+    of N samples. PASS = every frame is a message of the table and all of them occur (the near
+    misses were on the wire); the frames with (samples ^ pattern) & mask == 0 are those with the
+    wanted message; the trigger sample (window sample -win_offset) is the last sample of a wanted
+    frame: CAN the middle of its 27th bit within T / 4, I2C / SPI the 17th / 8th clock edge within 2
+    samples."""
     text, tk = d["list"], d["takes"]
     bus, want, stim = bus_headers(text)
     w = list_regs(text)
     if bus not in ("can", "i2c", "spi") or not want or want not in stim or len(tk) != 1 or tk[0]["fmt"] != "DUAL":
-        row("SERBUS", name, False, "bus %s want %s stim %s, takes %d (want one, DUAL)" % (bus, want, sorted(stim), len(tk)))
+        report.row("SERBUS", name, False, "bus %s want %s stim %s, takes %d (want one, DUAL)" % (bus, want, sorted(stim), len(tk)))
         return
     cfg, src, spc = w.get(0x48, 0), w.get(0x31, 0) & 1, samples_per_clock(w)
     n, mode, framing = (cfg & 63) + 1, cfg >> 6 & 3, cfg >> 13 & 3
     t = w.get(0x39, 0) | w.get(0x3A, 0) << 16
     if w.get(0x3F, 0) & 7 != 6 or w.get(0x34, 0) & 1 or (mode, framing) != dict(can=(0, 1), i2c=(1, 0), spi=(2, 0))[bus]:
-        row("SERBUS", name, False, "trig_type 0x%x, level mode %d, ser_cfg 0x%04x: not the %s trigger" %
+        report.row("SERBUS", name, False, "trig_type 0x%x, level mode %d, ser_cfg 0x%04x: not the %s trigger" %
             (w.get(0x3F, 0), w.get(0x34, 0), cfg, bus))
         return
     st = [hysteresis(tk[0]["lanes"][c], s8(w.get(0x35 + 2 * c, 0)), s8(w.get(0x36 + 2 * c, 0))) for c in (0, 1)]
@@ -241,7 +243,7 @@ def bus_rows(name, d):
     k = min(range(len(fr)), key=lambda j: abs(t0 - fr[j][0])) if fr else None
     ok = k is not None and set(msgs) == stim and hits == [m == want for m in msgs] and msgs[k] == want \
         and abs(t0 - fr[k][0]) <= tol
-    row("SERBUS", name, ok, "trigger sample %d: message %s ends at %s (tol %.2f), want %s; frames %s, table %s, rows match %s" %
+    report.row("SERBUS", name, ok, "trigger sample %d: message %s ends at %s (tol %.2f), want %s; frames %s, table %s, rows match %s" %
         (t0, None if k is None else msgs[k], None if k is None else "%.1f" % fr[k][0], tol, want,
          " ".join("%s@%.0f" % (m or "--", x) for m, (x, _) in zip(msgs, fr)), " ".join(sorted(stim)),
          sorted({m or "--" for m, h in zip(msgs, hits) if h})))

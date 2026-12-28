@@ -72,7 +72,8 @@ xy.py	want.eq(0), complete.eq(1)]	want.eq(0)]	main	front row peak
 # after `xy_on` rises the plane is shown before the first new picture
 xy.py	visible.eq(self.settings.xy_on & (visible | complete))	visible.eq(self.settings.xy_on)	main	xy row on_again
 
-# the shown front plane is inverted for the one clock in which `want` has just fallen (a one-clock glitch the draw loop never looked at)
+# the shown front plane is inverted for the one clock in which `want` has just fallen (a one-clock
+# glitch the draw loop never looked at)
 xy.py	m.d.comb += [self.take.want.eq(want), self.take.kind.eq(kind)]	m.d.comb += [self.take.want.eq(want), self.take.kind.eq(kind)]\n        fell = Signal(name="fell")\n        m.d.sync += fell.eq(want)\n        m.d.comb += self.plane.front.eq(front ^ (fell & ~want))	main	front at finish
 
 # the same for `xy` (the plane is shown)

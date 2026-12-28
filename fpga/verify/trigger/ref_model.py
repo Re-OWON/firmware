@@ -1,30 +1,10 @@
-# Trigger reference model (docs/33): a sample-level model of the trigger types 0-6, the holdoff and
-# the rule of one event per arm, and the vectors for it. What a match of RTL and model shows:
-#   types 0-5  `Model` has another structure than the RTL (elapsed times are beat differences, not a down-counter) but the
-#              same rules (zones per sample, start of the timer, runt depth, window band): random vectors show RTL = model
-#   type 6     `SerModel` works at counter level, with the dividers and flags of fpga/hds307s/trigser.py. What it and the RTL
-#              do with a random vector is compared with `ser_scan`, which reads the frames off the line by the rules of
-#              docs/33 section 2.2: beat numbers, no counters
-# That the rules are the wanted ones is shown by the rows with written expectations, and for type 6
-# also by the vectors of the Rust host test (SER_TXT). Not modelled, checked by tb_trigger.v:
-# relative levels, running means, auto sweep, `trig_wait`. Every generator appends rows to one list
-# (class Row): the settings, the clock entries, the check group and, where they are written down,
-# the expected events. main() replays the list on one model, whose state carries over from row to
-# row as in the RTL, stops when a written expectation is not met, and writes
-#   ref_clk.hex, ref_set.hex, ref_n.vh in the directory OUT   for fpga/verify/trigger/tb_trigger_ref.v ($readmemh)
-#   TXT (data only)                                  for the MCU fpga-model replay
-#   python3 -I fpga/verify/trigger/ref_model.py OUT [TXT [SEED]]        (cwd = the tree root; no amaranth needed)
-# SEED: another set of random vectors. checks.tsv and the stored TXT belong to the default one.
-# Clock convention: clock entry t is driven before posedge t (beat, arm, cmd_force, settings). Every
-# expected trigger position is the index of a sample (beat); its event is seen after posedge beat +
-# EV, with idx = beat mod 2^17. EV comes from the one constant LATENCY below: a trigger with another
-# latency needs only that number changed (for tb_trigger.v too, through ref_n.vh). The MCU file TXT
-# follows the same EV (its E lines name the beat EV clocks back). Settings change at the start of a
-# row. The random and the directed rows of the types 0-5 change them with arm low and then drive
-# flat / high / low samples; armed_writes(), restart_rows(), cfg_change_rows() and the random serial
-# rows change them next to an edge or inside a frame, with arm high. Two writes are at least 5
-# clocks apart here. In the chip they are at least 10 clocks apart (iface.WRITE_GAP_MIN), so that a
-# write inside the blanking of the one before it does not occur.
+# Trigger reference model (docs/33-trigger.md): a sample-level model of the trigger types 0-6, the
+# holdoff and the rule of one event per arm, and the vectors for it. How it works and what a match
+# with the design shows: fpga/verify/trigger/README.md.
+#   python3 -I fpga/verify/trigger/ref_model.py OUT [TXT [SEED]]   (cwd = the tree root)
+# Writes ref_clk.hex, ref_set.hex and ref_n.vh into OUT for tb_trigger_ref.v, and TXT (data only)
+# for the replay of the firmware's host test. SEED: another set of random vectors; checks.tsv and
+# the stored TXT belong to the default one. Exit 0 = every written expectation is met.
 import bisect
 import os
 import random
@@ -278,9 +258,9 @@ class Model:
 
 
 class SerModel:
-    """the type 6 engine (fpga/hds307s/trigser.py, docs/33 §2.2) at counter level: per beat b it
-    takes that beat's inputs and the rows of clock entry b + SER_LAG; chg = a write stops the
-    engine: no frame, no hit. step() returns the hit of beat b."""
+    """the type 6 engine (fpga/hds307s/trigser.py, docs/33-trigger.md §2.2) at counter level: per
+    beat b it takes that beat's inputs and the rows of clock entry b + SER_LAG; chg = a write stops
+    the engine: no frame, no hit. step() returns the hit of beat b."""
 
     def __init__(self):
         self.above = self.c_above = 0   # hysteresis states (data, clock channel), power-up low
@@ -734,8 +714,9 @@ def gen_vectors(plan, rnd):
 # 14-clock idle lead; hi 20 / lo -20, idle -+60, mid 0, active +-60 (falling slope: mirrored). arm
 # is high from 4 clocks before the scenario's first sample change to 1 clock after the nominal event
 # clock (beat + EV), low in between (re-arm >= 5 clocks). The expected beats are hand-derived from
-# docs/33 §2.1 (the event belongs to the ending beat; elapsed = clock difference of the ending and
-# the starting sample, both slots of a clock count as that clock) and listed in BOUND_EXPECT.
+# docs/33-trigger.md §2.1 (the event belongs to the ending beat; elapsed = clock difference of the
+# ending and the starting sample, both slots of a clock count as that clock) and listed in
+# BOUND_EXPECT.
 BOUND_LEAD = 14
 
 
@@ -841,7 +822,8 @@ def bound_long(plan):
     bound_vec(plan, label, 1, 0, 131073, 0, 0, [(e, 0, 0) for e in (131073, 131074)])
 
 
-# label -> beats of the real events (vector-relative), derived by hand from docs/33 §2.1, see above
+# label -> beats of the real events (vector-relative), derived by hand from docs/33-trigger.md §2.1,
+# see above
 BOUND_EXPECT = {
     'bnd_long_pulse_gt_T131073': [262188],
     'bnd_long_pulse_gt_T65535': [196661],
@@ -933,7 +915,8 @@ def gen_directed(plan):
             out += [pk] * mid_len + [idle] * gap
         return out
     for single in (0, 1):
-        # +-1-code dither at the idle threshold (runs of 1..24 samples at thr - 1, thr, thr + 1), both polarities
+        # +-1-code dither at the idle threshold (runs of 1..24 samples at thr - 1, thr, thr + 1),
+        # both polarities
         for fall in (0, 1):
             hi, lo = 40, 0
             thr = hi if fall else lo
@@ -1058,21 +1041,21 @@ def cfg_change_rows(plan):
     of B are written. B has no prefix and other timed settings than A; A runs with arm low, B arms
     at its clock 0 (a rise); no timer restart in B's clocks 0-1. hi 20 / lo -20, active 60, idle
     -60. cfg_lt (stale '<', condition + limit write): A = pulse '>' 200, edge to active at A clock
-    6, active to A's end;
-      B = pulse '<' 100: B's first edge to idle at clock 10 (elapsed 40 < 100 from the stale start) must not qualify;
-      the 2nd pulse (active 20..29, edge to idle at 30, elapsed 10 < 100) = the one event, beat 30.
+    6, active to A's end; B = pulse '<' 100: B's first edge to idle at clock 10 (elapsed 40 < 100
+      from the stale start) must not qualify; the 2nd pulse (active 20..29, edge to idle at 30,
+      elapsed 10 < 100) = the one event, beat 30.
     cfg_gt (stale '>', limit-only write): A = pulse '>' 5, edge to active at A clock 6, active 60
-    clocks; B = pulse
-      '>' 50: B's first edge to idle at clock 10 (elapsed 70 > 50 from the stale start) must not qualify; the 2nd
-      pulse (active 20..79, edge to idle at 80, elapsed 60 > 50) = the one event, beat 80.
+    clocks; B = pulse '>' 50: B's first edge to idle at clock 10 (elapsed 70 > 50 from the stale
+      start) must not qualify; the 2nd pulse (active 20..79, edge to idle at 80, elapsed 60 > 50) =
+      the one event, beat 80.
     cfg_tmo (stale timeout, limit-only write): A = timeout T = 10, edge to idle at A clock 14, A
-    ends at clock 19 idle
-      (due at beat 25: pending, not yet due); B = timeout T = 3, idle with arm high: the stale idle stay must not fire
-      (it would at beat 3); B's own stay begins with the restart beat 2, due at beat 2 + 3 + 1 = 6. Arm stays high: one event.
+    ends at clock 19 idle (due at beat 25: pending, not yet due); B = timeout T = 3, idle with arm
+      high: the stale idle stay must not fire (it would at beat 3); B's own stay begins with the
+      restart beat 2, due at beat 2 + 3 + 1 = 6. Arm stays high: one event.
     cfg_ty (stale start, type-only write: the limit T - 1 = 9 stays): A = timeout T = 10, edge to
-    active at A clock 6,
-      active to A's end; B = pulse '>' 10: B's first edge to idle at clock 10 (elapsed 40 > 10 from the stale start)
-      must not qualify; the 2nd pulse (active 20..39, edge to idle at 40, elapsed 20 > 10) = the one event, beat 40."""
+    active at A clock 6, active to A's end; B = pulse '>' 10: B's first edge to idle at clock 10
+      (elapsed 40 > 10 from the stale start) must not qualify; the 2nd pulse (active 20..39, edge to
+      idle at 40, elapsed 20 > 10) = the one event, beat 40."""
     def clocks(levels, arm):
         return [dict(la=v, lb=v, single=0, arm=arm, force=0) for v in levels]
     sa = dict(type=1, cond=0, time=200, holdoff=0, hi1=20, lo1=-20, hi2=20, lo2=-20, source=0, slope=0)
@@ -1311,7 +1294,7 @@ def restart_rows():
         s = dict(base, type=2, **settings)
         literal(out, G_WRITE_IDLE, label + ": before", runs((body[0], 60)), [], arm_low=range(80), **s)
         for n in range(writes):
-            # the old stay was due while unarmed: it is over at clock EV
+            # the stay that came due while unarmed is over at clock EV
             low = [*range(EV), *(b + EV + 1 for b in events)]
             out.append(Row(dict(s), [dict(la=v, lb=v if single else 0, single=single, arm=int(i not in low), force=0)
                                   for i, v in enumerate(body)] + [dict(la=body[-1], lb=body[-1] if single else 0, single=single, arm=0,
@@ -1385,9 +1368,10 @@ def ser_rows():
 
 
 def ser_scan(s, clocks):
-    """the frames of a serial row, read off the line by docs/33 section 2.2 in beat numbers: [(beat
-    of the last sample, match)] of every frame that gets all its samples inside the row. It shares
-    no code with SerModel"""
+    """the frames of a serial row, read off the line by docs/33-trigger.md section 2.2 in beat
+    numbers: [(beat of the last sample, match)] of every frame that gets all its samples inside the
+    row. It shares only the SPI pause rule (SpiPause) with SerModel, so a wrong pause rule does not
+    show in the comparison of the two"""
     T, cfg = s["time"], s["ser_cfg"]
     N, mode, spi_falling, K, framing = (cfg & 63) + 1, cfg >> 6 & 3, cfg >> 8 & 1, cfg >> 9 & 15, cfg >> 13 & 3
     half, end, single = T // 2, len(clocks), clocks[0]["single"]
@@ -1608,7 +1592,7 @@ def ser_random(rnd):
 
 def armed_writes(plan, rnd):
     """random settings writes of the types 0 - 5 while armed, at least 5 clocks apart: one or more
-    settings change, or the old ones are written again, at any place of the signal. The signal and
+    settings change, or the same ones are written again, at any place of the signal. The signal and
     the state run on across the writes"""
     s = dict(type=0, cond=0, time=3, holdoff=0, hi1=20, lo1=-20, hi2=20, lo2=-20, source=0, slope=0)
     v, single = [0, 0], 0

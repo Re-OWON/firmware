@@ -1,14 +1,10 @@
 #!/usr/bin/env bash
-# Proof of the checkers of port_rules.v (port_rules and owned_ring_rule; used by the benches of
-# record_writer, record_capture and slot_manager) on the port values of the record model
-# (`fpga/verify/model/README.md`, "Port values of each clock"):
-#   good     the model writes the vector files of `port_commands` and `port_random_0`; no checker may count an error on any
-#   broken   per rule, port_rules_edit.py changes one line of a vector file; the run must print the message of that rule
-#            only, at the time of the changed clock (8 * clock + 4 ns), and count 1 error, in the checker of that rule. ring and mode
-#            are two inputs of one rule, own_xy and own_host the instances of owned_ring_rule for the two readers
-# Exit 0 only when the last line is
-# `VERDICT port_rules PASS good=<files without error>/<files> broken=<rules found>/8 ...` (format:
-# fpga/verify/README.md). Run from the directory that holds fpga/ and toolchain/:
+# Proof of the checkers of port_rules.v on the port values of the record model: they count no error
+# on the model's own vector files, and each of 8 broken files (port_rules_edit.py) gives one error,
+# in the checker of the broken rule, at the changed clock. Details:
+# fpga/verify/port_rules/README.md. Exit 0 only when the last line is `VERDICT port_rules PASS
+# good=<files without error>/<files> broken=<rules found>/8 ...` (format: fpga/verify/README.md).
+# Run from the directory that holds fpga/ and toolchain/:
 #   AMARANTH_PY=<python with amaranth> bash fpga/verify/port_rules/verify.sh
 set -e
 B=port_rules; O=fpga/build/verify_$B; V=fpga/verify/$B; mkdir -p $O

@@ -1,12 +1,10 @@
-// Slot manager and segment table (docs/47 sections 4 to 6), the race rows: the two blocks with a
-// small writer in front, for what the vectors of the record model hardly reach. The expected values
-// come from the rules of docs/47, not from the model. The port values of each clock against the
-// model are the benches of fpga/verify/model/tb_replay.v (slot_manager.v and segment_table.v alone:
-// verify.sh, variants main and table).
-//   row "take, finish, restart"   2 layouts x 2 readers x 9 x 9 orders of take and restart around a FINISH, 4 checks each
-//   row "overwritten newest"      3 clocks of the request x 3 checks
-//   row "segment time"            21 checks
-//   port rules                    1 check
+// Slot manager and segment table (docs/47-record-contract.md), the race rows: the two blocks with a
+// small writer in front, for the orders of take, finish and restart that the vectors of the record
+// model hardly reach. The expected values come from the rules of that document, not from the model.
+// The port values of each clock against the model: verify.sh, runs main and table. Rows: "take,
+// finish, restart" 2 layouts x 2 readers x 9 x 9 orders of take and restart around a FINISH, 4
+// checks each; "overwritten newest" 3 clocks of the request x 3 checks; "segment time" 21 checks;
+// port rules 1 check.
 `timescale 1ns/1ps
 
 module rows(input clk, output reg finished, output integer ok, output integer bad);
@@ -96,12 +94,12 @@ module rows(input clk, output reg finished, output integer ok, output integer ba
         tick;
       end
       due = restart_at >= 0;
-      // the first CHOOSE that answers a request which has missed the finish. docs/47 section 4:
-      // every clock that is not an APPLY is a CHOOSE, and it knows the answer to NEXT from the
-      // clock before, but not from the clock of a START. Section 5.1, "Both readers wait for a
-      // record": the FINISH is applied in F, so `fresh` is 1 from F + 1 and F + 2 can answer. With
-      // two rings F + 1 takes the START of the next record, F + 2 is its APPLY, F + 3 has no answer
-      // and F + 4 can answer
+      // the first CHOOSE that answers a request which has missed the finish.
+      // docs/47-record-contract.md section 4: every clock that is not an APPLY is a CHOOSE, and it
+      // knows the answer to NEXT from the clock before, but not from the clock of a START. Section
+      // 5.1, "Both readers wait for a record": the FINISH is applied in F, so `fresh` is 1 from F +
+      // 1 and F + 2 can answer. With two rings F + 1 takes the START of the next record, F + 2 is
+      // its APPLY, F + 3 has no answer and F + 4 can answer
       choose_at = n == 1 ? 4 : take_at <= 2 ? 2 : take_at;
       given = due && (take_at <= -1 || restart_at >= choose_at);
       check(finishes == due && (!due || finish_at == F), "race finish");

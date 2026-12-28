@@ -26,7 +26,8 @@ HYPOTHESIS, STOCK-COMPAT, OWN, ...): `docs/GLOSSARY.md`.
    result rests on the testbench and the damages. That PASS is a bench result only, not a complete verification: a run
    without synthesis does not count as a full pass.
 
-Exit status 0 only for PASS. Last line of every block verify.sh:
+Exit status 0 only for PASS, here and in `all.sh` and `v3stim/run.sh`. Under `GF_PREFLIGHT=1` (see "Environment of verify.sh")
+0 says only that the sources compile: nothing is judged. Last line of every block verify.sh:
 
     VERDICT <blk> PASS|FAIL|FAIL-synth sim=<ok>/<bad> [extra runs] dmg=<caught>/<total> LUT=<n> FF=<n> BRAM=<n> B32K=<n> MULT=<n> depth=<levels>[ synth=FAILED| synth=not-run]
 
@@ -59,7 +60,7 @@ entries name the tool that is missing here.
 | dir / file | verifies | entry | run |
 |---|---|---|---|
 | `frontend/` | sample front end (gain, offset, saturation, decimation reload) | `verify.sh` | long run |
-| `trigger/` | trigger (levels, hysteresis, auto timeout, 0x3C) on a small-counter build (`emit_tb.py`) | `verify.sh` | long run |
+| `trigger/` | trigger (all types against `ref_model.py`, levels, hysteresis, auto timeout, 0x3C) on a small-counter build (`emit_tb.py`) | `verify.sh` | long run |
 | `port_rules/` | the port rules of the record writer (`port_rules.v`, used by `record_writer/`, `record_capture/`, `slot_manager/`) and their proof: no error on the model's port values, one broken line per rule is found | `verify.sh` | long run |
 | `prefetch/` | window position to FIFO words of the host read-out (fetch, zip, FIFO), against the record model (`model/readers.py`) | `verify.sh` | long run |
 | `readout/` | host read-out: take port, window placement, `ready`, every FIFO word, against the record model (`model/readers.py`) | `verify.sh` | long run |
@@ -77,7 +78,7 @@ entries name the tool that is missing here.
 | `native/` | `mk_fields_vh.py BLOCK` (settings record -> `fields.vh` of the block's tb); `--prefix P --vec NAME` adds a second block to the same tb (readout: `recorder --prefix R --vec rset` -> `fields_rec.vh`: `RF_*` / `RS_*` / `RSETTINGS_W` / `RSTATUS_W`, no `CMD_W` / `C_*` / `WS_*`) | - | - |
 | `chip/` | whole chip: tb + budget synth (`verify.sh`), place and route + bitstream + timing (`pnr.sh`) | see below | long run; synthesis and the chip flow need the build tools |
 | `cosim/` | Verilator model of the top for co-simulation (`build.sh`, `cosim_top.v`, `cosim_new.py`, `vl_tie.py`) | `build.sh` | long run; needs Verilator |
-| `v3stim/` | MCU register write lists replayed on the cosim model (`run.sh`, `replay.py`, `truth.py` with one `truth_<family>.py` per row family, listed in its header, `truth_selftest.py`, `model_compare.py`) | `run.sh` | not runnable here (see below) |
+| `v3stim/` | MCU register write lists replayed on the cosim model (`run.sh`, `replay.py`, `truth.py` with one `truth_<family>.py` per row family, see "Rows of truth.py", `truth_selftest.py`, `model_compare.py`) | `run.sh` | not runnable here (see below) |
 | `selftests.sh` | the self-tests of the checkers in this directory (`all.sh` calls it first) | `selftests.sh` | |
 | `probes/` | RAM-shape mapping probes (`run_probes.sh`, `mem_probes.py`; expected cells in `expect.tsv`) | `run_probes.sh` | needs the quick-synthesis script |
 | `all.sh` | every block's `verify.sh`, one after the other | `bash fpga/verify/all.sh [BLOCK...]` | long run |
@@ -219,5 +220,47 @@ Its result is therefore not part of what `all.sh` shows.
 UI lists (`ui_full`, `ui_trace`, `ui_shot`, written by `tests.rs` `v3stim_ui_lists` from the fw's glass display code, each
 with one expected `<list>_<n>.rgb565` frame per `L` capture): `truth.py` UIFRAME decodes each capture (`lcd_frame`, own pin
 order) and compares it to the expected frame (`UIFRAME <list> <n> PASS|FAIL diff=<k>/76800 first=(x,y,rtl,exp)`, PNG
-`<list>_<n>.png` beside the pickle); UISHOT compares the popped shot_fifo (0x63) words of `ui_shot` with its LCD-pin frame. Replay ops
-beyond W/T/R/D/L/S: `Q rr mask max_us` (poll until (value & mask) != 0) and `N rr n` (pop n words of rr).
+`<list>_<n>.png` beside the pickle); UISHOT compares the popped shot_fifo (0x63) words of `ui_shot` with its LCD-pin frame.
+
+### List ops (`replay.py`)
+
+Registers are written and read raw, by address; a take follows `docs/47-record-contract.md`.
+
+| op | meaning |
+|---|---|
+| `W rr vvvv` | write register rr |
+| `T n` | one take: write cmd_take (0x58), poll STATUS take_ready, read take_len (0x5A), take_start (0x5C) and take_ref (0x5D), pop n words of record_fifo (0x5E), write cmd_release (0x59). The list writes the window rows 0x50 to 0x52 before it: they are copied at the take. n may differ from win_words, the fetch goes on round the ring |
+| `P n` | the second half of a take whose cmd_take the list wrote itself (`W 58`), so that a take can stay pending across later writes: from the poll of take_ready on as `T` |
+| `R rr` | one register read: the value, and the ns from the end of the last write to the end of the read |
+| `D us` | let the simulation run for us microseconds |
+| `Q rr mask max_us` | poll rr (1 us gap) until (value & mask) != 0; after max_us it prints `BAD Q` |
+| `N rr n` | pop n words of register rr in order (the screenshot FIFO 0x63) |
+| `L n` | capture the 20 LCD pins at n rising pixel clocks, n <= 200000 (the capture buffer): {de, vsync, hsync, rgb[15:0]}, sync active low, pixel clock period 2 x 77.042 ns |
+| `S n gap_ns` | n DAC samples: n times run gap_ns, then read the DAC register of the top in pin order (`truth_gen.py` puts the bits back in order) |
+| `A loop`, `A ramp` | the ADC source from here on: loop = both ADC inputs play the DAC ((code >> 6) - 128, two's complement), so that a serial frame from the generator table reaches the trigger; ramp = the ramp of the co-simulation, which is also the source at power-up |
+
+The pickle holds the list text and its sha, the sha of the replayed top (`top_sha`), the library stamp (`lib`), the streams
+and registers of every take, the `R` reads, the `N` words (`pops`), the LCD captures and the `S` blocks (`samples`: gap_ns, raw
+DAC words, ns from the last write to the first sample, number of writes before it).
+
+### Rows of truth.py
+
+Each row's rule is in the docstring of the function named here (`none_rows`: in the comment above it). `UIFRAME` and `UISHOT` lines have their own form; the sha in the
+VERDICT line is `unknown` for a pickle without one.
+
+| module | rows and functions |
+|---|---|
+| `truth.py` | REGMAP `regmap_check`, TAKES `judge`, WORDS `words_judge`, EXTENT `extent_judge`, MONO `mono_row`, ORDER `order_row`, TRIG `trig_row`, FRESH `fresh_row`, MERGE `merge_judge`, RATE `rates`, APPLY `apply_row` |
+| `truth_text.py` | SCALE `scale_verdict` |
+| `truth_centre.py` | TRIGPOS CENTRE `centre_rows`, SEGCOUNT SEGPOS SEGTIME SEGREWIN `seg_rows`, LANE `lane_row`, LANESEQ `lane_seq_row` |
+| `truth_deep.py` | ROLL `roll_row`, DEEP `deep_rows` |
+| `truth_trig.py` | TQPOS TQHOLD `tq_rows`, HIRES LOWPASS `acq_rows` |
+| `truth_status.py` | DONEANY TRIGWAIT EVRECDONE EVUNDER TRIGMEAN CMDFORCE REFPTR STATS TAKESHORT, ROWLIST (a `row_` list without a rule: FAIL) `none_rows` |
+| `truth_ui.py` | UIFRAME UISHOT `ui_rows`, XYDOTS `xy_rows`, SPAN3EVENT `span_rows` |
+| `truth_gen.py` | GENTABLE GENBURST GENMANUAL `gen_rows`, GENNOISE `noise_rows` |
+| `truth_ser.py` | SERHIT SERMISS `ser_rows`, SERBUS `bus_rows` |
+
+The self-test cases of a family `truth_<family>.py` are in `truth_<family>_cases.py` (`centre`, `deep`, `trig`, `status`, `ui`,
+`gen`, `ser`). The generic rows of `truth.py`, SCALE and MERGE have theirs in `truth_selftest.py`; FRESH, REGMAP, the guards of
+the judge and more inputs of MONO, SCALE and TRIG in `truth_guard_cases.py`. `truth_bench.py` makes the takes and holds the case
+table, `truth_ramp.py` makes the ramp takes.

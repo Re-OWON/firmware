@@ -1,7 +1,6 @@
 """list text and take helpers of truth.py: the register writes and `# seg` headers of a list, the
 ramp span, the MERGE pair phase and the lane unit, none of which judges a row by itself;
-scale_verdict (SCALE) and takes_differ (TRIG) are the two verdict helpers split out of truth.py
-(file size gate)."""
+scale_verdict (SCALE) and takes_differ (TRIG) are two verdict helpers of truth.py."""
 from fractions import Fraction
 import statistics
 

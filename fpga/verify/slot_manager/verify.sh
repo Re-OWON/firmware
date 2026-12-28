@@ -1,13 +1,10 @@
 #!/usr/bin/env bash
-# Slot manager and segment table (docs/47 sections 4 to 6), three runs:
-#   main   slot_manager.v alone, every output in every clock against the record model (`fpga/verify/model/README.md`, "Port values of each clock"; bench: ../model/replay.py,
-#          tb_replay.v), with the port rules of port_rules/port_rules.v on its writer ports
-#   table  segment_table.v alone, the same way
-#   race   tb_slot_manager.v: both blocks with a small writer in front, the orders of take, finish and restart that the vectors
-#          hardly reach, expected from the rules of docs/47
-# Damages, quick synthesis. Damages that must be caught: damages.tsv. Checks per undamaged run:
-# checks.tsv. Exit 0 only when the last line is `VERDICT slot_manager PASS ...` (format:
-# fpga/verify/README.md). Run from the directory that holds fpga/ and toolchain/:
+# Slot manager and segment table (docs/47-record-contract.md), three runs: main = slot_manager.v
+# alone and table = segment_table.v alone, every output in every clock against the record model
+# (../model/replay.py, tb_replay.v); race = tb_slot_manager.v, both blocks with a small writer in
+# front. Then damages (damages.tsv) and quick synthesis. Checks per undamaged run: checks.tsv. Exit
+# 0 only when the last line is `VERDICT slot_manager PASS ...` (format: fpga/verify/README.md). Run
+# from the directory that holds fpga/ and toolchain/:
 #   AMARANTH_PY=<python with amaranth> bash fpga/verify/slot_manager/verify.sh
 set -e
 B=slot_manager; O=fpga/build/verify_$B; V=fpga/verify/$B; mkdir -p $O/full
