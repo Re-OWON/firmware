@@ -899,7 +899,7 @@ fn boot_notes_last_call_is_on_the_screen() {
 /// The four result texts of the note, each within MAX_CHARS;
 /// the console tag and the file word that host scripts read stay the short ones.
 #[test]
-fn uib84_result_texts() {
+fn result_notes_fit_the_line_and_keep_their_short_tags() {
     let rows = [
         (Message::SelfCal(SelfCalNote::Done), "Self-cal done", "Done"),
         (Message::SelfCal(SelfCalNote::Cancelled), "Self-cal cancelled", "Cancel"),

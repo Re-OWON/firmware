@@ -55,7 +55,7 @@ fn cursor_eng_golden() {
 }
 
 #[test]
-fn chrome3_golden() {
+fn chrome_values_give_the_golden_three_digit_texts() {
     let e = |v: i64, b: i32, u: &str| txt(|t| chrome3(t, v, b, u));
     assert_eq!(e(0, -6, "V"), "0.00V");
     assert_eq!(e(0, -3, "Sa/s"), "0.00Sa/s");

@@ -571,9 +571,9 @@ fn press(g: &mut Rig, key: Key, n: usize) {
     }
 }
 
-/// 1 kHz -> 10 MHz = Left x4, Up, Right x4, Down = 10 presses (39 before the free cursor).
+/// 1 kHz -> 10 MHz = Left x4, Up, Right x4, Down = 10 presses.
 #[test]
-fn t34_frequency_entry_is_10_presses() {
+fn one_khz_to_ten_mhz_takes_ten_presses() {
     let mut g = Rig::new();
     assert_eq!(g.gen().f_uhz, 1_000_000_000);
     let mut presses = 0;

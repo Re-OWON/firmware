@@ -234,7 +234,7 @@ fn band_keeps_only_its_rows() {
 /// The chrome number format: 3 significant digits truncated, no space, lower-case k, the look's
 /// micro.
 #[test]
-fn chrome3_texts() {
+fn chrome_values_are_cut_to_three_digits() {
     use crate::quantity::chrome3;
     use crate::text::Text24;
     let s = |v: i64, e: i32, u: &str| {

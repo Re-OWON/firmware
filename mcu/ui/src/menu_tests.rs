@@ -682,7 +682,7 @@ fn type_list_checks_gain_phase_delay() {
 
 /// Six types Freq, Period, Max, peak-peak, Mean, RMS in 11 key presses.
 #[test]
-fn t9_six_types_take_eleven_presses() {
+fn six_measurement_types_take_eleven_presses() {
     use Key::*;
     let keys = [Measure, F1, F3, F3, F3, Down, Down, F3, F3, F3, F3];
     let mut m = Menu::new();
