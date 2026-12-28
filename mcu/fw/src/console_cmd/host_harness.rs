@@ -1031,10 +1031,11 @@ mod tests {
         assert_eq!(second(&mut h).0, None, "one report per loss");
     }
 
-    /// The page of the capture phase comes only before a scan, after the generator-off writes and
-    /// after the check of a stored phase; a start that keeps the stored phase draws nothing.
+    /// The page of the capture phase comes once per loaded image, after the generator-off writes
+    /// and before the first take: the check of a stored phase and the scan run under it. A start on
+    /// an image whose phase is chosen draws nothing.
     #[test]
-    fn fwhost_the_scan_page_comes_before_a_scan_only_and_after_generator_off() {
+    fn fwhost_the_scan_page_comes_before_the_phase_check_or_scan_and_after_generator_off() {
         use fpgamap::glass::{BAND_WORDS, BANDS, display::OVERLAY_DATA_ADDR};
         use fpgamap::image::Reloaded;
         use fpgamap::regs::addr::{CMD_TAKE, GEN_ON};
@@ -1060,7 +1061,7 @@ mod tests {
         let stored = settings::CapPhase { key, phase: 12 };
         for (fresh, stored, shown) in [
             // the host FPGA gives no record: the check proves nothing and keeps the stored phase
-            (true, Some(stored), None),
+            (true, Some(stored), Some((false, WORDS, true))),
             (true, None, Some((false, WORDS, true))),
             (false, None, None),
         ] {
