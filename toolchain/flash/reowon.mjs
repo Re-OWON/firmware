@@ -74,8 +74,9 @@ async function write(session, options, {backup, files}) {
   const plan = session.planUpdate(files, options.unfreeze);
   await session.link.requirePinnedImage();
   await session.prove(await RLSession.verifyBackup(backup, session.hello, options.backup));
-  await session.update(plan, options.unfreeze, (item) => console.log(
+  const written = await session.update(plan, options.unfreeze, (item) => console.log(
     `Wrote ${item.length} bytes to ${RLSession.AREA_LABEL[item.area]}; the loader confirmed the CRC-32 ${RLWire.hex8(item.crc32)}.`));
+  if (!written.length) return "The bootloader of this file is already in the scope: nothing was written; the loader still runs.";
   return plan.some((item) => item.area === "boot") ? "All files are written; the scope was restarted." : "All files are written; the loader still runs.";
 }
 
@@ -141,10 +142,11 @@ function commandLine(argv) {
   return known ? {command, operands, options} : null;
 }
 
-// A long step is told at its end; the loader's own write of the bootloader before it begins.
+// A long step is told at its end; the loader's own write of the bootloader before it begins. A bootloader that is there already and is
+// the only file is told by the end of the command.
 function tellProgress(step) {
   if (step.what === "boot-present") {
-    console.log(`The bootloader of this file is already in the scope (CRC-32 ${RLWire.hex8(step.crc32)}): it is not written again.`);
+    if (!step.alone) console.log(`The bootloader of this file is already in the scope (CRC-32 ${RLWire.hex8(step.crc32)}): it is not written again.`);
   } else if (step.what === "commit-sent") console.log(`The loader writes the bootloader (at most ${Math.ceil(step.deadlineS)} s): do not switch the unit off.`);
   else if (step.total !== undefined && step.done === step.total) console.log(`${step.what === "read" ? "" : `${step.what} `}${step.area}: 100%`);
 }

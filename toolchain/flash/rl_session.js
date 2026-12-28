@@ -21,6 +21,8 @@ const INSTALL_ORDER = ["boot", "app", "fpga_b", "fpga_a", "drive"];
    would forget the backup proof. */
 const INSTALLED_ACCESS = {boot: ACCESS.WHOLE, app: ACCESS.WHOLE, fpga_a: ACCESS.UNITS, drive: ACCESS.UNITS, fpga_b: ACCESS.UNITS_FLAG};
 const BOOTLOADER_MAX = 0x5800;                                       // flashmap.py BOOTLOADER_MAX
+// The last bytes of the area "app": the magic, u32 length, u32 CRC-32 of the app (ramloader/src/formats.rs valid_app).
+const APP_RECORD = {BYTES: 16, MAGIC: "ReOW", APP_MIN: 8};
 const RAM = {start: 0x20000000, end: 0x20010000};                    // the stack of an app starts in it
 const FIRST_INSTALL = (missing) => "This unit still has the original firmware: the loader writes only the first install, the bootloader and the app " +
   `together. Give both files in one step, the app as its own file or in a REOWON.UPP${missing.length ? ` (missing now: ${missing.map((a) => AREA_LABEL[a]).join(", ")})` : ""}.`;
@@ -30,6 +32,16 @@ const UNKNOWN_FLASH = "The loader finds neither our bootloader nor the original 
 const AFTER_BOOT_FAILED = (why) => `The bootloader is written and confirmed, but the next step failed: ${why}. The unit has no complete firmware ` +
   "yet, so do not switch it off: take a new backup into another folder and write the app (and the other files) again.";
 const NO_VERSION = "The loader's reply is not readable: this program and the loader differ in version.";
+
+/* A plan held only the bootloader that is in the unit already, so nothing was written, and the firmware is not whole: `area` ("app" or
+   "fpga_a") is what has to be written. */
+class FirmwareMissing extends Failure {
+  constructor(area) {
+    super(`This bootloader is in the unit already, so nothing was written, but ${AREA_LABEL[area]} is not whole: REOWON.UPP is missing. ` +
+      "Do not switch the unit off; write REOWON.UPP.");
+    this.area = area;
+  }
+}
 
 class Hello {
   constructor(payload) {
@@ -281,6 +293,24 @@ class Session {
     return !(unfinished >> AREAS.boot & 1) && await this.crc("boot", 0, image.length) === crc;
   }
 
+  /* The app is the one of its record. The loader takes only whole words of the internal flash, and an app may end inside one: the CRC-32 of
+     the words before it is carried on over its last bytes. */
+  async holdsApp() {
+    const max = this.hello.row("app").length - APP_RECORD.BYTES, record = await this.read("app", max, APP_RECORD.BYTES);
+    const magic = String.fromCharCode(...record.subarray(0, 4)), length = view(record).getUint32(4, true), crc = view(record).getUint32(8, true);
+    if (magic !== APP_RECORD.MAGIC || length < APP_RECORD.APP_MIN || length > max) return false;
+    const rest = length % 4, words = length - rest, crcOfWords = await this.crc("app", 0, words);
+    return (rest ? crc32((await this.read("app", words, 4)).subarray(0, rest), crcOfWords) : crcOfWords) === crc;
+  }
+
+  /* The area a unit with our bootloader needs before it can run, or null. `unfinished` is RAM of the loader and empty after its restart:
+     the flash tells about the app, but nothing tells then that FPGA slot A is unfinished. */
+  async missingFirmware() {
+    const {unfinished} = await this.status();
+    if (unfinished >> AREAS.app & 1 || !(await this.holdsApp())) return "app";
+    return unfinished >> AREAS.fpga_a & 1 ? "fpga_a" : null;
+  }
+
   // ---- first install and update
   /* Every file against the unit, before anything is sent. `files`: [{area, name, blob}], at most one per area; the answer is the plan of
      `update`: [{area, data}]. With a bootloader among them the other files are judged by the rows the loader has after it. */
@@ -300,13 +330,20 @@ class Session {
 
   /* Writes a plan in `order`, all in one session with one backup proof: no HELLO between the bootloader and the app. A bootloader the
      unit has already is not written again (`progress` tells "boot-present"): the loader replaces one only while the app is whole, which it
-     is not when an install was stopped behind the bootloader. The unit is restarted last, and only with a bootloader in the plan.
+     is not when an install was stopped behind the bootloader. When it is the only file (`alone` in that step), nothing is written and
+     nothing restarted: the answer is [], or FirmwareMissing. Else the unit is restarted last, and only with a bootloader in the plan.
      `onWritten(item)` hears each written area; the answer is the list of them. */
   async update(plan, unfreeze = false, onWritten = () => {}, order = INSTALL_ORDER) {
     requireInstall(this.layout(), plan.map((item) => item.area));
     const done = [], boot = plan.find((item) => item.area === "boot"), fileCrc = boot ? crc32(boot.data) : null;
     const present = !!boot && await this.resumable(() => this.holdsBoot(boot.data, fileCrc), "comparing the bootloader");
-    if (present) this.progress({what: "boot-present", area: "boot", length: boot.data.length, crc32: fileCrc});
+    const alone = present && plan.length === 1;
+    if (present) this.progress({what: "boot-present", area: "boot", length: boot.data.length, crc32: fileCrc, alone});
+    if (alone) {
+      const missing = await this.resumable(() => this.missingFirmware(), "checking the firmware");
+      if (missing !== null) throw new FirmwareMissing(missing);
+      return done;
+    }
     let bootWritten = false;
     for (const area of order) {
       const item = plan.find((p) => p.area === area);
@@ -589,7 +626,7 @@ function checkAppFile(name, data, loadAddress, row) {
 }
 
 return {
-  INSTALL_ORDER, INSTALLED_ACCESS, BOOTLOADER_MAX, RAM, BACKUP_NAMES, UNKNOWN_FLASH, requireInstall, updateFileAreas,
+  INSTALL_ORDER, INSTALLED_ACCESS, BOOTLOADER_MAX, APP_RECORD, RAM, BACKUP_NAMES, UNKNOWN_FLASH, FirmwareMissing, requireInstall, updateFileAreas,
   AREA_LABEL, HELLO_HEAD, ROW_BYTES, Hello, isoDate, Session, wholeBackup, verifyBackup, FolderStore, DownloadStore, readChosen,
   UPP, parseUpdateFile, isUpdateFile, sourceBytes,
 };

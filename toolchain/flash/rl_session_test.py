@@ -53,7 +53,8 @@ const port = {
 const s = new S.Session(port, port), read = (path) => new Uint8Array(readFileSync(path));
 const list = (files) => Object.entries(files).map(([area, path]) => ({area, name: path.split("/").at(-1), blob: read(path)}));
 const ops = {
-  constants: () => ({order: S.INSTALL_ORDER, access: S.INSTALLED_ACCESS, bootloaderMax: S.BOOTLOADER_MAX, ram: S.RAM, names: S.BACKUP_NAMES}),
+  constants: () => ({order: S.INSTALL_ORDER, access: S.INSTALLED_ACCESS, bootloaderMax: S.BOOTLOADER_MAX, record: S.APP_RECORD, ram: S.RAM,
+    names: S.BACKUP_NAMES}),
   connect: async () => { await s.connect(); },
   backup: (folder) => s.backup(new DiskFolder(folder)),
   prove: async (folder) => s.prove(await S.verifyBackup(await new DiskFolder(folder).readAll(), s.hello, folder)),
@@ -185,6 +186,7 @@ def test_constants_equal_their_owners():
         got = core.constants()
         assert tuple(got["order"]) == R.INSTALL_ORDER and got["access"] == R.INSTALLED_ACCESS, got
         assert got["bootloaderMax"] == flashmap.BOOTLOADER_MAX and got["ram"] == {"start": M.RAM_START, "end": M.RAM_END}, got
+        assert (got["record"]["MAGIC"].encode(), got["record"]["BYTES"]) == (M.RECORD_MAGIC, flashmap.RECORD_BYTES), got
         assert got["names"] == ["manifest.json"] + [name for name, _ in R.BACKUP_FILES], got
 
 
