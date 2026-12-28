@@ -407,7 +407,7 @@ mod tests {
     /// `Setup::acq` at any h_pos derive the rate and the PEAK state of the centred record, and
     /// `tone_cfg` (one per read 0) is the same at every h_pos.
     #[test]
-    fn m11_tone_cfg_rate_and_peak_do_not_depend_on_the_split() {
+    fn tone_cfg_rate_and_peak_do_not_depend_on_the_split() {
         use scope_core::acq::{AcqMode, Depth, Sweep};
         let depths = [Depth::K4, Depth::K8, Depth::S8K, Depth::S16K, Depth::K32, Depth::K64];
         let modes = [AcqMode::Sample, AcqMode::Peak, AcqMode::HiRes];
@@ -461,7 +461,7 @@ mod tests {
     /// acquisition low-pass, high resolution, a GND input and the interleaved SINGLE read give the
     /// identity 1024.
     #[test]
-    fn d3_ets_gain_is_the_identity_where_the_codes_are_not_of_the_gain_stage_form() {
+    fn ets_gain_is_the_identity_where_the_codes_are_not_of_the_gain_stage_form() {
         use scope_core::acq::{Acq, AcqMode};
         let rows = [963, -955];
         let (s, acq) = (Setup::default(), Setup::default().acq());

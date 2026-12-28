@@ -1582,7 +1582,7 @@ fn selfcal_running_shows_its_panel_until_end_or_cancel() {
 
 /// System > System is one page, Shutdown F1 / About F2 / Unsafe drive F3, no page key.
 #[test]
-fn d2_system_system_is_one_page_without_next() {
+fn system_page_is_one_page_without_next() {
     assert_eq!(SYSTEM_SYSTEM.pages.len(), 1, "one page");
     let titles: std::vec::Vec<&str> = SYSTEM_SYSTEM.pages[0]
         .iter()
@@ -1629,7 +1629,7 @@ fn overlay_other_key_cancels_the_confirm_prompt() {
 
 /// The Trigger Auto/Normal/Single item is titled "Type".
 #[test]
-fn d2_trigger_mode_item_is_titled_type() {
+fn trigger_mode_item_is_titled_type() {
     let Item::Choice { title, setting, options } = TRIGGER.pages[0][2] else {
         panic!("Trigger page 1 slot 3 is not a Choice")
     };
@@ -1642,7 +1642,7 @@ fn d2_trigger_mode_item_is_titled_type() {
 /// The File page number item shows WAVE<n> / IMAGE<n> by Type; the stored index is the number - 1,
 /// so the F-key still cycles it.
 #[test]
-fn d2_file_number_item_shows_the_file_name_by_type() {
+fn file_number_item_shows_the_file_name_by_type() {
     let (x0, x1) = box_cols(1);
     let item_box = |kind: u8, number: u8| {
         let mut m = Menu::new();

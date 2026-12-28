@@ -188,7 +188,7 @@ fn feed(
 /// the bus log of every ETS read equals Sample's. CH1 + CH2, CH1 alone and CH2 alone (SINGLE
 /// records among them).
 #[test]
-fn d5_unlocked_frame_is_samples_locked_frame_is_the_bin_means() {
+fn unlocked_frame_is_samples_locked_frame_is_the_bin_means() {
     let sig = |u: f64| 60.0 * (2.0 * core::f64::consts::PI * u / 9.7).sin();
     let mut singles = 0;
     for ratio in [5u16, 10, 20, 40] {
@@ -228,17 +228,15 @@ fn max_err(pts: &[i8], truth: impl Fn(usize) -> f64) -> f64 {
     pts.iter().enumerate().map(|(c, &v)| (f64::from(v) - truth(c)).abs()).fold(0.0, f64::max)
 }
 
-/// Case a: a 50 MHz sine (+-60 codes) at 125 MSa/s (0.4 cycle per sample; CH1 + CH2, ratio 40 = 5
-/// ns/div), random phase: 150 records after the lock (100 until the lock by coverage, ets-fastlock:
-/// it comes ~14 records in, the means need the records to settle) the ETS trace of both lanes is
-/// within 2 codes of the true sine at every column, the real-time (Lanczos) frames of the same
-/// records are not. Truth of ETS column c = the sine at (c + nominal_skip + 1) / ratio + 3 - trig
+/// A 50 MHz sine (+-60 codes) at 125 MSa/s (0.4 cycle per sample; CH1 + CH2, ratio 40 = 5 ns/div),
+/// random phase: 150 records after the lock (the bin means need them to settle) the ETS trace of
+/// both lanes is within 2 codes of the true sine at every column, the real-time (Lanczos) frames of
+/// the same records are not. Truth of ETS column c = the sine at (c + nominal_skip + 1) / ratio + 3 - trig
 /// samples after the crossing (the exact placement: crossing at the trigger column, + 1 with
 /// vectors); a real-time frame against its own record's placement (skip / ratio + 3 - crossing; its
-/// phase-0 outputs are the samples, asserted). Measured: ETS 1.52 codes (rms 0.58), real-time 16.68
-/// codes.
+/// phase-0 outputs are the samples, asserted).
 #[test]
-fn d10a_locked_50mhz_sine_at_125msas_within_2_codes_lanczos_not() {
+fn locked_50mhz_sine_at_125msas_is_within_2_codes_where_lanczos_is_not() {
     let ratio = 40;
     let (acq, win) = setting(ratio, BOTH).expect("a CH1 + CH2 ratio 40 setting");
     let w = 2.0 * core::f64::consts::PI * 0.4;
@@ -304,12 +302,12 @@ fn d10a_locked_50mhz_sine_at_125msas_within_2_codes_lanczos_not() {
 /// 40 fed records in at least 99 of 100 seeds (no run of more than 3 empty bins + the balanced
 /// histogram); (b) a 50 MHz sine (+-60 codes) at 125 MSa/s (ratio 40, CH1 + CH2) drawn at the first
 /// locked record (20 seeds, empty bins interpolated, outer empty bins extrapolated on the line of
-/// the two nearest filled bins, placement as d10a), every column 0..300. Measured on the unit:
-/// interior max 4.23 codes, edge columns up to 12.0 (an extrapolated outer bin carries the
-/// unaveraged placement error of one sample per filled bin; the settled floor of d10a is 1.9).
-/// Bound 12.5 codes = below the real-time (Lanczos) frame's 16.68 of d10a on this signal, so the
-/// first locked trace is never worse than Sample's (the outer repeat drew up to 21 codes flat:
-/// worse); the plan named 2 codes.
+/// the two nearest filled bins, placement as in
+/// `locked_50mhz_sine_at_125msas_is_within_2_codes_where_lanczos_is_not`), every column 0..300. The
+/// edge columns are the worst: an extrapolated outer bin carries the unaveraged placement error of
+/// one sample per filled bin. Bound 12.5 codes = below the real-time (Lanczos) frame's error on
+/// this signal (16.68 codes; that test prints it), so the first locked trace is never worse than
+/// Sample's.
 #[test]
 fn lock_by_coverage() {
     let sine = |u: f64| 60.0 * (2.0 * core::f64::consts::PI * u / 9.7).sin();
@@ -375,15 +373,15 @@ fn lock_by_coverage() {
     }
     assert!(
         worst <= 12.5,
-        "the first locked ETS trace is {worst:.2} codes from the truth (real-time frame: 16.68, d10a)"
+        "the first locked ETS trace is {worst:.2} codes from the truth (real-time frame: 16.68)"
     );
 }
 
-/// Case b: a 2 ns edge (0.25 sample, +-60 codes) at 125 MSa/s, random phase: most records see no
-/// sample on the edge (one residue), so ETS never locks and times out; every frame is Sample's,
-/// with Sample's bus log.
+/// A 2 ns edge (0.25 sample, +-60 codes) at 125 MSa/s, random phase: most records see no sample on
+/// the edge (one residue), so ETS never locks and times out; every frame is Sample's, with Sample's
+/// bus log.
 #[test]
-fn d10b_2ns_edge_never_locks_and_times_out() {
+fn a_2ns_edge_never_locks_and_times_out() {
     let (acq, win) = setting(40, BOTH).expect("a CH1 + CH2 ratio 40 setting");
     let sig = |u: f64| 60.0 * (u / 0.125).clamp(-1.0, 1.0);
     let mut rng = Rng(0x1234_5678);
@@ -392,11 +390,11 @@ fn d10b_2ns_edge_never_locks_and_times_out() {
     assert!(states.contains(&EtsState::Timeout), "no timeout: {:?}", hold.ets_report());
 }
 
-/// Case c: a commensurate phase (the 50 MHz sine of a generator on the sampling clock: crossing
-/// fractions 0.1 and 0.6 only) fills 2 of every 40 columns: ETS never locks and times out, every
-/// frame Sample's.
+/// A commensurate phase (the 50 MHz sine of a generator on the sampling clock: crossing fractions
+/// 0.1 and 0.6 only) fills 2 of every 40 columns: ETS never locks and times out, every frame
+/// Sample's.
 #[test]
-fn d10c_commensurate_phase_times_out() {
+fn commensurate_phase_never_locks_and_times_out() {
     let (acq, win) = setting(40, BOTH).expect("a CH1 + CH2 ratio 40 setting");
     let w = 2.0 * core::f64::consts::PI * 0.4;
     let sig = move |u: f64| 60.0 * (w * u).sin();
@@ -416,13 +414,12 @@ fn d10c_commensurate_phase_times_out() {
     assert!(r.filled < r.total, "{r:?}");
 }
 
-/// The s7_unit f5ets signal (GEN SIN 27067795.582388 Hz at 125 MSa/s, ratio 40, CH1 + CH2; +-30,
-/// 60, 100 codes) with uniform random crossing fractions gives every bin class of the `ETS?`
-/// histogram (`ets_place` residues) within 1/2 .. 3/2 of its mean (measured on the unit: 157 .. 262
-/// of 200). The unit's starved class (class 16: 1 of 272 fed records, a unit run) is therefore the
-/// source's phase distribution, not the placement.
+/// A 27067795.582388 Hz sine at 125 MSa/s, ratio 40, CH1 + CH2, +-30, 60 and 100 codes, with
+/// uniform random crossing fractions gives every bin class of the `ETS?` histogram (`ets_place`
+/// residues) within 1/2 .. 3/2 of its mean: a class that stays empty on a real signal comes from
+/// the phase distribution of the source, not from the placement.
 #[test]
-fn lockloss_f5ets_sine_residue_classes_uniform_phase() {
+fn a_sine_of_uniform_random_phase_fills_every_residue_class() {
     let (acq, win) = setting(40, BOTH).expect("a CH1 + CH2 ratio 40 setting");
     let w = 2.0 * core::f64::consts::PI * (27_067_795.582388 / 125e6);
     for amp in [30.0, 60.0, 100.0] {
@@ -451,7 +448,7 @@ fn lockloss_f5ets_sine_residue_classes_uniform_phase() {
 }
 
 /// RMS of the residual (rows) of a drawn lane around the least-squares sine of `period` columns (a
-/// column = the middle of its span): the residual of case 4 of the unit row f5ets.
+/// column = the middle of its span).
 fn sine_residual(lane: &[Span; SPAN_COLS], period: f64) -> f64 {
     let rows: Vec<([f64; 3], f64)> = lane
         .iter()
@@ -485,16 +482,14 @@ fn sine_residual(lane: &[Span; SPAN_COLS], period: f64) -> f64 {
     (e2 / rows.len() as f64).sqrt()
 }
 
-/// The settled ETS trace of the unit row f5ets (27.067795582388 MHz at 125 MSa/s, 5 ns/div, +-25.5
-/// codes) against the way the record codes are made: the ADC code times the gain row / 1024 (963 =
-/// CH1 at 1 V/div) is a second rounding, cut off (images before the rounding gain stage) or rounded
-/// to the nearest code (frontend `sample_path`). DC of the ADC code = -0.41 (the saved runs of both
-/// images give -0.40 and -0.44). Mean over 8 seeds x 20 settled frames, no noise and an ideal ADC
-/// (the saved frames of the unit: 0.37 cut off, 0.51-0.53 nearest). Measured: gain 1024 0.238, cut
-/// off 0.371, nearest 0.413 rows; the read-out of the firmware gives the same three numbers on the
-/// same records.
+/// The residual of the settled ETS trace of a 27.067795582388 MHz sine (125 MSa/s, 5 ns/div, +-25.5
+/// codes, DC -0.41 codes) against the way the record codes are made: the ADC code times the gain
+/// row / 1024 (963 = CH1 at 1 V/div) is a second rounding, tried cut off and rounded to the nearest
+/// code (the FPGA gain stage rounds). Mean over 8 seeds x 20 settled frames, no noise and an ideal
+/// ADC. The residual is smallest at gain 1024, where no second rounding happens; at a gain below
+/// 1024 a read-out that is told the gain leaves less than one that is not.
 #[test]
-fn f5ets_residual_comes_from_the_gain_rounding() {
+fn ets_residual_comes_from_the_gain_rounding() {
     let (acq, win) = setting(40, BOTH).expect("a CH1 + CH2 ratio 40 setting");
     let cycles = 27_067_795.582388 / 125e6;
     // `read` = the gain row the read-out is told (`EtsRun::gain`; 1024 = identity, the stored codes
