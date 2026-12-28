@@ -406,7 +406,7 @@ impl Harness {
                 | ScreenCmd::CalibQuery
                 | ScreenCmd::Shot(_),
             )
-            | Action::Flash(FlashCmd::Spi1Crc { .. } | FlashCmd::Reload(_))
+            | Action::Flash(FlashCmd::Spi1Id | FlashCmd::Spi1Crc { .. } | FlashCmd::Reload(_))
             | Action::Probe(console::ProbeCmd::FpgaRead)
             | Action::Selfcal(
                 SelfcalCmd::PhaseSet(_)
@@ -423,7 +423,7 @@ impl Harness {
             | Action::RamLoad(_)
             | Action::Scpi(_) => {}
             _ => panic!(
-                "harness: line {text:?} not routed (KEY SETUP? GEN GEN? GENUI? NOTE? CALIB? SHOT? S1CRC? RELOAD PHASE <p> SCAL SET SCPI)"
+                "harness: line {text:?} not routed (KEY SETUP? GEN GEN? GENUI? NOTE? CALIB? SHOT? S1ID? S1CRC? RELOAD PHASE <p> SCAL SET SCPI)"
             ),
         }
     }
@@ -1777,6 +1777,21 @@ mod tests {
         assert_eq!(h.line("S1CRC? 200000 1").trim(), "ERR end > 200000");
         assert_eq!(h.line("S1CRC? FFFFFFFF 2").trim(), "ERR end > 200000");
         assert_eq!(h.line("S1CRC? 0 400001").trim(), "ERR len > 400000", "the old refusal");
+    }
+
+    /// With the image state `Missing` the FPGA may be loading itself from its flash: a read by the
+    /// scope would disturb that load, so both commands refuse.
+    #[test]
+    fn fwhost_the_fpga_flash_is_not_read_while_no_image_answers() {
+        let mut h = Harness::boot(drive_with(&[]));
+        assert!(h.line("S1ID?").starts_with("%S1ID "));
+        assert!(h.line("S1CRC? 0 100").starts_with("%S1CRC "));
+        h.s.hw.fpga.ungated().0.rows.answer(fpgamap::regs::FPGA_READY.addr(), 0);
+        h.s.ui.image = fpgamap::image::Loaded::read(&mut h.s.hw.fpga);
+        assert_eq!(h.s.ui.image.state(), fpgamap::image::ImageState::Missing);
+        for command in ["S1ID?", "S1CRC? 0 100"] {
+            assert_eq!(h.line(command).trim(), "ERR no image answers", "{command}");
+        }
     }
 
     /// 0x4A = 0 (never lost, or an image without the row): two reads per second, no write, no

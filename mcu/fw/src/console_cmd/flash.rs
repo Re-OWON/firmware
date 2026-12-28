@@ -17,6 +17,13 @@ pub(super) fn console_flash(out: &mut Line, cmd: FlashCmd, hw: &mut Hw, w: &mut 
         FlashCmd::SectorRead { sector, page } => {
             sread_reply(out, &mut usb.disk, hw.flash.as_ref().ok(), &hw.port_a, sector, page);
         }
+        // not configured yet (or again): the FPGA may drive the bus of its flash, the pins stay
+        // released
+        FlashCmd::Spi1Id | FlashCmd::Spi1Crc { .. }
+            if !fpgamap::image::read_ready(&mut hw.fpga) =>
+        {
+            out.say(console::reply_lit(console::lit!(b"ERR no image answers")));
+        }
         FlashCmd::Spi1Id => out.say(console::reply::flash::s1id(hw.spi1.read_id(&hw.gpiob))),
         FlashCmd::Spi1Crc { len, .. } if len > 0x40_0000 => {
             out.say(console::reply_lit(console::lit!(b"ERR len > 400000")));
