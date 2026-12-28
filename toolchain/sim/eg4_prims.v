@@ -344,7 +344,7 @@ module EG_PHY_PAD (ipad, opad, bpad, rst, ce, isclk, ipclk, osclk, opclk, ts, do
   assign di = (MODE == "BI") ? bpad : ipad;
   // input register: clock = local clk pin if connected (INSCLKMUX), else the global ipclk (INPCLKMUX);
   // IN_DFFMODE FF (rising edge) or LATCH (transparent while the muxed clock is low); diq[0] = register,
-  // diq[1] = falling-edge capture; IDDRMODE DDRX1 = TD's EG_LOGIC_IDDR model (H-p16s2-iddr): diq[1] = the
+  // diq[1] = falling-edge capture; IDDRMODE DDRX1 = TD's EG_LOGIC_IDDR model: diq[1] = the
   // falling-edge sample retimed at the next rising edge, IDDRPIPEMODE PIPED: diq[0] one more rising-edge stage
 `ifdef VERILATOR
   wire loc = LOCCLK;       // the netlist sets it: Verilator cannot see an open pin
