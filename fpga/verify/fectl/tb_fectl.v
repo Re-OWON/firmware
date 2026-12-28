@@ -12,6 +12,8 @@ module tb_fectl;
   realtime t_tog;
   wire [1:0] coupling, atten, bw, aux, ofs, adc_mux; wire [5:0] gain; wire adc_inv;
   fectl dut(.clk(clk), .rst(1'b0), .settings(settings),
+    // the display bus is judged at the pads (fpga/verify/chip/tb_chip.v)
+    .wstream__valid(1'b0), .wstream__addr(8'h00), .wstream__data(16'h0000), .board__display_bus(),
     .board__coupling(coupling), .board__atten(atten), .board__bw_limit(bw), .board__gain(gain),
     .board__aux_sw(aux), .board__ofs_pwm(ofs), .board__backlight(backlight), .board__buzzer(buzzer),
     .board__adc_mux(adc_mux), .board__adc_clk0_inv(adc_inv), .board__toggle_1k(tog));

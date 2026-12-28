@@ -1,13 +1,15 @@
 # Front-end control + board outputs (spec docs/40): relay / gain pins as register bits, offset-DAC
 # PWMs, the ADC input switch and adc_clk0 phase, buzzer tone and backlight PWM. Clock domain: core.
 # Ports: settings = the native fectl record (register window 0xA0-0xAF with the backlight 0xAD,
-# docs/46-register-map.md, "Block windows"), board (Board) pins. Verification: fpga/verify/fectl/.
+# docs/46-register-map.md, "Block windows"), wstream (row 0xFC display_word), board (Board) pins.
+# Verification: fpga/verify/fectl/, the serial bus of the display in fpga/verify/chip/.
 from amaranth.hdl import *
 from amaranth.lib import data, wiring
 from amaranth.lib.wiring import In, Out
 
 from .iface import *
 from .eg4 import pwm
+from .regmap_v3 import ADDR
 
 # core clocks: 4.17 kHz, high while counter < offset_ch1 / offset_ch2 (pins out46/47, docs/09)
 OFS_PWM_PERIOD = 30000
@@ -19,6 +21,11 @@ BACKLIGHT_PERIOD = 1001
 TONE_PERIOD, TONE_HIGH = 5208, 2604
 # core clocks: out18 = dmm_aux.power only while counter < 1204 (54 kHz, pin out18, docs/09)
 AUX_GATE_PERIOD, AUX_GATE_HIGH = 2315, 1204
+# core clocks per half period of the display's serial clock: 125 MHz / 400 = 312.5 kHz
+DISPLAY_HALF_CLOCKS = 200
+# half periods of a frame: select low before the first clock edge, 16 bits, select high before the
+# next frame (1.6 us; the display controller needs 400 ns)
+DISPLAY_FRAME_HALVES = 1 + 2 * 16 + 1
 
 
 # settings of the fectl block, handed over by the facade. Each setting is declared here and nowhere
@@ -42,16 +49,61 @@ class DmmAuxRow(data.Struct):
     pattern: 1
 
 
+class DisplaySender(wiring.Component):
+    """Serial bus of the display controller (data sheet ST7272A, serial interface): a word written to
+    the row display_word goes out as one frame, bit 15 first: write bit 0, 7-bit address, 8-bit
+    value. The controller takes a bit at the rising clock edge; the data changes at the falling one.
+    Not sent: a word with bit 15 set (a read: the controller would drive the data line against this
+    output), an address 0x60 to 0x7F (its one-time memory), and a word written while a frame runs"""
+    def __init__(self):
+        super().__init__({
+            "wstream": In(WStream),
+            # bit 0 = clock, 1 = data, 2 = select (low during a frame); all 1 at rest
+            "pins": Out(3, init=0b111),
+        })
+
+    def elaborate(self, platform):
+        m = Module()
+        clock, bit, select = self.pins
+        word = self.wstream.data
+        halves_left = Signal(range(DISPLAY_FRAME_HALVES + 1), init=0)      # 0 = no frame
+        half_cnt = Signal(range(DISPLAY_HALF_CLOCKS), init=0)
+        half_end = Signal()
+        shift = Signal(16)
+        # one clock after the write; the word stands on the stream until the next write
+        start = Signal()
+        m.d.sync += start.eq(stream_word(self.wstream, ADDR["display_word"]) & (halves_left == 0)
+                             & ~word[15] & ~word[13:15].all())
+        m.d.comb += half_end.eq(half_cnt == DISPLAY_HALF_CLOCKS - 1)
+        with m.If(start):
+            m.d.sync += [shift.eq(word), halves_left.eq(DISPLAY_FRAME_HALVES), select.eq(0)]
+        with m.Elif(halves_left != 0):
+            pwm(m, half_cnt, half_end)
+            with m.If(half_end):
+                m.d.sync += halves_left.eq(halves_left - 1)
+                with m.If(halves_left[0]):
+                    m.d.sync += clock.eq(1)
+                with m.Elif(halves_left == 2):
+                    m.d.sync += [select.eq(1), bit.eq(1)]
+                with m.Else():
+                    m.d.sync += [clock.eq(0), bit.eq(shift[-1]), shift.eq(shift << 1)]
+        return m
+
+
 class FeCtl(wiring.Component):
     def __init__(self):
         super().__init__({
             "board": Out(Board),
             "settings": In(FectlSettings),
+            "wstream": In(WStream),
         })
 
     def elaborate(self, platform):
         m = Module()
         st = self.settings
+        m.submodules.display = display = DisplaySender()
+        wiring.connect(m, wiring.flipped(self.wstream), display.wstream)
+        m.d.comb += self.board.display_bus.eq(display.pins)
 
         # ---- static pins: register bits, registered once in core (docs/40-fectl.md, "Contract",
         # 'relays')

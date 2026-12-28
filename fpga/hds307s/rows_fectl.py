@@ -1,7 +1,7 @@
 # Register rows: front-end control window 0xA0-0xAF (channel enables, relays, offsets, DMM aux,
-# buzzer). The backlight row 0xAD is a base row (rows_base.py). Assembled with the other row files
-# by regmap_v3.py (the one table; Row notes: regtypes.py).
-from hds307s.regtypes import Row, Follows, setting
+# buzzer), and the display word 0xFC. The backlight row 0xAD is a base row (rows_base.py). Assembled
+# with the other row files by regmap_v3.py (the one table; Row notes: regtypes.py).
+from hds307s.regtypes import Row, Follows, setting, stream
 
 ROWS = [
     Row(0xA0, "ch_enable", "W",
@@ -33,4 +33,9 @@ ROWS = [
     Row(0xA6, "buzzer", "W",
         sinks=(setting("fectl", "buzzer"),),
         doc=("[0] 2 kHz tone")),
+    Row(0xFC, "display_word", "W",
+        sinks=(stream("fectl"),),
+        doc=("one frame on the serial bus of the display controller: [14:8] address, [7:0] value; "
+             "55 us per frame. Nothing is sent for a word with [15] = 1 or an address 0x60 to "
+             "0x7F, or while a frame runs (docs/40-fectl.md)")),
 ]
