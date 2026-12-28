@@ -40,7 +40,7 @@ The members of the Cargo workspace `mcu/Cargo.toml`. "Depends on" names our own 
 | `loader-agreement` | host tests only, never in a firmware image: the RAM loader's own copies (flash map, app record and vector check, FPGA header check, CRC-32, battery reading and floor, image header, `BOOTLOADER_MAX`, marker, quiet time) run against their owners (`boot`, `fpgamap`, `app`, `settings`, `drivers`, `boot/link.x`) on the same inputs; the loader has no edge to it | `ramloader`, `boot`, `fpgamap`, `app`, `settings`, `drivers` (dev) | yes | `tests/agreement`: one test per copy |
 | `usbtmc` | USBTMC 1.0 + USB488 device protocol state machine (the USB stack glue is in `fw`) | - | yes | host tests |
 | `memmove` | `memmove` and its ARM run-time ABI names (strong symbols: this code, 100 B, is linked in place of the copies of `compiler_builtins`, 1.4 KB), used by `fw`; the module `hot` is placed in the fast flash by `fw/memory.x` | - | yes | host tests |
-| `memloops` | `memcpy`, `memmove`, `memset`, `memcmp` and their ARM run-time ABI names as short loops (strong symbols: this code, about 180 B, is linked in place of the copies of `compiler_builtins`), used by `boot` and `../ramloader`, never together with `memmove` | - | yes | host tests |
+| `memloops` | `memcpy`, `memmove`, `memset`, `memcmp` and their ARM run-time ABI names as short loops (strong symbols: this code, 108 B in the bootloader, is linked in place of the copies of `compiler_builtins`), used by `boot` and `../ramloader`, never together with `memmove` | - | yes | host tests |
 | `console` | CDC-ACM console: parsing only, one ASCII command per line -> `Action`, reply text (`reply/`), the main-loop time histogram of `LOOP?` (`loop_stat`) | `scope-core`, `ui`, `fpgamap`; tests: `app`, `fpga-model` | yes | host tests |
 | `dmm` | DMM model: frame reader / decode, range plans, OL, the texts of a reading (`text`: screen and data log) | `scope-core` (the text buffer) | yes | host tests vs a chip model |
 | `crc32` | the one CRC-32 of the app (zlib form, two table steps per byte): settings clusters, the journal of the user drive, reference waveforms, FPGA image check, console replies | - | yes | host tests against the bitwise definition and the check value |
@@ -280,17 +280,17 @@ settings)` == the row's `FE?` words. Nothing in this tree runs code of the origi
 
 ## Resources of the firmware image
 
-The release image `hds307s-fw` at commit `a6b0770f3b` (the build the merge gates measured; the flash end, `.data` and stack lines
+The release image `hds307s-fw` at commit `26396bb6aa` (the build the merge gates measured; the flash end, `.data` and stack lines
 below are the gate output). `ELF` = `mcu/target/thumbv7em-none-eabihf/release/hds307s-fw`, built with
 `cargo build --release -p hds307s-fw`; the commands run from the directory that holds `mcu/` and `toolchain/`.
 
 | resource | measured | limit | margin | command |
 |---|---|---|---|---|
-| fast flash (zero wait, below 0x08040000) | hot section ends at 0x080365f0 | 0x08040000 less 4096 B = 0x0803f000 | 35344 B | `sh toolchain/flash/stack_frames.sh` |
-| code above 0x08040000 (`__etext` less 0x08040000) | 26408 B | | | `sh toolchain/flash/stack_frames.sh` |
-| total flash, app and its initial data | ends at 0x0807750c | 0x0807d000 less 4096 B = 0x0807c000 | 19188 B | `sh toolchain/flash/stack_frames.sh` |
-| static RAM (`.data` 28 B, `.bss`, `.preserved`) | 49264 B (RAM end 0x2000ff00 less `_stack_start` 0x20003e90) | 49972 B budget | 708 B | `arm-none-eabi-size -A ELF`, `arm-none-eabi-nm ELF` for `_stack_start` |
-| stack region (below the statics, 1024 B guard at its base) | 14992 B | at least 14284 B | 708 B | `sh toolchain/flash/stack_frames.sh` |
+| fast flash (zero wait, below 0x08040000) | hot section ends at 0x080366f0 | 0x08040000 less 4096 B = 0x0803f000 | 35088 B | `sh toolchain/flash/stack_frames.sh` |
+| code above 0x08040000 (`__etext` less 0x08040000) | 26684 B | | | `sh toolchain/flash/stack_frames.sh` |
+| total flash, app and its initial data | ends at 0x0807787c | 0x0807d000 less 4096 B = 0x0807c000 | 18308 B | `sh toolchain/flash/stack_frames.sh` |
+| static RAM (`.data` 28 B, `.bss`, `.preserved`) | 49280 B (RAM end 0x2000ff00 less `_stack_start` 0x20003e80) | 49972 B budget | 692 B | `arm-none-eabi-size -A ELF`, `arm-none-eabi-nm ELF` for `_stack_start` |
+| stack region (below the statics, 1024 B guard at its base) | 14976 B | at least 14284 B | 692 B | `sh toolchain/flash/stack_frames.sh` |
 | worst single stack frame | `main`, 1144 B | 2048 B for `main`, 1 KB for any other | 904 B | `sh toolchain/flash/stack_frames.sh` |
 | loop time per pass | not measured on this image | | | console `LOOP?` on the scope |
 
@@ -300,20 +300,20 @@ fast = below 0x08040000, slow = above; the sections also hold padding and unname
 
 | crate | fast | slow | total |
 |---|---|---|---|
-| `hds307s_fw` | 34626 | 70236 | 104862 |
-| `scope_core` | 65722 | 30548 | 96270 |
-| `ui` | 39023 | 20355 | 59378 |
-| `fpgamap` | 31912 | 12170 | 44082 |
-| `app` | 10294 | 27590 | 37884 |
-| `files` | 3792 | 12960 | 16752 |
-| `console` | 214 | 10744 | 10958 |
-| `fat` | 7663 | 3170 | 10833 |
-| `settings` | 3942 | 4613 | 8555 |
-| `scpi` | 0 | 7794 | 7794 |
+| `hds307s_fw` | 34332 | 70652 | 104984 |
+| `scope_core` | 65872 | 30656 | 96528 |
+| `ui` | 39031 | 20751 | 59782 |
+| `fpgamap` | 31898 | 12172 | 44070 |
+| `app` | 10290 | 27624 | 37914 |
+| `files` | 3798 | 12992 | 16790 |
+| `console` | 214 | 10955 | 11169 |
+| `fat` | 7663 | 3134 | 10797 |
+| `settings` | 3942 | 4621 | 8563 |
+| `scpi` | 0 | 7752 | 7752 |
 | `core` (the Rust library) | 3244 | 2054 | 5298 |
 | `usb_device` | 5052 | 0 | 5052 |
-| all other symbols (`(local)`, `compiler_builtins`, drivers, `dmm`, USB classes, `libm`, ...) | | | 26410 |
-| sum of all symbols | 221016 | 213112 | 434128 |
+| all other symbols (`(local)`, `compiler_builtins`, drivers, `dmm`, USB classes, `libm`, ...) | | | 26388 |
+| sum of all symbols | 220954 | 214133 | 435087 |
 
 The bootloader (`hds307s-boot`) has the flash region 0x08000000 to 0x08005800 (0x5800 B, `boot/link.x`); its size is taken from the
 bootloader build (`arm-none-eabi-size -A <boot ELF>`), not from the gate output above.

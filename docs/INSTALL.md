@@ -204,7 +204,7 @@ at all. It needs the opened case and a debug probe.
 **A cut in the FPGA image.** The loader needs no FPGA image, so it can write the image again. Hold the System key at power-on to get
 the bootloader's port. Not proven: an FPGA without an image may disturb the connection to its own memory chip, and the loader
 then refuses to write. Holding the Save key at power-on is meant to load the copy in slot B, if one was written (not tried
-with our bootloader). If nothing of this helps, a flash clip on the FPGA's memory chip or the FPGA's JTAG is needed.
+with the Re:OWON bootloader). If nothing of this helps, a flash clip on the FPGA's memory chip or the FPGA's JTAG is needed.
 
 ## What you give up
 
