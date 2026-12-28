@@ -22,9 +22,9 @@ pub(super) fn screen_start(
     );
 }
 
-/// The suspended screen read-out of `pass_usb_resume` (a CHn? waits for its record): polled while
-/// a message is suspended, resumed when the record is READY. Not named pass_*: cold
-/// (mcu/fw/memory.x); check 6 of the architecture gate keeps every main-loop pass_* hot.
+/// The suspended screen read-out of `pass_usb_resume` (a CHn? waits for its record): polled while a
+/// message is suspended, resumed when the record is READY. Not named pass_*: cold
+/// (mcu/fw/memory.x); the architecture gate keeps every main-loop pass_* function hot.
 #[inline(never)]
 pub(super) fn usb_resume_read(
     hw: &mut Hw,
@@ -69,14 +69,14 @@ pub(super) fn usb_resume_read(
             .map(|codes| codes.map_or(ScreenRead::NoRecord, ScreenRead::Ready))
     };
     if let Some(read) = read {
-        // a READY record is already popped and released (poll), so a dropped message leaves
-        // nothing taken the owner resumes (busy = an owner; the session keeps no suspension
-        // without one)
+        // a READY record is already popped and released (poll), so a dropped message leaves nothing
+        // taken the owner resumes (busy = an owner; the session keeps no suspension without one)
         if usb.scpi.owner() == Some(scpi::Transport::Cdc) {
             let facts = remote_facts(&mut usb.instrument, ui, acq, fpga);
-            // NB2: an overflow drops only what the resume wrote (ScpiReply's mark)
+            // an overflow drops only what the resume wrote (ScpiReply's mark)
             let mut run = instrument::Remote::resumed(&mut usb.instrument, &acq.app, &facts, read);
-            // no byte is fed while the console's message waits, so it is still in the line buffer
+            // the console reads no byte while it owns a waiting message (the feed loop in
+            // console_cmd/mod.rs stops), so the message is still in the line buffer
             if let Some(message) = console.waiting_message() {
                 usb.scpi.resume(&mut run, message, &mut usb.cdc_tx.scpi_reply());
             }

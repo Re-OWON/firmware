@@ -335,9 +335,9 @@ fn arb_table_lost_only_after_a_table_write() {
     }
 }
 
-/// A UTF8 byte order mark at the file start is ignored (a spreadsheet's "CSV UTF8" file),
-/// in both passes; EF BB BF anywhere else, or a cut one, is text like any other (the line starts
-/// with no number: skipped).
+/// A UTF8 byte order mark at the file start is ignored (a spreadsheet's "CSV UTF8" file), in both
+/// passes; EF BB BF anywhere else, or a cut one, is text like any other (the line starts with no
+/// number: skipped).
 #[test]
 fn arb_leading_byte_order_mark_is_ignored() {
     const BOM: &[u8] = b"\xEF\xBB\xBF";

@@ -1062,7 +1062,7 @@ pub(crate) mod tests {
         }
     }
 
-    /// Writes the review renders when HDS_RENDER_DIR is set (PPM; the caller converts to PNG).
+    /// Writes the picture renders when HDS_RENDER_DIR is set (PPM; the caller converts to PNG).
     #[test]
     fn write_renders_when_asked() {
         let Ok(dir) = std::env::var("HDS_RENDER_DIR") else { return };

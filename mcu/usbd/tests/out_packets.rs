@@ -1,14 +1,11 @@
-//! OUT packet handling of the interrupt-time capture.
-//! - held Bulk-OUT packet: one interrupt entry clears the pending interrupt (no storm while the
-//!   class holds the packet), the host is NAKed meanwhile, the packet is readable later and the
-//!   endpoint re-armed by that read;
-//! - `read()` checks the length before consuming: a too-small buffer gets BufferOverflow and the
-//!   packet stays;
-//! - an EP0 SETUP stored during the copy of the previous SETUP: `read()` returns WouldBlock, the
-//!   newer SETUP is delivered next; the same for the copy of a control data packet.
-//!   (Under the `RxPendingOrNak` trigger of the unverified
-//!   assumption in model/mod.rs, such a SETUP would be stored unflagged and not detected; it needs
-//!   a host abort within one 8-byte copy.)
+//! OUT packet handling of the interrupt-time capture: a held Bulk-OUT packet (one interrupt entry
+//! clears the pending interrupt, no storm while the class holds the packet; the host is NAKed
+//! meanwhile; the packet is readable later and the endpoint re-armed by that read); `read()` checks
+//! the length before consuming (a too-small buffer gets BufferOverflow, the packet stays); an EP0
+//! SETUP stored during the copy of the previous SETUP or of a control data packet makes `read()`
+//! return WouldBlock, and the newer SETUP is delivered next. Under the `RxPendingOrNak` trigger of
+//! `model/mod.rs` such a SETUP would be stored unflagged and not detected; it needs a host abort
+//! within one 8-byte copy.
 
 mod model;
 

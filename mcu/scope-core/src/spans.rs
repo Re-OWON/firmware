@@ -136,8 +136,8 @@ impl<'a> ColumnSpans<'a> {
         Self::kept(out, y, style, npts, mask, ColumnPos::START)
     }
 
-    /// The window's later part: `out` as its earlier part left it, continued at that part's `pos`;
-    /// the other arguments are the earlier part's.
+    /// The window's later part: `out` as the part before it left it, continued at that part's
+    /// `pos`; the other arguments are those of that part.
     pub fn kept(
         out: &'a mut [Span; SPAN_COLS],
         y: ChanY,
@@ -177,8 +177,8 @@ impl<'a> ColumnSpans<'a> {
     }
 
     /// `push` inlined into the caller (fpgamap spans::display_math draws 2-3 lanes per popped
-    /// index; the call frame of `push` was ~20 of its ~65 cycles). Other callers use `push` (one
-    /// copy in the flash).
+    /// index, so the call frame of `push` would cost a third of the work). Other callers use
+    /// `push` (one copy in the flash).
     #[inline(always)]
     pub fn push_inline(&mut self, code: i8) {
         let n = u32::from(self.pos.n);

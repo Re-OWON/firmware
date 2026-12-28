@@ -404,8 +404,8 @@ mod tests {
         assert!(w.acq.app.settings().log_running() && w.files.log.logging());
     }
 
-    /// A press in the pass of a queued menu action (a console KEY in the pass of a panel
-    /// key) is not taken: it must not replace the action in the slot, nor move the menu.
+    /// A press in the pass of a queued menu action (a console KEY in the pass of a panel key) is
+    /// not taken: it must not replace the action in the slot, nor move the menu.
     #[test]
     fn a_press_does_not_replace_a_queued_menu_action() {
         let mut h = Harness::boot(drive_with(&[]));

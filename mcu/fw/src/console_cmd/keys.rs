@@ -1,4 +1,4 @@
-//! Console domain handler: keys, acquisition start, measure, FFT view, setup / phase queries (cold:
+//! Console domain handler: keys, acquisition start, measure, FFT view, setup queries (cold:
 //! mcu/README.md, flash placement).
 use super::setup_query;
 use crate::pass::keys::cold::key_press;

@@ -3,6 +3,18 @@
 Parsing only (one ASCII command per line -> `console::Action`) and reply text (`src/reply/`). The commands and their replies
 are the table below; the fw handlers are in `mcu/fw/src/console_cmd/`.
 
+## Modules
+
+- `args`: argument parsing (the number parser, names, hex, the argument types of GEN, SHADOW FFT, SCAL SET)
+- `command`: the commands, one enum per domain
+- `gate`: whether a console read-back may run now
+- `line`: the reply line buffer and the fixed reply texts
+- `link`: the terminal state of the CDC port
+- `loop_stat`: the main-loop time histogram of `LOOP?`
+- `parse`: the grammar interpreter and its row table
+- `reply`: the reply formatters, one file per command domain
+- `resetcause`: the reset cause of the app start, decoded for `UP?`
+
 ## Reply lines
 
 A reply is a text line or a raw record, `%<TAG> <token> <token> ...`; both end with CR LF. A line cut at its capacity

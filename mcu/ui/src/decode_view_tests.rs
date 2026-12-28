@@ -1,6 +1,6 @@
 //! Host tests of the decode menu and the bus row (decode_view.rs). Rendered through `tests::image`
-//! (the band sweep the firmware uses); the review PNGs go through `write_ppm` when DECODE_PPM_DIR
-//! is set.
+//! (the band sweep the firmware uses); the PNGs for a look go through `write_ppm` when
+//! DECODE_PPM_DIR is set.
 extern crate std;
 use crate::cursor::{COL_MAX, COL_MIN};
 use crate::decode_view::*;

@@ -1,5 +1,5 @@
-//! A PC was unplugged after it wrote a directory entry and before it wrote the FAT: the entry
-//! starts at clusters that the FAT has free.
+//! A drive left by a PC that got unplugged after it wrote a directory entry and before it wrote the
+//! FAT: the entry starts at clusters that the FAT has free.
 use super::*;
 
 const NAME: &str = "WAVE1.CSV";

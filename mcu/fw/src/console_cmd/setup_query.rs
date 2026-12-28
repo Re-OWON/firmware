@@ -83,15 +83,15 @@ fn setup2_reply(out: &mut Line, acq: &AcqState, ui: &UiState, files: &FileState)
 fn setup_reply(out: &mut Line, acq: &AcqState, ui: &UiState) {
     let u = &acq.app.user();
     let st = acq.app.settings();
-    // the chrome's remaining inputs: `ui::screen::live_input` reads depth, h_pos, slope,
-    // coupling, the Trigger Coupling /
-    // Probe / Math menu values and `xy` (roll) besides what the first fields carry
+    // the chrome's remaining inputs: `ui::screen::live_input` reads depth, h_pos, slope, coupling,
+    // the Trigger Coupling / Probe / Math menu values and `xy` (roll) besides what the first fields
+    // carry
     let more = reply::SetupMore {
         trig_ac: st.get(scope_core::user::Setting::TriggerCoupling) == 1,
         math: st.math(),
         probe: scope_core::channel::ChannelId::each(|c| st.probe(c).factor()),
-        // The overlay state `ui::screen::draw` reads from the user settings, the decode job's
-        // idle reason
+        // The overlay state `ui::screen::draw` reads from the user settings, the decode job's idle
+        // reason
         overlay: reply::SetupOverlay {
             decode: st.stored_decode().0,
             decode_why: scope_core::decode::job::Idle::word(acq.decode.idle()),

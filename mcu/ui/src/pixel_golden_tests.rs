@@ -601,8 +601,8 @@ fn the_screens_keep_their_pixels() {
         assert!(seen.insert(c.name.clone()), "two states are named '{}'", c.name);
         let img = swept(c);
         let crc = crc32(img.as_bytes());
-        // Review aid: PIXEL_GOLDEN_PPM=<empty dir> writes one picture per state (key colour dark
-        // grey).
+        // To look at the states: PIXEL_GOLDEN_PPM=<empty dir> writes one picture per state (key
+        // colour dark grey).
         if let Some(dir) = std::env::var_os("PIXEL_GOLDEN_PPM") {
             let file = c.name.replace(|ch: char| !ch.is_ascii_alphanumeric(), "_");
             crate::tests::write_ppm(

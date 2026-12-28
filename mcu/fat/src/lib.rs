@@ -1,61 +1,15 @@
 //! Minimal FAT12 file layer for the SPI0 user drive `1:` (the 8 MB serial flash the scope exports
 //! as a USB disk); `no_std`, no allocation. Main types: `Volume` (mount, lookup, read, create,
-//! replace, remove, in-place block rewrite), `Disk` (the sector read/write trait; the fw
-//! implements it on the SPI0 flash as `Drive` in fw/src/drive.rs), `Entry`. Users: crate `settings`
-//! and the fw screenshot / CSV export (the `files` crate). Host tests (cwd `mcu/`): `cargo test -p
-//! fat --target x86_64-unknown-linux-gnu` (need `mkfs.fat` / `fsck.fat` from dosfstools and `mcopy`
-//! from mtools). Geometry, scope and power-loss notes: below the attributes.
+//! replace, remove, in-place block rewrite), `Disk` (the sector read/write trait; the fw implements
+//! it on the SPI0 flash as `Drive` in fw/src/drive.rs), `Entry`. Users: crate `settings` and the fw
+//! screenshot / CSV export (the `files` crate). Host tests (cwd `mcu/`): `cargo test -p fat
+//! --target x86_64-unknown-linux-gnu` (need `mkfs.fat` / `fsck.fat` from dosfstools and `mcopy`
+//! from mtools). Geometry, scope, power-cut order, journal and table guard: `README.md`.
 #![cfg_attr(not(test), no_std)]
 #![forbid(unsafe_code)]
 
-// Geometry of the device's drive, kept as the original firmware formats it so a host sees the same
-// volume (4096-byte sectors, read from SPI0 flash dumps): MBR, partition 0 at LBA 63 (0x3F000, LBA
-// unit = 4096 B), 1985 sectors to the end of the 8 MB chip; BPB 4096 B/sector, 1 sector/cluster, 1
-// reserved sector, 1 FAT of 1 sector, 512 root entries (4 sectors), 1979 data clusters, media 0xF8.
-// A host may reformat the drive without an MBR (superfloppy), so a boot sector at address 0 is
-// accepted too, and with more sectors per cluster (mkfs.fat's default for this drive: 4).
-//
-// Scope (what the app needs: settings file, screenshots, CSV export): 8.3 names only (long-name
-// entries are skipped, never written), path lookup, read, create a file of N contiguous clusters,
-// mkdir (one cluster), in-place rewrite of one cluster of an existing file after a re-check (same
-// volume, path -> same entry, exact chain; the host may have changed the drive over USB mass
-// storage meanwhile). Directories are never extended.
-// Supported volumes: 4096-byte sectors, any sectors per cluster (a power of two), FAT12 with every
-// entry in the first FAT sector (<= 2728 clusters, covers the whole 8 MB chip); anything else =
-// Error::Unsupported (no write ever touches an unsupported volume).
-// Callers read and write files in blocks of one sector, whatever the cluster size: the `index` of
-// `write_block_at` and `write_block`, the counts of `create`, `create_log` and `largest_free_run`
-// are such blocks.
-//
-// Write order for power loss: FAT chain first, then cluster contents (mkdir), then the directory
-// entry: a cut between two sector writes leaves at worst lost clusters (fsck fixes), never an entry
-// pointing at free clusters.
-//
-// A cut inside a sector write (erase 4 KB, then program: the old content is gone first):
-// - FAT or directory sector on the device's layout (partition table, one partition at sector 63):
-//   written through the journal (journal.rs), `recover` ends the write at the next boot. The cost
-//   of a cut stays the one above.
-// - FAT or directory sector on any other layout (a superfloppy has no unused sectors, a second
-//   partition or another start may use them): no journal. A cut in the FAT write can lose every
-//   file longer than one cluster and all free space, a cut in a directory write the 128 entries of
-//   that sector.
-// - Data cluster (`write_block_at`, `write_block`, `append`): no journal, that cluster of that file
-//   is lost (crate `settings` keeps two).
-// - Sectors the PC writes over USB mass storage: no journal, as on any USB stick.
-// `recover` ends the interrupted write only on a sector that is still broken. If the PC wrote the
-// sector since, or for a directory the FAT (over USB, in the app or in the bootloader's rescue
-// mode), or if the write had not begun, the drive stays as it is: at worst lost clusters, or a
-// broken directory sector the PC left broken. The same holds after a write the flash chip itself
-// refused. How the sector tells, and the cases it cannot: journal.rs.
-//
-// Data log (`create_log` / `append` / `shrink_file`, user files crate `log`): the file is created
-// full length over a contiguous chain, rows go in by in-place cluster rewrites only, and the stop
-// writes the entry (size) before the FAT (tail freed): a cut at any step leaves at worst a
-// full-length file or a chain longer than its entry.
-
 /// The app's one CRC32. Its source file and not the crate: a dependency would reorder the
-/// bootloader image, which links this crate too (the image on the instruments must stay
-/// reproducible byte for byte).
+/// bootloader image, which links this crate too, and the released bootloader stays unchanged.
 #[path = "../../scope-core/src/crc.rs"]
 mod crc;
 mod journal;
@@ -117,12 +71,12 @@ pub enum Error<E> {
     BadName,
     /// The name is taken (create, mkdir) or a plain file of another length is there (`open_len`).
     Exists,
-    /// The entry is a directory, read-only, hidden, system or volume entry: never removed
-    /// or replaced.
+    /// The entry is a directory, read-only, hidden, system or volume entry: never removed or
+    /// replaced.
     NotAPlainFile,
     NoDirSpace,
     NoSpace,
-    /// The entry or its chain changed since it was looked up (host write over USB): nothing
+    /// The entry or its chain differs from the one `lookup` returned (host write over USB): nothing
     /// written.
     Changed,
     OutOfRange,
@@ -398,7 +352,7 @@ impl Volume {
                     if i > 0 && i % per == 0 {
                         c = self.fat_next(disk, c)?;
                         if c == mark {
-                            return Ok(None); // cycle: every slot of it was visited
+                            return Ok(None); // cycle: every slot of it has been visited
                         }
                         hops += 1;
                         if hops == power {

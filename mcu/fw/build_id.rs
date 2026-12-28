@@ -2,8 +2,8 @@
 // (src/main.rs includes this file under cfg(test)).
 
 /// `<commit>` or `<commit>.dirty`. `head` = output of `git rev-parse` (None: no git), `status` =
-/// output of `git status --porcelain` (None: the command failed). A failing status is never read
-/// as clean: it gives the `.dirty` id.
+/// output of `git status --porcelain` (None: the command failed). A failing status is never read as
+/// clean: it gives the `.dirty` id.
 pub fn build_id(head: Option<&str>, status: Option<&str>) -> String {
     match head {
         Some(h) if status.is_some_and(str::is_empty) => h.to_string(),

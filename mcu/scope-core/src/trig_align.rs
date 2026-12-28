@@ -4,7 +4,7 @@
 //! the drawn columns around the bracket of samples at the level) and starts the interpolated trace
 //! that many outputs later (`interp::Shift::with_skip`), so the edge lands on the trigger column
 //! (150) within half a column. Every lane is drawn with the trigger lane's skip; ETS places a
-//! record by `ets_place` instead. Rules: `mcu/scope-core/README.md`, section "trig_align".
+//! record by `ets_place` instead. Rules: `mcu/scope-core/src/acq/README.md`, section "trig_align".
 
 use crate::acq::{Acq, Slope, Trig, TrigKind};
 use crate::window::Window;
@@ -493,11 +493,11 @@ mod tests {
     /// ETS residue histogram: the residue process of an ideal asynchronous sine (27.07 MHz =
     /// 125 MHz / (4 + 1/phi) at 125 MSa/s, ratio 40, +-25 codes) through `phase_of` +
     /// `with_place`, 20000 uniform sub-sample phases, Gaussian ADC noise 0 / 0.45 code: the 20
-    /// histogram entries are not equal (the placement of a code-quantised edge: +-0.4 column rms
-    /// at 0.85 code per column, so 2-column entries get 0.59 .. 1.36 of the mean noise-free,
-    /// 0.60 .. 1.20 with noise) but every entry keeps >= 1/2 of the mean (the lock rule needs
-    /// >= 1/4); at +-100 codes every entry is within 0.85 .. 1.15 of it. The counting noise of a
-    /// few hundred records is larger.
+    /// histogram entries are not equal (the placement of a code-quantised edge has an rms error
+    /// of 0.4 column at 0.85 code per column, so 2-column entries get 0.59 .. 1.36 of the mean
+    /// noise-free, 0.60 .. 1.20 with noise) but every entry keeps at least half of the mean (the
+    /// lock rule needs a quarter); at +-100 codes every entry is within 0.85 .. 1.15 of it. The
+    /// counting noise of a few hundred records is larger.
     #[test]
     fn d11_residue_shares_of_an_asynchronous_sine_at_the_unit_amplitude() {
         use crate::acq::{Acq, AcqMode, Depth};

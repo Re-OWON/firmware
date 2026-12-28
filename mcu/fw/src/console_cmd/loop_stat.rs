@@ -10,11 +10,11 @@ use console::{Line, LoopCmd};
 /// `LOOP?`: the pass statistics, the stack, the USBD EP0 and FPGA event counters.
 fn loop_status_reply(out: &mut Line, ui: &UiState, diag: &DiagState) {
     let (free, total) = stack_guard::stack_free();
-    // EP0 events of the USBD interrupt since boot (usbd Ep0Counters): status
-    // ZLPs acked there, SETUPs, OUT packets without the SETUP flag and count != 0
+    // EP0 events of the USBD interrupt since boot (usbd Ep0Counters): status ZLPs acked there,
+    // SETUPs, OUT packets without the SETUP flag and count != 0
     let ep0 = usb::USBD.ep0_counters();
-    // FPGA events register 0x0F error bits read since boot, each shown up to 99999 (fields
-    // appended at the end): ev <fifo underrun>/<stream overrun>
+    // FPGA events register 0x0F error bits read since boot, each shown up to 99999 (fields appended
+    // at the end): ev <fifo underrun>/<stream overrun>
     out.say(reply::loop_status(&reply::LoopStatus {
         passes: &diag.loop_stat,
         stack_free: free,

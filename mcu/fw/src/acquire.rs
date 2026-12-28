@@ -33,7 +33,7 @@ pub(crate) use scan_host::ScanLog; // its memory: pass::state
 use app::command::GenError;
 pub use fpgamap::phase::{Check, How, KeyUse};
 
-/// The BUNDLE gate (`fpgamap::image::Loaded::is_match`); Err = another image, with the id read.
+/// The image gate (`fpgamap::image::Loaded::is_match`); Err = another image, with the id read.
 fn scope_check(bus: &mut impl fpgamap::Bus) -> Result<(), GenError> {
     let image = fpgamap::image::Loaded::read(bus);
     if image.is_match() { Ok(()) } else { Err(GenError::OtherImage { id: image.id() }) }
@@ -101,8 +101,8 @@ impl Acquire {
     }
 
     /// The one read-out arbiter: every reader of the record or the glass claims here. The reference
-    /// outlives the borrow of `self`, because a CSV save, a screenshot, a screen wait and the
-    /// take loop keep their claim over many passes.
+    /// outlives the borrow of `self`, because a CSV save, a screenshot, a screen wait and the take
+    /// loop keep their claim over many passes.
     pub(crate) fn readout(&self) -> &'static ReadOut {
         self.fw.readout
     }

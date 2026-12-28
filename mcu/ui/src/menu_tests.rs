@@ -261,8 +261,8 @@ fn every_setting_reachable_once_and_defaults_in_range() {
 }
 
 /// Every setting a menu item shows has a reader (fw/src, UserSettings::choices, or ui:
-/// cursor, refs, scpi_tree). The list below is the reviewed set of shown settings (from a grep of
-/// fw/src and ui/src); a new menu item must be added here deliberately.
+/// cursor, refs, scpi_tree). The list below is the set of shown settings (from a grep of fw/src and
+/// ui/src); a new menu item must be added here deliberately.
 #[test]
 fn no_menu_item_whose_setting_has_no_fw_reader() {
     use Setting::*;
@@ -1056,7 +1056,7 @@ fn tick_clears_the_confirm_prompt() {
     assert_eq!(m.confirm_slot(), Some(2));
 }
 
-/// Upgrade review: "Menu time" changed through its own key sets the close time.
+/// "Menu time" changed through its own key sets the close time.
 #[test]
 fn menu_time_choice_changes_the_close_time() {
     let mut m = Menu::new();
@@ -1260,7 +1260,7 @@ fn check_packed_field(
 /// checks (a) the press reports `Event::Set`, (b) `Menu::values()` (the array the fw copies into
 /// the SCPI model for the console, main.rs `remote_facts`: `i.menu = menu.values()`) holds the
 /// reported value at the setting's index, a Choice also changes it, (c) the set of settings reached
-/// is exactly all settings but the unused-slot ones (`RETIRED`), i.e. the reviewed reader list of
+/// is exactly all settings but the unused-slot ones (`RETIRED`), i.e. the reader list of
 /// `no_menu_item_whose_setting_has_no_fw_reader`. Items that are no settings (Sub, Next, Info) need
 /// nothing; every shown Action has a fw handler (main.rs menu_key / effects).
 #[test]
@@ -3343,8 +3343,8 @@ fn field_press_opens_the_peek_with_its_options() {
     assert_eq!(m.user.math(), 1);
 }
 
-/// Task 2: Down in a Field's peek list = one more press of the slot (same event, side effects,
-/// notes, peek).
+/// Down in a Field's peek list = one more press of the slot (same event, side effects, notes,
+/// peek).
 #[test]
 fn field_peek_down_equals_a_press() {
     use Key::*;
@@ -3373,8 +3373,8 @@ fn field_peek_down_equals_a_press() {
     }
 }
 
-/// Task 2 / Up in a Field's peek list = the previous entry with the side effects the forward press
-/// applies on reaching that value (not those of the values in between).
+/// Up in a Field's peek list = the previous entry with the side effects the forward press applies
+/// on reaching that value (not those of the values in between).
 #[test]
 fn field_peek_up_steps_back_with_the_forward_side_effects() {
     use Key::*;
@@ -3912,8 +3912,8 @@ fn every_confirm_item_has_a_panel_with_a_title_and_text_inside_the_frame() {
     );
 }
 
-/// Writes the review renders of the Restore item, both panels and the boot note when HDS_RENDER_DIR
-/// is set (PPM; the caller converts them to PNG).
+/// Writes the picture renders of the Restore item, both panels and the boot note when
+/// HDS_RENDER_DIR is set (PPM; the caller converts them to PNG).
 #[test]
 fn write_restore_renders_when_asked() {
     let Ok(dir) = std::env::var("HDS_RENDER_DIR") else { return };

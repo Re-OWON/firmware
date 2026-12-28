@@ -45,8 +45,8 @@ pub(super) fn console_claim(
     })
 }
 
-/// The Console claim for a read-out of the held record (`label` = RTAKE / RDUMP). None = the
-/// reply line is written: read-out busy, no acquisition, or the record not held.
+/// The Console claim for a read-out of the held record (`label` = RTAKE / RDUMP). None = the reply
+/// line is written: read-out busy, no acquisition, or the record not held.
 fn held_record(
     out: &mut Line,
     label: &'static str,

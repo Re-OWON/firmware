@@ -15,7 +15,7 @@ pub const PHASE_LOG_LEN: usize = 42;
 pub(crate) struct ScanLog {
     /// `phase::log_entry` of each record.
     entries: [u32; PHASE_LOG_LEN],
-    /// ms since the scan start, saturating (longest recorded scan 10363 ms).
+    /// ms since the scan start, saturating (a scan takes about 10 s).
     ms: [u16; PHASE_LOG_LEN],
 }
 #[cfg(feature = "debug-cmds")]

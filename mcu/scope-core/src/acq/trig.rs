@@ -36,7 +36,7 @@ impl Slope {
 /// Edge trigger settings as the user sets them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Trig {
-    /// 0 = CH1, 1 = CH2.
+    /// The channel the trigger watches.
     pub source: ChannelId,
     pub slope: Slope,
     pub sweep: Sweep,
@@ -44,13 +44,13 @@ pub struct Trig {
     pub relative: bool,
     /// Level in signed ADC codes (absolute, or the offset from the running mean when `relative`).
     pub level: i16,
-    /// Trigger type, condition, time, band and holdoff (default: edge, as before).
+    /// Trigger type, condition, time, band and holdoff (default: edge).
     pub qual: TrigQual,
     /// The decode options the serial type matches with (`Setup::trig_decode`).
     pub decode: PackedOptions,
 }
 
-/// Trigger type (FPGA row 0x3F bits [2:0]).
+/// Trigger type (`regs::TRIG_TYPE` bits [2:0]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 #[repr(u8)]
 pub enum TrigKind {
@@ -68,8 +68,8 @@ pub enum TrigKind {
     Slope = 4,
     /// Rising slope: the signal leaves the band; falling: it enters it (time ignored).
     Window = 5,
-    /// Serial pattern trigger (row 0x3F value 6; 7 stays edge): rows 0x40 / 0x44 / 0x48,
-    /// `TrigQual::serial`.
+    /// Serial pattern trigger (`regs::TRIG_TYPE` value 6; 7 stays edge): rows `regs::SER_PATTERN`,
+    /// `regs::SER_MASK` and `regs::SER_CFG`, `TrigQual::serial`.
     Serial = 6,
 }
 
@@ -93,8 +93,8 @@ impl TrigKind {
     }
 }
 
-/// What the edge trigger asks of the other channel at the edge (row 0x3F bits 4 and 5): its level
-/// against the trigger level line.
+/// What the edge trigger asks of the other channel at the edge (`regs::TRIG_TYPE` bits 4 and 5):
+/// its level against the trigger level line.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 #[repr(u8)]
 pub enum OtherLevel {
@@ -125,14 +125,14 @@ impl OtherLevel {
     }
 }
 
-/// The trigger qualifier as the user sets it (Setting TriggerType.. TriggerHoldoff; all 0 = edge,
-/// today's trigger). Indices are kept as set; the register words clamp them (`time_clocks`,
+/// The trigger qualifier as the user sets it (Setting TriggerType.. TriggerHoldoff; all 0 = edge).
+/// Indices are kept as set; the register words clamp them (`time_clocks`,
 /// `holdoff_clocks`, `band_codes`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub struct TrigQual {
     pub kind: TrigKind,
-    /// Condition of pulse width / slope: false = longer than the time, true = shorter (row 0x3F
-    /// bit 3).
+    /// Condition of pulse width / slope: false = longer than the time, true = shorter
+    /// (`regs::TRIG_TYPE` bit 3).
     pub shorter: bool,
     /// Index into `TRIG_TIMES` (20 ns .. 20 s).
     pub time: u8,
@@ -356,7 +356,8 @@ pub struct TrigRegs {
     /// level placed for that channel's own mean (equal to `hi` / `lo` with equal means).
     pub clock_hi: u16,
     pub clock_lo: u16,
-    /// Trigger time (rows 0x39 / 0x3A) and holdoff (0x3B / 0x3C) in 8 ns clocks; type word (0x3F:
+    /// Trigger time (`regs::TRIG_TIME`) and holdoff (`regs::TRIG_HOLDOFF`) in 8 ns clocks; type
+    /// word (`regs::TRIG_TYPE`:
     /// [2:0] type, [3] condition shorter, set for pulse width / slope only, [4] and [5] the level
     /// of the other channel, set for edge only).
     pub time: u32,

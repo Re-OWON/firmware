@@ -9,14 +9,15 @@ MARKS = SignalDict()        # register -> None (it holds) or its valid bit
 
 
 def holds(*regs):
-    """regs load only under an enable that is 0 for any pad input while the registers with a reset are at their reset
-    values. The chip testbench checks that they keep their start value during the reset"""
+    """regs load only under an enable that is 0 for any pad input while the registers with a reset
+    are at their reset values. The chip testbench checks that they keep their start value during
+    the reset"""
     for reg in regs:
         MARKS[Value.cast(reg)] = None
 
 
 def read_under(valid, *regs):
-    """regs may change during the reset: they are read only under `valid`, a register with a reset or a combination of
-    such registers"""
+    """regs may change during the reset: they are read only under `valid`, a register with a reset
+    or a combination of such registers"""
     for reg in regs:
         MARKS[Value.cast(reg)] = Value.cast(valid)

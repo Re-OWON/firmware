@@ -108,8 +108,8 @@ fn ref_all_slots_saved() {
 
 #[test]
 fn ref_err_after_the_slots_read_and_only_read_slots_are_listed() {
-    // refused at the third slot: R1, R2 read, then ERR; a slot beyond `read` is not listed even
-    // if the array holds data
+    // refused at the third slot: R1, R2 read, then ERR; a slot beyond `read` is not listed even if
+    // the array holds data
     assert_eq!(
         refs(
             4,

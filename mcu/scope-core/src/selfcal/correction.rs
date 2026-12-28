@@ -14,8 +14,7 @@ pub struct Correction {
     /// (`settings`).
     pub ends: [[[i16; 2]; RANGES]; 2],
     /// [channel][range_slot]: added to both ends while that channel's 20 MHz limit is on
-    /// (measured at
-    /// BW_POINT).
+    /// (measured at `Point::Bw`).
     /// HYPOTHESIS: the limit shifts both ends of a range alike; readings at both ends with the
     /// limit on prove it.
     pub bw_on: [[i16; RANGES]; 2],
@@ -24,7 +23,7 @@ pub struct Correction {
     /// a second range proves it. The time difference of the halves is not corrected.
     pub halves: [HalfMatch; 2],
     /// [channel][range_slot]: added at pos 0, falling to 0 at both ends (`fe::Cal::mid`),
-    /// measured at MID_POINT.
+    /// measured at `Point::Mid`.
     /// i8 (RAM: three static copies): 127 DAC codes are 4 trace codes on the longest span; a
     /// larger one is a fault.
     /// HYPOTHESIS: the centre's deviation from the line through both ends falls linearly to them;
@@ -96,9 +95,9 @@ impl core::ops::IndexMut<ChannelId> for Correction {
 }
 
 impl Correction {
-    /// One cell by its number: 0 / 1 = that end, BW_CELL = the 20 MHz limit, HALF_CELL = the match
-    /// of the ADC halves (`range` 0 = gain, 1 = trim, else 0), MID_CELL = the centre (0 outside
-    /// RANGE_MIN..=RANGE_MAX).
+    /// One cell: `Cell::Lo` / `Cell::Hi` = that end, `Cell::Bw` = the 20 MHz limit, `Cell::Half` =
+    /// the match of the ADC halves (`range` 0 = gain, 1 = trim, else 0), `Cell::Mid` = the centre
+    /// (0 outside RANGE_MIN..=RANGE_MAX).
     pub fn cell(&self, ch: ChannelId, range: usize, cell: Cell) -> i16 {
         match (cell, range) {
             (Cell::Lo | Cell::Hi, _) => self.ends[ch.index()]
@@ -114,8 +113,8 @@ impl Correction {
         }
     }
 
-    /// Sets an end, BW_CELL or MID_CELL of a range RANGE_MIN..=RANGE_MAX (`code` within
-    /// `cell_limit`). HALF_CELL is no code of a range and changes nothing (`halves` holds it).
+    /// Sets an end, `Cell::Bw` or `Cell::Mid` of a range RANGE_MIN..=RANGE_MAX (`code` within
+    /// `cell_limit`). `Cell::Half` is no code of a range and changes nothing (`halves` holds it).
     pub(super) fn set_cell(&mut self, ch: ChannelId, range: usize, cell: Cell, code: i16) {
         let k = range_slot(range);
         match cell {
@@ -137,9 +136,8 @@ impl Correction {
 
 /// Largest accepted correction in trace codes (pixels) at its end point: half a division. A larger
 /// one = a DC level on the input (absorbed otherwise: Fail::Signal tests p2p only) or a fault,
-/// never a calibration drift. Seen on the device: range 4 -22 / range 5 -12 codes = a DC level ON
-/// THE INPUT (AC coupling -> ~0 codes, both channels equal) = the generator (off) on the test wire
-/// loop, not a front-end offset -> Fail::Range there is correct.
+/// never a calibration drift: a DC level on the input shows as the same correction on both
+/// channels and vanishes with AC coupling; Fail::Range is the right result for it.
 pub const CORR_MAX_CODES: i64 = crate::fe::PX_PER_DIV as i64 / 2;
 
 /// The master calibration with a correction applied for the 20 MHz limit state `bw_limit` per

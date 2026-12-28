@@ -36,8 +36,7 @@ pub struct Stat {
 
 /// `STAT written <n> skipped <n> errors <n> spi <hex6|err-id-hex6|err-init> set <opened>`
 /// `seq <n> w <n> e <n> table_refused <n> pc_writes_stopped <0|1> stale <0|1> refused <n>`
-/// `table=<equal|differs|missing|no_volume>`, filled into `out` (the `Console::feed` callback;
-/// `Console` appends nothing).
+/// `table=<equal|differs|missing|no_volume>`, filled into `out` (no line end is appended).
 pub fn stat(out: &mut Line, s: &Stat) {
     let _ = write!(out, "STAT written {} skipped {} errors {}", s.written, s.skipped, s.errors);
     let _ = match s.spi {
@@ -57,7 +56,7 @@ pub fn stat(out: &mut Line, s: &Stat) {
         u32::from(s.stale),
         s.stale_refused
     );
-    // no `write!` and no loop: both would add to the fast flash
+    // the next lines use no `write!` and no loop: both would add to the fast flash
     let _ = out.write_str(" table=");
     let _ = out.write_str(s.table);
     let _ = out.write_str("\r\n");
@@ -444,8 +443,7 @@ mod tests {
             "DMMUI hold 1 note \"Range not reached\"\r\n"
         );
         assert_eq!(text(dmm_ui(false, "a\r\nb\x7f")), "DMMUI hold 0 note \"a??b?\"\r\n");
-        // a quote and a backslash in the note are escaped (host parser train2_unit dmm_ui_state
-        // unescapes)
+        // a quote and a backslash in the note are escaped (the host parser unescapes)
         assert_eq!(text(dmm_ui(true, "a\"b\\c")), "DMMUI hold 1 note \"a\\\"b\\\\c\"\r\n");
         // round trip: the host parser's rule (a backslash takes the next char literally, an
         // unescaped quote ends the note)

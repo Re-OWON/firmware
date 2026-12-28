@@ -1,5 +1,5 @@
-//! Host tests of the key policy on the menu model (moved from ui/src/menu_tests.rs with
-//! app::controls): menu choices -> apply_menu, the stored focus -> arrow.
+//! Host tests of the key policy on the menu model (app::controls): menu choices -> apply_menu, the
+//! stored focus -> arrow.
 extern crate std;
 use scope_core::fft::{Fft, MenuOptions};
 use ui::menu::*;

@@ -24,20 +24,21 @@ STATUS = {"compose": ComposeStatus, "readout": ReadoutStatus, "recorder": Record
           "trigger": TriggerStatus}
 
 def status_fields(block):
-    """(field, rows, lsb, width, signed) of a block's table status fields in read order (first row, lsb)"""
+    """(field, rows, lsb, width, signed) of a block's table status fields in read order (first
+    row, lsb)"""
     return sorted(((f, rows, lsb, w, sg) for f, (blk, rows, lsb, w, sg) in rm.STATUS_FIELDS.items() if blk == block),
                   key=lambda t: (min(t[1]), t[2]))
 
 
 def event_fields(block):
-    """1-bit event fields of a block's status record: its events of regmap_v3.EVENT_BLOCKS (one-clock pulses, e.g.
-    recorder record_done); on no read row, pack_words skips them"""
+    """1-bit event fields of a block's status record: its events of regmap_v3.EVENT_BLOCKS
+    (one-clock pulses, e.g. recorder record_done); on no read row, pack_words skips them"""
     return tuple(event for event, b in rm.EVENT_BLOCKS.items() if b == block)
 
 
 def read_groups(block):
-    """read rows of a block's status fields, grouped by the rows a value spans, in read order: [(rows low word first,
-    words)]"""
+    """read rows of a block's status fields, grouped by the rows a value spans, in read order:
+    [(rows low word first, words)]"""
     groups = []
     for f, rows, lsb, w, sg in status_fields(block):
         if rows not in [g for g, n in groups]:
@@ -46,8 +47,9 @@ def read_groups(block):
 
 
 def pack_words(block, status):
-    """16-bit read words of a block's status record in MCU bit order: {v3 addr: Value}. Each group = its values
-    at their lsb, the topmost value sign-/zero-extended to the group width, split into the rows low word first"""
+    """16-bit read words of a block's status record in MCU bit order: {v3 addr: Value}. Each group =
+    its values at their lsb, the topmost value sign- / zero-extended to the group width, split into
+    the rows low word first"""
     words = {}
     for rows, n in read_groups(block):
         vals = sorted((lsb, f, sg) for f, r, lsb, w, sg in status_fields(block) if r == rows)

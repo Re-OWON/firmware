@@ -181,7 +181,8 @@ fn half_step_mc(span: i32) -> i64 {
     i64::from(POS_SPAN * 1000 / span.abs())
 }
 
-/// The centre points (MID_POINT, BW_POINT) leave a first reading as it is only within this distance
+/// The centre points (`Point::Mid`, `Point::Bw`) leave a first reading as it is only within this
+/// distance
 /// of their target (or half a DAC step, where the next code is no closer): the noise margin of the
 /// averaged mean. Later readings of the centre cell end at `accept_mc` as at the ends; those of
 /// the bw_on cell do not, its target is already off the marker.
@@ -207,11 +208,11 @@ fn bw_target_mc(left: [i16; 3], span: i32) -> i64 {
 // extra step follows the level, not the DAC code, and is as large for one DAC code as for many. The
 // bracket search is the same under any cause.
 
-/// Analog settle time (ms) after the attenuator relay switched (fe::RANGE_BITS atten, register
-/// 0x2A), before the step's records count. The level drifts by -15..-20 mV (about 1.2 px at 20
-/// mV/px) for ~2.5 s after the switch; a shorter wait judges the drifting level. Over every other
-/// step change (offset DAC end swings, PGA gain) the level drifts <= 0.25 px across the whole step.
-/// 3 s = the ~2.5 s plus margin (a rough exponential fit, tau ~0.8 s, leaves < 0.1 px).
+/// Analog settle time (ms) after the attenuator relay switched (`atten` of `fe::RANGE_BITS`, a
+/// field of `regs::FE_CH`), before the step's records count. The level drifts by -15..-20 mV
+/// (about 1.2 px at 20 mV/px) for about 2.5 s after the switch; a shorter wait judges the
+/// drifting level. Over every other step change (offset DAC end swings, PGA gain) the level
+/// drifts by 0.25 px at most across the whole step. 3 s = the 2.5 s plus margin.
 /// HYPOTHESIS: the drift is relay thermal EMF or the attenuator divider recharging; a drift that
 /// stays with the relay unswitched shows it wrong. The divider's compensation network recharges.
 pub const RELAY_SETTLE_MS: u32 = 3000;
@@ -234,8 +235,8 @@ pub enum Progress {
 
 /// One judged reading of a channel: its correction (DAC codes) and its error against the marker
 /// (milli-codes). (SelfCal lives in main's frame: its size and alignment move main's stack offsets
-/// and with them main's code size and the fast-flash margin of the stack-frame check. i64 kept: i32
-/// / NonZero variants cost 900..1200 B more.)
+/// and with them main's code size and the stack-frame check. i64 is kept: narrower or NonZero
+/// types make the code larger.)
 #[derive(Clone, Copy, Debug)]
 struct Reading {
     corr: i16,
@@ -245,9 +246,12 @@ struct Reading {
 /// What the steps work on, and what only that keeps.
 #[derive(Clone, Copy, Debug)]
 struct Job {
-    /// Channel finished at this end point (not re-judged by later steps of the other channel).
+    /// Channel finished at this end point: its cell is not searched again. A later step of the
+    /// other channel still checks it for a signal, clipping and the span, and a failure there
+    /// fails the run.
     done: [bool; 2],
-    /// Per channel the deviation (milli-codes) this range's points 0..=MID_POINT were left with
+    /// Per channel the deviation (milli-codes) this range's points `Point::Lo` to `Point::Mid`
+    /// were left with
     /// (`bw_target_mc`).
     left_mc: [[i16; 3]; 2],
 }
@@ -375,7 +379,7 @@ impl SelfCal {
         self.iter == [0, 0] && self.done() == [false; 2]
     }
 
-    /// This step switches the attenuator relay (fe::RANGE_BITS atten, register 0x2A): the first
+    /// This step switches the attenuator relay (`atten` of `fe::RANGE_BITS`): the first
     /// step of end point 0 of a range whose relay state differs from the range before (in the run 8
     /// -> 9), and the first step of the run (RANGE_MIN: the user's setup before it, unknown here,
     /// may have had the relay on). Derived from the iteration state, no own field (SelfCal's layout
@@ -541,7 +545,8 @@ impl SelfCal {
         if self.done()[c.index()] {
             return Ok(());
         }
-        // Error vs the GND marker (BW_POINT: vs its target) in milli-codes; 1 code of trace = span
+        // Error vs the GND marker (`Point::Bw`: vs its target) in milli-codes; 1 code of trace =
+        // span
         // / (2 POS_SPAN) DAC codes.
         let pos = i64::from(self.point.pos());
         let target = if self.point == Point::Bw {
@@ -590,7 +595,8 @@ impl SelfCal {
                     // two, accepted whatever its error. No code lies between them, so further steps
                     // cannot find a closer one and a Fail would reject a run whose code is already
                     // the closest (one code can move the mean by more than twice the tolerance, see
-                    // the hypothesis under tolerance_mc). An unsettled reading that fakes a bracket
+                    // the hypothesis after `bw_target_mc`). An unsettled reading that fakes a
+                    // bracket
                     // is a settle defect, fixed at its cause, not here.
                     let best = if other.err_mc.abs() < err.abs() { other } else { reading };
                     self.corr.set_cell(c, r, p, best.corr);
@@ -600,8 +606,8 @@ impl SelfCal {
                 // Where the line through the two ends crosses the marker (their measured slope, not
                 // the record's), kept strictly inside the bracket. The errors have opposite signs:
                 // the fraction is within 0..1. (Not the record's model step: off by the local slope
-                // it can land on or past an end; on the monotone property board, 5000 runs, it
-                // needed up to 16 moves, bisection 6, this 5 = MAX_ITER.)
+                // it can land on or past an end, and needs more moves than bisection or this
+                // rule.)
                 let crossing =
                     cur + div_round((i64::from(other.corr) - cur) * err, err - other.err_mc);
                 crossing.clamp(lo + 1, hi - 1)

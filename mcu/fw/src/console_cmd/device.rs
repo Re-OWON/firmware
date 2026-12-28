@@ -1,6 +1,6 @@
-//! Console domain handler: device: REBOOT, DMM link, uptime, the no-kick HANG,
-//! generator trim, backlight, keypad, battery (cold: mcu/README.md, flash placement). The reply
-//! text is `console::reply::device` (plain values in, text pinned by the host tests there).
+//! Console domain handler: device: REBOOT, DMM link, uptime, the no-kick HANG, generator trim,
+//! backlight, keypad, battery (cold: mcu/README.md, flash placement). The reply text is
+//! `console::reply::device` (plain values in, text pinned by the host tests there).
 use super::queue_reply;
 #[cfg(feature = "debug-cmds")]
 use crate::display;
@@ -18,8 +18,8 @@ pub(super) const REBOOT_DELAY_CYCLES: u32 = 50 * crate::clock::CYCLES_PER_MS;
 fn transfer_running(out: &mut Line) {
     out.say(console::reply_lit(console::lit!(b"ERR mass storage transfer in progress")));
 }
-/// Console lines of the device: REBOOT, DMM link, uptime, generator trim
-/// and registers, backlight, keypad, battery.
+/// Console lines of the device: REBOOT, DMM link, uptime, generator trim and registers, backlight,
+/// keypad, battery.
 #[inline(never)]
 pub(super) fn console_device(
     out: &mut Line,
@@ -207,7 +207,7 @@ fn hang_reply(out: &mut Line, usb: &UsbState, pending: &mut Pending, now: u32) {
     }
 }
 
-/// `BATTERY?`: the ADC read of the battery.
+/// `BAT?`: the ADC read of the battery.
 fn battery_reply(out: &mut Line, hw: &Hw) {
     out.say(reply::battery(
         match hw.battery.as_ref().map_err(|e| *e).and_then(|adc| adc.read(&hw.gpiob)) {
@@ -313,7 +313,8 @@ pub(super) fn hang_due(
     queue_reply(usb.cdc_tx, out.as_bytes());
 }
 
-/// The `DMM?` link word: the `dmm::session::Link` variant name (no `derive(Debug)` text).
+/// The `DMM?` link word: the `dmm::session::Link` variant name (fixed text, not the `Debug`
+/// output).
 #[cfg(feature = "debug-cmds")]
 fn link_name(l: dmm::session::Link) -> &'static str {
     use dmm::session::Link;
@@ -327,7 +328,7 @@ fn link_name(l: dmm::session::Link) -> &'static str {
 
 /// Console `GEN`: the setting goes through the GEN screen's state (the GEN screen state), so the
 /// screen shows what was last set by any path, and the generator gets what the screen holds
-/// (clamped to its limits). The reply format is unchanged.
+/// (clamped to its limits).
 #[inline(never)]
 pub(crate) fn console_gen(
     out: &mut Line,

@@ -5,7 +5,8 @@ from hds307s.regtypes import Row, Follows, status, command
 ROWS = [
     Row(0xF0, "cmd_stats_snap", "S",
         sinks=(command("stats"),),
-        doc=("latches all stats rows of both channels at once (one counter window for both); the reads "
+        doc=("latches all stats rows of both channels at once (one counter window for both); the "
+             "reads "
              "themselves have no side effect")),
     Row(0xF2, "events_lo_ch1", "R",
         sinks=(status("stats", "events_ch1"),),

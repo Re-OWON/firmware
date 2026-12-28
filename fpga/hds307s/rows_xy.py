@@ -5,7 +5,8 @@ from hds307s.regtypes import Row, Follows, setting
 ROWS = [
     Row(0xD0, "xy_on", "W",
         sinks=(setting("xy", "xy_on"),),
-        doc=("[0] XY display; xy has its own reader on the record (both channels, whole record), no window "
+        doc=("[0] XY display; xy has its own reader on the record (both channels, whole record), "
+             "no window "
              "registers")),
     Row(0xD1, "xy_off_ch1", "W",
         sinks=(setting("xy", "xy_off_ch1"),),

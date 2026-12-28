@@ -1,7 +1,6 @@
-//! Self-cal and capture-phase replies: `SCAL?`, `SCAL? <ch> <LO|HI|BW|AD|MI>`, `SCAL
-//! SET`,
-//! `FE?`, `PHASE`, `PHASE?`, `PHASE SET`, `PHASE SCAN`, `PLOG?`: raw records (reply::raw; the host
-//! text in the host decoder, pinned by its selftest). Each doc names the record and the host text.
+//! Self-cal and capture-phase replies: `SCAL?`, `SCAL? <ch> <LO|HI|BW|AD|MI>`, `SCAL SET`, `FE?`,
+//! `PHASE <n>`, `PHASE?`, `PHASE SCAN`, `PHASE LOG?`: raw records (reply::raw; the host text in the
+//! host decoder, pinned by its selftest). Each doc names the record and the host text.
 use super::raw::{put_words, rec, words};
 use crate::{Line, ReplyText};
 use fpgamap::phase::{LogRecord, Trace as PhaseTrace};

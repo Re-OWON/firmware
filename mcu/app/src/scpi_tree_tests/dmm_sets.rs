@@ -38,10 +38,10 @@ impl Meter {
         }
     }
 
-    /// The chip takes one step. Its keys and cycles are those of the key table of the meter notes
-    /// of the authors (not published) (SELECT cycles DC <-> AC and Ohm -> Cont -> Diode -> Ohm, REL
-    /// toggles, RANGE leaves auto, AUTO sets it) and of the header of `mcu/dmm/src/lib.rs` (a
-    /// pattern change starts the first function of the new input group).
+    /// The chip takes one step. Its keys and cycles are those of the meter's key table (SELECT
+    /// cycles DC <-> AC and Ohm -> Cont -> Diode -> Ohm, REL toggles, RANGE leaves auto, AUTO sets
+    /// it) and of the header of `mcu/dmm/src/lib.rs` (a pattern change starts the first function of
+    /// the new input group).
     ///
     /// HYPOTHESIS: a switch of function clears REL and sets AUTO; a unit log of the chip frames
     /// after a SELECT or a pattern step would prove it.

@@ -609,8 +609,8 @@ mod tests {
         }
     }
 
-    /// Statsband the per-line guards change no band image (1 and 6 types, all 30 bands, Math tag,
-    /// with and without finished runs).
+    /// The per-line guards of the Stats panel change no band image (1 and 6 types, all 30 bands,
+    /// Math tag, with and without finished runs).
     #[test]
     fn stats_per_line_guard_renders_the_pair_guard_bands_unchanged() {
         let mut st = scope_core::measure::Stats::new();

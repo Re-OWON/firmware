@@ -2,8 +2,8 @@
 //! the fast flash.
 use super::*;
 
-/// BUNDLE the "FPGA image mismatch / missing" panel of the last image load; None = the app's
-/// image (no panel).
+/// The "FPGA image mismatch / missing" panel of the last image load; None = the app's image (no
+/// panel).
 pub(crate) fn image_note(image: &fpgamap::image::Loaded) -> Option<ui::fpga_image::ImageNote> {
     let missing = match image.state() {
         fpgamap::image::ImageState::Match => return None,

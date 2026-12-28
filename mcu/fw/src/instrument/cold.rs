@@ -3,7 +3,6 @@
 use super::*;
 
 /// The serial number of this scope: the `*IDN?` field, the USB serial string and the About line.
-// Use: boot (pass/boot.rs) and About page open.
 pub fn serial() -> &'static str {
     serial_in(crate::acquire::generator::calibration())
 }

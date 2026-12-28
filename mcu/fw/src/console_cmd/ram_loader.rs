@@ -37,8 +37,8 @@ pub(crate) fn take_pass(
     console_dispatch(hw, w, power, diag, console, t);
     w.acq.ram_loader.tick(t.ms, app::ram_loader::TIMEOUT_MS);
     // An ended take restarts the scope as console REBOOT does (the reply goes out, the files and
-    // settings are flushed). REBOOT refuses to cut a drive transfer; here the restart waits for
-    // its end (the drive is served below).
+    // settings are flushed). REBOOT refuses to cut a drive transfer; here the restart waits for its
+    // end (the drive is served below).
     if w.acq.ram_loader.ended() && w.pending.reboot_at.is_none() && !w.usb.disk.busy() {
         w.pending.reboot_at = Some(t.now.wrapping_add(REBOOT_DELAY_CYCLES));
     }

@@ -152,8 +152,8 @@ pub struct Channel {
 
 /// With one channel on both ADC halves (pad groups) sample it: its own group (CH1 = A, CH2 = B)
 /// and the other one. This is what the other group gets so that both read the same code,
-/// measured on the unit (Self-cal, `selfcal`). Held as the stored word pair gain / trim (4 B; the
-/// settings record keeps it as before); `kind` is the enum view: gain 0 with trim 0 = not
+/// measured by Self-cal (`selfcal`). Held as the stored word pair gain / trim (4 B, the form the
+/// settings record keeps); `kind` is the enum view: gain 0 with trim 0 = not
 /// measured, and three gain words that no measurement gives mark the Self-cal's own settings.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct HalfMatch {
@@ -707,8 +707,8 @@ mod tests {
     }
 
     /// Position 0 with an odd span: the nearest code (the half-way case rounds away from zero, so
-    /// up for a rising span and down for a falling one), where the cut-off word was the lower /
-    /// higher neighbour.
+    /// up for a rising span and down for a falling one), not the lower / higher neighbour a
+    /// cut-off division gives.
     #[test]
     fn pos_zero_with_an_odd_span_gives_the_nearest_code() {
         let mut cal = Cal::parse(TABLE).unwrap();
@@ -1109,7 +1109,7 @@ mod tests {
 mod k5_tests {
     use super::*;
 
-    /// Two-step clamp (the earlier FPGA form): clamp to [lo, hi], then to -128..127, of pad + ofs.
+    /// Reference two-step clamp: pad + ofs clamped to [lo, hi], then to -128..127.
     fn two_step_clamp(pad: i32, ofs: i32, hi: i32, lo: i32) -> i32 {
         (pad + ofs).min(hi).max(lo).clamp(-128, 127)
     }

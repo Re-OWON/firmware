@@ -222,7 +222,7 @@ fn pacer_counts_fft_runs_and_every_run_carries_the_take() {
 /// (the model of the fw pass: `begin`, the run's steps or one compute step, `tick`, `started`).
 #[test]
 fn every_run_of_an_fft_view_carries_the_take() {
-    // the deferred steps of an 8K FFT (a unit log: tag 18 n 542 for 68 FFTs)
+    // the deferred steps of an 8K FFT (LOOP? tag 18)
     const COMPUTE_STEPS: u32 = 8;
     const RUN_PASSES: u32 = 16;
     // the run's passes before its first FFT pop (display + measure 0 takes)
@@ -342,7 +342,8 @@ fn compute_in_wait_truth_table() {
         !compute_in_wait(true, true, StepTag::WaitReady, WAIT_COMPUTE_US + 1),
         "the pass already ran pops"
     );
-    // p99: the pass stays at the level of a pass of chained pops (tag 18 max 2.53 ms in a unit log)
+    // the loop time: the pass stays at the level of a pass of chained pops (tag 18 costs up to 2.53
+    // ms)
     assert!(WAIT_COMPUTE_US + 2_530 <= crate::take_loop::PASS_FIT_US + 30);
 }
 
@@ -431,8 +432,8 @@ fn cycle_model_us(in_wait: bool, early: bool, period: u32) -> (u32, u32, u32) {
 
 /// The 8K FFT view cycle in a time model of the fw pass over the real `begin` / `compute_in_wait`.
 ///
-/// The numbers are those of an older firmware, so the model compares the plans with each other; it
-/// does not give the unit's time (one FFT run of the CH1 + CH2 view takes 32.8 ms there).
+/// The numbers are model constants, so the model compares the plans with each other; it does not
+/// give the time of a real run.
 ///
 /// Numbers: pass overhead 0.68 ms, READY 2.2 ms after a take, compute step 1.74 ms, 8 steps, the
 /// carrier's 4 takes with 2.2 / 3.3 / 14 / 12 ms of pop + measure work, the FFT pops in take 3,
@@ -543,9 +544,9 @@ fn step_budget() {
     assert!(step_again(true, StepTag::Timing, 0, 2000, 0));
 }
 
-/// loop-p99: a step whose expected cost does not fit PASS_FIT_US waits for the next pass; one that
-/// fits still chains up to the budget (the 512-pop Timing steps of the idle profile: mean ~0.5 ms,
-/// so the chaining rate is unchanged).
+/// A step whose expected cost does not fit PASS_FIT_US waits for the next pass; one that fits still
+/// chains up to the budget (the 512-pop Timing steps of the idle profile are cheap enough to
+/// chain).
 #[test]
 fn step_fits_pass() {
     use crate::take_loop::PASS_FIT_US;
@@ -560,9 +561,9 @@ fn step_fits_pass() {
     assert!(!step_again(true, StepTag::Timing, 0, 2000, u32::MAX));
 }
 
-/// One further deferred compute step per pass. Read 0's 8 compute steps (LOOP? tag 18: 11.74 ms per
-/// run on the unit = 1468 us each) run in 4 passes of two, no pass above PASS_FIT_US of take-run
-/// time; a slow first step or the cap ends the pass.
+/// One further deferred compute step per pass. Read 0's 8 compute steps (LOOP? tag 18, 1468 us
+/// each) run in 4 passes of two, no pass above PASS_FIT_US of take-run time; a slow first step or
+/// the cap ends the pass.
 #[test]
 fn defer_again_chains_one_further_compute_step() {
     use crate::take_loop::{DEFER_CHAIN_MAX, PASS_BUDGET_US, PASS_FIT_US, defer_again};
@@ -593,8 +594,8 @@ fn defer_again_chains_one_further_compute_step() {
 
 /// An FFT run's plan compute steps (LOOP? tags 10..17) as the fw pass loop chains them (fw
 /// pass/take_run.rs pass_take_run: step_again, else compute_again; a compute step only starts a
-/// pass). Step times = means of one unit log (LOOP SUMS? ms / LOOP NS? n 209: 10 43, 11 2550, 12
-/// 2560, 13 1349, 14 1263, 15 1263, 16 1191, 17 947 us). Returns each pass's tags and take-run us.
+/// pass). Step times (tag, us): 10 43, 11 2550, 12 2560, 13 1349, 14 1263, 15 1263,
+/// 16 1191, 17 947. Returns each pass's tags and take-run us.
 fn compute_passes(on: bool, tags_us: &[(u8, u32)]) -> std::vec::Vec<(std::vec::Vec<u8>, u32)> {
     use crate::take_loop::{ComputeChain, PASS_BUDGET_US, compute_again};
     let (mut out, mut tags, mut pass_us, mut compute_n) =
@@ -763,8 +764,7 @@ impl StepStats {
     }
 }
 
-/// loop-rate side finding: the per-tag sum passes u32::MAX (~71 min of tag 9) and the mean stays
-/// exact
+/// The per-tag sum passes u32::MAX (~71 min of one step kind) and the mean stays exact
 #[test]
 fn step_mean_past_u32_sum() {
     let mut s = StepStats::new();
@@ -787,12 +787,11 @@ fn step_count_stops_at_u32_max_with_its_sum() {
     assert_eq!(s.step_max_us[9], 700, "the maximum still follows");
 }
 
-/// run-rate: the busy part of an idle 500 us/div 4K AUTO run (READY.. Done, step means of LOOP
-/// SUMS? / NS? of a unit log: tag 3 53, 4 810, 2 115, 8 511, 5 40, 9 459, 6 40, 7 35 us; plan
-/// take::Plan: WaitReady, 2 display pops, re-window Take + WaitReady, 4 measure read 0 pops,
-/// Release, 16 replays, Restore, Done) packs into 4 passes under PASS_BUDGET_US / PASS_FIT_US (2.5
-/// ms made 5: +0.5 ms non-take-run work per run before the next CMD_TAKE), each pass's take-run
-/// time within PASS_FIT_US.
+/// The busy part of an idle 500 us/div 4K AUTO run (READY.. Done; step costs as in the table below:
+/// tag 3 53, 4 810, 2 115, 8 511, 5 40, 9 459, 6 40, 7 35 us; plan take::Plan: WaitReady, 2 display
+/// pops, re-window Take + WaitReady, 4 measure read 0 pops, Release, 16 replays, Restore, Done)
+/// packs into 4 passes under PASS_BUDGET_US / PASS_FIT_US (a budget of 2.5 ms makes 5), each pass's
+/// take-run time within PASS_FIT_US.
 #[test]
 fn idle_run_busy_passes() {
     use crate::take_loop::{PASS_BUDGET_US, PASS_FIT_US};
@@ -827,8 +826,8 @@ fn idle_run_busy_passes() {
     assert_eq!(passes(2_500).len(), 5);
 }
 
-/// run-rate: a started run's Take chains into the starting pass when it fits; a failed start, a
-/// first step other than the Take, or a full pass leave it to the next pass.
+/// A started run's Take chains into the starting pass when it fits; a failed start, a first step
+/// other than the Take, or a full pass leave it to the next pass.
 #[test]
 fn take_at_start_fits() {
     use crate::take_loop::{PASS_BUDGET_US, PASS_FIT_US, take_at_start};
@@ -841,14 +840,14 @@ fn take_at_start_fits() {
     assert!(!take_at_start(true, StepTag::Take, PASS_FIT_US - 114, PASS_FIT_US + 1, 115));
 }
 
-/// (a unit log): the log sequence on the take-run over a held FIFO model with the loop on (boot
-/// default, fw pass/boot.rs; the scope page: no DMM / GEN loop hold): loop runs on the held record,
-/// then a console `SHADOW` (fw console_cmd/take_run.rs TakeRunCmd::Start), then the passes of the
-/// 10 s `SHADOW?` poll. Each pass as fw pass/take_run.rs `pass_take_run`: one plan step, then the
-/// loop tick and its start. `SHADOW?` reads the outcome between passes (console_dispatch runs
-/// before pass_take_run). The console run's result must stay readable: the loop's next run must not
-/// start in the pass the console run ends, or `SHADOW?` reads 'running' for the whole poll and
-/// SHADOWS? '-'.
+/// The sequence on the take-run over a held FIFO model with the loop on (boot default, fw
+/// pass/boot.rs; the scope page: no DMM / GEN loop hold): loop runs on the held record, then a
+/// console `SHADOW` (fw console_cmd/take_run.rs TakeRunCmd::Start), then the passes of the 10 s
+/// `SHADOW?` poll. Each pass as fw pass/take_run.rs `pass_take_run`: one plan step, then the loop
+/// tick and its start. `SHADOW?` reads the outcome between passes (console_dispatch runs before
+/// pass_take_run). The console run's result must stay readable: the loop's next run must not start
+/// in the pass the console run ends, or `SHADOW?` reads 'running' for the whole poll and SHADOWS?
+/// '-'.
 #[cfg(feature = "debug-cmds")]
 mod console_take_run {
     use super::*;
@@ -1004,12 +1003,13 @@ fn console_result_pauses_the_loop_until_not_kept() {
     assert!(!LoopRunner::new(TakeLoop::On(None), 700).console);
 }
 
-/// Loop time model of a K16 loop (16K at SHADOW DEPTH 16384, CH1 + CH2 on, FFT CH1), from the unit
-/// sums (two unit runs): 116 ms/run with both lanes measured each run, of it tag 9 (Timing) 32.5 ms
+/// Loop time model of a K16 loop (16K at SHADOW DEPTH 16384, CH1 + CH2 on, FFT CH1), from model
+/// sums: 116 ms/run with both lanes measured each run, of it tag 9 (Timing) 32.5 ms
 /// = 2 x 16.25 ms (both lanes' read 1) and tag 8 (levels) 3.86 ms (CH2's read 0; CH1's levels ride
 /// on FFT read 0). A run costs 79.64 ms without a measure take plus the takes of its measured lanes
 /// (take::Plan::measured / levels_lane); the run's renewed lane gets age 0 at its end (fw take-run
-/// done). Before (meas_age None): 116 ms/run; after: one lane per run at most, each >= 500 ms old.
+/// done). Without an age (meas_age None): 116 ms/run; with one: one lane per run at most, each >=
+/// 500 ms old.
 #[test]
 fn k16_loop_time_model_measure_thinning() {
     use scope_core::take::{Config, FftSize, FftSource, FftTake, Lane, Plan, record_window};
@@ -1076,8 +1076,8 @@ fn k16_loop_time_model_measure_thinning() {
 /// the READY wait until it runs the pending deferred compute steps (one per pass), the rest of them
 /// run before the run's FFT pops (FftWait); only an unfilled wait is idle.
 ///
-/// The constants are those of an older firmware, so the model compares the plans with each other;
-/// the unit runs this loop in 51.9 ms/run.
+/// The constants are model constants, so the model compares the plans with each other; it does not
+/// give the time of a real run.
 ///
 /// P = 16.7 ms; a compute step pass = 1.45 ms (23.2 ms / 16 steps) + 0.49 ms pass; a plain run's
 /// MCU work 43.0 ms (16 compute passes 31.0 + pops 9.36 + tag 3 0.91 + other 1.6); a measure run
@@ -1158,7 +1158,7 @@ fn k16_loop_time_model_record_period() {
         "K16 record-period model: inline {inline} us/run (READY idle {inline_idle}, {plain3}% plain 3P, {meas5}% measure 5P), \
                    deferred {deferred} us/run (idle {deferred_idle})"
     );
-    // the fit: plain runs 3P, measure runs 5P, the READY wait (8.69 ms on the unit), 55.8 ms/run
+    // the fit: plain runs 3P, measure runs 5P, the READY wait, 55.8 ms/run
     assert!(plain3 >= 60 && meas5 >= 8, "{plain3} {meas5}");
     assert!((7_700..9_700).contains(&inline_idle), "{inline_idle}");
     assert!((53_800..=57_800).contains(&inline), "{inline}");

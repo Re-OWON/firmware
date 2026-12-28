@@ -9,9 +9,8 @@ pub(crate) fn note_expire(note: &mut ui::note::Note, ms: u32) {
 }
 
 /// A finished file save on the note line (routed by `Note::show`): only a result it has no text for
-/// (NoData, ...) stays in the Save item box. Saving onto an existing image file
-/// replaces it silently (shot_io `open_len`); Exists (CSV: another file under the name) is a red
-/// note.
+/// (NoData, ...) stays in the Save item box. Saving onto an existing image file replaces it
+/// silently (shot_io `open_len`); Exists (CSV: another file under the name) is a red note.
 pub(crate) fn file_result_note(ui: &mut UiState, ms: u32, result: files::FileResult, name: &str) {
     if !ui.note.show(ms, Message::File(result, name)) {
         ui.menu.set_note(ui::menu::Act::SaveFile, result.word());

@@ -346,18 +346,17 @@ impl LoopRunner {
 }
 
 /// TakeRunner time per main-loop pass after which no further plan step starts (take plan in
-/// fpgamap). A pass's take-run time stays below this + the slowest step (~4.4 ms) with the 512-pop
-/// Timing steps (take::TIMING_CHUNK_POPS, <= ~1.35 ms each); the fit rule PASS_FIT_US bounds the
-/// chaining by the expected cost. Run rate: a lower budget splits a run over more passes; each pass
-/// pays ~0.5 ms of non-take-run work before the next run's CMD_TAKE, and a run-mode take answers
-/// the first record DONE after it, so the extra 0.5 ms pushes runs past a record boundary (a whole
-/// record period of READY wait).
+/// fpgamap). A pass's take-run time stays below this plus the slowest single step; the fit rule
+/// PASS_FIT_US bounds the chaining by the expected cost. A lower budget splits a run over more
+/// passes; each pass pays its non-take-run work (draw, console, span upload) before the next run's
+/// CMD_TAKE, and a run-mode take answers the first record DONE after it, so that extra work pushes
+/// runs past a record boundary (a whole record period of READY wait).
 pub const PASS_BUDGET_US: u32 = 3_000;
 
-/// TakeRunner time a pass may reach with a further step (the loop p99 <= 5 ms target of diag.rs): a
-/// step is chained only when the pass's take-run time plus that step's expected cost stays within
-/// this; the rest of a pass (draw, console, span upload) is ~0.5 ms on an idle unit, so 3.5 ms
-/// keeps a pass below the 5 ms bin edge with margin. A step that does not fit runs first next pass.
+/// TakeRunner time a pass may reach with a further step: a step is chained only when the pass's
+/// take-run time plus that step's expected cost stays within this. The rest of a pass (draw,
+/// console, span upload) comes on top, so the level keeps a pass below the 5 ms bin edge of the
+/// loop-time histogram with margin. A step that does not fit runs first next pass.
 pub const PASS_FIT_US: u32 = 3_500;
 
 /// The pass budget test of every chained step: the pass's take-run time `pass_us` is below
@@ -444,10 +443,10 @@ pub const fn step_again(
 /// (`defer_again`).
 pub const DEFER_CHAIN_MAX: u8 = 2;
 
-/// One further deferred FFT compute step in the same pass. A K16 run has 8 compute steps of ~1.47
-/// ms (LOOP? tag 18), and a pass of its own costs each ~0.5 ms of non-take-run work. Chained when
-/// the last step is a deferred compute step, another is pending, fewer than DEFER_CHAIN_MAX ran in
-/// this pass (`defer_n`) and it fits the pass (`fits_pass`, `est_us` of `StepTag::Defer`).
+/// One further deferred FFT compute step in the same pass. A K16 run has 8 compute steps (LOOP?
+/// tag 18), and a pass of its own costs each the non-take-run work of a pass. Chained when the last
+/// step is a deferred compute step, another is pending, fewer than DEFER_CHAIN_MAX ran in this pass
+/// (`defer_n`) and it fits the pass (`fits_pass`, `est_us` of `StepTag::Defer`).
 #[inline]
 pub const fn defer_again(
     compute_pending: bool,
@@ -481,9 +480,9 @@ pub struct ComputeChain {
 }
 
 /// One further plan compute step in the same pass, as `defer_again` does for the deferred ones: a
-/// pass of its own costs each step ~0.8 ms of non-take-run work. Chained when `chain.on`, the last
-/// step is a plan compute step and advanced, the next is one too, fewer than COMPUTE_CHAIN_MAX ran
-/// in this pass and it fits the pass (`fits_pass`). Of an FFT run's steps (LOOP? tags 10..17)
+/// pass of its own costs each step the non-take-run work of a pass. Chained when `chain.on`, the
+/// last step is a plan compute step and advanced, the next is one too, fewer than COMPUTE_CHAIN_MAX
+/// ran in this pass and it fits the pass (`fits_pass`). Of an FFT run's steps (LOOP? tags 10..17)
 /// 10+11, 13+14 and 15+16 pair; 12 stays alone (12 and 13 exceed PASS_FIT_US), 17 too (the cap
 /// after 16).
 #[inline]
@@ -504,8 +503,8 @@ pub const fn compute_again(
 
 /// Compute overlap: take-run time of a pass up to which a pending deferred FFT compute step is
 /// added behind a READY wait that did not advance (`compute_in_wait`). Such a pass then has at most
-/// this + the slowest compute step (2.53 ms, LOOP? tag 18 max of a unit log) = 3.53 ms of take-run
-/// time: the PASS_FIT_US level of a pass of chained pops, so the loop p99 keeps its margin.
+/// this + the slowest compute step (2.53 ms, LOOP? tag 18) = 3.53 ms of take-run time: the
+/// PASS_FIT_US level of a pass of chained pops, so the loop time keeps its margin.
 pub const WAIT_COMPUTE_US: u32 = 1_000;
 
 /// Compute overlap: after this pass's plan steps the run stands at a READY wait (`ready_wait`,
@@ -528,12 +527,12 @@ pub const fn compute_in_wait(
         && pass_us <= WAIT_COMPUTE_US
 }
 
-/// run-rate: the run just started this pass takes its record in the same pass (its first step, the
-/// CMD_TAKE, ~0.12 ms) when that step fits the pass like a chained step (`step_again`). A run-mode
-/// take answers the first record DONE after the take (the readout block marks the slot), and the
-/// recorder records continuously, so the READY wait of a run is the time to the next record end: a
-/// take one pass later (~0.5 ms of non-take-run work) misses that record end more often and then
-/// waits one whole record period more.
+/// The run just started this pass takes its record in the same pass (its first step, the CMD_TAKE)
+/// when that step fits the pass like a chained step (`step_again`). A run-mode take answers the
+/// first record DONE after the take (the readout block marks the slot), and the recorder records
+/// continuously, so the READY wait of a run is the time to the next record end: a take one pass
+/// later (after the non-take-run work of a pass) misses that record end more often and then waits
+/// one whole record period more.
 #[inline]
 pub const fn take_at_start(
     started: bool,

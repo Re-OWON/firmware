@@ -12,11 +12,10 @@ use files::refs::RefIo;
 mod cold;
 use cold::{tasks_reboot, tasks_steps, tasks_store_phase};
 
-/// The take loop's FFT: its mode's (`SHADOW LOOP FFT ..`, wins), else
-/// the take of an on FFT view (`FFT 1`, scope_core::fft::view_take; None while the view's source
-/// channel is off or the shown record is shorter than the take); loop off = None. A run's start
-/// reads it anew: the run that ended in the same pass flipped the channel of a CH1+CH2 view
-/// (`scope_core::fft::Source::Both`).
+/// The take loop's FFT: its mode's (`SHADOW LOOP FFT ..`, wins), else the take of an on FFT view
+/// (`FFT 1`, scope_core::fft::view_take; None while the view's source channel is off or the shown
+/// record is shorter than the take); loop off = None. A run's start reads it anew: the run that
+/// ended in the same pass flipped the channel of a CH1+CH2 view (`scope_core::fft::Source::Both`).
 #[inline(never)]
 pub(crate) fn loop_fft_take(acq: &AcqState) -> Option<scope_core::fft::FftRequest> {
     match acq.take_loop.mode() {
@@ -33,7 +32,6 @@ pub(crate) fn loop_fft_take(acq: &AcqState) -> Option<scope_core::fft::FftReques
 /// Edge of the take loop hold (app::loophold): it begins = the measurements of the last scope run
 /// are dropped (`meas_last` stays None while held: the measure tick reads no run); it ends = the
 /// first scope pass starts a run with the same setup at once and the stay is no gap between runs.
-// Use: a mode change.
 #[inline(never)]
 pub(crate) fn loop_hold_edge(
     step: app::loophold::HoldStep,
@@ -51,8 +49,8 @@ pub(crate) fn loop_hold_edge(
 /// Loaded = fresh, else the image that answered before). `fresh` = the REF layer starts empty; then
 /// the application's `Start::ImageLoaded` (measure results and a running autoset go, generator off
 /// on a fresh configuration, start with the user Setup). A phase scan holds the main loop for
-/// seconds: its page goes on the glass first, after the generator-off writes. The one
-/// "image loaded" sequence.
+/// seconds: its page goes on the glass first, after the generator-off writes. The one "image
+/// loaded" sequence.
 pub(crate) fn image_loaded_start(
     hw: &mut Hw,
     acq: &mut AcqState,

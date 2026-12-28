@@ -158,7 +158,6 @@ impl Csv<'_> {
     }
 
     /// Row `i` of code `code` with `dec` decimals (`decimals`): 'index,volts' CRLF.
-    // Use: CSV save only.
     fn row(&self, w: &mut dyn Write, i: u32, code: i8, dec: u32) -> fmt::Result {
         write!(w, "{i},")?;
         rounded(w, i64::from(code) * self.uv_per_code as i64 - self.pos_uv, 6, dec)?;
@@ -241,7 +240,6 @@ impl WindowRows {
     /// complete or whole record = (0, 0)). An INTERP window's CSV holds its raw samples
     /// (`window_rows`: n PASS points from its first sample), so its cut mask is the one of that
     /// PASS window.
-    // Use: once per CSV save.
     #[inline(never)]
     pub fn mask(
         &self,

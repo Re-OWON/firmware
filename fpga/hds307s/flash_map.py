@@ -1,8 +1,8 @@
-# SPI1 configuration flash map (docs/18 "Flash layout") and the reload slots: the one source.
-# mcu/regs/gen_regs.py emits it as regs::SPI1_SIZE, SLOT_A_END, RECORD_BASE, BLOCK, PAGE and the
-# slot B constants (regs::RELOAD_KEY_B, regs::RELOAD_SLOT_B); multiboot.py builds the reload trigger
-# from RELOAD_SLOTS; no other RTL reads these. Standard library only. The asserts below refuse a map
-# that breaks its rules, at every import.
+# SPI1 configuration flash map (docs/18-fpga-multiboot.md, flash layout) and the reload slots: the
+# one source. mcu/regs/gen_regs.py emits it as regs::SPI1_SIZE, SLOT_A_END, RECORD_BASE, BLOCK,
+# PAGE and the slot B constants (regs::RELOAD_KEY_B, regs::RELOAD_SLOT_B); multiboot.py builds the
+# reload trigger from RELOAD_SLOTS; no other RTL reads these. Standard library only. The asserts
+# below refuse a map that breaks its rules, at every import.
 from hds307s.regtypes import IMAGE_ID_V3, RELOAD_KEY, RELOAD_KEY_B
 
 SPI1_SIZE = 0x20_0000           # GD25Q16 (JEDEC ID c84015): 2 MiB = the end of slot B
@@ -14,12 +14,13 @@ PAGE = 0x100                    # program unit (command 0x02; a program never cr
 # reload slots: name -> (0xBE key, EG_LOGIC_MBOOT address). A key selects its slot; the key of the
 # selected slot starts the rebootn low pulse, the next 0xBE write (0) ends it, so key, key, 0
 # reloads from either slot. DYNAMIC address source: the FPGA loads from SPI1 offset {address,
-# 16'h0000} (docs/18 Summary): slot A = offset 0 (the power-on image), slot B = 0x100000.
+# 16'h0000} (docs/18-fpga-multiboot.md): slot A = offset 0 (the power-on image), slot B = 0x100000.
 RELOAD_SLOTS = {"A": (RELOAD_KEY, 0x00), "B": (RELOAD_KEY_B, 0x10)}
 
 
 def _pad_order(word):
-    """a data word as the pads carry it: bits 13 and 14 are exchanged on the board (pads.PAD_OF_BIT)"""
+    """a data word as the pads carry it: bits 13 and 14 are exchanged on the board
+    (pads.PAD_OF_BIT)"""
     return word & ~0x6000 | (word >> 13 & 1) << 14 | (word >> 14 & 1) << 13
 
 

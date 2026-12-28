@@ -1,5 +1,4 @@
-//! Host tests of the main-loop diagnostics and gates moved from console/src/tests.rs, assertions
-//! unchanged.
+//! Host tests of the main-loop diagnostics and gates.
 use crate::scangate::{Busy, ScanBusy, ScanEntry, scan_gate};
 use scope_core::timebase::Tb;
 

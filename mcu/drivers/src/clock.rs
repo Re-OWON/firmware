@@ -203,8 +203,8 @@ pub fn setup_120mhz(rcu: &pac::RCU, pmu: &pac::PMU) -> Result<(), ClockError> {
 const USBDPSC_DIV2_5_LOW_BITS: u8 = 0b10;
 
 /// The USBD clock prescaler must be set while the USBD clock is still off, then the clock is
-/// enabled and the block reset. Read-modify-writes of the RCU: the caller keeps interrupt
-/// handlers that touch it away (app: a critical section; the bootloader enables none).
+/// enabled and the block reset. Read-modify-writes of the RCU: the caller keeps interrupt handlers
+/// that touch it away (app: a critical section; the bootloader enables none).
 pub fn enable_usb_clock() {
     // SAFETY: a shared reference to the fixed RCU register block, always valid (single core).
     let rcu = unsafe { &*pac::RCU::ptr() };

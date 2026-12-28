@@ -225,7 +225,6 @@ impl RefIo {
     /// the same lent MSC block. No store: every Display On / Save / `REF?` names the cause
     /// (`Missing`): no flash, a drive that does not mount, no room to create the file, a file of
     /// another size. The drive and the file stay as found.
-    // Use: boot only.
     #[inline(never)]
     pub fn open(&mut self, drive: &mut impl Lend, buf: &mut fat::Sector) {
         let opened = if drive.present() {

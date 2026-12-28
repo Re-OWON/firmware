@@ -2,64 +2,9 @@
 //! inside it would lose the only FAT copy or a whole directory sector. The new content is therefore
 //! stored in the unused flash between the partition table and the volume before the old content is
 //! erased, and `recover` (once at boot, before anything else reads or writes the drive) repeats an
-//! interrupted write. Layout, order of a write, rule and limits: below the imports.
+//! interrupted write. Layout, order of a write, rule and limits: section Journal of `README.md`.
 use crate::crc::crc32;
 use crate::{ATTR_DIR, ATTR_LFN, ATTR_VOLUME, Disk, ENTRY, Error, FREE, SECTOR, Sector, Volume};
-
-// Layout (drive addresses): 0x1000 = the log, 256 records of 16 bytes, filled from the start
-// without an erase; 0x2000 to 0x3EFFF = 61 image slots of one sector, used in turn (record n: slot
-// n % 61). A record = four little-endian words: target address, slot, CRC32 over target + slot +
-// image (+ FAT, for a directory), done (all ones = the target write has not ended).
-// Order of one write: image slot (erase + program), record (program), target (see below), done word
-// (program to 0). A cut before the record is complete leaves the target untouched; after it, the
-// last record is not done and its image is whole. Any other done value than all ones counts as
-// done: a half-programmed one, and an old record whose bits a cut inside the log erase raised. The
-// log is erased right after its last record is done.
-//
-// Rule: an open record is repeated only onto a target that our own write left broken, never onto a
-// whole sector. The PC writes past the log (USB mass storage of the app, or the bootloader's
-// rescue, where no app code runs), so an open record alone does not say that its image is the
-// newest content. The target itself says it:
-// - A target write first strikes out the head of the sector (programs zeros over the FAT's two
-//   reserved entries, or over name and attributes of the first directory entry), then erases and
-//   programs with one byte of the head left erased, and programs that byte last. So from the strike
-//   to the last byte the head is one no PC writes (`whole`).
-// - Whole = the write did not begin (old content: the write is dropped, which costs what a cut
-//   between two writes costs), or it ended, or the PC wrote the sector since. In all three it stays
-//   as it is.
-// - A broken directory sector is repeated only while the FAT is the one it was written for (in the
-//   record's CRC): after a PC repaired the FAT, the old entries could point at free or foreign
-//   clusters.
-// - A PC can write the log and the slots too, so a record can name any address. Only a sector that
-//   the firmware writes through the journal is a target (`Volume::is_target`): the first FAT, a
-//   root sector, a cluster of a directory that the root holds; never the cluster of
-//   SYSTEM/TABLE.BIN. A record for another address is marked done, nothing else is written. A
-//   directory inside a directory is no target: no firmware code writes one (all its files lie in
-//   the root or in SYSTEM); code that does must widen `is_target` first, or a power cut there is
-//   not repaired.
-// - The first FAT, never another copy, decides which clusters belong to a directory. It is whole
-//   then: only the last record is repeated, a cut FAT write is that last record itself (its target
-//   needs no FAT), and the record of a directory sector counts only with the FAT it was written for
-//   (above). A PC can make a record for any FAT it wrote; TABLE.BIN's cluster is known from the
-//   directory entry of the file, not from the FAT.
-// What the target cannot tell:
-// - Who made the record. A PC that breaks the head of the FAT or of a directory sector and adds a
-//   record for it gets its image written there: nothing judges the content of an image. While the
-//   app runs, `TableGuard` lets no PC break the head of a sector on the way to SYSTEM/TABLE.BIN
-//   (the same `whole`); the bootloader's rescue has no such guard.
-// - A cut inside the strike itself (11 bytes, 3 in the FAT) that changed only a few bits: may count
-//   as whole, the first entry of the sector stays damaged. The same for a cut inside the program of
-//   the last byte.
-// - The PC left a head that is no valid one while the FAT is the same as before: a directory sector
-//   emptied to zeros, a repair that kept a broken first entry, or file data in the one cluster of a
-//   directory it deleted. Is overwritten.
-// - A directory sector without an entry yet (the root's, or one inside a larger cluster) starts
-//   with zeros, so it counts as broken before its first write began: that write is made at boot.
-// Cost per metadata write: one more sector erase (plus 1/256 for the log), spread over 61 sectors.
-//
-// Only on the device's drive layout: one partition, starting at sector 63 (`Volume::journaled`).
-// Everything else is written directly, as is a write while the log has no free record (foreign
-// bytes in the gap after a host partitioned the drive since boot; that write clears the log).
 
 const LOG: u32 = 0x1000;
 const RECORD: u32 = 16;
@@ -213,8 +158,9 @@ impl Volume {
     }
 
     /// Write `image` to the metadata sector `target` with an open record: strike, erase + program,
-    /// last byte (the rule above). The first FAT stands for every FAT copy: struck out before the
-    /// others are written, whole after them. `image` loses its last byte.
+    /// last byte (the rule in `README.md`). The first FAT stands for every FAT copy: struck out
+    /// before the others are written, whole after them. `image` loses the byte at index `last` (0
+    /// for the FAT, 11 for a directory sector), the one programmed last.
     fn write_target<D: Disk>(
         &self,
         disk: &mut D,
@@ -312,7 +258,7 @@ fn finish<D: Disk>(disk: &mut D, n: u32, buf: &mut Sector) {
 }
 
 /// Repeat the metadata write a power cut interrupted: call once at boot, before the drive is used
-/// and before USB starts. True = there was an open record; its sector was written again if it was
+/// and before USB starts. True = there is an open record; its sector is written again if it is
 /// broken, and the record is done now. A cut in here changes nothing: the record stays open for the
 /// next boot. A record for a sector that is no target (`is_target`) writes nothing there and is
 /// done now as well, so the next boot does not meet it again. A record for another FAT is ignored.

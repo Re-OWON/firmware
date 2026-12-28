@@ -2,10 +2,10 @@
 //! and `main_pass` (main.rs) run on the host over doubles: fpga-model `RegFile` as the FPGA bus,
 //! the SPI0 drive as a RAM image, the DWT counter and the watchdog, the power key, the USB classes
 //! on the USBD register model with a PC attached, and the GPIO ports, RCU, keypad, DMM link USART
-//! and DMA0 on register blocks in RAM. A harness pass is one `main_pass` at the next fw time
-//! step; console lines go in and reply lines come out (`Harness::line`). A line of a domain whose
-//! handler reaches a driver without host double panics before it runs. The test `fwhost_stdio`
-//! (ignored) is the harness as a stdin / stdout console (`--host`). See `mcu/fw/README.md`.
+//! and DMA0 on register blocks in RAM. A harness pass is one `main_pass` at the next fw time step;
+//! console lines go in and reply lines come out (`Harness::line`). A line of a domain whose handler
+//! reaches a driver without host double panics before it runs. The test `fwhost_stdio` (ignored) is
+//! the harness as a stdin / stdout console (`--host`). See `mcu/fw/README.md`.
 use crate::pass::state::{Buffers, Owners, Pending, UsbBufs};
 use crate::usbd_model::Handshake;
 use crate::{
@@ -252,8 +252,8 @@ impl Harness {
     }
 
     /// `boot` on the take-run memory of the fw's own `STAGING` (zeroed arena, as after a reset),
-    /// for the tests of the RAM-loader take: what a staged image overwrites is what the passes
-    /// use. `_lock` (`staging_lock`) is held by the test for the life of the harness.
+    /// for the tests of the RAM-loader take: what a staged image overwrites is what the passes use.
+    /// `_lock` (`staging_lock`) is held by the test for the life of the harness.
     pub(crate) fn boot_on_staging(_lock: &StagingLock, image: Vec<u8>) -> Harness {
         // SAFETY: the lock lets one test at a time in, and that test dropped its earlier harness
         // (one `Harness` binding per test, reassigned), so no other reference is in use.
@@ -371,9 +371,9 @@ impl Harness {
     /// Panics unless `text` is a line whose `console_dispatch` handler needs no driver beyond the
     /// harness's (console_cmd keys.rs `console_keys` KeyCmd::Press / SetupQuery, device.rs
     /// `console_device` Gen / GenQuery / SleepTest, screen.rs `console_screen` NoteQuery /
-    /// GenUiQuery / CalibQuery / Shot, scpi.rs `console_scpi`, the starts
-    /// of keys.rs ACQ / FFT, take_run.rs SHADOW .. and selfcal.rs SCAL GAIN / TRIM, PHASE SCAN;
-    /// a line the editor answers itself).
+    /// GenUiQuery / CalibQuery / Shot, scpi.rs `console_scpi`, the starts of keys.rs ACQ / FFT,
+    /// take_run.rs SHADOW .. and selfcal.rs SCAL GAIN / TRIM, PHASE SCAN; a line the editor answers
+    /// itself).
     fn routed(&mut self, text: &str) {
         for &b in text.as_bytes() {
             self.check.feed(b);
@@ -1412,8 +1412,8 @@ mod tests {
         });
     }
 
-    /// One console command that restarts the running acquisition: its page is on the glass
-    /// before the scan.
+    /// One console command that restarts the running acquisition: its page is on the glass before
+    /// the scan.
     #[cfg(feature = "debug-cmds")]
     fn console_start_shows_the_page(cmd: &str) {
         let mut h = Harness::boot(drive_with(&[]));

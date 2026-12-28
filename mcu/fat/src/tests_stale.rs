@@ -64,7 +64,7 @@ const EDITS: [(&str, Edit); 8] = [
     ("the FAT only", |_, fat| (fat[0xA80], fat[0xA81]) = (0xFF, 0x0F)),
 ];
 
-/// After `c` was left with an open record: the PC leaves the volume of before or after the
+/// After `c` has been left with an open record: the PC leaves the volume of before or after the
 /// operation plus each edit, then the app starts. Returns (cases, cases whose sectors the start
 /// changed).
 fn pc_then_start(

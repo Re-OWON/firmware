@@ -5,9 +5,9 @@ use crate::pass::state::{DiagState, Pass, PowerState, Work};
 use app::frame_hold::FrameHoldStep;
 use console::{Action, Line, ScreenCmd};
 
-// debug-cmds (console/Cargo.toml: the debug set and the rescue set every build keeps): the domains
-// below the rescue handlers exist only in the on build; device, probe and flash drop their debug
-// arms.
+// Feature `debug-cmds` (console/Cargo.toml splits the debug commands from the rescue commands that
+// every build keeps): the domains below the rescue handlers exist only in a build with it; device,
+// probe and flash drop their debug arms without it.
 #[cfg(feature = "debug-cmds")]
 mod console_scpi;
 #[cfg_attr(
@@ -96,9 +96,9 @@ fn frame_hold_serve(hw: &mut Hw, w: &mut Work<'_>, power: &mut PowerState, t: Pa
 }
 
 /// From the first line of a rescue RAM-loader take to the reset the staging buffer is the take's
-/// (`ram_loader::take_pass`): every command but the loader's own is refused with
-/// `ERR taking image` and does nothing. A parser reply (a refused line) still goes out. README:
-/// the trace freezes. Returns true when the line was refused (it must not run).
+/// (`ram_loader::take_pass`): every command but the loader's own is refused with `ERR taking image`
+/// and does nothing. A parser reply (a refused line) still goes out. README: the trace freezes.
+/// Returns true when the line was refused (it must not run).
 fn refused_while_taking(
     action: &Action<'_>,
     taking: bool,
@@ -127,8 +127,8 @@ pub(crate) fn console_dispatch(
 ) {
     // A held FRAME? is served at the first pass that sees the shown frame complete (the take-run
     // pass ran after the last console pass, so this is right after a run's upload), or when its
-    // wait ran out (answered with lanes 0). HANG (cleanup2): a hang accepted in an earlier pass
-    // spins here, its acceptance reply already sent.
+    // wait ran out (answered with lanes 0). A HANG accepted in an earlier pass spins here, its
+    // acceptance reply already sent.
     #[cfg(feature = "debug-cmds")]
     device::hang_due(hw, w.usb, w.files, w.pending, t);
     #[cfg(feature = "debug-cmds")]

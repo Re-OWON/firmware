@@ -2,9 +2,9 @@
 //! the fast flash.
 use super::*;
 
-/// Timers poll (every POWER_POLL_MS): shutdown activity (`busy` or REMOTE_USE), the Backlight
-/// time, the Turned-on item. True = Shutdown time passed (power-off on the key path: settings
-/// save, power hold off).
+/// Timers poll (every POWER_POLL_MS): shutdown activity (`busy` or `remote_use`), the Backlight
+/// time, the Turned-on item. True = Shutdown time passed (power-off on the key path: settings save,
+/// power hold off).
 #[inline(never)]
 pub(crate) fn timers_poll(
     ui: &mut UiState,
@@ -22,8 +22,8 @@ pub(crate) fn timers_poll(
     let UiState { timers, menu, remote_use, .. } = ui;
     // a new Turned-on / About minute redraws through ui::screen::dirty
     menu.set_inputs(menu.inputs().with_on_ms(uptime_ms));
-    // a running sleep-current test: backlight at the menu Brightness all along (Unlimited, Auto
-    // dim Off) and the test is activity (no auto power-off); the key abort path ends it
+    // a running sleep-current test: backlight at the menu Brightness all along (Unlimited, Auto dim
+    // Off) and the test is activity (no auto power-off); the key abort path ends it
     let (due, relit) = timers.poll_during_test(
         ms,
         core::mem::take(remote_use) || busy,

@@ -32,9 +32,9 @@ pub(crate) enum CancelCause<'a> {
     Restart,
 }
 
-/// Ends a running Self-cal: the stored correction back in RAM, note Cancel; a key also
-/// restarts the user's acquisition (`App::selfcal_key_cancel`). No run = no change.
-/// Returns whether a run was cancelled.
+/// Ends a running Self-cal: the stored correction back in RAM, note Cancel; a key also restarts the
+/// user's acquisition (`App::selfcal_key_cancel`). No run = no change. Returns whether a run was
+/// cancelled.
 pub(crate) fn selfcal_cancel(
     bus: &mut impl fpgamap::Bus,
     acq: &mut AcqState,
@@ -78,8 +78,8 @@ pub(crate) fn selfcal_end(
 ) {
     let mut page = ScanPage::new(&mut ui.sweep, ui.frame, &mut hw.dma, hw.clock);
     let (app, mut ports) = acq.app_view_paged(&mut hw.fpga, &mut page);
-    // The outcome is the refusal held in the start note (command_tests/scope_key.rs, refused
-    // start = `CalibrationBad`): the run's note, then the refusal over it.
+    // The outcome is the refusal held in the start note (command_tests/scope_key.rs, refused start
+    // = `CalibrationBad`): the run's note, then the refusal over it.
     let _ = app.selfcal_end(&mut ports, stored);
     selfcal_note(ui, end);
     acq.app.show_start_note(&mut ui.note, 0);

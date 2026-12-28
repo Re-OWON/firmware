@@ -1,9 +1,9 @@
 # Clocks of the chip (docs/43): the two PLLs, the global clock buffers, the reset generator and the
 # PLL0 phase stepper (cap_phase / cmd_cap_phase: moves the capture clock). Parameters, output nets
 # and buffers: clock_table.py. The core gets its clocks core / lcd / ps and their release from reset
-# from here (chip.py). PLL and buffer instance names are the stock design's.
+# from here (chip.py).
 #
-# The chip reads an open primitive input as 1 (the OPEN-1 rule, docs/GLOSSARY.md), so every used
+# The chip reads an unconnected primitive input as 1 (docs/GLOSSARY.md, open input), so every used
 # primitive input is driven. PLL di / daddr stay 0; pll0 psclksel = 1: a phase step moves output C1
 # = clk_cap125_ps.
 from amaranth.hdl import Cat, ClockDomain, ClockSignal, Const, Instance, Module, Mux, Signal
@@ -23,11 +23,12 @@ PS_TIMEOUT = 64
 # does. Two steps, each after LOCK_STABLE clocks in a row with lock:
 #   1. PLL3 locked: PLL0 leaves its reset (its reference is an output of PLL3)
 #   2. both locked: `running` rises and every domain on a PLL output leaves its reset
-# 2048 clocks are 0.2 ms, so 0.4 ms for both steps: a lock output can toggle while its loop still
-# settles, which takes some hundred periods of the comparison frequency (10 MHz at PLL3, 125 MHz at
-# PLL0). HYPOTHESIS: the settling time is an estimate, no figure for this chip is at hand. Both
-# steps happen once. A later loss of lock resets nothing, because a reset would drop the settings of
-# the firmware without its knowledge: it sets lock_lost, and the firmware reloads.
+# 2048 clocks are 0.2 ms, so 0.4 ms for both steps. HYPOTHESIS: a lock output can toggle for some
+# hundred periods of the comparison frequency (10 MHz at PLL3, 125 MHz at PLL0) while its loop
+# settles, and 0.2 ms covers that; the settling time of the lock output measured on the unit would
+# prove it. Both steps happen once. A later loss of lock resets nothing, because a reset would
+# drop the settings of the firmware without its knowledge: it sets lock_lost, and the firmware
+# reloads.
 LOCK_STABLE = 2048
 # the count of step 1 wraps to 0 for step 2 by overflowing its register
 assert LOCK_STABLE & (LOCK_STABLE - 1) == 0
@@ -44,7 +45,7 @@ class Clocks(wiring.Component):
             "cap_phase": In(9),
             "cmd_cap_phase": In(1),                      # core: one-clock pulse, apply cap_phase
             "lock": Out(2),                              # bit 0 PLL3, bit 1 PLL0 (asynchronous)
-            # `ref`: a lock was lost since the release, sticky
+            # `ref`: a lock has been lost since the release, sticky
             "pll_lock_lost": Out(1),
             # `ref`: 1 from its first clock edge after the FPGA load on
             "ref_ran": Out(1),
@@ -67,16 +68,17 @@ class Clocks(wiring.Component):
         pll0_psdown = Signal(name="pll0_psdown")
 
         def outputs(pll):
-            """clkc[4:0] of a PLL: the nets of the clock table, an own net for an output without a load"""
+            """clkc[4:0] of a PLL: the nets of the clock table, an own net for an output without a
+            load"""
             return Cat(net[name] if name else Signal(name="%s_c%d_unused" % (pll, k)) for k, name in enumerate(PLL_NETS[pll]))
 
         # PLL3 reference = the 10 MHz pad T7. The same pad drives the global buffer gclk_clk_in for
         # the reset generator, so the reference is routed over that buffer: T7 -> gclk_clk_in ->
-        # REFCLK_10 of the PLL at X40Y71. PLL3 locked on the device over this route, for this pad
-        # and site only; pll_post.py refuses every other REFCLK_10 combination. The stock pll3 takes
-        # REFCLK_11 from GCLK1. every unused PLL control input (DRP daddr/di/dclk/dcs/dwe, stdby,
-        # ps*) const 0, as in the stock pll3/pll0; left open, the PLL never locked on the device (an
-        # open primitive input reads 1); fpga/verify/chip/pll_post.py fails an open control pin
+        # REFCLK_10 of the PLL at X40Y71. The PLL locks over this route for this pad and site only;
+        # pll_post.py refuses every other REFCLK_10 combination.
+        # Every unused PLL control input (DRP daddr/di/dclk/dcs/dwe, stdby, ps*) is driven const 0:
+        # with such an input left open the PLL does not lock on this chip (an open primitive input
+        # reads 1). fpga/verify/chip/pll_post.py fails an open control pin.
         ctl0 = lambda **used: {**dict(i_daddr=Const(0, 6), i_dclk=0, i_dcs=0, i_di=Const(0, 8), i_dwe=0, i_stdby=0,
                                       i_psclk=0, i_psclksel=Const(0, 3), i_psdown=0, i_psstep=0), **used}
         m.d.comb += net["clk_in_pad"].eq(self.clk_in)
@@ -124,10 +126,10 @@ class Clocks(wiring.Component):
 
         # ---- PLL0 phase stepper (cap_phase absolute phase value, cmd_cap_phase apply).
         # The firmware writes an ABSOLUTE value (cap_phase[8] = direction, [7:0] = count) and
-        # re-applies it with bare cmd_cap_phase writes; stock resets PLL0 on its apply write and
-        # steps from the power-up phase. OWN: no PLL0 reset (it would stop the core clock that takes
-        # the write), the stepper walks from its position to the target, one step at a time: the
-        # next one waits until the PLL has answered with psdone, or for PS_TIMEOUT clocks.
+        # re-applies it with bare cmd_cap_phase writes, so the stepper walks from its position to
+        # the target, one step at a time: the next one waits until the PLL has answered with psdone,
+        # or for PS_TIMEOUT clocks. PLL0 is not reset on an apply write: that would stop the core
+        # clock that takes the write.
         #
         # Absolute target, steps from the power-up phase (-255..+255)
         ps_target = Signal(signed(9), name="ps_target")
@@ -149,7 +151,7 @@ class Clocks(wiring.Component):
         # 9 bit, static since its write (v3 register 0xB0): cdc.pulse_to
         sv = self.cap_phase
         load = pulse_to(m, "ps_load", self.cmd_cap_phase, "ps", i_domain="core")
-        # the target is new, ps_away and ps_up still belong to the old one
+        # the target has just changed, ps_away and ps_up still describe the previous target
         ps_flags_old = Signal(name="ps_flags_old")
         m.d.ps += ps_flags_old.eq(load)
         with m.If(load):                                 # replaces the target, also during a move

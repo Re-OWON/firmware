@@ -1,41 +1,11 @@
 //! Keeps `SYSTEM/TABLE.BIN` on a drive whose raw blocks a PC writes. `TableGuard::check` sees each
 //! block that differs from the flash, before it is written, and lets it pass or refuses it. It
 //! never changes the block and repairs nothing: the caller stops every later write of the PC after
-//! the first refusal, so one refused block never meets a later one.
-//!
-//! Refused: the file's data block; the partition table in block 0; a first byte of block 0 that
-//! brings or takes a jump (a boot loader installed on the drive may do that: without the jump
-//! `mount` takes no boot sector, and a bootloader that reads any jump as a boot sector finds no
-//! volume behind it); the geometry and signature in the boot sector; a
-//! FAT block that frees the file or `SYSTEM`, ends the file's chain or leads a chain to either; the
-//! root block and the first cluster of `SYSTEM` when the entry they hold of `SYSTEM` or of the file
-//! changes in name, kind or cluster and size. A delete, a rename, a move, a copy over the file and
-//! a format all change one of these. A fault of these kinds that the first FAT of the drive has
-//! already passes: refused, it would stop every write of the PC, and nothing would be kept by it.
-//! The PC may repair it, and cannot make it again.
-//!
-//! Refused as well: a FAT block, or a directory block from the start of the root to the entry of
-//! `SYSTEM` or from the start of `SYSTEM` to the entry of the file, whose head `recover` would take
-//! for a write of our own that was cut (`journal::whole`, the one definition). The next boot would
-//! write the image of a journal record there, and a PC can write such a record too; an empty first
-//! entry hides the file at once. The bytes compared, and why an ordinary PC never breaks them:
-//! - FAT, bytes 0 to 2: the media byte (F0, F8) and the ones behind it are written by a format
-//!   only. The top two bits of byte 2 are free: the marks "in use" and "disk errors".
-//! - Directory, first entry, byte 0: zero ends the directory, and `SYSTEM` or the file comes behind
-//!   it; a delete writes E5. Bytes 1 to 10: a name has no character below the space.
-//! - Byte 11: the top two attribute bits are reserved, always 0; `.` is always a directory.
-//! - Bytes 20 and 21: the high half of the cluster, 0 on FAT12. In a part of a long name instead
-//!   bytes 12, 26 and 27: type and cluster, always 0.
-//!
-//! A zero as the first byte of any entry in front of the entry of `SYSTEM` (root) or of the file
-//! (first cluster of `SYSTEM`) is refused in every block of that range: `lookup` ends at it and the
-//! file is hidden, as by an empty first entry. 0xE5 (deleted) stays, a PC writes it on a delete.
-//!
-//! Verdicts depend on the block and on
-//! bytes of the flash that these rules keep, so the order of the writes does not matter.
-//!
-//! Not guarded: the second entry a move of the file into another directory leaves on the same
-//! cluster. Every entry of the FAT lies in the first block of each copy (`Volume::mount`).
+//! the first refusal. Refused: the file's data, its place in the FAT, its directory entries, the
+//! partition table and boot sector, and a head of a FAT or directory block that `recover` would
+//! take for a cut write of our own (`journal::whole`). The verdicts depend only on the block and on
+//! flash bytes that these rules keep, so the order of the writes does not matter. The full list of
+//! refusals, with the bytes compared: section Table guard of `README.md`.
 use crate::journal::whole;
 use crate::{ATTR_DIR, ATTR_VOLUME, Dir, Disk, ENTRY, Entry, Error, FAT12_EOC};
 use crate::{FAT12_EOC_MIN, FREE};
@@ -194,7 +164,7 @@ const UNSEEN: u16 = 0;
 const HELD: u16 = 1;
 /// The first cluster of a folder that is to be searched.
 const FOLDER: u16 = 2;
-/// The first cluster of a folder that was searched.
+/// The first cluster of a folder that has been searched.
 const SEARCHED: u16 = 3;
 
 impl Volume {
@@ -207,7 +177,7 @@ impl Volume {
         };
         let table = self.lookup(disk, TABLE_PATH)?.map_or(0, |t| t.cluster);
         let mut last = dir.cluster;
-        // The count ends a circle: every cluster of it was `last` once, any of them will do.
+        // The count ends a circle: every cluster of it is `last` once, any of them will do.
         for _ in 0..self.clusters {
             let next = if self.valid_cluster(last) { self.fat_next(disk, last)? } else { 0 };
             if !self.valid_cluster(next) {
@@ -220,7 +190,7 @@ impl Volume {
 
     /// Reads the FAT for a search of free clusters. Neither the cluster of `SYSTEM/TABLE.BIN` nor a
     /// cluster of the directory `SYSTEM` is ever one: a new file there would overwrite the table or
-    /// hide it. If the FAT has it free (a PC wrote the directory and was unplugged before the FAT),
+    /// hide it. If the FAT has it free (a PC wrote the directory and got unplugged before the FAT),
     /// `fat` holds an end mark there. The FAT write of `alloc` thus gives the cluster back.
     pub(crate) fn read_fat_in_use<D: Disk>(
         &self,
@@ -242,8 +212,8 @@ impl Volume {
     /// or it holds a cluster of the directory `SYSTEM`): a new cluster with a copy of its first
     /// block (no such block: any bytes), then the entry leads there. The old chain stays as it is:
     /// nobody can tell which of its clusters are another file's. A sound chain, or no file = no
-    /// write. False = refused or failed: the entry is as before. `owns_chain` tells what counts as
-    /// sharing.
+    /// write. False = refused or failed: the entry stays as it is. `owns_chain` tells what counts
+    /// as sharing.
     pub fn own_table_chain<D: Disk>(&self, disk: &mut D, buf: &mut Sector) -> bool {
         let e = match self.lookup(disk, TABLE_PATH) {
             Ok(Some(e)) if !e.is_dir() => e,

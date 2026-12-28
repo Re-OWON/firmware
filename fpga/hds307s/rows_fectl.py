@@ -9,11 +9,15 @@ ROWS = [
         doc=("[0] CH1, [1] CH2")),
     Row(0xA1, "fe_ch1", "W",
         packed="FeRow", sinks=(setting("frontend", "fe_ch1"), setting("fectl", "fe_ch1")),
-        doc=("[1:0] coupling (2 = GND, 1 = DC, 0 = AC: the stock firmware maps channel setting 0/1/2 to code "
+        doc=("[1:0] coupling (2 = GND, 1 = DC, 0 = AC: the stock firmware maps channel setting "
+             "0/1/2 to code "
              "1/0/2; setting names DC/AC/Ground by menu order, docs/28; "
-             "DC and AC confirmed on the unit by the read-back of `:CH1:COUPling?` and the measured offset), "
-             "[2] attenuator relay, [3] bandwidth limit, [6:4] gain code (which relay belongs to which channel: HYPOTHESIS, docs/09); packed because the firmware "
-             "always writes a channel's front end at once and all fields apply immediately (docs/40)")),
+             "DC and AC confirmed on the unit by the read-back of `:CH1:COUPling?` and the "
+             "measured offset), "
+             "[2] attenuator relay, [3] bandwidth limit, [6:4] gain code (which relay belongs to "
+             "which channel: HYPOTHESIS, docs/09); packed because the firmware "
+             "always writes a channel's front end at once and all fields apply immediately "
+             "(docs/40)")),
     Row(0xA2, "fe_ch2", "W",
         packed="FeRow", sinks=(setting("frontend", "fe_ch2"), setting("fectl", "fe_ch2")),
         doc=Follows(0xA1)),

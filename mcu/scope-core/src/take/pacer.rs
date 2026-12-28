@@ -52,9 +52,9 @@ impl FftPacer {
 
     /// Once per loop pass: whether the loop had an FFT take at the last pass (`was_on`) and has one
     /// now (`on`: its mode's or the FFT view's, fft::view_take). An off -> on edge (`FFT 1`,
-    /// `SHADOW LOOP FFT ..`) restarts the pacing (NB fft): the age of an earlier FFT config is not
-    /// this one's. The caller keeps `was_on` (fw: a static, not a pacer field: main grew 3.5 KB
-    /// with one more pacer field, fast-flash margin negative).
+    /// `SHADOW LOOP FFT ..`) restarts the pacing: the age of an earlier FFT config is not this
+    /// one's. The caller keeps `was_on` (fw: a static, not a pacer field: a pacer field would sit
+    /// in the fast-flash main loop).
     pub fn take_switched(&mut self, was_on: bool, on: bool) {
         if on && !was_on {
             *self = FftPacer::new();

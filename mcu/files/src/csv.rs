@@ -19,7 +19,7 @@ use scope_core::record_view::RecordView;
 use scope_core::setup::Setup;
 use scope_core::user::{Probe, ProbeUnit};
 
-// Popping one lane and releasing is enough: on the device the file had the bytes of RDUMP?.
+// Popping one lane and releasing is enough: the file has the bytes of the RDUMP? dump of that lane.
 // The record of a running acquisition = the screen window (window.rs).
 //
 // A whole-record take pops the source lane alone for the whole record (the other lane's FIFO is
@@ -363,9 +363,9 @@ impl CsvIo {
         rec: &RecordView,
     ) -> Option<Outcome> {
         // A whole-record save holds its take up to its last row; every pass until then first checks
-        // that the held record is still the shown one (as `read_pass` does for the window path) a
-        // save past SAVE_DEADLINE_MS ends 'Busy' the same way (no step holds the take for ever);
-        // Remove holds none
+        // that the held record is still the shown one (as `read_pass` does for the window path); a
+        // save past SAVE_DEADLINE_MS ends 'Busy' the same way (no step holds the take for ever).
+        // Remove holds none.
         if self.save.holds() {
             let same = self.taken.as_ref().is_some_and(|taken| taken.same(setup, rec));
             let note = if self.text.record().is_some() && !same {

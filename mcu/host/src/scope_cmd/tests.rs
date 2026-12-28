@@ -20,9 +20,9 @@ fn scope_render(
 }
 
 /// The `SET <name> <n>` operands of `--scope` reach the menu settings: the Trigger menu page 3 of
-/// the unit's power-up readback (Mode Edge: Cond and Time hidden)
-/// draws different pixels with `SET TriggerType 1` (Pulse: Cond + Time shown) and again with
-/// another `SET TriggerTime`; an unknown name or a bad value is refused.
+/// the unit's power-up readback (Mode Edge: Cond and Time hidden) draws different pixels with
+/// `SET TriggerType 1` (Pulse: Cond + Time shown) and again with another `SET TriggerTime`; an
+/// unknown name or a bad value is refused.
 #[test]
 fn scope_set_operands_reach_the_trigger_menu() {
     let reply = "SETUP tb 10 running true sweep Auto trig 2 lv 0 ch1 on r10 p0 ch2 on r10 p0 depth \
@@ -52,9 +52,8 @@ fn scope_set_operands_reach_the_trigger_menu() {
 }
 
 /// A `--scope` reply whose `SETUP2?` ui flags are all 0 needs no SETUP3 (the fw prints it only
-/// while a held state is up); a reply with a flag up and
-/// no SETUP3 is `SCOPE error`, exit 1 (no held-default render of a flag without its data); the same
-/// flag with the SETUP3 reply renders.
+/// while a held state is up); a reply with a flag up and no SETUP3 is `SCOPE error`, exit 1 (no
+/// held-default render of a flag without its data); the same flag with the SETUP3 reply renders.
 #[test]
 fn scope_setup3_is_required_only_while_a_ui_flag_is_up() {
     let head = "SETUP tb 10 running true sweep Auto trig 2 lv 0 ch1 on r10 p0 ch2 on r10 p0 depth \
@@ -81,8 +80,8 @@ fn scope_setup3_is_required_only_while_a_ui_flag_is_up() {
 }
 
 /// The `ui` tail of the `SETUP2?` reply (console reply/keys.rs test setup2_text_and_worst_case)
-/// names every held state; absent or
-/// all 0 = none; a value out of range or a short field list is refused.
+/// names every held state; absent or all 0 = none; a value out of range or a short field list is
+/// refused.
 #[test]
 fn setup2_ui_tail_names_the_held_state() {
     let t = "SETUP tb 10 running false sweep Auto trig 2 lv 0 ch1 on r10 p0 ch2 on r10 p0 depth K4 hpos 0 slope Rising xy 0 mode Sample tac 0 math 0 cpl1 Dc cpl2 Dc probe1 10 probe2 10 dec 12 why off show 0 meas 0 msrc 0 cnt 0 cur 0 0 69 169 110 210 trend 0 seg 0 SETUP2 \
@@ -104,8 +103,8 @@ fn setup2_ui_tail_names_the_held_state() {
 }
 
 /// The `mres` / `pk` / `ln1` `ln2` / `cf` fields of the `SETUP2?` reply (console reply/keys.rs test
-/// setup2_text_and_worst_case) reach the
-/// state; a reply without one of them, a short or a non-numeric field is refused.
+/// setup2_text_and_worst_case) reach the state; a reply without one of them, a short or a
+/// non-numeric field is refused.
 #[test]
 fn setup2_value_fields_round_trip() {
     let t = "SETUP tb 10 running true sweep Auto trig 2 lv 0 ch1 on r10 p0 ch2 on r10 p0 depth K4 hpos 0 slope Rising xy 0 mode Sample tac 0 math 0 cpl1 Dc cpl2 Dc probe1 10 probe2 10 dec 12 why off show 0 meas 0 msrc 0 cnt 0 cur 0 0 69 169 110 210 trend 0 seg 0 SETUP2 \
@@ -139,9 +138,9 @@ fn setup2_value_fields_round_trip() {
 }
 
 /// The `SETUP?` text of console `reply::keys` test `setup_text_and_worst_case` (Debug of the enums,
-/// here unquoted as the fw prints them) parses
-/// back into every field the scope page draws; a reply cut before a key, and a bad value in the
-/// first or the second copy of a key, are refused (`kw` = the required `SETUP2?` keyword fields).
+/// here unquoted as the fw prints them) parses back into every field the scope page draws; a reply
+/// cut before a key, and a bad value in the first or the second copy of a key, are refused (`kw` =
+/// the required `SETUP2?` keyword fields).
 #[test]
 fn setup_reply_round_trip() {
     use scope_core::{
@@ -361,7 +360,7 @@ fn setup3_confirm_and_box_note() {
 /// Nt and bx are one quoted text with `"` and `\` escaped by a backslash (console reply/keys.rs
 /// `quoted`), read from the raw reply:
 /// double spaces, a space at either end, a field-like word (` nt `, ` ar 1 `) and the escapes come
-/// back as written; an old reply (`?` for the escapes) parses as before.
+/// back as written, and a `?` inside the text stays a `?`.
 #[test]
 fn setup3_quoted_text_both_fields() {
     let head = "SETUP3 mp 0 0 255 0 255 0 on 0 up 0 sg 1 1 0 0 0 0 ab - im - ";
@@ -402,9 +401,8 @@ fn scope_picture(name: &str, operands: &[&str]) -> (i32, Vec<u8>) {
 }
 
 /// The raw records pinned in the console crate's tests (`CASES` of raw_record.rs) and the text form
-/// of the same values give the same
-/// scope picture; a mixed operand list (record and text) too; a cut record or a word out of range
-/// is `SCOPE error` (1), no panic.
+/// of the same values give the same scope picture; a mixed operand list (record and text) too; a
+/// cut record or a word out of range is `SCOPE error` (1), no panic.
 #[test]
 fn scope_records_and_their_text_draw_the_same_picture() {
     use raw_record::CASES;

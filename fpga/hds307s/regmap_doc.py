@@ -1,10 +1,10 @@
-# docs/46 register tables (§1-§4) rendered from regmap_v3 (the Row doc column + WINDOWS +
-# IMAGE_KINDS): `python3 -I fpga/hds307s/regmap_v3.py --write-docs` rewrites them, the plain run
-# (and the MCU host test docs46_current.rs) fails when docs/46 is stale. The prose around the tables
-# is hand-written. Row.doc: a note = one table row (§1 for Row.base rows, else §4) headed by this
-# row; follower rows carry the head row's address; See(where) = explained in the docs/46 prose
-# (status, events). DOC_WINDOWS (§2) = content per WINDOWS entry; DOC_IMAGES (§3) = (image kind,
-# build, rows beyond the always-present ones).
+# docs/46-register-map.md tables (Base ABI, Windows, image_kind, Block windows) rendered from
+# regmap_v3 (the Row doc column + WINDOWS + IMAGE_KINDS): `python3 -I fpga/hds307s/regmap_v3.py
+# --write-docs` rewrites them, the plain run (and the MCU host test docs46_current.rs) fails when
+# docs/46 is stale. The prose around the tables is hand-written. Row.doc: a note = one table row
+# (base table for Row.base rows, else block table) headed by this row; follower rows carry the head
+# row's address; See(where) = explained in the docs/46 prose (status, events). DOC_WINDOWS =
+# content per WINDOWS entry; DOC_IMAGES = (image kind, build, rows beyond the always-present ones).
 import os
 import re
 
@@ -34,7 +34,8 @@ DOC_46 = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "d
 
 
 def _table_rows(rm, base):
-    """[(rows, note)] of §1 (base) / §4: a head row (its doc is a note) with the rows that name it, by head address"""
+    """[(rows, note)] of the base table / the block tables: a head row (its doc is a note) with the
+    rows that name it, by head address"""
     heads = [r for r in rm.ROWS if isinstance(r.doc, str) and not isinstance(r.doc, rm.See) and r.base == base]
     return [((h.addr,) + tuple(sorted(f.addr for f in rm.ROWS if f.doc == h.addr and not isinstance(f.doc, str))), h.doc)
             for h in sorted(heads, key=lambda r: r.addr)]
@@ -70,7 +71,7 @@ def _row_table(rm, entries, last):
 
 
 def doc_tables(rm):
-    """docs/46 tables {marker name: [markdown lines]}: §1 base, §2 windows, §3 images, §4 blocks"""
+    """docs/46 tables {marker name: [markdown lines]}: base, windows, images, blocks"""
     win = ["| window | owner | content |", "|---|---|---|"]
     for (lo, hi), name in sorted((span, name) for name, ranges in rm.WINDOWS.items() for span in ranges):
         win.append("| 0x%02X-0x%02X | %s | %s |" % (lo, hi, name, DOC_WINDOWS[name]))
@@ -82,8 +83,8 @@ def doc_tables(rm):
 
 
 def doc_check(rm):
-    """doc column: every row has a note, a head row's address or See(); a follower names a note row of its own section;
-    §1 = the base rows; one content per window"""
+    """doc column: every row has a note, a head row's address or See(); a follower names a note row
+    of its own table; the base table = the base rows; one content per window"""
     heads = {r.addr: r for r in rm.ROWS if isinstance(r.doc, str)}
     assert all(r.doc is not None for r in rm.ROWS), "docs/46: a v3 row without doc"
     for r in rm.ROWS:
@@ -111,8 +112,8 @@ def docs_render(rm, text):
 
 
 def main(rm, argv):
-    """the plain run of regmap_v3.py after check(): docs/46 current = 0, stale = 1; --write-docs rewrites the tables.
-    A job tree without docs/ has no docs/46 to compare."""
+    """the plain run of regmap_v3.py after check(): docs/46 current = 0, stale = 1; --write-docs
+    rewrites the tables. A job tree without docs/ has no docs/46 to compare."""
     doc_check(rm)
     if not os.path.exists(DOC_46):
         print("DOCS docs/46 not in this tree: tables not compared")

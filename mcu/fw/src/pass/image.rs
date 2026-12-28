@@ -15,11 +15,10 @@ pub(crate) use cold::reload_image;
 mod hot;
 pub(crate) use hot::{about_input, image_note};
 
-/// BUNDLE (re)read the image just loaded (boot, RELOAD) with the one reader,
+/// (Re)read the image just loaded (boot, RELOAD) with the one reader,
 /// `fpgamap::image::Loaded::read` (0x49, id, map_rev, build, and the image kind only on this fw's
 /// image), kept in `UiState::image` for the panel. The same read opens or closes the write gate of
 /// the bus (`fpgamap::image::Gated::load`).
-// Use: boot / RELOAD.
 pub(crate) fn load_image(
     image: &mut fpgamap::image::Loaded,
     redraw: &mut ui::sweep::Redraw,
@@ -41,7 +40,6 @@ pub(crate) fn pass_overlay(
 }
 
 /// The panel of `pass_overlay` as the `SETUP2?` code: 0 none, 1 About, 2 image mismatch.
-// Use: console.
 pub(crate) fn overlay_code(about: &About, image: &fpgamap::image::Loaded) -> u8 {
     ui::screen::overlay_choice(about.open, || image_note(image)).code()
 }
@@ -51,9 +49,8 @@ pub(crate) fn overlay_code(about: &About, image: &fpgamap::image::Loaded) -> u8 
 /// power-on would prove it. No answer = the "missing" state.
 pub(crate) const BOOT_READY_MS: u32 = 1500;
 
-/// BUNDLE power-on configures the one image at SPI1 offset 0; the app performs no switch. It only
+/// Power-on configures the one bundled image at SPI1 offset 0; the app performs no switch. It only
 /// waits (bounded) for 0x49 = 1 while that configuration may still run.
-// Use: boot only.
 #[inline(never)]
 pub(crate) fn boot_ready_wait(fpga: &mut impl fpgamap::Bus, kick: &mut dyn FnMut()) {
     let mut waited_ms = 0;
@@ -67,7 +64,6 @@ pub(crate) fn boot_ready_wait(fpga: &mut impl fpgamap::Bus, kick: &mut dyn FnMut
 /// A PLL of the FPGA lost its lock (0x4A; rule: fpgamap::lock): the image is loaded once more and
 /// every setting written again, as by the console RELOAD; a further loss only shows the note.
 /// main_pass calls it every lock::POLL_MS. The reload waits for a file save.
-// Use: 2 polls per second.
 #[inline(never)]
 pub(crate) fn lock_poll(
     hw: &mut Hw,
@@ -97,7 +93,6 @@ pub(crate) fn lock_poll(
 
 /// What a loaded image starts: the modulation rows are at their power-up value (the next pass syncs
 /// them), and the menu follows what the image has.
-// Use: image load.
 #[inline(never)]
 pub(crate) fn image_features(
     image: &fpgamap::image::Loaded,
@@ -111,7 +106,6 @@ pub(crate) fn image_features(
 
 /// About page: open it; the FPGA rows are read now (0xBE image ID; interface v3: map_rev 0x04,
 /// build 0x06).
-// Use: key path.
 #[inline(never)]
 pub(crate) fn about_open(
     fpga: &mut impl fpgamap::Bus,
@@ -127,7 +121,6 @@ pub(crate) fn about_open(
 }
 
 /// About page: close it (any key but Shot, `app::key_route::route_of`; the key does nothing else).
-// Use: key path.
 #[inline(never)]
 pub(crate) fn about_close(about: &mut About, redraw: &mut ui::sweep::Redraw) {
     about.open = false;

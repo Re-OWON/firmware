@@ -11,7 +11,7 @@ use fpgamap::Bus as _;
 pub(super) fn console_probe(out: &mut Line, cmd: ProbeCmd, hw: &mut Hw, ui: &UiState) {
     match cmd {
         ProbeCmd::FpgaRead => {
-            // BUNDLE read now (not the cached state of the last image load)
+            // the image id is read now (not the cached state of the last image load)
             let loaded = fpgamap::image::Loaded::read(&mut hw.fpga);
             let write_timing = hw.fpga.ungated().write_timing(); // SNCTL0 / SNWTCFG0 as set now
             let image_kind = ui.image.kind().map(u32::from); // of the last image load
@@ -37,8 +37,9 @@ pub(super) fn console_probe(out: &mut Line, cmd: ProbeCmd, hw: &mut Hw, ui: &UiS
     }
 }
 
-/// FPGA? / RELOAD image values (BUNDLE map_rev and build are read on the v3 image id only: 0 / none
-/// on any other); the text is `console::reply::screen::image_tokens` (the host decoder `_image`).
+/// FPGA? / RELOAD image values (map_rev and build are read on the v3 image id only: 0 / none
+/// on any other); the text is `console::reply::screen::image_tokens` (the host decoder prints them
+/// as text).
 pub(crate) fn image_loaded(
     l: &fpgamap::image::Loaded,
 ) -> console::reply::screen::ImageLoaded<'static> {

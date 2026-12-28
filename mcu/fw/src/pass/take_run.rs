@@ -160,8 +160,8 @@ fn pass_deferred_steps(p: &mut TakeRunPass<'_>) {
 /// The plan steps of a pass: further ones while the take-run time stays below `PASS_BUDGET_US` and
 /// the expected cost of the next step fits `PASS_FIT_US` (`app::take_loop::step_again`). A compute
 /// step (up to a few ms) only starts a pass, `chain` = one further compute step may follow it
-/// (`compute_again`): so the take-run time of a pass stays below the budget plus the slowest
-/// step that is no compute step. Returns the tag of the last step (`Idle` = no run).
+/// (`compute_again`): so the take-run time of a pass stays below the budget plus the slowest step
+/// that is no compute step. Returns the tag of the last step (`Idle` = no run).
 #[inline]
 fn pass_plan_steps(p: &mut TakeRunPass<'_>, chain: bool) -> StepTag {
     let mut tag = p.acq.take_run.step_tag();
@@ -215,9 +215,9 @@ fn pass_loop_tick(p: &mut TakeRunPass<'_>, stepped: bool) {
     // rescan do not wait for the run: past their gate (scan_gate) they abort it first
     // (scan_preempt: no failed count, no LOOP_RETRY_MS delay), and PHASE SCAN / RELOAD then run
     // inside their command handler, so no pass (and no run) happens during the scan. A pending Save
-    // -> Reference takes the finished run's spans first. The decode job's key (RUN and
-    // held alike; the reason for none goes to the bus row); its reads ride on the loop's runs (no
-    // own take, no claim): held runs read until the job is Done, RUN runs paced (decode::job)
+    // -> Reference takes the finished run's spans first. The decode job's key (RUN and held alike;
+    // the reason for none goes to the bus row); its reads ride on the loop's runs (no own take, no
+    // claim): held runs read until the job is Done, RUN runs paced (decode::job)
     let want = decode_want(p.fpga, p.acq);
     let acq = &mut *p.acq;
     acq.decode.note_idle(want.err());
@@ -249,10 +249,8 @@ fn pass_loop_tick(p: &mut TakeRunPass<'_>, stepped: bool) {
 }
 
 /// The scan entry gate (`app::scangate::scan_gate`) with the fw state of PHASE SCAN, RELOAD and the
-/// Self-cal Done
-/// restart. held = RUN/STOP stopped or a finished Single (RecordView::held counts the Single). On
-/// None the entry preempts
-/// the take run (`scan_preempt`).
+/// Self-cal Done restart. held = RUN/STOP stopped or a finished Single (RecordView::held counts the
+/// Single). On None the entry preempts the take run (`scan_preempt`).
 pub(crate) fn scan_gate_now(
     entry: app::scangate::ScanEntry,
     acq: &AcqState,

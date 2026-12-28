@@ -28,9 +28,9 @@ pub(crate) fn decode_want(
 }
 
 /// The event list's key of a held record `key` of `s` (pre/post split `split`): the whole record
-/// but for the samples outside its written part (decode::job::Key::listing_part). The part is
-/// read as the display's take reads it (fpgamap take::read_part): a cut deep record or a roll
-/// record, running or held, holds stale samples outside it.
+/// but for the samples outside its written part (decode::job::Key::listing_part). The part is read
+/// as the display's take reads it (fpgamap take::read_part): a cut deep record or a roll record,
+/// running or held, holds stale samples outside it.
 fn listing_key(
     fpga: &mut impl fpgamap::Bus,
     key: scope_core::decode::job::Key,
@@ -42,8 +42,8 @@ fn listing_key(
     key.listing_part(a.depth, (written.lo, written.hi))
 }
 
-/// The start of the next take run (`pass_loop_tick` got a Start action): set the run's views,
-/// start it, chain its first take. Not named pass_*: once per run start, with its own row in
+/// The start of the next take run (`pass_loop_tick` got a Start action): set the run's views, start
+/// it, chain its first take. Not named pass_*: once per run start, with its own row in
 /// mcu/fw/memory.x. Own frame.
 #[inline(never)]
 pub(super) fn loop_start(
@@ -55,9 +55,9 @@ pub(super) fn loop_start(
     }
     let acq = &mut *p.acq;
     // FFT pacing: the FFT take on every run (FFT rate = run rate; over a pending deferred compute
-    // the run's FFT pops wait for it: fpgamap::take_run FftWait); a run with the decode read
-    // keeps the last result when `start` can (same setup / take / window / view), else it carries
-    // the take too. The Math trace (CH menu page 2) is on span lane 2 of this run when on
+    // the run's FFT pops wait for it: fpgamap::take_run FftWait); a run with the decode read keeps
+    // the last result when `start` can (same setup / take / window / view), else it carries the
+    // take too. The Math trace (CH menu page 2) is on span lane 2 of this run when on
     let u = acq.app.settings();
     let math = scope_core::chan_math::OpChoice::of(u.math_packed());
     acq.take_run.set_math(
@@ -75,8 +75,8 @@ pub(super) fn loop_start(
     // Gain / Phase / Delay and the Bode sweep: the measure reads bin the generator tone
     // (scope_core::tone)
     acq.take_run.set_tone(acq.app.tone_uhz(p.pair_asked));
-    // The run carries the job's decode read (run_take: held until Done, RUN paced; dropped on
-    // an FFT run by start)
+    // The run carries the job's decode read (run_take: held until Done, RUN paced; dropped on an
+    // FFT run by start)
     let decode = acq.decode.run_take(want.ok(), p.ms);
     let started = acq.take_run.start(
         &mut *p.fpga,

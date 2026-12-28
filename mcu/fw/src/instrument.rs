@@ -2,10 +2,10 @@
 //! (app::scpi_tree) through the scpi engine (mcu/scpi). Both transports (USBTMC tmc.rs, CDC console
 //! `SCPI <msg>`) share one engine: one error queue, one status byte. The handlers get a `Remote`
 //! (safe borrows of the App and the message's fw `Facts`, read on demand: remote_facts) per
-//! execute / resume; apply_ops runs the queued ops.
-//! `:DATa:WAVe:SCReen:CHn?` suspends its message (one at a time over both transports); main.rs
-//! pass/usb_io.rs applies the changes so far (apply_ops), ScreenWait takes the record and polls
-//! READY once per main-loop pass, then the owning transport resumes the message (remote_facts).
+//! execute / resume; apply_ops runs the queued ops. `:DATa:WAVe:SCReen:CHn?` suspends its message
+//! (one at a time over both transports); the main loop (pass/usb_io.rs) applies the changes so
+//! far (apply_ops), ScreenWait takes the record and polls READY once per main-loop pass, then the
+//! owning transport resumes the message (remote_facts).
 
 use scpi::Scpi;
 
@@ -22,9 +22,9 @@ const SERIAL_FIELD: core::ops::Range<usize> = 0x28..0x3C;
 /// that is not available.
 const SERIAL_UNKNOWN: &str = "0";
 
-/// `*IDN?` version field: `<console::VERSION>+<app build id>` (fw build.rs, TODO; About keeps
-/// VERSION: 8-char field), so the replies of two app builds differ. One source for the version:
-/// `console::VERSION`.
+/// `*IDN?` version field: `<console::VERSION>+<app build id>` (the build id comes from fw build.rs;
+/// About keeps VERSION: 8-char field), so the replies of two app builds differ. One source for the
+/// version: `console::VERSION`.
 pub const APP_VERSION: &str = match core::str::from_utf8(&JOINED) {
     Ok(text) => text,
     Err(_) => panic!("APP_VERSION is not UTF-8"),

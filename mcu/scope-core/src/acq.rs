@@ -105,7 +105,7 @@ pub enum Depth {
     /// running one none); K8's rate row (same sample rate, longer record).
     S8K = 2,
     S16K = 3,
-    /// Record 32768 samples per channel (deep-depth review): the v3 recorder's deep mode (the whole
+    /// Record 32768 samples per channel: the recorder's deep mode (the whole
     /// store, 32768 elements) in DUAL and PEAK; a SINGLE K32 record (32768 one-byte samples) fits
     /// one slot and is a slot record (`AcqRegs::deep`). Rate row derived (`fit_rate_index`).
     K32 = 4,
@@ -189,8 +189,9 @@ pub struct Acq {
     pub ch_on: [bool; 2],
     /// Acquisition mode chosen (`Setup::mode`; XY / FFT view on give Sample,
     /// app::controls::apply_menu). The FPGA PEAK row is written only where `peak_active` holds
-    /// (elsewhere a Peak record is a Sample one); HiRes writes the 0x23 row's `hires_log2` =
-    /// `AcqRegs::hires_log2` (k, derived from the interval at write time, never stored).
+    /// (elsewhere a Peak record is a Sample one); HiRes writes the `hires_log2` field of
+    /// `regs::PEAK` = `AcqRegs::hires_log2` (k, derived from the interval at write time, never
+    /// stored).
     pub mode: AcqMode,
     /// Place of the trigger in the record: samples right of the record's middle (`trig_sample` =
     /// N/2 + split). 0 = the centred record; set from the horizontal position beyond the window's
@@ -201,8 +202,8 @@ pub struct Acq {
     /// values above 4 act as 4); `setup::Setup::acq` gives 0 in roll. The record's effective count
     /// is `AcqRegs::seg_log2` (`seg_log2_of`).
     pub seg_choice: u8,
-    /// The acquisition low-pass k 0..=4 (0 = off; menu Low-pass, `SegLp::lp`): row 0x23 `acq_lp` =
-    /// `AcqRegs::lp`.
+    /// The acquisition low-pass k 0..=4 (0 = off; menu Low-pass, `SegLp::lp`): field `acq_lp` of
+    /// `regs::PEAK` = `AcqRegs::lp`.
     pub lp: u8,
 }
 
@@ -215,19 +216,19 @@ pub struct AcqRegs {
     /// Samples per channel in the record (no register: `ring_log2`, `pre` and `post` follow from
     /// it).
     pub samples: u32,
-    /// Row 0x16: elements before the trigger element.
+    /// `regs::PRE`: elements before the trigger element.
     pub pre: u16,
-    /// Row 0x18: elements after the trigger element, `regs::TRIG_LATENCY` .. ring - 1.
+    /// `regs::POST`: elements after the trigger element, `regs::TRIG_LATENCY` .. ring - 1.
     pub post: u16,
-    /// Row 0x23: Peak = the PEAK bit (one (min, max) pair per channel and element, sample domain:
-    /// `AcqDerived::peak_active`;
+    /// `regs::PEAK`: Peak = the PEAK bit (one (min, max) pair per channel and element, sample
+    /// domain: `AcqDerived::peak_active`;
     /// a Peak setting where it is inactive gives Sample); HiRes = bits 4:1 `hires_log2` (0
     /// otherwise).
     pub mode: AcqMode,
     /// The effective segments, log2 (`seg_log2_of`; 0 = one record, no segments): rows `ring_log2`
     /// and `sequence`.
     pub seg_log2: u8,
-    /// Row 0x23 bits 7:5 `acq_lp` = `Acq::lp` (0 = off); independent of the mode.
+    /// Bits 7:5 `acq_lp` of `regs::PEAK` = `Acq::lp` (0 = off); independent of the mode.
     pub lp: u8,
 }
 
@@ -301,10 +302,10 @@ impl AcqChoice {
     }
 }
 
-/// Largest HiRes k the 0x23 row holds (4-bit field `hires_log2`).
+/// Largest HiRes k `regs::PEAK` holds (4-bit field `hires_log2`).
 pub const HIRES_LOG2_MAX: u8 = 15;
 
-/// Largest segments setting (0x1B: values above 4 act as 4): 16 segments.
+/// Largest segments setting (`regs::RING_LOG2`: values above 4 act as 4): 16 segments.
 pub const SEG_LOG2_MAX: u8 = 4;
 
 /// Bytes of the recorder store (two slots; segments split it into 2^n parts of `STORE_BYTES >> n`).
@@ -314,8 +315,8 @@ pub const STORE_BYTES: u32 = 2 * SLOT_BYTES;
 /// `seg_log2` ignored) runs with for the user choice `choice` (log2, `Acq::seg_choice`): the
 /// largest n <= min(choice, 4) whose segment (`STORE_BYTES >> n`: segment k at byte k x (65536 >>
 /// n)) holds the whole record (`AcqRegs::record_bytes`); 0 for a deep record (`AcqRegs::deep`: one
-/// record over the whole store, the FPGA ignores 0x1B there) and for choice 0. Roll is 0 by its
-/// choice (`setup::Setup::acq`). Gives the review table (section 2): 4K DUAL / PEAK 8, 4K SINGLE
+/// record over the whole store, the FPGA ignores `regs::RING_LOG2` there) and for choice 0. Roll is
+/// 0 by its choice (`setup::Setup::acq`). Results: 4K DUAL / PEAK 8, 4K SINGLE
 /// 16, 8K DUAL 4, 8K SINGLE 8, S8K SINGLE 8, S16K SINGLE 4, 32K SINGLE 2, deep and 64K 1 (count = 1
 /// << n). S8K / S16K / 32K run with depth = segment capacity (zero element margin, safe: the window
 /// is then the whole ring); with segments on, S8K / S16K lose 81 samples at the right h-pos end
@@ -363,7 +364,7 @@ impl Acq {
         sweep == Sweep::Auto && !xy && self.tb >= ROLL_FROM_TB
     }
 
-    /// Samples per lane a roll record holds so far (`take_len` = TAKE_LEN, register 0x5A, from take
+    /// Samples per lane a roll record holds so far (`take_len` = `regs::TAKE_LEN`, valid from take
     /// ready): the LAST `roll_filled` samples of the record are written, the ones before are stale
     /// data of an earlier fill. domain x take_len (`sample_dom`: 2 samples per element for SINGLE
     /// and PEAK) capped at the depth; 0xFFFF saturates.
@@ -372,8 +373,8 @@ impl Acq {
         (self.derive().sample_dom() * u32::from(take_len)).min(depth)
     }
 
-    /// Time one record takes to fill (ms, depth / sample rate; ~13.1 div x timebase with the
-    /// deep-depth F5 rate rule).
+    /// Time one record takes to fill (ms, depth / sample rate; about 13.1 div x timebase, as the
+    /// rate chosen by `fit_rate_index` makes it).
     pub fn record_ms(&self) -> u64 {
         u64::from(self.depth.samples()) * 1_000_000 / self.derive().rate_milli_sps().max(1)
     }
@@ -427,12 +428,13 @@ impl Acq {
             && crate::window::zip_fits(self, sample_ps_of(i))
     }
 
-    /// This setting with the centred record (split 0): the record today's pan range belongs to.
+    /// This setting with the centred record (split 0): the record the pan range belongs to.
     pub fn centred(&self) -> Acq {
         Acq { split: 0, ..*self }
     }
 
-    /// The sample of the record at which the FPGA counts 0 (row 0x50): the trigger sample, in a
+    /// The sample of the record at which the FPGA counts 0 (`regs::WIN_OFFSET`): the trigger
+    /// sample, in a
     /// record without a trigger (`untriggered`: roll, a deep record stopped before its trigger) the
     /// end of the record.
     pub fn zero(&self, untriggered: bool) -> i32 {
@@ -502,7 +504,7 @@ pub struct AcqDerived {
     /// Register values of the centred record (split 0).
     pub centred: AcqRegs,
     /// Allowed `Acq::split` (min, max) in samples, both even: the trigger sample stays in the
-    /// record, with at least `regs::TRIG_LATENCY` elements after its own (row 0x18).
+    /// record, with at least `regs::TRIG_LATENCY` elements after its own (`regs::POST`).
     pub split_bounds: (i32, i32),
     /// Register values, the trigger moved by `Acq::split` (within `split_bounds`).
     pub regs: AcqRegs,
@@ -630,8 +632,8 @@ impl AcqRegs {
         AcqRegs { pre: (trig / dom) as u16, post: (elems - trig / dom - 1 + spare) as u16, ..self }
     }
 
-    /// Row 0x1B: the store is 2^n rings. 0 = one deep record, 1 = two rings, with segments one ring
-    /// for each.
+    /// `regs::RING_LOG2`: the store is 2^n rings. 0 = one deep record, 1 = two rings, with
+    /// segments one ring for each.
     pub const fn ring_log2(&self) -> u8 {
         if self.deep() {
             0
@@ -665,15 +667,15 @@ impl AcqRegs {
         self.seg_log2 > 0
     }
 
-    /// SAMPLE_RELOAD row: the interval - 1 the FPGA reloads, 2 x div - 1 for dual PEAK (peak and
-    /// not interleaved), else max(div, 1) - 1. Same interval as the divider-based reload below
-    /// (host test k3_reload_matches_v2).
+    /// `regs::SAMPLE_RELOAD`: the interval - 1 the FPGA reloads, 2 x div - 1 for dual PEAK (peak
+    /// and not interleaved), else max(div, 1) - 1. The same interval as the divider-based reload
+    /// of the host test `k3_reload_matches_v2`.
     pub fn v3_sample_reload(&self) -> u32 {
         let base = self.sample_div.max(1);
         if self.mode.is_peak() && !self.interleave { 2 * base - 1 } else { base - 1 }
     }
 
-    /// K of the 0x23 row's `hires_log2` field = min(floor(log2(interval in clocks)),
+    /// K of the `hires_log2` field of `regs::PEAK` = min(floor(log2(interval in clocks)),
     /// `HIRES_LOG2_MAX`) in HiRes, else 0; so 2^k <= interval always (the FPGA averages 2^k samples
     /// per output sample, never more than the clocks between two outputs). The interval =
     /// `v3_sample_reload` + 1.
@@ -691,7 +693,7 @@ pub use trig::*;
 
 /// TRIG_SWEEP values; `Auto` forces a record when no trigger edge comes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-// u8 (was u16): keeps setup::Setup at 56 B with the serial word in TrigQual; the register value is
+// u8 keeps setup::Setup at 56 B with the serial word in TrigQual; the register value is
 // `as u16`.
 #[repr(u8)]
 pub enum Sweep {
@@ -1454,9 +1456,8 @@ mod tests {
         assert_eq!(trig_level(-100, -100), -128);
     }
 
-    /// An absolute (DC) edge level is placed as before the mean clamp (the formula of master
-    /// 0aa7f0d62e: no mean, hysteresis cut at the codes); a relative one stays inside the codes
-    /// with the mean added, for every level, slope and mean.
+    /// An absolute (DC) edge level is placed without the mean (hysteresis cut at the codes); a
+    /// relative one stays inside the codes with the mean added, for every level, slope and mean.
     #[test]
     fn edge_words_absolute_unchanged_relative_inside_the_codes() {
         for (level, slope, top, mean) in (-128..=127i16)

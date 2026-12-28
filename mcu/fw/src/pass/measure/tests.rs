@@ -1,9 +1,9 @@
-//! Host test (FWHOST harness + the fpga-model FIFO) of the measure tick with Measure Source =
-//! Math, from a finished take run through `pass_measure_update` to the Trigger Center key.
-//! Untested here: the run on the loop's bus (the harness bus holds no record: the loop's run is
-//! aborted and the runs go on the model, which is the FIFO; the loop's own start,
-//! `take_run/hot.rs loop_start`, is run by harness passes and its options stay) and the real menu
-//! pages for Measure Source (the value goes in as `Command::MenuValues`).
+//! Host test (FWHOST harness + the fpga-model FIFO) of the measure tick with Measure Source = Math,
+//! from a finished take run through `pass_measure_update` to the Trigger Center key. Untested here:
+//! the run on the loop's bus (the harness bus holds no record: the loop's run is aborted and the
+//! runs go on the model, which is the FIFO; the loop's own start, `take_run/hot.rs loop_start`, is
+//! run by harness passes and its options stay) and the real menu pages for Measure Source (the
+//! value goes in as `Command::MenuValues`).
 use super::*;
 use crate::console_cmd::host_harness::Harness;
 use app::command::Command;
@@ -146,9 +146,9 @@ fn no_signal(ms: u32) -> ui::note::Note {
 
 /// The gain measurement of the ADC halves (console `SCAL GAIN`) with Measure Source Math, Math on:
 /// its setup shows one channel alone, so its runs measure the channels and every run counts as a
-/// new measurement (the Math stream of a setup without both channels renews nothing: only the
-/// first run counted and the measurement ended as no signal). The run options come from the
-/// loop's own start (harness passes), not from the test.
+/// new measurement (the Math stream of a setup without both channels renews nothing: only the first
+/// run counted and the measurement ended as no signal). The run options come from the loop's own
+/// start (harness passes), not from the test.
 #[cfg(feature = "debug-cmds")]
 #[test]
 fn gain_run_with_measure_source_math_counts_the_channel_measures() {
@@ -177,8 +177,8 @@ fn gain_run_with_measure_source_math_counts_the_channel_measures() {
     assert!(setup.ch[0].on && !setup.ch[1].on, "one channel alone");
     let mut m = model(&setup, MID);
     // the loop's own start (pass_loop_tick -> loop_start) hands over the run's options (set_math,
-    // set_tone) and starts a run on the harness bus, which holds no record; the runs below
-    // start on the model (start aborts that run first) and keep those options
+    // set_tone) and starts a run on the harness bus, which holds no record; the runs below start on
+    // the model (start aborts that run first) and keep those options
     h.passes(PASSES_TO_START);
     let acq = &mut *h.s.acq;
     assert!(acq.take_run.active(), "the loop started the gain run");

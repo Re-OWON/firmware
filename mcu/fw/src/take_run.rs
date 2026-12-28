@@ -16,9 +16,9 @@ use scope_core::take::ARENA_POINTS;
 
 use crate::dma::{Dma, DmaError};
 
-/// The TakeRunner's memory (both in .bss, taken once by `pass::state::take_owners`): the O3/O4
-/// arena (take::ARENA_BYTES = 16 KB: FFT points, kept read-0 codes, a RAW record or the REF words,
-/// as `arena_owner` says) and the run buffers (fpgamap::take_run::TakeRunBufs: span frames, compare
+/// The TakeRunner's memory (both in .bss, taken once by `pass::state::take_owners`): the take arena
+/// (take::ARENA_BYTES = 16 KB: FFT points, kept read-0 codes, a RAW record or the REF words, as
+/// `arena_owner` says) and the run buffers (fpgamap::take_run::TakeRunBufs: span frames, compare
 /// extents, measure states, FFT view trace), not yet written.
 pub struct Mem {
     pub arena: &'static mut [[i16; 2]; ARENA_POINTS],

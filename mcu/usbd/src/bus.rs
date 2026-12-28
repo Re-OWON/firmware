@@ -145,7 +145,7 @@ impl<H: Hardware> UsbBus<H> {
             }
             let epr = self.epr(index);
             if epr & EP_TRANSFER_RX != 0 {
-                // a SETUP was stored during the copy (it is accepted while STAT_RX is NAK), of a
+                // a SETUP got stored during the copy (it is accepted while STAT_RX is NAK), of a
                 // SETUP or of a control data packet: this copy may be torn; the interrupt entry
                 // latches the SETUP once the critical section ends
                 return Err(UsbError::WouldBlock);
@@ -271,8 +271,8 @@ impl<H: Hardware> usb_device::bus::UsbBus for UsbBus<H> {
             if index >= ENDPOINT_COUNT {
                 break;
             }
-            // an endpoint number carries one type for both directions; it is claimed only when
-            // a buffer was allocated, so a failed allocation leaves the number free
+            // an endpoint number carries one type for both directions; it is claimed only when a
+            // buffer is allocated, so a failed allocation leaves the number free
             if self.endpoints[index].ep_type.is_some_and(|t| t != ep_type) {
                 continue;
             }
@@ -408,8 +408,8 @@ impl<H: Hardware> usb_device::bus::UsbBus for UsbBus<H> {
         }
     }
 
-    /// A halt request for an endpoint number or direction without a buffer (the host chooses
-    /// the number) changes no register.
+    /// A halt request for an endpoint number or direction without a buffer (the host chooses the
+    /// number) changes no register.
     fn set_stalled(&self, ep_addr: EndpointAddress, stalled: bool) {
         self.peripheral.update(|latches| {
             if self.buffer(ep_addr).is_none() || self.is_stalled(ep_addr) == stalled {
@@ -441,8 +441,8 @@ impl<H: Hardware> usb_device::bus::UsbBus for UsbBus<H> {
         status == EndpointStatus::Stall
     }
 
-    /// usb-device calls this after the bus SUSPEND event: FSUSP stops the peripheral clock until
-    /// a wake-up (`on_interrupt` clears FSUSP on WAKEUP, `resume` on a remote wake-up).
+    /// usb-device calls this after the bus SUSPEND event: FSUSP stops the peripheral clock until a
+    /// wake-up (`on_interrupt` clears FSUSP on WAKEUP, `resume` on a remote wake-up).
     fn suspend(&self) {
         critical_section::with(|_| {
             let hw = self.hw();
