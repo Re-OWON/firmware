@@ -1,14 +1,9 @@
-//! FPGA register table + bus access of the HDS307S app; `no_std`, no dependencies. The table (the
-//! constants at this crate's root: one typed constant per row, the `addr` module of row addresses,
-//! write slices, wide values, field packers, CH1/CH2 and A/B row pairs, status/events bits, image
-//! kinds, the SPI1 map) = interface v3, the one FPGA interface, generated at build time (build.rs
-//! runs the generator `regs/gen_regs`) from the FPGA register map module regmap_v3 (fpga/hds307s)
-//! of the same tree; there is no committed copy. Beside it: the `Bus` trait (one 16-bit register
-//! access + one typed method per row kind; fw/src/fpga_bus.rs implements it on the EXMC bus),
-//! `Burst` (a FIFO burst) and the row kinds (`Setting`, `Strobe`, `ReadRow`, `Fifo`, `Events`,
-//! `Pointer`, `Stream`, `Wide`, `ReadWide`, `Field`). The sequences over `Bus` are in
-//! fpgamap; the model and the pure analysis (no bus access, no row address; register values and the
-//! generated field packers only) in scope-core.
+//! FPGA register table and bus access of the HDS307S app; `no_std`, no dependencies. The table
+//! (one typed constant per row, row addresses, write slices, wide values, field packers, CH1/CH2
+//! and A/B row pairs, status and event bits, image kinds, the SPI1 map) is generated at build
+//! time from the FPGA register map `regmap_v3` (build.rs runs gen_regs.py); no copy is
+//! committed. Beside it: the `Bus` trait (one 16-bit register access; `mcu/fw/src/fpga_bus.rs`
+//! implements it on the EXMC bus), `Burst` (a FIFO burst) and the row kinds. See README.md.
 #![cfg_attr(not(test), no_std)]
 #![forbid(unsafe_code)]
 
