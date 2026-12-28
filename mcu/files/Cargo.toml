@@ -13,6 +13,7 @@ fpgamap = { path = "../fpgamap" }
 settings = { path = "../settings" }
 
 [dev-dependencies]
+crc32 = { path = "../crc32" }
 fpgamap = { path = "../fpgamap", features = ["test-support"] }
 fpga-model = { path = "../fpga-model" }
 

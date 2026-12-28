@@ -80,7 +80,7 @@ impl Spi1Flash {
         while done < len {
             let n = (len - done).min(256) as usize;
             self.read(gpiob, address.wrapping_add(done), &mut buf[..n]);
-            crc = scope_core::crc::crc32(crc, &buf[..n]);
+            crc = crc32::crc32(crc, &buf[..n]);
             done += n as u32;
             kick();
         }

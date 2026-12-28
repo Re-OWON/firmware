@@ -8,10 +8,6 @@
 #![cfg_attr(not(test), no_std)]
 #![forbid(unsafe_code)]
 
-/// The app's one CRC32. Its source file and not the crate: a dependency would reorder the
-/// bootloader image, which links this crate too, and the released bootloader stays unchanged.
-#[path = "../../scope-core/src/crc.rs"]
-mod crc;
 mod journal;
 mod table_guard;
 mod write;

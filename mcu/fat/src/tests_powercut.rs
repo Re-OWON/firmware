@@ -547,8 +547,8 @@ fn boot_repeats_an_open_record_only() {
     let mut log = log;
     log[last..last + 4].fill(0);
     // the seed of a record for a sector other than the FAT is the FAT's crc (journal.rs fat_crc)
-    let seed = crc::crc32(0, &c.sector(v.fat));
-    let crc = crc::crc32(crc::crc32(seed, &log[last..last + 8]), &c.sector(slot));
+    let seed = crc32::crc32(0, &c.sector(v.fat));
+    let crc = crc32::crc32(crc32::crc32(seed, &log[last..last + 8]), &c.sector(slot));
     log[last + 8..last + 12].copy_from_slice(&crc.to_le_bytes());
     c.changed.insert(0x1000, Rc::new(log));
     // judged and closed (its done word, one program), the target itself never written

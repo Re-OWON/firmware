@@ -48,6 +48,7 @@ pub mod nref;
 mod store;
 pub mod table;
 
+use crc32::crc32;
 use fat::Sector;
 use scope_core::acq::Sweep;
 use scope_core::acq::{Depth, Slope};
@@ -55,7 +56,6 @@ use scope_core::acq::{
     OtherLevel, SerialValue, SerialWord, TRIG_BANDS, TRIG_HOLDOFFS, TRIG_TIMES, TrigKind, TrigQual,
 };
 use scope_core::channel::ChannelId;
-use scope_core::crc::crc32;
 use scope_core::fe::{Channel, Coupling, POS_SPAN, RANGE_MAX, RANGE_MIN};
 pub use scope_core::gen_settings::{GEN_SAVED_LEN, GenSaved};
 use scope_core::phase::Stored;

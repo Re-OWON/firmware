@@ -10,6 +10,7 @@ use crate::menu::{Key, Setting};
 use crate::menu_harness::{Menu, every_menu_page};
 use crate::screen::{self, FftShown, Overlay, Page, Screen};
 use crate::{BAND_BYTES, BANDS, FRAME_BYTES, Frame, Image};
+use crc32::crc32;
 use scope_core::timebase::Tb;
 use std::boxed::Box;
 use std::format;
@@ -53,18 +54,6 @@ impl Case {
         let v = (self.edit)(Screen { trig_means: [3, -4], ..v });
         screen::draw(f, &v, self.held);
     }
-}
-
-/// CRC32 (IEEE, reflected) of `bytes`.
-fn crc32(bytes: &[u8]) -> u32 {
-    let mut crc = !0u32;
-    for &b in bytes {
-        crc ^= u32::from(b);
-        for _ in 0..8 {
-            crc = if crc & 1 != 0 { (crc >> 1) ^ 0xEDB8_8320 } else { crc >> 1 };
-        }
-    }
-    !crc
 }
 
 /// The screen swept band by band, 0 to 29, through one buffer (as the firmware draws a full frame).
@@ -600,7 +589,7 @@ fn the_screens_keep_their_pixels() {
     for c in &cases {
         assert!(seen.insert(c.name.clone()), "two states are named '{}'", c.name);
         let img = swept(c);
-        let crc = crc32(img.as_bytes());
+        let crc = crc32(0, img.as_bytes());
         // To look at the states: PIXEL_GOLDEN_PPM=<empty dir> writes one picture per state (key
         // colour dark grey).
         if let Some(dir) = std::env::var_os("PIXEL_GOLDEN_PPM") {
@@ -610,7 +599,7 @@ fn the_screens_keep_their_pixels() {
                 std::path::Path::new(&dir).join(format!("{file}.ppm")).to_str().unwrap(),
             );
         }
-        if crc32(&banded(c)) != crc {
+        if crc32(0, &banded(c)) != crc {
             bad.push(format!(
                 "{}: the bands drawn alone give another picture than the swept frame",
                 c.name

@@ -6,6 +6,7 @@ publish.workspace = true
 description = "Minimal FAT12 file layer for the HDS307S SPI0 user drive: mount, 8.3 path lookup, read, contiguous create, mkdir, checked in-place cluster rewrite. no_std"
 
 [dependencies]
+crc32 = { path = "../crc32" }
 
 [features]
 # `fat::test_support::MemDisk` for the host tests of other crates: enable from dev-dependencies only.

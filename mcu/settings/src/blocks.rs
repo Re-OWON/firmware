@@ -6,8 +6,8 @@
 //! of the correction: in `put_correction` and `get_cal`) and its newest-copy pick in `Store::scan`
 //! (store.rs: a `newest` line, a field of `Cleared`, a line in the loop).
 use super::{CAL_AT, CalOn, CapPhase, Saved};
+use crc32::crc32;
 use fat::{SECTOR, Sector};
-use scope_core::crc::crc32;
 use scope_core::fe::{HalfMatch, RANGE_MIN, RANGES};
 use scope_core::gen_settings::{GEN_SAVED_LEN, GenSaved};
 use scope_core::phase::PhaseKey;

@@ -6,7 +6,7 @@
 //! journal's own area or on the FAT / a directory sector of the volume (never the partition table,
 //! the boot sector or file data), every program inside one 256-byte page.
 use super::*;
-use crate::crc::crc32;
+use crc32::crc32;
 use std::collections::BTreeSet;
 use std::vec::Vec;
 

@@ -16,6 +16,7 @@ use crate::pass::usb_io::{pass_usb_poll, pass_usb_send};
 use crate::{Hw, handover};
 use app::ram_loader::BeginRefusal;
 use console::{Line, RamLoadCmd};
+use crc32::crc32;
 use settings::loader_image::{self, Header, Refusal};
 use settings::loader_take::LoadError;
 
@@ -129,7 +130,8 @@ fn start_checks(
         return None;
     }
     // 2. the header, link address, length, entry and CRC of the staged image
-    let header = match with_staging(w.acq, |buf| loader_image::check(&mut buf[..len], crc32)) {
+    let image_crc = |bytes: &[u8]| crc32(0, bytes);
+    let header = match with_staging(w.acq, |buf| loader_image::check(&mut buf[..len], image_crc)) {
         Ok(h) => h,
         Err(r) => {
             out.say(console::reply_lit(match r {
@@ -180,11 +182,6 @@ fn hand_over_to_loader(hw: &mut Hw, w: &mut Work<'_>, header: &Header) -> ! {
     handover::start_loader(&hw.gpiob, &mut kick, src, words, entry)
 }
 
-/// The CRC-32 (zlib form) `loader_image::check` runs over the image.
-fn crc32(bytes: &[u8]) -> u32 {
-    scope_core::crc::crc32(0, bytes)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -211,7 +208,7 @@ mod tests {
     fn image_of(header: Header, len: usize) -> Vec<u8> {
         let mut bytes: Vec<u8> = (0..len).map(|n| n as u8).collect();
         bytes[..LEN].copy_from_slice(&header.pack(0));
-        let crc = crc32(&bytes);
+        let crc = crc32(0, &bytes);
         bytes[..LEN].copy_from_slice(&header.pack(crc));
         bytes
     }

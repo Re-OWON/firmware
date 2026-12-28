@@ -456,7 +456,7 @@ fn ref_other_version_slot_reads_other_format_and_is_not_rewritten() {
     edit_slot(&mut d, 0, |b| {
         let v = u16::from_le_bytes([b[4], b[5]]) + 1;
         b[4..6].copy_from_slice(&v.to_le_bytes());
-        let crc = scope_core::crc::crc32(0, &b[..scope_core::refwave::RECORD_LEN - 4]);
+        let crc = crc32::crc32(0, &b[..scope_core::refwave::RECORD_LEN - 4]);
         // a valid CRC of the new version
         b[scope_core::refwave::RECORD_LEN - 4..scope_core::refwave::RECORD_LEN]
             .copy_from_slice(&crc.to_le_bytes());

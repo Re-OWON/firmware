@@ -22,12 +22,14 @@ console	fpgamap	dep
 console	scope-core	dep
 console	ui	dep
 dmm	scope-core	dep
+drivers	crc32	dep
 drivers	fat	dep
-drivers	scope-core	dep
 drivers	sessionguard	dep
 drivers	usbmsc	dep
 dump-collect	fpgamap	dep
 dump-collect	scope-core	dep
+fat	crc32	dep
+files	crc32	dev
 files	dmm	dep
 files	fat	dep
 files	fpga-model	dev
@@ -37,6 +39,7 @@ files	scope-core	dep
 files	settings	dep
 fpga-model	regs	dep
 fpga-model	testdata/recorded	dev
+fpgamap	crc32	dev
 fpgamap	fpga-model	dep
 fpgamap	fpga-model	dev
 fpgamap	regs	dep
@@ -45,6 +48,7 @@ fpgamap	scope-core	dev
 fpgamap	testdata/recorded	dev
 fw	app	dep
 fw	console	dep
+fw	crc32	dep
 fw	dmm	dep
 fw	drivers	dep
 fw	drivers	dev
@@ -75,12 +79,15 @@ loader-agreement	drivers	dev
 loader-agreement	fpgamap	dev
 loader-agreement	settings	dev
 loader-agreement	usbd	dev
+scope-core	crc32	dep
 scope-core	regs	dep
 scope-core	testdata/recorded	dev
+settings	crc32	dep
 settings	fat	dep
 settings	fat	dev
 settings	scope-core	dep
 settings	testdata/recorded	dev
+ui	crc32	dev
 ui	dmm	dep
 ui	dump-collect	dev
 ui	fpga-model	dev

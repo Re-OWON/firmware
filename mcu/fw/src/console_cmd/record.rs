@@ -368,7 +368,7 @@ impl TakeStats {
     pub(super) fn add(&mut self, pops: &[u16]) {
         for &p in pops {
             let c = scope_core::meas_stream::code(p);
-            self.crc = scope_core::crc::crc32(self.crc, &[c as u8]);
+            self.crc = crc32::crc32(self.crc, &[c as u8]);
             self.min = self.min.min(c);
             self.max = self.max.max(c);
             if let Some(l) = self.last {
@@ -547,7 +547,7 @@ mod tests {
         let bytes: std::vec::Vec<u8> = codes.iter().map(|&c| c as u8).collect();
         assert_eq!(
             (t.n, t.crc, t.min, t.max, t.jumps),
-            (512, scope_core::crc::crc32(0, &bytes), -128, 127, 1)
+            (512, crc32::crc32(0, &bytes), -128, 127, 1)
         );
         let mut bad = pops.clone();
         bad[300] = 0x0040;
@@ -591,9 +591,8 @@ mod tests {
             (d.unwrap(), bus.reads_of(addr::RECORD_FIFO))
         };
         for (lane, codes) in lanes.iter().enumerate() {
-            let crc = |part: &[i8]| {
-                scope_core::crc::crc32(0, &part.iter().map(|&c| c as u8).collect::<Vec<_>>())
-            };
+            let crc =
+                |part: &[i8]| crc32::crc32(0, &part.iter().map(|&c| c as u8).collect::<Vec<_>>());
             let (header, _) = dump(lane, None);
             assert_eq!((header.n, header.crc), (8192, crc(codes)));
             for (p, want) in codes.chunks(PAGE).enumerate() {

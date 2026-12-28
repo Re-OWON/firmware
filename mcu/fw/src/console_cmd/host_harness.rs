@@ -566,7 +566,7 @@ mod tests {
         let whole = image[FAT..FAT + fat::SECTOR].to_vec();
         image[0x2000 + SLOT as usize * fat::SECTOR..][..fat::SECTOR].copy_from_slice(&whole);
         let head = [(FAT as u32).to_le_bytes(), SLOT.to_le_bytes()].concat();
-        let crc = scope_core::crc::crc32(scope_core::crc::crc32(0, &head), &whole);
+        let crc = crc32::crc32(crc32::crc32(0, &head), &whole);
         image[RECORD..RECORD + 8].copy_from_slice(&head);
         image[RECORD + 8..RECORD + 12].copy_from_slice(&crc.to_le_bytes());
         image[FAT..FAT + fat::SECTOR].fill(0xFF);
@@ -1736,7 +1736,7 @@ mod tests {
     #[test]
     fn fwhost_s1crc_refuses_a_range_past_the_chip_end() {
         let mut h = Harness::boot(drive_with(&[]));
-        let zeros = scope_core::crc::crc32(0, &[0; 256]);
+        let zeros = crc32::crc32(0, &[0; 256]);
         assert_eq!(h.line("S1CRC? 1FFF00 100").trim(), format!("%S1CRC {zeros:x}"));
         assert_eq!(h.line("S1CRC? 200000 0").trim(), "%S1CRC 0");
         assert_eq!(h.line("S1CRC? 1FFF00 101").trim(), "ERR end > 200000");

@@ -14,8 +14,7 @@ Every `pub mod` of `src/lib.rs`; `decode` and `acq` have their own page. Private
   ([src/acq/README.md](src/acq/README.md))
 - `autoset`: the Autoset search; `bode`: the frequency-response sweep plan; `tone`: the single-bin
   DFT the sweep reads
-- `chan_math`: Math channel and low-pass; `channel`: the name of an input channel; `crc`: the one
-  `crc32`
+- `chan_math`: Math channel and low-pass; `channel`: the name of an input channel
 - `decode`: the serial decoders ([src/decode/README.md](src/decode/README.md))
 - `fe`: front end (range, coupling, offset, calibration); `half_gain`: gain ratio of the two ADC
   halves
@@ -199,7 +198,7 @@ converts at the upload (`fpgamap::refwave::upload`).
 Slot record (one cluster, `CLUSTER` bytes; all multi-byte fields LE):
 - 0..4 magic "NREF", 4..6 version, 6 source channel (0 = CH1), 7 V/div index (fe range), 8
   time/div index (`timebase::Tb`), 9 probe index (menu option: 0 = 1X, 1 = 10X, 2..5 = 1 / 10 /
-  100 / 1000 mV/A), 10..610 the 300 column words, 610..614 CRC32 (IEEE, = crc::crc32) of
+  100 / 1000 mV/A), 10..610 the 300 column words, 610..614 CRC32 (IEEE, = crc32::crc32) of
   bytes 0..610; the rest of the cluster 0xFF.
 
 Anything else is a `Stale` slot: no magic (erased, zeroed) = Empty, another version =

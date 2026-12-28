@@ -6,8 +6,8 @@ use crate::{
     COPIES, CalOn, CapPhase, Context, DIR, Error, FILE, MAGIC, PATH, Saved, Slot, SlotOp, Slots,
     State, VERSION, check, decode_slot, decode_valid, encode, fixed_file, record_len, stored_m,
 };
+use crc32::crc32;
 use fat::{Disk, Entry, SECTOR, Sector, Volume};
-use scope_core::crc::crc32;
 use scope_core::selfcal::Correction;
 
 /// `slot` takes the value of a copy, if it has one, when `seq` is newer than the seq it holds (or

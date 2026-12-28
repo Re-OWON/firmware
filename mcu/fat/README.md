@@ -14,9 +14,6 @@ Host tests (from `mcu/`): `cargo test -p fat --target x86_64-unknown-linux-gnu`;
 
 One line per module of `src/lib.rs`:
 
-- `crc`: the app's one CRC32, the source file `scope-core/src/crc.rs` included by path. A
-  dependency on the crate would reorder the bootloader image, which links this crate too, and the
-  released bootloader stays unchanged.
 - `journal`: the journal of the FAT and directory sectors and `recover` (section Journal).
 - `table_guard`: `TableGuard`, `Verdict`, `TABLE_BYTES`: keeps `SYSTEM/TABLE.BIN` on a drive whose
   raw blocks a PC writes (section Table guard).
