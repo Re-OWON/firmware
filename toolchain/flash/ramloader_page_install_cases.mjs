@@ -276,13 +276,16 @@ async function chooseAll(c) {
   return images;
 }
 
-// The areas in the order they are written, the frames that write and the bytes in the flash of an install of every file.
-async function installsAllInOrder(rig, c, images) {
+// The areas in the order they are written, the frames that write and the bytes in the flash of an install of every file. `sign` = the page that
+// the loader programs with its sign before the bootloader (ramloader/README.md).
+async function installsAllInOrder(rig, c, images, sign = []) {
   const all = ["boot", "app", "fpga_b", "fpga_a", "drive"], text = "the bootloader, the app, FPGA slot B, FPGA slot A, the drive";
   same(RL.INSTALL_ORDER, all);
   assert.deepEqual(c.buildPlan().map((p) => p.area), all);
   ok(await rig.run(c.install()));
-  assert.deepEqual([...new Set((await unit.query("programmed")).map(([area]) => area))], all);
+  const programmed = await unit.query("programmed"), boot = programmed.findIndex(([area]) => area === "boot");
+  same(programmed.slice(0, boot), sign);
+  assert.deepEqual([...new Set(programmed.slice(boot).map(([area]) => area))], all);
   assert.deepEqual(c.state.written.map((w) => w.area), all);
   const executed = await unit.query("executed"), sent = kindsSent(rig);
   assert.deepEqual([executed.PROOF, executed.COMMIT, executed.RESET], [1, 1, 1]);
@@ -329,12 +332,12 @@ test("install: the first install on the original flash writes the bootloader and
 test("install: the first install with every file writes in the same order on the original flash, the restart last", async () => {
   const {rig, c} = await firstInstallPage();
   ok(await rig.run(c.backupFolder(new MemDir())));
-  await installsAllInOrder(rig, c, await chooseAll(c));
+  await installsAllInOrder(rig, c, await chooseAll(c), [["app", 0x0800C000 - c.session.hello.row("app").start]]);
 });
 
 test("install: the update file alone on a scope with our firmware ends with switch off and on, without a restart", async () => {
   const {rig, c} = await provenPage(), upp = UPP_GOOD();
-  assert.equal(c.state.unit.layout, "installed");
+  assert.equal(c.state.unit.layout, "ours");
   ok(await c.chooseUpdateFile(fileOf("REOWON.UPP", upp)));
   assert.equal(RL.nextStep(c.state).id, "install");
   ok(await rig.run(c.install()));

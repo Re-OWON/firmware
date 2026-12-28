@@ -304,7 +304,7 @@ class Session {
           await this.bootImage(item.data, false);
           bootCrc = crc32(item.data);
           done.push({area, offset: 0, length: item.data.length, crc32: bootCrc});
-          if (this.proofCrc === null) throw new Failure("the loader forgot the backup proof when the link was lost (the flash changed since the backup).");
+          if (this.proofCrc === null && plan.length > 1) throw new Failure("the loader forgot the backup proof when the link was lost (the flash changed since the backup).");
         } else done.push(await this.writeArea(area, item.data, 0, unfreeze));
       } catch (err) {
         if (bootCrc === null || !(err instanceof Failure)) throw err;
