@@ -10,7 +10,7 @@ use scope_core::acq::{Acq, AcqMode, Depth, ROLL_FROM_TB, Sweep};
 use scope_core::chan_math::{Lane, Math, Op, display_read};
 use scope_core::readout::{Holder, ReadOut};
 use scope_core::setup::Partial;
-use scope_core::spans::{EMPTY, SPAN_COLS, Span};
+use scope_core::spans::{EMPTY, SPAN_COLS, Span, zip_joined};
 use scope_core::timebase::Tb;
 use scope_core::trig_align::{Align, Edge};
 use scope_core::window::{ChanY, Mode, Place, Window};
@@ -102,7 +102,7 @@ fn joined(point: impl Fn(usize) -> Option<i8>) -> [Span; SPAN_COLS] {
     })
 }
 
-/// The column of one ZIP group.
+/// The own extent of one ZIP group (`zip_joined` joins the columns).
 fn extremes(group: &[i8]) -> Span {
     Span { top: *group.iter().max().unwrap(), bottom: *group.iter().min().unwrap() }
 }
@@ -185,16 +185,14 @@ fn single_record_in_either_lane() {
     }
 }
 
-/// ZIP 3, 300 groups: column k is (max, min) of the samples 3 k, 3 k + 1, 3 k + 2 of the window.
+/// ZIP 3, 300 groups: column k is (max, min) of the samples 3 k, 3 k + 1, 3 k + 2 of the window,
+/// joined to the column before it.
 /// DUAL gives a word of maxima and a word of minima per group, SINGLE one word per group.
 #[test]
 fn zip_window_draws_the_extremes_of_each_group() {
     let zip = |a: &Acq| Window::new(Mode::Zip(3), a.derive().trig_sample - 450, 600);
     let groups = |x: &[i8]| -> [Span; SPAN_COLS] {
-        std::array::from_fn(|k| Span {
-            top: *x[3 * k..][..3].iter().max().unwrap(),
-            bottom: *x[3 * k..][..3].iter().min().unwrap(),
-        })
+        zip_joined(&std::array::from_fn(|k| extremes(&x[3 * k..][..3])))
     };
     let a = deep(Depth::K32, [true, true]);
     let ch = [wave(32768, 3), wave(32768, 7)];
@@ -352,7 +350,11 @@ fn filling_roll_record_in_a_zip_window() {
                         Some(first) => extremes(&ch[l][first..][..zip]),
                         None => EMPTY,
                     });
-                check(&format!("{format:?} {depth:?}, {filled} samples, lane {l}"), &out[l], &want);
+                check(
+                    &format!("{format:?} {depth:?}, {filled} samples, lane {l}"),
+                    &out[l],
+                    &zip_joined(&want),
+                );
             }
             assert_eq!(
                 b.reads_of(addr::RECORD_FIFO),
@@ -427,7 +429,7 @@ fn record_stopped_shortly_after_its_trigger() {
                     true => extremes(&ch[l][trigger - before + 3 * k..][..3]),
                     false => EMPTY,
                 });
-                check(&what(l), &out[l], &want);
+                check(&what(l), &out[l], &zip_joined(&want));
             }
         }
     }
@@ -698,13 +700,13 @@ fn math_of_a_zip_window_spans_the_sums_of_the_extremes() {
             draw_math(&a, Take::held(vec![record.clone()], HELD), &win, sum(), piece, &mut align);
         let lane =
             |l: usize| std::array::from_fn(|k| Span { top: group(l, k).0, bottom: group(l, k).1 });
-        check("CH1", &out[0], &lane(0));
-        check("CH2", &out[1], &lane(1));
+        check("CH1", &out[0], &zip_joined(&lane(0)));
+        check("CH2", &out[1], &zip_joined(&lane(1)));
         let math = std::array::from_fn(|k| Span {
             top: group(0, k).0 + group(1, k).0,
             bottom: group(0, k).1 + group(1, k).1,
         });
-        check("CH1 + CH2", &out[2], &math);
+        check("CH1 + CH2", &out[2], &zip_joined(&math));
     }
 }
 
@@ -744,7 +746,7 @@ fn math_ends_where_a_stopped_record_ends() {
             };
             let trace = |x: &[i8]| match win.mode {
                 Mode::Pass => joined(|k| x.get(first + k).copied()),
-                _ => std::array::from_fn(|k| group(x, k).unwrap_or(EMPTY)),
+                _ => zip_joined(&std::array::from_fn(|k| group(x, k).unwrap_or(EMPTY))),
             };
             let what = |name| format!("{name}, {:?} {:?}, pieces of {piece}", math.op(), win.mode);
             check(&what("CH1"), &out[0], &trace(&ch[0]));
@@ -755,7 +757,11 @@ fn math_ends_where_a_stopped_record_ends() {
                 _ => EMPTY,
             });
             let both = math.op() == Op::Add && win.mode != Mode::Pass;
-            check(&what("Math"), &out[2], &if both { zip_sum } else { trace(&result) });
+            check(
+                &what("Math"),
+                &out[2],
+                &if both { zip_joined(&zip_sum) } else { trace(&result) },
+            );
         }
     }
 }

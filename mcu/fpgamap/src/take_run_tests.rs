@@ -729,7 +729,8 @@ fn math_trace_on_lane_2() {
     }
 }
 
-/// In a ZIP window (the default 8K setup): A+B = 2x the CH1 span exactly (min+min.. max+max), A-B =
+/// In a ZIP window (the default 8K setup): A+B = 2x the CH1 span (min+min.. max+max; columns that
+/// touch in CH1 leave a free row in A+B, whose join reaches over it, 2 rows further), A-B =
 /// the interval bound of the pair: symmetric about the zero row, as tall as the CH1 column's zip
 /// spread (min - max .. max - min).
 #[test]
@@ -742,8 +743,8 @@ fn math_trace_zip_bounds() {
     let (sub, add, ch1) = math_lanes(&s);
     for (x, ((d, m), c)) in sub.iter().zip(&add).zip(&ch1).enumerate() {
         assert!(
-            (i32::from(m.top) - 2 * i32::from(c.top)).abs() <= 1
-                && (i32::from(m.bottom) - 2 * i32::from(c.bottom)).abs() <= 1,
+            (i32::from(m.top) - 2 * i32::from(c.top)).abs() <= 2
+                && (i32::from(m.bottom) - 2 * i32::from(c.bottom)).abs() <= 2,
             "A+B column {x}: {m:?} vs 2 x {c:?}"
         );
         assert!(
