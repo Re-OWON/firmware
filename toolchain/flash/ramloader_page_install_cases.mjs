@@ -266,6 +266,7 @@ test("controller: a lost link takes the backup proof away; the same step goes on
   ok(await rig.run(c.install()));
   assert.equal(await bytesOf("fpga_a", 0, image.length), hex(image));
   same(await unit.query("unfinished"), []);
+  assert.equal(RL.unfinishedText(c.state), "nothing");
 });
 
 // Every file of an install, chosen in another order than it is written; the images by area.
@@ -584,9 +585,9 @@ test("battery: a lost link sends nothing more", async () => {
 });
 
 test("battery: a bootloader that is in the scope already does not bring back the value of Connect", async () => {
-  const boot = bootBlob(9000, 92), app = appBlob(30000, 91);
+  const boot = bootBlob(9000, 92), app = appBlob(30000, 91), fpga = fpgaBlob(20000, 93);
   const {rig, c} = await pageAfterCut({boot, app}, 2 * PIECE);
-  await chooseThese(c, {app});
+  await chooseThese(c, {app, fpga_a: fpga});
   ok(await rig.run(c.install()));
   ok(await rig.run(c.backupFolder(new MemDir())));
   await setBattery(3000);
@@ -596,4 +597,115 @@ test("battery: a bootloader that is in the scope already does not bring back the
   await chooseThese(c, {boot});
   ok(await rig.run(c.install()));
   assert.deepEqual([c.state.ended, c.state.unit.batteryMv], [NOTHING_TO_WRITE, 3000]);
+});
+
+// ---- the row "Unfinished" after an action
+
+const SLOT_A = "FPGA slot A";
+
+// A page whose install of FPGA slot A was refused in the middle of its WRITE: a piece arrived damaged.
+async function pageWithHalfSlotA() {
+  const {rig, c} = await provenPage();
+  ok(await c.chooseFile("fpga_a", fileOf("a.bin", fpgaBlob(150000, 99))));
+  assert.equal(RL.unfinishedText(c.state), "nothing");
+  await unit.fault("stream_glitch", {command: "WRITE", offset: 70 * PIECE, mask: 1});
+  assert.ok((await rig.run(c.install())).text.includes("CRC-32"));
+  same(await unit.query("unfinished"), ["fpga_a"]);
+  return {rig, c};
+}
+
+test("unfinished: a write refused in the middle names its area at once; Read state keeps it, the install that goes well ends it", async () => {
+  const {rig, c} = await pageWithHalfSlotA();
+  assert.deepEqual([RL.unfinishedText(c.state), c.state.link, c.state.backup], [SLOT_A, "connected", "proven"]);
+  ok(await rig.run(c.readState()));
+  assert.equal(RL.unfinishedText(c.state), SLOT_A);
+  ok(await rig.run(c.install()));
+  same(await unit.query("unfinished"), []);
+  assert.deepEqual([RL.unfinishedText(c.state), c.state.link, c.state.ended], ["nothing", "connected", `Installed and read back: ${SLOT_A}. ${SWITCHED}`]);
+});
+
+test("unfinished: Read state shows what the loader says now", async () => {
+  const {rig, c} = await pageWithHalfSlotA();
+  c.showStatus({...c.state.status, unfinished: 0});                             // the page is behind the unit
+  assert.equal(RL.unfinishedText(c.state), "nothing");
+  ok(await rig.run(c.readState()));
+  assert.equal(RL.unfinishedText(c.state), SLOT_A);
+});
+
+test("unfinished: a STATUS that the loader refuses leaves no claim, after a refused write and after an install that went well", async () => {
+  const {rig, c} = await provenPage(), status = c.session.status;
+  const refuse = () => { c.session.status = () => c.session.ask("STATUS", Uint8Array.of(1)); };      // a payload that STATUS does not have
+  ok(await c.chooseFile("fpga_a", fileOf("a.bin", fpgaBlob(150000, 99))));
+  await unit.fault("stream_glitch", {command: "WRITE", offset: 70 * PIECE, mask: 1});
+  refuse();
+  assert.ok((await rig.run(c.install())).text.includes("CRC-32"));
+  assert.deepEqual([RL.unfinishedText(c.state), c.state.link], ["not read", "connected"]);
+  c.session.status = status;
+  ok(await rig.run(c.readState()));
+  assert.equal(RL.unfinishedText(c.state), SLOT_A);
+  refuse();
+  ok(await rig.run(c.install()));
+  assert.deepEqual([RL.unfinishedText(c.state), c.state.link, c.state.error], ["not read", "connected", null]);
+});
+
+test("unfinished: a STATUS without an answer after an install that went well: the end sentence stays, the link is lost", async () => {
+  const {rig, c} = await provenPage();
+  ok(await c.chooseFile("fpga_a", fileOf("a.bin", fpgaBlob(70000, 99))));
+  await unit.fault("reply_lost_of", {kind: "STATUS"});
+  ok(await rig.run(c.install()));
+  const ended = `Installed and read back: ${SLOT_A}. ${SWITCHED}`;
+  assert.deepEqual([c.state.ended, c.state.link, c.state.unit, c.state.backup, c.state.error, c.state.busy], [ended, "lost", null, "none", null, null]);
+  same(RL.nextStep(c.state), {id: "done", text: ended});
+  await unit.fault("no_kind_faults");
+  ok(await rig.run(c.connect()));
+  assert.equal(RL.unfinishedText(c.state), "nothing");
+});
+
+// ---- the next step after a refusal for the battery
+
+const CHARGE = "The loader refused to write because the battery was too low: leave the scope connected until it is charged.";
+const BOOT_OWED = "The bootloader on the unit is not the file's, it may be half written: do not switch the unit off.";
+const nextText = (c) => RL.nextStep(c.state).text;
+
+test("battery low: the next step is to charge the connected scope, then Install; the sentence goes when Install is pressed again", async () => {
+  const {rig, c} = await pageWithLowBattery();
+  assert.equal((await rig.run(c.install())).text, TOO_LOW);
+  same(RL.nextStep(c.state), {id: "install", text: `${CHARGE} Then press Install again.`});
+  assert.equal(c.state.error.todo, nextText(c));
+  assert.equal(RL.blockedBy(c.state, "install"), null);
+  ok(await rig.run(c.readState()));
+  assert.ok(nextText(c).startsWith(CHARGE), "another action does not end it");
+  await setBattery(4000);
+  await unit.fault("stream_glitch", {command: "CHECK", offset: 0, mask: 1});
+  const again = c.install();
+  assert.equal(c.state.batteryLow, false, "gone at the press, not at the end");
+  assert.ok((await rig.run(again)).text.includes("CRC-32"));
+  assert.equal(nextText(c), "Press Install: the files are written and read back.", "another refusal says nothing about the battery");
+  ok(await rig.run(c.install()));
+  assert.equal(RL.nextStep(c.state).id, "done");
+});
+
+test("battery low: a bootloader that is owed keeps its warning in front", async () => {
+  const {rig, c, image} = await bootPage(5000, 44);
+  await unit.call({op: "model", set: {commit_fault: true}});
+  assert.equal((await rig.run(c.install())).ok, false);
+  await unit.call({op: "model", set: {commit_fault: false}});
+  await setBattery(3000);
+  ok(c.setBootConfirmed(true));
+  assert.equal((await rig.run(c.install())).text, TOO_LOW);
+  assert.deepEqual([c.state.afterCommit, c.state.link], [true, "connected"]);
+  assert.equal(nextText(c), `${BOOT_OWED} ${CHARGE} Confirm the risk of writing the bootloader, then press Install again.`);
+  await setBattery(4000);
+  ok(c.setBootConfirmed(true));
+  ok(await rig.run(c.install()));
+  assert.equal(await bytesOf("boot", 0, image.length), hex(image));
+});
+
+test("battery low: the refusal behind a written bootloader counts too", async () => {
+  const {rig, c} = await provenPage();
+  await chooseThese(c, {boot: bootBlob(9000, 92), app: appBlob(150000, 91), drive: blob(5000, 98)});
+  await unit.fault("battery_drop_in_write", {offset: 70 * PIECE, mv: 3000});
+  assert.ok((await rig.run(c.install())).text.includes("The battery is too low"));
+  assert.deepEqual([c.state.written.map((w) => w.area), c.state.unwritten, c.state.afterCommit], [["boot", "app"], "rest", false]);
+  assert.equal(nextText(c), `${CHARGE} Take a new backup into another folder, then press Install again.`);
 });
