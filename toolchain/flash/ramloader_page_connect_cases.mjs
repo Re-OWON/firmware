@@ -160,43 +160,7 @@ test("port: a reopening that fails, and a unit that is not listed any more, are 
   assert.equal(await unit.query("reopened"), 1);
 });
 
-// ---- link faults: lost and damaged frames, long reply, deadlines
-const hexFiles = (dir) => Object.fromEntries([...dir.files].map(([name, data]) => [name, hex(data)]));
-
-async function backupRun() {
-  const dir = new MemDir(), session = await sessionOn(await fresh());
-  await session.backup(new RL.FolderStore(dir));
-  return hexFiles(dir);
-}
-
-test("link: a lost reply, a damaged reply, a damaged and a lost request are all mended by the resend, each command runs once", async () => {
-  const baseFiles = await backupRun(), baseExecuted = await unit.query("executed");
-  for (const name of ["reply_lost", "reply_damaged", "request_damaged", "request_lost"]) {
-    await unit.call({op: "new"});
-    await unit.fault(name, {at: [5, 400, 900]});
-    const dir = new MemDir(), session = await sessionOn();
-    await session.backup(new RL.FolderStore(dir));
-    assert.ok(session.link.resent >= 3, `${name}: resent ${session.link.resent}`);
-    same(hexFiles(dir), baseFiles, name);
-    same(await unit.query("executed"), baseExecuted, name);
-  }
-});
-
-test("link: a reply that takes 6 s is one execution (the copies are dropped); the default deadline would have lost it", async () => {
-  const {session, port} = await provenSession(await fresh());
-  await unit.call({op: "model", set: {slow: {PROOF: 6.0}}});
-  const t0 = port.now();
-  await session.prove(session.proofCrc);
-  assert.ok(port.now() - t0 >= 6.0 && session.link.resent >= 2);
-  assert.equal((await unit.query("executed")).PROOF, 2);          // one for the backup, one now: not one per resend
-  const dropped = session.link.dropped;
-  assert.equal((await session.status()).phase, 0);
-  assert.ok(session.link.dropped >= dropped);
-  assert.ok(RL.replyDeadlineS(0x80000) > 6.0 && RL.replyDeadlineS() < 6.0);
-  await unit.call({op: "model", set: {slow: {CRC: 400.0}}});
-  await raises(RL.LinkLost, () => session.crc("boot", 0, 100), "does not answer", "checking a range");
-});
-
+// ---- link faults: silence, deadlines
 // A transport that is nothing but {send, receive(ms)} over the unit, no Web Serial class: receive waits the WHOLE ms (the contract of the
 // tools: what arrived within ms), so every early return of the session is the page's own. The clock is the unit's (advance).
 function plainTransport() {

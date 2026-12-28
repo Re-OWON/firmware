@@ -161,8 +161,7 @@ export async function provenPage(options = {}) {
 // What the unit was asked: the counts of every kind of request, and the bytes sent over the port.
 export const asked = async (rig) => ({executed: await unit.query("executed"), sent: rig.written.length, programmed: await unit.query("programmed")});
 
-// ---- RL-D10C in the page: COMMIT is never repeated in a new session, a lost link from COMMIT on goes one way, every WRITE piece has the erase deadline
-export const COMMIT_WORDS = ["CRC-32 of the bootloader", "do not restart the scope or switch it off"];
+// ... with a release file chosen that has this bootloader, and its risk confirmed: Install is the next step.
 export async function bootPage(size, seed) {
   const page = await provenPage(), image = bootBlob(size, seed);
   await chooseToInstall(page.c, {boot: image});

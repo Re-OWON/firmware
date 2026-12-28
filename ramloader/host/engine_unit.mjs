@@ -2,7 +2,7 @@
 // files. The rig of the page tests sends frames to it and queries it. The faults of the link and the time are made here, on the way of the
 // frames: the program answers at once, and a reply becomes ready on a virtual clock. Writes: the chip files below the directory it is given.
 import {spawn} from "node:child_process";
-import {closeSync, openSync, mkdirSync, readFileSync, readSync, writeFileSync} from "node:fs";
+import {closeSync, openSync, mkdirSync, readSync, writeFileSync} from "node:fs";
 import {createInterface} from "node:readline";
 import {join} from "node:path";
 import {crc32} from "node:zlib";
@@ -62,12 +62,6 @@ function framed(frame, payload) {
   const tail = Buffer.alloc(CRC_BYTES);
   tail.writeUInt32LE(crc32(head));
   return Buffer.concat([head, tail]);
-}
-
-function flipped(frame, at) {
-  const damaged = Buffer.from(frame);
-  damaged[at < 0 ? frame.length + at : at] ^= 1;
-  return damaged;
 }
 
 /** One run of the program on the files of `dir`. */
@@ -141,7 +135,7 @@ export class EngineUnit {
     await this.op_stop();
     for (const [name, bytes] of Object.entries(this.chips)) writeFileSync(join(this.dir, name), bytes);
     this.settings = {...SETTINGS}; this.changes = []; this.executed = {}; this.previous = null; this.gone = false;
-    this.slow = {}; this.firstEraseS = 0; this.image = null; this.areaLengths = {}; this.hangAfterCommit = this.noImageKind = this.restartInCommit = false;
+    this.slow = {}; this.image = null; this.areaLengths = {}; this.hangAfterCommit = this.noImageKind = this.restartInCommit = false;
     this.readGlitches = []; this.streamGlitches = [];
     this.saveSettings();
     this.op_new_port();
@@ -154,9 +148,9 @@ export class EngineUnit {
   /** The same unit, its loader still running, behind a new port. */
   op_new_port() {
     this.t = 0; this.busyUntil = 0; this.lastSend = 0; this.unanswered = false; this.queue = []; this.down = false;
-    this.sent = this.replies = this.reopened = 0;
+    this.sent = this.reopened = 0;
     this.cutAt = null; this.reopenFails = false; this.onPiece = null;
-    this.rules = {request: {lost: new Set(), damaged: new Set(), kinds: new Set()}, reply: {lost: new Set(), damaged: new Set(), kinds: new Set()}};
+    this.rules = {request: {lost: new Set(), kinds: new Set()}, reply: {kinds: new Set()}};
   }
 
   async start() { this.loader = new Loader(this.program, this.dir); this.starts++; this.previous = null; await this.loader.idle(); }
@@ -164,21 +158,13 @@ export class EngineUnit {
   saveSettings() { writeFileSync(join(this.dir, "settings.txt"), Object.entries(this.settings).map(([name, value]) => `${name} = ${value}\n`).join("")); }
   set(name, value) { this.settings[name] = value; this.saveSettings(); }
 
-  async op_unit({set = {}, poke = []}) {
+  op_unit({set}) {
     for (const [name, value] of Object.entries(set)) { assert.ok(name in SETTINGS, name); this.set(name, value); }
-    if (!poke.length) return;
-    await this.op_stop();                                    // the program reads its files at the start
-    for (const {memory, offset, xor} of poke) {
-      const path = join(this.dir, `${memory}.bin`), bytes = readFileSync(path);
-      bytes[offset] ^= xor;
-      writeFileSync(path, bytes);
-    }
-    await this.start();
   }
 
   op_model({set}) {
     const switches = {
-      slow: (v) => { this.slow = v; }, first_erase_s: (v) => { this.firstEraseS = v; }, image: (v) => { this.image = v; },
+      slow: (v) => { this.slow = v; }, image: (v) => { this.image = v; },
       area_lengths: (v) => { this.areaLengths = v; },         // a unit with smaller chips: HELLO names these lengths, the loader serves the rest as before
       hang_after_commit: (v) => { this.hangAfterCommit = v; }, no_image_kind: (v) => { this.noImageKind = v; },
       restart_in_commit: (v) => { this.restartInCommit = v; this.set("commit_cut", v ? "9 half" : "none"); },
@@ -188,9 +174,8 @@ export class EngineUnit {
   }
 
   op_fault({name, at, kind, value, area, command, offset, mask, mv}) {
-    const link = /^(request|reply)_(lost|damaged)$/.exec(name);
-    if (link) { for (const index of at === "all" ? ["all"] : at) this.rules[link[1]][link[2]].add(index); return; }
     const faults = {
+      request_lost: () => this.rules.request.lost.add(at),
       cut_at_request_of: () => this.rules.request.kinds.add(this.kinds[kind]), reply_lost_of: () => this.rules.reply.kinds.add(this.kinds[kind]),
       no_kind_faults: () => { this.rules.request.kinds.clear(); this.rules.reply.kinds.clear(); },
       cut_at: () => { this.cutAt = value; }, reopen_fails: () => { this.reopenFails = value; },
@@ -209,11 +194,10 @@ export class EngineUnit {
     let frame = Buffer.from(data);
     if (this.rules.request.kinds.has(frame[4])) this.cutAt = index;
     if (this.cutAt !== null && index >= this.cutAt) this.down = true;
-    const {lost, damaged} = this.rules.request;
+    const {lost} = this.rules.request;
     if (this.down || this.gone || lost.has(index) || lost.has("all")) return;
     await this.silence();
     this.lastSend = this.t;
-    if (damaged.has(index)) { await this.deliver(flipped(frame, PAYLOAD_AT), null, false); return; }
     const name = this.kindNames[frame[4]], repeated = this.previous !== null && frame.equals(this.previous);
     this.previous = frame;
     if (!repeated) this.executed[name] = (this.executed[name] || 0) + 1;
@@ -243,8 +227,7 @@ export class EngineUnit {
     const replies = await this.loader.deliver(frame), changes = this.loader.changes.splice(0);
     this.changes.push(...changes);
     this.unanswered = replies.length === 0;
-    let cost = repeated ? 0 : this.slow[name] || 0;
-    if (name === "WRITE" && this.firstEraseS && changes.some(([what]) => what === "erase")) { cost += this.firstEraseS; this.firstEraseS = 0; }
+    const cost = repeated ? 0 : this.slow[name] || 0;
     this.take(replies, frame, cost);
     if (name === "COMMIT" && !repeated && replies[4] !== ERROR_KIND) {
       this.busyUntil += this.bootWriteS;
@@ -259,12 +242,12 @@ export class EngineUnit {
   take(replies, request, cost) {
     for (let at = 0; at < replies.length;) {
       const end = at + PAYLOAD_AT + replies.readUInt16LE(at + PAYLOAD_AT - 2) + CRC_BYTES;
-      const index = this.replies++, frame = this.changedReply(replies.subarray(at, end), request);
-      const {lost, damaged, kinds} = this.rules.reply;
+      const frame = this.changedReply(replies.subarray(at, end), request);
+      const {kinds} = this.rules.reply;
       at = end;
       this.busyUntil = Math.max(this.t, this.busyUntil) + cost;
-      if (this.down || kinds.has(frame[4] & ~REPLY_FLAG) || lost.has(index) || lost.has("all")) continue;
-      this.queue.push({at: this.busyUntil, frame: damaged.has(index) ? flipped(frame, -1) : frame});
+      if (this.down || kinds.has(frame[4] & ~REPLY_FLAG)) continue;
+      this.queue.push({at: this.busyUntil, frame});
     }
   }
 

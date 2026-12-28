@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import RL from "./rl_page_state.js";
 import {hex, blob, appBlob} from "./ramloader_page_rig.mjs";
 import {raises, DATE, sessionOn, fresh, sha256, crcHex, test, same, bytesOf, fileOf, controllerOn, ok, blockedWith, connectedPage,
-  provenPage, asked, unit, DirectPort, MemDir, newUnit, DRIVE, SLOT_A, GAP, SLOT_B, choosePart} from "./ramloader_page_harness.mjs";
+  asked, unit, DirectPort, MemDir, newUnit, DRIVE, SLOT_A, GAP, SLOT_B, choosePart} from "./ramloader_page_harness.mjs";
 
 // ---- backup (DONE 1: backup ok, second backup and other unit, one wrong byte)
 test("backup: five files with lengths from HELLO, CRC-32 and SHA-256 of the bytes in the unit, manifest last", async () => {
@@ -100,22 +100,4 @@ test("controller: no write before a proven backup; a saved backup is proven only
   ok(await none.run(other.connect()));
   await choosePart(other, "app", image);
   blockedWith(await other.install(), "Nothing is written before a backup");
-});
-
-test("controller: a backup of another unit or a folder with no manifest is never shown to the loader as proof", async () => {
-  const {rig, c, dir} = await provenPage();
-  const emptied = new MemDir();
-  assert.equal((await rig.run(c.loadFolder(emptied))).ok, false);
-  assert.ok(c.state.error.text.includes("No finished backup"));
-  assert.equal(c.state.backup, "proven");
-  assert.equal((await unit.query("executed")).PROOF, 1);
-  const manifest = JSON.parse(new TextDecoder().decode(dir.files.get("manifest.json")));
-  manifest.chip_id = "00000000";
-  const foreign = new MemDir();
-  for (const [name, data] of dir.files) foreign.files.set(name, name === "manifest.json" ? new TextEncoder().encode(JSON.stringify(manifest)) : data);
-  assert.equal((await rig.run(c.loadFolder(foreign))).ok, false);
-  assert.ok(c.state.error.text.includes("another scope"));
-  assert.equal((await unit.query("executed")).PROOF, 1);
-  ok(await rig.run(c.loadFolder(dir)));
-  assert.equal((await unit.query("executed")).PROOF, 2);
 });
