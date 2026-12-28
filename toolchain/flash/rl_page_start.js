@@ -1,12 +1,12 @@
 "use strict";
 /* The start of the loader from the web page: which program is on a chosen port, whether a chosen loader file is the one of the page, and
-   rl_start.js run over a Web Serial port. Loaded after rl_wire.js, rl_session.js and rl_start.js, before rl_page_state.js. */
+   rl_start.js run over a Web Serial port. Loaded after rl_wire.js, rl_session.js and rl_start.js, before rl_page_port.js and rl_page_state.js. */
 const RLPageStart = ((wire, starter, stock, stream, StockTransport) => {
 const {USB, Failure, reasonOf, parsePin, sha256Hex} = wire;
 const {START, STARTERS, checked, connectLoader, reachLoader, start} = starter;
 const {STOCK_PRODUCT, identifyStock} = stock;
 
-const WRONG_LOADER_FILE = "This loader file is not the one of this page: take the loader file of the same release.";
+const WRONG_LOADER_FILE = "The loader in this file is not the one of this page: take the page and the file of the same release.";
 
 // What the browser offers at Connect: the loader, the two programs that start it, and a scope on the original firmware.
 const SERIAL_FILTERS = [{usbVendorId: USB.vendor, usbProductId: USB.product},

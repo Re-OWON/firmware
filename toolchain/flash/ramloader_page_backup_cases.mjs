@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import RL from "./rl_page_state.js";
 import {hex, blob, appBlob} from "./ramloader_page_rig.mjs";
 import {raises, DATE, sessionOn, fresh, sha256, crcHex, test, same, bytesOf, fileOf, controllerOn, ok, blockedWith, connectedPage,
-  provenPage, asked, unit, DirectPort, MemDir, newUnit, DRIVE, SLOT_A, GAP, SLOT_B} from "./ramloader_page_harness.mjs";
+  provenPage, asked, unit, DirectPort, MemDir, newUnit, DRIVE, SLOT_A, GAP, SLOT_B, choosePart} from "./ramloader_page_harness.mjs";
 
 // ---- backup (DONE 1: backup ok, second backup and other unit, one wrong byte)
 test("backup: five files with lengths from HELLO, CRC-32 and SHA-256 of the bytes in the unit, manifest last", async () => {
@@ -78,7 +78,7 @@ test("backup: a disk that keeps a wrong byte is found when the page reads the fi
 
 test("controller: no write before a proven backup; a saved backup is proven only by the saved files chosen again", async () => {
   const {rig, c} = await connectedPage(), image = appBlob(3000, 41);
-  ok(await c.chooseFile("app", fileOf("app.bin", image)));
+  ok(await choosePart(c, "app", image));
   const before = await asked(rig);
   blockedWith(await c.install(), "Nothing is written before a backup");
   assert.deepEqual(await asked(rig), before);
@@ -98,7 +98,7 @@ test("controller: no write before a proven backup; a saved backup is proven only
   assert.equal(await bytesOf("app", 0, 3000), hex(image));
   const none = await newUnit(), other = controllerOn(none);
   ok(await none.run(other.connect()));
-  await other.chooseFile("app", fileOf("app.bin", image));
+  await choosePart(other, "app", image);
   blockedWith(await other.install(), "Nothing is written before a backup");
 });
 

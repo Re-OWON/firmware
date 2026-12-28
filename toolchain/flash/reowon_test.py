@@ -313,6 +313,65 @@ def test_install_with_the_bootloader_of_the_scope_writes_only_the_app_and_slot_a
         assert not {"BOOT", "COMMIT"} & set(loader.kinds), set(loader.kinds)
 
 
+# Runs in Node: an update of the files `area=path` through the tool's own port, with the backup
+# in `folder` as proof. The tool itself always has the bootloader in its plan.
+UPDATE_JS = """
+const [dir, path, folder, ...files] = process.argv.slice(1);
+const {NodeSerialPort, DiskFolder, fileBytes, readPin, serialBinding} = await import(dir + "/rl_node.mjs");
+const {default: S} = await import(dir + "/rl_session.js");
+const port = new NodeSerialPort(await serialBinding(), path, await readPin()), session = new S.Session(port, port);
+await port.reopen();
+await session.connect();
+await session.prove(await S.verifyBackup(await new DiskFolder(folder).readAll(), session.hello, folder));
+const named = await Promise.all(files.map(async (file) => { const [area, name] = file.split("="); return {area, name, blob: await fileBytes(name)}; }));
+const {written, restarted, missing} = await session.update(session.planUpdate(named));
+console.log(JSON.stringify([written.map((item) => item.area), restarted, missing]));
+await port.close();
+"""
+
+
+def updated(unit, *areas):
+    """What Session.update answers for the files of these areas, and what the loader wrote."""
+    with tempfile.TemporaryDirectory() as tmp, PtyLoader(unit) as loader:
+        (_, parts), paths, backup = release(tmp), extra_files(tmp), new_backup(loader, tmp)
+        for area in areas:
+            if area in parts:
+                paths[area] = os.path.join(tmp, area + ".bin")
+                with open(paths[area], "wb") as f:
+                    f.write(parts[area])
+        log = logged_order(loader)
+        run = node("--input-type=module", "-e", UPDATE_JS, os.path.dirname(pinned_tool()), loader.path, backup, *(area + "=" + paths[area] for area in areas))
+        assert run.returncode == 0, run.stderr
+        return json.loads(run.stdout), log
+
+
+def test_an_update_of_app_and_slot_a_restarts_the_scope():
+    assert updated(M.Unit.small(), "app", "fpga_a") == ([["app", "fpga_a"], True, None], REST)
+
+
+def test_an_update_with_the_bootloader_restarts_the_scope_once():
+    assert updated(M.Unit.small(), "boot", "app", "fpga_a") == ([["boot", "app", "fpga_a"], True, None], [("BOOT", "boot"), *REST])
+
+
+def test_app_missing_no_restart():
+    unit = M.Unit.small()
+    unit.put("app", 0, b"\xFF" * 4096)
+    assert updated(unit, "drive") == ([["drive"], False, "app"], [("WRITE", "drive")])
+
+    # the tool: the app it wrote reads back without its record
+    def no_record(kind, frame, _count):
+        if kind != "READ":
+            return frame
+        (reply_kind, seq, payload), = W.FrameReader().feed(frame)
+        return W.encode(reply_kind, seq, bytes(len(payload)))
+    with tempfile.TemporaryDirectory() as tmp, PtyLoader(M.Unit.small()) as loader:
+        (upp, _), backup = release(tmp), new_backup(loader, tmp)
+        loader.on_reply = no_record
+        run = reowon(loader, "install", upp, "--backup", backup)
+        one_sentence(run, "All files are written, but the scope was not restarted, because the app in it is missing or not whole: do not switch it off")
+        assert run.stdout.count("Wrote ") == 3 and "RESET" not in loader.kinds, (run.stdout, loader.kinds[-5:])
+
+
 def install_over_one_other_byte(tool=None):
     unit = M.Unit.small()
     with tempfile.TemporaryDirectory() as tmp, PtyLoader(unit) as loader:
@@ -354,7 +413,9 @@ def nothing_asked(loader, tool, *command_lines, words=()):
     for args in command_lines:
         run = reowon(loader, *args, tool=tool)
         one_sentence(run, *words)
-        assert "page" not in run.stderr and "press" not in run.stderr.lower() and run.stdout == "", run.stderr
+        # the sentence without the test's own directory: TMPDIR may hold any word
+        own = re.sub(re.escape(tempfile.gettempdir()) + r"/\w+", "DIR", run.stderr)
+        assert "page" not in own and "press" not in own.lower() and run.stdout == "", run.stderr
     assert len(loader.kinds) == asked, loader.kinds[asked:]
 
 

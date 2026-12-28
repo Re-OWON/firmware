@@ -93,13 +93,13 @@ class LinkLost extends Failure {}
 class Refused extends Failure {
   constructor(reason, requestKind, detail) {
     super(refusalSentence(reason, requestKind, detail));
-    this.reason = reason; this.requestKind = requestKind; this.detail = detail;
+    this.reason = reason; this.requestKind = requestKind; this.detail = detail; this.battery = batteryFault(reason, detail);
   }
 }
 class SessionLost extends Refused {}
 // The link was lost and picking it up again failed, or the loader went silent after its confirmation: what the loader holds is not known.
 class Interrupted extends Failure {}
-// The bootloader is written and confirmed, but the loader refused the restart: a success that needs one action of the user.
+// Every file is written and confirmed, but the loader refused the restart: a success that needs one action of the user.
 class BootWritten extends Failure {}
 
 // ---------------------------------------------------------------- frames
@@ -204,7 +204,9 @@ const SENTENCES = {
 };
 const PROOF_MISMATCH = (d) => `The loader's CRC-32 of the internal flash is ${hex8(d.detail)}, not the one of the stored backup: ` +
   "the backup is of another state of the unit, take a new one.";
-/* Detail 0 of BatteryLow: a conversion failed, or it gave 0 mV (ramloader/src/engine/mod.rs, battery_ok); neither says that the battery is empty. */
+/* What a refusal says of the battery: "low", "unread" (detail 0 of BatteryLow: a conversion failed, or it gave 0 mV, ramloader/src/engine/mod.rs,
+   battery_ok; neither says that the battery is empty), or null for a refusal of another reason. */
+const batteryFault = (reason, detail) => REASONS[reason] !== "BatteryLow" ? null : detail === 0 ? "unread" : "low";
 const NO_BATTERY_READING = () => "The loader got no usable reading of the battery and refused to write flash: try again. If it refuses again, and only when no " +
   "message says to leave the scope on, switch it off, check that the battery is in place, and start the loader again.";
 
@@ -214,7 +216,7 @@ function refusalSentence(reason, requestKind, detail) {
   if (name === undefined) return `The loader refused the request for a reason this program does not know (code ${reason}).`;
   const cmd = KIND_NAMES[requestKind];
   const doing = cmd === undefined ? `request ${requestKind}` : DOING[cmd];
-  if (name === "BatteryLow" && detail === 0) return NO_BATTERY_READING();
+  if (batteryFault(reason, detail) === "unread") return NO_BATTERY_READING();
   const text = name === "CrcMismatch" && cmd === "PROOF" ? PROOF_MISMATCH : SENTENCES[name];
   return text({doing, detail});
 }

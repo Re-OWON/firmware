@@ -3,23 +3,23 @@
 // ramloader_page_test.py gives the arguments: HTML path, oracle JSON path, path of ramloader-host, a directory for its chip files. Opens no port.
 import {fork} from "node:child_process";
 import {readFileSync, writeSync} from "node:fs";
-import {createHash} from "node:crypto";
 import assert from "node:assert/strict";
 import RL from "./rl_page_state.js";
-import {makeHarness, hex, unhex, blob, bootBlob} from "./ramloader_page_rig.mjs";
+import {makeHarness, bootBlob, RELEASE, releasePin} from "./ramloader_page_rig.mjs";
+export {fileOf, sha256, RELEASE, LOADER} from "./ramloader_page_rig.mjs";
 
 const [htmlPath, oraclePath, program, chipDir] = process.argv.slice(2);
 export const ORACLE = JSON.parse(readFileSync(oraclePath, "utf8"));
 export const html = readFileSync(htmlPath, "utf8");
 // The page loads the core from these files, in this order, and holds the drawing and its pin line itself; the test runs the same files.
 const CORE_FILES = ["rl_wire.js", "rl_session.js", "rl_restore.js", "rl_start.js",
-  "../ramlaunch/stock_stream.js", "../ramlaunch/stock_web_transport.js", "rl_stock.js", "rl_page_start.js", "rl_page_state.js"];
+  "../ramlaunch/stock_stream.js", "../ramlaunch/stock_web_transport.js", "rl_stock.js", "rl_page_start.js", "rl_page_port.js", "rl_page_state.js"];
 assert.deepEqual([...html.matchAll(/<script(?: src="(.*?)")?>/g)].map((m) => m[1]), [...CORE_FILES, undefined]);
 export const PAGE_PIN = /^const LOADER_PIN = '(.*)';$/m.exec(html)[1];       // the pin of the image of ramloader-host (page_for_the_program)
 assert.match(html, /new RL\.Controller\(\{[^}]*\bpin: LOADER_PIN\b/, "the page gives its pin to the Controller");
 
 // the unit with the engine of the loader, the virtual clock, the fake navigator.serial and the fake folder: ramloader_page_rig.mjs (shared with the shots)
-export const {originalUnit, unit, DirectPort, MemDir, newUnit} = makeHarness({RL, ORACLE, program, dir: chipDir});
+export const {releaseBytes, releaseFile, originalUnit, unit, DirectPort, MemDir, newUnit} = makeHarness({RL, ORACLE, program, dir: chipDir});
 
 // The sizes of the unit as its HELLO gives them: the asserts below take them from here.
 await newUnit();
@@ -62,7 +62,6 @@ export async function provenSession(port = new DirectPort(), dir = new MemDir(),
   return {session, port, dir, record};
 }
 export const fresh = async () => { await unit.call({op: "new"}); return new DirectPort(); };
-export const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 export const crcHex = (bytes) => RL.hex8(RL.crc32(bytes));
 
 // ---------------------------------------------------------------- the cases
@@ -90,7 +89,7 @@ export const PIECE = RL.WIRE.PIECE_BYTES;
 export const bytesOf = (area, offset, length) => unit.query("bytes", {area, offset, length});
 
 // ---- the update file and a whole update (DONE 1: REOWON.UPP app, fpga_a, boot refused; update order)
-export const UPP_GOOD = () => unhex(ORACLE.upp_cases.find((c) => c.name === "app and fpga").hex);
+export const UPP_GOOD = () => releaseBytes();
 
 // ---- the same over WebSerialPort and the Rig: streams, timers and the clock of the page's adapter
 export async function webProven(rig, progress = () => {}) {
@@ -103,14 +102,32 @@ export async function webProven(rig, progress = () => {}) {
 }
 
 // ---- the Controller over the Rig (WebSerialPort, streams, virtual clock) against the engine
-export const fileOf = (name, bytes) => ({name, arrayBuffer: async () => Uint8Array.from(bytes).buffer});
 export const unreadable = (name) => ({name, arrayBuffer: async () => { throw new DOMException("The requested file could not be read.", "NotReadableError"); }});
 
+export const RELEASE_PIN = releasePin(PAGE_PIN);
+/* The release file is chosen and of its app and its FPGA image only `area` and those left before are still to write: the state behind an
+   install that stopped when the others were written. For the cases that look at the writing of one part. */
+export async function choosePart(c, area, bytes) {
+  const left = {};
+  for (const name of ["app", "fpga_a"]) if (c.state.files[name]) left[name] = RL.sourceBytes(RELEASE, c.sources[name].blob, name).data;
+  left[area] = bytes;
+  const result = await c.chooseRelease(releaseFile(left));
+  if (!result.ok) return result;
+  for (const name of RL.RELEASE_AREAS) if (!left[name]) c.dropFile(name);
+  c.set({files: {...c.state.files}});
+  c.judge();
+  return result;
+}
+// The release file with these parts is chosen and the risk of its bootloader confirmed.
+export async function chooseToInstall(c, parts) {
+  ok(await c.chooseRelease(releaseFile(parts)));
+  ok(c.setBootConfirmed(true));
+}
 // `core`: the page's core, or a changed copy of it that a case must notice.
 export function controllerOn(rig, options = {}, core = RL) {
   const downloads = [], watch = {warnings: new Set(), commit: [], busy: new Set()};
   const c = new core.Controller({serial: rig.serial, clock: rig.clock, folderSupported: true, download: (name, data) => downloads.push([name, data]),
-    date: DATE, pin: PAGE_PIN, onChange: (s) => {
+    date: DATE, pin: RELEASE_PIN, onChange: (s) => {
       const warning = core.leaveWarning(s);
       if (warning) watch.warnings.add(warning);
       if (s.busy) watch.busy.add(s.busy);
@@ -148,8 +165,7 @@ export const asked = async (rig) => ({executed: await unit.query("executed"), se
 export const COMMIT_WORDS = ["CRC-32 of the bootloader", "do not restart the unit or switch it off"];
 export async function bootPage(size, seed) {
   const page = await provenPage(), image = bootBlob(size, seed);
-  ok(await page.c.chooseFile("boot", fileOf("boot.bin", image)));
-  ok(page.c.setBootConfirmed(true));
+  await chooseToInstall(page.c, {boot: image});
   return {...page, image};
 }
 
@@ -157,9 +173,9 @@ export const kindsSent = (rig) => rig.written.map((frame) => RL.KIND_NAMES[frame
 
 
 // ---- sentences that more than one file of cases compares
-export const SWITCHED = "Switch the scope off and on: it then runs the new firmware.";
 export const RESTARTED = "The scope restarted and runs the Re:OWON firmware. You can unplug it.";
-export const NO_FIRMWARE = "The scope has a new bootloader but no complete firmware: do not switch it off.";
+export const NO_FIRMWARE = "The scope has a new bootloader but no complete firmware: the scope may be switched off (it then starts our bootloader, " +
+  "which finds no app and waits in rescue mode).";
 export const REST_LEFT = "Take a new backup into another folder, then press Install: the rest is written.";
 
 // ---------------------------------------------------------------- run

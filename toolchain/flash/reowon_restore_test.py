@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """`reowon.mjs restore` (rl_restore.js) as a user runs it, in the form of reowon_test.py: a Node process on a pseudo terminal, behind which
-the model of the loader answers. The model does not know the way back, so the pieces with the original flag are answered here (WayBack)
-and kept: the cases judge what the tool SENDS (flag, order, ranges, bytes) and what it refuses and tells, not what a loader writes; that is
-the emulator's part. Each mutant of the last case must fail its own case.
+the model of the loader answers. The model does not know the way back, so the pieces with the original flag are answered here (WayBack),
+kept, and put into the flash of the model in a simple form: the cases judge what the tool SENDS (flag, order, ranges, bytes), what it refuses
+and what it tells of the flash it finds; how a loader writes is the emulator's part.
+Each mutant of the last case must fail its own case.
 Reads: a copy of the tool (reowon_rig.py) and its serial package. Writes: temporary directories. Opens no port of a scope.
 Exit 0 all passed, 1 not, 2 on an argument.
 Run: python3 -I toolchain/flash/reowon_restore_test.py"""
@@ -37,7 +38,7 @@ FLASH_FAULT = 12                     # ramloader/README.md "Error reply"
 class WayBack(PtyLoader):
     """The model, but a CHECK or WRITE piece with the original flag is answered here and its stream kept in `streams`
     ([command, area, start, bytes]). The model gets a STATUS with the same sequence number in its place (its reply is dropped).
-    `fault`: (command, area, piece number) answered with FlashFault."""
+    A WRITE changes the flash of the unit (`land`). `fault`: (command, area, piece number) answered with FlashFault."""
 
     def __init__(self, unit, fault=None):
         super().__init__(unit)
@@ -76,7 +77,30 @@ class WayBack(PtyLoader):
             return W.encode(0xFF, seq, struct.pack("<BBI", FLASH_FAULT, kind, 0x08000000 + offset))
         stream[3] += piece
         end = offset + len(piece)
+        if name == "WRITE":
+            self.land(area, start, stream[3], end == total)
         return W.encode(kind | W.REPLY_FLAG, seq, struct.pack("<IB", end, end == total))
+
+
+    def land(self, area, start, data, whole):
+        """Nothing before the first window is full (ramloader_model.py WINDOW). Then the area is unfinished and the bytes that are written
+        last are erased (ramloader/README.md "Way back"), of the app our record too; the whole stream is in the flash at its end."""
+        unit, unfinished = self.model.unit, self.model.unfinished
+        if whole:
+            unit.put(area, start, bytes(data))
+            unfinished.discard(area)
+        elif len(data) >= M.WINDOW and area not in unfinished:
+            unfinished.add(area)
+            unit.put(area, start, b"\xFF" * (M.FPGA_BLOCK if area == "fpga_a" else M.PAGE))
+            if area == "app":
+                unit.put("internal", RECORD_AT, b"\xFF" * 16)
+
+
+def same_loader(earlier):
+    """The run of the loader that `earlier` held, on a new port: its RAM and the unit are as the last command left them."""
+    loader = WayBack(earlier.model.unit)
+    loader.model = earlier.model
+    return loader
 
 
 @contextlib.contextmanager
@@ -201,26 +225,75 @@ def pieces(length):
     return -(-length // 1004)        # rl_wire.js WIRE.PIECE_BYTES
 
 
-def test_a_stop_says_what_is_written_and_whether_the_scope_may_be_switched_off():
-    slot, app = pieces(M.Unit.small().areas["fpga_a"][4]), pieces(RECORD_AT - APP_AT)
+SLOT, APP = pieces(M.Unit.small().areas["fpga_a"][4]), pieces(RECORD_AT - APP_AT)
+LANDED = pieces(M.WINDOW)            # the first piece of a WRITE that changes the flash
+BOOT_OPEN = ("With FPGA slot A and the app of the original firmware in the flash, the bootloader unfinished: do not switch the scope off, it may "
+             "not start again; leave it on USB power, take a new backup")
+NOT_READ = ("The state of the scope was not read: do not switch it off, start the loader again, then take a new backup into another folder "
+            "and run 'reowon.mjs restore %s --backup NEW_DIR' with it.\n")
+
+
+def stopped_restore(loader, paths, at, number=signal.SIGINT, tool=None):
+    return stopped(loader, at, number, "restore", paths["original"], "--backup", paths["now"], tool=tool)
+
+
+def asked_after_the_stop(loader):
+    """The requests since the last HELLO, which begins the reading of the state."""
+    return set(loader.kinds[len(loader.kinds) - loader.kinds[::-1].index("HELLO"):])
+
+
+def test_a_stop_says_what_is_in_the_flash_and_whether_the_scope_may_be_switched_off():
+    nothing = ("Stopped. Nothing of the original firmware is in the flash; the scope may be switched off (it then starts our firmware)",)
     for at, number, words in (
-            (("CHECK", 3), signal.SIGINT, ("Stopped. Nothing was written; the scope may be switched off",)),
-            (("WRITE", 3), signal.SIGTERM, ("Stopped. With nothing whole written, FPGA slot A unfinished", "may be switched off", "our firmware")),
-            (("WRITE", slot + 3), signal.SIGINT, ("FPGA slot A of the original firmware written, the app unfinished", "may be switched off", "rescue mode")),
-            (("WRITE", slot + app + 3), signal.SIGINT, ("FPGA slot A and the app of the original firmware written, the bootloader unfinished",
-                                                        "do not switch the scope off"))):
+            (("CHECK", 3), signal.SIGINT, nothing),
+            (("WRITE", LANDED - 1), signal.SIGINT, nothing),
+            (("WRITE", LANDED), signal.SIGTERM, ("Stopped. With nothing of the original firmware in the flash, FPGA slot A unfinished",
+                                                 "may be switched off", "our firmware, without an image in FPGA slot A")),
+            (("WRITE", SLOT + LANDED), signal.SIGINT, ("Stopped. With FPGA slot A of the original firmware in the flash, the app unfinished",
+                                                       "may be switched off", "rescue mode")),
+            (("WRITE", SLOT + APP + LANDED), signal.SIGINT, ("Stopped. " + BOOT_OPEN,))):
         with installed_unit() as (loader, paths, _unit):
-            told = stopped(loader, at, number, "restore", paths["original"], "--backup", paths["now"])
+            told = stopped_restore(loader, paths, at, number)
             for word in (*words, "reowon.mjs restore %s --backup NEW_DIR" % paths["original"]):
                 assert word in told, (word, told)
             assert "--pin" not in told, told
+            assert asked_after_the_stop(loader) == {"STATUS", "CRC", "READ"}, loader.kinds[-12:]
+
+
+def test_a_second_restore_that_writes_nothing_says_what_the_first_one_left():
+    with installed_unit() as (first, paths, _unit):
+        stopped_restore(first, paths, ("WRITE", SLOT + APP + LANDED))
+        with same_loader(first) as second:
+            one_sentence(restore(second, paths), "is not this scope's flash as it is now", BOOT_OPEN)
+            nothing_sent(second)
+            paths["now"] = new_backup(second, paths["tmp"])
+        with same_loader(second) as third:
+            told = stopped_restore(third, paths, ("CHECK", 3))
+            assert told.startswith("Stopped. " + BOOT_OPEN) and "WRITE" not in third.kinds, told
+
+
+def test_a_link_that_is_gone_gives_the_sentence_of_a_state_that_was_not_read():
+    for at in (("STATUS", 1), ("WRITE", SLOT + LANDED)):
+        with installed_unit() as (loader, paths, _unit):
+            loader.on_reply = lambda kind, frame, count, at=at: b"" if (kind, count) == at else frame
+            run = restore(loader, paths)
+            one_sentence(run)
+            assert run.stderr.endswith(" " + NOT_READ % paths["original"]), run.stderr
+
+
+def test_no_write_request_can_leave_while_the_state_is_read():
+    reading = "const hello = session.hello, appBase ="
+    for kind in ("WRITE", "BOOT", "COMMIT"):                             # rl_wire.js WRITE_KINDS
+        change = 'await session.ask("%s", new Uint8Array(%d)); %s' % (kind, HEAD.size, reading)
+        with changed_tool("rl_restore.js", reading, change) as tool, installed_unit() as (loader, paths, _unit):
+            assert stopped_restore(loader, paths, ("CHECK", 3), tool=tool) == "Stopped. " + NOT_READ % paths["original"]
+            assert asked_after_the_stop(loader) == set() and kind not in loader.kinds, loader.kinds[-3:]
 
 
 def test_a_fault_of_the_flash_says_the_same_after_its_own_sentence():
-    with installed_unit(fault=("WRITE", "boot", 4)) as (loader, paths, _unit):
+    with installed_unit(fault=("WRITE", "boot", LANDED + 1)) as (loader, paths, _unit):
         run = restore(loader, paths)
-        one_sentence(run, "The flash did not take the data at address 0x", "the bootloader unfinished", "do not switch the scope off",
-                     "reowon.mjs restore %s --backup NEW_DIR" % paths["original"])
+        one_sentence(run, "The flash did not take the data at address 0x", BOOT_OPEN, "reowon.mjs restore %s --backup NEW_DIR" % paths["original"])
         assert run.stdout.count("Wrote ") == 2, run.stdout
 
 

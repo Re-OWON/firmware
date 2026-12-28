@@ -65,7 +65,7 @@ const ops = {
   update: (files, unfreeze) => s.update(s.planUpdate(list(files), unfreeze), unfreeze),
   updateUnplanned: (files) => s.update(list(files).map(({area, blob}) => ({area, data: blob}))),
   uppAreas: (path) => S.updateFileAreas(path.split("/").at(-1), read(path)),
-  boot: (path, reset) => s.bootImage(read(path), reset),
+  boot: (path) => s.bootImage(read(path)),
   write: (area, path) => s.writeArea(area, read(path)),
   stream: (command, area, path) => s.stream(command, area, 0, 0, read(path)),
   setInstalled: (value) => { s.installed = value; },
@@ -237,8 +237,8 @@ def first_install(core_dir=HERE):
             assert core.unit.bytes_of(area, 0, os.path.getsize(path)) == content(path), area
         state = core.state()
         assert core.unit.layout() == state["layout"] == "ours" and state["helloLayout"] == "original"      # the table was never asked again
-        assert [(d["area"], d["length"], d["crc32"]) for d in done] == [
-            (area, os.path.getsize(files[area]), zlib.crc32(content(files[area]))) for area in ("boot", "app", "fpga_a", "drive")], done
+        assert [(d["area"], d["length"], d["crc32"]) for d in done["written"]] == [
+            (area, os.path.getsize(files[area]), zlib.crc32(content(files[area]))) for area in ("boot", "app", "fpga_a", "drive")] and done["restarted"], done
 
 
 def test_first_install_on_the_original_firmware():
@@ -249,7 +249,7 @@ def test_the_table_of_hello_alone_would_refuse_the_app_after_the_bootloader():
     with tempfile.TemporaryDirectory() as tmp, Core(M.Unit.small("original")) as core:
         core.proven(os.path.join(tmp, "b"))
         files = save(tmp, boot=boot_blob(5000, 35), app=app_blob(3000, 36), drive=blob(3000, 37))
-        core.boot(files["boot"], False)
+        core.boot(files["boot"])
         state = core.state()
         assert state["access"]["app"] == W.ACCESS_READ_ONLY and state["installed"], state
         core.write("app", files["app"])
@@ -279,7 +279,7 @@ def test_unknown_flash_is_read_only_and_says_so():
     with tempfile.TemporaryDirectory() as tmp, Core(M.Unit.small("unknown")) as core:
         core.backup(os.path.join(tmp, "b"))                                # the backup works on any flash
         files = small_install(tmp, 44)
-        for fn in (lambda: core.plan(files), lambda: core.updateUnplanned(files), lambda: core.boot(files["boot"], True),
+        for fn in (lambda: core.plan(files), lambda: core.updateUnplanned(files), lambda: core.boot(files["boot"]),
                    lambda: core.write("app", files["app"])):
             refused(fn, "neither our bootloader nor the original", "backup", "ask for help")
         assert core.ran("BOOT", "COMMIT", "PROOF", "CHECK") == [0] * 4
@@ -309,7 +309,7 @@ def test_an_equal_but_unfinished_bootloader_is_written_again():
 
 
 def test_failure_after_the_bootloader_says_what_is_left():
-    after_boot = ("The bootloader is written and confirmed", "do not switch it off", "new backup")
+    after_boot = ("The bootloader is written and confirmed", "the scope may be switched off", "new backup")
     with tempfile.TemporaryDirectory() as tmp:
         files = small_install(tmp, 51)
         with Core(M.Unit.small("original")) as core:
@@ -347,12 +347,12 @@ def test_update_order_on_a_unit_of_ours():
             for area, path in files.items():
                 assert core.unit.bytes_of(area, 0, os.path.getsize(path)) == content(path), area
         upp, app, fpga = make_upp(tmp)
-        with Core() as core:                                               # no bootloader: no restart
+        with Core() as core:                                               # no bootloader: a restart all the same
             core.proven(os.path.join(tmp, "b2"))
             log = logged_order(core.port)
             assert core.uppAreas(upp) == ["app", "fpga_a"]
-            assert len(core.update({"fpga_a": upp, "app": upp}, False)) == 2
-            assert log == INSTALL_LOG[1:3] and not core.model.gone, log
+            assert len(core.update({"fpga_a": upp, "app": upp}, False)["written"]) == 2
+            assert log == INSTALL_LOG[1:3] + INSTALL_LOG[-1:] and core.model.gone, log
             assert core.unit.bytes_of("app", 0, len(app)) == app and core.unit.bytes_of("fpga_a", 0, len(fpga.image)) == fpga.image
 
 
@@ -489,7 +489,7 @@ def test_link_cut_in_an_update_is_picked_up_or_told():
                 core.model.on_piece, faults.reopen_fails = half_cut(faults, lambda core=core: core.port), not comes_back
                 if comes_back:
                     core.update(files, False)
-                    assert core.port.reopened == 1 and core.ran("HELLO", "PROOF", "RESET") == [2, 2, 0]
+                    assert core.port.reopened == 1 and core.ran("HELLO", "PROOF", "RESET") == [2, 2, 1]
                 else:
                     refused(lambda core=core: core.update(files, False), "link to the loader was lost while writing FPGA slot A", "of 150000 bytes",
                             "Start the same step again", kind="Interrupted")
@@ -518,6 +518,86 @@ def test_link_cut_after_the_internal_flash_changed_asks_for_a_new_backup():
                 some = {area: files[area] for area in given}
                 err = refused(lambda core=core, some=some: core.update(some, False), "internal flash has changed", "new backup")
                 assert ("bootloader is written and confirmed" in str(err)) == ("boot" in given) and core.ran("RESET") == [0]
+
+
+def test_a_low_battery_behind_a_written_bootloader_reads_as_one_sequence():
+    """Charge the unit, then the new backup; a refusal before anything is written keeps the sentence of the loader's reason."""
+    with tempfile.TemporaryDirectory() as tmp:
+        files = small_install(tmp, 53)
+        with Core(M.Unit.small("original")) as core:
+            core.proven(os.path.join(tmp, "b"))
+            commit = core.model.do_commit
+
+            def commit_then_low_battery(payload):
+                reply = commit(payload)
+                core.unit.battery_mv = 3000
+                return reply
+            core.model.do_commit = commit_then_low_battery
+            told = str(refused(lambda: core.update(files, False), "the next step failed: the battery is too low to write flash. Not every file"))
+            assert told.endswith("Charge the unit, then take a new backup into another folder and write the files that are left."), told
+            assert "again" not in told and told.lower().count("charge") == 1, told
+        with Core() as core:
+            core.proven(os.path.join(tmp, "whole"))
+            core.unit.battery_mv = 3000
+            told = str(refused(lambda: core.update(files, False), kind="Refused"))
+            assert told == "The battery is too low to write flash: charge the unit and start again.", told
+
+
+def test_no_battery_reading_behind_a_written_bootloader_asks_for_the_new_backup_alone():
+    """The loader takes the old backup no more, so "try again" is not the way on; the text is the one the page shows (install cases)."""
+    with tempfile.TemporaryDirectory() as tmp:
+        files = small_install(tmp, 55)
+        with Core(M.Unit.small("original")) as core:
+            core.proven(os.path.join(tmp, "b"))
+            commit = core.model.do_commit
+
+            def commit_then_no_reading(payload):
+                reply = commit(payload)
+                core.unit.battery_mv = 0
+                return reply
+            core.model.do_commit = commit_then_no_reading
+            told = str(refused(lambda: core.update(files, False), "the next step failed: the loader got no usable reading of the battery. Not every"))
+            assert told.endswith("Take a new backup into another folder and write the files that are left."), told
+            assert not any(word in told for word in ("again", "Charge", "start the loader")), told
+
+
+def test_no_answer_before_the_restart_says_switch_off_and_on():
+    """Every file is written, then the loader refuses the check of the app, or its link goes and does not come back: the old backup is no
+    proof any more, so the same step cannot be the way on."""
+    with tempfile.TemporaryDirectory() as tmp:
+        files = small_install(tmp, 54)
+        for cause, why in (("refused", "the loader refused to tell its state"), ("link", "the link to the loader was lost")):
+            faults = M.Faults()
+            with Core(faults=faults) as core:
+                core.proven(os.path.join(tmp, cause))
+                status = core.model.do_status
+
+                def no_answer(payload, core=core, faults=faults, cause=cause, status=status):
+                    if core.unit.bytes_of("app", 0, os.path.getsize(files["app"])) != content(files["app"]):
+                        return status(payload)
+                    if cause == "refused":
+                        raise M.Refusal("WrongPhase")
+                    faults.reopen_fails = True
+                    core.port.down = True
+                    return status(payload)
+                core.model.do_status = no_answer
+                told = str(refused(lambda core=core: core.update(files, False), kind="NotRestarted"))
+                assert told == f"Every file is written, but the scope did not restart: {why}. Switch the scope off and on again.", told
+                assert core.ran("RESET") == [0]
+
+
+def test_a_lost_link_behind_a_written_bootloader_gives_one_instruction():
+    """The loader takes the old backup no more, so a new one is the instruction; whether the link comes back or not, no other one stands beside it."""
+    with tempfile.TemporaryDirectory() as tmp:
+        files = save(tmp, boot=boot_blob(5000, 40), app=app_blob(9000, 41), fpga_a=fpga_blob(150000, 42))
+        for comes_back in (True, False):
+            faults = M.Faults()
+            with Core(faults=faults) as core:
+                core.proven(os.path.join(tmp, "b%d" % comes_back))
+                core.model.on_piece, faults.reopen_fails = half_cut(faults, lambda core=core: core.port, 70 * W.PIECE_BYTES), not comes_back
+                told = str(refused(lambda core=core: core.update(files, False), "The bootloader is written and confirmed", "FPGA slot A"))
+                assert told.endswith("Take a new backup into another folder and write the files that are left."), told
+                assert told.lower().count("new backup") == 1 and "again" not in told.lower(), told
 
 
 def test_faults_at_the_confirmation_stop_the_update():
@@ -569,7 +649,7 @@ def test_a_slow_proof_and_a_slow_erase_are_waited_for():
 MUTANTS = (
     ("the app before the bootloader", 'INSTALL_ORDER = ["boot", "app",', 'INSTALL_ORDER = ["app", "boot",'),
     ("the drive before the FPGA image", '"fpga_a", "drive"];', '"drive", "fpga_a"];'),
-    ("the restart before the app", "await this.bootImage(item.data, false);", "await this.bootImage(item.data, true);"),
+    ("the restart before the app", "await this.bootImage(item.data);", 'await this.bootImage(item.data); await this.ask("RESET");'),
     ("the proof sent twice", "    let bootWritten = false;\n", "    let bootWritten = false;\n    await this.prove(this.proofCrc);\n"),
 )
 

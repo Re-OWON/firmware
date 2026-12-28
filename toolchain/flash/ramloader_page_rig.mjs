@@ -3,8 +3,9 @@
 // the page through the same Controller and the same fake port). `makeHarness` takes what the host has: the page's core `RL`, the oracle JSON
 // (USB id, baud rate) the path of the program ramloader-host and a directory for the chip files. Opens no port.
 import assert from "node:assert/strict";
+import {createHash} from "node:crypto";
 import {EngineUnit} from "../../ramloader/host/engine_unit.mjs";
-import {FakeConsole} from "./rl_start_fake.mjs";
+import {FakeConsole, makeImage} from "./rl_start_fake.mjs";
 import RLStock from "./rl_stock.js";
 import ReowonStockStream from "../ramlaunch/stock_stream.js";
 
@@ -34,14 +35,23 @@ function withBytes(image, at, bytes) {
 export const appBlob = (n, seed) => withBytes(blob(n, seed), 0, [0, 0, 1, 0x20, 1, 0x61, 0, 8]);
 export const bootBlob = (n, seed) =>
   withBytes(withBytes(blob(n, seed), 0, [0, 0, 1, 0x20, 0x45, 1, 0, 8]), 0x40, new TextEncoder().encode("REOWBOOT"));
-export const fpgaBlob = (n, seed) =>
-  withBytes(withBytes(blob(n, seed), 0x20, [0xCC, 0x55, 0xAA, 0x33]), 0x38, [0xC3, 0, 0, 6, 0, 0, 0, 1]);
+const withFpgaHeader = (image) => withBytes(withBytes(image, 0x20, [0xCC, 0x55, 0xAA, 0x33]), 0x38, [0xC3, 0, 0, 6, 0, 0, 0, 1]);
+export const fpgaBlob = (n, seed) => withFpgaHeader(blob(n, seed));
+
+export const fileOf = (name, bytes) => ({name, arrayBuffer: async () => Uint8Array.from(bytes).buffer});
+export const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
+export const RELEASE = "REOWON.UPP";
+// The loader of the release files made here, and the pin line of the page changed to name it.
+export const LOADER = makeImage();
+export const releasePin = (pagePin) => JSON.stringify({...JSON.parse(pagePin), sha256: sha256(LOADER)});
 
 
 const ORIGINAL = {bytes: 0x8004, crc: 0xD859BAE6, erasedTo: 0x7D000};   // its app: ORACLE.original_app_at
 
 export function makeHarness({RL, ORACLE, program, dir}) {
   const unit = new EngineUnit({program, dir, kinds: ORACLE.kinds, areas: ORACLE.areas, bootWriteS: ORACLE.boot_write_s});
+  const originalFpga = Buffer.from(unit.chips["fpga.bin"]);
+  withFpgaHeader(unit.chips["fpga.bin"]);            // a unit with our bootloader and app has our image in FPGA slot A, too: our whole firmware
 
   // ---------------------------------------------------------------- a Session straight on the unit (no streams, no timers)
   // `transport` is the plain {send, receive(ms)} of the tools; the port is the host of the page (clock, pin, reopen) over the same unit.
@@ -262,10 +272,11 @@ export function makeHarness({RL, ORACLE, program, dir}) {
   }
 
   /* A unit with the original firmware: a code of ORIGINAL.bytes with the CRC-32 the loader knows (the last word is solved for it, as in
-     ramloader/src/tests_layout.rs with_original_crc), the vectors of its app, a blank page 0x0800C000, no marker and no record.
+     ramloader/src/tests_layout.rs with_original_crc), the vectors of its app, a blank page 0x0800C000, no marker and no record,
+     and an image that is not ours in FPGA slot A.
      `change(internal)` alters the flash before the loader starts. */
   async function originalUnit(change = () => {}) {
-    const ours = unit.chips["internal.bin"], internal = Buffer.from(ours), code = blob(ORIGINAL.bytes - 4, 71);
+    const ours = {...unit.chips}, internal = Buffer.from(ours["internal.bin"]), code = blob(ORIGINAL.bytes - 4, 71);
     withBytes(code, 0, [0, 0, 1, 0x20, 1, 1, 0, 8]);
     let state = ~ORIGINAL.crc >>> 0;
     for (let i = 0; i < 32; i++) state = (state >>> 31 ? ((state ^ 0xEDB88320) << 1 | 1) : state << 1) >>> 0;
@@ -274,9 +285,19 @@ export function makeHarness({RL, ORACLE, program, dir}) {
     internal.writeUInt32LE((state ^ ~RL.crc32(code)) >>> 0, code.length);
     internal.set([0, 0, 1, 0x20, 1, 0xC9, 0, 8], ORACLE.original_app_at);
     change(internal);
-    unit.chips["internal.bin"] = internal;
-    try { return await newUnit(); } finally { unit.chips["internal.bin"] = ours; }
+    Object.assign(unit.chips, {"internal.bin": internal, "fpga.bin": originalFpga});
+    try { return await newUnit(); } finally { Object.assign(unit.chips, ours); }
   }
 
-  return {originalUnit, unit, DirectPort, VirtualClock, FakePort, StockPort, FakeSerial, MemDir, Rig, settle, newUnit};
+  // A release file: the header of toolchain/package/update_file.py over four parts.
+  function releaseBytes({loader = LOADER, boot = bootBlob(9000, 92), app = appBlob(3000, 93), fpga_a = fpgaBlob(20000, 94)} = {}, loadAddress = 0x08006000) {
+    const parts = [loader, boot, app, fpga_a], head = new Uint8Array(RL.UPP.HEADER), v = new DataView(head.buffer);
+    head.set(new TextEncoder().encode(ORACLE.tool.PACKAGE_MAGIC)); v.setUint32(8, RL.UPP.VERSION, true); v.setUint32(64, loadAddress, true);
+    parts.forEach((part, k) => { v.setUint32(RL.UPP.PARTS + 8 * k, part.length, true); v.setUint32(RL.UPP.PARTS + 8 * k + 4, RL.crc32(part), true); });
+    v.setUint32(RL.UPP.FIELDS, RL.crc32(head.subarray(0, RL.UPP.FIELDS)), true);
+    return Uint8Array.from(Buffer.concat([head, ...parts]));
+  }
+  const releaseFile = (parts) => fileOf(RELEASE, releaseBytes(parts));
+
+  return {releaseBytes, releaseFile, originalUnit, unit, DirectPort, VirtualClock, FakePort, StockPort, FakeSerial, MemDir, Rig, settle, newUnit};
 }

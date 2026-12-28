@@ -32,9 +32,9 @@ test("colours: every text colour on every background it is drawn on has a contra
 
 // ---- what the page allows (gates, allowedActions, blockedBy, leaveWarning, nextStep: pure functions of the state)
 const baseState = (patch = {}) => ({serialSupported: true, folderSupported: true, link: "none", busy: null, afterCommit: false, backup: "none",
-  unfreeze: false, bootConfirmed: false, files: {}, upp: null, unit: null, status: null, progress: null, message: null, error: null, written: [],
-  unwritten: null, ended: null, fileProblem: null,
-  restore: {original: null, confirmed: false, begun: false, area: null, now: null}, ...patch});
+  unfreeze: false, bootConfirmed: false, files: {}, release: null, unit: null, status: null, progress: null, message: null, error: null, written: [],
+  unwritten: null, ended: null, fileProblem: null, flash: null,
+  restore: {original: null, confirmed: false, begun: false}, ...patch});
 const FILE = {name: "x.bin", length: 100};
 const ready = (patch = {}) => baseState({link: "connected", backup: "proven", ...patch});
 
@@ -50,7 +50,7 @@ test("allowed actions: no write before a proven backup, in every state of the ba
   assert.equal(RL.allowedActions(ready({files, link: "lost", backup: "none"})).install, false);
   assert.ok(RL.blockedBy(ready({files, link: "lost"}), "install").includes("link to the scope is lost"));
   assert.ok(RL.blockedBy(ready({link: "none"}), "install").includes("not connected"));
-  assert.equal(RL.blockedBy(ready(), "install"), "Choose the files to install first.");
+  assert.equal(RL.blockedBy(ready(), "install"), "No release file is chosen: choose REOWON.UPP in step 1.");
 });
 
 test("allowed actions: no bootloader write without its confirmation; slot B only with its switch", () => {
@@ -104,6 +104,19 @@ test("leave warning: a write, the bootloader write and the time after COMMIT; no
   assert.equal(RL.leaveWarning(ready({unwritten: "rest", files: {drive: FILE}})), null);
 });
 
+test("leave warning: its heading keeps the scope on exactly where the sentence does not say that it may be switched off", () => {
+  const KEEP = "Do not unplug the scope and do not close this page.", OFF = "The firmware on the scope is not complete.";
+  const flash = (boot, sentence) => ({fpga_a: "original", app: "none", boot, sentence}), begun = {original: null, confirmed: false, begun: true};
+  for (const [patch, heading] of [[{unwritten: "app"}, OFF], [{unwritten: "app", busy: "install", files: {app: FILE}}, KEEP], [{unwritten: "app", afterCommit: true}, KEEP],
+    [{busy: "restore"}, KEEP], [{restore: begun, flash: null}, KEEP], [{restore: begun, flash: flash("ours", "the scope may be switched off")}, OFF],
+    [{restore: begun, flash: flash("none", "do not switch the scope off")}, KEEP], [{flash: flash("none", "do not switch the scope off")}, KEEP]]) {
+    const s = ready(patch);
+    assert.ok(RL.leaveWarning(s));
+    assert.equal(RL.leaveHeading(s), heading, JSON.stringify(patch));
+    if (heading === KEEP && !s.busy) assert.ok(!RL.leaveWarning(s).includes("may be switched off"));
+  }
+});
+
 test("next step: one plain sentence for every state of the page, in the order of the work", () => {
   const next = (patch) => RL.nextStep(baseState(patch));
   assert.equal(next({serialSupported: false}).id, "unsupported");
@@ -129,7 +142,7 @@ test("next step: one plain sentence for every state of the page, in the order of
   assert.equal(next({...on, backup: "proven", files: {boot: FILE}, fileProblem: "Bad file."}).id, "fixFiles");
   assert.equal(next({...on, backup: "stale", unwritten: "app", files: {app: FILE}}).text, REST_LEFT);
   same(next({...on, backup: "proven", unwritten: "app", files: {drive: FILE}}),
-    {id: "chooseFiles", text: "The scope has no complete firmware: choose the update file REOWON.UPP or the file of the app."});
+    {id: "chooseFiles", text: "The scope has no complete firmware: choose the release file REOWON.UPP in step 1."});
   for (const s of [{}, {link: "lost"}, on, {...on, backup: "saved"}, {...on, backup: "proven", files: {boot: FILE}}]) plain(next(s).text);
 });
 
@@ -174,10 +187,10 @@ test("battery: the row shows volts, and no value when the last reading did not c
 
 test("single files: the files of the closed Single files are named in one line, those of the other rows are not", () => {
   const file = (name) => ({name, length: 100});
-  const line = (files, upp = null) => RL.singleFilesLine(ready({files, upp}));
-  for (const s of [line({}), line({boot: file("boot.bin")}), line({app: file("R.UPP"), fpga_a: file("R.UPP")}, {name: "R.UPP", areas: ["app", "fpga_a"]})]) assert.equal(s, null);
-  assert.equal(plain(line({fpga_a: file("fpga.bin"), app: file("fw.bin"), boot: file("boot.bin")})), "Install writes these single files: the app (fw.bin), FPGA slot A (fpga.bin).");
-  assert.equal(line({app: file("R.UPP"), drive: file("drive.bin")}, {name: "R.UPP", areas: ["app"]}), "Install writes these single files: the drive (drive.bin).");
+  const line = (files, release = null) => RL.singleFilesLine(ready({files, release}));
+  for (const s of [line({}), line({boot: file("boot.bin")}), line({app: file("R.UPP"), fpga_a: file("R.UPP")}, file("R.UPP"))]) assert.equal(s, null);
+  assert.equal(plain(line({fpga_b: file("b.bin"), drive: file("drive.bin"), app: file("R.UPP")})), "Install writes these single files: the drive (drive.bin), FPGA slot B (b.bin).");
+  assert.equal(line({app: file("R.UPP"), drive: file("drive.bin")}, file("R.UPP")), "Install writes these single files: the drive (drive.bin).");
   // the page draws it right behind the details, where its style hides it while they are open
   assert.match(html, /areaRow\("fpga_b", .*\[slotBSwitch\]\)\)\),\n +el\("p", \{class: "small when-closed", "data-id": "singleFiles"\}\),/);
   assert.ok(html.includes("details[open] + .when-closed { display: none; }"));
@@ -188,7 +201,7 @@ test("single files: the files of the closed Single files are named in one line, 
 test("sentences: the title, the lead and the card Install", () => {
   for (const sentence of ["<title>Re:OWON installer</title>", "<h1>Re:OWON installer</h1>",
     "Install or update the Re:OWON firmware on the scope, over the USB cable. This page runs on your computer and sends nothing anywhere.",
-    "Choose the update file (REOWON.UPP). For the first install choose the bootloader file too. Everything is written in one go and read back.",
+    "Install writes the bootloader, the app and FPGA slot A of the release file in one go and reads them back. A bootloader that the scope has already is not written again.",
     "The bootloader starts everything else. If the cable or the battery fails while it is written, the scope may not start again.",
     "I understand that the scope may not start again if this step is interrupted."]) assert.equal(html.split(sentence).length, 2, sentence);
 });
