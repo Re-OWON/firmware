@@ -453,8 +453,8 @@ multiboot.py	slot.eq(key_b)	slot.eq(slot | key_b)	product	reload: key A with a d
 # reload trigger: a value that is no key does not release
 multiboot.py	self.rebootn.eq(~(key & (key_b == slot)))	self.rebootn.eq(~(key & (key_b == slot)) & (key | self.rebootn))	product	reload: release with a double NWE edge
 
-# the same fault, seen in the next row
-multiboot.py	self.rebootn.eq(~(key & (key_b == slot)))	self.rebootn.eq(~(key & (key_b == slot)) & (key | self.rebootn))	product	reload: release with all PLL clocks stopped
+# reload trigger: a value that is no key does not release slot A
+multiboot.py	self.rebootn.eq(~(key & (key_b == slot)))	self.rebootn.eq(~(key & (key_b == slot)) & (key | self.rebootn | slot))	product	reload: release with all PLL clocks stopped
 
 # reload trigger: every key fires, whichever slot is selected
 multiboot.py	self.rebootn.eq(~(key & (key_b == slot)))	self.rebootn.eq(~key)	product	reload: the second key B selects slot B without a pulse
