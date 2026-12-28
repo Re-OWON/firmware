@@ -27,7 +27,8 @@ import ramloader as R  # noqa: E402
 import ramloader_model as M  # noqa: E402
 import ramloader_wire as W  # noqa: E402
 from ramloader_test import logged_order  # noqa: E402
-from reowon_rig import LOADER, changed_tool, loader_image, pin_of, pinned_tool, release, tool_copy  # noqa: E402
+from reowon_rig import (  # noqa: E402
+    LOADER, changed_tool, loader_image, pin_of, pinned_tool, release, tool_copy)
 
 NODE = shutil.which("node")
 NODE_SECONDS = 60
@@ -339,8 +340,8 @@ def test_install_with_a_drive_image_and_the_switch_of_slot_b():
             with open(path, "rb") as f:
                 parts[name.replace("-", "_")] = f.read()
         holds(unit, parts)
-        # the install changed the internal flash: the backup is not a fresh one any more, and the loader
-        # takes it for no proof
+        # the install changed the internal flash: the backup is not a fresh one any more, and the
+        # loader takes it for no proof
         loader.model.gone = False
         writes = loader.model.executed["WRITE"]
         one_sentence(reowon(loader, "install", upp, "--backup", backup), "backup", "another state")
