@@ -59,8 +59,9 @@ impl TimingResult {
         self.missed().is_some() || span * 10 < periods * 23 * SUB as u64
     }
 
-    /// Time from the first to the last rising edge (1/256 steps, > 0) and the periods in it (>= 1).
-    /// None with fewer than two rising edges, with missed or with uneven cycles.
+    /// Time from the first to the last rising edge (1/256 steps) and the periods in it (>= 1): at
+    /// least 2.3 steps per period (`misses_cycles`), so both are divisors. None with fewer than two
+    /// rising edges, with missed or with uneven cycles.
     pub fn periods(&self) -> Option<(u64, u64)> {
         let regular = self.no_period.is_none() && !self.misses_cycles();
         Some(self.rise_span()).filter(|&(_, periods)| periods > 0 && regular)
@@ -1486,6 +1487,17 @@ mod tests {
         let (span, periods) = t.periods().expect("2.6 steps per period is read");
         let p = span as f64 / periods as f64 / SUB as f64;
         assert!((p - 2.6).abs() <= 0.026, "period {p}");
+    }
+
+    /// Whoever divides by the span or the number of periods never divides by 0, also for edges
+    /// that all lie at one time.
+    #[test]
+    fn periods_are_no_shorter_than_two_steps() {
+        for (rising, last_rise) in [(0, 0), (1, 0), (2, 0), (3, -5), (3, 4 * SUB), (3, 5 * SUB)] {
+            let t = TimingResult { rising, last_rise, ..TimingResult::default() };
+            let want = (last_rise == 5 * SUB).then_some((5 * SUB as u64, 2));
+            assert_eq!(t.periods(), want, "{rising} edges to {last_rise}");
+        }
     }
 
     /// PEAK pairs of pulses narrower than one pair (base, top) never rise above their mid: the pair

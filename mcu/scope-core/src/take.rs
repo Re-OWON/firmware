@@ -126,7 +126,7 @@ pub use steps::{Error, Owner, Purpose, Step, arena_owner, part_window, record_wi
 /// Most entries of a take list: the first read of display, decode, measure and FFT, the second read
 /// of measure and FFT, the replay of the FFT input codes, the late compute. A run that measures
 /// Math and the channels has no FFT take: display, decode and two entries for each of the two
-/// measures.
+/// measures. No plan has more than 7 (test `take_list_fits_with_decode`).
 const TAKES_MAX: usize = 8;
 
 /// Step sequence of one take run; `current` is the step to run in this pass, `done` advances after
@@ -292,19 +292,18 @@ impl Plan {
     }
 
     /// The display take reads `read` (`chan_math::display_read`: the Math LPF's read of the display
-    /// window). Before the first step only; a later call changes nothing.
+    /// window). Before the first step only; a later call changes nothing. A read that is no PASS
+    /// window from at most 65535 samples before the display's take on is not one of the filter's:
+    /// the take stays the display window's own.
     pub fn set_display_read(&mut self, read: Window) {
         if (self.cursor.entry, self.cursor.at) != (0, 0) {
             return;
         }
         let lead = crate::window::take_window(&self.cfg.display).first() - read.first();
-        debug_assert!(
-            read == self.cfg.display
-                || read.mode == Mode::Pass && (0..=i32::from(u16::MAX)).contains(&lead),
-            "{read:?}"
-        );
-        self.display_read =
-            if read == self.cfg.display { (0, 0) } else { (lead as u16, read.win_len) };
+        self.display_read = match u16::try_from(lead) {
+            Ok(lead) if read != self.cfg.display && read.mode == Mode::Pass => (lead, read.win_len),
+            _ => (0, 0),
+        };
         self.display_paired = true;
         self.cache_takes();
     }
@@ -987,6 +986,25 @@ mod tests {
                 rewindow: false
             }
         );
+    }
+
+    /// A read that starts after the display's take, or too far before it, or is no PASS window
+    /// leaves the display's own take.
+    #[test]
+    fn a_display_read_of_another_window_is_not_taken() {
+        let win = Window::new(Mode::Zip(10), 70_000, 600);
+        let plan =
+            || Plan::new(Config { display: win, ..cfg(4000, [true, true], false, None) }).unwrap();
+        let own = plan().display_take();
+        for read in [
+            Window::new(Mode::Pass, 70_001, 3000),
+            Window::new(Mode::Pass, 70_000 - 65_536, 3000),
+            Window::new(Mode::Zip(10), 69_000, 700),
+        ] {
+            let mut p = plan();
+            p.set_display_read(read);
+            assert_eq!(p.display_take(), own, "{read:?}");
+        }
     }
 
     /// `set_display_read` (the Math LPF's read of a ZIP display: PASS, its span + lead) is the

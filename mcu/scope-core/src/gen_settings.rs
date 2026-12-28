@@ -1371,6 +1371,16 @@ mod tests {
         assert_eq!(s.modulation().dev_hz(), 999);
     }
 
+    /// `Field::HighZ` reads and sets the load kind the F2 key switches.
+    #[test]
+    fn high_z_field_is_the_load_kind() {
+        let mut s = GenSettings::new();
+        for on in [true, false] {
+            assert!(s.set(Field::HighZ, i64::from(on)));
+            assert_eq!((s.high_z(), s.get(Field::HighZ)), (on, i64::from(on)));
+        }
+    }
+
     /// A sweep stops at the shape's top frequency: a Stop above it is cut at the set, at the step
     /// and when the shape changes with the Stop kept.
     #[test]
