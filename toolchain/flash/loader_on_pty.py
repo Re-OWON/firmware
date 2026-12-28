@@ -115,6 +115,15 @@ def payload_of(frame):
     return frame[wire().HEADER_LEN:-wire().CRC_LEN]
 
 
+def sequence_of(frame):
+    return int.from_bytes(frame[len(wire().SYNC) + 1:wire().HEADER_LEN - 2], "little")
+
+
+def request(kind_name, sequence, payload=b""):
+    """The frame of a request, as rl_wire.js encode makes it."""
+    return with_payload(wire().SYNC + struct.pack("<BHH", wire().KINDS[kind_name], sequence, 0) + bytes(wire().CRC_LEN), payload)
+
+
 def with_payload(frame, payload):
     """The frame with another payload, its length and CRC-32 right."""
     changed = frame[:wire().HEADER_LEN - 2] + struct.pack("<H", len(payload)) + payload
