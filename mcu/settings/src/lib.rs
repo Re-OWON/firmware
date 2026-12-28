@@ -2,9 +2,9 @@
 //! `fat`); `no_std`. Never TABLE.BIN: that is the original firmware's calibration working copy.
 //! Main items: `Store` (open / load / save / slot recall), `Saved` / `State` (what is stored),
 //! `encode` / `decode`, `blocks` (the calibration values and the generator state behind the
-//! record), `upgrade_record` (the bootloader's status page), `crash_count` (restarts by the
-//! watchdog, shared with the bootloader) and `loader_image` (the header and the check of the RAM
-//! loader's image, shared with its starters). The fw glue is fw/src/settings_io.rs. Host tests
+//! record), `crash_count` (restarts by the watchdog, shared with the bootloader) and `loader_image`
+//! (the header and the check of the RAM loader's image, shared with its starters). The fw glue is
+//! fw/src/settings_io.rs. Host tests
 //! (cwd `mcu/`): `cargo test -p settings --target x86_64-unknown-linux-gnu` (need dosfstools +
 //! mtools). File format and load / save rules: below the attributes.
 #![cfg_attr(not(test), no_std)]
@@ -39,8 +39,6 @@
 // in-place sector rewrites. Every save and recall first checks the file against a host change
 // (another entry, chain or record -> remount + lookup + re-read both headers once, never a create).
 // The saved reference waveforms R1 to R4 (SYSTEM/NREF.BIN, same file rules) = module `nref`.
-// `upgrade_record` is here because the app (fw/src/status_page.rs) and the bootloader
-// (boot/src/update.rs) share it.
 
 mod blocks;
 pub mod calib;
@@ -51,8 +49,6 @@ pub mod loader_take;
 pub mod nref;
 mod store;
 pub mod table;
-pub mod update_file;
-pub mod upgrade_record;
 
 use fat::Sector;
 use scope_core::acq::Sweep;

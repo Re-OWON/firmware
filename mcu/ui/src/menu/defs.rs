@@ -55,10 +55,6 @@ acts! {
     FactorySetting,
     SelfCal,
     About,
-    /// The new app's firmware-upgrade entry (= console ARM).
-    Upgrade,
-    /// A press on the Upgrade item while armed (= console DISARM; no confirm: the safe direction).
-    UpgradeDisarm,
     /// No action, the key of the lane-1 owner note ("FFT off" on the Math item, "Math off" on the
     /// FFT item): choosing one owner of span lane 1 switches the previous one off
     /// (spans::LaneOwner).
@@ -137,8 +133,6 @@ impl Act {
             | Act::DefaultSetting
             | Act::SelfCal
             | Act::About
-            | Act::Upgrade
-            | Act::UpgradeDisarm
             | Act::Lane1
             | Act::LogStop
             | Act::Hold
@@ -158,24 +152,6 @@ impl Act {
     /// The act with number `code`, None = no such act.
     pub fn from_code(code: u8) -> Option<Act> {
         Self::ALL.get(code as usize).copied()
-    }
-}
-
-/// What the Upgrade item shows: the bootloader's update flag (status page word 2) in
-/// `MenuInputs::upgrade`, from three writers: `effects` on a written flag, the fw after a console
-/// ARM/DISARM, and the fw's poll (an arm from an earlier boot, a flag changed elsewhere).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum UpgradeState {
-    Idle = 0,
-    Armed = 1,
-    /// The flag word is neither 0/erased nor 1 (unknown bootloader state).
-    Error = 2,
-}
-
-impl UpgradeState {
-    /// The number of the value in the console records (a new variant gets the next free one).
-    pub const fn wire_code(self) -> u8 {
-        self as u8
     }
 }
 
@@ -1287,7 +1263,7 @@ pub static SYSTEM_DISPLAY: MenuDef = MenuDef {
 pub static SYSTEM_SYSTEM: MenuDef = MenuDef {
     id: MenuId::SystemSystem,
     name: "System",
-    // One page: Shutdown, About, Upgrade, Unsafe drive, no Next. Feature decision (memory
+    // One page: Shutdown, About, Unsafe drive, no Next. Feature decision (memory
     // feature-decisions): no CJK, English only, so no Language item.
     pages: &[[
         Item::Choice {
@@ -1296,8 +1272,8 @@ pub static SYSTEM_SYSTEM: MenuDef = MenuDef {
             options: &["10min", "30min", "60min", "Unlimited"],
         },
         Item::Action { title: "About", label: "", act: Act::About, confirm: false },
-        Item::Action { title: "Upgrade", label: "", act: Act::Upgrade, confirm: true },
         Item::Action { title: "Unsafe", label: "drive", act: Act::Unsafe, confirm: true },
+        Item::Empty,
     ]],
 };
 

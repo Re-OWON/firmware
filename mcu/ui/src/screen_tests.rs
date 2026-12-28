@@ -515,13 +515,20 @@ fn overlay_panels_show_on_the_dmm_and_gen_pages() {
     }
 }
 
+/// System > Display, the page with the Turned-on item.
+fn open_turned_on_page(o: &mut Own) {
+    for key in [menu::Key::System, menu::Key::F1, menu::Key::F4] {
+        o.menu.key(key, 0);
+    }
+    assert!(o.menu.is_open());
+}
+
 #[test]
 fn dirty_menu_bar_items_mark_the_bar() {
     let mut o = own();
-    o.menu.key(menu::Key::Ch1, 0);
-    assert!(o.menu.is_open());
+    open_turned_on_page(&mut o);
     let a = drawn(&view(&o, Page::Scope, Overlay::None));
-    o.menu.menu.set_inputs(o.menu.menu.inputs().with_upgrade(menu::UpgradeState::Armed));
+    o.menu.menu.set_inputs(o.menu.menu.inputs().with_on_ms(120_000));
     assert_eq!(
         screen::dirty(&a, &drawn(&view(&o, Page::Scope, Overlay::None))),
         rows(screen::MENU_ROWS)
@@ -539,11 +546,10 @@ fn dirty_menu_bar_items_mark_the_bar() {
 #[test]
 fn dirty_dmm_page_marks_only_the_menu_bar_and_the_power_symbol() {
     let mut o = own();
-    o.menu.key(menu::Key::Ch1, 0);
-    assert!(o.menu.is_open());
+    open_turned_on_page(&mut o);
     let a = drawn(&view(&o, Page::Dmm, Overlay::None));
-    // a menu-Bar-only change (the Upgrade item): the bar rows
-    o.menu.menu.set_inputs(o.menu.menu.inputs().with_upgrade(menu::UpgradeState::Armed));
+    // a menu-Bar-only change (the Turned-on minute): the bar rows
+    o.menu.menu.set_inputs(o.menu.menu.inputs().with_on_ms(120_000));
     let v = view(&o, Page::Dmm, Overlay::None);
     assert_eq!(screen::dirty(&a, &drawn(&v)), rows(screen::MENU_ROWS));
     // a shown power change (3 bars -> 0 bars): the top bar rows alone
@@ -595,11 +601,10 @@ fn selfcal_run_panel_stands_on_every_live_page() {
 #[test]
 fn dirty_gen_page_marks_only_the_menu_bar_and_the_power_symbol() {
     let mut o = own();
-    o.menu.key(menu::Key::Ch1, 0);
-    assert!(o.menu.is_open());
+    open_turned_on_page(&mut o);
     let a = drawn(&view(&o, Page::Gen, Overlay::None));
-    // a menu-Bar-only change (the Upgrade item): the bar rows
-    o.menu.menu.set_inputs(o.menu.menu.inputs().with_upgrade(menu::UpgradeState::Armed));
+    // a menu-Bar-only change (the Turned-on minute): the bar rows
+    o.menu.menu.set_inputs(o.menu.menu.inputs().with_on_ms(120_000));
     let v = view(&o, Page::Gen, Overlay::None);
     assert_eq!(screen::dirty(&a, &drawn(&v)), rows(screen::MENU_ROWS));
     // a shown power change (3 bars -> 0 bars): the top bar rows alone

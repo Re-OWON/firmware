@@ -1,7 +1,6 @@
 //! Host tests of the soft-key menu (ui/src/menu/).
 extern crate std;
 use crate::menu::*;
-use crate::power_floor::Low;
 use crate::softkeys::{BOX_CHARS, MENU_Y0, box_cols};
 // the menu with its two owners (choices, FFT options) in one value: the test calls stay as they
 // were
@@ -370,12 +369,12 @@ fn retired_settings_keep_their_slots_and_clamp() {
 }
 
 #[test]
-fn submenu_confirm_and_upgrade_entry() {
+fn submenu_confirm_entry() {
     let mut m = Menu::new();
     m.key(Key::System, 0);
     m.key(Key::F2, 0);
     assert!(core::ptr::eq(m.current().unwrap().0, &raw const SYSTEM_SYSTEM));
-    assert_eq!(m.key(Key::F3, 0), Event::Redraw, "Upgrade: first press arms");
+    assert_eq!(m.key(Key::F3, 0), Event::Redraw, "Unsafe drive: first press asks");
     assert_eq!(m.confirm_slot(), Some(2));
     assert_eq!(
         m.key(Key::F3, CONFIRM_MIN_MS - 1),
@@ -385,8 +384,8 @@ fn submenu_confirm_and_upgrade_entry() {
     assert_eq!(m.confirm_slot(), Some(2), "the prompt stays");
     assert_eq!(
         m.key(Key::F3, CONFIRM_MIN_MS),
-        Event::Do(Act::Upgrade),
-        "second press = the FW-upgrade entry (ARM)"
+        Event::Do(Act::Unsafe),
+        "second press carries it out"
     );
     assert_eq!(m.key(Key::F3, 500), Event::Redraw, "re-arms after it ran");
     assert_eq!(m.key(Key::F2, 600), Event::Do(Act::About), "another key disarms and acts");
@@ -1027,8 +1026,8 @@ fn acquisition_peak_choice_and_64k_cap() {
     assert!(!length_64k_allowed(&k.values(), false));
 }
 
-/// System > System, the one page (Shutdown F1, About F2, Upgrade F3) at `t`..`t + 10`.
-pub(crate) fn open_upgrade_page(m: &mut Menu, t: u32) {
+/// System > System, the one page (Shutdown F1, About F2, Unsafe drive F3) at `t`..`t + 10`.
+pub(crate) fn open_system_page(m: &mut Menu, t: u32) {
     m.key(Key::System, t);
     m.key(Key::F2, t + 10);
     assert!(
@@ -1041,276 +1040,16 @@ pub(crate) fn bar(m: &Menu) -> std::boxed::Box<crate::Image> {
     crate::tests::image(|b| draw(b, &bar_view(m)))
 }
 
-/// Upgrade-review the flag state redraws the bar only when it changed and the Upgrade item is on
-/// screen.
-#[test]
-fn upgrade_input_reports_redraw_only_on_the_open_page() {
-    let mut m = Menu::new();
-    assert_eq!(m.upgrade(), UpgradeState::Idle, "power-on default");
-    assert!(
-        !m.menu.set_inputs_changed(m.menu.inputs().with_upgrade(UpgradeState::Armed)),
-        "menu closed: no redraw"
-    );
-    assert_eq!(m.upgrade(), UpgradeState::Armed, "the state is kept anyway");
-    m.key(Key::System, 0);
-    assert!(
-        !m.menu.set_inputs_changed(m.menu.inputs().with_upgrade(UpgradeState::Idle)),
-        "System top page: Upgrade not shown"
-    );
-    m.key(Key::F2, 10);
-    assert!(
-        m.menu.set_inputs_changed(m.menu.inputs().with_upgrade(UpgradeState::Armed)),
-        "changed on the open page"
-    );
-    assert!(
-        !m.menu.set_inputs_changed(m.menu.inputs().with_upgrade(UpgradeState::Armed)),
-        "same state: no redraw"
-    );
-    assert!(m.menu.set_inputs_changed(m.menu.inputs().with_upgrade(UpgradeState::Error)));
-    assert!(m.menu.set_inputs_changed(m.menu.inputs().with_upgrade(UpgradeState::Idle)));
-}
-
-/// Upgrade-review Idle arms through the confirm prompt; Armed disarms with one press.
-#[test]
-fn armed_upgrade_press_disarms_without_confirm() {
-    let mut m = Menu::new();
-    open_upgrade_page(&mut m, 0);
-    assert_eq!(m.key(Key::F3, 100), Event::Redraw, "Idle: first press prompts");
-    assert_eq!(m.key(Key::F3, 100 + CONFIRM_MIN_MS - 1), Event::Ignored, "too soon");
-    assert_eq!(
-        m.key(Key::F3, 100 + CONFIRM_MIN_MS),
-        Event::Do(Act::Upgrade),
-        "confirmed >= 400 ms later"
-    );
-    m.menu.set_inputs(m.menu.inputs().with_upgrade(UpgradeState::Armed));
-    assert_eq!(m.key(Key::F3, 1_000), Event::Do(Act::UpgradeDisarm), "Armed: one press");
-    assert_eq!(m.confirm_slot(), None, "no confirm prompt");
-    m.menu.set_inputs(m.menu.inputs().with_upgrade(UpgradeState::Error));
-    assert_eq!(m.key(Key::F3, 3_000), Event::Redraw, "Error: the confirm flow as Idle");
-    assert_eq!(m.key(Key::F3, 3_000 + CONFIRM_MIN_MS), Event::Do(Act::Upgrade));
-}
-
-/// Counting `Effects` for the menu-effects tests.
-struct CountingFx {
-    floor: Result<(), crate::power_floor::Low>,
-    write_error: Option<FlagError>,
-    /// The update flag as written (what the fw's poll would read back); a failed write leaves it.
-    flag: bool,
-    arm_calls: u32,
-    disarm_calls: u32,
-    about_calls: u32,
-}
-
-impl CountingFx {
-    fn new(floor: Result<(), crate::power_floor::Low>) -> Self {
-        CountingFx {
-            floor,
-            write_error: None,
-            flag: false,
-            arm_calls: 0,
-            disarm_calls: 0,
-            about_calls: 0,
-        }
-    }
-}
-
-impl Effects for CountingFx {
-    fn about_open(&mut self) {
-        self.about_calls += 1;
-    }
-    fn flash_floor(&mut self) -> Result<(), crate::power_floor::Low> {
-        self.floor
-    }
-    fn set_update_flag(&mut self, armed: bool) -> Result<(), FlagError> {
-        if armed {
-            self.arm_calls += 1;
-        } else {
-            self.disarm_calls += 1;
-        }
-        if self.write_error.is_none() {
-            self.flag = armed;
-        }
-        self.write_error.map_or(Ok(()), Err)
-    }
-}
-
-/// `Menu::key` then `effects`, as the fw `menu_key` does: the event and the Upgrade result.
-fn press_fx(m: &mut Menu, fx: &mut CountingFx, key: Key, t: u32) -> (Event, Option<UpgradeResult>) {
-    let event = m.key(key, t);
-    (event, effects(m, event, fx))
-}
-
-/// The two F3 presses of the Upgrade box at `t` and `t + CONFIRM_MIN_MS`: the prompt, then the arm.
-fn arm(m: &mut Menu, fx: &mut CountingFx, t: u32) -> (Event, Option<UpgradeResult>) {
-    assert_eq!(press_fx(m, fx, Key::F3, t), (Event::Redraw, None));
-    press_fx(m, fx, Key::F3, t + CONFIRM_MIN_MS)
-}
-
-/// The press after the confirm, inside `CONFIRM_MIN_MS` (a bounce or a double tap), leaves
-/// the Upgrade armed;
-/// the one after the window switches it off.
-#[test]
-fn third_upgrade_press_within_the_confirm_window_leaves_it_armed() {
-    let mut m = Menu::new();
-    open_upgrade_page(&mut m, 0);
-    let mut fx = CountingFx::new(Ok(()));
-    let t = 100 + CONFIRM_MIN_MS;
-    assert_eq!(arm(&mut m, &mut fx, 100), (Event::Do(Act::Upgrade), Some(UpgradeResult::Armed)));
-    assert_eq!(press_fx(&mut m, &mut fx, Key::F3, t + CONFIRM_MIN_MS - 1), (Event::Ignored, None));
-    assert_eq!((fx.arm_calls, fx.disarm_calls, fx.flag), (1, 0, true), "still armed, one write");
-    assert_eq!(m.upgrade(), UpgradeState::Armed);
-    // the window runs from the arming press, not from the ignored bounce (11 ms before): a press
-    // after it disarms
-    assert_eq!(
-        press_fx(&mut m, &mut fx, Key::F3, t + CONFIRM_MIN_MS + 10),
-        (Event::Do(Act::UpgradeDisarm), Some(UpgradeResult::Disarmed))
-    );
-}
-
-/// Only the F key that armed the Upgrade makes a press a bounce; a press within
-/// `CONFIRM_MIN_MS` of an unrelated key, but later than that after the arming press, disarms.
-#[test]
-fn upgrade_bounce_guard_counts_the_arming_key_only() {
-    let mut m = Menu::new();
-    open_upgrade_page(&mut m, 0);
-    let mut fx = CountingFx::new(Ok(()));
-    let t = 100 + CONFIRM_MIN_MS;
-    assert_eq!(arm(&mut m, &mut fx, 100), (Event::Do(Act::Upgrade), Some(UpgradeResult::Armed)));
-    // an unrelated key (Auto) 100 ms before the press
-    let (_, _) = press_fx(&mut m, &mut fx, Key::Auto, t + CONFIRM_MIN_MS + 100);
-    assert_eq!(
-        press_fx(&mut m, &mut fx, Key::F3, t + CONFIRM_MIN_MS + 150),
-        (Event::Do(Act::UpgradeDisarm), Some(UpgradeResult::Disarmed))
-    );
-}
-
-/// Box-lag review the Upgrade box follows the flag on the press that wrote it (no fw poll, no hand
-/// `set_inputs` between the presses). Reference pictures: a fresh menu with the state / note set by
-/// hand.
-#[test]
-fn upgrade_box_follows_the_written_flag_and_the_effects_count() {
-    let reference = |state: UpgradeState, note: Option<&'static str>| {
-        let mut r = Menu::new();
-        open_upgrade_page(&mut r, 0);
-        r.menu.set_inputs(r.menu.inputs().with_upgrade(state));
-        if let Some(n) = note {
-            r.set_note(Act::Upgrade, n);
-        }
-        bar(&r)
-    };
-    let (armed, plain) =
-        (reference(UpgradeState::Armed, None), reference(UpgradeState::Idle, None));
-    assert_ne!(armed.as_bytes(), plain.as_bytes());
-    // (a) two confirmed presses: Armed, the box says "Armed"
-    let mut m = Menu::new();
-    open_upgrade_page(&mut m, 0);
-    let mut fx = CountingFx::new(Ok(()));
-    assert_eq!(arm(&mut m, &mut fx, 100), (Event::Do(Act::Upgrade), Some(UpgradeResult::Armed)));
-    assert!(fx.flag);
-    assert_eq!(m.upgrade(), UpgradeState::Armed);
-    assert_eq!(bar(&m).as_bytes(), armed.as_bytes(), "(a) box 'Armed' right after the arm press");
-    // (c) leave the page (menu time) and open it again: still "Armed"
-    assert!(m.tick(100 + CONFIRM_MIN_MS + 60_000), "menu closed");
-    open_upgrade_page(&mut m, 100_000);
-    assert_eq!(bar(&m).as_bytes(), armed.as_bytes(), "(c) re-entered page shows 'Armed'");
-    // (b) the next single press disarms: one arm write in all, the box plain
-    assert_eq!(
-        press_fx(&mut m, &mut fx, Key::F3, 101_000),
-        (Event::Do(Act::UpgradeDisarm), Some(UpgradeResult::Disarmed))
-    );
-    assert_eq!((fx.arm_calls, fx.disarm_calls, fx.flag), (1, 1, false));
-    assert_eq!(m.upgrade(), UpgradeState::Idle);
-    assert_eq!(bar(&m).as_bytes(), plain.as_bytes(), "(b) box plain right after the disarm press");
-    // (d) a failed arm write: state Idle, the box shows "ERR"
-    let mut m = Menu::new();
-    open_upgrade_page(&mut m, 0);
-    let mut fx = CountingFx::new(Ok(()));
-    fx.write_error = Some(FlagError::Verify);
-    assert_eq!(
-        arm(&mut m, &mut fx, 100),
-        (Event::Do(Act::Upgrade), Some(UpgradeResult::Failed(FlagError::Verify)))
-    );
-    assert_eq!((fx.arm_calls, fx.flag, m.upgrade()), (1, false, UpgradeState::Idle));
-    assert_eq!(m.note(Act::Upgrade), Some("ERR"));
-    assert_eq!(
-        bar(&m).as_bytes(),
-        reference(UpgradeState::Idle, Some("ERR")).as_bytes(),
-        "(d) box 'ERR'"
-    );
-    assert_ne!(bar(&m).as_bytes(), plain.as_bytes());
-}
-
-/// One flag write per confirmed press, none for a prompt, a bounce or a refusal.
-#[test]
-fn upgrade_presses_write_the_flag_once_or_not_at_all() {
-    // confirmed arm above the floor (the value is `app::low_battery`'s):
-    // exactly one write; the first and a too-soon press: none
-    let mut m = Menu::new();
-    open_upgrade_page(&mut m, 0);
-    let mut fx = CountingFx::new(Ok(()));
-    assert_eq!(press_fx(&mut m, &mut fx, Key::F3, 100).1, None);
-    assert_eq!(press_fx(&mut m, &mut fx, Key::F3, 100 + CONFIRM_MIN_MS - 1).1, None);
-    assert_eq!((fx.arm_calls, fx.disarm_calls), (0, 0), "prompt and bounce: no write");
-    assert_eq!(
-        press_fx(&mut m, &mut fx, Key::F3, 100 + CONFIRM_MIN_MS).1,
-        Some(UpgradeResult::Armed)
-    );
-    assert_eq!((fx.arm_calls, fx.disarm_calls), (1, 0));
-    assert_eq!(m.note(Act::Upgrade), None);
-    assert_eq!(m.upgrade(), UpgradeState::Armed, "the written flag sets the state");
-    // below the floor and unreadable: no write, a note in the box (a menu of its own: `m` is armed
-    // now)
-    for (battery, note) in [(Err(Low::Below(3499)), "Low bat"), (Err(Low::NoReading), "Bat ?")] {
-        let mut idle = Menu::new();
-        open_upgrade_page(&mut idle, 0);
-        let mut fx = CountingFx::new(battery);
-        assert_eq!(arm(&mut idle, &mut fx, 1_000).1, Some(UpgradeResult::LowBattery));
-        assert_eq!((fx.arm_calls, fx.disarm_calls), (0, 0), "{battery:?}: refused");
-        assert_eq!(idle.note(Act::Upgrade), Some(note));
-        assert_eq!(idle.upgrade(), UpgradeState::Idle, "{battery:?}: refused, state kept");
-    }
-    // armed (by the flow above): one press disarms, whatever the battery
-    let mut fx = CountingFx::new(Err(Low::Below(3000)));
-    assert_eq!(press_fx(&mut m, &mut fx, Key::F3, 2_000).1, Some(UpgradeResult::Disarmed));
-    assert_eq!((fx.arm_calls, fx.disarm_calls), (0, 1));
-    assert_eq!(m.upgrade(), UpgradeState::Idle, "the written flag clears the state");
-    // (the failed arm write: its result, "ERR" in the box, the state untouched: case (d) above)
-    // armed (write ok), then the disarm write fails
-    let mut fx = CountingFx::new(Ok(()));
-    assert_eq!(arm(&mut m, &mut fx, 3_500).1, Some(UpgradeResult::Armed));
-    assert_eq!((fx.arm_calls, m.upgrade()), (1, UpgradeState::Armed));
-    fx.write_error = Some(FlagError::Verify);
-    assert_eq!(
-        press_fx(&mut m, &mut fx, Key::F3, 4_500).1,
-        Some(UpgradeResult::Failed(FlagError::Verify))
-    );
-    assert_eq!((fx.disarm_calls, m.note(Act::Upgrade)), (1, Some("ERR")));
-    assert_eq!(m.upgrade(), UpgradeState::Armed, "failed disarm: state untouched");
-    // About: one about_open, no flag call
-    let mut fx = CountingFx::new(Ok(()));
-    assert_eq!(press_fx(&mut m, &mut fx, Key::F2, 5_000).1, None);
-    assert_eq!((fx.about_calls, fx.arm_calls, fx.disarm_calls), (1, 0, 0));
-    // any other event: nothing
-    for key in [Key::F4, Key::Return, Key::Up, Key::Ch1, Key::F1] {
-        press_fx(&mut m, &mut fx, key, 6_000);
-    }
-    assert_eq!(
-        (fx.about_calls, fx.arm_calls, fx.disarm_calls),
-        (1, 0, 0),
-        "Ch1 F1 = a Set, not About"
-    );
-}
-
-/// Upgrade review: the menu time also drops a pending confirm prompt.
+/// The menu time also drops a pending confirm prompt.
 #[test]
 fn tick_clears_the_confirm_prompt() {
     let mut m = Menu::new();
-    open_upgrade_page(&mut m, 0);
+    open_system_page(&mut m, 0);
     assert_eq!(m.key(Key::F3, 1_000), Event::Redraw);
     assert_eq!(m.confirm_slot(), Some(2));
     assert!(m.tick(1_000 + 10_000), "default menu time 10 s");
     assert_eq!(m.confirm_slot(), None, "prompt gone with the bar");
-    open_upgrade_page(&mut m, 20_000);
+    open_system_page(&mut m, 20_000);
     assert_eq!(
         m.key(Key::F3, 20_000 + 10 * CONFIRM_MIN_MS),
         Event::Redraw,
@@ -1406,11 +1145,10 @@ fn visible_if_file_source_hidden_for_image_and_page_repacks() {
 }
 
 /// The fw acts on `a` when a menu item asks for it. No `_` arm: a new act does not compile here
-/// until it answers. SaveImage comes from the Shot key and UpgradeDisarm from the armed Upgrade
-/// item: neither is an item of its own.
+/// until it answers. SaveImage comes from the Shot key: it is no item of its own.
 fn act_has_fw_handler(a: Act) -> bool {
     match a {
-        Act::SaveImage | Act::UpgradeDisarm => false,
+        Act::SaveImage => false,
         Act::HorCenter
         | Act::MeasureTypes
         | Act::TriggerCenter
@@ -1423,7 +1161,6 @@ fn act_has_fw_handler(a: Act) -> bool {
         | Act::FactorySetting
         | Act::SelfCal
         | Act::About
-        | Act::Upgrade
         | Act::Lane1
         | Act::LogStart
         | Act::LogStop
@@ -1845,7 +1582,7 @@ fn selfcal_running_shows_its_panel_until_end_or_cancel() {
     assert!(!panel_up(&m), "only the Self-cal note");
 }
 
-/// System > System is one page, Shutdown F1 / About F2 / Upgrade F3 / Unsafe drive F4, no page key.
+/// System > System is one page, Shutdown F1 / About F2 / Unsafe drive F3, no page key.
 #[test]
 fn d2_system_system_is_one_page_without_next() {
     assert_eq!(SYSTEM_SYSTEM.pages.len(), 1, "one page");
@@ -1856,7 +1593,7 @@ fn d2_system_system_is_one_page_without_next() {
             _ => "-",
         })
         .collect();
-    assert_eq!(titles, ["Shutdown", "About", "Upgrade", "Unsafe"]);
+    assert_eq!(titles, ["Shutdown", "About", "Unsafe", "-"]);
     assert!(!SYSTEM_SYSTEM.pages[0].contains(&Item::Next), "no Next");
     let mut m = Menu::new();
     m.key(Key::System, 0);
@@ -1864,25 +1601,17 @@ fn d2_system_system_is_one_page_without_next() {
     assert_eq!(m.key(Key::F2, 30), Event::Do(Act::About), "System, F2, F2 = About");
 }
 
-/// The unsafe drive item restarts the unit, so it asks twice and writes nothing itself.
+/// The unsafe drive item restarts the unit, so it asks twice.
 #[test]
 fn the_unsafe_drive_item_needs_the_second_press() {
     let mut m = Menu::new();
-    let mut fx = CountingFx::new(Ok(()));
-    press_fx(&mut m, &mut fx, Key::System, 0);
-    press_fx(&mut m, &mut fx, Key::F2, 10);
+    open_system_page(&mut m, 0);
+    assert_eq!(m.key(Key::F3, 20), Event::Redraw, "the first press asks");
     assert_eq!(
-        press_fx(&mut m, &mut fx, Key::F4, 20),
-        (Event::Redraw, None),
-        "the first press asks"
-    );
-    assert_eq!(
-        press_fx(&mut m, &mut fx, Key::F4, 20 + CONFIRM_MIN_MS),
-        (Event::Do(Act::Unsafe), None),
+        m.key(Key::F3, 20 + CONFIRM_MIN_MS),
+        Event::Do(Act::Unsafe),
         "the second press carries it out"
     );
-    // the menu step writes no flag and opens no page itself: the fw does the restart
-    assert_eq!((fx.arm_calls, fx.disarm_calls, fx.about_calls, fx.flag), (0, 0, 0, false));
 }
 
 /// On the DMM / GEN screens any other key cancels the confirm prompt too (as on the scope screen)
@@ -1893,7 +1622,7 @@ fn overlay_other_key_cancels_the_confirm_prompt() {
         let mut m = Menu::new();
         m.overlay_key(Key::System, 0, false);
         m.overlay_key(Key::F2, 10, false);
-        assert_eq!(m.overlay_key(Key::F4, 20, false), Event::Redraw, "the first press asks");
+        assert_eq!(m.overlay_key(Key::F3, 20, false), Event::Redraw, "the first press asks");
         assert!(m.confirm_slot().is_some());
         assert_eq!(m.overlay_key(other, 30, false), Event::Ignored, "{other:?} is handed back");
         assert_eq!(m.confirm_slot(), None, "{other:?} cancels the prompt");
@@ -4216,11 +3945,11 @@ fn write_restore_renders_when_asked() {
         "restore_item_and_note",
     );
     scene(Some((2, 20)), None, "restore_panel");
-    // the Unsafe drive panel: System > System page, F4 armed
+    // the Unsafe drive panel: System > System page, F3 armed
     let mut m = Menu::new();
     m.key(Key::System, 0);
     m.key(Key::F2, 10);
-    m.key(Key::F4, 20);
+    m.key(Key::F3, 20);
     let img = crate::tests::image(|f| {
         crate::main_screen::draw(f, &crate::main_screen::REFERENCE_VIEW);
         crate::menu::draw(f, &crate::menu::view(&m, &m.user, 0));

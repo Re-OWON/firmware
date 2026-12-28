@@ -55,12 +55,9 @@ pub const INFO_MS: u32 = 3000;
 /// Time of a `Hint` or an `Error` note.
 pub const ERROR_MS: u32 = 5000;
 
-pub const UPGRADE_ARMED: &str = "Upgrade armed: switch off and on to update";
 pub const BATTERY_LOW: &str = "Battery low - not saved";
 pub const USB_HOST_WRITING: &str = "USB host writing - retry";
-const _: () = assert!(
-    fits_the_slot(UPGRADE_ARMED) && fits_the_slot(BATTERY_LOW) && fits_the_slot(USB_HOST_WRITING)
-);
+const _: () = assert!(fits_the_slot(BATTERY_LOW) && fits_the_slot(USB_HOST_WRITING));
 // `BodeRefused::Generator` shows the text of the GEN screen.
 const _: () = {
     let mut i = 0;
@@ -100,7 +97,7 @@ pub const fn scope_key_refused(key: Key) -> bool {
 /// stays as long as an error.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Tone {
-    /// White, 3 s: a done action (saved, recalled, Self-cal done, upgrade armed).
+    /// White, 3 s: a done action (saved, recalled, Self-cal done).
     Info,
     /// White, 5 s (`ERROR_MS`): a refused key or a limit (scope key on DMM/GEN, GEN limits, empty
     /// slot, no ARB file, no signal for the Trigger Center chord).
@@ -126,29 +123,6 @@ pub enum SettingsFallback {
 
 pub use scope_core::file_result::FileResult;
 
-/// How the update file ended at this start: its FPGA part, or the whole file when the bootloader
-/// did not take it.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum FpgaUpdate {
-    /// Right in the flash; only power-on loads it.
-    Written,
-    OtherApp,
-    Damaged,
-    BatteryLow,
-    /// The image power-on loads is untouched.
-    NotWritten,
-    /// The image power-on loads is missing, since this start or an earlier one; the running FPGA is
-    /// the last one. No key tries the write again without a switch-off, so the text names only what
-    /// keeps the scope on.
-    Broken,
-    /// As `Broken`, but a power-off loses nothing: a power-on found it missing, or no FPGA runs.
-    Missing,
-    /// An update was armed, but the drive holds no update file.
-    NoFile,
-    /// An update was armed, but the bootloader did not take the file; the old app runs.
-    Refused,
-}
-
 /// Why the frequency sweep (Measure > Bode) did not start or ended early.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum BodeRefused {
@@ -169,22 +143,6 @@ impl SettingsFallback {
             Self::NoDrive => ("NoDrive", note_text!("No drive - settings are not kept")),
             // the way out: System > System > Unsafe drive lets a PC check or format the drive
             Self::NoStore => ("NoStore", note_text!("Drive not usable: System > System > Unsafe")),
-        }
-    }
-}
-
-impl FpgaUpdate {
-    fn text(self) -> &'static str {
-        match self {
-            Self::Written => note_text!("FPGA updated: switch off and on"),
-            Self::OtherApp => note_text!("Update file: FPGA image of another app"),
-            Self::Damaged => note_text!("Update file damaged: copy it again"),
-            Self::BatteryLow => note_text!("FPGA update waits: charge, switch off and on"),
-            Self::NotWritten => note_text!("FPGA update failed: old image kept"),
-            Self::Broken => note_text!("FPGA image missing: charge, press Power"),
-            Self::Missing => note_text!("No FPGA image: charge, switch off and on"),
-            Self::NoFile => note_text!("No update: no REOWON.UPP on the drive"),
-            Self::Refused => note_text!("Update refused: file wrong or damaged"),
         }
     }
 }
@@ -263,10 +221,8 @@ pub enum Message<'a> {
     },
     /// A PLL lost its lock again, or the reload did not start: nothing more is tried.
     FpgaClockFault,
-    FpgaUpdate(FpgaUpdate),
     /// Measure > Bode did not start, or ended before its last point.
     Bode(BodeRefused),
-    UpgradeArmed,
 }
 
 impl Message<'_> {
@@ -276,8 +232,7 @@ impl Message<'_> {
             Message::SettingSaved(_)
             | Message::SettingRecalled(_)
             | Message::File(FileResult::Saved, _)
-            | Message::TableRestored(true)
-            | Message::UpgradeArmed => (Tone::Info, Span::Timed),
+            | Message::TableRestored(true) => (Tone::Info, Span::Timed),
             Message::File(
                 FileResult::NoData
                 | FileResult::NoList
@@ -307,8 +262,9 @@ impl Message<'_> {
             | Message::UsbHostWriting
             | Message::Bode(BodeRefused::Generator(_))
             | Message::TableRestored(false) => (Tone::Error, Span::Timed),
-            Message::SelfCal(SelfCalNote::Done | SelfCalNote::Cancelled)
-            | Message::FpgaUpdate(FpgaUpdate::Written) => (Tone::Info, Span::UntilKey),
+            Message::SelfCal(SelfCalNote::Done | SelfCalNote::Cancelled) => {
+                (Tone::Info, Span::UntilKey)
+            }
             // the format change is the planned reset after an update, the others are failures
             Message::Settings(SettingsFallback::OtherVersion)
             | Message::TableChanged
@@ -318,8 +274,7 @@ impl Message<'_> {
             | Message::Settings(_)
             | Message::SelfCal(_)
             | Message::FpgaRestarted { .. }
-            | Message::FpgaClockFault
-            | Message::FpgaUpdate(_) => (Tone::Error, Span::UntilKey),
+            | Message::FpgaClockFault => (Tone::Error, Span::UntilKey),
         })
     }
 
@@ -386,10 +341,8 @@ impl fmt::Display for Message<'_> {
             }
             Message::AppliesAtRun => note_text!("Stopped: applies at Run"),
             Message::FpgaClockFault => note_text!("FPGA clock fault: switch off and on"),
-            Message::FpgaUpdate(end) => end.text(),
             Message::Bode(BodeRefused::Range) => note_text!("Bode: Stop must be above Start"),
             Message::Bode(BodeRefused::Generator(why)) => why.text(),
-            Message::UpgradeArmed => UPGRADE_ARMED,
         };
         f.write_str(fixed)
     }

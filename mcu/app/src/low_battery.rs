@@ -10,11 +10,17 @@
 //! HYPOTHESIS: the divider ratio (`drivers::adc`) and the 3 % are the board's; a unit reading
 //! against a meter proves both.
 
-pub use ui::power_floor::Low;
+/// Why a flash write is refused for the battery.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Low {
+    /// The reading (mV) is below the flash floor.
+    Below(u32),
+    /// No reading (ADC error): refused; `BAT FORCE` is the bench override.
+    NoReading,
+}
 
 /// Lowest battery READING (mV, as `BAT?` shows it) at which the app writes flash on the user's
-/// behalf: Save -> File,
-/// Upgrade arm (menu + console `ARM`) and the slot-B erase `S1E`. = the true 3.4 V flash rule x
+/// behalf (Save -> File) or starts the RAM loader (`RAMLOADGO`). = the true 3.4 V flash rule x
 /// [`READING_HIGH_PERMILLE`] (3502, rounded to 3500). One constant on purpose: a change goes here
 /// only (the host
 /// flash scripts keep a copy of this value and check it against this line in their self-test).

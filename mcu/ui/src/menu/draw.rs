@@ -188,8 +188,7 @@ fn shown_entry(
     v
 }
 
-/// An action's box: the confirm word, a note or the Upgrade flag state, else its label (none: the
-/// title alone).
+/// An action's box: the confirm word or a note, else its label (none: the title alone).
 #[inline(always)]
 fn action_slot(
     m: &Menu,
@@ -198,11 +197,7 @@ fn action_slot(
     label: &'static str,
     act: Act,
 ) -> SlotView {
-    let value = if m.confirm_slot() == Some(slot as u8) {
-        Some("Again?")
-    } else {
-        m.note(act).or(upgrade_state(m, act))
-    };
+    let value = if m.confirm_slot() == Some(slot as u8) { Some("Again?") } else { m.note(act) };
     match value {
         Some(value) => SlotView::Value { title, value },
         None if label.is_empty() => SlotView::TitleOnly { title },
@@ -264,16 +259,6 @@ fn segment_slot(m: &Menu, title: &'static str) -> SlotView {
         SlotView::Computed { title, value: crate::readouts::seg_of(seg.k, seg.finished) }
     } else {
         SlotView::Value { title, value: "-" }
-    }
-}
-
-/// The flag state in the Upgrade box, which a confirm prompt and a note (arm result) go before.
-/// Idle shows nothing (the plain centred title).
-fn upgrade_state(m: &Menu, act: Act) -> Option<&'static str> {
-    match (act, m.upgrade()) {
-        (Act::Upgrade, UpgradeState::Armed) => Some("Armed"),
-        (Act::Upgrade, UpgradeState::Error) => Some("ERR"),
-        _ => None,
     }
 }
 
@@ -347,9 +332,6 @@ pub(crate) fn panel_text(act: Act) -> &'static str {
         Act::SelfCal => slow_str!(
             "Self-cal\nDisconnect all probes and wires from\nCH1 and CH2. The generator output\nswitches off."
         ),
-        Act::Upgrade => {
-            slow_str!("Upgrade\nUpdates from REOWON.UPP on the drive\nat the next restart.")
-        }
         Act::Restore => slow_str!(
             "Restore TABLE.BIN\nWrites the original firmware's settings\nfile with this scope's calibration.\nThis firmware does not use the file."
         ),

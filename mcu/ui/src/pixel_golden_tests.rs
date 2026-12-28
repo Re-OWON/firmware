@@ -329,10 +329,10 @@ fn scope_cases() -> Vec<Case> {
     out
 }
 
-/// Popups, prompts and the Upgrade box of the open menu over the scope screen, and the decode bus
+/// Popups, and prompts of the open menu over the scope screen, and the decode bus
 /// row.
 fn popup_cases() -> Vec<Case> {
-    use crate::menu::{Act, UpgradeState};
+    use crate::menu::Act;
     let mut out = Vec::new();
     let mut c = Case::new("popup Type list, first item");
     c.menu = menu_after(&[Key::Measure, Key::F1, Key::F3]);
@@ -362,23 +362,9 @@ fn popup_cases() -> Vec<Case> {
     c.menu = menu_after(&[Key::Save, Key::F3]);
     c.menu.set_note(Act::SaveFile, "No drive");
     out.push(c);
-    let open_upgrade = || menu_after(&[Key::System, Key::F2]);
-    let mut c = Case::new("upgrade Again? prompt");
-    c.menu = open_upgrade();
+    let mut c = Case::new("unsafe drive Again? prompt");
+    c.menu = menu_after(&[Key::System, Key::F2]);
     c.menu.key(Key::F3, 1000);
-    out.push(c);
-    let mut c = Case::new("upgrade armed");
-    c.menu = open_upgrade();
-    c.menu.menu.set_inputs(c.menu.menu.inputs().with_upgrade(UpgradeState::Armed));
-    out.push(c);
-    let mut c = Case::new("upgrade error");
-    c.menu = open_upgrade();
-    c.menu.menu.set_inputs(c.menu.menu.inputs().with_upgrade(UpgradeState::Error));
-    out.push(c);
-    let mut c = Case::new("upgrade armed, note shown");
-    c.menu = open_upgrade();
-    c.menu.menu.set_inputs(c.menu.menu.inputs().with_upgrade(UpgradeState::Armed));
-    c.fx.note = crate::note::Note::showing("Upgrade armed", crate::note::Tone::Info);
     out.push(c);
     // Measure > Decode > UART, on: the bus row (menu closed), with and without entries
     let decode_on =

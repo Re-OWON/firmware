@@ -36,7 +36,7 @@
 //!   actions) - `gen_page::TRAY_ALTERNATE_TITLE`, `TRAY_PREV_ROW`, `TRAY_NEXT_ROW`.
 //! - Note box: one line at top centre in `note::BAND` (rows 20..=34) inside a 1-px LINE frame,
 //!   FACE_S - `note::BAND`.
-//! - Note tone Info: white, 3 s - done action (saved, recalled, Self-cal done, upgrade armed) -
+//! - Note tone Info: white, 3 s - done action (saved, recalled, Self-cal done) -
 //!   `note::Tone::Info`, `note::INFO_MS`.
 //! - Note tone Hint: white, 5 s - refused key, limit, empty slot, no ARB file, no signal -
 //!   `note::Tone::Hint`, `note::ERROR_MS`.
@@ -115,7 +115,6 @@ pub mod gen_screen;
 #[path = "fresh_look/main_chrome.rs"]
 mod main_chrome;
 pub mod main_screen;
-pub mod power_floor;
 mod quantity;
 // The tray (tray B); public: the host bar reader (mcu/host read_bar) uses its geometry.
 pub mod measure_view;

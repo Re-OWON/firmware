@@ -116,8 +116,8 @@ fn tone_ink(tone: Tone) -> Code {
     }
 }
 
-/// The GEN limit, scope-key, no-signal and upgrade put sites of the table.
-fn gen_put_sites() -> [(&'static str, Message<'static>, Tone, Option<u32>); 10] {
+/// The GEN limit, scope-key and no-signal put sites of the table.
+fn gen_put_sites() -> [(&'static str, Message<'static>, Tone, Option<u32>); 9] {
     [
         (
             "Max 2.500Vpp at 50\u{3a9}",
@@ -158,17 +158,11 @@ fn gen_put_sites() -> [(&'static str, Message<'static>, Tone, Option<u32>); 10] 
             Tone::Hint,
             Some(ERROR_MS),
         ),
-        (
-            "Upgrade armed: switch off and on to update",
-            Message::UpgradeArmed,
-            Tone::Info,
-            Some(INFO_MS),
-        ),
     ]
 }
 
 /// The put sites a later review added to the table (RECHECK-M-UI): their tone and time.
-fn later_put_sites() -> [(&'static str, Message<'static>, Tone, Option<u32>); 8] {
+fn later_put_sites() -> [(&'static str, Message<'static>, Tone, Option<u32>); 7] {
     const UNTIL_KEY: Option<u32> = None;
     [
         ("At limit", Message::GenEdge, Tone::Hint, Some(ERROR_MS)),
@@ -203,12 +197,6 @@ fn later_put_sites() -> [(&'static str, Message<'static>, Tone, Option<u32>); 8]
             Tone::Error,
             Some(ERROR_MS),
         ),
-        (
-            "FPGA updated: switch off and on",
-            Message::FpgaUpdate(FpgaUpdate::Written),
-            Tone::Info,
-            UNTIL_KEY,
-        ),
     ]
 }
 
@@ -241,16 +229,14 @@ fn variant_of(m: &Message) -> usize {
         Message::AppliesAtRun => 22,
         Message::FpgaRestarted { .. } => 23,
         Message::FpgaClockFault => 24,
-        Message::FpgaUpdate(_) => 25,
-        Message::Bode(_) => 26,
-        Message::UpgradeArmed => 27,
-        Message::Qualifier(_) => 28,
+        Message::Bode(_) => 25,
+        Message::Qualifier(_) => 26,
     }
 }
 
 /// Every `Message` variant has at least one row in the table.
 fn every_variant_has_a_row(table: &[(&str, Message, Tone, Option<u32>)]) {
-    for v in 0..=28 {
+    for v in 0..=26 {
         assert!(
             table.iter().any(|row| variant_of(&row.1) == v),
             "no table row for Message variant {v}"
@@ -358,7 +344,7 @@ fn self_cal_put_sites() -> [(&'static str, Message<'static>, Tone, Option<u32>);
 
 /// The put sites of a bad calibration record and of the FPGA (image, clock, update): until the
 /// next key.
-fn fpga_and_record_put_sites() -> [(&'static str, Message<'static>, Tone, Option<u32>); 7] {
+fn fpga_and_record_put_sites() -> [(&'static str, Message<'static>, Tone, Option<u32>); 5] {
     const UNTIL_KEY: Option<u32> = None;
     [
         ("Calibration record bad - no trace", Message::CalibrationBad, Tone::Error, UNTIL_KEY),
@@ -376,18 +362,6 @@ fn fpga_and_record_put_sites() -> [(&'static str, Message<'static>, Tone, Option
             UNTIL_KEY,
         ),
         ("FPGA clock fault: switch off and on", Message::FpgaClockFault, Tone::Error, UNTIL_KEY),
-        (
-            "FPGA image missing: charge, press Power",
-            Message::FpgaUpdate(FpgaUpdate::Broken),
-            Tone::Error,
-            UNTIL_KEY,
-        ),
-        (
-            "No FPGA image: charge, switch off and on",
-            Message::FpgaUpdate(FpgaUpdate::Missing),
-            Tone::Error,
-            UNTIL_KEY,
-        ),
     ]
 }
 
@@ -817,13 +791,6 @@ fn gen_down_and_other_fields_are_no_limit_refusal() {
     g.set(Field::Offset, 1250);
     g.key(Key::Up);
     assert_eq!(g.limit_refused(), None);
-}
-
-#[test]
-fn upgrade_armed() {
-    let mut n = Note::new();
-    n.show(0, Message::UpgradeArmed);
-    check(&n, "Upgrade armed: switch off and on to update", Tone::Info);
 }
 
 #[test]

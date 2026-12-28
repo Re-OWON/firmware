@@ -4,25 +4,20 @@ use super::*;
 use scope_core::decode::table::Cursor;
 
 /// Everything the menu shows that is not its own navigation state. A caller that knows one part
-/// changes that part only: `menu.set_inputs(menu.inputs().with_upgrade(state))`. Stored as bytes
+/// changes that part only: `menu.set_inputs(menu.inputs().with_on_ms(ms))`. Stored as bytes
 /// (alignment 1) to fit between the menu's small fields: the menu is copied into the drawn state.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct MenuInputs {
     pub(super) seg: SegState,
     /// Time since power-on, little-endian.
     on_ms: [u8; 8],
-    pub(super) upgrade: UpgradeState,
     /// `Cursor::sel` of the decode event list, little-endian; the table shows its page.
     list_sel: [u8; 2],
 }
 
 impl MenuInputs {
-    pub(super) const POWER_UP: MenuInputs = MenuInputs {
-        seg: SegState::NONE,
-        on_ms: [0; 8],
-        upgrade: UpgradeState::Idle,
-        list_sel: [0; 2],
-    };
+    pub(super) const POWER_UP: MenuInputs =
+        MenuInputs { seg: SegState::NONE, on_ms: [0; 8], list_sel: [0; 2] };
 
     /// The segmented record (counts are rounded down to powers of two, at most 16).
     #[must_use]
@@ -37,14 +32,6 @@ impl MenuInputs {
     #[inline]
     pub fn with_on_ms(mut self, ms: u64) -> Self {
         self.on_ms = ms.to_le_bytes();
-        self
-    }
-
-    /// The update flag as last read or written.
-    #[must_use]
-    #[inline]
-    pub fn with_upgrade(mut self, upgrade: UpgradeState) -> Self {
-        self.upgrade = upgrade;
         self
     }
 
@@ -170,10 +157,6 @@ impl Menu {
         self.inputs.on_ms()
     }
 
-    pub fn upgrade(&self) -> UpgradeState {
-        self.inputs.upgrade
-    }
-
     pub fn list_cursor(&self) -> Cursor {
         Cursor { sel: u16::from_le_bytes(self.inputs.list_sel) }
     }
@@ -181,16 +164,12 @@ impl Menu {
 
 #[cfg(test)]
 impl Menu {
-    /// `set_inputs`; true = something shown differs: the segments, the list cursor, the uptime's
-    /// minute, or the update flag while the Upgrade item is on the open page.
+    /// `set_inputs`; true = something shown differs: the segments, the list cursor or the
+    /// uptime's minute.
     pub(crate) fn set_inputs_changed(&mut self, new: MenuInputs) -> bool {
         let old = self.inputs;
         self.set_inputs(new);
-        new.seg != old.seg
-            || new.list_sel != old.list_sel
-            || new.on_min() != old.on_min()
-            || new.upgrade != old.upgrade
-                && self.page_shows(|i| matches!(i, Item::Action { act: Act::Upgrade, .. }))
+        new.seg != old.seg || new.list_sel != old.list_sel || new.on_min() != old.on_min()
     }
 }
 
@@ -201,20 +180,18 @@ mod tests {
     /// Changing one input keeps the others, each at its largest value.
     #[test]
     fn inputs_round_trip_and_change_one_by_one() {
-        let shown = |m: &Menu| (m.segments(), m.on_ms(), m.upgrade(), m.list_cursor().sel);
+        let shown = |m: &Menu| (m.segments(), m.on_ms(), m.list_cursor().sel);
         let mut menu = Menu::new();
         let none = SegShown { count: 1, max: 1, held: false, finished: 0, k: 0, ts_clocks: 0 };
-        assert_eq!(shown(&menu), (none, 0, UpgradeState::Idle, 0));
+        assert_eq!(shown(&menu), (none, 0, 0));
         let ts_clocks = 0xFF_FFFF_FFFF;
         let full = SegShown { count: 16, max: 16, held: true, finished: 16, k: 15, ts_clocks };
         menu.set_inputs(menu.inputs().with_segments(full));
-        assert_eq!(shown(&menu), (full, 0, UpgradeState::Idle, 0));
+        assert_eq!(shown(&menu), (full, 0, 0));
         menu.set_inputs(menu.inputs().with_on_ms(u64::MAX));
-        assert_eq!(shown(&menu), (full, u64::MAX, UpgradeState::Idle, 0));
-        menu.set_inputs(menu.inputs().with_upgrade(UpgradeState::Error));
-        assert_eq!(shown(&menu), (full, u64::MAX, UpgradeState::Error, 0));
+        assert_eq!(shown(&menu), (full, u64::MAX, 0));
         menu.set_inputs(menu.inputs().with_list_cursor(Cursor { sel: u16::MAX }));
-        assert_eq!(shown(&menu), (full, u64::MAX, UpgradeState::Error, u16::MAX));
+        assert_eq!(shown(&menu), (full, u64::MAX, u16::MAX));
         assert!(!menu.set_inputs_changed(menu.inputs()), "the same inputs are no change");
     }
 }
