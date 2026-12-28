@@ -370,14 +370,14 @@ def not_written_again(loader, told, path):
 
 
 @contextlib.contextmanager
-def install_stopped(at, tool=TOOL):
+def install_stopped(at, tool=TOOL, app_whole=False):
     """A first install stopped in the request `at`, at or behind the finished bootloader: the loader that still runs, for the next commands."""
     names, unit = ("boot", "app", "fpga-a", "drive"), M.Unit.small("original")
     with tempfile.TemporaryDirectory() as tmp, PtyLoader(unit) as first, PtyLoader(unit) as loader:
         paths = saved_files(tmp) | {"backup": os.path.join(tmp, "b")}
         assert reowon(first, "backup", paths["backup"], tool=tool).returncode == 0
         stopped(first, at, signal.SIGINT, "install", *options(paths, *names, "pin", "backup"), tool=tool)
-        assert unit.layout() == "ours" and not unit.starts_alone("ours")
+        assert unit.layout() == "ours" and unit.starts_alone("ours") == app_whole
         loader.model = first.model
         yield loader, tmp, paths, names
 
@@ -429,8 +429,9 @@ def same_bootloader_alone(want=NOTHING_TO_WRITE, change=lambda model: None, tool
     unit = M.Unit.small()
     with tempfile.TemporaryDirectory() as tmp, PtyLoader(unit) as loader:
         paths = saved_files(tmp)
-        with open(paths["boot"], "rb") as f:
-            unit.put("boot", 0, f.read())
+        for area in "boot", "fpga-a":
+            with open(paths[area], "rb") as f:
+                unit.put(area.replace("-", "_"), 0, f.read())
         change(loader.model)
         update_only_the_same_bootloader(loader, tmp, paths, want, tool)
 
@@ -474,6 +475,33 @@ def test_the_bootloader_alone_after_a_stop_behind_it_tells_that_the_app_is_missi
     bootloader_alone_after_a_stop()
 
 
+def bootloader_alone_after_a_cut_in_fpga_a(pieces, tool=TOOL):
+    """The install is stopped in piece `pieces` of FPGA slot A and the loader restarts, so its STATUS names no unfinished area; then the update
+    file completes the firmware."""
+    app_pieces = -(-9000 // W.PIECE_BYTES)                    # the app of saved_files is written before the slot
+    with install_stopped(("WRITE", app_pieces + pieces), tool, app_whole=True) as (loader, tmp, paths, _):
+        unit = loader.model.unit
+        assert loader.model.unfinished == {"fpga_a"}, loader.model.unfinished
+        loader.model = M.LoaderModel(unit)
+        update_only_the_same_bootloader(loader, tmp, paths, firmware_missing("FPGA slot A"), tool)
+        assert not loader.model.unfinished, loader.model.unfinished
+        upp, app, fpga = make_upp(tmp)
+        paths |= {"upp": upp, "backup": tempfile.mkdtemp(dir=tmp)}
+        assert reowon(loader, "backup", paths["backup"], tool=tool).returncode == 0
+        run = reowon(loader, "update", *options(paths, "upp", "pin", "backup"), tool=tool)
+        assert (run.returncode, run.stderr) == (0, ""), (run.returncode, run.stderr)
+        assert unit.bytes_of("app", 0, len(app)) == app and unit.bytes_of("fpga_a", 0, len(fpga.image)) == fpga.image
+        loader.model = M.LoaderModel(unit)
+        loader.kinds.clear()
+        update_only_the_same_bootloader(loader, tmp, paths, NOTHING_TO_WRITE, tool)
+
+
+def test_the_bootloader_alone_after_a_cut_in_fpga_a_and_a_restart_of_the_loader_tells_it():
+    first, last = M.WINDOW // W.PIECE_BYTES + 1, -(-70000 // W.PIECE_BYTES) - 1      # the erase of block 0; all but the last piece
+    for pieces in first, 30, last:
+        bootloader_alone_after_a_cut_in_fpga_a(pieces)
+
+
 def update_of_one_byte(tool=TOOL):
     unit = M.Unit.small()
     with tempfile.TemporaryDirectory() as tmp, PtyLoader(unit) as loader:
@@ -497,7 +525,10 @@ def test_the_cases_see_a_fault_of_the_session():
             (same, "false;", lambda tool: install_after_a_stop(("COMMIT", 1), tool), "The loader is not ready for confirming"),
             (same, "true;", update_of_one_byte, r"^boot$"),
             ("if (alone) {", "if (false) {", lambda tool: same_bootloader_alone(tool=tool), "RESET"),
-            ("!(await this.holdsApp())", "false", bootloader_alone_after_a_stop, r"^\(0, ")):
+            ("!(await this.holdsApp())", "false", bootloader_alone_after_a_stop, r"^\(1, .*FPGA slot A"),
+            ('!isOwnFpgaImage(await this.read("fpga_a", 0, FPGA_HEADER_BYTES))', "false",
+             lambda tool: bootloader_alone_after_a_cut_in_fpga_a(30, tool), r"^\(0, "),
+            ("(head[0x3F] & 1) === 1", "(head[0x3F] & 1) === 0", lambda tool: same_bootloader_alone(tool=tool), r"^\(1, .*FPGA slot A")):
         with tempfile.TemporaryDirectory() as tmp:
             core = os.path.join(tmp, "flash")
             os.mkdir(core)

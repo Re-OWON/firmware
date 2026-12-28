@@ -23,6 +23,7 @@ const INSTALLED_ACCESS = {boot: ACCESS.WHOLE, app: ACCESS.WHOLE, fpga_a: ACCESS.
 const BOOTLOADER_MAX = 0x5800;                                       // flashmap.py BOOTLOADER_MAX
 // The last bytes of the area "app": the magic, u32 length, u32 CRC-32 of the app (ramloader/src/formats.rs valid_app).
 const APP_RECORD = {BYTES: 16, MAGIC: "ReOW", APP_MIN: 8};
+const FPGA_HEADER_BYTES = 0x40;                                      // what isOwnFpgaImage judges, from the start of an FPGA slot
 const RAM = {start: 0x20000000, end: 0x20010000};                    // the stack of an app starts in it
 const FIRST_INSTALL = (missing) => "This unit still has the original firmware: the loader writes only the first install, the bootloader and the app " +
   `together. Give both files in one step, the app as its own file or in a REOWON.UPP${missing.length ? ` (missing now: ${missing.map((a) => AREA_LABEL[a]).join(", ")})` : ""}.`;
@@ -41,6 +42,13 @@ class FirmwareMissing extends Failure {
       "Do not switch the unit off; write REOWON.UPP.");
     this.area = area;
   }
+}
+
+/* The rule of the loader for an FPGA image of this project (ramloader/src/fpga_image.rs is_own_image): the preamble, the configuration word
+   0xC3 and its multiboot trigger. The loader writes these bytes last, so a slot that has them is whole. */
+function isOwnFpgaImage(head) {
+  const has = (at, bytes) => bytes.every((byte, i) => head[at + i] === byte);
+  return has(0x20, [0xCC, 0x55, 0xAA, 0x33]) && has(0x38, [0xC3, 0, 0, 6]) && (head[0x3F] & 1) === 1;
 }
 
 class Hello {
@@ -304,11 +312,12 @@ class Session {
   }
 
   /* The area a unit with our bootloader needs before it can run, or null. `unfinished` is RAM of the loader and empty after its restart:
-     the flash tells about the app, but nothing tells then that FPGA slot A is unfinished. */
+     then the flash tells, the app by its record and FPGA slot A by its header. */
   async missingFirmware() {
     const {unfinished} = await this.status();
     if (unfinished >> AREAS.app & 1 || !(await this.holdsApp())) return "app";
-    return unfinished >> AREAS.fpga_a & 1 ? "fpga_a" : null;
+    if (unfinished >> AREAS.fpga_a & 1 || !isOwnFpgaImage(await this.read("fpga_a", 0, FPGA_HEADER_BYTES))) return "fpga_a";
+    return null;
   }
 
   // ---- first install and update
@@ -626,9 +635,9 @@ function checkAppFile(name, data, loadAddress, row) {
 }
 
 return {
-  INSTALL_ORDER, INSTALLED_ACCESS, BOOTLOADER_MAX, APP_RECORD, RAM, BACKUP_NAMES, UNKNOWN_FLASH, FirmwareMissing, requireInstall, updateFileAreas,
-  AREA_LABEL, HELLO_HEAD, ROW_BYTES, Hello, isoDate, Session, wholeBackup, verifyBackup, FolderStore, DownloadStore, readChosen,
-  UPP, parseUpdateFile, isUpdateFile, sourceBytes,
+  INSTALL_ORDER, INSTALLED_ACCESS, BOOTLOADER_MAX, APP_RECORD, FPGA_HEADER_BYTES, RAM, BACKUP_NAMES, UNKNOWN_FLASH, FirmwareMissing,
+  requireInstall, updateFileAreas, isOwnFpgaImage, AREA_LABEL, HELLO_HEAD, ROW_BYTES, Hello, isoDate, Session, wholeBackup, verifyBackup,
+  FolderStore, DownloadStore, readChosen, UPP, parseUpdateFile, isUpdateFile, sourceBytes,
 };
 })(typeof module === "object" ? require("./rl_wire.js") : RLWire);
 if (typeof module === "object") module.exports = RLSession;

@@ -467,9 +467,9 @@ test("install: the bootloader of the scope with FPGA slot A alone ends without a
 });
 
 test("install: the bootloader of the scope as the only file, firmware whole: nothing is written or restarted, the link stays", async () => {
-  const boot = bootBlob(9000, 92), app = appBlob(30000, 91);
+  const boot = bootBlob(9000, 92), app = appBlob(30000, 91), fpga = fpgaBlob(20000, 93);
   const {rig, c, since, resets} = await pageAfterCut({boot, app}, 2 * PIECE);
-  await chooseThese(c, {app});
+  await chooseThese(c, {app, fpga_a: fpga});
   ok(await rig.run(c.install()));
   ok(await rig.run(c.backupFolder(new MemDir())));
   await chooseThese(c, {boot});

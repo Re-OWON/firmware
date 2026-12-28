@@ -6,6 +6,7 @@ in this process, so every case looks into the model. Node is needed: without it 
 directories. Opens no port of a scope. Run: python3 -I toolchain/flash/rl_session_test.py (cwd hds307s/)."""
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -21,6 +22,7 @@ import ramloader as R  # noqa: E402
 import ramloader_model as M  # noqa: E402
 import ramloader_wire as W  # noqa: E402
 from ramloader_model import app_blob, blob, boot_blob, fpga_blob  # noqa: E402
+from ramloader_model_test import Source  # noqa: E402
 from ramloader_test import UNIT64K, commit_cut, half_cut, logged_order, make_upp, raises, run_tests  # noqa: E402
 
 NODE = shutil.which("node")
@@ -54,7 +56,8 @@ const s = new S.Session(port, port), read = (path) => new Uint8Array(readFileSyn
 const list = (files) => Object.entries(files).map(([area, path]) => ({area, name: path.split("/").at(-1), blob: read(path)}));
 const ops = {
   constants: () => ({order: S.INSTALL_ORDER, access: S.INSTALLED_ACCESS, bootloaderMax: S.BOOTLOADER_MAX, record: S.APP_RECORD, ram: S.RAM,
-    names: S.BACKUP_NAMES}),
+    names: S.BACKUP_NAMES, fpgaHeader: S.FPGA_HEADER_BYTES}),
+  ownFpgaImages: (heads) => heads.map((head) => S.isOwnFpgaImage(new Uint8Array(Buffer.from(head, "hex")))),
   connect: async () => { await s.connect(); },
   backup: (folder) => s.backup(new DiskFolder(folder)),
   prove: async (folder) => s.prove(await S.verifyBackup(await new DiskFolder(folder).readAll(), s.hello, folder)),
@@ -188,6 +191,25 @@ def test_constants_equal_their_owners():
         assert got["bootloaderMax"] == flashmap.BOOTLOADER_MAX and got["ram"] == {"start": M.RAM_START, "end": M.RAM_END}, got
         assert (got["record"]["MAGIC"].encode(), got["record"]["BYTES"]) == (M.RECORD_MAGIC, flashmap.RECORD_BYTES), got
         assert got["names"] == ["manifest.json"] + [name for name, _ in R.BACKUP_FILES], got
+        assert got["fpgaHeader"] == Source("fpga_image.rs").HEADER_BYTES, got
+
+
+def loader_own_image():
+    """fpga_image.rs is_own_image, made from its text."""
+    body = re.search(r"pub fn is_own_image\(head: [^)]+\) -> bool \{\n(.+?)\n\}", Source("fpga_image.rs").text, re.S)[1]
+    rule = re.sub(r"\[(\w+)\.\.(\w+)\] == (\[[^]]+\])", r"[\1:\2] == bytes(\3)", body).replace("&&", "and")
+    return lambda head: eval("(%s)" % rule, {"__builtins__": {}, "bytes": bytes}, {"head": head})
+
+
+def test_an_own_fpga_image_is_the_one_of_the_loader_source():
+    """A whole header, and the same with each of its bits changed: only the bits of the three groups count."""
+    size, own = M.FPGA_HEADER_BYTES, loader_own_image()
+    whole = fpga_blob(size, 7)
+    heads = [whole] + [bytes(byte ^ (1 << bit if i == at else 0) for i, byte in enumerate(whole)) for at in range(size) for bit in range(8)]
+    want = [own(head) for head in heads]
+    assert want[0] and want.count(False) == 32 + 32 + 1, want.count(False)
+    with Core() as core:
+        assert core.ownFpgaImages([head.hex() for head in heads]) == want == [M.own_fpga_image(head) for head in heads]
 
 
 # ---- ramloader_install_test.py
