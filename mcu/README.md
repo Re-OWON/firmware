@@ -265,17 +265,17 @@ settings)` == the row's `FE?` words. Nothing in this tree runs code of the origi
 
 ## Resources of the firmware image
 
-The release image `hds307s-fw` at commit `1b42e260d6` (the build the merge gates measured; the flash end, `.data` and stack lines
+The release image `hds307s-fw` at commit `a6b0770f3b` (the build the merge gates measured; the flash end, `.data` and stack lines
 below are the gate output). `ELF` = `mcu/target/thumbv7em-none-eabihf/release/hds307s-fw`, built with
 `cargo build --release -p hds307s-fw`; the commands run from the directory that holds `mcu/` and `toolchain/`.
 
 | resource | measured | limit | margin | command |
 |---|---|---|---|---|
-| fast flash (zero wait, below 0x08040000) | hot section ends at 0x08037038 | 0x08040000 less 4096 B = 0x0803f000 | 32712 B | `sh toolchain/flash/stack_frames.sh` |
-| code above 0x08040000 (`__etext` less 0x08040000) | 34100 B | | | `sh toolchain/flash/stack_frames.sh` |
-| total flash, app and its initial data | ends at 0x08079a14 | 0x0807d000 less 4096 B = 0x0807c000 | 9708 B | `sh toolchain/flash/stack_frames.sh` |
-| static RAM (`.data` 28 B, `.bss`, `.preserved`) | 49296 B (RAM end 0x2000ff00 less `_stack_start` 0x20003e70) | 49972 B budget | 676 B | `arm-none-eabi-size -A ELF`, `arm-none-eabi-nm ELF` for `_stack_start` |
-| stack region (below the statics, 1024 B guard at its base) | 14960 B | at least 14284 B | 676 B | `sh toolchain/flash/stack_frames.sh` |
+| fast flash (zero wait, below 0x08040000) | hot section ends at 0x080365f0 | 0x08040000 less 4096 B = 0x0803f000 | 35344 B | `sh toolchain/flash/stack_frames.sh` |
+| code above 0x08040000 (`__etext` less 0x08040000) | 26408 B | | | `sh toolchain/flash/stack_frames.sh` |
+| total flash, app and its initial data | ends at 0x0807750c | 0x0807d000 less 4096 B = 0x0807c000 | 19188 B | `sh toolchain/flash/stack_frames.sh` |
+| static RAM (`.data` 28 B, `.bss`, `.preserved`) | 49264 B (RAM end 0x2000ff00 less `_stack_start` 0x20003e90) | 49972 B budget | 708 B | `arm-none-eabi-size -A ELF`, `arm-none-eabi-nm ELF` for `_stack_start` |
+| stack region (below the statics, 1024 B guard at its base) | 14992 B | at least 14284 B | 708 B | `sh toolchain/flash/stack_frames.sh` |
 | worst single stack frame | `main`, 1144 B | 2048 B for `main`, 1 KB for any other | 904 B | `sh toolchain/flash/stack_frames.sh` |
 | loop time per pass | measured on the scope at the next flash | | | console `LOOP?` |
 
@@ -285,20 +285,20 @@ fast = below 0x08040000, slow = above; the sections also hold padding and unname
 
 | crate | fast | slow | total |
 |---|---|---|---|
-| `hds307s_fw` | 29210 | 75257 | 104467 |
-| `scope_core` | 65878 | 29512 | 95390 |
-| `ui` | 41833 | 20335 | 62168 |
-| `fpgamap` | 33472 | 12204 | 45676 |
-| `app` | 10316 | 27684 | 38000 |
-| `files` | 3786 | 12870 | 16656 |
+| `hds307s_fw` | 34626 | 70236 | 104862 |
+| `scope_core` | 65722 | 30548 | 96270 |
+| `ui` | 39023 | 20355 | 59378 |
+| `fpgamap` | 31912 | 12170 | 44082 |
+| `app` | 10294 | 27590 | 37884 |
+| `files` | 3792 | 12960 | 16752 |
 | `console` | 214 | 10744 | 10958 |
-| `fat` | 7569 | 3262 | 10831 |
-| `settings` | 3946 | 4565 | 8511 |
-| `scpi` | 0 | 7782 | 7782 |
-| `core` (the Rust library) | 3940 | 1732 | 5672 |
-| `usb_device` | 5050 | 0 | 5050 |
-| all other symbols (`(local)`, `compiler_builtins`, drivers, `dmm`, USB classes, `libm`, ...) | | | 27721 |
-| sum of all symbols | 219493 | 219389 | 438882 |
+| `fat` | 7663 | 3170 | 10833 |
+| `settings` | 3942 | 4613 | 8555 |
+| `scpi` | 0 | 7794 | 7794 |
+| `core` (the Rust library) | 3244 | 2054 | 5298 |
+| `usb_device` | 5052 | 0 | 5052 |
+| all other symbols (`(local)`, `compiler_builtins`, drivers, `dmm`, USB classes, `libm`, ...) | | | 26410 |
+| sum of all symbols | 221016 | 213112 | 434128 |
 
 The bootloader (`hds307s-boot`) has the flash region 0x08000000 to 0x08005800 (0x5800 B, `boot/link.x`); its size is taken from the
 bootloader build (`arm-none-eabi-size -A <boot ELF>`), not from the gate output above.
