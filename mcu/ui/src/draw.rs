@@ -31,8 +31,8 @@ pub(crate) fn px(f: &mut Frame, x: i32, y: i32, c: Code) {
     }
 }
 
-/// Lines and boxes go through `fill_solid` (whole bytes, clipped to the band; a per-pixel `px` made
-/// a key-area rect ~176 us of a 229 us host draw).
+/// Lines and boxes go through `fill_solid` (whole bytes, clipped to the band), not pixel by pixel
+/// through `px`: they are the largest areas of a band.
 pub(crate) fn hline(f: &mut Frame, x0: i32, x1: i32, y: i32, c: Code) {
     rect(f, Area { x0, x1, y0: y, y1: y }, c);
 }

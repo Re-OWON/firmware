@@ -47,7 +47,7 @@ def cut_wait_us(text):
 #             offset, clamp, gain of the list's 0x24..0x2D rows; bofs / binv permute the codes),
 #             and the 16-bit read = S exactly (list gains 0x3C3 / 0x3BB: S = -119 / -118 = 0xFF89
 #             / 0xFF8A). Integer part (high byte) = -1 each.
-#   TRIGWAIT  STATUS [2] = 1 (Acquire::read_trig_state = true).
+#   TRIGWAIT  STATUS [2] = 1 (the read of Acquire::read_trig_state).
 # row_cmd_force (Normal tb 3, '# ramp on 0' = flat input; the take is written before the force,
 # 'P' pops it):
 #   CMDFORCE  STATUS before acquire::force_trigger: done_any 0 and trig_wait [2] = 1
