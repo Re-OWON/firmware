@@ -26,7 +26,7 @@ pub use frame::{Frame, HEADER_LEN, IDLE_MS, MAX_FRAME, MAX_PAYLOAD, Parser, SYNC
 pub use link::{Handler, Link};
 pub use reply::{ERROR_KIND, Hello, Phase, Progress, Reason, Reply, RunningImage, Stage, Status};
 pub use request::{
-    CHUNK_HEADER_LEN, Chunk, DATA_MAX, Fault, Kind, REPLY_FLAG, Range, Request, UNFREEZE,
+    CHUNK_HEADER_LEN, Chunk, DATA_MAX, Fault, Kind, ORIGINAL, REPLY_FLAG, Range, Request, UNFREEZE,
 };
 pub use wire::Full;
 

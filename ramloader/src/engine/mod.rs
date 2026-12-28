@@ -18,6 +18,8 @@ mod tests;
 #[cfg(test)]
 mod tests_commit;
 #[cfg(test)]
+mod tests_original;
+#[cfg(test)]
 mod tests_stream;
 
 pub use device::{BootParts, Device, Environment, FlashFault, Memories};
@@ -103,12 +105,16 @@ impl Windows {
     }
 }
 
-/// The three shapes of a write, each with its own erase unit and validity mark: the APP image
-/// (pages of 2 KB, the record last), the user drive (sectors of 4 KB, no mark) and an FPGA image
-/// (64 KB blocks programmed in 4 KB windows, the block-0 header last).
+/// The shapes of a write, each with its own erase unit and validity mark: the APP image (pages of
+/// 2 KB, the record last), the app of the original layout (pages of 2 KB, its two vector words
+/// last), the original bootloader with all that lies below its app (pages of 2 KB, page 0 last),
+/// the user drive (sectors of 4 KB, no mark) and an FPGA image (64 KB blocks programmed in 4 KB
+/// windows, the block-0 header last).
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Shape {
     App,
+    OriginalApp,
+    OriginalBoot,
     Drive,
     Fpga,
 }
@@ -118,7 +124,7 @@ impl Shape {
     /// (APP), a sector (drive) or a 4 KB slice of a 64 KB block (FPGA).
     fn step(self) -> u32 {
         match self {
-            Shape::App => layout::PAGE,
+            Shape::App | Shape::OriginalApp | Shape::OriginalBoot => layout::PAGE,
             Shape::Drive => layout::DRIVE_SECTOR,
             Shape::Fpga => WINDOW as u32,
         }
@@ -126,14 +132,15 @@ impl Shape {
 }
 
 /// A CHECK that passed, kept for the WRITE gate: the same `(area, start, length, crc)` must be
-/// written. What the CHECK found per window lives in `Windows`, which no request overwrites while
-/// this holds.
+/// written, with the same word on the original firmware. What the CHECK found per window lives
+/// in `Windows`, which no request overwrites while this holds.
 #[derive(Clone, Copy)]
 struct Checked {
     area: Area,
     start: u32,
     length: u32,
     crc: u32,
+    original: bool,
 }
 
 /// An open CHECK or WRITE stream.
@@ -159,7 +166,10 @@ struct Stream {
     /// length and CRC: nothing is erased or programmed and the mark stays (README: a re-flash of
     /// the same image touches no flash).
     equal_image: bool,
-    /// The first bytes of an FPGA image (block 0), written last; also the APP vectors live here.
+    /// The host flagged the stream as a part of the original firmware: no header of ours.
+    original: bool,
+    /// The first bytes of an FPGA image (block 0), written last; also the APP vectors live here,
+    /// those of an app of the original layout until they are written last.
     header: [u8; HEADER_BYTES],
 }
 
@@ -173,7 +183,8 @@ impl Stream {
 /// tables of the last CHECK. Borrowed
 /// by `Engine` as a `&mut Scratch`, taken once as a `&'static mut` at start-up.
 pub struct Scratch {
-    /// The current window (and a scratch for the proof).
+    /// The current window (and a scratch for the proof). A stream of pages fills its lower half;
+    /// the upper half keeps page 0 of the original bootloader until it is written last.
     buf: [u8; WINDOW],
     /// A READ reply and the flash sub-chunks of compare and read-back.
     chunk: [u8; CHUNK],
@@ -204,6 +215,10 @@ pub struct Engine<'a, D> {
     /// bootloader write makes it true: the marker is in the flash then.
     ours: Option<bool>,
     unfinished: AreaSet,
+    /// The app of the original layout is whole in the flash: a WRITE of it finished since this
+    /// loader started and no APP write erased anything since. The original bootloader is written
+    /// behind it only.
+    original_app: bool,
     stream: Option<Stream>,
     checked: Option<Checked>,
     boot: BootImage,
@@ -220,6 +235,7 @@ impl<'a, D: Device> Engine<'a, D> {
             proof_ok: false,
             ours: None,
             unfinished: AreaSet::new(),
+            original_app: false,
             stream: None,
             checked: None,
             boot: BootImage::Empty,

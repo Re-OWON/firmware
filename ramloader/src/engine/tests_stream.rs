@@ -11,7 +11,8 @@ use crate::areas;
 use crate::fpga_image as image;
 use crate::layout::{self, Space};
 use crate::protocol::{
-    Area, Chunk, DATA_MAX, Handler, Phase, Progress, Range, Reason, Reply, Request, Stage, UNFREEZE,
+    Area, Chunk, DATA_MAX, Handler, ORIGINAL, Phase, Progress, Range, Reason, Reply, Request,
+    Stage, UNFREEZE,
 };
 
 const PAGE: u32 = layout::PAGE;
@@ -333,5 +334,40 @@ fn a_read_takes_one_chunk_and_not_a_byte_more() {
     match eng.handle(Request::Read(Range { area: Area::Drive, offset: 0, length: chunk + 1 })) {
         Reply::Error { reason, .. } => assert_eq!(reason, Reason::OutOfRange),
         other => panic!("read of one chunk and a byte: {other:?}"),
+    }
+}
+
+/// An FPGA image without the header of ours, as the backup of a unit holds it.
+fn original_fpga_image() -> Vec<u8> {
+    let mut img = two_block_image();
+    img[0x20] ^= 0xFF;
+    img
+}
+
+#[test]
+fn an_fpga_image_without_our_header_is_written_to_slot_a_with_the_original_flag() {
+    let img = original_fpga_image();
+    let mut eng = ready();
+    let plain = Sent::check(Area::FpgaA, &img);
+    assert_eq!(plain.rest(&mut eng, 0).unwrap_err().0, Reason::NotReady);
+    let sent = Sent { flags: ORIGINAL, ..plain };
+    assert_eq!(sent.rest(&mut eng, 0).map(|p| p.stage), Ok(Stage::Done));
+    let sent = Sent { writing: true, ..sent };
+    assert_eq!(sent.rest(&mut eng, 0).map(|p| p.stage), Ok(Stage::Done));
+    assert_eq!(flash_bytes(&mut eng, Space::Spi1, 0, img.len()), img);
+    // the first bytes of the slot are still written last
+    let last = *eng.device_mut().ops.last().unwrap();
+    assert_eq!((last.space, last.addr), (Space::Spi1, 0));
+}
+
+#[test]
+fn the_original_flag_opens_no_area_but_the_bootloader_the_app_and_fpga_slot_a() {
+    let img = original_fpga_image();
+    for area in [Area::Drive, Area::FpgaB] {
+        let mut eng = ready();
+        let sent = Sent { flags: ORIGINAL | UNFREEZE, ..Sent::check(area, &img) };
+        let refused = sent.rest(&mut eng, 0).unwrap_err().0;
+        assert!(matches!(refused, Reason::ReadOnly | Reason::NotReady), "{area:?}: {refused:?}");
+        assert!(eng.device_mut().ops.is_empty());
     }
 }

@@ -121,8 +121,9 @@ repeats what the whole stream is (area, stream start, total length, total CRC-32
 stream is told apart. A stream covers the area bytes `[start, start + total_length)`, so it need not begin
 at 0: a part of the drive can be written. `offset` counts from `start`; `offset + data length` must not
 pass `total_length`, and `start + total_length` must not overflow the area address space. `flags` bit 0 is
-the unfreeze flag the host sets to write the frozen FPGA slot B; it is ignored on every other area and no
-other bit is allowed (`BadPayload`). The host sends the pieces of a stream in order from offset 0; a piece
+the unfreeze flag the host sets to write the frozen FPGA slot B; it is ignored on every other area. Bit 1 is the
+original flag: the stream is a part of the unit's own backup of the original firmware ("Way back" below). A WRITE
+needs a CHECK with the same flag, no piece changes it, and on DRIVE and FPGA_B it is refused (`ReadOnly`). No other bit is allowed (`BadPayload`). The host sends the pieces of a stream in order from offset 0; a piece
 that is not the next one is refused with `BadOffset` (detail = the offset expected) and changes nothing. The
 reply to a piece is the **progress**: next_offset u32 (where the next piece must start, counted from
 `start`), stage u8 (0 more, 1 done).
@@ -164,7 +165,7 @@ The rules:
   its CHECK: a second WRITE of the same stream needs its own CHECK first (no CHECK outlives a WRITE).
 - CHECK streams the whole range once, computes its CRC-32 and compares it to `total_crc` (`CrcMismatch`);
   it writes nothing. For an APP stream it checks the image form (stack pointer, reset vector, length) and
-  for an FPGA stream the image header; it records, per erase unit, whether that unit already equals the
+  for an FPGA stream the image header (not with the original flag); it records, per erase unit, whether that unit already equals the
   flash, so WRITE can skip it.
 - A re-flash of the same image touches no flash: when every unit already equals the flash **and** the
   validity mark is already valid for this very length and CRC (APP, the record's magic, length and CRC;
@@ -226,6 +227,47 @@ COMMIT replaces it ("Over the original bootloader" below).
 - The loader stays alive after the write and never restarts by itself; RESET is the host's.
 - While no bootloader starts (page 0 starts the app itself, or is erased) and the app is valid, a WRITE of the APP is
   `NotReady`: a cut in it would leave nothing that starts. COMMIT first. With an invalid app the WRITE passes.
+
+**Way back** (`src/engine/stream.rs`). The original firmware returns as three CHECK and WRITE streams with the
+original flag, in this order; each is cut from the backup of that same unit, and the loader holds no byte of it.
+
+| | stream | area, start, length | written last |
+|---|---|---|---|
+| 1 | image of FPGA slot A | FPGA_A, 0, the image | its first bytes (block 0 is erased first) |
+| 2 | app | APP, 0x6800 (= 0x0800C800), up to our record at 0x0807CFF0 | its stack pointer, then its reset vector |
+| 3 | bootloader and all below the app | BOOT, 0, 0xC800 exactly | page 0, its reset vector last |
+
+- Stream 1 has no header of ours, so its form is not checked: a wrong image costs a slot the loader writes again.
+- Stream 2 goes behind a bootloader only (`NotReady` while page 0 starts our app itself). Our record is erased first and
+  stays erased: the 16 bytes at 0x0807CFF0 are not restored, also when a backup holds bytes there. The first page is
+  always written. Its vectors must be those of an app at 0x0800C800 (`NotReady`).
+- Stream 3 is the backup from the flash base to the app, the bytes behind the code included. Any other start or length
+  is `OutOfRange`. Its first 0x8004 bytes must have the CRC-32 of the one known original bootloader, else the CHECK
+  ends with `CrcMismatch` (detail = the CRC-32 found). Its WRITE is `NotReady` unless a WRITE of stream 2 has finished
+  since this loader started and no APP write erased anything since, and while another area is unfinished; it is
+  `ImageChanged` when the loader's code is not the one of its start. The host therefore always sends 1, 2, 3.
+- The WRITE of stream 3 first gives page 0 the start code of the original app (`app_start`, as COMMIT does over the
+  original bootloader). Then each page that differs is written: below 0x08006000 through `swap` (compared at once), up to
+  0x0800C800 as a page of the app area. Then the whole range is read back with the new page 0 from RAM, and page 0 is
+  written last. A fault leaves the start code (after a failed last page 0 it is written again), BOOT `unfinished`, and
+  the same CHECK and WRITE can be sent again.
+- A stream whose bytes are all in the flash already writes nothing and passes on any layout. So after a power cut
+  anywhere the host starts the loader again and sends 1, 2, 3 once more: what is there costs no write, the rest is done.
+
+What a power cut leaves:
+
+| cut in | a reset starts |
+|---|---|
+| stream 1 | our bootloader and our app; slot A has no image until the stream is sent again |
+| stream 2 | our bootloader, which finds no app and waits |
+| stream 3, before the first erase | our bootloader, which finds no app and waits |
+| stream 3, from the first erase of page 0 until the reset vector of the start code is written (1 erase and 15 words) | nothing |
+| stream 3, while the pages behind page 0 are written and read back | the original app, by the start code |
+| stream 3, from the second erase of page 0 until its reset vector is written (1 erase and at most 512 words) | nothing |
+| after stream 3 | the original bootloader |
+
+In the two spans without a start the unit needs the loader started again (the same three streams); they are the
+two spans of a COMMIT.
 
 **phase** (STATUS): 0 idle, 1 a CHECK or BOOT stream is open, 2 a CHECK passed, 3 a WRITE is running, 4 the BOOT
 image is whole in RAM and confirmed (COMMIT may follow).

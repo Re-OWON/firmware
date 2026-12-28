@@ -14,8 +14,11 @@ pub const CHUNK_HEADER_LEN: usize = 18;
 pub const DATA_MAX: usize = MAX_PAYLOAD - CHUNK_HEADER_LEN;
 
 /// Bit of `Chunk::flags`: the host's explicit flag to write the frozen FPGA slot B. Ignored on
-/// every other area. No other bit is allowed.
+/// every other area.
 pub const UNFREEZE: u8 = 1;
+/// Bit of `Chunk::flags`: the stream is a part of the unit's own backup of the original firmware,
+/// which has no header of ours. No other bit than these two is allowed.
+pub const ORIGINAL: u8 = 2;
 
 wire_enum! {
     /// The command of a request (the kind byte of the frame).
@@ -63,7 +66,7 @@ pub struct Range {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Chunk<'a> {
     pub area: Area,
-    /// `UNFREEZE` or 0.
+    /// `UNFREEZE`, `ORIGINAL`, both or 0.
     pub flags: u8,
     /// Where the whole stream begins in the area (a multiple of the erase unit is the engine's
     /// rule; the codec only keeps `start + total_length` from overflowing).
@@ -217,7 +220,7 @@ fn chunk<'a>(get: &mut Get<'a>) -> Result<Chunk<'a>, Fault> {
     let data = get.rest();
     let end = u32::try_from(data.len()).ok().and_then(|n| offset.checked_add(n));
     // an unknown flag bit is a bad value; everything else is a bad length / order
-    if flags & !UNFREEZE != 0 {
+    if flags & !(UNFREEZE | ORIGINAL) != 0 {
         return Err(Fault::Value);
     }
     // a piece past its total, or a stream whose end overflows the area address space

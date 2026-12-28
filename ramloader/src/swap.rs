@@ -66,6 +66,18 @@ pub fn page_0_starts(chip: &impl BootFlash, start: &[u32]) -> bool {
     holds(chip, FLASH_BASE, &|word| interim(start, word))
 }
 
+/// Write page 0 as the interim one of `replace_checked`: for a writer that takes its pages from a
+/// stream, as the engine does for the original bootloader.
+pub fn start_page(chip: &mut impl BootFlash, start: &[u32]) -> Result<(), FlashFault> {
+    write_page(chip, 0, |word| interim(start, word))
+}
+
+/// Write page `index` from a buffer of one page and compare it; a page that holds the content
+/// already is left alone.
+pub fn page(chip: &mut impl BootFlash, index: u32, content: &[u8]) -> Result<(), FlashFault> {
+    write_page(chip, index, |word| word_of(content, word))
+}
+
 /// What the interim page 0 holds.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Interim {
