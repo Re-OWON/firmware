@@ -24,7 +24,9 @@ may be stopped at any time and started again on the same files.
 | `chip_id` | the device id, `0x` for hexadecimal | 0x12345678 |
 | `image` | `intact`, or `changed`: the CRC unit answers wrong for the bytes of the loader image | `intact` |
 | `commit_cut` | `none`, or `N before`, `N half`, `N after`: the power goes at erase or program N (from 0) of a COMMIT | `none` |
+| `commit_fault` | `none`, or `N`: from erase or program N (from 0) of a COMMIT on, each one is a flash fault and changes nothing | `none` |
 
 stderr has `served N replied M` (all bytes so far) at the start and after each piece of input, so a host knows
-when no reply will come, and at last `end: port closed`, `end: reset`, `end: off` (exit 0) or
+when no reply will come. Before it, one line for each run of flash operations since the last one: `erase` or
+`program`, the chip (`internal`, `drive`, `fpga`), the address in hexadecimal and the length. At last comes `end: port closed`, `end: reset`, `end: off` (exit 0) or
 `end: power cut` (exit 3). A file or pipe fault ends it with exit 1, a wrong argument with 2.

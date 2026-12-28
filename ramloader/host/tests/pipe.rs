@@ -293,6 +293,28 @@ fn the_settings_file_holds_from_the_next_request_on() {
 }
 
 #[test]
+fn a_flash_fault_in_a_commit_leaves_the_boot_area_unfinished_until_the_next_commit() {
+    let dir = unit_with_app("commit_fault");
+    let mut host = Host::start(&dir);
+    host.hello();
+    host.prove(&dir);
+    settings(&dir, "commit_fault = 3");
+    assert_eq!(host.commit(&bootloader(9)), Ok(()));
+    let boot_unfinished = |host: &mut Host| {
+        host.ask(&Request::Status, |reply| match reply {
+            Reply::Status(status) => status.unfinished.contains(Area::Boot),
+            other => panic!("{other:?}"),
+        })
+    };
+    assert!(boot_unfinished(&mut host));
+    settings(&dir, "");
+    assert_eq!(host.commit(&bootloader(9)), Ok(()));
+    assert!(!boot_unfinished(&mut host));
+    host.reset();
+    assert_bootloader_and_app(&dir, &bootloader(9));
+}
+
+#[test]
 fn a_proof_after_a_passed_check_is_taken_and_keeps_the_check() {
     let dir = unit_files("proof_after_check");
     let sector = pattern(4096, 7);

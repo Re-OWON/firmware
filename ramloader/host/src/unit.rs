@@ -5,7 +5,7 @@ use crate::files::ChipFiles;
 use crate::settings::{Cut, ImageBytes, Settings};
 use ramloader::bootwrite::BOOTLOADER_MAX;
 use ramloader::crc::{self, CrcUnit, SoftUnit};
-use ramloader::engine::double::Fake;
+use ramloader::engine::double::{Fake, Op, OpKind};
 use ramloader::engine::{BootParts, Environment, FlashFault, LoaderImage, Memories};
 use ramloader::flash::{BootFlash, ReadFault};
 use ramloader::layout::{FLASH_BASE, PAGE, Space};
@@ -18,6 +18,10 @@ struct Chips {
     /// Entries of the log of `fake` that are in the files.
     stored: usize,
     file_fault: Option<String>,
+    /// What was erased and programmed since the last report; neighbours are one entry.
+    changes: Vec<Op>,
+    /// From this operation of `fake` on, each one is a flash fault.
+    fault_at: Option<usize>,
     /// The state of the CRC unit after the read-only bytes of the loader image.
     image_state: u32,
     image: ImageBytes,
@@ -30,11 +34,29 @@ pub struct HostUnit {
 }
 
 impl Chips {
+    fn note(&mut self, op: Op) {
+        match self.changes.last_mut() {
+            Some(last)
+                if (last.kind, last.space, last.addr + last.len)
+                    == (op.kind, op.space, op.addr) =>
+            {
+                last.len += op.len;
+            }
+            _ => self.changes.push(op),
+        }
+    }
+
+    /// Whether the settings ask for a flash fault now. It stays: the engine tries a page again.
+    fn faulty(&self) -> bool {
+        self.fault_at.is_some_and(|at| at <= self.fake.ops.len())
+    }
+
     /// Puts what the engine changed into the files. Without the file write it is a flash fault, so
     /// no reply says that something is stored that is not.
     fn store(&mut self, done: Result<(), FlashFault>) -> Result<(), FlashFault> {
         while let Some(op) = self.fake.ops.get(self.stored).copied() {
             self.stored += 1;
+            self.note(op);
             let mut bytes = vec![0; op.len as usize];
             let written = Memories::read(&mut self.fake, op.space, op.addr, &mut bytes)
                 .map_err(|fault| format!("{fault:?}"))
@@ -69,6 +91,8 @@ impl HostUnit {
             files,
             stored: 0,
             file_fault: None,
+            changes: Vec::new(),
+            fault_at: None,
             image_state: crc_unit.crc_state(),
             image: ImageBytes::Intact,
         };
@@ -81,10 +105,27 @@ impl HostUnit {
         self.chips.image = settings.image;
     }
 
-    /// The power goes at an operation counted from now.
-    pub fn plan_cut(&mut self, cut: Option<Cut>) {
+    /// The power goes, or the flash fails, at an operation counted from now.
+    pub fn plan_faults(&mut self, cut: Option<Cut>, fault: Option<usize>) {
         let done = self.chips.fake.ops.len();
         self.chips.fake.cut = cut.map(|cut| (done + cut.operation, cut.torn));
+        self.chips.fault_at = fault.map(|operation| done + operation);
+    }
+
+    /// What the flash did since the last call: `erase` or `program`, the space, address, length.
+    pub fn take_changes(&mut self) -> impl Iterator<Item = String> + use<'_> {
+        self.chips.changes.drain(..).map(|op| {
+            let kind = match op.kind {
+                OpKind::Erase => "erase",
+                OpKind::Program => "program",
+            };
+            let space = match op.space {
+                Space::Internal => "internal",
+                Space::Spi0 => "drive",
+                Space::Spi1 => "fpga",
+            };
+            format!("{kind} {space} {:#x} {}", op.addr, op.len)
+        })
     }
 
     pub fn is_cut(&self) -> bool {
@@ -101,10 +142,16 @@ impl BootFlash for Chips {
         self.fake.word(address)
     }
     fn erase(&mut self, page: u32) -> Result<(), FlashFault> {
+        if self.faulty() {
+            return Err(FlashFault);
+        }
         let done = BootFlash::erase(&mut *self.fake, page);
         self.store(done)
     }
     fn program(&mut self, address: u32, word: u32) -> Result<(), FlashFault> {
+        if self.faulty() {
+            return Err(FlashFault);
+        }
         let done = BootFlash::program(&mut *self.fake, address, word);
         self.store(done)
     }

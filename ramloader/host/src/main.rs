@@ -68,8 +68,12 @@ impl Port {
         self.fault.take().map_or(Ok(()), |fault| Err(format!("stdout: {fault}")))
     }
 
-    /// Tells the host how far it was served: a lost frame has no reply to wait for.
-    fn report(&self) {
+    /// Tells the host what the flash did, then how far it was served: a lost frame has no reply to
+    /// wait for.
+    fn report(&self, unit: &mut HostUnit) {
+        for change in unit.take_changes() {
+            eprintln!("{change}");
+        }
         eprintln!("served {} replied {}", self.received, self.sent);
     }
 }
@@ -102,13 +106,13 @@ fn after_replies(
     pending: Option<Action>,
 ) -> Result<Option<End>, String> {
     if engine.commit_pending() {
-        engine.device_mut().plan_cut(settings.commit_cut);
+        engine.device_mut().plan_faults(settings.commit_cut, settings.commit_fault);
         engine.run_commit();
         if engine.device_mut().is_cut() {
             engine.device_mut().check_files()?;
             return Ok(Some(End::PowerCut));
         }
-        engine.device_mut().plan_cut(None);
+        engine.device_mut().plan_faults(None, None);
     }
     engine.device_mut().check_files()?;
     Ok(pending.map(|action| match action {
@@ -130,7 +134,7 @@ fn serve(dir: &Path) -> Result<End, String> {
     let mut link = Link::new();
     let mut port = Port { received: 0, sent: 0, fault: None };
     let pieces = stdin_pieces();
-    port.report();
+    port.report(engine.device_mut());
     loop {
         let piece = match pieces.recv_timeout(Duration::from_millis(u64::from(IDLE_MS))) {
             Ok(piece) => piece.map_err(|fault| format!("stdin: {fault}"))?,
@@ -152,12 +156,12 @@ fn serve(dir: &Path) -> Result<End, String> {
             port.received += packet.len() as u64;
             port.check()?;
             if let Some(end) = after_replies(&mut engine, &settings, pending)? {
-                port.report();
+                port.report(engine.device_mut());
                 return Ok(end);
             }
         }
         if !piece.is_empty() {
-            port.report();
+            port.report(engine.device_mut());
         }
     }
 }
