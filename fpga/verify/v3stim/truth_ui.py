@@ -47,7 +47,8 @@ def span_rows(report, name, d):
 
 # ---- ui_* lists: the fw's own display writes (mcu/fpgamap/src/tests.rs ui_lists) replayed on the
 #      top ------------
-# Expected frame of the n-th 'L' capture of <list> = EXP_DIR/<list>_<n>.rgb565 (RGB565 big-endian,
+# Expected frame of the n-th 'L' capture of <list> = <list>_<n>.rgb565 in the directory of the
+# expected frames (d["exp_dir"], EXP_DIR unless judge() is given another; RGB565 big-endian,
 # 320 x 240 row-major, glass::compose::Layers::row over the overlay words the list wrote); PNG of
 # the decoded LCD pins = <list>_<n>.png in the pickle dir (d["dir"]).
 EXP_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "v3")
@@ -85,9 +86,9 @@ def first_text(first):
     return "none" if first is None else "(%d,%d,0x%04x,0x%04x)" % first
 
 
-def read_expected(name, n):
+def read_expected(exp_dir, name, n):
     try:
-        raw = open(os.path.join(EXP_DIR, "%s_%d.rgb565" % (name, n)), "rb").read()
+        raw = open(os.path.join(exp_dir, "%s_%d.rgb565" % (name, n)), "rb").read()
     except OSError:
         return None
     if len(raw) != UI_W * UI_H * 2:
@@ -176,7 +177,7 @@ def ui_rows(report, name, d):
     frames = []
     dots = xy_rows(report, name, d) if name == "ui_xy" else ()
     files = 0                                   # expected frame files <list>_0, _1, .. of the list
-    while os.path.exists(os.path.join(EXP_DIR, "%s_%d.rgb565" % (name, files))):
+    while os.path.exists(os.path.join(d["exp_dir"], "%s_%d.rgb565" % (name, files))):
         files += 1
     if files != len(d.get("lcd", [])):          # a list that lost its L op judges no frame
         report.line(False, "UIFRAME %s - FAIL captures %d, expected frame files %d"
@@ -184,7 +185,7 @@ def ui_rows(report, name, d):
     for n, c in enumerate(d.get("lcd", [])):
         got = lcd_frame(c["words"])
         frames.append(got)
-        want = read_expected(name, n)
+        want = read_expected(d["exp_dir"], name, n)
         for x, y in dots if want else ():          # ui_xy: the file is the picture without the dots
             want[y][x] = XY_COLOUR
         if want is None:

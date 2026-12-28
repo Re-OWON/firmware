@@ -11,6 +11,7 @@ import tempfile
 
 from truth import judge
 from truth_rows import ring_elements, take_rows
+from truth_ui import EXP_DIR
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -59,11 +60,11 @@ def write_pkl(dd, name, text, takes, stim=None, **extra):
         pickle.dump(d, fh)
 
 
-def run_dir(dd):
-    """judge(dd) with its output caught: [(row, list name, ok)] of the ROW lines"""
+def run_dir(dd, exp_dir=EXP_DIR):
+    """judge(dd, exp_dir) with its output caught: [(row, list name, ok)] of the ROW lines"""
     buf = io.StringIO()
     with contextlib.redirect_stdout(buf):
-        judge(dd)
+        judge(dd, exp_dir)
     res = []
     for ln in buf.getvalue().splitlines():
         p = ln.split()

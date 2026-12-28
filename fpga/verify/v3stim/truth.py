@@ -25,7 +25,7 @@ from truth_ser import bus_rows, ser_rows   # noqa: E402
 from truth_status import none_rows   # noqa: E402
 from truth_text import list_regs, merge_phase, scale_verdict, span, takes_differ   # noqa: E402
 from truth_trig import acq_rows, tq_rows   # noqa: E402
-from truth_ui import span_rows, ui_rows   # noqa: E402
+from truth_ui import EXP_DIR, span_rows, ui_rows   # noqa: E402
 
 
 def words_judge(take):
@@ -225,13 +225,14 @@ def apply_row(report, d):
     report.row("APPLY", "k2_noarm", ok, "; ".join(det) or "takes %d != 3" % len(d["takes"]))
 
 
-def judge(dd):
-    """prints the rows of every pickle in the directory dd and the VERDICT line; True = all PASS"""
+def judge(dd, exp_dir=EXP_DIR):
+    """prints the rows of every pickle in the directory dd and the VERDICT line; True = all PASS;
+    exp_dir holds the expected frames of the ui_* lists"""
     load, report = {}, Report()
     for f in sorted(os.listdir(dd)):
         if f.endswith(".pkl"):
             with open(os.path.join(dd, f), "rb") as fh:
-                load[f[:-4]] = dict(pickle.load(fh), dir=dd)
+                load[f[:-4]] = dict(pickle.load(fh), dir=dd, exp_dir=exp_dir)
     for a, want, got in regmap_check():
         report.row("REGMAP", "regmap_v3", False, "literal 0x%02X judged as %s, regmap_v3 row %s" % (a, want, got))
     tops = sorted({d.get("top_sha") or "unknown" for d in load.values()})    # replayed top(s)

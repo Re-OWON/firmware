@@ -591,7 +591,7 @@ impl Fe {
     /// min(hi, 127) - ofs, under_thr = max(lo, -128) - ofs (signed 10), clamp_vals = {clip8(hi),
     /// clip8(lo)}. The FPGA takes pad > over_thr -> clip8(hi), pad < under_thr -> clip8(lo), else
     /// pad + ofs: the same value as the two-step clamp of the same Fe words (ofs = the 8-bit
-    /// ADC_OFS row, hi/lo = the 9-bit CLAMP rows; host test k5_tests).
+    /// ADC_OFS row, hi/lo = the 9-bit CLAMP rows; host tests clamp_row_tests).
     pub fn clamp_rows(&self) -> ClampRows {
         let mut r = ClampRows::default();
         for g in 0..2 {
@@ -1106,7 +1106,7 @@ mod tests {
 }
 
 #[cfg(test)]
-mod k5_tests {
+mod clamp_row_tests {
     use super::*;
 
     /// Reference two-step clamp: pad + ofs clamped to [lo, hi], then to -128..127.
@@ -1190,16 +1190,16 @@ mod invert_tests {
     /// product / 1024 rounded to the nearest code (a half rounds up), saturation to 8 bits, GND
     /// coupling = the gnd_pos row.
     fn sample(fe: &Fe, g: usize, pad: i32) -> i32 {
-        let k5 = fe.clamp_rows();
+        let thresholds = fe.clamp_rows();
         let ofs = sign_extend(u32::from(fe.adc_ofs[g]) & 0xFF, 8);
         let (over, under) = (
-            sign_extend(u32::from(k5.over_thr[g]), 10),
-            sign_extend(u32::from(k5.under_thr[g]), 10),
+            sign_extend(u32::from(thresholds.over_thr[g]), 10),
+            sign_extend(u32::from(thresholds.under_thr[g]), 10),
         );
         let clamped = if pad > over {
-            i32::from((k5.clamp_vals[g] >> 8) as u8 as i8)
+            i32::from((thresholds.clamp_vals[g] >> 8) as u8 as i8)
         } else if pad < under {
-            i32::from(k5.clamp_vals[g] as u8 as i8)
+            i32::from(thresholds.clamp_vals[g] as u8 as i8)
         } else {
             i32::from((pad + ofs) as u8 as i8)
         };
@@ -1247,7 +1247,7 @@ mod invert_tests {
                             (mirrored.adc_ofs, mirrored.clamp_hi, mirrored.clamp_lo)
                         );
                         assert_eq!(inverted.gnd_pos, plain.gnd_pos, "zero marker row");
-                        let k5 = inverted.clamp_rows();
+                        let thresholds = inverted.clamp_rows();
                         for g in 0..2 {
                             // the channel driving group g: the single one on, else its own
                             let src = match (on[0], on[1]) {
@@ -1263,8 +1263,8 @@ mod invert_tests {
                                     "on {on:?} inv {inv:?} r {range} pos {pos} g {g} pad {pad}: {i} vs {want}"
                                 );
                                 let (over, under) = (
-                                    sign_extend(u32::from(k5.over_thr[g]), 10),
-                                    sign_extend(u32::from(k5.under_thr[g]), 10),
+                                    sign_extend(u32::from(thresholds.over_thr[g]), 10),
+                                    sign_extend(u32::from(thresholds.under_thr[g]), 10),
                                 );
                                 inside += u64::from((under..=over).contains(&pad));
                                 checked += 1;

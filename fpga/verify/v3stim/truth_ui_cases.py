@@ -3,7 +3,7 @@ truth_status.py."""
 import os
 
 import truth_ui
-from truth_bench import HERE, lst, run_dir, write_pkl
+from truth_bench import lst, run_dir, write_pkl
 from truth_rows import fe_code
 from truth_text import list_regs
 
@@ -37,7 +37,6 @@ def span_ui_rows_cases(bench):
     expdir = bench.new_dir("uiexp")
     with open(os.path.join(expdir, "ui_selftest_0.rgb565"), "wb") as fh:
         fh.write(b"".join(w.to_bytes(2, "big") for r in frame for w in r))
-    truth_ui.EXP_DIR = expdir
 
     def ui(lcd_flip=None, shot_flip=None):
         pins = [r[:] for r in frame]
@@ -50,7 +49,7 @@ def span_ui_rows_cases(bench):
         write_pkl(dd, "ui_selftest", "# v3stim ui_selftest\n", [], stim={},
                   lcd=[dict(clocks=198000, words=lcd_words(lambda r, c: pins[r][c], 41000), after_writes=3)],
                   pops=[dict(reg=0x63, words=pops, after_writes=3)])
-        res, txt = run_dir(dd)
+        res, txt = run_dir(dd, expdir)
         return res, txt, os.path.exists(os.path.join(dd, "ui_selftest_0.png"))
     res, txt, png = ui()
     ok = bench.good("UIFRAME", "frame = file", res) and bench.good("UISHOT", "pops = file", res) and png \
@@ -63,13 +62,11 @@ def span_ui_rows_cases(bench):
         and "UISHOT ui_selftest FAIL popped=76800/76800 diff=1/76800 first=(7,200," in txt
     # the list lost its L op: no capture, frame file exists
     dd = bench.new_dir("ui")
-    saved = truth_ui.EXP_DIR
-    truth_ui.EXP_DIR = bench.new_dir("uiexp")
-    with open(os.path.join(truth_ui.EXP_DIR, "ui_selftest_0.rgb565"), "wb") as fh:
+    expdir = bench.new_dir("uiexp")
+    with open(os.path.join(expdir, "ui_selftest_0.rgb565"), "wb") as fh:
         fh.write(bytes(320 * 240 * 2))
     write_pkl(dd, "ui_selftest", "# v3stim ui_selftest\n", [], stim={})
-    d3 = bench.damaged("UIFRAME", "no L capture, one expected frame file", run_dir(dd)[0])
-    truth_ui.EXP_DIR = saved
+    d3 = bench.damaged("UIFRAME", "no L capture, one expected frame file", run_dir(dd, expdir)[0])
     dd = bench.new_dir("rowx")
     write_pkl(dd, "row_unlisted", "# v3stim row_unlisted\n", [], stim={})
     d4 = bench.damaged("ROWLIST", "row_* list that no branch names", run_dir(dd)[0])
@@ -79,12 +76,11 @@ def span_ui_rows_cases(bench):
 def xy_rows_cases(bench):
     """XYDOTS and the UIFRAME of ui_xy: the checked-in expected picture with the dots of a sampled
     record (elements walk along the ramp, docs/38-render.md, "Contract" on each) as LCD pins"""
-    text, saved = lst("ui_xy"), truth_ui.EXP_DIR
-    truth_ui.EXP_DIR = os.path.join(HERE, "v3")
+    text = lst("ui_xy")
     w, key = list_regs(text), truth_ui.overlay_codes(text)
 
     def case(bofs=64, swap=False, down=False, dots=True, flip=None):
-        px = truth_ui.read_expected("ui_xy", 0)
+        px = truth_ui.read_expected(truth_ui.EXP_DIR, "ui_xy", 0)
         for i in range(w[0x16] + 1 + w[0x18] if dots else 0):
             c = i * (w[0x20] + 1) >> 11
             # scale 1024 = 1.0, off and pos 0
@@ -106,5 +102,4 @@ def xy_rows_cases(bench):
            bench.damaged("XYDOTS", "axes exchanged", case(swap=True)), bench.damaged("XYDOTS", "Y down", case(down=True)),
            bench.damaged("XYDOTS", "no dots", case(dots=False)), bench.damaged("XYDOTS", "CH2 = CH1", case(bofs=0)),
            bench.damaged("UIFRAME", "ui_xy one pixel outside the dots", case(flip=(5, 5)))]
-    truth_ui.EXP_DIR = saved
     return all(out)
