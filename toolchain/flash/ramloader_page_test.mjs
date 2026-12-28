@@ -1,25 +1,33 @@
-// The test of ramloader.html under node: the page's own script (taken out of the HTML, no copy) against the model of the loader
-// (ramloader_model_server.py) through a fake navigator.serial with real web streams, a virtual clock and a fake backup folder.
-// Run by ramloader_page_test.py, which gives the arguments: HTML path, oracle JSON path, path of ramloader_model_server.py. Opens no port.
+// The test of ramloader.html under node: the page's own core (the files its script tags name) against the engine of the loader
+// (ramloader-host, a unit of ramloader/host/engine_unit.mjs) through a fake navigator.serial with real web streams, a virtual clock and a fake backup folder.
+// Run by ramloader_page_test.py, which gives the arguments: HTML path, oracle JSON path, path of ramloader-host, a directory for its
+// chip files. Opens no port.
 import {readFileSync} from "node:fs";
 import {createHash} from "node:crypto";
 import assert from "node:assert/strict";
-
-const [htmlPath, oraclePath, serverPath] = process.argv.slice(2);
-const ORACLE = JSON.parse(readFileSync(oraclePath, "utf8"));
-const scripts = [...readFileSync(htmlPath, "utf8").matchAll(/<script>([\s\S]*?)<\/script>/g)];
-assert.equal(scripts.length, 2, "the page has two scripts: the core and the drawing (the test runs the core)");
-const RL = new Function(scripts[0][1] + "\nreturn RL;")();
-// The page's core with another pin line (null: none): the pages a user can have. RL itself holds the pin of the model's image.
-const PIN_LINE = /^const LOADER_PIN = .*;$/m;
-function coreWithPin(text) {
-  assert.ok(PIN_LINE.test(scripts[0][1]));
-  return new Function(scripts[0][1].replace(PIN_LINE, () => `const LOADER_PIN = ${text === null ? "null" : `'${text}'`};`) + "\nreturn RL;")();
-}
-
-// the model of the loader, the virtual clock, the fake navigator.serial and the fake folder: ramloader_page_rig.mjs (shared with the shots)
+import RL from "./rl_page_state.js";
 import {makeHarness, unhex, hex, blob, appBlob, bootBlob, fpgaBlob} from "./ramloader_page_rig.mjs";
-const {model, ModelPort, VirtualClock, FakePort, FakeSerial, MemDir, Rig, settle, newUnit} = makeHarness({RL, ORACLE, serverPath});
+
+const [htmlPath, oraclePath, program, chipDir] = process.argv.slice(2);
+const ORACLE = JSON.parse(readFileSync(oraclePath, "utf8"));
+const html = readFileSync(htmlPath, "utf8");
+// The page loads the core from these files, in this order, and holds the drawing and its pin line itself; the test runs the same files.
+const CORE_FILES = ["rl_wire.js", "rl_session.js", "rl_page_state.js"];
+assert.deepEqual([...html.matchAll(/<script(?: src="(.*?)")?>/g)].map((m) => m[1]), [...CORE_FILES, undefined]);
+const PAGE_PIN = /^const LOADER_PIN = '(.*)';$/m.exec(html)[1];       // the pin of the image of ramloader-host (page_for_the_program)
+assert.match(html, /new RL\.Controller\(\{[^}]*\bpin: LOADER_PIN\b/, "the page gives its pin to the Controller");
+
+// the unit with the engine of the loader, the virtual clock, the fake navigator.serial and the fake folder: ramloader_page_rig.mjs (shared with the shots)
+const {unit, DirectPort, VirtualClock, FakePort, FakeSerial, MemDir, Rig, settle, newUnit} = makeHarness({RL, ORACLE, program, dir: chipDir});
+
+// The sizes of the unit as its HELLO gives them: the asserts below take them from here.
+await newUnit();
+const {DRIVE, SLOT_A, GAP, SLOT_B} = await (async () => {
+  const port = new DirectPort(), session = new RL.Session(port.transport, port, () => {}, () => "");
+  await session.connect();
+  const length = (name) => session.hello.row(name).length;
+  return {DRIVE: length("drive"), SLOT_A: length("fpga_a"), GAP: length("gap"), SLOT_B: length("fpga_b")};
+})();
 
 // ---------------------------------------------------------------- helpers
 const COMMAND_WORDS = /\b(HELLO|READ|CHECK|WRITE|BOOT|COMMIT|STATUS|RESET|OFF|PROOF)\b|\bCRC\b(?!-)|--|\bunfreeze\b|run the command/;
@@ -42,17 +50,17 @@ async function raises(Kind, fn, ...words) {
 }
 
 const DATE = () => "2026-12-26T00:00:00+00:00";
-const sessionOn = async (port = new ModelPort(), progress = () => {}) => { const s = new RL.Session(port.transport, port, progress, DATE); await s.connect(); return s; };
+const sessionOn = async (port = new DirectPort(), progress = () => {}) => { const s = new RL.Session(port.transport, port, progress, DATE); await s.connect(); return s; };
 
 // A session that has taken a backup of its unit into `dir` and shown it to the loader as proof (what the page does before a write).
-async function provenSession(port = new ModelPort(), dir = new MemDir(), progress = () => {}) {
+async function provenSession(port = new DirectPort(), dir = new MemDir(), progress = () => {}) {
   const session = await sessionOn(port, progress);
   const store = new RL.FolderStore(dir);
   const record = await session.backup(store);
   await session.prove(await RL.verifyBackup(await store.readAll(), session.hello, "the folder", record.files));
   return {session, port, dir, record};
 }
-const fresh = async (unit = "small") => { await model.call({op: "new", unit}); return new ModelPort(); };
+const fresh = async () => { await unit.call({op: "new"}); return new DirectPort(); };
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const crcHex = (bytes) => RL.hex8(RL.crc32(bytes));
 
@@ -150,7 +158,7 @@ test("a REOWON.UPP built by toolchain/package gives the areas and CRC-32 of its 
 
 // ---- the Web Serial adapter over the fake navigator.serial (DONE 1)
 async function webPort(rig) {
-  const port = new RL.WebSerialPort(rig.serial, rig.clock);
+  const port = new RL.WebSerialPort(rig.serial, rig.clock, PAGE_PIN);
   await port.choose();
   await rig.run(port.open());
   return port;
@@ -177,7 +185,7 @@ test("port: a normal request over the streams, the open options and the clock ar
   const rig = await newUnit();
   const {session} = await webSession(rig);
   assert.equal(rig.opens, 1);
-  assert.equal(session.hello.row("drive").length, 0x10000);
+  assert.equal(session.hello.row("drive").length, DRIVE);
   const t0 = rig.clock.now();
   await rig.run(session.host.sleep(2.0));
   assert.ok(Math.abs(rig.clock.now() - t0 - 2.0) < 1e-6);
@@ -199,7 +207,7 @@ test("port: a receive that timed out leaves its read pending and the bytes of th
 test("port: a cut that is silent ends in the sentence of the deadline; a stream error is a lost link at once", async () => {
   const rig = await newUnit();
   const {session} = await webSession(rig);
-  await model.fault("cut_at", {value: await model.query("sent")});
+  await unit.fault("cut_at", {value: await unit.query("sent")});
   const t0 = rig.clock.now();
   await raises(RL.LinkLost, () => rig.run(session.status()), "does not answer");
   assert.ok(rig.clock.now() - t0 >= RL.DEADLINE.BASE_S - 1e-6);
@@ -222,7 +230,7 @@ test("port: reopening finds the unit by getPorts() and takes the new port object
   await rig.run(session.reconnect());
   assert.notEqual(rig.serial.port, old);
   assert.equal(port.port, rig.serial.port);
-  assert.equal(await model.query("reopened"), 1);
+  assert.equal(await unit.query("reopened"), 1);
   assert.equal(rig.opens, 2);
   assert.equal((await rig.run(session.status())).phase, 0);
   assert.equal(old.isOpen, false);
@@ -231,19 +239,19 @@ test("port: reopening finds the unit by getPorts() and takes the new port object
 test("port: a reopening that fails, and a unit that is not listed any more, are a lost link", async () => {
   const rig = await newUnit();
   const {port} = await webSession(rig);
-  await model.fault("reopen_fails", {value: true});
+  await unit.fault("reopen_fails", {value: true});
   await raises(RL.LinkLost, () => rig.run(port.reopen()), "cannot be opened");
   assert.equal(rig.serial.port.isOpen, false);
-  await model.fault("reopen_fails", {value: false});
+  await unit.fault("reopen_fails", {value: false});
   rig.serial.known = false;
   await raises(RL.LinkLost, () => rig.run(port.reopen()), "not found");
   rig.serial.known = true;
   await rig.run(port.reopen());
-  assert.equal(await model.query("reopened"), 1);
+  assert.equal(await unit.query("reopened"), 1);
 });
 
 // ---- backup (DONE 1: backup ok, second backup and other unit, one wrong byte)
-test("backup: five files with lengths from HELLO, CRC-32 and SHA-256 of the bytes in the model, manifest last", async () => {
+test("backup: five files with lengths from HELLO, CRC-32 and SHA-256 of the bytes in the unit, manifest last", async () => {
   await fresh();
   const dir = new MemDir(), session = await sessionOn();
   const record = await session.backup(new RL.FolderStore(dir));
@@ -253,17 +261,17 @@ test("backup: five files with lengths from HELLO, CRC-32 and SHA-256 of the byte
   const manifest = JSON.parse(Buffer.from(dir.files.get("manifest.json")).toString());
   same(manifest, JSON.parse(JSON.stringify(record)));
   const INTERNAL = session.hello.row("internal").length;
-  const sizes = {"internal.bin": INTERNAL, "option.bin": 48, "drive.bin": 0x10000, "fpga.bin": 0x30000 + 0x10000 + 0x20000};
+  const sizes = {"internal.bin": INTERNAL, "option.bin": 48, "drive.bin": DRIVE, "fpga.bin": SLOT_A + GAP + SLOT_B};
   for (const [name, size] of Object.entries(sizes)) {
     const data = dir.files.get(name);
     assert.equal(data.length, size); assert.equal(manifest.files[name].length, size);
     assert.equal(manifest.files[name].crc32, crcHex(data)); assert.equal(manifest.files[name].sha256, sha256(data));
   }
-  assert.equal(hex(dir.files.get("internal.bin")), await model.query("bytes", {area: "internal", offset: 0, length: INTERNAL}));
-  assert.equal(hex(dir.files.get("drive.bin")), await model.query("bytes", {area: "drive", offset: 0, length: 0x10000}));
-  same([manifest.chip_id, manifest.jedec_drive, manifest.jedec_fpga, manifest.date], ["0f300e04", "ef4017", "ef4015", DATE()]);
+  assert.equal(hex(dir.files.get("internal.bin")), await unit.query("bytes", {area: "internal", offset: 0, length: INTERNAL}));
+  assert.equal(hex(dir.files.get("drive.bin")), await unit.query("bytes", {area: "drive", offset: 0, length: DRIVE}));
+  same([manifest.chip_id, manifest.jedec_drive, manifest.jedec_fpga, manifest.date], ["0f300e04", "c84017", "c84015", DATE()]);
   same(manifest.files["fpga.bin"].parts.map((p) => p.area), ["fpga_a", "gap", "fpga_b"]);
-  assert.equal(manifest.areas.drive.length, 0x10000);
+  assert.equal(manifest.areas.drive.length, DRIVE);
   assert.equal(await RL.verifyBackup(await new RL.FolderStore(dir).readAll(), session.hello, "the folder", record.files), RL.crc32(dir.files.get("internal.bin")));
 });
 
@@ -272,11 +280,19 @@ test("backup: a folder with a manifest is refused; another unit gives other file
   const dir = new MemDir(), session = await sessionOn();
   await session.backup(new RL.FolderStore(dir));
   await raises(RL.Failure, () => session.backup(new RL.FolderStore(dir)), "already holds a backup");
-  await model.call({op: "new", unit: {drive_bytes: 0x20000, slots: [0x30000, 0x10000, 0x20000], seed: 1}});
-  const other = new MemDir();
-  await (await sessionOn(new ModelPort())).backup(new RL.FolderStore(other));
-  assert.equal(other.files.get("drive.bin").length, 0x20000);
-  assert.equal(dir.files.get("drive.bin").length, 0x10000);
+  // The engine has one area table: the unit with smaller chips is a HELLO whose rows for the last area of each chip name less. The CRC-32
+  // the page compares each file with is the engine's own, over the length the page asks for.
+  await fresh();
+  await unit.call({op: "model", set: {area_lengths: {drive: 0x20000, fpga_b: 0x30000}}});
+  const other = new MemDir(), manifest = await (await sessionOn(new DirectPort())).backup(new RL.FolderStore(other));
+  const smaller = {"drive.bin": 0x20000, "fpga.bin": SLOT_A + GAP + 0x30000}, whole = {"drive.bin": DRIVE, "fpga.bin": SLOT_A + GAP + SLOT_B};
+  for (const [name, length] of Object.entries(smaller)) {
+    assert.ok(length < whole[name], name);
+    assert.equal(dir.files.get(name).length, whole[name]);
+    assert.equal(manifest.files[name].length, length);
+    assert.equal(crcHex(other.files.get(name)), crcHex(dir.files.get(name).subarray(0, length)));
+  }
+  same([manifest.areas.drive.length, manifest.areas.fpga_b.length], [0x20000, 0x30000]);
   await fresh();
   const downloads = [], saved = await sessionOn();
   const record = await saved.backup(new RL.DownloadStore((name, data) => downloads.push([name, data])));
@@ -288,7 +304,7 @@ test("backup: a folder with a manifest is refused; another unit gives other file
 test("backup: one wrong byte in a read is found by the loader's second CRC, no manifest, and no proof from that folder", async () => {
   for (const [area, offset] of [["drive", 100], ["internal", 70000], ["opt", 3], ["fpga_b", 5]]) {
     await fresh();
-    await model.fault("read_glitch", {area, offset, mask: 0x10});
+    await unit.fault("read_glitch", {area, offset, mask: 0x10});
     const dir = new MemDir(), session = await sessionOn();
     await raises(RL.Failure, () => session.backup(new RL.FolderStore(dir)), "not trusted", "No manifest was written");
     assert.ok(!dir.files.has("manifest.json"), area);
@@ -314,40 +330,40 @@ async function backupRun() {
 }
 
 test("link: a lost reply, a damaged reply, a damaged and a lost request are all mended by the resend, each command runs once", async () => {
-  const baseFiles = await backupRun(), baseExecuted = await model.query("executed");
+  const baseFiles = await backupRun(), baseExecuted = await unit.query("executed");
   for (const name of ["reply_lost", "reply_damaged", "request_damaged", "request_lost"]) {
-    await model.call({op: "new", unit: "small"});
-    await model.fault(name, {at: [5, 400, 900]});
+    await unit.call({op: "new"});
+    await unit.fault(name, {at: [5, 400, 900]});
     const dir = new MemDir(), session = await sessionOn();
     await session.backup(new RL.FolderStore(dir));
     assert.ok(session.link.resent >= 3, `${name}: resent ${session.link.resent}`);
     same(hexFiles(dir), baseFiles, name);
-    same(await model.query("executed"), baseExecuted, name);
+    same(await unit.query("executed"), baseExecuted, name);
   }
 });
 
 test("link: a reply that takes 6 s is one execution (the copies are dropped); the default deadline would have lost it", async () => {
   const {session, port} = await provenSession(await fresh());
-  await model.call({op: "model", set: {slow: {PROOF: 6.0}}});
+  await unit.call({op: "model", set: {slow: {PROOF: 6.0}}});
   const t0 = port.now();
   await session.prove(session.proofCrc);
   assert.ok(port.now() - t0 >= 6.0 && session.link.resent >= 2);
-  assert.equal((await model.query("executed")).PROOF, 2);          // one for the backup, one now: not one per resend
+  assert.equal((await unit.query("executed")).PROOF, 2);          // one for the backup, one now: not one per resend
   const dropped = session.link.dropped;
   assert.equal((await session.status()).phase, 0);
   assert.ok(session.link.dropped >= dropped);
   assert.ok(RL.replyDeadlineS(0x80000) > 6.0 && RL.replyDeadlineS() < 6.0);
-  await model.call({op: "model", set: {slow: {CRC: 400.0}}});
+  await unit.call({op: "model", set: {slow: {CRC: 400.0}}});
   await raises(RL.LinkLost, () => session.crc("boot", 0, 100), "does not answer", "checking a range");
 });
 
-// A transport that is nothing but {send, receive(ms)} over the model, no Web Serial class: receive waits the WHOLE ms (the contract of the
-// tools: what arrived within ms), so every early return of the session is the page's own. The clock is the model's (advance).
+// A transport that is nothing but {send, receive(ms)} over the unit, no Web Serial class: receive waits the WHOLE ms (the contract of the
+// tools: what arrived within ms), so every early return of the session is the page's own. The clock is the unit's (advance).
 function plainTransport() {
   const state = {t: 0, sent: 0, receives: [], reopened: 0};
-  const advance = async (seconds) => { const r = await model.call({op: "advance", s: seconds}); state.t = r.t; return unhex(r.data); };
+  const advance = async (seconds) => { const r = await unit.call({op: "advance", s: seconds}); state.t = r.t; return r.data ?? []; };
   const transport = {
-    async send(bytes) { state.sent++; await model.call({op: "send", data: hex(bytes)}); },
+    async send(bytes) { state.sent++; await unit.call({op: "send", data: bytes}); },
     async receive(ms) {
       state.receives.push(ms);
       const end = state.t + ms / 1000, chunks = [];
@@ -357,7 +373,7 @@ function plainTransport() {
   };
   const host = {
     now: () => state.t, sleep: (seconds) => transport.receive(seconds * 1000), loaderPin: () => RL.parsePin(ORACLE.image.pin),
-    reopen: async () => { await model.call({op: "reopen"}); state.reopened++; },
+    reopen: async () => { await unit.call({op: "reopen"}); state.reopened++; },
   };
   return {state, transport, host};
 }
@@ -368,9 +384,9 @@ test("transport: the session runs over a plain {send, receive(ms)} object that w
   same(Object.keys(transport).sort(), ["receive", "send"]);
   const session = new RL.Session(transport, host, () => {}, DATE);
   await session.connect();
-  assert.equal(session.hello.row("drive").length, 0x10000);
+  assert.equal(session.hello.row("drive").length, DRIVE);
   assert.equal((await session.status()).phase, 0);
-  // the cost of the whole-ms wait: at most one slice more per request than the early return of the model port
+  // the cost of the whole-ms wait: at most one slice more per request than the early return of the direct port
   const requests = 20, t0 = state.t, sent0 = state.sent;
   for (let i = 0; i < requests; i++) await session.status();
   const slow = (state.t - t0) / (state.sent - sent0);
@@ -382,7 +398,7 @@ test("transport: the session runs over a plain {send, receive(ms)} object that w
   assert.ok(slow - fast <= RL.RECEIVE_SLICE_S + 1e-9, `per request ${slow} s against ${fast} s`);
   assert.ok(state.receives.every((ms) => ms <= RL.RECEIVE_SLICE_S * 1000 + 1e-9), "no receive of the session is longer than a slice");
   // the backup and a write over it: framing, proof and pin are the page's, the transport only moves bytes
-  await model.call({op: "new", unit: "small"});
+  await unit.call({op: "new"});
   const second = plainTransport();
   const proven = new RL.Session(second.transport, second.host, () => {}, DATE);
   await proven.connect();
@@ -396,7 +412,7 @@ test("transport: the session runs over a plain {send, receive(ms)} object that w
 
 test("transport: a loader that is silent ends in the deadline sentence over the plain transport, the reopen is the host's", async () => {
   await fresh();
-  await model.fault("request_lost", {at: "all"});
+  await unit.fault("request_lost", {at: "all"});
   const {state, transport, host} = plainTransport();
   await raises(RL.LinkLost, () => new RL.Session(transport, host, () => {}, DATE).connect(), "connecting", "cable");
   assert.ok(state.t >= RL.DEADLINE.BASE_S - 1e-6 && state.t < RL.DEADLINE.BASE_S + 1);
@@ -404,51 +420,51 @@ test("transport: a loader that is silent ends in the deadline sentence over the 
 
 test("link: a dead loader gives one sentence naming what was done, after the base deadline", async () => {
   const port = await fresh();
-  await model.fault("request_lost", {at: "all"});
+  await unit.fault("request_lost", {at: "all"});
   await raises(RL.LinkLost, () => new RL.Session(port.transport, port, () => {}, DATE).connect(), "connecting", "cable");
   assert.ok(port.now() >= RL.DEADLINE.BASE_S - 1e-6 && port.now() < RL.DEADLINE.BASE_S + 1);
 });
 
 // ---- writes (DONE 1: re-write, app cut, unfreeze, guards, wrong CRC, low battery, cut at half)
 const UNIT64K = 65536, PIECE = RL.WIRE.PIECE_BYTES;
-const bytesOf = (area, offset, length) => model.query("bytes", {area, offset, length});
+const bytesOf = (area, offset, length) => unit.query("bytes", {area, offset, length});
 
 test("write: a re-write programs nothing, the FPGA tail stays 0xFF, a part of the drive keeps the rest, bad arguments write nothing", async () => {
   const {session} = await provenSession(await fresh());
-  const gapBefore = await bytesOf("fpga_b", 0, 4096), driveBefore = await bytesOf("drive", 0, 0x10000);
+  const gapBefore = await bytesOf("fpga_b", 0, 4096), driveBefore = await bytesOf("drive", 0, DRIVE);
   const image = fpgaBlob(70000);
   same(await session.writeArea("fpga_a", image), {area: "fpga_a", offset: 0, length: 70000, crc32: RL.crc32(image)});
-  same(await model.query("programmed"), [["fpga_a", UNIT64K], ["fpga_a", 0]]);      // the header comes last
-  same(await model.query("erased"), [["fpga_a", 0], ["fpga_a", UNIT64K]]);
+  same(await unit.query("programmed"), [["fpga_a", UNIT64K], ["fpga_a", 0]]);      // the header comes last
+  same(await unit.query("erased"), [["fpga_a", 0], ["fpga_a", UNIT64K]]);
   assert.equal(await bytesOf("fpga_a", 0, 70000), hex(image));
   assert.equal(await bytesOf("fpga_a", 70000, 2 * UNIT64K - 70000), "ff".repeat(2 * UNIT64K - 70000));
   assert.equal(await bytesOf("fpga_b", 0, 4096), gapBefore);
-  same(await model.query("unfinished"), []);
-  const writes = (await model.query("executed")).WRITE;
+  same(await unit.query("unfinished"), []);
+  const writes = (await unit.query("executed")).WRITE;
   await session.writeArea("fpga_a", image);
-  same(await model.query("programmed"), [["fpga_a", UNIT64K], ["fpga_a", 0]]);      // the header comes last
-  assert.ok((await model.query("executed")).WRITE > writes);
+  same(await unit.query("programmed"), [["fpga_a", UNIT64K], ["fpga_a", 0]]);      // the header comes last
+  assert.ok((await unit.query("executed")).WRITE > writes);
   const part = blob(5000, 6);
   await session.writeArea("drive", part, 4096);
-  same((await model.query("programmed")).slice(2), [["drive", 4096], ["drive", 8192]]);
+  same((await unit.query("programmed")).slice(2), [["drive", 4096], ["drive", 8192]]);
   assert.equal(await bytesOf("drive", 4096, 5000), hex(part));
   assert.equal(await bytesOf("drive", 0, 4096), driveBefore.slice(0, 2 * 4096));
-  assert.equal(await bytesOf("drive", 9096, 0x10000 - 9096), driveBefore.slice(2 * 9096));
-  await raises(RL.Failure, () => session.writeArea("drive", part, 0x10000 - 10), "do not fit");
+  assert.equal(await bytesOf("drive", 9096, DRIVE - 9096), driveBefore.slice(2 * 9096));
+  await raises(RL.Failure, () => session.writeArea("drive", part, DRIVE - 10), "do not fit");
   await raises(RL.Failure, () => session.writeArea("drive", new Uint8Array(0)), "empty");
   await raises(RL.Failure, () => session.writeArea("cal", part), "read only");
   await raises(RL.Failure, () => session.writeArea("internal", part), "read only");
   await raises(RL.Failure, () => session.writeArea("fpga_b", part), "switch");
-  assert.equal((await model.query("programmed")).length, 4);
+  assert.equal((await unit.query("programmed")).length, 4);
 });
 
 test("write: a cut in an app write is answered by the new-backup sentence (the write changed what the proof is about)", async () => {
   const {session} = await provenSession(await fresh());
-  await model.fault("cut_in_write", {offset: 3 * PIECE});
+  await unit.fault("cut_in_write", {offset: 3 * PIECE});
   const err = await raises(RL.Failure, () => session.writeArea("app", appBlob(9000, 41)), "internal flash", "changed since the backup", "new backup");
   assert.ok(!(err instanceof RL.Refused) && !(err instanceof RL.Interrupted));
-  assert.equal(await model.query("reopened"), 1);
-  same(await model.query("programmed"), [["app", 0]]);
+  assert.equal(await unit.query("reopened"), 1);
+  same(await unit.query("programmed"), [["app", 0]]);
 });
 
 test("write: FPGA slot B only with its switch", async () => {
@@ -456,115 +472,118 @@ test("write: FPGA slot B only with its switch", async () => {
   const image = fpgaBlob(30000, 8);
   await session.writeArea("fpga_b", image, 0, true);
   assert.equal(await bytesOf("fpga_b", 0, 30000), hex(image));
-  same(await model.query("programmed"), [["fpga_b", 0]]);
+  same(await unit.query("programmed"), [["fpga_b", 0]]);
   assert.equal(await bytesOf("fpga_b", 30000, UNIT64K - 30000), "ff".repeat(UNIT64K - 30000));
 });
 
 test("write guards: no folder, no manifest, another unit, another state, a damaged file: one sentence and no WRITE", async () => {
   const port = await fresh(), session = await sessionOn(port), dir = new MemDir();
-  const before = await bytesOf("drive", 0, 0x10000) + await bytesOf("fpga_a", 0, 0x30000);
+  const before = await bytesOf("drive", 0, DRIVE) + await bytesOf("fpga_a", 0, SLOT_A);
   const check = (files, s = session) => RL.verifyBackup(files, s.hello, "the folder");
   await raises(RL.Failure, () => check({}), "No finished backup");
   await raises(RL.Failure, async () => check(await new RL.FolderStore(dir).readAll()), "No finished backup");
   await session.backup(new RL.FolderStore(dir));
   const files = await new RL.FolderStore(dir).readAll();
-  await model.call({op: "new", unit: "small"});
-  await model.call({op: "unit", set: {chip_id: 0x11111111}});
-  await raises(RL.Failure, async () => check(files, await sessionOn(new ModelPort())), "another unit");
-  assert.equal((await model.query("executed")).PROOF, undefined);
-  await model.call({op: "new", unit: "small"});
-  await model.call({op: "unit", poke: [{memory: "internal", offset: 100, xor: 1}]});
-  const changed = await sessionOn(new ModelPort());
+  await unit.call({op: "new"});
+  await unit.call({op: "unit", set: {chip_id: 0x11111111}});
+  await raises(RL.Failure, async () => check(files, await sessionOn(new DirectPort())), "another unit");
+  assert.equal((await unit.query("executed")).PROOF, undefined);
+  await unit.call({op: "new"});
+  await unit.call({op: "unit", poke: [{memory: "internal", offset: 100, xor: 1}]});
+  const changed = await sessionOn(new DirectPort());
   await raises(RL.Refused, async () => changed.prove(await check(files, changed)), "another state");
   await fresh();
-  const flashed = await sessionOn(new ModelPort());
+  const flashed = await sessionOn(new DirectPort());
   for (const name of ["internal.bin", "drive.bin", "fpga.bin", "option.bin"]) {
     const damaged = {...files, [name]: Uint8Array.from(files[name])};
     damaged[name][7] ^= 1;
     await raises(RL.Failure, () => check(damaged, flashed), "damaged", name);
   }
-  assert.equal((await model.query("executed")).PROOF, undefined);
+  assert.equal((await unit.query("executed")).PROOF, undefined);
   // a page that skipped its own guards meets the guard of the loader: no WRITE before PROOF
   const image = blob(3000);
   await raises(RL.Refused, async () => { await flashed.stream("CHECK", "drive", 0, 0, image); await flashed.stream("WRITE", "drive", 0, 0, image); }, "backup");
-  assert.equal((await model.query("executed")).WRITE, 1);
-  same(await model.query("erased"), []);
-  assert.equal(await bytesOf("drive", 0, 0x10000) + await bytesOf("fpga_a", 0, 0x30000), before);
+  assert.equal((await unit.query("executed")).WRITE, 1);
+  same(await unit.query("erased"), []);
+  assert.equal(await bytesOf("drive", 0, DRIVE) + await bytesOf("fpga_a", 0, SLOT_A), before);
 });
 
 test("write: a damaged piece is a CRC sentence (nothing written in CHECK, area unfinished in WRITE), a second run repairs it, a wrong proof is refused", async () => {
   const {session} = await provenSession(await fresh());
   const image = fpgaBlob(150000, 9);
-  await model.fault("stream_glitch", {command: "CHECK", offset: 0, mask: 1});
+  await unit.fault("stream_glitch", {command: "CHECK", offset: 0, mask: 1});
   await raises(RL.Refused, () => session.writeArea("fpga_a", image), "CRC-32", "damaged");
-  assert.equal((await model.query("executed")).WRITE, undefined);
-  same(await model.query("erased"), []);
-  await model.fault("stream_glitch", {command: "WRITE", offset: 70 * PIECE, mask: 1});
+  assert.equal((await unit.query("executed")).WRITE, undefined);
+  same(await unit.query("erased"), []);
+  await unit.fault("stream_glitch", {command: "WRITE", offset: 70 * PIECE, mask: 1});
   const err = await raises(RL.Refused, () => session.writeArea("fpga_a", image), "CRC-32");
   assert.equal(RL.REASONS[err.reason], "CrcMismatch");
-  same(await model.query("unfinished"), ["fpga_a"]);
+  same(await unit.query("unfinished"), ["fpga_a"]);
   await session.connect();
   same(session.hello.unfinishedNames(), ["fpga_a"]);
   await session.prove(session.proofCrc);
   await session.writeArea("fpga_a", image);
   assert.equal(await bytesOf("fpga_a", 0, image.length), hex(image));
-  same(await model.query("unfinished"), []);
-  const done = await model.query("programmed");
+  same(await unit.query("unfinished"), []);
+  const done = await unit.query("programmed");
   assert.ok(done.filter(([area, offset]) => area === "fpga_a" && offset === 0).length <= 2 && new Set(done.map(String)).size === 3);
   await raises(RL.Refused, () => session.prove(1234), "not the one of the stored backup");
-  assert.equal((await model.query("executed")).PROOF, 3);
-  assert.equal(await model.query("proven"), true);
+  assert.equal((await unit.query("executed")).PROOF, 3);
+  await session.writeArea("fpga_a", fpgaBlob(150000, 17));              // the proof before the wrong one still holds
+  assert.equal((await unit.query("executed")).PROOF, 3);
 });
 
 test("write: low battery is refused before an erase; the loader reads it where a WRITE opens, so a drop during one stops the next", async () => {
   const {session} = await provenSession(await fresh());
   const image = fpgaBlob(150000, 10);
-  await model.call({op: "unit", set: {battery_mv: 3000}});
+  await unit.call({op: "unit", set: {battery_mv: 3000}});
   await raises(RL.Refused, () => session.writeArea("fpga_a", image), "battery");
-  same(await model.query("erased"), []);
+  same(await unit.query("erased"), []);
   assert.equal((await session.status()).batteryMv, 3000);
-  await model.call({op: "unit", set: {battery_mv: 4000}});
-  await model.fault("battery_drop_in_write", {offset: 70 * PIECE, mv: 3000});
+  await unit.call({op: "unit", set: {battery_mv: 4000}});
+  await unit.fault("battery_drop_in_write", {offset: 70 * PIECE, mv: 3000});
   await session.writeArea("fpga_a", image);
-  same(await model.query("unfinished"), []);
+  same(await unit.query("unfinished"), []);
   assert.equal(await bytesOf("fpga_a", 0, image.length), hex(image));
-  const erased = await model.query("erased");
+  const erased = await unit.query("erased");
   await raises(RL.Refused, () => session.writeArea("fpga_a", fpgaBlob(150000, 16)), "battery");
-  same(await model.query("erased"), erased);
+  same(await unit.query("erased"), erased);
 });
 
 test("write: a link cut at half of a WRITE is picked up in the run: reopen, HELLO, proof again, only the missing units", async () => {
   const {session} = await provenSession(await fresh());
-  await model.fault("cut_in_write", {offset: 70 * PIECE});
+  await unit.fault("cut_in_write", {offset: 70 * PIECE});
   const image = fpgaBlob(150000, 11);
   await session.writeArea("fpga_a", image);
-  assert.equal(await model.query("reopened"), 1);
-  const executed = await model.query("executed");
+  assert.equal(await unit.query("reopened"), 1);
+  const executed = await unit.query("executed");
   assert.equal(executed.HELLO, 2); assert.equal(executed.PROOF, 2);
-  same(await model.query("programmed"), [["fpga_a", UNIT64K], ["fpga_a", 2 * UNIT64K], ["fpga_a", 0]]);
-  same(await model.query("unfinished"), []);
+  same(await unit.query("programmed"), [["fpga_a", UNIT64K], ["fpga_a", 2 * UNIT64K], ["fpga_a", 0]]);
+  same(await unit.query("unfinished"), []);
   assert.equal(await bytesOf("fpga_a", 0, image.length), hex(image));
 });
 
 test("write: a port that does not come back ends in one sentence; the second run (new port, HELLO shows the unfinished area) writes the rest", async () => {
   const {session, dir, record} = await provenSession(await fresh());
-  await model.fault("cut_in_write", {offset: 70 * PIECE});
-  await model.fault("reopen_fails", {value: true});
+  await unit.fault("cut_in_write", {offset: 70 * PIECE});
+  await unit.fault("reopen_fails", {value: true});
   const image = fpgaBlob(150000, 12);
   const err = await raises(RL.Interrupted, () => session.writeArea("fpga_a", image), "link to the loader was lost", "writing FPGA slot A", "same step again");
   assert.ok(err.message.includes(" of 150000 bytes"));
-  assert.equal(await model.query("reopened"), 0);
-  same(await model.query("programmed"), []);
-  same(await model.query("unfinished"), ["fpga_a"]);
-  await model.fault("no_hook");
-  await model.fault("reopen_fails", {value: false});
-  await model.call({op: "new_port"});
-  const second = await sessionOn(new ModelPort());
+  assert.equal(await unit.query("reopened"), 0);
+  // the cut is in the second block: the first one is programmed, but for the 64 bytes of its header, which the loader writes last
+  same(await unit.query("programmed"), [["fpga_a", 0], ["fpga_a", UNIT64K]]);
+  assert.equal(await bytesOf("fpga_a", 0, 64), "ff".repeat(64));
+  same(await unit.query("unfinished"), ["fpga_a"]);
+  await unit.fault("no_hook");
+  await unit.fault("reopen_fails", {value: false});
+  await unit.call({op: "new_port"});
+  const second = await sessionOn(new DirectPort());
   same(second.hello.unfinishedNames(), ["fpga_a"]);
   await second.prove(await RL.verifyBackup(await new RL.FolderStore(dir).readAll(), second.hello, "the folder", record.files));
   await second.writeArea("fpga_a", image);
-  same(await model.query("programmed"), [["fpga_a", UNIT64K], ["fpga_a", 2 * UNIT64K], ["fpga_a", 0]]);
-  same(await model.query("unfinished"), []);
+  same(await unit.query("programmed"), [["fpga_a", UNIT64K], ["fpga_a", 2 * UNIT64K], ["fpga_a", 0]]);
+  same(await unit.query("unfinished"), []);
   assert.equal(await bytesOf("fpga_a", 0, image.length), hex(image));
 });
 
@@ -574,14 +593,14 @@ const BOOT_COUNTS = (executed, before) => ["COMMIT", "STATUS", "CRC", "RESET"].m
 test("boot: COMMIT, the loader writes alone, STATUS at the deadline of the write, CRC of the boot area, RESET", async () => {
   const events = [];
   const {session, port} = await provenSession(await fresh(), new MemDir(), (e) => events.push(e));
-  const image = bootBlob(5000, 13), before = await model.query("executed"), t0 = port.now();
+  const image = bootBlob(5000, 13), before = await unit.query("executed"), t0 = port.now();
   const text = await session.bootImage(image);
   plain(text);
   assert.ok(text.includes("confirmed") && text.includes(RL.hex8(RL.crc32(image))));
   assert.equal(await bytesOf("boot", 0, 5000), hex(image));
   assert.ok(port.now() - t0 >= ORACLE.boot_write_s);
-  same(BOOT_COUNTS(await model.query("executed"), before), [1, 1, 1, 1]);
-  assert.equal(await model.query("gone"), true);
+  same(BOOT_COUNTS(await unit.query("executed"), before), [1, 1, 1, 1]);
+  assert.equal(await unit.query("gone"), true);
   assert.ok(RL.writeDeadlineS(5000, 2048) > ORACLE.boot_write_s && ORACLE.boot_write_s > RL.replyDeadlineS());
   const sent = events.findIndex((e) => e.what === "commit-sent"), confirmed = events.findIndex((e) => e.what === "commit-confirmed");
   assert.ok(sent >= 0 && confirmed > sent && events[sent].deadlineS === RL.writeDeadlineS(5000, 2048));
@@ -590,33 +609,33 @@ test("boot: COMMIT, the loader writes alone, STATUS at the deadline of the write
 test("boot: no proof, an image that does not fit, a flash fault after COMMIT (no restart, second try), a CRC that differs (no restart)", async () => {
   const image = bootBlob(5000, 14);
   await fresh();
-  const bare = await sessionOn(new ModelPort()), bootBefore = await bytesOf("boot", 0, 5000);
+  const bare = await sessionOn(new DirectPort()), bootBefore = await bytesOf("boot", 0, 5000);
   await raises(RL.Refused, () => bare.bootImage(image), "not ready");
   assert.equal(await bytesOf("boot", 0, 5000), bootBefore);
   await raises(RL.Failure, async () => bare.bootImage(blob(0x6001)), "does not fit");
   await raises(RL.Failure, async () => bare.bootImage(new Uint8Array(0)), "does not fit");
   const {session} = await provenSession(await fresh());
-  await model.call({op: "model", set: {commit_fault: true}});
+  await unit.call({op: "model", set: {commit_fault: true}});
   await raises(RL.Failure, () => session.bootImage(image), "unfinished", "do not restart");
-  assert.equal((await model.query("executed")).RESET, undefined);
-  assert.equal(await model.query("gone"), false);
-  same(await model.query("unfinished"), ["boot"]);
-  await model.call({op: "model", set: {commit_fault: false}});
+  assert.equal((await unit.query("executed")).RESET, undefined);
+  assert.equal(await unit.query("gone"), false);
+  same(await unit.query("unfinished"), ["boot"]);
+  await unit.call({op: "model", set: {commit_fault: false}});
   assert.ok((await session.bootImage(image)).includes("confirmed"));
-  same(await model.query("unfinished"), []);
+  same(await unit.query("unfinished"), []);
   const {session: second} = await provenSession(await fresh());
   const crc = second.crc.bind(second);
   second.crc = async (...args) => ((await crc(...args)) ^ 1) >>> 0;
   await raises(RL.Failure, () => second.bootImage(image), "CRC-32 of the bootloader", "do not restart");
-  assert.equal((await model.query("executed")).RESET, undefined);
+  assert.equal((await unit.query("executed")).RESET, undefined);
 });
 
 test("boot: silence after COMMIT is one sentence that says the state is not known, after the deadline of the write, no RESET", async () => {
   const {session, port} = await provenSession(await fresh());
-  await model.call({op: "model", set: {hang_after_commit: true}});
+  await unit.call({op: "model", set: {hang_after_commit: true}});
   const err = await raises(RL.Interrupted, () => session.bootImage(bootBlob(5000, 15)), "not known", "did not answer");
   assert.ok(!(err instanceof RL.LinkLost));
-  const executed = await model.query("executed");
+  const executed = await unit.query("executed");
   assert.equal(executed.COMMIT, 1); assert.equal(executed.RESET, undefined);
   assert.ok(port.now() >= RL.writeDeadlineS(5000, 2048));
 });
@@ -630,7 +649,7 @@ test("update file: its app and its FPGA image are written, nothing for the other
   assert.equal(app.loadAddress, session.hello.row("app").start);
   await session.writeArea("app", app.data);
   assert.equal(await bytesOf("app", 0, app.data.length), hex(app.data));
-  same(await model.query("programmed"), [["app", 0], ["app", 2048], ["app", 0x76800]]);      // the record comes last
+  same(await unit.query("programmed"), [["app", 0], ["app", 2048], ["app", 0x76800]]);      // the record comes last
   await session.writeArea("fpga_a", fpga.data);
   assert.equal(await bytesOf("fpga_a", 0, fpga.data.length), hex(fpga.data));
   for (const [area, words] of [["boot", "the bootloader"], ["drive", "the drive"], ["fpga_b", "FPGA slot B"]]) {
@@ -649,8 +668,8 @@ test("update: one proof carries the writes of every area in the order of the too
     if (area === "boot") assert.ok((await session.bootImage(images.boot)).includes("confirmed"));
     else await session.writeArea(area, images[area], 0, area === "fpga_b");
   }
-  assert.deepEqual([...new Set((await model.query("programmed")).map(([area]) => area))], ["fpga_b", "fpga_a", "drive", "app"]);
-  assert.equal((await model.query("executed")).PROOF, 1);
+  assert.deepEqual([...new Set((await unit.query("programmed")).map(([area]) => area))], ["fpga_b", "fpga_a", "drive", "app", "boot"]);
+  assert.equal((await unit.query("executed")).PROOF, 1);
   assert.equal(await bytesOf("boot", 0, 4000), hex(images.boot));
   assert.equal(await bytesOf("app", 0, 3000), hex(images.app));
 });
@@ -665,13 +684,49 @@ async function webProven(rig, progress = () => {}) {
   return {port, session, dir};
 }
 
+// ---- the unit of the rig (ramloader/host/engine_unit.mjs)
+test("unit: the query of the unfinished areas is no request of the link: the session, its proof and its sequence go on", async () => {
+  const {session} = await provenSession(await fresh()), image = fpgaBlob(150000, 90);
+  await unit.fault("stream_glitch", {command: "WRITE", offset: 70 * PIECE, mask: 1});
+  await raises(RL.Refused, () => session.writeArea("fpga_a", image), "CRC-32");
+  const executed = await unit.query("executed");
+  same(await unit.query("unfinished"), ["fpga_a"]);
+  same(await unit.query("executed"), executed);
+  assert.equal((await session.status()).phase, 0);
+  await session.writeArea("fpga_a", image);               // the proof still holds
+  same(await unit.query("unfinished"), []);
+});
+
+test("unit: the program has ended when the reply of RESET or OFF is there; the power cut in a COMMIT starts it again", async () => {
+  for (const kind of ["RESET", "OFF"]) {
+    const port = await fresh();
+    await sessionOn(port);
+    await port.send(RL.encode(RL.KINDS[kind], 1));
+    assert.equal(await unit.query("gone"), true, kind);
+  }
+  const {session} = await provenSession(await fresh()), starts = unit.starts;
+  await unit.call({op: "model", set: {restart_in_commit: true}});
+  await session.bootImage(bootBlob(5000, 91)).catch(() => {});
+  assert.equal(unit.starts, starts + 1);
+});
+
+test("unit: the time of a slow reply passes once for a request, not for its repeats", async () => {
+  const port = await fresh();
+  await sessionOn(port);
+  await unit.call({op: "model", set: {slow: {STATUS: 6.0}}});
+  const frame = RL.encode(RL.KINDS.STATUS, 1), t0 = port.t;
+  for (let i = 0; i < 3; i++) await port.send(frame);
+  for (let i = 0; i < 3; i++) assert.ok((await port.receive(60)).length > 0, `reply ${i}`);
+  assert.ok(Math.abs(port.t - t0 - 6.0) < 1e-9, `${port.t - t0} s`);
+});
+
 test("rig: a normal write over the streams, with progress", async () => {
   const rig = await newUnit(), events = [];
   const {session} = await webProven(rig, (e) => events.push(e));
   const image = fpgaBlob(150000, 31);
   same(await rig.run(session.writeArea("fpga_a", image)), {area: "fpga_a", offset: 0, length: image.length, crc32: RL.crc32(image)});
   assert.equal(await bytesOf("fpga_a", 0, image.length), hex(image));
-  same(await model.query("programmed"), [["fpga_a", UNIT64K], ["fpga_a", 2 * UNIT64K], ["fpga_a", 0]]);
+  same(await unit.query("programmed"), [["fpga_a", UNIT64K], ["fpga_a", 2 * UNIT64K], ["fpga_a", 0]]);
   const writes = events.filter((e) => e.what === "write");
   assert.ok(writes.length >= 150 && writes[writes.length - 1].done === image.length && writes[writes.length - 1].total === image.length);
   assert.equal(rig.opens, 1);
@@ -680,17 +735,17 @@ test("rig: a normal write over the streams, with progress", async () => {
 test("rig: a cut in a WRITE, the page reopens the port by getPorts() and writes the missing units", async () => {
   const rig = await newUnit();
   const {session} = await webProven(rig);
-  await model.fault("cut_in_write", {offset: 70 * PIECE});
+  await unit.fault("cut_in_write", {offset: 70 * PIECE});
   rig.serial.replug();
   const image = fpgaBlob(150000, 32), t0 = rig.clock.now();
   await rig.run(session.writeArea("fpga_a", image));
-  assert.equal(await model.query("reopened"), 1);
+  assert.equal(await unit.query("reopened"), 1);
   assert.equal(rig.opens, 2);
   assert.ok(rig.clock.now() - t0 >= RL.DEADLINE.BASE_S + RL.TOOL.RECONNECT_PAUSE_S);
   assert.equal(session.host.port, rig.serial.port);
-  same(await model.query("programmed"), [["fpga_a", UNIT64K], ["fpga_a", 2 * UNIT64K], ["fpga_a", 0]]);
+  same(await unit.query("programmed"), [["fpga_a", UNIT64K], ["fpga_a", 2 * UNIT64K], ["fpga_a", 0]]);
   assert.equal(await bytesOf("fpga_a", 0, image.length), hex(image));
-  same(await model.query("unfinished"), []);
+  same(await unit.query("unfinished"), []);
 });
 
 test("rig: boot with COMMIT over the streams, the wait for the loader's write is the clock of the page", async () => {
@@ -701,7 +756,7 @@ test("rig: boot with COMMIT over the streams, the wait for the loader's write is
   assert.ok(text.includes("confirmed"));
   assert.ok(rig.clock.now() - t0 >= ORACLE.boot_write_s);
   assert.equal(await bytesOf("boot", 0, 5000), hex(image));
-  assert.equal(await model.query("gone"), true);
+  assert.equal(await unit.query("gone"), true);
   assert.ok(events.some((e) => e.what === "commit-confirmed"));
 });
 
@@ -714,7 +769,7 @@ test("rig: the cable pulled in a WRITE (a stream error): a lost link at once, th
   await rig.run(session.writeArea("fpga_a", image));
   assert.ok(plug.pulled && rig.serial.port === port && rig.opens === 2);
   assert.ok(rig.clock.now() - t0 < RL.DEADLINE.BASE_S + 2 * RL.TOOL.RECONNECT_PAUSE_S + 20);
-  same(await model.query("programmed"), [["fpga_a", UNIT64K], ["fpga_a", 2 * UNIT64K], ["fpga_a", 0]]);
+  same(await unit.query("programmed"), [["fpga_a", UNIT64K], ["fpga_a", 2 * UNIT64K], ["fpga_a", 0]]);
   assert.equal(await bytesOf("fpga_a", 0, image.length), hex(image));
 });
 
@@ -727,7 +782,7 @@ const contrast = (a, b) => { const [hi, lo] = [luminance(a), luminance(b)].sort(
 const colourVars = (block) => Object.fromEntries([...block.matchAll(/--([a-z-]+):\s*(#[0-9a-fA-F]{6})\s*;/g)].map((m) => [m[1], m[2]]));
 
 test("colours: every text colour on every background it is drawn on has a contrast of at least 4.5:1, light and dark", () => {
-  const css = /<style>([\s\S]*?)<\/style>/.exec(readFileSync(htmlPath, "utf8"))[1];
+  const css = /<style>([\s\S]*?)<\/style>/.exec(html)[1];
   const light = colourVars(/:root \{([^}]*)\}/.exec(css)[1]);
   const dark = colourVars(/@media \(prefers-color-scheme: dark\) \{\s*:root \{([^}]*)\}/.exec(css)[1]);
   const names = Object.keys(light);
@@ -837,14 +892,14 @@ test("next step: one plain sentence for every state of the page, in the order of
   for (const s of [{}, {link: "lost"}, on, {...on, backup: "saved"}, {...on, backup: "proven", files: {boot: FILE}}]) plain(next(s).text);
 });
 
-// ---- the Controller over the Rig (WebSerialPort, streams, virtual clock) against the model
+// ---- the Controller over the Rig (WebSerialPort, streams, virtual clock) against the engine
 const fileOf = (name, bytes) => ({name, arrayBuffer: async () => Uint8Array.from(bytes).buffer});
 const unreadable = (name) => ({name, arrayBuffer: async () => { throw new DOMException("The requested file could not be read.", "NotReadableError"); }});
 
 function controllerOn(rig, options = {}) {
   const downloads = [], watch = {warnings: new Set(), commit: [], busy: new Set()};
   const c = new RL.Controller({serial: rig.serial, clock: rig.clock, folderSupported: true, download: (name, data) => downloads.push([name, data]),
-    date: DATE, onChange: (s) => {
+    date: DATE, pin: PAGE_PIN, onChange: (s) => {
       const warning = RL.leaveWarning(s);
       if (warning) watch.warnings.add(warning);
       if (s.busy) watch.busy.add(s.busy);
@@ -861,8 +916,8 @@ const blockedWith = (result, ...words) => {
 };
 
 // A page connected to a fresh unit.
-async function connectedPage(options = {}, unit = "small") {
-  const rig = await newUnit(unit), c = controllerOn(rig, options);
+async function connectedPage(options = {}) {
+  const rig = await newUnit(), c = controllerOn(rig, options);
   ok(await rig.run(c.connect()));
   return {rig, c};
 }
@@ -876,7 +931,7 @@ async function provenPage(options = {}) {
 }
 
 // What the unit was asked: the counts of every kind of request, and the bytes sent over the port.
-const asked = async (rig) => ({executed: await model.query("executed"), sent: rig.written.length, programmed: await model.query("programmed")});
+const asked = async (rig) => ({executed: await unit.query("executed"), sent: rig.written.length, programmed: await unit.query("programmed")});
 
 test("controller: connecting reads the state of the unit; no port offered is one sentence and the state stays as it was", async () => {
   const rig = await newUnit(), c = controllerOn(rig);
@@ -894,7 +949,7 @@ test("controller: connecting reads the state of the unit; no port offered is one
   assert.equal(c.state.error, null);
   assert.equal(c.state.unit.chipId, RL.hex8(c.session.hello.chipId));
   assert.ok(c.state.unit.areas.some((a) => a.name === "app" && a.label === "the app"));
-  assert.equal(c.state.status.phase, (await model.query("executed")).STATUS ? c.state.status.phase : -1);
+  assert.equal(c.state.status.phase, (await unit.query("executed")).STATUS ? c.state.status.phase : -1);
   blockedWith(await rig.run(c.connect()), "connected already");
   const noSerial = new RL.Controller({serial: undefined, clock: rig.clock, folderSupported: false, download() {}});
   assert.deepEqual(noSerial.state.serialSupported, false);
@@ -911,14 +966,14 @@ test("controller: no write before a proven backup; a saved backup is proven only
   assert.equal(c.state.backup, "saved");
   assert.deepEqual(c.downloads.map(([name]) => name), [...RL.TOOL.BACKUP_FILES.map(([name]) => name), "manifest.json"]);
   blockedWith(await c.write(), "not compared with the unit yet");
-  assert.equal((await model.query("executed")).PROOF, undefined);
+  assert.equal((await unit.query("executed")).PROOF, undefined);
   const saved = c.downloads.map(([name, data]) => fileOf(name, data)), wrong = saved.map((f) => f.name === "drive.bin" ? fileOf(f.name, blob(10)) : f);
   assert.equal((await rig.run(c.loadFiles(wrong))).ok, false);
   assert.ok(c.state.error.text.includes("damaged"), c.state.error.text);
   assert.equal(c.state.backup, "saved");
   ok(await rig.run(c.loadFiles(saved)));
   assert.equal(c.state.backup, "proven");
-  assert.equal((await model.query("executed")).PROOF, 1);
+  assert.equal((await unit.query("executed")).PROOF, 1);
   ok(await rig.run(c.write()));
   assert.equal(await bytesOf("app", 0, 3000), hex(image));
   const none = await newUnit(), other = controllerOn(none);
@@ -933,16 +988,16 @@ test("controller: a backup of another unit or a folder with no manifest is never
   assert.equal((await rig.run(c.loadFolder(emptied))).ok, false);
   assert.ok(c.state.error.text.includes("No finished backup"));
   assert.equal(c.state.backup, "proven");
-  assert.equal((await model.query("executed")).PROOF, 1);
+  assert.equal((await unit.query("executed")).PROOF, 1);
   const manifest = JSON.parse(new TextDecoder().decode(dir.files.get("manifest.json")));
   manifest.chip_id = "00000000";
   const foreign = new MemDir();
   for (const [name, data] of dir.files) foreign.files.set(name, name === "manifest.json" ? new TextEncoder().encode(JSON.stringify(manifest)) : data);
   assert.equal((await rig.run(c.loadFolder(foreign))).ok, false);
   assert.ok(c.state.error.text.includes("another unit"));
-  assert.equal((await model.query("executed")).PROOF, 1);
+  assert.equal((await unit.query("executed")).PROOF, 1);
   ok(await rig.run(c.loadFolder(dir)));
-  assert.equal((await model.query("executed")).PROOF, 2);
+  assert.equal((await unit.query("executed")).PROOF, 2);
 });
 
 test("controller: no bootloader write without its confirmation; the confirmation is used up by one try", async () => {
@@ -960,7 +1015,7 @@ test("controller: no bootloader write without its confirmation; the confirmation
   ok(c.setBootConfirmed(true));
   ok(await rig.run(c.boot()));
   assert.equal(await bytesOf("boot", 0, 4000), hex(image));
-  assert.equal((await model.query("executed")).COMMIT, 1);
+  assert.equal((await unit.query("executed")).COMMIT, 1);
   assert.deepEqual([c.state.bootConfirmed, c.state.backup, c.state.link, c.state.afterCommit, c.state.files], [false, "stale", "none", false, {}]);
   assert.equal(c.state.written[0].area, "boot");
   assert.ok(c.state.message.includes("confirmed"));
@@ -972,20 +1027,20 @@ test("controller: no bootloader write without its confirmation; the confirmation
 test("controller: a bootloader write that leaves the loader unfinished keeps the link and says so; silence after COMMIT keeps the warning", async () => {
   const {rig, c} = await provenPage(), image = bootBlob(5000, 43);
   await c.chooseFile("boot", fileOf("boot.bin", image)); c.setBootConfirmed(true);
-  await model.call({op: "model", set: {commit_fault: true}});
+  await unit.call({op: "model", set: {commit_fault: true}});
   const failed = await rig.run(c.boot());
   assert.equal(failed.ok, false);
   assert.ok(failed.text.includes("unfinished") && failed.text.includes("do not restart"));
   assert.deepEqual([c.state.link, c.state.afterCommit, c.state.bootConfirmed, c.state.backup], ["connected", true, false, "proven"]);
   assert.ok(c.state.files.boot, "the file stays chosen for the second try");
   assert.equal(RL.nextStep(c.state).id, "confirmBoot");
-  await model.call({op: "model", set: {commit_fault: false}});
+  await unit.call({op: "model", set: {commit_fault: false}});
   c.setBootConfirmed(true);
   ok(await rig.run(c.boot()));
   assert.equal(await bytesOf("boot", 0, 5000), hex(image));
   const second = await provenPage();
   await second.c.chooseFile("boot", fileOf("boot.bin", image)); second.c.setBootConfirmed(true);
-  await model.call({op: "model", set: {hang_after_commit: true}});
+  await unit.call({op: "model", set: {hang_after_commit: true}});
   const silent = await second.rig.run(second.c.boot());
   assert.equal(silent.ok, false);
   assert.ok(silent.text.includes("not known"));
@@ -1006,12 +1061,12 @@ async function bootPage(size, seed) {
 
 test("controller boot: the confirmation reply is lost, the loader writes and lives: HELLO without a proof, the checks, the restart; COMMIT once (tool: test_commit_reply_lost_loader_writes_and_lives)", async () => {
   const {rig, c, image} = await bootPage(5000, 21);
-  await model.fault("reply_lost_of", {kind: "COMMIT"});
+  await unit.fault("reply_lost_of", {kind: "COMMIT"});
   const t0 = rig.clock.t;
   const done = ok(await rig.run(c.boot()));
   assert.equal(await bytesOf("boot", 0, 5000), hex(image));
   assert.ok(c.state.message.includes("confirmed") && c.state.message.includes(crcHex(image)));
-  const executed = await model.query("executed");
+  const executed = await unit.query("executed");
   assert.deepEqual([executed.COMMIT, executed.PROOF, executed.HELLO, executed.RESET], [1, 1, 2, 1]);
   assert.ok(rig.clock.t - t0 >= 4.0, "the page waited for the write of the loader");
   assert.deepEqual([c.state.link, c.state.afterCommit, c.state.backup], ["none", false, "stale"]);
@@ -1022,24 +1077,24 @@ test("controller boot: the confirmation reply is lost, the loader writes and liv
 test("controller boot: the link is cut at the confirmation before the loader took it: no second confirmation in a new session, one way back (Connect), the warning stays (tool: test_commit_cut_before_the_loader_took_it)", async () => {
   const {rig, c, image} = await bootPage(5000, 22);
   const before = await bytesOf("boot", 0, 5000);
-  await model.fault("cut_at_request_of", {kind: "COMMIT"});
+  await unit.fault("cut_at_request_of", {kind: "COMMIT"});
   const failed = await rig.run(c.boot());
   assert.equal(failed.ok, false);
   plain(failed.text);
   for (const word of COMMIT_WORDS) assert.ok(failed.text.includes(word), `${word} in ${failed.text}`);
-  let executed = await model.query("executed");
+  let executed = await unit.query("executed");
   assert.deepEqual([executed.COMMIT || 0, executed.RESET || 0, executed.PROOF], [0, 0, 1], "no second COMMIT, no proof in the new session");
   assert.equal(await bytesOf("boot", 0, 5000), before);
   assert.deepEqual([c.state.link, c.state.afterCommit, c.state.backup], ["connected", true, "none"], "the new session has no proof");
   assert.ok(c.state.error.now.includes("Do not switch the unit off"));
   assert.ok(RL.leaveWarning(c.state).includes("unable to start"));
-  await model.fault("no_kind_faults");
+  await unit.fault("no_kind_faults");
   // reading the state again: the CRC-32 of the bootloader is compared with the file before anything else; the warning stays until it is equal
   const again = await rig.run(c.readState());
   assert.equal(again.ok, false);
   for (const word of COMMIT_WORDS) assert.ok(again.text.includes(word), `${word} in ${again.text}`);
   assert.deepEqual([c.state.link, c.state.afterCommit], ["connected", true]);
-  executed = await model.query("executed");
+  executed = await unit.query("executed");
   assert.deepEqual([executed.COMMIT || 0, executed.RESET || 0], [0, 0]);
   const step = RL.nextStep(c.state);
   assert.equal(step.id, "backup");
@@ -1055,20 +1110,20 @@ test("controller boot: the link is cut at the confirmation before the loader too
   assert.equal(RL.nextStep(c.state).id, "boot");
   ok(await rig.run(c.boot()));
   assert.equal(await bytesOf("boot", 0, 5000), hex(image));
-  assert.equal((await model.query("executed")).COMMIT, 1);
+  assert.equal((await unit.query("executed")).COMMIT, 1);
   assert.deepEqual([c.state.afterCommit, c.state.link], [false, "none"]);
 });
 
 test("controller boot: the loader restarts in the write: unfinished is 0, only the CRC-32 of the bootloader tells; no restart, COMMIT once, no proof in the new session (tool: test_commit_loader_restarts_during_the_write)", async () => {
   const {rig, c, image} = await bootPage(5000, 23);
-  await model.call({op: "model", set: {restart_in_commit: true}});
+  await unit.call({op: "model", set: {restart_in_commit: true}});
   const failed = await rig.run(c.boot());
   assert.equal(failed.ok, false);
   plain(failed.text);
   for (const word of [...COMMIT_WORDS, "half written"]) assert.ok(failed.text.includes(word), `${word} in ${failed.text}`);
-  const executed = await model.query("executed");
+  const executed = await unit.query("executed");
   assert.deepEqual([executed.COMMIT, executed.RESET || 0, executed.PROOF], [1, 0, 1]);
-  assert.deepEqual(await model.query("unfinished"), []);
+  assert.deepEqual(await unit.query("unfinished"), []);
   assert.equal(c.state.unit.unfinished.length, 0, "the loader says nothing is unfinished");
   assert.deepEqual([c.state.link, c.state.afterCommit], ["connected", true]);
   assert.notEqual(await bytesOf("boot", 0, 5000), hex(image));
@@ -1087,18 +1142,18 @@ test("controller boot: the loader restarts in the write: unfinished is 0, only t
 
 test("controller boot: no answer on the way back, then Connect finds the bootloader written: the CRC-32 equals the file's, the unit is restarted, the warning ends there", async () => {
   const {rig, c, image} = await bootPage(5000, 26);
-  await model.fault("reply_lost_of", {kind: "COMMIT"});
-  await model.fault("reopen_fails", {value: true});
+  await unit.fault("reply_lost_of", {kind: "COMMIT"});
+  await unit.fault("reopen_fails", {value: true});
   const failed = await rig.run(c.boot());
   assert.equal(failed.ok, false);
   assert.ok(failed.text.includes("not known") && failed.text.includes("Do not restart the unit or switch it off"), failed.text);
   assert.deepEqual([c.state.link, c.state.afterCommit], ["lost", true]);
   assert.equal(RL.nextStep(c.state).id, "connect");
-  await model.fault("reopen_fails", {value: false});
-  await model.fault("no_kind_faults");
+  await unit.fault("reopen_fails", {value: false});
+  await unit.fault("no_kind_faults");
   ok(await rig.run(c.connect()));
   assert.equal(await bytesOf("boot", 0, 5000), hex(image));
-  const executed = await model.query("executed");
+  const executed = await unit.query("executed");
   assert.deepEqual([executed.COMMIT, executed.RESET], [1, 1]);
   assert.deepEqual([c.state.afterCommit, c.state.link, c.state.files], [false, "none", {}]);
   assert.ok(c.state.message.includes("confirmed") && c.state.written[0].area === "boot");
@@ -1117,12 +1172,12 @@ test("controller boot: a refused restart after the CRC-32 was confirmed says the
 
 test("controller write: every WRITE piece may erase for the time of one erase unit, no lost link, no second connect (tool: test_every_write_piece_may_erase_for_a_set_time)", async () => {
   const {rig, c} = await provenPage(), image = fpgaBlob(70000, 24);
-  await model.call({op: "model", set: {first_erase_s: 20.0}});
+  await unit.call({op: "model", set: {first_erase_s: 20.0}});
   assert.ok(RL.replyDeadlineS(0, 65536) > 20.0 && 20.0 > RL.replyDeadlineS());
   ok(await c.chooseFile("fpga_a", fileOf("a.bin", image)));
   ok(await rig.run(c.write()));
   assert.equal(await bytesOf("fpga_a", 0, 70000), hex(image));
-  const executed = await model.query("executed");
+  const executed = await unit.query("executed");
   assert.deepEqual([executed.HELLO, executed.PROOF], [1, 1]);
   assert.equal(c.state.link, "connected");
 });
@@ -1150,8 +1205,8 @@ test("controller: a double click sends once, a blocked action sends nothing", as
   assert.equal(c.state.error, null);
   ok(await rig.run(first));
   assert.equal(c.state.busy, null);
-  assert.equal((await model.query("executed")).PROOF, 1);
-  same(await model.query("programmed"), [["fpga_a", 65536], ["fpga_a", 131072], ["fpga_a", 0]]);
+  assert.equal((await unit.query("executed")).PROOF, 1);
+  same(await unit.query("programmed"), [["fpga_a", 65536], ["fpga_a", 131072], ["fpga_a", 0]]);
   assert.equal(await bytesOf("fpga_a", 0, image.length), hex(image));
   assert.ok(c.watch.warnings.size === 1 && [...c.watch.warnings][0].includes("unfinished"));
   const idle = await asked(rig);
@@ -1188,8 +1243,8 @@ test("controller: after an app write the old backup is stale, after a slot write
 test("controller: a lost link takes the backup proof away; the same step goes on after a new proof", async () => {
   const {rig, c, dir} = await provenPage(), image = fpgaBlob(150000, 51);
   await c.chooseFile("fpga_a", fileOf("a.bin", image));
-  await model.fault("cut_in_write", {offset: 70 * PIECE});
-  await model.fault("reopen_fails", {value: true});
+  await unit.fault("cut_in_write", {offset: 70 * PIECE});
+  await unit.fault("reopen_fails", {value: true});
   const failed = await rig.run(c.write());
   assert.equal(failed.ok, false);
   assert.ok(failed.text.includes("link to the loader was lost") && failed.text.includes("same step again"));
@@ -1199,7 +1254,7 @@ test("controller: a lost link takes the backup proof away; the same step goes on
   const before = await asked(rig);
   blockedWith(await c.write(), "link to the scope is lost");
   assert.deepEqual(await asked(rig), before);
-  await model.fault("no_hook"); await model.fault("reopen_fails", {value: false});
+  await unit.fault("no_hook"); await unit.fault("reopen_fails", {value: false});
   ok(await rig.run(c.connect()));
   same(c.state.unit.unfinished, ["fpga_a"]);
   assert.equal(c.state.backup, "none");
@@ -1207,7 +1262,7 @@ test("controller: a lost link takes the backup proof away; the same step goes on
   ok(await rig.run(c.loadFolder(dir)));
   ok(await rig.run(c.write()));
   assert.equal(await bytesOf("fpga_a", 0, image.length), hex(image));
-  same(await model.query("unfinished"), []);
+  same(await unit.query("unfinished"), []);
 });
 
 test("controller: an update file brings its app and its image, a file of its own for the same area is refused (both given), either order", async () => {
@@ -1273,7 +1328,7 @@ test("controller: an app linked for another address is judged when the unit is k
   for (const word of ["REOWON.UPP is linked for the address 0x08010000", `starts at 0x${RL.hex8(start)}`]) assert.ok(problem.includes(word), problem);
   plain(problem);
   assert.equal(RL.nextStep(c.state).id, "backup");
-  assert.equal((await model.query("executed")).PROOF, undefined, "said before the loader was shown a backup");
+  assert.equal((await unit.query("executed")).PROOF, undefined, "said before the loader was shown a backup");
   ok(await rig.run(c.backupFolder(new MemDir())));
   assert.equal(RL.nextStep(c.state).id, "fixFiles");
   const before = await asked(rig);
@@ -1299,7 +1354,7 @@ test("controller: files that do not fit or are empty are judged at choosing, the
   ok(c.removeFile("app"));
   await c.chooseFile("app", fileOf("empty.bin", new Uint8Array(0)));
   assert.ok(c.state.fileProblems.write.includes("is empty"));
-  assert.equal((await model.query("programmed")).length, 0);
+  assert.equal((await unit.query("programmed")).length, 0);
   ok(c.removeFile("app"));
   assert.equal(c.state.fileProblems.write, null);
   assert.deepEqual(c.buildPlan().map((p) => p.area), ["drive"]);
@@ -1314,10 +1369,10 @@ test("controller: the update order is the tool's whatever the order of choosing,
   assert.deepEqual(c.buildPlan().map((p) => p.area), RL.TOOL.UPDATE_ORDER.filter((a) => a !== "boot"));
   assert.deepEqual(RL.WRITE_AREAS, ["fpga_b", "fpga_a", "drive", "app"]);
   ok(await rig.run(c.write()));
-  assert.deepEqual([...new Set((await model.query("programmed")).map(([area]) => area))], ["fpga_b", "fpga_a", "drive", "app"]);
+  assert.deepEqual([...new Set((await unit.query("programmed")).map(([area]) => area))], ["fpga_b", "fpga_a", "drive", "app"]);
   assert.deepEqual(c.state.written.map((w) => w.area), ["fpga_b", "fpga_a", "drive", "app"]);
-  assert.equal((await model.query("executed")).PROOF, 1);
-  assert.equal((await model.query("executed")).COMMIT, undefined);
+  assert.equal((await unit.query("executed")).PROOF, 1);
+  assert.equal((await unit.query("executed")).COMMIT, undefined);
   assert.deepEqual(Object.keys(c.state.files), ["boot"]);
   for (const area of ["fpga_b", "fpga_a", "drive", "app"]) assert.equal(await bytesOf(area, 0, images[area].length), hex(images[area]));
 });
@@ -1399,10 +1454,11 @@ test("stream: a loader that keeps asking for another offset ends after three res
 //@GROUP-END
 // ---- the pin of the loader image (the tool: ramloader_pin_test.py)
 const pinWith = (fields) => JSON.stringify({...JSON.parse(ORACLE.image.pin), ...fields});
+const PINNED = ORACLE.image.numbers;
 const REFUSED_PINS = {
   "no pin": [null, "No loader image is pinned"], "wrong header CRC": [pinWith({header_crc: "00000001"}), "not the pinned one"],
-  "wrong read-only CRC": [pinWith({read_only_crc: "00000001"}), "not the pinned one"], "wrong size": [pinWith({image_length: 22500}), "not the pinned one"],
-  "wrong read-only size": [pinWith({read_only_length: 22396}), "not the pinned one"], "damaged pin": [ORACLE.image.damaged.cut, "damaged"],
+  "wrong read-only CRC": [pinWith({read_only_crc: "00000001"}), "not the pinned one"], "wrong size": [pinWith({image_length: PINNED.image_length + 4}), "not the pinned one"],
+  "wrong read-only size": [pinWith({read_only_length: PINNED.read_only_length - 4}), "not the pinned one"], "damaged pin": [ORACLE.image.damaged.cut, "damaged"],
 };
 const ONE_PIECE = (() => {
   const data = bootBlob(512, 81), crc = RL.crc32(data), piece = (area) => {
@@ -1416,26 +1472,26 @@ const ONE_PIECE = (() => {
 })();
 const kindsSent = (rig) => rig.written.map((frame) => RL.KIND_NAMES[frame[4]]);
 
-// A session of the core `core` over its own WebSerialPort on a fresh unit: what the page does with a scope.
-async function pinSession(core) {
-  const rig = await newUnit(), port = new core.WebSerialPort(rig.serial, rig.clock);
+// A session over a WebSerialPort with the pin line `pin` on a fresh unit: what the page does with a scope.
+async function pinSession(pin = PAGE_PIN) {
+  const rig = await newUnit(), port = new RL.WebSerialPort(rig.serial, rig.clock, pin);
   await port.choose();
   await rig.run(port.open());
-  const session = new core.Session(port.transport, port, () => {}, DATE);
+  const session = new RL.Session(port.transport, port, () => {}, DATE);
   await rig.run(session.connect());
   return {rig, session};
 }
 
-async function refusedRequests(core, {rig, session}, kinds, word) {
+async function refusedRequests({rig, session}, kinds, word) {
   for (const kind of kinds) {
-    await raises(core.NotPinned, () => rig.run(session.ask(kind, ONE_PIECE[kind])), word, "nothing is written");
+    await raises(RL.NotPinned, () => rig.run(session.ask(kind, ONE_PIECE[kind])), word, "nothing is written");
     const sent = kindsSent(rig);
     assert.ok(!sent.some((name) => RL.WRITE_KINDS.includes(name)), `${kind}: ${sent}`);
   }
 }
 
 test("pin: the same damaged lines as in the tool are refused, the right line names the image", () => {
-  same(RL.parsePin(ORACLE.image.pin), ORACLE.image.model);
+  same(RL.parsePin(ORACLE.image.pin), ORACLE.image.numbers);
   for (const [name, text] of Object.entries(ORACLE.image.damaged)) {
     let error = null;
     try { RL.parsePin(text); } catch (err) { error = err; }
@@ -1445,12 +1501,12 @@ test("pin: the same damaged lines as in the tool are refused, the right line nam
 
 test("pin: no writing request leaves the page without the right pin; each leaves with it", async () => {
   for (const [name, [text, word]] of Object.entries(REFUSED_PINS)) {
-    const core = coreWithPin(text), page = await pinSession(core);
-    await refusedRequests(core, page, RL.WRITE_KINDS, word);
+    const page = await pinSession(text);
+    await refusedRequests(page, RL.WRITE_KINDS, word);
     assert.equal(kindsSent(page.rig).includes("IMAGE"), !["no pin", "damaged pin"].includes(name), name);
   }
   for (const kind of RL.WRITE_KINDS) {
-    const {rig, session} = await pinSession(RL);
+    const {rig, session} = await pinSession();
     try { await rig.run(session.ask(kind, ONE_PIECE[kind])); } catch (err) {        // the loader answers: no CHECK, no bootloader before
       assert.ok(err instanceof RL.Refused && ["NotChecked", "WrongPhase"].includes(RL.REASONS[err.reason]), `${kind}: ${err.message}`);
     }
@@ -1460,25 +1516,25 @@ test("pin: no writing request leaves the page without the right pin; each leaves
 
 test("pin: the cases above see a removed check", async () => {
   for (const kind of RL.WRITE_KINDS) {
-    const core = coreWithPin(null), page = await pinSession(core);
+    const page = await pinSession(null);
     page.session.link.requirePinnedImage = async () => {};
-    await assert.rejects(refusedRequests(core, page, [kind], "No loader image is pinned"));
+    await assert.rejects(refusedRequests(page, [kind], "No loader image is pinned"));
     same(kindsSent(page.rig), ["HELLO", kind]);
   }
 });
 
 test("pin: a loader that does not name its image is read, not written", async () => {
-  const page = await pinSession(RL), {rig, session} = page;
-  await model.call({op: "model", set: {no_image_kind: true}});
-  await refusedRequests(RL, page, RL.WRITE_KINDS, "does not name its image");
+  const page = await pinSession(), {rig, session} = page;
+  await unit.call({op: "model", set: {no_image_kind: true}});
+  await refusedRequests(page, RL.WRITE_KINDS, "does not name its image");
   assert.equal((await rig.run(session.read("app", 0, 16))).length, 16);
-  assert.equal(await rig.run(session.crc("app", 0, 16)), RL.crc32(unhex(await model.query("bytes", {area: "app", offset: 0, length: 16}))));
+  assert.equal(await rig.run(session.crc("app", 0, 16)), RL.crc32(unhex(await unit.query("bytes", {area: "app", offset: 0, length: 16}))));
   assert.equal((await rig.run(session.status())).phase, 0);
 });
 
 test("pin: a page without a pin connects and backs up, and stops a write and the bootloader with one sentence", async () => {
-  const core = coreWithPin(null), rig = await newUnit();
-  const c = new core.Controller({serial: rig.serial, clock: rig.clock, folderSupported: true, download() {}, date: DATE});
+  const rig = await newUnit();
+  const c = new RL.Controller({serial: rig.serial, clock: rig.clock, folderSupported: true, download() {}, date: DATE, pin: null});
   ok(await rig.run(c.connect()));
   ok(await rig.run(c.backupFolder(new MemDir())));
   await c.chooseFile("drive", fileOf("drive.bin", blob(5000, 82)));
@@ -1496,31 +1552,35 @@ test("pin: a new session asks again, one session asks once", async () => {
   const session = await sessionOn(await fresh());
   await session.link.requirePinnedImage();
   await session.link.requirePinnedImage();
-  assert.equal((await model.query("executed")).IMAGE, 1);
-  await model.call({op: "model", set: {image: [22504, 1, 22400, 1]}});
+  assert.equal((await unit.query("executed")).IMAGE, 1);
+  await unit.call({op: "model", set: {image: [22504, 1, 22400, 1]}});
   await session.reconnect();
   for (const kind of RL.WRITE_KINDS) await raises(RL.NotPinned, () => session.ask(kind, ONE_PIECE[kind]), "not the pinned one");
 });
 
 test("a loader whose code changed refuses the bootloader", async () => {
-  const {session} = await provenSession(await fresh()), before = await model.query("bytes", {area: "boot", offset: 0, length: 0x6000});
-  await model.call({op: "model", set: {image_changed: true}});
-  const err = await raises(RL.Refused, () => session.bootImage(bootBlob(5000, 84)), "has changed since its start", "90d2461a");
+  const {session} = await provenSession(await fresh()), before = await unit.query("bytes", {area: "boot", offset: 0, length: 0x6000});
+  await session.link.requirePinnedImage();                             // the code changes after the page asked for the image
+  await unit.call({op: "model", set: {image_changed: true}});
+  const err = await raises(RL.Refused, () => session.bootImage(bootBlob(5000, 84)), "has changed since its start", ORACLE.image.changed_crc);
   assert.equal(RL.REASONS[err.reason], "ImageChanged");
-  assert.equal(await model.query("bytes", {area: "boot", offset: 0, length: 0x6000}), before);
+  assert.equal(await unit.query("bytes", {area: "boot", offset: 0, length: 0x6000}), before);
+  await session.reconnect();                                            // the image the loader names now is another one
+  await raises(RL.NotPinned, () => session.bootImage(bootBlob(5000, 84)), "not the pinned one", ORACLE.image.changed_crc);
 });
 //@CASES
 
 // ---------------------------------------------------------------- run
 const started = performance.now();
-let failures = 0;
+let failures = 0, ran = 0;
 for (const [name, fn] of CASES) {
   if (process.env.RL_PAGE_CASE && !name.includes(process.env.RL_PAGE_CASE)) continue;          // one case while debugging
   const t0 = performance.now();
+  ran++;
   try { await fn(); console.log(`ok   ${name.padEnd(64)} ${((performance.now() - t0) / 1000).toFixed(2)} s`); } catch (err) {
     failures++; console.log(`FAIL ${name}\n${err && err.stack || err}`);
   }
 }
-model.close();
-console.log(`ramloader_page_test: ${CASES.length - failures} of ${CASES.length} cases passed in ${((performance.now() - started) / 1000).toFixed(1)} s`);
-process.exit(failures ? 1 : 0);
+await unit.close();
+console.log(`ramloader_page_test: ${ran - failures} of ${ran} cases passed (${CASES.length} in the file) in ${((performance.now() - started) / 1000).toFixed(1)} s`);
+process.exit(failures || !ran ? 1 : 0);

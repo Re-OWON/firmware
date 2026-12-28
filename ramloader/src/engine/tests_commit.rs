@@ -25,7 +25,7 @@ const BLANK: [u32; 2] = [u32::MAX; 2];
 
 /// A bootloader of our form; `seed` tells two of them apart in every byte but the vectors and the
 /// marker.
-fn bootloader(len: u32, seed: u8) -> Bytes {
+pub(super) fn bootloader(len: u32, seed: u8) -> Bytes {
     let mut img: Bytes = (0..len).map(|at| ((at + u32::from(seed)) % 251) as u8).collect();
     set_word(&mut img, 0, layout::RAM_END);
     set_word(&mut img, 4, FLASH_BASE + 0x145);
@@ -90,7 +90,7 @@ fn internal(eng: &mut Loader, addr: u32, len: u32) -> Bytes {
 }
 
 /// The flash below the app holds `img` and nothing behind it.
-fn holds_bootloader(eng: &mut Loader, img: &[u8]) -> bool {
+pub(super) fn holds_bootloader(eng: &mut Loader, img: &[u8]) -> bool {
     let found = internal(eng, FLASH_BASE, APP_BASE - FLASH_BASE);
     found[..img.len()] == *img && found[img.len()..].iter().all(|byte| *byte == 0xFF)
 }
@@ -140,7 +140,7 @@ fn boot_stating(eng: &mut Loader, img: &[u8], crc: u32) -> Result<Progress, (Rea
     }
 }
 
-fn boot(eng: &mut Loader, img: &[u8]) -> Result<Progress, (Reason, u32)> {
+pub(super) fn boot(eng: &mut Loader, img: &[u8]) -> Result<Progress, (Reason, u32)> {
     boot_stating(eng, img, zlib(img))
 }
 
@@ -152,12 +152,12 @@ fn commit_stating(eng: &mut Loader, length: u32, crc: u32) -> Result<(), (Reason
     }
 }
 
-fn commit(eng: &mut Loader, img: &[u8]) -> Result<(), (Reason, u32)> {
+pub(super) fn commit(eng: &mut Loader, img: &[u8]) -> Result<(), (Reason, u32)> {
     commit_stating(eng, img.len() as u32, zlib(img))
 }
 
 /// BOOT, COMMIT, and the write after its reply.
-fn replace(eng: &mut Loader, img: &[u8]) {
+pub(super) fn replace(eng: &mut Loader, img: &[u8]) {
     assert_eq!(boot(eng, img).unwrap().stage, Stage::Done);
     assert_eq!(commit(eng, img), Ok(()));
     eng.run_commit();

@@ -673,7 +673,7 @@ def clippy_runs():
             ('fw tests', mcu, ['-p', 'hds307s-fw', '--tests'] + host),
             ('thumb', mcu, ['--workspace', '--exclude', 'fpga-model']),
             ('mcu/host', os.path.join(mcu, 'host'), ['--all-targets']),
-            ('ramloader host', loader, ['--all-targets'] + host),
+            ('ramloader host', loader, ['--workspace', '--all-targets'] + host),
             ('ramloader thumb', loader, [])]
 
 

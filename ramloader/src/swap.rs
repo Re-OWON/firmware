@@ -63,7 +63,22 @@ pub fn replace_checked(
 
 /// True when page 0 is the interim one of `replace_checked`.
 pub fn page_0_starts(chip: &impl BootFlash, start: &[u32]) -> bool {
-    holds(chip, FLASH_BASE, &|word| interim(start, word))
+    page_is(chip, FLASH_BASE, start)
+}
+
+/// True when the page at `page` holds these first words and is erased behind them.
+pub fn page_is(chip: &impl BootFlash, page: u32, start: &[u32]) -> bool {
+    holds(chip, page, &|word| interim(start, word))
+}
+
+/// True when the page at `page` can be what a cut erase or a cut write leaves of these first words
+/// with an erased rest: an erase only sets bits and a program only clears those of its word, so
+/// every bit set in the whole page is set.
+pub fn page_left_of(chip: &impl BootFlash, page: u32, start: &[u32]) -> bool {
+    (0..PAGE_WORDS).all(|word| {
+        let whole = interim(start, word);
+        chip.word(page + word * 4) & whole == whole
+    })
 }
 
 /// Write page 0 as the interim one of `replace_checked`: for a writer that takes its pages from a

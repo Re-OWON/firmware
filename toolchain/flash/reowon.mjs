@@ -1,0 +1,134 @@
+#!/usr/bin/env node
+// The command line tool of the RAM loader, on the same core as the web page (rl_wire.js, rl_session.js). It writes to the
+// scope only with a pin (the text of ramloader.pin) and a backup, both named on the command line. Reads: the scope over the loader's
+// serial port, the files it is given. Writes: the backup folder of `backup`; the flash of the scope with `install` and `update`. `start` is in rl_start_node.mjs.
+// Exit codes: 0 done, 1 a failure told in one sentence on stderr, 2 a wrong command line.
+import {readFile} from "node:fs/promises";
+import {parseArgs} from "node:util";
+import RLWire from "./rl_wire.js";
+import RLSession from "./rl_session.js";
+import {DiskFolder, NodeSerialPort, serialBinding} from "./rl_node.mjs";
+import {startCommand} from "./rl_start_node.mjs";
+
+const USAGE = `usage: reowon.mjs [--port PATH] COMMAND
+  start IMAGE [--console PATH] [--dry]
+               the RAM loader image to the running app, or to the scope in rescue mode, and start it
+  status       what the loader says about itself and the scope
+  backup DIR   every memory of the scope as files in DIR, manifest.json last
+  install --backup DIR --pin FILE --boot FILE (--app FILE | --upp FILE) [more files]
+               the bootloader and the app together, as the first install on the original firmware needs them
+  update --backup DIR --pin FILE [files]
+               any of the files; the scope is restarted at the end when the bootloader is among them
+--port PATH    the loader's serial port (default: the one with the loader's USB id)
+For install and update:
+--backup DIR   a backup of this scope as it is now, taken with the backup command
+--pin FILE     the pin of the loader image that runs (ramloader.pin); without it nothing is written
+--upp FILE     a REOWON.UPP: the app and, when it holds one, the image of FPGA slot A
+--boot, --app, --fpga-a, --fpga-b, --drive FILE   the file for one area
+--unfreeze     the switch for FPGA slot B, the frozen fallback: --fpga-b needs it`;
+
+const AREA_OPTIONS = {boot: "boot", app: "app", "fpga-a": "fpga_a", "fpga-b": "fpga_b", drive: "drive"};       // option -> area
+const TEXT = {type: "string"};
+const WRITE_OPTIONS = {backup: TEXT, pin: TEXT, upp: TEXT, unfreeze: {type: "boolean"}, ...Object.fromEntries(Object.keys(AREA_OPTIONS).map((name) => [name, TEXT]))};
+
+function statusText(hello, status, image) {
+  const hex = (n) => RLWire.hex8(n);
+  const rows = Object.values(hello.areas).map((r) => `  ${RLWire.AREA_NAMES[r.code].padEnd(8)} start 0x${hex(r.start)} length ${String(r.length).padStart(8)} ` +
+    `unit ${String(r.unitBytes).padStart(6)} access ${r.access}`);
+  return [
+    `Loader version ${hello.version}, battery ${status.batteryMv} mV, chip id ${hex(hello.chipId)}.`,
+    `Loader image: ${image ? RLWire.imageText(image) : "the loader does not name it, so it is not the pinned one"}.`,
+    `Unfinished areas: ${hello.unfinishedNames().join(", ") || "none"}.`,
+    `Session phase ${status.phase}${status.area ? ` in ${status.area} at offset ${status.nextOffset}` : ""}.`,
+    ...rows].join("\n");
+}
+
+async function fileBytes(path) {
+  try { return new Uint8Array(await readFile(path)); } catch (err) { throw new RLWire.Failure(`The file ${path} cannot be read (${err.code}).`); }
+}
+
+// What install and update need from the disk. Everything that can be judged without the scope is judged here, before the port is opened.
+async function writeInput(options) {
+  const pin = options.pin === undefined ? null : new TextDecoder().decode(await fileBytes(options.pin));
+  RLWire.parsePin(pin);
+  if (options.backup === undefined) throw new RLWire.Failure("No backup given: take one with 'backup DIR' and name its folder with --backup DIR.");
+  const backup = await new DiskFolder(options.backup).readAll();
+  await RLSession.wholeBackup(backup, options.backup);
+  const files = [];
+  for (const [name, area] of Object.entries(AREA_OPTIONS)) {
+    if (options[name] !== undefined) files.push({area, name: options[name], blob: await fileBytes(options[name])});
+  }
+  if (options.upp !== undefined) {
+    const blob = await fileBytes(options.upp);
+    for (const area of RLSession.updateFileAreas(options.upp, blob)) {
+      if (files.some((file) => file.area === area)) throw new RLWire.Failure(`${options.upp} and a file of its own are both given for ${RLSession.AREA_LABEL[area]}.`);
+      files.push({area, name: options.upp, blob});
+    }
+  }
+  return {pin, backup, files};
+}
+
+async function write(session, options, {backup, files}) {
+  const plan = session.planUpdate(files, options.unfreeze);
+  await session.link.requirePinnedImage();
+  await session.prove(await RLSession.verifyBackup(backup, session.hello, options.backup));
+  await session.update(plan, options.unfreeze, (item) => console.log(
+    `Wrote ${item.length} bytes to ${RLSession.AREA_LABEL[item.area]}; the loader confirmed the CRC-32 ${RLWire.hex8(item.crc32)}.`));
+  return plan.some((item) => item.area === "boot") ? "All files are written; the scope was restarted." : "All files are written; the loader still runs.";
+}
+
+const hasApp = (options) => options.app !== undefined || options.upp !== undefined;
+const hasFile = (options) => options.upp !== undefined || Object.keys(AREA_OPTIONS).some((name) => options[name] !== undefined);
+
+/* `operands`: how many; `options`: those beside --port; `complete`: whether the options make a command; `input`: what is read from the disk
+   before the port is opened ({pin} is the port's); `run` gives the last text. */
+const COMMANDS = {
+  status: {operands: 0, options: {}, async run(session) {
+    return statusText(session.hello, await session.status(), await session.link.image());
+  }},
+  backup: {operands: 1, options: {}, async run(session, _options, _input, dir) {
+    const record = await session.backup(new DiskFolder(dir));
+    return `Backup of ${Object.keys(record.files).length} files with manifest.json written to ${dir}; the loader's CRC-32 of a second read equals the stored bytes.`;
+  }},
+  install: {operands: 0, options: WRITE_OPTIONS, complete: (options) => options.boot !== undefined && hasApp(options), input: writeInput, run: write},
+  update: {operands: 0, options: WRITE_OPTIONS, complete: hasFile, input: writeInput, run: write},
+};
+
+// {command, operands, options}, or null for a command line that is not in USAGE.
+function commandLine(argv) {
+  let parsed;
+  try { parsed = parseArgs({args: argv, options: {port: TEXT, ...WRITE_OPTIONS}, allowPositionals: true}); } catch (err) { return null; }
+  const [name, ...operands] = parsed.positionals, options = parsed.values;
+  if (!Object.hasOwn(COMMANDS, name ?? "")) return null;
+  const command = COMMANDS[name], allowed = Object.keys(options).every((option) => option === "port" || Object.hasOwn(command.options, option));
+  const known = allowed && command.operands === operands.length && !Object.values(options).includes("") && (!command.complete || command.complete(options));
+  return known ? {command, operands, options} : null;
+}
+
+// A long step is told at its end; the loader's own write of the bootloader before it begins.
+function tellProgress(step) {
+  if (step.what === "commit-sent") console.log(`The loader writes the bootloader (at most ${Math.ceil(step.deadlineS)} s): do not switch the unit off.`);
+  else if (step.total !== undefined && step.done === step.total) console.log(`${step.what === "read" ? "" : `${step.what} `}${step.area}: 100%`);
+}
+
+async function main(argv) {
+  const started = await startCommand(argv);
+  if (started !== null) return started;
+  const line = commandLine(argv);
+  if (line === null) { console.error(USAGE); return 2; }
+  let port = null;
+  try {
+    const {command, operands, options} = line, input = command.input ? await command.input(options) : null;
+    port = new NodeSerialPort(await serialBinding(), options.port, input && input.pin);
+    await port.reopen();
+    const session = new RLSession.Session(port, port, tellProgress);
+    await session.connect();
+    console.log(await command.run(session, options, input, ...operands));
+    return 0;
+  } catch (err) {
+    console.error(err instanceof RLWire.Failure || err.code ? err.message : err.stack);       // a stack is a fault of this tool
+    return 1;
+  } finally { if (port) await port.close(); }
+}
+
+process.exitCode = await main(process.argv.slice(2));

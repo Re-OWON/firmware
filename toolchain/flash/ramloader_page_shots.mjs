@@ -1,17 +1,19 @@
 // The states of ramloader.html for the screenshots of its drawing: each state is made by the page's own Controller over the fake port and
-// the model of the loader (ramloader_page_rig.mjs, the helpers of the page test), written as JSON, then drawn by the page's own RLPage.draw
-// in a per-shot copy of the HTML (a script appended to the copy; the page itself has no test branch). Headless Chrome takes the pictures and
-// every console message of level error fails the run. Run by ramloader_page_shots.py, which gives the arguments:
-// HTML path, oracle JSON path, path of ramloader_model_server.py, output directory, scratch directory, Chrome path. Opens no serial port.
+// the engine of the loader (ramloader_page_rig.mjs, the helpers of the page test), written as JSON, then drawn by the page's own RLPage.draw
+// in a per-shot copy of the HTML (a script appended to the copy, the core loaded from the files beside this one; the page itself has no test
+// branch). Headless Chrome takes the pictures and every console message of level error fails the run. Run by ramloader_page_shots.py, which
+// gives the arguments: HTML path, oracle JSON path, path of ramloader-host, a directory for its chip files, output directory, scratch
+// directory, Chrome path. Opens no serial port.
 import {spawnSync} from "node:child_process";
 import {readFileSync, writeFileSync, mkdirSync} from "node:fs";
 import {join} from "node:path";
+import RL from "./rl_page_state.js";
 import {makeHarness, appBlob, bootBlob, fpgaBlob} from "./ramloader_page_rig.mjs";
 
-const [htmlPath, oraclePath, serverPath, outDir, scratch, chrome] = process.argv.slice(2);
-const html = readFileSync(htmlPath, "utf8");
-const RL = new Function(/<script>([\s\S]*?)<\/script>/.exec(html)[1] + "\nreturn RL;")();
-const {model, MemDir, newUnit} = makeHarness({RL, ORACLE: JSON.parse(readFileSync(oraclePath, "utf8")), serverPath});
+const [htmlPath, oraclePath, program, chipDir, outDir, scratch, chrome] = process.argv.slice(2);
+const source = readFileSync(htmlPath, "utf8"), PIN = /^const LOADER_PIN = '(.*)';$/m.exec(source)[1];
+const html = source.replaceAll('<script src="', `<script src="${new URL(".", import.meta.url)}`);
+const {unit, MemDir, newUnit} = makeHarness({RL, ORACLE: JSON.parse(readFileSync(oraclePath, "utf8")), program, dir: chipDir});
 const PIECE = RL.WIRE.PIECE_BYTES;
 const fileOf = (name, bytes) => ({name, arrayBuffer: async () => Uint8Array.from(bytes).buffer});
 
@@ -19,7 +21,7 @@ const fileOf = (name, bytes) => ({name, arrayBuffer: async () => Uint8Array.from
 const snapshot = (s) => JSON.parse(JSON.stringify(s));
 
 async function page(onState = () => {}) {
-  const rig = await newUnit(), c = new RL.Controller({serial: rig.serial, clock: rig.clock, folderSupported: true, download() {}, date: () => "2026-12-26T00:00:00+00:00",
+  const rig = await newUnit(), c = new RL.Controller({serial: rig.serial, clock: rig.clock, folderSupported: true, download() {}, date: () => "2026-12-26T00:00:00+00:00", pin: PIN,
     onChange: (s) => onState(s)});
   const ok = async (promise) => { const r = await rig.run(promise); if (!r.ok) throw new Error(`step failed: ${r.text}`); };
   return {rig, c, ok};
@@ -46,8 +48,8 @@ const BUILDERS = {
   "5_link_lost_in_write": async () => {
     const p = await proven();
     await p.c.chooseFile("fpga_a", fileOf("fpga-image.bin", fpgaBlob(150000, 4)));
-    await model.fault("cut_in_write", {offset: 70 * PIECE});
-    await model.fault("reopen_fails", {value: true});
+    await unit.fault("cut_in_write", {offset: 70 * PIECE});
+    await unit.fault("reopen_fails", {value: true});
     const r = await p.rig.run(p.c.write());
     if (r.ok) throw new Error("the write was meant to lose its link");
     return p.c.state;
@@ -60,7 +62,7 @@ const BUILDERS = {
   "7_after_an_error": async () => {
     const p = await proven();
     await p.c.chooseFile("fpga_a", fileOf("fpga-image.bin", fpgaBlob(150000, 4)));
-    await model.call({op: "unit", set: {battery_mv: 3000}});
+    await unit.call({op: "unit", set: {battery_mv: 3000}});
     const r = await p.rig.run(p.c.write());
     if (r.ok) throw new Error("the write was meant to be refused for the battery");
     return p.c.state;
@@ -114,4 +116,4 @@ for (const [name, build] of Object.entries(BUILDERS)) {
   writeFileSync(join(scratch, `${name}.json`), JSON.stringify(state, null, 1));
 }
 console.log(written.join("\n"));
-model.close();
+await unit.close();

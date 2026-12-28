@@ -19,7 +19,9 @@
 use super::{
     CHUNK, Checked, Device, Engine, HEADER_BYTES, Refuse, Shape, Stream, TRIES, WINDOW, Windows,
     commit::{BootImage, bootloader_starts},
-    read_len, refuse, write_refusal,
+    read_len, refuse,
+    sign::{self, SIGN_PAGE},
+    write_refusal,
 };
 use crate::app_start::{self, ORIGINAL_APP_BASE};
 use crate::areas;
@@ -42,7 +44,11 @@ const ORIGINAL_BOOT_BYTES: u32 = ORIGINAL_APP_BASE - layout::FLASH_BASE;
 const PAGE: usize = layout::PAGE as usize;
 
 /// Retry an erase up to `TRIES` times; the watchdog is kicked before each try.
-fn erase_tries<D: Device>(device: &mut D, space: Space, addr: u32) -> Result<(), Refuse> {
+pub(super) fn erase_tries<D: Device>(
+    device: &mut D,
+    space: Space,
+    addr: u32,
+) -> Result<(), Refuse> {
     for _ in 0..TRIES {
         device.kick();
         if device.erase(space, addr).is_ok() {
@@ -53,7 +59,7 @@ fn erase_tries<D: Device>(device: &mut D, space: Space, addr: u32) -> Result<(),
 }
 
 /// Retry one program (a word of the internal flash, up to a page otherwise) up to `TRIES` times.
-fn program_tries<D: Device>(
+pub(super) fn program_tries<D: Device>(
     device: &mut D,
     space: Space,
     addr: u32,
@@ -292,7 +298,7 @@ impl<'a, D: Device> Engine<'a, D> {
             return Err(refuse(Reason::FlashFault, 0));
         }
         if shape == Shape::OriginalBoot {
-            return self.original_boot_gate().map(|()| equal);
+            return self.original_boot_gate(equal).map(|()| equal);
         }
         // An image that is in the flash already is not written, so it needs no permission: a way
         // back that a power cut stopped is repeated from its first stream, whatever layout the cut
@@ -313,16 +319,44 @@ impl<'a, D: Device> Engine<'a, D> {
     }
 
     /// The original bootloader goes over ours and over the start of our app area, so no rule of
-    /// the area table covers it. While it is written page 0 hands a reset to the original app:
-    /// that app must be whole (`original_app`), no other area half written (as for COMMIT) and
-    /// the loader's own image as it started.
-    fn original_boot_gate(&mut self) -> Result<(), Refuse> {
+    /// the area table covers it: it replaces our bootloader or goes on where its own write
+    /// stopped (`boot_begun`, `last_erase_cut`, or a page 0 that starts nothing), and leaves any
+    /// other bootloader alone, also behind an original app that was there already. While it is
+    /// written page 0 hands a reset to the original app: that app must be whole (`original_app`),
+    /// no other area half written (as for COMMIT) and the loader's own image as it started.
+    fn original_boot_gate(&mut self, equal: bool) -> Result<(), Refuse> {
+        let replaces = equal || self.ours() || self.boot_begun() || self.last_erase_cut();
+        if !replaces && swap::bootloader_starts(self.device.boot_parts().0) {
+            return Err(refuse(Reason::ReadOnly, 0));
+        }
         let mut others = self.unfinished;
         others.remove(Area::Boot);
         if !self.original_app || !others.is_empty() {
             return Err(refuse(Reason::NotReady, 0));
         }
         self.image_intact()
+    }
+
+    /// The power went while the start code was erased for the final page 0: all pages behind page 0
+    /// hold the bytes of the stream, and page 0 holds nothing but what is left of the start code.
+    fn last_erase_cut(&mut self) -> bool {
+        let behind = ORIGINAL_BOOT_BYTES - layout::PAGE;
+        let (chip, _) = self.device.boot_parts();
+        all_equal(&self.scratch.windows, layout::PAGE, behind, layout::PAGE)
+            && app_start::page_0(chip)
+                .is_some_and(|start| swap::page_left_of(chip, layout::FLASH_BASE, &start))
+    }
+
+    /// Put the sign into its page before page 0 is erased (`sign`). Only while page 0
+    /// is ours or starts nothing: else the gate passed by the sign or by the pages behind page 0,
+    /// and a cut in this write would take that away.
+    fn write_sign(&mut self, start: &[u32; app_start::WORDS]) -> Result<(), Refuse> {
+        let ours = self.ours();
+        let (chip, _) = self.device.boot_parts();
+        if !ours && swap::bootloader_starts(chip) {
+            return Ok(());
+        }
+        sign::put(&mut self.device, start)
     }
 
     /// Fill the RAM window with the bytes of a piece `takes` accepted and act on each full window
@@ -421,6 +455,7 @@ impl<'a, D: Device> Engine<'a, D> {
                 let (chip, _) = self.device.boot_parts();
                 let start = app_start::page_0(chip).ok_or(refuse(Reason::NotReady, 0))?;
                 self.unfinished.insert(s.area);
+                self.write_sign(&start)?;
                 // our marker goes with page 0
                 self.ours = Some(false);
                 swap::start_page(self.device.boot_parts().0, &start)?;
@@ -456,7 +491,9 @@ impl<'a, D: Device> Engine<'a, D> {
                 self.program_internal(addr, skip..valid)
             }
             Shape::OriginalBoot => {
-                // page 0 is the mark, written last
+                // page 0 is the mark, written last; the sign may stand where the CHECK found the
+                // bytes of the stream
+                let equal = equal && addr != SIGN_PAGE;
                 if s.equal_image || equal || s.window_from == 0 {
                     return Ok(());
                 }
