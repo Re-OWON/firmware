@@ -336,8 +336,8 @@ class Controller {
   unitNow() {
     const {afterCommit, link, unwritten} = this.state;
     if (afterCommit) {
-      return link === "lost" ? "The loader may still be writing the bootloader, or the bootloader may be half written. Do not switch the unit off." :
-        "The loader is running, but the bootloader on the unit is not the file's and may be half written. Do not switch the unit off.";
+      return link === "connected" ? "The loader is running, but the bootloader on the unit is not the file's and may be half written. Do not switch the unit off." :
+        "The loader may still be writing the bootloader, or the bootloader may be half written. Do not switch the unit off.";
     }
     if (unwritten === "app") return NO_FIRMWARE;
     if (link === "lost") return "The link to the scope is lost; the loader keeps what it has written so far.";
@@ -373,7 +373,7 @@ class Controller {
   connect() {
     return this.act("connect", async () => {
       this.set({written: [], ended: null});
-      if (this.state.link in STARTER_NEXT) { await this.closePort(); this.set({link: "none"}); }
+      if (this.state.link in STARTER_NEXT) { await this.closePort(); this.set({link: this.state.afterCommit ? "lost" : "none"}); }
       const port = new WebSerialPort(this.serial, this.clock, this.pin);
       await port.choose();
       this.port = port;

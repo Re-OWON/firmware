@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import RL from "./rl_page_state.js";
 import RLStart from "./rl_start.js";
 import {makeImage, uncheckedImage} from "./rl_start_fake.mjs";
-import {PAGE_PIN, newUnit, controllerOn, fileOf, sha256, ok, blockedWith, test, same, html} from "./ramloader_page_harness.mjs";
+import {PAGE_PIN, unit, newUnit, bootPage, controllerOn, fileOf, sha256, ok, blockedWith, test, same, html} from "./ramloader_page_harness.mjs";
 
 const {STARTERS, RESCUE_REFUSALS} = RLStart;
 const NEXT = {
@@ -93,6 +93,31 @@ test("start: an error answer of RAMLOADGO shows its sentence, the flash is untou
     assert.deepEqual([c.state.link, c.state.busy, c.port], ["none", null, null]);
     ok(await rig.run(c.connect()));
     assert.equal(c.state.link, starter.name);
+  }
+});
+
+test("start: a start that fails, or a Connect that is cancelled, after an unfinished bootloader write keeps the sentences that say do not switch off", async () => {
+  const HALF = "The loader may still be writing the bootloader, or the bootloader may be half written. Do not switch the unit off.";
+  for (const starter of Object.values(STARTERS)) {
+    const {rig, c} = await bootPage(5000, 23), image = makeImage();
+    await unit.fault("reply_lost_of", {kind: "COMMIT"});
+    await unit.fault("reopen_fails", {value: true});
+    assert.equal((await rig.run(c.install())).ok, false);
+    assert.deepEqual([c.state.link, c.state.afterCommit], ["lost", true]);
+    const step = RL.nextStep(c.state).text;
+    assert.ok(step.includes("Do not switch the unit off."));
+    rig.startsFrom(starter, {go: "ERR header"});
+    c.pin = JSON.stringify({...JSON.parse(PAGE_PIN), sha256: sha256(image)});
+    ok(await rig.run(c.connect()));
+    ok(await c.chooseLoaderFile(fileOf("loader.bin", image)));
+    const failed = await rig.run(c.startLoader());
+    same(c.state.error, {text: failed.text, now: HALF, todo: step});
+    assert.ok(RL.leaveWarning(c.state).includes("unable to start"));
+    ok(await rig.run(c.connect()));
+    assert.equal(c.state.link, starter.name);
+    rig.serial.offered = false;
+    assert.equal((await rig.run(c.connect())).ok, false);
+    same([c.state.error.now, c.state.error.todo, RL.nextStep(c.state).text], [HALF, step, step]);
   }
 });
 
