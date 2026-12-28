@@ -535,6 +535,18 @@ test("battery: it falls after Connect, the install is refused: the page holds th
   ok(await rig.run(c.install()));
 });
 
+test("battery: a loader without a usable reading does not say that the battery is too low", async () => {
+  const {rig, c} = await pageWithLowBattery();
+  for (const reading of ["none", 0]) {
+    await setBattery(reading);
+    assert.equal((await rig.run(c.install())).text, "The loader got no usable reading of the battery and refused to write flash: try again. If it refuses " +
+      "again, and only when no message says to leave the scope on, switch it off, check that the battery is in place, and start the loader again.", `reading ${reading}`);
+  }
+  same(await unit.query("programmed"), []);
+  await setBattery(1);
+  assert.equal((await rig.run(c.install())).text, TOO_LOW);
+});
+
 test("battery: it falls in the middle of an install: the next file is refused and the page holds the new value", async () => {
   const {rig, c} = await provenPage();
   ok(await c.chooseFile("fpga_a", fileOf("a.bin", fpgaBlob(150000, 95)))); ok(await c.chooseFile("drive", fileOf("d.bin", blob(5000, 96))));
