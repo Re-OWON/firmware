@@ -1,5 +1,5 @@
-"""The container of the update file REOWON.UPP: `build` writes it, `parse` reads it back. The layout is defined in
-mcu/settings/src/update_file.rs, which the app reads. A library; it reads and writes no file."""
+"""The container of the update file REOWON.UPP and the definition of its layout: `build` writes it, `parse` reads it back. The other
+reader is parseUpdateFile of toolchain/flash/rl_session.js; the page test compares the two. A library: it opens no file."""
 import os
 import re
 import struct
