@@ -138,6 +138,7 @@ fn host_hw(clock: clock::Clock, map_rev: u16) -> Hw {
                 .load(vec![0; fpgamap::image::SLOT_B_END as usize]);
             config_flash::Spi1Flash::host(dp.SPI1, clock)
         },
+        loaded_image: crate::loaded_image::LoadedImage::new(),
         reset_flags: 0,
         rcu: ports::Rcu::new(drivers::host::block()),
         gpiob: ports::PortB::new(port()),
@@ -267,10 +268,21 @@ impl Harness {
 
     /// `boot_bare`; `staging` replaces the harness's own take-run memory.
     fn boot_with(image: Vec<u8>, staging: Option<take_run::Mem>, map_rev: u16) -> Harness {
+        Harness::boot_changed(image, staging, map_rev, |_| ())
+    }
+
+    /// `boot_with`, the hardware as `change` leaves it before the app starts.
+    pub(crate) fn boot_changed(
+        image: Vec<u8>,
+        staging: Option<take_run::Mem>,
+        map_rev: u16,
+        change: impl FnOnce(&mut Hw),
+    ) -> Harness {
         drive_flash::host::load(image);
         clock::host::set_ms(0);
         usb::host::power_up();
         let hw = leak(host_hw(clock::host::clock(), map_rev));
+        change(hw);
         let (slots, mut bufs) = host_owners();
         if let Some(mem) = staging {
             bufs.take_run = mem;
@@ -280,7 +292,7 @@ impl Harness {
     }
 
     /// The PC resets the bus and configures the device (main.rs attaches the pull-up after `boot`).
-    fn attach(&mut self) {
+    pub(crate) fn attach(&mut self) {
         usb::host::port_reset();
         self.pass();
         assert_eq!(usb::host::configure(), Handshake::Ack);
@@ -391,6 +403,7 @@ impl Harness {
                 | ScreenCmd::Shot(_),
             )
             | Action::Flash(FlashCmd::Spi1Crc { .. })
+            | Action::Probe(console::ProbeCmd::FpgaRead)
             | Action::Selfcal(
                 SelfcalCmd::PhaseSet(_)
                 | SelfcalCmd::Set { .. }

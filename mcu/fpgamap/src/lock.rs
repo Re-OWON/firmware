@@ -23,7 +23,7 @@ pub enum LockAction {
 /// The rule from one poll to the next.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct LockWatch {
-    /// The one reload was asked for since the app started.
+    /// The one automatic reload since the app started was asked for.
     reloaded: bool,
     /// The present loss was reported; false again when 0x4A reads 0 (someone loaded the FPGA).
     reported: bool,
@@ -32,6 +32,12 @@ pub struct LockWatch {
 impl LockWatch {
     pub const fn new() -> Self {
         LockWatch { reloaded: false, reported: false }
+    }
+
+    /// The app loaded the image at its start: that was the one automatic reload, a loss is only
+    /// reported.
+    pub fn reloaded_at_start(&mut self) {
+        self.reloaded = true;
     }
 
     /// `lost` = `read_lock_lost`. `may_reload` = false puts the reload off to a later poll: a file

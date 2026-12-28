@@ -1,6 +1,8 @@
 //! The parts that run on an event (a key, a message, a file action, a set-up), never in every pass:
 //! `mcu/fw/memory.x` places each module of this name in the slow flash.
 use super::*;
+use fpgamap::image::ImageState;
+use fpgamap::start_image::{StartAction, judge};
 
 /// What follows the reload sequence: the image that answers is read, which sets the write gate of
 /// the bus, and the state that lives in the FPGA is written again. On an image that is not this
@@ -18,6 +20,7 @@ pub(crate) fn after_reload(
     let Hw { fpga, dmm, .. } = &mut *hw;
     let fresh = reloaded == fpgamap::image::Reloaded::Loaded;
     if fresh {
+        ui.power_cycle_needed = false;
         load_image(&mut ui.image, &mut ui.redraw, fpga); // image state once per image load
         image_features(&ui.image, acq);
         // fresh REF layer, generator off (a fresh configuration = output on): image_loaded_start
@@ -47,6 +50,41 @@ pub(crate) fn after_reload(
     image_loaded_start(hw, acq, ui, &mut files.ref_io, fresh)
 }
 
+/// The image at the start of the app: waits for the one of the power-on, then the rule of
+/// `fpgamap::start_image`. An update restarts the main chip only, so a changed slot A is loaded
+/// here, once; a running image without the trigger is reported (`FPGA?`, SCPI error queue).
+#[inline(never)]
+pub(crate) fn start_image(hw: &mut Hw, ui: &mut UiState) {
+    let mut kick = Time::new(hw.clock, &hw.uptime).kick();
+    boot_ready_wait(&mut hw.fpga, &mut kick);
+    load_image(&mut ui.image, &mut ui.redraw, &mut hw.fpga);
+    if ui.image.state() == ImageState::Missing {
+        return; // the FPGA may be reading its flash
+    }
+    let slot_a = fpga_reload::slot_a(&hw.spi1, &hw.gpiob, &mut kick);
+    let power_on = console::resetcause::is_power_on(hw.reset_flags);
+    match judge(&ui.image, power_on, slot_a, hw.loaded_image.get()) {
+        StartAction::Keep => {
+            if power_on {
+                hw.loaded_image.keep(slot_a);
+            }
+        }
+        StartAction::Reload => {
+            ui.lock_watch.reloaded_at_start();
+            let reloaded = fpga_reload::reload(
+                &mut hw.fpga,
+                (&hw.spi1, &hw.gpiob),
+                &mut hw.loaded_image,
+                Target::A,
+                &mut kick,
+            );
+            ui.power_cycle_needed = reloaded == Reloaded::NoTrigger;
+            load_image(&mut ui.image, &mut ui.redraw, &mut hw.fpga);
+        }
+        StartAction::PowerCycle => ui.power_cycle_needed = true,
+    }
+}
+
 /// The one reload of the running app: ends what runs on the loaded image, loads the image of
 /// `target` through its trigger (offset 0, or slot B), then `after_reload`. The caller asked
 /// `scan_gate_now` first and marks the pass exempt. At most fpgamap::image::RETURN_MS, with a
@@ -72,7 +110,8 @@ pub(crate) fn reload_image(
     // the last measure results and a running autoset go with the image (after_reload)
     let reloaded = fpga_reload::reload(
         &mut hw.fpga,
-        &hw.gpiob,
+        (&hw.spi1, &hw.gpiob),
+        &mut hw.loaded_image,
         target,
         &mut Time::new(hw.clock, &hw.uptime).kick(),
     );

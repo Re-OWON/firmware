@@ -5,8 +5,8 @@
 //! power-on reads as 0. Pure part: the words are read and written by the bootloader's run.rs and by
 //! fw/src/fault.rs.
 
-/// The 8 bytes of RAM that survive a reset, right after fw/memory.x `PRESERVED` (the last 16 bytes
-/// of RAM stay free).
+/// The 8 bytes of RAM that survive a reset, after fw/memory.x `PRESERVED` and the 8 bytes of
+/// fw/src/loaded_image.rs (the last 16 bytes of RAM stay free).
 pub const ADDRESS: u32 = 0x2000_FFE8;
 /// Restarts in a row at which the bootloader starts the rescue instead of the app.
 pub const RESCUE_AT: u32 = 3;
@@ -63,7 +63,7 @@ mod tests {
     #[test]
     fn the_words_lie_between_the_app_s_preserved_ram_and_the_last_16_bytes() {
         let memory = include_str!("../../fw/memory.x");
-        assert!(memory.contains("PRESERVED : ORIGIN = 0x2000FF00, LENGTH = 0xE8"));
-        assert_eq!((ADDRESS, ADDRESS + 8), (0x2000_FF00 + 0xE8, 0x2000_FFF0));
+        assert!(memory.contains("PRESERVED : ORIGIN = 0x2000FF00, LENGTH = 0xE0"));
+        assert_eq!((ADDRESS, ADDRESS + 8), (0x2000_FF00 + 0xE0 + 8, 0x2000_FFF0));
     }
 }

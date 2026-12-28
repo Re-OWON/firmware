@@ -1,0 +1,86 @@
+//! The start of the app on an older or foreign FPGA image (`pass::image::start_image`), on the host
+//! harness: slot A in the flash double, the reloads counted by the FPGA double.
+use crate::console_cmd::host_harness::{Harness, drive_with};
+use drivers::nor_host::HostSpi;
+use fpgamap::image::{HEADER_BYTES, SLOT_B_END};
+use fpgamap::regs::{IMAGE_ID, MAP_REV_V3};
+
+const POWER_ON: u32 = 1 << 27;
+/// Byte of the CRC of the first configuration frame: another value = another image.
+const FRAME_CRC: usize = 0x2BC8 + 488;
+
+/// The configuration flash with an image of ours in slot A, `build` in the CRC of a frame.
+fn slot_a(build: u8) -> Vec<u8> {
+    let mut flash = vec![0; SLOT_B_END as usize];
+    let mut header = [0xFF; HEADER_BYTES];
+    header[0x20..0x24].copy_from_slice(&[0xCC, 0x55, 0xAA, 0x33]);
+    header[0x38..].copy_from_slice(&[0xC3, 0, 0, 6, 0xD2, 0xB0, 0x4B, 0xB1]);
+    flash[..HEADER_BYTES].copy_from_slice(&header);
+    flash[FRAME_CRC] = build;
+    flash
+}
+
+/// One start of the app: `loaded` = the words the start before left in the RAM.
+fn start(flash: Vec<u8>, id: Option<u16>, reset_flags: u32, loaded: Option<u32>) -> Harness {
+    Harness::boot_changed(drive_with(&[]), None, MAP_REV_V3, |hw| {
+        HostSpi::Configuration.load(flash);
+        if let Some(id) = id {
+            hw.fpga.ungated().0.rows.answer(IMAGE_ID.addr(), id);
+        }
+        hw.reset_flags = reset_flags;
+        hw.loaded_image.keep(loaded);
+    })
+}
+
+fn loads(h: &mut Harness) -> u32 {
+    h.s.hw.fpga.ungated().1.loads
+}
+
+/// What a power-on with `flash` keeps for the next start.
+fn after_power_on(flash: Vec<u8>) -> Option<u32> {
+    let mut h = start(flash, None, POWER_ON, None);
+    assert_eq!(loads(&mut h), 0, "the power-on loaded slot A");
+    h.s.hw.loaded_image.get()
+}
+
+#[test]
+fn a_newer_slot_a_is_loaded_once_and_not_again_at_the_next_start() {
+    let old = after_power_on(slot_a(1));
+    assert!(old.is_some());
+    // an app that keeps nothing ran before: the same
+    for before in [old, None] {
+        let mut h = start(slot_a(2), None, 0, before);
+        assert_eq!(loads(&mut h), 1);
+        assert!(h.s.ui.image.is_match() && !h.s.ui.power_cycle_needed);
+        // the double still answers with the build it had: the reload changed nothing
+        let kept = h.s.hw.loaded_image.get();
+        assert_eq!(loads(&mut start(slot_a(2), None, 0, kept)), 0, "no second reload");
+    }
+}
+
+#[test]
+fn the_same_image_in_slot_a_is_not_loaded() {
+    let kept = after_power_on(slot_a(1));
+    assert_eq!(loads(&mut start(slot_a(1), None, 0, kept)), 0);
+}
+
+#[test]
+fn an_empty_or_foreign_slot_a_is_not_loaded() {
+    let kept = after_power_on(slot_a(1));
+    let mut no_trigger = slot_a(2);
+    no_trigger[0x3F] &= !1;
+    for flash in [vec![0xFF; SLOT_B_END as usize], no_trigger] {
+        let mut h = start(flash, None, 0, kept);
+        assert_eq!((loads(&mut h), h.s.ui.power_cycle_needed), (0, false));
+    }
+}
+
+#[test]
+fn a_foreign_running_image_is_reported_on_console_and_scpi_and_not_reloaded() {
+    let mut h = start(slot_a(2), Some(0x0001), 0, None);
+    assert_eq!(loads(&mut h), 0);
+    h.attach();
+    let error = h.line("SCPI :SYST:ERR?");
+    assert!(error.contains("-300") && error.contains("switch off and on"), "{error}");
+    assert!(h.line("FPGA?").contains("switch the scope off and on"));
+}
