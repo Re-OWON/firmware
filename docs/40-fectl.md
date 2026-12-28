@@ -71,6 +71,11 @@ One function of the firmware is the only writer of 0xFC. It refuses an address o
 FPGA image with a `map_rev` below 4.3, which has no such row. No console command sends a frame; `STAT?` tells the kind and the number of
 frames written after the last image load.
 
+Limits of this:
+- An older image loaded after a new one sends nothing: the controller keeps its last setup until power-off (whether lcd_18 resets it is UNKNOWN).
+- The bootloader and the RAM loader send no setup and draw nothing; in rescue mode at power-on the lamp is off.
+- Kinds U, Z and none of these have less than 250 ms between the first picture signals and the backlight, the minimum of the data sheet.
+
 The syncs fit the word 0x19E0 of the list, which sets both to active high (READ): docs/39, row "LCD pins".
 
 **State.** The frames are checked in simulation, at the pads of the whole chip. They have not run on a scope yet.

@@ -242,14 +242,14 @@ edge by one eighth of the 1 GHz VCO period.
 | lcd_8 | M14 | PL50D | 1 | out | blue bit 2 of the RGB565 pixel, registered on the pixel clock |
 | lcd_9 | M15 | PL47A | 1 | out | red bit 4 of the RGB565 pixel, registered on the pixel clock |
 | lcd_10 | M16 | PL47B | 1 | out | red bit 2 of the RGB565 pixel, registered on the pixel clock |
-| lcd_11 | N14 | PL50A | 1 | out | VSYNC, registered on the pixel clock |
-| lcd_12 | P16 | PL53D | 1 | out | HSYNC, registered on the pixel clock |
+| lcd_11 | N14 | PL50A | 1 | out | VSYNC, active high, registered on the pixel clock |
+| lcd_12 | P16 | PL53D | 1 | out | HSYNC, active high, registered on the pixel clock |
 | lcd_13 | R14 | PL56A | 1 | out | DE, registered on the pixel clock |
 | lcd_14 | G16 | PL26D | 2 | out | blue bit 4 of the RGB565 pixel, registered on the pixel clock |
 | lcd_15 | H14 | PL29D | 2 | out | green bit 0 of the RGB565 pixel, registered on the pixel clock |
 | lcd_16 | H15 | PL32C | 2 | out | green bit 2 of the RGB565 pixel, registered on the pixel clock |
 | lcd_17 | H16 | PL32D | 2 | out | green bit 1 of the RGB565 pixel, registered on the pixel clock |
-| lcd_18 | J12 | PL35D | 2 | out | display-enable preset: held low for the first pixel clocks after power-up (LCD_ON_DELAY, pads.py), then high (`LCD_F8` in `pads.py`) |
+| lcd_18 | J12 | PL35D | 2 | out | LCD-on pin: low for 1000 pixel clocks after every image load (`LCD_ON_DELAY` in `fpga/hds307s/pads.py`), then high; which pin of the controller: UNKNOWN |
 | lcd_19 | K14 | PL35B | 2 | out | green bit 4 of the RGB565 pixel, registered on the pixel clock |
 | lcd_pclk | N16 | PL50B | 1 | out | pixel clock, driven directly by PLL3 output C2 |
 
