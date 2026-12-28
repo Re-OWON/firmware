@@ -270,11 +270,13 @@ module tb_frontend;
   // R rows: the interval `slow` (reload, spc 1 = interleave) runs for run_n clocks, then the reload `div` is written
   // together with the restart pulse (the record start). The element that the restart cuts short may be valid up to
   // FE_RESTART_CLOCKS after the write; the first element of the new interval must follow exactly one element time
-  // later, whatever the phase of the old interval and of its pair was. The element rows check the later ones
+  // later, whatever the phase of the old interval and of its pair was. The element rows check the later ones. The filter
+  // stays on (acq_lp 4): a change of the lane mode needs its settle time, like in set_lp_settle
   task restart_row(input integer slow, input integer spc, input integer run_n, input integer div);
     integer n, lim, clocks;
     begin
       @(negedge clk); #1; `F_SAMPLE_DIV = slow; `F_INTERLEAVE = spc; interval = slow + 1; last_valid = -1; wr_cyc = cyc;
+      if (lps != spc) begin lps = spc; skip = `FE_SETTLE_CLOCKS - 1; end
       sweep(run_n, 1);
       @(negedge clk); #1; `F_SAMPLE_DIV = div; interval = div + 1; last_valid = -1; wr_cyc = cyc; restart = 1;
       @(negedge clk); #1; restart = 0;

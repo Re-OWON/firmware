@@ -311,6 +311,7 @@ module tb_compose;
     // a pointer beyond the screen (word 20480 of 19200): one overrun pulse, and the data words after it start at word 0.
     // Words 0..3 were uploaded with inverted codes above, so the picture is right only when these four land there
     over_row(`WS_OVERLAY_PTR, 20480, 1);
+    n_over = 0;                                  // this pulse was meant: the REF row below counts from here
     for (r = 0; r < 4; r = r + 1) begin
       for (i = 0; i < 4; i = i + 1) word[4 * i +: 4] = code_at((4 * r + i) % 320, (4 * r + i) / 320);
       wstream(`WS_OVERLAY_DATA, word);
