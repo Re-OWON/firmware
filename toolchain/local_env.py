@@ -1,5 +1,5 @@
-"""Settings of this machine: environment variable, else toolchain/local.env (format: local.env.example), else the
-toolchain/local.env of the main checkout when this tree is a linked git worktree."""
+"""Settings of this machine: environment variable, else the file local.env beside this one (format: local.env.example), else the
+local.env of the main checkout when this tree is a linked git worktree."""
 import os
 
 HERE = os.path.dirname(os.path.abspath(__file__))

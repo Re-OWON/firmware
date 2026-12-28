@@ -147,7 +147,7 @@ def run_node(command, **options):
 
 
 def main():
-    heavy_guard("ramloader_page_test.py", "gf.sh wt -- python3 -I toolchain/flash/ramloader_page_test.py")
+    heavy_guard("ramloader_page_test.py", "wt -- python3 -I toolchain/flash/ramloader_page_test.py")
     node = shutil.which("node")
     if node is None:
         print("FAIL: node is not installed; ramloader_page_test.py runs the page's core under node and never skips")

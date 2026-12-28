@@ -727,7 +727,7 @@ def test_the_first_install_sees_a_broken_core():
 
 
 if __name__ == "__main__":
-    heavy_guard("rl_session_test.py", "gf.sh wt -- python3 -I toolchain/flash/rl_session_test.py")
+    heavy_guard("rl_session_test.py", "wt -- python3 -I toolchain/flash/rl_session_test.py")
     if NODE is None:
         sys.exit("FAIL: node is not installed; rl_session_test.py runs rl_session.js and never skips")
     run_tests(globals(), "rl_session_test")

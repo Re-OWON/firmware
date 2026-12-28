@@ -41,6 +41,6 @@
 #   --selftest      one damaged copy per check must exit 1; prints n/n
 set -u
 case "$*" in --full | --selftest)
-  python3 -I "$(dirname "$0")/../bitstream/heavy_guard.py" "code_gate.sh $1" "gf.sh wt -- sh toolchain/check/code_gate.sh $1" || exit 97 ;;
+  python3 -I "$(dirname "$0")/../bitstream/heavy_guard.py" "code_gate.sh $1" "wt -- sh toolchain/check/code_gate.sh $1" || exit 97 ;;
 esac
 exec python3 -I "$(dirname "$0")/code_gate.py" "$@"
