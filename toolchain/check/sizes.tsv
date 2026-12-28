@@ -38,6 +38,5 @@ wide	toolchain/flash/hot_calls.py	-	7
 wide	toolchain/flash/stack_frames.sh	-	7
 exempt	mcu/testdata/drive.rs	allow	-	shared test helper: each crate uses its part
 exempt	mcu/testdata/garbage.rs	allow	-	shared test helper: each crate uses its part
-exempt	mcu/ui/tests/display_mock_support/mod.rs	allow	-	shared test helper: each test uses its part
 exempt	mcu/usbd/tests/model/mod.rs	allow	-	shared test helper: each test uses its part
 exempt	mcu/ui/src/menu/defs.rs	filelines	-	the menu table: one entry per menu item, a new entry goes here

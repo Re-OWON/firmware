@@ -351,7 +351,7 @@ impl Twiddle {
 #[cfg(test)]
 #[expect(
     clippy::chunks_exact_to_as_chunks,
-    reason = "the chunk size is the record layout of the data (words / pairs on the wire or in the arena); the slice loop is the form the size and stack measurements were taken with"
+    reason = "the chunk size is the record layout of the data (words / pairs on the wire or in the arena)"
 )]
 pub(super) fn column_load(arena: &[[i16; 2]; M], g: &mut [[i32; 2]; GROUP], j: usize) {
     for (z, row) in g.iter_mut().zip(arena.chunks_exact(GROUP)) {
@@ -363,7 +363,7 @@ pub(super) fn column_load(arena: &[[i16; 2]; M], g: &mut [[i32; 2]; GROUP], j: u
 /// Column j of the arena <- the scratch rounded by `k` right shifts (k = 0: exact copy).
 #[expect(
     clippy::chunks_exact_to_as_chunks,
-    reason = "the chunk size is the record layout of the data (words / pairs on the wire or in the arena); the slice loop is the form the size and stack measurements were taken with"
+    reason = "the chunk size is the record layout of the data (words / pairs on the wire or in the arena)"
 )]
 pub(super) fn column_store(arena: &mut [[i16; 2]; M], g: &[[i32; 2]; GROUP], j: usize, k: u32) {
     let rows = arena.chunks_exact_mut(GROUP);

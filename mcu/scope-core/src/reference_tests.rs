@@ -517,11 +517,11 @@ fn fft_columns_match_f64() {
 }
 
 /// The peak of the 8K and 16K spectra of the same cases: the strongest f64 bin in view and outside
-/// the DC lobe, or one within `S2_CODES` of it, and its level within `S2_CODES`. A record with
+/// the DC lobe, or one within `TOL_CODES` of it, and its level within `TOL_CODES`. A record with
 /// nothing in view has no peak to judge.
 #[test]
 fn fft_peak_matches_f64() {
-    use crate::fft_mcu::tests::S2_CODES;
+    use crate::fft_mcu::tests::TOL_CODES;
     use crate::fft_ref::{DB_PER_CODE, bin_db};
     let mut judged = 0;
     for (case, FftCase { size, win, x, p, cs, start, zoom }) in fft_cases().into_iter().enumerate()
@@ -547,7 +547,7 @@ fn fft_peak_matches_f64() {
         if strongest < FFT_VISIBLE_DB {
             continue;
         }
-        let limit = f64::from(S2_CODES) * DB_PER_CODE;
+        let limit = f64::from(TOL_CODES) * DB_PER_CODE;
         let at_peak = bins[usize::from(got.peak_bin)];
         let level = f64::from(got.peak_code) * DB_PER_CODE;
         assert!((first..end).contains(&usize::from(got.peak_bin)), "case {case}: peak out of view");

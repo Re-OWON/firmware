@@ -18,7 +18,7 @@ status and events.
 | write | `strh` to the EXMC base + row << 17: address 8 bit, data 16 bit; one write = one event | all W / S / T / P / E rows |
 | multi-word write | low word first. A block takes all words together at its apply command or at the record start (APPLY rows), so the MCU writes the whole value before that. Only the trigger times and holdoff (`trig_time_*`, `trig_holdoff_*`) are used all the time: their low word waits, the write of the high word changes both in one clock (`regmap_v3.STAGED`) | `trig_time_lo`, `trig_holdoff_lo` |
 | 32-bit read | no facade snapshot: `cmd_stats_snap` latches in stats (docs/37); the stats rows (the only 2-word read groups) read the block's snapshot, so the two words read in any order belong together | `cmd_stats_snap`, `events_*`, `ticks_*` |
-| boot | the firmware waits for `fpga_ready` to read 1 (both PLLs locked) before it writes a setting; the row is answered in the pad layer, not by the facade (docs/43) | `fpga_ready` |
+| boot | the firmware waits for `fpga_ready` to read 1 (both PLLs locked, core reset released) before it writes a setting; the row is answered in the pad layer, not by the facade (docs/43) | `fpga_ready` |
 | bus timing | §2 "Bus timing": every number of the MCU side and the limits of the facade | - |
 | commands | one 1-clock event per write of an S row (`regmap_v3.COMMANDS` = the fields of `iface.Commands`, e.g. `cmd_stats_snap` -> `cmd.stats_snap`, `cmd_span_swap` -> `cmd.span_swap`); no stream word | `cmd` |
 | write streams | the T / P rows (overlay, span, REF, generator data and their pointers) and the W event `gen_jump`: one `wstream` word per write at the row's own address, no facade register (`regmap_v3.WSTREAM`) | - |

@@ -183,7 +183,7 @@ enum Layout {
 #[cfg_attr(target_os = "none", optimize(speed))] // hot per-sample path
 #[expect(
     clippy::chunks_exact_to_as_chunks,
-    reason = "the chunk size is the record layout of the data (words / pairs on the wire or in the arena); the slice loop is the form the size and stack measurements were taken with"
+    reason = "the chunk size is the record layout of the data (words / pairs on the wire or in the arena)"
 )]
 fn split_words(single: bool, words: &[u16], [a, b]: &mut [[u16; STAGE]; 2]) {
     if single {

@@ -151,7 +151,7 @@ only: the MCU interpolates.
 - **Sleep:** the `sleep` setting (top settings) holds the converter clock pads low; the internal clocks keep running, so no
   hand-over waits on a sleep.
 - **Power-up:** every facade settings register is 0; the generator output starts disconnected (`gen_off` = 1); the
-  `fpga_ready` row reads 1 once both PLLs are locked (the start sequence is in docs/43).
+  `fpga_ready` row reads 1 once both PLLs are locked and the core reset is released (the start sequence is in docs/43).
 
 ## 7. Read path (mechanism D) - blocks -> facade read mux (`core`)
 - Register reads: each block exposes `status: Out(<Blk>Status)` (views, not copies); the facade muxes by address and

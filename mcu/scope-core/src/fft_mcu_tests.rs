@@ -450,12 +450,12 @@ fn post_equals_per_bin_post() {
             for &step in &ComputeStep::ALL[..7] {
                 run.compute(read, step, &mut arena);
             }
-            let mut old = run.clone();
-            post_per_bin(&mut old, read, &arena, ZERO_DBFS_Q16);
+            let mut reference = run.clone();
+            post_per_bin(&mut reference, read, &arena, ZERO_DBFS_Q16);
             run.compute(read, ComputeStep::Post, &mut arena);
             assert_eq!(
                 run.spectrum(),
-                old.spectrum(),
+                reference.spectrum(),
                 "t {t} {size:?} {win:?} {fold:?} read {read}"
             );
         }
@@ -1344,7 +1344,7 @@ fn rng(mut x: u64) -> impl FnMut() -> u64 {
 /// pf_enc by normalising shift == the reference msb / branch form, random u64 of every bit length.
 #[test]
 fn pf_enc_equals_branch_form() {
-    let old = |p: u64| {
+    let reference = |p: u64| {
         if p == 0 {
             return 0;
         }
@@ -1355,11 +1355,11 @@ fn pf_enc_equals_branch_form() {
     let mut next = rng(0x5555_aaaa_1234_9876);
     for _ in 0..100_000 {
         let p = next() >> (next() % 65 % 64);
-        assert_eq!(pf_enc(p), old(p), "p {p}");
+        assert_eq!(pf_enc(p), reference(p), "p {p}");
     }
     for b in 0..64 {
         for p in [1u64 << b, (1u64 << b) + 1, (2u64 << b).wrapping_sub(1)] {
-            assert_eq!(pf_enc(p), old(p), "p {p}");
+            assert_eq!(pf_enc(p), reference(p), "p {p}");
         }
     }
     assert_eq!(pf_enc(0), 0);
@@ -1431,29 +1431,30 @@ fn pair_power_equals_per_bin_power() {
             let (b, bc) = (rev6(r), rev6((GROUP - r) % GROUP));
             let mut run = Run::view(size, Window::Rect, Fold::default());
             run.col_k = [FRAC as u8; GROUP]; // every column at the read's exponent
-            let (mut new, mut old) = (arena.clone(), arena.clone());
+            let (mut tested, mut reference) = (arena.clone(), arena.clone());
             let mut g = [[0i32; 2]; GROUP];
             run.row_load(&arena, &mut g, b);
             fused_stages_row(&mut g);
             // the 8K real split (8K, 16K read 0) / the 16K read 1 powers
             let real = size == FftSize::K8;
-            run.pass2_pair(&g, b, bc, real, &mut new);
-            pass2_pair_per_bin(&run, &g, b, bc, real, &mut old);
+            run.pass2_pair(&g, b, bc, real, &mut tested);
+            pass2_pair_per_bin(&run, &g, b, bc, real, &mut reference);
             match size {
-                FftSize::K16 => assert!(new == old, "{size:?} r {r}"),
+                FftSize::K16 => assert!(tested == reference, "{size:?} r {r}"),
                 // 8K: the i32 pair power |X|^2 against the reference per-bin |2X|^2, the slots of
                 // both rows
                 FftSize::K8 => {
                     for row in [b, bc] {
                         for m in 0..GROUP {
                             let i = GROUP * row + m;
-                            let (a_new, a_old) = (
-                                2.0 * (pf_dec(slot_get(&new[i])) as f64).sqrt(),
-                                (pf_dec(slot_get(&old[i])) as f64).sqrt(),
+                            let (a_tested, a_reference) = (
+                                2.0 * (pf_dec(slot_get(&tested[i])) as f64).sqrt(),
+                                (pf_dec(slot_get(&reference[i])) as f64).sqrt(),
                             );
                             assert!(
-                                (a_new - a_old).abs() <= PAIR_LSB + a_old / (1u64 << 24) as f64,
-                                "r {r} row {row} m {m}: |2X| {a_new} vs {a_old}"
+                                (a_tested - a_reference).abs()
+                                    <= PAIR_LSB + a_reference / (1u64 << 24) as f64,
+                                "r {r} row {row} m {m}: |2X| {a_tested} vs {a_reference}"
                             );
                         }
                     }
@@ -1522,17 +1523,17 @@ fn dif4_add_segments_equal_per_sample() {
     let pops: Vec<u16> = (0..4 * M).map(|_| u16::from(next() as u8)).collect();
     for win in WINDOWS {
         for r in [1u8] {
-            let (mut new, mut old) = ([[0i16; 2]; M], [[0i16; 2]; M]);
-            let (mut sw_new, mut sw_old) = (0i64, 0i64);
+            let (mut tested, mut reference) = ([[0i16; 2]; M], [[0i16; 2]; M]);
+            let (mut sw_tested, mut sw_reference) = (0i64, 0i64);
             let mut first = 0;
             while first < pops.len() {
                 let len = (1 + next() as usize % 3000).min(pops.len() - first);
                 let chunk = &pops[first..first + len];
-                sw_new += dif4_add(first, chunk, &mut new, win);
-                sw_old += dif4_add_per_sample(r, first, chunk, &mut old, win);
+                sw_tested += dif4_add(first, chunk, &mut tested, win);
+                sw_reference += dif4_add_per_sample(r, first, chunk, &mut reference, win);
                 first += len;
             }
-            assert!(new == old && sw_new == sw_old, "{win:?} r {r}");
+            assert!(tested == reference && sw_tested == sw_reference, "{win:?} r {r}");
         }
     }
 }
@@ -1548,22 +1549,22 @@ fn fold2_add_equals_per_sample() {
     let random: Vec<u16> = (0..4 * M).map(|_| next() as u16).collect();
     for (si, pops) in [full, random].iter().enumerate() {
         for win in WINDOWS {
-            let (mut new, mut old) = (vec![0x5a5ai16; 2 * M], vec![0i16; 2 * M]);
-            let (mut sw_new, mut sw_old) = (0i64, 0i64);
+            let (mut tested, mut reference) = (vec![0x5a5ai16; 2 * M], vec![0i16; 2 * M]);
+            let (mut sw_tested, mut sw_reference) = (0i64, 0i64);
             let mut first = 0;
             while first < pops.len() {
                 let len = (1 + next() as usize % 3000).min(pops.len() - first);
-                sw_new += fold2_add(first, &pops[first..first + len], &mut new, win);
+                sw_tested += fold2_add(first, &pops[first..first + len], &mut tested, win);
                 first += len;
             }
             for (n, &v) in pops.iter().enumerate() {
                 let w = weight(win, n, 4 * M);
-                sw_old += i64::from(w);
+                sw_reference += i64::from(w);
                 let t = shr(w * i32::from(code(v)), 8);
-                let z = &mut old[n % (2 * M)];
+                let z = &mut reference[n % (2 * M)];
                 *z = if n < 2 * M { t } else { i32::from(*z) + t } as i16;
             }
-            assert!(new == old && sw_new == sw_old, "{win:?} signal {si}");
+            assert!(tested == reference && sw_tested == sw_reference, "{win:?} signal {si}");
         }
     }
 }
@@ -1592,7 +1593,7 @@ fn pre_twiddles_equal_cos_sin() {
 }
 
 /// The reference window step (edge test per sample, i64 sum).
-fn apply_window_old(x: &mut [i16], w: impl Fn(usize) -> i32) -> i64 {
+fn apply_window_per_sample(x: &mut [i16], w: impl Fn(usize) -> i32) -> i64 {
     let n_len = x.len();
     let mut sum = 0i64;
     for n in 0..=n_len / 2 {
@@ -1610,36 +1611,36 @@ fn apply_window_old(x: &mut [i16], w: impl Fn(usize) -> i32) -> i64 {
 /// Apply_window (pair walk, i32 sum) == the reference per-sample form, every window, N = 4..16384,
 /// codes over the full i8 range (the 8K arena holds codes).
 #[test]
-fn apply_window_equals_old() {
+fn apply_window_equals_per_sample() {
     let mut next = rng(0x5eed_f00d_1234_5678);
     for win in WINDOWS {
         for log2_n in 2..=14 {
             let n_len = 1usize << log2_n;
-            let mut new: Vec<i16> = (0..n_len).map(|_| i16::from(next() as i8)).collect();
-            let mut old = new.clone();
+            let mut tested: Vec<i16> = (0..n_len).map(|_| i16::from(next() as i8)).collect();
+            let mut reference = tested.clone();
             let (sn, so) = (
                 {
                     let w = |n: usize| weight(win, n, n_len);
-                    window_in_place(&mut new, w(0), w(n_len / 2), |lo, hi| {
+                    window_in_place(&mut tested, w(0), w(n_len / 2), |lo, hi| {
                         window_pairs(lo, hi, 1..n_len / 2, w)
                     })
                 },
-                apply_window_old(&mut old, |n| weight(win, n, n_len)),
+                apply_window_per_sample(&mut reference, |n| weight(win, n, n_len)),
             );
-            assert!(new == old && sn == so, "{win:?} N {n_len}");
+            assert!(tested == reference && sn == so, "{win:?} N {n_len}");
             // the per-window forms of `pre` (FlatTop: flattop_weights_equal_weight), on any i16 too
             for any in [false, true] {
-                let mut new: Vec<i16> = (0..n_len)
+                let mut tested: Vec<i16> = (0..n_len)
                     .map(|_| if any { next() as i16 } else { i16::from(next() as i8) })
                     .collect();
-                let mut old = new.clone();
+                let mut reference = tested.clone();
                 let sn = match win {
-                    Window::Rect => apply_window_rect(&mut new),
-                    Window::Hann => apply_window_hann(&mut new),
+                    Window::Rect => apply_window_rect(&mut tested),
+                    Window::Hann => apply_window_hann(&mut tested),
                     Window::FlatTop => continue,
                 };
-                let so = apply_window_old(&mut old, |n| weight(win, n, n_len));
-                assert!(new == old && sn == so, "{win:?} N {n_len} own form");
+                let so = apply_window_per_sample(&mut reference, |n| weight(win, n, n_len));
+                assert!(tested == reference && sn == so, "{win:?} N {n_len} own form");
             }
         }
     }
@@ -1665,13 +1666,13 @@ fn flattop_weights_equal_weight() {
                 n0 += l;
             }
         }
-        let mut new: Vec<i16> = (0..n_len).map(|_| i16::from(next() as i8)).collect();
-        let mut old = new.clone();
+        let mut tested: Vec<i16> = (0..n_len).map(|_| i16::from(next() as i8)).collect();
+        let mut reference = tested.clone();
         let (sn, so) = (
-            apply_window_flattop(&mut new),
-            apply_window_old(&mut old, |n| weight(Window::FlatTop, n, n_len)),
+            apply_window_flattop(&mut tested),
+            apply_window_per_sample(&mut reference, |n| weight(Window::FlatTop, n, n_len)),
         );
-        assert!(new == old && sn == so, "apply N {n_len}");
+        assert!(tested == reference && sn == so, "apply N {n_len}");
     }
 }
 
@@ -1752,13 +1753,13 @@ fn golden_cases(mut step: impl FnMut(&[[i16; 2]; M])) -> Vec<(String, Spectrum, 
     out
 }
 
-/// Precision rule of the FFT (peak bin equal, power within `S2_CODES`) of `got` against the
+/// Precision rule of the FFT (peak bin equal, power within `TOL_CODES`) of `got` against the
 /// recorded vector line `want` (`<key> | <peak bin> <peak code> <the 300 column codes>` of the
 /// reference arithmetic): panics on a key / peak bin mismatch or a peak / column code more than
-/// S2_CODES off. `visible` = the lowest reference code that is judged at S2_CODES: a column below
+/// TOL_CODES off. `visible` = the lowest reference code that is judged at TOL_CODES: a column below
 /// it is the arithmetic's own rounding floor (a flat record under Hann: bins of 1-2 scratch LSB,
 /// -126..-175 dBFS, where one LSB is an octave = 64 codes and no change of a rounding can hold 10
-/// codes); such a column only has to stay below `visible` + S2_CODES. FLOOR_CODE = every column
+/// codes); such a column only has to stay below `visible` + TOL_CODES. FLOOR_CODE = every column
 /// judged. Returns the largest code deviation (peak code, judged columns, columns below `visible`).
 pub(crate) fn assert_close_to_vector(
     key: &str,
@@ -1772,19 +1773,19 @@ pub(crate) fn assert_close_to_vector(
     assert_eq!(v.len(), 2 + COLUMNS, "{key}: vector length");
     assert_eq!(i32::from(got.peak_bin), v[0], "{key}: peak bin");
     let d_peak = (i32::from(got.peak_code) - v[1]).abs();
-    assert!(d_peak <= S2_CODES, "{key}: peak code {d_peak} off (limit {S2_CODES})");
+    assert!(d_peak <= TOL_CODES, "{key}: peak code {d_peak} off (limit {TOL_CODES})");
     let (mut d_col, mut d_below) = (0, 0);
     for (c, (&g, &w)) in got.cols.iter().zip(&v[2..]).enumerate() {
         let d = (i32::from(g) - w).abs();
         if w >= i32::from(visible) {
             assert!(
-                d <= S2_CODES,
-                "{key}: column {c} {d} codes off: {g} vs {w} (limit {S2_CODES})"
+                d <= TOL_CODES,
+                "{key}: column {c} {d} codes off: {g} vs {w} (limit {TOL_CODES})"
             );
             d_col = d_col.max(d);
         } else {
             assert!(
-                i32::from(g) < i32::from(visible) + S2_CODES,
+                i32::from(g) < i32::from(visible) + TOL_CODES,
                 "{key}: column {c} rose into view: {g} vs {w}"
             );
             d_below = d_below.max(d);
@@ -1792,7 +1793,7 @@ pub(crate) fn assert_close_to_vector(
     }
     (d_peak, d_col, d_below)
 }
-pub(crate) const S2_CODES: i32 = 10;
+pub(crate) const TOL_CODES: i32 = 10;
 
 /// The column floor of the MCU FFT arithmetic (dBFS), from the K8 golden cases against f64
 /// (`k8_spectra_within_the_arithmetic_floor_of_f64`): on noiseless synthetic records the rounding
@@ -1800,22 +1801,22 @@ pub(crate) const S2_CODES: i32 = 10;
 /// spectra recorded misses the rule against f64 by up to 75 codes at -99 dBFS, either way).
 const ARITH_FLOOR_DBFS: f64 = -105.0;
 
-/// Tolerance (codes) of a column whose f64 reference is `f` dBFS: S2_CODES + the arithmetic floor
+/// Tolerance (codes) of a column whose f64 reference is `f` dBFS: TOL_CODES + the arithmetic floor
 /// added as a vector of either phase (ARITH_FLOOR_DBFS; -80 dBFS: +10 codes, -90: +38, -99: +107).
 fn f64_tol_codes(f: f64) -> i32 {
     let a = 10f64.powf((ARITH_FLOOR_DBFS - f) / 20.0).min(0.999);
-    S2_CODES
+    TOL_CODES
         + ((-(1.0 - a).log10() * 20.0).max((1.0 + a).log10() * 20.0) / DB_PER_CODE).ceil() as i32
 }
 
 /// The precision rule (`assert_close_to_vector`) of a spectrum against the f64 reference `f64_cols`
 /// (dBFS; `offset` = the FPGA-unit offset of `got` in codes), the judge of the 16K spectra (its
 /// even bins come from the folded 8K real path, not the arithmetic the vectors recorded): the peak
-/// bin and code as the recorded vector line `want` (S2_CODES); every column whose reference is at
+/// bin and code as the recorded vector line `want` (TOL_CODES); every column whose reference is at
 /// or above `visible_db` within f64_tol_codes of it or no farther from it than the recorded
 /// arithmetic (the 16K read 1 bins kept its arithmetic: its columns may sit where the recorded ones
 /// did); a column below `visible_db` stays below it or no higher than the recorded arithmetic's own
-/// floor (+ S2_CODES). Returns the largest code deviation (peak code vs the vector, judged columns
+/// floor (+ TOL_CODES). Returns the largest code deviation (peak code vs the vector, judged columns
 /// vs f64).
 pub(crate) fn assert_close_to_f64(
     key: &str,
@@ -1835,7 +1836,7 @@ pub(crate) fn assert_close_to_f64(
     );
     assert_eq!(i32::from(got.peak_bin), v[0], "{key}: peak bin");
     let d_peak = (i32::from(got.peak_code) - v[1]).abs();
-    assert!(d_peak <= S2_CODES, "{key}: peak code {d_peak} off (limit {S2_CODES})");
+    assert!(d_peak <= TOL_CODES, "{key}: peak code {d_peak} off (limit {TOL_CODES})");
     let visible = (visible_db / DB_PER_CODE).floor() as i32 + offset;
     let mut d_col = 0;
     for (c, ((&g, &o), &f)) in got.cols.iter().zip(&v[2..]).zip(f64_cols).enumerate() {
@@ -1850,7 +1851,7 @@ pub(crate) fn assert_close_to_f64(
             d_col = d_col.max(d);
         } else {
             assert!(
-                g < visible.max(o) + S2_CODES,
+                g < visible.max(o) + TOL_CODES,
                 "{key}: column {c} rose into view: {g} vs f64 {f_code} (recorded {o})"
             );
         }
