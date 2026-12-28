@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """The command line tool of the RAM loader (reowon.mjs, rl_node.mjs) as a user runs it: a Node process on a pseudo terminal, behind which
-the model of the loader (ramloader_model.py) answers. The backup is compared with the one ramloader.py takes of the same model unit.
+the protocol and the write engine of the loader image answer (loader_on_pty.py builds and runs them), over chip files.
 Reads: a copy of the tool (reowon_rig.py), its serial package (`npm ci` in toolchain/; without it or without node the test FAILS, it never
-skips). Writes: temporary directories. Opens no port of a scope. Exit 0 all passed, 1 not, 2 on an argument.
+skips). Writes: temporary directories and the build of ramloader-host in ramloader/target. Opens no port of a scope. Exit 0 all passed, 1 not, 2 on an argument.
 Run: python3 -I toolchain/flash/reowon_test.py"""
-import io
+import hashlib
 import json
 import os
-import pty
+import random
 import re
 import select
 import shutil
@@ -15,78 +15,19 @@ import signal
 import subprocess
 import sys
 import tempfile
-import threading
 import time
 import traceback
-import tty
 import zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-import ramloader as R  # noqa: E402
-import ramloader_model as M  # noqa: E402
-import ramloader_wire as W  # noqa: E402
-from ramloader_test import logged_order  # noqa: E402
-from reowon_rig import (  # noqa: E402
-    LOADER, changed_tool, loader_image, name_port, pin_of, pinned_tool, release, tool_copy, unname_port)
+import flashmap  # noqa: E402
+from loader_on_pty import (  # noqa: E402
+    AREA_AT, CHIP_BYTES, NODE, SHORT_AREAS, START_CODE_AT, EngineUnit, LoaderOnPty, made_up_fpga, payload_of, running_image, wire, with_payload)
+from reowon_rig import LOADER, changed_tool, loader_image, pin_of, pinned_tool, release, tool_copy  # noqa: E402
 
-NODE = shutil.which("node")
 NODE_SECONDS = 60
 READ_ONLY_KINDS = {"HELLO", "STATUS", "IMAGE", "READ", "CRC"}
-
-
-class PtyLoader:
-    """A loader on a pseudo terminal; `path` is the port a tool opens. `on_reply(kind name, frame, how many of this kind)` gives the frame to
-    send, None for silence, or b"" to take the unit off the bus."""
-
-    def __init__(self, unit, on_reply=lambda kind, frame, count: frame):
-        self.model, self.on_reply = M.LoaderModel(unit), on_reply
-        # names of the requests that arrived, repeats included
-        self.kinds = []
-        self.requests = W.FrameReader()
-        self.master, self.slave = pty.openpty()
-        tty.setraw(self.slave)
-        self.path = name_port(self.slave)
-        self.stop, self.error = threading.Event(), None
-        self.thread = threading.Thread(target=self.serve, daemon=True)
-
-    def __enter__(self):
-        self.thread.start()
-        return self
-
-    def __exit__(self, *_exc):
-        self.stop.set()
-        self.thread.join(5)
-        self.unplug()
-        assert self.error is None, self.error
-
-    def unplug(self):
-        unname_port(self.path)
-        for name in ("slave", "master"):
-            fd = getattr(self, name)
-            if fd is not None:
-                setattr(self, name, None)
-                os.close(fd)
-
-    def serve(self):
-        try:
-            while not self.stop.is_set() and self.master is not None:
-                if select.select([self.master], [], [], 0.05)[0]:
-                    self.answer(os.read(self.master, 4096))
-        except Exception:  # noqa: BLE001     told by __exit__ in the thread of the test
-            self.error = traceback.format_exc()
-
-    def answer(self, data):
-        for kind, _seq, _payload in self.requests.feed(data):
-            self.kinds.append(W.KIND_NAMES[kind])
-        for frame, _cost in self.model.feed(data):
-            name = self.kinds[-1]
-            frame = self.on_reply(name, frame, self.kinds.count(name))
-            if frame == b"":
-                self.unplug()
-                return
-            if frame is not None:
-                os.write(self.master, frame)
 
 
 def node(*args):
@@ -94,7 +35,7 @@ def node(*args):
 
 
 def reowon(loader, *args, tool=None):
-    return node(tool or pinned_tool(), "--port", loader.path, *args)
+    return node(tool or pinned_tool(loader.image), "--port", loader.path, *args)
 
 
 def stopped(loader, at, signal_number, *args, tool=None, lines=1):
@@ -107,7 +48,7 @@ def stopped(loader, at, signal_number, *args, tool=None, lines=1):
         run.send_signal(signal_number)
         return None
     loader.on_reply = on_reply
-    command = [NODE, tool or pinned_tool(), "--port", loader.path, *args]
+    command = [NODE, tool or pinned_tool(loader.image), "--port", loader.path, *args]
     with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as run:
         try:
             _, told = run.communicate(timeout=NODE_SECONDS)
@@ -129,46 +70,98 @@ def one_sentence(run, *words):
         assert word in run.stderr, run.stderr
 
 
+# Runs in Node, through the port of the tool: a HELLO, then a READ of the end of the area `drive`
+# as HELLO names it.
+READ_THE_END_JS = """
+const [dir, path] = process.argv.slice(1);
+const {NodeSerialPort, serialBinding} = await import(dir + "/rl_node.mjs");
+const {default: S} = await import(dir + "/rl_session.js");
+const port = new NodeSerialPort(await serialBinding(), path);
+await port.reopen();
+const session = new S.Session(port, port);
+await session.connect();
+const {code, length} = session.hello.row("drive"), payload = new DataView(new ArrayBuffer(9));
+payload.setUint8(0, code); payload.setUint32(1, length - 16, true); payload.setUint32(5, 16, true);
+console.log(JSON.stringify([length, Array.from(await session.ask("READ", new Uint8Array(payload.buffer)))]));
+await port.close();
+"""
+
+
+def test_the_loader_on_the_terminal_is_the_engine_over_the_chip_files():
+    for layout in "ours", "original":
+        unit = EngineUnit(layout)
+        with LoaderOnPty(unit, lambda kind, frame, count: None if (kind, count) == ("HELLO", 1) else frame) as loader:
+            run = node("--input-type=module", "-e", READ_THE_END_JS, HERE, loader.path)
+            assert run.returncode == 0, run.stderr
+            length, data = json.loads(run.stdout)
+            assert length == SHORT_AREAS["drive"] and bytes(data) == unit.bytes_of("drive", length - 16, 16), (length, data)
+            # the second HELLO is a repeat: the loader answers it from its copy
+            assert loader.kinds == ["HELLO", "HELLO", "READ"] and loader.executed == {"HELLO": 1, "READ": 1}, (loader.kinds, loader.executed)
+            for name, (_, start, _, _) in loader.areas.items():
+                chip, base = AREA_AT[name]
+                assert chip == "option.bin" or start == base + (flashmap.FLASH_BASE if chip == "internal.bin" else 0), (name, start)
+            assert unit.layout() == layout and unit.changes == [] and unit.unfinished == set(), (unit.layout(), unit.changes, unit.unfinished)
+
+
+def test_a_program_that_fails_is_told_and_not_waited_for():
+    unit = EngineUnit()
+    with open(unit.path("option.bin"), "ab") as f:
+        f.write(b"x")
+    t0 = time.monotonic()
+    try:
+        unit.start()
+    except AssertionError as err:
+        assert "option.bin: 49 bytes, not 48" in str(err) and time.monotonic() - t0 < 5, err
+    else:
+        raise AssertionError("a chip file of a wrong size is not seen")
+    finally:
+        unit.close()
+
+
 def test_status_tells_what_the_loader_says():
-    unit = M.Unit.small()
-    with PtyLoader(unit) as loader:
+    unit = EngineUnit()
+    with LoaderOnPty(unit) as loader:
         run = reowon(loader, "status")
         assert run.returncode == 0, run.stderr
         assert "battery %d mV, chip id %08x" % (unit.battery_mv, unit.chip_id) in run.stdout, run.stdout
-        assert "%d bytes, header CRC-32 %08x" % M.MODEL_IMAGE[:2] in run.stdout, run.stdout
+        assert "%d bytes, header CRC-32 %08x" % running_image()[:2] in run.stdout, run.stdout
         rows = {m[1]: (int(m[2], 16), int(m[3]), int(m[4])) for m in re.finditer(r"^  (\w+) +start 0x(\w+) length +(\d+) unit +(\d+) access \d$",
                                                                                 run.stdout, re.M)}
-        assert rows == {name: tuple(area[3:6]) for name, area in unit.areas.items()}, rows
+        assert rows == {name: area[1:] for name, area in loader.areas.items()} and set(rows) == set(wire().AREAS), rows
         assert set(loader.kinds) == {"HELLO", "STATUS", "IMAGE"}, loader.kinds
 
 
-def test_the_backup_equals_the_one_of_ramloader_py():
-    unit = M.Unit.small()
-    with tempfile.TemporaryDirectory() as tmp, PtyLoader(unit) as loader:
-        ours, theirs = os.path.join(tmp, "new", "ours"), os.path.join(tmp, "theirs")
+def test_the_backup_holds_the_chips_and_its_manifest_describes_them():
+    unit = EngineUnit()
+    with tempfile.TemporaryDirectory() as tmp, LoaderOnPty(unit) as loader:
+        ours = os.path.join(tmp, "new", "ours")
         run = reowon(loader, "backup", ours)
         assert run.returncode == 0, run.stderr
-        args = R.parser().parse_args(["--emu", "backup", theirs])
-        assert R.run(args, M.EmuPort(unit), io.StringIO()) == 0
-        records = []
-        for directory in (ours, theirs):
-            with open(os.path.join(directory, "manifest.json"), encoding="utf-8") as f:
-                records.append(json.load(f))
-        dates = [record.pop("date") for record in records]
-        assert all(re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\+00:00", date) for date in dates), dates
-        assert list(records[0]) == list(records[1])
-        for field, want in records[1].items():
-            assert records[0][field] == want, (field, records[0][field], want)
-        assert sorted(os.listdir(ours)) == sorted(os.listdir(theirs)) == sorted(["manifest.json", *records[1]["files"]])
-        for name in records[1]["files"]:
-            with open(os.path.join(ours, name), "rb") as a, open(os.path.join(theirs, name), "rb") as b:
-                assert a.read() == b.read(), name
-        assert set(loader.kinds) <= READ_ONLY_KINDS, set(loader.kinds)
+        with open(os.path.join(ours, "manifest.json"), encoding="utf-8") as f:
+            record = json.load(f)
+        assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\+00:00", record["date"]), record["date"]
+        head = [loader.hello[name] for name in ("chip_id", "jedec_drive", "jedec_fpga", "loader_version", "protocol")]
+        assert head[0] == "%08x" % unit.chip_id and list(record.items())[:5] == list(zip(
+            ("chip_id", "jedec_drive", "jedec_fpga", "loader_version", "protocol"), head)), record
+        assert list(record)[5:] == ["date", "files", "areas"], list(record)
+        assert record["areas"] == {name: dict(zip(("access", "start", "length", "unit_bytes"), area)) for name, area in loader.areas.items()}
+        assert sorted(os.listdir(ours)) == sorted(["manifest.json", *record["files"]]) == sorted(["manifest.json", *CHIP_BYTES])
+        for name, areas in {"internal.bin": ["internal"], "option.bin": ["opt"], "drive.bin": ["drive"], "fpga.bin": ["fpga_a", "gap", "fpga_b"]}.items():
+            parts, want = [], b""
+            for area in areas:
+                data = unit.bytes_of(area, 0, loader.areas[area][2])
+                parts.append({"area": area, "offset": len(want), "length": len(data), "crc32": "%08x" % zlib.crc32(data)})
+                want += data
+            with open(os.path.join(ours, name), "rb") as f:
+                assert f.read() == want, name
+            assert record["files"][name] == {"length": len(want), "crc32": "%08x" % zlib.crc32(want), "sha256": hashlib.sha256(want).hexdigest(),
+                                             "parts": parts}, (name, record["files"][name])
+        assert set(loader.kinds) <= READ_ONLY_KINDS and unit.changes == [], (set(loader.kinds), unit.changes)
         one_sentence(reowon(loader, "backup", ours), "already holds a backup")
 
 
 def test_a_lost_reply_is_asked_for_again():
-    with PtyLoader(M.Unit.small(), lambda _kind, frame, count: None if count == 1 else frame) as loader:
+    with LoaderOnPty(EngineUnit(), lambda _kind, frame, count: None if count == 1 else frame) as loader:
         run = reowon(loader, "status")
         assert run.returncode == 0, run.stderr
         assert loader.kinds == ["HELLO", "HELLO", "STATUS", "STATUS", "IMAGE", "IMAGE"], loader.kinds
@@ -178,22 +171,22 @@ def test_a_wrong_byte_leaves_no_manifest():
     def damage(kind, frame, count):
         if kind != "READ" or count != 5:
             return frame
-        (reply_kind, seq, payload), = W.FrameReader().feed(frame)
-        return W.encode(reply_kind, seq, bytes([payload[0] ^ 1]) + payload[1:])
-    with tempfile.TemporaryDirectory() as tmp, PtyLoader(M.Unit.small(), damage) as loader:
+        payload = payload_of(frame)
+        return with_payload(frame, bytes([payload[0] ^ 1]) + payload[1:])
+    with tempfile.TemporaryDirectory() as tmp, LoaderOnPty(EngineUnit(), damage) as loader:
         one_sentence(reowon(loader, "backup", tmp), "internal.bin is not trusted")
         assert not os.path.exists(os.path.join(tmp, "manifest.json"))
 
 
 def test_the_port_of_an_unplugged_loader_is_not_the_next_one():
-    gone = PtyLoader(M.Unit.small())
+    gone = LoaderOnPty(EngineUnit())
     gone.unplug()
-    with PtyLoader(M.Unit.small()) as other:
+    with LoaderOnPty(EngineUnit()) as other:
         assert os.path.exists(other.path) and not os.path.exists(gone.path)
 
 
 def test_a_unit_that_leaves_the_bus_ends_the_command():
-    with tempfile.TemporaryDirectory() as tmp, PtyLoader(M.Unit.small(), lambda kind, frame, count: b"" if (kind, count) == ("READ", 700)
+    with tempfile.TemporaryDirectory() as tmp, LoaderOnPty(EngineUnit(), lambda kind, frame, count: b"" if (kind, count) == ("READ", 700)
                                                          else frame) as loader:
         t0 = time.monotonic()
         one_sentence(reowon(loader, "backup", tmp), "serial port")
@@ -203,9 +196,9 @@ def test_a_unit_that_leaves_the_bus_ends_the_command():
     # follows. Without the time per unit of flash and the one of the reply the tool waits 3 s for
     # the write.
     last = "If 'status' gets no answer twice, with the USB cable plugged in again: INSTALL.md, \"When something is cut\".\n"
-    with changed_tool("rl_wire.js", "UNIT_TRIES: 5, COMMIT_REPLY_S: 10.0", "UNIT_TRIES: 0, COMMIT_REPLY_S: 0.0") as tool:
+    with changed_tool("rl_wire.js", "UNIT_TRIES: 5, COMMIT_REPLY_S: 10.0", "UNIT_TRIES: 0, COMMIT_REPLY_S: 0.0", running_image()) as tool:
         for kind, sentence, told_last in (("BOOT", "serial port", ""), ("COMMIT", "did not answer after the confirmation", last)):
-            with tempfile.TemporaryDirectory() as tmp, PtyLoader(M.Unit.small()) as loader:
+            with tempfile.TemporaryDirectory() as tmp, LoaderOnPty(EngineUnit()) as loader:
                 (upp, _), backup = release(tmp), new_backup(loader, tmp)
                 loader.on_reply = lambda name, frame, count, kind=kind: b"" if name == kind else frame
                 run = reowon(loader, "install", upp, "--backup", backup, tool=tool)
@@ -236,11 +229,11 @@ console.log(JSON.stringify({kinds: out, one: pick(...other, row("/dev/c", "5345"
 
 
 def test_no_writing_request_leaves_the_tool_and_the_loader_is_found_by_its_id():
-    with PtyLoader(M.Unit.small()) as loader:
+    with LoaderOnPty(EngineUnit()) as loader:
         run = node("--input-type=module", "-e", NO_WRITE_JS, HERE, loader.path)
         assert run.returncode == 0, run.stderr
         got = json.loads(run.stdout)
-        assert got["kinds"] == {kind: "NotPinned" for kind in W.WRITE_KINDS}, got
+        assert got["kinds"] == {kind: "NotPinned" for kind in wire().WRITE_KINDS}, got
         assert loader.kinds == ["HELLO"], loader.kinds
         assert got["one"] == "/dev/c" and got["none"].startswith("No serial port") and got["two"].startswith("More than one"), got
 
@@ -270,7 +263,7 @@ def test_help_prints_the_usage_and_ends_well():
 def extra_files(tmp):
     """option -> path of a good file for an area that the release file does not fill."""
     paths = {}
-    for name, content in (("fpga-b", M.fpga_blob(3000, 34)), ("drive", M.blob(5000, 35))):
+    for name, content in (("fpga-b", made_up_fpga(3000, 34)), ("drive", random.Random(35).randbytes(5000))):
         paths[name] = os.path.join(tmp, name + ".bin")
         with open(paths[name], "wb") as f:
             f.write(content)
@@ -296,14 +289,13 @@ ALREADY_THERE = "The bootloader of this file is already in the scope (CRC-32 %08
 
 
 def test_install_on_the_original_firmware_writes_bootloader_app_and_slot_a_out_of_one_file():
-    unit = M.Unit.small("original")
-    with tempfile.TemporaryDirectory() as tmp, PtyLoader(unit) as loader:
+    unit = EngineUnit("original")
+    with tempfile.TemporaryDirectory() as tmp, LoaderOnPty(unit) as loader:
         (upp, parts), backup = release(tmp), new_backup(loader, tmp)
-        log = logged_order(loader)
         run = reowon(loader, "install", upp, "--backup", backup)
         assert run.returncode == 0 and run.stderr == "", run.stderr
-        assert log == [("BOOT", "boot"), *REST], log
-        assert [loader.model.executed[kind] for kind in ("PROOF", "COMMIT", "OFF", "RESET")] == [1, 1, 1, 0] and unit.layout() == "ours"
+        assert loader.order == [("BOOT", "boot"), *REST], loader.order
+        assert [loader.executed[kind] for kind in ("PROOF", "COMMIT", "OFF", "RESET")] == [1, 1, 1, 0] and unit.layout() == "ours"
         holds(unit, parts)
         assert run.stdout.count("Wrote ") == 3 and run.stdout.endswith(SWITCHED_OFF) and "undefined" not in run.stdout, run.stdout
         assert "do not switch the scope off" in run.stdout, run.stdout
@@ -313,13 +305,12 @@ def installed_again(loader, tmp, tool=None):
     """The install of the release file with a new backup on a unit with our layout, which must end well; gives what it told and what the
     loader wrote."""
     (upp, parts), backup = release(tmp), new_backup(loader, tmp, tool)
-    log = logged_order(loader)
     run = reowon(loader, "install", upp, "--backup", backup, tool=tool)
     assert (run.returncode, run.stderr) == (0, ""), (run.returncode, run.stderr)
     assert run.stdout.endswith(SWITCHED_OFF) and "undefined" not in run.stdout, run.stdout
-    holds(loader.model.unit, parts)
-    assert (loader.kinds.count("OFF"), loader.kinds.count("RESET")) == (1, 0) and not loader.model.unfinished, loader.model.unfinished
-    return run.stdout, log
+    holds(loader.unit, parts)
+    assert (loader.kinds.count("OFF"), loader.kinds.count("RESET")) == (1, 0) and not loader.unit.unfinished, loader.unit.unfinished
+    return run.stdout, loader.order
 
 
 def not_written_again(told, log, parts):
@@ -328,8 +319,8 @@ def not_written_again(told, log, parts):
 
 
 def test_install_with_the_bootloader_of_the_scope_writes_only_the_app_and_slot_a():
-    unit = M.Unit.small()
-    with tempfile.TemporaryDirectory() as tmp, PtyLoader(unit) as loader:
+    unit = EngineUnit()
+    with tempfile.TemporaryDirectory() as tmp, LoaderOnPty(unit) as loader:
         _, parts = release(tmp)
         unit.put("boot", 0, parts["boot"])
         not_written_again(*installed_again(loader, tmp), parts)
@@ -355,30 +346,29 @@ await port.close();
 
 def updated(unit, *areas):
     """What Session.update answers for the files of these areas, and what the loader wrote."""
-    with tempfile.TemporaryDirectory() as tmp, PtyLoader(unit) as loader:
+    with tempfile.TemporaryDirectory() as tmp, LoaderOnPty(unit) as loader:
         (_, parts), paths, backup = release(tmp), extra_files(tmp), new_backup(loader, tmp)
         for area in areas:
             if area in parts:
                 paths[area] = os.path.join(tmp, area + ".bin")
                 with open(paths[area], "wb") as f:
                     f.write(parts[area])
-        log = logged_order(loader)
-        run = node("--input-type=module", "-e", UPDATE_JS, os.path.dirname(pinned_tool()), loader.path, backup, *(area + "=" + paths[area] for area in areas))
+        run = node("--input-type=module", "-e", UPDATE_JS, os.path.dirname(pinned_tool(loader.image)), loader.path, backup, *(area + "=" + paths[area] for area in areas))
         assert run.returncode == 0, run.stderr
-        return json.loads(run.stdout), log
+        return json.loads(run.stdout), loader.order
 
 
 def test_an_update_switches_the_scope_off_behind_slot_a_and_restarts_it_without():
-    assert updated(M.Unit.small(), "app", "fpga_a") == ([["app", "fpga_a"], "switched off", None], REST)
-    assert updated(M.Unit.small(), "app") == ([["app"], "restarted", None], [("WRITE", "app"), ("RESET", "")])
+    assert updated(EngineUnit(), "app", "fpga_a") == ([["app", "fpga_a"], "switched off", None], REST)
+    assert updated(EngineUnit(), "app") == ([["app"], "restarted", None], [("WRITE", "app"), ("RESET", "")])
 
 
 def test_an_update_with_the_bootloader_ends_once():
-    assert updated(M.Unit.small(), "boot", "app", "fpga_a") == ([["boot", "app", "fpga_a"], "switched off", None], [("BOOT", "boot"), *REST])
+    assert updated(EngineUnit(), "boot", "app", "fpga_a") == ([["boot", "app", "fpga_a"], "switched off", None], [("BOOT", "boot"), *REST])
 
 
 def test_app_missing_no_restart():
-    unit = M.Unit.small()
+    unit = EngineUnit()
     unit.put("app", 0, b"\xFF" * 4096)
     assert updated(unit, "drive") == ([["drive"], None, "app"], [("WRITE", "drive")])
 
@@ -386,9 +376,8 @@ def test_app_missing_no_restart():
     def no_record(kind, frame, _count):
         if kind != "READ":
             return frame
-        (reply_kind, seq, payload), = W.FrameReader().feed(frame)
-        return W.encode(reply_kind, seq, bytes(len(payload)))
-    with tempfile.TemporaryDirectory() as tmp, PtyLoader(M.Unit.small()) as loader:
+        return with_payload(frame, bytes(len(payload_of(frame))))
+    with tempfile.TemporaryDirectory() as tmp, LoaderOnPty(EngineUnit()) as loader:
         (upp, _), backup = release(tmp), new_backup(loader, tmp)
         loader.on_reply = no_record
         run = reowon(loader, "install", upp, "--backup", backup)
@@ -399,8 +388,8 @@ def test_app_missing_no_restart():
 
 
 def install_over_one_other_byte(tool=None):
-    unit = M.Unit.small()
-    with tempfile.TemporaryDirectory() as tmp, PtyLoader(unit) as loader:
+    unit = EngineUnit()
+    with tempfile.TemporaryDirectory() as tmp, LoaderOnPty(unit) as loader:
         _, parts = release(tmp)
         unit.put("boot", 0, parts["boot"][:-1] + bytes([parts["boot"][-1] ^ 1]))
         told, log = installed_again(loader, tmp, tool)
@@ -414,12 +403,12 @@ def test_a_bootloader_that_differs_in_one_byte_is_written():
 
 
 def test_install_with_a_drive_image_and_the_switch_of_slot_b():
-    unit = M.Unit.small()
-    with tempfile.TemporaryDirectory() as tmp, PtyLoader(unit) as loader:
+    unit = EngineUnit()
+    with tempfile.TemporaryDirectory() as tmp, LoaderOnPty(unit) as loader:
         (upp, parts), extra, backup = release(tmp), extra_files(tmp), new_backup(loader, tmp)
         args = ["install", upp, "--backup", backup, "--drive", extra["drive"], "--fpga-b", extra["fpga-b"]]
         one_sentence(reowon(loader, *args), "frozen fallback", "switch")
-        assert not set(loader.kinds) & set(W.WRITE_KINDS), set(loader.kinds)
+        assert not set(loader.kinds) & set(wire().WRITE_KINDS) and loader.unit.changes == [], (set(loader.kinds), loader.unit.changes)
         run = reowon(loader, *args, "--unfreeze")
         assert run.returncode == 0 and run.stdout.count("Wrote ") == 5, (run.stdout, run.stderr)
         for name, path in extra.items():
@@ -428,10 +417,10 @@ def test_install_with_a_drive_image_and_the_switch_of_slot_b():
         holds(unit, parts)
         # the install changed the internal flash: the backup is not a fresh one any more, and the
         # loader takes it for no proof
-        loader.model.gone = False
-        writes = loader.model.executed["WRITE"]
+        unit.restart()
+        changes = len(unit.changes)
         one_sentence(reowon(loader, "install", upp, "--backup", backup), "backup", "another state")
-        assert loader.model.executed["WRITE"] == writes
+        assert len(unit.changes) == changes, unit.changes[changes:]
 
 
 def nothing_asked(loader, tool, *command_lines, words=()):
@@ -448,7 +437,7 @@ def nothing_asked(loader, tool, *command_lines, words=()):
 
 def test_a_file_that_is_no_whole_release_file_sends_nothing():
     for layout in "original", "ours":
-        with tempfile.TemporaryDirectory() as tmp, PtyLoader(M.Unit.small(layout)) as loader:
+        with tempfile.TemporaryDirectory() as tmp, LoaderOnPty(EngineUnit(layout)) as loader:
             (upp, parts), backup = release(tmp), new_backup(loader, tmp)
             with open(upp, "rb") as f:
                 good = f.read()
@@ -463,17 +452,17 @@ def test_a_file_that_is_no_whole_release_file_sends_nothing():
 
 
 def test_a_release_file_whose_loader_is_not_the_pinned_one_sends_nothing():
-    with tempfile.TemporaryDirectory() as tmp, PtyLoader(M.Unit.small()) as loader:
+    with tempfile.TemporaryDirectory() as tmp, LoaderOnPty(EngineUnit()) as loader:
         (other, _), backup = release(tmp, "other.upp", loader_image(996)), new_backup(loader, tmp)
         commands = ["install", other, "--backup", backup], ["start", other]
         nothing_asked(loader, None, *commands, words=("is not the pinned one",))
         # the same file with the pin of its release
-        run = reowon(loader, "install", other, "--backup", backup, tool=tool_copy(tmp, pin_of(loader_image(996))))
+        run = reowon(loader, "install", other, "--backup", backup, tool=tool_copy(tmp, pin_of(loader_image(996), loader.image)))
         assert (run.returncode, run.stderr) == (0, ""), run.stderr
 
 
 def test_without_a_good_pin_beside_the_tool_nothing_is_sent():
-    with tempfile.TemporaryDirectory() as tmp, PtyLoader(M.Unit.small()) as loader:
+    with tempfile.TemporaryDirectory() as tmp, LoaderOnPty(EngineUnit()) as loader:
         (upp, _), backup = release(tmp), new_backup(loader, tmp)
         commands = ["install", upp, "--backup", backup], ["start", upp], ["restore", backup, "--backup", backup]
         nothing_asked(loader, tool_copy(tmp, None), *commands, words=("No loader image is pinned",))
@@ -481,7 +470,7 @@ def test_without_a_good_pin_beside_the_tool_nothing_is_sent():
 
 
 def test_what_is_missing_is_told_before_the_port_is_opened():
-    with tempfile.TemporaryDirectory() as tmp, PtyLoader(M.Unit.small("original")) as loader:
+    with tempfile.TemporaryDirectory() as tmp, LoaderOnPty(EngineUnit("original")) as loader:
         (upp, _), backup = release(tmp), new_backup(loader, tmp)
         empty, gone = os.path.join(tmp, "empty"), os.path.join(tmp, "gone")
         os.makedirs(empty)
@@ -493,59 +482,63 @@ def test_what_is_missing_is_told_before_the_port_is_opened():
                              ([upp, "--backup", backup, "--drive", gone], "cannot be read")):
             nothing_asked(loader, None, ["install", *args], words=words)
         # what only the scope can tell: another loader runs
-        other = tool_copy(tmp, pin_of(LOADER, M.MODEL_IMAGE._replace(header_crc=1)))
+        other = tool_copy(tmp, pin_of(LOADER, running_image()._replace(header_crc=1)))
         one_sentence(reowon(loader, "install", upp, "--backup", backup, tool=other), "not the pinned one")
-        assert not set(loader.kinds) & set(W.WRITE_KINDS), set(loader.kinds)
+        assert not set(loader.kinds) & set(wire().WRITE_KINDS) and loader.unit.changes == [], (set(loader.kinds), loader.unit.changes)
 
 
-# layout; the request the signal comes in, the signal; areas unfinished then; the sentence
-APP_PIECES = -(-9000 // W.PIECE_BYTES)
-STOPPED_IN = (
-    ("original", ("BOOT", 1), signal.SIGINT, set(),
-     "Stopped before the first write: nothing was written; leave the scope switched on and run the same command again.\n"),
-    ("original", ("COMMIT", 1), signal.SIGINT, set(),
-     "Stopped while the loader writes the bootloader, which may be unfinished: do not switch the scope off, wait a little, take a new backup into "
-     "another folder and run the same command again with it.\n"),
-    ("original", ("WRITE", 5), signal.SIGINT, {"app"},
-     "Stopped while writing the app, which is unfinished now: leave the scope switched on, take a new backup into another folder and run the "
-     "same command again with it.\n"),
-    ("ours", ("WRITE", 5), signal.SIGINT, {"app"},
-     "Stopped while writing the app, which is unfinished now: leave the scope switched on, take a new backup into another folder and run the "
-     "same command again with it.\n"),
-    ("ours", ("WRITE", APP_PIECES + 30), signal.SIGTERM, {"fpga_a"},
-     "Stopped while writing FPGA slot A, which is unfinished now: leave the scope switched on, take a new backup into another folder and run the "
-     "same command again with it.\n"),
-)
+def app_pieces():
+    """How many pieces the app of the release file takes."""
+    return -(-9000 // wire().PIECE_BYTES)
+
+
+def stopped_in():
+    """layout; the request the signal comes in, the signal; areas unfinished then; the sentence"""
+    return (
+        ("original", ("BOOT", 1), signal.SIGINT, set(),
+         "Stopped before the first write: nothing was written; leave the scope switched on and run the same command again.\n"),
+        ("original", ("COMMIT", 1), signal.SIGINT, set(),
+         "Stopped while the loader writes the bootloader, which may be unfinished: do not switch the scope off, wait a little, take a new backup into "
+         "another folder and run the same command again with it.\n"),
+        ("original", ("WRITE", 5), signal.SIGINT, {"app"},
+         "Stopped while writing the app, which is unfinished now: leave the scope switched on, take a new backup into another folder and run the "
+         "same command again with it.\n"),
+        ("ours", ("WRITE", 5), signal.SIGINT, {"app"},
+         "Stopped while writing the app, which is unfinished now: leave the scope switched on, take a new backup into another folder and run the "
+         "same command again with it.\n"),
+        ("ours", ("WRITE", app_pieces() + 30), signal.SIGTERM, {"fpga_a"},
+         "Stopped while writing FPGA slot A, which is unfinished now: leave the scope switched on, take a new backup into another folder and run the "
+         "same command again with it.\n"),
+    )
 
 
 def test_a_stop_of_an_install_says_what_is_unfinished_and_what_to_do():
-    for layout, at, signal_number, unfinished, sentence in STOPPED_IN:
-        unit = M.Unit.small(layout)
-        with tempfile.TemporaryDirectory() as tmp, PtyLoader(unit) as loader:
+    for layout, at, signal_number, unfinished, sentence in stopped_in():
+        unit = EngineUnit(layout)
+        with tempfile.TemporaryDirectory() as tmp, LoaderOnPty(unit) as loader:
             (upp, parts), backup = release(tmp), new_backup(loader, tmp)
             if layout == "ours":
                 unit.put("boot", 0, parts["boot"])
                 backup = new_backup(loader, tmp)
             told = stopped(loader, at, signal_number, "install", upp, "--backup", backup)
             assert told == sentence, (at, told)
-            assert loader.model.unfinished == unfinished, (at, loader.model.unfinished)
-            assert at[0] != "BOOT" or not loader.model.erased and unit.layout() == layout, loader.model.erased
+            assert unit.unfinished == unfinished, (at, unit.unfinished)
+            assert at[0] != "BOOT" or unit.changes == [] and unit.layout() == layout, unit.changes
 
 
 def install_after_a_stop(at, tool=None):
     """A first install stopped in the request `at`, at or behind the finished bootloader; then the same command, with a new backup, to the
     loader that still runs."""
-    unit = M.Unit.small("original")
-    with tempfile.TemporaryDirectory() as tmp, PtyLoader(unit) as first, PtyLoader(unit) as loader:
+    unit = EngineUnit("original")
+    with tempfile.TemporaryDirectory() as tmp, LoaderOnPty(unit) as first, LoaderOnPty(unit) as loader:
         upp, parts = release(tmp)
         stopped(first, at, signal.SIGINT, "install", upp, "--backup", new_backup(first, tmp, tool), tool=tool)
         assert unit.layout() == "ours", unit.layout()
-        loader.model = first.model
         not_written_again(*installed_again(loader, tmp, tool), parts)
 
 
 def test_the_same_install_after_a_stop_behind_the_bootloader_writes_the_rest():
-    for at in ("COMMIT", 1), ("WRITE", 5), ("WRITE", APP_PIECES + 30):
+    for at in ("COMMIT", 1), ("WRITE", 5), ("WRITE", app_pieces() + 30):
         install_after_a_stop(at)
 
 
@@ -554,7 +547,7 @@ def test_the_cases_see_a_fault_of_the_session():
     same = 'await this.crc("boot", 0, image.length) === crc;'
     for bad, case, want in (("false;", lambda tool: install_after_a_stop(("COMMIT", 1), tool), "The loader is not ready for confirming"),
                             ("true;", install_over_one_other_byte, r"^boot$")):
-        with changed_tool("rl_session.js", same, bad) as tool:
+        with changed_tool("rl_session.js", same, bad, running_image()) as tool:
             try:
                 case(tool)
             except AssertionError as err:
@@ -566,7 +559,7 @@ def test_the_cases_see_a_fault_of_the_session():
 def test_a_stop_of_status_or_backup_says_that_nothing_was_written():
     with tempfile.TemporaryDirectory() as tmp:
         for at, *args in (("STATUS", 1), "status"), (("READ", 5), "backup", tmp):
-            with PtyLoader(M.Unit.small()) as loader:
+            with LoaderOnPty(EngineUnit()) as loader:
                 assert stopped(loader, at, signal.SIGINT, *args) == "Stopped: nothing was written to the scope.\n", at
         assert "manifest.json" not in os.listdir(tmp), os.listdir(tmp)
 
@@ -611,22 +604,20 @@ def test_a_stop_closes_the_port_behind_the_request_it_is_taking_and_a_second_one
 
 
 def test_install_tells_a_first_install_that_the_start_code_page_holds_other_data():
-    for detail, sentence in (
-            (0x0800C000, "The page of the flash at 0x0800c000 holds data the installer does not know, and the first install needs that page: "
-                         "nothing was written, the scope keeps its original firmware.\n"),
-            (0, "The loader is not ready for confirming the bootloader: no backup is accepted as proof yet, an area is unfinished, or the app is "
-                "not valid.\n")):
-        unit = M.Unit.small("original")
-        with tempfile.TemporaryDirectory() as tmp, PtyLoader(unit) as loader:
+    vectors = flashmap.ORIGINAL_APP_BASE - flashmap.FLASH_BASE
+    for at, data, sentence in (
+            (START_CODE_AT, b"\x5A" * 16, "The page of the flash at 0x0800c000 holds data the installer does not know, and the first install needs that "
+                                          "page: nothing was written, the scope keeps its original firmware.\n"),
+            (vectors, b"\xFF" * 8, "The loader is not ready for confirming the bootloader: no backup is accepted as proof yet, an area is unfinished, "
+                                   "or the app is not valid.\n")):
+        unit = EngineUnit("original")
+        unit.put("internal", at, data)
+        with tempfile.TemporaryDirectory() as tmp, LoaderOnPty(unit) as loader:
             (upp, _), backup = release(tmp), new_backup(loader, tmp)
-
-            # ramloader engine commit.rs may_replace; the model has no such page
-            def refuse(_payload, detail=detail):
-                raise M.Refusal("NotReady", detail)
-            loader.model.do_commit = refuse
             run = reowon(loader, "install", upp, "--backup", backup)
             assert (run.returncode, run.stderr) == (1, sentence), (run.returncode, run.stderr)
-            assert loader.kinds.count("COMMIT") == 1 and "WRITE" not in loader.kinds and unit.layout() == "original", loader.kinds[-5:]
+            assert loader.kinds.count("COMMIT") == 1 and loader.executed["COMMIT"] == 0 and "WRITE" not in loader.kinds, loader.kinds[-5:]
+            assert unit.changes == [] and unit.layout() == "original", unit.changes
 
 
 def test_every_script_of_the_page_is_a_published_file():

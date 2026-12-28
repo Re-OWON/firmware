@@ -15,6 +15,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import flashmap  # noqa: E402
 import ramloader_pin as P  # noqa: E402
 import ramloader_wire as W  # noqa: E402
+from loader_on_pty import forged_crc_tail  # noqa: E402
 from ramloader_wire import AREAS, KINDS  # noqa: E402
 
 REASON = {name: code for code, name in W.REASONS.items()}
@@ -38,27 +39,6 @@ RAM_START, RAM_END = 0x20000000, 0x20010000                     # layout.rs
 FPGA_BLOCK, FPGA_HEADER_BYTES = 65536, 0x40                     # ramloader/src/fpga_image.rs BLOCK, HEADER_BYTES
 FPGA_SLOTS = ("fpga_a", "fpga_b")
 WINDOW = 4096                # ramloader/src/engine WINDOW: the engine checks, erases and programs window by window
-
-
-def forged_crc_tail(prefix, target):
-    """The 4 bytes that, appended to `prefix`, give the whole the CRC-32 `target`. CRC-32 is affine over GF(2) in those bytes: the
-    32 unit vectors make 32 columns, an XOR basis over them solves the 32 equations. A unit of the original layout needs flash whose
-    first 0x8004 bytes have the CRC-32 of the original bootloader, and that bootloader's bytes are not in the repository."""
-    base = zlib.crc32(prefix + bytes(4))
-    basis = []                              # (reduced column, the set of tail bits whose columns made it); insertion order
-    for bit in range(32):
-        column, made = zlib.crc32(prefix + (1 << bit).to_bytes(4, "little")) ^ base, 1 << bit
-        for pivot, how in basis:
-            if column ^ pivot < column:
-                column, made = column ^ pivot, made ^ how
-        assert column, "the CRC-32 map of the tail is not invertible"
-        basis.append((column, made))
-    want, tail = base ^ target, 0
-    for pivot, how in basis:
-        if want ^ pivot < want:
-            want, tail = want ^ pivot, tail ^ how
-    assert want == 0
-    return tail.to_bytes(4, "little")
 
 
 def app_record(length, crc):

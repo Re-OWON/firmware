@@ -1,5 +1,6 @@
-"""What the tests of the command line tool (reowon.mjs) share: a copy of the tool beside a ramloader.pin of its own, and a release file whose
-loader that pin names. A library; it writes only into the directories it is given and into one temporary directory per process."""
+"""What the tests of the command line tool (reowon.mjs) share: a copy of the tool beside a ramloader.pin of its own, a release file whose
+loader that pin names, and the Python model of the loader on a pseudo terminal. A library; it writes only into the directories it is
+given, into one temporary directory per process and into one per terminal."""
 import atexit
 import contextlib
 import functools
@@ -16,21 +17,10 @@ import ramloader_header as H  # noqa: E402
 import ramloader_header_test as HT  # noqa: E402
 import ramloader_model as M  # noqa: E402
 import ramloader_pin as P  # noqa: E402
+import ramloader_wire as W  # noqa: E402
 import update_file  # noqa: E402
+from loader_on_pty import PtyPort  # noqa: E402
 from ramloader_test import make_upp  # noqa: E402
-
-
-def name_port(slave):
-    """A path of its own for the pseudo terminal `slave`. Not its /dev/pts name: that number is free again at the close, and a test
-    that runs beside this one may get it, so a tool that opens the port of an unplugged scope again would talk to another scope."""
-    path = os.path.join(tempfile.mkdtemp(prefix="owon_port."), "port")
-    os.symlink(os.ttyname(slave), path)
-    return path
-
-
-def unname_port(path):
-    """Before the close of the terminal; a second call does nothing."""
-    shutil.rmtree(os.path.dirname(path), ignore_errors=True)
 
 
 TOOL_FILE = re.compile(r"(rl_|reowon).*\.m?js")
@@ -73,18 +63,18 @@ def tool_copy(directory, pin, change=None):
 
 
 @contextlib.contextmanager
-def changed_tool(name, good, bad):
-    """A copy of the tool for LOADER in which the text `good` of the file `name` is `bad`."""
+def changed_tool(name, good, bad, image=M.MODEL_IMAGE):
+    """A copy of the tool for LOADER and the running `image` in which the text `good` of the file `name` is `bad`."""
     with tempfile.TemporaryDirectory() as tmp:
-        yield tool_copy(tmp, pin_of(LOADER), (name, good, bad))
+        yield tool_copy(tmp, pin_of(LOADER, image), (name, good, bad))
 
 
 @functools.cache
-def pinned_tool():
-    """The copy of the unchanged tool for LOADER that the cases of one process share."""
+def pinned_tool(image=M.MODEL_IMAGE):
+    """The copy of the unchanged tool for LOADER and the running `image` that the cases of one process share."""
     directory = tempfile.TemporaryDirectory()
     atexit.register(directory.cleanup)
-    return tool_copy(directory.name, pin_of(LOADER))
+    return tool_copy(directory.name, pin_of(LOADER, image))
 
 
 def release(directory, name="REOWON.UPP", loader=LOADER):
@@ -93,3 +83,18 @@ def release(directory, name="REOWON.UPP", loader=LOADER):
     with open(path, "rb") as f:
         parts = update_file.parse(f.read())
     return path, {"boot": parts.bootloader, "app": parts.app, "fpga_a": parts.fpga.image}
+
+
+class ModelOnPty(PtyPort):
+    """The model of the loader (ramloader_model.py) on the memories of `unit`."""
+
+    def __init__(self, unit, on_reply=None):
+        super().__init__(M.MODEL_IMAGE, W.FrameReader(), on_reply)
+        self.model = M.LoaderModel(unit)
+
+    def answer(self, data):
+        for kind, _seq, _payload in self.requests.feed(data):
+            self.kinds.append(W.KIND_NAMES[kind])
+        for frame, _cost in self.model.feed(data):
+            if not self.reply(frame):
+                return

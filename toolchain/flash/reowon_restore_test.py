@@ -23,8 +23,9 @@ sys.path.insert(0, HERE)
 import flashmap  # noqa: E402
 import ramloader_model as M  # noqa: E402
 import ramloader_wire as W  # noqa: E402
-from reowon_rig import changed_tool, pinned_tool, release  # noqa: E402
-from reowon_test import NODE, PtyLoader, new_backup, node  # noqa: E402
+from loader_on_pty import NODE  # noqa: E402
+from reowon_rig import ModelOnPty, changed_tool, pinned_tool, release  # noqa: E402
+from reowon_test import new_backup, node  # noqa: E402
 from reowon_test import one_sentence, reowon, stopped  # noqa: E402
 
 ORIGINAL_FLAG = 2                    # ramloader/src/protocol/request.rs:21 ORIGINAL
@@ -35,7 +36,7 @@ HEAD = struct.Struct("<BBIIII")
 FLASH_FAULT = 12                     # ramloader/README.md "Error reply"
 
 
-class WayBack(PtyLoader):
+class WayBack(ModelOnPty):
     """The model, but a CHECK or WRITE piece with the original flag is answered here and its stream kept in `streams`
     ([command, area, start, bytes]). The model gets a STATUS with the same sequence number in its place (its reply is dropped).
     A WRITE changes the flash of the unit (`land`). `fault`: (command, area, piece number) answered with FlashFault.
@@ -113,7 +114,7 @@ def installed_unit(fault=None):
     Gives (loader, paths, unit)."""
     unit = M.Unit.small("original")
     with tempfile.TemporaryDirectory() as tmp:
-        with PtyLoader(unit) as loader:
+        with ModelOnPty(unit) as loader:
             paths = {"tmp": tmp, "original": new_backup(loader, tmp)}
             run = reowon(loader, "install", release(tmp)[0], "--backup", paths["original"])
             assert run.returncode == 0 and unit.layout() == "ours", run.stderr

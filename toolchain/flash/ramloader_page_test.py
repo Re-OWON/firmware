@@ -26,40 +26,14 @@ import ramloader as R  # noqa: E402
 import ramloader_header as H  # noqa: E402
 import ramloader_pin as P  # noqa: E402
 import ramloader_wire as W  # noqa: E402
+from loader_on_pty import build_program, loader_pin, made_up_app, made_up_fpga  # noqa: E402
 from update_file_test import PARTS, without_part  # noqa: E402
 from ramloader_pin_test import DAMAGED  # noqa: E402     both parsers refuse the same lines
 
 COMMIT = "0123456789abcdef0123456789abcdef01234567"
 NODE_SECONDS = 240           # about 4 times the run of all cases on a PC with other work (50 to 80 s), so only a run that hangs reaches it
 STOP_SECONDS = 10            # for a run told to stop: it names its open cases at once
-APP_ADDRESS = 0x08006000
 BOOT_WRITE_S = 4.0           # the write of the bootloader after COMMIT on the clock of the rig (a stand-in: not measured)
-RAMLOADER = os.path.join(HERE, "..", "..", "ramloader")
-TARGET = "x86_64-unknown-linux-gnu"
-
-
-def build_program():
-    """The path of ramloader-host, built from the sources of this checkout."""
-    cargo = os.path.expanduser("~/.cargo/bin/cargo")
-    subprocess.run([cargo, "build", "--release", "--quiet", "-p", "ramloader-host", "--target", TARGET], cwd=RAMLOADER, check=True)
-    return os.path.abspath(os.path.join(RAMLOADER, "target", TARGET, "release", "ramloader-host"))
-
-
-def loader_pin(program):
-    """The pin of the image the program names, by its own --info."""
-    return json.loads(subprocess.run([program, "--info"], stdout=subprocess.PIPE, check=True).stdout)["pin"]
-
-
-def made_up_app(n, seed):
-    """An app of the form the loader asks for: its vectors are the end of the RAM and an address in the app."""
-    return struct.pack("<II", 0x20010000, APP_ADDRESS + 0x101) + random.Random(seed).randbytes(n - 8)
-
-
-def made_up_fpga(n, seed):
-    """An FPGA image of the form the loader asks for: the preamble and the words before the first frame."""
-    data = bytearray(random.Random(seed).randbytes(n))
-    data[0x20:0x24], data[0x38:0x40] = b"\xCC\x55\xAA\x33", b"\xC3\x00\x00\x06\x00\x00\x00\x01"
-    return bytes(data)
 
 
 def upp_case(name, data):
@@ -76,7 +50,7 @@ def upp_case(name, data):
 def upp_cases():
     app, image = made_up_app(3000, 21), made_up_fpga(70000, 22)
     loader, bootloader = random.Random(23).randbytes(900), random.Random(24).randbytes(1100)
-    good = packer.build(packer.Package(COMMIT, APP_ADDRESS, loader, bootloader, app, packer.Fpga(image, 0x1234, 3)))
+    good = packer.build(packer.Package(COMMIT, flashmap.APP_BASE, loader, bootloader, app, packer.Fpga(image, 0x1234, 3)))
     bad_image = bytearray(good)
     bad_image[-1] ^= 1
     bad_header = bytearray(good)
