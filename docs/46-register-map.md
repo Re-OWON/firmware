@@ -42,7 +42,8 @@ Every change of the map is a new `map_rev` (section Revision history): the firmw
   so no record starts with half-old settings.
 - **Image check:** the firmware enables scope features only when 0xBE reads 0x53C4 (`mcu/fpgamap/src/image.rs`
   `scope_image`); later compatible revisions change `map_rev` (0x04) only. The firmware runs on `map_rev` 4.1 to 4.3
-  (`OLDEST_MAP_REV`); on any other value it uses the base ABI only. A row that no firmware code reads does not change `map_rev`: row
+  (`OLDEST_MAP_REV`); on any other value it uses the base ABI only. On 4.1 and 4.2 it runs without the display setup: they have no
+  row 0xFC (section Block windows). A row that no firmware code reads does not change `map_rev`: row
   0x4A `pll_lock_lost` was added to `map_rev` 12 that way, and an image without it reads 0 there.
 
 Kinds used in the tables: **W** settings word, **S** strobe (command), **R** read without side effect, **T** write-stream
@@ -66,7 +67,7 @@ are in the debug and unit images only, never in the product image.
 | 0x06 | build | R | first 4 hex digits of the git commit the image was built from |
 | 0x49 | fpga_ready | R | bit 0 = 1 when the core has left its reset and both PLLs are locked, else 0 (0 at once when a lock is lost); answered on the strobe path (the firmware polls it at boot and after a reload, with a time limit) |
 | 0x4A | pll_lock_lost | R | bit 0 = a PLL lock was lost after the release of the clock domains from reset (both PLLs had locked, clocks.py); stays 1 until the FPGA is loaded again. PLLs that never lock together do not set it (fpga_ready stays 0). Bits 1 to 4 = the clocks at the moment of the read: bit 1 = PLL3 is locked, bit 2 = PLL0 is locked, bit 3 = the core has left its reset (stays 1), bit 4 = the reference clock has run since the FPGA was loaded (stays 1). They say why fpga_ready reads 0 after its time limit. Bit 3 = 0 (never ready): bit 4 = 0: no reference clock; bit 1 = 0: PLL3 does not lock; bit 2 = 0: PLL0 does not lock; none of these: no core clock, or the locks are not steady; the first one that fits counts. Bit 3 = 1 (was ready) and bit 1 or 2 = 0: that PLL has no lock; with bit 0 = 0 the reference clock has stopped (table: docs/43-top.md, section New inside). Answered on the strobe path; an image without this row reads 0, an image without bits 1 to 4 reads 0 there also while fpga_ready reads 1 |
-| 0xAD | backlight | W | backlight PWM duty |
+| 0xAD | backlight | W | backlight PWM duty: high for this many of the 1001 ticks of a period (10.4 kHz); 0 = off, 1000 = the most the firmware writes, 1001 or more = always on |
 | 0xBE | image_id | R | reads 0x53C4; writing key 0xD007 twice, then 0, reboots the FPGA into slot A, key 0xD00B -> slot B (console `RELOAD B`): a key selects its slot, the key of the selected slot fires, any other value releases; while the trigger runs, a key of the other slot only releases it (multiboot, docs/43, docs/18) |
 | 0xC0, 0xC1, 0xC2, 0xC3, 0xC4, 0xC5, 0xC6, 0xC7, 0xC8, 0xC9, 0xCB, 0xCC, 0xCD | palette_0, palette_1, palette_2, palette_3, palette_4, palette_5, palette_6, palette_7, palette_8, palette_9, palette_11, palette_12, palette_13 | W | overlay palette |
 | 0xCA | palette_10 | W | overlay palette (frame code 13); the same register is the colour of trace span lane 2 |

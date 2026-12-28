@@ -1,7 +1,8 @@
 # Front-end control + board outputs (spec docs/40): relay / gain pins as register bits, offset-DAC
 # PWMs, the ADC input switch and adc_clk0 phase, buzzer tone and backlight PWM. Clock domain: core.
-# Ports: settings = the native fectl record (register window 0xA0-0xAF with the backlight 0xAD,
-# docs/46-register-map.md, "Block windows"), wstream (row 0xFC display_word), board (Board) pins.
+# Ports: settings = the native fectl record (register windows 0xA0-0xA7 and 0xFC-0xFF, base row
+# 0xAD backlight; docs/46-register-map.md, "Block windows"), wstream (row 0xFC display_word), board
+# (Board) pins.
 # Verification: fpga/verify/fectl/, the serial bus of the display in fpga/verify/chip/.
 from amaranth.hdl import *
 from amaranth.lib import data, wiring
