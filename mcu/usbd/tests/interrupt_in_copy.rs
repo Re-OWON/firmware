@@ -1,5 +1,5 @@
-//! The USBD interrupt during a packet copy of the main loop. A bulk copy runs with interrupts
-//! on and loses nothing that the interrupt entry latches meanwhile; an EP0 copy runs with them off.
+//! The USBD interrupt during a packet copy of the main loop. A bulk copy runs with interrupts on
+//! and loses nothing that the interrupt entry latches meanwhile; an EP0 copy runs with them off.
 
 mod model;
 

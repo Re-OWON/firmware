@@ -359,10 +359,10 @@ fn screen0_fixture() {
     }
 }
 
-/// Frame-spans (the 15:41 FRAME? failure as a regression test, spans review(d)), form: frame A
-/// uploaded to the span port and shown, the next run starts (own spans cleared), finishes and is
-/// uploaded (its swap pending), a third run starts. The dump made from the shown buffer decodes to
-/// the last uploaded frame B (what the glass shows next), not to the cleared own spans (EMPTY).
+/// Frame spans (a FRAME? dump taken while a run is uploaded), form: frame A uploaded to the span
+/// port and shown, the next run starts (own spans cleared), finishes and is uploaded (its swap
+/// pending), a third run starts. The dump made from the shown buffer decodes to the last uploaded
+/// frame B (what the glass shows next), not to the cleared own spans (EMPTY).
 #[test]
 fn dump_of_the_shown_buffer_after_a_run_start_shows_the_last_uploaded_frame() {
     use fpgamap::span_port::SpanPort;

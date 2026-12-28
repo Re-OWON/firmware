@@ -67,8 +67,8 @@ impl Volume {
     }
 
     /// `alloc` that takes no cluster of the chain starting at `old` (< 2 = no chain). If the FAT
-    /// has one of them free (the end of a chain that is too short), it gets an end mark in the
-    /// same write.
+    /// has one of them free (the end of a chain that is too short), it gets an end mark in the same
+    /// write.
     fn alloc_beside<D: Disk>(
         &self,
         disk: &mut D,
@@ -223,10 +223,10 @@ impl Volume {
     }
 
     /// File `e` as it is when its chain has exactly the clusters its size needs and no other file
-    /// has a part of it (`owns_chain`). Else (a PC was unplugged between its writes of the
-    /// directory and the FAT) the file moves to a new chain: the blocks the old chain still reaches
-    /// are copied, the others are erased (0xFF), then the entry leads there. The old chain is freed
-    /// only when it was the file's alone; no other cluster is changed. NoSpace = the file stays as
+    /// has a part of it (`owns_chain`). Else (a PC unplugged between its writes of the directory
+    /// and the FAT) the file moves to a new chain: the blocks the old chain still reaches are
+    /// copied, the others are erased (0xFF), then the entry leads there. The old chain is freed
+    /// only when the file alone holds it; no other cluster is changed. NoSpace = the file stays as
     /// it is; so does OutOfRange = a file of 0 bytes that has a cluster (a new chain has one or
     /// more).
     pub fn mend_chain<D: Disk>(
@@ -247,13 +247,12 @@ impl Volume {
     }
 
     /// Open file `name` (a name in the root, never a path: BadName) for an in-place rewrite of
-    /// exactly `len` bytes, creating it
-    /// when missing (`lookup` answers Ok(None) for a missing name). An existing entry is reused
-    /// only as a plain file (no directory, read-only, hidden, system or volume bit) of exactly
-    /// `len` bytes; another plain file under the name = Exists, any other entry =
-    /// NotAPlainFile (never overwritten). `len` 0 is for an empty file that is there: OutOfRange,
-    /// nothing written, when it is missing or another file has a part of its chain. Returns (entry,
-    /// created).
+    /// exactly `len` bytes, creating it when missing (`lookup` answers Ok(None) for a missing
+    /// name). An existing entry is reused only as a plain file (no directory, read-only, hidden,
+    /// system or volume bit) of exactly `len` bytes; another plain file under the name = Exists,
+    /// any other entry = NotAPlainFile (never overwritten). `len` 0 is for an empty file that is
+    /// there: OutOfRange, nothing written, when it is missing or another file has a part of its
+    /// chain. Returns (entry, created).
     pub fn open_len<D: Disk>(
         &self,
         disk: &mut D,
@@ -345,8 +344,8 @@ impl Volume {
     }
 
     /// The entry of file `e` as directory `parent` ("" = root) has it now, if it is still the file
-    /// that was looked up: the same volume, slot, name, first cluster and size (the attributes may
-    /// differ). None = the PC replaced, moved or deleted the file, or formatted the drive.
+    /// that `lookup` returned: the same volume, slot, name, first cluster and size (the attributes
+    /// may differ). None = the PC replaced, moved or deleted the file, or formatted the drive.
     #[inline(never)] // one copy for its callers
     pub fn same_file<D: Disk>(
         &self,
@@ -530,7 +529,7 @@ impl Volume {
 
     /// Rewrite block `index` (4096 bytes) of file `e` (found at `path`) in place, only if
     /// `check_file` passes; else Error::Changed and nothing is written. The bootloader's one: any
-    /// other code here changes its image, which must stay reproducible byte for byte. The app uses
+    /// other code here changes its image, and the released bootloader stays unchanged. The app uses
     /// `write_block`.
     pub fn write_block_at<D: Disk>(
         &self,

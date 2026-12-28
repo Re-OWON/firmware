@@ -161,7 +161,7 @@ fn gen_put_sites() -> [(&'static str, Message<'static>, Tone, Option<u32>); 9] {
     ]
 }
 
-/// The put sites a later review added to the table (RECHECK-M-UI): their tone and time.
+/// The later put sites of the table: their tone and time.
 fn later_put_sites() -> [(&'static str, Message<'static>, Tone, Option<u32>); 7] {
     const UNTIL_KEY: Option<u32> = None;
     [
@@ -837,7 +837,7 @@ fn note_shows_nothing_when_empty() {
 
 /// The four notes of a start on factory settings: exact text, tone, console tag, kept until a key,
 /// inside the band in this look; with NOTE_PPM_DIR set the scope screen with each note goes to
-/// `settings_<tag>.ppm` for the review renders.
+/// `settings_<tag>.ppm` for a look at the renders.
 #[test]
 fn settings_fallback_notes_text_tag_and_picture() {
     let want = [

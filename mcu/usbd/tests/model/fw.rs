@@ -151,9 +151,9 @@ impl Fw {
         self.interrupt();
     }
 
-    /// Data stage of a control IN transfer whose SETUP was ACKed: IN tokens until a short packet or
-    /// `length` bytes, a main pass after each packet and each NAK. `None` = no data within the 5 s
-    /// timeout.
+    /// Data stage of a control IN transfer whose SETUP the device ACKed: IN tokens until a short
+    /// packet or `length` bytes, a main pass after each packet and each NAK. `None` = no data
+    /// within the 5 s timeout.
     pub fn data_stage(&mut self, length: usize, deadline: u64) -> Option<Vec<u8>> {
         self.pass(PASS_US);
         let mut data = Vec::new();

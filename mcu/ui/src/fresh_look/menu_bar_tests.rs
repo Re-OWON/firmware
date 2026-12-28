@@ -404,9 +404,9 @@ fn peek_window_of_13() {
     assert_eq!(peek_window(3, 2), (0, 3, 146), "3 entries: all, top 146 (rows 148..183 + pad)");
 }
 
-/// Mock r2_23 (peek list = band_mask(148, 183)): the CH1 menu after `Ch1` against `Ch1, F2, F2, F2`
-/// (Coupling back at DC, the peek up) differs in exactly those bands; `screen::dirty` marks a
-/// superset; the expiry frame is the first.
+/// Peek list = band_mask(148, 183): the CH1 menu after `Ch1` against `Ch1, F2, F2, F2` (Coupling
+/// back at DC, the peek up) differs in exactly those bands; `screen::dirty` marks a superset; the
+/// expiry frame is the first.
 #[test]
 fn peek_list_changes_bands_148_to_183() {
     let fx = crate::fixture::Fixture::default();

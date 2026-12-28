@@ -17,7 +17,7 @@ const VOLUME: u32 = 0x3F000;
 enum Torn {
     /// Nothing: the power went before the operation.
     NotStarted,
-    /// The first half of the area is done, the rest is as before.
+    /// The first half of the area is done, the rest keeps the old content.
     Half,
     /// In every byte half of the bits are done (an erase or a program works on all cells at the
     /// same time).

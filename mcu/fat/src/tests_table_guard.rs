@@ -554,7 +554,7 @@ fn places(d: &[u8]) -> (Volume, u32, u32) {
 
 /// A PC makes the journal hold an open record of `image` for the block at `target`, and then
 /// changes the bytes of the block at `edit` so that the next boot takes it for a write of our own
-/// that was cut. The PC is stopped at the first refusal. The drive after that boot.
+/// that a power cut interrupted. The PC is stopped at the first refusal. The drive after that boot.
 fn boot_after_crafted_record(
     d: &[u8],
     target: u32,
@@ -753,7 +753,7 @@ fn a_new_volume_label_passes() {
     }
 }
 
-/// A fault of the FAT that was there when the PC attached: the PC copies files and may repair the
+/// A fault of the FAT that exists when the PC attached: the PC copies files and may repair the
 /// fault, but it cannot make a new one, and the file's bytes stay.
 #[test]
 fn a_fat_fault_from_before_does_not_stop_the_pc() {

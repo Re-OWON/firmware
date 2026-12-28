@@ -11,8 +11,8 @@ use std::collections::BTreeMap;
 use std::string::String;
 use std::vec::Vec;
 
-/// Roll review no trigger position markers in roll (look geometry: probe time triangle tip (col,
-/// 24), memory-bar tick tip row 6).
+/// Roll: no trigger position markers in roll (look geometry: probe time triangle tip (col, 24),
+/// memory-bar tick tip row 6).
 #[test]
 fn roll_hides_the_trigger_markers() {
     use crate::main_screen::{MainView, REFERENCE_VIEW, draw};
@@ -558,15 +558,15 @@ fn math_scale_text_reads_square_units() {
 
 /// The bottom status cells draw the number in the M face and the prefix + unit in the S face on the
 /// same baseline, directly after the number ("1.00" + "V", "500" + "μs", "400" + "mV"); the unit
-/// columns drawn in the r1_1-like view are the S face (the unit next to the number is smaller).
+/// columns drawn in the bottom cells are the S face (the unit next to the number is smaller).
 #[test]
 fn bottom_cell_units_are_drawn_in_the_s_face() {
     use crate::main_screen::{LiveText, TextBlocks, draw, live};
     use scope_core::focus::Focus;
     let mut inp = marker_input([0, 0], 0, 25);
     let mut t = LiveText::new();
-    // Split of the three bottom-cell texts, and the unit columns drawn in the r1_1-like view are
-    // the S face
+    // Split of the three bottom-cell texts, and the unit columns drawn in the bottom cells are the
+    // S face
     use crate::face::{self, FACE_M, FACE_S};
     use crate::main_chrome::{HOR_VALUE_ROOM, HOR_VALUE_X, LEVEL_SLOT, SCALE_ROOM, SCALE_X};
     use crate::main_screen::Quantity;
@@ -726,11 +726,11 @@ fn power_icons_rect_covers_every_power_state() {
     );
 }
 
-/// (shot-issues): every level text shape of the format range (as `slot_fit_records_overflows`
-/// enumerates them) is drawn by `value_text` in the M number + S unit split (never the whole-S
-/// fallback, so the face does not flip as the level knob turns) with at least 3 blank columns
-/// between the text's pen end and the coupling icon; the widest split text fills the slot exactly
-/// (49 columns) and the icon keeps the 7 px right cell margin of the channel cells.
+/// Every level text shape of the format range (as `slot_fit_records_overflows` enumerates them) is
+/// drawn by `value_text` in the M number + S unit split (never the whole-S fallback, so the face
+/// does not flip as the level knob turns) with at least 3 blank columns between the text's pen end
+/// and the coupling icon; the widest split text fills the slot exactly (49 columns) and the icon
+/// keeps the 7 px right cell margin of the channel cells.
 #[test]
 fn trig_level_text_keeps_gap_to_coupling_icon() {
     use crate::main_chrome::{LEVEL_SLOT, TRIG_ICON_X};
@@ -787,8 +787,8 @@ fn trig_level_text_keeps_gap_to_coupling_icon() {
     );
 }
 
-/// (shot-issues): the main view with both channels on, CH1's zero row `a`, CH2's `b`, CH2 tagged
-/// `tag2`; `on` = which channels are shown.
+/// The main view with both channels on, CH1's zero row `a`, CH2's `b`, CH2 tagged `tag2`; `on` =
+/// which channels are shown.
 fn zero_pair_view(
     a: i32,
     b: i32,

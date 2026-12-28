@@ -184,9 +184,9 @@ const OPTIONS: [Opt; 15] = [
         tail: true,
         run: |a| dmm_render(&a[0], &a[1..]).map(|()| 0),
     },
-    // The product screens of the `Group::Fresh` scenes (scene.rs)
-    // against the saved reference pictures `ref/fresh_check/*.png` per `ui::Code` pixel, no mask;
-    // diff PNGs into <out_dir>; exit 0 = every screen equal.
+    // The product screens of the `Group::Fresh` scenes (scene.rs) against the saved reference
+    // pictures `ref/fresh_check/*.png` per `ui::Code` pixel, no mask; diff PNGs into <out_dir>;
+    // exit 0 = every screen equal.
     Opt {
         flag: "--fresh-check",
         help: "the product screens against the saved reference pictures, exit 0 = all equal",
@@ -205,9 +205,9 @@ const OPTIONS: [Opt; 15] = [
         tail: false,
         run: |_| fresh_ref().map(|()| 0),
     },
-    // (30h review): the ui crate's layout rects / rows / columns as one JSON object on stdout
-    // (`{"rects": {"module.item": [numbers]}}`), read by the unit checkers fresh_unit / d37_rows /
-    // uic_unit.
+    // The ui crate's layout rects / rows / columns as one JSON object on stdout
+    // (`{"rects": {"module.item": [numbers]}}`), for layout checks that compare a picture with
+    // them.
     Opt {
         flag: "--rects",
         help: "the layout rects of the ui crate as one JSON object on stdout",

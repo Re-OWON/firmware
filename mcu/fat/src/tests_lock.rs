@@ -28,7 +28,7 @@ fn linked() -> (Mem, Volume, Entry, Entry) {
     (m, v, t, l)
 }
 
-/// `op` on a copy of `m` is refused with Protected, and the copy is byte-identical and was never
+/// `op` on a copy of `m` is refused with Protected, and the copy is byte-identical and never
 /// written.
 fn refused(what: &str, m: &Mem, v: &Volume, op: impl Fn(&Volume, &mut Mem, &mut Sector) -> R) {
     let mut c = m.copy_image();

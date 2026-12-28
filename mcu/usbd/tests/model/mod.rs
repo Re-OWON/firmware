@@ -2,21 +2,10 @@
 //! it, for the usbd crate's tests. Models only what the driver uses: endpoint registers (CTR
 //! write-0-to-clear, DTOG/STAT toggle on a written 1, SETUP read-only), CNTR, ISTR (flags
 //! write-0-to-clear, CTR derived from the endpoint CTR bits), DADDR, BTABLE = 0 and the 512 B
-//! packet RAM. Data toggles on endpoints 1-7 (device DTOG bit against the host's expected PID, both
-//! flip on an accepted packet; a mismatch is ACKed and the packet dropped as a repeat,
-//! `Handshake::Discarded`; USB 2.0 8.5.2 / 8.6.4); EP0 is not checked (its SETUP and stages set the
-//! toggle). No address filter, no timing below one host transaction.
-//!
-//! What the hardware does with an EP0 SETUP that arrives while EP0 is not ready for it. The three
-//! models: `Discard` = the SETUP gets no handshake and is not stored (the host retries it);
-//! `AcceptUnflagged` = ACKed and stored (COUNT0_RX = 8, buffer = the SETUP, STAT_RX -> NAK) but
-//! CTR_RX / SETUP stay as they were (variant S); `AckDrop` = ACKed and dropped, nothing changes
-//! (variant D). Variant S is verified on the unit in a state with CTR_RX set AND STAT_RX NAK
-//! (status ZLP received, not yet read).
-//! HYPOTHESIS: CTR_RX set alone is the trigger, STAT_RX NAK alone is not; a unit log of a SETUP
-//! with CTR_RX clear and STAT_RX NAK that arrives unflagged would show it wrong (such a SETUP was
-//! stored flagged only after a re-arm in the driver's normal flow, so the NAK trigger is not
-//! excluded). The tests model both triggers (`SetupBlockedWhen`).
+//! packet RAM. Data toggles on endpoints 1-7 (a mismatch is ACKed and the packet dropped as a
+//! repeat, `Handshake::Discarded`; USB 2.0 8.5.2 / 8.6.4); EP0 is not checked. No address filter,
+//! no timing below one host transaction. What the chip does with a SETUP that arrives while EP0 is
+//! not ready: `SetupWhileRxPending` and `SetupBlockedWhen` below, `README.md` of the crate.
 
 #![allow(dead_code)]
 
@@ -27,6 +16,11 @@ use std::sync::Mutex;
 use usbd::registers::*;
 use usbd::{Hardware, Peripheral, RegisterModel};
 
+/// What the chip does with an EP0 SETUP that arrives while EP0 is not ready for it. `Discard` = no
+/// handshake and not stored (the host retries it); `AcceptUnflagged` = ACKed and stored (COUNT0_RX
+/// = 8, buffer = the SETUP, STAT_RX goes to NAK) but CTR_RX and SETUP keep their values; `AckDrop`
+/// = ACKed and dropped, nothing changes. The chip behaves as `AcceptUnflagged`, seen with CTR_RX
+/// set and STAT_RX NAK (status ZLP received, not yet read); the other two stay as guards.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum SetupWhileRxPending {
     Discard,
@@ -40,8 +34,11 @@ pub const ALL_MODELS: [SetupWhileRxPending; 3] = [
     SetupWhileRxPending::AckDrop,
 ];
 
-/// EP0 state in which a SETUP gets the `SetupWhileRxPending` treatment (an unverified
-/// assumption, see the module text).
+/// EP0 state in which a SETUP gets the `SetupWhileRxPending` treatment. The tests run both.
+/// HYPOTHESIS: CTR_RX set alone is the trigger and STAT_RX NAK alone is not; a capture of a SETUP
+/// that arrives with CTR_RX clear and STAT_RX NAK and is stored without its SETUP flag would show
+/// it wrong (in the driver's normal flow such a SETUP is flagged once EP0 is re-armed, so the NAK
+/// trigger is not excluded).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum SetupBlockedWhen {
     /// CTR_RX set (an OUT packet not yet cleared)
