@@ -29,7 +29,8 @@ describes the programs and their tests, not an experience.
 | loader | the program in the scope's memory that reads and writes the flash chips; gone when the scope is switched off |
 | bootloader | the small program in the scope that starts first at power-on and then starts the firmware |
 | firmware, app | the program that makes the scope a scope; the page and the tool call it "the app" |
-| FPGA image | the data for the FPGA, the chip that takes the samples. Its memory has two places: slot A is loaded at power-on, slot B is the frozen fallback copy |
+| FPGA image | the data for the FPGA, the chip that takes the samples. Its memory has two places: slot A is loaded at power-on, slot B holds the restore image |
+| restore image | a small FPGA image that only shows the two lines RESTORE MODE and FPGA IMAGE BROKEN. The FPGA loads it when the image in slot A is broken |
 | drive | the scope's own memory for your files: recordings, screenshots, settings |
 
 The release file holds five parts: the loader, the bootloader, the app, the FPGA image for slot A and the restore image,
@@ -134,13 +135,20 @@ exit code 1. To install all the same, add `--untested-display`:
 
 The way back to the original firmware never asks about the display.
 
-**Do not switch the scope off and do not unplug the charger.** The scope does not show the progress; the PC does. The bootloader is
-written first, then the app, then the restore image into FPGA slot B, then the FPGA image into slot A. A bootloader that the scope
-has already is not written again. The factory calibration is never written.
+**Do not switch the scope off and do not unplug the charger.** The scope does not show the progress; the PC does. The install writes, in
+this order:
+
+1. the bootloader, unless the scope has the same one already;
+2. the app;
+3. the restore image into FPGA slot B. When it is whole, the loader adds the jump record, 22 bytes in front of slot B that lead the FPGA
+   there when slot A is broken. The record is written once and stays;
+4. the FPGA image into slot A.
+
+What the scope has already is not written again, so an update normally leaves slot B as it is. The factory calibration is never written.
 
 At the end the scope switches itself off. Press the power key: the new firmware starts. The FPGA loads its image only at power-on, a
 restart of the main chip does not load it. After an install of single files without FPGA slot A the scope restarts by itself instead.
-If the screen still shows RESTORE MODE, switch the scope off and on.
+If the screen still shows RESTORE MODE, switch the scope off and on (see [RESTORE MODE](#restore-mode)).
 After the first install the note `Settings format changed - factory settings` is normal once.
 
 The scope is neither switched off nor restarted when the app or the bootloader in it is not whole. The page or the tool then
@@ -154,7 +162,7 @@ own. FPGA slot B gets the restore image of the release file; a file of its own f
 - Page: card 3, "Single files", the rows "Drive" and "FPGA slot B". Slot B also needs the tick at "Allow writing FPGA slot B".
 - Tool: add `--drive FILE`, or `--fpga-b FILE --unfreeze`, to the install command.
 
-An image for the drive replaces all files on it. Slot B is the frozen fallback copy: give no file for it unless you know that you need it.
+An image for the drive replaces all files on it. Slot B is the place of the restore image: give no file for it unless you know that you need it.
 
 To copy your own files, use the drive that the running firmware shows on the PC. A release file that you copy to that drive is not
 installed.
@@ -208,6 +216,25 @@ stays red. Do the three steps of "Install and update" again, from step 1: the pa
 loader over this port, with the same buttons and the same commands. The power key switches the scope off. There is no access to
 single files on the drive in this state; the backup still reads the whole drive as one image.
 
+## RESTORE MODE
+
+The screen is black with two white lines in the middle:
+
+    RESTORE MODE
+    FPGA IMAGE BROKEN
+
+The FPGA has loaded the restore image from slot B, because the image in slot A is broken, or because you held Save while you switched
+the scope on. There are no traces and no menus, and you cannot measure. The firmware still runs behind this picture: the USB serial
+port, the drive on the PC and the start of the loader work.
+
+1. Switch the scope off and on once, without holding Save. If slot A is whole, the normal screen is back.
+2. If the two lines come again, slot A is broken. Connect the charger and the USB cable and do the three steps of "Install and update"
+   again, from step 1, with the release file.
+3. At the end the scope switches itself off. Press the power key.
+
+Not tried on a scope yet: the restore image itself, the way to it through the jump record that our loader writes, and Save at power-on with
+our bootloader. Save works only on a scope that has the restore image and the jump record; without them the result is not known.
+
 ## The way back to the original firmware
 
 The page and the tool can write the original firmware back from **this scope's own first backup**; no file from OWON is needed.
@@ -229,7 +256,7 @@ This part is tested on a PC only.
 4. Here the scope does not restart by itself. When the page or the tool says that the original firmware is written, switch the scope
    off and on: the original bootloader starts the original firmware.
 
-The way back does not change slot B of the FPGA chip: the restore image of the install stays in it. The factory calibration was never written, so it is still in place.
+The way back does not change slot B of the FPGA's memory: the restore image of the install and the jump record stay in it. The factory calibration was never written, so it is still in place.
 
 ## When something is cut
 
@@ -252,7 +279,7 @@ What the scope does until then:
 | backup, or any check before a write | as before | start again |
 | app | dark screen, the bootloader's port 5345:1237 | start the loader over this port, install again |
 | restore image, slot B | the new app with the FPGA image from before the install | start the loader, install again |
-| FPGA image, slot A | no FPGA image in slot A: the screen shows RESTORE MODE or stays dark | see below |
+| FPGA image, slot A | no whole FPGA image in slot A: the screen shows [RESTORE MODE](#restore-mode), or stays dark | see below |
 | bootloader | the old bootloader, the firmware directly, or the new bootloader | install again; two short moments need an SWD probe, see below |
 | drive | files on the drive may be damaged | write the drive again, or format it from the PC |
 | way back, FPGA image | as "FPGA image, slot A" | see below, then all three parts again |
@@ -263,10 +290,15 @@ What the scope does until then:
 the flash is erased and written twice, about a tenth of a second each. A cut inside one of them leaves a scope that does not start
 at all. It needs the opened case and a debug probe.
 
-**A cut in the FPGA image.** The loader needs no FPGA image, so it can write the image again. Hold the System key at power-on to get
-the bootloader's port. Not proven: an FPGA without an image may disturb the connection to its own memory chip, and the loader
-then refuses to write and says what to do. Slot B is written before slot A, so the FPGA is meant to load the restore image from it by
-itself (not tried on a scope yet). If nothing of this helps, a flash clip on the FPGA's memory chip or the FPGA's JTAG is needed.
+**A cut in the FPGA image.** The loader needs no FPGA image, so it can write the image again. The app is whole at that point: start the
+loader as in step 1, or hold the System key at power-on to get the bootloader's port. Slot B is written before slot A, so the FPGA is meant
+to load the restore image by itself (not tried on a scope yet).
+
+One short moment is different: at the start of the write to slot A its first block is erased, for at most about two seconds. After a cut there
+the FPGA finds no image at all. The screen has no picture, and the FPGA may keep the connection to its memory chip busy (seen for a whole
+minute with an empty slot B). The loader then refuses to write, and the page or the tool tells you to switch the scope off, switch it on with
+Save held and start the install again. Try that; whether it helps with an erased slot A is not known. If it does not, a flash clip
+on the FPGA's memory chip or the FPGA's JTAG is needed.
 
 ## What you give up
 

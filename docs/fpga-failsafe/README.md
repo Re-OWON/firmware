@@ -3,20 +3,19 @@
 Category: FPGA failsafe, history. Multiboot basics: `docs/18`.
 
 **This page is history.** It records the glitch method and its unit runs, made for a layout with the vendor's image in slot A
-(never erased) and ours in slot B. That layout is not the one in use: the RAM loader writes our image into slot B first and then
-into slot A (`docs/17` "Install and way back", `docs/INSTALL.md`), so both slots hold our image. The glitch itself and the
-evidence below are valid for the layout in use; the runs below were made with an earlier image of ours, whose ID was 0x53C3
-(today 0x53C4).
+(never erased) and ours in slot B. The layout in use is the one below. The glitch itself and the evidence are valid for it, but the runs
+were made with an earlier image of ours, whose ID was 0x53C3 (today 0x53C4), with a patched original bootloader and with a jump record
+that our loader did not write.
 
 ## Layout in use
 | SPI1 (config flash) | Content of an installed unit |
 |---|---|
-| 0x000000 slot A | our FPGA image, written second |
-| 0x0D0000 | TD "Dual Boot" jump record -> 0x100000 |
-| 0x100000 slot B | our FPGA image, written first (its reload address is B, not 0) |
+| 0x000000 slot A | the product image, written last |
+| 0x0D0000 | TD "Dual Boot" jump record -> 0x100000, written once by the RAM loader after slot B is checked |
+| 0x100000 slot B | the restore image, written first (its reload address is B, not 0) |
 
 Our bootloader glitches A when Save is held at power-on, so the FPGA rejects A (CRC) and loads B through the record. Without
-Save, A loads.
+Save, A loads. Not run on a scope yet: the restore image, the record written by our loader, the glitch by our bootloader.
 
 ## How the glitch works (proven on the dev unit)
 - At power-on the FPGA is already reading A when the MCU's first instruction runs (no early window): A is one
@@ -48,7 +47,4 @@ Save, A loads.
 - Many-cycle reliability (power-on N/N).
 - Glitch early (~30 ms, just past A's header) to save ~355 ms per boot.
 - Block stock update packages with an FPGA section (they chip-erase SPI1: B and the record gone).
-- Both slots glitched (run "both glitched"): the FPGA re-reads offset 0 and configures A, so with our image in both slots a bad B still boots A.
-
-## State of the development unit
-A = our image ni14 (id 53c4, build c1c1), record -> B, B = ni14; our own bootloader runs (`docs/17`); RELOAD B reloads B (`docs/18`).
+- Both slots glitched (run "both glitched"): the FPGA re-reads offset 0 and configures A, so a glitch that also spoils B ends in A when A is whole.
