@@ -134,7 +134,7 @@ const AGAIN = "take a new backup into another folder and run 'restore ORIGINAL -
 const NOT_PRESENT = "The backup in NOW is not this scope's flash as it is now: take a new backup into another folder and name it with --backup.";
 
 // The error of a lost link gives no step to take: the state that is read says how to go on.
-const ONE_FACT = /^The link to the loader was lost while writing .* bytes\. (?!.*same step again).*\.$/;
+const ONE_FACT = /^The link to the loader was lost while writing .* bytes\.$/;
 const stateOf = async (session) => (await RLRestore.readUnitState(session, RLRestore.toolAgain(COMMAND))).sentence;
 const UNTOUCHED = `Nothing of the original firmware is in the flash; the scope may be switched off (it then starts our firmware). To restore, take a backup and run '${COMMAND}' with it.`;
 

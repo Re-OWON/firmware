@@ -3,7 +3,7 @@
    install, what is refused before the first of them, and what a stop or a fault leaves. Loaded after rl_session.js, in the same two ways. */
 const RLRestore = ((wire, core) => {
 const {REASONS, crc32, hex8, view, Failure, Refused} = wire;
-const {AREA_LABEL, RAM, FPGA_HEADER_BYTES, UNKNOWN_FLASH, isOwnFpgaImage, unfinishedAreas, STARTS_WITHOUT, wholeBackup, verifyBackup} = core;
+const {AREA_LABEL, RAM, FPGA_HEADER_BYTES, UNKNOWN_FLASH, isOwnFpgaImage, unfinishedAreas, STARTS_WITHOUT, TOLD_BY_CALLER, wholeBackup, verifyBackup} = core;
 
 const ORIGINAL_FLAG = 2;                                  // ramloader/src/protocol/request.rs ORIGINAL: on every CHECK and WRITE piece
 /* Offsets in internal.bin. codeBytes, codeCrc: ramloader/src/formats.rs ORIGINAL_CODE_BYTES, ORIGINAL_CODE_CRC; appAt: app_start.rs
@@ -80,7 +80,7 @@ async function restore(session, plan, onWritten = () => {}) {
     const crc = await session.resumable(async () => {
       await session.stream("CHECK", area, ORIGINAL_FLAG, start, data);
       return session.stream("WRITE", area, ORIGINAL_FLAG, start, data);
-    }, `writing ${AREA_LABEL[area]}`, {linkLost: "", proofOld: ""});                 // the state of the unit says how to go on
+    }, `writing ${AREA_LABEL[area]}`, TOLD_BY_CALLER);                 // the state of the unit says how to go on
     onWritten({area, length: data.length, crc32: crc});
   }
   return `The original firmware is written and the loader confirmed all three parts. ${plan.note} ${SWITCH}`;

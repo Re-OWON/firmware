@@ -520,6 +520,20 @@ def test_link_cut_after_the_internal_flash_changed_asks_for_a_new_backup():
                 assert ("bootloader is written and confirmed" in str(err)) == ("boot" in given) and core.ran("RESET") == [0]
 
 
+def test_a_lost_link_behind_a_written_bootloader_gives_one_instruction():
+    """The loader takes the old backup no more, so a new one is the instruction; whether the link comes back or not, no other one stands beside it."""
+    with tempfile.TemporaryDirectory() as tmp:
+        files = save(tmp, boot=boot_blob(5000, 40), app=app_blob(9000, 41), fpga_a=fpga_blob(150000, 42))
+        for comes_back in (True, False):
+            faults = M.Faults()
+            with Core(faults=faults) as core:
+                core.proven(os.path.join(tmp, "b%d" % comes_back))
+                core.model.on_piece, faults.reopen_fails = half_cut(faults, lambda core=core: core.port, 70 * W.PIECE_BYTES), not comes_back
+                told = str(refused(lambda core=core: core.update(files, False), "The bootloader is written and confirmed", "FPGA slot A"))
+                assert told.endswith("Take a new backup into another folder and write the files that are left."), told
+                assert told.lower().count("new backup") == 1 and "again" not in told.lower(), told
+
+
 def test_faults_at_the_confirmation_stop_the_update():
     """The link goes before the loader took COMMIT, the loader restarts in its write, it never answers again: COMMIT is sent once, no other
     file is written, no restart."""

@@ -107,11 +107,12 @@ class Hello {
 function isoDate() { return new Date().toISOString().slice(0, 19) + "+00:00"; }
 
 /* How the user goes on after a step that `resumable` could not finish: behind a link that did not come back, and behind a backup proof that
-   the step itself made old. A caller that says how to go on itself passes empty texts. */
+   the step itself made old. A caller that says how to go on itself passes TOLD_BY_CALLER. */
 const GO_ON = {
   linkLost: " Start the same step again: the loader keeps what it has and writes only what is missing.",
   proofOld: " Take a new backup into another folder, then start the step again.",
 };
+const TOLD_BY_CALLER = {linkLost: "", proofOld: ""};
 
 /* One connection: HELLO done, requests one at a time. `progress({what, area, done, total})` tells how far a long step is. */
 class Session {
@@ -158,8 +159,8 @@ class Session {
       try { return await step(); } catch (err) {
         if (!(err instanceof LinkLost || err instanceof SessionLost)) throw err;
         if (attempt === TOOL.RECONNECTS || !(await this.reconnected(goOn))) {
-          const [done, total] = this.at;
-          throw new Interrupted(`The link to the loader was lost while ${what} at ${done} of ${total} bytes. ${err.message}${goOn.linkLost}`);
+          const [done, total] = this.at, then = goOn.linkLost && ` ${err.message}${goOn.linkLost}`;     // the text of `err` says how to go on, too
+          throw new Interrupted(`The link to the loader was lost while ${what} at ${done} of ${total} bytes.${then}`, {cause: err});
         }
       }
     }
@@ -304,13 +305,13 @@ class Session {
     return unfreeze && area === "fpga_b" ? WIRE.UNFREEZE : 0;
   }
 
-  async writeArea(area, data, offset = 0, unfreeze = false) {
+  async writeArea(area, data, offset = 0, unfreeze = false, goOn = GO_ON) {
     const flags = this.checkWritable(area, data, offset, unfreeze), label = AREA_LABEL[area];
     const crc = await this.resumable(async () => {
       await this.link.requirePinnedImage();        // before the CHECK: no long check of data that is then not written
       await this.stream("CHECK", area, flags, offset, data);
       return this.stream("WRITE", area, flags, offset, data);
-    }, `writing ${label}`);
+    }, `writing ${label}`, goOn);
     return {area, offset, length: data.length, crc32: crc};
   }
 
@@ -404,7 +405,7 @@ class Session {
           bootWritten = true;
           done.push({area, offset: 0, length: item.data.length, crc32: fileCrc});
           if (this.proofCrc === null && plan.length > 1) throw new Failure("the loader forgot the backup proof when the link was lost (the flash changed since the backup).");
-        } else done.push(await this.writeArea(area, item.data, 0, unfreeze));
+        } else done.push(await this.writeArea(area, item.data, 0, unfreeze, bootWritten ? TOLD_BY_CALLER : GO_ON));
       } catch (err) {
         if (!bootWritten || !(err instanceof Failure)) throw err;
         throw new Failure(AFTER_BOOT_FAILED(reasonOf(err), area === "boot" ? "app" : area), {cause: err});
@@ -682,7 +683,7 @@ function checkAppFile(name, data, loadAddress, row) {
 }
 
 return {
-  INSTALL_ORDER, INSTALLED_ACCESS, BOOTLOADER_MAX, APP_RECORD, FPGA_HEADER_BYTES, RAM, BACKUP_NAMES, UNKNOWN_FLASH, FirmwareMissing, NotRestarted, STARTS_WITHOUT, switchOffClause,
+  INSTALL_ORDER, INSTALLED_ACCESS, BOOTLOADER_MAX, APP_RECORD, FPGA_HEADER_BYTES, RAM, BACKUP_NAMES, UNKNOWN_FLASH, FirmwareMissing, NotRestarted, STARTS_WITHOUT, switchOffClause, TOLD_BY_CALLER,
   requireInstall, updateFileAreas, isOwnFpgaImage, AREA_LABEL, HELLO_HEAD, ROW_BYTES, Hello, unfinishedAreas, isoDate, Session, wholeBackup, verifyBackup,
   FolderStore, DownloadStore, readChosen, UPP, parseUpdateFile, isUpdateFile, releaseParts, sourceBytes,
 };
