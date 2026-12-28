@@ -149,6 +149,8 @@ testbench, hsync, vsync, data enable), the 14 DAC pads (four codes with one bit 
 (relays and gain, input switch, PWMs, buzzer, aux switch, serial pins), the converter and DAC clocks; the bus pads are
 checked for release outside a read. Last line
 `VERDICT chip PASS|FAIL|FAIL-budget|FAIL-synth sim= test= ut= dmg= ...`.
+The `CHECKS <hash>` line names the testbench, tables and check scripts of the run; `DMG_PASSED="<hash> <job>"` of a job that
+passed with its damages skips them while the hash is the same (`dmg=not-run`).
 
 `chip/pnr.sh [SEED...]` (default seeds 1-6, all in parallel, fresh `-j` job tree) - per seed, in this order:
 
