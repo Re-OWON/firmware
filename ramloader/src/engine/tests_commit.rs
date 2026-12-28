@@ -58,7 +58,7 @@ fn vectors(img: &[u8]) -> [u32; 2] {
 /// status page and in the calibration pages. The log and the counters start empty.
 fn unit(start: &[u8], app: Option<&[u8]>) -> Fake {
     let mut fake = Fake::new();
-    let mut put = |addr: u32, data: &[u8]| fake.program(Space::Internal, addr, data).unwrap();
+    let mut put = |addr: u32, data: &[u8]| fake.set_up_bytes(Space::Internal, addr, data).unwrap();
     if let Some(app) = app {
         put(APP_BASE, app);
         let record = [formats::APP_MAGIC, app.len() as u32, zlib(app)];
@@ -66,8 +66,8 @@ fn unit(start: &[u8], app: Option<&[u8]>) -> Fake {
     }
     put(layout::STATUS_PAGE, &pattern(PAGE));
     put(CALIBRATION.start, &pattern(CALIBRATION.end - CALIBRATION.start));
-    fake.erase(Space::Internal, FLASH_BASE, PAGE).unwrap();
-    fake.program(Space::Internal, FLASH_BASE, start).unwrap();
+    fake.set_up_erased(FLASH_BASE);
+    fake.set_up_bytes(Space::Internal, FLASH_BASE, start).unwrap();
     fake.persisted()
 }
 
@@ -298,8 +298,8 @@ fn a_commit_without_a_valid_app_is_not_ready() {
     damaged[500] ^= 1;
     let no_record = unit(&bootloader(PAGE, 1), None);
     let mut other_bytes = unit(&bootloader(PAGE, 1), Some(&small_app()));
-    other_bytes.erase(Space::Internal, APP_BASE, PAGE).unwrap();
-    other_bytes.program(Space::Internal, APP_BASE, &damaged).unwrap();
+    other_bytes.set_up_erased(APP_BASE);
+    other_bytes.set_up_bytes(Space::Internal, APP_BASE, &damaged).unwrap();
     for device in [no_record, other_bytes.persisted()] {
         let mut eng = loader(device);
         let img = bootloader(3 * PAGE, 7);
@@ -713,7 +713,7 @@ fn over_foreign_bytes_in_page_0_and_in_the_app_record_the_loader_answers() {
     for ours in [false, true] {
         let mut device = unit(&pattern(PAGE), None);
         let record = pattern(PAGE);
-        device.program(Space::Internal, layout::RECORD_PAGE, &record).unwrap();
+        device.set_up_bytes(Space::Internal, layout::RECORD_PAGE, &record).unwrap();
         let mut device = device.persisted();
         device.ours = ours;
         assert_eq!(device.app_valid(), None);

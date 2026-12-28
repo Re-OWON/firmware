@@ -1,7 +1,8 @@
 //! Which loader image runs: the bytes the starter loaded, measured at the start, for every IMAGE
 //! request and before a COMMIT.
 
-use super::{Crc32Stream, Device, Engine, Refuse, refuse};
+use super::{Device, Engine, Refuse, refuse};
+use crate::crc::{self, CrcUnit};
 use crate::image_header::LEN;
 use crate::protocol::{Reason, Reply, RunningImage};
 
@@ -15,10 +16,8 @@ pub struct LoaderImage {
 }
 
 impl LoaderImage {
-    pub(super) fn crc(&self, unit: &mut impl Crc32Stream) -> u32 {
-        unit.crc_begin();
-        unit.crc_feed(self.read_only);
-        unit.crc_end()
+    pub(super) fn crc(&self, unit: &mut impl CrcUnit) -> u32 {
+        crc::of_bytes(unit, self.read_only)
     }
 
     /// The CRC-32 the header holds: its last word.
@@ -38,13 +37,13 @@ impl<D: Device> Engine<'_, D> {
             length: self.image.length,
             header_crc: self.image.header_crc(),
             read_only_length: self.image.read_only.len() as u32,
-            read_only_crc: self.image.crc(&mut self.device),
+            read_only_crc: self.image.crc(self.device.boot_parts().0),
         }))
     }
 
     /// The read-only bytes are those of the start; the CRC-32 accumulator must be free.
     pub(super) fn image_intact(&mut self) -> Result<(), Refuse> {
-        let now = self.image.crc(&mut self.device);
+        let now = self.image.crc(self.device.boot_parts().0);
         if now == self.image_crc { Ok(()) } else { Err(refuse(Reason::ImageChanged, now)) }
     }
 }

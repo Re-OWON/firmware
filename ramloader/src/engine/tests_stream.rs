@@ -1,0 +1,270 @@
+//! Host tests of the stream rules piece by piece: FPGA slot B with and without its flag, the
+//! resync of a CHECK and of a WRITE after a piece the engine refuses, a stream whose length is no
+//! multiple of 4, and the kind of a continuing piece.
+
+use super::Engine;
+use super::Memories;
+use super::double::{Fake, OpKind, zlib};
+use super::tests::{Bytes, app_image, fpga_image, pattern, ready};
+use crate::areas;
+use crate::fpga_image as image;
+use crate::layout::{self, Space};
+use crate::protocol::{
+    Area, Chunk, DATA_MAX, Handler, Phase, Progress, Reason, Reply, Request, Stage, UNFREEZE,
+};
+
+const PAGE: u32 = layout::PAGE;
+const WINDOW: u32 = super::WINDOW as u32;
+
+type Answer = Result<Progress, (Reason, u32)>;
+
+/// One stream as the host states it in every piece.
+struct Sent<'a> {
+    writing: bool,
+    area: Area,
+    flags: u8,
+    data: &'a [u8],
+    crc: u32,
+}
+
+impl<'a> Sent<'a> {
+    fn check(area: Area, data: &'a [u8]) -> Sent<'a> {
+        Sent { writing: false, area, flags: 0, data, crc: zlib(data) }
+    }
+
+    fn write(area: Area, data: &'a [u8]) -> Sent<'a> {
+        Sent { writing: true, ..Sent::check(area, data) }
+    }
+
+    /// The piece of up to `DATA_MAX` bytes at `offset`.
+    fn piece(&self, eng: &mut Engine<'static, Fake>, offset: u32) -> Answer {
+        let from = offset as usize;
+        let chunk = Chunk {
+            area: self.area,
+            flags: self.flags,
+            start: 0,
+            offset,
+            total_length: self.data.len() as u32,
+            total_crc: self.crc,
+            data: &self.data[from..(from + DATA_MAX).min(self.data.len())],
+        };
+        let request = if self.writing { Request::Write(chunk) } else { Request::Check(chunk) };
+        match eng.handle(request) {
+            Reply::Check(p) if !self.writing => Ok(p),
+            Reply::Write(p) if self.writing => Ok(p),
+            Reply::Error { reason, detail, .. } => Err((reason, detail)),
+            other => panic!("unexpected reply {other:?}"),
+        }
+    }
+
+    /// Every piece from `offset` to the end of the stream.
+    fn rest(&self, eng: &mut Engine<'static, Fake>, mut offset: u32) -> Answer {
+        loop {
+            let p = self.piece(eng, offset)?;
+            if p.stage == Stage::Done {
+                return Ok(p);
+            }
+            offset = p.next_offset;
+        }
+    }
+}
+
+fn status(eng: &mut Engine<'static, Fake>) -> (Phase, Option<Area>, u32) {
+    match eng.handle(Request::Status) {
+        Reply::Status(s) => (s.phase, s.area, s.next_offset),
+        other => panic!("status: {other:?}"),
+    }
+}
+
+fn flash_bytes(eng: &mut Engine<'static, Fake>, space: Space, addr: u32, len: usize) -> Bytes {
+    let mut back = std::vec![0u8; len.next_multiple_of(4)];
+    eng.device_mut().read(space, addr, &mut back).unwrap();
+    back.truncate(len);
+    back
+}
+
+/// An FPGA image over two 64 KB blocks, the second one partly.
+fn two_block_image() -> Bytes {
+    fpga_image(image::BLOCK + WINDOW + 64)
+}
+
+#[test]
+fn fpga_b_with_the_flag_is_written_at_its_slot_and_nowhere_else() {
+    let slot = areas::geometry(Area::FpgaB);
+    assert_ne!(slot.start, 0, "the test is about a slot that does not start the chip");
+    let img = two_block_image();
+    let mut eng = ready();
+    let sent = Sent { flags: UNFREEZE, ..Sent::check(Area::FpgaB, &img) };
+    assert_eq!(sent.rest(&mut eng, 0).map(|p| p.stage), Ok(Stage::Done));
+    let sent = Sent { writing: true, ..sent };
+    assert_eq!(sent.rest(&mut eng, 0).map(|p| p.stage), Ok(Stage::Done));
+
+    assert_eq!(flash_bytes(&mut eng, Space::Spi1, slot.start, img.len()), img);
+    let inside = slot.start..slot.start + slot.size;
+    let ops = &eng.device_mut().ops;
+    assert!(!ops.is_empty());
+    for op in ops {
+        assert_eq!(op.space, Space::Spi1, "{op:?}");
+        assert!(inside.contains(&op.addr) && op.addr + op.len <= inside.end, "{op:?}");
+    }
+    // the mark is the last program: the header at the start of the slot
+    let last = ops.last().unwrap();
+    assert_eq!((last.kind, last.addr), (OpKind::Program, slot.start));
+    assert_eq!(last.len as usize, image::HEADER_BYTES);
+    // both blocks were erased, each at its own start
+    let erased: Bytes = ops.iter().filter(|op| op.kind == OpKind::Erase).map(|_| 0).collect();
+    assert_eq!(erased.len(), 2);
+    assert!(ops.iter().any(|op| op.kind == OpKind::Erase && op.addr == slot.start + image::BLOCK));
+    assert!(!eng.unfinished.contains(Area::FpgaB));
+}
+
+#[test]
+fn fpga_b_without_the_flag_is_read_only_and_nothing_is_written() {
+    let img = two_block_image();
+    let mut eng = ready();
+    assert_eq!(Sent::check(Area::FpgaB, &img).rest(&mut eng, 0).map(|p| p.stage), Ok(Stage::Done));
+    assert_eq!(Sent::write(Area::FpgaB, &img).piece(&mut eng, 0), Err((Reason::ReadOnly, 0)));
+    assert!(eng.device_mut().ops.is_empty());
+    assert!(!eng.unfinished.contains(Area::FpgaB));
+    assert_eq!(status(&mut eng).1, None);
+}
+
+/// A skipped, a repeated and a foreign piece are each answered `BadOffset` with the offset the
+/// engine waits for, the stream stays open, and the pieces from that offset finish it.
+fn resync(writing: bool) {
+    let img = app_image(3 * PAGE + 100);
+    let other = app_image(3 * PAGE + 104);
+    let step = DATA_MAX as u32;
+    let mut eng = ready();
+    let checked = Sent::check(Area::App, &img);
+    let sent = if writing {
+        assert_eq!(checked.rest(&mut eng, 0).map(|p| p.stage), Ok(Stage::Done));
+        Sent::write(Area::App, &img)
+    } else {
+        checked
+    };
+    let phase = if writing { Phase::Writing } else { Phase::Checking };
+
+    assert_eq!(sent.piece(&mut eng, 0).map(|p| p.next_offset), Ok(step));
+    // a skipped piece
+    assert_eq!(sent.piece(&mut eng, 2 * step), Err((Reason::BadOffset, step)));
+    assert_eq!(status(&mut eng), (phase, Some(Area::App), step));
+    assert_eq!(sent.piece(&mut eng, step).map(|p| p.next_offset), Ok(2 * step));
+    // a repeated piece (its reply was lost)
+    assert_eq!(sent.piece(&mut eng, step), Err((Reason::BadOffset, 2 * step)));
+    assert_eq!(status(&mut eng), (phase, Some(Area::App), 2 * step));
+    // a piece of another stream
+    let foreign = Sent { writing, ..Sent::check(Area::App, &other) };
+    assert_eq!(foreign.piece(&mut eng, 2 * step), Err((Reason::BadOffset, 2 * step)));
+    assert_eq!(status(&mut eng), (phase, Some(Area::App), 2 * step));
+    // the stream goes on at the offset it named
+    assert_eq!(
+        sent.rest(&mut eng, 2 * step).map(|p| (p.next_offset, p.stage)),
+        Ok((img.len() as u32, Stage::Done))
+    );
+    if writing {
+        assert_eq!(eng.device_mut().app_valid(), Some((img.len() as u32, zlib(&img))));
+        let base = areas::geometry(Area::App).start;
+        assert_eq!(flash_bytes(&mut eng, Space::Internal, base, img.len()), img);
+    }
+}
+
+#[test]
+fn a_check_goes_on_after_a_skipped_a_repeated_and_a_foreign_piece() {
+    resync(false);
+}
+
+#[test]
+fn a_write_goes_on_after_a_skipped_a_repeated_and_a_foreign_piece() {
+    resync(true);
+}
+
+#[test]
+fn a_repeated_first_piece_of_a_write_needs_a_check_and_leaves_the_stream_open() {
+    let img = app_image(3 * PAGE + 100);
+    let step = DATA_MAX as u32;
+    let mut eng = ready();
+    assert_eq!(Sent::check(Area::App, &img).rest(&mut eng, 0).map(|p| p.stage), Ok(Stage::Done));
+    let sent = Sent::write(Area::App, &img);
+    assert_eq!(sent.piece(&mut eng, 0).map(|p| p.next_offset), Ok(step));
+    // offset 0 opens a stream, and a WRITE consumed its CHECK
+    assert_eq!(sent.piece(&mut eng, 0), Err((Reason::NotChecked, 0)));
+    assert_eq!(status(&mut eng), (Phase::Writing, Some(Area::App), step));
+    assert_eq!(sent.rest(&mut eng, step).map(|p| p.stage), Ok(Stage::Done));
+    assert_eq!(eng.device_mut().app_valid(), Some((img.len() as u32, zlib(&img))));
+}
+
+#[test]
+fn an_app_image_of_a_page_and_101_bytes_is_written_and_marked() {
+    let img = app_image(PAGE + 101);
+    let mut eng = ready();
+    assert_eq!(Sent::check(Area::App, &img).rest(&mut eng, 0).map(|p| p.stage), Ok(Stage::Done));
+    assert_eq!(Sent::write(Area::App, &img).rest(&mut eng, 0).map(|p| p.stage), Ok(Stage::Done));
+    assert_eq!(eng.device_mut().app_valid(), Some((img.len() as u32, zlib(&img))));
+    let base = areas::geometry(Area::App).start;
+    assert_eq!(flash_bytes(&mut eng, Space::Internal, base, img.len()), img);
+    // the last word is padded with erased bytes
+    assert_eq!(flash_bytes(&mut eng, Space::Internal, base + PAGE + 100, 4)[1..], [0xFF; 3]);
+}
+
+/// The last 1 to 3 bytes of a stream are in no whole word of the CRC unit; the mark of the last
+/// window covers them all the same.
+#[test]
+fn a_write_whose_last_byte_differs_from_the_check_touches_no_flash_of_that_window() {
+    let img = app_image(PAGE + 101);
+    let mut changed = img.clone();
+    *changed.last_mut().unwrap() ^= 0x40;
+    let mut eng = ready();
+    let checked = Sent::check(Area::App, &img);
+    assert_eq!(checked.rest(&mut eng, 0).map(|p| p.stage), Ok(Stage::Done));
+    // the host states the checked stream and sends other bytes
+    let sent = Sent { writing: true, data: &changed, ..checked };
+    assert_eq!(sent.rest(&mut eng, 0), Err((Reason::CrcMismatch, PAGE)));
+    let second_page = areas::geometry(Area::App).start + PAGE;
+    let ops = &eng.device_mut().ops;
+    assert!(ops.iter().all(|op| !(second_page..second_page + PAGE).contains(&op.addr)), "{ops:?}");
+    assert_eq!(eng.device_mut().app_valid(), None);
+}
+
+#[test]
+fn a_write_piece_does_not_continue_a_check_stream() {
+    let img = pattern(3 * layout::DRIVE_SECTOR);
+    let step = DATA_MAX as u32;
+    let mut eng = ready();
+    let checked = Sent::check(Area::Drive, &img);
+    assert_eq!(checked.piece(&mut eng, 0).map(|p| p.next_offset), Ok(step));
+    let as_write = Sent { writing: true, ..Sent::check(Area::Drive, &img) };
+    assert_eq!(as_write.piece(&mut eng, step), Err((Reason::WrongPhase, 0)));
+    // the CHECK is as it was and finishes
+    assert_eq!(status(&mut eng), (Phase::Checking, Some(Area::Drive), step));
+    assert_eq!(checked.rest(&mut eng, step).map(|p| p.stage), Ok(Stage::Done));
+    assert!(eng.device_mut().ops.is_empty());
+}
+
+#[test]
+fn a_check_piece_does_not_continue_a_write_stream() {
+    let img = pattern(3 * layout::DRIVE_SECTOR);
+    let step = DATA_MAX as u32;
+    let mut eng = ready();
+    let checked = Sent::check(Area::Drive, &img);
+    assert_eq!(checked.rest(&mut eng, 0).map(|p| p.stage), Ok(Stage::Done));
+    let sent = Sent::write(Area::Drive, &img);
+    assert_eq!(sent.piece(&mut eng, 0).map(|p| p.next_offset), Ok(step));
+    assert_eq!(checked.piece(&mut eng, step), Err((Reason::WrongPhase, 0)));
+    assert_eq!(status(&mut eng), (Phase::Writing, Some(Area::Drive), step));
+    assert_eq!(sent.rest(&mut eng, step).map(|p| p.stage), Ok(Stage::Done));
+    assert_eq!(flash_bytes(&mut eng, Space::Spi0, 0, img.len()), img);
+}
+
+#[test]
+fn the_proof_is_taken_after_a_passed_check() {
+    let img = app_image(PAGE + 16);
+    let mut eng = super::tests::fresh();
+    let checked = Sent::check(Area::App, &img);
+    assert_eq!(checked.rest(&mut eng, 0).map(|p| p.stage), Ok(Stage::Done));
+    // the WRITE names what is missing, and the proof needs no second CHECK
+    assert_eq!(Sent::write(Area::App, &img).piece(&mut eng, 0), Err((Reason::NotReady, 0)));
+    super::tests::prove(&mut eng);
+    assert_eq!(status(&mut eng).0, Phase::Checked);
+    assert_eq!(Sent::write(Area::App, &img).rest(&mut eng, 0).map(|p| p.stage), Ok(Stage::Done));
+}

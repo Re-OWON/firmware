@@ -1,5 +1,5 @@
 //! The flash and chip hardware behind the RAM loader's write engine on the GD32F303, as one `Chips`
-//! struct for the engine's `Memories`, `Environment` and `Crc32Stream` traits: the internal flash
+//! struct for the engine's `Memories`, `Environment` and `BootParts` traits: the internal flash
 //! (read, page erase and word program through the FMC, and the CRC unit), the user drive on SPI0,
 //! the FPGA configuration flash on SPI1, the battery ADC and the layout check.
 //!
@@ -14,8 +14,8 @@ use crate::fmc::{BUSY_TIMEOUT_MS, Fmc};
 use crate::spi::{FpgaBus, SpiBus};
 use gd32f3::gd32f303 as pac;
 use ramloader::bootwrite::{BOOT_BUFFER, BOOTLOADER_MAX, loader_boot_writable};
-use ramloader::crc::{Crc, CrcUnit};
-use ramloader::engine::{BootParts, Crc32Stream, Environment, Memories};
+use ramloader::crc::CrcUnit;
+use ramloader::engine::{BootParts, Environment, Memories};
 use ramloader::flash::{BootFlash, FlashFault, ReadFault};
 use ramloader::formats;
 use ramloader::layout::{self, Space};
@@ -149,7 +149,6 @@ impl CrcUnit for Internal {
 /// ADC are `Option`: a missing chip answers `FlashFault` or no battery reading, never a panic.
 pub struct Chips<'a> {
     internal: Internal,
-    crc_run: Option<Crc>,
     drive: Option<Drive<SpiBus>>,
     fpga: FpgaFlash<SpiBus, FpgaBus>,
     adc: Option<BatteryAdc>,
@@ -168,7 +167,6 @@ impl<'a> Chips<'a> {
     ) -> Chips<'a> {
         Chips {
             internal,
-            crc_run: None,
             drive,
             fpga,
             adc,
@@ -195,7 +193,7 @@ impl Memories for Chips<'_> {
         result.map_err(|FlashFault| ReadFault { address: addr })
     }
 
-    fn erase(&mut self, space: Space, addr: u32, _unit: u32) -> Result<(), FlashFault> {
+    fn erase(&mut self, space: Space, addr: u32) -> Result<(), FlashFault> {
         match space {
             // The address guard is inside `erase_page`.
             Space::Internal => self.internal.erase_page(addr),
@@ -256,29 +254,5 @@ impl Environment for Chips<'_> {
 
     fn is_ours(&mut self) -> bool {
         formats::is_ours(&self.internal)
-    }
-}
-
-impl Crc32Stream for Chips<'_> {
-    fn crc_begin(&mut self) {
-        self.crc_run = Some(Crc::start(&mut self.internal));
-    }
-
-    fn crc_feed(&mut self, bytes: &[u8]) {
-        if let Some(crc) = self.crc_run.as_mut() {
-            crc.feed(&mut self.internal, bytes);
-        }
-    }
-
-    fn crc_running(&self) -> u32 {
-        // The running value `crc::Crc::so_far` reports: the data register, bit-reversed.
-        !self.internal.crc_state().reverse_bits()
-    }
-
-    fn crc_end(&mut self) -> u32 {
-        match self.crc_run.take() {
-            Some(crc) => crc.finish(&mut self.internal),
-            None => !self.internal.crc_state().reverse_bits(),
-        }
     }
 }
