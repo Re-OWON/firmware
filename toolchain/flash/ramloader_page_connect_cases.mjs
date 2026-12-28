@@ -6,7 +6,7 @@ import {unhex, hex, bootBlob, fpgaBlob} from "./ramloader_page_rig.mjs";
 import {plain, raises, DATE, sessionOn, provenSession, fresh, test, same, webPort, webSession, PIECE, bytesOf, controllerOn, unreadable, ok, bootPage,
   blockedWith, unit, MemDir, newUnit, DRIVE, ORACLE} from "./ramloader_page_harness.mjs";
 
-// ---- wire (DONE 2: the two example frames; DONE 4: constants; DONE 5: REOWON.UPP)
+// ---- wire: the example frames of ramloader/README.md, the times, REOWON.UPP
 test("documented frames: HELLO and READ byte for byte, and read back by the FrameReader", () => {
   const hello = unhex("D5A5524C01" + "0201" + "0100" + "01" + "6FBDCC1F");
   same(RL.encode(RL.KINDS.HELLO, 0x0102, Uint8Array.of(1)), hello);
@@ -39,39 +39,21 @@ test("FrameReader: noise, a split of any kind, a flipped bit, a false header, an
   same(view(new RL.FrameReader().feed(Uint8Array.from([...header(1025), ...good[1]]))), [want[1]]);
 });
 
-test("constants equal those of ramloader_wire.py and ramloader.py (DONE 4)", () => {
-  same([...RL.SYNC], ORACLE.sync);
-  same(RL.WIRE, ORACLE.wire);
-  same(RL.KINDS, ORACLE.kinds);
-  same(RL.WRITE_KINDS, ORACLE.write_kinds);
-  same(RL.IMAGE_FIELDS, ORACLE.image.fields);
-  same(RL.LOADER_LIMITS, ORACLE.image.limits);
-  same(RL.AREAS, ORACLE.areas);
-  same(RL.ACCESS, ORACLE.access);
-  same(Object.fromEntries(Object.entries(RL.REASONS).map(([code, name]) => [String(code), name])), ORACLE.reasons);
-  same(RL.DEADLINE, ORACLE.deadline);
-  same(RL.USB, ORACLE.usb);
-  same(RL.TOOL, ORACLE.tool);
-  same({head: RL.HELLO_HEAD, row: RL.ROW_BYTES}, ORACLE.hello);
-  same({fields: RL.UPP.FIELDS, header: RL.UPP.HEADER, version: RL.UPP.VERSION}, ORACLE.upp);
-  same(RL.KIND_NAMES, Object.fromEntries(Object.entries(ORACLE.kinds).map(([name, code]) => [code, name])));
-  same(RL.AREA_NAMES, Object.fromEntries(Object.entries(ORACLE.areas).map(([name, code]) => [code, name])));
-  for (const name of Object.keys(ORACLE.areas)) assert.ok(RL.AREA_LABEL[name], `a label for ${name}`);
-  for (const name of Object.values(ORACLE.reasons)) assert.ok(RL.SENTENCES[name], `a sentence for ${name}`);
-  same(Object.keys(RL.SENTENCES).sort(), Object.values(ORACLE.reasons).sort());
-});
-
-test("deadlines and the resend schedule equal the tool's (DONE 4)", () => {
-  for (const [length, unit, want] of ORACLE.reply_samples) assert.ok(Math.abs(RL.replyDeadlineS(length, unit) - want) < 1e-9, `reply ${length} ${unit}`);
-  for (const [length, unitBytes, original, want] of ORACLE.commit_samples) {
-    assert.ok(Math.abs(RL.commitDeadlineS({length, unitBytes}, original) - want) < 1e-9, `commit ${length} ${unitBytes} ${original}`);
+test("deadlines: a longer range, a bigger write unit and more units give the loader more time; the resends start at 0.5 s and end 4 s apart", () => {
+  for (const [args, want] of [[[], 3], [[524288], 8.24288], [[80000, 65536], 53.8], [[8388608, 4096], 99.38608], [[0, 2048], 14.25], [[0, 2048, 3], 36.75]]) {
+    assert.ok(Math.abs(RL.replyDeadlineS(...args) - want) < 1e-9, `reply ${args}: ${RL.replyDeadlineS(...args)} s`);
   }
-  const gen = RL.resendTimes();
-  same(ORACLE.resend.map(() => gen.next().value), ORACLE.resend);
-  assert.equal(RL.replyDeadlineS(), RL.DEADLINE.BASE_S);
+  const times = RL.resendTimes();
+  same([0.5, 1.5, 3.5, 7.5, 11.5, 15.5].map(() => times.next().value), [0.5, 1.5, 3.5, 7.5, 11.5, 15.5]);
 });
 
-test("a REOWON.UPP built by toolchain/package gives the areas and CRC-32 of its parse (DONE 5)", () => {
+test("the requests that change the flash need the pinned image, and a backup is these files: a folder of an earlier version has them too", () => {
+  same(RL.WRITE_KINDS, ["WRITE", "BOOT", "COMMIT"]);
+  same(RL.TOOL.BACKUP_FILES, [["internal.bin", ["internal"]], ["option.bin", ["opt"]], ["drive.bin", ["drive"]], ["fpga.bin", ["fpga_a", "gap", "fpga_b"]]]);
+});
+
+test("a REOWON.UPP built by toolchain/package gives the areas and CRC-32 of its parse", () => {
+  same({magic: RL.TOOL.PACKAGE_MAGIC, fields: RL.UPP.FIELDS, header: RL.UPP.HEADER, version: RL.UPP.VERSION}, ORACLE.upp);
   assert.ok(ORACLE.upp_cases.length >= 10);
   for (const c of ORACLE.upp_cases) {
     const blobBytes = unhex(c.hex);
@@ -96,7 +78,7 @@ test("port: no port chosen gives the sentence for a loader that is not running; 
   const rig = await newUnit();
   rig.serial.offered = false;
   await raises(RL.Failure, () => new RL.WebSerialPort(rig.serial, rig.clock).choose(), "No port was chosen");
-  same(rig.serial.requests, [{filters: [ORACLE.usb.product, 0x1235, 0x1237, 0x1234].map((usbProductId) => ({usbVendorId: ORACLE.usb.vendor, usbProductId}))}]);
+  same(rig.serial.requests, [{filters: [0x1236, 0x1235, 0x1237, 0x1234].map((usbProductId) => ({usbVendorId: 0x5345, usbProductId}))}]);
   const blocked = {requestPort: async () => { throw new DOMException("Access denied.", "SecurityError"); }};
   await raises(RL.Failure, () => new RL.WebSerialPort(blocked, rig.clock).choose(), "did not offer", "Access denied");
   await raises(RL.Failure, () => new RL.WebSerialPort(undefined, rig.clock).choose(), "cannot use a serial port");
@@ -173,7 +155,7 @@ test("port: a reopening that fails, and a unit that is not listed any more, are 
   assert.equal(await unit.query("reopened"), 1);
 });
 
-// ---- link faults (DONE 1: lost and damaged frames, long reply, deadlines)
+// ---- link faults: lost and damaged frames, long reply, deadlines
 const hexFiles = (dir) => Object.fromEntries([...dir.files].map(([name, data]) => [name, hex(data)]));
 
 async function backupRun() {

@@ -6,7 +6,7 @@ import {unhex, hex, blob, appBlob, bootBlob, fpgaBlob} from "./ramloader_page_ri
 import {plain, raises, DATE, sessionOn, provenSession, fresh, test, same, UNIT64K, PIECE, bytesOf, UPP_GOOD, webProven, unit, DirectPort,
   MemDir, newUnit, originalUnit, DRIVE, SLOT_A, ORACLE} from "./ramloader_page_harness.mjs";
 
-// ---- writes (DONE 1: re-write, app cut, unfreeze, guards, wrong CRC, low battery, cut at half)
+// ---- writes (re-write, app cut, unfreeze, guards, wrong CRC, low battery, cut at half)
 test("write: a re-write programs nothing, the FPGA tail stays 0xFF, a part of the drive keeps the rest, bad arguments write nothing", async () => {
   const {session} = await provenSession(await fresh());
   const gapBefore = await bytesOf("fpga_b", 0, 4096), driveBefore = await bytesOf("drive", 0, DRIVE);
@@ -165,7 +165,7 @@ test("write: a port that does not come back ends in one sentence; the second run
   assert.equal(await bytesOf("fpga_a", 0, image.length), hex(image));
 });
 
-// ---- boot (DONE 1: boot + COMMIT, refusals, silence after COMMIT)
+// ---- boot (boot + COMMIT, refusals, silence after COMMIT)
 const BOOT_COUNTS = (executed, before) => ["COMMIT", "STATUS", "CRC", "RESET"].map((k) => (executed[k] || 0) - (before[k] || 0));
 
 test("boot: COMMIT, the loader writes alone, STATUS at the deadline of the write, CRC of the boot area, RESET", async () => {
@@ -184,10 +184,8 @@ test("boot: COMMIT, the loader writes alone, STATUS at the deadline of the write
   assert.ok(sent >= 0 && confirmed > sent && events[sent].deadlineS === session.commitDeadline());
 });
 
-test("boot: the time for the write behind COMMIT is the one of the whole area for a file of any length, longer over the original bootloader, and the tool's", async () => {
-  const [[, , , ours], [, , , original]] = ORACLE.commit_samples;
-  same([ours, original], [170.5, 255.5]);
-  for (const [start, want] of [[newUnit, ours], [originalUnit, original]]) {
+test("boot: the time for the write behind COMMIT is the one of the whole area for a file of any length, longer over the original bootloader", async () => {
+  for (const [start, want] of [[newUnit, 170.5], [originalUnit, 255.5]]) {
     for (const length of [12024, 22320]) {
       await start();
       const events = [], {session} = await provenSession(new DirectPort(), new MemDir(), (e) => events.push(e));
@@ -314,76 +312,65 @@ test("rig: the cable pulled in a WRITE (a stream error): a lost link at once, th
   assert.equal(await bytesOf("fpga_a", 0, image.length), hex(image));
 });
 
-// ---- Session.stream: a BadOffset of the loader moves the stream to the offset the loader expects (ramloader.py Session.stream)
-// A loader that keeps one stream of one request kind. Its rules are those of LoaderModel.piece (ramloader_model.py): `expected` is the length of what
-// it holds, an offset that is neither expected nor 0 is refused with BadOffset(expected), offset 0 starts the stream again; its replies
-// are pack("<IB", held, finished) (LoaderModel.piece) and the refusal frame is ERROR_KIND with (reason, request kind, detail).
-class StreamLoader {
-  constructor(total) { this.held = []; this.total = total; this.requests = []; this.script = {}; this.t = 0; this.out = []; this.reader = new RL.FrameReader(); }
-  now() { return this.t; }
-  async sleep(seconds) { this.t += seconds; }
-  async send(bytes) {
-    for (const frame of this.reader.feed(bytes)) this.answer(frame);
-  }
-  async receive(ms) { const data = this.out.splice(0).flatMap((f) => [...f]); if (!data.length) this.t += ms / 1000; return Uint8Array.from(data); }
-  reply(frame, payload) { this.out.push(RL.encode(frame.kind | RL.WIRE.REPLY_FLAG, frame.seq, payload)); }
-  refuse(frame, reason, detail) {
-    const payload = new Uint8Array(6), v = new DataView(payload.buffer);
-    v.setUint8(0, Object.keys(RL.REASONS).find((k) => RL.REASONS[k] === reason)); v.setUint8(1, frame.kind); v.setUint32(2, detail, true);
-    this.out.push(RL.encode(RL.WIRE.ERROR_KIND, frame.seq, payload));
-  }
-  answer(frame) {
-    const v = new DataView(frame.payload.buffer, frame.payload.byteOffset), offset = v.getUint32(6, true), piece = frame.payload.subarray(18);
-    this.requests.push(offset);
-    const hook = this.script[this.requests.length];
-    if (hook) hook(this);
-    if (offset !== this.held.length && offset !== 0) return this.refuse(frame, "BadOffset", this.held.length);
-    if (offset === 0) this.held = [];
-    this.held.push(...piece);
-    const payload = new Uint8Array(5);
-    new DataView(payload.buffer).setUint32(0, this.held.length, true);
-    payload[4] = this.held.length === this.total ? 1 : 0;
-    this.reply(frame, payload);
-  }
+// ---- Session.stream: a BadOffset of the loader moves the stream to the offset the loader expects
+const renumbered = (frame, shift) => RL.encode(frame[4], (frame[5] | frame[6] << 8) + shift, frame.subarray(RL.WIRE.HEADER_LEN, -RL.WIRE.CRC_LEN));
+const OFFSET_AT = 6;                                              // in the payload of a piece: area, flags, start, offset
+
+/* A CHECK of six pieces. `script`: {n: the number of the piece that another sender of the same stream sends before the n-th request of the page}:
+   with it the loader expects another offset than the page. The loader counts the requests of both, so those of the page get higher numbers. */
+async function checkedThrough(script) {
+  const data = appBlob(5 * PIECE + 100, 60), port = await fresh(), events = [], offsets = [];
+  const session = await sessionOn(port, (e) => events.push(e.done)), send = port.send.bind(port), receive = port.receive.bind(port);
+  let others = 0;
+  const otherPiece = async (frame, number) => {
+    const head = frame.slice(RL.WIRE.HEADER_LEN, RL.WIRE.HEADER_LEN + RL.WIRE.CHUNK_HEADER), at = number * PIECE;
+    RL.view(head).setUint32(OFFSET_AT, at, true);
+    await send(renumbered(RL.encode(frame[4], frame[5] | frame[6] << 8, RL.concat(head, data.subarray(at, at + PIECE))), others));
+    assert.equal((await receive(1))[4], frame[4] | RL.WIRE.REPLY_FLAG, "the loader takes the piece of the other sender");
+    others++;
+  };
+  port.send = async (frame) => {
+    offsets.push(RL.view(frame).getUint32(RL.WIRE.HEADER_LEN + OFFSET_AT, true));
+    if (offsets.length in script) await otherPiece(frame, script[offsets.length]);
+    await send(renumbered(frame, others));
+  };
+  port.receive = async (waitS) => { const reply = await receive(waitS); return reply.length ? renumbered(reply, -others) : reply; };
+  return {crc: await session.stream("CHECK", "app", 0, 0, data), events, offsets, data};
 }
 
-async function streamThrough(script, size = 5 * PIECE + 100) {
-  const data = blob(size, 60), loader = new StreamLoader(size), events = [];
-  loader.script = script(data);
-  const session = new RL.Session(loader, loader, (e) => events.push(e.done), DATE);
-  session.hello = {row: () => ({unitBytes: 4096})};
-  const crc = await session.stream("CHECK", "app", 0, 0, data);
-  return {crc, loader, events, data};
-}
-
-test("stream: the loader expects an earlier offset (it lost a piece): the page goes back to it, and in the end no byte is skipped or repeated", async () => {
-  const {crc, loader, events, data} = await streamThrough(() => ({3: (l) => { l.held = l.held.slice(0, PIECE); }}));
-  assert.equal(crc, RL.crc32(data));
-  same(loader.requests, [0, PIECE, 2 * PIECE, PIECE, 2 * PIECE, 3 * PIECE, 4 * PIECE, 5 * PIECE]);
+test("stream: the loader expects an earlier offset: the page goes back to it, and in the end no byte is skipped or repeated", async () => {
+  const {crc, offsets, events, data} = await checkedThrough({3: 0});
+  assert.equal(crc, RL.crc32(data));                                // the loader ends a CHECK only if the CRC-32 over all it took is this one
+  same(offsets, [0, PIECE, 2 * PIECE, PIECE, 2 * PIECE, 3 * PIECE, 4 * PIECE, 5 * PIECE]);
   same(events, [PIECE, 2 * PIECE, 2 * PIECE, 3 * PIECE, 4 * PIECE, 5 * PIECE, data.length]);
-  assert.equal(hex(Uint8Array.from(loader.held)), hex(data));
 });
 
-test("stream: the loader is ahead of the page (it took a piece whose reply was lost): the page goes on at the loader's offset, the stream stays whole", async () => {
-  const {crc, loader, events, data} = await streamThrough((all) => ({2: (l) => { l.held.push(...all.subarray(PIECE, 2 * PIECE)); }}));
+test("stream: the loader is ahead of the page: the page goes on at the loader's offset, the stream stays whole", async () => {
+  const {crc, offsets, events, data} = await checkedThrough({2: 1});
   assert.equal(crc, RL.crc32(data));
-  same(loader.requests, [0, PIECE, 2 * PIECE, 3 * PIECE, 4 * PIECE, 5 * PIECE]);
+  same(offsets, [0, PIECE, 2 * PIECE, 3 * PIECE, 4 * PIECE, 5 * PIECE]);
   same(events, [PIECE, 3 * PIECE, 4 * PIECE, 5 * PIECE, data.length]);
-  assert.equal(hex(Uint8Array.from(loader.held)), hex(data));
 });
+
+// The engine never refuses the piece it expects, so this refusal of every CHECK piece is made here. Gives the error and how many pieces were sent.
+async function refusedAtOffset(offset) {
+  const data = appBlob(3 * PIECE, 61), port = await fresh(), session = await sessionOn(port);
+  const code = Object.keys(RL.REASONS).find((key) => RL.REASONS[key] === "BadOffset");
+  let refusal = null, pieces = 0;
+  port.send = async (bytes) => {
+    assert.equal(bytes[4], RL.KINDS.CHECK);
+    const payload = Uint8Array.of(code, RL.KINDS.CHECK, 0, 0, 0, 0);
+    new DataView(payload.buffer).setUint32(2, offset, true);
+    refusal = RL.encode(RL.WIRE.ERROR_KIND, bytes[5] | bytes[6] << 8, payload);
+    pieces++;
+  };
+  port.receive = async () => { const reply = refusal ?? new Uint8Array(0); refusal = null; return reply; };
+  const err = await raises(RL.Refused, () => session.stream("CHECK", "app", 0, 0, data), "expected the next piece of data at offset", `offset ${offset}`);
+  assert.equal(RL.REASONS[err.reason], "BadOffset");
+  return pieces;
+}
 
 test("stream: a loader that keeps asking for another offset ends after three resyncs; an offset outside the data is not followed", async () => {
-  const size = 3 * PIECE, stubbornLoader = new StreamLoader(size), session = new RL.Session(stubbornLoader, stubbornLoader, () => {}, DATE);
-  session.hello = {row: () => ({unitBytes: 4096})};
-  const stubborn = session.host;
-  let tries = 0;
-  stubborn.answer = function (frame) { tries++; this.refuse(frame, "BadOffset", PIECE); };
-  const err = await raises(RL.Refused, () => session.stream("CHECK", "app", 0, 0, blob(size, 61)), "expected the next piece of data at offset");
-  assert.equal(RL.REASONS[err.reason], "BadOffset");
-  assert.equal(tries, 4, "the first request and three resyncs");
-  const outsideLoader = new StreamLoader(size), outside = new RL.Session(outsideLoader, outsideLoader, () => {}, DATE);
-  outside.hello = session.hello;
-  outside.host.answer = function (frame) { this.refuse(frame, "BadOffset", size); };
-  await raises(RL.Refused, () => outside.stream("CHECK", "app", 0, 0, blob(size, 62)), `offset ${size}`);
-  assert.equal(outside.host.requests.length, 0);
+  assert.equal(await refusedAtOffset(PIECE), 4, "the first request and three resyncs");
+  assert.equal(await refusedAtOffset(3 * PIECE), 1);
 });

@@ -234,7 +234,7 @@ function casesOf(RLStart) {
 }
 
 function helloPayload() {
-  // HELLO_HEAD of ramloader.py: protocol, version, battery, chip id, two JEDEC ids, unfinished areas, number of areas
+  // ramloader/README.md "Commands", the reply of HELLO: protocol, version, battery, chip id, two JEDEC ids, unfinished areas, number of areas
   return concat(pack("BHHI", 1, 7, 4000, 0x12345678), new Uint8Array(6), pack("HB", 0, 0));
 }
 

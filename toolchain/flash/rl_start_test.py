@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """The start of the RAM loader from the PC (rl_start.js, rl_start_node.mjs). rl_start_test.mjs holds the cases on fakes and is run here with
 images, release files and what ramloader_header.py says of the images; then the command runs as a Node process with the real serial package
-on pseudo terminals, behind which a small fake of the console rows and the loader (the program ramloader-host, loader_on_pty.py) answer.
+on pseudo terminals, behind which a small fake of the console rows and the program ramloader-host (loader_on_pty.py) answer.
 Reads: the files named and the serial package (`npm ci` in toolchain/; without it or without node the test FAILS, it never skips). Writes:
-temporary directories and the build of ramloader-host in ramloader/target. Opens no port of a scope. Exit 0 all passed, 1 not, 2 on an argument. Run: python3 -I toolchain/flash/rl_start_test.py"""
+temporary directories, ramloader/target (the build of the program). Opens no port of a scope.
+Exit 0 all passed, 1 not, 2 on an argument. Run: python3 -I toolchain/flash/rl_start_test.py"""
 import json
 import os
 import pty
@@ -21,7 +22,8 @@ import ramloader_header as H  # noqa: E402
 import ramloader_header_test as HT  # noqa: E402
 from reowon_rig import (  # noqa: E402
     LOADER, loader_image, pin_of, release, tool_copy)
-from loader_on_pty import NODE, EngineUnit, LoaderOnPty, name_port, running_image, unname_port  # noqa: E402
+from loader_on_pty import (  # noqa: E402
+    NODE, EngineUnit, LoaderOnPty, name_port, running_image, unname_port)
 from reowon_test import node, one_sentence  # noqa: E402
 
 # Runs startCommand (from `module`) with the real serial package; only the list of the ports is made here: [path, vendor id, product id] of
@@ -155,14 +157,16 @@ class PtyStarter:
 
 def start(directory, ports, *args, img=LOADER, change=None):
     """The command with a release file whose loader is `img`, by a copy of the tool whose pin names it; `change` as tool_copy takes it."""
-    module = os.path.join(os.path.dirname(tool_copy(directory, pin_of(img, running_image()), change)), "rl_start_node.mjs")
+    tool = tool_copy(directory, pin_of(img, running_image()), change)
+    module = os.path.join(os.path.dirname(tool), "rl_start_node.mjs")
     return node("--input-type=module", "-e", RUN_JS, module, HERE, json.dumps(ports), "start", release(directory, loader=img)[0], *args)
 
 
 def test_the_cases_on_fakes():
     with tempfile.TemporaryDirectory() as tmp:
         path, good, bad = os.path.join(tmp, "oracle.json"), loader_image(300), bad_crc_image()
-        core, bad_core = (os.path.dirname(tool_copy(tmp, pin_of(img, running_image()))) for img in (good, bad))
+        pins = (pin_of(img, running_image()) for img in (good, bad))
+        core, bad_core = (os.path.dirname(tool_copy(tmp, pin)) for pin in pins)
         files = {"good": release(tmp, "good.upp", good)[0], "bad": release(tmp, "bad.upp", bad)[0],
                  "toolOfBad": os.path.join(bad_core, "rl_start_node.mjs")}
         with open(path, "w", encoding="utf-8") as f:
