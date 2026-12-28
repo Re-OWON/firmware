@@ -20,7 +20,7 @@ pub fn table_guard_session(
     if !configured {
         disk.unplugged();
     } else if disk.is_unprotected() {
-        disk.attached();
+        disk.arm_table_guard(None);
     } else if disk.replug_due() {
         disk.arm_table_guard(fat::TableGuard::find(&mut Drive::boot(flash, port, kick)));
         // the data start of the volume the host now sees (BPB): below it a firmware write is

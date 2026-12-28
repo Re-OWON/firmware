@@ -27,6 +27,8 @@ const STALE: (u8, u8) = (0x06, 0x28);
 const PROTECTED: (u8, u8) = (0x07, 0x27);
 const ABORTED: (u8, u8) = (0x0B, 0x00);
 const INVALID_FIELD: (u8, u8) = (0x05, 0x24);
+const INVALID_OPCODE: (u8, u8) = (0x05, 0x20);
+const NO_MEDIUM: (u8, u8) = (0x02, 0x3A);
 /// SET_CONFIGURATION(1)
 const SET_CONFIGURATION: [u8; 8] = [0x00, 0x09, 1, 0, 0, 0, 0, 0];
 const PACKETS_PER_BLOCK: usize = SECTOR_SIZE / PACKET;
@@ -730,6 +732,21 @@ fn a_command_whose_data_phase_does_not_fit_ends_with_an_error() {
         assert_eq!(pc.sense(), INVALID_FIELD, "{what}");
         assert_eq!(pc.unit_ready(), Some((PASSED, 0)), "{what}: the next command");
     }
+}
+
+/// REQUEST SENSE gives the reason of the last failure once. While the scope holds the block of a
+/// failed status write the PC sees no medium: the answer is NOT READY, and the reason stays.
+#[test]
+fn request_sense_tells_the_reason_once_and_keeps_it_while_there_is_no_medium() {
+    let mut pc = Pc::new();
+    assert!(pc.block(&[0xFF; 10], 0, false));
+    assert_eq!(pc.status(), Some((FAILED, 0)), "an unknown command");
+    pc.disk.lend_keep(|_, _| ((), true)).expect("the drive is free");
+    assert_eq!(pc.sense(), NO_MEDIUM);
+    assert_eq!(pc.sense(), NO_MEDIUM, "told at each request");
+    pc.disk.lend_keep(|_, _| ((), false)).expect("the drive is free");
+    assert_eq!(pc.sense(), INVALID_OPCODE, "the reason from before");
+    assert_eq!(pc.sense(), (0, 0), "told once");
 }
 
 /// A WRITE of two blocks whose PC announces fewer bytes to USB: whole packets, a short last packet,
