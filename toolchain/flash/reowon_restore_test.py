@@ -365,7 +365,7 @@ def main():
         print("FAIL: node is not installed; reowon_restore_test.py runs reowon.mjs and never skips")
         return 1
     tests = [(name, fn) for name, fn in globals().items() if name.startswith("test_")]
-    after_an_install()                                   # once, before the cases that share it go side by side
+    after_an_install()               # made once, before the cases go side by side
     passed = 0
     with concurrent.futures.ThreadPoolExecutor(3) as pool:
         for good, told in pool.map(outcome, *zip(*tests)):
