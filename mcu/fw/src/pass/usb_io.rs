@@ -52,8 +52,8 @@ pub(crate) fn pass_usb_service(
 /// left, else it starts the wait of the query that suspended just now; `usb_resume_read` ends it. A
 /// record (`Need::Record`) is the caller's to take: its channel is returned. The event list's table
 /// moves to the page a `:DECode:DATA?` asks (the job re-decodes); on a full reply buffer the
-/// partial reply leaves (USBTMC: transfers without EOM; the CDC queue drains anyway). (Named pass_*:
-/// runs on every pass, hot by the memory.x pattern.)
+/// partial reply leaves (USBTMC: transfers without EOM; the CDC queue drains anyway).
+/// Named pass_*: runs on every pass, hot by the memory.x pattern.
 fn pass_wait_start(
     usb: &mut UsbState,
     ui: &mut UiState,

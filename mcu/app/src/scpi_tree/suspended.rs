@@ -19,8 +19,8 @@ pub enum Need {
 }
 
 /// The one wait of a message between its runs. `:DECode:DATA?` takes it, so every run starts from
-/// `Idle`; a message that is dropped leaves no wait (fw pass/usb_io.rs `pass_wait_start`: `Idle` while
-/// no message is suspended).
+/// `Idle`; a message that is dropped leaves no wait (fw pass/usb_io.rs `pass_wait_start`: `Idle`
+/// while no message is suspended).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Suspended {
     /// No query waits.
