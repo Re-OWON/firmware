@@ -77,7 +77,7 @@ entries name the tool that is missing here.
 | `facade/` | host register interface v3 (`tb_v3.py` runs the Python source under amaranth.sim) | `verify.sh` | long run |
 | `native/` | `mk_fields_vh.py BLOCK` (settings record -> `fields.vh` of the block's tb); `--prefix P --vec NAME` adds a second block to the same tb (readout: `recorder --prefix R --vec rset` -> `fields_rec.vh`: `RF_*` / `RS_*` / `RSETTINGS_W` / `RSTATUS_W`, no `CMD_W` / `C_*` / `WS_*`) | - | - |
 | `chip/` | whole chip: tb + budget synth (`verify.sh`), place and route + bitstream + timing (`pnr.sh`) | see below | long run; synthesis and the chip flow need the build tools |
-| `restore/` | restore chip (`HDS_IMAGE=restore`): bus rows, reload trigger, LCD scan, fixed pin levels; writes one frame of the LCD pins | `verify.sh` | local |
+| `restore/` | restore chip (`HDS_IMAGE=restore`): bus rows, reload trigger, LCD scan, the text on it, fixed pin levels; writes one frame of the LCD pins | `verify.sh` | local |
 | `cosim/` | Verilator model of the top for co-simulation (`build.sh`, `cosim_top.v`, `cosim_new.py`, `vl_tie.py`) | `build.sh` | long run; needs Verilator |
 | `v3stim/` | MCU register write lists replayed on the cosim model (`run.sh`, `replay.py`, `truth.py` with one `truth_<family>.py` per row family, see "Rows of truth.py", `truth_selftest.py`, `model_compare.py`) | `run.sh` | not runnable here (see below) |
 | `selftests.sh` | the self-tests of the checkers in this directory (`all.sh` calls it first) | `selftests.sh` | |

@@ -7,11 +7,12 @@ from amaranth.hdl import Module, Mux, ResetSignal, Signal
 from amaranth.lib import wiring
 from amaranth.lib.wiring import In, Out, connect
 
-from . import regmap_v3
+from . import regmap_v3, restore_text
 from .cdc import cross_flag
 from .clock_table import HIER, RESTORE_GCLKS
 from .clocks import LOCK_STABLE, add_gclks, add_pll3
 from .compose import H_START, H_SYNC, H_TOTAL, HEIGHT, V_START, V_SYNC, V_TOTAL, WIDTH, within
+from .eg4 import block_ram, read_port
 from .multiboot import MultibootTrigger
 from .pads import BOARD_PINS, IMAGE_ID, LCD_DE, LCD_F8, LCD_HSYNC, LCD_ON_DELAY, LCD_RGB, LCD_VSYNC, PAD_OF_BIT
 from .pads import REG_ID, REG_READY
@@ -72,6 +73,12 @@ class RestoreClocks(wiring.Component):
 Picture = wiring.Signature({"rgb": Out(16), "hsync": Out(1), "vsync": Out(1), "de": Out(1), "lcd_on": Out(1), "backlight": Out(1)})
 
 
+def text_words():
+    """the power-up bits of the text memory: 256 per bitmap row, the left column first"""
+    return [word >> (restore_text.COLUMNS - 1 - x) & 1 if x < restore_text.COLUMNS else 0
+            for word in restore_text.BITMAP for x in range(256)]
+
+
 class RestorePicture(wiring.Component):
     """The LCD scan of compose.py with the picture of this image, the LCD-on pin and the backlight.
     All outputs are registers of `lcd`; the pins show a position one clock later"""
@@ -89,9 +96,16 @@ class RestorePicture(wiring.Component):
         with m.If(line_end):
             m.d.lcd += line.eq(Mux(line == V_TOTAL - 1, 0, line + 1))
 
-        # the pixel at (hpos, line): 1 = white, 0 = black.
-        # TODO: drive it from the bitmap of the two text lines when that exists; undriven = black
+        # the pixel at (hpos, line): 1 = white, 0 = black. One bit of the bitmap is 2 x 2 pixels, 256 bits
+        # of the memory hold a row; the memory answers one clock after its address, so the address is
+        # that of the next column. In text_row the bits from 6 on are 0 only in the 64 lines of the text
+        m.submodules.text_bits = bits = block_ram(1, 256 * len(restore_text.BITMAP), text_words())
+        text = read_port(bits, "text", "lcd")
+        next_column, text_row = Signal(9, name="next_column"), Signal(range(V_TOTAL), name="text_row")
         text_pixel = Signal(name="text_pixel")
+        m.d.comb += [next_column.eq(hpos + 1 - H_START), text_row.eq(line - (V_START + restore_text.TOP)),
+                     text.addr.eq(Cat(next_column[1:], text_row[1:6])), text.en.eq(1),
+                     text_pixel.eq(text.data & (text_row[6:] == 0))]
 
         vsync = Signal(name="vsync_here")                # changes at the hpos before hsync
         with m.If(hpos == H_SYNC[0] - 2):

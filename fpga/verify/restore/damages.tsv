@@ -34,7 +34,10 @@ restore.py	within(line, V_SYNC)	within(line, (V_SYNC[0], V_SYNC[1] + 1))	main	LC
 restore.py	H_START + WIDTH - 1	H_START + WIDTH - 2	main	LCD data enable pin
 
 # white outside the picture
-restore.py	(de & text_pixel)	(~de)	main	LCD colour is not black outside the picture
+restore.py	(de & text_pixel)	(~de)	main	LCD colour is not the two text lines, white on black
+
+# the text one pixel to the right
+restore.py	next_column.eq(hpos + 1 - H_START)	next_column.eq(hpos - H_START)	main	LCD colour is not the two text lines, white on black
 
 # the LCD-on pin rises one clock early
 restore.py	init=LCD_ON_DELAY)	init=LCD_ON_DELAY - 1)	main	lcd_18 does not rise LCD_ON_DELAY pixel clocks after the start of the scan
