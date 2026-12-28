@@ -1,15 +1,6 @@
 #!/usr/bin/env bash
 # Trigger: three testbenches on a build with small counters (emit_tb.py), damages, quick synthesis
-# of the full-size build.
-#   block        tb_trigger.v: arm / event logic, levels, means, auto timeout, force, holdoff
-#   block_short  the same without its holdoff row of 2^20 clocks (damages)
-#   ref          tb_trigger_ref.v: replays the vectors of ref_model.py, a cycle model of every trigger type
-#   spi          tb_trigger_spi.v: replays mcu/testdata/trigger_spi.txt, SPI words at clock periods of 16 clocks to 1 ms with
-#                the hits that the firmware's decoder gives (mcu/scope-core/src/serial_rows/spi_pause.rs), and the first
-#                word after a settings write. spi_file.py compares the same hits with the pause rule of ref_model.py
-#   spi_short    the same up to a period of 1 us (damages)
-# ref_model.py needs mcu/testdata/trigger_serial.txt. It also regenerates the vector file (12 MB,
-# not published) that the firmware's host test replays: a difference fails the run. Damages that
+# of the full-size build. The runs: fpga/verify/trigger/README.md. Needs mcu/testdata. Damages that
 # must be caught: damages.tsv. Checks per undamaged run: checks.tsv. Exit 0 only when the last line
 # is `VERDICT trigger PASS ...` (format: fpga/verify/README.md). Run from the directory that holds
 # fpga/, toolchain/ and mcu/:

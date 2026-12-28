@@ -1,16 +1,8 @@
-// trigger reference tb: replays the seeded random vectors of fpga/verify/trigger/ref_model.py
-// (every type 0-5 x condition x DUAL / SINGLE, holdoff, arm / force) on the tb build and compares
-// event / idx / lane / forced every clock with the model's expectation. Clock entry t is driven
-// before posedge t; the event register after posedge t is checked at the following negedge (beat
-// t - (REF_LATENCY - 1) and its idx; REF_LATENCY comes from ref_model.py). Files from ref_model.py:
-// ref_clk.hex ([7:0] lane a, [15:8] lane b, [16] single, [17] arm, [18] cmd_force, [19] vector
-// start, [20] event, [21] lane, [22] forced, [39:24] vector), ref_set.hex (per vector: [3:0]
-// trig_type, [35:4] time, [67:36] holdoff, hi1 lo1 hi2 lo2 from bit 68 (8 bits each), [100] source,
-// [101] slope, [191:128] ser_pattern, [255:192] ser_mask, [270:256] ser_cfg, [295:288] check group:
-// 0 or the number of a group of rows with written-out expectations, ref_model.py G_*, [296]
-// qualifier on, [297] qualifier level low), ref_n.vh. One "BAD" line per mismatch, RESULT at the
-// end. The type 6 vectors (from REF_SER_START on) start from one rst clock (the model restarts from
-// power-up there).
+// Trigger against its reference model: replays the seeded vectors of ref_model.py (every type x
+// condition x DUAL / SINGLE, holdoff, arm / force) on the build with small counters and compares
+// event, idx, lane and forced in every clock with the expectation of the model. The files
+// ref_clk.hex, ref_set.hex and ref_n.vh and the clock convention: fpga/verify/trigger/README.md.
+// One "BAD" line per mismatch, RESULT at the end.
 `timescale 1ns/1ps
 `include "fields.vh"
 `include "ref_n.vh"
