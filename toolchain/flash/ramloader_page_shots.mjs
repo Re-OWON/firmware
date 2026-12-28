@@ -167,6 +167,11 @@ const BUILDERS = {
     return p.c.state;
   },
   "14_first_install_ready": async () => (await firstInstallPage()).c.state,
+  "32_display_not_tested": async () => {
+    const p = await page(undefined, await originalUnit((internal) => internal.set([0, 1], RL.DISPLAY_AT.type1)));
+    await p.ok(p.c.connect()); await p.ok(p.c.backupFolder(new MemDir())); await p.ok(p.c.chooseRelease(releaseFile()));
+    return p.c.state;
+  },
   "15_writing_bootloader": async () => {
     let shown = null;
     const p = await firstInstallPage((s) => { if (!shown && s.progress && s.progress.what === "commit") shown = snapshot(s); });
