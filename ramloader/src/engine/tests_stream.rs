@@ -361,9 +361,9 @@ fn an_fpga_image_without_our_header_is_written_to_slot_a_with_the_original_flag(
 }
 
 #[test]
-fn the_original_flag_opens_no_area_but_the_app_and_fpga_slot_a() {
+fn the_original_flag_opens_no_area_but_the_bootloader_the_app_and_fpga_slot_a() {
     let img = original_fpga_image();
-    for area in [Area::Drive, Area::FpgaB, Area::Boot] {
+    for area in [Area::Drive, Area::FpgaB] {
         let mut eng = ready();
         let sent = Sent { flags: ORIGINAL | UNFREEZE, ..Sent::check(area, &img) };
         let refused = sent.rest(&mut eng, 0).unwrap_err().0;

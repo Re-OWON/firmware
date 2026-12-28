@@ -107,12 +107,14 @@ impl Windows {
 
 /// The shapes of a write, each with its own erase unit and validity mark: the APP image (pages of
 /// 2 KB, the record last), the app of the original layout (pages of 2 KB, its two vector words
-/// last), the user drive (sectors of 4 KB, no mark) and an FPGA image (64 KB blocks programmed in
-/// 4 KB windows, the block-0 header last).
+/// last), the original bootloader with all that lies below its app (pages of 2 KB, page 0 last),
+/// the user drive (sectors of 4 KB, no mark) and an FPGA image (64 KB blocks programmed in 4 KB
+/// windows, the block-0 header last).
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Shape {
     App,
     OriginalApp,
+    OriginalBoot,
     Drive,
     Fpga,
 }
@@ -122,7 +124,7 @@ impl Shape {
     /// (APP), a sector (drive) or a 4 KB slice of a 64 KB block (FPGA).
     fn step(self) -> u32 {
         match self {
-            Shape::App | Shape::OriginalApp => layout::PAGE,
+            Shape::App | Shape::OriginalApp | Shape::OriginalBoot => layout::PAGE,
             Shape::Drive => layout::DRIVE_SECTOR,
             Shape::Fpga => WINDOW as u32,
         }
@@ -181,7 +183,8 @@ impl Stream {
 /// tables of the last CHECK. Borrowed
 /// by `Engine` as a `&mut Scratch`, taken once as a `&'static mut` at start-up.
 pub struct Scratch {
-    /// The current window (and a scratch for the proof).
+    /// The current window (and a scratch for the proof). A stream of pages fills its lower half;
+    /// the upper half keeps page 0 of the original bootloader until it is written last.
     buf: [u8; WINDOW],
     /// A READ reply and the flash sub-chunks of compare and read-back.
     chunk: [u8; CHUNK],
@@ -212,6 +215,10 @@ pub struct Engine<'a, D> {
     /// bootloader write makes it true: the marker is in the flash then.
     ours: Option<bool>,
     unfinished: AreaSet,
+    /// The app of the original layout is whole in the flash: a WRITE of it finished since this
+    /// loader started and no APP write erased anything since. The original bootloader is written
+    /// behind it only.
+    original_app: bool,
     stream: Option<Stream>,
     checked: Option<Checked>,
     boot: BootImage,
@@ -228,6 +235,7 @@ impl<'a, D: Device> Engine<'a, D> {
             proof_ok: false,
             ours: None,
             unfinished: AreaSet::new(),
+            original_app: false,
             stream: None,
             checked: None,
             boot: BootImage::Empty,

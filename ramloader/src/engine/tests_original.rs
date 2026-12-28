@@ -1,6 +1,6 @@
 //! Host tests of the way back to the original firmware: its app as a flagged APP stream, with a
 //! power cut at every flash operation, and each refusal of the flag, the range, the CRC, the
-//! vectors and a page 0 without a bootloader.
+//! vectors and a page 0 without a bootloader. Its bootloader, the last stream, is in `boot`.
 
 use super::double::{Fake, LOADER_IMAGE, OpKind, Torn, zlib};
 use super::tests::{Bytes, app_image, check, pattern, prove, ready, write};
@@ -9,6 +9,8 @@ use crate::app_start::{self, ORIGINAL_APP_BASE};
 use crate::layout::{self, APP_BASE, FLASH_BASE, PAGE, Space};
 use crate::protocol::{Area, Chunk, DATA_MAX, Handler, ORIGINAL, Reason, Reply, Request, Stage};
 use std::boxed::Box;
+
+mod boot;
 
 type Loader = Engine<'static, Fake>;
 type Answer = Result<Stage, (Reason, u32)>;
