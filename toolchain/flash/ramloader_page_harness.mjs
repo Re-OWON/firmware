@@ -1,6 +1,7 @@
 // What the cases of the page tests share: the page's own core (the files its script tags name) on the engine of the loader (ramloader-host, a unit
 // of ramloader/host/engine_unit.mjs) through the fakes of ramloader_page_rig.mjs, a page connected to a unit, and the run of the cases.
 // ramloader_page_test.py gives the arguments: HTML path, oracle JSON path, path of ramloader-host, a directory for its chip files. Opens no port.
+import {fork} from "node:child_process";
 import {readFileSync, writeSync} from "node:fs";
 import {createHash} from "node:crypto";
 import assert from "node:assert/strict";
@@ -161,31 +162,92 @@ export const NO_FIRMWARE = "The scope has a new bootloader but no complete firmw
 export const REST_LEFT = "Take a new backup into another folder, then press Install: the rest is written.";
 
 // ---------------------------------------------------------------- run
-const CASE_SECONDS = 100;           // a case takes a few seconds; below NODE_SECONDS of ramloader_page_test.py
+const CASE_SECONDS = 60;            // about ten times the slowest case; a run with one case that hangs still ends within NODE_SECONDS of ramloader_page_test.py
+const WORKERS = 4;                  // each is a node process and its engine, which take turns: about one processor
 const say = (text) => writeSync(1, text);
+const secondsSince = (t0) => ((performance.now() - t0) / 1000).toFixed(2);
 
-// `fn` or, after CASE_SECONDS, a failure: a case may wait for something that never comes.
-async function inTime(fn) {
-  let timer;
-  const late = new Promise((resolve, reject) => { timer = setTimeout(() => reject(Object.assign(new Error(`no end after ${CASE_SECONDS} s`), {hangs: true})), CASE_SECONDS * 1000); });
-  try { await Promise.race([fn(), late]); } finally { clearTimeout(timer); }
+/* A worker: the same test file in a process of its own, on chip files of its own. It runs the case whose index it is sent and sends the error
+   or null. The unit is off before each case, so a case that does not begin with a new one fails and none depends on the case before it.
+   The worker ends when it is sent null, and at once when the run that gives it the cases is gone. */
+function serveCases() {
+  process.on("disconnect", () => process.exit(1));
+  process.on("message", async (index) => {
+    if (index === null) process.exit(0);
+    let error = null;
+    try { await CASES[index][1](); } catch (err) { error = String(err && err.stack || err); }
+    await unit.close();
+    process.send({error});
+  });
 }
 
-/* Runs the cases (RL_PAGE_CASE = a part of the names) and ends the process. The name is out before its case starts, so it is the last line when
-   the whole run is stopped; a case that hangs ends the run, because the unit is still in its hands. */
-export async function runCases() {
-  const started = performance.now(), chosen = CASES.filter(([name]) => name.includes(process.env.RL_PAGE_CASE || ""));
-  let failures = 0, ran = 0;
-  for (const [name, fn] of chosen) {
-    const t0 = performance.now();
-    ran++;
-    say(`${name} ... `);
-    try { await inTime(fn); say(`ok ${((performance.now() - t0) / 1000).toFixed(2)} s\n`); } catch (err) {
-      failures++; say(`FAIL\n${err && err.stack || err}\nFAIL ${name}\n`);
-      if (err && err.hangs) break;
-    }
+/* The cases `chosen` (indices of CASES), given to the workers one by one. The verdicts are said in the order of the files, each when all before
+   it are known. A worker whose case does not end in CASE_SECONDS is killed, because its unit is still in the hands of the case; the cases
+   after it get a new worker. */
+class CaseRun {
+  constructor(chosen) {
+    this.chosen = chosen; this.verdicts = []; this.given = this.said = this.failures = this.hired = 0; this.workers = new Set();
+    for (let i = 0; i < Math.min(WORKERS, chosen.length); i++) this.hire();
   }
-  say(`ramloader_page_test: ${ran - failures} of ${chosen.length} cases passed (${CASES.length} in the files) in ${((performance.now() - started) / 1000).toFixed(1)} s\n`);
-  if (!failures) await unit.close();
-  process.exit(failures || !ran ? 1 : 0);
+
+  hire() {
+    const [html, oracle, engine, chips, ...rest] = process.argv.slice(2);
+    const worker = {process: fork(process.argv[1], [html, oracle, engine, `${chips}_${++this.hired}`, ...rest]), at: null, late: false};
+    this.workers.add(worker);
+    worker.process.on("message", ({error}) => { this.judge(worker, error); this.give(worker); });
+    worker.process.on("exit", (code, signal) => this.left(worker, signal ?? `exit code ${code}`));
+    this.give(worker);
+  }
+
+  // The next case for the worker (`at` in `chosen`), or null: its end.
+  give(worker) {
+    worker.at = this.given < this.chosen.length ? this.given++ : null;
+    worker.since = performance.now();
+    clearTimeout(worker.timer);
+    worker.timer = setTimeout(() => { worker.late = true; worker.process.kill("SIGKILL"); }, CASE_SECONDS * 1000);
+    worker.process.send(worker.at === null ? null : this.chosen[worker.at], () => {});       // to a worker that is gone: its exit is told
+  }
+
+  left(worker, how) {
+    clearTimeout(worker.timer);
+    this.workers.delete(worker);
+    const why = worker.late ? `no end after ${CASE_SECONDS} s` : `its process ended: ${how}`;
+    if (worker.at !== null) this.judge(worker, why);
+    else if (how !== "exit code 0") { this.failures++; say(`FAIL a worker without a case: ${why}\n`); }
+    if (this.given < this.chosen.length) this.hire();
+    else if (!this.workers.size) this.end();
+  }
+
+  judge({at, since}, error) {
+    const name = (i) => CASES[this.chosen[i]][0];
+    this.verdicts[at] = error === null ? `ok ${secondsSince(since)} s` : `FAIL\n${error}\nFAIL ${name(at)}`;
+    if (error !== null) this.failures++;
+    for (; this.verdicts[this.said]; this.said++) say(`${name(this.said)} ... ${this.verdicts[this.said]}\n`);
+  }
+
+  // Stopped from outside: the cases in the hands of the workers have failed. Every case given has a verdict then, so all of them are said.
+  stop() {
+    for (const worker of this.workers) {
+      worker.process.removeAllListeners("exit");
+      worker.process.kill("SIGKILL");
+      if (worker.at !== null) this.judge(worker, "stopped before its end");
+    }
+    this.end();
+  }
+
+  end() {
+    const all = this.said === this.chosen.length && this.said > 0;
+    say(`ramloader_page_test: ${this.said - this.failures} of ${this.chosen.length} cases passed (${CASES.length} in the files) in ${secondsSince(0)} s\n`);
+    process.exit(all && !this.failures ? 0 : 1);
+  }
+}
+
+/* Runs the cases of the test file that calls it (RL_PAGE_CASE = a part of the names), WORKERS at a time, and ends the process with 1 when one
+   failed or none ran. SIGTERM ends the run early and names the cases that had not ended. */
+export async function runCases() {
+  await unit.close();
+  if (process.send) { serveCases(); return; }
+  const run = new CaseRun([...CASES.keys()].filter((index) => CASES[index][0].includes(process.env.RL_PAGE_CASE || "")));
+  if (!run.chosen.length) run.end();
+  process.on("SIGTERM", () => run.stop());
 }
