@@ -23,7 +23,8 @@ import ramloader_model as M  # noqa: E402
 import ramloader_pin as P  # noqa: E402
 import ramloader_wire as W  # noqa: E402
 from ramloader_port_test import FakeSerialModule  # noqa: E402
-from ramloader_test import blob, raises, run_tests  # noqa: E402
+from ramloader_model import blob, boot_blob  # noqa: E402
+from ramloader_test import raises, run_tests  # noqa: E402
 
 GOOD = json.loads(M.MODEL_PIN)
 
@@ -179,11 +180,11 @@ def unit_session():
     return serial, session
 
 
-BOOT_DATA = b"boot" * 8
+BOOT_DATA = boot_blob(512)
 ONE_PIECE = {
-    "WRITE": struct.pack("<BBIIII", W.AREAS["drive"], 0, 0, 0, 32, zlib.crc32(BOOT_DATA)) + BOOT_DATA,
-    "BOOT": struct.pack("<BBIIII", W.AREAS["boot"], 0, 0, 0, 32, zlib.crc32(BOOT_DATA)) + BOOT_DATA,
-    "COMMIT": struct.pack("<II", 32, zlib.crc32(BOOT_DATA)),
+    "WRITE": struct.pack("<BBIIII", W.AREAS["drive"], 0, 0, 0, len(BOOT_DATA), zlib.crc32(BOOT_DATA)) + BOOT_DATA,
+    "BOOT": struct.pack("<BBIIII", W.AREAS["boot"], 0, 0, 0, len(BOOT_DATA), zlib.crc32(BOOT_DATA)) + BOOT_DATA,
+    "COMMIT": struct.pack("<II", len(BOOT_DATA), zlib.crc32(BOOT_DATA)),
 }
 
 
@@ -291,7 +292,7 @@ def test_a_loader_whose_code_changed_refuses_the_commit():
     session.prove(zlib.crc32(port.model.unit.bytes_of("internal", 0, M.INTERNAL_BYTES)))
     before = port.model.unit.bytes_of("boot", 0, 0x6000)
     port.model.image_changed = True
-    err = raises(R.Refused, lambda: session.boot_image(blob(5000)), "has changed since its start", "90d2461a")
+    err = raises(R.Refused, lambda: session.boot_image(boot_blob(5000)), "has changed since its start", "90d2461a")
     assert W.REASONS[err.reason] == "ImageChanged" and port.model.unit.bytes_of("boot", 0, 0x6000) == before
 
 

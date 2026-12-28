@@ -25,7 +25,7 @@ def main():
         with open(oracle, "w") as f:
             json.dump(T.oracle(), f)
         run = subprocess.run([node, os.path.join(HERE, "ramloader_page_shots.mjs"), T.page_for_the_model(tmp), oracle,
-                              os.path.join(HERE, "ramloader_model.py"), os.path.abspath(sys.argv[1]), os.path.join(tmp, "html"), chrome],
+                              os.path.join(HERE, "ramloader_model_server.py"), os.path.abspath(sys.argv[1]), os.path.join(tmp, "html"), chrome],
                              timeout=170, check=False)
     return run.returncode
 
