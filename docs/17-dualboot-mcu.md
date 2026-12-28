@@ -103,8 +103,8 @@ request of a host. It is the one path to install, update, repair and restore a u
 code: the app and the bootloader write neither the internal flash nor the FPGA flash. Its source is a workspace of its own,
 `ramloader/`; frame, commands, error replies and size are in `ramloader/README.md`.
 
-Host side: today a tool of the authors' toolchain (not published). Planned, not built: one JavaScript implementation of the
-protocol, used by a web page (Web Serial) and by a command line tool, `reowon.mjs`.
+Host side: one JavaScript implementation of the protocol (`toolchain/flash/rl_wire.js`, `rl_session.js`), used by a web page (Web
+Serial, `toolchain/flash/ramloader.html`) and by a command line tool, `toolchain/flash/reowon.mjs`. Neither has run on a scope yet.
 
 An SWD probe is a development tool (app flash, dump, restore of the bootloader), not a path for users.
 
@@ -114,7 +114,7 @@ Status:
   gave the same ten CRC-32s.
 - Not yet run on a scope: every write (APP, FPGA, DRIVE, BOOT with COMMIT, the way back), the backup proof, and the start from
   our app and from our bootloader. The code and its host tests are in the tree.
-- Open: a host tool that sends the way back.
+- The way back is sent by `reowon.mjs restore`; the page does not offer it.
 
 ### Starting the loader
 

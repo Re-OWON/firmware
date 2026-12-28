@@ -10,7 +10,7 @@ relative to this directory.
 | `fpga/` | the FPGA design in Amaranth (`fpga/hds307s/`, one module per block) with its testbenches (`fpga/verify/`) | Verilog of the chip; start with `fpga/README.md` |
 | `mcu/` | the MCU application, a Rust workspace (`no_std`, GD32F303) and the host-side screen renderer `mcu/host` | `cd mcu && cargo build --release -p hds307s-fw`; see `mcu/README.md` |
 | `docs/` | specifications of the blocks, register map, flash layout, glossary | |
-| `toolchain/` | the few tools that the builds above call | |
+| `toolchain/` | the few tools that the builds above call, and the installer: the page `flash/ramloader.html` and the command line tool `flash/reowon.mjs` | |
 | `scripts/` | `check-no-vendor.sh`, a guard for commits | |
 
 To put the firmware on a scope, and to go back to the original one: [docs/INSTALL.md](docs/INSTALL.md).
@@ -46,7 +46,7 @@ The MCU: `cd mcu && cargo build --release -p hds307s-fw`, see `mcu/README.md`.
 ## What is missing
 
 - The scripts that connect the yosys, nextpnr and prjeagle forks into one flow, the script that makes the chip data from your
-  vendor tool, and the packaging and flashing tools. A bitstream cannot be built from this tree: the design is published, the yosys, nextpnr and prjeagle forks are not.
+  vendor tool, and the tools that pack a release. A bitstream cannot be built from this tree: the design is published, the yosys, nextpnr and prjeagle forks are not.
 - Data of the instrument: images, dumps and recordings. Host tests that read them (`mcu/testdata/TABLE.BIN`,
   the master record of the calibration, the recordings of the arbitrary-waveform generator, recorded vectors) build here and are ignored (`ignored, needs FILE, not published`).
   `reported.bin` is read by no test.
