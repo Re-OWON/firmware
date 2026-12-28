@@ -145,8 +145,8 @@ SECTIONS
        The methods of Gated itself (`5imageINtB..`) still match. */
     *(.text.*_7fpgamap[0-46-9]* .text.*_7fpgamap5[!i]* .text.*_7fpgamap5i[!m]*
       .text.*_7fpgamap5image[!5]*);
-    /* DSP, registers, key policy, readouts, drawing */
-    *(.text.*_10scope_core[0-9]* .text.*_4regs[0-9]* .text.*_3app8controls*
+    /* DSP, CRC32, registers, key policy, readouts, drawing */
+    *(.text.*_10scope_core[0-9]* .text.*_5crc32[0-9]* .text.*_4regs[0-9]* .text.*_3app8controls*
       .text.*_3app12readout_view*);
     *(.text.*_2ui[0-9N]* .text.*17embedded_graphics* .text.*22embedded_graphics_core*);
     /* core, float and integer helpers, memory copies */
