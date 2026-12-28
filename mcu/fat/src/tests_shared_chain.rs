@@ -263,3 +263,32 @@ fn a_cut_of_a_file_of_its_own_clusters_writes_the_entry_then_the_fat() {
     v.shrink_file(&mut m, &mut buf, "", &was, S).unwrap();
     assert_eq!(m.writes, [dir, v.fat]);
 }
+
+/// A PC can leave an entry of 0 bytes that has a cluster: a chain for 0 bytes is refused before the
+/// first write, whoever has the cluster.
+#[test]
+fn a_file_of_0_bytes_with_a_cluster_is_refused_and_stays() {
+    for (meet, folder) in SHAPES {
+        let (mut m, v, _) = drive_with(meet, folder);
+        let mut buf = [0u8; SECTOR];
+        let file = v.lookup(&mut m, NAME).unwrap().unwrap();
+        let empty = Entry { size: 0, ..file };
+        v.put_entry(&mut m, &mut buf, &empty).unwrap();
+        m.writes.clear();
+        assert_eq!(v.mend_chain(&mut m, &mut buf, empty), Err(Error::OutOfRange));
+        assert_eq!(v.replace_len(&mut m, &mut buf, NAME, 0), Err(Error::OutOfRange));
+        assert_eq!(v.open_len(&mut m, &mut buf, NAME, 0), Err(Error::OutOfRange));
+        assert_eq!(m.writes, [], "{meet:?} {folder}");
+    }
+    let mut m = drive();
+    let v = Volume::mount(&mut m).unwrap();
+    let mut buf = [0u8; SECTOR];
+    let own = v.create_len(&mut m, &mut buf, "", NAME, S).unwrap();
+    let empty = Entry { size: 0, ..own };
+    v.put_entry(&mut m, &mut buf, &empty).unwrap();
+    m.writes.clear();
+    assert_eq!(v.mend_chain(&mut m, &mut buf, empty), Err(Error::OutOfRange));
+    assert_eq!(v.replace_len(&mut m, &mut buf, NAME, 0), Err(Error::OutOfRange));
+    assert_eq!(v.open_len(&mut m, &mut buf, NAME, 0), Ok((empty, false)), "its own: as it is");
+    assert_eq!(m.writes, []);
+}
