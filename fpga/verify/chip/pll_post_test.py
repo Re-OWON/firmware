@@ -274,9 +274,9 @@ def remove(name):
     return lambda run: os.rename(os.path.join(run, name), os.path.join(run, name + ".gone"))
 
 
-def without(terms, name):
+def without(terms, name, decoded="tiles/decoded.json"):
     """a damage of tiles/decoded.json: a tile loses one term"""
-    return edit("tiles/decoded.json", lambda d: d[terms]["terms"].remove(name))
+    return edit(decoded, lambda d: d[terms]["terms"].remove(name))
 
 
 def passes():
@@ -440,6 +440,150 @@ def void_pin_compare():
              reset_from("pll0_rst", ["const", "vcc"], f) for f in (ours, stock))))
 
 
+def tile_terms(tile, *more, only=None, name="tiles/decoded.json"):
+    """a damage: a tile has more terms, or `only` these"""
+    return edit(name, lambda d: d[tile].update(
+        terms=(d[tile]["terms"] if only is None else only) + list(more)))
+
+
+def raw_bits(cell, bits, side=""):
+    """a damage: another raw record of a PLL, of a reference design with side = its directory"""
+    return lambda run: write("%s/%sdump/bram/t1_id00%s.bin" % (run, side, cell[3]),
+                             raw_record(bits))
+
+
+STOCK_DIR, HOME_DIR = "oracles/stock_factory/", "oracles/g4p_T7_x40y0/"
+STOCK_PLL0 = "PLL FAIL u_clocks.pll0 on X0Y0/PLL vs stock pll0 x0y0: "
+ORACLE = "PLL FAIL u_clocks.pll3 on X40Y0/PLL: tile/pins differ from TD oracle g4p_T7_x40y0: "
+
+
+def declared_pin_ground():
+    """the pib letter of a declared pin is tied to GND exactly where the pin is const gnd. The pin
+    entry is that of a recorded decode (work/fpga/v_burst: pll0 reset at x0y0 a1), the declaration
+    is made up as in declared_pin()"""
+    def lettered(name):
+        return edit(name + "nl/cells.json",
+                    lambda d: d["pll0"]["pins"].update(reset=[[0, 0, "a1"], "in"]))
+    forms = together(lettered(""), lettered(STOCK_DIR),
+                     reset_from("pll0_rst", ["const", "gnd"], STOCK_DIR + "nl/nets.json"))
+    tied = tile_terms("x0y0", "ARCVAL(A1,GND)", name=STOCK_DIR + "tiles/decoded.json")
+    fault = STOCK_PLL0 + "pib %s x0y0 A1 GND %s but declared pin reset form %s"
+    known = pll_ref_cmp.STOCK_DECLARED
+    pll_ref_cmp.STOCK_DECLARED = {
+        **known, "u_clocks.pll0": {"pin:reset": ("fabric", "const gnd", "made up")}}
+    case("declared pin: its letter tied where it is const gnd", ("STOCK ok u_clocks.pll0",), rc=0,
+         forbid=(" FAIL", "VOID", "PIB NOTE"), damage=together(forms, tied))
+    case("declared pin: const gnd, its letter not tied",
+         (fault % ("stock", "False", "const gnd") + "\n",), damage=forms)
+    case("declared pin: fabric, its letter tied", (fault % ("ours", "True", "fabric"),),
+         damage=together(forms, tied, tile_terms("x0y0", "ARCVAL(A1,GND)")))
+    pll_ref_cmp.STOCK_DECLARED = known
+
+
+def ground_ties():
+    """the GND ties of both pib tiles against the factory image"""
+    stock = STOCK_DIR + "tiles/decoded.json"
+    case("pib GND: the same letters", ("STOCK ok u_clocks.pll0",), rc=0, forbid=(" FAIL", "VOID"),
+         damage=together(*(tile_terms(t, "ARCVAL(B4,GND)", name=f) for t in ("x0y0", "x1y0")
+                           for f in ("tiles/decoded.json", stock))))
+    case("pib GND: a letter of ours only", (STOCK_PLL0 + "pib x1y0 GND B4 vs stock x1y0 GND -\n",),
+         damage=tile_terms("x1y0", "ARCVAL(B4,GND)"))
+    case("pib GND: a letter of the factory image only", (
+        STOCK_PLL0 + "pib x0y0 GND - vs stock x0y0 GND B4\n",),
+         damage=tile_terms("x0y0", "ARCVAL(B4,GND)", name=stock))
+
+
+def bits_below_terms():
+    """raw records and unexplained bits; the design of the vendor tool: records differ if and only
+    if the terms do"""
+    case("raw record missing", (STOCK_PLL0 + "raw PLL record missing (ours False, stock True)\n",),
+         damage=remove("dump/bram/t1_id000.bin"))
+    case("oracle: other raw record, equal terms", (
+        ORACLE + "raw PLL record 1 bits differ, terms equal: unexplained\n",), ("stock_factory",),
+         damage=raw_bits("pll3", [5], HOME_DIR))
+    case("oracle: other terms, equal raw record", (
+        ORACLE + "raw PLL record 0 bits differ, terms differ: unexplained\n",), ("stock_factory",),
+         damage=tile_terms("pll_m_x40y0", "MADE_UP", name=HOME_DIR + "tiles/decoded.json"))
+    case("unexplained bits in the factory image", (
+        STOCK_PLL0 + "stock tile x1y0 3 decode mismatches (bits unexplained)\n",),
+         damage=replace(STOCK_DIR + "tiles/tiles.txt", ".tile x1y0 x mismatches=0",
+                        ".tile x1y0 x mismatches=3"))
+
+
+def oracle_differs():
+    """our PLL3 against the vendor tool's design: a damage of that design for each rule"""
+    tiles, nets = HOME_DIR + "tiles/decoded.json", HOME_DIR + "nl/nets.json"
+    direct, arm = "oracles/g4p_T7_x0y71/", "oracles/g1g_T7_x40y71/"
+    case("oracle: another reference input", (
+        ORACLE + "-ARCVAL(REFCLK,REFCLK_10) +ARCVAL(REFCLK,REFCLK_11)\n",), ("stock_factory",),
+         damage=together(raw_bits("pll3", [235], HOME_DIR), tile_terms(
+             "pll_m_x40y0", only=pll_terms("REFCLK_10"), name=tiles)))
+    case("oracle: another reference pad", (
+        "TD oracle g1g_T7_x40y71: ref pad ours gclkiot_4 (20, 71, 1) TD [(22, 71, 1)]\n",),
+         place="arm", damage=edit(arm + "nl/cells.json",
+                                  lambda d: d["pad_iol4_t_x20y71_1"].update(x=22)))
+    case("oracle: other terms of the clock tile", (
+        "g4p_T7_x0y71: -pll_pll_x0y71:MADE_UP +pll_pll_x0y71:ARCVAL(FBCLK,PIO2PLL_4)\n",),
+         place="y71", damage=tile_terms("pll_pll_x0y71", "MADE_UP", name=direct +
+                                        "tiles/decoded.json", only=["ARCVAL(REFCLK,PIO2PLL_4)"]))
+    case("oracle: another clock entry", (ORACLE + "CLK0<- ours GCLKn TD LOCALn\n",),
+         damage=tile_terms("x40y0", only=["ARCVAL(CLK0,LOCAL1)"], name=tiles))
+    case("oracle: another form of a pin", (ORACLE + "reset ours const gnd TD const vcc\n",),
+         damage=reset_from("pll3_rst", ["const", "vcc"], nets))
+    case("oracle: a control pin is open", (
+        "PNR VOID: TD oracle g4p_T7_x40y0 pin stdby open (oracle RTL must tie it)\n",),
+         damage=edit(nets, lambda d: d["gnd"]["sinks"].remove(["pll3", "stdby"])))
+
+
+def factory_differs():
+    """PLL0 against the factory image: a difference that no declaration names"""
+    case("factory image: undeclared terms", (STOCK_PLL0 + "-THEIRS +OURS\n",), damage=together(
+        tile_terms("pll_m_x0y0", "OURS"),
+        tile_terms("pll_m_x0y0", "THEIRS", name=STOCK_DIR + "tiles/decoded.json")))
+    case("factory image: undeclared form of a pin", (
+        STOCK_PLL0 + "pin reset ours fabric stock const gnd\n",),
+         damage=reset_from("pll0_rst", ["const", "gnd"], STOCK_DIR + "nl/nets.json"))
+
+
+def derived_declaration():
+    """PLL3 at x0y71: its declared terms and raw bits come from two designs of the vendor tool"""
+    direct, off = "oracles/g4p_T7_x0y71/", off_terms("u_clocks.pll3")[1]
+    case("pll3: a raw record is missing", ("PNR VOID: pll3 raw records missing: g4p_T7_x40y0\n",),
+         place="y71", damage=remove(HOME_DIR + "dump/bram/t1_id003.bin"))
+    case("pll3: designs of two builds", (
+        "PNR VOID: pll3 derived raw bits [5, 235] outside the reference-select field "
+        "[235, 236, 244, 245] (g4p_T7_x0y71 vs g4p_T7_x40y0 not one build)\n",), place="y71",
+         damage=together(raw_bits("pll3", [5], HOME_DIR), raw_bits("pll3", [5] + off, STOCK_DIR)))
+    # ours without the bit and one more term in the vendor tool's design: no other rule fails
+    case("pll3: the factory image has the declared raw bit too", (
+        "PLL FAIL u_clocks.pll3 on X0Y71/PLL: declared raw bits [235] not TD-backed "
+        "(g4p_T7_x0y71 == stock there)\n",), place="y71", damage=together(
+            raw_bits("pll1", []), raw_bits("pll3", [235] + off, STOCK_DIR),
+            tile_terms("pll_m_x0y71", "MADE_UP", name=direct + "tiles/decoded.json")))
+    case("pll3: a declared term that the vendor tool does not write", (
+        "PLL FAIL u_clocks.pll3 on X0Y71/PLL: declared +ARCVAL(REFCLK,PIO2PLL_4) not in TD "
+        "g4p_T7_x0y71\n",), place="y71",
+         damage=without("pll_m_x0y71", "ARCVAL(REFCLK,PIO2PLL_4)", direct + "tiles/decoded.json"))
+
+
+def reference_unusable():
+    """a reference design that does not decode, and an output declared as off that is in use"""
+    decode_file, off = pll_ref_cmp.eg4_decode.decode, pll_ref_cmp.STOCK_OFF
+
+    def declare_used(_run):
+        pll_ref_cmp.STOCK_OFF = {**off, "u_clocks.pll0": [(0, (), [])]}
+    # eg4_decode.decode returns the exit code of the step that failed
+    pll_ref_cmp.eg4_decode.decode = lambda src, path, log: 1
+    case("reference not decodable", ("PNR VOID: reference toolchain/ext/stock307/fpga.bin not "
+                                     "decodable (", "/oracles/stock_factory/decode.log)\n"),
+         damage=lambda run: write(run + "/" + STOCK_DIR + "src.md5", "of another file"))
+    pll_ref_cmp.eg4_decode.decode = decode_file
+    case("an output declared as off is in use", (
+        "PNR VOID: compare stopped: AssertionError: u_clocks.pll0 output 0 is in use\n",),
+         damage=declare_used)
+    pll_ref_cmp.STOCK_OFF = off
+
+
 def rule_that_stops():
     """a rule that raises or judges nothing never ends in a pass"""
     def raises(_run, _report):
@@ -462,7 +606,9 @@ def rule_that_stops():
 
 def main():
     for group in (passes, moved_rules, changed_behaviour, rules, declared_pin, declared_term,
-                  void_pin_compare, rule_that_stops):
+                  void_pin_compare, declared_pin_ground, ground_ties, bits_below_terms,
+                  oracle_differs, factory_differs, derived_declaration, reference_unusable,
+                  rule_that_stops):
         group()
     print("PLL_POST_TEST %s" % ("FAIL: %d cases" % len(bad) if bad else "PASS"))
     sys.exit(1 if bad else 0)
