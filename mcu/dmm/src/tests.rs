@@ -312,7 +312,7 @@ fn pattern_lines() {
 
 // ---------------------------------------------------------------- plans against a chip model
 
-/// Chip model (C5, C6): a pattern selects the input and resets the function to the group's first;
+/// Chip model: a pattern selects the input and resets the function to the group's first;
 /// SELECT cycles.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Chip(State);
@@ -519,8 +519,8 @@ fn reader_never_emits_short_payloads() {
     assert!(ev.iter().all(|f| f.bytes().len() >= PAYLOAD_MIN), "{ev:?}");
 }
 
-/// Open leads in continuity / diode = frame b0 ff ff (count 0xFFFF) was shown 655.35 Ohm /
-/// 6.5535 V; it is the chip's overload marker = OL like Ohm.
+/// Open leads in continuity / diode = frame b0 ff ff (count 0xFFFF) would show 655.35 Ohm / 6.5535
+/// V; it is the chip's overload marker = OL like Ohm.
 #[test]
 fn ffff_count_is_overload_in_cont_and_diode() {
     // continuity: code B range 0, count ff ff, exp 2 (b4 bit5), b7 bit3 = cont

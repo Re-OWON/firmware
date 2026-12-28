@@ -1,12 +1,10 @@
-//! DMM Min / Max / Average hold (own feature): the extremes and the mean of the measuring
-//! frames since the start (Return key), restarted by the reset key (Down) and by a change of
-//! what is measured (function, input, unit family, REL). The values are kept as signed counts
-//! at 4 decimals (`KEY_EXP`) of the smallest unit of their family (Ohm; uV / uA; pF), so a step
-//! of the auto range between the units of one family (Ohm -> kOhm) keeps them; `shown` gives
-//! them back in the unit of the latest non-overloaded reading (`unit`, `exp`: the unit and the
-//! decimals the values are shown in; an overload frame never changes them), or in the next larger
-//! unit of the family where the count would not fit the display (`shown`). i64 per extreme and
-//! for the sum, so the struct stays small (`Session` is Copy and the SCPI message copies it).
+//! DMM Min / Max / Average hold (own feature): the extremes and the mean of the measuring frames
+//! since the start (Return key), restarted by the reset key (Down) and by a change of what is
+//! measured (function, input, unit family, REL). The values are signed counts at 4 decimals
+//! (`KEY_EXP`) of the smallest unit of their family (Ohm; uV / uA; pF), so an auto range step
+//! inside a family (Ohm -> kOhm) keeps them. `shown` gives them back in the unit and decimals of
+//! the latest non-overloaded reading, or in the next larger unit where the count would not fit the
+//! display. i64 per extreme and for the sum: `Session` is Copy and the SCPI message copies it.
 
 use crate::{Func, Input, Reading, Unit};
 
@@ -14,9 +12,9 @@ use crate::{Func, Input, Reading, Unit};
 /// ten.
 pub const KEY_EXP: u8 = 4;
 
-/// What the stored values belong to: a change restarts the statistics (different quantity or
-/// unit family). A range step inside one unit does not (the key scale takes care), nor does a
-/// step to another unit of the family.
+/// What the stored values belong to: a change restarts the statistics (different quantity or unit
+/// family). A range step inside one unit does not (the key scale takes care), nor does a step to
+/// another unit of the family.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Sig {
     func: Option<Func>,
@@ -120,8 +118,8 @@ impl Stats {
     }
 }
 
-/// One shown value: `count` with `exp` decimals in `unit`, negative or not. At most `MAX_COUNT`,
-/// so the text is as wide as the widest reading ("-6.5535 MΩ").
+/// One shown value: `count` with `exp` decimals in `unit`, negative or not. At most `MAX_COUNT`, so
+/// the text is as wide as the widest reading ("-6.5535 MΩ").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StatValue {
     pub count: u32,
@@ -215,8 +213,8 @@ fn factor(p: u8) -> u64 {
     f
 }
 
-/// The reading as a signed count at `KEY_EXP` decimals of the smallest unit of its family
-/// (count <= 65535 times 10^3 times 10^9 at most: fits an i64).
+/// The reading as a signed count at `KEY_EXP` decimals of the smallest unit of its family (count <=
+/// 65535 times 10^3 times 10^9 at most: fits an i64).
 fn key(r: &Reading) -> i64 {
     let k = i64::from(i32::from(r.count) * 10i32.pow(u32::from(KEY_EXP - r.exp.clamp(1, KEY_EXP))))
         * factor(family(r.unit).1) as i64;
