@@ -36,6 +36,8 @@ pub(crate) struct Model {
     cut: Option<usize>,
     /// Every program of this address stores a wrong word.
     bad_cell: Option<u32>,
+    /// Erase and program below this address report a fault and do nothing.
+    protected_below: u32,
     crc: u32,
     crc_words: u32,
 }
@@ -49,7 +51,15 @@ impl Model {
         for (index, byte) in mem[(STATUS_PAGE - FLASH) as usize..].iter_mut().enumerate() {
             *byte = if (16..PAGE as usize).contains(&index) { 0xFF } else { index as u8 ^ 0x5A };
         }
-        let mut model = Model { mem, ops: vec![], cut: None, bad_cell: None, crc: 0, crc_words: 0 };
+        let mut model = Model {
+            mem,
+            ops: vec![],
+            cut: None,
+            bad_cell: None,
+            protected_below: 0,
+            crc: 0,
+            crc_words: 0,
+        };
         model.arm(false);
         model
     }
@@ -79,14 +89,17 @@ impl Chip for Model {
     }
     fn erase(&mut self, page: u32) -> Result<(), FlashFault> {
         assert_eq!(page % PAGE, 0);
+        if page < self.protected_below {
+            return Err(FlashFault);
+        }
         let torn = self.step(Op::Erase(page))?;
         let at = (page - FLASH) as usize;
         self.mem[at..at + if torn { PAGE as usize / 2 } else { PAGE as usize }].fill(0xFF);
         if torn { Err(FlashFault) } else { Ok(()) }
     }
     fn program(&mut self, address: u32, word: u32) -> Result<(), FlashFault> {
-        if self.word(address) != u32::MAX {
-            return Err(FlashFault); // PGERR
+        if self.word(address) != u32::MAX || address < self.protected_below {
+            return Err(FlashFault); // PGERR, WPERR
         }
         let torn = self.step(Op::Program(address, word))?;
         let word = if self.bad_cell == Some(address) { word ^ 1 } else { word };
@@ -1041,6 +1054,29 @@ fn flag_set_and_no_file_starts_the_app_and_keeps_the_flag() {
     assert!(start(&mut model, &Drive::new(drive(&[]))));
     assert!(boot(&mut model, 0, || None::<Drive>, &mut [0; SECTOR]).is_some(), "drive dead");
     assert!(model.armed() && model.ops.is_empty());
+}
+
+#[test]
+fn a_flash_that_refuses_every_erase_still_starts_the_app_it_holds() {
+    let old = image(9000, 1);
+    let mut model = unit(&old);
+    model.arm(true);
+    model.protected_below = u32::MAX;
+    let before = model.mem.clone();
+    let drive = with_package(&image(7000, 2));
+    assert_eq!(
+        update(&mut model, &mut ReadOnly(drive.clone()), &mut [0; SECTOR]),
+        Err(Failure::Write)
+    );
+    // the count goes on: the app starts below the limit of the crash rule and not at it
+    for (restarts, kept) in [(0, Some(0)), (2, Some(2)), (crash_count::RESCUE_AT, None)] {
+        let start = boot(&mut model, restarts, || Some(drive.clone()), &mut [0; SECTOR]);
+        assert_eq!(start, kept, "{restarts} restarts");
+    }
+    assert!(model.ops.is_empty() && model.mem == before);
+    // the same flash without a valid app has nothing to start
+    model.mem[(APP_BASE - FLASH) as usize + 0x900] ^= 1;
+    assert!(!start(&mut model, &drive));
 }
 
 #[test]
