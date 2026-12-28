@@ -21,17 +21,20 @@ from loader_on_pty import made_up_app, made_up_bootloader, made_up_fpga  # noqa:
 
 NODE = shutil.which("node")
 NODE_SECONDS = 60
-# ramloader/README.md "Data piece": area, flags, start, offset, total length and CRC-32, then the data
+# ramloader/README.md "Data piece": area, flags, start, offset, total length and CRC-32;
+# the data follows
 PIECE_HEAD = struct.Struct("<BBIIII")
-HALF = 70 * 1004                        # bytes of a stream: a piece in the second block of an FPGA image
+# offset in bytes of a piece in the second block of an FPGA image
+HALF = 70 * 1004
 
 
 def made_up(n, seed=5):
     return random.Random(seed).randbytes(n)
 
 
-# One JSON line per message. Python sends {op, args}; until the answer {done} or {error} comes, each {call, args} of the Session's port is
-# answered with {value, clock}, or {lost, clock} for a port that does not open.
+# One JSON line per message. Python sends {op, args}; until the answer {done} or {error} comes, each
+# {call, args} of the Session's port is answered with {value, clock}, or {lost, clock} for a port
+# that does not open.
 SESSION_JS = """
 const [dir, pin] = process.argv.slice(1);
 const {createInterface} = await import("node:readline"), {readFileSync} = await import("node:fs");
@@ -57,7 +60,8 @@ const list = (files) => Object.entries(files).map(([area, path]) => ({area, name
 const nodePort = async (serial) => { const p = new NodeSerialPort({open: async () => serial}, "port"); await p.reopen(); return p; };
 const gone = {write: async () => { throw new Error("gone"); }, read: async () => { throw new Error("gone"); }, close: async () => {}};
 const ops = {
-  // the message of each lost link of the tool's port, and what the sentence after a silent confirmation makes of it
+  // the message of each lost link of the tool's port, and what the sentence after a silent
+  // confirmation makes of it
   lostLinks: () => Promise.all([async () => (await nodePort(gone)).send(new Uint8Array(1)), async () => (await nodePort(gone)).receive(100),
     async () => new NodeSerialPort({}).receive(100)].map((step) => step().catch((err) => [err.message, W.UNKNOWN_AFTER_COMMIT(err.fact)]))),
   constants: () => ({order: S.INSTALL_ORDER, access: S.INSTALLED_ACCESS, bootloaderMax: S.BOOTLOADER_MAX, record: S.APP_RECORD, ram: S.RAM,
