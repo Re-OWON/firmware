@@ -6,7 +6,7 @@ use crate::layout::*;
 use crate::sequence::{Next, next};
 use crate::{Chip, crc};
 use settings::crash_count::{self, RESCUE_AT};
-use std::{vec, vec::Vec};
+use std::{format, vec, vec::Vec};
 
 /// 512 KB of flash and the CRC unit of the GD32F303.
 #[derive(Clone)]
@@ -209,11 +209,16 @@ fn only_whole_words_of_the_flash_are_readable() {
     }
 }
 
+/// The FLASH line of link.x against the app base, which mcu/fw/memory.x owns.
 #[test]
-fn the_bootloader_and_the_restart_count_lie_outside_the_app() {
-    let link = include_str!("../link.x");
-    assert!(link.contains("ORIGIN = 0x08000000, LENGTH = 0x5800"));
-    assert_eq!(APP_BASE, FLASH_BASE + 0x6000);
-    // behind the RAM of both programs
+fn the_bootloader_region_ends_one_reserve_page_below_the_app() {
+    const PAGE_BYTES: u32 = 2048;
+    let length = APP_BASE - PAGE_BYTES - FLASH_BASE;
+    let region = format!("FLASH : ORIGIN = {FLASH_BASE:#010X}, LENGTH = {length:#X}\n");
+    assert!(include_str!("../link.x").contains(&region), "link.x has no line {region}");
+}
+
+#[test]
+fn the_restart_count_lies_behind_the_ram_of_both_programs() {
     assert!((PRESERVED..RAM_END - 7).contains(&crash_count::ADDRESS));
 }
