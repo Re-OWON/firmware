@@ -86,7 +86,8 @@ module tb;
   integer frame_file = 0;
   reg [8*200-1:0] frame_name;
   initial if ($value$plusargs("frame=%s", frame_name)) frame_file = $fopen(frame_name, "w");
-  always @(negedge lcd_pclk) begin
+  // the pin takes its first level at time 0: no clock edge
+  always @(negedge lcd_pclk) if ($realtime > 0) begin
     if (at >= 0) at = (at + 1) % FRAME; else if (vsync === 1'b1) at = V_RISE;
     if (at >= 0) begin
       column = at % `H_TOTAL; line = at / `H_TOTAL; judged = judged + 1;

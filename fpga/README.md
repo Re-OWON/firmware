@@ -120,7 +120,7 @@ counts.
 | `facade.py` | host register decode on the EXMC bus: one register per settings row, the values that wait (trigger times, APPLY rows), commands, write streams, read mux | docs/41 | `fpga/verify/facade/` |
 | `top.py` | core top: instantiates and wires the blocks; image variants and the image kind | docs/43 | `fpga/verify/chip/`, `fpga/verify/cosim/` |
 | `chip.py`, `clocks.py`, `clock_table.py`, `pads.py`, `multiboot.py`, `pins.py` | chip top `hds307s_fpga`: pins, PLLs, clock buffers, pad registers, image ID, ready and lock-lost rows, reload trigger, PLL0 start and phase stepper | docs/43, docs/09 | `fpga/verify/chip/` |
-| `restore.py` | restore chip `hds307s_fpga` for flash slot B (`HDS_IMAGE=restore`): PLL3, LCD scan, four bus rows, reload trigger, fixed levels on every other output pin | docs/43, Restore image | none yet |
+| `restore.py` | restore chip `hds307s_fpga` for flash slot B (`HDS_IMAGE=restore`): PLL3, LCD scan, four bus rows, reload trigger, fixed levels on every other output pin | docs/43, Restore image | `fpga/verify/restore/` |
 | `testbank.py` | unit test bank (on-device self-tests read over the bus) | docs/44 | `fpga/verify/chip/` |
 | `regmap_v3.py` | the register table (below) | docs/46 | its `check()` (`python3 -I fpga/hds307s/regmap_v3.py`), facade |
 | `eg4.py` | EG4 helpers: `down_counter`, `pwm`, `block_ram`, `bram32k_x8_outreg`, `lut_ram`, `read_port` / `write_port` (memory ports whose nets carry a given name), `mult18`, `kept_inverter` (an inverter the synthesis keeps), `keep_reg` | - | - |
