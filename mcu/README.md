@@ -208,12 +208,12 @@ above 0x08040000; it prints the fast-flash margin; needs `objdump`, `nm` and `re
 
     sh toolchain/flash/stack_frames.sh
 
-Installing your own build is not supported with this tree: the host tool of the RAM loader and the SWD flash script named below
-are not published. To install the released files, follow `docs/INSTALL.md`.
+The host side of the RAM loader is `toolchain/flash/reowon.mjs` and the page `ramloader.html` beside it; how to install the released
+files: `docs/INSTALL.md`. The SWD flash script named below is not published.
 
 The app writes neither its own flash nor the FPGA images. The RAM loader does (`ramloader/README.md`): a program in RAM with its
 own USB serial port. The running app takes its image over the console (`RAMLOAD`, `RAMLOADW`, `RAMLOADGO`:
-`mcu/console/README.md`), checks it and starts it; a host tool of the authors' toolchain (not published) then backs up the
+`mcu/console/README.md`), checks it and starts it; `reowon.mjs` or the page then backs up the
 flash and writes the app, the FPGA image or both.
 
 FPGA images: slot A (offset 0 of the configuration flash) is the power-on image and the one an update writes. Slot B
