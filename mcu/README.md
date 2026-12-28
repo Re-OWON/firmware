@@ -22,42 +22,53 @@ fast section that must end there (checked by `toolchain/flash/stack_frames.sh`).
 
 ## Crates
 
-Cargo workspace `mcu/Cargo.toml` (embedded crates); `mcu/host` is a separate workspace.
+The members of the Cargo workspace `mcu/Cargo.toml`. "Depends on" names our own crates; external crates are in the manifest of each.
+
 | crate | role | depends on | `no_std` | tested how |
 |---|---|---|---|---|
-| `fw` (`hds307s-fw`) | the firmware binary: boot, main loop, drivers (EXMC, USB composite, SPI flashes, DMA, keys, DMM UART), glue of all crates (the library crate `app` is named directly; the fw module of the main-loop passes is `src/pass/`) | all crates below | yes (binary) | builds for the target; on the unit; stack / fast-flash check |
-| `regs` | the FPGA register table (interface v3, docs/46) generated at build time from the FPGA map (`build.rs` -> `gen_regs.py`), plus `Bus` (one 16-bit register access), `Burst` (FIFO read into a slice) and `Wide` (a register wider than 16 bit) | - | yes | host test of the generated table in `fpgamap` (`tests/readers.rs`, `src/tests.rs`) |
-| `scope-core` | model and pure analysis (settings, take plan, measurements, math, FFT, decode, autoset, generator model); no bus access, no row address; modules: `scope-core/README.md` | `libm` | yes | host tests per module (`cargo test -p scope-core`), test data below |
-| `fpgamap` | the FPGA side: the sequences over `Bus` (acquisition, front-end, take-run, spans, generator, overlay `glass`); re-exports only `regs`, `Bus` and `Burst`, not the `scope-core` modules; details: `fpgamap/README.md` | `regs`, `scope-core`, `libm` | yes | host tests (`src/tests.rs` and per module, `tests/`), test data below |
-| `app` | application layer: key policy, SCPI command tree, the one `Command` -> `App::apply` path keys and SCPI share, the register-free pass logic; its `tests/mcu_arch.rs` runs the architecture gate; modules: `app/README.md` | `ui`, `fpgamap`, `scope-core`, `scpi`, `dmm` | yes | host tests |
+| `fw` (`hds307s-fw`) | the firmware binary: boot, main loop (its passes: `src/pass/`), the drivers only the app has (EXMC bus, DMA, USB composite device, keys, DMM UART), glue of the library crates | `app`, `ui`, `console`, `fpgamap`, `scope-core`, `scpi`, `usbtmc`, `dmm`, `files`, `settings`, `fat`, `drivers`, `usbd`, `usbmsc`, `sessionguard`, `memmove`; tests: `fpga-model` | yes (binary) | host tests of its boot and passes on the register model (`src/console_cmd/host_harness.rs`); on the unit; stack / fast-flash check |
+| `regs` | the FPGA register table (interface v3, docs/46) generated at build time from the FPGA map (`build.rs` -> `gen_regs.py`), plus `Bus` (one 16-bit register access), `Burst` (FIFO read into a slice) and `Wide` (a register wider than 16 bit) | - | yes | host tests of the bus traits; the generated table in `fpgamap` (`tests/readers.rs`, `src/tests.rs`) |
+| `scope-core` | model and pure analysis (settings, take plan, measurements, math, FFT, decode, autoset, generator model); no bus access, no row address; modules: `scope-core/README.md` | `regs` (field packers, `TRIG_LATENCY`) | yes | host tests per module (`cargo test -p scope-core`), test data below |
+| `fpgamap` | the FPGA side: the sequences over `Bus` (acquisition, front-end, take-run, spans, generator, overlay `glass`); re-exports only `regs`, `Bus` and `Burst`, not the `scope-core` modules; details: `fpgamap/README.md` | `regs`, `scope-core`; tests: `fpga-model` | yes | host tests (`src/tests.rs` and per module, `tests/`), test data below |
+| `app` | application layer: key policy, SCPI command tree, the one `Command` -> `App::apply` path keys and SCPI share, the register-free pass logic; its `tests/mcu_arch.rs` runs the architecture gate; modules: `app/README.md` | `ui`, `fpgamap`, `scope-core`, `scpi`, `dmm`, `settings` | yes | host tests |
 | `ui` | drawing only: 320 x 240 4 bpp overlay frame in FPGA upload order (`Frame`, implements `fpgamap::glass::BandFrame`), main screen, menus, cursors, GEN / DMM / About screens, `power_floor` (battery thresholds the screens show); writes no register | `fpgamap`, `scope-core`, `dmm` | yes | host tests |
 | `dump-collect` | the host side of the console dumps `FRAME?` and `SCREENSHOT` (the fw side is `fpgamap::glass::frame_dump` / `shot_stream`): line decoders and the collectors that check a whole dump; host only, never linked into the fw (used by `mcu/host` and as a `ui` dev-dependency) | `fpgamap`, `scope-core` | yes (alloc) | host tests; the round trips against the fw encoders are in `ui` (`frame_dump_tests`, `tests/display_mock.rs`) |
 | `scpi` | SCPI / IEEE 488.2 command engine (error queue, compound messages), transport independent | - | yes, no alloc | host tests |
 | `usbd` | GD32F303 USBD bus driver for `usb-device` (derived from stm32-usbd 0.8.0, MIT): register and packet-RAM access behind the `Hardware` trait (`ChipHardware` on the chip, a model in the host tests) | - (tests: `usbmsc`) | yes | host tests on the register model |
 | `usbmsc` | USB Mass Storage class (SCSI over Bulk-Only Transport) for `usb-device`, derived from usbd-storage 4.0.0 (MIT, apohrebniak): ScsiCommand::PreventAllowRemoval, the status of a refused WRITE with its last data packet; the drive of the app; the library's own tests run in `cargo test --workspace` | - | yes | host tests |
-| `vendor/usb-device` | the `usb-device` 0.3.3 crate, vendored with one change (string-descriptor language list 16 -> 1, saves about 480 B of RAM; `mcu/Cargo.toml` `[patch.crates-io]`) | - | yes | not run here |
 | `testdata/recorded` | the proc macro `#[recorded("FILE")]` for host tests that read a data file (section on test data below) | - | no (proc macro) | - |
-| `../ramloader` | the RAM loader, its own workspace beside `mcu/` (own `Cargo.lock` and target; `loader-agreement` names it as a path dependency). Library half (`protocol/`, `engine/`, `layout`, `areas`, `formats`, `cdc`, `usb`, `runtime` and more): the serial protocol (frame codec with a streaming parser that finds frames among garbage, request and reply types of every command, sequence rules), the area map, the write engine (CHECK and WRITE for APP, DRIVE, FPGA_A/B, BOOT and COMMIT for the bootloader, over traits, tested on a flash double), the run-loop timing logic and a USB serial device (`cdc`: endpoint 0 and one CDC-ACM function, on the polling driver `usb`); `no_std`, no alloc, `forbid(unsafe_code)`. Binary half (`src/main.rs`, `start.rs`, `chip.rs`, `run.rs` and the register code `gpio`, `clock`, `spi`, `fmc`, `adc`, `run/usb_registers`): own vector table and RAM start-up, the loader's own chip drivers and the USB serial run loop, so it uses the hardware crates. Details and wire format: `../ramloader/README.md` | none of `mcu/`; binary: `gd32f3`, `cortex-m` | yes, no alloc, `forbid(unsafe_code)` (lib) | host tests |
-| `../ramloader/host` | the protocol and write engine of the RAM loader as a program of the PC, over the flash double of the engine tests with its chips in files; for tests of the host tools, never in the image (usage: `ramloader/host/README.md`) | `ramloader` | no | `tests/pipe.rs`: every request through the pipe, the files compared |
 | `loader-agreement` | host tests only, never in a firmware image: the RAM loader's own copies (flash map, app record and vector check, FPGA header check, CRC-32, battery reading and floor, image header, `BOOTLOADER_MAX`, marker, quiet time) run against their owners (`boot`, `fpgamap`, `app`, `settings`, `drivers`, `boot/link.x`) on the same inputs; the loader has no edge to it | `ramloader`, `boot`, `fpgamap`, `app`, `settings`, `drivers` (dev) | yes | `tests/agreement`: one test per copy |
 | `usbtmc` | USBTMC 1.0 + USB488 device protocol state machine (the USB stack glue is in `fw`) | - | yes | host tests |
-| `memmove` | `memmove` and its ARM run-time ABI names (strong symbols over those of `compiler_builtins`, 100 B), used by `fw`; the module `hot` is placed in the fast flash by `fw/memory.x` | - | yes | host tests |
-| `memloops` | `memcpy`, `memmove`, `memset`, `memcmp` and their ARM run-time ABI names as short loops (strong symbols over those of `compiler_builtins`, about 180 B), used by `boot` and `../ramloader`, never together with `memmove` | - | yes | host tests |
-| `console` | CDC-ACM console: parsing only, one ASCII command per line -> `Action`, reply text (`reply/`), the main-loop time histogram of `LOOP?` (`loop_stat`) | `app`, `scope-core`, `ui`, `fpgamap` | yes | host tests |
+| `memmove` | `memmove` and its ARM run-time ABI names (strong symbols: this code, 100 B, is linked in place of the copies of `compiler_builtins`, 1.4 KB), used by `fw`; the module `hot` is placed in the fast flash by `fw/memory.x` | - | yes | host tests |
+| `memloops` | `memcpy`, `memmove`, `memset`, `memcmp` and their ARM run-time ABI names as short loops (strong symbols: this code, about 180 B, is linked in place of the copies of `compiler_builtins`), used by `boot` and `../ramloader`, never together with `memmove` | - | yes | host tests |
+| `console` | CDC-ACM console: parsing only, one ASCII command per line -> `Action`, reply text (`reply/`), the main-loop time histogram of `LOOP?` (`loop_stat`) | `scope-core`, `ui`, `fpgamap`; tests: `app`, `fpga-model` | yes | host tests |
 | `dmm` | DMM model: frame reader / decode, range plans, OL, the texts of a reading (`text`: screen and data log) | `scope-core` (the text buffer) | yes | host tests vs a chip model |
 | `fat` | minimal FAT12 layer for the SPI0 user drive `1:`; FAT and directory writes go through a journal in the unused sectors 1 to 62 (`src/journal.rs`) | `crc.rs` of `scope-core` by `#[path]` | yes | host tests on a drive image in the device's format and mkfs.fat images, a power cut at every flash operation |
-| `files` | the file saves: what every save to the user drive shares, over the drive and the FPGA bus, and the CSV text (`csv_text`); knows no screen | see `mcu/files/Cargo.toml` (never `ui`) | yes | host tests on a RAM image of a drive |
-| `drivers` | the chip drivers the app and the own bootloader share, one source (clock, flash, ports, SPI0 NOR and user drive, USB mass storage); no state of its own; modules: `drivers/README.md` | `fat`, `sessionguard`, `usbmsc` (each with its feature only), `scope-core` (`config_flash`: the CRC-32) | yes | host tests in `fw` and `boot` |
-| `boot` | own bootloader: checks the app record and starts the app; with the System key held, after 3 restarts by the watchdog in a row or without a valid app it opens a USB serial port instead, takes the image of the RAM loader there and starts it. It writes no flash. Image: `cargo build --profile boot -p hds307s-boot` | `settings` (restart count, loader image and its take), `usbd`, `drivers`, `memloops`; tests: `console`, `usbd` | yes (logic) | host tests |
+| `files` | the file saves: what every save to the user drive shares, over the drive and the FPGA bus, and the CSV text (`csv_text`); knows no screen | `fat`, `dmm`, `scope-core`, `fpgamap`, `settings`; never `ui`; tests: `fpga-model` | yes | host tests on a RAM image of a drive |
+| `drivers` | the chip drivers the app and the own bootloader share, one source: clock and watchdog, ports and pin modes, the power key, the battery ADC, the SPI0 NOR flash with the user drive, the SPI1 configuration flash of the FPGA, USB mass storage; it holds no `static`; modules: `drivers/README.md` | `fat`, `sessionguard`, `usbmsc` (each with its feature only), `scope-core` (`config_flash`: the CRC-32) | yes | host tests in `fw` and `boot`, those of `adc` beside it |
+| `sessionguard` | the stale-mount rule of the USB drive: once the firmware wrote metadata behind a host that has the drive open, every write of that host is refused until it ejects the drive, is unplugged or the scope restarts; two flags, no hardware | - | yes | host tests |
+| `boot` | own bootloader: checks the app record and starts the app; with the System key held, after 3 restarts by the watchdog in a row or without a valid app it opens a USB serial port instead, takes the image of the RAM loader there and starts it. It writes no flash. Image: `cargo build --profile boot -p hds307s-boot` | `settings` (restart count, loader image and its take); on the chip `usbd`, `drivers`, `memloops`; tests: `console`, `usbd` | yes (logic) | host tests |
 | `fpga-model` | host-only model of the FPGA register file: one bus double for all host tests | `regs` | no | host tests; never part of the firmware |
 | `settings` | saved settings `SYSTEM/NSETUP.BIN` on the user drive (two clusters A/B; the calibration file `TABLE.BIN` is never written); shared with the bootloader: `crash_count` (restarts by the watchdog), `loader_image` (header and check of the RAM loader's image), `loader_take` (the take of that image row by row) | `fat`, `scope-core` | yes | host tests on the drive dump |
-| `host` (`uirender`, own workspace) | renders `ui` frames to PNG (`cd mcu/host && cargo run --release -- --help` lists its options; `--fresh-check` compares the product screens with saved pictures); its `.cargo/config.toml` fixes the target `x86_64-unknown-linux-gnu` (a PC of another architecture changes it) | `ui`, `png`, `recorded` (dev) | no | runs on a PC |
+
+Directories that are no members of this workspace:
+
+| directory | role | depends on | `no_std` | tested how |
+|---|---|---|---|---|
+| `vendor/usb-device` | the `usb-device` 0.3.3 crate, vendored with one change (string-descriptor language list 16 -> 1, saves about 480 B of RAM; `mcu/Cargo.toml` `[patch.crates-io]`) | - | yes | not run here |
+| `../ramloader` | the RAM loader, its own workspace beside `mcu/` (own `Cargo.lock` and target; `loader-agreement` names it as a path dependency). Library half (`protocol/`, `engine/`, `layout`, `areas`, `formats`, `cdc`, `usb`, `runtime` and more): the serial protocol (frame codec with a streaming parser that finds frames among garbage, request and reply types of every command, sequence rules), the area map, the write engine (CHECK and WRITE for APP, DRIVE, FPGA_A/B, BOOT and COMMIT for the bootloader, over traits, tested on a flash double), the run-loop timing logic and a USB serial device (`cdc`: endpoint 0 and one CDC-ACM function, on the polling driver `usb`); `no_std`, no alloc, `forbid(unsafe_code)`. Binary half (`src/main.rs`, `start.rs`, `chip.rs`, `run.rs` and the register code `gpio`, `clock`, `spi`, `fmc`, `adc`, `run/usb_registers`): own vector table and RAM start-up, the loader's own chip drivers and the USB serial run loop, so it uses the hardware crates. Details and wire format: `../ramloader/README.md` | binary: `memloops`, nothing else of `mcu/` | yes, no alloc, `forbid(unsafe_code)` (lib) | host tests |
+| `../ramloader/host` | the protocol and write engine of the RAM loader as a program of the PC, over the flash double of the engine tests with its chips in files; for tests of the host tools, never in the image (usage: `ramloader/host/README.md`) | `ramloader` | no | `tests/pipe.rs`: every request through the pipe, the files compared |
+| `host` (package `uirender`, own workspace) | renders `ui` frames to PNG (`cd mcu/host && cargo run --release -- --help` lists its options; `--fresh-check` compares the product screens with saved pictures); its `.cargo/config.toml` fixes the target `x86_64-unknown-linux-gnu` (a PC of another architecture changes it) | `ui`, `console`, `dmm`, `scope-core`, `fpgamap`, `dump-collect`; tests: `recorded` | no | `cargo test` in `mcu/host`; runs on a PC |
 
 Data flow: keys and USB (SCPI via USBTMC or the console) -> `ui` / `scpi` -> `fpgamap` (register values, wide
 values) -> EXMC bus -> FPGA. Records come back through the host read-out FIFOs -> `fpgamap` (spans, measurements, FFT)
 -> `ui` overlay -> FPGA compositor -> LCD (docs/34-take-plan).
 
 Console word `SHADOW` = a take run (historic word, stays on the wire).
+
+The word `FWHOST` in a comment of `fw` marks code that exists only for the host tests of the firmware: `cargo test -p hds307s-fw`
+builds the crate for the PC, and `fw/src/console_cmd/host_harness.rs` runs its boot and its passes on the register model. The text
+protocol of that harness begins its lines with the same word.
 
 ## Layers and rules
 
@@ -69,15 +80,16 @@ app          Command -> App::apply(cmd, ports); App = user / acquisition Setup, 
              low_battery, save_guard, loophold, scangate, diag, crash_record (host-tested)
 services     ui (draw only)   fpgamap: sequences over Bus (start, window, phase, front end, gen, image, glass)
              settings / fat, dmm, usbtmc, scpi, console (parse + reply text)
-tasks (fw)   TakeRunner (fpgamap::take_run + fw ARENA / FifoIo), Sweep, CsvIo, ShotIo, Saver, RefIo, ScreenWait, DmmLink: struct + poll
-drivers (fw) fpga_bus + dma, spi flashes, adc, keypad, usb (crate usbd), gpio, clocks, uptime
+tasks (fw)   TakeRunner (fpgamap::take_run on the field `arena` of the fw static STAGING, FifoIo), Sweep, CsvIo, ShotIo, Saver, RefIo, ScreenWait, DmmLink: struct + poll
+drivers      fw: fpga_bus + dma, keypad, usb (crate usbd), dmm_link, uptime
+             crate drivers: clock, gpio, ports, power, adc, drive_flash (SPI0), config_flash (SPI1), msc
 main.rs      boot, build the state structs, the fixed schedule of pass functions (<= 800 lines)
 ```
 
-The nine rules, as they hold in the code now (rules 1, 5, 6, 8, 9 and the `main.rs` size are checked by
-the architecture gate script, which the host test `mcu/app/tests/mcu_arch.rs` runs):
+The nine rules, as they hold in the code now (rules 1, 5, 6, 8 and 9 are checked by the architecture gate script
+`toolchain/check/mcu_arch.sh`, which the host test `mcu/app/tests/mcu_arch.rs` runs; the size of `main.rs` by `toolchain/check/code_gate.sh`):
 
-1. Only `mcu/fw`, `mcu/drivers` and the chip modules of the own bootloader (`mcu/boot/src/{chip,rescue,run,start}.rs`) name `gd32f3` / `cortex_m` (script check 2).
+1. Only `mcu/fw`, `mcu/drivers`, the chip modules of the own bootloader (`mcu/boot/src/{chip,rescue,run,start}.rs`) and the binary of the RAM loader name `gd32f3` / `cortex_m` (script check 2).
 2. Only `main.rs` and the drivers own peripherals: `main` holds every driver in the one `Hw`, and no file of
    `fw/src/pass/` names a `pac` type or `FpgaBus`. A pass function takes the drivers it uses (the FPGA as `&mut impl Bus`,
    others as `&mut Dma`, `&PortB`, .. or as the bundles `Time`, `Store`, `Io` of `pass/state.rs`). It takes `&mut Hw` only
@@ -92,8 +104,8 @@ the architecture gate script, which the host test `mcu/app/tests/mcu_arch.rs` ru
    engine, by design; they too start the acquisition only through `App`.
 5. A `static` in `fw` carries a one-line reason: ISR-shared, debugger-read, buffer >= 1 KB, taken-flag, static-lifetime (a value an API borrows as `&'static`; script check 5; the
    statics of other crates are not scanned).
-6. The pure analysis modules (`measure`, `meas_stream`, `fft_mcu`, `interp`, `decode::uart`, `decode::level`, `wave_math`, `chan_math`, `hold`) do not name `Bus`
-   (script check 3).
+6. The pure analysis modules (`measure`, `meas_stream`, `fft_mcu`, `interp`, `decode::uart`, `decode::level`, `wave_math`, `chan_math`, `hold`) do not name `Bus`:
+   `scope-core` has no path to `fpgamap` and takes from `regs` only the generated field packers and `TRIG_LATENCY`, no address (script check 3).
 7. Console reply text is built in `console` (host-tested): a reply builder takes plain values and
    returns a `ReplyText`, not written yet. `console_dispatch` owns the one `Line`; the fw handlers get it by reference,
    write a builder's reply into it (`Line::say`) and format nothing themselves.
@@ -279,7 +291,7 @@ below are the gate output). `ELF` = `mcu/target/thumbv7em-none-eabihf/release/hd
 | static RAM (`.data` 28 B, `.bss`, `.preserved`) | 49264 B (RAM end 0x2000ff00 less `_stack_start` 0x20003e90) | 49972 B budget | 708 B | `arm-none-eabi-size -A ELF`, `arm-none-eabi-nm ELF` for `_stack_start` |
 | stack region (below the statics, 1024 B guard at its base) | 14992 B | at least 14284 B | 708 B | `sh toolchain/flash/stack_frames.sh` |
 | worst single stack frame | `main`, 1144 B | 2048 B for `main`, 1 KB for any other | 904 B | `sh toolchain/flash/stack_frames.sh` |
-| loop time per pass | measured on the scope at the next flash | | | console `LOOP?` |
+| loop time per pass | not measured on this image | | | console `LOOP?` on the scope |
 
 The worst stack is held by the frame limits and the stack total above; no tool adds up the deepest call chain, so the deepest
 use of the stack is not a measured number. Flash per crate, in bytes of symbols (`python3 toolchain/flash/size_diff.py --crates ELF`;
@@ -307,9 +319,9 @@ bootloader build (`arm-none-eabi-size -A <boot ELF>`), not from the gate output 
 
 ## Rules the code enforces
 
-- Architecture gate: `mcu/app/tests/mcu_arch.rs` runs the gate script (six checks: `main.rs` <= 800 lines, target crates only in `fw`, no
-  `Bus` in the pure analysis files, no `.rs:<line>` comment reference, a reason on every fw `static`, the hot and cold
-  symbols of the release ELF on their side); it runs with the host tests (`mcu/app/tests/mcu_arch.rs`).
+- Architecture gate: `mcu/app/tests/mcu_arch.rs` runs the gate script with the host tests. Its checks 2 to 6: target crates only where rule 1
+  allows them; no forbidden Cargo edge and no bus access in `scope-core`; no `.rs:<line>` comment reference; a reason on every fw `static`;
+  the hot and cold symbols of the release ELF on their side (left out in the host test, run by `toolchain/flash/stack_frames.sh`).
 - Flash size: the app must fit APP_MAX = 0x76FF0 B (the FLASH LENGTH of `mcu/fw/memory.x`; the authors' packaging script asserts it, so the
   app ends at 0x0807cff0 at the latest), and the gate (`stack_frames.sh` TOTAL-FLASH) wants its end 4096 B below the status page 0x0807d000; the hot section must end 4096 B below
   0x08040000 (an ASSERT of `mcu/fw/memory.x`: the image does not link).
