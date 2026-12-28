@@ -308,15 +308,15 @@ pub struct Config {
     pub defer_compute: bool,
     /// The arena is not free at the run's start (`arena_owner` != Free: a deferred FFT compute of
     /// an earlier run) and the run has no deferred FFT take of its own: no read-0 codes are kept
-    /// (ram_lanes empty), measure reads twice. (A deferred carrier started over a pending compute
-    /// is not busy: the fw holds its FFT pops until that compute is done, then the arena is its
-    /// take's.)
+    /// (`Plan::codes_in_arena` false), measure reads twice. (A deferred carrier started over a
+    /// pending compute is not busy: the fw holds its FFT pops until that compute is done, then
+    /// the arena is its take's.)
     pub arena_busy: bool,
     /// This run's decode read (None = no decode take).
     pub decode: Option<DecodeTake>,
     /// Age (ms) of the published measure result per lane slot (`Lane::slot`; u32::MAX = none for
-    /// this setup): a run with an FFT take (16K: Timing + levels were 36 of
-    /// 116 ms/run; 8K likewise) measures only the slot `renew_slot` picks, and a run without one
+    /// this setup): a run with an FFT take (Timing and levels would take a third of the run
+    /// time) measures only the slot `renew_slot` picks, and a run without one
     /// measures the channels beside a Math source only when one of them is MEAS_RENEW_MS old. The
     /// others keep their published values (fw take-run done: carry). None = no thinning: every lane
     /// of the measure source and no other.
@@ -324,8 +324,8 @@ pub struct Config {
 }
 
 /// A thinned lane's published measure result is renewed once it is this old: any lane in runs with
-/// an FFT take, 16K and 8K (unit check: both channels' values renewed inside 1 s; a run without a
-/// due lane takes no measure read), and the channels beside a Math source.
+/// an FFT take, 16K and 8K (a run without a due lane takes no measure read), and the channels
+/// beside a Math source.
 pub const MEAS_RENEW_MS: u32 = 500;
 
 /// The one lane slot an FFT run measures: of the slots in `measured`, the oldest whose result is >=

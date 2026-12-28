@@ -19,18 +19,17 @@ pub const ARENA_POINTS: usize = ARENA_BYTES / 4;
 /// Pops per Pop step (DMA ~0.14 us per pop = ~0.3 ms, + the consumer).
 pub const CHUNK_POPS: u16 = 2048;
 
-/// Pops per Timing step (measure read 1 pops and Step::Replay; loop-p99): Timing::add costs ~1 us
-/// per sample on the unit, up to ~2.4 us on edge-rich records (LOOP STEPS? tag 9 4859 us for a
-/// 2048-pop replay), so a 2048 step started near the end of the pass budget made a 5-10 ms pass;
-/// 512 bounds a Timing step to ~1.2 ms (the fw pass budget TAKE_RUN_PASS_BUDGET_US chains ~6 of
-/// them per pass: same Timing work per run).
+/// Pops per Timing step (measure read 1 pops and Step::Replay): Timing::add costs about 1 us per
+/// sample, up to about 2.4 us on edge-rich records, so 512 bounds a Timing step to about 1.2 ms
+/// and several of them fit in one pass (`app::take_loop::PASS_BUDGET_US`); a step of 2048 started
+/// near the end of the pass budget would make a pass of 5 to 10 ms.
 pub const TIMING_CHUNK_POPS: u16 = 512;
 
 /// Record indices per step of a paired display read (`set_display_read`: the Math trace on, one
 /// step reads both lanes and draws CH1 + Math [+ CH2]) of a PASS / ZIP window (the Math LPF read of
-/// a ZIP window is its whole span + lead (m8deep 1 ms/div K32: 30256 indices, one step of 100.9 ms
-/// on the unit = ~3.3 us per index), so the read pops in steps of this many indices (~1.7 ms,
-/// chained by PASS_FIT_US like the Timing steps) and the display step resumes the filter and the
+/// a ZIP window is its whole span + lead, up to tens of thousands of indices at about 3.3 us
+/// each), so the read pops in steps of this many indices (about 1.7 ms, chained within the
+/// pass budget like the Timing steps) and the display step resumes the filter and the
 /// column binning (fpgamap spans::display_math_at, take-run Run::disp). Even (a PEAK record's ZIP
 /// pairs stay whole in one step). An INTERP window's paired read (lead + source <= 256 +
 /// trig_align::SRC_MAX) and the unpaired reads (<= take_window) stay one Pop per lane.
@@ -73,8 +72,8 @@ const _: () = {
     }
 };
 
-/// Measure pops per lane and read of a `depth`-sample record: the whole record (deep-depth review),
-/// at most LevelHistogram::MAX_N = 65535 (deep-depth a K64 record measures its first 65535 of 65536
+/// Measure pops per lane and read of a `depth`-sample record: the whole record, at most
+/// LevelHistogram::MAX_N = 65535 (a K64 record measures its first 65535 of 65536
 /// samples; the histogram bins stay u16).
 pub const fn measure_pops_of(depth: u32) -> u32 {
     if depth > crate::meas_stream::LevelHistogram::MAX_N {
@@ -123,10 +122,11 @@ pub use steps::{Error, Owner, Purpose, Step, arena_owner, part_window, record_wi
 ///     (`fft_mcu::dif4_add`, windowed; 4k + 3 by conjugate symmetry), then its 4096-point FFT;
 ///  5. release (once, after the last FIFO read).
 ///
-/// Most entries of a take list: the first read of display, decode, measure and FFT, the second read
-/// of measure and FFT, the replay of the FFT input codes, the late compute. A run that measures
-/// Math and the channels has no FFT take: display, decode and two entries for each of the two
-/// measures. No plan has more than 7 (test `take_list_fits_with_decode`).
+/// Capacity of a take list. The kinds of entry are the first read of display, decode, measure and
+/// FFT, the second read of measure and FFT, the replay of the FFT input codes and the late
+/// compute, but they never occur together (a 16K take has no replay or late compute): a run that
+/// measures Math and the channels has no FFT take, only display, decode and two entries for each
+/// of the two measures. No plan has more than 7 (test `take_list_fits_with_decode`).
 const TAKES_MAX: usize = 8;
 
 /// Step sequence of one take run; `current` is the step to run in this pass, `done` advances after
@@ -265,9 +265,10 @@ impl Plan {
     /// answers only a record finished after the previous release, and Normal makes one only on a
     /// trigger event). Auto (auto-trigger records) and Single keep the failure. That WaitReady is
     /// step 1: the run's first FIFO read (never a replay) starts with the CMD_TAKE (step 0,
-    /// rewindow false), every later read re-windows (tests.rs
-    /// normal_wait_without_trigger_is_waiting walks the plans). A position test, not a `current`
-    /// call: this sits in TakeRunner::poll (fast flash, R5).
+    /// rewindow false), every later read re-windows (the test
+    /// `normal_wait_without_trigger_is_waiting` in `mcu/fpgamap/src/tests/run_passes.rs` walks the
+    /// plans). A position test, not a `current` call: this sits in TakeRunner::poll, which runs in
+    /// fast flash (rule R6 of CODING.md).
     pub fn ready_timeout_waits(&self, sweep: crate::acq::Sweep) -> bool {
         sweep == crate::acq::Sweep::Normal
             && !self.aborted
@@ -278,7 +279,7 @@ impl Plan {
     /// The written part of a partly written record, called once with the display take's READY (step
     /// 1: the plan's later steps are then built from the valid part), later calls and calls past
     /// the first take are ignored: a roll record is valid only in its last `Acq::roll_filled`
-    /// samples (the ones before are stale data of an earlier fill; `take_len` = TAKE_LEN 0x5A,
+    /// samples (the ones before are stale data of an earlier fill; `take_len` = `regs::TAKE_LEN`,
     /// valid from take ready), a cut deep record in its written samples; measure and FFT read only
     /// those. A complete record stays whole.
     pub fn set_partial(&mut self, acq: &Acq, part: crate::setup::Partial) {
@@ -495,8 +496,8 @@ impl Plan {
         self.measuring() && self.measure_slots().get(slot as usize) == Some(&MeasureSlot::Kept)
     }
 
-    /// Measure pops per lane and read: the whole valid part of the record (deep-depth review), K64
-    /// 65535 (`measure_pops_of`).
+    /// Measure pops per lane and read: the whole valid part of the record, K64 65535
+    /// (`measure_pops_of`).
     pub fn measure_pops(&self) -> u32 {
         measure_pops_of(self.valid())
     }
@@ -609,8 +610,8 @@ impl Plan {
             // read 1 from the FIFO for the other lanes. The replay first (early compute start): the
             // FFT input codes are free from its end, so a deferred carrier's compute may start in
             // the READY wait of that measure read 1 (fpgamap take-run: FFT_NEXT is Loaded at the
-            // replay's last step). RAM lanes (no FFT) have no FIFO read 1 at all: same order as
-            // before.
+            // replay's last step). Lanes that keep their codes (no FFT) have no FIFO read 1 at
+            // all.
             if self.has_lanes(measure, Read::Replay) {
                 push(measure, Read::Replay);
             }
@@ -2474,8 +2475,9 @@ mod tests {
         assert!(p.overdue(), "saturating");
     }
 
-    /// NB fft the view goes off and on again (`FFT 0`, `FFT 1`): the on edge restarts the pacing
-    /// (the age of the earlier config is gone); staying on or going off leaves the pacer as it is.
+    /// The FFT view goes off and on again (`FFT 0`, `FFT 1`): the on edge restarts the pacing
+    /// (the age of the last FFT result is dropped); staying on or going off leaves the pacer
+    /// as it is.
     #[test]
     fn fft_pacer_take_on_edge_restarts_the_age() {
         let mut p = FftPacer::new();

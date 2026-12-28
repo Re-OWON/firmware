@@ -22,9 +22,9 @@ pub const TARGET_DIV: u64 = 5;
 /// read at each range would prove it.
 pub const FLAT_CODES: u8 = 8;
 /// A level this close to the rails counts as clipped (signed codes). The measure levels saturate at
-/// +119 / -120 (unit measured on both channels), not at the ADC's -128..127: 120 never flagged the
-/// top rail. 2 codes margin, still above the
-/// +-100 px screen edge a fitted signal stays inside.
+/// +119 / -120 (the same on both channels), not at the ADC's -128..127: a limit of 120 would never
+/// flag the top rail. 2 codes margin, still above the +-100 px screen edge a fitted signal stays
+/// inside.
 pub const CLIP_CODE: i8 = 117;
 /// At least this many periods across the 12 screen divisions.
 pub const MIN_PERIODS: u64 = 2;
@@ -102,12 +102,14 @@ impl ChMeas {
         self.period_ps.is_some() && (self.hidden || i32::from(self.level.p2p) >= COUNTED_CODES)
     }
 
-    /// The mean of an open or a grounded input: noise and the offset error of the range.
+    /// The mean is below twice `FLAT_CODES`: what an open or a grounded input shows (noise and the
+    /// offset error of the range). Between `FLAT_CODES` and twice that, `off_gnd` holds too.
     fn at_gnd(&self) -> bool {
         i64::from(self.level.mean_milli_code).abs() < 2 * i64::from(FLAT_CODES) * 1000
     }
 
-    /// A mean no open or grounded input has (`Levels::off_gnd`).
+    /// The mean is `FLAT_CODES` or more away from zero: a signal with a DC part (`Levels::off_gnd`
+    /// is the same test on the two levels of a slow signal).
     fn off_gnd(&self) -> bool {
         i64::from(self.level.mean_milli_code).abs() >= i64::from(FLAT_CODES) * 1000
     }
@@ -248,8 +250,8 @@ impl Levels {
         (-self.mid_uv() / code_uv(range)).clamp(-span, span) as i32
     }
 
-    /// A level no open or grounded input has (`MEAN_CODES`). A slow signal around GND is
-    /// `COUNTED_CODES` or more away from it half a period later, so its levels move.
+    /// A level `FLAT_CODES` or more beyond zero, which no open or grounded input has. A slow signal
+    /// around GND is `COUNTED_CODES` or more away from it half a period later, so its levels move.
     fn off_gnd(&self) -> bool {
         let centi_code = 100 * i16::from(FLAT_CODES);
         self.lo_centi_code <= -centi_code || self.hi_centi_code >= centi_code
@@ -298,7 +300,7 @@ enum Refit {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Autoset {
     pass: u8,
-    /// Timebase of the first pass while the second one looks at TB_FAST; 0 = no such look.
+    /// Timebase of the first pass while the second one looks at TB_FAST; None = no such look.
     resume_tb: Option<Tb>,
     /// Clip limit of the running pass (`set_top_code`); None = CLIP_CODE.
     clip: Option<i8>,
@@ -630,9 +632,8 @@ impl Autoset {
                 self.resume_tb = Some(tb);
                 (TB_FAST, true)
             }
-            // Seen on the device: a flat record is no evidence of DC below the search end (a 200 Hz
-            // square at 10 us/div shows one level), so flat and edge-less records both search
-            // slower.
+            // A flat record is no evidence of DC below the search end (a 200 Hz square at 10 us/div
+            // shows one level), so flat and edge-less records both search slower.
             // Steps of 3, the last one clamped: TB_NO_EDGE_MAX is looked at from every start.
             None if tb < TB_NO_EDGE_MAX => {
                 let from = self.resume_tb.take().map_or(tb, |resume| resume.max(tb));
@@ -767,7 +768,7 @@ mod tests {
     }
 
     /// A clipping ADC view of a sine of `vpp_uv` around `dc_uv` at Setup `s` channel 0 (measure
-    /// levels saturate at the rails measured on the device +119 / -120).
+    /// levels saturate at the ADC rails, +119 / -120).
     fn adc_view(s: &Setup, dc_uv: i64, vpp_uv: i64, period_ps: u64) -> ChMeas {
         adc_view_rails(s, dc_uv, vpp_uv, period_ps, (-120, 119))
     }
@@ -799,9 +800,9 @@ mod tests {
 
     #[test]
     fn small_ac_on_large_dc_converges_on_screen() {
-        // 2 V DC + 0.4 Vpp at 1 V/div; 5 V rail + 1 Vpp ripple. Device: 1 Vpp on +1 V from 200
-        // mV/div pos 0 (top at the +119 rail: was not 'clipped' with CLIP_CODE 120 -> ended at 200
-        // mV/div off screen).
+        // 2 V DC + 0.4 Vpp at 1 V/div; 5 V rail + 1 Vpp ripple; 1 Vpp on +1 V from 200 mV/div pos 0
+        // (its top sits at the +119 rail, which a clip limit of 120 would not flag: AUTO would end
+        // at 200 mV/div with the signal off screen).
         let r200 = VDIV_UV.iter().position(|&v| v == 200_000).unwrap() as u8;
         let def = Setup::default().ch[0].range;
         for (dc, vpp, r0) in [
@@ -839,9 +840,9 @@ mod tests {
     }
 
     /// One channel on with the halves trim: the measure levels end at +-115 (`Fe::top_code`),
-    /// below CLIP_CODE. A 100 codes p2p on 140 codes of DC peaks at 190: seen as top 115 it was
-    /// no clip, the pass ended with the top flattened at the rail (trace top 115, off screen);
-    /// the clip limit from the top code steps the range up.
+    /// below CLIP_CODE. A 100 codes p2p on 140 codes of DC peaks at 190: seen as top 115 it would
+    /// pass for no clip and the pass would end with the top flattened at the rail (trace top 115,
+    /// off screen); the clip limit from the top code steps the range up.
     #[test]
     fn a_peak_beyond_a_low_rail_is_clipped_by_the_top_code() {
         {
@@ -1071,9 +1072,8 @@ mod tests {
 
     #[test]
     fn flat_record_at_a_fast_timebase_searches_slower() {
-        // Seen on the device: 200 Hz 400 mVpp square from a 20 kHz setup (10 us/div, 1 V/div): the
-        // pass record held one level (p2p 0, mean -5 codes); the old model kept 10 us/div and
-        // stopped.
+        // A 200 Hz 400 mVpp square from a 20 kHz setup (10 us/div, 1 V/div): the pass record holds
+        // one level (p2p 0, mean -5 codes), so the search must go on to slower timebases.
         let mut a = Autoset::new();
         let mut s = Setup::default();
         s.ch[1].on = false;

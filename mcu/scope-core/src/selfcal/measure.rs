@@ -88,7 +88,8 @@ impl Acc {
 pub enum Fail {
     /// A channel had no measure result.
     NoData = 0,
-    /// A signal on an input (p2p above autoset::FLAT_CODES): the inputs must be idle.
+    /// A signal on an input (p2p of autoset::FLAT_CODES or more in a point step): the inputs must
+    /// be idle.
     Signal = 1,
     /// The level reached the ADC rails.
     Clipped = 2,
