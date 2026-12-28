@@ -28,14 +28,14 @@ pub fn compare_tail(out: &mut Rec, shown: u8, refs: Result<u8, &str>) {
 /// the first failure, `err` = that failure or the reason there is no store (`Missing::text`).
 pub fn query<'a>(mask: u8, slots: &'a [Slot], err: Option<&'a str>) -> impl ReplyText + 'a {
     line(move |out| {
-        let _ = write!(out, "REF mask {mask:x}");
-        for (n, s) in slots.iter().enumerate() {
+        let _ = write!(out, "REF mask {:x}", u32::from(mask));
+        for (n, s) in (1u32..).zip(slots) {
             let _ = match s {
                 Ok((Info { source, range, tb, probe }, crc)) => {
                     write!(
                         out,
                         " R{} CH{} range {} tb {} probe {} crc {:08x}",
-                        n + 1,
+                        n,
                         u32::from(*source) + 1,
                         u32::from(*range),
                         u32::from(*tb as u8),
@@ -43,9 +43,9 @@ pub fn query<'a>(mask: u8, slots: &'a [Slot], err: Option<&'a str>) -> impl Repl
                         crc
                     )
                 }
-                Err(Stale::Empty) => write!(out, " R{} -", n + 1),
-                Err(Stale::OtherFormat) => write!(out, " R{} format", n + 1),
-                Err(Stale::Lost) => write!(out, " R{} lost", n + 1),
+                Err(Stale::Empty) => write!(out, " R{n} -"),
+                Err(Stale::OtherFormat) => write!(out, " R{n} format"),
+                Err(Stale::Lost) => write!(out, " R{n} lost"),
             };
         }
         if let Some(e) = err {

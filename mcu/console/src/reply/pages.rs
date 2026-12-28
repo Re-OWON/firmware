@@ -80,7 +80,7 @@ pub fn fft_summary(f: &FftSummary) -> impl ReplyText + '_ {
             out,
             "SHADOWF gen {} n {} src {} win {} peak {} {}",
             f.gen,
-            f.n,
+            f.n as u32,
             u32::from(f.src),
             super::names::window_name(f.window),
             u32::from(f.peak_bin),
@@ -88,7 +88,7 @@ pub fn fft_summary(f: &FftSummary) -> impl ReplyText + '_ {
         );
         // FFT pacing: a result kept from an earlier loop run (gen = its record)
         if f.kept {
-            let _ = write!(out, " kept 1");
+            let _ = out.put(lit!(b" kept 1"));
         }
         // FFT view: view settings, the clamped start shown, marker column
         match &f.view {
@@ -106,12 +106,12 @@ pub fn fft_summary(f: &FftSummary) -> impl ReplyText + '_ {
                     u32::from(v.shown_start),
                 );
                 let _ = match v.marker {
-                    Some(m) => write!(out, "{m}"),
+                    Some(m) => write!(out, "{}", m as u32),
                     None => out.write_str("-"),
                 };
             }
             None => {
-                let _ = write!(out, " view -");
+                let _ = out.put(lit!(b" view -"));
             }
         }
     })

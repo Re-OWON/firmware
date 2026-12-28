@@ -7,8 +7,6 @@
 //! measurements, FFT: mcu/fpgamap/src/take_run/, mcu/fpgamap/src/take.rs). Without the feature
 //! `debug-cmds` (mcu/console/Cargo.toml) only the rescue set parses.
 
-use core::fmt::Write;
-
 mod resetcause;
 
 /// A console literal as a named static `LIT` (`&'static [u8]`). Its rodata section carries the
@@ -128,12 +126,12 @@ impl Default for Console {
 /// ui::fft_label::FftLabel::query, the same values the screen label and range text show. `label` =
 /// `FftLabel::new(fft, AcqDerived::rate_milli_sps, shown_peak(..))` (no view = no peak).
 pub fn fft_query_reply(label: Option<&ui::fft_label::FftLabel>) -> impl ReplyText + '_ {
-    reply::line(move |out| {
-        let _ = match label {
-            Some(l) => l.query(out),
-            None => out.write_str("FFT off"),
-        };
-    })
+    move |out: &mut Line| match label {
+        Some(l) => out.say(reply::line(move |out| {
+            let _ = l.query(out);
+        })),
+        None => out.say(reply_lit(lit!(b"FFT off"))),
+    }
 }
 
 mod link;

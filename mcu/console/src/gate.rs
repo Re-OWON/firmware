@@ -1,6 +1,7 @@
 //! May a console read-back run now (`ReadBack::admit`).
 
 use super::*;
+use core::fmt::Write;
 use fpgamap::image::Loaded;
 use scope_core::readout::{Claim, Holder, ReadOut};
 
