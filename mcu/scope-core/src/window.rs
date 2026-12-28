@@ -361,9 +361,9 @@ impl Window {
 
     /// MCU interpolation: the PASS take holding the samples an INTERP window interpolates, and the
     /// ratio. The readout reads INTERP 3 samples earlier than PASS (the readout starts 3 + 1
-    /// samples back vs 1, both formats count samples), so the source = start - 3, 7 + ceil(win_len /
-    /// i) samples, plus trig_align::SPARE samples on each side (the sub-sample trigger alignment's
-    /// shift range); `interp::Shift` over it gives >= win_len + 2 SPARE i outputs; after the
+    /// samples back vs 1, both formats count samples), so the source = start - 3 and
+    /// 7 + ceil(win_len / i) samples, with trig_align::SPARE more on each side (the sub-sample
+    /// trigger alignment's shift range); `interp::Shift` over it gives >= win_len + 2 SPARE i outputs; after the
     /// nominal skip (`trig_align::nominal_skip`: SPARE i + the lead to column 150) the next win_len
     /// = the FPGA's INTERP window. None for PASS / ZIP.
     pub fn interp_source(&self) -> Option<(Window, u16)> {
