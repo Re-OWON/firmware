@@ -32,9 +32,15 @@ async function page(onState = () => {}, rig = null, pin = PIN) {
 }
 const proven = async (extra) => { const p = await page(extra); await p.ok(p.c.connect()); await p.ok(p.c.backupFolder(new MemDir())); return p; };
 
+// A loader file and the pin with which the page takes it.
+async function loaderFile() {
+  const image = makeImage(19184);
+  return {image, pin: JSON.stringify({...JSON.parse(PIN), sha256: await RL.sha256Hex(image)})};
+}
+
 // A scope whose app runs, connected, with a loader file that the page takes.
 async function starterPage(onState) {
-  const image = makeImage(19184), pin = JSON.stringify({...JSON.parse(PIN), sha256: await RL.sha256Hex(image)}), rig = await newUnit();
+  const {image, pin} = await loaderFile(), rig = await newUnit();
   rig.startsFrom(RLStart.STARTERS.app);
   const p = await page(onState, rig, pin);
   await p.ok(p.c.connect());
@@ -43,9 +49,9 @@ async function starterPage(onState) {
 }
 
 // A scope with the original firmware, its backup proven, both files of the first install chosen and the risk confirmed.
-async function firstInstallPage(onState) {
-  const p = await page(onState, await originalUnit());
-  await p.ok(p.c.connect()); await p.ok(p.c.backupFolder(new MemDir()));
+async function firstInstallPage(onState, {pin = PIN, folder = new MemDir()} = {}) {
+  const p = await page(onState, await originalUnit(), pin);
+  await p.ok(p.c.connect()); await p.ok(p.c.backupFolder(folder));
   await p.c.chooseUpdateFile(fileOf("REOWON.UPP", unhex(ORACLE.upp_cases.find((u) => u.name === "app and fpga").hex)));
   await p.c.chooseFile("boot", fileOf("bootloader.bin", bootBlob(12000, 6)));
   p.c.setBootConfirmed(true);
@@ -58,6 +64,35 @@ async function cutBehindTheBootloader() {
   await unit.fault("cut_in_write", {offset: 0});
   await unit.fault("reopen_fails", {value: true});
   if ((await p.rig.run(p.c.install())).ok || p.c.state.unwritten !== "app") throw new Error("the install was meant to stop behind the bootloader");
+  return p;
+}
+
+// The way back of a scope the page installed: the loader started again from the app, a new backup proven, the original one chosen and the risk
+// confirmed.
+async function wayBackPage(onState) {
+  const {image, pin} = await loaderFile(), original = Object.assign(new MemDir(), {name: "scope-before-reowon"});
+  const p = await firstInstallPage(onState, {pin, folder: original}), {c, rig, ok} = p;
+  await ok(c.install());
+  await unit.call({op: "restart"});
+  rig.serial.replug(); rig.startsFrom(RLStart.STARTERS.app);
+  await ok(c.connect());
+  await c.chooseLoaderFile(fileOf("ramloader.bin", image));
+  await ok(c.startLoader());
+  await ok(c.backupFolder(new MemDir()));
+  await ok(c.chooseOriginalFolder(original));
+  c.setRestoreConfirmed(true);
+  return p;
+}
+
+// The way back, its link lost in the write of `area` behind the piece at `offset`.
+async function wayBackCutIn(area, offset) {
+  let cutSet = false;
+  const p = await wayBackPage((s) => {
+    const at = s.busy === "restore" && s.progress;
+    if (cutSet || !at || at.what !== "check" || at.area !== area || at.done !== at.total) return;
+    cutSet = true; unit.fault("cut_in_write", {offset}); unit.fault("reopen_fails", {value: true});
+  });
+  if ((await p.rig.run(p.c.restoreOriginal())).ok || p.c.state.restore.area !== area) throw new Error(`the way back was meant to stop in ${area}`);
   return p;
 }
 
@@ -148,6 +183,18 @@ const BUILDERS = {
     await p.ok(p.c.connect());
     return p.c.state;
   },
+  "19_original_ready": async () => (await wayBackPage()).c.state,
+  "20_original_running": async () => {
+    let shown = null;
+    const p = await wayBackPage((s) => {
+      if (!shown && s.busy === "restore" && s.progress && s.progress.what === "write" && s.progress.done >= 0.45 * s.progress.total) shown = snapshot(s);
+    });
+    await p.ok(p.c.restoreOriginal());
+    return shown;
+  },
+  "21_original_written": async () => { const p = await wayBackPage(); await p.ok(p.c.restoreOriginal()); return p.c.state; },
+  "22_original_cut_in_slot_a": async () => (await wayBackCutIn("fpga_a", 0x12000)).c.state,
+  "23_original_cut_in_bootloader": async () => (await wayBackCutIn("boot", 0x2000)).c.state,
 };
 const unknown = only.filter((name) => !(name in BUILDERS));
 if (unknown.length) { console.error(`no such state: ${unknown.join(", ")}; the states: ${Object.keys(BUILDERS).join(" ")}`); process.exit(1); }
@@ -169,7 +216,7 @@ function chromeCall(args) {
 const DARK_QUERY = "matchMedia('(prefers-color-scheme: dark)').matches";
 const measure = (width, target) => `<iframe id="f" src="file://${target}" style="width:${width}px;height:1000px;border:0"></iframe><script>
   document.getElementById("f").onload = () => { const w = document.getElementById("f").contentWindow;
-    document.title = JSON.stringify({h: Math.ceil(w.document.documentElement.scrollHeight), dark: w.${DARK_QUERY}}); };</script>`;
+    document.title = JSON.stringify({h: Math.ceil(w.document.documentElement.scrollHeight), w: w.document.documentElement.scrollWidth, dark: w.${DARK_QUERY}}); };</script>`;
 const unquote = (out) => JSON.parse(/<title>(.*?)<\/title>/.exec(out)[1].replace(/&quot;/g, '"'));
 
 function shoot(name, state, width, dark) {
@@ -179,6 +226,7 @@ function shoot(name, state, width, dark) {
   const scheme = `--blink-settings=preferredColorScheme=${dark ? DARK : 1 - DARK}`;
   const info = unquote(chromeCall([scheme, "--virtual-time-budget=3000", `--window-size=${width},1000`, "--dump-dom", `file://${meter}`]));
   if (info.dark !== dark) throw new Error(`${name}: the colour scheme asked for is not the one the page got`);
+  if (info.w > width) throw new Error(`${name}: the page is ${info.w} px wide at ${width} px, it scrolls sideways`);
   const png = join(outDir, `${tag}.png`);
   chromeCall([scheme, `--window-size=${width},${info.h}`, `--screenshot=${png}`, `file://${page}`]);
   return png;
