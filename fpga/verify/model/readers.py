@@ -38,9 +38,10 @@ from record_model import (DUAL, LIVE, NEWEST, NEXT, PEAK, READY_WORDS, SINGLE, H
 
 KIND = {NEXT: 0, NEWEST: 1, LIVE: 2}            # iface.TakeKind
 FMT = {DUAL: 0, SINGLE: 1, PEAK: 2}             # iface.FMT_*
-# docs/47 section 8: at least one store word per 8 clocks
+# docs/47-record-contract.md, "Values that the implementation may choose": at least one store word
+# per 8 clocks
 WORD_CLOCKS = 8
-# docs/47 section 11: about 5 clocks per element today, 2 elements per word
+# docs/47-record-contract.md, "XY reader": about 5 clocks per element, 2 elements per word
 XY_WORD_CLOCKS = 16
 XY_PLANE = 20000
 # `words`: pop is 1 in every clock, also while there is no word
