@@ -72,6 +72,7 @@ use scope_core::timebase::Tb;
 pub use store::{Found, Store};
 
 mod cold;
+pub use blocks::PHASE_PERIOD;
 pub use cold::check;
 use cold::{get_state, put_state};
 
