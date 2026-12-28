@@ -20,19 +20,19 @@ pub const ARENA_POINTS: usize = ARENA_BYTES / 4;
 pub const CHUNK_POPS: u16 = 2048;
 
 /// Pops per Timing step (measure read 1 pops and Step::Replay): Timing::add costs about 1 us per
-/// sample, up to about 2.4 us on edge-rich records, so 512 bounds a Timing step to about 1.2 ms
-/// and several of them fit in one pass (`app::take_loop::PASS_BUDGET_US`); a step of 2048 started
-/// near the end of the pass budget would make a pass of 5 to 10 ms.
+/// sample, up to about 2.4 us on edge-rich records, so 512 bounds a Timing step to about 1.2 ms and
+/// several of them fit in one pass (`app::take_loop::PASS_BUDGET_US`); a step of 2048 started near
+/// the end of the pass budget would make a pass of 5 to 10 ms.
 pub const TIMING_CHUNK_POPS: u16 = 512;
 
 /// Record indices per step of a paired display read (`set_display_read`: the Math trace on, one
 /// step reads both lanes and draws CH1 + Math [+ CH2]) of a PASS / ZIP window (the Math LPF read of
-/// a ZIP window is its whole span + lead, up to tens of thousands of indices at about 3.3 us
-/// each), so the read pops in steps of this many indices (about 1.7 ms, chained within the
-/// pass budget like the Timing steps) and the display step resumes the filter and the
-/// column binning (fpgamap spans::display_math_at, take-run Run::disp). Even (a PEAK record's ZIP
-/// pairs stay whole in one step). An INTERP window's paired read (lead + source <= 256 +
-/// trig_align::SRC_MAX) and the unpaired reads (<= take_window) stay one Pop per lane.
+/// a ZIP window is its whole span + lead, up to tens of thousands of indices at about 3.3 us each),
+/// so the read pops in steps of this many indices (about 1.7 ms, chained within the pass budget
+/// like the Timing steps) and the display step resumes the filter and the column binning (fpgamap
+/// spans::display_math_at, take-run Run::disp). Even (a PEAK record's ZIP pairs stay whole in one
+/// step). An INTERP window's paired read (lead + source <= 256 + trig_align::SRC_MAX) and the
+/// unpaired reads (<= take_window) stay one Pop per lane.
 pub const DISPLAY_CHUNK_POPS: u16 = TIMING_CHUNK_POPS;
 const _: () = assert!(DISPLAY_CHUNK_POPS % 2 == 0);
 
@@ -73,8 +73,8 @@ const _: () = {
 };
 
 /// Measure pops per lane and read of a `depth`-sample record: the whole record, at most
-/// LevelHistogram::MAX_N = 65535 (a K64 record measures its first 65535 of 65536
-/// samples; the histogram bins stay u16).
+/// LevelHistogram::MAX_N = 65535 (a K64 record measures its first 65535 of 65536 samples; the
+/// histogram bins stay u16).
 pub const fn measure_pops_of(depth: u32) -> u32 {
     if depth > crate::meas_stream::LevelHistogram::MAX_N {
         crate::meas_stream::LevelHistogram::MAX_N
@@ -123,10 +123,10 @@ pub use steps::{Error, Owner, Purpose, Step, arena_owner, part_window, record_wi
 ///  5. release (once, after the last FIFO read).
 ///
 /// Capacity of a take list. The kinds of entry are the first read of display, decode, measure and
-/// FFT, the second read of measure and FFT, the replay of the FFT input codes and the late
-/// compute, but they never occur together (a 16K take has no replay or late compute): a run that
-/// measures Math and the channels has no FFT take, only display, decode and two entries for each
-/// of the two measures. No plan has more than 7 (test `take_list_fits_with_decode`).
+/// FFT, the second read of measure and FFT, the replay of the FFT input codes and the late compute,
+/// but they never occur together (a 16K take has no replay or late compute): a run that measures
+/// Math and the channels has no FFT take, only display, decode and two entries for each of the two
+/// measures. No plan has more than 7 (test `take_list_fits_with_decode`).
 const TAKES_MAX: usize = 8;
 
 /// Step sequence of one take run; `current` is the step to run in this pass, `done` advances after
@@ -420,13 +420,13 @@ impl Plan {
         }
     }
 
-    /// Shared FFT pops: the lane whose levels (measure read 0) are fed from
-    /// its FFT read 0 pops instead of an own measure read: measure and FFT on, the FFT source
-    /// channel on. Same samples by construction: both reads use record_window (PASS, start 0) on
-    /// the one record of the run (one take, re-windows; in run and hold alike), and the FFT pops
-    /// N >= depth of them (a deep record longer than N measures with its own reads), so the first
-    /// `depth` FFT pops are the measure read 0 pops. That lane has no measure read 0; FFT read 0
-    /// runs before measure read 1 (timing needs the levels).
+    /// Shared FFT pops: the lane whose levels (measure read 0) are fed from its FFT read 0 pops
+    /// instead of an own measure read: measure and FFT on, the FFT source channel on. Same samples
+    /// by construction: both reads use record_window (PASS, start 0) on the one record of the run
+    /// (one take, re-windows; in run and hold alike), and the FFT pops N >= depth of them (a deep
+    /// record longer than N measures with its own reads), so the first `depth` FFT pops are the
+    /// measure read 0 pops. That lane has no measure read 0; FFT read 0 runs before measure read 1
+    /// (timing needs the levels).
     pub fn levels_lane(&self) -> Option<Lane> {
         let f = self.fft()?;
         let lane = f.lane();
@@ -522,10 +522,10 @@ impl Plan {
         self.cfg.fft.is_none() && !self.cfg.arena_busy
     }
 
-    /// Fallback (two FIFO reads cost 16.6 % of the loop rate): the levels lane whose Timing
-    /// replays the FFT input codes in the arena (Step::Replay after the FFT read-0 pops) instead of
-    /// a measure read 1. Those codes are the measure read-0 samples: levels_lane (N >= depth,
-    /// window start 0, so depth = N), and an 8K FFT stores code n as arena point n / 2, part n % 2
+    /// The levels lane whose Timing (saves a second FIFO read of the record) replays the FFT input
+    /// codes in the arena (Step::Replay after the FFT read-0 pops) instead of a measure read 1.
+    /// Those codes are the measure read-0 samples: levels_lane (N >= depth, window start 0, so
+    /// depth = N), and an 8K FFT stores code n as arena point n / 2, part n % 2
     /// (fft_mcu::Run::load, raw_store alike). Not for 16K (its arena holds the radix-4 first-stage
     /// sums, not codes) nor `arena_busy` (the arena is not this run's); a skipped FFT has no levels
     /// lane. The replay runs before compute step 0, which windows the codes in place.
@@ -610,8 +610,7 @@ impl Plan {
             // read 1 from the FIFO for the other lanes. The replay first (early compute start): the
             // FFT input codes are free from its end, so a deferred carrier's compute may start in
             // the READY wait of that measure read 1 (fpgamap take-run: FFT_NEXT is Loaded at the
-            // replay's last step). Lanes that keep their codes (no FFT) have no FIFO read 1 at
-            // all.
+            // replay's last step). Lanes that keep their codes (no FFT) have no FIFO read 1 at all.
             if self.has_lanes(measure, Read::Replay) {
                 push(measure, Read::Replay);
             }
@@ -860,11 +859,11 @@ mod tests {
         }
     }
 
-    /// loop-p99: every Timing step (measure read 1 pops, Step::Replay) is <= TIMING_CHUNK_POPS and
-    /// the steps of a lane cover its record contiguously from 0; the other pops keep CHUNK_POPS
-    /// steps (levels read 0 of a deep record).
+    /// The steps are short, so the loop stays responsive: every Timing step (measure read 1 pops,
+    /// Step::Replay) is <= TIMING_CHUNK_POPS and the steps of a lane cover its record contiguously
+    /// from 0; the other pops keep CHUNK_POPS steps (levels read 0 of a deep record).
     #[test]
-    fn timing_steps_bounded() {
+    fn timing_steps_are_bounded_and_cover_the_record() {
         let k8 = Some(FftTake { size: FftSize::K8, source: FftSource::Ch2 });
         let k16 = Some(FftTake { size: FftSize::K16, source: FftSource::Ch1 });
         let cases = [
@@ -1051,15 +1050,14 @@ mod tests {
     /// Pops per purpose = window x lanes, measure = depth (<= 8191) x lanes x 2 reads, FFT = N x
     /// reads; takes = 1 per read.
     #[test]
-    fn totals() {
+    fn pops_are_window_and_depth_times_lanes_and_reads() {
         // one-read measure: no FFT = read 0 only, timing replays the kept codes
         let mut p = Plan::new(cfg(8000, [true, true], true, None)).unwrap();
         assert_eq!(run(&mut p), ([1200, 16000, 0], 0, 2));
         let k8 = Some(FftTake { size: FftSize::K8, source: FftSource::Ch2 });
         let mut p = Plan::new(cfg(8192, [true, true], true, k8)).unwrap();
-        // shared FFT pops (fallback): lane 1 (FFT source) = levels from the FFT pops, timing
-        // replayed from the FFT input codes in the arena (no FIFO pops); lane 0 = both measure
-        // reads
+        // shared FFT pops: lane 1 (FFT source) = levels from the FFT pops, timing replayed from the
+        // FFT input codes in the arena (no FIFO pops); lane 0 = both measure reads
         assert_eq!(run(&mut p), ([1200, 2 * 8192, 8192], u32::from(FFT_COMPUTE_STEPS), 4));
         let k16 = Some(FftTake { size: FftSize::K16, source: FftSource::Ch1 });
         let mut p = Plan::new(cfg(16384, [true, false], false, k16)).unwrap();
@@ -1099,7 +1097,7 @@ mod tests {
     /// read 1 reuses the arena) and defers read 1's: Release directly after read 1's last Pop, no
     /// Compute step after it; the pops and takes are those of the inline plan.
     #[test]
-    fn deferred_compute_16k() {
+    fn a_deferred_16k_fft_computes_only_read_0_in_the_plan() {
         for (ch_on, measure, src) in [
             ([true, false], false, FftSource::Ch1),
             ([true, false], true, FftSource::Ch1),
@@ -1156,9 +1154,10 @@ mod tests {
     /// FFT pops are followed by the replay of their codes (the FFT source lane's Timing), that by
     /// the re-window of the other lane's measure read 1 (its READY wait = a compute step of this
     /// take, early compute start), the run's one Release right after the last FIFO pop; arena_busy
-    /// (no FFT) = no RAM lane, every measured lane reads twice (16K: `deferred_compute_16k`).
+    /// (no FFT) = no RAM lane, every measured lane reads twice (16K:
+    /// `a_deferred_16k_fft_computes_only_read_0_in_the_plan`).
     #[test]
-    fn deferred_compute() {
+    fn a_deferred_8k_fft_keeps_its_pops_and_has_no_compute_step() {
         let k8 = Some(FftTake { size: FftSize::K8, source: FftSource::Ch2 });
         let mut p =
             Plan::new(Config { defer_compute: true, ..cfg(8192, [true, true], true, k8) }).unwrap();
@@ -1714,13 +1713,13 @@ mod tests {
     }
 
     #[test]
-    fn shared_levels_pops() {
+    fn the_levels_lane_takes_its_levels_from_the_fft_pops() {
         use Purpose::{Display as D, Fft as F, Measure as M};
         let k8b = Some(FftTake { size: FftSize::K8, source: FftSource::Ch2 });
         let k16a = Some(FftTake { size: FftSize::K16, source: FftSource::Ch1 });
         use Read::{First, Replay, Second};
-        // Fallback: the levels lane's timing = a replay of the FFT input codes right behind the FFT
-        // read (before the other lane's measure read 1: the codes are free for the compute from the
+        // The levels lane's timing = a replay of the FFT input codes right behind the FFT read
+        // (before the other lane's measure read 1: the codes are free for the compute from the
         // replay's end)
         assert_eq!(
             take_list(cfg(8192, [true, true], true, k8b)),
@@ -1925,7 +1924,7 @@ mod tests {
     /// Order: the display take first (CMD_TAKE); every later read re-windows the claimed record (no
     /// Release in between); one Release, the last step.
     #[test]
-    fn order() {
+    fn display_is_first_later_reads_rewindow_and_release_is_last() {
         let k16 = Some(FftTake { size: FftSize::K16, source: FftSource::Ch1 });
         let mut p = Plan::new(cfg(16384, [true, true], true, k16)).unwrap();
         assert_eq!(
@@ -2129,10 +2128,9 @@ mod tests {
         [("whole", whole), ("roll", roll), ("cut", cut)]
     }
 
-    /// Fw-block every plan with an FFT whose FFT a roll / cut record skips (fewer than N valid
-    /// samples; a deferred carrier's arena is then owned by the pending FFT): no RAM lane, no
-    /// replay, and each measured lane reads measure read 0 and read 1 from the FIFO, measure_pops()
-    /// each.
+    /// Every plan with an FFT that a roll / cut record skips (fewer than N valid samples; a
+    /// deferred carrier's arena is then owned by the pending FFT): no RAM lane, no replay, and each
+    /// measured lane reads measure read 0 and read 1 from the FIFO, measure_pops() each.
     #[test]
     fn skipped_fft_plans_measure_twice() {
         let mut plans = 0;
@@ -2173,8 +2171,8 @@ mod tests {
         /// unskipped FFT of the lane's channel with N >= depth, the lane on, window start 0 (a
         /// whole record).
         levels: Option<usize>,
-        /// The lane (slot) that replays the FFT input codes (fallback): the levels lane of an 8K
-        /// FFT (its arena holds codes; 16K holds first-stage sums) with the arena not busy.
+        /// The lane (slot) that replays the FFT input codes: the levels lane of an 8K FFT (its
+        /// arena holds codes; 16K holds first-stage sums) with the arena not busy.
         codes: Option<usize>,
     }
 
@@ -2213,10 +2211,9 @@ mod tests {
         }
     }
 
-    /// Fw-block fallback: every plan, cut / roll / whole: a lane replays only when the arena holds
-    /// its codes: the kept read-0 codes (codes_in_arena: no FFT configured, arena not busy) or, for
-    /// the levels lane of an unskipped 8K FFT, the FFT input codes (then exactly measure_pops() of
-    /// them).
+    /// Every plan, cut / roll / whole: a lane replays only when the arena holds its codes: the kept
+    /// read-0 codes (codes_in_arena: no FFT configured, arena not busy) or, for the levels lane of
+    /// an unskipped 8K FFT, the FFT input codes (then exactly measure_pops() of them).
     #[test]
     fn replay_only_from_codes_in_arena() {
         let (mut kept, mut fft_codes) = (0, 0);
@@ -2236,11 +2233,10 @@ mod tests {
         assert!(kept > 0 && fft_codes > 0, "{kept} {fft_codes}");
     }
 
-    /// Fallback, every plan with measure on and a levels lane: that lane times from the FFT input
-    /// codes when the arena holds them (8K, not busy): no measure read 0 or 1 from the FIFO, its
-    /// levels from the shared FFT read-0 pops, measure_pops() codes replayed; the other measured
-    /// lane reads 0 and 1 from the FIFO. A 16K FFT or a busy arena keeps the levels lane's FIFO
-    /// read 1.
+    /// Every plan with measure on and a levels lane: that lane times from the FFT input codes when
+    /// the arena holds them (8K, not busy): no measure read 0 or 1 from the FIFO, its levels from
+    /// the shared FFT read-0 pops, measure_pops() codes replayed; the other measured lane reads 0
+    /// and 1 from the FIFO. A 16K FFT or a busy arena keeps the levels lane's FIFO read 1.
     #[test]
     fn levels_lane_times_from_fft_codes() {
         let (mut replayed, mut fifo) = (0, 0);
@@ -2274,12 +2270,12 @@ mod tests {
         assert!(replayed > 0 && fifo > 0, "{replayed} {fifo}");
     }
 
-    /// Fallback, every plan cut / roll / whole whose levels lane replays the FFT input codes: the
-    /// Replay steps of that lane are one block right behind the last FFT read-0 pop (its levels
-    /// finished, the codes complete) and before the first Compute step (compute step 0 windows the
-    /// arena in place); a deferred carrier has no Compute step in its plan. Early compute start: a
-    /// second measured lane's read 1 (its Take + READY wait) comes after the block, so the codes
-    /// are free in that wait; no FFT pop follows the block (the arena is not rewritten).
+    /// Every plan cut / roll / whole whose levels lane replays the FFT input codes: the Replay
+    /// steps of that lane are one block right behind the last FFT read-0 pop (its levels finished,
+    /// the codes complete) and before the first Compute step (compute step 0 windows the arena in
+    /// place); a deferred carrier has no Compute step in its plan. Early compute start: a second
+    /// measured lane's read 1 (its Take + READY wait) comes after the block, so the codes are free
+    /// in that wait; no FFT pop follows the block (the arena is not rewritten).
     #[test]
     fn fft_codes_replay_between_fft_pops_and_compute() {
         let (mut plans, mut waits) = (0, 0);
@@ -2342,11 +2338,11 @@ mod tests {
         assert_eq!((plans, waits), (3 * 8, 3 * 4));
     }
 
-    /// Fallback, every plan with measure on and an FFT or arena_busy: no RAM lane, and each
-    /// measured lane gets both measure reads (read 0 = its own measure read, or for the levels lane
-    /// the shared FFT read 0 pops: the same record samples); read 1 from the FIFO, except the
-    /// levels lane whose arena holds the FFT input codes (the table's `codes` lane): there read 1 =
-    /// the replay of those codes.
+    /// Every plan with measure on and an FFT or arena_busy: no RAM lane, and each measured lane
+    /// gets both measure reads (read 0 = its own measure read, or for the levels lane the shared
+    /// FFT read 0 pops: the same record samples); read 1 from the FIFO, except the levels lane
+    /// whose arena holds the FFT input codes (the table's `codes` lane): there read 1 = the replay
+    /// of those codes.
     #[test]
     fn fft_or_busy_plans_measure_twice() {
         let mut plans = 0;
@@ -2401,7 +2397,7 @@ mod tests {
 
     /// Display only (no measure, no FFT): take, READY, one pop of the channel that is on, release.
     #[test]
-    fn display_only() {
+    fn a_display_only_plan_pops_once_and_releases() {
         let mut p = Plan::new(cfg(4000, [false, true], false, None)).unwrap();
         let mut steps = 0;
         walk_plan(&mut p, |_, step| {
@@ -2415,7 +2411,7 @@ mod tests {
 
     /// Abort at every position: Release if claimed, then Done.
     #[test]
-    fn abort_everywhere() {
+    fn abort_at_every_step_releases_a_claimed_record() {
         let k8 = Some(FftTake { size: FftSize::K8, source: FftSource::Ch1 });
         let c = cfg(8192, [true, true], true, k8);
         let total = {
@@ -2475,9 +2471,8 @@ mod tests {
         assert!(p.overdue(), "saturating");
     }
 
-    /// The FFT view goes off and on again (`FFT 0`, `FFT 1`): the on edge restarts the pacing
-    /// (the age of the last FFT result is dropped); staying on or going off leaves the pacer
-    /// as it is.
+    /// The FFT view goes off and on again (`FFT 0`, `FFT 1`): the on edge restarts the pacing (the
+    /// age of the last FFT result is dropped); staying on or going off leaves the pacer as it is.
     #[test]
     fn fft_pacer_take_on_edge_restarts_the_age() {
         let mut p = FftPacer::new();
@@ -2604,11 +2599,10 @@ mod tests {
         assert!(n > 300, "{n}");
     }
 
-    /// The cached take list equals a fresh `takes()` and every step equals the step of the
-    /// fresh list (the pre-C15 per-call `step_at`) after each mutator (`new`, `done`,
-    /// `set_partial`, `abort`) over the plan matrix (measure / Math, FFT, decode, roll and cut
-    /// valid parts set before, at and after the display take's READY), so a stale cache is
-    /// impossible.
+    /// The cached take list equals a fresh `takes()` and every step equals the step of the fresh
+    /// list after each mutator (`new`, `done`, `set_partial`, `abort`) over the plan matrix
+    /// (measure / Math, FFT, decode, roll and cut valid parts set before, at and after the display
+    /// take's READY).
     #[test]
     fn cached_take_list_is_never_stale() {
         fn same(p: &Walked) {
@@ -2864,13 +2858,12 @@ mod tests {
         }
     }
 
-    /// An FFT run (8K and 16K) carries the measure takes of at most one lane, the due one; none
-    /// due = no measure take (Plan::takes: Display + the FFT reads); the FFT lane not measured =
-    /// no shared levels pops. 16K: the FFT lane's levels ride on FFT read 0, Timing is read 1
-    /// after it. 8K: the FFT lane due = levels on FFT read 0, Timing replayed from the FFT input
-    /// codes (`fft_codes_lane`), the compute behind it (LateCompute); the other lane due = its own
-    /// two reads. Without `meas_age` and with a skipped FFT (cut record) the list is the unthinned
-    /// one.
+    /// An FFT run (8K and 16K) carries the measure takes of at most one lane, the due one; none due
+    /// = no measure take (Plan::takes: Display + the FFT reads); the FFT lane not measured = no
+    /// shared levels pops. 16K: the FFT lane's levels ride on FFT read 0, Timing is read 1 after
+    /// it. 8K: the FFT lane due = levels on FFT read 0, Timing replayed from the FFT input codes
+    /// (`fft_codes_lane`), the compute behind it (LateCompute); the other lane due = its own two
+    /// reads. Without `meas_age` and with a skipped FFT (cut record) the list is the unthinned one.
     #[test]
     #[expect(
         clippy::unnecessary_literal_unwrap,
@@ -2944,8 +2937,8 @@ mod tests {
                     // the due lane's takes
                     let want = due_lane_takes(k8, due, fft_lane);
                     assert_eq!(list, want, "{size:?} {src:?} {age:?}");
-                    // measure pops: 16K the FFT lane due = one read, 8K none of its own (FFT pops
-                    // + replay); the other lane = two reads, none due = 0
+                    // measure pops: 16K the FFT lane due = one read, 8K none of its own (FFT pops +
+                    // replay); the other lane = two reads, none due = 0
                     let (pops, _, _) = run(&mut Plan::new(c(Some(age))).unwrap());
                     let own = due.map_or(0, |l| match (l == fft_lane, k8) {
                         (true, false) => 1,
@@ -2986,8 +2979,8 @@ mod tests {
         .unwrap()
     }
 
-    /// With a Math source an FFT run measures the one of the three lanes that is due (on a tie
-    /// CH1, CH2, Math).
+    /// With a Math source an FFT run measures the one of the three lanes that is due (on a tie CH1,
+    /// CH2, Math).
     #[test]
     fn fft_run_of_a_math_source_measures_one_due_lane() {
         let m = u32::MAX;
@@ -3089,7 +3082,7 @@ mod tests {
     }
 
     /// Over a K16 loop the lanes take turns (one per run at most) and each lane's value is renewed
-    /// inside 1 s (unit check), with the unit run times (79.6 ms without a measure, + its takes).
+    /// inside 1 s, at a run time of 79.6 ms without a measure plus the time of its takes.
     #[test]
     fn k16_lanes_take_turns() {
         let k16 = Some(FftTake { size: FftSize::K16, source: FftSource::Ch1 });

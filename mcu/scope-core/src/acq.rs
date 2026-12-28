@@ -1179,18 +1179,13 @@ mod tests {
                         );
                     }
                 }
-                let range = match (active.first(), active.last()) {
-                    (Some(&lo), Some(&hi)) => {
-                        assert_eq!(
-                            active.len(),
-                            hi.index() - lo.index() + 1,
-                            "{depth:?} {ch_on:?}: one contiguous range"
-                        );
-                        format!("tb {lo:?}..={hi:?} ({} .. {})", lo.label(), hi.label())
-                    }
-                    _ => "none".into(),
-                };
-                println!("PEAK active {depth:?} ch_on {ch_on:?}: {range}");
+                if let (Some(&lo), Some(&hi)) = (active.first(), active.last()) {
+                    assert_eq!(
+                        active.len(),
+                        hi.index() - lo.index() + 1,
+                        "{depth:?} {ch_on:?}: one contiguous range"
+                    );
+                }
             }
         }
     }

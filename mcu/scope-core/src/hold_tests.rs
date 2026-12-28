@@ -61,14 +61,12 @@ fn hold(mode: HoldMode) -> std::boxed::Box<Hold> {
     h
 }
 
-/// The hold state is <= 2400 B of words + tags, so TakeRunBufs grows by <= 2432 B; Mask
-/// adds 12 B (limit 48 B); Acquisition ETS adds <= 64 B, the kept setup <= 60 B, the count
-/// of statistics resets 8 B with its padding.
+/// The hold state lies in the buffers of the take run for the whole session: 2400 B of column words
+/// and at most 176 B beside them (tags, the kept setup, the ETS state).
 #[test]
-fn hold_state_size() {
+fn hold_state_is_at_most_2576_bytes() {
     let n = core::mem::size_of::<Hold>();
-    std::println!("size_of Hold = {n} B");
-    assert!(n <= 2444 + 64 + 60 + 8, "{n}");
+    assert!(n <= 2400 + 176, "size_of Hold = {n} B");
 }
 
 /// Average tracks the f64 recursion avg += (x - avg) / 16 (per column, top and bottom). The i16
@@ -112,9 +110,8 @@ fn average_tracks_f64_recursion() {
         }
     }
     let mean = sum / f64::from(n);
-    std::println!("Average vs f64: worst {worst:.4} row, mean over noise {mean:.4} row");
-    assert!(worst <= 8.0 / 64.0, "worst {worst}");
-    assert!(mean <= 1.0 / 64.0, "mean {mean}");
+    assert!(worst <= 8.0 / 64.0, "worst {worst:.4} row");
+    assert!(mean <= 1.0 / 64.0, "mean over noise {mean:.4} row");
 }
 
 /// Average, an FFT trace on lane 1 whose spectrum comes after the Done of its record: lane 1 takes
@@ -185,8 +182,7 @@ fn average_noise_band_falls() {
         total / 4.0
     };
     let (normal, average) = (band(HoldMode::Normal), band(HoldMode::Average));
-    std::println!("noise band over 16 records: Normal {normal:.2} rows, Average {average:.2} rows");
-    assert!(normal >= 3.0 * average, "Normal {normal} Average {average}");
+    assert!(normal >= 3.0 * average, "band: Normal {normal:.2} rows, Average {average:.2} rows");
 }
 
 /// Envelope of a sine whose phase steps by 1/32 period per record covers the amplitude band in
@@ -216,7 +212,6 @@ fn envelope_fills_amplitude_band() {
 fn persist_drops_old_span() {
     for start in [0u32, 50, 1999, 3000, u32::MAX - 2500] {
         let mut h = hold(HoldMode::Persist);
-        let mut gone_at = None;
         for k in 0..80u32 {
             let ms = start.wrapping_add(k * 100);
             // record 5 (first span at row 50) only; all others at row 0
@@ -232,19 +227,15 @@ fn persist_drops_old_span() {
             if age >= 4000 {
                 assert!(!shown, "start {start}: age {age} ms still shown");
             }
-            if age > 0 && !shown && gone_at.is_none() {
-                gone_at = Some(age);
-            }
             assert_eq!(fr[0][0].bottom, 0, "the newer rows stay");
         }
-        std::println!("start {start}: span gone at age {gone_at:?} ms");
     }
 }
 
 /// Reset rules: a mode change, a Setup change and RUN after STOP restart the hold; a held record
 /// shows it frozen.
 #[test]
-fn reset_and_freeze_rules() {
+fn mode_setup_and_run_after_stop_restart_the_hold_and_stop_freezes_it() {
     let mut h = hold(HoldMode::Envelope);
     let feed_row = |h: &mut Hold, y: i32, f: Feed| {
         let mut fr = frame_of(|lane, _| if lane == 0 { row(y) } else { EMPTY });
@@ -361,9 +352,9 @@ fn trend_off_in_mask_takes_lane1_band_again() {
     assert_eq!(counts(&h), (3, 1));
 }
 
-/// A band taken while the FFT view owns lane 1 is replaced like one from Trend: the first
-/// running Ch2 frame gives lane 1's band (lane 0 is tested and counted on it), the next one is
-/// tested and asks for the stop.
+/// A band taken while the FFT view owns lane 1 is replaced like one from Trend: the first running
+/// Ch2 frame gives lane 1's band (lane 0 is tested and counted on it), the next one is tested and
+/// asks for the stop.
 #[test]
 fn fft_band_in_mask_takes_lane1_band_from_ch2() {
     let (on, inside, outside) = (row(0), row(3), row(60));
@@ -512,8 +503,8 @@ fn trend_step_is_one_step_column() {
     assert_eq!(lane[201], row(TREND_ROW_HIGH));
 }
 
-/// After 150 points the statistics min/max widen, so all 300 columns are redrawn on the new
-/// scale (from the raw ring); a ring not yet full draws only its points.
+/// After 150 points the statistics min/max widen, so all 300 columns are redrawn on the new scale
+/// (from the raw ring); a ring not yet full draws only its points.
 #[test]
 fn trend_widen_redraws_all_columns() {
     let mut h = trend_hold((0, 100));
@@ -538,9 +529,10 @@ fn trend_widen_redraws_all_columns() {
     assert!((151..300).all(|c| after[c] == row(TREND_ROW_HIGH)));
 }
 
-/// A push of another type, or after a statistics reset, restarts the ring; no range draws nothing.
+/// A push of another type, or one with the caller's `restart`, restarts the ring; no range draws
+/// nothing.
 #[test]
-fn trend_ring_restarts() {
+fn a_push_of_another_type_or_with_restart_restarts_the_trend_ring() {
     let mut h = trend_hold((0, 10));
     h.trend_push(0, 3, true);
     h.trend_push(0, 4, false);
@@ -552,9 +544,9 @@ fn trend_ring_restarts() {
     assert!(trend_lane(&h).iter().all(|s| s.is_empty()));
 }
 
-/// Each user setting is a Setup change.
+/// Another timebase or another horizontal position is a Setup change, adopted once.
 #[test]
-fn a_user_setting_restarts_the_hold() {
+fn a_changed_timebase_or_position_is_adopted_once() {
     let s = Setup::default();
     let mut h = Hold::new();
     assert!(h.adopt(&s), "the first setup");
@@ -567,7 +559,7 @@ fn a_user_setting_restarts_the_hold() {
 /// Trend ring units: frequency mHz -> Hz, time ps -> ns (rounded), levels uV as is; saturates at
 /// the i32 range.
 #[test]
-fn trend_scaled_units() {
+fn trend_scaled_rounds_to_hz_and_ns_and_saturates() {
     assert_eq!(trend_scaled(Kind::Freq, 1_000_000_000_000, None), 1_000_000_000); // 1 GHz
     assert_eq!(trend_scaled(Kind::Period, 1_500, None), 2); // 1.5 ns
     // Delay rounds like the unsigned times, half away from zero
@@ -717,7 +709,7 @@ fn mask_held_record_not_counted() {
 /// Lane 1 is tested while Ch2 or Math owns it (the owner the band was taken from); not for the FFT
 /// view nor while Trend owns lane 1 (its half is the ring: no band).
 #[test]
-fn mask_lane1_owners_and_trend() {
+fn mask_tests_lane1_only_for_the_owner_of_its_band() {
     let (on, off) = (row(0), row(60));
     // Ch2: lane 1 tested
     let mut h = mask_from(cols(&[], on), LaneOwner::Ch2);
@@ -824,8 +816,8 @@ fn mask_on_fail_stop_asks_once_at_the_first_failing_frame() {
     assert_eq!(counts(&h), (4, 3));
 }
 
-/// The widened band of one recorded frame equals the independent Python oracle in every column
-/// (a script written from the spec clause; source = a recorded WAVE1.CSV file, lane 0).
+/// The widened band of one recorded frame equals the independent Python oracle in every column (a
+/// script written from the spec clause; source = a recorded WAVE1.CSV file, lane 0).
 #[test]
 fn mask_band_equals_oracle() {
     let parse = |t: &str| -> Vec<Option<Span>> {

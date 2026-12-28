@@ -888,7 +888,7 @@ mod tests {
     }
 
     #[test]
-    fn fw_glue_helpers() {
+    fn ch_meas_counts_from_the_gnd_marker() {
         // mean relative to the GND marker: record mean 30 codes, trace at +10 -> 20 codes above
         // GND; p2p = max - min.
         let mut s = Setup::default();
@@ -951,7 +951,7 @@ mod tests {
     }
 
     #[test]
-    fn helpers() {
+    fn range_timebase_and_position_fit_the_signal() {
         // 2 Vpp -> 500 mV/div (4 div), 3 Vpp -> 1 V/div (5 div = 5 V >= 3 V; 500 mV x 5 = 2.5 V too
         // small).
         assert_eq!(VDIV_UV[fit_range(2_000_000, 0) as usize], 500_000);

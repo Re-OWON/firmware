@@ -88,8 +88,8 @@ Lock: coverage (no run of more than `ETS_MAX_GAP` empty bins among the trigger l
 residue histogram without excess (`ets_locked`: no residue holds far more than its share of the
 records; the lock is taken at a lower limit than the one that drops it, so it does not flap). An
 edge faster than one sample gives one residue for most records and the rest scattered, so its bins
-can fill without a phase, and a wrong trace must never be drawn; a residue that is starved is the
-coverage test's case. The histogram is halved every `ETS_AGE` fed records.
+can fill without a phase. The histogram refuses that lock, and takes a lock of the signal before away
+within 3 x `ETS_AGE` records. A residue that is starved is the coverage test's case. The histogram is halved every `ETS_AGE` fed records.
 
 Locked: both channel lanes are drawn from the bin means, an empty bin linearly between its nearest
 filled neighbours (through the caller's `ColumnSpans`). Otherwise the real-time trace is drawn,

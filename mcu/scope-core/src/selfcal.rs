@@ -41,8 +41,7 @@ mod cold;
 pub const ARITH_REV: u16 = 2;
 
 /// Self-cal points per range in run order (`Point::Lo` to `Point::Bw`): the dac_lo end, the dac_hi
-/// end, the centre (20 MHz
-/// limit off) and the bw_on cell.
+/// end, the centre (20 MHz limit off) and the bw_on cell.
 pub const POINTS: u8 = 4;
 /// The positions of the halves steps lie on a grid from SWEEP_FIRST px in steps of SWEEP_STEP px
 /// (-70 to +70 px, the trace's height; HALF_TRIG_CODE keeps the trigger level at one code whatever
@@ -74,9 +73,8 @@ pub const HALF_RANGE: u8 = 10;
 pub(crate) const HALF_GAIN_MAX: i64 = HalfMatch::ONE as i64 / 10;
 pub const HALF_TRIM_MAX: i64 = 16;
 /// A step of a Self-cal run in run order: the four points of each range, then the ADC halves of CH1
-/// alone and of CH2
-/// alone. The console shows `number` (`Pos`, the trace), which the host tools read, so the numbers
-/// stay.
+/// alone and of CH2 alone. The console shows `number` (`Pos`, the trace), which the host tools
+/// read, so the numbers stay.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Point {
     /// The dac_lo end (0), measured at -POS_SPAN.
@@ -86,8 +84,7 @@ pub enum Point {
     /// The centre cell (2): measured at pos 0 with the 20 MHz limit off.
     Mid,
     /// The 20 MHz limit cell (3): measured at pos 0 with the limit on, after the centre cell, so
-    /// none of the centre's
-    /// deviation gets into it (it would move both ends).
+    /// none of the centre's deviation gets into it (it would move both ends).
     Bw,
     /// The ADC halves with CH1 alone (POINTS).
     HalfCh1,
@@ -182,10 +179,9 @@ fn half_step_mc(span: i32) -> i64 {
 }
 
 /// The centre points (`Point::Mid`, `Point::Bw`) leave a first reading as it is only within this
-/// distance
-/// of their target (or half a DAC step, where the next code is no closer): the noise margin of the
-/// averaged mean. Later readings of the centre cell end at `accept_mc` as at the ends; those of
-/// the bw_on cell do not, its target is already off the marker.
+/// distance of their target (or half a DAC step, where the next code is no closer): the noise
+/// margin of the averaged mean. Later readings of the centre cell end at `accept_mc` as at the
+/// ends; those of the bw_on cell do not, its target is already off the marker.
 const CENTRE_TOL_MC: i64 = TOL_MARGIN_MC;
 
 /// The mean (milli-codes) the bw_on cell aims at, from what the limit-off points of that range are
@@ -209,10 +205,10 @@ fn bw_target_mc(left: [i16; 3], span: i32) -> i64 {
 // bracket search is the same under any cause.
 
 /// Analog settle time (ms) after the attenuator relay switched (`atten` of `fe::RANGE_BITS`, a
-/// field of `regs::FE_CH`), before the step's records count. The level drifts by -15..-20 mV
-/// (about 1.2 px at 20 mV/px) for about 2.5 s after the switch; a shorter wait judges the
-/// drifting level. Over every other step change (offset DAC end swings, PGA gain) the level
-/// drifts by 0.25 px at most across the whole step. 3 s = the 2.5 s plus margin.
+/// field of `regs::FE_CH`), before the step's records count. The level drifts by -15..-20 mV (about
+/// 1.2 px at 20 mV/px) for about 2.5 s after the switch; a shorter wait judges the drifting level.
+/// Over every other step change (offset DAC end swings, PGA gain) the level drifts by 0.25 px at
+/// most across the whole step. 3 s = the 2.5 s plus margin.
 /// HYPOTHESIS: the drift is relay thermal EMF or the attenuator divider recharging; a drift that
 /// stays with the relay unswitched shows it wrong. The divider's compensation network recharges.
 pub const RELAY_SETTLE_MS: u32 = 3000;
@@ -235,8 +231,8 @@ pub enum Progress {
 
 /// One judged reading of a channel: its correction (DAC codes) and its error against the marker
 /// (milli-codes). (SelfCal lives in main's frame: its size and alignment move main's stack offsets
-/// and with them main's code size and the stack-frame check. i64 is kept: narrower or NonZero
-/// types make the code larger.)
+/// and with them main's code size and the stack-frame check. i64 is kept: narrower or NonZero types
+/// make the code larger.)
 #[derive(Clone, Copy, Debug)]
 struct Reading {
     corr: i16,
@@ -247,12 +243,11 @@ struct Reading {
 #[derive(Clone, Copy, Debug)]
 struct Job {
     /// Channel finished at this end point: its cell is not searched again. A later step of the
-    /// other channel still checks it for a signal, clipping and the span, and a failure there
-    /// fails the run.
+    /// other channel still checks it for a signal, clipping and the span, and a failure there fails
+    /// the run.
     done: [bool; 2],
-    /// Per channel the deviation (milli-codes) this range's points `Point::Lo` to `Point::Mid`
-    /// were left with
-    /// (`bw_target_mc`).
+    /// Per channel the deviation (milli-codes) this range's points `Point::Lo` to `Point::Mid` were
+    /// left with (`bw_target_mc`).
     left_mc: [[i16; 3]; 2],
 }
 
@@ -338,7 +333,7 @@ impl SelfCal {
         (done, total)
     }
 
-    /// Progress 0..=100 % (ranges x points done).
+    /// Progress in %, below 100 until the run is done (ranges x points passed).
     pub fn percent(&self) -> u8 {
         let (done, total) = self.progress();
         (u32::from(done) * 100 / u32::from(total)) as u8
@@ -379,11 +374,11 @@ impl SelfCal {
         self.iter == [0, 0] && self.done() == [false; 2]
     }
 
-    /// This step switches the attenuator relay (`atten` of `fe::RANGE_BITS`): the first
-    /// step of end point 0 of a range whose relay state differs from the range before (in the run 8
-    /// -> 9), and the first step of the run (RANGE_MIN: the user's setup before it, unknown here,
-    /// may have had the relay on). Derived from the iteration state, no own field (SelfCal's layout
-    /// sets main's frame, see Reading).
+    /// This step switches the attenuator relay (`atten` of `fe::RANGE_BITS`): the first step of end
+    /// point 0 of a range whose relay state differs from the range before (in the run 8 -> 9), and
+    /// the first step of the run (RANGE_MIN: the user's setup before it, unknown here, may have had
+    /// the relay on). Derived from the iteration state, no own field (SelfCal's layout sets main's
+    /// frame, see Reading).
     fn relay_switched(&self) -> bool {
         let atten = |r: u8| crate::fe::RANGE_BITS[r as usize].atten;
         self.first_at_point()
@@ -392,8 +387,7 @@ impl SelfCal {
     }
 
     /// The acquisition setup of the current step: the 20 MHz limit on at `Point::Bw` only (the ends
-    /// and the centre are
-    /// measured with it off, the boot default).
+    /// and the centre are measured with it off, the boot default).
     pub fn setup(&self) -> Setup {
         let mut s = Setup::default();
         let pos = self.point.pos();
@@ -546,8 +540,7 @@ impl SelfCal {
             return Ok(());
         }
         // Error vs the GND marker (`Point::Bw`: vs its target) in milli-codes; 1 code of trace =
-        // span
-        // / (2 POS_SPAN) DAC codes.
+        // span / (2 POS_SPAN) DAC codes.
         let pos = i64::from(self.point.pos());
         let target = if self.point == Point::Bw {
             bw_target_mc(self.job.left_mc[c.index()], span)
@@ -596,8 +589,7 @@ impl SelfCal {
                     // cannot find a closer one and a Fail would reject a run whose code is already
                     // the closest (one code can move the mean by more than twice the tolerance, see
                     // the hypothesis after `bw_target_mc`). An unsettled reading that fakes a
-                    // bracket
-                    // is a settle defect, fixed at its cause, not here.
+                    // bracket is a settle defect, fixed at its cause, not here.
                     let best = if other.err_mc.abs() < err.abs() { other } else { reading };
                     self.corr.set_cell(c, r, p, best.corr);
                     self.finish(c, best.err_mc);
@@ -606,8 +598,7 @@ impl SelfCal {
                 // Where the line through the two ends crosses the marker (their measured slope, not
                 // the record's), kept strictly inside the bracket. The errors have opposite signs:
                 // the fraction is within 0..1. (Not the record's model step: off by the local slope
-                // it can land on or past an end, and needs more moves than bisection or this
-                // rule.)
+                // it can land on or past an end, and needs more moves than bisection or this rule.)
                 let crossing =
                     cur + div_round((i64::from(other.corr) - cur) * err, err - other.err_mc);
                 crossing.clamp(lo + 1, hi - 1)
@@ -654,10 +645,10 @@ mod tests {
     }
 
     /// On the board: after the relay switch to range 9 the idle level starts above its settled
-    /// value and decays (scale: CH1 +1.15 px, CH2 +1.85 px still at +0.6 s). The settled error
-    /// (-0.94 / -0.80 px, as the unit's r9 p0) must be corrected; judged on the drifting level
-    /// (fresh_ms alone) the run accepted it uncorrected. With RELAY_SETTLE_MS every end point ends
-    /// within the tolerance of its settled level.
+    /// value and decays (CH1 +1.15 px, CH2 +1.85 px still at 0.6 s). The settled error (-0.94 /
+    /// -0.80 px) must be corrected; judged on the drifting level (fresh_ms alone) it would be
+    /// accepted uncorrected. With RELAY_SETTLE_MS every end point ends within the tolerance of its
+    /// settled level.
     #[test]
     #[expect(
         clippy::field_reassign_with_default,
@@ -714,12 +705,12 @@ mod tests {
             SelfCal { range, point: Point::from_number(point).unwrap(), iter, ..SelfCal::new() }
                 .settle_ms()
         };
-        assert_eq!(at(4, 0, [0, 0]), 3650, "r4 p0 first (relay of the run's first step)");
-        assert_eq!(at(4, 0, [1, 0]), 400, "r4 p0 iteration");
-        assert_eq!(at(4, 1, [0, 0]), 650, "r4 p1 first");
-        assert_eq!(at(9, 0, [0, 0]), 3650, "r9 p0 first (relay 0 -> 1)");
-        assert_eq!(at(9, 0, [0, 1]), 400, "r9 p0 iteration");
-        assert_eq!(at(10, 0, [0, 0]), 650, "r10 p0 first");
+        assert_eq!(at(4, 0, [0, 0]), 3650, "range 4 position 0 first (relay of the first step)");
+        assert_eq!(at(4, 0, [1, 0]), 400, "range 4 position 0 iteration");
+        assert_eq!(at(4, 1, [0, 0]), 650, "range 4 position 1 first");
+        assert_eq!(at(9, 0, [0, 0]), 3650, "range 9 position 0 first (relay 0 -> 1)");
+        assert_eq!(at(9, 0, [0, 1]), 400, "range 9 position 0 iteration");
+        assert_eq!(at(10, 0, [0, 0]), 650, "range 10 position 0 first");
         // a done flag alone (the other channel still iterating at iter [0, 0]) is not a first step
         // either
         let mut done = SelfCal { range: 9, ..SelfCal::new() };
@@ -945,7 +936,7 @@ mod tests {
         core::array::from_fn(|i| (k - 1.0) * (i as f64 - 128.0) + b)
     }
 
-    /// The jumps of the unit (1.2 codes at -32 and +30) on a line of slope 0.4 % and offset -2.1.
+    /// Two jumps (1.2 codes at -32 and +30) on a line of slope 0.4 % and offset -2.1.
     fn stairs() -> Diff {
         staircase(0.004, -2.1)
     }
@@ -1030,10 +1021,6 @@ mod tests {
             assert!(g.abs() > 0.012 && o.abs() > 0.5, "before: gain {g} offset {o}");
             let Progress::Done(corr) = halves_run(&master, &d, &mut seed) else { panic!() };
             let (g1, o1) = residual(&master, &corr, c, invert, &d, &mut seed);
-            eprintln!(
-                "ch {c} gain {g:+.5} -> {g1:+.5} offset {o:+.3} -> {o1:+.3} {:?}",
-                corr.halves[c]
-            );
             // 0.35 %: the rounding of the gain words on the shown codes is in here (`half_gain`);
             // at the pads see `sweep_meets_the_sine_ratio_where_a_chord_depends_on_its_ends`.
             assert!(
@@ -1087,7 +1074,7 @@ mod tests {
         assert_eq!(pad(65.0 - 2.5), pad(65.0 + 2.5), "the outer positions weigh nothing");
     }
 
-    /// B - A (1/100 code) of one unit at -60..=+60 px, range 10, inputs idle, mean of two rounds:
+    /// Recorded B - A (1/100 code) at -60..=+60 px, range 10, inputs idle, mean of two rounds:
     /// CH1 alone, CH2 alone.
     const RECORDED: [[i32; 25]; 2] = [
         [
@@ -1112,7 +1099,6 @@ mod tests {
                 s.add(sweep_pos(HALF_FIRST_IDX + i as u8), i64::from(own_other) * 5);
             }
             let r = s.reading([963, 951][c]).unwrap();
-            eprintln!("ch {c}: {r:?} k {:.4}", 16384.0 / f64::from(r.gain));
             assert!((f64::from(r.centre_mc) / 1000.0 - centre).abs() < 0.02, "{r:?}");
             assert!((16384.0 / f64::from(r.gain) - k).abs() < 0.0003, "{r:?}");
             assert_eq!(r.trim, trim);
@@ -1123,11 +1109,11 @@ mod tests {
         assert!((chord - 1.0152).abs() > 0.01, "{chord}");
     }
 
-    /// On halves whose difference has the unit's two jumps the weighted slope of the sweep meets
-    /// the ratio a sine of 62 codes shows within 0.25 %. The chord between two positions depends
-    /// on where they are: +-50 px lies 0.12 % off, +-35 px 1.1 %. True for this model only: on the
-    /// unit the ratio also depends on the frequency (module header), so the stored gain of
-    /// `half_gain` replaces the slope.
+    /// On halves whose difference has the two jumps of `stairs` the weighted slope of the sweep
+    /// meets the ratio a sine of 62 codes shows within 0.25 %. The chord between two positions
+    /// depends on where they are: +-50 px lies 0.12 % off, +-35 px 1.1 %. True for this model only:
+    /// on the board the ratio also depends on the frequency, so the stored gain of `half_gain`
+    /// replaces the slope.
     #[test]
     #[expect(
         clippy::needless_range_loop,
@@ -1143,14 +1129,12 @@ mod tests {
                 (other_of(&d, c, p) - other_of(&d, c, -p)) / (2.0 * p)
             };
             let sweep = f64::from(HalfMatch::ONE) / f64::from(corr.halves[c].gain());
-            eprintln!(
-                "ch {c}: sine {sine:.5} chord 35 {:.5} 50 {:.5} sweep {sweep:.5}",
-                chord(35.0),
-                chord(50.0)
-            );
             assert!(
                 (chord(35.0) / sine - 1.0).abs() > 0.0025
-                    && (chord(35.0) - chord(50.0)).abs() > 0.0025
+                    && (chord(35.0) - chord(50.0)).abs() > 0.0025,
+                "ch {c}: sine {sine:.5} chord 35 {:.5} 50 {:.5}",
+                chord(35.0),
+                chord(50.0)
             );
             assert!((sweep / sine - 1.0).abs() < 0.0025, "sweep {sweep} sine {sine}");
         }
@@ -1238,11 +1222,11 @@ mod tests {
         );
     }
 
-    /// A front end whose 20 MHz limit shifts the level per range (as r4 / r5 more than the rest).
-    /// The run measures the ends with the limit off and the bw_on cells with it on; with the stored
-    /// correction the marker is within the tolerance at -SPAN, 0 and +SPAN in BOTH limit states,
-    /// while the ends alone (the cal from before the bandwidth cell, applied in both states) leave
-    /// the r4 shift with the limit on.
+    /// A front end whose 20 MHz limit shifts the level per range (ranges 4 and 5 more than the
+    /// rest). The run measures the ends with the limit off and the bw_on cells with it on; with the
+    /// stored correction the marker is within the tolerance at -SPAN, 0 and +SPAN in BOTH limit
+    /// states, while the ends alone (their correction applied in both states) leave the shift of
+    /// range 4 with the limit on.
     #[test]
     #[expect(
         clippy::field_reassign_with_default,
@@ -1293,7 +1277,7 @@ mod tests {
             c.bw_on
         );
         let ends_only = Correction { bw_on: ZERO.bw_on, ..c };
-        assert!(miss(&ends_only, true).0 > 0, "the ends alone miss the r4 limit shift");
+        assert!(miss(&ends_only, true).0 > 0, "the ends alone miss the limit shift of range 4");
     }
 
     #[test]
@@ -1304,8 +1288,7 @@ mod tests {
         let b =
             Board { master: master.clone(), err_codes: [[0; 2]; 2], bw_shift: NO_SHIFT, p2p: 40 };
         assert_eq!(run(&b).0, Progress::Failed(Fail::Signal, ChannelId::Ch1));
-        // A flat DC level beyond CORR_MAX_CODES (30 mV was absorbed with a span/2 bound) fails; one
-        // just inside is corrected.
+        // A flat DC level beyond CORR_MAX_CODES fails; one just inside is corrected.
         let over = CORR_MAX_CODES as i32 + 3;
         let b = Board {
             master: master.clone(),
@@ -1338,14 +1321,13 @@ mod tests {
         ((*seed >> 11) as f64 / (1u64 << 53) as f64) * 2.0 - 1.0
     }
 
-    /// The device's behaviour: uneven steps per DAC code (even codes `even` x the nominal step, odd
-    /// codes 2 - `even`), a marker offset between two codes (`bias_mc`), low-frequency noise
+    /// The behaviour of the board: uneven steps per DAC code (even codes `even` x the nominal step,
+    /// odd codes 2 - `even`), a marker offset between two codes (`bias_mc`), low-frequency noise
     /// (AR(1), `noise_mc` innovation), a response slope factor (`gain`), the first update after a
     /// restart still the old level and an exponential settle (tau 90 ms).
-    /// HYPOTHESIS: the uneven step is a DAC property (counter PWM) or analog path; a unit trace
-    /// with a plateau over codes -4..+4 shows it wrong (steps of 0.64-1.77x nominal, not the
-    /// staircase of the floored 8-bit mean, were seen). `even` stands for it as an uneven local
-    /// slope.
+    /// HYPOTHESIS: the uneven step is a DAC property (counter PWM) or analog path; a trace of the
+    /// marker over codes -4..+4 with a plateau instead of uneven steps shows it wrong. `even`
+    /// stands for it as an uneven local slope.
     struct Noisy {
         master: Cal,
         err_codes: [[i32; 2]; 2],
@@ -1480,9 +1462,9 @@ mod tests {
 
     /// The device's CH2 range 4 limit cycle (+0.40 / -0.35 code between two adjacent codes) and
     /// noise sd ~0.19 code: a simpler loop (one update, tol 300, no bracket) fails; averaging +
-    /// margin + bracket converge on every seed, and the stored correction puts every range's
-    /// marker within the tolerance or half the longer code step, plus TOL_MARGIN_MC for the
-    /// averaged-mean noise (noise-free check).
+    /// margin + bracket converge on every seed, and the stored correction puts every range's marker
+    /// within the tolerance or half the longer code step, plus TOL_MARGIN_MC for the averaged-mean
+    /// noise (noise-free check).
     #[test]
     #[expect(
         clippy::field_reassign_with_default,
@@ -1490,7 +1472,6 @@ mod tests {
     )]
     fn noisy_uneven_board_converges() {
         let master = Cal::parse(TABLE).unwrap();
-        let (mut worst, mut worst_over) = (0f64, 0f64);
         for seed in 1..=24u64 {
             let mut b = Noisy::new(master.clone());
             b.err_codes = [[8, -5], [-11, 3]];
@@ -1512,28 +1493,25 @@ mod tests {
                     }; 2];
                     for (ch, m) in b.clean(&s, &c).iter().enumerate() {
                         let err = m - f64::from(pos) * 1000.0;
-                        worst = worst.max(err.abs());
                         // The accepted measured error (tolerance, or the better end of a 1-code
-                        // bracket over the longer step) plus the averaged-mean noise (seeds 1..=24:
-                        // worst 116 mc over the accepted, printed below).
+                        // bracket over the longer step) plus the noise of the averaged mean
+                        // (TOL_MARGIN_MC).
                         let span = master.dac_span(ChannelId::BOTH[ch], r as usize);
                         let nominal_step_mc =
                             2.0 * f64::from(POS_SPAN) * 1000.0 / f64::from(span.abs());
                         let longer_step_mc = b.even.max(2.0 - b.even) * nominal_step_mc;
                         let accepted = (tolerance_mc(span) as f64).max(longer_step_mc / 2.0);
-                        worst_over = worst_over.max(err.abs() - accepted);
                         let lim = accepted + TOL_MARGIN_MC as f64;
                         assert!(err.abs() <= lim, "seed {seed} r{r} pos {pos} ch{ch} err {err}");
                     }
                 }
             }
         }
-        eprintln!("worst residual {worst:.0} mc, {worst_over:.0} mc over the accepted");
     }
 
     /// Noise-free limit cycle on CH2 (the marker in the middle of a long DAC step, 1.8 x the
-    /// nominal one: at ranges 4 and 9 the codes on both sides are more than the tolerance off)
-    /// ends in a bracket of adjacent codes, on the better of the two.
+    /// nominal one: at ranges 4 and 9 the codes on both sides are more than the tolerance off) ends
+    /// in a bracket of adjacent codes, on the better of the two.
     #[test]
     #[expect(
         clippy::field_reassign_with_default,
@@ -1568,10 +1546,10 @@ mod tests {
         }
     }
 
-    /// A slope twice the record (the model step overshoots to the mirror code: the old search's
-    /// limit cycle) converges in a bracket. A level that never settles (it drifts by 1 code per
-    /// step, as fast as each step corrects it, so the error keeps its sign) fails NoConverge naming
-    /// that channel; the trace holds its iterations with the corrections before / after.
+    /// A slope twice the record (the model step overshoots to the mirror code and back) converges
+    /// in a bracket. A level that never settles (it drifts by 1 code per step, as fast as each step
+    /// corrects it, so the error keeps its sign) fails NoConverge naming that channel; the trace
+    /// holds its iterations with the corrections before / after.
     #[test]
     #[expect(
         clippy::field_reassign_with_default,
@@ -1622,24 +1600,23 @@ mod tests {
         Some(Sample { mean_milli_code: mean_mc, p2p: 2, top: code, base: code })
     }
 
-    /// The first two steps of the unit trace at range 9 end point 1 (marker
-    /// +75 000 mc). CH1: span -284 = 528 mc per code by the record, 865 measured locally; err -802
-    /// at 0 and +928 at -2 both round to a 2-code model step, so the old search cycled 0 <-> -2
-    /// into NoConverge. Bracket [-2, 0]: the line through both ends crosses at -0.93, so -1 is next
-    /// (the model step from -2 would land on the end 0). CH2: bracket [-1, 0] of adjacent codes
-    /// ends at 0 (|-496| < |+744|).
-    fn r9_p1_unit_0707_two_steps() -> (Cal, SelfCal) {
-        r9_p1_two_steps(&device_table(), -284, 74198)
+    /// The first two steps of a recorded trace at range 9 end point 1 (marker +75 000 mc). CH1:
+    /// span -284 = 528 mc per code by the record, 865 measured locally; err -802 at 0 and +928 at
+    /// -2 both round to a 2-code model step, so model steps alone cycle 0 <-> -2. Bracket [-2, 0]:
+    /// the line through both ends crosses at -0.93, so -1 is next (the model step from -2 would
+    /// land on the end 0). CH2: bracket [-1, 0] of adjacent codes ends at 0 (|-496| < |+744|).
+    fn recorded_two_steps() -> (Cal, SelfCal) {
+        two_steps_at_range_9(&device_table(), -284, 74198)
     }
 
     /// The same two steps with the made-up record: span -280 = 536 mc per code, so CH1 starts at
     /// 74190 (err -810 = 1.51 codes, rounded to 2 as above; the line through -810 at 0 and +928 at
     /// -2 crosses at -0.93 as well).
-    fn r9_p1_made_up_two_steps() -> (Cal, SelfCal) {
-        r9_p1_two_steps(TABLE, -280, 74190)
+    fn made_up_two_steps() -> (Cal, SelfCal) {
+        two_steps_at_range_9(TABLE, -280, 74190)
     }
 
-    fn r9_p1_two_steps(table: &[u8], span: i32, ch1_first: i32) -> (Cal, SelfCal) {
+    fn two_steps_at_range_9(table: &[u8], span: i32, ch1_first: i32) -> (Cal, SelfCal) {
         let master = Cal::parse(table).unwrap();
         assert_eq!(i32::from(master.dac_hi[0][9]) - i32::from(master.dac_lo[0][9]), span);
         let mut sc = SelfCal { range: 9, point: Point::Hi, ..SelfCal::new() };
@@ -1658,19 +1635,19 @@ mod tests {
         (master, sc)
     }
 
-    /// The unit trace converges: CH1 0 -> -2 -> -1 -> done (74 778 = -222 mc), CH2 done at 0.
+    /// The recorded trace converges: CH1 0 -> -2 -> -1 -> done (74 778 = -222 mc), CH2 done at 0.
     #[recorded("testdata/TABLE.BIN")]
     #[test]
-    fn r9_p1_trace_0707() {
-        r9_p1_trace(r9_p1_unit_0707_two_steps());
+    fn a_crossing_between_two_codes_converges_on_the_recorded_trace() {
+        crossing_between_two_codes_converges(recorded_two_steps());
     }
 
     #[test]
-    fn r9_p1_trace_made_up_record() {
-        r9_p1_trace(r9_p1_made_up_two_steps());
+    fn a_crossing_between_two_codes_converges_on_the_made_up_record() {
+        crossing_between_two_codes_converges(made_up_two_steps());
     }
 
-    fn r9_p1_trace((master, mut sc): (Cal, SelfCal)) {
+    fn crossing_between_two_codes_converges((master, mut sc): (Cal, SelfCal)) {
         assert_eq!(sc.step(&master, [flat(74778), flat(74700)]), Progress::Again);
         assert_eq!(
             sc.position(),
@@ -1688,16 +1665,15 @@ mod tests {
         );
     }
 
-    /// The second unit Fail conv (unit trace, range 11 end point 1): the old
-    /// search swung CH1 -7 <-> -3 and CH2 -5 <-> -1/0 into NoConverge. Recorded: (74121, 74340) at
-    /// (0, 0) -> (-7, -5); (75549, 75535) at (-7, -5). The search now goes inside both brackets:
-    /// CH1 [-7, 0] crossing -4.3 -> -4, CH2 [-5, 0] crossing -2.8 -> -3. The readings there were
-    /// not recorded (the old search tried -3 / -1): two scripted cases, the line through the
+    /// A recorded trace at range 11 end point 1 on which model steps alone swing CH1 -7 <-> -3 and
+    /// CH2 -5 <-> -1/0. Recorded: (74121, 74340) at (0, 0) -> (-7, -5); (75549, 75535) at (-7, -5).
+    /// The search goes inside both brackets: CH1 [-7, 0] crossing -4.3 -> -4, CH2 [-5, 0] crossing
+    /// -2.8 -> -3. The readings there were not recorded: two scripted cases, the line through the
     /// recorded ends, and the worst staircase (each code reads the recorded level of its side: CH1
     /// -484 / +549, CH2 -473 / +535 mc), where CH1 tries -5 and CH2 -4 before both end in a 1-code
     /// bracket.
     #[test]
-    fn r11_p1_trace_v1912() {
+    fn a_wide_bracket_is_searched_inside_until_it_converges() {
         let master = Cal::parse(TABLE).unwrap();
         let start = || {
             let mut sc = SelfCal { range: 11, point: Point::Hi, ..SelfCal::new() };
@@ -1705,7 +1681,7 @@ mod tests {
             assert_eq!(
                 (sc.current()[ChannelId::Ch1][7][1], sc.current()[ChannelId::Ch2][7][1]),
                 (-7, -5),
-                "as on the unit"
+                "as recorded"
             );
             assert_eq!(sc.step(&master, [flat(75549), flat(75535)]), Progress::Again);
             assert_eq!(
@@ -1785,18 +1761,17 @@ mod tests {
         assert_eq!(sc.position(), (6, Point::Mid, [2, 0]));
     }
 
-    /// CH1 at -1 still 700 mc off (2.65 half steps, past the old bracket's 600 mc acceptance) on
-    /// either side of the marker: the bracket of adjacent codes ends at once on the better code, no
-    /// further iteration.
+    /// CH1 at -1 still 700 mc off (2.65 half steps) on either side of the marker: the bracket of
+    /// adjacent codes ends at once on the better code, no further iteration.
     #[recorded("testdata/TABLE.BIN")]
     #[test]
-    fn r9_p1_adjacent_bracket_ends_at_once() {
-        adjacent_bracket_ends_at_once(r9_p1_unit_0707_two_steps);
+    fn an_adjacent_bracket_ends_at_once_on_the_recorded_trace() {
+        adjacent_bracket_ends_at_once(recorded_two_steps);
     }
 
     #[test]
-    fn r9_p1_adjacent_bracket_made_up_record() {
-        adjacent_bracket_ends_at_once(r9_p1_made_up_two_steps);
+    fn an_adjacent_bracket_ends_at_once_on_the_made_up_record() {
+        adjacent_bracket_ends_at_once(made_up_two_steps);
     }
 
     fn adjacent_bracket_ends_at_once(two_steps: fn() -> (Cal, SelfCal)) {
@@ -1878,20 +1853,18 @@ mod tests {
     fn monotone_board_always_converges() {
         let master = Cal::parse(TABLE).unwrap();
         let mut seed = 7u64;
-        let (mut most_steps, mut steps_sum, mut points) = (0u32, 0u32, 0u32);
+        let mut points = 0u32;
         let mut in_margin = 0u32;
         for run in 0..1000 {
             let board = MonotoneTable::new(&master, &mut seed);
             let mut sc = SelfCal::new();
-            let (mut at, mut steps) = ((sc.range, sc.point), 0u32);
+            let mut at = (sc.range, sc.point);
             let corr = loop {
                 let (r, p) = (sc.range, sc.point);
                 if (r, p) != at {
-                    (most_steps, steps_sum, points) =
-                        (most_steps.max(steps), steps_sum + steps, points + 1);
-                    (at, steps) = ((r, p), 0);
+                    points += 1;
+                    at = (r, p);
                 }
-                steps += 1;
                 let pos = f64::from(p.pos());
                 let m = [0, 1].map(|c| {
                     let rel = board.rel(
@@ -1950,11 +1923,6 @@ mod tests {
                 }
             }
         }
-        eprintln!(
-            "steps per end point: most {} mean {:.2}",
-            most_steps,
-            f64::from(steps_sum) / f64::from(points)
-        );
         // Only a point that used all its moves ends in the margin of `tolerance_mc`.
         assert!(in_margin * 1000 < points * 2, "{in_margin} of {points} points x 2 channels");
     }

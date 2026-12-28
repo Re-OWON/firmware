@@ -1,10 +1,10 @@
 //! Sub-sample trigger alignment: at the fastest timebases (INTERP windows) the trigger fires on a
-//! whole sample, so the drawn trace jitters by up to `ratio` columns from record to record. The
-//! MCU finds where the drawn edge crosses the trigger level (`crossing_out`: a line fit through
-//! the drawn columns around the bracket of samples at the level) and starts the interpolated trace
-//! that many outputs later (`interp::Shift::with_skip`), so the edge lands on the trigger column
-//! (150) within half a column. Every lane is drawn with the trigger lane's skip; ETS places a
-//! record by `ets_place` instead. Rules: `mcu/scope-core/src/acq/README.md`, section "trig_align".
+//! whole sample, so the drawn trace jitters by up to `ratio` columns from record to record. The MCU
+//! finds where the drawn edge crosses the trigger level (`crossing_out`: a line fit through the
+//! drawn columns around the bracket of samples at the level) and starts the interpolated trace that
+//! many outputs later (`interp::Shift::with_skip`), so the edge lands on the trigger column (150)
+//! within half a column. Every lane is drawn with the trigger lane's skip; ETS places a record by
+//! `ets_place` instead. Rules: `mcu/scope-core/src/acq/README.md`, section "trig_align".
 
 use crate::acq::{Acq, Slope, Trig, TrigKind};
 use crate::window::Window;
@@ -27,9 +27,8 @@ pub const SPARE: u16 = 4;
 /// whole-sample trigger is up to `ratio` columns.
 pub const MIN_RATIO: u16 = 2;
 
-/// Source samples one aligned lane buffers: an INTERP window spans <= 150 samples
-/// (`Window::of`: ratio >= 2 = win_len 300 outputs over <= 150 samples) + the TAPS - 1 filter
-/// samples + 2 x SPARE.
+/// Source samples one aligned lane buffers: an INTERP window spans <= 150 samples (`Window::of`:
+/// ratio >= 2 = win_len 300 outputs over <= 150 samples) + the TAPS - 1 filter samples + 2 x SPARE.
 pub const SRC_MAX: usize = 150 + crate::interp::TAPS - 1 + 2 * SPARE as usize;
 
 /// The trigger edge in record codes (one ADC code = one code, `acq::trig_level`).
@@ -43,8 +42,8 @@ impl Edge {
     /// The edge an edge trigger `t` fires on; `mean` = the source's running mean (AC / relative
     /// level: the FPGA threshold is mean + level). None for the other trigger types (their trigger
     /// sample is no level crossing of the slope) and for a relative level without a mean. mean +
-    /// level is clamped to the i8 record codes: a level beyond them is crossed by no sample, so
-    /// the search finds no edge there, and `Edge::level` stays in the range of `bracket`.
+    /// level is clamped to the i8 record codes: a level beyond them is crossed by no sample, so the
+    /// search finds no edge there, and `Edge::level` stays in the range of `bracket`.
     pub fn of(t: &Trig, mean: Option<i8>) -> Option<Edge> {
         if t.qual.kind != TrigKind::Edge {
             return None;
@@ -68,12 +67,11 @@ pub struct Align {
 
 /// Position (outputs, relative to index `trig`, rounded to the nearest output) where the drawn edge
 /// crosses the level of `e`: the edge through the bracket nearest `trig` (x[m - 1] < level <= x[m],
-/// falling: mirrored, m within -SPARE + 1 ..= +SPARE of `trig`), measured as the eye
-/// sees it: the least-squares line through the drawn columns' mid points within a band around
-/// the level (1/4 of the take's extent, at most half the distance to the nearer extreme: a level
-/// near a peak keeps the curved part out of the line), its crossing of the level. The column of
-/// output o draws the span of the points o - 1 and o (`spans::Style::Vectors`), mid point
-/// (y(o - 1) + y(o)) / 2.
+/// falling: mirrored, m within -SPARE + 1 ..= +SPARE of `trig`), measured as the eye sees it: the
+/// least-squares line through the drawn columns' mid points within a band around the level (1/4 of
+/// the take's extent, at most half the distance to the nearer extreme: a level near a peak keeps
+/// the curved part out of the line), its crossing of the level. The column of output o draws the
+/// span of the points o - 1 and o (`spans::Style::Vectors`), mid point (y(o - 1) + y(o)) / 2.
 /// - The drawn curve: output k (0..ratio) after sample s draws `interp::point` of
 ///   x[s - LEAD ..= s + TAIL] at phase floor(16 k / ratio), so above ratio 16 it is a staircase
 ///   (2.5 outputs per phase at ratio 40, the 5 ns/div window).
@@ -126,9 +124,9 @@ pub fn bracket(x: &[i8], trig: i32, e: Edge) -> Option<i32> {
             && i32::from(sg(x[m as usize - 1])) < l
             && i32::from(sg(x[m as usize])) >= l
     };
-    // outward from `trig`, the lower index first at equal distance (the nearest, ties to the
-    // lower index: a min-by-distance over the ascending range); a plain loop, not an iterator
-    // chain (it takes less flash)
+    // outward from `trig`, the lower index first at equal distance (the nearest, ties to the lower
+    // index: a min-by-distance over the ascending range); a plain loop, not an iterator chain (it
+    // takes less flash)
     for d in 0..=i32::from(SPARE) {
         for m in [trig - d, trig + d] {
             if at(m) {
@@ -292,7 +290,7 @@ mod tests {
     /// maps to the code, the stored-code rule) for all 256 codes x every gain row fe.rs writes
     /// (`gain & 0xFFF`, signed 12 bit: -2048..2047).
     #[test]
-    fn d1_code64_equals_the_brute_force_table_for_every_gain_row() {
+    fn code64_equals_the_brute_force_table_for_every_gain_row() {
         let (mut mapped, mut shifted) = (0u32, 0u32);
         for row in 0..0x1000u16 {
             let gain = ((row << 4) as i16) >> 4;
@@ -327,14 +325,14 @@ mod tests {
         );
     }
 
+    /// Gain 1024 (identity), gain 0 and the saturated end codes keep the stored code; a calibrated
+    /// gain moves it by 1.5 codes at most.
     #[test]
-    fn d1_code64_identity_cases_and_calibrated_gains() {
+    fn code64_keeps_identity_and_end_codes_and_stays_near_the_others() {
         for c in [-128i8, -1, 0, 5, 126, 127] {
             assert_eq!([code64(c, 1024), code64(c, 0)], [i16::from(c) << 6; 2]);
         }
         assert_eq!([code64(-128, 963), code64(127, 963), code64(127, -963)], [-8192, 8128, 8128]);
-        // gain 963: codes 10 and 11 stand for several n; the mean lies within half a code of the
-        // stored code
         for g in [963i16, 955, -963] {
             for c in -126i8..=125 {
                 let d = (code64(c, g) - (i16::from(c) << 6)).abs();
@@ -432,7 +430,7 @@ mod tests {
     /// skip (`phase_of`) is off by more (the reason for the placement); a non-ok phase stays
     /// non-ok.
     #[test]
-    fn d10a_with_place_puts_the_sine_crossing_within_a_column() {
+    fn with_place_puts_the_sine_crossing_within_a_column() {
         use crate::acq::{Acq, AcqMode, Depth};
         let acq = Acq {
             tb: Tb::Ns5,
@@ -470,9 +468,8 @@ mod tests {
                 worst_drawn = worst_drawn.max((f64::from(p.skip) - exact).abs());
             }
         }
-        std::println!("placement error <= {worst:.2} columns, drawn skip <= {worst_drawn:.2}");
-        assert!(worst <= 0.75, "{worst}");
-        assert!(worst_drawn > 1.0, "{worst_drawn}");
+        assert!(worst <= 0.75, "placement error {worst:.2} columns");
+        assert!(worst_drawn > 1.0, "error of the drawn skip {worst_drawn:.2} columns");
         let bad = crate::hold::EtsPhase { skip: 5, place: 5, ok: false };
         assert_eq!(
             with_place(
@@ -490,16 +487,14 @@ mod tests {
         );
     }
 
-    /// ETS residue histogram: the residue process of an ideal asynchronous sine (27.07 MHz =
-    /// 125 MHz / (4 + 1/phi) at 125 MSa/s, ratio 40, +-25 codes) through `phase_of` +
-    /// `with_place`, 20000 uniform sub-sample phases, Gaussian ADC noise 0 / 0.45 code: the 20
-    /// histogram entries are not equal (the placement of a code-quantised edge has an rms error
-    /// of 0.4 column at 0.85 code per column, so 2-column entries get 0.59 .. 1.36 of the mean
-    /// noise-free, 0.60 .. 1.20 with noise) but every entry keeps at least half of the mean (the
-    /// lock rule needs a quarter); at +-100 codes every entry is within 0.85 .. 1.15 of it. The
-    /// counting noise of a few hundred records is larger.
+    /// ETS residue histogram: the residue process of an ideal asynchronous sine (27.07 MHz = 125
+    /// MHz / (4 + 1/phi) at 125 MSa/s, ratio 40, +-25 codes) through `phase_of` + `with_place`,
+    /// 20000 uniform sub-sample phases, Gaussian ADC noise 0 / 0.45 code. The 20 histogram entries
+    /// are not equal, because the edge is quantised to codes: at +-25 codes every entry holds 0.5
+    /// .. 1.5 of the mean, at +-100 codes 0.85 .. 1.15, so none is near the 4x share at which the
+    /// lock rule (`ets_locked`) refuses.
     #[test]
-    fn d11_residue_shares_of_an_asynchronous_sine_at_the_unit_amplitude() {
+    fn an_asynchronous_sine_spreads_its_residues_over_every_entry() {
         use crate::acq::{Acq, AcqMode, Depth};
         let acq = Acq {
             tb: Tb::Ns5,
@@ -550,15 +545,14 @@ mod tests {
                 f64::from(*h.iter().min().unwrap()) / mean,
                 f64::from(*h.iter().max().unwrap()) / mean,
             );
-            std::println!("amp {amp} noise {sig}: min/mean {mn:.2} max/mean {mx:.2} hist {h:?}");
-            assert!(mn >= lo && mx <= hi, "amp {amp} noise {sig}: {mn:.2} .. {mx:.2}");
+            assert!(mn >= lo && mx <= hi, "amp {amp} noise {sig}: {mn:.2} .. {mx:.2}, {h:?}");
         }
     }
 
     /// Phase side (`phase_of`): a record has a phase only with a crossing found, the skip unclamped
     /// and a bracket step >= 8 codes; the skip is `skip_of`'s in every case.
     #[test]
-    fn d3_phase_of_needs_crossing_unclamped_skip_and_step() {
+    fn phase_of_needs_a_crossing_an_unclamped_skip_and_a_step() {
         use crate::acq::{Acq, AcqMode, Depth};
         let acq = Acq {
             tb: Tb::Ns5,
@@ -608,12 +602,11 @@ mod tests {
         );
     }
 
-    /// `bracket`'s outward loop returns what a min-by-distance over the range gives (the crossing
-    /// nearest `trig` within the range, ties to the lower index) on random records, levels,
-    /// edges and trigger positions, short records included.
+    /// `bracket` returns the crossing nearest `trig` within the range, ties to the lower index, on
+    /// random records, levels, edges and trigger positions, short records included.
     #[test]
-    fn d8_bracket_loop_matches_the_range_min_by_distance() {
-        let old = |x: &[i8], trig: i32, e: Edge| -> Option<i32> {
+    fn bracket_returns_the_crossing_nearest_the_trigger() {
+        let nearest = |x: &[i8], trig: i32, e: Edge| -> Option<i32> {
             let sg = |v: i8| if e.falling { v.saturating_neg() } else { v };
             let l = i32::from(if e.falling { -e.level } else { e.level });
             ((trig - i32::from(SPARE) + 1).max(4)
@@ -636,7 +629,7 @@ mod tests {
             let x: Vec<i8> = (0..n).map(|_| (rnd() % 9) as i8 - 4).collect();
             let e = Edge { level: (rnd() % 5) as i16 - 2, falling: rnd() & 1 == 1 };
             let trig = (rnd() % 30) as i32 - 3;
-            let want = old(&x, trig, e);
+            let want = nearest(&x, trig, e);
             found += u32::from(want.is_some());
             assert_eq!(bracket(&x, trig, e), want, "x {x:?} trig {trig} {e:?}");
         }

@@ -57,7 +57,8 @@ The steps are `take::Step` (Take, WaitReady, Pop, Replay, Compute, Release, Done
 5. **Release** (once, after the last FIFO read), then Done. Every read writes its own window; nothing is written back.
 
 Preemption (`Plan::abort`; CSV/SCPI readout user, setting change, run restart, READY deadline): Release if claimed,
-Done; the run restarts from step 1 later (host test `abort_everywhere` in `take.rs`).
+Done; the run restarts from step 1 later (host test `abort_at_every_step_releases_a_claimed_record` in
+`take.rs`).
 
 ### 2.1 Paired-lane read (Math)
 Math reads lane A then the same indices of lane B of one record, in chunks of <= 64 pops (`chan_math::PairStream`, pure
