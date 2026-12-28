@@ -243,7 +243,8 @@ def first_install(core_dir=HERE):
         state = core.state()
         assert core.unit.layout() == state["layout"] == "ours" and state["helloLayout"] == "original"      # the table was never asked again
         assert [(d["area"], d["length"], d["crc32"]) for d in done["written"]] == [
-            (area, os.path.getsize(files[area]), zlib.crc32(content(files[area]))) for area in ("boot", "app", "fpga_a", "drive")] and (done["end"], done["missing"]) == ("switched off", None), done
+            (area, os.path.getsize(files[area]), zlib.crc32(content(files[area]))) for area in ("boot", "app", "fpga_a", "drive")], done
+        assert (done["end"], done["missing"]) == ("switched off", None), done
 
 
 def test_first_install_on_the_original_firmware():
@@ -297,7 +298,7 @@ def test_second_boot_after_a_commit_fault_keeps_the_layout_of_the_start():
         files = small_install(tmp, 61)
         core.model.commit_fault = True
         refused(lambda: core.update(files, False), "unfinished", "do not restart the scope or switch it off")
-        assert core.unit.layout() == "unknown" and core.model.unfinished == {"boot"} and core.ran("WRITE", "RESET") == [0, 0]
+        assert core.unit.layout() == "unknown" and core.model.unfinished == {"boot"} and core.ran("WRITE", "RESET", "OFF") == [0, 0, 0]
         core.model.commit_fault = False
         core.update(files, False)
         assert not core.model.unfinished and core.unit.layout() == "ours" and core.ran("RESET") == [1]
@@ -327,13 +328,13 @@ def test_failure_after_the_bootloader_says_what_is_left():
                 return reply
             core.model.do_commit = commit_then_low_battery
             refused(lambda: core.update(files, False), *after_boot, "battery")
-            assert core.ran("RESET") == [0] and core.unit.bytes_of("boot", 0, 5000) == content(files["boot"])
+            assert core.ran("RESET", "OFF") == [0, 0] and core.unit.bytes_of("boot", 0, 5000) == content(files["boot"])
         faults = M.Faults()                                                # the reply of COMMIT is lost: HELLO without proof, no app
         faults.reply = lambda i, frame: None if frame[4] == W.KINDS["COMMIT"] | W.REPLY_FLAG else frame
         with Core(M.Unit.small("original"), faults) as core:
             core.proven(os.path.join(tmp, "two"))
             refused(lambda: core.update(files, False), *after_boot, "forgot the backup proof")
-            assert core.ran("COMMIT", "WRITE", "RESET", "PROOF", "HELLO") == [1, 0, 0, 1, 2]
+            assert core.ran("COMMIT", "WRITE", "RESET", "OFF", "PROOF", "HELLO") == [1, 0, 0, 0, 1, 2]
             assert core.unit.layout() == core.state()["helloLayout"] == "ours"
 
 
@@ -348,7 +349,7 @@ def test_update_order_on_a_unit_of_ours():
             assert core.model.erased == [] and log == [], log               # nothing written, the bootloader included
             core.update(files, True)
             assert log == INSTALL_LOG[:2] + [("WRITE", "fpga_b")] + INSTALL_LOG[2:], log
-            assert core.ran("PROOF", "HELLO", "COMMIT", "RESET") == [1, 1, 1, 1]
+            assert core.ran("PROOF", "HELLO", "COMMIT", "OFF", "RESET") == [1, 1, 1, 1, 0]
             for area, path in files.items():
                 assert core.unit.bytes_of(area, 0, os.path.getsize(path)) == content(path), area
         upp, app, fpga = make_upp(tmp)
@@ -433,7 +434,7 @@ def test_a_backup_that_is_no_proof_of_this_unit():
                 refused(lambda damaged=damaged: core.prove(damaged), "damaged", name)
             assert core.ran("PROOF") == [0]
             refused(lambda: core.update(files, False), "not ready", kind="Refused")        # no proof: the loader refuses the COMMIT itself
-            assert core.model.erased == core.model.programmed == [] and core.ran("RESET") == [0]
+            assert core.model.erased == core.model.programmed == [] and core.ran("RESET", "OFF") == [0, 0]
         with Core(other) as core:
             refused(lambda: core.prove(folder), "of another scope")
             assert core.ran("PROOF") == [0]
@@ -522,7 +523,7 @@ def test_link_cut_after_the_internal_flash_changed_asks_for_a_new_backup():
                 core.model.on_piece = half_cut(faults, lambda core=core: core.port, at * W.PIECE_BYTES)
                 some = {area: files[area] for area in given}
                 err = refused(lambda core=core, some=some: core.update(some, False), "internal flash has changed", "new backup")
-                assert ("bootloader is written and confirmed" in str(err)) == ("boot" in given) and core.ran("RESET") == [0]
+                assert ("bootloader is written and confirmed" in str(err)) == ("boot" in given) and core.ran("RESET", "OFF") == [0, 0]
 
 
 def test_a_low_battery_behind_a_written_bootloader_reads_as_one_sequence():
@@ -588,7 +589,7 @@ def test_no_answer_before_the_restart_says_switch_off_and_on():
                 core.model.do_status = no_answer
                 told = str(refused(lambda core=core: core.update(files, False), kind="NotRestarted"))
                 assert told == f"Every file is written, but the scope did not restart: {why}. Switch the scope off and on again.", told
-                assert core.ran("RESET") == [0]
+                assert core.ran("RESET", "OFF") == [0, 0]
 
 
 def test_a_lost_link_behind_a_written_bootloader_gives_one_instruction():
@@ -621,7 +622,7 @@ def test_faults_at_the_confirmation_stop_the_update():
                 if name != "cut":
                     setattr(core.model, name, True)
                 err = refused(lambda core=core: core.update(files, False), *words)
-                assert core.ran("COMMIT", "WRITE", "RESET", "PROOF") == [commits, 0, 0, 1], (name, core.model.executed)
+                assert core.ran("COMMIT", "WRITE", "RESET", "OFF", "PROOF") == [commits, 0, 0, 0, 1], (name, core.model.executed)
                 assert "page" not in str(err) and "press" not in str(err).lower(), err
                 if name == "hang_after_commit":
                     assert "start again" not in str(err) and "battery" not in str(err) and not str(err).endswith(".."), err
@@ -699,6 +700,7 @@ def test_a_slow_proof_and_a_slow_erase_are_waited_for():
 MUTANTS = (
     ("the app before the bootloader", 'INSTALL_ORDER = ["boot", "app",', 'INSTALL_ORDER = ["app", "boot",'),
     ("the drive before the FPGA image", '"fpga_a", "drive"];', '"drive", "fpga_a"];'),
+    ("the restart behind slot A", 'if (area === "fpga_a") this.slotAWritten = true;', ""),
     ("the restart before the app", "await this.bootImage(item.data);", 'await this.bootImage(item.data); await this.ask("RESET");'),
     ("the proof sent twice", "    let bootWritten = false;\n", "    let bootWritten = false;\n    await this.prove(this.proofCrc);\n"),
 )
