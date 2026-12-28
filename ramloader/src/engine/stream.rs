@@ -314,11 +314,11 @@ impl<'a, D: Device> Engine<'a, D> {
     }
 
     /// The original bootloader goes over ours and over the start of our app area, so no rule of
-    /// the area table covers it: it replaces our bootloader or goes on where its own write stopped
-    /// (`boot_begun`, `last_erase_cut`, or a page 0 that starts nothing), and leaves any other
-    /// bootloader alone, also behind an original app that was there already. While it is written page 0 hands a
-    /// reset to the original app: that app must be whole (`original_app`), no other area half
-    /// written (as for COMMIT) and the loader's own image as it started.
+    /// the area table covers it: it replaces our bootloader or goes on where its own write
+    /// stopped (`boot_begun`, `last_erase_cut`, or a page 0 that starts nothing), and leaves any
+    /// other bootloader alone, also behind an original app that was there already. While it is
+    /// written page 0 hands a reset to the original app: that app must be whole (`original_app`),
+    /// no other area half written (as for COMMIT) and the loader's own image as it started.
     fn original_boot_gate(&mut self, equal: bool) -> Result<(), Refuse> {
         let replaces = equal || self.ours() || self.boot_begun() || self.last_erase_cut();
         if !replaces && swap::bootloader_starts(self.device.boot_parts().0) {
@@ -341,9 +341,9 @@ impl<'a, D: Device> Engine<'a, D> {
             && app_start::page_0(chip).is_some_and(|start| swap::page_0_left_of(chip, &start))
     }
 
-    /// Put the sign of the way back into `SIGN_PAGE` before page 0 is erased. Only while page 0 is
-    /// ours or starts nothing: else the gate passed by the sign or by the pages behind page 0, and a
-    /// cut in this write would take that away.
+    /// Put the sign of the way back into `SIGN_PAGE` before page 0 is erased. Only while page 0
+    /// is ours or starts nothing: else the gate passed by the sign or by the pages behind page 0,
+    /// and a cut in this write would take that away.
     fn write_sign(&mut self, start: &[u32]) -> Result<(), Refuse> {
         let ours = self.ours();
         let (chip, _) = self.device.boot_parts();
