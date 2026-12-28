@@ -48,6 +48,11 @@ const switchOffClause = (area) => area === "boot" ? "do not switch the scope off
   : `the scope may be switched off${area in STARTS_WITHOUT ? ` (it then starts ${STARTS_WITHOUT[area]})` : ""}`;
 
 
+/* How the loader ended an update. The FPGA loads its image from slot A only at power-on: a restart of the main chip leaves the image running
+   that was there before. */
+const ENDS = Object.freeze({RESTARTED: "restarted", SWITCHED_OFF: "switched off"});
+const SWITCHED_OFF_TEXT = "The scope has switched itself off. Press the power key: the new FPGA image is loaded only at power-on.";
+
 /* The end of an update whose files are all written, when the loader did not say whether a restart would start an app: nothing was restarted.
    With every file written the unit starts by itself when it is switched on. `cause`: the refusal, or the lost link. */
 class NotRestarted extends Failure {
@@ -118,6 +123,7 @@ class Session {
     this.hello = null; this.proofCrc = null; this.at = [0, 0];
     this.reported = null;                         // the newest reply with `batteryMv` and `unfinished`: a Hello, or what status() gave
     this.installed = false;                       // a bootloader was written in this session: INSTALLED_ACCESS holds, not the table of HELLO
+    this.slotAWritten = false;                    // FPGA slot A was written, here or (told by the caller) in an earlier session with this unit
   }
 
   layout() { return this.installed ? "ours" : this.hello.layout(); }
@@ -301,6 +307,7 @@ class Session {
       await this.stream("CHECK", area, flags, offset, data);
       return this.stream("WRITE", area, flags, offset, data);
     }, `writing ${label}`, goOn);
+    if (area === "fpga_a") this.slotAWritten = true;
     return {area, offset, length: data.length, crc32: crc};
   }
 
@@ -362,8 +369,8 @@ class Session {
 
   /* Writes a plan in `order`, all in one session with one backup proof: no HELLO between the bootloader and the app. A bootloader the
      unit has already is not written again (`progress` tells "boot-present"): the loader replaces one only while the app is whole, which it
-     is not when an install was stopped behind the bootloader. The unit is restarted last (`restart`). `onWritten(item)` hears each written area;
-     the answer is {written: the list of them, restarted, missing: what `restart` answered}. */
+     is not when an install was stopped behind the bootloader. The unit is ended last (`endUpdate`). `onWritten(item)` hears each written area;
+     the answer is {written: the list of them, end, missing: what `endUpdate` answered}. */
   async update(plan, unfreeze = false, onWritten = () => {}, order = INSTALL_ORDER) {
     requireInstall(this.layout(), plan.map((item) => item.area));
     const done = [], boot = plan.find((item) => item.area === "boot"), fileCrc = boot ? crc32(boot.data) : null;
@@ -387,27 +394,28 @@ class Session {
       onWritten(done.at(-1));
     }
     if (done.some(({area}) => area === "boot" || area === "app")) this.proofCrc = null;       // the internal flash is another one now
-    const missing = await this.restart();
-    return {written: done, restarted: missing === null, missing};
+    return {written: done, ...(await this.endUpdate())};
   }
 
-  /* The end of every update, and the only place that restarts the unit. A unit that would start no app is not restarted: the answer is
-     then the area that `missingToStart` names, else null; without an answer of the loader it is a NotRestarted. */
-  async restart() {
+  /* The end of every update, and the only place that restarts the unit or switches it off: off when FPGA slot A was written. The answer is
+     {end: one of ENDS, missing: null}. A unit that would start no app keeps running the loader: `end` is null then and `missing` the area that
+     `missingToStart` names. Without an answer of the loader it is a NotRestarted. */
+  async endUpdate() {
     let missing;
     try { missing = await this.resumable(() => this.missingToStart(), "checking the app before the restart"); } catch (err) {
       throw err instanceof Refused || err instanceof Interrupted ? new NotRestarted(err) : err;
     }
-    if (missing !== null) return missing;
-    try { await this.ask("RESET"); } catch (err) {
-      if (err instanceof LinkLost) return null;    // the reply is sent before the restart, but a cut link is what a restart looks like
+    if (missing !== null) return {end: null, missing};
+    const [kind, end, failed] = this.slotAWritten ? ["OFF", ENDS.SWITCHED_OFF, "switch the scope off"] : ["RESET", ENDS.RESTARTED, "restart the scope"];
+    try { await this.ask(kind); } catch (err) {
+      if (err instanceof LinkLost) return {end, missing: null};    // the reply is sent before the end, but a cut link is what the end looks like
       if (err instanceof SessionLost) {
-        throw new BootWritten("Every file is written and its CRC-32 is confirmed, but the loader lost the session at the restart: switch the scope off and on.");
+        throw new BootWritten("Every file is written and its CRC-32 is confirmed, but the loader lost the session at the end: switch the scope off and on.");
       }
       if (!(err instanceof Refused)) throw err;
-      throw new BootWritten(`Every file is written and its CRC-32 is confirmed, but the loader did not restart the scope (${reasonOf(err)}): switch it off and on.`);
+      throw new BootWritten(`Every file is written and its CRC-32 is confirmed, but the loader did not ${failed} (${reasonOf(err)}): switch it off and on.`);
     }
-    return null;
+    return {end, missing: null};
   }
 
   // How long the loader may be silent behind a confirmation on this unit, in seconds.
@@ -659,7 +667,7 @@ function checkAppFile(name, data, loadAddress, row) {
 }
 
 return {
-  INSTALL_ORDER, INSTALLED_ACCESS, BOOTLOADER_MAX, APP_RECORD, FPGA_HEADER_BYTES, RAM, BACKUP_NAMES, UNKNOWN_FLASH, NotRestarted, STARTS_WITHOUT, switchOffClause, TOLD_BY_CALLER,
+  INSTALL_ORDER, INSTALLED_ACCESS, BOOTLOADER_MAX, APP_RECORD, FPGA_HEADER_BYTES, RAM, BACKUP_NAMES, UNKNOWN_FLASH, ENDS, SWITCHED_OFF_TEXT, NotRestarted, STARTS_WITHOUT, switchOffClause, TOLD_BY_CALLER,
   requireInstall, updateFileAreas, isOwnFpgaImage, AREA_LABEL, HELLO_HEAD, ROW_BYTES, Hello, unfinishedAreas, isoDate, Session, wholeBackup, verifyBackup,
   FolderStore, DownloadStore, readChosen, UPP, parseUpdateFile, isUpdateFile, releaseParts, sourceBytes,
 };

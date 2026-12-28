@@ -240,7 +240,7 @@ COMMIT replaces it ("Over the original bootloader" below).
 that app. An erase of page 0 that the power cuts can leave a page with a reset vector and without our marker; the sign tells it
 from a foreign bootloader. Both writes that replace a bootloader put it before they erase page 0: COMMIT over the original one
 and stream 3 of the way back. Only a whole sign counts.
-- The loader stays alive after the write and never restarts by itself; RESET is the host's.
+- The loader stays alive after the write and never restarts by itself; RESET and OFF are the host's.
 - While no bootloader starts (page 0 starts the app itself, or is erased) and the app is valid, a WRITE of the APP is
   `NotReady`: a cut in it would leave nothing that starts. COMMIT first. With an invalid app the WRITE passes.
 

@@ -7,7 +7,7 @@ const {
   AREA_NAMES, crc32, hex8, reasonOf, Failure, LinkLost, Refused, SessionLost, Interrupted, BootWritten,
 } = wire;
 const {AREA_LABEL, INSTALL_ORDER, UNKNOWN_FLASH, isoDate, Session, verifyBackup, FolderStore, DownloadStore, readChosen, releaseParts, sourceBytes,
-  NotRestarted, switchOffClause, unfinishedAreas} = session;
+  ENDS, SWITCHED_OFF_TEXT, NotRestarted, switchOffClause, unfinishedAreas} = session;
 const {programOn, loaderFileFault, startLoader, startLoaderStock, StreamStopped} = pageStart;
 const {NO_SERIAL, ignoringErrors, WebSerialPort} = pagePort;
 const {checkFiles, planRestore, restore, readUnitState, wholeFirmware, stateNotRead, longestPieceS} = wayBack;
@@ -317,6 +317,8 @@ class Controller {
     this.port = this.session = this.record = this.loaderImage = null; this.sources = {};
     // bootTry: the bootloader file of the running install; `found` = the unit had that bootloader already.
     this.pendingBoot = this.bootTry = null; this.afterBefore = false;
+    // The chip id of the unit whose FPGA slot A this page wrote and that was not switched off by the loader since; null: none.
+    this.slotAWrittenOn = null;
     // The way back: the files of both backups ({files, where}).
     this.original = this.present = null;
     this.state = {serialSupported: !!serial, folderSupported: !!folderSupported, link: "none", release: null, busy: null, afterCommit: false, connectFailed: false, unwritten: null, batteryLow: false, backup: "none",
@@ -482,6 +484,7 @@ class Controller {
       if (!isNoAnswer(err)) this.set({connectFailed: false});
       throw err;
     }
+    this.session.slotAWritten = this.slotAWrittenOn === this.session.hello.chipId;       // the session that wrote it may be a lost one
     if (this.state.afterCommit && this.pendingBoot) {          // the bootloader may be half written: that is looked at before anything else
       this.set({link: "connected", unit: describeUnit(this.session)});
       this.judge();
@@ -538,11 +541,11 @@ class Controller {
     this.judge();
   }
 
-  /* `step` ends with the restart of the unit: the link and the loader's backup proof end there. A unit that did not restart (BootWritten,
+  /* `step` ends with the unit restarted or switched off: the link and the loader's backup proof end there. A unit that did neither (BootWritten,
      NotRestarted) has its own end sentence; one that refused to tell its state or that would start no app keeps running the loader. */
-  async untilRestarted(step) {
-    let text = null, missing = null;
-    try { missing = (await step() || {missing: null}).missing; } catch (err) {
+  async untilEnded(step) {
+    let text = null, missing = null, end = null;
+    try { ({end, missing} = await step()); } catch (err) {
       if (err instanceof NotRestarted) {
         this.end(err.message);
         if (isLost(err)) { await this.closePort(); this.set(AFTER_LINK_LOST); }
@@ -551,7 +554,9 @@ class Controller {
       if (!(err instanceof BootWritten)) throw err;
       text = err.message;
     }
-    const found = this.bootTry && this.bootTry.found, last = missing ? NOT_RESTARTED(missing, this.state.backup === "proven") : RESTARTED;
+    const found = this.bootTry && this.bootTry.found, off = end === ENDS.SWITCHED_OFF;
+    const last = missing ? NOT_RESTARTED(missing, this.state.backup === "proven") : off ? SWITCHED_OFF_TEXT : RESTARTED;
+    if (off) this.slotAWrittenOn = null;
     this.end(text || installedText(this.state.written.map((w) => w.area), found ? `${BOOT_THERE} ${last}` : last));
     if (missing) { this.set({unwritten: missing === "app" ? "app" : null}); return this.judge(); }
     this.set({unit: null, backup: "stale"});
@@ -679,7 +684,7 @@ class Controller {
       this.set({written: [], ended: null, batteryLow: false});
       const plan = this.buildPlan(), boot = plan.find((item) => item.area === "boot");
       this.bootTry = boot ? {name: this.state.files.boot.name, length: boot.data.length, crc: crc32(boot.data), found: false} : null;
-      return this.untilRestarted(() => this.session.update(plan, this.state.unfreeze, (item) => this.areaWritten(item)));
+      return this.untilEnded(() => this.session.update(plan, this.state.unfreeze, (item) => this.areaWritten(item)));
     });
   }
 
@@ -731,6 +736,7 @@ class Controller {
   areaWritten(item) {
     const {area} = item;
     if (area === "boot") return;
+    if (area === "fpga_a") this.slotAWrittenOn = this.session.hello.chipId;
     this.dropFile(area);
     this.set({written: [...this.state.written, item], files: {...this.state.files}, ...(area === "app" ? {backup: "stale"} : {})});
     if (area === "app" && this.state.unwritten) this.set({unwritten: "rest"});

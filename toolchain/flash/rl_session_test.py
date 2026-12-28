@@ -28,7 +28,7 @@ from ramloader_test import UNIT64K, commit_cut, half_cut, logged_order, make_upp
 NODE = shutil.which("node")
 NODE_SECONDS = 60
 CORE_FILES = ("rl_wire.js", "rl_session.js", "rl_node.mjs")
-INSTALL_LOG = [("BOOT", "boot"), ("WRITE", "app"), ("WRITE", "fpga_a"), ("WRITE", "drive"), ("RESET", "")]
+INSTALL_LOG = [("BOOT", "boot"), ("WRITE", "app"), ("WRITE", "fpga_a"), ("WRITE", "drive"), ("OFF", "")]
 
 # One JSON line per message. Python sends {op, args}; until the answer {done} or {error} comes, each {call, args} of the Session's port is
 # answered with {value, clock}, or {lost, clock} for a port that does not open.
@@ -230,20 +230,20 @@ def test_three_states_in_hello():
 
 
 def first_install(core_dir=HERE):
-    """Files in the wrong order: written bootloader first, one HELLO, one PROOF, one COMMIT, the restart last; the flash is ours after it."""
+    """Files in the wrong order: written bootloader first, one HELLO, one PROOF, one COMMIT, OFF last; the flash is ours after it."""
     with tempfile.TemporaryDirectory() as tmp, Core(M.Unit.small("original"), core=core_dir) as core:
         core.proven(os.path.join(tmp, "b"))
         files = save(tmp, drive=blob(5000, 34), fpga_a=fpga_blob(70000, 33), app=app_blob(3000, 32), boot=boot_blob(5000, 31))
         log = logged_order(core.port)
         done = core.update(files, False)
         assert log == INSTALL_LOG, log
-        assert core.ran("HELLO", "PROOF", "COMMIT", "RESET") == [1, 1, 1, 1] and core.model.gone, core.model.executed
+        assert core.ran("HELLO", "PROOF", "COMMIT", "OFF", "RESET") == [1, 1, 1, 1, 0] and core.model.gone, core.model.executed
         for area, path in files.items():
             assert core.unit.bytes_of(area, 0, os.path.getsize(path)) == content(path), area
         state = core.state()
         assert core.unit.layout() == state["layout"] == "ours" and state["helloLayout"] == "original"      # the table was never asked again
         assert [(d["area"], d["length"], d["crc32"]) for d in done["written"]] == [
-            (area, os.path.getsize(files[area]), zlib.crc32(content(files[area]))) for area in ("boot", "app", "fpga_a", "drive")] and done["restarted"], done
+            (area, os.path.getsize(files[area]), zlib.crc32(content(files[area]))) for area in ("boot", "app", "fpga_a", "drive")] and (done["end"], done["missing"]) == ("switched off", None), done
 
 
 def test_first_install_on_the_original_firmware():
@@ -494,7 +494,7 @@ def test_link_cut_in_an_update_is_picked_up_or_told():
                 core.model.on_piece, faults.reopen_fails = half_cut(faults, lambda core=core: core.port), not comes_back
                 if comes_back:
                     core.update(files, False)
-                    assert core.port.reopened == 1 and core.ran("HELLO", "PROOF", "RESET") == [2, 2, 1]
+                    assert core.port.reopened == 1 and core.ran("HELLO", "PROOF", "OFF") == [2, 2, 1]
                 else:
                     refused(lambda core=core: core.update(files, False), "link to the loader was lost while writing FPGA slot A", "of 150000 bytes",
                             "Start the same step again", kind="Interrupted")
@@ -645,9 +645,33 @@ def test_faults_at_the_confirmation_stop_the_update():
             assert "write it again" not in told and "restart the loader" not in told, told
 
 
+def ended(area, data, cut=False):
+    """The end of an update of one area: what the core answers and how often OFF and RESET ran. `cut`: the link is lost once in the write."""
+    faults = M.Faults()
+    with tempfile.TemporaryDirectory() as tmp, Core(M.Unit.small(), faults) as core:
+        core.proven(os.path.join(tmp, "b"))
+        if cut:
+            core.model.on_piece = half_cut(faults, lambda: core.port)
+        done = core.update(save(tmp, **{area: data}), False)
+        assert core.port.reopened == int(cut), core.port.reopened
+        return core.ran("OFF", "RESET"), done.get("end"), done["missing"]
+
+
+def test_an_update_that_wrote_slot_a_ends_with_off():
+    """The FPGA loads its image only at power-on; a write that was cut and picked up again counts, too."""
+    for cut in (False, True):
+        got = ended("fpga_a", fpga_blob(150000, 41), cut)
+        assert got == ([1, 0], "switched off", None), (cut, got)
+
+
+def test_an_update_without_slot_a_ends_with_a_restart():
+    got = ended("drive", blob(5000, 42))
+    assert got == ([0, 1], "restarted", None), got
+
+
 def test_a_refused_restart_says_the_files_are_written():
     for reason, words in (("WrongPhase", "is confirmed, but the loader did not restart the scope"),
-                          ("NeedHello", "the loader lost the session at the restart")):
+                          ("NeedHello", "the loader lost the session at the end")):
         with tempfile.TemporaryDirectory() as tmp, Core() as core:
             core.proven(os.path.join(tmp, "b"))
             files = small_install(tmp, 25)
