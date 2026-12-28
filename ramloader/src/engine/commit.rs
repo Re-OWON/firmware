@@ -7,11 +7,11 @@
 use super::{Device, Engine, Refuse, refuse, write_refusal};
 use crate::app_start;
 use crate::bootwrite::{BOOTLOADER_MAX, stack_pointer_ok};
-use crate::crc::Crc;
+use crate::crc;
 use crate::flash::{BootFlash, FlashFault};
 use crate::formats::{self, Layout};
 use crate::layout::{self, APP_BASE, FLASH_BASE, Grant, PAGE};
-use crate::protocol::{Area, Chunk, Phase, Progress, Reason, Reply, Stage};
+use crate::protocol::{Area, Chunk, Progress, Reason, Reply, Stage};
 use crate::swap;
 
 /// Pages of the BOOT area; those behind the image are left erased.
@@ -83,9 +83,7 @@ impl<D: Device> Engine<'_, D> {
             return Ok(Reply::Boot(Progress { next_offset, stage: Stage::More }));
         }
         self.boot = BootImage::Empty;
-        let mut found = Crc::start(chip);
-        found.feed(chip, image);
-        let found = found.finish(chip);
+        let found = crc::of_bytes(chip, image);
         if found != crc {
             return Err(refuse(Reason::CrcMismatch, found));
         }
@@ -121,9 +119,7 @@ impl<D: Device> Engine<'_, D> {
 
     /// One stream at a time: an open CHECK or WRITE ends here.
     fn end_flash_stream(&mut self) {
-        if self.stream.take().is_some() {
-            self.phase = Phase::Idle;
-        }
+        self.stream = None;
     }
 
     /// Page 0 starts the app while the write runs, so a cut leaves a unit that starts: the app must
@@ -158,6 +154,11 @@ impl<D: Device> Engine<'_, D> {
         self.image_intact()?;
         self.boot = BootImage::Committed { length, crc };
         Ok(Reply::Committed)
+    }
+
+    /// An accepted COMMIT waits for `run_commit`.
+    pub fn commit_pending(&self) -> bool {
+        matches!(self.boot, BootImage::Committed { .. })
     }
 
     /// Write the bootloader an accepted COMMIT left; without one it does nothing. The caller sends

@@ -3,13 +3,6 @@
 
 use core::arch::global_asm;
 
-/// Version of this loader image, written into the image header: build.rs reads this line's literal
-/// to fill the header field (the field offset is in settings/src/loader_image.rs). It is consumed
-/// as source text, not as a symbol, so Rust sees it unused; it must match `engine::LOADER_VERSION`,
-/// which HELLO reports.
-#[expect(dead_code, reason = "read as source text by build.rs, not referenced as a symbol")]
-pub const LOADER_VERSION: u16 = 1;
-
 // Vector table: initial SP, reset = program_entry, then 14 system exceptions, all to `fault` (a
 // loop the watchdog resets). No interrupt vectors. VTOR is set to this table in program_entry.
 global_asm!(

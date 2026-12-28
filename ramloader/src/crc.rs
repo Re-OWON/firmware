@@ -52,9 +52,21 @@ impl Crc {
         self.state = Some(state);
     }
 
-    pub fn finish(self, unit: &mut impl CrcUnit) -> u32 {
+    /// The CRC-32 of every byte fed so far, the bytes after the last whole word included.
+    pub fn so_far(&self, unit: &impl CrcUnit) -> u32 {
         !self.state.unwrap_or_else(|| unit.crc_state().reverse_bits())
     }
+
+    pub fn finish(self, unit: &mut impl CrcUnit) -> u32 {
+        self.so_far(unit)
+    }
+}
+
+/// CRC-32 of `bytes`.
+pub fn of_bytes(unit: &mut impl CrcUnit, bytes: &[u8]) -> u32 {
+    let mut crc = Crc::start(unit);
+    crc.feed(unit, bytes);
+    crc.finish(unit)
 }
 
 /// CRC-32 of `len` bytes of internal flash at `address` (word aligned).

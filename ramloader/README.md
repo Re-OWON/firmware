@@ -62,9 +62,9 @@ read are both found, and one byte per read gives the same replies as one read.
 
 A false frame with a long length field would hold the bytes of the next frame until its own end. Two
 things end the wait:
-- the loader calls `Link::idle` when no byte has arrived for `IDLE_MS` (100 ms) while a frame is
-  incomplete: the first held byte is dropped and the rest searched again, which finds a real frame
-  held behind it;
+- the loader calls `Link::idle` after every `IDLE_MS` (100 ms) without a byte. Held bytes are then
+  an incomplete frame (a complete one is answered at once): the first held byte is dropped and the
+  rest searched again, which finds a real frame held behind it. With no byte held it does nothing;
 - the port was closed or reopened (`Link::reset`): the held bytes are forgotten.
 
 Host rules that follow: send every frame in one write or in writes less than 100 ms apart; if no reply
@@ -270,7 +270,7 @@ Library (`src/lib.rs`), host-tested. Files are below `src/`.
 | `areas.rs` | wire area to flash area, and the table HELLO lists |
 | `fpga_image.rs` | the FPGA flash: `BLOCK`, `SLOT_A_END`, `SLOT_B`, `erase_ok`, `program_ok`, `is_own_image` |
 | `formats.rs` | what the flash holds: app record (`APP_MAGIC`, `valid_app`), marker of our bootloader (`BOOT_MARKER`), `is_ours` |
-| `image_header.rs` | header of the loader image and its RAM: `MAGIC`, `FORMAT`, `LEN`, `LINK_ADDR`, `MAX_LEN`, `WORK`; `build.rs` puts them into the link script |
+| `image_header.rs` | header of the loader image and its RAM: `MAGIC`, `FORMAT`, `LOADER_VERSION`, `LEN`, `LINK_ADDR`, `MAX_LEN`, `WORK`; `build.rs` puts them into the link script |
 | `bootwrite.rs`, `swap.rs` | bootloader write: `BOOTLOADER_MAX`, `BOOT_BUFFER`, `loader_boot_writable`; the order of the page writes |
 | `engine/mod.rs`, `engine/stream.rs`, `engine/commit.rs`, `engine/image.rs` | every command: the gates, CHECK and WRITE, BOOT and COMMIT, IMAGE |
 | `engine/device.rs` | the traits the engine runs over (`Memories`, `Environment`, `Crc32Stream`) |
@@ -283,14 +283,14 @@ Binary (`src/main.rs`), the only code that touches the chip:
 
 | file | what |
 |---|---|
-| `start.rs` | vector table, start-up, `LOADER_VERSION` |
+| `start.rs` | vector table, start-up |
 | `run.rs`, `run/usb_registers.rs` | bring-up and run loop; access to the USB block |
 | `chip.rs` | internal flash, SPI flashes, battery and CRC unit behind the traits of the engine |
 | `gpio.rs`, `clock.rs`, `spi.rs`, `fmc.rs`, `adc.rs` | the registers of one block each |
 
 The loader's main loop: for every received byte `link.push(byte)` and `while let Some(reply) =
-link.serve(&mut chip, &mut handler) { send(reply) }` (`Link::receive` does it for a slice); every 10 ms or
-so, if a frame is incomplete and no byte came for `IDLE_MS`, `link.idle(...)`; on a closed port
+link.serve(&mut chip, &mut handler) { send(reply) }` (`Link::receive` does it for a slice); after every
+`IDLE_MS` without a byte `link.idle(...)`, which changes nothing when no byte is held; on a closed port
 `link.reset()`.
 
 ## RAM map

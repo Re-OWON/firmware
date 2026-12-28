@@ -149,8 +149,8 @@ impl Link {
         }
     }
 
-    /// No byte came for `IDLE_MS` while a frame was incomplete: give that frame up and answer what
-    /// the bytes held still hold.
+    /// No byte came for `IDLE_MS`: give an incomplete frame up and answer what the bytes held still
+    /// hold. With no byte held it does nothing, so the caller need not ask.
     pub fn idle(
         &mut self,
         crc: &mut impl Crc32,

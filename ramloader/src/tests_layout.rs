@@ -90,8 +90,9 @@ impl CrcUnit for WithCrc {
 /// solved for that CRC, by running the CRC backwards over one word.
 pub(crate) fn original_bootloader() -> Vec<u8> {
     let mut code: Vec<u8> = (0..ORIGINAL_CODE_BYTES - 4).map(|at| (at * 31 % 251) as u8).collect();
-    code[..4].copy_from_slice(&0x2000_5000u32.to_le_bytes());
-    code[4..8].copy_from_slice(&(FLASH_BASE + 0x221).to_le_bytes());
+    // Made-up vectors of a program at the flash base: a stack in RAM and a Thumb entry in page 0.
+    code[..4].copy_from_slice(&crate::layout::RAM_END.to_le_bytes());
+    code[4..8].copy_from_slice(&(FLASH_BASE + 0x101).to_le_bytes());
     let mut unit = SoftUnit::new();
     Crc::start(&mut unit).feed(&mut unit, &code);
     let mut state = !ORIGINAL_CODE_CRC;

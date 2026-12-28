@@ -185,6 +185,12 @@ impl<R: Registers> SerialDevice<R> {
         false
     }
 
+    /// True once `flush` is true and the host has taken the last packet: the whole write left the
+    /// port.
+    pub fn sent(&self) -> bool {
+        self.full_packets == 0 && self.usb.data_sent()
+    }
+
     /// Serves the next bus event; called on every pass.
     pub fn poll(&mut self) {
         match self.usb.poll() {

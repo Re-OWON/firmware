@@ -54,9 +54,14 @@ pub fn vectors_ok(sp: u32, reset: u32, len: u32) -> bool {
     sp_ok && reset & 1 == 1 && reset >= APP_BASE + 8 && reset < APP_BASE + len
 }
 
+/// The app record as the flash holds it: the magic, the length and the CRC-32 of the app.
+pub fn record(chip: &impl BootFlash) -> [u32; 3] {
+    [0, 4, 8].map(|field| chip.word(RECORD + field))
+}
+
 /// Length and CRC of the app if the flash holds exactly that image.
 pub fn valid_app<C: BootFlash + CrcUnit>(chip: &mut C) -> Option<(u32, u32)> {
-    let [magic, len, stored] = [0, 4, 8].map(|field| chip.word(RECORD + field));
+    let [magic, len, stored] = record(chip);
     if magic != APP_MAGIC || !(8..=APP_MAX).contains(&len) {
         return None;
     }

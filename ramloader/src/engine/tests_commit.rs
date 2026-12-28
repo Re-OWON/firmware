@@ -58,7 +58,7 @@ fn vectors(img: &[u8]) -> [u32; 2] {
 /// status page and in the calibration pages. The log and the counters start empty.
 fn unit(start: &[u8], app: Option<&[u8]>) -> Fake {
     let mut fake = Fake::new();
-    let mut put = |addr: u32, data: &[u8]| fake.program(Space::Internal, addr, data).unwrap();
+    let mut put = |addr: u32, data: &[u8]| fake.set_up_bytes(Space::Internal, addr, data).unwrap();
     if let Some(app) = app {
         put(APP_BASE, app);
         let record = [formats::APP_MAGIC, app.len() as u32, zlib(app)];
@@ -66,8 +66,8 @@ fn unit(start: &[u8], app: Option<&[u8]>) -> Fake {
     }
     put(layout::STATUS_PAGE, &pattern(PAGE));
     put(CALIBRATION.start, &pattern(CALIBRATION.end - CALIBRATION.start));
-    fake.erase(Space::Internal, FLASH_BASE, PAGE).unwrap();
-    fake.program(Space::Internal, FLASH_BASE, start).unwrap();
+    fake.set_up_erased(FLASH_BASE);
+    fake.set_up_bytes(Space::Internal, FLASH_BASE, start).unwrap();
     fake.persisted()
 }
 
@@ -213,10 +213,16 @@ fn an_app_write_passes_while_a_bootloader_starts() {
     assert_eq!(eng.device_mut().app_valid(), Some((new.len() as u32, zlib(&new))));
 }
 
-/// Without a bootloader and without an app the loader still brings both back.
+/// Without a bootloader and without an app the loader still brings both back, as long as the
+/// magic of the app record tells that the layout is ours.
 #[test]
 fn an_erased_page_0_and_an_invalid_app_are_repaired_by_app_write_then_commit() {
-    let mut eng = loader(unit(&only(BLANK), None));
+    let mut device = unit(&only(BLANK), Some(&small_app()));
+    // a program over the app clears bits, so the CRC of the record does not match
+    device.set_up_bytes(Space::Internal, APP_BASE, &[0; 8]).unwrap();
+    let device = device.persisted();
+    assert!(formats::is_ours(&*device) && device.app_valid().is_none());
+    let mut eng = loader(device);
     let ours = bootloader(3 * PAGE, 1);
     boot(&mut eng, &ours).unwrap();
     assert_eq!(commit(&mut eng, &ours), Err((Reason::NotReady, 0)), "nothing would start it");
@@ -225,6 +231,17 @@ fn an_erased_page_0_and_an_invalid_app_are_repaired_by_app_write_then_commit() {
     replace(&mut eng, &ours);
     assert!(holds_bootloader(&mut eng, &ours));
     assert_eq!(eng.device_mut().app_valid(), Some((new.len() as u32, zlib(&new))));
+}
+
+/// An erased page 0 and no app record: no sign of our layout is left, and the loader writes
+/// nothing, not even what would repair the unit.
+#[test]
+fn an_erased_page_0_without_an_app_record_is_read_only() {
+    let mut eng = loader(unit(&only(BLANK), None));
+    assert_eq!(boot(&mut eng, &bootloader(3 * PAGE, 1)), Err((Reason::ReadOnly, 0)));
+    let new = app(5 * PAGE, 0x100);
+    assert_eq!(write_app(&mut eng, &new), Err((Reason::ReadOnly, 0)));
+    assert!(eng.device_mut().ops.is_empty());
 }
 
 // --- what a COMMIT asks for -------------------------------------------------------------------
@@ -298,8 +315,8 @@ fn a_commit_without_a_valid_app_is_not_ready() {
     damaged[500] ^= 1;
     let no_record = unit(&bootloader(PAGE, 1), None);
     let mut other_bytes = unit(&bootloader(PAGE, 1), Some(&small_app()));
-    other_bytes.erase(Space::Internal, APP_BASE, PAGE).unwrap();
-    other_bytes.program(Space::Internal, APP_BASE, &damaged).unwrap();
+    other_bytes.set_up_erased(APP_BASE);
+    other_bytes.set_up_bytes(Space::Internal, APP_BASE, &damaged).unwrap();
     for device in [no_record, other_bytes.persisted()] {
         let mut eng = loader(device);
         let img = bootloader(3 * PAGE, 7);
@@ -388,9 +405,8 @@ fn a_boot_stream_longer_than_the_bootloader_region_is_out_of_range() {
 
 #[test]
 fn a_boot_stream_off_our_layout_is_read_only() {
-    let (mut eng, img) = healthy();
-    eng.device_mut().ours = false;
-    assert_eq!(boot(&mut eng, &img), Err((Reason::ReadOnly, 0)));
+    let mut eng = loader(unit(&pattern(PAGE), None));
+    assert_eq!(boot(&mut eng, &bootloader(3 * PAGE, 1)), Err((Reason::ReadOnly, 0)));
 }
 
 #[test]
@@ -712,10 +728,14 @@ fn hello_names_a_bootloader_write_that_met_a_fault() {
 fn over_foreign_bytes_in_page_0_and_in_the_app_record_the_loader_answers() {
     for ours in [false, true] {
         let mut device = unit(&pattern(PAGE), None);
-        let record = pattern(PAGE);
-        device.program(Space::Internal, layout::RECORD_PAGE, &record).unwrap();
-        let mut device = device.persisted();
-        device.ours = ours;
+        let mut record = pattern(PAGE);
+        if ours {
+            // the magic alone makes the layout ours; length and CRC behind it are foreign
+            set_word(&mut record, layout::RECORD - layout::RECORD_PAGE, formats::APP_MAGIC);
+        }
+        device.set_up_bytes(Space::Internal, layout::RECORD_PAGE, &record).unwrap();
+        let device = device.persisted();
+        assert_eq!(formats::is_ours(&*device), ours);
         assert_eq!(device.app_valid(), None);
         let mut eng = unproven(device);
 

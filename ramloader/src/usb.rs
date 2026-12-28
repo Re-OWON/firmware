@@ -199,10 +199,16 @@ impl<R: Registers> Usb<R> {
         Some(count)
     }
 
+    /// No loaded data packet waits for the host: the block set the endpoint back to NAK when the
+    /// host took the last one.
+    pub fn data_sent(&self) -> bool {
+        self.answer(DATA_IN) == Answer::Nak
+    }
+
     /// Loads a data packet of at most `DATA_PACKET_BYTES`. False: the one before it still waits for
     /// the host, or the endpoint is halted.
     pub fn write_data(&mut self, packet: &[u8]) -> bool {
-        let free = self.answer(DATA_IN) == Answer::Nak;
+        let free = self.data_sent();
         if free {
             self.load(DATA_IN, DATA_IN_BUFFER, packet);
         }
