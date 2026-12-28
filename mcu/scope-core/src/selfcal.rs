@@ -1242,7 +1242,8 @@ mod tests {
             let mut worst = (0i64, 0u8, 0i32, 0usize);
             for r in RANGE_MIN..=RANGE_MAX {
                 for pos in [-POS_SPAN, 0, POS_SPAN] {
-                    let on = Channel { on: true, coupling: Coupling::Dc, range: r, pos, invert: false };
+                    let on =
+                        Channel { on: true, coupling: Coupling::Dc, range: r, pos, invert: false };
                     let s = Setup { ch: [on; 2], bw_limit: [bw; 2], ..Setup::default() };
                     for (ch, m) in b.measure(&s, corr).iter().enumerate() {
                         let span = (master.dac_span(ChannelId::BOTH[ch], r as usize)).abs();

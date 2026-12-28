@@ -2599,31 +2599,45 @@ mod tests {
         assert!(n > 300, "{n}");
     }
 
+    /// The cached take list and the current step of `p` equal those of a fresh `takes()`.
+    fn same_as_fresh(p: &Walked) {
+        let (fresh, n) = p.takes();
+        assert_eq!(p.take_list(), &fresh[..n], "{:?}", p.cfg);
+        if !p.aborted {
+            assert_eq!(p.current(), p.step_in(&fresh[..n], p.pos), "{:?} pos {}", p.cfg, p.pos);
+        }
+    }
+
+    /// The valid part number `set` of a run: three roll take lengths, two cut parts.
+    fn valid_part(a: &Acq, set: u8) -> crate::setup::Partial {
+        match set {
+            0 => crate::setup::Partial::Roll { take_len: 0 },
+            1 => crate::setup::Partial::Roll { take_len: 3000 },
+            2 => cut_part(a, 100, 7),
+            3 => cut_part(a, 0xFFFF, 0),
+            _ => crate::setup::Partial::Roll { take_len: 0xFFFF },
+        }
+    }
+
+    /// Both channels at 100 ms/div with a record of `depth` samples.
+    fn slow_acq(depth: crate::acq::Depth) -> Acq {
+        Acq {
+            tb: Tb::Ms100,
+            depth,
+            ch_on: [true, true],
+            mode: AcqMode::Sample,
+            split: 0,
+            seg_choice: 0,
+            lp: 0,
+        }
+    }
+
     /// The cached take list equals a fresh `takes()` and every step equals the step of the fresh
     /// list after each mutator (`new`, `set_display_read`, `done`, `set_partial`, `abort`) over the
     /// plan matrix (measure / Math, FFT, decode, the display take with and without a paired PASS
     /// read, roll and cut valid parts set before, at and after the display take's READY).
     #[test]
     fn cached_take_list_is_never_stale() {
-        fn same(p: &Walked) {
-            let (fresh, n) = p.takes();
-            assert_eq!(p.take_list(), &fresh[..n], "{:?}", p.cfg);
-            if !p.aborted {
-                assert_eq!(p.current(), p.step_in(&fresh[..n], p.pos), "{:?} pos {}", p.cfg, p.pos);
-            }
-        }
-        let acq = |depth: u32| {
-            let depth = crate::acq::Depth::ALL.into_iter().find(|d| d.samples() == depth).unwrap();
-            Acq {
-                tb: Tb::Ms100,
-                depth,
-                ch_on: [true, true],
-                mode: AcqMode::Sample,
-                split: 0,
-                seg_choice: 0,
-                lp: 0,
-            }
-        };
         let mut n = 0u32;
         let mut changed = 0u32;
         let mut read_taken = 0u32;
@@ -2648,9 +2662,9 @@ mod tests {
                     let c = Config { measure_math, fft, decode, ..c };
                     let Ok(fresh) = Plan::new(c) else { continue };
                     let Some(a) = crate::acq::Depth::ALL
-                        .iter()
-                        .any(|d| d.samples() == c.depth)
-                        .then(|| acq(c.depth))
+                        .into_iter()
+                        .find(|d| d.samples() == c.depth)
+                        .map(slow_acq)
                     else {
                         continue;
                     };
@@ -2663,40 +2677,25 @@ mod tests {
                                 .flat_map(|at| [(at, false), (at, true)])
                             {
                                 let mut p = Walked::new(fresh);
-                                same(&p);
+                                same_as_fresh(&p);
                                 if paired {
                                     let own = p.display_take();
                                     let read = Window::new(Mode::Pass, own.first() - 256, 3256);
                                     p.set_display_read(read);
                                     read_taken += u32::from(p.display_take() != own);
-                                    same(&p);
+                                    same_as_fresh(&p);
                                 }
                                 let mut pos = 0;
                                 loop {
                                     if pos == set_at {
                                         let before = p.take_list().to_vec();
-                                        match set {
-                                            0 => p.set_partial(
-                                                &a,
-                                                crate::setup::Partial::Roll { take_len: 0 },
-                                            ),
-                                            1 => p.set_partial(
-                                                &a,
-                                                crate::setup::Partial::Roll { take_len: 3000 },
-                                            ),
-                                            2 => p.set_partial(&a, cut_part(&a, 100, 7)),
-                                            3 => p.set_partial(&a, cut_part(&a, 0xFFFF, 0)),
-                                            _ => p.set_partial(
-                                                &a,
-                                                crate::setup::Partial::Roll { take_len: 0xFFFF },
-                                            ),
-                                        }
+                                        p.set_partial(&a, valid_part(&a, set));
                                         changed += u32::from(p.take_list() != &before[..]);
-                                        same(&p);
+                                        same_as_fresh(&p);
                                     }
                                     if abort_at == Some(pos) {
                                         p.abort();
-                                        same(&p);
+                                        same_as_fresh(&p);
                                     }
                                     if p.current() == Step::Done {
                                         break;
@@ -2704,7 +2703,7 @@ mod tests {
                                     assert!(pos <= 4000, "{:?}: no Done", p.cfg);
                                     p.done();
                                     pos += 1;
-                                    same(&p);
+                                    same_as_fresh(&p);
                                     n += 1;
                                 }
                             }
