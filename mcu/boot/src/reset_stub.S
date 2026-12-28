@@ -32,7 +32,7 @@ reset_hold:
     str   r1, [r0, #0x10]      @ BOP: PA1 latch high first
     ldr   r1, [r0]             @ CTL0
     bic   r1, r1, #0xF0
-    orr   r1, r1, #0x30        @ PA1 MD=0b11 (out 50 MHz), CTL=0b00 (push-pull) = handover.rs
+    orr   r1, r1, #0x30        @ PA1 MD=0b11 (out 50 MHz), CTL=0b00 (push-pull)
     str   r1, [r0]
     @ Save key: PC13 as an input with pull-up
     ldr   r0, =RCU_APB2EN
