@@ -49,7 +49,7 @@ export const releasePin = (pagePin) => JSON.stringify({...JSON.parse(pagePin), s
 const ORIGINAL = {bytes: 0x8004, crc: 0xD859BAE6, erasedTo: 0x7D000};   // its app: ORACLE.original_app_at
 
 export function makeHarness({RL, ORACLE, program, dir}) {
-  const unit = new EngineUnit({program, dir, kinds: ORACLE.kinds, areas: ORACLE.areas, bootWriteS: ORACLE.boot_write_s});
+  const unit = new EngineUnit({program, dir, kinds: RL.KINDS, areas: RL.AREAS, bootWriteS: ORACLE.boot_write_s});
   const originalFpga = Buffer.from(unit.chips["fpga.bin"]);
   withFpgaHeader(unit.chips["fpga.bin"]);            // a unit with our bootloader and app has our image in FPGA slot A, too: our whole firmware
 
@@ -93,7 +93,7 @@ export function makeHarness({RL, ORACLE, program, dir}) {
     getInfo() { return {usbVendorId: this.rig.vendor, usbProductId: this.rig.product}; }
 
     async open(options) {
-      assert.equal(options.baudRate, ORACLE.tool.BAUD, "baud rate");
+      assert.equal(options.baudRate, RL.TOOL.BAUD, "baud rate");
       if (this.isOpen) throw new DOMException("The port is already open.", "InvalidStateError");
       const rig = this.rig;
       if (rig.opens > 0) {
@@ -123,7 +123,7 @@ export function makeHarness({RL, ORACLE, program, dir}) {
     getInfo() { return {usbVendorId: this.usb.vendor, usbProductId: this.usb.product}; }
 
     async open(options) {
-      assert.equal(options.baudRate, ORACLE.tool.BAUD, "baud rate");
+      assert.equal(options.baudRate, RL.TOOL.BAUD, "baud rate");
       this.isOpen = true;
       this.readable = new ReadableStream({start: (controller) => { this.controller = controller; }});
       this.writable = new WritableStream({write: async (chunk) => {
@@ -150,7 +150,7 @@ export function makeHarness({RL, ORACLE, program, dir}) {
     getInfo() { return {usbVendorId: this.usb.vendor, usbProductId: this.usb.product}; }
 
     async open(options) {
-      assert.equal(options.baudRate, ORACLE.tool.BAUD, "baud rate");
+      assert.equal(options.baudRate, RL.TOOL.BAUD, "baud rate");
       if (this.isOpen) throw new DOMException("The port is already open.", "InvalidStateError");
       this.isOpen = true;
       Object.defineProperty(this, "writable", {configurable: true, get: () => this.makeWritable()});
@@ -230,7 +230,7 @@ export function makeHarness({RL, ORACLE, program, dir}) {
   // One unit with a clock and a fake serial; `run(promise)` lets the clock go until the promise is settled.
   class Rig {
     constructor() {
-      this.clock = new VirtualClock(); this.vendor = ORACLE.usb.vendor; this.product = ORACLE.usb.product;
+      this.clock = new VirtualClock(); this.vendor = RL.USB.vendor; this.product = RL.USB.product;
       this.opens = 0; this.openPort = null; this.written = []; this.serial = new FakeSerial(this);
     }
 
@@ -292,7 +292,7 @@ export function makeHarness({RL, ORACLE, program, dir}) {
   // A release file: the header of toolchain/package/update_file.py over four parts.
   function releaseBytes({loader = LOADER, boot = bootBlob(9000, 92), app = appBlob(3000, 93), fpga_a = fpgaBlob(20000, 94)} = {}, loadAddress = 0x08006000) {
     const parts = [loader, boot, app, fpga_a], head = new Uint8Array(RL.UPP.HEADER), v = new DataView(head.buffer);
-    head.set(new TextEncoder().encode(ORACLE.tool.PACKAGE_MAGIC)); v.setUint32(8, RL.UPP.VERSION, true); v.setUint32(64, loadAddress, true);
+    head.set(new TextEncoder().encode(ORACLE.upp.magic)); v.setUint32(8, RL.UPP.VERSION, true); v.setUint32(64, loadAddress, true);
     parts.forEach((part, k) => { v.setUint32(RL.UPP.PARTS + 8 * k, part.length, true); v.setUint32(RL.UPP.PARTS + 8 * k + 4, RL.crc32(part), true); });
     v.setUint32(RL.UPP.FIELDS, RL.crc32(head.subarray(0, RL.UPP.FIELDS)), true);
     return Uint8Array.from(Buffer.concat([head, ...parts]));

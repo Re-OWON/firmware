@@ -5,7 +5,9 @@
    Reads and writes nothing itself. */
 const RLWire = (() => {
 // ---------------------------------------------------------------- constants
-// Each value has its owner in ramloader_wire.py or ramloader.py; ramloader_page_test.py compares them all.
+// The loader has these numbers too (ramloader/src/protocol/): mcu/loader-agreement/tests/agreement/client_constants.rs compares them, and
+// mcu/loader-agreement/tests/cdc/main.rs USB. The waits, the resends, the piece size and TOOL (but PACKAGE_MAGIC: toolchain/package/update_file.py)
+// are of this program alone.
 const SYNC = [0xD5, 0xA5, 0x52, 0x4C];
 const WIRE = {
   HEADER_LEN: 9, MAX_PAYLOAD: 1024, CRC_LEN: 4, PROTOCOL: 1, REPLY_FLAG: 0x80, ERROR_KIND: 0xFF, IDLE_S: 0.100, TICK_S: 1e-6,
@@ -20,6 +22,10 @@ const REASONS = {
   8: "NotChecked", 9: "CrcMismatch", 10: "BatteryLow", 11: "WrongPhase", 12: "FlashFault", 13: "BadOffset", 14: "NotReady", 15: "Internal",
   16: "ImageChanged",
 };
+/* COMMIT_REPLY_S: ramloader/src/run.rs SEND_DEADLINE_CYCLES, once for the bytes of the reply of COMMIT and once for the last packet.
+   COMMIT_MORE_PAGES: page 0 is written up to three times (ramloader/src/swap.rs): interim, bootloader, and interim again after a fault.
+   SIGN_S, only over the original bootloader (ramloader/src/engine/sign.rs): UNIT_TRIES tries of 1 s for each of the WORDS of
+   ramloader/src/app_start.rs, the erase before them and the one after a fault. */
 const DEADLINE = {BASE_S: 3.0, SCAN_BYTES_PER_S: 100000, UNIT_TRY_S: 2.0, UNIT_TRY_S_PER_64K: 8.0, UNIT_TRIES: 5, COMMIT_REPLY_S: 10.0,
   COMMIT_MORE_PAGES: 2, SIGN_S: 85.0};
 const USB = {vendor: 0x5345, product: 0x1236};
@@ -174,7 +180,8 @@ const ORIGINAL_FLAG = 2;                                  // ramloader/src/proto
 const ORIGINAL_BOOT_UNITS = 3;
 
 /* Seconds from COMMIT until the loader answers again, at most: it writes every page of the area `row` (the one of the bootloader), however
-   short the file is; `original`: over the original bootloader. The parts are explained at commit_deadline_s of ramloader_wire.py.
+   short the file is; `original`: over the original bootloader.
+   A try ends at the first erase or word that fails, after 1 s (ramloader/src/fmc.rs BUSY_TIMEOUT_MS).
    HYPOTHESIS: 511 good words of a page take 0.25 s or less; the time from COMMIT to the answer on a scope would prove it. */
 function commitDeadlineS(row, original) {
   const unitTryS = DEADLINE.UNIT_TRY_S + DEADLINE.UNIT_TRY_S_PER_64K * row.unitBytes / 65536;
