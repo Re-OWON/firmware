@@ -21,7 +21,7 @@ buzzer, auxiliary outputs and the idle serial front-end pins (ser2).
 | buzzer | `buzzer` bit 0 = tone: period 5208 ticks, high the first 2604 (2000.1 Hz) | `buzzer` |
 | out35 | free 1 kHz square: toggles at tone counter 0 of 0 .. 5207 (the tone counter runs free), power-up 0; its role is open (HYPOTHESIS) | - |
 | aux gate | out18 = `dmm_aux` power bit only while a free core counter 0 .. 2314 is below 1204 (54 kHz, 52 %); out19 = the pattern bit, static | `dmm_aux` |
-| ser2 pins | idle: clock = data = latch = 1 (out0 / out2 / out26), constants of the pad layer (`pads.py` `HIGH_PINS`), no port of this block. No interface v3 row sends a frame; the original firmware sent frames at boot only (HYPOTHESIS: panel initialisation) | - |
+| ser2 pins | idle: clock = data = latch = 1 (out0 / out2 / out26), constants of the pad layer (`pads.py` `HIGH_PINS`), no port of this block. No interface v3 row sends a frame; the original firmware sends frames only when the model name has "10" or "20" as characters 5 and 6, or contains "_LS" (0x08016C90, 0x08016CC0, 0x08016E00); an `HDS307S` sends none, except from two soft keys of a hidden menu (0x2000031F) | - |
 
 ## 2. New inside
 - One 15-bit PWM counter for the two offset PWMs, two compares on carry chains (counter - register, sign bit), pins registered.
