@@ -33,8 +33,8 @@ test("colours: every text colour on every background it is drawn on has a contra
 // ---- what the page allows (gates, allowedActions, blockedBy, leaveWarning, nextStep: pure functions of the state)
 const baseState = (patch = {}) => ({serialSupported: true, folderSupported: true, link: "none", busy: null, afterCommit: false, backup: "none",
   unfreeze: false, bootConfirmed: false, files: {}, upp: null, unit: null, status: null, progress: null, message: null, error: null, written: [],
-  unwritten: null, ended: null, fileProblem: null,
-  restore: {original: null, confirmed: false, begun: false, area: null, now: null}, ...patch});
+  unwritten: null, ended: null, fileProblem: null, flash: null,
+  restore: {original: null, confirmed: false, begun: false}, ...patch});
 const FILE = {name: "x.bin", length: 100};
 const ready = (patch = {}) => baseState({link: "connected", backup: "proven", ...patch});
 
