@@ -31,7 +31,13 @@ const CHIPS: [Chip; 4] = [
     Chip { name: "fpga.bin", space: Space::Spi1, start: 0, size: SPI1_SIZE },
 ];
 
-pub struct ChipFiles([File; CHIPS.len()]);
+/// The file of a chip and its content, which `ChipFiles::write` keeps the same.
+struct ChipFile {
+    file: File,
+    bytes: Vec<u8>,
+}
+
+pub struct ChipFiles([ChipFile; CHIPS.len()]);
 
 impl ChipFiles {
     /// Opens the files and hands the content of each to `load` with its space and first address.
@@ -51,21 +57,33 @@ impl ChipFiles {
             let mut bytes = vec![0; size as usize];
             file.read_exact_at(&mut bytes, 0).map_err(fault)?;
             load(space, start, &bytes)?;
-            files.push(file);
+            files.push(ChipFile { file, bytes });
         }
         files.try_into().map(ChipFiles).map_err(|_| "a chip without a file".into())
     }
 
-    pub fn write(&self, space: Space, address: u32, bytes: &[u8]) -> Result<(), String> {
-        let end = address + bytes.len() as u32;
-        let (chip, file) = CHIPS
-            .iter()
-            .zip(&self.0)
-            .find(|(chip, _)| {
-                chip.space == space && chip.start <= address && end <= chip.start + chip.size
-            })
+    /// The index of the chip that holds all of the range, and the offset of the range in it.
+    fn find(space: Space, address: u32, length: usize) -> Option<(usize, usize)> {
+        CHIPS.iter().enumerate().find_map(|(index, chip)| {
+            let offset = address.checked_sub(chip.start)? as usize;
+            let held = chip.space == space && offset + length <= chip.size as usize;
+            held.then_some((index, offset))
+        })
+    }
+
+    /// The content of the range, if one chip holds all of it.
+    pub fn read(&self, space: Space, address: u32, length: usize) -> Option<&[u8]> {
+        let (index, offset) = Self::find(space, address, length)?;
+        self.0[index].bytes.get(offset..offset + length)
+    }
+
+    pub fn write(&mut self, space: Space, address: u32, bytes: &[u8]) -> Result<(), String> {
+        let (index, offset) = Self::find(space, address, bytes.len())
             .ok_or_else(|| format!("no file holds {space:?} {address:#x}"))?;
-        file.write_all_at(bytes, u64::from(address - chip.start))
-            .map_err(|fault| format!("{}: {fault}", chip.name))
+        let chip = &mut self.0[index];
+        chip.bytes[offset..offset + bytes.len()].copy_from_slice(bytes);
+        chip.file
+            .write_all_at(bytes, offset as u64)
+            .map_err(|fault| format!("{}: {fault}", CHIPS[index].name))
     }
 }

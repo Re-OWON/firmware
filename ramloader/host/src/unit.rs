@@ -175,8 +175,14 @@ impl CrcUnit for Chips {
 }
 
 impl Memories for HostUnit {
+    /// The content of the files is the content of the double (`Chips::store`); the double holds
+    /// its bytes one by one, which is slow for a whole chip.
     fn read(&mut self, space: Space, addr: u32, buf: &mut [u8]) -> Result<(), ReadFault> {
-        self.chips.fake.read(space, addr, buf)
+        match self.chips.files.read(space, addr, buf.len()) {
+            Some(bytes) => buf.copy_from_slice(bytes),
+            None => self.chips.fake.read(space, addr, buf)?,
+        }
+        Ok(())
     }
     fn erase(&mut self, space: Space, addr: u32) -> Result<(), FlashFault> {
         let done = Memories::erase(&mut self.chips.fake, space, addr);
