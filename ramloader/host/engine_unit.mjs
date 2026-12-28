@@ -109,7 +109,7 @@ export class EngineUnit {
     Object.assign(this, {program, dir, kinds, bootWriteS});
     this.kindNames = Object.fromEntries(Object.entries(kinds).map(([name, code]) => [code, name]));
     this.areaNames = Object.fromEntries(Object.entries(areas).map(([name, code]) => [code, name]));
-    this.chips = chipsOfAUnit(); this.starts = 0; this.inflight = 0; this.last = Promise.resolve(); this.loader = null;
+    this.chips = chipsOfAUnit(); this.inflight = 0; this.last = Promise.resolve(); this.loader = null;
     mkdirSync(dir, {recursive: true});
   }
 
@@ -135,7 +135,7 @@ export class EngineUnit {
     await this.op_stop();
     for (const [name, bytes] of Object.entries(this.chips)) writeFileSync(join(this.dir, name), bytes);
     this.settings = {...SETTINGS}; this.changes = []; this.executed = {}; this.previous = null; this.gone = false;
-    this.slow = {}; this.image = null; this.areaLengths = {}; this.hangAfterCommit = this.noImageKind = this.restartInCommit = false;
+    this.image = null; this.areaLengths = {}; this.hangAfterCommit = this.noImageKind = false;
     this.readGlitches = []; this.streamGlitches = [];
     this.saveSettings();
     this.op_new_port();
@@ -153,7 +153,7 @@ export class EngineUnit {
     this.rules = {request: {lost: new Set(), kinds: new Set()}, reply: {kinds: new Set()}};
   }
 
-  async start() { this.loader = new Loader(this.program, this.dir); this.starts++; this.previous = null; await this.loader.idle(); }
+  async start() { this.loader = new Loader(this.program, this.dir); this.previous = null; await this.loader.idle(); }
 
   saveSettings() { writeFileSync(join(this.dir, "settings.txt"), Object.entries(this.settings).map(([name, value]) => `${name} = ${value}\n`).join("")); }
   set(name, value) { this.settings[name] = value; this.saveSettings(); }
@@ -164,10 +164,9 @@ export class EngineUnit {
 
   op_model({set}) {
     const switches = {
-      slow: (v) => { this.slow = v; }, image: (v) => { this.image = v; },
+      image: (v) => { this.image = v; },
       area_lengths: (v) => { this.areaLengths = v; },         // a unit with smaller chips: HELLO names these lengths, the loader serves the rest as before
       hang_after_commit: (v) => { this.hangAfterCommit = v; }, no_image_kind: (v) => { this.noImageKind = v; },
-      restart_in_commit: (v) => { this.restartInCommit = v; this.set("commit_cut", v ? "9 half" : "none"); },
       commit_fault: (v) => this.set("commit_fault", v ? "9" : "none"), image_changed: (v) => this.set("image", v ? "changed" : "intact"),
     };
     for (const [name, value] of Object.entries(set)) { assert.ok(switches[name], `no switch ${name}`); switches[name](value); }
@@ -219,33 +218,31 @@ export class EngineUnit {
     if (!this.unanswered || this.t - this.lastSend < LOADER_IDLE_S || this.gone) return;
     this.unanswered = false;
     await new Promise((resolve) => setTimeout(resolve, LOADER_IDLE_WAIT_MS));
-    this.take(await this.loader.idle(), null, 0);
+    this.take(await this.loader.idle(), null);
   }
 
-  /** The loader answers a repeat from its copy of the reply: it does not execute the request again, so that takes no time. */
+  /** The loader answers a repeat from its copy of the reply: it does not execute the request again. */
   async deliver(frame, name, repeated) {
     const replies = await this.loader.deliver(frame), changes = this.loader.changes.splice(0);
     this.changes.push(...changes);
     this.unanswered = replies.length === 0;
-    const cost = repeated ? 0 : this.slow[name] || 0;
-    this.take(replies, frame, cost);
+    this.take(replies, frame);
     if (name === "COMMIT" && !repeated && replies[4] !== ERROR_KIND) {
       this.busyUntil += this.bootWriteS;
       this.gone = this.hangAfterCommit;
     }
-    if (this.loader.end === "power cut") { this.restartInCommit = false; this.set("commit_cut", "none"); await this.start(); }
-    else if (this.loader.end === "reset" || this.loader.end === "off") this.gone = true;
+    if (this.loader.end === "reset" || this.loader.end === "off") this.gone = true;
     else assert.equal(this.loader.end, null, "ramloader-host");
   }
 
-  /** The replies of the loader go into the queue of the port, each ready `cost` seconds after the loader gets to its request. */
-  take(replies, request, cost) {
+  /** The replies of the loader go into the queue of the port, each ready when the loader gets to its request. */
+  take(replies, request) {
     for (let at = 0; at < replies.length;) {
       const end = at + PAYLOAD_AT + replies.readUInt16LE(at + PAYLOAD_AT - 2) + CRC_BYTES;
       const frame = this.changedReply(replies.subarray(at, end), request);
       const {kinds} = this.rules.reply;
       at = end;
-      this.busyUntil = Math.max(this.t, this.busyUntil) + cost;
+      this.busyUntil = Math.max(this.t, this.busyUntil);
       if (this.down || kinds.has(frame[4] & ~REPLY_FLAG)) continue;
       this.queue.push({at: this.busyUntil, frame});
     }

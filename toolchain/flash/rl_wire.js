@@ -31,7 +31,6 @@ const DEADLINE = {BASE_S: 3.0, SCAN_BYTES_PER_S: 100000, UNIT_TRY_S: 2.0, UNIT_T
 const USB = {vendor: 0x5345, product: 0x1236};
 const TOOL = {
   RECONNECTS: 2, RECONNECT_PAUSE_S: 2.0, BAUD: 115200, PACKAGE_MAGIC: "REOWONUP",
-  UPDATE_ORDER: ["fpga_b", "fpga_a", "drive", "app", "boot"],
   BACKUP_FILES: [["internal.bin", ["internal"]], ["option.bin", ["opt"]], ["drive.bin", ["drive"]], ["fpga.bin", ["fpga_a", "gap", "fpga_b"]]],
 };
 // Page only (the tool has no such constant): the longest a reply waits for the end of a receive of a transport that waits its whole ms.

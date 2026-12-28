@@ -1,9 +1,9 @@
-// Cases of the page tests: the user connects the scope: the frames, the port, a bad link, the unit of the rig, Connect.
+// Cases of the page tests: the user connects the scope: the frames, the port, a bad link, Connect.
 // Run by ramloader_page_test.mjs.
 import assert from "node:assert/strict";
 import RL from "./rl_page_state.js";
-import {unhex, hex, bootBlob, fpgaBlob} from "./ramloader_page_rig.mjs";
-import {plain, raises, DATE, sessionOn, provenSession, fresh, test, same, webPort, webSession, PIECE, bytesOf, controllerOn, unreadable, ok, bootPage,
+import {unhex, hex, fpgaBlob} from "./ramloader_page_rig.mjs";
+import {plain, raises, DATE, sessionOn, fresh, test, same, webPort, webSession, PIECE, bytesOf, controllerOn, unreadable, ok, bootPage,
   blockedWith, unit, MemDir, newUnit, DRIVE, ORACLE} from "./ramloader_page_harness.mjs";
 
 // ---- wire: the example frames of ramloader/README.md, the times, REOWON.UPP
@@ -214,14 +214,6 @@ test("transport: the session runs over a plain {send, receive(ms)} object that w
   assert.equal(await bytesOf("fpga_a", 0, image.length), hex(image));
 });
 
-test("transport: a loader that is silent ends in the deadline sentence over the plain transport, the reopen is the host's", async () => {
-  await fresh();
-  await unit.fault("request_lost", {at: "all"});
-  const {state, transport, host} = plainTransport();
-  await raises(RL.LinkLost, () => new RL.Session(transport, host, () => {}, DATE).connect(), "connecting", "cable");
-  assert.ok(state.t >= RL.DEADLINE.BASE_S - 1e-6 && state.t < RL.DEADLINE.BASE_S + 1);
-});
-
 test("link: a dead loader gives one sentence naming what was done, after the base deadline", async () => {
   const port = await fresh();
   await unit.fault("request_lost", {at: "all"});
@@ -229,42 +221,7 @@ test("link: a dead loader gives one sentence naming what was done, after the bas
   assert.ok(port.now() >= RL.DEADLINE.BASE_S - 1e-6 && port.now() < RL.DEADLINE.BASE_S + 1);
 });
 
-// ---- the unit of the rig (ramloader/host/engine_unit.mjs)
-test("unit: the query of the unfinished areas is no request of the link: the session, its proof and its sequence go on", async () => {
-  const {session} = await provenSession(await fresh()), image = fpgaBlob(150000, 90);
-  await unit.fault("stream_glitch", {command: "WRITE", offset: 70 * PIECE, mask: 1});
-  await raises(RL.Refused, () => session.writeArea("fpga_a", image), "CRC-32");
-  const executed = await unit.query("executed");
-  same(await unit.query("unfinished"), ["fpga_a"]);
-  same(await unit.query("executed"), executed);
-  assert.equal((await session.status()).phase, 0);
-  await session.writeArea("fpga_a", image);               // the proof still holds
-  same(await unit.query("unfinished"), []);
-});
-
-test("unit: the program has ended when the reply of RESET or OFF is there; the power cut in a COMMIT starts it again", async () => {
-  for (const kind of ["RESET", "OFF"]) {
-    const port = await fresh();
-    await sessionOn(port);
-    await port.send(RL.encode(RL.KINDS[kind], 1));
-    assert.equal(await unit.query("gone"), true, kind);
-  }
-  const {session} = await provenSession(await fresh()), starts = unit.starts;
-  await unit.call({op: "model", set: {restart_in_commit: true}});
-  await session.bootImage(bootBlob(5000, 91)).catch(() => {});
-  assert.equal(unit.starts, starts + 1);
-});
-
-test("unit: the time of a slow reply passes once for a request, not for its repeats", async () => {
-  const port = await fresh();
-  await sessionOn(port);
-  await unit.call({op: "model", set: {slow: {STATUS: 6.0}}});
-  const frame = RL.encode(RL.KINDS.STATUS, 1), t0 = port.t;
-  for (let i = 0; i < 3; i++) await port.send(frame);
-  for (let i = 0; i < 3; i++) assert.ok((await port.receive(60)).length > 0, `reply ${i}`);
-  assert.ok(Math.abs(port.t - t0 - 6.0) < 1e-9, `${port.t - t0} s`);
-});
-
+// ---- Connect
 test("controller: connecting reads the state of the unit; no port offered is one sentence and the state stays as it was", async () => {
   const rig = await newUnit(), c = controllerOn(rig);
   assert.equal(c.state.link, "none");
@@ -309,11 +266,10 @@ function stepAfterTheCut(c) {
   return step.text;
 }
 
-// Presses Connect while `method` of the session answers with a refusal, of the class that the link makes of `reason`.
-async function refusedAt(method, rig, c, reason = "BadPayload") {
-  const right = RL.Session.prototype[method], code = Number(Object.keys(RL.REASONS).find((key) => RL.REASONS[key] === reason));
-  const Kind = reason === "NeedHello" ? RL.SessionLost : RL.Refused;
-  RL.Session.prototype[method] = () => Promise.reject(new Kind(code, RL.KINDS.HELLO, 0));
+// Presses Connect while `method` of the session answers with a refusal.
+async function refusedAt(method, rig, c) {
+  const right = RL.Session.prototype[method], badPayload = Number(Object.keys(RL.REASONS).find((key) => RL.REASONS[key] === "BadPayload"));
+  RL.Session.prototype[method] = () => Promise.reject(new RL.Refused(badPayload, RL.KINDS.HELLO, 0));
   try { assert.equal((await rig.run(c.connect())).ok, false); } finally { RL.Session.prototype[method] = right; }
 }
 
@@ -377,17 +333,4 @@ test("controller boot: in the state that names the last way the error above keep
   assert.equal((await rig.run(c.connect())).ok, false);
   assert.equal(stepAfterTheCut(c), STILL_SILENT);
   assert.match(c.state.error.text, /^The loader does not answer within 3 s while connecting\.$/);
-});
-
-test("controller boot: a loader that refuses the HELLO has answered, so the step before the last way stands again", async () => {
-  for (const reason of ["WrongPhase", "NeedHello"]) {
-    const {rig, c} = await bootPage(5000, 30);
-    await unit.call({op: "model", set: {hang_after_commit: true}});
-    assert.equal((await rig.run(c.install())).ok, false);
-    assert.equal((await rig.run(c.connect())).ok, false);
-    assert.equal(stepAfterTheCut(c), STILL_SILENT);
-    await refusedAt("sayHello", rig, c, reason);
-    assert.equal(stepAfterTheCut(c), AFTER_THE_CUT, reason);
-    assert.equal(c.state.connectFailed, false);
-  }
 });

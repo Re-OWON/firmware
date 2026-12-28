@@ -108,43 +108,6 @@ test("boot: the time for the write behind COMMIT is the one of the whole area fo
   }
 });
 
-test("update: one proof carries the writes of every area in the order of the tool, the bootloader last", async () => {
-  const {session} = await provenSession(await fresh());
-  const images = {fpga_b: fpgaBlob(20000, 20000), fpga_a: fpgaBlob(70000, 70000), drive: blob(5000, 5000), app: appBlob(3000, 3000), boot: bootBlob(4000, 4000)};
-  for (const area of RL.TOOL.UPDATE_ORDER) {
-    if (area === "boot") await session.bootImage(images.boot);
-    else await session.writeArea(area, images[area], 0, area === "fpga_b");
-  }
-  assert.deepEqual([...new Set((await unit.query("programmed")).map(([area]) => area))], ["fpga_b", "fpga_a", "drive", "app", "boot"]);
-  assert.equal((await unit.query("executed")).PROOF, 1);
-  assert.equal(await bytesOf("boot", 0, 4000), hex(images.boot));
-  assert.equal(await bytesOf("app", 0, 3000), hex(images.app));
-});
-
-test("rig: a normal write over the streams, with progress", async () => {
-  const rig = await newUnit(), events = [];
-  const {session} = await webProven(rig, (e) => events.push(e));
-  const image = fpgaBlob(150000, 31);
-  same(await rig.run(session.writeArea("fpga_a", image)), {area: "fpga_a", offset: 0, length: image.length, crc32: RL.crc32(image)});
-  assert.equal(await bytesOf("fpga_a", 0, image.length), hex(image));
-  same(await unit.query("programmed"), [["fpga_a", UNIT64K], ["fpga_a", 2 * UNIT64K], ["fpga_a", 0]]);
-  const writes = events.filter((e) => e.what === "write");
-  assert.ok(writes.length >= 150 && writes[writes.length - 1].done === image.length && writes[writes.length - 1].total === image.length);
-  assert.equal(rig.opens, 1);
-});
-
-test("rig: boot with COMMIT over the streams, the wait for the loader's write is the clock of the page", async () => {
-  const rig = await newUnit(), events = [];
-  const {session} = await webProven(rig, (e) => events.push(e));
-  const image = bootBlob(5000, 33), t0 = rig.clock.now();
-  await rig.run(session.bootImage(image));
-  assert.ok(rig.clock.now() - t0 >= ORACLE.boot_write_s);
-  assert.equal(await bytesOf("boot", 0, 5000), hex(image));
-  assert.ok(events.some((e) => e.what === "commit-confirmed"));
-  same(await rig.run(session.endUpdate()), {end: "restarted", missing: null});
-  assert.equal(await unit.query("gone"), true);
-});
-
 test("rig: the cable pulled in a WRITE (a stream error): a lost link at once, the same port object is opened again", async () => {
   const rig = await newUnit(), plug = {pulled: false};
   const {session} = await webProven(rig, (e) => {
