@@ -29,7 +29,7 @@ with open(out, "w") as f:
     for kind, value in R.IMAGE_KINDS.items():
         f.write("`define KIND_%s 16'h%04X\n" % (kind.upper(), value))
     f.write("`define BUILD 16'h%04X   // env HDS_BUILD of the emit (chip/verify.sh)\n" % int(os.environ.get("HDS_BUILD", "0"), 16))
-    # unit test rows (docs/44), image kinds in the comment
+    # unit test rows (docs/44-unittest.md), image kinds in the comment
     f.write("`define UT_REV %d\n" % R.UNIT_REV)
     for a in sorted(R.TEST_ROWS):
         f.write("`define R_%s 8'h%02X   // unit test, images %s\n" % (R.TEST_ROWS[a][0].upper(), a, " ".join(R.TEST_ROWS[a][1])))

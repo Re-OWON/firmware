@@ -13,15 +13,19 @@ GTIME=/usr/bin/time; [ -x $GTIME ] || GTIME=$(command -v time)   # NixOS: GNU ti
 set -e
 NL=$1; W=$2; NAME=$3; EMIT=$1
 R=$PWD; T=toolchain/nextpnr_eg4
-. toolchain/prjeagle_env.sh || exit 1   # the PINNED prjeagle (PYTHONPATH, PRJEAGLE_DB = its chip db; refuses at another commit)
+# the pinned prjeagle: sets PYTHONPATH and PRJEAGLE_DB (its chip database), refuses another commit
+. toolchain/prjeagle_env.sh || exit 1
 DB_DIR=$PRJEAGLE_DB
 TIMEBIN=${TIMEBIN:-$GTIME}
 python3 toolchain/nextpnr_eg4/chk_chipdb.py $META > /dev/null || exit 1     # stale chipdb -> fail
-sh toolchain/nextpnr_eg4/chk_npnr.sh $NPNR || exit 1     # stale binary -> fail (EG4_NPNR_STALE_OK=1: warn)
-NPW=$([ "${NPWATCH:-1}" = 0 ] || echo "sh toolchain/nextpnr_eg4/npwatch.sh --")   # nextpnr stage watchdog (NPWATCH=0 off, limits NP_STAGE_LIMITS)
+# a stale binary fails the build (EG4_NPNR_STALE_OK=1: only a warning)
+sh toolchain/nextpnr_eg4/chk_npnr.sh $NPNR || exit 1
+# watchdog of the nextpnr stages (NPWATCH=0 = off, limits in NP_STAGE_LIMITS)
+NPW=$([ "${NPWATCH:-1}" = 0 ] || echo "sh toolchain/nextpnr_eg4/npwatch.sh --")
 grep -aq open1_vcc_lut $NPNR 2>/dev/null || echo "flow: WARNING: $NPNR predates the open-1 rule (VCC on block pins -> LUTs); rebuild it"
 mkdir -p $W
-NPNR=$NPNR EG4_CHIPDB=$DB EG4_META=$META python3 toolchain/nextpnr_eg4/eg4_stamp.py --out $W/stamp.txt || true   # "stamp binary <id> chipdb <id>"
+# writes "stamp binary <id> chipdb <id>"
+NPNR=$NPNR EG4_CHIPDB=$DB EG4_META=$META python3 toolchain/nextpnr_eg4/eg4_stamp.py --out $W/stamp.txt || true
 # synthesis (eg4_synthopt): every adder and compare on AL_MAP_ADDER carry chains (-nocmp2lut);
 # flip-flops are mapped before abc, so abc maps the whole logic in ONE run (otherwise it cuts it per
 # flip-flop domain and duplicates shared logic)
@@ -40,7 +44,7 @@ YCMD="read_verilog -lib $EG4_SHARE/eg4_cells_bb.v; read_verilog -lib $EG4_SHARE/
 # (synth_cache: netlist.v + synth.ys + the mapping files of the yosys fork + yosys/abc binaries +
 # python); the other seeds restore it byte-identical (run dir masked); concurrent seeds wait on the
 # key's lock. After the legalizer, once per synthesis: every flip-flop powers up at the start value
-# of its register (FF-INIT-CHECK). A failure stops the build before the store, so a cache entry is
+# of its register. A failure stops the build before the store, so a cache entry is
 # always a checked netlist; the check is part of the key.
 SC=toolchain/nextpnr_eg4/synth_cache.py; SCK=; FFI=toolchain/check/const_reg_check.py
 ff_init() {
@@ -69,7 +73,7 @@ fi
 # per net into the pin file (PAD cell parameters, the fork's PAD timing signature); the whole row
 # incl. SRMODE into pads.json for prjeagle.bitgen --pads
 python3 fpga/verify/chip/pins_elec.py $W/pins.txt $W/pads.json --from-csv toolchain/data/pins.csv || exit 1
-# unit-test images (docs/44) check the TDC cells before placement
+# unit-test images (docs/44-unittest.md) check the TDC cells before placement
 [ "${HDS_IMAGE:-}" != unit ] || python3 fpga/verify/chip/tdc_cells.py $W/synth.json || exit 1
 # router2/stopIter: the owonre core patch stopped at the first overused wire after 300 iterations by
 # default; the fork (nextpnr router2.cc Router2Cfg) defaults to 0 = never. The flow keeps 300 for

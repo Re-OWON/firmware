@@ -16,10 +16,13 @@ echo "$NAME flow rc=$rc $(grep -E 'Router2 time' $O/pnr.log | tail -1) $(grep -E
 grep -E "FAIL|PASS" $O/drc.txt 2>/dev/null | head -2
 [ -f $P/hdssim/hds_$NAME.v ] || exit 1
 . toolchain/timing_tables.sh || exit 1
-. toolchain/prjeagle_env.sh || exit 1      # pin helper: PRJEAGLE, PYTHONPATH, PRJEAGLE_DB (refuses unless the clone = prjeagle_pin.txt)
+# sets PRJEAGLE, PYTHONPATH, PRJEAGLE_DB; refuses a clone that is not at the commit of
+# prjeagle_pin.txt
+. toolchain/prjeagle_env.sh || exit 1
 python3 -m prjeagle.sta.sdf --db $PRJEAGLE_DB write $O/tiles/decoded.json $P/hdssim/hds_$NAME.v --iop $IOPATH_JSON --checks $CHECKS_JSON \
   -o $O/dec.sdf > $O/dec_sdf.log 2>&1 || { tail -3 $O/dec_sdf.log; exit 1; }
-STA_CLOCKS=$(cd fpga && python3 -m hds307s.clock_table sta) || exit 1   # every clock of fpga/hds307s/clock_table.py
+# every clock of fpga/hds307s/clock_table.py
+STA_CLOCKS=$(cd fpga && python3 -m hds307s.clock_table sta) || exit 1
 # the analyzer does not follow EG_PHY_GCLK: data loads behind a global buffer move to its input net
 # (VOID without a driver = exit 1)
 python3 toolchain/nextpnr_eg4/timing/gclk_through.py $P/hdssim/hds_$NAME.v $O/hds_thru.v > $O/gclk_through.txt 2>&1 \
@@ -34,5 +37,6 @@ grep -E "^clk_" $O/sta.txt | head -10
 python3 -m prjeagle.sta.analyze --db $PRJEAGLE_DB $P/hdssim/hds_$NAME.v $O/dec.sdf --io '^exmc_' > $O/bus_io.txt 2>&1 \
   || echo "BUS_IO FAIL (prjeagle.sta.analyze --io rc != 0: $O/bus_io.txt)"
 awk -f fpga/verify/chip/bus_io.awk $O/bus_io.txt
-python3 toolchain/nextpnr_eg4/chk_dpram_tiles.py $O/routed.json > $O/dpram_tiles.txt 2>&1; rc=$?   # exit 1 on a violation
+# exit 1 on a violation
+python3 toolchain/nextpnr_eg4/chk_dpram_tiles.py $O/routed.json > $O/dpram_tiles.txt 2>&1; rc=$?
 tail -1 $O/dpram_tiles.txt; exit $rc

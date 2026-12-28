@@ -41,7 +41,8 @@ done
 # its own: a negative endpoint in newfail.txt fails the seed here (without the switch the package
 # step judges the STA)
 NOREF=; [ "${PNR_NO_STOCK_REF:-}" != 1 ] || NOREF=1
-HOLD_MIN=$(cd fpga && python3 -m hds307s.clock_table hold_min) || exit 1   # smallest accepted hold slack in ns
+# smallest accepted hold slack in ns
+HOLD_MIN=$(cd fpga && python3 -m hds307s.clock_table hold_min) || exit 1
 # The PLL rules and the STA of one seed: $1 = run dir, $2 = run name, $3 = meta file of the run's
 # chip database. A rule that did not run has no PASS line. An absent reference design only skips its
 # comparison (line "comparison not run: <files>"). The output stays in pll_post.txt of the run dir.
@@ -62,7 +63,8 @@ pll_rules() {
 # Each entry = its predecessor + the listed change; the default is the row with default=1. The older
 # entries stay selectable for comparisons; recorded runs on them are judged from their logs, not
 # re-run.
-. fpga/verify/chip/fork.sh   # the fork table fpga/verify/chip/forks.tsv (one row per fork: DBN, BIN, TAR, knobs, what each adds)
+# the fork table forks.tsv: one row per fork (DBN, BIN, TAR, knobs, what each adds)
+. fpga/verify/chip/fork.sh
 PNR_FORK=${PNR_FORK:-$(fork_default)}
 fork_resolve $PNR_FORK || { echo "PNR unknown PNR_FORK ($(fork_names))"; exit 1; }
 # forks.tsv nl (header comment above): the netlist nextpnr reads; recorded in the DEVIATIONS line as
@@ -171,8 +173,8 @@ DEV="$DEV yosys=$($YOSYS -V 2>/dev/null | awk '{print $2}')"; case "$DEV" in *"y
 # 0x06)
 DEV="$DEV image=$HDS_IMAGE build=$HDS_BUILD"
 echo "PNR $DEV"
-# unit-test images (HDS_IMAGE=unit, docs/44) check the TDC cells on synth.json before placement
-# (flow_build.sh)
+# unit-test images (HDS_IMAGE=unit, docs/44-unittest.md) check the TDC cells on synth.json before
+# placement (flow_build.sh)
 touch $O/pnr_start
 # emitted-RTL sums of this job's own tree (tool versions on the first line) = the package's
 # emit_sums.txt (the packaging step copies it)

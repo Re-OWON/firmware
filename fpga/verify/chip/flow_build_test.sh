@@ -23,7 +23,9 @@ ff_init
 echo BUILD-GOES-ON
 P
 PASSL='FF-INIT-CHECK PASS 120 of 130 flip-flops compared (40 registers, 120 bits), 0 failures, 3 flip-flops without a register'
-t() {  # $1 = name, $2 = want rc of the script, $3 = stub rc, $4 = want text in the output, rest = log lines
+# $1 = name, $2 = want rc of the script, $3 = stub rc, $4 = want text in the output,
+# rest = log lines
+t() {
   n=$1; want=$2; src=$3; pat=$4; shift 4; W=$(mktemp -d -p $T); printf '%s\n' "$@" > $T/log
   out=$(STUB_LOG=$T/log STUB_RC=$src STUB=$T/stub.py WDIR=$W FIN=$T/ff_init.sh bash $T/run.sh 2>&1); rc=$?
   r=PASS; [ "$rc" = "$want" ] || r=FAIL

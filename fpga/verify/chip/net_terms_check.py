@@ -1,12 +1,10 @@
 #!/usr/bin/env python3
-"""Cell parameters and ties between synthesis and bitstream (light; called by chip/pnr.sh per seed).
-Reads the decode of the bits of fpga.bin (RUN_DIR/tiles/decoded.json), never the term list the bitgen
-wrote (RUN_DIR/decoded.json): a term of that list is no proof of a bit. Three parts: (a) every cell
-parameter of synth.json has a decoded term or a listed reason, (b) unused inputs of block RAM, multiplier
-and pads stay open, never tied to 0, (c) the start content of every block RAM equals the memory block
-decoded from fpga.bin. Rules and tables: chip/README.md.
-Usage: net_terms_check.py RUN_DIR [--bram DIR] | --synth S.json --routed R.json --decoded D.json --bram DIR | --selftest
-Last line NET_TERMS_CHECK PASS|FAIL (--selftest: NET_TERMS_CHECK SELFTEST PASS|FAIL)."""
+"""Cell parameters and ties between synthesis and bitstream, run per seed by the chip flow. Reads the
+decode of the bits of fpga.bin (RUN_DIR/tiles/decoded.json), not the term list that the bitgen wrote
+(RUN_DIR/decoded.json), because a term of that list is no proof of a bit. What it checks, its rules
+and tables: fpga/verify/chip/README.md. Usage: net_terms_check RUN_DIR [--bram DIR] | --synth S.json
+--routed R.json --decoded D.json --bram DIR | --selftest. Last line NET_TERMS_CHECK PASS|FAIL
+(--selftest: NET_TERMS_CHECK SELFTEST PASS|FAIL)."""
 import argparse
 import collections
 import copy

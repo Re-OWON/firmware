@@ -19,8 +19,8 @@ for: `EXPECT.md`.
   flags plus the given values.
 
 `build.sh` and the replay build one form and do not compare it with another one. That the gated
-model equals the plain one rests on the argument in `generate` of `vl_gate.py`; to test it, run the
-same list on both forms, and once with `COSIM_DAMAGE`, which must differ.
+model equals the plain one rests on the argument under "Activity gating"; to test it, run the same
+list on both forms, and once with `COSIM_DAMAGE`, which must differ.
 
 | Variable | Meaning |
 |---|---|
@@ -50,6 +50,24 @@ another binary).
 - `+define+CS_GATED` (with `CS_ONEEVAL`): the model is built from the activity-gated copy of the top.
 
 Each switch is part of the key, so two forms never share a model.
+
+## Activity gating
+
+Verilator runs the whole clocked code on every edge, although most registers of this design hold for
+thousands of clocks. `vl_gate.py` splits the registers and memory write ports into groups. A group is
+evaluated at a core clock only when something it reads (a register, a memory, a pin; found by tracing
+its next-state logic back) changed at the clock before. If nothing it reads changed, its next state
+is the one it computed last time, which is the state it already holds, so skipping it changes
+nothing, whatever the split; the split only decides the speed.
+
+- `wake` has one bit per group: evaluate at this clock. A commit sets the bits of all readers of a
+  register whose value changed. Group 0 is never gated.
+- Phase 1: every awake group computes the next values `t_*` from the old `q_*`.
+- Phase 2: every awake group commits `t_*` to `q_*`.
+
+All this is one always block with blocking assignments, so the order is as written. The lcd clock
+domain is one block without gating and with nonblocking assignments; it reads core registers through
+nonblocking copies `x_*`, so a simultaneous edge sees the old values.
 
 ## Stimulus
 

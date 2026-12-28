@@ -511,8 +511,8 @@ module tb;
   // changes a sample. The trigger sample is the interval where group a reaches the level 16. The
   // window has PK_WIN samples and begins PK_TRIG samples before it, so sample j reads 16 + floor((j
   // - PK_TRIG) / PK_RUN) (pk_a; group b: pk_b): sample PK_TRIG reads 16, the one before it 15. The
-  // element = two intervals (docs/47 section 7.3): word w holds the samples 2w (low byte) and 2w +
-  // 1.
+  // element = two intervals (docs/47-record-contract.md): word w holds the samples 2w (low byte)
+  // and 2w + 1.
   localparam PK_RUN = 3, PK_RUN_B = 2, PK_STEP = 4 * PK_RUN, PK_STEP_B = 4 * PK_RUN_B;
   localparam PK_WIN = 64, PK_TRIG = 32, PK_PRE = 64, PK_POST = 64;
   reg pk_run = 0;
@@ -580,12 +580,11 @@ module tb;
 
 `ifndef UT
   // ---- LCD pads, sampled at the falling pixel clock edge. The pad order of RGB565 bit 0 .. 15 is
-  // typed here: B0..B4 =
-  // lcd_3 lcd_4 lcd_8 lcd_7 lcd_14, G0..G5 = lcd_15 lcd_17 lcd_16 lcd_0 lcd_19 lcd_2, R0..R4 =
-  // lcd_1 lcd_6 lcd_10 lcd_5 lcd_9; hsync lcd_12, vsync lcd_11, data enable lcd_13 (docs/43, pin
-  // table). The frame of the graticule is drawn in 0x4A69; its top edge is a run of 302 pixels in a
-  // line. Every line is judged (hsync period and width, 320 pixels of data enable); on the RTL the
-  // pad colour must equal the core colour at every pixel of the picture.
+  // typed here: B0..B4 = lcd_3 lcd_4 lcd_8 lcd_7 lcd_14, G0..G5 = lcd_15 lcd_17 lcd_16 lcd_0 lcd_19
+  // lcd_2, R0..R4 = lcd_1 lcd_6 lcd_10 lcd_5 lcd_9; hsync lcd_12, vsync lcd_11, data enable lcd_13
+  // (docs/43-top.md, pin table). The frame of the graticule is drawn in 0x4A69; its top edge is a
+  // run of 302 pixels in a line. Every line is judged (hsync period and width, 320 pixels of data
+  // enable); on the RTL the pad colour must equal the core colour at every pixel of the picture.
   wire [15:0] lcd_rgb = {lcd_pad[9], lcd_pad[5], lcd_pad[10], lcd_pad[6], lcd_pad[1], lcd_pad[2], lcd_pad[19], lcd_pad[0],
                          lcd_pad[16], lcd_pad[17], lcd_pad[15], lcd_pad[14], lcd_pad[7], lcd_pad[8], lcd_pad[4], lcd_pad[3]};
   wire lcd_hs = lcd_pad[12], lcd_vs = lcd_pad[11], lcd_de = lcd_pad[13];
@@ -927,7 +926,8 @@ module tb;
   end endtask
 `ifdef DEBUG_ROWS
   task bank_rows; begin
-    // unit test bank (fpga/hds307s/testbank.py, docs/44): read-only 0x91..0x9F on the strobe path
+    // unit test bank (fpga/hds307s/testbank.py, docs/44-unittest.md): read-only 0x91..0x9F on the
+    // strobe path
     for (k = 1; k <= 7; k = k + 1) begin rd(8'h90 + k, q); c0[k] = ungray(q); end
     #100000;
     for (k = 1; k <= 7; k = k + 1) begin
@@ -967,7 +967,8 @@ module tb;
       endcase
     end
   end endtask
-  // Unit-test image (docs/44): the rows of the time-to-digital stages (regmap_v3.TEST_ROWS)
+  // Unit-test image (docs/44-unittest.md): the rows of the time-to-digital stages
+  // (regmap_v3.TEST_ROWS)
   task tdc_rows; begin
     rd(`R_UT_REV, q); chk(q === `UT_REV, "0x90 ut_rev = regmap_v3.UNIT_REV (chip_map.vh)");
     rd(`R_MAP_REV, q); chk(q === `MAP_REV, "unit image: map_rev = regmap_v3.MAP_REV");
@@ -1054,9 +1055,9 @@ module tb;
     wr(`R_EVENTS, 16'hFFFF);
   end endtask
   task shot_rows; begin
-    // screenshot path (docs/39), right after the span swap (a frame start just passed), window at
-    // pixel 6090; the pixel values are judged by v3stim ui_shot (UISHOT). shot_ready is 0 while the
-    // capture is open, then 1.
+    // screenshot path (docs/39-compose.md), right after the span swap (a frame start just passed),
+    // window at pixel 6090; the pixel values are judged by v3stim ui_shot (UISHOT). shot_ready is 0
+    // while the capture is open, then 1.
     wr(`R_SHOT_ADDR_LO, 16'd6090); wr(`R_SHOT_ADDR_HI, 16'h0000); wr(`R_SHOT_STROBE, 16'h0001);
     rd(`R_SHOT_READY, q); chk(q === 16'h0000, "shot_ready 0 right after the shot_strobe (capture open)");
     k = 0; while (q !== 16'h0001 && k < 1800) begin #10000; rd(`R_SHOT_READY, q); k = k + 1; end

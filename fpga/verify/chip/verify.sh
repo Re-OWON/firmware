@@ -11,13 +11,16 @@ set -e
 B=chip; O=fpga/build/verify_$B; V=fpga/verify/$B; mkdir -p $O/base $O/synth
 . fpga/verify/lib.sh; . fpga/verify/damage.sh
 python3 -I fpga/verify/check_names.py $V/damages.tsv product,test,unit $V/tb_chip.v $V/tb_reset.vh
-export HDS_BUILD=C0DE   # known build word (register 0x06); the testbench reads it back (`BUILD, mk_map_vh.py)
+# known build word (register 0x06); the testbench reads it back (`BUILD, mk_map_vh.py)
+export HDS_BUILD=C0DE
 if [ -n "${NETLIST_V:-}" ]; then
-  export TB_TIMEOUT="${TB_TIMEOUT:-14400}"   # one netlist simulation takes longer than the 3600 s of lib.sh
+  # one netlist simulation takes longer than the 3600 s of lib.sh
+  export TB_TIMEOUT="${TB_TIMEOUT:-14400}"
   [ -f "$NETLIST_V" ] || { echo "VERDICT chip-netlist FAIL-sim no netlist '$NETLIST_V'"; exit 1; }
   [ -z "${HDS_BUILD_NL:-}" ] || export HDS_BUILD=$HDS_BUILD_NL
   TF=; [ "${HDS_IMAGE:-product}" != debug ] || TF=-DTEST
-  (cd fpga && $PY verify/chip/mk_map_vh.py "$ABS/$O/base")   # chip_map.vh: register addresses, image kinds, build word
+  # chip_map.vh: register addresses, image kinds, build word
+  (cd fpga && $PY verify/chip/mk_map_vh.py "$ABS/$O/base")
   ivl -g2005 -DNETLIST $TF -I $V -I $O/base -s tb -o $O/tb_nl.vvp $V/tb_$B.v "$NETLIST_V" toolchain/sim/eg4_prims.v \
     toolchain/sim/eg4_logic_sim.v || { echo "VERDICT chip-netlist FAIL-sim iverilog"; exit 1; }
   NOK=; NBAD=; read -r NOK NBAD <<< "$(run_vvp $O/tb_nl.vvp tb_netlist)" || true
