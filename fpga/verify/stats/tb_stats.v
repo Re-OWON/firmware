@@ -1,27 +1,29 @@
 // stats block tb (docs/37 §4): the emitted `stats` on a raw stream of squares with known periods.
-// Window rule (docs/37 §1): events after the first one in a 2^23-clock window, ticks first -> last event, so
-// ticks = k * P exactly and k = floor(2^23 / P) or one less (P = period in clocks). Phase 1 DUAL (CH1 P=1000 +-50,
-// CH2 P=1250 +-30), phase 2 SINGLE (CH1 period 1600 samples = 800 clocks, CH2 none -> frequency 0 / 0).
-// Every read-back (8 rows: events / ticks of both channels) is the last cmd_stats_snap (task snap = one cmd.stats_snap
-// clock); checked after two full windows of each phase. One line per failure ("BAD").
-// The block has no read rows for its extremes (0xF0-0xF3 / 0xF8-0xFB) and no scan setting (their tick copy), so the bench has no
-// check of them. The block has no settings.
-// Rows: (a) before the first strobe every row reads 0 (boot); phase 1 (DUAL); (c) no strobe over two windows while the
-// stream switches DUAL -> SINGLE: every row bit-identical; (d) the next strobe shows phase 2; back to DUAL: the next
-// strobes show the DUAL period again. (e) CH1 / CH2 periods swap at every window end (A: 1000 / 1250, B: 1250 / 1000):
-// each of 12 strobes spread over 4 windows shows both channels from one window (A for both or B for both, ticks =
-// events x P), A and B both seen.
-// (f) slow signals (docs/37 §1 'edge level'): squares of 2, 3, 5, 10, 12, 20 Hz and a 5 Hz sine on both channels.
-// Scaled time: the shared timebase steps by 1024 per clock, so a tick is 2^12 instead of 2^22 clocks; every period is
-// divided by the same 1024 (P = 125 MHz / 1024 / f clocks), so ticks per period are those of the real signal. Not
-// scaled: the stop of the `ticks` counter at 2^26 clocks (16 real ticks = 1.86 Hz), never reached here. Per row 48
-// snapshots, one per counter window, after a settling time of 80 ticks. Every reading must be exact
-// (ticks = events x P): no wrong one and no 0 / 0 (the read-back holds between two events).
-// (g) signal gone and back, 2, 5 and 12 Hz: flat input -> 0 / 0 no later than 34 ticks after, and it stays 0 / 0 for 16
-// ticks; signal back: the first reading that is not 0 / 0 is exact. Then SINGLE: CH2 (no samples) 0 / 0 after 34 ticks.
-// (h) amplitude step and offset step, each there and back, 100 Hz and 5 Hz: no wrong reading later than 16 + 4 ticks
-// after the step, for a period P of more than one tick 16 + 4 ticks + 3 P (docs/37 'settling'); the last one is exact.
-// The tb drives the block's commands (fields.vh from fpga/verify/native/mk_fields_vh.py stats).
+// Window rule (docs/37 §1): events after the first one in a 2^23-clock window, ticks first -> last
+// event, so ticks = k * P exactly and k = floor(2^23 / P) or one less (P = period in clocks). Phase
+// 1 DUAL (CH1 P=1000 +-50, CH2 P=1250 +-30), phase 2 SINGLE (CH1 period 1600 samples = 800 clocks,
+// CH2 none -> frequency 0 / 0). Every read-back (8 rows: events / ticks of both channels) is the
+// last cmd_stats_snap (task snap = one cmd.stats_snap clock); checked after two full windows of
+// each phase. One line per failure ("BAD"). The block has no read rows for its extremes (0xF0-0xF3
+// / 0xF8-0xFB) and no scan setting (their tick copy), so the bench has no check of them. The block
+// has no settings. Rows: (a) before the first strobe every row reads 0 (boot); phase 1 (DUAL); (c)
+// no strobe over two windows while the stream switches DUAL -> SINGLE: every row bit-identical; (d)
+// the next strobe shows phase 2; back to DUAL: the next strobes show the DUAL period again. (e) CH1
+// / CH2 periods swap at every window end (A: 1000 / 1250, B: 1250 / 1000): each of 12 strobes
+// spread over 4 windows shows both channels from one window (A for both or B for both, ticks =
+// events x P), A and B both seen. (f) slow signals (docs/37 §1 'edge level'): squares of 2, 3, 5,
+// 10, 12, 20 Hz and a 5 Hz sine on both channels. Scaled time: the shared timebase steps by 1024
+// per clock, so a tick is 2^12 instead of 2^22 clocks; every period is divided by the same 1024 (P
+// = 125 MHz / 1024 / f clocks), so ticks per period are those of the real signal. Not scaled: the
+// stop of the `ticks` counter at 2^26 clocks (16 real ticks = 1.86 Hz), never reached here. Per row
+// 48 snapshots, one per counter window, after a settling time of 80 ticks. Every reading must be
+// exact (ticks = events x P): no wrong one and no 0 / 0 (the read-back holds between two events).
+// (g) signal gone and back, 2, 5 and 12 Hz: flat input -> 0 / 0 no later than 34 ticks after, and
+// it stays 0 / 0 for 16 ticks; signal back: the first reading that is not 0 / 0 is exact. Then
+// SINGLE: CH2 (no samples) 0 / 0 after 34 ticks. (h) amplitude step and offset step, each there and
+// back, 100 Hz and 5 Hz: no wrong reading later than 16 + 4 ticks after the step, for a period P of
+// more than one tick 16 + 4 ticks + 3 P (docs/37 'settling'); the last one is exact. The tb drives
+// the block's commands (fields.vh from fpga/verify/native/mk_fields_vh.py stats).
 `timescale 1ns/1ps
 `include "fields.vh"
 module tb_stats;
@@ -34,18 +36,19 @@ module tb_stats;
   stats dut(.clk(clk), .rst(1'b0), .raw__beat({2'b00, single, l1, l0, 17'd0}), .cmd(cmd), .timebase(tb_time), .status(status));
   always #4 clk = ~clk;
   integer ok = 0, bad = 0, cyc = 0;
-  // (e) alternating periods: from the first window end after `alt_req`, each window end swaps the CH1 / CH2 periods;
-  // the waveform restarts low at the window end (first rise P/2 later: no edge near the window end)
-  // a window ends at every tick whose number is odd (the bench counts them itself: tb_odd)
-  // tb_odd = the bench's own count of ticks, not the timebase bit the block reads (so a wrong tick bit in the block shows):
-  // 1 at the first tick that the bench sees (timebase 0 at the first clock is not seen as a wrap here), then it toggles
+  // (e) alternating periods: from the first window end after `alt_req`, each window end swaps the
+  // CH1 / CH2 periods; the waveform restarts low at the window end (first rise P/2 later: no edge
+  // near the window end) a window ends at every tick whose number is odd (the bench counts them
+  // itself: tb_odd) tb_odd = the bench's own count of ticks, not the timebase bit the block reads
+  // (so a wrong tick bit in the block shows): 1 at the first tick that the bench sees (timebase 0
+  // at the first clock is not seen as a wrap here), then it toggles
   reg alt_req = 0, alt_on = 0, alt_b = 0, tb_odd = 1; integer wstart = 0, p0, p1;
   // (f) slow signals: period slow_p clocks, CH1 +-50, CH2 +-30 a third of a period later
   reg slow = 0, slow_sine = 0; integer slow_p = 1000, ph0, ph1;
   reg flat = 0; integer amp0 = 50, amp1 = 30, off0 = 0, off1 = 0;   // (g) both channels at their low level; (h) the steps
-  // tb row index i: 0-7 = events CH1 lo/hi, events CH2 lo/hi, ticks CH1 lo/hi, ticks CH2 lo/hi -> its word n of the
-  // packed status = rows 0xF2-0xF9 in address order (regmap_v3.STATUS_FIELDS: per channel events lo, hi,
-  // ticks lo, hi)
+  // tb row index i: 0-7 = events CH1 lo/hi, events CH2 lo/hi, ticks CH1 lo/hi, ticks CH2 lo/hi ->
+  // its word n of the packed status = rows 0xF2-0xF9 in address order (regmap_v3.STATUS_FIELDS: per
+  // channel events lo, hi, ticks lo, hi)
   function integer row_of(input integer i);
     case (i)
       0: row_of = 0;  1: row_of = 1;  2: row_of = 4;  3: row_of = 5;  4: row_of = 2;  5: row_of = 3;  6: row_of = 6;
@@ -166,7 +169,8 @@ module tb_stats;
   endtask
   integer i, n_a = 0, n_b = 0; reg [`STATUS_W-1:0] held;
   initial begin
-    // boot: 10 ticks (the first edge levels after a reset may take 8 ticks, then one whole counter window)
+    // boot: 10 ticks (the first edge levels after a reset may take 8 ticks, then one whole counter
+    // window)
     repeat (10 * 4194304 + 16) @(posedge clk); #2;
     for (i = 0; i < 8; i = i + 1) chk(i, 0);          // (a) no strobe yet: every row reads 0 (the counters run)
     snap;
@@ -174,13 +178,15 @@ module tb_stats;
     held = status;
     single = 1;
     two_windows;                                    // the window across the switch is not checked
-    // (c) no strobe for two windows (> one counter window) while the period and the extremes changed: rows unchanged
+    // (c) no strobe for two windows (> one counter window) while the period and the extremes
+    // changed: rows unchanged
     if (status === held) ok = ok + 1;
     else begin bad = bad + 1; $display("BAD rows changed without a cmd_stats_snap (%h -> %h)", held, status); end
     snap;                                           // (d) the next strobe shows the new values
     chk_freq(0, 800);
-    // CH2 has no samples in SINGLE: it holds its last pair (the window across the switch may have fewer events, all of
-    // the DUAL period) until a hold span without an event ends; the 0 / 0 after that is checked in (g)
+    // CH2 has no samples in SINGLE: it holds its last pair (the window across the switch may have
+    // fewer events, all of the DUAL period) until a hold span without an event ends; the 0 / 0
+    // after that is checked in (g)
     ev = {r(3), r(2)}; ti = {r(7), r(6)};
     if (ev > 0 && ti === ev * 1250) ok = ok + 1;
     else begin bad = bad + 1; $display("BAD ch2 hold: events %0d ticks %0d exp ticks = events x 1250", ev, ti); end
@@ -189,7 +195,8 @@ module tb_stats;
     repeat (3 * 4194304 + 16) @(posedge clk); snap;
     two_windows; snap;
     chk_freq(0, 1000); chk_freq(1, 1250);
-    // (e) one snapshot = one window for both channels: periods swap at every window end, 12 strobes over 4 windows
+    // (e) one snapshot = one window for both channels: periods swap at every window end, 12 strobes
+    // over 4 windows
     alt_req = 1;
     two_windows;                                    // first swap + one whole window of the new set
     for (i = 0; i < 12; i = i + 1) begin
