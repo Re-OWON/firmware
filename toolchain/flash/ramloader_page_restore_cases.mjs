@@ -305,7 +305,7 @@ CASES[SILENT] = async (core) => {
       "Switch it off only when the second Connect fails too.");
     assert.doesNotMatch(shownOf(c), /do not switch (the scope|it) off|install again/i);
   }
-  await unit.fault("no_hook");
+  await unit.fault("no_kind_faults");
   ok(await rig.run(c.connect()));
   same([c.state.message, c.state.connectFailed, banner(c)], [STATE.boot, false, `${KEEP_ON} ${NEXT.backup}`]);
 };

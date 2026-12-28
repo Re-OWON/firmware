@@ -38,16 +38,20 @@ FLASH_FAULT = 12                     # ramloader/README.md "Error reply"
 class WayBack(PtyLoader):
     """The model, but a CHECK or WRITE piece with the original flag is answered here and its stream kept in `streams`
     ([command, area, start, bytes]). The model gets a STATUS with the same sequence number in its place (its reply is dropped).
-    A WRITE changes the flash of the unit (`land`). `fault`: (command, area, piece number) answered with FlashFault."""
+    A WRITE changes the flash of the unit (`land`). `fault`: (command, area, piece number) answered with FlashFault.
+    `busy(kind name, how many of this kind)`: true for a request that the loader does not take."""
 
     def __init__(self, unit, fault=None):
         super().__init__(unit)
         self.streams, self.flags, self.fault, self.pieces = [], set(), fault, 0
+        self.busy = lambda name, count: False
 
     def answer(self, data):
         for kind, seq, payload in self.requests.feed(data):
             name = W.KIND_NAMES[kind]
             self.kinds.append(name)
+            if self.busy(name, self.kinds.count(name)):
+                continue
             flagged = name in ("CHECK", "WRITE") and len(payload) >= HEAD.size and payload[1] & ORIGINAL_FLAG
             if name in ("CHECK", "WRITE"):
                 self.flags.add(payload[1])
@@ -236,8 +240,8 @@ NOT_READ = ("The state of the scope was not read: do not switch it off. Check th
 LAST_WAY = NOT_READ.splitlines()[1]
 
 
-def stopped_restore(loader, paths, at, number=signal.SIGINT, tool=None):
-    return stopped(loader, at, number, "restore", paths["original"], "--backup", paths["now"], tool=tool)
+def stopped_restore(loader, paths, at, number=signal.SIGINT, tool=None, lines=1):
+    return stopped(loader, at, number, "restore", paths["original"], "--backup", paths["now"], tool=tool, lines=lines)
 
 
 def asked_after_the_stop(loader):
@@ -289,13 +293,12 @@ def silent_in_the_bootloader(back_after_s, tool):
     with installed_unit() as (loader, paths, _unit):
         since = []
 
-        def on_reply(kind, frame, count):
+        def busy(kind, count):
             if kind == "WRITE" and count == SLOT + APP + LANDED + 1:
                 since.append(time.monotonic())
-            silent = since and (back_after_s is None or time.monotonic() - since[0] < back_after_s)
-            return None if silent else frame
+            return bool(since) and (back_after_s is None or time.monotonic() - since[0] < back_after_s)
 
-        loader.on_reply = on_reply
+        loader.busy = busy
         run = restore(loader, paths, tool)
         assert since and run.returncode == 1 and "The link to the loader was lost while writing the bootloader" in run.stderr, run.stderr
         return run.stderr, NOT_READ % paths["original"]
@@ -315,7 +318,7 @@ def test_no_write_request_can_leave_while_the_state_is_read():
     for kind in ("WRITE", "BOOT", "COMMIT"):                             # rl_wire.js WRITE_KINDS
         change = 'await session.ask("%s", new Uint8Array(%d)); %s' % (kind, HEAD.size, reading)
         with changed_tool("rl_restore.js", reading, change) as tool, installed_unit() as (loader, paths, _unit):
-            assert stopped_restore(loader, paths, ("CHECK", 3), tool=tool) == "Stopped. " + NOT_READ % paths["original"]
+            assert stopped_restore(loader, paths, ("CHECK", 3), tool=tool, lines=2) == "Stopped. " + NOT_READ % paths["original"]
             assert asked_after_the_stop(loader) == set() and kind not in loader.kinds, loader.kinds[-3:]
 
 
