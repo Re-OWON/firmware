@@ -5,3 +5,6 @@
 
 mod loops;
 pub use loops::*;
+
+#[cfg(test)]
+mod tests;

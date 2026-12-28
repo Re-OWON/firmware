@@ -37,12 +37,12 @@ SEED_EXEMPT = [
     ('allow', 'mcu/testdata/drive.rs', 'shared test helper: each crate uses its part'),
     ('allow', 'mcu/usbd/tests/model/mod.rs', 'shared test helper: each test uses its part'),
 ]
-# #[path] that leave their crate outside test code: (file, resolved target). The two testdata rows
-# are test code the check cannot see as such: the parent declares the file `#[cfg(test)] mod`
-# (app/src/lib.rs `command_tests`, fw console_cmd/mod.rs `host_harness`); other production code that
-# pulls in mcu/testdata fails
+# #[path] that leave their crate outside test code: (file, target). mcu/testdata: test code the
+# check cannot see as such (the parent declares the file `#[cfg(test)] mod`). ramloader: as a crate
+# its path would go into the crate hash, and the loader's bytes would follow the checkout
 LISTED_PATHS = {('mcu/app/src/command_tests/scpi_garbage.rs', 'mcu/testdata/garbage.rs'),
-                ('mcu/fw/src/console_cmd/host_harness.rs', 'mcu/testdata/arb_staircase.csv')}
+                ('mcu/fw/src/console_cmd/host_harness.rs', 'mcu/testdata/arb_staircase.csv'),
+                ('ramloader/src/main.rs', 'mcu/memloops/src/loops.rs')}
 # the source directories of the bootloader image and the only files its code may read at build time
 # (its dependencies in mcu/boot/Cargo.toml and fat, which settings links; not listed: scope-core,
 # fpgamap and regs, which come in through settings and drivers)

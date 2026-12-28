@@ -6,9 +6,6 @@
 //! fill loop, and that call would be the loop itself. A loop over whole words runs where the
 //! addresses allow it.
 
-#[cfg(test)]
-mod tests;
-
 const WORD: usize = size_of::<u32>();
 
 /// Copies `len` bytes from `src` to `dest`, upwards: the ranges do not overlap, or `dest` is the
