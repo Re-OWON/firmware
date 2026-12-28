@@ -56,9 +56,11 @@ def literal_cases(bench):
     own: truth_*_cases.py and the three named here): an index of the row dicts r / w / rows / now / applied, an
     argument of .get() and the right side of `r == ...` (the gen_list loop), as the module comment promises"""
     here = os.path.dirname(os.path.abspath(truth.__file__))
-    files = sorted(set(map(os.path.basename, glob.glob(os.path.join(here, "truth*.py"))))
+
+    def names(pattern):
+        return set(map(os.path.basename, glob.glob(os.path.join(here, pattern))))
+    files = sorted(names("truth*.py") - names("truth_*_cases.py")
                    - {"truth_selftest.py", "truth_bench.py", "truth_ramp.py"})
-    files = [f for f in files if not f.endswith("_cases.py")]
     lits, nodes = {}, []
     for name in files:
         with open(os.path.join(here, name)) as fh:
