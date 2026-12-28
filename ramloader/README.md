@@ -398,7 +398,7 @@ drivers were replaced in parts built side by side: "alone" is a part on the stat
 | all own drivers together | 19272 | 5304 |
 | own workspace, code in the gap behind the header | 19184 | 5392 |
 | way back, power-off when idle | 21736 | 2840 |
-| FPGA slot B with its jump record, a reason for a busy bus, image of `ramloader.pin` (present) | 22480 | 2096 |
+| FPGA slot B with its jump record, a reason for a busy bus, image of `ramloader.pin` (present) | 22472 | 2104 |
 
 The image of 19184 bytes by module: the sizes `arm-none-eabi-nm -S` gives for functions and constants, each address once. A
 function counts for the module it is written in; what the compiler inlined counts for the caller. The assembler code of
