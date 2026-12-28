@@ -176,7 +176,8 @@ address bits scrambled the LCD of every rebuilt image).
     presence of the parameters decides, not their value), while the RID / WID selectors are still written, and the decoder
     dumps only the blocks that are present in the bitstream. So such a cell is "content not defined": FAIL when a
     block of its id exists. An all-zero INIT with the parameters present = a zero block that must exist. A dumped block that
-    no cell with INIT owns = FAIL. 0 cells compared (or no block dir given) = FAIL, never PASS.
+    no cell with INIT owns = FAIL. No block dir given = FAIL. 0 cells compared = FAIL, but for an image without block RAM:
+    no block RAM or FIFO cell in synth.json and in routed.json, no block RAM tile and no dumped block in the decode.
     (The netlist writer of the build tools, which turns the decode back into Verilog, reads a missing
     block file as 1024 zero words and writes no INIT parameter for all-zero content: in the decoded netlist "no INIT" and "zero
     INIT" look alike. This gate is stricter on purpose: it compares the presence of the block too.)
