@@ -128,7 +128,7 @@ test("next step: one plain sentence for every state of the page, in the order of
   assert.equal(next({...on, backup: "proven", files: {boot: FILE}, fileProblem: "Bad file."}).id, "fixFiles");
   assert.equal(next({...on, backup: "stale", unwritten: "app", files: {app: FILE}}).text, REST_LEFT);
   same(next({...on, backup: "proven", unwritten: "app", files: {drive: FILE}}),
-    {id: "chooseFiles", text: "The scope has no complete firmware: choose the update file or the file of the app."});
+    {id: "chooseFiles", text: "The scope has no complete firmware: choose the update file REOWON.UPP or the file of the app."});
   for (const s of [{}, {link: "lost"}, on, {...on, backup: "saved"}, {...on, backup: "proven", files: {boot: FILE}}]) plain(next(s).text);
 });
 
