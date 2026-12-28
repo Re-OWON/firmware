@@ -28,9 +28,10 @@ LANES = REF_LANE0 + REF_SLOTS
 # LCD scan: 375 pixel clocks per line with a 4-clock hsync. The panel of the unit shows a steady
 # picture with it. The frame rate is 6.4935 MHz / (375 x 264) = 65.59 Hz; the vertical timing is
 # from lcd_timing.
-H_TOTAL, H_SYNC_END, H_START = 375, 5, 52       # hsync = hpos 1..4, picture columns = hpos 52..371
-# vsync = line 1..4, picture rows = line 17..256, line 0 = front porch
-V_TOTAL, V_SYNC_END, V_START = 264, 5, 17
+H_TOTAL, H_SYNC, H_START = 375, (3, 6), 52       # hsync = hpos 3..6, picture columns = hpos 52..371
+# picture rows = line 17..256, line 0 = front porch; vsync lasts 4 lines from line 1 on, and both of
+# its edges come one pixel clock before an hsync
+V_TOTAL, V_SYNC, V_START = 264, (1, 4), 17
 WIDTH, HEIGHT = 320, 240
 PIXELS = WIDTH * HEIGHT                          # 76800 overlay pixels = 19200 words of 0x01
 # graticule (LCD frame): solid frame cols 10 / 311 x rows 19 / 220; 5-pixel ticks
@@ -445,13 +446,17 @@ class Compose(wiring.Component):
         # black outside the picture
         m.d.comb += shown_index.eq(Mux(~de, KEY, Mux(bar != KEY, bar, picture)))
 
+        # vsync at the present position: loaded so that it changes at the hpos before hsync
+        vsync = Signal()
+        with m.If(hpos == H_SYNC[0] - 2):
+            m.d.lcd += vsync.eq(within(self.line, V_SYNC))
         colour_r = read_port(self.colours, "lcd_colour_read", domain="comb")
         m.d.comb += colour_r.addr.eq(shown_index)
         m.d.lcd += [
             self.lcd.rgb.eq(colour_r.data),
             self.lcd.de.eq(de),
-            self.lcd.hsync.eq(~within(hpos, (1, H_SYNC_END - 1))),       # syncs active low
-            self.lcd.vsync.eq(~within(self.line, (1, V_SYNC_END - 1))),
+            self.lcd.hsync.eq(within(hpos, H_SYNC)),                     # syncs active high
+            self.lcd.vsync.eq(vsync),
         ]
         return picture
 

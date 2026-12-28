@@ -23,8 +23,8 @@ The rows of the span upload (`span_ptr` 0x68, `span_data` 0x69, `cmd_span_swap` 
 
 Further checks:
 
-- Picture timing: 375 clocks per line, 264 lines per frame; the picture starts 51 clocks after the
-  hsync edge and 16 lines + 52 clocks after the vsync edge.
+- Picture timing: 375 clocks per line, 264 lines per frame; the picture starts 49 clocks after the
+  rising hsync edge and 16 lines + 50 clocks after the rising vsync edge.
 - A setting written in the middle of a frame shows from the next frame on.
 - `shot_valid` is 0 before the first capture, after the last word of a read-back, after a strobe
   with a start beyond the last pixel, and in every clock in which `shot_ready` is 0.

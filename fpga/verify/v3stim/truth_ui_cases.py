@@ -10,16 +10,16 @@ from truth_text import list_regs
 
 def lcd_words(colour_at, offset):
     """a synthetic LCD capture of the compositor pins: pin word layout cosim_top.v lcd_q; frame 375
-    clocks x 264 lines, hsync hpos 1..4, vsync lines 1..4, picture hpos 52..371 x lines 17..256,
-    sync active low (compose.py H_TOTAL / V_TOTAL / H_START / V_START); the capture starts mid frame
-    (offset) and holds two frame periods + 1 (replay.py 'L 198000')"""
+    clocks x 264 lines, hsync hpos 3..6, vsync 4 lines from line 1 hpos 2 on, picture hpos
+    52..371 x lines 17..256, sync active high (compose.py H_TOTAL / V_TOTAL / H_START / V_START);
+    the capture starts mid frame (offset) and holds two frame periods + 1 (replay.py 'L 198000')"""
     out = []
     for i in range(198000):
         k = (i + offset) % (375 * 264)
         line, hpos = divmod(k, 375)
         de = 17 <= line <= 256 and 52 <= hpos <= 371
         rgb = colour_at(line - 17, hpos - 52) if de else 0
-        out.append(rgb | (0 if 1 <= hpos <= 4 else 1) << 16 | (0 if 1 <= line <= 4 else 1) << 17 | de << 18)
+        out.append(rgb | (3 <= hpos <= 6) << 16 | (1 <= (k - 2) // 375 <= 4) << 17 | de << 18)
     return out
 
 

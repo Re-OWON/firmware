@@ -186,10 +186,10 @@ fectl.py	st.buzzer[0] & (tone_cnt < TONE_HIGH)	(tone_cnt < TONE_HIGH)	product	ou
 fectl.py	aux.power & aux_high	aux.power	product	out18 / out19 aux switch: gated clock on out18, pattern bit on out19
 
 # LCD hsync one pixel clock too long
-compose.py	H_TOTAL, H_SYNC_END, H_START = 375, 5, 52	H_TOTAL, H_SYNC_END, H_START = 375, 6, 52	product	LCD hsync pad: not 4 pixel clocks low every 375
+compose.py	H_TOTAL, H_SYNC, H_START = 375, (3, 6), 52	H_TOTAL, H_SYNC, H_START = 375, (3, 7), 52	product	LCD hsync pad: not 4 pixel clocks high every 375
 
 # LCD vsync one line too long
-compose.py	V_TOTAL, V_SYNC_END, V_START = 264, 5, 17	V_TOTAL, V_SYNC_END, V_START = 264, 6, 17	product	LCD vsync pad: not low for 4 lines
+compose.py	V_TOTAL, V_SYNC, V_START = 264, (1, 4), 17	V_TOTAL, V_SYNC, V_START = 264, (1, 5), 17	product	LCD vsync pad: not high for 4 lines
 
 # LCD data enable ends one pixel early
 compose.py	de.eq(within(hpos, (H_START, H_START + WIDTH - 1))	de.eq(within(hpos, (H_START, H_START + WIDTH - 2))	product	LCD data enable pad: not 240 lines of 320 pixels

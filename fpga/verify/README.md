@@ -237,7 +237,7 @@ Registers are written and read raw, by address; a take follows `docs/47-record-c
 | `D us` | let the simulation run for us microseconds |
 | `Q rr mask max_us` | poll rr (1 us gap) until (value & mask) != 0; after max_us it prints `BAD Q` |
 | `N rr n` | pop n words of register rr in order (the screenshot FIFO 0x63) |
-| `L n` | capture the 20 LCD pins at n rising pixel clocks, n <= 200000 (the capture buffer): {de, vsync, hsync, rgb[15:0]}, sync active low, pixel clock period 2 x 77.042 ns |
+| `L n` | capture the 20 LCD pins at n rising pixel clocks, n <= 200000 (the capture buffer): {de, vsync, hsync, rgb[15:0]}, sync active high, pixel clock period 2 x 77.042 ns |
 | `S n gap_ns` | n DAC samples: n times run gap_ns, then read the DAC register of the top in pin order (`truth_gen.py` puts the bits back in order) |
 | `A loop`, `A ramp` | the ADC source from here on: loop = both ADC inputs play the DAC ((code >> 6) - 128, two's complement), so that a serial frame from the generator table reaches the trigger; ramp = the ramp of the co-simulation, which is also the source at power-up |
 

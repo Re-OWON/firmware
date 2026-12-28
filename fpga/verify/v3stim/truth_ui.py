@@ -9,8 +9,8 @@ from truth_text import list_regs
 
 # ---- the LCD pins of the compositor decoded from the 'L' captures of the replay ------------
 # lcd_q (cosim_top.v lcd_q) = {1'b0, de, vsync, hsync, rgb[15:0]}: rgb = bits 15:0, hsync 16, vsync
-# 17, de 18, sync active low (stage 4 of the compositor); a frame = the
-# pixel clocks between two vsync falling edges, a picture row = one de run (picture
+# 17, de 18, sync active high; a frame = the
+# pixel clocks between two vsync rising edges, a picture row = one de run (picture
 # lines 17..256, 320 columns)
 
 
@@ -18,7 +18,7 @@ def lcd_frame(words):
     """the first complete frame of a pin capture -> rows of RGB565 (one list per de run), None when
     no two vsync edges"""
     v = [(w >> 17) & 1 for w in words]
-    edges = [i for i in range(1, len(v)) if v[i - 1] == 1 and v[i] == 0]
+    edges = [i for i in range(1, len(v)) if v[i - 1] == 0 and v[i] == 1]
     if len(edges) < 2:
         return None
     rows, run, pd = [], None, 0
