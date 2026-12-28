@@ -1,7 +1,8 @@
 # drivers
 
 The chip drivers the app and the own bootloader share, one source. No state of its own; the host doubles are behind the
-feature `test-support`. Tests: host tests in `fw` and `boot`.
+feature `test-support`. Tests: `adc` has its own in `src/adc.rs`; the user drive, the NOR transfer and the mass storage are
+tested on the host doubles in `fw`.
 
 ## Modules
 

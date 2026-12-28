@@ -1,9 +1,10 @@
 `timescale 1ns/1ps
 // Co-simulation wrapper of the module `top` (fpga/build/top/top.v), Verilated by
-// fpga/verify/cosim/build.sh. Its ports are the ones that the C harness toolchain/cosim/cosim_c.cpp
-// drives: MCU bus, ADC stimulus, LCD pins. The bus bits are the MCU's data bits: the swap of D13
-// and D14 sits in the chip wrapper (docs/43-top.md), which is not part of the model. ADC source,
-// clocks and the switches CS_EXTCLK / CS_ONEEVAL: fpga/verify/cosim/README.md.
+// fpga/verify/cosim/build.sh. Its ports are the ones that the C harness of the model (cosim_c.cpp,
+// one of the build tools, not in this tree) drives: MCU bus, ADC stimulus, LCD pins. The bus bits
+// are the MCU's data bits: the swap of the data bits 13 and 14 sits in the chip wrapper
+// (docs/43-top.md), which is not part of the model. ADC source, clocks and the switches
+// CS_EXTCLK / CS_ONEEVAL: fpga/verify/cosim/README.md.
 module cosim_top (
 `ifdef CS_EXTCLK
 `ifdef CS_ONEEVAL

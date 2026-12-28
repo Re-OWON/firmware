@@ -4,6 +4,10 @@ What each check of this folder proves, one section per file. The file header is 
 its section. Names in capitals that a script reads or prints (PNR_*, HDS_*, NET_TERMS_CHECK, ...) are
 code and are written as the script has them.
 
+The build tools named below (the scripts that connect the yosys, nextpnr and prjeagle forks, and the
+chip data they read) are not part of this tree. Which script needs which of them:
+`fpga/verify/README.md`, "Flow scripts that need files this tree does not contain".
+
 ### cdc_cross_check.py
 
 Clock crossings of the emitted chip: every flip-flop whose data input depends on a flip-flop of another clock domain
@@ -80,7 +84,7 @@ usage: gclk_from_nl.py NL_DIR OUT.json
 Pad electrical gate (light; called by chip/pnr.sh per seed):
 the run's IOL electrical terms (<run>/decoded.json = the eg4_bitgen term list, read with
 prjeagle.padtable io_settings) equal the own pad table fpga/hds307s/pins.py pad_table() per ball.
-Needs the build tools beside the design: toolchain/prjeagle_env.py (the decoder prjeagle) and toolchain/data/pins.csv (package
+Needs two of the build tools: the script that makes the decoder prjeagle importable, and the pin table pins.csv (package
 pins of the chip with the net names of the board). A tree without them can run neither the check nor its --selftest.
 Ball -> IOL site: pins.csv pad column P<side><n><letter> (prjeagle.padtable SIDE_XY: l x=0 y=n, r x=40 y=n,
 t x=n y=71, b x=n y=0; letter A..D = IOL0..3); net -> ball: pins.csv net column (the pins.txt flow_build.sh writes).
@@ -124,9 +128,9 @@ Usage: tdc_cells.py synth.json
 ### net_terms_check.py
 
 Cell parameters and ties between synthesis and bitstream (light; called by chip/pnr.sh per seed).
-Reads the decode of the bits of fpga.bin (RUN_DIR/tiles/decoded.json,
-toolchain/bitstream/eg4_decode.py), never the term list the bitgen wrote (RUN_DIR/decoded.json): a
-term of that list is no proof of a bit. Why: the bitgen silently drops a PROPERTY the bit database
+Reads the decode of the bits of fpga.bin (the decoded.json that the decode step of
+chip/flow_build.sh writes into tiles/ of the run directory), never the term list the bitgen wrote
+(the decoded.json directly in the run directory): a term of that list is no proof of a bit. Why: the bitgen silently drops a PROPERTY the bit database
 does not know: a cell parameter the synthesis asked for can vanish between synth.json and fpga.bin
 with no other gate noticing (an OUTREG block RAM without register bit reads one clock early). And
 unused block RAM / multiplier / pad inputs stay open, never tied to 0 (ties to 0 on unused block RAM
@@ -163,18 +167,17 @@ address bits scrambled the LCD of every rebuilt image).
     block the decoder dumped from fpga.bin (RUN_DIR/dump/bram/t0_id<N>.bin, written by prjeagle.bitfile from the blocks of the
     bitstream itself, not the generator's own bram/ dir). N = the decoded SELECTOR(<blk>,RID,..) of the cell's block (the
     WID selector must give the same number). Layout of a block (1152 bytes = 1024 words of 9 bits, word 0 first, MSB first;
-    the layout of prjeagle bitgen.py, comment above init_contents, from TD oracles; the same for every DATA_WIDTH mode):
+    the layout that the bitstream generator of prjeagle writes, found from images made by TD; the same for every DATA_WIDTH mode):
       9K cell:  one block id N, word k = {INITP bit k, INIT byte k}   (INIT = INIT_00 .. INIT_1F, INITP = INITP_00 .. INITP_03,
                 each parameter a 256-bit string, INIT_00 the lowest bits)
       32K cell: blocks N .. N+3 (N a multiple of 4), word k of block j = INIT byte 1024 j + k, bit 8 = 0
     All 9 bits of every word are compared (the 8 content bits of a 32K word are the ones counted in the verdict line).
-    A cell with no INIT_xx / INITP_xx parameter at all is NOT "content 0": the generator writes no block for it (prjeagle
-    bitgen.py init_contents: "cells without INIT get none; presence, not value, decides" and the guard "if not (init or
-    initp or has): continue", while the RID / WID selectors are still written) and the decoder dumps only the blocks
-    present in the bitstream (prjeagle bitfile.py, the loop "for t, i, m in r["mem"]"). So such a cell is "content not defined": FAIL when a
+    A cell with no INIT_xx / INITP_xx parameter at all is NOT "content 0": the generator writes no block for it (the
+    presence of the parameters decides, not their value), while the RID / WID selectors are still written, and the decoder
+    dumps only the blocks that are present in the bitstream. So such a cell is "content not defined": FAIL when a
     block of its id exists. An all-zero INIT with the parameters present = a zero block that must exist. A dumped block that
     no cell with INIT owns = FAIL. 0 cells compared (or no block dir given) = FAIL, never PASS.
-    (The decoder's own netlist writer, toolchain/bitstream/eg4_verilog.py bram_init_params, reads a missing
+    (The netlist writer of the build tools, which turns the decode back into Verilog, reads a missing
     block file as 1024 zero words and writes no INIT parameter for all-zero content: in the decoded netlist "no INIT" and "zero
     INIT" look alike. This gate is stricter on purpose: it compares the presence of the block too.)
     (the verdict line prints cells, blocks and bits compared.)

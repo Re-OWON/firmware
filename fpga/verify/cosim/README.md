@@ -1,9 +1,12 @@
 # Co-simulation model
 
 `fpga/verify/cosim/build.sh` turns the emitted top into a shared library: Verilator compiles
-`cosim_top.v` around the top, and the C harness `toolchain/cosim/cosim_c.cpp` gives it bus timing,
-ADC stimulus and LCD capture. `cosim_new.py` loads the library into Python. What the model is used
-for: `EXPECT.md`.
+`cosim_top.v` around the top, and the C harness `cosim_c.cpp` gives it bus timing, ADC stimulus and
+LCD capture. `cosim_new.py` loads the library into Python. What the model is used for: `EXPECT.md`.
+
+The harness, the Python class that `cosim_new.py` extends and the speed benchmark named below belong
+to the build tools (`fpga/verify/README.md`), which are not part of this tree. So the model cannot be
+built from this tree; the files here show how it is made and what it assumes.
 
 ## Model forms
 
@@ -33,12 +36,13 @@ list on both forms, and once with `COSIM_DAMAGE`, which must differ.
 | `COSIM_ENV` | NAME=value words, exported for the whole build; an empty value is exported empty |
 | `COSIM_MAKE` | NAME=value words for the make command line of the model, where the makefile's own `=` lines (`AR`, `LINK`) beat the environment |
 | `COSIM_DAMAGE` | a register name: the gated model with bit 0 of the next state of that register inverted, to prove that a comparison sees a wrong model; refused with a form that is not gated |
-| `COSIM_OUT` | another directory for model and library (default `toolchain/ext/cosim`) |
+| `COSIM_OUT` | another directory for model and library (default: the model directory of the build tools) |
 | `VL_EXTRA` | Verilator arguments of a probe build: the defines `PROBE0`, `PROBE1`, `WRLOG`, `RDLOG` of `cosim_top.v` |
 
-`toolchain/verilator/bench.sh` sets these variables from its config files. clang++ and ld.lld are
-looked for in `nix-shell -p clang lld` when they are not on PATH; yosys must be there (`YOSYS` names
-another binary).
+The speed benchmark, which replays the same lists on several forms of the model and compares their
+run times, sets these variables from its config files. clang++ and ld.lld are looked for in
+`nix-shell -p clang lld` when they are not on PATH; yosys must be there (`YOSYS` names another
+binary).
 
 ## Switches in `COSIM_VL_FLAGS`
 
