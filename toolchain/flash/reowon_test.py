@@ -394,6 +394,7 @@ def install_over_one_other_byte(tool=None):
         told, log = installed_again(loader, tmp, tool)
         assert log == [("BOOT", "boot"), *REST], log
         assert "to the bootloader" in told and "already" not in told and loader.kinds.count("COMMIT") == 1, told
+        assert told.count("The loader writes the bootloader (at most 171 s): do not switch the scope off.\n") == 1, told
 
 
 def test_a_bootloader_that_differs_in_one_byte_is_written():
