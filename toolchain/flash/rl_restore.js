@@ -65,6 +65,8 @@ async function planRestore(session, original, originalWhere, now, nowWhere) {
 }
 const REASONS_BY_NAME = Object.fromEntries(Object.entries(REASONS).map(([code, name]) => [name, Number(code)]));
 
+const SWITCH = "Switch the scope off and on: it starts the original firmware.";
+
 /* Sends the plan: each stream CHECK then WRITE with the original flag. `onWritten({area, length, crc32})` hears each finished stream.
    The loader restarts nothing: the unit starts the original firmware at the next power-on. */
 async function restore(session, plan, onWritten = () => {}) {
@@ -72,37 +74,44 @@ async function restore(session, plan, onWritten = () => {}) {
     const crc = await session.resumable(async () => {
       await session.stream("CHECK", area, ORIGINAL_FLAG, start, data);
       return session.stream("WRITE", area, ORIGINAL_FLAG, start, data);
-    }, `writing ${AREA_LABEL[area]}`);
+    }, `writing ${AREA_LABEL[area]}`).catch((err) => {
+      if (err instanceof Refused) session.progress({what: "refused", area});         // the loader answered: it did not take that piece
+      throw err;
+    });
     onWritten({area, length: data.length, crc32: crc});
   }
-  return `The original firmware is written and the loader confirmed all three parts. ${plan.note} Switch the scope off and on: it starts the original firmware.`;
+  return `The original firmware is written and the loader confirmed all three parts. ${plan.note} ${SWITCH}`;
 }
 
 /* What a restore has written, from the steps its Session tells (`hear`), and what to do when it stops there. `command`: the text of the
    command to run again, with NEW_DIR for the folder of a new backup. */
 class RestoreLog {
-  constructor(command) { this.command = command; this.done = []; this.unfinished = null; this.begun = false; }
+  constructor(command) { this.command = command; this.done = []; this.unfinished = null; this.begun = false; this.confirmed = false; }
 
   hear({what, area, done, total}) {
     this.begun = true;
-    if (what === "check" && done === total) this.unfinished = area;                 // the first piece of its WRITE is the next request
+    // After a CHECK the first piece of the WRITE is the next request: the loader may have it, `confirmed` when it answered one.
+    if (what === "check" && done === total) { this.unfinished = area; this.confirmed = false; }
     else if (what === "write" && done === total) { this.done.push(area); this.unfinished = null; }
+    else if (what === "write") this.confirmed = true;
+    else if (what === "refused" && !this.confirmed) this.unfinished = null;         // its WRITE was refused at the first piece
   }
 
   // The state of the unit in one text: what is written, whether it may be switched off, what to run.
   state() {
-    const {done, unfinished} = this, again = `take a new backup into another folder and run '${this.command}' with it`;
-    if (done.length === ORDER.length) return "All three parts are written: switch the scope off and on, it starts the original firmware.";
+    const {done, unfinished} = this, begun = this.confirmed ? "unfinished" : "possibly begun", again = `take a new backup into another folder and run '${this.command}' with it`;
+    if (done.length === ORDER.length) return `All three parts are written. ${SWITCH}`;
     if (unfinished === null && !done.length) {
       return `Nothing was written; the scope may be switched off. To restore, ${again.replace("a new backup into another folder", "a backup")}.`;
     }
     const written = done.length ? `${done.map((area) => AREA_LABEL[area]).join(" and ")} of the original firmware written` : "nothing whole written";
-    const open = unfinished === null ? "" : `, ${AREA_LABEL[unfinished]} unfinished`;
+    const open = unfinished === null ? "" : `, ${AREA_LABEL[unfinished]} ${begun}`;
     if (unfinished === "boot") {
       return `With ${written}${open}: do not switch the scope off, it may not start again; leave it on USB power, ${again}.`;
     }
     const starts = done.includes("app") || unfinished === "app" ? "our bootloader, which finds no app and waits in rescue mode"
-      : "our firmware, without an image in FPGA slot A";
+      : unfinished === "fpga_a" ? `our firmware, ${this.confirmed ? "" : "possibly "}without an image in FPGA slot A`
+      : "our firmware, with the image of the original firmware in FPGA slot A";
     return `With ${written}${open}: the scope may be switched off (it then starts ${starts}), but it is not restored yet; ${again}.`;
   }
 
