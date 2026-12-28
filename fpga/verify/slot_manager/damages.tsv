@@ -38,6 +38,12 @@ slot_manager.py	run_ends = run_q & ~self.run & ~self.stop_req	run_ends = Const(0
 slot_manager.py	reader.eq(~can_grant[0])	reader.eq(can_grant[1])	main	take_xy.done row port_commands.14
 # a held sequence answers with the ring that finished last, not with the ring `seg_sel`
 slot_manager.py	st.op_by_number.eq(Array(picks_number)[reader])	st.op_by_number.eq(0)	main	take_host.record.ring row next_held_sequence.0
+# NEXT in a held sequence: the ring is the number of this clock, the check that it is finished is of the number before
+slot_manager.py	st.op_sel.eq(st.sel)	st.op_sel.eq(self.seg_sel)	main	table.rd_ring row changing_number.0
+# the answer to NEXT outlives the START that overwrites the ring
+slot_manager.py	~(self.restart | writer.start).replicate(len(takes))	(~self.restart).replicate(len(takes))	race	newest overwritten
+# the answer to NEXT outlives a restart
+slot_manager.py	~(self.restart | writer.start).replicate(len(takes))	(~writer.start).replicate(len(takes))	race	race take
 # LIVE: the information comes from the table, not from the record in flight
 slot_manager.py	record.extent.eq(Mux(in_flight, 	record.extent.eq(Mux(writer.finish, 	main	take_host.record.extent.length row writer_stopped_roll_live.1
 # `stopped` comes one clock early, together with `seg_count` and `done_any`

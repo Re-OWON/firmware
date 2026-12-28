@@ -46,6 +46,11 @@ class State:
         # sequence this is the ring that the next START would take
         self.owns_flight = Signal(len(READERS))
 
+        # the answer to a NEXT request in the clock before
+        self.next_ready = Signal(len(READERS))  # per reader: there is a ring for it
+        self.by_number = Signal()               # it is ring `sel`, not the newest one
+        self.sel = Signal(RING_BITS)
+
         # the operands count only in the clock of their strobe, so they need no enable
         # FINISH: all readers waiting for a record; GRANT: the one
         self.op_readers = Signal(len(READERS))
@@ -87,13 +92,22 @@ class SlotManager(wiring.Component):
         # GRANT: a new request that can be answered now
         asks = Signal(len(takes))
         m.d.comb += asks.eq(want & ~st.owned)
-        # a held sequence answers NEXT with the ring that the MCU selects
+        # A held sequence answers NEXT with the ring that the MCU selects. The answer is ready one
+        # clock before CHOOSE uses it: the compare of the ring number and `held` are too long for
+        # the clock of CHOOSE. Only a NEXT request waits for it, and only if it meets a change of
+        # the state in the clock before; the host is told by a bus read, many clocks later. An
+        # answer that a restart or a START takes back is cleared in their clock
         by_number = held & writer.mode.sequence
+        next_ready = Cat(Mux(by_number, self.seg_sel < self.seg_count, st.valid.any() & (held | reader_fresh))
+                         for reader_fresh in st.fresh)
+        m.d.sync += [
+            st.next_ready.eq(next_ready & ~(self.restart | writer.start).replicate(len(takes))),
+            st.by_number.eq(by_number), st.sel.eq(self.seg_sel),
+        ]
         answers, waits, picks_number, is_live = [], [], [], []
-        for take, reader_fresh in zip(takes, st.fresh):
-            next_ok = Mux(by_number, self.seg_sel < self.seg_count, st.valid.any() & (held | reader_fresh))
+        for take, next_ok in zip(takes, st.next_ready):
             is_live.append(take.kind == TakeKind.LIVE)
-            picks_number.append((take.kind == TakeKind.NEXT) & by_number)
+            picks_number.append((take.kind == TakeKind.NEXT) & st.by_number)
             waits.append(take.kind != TakeKind.LIVE)
             answers.append(Mux(take.kind == TakeKind.LIVE, progress.live,
                                Mux(take.kind == TakeKind.NEWEST, st.valid.any(), next_ok)))
@@ -137,7 +151,7 @@ class SlotManager(wiring.Component):
         m.d.sync += [
             st.op_readers.eq(Mux(can_finish, asks & Cat(waits), Cat(reader == 0, reader == 1))),
             st.op_live.eq(~can_finish & Array(is_live)[reader]),
-            st.op_by_number.eq(Array(picks_number)[reader]), st.op_sel.eq(self.seg_sel), st.op_start_ring.eq(next_ring),
+            st.op_by_number.eq(Array(picks_number)[reader]), st.op_sel.eq(st.sel), st.op_start_ring.eq(next_ring),
             st.op_mode.eq(self.mode), st.op_single.eq(self.single_sweep), st.op_new_layout.eq(new_layout),
         ]
 

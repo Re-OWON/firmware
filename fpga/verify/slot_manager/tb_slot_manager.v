@@ -91,10 +91,11 @@ module rows(input clk, output reg finished, output integer ok, output integer ba
         tick;
       end
       due = restart_at >= 0;
-      // the first CHOOSE that sees a request which has missed the finish. docs/47 section 4: every clock that is not an APPLY is a
-      // CHOOSE; section 5.1, "Both readers wait for a record": the FINISH is applied in F, F + 1 is a CHOOSE. With two rings that
-      // one takes the START of the next record, so F + 2 is its APPLY and a request of F + 2 is seen in F + 3
-      choose_at = take_at <= 1 ? 1 : n == 1 && take_at == 2 ? 3 : take_at;
+      // the first CHOOSE that answers a request which has missed the finish. docs/47 section 4: every clock that is not an APPLY
+      // is a CHOOSE, and it knows the answer to NEXT from the clock before, but not from the clock of a START. Section 5.1,
+      // "Both readers wait for a record": the FINISH is applied in F, so `fresh` is 1 from F + 1 and F + 2 can answer. With two
+      // rings F + 1 takes the START of the next record, F + 2 is its APPLY, F + 3 has no answer and F + 4 can answer
+      choose_at = n == 1 ? 4 : take_at <= 2 ? 2 : take_at;
       given = due && (take_at <= -1 || restart_at >= choose_at);
       check(finishes == due && (!due || finish_at == F), "race finish");
       check(drops == 1 && drop_at == F + restart_at + 1 && meets == 0, "race drop");
@@ -110,16 +111,20 @@ module rows(input clk, output reg finished, output integer ok, output integer ba
   endtask
 
   // Row "overwritten newest": XY keeps the older ring, so the next record goes over the newest one, which the host has not
-  // had. Rule (section 4, START): `fresh` is cleared, so the host waits for the next record and never gets the older ring
-  task overwritten_newest;
+  // had. Rule (section 4, START): `fresh` is cleared, so the host waits for the next record and never gets the older ring, also
+  // if it asks `ask_at` clocks after the `finish` before that START, which is 2 clocks after the `finish`
+  task overwritten_newest(input integer ask_at);
     begin
-      n = 1; r = 0; take_at = 0; restart_at = 0;
+      n = 1; r = 0; take_at = ask_at; restart_at = 0;
       arm; want[0] = 1; finish_record;
       old_ring = ring;
       check(grants == 1 && busy, "newest first take");
-      finish_record;
+      clear; end_record = 1; tick; end_record = 0;
+      while (!finish) tick;
+      repeat (ask_at) tick;
+      want[1] = 1; repeat (8) tick;
       check(finishes == 1 && grants == 0 && busy && ring == old_ring, "newest overwritten");
-      clear; want[1] = 1; repeat (10) tick;
+      clear; repeat (10) tick;
       check(grants == 0, "newest gone");
       old = number;
       finish_record;
