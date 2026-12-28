@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import {EngineUnit} from "../../ramloader/host/engine_unit.mjs";
 
-export const unhex = (text) => Uint8Array.from(text.match(/../g) || [], (h) => parseInt(h, 16));
+export const unhex = (text) => Uint8Array.from(Buffer.from(text, "hex"));
 export const hex = (bytes) => Buffer.from(bytes).toString("hex");
 
 export function blob(n, seed = 5) {
@@ -43,8 +43,8 @@ export function makeHarness({RL, ORACLE, program, dir}) {
     }
     now() { return this.t; }
     loaderPin() { return RL.parsePin(this.pinText); }
-    async send(bytes) { await unit.call({op: "send", data: hex(bytes)}); }
-    async receive(waitS) { const r = await unit.call({op: "advance", s: waitS}); this.t = r.t; return unhex(r.data); }
+    async send(bytes) { await unit.call({op: "send", data: bytes}); }
+    async receive(waitS) { const r = await unit.call({op: "advance", s: waitS}); this.t = r.t; return r.data ?? new Uint8Array(0); }
     async sleep(seconds) { await this.receive(seconds); }
     // the contract of a port: a reopen that fails is a lost link (WebSerialPort.reopen does the same)
     async reopen() { try { await unit.call({op: "reopen"}); } catch (err) { throw new RL.LinkLost(`The serial port cannot be opened (${err.message}).`); } }
@@ -85,7 +85,7 @@ export function makeHarness({RL, ORACLE, program, dir}) {
       this.writable = new WritableStream({write: async (chunk) => {
         if (this.lost) throw new DOMException("The device has been lost.", "NetworkError");
         rig.written.push(chunk);
-        await unit.call({op: "send", data: hex(chunk)});
+        await unit.call({op: "send", data: chunk});
       }});
     }
 
@@ -145,7 +145,7 @@ export function makeHarness({RL, ORACLE, program, dir}) {
       const at = Math.min(...timers.map((e) => e.at));
       const r = await unit.call({op: "advance", s: Math.max(0, at - this.clock.t)});
       this.clock.t = r.t;
-      if (r.data) { this.openPort.deliver(unhex(r.data)); await settle(); }       // the page sees the bytes before a timer of the same instant
+      if (r.data) { this.openPort.deliver(r.data); await settle(); }       // the page sees the bytes before a timer of the same instant
       for (const e of timers) if (this.clock.timers.has(e) && e.at <= this.clock.t + 1e-9) { this.clock.timers.delete(e); e.resolve(); }
       return true;
     }

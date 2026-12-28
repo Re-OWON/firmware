@@ -26,7 +26,8 @@ may be stopped at any time and started again on the same files.
 | `commit_cut` | `none`, or `N before`, `N half`, `N after`: the power goes at erase or program N (from 0) of a COMMIT | `none` |
 | `commit_fault` | `none`, or `N`: from erase or program N (from 0) of a COMMIT on, each one is a flash fault and changes nothing | `none` |
 
-stderr has `served N replied M` (all bytes so far) at the start and after each piece of input, so a host knows
-when no reply will come. Before it, one line for each run of flash operations since the last one: `erase` or
-`program`, the chip (`internal`, `drive`, `fpga`), the address in hexadecimal and the length. At last comes `end: port closed`, `end: reset`, `end: off` (exit 0) or
+stderr has `served N replied M unfinished A` at the start and after each piece of input. N and M are all bytes so
+far, so a host knows when no reply will come; A is the codes of the areas the engine calls unfinished, with commas, or `-`.
+Before it, one line for each run of flash operations since the last one: `erase` or
+`program`, the chip (`internal`, `drive`, `fpga`), the address in hexadecimal and the length. When the loader stops, no `served` line follows its last replies; at last comes `end: port closed`, `end: reset`, `end: off` (exit 0) or
 `end: power cut` (exit 3). A file or pipe fault ends it with exit 1, a wrong argument with 2.

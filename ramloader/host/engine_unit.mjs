@@ -73,7 +73,7 @@ function flipped(frame, at) {
 class Loader {
   constructor(program, dir) {
     this.child = spawn(program, [dir], {stdio: ["pipe", "pipe", "pipe"]});
-    this.sent = this.got = 0; this.served = this.replied = -1;
+    this.sent = this.got = 0; this.served = this.replied = -1; this.unfinished = [];
     this.chunks = []; this.changes = []; this.end = null; this.wake = () => {};
     this.child.stdin.on("error", () => {});                  // a program that ended says why on stderr
     this.child.stdout.on("data", (data) => { this.chunks.push(data); this.got += data.length; this.wake(); });
@@ -83,13 +83,18 @@ class Loader {
 
   told(line) {
     const words = line.split(" ");
-    if (words[0] === "served") { this.served = Number(words[1]); this.replied = Number(words[3]); this.wake(); }
+    if (words[0] === "served") {
+      this.served = Number(words[1]); this.replied = Number(words[3]);
+      this.unfinished = words[5] === "-" ? [] : words[5].split(",").map(Number);
+      this.wake();
+    }
     else if (words[0] === "erase" || words[0] === "program") this.changes.push([words[0], words[1], Number(words[2]), Number(words[3])]);
     else if (words[0] === "end:") this.end = words.slice(1).join(" ");
     else this.end = line;
   }
 
-  /** Waits until the program has served all it got; the bytes of its replies. */
+  /** Waits until the program has served all it got, or has ended: it tells no `served` for the request it ends with. The bytes of its
+   * replies. */
   async idle() {
     while (!(this.served === this.sent && this.got === this.replied) && this.end === null) await new Promise((resolve) => { this.wake = resolve; });
     if (this.end !== null) await this.closed;
@@ -106,7 +111,7 @@ class Loader {
  * `call` is done in the order of the calls. Times are of the virtual clock. */
 export class EngineUnit {
   constructor({program, dir, kinds, areas, bootWriteS}) {
-    Object.assign(this, {program, dir, kinds, areas, bootWriteS});
+    Object.assign(this, {program, dir, kinds, bootWriteS});
     this.kindNames = Object.fromEntries(Object.entries(kinds).map(([name, code]) => [code, name]));
     this.areaNames = Object.fromEntries(Object.entries(areas).map(([name, code]) => [code, name]));
     this.chips = chipsOfAUnit(); this.starts = 0; this.inflight = 0; this.last = Promise.resolve(); this.loader = null;
@@ -196,19 +201,19 @@ export class EngineUnit {
   // ---------------------------------------------------------------- the way of a frame to the loader and of its reply back
   async op_send({data}) {
     const index = this.sent++;
-    let frame = Buffer.from(data, "hex");
+    let frame = Buffer.from(data);
     if (this.rules.request.kinds.has(frame[4])) this.cutAt = index;
     if (this.cutAt !== null && index >= this.cutAt) this.down = true;
     const {lost, damaged} = this.rules.request;
     if (this.down || this.gone || lost.has(index) || lost.has("all")) return;
     await this.silence();
     this.lastSend = this.t;
-    if (damaged.has(index)) { await this.deliver(flipped(frame, PAYLOAD_AT), null); return; }
+    if (damaged.has(index)) { await this.deliver(flipped(frame, PAYLOAD_AT), null, false); return; }
     const name = this.kindNames[frame[4]], repeated = this.previous !== null && frame.equals(this.previous);
     this.previous = frame;
     if (!repeated) this.executed[name] = (this.executed[name] || 0) + 1;
     if (["CHECK", "WRITE", "BOOT"].includes(name)) frame = this.piece(name, frame);
-    await this.deliver(frame, name);
+    await this.deliver(frame, name, repeated);
   }
 
   piece(name, frame) {
@@ -228,14 +233,15 @@ export class EngineUnit {
     this.take(await this.loader.idle(), null, 0);
   }
 
-  async deliver(frame, name) {
+  /** The loader answers a repeat from its copy of the reply: it does not execute the request again, so that takes no time. */
+  async deliver(frame, name, repeated) {
     const replies = await this.loader.deliver(frame), changes = this.loader.changes.splice(0);
     this.changes.push(...changes);
     this.unanswered = replies.length === 0;
-    let cost = this.slow[name] || 0;
+    let cost = repeated ? 0 : this.slow[name] || 0;
     if (name === "WRITE" && this.firstEraseS && changes.some(([what]) => what === "erase")) { cost += this.firstEraseS; this.firstEraseS = 0; }
     this.take(replies, frame, cost);
-    if (name === "COMMIT" && replies[4] !== ERROR_KIND) {
+    if (name === "COMMIT" && !repeated && replies[4] !== ERROR_KIND) {
       this.busyUntil += this.bootWriteS;
       this.gone = this.hangAfterCommit;
     }
@@ -279,15 +285,15 @@ export class EngineUnit {
     return framed(frame, payload);
   }
 
-  /** The first reply that is ready within `s` seconds, else the time goes by: the hex of the reply and the clock. */
+  /** The first reply that is ready within `s` seconds, else the time goes by: the bytes of the reply, or null, and the clock. */
   async op_advance({s}) {
     const until = this.t + s;
     let first = null;
     for (const item of this.queue) if (item.at <= until && (first === null || item.at < first.at)) first = item;
-    if (first === null) { this.t = until; await this.silence(); return {data: "", t: this.t}; }
+    if (first === null) { this.t = until; await this.silence(); return {data: null, t: this.t}; }
     this.queue.splice(this.queue.indexOf(first), 1);
     this.t = Math.max(this.t, first.at);
-    return {data: first.frame.toString("hex"), t: this.t};
+    return {data: Uint8Array.from(first.frame), t: this.t};
   }
 
   op_reopen() {
@@ -324,18 +330,9 @@ export class EngineUnit {
     return bytes.toString("hex");
   }
 
-  /** The areas the loader calls unfinished, asked by a STATUS of its own beside the port. */
-  async unfinished() {
-    const ask = async (kind, payload) => this.loader.deliver(framed(Buffer.from([0xD5, 0xA5, 0x52, 0x4C, kind, 0xEE, 0xEE, 0, 0]), payload));
-    let reply = await ask(this.kinds.STATUS, Buffer.alloc(0));
-    if (reply[4] === ERROR_KIND) { await ask(this.kinds.HELLO, Buffer.of(1)); reply = await ask(this.kinds.STATUS, Buffer.alloc(0)); }
-    const set = reply.readUInt16LE(PAYLOAD_AT + 8);
-    return Object.entries(this.areas).filter(([, code]) => set >> code & 1).map(([name]) => name).sort();
-  }
-
   async op_query(request) {
     const answers = {
-      executed: () => ({...this.executed}), programmed: () => this.programmed(), erased: () => this.units("erase"), unfinished: () => this.unfinished(),
+      executed: () => ({...this.executed}), programmed: () => this.programmed(), erased: () => this.units("erase"), unfinished: () => this.loader.unfinished.map((code) => this.areaNames[code]).sort(),
       reopened: () => this.reopened, gone: () => this.gone, sent: () => this.sent, bytes: () => this.bytes(request),
     };
     assert.ok(answers[request.what], `no query ${request.what}`);

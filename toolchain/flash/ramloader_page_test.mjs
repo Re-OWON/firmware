@@ -353,9 +353,9 @@ test("link: a reply that takes 6 s is one execution (the copies are dropped); th
 // tools: what arrived within ms), so every early return of the session is the page's own. The clock is the unit's (advance).
 function plainTransport() {
   const state = {t: 0, sent: 0, receives: [], reopened: 0};
-  const advance = async (seconds) => { const r = await unit.call({op: "advance", s: seconds}); state.t = r.t; return unhex(r.data); };
+  const advance = async (seconds) => { const r = await unit.call({op: "advance", s: seconds}); state.t = r.t; return r.data ?? []; };
   const transport = {
-    async send(bytes) { state.sent++; await unit.call({op: "send", data: hex(bytes)}); },
+    async send(bytes) { state.sent++; await unit.call({op: "send", data: bytes}); },
     async receive(ms) {
       state.receives.push(ms);
       const end = state.t + ms / 1000, chunks = [];
@@ -672,6 +672,42 @@ async function webProven(rig, progress = () => {}) {
   await rig.run(session.prove(crc));
   return {port, session, dir};
 }
+
+// ---- the unit of the rig (ramloader/host/engine_unit.mjs)
+test("unit: the query of the unfinished areas is no request of the link: the session, its proof and its sequence go on", async () => {
+  const {session} = await provenSession(await fresh()), image = fpgaBlob(150000, 90);
+  await unit.fault("stream_glitch", {command: "WRITE", offset: 70 * PIECE, mask: 1});
+  await raises(RL.Refused, () => session.writeArea("fpga_a", image), "CRC-32");
+  const executed = await unit.query("executed");
+  same(await unit.query("unfinished"), ["fpga_a"]);
+  same(await unit.query("executed"), executed);
+  assert.equal((await session.status()).phase, 0);
+  await session.writeArea("fpga_a", image);               // the proof still holds
+  same(await unit.query("unfinished"), []);
+});
+
+test("unit: the program has ended when the reply of RESET or OFF is there; the power cut in a COMMIT starts it again", async () => {
+  for (const kind of ["RESET", "OFF"]) {
+    const port = await fresh();
+    await sessionOn(port);
+    await port.send(RL.encode(RL.KINDS[kind], 1));
+    assert.equal(await unit.query("gone"), true, kind);
+  }
+  const {session} = await provenSession(await fresh()), starts = unit.starts;
+  await unit.call({op: "model", set: {restart_in_commit: true}});
+  await session.bootImage(bootBlob(5000, 91)).catch(() => {});
+  assert.equal(unit.starts, starts + 1);
+});
+
+test("unit: the time of a slow reply passes once for a request, not for its repeats", async () => {
+  const port = await fresh();
+  await sessionOn(port);
+  await unit.call({op: "model", set: {slow: {STATUS: 6.0}}});
+  const frame = RL.encode(RL.KINDS.STATUS, 1), t0 = port.t;
+  for (let i = 0; i < 3; i++) await port.send(frame);
+  for (let i = 0; i < 3; i++) assert.ok((await port.receive(60)).length > 0, `reply ${i}`);
+  assert.ok(Math.abs(port.t - t0 - 6.0) < 1e-9, `${port.t - t0} s`);
+});
 
 test("rig: a normal write over the streams, with progress", async () => {
   const rig = await newUnit(), events = [];

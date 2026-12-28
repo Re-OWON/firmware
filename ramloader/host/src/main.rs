@@ -12,7 +12,7 @@ mod unit;
 use ramloader::cdc::DATA_PACKET_BYTES;
 use ramloader::crc::SoftUnit;
 use ramloader::engine::{Engine, Scratch};
-use ramloader::protocol::{Handler, IDLE_MS, Link, Reply, Request};
+use ramloader::protocol::{Area, Handler, IDLE_MS, Link, Reply, Request};
 use ramloader::runtime::{self, Action};
 use settings::Settings;
 use std::io::{Read, Write};
@@ -70,12 +70,28 @@ impl Port {
 
     /// Tells the host what the flash did, then how far it was served: a lost frame has no reply to
     /// wait for.
-    fn report(&self, unit: &mut HostUnit) {
-        for change in unit.take_changes() {
-            eprintln!("{change}");
-        }
-        eprintln!("served {} replied {}", self.received, self.sent);
+    fn report(&self, engine: &mut Engine<'_, HostUnit>) {
+        report_changes(engine.device_mut());
+        let unfinished = unfinished_areas(engine);
+        eprintln!("served {} replied {} unfinished {unfinished}", self.received, self.sent);
     }
+}
+
+fn report_changes(unit: &mut HostUnit) {
+    for change in unit.take_changes() {
+        eprintln!("{change}");
+    }
+}
+
+/// The codes of the areas the engine calls unfinished, or `-`. It is asked without the `Link`,
+/// which keeps the sequence and the last reply of the host.
+fn unfinished_areas(engine: &mut Engine<'_, HostUnit>) -> String {
+    let Reply::Status(status) = engine.handle(Request::Status) else {
+        return "unknown".into();
+    };
+    let areas = Area::ALL.iter().filter(|&&area| status.unfinished.contains(area));
+    let codes: Vec<_> = areas.map(|area| area.code().to_string()).collect();
+    if codes.is_empty() { "-".into() } else { codes.join(",") }
 }
 
 /// The bytes of stdin as they arrive; the channel closes with stdin.
@@ -134,7 +150,7 @@ fn serve(dir: &Path) -> Result<End, String> {
     let mut link = Link::new();
     let mut port = Port { received: 0, sent: 0, fault: None };
     let pieces = stdin_pieces();
-    port.report(engine.device_mut());
+    port.report(&mut engine);
     loop {
         let piece = match pieces.recv_timeout(Duration::from_millis(u64::from(IDLE_MS))) {
             Ok(piece) => piece.map_err(|fault| format!("stdin: {fault}"))?,
@@ -156,12 +172,13 @@ fn serve(dir: &Path) -> Result<End, String> {
             port.received += packet.len() as u64;
             port.check()?;
             if let Some(end) = after_replies(&mut engine, &settings, pending)? {
-                port.report(engine.device_mut());
+                // no `served` line: the program takes nothing more, and its last line says why
+                report_changes(engine.device_mut());
                 return Ok(end);
             }
         }
         if !piece.is_empty() {
-            port.report(engine.device_mut());
+            port.report(&mut engine);
         }
     }
 }
