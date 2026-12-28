@@ -35,7 +35,7 @@ const _: () = assert!(BITS_PATTERN.len() == decode::patterns::PATTERNS.len());
 
 /// The Type value of the serial test frame that plays pattern `p`, if it has one.
 fn bits_type(p: u8) -> Option<u8> {
-    BITS_PATTERN.iter().position(|&q| q == p).map(|i| BITS_FIRST + i as u8)
+    BITS_PATTERN.iter().position(|&q| q == p).map(|i| TypeEntry::Frame(i).to_u8())
 }
 
 /// One entry of the Type list (`arb` value 0..TYPE_COUNT).
@@ -50,6 +50,9 @@ enum TypeEntry {
 }
 
 impl TypeEntry {
+    /// The number of file slots.
+    const FILE_SLOTS: u8 = BITS_FIRST - FILE_FIRST;
+
     /// The entry of a Type value; None past the frames.
     fn from_u8(v: u8) -> Option<TypeEntry> {
         match v {
@@ -59,6 +62,15 @@ impl TypeEntry {
                 let i = usize::from(v - BITS_FIRST);
                 (i < BITS_PATTERN.len()).then_some(TypeEntry::Frame(i))
             }
+        }
+    }
+
+    /// The Type value of the entry (the inverse of `from_u8`).
+    fn to_u8(self) -> u8 {
+        match self {
+            TypeEntry::Builtin(a) => a.index(),
+            TypeEntry::File(n) => FILE_FIRST + n - 1,
+            TypeEntry::Frame(i) => BITS_FIRST + i as u8,
         }
     }
 }
@@ -105,6 +117,8 @@ pub enum LoadGate {
 
 /// Smallest amplitude at the load (spec 0.01 Vpp).
 pub const AMPL_MIN_MV: i32 = 10;
+/// The (high, low) levels of the smallest amplitude at offset 0.
+const MIN_LEVELS_MV: (i32, i32) = (AMPL_MIN_MV / 2, -AMPL_MIN_MV / 2);
 /// Open-circuit amplitude limit until the fw sets the record's (`GenCal::max_mv`): 5 Vpp (spec, see
 /// top).
 pub const DEFAULT_MAX_OC_MV: u32 = 5000;
@@ -275,8 +289,10 @@ impl GenSettings {
     /// 16..=23). A Gen of a file slot is loaded from its file (files::arb), never rendered by
     /// `gen::apply`.
     pub fn file_slot(&self) -> Option<u8> {
-        (self.kind == Kind::Arb && (FILE_FIRST..BITS_FIRST).contains(&self.arb))
-            .then(|| self.arb - FILE_FIRST + 1)
+        match TypeEntry::from_u8(self.arb) {
+            Some(TypeEntry::File(n)) if self.kind == Kind::Arb => Some(n),
+            _ => None,
+        }
     }
     /// The (shape kind, Type value) pair.
     pub const fn type_pair(&self) -> TypePair {
@@ -340,7 +356,7 @@ impl GenSettings {
     /// The levels DC has: the minimum amplitude around the offset.
     pub(crate) fn collapse_to_dc_levels(&mut self) {
         let o = self.get(Field::Offset);
-        (self.hi_mv, self.lo_mv) = (AMPL_MIN_MV / 2, -AMPL_MIN_MV / 2);
+        (self.hi_mv, self.lo_mv) = MIN_LEVELS_MV;
         self.set(Field::Offset, o);
     }
 
@@ -374,10 +390,11 @@ impl GenSettings {
                 self.set(Field::Fall, i64::from(fall_ns));
             }
             Shape::Arb(a) => {
-                self.set(Field::Type, i64::from(a.index()));
+                self.set(Field::Type, i64::from(TypeEntry::Builtin(a).to_u8()));
             }
             Shape::File(n) => {
-                self.set(Field::Type, i64::from(FILE_FIRST) + i64::from(n.clamp(1, 8)) - 1);
+                let slot = TypeEntry::File(n.clamp(1, TypeEntry::FILE_SLOTS));
+                self.set(Field::Type, i64::from(slot.to_u8()));
             }
             // the frequency is the caller's (the Type row's selection sets table_hz, a console GEN
             // keeps its own)
@@ -390,7 +407,7 @@ impl GenSettings {
         }
         // centred first, so the amplitude has its full range; then the offset moves within the
         // limits
-        (self.hi_mv, self.lo_mv) = (AMPL_MIN_MV / 2, -AMPL_MIN_MV / 2);
+        (self.hi_mv, self.lo_mv) = MIN_LEVELS_MV;
         self.reclamp_levels();
         self.set(Field::Ampl, i64::from(g.ampl_mv));
         self.set(Field::Offset, i64::from(g.offset_mv));
