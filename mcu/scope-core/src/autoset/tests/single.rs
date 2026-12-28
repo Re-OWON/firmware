@@ -21,11 +21,9 @@ fn small_ac_on_large_dc_converges_on_screen() {
     // at 200 mV/div with the signal off screen).
     let r200 = VDIV_UV.iter().position(|&v| v == 200_000).unwrap() as u8;
     let def = Setup::default().ch[0].range;
-    for (dc, vpp, r0) in [
-        (2_000_000i64, 400_000i64, def),
-        (5_000_000, 1_000_000, def),
-        (1_000_000, 1_000_000, r200),
-    ] {
+    for (dc, vpp, r0) in
+        [(2_000_000i64, 400_000i64, def), (5_000_000, 1_000_000, def), (1_000_000, 1_000_000, r200)]
+    {
         let mut a = Autoset::new();
         let mut u = Setup::default();
         u.ch[0].range = r0;
@@ -95,10 +93,7 @@ fn clip_limit_from_the_top_code() {
         a.set_top_code(top);
         a.clip
     };
-    assert_eq!(
-        [at(115), at(119), at(124), at(127)],
-        [Some(113), Some(117), Some(117), Some(117)]
-    );
+    assert_eq!([at(115), at(119), at(124), at(127)], [Some(113), Some(117), Some(117), Some(117)]);
     let l = LevelSample { mean_milli_code: 0, p2p: 0, top: 113, base: 113 };
     assert!(l.clipped_at(113) && !l.clipped());
 }
@@ -149,11 +144,7 @@ fn ch_meas_counts_from_the_gnd_marker() {
 fn begin_keeps_the_users_peak() {
     for peak in [false, true] {
         let user = Setup {
-            mode: if peak {
-                crate::setup::AcqMode::Peak
-            } else {
-                crate::setup::AcqMode::Sample
-            },
+            mode: if peak { crate::setup::AcqMode::Peak } else { crate::setup::AcqMode::Sample },
             tb: Tb::S50,
             ..Setup::default()
         };
@@ -466,24 +457,13 @@ fn a_tall_burst_keeps_the_period_of_its_cycles() {
     let last_rise = (9 * 1_000_000_000 / step_ps * 256) as i64;
     let rise = Sums { sum: 0, count: 10 };
     let update = |max: i8, top: i8| crate::measure::Update {
-        levels: SignalLevels {
-            n: 600,
-            min: -max,
-            max,
-            top,
-            base: -top,
-            sum: 0,
-            sq: 0,
-            tone: None,
-        },
+        levels: SignalLevels { n: 600, min: -max, max, top, base: -top, sum: 0, sq: 0, tone: None },
         timing: Some(TimingResult { rising: 10, last_rise, rise, ..TimingResult::default() }),
         run_mean: None,
         stats: crate::measure::StatsRaw { events: 10, ticks: 12_500_000 },
     };
     let tall = ch_meas(&update(50, 50), &s, ChannelId::Ch1);
-    assert!(
-        !tall.hidden && tall.period_ps.is_some_and(|p| p.abs_diff(1_000_000_000) < 1_000_000)
-    );
+    assert!(!tall.hidden && tall.period_ps.is_some_and(|p| p.abs_diff(1_000_000_000) < 1_000_000));
     for (max, top) in [(10, 10), (16, 1)] {
         let noise = ch_meas(&update(max, top), &s, ChannelId::Ch1);
         assert_eq!((noise.hidden, noise.period_ps), (true, Some(10_000_000_000)), "{max}");

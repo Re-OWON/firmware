@@ -199,8 +199,7 @@ fn an_open_input_costs_no_pass_and_no_time() {
                     let open = Input { offset_codes, ..Input::noise(noise_codes) };
                     let user = user_at(1_000_000, tb, [true, true]);
                     let (n, passes, ms) = auto_with(&user, [Input::sine(hz, vpp_uv), open]);
-                    let at =
-                        std::format!("{hz} Hz {vpp_uv} uV tb {tb:?} beside {open:?}: {n:?}");
+                    let at = std::format!("{hz} Hz {vpp_uv} uV tb {tb:?} beside {open:?}: {n:?}");
                     assert_eq!(n.ch[1].range, user.ch[1].range, "{at}");
                     assert!(passes <= most.0 && ms <= most.1, "{passes} passes {ms} ms: {at}");
                 }

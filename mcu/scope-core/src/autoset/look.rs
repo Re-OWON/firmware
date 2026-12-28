@@ -107,7 +107,13 @@ impl Autoset {
     /// While no source shows its period (`seen`): true = the look at channel `ch`, measured as `cm`
     /// at Setup `s`, goes on at the same range until `TB_DEFAULT`. A shorter record of a small
     /// signal shows its noise only, and the counter does not see the signal or counts the noise.
-    pub(super) fn look_waits(&mut self, s: &Setup, ch: ChannelId, cm: &ChMeas, seen: &[Seen; 2]) -> bool {
+    pub(super) fn look_waits(
+        &mut self,
+        s: &Setup,
+        ch: ChannelId,
+        cm: &ChMeas,
+        seen: &[Seen; 2],
+    ) -> bool {
         let c = ch.index();
         let other = seen[ch.other().index()];
         let waits = !(seen[c].real || other.shown)

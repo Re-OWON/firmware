@@ -43,8 +43,7 @@ fn a_signal_too_slow_for_the_counter_is_fitted_beside_a_fast_one() {
 /// read as a period (then `MAX_PASSES` ends AUTO).
 #[test]
 fn a_signal_with_a_period_of_one_pass_is_fitted_beside_a_fast_one() {
-    for (hz, codes) in [(1.1, 14.0), (1.0526, 14.0), (1.0526, 190.0), (1.0, 30.0), (1.0, 80.0)]
-    {
+    for (hz, codes) in [(1.1, 14.0), (1.0526, 14.0), (1.0526, 190.0), (1.0, 30.0), (1.0, 80.0)] {
         slow_signal_is_fitted_beside_a_fast_one(hz, codes, [0, 2, 3], 22_000);
     }
 }
@@ -53,11 +52,9 @@ fn a_signal_with_a_period_of_one_pass_is_fitted_beside_a_fast_one() {
 /// near GND, at the user's, after one longer pass more at most than the fit of both takes.
 #[test]
 fn a_rail_costs_one_longer_pass_at_most() {
-    for (rail_uv, end_uv, passes_of_fit) in [
-        (3.3e6, 500_000, [4, 3, 2]),
-        (-3.3e6, 500_000, [4, 3, 2]),
-        (200e3, 1_000_000, [4, 4, 4]),
-    ] {
+    for (rail_uv, end_uv, passes_of_fit) in
+        [(3.3e6, 500_000, [4, 3, 2]), (-3.3e6, 500_000, [4, 3, 2]), (200e3, 1_000_000, [4, 4, 4])]
+    {
         for (tb, most) in [TB_DEFAULT, Tb::Us5, Tb::Ns200].into_iter().zip(passes_of_fit) {
             for noise_codes in [0, 2, 3] {
                 // a quarter of a cycle that never moves on: the crest
@@ -65,8 +62,7 @@ fn a_rail_costs_one_longer_pass_at_most() {
                 let rail = Input { noise_codes, ..dc };
                 let user = user_at(1_000_000, tb, [true, true]);
                 let (n, passes, ms) = auto_with(&user, [Input::sine(1e6, 200e3), rail]);
-                let at =
-                    std::format!("tb {tb:?} beside {rail:?}: {passes} passes {ms} ms {n:?}");
+                let at = std::format!("tb {tb:?} beside {rail:?}: {passes} passes {ms} ms {n:?}");
                 let end = range_of(end_uv);
                 let centred = centre_pos((rail_uv / 40.0) as i32, 1_000_000, u64::from(end_uv));
                 assert_eq!(n.ch[1].range, end, "{at}");
@@ -102,8 +98,7 @@ fn auto_beside_rail(user_range: u8, c: usize, rail: Input) -> (Setup, u32, std::
 fn rail_is_fitted(rail_uv: f64, c: usize, user_range: u8) {
     let dc = Input { phase: 0.25, ..Input::sine(0.0, 2.0 * rail_uv) };
     let (n, ms, tbs) = auto_beside_rail(user_range, c, dc);
-    let at =
-        std::format!("{rail_uv} uV on ch{c} from range {user_range}: {n:?}, {ms} ms {tbs:?}");
+    let at = std::format!("{rail_uv} uV on ch{c} from range {user_range}: {n:?}, {ms} ms {tbs:?}");
     // 0.33 div at 10 V/div is flat near GND: the range stays, as at 1 V/div with 200 mV
     // (`a_rail_costs_one_longer_pass_at_most`)
     let end = if user_range == RANGE_MAX { RANGE_MAX } else { range_of(500_000) };
@@ -187,8 +182,7 @@ fn a_slow_signal_that_always_clips_ends_at_the_largest_range() {
 #[test]
 fn noise_on_a_slow_signal_does_not_become_the_source() {
     let fast = Input::sine(1e3, 20e3);
-    for (tb, phase) in [(Tb::Ms1, 0.405), (Tb::Ms1, 0.905), (Tb::Us5, 0.405), (Tb::Us5, 0.905)]
-    {
+    for (tb, phase) in [(Tb::Ms1, 0.405), (Tb::Ms1, 0.905), (Tb::Us5, 0.405), (Tb::Us5, 0.905)] {
         let slow = Input { phase, noise_codes: 4, ..Input::sine(1.0526, 320e3) };
         let (n, passes, ms) = auto_with(&user_at(100_000, tb, [true, true]), [fast, slow]);
         let at = std::format!("tb {tb:?} phase {phase}: {passes} passes {ms} ms {n:?}");

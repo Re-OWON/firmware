@@ -41,8 +41,7 @@ fn a_signal_at_the_limit_of_a_range_does_not_flip_between_two() {
     for range in RANGE_MIN..RANGE_MAX {
         let vdiv = vdiv_uv(range);
         let sine = Input::sine(1e3, f64::from(5 * vdiv));
-        let rail =
-            Input { offset_codes: 0.7, dc_uv: f64::from(7 * vdiv), ..Input::sine(0.0, 0.0) };
+        let rail = Input { offset_codes: 0.7, dc_uv: f64::from(7 * vdiv), ..Input::sine(0.0, 0.0) };
         for (input, pair) in [(sine, false), (sine, true), (rail, false)] {
             let user = user_at(vdiv_uv(range + 1), TB_DEFAULT, [true, pair]);
             let (n, passes, _) = auto_with(&user, [input, small]);
@@ -64,8 +63,7 @@ fn both_channels_fitted(hz: [f64; 2], vdiv: [u32; 2], tb: Tb, src: ChannelId) {
         user.ch[c].pos = 40;
     }
     let (n, passes, ms) = auto_from(&user, hz.map(|f| (f, 2e6)));
-    let at =
-        std::format!("{hz:?} Hz at {vdiv:?} uV/div, tb {tb:?}: {passes} passes {ms} ms {n:?}");
+    let at = std::format!("{hz:?} Hz at {vdiv:?} uV/div, tb {tb:?}: {passes} passes {ms} ms {n:?}");
     assert_eq!([n.ch[0].range, n.ch[1].range], [range_of(1_000_000); 2], "range: {at}");
     assert!(shown_apart(&n, [(-1e6, 1e6); 2]), "position: {at}");
     let period = (1e12 / hz[src.index()]) as u64;
@@ -154,8 +152,7 @@ fn a_hidden_channel_that_never_settles_ends_at_the_sources_timebase() {
                 Step::Done(n) => break n,
             }
         };
-        let ends_at_limit =
-            if clips { end.ch[1].range == RANGE_MAX } else { a.pass == MAX_PASSES };
+        let ends_at_limit = if clips { end.ch[1].range == RANGE_MAX } else { a.pass == MAX_PASSES };
         assert!(ends_at_limit, "clips {clips}: {} passes {end:?}", a.pass);
         assert_eq!((end.tb, end.trig_source), (fit_tb(1_000_000), ChannelId::Ch1));
     }
@@ -210,8 +207,7 @@ fn slow_and_mixed_sines_converge() {
     for tb in [Tb::Us500, Tb::Us5] {
         let (n, passes) = auto_on(tb, [(1e6, 2e6), (100.0, 2e6)]);
         assert!(
-            passes < MAX_PASSES
-                && [1e6, 100.0].map(|f| fit_tb((1e12 / f) as u64)).contains(&n.tb),
+            passes < MAX_PASSES && [1e6, 100.0].map(|f| fit_tb((1e12 / f) as u64)).contains(&n.tb),
             "tb {:?} {passes} passes",
             n.tb
         );

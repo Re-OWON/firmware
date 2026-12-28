@@ -27,7 +27,12 @@ impl Autoset {
     /// `fit_slow` beside a channel with a period. The pass at `TB_SLOW` comes last and measures a
     /// slow signal again, but where the counter counts the noise it can be a fast one of which the
     /// record `cm` shows no period: that is looked at first, taller at a smaller range.
-    pub(super) fn fit_slow_beside(&self, s: &Setup, ch: ChannelId, cm: &ChMeas) -> (Channel, Refit) {
+    pub(super) fn fit_slow_beside(
+        &self,
+        s: &Setup,
+        ch: ChannelId,
+        cm: &ChMeas,
+    ) -> (Channel, Refit) {
         let (n, _) = self.fit_slow(s, ch, cm);
         let look = n.range < s.ch[ch.index()].range && cm.noise_counts(s, ch);
         (n, if look { Refit::Look } else { Refit::Settled })

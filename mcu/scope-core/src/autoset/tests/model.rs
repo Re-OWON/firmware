@@ -136,11 +136,8 @@ impl Input {
         });
         let noise = f64::from(noise_codes);
         let beyond = (noise / ((2.0 * amp + noise) / 4.0) - 1.0).max(0.0);
-        let (swing, hz) = if amp == 0.0 {
-            (noise, 20e6)
-        } else {
-            (2.0 * amp, self.hz + 45e3 * beyond.powi(4))
-        };
+        let (swing, hz) =
+            if amp == 0.0 { (noise, 20e6) } else { (2.0 * amp, self.hz + 45e3 * beyond.powi(4)) };
         let events = if swing >= 16.0 && hz * f64::from(1u32 << 26) >= 125e6 {
             (f64::from(1u32 << 23) / 125e6 * hz).max(1.0) as u32
         } else {
