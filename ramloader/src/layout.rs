@@ -193,7 +193,7 @@ pub const fn read_ok(area: Area, offset: u32, len: u32) -> bool {
 }
 
 /// An erase of whole units: `len` bytes at `offset` of the area. SPI1 blocks also pass
-/// `fpgamap::image::erase_ok`, the rule of the app.
+/// `fpga_image::erase_ok`.
 pub const fn erase_ok(area: Area, offset: u32, len: u32, grant: Grant) -> bool {
     let spec = spec(area);
     if !grant.ours
@@ -219,7 +219,7 @@ pub const fn erase_ok(area: Area, offset: u32, len: u32, grant: Grant) -> bool {
 }
 
 /// One program command of `len` bytes at `offset`: a word of the internal flash, up to one page
-/// of the drive, or what `fpgamap::image::program_ok` allows on SPI1. The area's erase rule is the
+/// of the drive, or what `fpga_image::program_ok` allows on SPI1. The area's erase rule is the
 /// one that decides which area may be written at all.
 pub const fn program_ok(area: Area, offset: u32, len: u32, grant: Grant) -> bool {
     let spec = spec(area);
