@@ -2157,6 +2157,8 @@ mod tests {
     }
 
     /// Ten cycles of 1 kHz in 100 ms: the counter gives their mean rate, a tall record the period.
+    /// Noise on a part of a slope is as tall, but its levels are 2 codes apart: with its period
+    /// AUTO would end at 50 ns/div.
     #[test]
     fn a_tall_burst_keeps_the_period_of_its_cycles() {
         use crate::meas_stream::{SignalLevels, Sums, TimingResult};
@@ -2164,11 +2166,11 @@ mod tests {
         let step_ps = 1_000_000_000_000_000 / s.acq().derive().rate_milli_sps();
         let last_rise = (9 * 1_000_000_000 / step_ps * 256) as i64;
         let rise = Sums { sum: 0, count: 10 };
-        let update = |top: i8| crate::measure::Update {
+        let update = |max: i8, top: i8| crate::measure::Update {
             levels: SignalLevels {
                 n: 600,
-                min: -top,
-                max: top,
+                min: -max,
+                max,
                 top,
                 base: -top,
                 sum: 0,
@@ -2179,11 +2181,13 @@ mod tests {
             run_mean: None,
             stats: crate::measure::StatsRaw { events: 10, ticks: 12_500_000 },
         };
-        let tall = ch_meas(&update(50), &s, ChannelId::Ch1);
+        let tall = ch_meas(&update(50, 50), &s, ChannelId::Ch1);
         assert!(
             !tall.hidden && tall.period_ps.is_some_and(|p| p.abs_diff(1_000_000_000) < 1_000_000)
         );
-        let low = ch_meas(&update(10), &s, ChannelId::Ch1);
-        assert_eq!((low.hidden, low.period_ps), (true, Some(10_000_000_000)));
+        for (max, top) in [(10, 10), (16, 1)] {
+            let noise = ch_meas(&update(max, top), &s, ChannelId::Ch1);
+            assert_eq!((noise.hidden, noise.period_ps), (true, Some(10_000_000_000)), "{max}");
+        }
     }
 }
