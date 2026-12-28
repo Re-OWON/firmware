@@ -34,12 +34,11 @@ O=fpga/build/v3stim/v3; M=fpga/build/v3stim/models; mkdir -p $O $M/plain $M/gate
 # first and are slow on the plain model)
 sed -n '1,/^N /p;$p' $D/ui_shot.lst > $M/ui_shot_window.lst
 MODEL_LISTS="$D/seg_single.lst $D/ser_uart.lst $M/ui_shot_window.lst"
-PY="python3.withPackages(ps: [ps.unicorn ps.numpy])"
 OK=0; N=0
 # lists in parallel (each may simulate up to the 1.5 s READY bound), from one nix-shell; judged
 # after all finished
 export D O M MODEL_LISTS
-nix-shell -p "$PY" --run '
+nix-shell -p python3 --run '
 for L in $D/*.lst; do
   B=$(basename $L .lst); python3 fpga/verify/v3stim/replay.py $L $O/$B.pkl > $O/$B.log 2>&1 &
 done
@@ -60,12 +59,13 @@ for L in $D/*.lst; do
 done
 # truth rows (truth.py compares with the stimulus ramp itself) on the pickles and the judge's own
 # selftest, in the same Python environment as the replay; logs $O/truth.log, $O/truth_selftest.log
-TR=$(nix-shell -p "$PY" --run "python3 -I fpga/verify/v3stim/truth.py $O" 2>&1 | tee $O/truth.log | grep '^VERDICT v3stim-truth ' | tail -1) || true
-TS=$(nix-shell -p "$PY" --run "python3 -I fpga/verify/v3stim/truth_selftest.py" 2>&1 | tee $O/truth_selftest.log | grep -o '^SELFTEST [A-Z]*' | tail -1) || true
+TR=$(nix-shell -p python3 --run "python3 -I fpga/verify/v3stim/truth.py $O" 2>&1 | tee $O/truth.log | grep '^VERDICT v3stim-truth ' | tail -1) || true
+TS=$(nix-shell -p python3 --run "python3 -I fpga/verify/v3stim/truth_selftest.py" 2>&1 | tee $O/truth_selftest.log \
+  | grep -o '^SELFTEST [A-Z]*' | tail -1) || true
 echo "truth: ${TR:-no 'VERDICT v3stim-truth' line ($O/truth.log)}; selftest: ${TS:-no SELFTEST line ($O/truth_selftest.log)}"
 TRUTH=$(echo "$TR" | sed -n 's/^VERDICT v3stim-truth [A-Z]* rows=\([0-9]*\/[0-9]*\).*/\1/p'); SELF=${TS#SELFTEST }
 # the model row; its lines name list, field and index of the first difference
-MC=0; nix-shell -p "$PY" --run "python3 -I fpga/verify/v3stim/model_compare.py $M/plain $M/gated $(basename -a -s .lst $MODEL_LISTS | paste -sd' ')" \
+MC=0; nix-shell -p python3 --run "python3 -I fpga/verify/v3stim/model_compare.py $M/plain $M/gated $(basename -a -s .lst $MODEL_LISTS | paste -sd' ')" \
   > $M/compare.log 2>&1 || MC=$?
 cat $M/compare.log
 for F in $M/*/*.log; do conserved $F || { MC=1; echo "MODELS replay not conserved: $F: $(tail -1 $F)"; }; done
