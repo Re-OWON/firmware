@@ -351,10 +351,15 @@ impl ModRun {
         *self = ModRun { dirty: true, ..ModRun::default() };
     }
 
-    /// The rows wait for a sync: after `dirty`, or `m` is not what the last one wrote.
+    /// The rows wait for a sync: after `dirty`, or `m` is not what the last one wrote. A `match`,
+    /// no closure: fw/memory.x puts the functions of this module into the slow flash, and `pass`
+    /// compares in every main-loop pass.
     #[inline(always)]
     fn sync_due(&self, m: &GenMod) -> bool {
-        self.dirty || self.synced.as_ref().is_some_and(|synced| synced != m)
+        match &self.synced {
+            Some(synced) => self.dirty || synced != m,
+            None => self.dirty,
+        }
     }
 
     /// Once per pass: a test of the state unless a sync is due or the slope table is being written.
