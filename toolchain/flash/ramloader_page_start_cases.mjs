@@ -6,23 +6,24 @@ import RLStart from "./rl_start.js";
 import {makeImage, uncheckedImage} from "./rl_start_fake.mjs";
 import {PAGE_PIN, newUnit, controllerOn, fileOf, sha256, ok, blockedWith, test, same, html} from "./ramloader_page_harness.mjs";
 
-const {START, STARTERS, RESCUE_REFUSALS} = RLStart;
+const {STARTERS, RESCUE_REFUSALS} = RLStart;
 const NEXT = {
   app: "The scope runs the Re:OWON firmware. Choose the loader file, then press Start the loader.",
   rescue: "The scope is in rescue mode. Choose the loader file, then press Start the loader.",
 };
 const CHOOSE_AGAIN = "The loader runs. Press Connect once more and choose the scope again: it is a new port now.";
 
-// A page whose pin names `image`, connected to the port of `starter`. `lines`: the lines it said it sent.
+// A page whose pin names `image`, connected to the port of `starter`. `lines`: the lines it said it sent; `waits`: the times it said it waits.
 async function starterPage(starter, {image = makeImage(), ...faults} = {}) {
-  const rig = await newUnit(), lines = new Set(), console = rig.startsFrom(starter, faults);
+  const rig = await newUnit(), lines = new Set(), waits = [], console = rig.startsFrom(starter, faults);
   const c = controllerOn(rig, {pin: JSON.stringify({...JSON.parse(PAGE_PIN), sha256: sha256(image)}),
-    onChange: ({progress}) => { if (progress && progress.what === "loader") lines.add(`${progress.done} of ${progress.total}`); }});
+    onChange: ({progress}) => { if (progress && progress.what === "loader") lines.add(`${progress.done} of ${progress.total}`);
+      if (progress && progress.what === "loader-wait") waits.push(rig.clock.now()); }});
   ok(await rig.run(c.connect()));
   assert.equal(c.state.link, starter.name);
   assert.equal(RL.nextStep(c.state).text, NEXT[starter.name]);
   blockedWith(await c.startLoader(), "Choose the loader file first.");
-  return {rig, c, console, image, lines};
+  return {rig, c, console, image, lines, waits};
 }
 
 test("start: a loader port that the browser lists says HELLO with no further click, from the app and from the rescue", async () => {
@@ -40,12 +41,25 @@ test("start: a loader port that the browser lists says HELLO with no further cli
   }
 });
 
-test("start: a loader port that the browser does not list asks for a second Connect at once", async () => {
+test("start: a loader port that the browser lists 1 s after the old one vanished says HELLO with no further click", async () => {
   for (const starter of Object.values(STARTERS)) {
-    const {rig, c, image} = await starterPage(starter), t0 = rig.clock.now();
+    const {rig, c, console, image, waits} = await starterPage(starter);
+    Object.assign(rig.serial, {known: true, listedAfterS: 1});
     ok(await c.chooseLoaderFile(fileOf("loader.bin", image)));
     ok(await rig.run(c.startLoader()));
-    assert.ok(rig.clock.now() - t0 < START.GO_REPLY_S + 1, "no wait for the port");
+    assert.deepEqual([c.state.link, rig.serial.requests.length], ["connected", 1]);
+    const waited = rig.clock.now() - console.lostAt;
+    assert.ok(waits[0] - console.lostAt < 0.1 && waited >= 1 && waited < 1.5, `HELLO after ${waited} s`);
+  }
+});
+
+test("start: a loader port that the browser never lists asks for a second Connect after 3 s", async () => {
+  for (const starter of Object.values(STARTERS)) {
+    const {rig, c, console, image, waits} = await starterPage(starter);
+    ok(await c.chooseLoaderFile(fileOf("loader.bin", image)));
+    ok(await rig.run(c.startLoader()));
+    const waited = rig.clock.now() - console.lostAt;
+    assert.ok(waits[0] - console.lostAt < 0.1 && waited >= 3 && waited < 3.5, `the sentence after ${waited} s`);
     assert.equal(c.state.link, "started");
     assert.equal(RL.nextStep(c.state).text, CHOOSE_AGAIN);
     ok(await rig.run(c.connect()));
@@ -85,5 +99,6 @@ test("start: an error answer of RAMLOADGO shows its sentence, the flash is untou
 test("sentences: the card Connect and the progress of the start", () => {
   for (const sentence of ["Connect the scope with the USB cable and switch it on. Press Connect and choose the scope in the list of the browser.",
     "Scope with the original firmware", "Start the loader with the command line tool first, then press Connect.",
-    "Sending the loader to the scope: ${p.done} of ${p.total} lines."]) assert.equal(html.split(sentence).length, 2, sentence);
+    "Sending the loader to the scope: ${p.done} of ${p.total} lines.",
+    "The loader is sent. The page waits until it runs on the scope."]) assert.equal(html.split(sentence).length, 2, sentence);
 });

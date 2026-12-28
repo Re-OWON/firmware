@@ -268,7 +268,7 @@ const SWITCH_OFF_ON = "Switch the scope off and on: it then runs the new firmwar
    null), busy (null or the name of the running action), afterCommit
    (COMMIT sent, STATUS not read yet), unwritten (what an install still owes after its bootloader: null, "app" = the app and maybe more,
    "rest" = other files), backup (none|saved|proven|stale), unfreeze, bootConfirmed, files {area: {name, length}}, upp ({name, areas} or null),
-   unit, status, progress ({what, area, done, total}; what "loader": lines of the loader file), message, error ({text, now, todo}), written (the areas of the last install), ended (the
+   unit, status, progress ({what, area, done, total}; what "loader": lines of the loader file; "loader-wait": its port is waited for), message, error ({text, now, todo}), written (the areas of the last install), ended (the
    end sentence of an install or null), fileProblem (what is wrong with the chosen files, as far as the unit is known, or null). */
 class Controller {
   constructor({serial, clock, folderSupported, download, onChange = () => {}, date = isoDate, pin = null}) {
@@ -401,7 +401,8 @@ class Controller {
   startLoader() {
     return this.act("startLoader", async () => {
       const onLine = (done, total) => this.set({progress: {what: "loader", area: null, done, total}});
-      if (await startLoader(this.port, this.state.link, this.loaderImage, onLine)) return this.greetLoader();
+      const onWait = () => this.set({progress: {what: "loader-wait", area: null, done: 0, total: 0}});
+      if (await startLoader(this.port, this.state.link, this.loaderImage, {onLine, onWait})) return this.greetLoader();
       await this.closePort();
       this.set({link: "started"});
     });

@@ -103,7 +103,7 @@ export function makeHarness({RL, ORACLE, program, dir}) {
 
   // The port of our app or of the rescue: the console `fake` behind the streams. The port is lost when the starter leaves the USB.
   class ConsolePort extends FakePort {
-    constructor(rig, starter, faults) { super(rig); this.usb = starter.usb; this.fake = new FakeConsole(starter, rig.clock, faults); }
+    constructor(rig, starter, faults) { super(rig); this.lostAt = null; this.usb = starter.usb; this.fake = new FakeConsole(starter, rig.clock, faults); }
     getInfo() { return {usbVendorId: this.usb.vendor, usbProductId: this.usb.product}; }
 
     async open(options) {
@@ -113,15 +113,16 @@ export function makeHarness({RL, ORACLE, program, dir}) {
       this.writable = new WritableStream({write: async (chunk) => {
         try { await this.fake.send(chunk); this.deliver(await this.fake.receive(0)); } catch (err) {
           if (!(err instanceof RL.LinkLost)) throw err;
-          this.unplug();
+          this.unplug(); this.lostAt = this.rig.clock.now();
         }
       }});
     }
   }
 
-  // The scope has one port at a time: the one of the starter (`console`, null: none) until that is lost, then the loader's.
+  /* The scope has one port at a time: the one of the starter (`console`, null: none) until that is lost, then the loader's, which getPorts
+     lists `listedAfterS` later when the user has allowed it (`known`). */
   class FakeSerial {
-    constructor(rig) { this.rig = rig; this.port = new FakePort(rig); this.console = null; this.offered = true; this.known = false; this.requests = []; }
+    constructor(rig) { this.rig = rig; this.port = new FakePort(rig); this.console = null; this.offered = true; this.known = false; this.listedAfterS = 0; this.requests = []; }
     async requestPort(options) {
       this.requests.push(options);
       if (!this.offered) throw new DOMException("No port selected by the user.", "NotFoundError");
@@ -129,7 +130,8 @@ export function makeHarness({RL, ORACLE, program, dir}) {
       this.known = true;
       return this.port;
     }
-    async getPorts() { return this.known && !this.starting() ? [this.port] : []; }
+    async getPorts() { return this.known && !this.starting() && this.appeared() ? [this.port] : []; }
+    appeared() { return this.console === null || this.rig.clock.now() >= this.console.lostAt + this.listedAfterS; }
     starting() { return this.console !== null && !this.console.lost; }
     // the unit was plugged in again: the browser hands out a new object for the same device
     replug() { this.port = new FakePort(this.rig); }
