@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Host test of chip/pll_post.py, pll_run.py and pll_ref_cmp.py on small made-up runs (no tool run,
+"""Host test of the per-seed PLL check and its reference comparison on small made-up runs (no tool,
 no factory file, nothing written outside a temporary directory; cwd = any). A run has PLL0 at X0Y0
 and PLL3 at one of three places: "y0" = X40Y0 (its pad over a global clock), "y71" = X0Y71 (its pad
 directly), "arm" = X40Y71 (the pad-T7 arm). Each case damages one file or takes a reference design
@@ -199,7 +199,7 @@ def workdir(base, refs, absent):
 
 
 def execute(place="y0", damage=None, absent=(), call=analyzer):
-    """-> (exit code, output) of pll_post.py on a fresh run; damage(run directory) changes files
+    """-> (exit code, output) of the check on a fresh run; damage(run directory) changes files
     before it"""
     with tempfile.TemporaryDirectory() as tmp:
         run, refs = tmp + "/s7pnr_s1", references(place)

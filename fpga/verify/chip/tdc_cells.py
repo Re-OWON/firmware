@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Pre-placement gate of the unit-test image (HDS_IMAGE=unit; light; called by chip/flow_build.sh):
+"""Pre-placement gate of the unit-test image (HDS_IMAGE=unit; run by the chip flow after synthesis):
 the TDC test structures survive synthesis as built, on the legalized synth.json. Checks: 16 distinct
 LUT4 cells (ut_tdc_lut0..7 / fan0..3 / dsplut0..3), 64 DFF (ut_tdc_fanI_loadJ), 7 capture DFF
 ut_tdc_cap_{half,lut,carry, fan,bram,dsp,ref} with 6 distinct D nets (half and ref take the launch

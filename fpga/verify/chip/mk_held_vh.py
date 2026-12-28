@@ -1,10 +1,10 @@
-# Chip tb helper (cwd = the directory that holds the package hds307s, Amaranth venv; run by
-# chip/verify.sh for every emitted chip, damaged ones too): writes held_regs.vh in OUT, included by
+# Chip tb helper (cwd = the directory that holds the package hds307s, Amaranth venv; the chip check
+# runs it for every emitted chip, damaged ones too): writes held_regs.vh in OUT, included by
 # tb_reset.vh. For every register of the core it compares the value with its start value (init) on
 # each clock while the domain is held, and sets moved_<block> on the first difference. Registers
 # read under a valid bit (noreset.read_under) are left out. The list is the elaborated chip itself,
-# under the Verilog names. A register without a reset that noreset.py does not name stops this
-# script, as does a valid bit without a reset. Not seen here: chip/README.md.
+# under the Verilog names. A register without a reset that the marks of hds307s.noreset do not name
+# stops this script, as does a valid bit without a reset. Not seen here: chip/README.md.
 #   HDS_IMAGE=product|debug|unit python verify/chip/mk_held_vh.py OUT
 import os, sys
 sys.path.insert(0, os.getcwd())

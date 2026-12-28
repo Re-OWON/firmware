@@ -1,12 +1,11 @@
 #!/usr/bin/env python3
-"""Pad electrical gate (light; called by chip/pnr.sh per seed): the IOL electrical terms of the run
-(<run>/decoded.json, the term list of eg4_bitgen) equal the own pad table pad_table() of
-fpga/hds307s/pins.py per ball.
-    pad_table_check.py DECODED.json [--damage NET:KEY=VAL] | --selftest      last line PAD_TABLE_CHECK PASS|FAIL
---damage alters one table value before the compare (must FAIL on a passing run); --selftest checks a
-synthetic decode built from the table (PASS), one value altered (FAIL) and one extra electrical term
-(FAIL). Needs toolchain/prjeagle_env.py and toolchain/data/pins.csv: a tree without them runs neither.
-Ball to site mapping, expected keys and the reason for the bitgen term list: chip/README.md."""
+"""Pad electrical gate, run per seed by the chip flow: the IOL electrical terms of the run
+(<run>/decoded.json, the term list of the bitgen) equal the own pad table (hds307s.pins) per ball.
+    pad_table_check.py DECODED.json [--damage NET:KEY=VAL] | --selftest
+Last line PAD_TABLE_CHECK PASS|FAIL. --damage alters one table value before the compare (must FAIL
+on a passing run); --selftest checks a synthetic decode built from the table (PASS), one value
+altered (FAIL) and one extra electrical term (FAIL). A tree without the prjeagle setup or the pin
+list of toolchain/ runs neither. Mapping, expected keys, why the bitgen list: chip/README.md."""
 import argparse
 import csv
 import json

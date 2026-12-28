@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Optional comparison of the PLLs of a run with reference designs; called by chip/pll_post.py after
-its rules (a module). Reads toolchain/ext/simtest/<oracle>_<site>/t.bin (designs built with the
-vendor tool, TD) and toolchain/ext/stock307/fpga.bin (the factory image); both are not published. A
+"""Optional comparison of the PLLs of a run with reference designs; the per-seed PLL check calls it
+after its rules (a module). Reads toolchain/ext/simtest/<oracle>_<site>/t.bin (designs built with
+the vendor tool, TD) and toolchain/ext/stock307/fpga.bin (the factory image), neither published. A
 file that is absent: its comparison is skipped and named in the one line "comparison not run:
 <files>"; that is no failure. A file that is there must be the right one, decode, and match: a
 difference is declared here or fails the seed. Writes the decoded references to

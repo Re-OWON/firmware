@@ -3,9 +3,9 @@
 design: per register input, the slowest path pad exmc_nwe -> clock pin plus the hold time of the
 input, minus the fastest path from any other pad to that input. The bus master keeps data, address
 and NE0 at least that long after NWE rises.
-    python3 fpga/verify/chip/nwe_hold.py NETLIST.v dec.sdf [LIMIT_NS]   (default 4.0; flow_seed.sh writes both)
+    python3 fpga/verify/chip/nwe_hold.py NETLIST.v dec.sdf [LIMIT_NS]   (default 4.0)
     python3 fpga/verify/chip/nwe_hold.py --selftest
-Clock delays are the slow corner, data delays the fast corner of the same file (pessimistic).
+Clock delays are the slow corner, data delays the fast corner of dec.sdf (pessimistic).
 Last line NWE_HOLD PASS|FAIL; no register found, or one without a pad path = FAIL."""
 import re
 import sys

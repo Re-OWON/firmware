@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""The loaded files of one place-and-route run and the questions that chip/pll_post.py (the rules)
-and chip/pll_ref_cmp.py (the optional comparison) ask about them. A module, no script (cwd =
-hds307s/). Reads, all below the run directory: tiles/decoded.json + tiles/tiles.txt + nl/*.json (the
-decoded bitstream), routed.json, synth.json; and the chip database meta file. Writes nothing."""
+"""The loaded files of one place-and-route run and the questions that the PLL rules and the optional
+reference comparison ask about them. A module, no script (cwd = hds307s/). Reads, all below the run
+directory: tiles/decoded.json + tiles/tiles.txt + nl/*.json (the decoded bitstream), routed.json,
+synth.json; and the chip database meta file. Writes nothing."""
 import json
 import os
 import re
@@ -221,6 +221,6 @@ class Run:
 
     def on_t7_arm(self, pll):
         """the term, the cell and the site of the pad-T7 arm (whether the pad is right is a rule of
-        pll_post.py)"""
+        the per-seed PLL check)"""
         return (pll.name == ARM_PLL and pll.site == ARM_SITE
                 and "ARCVAL(REFCLK,REFCLK_10)" in pll.terms)

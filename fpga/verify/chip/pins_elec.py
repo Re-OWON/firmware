@@ -1,12 +1,11 @@
 #!/usr/bin/env python3
-"""Pad electrical keys from our own pad table (light; called by chip/flow_build.sh).
-pins.txt ("net ball" lines) gets IOTYPE / DRIVE / SLEWRATE / PULLMODE of pad_table() of
-fpga/hds307s/pins.py per net (keys != UNSET, in PIN_FILE_KEYS order); the whole row incl. SRMODE
-goes to PADS.json ({ball: {"net", "MODE", IOTYPE, DRIVE, SLEWRATE, PULLMODE, SRMODE}}, UNSET = "-" =
-no term) for eg4_bitgen --pads.
-Usage: pins_elec.py PINS.txt PADS.json [--from-csv PINS.csv]   (rewrites PINS.txt, writes PADS.json; one count line;
---from-csv: PINS.txt is first written as the "net ball" lines of the rows of PINS.csv that have a net)
-Why SRMODE stays out of the pin file, and what is read: chip/README.md."""
+"""Pad electrical keys from our own pad table, run by the chip flow before place and route.
+PINS.txt ("net ball" lines) gets IOTYPE / DRIVE / SLEWRATE / PULLMODE of pad_table() of hds307s.pins
+per net (keys != UNSET, in PIN_FILE_KEYS order); the whole row incl. SRMODE goes to PADS.json
+({ball: {"net", "MODE", IOTYPE, DRIVE, SLEWRATE, PULLMODE, SRMODE}}, UNSET = "-" = no term) for the
+option --pads of the bitgen. Usage: pins_elec.py PINS.txt PADS.json [--from-csv PINS.csv] (rewrites
+PINS.txt, prints one count line; --from-csv: PINS.txt is first written as the "net ball" lines of
+the rows of PINS.csv that have a net). Why SRMODE stays out of the pin file: chip/README.md."""
 import csv
 import json
 import os

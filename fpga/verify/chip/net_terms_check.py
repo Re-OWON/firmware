@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Cell parameters and ties between synthesis and bitstream, run per seed by the chip flow. Reads the
-decode of the bits of fpga.bin (RUN_DIR/tiles/decoded.json), not the term list that the bitgen wrote
-(RUN_DIR/decoded.json), because a term of that list is no proof of a bit. What it checks, its rules
-and tables: fpga/verify/chip/README.md. Usage: net_terms_check RUN_DIR [--bram DIR] | --synth S.json
---routed R.json --decoded D.json --bram DIR | --selftest. Last line NET_TERMS_CHECK PASS|FAIL
+"""Cell parameters and ties between synthesis and bitstream, run per seed by the chip flow. Reads
+the decode of the bits of fpga.bin (RUN_DIR/tiles/decoded.json), not the term list that the bitgen
+wrote (RUN_DIR/decoded.json), because a term of that list is no proof of a bit. What it checks, its
+rules and tables: fpga/verify/chip/README.md. Usage: net_terms_check RUN_DIR [--bram DIR] | --synth
+S.json --routed R.json --decoded D.json --bram DIR | --selftest. Last line NET_TERMS_CHECK PASS|FAIL
 (--selftest: NET_TERMS_CHECK SELFTEST PASS|FAIL)."""
 import argparse
 import collections
@@ -242,7 +242,7 @@ def check_ties(routed, out):
 
 
 def init_int(v):
-    """Value of an INIT_xx / INITP_xx parameter as the generator reads it (prjeagle bitgen.py,
+    """Value of an INIT_xx / INITP_xx parameter as the generator reads it (prjeagle.bitgen,
     function param_int): a binary string MSB first (x / z = 0), else an integer."""
     if isinstance(v, int):
         return v
@@ -423,7 +423,7 @@ def fixture():
     # start content of the block RAMs: INIT_xx / INITP_xx parameters (random bits per cell, seeded
     # by the cell name; the first 9K cell all-zero INIT = a zero block, the last 9K cell no INIT
     # parameter at all), RID / WID selectors in its decoded tile, and the dumped blocks. Id rule of
-    # prjeagle bitgen.py, function assign_init_blocks: the 9K cells from id 4 in cell-name order,
+    # prjeagle.bitgen, function assign_init_blocks: the 9K cells from id 4 in cell-name order,
     # then the 32K cells on the next multiples of 4 (a cell without INIT still gets an id). The
     # layout is packed by the same expected_blocks() the check uses: the independent evidence is the
     # known-answer case of selftest() and the check on real decodes of build runs; the damage cases
@@ -482,7 +482,7 @@ def fixture():
 
 
 def run_dir_cases():
-    """The gate as chip/pnr.sh calls it, on a run directory whose bitgen list has every term:
+    """The gate as the seed flow calls it, on a run directory whose bitgen list has every term:
     [(label, passed, wanted)]."""
     synth, routed, bits, blocks, _ = fixture()
     listed = copy.deepcopy(bits)
@@ -620,7 +620,7 @@ def selftest():
         w[word] ^= 1 << bit
         return pack_words(w)
 
-    # known answer worked by hand from the layout comment of prjeagle bitgen.py (not computed by
+    # known answer worked by hand from the layout comment of prjeagle.bitgen (not computed by
     # expected_blocks): INIT_00 bit 0 = byte 0 bit 0 = word 0 bit 0 (word 0 = 0b000000001); INITP_00
     # bit 1 = word 1 bit 8 (0b100000000); INIT_1F bit 255 = byte 1023 bit 7 = word 1023 bit 7
     # (0b010000000). Words packed 9 bits each, word 0 first: 000000001 100000000 ... = bytes 00 C0

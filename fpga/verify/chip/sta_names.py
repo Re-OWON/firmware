@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Name the STA endpoints of a free-placement chip run (light; called by chip/pnr.sh per seed).
+"""Name the STA endpoints of a free-placement chip run (run per seed by the chip flow).
 prjeagle.sta.analyze writes slice / BRAM sites (x18y1_s2 mi[1], emb_x32y63_0 ...); the register name
 of a site comes from routed.json (NEXTPNR_BEL of the per-BEL cells: slice S pin index k = FF(2S+k)).
 Prints per clock: endpoints, failing, then the worst endpoints grouped by register name without the
@@ -59,11 +59,10 @@ for r in rows:
     doms.setdefault(r[1], []).append(r)
 # PLLs placed on other sites than the reference decode's put its clock names on the wrong nets: e.g.
 # 59 cap125 endpoints and "0 failing" = a void STA, never a timing closure. So the domains are named
-# by their decoded names at the PLACED site (pll_post.py writes sta_domains.json next to
-# routed.json),
-# with no fallback to fixed names: both files are required, and every domain needs >= half as many
-# endpoints as cell inputs on its PLL output (sta_loads.json; a void run had 59 endpoints for ~8000
-# loads, real runs >= 1.2x)
+# by their decoded names at the PLACED site (the PLL check writes sta_domains.json next to
+# routed.json), with no fallback to fixed names: both files are required, and every domain needs
+# >= half as many endpoints as cell inputs on its PLL output (sta_loads.json; a void run had 59
+# endpoints for ~8000 loads, real runs >= 1.2x)
 dm_f, ld_f = (os.path.join(os.path.dirname(rf), f) for f in ("sta_domains.json", "sta_loads.json"))
 if not (os.path.exists(dm_f) and os.path.exists(ld_f)):
     print("STA_NAMES VOID: %s / %s missing (pll_post.py writes them)" % (dm_f, ld_f))

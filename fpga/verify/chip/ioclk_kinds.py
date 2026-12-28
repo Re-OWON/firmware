@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""IO-register clock kind per pad net from a decode (tiles/decoded.json), shared by pll_post.py
-(IOCLK lines of pll_post.txt) and the package diff. A clocked IOL register has a DO_DFFMODE /
+"""IO-register clock kind per pad net from a decode (tiles/decoded.json), used by the per-seed PLL
+check (IOCLK lines of pll_post.txt) and the package diff. A clocked IOL register has a DO_DFFMODE /
 ODDRMODE (output) or IN_DFFMODE / IDDRMODE (input) property; its clock kind is the source of its
 [io][sp]clkswi<k> arc: clk<n> = tileclk, iogclk<n> = iogclk, ioclkbkclko = ioclkbk. Without such an
 arc it keeps the tile clock the decode does not name: kind tileclk-default (the ADC IDDR bits 0-9
 sit on it). Pad net name = the decoded PAD cell pad_<tile>_<site>, site = IOL index k.
-    ioclk_kinds.py DECODED_JSON     prints the pll_post IOCLK lines of a decode
+    ioclk_kinds.py DECODED_JSON     prints the IOCLK lines of a decode
     ioclk_kinds.py --selftest"""
 import json
 import re

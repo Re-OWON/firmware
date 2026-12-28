@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Bound of the clock crossings on a routed design (fpga/hds307s/cdc.py: handover_words, pulse_to,
-cross_flag). One spec per pair LAUNCH=CAPTURE:PERIOD (every path arrives within 2 capture periods,
-PERIOD in ns, a pair without a path fails), :sync (every path ends in a synchroniser first stage) or
-:sync+ (as :sync, a pair without a path fails). Input: the --cross text of prjeagle.sta.analyze and
-the netlist it ran on:
+"""Bound of the clock crossings on a routed design: the handover, pulse and flag cells of the design
+package (hds307s.cdc) rely on it. One spec per pair LAUNCH=CAPTURE:PERIOD (every path arrives within
+2 capture periods, PERIOD in ns, a pair without a path fails), :sync (every path ends in a
+synchroniser first stage) or :sync+ (as :sync, a pair without a path fails). Input: the --cross text
+of prjeagle.sta.analyze and the netlist it ran on:
     python3 fpga/verify/chip/cross_bound.py cross.txt hds.v CORE=LCD:154 LCD=CORE:sync
 Prints one line per pair and every failing path; last line CROSS_BOUND PASS|FAIL (exit 2 = usage).
 What each spec requires and what is not judged: chip/README.md."""

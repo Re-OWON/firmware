@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """Per-seed check after routing: the PLL rules and the static timing of the decoded bitstream (cwd =
-hds307s/; run by chip/pnr.sh and the packaging). Usage: pll_post.py RUN_DIR NAME META (META =
-eg4x20_meta.json of the run's chip database). Reads RUN_DIR (chip/pll_run.py, plus hds.v, dec.sdf,
-fpga.bin); writes sta.txt, sta.tsv, sta_r.tsv, newfail.txt, sta_domains.json, sta_loads.json,
-gclk_through.txt, hds_thru.v there. The rules need no reference design and decide; chip/pll_ref_cmp.py
-then compares with the reference designs that are there and fails on a difference. Last line
-"PLL_POST PASS <name>" (exit 0): every rule ran, nothing failed; else "PLL_POST FAILED ..." (exit 1,
-2 = usage). "TD" / "TD-seen" in a line = the vendor tool (Tang Dynasty) builds that configuration."""
+hds307s/; run by the seed flow and the packaging). Usage: pll_post.py RUN_DIR NAME META (META =
+eg4x20_meta.json of the run's chip database). Reads the decode, hds.v, dec.sdf and fpga.bin of
+RUN_DIR; writes sta.txt, sta.tsv, sta_r.tsv, newfail.txt, sta_domains.json, sta_loads.json,
+gclk_through.txt, hds_thru.v there. The rules decide and need no reference design; one that is there
+is compared too, and a difference fails. Last line "PLL_POST PASS <name>" (exit 0): every rule ran,
+nothing failed; else "PLL_POST FAILED ..." (exit 1, 2 = usage). "TD" / "TD-seen" in a line = the
+vendor tool (Tang Dynasty) builds that configuration."""
 import hashlib
 import json
 import os
@@ -88,7 +88,7 @@ def pads_with(run, func):
 
 
 def refclk_10(run, pll):
-    """(ok text, fault text) of a reference on REFCLK_10: only the pad-T7 arm (pll_run.py ARM_*)"""
+    """(ok text, fault text) of a reference on REFCLK_10: only the pad-T7 arm (pll_run.ARM_*)"""
     if not run.on_t7_arm(pll):
         return "", ("refclk_10 (fabric a0): TD-only site, no silicon read (validated only pll3 at X40Y71/PLL from "
                     "pad T7, read on silicon)")

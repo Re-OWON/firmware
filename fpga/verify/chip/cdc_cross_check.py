@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Clock crossings of the emitted chip: every flip-flop fed from a flip-flop of another clock domain
-must be a flip-flop of a synchroniser cell (fpga/hds307s/cdc.py) or a row of cdc_cross.tsv with its
-reason.
+must be a flip-flop of a synchroniser cell of the design package (hds307s.cdc) or a row of
+cdc_cross.tsv with its reason.
     python3 -I cdc_cross_check.py CHIP.v [cdc_cross.tsv]    exit 0 = PASS, 1 = FAIL
     AMARANTH_PY=<python with amaranth> python3 -I cdc_cross_check.py --selftest    damaged trees
 How the Verilog text is read (state elements, domains, crossings, table rows): chip/README.md.

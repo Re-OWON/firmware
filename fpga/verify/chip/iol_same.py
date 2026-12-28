@@ -1,8 +1,10 @@
-# IO tile terms (PROPERTY(IOL..)) of two seed runs must be equal: the pad electrical keys
-# (pins_elec.py) do not depend on the seed. Gate in chip/pnr.sh (light), which gives it
-# the decoded.json of each run = the term list the bitgen wrote, not a decode of fpga.bin: that one
-# lies in the subdirectory tiles and shows no PULLUP. net_terms_check.py ties the bits to the cells.
-# Last line IOL_SAME PASS|FAIL.   iol_same.py A_JSON B_JSON
+# The IO tile parameters (terms PROPERTY(IOL..): pad electrical keys, output mux, IO register modes)
+# of two place-and-route runs must be equal: they come from the pin list and the netlist, not from
+# the seed. Input: two term lists as the bitgen writes them (decoded.json directly in the run
+# directory), here of the first and of another seed, or a reference list and a seed. Not the decode
+# of fpga.bin (tiles/decoded.json), which has no PULLUP term; whether fpga.bin holds the terms is
+# not judged here. Prints the counts and the first 8 tiles that differ; last line IOL_SAME
+# PASS|FAIL, the exit code is 0 for both.   iol_same.py A_JSON B_JSON
 import json, sys
 a, b = (json.load(open(f)) for f in sys.argv[1:3])
 def iol(d):
