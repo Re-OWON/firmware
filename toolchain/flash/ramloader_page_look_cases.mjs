@@ -106,10 +106,12 @@ test("leave warning: a write, the bootloader write and the time after COMMIT; no
 });
 
 test("leave warning: its heading keeps the scope on exactly where the sentence does not say that it may be switched off", () => {
-  const KEEP = "Do not unplug the scope and do not close this page.", OFF = "The firmware on the scope is not complete.";
+  const KEEP = "Do not unplug the scope and do not close this page.", OFF = "The firmware on the scope is not complete.",
+    STAY_ON = "Do not switch the scope off.";
   const flash = (boot, sentence) => ({fpga_a: "original", app: "none", boot, sentence}), begun = {original: null, confirmed: false, begun: true};
   for (const [patch, heading] of [[{unwritten: "app"}, OFF], [{unwritten: "app", busy: "install", files: {app: FILE}}, KEEP], [{unwritten: "app", afterCommit: true}, KEEP],
-    [{busy: "restore"}, KEEP], [{restore: begun, flash: null}, KEEP], [{restore: begun, flash: flash("ours", "the scope may be switched off")}, OFF],
+    [{busy: "restore"}, KEEP], [{restore: begun, flash: null}, STAY_ON], [{restore: begun, flash: null, afterCommit: true}, KEEP],
+    [{restore: begun, flash: flash("ours", "the scope may be switched off")}, OFF],
     [{unwritten: "app", busy: "backupFolder"}, OFF], [{restore: begun, flash: flash("ours", "the scope may be switched off"), busy: "backupFolder"}, OFF],
     [{restore: begun, flash: flash("ours", "the scope may be switched off"), busy: "install", files: {app: FILE}}, KEEP],
     [{restore: begun, flash: flash("ours", "the scope may be switched off"), afterCommit: true}, KEEP],

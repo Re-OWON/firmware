@@ -22,6 +22,10 @@ const NOT_FINISHED = "The way back is not finished.", KEEP_ON = "The way back is
 const LINK_LOST = "The link to the scope is lost: check the cable and connect again.";
 const LOADER_AGAIN = "Check the cable, then press Connect and choose the scope again.";
 const NOT_READ = "The state of the scope was not read: do not switch it off.";
+// The leave warning of a way back that was cut, until the state is read again, and its heading.
+const HALF_WRITTEN = "The page does not know what the scope holds until the loader answers again. The bootloader may be half written, and a scope that is " +
+  "switched off now may then not start. Keep it on USB power and leave this page open.";
+const STAY_ON = "Do not switch the scope off.";
 const NEXT = {
   app: "The scope runs the Re:OWON firmware. Choose the release file REOWON.UPP, then press Start the loader.",
   rescue: "The scope is in rescue mode. Choose the release file REOWON.UPP, then press Start the loader.",
@@ -179,7 +183,7 @@ const lostText = (area, offset) => {
 };
 
 // A ready page whose way back was cut in `area`: the banner, the three fields of the panel, the leave warning and the row Unfinished. With the link
-// down nothing is known of the scope, so all of them say to keep it on. `prefix`: how the banner begins when the state was read again.
+// down nothing is known of the scope, so all of them say to keep it on, and the warning says why. `prefix`: how the banner begins when the state was read again.
 async function cutPage(area, offset, core = RL) {
   const page = await readyPage(core), {rig, c} = page, prefix = area === "boot" ? KEEP_ON : NOT_FINISHED;
   c.atProgress = cutBehind(area, offset);
@@ -189,7 +193,9 @@ async function cutPage(area, offset, core = RL) {
   same(c.state.error, {text: lostText(area, offset), now: NOT_READ, todo: `${KEEP_ON} ${LOADER_AGAIN}`});
   assert.equal(result.text, c.state.error.text);
   assert.equal(banner(c), `${KEEP_ON} ${LOADER_AGAIN}`);
-  assert.equal(c.core.leaveWarning(c.state), NOT_READ);
+  assert.equal(c.core.leaveWarning(c.state), HALF_WRITTEN);
+  assert.equal(c.core.leaveHeading(c.state), STAY_ON);
+  assert.notEqual(c.core.leaveWarning(c.state), c.state.error.now);
   assert.equal(c.core.unfinishedText(c.state), "not read");
   same([c.state.restore.original, c.state.restore.confirmed, c.state.backup, c.state.link], [{name: "before-the-install"}, false, "none", "lost"]);
   same(await c.restoreOriginal(), {ok: false, blocked: true, text: LINK_LOST});
