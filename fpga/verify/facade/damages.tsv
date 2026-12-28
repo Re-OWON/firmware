@@ -30,8 +30,8 @@ facade.py	getattr(self.cmd, field).eq(write[a])	getattr(self.cmd, field).eq(0)	r
 # [L] a sleep bit is never cleared: no wake
 facade.py	m.d.sync += value.eq(wdata)	m.d.sync += value.eq(wdata | (value if rm.ROW[a].name == "sleep" else 0))	rows	product write sleep: settings
 
-# [X] write taken 5 clocks after the start of NWE
-facade.py	WR_SAMPLE = 1 	WR_SAMPLE = 4 	v3	timed direct dset6 phase 0 ns: gen_gain = written word
+# [X] address and data taken 4 clocks after the filtered start of NWE
+facade.py	m.d.sync += [sample_at.eq(we_start), 	_late = Signal(3); m.d.sync += [_late.eq(Cat(we_start, _late[:2])), sample_at.eq(_late[2]), 	v3	timed direct dset6 phase 0 ns: gen_gain = written word
 
 # [P] FIFO pop at the start of the read
 facade.py	port.pop.eq(rd_end & at_fifo & valid_q)	port.pop.eq(rd_start & at_fifo & valid_q)	v3	timed FIFO burst prefilled modeA phase 0 ns: read k = element k
@@ -49,7 +49,7 @@ facade.py	we_start, _ = strobe("we", ~x.ncs & ~x.nwe)	_s = Signal(3); m.d.sync +
 facade.py	at_fifo.eq(named & named_before)	at_fifo.eq(named)	v3	stray address sample 2 clocks from the NOE fall
 
 # [B] write strobe in the sample clock, with the address and data of the write before
-facade.py	wr.eq(sample_at[-1])]	wr.eq(we_start)]	rows	product write palette_13: write stream
+facade.py	wr.eq(sample_at)]	wr.eq(we_start)]	rows	product write palette_13: write stream
 
 # Deliberate faults the register table checks of the facade bench must catch: each fails with a line "BAD <expected row>:".
 # file (from hds307s/), old (exact text, once in the file), new, variant (rows = tb_rows.py alone is enough), expected row.
