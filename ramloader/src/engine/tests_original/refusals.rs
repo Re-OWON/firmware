@@ -34,7 +34,7 @@ fn each_stream_needs_the_battery_the_proof_a_live_chip_and_a_quiet_bus() {
         ("no reading", |eng| eng.device_mut().battery_mv = None, (Reason::BatteryLow, 0)),
         ("no proof", |eng| eng.proof_ok = false, (Reason::NotReady, 0)),
         ("dead chip", |eng| eng.device_mut().chip_id = 0, (Reason::FlashFault, 0)),
-        ("loud bus", |eng| eng.device_mut().spi1_quiet = false, (Reason::FlashFault, 0)),
+        ("loud bus", |eng| eng.device_mut().spi1_quiet = false, (Reason::BusBusy, 0)),
     ];
     let backup = Backup::new();
     for (nr, sent) in backup.streams().into_iter().enumerate() {

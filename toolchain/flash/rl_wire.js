@@ -20,7 +20,7 @@ const ACCESS = {READ_ONLY: 0, WHOLE: 1, UNITS: 2, UNITS_FLAG: 3};
 const REASONS = {
   1: "UnknownKind", 2: "BadPayload", 3: "NoSuchArea", 4: "BadSequence", 5: "NeedHello", 6: "ReadOnly", 7: "OutOfRange",
   8: "NotChecked", 9: "CrcMismatch", 10: "BatteryLow", 11: "WrongPhase", 12: "FlashFault", 13: "BadOffset", 14: "NotReady", 15: "Internal",
-  16: "ImageChanged",
+  16: "ImageChanged", 17: "BusBusy",
 };
 /* COMMIT_REPLY_S: ramloader/src/run.rs SEND_DEADLINE_CYCLES, once for the bytes of the reply of COMMIT and once for the last packet.
    COMMIT_MORE_PAGES: page 0 is written up to three times (ramloader/src/swap.rs): interim, bootloader, and interim again after a fault.
@@ -235,6 +235,8 @@ const SENTENCES = {
   NotReady: (d) => d.detail === START_CODE_PAGE ? OTHER_START_CODE_PAGE : `The loader is not ready for ${d.doing}: no backup is accepted as proof yet, an area is unfinished, or the app is not valid.`,
   Internal: () => "The loader could not build its reply.",
   ImageChanged: (d) => `The code of the loader in memory has changed since its start (CRC-32 now ${hex8(d.detail)}), so it writes no bootloader: start the loader again.`,
+  BusBusy: () => "Something else in the scope is using the flash bus, so the loader did not write: switch the scope " +
+    "off, then switch it on with Save held, and start the install again.",
 };
 const PROOF_MISMATCH = (d) => `The loader's CRC-32 of the internal flash is ${hex8(d.detail)}, not the one of the stored backup: ` +
   "the backup is of another state of the scope, take a new one.";

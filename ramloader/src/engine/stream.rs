@@ -277,8 +277,11 @@ impl<'a, D: Device> Engine<'a, D> {
             return Err(refuse(Reason::NotReady, 0));
         }
         // the chip answers, the bus is quiet, the target flash answers
-        if self.device.chip_id() == 0 || !self.device.spi1_quiet() {
+        if self.device.chip_id() == 0 {
             return Err(refuse(Reason::FlashFault, 0));
+        }
+        if !self.device.spi1_quiet() {
+            return Err(refuse(Reason::BusBusy, 0));
         }
         if matches!(spec.space, Space::Spi0 | Space::Spi1)
             && !chip_answers(self.device.jedec(spec.space))

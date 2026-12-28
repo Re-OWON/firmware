@@ -581,13 +581,13 @@ fn write_with_a_dead_chip_is_a_flash_fault() {
 }
 
 #[test]
-fn write_with_a_loud_bus_is_a_flash_fault() {
+fn write_with_a_loud_bus_has_a_reason_of_its_own() {
     let mut eng = ready();
     let img = app_image(PAGE + 100);
     let crc = zlib(&img);
     check(&mut eng, Area::App, 0, &img, crc).unwrap();
     eng.device_mut().spi1_quiet = false;
-    assert_eq!(write(&mut eng, Area::App, 0, &img, crc).unwrap_err(), (Reason::FlashFault, 0));
+    assert_eq!(write(&mut eng, Area::App, 0, &img, crc).unwrap_err(), (Reason::BusBusy, 0));
 }
 
 #[test]

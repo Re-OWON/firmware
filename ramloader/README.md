@@ -166,7 +166,7 @@ The rules:
 
 - WRITE is refused unless a CHECK of the **same** `(area, start, total_length, total_crc)` passed in this
   session (`NotChecked`), the battery reading is at or above the flash floor (`BatteryLow`), the backup
-  proof was accepted (`NotReady`), the chip and flash ids answer and the SPI1 bus is quiet (`FlashFault`).
+  proof was accepted (`NotReady`), the chip and flash ids answer (`FlashFault`) and the SPI1 bus is quiet (`BusBusy`).
   The area rule, range and unfreeze flag are the area table's (`ReadOnly`, `OutOfRange`). A WRITE consumes
   its CHECK: a second WRITE of the same stream needs its own CHECK first (no CHECK outlives a WRITE
   or an accepted COMMIT).
@@ -329,6 +329,7 @@ Kind `0xFF`, payload: reason u8, request_kind u8 (the kind byte of the request, 
 | 14 | NotReady | a condition of the command is not met (no backup proof; BOOT: not our bootloader; COMMIT: an area unfinished, no valid app, detail 0x0800C000 = other bytes in the page of the sign; APP WRITE: "Bootloader write") |
 | 15 | Internal | the loader could not build its reply |
 | 16 | ImageChanged | COMMIT: the read-only bytes of the running loader changed; detail = their CRC-32 now |
+| 17 | BusBusy | WRITE: another master drives the SPI1 bus; the host says: switch off, then on with Save held |
 
 A request that is refused by an error reply changes no state of the loader (the sequence number is used up,
 nothing else).
@@ -396,7 +397,8 @@ drivers were replaced in parts built side by side: "alone" is a part on the stat
 | own USB driver alone | 20248 | 4328 |
 | all own drivers together | 19272 | 5304 |
 | own workspace, code in the gap behind the header | 19184 | 5392 |
-| way back, power-off when idle, image of `ramloader.pin` (present) | 21736 | 2840 |
+| way back, power-off when idle | 21736 | 2840 |
+| FPGA slot B with its jump record, a reason for a busy bus, image of `ramloader.pin` (present) | 22480 | 2096 |
 
 The image of 19184 bytes by module: the sizes `arm-none-eabi-nm -S` gives for functions and constants, each address once. A
 function counts for the module it is written in; what the compiler inlined counts for the caller. The assembler code of

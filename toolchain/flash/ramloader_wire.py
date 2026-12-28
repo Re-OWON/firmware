@@ -31,7 +31,7 @@ AREA_NAMES = {code: name for name, code in AREAS.items()}
 ACCESS_READ_ONLY, ACCESS_WHOLE, ACCESS_UNITS, ACCESS_UNITS_FLAG = 0, 1, 2, 3
 REASONS = {1: "UnknownKind", 2: "BadPayload", 3: "NoSuchArea", 4: "BadSequence", 5: "NeedHello", 6: "ReadOnly", 7: "OutOfRange",
            8: "NotChecked", 9: "CrcMismatch", 10: "BatteryLow", 11: "WrongPhase", 12: "FlashFault", 13: "BadOffset", 14: "NotReady",
-           15: "Internal", 16: "ImageChanged"}
+           15: "Internal", 16: "ImageChanged", 17: "BusBusy"}
 KIND_NAMES = {code: name for name, code in KINDS.items()}
 
 
@@ -261,6 +261,8 @@ SENTENCES = {
     "Internal": "The loader could not build its reply.",
     "ImageChanged": "The code of the loader in memory has changed since its start (CRC-32 now %(detail)08x), so it "
                     "writes no bootloader: start the loader again.",
+    "BusBusy": "Something else in the scope is using the flash bus, so the loader did not write: switch the scope "
+               "off, then switch it on with Save held, and start the install again.",
 }
 PROOF_MISMATCH = ("The loader's CRC-32 of the internal flash is %(detail)08x, not the one of the stored backup: the backup is of "
                   "another state of the unit, take a new one.")

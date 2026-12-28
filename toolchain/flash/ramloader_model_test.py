@@ -455,10 +455,11 @@ def test_refused_boot_ends_an_open_check_only_on_a_layout_that_is_not_ours():
             assert struct.unpack_from("<BBI", session.ask("STATUS", b""))[2] == left, layout
 
 
-def test_write_gate_names_the_battery_reading_and_a_dead_chip():
+def test_write_gate_names_the_battery_reading_a_dead_chip_and_a_busy_bus():
     """engine/mod.rs battery_ok; stream.rs write_gate: the ids of the chip and of the target flash, after the proof, before the layout."""
     for name, value, area, expected in (("battery_mv", 3400, "drive", ("BatteryLow", 3400)), ("chip_id", 0, "app", ("FlashFault", 0)),
-                                        ("jedec_drive", b"\xFF" * 3, "drive", ("FlashFault", 0)), ("jedec_fpga", bytes(3), "fpga_b", ("FlashFault", 0))):
+                                        ("jedec_drive", b"\xFF" * 3, "drive", ("FlashFault", 0)), ("jedec_fpga", bytes(3), "fpga_b", ("FlashFault", 0)),
+                                        ("spi1_quiet", False, "app", ("BusBusy", 0))):
         with tempfile.TemporaryDirectory() as tmp:
             port, session = proven_session(tmp)
             data = {"app": app_blob, "drive": blob, "fpga_b": fpga_blob}[area](900, 96)

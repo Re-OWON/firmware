@@ -123,6 +123,7 @@ class Unit:
         self.put("gap", record_in_gap, b"\xFF" * len(JUMP_RECORD))
         self.battery_mv = 4000
         self.chip_id = 0x0F300E04
+        self.spi1_quiet = True           # device.rs spi1_quiet: no other master drives the bus of the FPGA flash
         self.jedec_drive, self.jedec_fpga = bytes([0xEF, 0x40, 0x17]), bytes([0xEF, 0x40, 0x15])
         flash = self.memory["internal"]
         flash[MARKER_AT:MARKER_AT + len(MARKER)] = bytes(len(MARKER))       # random bytes are never a sign of ours
@@ -543,6 +544,8 @@ class LoaderModel:
         jedec = {"app": None, "drive": self.unit.jedec_drive}.get(name, self.unit.jedec_fpga)
         if self.unit.chip_id == 0 or jedec in (bytes(3), b"\xFF" * 3):         # spi_flash.rs chip_answers
             raise Refusal("FlashFault")
+        if not self.unit.spi1_quiet:
+            raise Refusal("BusBusy")
         if self.layout() != "ours" or (rule == W.ACCESS_UNITS_FLAG and not flags & W.UNFREEZE):
             raise Refusal("ReadOnly")
 

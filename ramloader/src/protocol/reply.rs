@@ -42,6 +42,8 @@ wire_enum! {
         Internal = 15,
         /// The loader's own code in RAM differs from its start; detail = its CRC-32 now.
         ImageChanged = 16,
+        /// WRITE while another master drives the SPI1 bus; only a power-on with Save held ends that.
+        BusBusy = 17,
     }
 }
 
