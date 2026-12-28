@@ -5,6 +5,7 @@ use crate::pass::state::{AcqState, FileState, Pass, PowerState, Store, Time, UiS
 use crate::{Hw, shot_compare, take_run};
 use console::reply::take_run as reply;
 use console::{Line, TakeRunCmd};
+#[cfg(feature = "debug-cmds")]
 use scope_core::acq::Depth;
 use scope_core::channel::ChannelId;
 
@@ -47,6 +48,7 @@ pub(super) fn console_take_run(
                 acq.take_run.spans_owed(),
             );
         }
+        #[cfg(feature = "debug-cmds")]
         TakeRunCmd::Depth(d) => take_run_depth_reply(out, d, hw, acq, ui, files),
         TakeRunCmd::Query => {
             take_run_query_reply(out, hw, w, power);
@@ -66,16 +68,20 @@ fn take_run_start_reply(
 ) {
     if acq.acquire.readout().refusing(scope_core::readout::Holder::TakeRun).is_some() {
         out.say(reply::busy());
+    } else if acq
+        .app
+        .acq_setup()
+        .as_ref()
+        .is_some_and(|s| !acq.acquire.engine.held(&mut hw.fpga, s))
+    {
+        out.say(reply::start(Err(&"record not held (STOP or a finished Single first)")));
     } else {
-        let held =
-            acq.app.acq_setup().as_ref().is_some_and(|s| acq.acquire.engine.held(&mut hw.fpga, s));
         // a loop run it preempts is not counted (nor this run)
         acq.take_loop.preempted();
         let started = acq.take_run.start(
             &mut hw.fpga,
             fpgamap::take_run::RunRecord {
                 setup: acq.app.acq_setup().as_ref(),
-                held,
                 view: acq.acquire.engine.record(),
             },
             fpgamap::take_run::RunReads { fft: f, ..Default::default() },
@@ -130,6 +136,7 @@ fn take_run_meas_stats_reply(
 
 /// `SHADOW DEPTH <n>`: the record depth override, then the acquisition restart. Own frame (the App
 /// start's ports and the restart stay out of console_take_run's frame).
+#[cfg(feature = "debug-cmds")]
 #[inline(never)]
 fn take_run_depth_reply(
     out: &mut Line,

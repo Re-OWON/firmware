@@ -69,12 +69,7 @@ pub fn view<'a>(
     per_px_q8: u32,
 ) -> DecodeView<'a> {
     let o = u.decode();
-    DecodeView {
-        options: (decode::menu::is_on(o) && !m.is_open()).then_some(o),
-        entries,
-        idle,
-        per_px_q8,
-    }
+    DecodeView { options: (o.on && !m.is_open()).then_some(o), entries, idle, per_px_q8 }
 }
 
 /// The reason text drawn after the label when the decode cannot run. `LoopHold` (the scope is not
@@ -130,7 +125,7 @@ fn draw_row(
 ) {
     let label = label_text(o);
     let panel_end = label_end(label.as_str(), reason);
-    let fmt = decode::menu::format(o);
+    let fmt = o.format;
     for e in entries {
         let (x0, x1) = (col(e.start, per_px_q8), col(e.end(), per_px_q8));
         if x0 > COL_MAX {

@@ -187,7 +187,8 @@ The rules:
   does not read back is a `FlashFault` and the area stays `unfinished`.
 - An area whose WRITE has erased a unit and whose mark is not yet written is in the `unfinished` set
   (HELLO and STATUS). After a lost link the host reconnects with HELLO, sends PROOF, repeats CHECK (the written units
-  now equal the flash and are skipped) and WRITE, which writes only the units still missing. An error
+  now equal the flash and are skipped) and WRITE, which writes only the units still missing and, with them,
+  the unit of the validity mark: the APP record page and FPGA block 0 are erased again. An error
   inside a WRITE piece ends the stream: a continuing piece is then refused (`WrongPhase`) and a fresh
   CHECK or WRITE starts clean.
 

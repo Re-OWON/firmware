@@ -55,7 +55,7 @@ impl<'a> MathTraces<'a> {
         drawn: &scope_core::window::Window,
         kept: Option<[ColumnPos; 3]>,
     ) -> Self {
-        let style = Style::of(read.vectors, read.win.mode);
+        let style = Style::of(read.win.mode);
         // one mask for all: the same record indices
         let mask = read.part.mask(read.acq, drawn);
         let points = drawn.win_len;
@@ -78,13 +78,6 @@ impl<'a> MathTraces<'a> {
     #[inline(always)]
     fn pos(&self) -> [ColumnPos; 3] {
         [self.ch1.pos(), self.ch2.pos(), self.math.pos()]
-    }
-
-    #[inline(always)]
-    fn finish(self) {
-        self.ch1.finish();
-        self.ch2.finish();
-        self.math.finish();
     }
 }
 
@@ -300,6 +293,5 @@ pub fn display_math<B: Bus + crate::Burst>(
             return Ok(());
         }
     }
-    traces.finish();
     Ok(())
 }

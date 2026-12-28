@@ -80,11 +80,7 @@ pub(super) fn loop_start(
     let decode = acq.decode.run_take(want.ok(), p.ms);
     let started = acq.take_run.start(
         &mut *p.fpga,
-        RunRecord {
-            setup: acq.app.acq_setup().as_ref(),
-            held: true,
-            view: acq.acquire.engine.record(),
-        },
+        RunRecord { setup: acq.app.acq_setup().as_ref(), view: acq.acquire.engine.record() },
         RunReads {
             fft: loop_fft_take(acq),
             // The FFT take goes on every run and `start` drops the decode read of a run that

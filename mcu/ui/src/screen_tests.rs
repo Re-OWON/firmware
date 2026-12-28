@@ -855,7 +855,7 @@ fn decode_on(o: &mut Own) {
     {
         o.menu.key(k, 1000 * (i as u32 + 1));
     }
-    assert!(scope_core::decode::menu::is_on(o.menu.decode()) && !o.menu.is_open());
+    assert!(o.menu.decode().on && !o.menu.is_open());
 }
 
 #[test]

@@ -103,23 +103,36 @@ pub const CAN_ID: u16 = 0x100;
 pub const CAN_DATA: [u8; 4] = [0xA5, 0x00, 0xFF, 0x3C];
 pub const CAN_BAD_CRC_BIT: u8 = 3;
 
-/// The patterns (index p = console `BITS<p>`).
-pub const PATTERNS: [Pattern; 5] = [
-    uart_pattern().pat,
-    lin_pattern("lin_good", true).pat,
-    lin_pattern("lin_bad_checksum", false).pat,
-    can_pattern("can_good", true).pat,
-    can_pattern("can_bad_crc", false).pat,
+/// The patterns with their meaning, in the order of the console's `BITS<p>`.
+const BUILT: [Built; 5] = [
+    uart_pattern(),
+    lin_pattern("lin_good", true),
+    lin_pattern("lin_bad_checksum", false),
+    can_pattern("can_good", true),
+    can_pattern("can_bad_crc", false),
 ];
 
+/// The patterns (index p = console `BITS<p>`).
+pub const PATTERNS: [Pattern; BUILT.len()] = {
+    let mut out = [BUILT[0].pat; BUILT.len()];
+    let mut p = 1;
+    while p < BUILT.len() {
+        out[p] = BUILT[p].pat;
+        p += 1;
+    }
+    out
+};
+
 /// The meaning of each `PATTERNS` entry (host tests, dump example; not in the image).
-pub const MEANINGS: [Meaning; 5] = [
-    uart_pattern().meaning,
-    lin_pattern("lin_good", true).meaning,
-    lin_pattern("lin_bad_checksum", false).meaning,
-    can_pattern("can_good", true).meaning,
-    can_pattern("can_bad_crc", false).meaning,
-];
+pub const MEANINGS: [Meaning; BUILT.len()] = {
+    let mut out = [BUILT[0].meaning; BUILT.len()];
+    let mut p = 1;
+    while p < BUILT.len() {
+        out[p] = BUILT[p].meaning;
+        p += 1;
+    }
+    out
+};
 
 // ---- construction (const) ----
 

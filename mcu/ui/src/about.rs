@@ -57,9 +57,11 @@ pub fn lines(a: &About) -> [(&'static str, Text24); 5] {
     out
 }
 
-/// Left column: label width 10 chars (up to 8 of value); right column from this x: label 7 chars +
-/// up to 13 of value. Each value ends at its column's end: `RIGHT_X - 6` / `PANEL.x1 - 6`.
-pub(crate) const RIGHT_X: i32 = crate::menu::PANEL_TEXT_X + 6 * 18;
+/// Pen column of the right column's labels.
+pub(crate) const RIGHT_X: i32 = crate::menu::PANEL_TEXT_X + 108;
+/// The columns where the left and the right values end.
+const LEFT_END: i32 = RIGHT_X - 6;
+const RIGHT_END: i32 = PANEL.x1 - 6;
 
 /// The manual's 'Turned on' format "00h:00m" (hours not capped at 99).
 pub fn turned_on<W: core::fmt::Write>(w: &mut W, uptime_ms: u64) -> core::fmt::Result {
@@ -74,6 +76,7 @@ pub fn turned_on<W: core::fmt::Write>(w: &mut W, uptime_ms: u64) -> core::fmt::R
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::draw::text_width;
 
     const A: About = About {
         model: "HDS307S",
@@ -124,17 +127,13 @@ mod tests {
         );
         let l = lines(&A);
         for (i, (name, value)) in l.iter().enumerate() {
-            // a left value ends at its column end (RIGHT_X - 6), a right one inside the panel
-            let (x, label_w, end) = if i % 2 == 0 {
-                (crate::menu::PANEL_TEXT_X, 10, RIGHT_X - 5)
+            let (x, end) = if i % 2 == 0 {
+                (crate::menu::PANEL_TEXT_X, LEFT_END)
             } else {
-                (RIGHT_X, 7, PANEL.x1)
+                (RIGHT_X, RIGHT_END)
             };
-            assert!(
-                (name.len() as i32) < label_w
-                    && x + 6 * (label_w + value.as_str().len() as i32) < end,
-                "{name}"
-            );
+            let (label, value) = (text_width(name), text_width(value.as_str()));
+            assert!(x + label < end - value, "{name}: the value reaches its label");
         }
         assert!(
             crate::menu::PANEL_LINE_Y[0] > PANEL.y0 + 12 && crate::menu::PANEL_KEY_Y + 2 < PANEL.y1,

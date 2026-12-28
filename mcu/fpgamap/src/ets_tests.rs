@@ -100,7 +100,7 @@ impl Rec<'_> {
         let mut al = Align { edge: Some(EDGE), lane: trigger as u8, skip: None };
         display_lanes(
             &mut bus,
-            &DisplayRead { win: self.win, acq: self.acq, part: Partial::Whole, vectors: true },
+            &DisplayRead { win: self.win, acq: self.acq, part: Partial::Whole },
             single,
             count,
             ChannelLanes { on: self.acq.ch_on, out: &mut out, y: [ChanY::default(); 2] },
@@ -134,12 +134,11 @@ fn bins_frame(hold: &Hold, lane: usize, acq: &Acq, win: &Window) -> [Span; SPAN_
     let mut cs = ColumnSpans::new(
         &mut out,
         ChanY::default(),
-        Style::of(true, win.mode),
+        Style::of(win.mode),
         win.win_len,
         Partial::Whole.mask(acq, win),
     );
     hold.ets_points(lane, |v| cs.push(v));
-    cs.finish();
     out
 }
 

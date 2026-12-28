@@ -173,7 +173,6 @@ SECTIONS
    <scope_core::fft_peaks::PeakTable>::row
    <ui::gen_screen::preview::PreviewCache>::fill::<ui::band_work::Direct>
    scope_core::decode::text::cold::entry_text_cold::<scope_core::text::Text<24: usize>>
-   scope_core::decode::text::cold::label_cold::<scope_core::text::Text<24: usize>>
    ui::about::cold::draw
    ui::event_list::draw::<ui::band_work::Direct>
    ui::event_list::drawn_key

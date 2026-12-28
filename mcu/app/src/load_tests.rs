@@ -6,7 +6,7 @@ use crate::command_tests::Unit;
 use crate::settings_rules_tests::recall;
 use fat::SECTOR;
 use scope_core::acq::{Slope, Sweep, TrigKind, TrigQual};
-use scope_core::decode::menu::{Protocol, protocol, with_protocol};
+use scope_core::decode::menu::{Protocol, with_protocol};
 use scope_core::setup::Setup;
 use scope_core::timebase::Tb;
 use settings::{
@@ -148,7 +148,7 @@ fn start_and_recall_take_the_serial_trigger_of_the_menu_values() {
     for (app, path) in [(booted(&b), "start"), (recalled(&b, 7), "recall")] {
         let q = app.user().trig_qual;
         assert_eq!(
-            (q.kind, protocol(app.user().trig_decode.get())),
+            (q.kind, app.user().trig_decode.get().protocol),
             (TrigKind::Serial, Protocol::Can),
             "{path}"
         );
