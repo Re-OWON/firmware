@@ -544,15 +544,64 @@ fn a_push_of_another_type_or_with_restart_restarts_the_trend_ring() {
     assert!(trend_lane(&h).iter().all(|s| s.is_empty()));
 }
 
-/// Another timebase or another horizontal position is a Setup change, adopted once.
+/// A change of any one Setup field (another timebase, another horizontal position, ...) is a Setup
+/// change, adopted once; going back to the setup before is one too.
 #[test]
-fn a_changed_timebase_or_position_is_adopted_once() {
+fn a_changed_setup_field_is_adopted_once() {
+    use crate::acq::{AcqMode, Depth, Slope, Sweep, TrigKind};
+    use crate::channel::ChannelId;
+    use crate::setup::SegLp;
     let s = Setup::default();
+    // Destructured, so a new field does not compile until it has its row below.
+    let Setup {
+        ch,
+        bw_limit,
+        tb,
+        depth,
+        trig_source,
+        slope,
+        sweep,
+        trig_level_px,
+        h_pos_ps,
+        trig_ac,
+        trig_qual,
+        trig_decode,
+        xy,
+        mode,
+        seg_lp,
+    } = s;
+    // another value of the field's type than the default's
+    fn other<T: PartialEq>(now: T, a: T, b: T) -> T {
+        if now == a { b } else { a }
+    }
+    let mut ch_pos = ch;
+    ch_pos[1].pos += 1;
+    let mut qual = trig_qual;
+    qual.kind = other(qual.kind, TrigKind::Edge, TrigKind::Pulse);
+    let changes = [
+        Setup { ch: ch_pos, ..s },
+        Setup { bw_limit: [bw_limit[0], !bw_limit[1]], ..s },
+        Setup { tb: tb.slower(1), ..s },
+        Setup { depth: other(depth, Depth::K4, Depth::K8), ..s },
+        Setup { trig_source: other(trig_source, ChannelId::Ch1, ChannelId::Ch2), ..s },
+        Setup { slope: other(slope, Slope::Rising, Slope::Falling), ..s },
+        Setup { sweep: other(sweep, Sweep::Auto, Sweep::Normal), ..s },
+        Setup { trig_level_px: trig_level_px + 1, ..s },
+        Setup { h_pos_ps: h_pos_ps + 1, ..s },
+        Setup { trig_ac: !trig_ac, ..s },
+        Setup { trig_qual: qual, ..s },
+        Setup { trig_decode: crate::decode::menu::PackedOptions(trig_decode.0 ^ 1), ..s },
+        Setup { xy: !xy, ..s },
+        Setup { mode: other(mode, AcqMode::Sample, AcqMode::Peak), ..s },
+        Setup { seg_lp: other(seg_lp, SegLp::OFF, SegLp::of_segments(1)), ..s },
+    ];
     let mut h = Hold::new();
     assert!(h.adopt(&s), "the first setup");
     assert!(!h.adopt(&s));
-    for changed in [Setup { tb: s.tb.slower(1), ..s }, Setup { h_pos_ps: 1, ..s }] {
-        assert!(h.adopt(&changed) && !h.adopt(&changed), "{changed:?}");
+    for changed in changes {
+        assert!(h.adopt(&changed), "not adopted: {changed:?}");
+        assert!(!h.adopt(&changed), "adopted twice: {changed:?}");
+        assert!(h.adopt(&s) && !h.adopt(&s), "the setup before, after {changed:?}");
     }
 }
 

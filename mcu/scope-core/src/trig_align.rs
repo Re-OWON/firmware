@@ -325,20 +325,27 @@ mod tests {
         );
     }
 
-    /// Gain 1024 (identity), gain 0 and the saturated end codes keep the stored code; a calibrated
-    /// gain moves it by 1.5 codes at most.
+    /// Gain 1024 (identity), gain 0 and the saturated end codes keep the stored code; every gain
+    /// row moves any other code by half a code at most (32/64): each n x gain / 1024 of the mean
+    /// lies in [code - 1/2, code + 1/2), so the mean does, and its rounding to 1/64 stays inside.
+    /// A calibrated gain reaches a move of at least 1/4 code, so the bound is not met trivially.
     #[test]
-    fn code64_keeps_identity_and_end_codes_and_stays_near_the_others() {
+    fn code64_keeps_identity_and_end_codes_and_moves_the_others_by_half_a_code_at_most() {
         for c in [-128i8, -1, 0, 5, 126, 127] {
             assert_eq!([code64(c, 1024), code64(c, 0)], [i16::from(c) << 6; 2]);
         }
         assert_eq!([code64(-128, 963), code64(127, 963), code64(127, -963)], [-8192, 8128, 8128]);
-        for g in [963i16, 955, -963] {
-            for c in -126i8..=125 {
+        let mut most = 0;
+        for g in -2048i16..=2047 {
+            for c in -127i8..=126 {
                 let d = (code64(c, g) - (i16::from(c) << 6)).abs();
-                assert!(d <= 64 * 3 / 2, "gain {g} code {c}: {d}/64");
+                assert!(d <= 32, "gain {g} code {c}: {d}/64");
+                if [963, 955, -963].contains(&g) {
+                    most = most.max(d);
+                }
             }
         }
+        assert!(most >= 16, "the calibrated gains move a code by {most}/64 at most");
     }
 
     /// 20 MHz sine at 250 MSa/s (12.5 samples per period), amplitude 60 codes, rounded to codes;

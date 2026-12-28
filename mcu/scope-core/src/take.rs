@@ -2600,9 +2600,9 @@ mod tests {
     }
 
     /// The cached take list equals a fresh `takes()` and every step equals the step of the fresh
-    /// list after each mutator (`new`, `done`, `set_partial`, `abort`) over the plan matrix
-    /// (measure / Math, FFT, decode, roll and cut valid parts set before, at and after the display
-    /// take's READY).
+    /// list after each mutator (`new`, `set_display_read`, `done`, `set_partial`, `abort`) over the
+    /// plan matrix (measure / Math, FFT, decode, the display take with and without a paired PASS
+    /// read, roll and cut valid parts set before, at and after the display take's READY).
     #[test]
     fn cached_take_list_is_never_stale() {
         fn same(p: &Walked) {
@@ -2626,6 +2626,7 @@ mod tests {
         };
         let mut n = 0u32;
         let mut changed = 0u32;
+        let mut read_taken = 0u32;
         for c in every_plan() {
             for measure_math in [false, true] {
                 // without both channels on there is no Math lane: the plan is the one without
@@ -2657,9 +2658,19 @@ mod tests {
                     // display READY) and 3 (ignored)
                     for set_at in [0u32, 1, 3] {
                         for set in 0..5u8 {
-                            for abort_at in [None, Some(2u32), Some(5)] {
+                            for (abort_at, paired) in [None, Some(2u32), Some(5)]
+                                .into_iter()
+                                .flat_map(|at| [(at, false), (at, true)])
+                            {
                                 let mut p = Walked::new(fresh);
                                 same(&p);
+                                if paired {
+                                    let own = p.display_take();
+                                    let read = Window::new(Mode::Pass, own.first() - 256, 3256);
+                                    p.set_display_read(read);
+                                    read_taken += u32::from(p.display_take() != own);
+                                    same(&p);
+                                }
                                 let mut pos = 0;
                                 loop {
                                     if pos == set_at {
@@ -2702,7 +2713,10 @@ mod tests {
                 }
             }
         }
-        assert!(n > 10_000 && changed > 0, "n {n} changed {changed}");
+        assert!(
+            n > 10_000 && changed > 0 && read_taken > 0,
+            "n {n} changed {changed} read_taken {read_taken}"
+        );
     }
 
     /// The take list holds every combination (capacity 8): measure (channels or Math), FFT 8K /
