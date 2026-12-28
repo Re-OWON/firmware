@@ -88,14 +88,14 @@ One owner block per window, contiguous (`regmap_v3.WINDOWS`).
 | 0x60-0x7F | compose | screenshot read-back 0x60-0x64; trace span layers 0x68-0x6F; REF layers, grid, progress 0x70-0x7F; palette 0xC0-0xCD (base rows) |
 | 0x80-0x8F | gen |  |
 | 0x90-0x9F | unit_page1 | unit test bank: layout revision 0x90 (unit image), page 1 0x91-0x9F (debug and unit images, docs/44) |
-| 0xA0-0xA7 | fectl | channel enables, relays and gain, offset PWMs, DMM aux lines, buzzer; base row 0xAD backlight |
+| 0xA0-0xA7 | fectl | channel enables, relays and gain, offset PWMs, DMM aux lines, buzzer; base row 0xAD backlight; display setup word 0xFC |
 | 0xA8-0xAF | gen |  |
 | 0xB0-0xBF | pads | capture phase (clocks.py), sleep, base row 0xBE image ID |
 | 0xC0-0xCF | compose | screenshot read-back 0x60-0x64; trace span layers 0x68-0x6F; REF layers, grid, progress 0x70-0x7F; palette 0xC0-0xCD (base rows) |
 | 0xD0-0xD7 | xy | XY plot |
 | 0xD8-0xDF | unit_tdc | unit test TDC rows (docs/44, `regmap_v3.TEST_ROWS`, unit image) |
 | 0xF0-0xFB | stats | snapshot strobe + per-channel rows |
-| 0xFC-0xFF | fectl | channel enables, relays and gain, offset PWMs, DMM aux lines, buzzer; base row 0xAD backlight |
+| 0xFC-0xFF | fectl | channel enables, relays and gain, offset PWMs, DMM aux lines, buzzer; base row 0xAD backlight; display setup word 0xFC |
 <!-- regmap_v3 table windows end -->
 Free inside their windows: 0x4C-0x4F, 0x66, 0x67, 0xA7, 0xAF, 0xB2-0xB8, 0xBA-0xBD, 0xBF, 0xCE, 0xCF, 0xD7,
 0xF1, 0xFA, 0xFB, 0xFD-0xFF. No window owns 0xE0-0xEF.
@@ -217,6 +217,10 @@ Generator modulation rows: 0x87 gen_mode, 0x8A gen_burst_count, 0x8B / 0x8C gen_
 plain W rows (no APPLY, no strobe); power-up 0 = plain playback bit for bit. The MCU writes
 them in any order; cmd_gen_apply takes them all in one DAC clock, with the 40-bit phase step 0x84-0x86 (docs/42, section Settings;
 docs/29-generator-design.md, section Phase step). The generator window 0x80-0x8F is fully used (no free address).
+
+Display setup bus: 0xFC display_word is a stream row, each write is one frame to the display controller (docs/40, section Display setup
+bus). It has no read row and no busy bit: a write during a frame is lost, so the MCU leaves at least 5 ms between two words. It writes the row
+only at the start, and only with `map_rev` 4.3 or later.
 
 Trace render, measure and FFT are MCU work (section image_kind); their FPGA modules, testbenches and store / recorder / compose
 plumbing are gone.

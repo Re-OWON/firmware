@@ -30,6 +30,8 @@ PLL3_PARAMS = dict(
 # whole setup and hold argument of the LCD data.
 # HYPOTHESIS: the panel samples on the rising edge of lcd_pclk and the lag has this sign; a margin
 # measured at the panel pins, or a picture error after changing PLL3_LCD_SHIFT_NS, would prove it.
+# The picture does not depend on it: the falling edge has 115.5 ns setup and 38.5 ns hold, so either
+# edge has at least 38.5 ns (nominal, pad delays not counted) against the 12 ns of the data sheet.
 PLL3_VCO_NS = 1000 / (float(PLL3_PARAMS["FIN"]) * PLL3_PARAMS["CLKC0_DIV"])          # 2 ns
 PLL3_LCD_SHIFT_NS = ((PLL3_PARAMS["CLKC2_CPHASE"] - PLL3_PARAMS["CLKC4_CPHASE"]) % PLL3_PARAMS["CLKC2_DIV"]
                      + (PLL3_PARAMS["CLKC2_FPHASE"] - PLL3_PARAMS["CLKC4_FPHASE"]) / 8) * PLL3_VCO_NS

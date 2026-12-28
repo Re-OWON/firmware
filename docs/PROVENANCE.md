@@ -59,6 +59,7 @@ Paths are below `mcu/` unless they start with `fpga/` or `docs/`.
 | calibration record: field layout, place in flash | `scope-core/src/fe.rs`, `OFS_*`, `MASTER_ADDR`, `MASTER_LEN`, `MASTER_SHIFT` |
 | serial number: place, length and end of its text field in the identity area | `fw/src/instrument.rs`, `SERIAL_FIELD` |
 | the flash page around it: status record first, calibration record 0x800 above it | `fpgamap/tests/unit_vectors.rs`, the unpublished master record of the calibration |
+| display kinds: the places of their marks and of the stored voltage, the setup words of each kind and their order, the lamp curve of kind U. The bus timing is from the data sheet of the controller | `scope-core/src/display_id.rs`; `docs/40-fectl.md`, section Display setup bus; `app/src/timers.rs`, `LampCurve::Raised` |
 | power-on settings | `scope-core/src/user.rs`, `UserSettings::new` |
 | trigger wait state in the FPGA status, and the Auto / Normal / Single labels made from it | `fpgamap/src/acquire.rs`; `ui/src/main_screen.rs`, `triggered` |
 | bad zones and clean windows of the ADC capture phase, period 64. Measured on the board with our own scan; the registers are ours | `fpgamap/src/phase.rs`, `PERIOD` and header |

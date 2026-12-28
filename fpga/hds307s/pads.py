@@ -41,7 +41,7 @@ BOARD_PINS = {
     ("board", "backlight"): ("out20",), ("board", "buzzer"): ("out16",),
     ("gen_pins", "band_pwm"): ("out28", "out29"), ("gen_pins", "gen_off"): ("out30",),
     ("board", "adc_mux"): ("out38", "out39"), ("board", "toggle_1k"): ("out35",),
-    ("board", "display_bus"): ("out0", "out2", "out26"),
+    ("board", "display_bus"): ("out0", "out2", "out26"),  # display setup bus, row 0xFC
 }
 
 # EXMC strobe-path rows (regmap_v3.STROBE_PATH, answered here, not by the facade): 0xBE image ID

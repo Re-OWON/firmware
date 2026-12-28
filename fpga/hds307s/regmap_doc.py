@@ -14,7 +14,8 @@ DOC_WINDOWS = {
     "frontend": "sample rate, interleave, peak, front-end arithmetic per ADC lane",
     "trigger": "force, source, slope, sweep, level mode, levels, running means; serial pattern trigger 0x40-0x48 "
                "(the base rows 0x49 / 0x4A between them are answered by pads.py)",
-    "fectl": "channel enables, relays and gain, offset PWMs, DMM aux lines, buzzer; base row 0xAD backlight",
+    "fectl": "channel enables, relays and gain, offset PWMs, DMM aux lines, buzzer; base row 0xAD backlight; "
+             "display setup word 0xFC",
     "readout": "take window, take / release, FIFOs",
     "xy": "XY plot",
     "compose": "screenshot read-back 0x60-0x64; trace span layers 0x68-0x6F; REF layers, grid, progress "

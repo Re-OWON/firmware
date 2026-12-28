@@ -39,7 +39,7 @@ row by its name only and repeat no address (docs/31, introduction).
 | [37](37-stats.md) | Streaming stats | extremes, frequency counter | `fpga/hds307s/stats.py` |
 | [38](38-render.md) | XY plot and y model | XY plot, y model (also used by the MCU trace render) | `fpga/hds307s/xy.py` |
 | [39](39-compose.md) | Compositor | overlay, layers, graticule, LCD timing, screenshot | `fpga/hds307s/compose.py` |
-| [40](40-fectl.md) | Front-end control + board outputs | relays, PWMs, buzzer, serial frame | `fpga/hds307s/fectl.py` |
+| [40](40-fectl.md) | Front-end control + board outputs | relays, PWMs, buzzer, display setup bus | `fpga/hds307s/fectl.py` |
 | [41](41-facade.md) | Host facade | bus capture, decode, read mux | `fpga/hds307s/facade.py` |
 | [42](42-gen.md) | Generator outer contract | hand-over, upload, output stage, band PWMs | `fpga/hds307s/gen.py` |
 | [43](43-top.md) | Chip top | pads, clocks, reload trigger, ready and lock-lost rows, image ID | `fpga/hds307s/chip.py`, `clocks.py`, `clock_table.py`, `pads.py`, `multiboot.py` |

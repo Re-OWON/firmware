@@ -27,7 +27,9 @@ LANES = REF_LANE0 + REF_SLOTS
 
 # LCD scan: 375 pixel clocks per line with a 4-clock hsync. The panel of the unit shows a steady
 # picture with it. The frame rate is 6.4935 MHz / (375 x 264) = 65.59 Hz; the vertical timing is
-# from lcd_timing.
+# from lcd_timing. The ST7272A gets hsync, vsync and DE, and DE places the picture. DE must stay
+# driven: the back porches (49 clocks, 16 lines, counted from the sync start) are above the maximum
+# of the data sheet for a scan without DE (43 clocks, 12 lines).
 H_TOTAL, H_SYNC, H_START = 375, (3, 6), 52       # hsync = hpos 3..6, picture columns = hpos 52..371
 # picture rows = line 17..256, line 0 = front porch; vsync lasts 4 lines from line 1 on, and both of
 # its edges come one pixel clock before an hsync
