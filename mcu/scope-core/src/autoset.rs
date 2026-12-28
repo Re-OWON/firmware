@@ -16,9 +16,12 @@ use core::num::NonZeroU8;
 
 mod apart;
 mod ch_meas;
+mod fit;
 mod look;
 mod settle;
 pub use ch_meas::{ChMeas, ch_meas};
+pub(crate) use fit::fit_range;
+pub use fit::fits;
 use look::{FLAT_FIT_RANGES, Look, MAX_LOOKS, Seen};
 pub use settle::*;
 
@@ -309,6 +312,8 @@ pub struct Autoset {
     counts_noise: [bool; 2],
     /// Per channel: a record that shows its period confirmed the range it has.
     fitted: [bool; 2],
+    /// Per channel: the smallest range left for its signal (`fit_from`).
+    least_range: [u8; 2],
     look: [Look; 2],
     /// Per channel: those of its records without a period, or of its signal (`Levels::signal`).
     levels: [Option<Levels>; 2],
@@ -676,7 +681,7 @@ impl Autoset {
         let mean_uv =
             i64::from(cm.level.mean_milli_code).unsigned_abs() * vdiv / PX_PER_DIV as u64 / 1000;
         let vpp_uv = u64::from(cm.level.p2p) * vdiv / PX_PER_DIV as u64;
-        let fit = fit_range(vpp_uv, mean_uv);
+        let fit = self.fit_from(ch, range, clipped, vpp_uv, mean_uv);
         // A flat channel with an offset zooms in to the offset's range (a small ripple on a rail
         // shows up there and is fitted next pass); one at GND keeps its range or is looked at.
         let noise = cm.level.flat() && cm.at_gnd() && fits(0, mean_uv, range);
@@ -751,22 +756,6 @@ impl Autoset {
             None => (TB_DEFAULT, false),
         }
     }
-}
-
-/// Signal + offset room in divisions: POS_SPAN (3 div) of position + 4 div of half screen.
-pub(crate) const OFFSET_ROOM_DIV: u64 = (POS_SPAN / PX_PER_DIV) as u64 + 4;
-
-/// Whether a signal of `vpp_uv` around a mean of `mean_uv` (absolute, from GND) fits range `r`: at
-/// most TARGET_DIV divisions tall and its far edge within OFFSET_ROOM_DIV of GND (centred by the
-/// position, still on screen).
-pub fn fits(vpp_uv: u64, mean_uv: u64, r: u8) -> bool {
-    let vdiv = u64::from(vdiv_uv(r));
-    vpp_uv <= TARGET_DIV * vdiv && mean_uv + vpp_uv / 2 <= OFFSET_ROOM_DIV * vdiv
-}
-
-/// Smallest range that `fits` (RANGE_MAX if none).
-pub(crate) fn fit_range(vpp_uv: u64, mean_uv: u64) -> u8 {
-    (RANGE_MIN..=RANGE_MAX).find(|&r| fits(vpp_uv, mean_uv, r)).unwrap_or(RANGE_MAX)
 }
 
 /// A mean of `mean_milli_code` (measured at `vdiv_old`) in screen px at `vdiv_new`, truncated.
@@ -1403,6 +1392,27 @@ mod tests {
             });
             assert_eq!(shown_apart(&n, uv), apart, "{at}");
             assert!(apart || n.ch[0].pos == POS_SPAN && n.ch[1].pos.abs() <= 2, "{at}");
+        }
+    }
+
+    /// 5 divisions of a range (1 Vpp at 200 mV/div) read 126 codes there, 1 more than fit, and at
+    /// the next one a height that fits the smaller: AUTO ends at the larger, not after all passes
+    /// between the two. So does a rail 7 divisions from GND.
+    #[test]
+    fn a_signal_at_the_limit_of_a_range_does_not_flip_between_two() {
+        let small = Input { noise_codes: 3, noise_at_min: 19, ..Input::sine(1e3, 10e3) };
+        for range in RANGE_MIN..RANGE_MAX {
+            let vdiv = vdiv_uv(range);
+            let sine = Input::sine(1e3, f64::from(5 * vdiv));
+            let rail =
+                Input { offset_codes: 0.7, dc_uv: f64::from(7 * vdiv), ..Input::sine(0.0, 0.0) };
+            for (input, pair) in [(sine, false), (sine, true), (rail, false)] {
+                let user = user_at(vdiv_uv(range + 1), TB_DEFAULT, [true, pair]);
+                let (n, passes, _) = auto_with(&user, [input, small]);
+                let at = std::format!("{vdiv} uV/div {input:?} pair {pair}: {passes} passes {n:?}");
+                assert!(passes <= 7, "{at}");
+                assert!((range..=range + 1).contains(&n.ch[0].range), "{at}");
+            }
         }
     }
 
