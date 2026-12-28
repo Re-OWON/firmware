@@ -34,8 +34,8 @@ work with either.
 
 **The page.** Open `toolchain/flash/ramloader.html` in the browser, from the disk; the `rl_*.js` files must lie beside it, and the
 two files it loads to start the loader on the original firmware, `../ramlaunch/stock_stream.js` and `../ramlaunch/stock_web_transport.js`,
-in the folder `toolchain/ramlaunch/` next to `toolchain/flash/`. It loads nothing from a server and sends nothing anywhere. It has four cards, "Connect the scope", "Back up the scope", "Install"
-and "Back to the original firmware", and always names the next step.
+in the folder `toolchain/ramlaunch/` next to `toolchain/flash/`. It loads nothing from a server and sends nothing anywhere. It has
+four cards, "Connect the scope", "Back up the scope", "Install" and "Back to the original firmware", and always names the next step.
 
 **The tool.** Once, in the directory `toolchain/`, fetch the one package it needs (the serial port):
 
@@ -69,9 +69,7 @@ firmware, the original bootloader, the original FPGA image and the factory calib
 
 Steps 1 and 3 need the tool. In the commands, `REOWON.UPP` is the path of the release file and `DIR` a folder for the backup.
 
-1. Connect the charger and the USB cable, then start the loader. Page: press "Connect" and choose the scope; it reads "The scope
-   runs the original firmware", so choose the "Loader file" and press "Start the loader"; when the page asks for it, press
-   "Connect" once more, because the loader is a new port. Tool: `--dry` checks the file and names the port, and sends nothing:
+1. Connect the charger and the USB cable, then start the loader. `--dry` checks the file and names the port, and sends nothing:
 
        node reowon.mjs start REOWON.UPP --dry
        node reowon.mjs start REOWON.UPP
