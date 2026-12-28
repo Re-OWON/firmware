@@ -83,7 +83,7 @@ pub enum Step {
         read: u8,
     },
     /// One-read measure: feed Timing of `lane` with its read-0 codes `first..first + count` from
-    /// the arena (no FIFO): the kept codes of a RAM lane (`Plan::ram_lanes`) or the FFT input codes
+    /// the arena (no FIFO): the kept codes of a lane (`Plan::keeps_codes`) or the FFT input codes
     /// (`Plan::replays_fft_codes`).
     Replay {
         lane: Lane,
@@ -108,9 +108,9 @@ pub enum Error {
 }
 
 /// Whole-record PASS window: first element = last - DEPTH + 0 = the record start; not the CSV full
-/// mode (0x5A starts 4 elements earlier).
+/// mode, which starts 4 elements earlier.
 /// A plain take of this window in hold reads the held record: its CRC equals that of the record
-/// read in pages of `part_window` (unit row takecrc).
+/// read in pages of `part_window`.
 /// `len` above the 16-bit win_len row is written as 0xFFFF: the pops come from the plan, the stream
 /// is unbounded (the fetch does not stop at the end of the window).
 pub const fn record_window(len: u32) -> Window {
