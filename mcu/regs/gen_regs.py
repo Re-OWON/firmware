@@ -237,6 +237,9 @@ def bit_modules():
         for n, pos in table.items():
             lsb, w = (pos if isinstance(pos, tuple) else (pos, 1))
             lines.append("    pub const %s: u16 = 0x%04X;" % (n.upper(), ((1 << w) - 1) << lsb))
+        if mod == "events":
+            lines += ["    /// Every event bit: the mask of a clear write.",
+                      "    pub const ALL: u16 = %s;" % " | ".join(n.upper() for n in table)]
         lines += ["}", ""]
     # a read row besides status that has a field above its value (take_ref 0x5D: take_triggered = bit 15): one module named
     # like the row, one mask per such field; the row's own constant (ReadRow) is only as wide as its value field
@@ -256,7 +259,10 @@ def image_kinds():
          "pub mod image_kind {"]
     lines += ["    pub const %s: u16 = %d;" % (n.upper(), v) for n, v in V.IMAGE_KINDS.items()]
     lines += ["    /// (value, name) of every image kind.",
-          "    pub const ALL: &[(u16, &str)] = &[%s];" % ", ".join('(%s, "%s")' % (n.upper(), n) for n in V.IMAGE_KINDS)]
+          "    pub const ALL: &[(u16, &str)] = &[%s];" % ", ".join('(%s, "%s")' % (n.upper(), n) for n in V.IMAGE_KINDS),
+          "    /// `kind` is one of `ALL`.",
+          "    pub const fn is_known(kind: u16) -> bool {",
+          "        matches!(kind, %s)" % " | ".join(n.upper() for n in V.IMAGE_KINDS), "    }"]
     return lines + ["}", ""]
 
 
