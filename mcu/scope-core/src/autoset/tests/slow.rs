@@ -191,3 +191,19 @@ fn noise_on_a_slow_signal_does_not_become_the_source() {
         assert!(passes < MAX_PASSES, "{at}");
     }
 }
+
+/// 0.11 Hz between 0.2 and 2.2 V on both channels, from 1 V/div and any phase, whose records differ
+/// by offset and noise: both end at one V/div. Else the same signal is shown at two heights.
+#[test]
+fn one_slow_signal_on_both_channels_ends_at_one_range() {
+    for step in 0..40 {
+        let phase = f64::from(step) / 40.0;
+        let input = Input { dc_uv: 1.2e6, phase, ..Input::sine(0.11, 2e6) };
+        for (noise, offset) in [([4, 2], 1.0), ([2, 5], -1.0)] {
+            let inputs = [(noise[0], offset), (noise[1], -offset)]
+                .map(|(noise_codes, offset_codes)| Input { noise_codes, offset_codes, ..input });
+            let (n, ..) = auto_with(&user_at(1_000_000, Tb::Us500, [true; 2]), inputs);
+            assert_eq!(n.ch[0].range, n.ch[1].range, "{noise:?} {offset} {input:?}");
+        }
+    }
+}

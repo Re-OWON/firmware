@@ -33,8 +33,8 @@ fn two_signals_end_apart() {
 
 /// One signal on both channels, whose records differ by offset and noise: both end at the same
 /// V/div, whatever its height, also as logic, which lies on one side of GND, and as a ripple on a
-/// rail, from the height on that shows it at the V/div of the rail. 60 mVpp ends at one V/div,
-/// whatever the noise.
+/// rail, also where that is too small for the V/div of the rail and one record shows it as flat.
+/// 60 mVpp ends at one V/div, whatever the noise.
 #[test]
 fn one_signal_on_both_channels_ends_at_one_range() {
     let sine = Input::sine(1e3, 0.0);
@@ -45,7 +45,7 @@ fn one_signal_on_both_channels_ends_at_one_range() {
             .map(|(noise_codes, offset_codes)| Input { noise_codes, offset_codes, ..input });
         auto_with(&user_at(1_000_000, TB_DEFAULT, [true; 2]), inputs).0.ch.map(|c| c.range)
     };
-    for (kind, smallest_uv) in [(sine, 20e3), (logic, 20e3), (ripple, 200e3)] {
+    for (kind, smallest_uv) in [(sine, 20e3), (logic, 20e3), (ripple, 80e3)] {
         for step in 0..150 {
             let input = Input { vpp_uv: smallest_uv * 1.03f64.powi(step), ..kind };
             for (noise, offset) in [([4, 2], 1.0), ([2, 5], -1.0)] {
