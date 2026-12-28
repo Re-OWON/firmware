@@ -30,19 +30,18 @@ mod tests {
     /// A wrong entry shows a green key on a stopped scope, a held reading or a dead output.
     #[test]
     fn the_light_is_live_by_the_state_of_the_shown_screen_alone() {
-        // the state bits: started, held, meter hold, generator on
-        const LIVE: [(Mode, fn([bool; 4]) -> bool); 3] = [
-            (Mode::Osc, |s| matches!(s, [true, false, _, _])),
-            (Mode::Dmm, |s| matches!(s, [_, _, false, _])),
-            (Mode::Gen, |s| matches!(s, [_, _, _, true])),
-        ];
-        for (mode, expected) in LIVE {
+        for mode in [Mode::Osc, Mode::Dmm, Mode::Gen] {
             for bits in 0..16u8 {
-                let s = [0, 1, 2, 3].map(|bit| bits >> bit & 1 != 0);
-                let [started, held, meter_hold, generator_on] = s;
+                let [started, held, meter_hold, generator_on] =
+                    [0, 1, 2, 3].map(|bit| bits >> bit & 1 != 0);
+                let expected = match mode {
+                    Mode::Osc => started && !held,
+                    Mode::Dmm => !meter_hold,
+                    Mode::Gen => generator_on,
+                };
                 let run = RunMarks { started, held, triggered: false };
                 let facts = Facts { mode, run, meter_hold, generator_on };
-                assert_eq!(live(&facts), expected(s), "{mode:?} {s:?}");
+                assert_eq!(live(&facts), expected, "{mode:?} {bits:04b}");
             }
         }
     }
