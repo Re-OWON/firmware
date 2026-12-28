@@ -214,9 +214,10 @@ fn what_the_replies_say_is_in_the_files() {
     assert_eq!(host.write(Area::Drive, 0x3000, &sectors), Ok(()));
     assert_eq!(host.read(Area::Drive, 0x3000, 1024), Ok(sectors[..1024].to_vec()));
     let written = file("drive.bin");
-    assert_eq!(written[0x3000..][..sectors.len()], sectors);
-    assert_eq!(written[..0x3000], drive[..0x3000]);
-    assert_eq!(written[0x5000..], drive[0x5000..]);
+    // no assert_eq: a difference would print the whole chip
+    assert!(written[0x3000..].starts_with(&sectors));
+    assert!(written[..0x3000] == drive[..0x3000]);
+    assert!(written[0x5000..] == drive[0x5000..]);
 
     assert_eq!(host.write(Area::App, 0, &app()), Ok(()));
     let boot = bootloader(9);
