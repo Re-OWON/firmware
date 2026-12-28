@@ -51,7 +51,7 @@ fn running(ms: u32) -> Feed<'static> {
         stepped: false,
         ms,
         lane1: LaneOwner::Ch2,
-        fft: 0,
+        fft: None,
     }
 }
 
@@ -119,7 +119,7 @@ fn average_tracks_f64_recursion() {
 #[test]
 fn average_takes_one_step_per_spectrum() {
     let mut h = hold(HoldMode::Average);
-    let fft = |ms| Feed { lane1: LaneOwner::Fft, fft: 9, ..running(ms) };
+    let fft = |ms| Feed { lane1: LaneOwner::Fft, fft: Some(9), ..running(ms) };
     let done = |h: &mut Hold, l0: i32, l1: i32, ms| {
         h.apply(&mut frame_of(|lane, _| row([l0, l1][lane])), fft(ms));
     };

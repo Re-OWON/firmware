@@ -675,7 +675,7 @@ mod tests {
                 stepped: stepped(&s, held),
                 ms,
                 lane1: LaneOwner::Ch2,
-                fft: 0,
+                fft: None,
             };
             h.apply(&mut fr, feed);
             fr[0][0]

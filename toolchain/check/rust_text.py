@@ -1,5 +1,5 @@
 """Rust text helpers of code_gate.py: the comment, string and character-literal tokens, the masked text, brace pairs and
-the functions with their line ranges and parameter counts. Text checks, not a parser of the language.
+the functions with their line ranges and parameter counts, the attributes of an item, the test functions. Text checks, not a parser of the language.
 Reads: only the text it is given (no file, no environment). Writes: nothing. Imported by code_gate.py (no entry point, no exit code)."""
 import bisect
 import re
@@ -121,3 +121,30 @@ def rust_functions(text):
         n = sum(1 for p in segs if p.strip() and not RECEIVER.match(p))
         found.append((m.group(1), line(m.start()), line(pair[b]), n))
     return found, masked, pair, line
+
+
+def attributes_of(text, m):
+    """The attribute lines that belong to the item of the match M: its own line and the attribute lines directly above."""
+    lines = text[:m.end()].split('\n')
+    out = [lines.pop()]
+    while lines and lines[-1].lstrip().startswith('#['):
+        out.append(lines.pop())
+    return '\n'.join(out)
+
+
+# a step id at the start of a function name: the letters of the work steps, then the number
+STEP_ID = re.compile(r'(?:d|f|m|t|uib)[0-9]|s[0-9]+_')
+TEST_ATTRIBUTE = re.compile(r'#\[\s*(?:\w+\s*::\s*)*test\s*\]')
+NEXT_ATTRIBUTE = re.compile(r'\s*#(?=\[)')
+FN_NAME = re.compile(r'\s*(?:pub(?:\s*\([^)]*\))?\s+)?(?:(?:const|async|unsafe)\s+)*fn\s+(\w+)')
+
+
+def test_functions(text):
+    """(name, line) of every function under a `#[test]`; further attributes and comments may stand between."""
+    masked = mask_rust(text)
+    for m in TEST_ATTRIBUTE.finditer(masked):
+        i = m.end()
+        while more := NEXT_ATTRIBUTE.match(masked, i):
+            i = split_params(masked, more.end())[1] + 1
+        if fn := FN_NAME.match(masked, i):
+            yield fn.group(1), masked.count('\n', 0, fn.start(1)) + 1

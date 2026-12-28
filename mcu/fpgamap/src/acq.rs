@@ -9,10 +9,10 @@ use crate::Bus;
 impl crate::WriteRegs for AcqRegs {
     /// Write order: channels, rate, then the record shape (the record contract; the FPGA takes it
     /// over at the next arm). The reload interval is written instead of SAMPLE_DIV
-    /// (v3_sample_reload).
+    /// (sample_reload).
     fn write<B: Bus>(&self, bus: &mut B) {
         bus.set(regs::CH_ENABLE, self.ch_enable);
-        regs::SAMPLE_RELOAD.write(bus, self.v3_sample_reload());
+        regs::SAMPLE_RELOAD.write(bus, self.sample_reload());
         bus.set(regs::INTERLEAVE, u16::from(self.interleave));
         bus.set(
             regs::PEAK,
@@ -209,11 +209,11 @@ mod tests {
             lp: 0,
         };
         assert_eq!(
-            (at(Tb::Us20).derive().rate_milli_sps(), at(Tb::Us20).derive().regs.v3_sample_reload()),
+            (at(Tb::Us20).derive().rate_milli_sps(), at(Tb::Us20).derive().regs.sample_reload()),
             (250_000_000_000, 0)
         );
         assert_eq!(
-            (at(Tb::Ms1).derive().rate_milli_sps(), at(Tb::Ms1).derive().regs.v3_sample_reload()),
+            (at(Tb::Ms1).derive().rate_milli_sps(), at(Tb::Ms1).derive().regs.sample_reload()),
             (5_000_000_000, 24)
         );
     }
@@ -362,7 +362,7 @@ mod tests {
                     let a =
                         Acq { tb, depth: Depth::K4, ch_on, mode, split: 0, seg_choice: 0, lp: 0 };
                     let r = a.derive().regs;
-                    let interval = u64::from(r.v3_sample_reload()) + 1;
+                    let interval = u64::from(r.sample_reload()) + 1;
                     let k = r.hires_log2();
                     assert!(1u64 << k <= interval, "{a:?}: 2^{k} > {interval}");
                     assert!(

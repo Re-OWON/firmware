@@ -20,7 +20,8 @@ import tomllib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)   # python -I: no script directory on the path
-from rust_text import brace_map, mask_rust, rust_functions, rust_tokens  # noqa: E402
+from rust_text import STEP_ID, attributes_of, brace_map, mask_rust  # noqa: E402
+from rust_text import rust_functions, rust_tokens, test_functions  # noqa: E402
 ROOT = os.path.abspath(os.environ.get('CODE_GATE_ROOT') or os.path.join(HERE, '..', '..'))
 # The Rust trees: the embedded workspace and the RAM loader (its own workspace beside it)
 RUST_TOPS = ['mcu', 'ramloader']
@@ -318,15 +319,6 @@ def test_regions(rel):
             if m.end() - 1 in pair]
 
 
-def attributes_of(text, m):
-    """The attribute lines that belong to the item of the match M: its own line and the attribute lines directly above."""
-    lines = text[:m.end()].split('\n')
-    out = [lines.pop()]
-    while lines and lines[-1].lstrip().startswith('#['):
-        out.append(lines.pop())
-    return '\n'.join(out)
-
-
 # a file named by source: path attribute (also in cfg_attr), include!, include_str!, include_bytes!
 PATH_USES = re.compile(r'#\[[^\]]*?\bpath\s*=\s*"([^"]+)"|\binclude(?:_str|_bytes)?!\s*\(\s*(?:"([^"]+)"'
                        r'|concat!\s*\(\s*env!\s*\(\s*"CARGO_MANIFEST_DIR"\s*\)\s*,\s*"([^"]+)")')
@@ -397,6 +389,14 @@ def check_allow():
         if n and rel not in exempt and n > listed.get(rel, 0):
             msgs.append(f'{rel}: {n} `allow(` attribute(s), listed {listed.get(rel, 0)}: use `#[expect(.., reason = "..")]`')
     return msgs + lint_switches()
+
+
+def check_names():
+    """A test function whose name starts with a step id: a test is named after the behaviour it proves (R5, N4). Only `#[test]`
+    functions: elsewhere the same letters are a quantity or a type (t0, f2_limit_hz, f64_tol_codes). Not seen: a helper of a
+    test, a test whose name a macro gives, an id later in the name, a module name, a step letter that is not in STEP_ID."""
+    return [f'{rel}:{line}: test `{name}` starts with a step id: name it after the behaviour it proves'
+            for rel in rel_files(RUST_TOPS, ('.rs',)) for name, line in test_functions(text_of(rel)) if STEP_ID.match(name)]
 
 
 def lint_switches():
@@ -669,8 +669,8 @@ def check_manual():
     return lines or ([] if r.returncode == 0 else [r.stdout + r.stderr])
 
 
-CHECKS = {'sizes': check_sizes, 'edges': check_edges, 'paths': check_paths, 'inputs': check_inputs, 'allow': check_allow, 'coding': check_coding,
-          'style': check_style, 'structure': check_structure, 'arch': check_arch, 'manual': check_manual}
+CHECKS = {'sizes': check_sizes, 'edges': check_edges, 'paths': check_paths, 'inputs': check_inputs, 'allow': check_allow, 'names': check_names,
+          'coding': check_coding, 'style': check_style, 'structure': check_structure, 'arch': check_arch, 'manual': check_manual}
 
 
 def check_fmt():

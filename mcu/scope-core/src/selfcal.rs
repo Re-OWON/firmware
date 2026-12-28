@@ -650,10 +650,6 @@ mod tests {
     /// accepted uncorrected. With RELAY_SETTLE_MS every end point ends within the tolerance of its
     /// settled level.
     #[test]
-    #[expect(
-        clippy::field_reassign_with_default,
-        reason = "the test starts from the default and sets only the fields it is about; a struct-update literal would repeat the unrelated fields at each step"
-    )]
     fn relay_transient_is_not_judged() {
         let master = Cal::parse(TABLE).unwrap();
         let mut b = Noisy::new(master.clone());
@@ -664,9 +660,11 @@ mod tests {
         let Progress::Done(c) = p else { panic!("{p:?}") };
         for r in RANGE_MIN..=RANGE_MAX {
             for pos in [-POS_SPAN, POS_SPAN] {
-                let mut s = Setup::default();
-                s.ch =
-                    [Channel { on: true, coupling: Coupling::Dc, range: r, pos, invert: false }; 2];
+                let s = Setup {
+                    ch: [Channel { on: true, coupling: Coupling::Dc, range: r, pos, invert: false };
+                        2],
+                    ..Setup::default()
+                };
                 for (ch, m) in b.clean(&s, &c).iter().enumerate() {
                     let span = master.dac_span(ChannelId::BOTH[ch], r as usize);
                     let err = m - f64::from(pos) * 1000.0;
@@ -894,10 +892,6 @@ mod tests {
     }
 
     #[test]
-    #[expect(
-        clippy::field_reassign_with_default,
-        reason = "the test starts from the default and sets only the fields it is about; a struct-update literal would repeat the unrelated fields at each step"
-    )]
     fn offset_error_is_corrected_on_every_range() {
         let master = Cal::parse(TABLE).unwrap();
         let b = Board {
@@ -916,9 +910,11 @@ mod tests {
         // -SPAN, 0, +SPAN.
         for r in RANGE_MIN..=RANGE_MAX {
             for pos in [-POS_SPAN, 0, POS_SPAN] {
-                let mut s = Setup::default();
-                s.ch =
-                    [Channel { on: true, coupling: Coupling::Dc, range: r, pos, invert: false }; 2];
+                let s = Setup {
+                    ch: [Channel { on: true, coupling: Coupling::Dc, range: r, pos, invert: false };
+                        2],
+                    ..Setup::default()
+                };
                 for (c, m) in b.measure(&s, &c).iter().enumerate() {
                     let span = (master.dac_span(ChannelId::BOTH[c], r as usize)).abs();
                     let tol = TOL_MC.max(2 * i64::from(POS_SPAN) * 1000 / i64::from(span)) + 1;
@@ -1456,10 +1452,6 @@ mod tests {
     /// within the tolerance or half the longer code step, plus TOL_MARGIN_MC for the averaged-mean
     /// noise (noise-free check).
     #[test]
-    #[expect(
-        clippy::field_reassign_with_default,
-        reason = "the test starts from the default and sets only the fields it is about; a struct-update literal would repeat the unrelated fields at each step"
-    )]
     fn noisy_uneven_board_converges() {
         let master = Cal::parse(TABLE).unwrap();
         for seed in 1..=24u64 {
@@ -1473,14 +1465,16 @@ mod tests {
             let Progress::Done(c) = p else { panic!("seed {seed} {p:?}") };
             for r in RANGE_MIN..=RANGE_MAX {
                 for pos in [-POS_SPAN, POS_SPAN] {
-                    let mut s = Setup::default();
-                    s.ch = [Channel {
-                        on: true,
-                        coupling: Coupling::Dc,
-                        range: r,
-                        pos,
-                        invert: false,
-                    }; 2];
+                    let s = Setup {
+                        ch: [Channel {
+                            on: true,
+                            coupling: Coupling::Dc,
+                            range: r,
+                            pos,
+                            invert: false,
+                        }; 2],
+                        ..Setup::default()
+                    };
                     for (ch, m) in b.clean(&s, &c).iter().enumerate() {
                         let err = m - f64::from(pos) * 1000.0;
                         // The accepted measured error (tolerance, or the better end of a 1-code
@@ -1503,10 +1497,6 @@ mod tests {
     /// nominal one: at ranges 4 and 9 the codes on both sides are more than the tolerance off) ends
     /// in a bracket of adjacent codes, on the better of the two.
     #[test]
-    #[expect(
-        clippy::field_reassign_with_default,
-        reason = "the test starts from the default and sets only the fields it is about; a struct-update literal would repeat the unrelated fields at each step"
-    )]
     fn limit_cycle_ends_in_bracket() {
         let master = Cal::parse(TABLE).unwrap();
         let mut b = Noisy::new(master.clone());
@@ -1520,9 +1510,11 @@ mod tests {
         // the longer code step, on both channels at every range and all three marker positions.
         for r in RANGE_MIN..=RANGE_MAX {
             for pos in [-POS_SPAN, 0, POS_SPAN] {
-                let mut s = Setup::default();
-                s.ch =
-                    [Channel { on: true, coupling: Coupling::Dc, range: r, pos, invert: false }; 2];
+                let s = Setup {
+                    ch: [Channel { on: true, coupling: Coupling::Dc, range: r, pos, invert: false };
+                        2],
+                    ..Setup::default()
+                };
                 for (ch, m) in b.clean(&s, &c).iter().enumerate() {
                     let span = master.dac_span(ChannelId::BOTH[ch], r as usize);
                     let nominal_step_mc =
@@ -1541,10 +1533,6 @@ mod tests {
     /// corrects it, so the error keeps its sign) fails NoConverge naming that channel; the trace
     /// holds its iterations with the corrections before / after.
     #[test]
-    #[expect(
-        clippy::field_reassign_with_default,
-        reason = "the test starts from the default and sets only the fields it is about; a struct-update literal would repeat the unrelated fields at each step"
-    )]
     fn no_converge_names_the_channel() {
         let master = Cal::parse(TABLE).unwrap();
         let mut b = Noisy::new(master.clone());
@@ -1554,9 +1542,11 @@ mod tests {
         let Progress::Done(c) = p else { panic!("{p:?}") };
         for r in RANGE_MIN..=RANGE_MAX {
             for pos in [-POS_SPAN, POS_SPAN] {
-                let mut s = Setup::default();
-                s.ch =
-                    [Channel { on: true, coupling: Coupling::Dc, range: r, pos, invert: false }; 2];
+                let s = Setup {
+                    ch: [Channel { on: true, coupling: Coupling::Dc, range: r, pos, invert: false };
+                        2],
+                    ..Setup::default()
+                };
                 let span = master.dac_span(ChannelId::Ch2, r as usize);
                 // the better end of a 1-code bracket is within half of the doubled step.
                 let lim = tolerance_mc(span)
@@ -2045,10 +2035,6 @@ mod tests {
     /// end without the deviation. Without the centre cell (a stored correction from before it) the
     /// centre misses.
     #[test]
-    #[expect(
-        clippy::field_reassign_with_default,
-        reason = "the test starts from the default and sets only the fields it is about; a struct-update literal would repeat the unrelated fields at each step"
-    )]
     fn centre_below_the_line_of_the_ends_is_corrected() {
         let master = Cal::parse(TABLE).unwrap();
         let mut bw_shift = NO_SHIFT;
@@ -2061,10 +2047,17 @@ mod tests {
             let mut old_misses = 0;
             for range in RANGE_MIN..=RANGE_MAX {
                 for (pos, bw) in [(-POS_SPAN, false), (0, false), (POS_SPAN, false), (0, true)] {
-                    let mut s = Setup::default();
-                    s.ch = [Channel { on: true, coupling: Coupling::Dc, range, pos, invert: false };
-                        2];
-                    s.bw_limit = [bw; 2];
+                    let s = Setup {
+                        ch: [Channel {
+                            on: true,
+                            coupling: Coupling::Dc,
+                            range,
+                            pos,
+                            invert: false,
+                        }; 2],
+                        bw_limit: [bw; 2],
+                        ..Setup::default()
+                    };
                     let words = |k: &Correction| {
                         front_end(&corrected(&master, k, s.bw_limit), &s.ch).offset
                     };

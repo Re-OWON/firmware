@@ -219,7 +219,7 @@ def wrong_trees(tree):
     """The wrong trees of every check but style: exit 1."""
     top = os.path.dirname(tree)
     results = input_trees(tree) + lint_trees(tree) + edge_trees(tree) + structure_trees(tree) + missing_trees(tree) + pattern_trees(tree)
-    results += testdata_trees(tree) + sizes_row_trees(tree) + regdoc_trees(tree) + arch_line_trees(tree)
+    results += name_trees(tree) + testdata_trees(tree) + sizes_row_trees(tree) + regdoc_trees(tree) + arch_line_trees(tree)
     return results + mcu_gate_trees(tree, top) + hot_list_trees(top)
 
 
@@ -273,6 +273,19 @@ def arch_line_trees(tree):
     fewer, silent = re.sub(r'(?m)^report 5 .*$', ':', text), text.replace('release ELF: SKIP (--no-elf', 'release ELF (--no-elf')
     return [('arch: mcu_arch.sh runs one check less', fewer != text and wrong_tree(tree, 'arch', {rel: fewer}) == 1),
             ('arch: mcu_arch.sh does not say that check 6 is left out', silent != text and wrong_tree(tree, 'arch', {rel: silent}) == 1)]
+
+
+def name_trees(tree):
+    """names: a test function that starts with a step id is refused, each letter of it, also below another attribute and a comment;
+    the same letters in a helper, a constructor or product code, and a number inside a test name, are not."""
+    small = open(os.path.join(tree, SMALL_RS)).read()
+    between = '#[test]\n// a note\n#[should_panic(expected = "]")]\n#[cfg(all(test, unix))]\n'
+    wrong = ['#[test]\nfn d11_gate_probe() {}\n', '#[test]\nfn f2_gate_probe() {}\n', '#[test] fn m3_gate_probe() {}\n',
+             '#[test]\nfn uib4_gate_probe() {}\n', '#[test]\nfn s7_gate_probe() {}\n', between + 'fn t5_gate_probe() {}\n']
+    clean = ('fn t0() -> f64 { 0.0 }\npub fn f2_gate_probe() {}\nfn f64_gate_probe() {}\n#[cfg(test)]\nfn d1_gate_probe() {}\n'
+             '// #[test]\nfn m1_gate_probe() {}\n#[test]\nfn scale_of_ch1_s1_is_kept() { fn t1() {} t1(); }\n')
+    return [('names: a test named by a step id', all(wrong_tree(tree, 'names', {SMALL_RS: small + w}) == 1 for w in wrong)),
+            ('names: the same letters outside the start of a test name', wrong_tree(tree, 'names', {SMALL_RS: small + clean}) == 0)]
 
 
 def testdata_trees(tree):

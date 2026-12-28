@@ -243,8 +243,8 @@ pub fn drawn_cfg(captured: &Fft, current: Option<&Fft>) -> Fft {
 
 /// A key of everything that shapes the trace drawn with `drawn_cfg(captured, current)`: two configs
 /// of one key draw the same record the same way. The peak table and dBV (label only) and the
-/// CH1+CH2 turn are not in it. Never 0 (`hold::Feed::fft`: 0 = no FFT).
-/// Two successive views with the same 31 bits would keep the old trace on the screen (no hold
+/// CH1+CH2 turn are not in it.
+/// Two successive views with the same 32 bits would keep the old trace on the screen (no hold
 /// restart); the device check over a list of set-ups found no such pair.
 #[inline(never)] // two callers in fast flash, once per finished frame: size over speed
 #[cfg_attr(target_os = "none", optimize(size))]
@@ -260,7 +260,7 @@ pub fn drawn_key(captured: &Fft, current: Option<&Fft>) -> u32 {
         | u32::from(f.marker) << 15
         | u32::from(f.start_bin) << 16;
     let level = u32::from(f.ref_code) | (f.gain & 0x1_FFFF) << 12;
-    (trace.wrapping_mul(0x9E37_79B1).rotate_left(16) ^ level).wrapping_mul(0x9E37_79B1) | 1
+    (trace.wrapping_mul(0x9E37_79B1).rotate_left(16) ^ level).wrapping_mul(0x9E37_79B1)
 }
 
 /// The composite's lanes 0 and 1 of a CH1+CH2 view: lane i = the spectrum of trace i in its own

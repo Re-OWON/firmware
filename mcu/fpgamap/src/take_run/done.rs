@@ -207,7 +207,7 @@ pub(super) fn hold_frame(
         stepped,
         ms,
         lane1: owner,
-        fft: view.map_or(0, |v| res.view.drawn_key(v)),
+        fft: view.map(|v| res.view.drawn_key(v)),
     };
     bufs.hold.apply(bufs.frame.cur_mut(), feed);
 }

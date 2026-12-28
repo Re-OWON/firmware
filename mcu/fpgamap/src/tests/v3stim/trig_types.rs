@@ -98,7 +98,7 @@ fn tq(inst: &Instrument, name: &'static str, s: Setup, sh: u32, binv: bool) -> L
         "{name}: model {ev:?} vs {w0}..{w1}"
     );
     // spc = samples per clock (DUAL: one per reload interval; SINGLE: two)
-    let spc = f64::from(1 + u32::from(single)) / f64::from(ar.v3_sample_reload() + 1);
+    let spc = f64::from(1 + u32::from(single)) / f64::from(ar.sample_reload() + 1);
     let depth = a.depth.samples() as i32;
     let t = a.derive().trig_sample;
     assert!(

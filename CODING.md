@@ -128,7 +128,7 @@ what breaks beyond it.
 N3 `[gate]` An unproven assumption is `HYPOTHESIS: <what is assumed>; <what would prove it>`. A
 `TODO` names the condition that resolves it. Neither stands bare.
 
-N4 A name says the function in the product. No step, milestone or ordinal suffix (`_s7`,
+N4 `[gate]` A name says the function in the product. No step, milestone or ordinal suffix (`_s7`,
 `setup2`), no working name in a string a host sees. Project words (`docs/GLOSSARY.md`,
 `mcu/README.md`) are used in their defined sense only.
 
