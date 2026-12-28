@@ -9,7 +9,7 @@ const {
   BootWritten, NOT_RUNNING, parsePin, writeDeadlineS,
 } = wire;
 const {AREA_LABEL, INSTALL_ORDER, UNKNOWN_FLASH, isoDate, Session, verifyBackup, FolderStore, DownloadStore, readChosen, updateFileAreas, sourceBytes,
-  FirmwareMissing, switchOffClause, unfinishedAreas} = session;
+  FirmwareMissing, NotRestarted, switchOffClause, unfinishedAreas} = session;
 const {SERIAL_FILTERS, programOn, loaderPorts, loaderFileFault, startLoader, startLoaderStock, StreamStopped} = pageStart;
 const {checkFiles, planRestore, restore, readUnitState, wholeFirmware, stateNotRead, longestPieceS} = wayBack;
 
@@ -337,11 +337,6 @@ function describeUnit(session) {
       unitBytes: r.unitBytes, access: session.access(AREA_NAMES[r.code])}))};
 }
 
-// A failure behind the bootloader: the page tells beside it what the scope holds and what comes next, so only the fact is kept.
-function afterBootloader(err) {
-  if (!(err instanceof Failure && err.cause)) throw err;
-  throw new Failure(`The bootloader is written and confirmed, but the next step failed: ${reasonOf(err.cause)}.`, {cause: err.cause});
-}
 const installedText = (areas, then) => `Installed and read back: ${areas.map((area) => AREA_LABEL[area]).join(", ")}. ${then}`;
 const RESTARTED = "The scope restarted and runs the Re:OWON firmware. You can unplug it.";
 const BOOT_THERE = "The bootloader of this file was in the scope already and was not written again.";
@@ -529,10 +524,14 @@ class Controller {
       return this.recoverBoot();
     }
     await this.readFlash();
-    const whole = wholeFirmware(this.state.flash);
-    this.set({link: "connected", status: this.session.reported,
-      message: whole === "original" ? ORIGINAL_FIRMWARE : partOnly(this.state) && !this.state.unwritten ? this.state.flash.sentence : null});
+    this.set({link: "connected", status: this.session.reported, message: this.flashMessage()});
     this.judge();
+  }
+
+  // What the page says of the flash as it was read; null: it holds our whole firmware, or a part that an install of this page still owes.
+  flashMessage() {
+    if (wholeFirmware(this.state.flash) === "original") return ORIGINAL_FIRMWARE;
+    return partOnly(this.state) && !this.state.unwritten ? this.state.flash.sentence : null;
   }
 
   // What the three parts of the flash hold, read from the scope. A scope that holds one whole firmware has no way back that is begun.
@@ -570,7 +569,8 @@ class Controller {
   readState() {
     return this.act("readState", async () => {
       if (this.state.afterCommit && this.pendingBoot) return this.recoverBoot();
-      this.showStatus(await this.session.status());
+      await this.readFlash();
+      this.set({status: this.session.reported, message: this.flashMessage()});
     });
   }
 
@@ -588,11 +588,17 @@ class Controller {
     return this.untilRestarted(() => this.session.recoverBoot(length, crc));
   }
 
-  /* `step` ends with the restart of the unit: the link and the loader's backup proof end there. A unit that did not restart (BootWritten) has
-     its own end sentence; one that had the bootloader and was sent nothing else, or that would start no app, keeps running the loader. */
+  /* `step` ends with the restart of the unit: the link and the loader's backup proof end there. A unit that did not restart (BootWritten,
+     NotRestarted) has its own end sentence; one that refused to tell its state, that had the bootloader and was sent nothing else, or that
+     would start no app, keeps running the loader. */
   async untilRestarted(step) {
     let text = null, missing = null;
     try { missing = (await step() || {missing: null}).missing; } catch (err) {
+      if (err instanceof NotRestarted) {
+        this.end(err.message);
+        if (isLost(err)) { await this.closePort(); this.set(AFTER_LINK_LOST); }
+        return;
+      }
       if (!(err instanceof BootWritten)) throw err;
       text = err.message;
     }
@@ -731,7 +737,7 @@ class Controller {
       const plan = this.buildPlan(), boot = plan.find((item) => item.area === "boot");
       this.bootTry = boot ? {name: this.state.files.boot.name, length: boot.data.length, crc: crc32(boot.data), withApp: plan.some((item) => item.area === "app"),
         found: null} : null;
-      return this.untilRestarted(() => this.session.update(plan, this.state.unfreeze, (item) => this.areaWritten(item)).catch(afterBootloader));
+      return this.untilRestarted(() => this.session.update(plan, this.state.unfreeze, (item) => this.areaWritten(item)));
     });
   }
 
@@ -761,7 +767,7 @@ class Controller {
         await checkFiles(original.files, original.where, present.files, present.where);
         const plan = await planRestore(this.session, original.files, original.where, present.files, present.where, RESTORE_AGAIN);
         this.set({backup: "stale", flash: null});
-        const text = await restore(this.session, plan).catch((err) => this.restoreStopped(err));
+        const text = await restore(this.session, plan).catch((err) => this.readAfterStop(err));
         this.set({ended: text, restore: {...this.state.restore, begun: false}});
       } finally { this.setRestore({confirmed: false}); }
     });
@@ -769,7 +775,7 @@ class Controller {
 
   /* What a way back that stopped behind its first request has left, read from the scope. The loader refuses to read while the stream is open
      and may be busy with its last piece: a new HELLO ends the stream, within the time of the longest piece. The error of the stop goes on. */
-  async restoreStopped(err) {
+  async readAfterStop(err) {
     this.setRestore({begun: true});
     if (!isLost(err)) {
       await ignoringErrors(async () => { await this.session.sayHello(longestPieceS(this.session.hello)); await this.readFlash(); });

@@ -30,16 +30,16 @@ const FIRST_INSTALL = (missing) => "This unit still has the original firmware: t
 const UNKNOWN_FLASH = "The loader finds neither our bootloader nor the original firmware in this unit's flash (it is erased, half written or another " +
   "version), so it writes nothing: this program cannot repair that state yet. Leave the unit on USB power, take a backup to keep what is there, " +
   "and ask for help with that folder and the backup you took before the install.";
-const AFTER_BOOT_FAILED = (why) => `The bootloader is written and confirmed, but the next step failed: ${why}. The unit has no complete firmware ` +
-  "yet, so do not switch it off: take a new backup into another folder and write the app (and the other files) again.";
+const AFTER_BOOT_FAILED = (why, area) => `The bootloader is written and confirmed, but the next step failed: ${why}. Not every file is written ` +
+  `yet: ${switchOffClause(area)}. Take a new backup into another folder and write the files that are left.`;
 const NO_VERSION = "The loader's reply is not readable: this program and the loader differ in version.";
 
 /* What our bootloader starts when a part of the firmware is not whole, for the sentences that say whether the unit may be switched off: it
    never needs the unit to stay on, because it waits in rescue mode without an app. */
 const STARTS_WITHOUT = {app: "our bootloader, which finds no app and waits in rescue mode", fpga_a: "our firmware, without an image in FPGA slot A"};
-// Whether the unit may be switched off while `area` ("boot", "app" or "fpga_a") is not whole, as a clause.
+// Whether the unit may be switched off while `area` is not whole, as a clause.
 const switchOffClause = (area) => area === "boot" ? "do not switch the scope off, it may not start again"
-  : `the scope may be switched off (it then starts ${STARTS_WITHOUT[area]})`;
+  : `the scope may be switched off${area in STARTS_WITHOUT ? ` (it then starts ${STARTS_WITHOUT[area]})` : ""}`;
 
 /* A plan held only the bootloader that is in the unit already, so nothing was written, and the firmware is not whole: `area` ("app" or
    "fpga_a") is what has to be written. */
@@ -48,6 +48,15 @@ class FirmwareMissing extends Failure {
     super(`This bootloader is in the unit already, so nothing was written, but ${AREA_LABEL[area]} is not whole: ` +
       `${switchOffClause(area)}. Write REOWON.UPP.`);
     this.area = area;
+  }
+}
+
+/* The end of an update whose files are all written, when the loader did not say whether a restart would start an app: nothing was restarted.
+   `cause`: the refusal, or the lost link. */
+class NotRestarted extends Failure {
+  constructor(cause) {
+    super(`Every file is written, but the scope did not restart: ${cause instanceof Refused ? "the loader refused to tell its state"
+      : "the link to the loader was lost"}.${GO_ON.linkLost}`, {cause});
   }
 }
 
@@ -398,7 +407,7 @@ class Session {
         } else done.push(await this.writeArea(area, item.data, 0, unfreeze));
       } catch (err) {
         if (!bootWritten || !(err instanceof Failure)) throw err;
-        throw new Failure(AFTER_BOOT_FAILED(reasonOf(err)), {cause: err});
+        throw new Failure(AFTER_BOOT_FAILED(reasonOf(err), area === "boot" ? "app" : area), {cause: err});
       }
       onWritten(done.at(-1));
     }
@@ -408,9 +417,12 @@ class Session {
   }
 
   /* The end of every update, and the only place that restarts the unit. A unit that would start no app is not restarted: the answer is
-     then the area that `missingToStart` names, else null. */
+     then the area that `missingToStart` names, else null; without an answer of the loader it is a NotRestarted. */
   async restart() {
-    const missing = await this.resumable(() => this.missingToStart(), "checking the app before the restart (every file is written)");
+    let missing;
+    try { missing = await this.resumable(() => this.missingToStart(), "checking the app before the restart"); } catch (err) {
+      throw err instanceof Refused || err instanceof Interrupted ? new NotRestarted(err) : err;
+    }
     if (missing !== null) return missing;
     try { await this.ask("RESET"); } catch (err) {
       if (err instanceof LinkLost) return null;    // the reply is sent before the restart, but a cut link is what a restart looks like
@@ -670,7 +682,7 @@ function checkAppFile(name, data, loadAddress, row) {
 }
 
 return {
-  INSTALL_ORDER, INSTALLED_ACCESS, BOOTLOADER_MAX, APP_RECORD, FPGA_HEADER_BYTES, RAM, BACKUP_NAMES, UNKNOWN_FLASH, FirmwareMissing, STARTS_WITHOUT, switchOffClause,
+  INSTALL_ORDER, INSTALLED_ACCESS, BOOTLOADER_MAX, APP_RECORD, FPGA_HEADER_BYTES, RAM, BACKUP_NAMES, UNKNOWN_FLASH, FirmwareMissing, NotRestarted, STARTS_WITHOUT, switchOffClause,
   requireInstall, updateFileAreas, isOwnFpgaImage, AREA_LABEL, HELLO_HEAD, ROW_BYTES, Hello, unfinishedAreas, isoDate, Session, wholeBackup, verifyBackup,
   FolderStore, DownloadStore, readChosen, UPP, parseUpdateFile, isUpdateFile, releaseParts, sourceBytes,
 };

@@ -309,7 +309,7 @@ def test_an_equal_but_unfinished_bootloader_is_written_again():
 
 
 def test_failure_after_the_bootloader_says_what_is_left():
-    after_boot = ("The bootloader is written and confirmed", "do not switch it off", "new backup")
+    after_boot = ("The bootloader is written and confirmed", "the scope may be switched off", "new backup")
     with tempfile.TemporaryDirectory() as tmp:
         files = small_install(tmp, 51)
         with Core(M.Unit.small("original")) as core:
