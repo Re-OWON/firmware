@@ -96,9 +96,11 @@ class FrontEnd(wiring.Component):
         })
 
     def sample_path(self, m, g):
-        """pad sample -> 8-bit corrected sample D: SAMPLE_PATH_CLOCKS = 6 (in reg, offset, clamp, MULT18 in + out, product, saturation),
-        GND select inside the saturation register (loaded from the record: a coupling / position write applies 2 clocks later);
-        the 7th clock is the sample register (elaborate, behind the acquisition low-pass)"""
+        """pad sample -> 8-bit corrected sample. Registers: pad, offset sum and compares, clamp,
+        MULT18 in, MULT18 out, rounded product, saturation (sample_d). SAMPLE_PATH_CLOCKS (6) counts
+        them without the pad register: that long after a write of offset, clamp or gain no sample_d
+        has the old value. A coupling or position write needs 2 clocks (GND select in the
+        saturation register)"""
         st = self.settings
         r_off, r_over, r_under, r_vals, r_gain, r_pos, r_fe = REG[g]
         offset = st[r_off]                           # signed 8
