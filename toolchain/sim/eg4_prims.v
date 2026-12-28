@@ -319,7 +319,8 @@ module EG_PHY_PAD (ipad, opad, bpad, rst, ce, isclk, ipclk, osclk, opclk, ts, do
     if (ODDRMODE == "DDRX1") begin : ddr
       // as TD's EG_LOGIC_ODDR (sim_release eg_logic_io.v): do[0] and do[1] both captured on the rising edge,
       // do[1] moved to the low phase on the falling edge (oracle test t_s7idel o[3] vs TD decode; a falling-edge
-      // sample of do[1] does not match TD). HYPOTHESIS until a unit check (H-p16s-oddr).
+      // sample of do[1] does not match TD).
+      // HYPOTHESIS: the silicon has this order; a forwarded clock edge measured against its data pad edge would prove it.
       always @(posedge oclk or posedge orst) if (orst) {oq, oq_c} <= 2'b00; else {oq, oq_c} <= {dov[0], dov[1]};
       always @(negedge oclk or posedge orst) if (orst) oq_n <= 1'b0; else if ($time > 0) oq_n <= oq_c;   // ignore the time-0 x->0 edge
     end else if (DO_DFFMODE == "FF") begin : ff
@@ -343,7 +344,7 @@ module EG_PHY_PAD (ipad, opad, bpad, rst, ce, isclk, ipclk, osclk, opclk, ts, do
   assign di = (MODE == "BI") ? bpad : ipad;
   // input register: clock = local clk pin if connected (INSCLKMUX), else the global ipclk (INPCLKMUX);
   // IN_DFFMODE FF (rising edge) or LATCH (transparent while the muxed clock is low); diq[0] = register,
-  // diq[1] = falling-edge capture; IDDRMODE DDRX1 = TD's EG_LOGIC_IDDR model (H-p16s2-iddr): diq[1] = the
+  // diq[1] = falling-edge capture; IDDRMODE DDRX1 = TD's EG_LOGIC_IDDR model: diq[1] = the
   // falling-edge sample retimed at the next rising edge, IDDRPIPEMODE PIPED: diq[0] one more rising-edge stage
 `ifdef VERILATOR
   wire loc = LOCCLK;       // the netlist sets it: Verilator cannot see an open pin
@@ -373,7 +374,7 @@ module EG_PHY_PAD (ipad, opad, bpad, rst, ce, isclk, ipclk, osclk, opclk, ts, do
   endgenerate
   wire iddr = (IDDRMODE == "DDRX1");
   // DDRX1: iq1 / retime / PIPED regs reset to 0 like TD's EG_LOGIC_IDDR (comp_reg, true_reg[1]);
-  // HYPOTHESIS H-p16s2-iddr-ce: the IOL CE gates every IDDR stage like iq0 (TD's EG_LOGIC_IDDR has no ce pin, no oracle)
+  // HYPOTHESIS: the IOL CE gates every IDDR stage like iq0; a chip test with CE low over a data change would prove it (TD's EG_LOGIC_IDDR has no ce pin)
   reg iq1r = 1'b0, iq0p = 1'b0;
   generate
     if (IDDRMODE != "DDRX1") begin : ifn
@@ -973,7 +974,7 @@ module EG_PHY_FIFO (rst, dia, dib, csw, we, clkw, dob, doa, csr, re, clkr, rprst
   localparam DEPTH = 8192 / BW;
   // one bit per cell, 8 data cells + 1 parity cell per 9: a word at unit pointer p starts at cell p + p / 8 (TD's
   // sim_release eg_phy_fifo.v: WADDR * W + WADDR / (8 / W) for x1 / x2 / x4, WADDR * W for x9 / x18) -> an x18 word
-  // = two x9 words, low half first (HYPOTHESIS for mixed widths until a unit check)
+  // = two x9 words, low half first. HYPOTHESIS: this holds for mixed widths; a chip test that writes x18 and reads x9 would prove it
   reg mem [0:9215];
   // silicon tests si9 / si12 / si12b: a FIFO site has no init block; its memory powers up with arbitrary content that
   // differs per configuration (si12: 031 1de 196 101 ..., si12b: 177 / 1bb alternating; an underflow read returns
@@ -1046,7 +1047,7 @@ module EG_PHY_FIFO (rst, dia, dib, csw, we, clkw, dob, doa, csr, re, clkr, rprst
   assign full_flag = ff;
   assign afull_flag = faf;
   // REGMODE_B OUTREG: output register on clkr, enable orea & oreb, cleared with the read side (TD's eg_phy_fifo.v:
-  // REGMODE = REGMODE_B, ore = ocea & oceb; TD sets REGMODE_A and _B together, t_s7fifo f_e). HYPOTHESIS until a unit check.
+  // REGMODE = REGMODE_B, ore = ocea & oceb; TD sets REGMODE_A and _B together, t_s7fifo f_e). HYPOTHESIS: the silicon registers as that model; a chip test of a FIFO with OUTREG would prove it.
   always @(posedge clkr or posedge rrs)
     if (rrs) qo <= 18'd0;
     else if (rrsd) qo <= 18'd0;
@@ -1135,11 +1136,12 @@ module EG_PHY_PLL (clkc, extlock, stdby, refclk, fbclk, reset, load_reg, psdone,
   parameter SYNC_ENABLE = "ENABLE";
   parameter DERIVE_PLL_CLOCKS = "DISABLE";
   parameter GEN_BASIC_CLOCK = "DISABLE";
-  // DRP (HYPOTHESIS H-s7-ut-drp, after the vendor's simulation model of the PLL): 32 x 8 registers, a write on posedge
+  // DRP (after the vendor's simulation model of the PLL): 32 x 8 registers, a write on posedge
   // dclk with dcs & dwe (DYNCFG ENABLE), the read address registered on posedge dclk with dcs, do = that register.
   // Registers only (no effect on the clocks). Start values + writable set = silicon map (DRP self-test of docs/44,
   // tpll_a config of the FPGA's PLL): writable (all 8 bits) 1..12, 16, 17;
   // writes to the other addresses are dropped. Start values of other PLL configs: not measured (only tpll_a uses DRP).
+  // HYPOTHESIS: the silicon times a write and a read as this model; a read in the clock after a write on the chip would prove it.
   function [7:0] drp_init(input [4:0] a);
     case (a)
       5'd3, 5'd4: drp_init = 8'h31;   5'd5, 5'd7, 5'd11: drp_init = 8'h01;   5'd9, 5'd10: drp_init = 8'h09;
@@ -1228,8 +1230,8 @@ module EG_PHY_PLL (clkc, extlock, stdby, refclk, fbclk, reset, load_reg, psdone,
 endmodule
 
 // Internal oscillator. Free-running clock; with STDBY = "ENABLE" a high osc_dis stops it (low).
-// HYPOTHESIS H-osc-freq: the silicon frequency is not known here; the period is the vendor simulation library's
-// (1.9 ns half period). Only its existence matters to the round-trip regress.
+// HYPOTHESIS: the silicon runs near the period of the vendor simulation library (1.9 ns half period); a count of osc_clk
+// against the 10 MHz input on the chip would prove it. Only its existence matters to the round-trip regress.
 module EG_PHY_OSC (input osc_dis, output osc_clk);
   parameter STDBY = "DISABLE";
   reg run = 1'b0;

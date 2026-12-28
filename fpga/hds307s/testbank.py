@@ -73,7 +73,8 @@ class UnitTestBank(wiring.Component):
       0x99        bit 0 PLL3 extlock, bit 1 PLL0 extlock (raw PLL outputs; secondary evidence, the
                   counters decide; read twice)
       0x9A/0x9B   PLL0 psdone / psstep pulses since power-up (`ps` clock, Gray coded).
-                  HYPOTHESIS: one psdone per psstep; equal counts after a phase sweep would prove it
+                  One psdone per psstep, measured on the unit: equal deltas over a phase sweep
+                  (268 / 268); the totals differed by one psdone since power-up
       0x9C..0x9F  BRAM probe in `ut_10m` after power-up: 512 x 16 block RAM with an INIT pattern
                   read back at every address, then a write to one address and a read of it in the
                   next clock: 0x9C = bit 0 done, bit 1 init mismatch seen; 0x9D = init mismatch

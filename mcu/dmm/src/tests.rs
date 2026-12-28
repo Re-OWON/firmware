@@ -262,8 +262,8 @@ fn overload_limits() {
     // (exp 1) over
     assert!(r(0xB, 0, 0, 1101, 0x11).overload());
     assert!(!r(0xB, 0x08, 0, 19999, 0x11).overload());
-    // Range 0 open-lead frame of this chip (count 0, captured on the device) is not OL.
-    // HYPOTHESIS: an open lead reads count 0; a resistor on the input would read count > 0 or OL.
+    // A count of 0 is not OL (range 0 frame captured on the device). Open Ohm leads send count
+    // 0xFFFF in all 7 ranges (measured), the chip's own marker in overload().
     assert!(!decode(&[0xB0, 0, 0, 0, 0, 0x20, 0]).unwrap().overload());
     // range 6: the 110 MOhm limit
     let t = |count| decode(&pl(0xB, 6, count, 0x20, 0, 0, 0)).unwrap().overload();

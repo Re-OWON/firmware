@@ -248,9 +248,9 @@ impl<const IN: usize, const OUT: usize> Tmc<IN, OUT> {
     /// One Bulk-OUT packet (`pkt.len() < PACKET` = short packet, end of transfer).
     ///
     /// While a device clear is untaken (`take_cleared`) the packet is dropped: it comes from before
-    /// the clear, the host sends nothing until CHECK_CLEAR_STATUS answers SUCCESS (USBTMC 4.2.1.6,
-    /// HYPOTHESIS: from the spec text; no unit capture of the order) and the glue reads Bulk-OUT
-    /// empty before it takes the flag.
+    /// the clear, and the glue reads Bulk-OUT empty before it takes the flag.
+    /// HYPOTHESIS: a host sends nothing before CHECK_CLEAR_STATUS reads SUCCESS (USBTMC 4.2.1.6);
+    /// a bus capture of a device clear with a command right after it would prove it.
     pub fn bulk_out(&mut self, pkt: &[u8]) -> OutResult {
         let short = pkt.len() < PACKET;
         let (mut rx, data) = match self.state.phase {

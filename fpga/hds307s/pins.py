@@ -52,16 +52,17 @@ OUT18 = {"IOTYPE": "LVCMOS18", "DRIVE": "4", "SLEWRATE": UNSET, "PULLMODE": "NON
 # noe turns the FPGA data-bus drivers on, low ne0 + nwe is a register write (d_oe and we_s in
 # facade.py, multiboot.py); pull-up = the idle level = no access. One rule for every IN / BI pad
 # (one group, no per-net exception).
-# HYPOTHESIS: PULLUP sets no bit (it is in no db expression, while NONE sets MC12_USR_PD, so NONE
-# would change bits on these pads); a bit compare of the bitstream of one pad with PULLUP against
-# one with PULLMODE not written would prove it.
+# PULLUP sets no bit: it is in no db expression, and a pad with neither pull bit set has its
+# pull-up on (NONE sets MC12_USR_PD, so NONE would change bits on these pads).
+# HYPOTHESIS: the silicon pulls such a pad up as the db says; the level of an undriven input
+# ball measured on the board would prove it.
 IN18 = {"IOTYPE": "LVCMOS18", "DRIVE": UNSET, "SLEWRATE": UNSET, "PULLMODE": "PULLUP"}
 BI18 = {"IOTYPE": "LVCMOS18", "DRIVE": "4", "SLEWRATE": UNSET, "PULLMODE": "PULLUP"}
 # SRMODE ASYNC (db bit MC1_RST_ASYN_<n>; ASYNC is the only SRMODE value in the db): the IOL-wide
 # reset mode, set on the pads with an IO register: the converter pads (ODDR outputs) and the ADC
 # data inputs (IDDR). 33 nets.
-# HYPOTHESIS: the mode has no function on a pad without an IO register (LCD, control outputs,
-# bus); a bit compare of the bitstream of such a pad built with and without the mode would prove it.
+# The other pads (LCD, control outputs, bus) have no IO register and run on the unit without
+# the mode.
 SRMODE_ASYNC = frozenset(CONVERTER_NETS + tuple("adc_d%d" % i for i in range(16)))
 
 

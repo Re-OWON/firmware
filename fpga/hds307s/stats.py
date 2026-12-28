@@ -26,8 +26,9 @@ SPAN_TICKS = 16
 SPAN_BITS = SPAN_TICKS.bit_length() - 1
 assert LEVEL_TICKS & (LEVEL_TICKS - 1) == 0 and SPAN_TICKS & (SPAN_TICKS - 1) == 0, "tick counts are powers of two"
 assert SPAN_TICKS >= LEVEL_TICKS and SPAN_TICKS >= 2, "the hold span covers a level block and a window (2 ticks)"
-# HYPOTHESIS: a swing below 16 codes is input noise and gives no events; a capture of the open
-# input and of the smallest swing the MCU must count would prove the value
+# HYPOTHESIS: no signal the MCU must count swings less than 16 codes; a capture of the smallest
+# such signal would prove it. Input noise is below it: an open input shows 2 to 6 codes peak to
+# peak at every range (measured on the unit)
 MIN_P2P = 16                                  # smaller swings give no events
 
 

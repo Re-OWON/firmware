@@ -90,8 +90,8 @@ Ball -> IOL site: pins.csv pad column P<side><n><letter> (prjeagle.padtable SIDE
 t x=n y=71, b x=n y=0; letter A..D = IOL0..3); net -> ball: pins.csv net column (the pins.txt flow_build.sh writes).
 Expected keys per ball: MODE + every PAD_KEYS value != UNSET, PULLUP included: eg4_bitgen keeps the cell's PULLMODE
 term. A bit decode (<run>/tiles/decoded.json, prjeagle.unpack_fast) has no PULLUP term (it is in no
-expression of the database of TD, the vendor tool) and is not this checker's input. HYPOTHESIS: the database
-sets no pull-up bit, so a pull-up needs no bit; the running image proves it (fpga/hds307s/pins.py). Compared keys: MODE + PAD_KEYS; register / mux keys (TSMUX, *DFFMODE,
+expression of the database of TD, the vendor tool) and is not this checker's input. The pull-up needs no
+bit (fpga/hds307s/pins.py; the pull of the silicon is not measured, see there). Compared keys: MODE + PAD_KEYS; register / mux keys (TSMUX, *DFFMODE,
 *DDRMODE, ...) are not electrical and not compared. A decoded IOL with an electrical term outside the expected balls FAILS.
 --damage NET:KEY=VAL alters one table value before the compare (damage case; must FAIL on a passing run).
 --selftest: synthetic decode built from the table (encoding = prjeagle.padtable io_settings regex 'PROPERTY(IOL<n>.<key>,<val>)'

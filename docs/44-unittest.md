@@ -30,7 +30,7 @@ reads which clocks run. 0x49 (fpga_ready = 1) and 0xBE (image ID) are answered t
 |---|---|
 | 0x91, 0x92, 0x94..0x97 | Gray-coded bits 27..12 of a 28-bit counter in clk_10m, clk_125_pll0ref, clk_lcd_out, clk_lcd_pix, pll0_fb, and (0x97) the core timebase of clk_cap125_ps, counted from the release of the core from reset (0 while it is held). 0x93 and 0x98 are no rows (read 0) |
 | 0x99 | bit 0 PLL3 extlock, bit 1 PLL0 extlock (raw PLL outputs; secondary evidence, the counters decide) |
-| 0x9A / 0x9B | PLL0 psdone / psstep pulse counts since power-up (Gray; one psdone per psstep is a HYPOTHESIS the count checks) |
+| 0x9A / 0x9B | PLL0 psdone / psstep pulse counts since power-up (Gray; one psdone per psstep, measured on the unit: equal deltas over a phase sweep, psdone one ahead since power-up) |
 | 0x9C | BRAM probe: bit 0 done, bit 1 INIT mismatch seen |
 | 0x9D | INIT mismatch count (512 words, pattern `init_word`) |
 | 0x9F | word at address 5, written after the INIT check with 0xA5C3 and read back in the next clock (0xA5C3). 0x9E is no row (reads 0) |

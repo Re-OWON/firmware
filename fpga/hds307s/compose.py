@@ -25,9 +25,9 @@ REF_LANE0, REF_SLOTS = LIVE_LANES, 4
 # span_ptr lane 7 does not exist: a pointer to it is an overrun
 LANES = REF_LANE0 + REF_SLOTS
 
-# LCD scan. HYPOTHESIS: the panel takes 375 pixel clocks per line with a 4-clock hsync; the hsync
-# width measured at the panel pins would prove it. The frame rate is 6.4935 MHz / (375 x 264) =
-# 65.59 Hz; the vertical timing is from lcd_timing.
+# LCD scan: 375 pixel clocks per line with a 4-clock hsync. The panel of the unit shows a steady
+# picture with it. The frame rate is 6.4935 MHz / (375 x 264) = 65.59 Hz; the vertical timing is
+# from lcd_timing.
 H_TOTAL, H_SYNC_END, H_START = 375, 5, 52       # hsync = hpos 1..4, picture columns = hpos 52..371
 # vsync = line 1..4, picture rows = line 17..256, line 0 = front porch
 V_TOTAL, V_SYNC_END, V_START = 264, 5, 17

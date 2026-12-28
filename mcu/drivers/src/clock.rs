@@ -4,8 +4,8 @@
 //! a zero-size `Copy` handle; `new` consumes FWDGT. `setup_120mhz` sets 120 MHz from the external
 //! crystal in the order of the GD32F30x firmware library (HXTAL / 2 x 20 into the PLL, LDO in
 //! high-driver mode before the PLL switch).
-//! HYPOTHESIS: the crystal is 12 MHz; the 48 MHz USB clock would prove it, as USB only works if
-//! this is right.
+//! The crystal is 12 MHz: USB enumerates on the unit, and it needs the 48 MHz this set-up
+//! derives from the crystal.
 use gd32f3::gd32f303 as pac;
 
 // Bus frequencies: used by the drivers.
