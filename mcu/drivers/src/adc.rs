@@ -138,9 +138,8 @@ impl BatteryAdc {
 
     /// `gpiob`: PB0 low = external power present (input with pull-up since `new`; an ISTAT read).
     /// Blocking cost: two `average` runs of 1 + AVERAGE conversions = 34 conversions of 33.6 us =
-    /// 1.1 ms (computed from the
-    /// sample time above); callers: the 2 s poll and each battery rule check (pass/battery.rs
-    /// `reading`), never per band.
+    /// 1.1 ms (computed from the sample time above); callers: the 2 s poll and each battery rule
+    /// check (pass/battery.rs `reading`), never per band.
     pub fn read(&self, gpiob: &PortB) -> Result<Reading, AdcError> {
         let (vrefint_raw, vrefint_min, vrefint_max) = self.average(CHANNEL_VREFINT)?;
         let (battery_raw, _, _) = self.average(CHANNEL_BATTERY)?;

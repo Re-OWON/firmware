@@ -135,9 +135,9 @@ impl SpiFlash {
         if nor.equals(address, data)? { Ok(()) } else { Err(FlashError::Verify) }
     }
 
-    /// Erase one 4 KB sector, no program and no read-back: the RAM loader erases each sector
-    /// before it programs the host's pages into it (erase and program are separate commands).
-    /// A non-sector-aligned address is `OutOfRange`.
+    /// Erase one 4 KB sector, no program and no read-back: the RAM loader erases each sector before
+    /// it programs the host's pages into it (erase and program are separate commands). A
+    /// non-sector-aligned address is `OutOfRange`.
     #[inline]
     pub fn erase_sector(
         &self,

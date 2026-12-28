@@ -1,6 +1,6 @@
 //! GPIOA owner: `PortA` is `ports::Port` with a pin policy and the only code that touches GPIOA:
-//! it holds the PAC singleton by value, so nothing else can reach the registers. Two pins are
-//! fixed for the whole run and refused by every method:
+//! it holds the PAC singleton by value, so nothing else can reach the registers. Two pins are fixed
+//! for the whole run and refused by every method:
 //! - PA1 = power hold: high keeps the unit on, low = unit off once the key is let go. The own
 //!   bootloader's reset stub raises it; only `take` (raise) and `release_power_hold` change it.
 //! - PA0 = power switch key (front-panel key #13): pull-down input, high while pressed.

@@ -34,8 +34,8 @@ mod blocks {
     pub type BlockRcu = &'static pac::rcu::RegisterBlock;
 }
 
-/// GPIOB: external power sense (PB0), USB D+ pull-up (PB1), DMM switch lines (PB5..PB8), SPI1
-/// flash bus (PB12..PB15).
+/// GPIOB: external power sense (PB0), USB D+ pull-up (PB1), DMM switch lines (PB5..PB8), SPI1 flash
+/// bus (PB12..PB15).
 pub type PortB = Port<blocks::BlockB>;
 /// GPIOC: keypad rows and columns, battery divider (PC5).
 pub type PortC = Port<blocks::BlockC>;
@@ -75,16 +75,15 @@ impl<P: Deref<Target = RegisterBlock>> Port<P> {
     /// Drive the pins of `mask` (bit n = pin n) high: BOP, atomic.
     #[inline(always)]
     pub fn set_pins(&self, mask: u16) {
-        // SAFETY: BOP is write-1-to-act, every 32-bit word is valid; only the pins in
-        // `mask` change (the high half of BOP would clear pins, so the mask is 16 bit).
+        // SAFETY: BOP is write-1-to-act, every 32-bit word is valid; only the pins in `mask` change
+        // (the high half of BOP would clear pins, so the mask is 16 bit).
         self.regs.bop.write(|w| unsafe { w.bits(u32::from(mask)) });
     }
 
     /// Drive the pins of `mask` low: BC, atomic.
     #[inline(always)]
     pub fn clear_pins(&self, mask: u16) {
-        // SAFETY: BC is write-1-to-act, every 32-bit word is valid; only the pins in `mask`
-        // change.
+        // SAFETY: BC is write-1-to-act, every 32-bit word is valid; only the pins in `mask` change.
         self.regs.bc.write(|w| unsafe { w.bits(u32::from(mask)) });
     }
 
@@ -126,8 +125,8 @@ impl<P: Deref<Target = RegisterBlock>> Port<P> {
         if pin < 8 { self.replace_low(field, value) } else { self.replace_high(field, value) }
     }
 
-    /// Mode of every pin of `mask` (bit n = pin n): one read-modify-write of CTL0 (pins 0..7),
-    /// then one of CTL1 (pins 8..15), each only when `mask` has pins there.
+    /// Mode of every pin of `mask` (bit n = pin n): one read-modify-write of CTL0 (pins 0..7), then
+    /// one of CTL1 (pins 8..15), each only when `mask` has pins there.
     #[inline]
     pub fn set_modes(&self, mask: u32, mode: PinMode) {
         // (field bits, value) of the pins of an 8-pin half in its 32-bit configuration register
@@ -154,8 +153,8 @@ impl<P: Deref<Target = RegisterBlock>> Port<P> {
     /// CTL0 (pins 0..7): the bits of `fields` become `value`.
     #[inline(always)]
     fn replace_low(&self, fields: u32, value: u32) {
-        // SAFETY: the word keeps every bit outside `fields`; the callers above pass whole 4-bit
-        // pin fields and `PinMode` values shifted into them.
+        // SAFETY: the word keeps every bit outside `fields`; the callers above pass whole 4-bit pin
+        // fields and `PinMode` values shifted into them.
         self.regs.ctl0.modify(|r, w| unsafe { w.bits((r.bits() & !fields) | value) });
     }
 
