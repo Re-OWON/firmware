@@ -142,11 +142,15 @@ def test_write_command_line_refuses_what_it_does_not_know():
 
 # ---- the rule of the core ----
 BOOT_DATA = made_up_bootloader(512, 81)
-ONE_PIECE = {
-    "WRITE": struct.pack("<BBIIII", wire().AREAS["drive"], 0, 0, 0, len(BOOT_DATA), zlib.crc32(BOOT_DATA)) + BOOT_DATA,
-    "BOOT": struct.pack("<BBIIII", wire().AREAS["boot"], 0, 0, 0, len(BOOT_DATA), zlib.crc32(BOOT_DATA)) + BOOT_DATA,
-    "COMMIT": struct.pack("<II", len(BOOT_DATA), zlib.crc32(BOOT_DATA)),
-}
+ONE_PIECE = ("WRITE", "BOOT", "COMMIT")
+
+
+def one_piece(kind):
+    """The payload of one request of `kind` that carries or closes BOOT_DATA."""
+    size, crc = len(BOOT_DATA), zlib.crc32(BOOT_DATA)
+    if kind == "COMMIT":
+        return struct.pack("<II", size, crc)
+    return struct.pack("<BBIIII", wire().AREAS["drive" if kind == "WRITE" else "boot"], 0, 0, 0, size, crc) + BOOT_DATA
 
 
 def core_with(pin, directory=HERE):
@@ -170,17 +174,17 @@ def refused_pins():
     }
 
 
-def nothing_leaves(core, word, kinds=tuple(ONE_PIECE)):
+def nothing_leaves(core, word, kinds=ONE_PIECE):
     """Asks each of `kinds`: every one must be NotPinned, and none of them reaches the loader."""
     for kind in kinds:
-        refused(lambda kind=kind: core.ask(kind, ONE_PIECE[kind].hex()), word, "nothing is written", kind="NotPinned")
+        refused(lambda kind=kind: core.ask(kind, one_piece(kind).hex()), word, "nothing is written", kind="NotPinned")
         assert not set(core.port.kinds) & set(ONE_PIECE), (kind, core.port.kinds)
 
 
 def answered(core, kind):
     """Asks `kind`, which may be refused by the loader alone: no CHECK and no proof went before it."""
     try:
-        core.ask(kind, ONE_PIECE[kind].hex())
+        core.ask(kind, one_piece(kind).hex())
     except CoreError as err:
         assert "Refused" in err.kinds, (err.kinds, str(err))
 
