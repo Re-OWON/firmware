@@ -1,6 +1,5 @@
 //! DMX512 decode of a held record: pure, `no_std`, no heap, fixed RAM. One lane (the `Input`
-//! channel, the line as a single-ended level: idle high); the API the job calls (decode::job module
-//! doc "Decoder API"): `new` once the input lane's threshold is known, then `feed_pops`.
+//! channel, the line as a single-ended level: idle high).
 //!
 //! The line is 250 kbit/s, 8 data bits LSB first, 2 stop bits, read by the UART's byte sampler
 //! (`decode::byte::ByteSampler`, shared: the second stop bit is idle high and costs nothing). Frame
@@ -92,11 +91,6 @@ impl Dmx {
         }
     }
 
-    /// A run of `samples` is shorter than `bits`: its true length may be up to one sample more.
-    fn short(&self, samples: u32, bits: u64) -> bool {
-        !self.s.lasts(samples + 1, bits)
-    }
-
     fn step(&mut self, list: &mut EntryList, v: i16) {
         let (edge, frame) = self.s.step_breaks(&mut self.since, v, !list.is_full());
         if let Some(e) = edge {
@@ -106,12 +100,12 @@ impl Dmx {
                     self.brk_start = e.from;
                     self.brk_end = e.at - 1;
                     // a break the record starts in is longer than its visible part
-                    self.short_break = e.from != 0 && self.short(run, BREAK_BITS);
+                    self.short_break = e.from != 0 && !self.s.may_last(run, BREAK_BITS);
                     self.slots = 0;
                     self.st = St::Mab;
                 }
             } else if self.st == St::Mab {
-                let fault = if self.short_break || self.short(run, MAB_BITS) {
+                let fault = if self.short_break || !self.s.may_last(run, MAB_BITS) {
                     Fault::Form
                 } else {
                     Fault::None

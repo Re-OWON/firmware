@@ -487,7 +487,7 @@ mod tests {
         let uart = dm::with_protocol(dm::DEFAULT, Protocol::Uart);
         let on_ch2 = DecodeItem::Input.put(uart, 1);
         let ch2 = serial_setup(on_ch2);
-        assert!(dm::input_ch2(on_ch2));
+        assert!(on_ch2.input_ch2);
         assert_eq!(ch2.trig_channel(), ChannelId::Ch2);
         assert_eq!(ch2.trig().level, acq::trig_level(0, 12));
         assert_eq!(serial_setup(uart).trig_channel(), ChannelId::Ch1);

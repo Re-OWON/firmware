@@ -98,17 +98,17 @@ fn garbage_decoders() {
     // ROUNDS per protocol; `built` = rounds whose config the decoder accepted: [uart, i2c, spi,
     // can, lin, dmx, onewire, nec, modbus, ws2812]
     let mut built = [0u32; 10];
-    for (k, &p) in Protocol::DECODE.iter().enumerate() {
+    for (k, &p) in Protocol::ALL.iter().enumerate() {
         garbage::run("decoders", 0xDEC0_0001 + k as u32, garbage::ROUNDS, |rng, _| {
             let o: DecodeOptions = decode::menu::with_protocol(DecodeOptions::unpack(rng.u16()), p);
-            assert_eq!(decode::menu::protocol(o), p);
+            assert_eq!(o.protocol, p);
             let rate =
                 if rng.chance(3) { *rng.pick(RATES) } else { 1_000_000 * (1 + rng.below(250)) };
             let th = [threshold(rng), threshold(rng)];
             let n = rng.below(20_000) as usize;
             let scale = *rng.pick(&[1, 2, 10, 100, 1000, 5000]);
             let mut list = EntryList::new();
-            match decode::menu::protocol(o) {
+            match o.protocol {
                 Protocol::Uart => {
                     if let Ok(mut d) = Uart::new(decode::menu::config(o, rate), th[0]) {
                         built[0] += 1;
@@ -117,10 +117,9 @@ fn garbage_decoders() {
                     }
                 }
                 Protocol::I2c => {
-                    if let Ok(mut d) = I2c::new(o, rate, th) {
-                        built[1] += 1;
-                        two_lane(rng, n, scale, &mut list, |l, c| d.feed_pairs(l, c));
-                    }
+                    let mut d = I2c::new(o, th);
+                    built[1] += 1;
+                    two_lane(rng, n, scale, &mut list, |l, c| d.feed_pairs(l, c));
                 }
                 Protocol::Spi => {
                     let mut d = Spi::new(o, th);

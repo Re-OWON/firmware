@@ -60,11 +60,7 @@ fn render_idle(
         draw(b, &view(&m.menu, &m.user, entries, idle, per_px_q8));
     });
     if let Ok(dir) = std::env::var("DECODE_PPM_DIR") {
-        let n = std::format!(
-            "{dir}/decode_{}_{}.ppm",
-            decode::menu::format(m.decode()) as u8,
-            entries.len()
-        );
+        let n = std::format!("{dir}/decode_{}_{}.ppm", m.decode().format as u8, entries.len());
         crate::tests::write_ppm(&img, &n);
     }
     img
@@ -94,7 +90,7 @@ fn menu_path_has_the_clause_items() {
     // Off shows the Decode and Format items only; F1 turns UART on and the full menu follows
     assert_eq!(m.current().unwrap().0.pages[0][2], crate::menu::Item::Empty);
     assert_eq!(press(&mut m, &[Key::F1]), Event::Redraw);
-    assert!(decode::menu::is_on(m.decode()));
+    assert!(m.decode().on);
     let (def, _) = m.current().unwrap();
     assert_eq!(def.name, "Decode");
     let mut seen: std::vec::Vec<(&str, std::vec::Vec<&str>)> = std::vec::Vec::new();
@@ -130,9 +126,9 @@ fn menu_path_has_the_clause_items() {
     );
     // each Decode item changes only its own field, and Setup (key F3) opens Baud / Bits / Parity
     press(&mut m, &[Key::F2]);
-    assert!(decode::menu::input_ch2(m.decode()));
+    assert!(m.decode().input_ch2);
     press(&mut m, &[Key::F4, Key::F1, Key::F1, Key::F4]);
-    assert_eq!(decode::menu::format(m.decode()), decode::menu::Format::Dec);
+    assert_eq!(m.decode().format, decode::menu::Format::Dec);
     press(&mut m, &[Key::F3]);
     let (setup, _) = m.current().unwrap();
     assert_eq!(setup.name, "UART setup");
@@ -158,8 +154,8 @@ fn menu_path_has_the_clause_items() {
     // Return goes back up one level at a time; the other fields kept their values
     press(&mut m, &[Key::Return]);
     assert_eq!(m.current().unwrap().0.name, "Decode");
-    assert!(decode::menu::is_on(m.decode()) && decode::menu::input_ch2(m.decode()));
-    assert_eq!(decode::menu::format(m.decode()), decode::menu::Format::Dec);
+    assert!(m.decode().on && m.decode().input_ch2);
+    assert_eq!(m.decode().format, decode::menu::Format::Dec);
 }
 
 #[test]
@@ -171,7 +167,7 @@ fn decode_off_draws_nothing_and_on_draws_the_label_for_the_chosen_setup() {
         "Off: nothing"
     );
     let m = decoded(0);
-    assert!(decode::menu::is_on(m.decode()));
+    assert!(m.decode().on);
     let img = render(&m, &[], PX1);
     // the label "UART 9600 8N1" = 13 chars x 6 px at the row's left end, nothing elsewhere in the
     // row
@@ -448,30 +444,25 @@ fn per_protocol_menus_input_and_setup_items() {
     // follows
     let mut m = Menu::new();
     press(&mut m, &[Key::Measure, Key::F4, Key::F1]);
-    for (n, p) in Protocol::ALL.into_iter().enumerate() {
+    for (n, p) in Protocol::TRIGGER.into_iter().enumerate() {
         press(&mut m, &[Key::F1]);
-        assert_eq!(
-            (decode::menu::is_on(m.decode()), decode::menu::protocol(m.decode())),
-            (true, p),
-            "press {}",
-            n + 1
-        );
+        assert_eq!((m.decode().on, m.decode().protocol), (true, p), "press {}", n + 1);
         assert_eq!(m.current().unwrap().0.name, "Decode");
     }
-    for p in &Protocol::DECODE[Protocol::ALL.len()..] {
+    for p in &Protocol::ALL[Protocol::TRIGGER.len()..] {
         press(&mut m, &[Key::F1]);
-        assert_eq!(decode::menu::protocol(m.decode()), *p);
+        assert_eq!(m.decode().protocol, *p);
     }
     press(&mut m, &[Key::F1]);
-    assert!(!decode::menu::is_on(m.decode()));
+    assert!(!m.decode().on);
     // Inputs: one lane = CH1 / CH2; I2C / SPI = lane order (swap bit)
     assert_eq!(titles(&menu_for(1), 1), ("Input", std::vec!["CH1", "CH2"]));
     let mut m = menu_for(2);
     assert_eq!(titles(&m, 1), ("Inputs", std::vec!["SCL1 SDA2", "SCL2 SDA1"]));
     press(&mut m, &[Key::F2]);
-    assert!(decode::menu::lanes_swapped(m.decode()) && !decode::menu::input_ch2(m.decode()));
+    assert!(m.decode().lanes_swapped && !m.decode().input_ch2);
     press(&mut m, &[Key::F2]);
-    assert!(!decode::menu::lanes_swapped(m.decode()));
+    assert!(!m.decode().lanes_swapped);
     assert_eq!(titles(&menu_for(3), 1), ("Inputs", std::vec!["CLK1 DATA2", "CLK2 DATA1"]));
     assert_eq!(titles(&menu_for(4), 1).1, ["CH1", "CH2"]);
     assert_eq!(titles(&menu_for(5), 1).1, ["CH1", "CH2"]);
@@ -504,7 +495,7 @@ fn per_protocol_menus_input_and_setup_items() {
     let mut m = menu_for(3);
     press(&mut m, &[Key::F3, Key::F1, Key::F2]);
     assert_eq!(
-        (decode::menu::spi_edge(m.decode()), decode::menu::spi_order(m.decode())),
+        (m.decode().spi_edge, m.decode().spi_order),
         (decode::menu::SpiEdge::Falling, decode::menu::SpiOrder::LsbFirst)
     );
     let mut m = menu_for(4);
@@ -516,7 +507,7 @@ fn per_protocol_menus_input_and_setup_items() {
     assert_eq!(titles(&m, 1).0, "Input");
     press(&mut m, &[Key::F3, Key::Return]);
     assert_eq!(m.current().unwrap().0.name, "Decode");
-    assert_eq!(decode::menu::protocol(m.decode()), Protocol::Can);
+    assert_eq!(m.decode().protocol, Protocol::Can);
     let mut m = closed(menu_for(2));
     press(&mut m, &[Key::Measure, Key::F4, Key::F1]);
     assert_eq!(titles(&m, 1).0, "Inputs");

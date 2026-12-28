@@ -108,7 +108,7 @@ pub fn want(
     rec: &RecordView,
     held: impl FnOnce(&Setup) -> bool,
 ) -> Result<Key, Idle> {
-    if !decode::menu::is_on(options) {
+    if !options.on {
         return Err(Idle::Off);
     }
     if loop_held {
@@ -119,10 +119,10 @@ pub fn want(
     if a.derive().peak_active() {
         return Err(Idle::Peak);
     }
-    let input_on = if decode::menu::protocol(options).two_lanes() {
+    let input_on = if options.protocol.two_lanes() {
         a.ch_on[0] && a.ch_on[1]
     } else {
-        a.ch_on[usize::from(decode::menu::input_ch2(options))]
+        a.ch_on[usize::from(options.input_ch2)]
     };
     if !input_on {
         return Err(Idle::InputOff);
@@ -133,7 +133,10 @@ pub fn want(
     Ok(key.with_rate_milli_sps(a.derive().rate_milli_sps()).with_live(live))
 }
 
-/// The decoder state of one decode, by protocol (one at a time; the list is the job's).
+/// The decoder state of one decode, by protocol (one at a time; the list is the job's). Every
+/// decoder has the same calls: `new` once the thresholds are known, `feed_pops` (one lane) or
+/// `feed_pairs` (two lanes) with the samples of the window in order, in parts of any length, and
+/// `finish` at the end of the read where it holds an entry back.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Decoder {
     Uart(Uart),
@@ -158,26 +161,6 @@ pub const DECODER_MAX: usize = 64;
 const _: () = assert!(core::mem::size_of::<Decoder>() <= DECODER_MAX);
 
 impl Decoder {
-    /// The decoder of options `o` (its protocol) at `sample_rate`, thresholds `th` = [lane A or the
-    /// input lane, lane B].
-    fn new(o: DecodeOptions, sample_rate: u32, th: [Threshold; 2]) -> Result<Decoder, CfgError> {
-        Ok(match decode::menu::protocol(o) {
-            Protocol::Uart => {
-                Decoder::Uart(Uart::new(decode::menu::config(o, sample_rate), th[0])?)
-            }
-            // I2C reads no rate (the record's SCL is the clock): a rate under 1 S/s still decodes
-            Protocol::I2c => Decoder::I2c(I2c::new(o, sample_rate.max(1), th)?),
-            Protocol::Spi => Decoder::Spi(Spi::new(o, th)),
-            Protocol::Can => Decoder::Can(Can::new(o, sample_rate, th[0])?),
-            Protocol::Lin => Decoder::Lin(Lin::new(o, sample_rate, th[0])?),
-            Protocol::Dmx
-            | Protocol::OneWire
-            | Protocol::Nec
-            | Protocol::Modbus
-            | Protocol::Ws2812 => Decoder::new_cold(o, sample_rate, th[0])?,
-        })
-    }
-
     /// The samples of a read: a one-lane decoder takes `Pops`, a two-lane decoder `Pairs`; the
     /// other form is ignored (the job never mixes, `Key::lanes`).
     fn feed(&mut self, list: &mut EntryList, samples: Samples) {
@@ -197,6 +180,7 @@ impl Decoder {
         match self {
             Decoder::Modbus(d) => d.finish(list),
             Decoder::I2c(d) => d.finish(list),
+            Decoder::Ws2812(d) => d.finish(list),
             _ => {}
         }
     }
@@ -697,7 +681,7 @@ mod tests {
     }
 
     /// A Modbus record that ends inside a frame shows every byte up to its end, none as a CRC
-    /// (Modbus = its place in `Protocol::DECODE`).
+    /// (Modbus = its place in `Protocol::ALL`).
     #[test]
     fn a_modbus_frame_cut_by_the_record_end_lists_all_its_bytes() {
         use crate::decode::list::Kind;
@@ -710,7 +694,7 @@ mod tests {
         let rec: Vec<u16> = (0..bits.len() * RATE as usize / 9600)
             .map(|i| i16::from(if bits[i * 9600 / RATE as usize] { 50i8 } else { -50 }) as u16)
             .collect();
-        let modbus = Protocol::DECODE.iter().position(|&p| p == Protocol::Modbus).unwrap();
+        let modbus = Protocol::ALL.iter().position(|&p| p == Protocol::Modbus).unwrap();
         let o = DecodeItem::Decode.put(DEFAULT, modbus as u8 + 1);
         let win = Window::new(Mode::Pass, 0, rec.len() as u16);
         let mut j = DecodeJob::new();

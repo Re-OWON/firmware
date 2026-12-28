@@ -1,7 +1,8 @@
-//! Level-edge tracker shared by the timing decoders (1-Wire, NEC): the Schmitt level of the input
-//! lane (decode::level `Threshold`) and the runs between the level changes, in samples; `us`
+//! Level-edge tracker shared by the timing decoders (1-Wire, NEC, WS2812): the Schmitt level of the
+//! input lane (decode::level `Threshold`) and the runs between the level changes, in samples; `us`
 //! converts a run to microseconds. Pure, `no_std`, 20 B.
-use crate::decode::level::{CfgError, MIN_SAMPLES_PER_BIT, Threshold};
+use crate::decode::level::{CfgError, Threshold};
+use crate::meas_stream::{code, v2};
 
 /// A level change: the first sample of the new level and where the run that just ended began.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -41,16 +42,6 @@ impl Edges {
         Ok(Edges { th, rate, idx: 0, since: 0, level: None })
     }
 
-    pub(crate) const fn empty() -> Edges {
-        Edges {
-            th: Threshold { lo2: 0, hi2: 0 },
-            rate: MIN_SAMPLES_PER_BIT * 1000,
-            idx: 0,
-            since: 0,
-            level: None,
-        }
-    }
-
     /// Samples fed so far (= the index of the next sample); host tests only.
     #[cfg(test)]
     pub(crate) fn samples(&self) -> u32 {
@@ -78,13 +69,29 @@ impl Edges {
         ((us + 1) * u64::from(self.rate)).div_ceil(1_000_000).min(u64::from(u32::MAX)) as u32
     }
 
+    /// First sample of the current run.
+    pub(crate) fn since(&self) -> u32 {
+        self.since
+    }
+
     /// The current run's length so far, samples.
     pub(crate) fn run(&self) -> u32 {
         self.idx - self.since
     }
 
+    /// The next samples (FIFO pops, meas_stream::code) of the window, in order, any number per
+    /// call; `on_edge` gets every level change.
+    pub(crate) fn feed(&mut self, pops: &[u16], mut on_edge: impl FnMut(Edge)) {
+        for &p in pops {
+            if let Some(edge) = self.step(v2(code(p))) {
+                on_edge(edge);
+            }
+        }
+    }
+
     /// The next sample (2 x code, meas_stream::v2); the edge when the level changed.
-    pub(crate) fn step(&mut self, v2: i16) -> Option<Edge> {
+    #[inline(never)] // one copy for the three `feed`s (size)
+    fn step(&mut self, v2: i16) -> Option<Edge> {
         let at = self.idx;
         self.idx += 1;
         let new = self.th.level(v2, self.level);

@@ -41,13 +41,19 @@ pub(crate) struct ByteSampler {
     frame_bits: u8,
     /// Line level after the last sample (Schmitt), None before the first sample.
     level: Option<bool>,
-    /// In a frame: the bit being read (0 = start bit), else 0xFF.
-    bit: u8,
-    /// Frames are given (`step`); false after `wait_idle` until the line was idle long enough.
-    synced: bool,
+    phase: Phase,
 }
 
-const IDLE: u8 = 0xFF;
+/// What the byte sampler waits for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Phase {
+    /// After `wait_idle`: a falling edge after a long enough idle (`idle_run_ok`).
+    Unsynced,
+    /// The next falling edge: it starts a frame.
+    Idle,
+    /// The centre of this bit of a frame (0 = start bit).
+    Bit(u8),
+}
 
 // RAM bound, checked for the build target too (fw build): the state, no heap, no list
 // (decode::list::EntryList).
@@ -72,8 +78,7 @@ impl ByteSampler {
             parity: cfg.parity,
             frame_bits,
             level: None,
-            bit: IDLE,
-            synced: true,
+            phase: Phase::Idle,
         })
     }
 
@@ -89,8 +94,7 @@ impl ByteSampler {
             parity: Parity::None,
             frame_bits: 10,
             level: None,
-            bit: IDLE,
-            synced: true,
+            phase: Phase::Idle,
         }
     }
 
@@ -103,12 +107,11 @@ impl ByteSampler {
     /// to the last data / parity bit), so that edge is a true start bit (2 bits of margin for the
     /// baud tolerance).
     pub(crate) fn wait_idle(&mut self) {
-        self.synced = false;
+        self.phase = Phase::Unsynced;
     }
 
-    /// The high run before the falling edge at `idx` (from `next`, its first sample seen while
-    /// idle; a run cut by the read start or by the decoder's own frame counts only its seen part:
-    /// never too long) is at least `frame_bits` - 1 bit times.
+    /// The high run before the falling edge at `idx` is at least `frame_bits` - 1 bit times. It
+    /// starts at `next`; a run cut by the read start counts only its seen part: never too long.
     fn idle_run_ok(&self) -> bool {
         (u64::from(self.idx.saturating_sub(self.next)) << 8)
             >= u64::from(self.period_q8) * (u64::from(self.frame_bits) - 1)
@@ -126,7 +129,7 @@ impl ByteSampler {
 
     /// A byte frame is being read (the line fell and its stop bit has not been sampled yet).
     pub(crate) fn in_frame(&self) -> bool {
-        self.bit != IDLE
+        matches!(self.phase, Phase::Bit(_))
     }
 
     /// Samples fed so far (= the index of the next sample).
@@ -148,24 +151,21 @@ impl ByteSampler {
         let prev = self.level;
         let level = self.th.level(v, prev);
         self.level = Some(level);
-        if self.bit == IDLE && prev == Some(true) && !level {
-            if armed {
-                // while idle `next` = the high run's first sample (read before it becomes the start
-                // bit's centre)
-                self.synced |= self.idle_run_ok();
+        if !level && !self.in_frame() {
+            if prev == Some(true) && armed && (self.phase == Phase::Idle || self.idle_run_ok()) {
                 self.start_q8 = (u64::from(self.idx) << 8).saturating_sub(128);
-                self.bit = 0;
+                self.phase = Phase::Bit(0);
                 self.shift = 0;
                 self.next = self.centre(0);
+            } else {
+                // low while idle: the next high run starts after this sample
+                self.next = self.idx + 1;
             }
-        } else if self.bit == IDLE && !level {
-            // low while idle: the next high run starts after this sample
-            self.next = self.idx + 1;
         }
-        let mut done = None;
-        if self.bit != IDLE && self.idx >= self.next {
-            done = self.bit_sample(level);
-        }
+        let done = match self.phase {
+            Phase::Bit(k) if self.idx >= self.next => self.bit_sample(k, level),
+            _ => None,
+        };
         self.idx += 1;
         done
     }
@@ -196,13 +196,18 @@ impl ByteSampler {
         u64::from(samples) << 8 >= self.bits_q8(bits)
     }
 
-    fn bit_sample(&mut self, level: bool) -> Option<RawFrame> {
-        let k = self.bit;
+    /// A run of `samples` may last `bits` bit times: its true length is up to one sample more.
+    pub(crate) fn may_last(&self, samples: u32, bits: u64) -> bool {
+        self.lasts(samples + 1, bits)
+    }
+
+    /// The centre sample of bit `k` of the frame.
+    fn bit_sample(&mut self, k: u8, level: bool) -> Option<RawFrame> {
         if k == 0 {
             if level {
                 // start bit high at its centre: a glitch, wait for the next falling edge (the high
                 // run counts from here)
-                (self.bit, self.next) = (IDLE, self.idx);
+                (self.phase, self.next) = (Phase::Idle, self.idx);
                 return None;
             }
         } else if k + 1 < self.frame_bits {
@@ -210,12 +215,12 @@ impl ByteSampler {
             self.shift |= u16::from(level) << (k - 1);
         } else {
             // the stop bit's centre: a high run counts from here (from the next sample when it
-            // reads low); a frame before the idle run of `wait_idle` is not given
-            (self.bit, self.next) = (IDLE, self.idx.wrapping_add(u32::from(!level)));
-            return self.synced.then(|| self.finish_frame(level));
+            // reads low)
+            (self.phase, self.next) = (Phase::Idle, self.idx.wrapping_add(u32::from(!level)));
+            return Some(self.finish_frame(level));
         }
-        self.bit = k + 1;
-        self.next = self.centre(self.bit);
+        self.phase = Phase::Bit(k + 1);
+        self.next = self.centre(k + 1);
         None
     }
 

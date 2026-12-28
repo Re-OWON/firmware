@@ -552,10 +552,7 @@ macro_rules! decode_menu_pages {
                 Item::Field {
                     title: "Decode",
                     item: Field::Decode(DecodeItem::Decode),
-                    options: &[
-                        "Off", "UART", "I2C", "SPI", "CAN", "LIN", "DMX", "1-Wire", "NEC",
-                        "Modbus", "WS2812",
-                    ],
+                    options: scope_core::decode::menu::Protocol::DECODE_NAMES,
                 },
                 Item::Field {
                     title: $input,
@@ -625,7 +622,7 @@ pub static MEASURE: MenuDef = MenuDef {
 /// Measure > Decode: Decode Off / UART / I2C / SPI / CAN / LIN, Input(s), Setup >, Format.
 /// One menu per protocol (the Input item and the Setup differ): `MEASURE_DECODE` is the UART one
 /// and the target of the Measure menu's Decode slot; opening it and every press on the Decode item
-/// swap in `decode_def` of the chosen protocol (`DECODE_MENUS`, indexed by `Protocol`).
+/// swap in `decode_def` of the chosen protocol (`decode_menu`).
 pub static MEASURE_DECODE: MenuDef =
     decode_menu!(MeasureDecode, "Input", CH_SRC, Item::Sub { title: "Setup", menu: &DECODE_SETUP });
 static DECODE_I2C: MenuDef =
@@ -652,19 +649,23 @@ static DECODE_MODBUS: MenuDef =
     MenuDef { id: MenuId::DecodeModbus, name: "Decode", pages: &DECODE_MODBUS_PAGES };
 static DECODE_WS2812: MenuDef =
     MenuDef { id: MenuId::DecodeWs2812, name: "Decode", pages: &DECODE_INPUT_PAGES };
-/// The Decode menus by protocol (`scope_core::decode::menu::Protocol` discriminant).
-pub static DECODE_MENUS: [&MenuDef; 10] = [
-    &MEASURE_DECODE,
-    &DECODE_I2C,
-    &DECODE_SPI,
-    &DECODE_CAN,
-    &DECODE_LIN,
-    &DECODE_DMX,
-    &DECODE_ONEWIRE,
-    &DECODE_NEC,
-    &DECODE_MODBUS,
-    &DECODE_WS2812,
-];
+
+/// The Decode menu of a protocol in use.
+pub const fn decode_menu(p: scope_core::decode::menu::Protocol) -> &'static MenuDef {
+    use scope_core::decode::menu::Protocol as P;
+    match p {
+        P::Uart => &MEASURE_DECODE,
+        P::I2c => &DECODE_I2C,
+        P::Spi => &DECODE_SPI,
+        P::Can => &DECODE_CAN,
+        P::Lin => &DECODE_LIN,
+        P::Dmx => &DECODE_DMX,
+        P::OneWire => &DECODE_ONEWIRE,
+        P::Nec => &DECODE_NEC,
+        P::Modbus => &DECODE_MODBUS,
+        P::Ws2812 => &DECODE_WS2812,
+    }
+}
 
 /// The Decode menu with decode Off: the Decode item and Format. Input / Setup of a protocol that is
 /// not running are hidden; Format (the display format of the list and boxes, not tied to a
@@ -678,10 +679,7 @@ pub(crate) static DECODE_OFF: MenuDef = MenuDef {
         Item::Field {
             title: "Decode",
             item: Field::Decode(DecodeItem::Decode),
-            options: &[
-                "Off", "UART", "I2C", "SPI", "CAN", "LIN", "DMX", "1-Wire", "NEC", "Modbus",
-                "WS2812",
-            ],
+            options: scope_core::decode::menu::Protocol::DECODE_NAMES,
         },
         Item::Field {
             title: "Format",
@@ -699,7 +697,7 @@ pub fn decode_def(o: scope_core::decode::menu::DecodeOptions) -> &'static MenuDe
     if scope_core::decode::menu::DecodeItem::Decode.get(o) == 0 {
         &DECODE_OFF
     } else {
-        DECODE_MENUS[scope_core::decode::menu::protocol(o) as usize]
+        decode_menu(o.protocol)
     }
 }
 
@@ -1039,7 +1037,7 @@ pub const TRIG_RW: Item = Item::Choice {
 pub const TRIG_PROTOCOL: Item = Item::Field {
     title: "Protocol",
     item: Field::Decode(DecodeItem::Protocol),
-    options: &["UART", "I2C", "SPI", "CAN", "LIN", "DMX"],
+    options: scope_core::decode::menu::Protocol::TRIGGER_NAMES,
 };
 
 /// Index of the TRIG page with the "Serial" sub menu (Mode Serial only).
@@ -1435,8 +1433,8 @@ pub const LOG_STOP: Item =
 /// takes its place, or Empty (hidden). The one place of these rules; an item without a rule is
 /// always shown (the fw acts on each of them, test `no_menu_item_whose_setting_has_no_fw_reader`).
 fn shown_item(item: &Item, u: &UserSettings) -> Item {
-    use scope_core::decode::menu::Protocol as P;
-    let protocol = || scope_core::decode::menu::protocol(u.decode()).trigger();
+    use scope_core::decode::menu::TriggerProtocol as P;
+    let protocol = || u.decode().protocol.trigger();
     let shown = match *item {
         // Hold = Mask: On fail in place of Hor Center (the page has no free slot).
         Item::Action { act: Act::HorCenter, .. }

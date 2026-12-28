@@ -55,7 +55,7 @@
 //! protocols, the DATA lane for I2C / SPI (CH2 unless the lanes are swapped; the other channel is
 //! the clock).
 use crate::decode::lin::protected_id;
-use crate::decode::menu::{self as menu, DecodeOptions};
+use crate::decode::menu::{self as menu, DecodeOptions, TriggerProtocol};
 use crate::decode::uart::{Bits, Parity};
 use crate::measure::CLOCK_HZ;
 
@@ -283,7 +283,7 @@ pub fn trigger_rows(o: DecodeOptions, v: SerialValue) -> SerialRows {
 /// standard ID, I2C: the address byte (address << 1 | R/W), SPI: the data word; extra high bits
 /// are ignored).
 pub fn serial_rows(o: DecodeOptions, value: u16) -> SerialRows {
-    let i2c = menu::protocol(o) == menu::Protocol::I2c;
+    let i2c = o.protocol == menu::Protocol::I2c;
     let v = SerialValue {
         id: if i2c { u32::from(value) >> 1 & 0x7F } else { u32::from(value) },
         rw: match value & 1 {
@@ -302,10 +302,7 @@ pub fn serial_rows(o: DecodeOptions, value: u16) -> SerialRows {
 /// swapped). The one home of the choice: `build` and `Setup::trig_channel` (the trigger level
 /// refers to this channel, not to the edge Source item).
 pub const fn source_ch2(o: DecodeOptions) -> bool {
-    match menu::protocol(o) {
-        menu::Protocol::I2c | menu::Protocol::Spi => !menu::lanes_swapped(o),
-        _ => menu::input_ch2(o),
-    }
+    if o.protocol.two_lanes() { !o.lanes_swapped } else { o.input_ch2 }
 }
 
 // cold: runs per key press, SCPI message or settings load, never per pass
@@ -319,20 +316,15 @@ fn build(o: DecodeOptions, v: SerialValue) -> SerialRows {
             Setup { k: BYTE_IDLE_K, period: bit_period(baud), ch2: one_lane_ch2, ..Setup::BASE },
         )
     };
-    match menu::protocol(o) {
-        menu::Protocol::Uart
-        | menu::Protocol::OneWire
-        | menu::Protocol::Nec
-        | menu::Protocol::Modbus
-            if v.data.is_some() =>
-        {
+    match o.protocol.trigger() {
+        TriggerProtocol::Uart => {
             let c = menu::config(o, 0);
             let bits = if c.bits == Bits::Eight { 8 } else { 7 };
+            let Some(data) = v.data else { return byte(v.id as u8, bits, c.parity, c.baud) };
             let (s1, n) = byte_samples(v.id as u8, bits, c.parity);
-            let (s2, _) = byte_samples(v.data.unwrap_or(0), bits, c.parity);
-            let f = Frame::NEW.samples(s1, n).samples(s2, n);
+            let (s2, _) = byte_samples(data, bits, c.parity);
             rows(
-                f,
+                Frame::NEW.samples(s1, n).samples(s2, n),
                 Setup {
                     k: BYTE_IDLE_K,
                     framing: FRAMING_UART_PAIR,
@@ -342,23 +334,13 @@ fn build(o: DecodeOptions, v: SerialValue) -> SerialRows {
                 },
             )
         }
-        // 1-Wire, NEC and WS2812 come here only with decode off (`user::serial_trigger_ok`): the
-        // trigger then runs as UART
-        menu::Protocol::Uart
-        | menu::Protocol::Modbus
-        | menu::Protocol::OneWire
-        | menu::Protocol::Nec
-        | menu::Protocol::Ws2812 => {
-            let c = menu::config(o, 0);
-            byte(v.id as u8, if c.bits == Bits::Eight { 8 } else { 7 }, c.parity, c.baud)
-        }
         // HYPOTHESIS: a DMX512 slot = a UART byte at 250 kbit/s, 8N1; a missed slot shows it wrong
         // (the 2nd stop bit is idle high)
-        menu::Protocol::Dmx => byte(v.id as u8, 8, Parity::None, crate::decode::dmx::BAUD),
-        menu::Protocol::Lin => {
+        TriggerProtocol::Dmx => byte(v.id as u8, 8, Parity::None, crate::decode::dmx::BAUD),
+        TriggerProtocol::Lin => {
             byte(protected_id(v.id as u8 & 0x3F), 8, Parity::None, menu::baud(o))
         }
-        menu::Protocol::Can => {
+        TriggerProtocol::Can => {
             let period = bit_period(menu::can_bit_rate(o));
             rows(
                 can_frame(v),
@@ -371,7 +353,7 @@ fn build(o: DecodeOptions, v: SerialValue) -> SerialRows {
                 },
             )
         }
-        menu::Protocol::I2c => {
+        TriggerProtocol::I2c => {
             let mut f = Frame::NEW
                 .msb(v.id, 7, true)
                 .bit(v.rw == ReadWrite::Read, v.rw != ReadWrite::Either);
@@ -380,13 +362,13 @@ fn build(o: DecodeOptions, v: SerialValue) -> SerialRows {
             }
             rows(f, Setup { mode: MODE_I2C, ch2: one_lane_ch2, ..Setup::BASE })
         }
-        menu::Protocol::Spi => {
+        TriggerProtocol::Spi => {
             let word = v.id as u8;
-            let samples = u32::from(match menu::spi_order(o) {
+            let samples = u32::from(match o.spi_order {
                 menu::SpiOrder::MsbFirst => word.reverse_bits(),
                 menu::SpiOrder::LsbFirst => word,
             });
-            let falling = menu::spi_edge(o) == menu::SpiEdge::Falling;
+            let falling = o.spi_edge == menu::SpiEdge::Falling;
             rows(
                 Frame::NEW.samples(samples, 8),
                 Setup { mode: MODE_SPI, spi_falling: falling, ch2: one_lane_ch2, ..Setup::BASE },
@@ -587,7 +569,7 @@ mod tests {
     fn written_combinations() {
         use menu::Protocol as P;
         let mut seen = std::collections::BTreeSet::new();
-        for p in P::ALL {
+        for &p in P::ALL {
             for code in 0..2 * 3 * 16u32 {
                 let (bits, parity, baud) =
                     ((code & 1) as u8, (code / 2 % 3) as u8, (code / 6) as u8);
@@ -622,7 +604,7 @@ mod tests {
                                     p == P::Can && [19, 27, 33, 47].contains(&n) && r.rising
                                 ),
                                 (MODE_ASYNC, FRAMING_UART_PAIR) => assert!(
-                                    p == P::Uart
+                                    p.trigger() == TriggerProtocol::Uart
                                         && [18, 20, 22].contains(&n)
                                         && k == 1
                                         && !r.rising

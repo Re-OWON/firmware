@@ -532,7 +532,7 @@ pub(super) static SYSTEM: [Node<Instrument>; 2] = [
 /// -221 (RUN decodes
 /// only the last live window).
 fn decode_held(i: &Remote) -> Result<(), Error> {
-    if !i.stopped() || !scope_core::decode::menu::is_on(i.decode_opts()) {
+    if !i.stopped() || !i.decode_opts().on {
         return Err(Error::SETTINGS_CONFLICT);
     }
     Ok(())
@@ -611,7 +611,7 @@ pub(super) fn decode_data_query(
     };
     let split = i.facts().record_split;
     let trig = i.app().acq_setup().map_or(0, |s| s.record_acq(split).derive().trig_sample);
-    let format = scope_core::decode::menu::format(i.app().settings.decode());
+    let format = i.app().settings.decode().format;
     let first = next.unwrap_or(0);
     for (k, e) in p.entries.iter().enumerate().skip(first) {
         let before = out.mark();
@@ -653,43 +653,25 @@ fn decode_count_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result
     Ok(())
 }
 
-use scope_core::decode::menu::DecodeItem;
+use scope_core::decode::menu::{DecodeItem, Protocol};
 
-/// `:DECode:TYPE` words = the menu's Decode item options (`DecodeItem::Decode`: Off, then
-/// `Protocol::DECODE`).
-const DECODE_TYPE: &[&str] =
-    &["OFF", "UART", "I2C", "SPI", "CAN", "LIN", "DMX", "ONEWire", "NEC", "MODBus", "WS2812"];
 /// `:DECode:INPut` words = the menu's Input item options (`DecodeItem::Input`): the channel of a
 /// one-lane protocol; I2C / SPI lane order CH1+CH2 (CH1) or CH2+CH1 (CH2).
 const DECODE_INPUT: &[&str] = &["CH1", "CH2"];
-// `DecodeItem::Decode.get` is 0 (Off) or 1 + the protocol's place in `Protocol::DECODE`,
-// `Input.get` one bit: both tables hold every value, so the two index reads below stay in range
-// (APP-126).
-const _: () = assert!(DECODE_TYPE.len() == 1 + scope_core::decode::menu::Protocol::DECODE.len());
-
-/// The rate list of the protocol's Baud item: the first `DecodeItem::Baud.options_in` of `BAUDS`
-/// for UART / LIN / Modbus (16 for UART / Modbus, 8 for LIN: `DecodeItem::put` would clamp a LIN
-/// rate beyond them silently), CAN `CAN_RATES`, none for the rest.
-fn decode_rates(o: scope_core::decode::menu::DecodeOptions) -> &'static [u32] {
-    use scope_core::decode::menu::{BAUDS, CAN_RATES, Protocol as P, protocol};
-    match protocol(o) {
-        P::Uart | P::Lin | P::Modbus => &BAUDS[..DecodeItem::Baud.options_in(o) as usize],
-        P::Can => &CAN_RATES,
-        _ => &[],
-    }
-}
+// `Input.get` is one bit: the table holds both values, so the index read below stays in range.
+const _: () = assert!(DECODE_INPUT.len() == DecodeItem::Input.options() as usize);
 
 /// `:DECode:TYPE OFF|UART|I2C|SPI|CAN|LIN|DMX|ONEWire|NEC|MODBus|WS2812`: `DecodeItem::Decode.put`
 /// on the options word the menu edits (a protocol switches the decode on, OFF off; the fw reads
 /// the word when it draws / decodes).
 fn decode_type_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
-    let v = call.params.choice(DECODE_TYPE)?;
+    let v = call.params.choice(Protocol::DECODE_SCPI)?;
     call.params.done()?;
     i.decode_put(DecodeItem::Decode, v)
 }
 fn decode_type_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
     call.params.done()?;
-    out.write_str(DECODE_TYPE[DecodeItem::Decode.get(i.decode_opts()) as usize])?;
+    out.write_str(Protocol::DECODE_SCPI[DecodeItem::Decode.get(i.decode_opts()) as usize])?;
     Ok(())
 }
 
@@ -710,7 +692,11 @@ fn decode_input_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result
 fn decode_baud_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
     let n = call.params.integer()?;
     call.params.done()?;
-    let k = decode_rates(i.decode_opts())
+    let k = i
+        .decode_opts()
+        .protocol
+        .rates()
+        .list()
         .iter()
         .position(|&b| b as i32 == n)
         .ok_or(Error::DATA_OUT_OF_RANGE)?;
@@ -720,7 +706,11 @@ fn decode_baud_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
 fn decode_baud_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
     call.params.done()?;
     let o = i.decode_opts();
-    write!(out, "{}", decode_rates(o).get(DecodeItem::Baud.get(o) as usize).copied().unwrap_or(0))?;
+    write!(
+        out,
+        "{}",
+        o.protocol.rates().list().get(DecodeItem::Baud.get(o) as usize).copied().unwrap_or(0)
+    )?;
     Ok(())
 }
 

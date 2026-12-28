@@ -94,7 +94,7 @@ pub fn view<'a>(
     trig_sample: i32,
 ) -> Option<ListView<'a>> {
     let o = u.decode();
-    (held && decode::menu::is_on(o) && u.decode_list()).then(|| ListView {
+    (held && o.on && u.decode_list()).then(|| ListView {
         options: o,
         cursor,
         page,
@@ -151,7 +151,7 @@ pub fn draw(f: &mut Frame, v: &ListView<'_>, work: impl BandWork) {
         return;
     }
     let top = v.cursor.top(ROWS);
-    let fmt = decode::menu::format(v.options);
+    let fmt = v.options.format;
     for r in 0..ROWS as u16 {
         let n = top + r;
         let Some(e) = (Cursor { sel: n }).entry(p.first, p.entries) else { break };

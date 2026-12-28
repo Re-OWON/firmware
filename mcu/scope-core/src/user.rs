@@ -835,7 +835,7 @@ mod measure_mask_tests {
 mod tests {
     use super::*;
     use crate::acq::TrigKind;
-    use crate::decode::menu::{DecodeItem, Protocol};
+    use crate::decode::menu::{DecodeItem, Protocol, TriggerProtocol};
 
     /// The unit of the Math levels per op and probe pair (option 0 = 1X, 5 = 1 V/A).
     #[test]
@@ -877,7 +877,7 @@ mod tests {
     #[test]
     fn decode_only_protocols_have_no_serial_trigger() {
         let kind = |u: &UserSettings| u.choices().trig_qual.kind;
-        for (n, &p) in Protocol::DECODE.iter().enumerate() {
+        for (n, &p) in Protocol::ALL.iter().enumerate() {
             let runs = !matches!(p, Protocol::OneWire | Protocol::Nec | Protocol::Ws2812);
             let want = if runs { TrigKind::Serial } else { TrigKind::Edge };
             let mut u = UserSettings::new();
@@ -897,32 +897,37 @@ mod tests {
         }
     }
 
-    /// The trigger page shows UART for a decode-only protocol (Decode off, last
-    /// protocol 1-Wire / NEC / Modbus) and the trigger runs as UART: its Data byte (Data On) is
-    /// matched as it is for UART, not dropped.
+    /// Decode off, Mode Serial, Data On: every protocol the trigger page shows as UART gives the
+    /// rows of UART, first byte and data byte, with the Bits it has; Modbus has 8 whatever Bits
+    /// says. The top of the value is the top of those bits.
     #[test]
-    fn decode_only_protocol_shown_as_uart_keeps_the_data_byte() {
-        let data = |n: u8| {
+    fn every_protocol_triggered_as_uart_matches_the_uart_byte_pair() {
+        let rows = |p: Protocol, bits: u8| {
             let mut u = UserSettings::new();
-            u.set_decode(DecodeItem::Decode.put(u.decode(), 0));
-            u.set_decode(DecodeItem::Protocol.put(u.decode(), 0));
-            if n > 0 {
-                u.set_decode(crate::decode::menu::with_protocol(
-                    u.decode(),
-                    Protocol::DECODE[n as usize - 1],
-                ));
+            u.set_decode(crate::decode::menu::with_protocol(u.decode(), p));
+            u.set_decode(DecodeItem::Bits.put(u.decode(), bits));
+            for (s, v) in [
+                (Setting::TriggerType, TrigKind::Serial as u8),
+                (Setting::TriggerDataOn, OPTION_ON),
+                (Setting::TriggerDigit0, 5),
+                (Setting::TriggerDigit1, 0xA),
+                (Setting::TriggerByteHi, 4),
+                (Setting::TriggerByteLo, 1),
+            ] {
+                u.set(s, v);
             }
-            u.set(Setting::TriggerType, TrigKind::Serial as u8);
-            u.set(Setting::TriggerDataOn, OPTION_ON);
-            u.set(Setting::TriggerByteHi, 4);
-            u.set(Setting::TriggerByteLo, 1);
-            u.choices().trig_qual.serial_value().data
+            let c = u.choices();
+            let rows =
+                crate::serial_rows::trigger_rows(c.trig_decode.get(), c.trig_qual.serial_value());
+            (rows, serial_data_top(u.decode(), false))
         };
-        assert_eq!(data(0), Some(0x41), "UART");
-        for (n, &p) in Protocol::DECODE.iter().enumerate() {
-            if matches!(p, Protocol::OneWire | Protocol::Nec | Protocol::Modbus) {
-                assert_eq!(data(n as u8 + 1), Some(0x41), "{p:?} shown as UART");
-            }
+        let (uart, uart7) = (rows(Protocol::Uart, 0), rows(Protocol::Uart, 1));
+        assert_eq!((uart.1, uart7.1), (255, 127));
+        assert_ne!(uart.0, uart7.0);
+        for p in Protocol::ALL.iter().copied().filter(|p| p.trigger() == TriggerProtocol::Uart) {
+            assert_eq!(rows(p, 0), uart, "{p:?}, 8 bits");
+            let want = if p == Protocol::Modbus { uart } else { uart7 };
+            assert_eq!(rows(p, 1), want, "{p:?}, 7 bits");
         }
     }
 }
@@ -1106,7 +1111,7 @@ mod exclusion_tests {
     #[test]
     fn math_lends_the_serial_trigger_its_clock_channel() {
         let serial = crate::acq::TrigKind::Serial as u8;
-        let i2c = decode::menu::Protocol::DECODE
+        let i2c = decode::menu::Protocol::ALL
             .iter()
             .position(|&p| p == decode::menu::Protocol::I2c)
             .unwrap();
