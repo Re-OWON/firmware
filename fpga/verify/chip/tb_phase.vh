@@ -1,6 +1,7 @@
-  // Pace of the PLL0 phase stepper (clocks.py): the next step follows the answer psdone of the PLL, or comes 64 clocks after the
-  // last one when there is no answer. The two forces act on the synchronized psdone during the move of 259 steps (task
-  // phase_move, steps 262 to 520); the test bank counts psdone itself and is not touched.
+  // Pace of the PLL0 phase stepper (clocks.py): the next step follows the answer psdone of the PLL,
+  // or comes 64 clocks after the last one when there is no answer. The two forces act on the
+  // synchronized psdone during the move of 259 steps (task phase_move, steps 262 to 520); the test
+  // bank counts psdone itself and is not touched.
   integer ps_gap = 0, ps_gap_last = 0, ps_early = 0, ps_k, ps_c;
   reg ps_answer = 1, ps_done_was = 1;
   always @(negedge `PLL_STEP_CLK) begin

@@ -1,28 +1,33 @@
 `timescale 1ns/1ps
-// Co-simulation wrapper of this design's top (fpga/build/top/top.v, module `top`; Verilated by cosim/build.sh) with the
-// port list of the stock cosim wrapper, so the C harness of the build tools (bus timing, ramp, LCD capture) links unchanged.
-// Bus bits = MCU data bits: `top` has no D13/D14 swap (the board swap sits in the chip wrapper, docs/43), so the bridge
-// uses raw values. Clocks are inputs of `top` (the chip wrapper makes them from the PLLs): core 125 MHz,
-// lcd 6.49 MHz (docs/31).
-// ADC source = the recovered wrapper's ramp: on every falling core edge rca counts (while ramp_on), adc a = rv,
-// adc b = rv + bofs (or ~rv when binv). ADC source select adc_loop (0 = the ramp, power-up default of cosim_c.cpp cs_init;
-// 1 = DAC loopback, cs_adc_src / replay.py op 'A loop'): adc a = adc b = the DAC code's top 8 bits as a two's
-// complement ADC code, the code taken from the pin-ordered DAC register dac_w through gen.py PIN_OF_BIT (pin carrying
-// code bit k = 0, 1, 7, 13, 6, 10, 5, 12, 4, 9, 3, 8, 2, 11), sampled on the same falling core edge as the ramp.
-// Formats: the DAC code is offset binary (mid code 8192 = 0 V; fpga/hds307s/gen.py dac output stage, bias = bit 13
-// inverted), the ADC pins carry two's complement (stock ADC input stage: the offset adds to a signed value;
-// frontend.py pad is signed 8), so the loop inverts the MSB: ADC = (code >> 6) - 128, DAC mid code -> ADC 0.
-// HYPOTHESIS (no board document of the generator-to-input path): code 0..16383 maps to ADC -128..127 linearly with the
-// 6 low bits dropped, same polarity, no analog gain / offset / bandwidth model; the loop is a stimulus path, not a
-// board model. LCD pins: lcd_q = {de, vsync, hsync, rgb[15:0]} plus a pixel-clock copy.
-// Clocks: made here with delays (default, needs --timing), or with CS_EXTCLK defined two input ports that cosim_c.cpp run_to
-// toggles at the same instants (no --timing; the switch is in libkey.sh).
-// CS_ONEEVAL (with CS_EXTCLK): the ramp, the loopback select and the ADC registers of the falling core edge live in cosim_c.cpp, so
-// the model is evaluated only at rising clock edges and at pin changes. `top` has no falling-edge logic (cosim_c.cpp checks that).
+// Co-simulation wrapper of this design's top (fpga/build/top/top.v, module `top`; Verilated by
+// cosim/build.sh) with the port list of the stock cosim wrapper, so the C harness of the build
+// tools (bus timing, ramp, LCD capture) links unchanged. Bus bits = MCU data bits: `top` has no
+// D13/D14 swap (the board swap sits in the chip wrapper, docs/43), so the bridge uses raw values.
+// Clocks are inputs of `top` (the chip wrapper makes them from the PLLs): core 125 MHz, lcd
+// 6.49 MHz (docs/31). ADC source = the recovered wrapper's ramp: on every falling core edge rca
+// counts (while ramp_on), adc a = rv, adc b = rv + bofs (or ~rv when binv). ADC source select
+// adc_loop (0 = the ramp, power-up default of cosim_c.cpp cs_init; 1 = DAC loopback, cs_adc_src /
+// replay.py op 'A loop'): adc a = adc b = the DAC code's top 8 bits as a two's complement ADC code,
+// the code taken from the pin-ordered DAC register dac_w through gen.py PIN_OF_BIT (pin carrying
+// code bit k = 0, 1, 7, 13, 6, 10, 5, 12, 4, 9, 3, 8, 2, 11), sampled on the same falling core edge
+// as the ramp. Formats: the DAC code is offset binary (mid code 8192 = 0 V; fpga/hds307s/gen.py dac
+// output stage, bias = bit 13 inverted), the ADC pins carry two's complement (stock ADC input
+// stage: the offset adds to a signed value; frontend.py pad is signed 8), so the loop inverts the
+// MSB: ADC = (code >> 6) - 128, DAC mid code -> ADC 0. HYPOTHESIS (no board document of the
+// generator-to-input path): code 0..16383 maps to ADC -128..127 linearly with the 6 low bits
+// dropped, same polarity, no analog gain / offset / bandwidth model; the loop is a stimulus path,
+// not a board model. LCD pins: lcd_q = {de, vsync, hsync, rgb[15:0]} plus a pixel-clock copy.
+// Clocks: made here with delays (default, needs --timing), or with CS_EXTCLK defined two input
+// ports that cosim_c.cpp run_to toggles at the same instants (no --timing; the switch is in
+// libkey.sh). CS_ONEEVAL (with CS_EXTCLK): the ramp, the loopback select and the ADC registers of
+// the falling core edge live in cosim_c.cpp, so the model is evaluated only at rising clock edges
+// and at pin changes. `top` has no falling-edge logic (cosim_c.cpp checks that).
 module cosim_top (
 `ifdef CS_EXTCLK
 `ifdef CS_ONEEVAL
-  input [1:0] clk,                // bit 0 core, 1 lcd: one vector port, so every clock pin of `top` is the same select of one signal
+  // bit 0 core, 1 lcd: one vector port, so every clock pin of `top` is the same select of one
+  // signal
+  input [1:0] clk,
   input [7:0] adc_a, input [7:0] adc_b, output [7:0] lv,
 `else
   input clk_core, input clk_lcd,
@@ -44,7 +49,8 @@ module cosim_top (
 `ifndef CS_EXTCLK
   reg clk_core = 0, clk_lcd = 0;
   always #4 clk_core = ~clk_core;
-  always #77.042 clk_lcd = ~clk_lcd;    // 6.49 MHz; both half periods also in cosim_c.cpp (CORE_HALF_PS, LCD_HALF_PS)
+  // 6.49 MHz; both half periods also in cosim_c.cpp (CORE_HALF_PS, LCD_HALF_PS)
+  always #77.042 clk_lcd = ~clk_lcd;
 `endif
   wire [15:0] d_out;
   wire d_oe;
@@ -66,15 +72,18 @@ module cosim_top (
 `else
   assign probe0 = {31'd0, d_oe};
 `endif
-`ifdef WRLOG   // diagnosis: every store write (core clock): ns, byte address, data lanes 3..0, wide; first WRLOG lines
+// diagnosis: every store write (core clock): ns, byte address, data lanes 3..0, wide; first WRLOG
+// lines
+`ifdef WRLOG
   integer wrlog_n = 0;
   always @(posedge clk_core) if (d.store_wr__we && wrlog_n < `WRLOG) begin
     $display("WR %0t %h %h %0d", $time, d.store_wr__addr, d.store_wr__data, d.store_wr__wide); wrlog_n = wrlog_n + 1;
   end
 `endif
-`ifdef RDLOG   // diagnosis of the host read-out (docs/47 section 7), the first RDLOG accepted store requests:
-  // RA = accepted request (byte address), RD = its data (lanes 3..0), PU = word into the FIFO, PO = word popped by 0x5E,
-  // GR = grant of a take (the raw RecordDesc word, fpga/hds307s/iface.py)
+// diagnosis of the host read-out (docs/47-record-contract.md), the first RDLOG accepted store requests:
+`ifdef RDLOG
+  // RA = accepted request (byte address), RD = its data (lanes 3..0), PU = word into the FIFO, PO =
+  // word popped by 0x5E, GR = grant of a take (the raw RecordDesc word, fpga/hds307s/iface.py)
   integer rdlog_n = 0;
   always @(posedge clk_core) if (rdlog_n < `RDLOG) begin
     if (d.readout.rd__valid && d.readout.rd__ready) begin
@@ -96,13 +105,14 @@ module cosim_top (
     .adc__a(adc_a), .adc__b(adc_b),
     .exmc__ncs(mcu_ne0), .exmc__nwe(mcu_nwe), .exmc__noe(mcu_noe), .exmc__addr(mcu_a), .exmc__d_in(mcu_d),
     .exmc__d_out(d_out), .exmc__d_oe(d_oe),
-    .timebase(),                                   // out: Top's own core timebase (top.py; read by the chip's unit bank)
+    // out: Top's own core timebase (top.py; read by the chip's unit bank)
+    .timebase(),
     .dac(dac_w), .lcd__rgb(rgb), .lcd__hsync(hsync), .lcd__vsync(vsync), .lcd__de(de),
     .board__coupling(), .board__atten(), .board__bw_limit(), .board__gain(),
     .board__aux_sw(), .board__ofs_pwm(), .board__backlight(), .board__buzzer(), .board__adc_mux(), .board__adc_clk0_inv(),
     .board__toggle_1k(), .gen_pins__band_pwm(), .gen_pins__gen_off(), .cmd(), .top_settings(), .dac_clk_on());
-  // DAC code bits 13..6 = dac_w pins 11, 2, 8, 3, 9, 4, 12, 5 (gen.py PIN_OF_BIT[13..6]); bit 13 inverted = offset
-  // binary -> two's complement (header)
+  // DAC code bits 13..6 = dac_w pins 11, 2, 8, 3, 9, 4, 12, 5 (gen.py PIN_OF_BIT[13..6]); bit 13
+  // inverted = offset binary -> two's complement (header)
 `ifndef CS_ONEEVAL
   wire [7:0] lv;
 `endif

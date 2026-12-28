@@ -26,7 +26,7 @@ class DualClockRam(Elaboratable):
         rd = ram.read_port(domain=self.rd_domain, transparent_for=())
         m.d.comb += [wr.en.eq(self.wr_en), wr.addr.eq(self.wr_addr), wr.data.eq(self.wr_data),
                      rd.addr.eq(self.rd_addr)]
-        # registered output (docs/31 §4: a RAM output feeds a register)
+        # registered output (docs/31-interfaces.md: a RAM output feeds a register)
         m.d[self.rd_domain] += self.rd_data.eq(rd.data)
         return m
 

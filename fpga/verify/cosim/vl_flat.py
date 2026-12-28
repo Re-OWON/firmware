@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Flat word-level netlist of the emitted top for vl_gate.py (cosim model only).   vl_flat.py TOP_VL.v PRIMS.v OUT.json
-TOP_VL.v = vl_tie.py output, PRIMS.v = toolchain/sim/eg4_prims.v. Needs yosys (YOSYS, default `yosys`; about 1 s).
-Two rewrites make yosys fast and exact, each with a check that stops the build when it does not hold:
+TOP_VL.v = vl_tie.py output, PRIMS.v = toolchain/sim/eg4_prims.v. Needs yosys (YOSYS, default
+`yosys`; about 1 s). Two rewrites make yosys fast and exact, each with a check that stops the build
+when it does not hold:
 - memory words with a 0 start value are dropped (Verilator starts a memory at 0; 100000 initial assignments cost yosys 100 s);
 - the primitives' INIT parameters are dropped: every block RAM of the top must start at 0;
 - yosys has no `pullup`: the open source pins of EG_PHY_MULT18 are tied to 1 (their open value); no instance may connect them."""

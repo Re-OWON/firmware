@@ -1,32 +1,10 @@
 #!/usr/bin/env python3
-"""Clock crossings of the emitted chip: every flip-flop whose data input depends on a flip-flop of another clock domain
-must be a flip-flop of a synchroniser cell (fpga/hds307s/cdc.py) or be listed in cdc_cross.tsv with its reason.
-
-    python3 -I cdc_cross_check.py CHIP.v [cdc_cross.tsv]       the check (exit 0 = PASS, 1 = FAIL)
-    AMARANTH_PY=<python with amaranth> python3 -I cdc_cross_check.py --selftest     the check on damaged trees
-
-Model of the text (the Verilog of `python -m hds307s.emit chip`, hierarchical, one module per block):
- - a state element is a reg written in `always @(posedge clk)`, a memory written there, a DFF instance and the outputs of the
-   clocked primitives (EG_LOGIC_IDDR/ODDR, EG_PHY_MULT18, EG_PHY_BRAM32K; BRAM pins ending in a/b follow clka/clkb);
- - its domain is the root of the clock net: followed backwards through plain assigns and plain port connections up to the net
-   that a primitive (EG_PHY_GCLK) drives or that has no driver; pins of the board and the PLL have no domain;
- - the data input of a state element is every net read in its always block (conditions, address and enable too) or on a pin
-   of the primitive, followed through assigns, always @* blocks and ports back to state elements (signal granularity: a
-   vector counts as one signal); inout nets are pads and carry no domain;
- - an assignment target is `name`, `name[..]` or a concatenation `{ a, b }` left of `=` / `<=` outside any bracket; a `<=` right
-   of an assignment is the unsigned compare (both operands are read); a target of any other form fails the check with the tokens;
- - a crossing = a state element with an input from a state element of another domain. Allowed without a row: the first flip-flop
-   of a synchroniser cell (all regs of its module are named stage<N>: the library FFSynchronizer that cdc.py builds) that takes
-   exactly one bit, copied through plain assigns / port connections of one bit nets from one register of the other domain. Every
-   other crossing, a cell with a bus or logic on its input included, needs a row of the table: sink net (path/name), sink domain,
-   source domains, source registers, reason. The source registers are compared exactly with the registers the sink reads from the
-   other domains; a register read in part is written with its bits (`reg[3]`, `reg[9:8]`, runs comma separated). The bits follow
-   a copy `a[3:2] = b`, `assign a = b[7:6]` and a port connection `.p(b[7:6])`; any other logic reads every bit of its inputs.
-   A row that matches no crossing fails (stale), a row whose domains or registers differ fails with the registers named;
- - the output register of a synchronous memory read port is the register `_<N>_` that is assigned one word of the memory and
-   nothing else. N is the emit order, so when the memory is its only source of another domain the crossing is named
-   `read port of <memory>`; a table row with the sink `read port` stands for that crossing of every memory in its source field;
- - a pin of a primitive that PRIMS does not list is an input (clock enable, reset, ...): a net of another domain on it is a crossing.
+"""Clock crossings of the emitted chip: every flip-flop fed from a flip-flop of another clock domain
+must be a flip-flop of a synchroniser cell (fpga/hds307s/cdc.py) or a row of cdc_cross.tsv with its
+reason.
+    python3 -I cdc_cross_check.py CHIP.v [cdc_cross.tsv]    exit 0 = PASS, 1 = FAIL
+    AMARANTH_PY=<python with amaranth> python3 -I cdc_cross_check.py --selftest    damaged trees
+How the Verilog text is read (state elements, domains, crossings, table rows): chip/README.md.
 Not judged: the unit image (its timing test bank crosses the domains on purpose), the clock pins
 themselves, the async inputs of the PLL / MBOOT, pins of the board (no domain)."""
 import collections
@@ -119,8 +97,9 @@ def open_of(t, k):
 
 
 def target_names(t, s, k):
-    """names written by the assignment whose operator is t[k] in the statement that starts at t[s]: `name`, `name[..]` (any
-    number of selects) or a concatenation `{ a, b[..], {..} }` (names outside any select); anything else raises Unparsed"""
+    """names written by the assignment whose operator is t[k] in the statement that starts at t[s]:
+    `name`, `name[..]` (any number of selects) or a concatenation `{ a, b[..], {..} }` (names
+    outside any select); anything else raises Unparsed"""
     p = k - 1
     while p >= s and t[p] == "]":
         p = open_of(t, p) - 1
@@ -138,8 +117,9 @@ def target_names(t, s, k):
 
 
 def block_info(t, s, e):
-    """(targets, reads) of the statement tokens t[s:e]: the targets of an assignment (`=` or `<=` outside any bracket and not
-    already right of an assignment of the statement: there `<=` is the unsigned compare); reads = every other name"""
+    """(targets, reads) of the statement tokens t[s:e]: the targets of an assignment (`=` or `<=`
+    outside any bracket and not already right of an assignment of the statement: there `<=` is the
+    unsigned compare); reads = every other name"""
     targets, reads, depth, rhs = set(), [], 0, False
     for k in range(s, e):
         x = t[k]
@@ -158,8 +138,8 @@ def block_info(t, s, e):
 
 
 def select_ref(t, k):
-    """(name, lo, hi, next index) of the operand `name`, `name[n]` or `name[n:m]` (numbers) that starts at t[k], else None; lo = hi = None:
-    the whole net"""
+    """(name, lo, hi, next index) of the operand `name`, `name[n]` or `name[n:m]` (numbers) that
+    starts at t[k], else None; lo = hi = None: the whole net"""
     if k >= len(t) or not is_id(t[k]):
         return None
     name = ident(t[k])
@@ -173,8 +153,9 @@ def select_ref(t, k):
 
 
 def read_masks(t, s, e, targets):
-    """{name: bit mask} of the names read in t[s:e] (the targets excluded, as in block_info): a literal select reads those bits, any
-    other read of the name (also a select by a signal) reads the whole net: -1"""
+    """{name: bit mask} of the names read in t[s:e] (the targets excluded, as in block_info): a
+    literal select reads those bits, any other read of the name (also a select by a signal) reads
+    the whole net: -1"""
     masks = {}
     for k in range(s, e):
         ref = select_ref(t, k) if is_id(t[k]) else None
@@ -188,7 +169,8 @@ def read_masks(t, s, e, targets):
 
 
 def copy_assign(t, i, j):
-    """(target, tlo, thi, source, slo, shi) of `assign target[sel] = source[sel];` (t[i] = assign, t[j] = the `;`), else None"""
+    """(target, tlo, thi, source, slo, shi) of `assign target[sel] = source[sel];` (t[i] = assign,
+    t[j] = the `;`), else None"""
     tg = select_ref(t, i + 1)
     if not tg or tg[3] >= len(t) or t[tg[3]] != "=":
         return None
@@ -199,8 +181,8 @@ def copy_assign(t, i, j):
 
 
 def read_port(t, s, e):
-    """{register: memory} of the statement t[s:e] when it is `_<N>_ <= memory[..];`, plain or under one `if` without else
-    (begin / end around it or not), else {}"""
+    """{register: memory} of the statement t[s:e] when it is `_<N>_ <= memory[..];`, plain or under
+    one `if` without else (begin / end around it or not), else {}"""
     body = [x for x in t[s:e] if x not in ("begin", "end")]
     if body[0] == "if":
         body = body[skip_paren(body, 1):]
@@ -316,8 +298,9 @@ def parse(path):
 
 
 class Flat:
-    """flattened design: nodes are 'path/name'; drv[n] = what drives n (see add_copy / add_expr), alias[n] = driver of a plain copy,
-    clock[n] = clock root. Bits are masks (python ints, -1 = every bit of the net)"""
+    """flattened design: nodes are 'path/name'; drv[n] = what drives n (see add_copy / add_expr),
+    alias[n] = driver of a plain copy, clock[n] = clock root. Bits are masks (python ints, -1 =
+    every bit of the net)"""
 
     def __init__(self, mods, top):
         self.mods = mods
@@ -330,7 +313,8 @@ class Flat:
         self.walk(top, "")
 
     def add_copy(self, tg, tlo, thi, src, slo, shi):
-        """tg[tlo..thi] = src[slo..shi] bit for bit (None = the whole net: the select of the other side decides the width)"""
+        """tg[tlo..thi] = src[slo..shi] bit for bit (None = the whole net: the select of the other
+        side decides the width)"""
         width = (thi - tlo + 1) if tlo is not None else (shi - slo + 1) if slo is not None else None
         tmask = -1 if width is None else ((1 << width) - 1) << (tlo or 0)
         self.drv[tg].append((tmask, tlo or 0, (src, slo or 0), None))
@@ -423,8 +407,9 @@ class Flat:
             self.sinks.append((ipath, clk, reads, False, {}))
 
     def reach(self, n0, mask0):
-        """{state: bits} that feed the bits mask0 of net n0 through combinational logic, iterative; a copy `a[3:2] = b` or a port
-        connection `.p(b[7:6])` passes the bits on, any other driver reads every bit of its inputs"""
+        """{state: bits} that feed the bits mask0 of net n0 through combinational logic, iterative;
+        a copy `a[3:2] = b` or a port connection `.p(b[7:6])` passes the bits on, any other driver
+        reads every bit of its inputs"""
         out, seen, todo = {}, {}, [(n0, mask0)]
         while todo:
             n, mask = todo.pop()
@@ -449,7 +434,8 @@ class Flat:
 
 
 def chain(flat, n):
-    """the nets from n along plain copies (assign / port connection of one name) to the net that is not a copy"""
+    """the nets from n along plain copies (assign / port connection of one name) to the net that is
+    not a copy"""
     nets = [n]
     while nets[-1] in flat.alias and flat.alias[nets[-1]] not in nets:
         nets.append(flat.alias[nets[-1]])
@@ -461,7 +447,8 @@ def root(flat, n):
 
 
 def one_bit_register(flat, reads, foreign):
-    """True when a flip-flop that reads `reads` takes one bit, copied as it is from one register (`foreign`) of another domain"""
+    """True when a flip-flop that reads `reads` takes one bit, copied as it is from one register
+    (`foreign`) of another domain"""
     if len(reads) != 1 or len(foreign) != 1:
         return False
     nets = chain(flat, reads[0])
@@ -469,9 +456,9 @@ def one_bit_register(flat, reads, foreign):
 
 
 def judge(flat):
-    """list of (sink, sink domain, [source states with another domain], kind, {state: bits read}): kind = "cell" for the first
-    flip-flop of a synchroniser cell that takes one bit straight from a register, "wide" for a flip-flop of a synchroniser cell
-    with any other input, "" for the rest"""
+    """list of (sink, sink domain, [source states with another domain], kind, {state: bits read}):
+    kind = "cell" for the first flip-flop of a synchroniser cell that takes one bit straight from a
+    register, "wide" for a flip-flop of a synchroniser cell with any other input, "" for the rest"""
     def domain_of(s):
         return root(flat, flat.state[s]) if flat.state.get(s) else None
 
@@ -491,7 +478,8 @@ def judge(flat):
 
 
 def source_text(flat, net, bits):
-    """`net` (every bit, or a width the check does not know) or `net[b]`, `net[hi:lo]`, comma separated runs of the bits read"""
+    """`net` (every bit, or a width the check does not know) or `net[b]`, `net[hi:lo]`, comma
+    separated runs of the bits read"""
     width = flat.width.get(net)
     if bits == -1 or net in flat.array or not width:
         return net
@@ -518,7 +506,8 @@ PORT = "read port of "   # + memory = the name of the crossing at its read port
 
 
 def load_table(path):
-    """the rows [sink, sink domain, source domains, source registers, reason]; a `read port` row gives one row per memory"""
+    """the rows [sink, sink domain, source domains, source registers, reason]; a `read port` row
+    gives one row per memory"""
     rows = []
     for ln in open(path):
         if ln.strip() and not ln.startswith("#"):

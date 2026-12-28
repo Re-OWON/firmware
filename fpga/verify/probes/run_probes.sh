@@ -1,7 +1,8 @@
 #!/bin/bash
-# Memory mapping probes (cwd = the tree root): emit the RAM shapes of probes/mem_probes.py and synthesize them
-# with the quick synth of the build tools. Last line: VERDICT probes PASS|FAIL <cell counts per probe>; PASS = every probe
-# has exactly the block RAM cells of expect.tsv. Exit 0 only for PASS.
+# Memory mapping probes (cwd = the tree root): emit the RAM shapes of probes/mem_probes.py and
+# synthesize them with the quick synth of the build tools. Last line: VERDICT probes PASS|FAIL <cell
+# counts per probe>; PASS = every probe has exactly the block RAM cells of expect.tsv. Exit 0 only
+# for PASS.
 #   bash fpga/verify/probes/run_probes.sh
 set -e
 O=fpga/build/probes; mkdir -p $O; ABS=$PWD

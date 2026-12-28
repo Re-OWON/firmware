@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""Host test of the own pad table (two parts, printed as D3 and D4; light, no stock input, cwd = the tree root).
-D3: fpga/hds307s/pins.py pad_table() = pins.csv mode / iotype / drive per net (113 nets, UNSET = empty
-    cell); every row has all PAD_KEYS; fpga/verify/chip/pad_clk.txt = pins.py pad_clk_text().
-D4: pins_elec.py --from-csv (pin file from pins.csv as chip/flow_build.sh makes it), vs the recorded
-    output of the stock-copy code (pins_elec_ref/product.txt): every line equal
-    except IN / BI lines that gain exactly " PULLMODE=PULLUP" (listed); no SRMODE in the pin file; pads.json = table rows.
+"""Host test of the own pad table (two parts; light, cwd = the tree root).
+D3: pad_table() of fpga/hds307s/pins.py = pins.csv mode / iotype / drive per net (113 nets, UNSET =
+empty
+    cell); every row has all PAD_KEYS; chip/pad_clk.txt = pins.py pad_clk_text().
+D4: pins_elec.py --from-csv (pin file from pins.csv as chip/flow_build.sh makes it) against the
+recorded output
+    pins_elec_ref/product.txt: every line equal except IN / BI lines that gain exactly " PULLMODE=PULLUP";
+    no SRMODE in the pin file; pads.json = table rows.
 Last line PAD_TABLE_TEST PASS|FAIL."""
 import csv
 import json

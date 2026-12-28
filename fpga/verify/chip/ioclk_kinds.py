@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""IO-register clock kind per pad net from a decode (tiles/decoded.json), shared by pll_post.py (IOCLK lines of pll_post.txt)
-and the package diff (the package diff script pkg_diff_print compares the 'IOCLK net' lines of the new and the live package).
-A clocked IOL register is one with a DO_DFFMODE / ODDRMODE (output) or IN_DFFMODE / IDDRMODE (input) property. Its clock is
-the source of its [io][sp]clkswi<k> arc: clk<n> = tileclk, iogclk<n> = iogclk, ioclkbkclko = ioclkbk (TD t_iogclk*, t_bufio*).
-A register without such an arc keeps the tile clock the decode does not name: kind tileclk-default (the ADC
-IDDR bits 0-9 sit on it and no arc shows it). Pad net name = the decoded PAD cell pad_<tile>_<site>, site = IOL index k.
+"""IO-register clock kind per pad net from a decode (tiles/decoded.json), shared by pll_post.py
+(IOCLK lines of pll_post.txt) and the package diff. A clocked IOL register has a DO_DFFMODE /
+ODDRMODE (output) or IN_DFFMODE / IDDRMODE (input) property; its clock kind is the source of its
+[io][sp]clkswi<k> arc: clk<n> = tileclk, iogclk<n> = iogclk, ioclkbkclko = ioclkbk. Without such an
+arc it keeps the tile clock the decode does not name: kind tileclk-default (the ADC IDDR bits 0-9
+sit on it). Pad net name = the decoded PAD cell pad_<tile>_<site>, site = IOL index k.
     ioclk_kinds.py DECODED_JSON     prints the pll_post IOCLK lines of a decode
     ioclk_kinds.py --selftest"""
 import json
@@ -18,7 +18,8 @@ SRC_KINDS = (("clk", "tileclk"), ("iogclk", "iogclk"), ("ioclkbkclko", "ioclkbk"
 
 
 def ioclk_kinds(dec):
-    """-> (kinds {kind: [tile, ...]}, nets {(pad net, 'in'|'out'): kind}, fails [text]); fails = arcs of another clock source"""
+    """-> (kinds {kind: [tile, ...]}, nets {(pad net, 'in'|'out'): kind}, fails [text]); fails =
+    arcs of another clock source"""
     kinds, nets, fails, regs = {}, {}, [], set()
     for t, v in sorted(dec.items()):
         if not v.get("type", "").startswith("iol_"):
@@ -48,7 +49,8 @@ def ioclk_kinds(dec):
 
 
 def lines(kinds, nets):
-    """the pll_post.txt text: the kind-count line (tileclk kinds without the tile list) and one 'IOCLK net' line per pad net register"""
+    """the pll_post.txt text: the kind-count line (tileclk kinds without the tile list) and one
+    'IOCLK net' line per pad net register"""
     out = ["IOCLK kinds: " + ", ".join("%s %d" % (k, len(v)) for k, v in sorted(kinds.items())) +
            "".join(" | %s: %s" % (k, " ".join(sorted(set(v))[:6])) for k, v in sorted(kinds.items()) if not k.startswith("tileclk"))]
     out += ["IOCLK net %s %s %s" % (n, d, k) for (n, d), k in sorted(nets.items())]

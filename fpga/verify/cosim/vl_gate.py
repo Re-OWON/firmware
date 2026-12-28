@@ -1,19 +1,23 @@
 #!/usr/bin/env python3
-"""Activity-gated copy of the emitted top for the Verilated cosim model (speed only; the product RTL stays as it is).
-Usage: vl_gate.py FLAT.json COSIM_TOP.v OUT.v [--groups GROUPS.json] [--trace] [--damage REGISTER]
-FLAT.json = the flat word-level netlist of `top` (vl_flat.py). GROUPS.json = lists of item names, made by a script of the authors' toolchain (not published)
-from a change trace of real runs; a name that no longer exists is ignored, an item that is not listed goes to group 0.
+"""Activity-gated copy of the emitted top for the Verilated cosim model (speed only; the product RTL
+stays as it is). Usage: vl_gate.py FLAT.json COSIM_TOP.v OUT.v [--groups GROUPS.json] [--trace]
+[--damage REGISTER] FLAT.json = the flat word-level netlist of `top` (vl_flat.py). GROUPS.json =
+lists of item names, made by a script of the authors' toolchain (not published) from a change trace
+of real runs; a name that no longer exists is ignored, an item that is not listed goes to group 0.
 OUT.v = a module `top` with the same ports.
 --damage inverts bit 0 of the value that REGISTER loads (a name of the lists, e.g. facade_record_fifo_data_q): a wrong model on purpose.
 
-Verilator runs the whole clocked code on every edge, although most registers of this design hold for thousands of clocks. Here the
-registers and memory write ports are split into groups. A group is evaluated at a core clock only when something it reads (a register, a
-memory, a pin; found by tracing its next-state logic back) changed at the clock before. If nothing it reads changed, its next state is
-the one it computed last time, which is the state it already holds, so skipping it is exact for EVERY split; the split only decides speed.
+Verilator runs the whole clocked code on every edge, although most registers of this design hold for
+thousands of clocks. Here the registers and memory write ports are split into groups. A group is
+evaluated at a core clock only when something it reads (a register, a memory, a pin; found by
+tracing its next-state logic back) changed at the clock before. If nothing it reads changed, its
+next state is the one it computed last time, which is the state it already holds, so skipping it is
+exact for EVERY split; the split only decides speed.
   wake   = one bit per group: evaluate at this clock. Commit sets the bits of all readers of a register whose value changed.
   phase 1: every awake group computes the next values t_* from the old q_*.   phase 2: every awake group commits t_* to q_*.
-Group 0 is never gated. All in one always block with blocking assignments, so the order is as written. The lcd clock domain is one ungated
-block with nonblocking assignments; it reads core registers through nonblocking copies x_*, so a simultaneous edge sees the old values."""
+Group 0 is never gated. All in one always block with blocking assignments, so the order is as
+written. The lcd clock domain is one ungated block with nonblocking assignments; it reads core
+registers through nonblocking copies x_*, so a simultaneous edge sees the old values."""
 import collections
 import json
 import re
@@ -28,7 +32,8 @@ def val(s):
 
 
 class Net:
-    """The flat netlist: comb cells, state items (registers, memory write ports), sources of every bit."""
+    """The flat netlist: comb cells, state items (registers, memory write ports), sources of every
+    bit."""
 
     def __init__(self, path):
         mods = json.load(open(path))["modules"]
@@ -112,7 +117,8 @@ class Net:
         self._cone = {}
 
     def enable(self, b):
-        """the select bit behind `s ? 1 : 0` (a write enable spread over the data bits), else the bit itself"""
+        """the select bit behind `s ? 1 : 0` (a write enable spread over the data bits), else the
+        bit itself"""
         while not isinstance(b, str) and self.drv[b][0] == "comb":
             c, i = self.cells[self.drv[b][1]], self.drv[b][2]
             if c["type"] != "$mux" or c["connections"]["A"][i] != "0" or c["connections"]["B"][i] != "1":
@@ -140,7 +146,8 @@ class Net:
         return [v for p, v in c["connections"].items() if p != "Y"]
 
     def cone(self, node):
-        """(comb nodes, sources) of one comb node, itself included; sources = ('ff'|'pin'|'mem', name)"""
+        """(comb nodes, sources) of one comb node, itself included; sources = ('ff'|'pin'|'mem',
+        name)"""
         if node in self._cone:
             return self._cone[node]
         assert node[0] in ("comb", "rd")
@@ -177,7 +184,8 @@ class Net:
 
 
 class Emit:
-    """Verilog text of comb logic: a value used once and whole is written in place (so an unselected mux arm costs nothing), else a variable."""
+    """Verilog text of comb logic: a value used once and whole is written in place (so an unselected
+    mux arm costs nothing), else a variable."""
 
     def __init__(self, net, prefix, ffname):
         self.net, self.prefix, self.ffname = net, prefix, ffname
@@ -198,7 +206,8 @@ class Emit:
                 see(v)
 
     def chunks(self, bits):
-        """LSB-first list of (kind, name, lowest index, count); constants: ('const', value, 0, count)"""
+        """LSB-first list of (kind, name, lowest index, count); constants: ('const', value, 0,
+        count)"""
         out = []
         for b in bits:
             if isinstance(b, str):
@@ -364,7 +373,8 @@ def live_items(net, outs):
 
 
 def generate(net, outs, groups, trace=False):
-    """groups: list of item lists for the core clock, group 0 not gated. Returns the Verilog text."""
+    """groups: list of item lists for the core clock, group 0 not gated. Returns the Verilog
+    text."""
     live = live_items(net, outs)
     lcd = [it for it in net.items if it in live and net.items[it]["clk"] == 1]
     lcdset = set(lcd)

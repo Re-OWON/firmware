@@ -23,7 +23,7 @@ CTL_NAMES = ["daddr_%d" % i for i in range(6)] + ["di_%d" % i for i in range(8)]
     ["psclksel_%d" % i for i in range(3)] + \
     ["dclk", "dcs", "dwe", "stdby", "psclk", "psdown", "psstep", "reset"]
 # the pad-T7 arm: PLL3 takes REFCLK_10 from pad T7 (gclkiot_4, io tile x20y71 site 1) behind an
-# explicit global buffer. It is the one use of REFCLK_10 that was measured to lock, and only at this
+# explicit global buffer. It is the one use of REFCLK_10 known to lock, and only at this
 # site
 ARM_PLL, ARM_SITE, ARM_FUNC, ARM_PAD = "u_clocks.pll3", "x40y71", "gclkiot_4", (20, 71, 1)
 

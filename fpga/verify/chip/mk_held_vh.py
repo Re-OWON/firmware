@@ -26,8 +26,9 @@ CLOCKS = {"core": "dut.u_clocks.clk_cap125_ps", "lcd": "dut.u_clocks.clk_lcd_pix
 
 
 def registers(design):
-    """(module path, register, its register bits, domain, has a reset, is a stage of a library synchronizer) for each
-    register of the core. A Signal can hold registers and combinational bits (a status struct): the mask names the registers"""
+    """(module path, register, its register bits, domain, has a reset, is a stage of a library
+    synchronizer) for each register of the core. A Signal can hold registers and combinational bits
+    (a status struct): the mask names the registers"""
     synchronizers = {fragment for part, fragment in design.elaboratables.items() if isinstance(part, FFSynchronizer)}
     clock_of = {id(domain.clk): name for name, domain in design.fragment.domains.items()}
     for fragment, info in design.fragments.items():

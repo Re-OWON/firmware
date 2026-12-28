@@ -4,10 +4,11 @@
 #   chip.v -> yosys (eg4_synthopt, abc LUT sizes PNR_LUT) -> eg4_legalize -> nextpnr (free placement:
 #   pads by the pin list pins.csv only, no BEL file) -> prjeagle.bitgen -> decode -> hdssim netlist fpga/build/pnr/hdssim/hds_NAME.v
 #   flow_build.sh NETLIST.v OUTDIR NAME
-# Own sources: pad keys = fpga/hds307s/pins.py pad_table() via chip/pins_elec.py (pins.txt + pads.json for
-# prjeagle.bitgen --pads); header = own header script hds307s_header ($W/params_own.json). The decoded stock config (not published) is
-# checker-only (the pad drive check of the packaging step, pll_post.py, the comparison with a stored run), not read here.
-# env (pnr.sh): NPNR DB META YOSYS ABC TIMEBIN PNR_LUT NPNR_ARGS, opt. SYNTH_CACHE, HDS_IMAGE, PNR_STOPITER, EG4_* knobs
+# Own sources: pad keys = fpga/hds307s/pins.py pad_table() via chip/pins_elec.py (pins.txt +
+# pads.json for prjeagle.bitgen --pads); header = own header script hds307s_header
+# ($W/params_own.json). No configuration of another device is read. env
+# (pnr.sh): NPNR DB META YOSYS ABC TIMEBIN PNR_LUT NPNR_ARGS, opt. SYNTH_CACHE, HDS_IMAGE,
+# PNR_STOPITER, EG4_* knobs
 GTIME=/usr/bin/time; [ -x $GTIME ] || GTIME=$(command -v time)   # NixOS: GNU time from PATH
 set -e
 NL=$1; W=$2; NAME=$3; EMIT=$1
@@ -21,9 +22,9 @@ NPW=$([ "${NPWATCH:-1}" = 0 ] || echo "sh toolchain/nextpnr_eg4/npwatch.sh --") 
 grep -aq open1_vcc_lut $NPNR 2>/dev/null || echo "flow: WARNING: $NPNR predates the open-1 rule (VCC on block pins -> LUTs); rebuild it"
 mkdir -p $W
 NPNR=$NPNR EG4_CHIPDB=$DB EG4_META=$META python3 toolchain/nextpnr_eg4/eg4_stamp.py --out $W/stamp.txt || true   # "stamp binary <id> chipdb <id>"
-# synthesis (eg4_synthopt): every adder and compare on AL_MAP_ADDER carry chains (-nocmp2lut); flip-flops are
-# mapped before abc, so abc maps the whole logic in ONE run (otherwise it cuts it per flip-flop domain and duplicates
-# shared logic)
+# synthesis (eg4_synthopt): every adder and compare on AL_MAP_ADDER carry chains (-nocmp2lut);
+# flip-flops are mapped before abc, so abc maps the whole logic in ONE run (otherwise it cuts it per
+# flip-flop domain and duplicates shared logic)
 . $T/eg4_synthopt.sh
 eg4_synth_settings "${PNR_LUT-}" || exit 1
 echo "flow: lut=$EG4_LUT abc9=$EG4_ABC9"
@@ -35,11 +36,12 @@ echo "flow: $(cat $W/synth.ys)"
 # the libraries are read before the netlist
 YCMD="read_verilog -lib $EG4_SHARE/eg4_cells_bb.v; read_verilog -lib $EG4_SHARE/eg4_cells_sim.v; \
   read_verilog $NL; setattr -set keep 1 t:EG_LOGIC_MBOOT; script $W/synth.ys; tee -q -o $W/stat.txt stat; write_json $W/synth0.json"
-# SYNTH_CACHE=DIR: the yosys + legalize result is seed-independent -> computed once per content key (synth_cache:
-# netlist.v + synth.ys + the mapping files of the yosys fork + yosys/abc binaries + python); the other seeds restore it
-# byte-identical (run dir masked); concurrent seeds wait on the key's lock.
-# After the legalizer, once per synthesis: every flip-flop powers up at the start value of its register (FF-INIT-CHECK). A
-# failure stops the build before the store, so a cache entry is always a checked netlist; the check is part of the key.
+# SYNTH_CACHE=DIR: the yosys + legalize result is seed-independent -> computed once per content key
+# (synth_cache: netlist.v + synth.ys + the mapping files of the yosys fork + yosys/abc binaries +
+# python); the other seeds restore it byte-identical (run dir masked); concurrent seeds wait on the
+# key's lock. After the legalizer, once per synthesis: every flip-flop powers up at the start value
+# of its register (FF-INIT-CHECK). A failure stops the build before the store, so a cache entry is
+# always a checked netlist; the check is part of the key.
 SC=toolchain/nextpnr_eg4/synth_cache.py; SCK=; FFI=toolchain/check/const_reg_check.py
 ff_init() {
   python3 $FFI --init $EMIT $W/synth.json > $W/ff_init.log || { cat $W/ff_init.log; exit 1; }
@@ -64,16 +66,18 @@ else
   ff_init
 fi
 # pins.txt + our pad table (fpga/hds307s/pins.py pad_table()): IOTYPE / DRIVE / SLEWRATE / PULLMODE
-# per net into the pin file (PAD cell parameters, the fork's PAD timing signature); the whole row incl. SRMODE into
-# pads.json for prjeagle.bitgen --pads
+# per net into the pin file (PAD cell parameters, the fork's PAD timing signature); the whole row
+# incl. SRMODE into pads.json for prjeagle.bitgen --pads
 python3 fpga/verify/chip/pins_elec.py $W/pins.txt $W/pads.json --from-csv toolchain/data/pins.csv || exit 1
 # unit-test images (docs/44) check the TDC cells before placement
 [ "${HDS_IMAGE:-}" != unit ] || python3 fpga/verify/chip/tdc_cells.py $W/synth.json || exit 1
-# router2/stopIter: the owonre core patch stopped at the first overused wire after 300 iterations by default; the fork
-# (nextpnr router2.cc Router2Cfg) defaults to 0 = never. The flow keeps 300 for every binary by passing it explicitly through
-# the uarch option router2_set (route_settings in the fork's eg4 route_clock.cc; one -o router2_set only: an own
-# router2_set in NPNR_ARGS gets stopIter appended unless it names stopIter). PNR_STOPITER=N overrides (0 = never).
-# A binary without the option (the string router2_set is absent: older w17 forks) would stop on an unknown -o: it gets nothing.
+# router2/stopIter: the owonre core patch stopped at the first overused wire after 300 iterations by
+# default; the fork (nextpnr router2.cc Router2Cfg) defaults to 0 = never. The flow keeps 300 for
+# every binary by passing it explicitly through the uarch option router2_set (route_settings in the
+# fork's eg4 route_clock.cc; one -o router2_set only: an own router2_set in NPNR_ARGS gets stopIter
+# appended unless it names stopIter). PNR_STOPITER=N overrides (0 = never). A binary without the
+# option (the string router2_set is absent: older w17 forks) would stop on an unknown -o: it gets
+# nothing.
 STOPITER=${PNR_STOPITER:-300}
 if grep -aq router2_set "$NPNR"; then
   case "${NPNR_ARGS:-}" in
@@ -83,11 +87,12 @@ if grep -aq router2_set "$NPNR"; then
   esac
 fi
 # PNR_NL (pnr.sh, forks.tsv column nl) = the netlist nextpnr reads. synth (default) = synth.json of
-# eg4_legalize; synth0 = the yosys output synth0.json, legalized by the fork's own pack() (nextpnr fork pack.cc
-# legalize(), the C++ port of eg4_legalize) with the knobs of eg4_legalize as -o options: EG4_RIPPLE_SLICE -> ripple_slice
-# (both default m), EG4_NO_RIPPLE_FF -> ripple_ff=0, EG4_LUTG=1 -> lutg_pairs=1, and RIPLS_FF_SEEN (eg4_legalize) ->
-# ripple_ff_classes (the fork has no built-in class list: no option = no filter). eg4_legalize still runs above:
-# synth.json stays the input of the checkers (tdc_cells.py, net_terms_check.py, ..) and its legalize.log is the reference
+# eg4_legalize; synth0 = the yosys output synth0.json, legalized by the fork's own pack() (nextpnr
+# fork pack.cc legalize(), the C++ port of eg4_legalize) with the knobs of eg4_legalize as -o
+# options: EG4_RIPPLE_SLICE -> ripple_slice (both default m), EG4_NO_RIPPLE_FF -> ripple_ff=0,
+# EG4_LUTG=1 -> lutg_pairs=1, and RIPLS_FF_SEEN (eg4_legalize) -> ripple_ff_classes (the fork has no
+# built-in class list: no option = no filter). eg4_legalize still runs above: synth.json stays the
+# input of the checkers (tdc_cells.py, net_terms_check.py, ..) and its legalize.log is the reference
 # the fork's 'legalize:' lines are checked against after nextpnr.
 case "${PNR_NL:-synth}" in
   synth) NJSON=$W/synth.json;;
@@ -102,11 +107,13 @@ echo "flow: nextpnr netlist ${PNR_NL:-synth}: $NJSON"
 echo "flow: nextpnr args: ${NPNR_ARGS# }"
 $NPW $TIMEBIN -f "nextpnr: %e s, %M KB" $NPNR --device EG4X20 --chipdb $DB --json $NJSON -o pins=$W/pins.txt \
   --timing-allow-fail --write $W/routed.json --report $W/report.json ${NPNR_ARGS:-} > $W/pnr.log 2>&1 || { tail -30 $W/pnr.log; exit 1; }
-# upstream parse_vopt: an unknown -o prints 'Error: unrecognized --vopt option' and exits 0 -> judge the output, not rc
+# upstream parse_vopt: an unknown -o prints 'Error: unrecognized --vopt option' and exits 0 -> judge
+# the output, not rc
 grep -m1 "^Error: unrecognized --vopt option" $W/pnr.log && { echo "flow: nextpnr refused an -o option (stale knob?)"; exit 1; }
-# legalize gate: synth0 = the fork's legalize lines must equal those of eg4_legalize on the same synth0.json (same
-# counts of LUT6 / ripple FFs / chains / halves / taps / LSLICE ripples / LUT5 / LUTG pairs / dropped inverters); synth = the
-# fork must not legalize again (pack.cc legalize() logs 'netlist taken as legalized' and returns: no AL_MAP_ADDER / $lut)
+# legalize gate: synth0 = the fork's legalize lines must equal those of eg4_legalize on the same
+# synth0.json (same counts of LUT6 / ripple FFs / chains / halves / taps / LSLICE ripples / LUT5 /
+# LUTG pairs / dropped inverters); synth = the fork must not legalize again (pack.cc legalize() logs
+# 'netlist taken as legalized' and returns: no AL_MAP_ADDER / $lut)
 LGF=$(sed -n 's/^Info: legalize: \([0-9]\)/legalize: \1/p' $W/pnr.log)
 if [ "${PNR_NL:-synth}" = synth0 ]; then
   [ "$LGF" = "$(grep '^legalize: ' $W/legalize.log)" ] || { echo "flow: fork legalize lines != eg4_legalize.py legalize.log:"; echo "$LGF"; cat $W/legalize.log; exit 1; }
@@ -123,10 +130,10 @@ python3 toolchain/bitstream/hds307s_header.py $W/params_own.json || exit 1
 python3 -m prjeagle.bitgen $W/routed.json $META $DB_DIR \
   ${TDPARAMS:-$W/params_own.json} - $W --pads $W/pads.json > $W/bitgen.log
 cat $W/bitgen.log
-# decode (dump, tiles, nl); the decode that pll_post.py judges is tied by content to the fpga.bin that gets packaged (--sha:
-# sha beside the dump)
+# decode (dump, tiles, nl); the decode that pll_post.py judges is tied by content to the fpga.bin
+# that gets packaged (--sha: sha beside the dump)
 python3 toolchain/bitstream/eg4_decode.py $W/fpga.bin $W --sha
-# the global-clock list of our own decoded image (nets through a gclk_ctmux), not the stock list
+# the global-clock list of our own decoded image (nets through a gclk_ctmux), not a list of another image
 python3 fpga/verify/chip/gclk_from_nl.py $W/nl $W/gclk_drivers.json > $W/gclk.log || exit 1
 python3 -m prjeagle.verilog $DB_DIR $W/nl --pins toolchain/data/pins.csv --sim --top hds307s_fpga --pll-fin pll3=10.000,pll0=125.000 --names $(python3 toolchain/nextpnr_eg4/names.py $W/net_names.json $W/nl) \
   --gclk $W/gclk_drivers.json -o fpga/build/pnr/hdssim/hds_$NAME.v > $W/verilog.log 2>&1

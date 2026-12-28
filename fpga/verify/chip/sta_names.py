@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
-"""Name the STA endpoints of a free-placement chip run (light; called by chip/pnr.sh per seed). prjeagle.sta.analyze writes slice / BRAM sites
-(x18y1_s2 mi[1], emb_x32y63_0 ...); the chip has no stock names, so site -> cell -> register name from routed.json
-(NEXTPNR_BEL of the per-BEL cells: slice S pin index k = FF(2S+k), HYPOTHESIS checked by the worst endpoint matching
-nextpnr's critical path). Prints per clock: endpoints, failing, then the worst endpoints grouped by register name
-without the bit index.   sta_names.py ROUTED.json STA.tsv [TOP]"""
+"""Name the STA endpoints of a free-placement chip run (light; called by chip/pnr.sh per seed).
+prjeagle.sta.analyze writes slice / BRAM sites (x18y1_s2 mi[1], emb_x32y63_0 ...); the register name
+of a site comes from routed.json (NEXTPNR_BEL of the per-BEL cells: slice S pin index k = FF(2S+k)).
+Prints per clock: endpoints, failing, then the worst endpoints grouped by register name without the
+bit index.
+    sta_names.py ROUTED.json STA.tsv [TOP]
+HYPOTHESIS: slice S pin index k is FF(2S+k); the worst endpoint of a run matches the critical path
+nextpnr reports."""
 import json
 import os
 import re

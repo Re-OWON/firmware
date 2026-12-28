@@ -1,20 +1,13 @@
 #!/usr/bin/env python3
-"""Pad electrical gate (light; called by chip/pnr.sh per seed):
-the run's IOL electrical terms (<run>/decoded.json = the eg4_bitgen term list, read with
-prjeagle.padtable io_settings) equal the own pad table fpga/hds307s/pins.py pad_table() per ball.
-Needs the build tools beside the design: toolchain/prjeagle_env.py (the decoder prjeagle) and toolchain/data/pins.csv (package
-pins of the chip with the net names of the board). A tree without them can run neither the check nor its --selftest.
-Ball -> IOL site: pins.csv pad column P<side><n><letter> (prjeagle.padtable SIDE_XY: l x=0 y=n, r x=40 y=n,
-t x=n y=71, b x=n y=0; letter A..D = IOL0..3); net -> ball: pins.csv net column (the pins.txt flow_build.sh writes).
-Expected keys per ball: MODE + every PAD_KEYS value != UNSET, PULLUP included: eg4_bitgen keeps the cell's PULLMODE
-term. A bit decode (<run>/tiles/decoded.json, prjeagle.unpack_fast) has no PULLUP term (in no TD db
-expression, pins.py H-pad-pullup) and is not this checker's input. Compared keys: MODE + PAD_KEYS; register / mux keys (TSMUX, *DFFMODE,
-*DDRMODE, ...) are not electrical and not compared. A decoded IOL with an electrical term outside the expected balls FAILS.
---damage NET:KEY=VAL alters one table value before the compare (damage case; must FAIL on a passing run).
---selftest: synthetic decode built from the table (encoding = prjeagle.padtable io_settings regex 'PROPERTY(IOL<n>.<key>,<val>)'
-on 'iol_*' tiles) -> PASS; one table value altered -> FAIL; one extra electrical term -> FAIL.
-Last line PAD_TABLE_CHECK PASS|FAIL.
-Usage: pad_table_check.py DECODED.json [--damage NET:KEY=VAL] | --selftest"""
+"""Pad electrical gate (light; called by chip/pnr.sh per seed): the IOL electrical terms of the run
+(<run>/decoded.json, the term list of eg4_bitgen) equal the own pad table pad_table() of
+fpga/hds307s/pins.py per ball.
+    pad_table_check.py DECODED.json [--damage NET:KEY=VAL] | --selftest      last line PAD_TABLE_CHECK PASS|FAIL
+--damage alters one table value before the compare (must FAIL on a passing run); --selftest checks a synthetic
+decode built from the table (PASS), one table value altered (FAIL) and one extra electrical term
+(FAIL). Needs toolchain/prjeagle_env.py and toolchain/data/pins.csv; a tree without them can run
+neither check nor --selftest.
+Ball to site mapping, expected keys and the reason for the bitgen term list: chip/README.md."""
 import argparse
 import csv
 import json
@@ -110,7 +103,8 @@ def check(decoded, damage=None):
 
 
 def synth_decoded():
-    """decoded.json tiles carrying exactly the table's expected terms (prjeagle.padtable io_settings input format)."""
+    """decoded.json tiles carrying exactly the table's expected terms (prjeagle.padtable io_settings
+    input format)."""
     rows, site = expected_rows()
     tiles = {}
     for ball, row in rows.items():
