@@ -70,7 +70,7 @@ entries name the tool that is missing here.
 | `record_capture/` | slot manager, record writer and segment table connected: the same bench at the outer ports, with the port rules (`port_rules/port_rules.v`) between manager and writer | `verify.sh` | long run |
 | `compose/` | compositor (LCD pixels, overlay, REF, screenshot) | `verify.sh` | long run |
 | `gen/` | signal generator (table upload, gain, band PWMs) | `verify.sh` | long run |
-| `fectl/` | front-end control + board outputs (relays, PWMs, serial frames) | `verify.sh` | long run |
+| `fectl/` | front-end control + board outputs (relays, gain, PWMs, tone) | `verify.sh` | long run |
 | `trig_align/` | front end + trigger together: distance of `trig.idx` to the newest rec element at every event | `verify.sh` | long run |
 | `model/` | the record model (`record_model.py`, docs/47) and its self-test, which also holds the replay and reader benches that `record_writer/`, `record_capture/`, `slot_manager/`, `prefetch/`, `readout/` and `xy/` use; pure Python, no Verilog | `verify.sh` | local |
 | `facade/` | host register interface v3 (`tb_v3.py` runs the Python source under amaranth.sim) | `verify.sh` | long run |
@@ -78,13 +78,15 @@ entries name the tool that is missing here.
 | `chip/` | whole chip: tb + budget synth (`verify.sh`), place and route + bitstream + timing (`pnr.sh`) | see below | long run; synthesis and the chip flow need the build tools |
 | `cosim/` | Verilator model of the top for co-simulation (`build.sh`, `cosim_top.v`, `cosim_new.py`, `vl_tie.py`) | `build.sh` | long run; needs Verilator |
 | `v3stim/` | MCU register write lists replayed on the cosim model (`run.sh`, `replay.py`, `truth.py`, `truth_fit.py`, `truth_ramp.py`, `truth_selftest.py`) | `run.sh` | not runnable here (see below) |
-| `probes/` | RAM-shape mapping probes (`run_probes.sh`, `mem_probes.py`) | `run_probes.sh` | needs the quick-synthesis script |
+| `selftests.sh` | the self-tests of the checkers in this directory (`all.sh` calls it first) | `selftests.sh` | |
+| `probes/` | RAM-shape mapping probes (`run_probes.sh`, `mem_probes.py`; expected cells in `expect.tsv`) | `run_probes.sh` | needs the quick-synthesis script |
 | `all.sh` | every block's `verify.sh`, one after the other | `bash fpga/verify/all.sh [BLOCK...]` | long run |
 | `block_synth.sh` | cell counts and logic levels of every block, without simulation | `bash fpga/verify/block_synth.sh [BLOCK...]` | needs yosys and the quick-synthesis script |
 | `ivl.sh`, `ivl_selftest.sh` | `ivl`: iverilog with the port-width guard that every `verify.sh` sources; the self-test of the compile guards that depend on the text of the iverilog messages | `bash fpga/verify/ivl_selftest.sh` | local |
 | `emit_pair_sums.sh`, `emit_sums_tree.sh`, `image_emit_sums.sh` | sha256 of the emitted Verilog: of two git commits (`emit_pair_sums.sh`), of this tree (`emit_sums_tree.sh`), of the three images product, debug and unit (`image_emit_sums.sh`); compare lists from one host and venv only | see the script headers | local |
 | `lib.sh` | shared parts of the verify.sh files: `good` (undamaged run of a variant), `run_tb` (compile + simulate -> `ok bad`), `expect_checks`, `synth` (quick synth + cell counts), `verdict` (the VERDICT line and the exit status) | - | - |
 | `signs.py` | `s8` / `s16` two's-complement helpers of the host models (`v3stim/truth.py`, `trigger/ref_model.py`) | - | - |
+| `check_names.py`, `no_damage.tsv` | every check name of a Verilog bench has a damage that proves it, or a line with the reason; every `verify.sh` with a Verilog bench calls it. Not called: `facade/` (its Python bench makes the names per register row), `port_rules/` (breaks one line per rule itself), `model/` (no Verilog) | - | - |
 | `damage.sh` | `damages`: runs every line of the block's `damages.tsv` | - | - |
 | `damage.py` | format of the damage tables (read its header); applies one damage, judges one log | - | - |
 | `dmg_check.py` | every damage of a `.py` file finds its text exactly once; prints `<n> anchors, 0 bad` per table | `python3 -I fpga/verify/dmg_check.py [BLOCK...]` | local |
@@ -107,7 +109,7 @@ of the variant fails, `anchor missing` (text not found, or nothing changed), emi
 `TIMEOUT`, no `RESULT` line), and `no line 'BAD <row>'; seen: ...` with the rows that did fail.
 
 To add a damage: pick the behaviour the testbench must protect, write the smallest change that breaks it, name the row
-that must see it, run `dmg_check.py`, then the block. If it is not caught, add the missing check to the testbench first;
+that must see it, run `dmg_check.py` and `check_names.py`, then the block. If it is not caught, add the missing check to the testbench first;
 never weaken a damage to get a PASS. A change of the number of checks needs the new number in `checks.tsv` (a line
 `<variant> TAB <number>` per variant); the run prints the number it counted.
 
@@ -124,13 +126,13 @@ output pad is connected: the LCD pads (one scan line of the graticule frame colo
 testbench, hsync, vsync, data enable), the 14 DAC pads (four codes with one bit pattern per code bit), the board pads
 (relays and gain, input switch, PWMs, buzzer, aux switch, serial pins), the converter and DAC clocks; the bus pads are
 checked for release outside a read. Last line
-`VERDICT chip PASS|FAIL|FAIL-budget|FAIL-synth|FAIL-rule4 sim= test= ut= dmg= ...`.
+`VERDICT chip PASS|FAIL|FAIL-budget|FAIL-synth sim= test= ut= dmg= ...`.
 
 `chip/pnr.sh [SEED...]` (default seeds 1-6, all in parallel, fresh `-j` job tree) - per seed, in this order:
 
 | step | script | output (under `fpga/build/pnr/runs/s7pnr_s<SEED>/`) | inputs from `toolchain/` |
 |---|---|---|---|
-| emit `chip.v` + clock SDC | `pnr.sh` | `fpga/build/pnr/chip_nl.v`, `clocks.sdc`, `td_timing.txt` | clock table `fpga/hds307s/clock_table.py`, the generator of the micro-architecture timing table |
+| emit `chip.v` + clock SDC | `pnr.sh` | `fpga/build/pnr/chip.v`, `clocks.sdc`, `td_timing.txt` | clock table `fpga/hds307s/clock_table.py`, the generator of the micro-architecture timing table |
 | synthesis | `flow_seed.sh` -> `flow_build.sh`: yosys `synth_anlogic -eg4` (cached across seeds) | `synth.json` | the yosys fork, its synthesis options script and the synthesis cache |
 | legalize | the legalizer script of the build tools | legal cells | the same legalizer |
 | pads | `pins_elec.py` (+ `tdc_cells.py` for the unit-test image) | `pins.txt` | the pin table of the chip build, own pad table `fpga/hds307s/pins.py` `pad_table()` (also `pads.json` for the bitstream generator option `--pads`) |

@@ -3,7 +3,7 @@
 # replays MCU register write lists on it (replay.py), all lists in parallel. Last line:
 # VERDICT v3stim PASS|FAIL lists=<ok>/<n> top=<sha> truth=<p>/<n>|none selftest=PASS|FAIL|none (truth.py rows on the replayed
 # pickles + truth_selftest.py, both run here; PASS = every list conserved, truth PASS, selftest PASS, and the one top of the
-# pickles = the top.v of this build).
+# pickles = the top.v of this build). Exit 0 only for PASS.
 #   bash fpga/verify/v3stim/run.sh
 # fpga/verify/v3stim/v3/*.lst = the lists the MCU host test writes (mcu/fpgamap/src/tests.rs v3stim_lists; it fails
 #   when a checked-in list is stale) -> fpga/build/v3stim/v3/<name>.pkl.
@@ -55,3 +55,4 @@ R=PASS
 case "$TR" in *" PASS "*) ;; *) R=FAIL ;; esac
 [ "$SELF" = PASS ] || R=FAIL
 echo "VERDICT v3stim $R lists=$OK/$N top=$SHA truth=${TRUTH:-none} selftest=${SELF:-none}"
+[ $R = PASS ]

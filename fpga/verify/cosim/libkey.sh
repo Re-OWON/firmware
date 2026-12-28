@@ -81,7 +81,7 @@ GXX_FLAGS="$GXX_BASE_FLAGS ${COSIM_GXX_FLAGS:-}"
 GXX_LIBS="-pthread -latomic"
 [ "${BASH_SOURCE[0]}" = "$0" ] || return 0
 {
-  cat fpga/build/top/top.v fpga/verify/cosim/cosim_top.v toolchain/cosim/cosim_c.cpp toolchain/sim/eg4_prims.v
+  cat fpga/build/top/top.v fpga/verify/cosim/vl_tie.py fpga/verify/cosim/cosim_top.v toolchain/cosim/cosim_c.cpp toolchain/sim/eg4_prims.v
   echo "VL: $($VL --version 2>&1 | head -1)"
   echo "VL_FLAGS: $VL_FLAGS"
   echo "OPT: fast=${OPT_FAST:-} slow=${OPT_SLOW:-} global=${OPT_GLOBAL:-}"

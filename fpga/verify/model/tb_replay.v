@@ -79,7 +79,7 @@ module tb_replay;
       end
     end
     if (row != 0) end_row;
-    if (!$feof(file)) begin bad = bad + 1; $display("BAD vector file: a line is not complete"); end
+    if (!$feof(file)) begin bad = bad + 1; $display("BAD vector file: a line is not complete"); $finish; end
     $display("RESULT ok=%0d bad=%0d", ok, bad);
     $finish;
   end

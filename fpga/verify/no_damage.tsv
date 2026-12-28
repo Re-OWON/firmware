@@ -1,0 +1,42 @@
+# Checks that no damage can prove, read by check_names.py: folder of the damages.tsv	variant	check name	reason
+# A reason that starts with OPEN is a gap to close, not a proof: write the damage and delete the line.
+slot_manager	table	port rules	the segment table has no port to the record writer, so the bench runs no port rule on it (`RULED = 0 in ports.vh)
+compose	main	REF upload while pending	OPEN: no damage written, nothing shows yet that this check can fail
+compose	main	frame pixels	OPEN: no damage written, nothing shows yet that this check can fail
+compose	main	hsync period	OPEN: no damage written, nothing shows yet that this check can fail
+compose	main	shot_ready never set after shot_strobe	OPEN: no damage written, nothing shows yet that this check can fail
+compose	main	shot_ready never set after the second capture	OPEN: no damage written, nothing shows yet that this check can fail
+compose	main	shot_ready never set after the shot at start	OPEN: no damage written, nothing shows yet that this check can fail
+compose	main	span_pending	OPEN: no damage written, nothing shows yet that this check can fail
+compose	main	span_swap at	OPEN: no damage written, nothing shows yet that this check can fail
+compose	main	stream_overrun on REF uploads / wraps	OPEN: no damage written, nothing shows yet that this check can fail
+compose	main	stream_overrun on a full overlay upload	OPEN: no damage written, nothing shows yet that this check can fail
+compose	main	swaps	OPEN: no damage written, nothing shows yet that this check can fail
+compose	main	vsync period	OPEN: no damage written, nothing shows yet that this check can fail
+stats	main	(e) sets seen A	OPEN: no damage written, nothing shows yet that this check can fail
+stats	main	(e) strobe	OPEN: no damage written, nothing shows yet that this check can fail
+stats	main	(g) SINGLE	OPEN: no damage written, nothing shows yet that this check can fail
+stats	main	(g) back	OPEN: no damage written, nothing shows yet that this check can fail
+stats	main	ch2 hold	OPEN: no damage written, nothing shows yet that this check can fail
+stats	main	reg idx	OPEN: no damage written, nothing shows yet that this check can fail
+gen	main,quick	ramp tables of mod_step read: Sweep Lin, Log up, Log down, AM, FM	counts the tables in the input file of the bench (mcu/testdata/gen_ramp.txt); no part of the design acts on it, a missing or cut file fails it
+frontend	main,short	H checked	counts the stimulus of the bench: it guards that the rows above it ran
+frontend	main,short	H k change	OPEN: no damage written, nothing shows yet that this check can fail
+frontend	main,short	H packed hi-res elements checked	counts the stimulus of the bench: it guards that the rows above it ran
+frontend	main,short	P packed elements checked	counts the stimulus of the bench: it guards that the rows above it ran
+frontend	main,short	idx cyc	OPEN: no damage written, nothing shows yet that this check can fail
+trig_align	main	burst	OPEN: no damage written, nothing shows yet that this check can fail
+trig_align	main	burstidx	OPEN: no damage written, nothing shows yet that this check can fail
+trig_align	main	cover	counts the stimulus of the bench: it guards that the rows above it ran
+trig_align	main	d	OPEN: no damage written, nothing shows yet that this check can fail
+trig_align	main	ev	OPEN: no damage written, nothing shows yet that this check can fail
+trig_align	main	forced	OPEN: no damage written, nothing shows yet that this check can fail
+trig_align	main	kcover	counts the stimulus of the bench: it guards that the rows above it ran
+trig_align	main	range	OPEN: no damage written, nothing shows yet that this check can fail
+trig_align	main	wrap	counts the stimulus of the bench: it guards that the rows above it ran
+trigger	ref	ref	counts the stimulus of the bench: it guards that the rows above it ran
+trigger	spi_short	SPI	reads the input file of the bench, no output of the design
+trigger	spi_short	SPI vector file without its end	reads the input file of the bench, no output of the design
+xy	main	bench.txt	reads the input file of the bench, no output of the design
+readout	main	bench.txt	reads the input file of the bench, no output of the design
+prefetch	main	bench.txt	reads the input file of the bench, no output of the design

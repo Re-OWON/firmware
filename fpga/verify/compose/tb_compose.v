@@ -79,9 +79,9 @@ module tb_compose;
     span_word = ch_empty(c + sh) ? 16'h807F : ((r_top(ch, c + sh) & 255) << 8) | (r_bot(ch, c + sh) & 255);
   endfunction
   function [15:0] model(input integer c, input integer r, input bar_on);
-    integer pc, y, refrow, n, q0, q1, q2; reg [15:0] w; reg grid, solid, xt, yt;
+    integer pc, y, refrow, n, q0, q1, q2; reg [15:0] w; reg grid, xt, yt;
     begin
-      pc = c - 11; y = 119 - r; refrow = 247 - r; solid = 0; q0 = pc + pic_sh(0, pc); q1 = pc + pic_sh(1, pc); q2 = pc + pic_sh(2, pc);
+      pc = c - 11; y = 119 - r; refrow = 247 - r; q0 = pc + pic_sh(0, pc); q1 = pc + pic_sh(1, pc); q2 = pc + pic_sh(2, pc);
       grid = c >= 11 && c <= 310 && r >= 19 && r <= 219;
       if (bar_on && c >= 106 && c <= 210 && r >= 111 && r <= 127)
         model = (r >= 114 && r <= 124 && c >= 109 && c <= 108 + 50) ? 16'h42F0 :
@@ -105,7 +105,7 @@ module tb_compose;
               || (xt && (r == 20 || r == 21 || r == 218 || r == 219)) || (yt && (c == 11 || c == 12 || c == 309 || c == 310)))
             model = 16'h4A69;
           else if ((xt && r >= 118 && r <= 120) || (yt && c >= 159 && c <= 161)
-                   || (!solid && ((c >= 35 && c <= 285 && (c - 10) % 25 == 0 && yt) || (r >= 44 && r <= 194 && (r - 19) % 25 == 0 && xt))))
+                   || (((c >= 35 && c <= 285 && (c - 10) % 25 == 0 && yt) || (r >= 44 && r <= 194 && (r - 19) % 25 == 0 && xt))))
             model = 16'hF81F;
         end
       end
