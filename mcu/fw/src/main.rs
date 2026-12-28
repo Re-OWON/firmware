@@ -79,6 +79,7 @@ mod instrument;
     )
 )]
 mod keypad;
+mod loaded_image;
 extern crate memmove as _; // the strong `memmove` symbols and their ARM names
 #[cfg(test)]
 mod msc_refused_tests;
@@ -101,6 +102,8 @@ mod spi_flash_tests;
     )
 )]
 mod stack_guard;
+#[cfg(test)]
+mod start_image_tests;
 #[cfg_attr(
     not(feature = "debug-cmds"),
     expect(
@@ -148,7 +151,7 @@ use pass::boot::{
     init_acq, init_console, init_decode, init_diag, init_files, init_power, init_ui, init_usb,
 };
 use pass::files::pass_files;
-use pass::image::{boot_ready_wait, image_features, load_image, lock_poll};
+use pass::image::{image_features, lock_poll, start_image};
 use pass::keys::{pass_keys, pass_menu_act};
 use pass::measure::pass_events;
 use pass::measure::pass_measure;
@@ -219,7 +222,8 @@ pub(crate) struct Hw {
     pub(crate) keys: keypad::Keypad,
     pub(crate) flash: Result<drive_flash::SpiFlash, drive_flash::FlashError>,
     pub(crate) spi1: config_flash::Spi1Flash,
-    /// RCU_RSTSCK at reset (`UP?`)
+    pub(crate) loaded_image: loaded_image::LoadedImage,
+    /// RCU_RSTSCK at reset (`UP?`, a power-on)
     pub(crate) reset_flags: u32,
     pub(crate) rcu: ports::Rcu,
     pub(crate) gpiob: ports::PortB,
@@ -335,6 +339,7 @@ fn main() -> ! {
         keys,
         flash,
         spi1,
+        loaded_image: loaded_image::LoadedImage::new(),
         reset_flags,
         rcu: ports::Rcu::new(dp.RCU),
         gpiob,
@@ -444,12 +449,12 @@ pub(crate) fn boot<'a>(
         clock,
     );
     let power = init_power(&mut slots.power);
-    // Power-on configured the one bundled image at SPI1 offset 0; no switch here (bounded wait for
-    // 0x49 = 1 only)
-    boot_ready_wait(&mut hw.fpga, &mut kick);
-    load_image(&mut ui.image, &mut ui.redraw, &mut hw.fpga); // image state once per image load
-    image_features(&ui.image, acq);
     drop(kick);
+    start_image(hw, ui);
+    if ui.power_cycle_needed {
+        usb.scpi.push_error(scpi::Error::POWER_CYCLE_NEEDED);
+    }
+    image_features(&ui.image, acq);
     // no REF shown (an MCU reset keeps a running image's layer); power-up configuration:
     // generator output on (acquire::start keeps the gen as set) -> off. first trace at power-up on
     // the interface v3 image (no write on any other image; console ACQ restarts it).

@@ -28,6 +28,7 @@ pub mod spans;
 /// SPI1 bus gate (0x49 / quiet bus) before any configuration flash write.
 pub mod spi1bus;
 pub mod start;
+pub mod start_image;
 pub mod stats_regs;
 pub mod take;
 pub mod take_run;

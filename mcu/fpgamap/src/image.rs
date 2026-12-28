@@ -1,9 +1,9 @@
 //! The FPGA image: which one is loaded (`Loaded`, `ImageState`), the rows it has (`has_row`), the
 //! layout of the configuration flash (SPI1), which the app only reads, and the reload trigger
 //! (`reload`). One FPGA image and one app are always shipped together. Slot A (offset 0) is
-//! configured by power-on; slot B (SLOT_B..SLOT_B_END) holds the failsafe image, reached on request
-//! only (console `RELOAD B`), never by the app on its own. Nothing of ours writes the block
-//! 0x0D0000. The reload sequence and the SPI1 layout are described in README.md.
+//! configured by power-on, or by the app at its start (`start_image`); slot B (SLOT_B..SLOT_B_END)
+//! holds the failsafe image, reached on request only (console `RELOAD B`). Nothing of ours writes
+//! the block 0x0D0000. The reload sequence and the SPI1 layout are described in README.md.
 
 use crate::Bus;
 
@@ -215,6 +215,12 @@ impl Loaded {
         const SINCE: u16 = 0x0402;
         let (map_rev, _) = self.v3.filter(|_| self.state == ImageState::Match)?;
         Some(map_rev >= SINCE)
+    }
+
+    /// The image has the reload trigger (0xBE): every image with the v3 image ID, whatever its map
+    /// revision. On another ID the row may mean something else.
+    pub const fn has_trigger(&self) -> bool {
+        self.id == EXPECTED.id
     }
 
     /// 0x49 as read (the texts show it).

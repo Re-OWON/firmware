@@ -7,7 +7,7 @@
 //! measurements, FFT: mcu/fpgamap/src/take_run/, mcu/fpgamap/src/take.rs). Without the feature
 //! `debug-cmds` (mcu/console/Cargo.toml) only the rescue set parses.
 
-mod resetcause;
+pub mod resetcause;
 
 /// A console literal as a named static `LIT` (`&'static [u8]`). Its rodata section carries the
 /// static's path, so the mcu/fw/memory.x cold block (`.rodata.*_7console5parse*`,
