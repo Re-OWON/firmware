@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Front end (ADC arithmetic, element former, hi-res, acquisition low-pass): testbench, damages, quick synthesis.
-# Variants: main = the full testbench; short = without its long hi-res rows (+short), used by the
-# damages, which all fail before those rows; lowpass = the low-pass alone (tb_lowpass.v). Damages
-# that must be caught: damages.tsv. Checks per undamaged run: checks.tsv. Exit 0 only when the last
-# line is `VERDICT frontend PASS ...` (format: fpga/verify/README.md). Run from the directory that
-# holds fpga/ and toolchain/:
+# Front end (ADC arithmetic, element former, hi-res, acquisition low-pass): testbench, damages,
+# quick synthesis. Variants: main = the full testbench; short = without its long hi-res rows
+# (+short), used by the damages, which all fail before those rows; lowpass = the low-pass alone
+# (tb_lowpass.v). Damages that must be caught: damages.tsv. Checks per undamaged run: checks.tsv.
+# Exit 0 only when the last line is `VERDICT frontend PASS ...` (format: fpga/verify/README.md). Run
+# from the directory that holds fpga/ and toolchain/:
 #   AMARANTH_PY=<python with amaranth> bash fpga/verify/frontend/verify.sh
 set -e
 B=frontend; O=fpga/build/verify_$B; V=fpga/verify/$B; mkdir -p $O/full

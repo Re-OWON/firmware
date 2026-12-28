@@ -2,7 +2,8 @@
 // log2_samples (0..7), two channels and one merged channel. Rows: "bypass" (k = 0) and "filter" (k
 // = 1..7).
 `timescale 1ns/1ps
-`include "frontend_n.vh"       // LP_LATENCY, LP_SETTLE_CLOCKS (emit_n.py: from lowpass.py, no typed copy)
+// LP_LATENCY, LP_SETTLE_CLOCKS (emit_n.py: from lowpass.py, no typed copy)
+`include "frontend_n.vh"
 module tb_lowpass;
   localparam LATENCY = `LP_LATENCY;
   localparam SETTLE = `LP_SETTLE_CLOCKS;      // 2 setting registers + LATENCY + 2 x 16 samples
