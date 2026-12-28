@@ -6,7 +6,8 @@ uarch/eg4.cc:455-465) = the cell parameters eg4_bitgen writes, and the fork's PA
 pad keys. SRMODE is not written into the pin file (the fork would copy it onto the PAD cells, and the timing signature
 keeps register keys -> td_pad_nodata risk); the whole row incl. SRMODE goes to PADS.json for eg4_bitgen --pads.
 PADS.json: {ball: {"net", "MODE", IOTYPE, DRIVE, SLEWRATE, PULLMODE, SRMODE}} (UNSET = "-" = no term).
-Own sources only: the decoded stock config (not published) is checker-only (drive_check.py, pll_post.py, the comparison with a stored run), never read here.
+Own sources only: the decoded stock config (not published) is checker-only (the pad drive check of the packaging step,
+pll_post.py, the comparison with a stored run), never read here.
 Usage: pins_elec.py PINS.txt PADS.json [--from-csv PINS.csv]   (rewrites PINS.txt, writes PADS.json; one count line;
 --from-csv: PINS.txt is first written as the "net ball" lines of the rows of PINS.csv (the pin list) that have a net)"""
 import csv

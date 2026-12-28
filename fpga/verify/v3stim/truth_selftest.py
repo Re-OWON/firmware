@@ -17,12 +17,21 @@ import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)                                         # -I drops the script dir from sys.path
-import truth                                                     # noqa: E402
-from truth import *                                              # noqa: E402,F401,F403  (the row helpers judged here)
+from truth import judge, merge_judge  # noqa: E402  (first: sets the path of signs)
+import truth_ui                                                  # noqa: E402
+from signs import s8                                             # noqa: E402
+from truth_centre import LANE_LISTS, SEG_PERIOD, TAKE_READY      # noqa: E402
+from truth_gen import DAC_NS, gen_list, gen_raw, gen_stage       # noqa: E402
+from truth_rows import (ROWS, fe_code, reload_of, ring_elements, samples_per_clock,    # noqa: E402
+                        take_rows, trigger_index)
+from truth_ser import ser_headers                                # noqa: E402
+from truth_status import cut_wait_us                             # noqa: E402
+from truth_text import list_regs                                 # noqa: E402
+from truth_trig import acq_model, tq_window                      # noqa: E402
 from truth_ramp import ramp_take                                 # noqa: E402
 from truth_deep_cases import deep_clock, deep_phase_cases        # noqa: E402
-from truth_guard_cases import (empty_dir_case, hand_code_cases, literal_cases,    # noqa: E402
-                               none_take_cases, take_cases, top_sha_cases)
+from truth_guard_cases import (empty_dir_case, hand_code_cases,      # noqa: E402
+                               none_take_cases, regmap_cases, take_cases, top_sha_cases)
 
 TMP = [None]
 TABLE = []          # (row, input, ok): the good input passes every row, the damaged one fails its row
@@ -418,7 +427,7 @@ def tq_rows_cases():
         the wrap; the timeout lists put it T + 1 after the wrap (docs/33 section 2.1 Timeout:
         T + 1 beats after the restart beat; tq_window gives T)"""
         text = lst(name)
-        w = list_rows(text)
+        w = list_regs(text)
         sh, binv = headers(text)
         win = tq_window(w, sh, bool(binv))
         assert not isinstance(win, str), (name, win)
@@ -649,7 +658,7 @@ def span_ui_rows_cases():
     expdir = new_dir("uiexp")
     with open(os.path.join(expdir, "ui_selftest_0.rgb565"), "wb") as fh:
         fh.write(b"".join(w.to_bytes(2, "big") for r in frame for w in r))
-    truth.EXP_DIR = expdir
+    truth_ui.EXP_DIR = expdir
 
     def ui(lcd_flip=None, shot_flip=None):
         pins = [r[:] for r in frame]
@@ -674,13 +683,13 @@ def span_ui_rows_cases():
     d2 = damaged("UISHOT", "pop (7,200) flipped", res) and "UIFRAME ui_selftest 0 PASS" in txt \
         and "UISHOT ui_selftest FAIL popped=76800/76800 diff=1/76800 first=(7,200," in txt
     dd = new_dir("ui")                       # the list lost its L op: no capture, frame file exists
-    saved = truth.EXP_DIR
-    truth.EXP_DIR = new_dir("uiexp")
-    with open(os.path.join(truth.EXP_DIR, "ui_selftest_0.rgb565"), "wb") as fh:
+    saved = truth_ui.EXP_DIR
+    truth_ui.EXP_DIR = new_dir("uiexp")
+    with open(os.path.join(truth_ui.EXP_DIR, "ui_selftest_0.rgb565"), "wb") as fh:
         fh.write(bytes(320 * 240 * 2))
     write_pkl(dd, "ui_selftest", "# v3stim ui_selftest\n", [], stim={})
     d3 = damaged("UIFRAME", "no L capture, one expected frame file", run_dir(dd)[0])
-    truth.EXP_DIR = saved
+    truth_ui.EXP_DIR = saved
     dd = new_dir("rowx")
     write_pkl(dd, "row_unlisted", "# v3stim row_unlisted\n", [], stim={})
     d4 = damaged("ROWLIST", "row_* list that no branch names", run_dir(dd)[0])
@@ -703,7 +712,7 @@ def ser_rows_cases():
     9 T) x samples per clock before it); miss: the forced take shows the stimulus bytes, never the wanted message"""
     def hit(name, msgs, shift=0, last_bytes=None, pause=0):
         text = lst(name)
-        w = list_rows(text)
+        w = list_regs(text)
         h = ser_headers(text)
         spc = samples_per_clock(w)
         tb, t0 = h["period"] * spc, trigger_index(take_rows(text)[0])
@@ -724,7 +733,7 @@ def ser_rows_cases():
 
     def miss(name, bytes_, st=(0x04, 0x06)):
         text = lst(name)
-        w = list_rows(text)
+        w = list_regs(text)
         tb = ser_headers(text)["period"] * samples_per_clock(w)
         frames = [(round(700 + i * 11 * tb), b) for i, b in enumerate(bytes_)]
         lane = uart_lane(4000, frames, tb)
@@ -748,12 +757,12 @@ def ser_rows_cases():
 
 
 def acq_rows_cases():
-    """HIRES / LOWPASS: a clock-by-clock front end (docs/32 section 2 written as a stream, not truth.acq_model): pad code = clock mod 256 -
+    """HIRES / LOWPASS: a clock-by-clock front end (docs/32 section 2 written as a stream, not acq_model): pad code = clock mod 256 -
     128 through fe_code, two running boxcars, the mean of the last 2^k clocks at each element end; the trigger = the first clock after
     `warm` at which the raw stream crosses the level in the slope direction; the record is cut around that element"""
     def case(name, k_hires=None, k_lp=None, stages=2, late=0, start=77, lane_b_late=0):
         text = lst(name)
-        w = list_rows(text)
+        w = list_regs(text)
         r = take_rows(text)[0]
         size = 1 << (r[0x23] >> 5 & 7 if k_lp is None else k_lp)
         mean = 1 << (r[0x23] >> 1 & 15 if k_hires is None else k_hires)
@@ -825,7 +834,7 @@ def bus_rows_cases():
     the table (tests.rs table(): the cell of the last sample of a message)"""
     def case(name, move=0, flat=False, text_fix=None):
         text = text_fix(lst(name)) if text_fix else lst(name)
-        w, (pts, bl) = list_rows(text), gen_list(text + "\nS 1 8\n")
+        w, (pts, bl) = list_regs(text), gen_list(text + "\nS 1 8\n")
         r = bl[0]["rows"]
         step = r[0x84] | r[0x85] << 16 | r[0x86] << 32
         period = (1 << 40) / step                     # clocks per table cycle
@@ -893,12 +902,12 @@ def spi_rest_cases():
 def xy_rows_cases():
     """XYDOTS and the UIFRAME of ui_xy: the checked-in expected picture with the dots of a sampled record (elements walk along
     the ramp, docs/38 section 1 on each) as LCD pins"""
-    text, saved = lst("ui_xy"), truth.EXP_DIR
-    truth.EXP_DIR = os.path.join(HERE, "v3")
-    w, key = list_rows(text), overlay_codes(text)
+    text, saved = lst("ui_xy"), truth_ui.EXP_DIR
+    truth_ui.EXP_DIR = os.path.join(HERE, "v3")
+    w, key = list_regs(text), truth_ui.overlay_codes(text)
 
     def case(bofs=64, swap=False, down=False, dots=True, flip=None):
-        px = read_expected("ui_xy", 0)
+        px = truth_ui.read_expected("ui_xy", 0)
         for i in range(w[0x16] + 1 + w[0x18] if dots else 0):
             c = i * (w[0x20] + 1) >> 11
             y = [fe_code(w, "a", c % 256 - 128), fe_code(w, "b", (c + bofs) % 256 - 128)]        # scale 1024 = 1.0, off and pos 0
@@ -919,17 +928,8 @@ def xy_rows_cases():
            damaged("XYDOTS", "axes exchanged", case(swap=True)), damaged("XYDOTS", "Y down", case(down=True)),
            damaged("XYDOTS", "no dots", case(dots=False)), damaged("XYDOTS", "CH2 = CH1", case(bofs=0)),
            damaged("UIFRAME", "ui_xy one pixel outside the dots", case(flip=(5, 5)))]
-    truth.EXP_DIR = saved
+    truth_ui.EXP_DIR = saved
     return all(out)
-
-
-def regmap_cases():
-    # REG_ROWS literals vs regmap_v3: the checked-in table matches; one renamed row is reported
-    ok = regmap_check() == []
-    TABLE.append(("REGMAP", "good checked-in table", ok))
-    bad = regmap_check({0x20: "sample_reload_hi", 0x21: "sample_reload_hi"}) == [(0x20, "sample_reload_hi", "sample_reload_lo")]
-    TABLE.append(("REGMAP", "damaged renamed row", bad))
-    return ok and bad and literal_cases(TABLE)
 
 
 def selftest(tmp):
@@ -937,7 +937,7 @@ def selftest(tmp):
     del TABLE[:]
     ok = all([generic_rows(), merge_rows(), roll_rows(), centre_rows_cases(), deep_cases(), deep_phase_cases(lst, lists_case, good, only), seg_rows_cases(),
               lane_rows_cases(), tq_rows_cases(), none_rows_cases(), gen_rows_cases(), span_ui_rows_cases(), ser_rows_cases(), acq_rows_cases(),
-              noise_rows_cases(), bus_rows_cases(), xy_rows_cases(), regmap_cases(),
+              noise_rows_cases(), bus_rows_cases(), xy_rows_cases(), regmap_cases(TABLE),
               top_sha_cases(lst, ramp, lists_case, TABLE), none_take_cases(lst, write_pkl, new_dir, TABLE), empty_dir_case(new_dir, TABLE),
               hand_code_cases(lst, TABLE)])
     for r, label, o in TABLE:

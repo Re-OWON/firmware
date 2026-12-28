@@ -23,6 +23,9 @@ Model of the text (the Verilog of `python -m hds307s.emit chip`, hierarchical, o
    other domains; a register read in part is written with its bits (`reg[3]`, `reg[9:8]`, runs comma separated). The bits follow
    a copy `a[3:2] = b`, `assign a = b[7:6]` and a port connection `.p(b[7:6])`; any other logic reads every bit of its inputs.
    A row that matches no crossing fails (stale), a row whose domains or registers differ fails with the registers named;
+ - the output register of a synchronous memory read port is the register `_<N>_` that is assigned one word of the memory and
+   nothing else. N is the emit order, so when the memory is its only source of another domain the crossing is named
+   `read port of <memory>`; a table row with the sink `read port` stands for that crossing of every memory in its source field;
  - a pin of a primitive that PRIMS does not list is an input (clock enable, reset, ...): a net of another domain on it is a crossing.
 Not judged: the unit image (its timing test bank crosses the domains on purpose), the clock pins
 themselves, the async inputs of the PLL / MBOOT, pins of the board (no domain)."""
@@ -195,6 +198,17 @@ def copy_assign(t, i, j):
     return tg[0], tg[1], tg[2], src[0], src[1], src[2]
 
 
+def read_port(t, s, e):
+    """{register: memory} of the statement t[s:e] when it is `_<N>_ <= memory[..];`, plain or under one `if` without else
+    (begin / end around it or not), else {}"""
+    body = [x for x in t[s:e] if x not in ("begin", "end")]
+    if body[0] == "if":
+        body = body[skip_paren(body, 1):]
+    if len(body) < 7 or not re.fullmatch(r"_\d+_", body[0]) or body[1] != "<=" or not is_id(body[2]) or body[3] != "[":
+        return {}
+    return {body[0]: ident(body[2])} if body[-1] == ";" and body[-2] == "]" and open_of(body, len(body) - 2) == 3 else {}
+
+
 def parse_decls(t, i, mod):
     kind = t[i]
     i += 1
@@ -254,7 +268,7 @@ def parse_instance(t, i, mod):
 
 
 def parse_module(t, i):
-    mod = {"name": ident(t[i + 1]), "decl": {}, "assigns": [], "seq": [], "comb": [], "insts": []}
+    mod = {"name": ident(t[i + 1]), "decl": {}, "assigns": [], "seq": [], "comb": [], "insts": [], "ports": {}}
     i = skip_paren(t, i + 2) + 1
     while t[i] != "endmodule":
         x = t[i]
@@ -265,7 +279,7 @@ def parse_module(t, i):
             while t[j] != ";":
                 j += 1
             targets, reads = block_info(t, i + 1, j)
-            plain = len(reads) == 1 and j - i == 4 and t[j - 1] == reads[0] or (j - i == 4 and is_id(t[j - 1]))
+            plain = j - i == 4 and is_id(t[j - 1])
             mod["assigns"].append((targets, reads, plain, copy_assign(t, i, j), read_masks(t, i + 1, j, targets)))
             i = j + 1
         elif x == "always":
@@ -277,6 +291,7 @@ def parse_module(t, i):
             e = skip_stmt(t, k)
             targets, reads = block_info(t, k, e)
             mod["seq" if clk else "comb"].append((clk, targets, reads, read_masks(t, k, e, targets)))
+            mod["ports"].update(read_port(t, k, e) if clk else {})
             i = e
         elif x == "initial":
             i = skip_stmt(t, i + 1)
@@ -311,6 +326,7 @@ class Flat:
         self.width = {}      # net -> bit width (None = not a plain number range)
         self.array = set()   # memories: a select is a word, not a bit
         self.state = {}      # state net -> clock net
+        self.port = {}       # output register of a memory read port -> the memory
         self.walk(top, "")
 
     def add_copy(self, tg, tlo, thi, src, slo, shi):
@@ -334,6 +350,7 @@ class Flat:
                 self.pad.add(q(n))
             if d["array"]:
                 self.array.add(q(n))
+        self.port.update((q(n), q(mem)) for n, mem in m["ports"].items() if arr(mem))
         for targets, reads, plain, copy, masks in m["assigns"]:
             if copy and not arr(copy[0]) and not arr(copy[3]):
                 self.add_copy(q(copy[0]), copy[1], copy[2], q(copy[3]), copy[4], copy[5])
@@ -361,8 +378,6 @@ class Flat:
                     self.add_expr(q(x), [(q(y), -1) for p, (ids, _) in conns.items() if p != outp for y in ids])
             elif cellname not in NO_DATA:
                 raise SystemExit("cdc_cross_check: unknown primitive %s (%s): add it to PRIMS or NO_DATA" % (cellname, inst))
-            elif cellname == "EG_PHY_GCLK":
-                self.pad.discard(q(inst))
 
     def child(self, cellname, cpath, conns, q, refs):
         cm = self.mods[cellname]
@@ -499,7 +514,11 @@ def short(dom):
     return dom.rsplit("/", 1)[-1]
 
 
+PORT = "read port of "   # + memory = the name of the crossing at its read port
+
+
 def load_table(path):
+    """the rows [sink, sink domain, source domains, source registers, reason]; a `read port` row gives one row per memory"""
     rows = []
     for ln in open(path):
         if ln.strip() and not ln.startswith("#"):
@@ -507,7 +526,10 @@ def load_table(path):
             if len(f) != 5 or not f[4].strip():
                 raise SystemExit("cdc_cross_check: %s: a row is sink<TAB>sink domain<TAB>source domains<TAB>source registers<TAB>reason: %r"
                                  % (path, ln))
-            rows.append(f)
+            if f[0] == "read port":
+                rows.extend([PORT + mem, f[1], f[2], mem, f[4]] for mem in f[3].split(","))
+            else:
+                rows.append(f)
     return rows
 
 
@@ -520,7 +542,14 @@ def check(chip, table, out=print):
         return False
     found = judge(flat)
     rows, used, bad, cells = load_table(table), set(), [], 0
+    for name, n in collections.Counter(r[0].lstrip("/") for r in rows).items():
+        if n > 1:
+            bad.append("%d rows for the same sink: %s" % (n, name))
     for sink, dom, foreign, kind, bits in found:
+        if foreign == [flat.port.get(sink)]:
+            sink = PORT + foreign[0]
+            if sink in used:
+                bad.append("more than one crossing at a %s" % sink)
         srcdoms = ",".join(sorted({short(root(flat, flat.state[s])) for s in foreign}))
         srcregs = ",".join(source_text(flat, s, bits[s]) for s in foreign)
         hit = [r for r in rows if r[0] == sink.lstrip("/") or r[0] == sink]
@@ -628,6 +657,15 @@ endmodule
 """
 ROW = "/rc\tclk_b\tclk_a\t%s\ta row of the text cases\n"
 ROWU = "/u/stage0\tclk_b\tclk_a\t%s\ta row of the text cases\n"
+ROWP = "read port\tclk_b\tclk_a\t%s\ta row of the text cases\n"
+MEM = """  reg [3:0] mem [1:0];
+  reg [3:0] _0_;
+  reg [3:0] _7_;
+  always @(posedge clk_a)
+    mem[x] <= ra;
+  always @(posedge clk_b) begin
+    %s
+  end"""
 SELINST = "  \\hds307s_fpga.sel_sync  u (\n    .clk(clk_b),\n    .i(%s),\n    .stage1(w1)\n  );"
 TEXTS = [
     ("a register read in another clock (the sample every case below departs from)", "  always @(posedge clk_b)\n    rc <= rf;", "",
@@ -671,6 +709,20 @@ TEXTS = [
     ("the bit through a copy of a slice and a port select", "  assign w2 = ra[3:2];\n" + SELINST % "w2", SYNCSEL, None, ROWU % "/ra[2]"),
     ("a port select of a slice", SELINST % "ra[3:1]", SYNCSEL,
      "sources changed: /u/stage0 reads /ra[1], row says /ra", ROWU % "/ra"),
+    ("two rows for the same sink", "  always @(posedge clk_b)\n    rc <= rf;", "", "2 rows for the same sink: rc", ROW % "/rf" * 2),
+    ("a memory read port with the row of its memory", MEM % "_0_ <= mem[x];", "", None, ROWP % "/mem"),
+    ("the same read port with another emit number and an enable", MEM % "if (rd) _7_ <= mem[x];", "", None, ROWP % "/mem"),
+    ("a memory read port without a row", MEM % "_0_ <= mem[x];", "", "without a row: read port of /mem"),
+    ("a row by the emit number of the read port", MEM % "_0_ <= mem[x];", "", "without a row: read port of /mem",
+     (ROW % "/mem").replace("/rc", "/_0_")),
+    ("logic behind the memory in the read register", MEM % "_0_ <= mem[x] ^ 4'h1;", "", "without a row: /_0_", ROWP % "/mem"),
+    ("another register of the other clock at the read port", MEM % "_0_ <= mem[rf];", "", "without a row: /_0_", ROWP % "/mem"),
+    ("a named register that reads the memory", MEM % "rc <= mem[x];", "", "without a row: /rc", ROWP % "/mem"),
+    ("a second read port of the memory of a row", MEM % "_0_ <= mem[x];" + "\n  always @(posedge clk_b)\n    _7_ <= mem[rd];", "",
+     "more than one crossing at a read port of /mem", ROWP % "/mem"),
+    ("a memory in two read port rows", MEM % "_0_ <= mem[x];", "", "2 rows for the same sink: read port of /mem", ROWP % "/mem" * 2),
+    ("a memory in a row without a crossing", MEM % "_0_ <= mem[x];", "", "stale row (no such crossing any more): read port of /rom",
+     ROWP % "/mem,/rom"),
 ]
 
 
