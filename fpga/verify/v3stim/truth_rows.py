@@ -39,9 +39,9 @@ WINDOW_ROWS = (0x50, 0x51, 0x52)
 
 def take_rows(text):
     """per take of the list ('T n', or 'P n' after the list's own W 58) the settings it was made
-    with (power-up 0, docs/47 section 12): the APPLY rows as of the last APPLY event (any write of
-    0x10, 0x12 0 -> 1, 0x14 1 -> 0), the window rows as of the take command, and 'stop' = the stop
-    request at the take"""
+    with (power-up 0, docs/47-record-contract.md section 12): the APPLY rows as of the last APPLY
+    event (any write of 0x10, 0x12 0 -> 1, 0x14 1 -> 0), the window rows as of the take command, and
+    'stop' = the stop request at the take"""
     now, applied, window, out = {}, dict.fromkeys(APPLY_ROWS, 0), {}, []
 
     def copy_window():
@@ -64,31 +64,32 @@ def take_rows(text):
 
 
 def ring_elements(ring_log2, fmt):
-    """elements of one ring (docs/47 section 2)"""
+    """elements of one ring (docs/47-record-contract.md section 2)"""
     return (65536 >> ring_log2) // (4 if fmt == "PEAK" else 2)
 
 
 def trigger_index(r):
-    """sample of the window that is the trigger sample (docs/47 section 7.3: first sample = trigger
-    sample + win_offset)"""
+    """sample of the window that is the trigger sample (docs/47-record-contract.md section 7.3:
+    first sample = trigger sample + win_offset)"""
     return -s16(r[0x50])
 
 
 def samples_per_clock(w):
     """samples per channel and core clock with the rows w: one per sample interval (reload + 1
     clocks), also in SINGLE; only SINGLE at reload 0 has two, group a and group b of one clock
-    (docs/46 rows 0x20, 0x22)"""
+    (docs/46-register-map.md rows 0x20, 0x22)"""
     rel = w.get(0x20, 0) | w.get(0x21, 0) << 16
     return 2.0 if rel == 0 and w.get(0x22, 0) & 1 else 1 / (rel + 1)
 
 
 def fe_code(w, g, x):
     """The raw-stream code of ADC pad code x on pad group g ('a' / 'b'): the trigger compares the
-    `raw` stream (docs/33 head + §2), which is the front-end sample after offset + clamp + gain +
-    saturation (docs/32 §2 arithmetic pipeline, fpga frontend.py sample_path; rows docs/46 §4 /
-    regmap_v3: 0x24/0x25 adc_ofs, 0x26/0x27 over_thr, 0x28/0x29 under_thr (signed 10), 0x2A/0x2B
-    clamp_vals {over [15:8], under [7:0]}, 0x2C/0x2D gain (signed 12, 1024 = 1.0), 0xA1/0xA2 fe_ch
-    [1:0] = 2 GND). None = a GND lane or a list without the front-end rows."""
+    `raw` stream (docs/33-trigger.md head + §2), which is the front-end sample after offset + clamp
+    + gain + saturation (docs/32-frontend.md §2 arithmetic pipeline, fpga frontend.py sample_path;
+    rows docs/46-register-map.md §4 / regmap_v3: 0x24/0x25 adc_ofs, 0x26/0x27 over_thr, 0x28/0x29
+    under_thr (signed 10), 0x2A/0x2B clamp_vals {over [15:8], under [7:0]}, 0x2C/0x2D gain (signed
+    12, 1024 = 1.0), 0xA1/0xA2 fe_ch [1:0] = 2 GND). None = a GND lane or a list without the
+    front-end rows."""
     i = 0 if g == "a" else 1
     if 0x2C + i not in w or (w.get(0xA1 + i, 0) & 3) == 2:
         return None
@@ -130,8 +131,8 @@ def reads_of(d, reg):
 
 
 def hysteresis(v, hi, lo):
-    """docs/33 section 1 hysteresis state per sample: 1 at >= hi, 0 at <= lo, else held (before the
-    first of the two: the nearer level)"""
+    """docs/33-trigger.md section 1 hysteresis state per sample: 1 at >= hi, 0 at <= lo, else held
+    (before the first of the two: the nearer level)"""
     out, st = [], int(2 * v[0] > hi + lo)
     for x in v:
         st = 1 if x >= hi else 0 if x <= lo else st
@@ -140,7 +141,7 @@ def hysteresis(v, hi, lo):
 
 
 def trigger_phases(f, hi, lo, falling):
-    """ramp phases u at which the edge trigger fires on the periodic sequence f (docs/33 section 1
-    hysteresis, slope)"""
+    """ramp phases u at which the edge trigger fires on the periodic sequence f (docs/33-trigger.md
+    section 1 hysteresis, slope)"""
     st = hysteresis(f * 3, hi, lo)[256:]           # the first period settles the state
     return [u for u in range(256) if st[u + 256] != st[u + 255] and st[u + 256] != falling]

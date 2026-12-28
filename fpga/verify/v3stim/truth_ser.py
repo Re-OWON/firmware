@@ -26,12 +26,12 @@ def ser_headers(text):
 
 
 def uart_frames(v, tb):
-    """8N1 frames of one lane: [(start edge in samples, byte | None)]: a fall through the mid threshold (half way
-    between the last high and the first low sample) while not inside a frame, bits read at the cell
-    centres e + (k + 0.5) tb; byte None when the start bit is not low or the stop bit not high.
-    Decoding starts after the first idle run of > 10 bit cells (a frame holds at most 9 high cells
-    in a row: data ff + stop), so a take that begins inside a frame is not read from a data bit as a
-    start bit (ser_uart2: '-- eb' before the sync)"""
+    """8N1 frames of one lane: [(start edge in samples, byte | None)]: a fall through the mid
+    threshold (half way between the last high and the first low sample) while not inside a frame,
+    bits read at the cell centres e + (k + 0.5) tb; byte None when the start bit is not low or the
+    stop bit not high. Decoding starts after the first idle run of > 10 bit cells (a frame holds at
+    most 9 high cells in a row: data ff + stop), so a take that begins inside a frame is not read
+    from a data bit as a start bit (ser_uart2: '-- eb' before the sync)"""
     th = (max(v) + min(v)) / 2
     hi = [x > th for x in v]
     run, i = 0, 0
@@ -56,11 +56,11 @@ def ser_rows(name, d):
     """SERHIT / SERMISS of one ser_uart* list (tests.rs: UART 8N1 115200 frames in a generator
     table, replay.py 'A loop' = DAC looped to both ADC inputs; Normal, CH1, serial type; ser_uart =
     fw start() one-byte rows, ser_uart2 = two-byte rows with the UART pair framing): SERHIT the take
-    completes and its trigger sample lies (T >> 1) + (F - 1) T clocks (docs/33 §2.2 async grid,
-    restarted at the last segment's start edge) after the start edge of a frame (message) decoded
-    from the take as the header's want bytes (ser_uart2: the two bytes any gap apart), within T / 4;
-    SERMISS (table without the want message): STATUS done_any 0 after >= 3 table cycles, 1 after the
-    force, and the forced take decodes the near-miss frames."""
+    completes and its trigger sample lies (T >> 1) + (F - 1) T clocks (docs/33-trigger.md §2.2 async
+    grid, restarted at the last segment's start edge) after the start edge of a frame (message)
+    decoded from the take as the header's want bytes (ser_uart2: the two bytes any gap apart),
+    within T / 4; SERMISS (table without the want message): STATUS done_any 0 after >= 3 table
+    cycles, 1 after the force, and the forced take decodes the near-miss frames."""
     text = d["list"]
     h, w = ser_headers(text), list_regs(text)
     if not {"period", "frame", "want", "stim"} <= set(h):
@@ -115,11 +115,12 @@ def bus_headers(text):
 
 
 def can_frames(data, n, bit, active):
-    """docs/33 section 2.2 mode 0 with CAN framing on the states of one line: a start edge (to the
-    state `active`) after 6 idle cells (seen at their centres = 5.5 bits unchanged), samples in the
-    cell middles, the grid restarts at every start edge, the bit after 5 equal ones is a stuff bit,
-    a 6th equal one drops the frame. bit = samples per bit. [(instant of the n-th bit in samples,
-    bits)]; the instant of an edge = half way between the last old and the first new sample"""
+    """docs/33-trigger.md section 2.2 mode 0 with CAN framing on the states of one line: a start
+    edge (to the state `active`) after 6 idle cells (seen at their centres = 5.5 bits unchanged),
+    samples in the cell middles, the grid restarts at every start edge, the bit after 5 equal ones
+    is a stuff bit, a 6th equal one drops the frame. bit = samples per bit. [(instant of the n-th
+    bit in samples, bits)]; the instant of an edge = half way between the last old and the first new
+    sample"""
     out, i, last = [], 1, 0
     while i < len(data):
         if data[i] == data[i - 1]:
@@ -204,13 +205,14 @@ def bus_message(bus, bits, active):
 
 
 def bus_rows(name, d):
-    """SERBUS (docs/33 section 2.2, docs/46 rows 0x40..0x48): the lanes of the one take become
-    hysteresis states with the list's level rows (data = the channel of trig_source, clock of I2C /
-    SPI = the other one with its own rows) and are decoded into frames of N samples. PASS = every
-    frame is a message of the table and all of them occur (the near misses were on the wire); the
-    frames with (samples ^ pattern) & mask == 0 are those with the wanted message; the trigger
-    sample (window sample -win_offset) is the last sample of a wanted frame: CAN the middle of its
-    27th bit within T / 4, I2C / SPI the 17th / 8th clock edge within 2 samples."""
+    """SERBUS (docs/33-trigger.md section 2.2, docs/46-register-map.md rows 0x40..0x48): the lanes
+    of the one take become hysteresis states with the list's level rows (data = the channel of
+    trig_source, clock of I2C / SPI = the other one with its own rows) and are decoded into frames
+    of N samples. PASS = every frame is a message of the table and all of them occur (the near
+    misses were on the wire); the frames with (samples ^ pattern) & mask == 0 are those with the
+    wanted message; the trigger sample (window sample -win_offset) is the last sample of a wanted
+    frame: CAN the middle of its 27th bit within T / 4, I2C / SPI the 17th / 8th clock edge within 2
+    samples."""
     text, tk = d["list"], d["takes"]
     bus, want, stim = bus_headers(text)
     w = list_regs(text)

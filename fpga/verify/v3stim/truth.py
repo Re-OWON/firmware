@@ -1,22 +1,10 @@
-"""Stimulus-truth rows: judges the replay pickles of the v3stim lists (<V3_DIR>/<list>.pkl, written
-by run.sh) against the ADC ramp of the co-simulation (cosim_top.v: value = (rca >> sh)[7:0], rca + 1
-per core clock). Prints 'ROW <name> <list>
-PASS|FAIL <detail>' per row (UIFRAME and UISHOT lines have their own form), last 'VERDICT v3stim-truth PASS|FAIL rows=p/n
-top=<sha of the replayed top, unknown for a pickle without it>'. Writes <list>_<n>.png of every LCD
-capture into V3_DIR.
-Usage: python3 -I fpga/verify/v3stim/truth.py [V3_DIR | --selftest]   (default fpga/build/v3stim/v3; --selftest =
-truth_selftest.py). Exit 0 = every row PASS, 1 = a row FAIL or no row.
-Rows and the function that states the rule of each:
-  truth.py         REGMAP regmap_check, TAKES judge, WORDS words_judge, EXTENT extent_judge, MONO mono_row, ORDER order_row,
-                   TRIG trig_row, FRESH fresh_row, MERGE merge_judge, RATE rates, APPLY apply_row
-  truth_text.py    SCALE scale_verdict
-  truth_centre.py  TRIGPOS CENTRE centre_rows, SEGCOUNT SEGPOS SEGTIME SEGREWIN seg_rows, LANE lane_row, LANESEQ lane_seq_row
-  truth_deep.py    ROLL roll_row, DEEP deep_rows
-  truth_trig.py    TQPOS TQHOLD tq_rows, HIRES LOWPASS acq_rows
-  truth_status.py  DONEANY TRIGWAIT EVRECDONE EVUNDER TRIGMEAN CMDFORCE REFPTR STATS TAKESHORT none_rows
-  truth_ui.py      UIFRAME UISHOT ui_rows, XYDOTS xy_rows, SPAN3EVENT span_rows
-  truth_gen.py     GENTABLE GENBURST GENMANUAL gen_rows, GENNOISE noise_rows
-  truth_ser.py     SERHIT SERMISS ser_rows, SERBUS bus_rows"""
+"""Stimulus-truth rows: judges the replay pickles <V3_DIR>/<list>.pkl of run.sh against the ADC ramp
+of the co-simulation (cosim_top.v: value = (rca >> sh)[7:0], rca + 1 per core clock). Prints a line
+'ROW <name> <list> PASS|FAIL <detail>' per row, last 'VERDICT v3stim-truth PASS|FAIL rows=p/n
+top=<sha>', and writes <list>_<n>.png of every LCD capture into V3_DIR. Exit 0 = every row PASS, 1 =
+a row FAIL or no row. The rows and the module of each: fpga/verify/README.md "Rows of truth.py".
+Usage: python3 -I fpga/verify/v3stim/truth.py [V3_DIR | --selftest]   (default
+fpga/build/v3stim/v3; --selftest = truth_selftest.py)"""
 import functools
 import importlib.util
 import os
@@ -60,11 +48,10 @@ def falls(seq, half):
 def rates(take, reload):
     """samples per ramp code per lane (median run length unit; a code held k ramp codes = k), one
     sample per interval: SINGLE at reload 0 has two samples per clock, so only the same pair sample
-    of each element counts there; at another reload every sample is an interval of its own (docs/46
-    row 0x22).
-    RATE: record (raw record window, no take compression): samples per ramp code = 2^sh /
-    (SAMPLE_RELOAD + 1) within 1 % (an output code held k ramp codes by the gain < 1 counts as k =
-    round(run / median run); first/last run excluded)."""
+    of each element counts there; at another reload every sample is an interval of its own
+    (docs/46-register-map.md row 0x22). RATE: record (raw record window, no take compression):
+    samples per ramp code = 2^sh / (SAMPLE_RELOAD + 1) within 1 % (an output code held k ramp codes
+    by the gain < 1 counts as k = round(run / median run); first/last run excluded)."""
     got = []
     for v in take["lanes"]:
         v = v[0::2] if take["fmt"] == "SINGLE" and reload == 0 else v
@@ -84,13 +71,13 @@ def rates(take, reload):
 def merge_judge(d):
     """MERGE of one record_single* pickle: (ok, detail). A SINGLE take (record_single: ramp bofs 64)
     is one lane, CH1 merged (a, b, a, b per element). Pair phase per take: sample 0 = pair sample a
-    (phase 0) or b (phase 1): the window starts at 2 x take_ref + lane + win_offset (docs/47 section
-    7.3), so either is legal and lane is in no register; the phase = the sign of the median
-    non-wrapping pair difference (b - a = +bofs x gain); a phase-1 take is judged from sample 1.
-    Then b - a within 2 codes of its median except at a wrap. WEAK: an a / b swap inside every
-    element reads as phase 1 here (sh 3: one ramp code spans several elements), so MERGE does not
-    tell the pair order; that check is the LANESEQ row (sh 0, every sample against the a, b model),
-    the trigger-lane placement the LANE row's."""
+    (phase 0) or b (phase 1): the window starts at 2 x take_ref + lane + win_offset
+    (docs/47-record-contract.md section 7.3), so either is legal and lane is in no register; the
+    phase = the sign of the median non-wrapping pair difference (b - a = +bofs x gain); a phase-1
+    take is judged from sample 1. Then b - a within 2 codes of its median except at a wrap. Not
+    shown: an a / b swap inside every element reads as phase 1 here (sh 3: one ramp code spans
+    several elements), so MERGE does not tell the pair order; that check is the LANESEQ row (sh 0,
+    every sample against the a, b model), the trigger-lane placement the LANE row's."""
     bofs = d["stim"].get("bofs", 0)
     bad, good = [], []
     w = list_regs(d["list"])
@@ -120,12 +107,12 @@ def merge_judge(d):
 
 def extent_judge(take, r):
     """EXTENT of one take made with the rows r (take_rows): (fault or None, text). Every take
-    outside roll (docs/47 sections 3, 4, docs/46 rows 0x16 / 0x18 / 0x1B; the APPLY rows as the last
-    APPLY event before the take left them): take_triggered (0x5D [15]) = 1; elements after the
-    trigger element, take_len - 1 - (take_ref - take_start) modulo the ring, = post exactly;
-    elements before it >= pre, or the ring full when pre + post + 1 is more than it holds (65536 >>
-    ring_log2 bytes, 2 per element, PEAK 4). A deep record under a stop request may be cut: only 1
-    <= take_len <= ring there."""
+    outside roll (docs/47-record-contract.md sections 3, 4, docs/46-register-map.md rows 0x16 / 0x18
+    / 0x1B; the APPLY rows as the last APPLY event before the take left them): take_triggered (0x5D
+    [15]) = 1; elements after the trigger element, take_len - 1 - (take_ref - take_start) modulo the
+    ring, = post exactly; elements before it >= pre, or the ring full when pre + post + 1 is more
+    than it holds (65536 >> ring_log2 bytes, 2 per element, PEAK 4). A deep record under a stop
+    request may be cut: only 1 <= take_len <= ring there."""
     ring = ring_elements(r[0x1B], take["fmt"])
     before = (take["take_ref"] - take["take_start"]) % ring
     after = take["take_len"] - 1 - before
@@ -157,7 +144,7 @@ def mono_row(name, lv):
     minima never fall except at a ramp wrap (a drop > half the lane's code span), and no rise > half
     the span; a sample = signed 8-bit code. A lane = the samples of one channel in time order
     (replay.py split_words): DUAL and PEAK two lanes with one sample per FIFO word each, SINGLE one
-    lane with two samples per word (docs/47 section 7.3)."""
+    lane with two samples per word (docs/47-record-contract.md section 7.3)."""
     bad = []
     for k, tl in enumerate(lv):
         for li, v in enumerate(tl):
@@ -172,8 +159,9 @@ def mono_row(name, lv):
 def order_row(name, d, lv):
     """ORDER of the lanes lv of every take: PEAK lists: every pair of a ZIP take is (max, min)
     (first >= second), pairs that straddle a wrap excluded; the raw PASS take 1 of centre_peak_zip:
-    every element of both lanes = (min, max) of the ramp over its interval (docs/47 section 2:
-    minimum first) at one phase (take_phases), so a record without peak detection fails."""
+    every element of both lanes = (min, max) of the ramp over its interval
+    (docs/47-record-contract.md section 2: minimum first) at one phase (take_phases), so a record
+    without peak detection fails."""
     bad = []
     raw = name.startswith("centre_")      # take 1 = raw PASS take: the ramp model
     for k, tl in enumerate(lv[:1] if raw else lv):
@@ -215,8 +203,8 @@ def trig_row(name, d, lv):
 
 
 def apply_row(d):
-    """APPLY of the k2_noarm pickle (docs/46 section 4 row 0x10): APPLY writes without ARM keep the
-    running records old (take 2), the next ARM applies (take 3)"""
+    """APPLY of the k2_noarm pickle (docs/46-register-map.md section 4 row 0x10): APPLY writes
+    without ARM keep the running records old (take 2), the next ARM applies (take 3)"""
     parts = d["list"].split("\nT ")                # list text before take i = parts[0..i]
     ok, det = len(d["takes"]) == 3, []
     for i in (1, 2):

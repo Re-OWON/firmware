@@ -1,17 +1,11 @@
 #!/bin/bash
-# Register-stimulus replay (cwd = the tree root): builds the cosim model of the current top
-# (cosim/build.sh) and replays MCU register write lists on it (replay.py), all lists in parallel.
-# Last line:
-# VERDICT v3stim PASS|FAIL lists=<ok>/<n> top=<sha> truth=<p>/<n>|none selftest=PASS|FAIL|none
-# models=<equal>/<n>|none (truth.py rows on the replayed pickles + truth_selftest.py, both run here;
-# PASS = every list conserved, truth PASS, selftest PASS, the one top of the pickles = the top.v of
-# this build, and the model row PASS). Exit 0 only for PASS.
+# Register-stimulus replay (cwd = the tree root): builds the co-simulation model of the current top,
+# replays every register write list of the MCU host test on it (replay.py), judges the replays with
+# truth.py and compares three lists with the plain model (model_compare.py).
 #   [COSIM_DAMAGE=<register>] bash fpga/verify/v3stim/run.sh
-# Model row: the plain model (COSIM_PLAIN=1) replays three short lists too, model_compare.py
-# compares them with the replays on the model of this run -> fpga/build/v3stim/models. COSIM_DAMAGE
-# (libkey.sh) damages the gated model: the row must FAIL. fpga/verify/v3stim/v3/*.lst = the lists
-# the MCU host test writes (mcu/fpgamap/src/tests.rs v3stim_lists; it fails
-#   when a checked-in list is stale) -> fpga/build/v3stim/v3/<name>.pkl.
+# Writes fpga/build/v3stim. Last line 'VERDICT v3stim PASS|FAIL ..' (fields and COSIM_DAMAGE:
+# fpga/verify/README.md "Register-stimulus replay"). Exit 0 only for PASS; under GF_PREFLIGHT=1, 0 =
+# the sources compile.
 set -e -o pipefail
 D=fpga/verify/v3stim/v3
 # GF_PREFLIGHT=1 (the compile-only preflight of the build tools): emit the top + the Verilator tie
@@ -64,9 +58,8 @@ for L in $D/*.lst; do
   echo "$B: $(tail -1 $O/$B.log)"
   ! conserved $O/$B.log || OK=$((OK + 1))
 done
-# truth rows (truth.py: the stimulus ramp itself, not a stock stream) on the pickles and the judge's
-# own selftest, in the replay's Python env (the pickles hold its objects); logs $O/truth.log,
-# $O/truth_selftest.log
+# truth rows (truth.py compares with the stimulus ramp itself) on the pickles and the judge's own
+# selftest, in the same Python environment as the replay; logs $O/truth.log, $O/truth_selftest.log
 TR=$(nix-shell -p "$PY" --run "python3 -I fpga/verify/v3stim/truth.py $O" 2>&1 | tee $O/truth.log | grep '^VERDICT v3stim-truth ' | tail -1) || true
 TS=$(nix-shell -p "$PY" --run "python3 -I fpga/verify/v3stim/truth_selftest.py" 2>&1 | tee $O/truth_selftest.log | grep -o '^SELFTEST [A-Z]*' | tail -1) || true
 echo "truth: ${TR:-no 'VERDICT v3stim-truth' line ($O/truth.log)}; selftest: ${TS:-no SELFTEST line ($O/truth_selftest.log)}"

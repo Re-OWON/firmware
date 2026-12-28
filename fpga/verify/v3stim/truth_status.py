@@ -27,50 +27,64 @@ def cut_wait_us(text):
     return us
 
 
+# The rows of none_rows, by list:
+# row_status_events (base start, Auto, DUAL, ramp sh 11, one display take; window::ready = one
+# STATUS read; three events::EventCounts::poll reads, each followed by a clear write of every
+# defined bit):
+#   DONEANY   STATUS [1] done_any = 1 after the take (a finished record exists).
+#   TRIGWAIT  STATUS [2] = 1 (docs/46-register-map.md section 3: the ramp crosses the level once
+#             per 4.2 ms period, inside the 0.537 s auto timeout).
+#   EVRECDONE poll 1 [0] record done = 1.
+#   EVUNDER   poll 2 [3] = 0 (no FIFO read since the clear), poll 3 [3] = 1 (one pop after the
+#             release = an empty FIFO).
+# row_trig_mean (base start, ramp sh 11, 80 ms > two mean periods of 2^22 clocks, the mean
+# bits of the trigger block):
+#   TRIGMEAN  0x3D and 0x3E = 8.8 fixed point (docs/46-register-map.md row 0x3D: codes x 256, mean
+#             over 2^22 clocks; the low byte is the fraction, Acquire::read_trig_means takes the
+#             integer part = the high byte, i16 >> 8). The mean window (2^22 clocks) holds 2^22 /
+#             (256 << sh) whole ramp periods, each code 2^sh clocks, so total = 2^14 x S whatever
+#             the phase, S = the sum of the front-end output over the 256 pad codes (fe_code:
+#             offset, clamp, gain of the list's 0x24..0x2D rows; bofs / binv permute the codes),
+#             and the 16-bit read = S exactly (list gains 0x3C3 / 0x3BB: S = -119 / -118 = 0xFF89
+#             / 0xFF8A). Integer part (high byte) = -1 each.
+#   TRIGWAIT  STATUS [2] = 1 (Acquire::read_trig_state = true).
+# row_cmd_force (Normal tb 3, '# ramp on 0' = flat input; the take is written before the force,
+# 'P' pops it):
+#   CMDFORCE  STATUS before acquire::force_trigger: done_any 0 and trig_wait [2] = 1
+#             (docs/33-trigger.md section 1 row trig_wait: the source CH1's enable until the 64th
+#             auto tick after the last real event, and power-up counts as one: 2^26 clocks = 537
+#             ms; the read is ~2 ms after power-up); after it: done_any 1 and trig_wait still 1
+#             (forced events do not restart it, same row); the one pending take completes with
+#             samples (no BAD take; judge()).
+# row_ref_ptr (refwave::upload slot 3: span_ptr lane 6 + 300 words, the port wraps to lane 3):
+#   REFPTR    poll 1 [4] stream overrun = 0 (a wrap by data words never sets it), poll 2 after
+#             span_ptr lane 6 column 300 [4] = 1 (docs/46-register-map.md §3: a pointer row
+#             written beyond its stream).
+# row_stats (base start DUAL, 400 ms: the second counter window after the first edge levels,
+# 302-369 ms, docs/37-stats.md; stats_regs snap + read_stats ch 0, 1 = 8 reads: events hi, lo,
+# ticks hi, lo
+# per channel):
+#   STATS     per channel: events in {floor(2^23 / P) - 1, floor(2^23 / P)}, ticks = events x P
+#             within 2 x (reload + 1) + 4 clocks (docs/37-stats.md counter), P = the ramp period
+#             256 << sh clocks.
+# row_take_short (K32 DUAL deep, tb 18 = reload 249; start::stop 53 ms after the arm, then
+# window::take, start::screen_part = R 0x5D, R 0x5A, R 0x5C while the record is taken, 'P' pops;
+# then start::resume and the same for the next record):
+#   TAKESHORT cut record (docs/47-record-contract.md, stop request in the deep ring: the record
+#             ends at once with what was written): stopped after its trigger element, so
+#             take_triggered is 1 and take_ref does not move; elements after the trigger 0 < after
+#             < post; elements before it in [pre, pre + TRIG_LATENCY + one ramp period in elements
+#             + 1] (armed when the ring holds pre + TRIG_LATENCY elements, then the ramp crosses
+#             the level once per 256 << sh clocks; + 1 = the element still being formed); take_len
+#             = the list's own wait between the arm and the stop request in elements, - 3 (DROP:
+#             SETTLE_CLOCKS, the one element after them, the one in flight at the stop) .. + 2
+#             (the bus writes). EXTENT cannot judge the cut record's lengths.
+#             Complete record after resume: triggered 1, the full ring, post elements after the
+#             trigger (EXTENT too).
+#             Both: the three reads = the 'P' take's own (they hold from the grant to the next
+#             one).
 def none_rows(name, d):
-    """row_status_events (base start, Auto, DUAL, ramp sh 11, one display take; window::ready = one
-    STATUS read; three events::EventCounts::poll reads, each followed by a clear write of every
-    defined bit):
-      DONEANY   STATUS [1] done_any = 1 after the take (a finished record exists).
-      TRIGWAIT  STATUS [2] = 1 (docs/46 section 3: the ramp crosses the level once per 4.2 ms period, inside the 0.537 s auto timeout).
-      EVRECDONE poll 1 [0] record done = 1.
-      EVUNDER   poll 2 [3] = 0 (no FIFO read since the clear), poll 3 [3] = 1 (one pop after the release = an empty FIFO).
-    row_trig_mean (base start, ramp sh 11, 80 ms > two mean periods of 2^22 clocks, trigger.py
-    mean_bits):
-      TRIGMEAN  0x3D and 0x3E = 8.8 fixed point (docs/46 row 0x3D: codes x 256, mean over 2^22 clocks; the low byte is
-                the fraction, Acquire::read_trig_means takes the integer part = the high byte, i16 >> 8). The mean window
-                (2^22 clocks) holds 2^22 / (256 << sh) whole ramp periods, each code 2^sh clocks, so total = 2^14 x S
-                whatever the phase, S = the sum of the front-end output over the 256 pad codes (fe_code: offset, clamp,
-                gain of the list's 0x24..0x2D rows; bofs / binv permute the codes), and the 16-bit read = S exactly
-                (list gains 0x3C3 / 0x3BB: S = -119 / -118 = 0xFF89 / 0xFF8A). Integer part (high byte) = -1 each.
-      TRIGWAIT  STATUS [2] = 1 (Acquire::read_trig_state = true).
-    row_cmd_force (Normal tb 3, '# ramp on 0' = flat input; the take is written before the force,
-    'P' pops it):
-      CMDFORCE  STATUS before acquire::force_trigger: done_any 0 and trig_wait [2] = 1 (docs/33 section 1 row trig_wait: the
-                source CH1's enable until the 64th auto tick after the last real event, and power-up counts as one: 2^26
-                clocks = 537 ms; the read is ~2 ms after power-up); after it: done_any 1 and trig_wait still 1 (forced
-                events do not restart it, same row); the
-                one pending take completes with samples (no BAD take; judge()).
-    row_ref_ptr (refwave::upload slot 3: span_ptr lane 6 + 300 words, the port wraps to lane 3):
-      REFPTR    poll 1 [4] stream overrun = 0 (a wrap by data words never sets it), poll 2 after span_ptr lane 6 column 300 [4] = 1
-                (docs/46 §3: a pointer row written beyond its stream).
-    row_stats (base start DUAL, 400 ms: the second counter window after the first edge levels,
-    302-369 ms, docs/37; stats_regs snap + read_stats ch 0, 1 = 8 reads: events hi, lo, ticks hi, lo
-    per channel):
-      STATS     per channel: events in {floor(2^23 / P) - 1, floor(2^23 / P)}, ticks = events x P within 2 x (reload + 1)
-                + 4 clocks (docs/37 counter), P = the ramp period 256 << sh clocks.
-    row_take_short (K32 DUAL deep, tb 18 = reload 249; start::stop 53 ms after the arm, then
-    window::take, start::screen_part = R 0x5D, R 0x5A, R 0x5C while the record is taken, 'P' pops;
-    then start::resume and the same for the next record):
-      TAKESHORT cut record (docs/47 section 4, stop request, deep: the record ends at once with what was written; section 3
-                record information: stopped after its trigger element = triggered 1, take_ref does not move):
-                take_triggered 1; elements after the trigger 0 < after < post; elements before it in [pre, pre + TRIG_LATENCY +
-                one ramp period in elements + 1] (section 3: armed when the ring holds pre + TRIG_LATENCY elements, then the
-                ramp crosses the level once per 256 << sh clocks; + 1 = the element still being formed); take_len = the list's own wait
-                between the arm and the stop request in elements, - 3 (DROP: SETTLE_CLOCKS, the one element after them, the
-                one in flight at the stop) .. + 2 (the bus writes). EXTENT cannot judge the cut record's lengths.
-                Complete record after resume: triggered 1, the full ring, post elements after the trigger (EXTENT too).
-                Both: the three reads = the 'P' take's own (docs/47 section 7.3: they hold from the grant to the next one)."""
+    """the rows of one row_* list; the rule of each row is in the comment above"""
     st, ev = reads_of(d, 0x0E), reads_of(d, 0x0F)
     if name == "row_status_events":
         if len(st) != 1 or len(ev) != 3:

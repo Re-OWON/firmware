@@ -37,8 +37,9 @@ def span_rows(name, d):
     """row_span3 (three span words at column 150 on lanes 0..2 through span_ptr {lane [11:9], column
     [8:0]} + span_data, cmd_span_swap, two EVENTS reads around span_ptr lane 7; the LCD checks of
     this list are the ui_* lists, UIFRAME):
-      SPAN3EVENT  EVENTS read 1 (after the swap): [2] span swap = 1, [4] stream overrun = 0; read 2 (span_ptr = lane 7):
-                  [4] = 1 (docs/46 row 0x68: an absent lane sets event [4])."""
+      SPAN3EVENT  EVENTS read 1 (after the swap): [2] span swap = 1, [4] stream overrun = 0; read 2
+                  (span_ptr = lane 7): [4] = 1 (docs/46-register-map.md row 0x68: an absent lane
+                  sets event [4])."""
     ev = reads_of(d, 0x0F)
     row("SPAN3EVENT", name, len(ev) == 2 and ev[0] >> 2 & 1 == 1 and ev[0] >> 4 & 1 == 0 and ev[1] >> 4 & 1 == 1,
         "events after the swap / after span_ptr lane 7: %s" % ["0x%02x" % e for e in ev])
@@ -100,9 +101,9 @@ XY_COL, XY_ROW, XY_SIZE = 61, 19, 200     # its box: screen columns 61..260, row
 
 
 def overlay_codes(text):
-    """the 320 x 240 overlay codes the list wrote (docs/39 section 1 overlay: 0x03 = word address,
-    each 0x01 word = 4 pixels, pixel 4 w + k = nibble k, then the address + 1, 19199 -> 0); a pixel
-    never written = None"""
+    """the 320 x 240 overlay codes the list wrote (docs/39-compose.md section 1 overlay: 0x03 = word
+    address, each 0x01 word = 4 pixels, pixel 4 w + k = nibble k, then the address + 1, 19199 -> 0);
+    a pixel never written = None"""
     px, ptr = [None] * (UI_W * UI_H), 0
     for p in (ln.split() for ln in text.splitlines()):
         if p[:2] == ["W", "03"]:
@@ -115,11 +116,13 @@ def overlay_codes(text):
 
 
 def xy_dots(text, stim):
-    """XYDOTS: the screen pixels (x, y) that show an XY dot, or a reason string when the list draws none. docs/38 section 1: per element (CH1,
-    CH2) y = ((s + off) * scale >> 10) + pos per channel, a dot only when both lie in -100..99, plane column 100 + y1, row 99 - y2,
-    plane bit column / 2 = 2 screen columns; docs/39 section 1: box at column 61, row 19, visible where the overlay code is 0. Samples: the
-    sawtooth on both groups, b = a + bofs codes (cosim_top.v), through fe_code; the record holds a whole ramp period and at least one
-    element per ramp code, so every one of the 256 code pairs is drawn."""
+    """XYDOTS: the screen pixels (x, y) that show an XY dot, or a reason string when the list draws
+    none. docs/38-render.md section 1: per element (CH1, CH2) y = ((s + off) * scale >> 10) + pos
+    per channel, a dot only when both lie in -100..99, plane column 100 + y1, row 99 - y2, plane bit
+    column / 2 = 2 screen columns; docs/39-compose.md section 1: box at column 61, row 19, visible
+    where the overlay code is 0. Samples: the sawtooth on both groups, b = a + bofs codes
+    (cosim_top.v), through fe_code; the record holds a whole ramp period and at least one element
+    per ramp code, so every one of the 256 code pairs is drawn."""
     w = list_regs(text)
     clocks = (w.get(0x20, 0) | w.get(0x21, 0) << 16) + 1
     if not w.get(0xD0, 0) & 1 or w.get(0xA0, 0) & 3 != 3 or w.get(0x22, 0) & 1 or w.get(0x23, 0) & 1:

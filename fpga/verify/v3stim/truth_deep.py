@@ -35,16 +35,17 @@ def roll_snapshot(d, k, r):
 
 def roll_row(d):
     """ROLL: roll (tests.rs; not a MONO / TRIG list: the window part before the record's oldest
-    element is stale): every take is a LIVE snapshot of the endless record (docs/47 sections 3,
-    7.1): READY < 1 ms (it waits for no finish), take_triggered 0, take_ref = the position after the
-    newest element = take_start + take_len modulo the ring; takes 0 -> 1: take_len grows; the STATUS
-    read right after stop()'s writes stop_req 1, run 0 (<= 16 clocks = 128 ns after the last) has
-    STOPPED [0]; the two held takes 2, 3 (3 ms apart): equal take_len and data, take_len >= take 1;
-    resume() = stop release: take 4 < take 2 (a new roll record), take 5 > take 4; roll 0 written
-    without an APPLY event: take 6 > take 5 (same record). Data: every (max, min) pair wholly inside
-    the record (take_len back from take_ref) equals the ramp model at one phase per take
-    (take_phases), >= 5 such pairs in every take but 0 and 4 (a record just started). The phase of
-    one take is not compared with the next one's."""
+    element is stale): every take is a LIVE snapshot of the endless record
+    (docs/47-record-contract.md sections 3, 7.1): READY < 1 ms (it waits for no finish),
+    take_triggered 0, take_ref = the position after the newest element = take_start + take_len
+    modulo the ring; takes 0 -> 1: take_len grows; the STATUS read right after stop()'s writes
+    stop_req 1, run 0 (<= 16 clocks = 128 ns after the last) has STOPPED [0]; the two held takes 2,
+    3 (3 ms apart): equal take_len and data, take_len >= take 1; resume() = stop release: take 4 <
+    take 2 (a new roll record), take 5 > take 4; roll 0 written without an APPLY event: take 6 >
+    take 5 (same record). Data: every (max, min) pair wholly inside the record (take_len back from
+    take_ref) equals the ramp model at one phase per take (take_phases), >= 5 such pairs in every
+    take but 0 and 4 (a record just started). The phase of one take is not compared with the next
+    one's."""
     t, why = d["takes"], []
     if len(t) != 7:
         row("ROLL", "roll", False, "takes %d != 7" % len(t))
@@ -75,13 +76,13 @@ def roll_row(d):
 
 def deep_rows(name, d):
     """DEEP: deep32 / deep64 (tests.rs; not MONO / RATE / TRIG lists): the deep ring (ring_log2 0,
-    docs/47 section 2) in DUAL, 32768 samples per channel, and in SINGLE, 65536 samples of CH1
-    (reload 24: one sample per interval). Take 0 = display window over the record, take 1 = 2048 raw
-    samples in its middle: every pair and every sample equals the ramp model at one phase per take,
-    the same in both lanes (take_phases); in take 0 consecutive wraps lie one ramp period / zip
-    apart within 1 pair (>= 2 wraps). So a record made of two parts of the ring that do not join
-    fails. The ring positions of a window are not the list's choice (an element is at idx modulo the
-    ring), so no row names a position."""
+    docs/47-record-contract.md section 2) in DUAL, 32768 samples per channel, and in SINGLE, 65536
+    samples of CH1 (reload 24: one sample per interval). Take 0 = display window over the record,
+    take 1 = 2048 raw samples in its middle: every pair and every sample equals the ramp model at
+    one phase per take, the same in both lanes (take_phases); in take 0 consecutive wraps lie one
+    ramp period / zip apart within 1 pair (>= 2 wraps). So a record made of two parts of the ring
+    that do not join fails. The ring positions of a window are not the list's choice (an element is
+    at idx modulo the ring), so no row names a position."""
     if len(d["takes"]) != 2:
         row("DEEP", name, False, "takes %d (want 2)" % len(d["takes"]))
         return
@@ -101,8 +102,8 @@ def deep_trigger(d, k, phases):
     """(ok, text) of the trigger phase of take k of the deep pickle d at its fitting phases: the
     trigger sample t (trigger_index) starts at S = phase + t x I clocks (I = reload + 1); the event
     E = ramp code << sh of trigger_phases on the group a table (CH1; packed SINGLE records group a
-    only): every fitting phase gives (S - E) mod 256 << sh in 0..I-1 (docs/47 section 7.3), both
-    takes, DUAL and packed SINGLE, no tolerance beyond that."""
+    only): every fitting phase gives (S - E) mod 256 << sh in 0..I-1 (docs/47-record-contract.md
+    section 7.3), both takes, DUAL and packed SINGLE, no tolerance beyond that."""
     r, w, sh = take_rows(d["list"])[k], list_regs(d["list"]), d["stim"]["sh"]
     a = [fe_code(w, "a", u - 128) for u in range(256)]
     ev = trigger_phases(a, s8(w.get(0x35, 0)), s8(w.get(0x36, 0)), w.get(0x32, 0) & 1)
