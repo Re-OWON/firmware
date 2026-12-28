@@ -179,7 +179,10 @@ def bit_faults(run, pll, ref, raw_bits=None, pins=()):
             if g != h:
                 bad.append("pib %s GND %s vs %s %s GND %s" % (a, ",".join(g) or "-", ref.label, b,
                     ",".join(h) or "-"))
-    # our own tiles: pll_bits_explained of the caller
+    # our own tiles: pll_bits_explained of the caller. The decoder leaves out a tile without a set
+    # bit in both files; a tile it decoded and did not list has no count of its unexplained bits
+    bad += ["%s tile %s is decoded, not in tiles.txt" % (ref.label, t)
+            for t in pll_tiles(ref.site) if t in ref.dec and t not in ref.mismatches]
     return bad + ["%s tile %s %d decode mismatches (bits unexplained)" % (ref.label, t,
         ref.mismatches[t])
                   for t in pll_tiles(ref.site) if ref.mismatches.get(t, 0)]
