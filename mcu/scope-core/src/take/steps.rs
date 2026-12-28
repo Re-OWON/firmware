@@ -122,3 +122,30 @@ pub const fn record_window(len: u32) -> Window {
 pub const fn part_window(start: u32, len: u32) -> Window {
     Window::new(Mode::Pass, start as i32, if len > 0xFFFF { 0xFFFF } else { len as u16 })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The owner table over all 8 inputs (run, deferred, raw FFT); a REF borrow only while the
+    /// arena is free.
+    #[test]
+    fn arena_owner_table() {
+        use Owner::*;
+        let rows = [
+            (false, false, false, Free),
+            (true, false, false, Run),
+            (false, true, false, DeferredFft),
+            (true, true, false, DeferredFft),
+            (false, false, true, RawFft),
+            (true, false, true, Run),
+            (false, true, true, DeferredFft),
+            (true, true, true, DeferredFft),
+        ];
+        for (run, deferred, raw, want) in rows {
+            let owner = arena_owner(run, deferred, raw);
+            assert_eq!(owner, want, "{run} {deferred} {raw}");
+            assert_eq!(owner.ref_borrow().is_ok(), owner == Free, "{owner:?}");
+        }
+    }
+}

@@ -17,8 +17,9 @@ alignment.
 - `take/lanes`: what one run reads: the lanes, the FFT and decode takes, the run configuration
 - `take/pacer`: how old the last FFT result is and when it is overdue
 - `take/steps`: what a plan hands out, who owns the arena, the plan errors
+- `take/walk`: the steps of each entry of the take list and the cursor that stands in one of them
+- `take/tests`: host tests of the plan by topic; its `walk` steps through whole plans
 - `take_loop_args`: the values of the console's take-loop command
-- `take_walk_tests`: host tests that walk whole take plans
 - `spans`: the trace spans of the display window, one per window point
 - `selfcal`: self-calibration of the offset DAC and the ADC-halves match; `correction` is its
   table, `halves` the match, `measure` one step's readings, `cold` the event-time parts
