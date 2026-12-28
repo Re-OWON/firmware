@@ -31,7 +31,8 @@ from update_file_test import PARTS, without_part  # noqa: E402
 from ramloader_pin_test import DAMAGED  # noqa: E402     both parsers refuse the same lines
 
 COMMIT = "0123456789abcdef0123456789abcdef01234567"
-NODE_SECONDS = 300           # for a loaded host; a case ends after CASE_SECONDS of ramloader_page_harness.mjs
+NODE_SECONDS = 240           # about 4 times the run of all cases on a PC with other work (50 to 80 s), so only a run that hangs reaches it
+STOP_SECONDS = 10            # for a run told to stop: it names its open cases at once
 APP_ADDRESS = 0x08006000
 BOOT_WRITE_S = 4.0           # the write of the bootloader after COMMIT on the clock of the rig (a stand-in: not measured)
 RAMLOADER = os.path.join(HERE, "..", "..", "ramloader")
@@ -127,6 +128,22 @@ def page_for_the_program(directory, pin):
     return path
 
 
+def run_node(command, **options):
+    """subprocess.run of a run of the cases. After NODE_SECONDS it is told to stop: it names the cases that had not ended, and its return code is 1."""
+    with subprocess.Popen(command, **options) as run:
+        try:
+            out, _ = run.communicate(timeout=NODE_SECONDS)
+        except subprocess.TimeoutExpired:
+            print(f"\nFAIL: stopped after {NODE_SECONDS} s", flush=True)
+            run.terminate()
+            try:
+                out, _ = run.communicate(timeout=STOP_SECONDS)
+            except subprocess.TimeoutExpired:
+                run.kill()
+                out, _ = run.communicate()
+        return subprocess.CompletedProcess(command, run.returncode, out)
+
+
 def main():
     node = shutil.which("node")
     if node is None:
@@ -138,12 +155,7 @@ def main():
         path = os.path.join(tmp, "oracle.json")
         with open(path, "w") as f:
             json.dump(oracle(pin), f)
-        try:
-            run = subprocess.run([node, os.path.join(HERE, "ramloader_page_test.mjs"), page_for_the_program(tmp, pin), path,
-                                  program, os.path.join(tmp, "chips")], timeout=NODE_SECONDS, check=False)
-        except subprocess.TimeoutExpired:
-            print(f"\nFAIL: stopped after {NODE_SECONDS} s in the case that the line above names", flush=True)
-            return 1
+        run = run_node([node, os.path.join(HERE, "ramloader_page_test.mjs"), page_for_the_program(tmp, pin), path, program, os.path.join(tmp, "chips")])
     return run.returncode
 
 
