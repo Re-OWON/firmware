@@ -1,12 +1,12 @@
 #!/bin/bash
 # Test of ff_init() of flow_build.sh: the REAL text of the function (cut out of the script, not a
-# copy) runs under `set -e` with a stub for the checker (the checker of the constant registers, run
-# with --init). The stub prints a crafted log and returns a crafted rc; the log lines model run_init
-# of that checker (last line `FF-INIT-CHECK PASS|FAIL ...`; a `note:` line has the shape of the note
-# lines of its log). Cases: PASS log without a note line (the one the checker prints with --init),
-# PASS log with a note line, FAIL log. The build must go on after a PASS (marker line after the
-# call) and stop after a FAIL with the log.
-# Usage: bash fpga/verify/chip/flow_build_test.sh   (cwd anywhere; tmp dir via mktemp); last line flow_build_test: PASS|FAIL
+# copy) runs under `set -e` with a stub for the checker of the constant registers (run with
+# --init). The stub prints a crafted log and returns a crafted rc; the log lines model run_init of
+# that checker (last line `FF-INIT-CHECK PASS|FAIL ...`; a `note:` line has the shape of the note
+# lines of its log). Cases: PASS log without a note line (what --init prints), PASS log with a
+# note line, FAIL log. The build must go on after a PASS (marker line after the call) and stop
+# after a FAIL with the log. Usage: bash fpga/verify/chip/flow_build_test.sh (cwd anywhere)
+# Last line flow_build_test: PASS|FAIL
 H=$(cd "$(dirname "$0")" && pwd); T=$(mktemp -d); bad=0
 sed -n '/^ff_init() {/,/^}/p' $H/flow_build.sh > $T/ff_init.sh
 [ -s $T/ff_init.sh ] || { echo "flow_build_test: FAIL (no ff_init in flow_build.sh)"; exit 1; }

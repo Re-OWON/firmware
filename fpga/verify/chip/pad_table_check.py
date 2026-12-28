@@ -3,10 +3,9 @@
 (<run>/decoded.json, the term list of eg4_bitgen) equal the own pad table pad_table() of
 fpga/hds307s/pins.py per ball.
     pad_table_check.py DECODED.json [--damage NET:KEY=VAL] | --selftest      last line PAD_TABLE_CHECK PASS|FAIL
---damage alters one table value before the compare (must FAIL on a passing run); --selftest checks a synthetic
-decode built from the table (PASS), one table value altered (FAIL) and one extra electrical term
-(FAIL). Needs toolchain/prjeagle_env.py and toolchain/data/pins.csv; a tree without them can run
-neither check nor --selftest.
+--damage alters one table value before the compare (must FAIL on a passing run); --selftest checks a
+synthetic decode built from the table (PASS), one value altered (FAIL) and one extra electrical term
+(FAIL). Needs toolchain/prjeagle_env.py and toolchain/data/pins.csv: a tree without them runs neither.
 Ball to site mapping, expected keys and the reason for the bitgen term list: chip/README.md."""
 import argparse
 import csv

@@ -1,11 +1,11 @@
-// Testbench of the whole chip: the emitted top hds307s_fpga on its pins, with models of the PLLs and the
-// other hard blocks (toolchain/sim). Run by fpga/verify/chip/verify.sh; damages.tsv lists the faults it must catch.
-// Board side: a 10 MHz oscillator, the MCU bus (GD32 EXMC, extended mode A at 120 MHz; the board swaps data
-// bits 13 and 14 on the way to the pads) and, in the product image, the two analog-to-digital converters.
-// One image per define (regmap_v3.IMAGE_KINDS): none = product, -DTEST = debug rows, -DUT = unit-test bank,
-// -DNETLIST = netlist after place and route (pin and bus rows only). +adc_bit_stuck: the pad of CH1 bit 3 stays 0.
-// The last line is RESULT ok=<checks passed> bad=<checks failed>, or TIMEOUT for a void run.
-// The images and the signal path rows: chip/README.md.
+// Testbench of the whole chip: the emitted top hds307s_fpga on its pins, with models of the PLLs
+// and the other hard blocks (toolchain/sim). Run by fpga/verify/chip/verify.sh; damages.tsv lists
+// the faults it must catch. Board side: a 10 MHz oscillator, the MCU bus (GD32 EXMC, extended mode
+// A at 120 MHz; the board swaps data bits 13 and 14 on the way to the pads) and, in the product
+// image, the two analog-to-digital converters. One image per define (regmap_v3.IMAGE_KINDS): none =
+// product, -DTEST = debug rows, -DUT = unit-test bank, -DNETLIST = netlist after place and route
+// (pin and bus rows only); +adc_bit_stuck: the pad of CH1 bit 3 stays 0. Last line RESULT
+// ok=<checks passed> bad=<checks failed>, or TIMEOUT for a void run. More: chip/README.md.
 `timescale 1ns/1ps
 module tb;
   reg clk_in = 0;
@@ -76,12 +76,14 @@ module tb;
     .out0(out0), .out2(out2), .out16(out16), .out18(out18), .out19(out19), .out20(out20), .out26(out26), .out28(out28), .out29(out29), .out30(out30), .out31(out31), .out32(out32), .out33(out33), .out34(out34), .out35(out35), .out36(out36), .out37(out37), .out38(out38), .out39(out39), .out40(out40), .out41(out41), .out42(out42), .out43(out43), .out44(out44), .out45(out45), .out46(out46), .out47(out47));
   // Internal signals of the chip. Every other expectation is at a pin or on the bus; these have no
   // pin:
-  //   PLL_*    the phase step interface of the capture / DAC PLL. The capture clock leaves the chip nowhere, so its
-  //            position is the count of the steps the PLL takes; the PLL also needs a stable output select for 4 clocks
-  //            after a step, a rule at its inputs.
-  //   MBOOT    the multiboot block: its inputs start a configuration, which the simulation does not model.
-  //   UT_BANK  unit-test image only. Read here: whether the bank or the core drives a read (both can hold 0). Written
-  //            here: counters (to save 2^24 clocks and whole windows) and faults on nets that no pin reaches.
+  //   PLL_*    the phase step interface of the capture / DAC PLL. The capture clock leaves the chip
+  //            nowhere, so its position is the count of the steps the PLL takes; the PLL also needs
+  //            a stable output select for 4 clocks after a step, a rule at its inputs.
+  //   MBOOT    the multiboot block: its inputs start a configuration, which the simulation does
+  //            not model.
+  //   UT_BANK  unit-test image only. Read here: whether the bank or the core drives a read (both
+  //            can hold 0). Written here: counters (to save 2^24 clocks and whole windows) and
+  //            faults on nets that no pin reaches.
 `ifndef NETLIST
   `define PLL_STEP dut.u_clocks.pll0_psstep
   `define PLL_DOWN dut.u_clocks.pll0_psdown
@@ -258,13 +260,14 @@ module tb;
   end
 `endif
 `ifdef SIGNAL_PATH
-  // ---- Signal path: ADC pins -> capture -> front end -> recorder -> read-out -> bus (product image, task adc_rows).
+  // ---- Signal path: ADC pins -> capture -> front end -> recorder -> read-out -> bus (product
+  // image, task adc_rows).
   // Both converters give a new pseudo-random code at every rising edge of adc_clk0. With both
   // channels on, the chip captures the pads half a period (4 ns, plus the capture phase setting)
   // later, so the data never changes at the capture edge. adc_log holds what was at the pins: {CH2
   // code, CH1 code} of clock n. A record of consecutive samples read over the bus must be the same
-  // codes in the same order: one FIFO word {CH2, CH1} per clock (docs/47-record-contract.md). clocks of
-  // pin history (both records end before), words per channel
+  // codes in the same order: one FIFO word {CH2, CH1} per clock (docs/47-record-contract.md).
+  // clocks of pin history (both records end before), words per channel
   localparam ADC_LOG = 40960, ADC_WORDS = 64;
   reg adc_run = 0;
   reg [15:0] adc_next;
@@ -396,7 +399,8 @@ module tb;
     chk(adc_first1 >= 0 && adc_first1 == adc_first2, "signal path: CH1 and CH2 do not have the same latency");
   end endtask
 
-  // ---- Trigger rows: quiet input, no force except in the last row. CH1 sits at 0xC0 (-64, below the -16 level, so the
+  // ---- Trigger rows: quiet input, no force except in the last row. CH1 sits at 0xC0 (-64, below
+  // the -16 level, so the
   // hysteresis state is defined) until clock adc_step_at, then one step to 0x40 (above the +16
   // level) and random codes. Row 1: the edge stops the record by itself. The trigger sample is the
   // step, whatever the latency of the trigger path: a window from 32 samples before it on holds the
@@ -441,7 +445,8 @@ module tb;
     chk(q[1:0] === 2'b11, "trigger: one force did not end the record on a quiet input");
   end endtask
 
-  // ---- A record of 32768 elements over the whole sample store, right after adc_rows (its settings stay). An element is
+  // ---- A record of 32768 elements over the whole sample store, right after adc_rows (its
+  // settings stay). An element is
   // one sample of both channels = 2 bytes: element bit 0 and the channel select the column, bits
   // 12:1 are the address of the block RAM, bits 14:13 its row (store.py: 4 x 4 block RAMs of 32
   // Kbit). Read back: windows of 16 elements at k * 8192 and k * 8192 + 2^b, k = 0 .. 3, b = 4 ..
@@ -496,17 +501,18 @@ module tb;
   end endtask
 
   // ---- Packed SINGLE (one channel, interleave on, slow rate, no peak): the record holds group a
-  // of the converter pair only, and so must the trigger (docs/32-frontend.md, docs/47-record-contract.md). CH1 pins =
-  // group a, CH2 pins = group b. The groups are different ramps: a chip that records and triggers
-  // on b would still show a ramp (the window is placed relative to the trigger), only the shape
-  // tells a from b. Group a: one code per PK_RUN = 3 intervals (PK_STEP clocks). Group b: one code
-  // per PK_RUN_B = 2 intervals, so b reaches the level first (a trigger that also judges b fires
-  // early). PK_RUN = 3 puts the code steps at every position of a word, not only at its start, so
-  // a low / high byte swap or a sample in both bytes changes a sample. The trigger sample is the
-  // interval where group a reaches the level 16. The window has PK_WIN samples and begins PK_TRIG
-  // samples before it, so sample j reads 16 + floor((j - PK_TRIG) / PK_RUN) (pk_a; group b: pk_b):
-  // sample PK_TRIG reads 16, the one before it 15. The element = two intervals (docs/47 section
-  // 7.3): word w holds the samples 2w (low byte) and 2w + 1.
+  // of the converter pair only, and so must the trigger (docs/32-frontend.md,
+  // docs/47-record-contract.md). CH1 pins = group a, CH2 pins = group b. The groups are different
+  // ramps: a chip that records and triggers on b would still show a ramp (the window is placed
+  // relative to the trigger), only the shape tells a from b. Group a: one code per PK_RUN = 3
+  // intervals (PK_STEP clocks). Group b: one code per PK_RUN_B = 2 intervals, so b reaches the
+  // level first (a trigger that also judges b fires early). PK_RUN = 3 puts the code steps at every
+  // position of a word, not only at its start, so a low / high byte swap or a sample in both bytes
+  // changes a sample. The trigger sample is the interval where group a reaches the level 16. The
+  // window has PK_WIN samples and begins PK_TRIG samples before it, so sample j reads 16 + floor((j
+  // - PK_TRIG) / PK_RUN) (pk_a; group b: pk_b): sample PK_TRIG reads 16, the one before it 15. The
+  // element = two intervals (docs/47 section 7.3): word w holds the samples 2w (low byte) and 2w +
+  // 1.
   localparam PK_RUN = 3, PK_RUN_B = 2, PK_STEP = 4 * PK_RUN, PK_STEP_B = 4 * PK_RUN_B;
   localparam PK_WIN = 64, PK_TRIG = 32, PK_PRE = 64, PK_POST = 64;
   reg pk_run = 0;
@@ -573,7 +579,8 @@ module tb;
 `endif
 
 `ifndef UT
-  // ---- LCD pads, sampled at the falling pixel clock edge. The pad order of RGB565 bit 0 .. 15 is typed here: B0..B4 =
+  // ---- LCD pads, sampled at the falling pixel clock edge. The pad order of RGB565 bit 0 .. 15 is
+  // typed here: B0..B4 =
   // lcd_3 lcd_4 lcd_8 lcd_7 lcd_14, G0..G5 = lcd_15 lcd_17 lcd_16 lcd_0 lcd_19 lcd_2, R0..R4 =
   // lcd_1 lcd_6 lcd_10 lcd_5 lcd_9; hsync lcd_12, vsync lcd_11, data enable lcd_13 (docs/43, pin
   // table). The frame of the graticule is drawn in 0x4A69; its top edge is a run of 302 pixels in a
@@ -654,7 +661,8 @@ module tb;
   end endtask
 `endif
 
-  // ---- Pad rows. Every pad order below is typed here from the board wiring (docs/09 pin names), not read from the design.
+  // ---- Pad rows. Every pad order below is typed here from the board wiring (docs/09 pin names),
+  // not read from the design.
   // DAC: code bit k leaves on pad dac_d<n>, k = 0 .. 13 -> n = 0 1 7 13 6 10 5 12 4 9 3 8 2 11
   function [13:0] dac_pads_of(input [13:0] code); begin
     dac_pads_of = 14'h0;
@@ -1029,10 +1037,10 @@ module tb;
 `endif
   end endtask
   task span_rows; begin
-    // interface v3 status / events from the blocks (docs/46-register-map.md; top.py wiring): span_ptr 0 + one
-    // span_data word + the swap strobe -> status [6] span_pending until the next LCD frame start
-    // (polled, <= one frame), then events [2] span_swap (W1C); overlay_ptr 19200 (past its stream)
-    // -> events [4] stream_overrun
+    // interface v3 status / events from the blocks (docs/46-register-map.md; top.py wiring):
+    // span_ptr 0 + one span_data word + the swap strobe -> status [6] span_pending until the next
+    // LCD frame start (polled, <= one frame), then events [2] span_swap (W1C); overlay_ptr 19200
+    // (past its stream) -> events [4] stream_overrun
     wr(`R_EVENTS, 16'hFFFF);
     wr(`R_SPAN_PTR, 16'h0000); wr(`R_SPAN_DATA, 16'h0A05); wr(`R_CMD_SPAN_SWAP, 16'h0001); #200;
     rd(`R_STATUS, q); chk(q[6] === 1'b1, "status [6] span_pending after span_ptr + span_data + cmd_span_swap");

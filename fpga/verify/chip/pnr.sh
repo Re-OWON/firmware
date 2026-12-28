@@ -1,10 +1,12 @@
 #!/bin/bash
 # Whole-chip place and route + bitstream + timing (cwd = the tree root, a fresh copy of the tree):
-# emit chip.v, per seed flow_seed.sh + flow_build.sh, then the per-seed gates, pll_post.py, sta_names.py.
+# emit chip.v, per seed flow_seed.sh + flow_build.sh, then the per-seed gates, pll_post.py,
+# sta_names.py.
 #   bash fpga/verify/chip/pnr.sh [SEED...]   (default seeds 1-6, run in parallel)
-# Needs HDS_BUILD=<4 hex digits of the image commit>; HDS_IMAGE=product|debug|unit (default product).
-# Per seed: fpga/build/pnr/runs/s7pnr_s<SEED>/pnr_verdict.txt = PASS or FAILED; exit code 0 = every seed passed.
-# Own sources only. Flow, knobs (env) and the netlist per fork: chip/README.md.
+# Needs HDS_BUILD=<4 hex digits of the image commit>; HDS_IMAGE=product|debug|unit (default
+# product). Per seed: fpga/build/pnr/runs/s7pnr_s<SEED>/pnr_verdict.txt = PASS or FAILED; exit code
+# 0 = every seed passed. Own sources only. Flow, knobs (env) and the netlist per fork:
+# chip/README.md.
 set -u
 case "${HDS_BUILD:-}" in [0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]) ;;
   *) echo "PNR refused: HDS_BUILD='${HDS_BUILD:-}' not 4 hex digits (the first 4 hex digits of the image commit, register 0x06)"; exit 1;; esac
@@ -27,9 +29,10 @@ fi
 # the yosys fork (set up by yosys_fork, sourced below) tracks ABC bits by (name, index), so the
 # netlist needs no \x[k] rename
 . toolchain/nextpnr_eg4/yosys_fork.sh
-# our pad_clk (fpga/verify/chip/pad_clk.txt; nextpnr takes -o pad_clk only once) clock constraints: emit.py writes $O/clocks.sdc from the clock table
-# (fpga/hds307s/clock_table.py); every PLL output with a load, the oscillator pin and the bus write
-# strobe. A recorded netlist brings its own clocks.sdc (its net names belong to it)
+# our pad_clk (fpga/verify/chip/pad_clk.txt; nextpnr takes -o pad_clk only once) clock constraints:
+# emit.py writes $O/clocks.sdc from the clock table (fpga/hds307s/clock_table.py); every PLL output
+# with a load, the oscillator pin and the bus write strobe. A recorded netlist brings its own
+# clocks.sdc (its net names belong to it)
 [ -s $O/clocks.sdc ] || { echo "PNR FAILED (no $O/clocks.sdc: emit.py chip writes it; a recorded netlist needs the one of its job)"; exit 1; }
 for N in $(sed -n 's/^create_clock .*get_nets \(.*\)\]$/\1/p' $O/clocks.sdc | sed 's/.*\.//'); do
   grep -qE "wire $N;|input $N;" $O/chip.v || { echo "PNR FAILED (constrained net $N is not in chip.v)"; exit 1; }
@@ -147,7 +150,8 @@ export PNR_LUT=$EG4_LUT
 export ABC=$YOSYS_ABC; [ -x "$ABC" ] || { echo "no yosys-abc beside $YOSYS"; exit 1; }
 # no anlogic_fixcarry (it splits carry chains into fabric re-entries, worse timing); eg4_legalize
 # keeps chains whole
-# + carry taps (EG4 arch support). No own -o router2_set: router2 defaults + flow_build.sh's -o router2_set=stopIter=300 (PNR_STOPITER; the fork's own default is 0)
+# + carry taps (EG4 arch support). No own -o router2_set: router2 defaults + flow_build.sh's
+# -o router2_set=stopIter=300 (PNR_STOPITER; the fork's own default is 0)
 echo "PNR synth knobs: PNR_LUT=$PNR_LUT EG4_ABC9=$EG4_ABC9 abc=$ABC tdt=upstream r2=upstream"
 # every flow knob + tool version ("DEVIATIONS: ..." line), appended to each seed's stamp.txt below;
 # the image packaging step prints it and refuses a knob set that differs from the live image's
@@ -170,8 +174,8 @@ echo "PNR $DEV"
 # unit-test images (HDS_IMAGE=unit, docs/44) check the TDC cells on synth.json before placement
 # (flow_build.sh)
 touch $O/pnr_start
-# emitted-RTL sums of this job's own tree (tool versions on the first line) = the package's emit_sums.txt
-# (the packaging step copies it)
+# emitted-RTL sums of this job's own tree (tool versions on the first line) = the package's
+# emit_sums.txt (the packaging step copies it)
 bash fpga/verify/emit_sums_tree.sh $O/emit_sums.txt . > $O/emit_sums.log 2>&1 &
 SUMS_PID=$!
 # the synthesis is seed-independent -> SYNTH_CACHE (flow_build.sh) = one yosys + legalize per job,

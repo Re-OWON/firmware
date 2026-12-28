@@ -1,14 +1,14 @@
 #!/bin/bash
 . toolchain/heavy_guard.sh   # heavy-job guard (one implementation)
 # Build of one place-and-route seed (cwd = the tree root; called by chip/flow_seed.sh, not by hand):
-#   chip.v -> yosys (eg4_synthopt, abc LUT sizes PNR_LUT) -> eg4_legalize -> nextpnr (free placement:
-#   pads by the pin list pins.csv only, no BEL file) -> prjeagle.bitgen -> decode -> hdssim netlist fpga/build/pnr/hdssim/hds_NAME.v
-#   flow_build.sh NETLIST.v OUTDIR NAME
+#   chip.v -> yosys (eg4_synthopt, abc LUT sizes PNR_LUT) -> eg4_legalize -> nextpnr (free
+#   placement: pads by the pin list pins.csv only, no BEL file) -> prjeagle.bitgen -> decode ->
+#   hdssim netlist fpga/build/pnr/hdssim/hds_NAME.v
+#   usage: flow_build.sh NETLIST.v OUTDIR NAME
 # Own sources: pad keys = fpga/hds307s/pins.py pad_table() via chip/pins_elec.py (pins.txt +
-# pads.json for prjeagle.bitgen --pads); header = own header script hds307s_header
-# ($W/params_own.json). No configuration of another device is read. env
-# (pnr.sh): NPNR DB META YOSYS ABC TIMEBIN PNR_LUT NPNR_ARGS, opt. SYNTH_CACHE, HDS_IMAGE,
-# PNR_STOPITER, EG4_* knobs
+# pads.json for prjeagle.bitgen --pads); header = hds307s_header ($W/params_own.json); no
+# configuration of another device is read. env (set by pnr.sh): NPNR DB META YOSYS ABC TIMEBIN
+# PNR_LUT NPNR_ARGS, optional SYNTH_CACHE, HDS_IMAGE, PNR_STOPITER, EG4_* knobs
 GTIME=/usr/bin/time; [ -x $GTIME ] || GTIME=$(command -v time)   # NixOS: GNU time from PATH
 set -e
 NL=$1; W=$2; NAME=$3; EMIT=$1
@@ -133,7 +133,7 @@ cat $W/bitgen.log
 # decode (dump, tiles, nl); the decode that pll_post.py judges is tied by content to the fpga.bin
 # that gets packaged (--sha: sha beside the dump)
 python3 toolchain/bitstream/eg4_decode.py $W/fpga.bin $W --sha
-# the global-clock list of our own decoded image (nets through a gclk_ctmux), not a list of another image
+# the global-clock list of our own decoded image (nets through a gclk_ctmux), no other image's list
 python3 fpga/verify/chip/gclk_from_nl.py $W/nl $W/gclk_drivers.json > $W/gclk.log || exit 1
 python3 -m prjeagle.verilog $DB_DIR $W/nl --pins toolchain/data/pins.csv --sim --top hds307s_fpga --pll-fin pll3=10.000,pll0=125.000 --names $(python3 toolchain/nextpnr_eg4/names.py $W/net_names.json $W/nl) \
   --gclk $W/gclk_drivers.json -o fpga/build/pnr/hdssim/hds_$NAME.v > $W/verilog.log 2>&1

@@ -1,9 +1,10 @@
 #!/bin/bash
 # One place-and-route seed of chip/pnr.sh (cwd = the tree root; called by pnr.sh, not by hand):
-#   flow_seed.sh NAME SEED [extra nextpnr args...]   -> fpga/build/pnr/runs/NAME (+ NAME.out / .args)
+#   flow_seed.sh NAME SEED [extra nextpnr args...]   -> fpga/build/pnr/runs/NAME (+ .out / .args)
 # flow_build.sh under timeout 3000, then the decoded STA with the clock names of the clock table
 # (sta.txt / sta.tsv); pll_post.py (pnr.sh) reruns it with the decoded PLL output names and rebuilds
-# sta_r.tsv / newfail.txt. env (pnr.sh): NPNR DB META TDF YOSYS ABC PNR_LUT, opt. SYNTH_CACHE, PNR_TD_KEYS=1
+# sta_r.tsv / newfail.txt. env (pnr.sh): NPNR DB META TDF YOSYS ABC PNR_LUT, opt. SYNTH_CACHE,
+# PNR_TD_KEYS=1
 # (writes keys.tsv for toolchain/nextpnr_eg4/td_keys_cmp.py; the fork must support -o td_keys)
 P=fpga/build/pnr; NAME=$1; SEED=$2; shift 2
 export TIMEBIN=$(type -P time || echo toolchain/nextpnr_eg4/notime.sh)
@@ -29,7 +30,7 @@ python3 -m prjeagle.sta.analyze --db $PRJEAGLE_DB $O/hds_thru.v $O/dec.sdf $STA_
 case $rc in 0|3) ;; *) echo "STA FAIL (prjeagle.sta.analyze rc=$rc: $O/sta.txt)"; tail -3 $O/sta.txt; exit 1 ;; esac
 grep -E "^clk_" $O/sta.txt | head -10
 # MCU bus pads: the clock analysis above has no pad path. Worst path from a pad to a register and
-# from a register or pad to a data pad, judged against the bus budget (docs/41-facade.md, Bus timing)
+# from a register or pad to a data pad, judged against the bus budget (docs/41-facade.md)
 python3 -m prjeagle.sta.analyze --db $PRJEAGLE_DB $P/hdssim/hds_$NAME.v $O/dec.sdf --io '^exmc_' > $O/bus_io.txt 2>&1 \
   || echo "BUS_IO FAIL (prjeagle.sta.analyze --io rc != 0: $O/bus_io.txt)"
 awk -f fpga/verify/chip/bus_io.awk $O/bus_io.txt

@@ -1,7 +1,8 @@
-# nextpnr forks of chip/pnr.sh PNR_FORK, read by chip/fork.sh (fork_get FORK COLUMN) and by the scripts
-# that name a fork; chip/pnr.sh also reads the nl and tar columns. TAB separated; the first non-# line is the header.
-# Binary = snap/<bin> of the nextpnr fork tree (not published), chip database = snap/<dbn>. Only forks in use are listed.
-# Columns pkg, hold, review, predict, default, nl, tar and the note: chip/README.md.
+# nextpnr forks of chip/pnr.sh PNR_FORK, read by chip/fork.sh (fork_get FORK COLUMN) and by the
+# scripts that name a fork; chip/pnr.sh also reads the nl and tar columns. TAB separated; the first
+# non-# line is the header. Binary = snap/<bin> of the nextpnr fork tree (not published), chip
+# database = snap/<dbn>. Only forks in use are listed. Columns pkg, hold, review, predict, default,
+# nl, tar and the note: chip/README.md.
 fork	dbn	bin	tar	pkg	hold	review	predict	default	nl	note
 fd34o	db-f92h2	w17fd34o	fd4_router2.patch	1	1	FD34O	250 + 92|40*|dx| + 91|38*|dy| ps (slope after 4 tiles	0	synth	+ PLL clkc premux-only global entry
 t1ry	db-f92h2	w17t1ry	nextpnr_eg4_core.patch	0	1	T1RY	250 + 92|40*|dx| + 91|38*|dy| ps (slope after 4 tiles	0	synth	t1rx + DFF const fold only for the no-op polarity + relation key with the full bus bit index (0 values change); behaviour may differ from opts (bitstream Y): fork_compare + regress_td

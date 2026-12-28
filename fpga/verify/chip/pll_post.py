@@ -3,11 +3,10 @@
 hds307s/; run by chip/pnr.sh and the packaging). Usage: pll_post.py RUN_DIR NAME META (META =
 eg4x20_meta.json of the run's chip database). Reads RUN_DIR (chip/pll_run.py, plus hds.v, dec.sdf,
 fpga.bin); writes sta.txt, sta.tsv, sta_r.tsv, newfail.txt, sta_domains.json, sta_loads.json,
-gclk_through.txt, hds_thru.v there. The rules need no reference design and decide;
-chip/pll_ref_cmp.py then compares with the reference designs that are there and fails on a
-difference. Last line "PLL_POST PASS <name>" with exit code 0: every rule ran and nothing failed.
-Else "PLL_POST FAILED ...", exit code 1; 2 = usage. "TD" / "TD-seen" in a line = the vendor tool
-(Tang Dynasty) builds that configuration; it appears in its output."""
+gclk_through.txt, hds_thru.v there. The rules need no reference design and decide; chip/pll_ref_cmp.py
+then compares with the reference designs that are there and fails on a difference. Last line
+"PLL_POST PASS <name>" (exit 0): every rule ran, nothing failed; else "PLL_POST FAILED ..." (exit 1,
+2 = usage). "TD" / "TD-seen" in a line = the vendor tool (Tang Dynasty) builds that configuration."""
 import hashlib
 import json
 import os
@@ -39,8 +38,8 @@ PAD_T7_NET = "pad_iol4_t_x20y71_1_di"        # decoded net of the oscillator pad
 CTL_PINS = r"(daddr_\d|di_\d|dclk|dcs|dwe|stdby|psclk|psclksel_\d|psdown|psstep|reset)$"
 
 
-# ---- rules: each prints its lines, counts its failures in the report and returns how many things it judged; None or 0
-# means that it did not run, which fails the seed (run_rules)
+# ---- rules: each prints its lines, counts its failures in the report and returns how many things
+# it judged; None or 0 means that it did not run, which fails the seed (run_rules)
 
 def pad_fault(run, pll):
     """why the vendor tool does not route this pad reference into refclk_11, "" if it does: a global

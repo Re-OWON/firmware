@@ -5,8 +5,7 @@ PERIOD in ns, a pair without a path fails), :sync (every path ends in a synchron
 :sync+ (as :sync, a pair without a path fails). Input: the --cross text of prjeagle.sta.analyze and
 the netlist it ran on:
     python3 fpga/verify/chip/cross_bound.py cross.txt hds.v CORE=LCD:154 LCD=CORE:sync
-Prints one line per pair and every failing path; last line CROSS_BOUND PASS|FAIL. Exit 0 = PASS, 1 =
-FAIL, 2 = usage.
+Prints one line per pair and every failing path; last line CROSS_BOUND PASS|FAIL (exit 2 = usage).
 What each spec requires and what is not judged: chip/README.md."""
 import collections
 import re

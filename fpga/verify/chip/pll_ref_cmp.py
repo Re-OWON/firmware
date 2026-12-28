@@ -116,7 +116,8 @@ class Refs:
             return None
         path, md5 = self.run.path("oracles/" + name), hashlib.md5(open(src,
             "rb").read()).hexdigest()
-        mark = path + "/src.md5"             # a rebuilt reference must not reuse the old decode
+        # a rebuilt reference must not reuse the decode of the file before
+        mark = path + "/src.md5"
         if not os.path.exists(path + "/nl/cells.json") or not os.path.exists(
             mark) or open(mark).read() != md5:
             os.makedirs(path, exist_ok=True)

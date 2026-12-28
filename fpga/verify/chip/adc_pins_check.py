@@ -1,13 +1,11 @@
 #!/usr/bin/env python3
-"""ADC pin order of the emitted chip: which pad feeds which sample bit, compared with the board
-wiring.
+"""ADC pin order of the emitted chip: which pad feeds which sample bit, as the board is wired.
     python3 -I adc_pins_check.py CHIP.v
 Follows every bit of the front end inputs `adc__a` (CH1) and `adc__b` (CH2) through the module
-instances to the rising-edge output q0 of an input register EG_LOGIC_IDDR and from its input d to
-the pin of the top module. BOARD is the wiring of the converters on the circuit board, not a copy of
-the design's table. That the front end computes with these inputs is shown by the simulation
-(tb_chip.v, signal path). As a proof that the check can fail, the same text with two pads exchanged
-is checked too and must be refused.
+instances to the output q0 of the input register EG_LOGIC_IDDR and from its input d to the top pin.
+BOARD is the wiring of the converters on the circuit board, not a copy of the design's table; the
+same text with two pads exchanged must be refused. That the front end computes with these inputs
+is shown by tb_chip.v (signal path).
 Last line ADC_PINS PASS or ADC_PINS FAIL (exit 1)."""
 import re
 import sys

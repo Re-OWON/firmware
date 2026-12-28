@@ -1,13 +1,12 @@
 #!/usr/bin/env python3
 """Hold at the registers clocked by the write strobe pad exmc_nwe (the reload trigger) on a routed
-design. Per register input: slowest path pad exmc_nwe -> clock pin, plus the hold time of the input,
-minus the fastest path from any other pad to that input. The bus master keeps data, address and NE0
-at least that long after NWE rises.
-    python3 fpga/verify/chip/nwe_hold.py NETLIST.v dec.sdf [LIMIT_NS]      (default 4.0; flow_seed.sh writes both files)
+design: per register input, the slowest path pad exmc_nwe -> clock pin plus the hold time of the
+input, minus the fastest path from any other pad to that input. The bus master keeps data, address
+and NE0 at least that long after NWE rises.
+    python3 fpga/verify/chip/nwe_hold.py NETLIST.v dec.sdf [LIMIT_NS]   (default 4.0; flow_seed.sh writes both)
     python3 fpga/verify/chip/nwe_hold.py --selftest
-Clock delays are the slow corner and data delays the fast corner of the same file, which is
-pessimistic. Prints one line per register input and the registers found; last line NWE_HOLD
-PASS|FAIL. No register, or one without a pad path = FAIL."""
+Clock delays are the slow corner, data delays the fast corner of the same file (pessimistic).
+Last line NWE_HOLD PASS|FAIL; no register found, or one without a pad path = FAIL."""
 import re
 import sys
 

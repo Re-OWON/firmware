@@ -1,7 +1,8 @@
 # chip checks
 
-Explanations moved out of the file headers of this folder. One section per file, in the words of
-the former header; a section is the long form of what the short header says.
+What each check of this folder proves, one section per file. The file header is the short form of
+its section. Names in capitals that a script reads or prints (PNR_*, HDS_*, NET_TERMS_CHECK, ...) are
+code and are written as the script has them.
 
 ### cdc_cross_check.py
 
@@ -63,8 +64,8 @@ Prints one line per pair and every failing path; last line CROSS_BOUND PASS|FAIL
 
 Global-clock driver list of our own decoded bitstream (prjeagle.netlist --out dir), for prjeagle.verilog --gclk (
 called by chip/flow_build.sh). A net is global when one of its decoded arcs sits in a gclk_ctmux tile (centre mux of the
-global network). The list comes from our image, not from the stock one (a stock list wraps our pad net in a fake
-EG_PHY_GCLK and the timing run is void).
+global network). The list comes from our own image, not from the vendor tool's reference decode (that list wraps
+our pad net in a fake EG_PHY_GCLK and the timing run is void).
 Known limits (a missed global = no list entry: the PLL / pad domain timing is void; a non-OUTS fabric clock is untimed
 either way, simulation is its check):
 - the decoder adds a VTK0 arc only for HSPXnL/R: a VTK0 clock used only in x=16 (VPBX) has no arc here;
@@ -84,8 +85,9 @@ pins of the chip with the net names of the board). A tree without them can run n
 Ball -> IOL site: pins.csv pad column P<side><n><letter> (prjeagle.padtable SIDE_XY: l x=0 y=n, r x=40 y=n,
 t x=n y=71, b x=n y=0; letter A..D = IOL0..3); net -> ball: pins.csv net column (the pins.txt flow_build.sh writes).
 Expected keys per ball: MODE + every PAD_KEYS value != UNSET, PULLUP included: eg4_bitgen keeps the cell's PULLMODE
-term. A bit decode (<run>/tiles/decoded.json, prjeagle.unpack_fast) has no PULLUP term (in no TD db
-expression, pins.py H-pad-pullup) and is not this checker's input. Compared keys: MODE + PAD_KEYS; register / mux keys (TSMUX, *DFFMODE,
+term. A bit decode (<run>/tiles/decoded.json, prjeagle.unpack_fast) has no PULLUP term (it is in no
+expression of the database of TD, the vendor tool) and is not this checker's input. HYPOTHESIS: the database
+sets no pull-up bit, so a pull-up needs no bit; the running image proves it (fpga/hds307s/pins.py). Compared keys: MODE + PAD_KEYS; register / mux keys (TSMUX, *DFFMODE,
 *DDRMODE, ...) are not electrical and not compared. A decoded IOL with an electrical term outside the expected balls FAILS.
 --damage NET:KEY=VAL alters one table value before the compare (damage case; must FAIL on a passing run).
 --selftest: synthetic decode built from the table (encoding = prjeagle.padtable io_settings regex 'PROPERTY(IOL<n>.<key>,<val>)'
@@ -98,19 +100,19 @@ Usage: pad_table_check.py DECODED.json [--damage NET:KEY=VAL] | --selftest
 Pad electrical keys from our own pad table (light; called by chip/flow_build.sh).
 pins.txt ("net ball" lines) gets IOTYPE / DRIVE / SLEWRATE / PULLMODE of fpga/hds307s/pins.py pad_table() per net (keys
 != UNSET, in pins.py PIN_FILE_KEYS order): nextpnr copies them onto the IOB / EG_PHY_PAD cells (fork
-uarch/eg4.cc:455-465) = the cell parameters eg4_bitgen writes, and the fork's PAD timing signature hits TD's learned
+uarch/eg4.cc) = the cell parameters eg4_bitgen writes, and the fork's PAD timing signature hits TD's learned
 pad keys. SRMODE is not written into the pin file (the fork would copy it onto the PAD cells, and the timing signature
 keeps register keys -> td_pad_nodata risk); the whole row incl. SRMODE goes to PADS.json for eg4_bitgen --pads.
 PADS.json: {ball: {"net", "MODE", IOTYPE, DRIVE, SLEWRATE, PULLMODE, SRMODE}} (UNSET = "-" = no term).
-Own sources only: the decoded stock config (not published) is checker-only (the pad drive check of the packaging step,
-pll_post.py, the comparison with a stored run), never read here.
+Own sources only: the decoded configuration of the vendor tool's reference image (not published) is read by checkers
+only (the pad drive check of the packaging step, pll_post.py, the comparison with a stored run), never here.
 Usage: pins_elec.py PINS.txt PADS.json [--from-csv PINS.csv]   (rewrites PINS.txt, writes PADS.json; one count line;
 --from-csv: PINS.txt is first written as the "net ball" lines of the rows of PINS.csv (the pin list) that have a net)
 
 ### tdc_cells.py
 
 Pre-placement gate of the unit-test image (docs/44; light; called by chip/flow_build.sh when
-HDS_IMAGE=unit): the TDC test structures survive synthesis as built. On the legalized synth.json of the unit image (HDS_IMAGE=unit): A1 / A3 / A5 = 16 distinct LUT4
+HDS_IMAGE=unit): the TDC test structures survive synthesis as built. On the legalized synth.json of the unit image: A1 / A3 / A5 = 16 distinct LUT4
 cells driving ut_tdc_lut0..7 / ut_tdc_fan0..3 / ut_tdc_dsplut0..3, 64 distinct DFF driving ut_tdc_fanI_loadJ, 6 distinct DFF driving
 ut_tdc_cap_{half,lut,carry,fan,bram,dsp,ref} with 6 distinct D nets (half and ref both take the launch net by design: A0 differs
 only in its falling-edge clock), ut_tdc_carry top bit from a carry chain of >= 24 legalized carry slices (2 bits each,
@@ -155,7 +157,8 @@ address bits scrambled the LCD of every rebuilt image).
         operand is data: counted as INFO only (zero-extension of a narrow operand cannot be told from used data).
       pad (EG_PHY_PAD / IOB): rst unless OUTRSTMUX or INRSTMUX is RST; do unless MODE is OUT / BI / BIDIR; ts unless MODE is
         BI / BIDIR.
-    PLL control inputs are driven on purpose (OPEN-1 rule) and not counted. Above 0 = FAIL.
+    PLL control inputs are driven on purpose (the chip reads an open primitive input as 1) and not counted.
+    Above 0 = FAIL.
 (c) START CONTENT of the block RAMs (9K and 32K). The cell's INIT_xx / INITP_xx parameters of synth.json must equal the memory
     block the decoder dumped from fpga.bin (RUN_DIR/dump/bram/t0_id<N>.bin, written by prjeagle.bitfile from the blocks of the
     bitstream itself, not the generator's own bram/ dir). N = the decoded SELECTOR(<blk>,RID,..) of the cell's block (the
@@ -166,12 +169,12 @@ address bits scrambled the LCD of every rebuilt image).
       32K cell: blocks N .. N+3 (N a multiple of 4), word k of block j = INIT byte 1024 j + k, bit 8 = 0
     All 9 bits of every word are compared (the 8 content bits of a 32K word are the ones counted in the verdict line).
     A cell with no INIT_xx / INITP_xx parameter at all is NOT "content 0": the generator writes no block for it (prjeagle
-    bitgen.py lines 366-367 "cells without INIT get none; presence, not value, decides" and 409 "if not (init or initp or has):
-    continue", while the RID / WID selectors are still written, line 407) and the decoder dumps only the blocks present in the
-    bitstream (prjeagle bitfile.py line 202, "for t, i, m in r["mem"]"). So such a cell is "content not defined": FAIL when a
+    bitgen.py init_contents: "cells without INIT get none; presence, not value, decides" and the guard "if not (init or
+    initp or has): continue", while the RID / WID selectors are still written) and the decoder dumps only the blocks
+    present in the bitstream (prjeagle bitfile.py, the loop "for t, i, m in r["mem"]"). So such a cell is "content not defined": FAIL when a
     block of its id exists. An all-zero INIT with the parameters present = a zero block that must exist. A dumped block that
     no cell with INIT owns = FAIL. 0 cells compared (or no block dir given) = FAIL, never PASS.
-    (The decoder's own netlist writer, toolchain/bitstream/eg4_verilog.py bram_init_params lines 51-52 and 60, reads a missing
+    (The decoder's own netlist writer, toolchain/bitstream/eg4_verilog.py bram_init_params, reads a missing
     block file as 1024 zero words and writes no INIT parameter for all-zero content: in the decoded netlist "no INIT" and "zero
     INIT" look alike. This gate is stricter on purpose: it compares the presence of the block too.)
     (the verdict line prints cells, blocks and bits compared.)
@@ -193,12 +196,12 @@ fpga/build/pnr/runs/; netlists fpga/build/pnr/hdssim/hds_<NAME>.v).
 Per seed: fpga/build/pnr/runs/s7pnr_s<SEED>/pnr_verdict.txt = PASS or FAILED; exit code 0 = every
 seed passed. Own sources only: pad table fpga/hds307s/pins.py pad_table()
 (chip/pins_elec.py -> pins.txt + pads.json -> prjeagle.bitgen --pads), own bitstream header script
-hds307s_header, per-seed gate chip/pad_table_check.py. Knobs (env): PNR_NO_STOCK_REF=1 (no failing endpoint allowed, below),
+hds307s_header, per-seed gate chip/pad_table_check.py. Knobs (env): PNR_NO_STOCK_REF=1 (no reference STA table: no failing endpoint is allowed),
 PNR_FORK (nextpnr fork, list below), PNR_STOPITER (router2/stopIter, default 300; the fork's own
 default is 0), PNR_LUT, EG4_ABC9, EG4_RIPPLE_SLICE, PNR_HEAPCFG,
 PNR_PREDICT, HDS_IMAGE=unit (unit-test image); diagnosis only: PNR_HEAP_TW, PNR_HEAP_BETA,
 PNR_NEG_NOPAD, IOL_REF. Netlist per fork: forks.tsv column nl -> PNR_NL for flow_build.sh: synth =
-nextpnr reads synth.json of eg4_legalize (every row before ec25787n1s0); synth0 = it reads the
+nextpnr reads synth.json of eg4_legalize (every row of the table before ec25787n1s0); synth0 = it reads the
 yosys output synth0.json and the fork's pack() legalizes (pack.cc legalize(), the C++ port of
 eg4_legalize) with the EG4_RIPPLE_SLICE / EG4_NO_RIPPLE_FF / EG4_LUTG knobs as -o options. Image
 (required): HDS_BUILD=<4 hex digits of the image commit> (register 0x06; refused when unset),
@@ -208,7 +211,7 @@ line (image=..., build=...).
 
 ### forks.tsv
 
-nextpnr forks of chip/pnr.sh PNR_FORK: ONE table read by chip/fork.sh (pnr.sh, the packaging script s7pkg
+nextpnr forks of chip/pnr.sh PNR_FORK: the table that chip/fork.sh reads (pnr.sh, the packaging script s7pkg
 and the scripts regress_td and eg4_nlflow of the build tools; docs/GLOSSARY.md) and the comparison with a stored run. TAB separated; the first non-# line
 is the header. Binary = snap/<bin> of the nextpnr fork tree, not published (lineage <bin>.src must name <tar>), chip database =
 snap/<dbn>. Each fork = its predecessor + the change in the note column; only forks still in use are listed (the default, forks a
@@ -218,13 +221,13 @@ pkg=1: the packaging script s7pkg may package a run of this fork; hold=1: it als
 column 7 (TOKEN): a recorded adoption review of TOKEN is needed before an image (a fork change is reviewed first).
 predict = the delay estimate in the [timing3] log line of a run without PNR_PREDICT (pnr.sh checks it); default=1: the PNR_FORK default.
 nl = the netlist nextpnr reads (chip/flow_build.sh, env PNR_NL from pnr.sh): synth = synth.json of eg4_legalize
-(every row before ec25787n1s0, as before); synth0 = the yosys output synth0.json, legalized by the fork's own pack() (nextpnr
+(every row before ec25787n1s0); synth0 = the yosys output synth0.json, legalized by the fork's own pack() (nextpnr
 fork pack.cc legalize(), the C++ port of eg4_legalize) with the flow's legalize knobs as -o options; the binary must have
 the [legalize] port (rows made by fork_build). eg4_legalize still runs on synth0 (synth.json = checker input; its legalize.log
 lines must equal the fork's 'legalize:' lines). fork_get_bin finds the FIRST row of a binary (ec25787n1 for fkec25787n1).
 tar column: a lineage TOKEN that pnr.sh greps in snap/<bin>.src, NOT a repo file (fork-version=<git describe of the fork> = a fork built by fork_build;
 fd4_router2.patch / nextpnr_eg4_core.patch = the patch names written in the .src files of the build host's fork snapshots; neither patch
-file exists in the repo any more); do not rename a token without rewriting the .src files there.
+file is in the repo); do not rename a token without rewriting the .src files there.
 
 ### verify.sh
 
@@ -255,7 +258,7 @@ rd; the board swaps data bits 13 and 14 on the way to the pads) and, in the prod
 two analog-to-digital converters (task adc_rows: the signal path from the ADC pins to the bus).
 
 Images, one per define (regmap_v3.IMAGE_KINDS):
-  none      product image: the debug rows 0x91-0x9F (page 1) is absent (read 0, writes ignored); the
+  none      product image: the debug rows 0x91-0x9F (page 1) are absent (read 0, writes ignored); the
             screenshot rows 0x60-0x65 answer
   -DTEST    test image (emitted with HDS_IMAGE=debug): page 1
   -DUT      unit-test image (HDS_IMAGE=unit): product + timing test bank
@@ -264,3 +267,13 @@ Images, one per define (regmap_v3.IMAGE_KINDS):
 +adc_bit_stuck (product image, also with -DNETLIST): the pad of CH1 bit 3 stays 0; the run ends
 after the signal path rows. The last line is RESULT ok=<checks passed> bad=<checks failed>, or
 TIMEOUT for a void run.
+
+### mk_held_vh.py
+
+Not seen by the held-register list: the output registers of memories and of hard blocks (RAM, multiplier). They have
+no reset either; what they feed is a register with a reset or data under a valid bit.
+
+### bus_io.awk
+
+Bus timing of the MCU pads. The data sheet (GD32F303xB Rev 1.1, table 4-40) asks for the read data 32.2 ns before NOE
+rises; NOE rises 117 ns after its fall, so data at 84.5 ns would still do. The limit of the check is 75 ns (DATA_MAX).

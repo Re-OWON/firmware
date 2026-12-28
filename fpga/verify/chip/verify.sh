@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# Whole chip on its pins: tb_chip.v on the emitted chip of three images (regmap_v3.IMAGE_KINDS), damages,
-# the ADC pin order (adc_pins_check.py), quick synthesis against the block RAM and multiplier budget of the EG4X20.
-# Variants: product = default emit; test = HDS_IMAGE=debug; unit = HDS_IMAGE=unit. Damages: damages.tsv; checks per run: checks.tsv.
-# Exit 0 only when the last line is `VERDICT chip PASS ...` (format: fpga/verify/README.md; others: FAIL, FAIL-budget, FAIL-synth).
-# Run from the directory that holds fpga/ and toolchain/:   AMARANTH_PY=<python with amaranth> bash fpga/verify/chip/verify.sh
-# Netlist mode (NETLIST_V=<netlist> HDS_BUILD_NL=<build word>): only the pin and bus rows on the netlist after place
-# and route (chip/pnr.sh); last line `VERDICT chip-netlist PASS|FAIL-sim|FAIL-mboot|FAIL-dmg ...`. See chip/README.md.
+# Whole chip on its pins: tb_chip.v on the emitted chip of three images (regmap_v3.IMAGE_KINDS),
+# damages, the ADC pin order (adc_pins_check.py), quick synthesis against the block RAM and
+# multiplier budget of the EG4X20. Variants: product = default emit; test = HDS_IMAGE=debug; unit =
+# HDS_IMAGE=unit. Damages: damages.tsv; checks per run: checks.tsv. Exit 0 only when the last line
+# is `VERDICT chip PASS ...` (format: fpga/verify/README.md; others: FAIL, FAIL-budget, FAIL-synth).
+# Run from the directory that holds fpga/ and toolchain/, AMARANTH_PY = a python with amaranth.
+# Netlist mode (NETLIST_V=<netlist> HDS_BUILD_NL=<build word>): only the pin and bus rows on the
+# netlist after place and route (chip/pnr.sh); last line `VERDICT chip-netlist PASS|FAIL-...`.
 set -e
 B=chip; O=fpga/build/verify_$B; V=fpga/verify/$B; mkdir -p $O/base $O/synth
 . fpga/verify/lib.sh; . fpga/verify/damage.sh
@@ -72,8 +73,8 @@ bash $V/flow_build_test.sh || PINS=FAIL
 python3 -I $V/cross_bound_test.py || PINS=FAIL
 simok "$SOK" "$SBAD" && simok "$TOK" "$TBAD" && simok "$UOK" "$UBAD" && [ "$DMG_OK" = 1 ] && [ $PINS = PASS ] && R=PASS || R=FAIL
 # budget of the EG4X20 per image: 64 BRAM9K, 16 BRAM32K, 32 MULT18, 19600 LUT4 and 19600 flip-flops
-# (docs/31-interfaces.md); no LUT at all = no usable synthesis (unless the tree has no synthesis tools:
-# synth=not-run, all counts 0)
+# (docs/31-interfaces.md); no LUT at all = no usable synthesis (unless the tree has no synthesis
+# tools: synth=not-run, all counts 0)
 budget() {
   mkdir -p $O/synth_$1; cat $O/good_$1/$B.v > $O/synth_$1/hds307s_fpga.v
   synth $O/synth_$1 hds307s_fpga; cp $O/synth.txt $O/synth_$1.txt
