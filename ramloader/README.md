@@ -247,12 +247,15 @@ original flag, in this order; each is cut from the backup of that same unit, and
   ends with `CrcMismatch` (detail = the CRC-32 found). Its WRITE is `NotReady` unless a WRITE of stream 2 has finished
   since this loader started and no APP write erased anything since, and while another area is unfinished; it is
   `ImageChanged` when the loader's code is not the one of its start. The host therefore always sends 1, 2, 3.
+  It replaces our bootloader, or goes on where its own write stopped (page 0 holds the start code or starts nothing);
+  over any other bootloader, the original one included, a stream that would change a byte is `ReadOnly`.
 - The WRITE of stream 3 first gives page 0 the start code of the original app (`app_start`, as COMMIT does over the
   original bootloader). Then each page that differs is written: below 0x08006000 through `swap` (compared at once), up to
   0x0800C800 as a page of the app area. Then the whole range is read back with the new page 0 from RAM, and page 0 is
   written last. A fault leaves the start code (after a failed last page 0 it is written again), BOOT `unfinished`, and
   the same CHECK and WRITE can be sent again.
-- A stream whose bytes are all in the flash already writes nothing and passes on any layout. So after a power cut
+- A stream whose bytes are all in the flash already writes nothing and passes on any layout; it opens no area of a
+  layout that is not ours. So after a power cut
   anywhere the host starts the loader again and sends 1, 2, 3 once more: what is there costs no write, the rest is done.
 
 What a power cut leaves:

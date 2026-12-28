@@ -262,14 +262,19 @@ impl<'a, D: Device> Engine<'a, D> {
         if self.ours() {
             return Layout::Ours;
         }
-        let begun = self.unfinished.contains(Area::Boot);
-        let (chip, _) = self.device.boot_parts();
-        let starts_app = |start: [u32; app_start::WORDS]| swap::page_0_starts(chip, &start);
-        if begun || app_start::page_0(chip).is_some_and(starts_app) || formats::is_original(chip) {
+        if self.boot_begun() || formats::is_original(self.device.boot_parts().0) {
             Layout::Original
         } else {
             Layout::Unknown
         }
+    }
+
+    /// A write of the bootloader over another layout has begun: a fault left BOOT unfinished, or
+    /// page 0 holds the start code of the original app.
+    fn boot_begun(&mut self) -> bool {
+        let (chip, _) = self.device.boot_parts();
+        let starts_app = |start: [u32; app_start::WORDS]| swap::page_0_starts(chip, &start);
+        self.unfinished.contains(Area::Boot) || app_start::page_0(chip).is_some_and(starts_app)
     }
 
     /// The device, for the loader's main loop (power key, watchdog).

@@ -1,6 +1,7 @@
 //! Host tests of the way back to the original firmware: its app as a flagged APP stream, with a
 //! power cut at every flash operation, and each refusal of the flag, the range, the CRC, the
-//! vectors and a page 0 without a bootloader. Its bootloader, the last stream, is in `boot`.
+//! vectors and a page 0 without a bootloader. Its bootloader, the last stream, is in `boot`; the
+//! refusals all three streams share are in `refusals`, a layout that is not ours in `foreign`.
 
 use super::double::{Fake, LOADER_IMAGE, OpKind, Torn, zlib};
 use super::tests::{Bytes, app_image, check, pattern, prove, ready, write};
@@ -11,6 +12,8 @@ use crate::protocol::{Area, Chunk, DATA_MAX, Handler, ORIGINAL, Reason, Reply, R
 use std::boxed::Box;
 
 mod boot;
+mod foreign;
+mod refusals;
 
 type Loader = Engine<'static, Fake>;
 type Answer = Result<Stage, (Reason, u32)>;

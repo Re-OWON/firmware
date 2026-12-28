@@ -292,7 +292,7 @@ impl<'a, D: Device> Engine<'a, D> {
             return Err(refuse(Reason::FlashFault, 0));
         }
         if shape == Shape::OriginalBoot {
-            return self.original_boot_gate().map(|()| equal);
+            return self.original_boot_gate(equal).map(|()| equal);
         }
         // An image that is in the flash already is not written, so it needs no permission: a way
         // back that a power cut stopped is repeated from its first stream, whatever layout the cut
@@ -313,10 +313,16 @@ impl<'a, D: Device> Engine<'a, D> {
     }
 
     /// The original bootloader goes over ours and over the start of our app area, so no rule of
-    /// the area table covers it. While it is written page 0 hands a reset to the original app:
-    /// that app must be whole (`original_app`), no other area half written (as for COMMIT) and
-    /// the loader's own image as it started.
-    fn original_boot_gate(&mut self) -> Result<(), Refuse> {
+    /// the area table covers it: it replaces our bootloader or goes on where its own write stopped
+    /// (`boot_begun`, or a page 0 that starts nothing), and leaves any other bootloader alone,
+    /// also behind an original app that was there already. While it is written page 0 hands a
+    /// reset to the original app: that app must be whole (`original_app`), no other area half
+    /// written (as for COMMIT) and the loader's own image as it started.
+    fn original_boot_gate(&mut self, equal: bool) -> Result<(), Refuse> {
+        let replaces = equal || self.ours() || self.boot_begun();
+        if !replaces && swap::bootloader_starts(self.device.boot_parts().0) {
+            return Err(refuse(Reason::ReadOnly, 0));
+        }
         let mut others = self.unfinished;
         others.remove(Area::Boot);
         if !self.original_app || !others.is_empty() {
