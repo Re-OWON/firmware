@@ -161,8 +161,7 @@ fn goal_step_presses_settles_reaches_gives_up() {
     assert_eq!(d.goal_step(&auto), crate::range_plan(auto.state()));
 }
 
-/// REL comes from the frame flag (b7 bit 6) only, no app-kept state, until a unit check shows
-/// whether a REL press changes the reading.
+/// REL comes from the frame flag (b7 bit 6) only; the app keeps no state of its own.
 #[test]
 fn rel_from_frame_flag_only() {
     let mut d = running();
@@ -338,7 +337,7 @@ fn stats_off_collects_nothing_and_on_tracks_min_max_avg() {
     assert_eq!(d.stats.n, 3);
 }
 
-/// APP-181: a frame while the link is Off (no entry, or left) changes nothing and queues no press.
+/// A frame while the link is Off (no entry, or left) changes nothing and queues no press.
 #[test]
 fn a_frame_while_the_link_is_off_does_nothing() {
     let mut d = Session::new();
@@ -471,8 +470,8 @@ fn one_range_kick_per_settle_time_after_a_set() {
     }
 }
 
-/// A chip key (or a `:DMM` set) between the reload and the first measuring frame is the newer
-/// wish: the resume of the old function and range must not undo it nor press RANGE on it.
+/// A chip key (or a `:DMM` set) between the reload and the first measuring frame is the newer wish:
+/// the resume of the old function and range must not undo it nor press RANGE on it.
 #[test]
 fn a_key_after_a_reload_cancels_the_resume() {
     let dcv_manual = pl(3, 2, 1234, 0x10, 0x01, 0, 0); // DC V, manual range 2
@@ -513,7 +512,7 @@ fn restart_after_reload_needs_the_dmm_open() {
     assert_eq!(d.frame(&DCV), None);
 }
 
-/// APP-182: auto range stepping Ohm -> kOhm keeps the minimum (the unit family is the key).
+/// Auto range stepping Ohm -> kOhm keeps the minimum (the unit family is the key).
 #[test]
 fn stats_keep_extremes_across_unit_scale_of_one_quantity() {
     let mut d = running();
@@ -530,8 +529,7 @@ fn stats_keep_extremes_across_unit_scale_of_one_quantity() {
     assert_eq!((min, max), (sv(1200, 1, Unit::Ohm), sv(10000, 1, Unit::Ohm)));
 }
 
-/// APP-177: a reload keeps the Hold and the Min / Max / Average, and a second reload before the
-/// first
+/// A reload keeps the Hold and the Min / Max / Average, and a second reload before the first
 /// reading keeps the function and range of the first.
 #[test]
 fn restart_after_reload_keeps_hold_stats_and_survives_a_second_reload() {
@@ -560,9 +558,9 @@ fn restart_after_reload_keeps_hold_stats_and_survives_a_second_reload() {
     assert!(p.steps().contains(&crate::Step::Pattern(crate::Pattern::MilliV)), "{:?}", p.steps());
 }
 
-/// APP-180: the frames that arrive while the automatic RANGE press runs (still range 0) do not
-/// queue a second press; the press is retried after `SWITCH_SETTLE_FRAMES` frames, and a frame off
-/// range 0 clears the wait.
+/// The frames that arrive while the automatic RANGE press runs (still range 0) do not queue a
+/// second press; the press is retried after `SWITCH_SETTLE_FRAMES` frames, and a frame off range 0
+/// clears the wait.
 #[test]
 fn range_kick_is_not_repeated_while_the_press_settles() {
     let low0 = pl(1, 0, 5, 0x03, 0x02, 0, 0);
@@ -581,8 +579,8 @@ fn range_kick_is_not_repeated_while_the_press_settles() {
     );
 }
 
-/// Case B: another function whose first frame is an overload restarts the statistics
-/// (no old 5.000 V value is left to be shown with an Ohm unit); also Continuity and Diode.
+/// Case B: another function whose first frame is an overload restarts the statistics (no old 5.000
+/// V value is left to be shown with an Ohm unit); also Continuity and Diode.
 #[test]
 fn stats_restart_when_the_first_frame_of_another_function_is_ol() {
     let ohm_ol = pl(0xB, 5, 0xFFFF, 0x00, 0x01, 0x20, 0);
@@ -603,8 +601,8 @@ fn stats_restart_when_the_first_frame_of_another_function_is_ol() {
     }
 }
 
-/// Case A: an overload frame of the same quantity (the chip ranged up) joins
-/// nothing, restarts nothing and leaves the unit and the decimals of the values alone.
+/// Case A: an overload frame of the same quantity (the chip ranged up) joins nothing, restarts
+/// nothing and leaves the unit and the decimals of the values alone.
 #[test]
 fn stats_keep_values_unit_and_decimals_over_an_ol_range_up() {
     let mut d = running();
@@ -627,15 +625,15 @@ fn stats_ol_frame_without_a_unit_keeps_the_family() {
     assert_eq!((d.stats.unit(), d.stats.exp()), (before.unit(), before.exp()));
 }
 
-/// `Session` is Copy and the SCPI message copies it: the unit and the decimals of the values
-/// fit the padding of `Stats` (35 of 40 bytes): no RAM added.
+/// `Session` is Copy and the SCPI message copies it: the unit and the decimals of the values fit
+/// the padding of `Stats` (35 of 40 bytes): no RAM added.
 #[test]
 fn stats_keep_their_size() {
     assert_eq!(size_of::<Stats>(), 40);
 }
 
-/// -1.2345 A, then 1.000 uA of the same function and input (the unit of the reading is set by
-/// hand: the chip's input fixes it, so the frames alone never mix them): the minimum is not cut.
+/// -1.2345 A, then 1.000 uA of the same function and input (the unit of the reading is set by hand:
+/// the chip's input fixes it, so the frames alone never mix them): the minimum is not cut.
 #[test]
 fn stats_negative_a_against_ua_is_not_cut() {
     let mut d = running();
@@ -657,8 +655,8 @@ fn sv(count: i32, exp: u8, unit: Unit) -> StatValue {
 }
 
 /// Every pairing of a latest unit and an earlier value of its family: the shown count never exceeds
-/// `MAX_COUNT` and keeps its value to the shown decimals; the text is short for the buffer and
-/// for the screen column (see ui `stats_texts_fit_their_column`).
+/// `MAX_COUNT` and keeps its value to the shown decimals; the text is short for the buffer and for
+/// the screen column (see ui `stats_texts_fit_their_column`).
 #[test]
 fn stats_shown_count_fits_and_keeps_the_value() {
     for latest in ALL_UNITS {
@@ -706,8 +704,8 @@ fn stats_shown_count_fits_and_keeps_the_value() {
     }
 }
 
-/// Literal values over each step of a unit family (the pairing test uses the same `key_of` on
-/// both sides): 25.00 of the smaller unit and 1.000 of the next show as 0.025 and 1.000 of it.
+/// Literal values over each step of a unit family (the pairing test uses the same `key_of` on both
+/// sides): 25.00 of the smaller unit and 1.000 of the next show as 0.025 and 1.000 of it.
 #[test]
 fn stats_shown_across_each_family_step_in_literal_values() {
     let steps = [
@@ -789,7 +787,7 @@ fn restart_after_reload_resumes_the_function_a_set_asked_for() {
     let _ = d.restart_after_reload().unwrap();
     let want = Resume { target: Target { func: Func::Ohm, low: false }, range: Some(3) };
     assert_eq!(d.resume, Some(want));
-    // no set: the function and the manual range of the last measuring frame, as before
+    // no set: the function and the manual range of the last measuring frame
     let mut d = running();
     d.frame(&pl(3, 2, 1234, 0x10, 0x01, 0, 0));
     let _ = d.restart_after_reload().unwrap();

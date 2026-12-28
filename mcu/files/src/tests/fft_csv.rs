@@ -229,8 +229,8 @@ fn dbv_unit_writes_dbv_levels() {
     assert_eq!(m[0].trim(), "Hz,Math dBFS");
 }
 
-/// A current probe: the header names dBA for that channel (the label's rule), the number keeps
-/// the probe factor. (Was: dBV for every channel.)
+/// A current probe: the header names dBA for that channel (the label's rule), the number keeps the
+/// probe factor. (Was: dBV for every channel.)
 #[test]
 fn dbv_unit_names_dba_for_a_current_probe() {
     let both = Fft { source: FftSource::Both { next_ch2: false }, unit: Unit::DbV, ..view() };

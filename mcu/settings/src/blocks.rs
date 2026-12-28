@@ -1,9 +1,10 @@
 //! The blocks behind the settings record in a copy of SYSTEM/NSETUP.BIN: values of the hardware
 //! (the Self-cal correction in four parts, the trims, the capture phase) and the generator state.
-//! A block is its magic, a payload and the CRC-32 (IEEE, LE) of both; `Block` alone reads and
-//! writes that form. One constant per block, in the order of the copy, gives its place.
-//! A new block is a constant at the end, its name in `BLOCKS`, and a line in `put_all` and
-//! `get_all` (a part of the correction: in `put_correction` and `get_cal`).
+//! A block is its magic, a payload and the CRC32 (IEEE, LE) of both; `Block` alone reads and writes
+//! that form. One constant per block, in the order of the copy, gives its place. A new hardware
+//! block is a constant at the end, its name in `BLOCKS`, a line in `put_all` and `get_all` (a part
+//! of the correction: in `put_correction` and `get_cal`) and its newest-copy pick in `Store::scan`
+//! (store.rs: a `newest` line, a field of `Cleared`, a line in the loop).
 use super::{CAL_AT, CalOn, CapPhase, Saved};
 use fat::{SECTOR, Sector};
 use scope_core::crc::crc32;
@@ -40,7 +41,7 @@ impl Block {
         self.crc_at() + 4
     }
 
-    /// CRC-32 of the magic and the payload as they stand in the copy.
+    /// CRC32 of the magic and the payload as they stand in the copy.
     pub(crate) fn crc(&self, copy: &Sector) -> u32 {
         crc32(0, &copy[self.at..self.crc_at()])
     }
@@ -120,9 +121,8 @@ const _: () = assert!(HALF_GAIN.end() <= SECTOR);
 pub(crate) const BLOCKS: [&Block; 8] =
     [&GEN_ZERO, &PHASE, &BW_ON, &ENDS, &GEN, &HALVES, &MID, &HALF_GAIN];
 
-/// The ranges the stored `ENDS` and `BW_ON` blocks are wide in (their layout is the old one: a
-/// word per range 0..16, the ranges below RANGE_MIN and above RANGE_MAX are zero); `Correction`
-/// holds RANGE_MIN..=RANGE_MAX.
+/// The ranges the stored `ENDS` and `BW_ON` blocks are wide in (a word per range 0..16, the ranges
+/// below RANGE_MIN and above RANGE_MAX are zero); `Correction` holds RANGE_MIN..=RANGE_MAX.
 const STORED_RANGES: usize = 16;
 
 fn put_words(words: &[i16], out: &mut [u8]) {

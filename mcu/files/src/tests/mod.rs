@@ -170,9 +170,9 @@ fn codes() -> Vec<i8> {
 }
 
 /// The rows the window save of `setup` holds of channel 0 when the record is `codes()` (the first
-/// window sample is the trigger sample + win_offset = the window's first sample; ZIP: each group
-/// of `ratio` samples gives its maximum, then its minimum, and a row is the pair's mean, rounded
-/// half up).
+/// window sample is the trigger sample + win_offset = the window's first sample; ZIP: each group of
+/// `ratio` samples gives its maximum, then its minimum, and a row is the pair's mean, rounded half
+/// up).
 fn window_rows(setup: &Setup) -> Vec<i8> {
     let acq = setup.acq();
     let win = scope_core::window::take_window(&scope_core::setup::display_window(setup, &REC));
@@ -269,8 +269,8 @@ fn fsck_image(what: &str, volume: &[u8]) {
 }
 
 /// The fields of an outcome as one line (a test dump of the files data, not the console line: the
-/// mapping onto console::reply::save is tested in fw file_lines; the dump follows the SAVE lines
-/// recorded at 43f683f31 without the `SAVE ` prefix and CRLF).
+/// mapping onto console::reply::save is tested in fw file_lines; the dump follows the console SAVE
+/// lines without the `SAVE ` prefix and CRLF).
 fn save_fields(o: &Outcome) -> std::string::String {
     match o.tail {
         crate::SaveTail::Bytes(len) => {

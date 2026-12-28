@@ -94,7 +94,7 @@ pub(crate) fn code(v: &Dec, (t, lo, den): (i32, i64, i64)) -> u16 {
 /// Number state of the running field.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Num {
-    /// The file start: a UTF-8 byte order mark EF BB BF is ignored here (only here), anything else
+    /// The file start: a UTF8 byte order mark EF BB BF is ignored here (only here), anything else
     /// is `Lead`.
     Start,
     /// EF / EF BB of a byte order mark at the file start seen.
@@ -303,8 +303,8 @@ impl Parser {
         v
     }
 
-    /// The values of `data` to `each` in order, then the `end` value when `data` is the file's
-    /// last part; false = `each` refused a value (the rest is not parsed).
+    /// The values of `data` to `each` in order, then the `end` value when `data` is the file's last
+    /// part; false = `each` refused a value (the rest is not parsed).
     pub fn run(&mut self, data: &[u8], last: bool, mut each: impl FnMut(Dec) -> bool) -> bool {
         for &b in data {
             if let Some(v) = self.byte(b) {

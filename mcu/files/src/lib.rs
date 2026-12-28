@@ -1,28 +1,10 @@
 //! The file saves of the HDS307S app: what every save to the SPI0 user drive shares, generic over
 //! the drive (`Lend`) and the FPGA bus (`regs::Bus`), host-tested here (tests/mod.rs: a RAM image
-//! drive with scripted refused lends, the fpga-model take).
-//!
-//! - `Lend`: a `fat::Disk` that lends the MSC block (fw drive.rs `Drive`: flash + port + watchdog
-//!   kick + MSC block);
-//! - `FileSave`: the one save skeleton: request (`begin`), the kind's own read-in steps (`Source`
-//!   phase), then open (replace the file, full length) / free a replaced file's old chain / one
-//!   cluster per pass / cut the file to its real length / remove a partly written file, each a lend
-//!   refused at most `LEND_DEADLINE_MS`; every end = `Pass::End` -> `Outcome`;
-//! - `csv::CsvIo`: Save -> File -> Wave csv on the skeleton;
-//! - `shot::ShotIo`: Save -> File -> Image (IMAGE<n>.BMP written over, header last); not on the
-//!   skeleton: its own phases (request / open / remove), because the capture fills every
-//!   cluster and holds the Shot claim;
-//! - `exports::Exports`: the owner of the saves above and of the table exports;
-//! - `log::LogWriter`: a data log, rows appended to one root file (create / flush / stop,
-//!   power-loss order);
-//! - `arb::ArbLoad`: Gen > Type ARB<n>: ARB<n>.CSV read twice (count, then the table points
-//!   streamed to the FPGA);
-//! - `calib::CalibIo`: SYSTEM/CALIB.BIN, the copy of the factory calibration, written once at boot;
-//! - `refs::RefIo`: Save -> Reference (SYSTEM/NREF.BIN slots, settings::nref) and its Display On /
-//!   REF? reads.
-//!
-//! No path to `ui`: what a file shares with the screen is in `scope-core` (`file_result`,
-//! `ref_shown`, `measure::TYPE_NAMES`, `decode::table::csv_entry`) and in `dmm::text`.
+//! drive with scripted refused lends, the fpga-model take). `FileSave` is the one save skeleton:
+//! request, the kind's own read-in steps, then open / free a replaced file's chain / one cluster
+//! per pass / cut to the real length / remove a partly written file, each lend refused at most
+//! `LEND_DEADLINE_MS`. The modules (one per file kind) are listed in README.md. No path to `ui`:
+//! what a file shares with the screen is in `scope-core` and in `dmm::text`.
 #![no_std]
 #![forbid(unsafe_code)]
 
@@ -262,8 +244,8 @@ pub enum Pass {
     /// The lend deadline passed with a partly written file: the kind releases its source now; the
     /// file is removed in a later granted lend (`Pass::End` then).
     Abandoned,
-    /// The save ended (FileSave idle): the note and the SAVE line's length (0: not saved); the
-    /// kind releases its source and builds the outcome (`FileSave::outcome`).
+    /// The save ended (FileSave idle): the note and the SAVE line's length (0: not saved); the kind
+    /// releases its source and builds the outcome (`FileSave::outcome`).
     End { note: FileResult, len: u32 },
 }
 

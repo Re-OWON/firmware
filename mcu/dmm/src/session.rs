@@ -235,9 +235,8 @@ impl Session {
         }
     }
 
-    /// REL shown / reported: the chip's frame flag (b7 bit 6) only. No app-kept
-    /// REL state until the unit check(d) shows whether a REL press changes the reading on this
-    /// chip.
+    /// REL shown / reported: the chip's frame flag (b7 bit 6) only. The app keeps no REL state of
+    /// its own: it is not known whether a REL press changes the reading on this chip.
     pub fn rel_active(&self) -> bool {
         self.last.is_some_and(|r| r.rel)
     }
@@ -586,7 +585,7 @@ impl Session {
     /// triggers no press.
     pub fn frame(&mut self, payload: &[u8]) -> Option<Plan> {
         if self.link == Link::Off {
-            return None; // no entry yet or left: no statistics, no press queued (APP-181)
+            return None; // no entry yet or left: no statistics, no press queued
         }
         let r = crate::decode(payload)?;
         self.frames = self.frames.wrapping_add(1);
@@ -649,8 +648,8 @@ impl Session {
         plan
     }
 
-    /// Display hold (C9, local): released = the latest reading shows again (none when it measures
-    /// nothing).
+    /// Display hold (local, not sent to the chip): released = the latest reading shows again (none
+    /// when it measures nothing).
     pub fn set_hold(&mut self, on: bool) {
         self.hold = on;
         if !on {

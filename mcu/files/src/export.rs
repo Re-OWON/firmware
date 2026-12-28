@@ -166,8 +166,7 @@ pub(crate) enum Pad {
 }
 
 /// The lines of one file: `lines` of `row` bytes each, except the header lines `heads` (rising),
-/// which end after their
-/// text.
+/// which end after their text.
 #[derive(Clone, Copy)]
 pub(crate) struct Layout<'a> {
     pub(crate) row: usize,
@@ -192,8 +191,8 @@ impl Layout<'_> {
     }
 
     /// Cluster `cluster` of the file into `out`: the bytes written. A line may lie across two
-    /// clusters; the lines asked
-    /// of `line` are the header lines and `cluster` x (lines a cluster) and up.
+    /// clusters; the lines asked of `line` are the header lines and `cluster` x (lines a cluster)
+    /// and up.
     pub(crate) fn fill(&self, out: &mut Sector, cluster: u32, line: &mut LineMaker) -> usize {
         let mut r = cluster as usize * (out.len() / self.row);
         // the next byte's place in `out`; negative (wrapped) for the part in the cluster before

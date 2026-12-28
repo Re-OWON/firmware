@@ -503,8 +503,8 @@ fn the_start_leaves_other_files_under_a_log_name_alone() {
     }
 }
 
-/// A log at its full length whose clusters another file shares: the start cuts the log's length
-/// and frees none of the other file's clusters.
+/// A log at its full length whose clusters another file shares: the start cuts the log's length and
+/// frees none of the other file's clusters.
 #[test]
 fn the_start_cut_of_a_log_that_shares_clusters_frees_none_of_the_other_file() {
     let text = header(LogSource::Dmm, 0);

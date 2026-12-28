@@ -60,7 +60,7 @@ pub struct Store {
 
 /// CRC of the content of an encoded copy: slot bitmap + states (magic, version and M are fixed; seq
 /// excluded), then every block (a change of a block alone is written too) as magic and payload,
-/// without its own CRC: a CRC-32 over data and its CRC is a constant, every sound block would look
+/// without its own CRC: a CRC32 over data and its CRC is a constant, every sound block would look
 /// the same.
 pub(crate) fn content_crc(copy: &Sector, n: usize) -> u32 {
     blocks::BLOCKS.iter().fold(crc32(0, &copy[12..n]), |h, b| crc32(h, &copy[b.at..b.crc_at()]))
@@ -145,8 +145,8 @@ impl Store {
 
     /// Read both copies into an `unread` store: seq/next/last from the newest valid one (decoded
     /// into `out` when given); `Found::Loaded` = one found. Nothing valid: seq 0, next = copy A,
-    /// last None. After an Err the store is not to be used: a save would take the file as empty
-    /// and drop S1..S8.
+    /// last None. After an Err the store is not to be used: a save would take the file as empty and
+    /// drop S1..S8.
     // cold: runs per key press, SCPI message or settings load, never per pass
     fn scan<D: Disk, const M: usize>(
         &mut self,
@@ -259,8 +259,8 @@ impl Store {
         Ok(true)
     }
 
-    /// Encode `s` as the next record into `buf`; Err(Invalid) when the result fails `check`
-    /// (never write a record that a load would reject).
+    /// Encode `s` as the next record into `buf`; Err(Invalid) when the result fails `check` (never
+    /// write a record that a load would reject).
     // cold: runs per key press, SCPI message or settings load, never per pass
     fn encode_checked<E, const M: usize>(
         &self,
@@ -276,7 +276,7 @@ impl Store {
     }
 
     /// Mount the volume again and find the file (the host changed the drive over USB), then re-scan
-    /// both copies. On Err the store is as before, so the next save or recall looks again.
+    /// both copies. On Err the store is unchanged, so the next save or recall looks again.
     // cold: runs per key press, SCPI message or settings load, never per pass
     fn refind<D: Disk, const M: usize>(
         &mut self,
@@ -311,8 +311,8 @@ impl Store {
             }
             r => {
                 r?;
-                // The host can share the chain by changing the other file's entry only, and a
-                // `load_slot` before stored an entry that was not checked for it.
+                // The host can share the chain by changing the other file's entry only, so the
+                // entry held here can be stale: a write checks that this file still owns it.
                 if write && !self.vol.owns_chain(disk, buf, &self.entry)? {
                     return Err(Error::BadFile);
                 }
@@ -338,8 +338,8 @@ impl Store {
         }
     }
 
-    /// Recall: the slot from the newest valid copy of the file on the drive now; None = empty or
-    /// no valid record.
+    /// Recall: the slot from the newest valid copy of the file on the drive now; None = empty or no
+    /// valid record.
     pub fn load_slot<D: Disk, const M: usize>(
         &mut self,
         disk: &mut D,

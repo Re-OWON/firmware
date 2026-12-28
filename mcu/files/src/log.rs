@@ -1,34 +1,9 @@
 //! Data log writer: rows of text appended to one root file of the SPI0 user drive while the scope
 //! runs. Drive-layer part only; the menu item, the row text, the interval and the power-off hooks
-//! are the caller's.
-//!
-//! Life of a log (one lend of the MSC block per step, each refused at most `LEND_DEADLINE_MS`):
-//!  - `start(name)`: the next `poll` creates the file (fat `create_log`):
-//!    min(largest free run, `LOG_BLOCKS`) blocks of 4096 bytes in contiguous clusters, the rows
-//!    waiting in the first one, entry full length; no free cluster = end Full, nothing written;
-//!  - `push(row)`: the row waits in RAM (`PENDING` bytes at most; the only state between flushes:
-//!    the lent block is the MSC block and cannot hold a half-filled cluster between passes);
-//!  - `poll` with rows waiting: one flush = fat `append` after a host-change re-check; the FAT and
-//!    the directory are not written;
-//!  - `stop()`: the next `poll` flushes the rows still waiting, then fat `shrink_file` (entry
-//!    length = bytes written, then the unused chain freed). Before the file is created: no file,
-//!    end LogStopped.
-//!
-//! A lend refused for `LEND_DEADLINE_MS` ends the log with end LogStopped, once; the rows waiting
-//! and the cut follow in the first lend granted after it (`State::Cutting`). A failed re-check (the
-//! host changed the drive over USB) or a failed write ends it with no further write: the file stays
-//! full length.
-//!
-//! Power-loss order (a cut between two steps); from the rows' end to the end of its block the file
-//! is 0xFF, so `logger::recover` finds the end of a full-length file at the next start:
-//!  1 FAT (chain allocated)      -> cut: lost clusters only (fsck reclaims them), no file;
-//!  2 first block (header)       -> cut: as 1;
-//!  3 directory (entry, full length) -> cut: a full-length file;
-//!  4.. data (flushes)           -> cut: a full-length file (the rows of the last flush done);
-//!  n-1 directory (length = bytes written) -> cut: the chain longer than the entry (fsck
-//!      truncates: lost clusters);
-//!  n FAT (chain cut, tail freed) -> clean.
-//! Never an entry pointing at free clusters or past its chain.
+//! are the caller's. One lend of the MSC block per step, each refused at most `LEND_DEADLINE_MS`:
+//! `start` creates the file, `push` queues a row in RAM, `poll` flushes, `stop` flushes the rest
+//! and cuts the file to its length. The life of a log and the order of the writes (what a power cut
+//! leaves) are in README.md, section "log".
 use crate::{FileResult, Lend, LendDeadline};
 use fat::{Entry, Volume};
 

@@ -1,12 +1,11 @@
 //! Saved settings of the HDS307S app: SYSTEM/NSETUP.BIN on the SPI0 user drive `1:` (through crate
 //! `fat`); `no_std`. Never TABLE.BIN: that is the original firmware's calibration working copy.
 //! Main items: `Store` (open / load / save / slot recall), `Saved` / `State` (what is stored),
-//! `encode` / `decode`, `blocks` (the calibration values and the generator state behind the
-//! record), `crash_count` (restarts by the watchdog, shared with the bootloader) and `loader_image`
-//! (the header and the check of the RAM loader's image, shared with its starters). The fw glue is
-//! fw/src/settings_io.rs. Host tests
-//! (cwd `mcu/`): `cargo test -p settings --target x86_64-unknown-linux-gnu` (need dosfstools +
-//! mtools). File format and load / save rules: below the attributes.
+//! `encode` / `decode`, `blocks` (calibration values and generator state behind the record),
+//! `crash_count` (watchdog restarts, shared with the bootloader) and `loader_image` (the header and
+//! check of the RAM loader's image). The fw glue is fw/src/settings_io.rs. Host tests (cwd `mcu/`):
+//! `cargo test -p settings --target x86_64-unknown-linux-gnu` (needs dosfstools and mtools). File
+//! format and load / save rules: below the attributes.
 #![cfg_attr(not(test), no_std)]
 #![forbid(unsafe_code)]
 
@@ -17,28 +16,27 @@
 //   6..8      menu value count M (LE)
 //   8..12     seq (LE)
 //   12        slot bitmap (bit i = S(i+1) saved)
-//   13..      current state, then S1..S8 (an empty slot = zero bytes), then the CRC-32 (IEEE, LE)
+//   13..      current state, then S1..S8 (an empty slot = zero bytes), then the CRC32 (IEEE, LE)
 //             of all bytes before it
 //   CAL_AT..  the blocks (module `blocks`), each with its own CRC
 // State = Setup (SETUP_LEN bytes, see `at`) + bits 0..16 of the measures mask (2 bytes; the bits
 // above are the menu value `Setting::MeasuresHigh`) + the M menu option indices. The menu values
 // own every setting they hold; the setup bytes repeat it (see `State`).
 // Load: the valid copy (magic, version, stored M in `MENU_MIN..=M`, CRC, the setup bytes of the
-// current state and of every used slot decode by `decode_setup`; a menu value and the measures
-// mask are not judged) with the newest seq (wrapping compare) wins; none valid = defaults.
-// A record of another VERSION or with more menu values than this build knows is rejected (=
-// defaults). A record with fewer menu values (a build before settings were appended) loads: the
-// current state and every saved slot are read at the stored count, the menu values past it take
-// the caller's defaults, and the next save writes the whole record at M (the slots re-laid out,
-// their appended values at the defaults).
-// Save: writes the copy that does NOT hold the newest record, seq + 1, so a power cut during the
-// write leaves the other copy intact (the cut copy fails its CRC). A record equal to the last
-// loaded/saved one is not written again (flash wear).
-// The file is created only by `Store::open(.., create = true)`, which the firmware calls only at
-// boot before USB starts (the host owns the drive's metadata while it is mounted); afterwards only
-// in-place sector rewrites. Every save and recall first checks the file against a host change
-// (another entry, chain or record -> remount + lookup + re-read both headers once, never a create).
-// The saved reference waveforms R1 to R4 (SYSTEM/NREF.BIN, same file rules) = module `nref`.
+// current state and of every used slot decode by `decode_setup`; a menu value and the measures mask
+// are not judged) with the newest seq (wrapping compare) wins; none valid = defaults. A record of
+// another VERSION or with more menu values than this build knows is rejected (= defaults). A record
+// with fewer menu values (a build before settings were appended) loads: the current state and every
+// saved slot are read at the stored count, the menu values past it take the caller's defaults, and
+// the next save writes the whole record at M (the slots re-laid out, their appended values at the
+// defaults). Save: writes the copy that does NOT hold the newest record, seq + 1, so a power cut
+// during the write leaves the other copy intact (the cut copy fails its CRC). A record equal to the
+// last loaded/saved one is not written again (flash wear). The file is created only by
+// `Store::open(.., create = true)`, which the firmware calls only at boot before USB starts (the
+// host owns the drive's metadata while it is mounted); afterwards only in-place sector rewrites.
+// Every save and recall first checks the file against a host change (another entry, chain or record
+// then remount + lookup + re-read both headers once, never a create). The saved reference
+// waveforms R1 to R4 (SYSTEM/NREF.BIN, same file rules) = module `nref`.
 
 mod blocks;
 pub mod calib;
@@ -151,12 +149,12 @@ impl CalOn {
 /// What the stored correction is worth on the running system.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CalCheck {
-    /// No stored correction: the master record alone applies, no note (as before).
+    /// No stored correction: the master record alone applies, no note.
     NoneStored,
     /// Measured on this FPGA build and arithmetic: applied, no note.
     Fits,
-    /// Measured on another build or arithmetic, or not known on which (a record of an older fw):
-    /// applied, and the note "Self-cal needed" is shown.
+    /// Measured on another build or arithmetic, or not known on which (a record written without the
+    /// block): applied, and the note "Self-cal needed" is shown.
     Repeat,
 }
 
@@ -184,7 +182,7 @@ pub fn selfcal_check(stored: bool, on: Option<CalOn>, now: CalOn) -> CalCheck {
     }
 }
 
-/// The identity of a unit's calibration master for the self-cal block: CRC-32 over its offset DAC
+/// The identity of a unit's calibration master for the self-cal block: CRC32 over its offset DAC
 /// tables, dac_lo then dac_hi, channel 1 then 2, 16 ranges each, u16 LE (the order of `fe::Cal`).
 pub fn master_crc(cal: &scope_core::fe::Cal) -> u32 {
     /// Two tables (dac_lo, dac_hi) x 2 channels x 16 ranges x 2 bytes.
@@ -273,7 +271,9 @@ impl<const M: usize> Saved<M> {
 
     /// The running state of one pass (fw settings_io `Saver::note`): true = `now` differs from the
     /// current state (the caller arms a save). The generator state `gen` is taken silently: a
-    /// generator change alone arms no write (flash wear); it rides the next save.
+    /// generator change alone arms no write (flash wear); it rides the next save. The app's
+    /// `take_saved_change` does count a generator change, so the saver wakes up; only this result
+    /// ignores it.
     pub fn take(&mut self, now: State<M>, gen: GenSaved) -> bool {
         self.gen = Some(gen);
         let changed = now != self.current;
@@ -498,10 +498,10 @@ pub fn decode_setup(b: &[u8; SETUP_LEN]) -> Option<Setup> {
     s.depth = match b[at::DEPTH] {
         0 => Depth::K4,
         1 => Depth::K8,
-        // deep record (deep-depth review, no version bump: an older firmware rejects the record ->
-        // defaults)
+        // 32K record: no version bump; a build that does not know it rejects the record and starts
+        // from the defaults
         2 => Depth::K32,
-        // one-channel 64K (deep-depth): loaded with another channel count it becomes 32K
+        // one-channel 64K: loaded with another channel count it becomes 32K
         3 => scope_core::focus::coerce_depth([s.ch[0].on, s.ch[1].on], Depth::K64, false),
         _ => return None,
     };
@@ -646,8 +646,8 @@ pub fn encode<const M: usize>(
 }
 
 /// Decode a copy into `out` (written only when the copy is valid, see `check`); returns its seq. In
-/// place: the fw stack guard allows no frame > 1 KB and a Saved is ~0.7 KB. `master` = `master_crc`
-/// of this unit (see `get_cal`). `defaults` = the menu values past the copy's stored count.
+/// place: the fw stack guard allows no large frame and a `Saved` is big. `master` = `master_crc` of
+/// this unit (see `get_cal`). `defaults` = the menu values past the copy's stored count.
 pub fn decode_into<const M: usize>(
     b: &Sector,
     master: u32,

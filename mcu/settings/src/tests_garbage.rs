@@ -1,7 +1,7 @@
-//! Random-input tests of the settings file and the reference store: random
-//! sectors, and valid records mutated with every checksum made right again, so the field decode
-//! behind the checks is reached. After a load every field of an accepted record is inside the range
-//! its user indexes with (`in_range`).
+//! Random-input tests of the settings file and the reference store: random sectors, and valid
+//! records mutated with every checksum made right again, so the field decode behind the checks is
+//! reached. After a load every field of an accepted record is inside the range its user indexes
+//! with (`in_range`).
 use super::*;
 use crate::nref::RefStore;
 use fat::SECTOR;

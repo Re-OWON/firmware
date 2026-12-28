@@ -33,8 +33,8 @@ fn usable(e: &Entry, len: u32) -> bool {
 }
 
 /// Mount the drive and open `file` (path = DIR/name); with `create` (boot, before USB starts, or
-/// with the drive lent) make DIR and the file when absent: `len` bytes, every sector filled as
-/// it says before the file has its name, so a power cut never leaves one with older bytes. A file
+/// with the drive lent) make DIR and the file when absent: `len` bytes, every sector filled as it
+/// says before the file has its name, so a power cut never leaves one with older bytes. A file
 /// whose cluster chain is broken or shared with another file then gets a whole one of its own, with
 /// the sectors that can still be read (`Volume::mend_chain`).
 pub(crate) fn open<D: Disk>(
@@ -60,8 +60,8 @@ pub(crate) fn open<D: Disk>(
     Ok((vol, entry))
 }
 
-/// Mount again (into `vol`) and find the file (the host changed the drive over USB); never
-/// creates it. `write`: the caller writes into the file next, so a chain that another file shares
+/// Mount again (into `vol`) and find the file (the host changed the drive over USB); never creates
+/// it. `write`: the caller writes into the file next, so a chain that another file shares
 /// (`Volume::owns_chain`) is BadFile and nothing is written; a restart gives the file a chain of
 /// its own (`open`). `buf` is used up.
 pub(crate) fn refind<D: Disk>(

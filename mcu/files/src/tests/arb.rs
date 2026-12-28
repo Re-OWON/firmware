@@ -241,7 +241,7 @@ fn arb_number_forms_lines_and_fields() {
 }
 
 /// A line that holds a `;` is a `;`-separated one: `,` and `.` are both the decimal point, the last
-/// numeric field counts; a line without `;` reads as before. Every chunk cut (the `;` may
+/// numeric field counts; a line without `;` is read as a comma line. Every chunk cut (the `;` may
 /// come after a `,`) gives the same values.
 #[test]
 fn arb_semicolon_lines_use_the_decimal_comma() {
@@ -263,7 +263,7 @@ fn arb_semicolon_lines_use_the_decimal_comma() {
         (b"Time;Volt\n0;0,5\n", b"0.5\n"), // a header line with `;` is skipped
         (b"x;1,5\n2;3,5\n", b"3.5\n"),     // the first field is no number: the line is skipped
         (b"1;2,5;3,25\r\n", b"3.25\n"),
-        (b"0,5\n", b"5\n"), // no `;`: as before, the last comma field
+        (b"0,5\n", b"5\n"), // no `;`: the last comma field
         (b"1,2,3\n", b"3\n"),
         (b"0.5\n1,0.25\n", b"0.5\n0.25\n"),
     ] {
@@ -310,10 +310,8 @@ fn arb_bad_counts_and_ranges() {
 }
 
 /// The caller replays the previous shape only when the table is lost: not after a file that never
-/// got past the count,
-/// but after a load that wrote table words, or one asked for while the table was already lost. The
-/// preview of the file
-/// that still plays stays.
+/// got past the count, but after a load that wrote table words, or one asked for while the table
+/// was already lost. The preview of the file that still plays stays.
 #[test]
 fn arb_table_lost_only_after_a_table_write() {
     let (mut d, mut b, mut job) = (ram(), Bus::default(), ArbLoad::new());
@@ -337,9 +335,9 @@ fn arb_table_lost_only_after_a_table_write() {
     }
 }
 
-/// C28-8: a UTF-8 byte order mark at the file start is ignored (a spreadsheet's "CSV UTF-8" file),
-/// in both passes; EF BB BF anywhere else, or a cut one, is text as before (the line starts with no
-/// number: skipped).
+/// A UTF8 byte order mark at the file start is ignored (a spreadsheet's "CSV UTF8" file),
+/// in both passes; EF BB BF anywhere else, or a cut one, is text like any other (the line starts
+/// with no number: skipped).
 #[test]
 fn arb_leading_byte_order_mark_is_ignored() {
     const BOM: &[u8] = b"\xEF\xBB\xBF";
@@ -563,12 +561,12 @@ fn arb_link_request_output_off_running() {
     assert!(!l.running());
 }
 
-/// Two Type changes before one files pass (a panel key in `pass_keys`, then
-/// console KEY lines in `console_dispatch`, which runs every buffered line in one pass). ARB1 then
-/// ARB2 from built-in 15: the second request overwrites the first (only slot 2 is taken), the app's
-/// revert lands on ARB1, which the table never got: the take says stale, so the fw replays
-/// (requests ARB1, marked `replayed`); ARB1 missing too = the revert of the revert (built-in 0)
-/// replays again (a render), so the row never shows a Type the table does not hold.
+/// Two Type changes before one files pass (a panel key in `pass_keys`, then console KEY lines in
+/// `console_dispatch`, which runs every buffered line in one pass). ARB1 then ARB2 from built-in
+/// 15: the second request overwrites the first (only slot 2 is taken), the app's revert lands on
+/// ARB1, which the table never got: the take says stale, so the fw replays (requests ARB1, marked
+/// `replayed`); ARB1 missing too = the revert of the revert (built-in 0) replays again (a render),
+/// so the row never shows a Type the table does not hold.
 #[test]
 fn arb_link_two_requests_before_one_take_are_stale() {
     let mut l = Link::new();
