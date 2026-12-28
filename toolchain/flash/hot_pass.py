@@ -26,7 +26,7 @@ PASS_EVENT = {
     r'^OUTLINED_FUNCTION_': 'a few instructions, placed by link_cold.py from who refers to them',
     # start-up, before the loop
     r'^hds307s_fw::(pass::boot::|(pass::acq::)?image_loaded_start$|drive::recover)': 'start-up',
-    r'^hds307s_fw::pass::image::(load_image|image_features|boot_ready_wait|cold::start_image$)': 'start-up',
+    r'^hds307s_fw::pass::image::(load_image|image_features|boot_ready_wait|cold::(start_image|send_display_setup)$)': 'start-up',
     r'^hds307s_fw::pass::selfcal::boot_notes': 'start-up',
     r'^settings::(fixed_file::open|store::Store>::)': 'start-up, a settings save',
     r'^<settings::store::Store>::(scan|read_valid)': 'start-up, a settings save',
