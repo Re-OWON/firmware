@@ -11,8 +11,8 @@ use scope_core::setup::stops_by_itself;
 const ANALOG_SETTLE_MS: u16 = 250;
 const RELAY_SETTLE_MS: u16 = 400;
 
-/// TRIG_TYPE code without a signal event (`fpga/hds307s` module `trigger`, `TrigType`) and TRIG_SWEEP
-/// normal, which forces none either: an armed recorder that takes only a Force.
+/// TRIG_TYPE code without a signal event (`fpga/hds307s` module `trigger`, `TrigType`). With a
+/// sweep that is not auto, which would force events, an armed recorder takes only a Force.
 const TYPE_NO_EVENT: u16 = 7;
 
 /// An acquisition that runs without trigger events until the analog side has settled.
