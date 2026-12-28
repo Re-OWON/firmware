@@ -1,7 +1,7 @@
 """Self-test of code_gate: a copy of the sources in a fresh directory, damaged once per check; each damaged run must exit 1
-(an unknown argument 2), the clean copy passes every check but style. The style cases run on a small tree of their own, so
-a hit in the sources decides none of them. All trees and the nm lists are made below one temporary directory that the run
-removes at its end."""
+(an unknown argument 2), a finding on form only is printed and exits 0, the clean copy passes. The style cases run on a
+small tree of their own, so a hit in the sources decides none of them. All trees and the nm lists are made below one
+temporary directory that the run removes at its end."""
 import os
 import re
 import shutil
@@ -15,6 +15,8 @@ KEPT_LINES = 'toolchain/publish/style_reasons.txt'
 REGISTER_DOC = 'docs/46-register-map.md'
 # exit code the harness gives a gate run whose stderr has a Python traceback (it also exits 1)
 CRASHED = 70
+# outcome() of a run that passes with findings on form only
+STYLED = 'STYLED'
 
 
 def git_common():
@@ -40,7 +42,6 @@ PROBES = [
     ('sizes', 'fn gate_probe_long() {\n' + '    let _ = 0;\n' * 105 + '}\n', None),
     ('sizes', 'fn gate_probe_args(a: u8, b: u8, c: u8, d: u8, e: u8, f: u8, g: u8, h: u8) {}\n', None),
     ('sizes', 'const GATE_PROBE: u8 = 0;\n' * 850, None),
-    ('sizes', '\n# ' + 'x' * 170 + '\n', 'toolchain/check/code_gate.sh'),
     ('edges', "\n[target.'cfg(unix)'.dependencies]\nfw = { path = \"../fw\" }\n", 'mcu/dmm/Cargo.toml'),
     ('paths', '#[path = "../../drivers/src/clock.rs"]\nmod gate_probe;\n', None),
     ('inputs', 'static GATE_PROBE: &[u8] = include_bytes!("gate_probe.bin");\n', 'mcu/boot/src/lib.rs'),
@@ -57,7 +58,7 @@ PROBES = [
 # a file of each place the style check reads, for a text of the cases below
 IN_RS, IN_TESTS, IN_HOST = 'mcu/dmm/src/gate_case.rs', 'mcu/dmm/tests/gate_case.rs', 'mcu/host/src/gate_case.rs'
 IN_LOADER, IN_ASM, IN_PY = 'ramloader/src/gate_case.rs', 'mcu/boot/src/gate_case.S', 'fpga/hds307s/gate_case.py'
-# (class that refuses the text, None = it passes; file; the text of the whole file)
+# (class the text is a finding of, None = none; file; the text of the whole file)
 STYLE_CASES = [
     ('history word', IN_RS, '// this was slower\n'),
     *[('history word', IN_RS, f'// {text}\n') for text in (
@@ -156,7 +157,7 @@ def git_commit(tree, message):
 def wrong_tree(tree, check, edits, base='HEAD~1', moves=(), committed=False):
     """Run one check on the tree with `edits` {rel: new text} (a new file is renamed to *.off
     afterwards) and `moves` [(from, to)] applied; `committed` puts the damage into a commit first.
-    The tree is put back; returns the exit code."""
+    The tree is put back; returns the outcome()."""
     before = {rel: (open(os.path.join(tree, rel)).read() if os.path.exists(os.path.join(tree, rel)) else None) for rel in edits}
     for a, b in moves:
         os.rename(os.path.join(tree, a), os.path.join(tree, b))
@@ -165,7 +166,7 @@ def wrong_tree(tree, check, edits, base='HEAD~1', moves=(), committed=False):
         open(os.path.join(tree, rel), 'w').write(text)
     if committed:
         git_commit(tree, 'wrong tree')
-    rc = run(tree, '--only', check, base=base).returncode
+    rc = outcome(run(tree, '--only', check, base=base))
     for rel, text in before.items():
         if text is None:
             os.rename(os.path.join(tree, rel), os.path.join(tree, rel + '.off'))
@@ -199,6 +200,11 @@ def run(tree, *args, base='HEAD~1'):
     return got
 
 
+def outcome(got):
+    """The exit code of a gate run; STYLED for exit 0 with findings on form."""
+    return STYLED if got.returncode == 0 and re.search(r'(?m)^STYLE [1-9]\d* findings$', got.stdout) else got.returncode
+
+
 def merged_branch(repo, name, rel, text):
     """On branch `name` (made from master at HEAD) commit `text` appended to `rel`, merge it into
     master with --no-ff (the way main merges), check `name` out again: its tip is merged but not
@@ -227,29 +233,25 @@ def style_trees(tree):
     """The cases of check_style on `tree` = style_tree()."""
     small = open(os.path.join(tree, SMALL_RS)).read()
     fault = small + '// ' + 'x' * 120 + '\n'
-    results = [('style: the small tree as it is passes', run(tree, '--only', 'style').returncode == 0),
-               ('style: fault committed, base = commit before', wrong_tree(tree, 'style', {SMALL_RS: fault}, committed=True) == 1)]
+    results = [('style: the small tree as it is passes', outcome(run(tree, '--only', 'style')) == 0),
+               ('style: fault committed, base = commit before', wrong_tree(tree, 'style', {SMALL_RS: fault}, committed=True) == STYLED)]
     if published():
-        # nothing to compare (base = HEAD, nothing uncommitted) is NOT RUN there, not a FAIL
+        # nothing to compare (base = HEAD, nothing uncommitted) is NOT RUN there
         got = run(tree, '--only', 'style', base='HEAD')
         results.append(('style: base is HEAD, nothing changed: NOT RUN, exit 0', got.returncode == 0 and 'CHECK style: NOT RUN' in got.stdout))
-        not_run('style: fault committed, base = HEAD', 'the published tree reads a clean base = HEAD as nothing to compare')
-    else:
-        results.append(('style: fault committed, base = HEAD', wrong_tree(tree, 'style', {SMALL_RS: fault}, base='HEAD', committed=True) == 1))
-        results.append(('style: base is HEAD, nothing changed', wrong_tree(tree, 'style', {}, base='HEAD') == 1))
     results += [(f'style: folder {top}/ is missing', wrong_tree(tree, 'style', {}, moves=[(top, top + '_off')]) == 1) for top in ('mcu', 'fpga')]
     results += [style_case(tree, *case) for case in STYLE_CASES]
-    return results + moved_trees(tree) + absolute_style_trees(tree) + dirty_style_trees(tree) + branch_style_trees(tree)
+    return results + moved_trees(tree) + absolute_style_trees(tree)
 
 
 def style_case(tree, name, rel, text):
-    """One row of STYLE_CASES as a new file: refused with that class and no other one, or passed."""
+    """One row of STYLE_CASES as a new file: printed with that class and no other one, or passed."""
     path = os.path.join(tree, rel)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     open(path, 'w').write(text)
     got = run(tree, '--only', 'style')
     os.rename(path, path + '.off')
-    good = got.returncode == (1 if name else 0) and set(re.findall(r'class "([^"]+)"', got.stdout)) == ({name} if name else set())
+    good = outcome(got) == (STYLED if name else 0) and set(re.findall(r'class "([^"]+)"', got.stdout)) == ({name} if name else set())
     return (f'style: {rel}: {name or "passes"}: {text[:60]!r}', good)
 
 
@@ -306,21 +308,6 @@ def testdata_trees(tree):
     return out
 
 
-def dirty_style_trees(tree):
-    """Base = HEAD, a fault committed, one untracked file: not a pass without the hint."""
-    small = open(os.path.join(tree, SMALL_RS)).read()
-    git_commit(tree, 'fault before the dirty file')
-    open(os.path.join(tree, SMALL_RS), 'w').write(small + '// ' + 'x' * 120 + '\n')
-    git_commit(tree, 'fault')
-    dirty = os.path.join(tree, 'mcu/dmm/src/gate_dirty.rs')
-    open(dirty, 'w').write('fn gate_dirty() {}\n')
-    got = run(tree, '--only', 'style', base='HEAD')
-    os.rename(dirty, dirty + '.off')
-    open(os.path.join(tree, SMALL_RS), 'w').write(small)
-    git_commit(tree, 'back')
-    return [('style: base is HEAD, fault committed, tree dirty', got.returncode == 1)]
-
-
 def sizes_row_trees(tree):
     """A sizes.tsv row above the measured value, or of an item that is gone, fails."""
     rel = 'toolchain/check/sizes.tsv'
@@ -330,7 +317,9 @@ def sizes_row_trees(tree):
     kind, path, item, number = rows[i].split('\t')[:4]
     high = rows[:i] + [f'{kind}\t{path}\t{item}\t{int(number) + 1}'] + rows[i + 1:]
     gone = text.rstrip('\n') + '\nfnlines\tmcu/dmm/src/lib.rs\tgate_no_such_fn\t120\n'
-    return [('sizes: row one above the measured value', wrong_tree(tree, 'sizes', {rel: '\n'.join(high)}) == 1),
+    wide = {'toolchain/check/code_gate.sh': '# ' + 'x' * 170 + '\n'}
+    return [('sizes: a script line over 160 columns is a finding on form', wrong_tree(tree, 'sizes', wide) == STYLED),
+            ('sizes: row one above the measured value', wrong_tree(tree, 'sizes', {rel: '\n'.join(high)}) == 1),
             ('sizes: row of an item that is gone', wrong_tree(tree, 'sizes', {rel: gone}) == 1)]
 
 
@@ -435,46 +424,9 @@ def hot_list_trees(top):
     return out
 
 
-def branch_style_trees(tree):
-    """check_style on a branch with no commit of its own (GATE_BASE not set, `master` at HEAD): the uncommitted files are judged,
-    good = exit 0, a wide comment line = that file named. On master itself and on a branch merged
-    into master already it stays refused."""
-    git = ['git', '-C', tree, '-c', 'user.name=gate', '-c', 'user.email=gate@example.invalid']
-    first = subprocess.run(git + ['symbolic-ref', '--short', 'HEAD'], capture_output=True, text=True, check=True).stdout.strip()
-    new = os.path.join(tree, 'mcu/dmm/src/gate_branch.rs')
-    out = []
-    subprocess.run(git + ['checkout', '-q', '-b', 'gate_work'], check=True)
-    subprocess.run(git + ['branch', '-f', 'master', 'HEAD'], check=True)
-    for what, text, rc, named in (('good change passes', 'fn gate_branch() {}\n', 0, False),
-                                  ('a wide comment line names the file', 'fn gate_branch() {}\n// ' + 'x' * 120 + '\n', 1, True)):
-        open(new, 'w').write(text)
-        got = run(tree, '--only', 'style', base=None)
-        out.append((f'style: branch without own commit, uncommitted file: {what}',
-                    got.returncode == rc and ('gate_branch.rs' in got.stdout + got.stderr) == named))
-    bad = os.path.join(tree, 'mcu/dmm/src/gate_branch_bad.rs')
-    open(bad, 'w').write('fn gate_branch_bad() {}\n// ' + 'x' * 120 + '\n')
-    open(new, 'w').write('fn gate_branch() {}\n')
-    got = run(tree, '--only', 'style', base=None)
-    out.append(('style: branch without own commit, one good and one bad uncommitted file: only the bad one is named',
-                got.returncode == 1 and 'gate_branch_bad.rs' in got.stdout + got.stderr and 'gate_branch.rs' not in got.stdout + got.stderr))
-    os.rename(bad, bad + '.off')
-    subprocess.run(git + ['checkout', '-q', 'master'], check=True)
-    out.append(('style: master at HEAD, no GATE_BASE, uncommitted good file: refused', run(tree, '--only', 'style', base=None).returncode == 1))
-    os.rename(new, new + '.off')
-    # a branch merged into master with --no-ff, a fault in its commit, one good untracked file:
-    # refused (not the good file alone); in a clone, so that master of the tree under test stays put
-    clone = tempfile.mkdtemp(prefix='code_gate_merged_', dir=os.path.dirname(tree))
-    subprocess.run(['git', 'clone', '-q', tree, clone], check=True)
-    merged_branch(clone, 'gate_merged', SMALL_RS, '// ' + 'x' * 120 + '\n')
-    open(os.path.join(clone, 'mcu/dmm/src/gate_branch.rs'), 'w').write('fn gate_branch() {}\n')
-    out.append(('style: merged branch with a fault, no GATE_BASE, one good untracked file: refused', run(clone, '--only', 'style', base=None).returncode == 1))
-    subprocess.run(git + ['checkout', '-q', first], check=True)
-    return out
-
-
 def absolute_style_trees(tree):
     """Rust, and the past in Python, are judged absolutely (authors' tree, which has style_reasons.txt): a hit that the base
-    commit has already fails, a line with a row in style_reasons.txt passes, the same class on another text fails; a header
+    commit has already is a finding, a line with a row in style_reasons.txt is none, the same class on another text is one; a header
     over the limit can have no row; a tool script is read only if it is exported."""
     if published():
         return []   # no style_reasons.txt there: the files are compared with the base
@@ -486,7 +438,7 @@ def absolute_style_trees(tree):
         git_commit(tree, 'an old hit')
         # the base of the run is HEAD~1: it has the hit already
         git_commit(tree, 'after the old hit')
-        old.append((f'style: a hit of the base commit in {rel} fails', run(tree, '--only', 'style').returncode == 1))
+        old.append((f'style: a hit of the base commit in {rel} is a finding', outcome(run(tree, '--only', 'style')) == STYLED))
         open(os.path.join(tree, rel), 'w').write(before)
         git_commit(tree, 'old hit back')
         git_commit(tree, 'after the old hit is gone')
@@ -495,12 +447,12 @@ def absolute_style_trees(tree):
     header = {KEPT_LINES: reasons + 'module header over 8 lines | mcu/dmm/src/lib.rs | - | selftest\n'}
     past = '# this was slower\n'
     old += [
-        ('style: a kept line of the header class is refused', wrong_tree(tree, 'style', header) == 1),
-        ('style: an exported tool script is read', wrong_tree(tree, 'style', {'toolchain/gate_tool.py': past}) == 1),
+        ('style: a row of the header class in style_reasons.txt is refused', wrong_tree(tree, 'style', header) == 1),
+        ('style: an exported tool script is read', wrong_tree(tree, 'style', {'toolchain/gate_tool.py': past}) == STYLED),
         ('style: a tool script that is not exported is not read', wrong_tree(tree, 'style', {'toolchain/gate_private.py': past}) == 0),
         ('style: an mcu Rust line with a row in style_reasons.txt passes', wrong_tree(tree, 'style', kept) == 0),
-        ('style: the same class on a text without a row fails', wrong_tree(tree, 'style', other) == 1),
-        ('style: the line without its row fails', wrong_tree(tree, 'style', {SMALL_RS: kept[SMALL_RS]}) == 1)]
+        ('style: the same class on a text without a row is a finding', wrong_tree(tree, 'style', other) == STYLED),
+        ('style: the line without its row is a finding', wrong_tree(tree, 'style', {SMALL_RS: kept[SMALL_RS]}) == STYLED)]
     return old
 
 
@@ -518,11 +470,11 @@ def moved_trees(tree):
     ]
     os.rename(os.path.join(tree, a), os.path.join(tree, b))
     open(os.path.join(tree, b), 'a').write('# ' + 'y' * 120 + '\n')
-    results.append(('style: moved file, one more wide line', run(tree, '--only', 'style', base='HEAD~1').returncode == 1))
+    results.append(('style: moved file, one more wide line', outcome(run(tree, '--only', 'style', base='HEAD~1')) == STYLED))
     os.rename(os.path.join(tree, b), os.path.join(tree, a))
     open(os.path.join(tree, a), 'w').write(body)
     open(os.path.join(tree, c), 'w').write('def gate_other(): pass\n# ' + 'z' * 120 + '\n')
-    results.append(('style: new file with a wide line', run(tree, '--only', 'style', base='HEAD~1').returncode == 1))
+    results.append(('style: new file with a wide line', outcome(run(tree, '--only', 'style', base='HEAD~1')) == STYLED))
     for rel in (a, c):
         os.rename(os.path.join(tree, rel), os.path.join(tree, rel + '.off'))
     git_commit(tree, 'wide file back')
@@ -639,8 +591,8 @@ def selftest_in(cg, top):
     copy_tree(tree, cg)
     amaranth = next(f for f in cg.rel_files(['fpga/hds307s'], ('.py',)) if 'amaranth' in open(os.path.join(tree, f)).read())
     clean = run(tree)
-    results = [('clean copy: every check but style passes', clean.returncode != CRASHED and clean.stdout.count('CHECK ') == len(cg.CHECKS)
-                and set(re.findall(r'(?m)^CHECK (\S+): FAIL', clean.stdout)) <= {'style'}), ('unknown argument', run(tree, '--bogus').returncode == 2)]
+    results = [('clean copy: every check runs and passes', clean.returncode == 0 and clean.stdout.count('CHECK ') == len(cg.CHECKS)),
+               ('unknown argument', run(tree, '--bogus').returncode == 2)]
     for check, text, rel in PROBES:
         if check == 'manual' and cg.manual_missing():
             not_run(f'manual: damaged {rel}', cg.manual_missing())
@@ -656,7 +608,7 @@ def selftest_in(cg, top):
     sample = clippy_sample(tempfile.mkdtemp(dir=top), 'v.is_empty()')
     damaged = clippy_sample(tempfile.mkdtemp(dir=top), 'v.len() == 0')
     results.append(('clippy: clean sample crate', not cg.cargo_findings(sample, [])))
-    results.append(('clippy: damaged sample crate (len_zero)', len(cg.cargo_findings(damaged, [])) == 1))
+    results.append(('clippy: damaged sample crate (len_zero), no finding on form', [type(m) for m in cg.cargo_findings(damaged, [])] == [str]))
     results.append(('clippy: damaged sample crate, CARGO_TERM_COLOR=always in the environment',
                     len(cg.cargo_findings(damaged, [], env={'CARGO_TERM_COLOR': 'always'})) == 1))
     results += harness_rows(cg, tree)

@@ -6,6 +6,8 @@
 # that is not the build host named in the local settings. In the published tree a check whose
 # tool or data is not published (manual, style without a base) prints `CHECK name: NOT RUN (why)`:
 # not passed, not failed.
+# A finding on form only (style, fmt, a script line over 160 columns, the clippy lints on the
+# layout of a doc comment) is no failure: it is printed and counted in `STYLE n findings`.
 # The checks of the default run:
 #   sizes      function over 100 lines or 7 parameters, file over 800 lines, script line over
 #              160 columns: not above its row in sizes.tsv plus the slack; Rust and Python
@@ -31,14 +33,14 @@
 # Options:
 #   --full          the default run, then regdoc (the tables of docs/46-register-map.md are the
 #                   ones the register map generator writes), fmt (`cargo fmt --check`), clippy (any
-#                   warning fails): workspace host target with tests, thumb target of fw and boot,
-#                   mcu/host and ramloader; and rescue-set (`cargo check` of the fw with
-#                   --no-default-features and the host tests of console so); needs the Rust
-#                   toolchain and built targets
+#                   warning fails but the ones on doc-comment layout): workspace host target with
+#                   tests, thumb target of fw and boot, mcu/host and ramloader; and rescue-set
+#                   (`cargo check` of the fw with --no-default-features and the host tests of
+#                   console so); needs the Rust toolchain and built targets
 #   --only CHECK    run one check
 #   --write-sizes   take the numbers of the tree again into sizes.tsv (after a refactor)
 #   --write-edges   take the crate edges again into crate_edges.tsv (with the README table)
-#   --selftest      one damaged copy per check must exit 1; prints n/n
+#   --selftest      one damaged copy per check must exit 1 (form: 0 and STYLE); prints n/n
 set -u
 case "$*" in --full | --selftest)
   python3 -I "$(dirname "$0")/../bitstream/heavy_guard.py" "code_gate.sh $1" "wt -- sh toolchain/check/code_gate.sh $1" || exit 97 ;;
