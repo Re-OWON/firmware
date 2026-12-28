@@ -2,7 +2,8 @@
 # Code gate: the machine part of the coding guidelines. Text checks, host only, no build.
 # Usage: code_gate [--full | --only CHECK | --write-sizes | --write-edges |
 #        --selftest | -h]
-# Exit 0 = pass, 1 = a check failed, 2 = unknown argument. In the published tree a check whose
+# Exit 0 = pass, 1 = a check failed, 2 = unknown argument, 97 = --full or --selftest on a machine
+# that is not the build host named in the local settings. In the published tree a check whose
 # tool or data is not published (manual, style without a base) prints `CHECK name: NOT RUN (why)`:
 # not passed, not failed.
 # The checks of the default run:
@@ -39,4 +40,7 @@
 #   --write-edges   take the crate edges again into crate_edges.tsv (with the README table)
 #   --selftest      one damaged copy per check must exit 1; prints n/n
 set -u
+case "$*" in --full | --selftest)
+  python3 -I "$(dirname "$0")/../bitstream/heavy_guard.py" "code_gate.sh $1" "gf.sh wt -- sh toolchain/check/code_gate.sh $1" || exit 97 ;;
+esac
 exec python3 -I "$(dirname "$0")/code_gate.py" "$@"

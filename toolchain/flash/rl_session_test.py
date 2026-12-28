@@ -3,7 +3,8 @@
 ramloader_install_test.py, and those of ramloader_test.py about update, proof, source files and lost links, on Session.planUpdate and
 Session.update. The Session runs in a Node process; its port is the one of the loader's model (ramloader_model.EmuPort, a virtual clock)
 in this process, so every case looks into the model. Node is needed: without it the test FAILS, it never skips. Writes: temporary
-directories. Opens no port of a scope. Run: python3 -I toolchain/flash/rl_session_test.py (cwd hds307s/)."""
+directories. Opens no port of a scope. Run: python3 -I toolchain/flash/rl_session_test.py (cwd hds307s/); exit 97 = refused on a machine
+that is not the build host (heavy_guard.py)."""
 import json
 import os
 import re
@@ -17,7 +18,9 @@ from collections import Counter
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.join(HERE, "..", "bitstream"))
 import flashmap  # noqa: E402
+from heavy_guard import heavy_guard  # noqa: E402
 import ramloader as R  # noqa: E402
 import ramloader_model as M  # noqa: E402
 import ramloader_wire as W  # noqa: E402
@@ -724,6 +727,7 @@ def test_the_first_install_sees_a_broken_core():
 
 
 if __name__ == "__main__":
+    heavy_guard("rl_session_test.py", "gf.sh wt -- python3 -I toolchain/flash/rl_session_test.py")
     if NODE is None:
         sys.exit("FAIL: node is not installed; rl_session_test.py runs rl_session.js and never skips")
     run_tests(globals(), "rl_session_test")

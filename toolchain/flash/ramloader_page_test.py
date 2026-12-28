@@ -5,7 +5,7 @@ engine of the loader (the program ramloader-host, built here) through a fake nav
 This wrapper holds what only Python can say: the constants of ramloader_wire.py and ramloader.py, deadline samples and REOWON.UPP files
 built by toolchain/package (the oracle, written to a fresh temporary file for the node run). Without node the test FAILS (it never skips).
 Reads: ramloader.html and its core files, the modules named. Writes: a temporary directory (oracle, page, chip files) and the build of
-ramloader-host in ramloader/target. Opens no port.
+ramloader-host in ramloader/target. Opens no port. Exit: 0 PASS, 1 FAIL, 97 refused on a machine that is not the build host (heavy_guard.py).
 Run: python3 -I toolchain/flash/ramloader_page_test.py (cwd hds307s/)."""
 import json
 import os
@@ -20,7 +20,9 @@ import zlib
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, "..", "package"))
+sys.path.insert(0, os.path.join(HERE, "..", "bitstream"))
 import flashmap  # noqa: E402
+from heavy_guard import heavy_guard  # noqa: E402
 import update_file as packer  # noqa: E402
 import ramloader as R  # noqa: E402
 import ramloader_header as H  # noqa: E402
@@ -145,6 +147,7 @@ def run_node(command, **options):
 
 
 def main():
+    heavy_guard("ramloader_page_test.py", "gf.sh wt -- python3 -I toolchain/flash/ramloader_page_test.py")
     node = shutil.which("node")
     if node is None:
         print("FAIL: node is not installed; ramloader_page_test.py runs the page's core under node and never skips")
