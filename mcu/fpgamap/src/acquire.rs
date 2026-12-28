@@ -124,8 +124,9 @@ pub struct Acquire {
     /// Segments of the sequence a screenshot stopped (1 = none): the release resumes it with
     /// SEG_SEL at the newest of the new one.
     shot_segments: u8,
-    /// The started acquisition waits for the analog side (`is_settling`). It stays over a STOP or a
-    /// screenshot: the resume runs on without trigger events until `arm_settled`.
+    /// The analog side moves after the last change that a start wrote; the started acquisition may
+    /// wait for it. It stays over a STOP or a screenshot: the resume runs on without trigger events
+    /// until `arm_settled`.
     settling: Option<cold::Settling>,
 }
 
@@ -186,9 +187,10 @@ impl Acquire {
         self.run.stopped()
     }
 
-    /// A running acquisition waits for the analog side: `arm_settled` is due in every pass.
+    /// The analog side moves: `arm_settled` is due in every pass (not in a STOP, which keeps the
+    /// wait of its acquisition for the next RUN).
     pub fn is_settling(&self) -> bool {
-        self.settling.is_some() && self.run == RunState::Running
+        self.settling.is_some_and(|s| !s.holds_trigger() || self.run == RunState::Running)
     }
 
     /// Write `setup` and start the acquisition if the image of this map is loaded. A fresh

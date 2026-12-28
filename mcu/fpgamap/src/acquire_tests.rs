@@ -1088,15 +1088,28 @@ fn a_start_from_stop_arms_when_the_changed_analog_side_has_settled() {
     let arms = |w: &[(u8, u16)]| w.iter().any(|w| w.0 == regs::addr::CMD_ARM);
     let kind = |w: &[(u8, u16)]| w.iter().rfind(|w| w.0 == regs::addr::TRIG_TYPE).map(|w| w.1);
     assert!(arms(&start(&mut a, &mut bus, &auto)));
+    t.ms.set(1000);
+    a.arm_settled(&mut bus, &t, false);
+    assert!(!a.is_settling());
     assert!(arms(&start(&mut a, &mut bus, &single)), "same analog words");
     single.ch[1].pos += 20;
     let moved_auto = Setup { sweep: auto.sweep, ..single };
     assert!(arms(&start(&mut a, &mut bus, &moved_auto)), "a running Auto follows the knob");
+    // the same position, but the input still moves from the knob
+    t.ms.set(1100);
+    assert!(!arms(&start(&mut a, &mut bus, &single)), "Single right after the knob");
+    t.ms.set(1249);
+    a.arm_settled(&mut bus, &t, false);
+    assert!(!arms(&bus.take()));
+    t.ms.set(1250);
+    a.arm_settled(&mut bus, &t, false);
+    assert!(arms(&bus.take()) && !a.is_settling());
+    t.ms.set(2000);
     single.ch[1].pos += 20;
     let w = start(&mut a, &mut bus, &single);
     assert!(!arms(&w) && a.is_settling());
     assert_eq!(kind(&w), Some(7), "no signal event");
-    t.ms.set(200);
+    t.ms.set(2200);
     a.arm_settled(&mut bus, &t, false);
     assert_eq!(bus.take(), []);
     // STOP and RUN inside the wait: still no trigger event
@@ -1105,7 +1118,7 @@ fn a_start_from_stop_arms_when_the_changed_analog_side_has_settled() {
     a.run_stop(&mut bus, &single);
     assert!(a.is_settling() && kind(&bus.take()).is_none());
     let _waiting = t.port.readout.claim(Holder::Screen).unwrap();
-    t.ms.set(250);
+    t.ms.set(2250);
     a.arm_settled(&mut bus, &t, false);
     assert_eq!(
         bus.take(),

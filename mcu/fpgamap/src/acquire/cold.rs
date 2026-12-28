@@ -15,13 +15,19 @@ const RELAY_SETTLE_MS: u16 = 400;
 /// sweep that is not auto, which would force events, an armed recorder takes only a Force.
 const TYPE_NO_EVENT: u16 = 7;
 
-/// An acquisition that runs without trigger events until the analog side has settled.
+/// The analog side moves since a start wrote a change of its words.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Settling {
-    /// `ScanHost::stamp` of the start, and the wait from there.
+    /// `ScanHost::stamp` of a start, and the time to the end of the move from there.
     since: u32,
     wait_ms: u16,
-    /// The trigger of the setup that the wait replaced: the sweep and the TRIG_TYPE word (6 bits).
+    /// The acquisition runs without trigger events until then: the trigger of its setup.
+    held: Option<HeldTrigger>,
+}
+
+/// The sweep and the TRIG_TYPE word (6 bits) that a wait replaced.
+#[derive(Clone, Copy, Debug)]
+struct HeldTrigger {
     sweep: Sweep,
     kind: u8,
 }
@@ -32,7 +38,13 @@ impl Settling {
         self.wait_ms.saturating_sub(gone)
     }
 
-    fn write_trigger<B: Bus>(&self, bus: &mut B) {
+    pub(super) fn holds_trigger(&self) -> bool {
+        self.held.is_some()
+    }
+}
+
+impl HeldTrigger {
+    fn write<B: Bus>(self, bus: &mut B) {
         bus.set(regs::TRIG_SWEEP, self.sweep as u16);
         bus.set(regs::TRIG_TYPE, u16::from(self.kind));
     }
@@ -65,9 +77,10 @@ impl Acquire {
     /// would pass the 1 KB limit of the stack guard of the firmware (no frame above 1 KB).
     ///
     /// A start from STOP, and every start that ends by itself (Single, segments), waits for the
-    /// analog side when it changed; the restart of a running Auto or Normal acquisition does not
-    /// (the picture follows the knob), it only keeps the rest of a wait that runs (`before`). A
-    /// roll has no trigger and does not wait.
+    /// analog side while it moves, also from a change that an earlier start wrote (`before`: a knob
+    /// turned in Auto, then Single). A changed restart of a running Auto or Normal acquisition does
+    /// not (the picture follows the knob), an unchanged one keeps a wait that runs. A roll has no
+    /// trigger and does not wait.
     #[inline(never)]
     pub(super) fn write_start<B: Bus>(
         &mut self,
@@ -78,23 +91,19 @@ impl Acquire {
         (from_stop, before): (bool, Option<Settling>),
     ) {
         let (fe, trig) = crate::start::write_setup(bus, cal, setup, self.placed_means);
-        let changed = if from_stop || stops_by_itself(setup) {
-            settle_ms(self.last_fe.as_ref(), &fe)
-        } else {
-            0
-        };
+        let changed = settle_ms(self.last_fe.as_ref(), &fe);
         let wait_ms = changed.max(before.map_or(0, |b| b.left_ms(host)));
         self.last_fe = Some(fe);
-        if wait_ms == 0 || setup.roll() {
+        let waits = from_stop
+            || stops_by_itself(setup)
+            || changed == 0 && before.is_some_and(|b| b.holds_trigger());
+        let held = (waits && wait_ms != 0 && !setup.roll())
+            .then_some(HeldTrigger { sweep: setup.sweep, kind: trig.kind as u8 });
+        self.settling = (wait_ms != 0).then(|| Settling { since: host.stamp(), wait_ms, held });
+        if held.is_none() {
             crate::start::run_and_arm(bus);
             return;
         }
-        self.settling = Some(Settling {
-            since: host.stamp(),
-            wait_ms,
-            sweep: setup.sweep,
-            kind: trig.kind as u8,
-        });
         if setup.sweep == Sweep::Auto {
             bus.set(regs::TRIG_SWEEP, Sweep::Normal as u16);
         }
@@ -107,8 +116,8 @@ impl Acquire {
         bus.strobe(regs::CMD_RUN_HOLD);
     }
 
-    /// End of the wait (`is_settling`): the trigger of the setup and CMD_ARM, so that no element of
-    /// the record is older than this. `own_wait` = the caller's sequence (Self-cal, autoset) waits
+    /// End of the move (`is_settling`). An acquisition that waited for it gets the trigger of its
+    /// setup and CMD_ARM, so that no element of the record is older than this. `own_wait` = the caller's sequence (Self-cal, autoset) waits
     /// by itself: at once. CMD_ARM withdraws a take that waits for the record: it is asked again,
     /// with the window rows it wrote (nothing finished since the start, so no take is ready).
     pub fn arm_settled<B: Bus, P: StartPort + ?Sized>(
@@ -121,7 +130,8 @@ impl Acquire {
             return;
         };
         self.settling = None;
-        s.write_trigger(bus);
+        let Some(held) = s.held else { return };
+        held.write(bus);
         bus.strobe(regs::CMD_ARM);
         if HOLDERS.into_iter().any(|h| port.readout().is_held(h)) {
             bus.strobe_word(regs::CMD_TAKE, 1);
@@ -131,9 +141,9 @@ impl Acquire {
     /// Trigger Force (`start::force`). It ends a wait for the analog side: the user wants the
     /// record now.
     pub fn force<B: Bus>(&mut self, bus: &mut B) {
-        if self.is_settling() {
-            if let Some(s) = self.settling.take() {
-                s.write_trigger(bus);
+        if self.run == RunState::Running {
+            if let Some(held) = self.settling.as_mut().and_then(|s| s.held.take()) {
+                held.write(bus);
             }
         }
         crate::start::force(bus);
