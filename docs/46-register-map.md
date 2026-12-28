@@ -1,7 +1,7 @@
 # 46 - FPGA register map (interface v3)
 
 The register interface between the MCU firmware and the FPGA: every address the MCU writes or reads over the EXMC bus,
-its kind, width and meaning. The current interface is called **interface v3** (image ID 0x53C4, `map_rev` 4.2 = 0x0402). Earlier
+its kind, width and meaning. The current interface is called **interface v3** (image ID 0x53C4, `map_rev` 4.3 = 0x0403). Earlier
 map generations existed during development; they are not described here.
 
 Every change of the map is a new `map_rev` (section Revision history): the firmware supports the current value and the older ones named in the image check (section Base ABI).

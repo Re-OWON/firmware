@@ -843,9 +843,11 @@ module tb;
     dsp_word(16'h0100); dsp_word(16'h0200); dsp_word(16'h0300); dsp_word(16'h0478); dsp_word(16'h0564);
 `endif
     dsp_word(16'h1160); dsp_word(16'h1520); dsp_word(16'h1630); dsp_word(16'h3A56);
+    dsp_word(16'h5F00);   // the last address below the one-time memory (0x60 to 0x7F)
     dsp_judge("display bus: a word does not arrive as its frame");
     dsp_edges = 0;
-    wr(`R_DISPLAY_WORD, 16'h6044); #60000; wr(`R_DISPLAY_WORD, 16'h6500); #60000; wr(`R_DISPLAY_WORD, 16'h9040); #60000;
+    wr(`R_DISPLAY_WORD, 16'h6044); #60000; wr(`R_DISPLAY_WORD, 16'h6500); #60000; wr(`R_DISPLAY_WORD, 16'h7F00); #60000;
+    wr(`R_DISPLAY_WORD, 16'h9040); #60000;
     chk(dsp_edges == 0 && {out0, out2, out26} === 3'b111, "display bus: a refused word moves a pin");
     // a second word 20 us after the first
     dsp_want[dsp_want_n] = 16'h1555; dsp_want_n = dsp_want_n + 1;

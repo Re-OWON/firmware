@@ -84,7 +84,7 @@ facade.py	x.d_oe.eq(~x.ncs & ~x.noe)	x.d_oe.eq(~x.noe)	rows	product bus idle: d_
 facade.py	rd_start, rd_end = strobe("rd", ~x.ncs & ~x.noe)	rd_start, rd_end = strobe("rd", ~x.noe)	rows	product bus idle: a strobe with NCS high changed something
 facade.py	we_start, _ = strobe("we", ~x.ncs & ~x.nwe)	we_start, _ = strobe("we", ~x.nwe)	rows	product bus idle: a strobe with NCS high changed something
 facade.py	m.d.sync += [read_at.eq(rd_start), pick_at.eq(read_at)]	m.d.sync += [read_at.eq(1), pick_at.eq(1)]	rows	product read status while its source changes
-regtypes.py	MAP_REV = 4 << 8 | 2	MAP_REV = 4 << 8 | 1	rows	map map_rev
+regtypes.py	MAP_REV = 4 << 8 | 3	MAP_REV = 4 << 8 | 1	rows	map map_rev
 
 # [H] seg_time held 1 clock after a write of seg_sel (the recorder answers 1 clock after its setting: the old time is taken)
 facade.py	SEG_TIME_LOAD = 3	SEG_TIME_LOAD = 1	v3	timed seg_time
