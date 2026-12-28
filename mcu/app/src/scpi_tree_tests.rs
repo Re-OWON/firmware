@@ -921,10 +921,10 @@ fn dmm_function_sets_queue_the_chip_keys() {
     b.run(":DMM:CONFigure RESistance");
     assert_eq!(b.i.dmm.queued().unwrap().steps(), &[Step::Pattern(Pattern::Ohm)]);
     assert_eq!(b.take_changes(), change::DMM);
-    b.i.dmm.drop_plan();
+    b.i.dmm.drop_sets();
     b.run(":DMM:CONF:VOLT AC");
     assert_eq!(b.i.dmm.queued().unwrap().steps(), &[ChipKey::Select.step()]);
-    b.i.dmm.drop_plan();
+    b.i.dmm.drop_sets();
     b.run(":DMM:CONF:VOLT DC");
     assert!(b.i.dmm.queued().is_none(), "already DCV: nothing to press");
     b.no_error();
@@ -935,7 +935,7 @@ fn dmm_function_sets_queue_the_chip_keys() {
     b.no_error();
     b.run(":DMM:CONFigure:VOLTage AC");
     assert_eq!(b.i.dmm.queued().unwrap().steps(), &[ChipKey::Select.step()]);
-    b.i.dmm.drop_plan();
+    b.i.dmm.drop_sets();
     b.no_error();
 }
 
@@ -949,7 +949,7 @@ fn dmm_range_is_a_goal_reached_frame_by_frame() {
     b.run(":DMM:RANGe 200mV");
     assert_eq!(b.i.dmm.queued().unwrap().steps()[0], Step::Pattern(Pattern::MilliV));
     assert!(b.i.dmm.range_goal().is_none());
-    b.i.dmm.drop_plan();
+    b.i.dmm.drop_sets();
     b.run(":DMM:RANG 20V");
     assert!(b.i.dmm.queued().is_none());
     let g = b.i.dmm.range_goal().unwrap();

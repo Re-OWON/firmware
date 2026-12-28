@@ -306,7 +306,7 @@ fn scpi_link_plan_take() {
     // *RST drops only the message's plan
     let mut r = d.remote_copy();
     r.queue(crate::auto_plan());
-    r.drop_plan();
+    r.drop_sets();
     d.remote_apply(r);
     assert_eq!(d.queued(), Some(crate::kick_plan()));
 }
