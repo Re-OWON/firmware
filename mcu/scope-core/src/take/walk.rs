@@ -52,13 +52,13 @@ impl Plan {
         shape: &ReadShape,
         releases: bool,
     ) -> u32 {
-        let number = match read {
-            Read::First => 0,
-            Read::Second => 1,
-            // RAM only, lane by lane: no Take, WaitReady, Release
-            Read::Replay => return shape.chunks * shape.lane_count(),
-            Read::LateCompute => return u32::from(FFT_COMPUTE_STEPS), // arena only
-            Read::NothingWritten => return 1,                         // the Pop of no points
+        let Some(number) = read.number() else {
+            return match read {
+                // RAM only, lane by lane: no Take, WaitReady, Release
+                Read::Replay => shape.chunks * shape.lane_count(),
+                Read::LateCompute => u32::from(FFT_COMPUTE_STEPS), // arena only
+                _ => 1, // Read::NothingWritten: the Pop of no points
+            };
         };
         // FFT read 0 of an fft_codes_lane plan: its compute steps are the LateCompute entry
         let late = read == Read::First && self.fft_codes_lane().is_some();
@@ -83,18 +83,17 @@ impl Plan {
         let shape = self.read_shape(user, read, &self.cursor);
         let purpose = user.purpose();
         let at = u32::from(at);
-        let read = match read {
-            Read::First => 0,
-            Read::Second => 1,
-            Read::Replay => {
-                // a RAM lane or the fft_codes_lane (depth 8192): per_lane <= MEASURE_MAX_POPS
-                let (lane, first, count) = shape.replay_chunk(at);
-                return Step::Replay { lane, first: first as u16, count };
-            }
-            Read::LateCompute => return Step::Compute { read: 0, step: ComputeStep::at(at) },
-            Read::NothingWritten => {
-                return Step::Pop { purpose, lanes: shape.lanes, first: 0, count: 0, read: 0 };
-            }
+        let Some(read) = read.number() else {
+            return match read {
+                Read::Replay => {
+                    // a RAM lane or the fft_codes_lane (depth 8192): per_lane <= MEASURE_MAX_POPS
+                    let (lane, first, count) = shape.replay_chunk(at);
+                    Step::Replay { lane, first: first as u16, count }
+                }
+                Read::LateCompute => Step::Compute { read: 0, step: ComputeStep::at(at) },
+                // Read::NothingWritten
+                _ => Step::Pop { purpose, lanes: shape.lanes, first: 0, count: 0, read: 0 },
+            };
         };
         match at {
             0 => self.take_step(purpose, read, entry != 0),

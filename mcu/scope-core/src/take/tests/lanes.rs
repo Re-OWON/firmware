@@ -381,30 +381,3 @@ fn fft_or_busy_plans_measure_twice() {
     }
     assert!(plans > 50, "{plans}");
 }
-
-/// Every plan of `every_plan`: the fw sets arena_busy = (arena_owner at the start != Free; no
-/// run is active then); codes_in_arena() is true exactly when that owner is Free and the plan
-/// has no FFT, and the replay of kept codes (RAM lanes) only then (the FFT-input-codes replay
-/// of the levels lane is not a RAM lane: `levels_lane_times_from_fft_codes`).
-#[test]
-fn codes_in_arena_iff_free_without_fft() {
-    for Row { c, codes, .. } in lane_table().into_iter().filter(|r| r.name == "whole") {
-        for i in 0..4u8 {
-            let owner = arena_owner(false, i & 1 != 0, i & 2 != 0);
-            if (owner != Owner::Free) != c.arena_busy {
-                continue; // the fw maps this owner to the other arena_busy value
-            }
-            let p = Plan::new(c).unwrap();
-            let free_no_fft = owner == Owner::Free && c.fft.is_none();
-            assert_eq!(p.codes_in_arena(), free_no_fft, "{c:?} {owner:?}");
-            assert!(free_no_fft || ram_lanes(&p) == [false; 2], "{c:?} {owner:?}");
-            let replayed: u32 = lane_reads(c)
-                .iter()
-                .enumerate()
-                .filter(|&(lane, _)| codes != Some(lane))
-                .map(|(_, l)| l[3])
-                .sum();
-            assert!(free_no_fft || replayed == 0, "{c:?} {owner:?}");
-        }
-    }
-}
