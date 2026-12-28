@@ -20,4 +20,6 @@ The FPGA register table of the HDS307S app (interface v3, `docs/46`) and the bus
 The sequences over `Bus` are in `fpgamap`; the model and the pure analysis (no bus access, no row
 address; register values and the generated field packers only) are in `scope-core`.
 
-Tests: the generated table is tested in `fpgamap` (`tests/reg_tables.rs`, `tests/readers.rs`).
+Tests: `src/lib.rs` tests the bus traffic of each row kind and the generated pairs and packers;
+`fpgamap` tests the generated table: `src/tests/reg_tables.rs` (write slices, wide values, start and
+unit-test rows) and `tests/readers.rs` (every read item has a reader in the firmware).
