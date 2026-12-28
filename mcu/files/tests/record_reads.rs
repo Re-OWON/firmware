@@ -1,7 +1,6 @@
-//! The whole-record CSV export on the model of the read-out
-//! (fpga_model::Take). The records and the expected rows are worked out from the record contract:
-//! the window counts from the trigger, a FIFO word holds one sample of each channel, in SINGLE two
-//! samples of the one channel.
+//! The whole-record CSV export on the model of the read-out (fpga_model::Take). The records and the
+//! expected rows are worked out from the record contract: the window counts from the trigger, a
+//! FIFO word holds one sample of each channel, in SINGLE two samples of the one channel.
 use files::csv_text::{Csv, RecordExport};
 use fpga_model::{Fmt, Record, RegFile, Take};
 use fpgamap::regs::{self, addr};

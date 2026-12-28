@@ -365,9 +365,9 @@ fn file_full_ends_the_log_with_note_log_full() {
     assert!(bytes.ends_with(b"\r\n"));
 }
 
-/// Every power-off and restart calls `Logger::finish` (fw pass/state.rs `flush_now`): the
-/// rows waiting are flushed and the file cut, with the log started a moment ago (rows only in RAM)
-/// and with a refused lend (no hang).
+/// Every power-off and restart calls `Logger::finish` (fw pass/state.rs `flush_now`): the rows
+/// waiting are flushed and the file cut, with the log started a moment ago (rows only in RAM) and
+/// with a refused lend (no hang).
 #[test]
 fn finish_before_power_off_flushes_and_cuts_the_file() {
     for _path in ["power key", "auto power-off", "low battery"] {

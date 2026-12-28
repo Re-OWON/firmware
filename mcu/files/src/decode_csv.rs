@@ -1,26 +1,9 @@
 //! Measure > Decode > page 2 Export: the decode event list of the held record as DECODE.CSV in the
-//! drive root (scope_core::decode::table::CSV_HEADER, then one `csv_entry` per entry; CRLF ended
-//! here).
-//!
-//! The list is paged by re-decode (scope_core::decode::job::DecodeJob::set_page: one job page of
-//! MAX_ENTRIES entries at a time, 0 B of list storage), so the export writes page by page and never
-//! holds more than the page the job has. Every entry line is exactly `ROW` bytes (the entry number
-//! is left-padded with spaces, which a reader's number parse
-//! trims, so the Error column keeps its empty = no fault), the header line is its text only: the
-//! file length is known before the
-//! first cluster (FileSave::open asks `Source::len` once) without a counting pass over every page,
-//! and the clusters (SECTOR bytes = MAX_ENTRIES rows) line up with the job pages: file line r (0 =
-//! the header) is entry r - 1 and starts less than one row before r x `ROW`, so cluster c > 0 holds
-//! the end of entry 64c - 1, the entries 64c .. 64c + 62 and the start of entry 64c + 63. All but
-//! the first lie in job page c; the first is the last entry of page c - 1: its line is formatted
-//! with page c - 1 and kept (`carry`, one line) for the next cluster.
-//!
-//! One step per main-loop pass (the FileSave skeleton: lend, replace, one cluster a pass): before
-//! each `poll` the job's page for the cluster the skeleton writes next is asked and awaited
-//! (`DecodeCsvIo::poll`); a changed record or other decode options (`DecodeJob::list_id` differs
-//! from the request's), no page for `PAGE_WAIT_MS`, or `crate::SAVE_DEADLINE_MS` ends the save
-//! early (file removed, note), as the CSV save. The list holds at most `PAGES` x MAX_ENTRIES
-//! entries; the rest of a longer record are counted, not exported.
+//! drive root (`CSV_HEADER`, then one `csv_entry` per entry; CRLF ended). The list is paged by
+//! re-decode (`DecodeJob::set_page`), so the export writes page by page. Every entry line is
+//! exactly `ROW` bytes, so the file length is known before the first cluster. One step per
+//! main-loop pass on the `FileSave` skeleton. How clusters and job pages line up and what ends the
+//! save early: README.md, section "decode_csv".
 use crate::export::{Export, Layout, Line, LineMaker, MAX_ROW, Pad, step};
 use crate::{FileResult, Lend, Outcome, SECTOR, Source};
 use core::fmt::Write;

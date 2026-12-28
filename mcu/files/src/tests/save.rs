@@ -18,9 +18,9 @@ use std::vec::Vec;
 // ---- screenshot ---------------------------------------------------------------------------------
 
 /// The glass read-back as fpgamap::glass::readback::read_window drives it (protocol in that
-/// module's doc): the 0x60 strobe requests the window at 0x61 | 0x62 << 16; the first 0x64
-/// read after it is 0 (the stale "done" gone), then 1; 0x63 pops the window's words in order.
-/// Pixel p = `pixel(p)`.
+/// module's doc): the 0x60 strobe requests the window at 0x61 | 0x62 << 16; the first 0x64 read
+/// after it is 0 (the stale "done" gone), then 1; 0x63 pops the window's words in order. Pixel p =
+/// `pixel(p)`.
 #[derive(Default)]
 pub(super) struct Glass {
     start: usize,
@@ -348,8 +348,8 @@ fn ref_save_without_a_shown_trace_is_no_wave() {
     }
 }
 
-/// The RefSave claim is taken by someone else: the save is refused with a word for the
-/// user and nothing waits.
+/// The RefSave claim is taken by someone else: the save is refused with a word for the user and
+/// nothing waits.
 #[test]
 fn ref_save_without_the_read_out_claim_is_refused() {
     let mut d = ram();
@@ -366,9 +366,9 @@ fn ref_save_without_the_read_out_claim_is_refused() {
     assert!(io.save_waiting());
 }
 
-/// C27-5: a refused lend at ms = u32::MAX, u32::MAX - 1 and 0 (the stored ms + 1 is 0 / MAX / 1)
-/// ends after LEND_DEADLINE_MS, not at once; the struct stays 4 bytes. (u32::MAX is kept as ms 0:
-/// the deadline is 1 ms late.)
+/// A refused lend at ms = u32::MAX, u32::MAX - 1 and 0 (the stored ms + 1 is 0 / MAX / 1) ends
+/// after LEND_DEADLINE_MS, not at once; the struct stays 4 bytes. (u32::MAX is kept as ms 0: the
+/// deadline is 1 ms late.)
 #[test]
 fn the_lend_deadline_holds_at_the_counter_wrap() {
     use crate::{LendDeadline, NotLent};

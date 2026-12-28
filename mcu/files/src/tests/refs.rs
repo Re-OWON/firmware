@@ -148,8 +148,7 @@ fn r4_returns_after_the_mask_when_the_drive_is_free_again() {
 }
 
 /// A saved NREF.BIN keeps its words biased by 128 (a record saved before the REF layer took signed
-/// spans loads as before): Display On reads the file and uploads the signed span words of the
-/// layer.
+/// spans still loads): Display On reads the file and uploads the signed span words of the layer.
 #[test]
 fn ref_display_on_uploads_the_signed_words_of_the_biased_record() {
     use super::save::slot_words;
@@ -292,8 +291,7 @@ fn ref_query_lists_empty_and_saved_slots_and_names_a_busy_or_missing_drive() {
 }
 
 /// The REF? query data (empty, one saved slot with its CRC, refused mid-way, refused, no drive),
-/// the fields of the lines recorded at master 43f683f31 (fw file_lines tests pin the lines of the
-/// same fields).
+/// the fields of the console lines (the fw file_lines tests pin the lines of the same fields).
 #[test]
 fn ref_query_reply_lines_recorded() {
     let (mut d, mut f, mut u) = (ram(), ref_fpga(), UserSettings::new());

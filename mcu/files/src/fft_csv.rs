@@ -1,28 +1,8 @@
-//! Measure > FFT page 3 Export: the held FFT view as FFT.CSV in the drive root.
-//!
-//! The text is made from what the screen shows and nothing else (no FFT run, no read-out claim):
-//! the 300 view columns of the shown trace(s) (`fft_view::Trace`, the column codes the plot draws)
-//! and the peak table (`fft_peaks::build` of the same trace, the five peaks of the label). Layout
-//! (every line exactly `SHORT_ROW` bytes, left-padded with spaces which a reader's number parse
-//! trims, the two header lines without padding, CRLF ended: the length is known at the open, as
-//! DECODE.CSV):
-//!
-//! ```text
-//! Hz,CH1 dBFS            header: one level field per shown spectrum (CH1+CH2: both shown lanes);
-//!                        dBV / dBA with the dBV Unit
-//! 16.500,-62.3           300 rows: the centre of column c in the shown span, the level of the
-//!                        column; empty level = the column at the code floor
-//! Peak,Hz,dBFS           peak table header (only with a peak)
-//! 1,10000.000,-1.2       rows 1..5, strongest first (row 1 = the exact bin frequency)
-//! ```
-//!
-//! The level is dBFS tenths (the unit of the label's `Pk` line and the peak table in both the dB
-//! and the Linear view unit) or, with the dBV Unit and a channel source (no volt scale on Math),
-//! dBV (dBA for a current probe, as the label): the dBFS tenths plus the channel's
-//! `ui::fft_label::level_offset_tenths` (the fw passes it per channel at the request, as the label
-//! adds it); the header names the unit. A trace that changes while the file is written (a new FFT
-//! run on a live record) ends the export "No data" (checksum of the shown columns, as DECODE.CSV
-//! ends on a changed record); a held view never changes.
+//! Measure > FFT page 3 Export: the held FFT view as FFT.CSV in the drive root. The text is made
+//! from what the screen shows and nothing else (no FFT run): the 300 view columns of the shown
+//! trace(s) and the peak table of the label. Every line is exactly `SHORT_ROW` bytes (the two
+//! header lines without padding, CRLF ended), so the length is known at the open. The layout sample
+//! and the level units are in README.md, section "fft_csv".
 use crate::export::{Export, Layout, Line, MAX_ROW, Pad, Rows, SHORT_ROW, step};
 use crate::{FileResult, Lend, Outcome};
 use core::fmt::{self, Write};
@@ -138,8 +118,8 @@ impl Head {
             scale: [DBFS; 2],
         };
         if f.unit == Unit::DbV && !f.source.is_math() {
-            // the lane's channel as the header names it
-            // dBV is never set on Math (guard above), so the column is CH1 or CH2
+            // the lane's channel as the header names it dBV is never set on Math (guard above), so
+            // the column is CH1 or CH2
             head.scale = head.channel.map(|c| scale[usize::from(matches!(c, Channel::Ch2))]);
         }
         head.sum = checksum(traces, &head);
@@ -175,8 +155,7 @@ fn checksum(traces: &[Trace; 2], h: &Head) -> u32 {
 }
 
 /// Line `r` of the file: `SHORT_ROW` bytes, a header line (`HEADS`) its text only (`fixed` =
-/// scope_core::text::rounded: mHz as Hz
-/// with 3 decimals, tenths of a dB with 1).
+/// scope_core::text::rounded: mHz as Hz with 3 decimals, tenths of a dB with 1).
 fn line(out: &mut [u8; MAX_ROW], r: usize, h: &Head, traces: &[Trace; 2]) -> usize {
     let mut l = Line::new(SHORT_ROW);
     let lanes = &h.lane[..h.lanes as usize];
@@ -238,9 +217,9 @@ impl FftCsvIo {
     /// Start the export of the shown FFT view `f` (the take-run's view config) at `rate_milli_sps`
     /// (the shown setup's acq::AcqDerived::rate_milli_sps), `ch_on` = the shown setup's channel
     /// enables. The outcome at once when it cannot start:
-    /// "Busy" (an export runs), "No data" (FFT off, no spectrum shown). `scale` = per channel
-    /// dBV - dBFS in tenths and the probe's unit (`ui::fft_label::level_offset_tenths` of the shown
-    /// range and probe), used only in the dBV Unit.
+    /// "Busy" (an export runs), "No data" (FFT off, no spectrum shown). `scale` = per channel dBV -
+    /// dBFS in tenths and the probe's unit (`ui::fft_label::level_offset_tenths` of the shown range
+    /// and probe), used only in the dBV Unit.
     pub fn request(
         &mut self,
         f: Option<Fft>,

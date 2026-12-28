@@ -59,7 +59,7 @@ fn a_save_over_a_file_with_shared_clusters_is_saved_and_the_other_file_stays() {
     }
 }
 
-/// The user sees "Full"; the drive is as before and the PC keeps its view of it.
+/// The user sees "Full"; the drive stays as it was and the PC keeps its view of it.
 #[test]
 fn a_save_over_shared_clusters_without_room_for_a_new_file_is_full() {
     let mut d = shared();

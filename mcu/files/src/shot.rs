@@ -1,16 +1,8 @@
-//! Screenshot(target flash) (console SCREENSHOT FLASH, Save -> File -> Image): IMAGE<n>.BMP in the
-//! drive root (names image1..8, kept compatible with the original firmware), filled by
-//! fpgamap::glass::shot one cluster per main-loop pass, built in the lent MSC block (USB, keys and
-//! the watchdog are served in between). An existing IMAGE<n>.BMP of the BMP size is written over; a
-//! new one is created (FAT + root entry change -> msc UNIT ATTENTION, the host drops its cached
-//! view).
-//!
-//! Write order: the block with the BMP header is zeroed first and written last (`file_block`), so a
-//! file of new and old blocks has no header. After a power cut the drive holds: before the first
-//! write the older picture; from then on to the last block a file no viewer opens; within the last
-//! block the new picture, at worst without its lowest rows. A save that ends early removes a file
-//! it wrote to in the first granted lend (`Partial::remove`: a file the host put under the
-//! name meanwhile stays), after the outcome note; one it did not write to yet stays.
+//! Screenshot (console SCREENSHOT FLASH, Save -> File -> Image): IMAGE<n>.BMP in the drive root
+//! (names image1..8, a format the original firmware also writes), filled by `fpgamap::glass::shot`
+//! one cluster per main-loop pass, built in the lent MSC block. An existing IMAGE<n>.BMP of the BMP
+//! size is written over; a new one is created. The block with the BMP header is written last. Write
+//! order and what a power cut leaves: README.md, section "shot".
 
 // A failed new file would be full size over stale clusters, hence the removal. The SPI0 flash is
 // used only while no MSC transfer runs (msc::Disk::lend), as the settings saver does. Generic over
@@ -45,9 +37,8 @@ struct Open {
 }
 
 /// The save's phase: nothing, the file name asked for (index in `NAMES`), the file open and the
-/// capture writing, the
-/// file of a failed save to remove (outcome already given; needs neither the frame upload nor the
-/// Shot claim).
+/// capture writing, the file of a failed save to remove (outcome already given; needs neither the
+/// frame upload nor the Shot claim).
 enum Phase {
     Idle,
     Request {
@@ -91,8 +82,7 @@ impl ShotIo {
     }
 
     /// The picture file while it is not whole: a new one from its creation to its last cluster (or
-    /// its removal), an
-    /// older one of that name from the first cluster written over it.
+    /// its removal), an older one of that name from the first cluster written over it.
     pub(crate) fn unfinished(&self) -> Option<Partial> {
         let o = match &self.phase {
             Phase::Open(o)
@@ -115,9 +105,8 @@ impl ShotIo {
     }
 
     /// Save -> File -> Save with Type = Image; `number` = File no. setting (0 = image1). false =
-    /// not taken (one runs
-    /// or its failed file is still to remove, or `readout` refuses the Shot claim); the running
-    /// save is not disturbed.
+    /// not taken (one runs or its failed file is still to remove, or `readout` refuses the Shot
+    /// claim); the running save is not disturbed.
     #[must_use]
     pub fn request(&mut self, number: u8, readout: &'static ReadOut) -> bool {
         if !self.idle() {

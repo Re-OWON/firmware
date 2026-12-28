@@ -1,16 +1,9 @@
 //! Measure > Bode page 2 Export: the points of the finished (or stopped) sweep as BODE.CSV in the
-//! drive root: the header line `Frequency_Hz,Gain_dB`, then one line per point (Hz with 3 decimals,
-//! gain with 3 decimals, CRLF ended).
-//!
-//! Every point line is exactly `SHORT_ROW` bytes (right-padded with spaces before the CRLF, so a
-//! reader's number parse trims them):
-//! the file length is known before the first cluster (`Source::len`); the header line has no
-//! padding. The gains are
-//! read from the Trend ring (hold::Hold::trend_points, oldest first; point k is the word k x
-//! `Sweep::cols`, every point fills that many columns) at each cluster, 0 B of copy. A gap point
-//! (bode::GAP: no tone found) is a line with an empty gain field; every measured gain is written,
-//! also one outside the plot's range. A new Go during the export (the ring is rewritten), a
-//! released plot, or `crate::SAVE_DEADLINE_MS` ends the save early (file removed, note).
+//! drive root: the header line `Frequency_Hz,Gain_dB`, then one line per point (Hz and gain with 3
+//! decimals, CRLF ended). Every point line is exactly `SHORT_ROW` bytes (right-padded with spaces),
+//! so the file length is known before the first cluster (`Source::len`). The gains are read from
+//! the Trend ring at each cluster; a gap point is a line with an empty gain field. The details and
+//! the early ends are in README.md, section "bode_csv".
 use crate::export::{Export, Layout, Line, MAX_ROW, Pad, Rows, SHORT_ROW, step};
 use crate::{FileResult, Lend, Outcome};
 use core::fmt::Write;

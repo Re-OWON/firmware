@@ -179,9 +179,8 @@ fn settle(io: &mut ShotIo, b: &mut GlassBus, d: &mut Ram) {
 }
 
 /// An older picture of the name is never left half new, half old: a save that ends after its first
-/// write removes it, one
-/// that ends before (the drive refused) keeps it whole, and its outcome counts the wait for the
-/// drive.
+/// write removes it, one that ends before (the drive refused) keeps it whole, and its outcome
+/// counts the wait for the drive.
 #[test]
 fn shot_failed_over_an_older_picture_removes_it_once_written_to() {
     let ro = readout();
@@ -242,8 +241,8 @@ fn shot_read_back_dead_from_the_start_keeps_the_older_picture_whole() {
     fsck_clean("after a read-back dead from the start", &d);
 }
 
-/// C28-6: a file the USB host put under the name while the removal waited stays (Partial::remove
-/// compares the entry).
+/// A file the USB host put under the name while the removal waited stays (Partial::remove compares
+/// the entry).
 #[test]
 fn shot_failed_new_file_removal_keeps_a_file_the_host_put_there() {
     let ro = readout();
@@ -263,7 +262,7 @@ fn shot_failed_new_file_removal_keeps_a_file_the_host_put_there() {
     fsck_clean("after the removal skipped the host's file", &d);
 }
 
-/// C28-7: a refused request says so and the running save goes on.
+/// A refused request says so and the running save goes on.
 #[test]
 fn shot_request_reports_a_refusal_and_does_not_disturb_the_running_save() {
     let ro = readout();
@@ -284,8 +283,7 @@ fn shot_request_reports_a_refusal_and_does_not_disturb_the_running_save() {
 }
 
 /// The outcome fields of the screenshot save (saved, busy past the lend deadline; no tail), as in
-/// the SAVE lines recorded at master 43f683f31 (fw file_lines tests pin the lines of the same
-/// fields).
+/// the console SAVE lines (the fw file_lines tests pin the lines of the same fields).
 #[test]
 fn shot_save_reply_lines_recorded() {
     let ro = readout();

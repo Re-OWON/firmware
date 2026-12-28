@@ -224,7 +224,7 @@ fn csv_k64_held_record_is_saved_whole_over_many_clusters() {
 }
 
 /// The outcome fields of the CSV save (saved, refused at once, ended without a drive), as in the
-/// SAVE lines recorded at master 43f683f31 (fw file_lines tests pin the lines of the same fields).
+/// console SAVE lines (the fw file_lines tests pin the lines of the same fields).
 #[test]
 fn csv_save_reply_lines_recorded() {
     let setup = Setup::default();
@@ -249,8 +249,8 @@ fn csv_save_reply_lines_recorded() {
 }
 
 /// One Save CSV at `label` per div in Normal sweep on a model that holds the default setup's
-/// record: running or held (the record view says stopped), the finished record unread or none
-/// yet. The answer and the ms it took.
+/// record: running or held (the record view says stopped), the finished record unread or none yet.
+/// The answer and the ms it took.
 fn save_at(label: &str, held: bool, unread: bool) -> (FileResult, u32) {
     save_at_sweep(label, scope_core::acq::Sweep::Normal, held, unread)
 }
@@ -292,8 +292,8 @@ fn save_at_sweep(
 }
 
 /// A running record whose time is over the READY cap (10 s/div Normal: 160 s): a save waits
-/// `READY_BASE_MS` for a finished record and ends StopFirst when none comes, instead of waiting
-/// out the cap and ending NoData.
+/// `READY_BASE_MS` for a finished record and ends StopFirst when none comes, instead of waiting out
+/// the cap and ending NoData.
 #[test]
 fn a_running_slow_record_without_a_finished_one_ends_stop_first_after_the_base() {
     let (note, ms) = save_at("10s", false, false);
