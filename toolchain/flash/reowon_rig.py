@@ -19,6 +19,20 @@ import ramloader_pin as P  # noqa: E402
 import update_file  # noqa: E402
 from ramloader_test import make_upp  # noqa: E402
 
+
+def name_port(slave):
+    """A path of its own for the pseudo terminal `slave`. Not its /dev/pts name: that number is free again at the close, and a test
+    that runs beside this one may get it, so a tool that opens the port of an unplugged scope again would talk to another scope."""
+    path = os.path.join(tempfile.mkdtemp(prefix="owon_port."), "port")
+    os.symlink(os.ttyname(slave), path)
+    return path
+
+
+def unname_port(path):
+    """Before the close of the terminal; a second call does nothing."""
+    shutil.rmtree(os.path.dirname(path), ignore_errors=True)
+
+
 TOOL_FILE = re.compile(r"(rl_|reowon).*\.m?js")
 
 

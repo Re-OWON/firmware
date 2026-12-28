@@ -20,7 +20,8 @@ sys.path.insert(0, HERE)
 import ramloader_header as H  # noqa: E402
 import ramloader_header_test as HT  # noqa: E402
 import ramloader_model as M  # noqa: E402
-from reowon_rig import LOADER, loader_image, pin_of, release, tool_copy  # noqa: E402
+from reowon_rig import (  # noqa: E402
+    LOADER, loader_image, name_port, pin_of, release, tool_copy, unname_port)
 from reowon_test import NODE, PtyLoader, node, one_sentence  # noqa: E402
 
 # Runs startCommand (from `module`) with the real serial package; only the list of the ports is made here: [path, vendor id, product id] of
@@ -92,7 +93,7 @@ class PtyStarter:
         self.staged, self.length, self.commands, self.error = bytearray(), None, [], None
         self.master, self.slave = pty.openpty()
         tty.setraw(self.slave)
-        self.path = os.ttyname(self.slave)
+        self.path = name_port(self.slave)
         self.stop = threading.Event()
         self.thread = threading.Thread(target=self.serve, daemon=True)
 
@@ -107,6 +108,7 @@ class PtyStarter:
         assert self.error is None, self.error
 
     def unplug(self):
+        unname_port(self.path)
         for fd in (self.slave, self.master):
             if fd is not None:
                 os.close(fd)
@@ -215,7 +217,7 @@ class PtyStock:
         self.received, self.idn_queries, self.handed_off, self.error = bytearray(), 0, False, None
         self.master, self.slave = pty.openpty()
         tty.setraw(self.slave)
-        self.path = os.ttyname(self.slave)
+        self.path = name_port(self.slave)
         self.stop = threading.Event()
         self.thread = threading.Thread(target=self.serve, daemon=True)
 
@@ -230,6 +232,7 @@ class PtyStock:
         assert self.error is None, self.error
 
     def unplug(self):
+        unname_port(self.path)
         for fd in (self.slave, self.master):
             if fd is not None:
                 os.close(fd)
