@@ -5,7 +5,7 @@ the noise source come from gen_core.py. That the block computes these formulas: 
                  differences of two points and all weights
   period         the noise sequence repeats after 2^65 - 1 bits and not earlier
   amplitude      rms per noise level: all patterns against 200000 words from the seed, within 1 %
-Run in fpga/: python -m verify.gen.arith_check. Last line ARITH_CHECK PASS|FAIL, exit 0|1."""
+In fpga/: python -m verify.gen.arith_check. Last line ARITH_CHECK PASS|FAIL, exit 0|1|2 (usage)."""
 import math
 import sys
 
@@ -24,7 +24,7 @@ def interpolation():
 
 
 def is_prime(n):
-    return n > 1 and all(n % k for k in range(2, min(n, 4))) and n % 2 and all(n % k for k in range(3, math.isqrt(n) + 1, 2))
+    return n == 2 or n > 2 and n % 2 == 1 and all(n % k for k in range(3, math.isqrt(n) + 1, 2))
 
 
 def power_of_x(e):
@@ -78,6 +78,9 @@ def amplitude():
 
 
 if __name__ == "__main__":
+    if sys.argv[1:]:
+        print(__doc__, file=sys.stderr)
+        sys.exit(2)
     good = True
     for name, test in (("interpolation", interpolation), ("noise period", period), ("noise amplitude", amplitude)):
         ok = bool(test())

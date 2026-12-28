@@ -3,7 +3,7 @@
 Usage: vl_flat TOP_VL.v PRIMS.v OUT.json: TOP_VL.v = the output of vl_tie, PRIMS.v =
 toolchain/sim/eg4_prims.v. Needs yosys (the variable YOSYS names another binary). The sources are
 rewritten for yosys first, see strip_top and strip_prims; a case that a rewrite does not cover stops
-the build."""
+the build (exit code 1). Exit code 2: wrong arguments."""
 import os
 import re
 import subprocess
@@ -53,7 +53,10 @@ def strip_prims(p, top):
 
 
 def main():
-    top, prims, out = sys.argv[1:4]
+    if len(sys.argv) != 4 or any(arg.startswith("-") for arg in sys.argv[1:]):
+        print(__doc__, file=sys.stderr)
+        sys.exit(2)
+    top, prims, out = sys.argv[1:]
     src = open(top).read()
     a, b = out + ".top.v", out + ".prims.v"
     open(a, "w").write(strip_top(src))

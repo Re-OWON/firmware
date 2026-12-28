@@ -4,8 +4,13 @@
 # FIFO reads and the bus limits. The checks: README.md beside this file.
 # Usage: cd fpga && $AMARANTH_PY verify/facade/tb_v3.py DIR   (DIR holds the hds307s package: fpga/
 # or a damaged copy). Last lines: RESULT f1 ok=N bad=M, RESULT v3 ok=N bad=M; the exit status does
-# not show a failed check.
+# not show a failed check; 2 = wrong argument.
+import os
 import sys
+
+if len(sys.argv) != 2 or not os.path.isdir(os.path.join(sys.argv[1], "hds307s")):
+    print("usage: tb_v3.py DIR   (DIR holds the hds307s package)", file=sys.stderr)
+    sys.exit(2)
 sys.path.insert(0, sys.argv[1])
 
 from amaranth.sim import Simulator
@@ -66,7 +71,7 @@ WRITE_SHAPES = {
     "dset6": (41.667, 41.667, 8.333, 8.333),
     # write of the firmware (fpga_bus.rs SNWTCFG0_WRITE): address setup 5, data phase 10, idle 1
     # HCLK
-    "stock": (41.667, 75.0, 8.333, 8.333),
+    "firmware": (41.667, 75.0, 8.333, 8.333),
 }
 # write data valid this long after the NWE fall: figure 21-9 starts the data with the data phase and
 # gives no delay. HYPOTHESIS: the delay is at most 1 HCLK (8.3 ns); a measurement of a data line
@@ -369,7 +374,7 @@ async def tb_limits(ctx):
             await settle(ctx)
             at = mon["clocks"]
             gap = min(b - a for a, b in zip(at, at[1:])) if len(at) == 8 else 0
-            least = 15 if shape == "stock" else WRITE_GAP_MIN
+            least = 15 if shape == "firmware" else WRITE_GAP_MIN
             chk_at("write gap", shape, ph, gap >= least and gap >= WRITE_GAP_MIN, True, f"{gap} clocks between two writes, at least {least}")
     # smallest NOE-high gap: FIFO reads and reads of two other rows back to back
     for ph in PHASES:
