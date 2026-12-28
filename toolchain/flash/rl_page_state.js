@@ -9,9 +9,9 @@ const {
   BootWritten, NOT_RUNNING, parsePin, writeDeadlineS,
 } = wire;
 const {AREA_LABEL, INSTALL_ORDER, UNKNOWN_FLASH, isoDate, Session, verifyBackup, FolderStore, DownloadStore, readChosen, updateFileAreas, sourceBytes,
-  FirmwareMissing, unfinishedAreas} = session;
+  FirmwareMissing, switchOffClause, unfinishedAreas} = session;
 const {SERIAL_FILTERS, programOn, loaderPorts, loaderFileFault, startLoader, startLoaderStock, StreamStopped} = pageStart;
-const {checkFiles, planRestore, restore, RestoreLog} = wayBack;
+const {checkFiles, planRestore, restore, readUnitState, wholeFirmware, stateNotRead, longestPieceS} = wayBack;
 
 // ---------------------------------------------------------------- the Web Serial adapter
 const NO_SERIAL = "This browser cannot use a serial port: open this page in a current desktop browser that offers Web Serial.";
@@ -146,7 +146,7 @@ const FPGA_B_SWITCH = "FPGA slot B is the frozen fallback: it is written only wh
 const BOOT_UNFINISHED = "The bootloader on the unit is not finished: write the bootloader again first, and do not switch the unit off.";
 const BOOT_UNFINISHED_NOW = "The bootloader on the unit is not the file's, it may be half written: do not switch the unit off.";
 const ORIGINAL_FIRMWARE = "This scope has the original firmware. The first install writes the bootloader and the firmware together.";
-const NO_FIRMWARE = "The scope has a new bootloader but no complete firmware: do not switch it off.";
+const NO_FIRMWARE = `The scope has a new bootloader but no complete firmware: ${switchOffClause("app")}.`;
 const NO_APP_CHOSEN = "The scope has no complete firmware: choose the update file REOWON.UPP or the file of the app.";
 const REST_NOT_CHOSEN = "The scope does not have every file of the install yet: choose the update file REOWON.UPP or the single files that are left.";
 const NEW_BACKUP_THEN_REST = "Take a new backup into another folder, then press Install: the rest is written.";
@@ -159,13 +159,22 @@ const BACKUP_SENTENCE = {
 const CONFIRM_RISK = "Confirm first that you know the risk of writing the bootloader.";
 // The way back to the original firmware (rl_restore.js): the page's words for how it goes on, and the next step while it is begun.
 const RESTORE_AGAIN = "take a new backup into another folder, then press Write the original firmware";
+// On a scope with a part of a firmware that this page did not write: an install or a way back may have stopped there.
+const EITHER_AGAIN = "take a new backup into another folder, then press Install with REOWON.UPP and the bootloader file chosen, or Write the original firmware";
+const EITHER_BACKUP = "Take a new backup into another folder.";
+const EITHER_CHOOSE = "Choose the update file REOWON.UPP and the bootloader file in step 3, or the folder of the original backup in step 4.";
+const BOOT_NOT_WHOLE = "The bootloader on the scope is not finished: do not switch the scope off.";
+const RESTORE_LINK_LOST = "Check the cable, press Connect and start the loader again.";
 const RESTORE_RUNNING = "The original firmware is being written: leaving now, or unplugging the scope, can leave it unable to start.";
 const RESTORE_NEXT = {
   backup: "Take a new backup into another folder, then press Write the original firmware: the rest is written.",
   confirm: "Confirm the risk of writing the bootloader, then press Write the original firmware.",
   press: "Press Write the original firmware: the rest is written.",
 };
-const NOT_BEGUN = {begun: false, area: null, now: null};
+// What the flash holds as it was read last (`s.flash`): a part of a firmware; then also a bootloader that may not start.
+const partOnly = (s) => !!s.flash && s.flash.boot !== "unknown" && wholeFirmware(s.flash) === null;
+const bootNotWhole = (s) => partOnly(s) && s.flash.boot === "none";
+const wayBackNow = (s) => s.flash ? s.flash.sentence : stateNotRead();
 // Why the loader does not answer on this link, for the actions that need it.
 const OFFLINE = {none: NOT_CONNECTED, lost: LINK_LOST, app: START_FIRST, rescue: START_FIRST, original: START_FIRST, started: CHOOSE_AGAIN};
 const unknownFlash = (s) => !!s.unit && s.unit.layout === "unknown";
@@ -210,10 +219,11 @@ function blockedBy(s, action) {
 // What leaving the page (closing the tab, reloading) would cost, or null when nothing is at stake.
 function leaveWarning(s) {
   if (s.busy === "restore") return RESTORE_RUNNING;
-  if (s.restore.begun) return s.restore.now;
+  if (s.restore.begun) return wayBackNow(s);
   if (s.afterCommit || (s.busy === "install" && s.files.boot)) {
     return "The bootloader is being written: leaving now, or unplugging the scope, can leave it unable to start.";
   }
+  if (bootNotWhole(s)) return s.flash.sentence;
   if (s.unwritten === "app") return NO_FIRMWARE;
   if (s.busy === "install" && Object.keys(s.files).length) return "A write is running: leaving now, or unplugging the scope, leaves an area of the flash unfinished.";
   return null;
@@ -225,13 +235,13 @@ const BUSY_TEXT = {
   chooseUpdateFile: "reading the file", install: "installing", chooseOriginal: "reading the original backup", restore: "writing the original firmware",
 };
 
-// The next thing while the way back is begun and not ended; `s.restore.area` is the area it stopped in.
+// The next thing while the way back is begun and not ended. A state that was not read may be a bootloader that is half written.
 function restoreStep(s) {
-  const prefix = s.restore.area === "boot" ? "The way back is not finished: do not switch the scope off." : "The way back is not finished.";
+  const prefix = !s.flash || s.flash.boot !== "ours" ? "The way back is not finished: do not switch the scope off." : "The way back is not finished.";
   const step = (id, text) => ({id, text: `${prefix} ${text}`});
   if (s.link in STARTER_NEXT) return step("startLoader", STARTER_NEXT[s.link]);
   if (s.link === "started") return step("connect", CHOOSE_AGAIN);
-  if (s.link !== "connected") return step("connect", LINK_LOST);
+  if (s.link !== "connected") return step("connect", RESTORE_LINK_LOST);
   if (s.backup !== "proven") return step("restoreBackup", RESTORE_NEXT.backup);
   return s.restore.confirmed ? step("restore", RESTORE_NEXT.press) : step("restoreConfirm", RESTORE_NEXT.confirm);
 }
@@ -242,6 +252,7 @@ function installStep(s) {
   if (s.unwritten === "app" && !s.files.app) return step("chooseFiles", NO_APP_CHOSEN);
   if (!Object.keys(s.files).length) {
     if (s.unwritten) return step("chooseFiles", REST_NOT_CHOSEN);
+    if (partOnly(s)) return step("chooseFiles", EITHER_CHOOSE);
     return step("chooseFiles", s.unit && s.unit.layout === "original" ? "Choose the update file and the bootloader file." : "Choose the files to install.");
   }
   if (s.files.fpga_b && !s.unfreeze) return step("switch", FPGA_B_SWITCH);
@@ -260,7 +271,7 @@ function loaderStep(s) {
   if (s.backup !== "proven") {
     if (s.afterCommit) return step("backup", "Take a new backup of the scope, or load the folder of an earlier one, then write the bootloader again.");
     if (s.batteryLow && s.backup === "stale") return step("backup", "Take a new backup into another folder, then press Install again.");
-    return step("backup", s.unwritten ? NEW_BACKUP_THEN_REST : s.backup === "stale" ? BACKUP_SENTENCE.stale :
+    return step("backup", s.unwritten ? NEW_BACKUP_THEN_REST : partOnly(s) ? EITHER_BACKUP : s.backup === "stale" ? BACKUP_SENTENCE.stale :
       "Take a backup of the scope, or load the folder of an earlier one.");
   }
   if (s.afterCommit && !s.files.boot) return step("chooseBoot", "Choose the bootloader file again, then write it.");
@@ -278,7 +289,7 @@ function nextStep(s) {
       "then press Connect: the page then checks the bootloader.");
   }
   if (s.ended && !Object.keys(s.files).length) return step("done", s.ended);
-  const keepOn = (text) => (s.afterCommit ? `${BOOT_UNFINISHED_NOW} ${text}` : text);
+  const keepOn = (text) => (s.afterCommit ? `${BOOT_UNFINISHED_NOW} ${text}` : bootNotWhole(s) ? `${BOOT_NOT_WHOLE} ${text}` : text);
   if (s.link in STARTER_NEXT) return step("startLoader", keepOn(STARTER_NEXT[s.link]));
   if (s.link === "started") return step("connect", keepOn(CHOOSE_AGAIN));
   if (s.link !== "connected") {
@@ -289,13 +300,13 @@ function nextStep(s) {
 }
 
 // The areas that are not complete, as one text. The loader forgets its own list when it restarts, so what the page knows is added: a
-// bootloader that was confirmed but not found equal, an app that the install still owes, the area the way back stopped in. When that list
+// bootloader that was confirmed but not found equal, an app that the install still owes, the parts that the flash does not show whole. When that list
 // was not read, only those are named.
 function unfinishedText(s) {
   const read = !!s.unit && s.unit.unfinished !== null, areas = new Set(read ? s.unit.unfinished : []);
   if (s.afterCommit) areas.add("boot");
   if (s.unwritten === "app") areas.add("app");
-  if (s.restore.area) areas.add(s.restore.area);
+  if (partOnly(s)) for (const area of wayBack.ORDER) if (s.flash[area] === "none") areas.add(area);
   const names = [...areas].map((area) => AREA_LABEL[area]).join(", ");
   if (read) return names || "nothing";
   return names ? `${names}; the other areas were not read` : "not read";
@@ -314,7 +325,7 @@ const isLost = (err) => isOrCauseIs(err, (e) => e instanceof LinkLost || e insta
 const isBatteryLow = (err) => isOrCauseIs(err, (e) => e instanceof Refused && REASONS[e.reason] === "BatteryLow");
 
 // What the page keeps of a unit whose link is gone.
-const AFTER_LINK_LOST = {link: "lost", backup: "none", unit: null};
+const AFTER_LINK_LOST = {link: "lost", backup: "none", unit: null, flash: null};
 
 // What of the unit changes while it is connected, from the newest reply of the loader (HELLO or STATUS); null: it did not come.
 const unitReading = (reply) => ({batteryMv: reply && reply.batteryMv, unfinished: reply && unfinishedAreas(reply.unfinished)});
@@ -326,11 +337,18 @@ function describeUnit(session) {
       unitBytes: r.unitBytes, access: session.access(AREA_NAMES[r.code])}))};
 }
 
+// A failure behind the bootloader: the page tells beside it what the scope holds and what comes next, so only the fact is kept.
+function afterBootloader(err) {
+  if (!(err instanceof Failure && err.cause)) throw err;
+  throw new Failure(`The bootloader is written and confirmed, but the next step failed: ${reasonOf(err.cause)}.`, {cause: err.cause});
+}
 const installedText = (areas, then) => `Installed and read back: ${areas.map((area) => AREA_LABEL[area]).join(", ")}. ${then}`;
 const RESTARTED = "The scope restarted and runs the Re:OWON firmware. You can unplug it.";
 const BOOT_THERE = "The bootloader of this file was in the scope already and was not written again.";
 const BOOT_THERE_ALONE = "Nothing was written, because the bootloader of this file is in the scope already.";
-const SWITCH_OFF_ON = "Switch the scope off and on: it then runs the new firmware.";
+// The end of an install behind which the scope would start no app: `area` ("app" or "boot") is not whole, so nothing was restarted.
+const NOT_RESTARTED = (area) => `The scope did not restart, because ${AREA_LABEL[area]} is not whole: ${switchOffClause(area)}. ` +
+  `Next, choose ${area === "app" ? "the update file REOWON.UPP" : "the bootloader file"}, take a new backup into another folder and press Install.`;
 
 /* Everything the page keeps, and the only way to a write: every method goes through the gates (blockedBy) in this class, sets `busy`
    before its first await and never rejects; it answers {ok: true} or {ok: false, text, blocked?}. `blocked` = refused by the gates, nothing
@@ -342,19 +360,19 @@ const SWITCH_OFF_ON = "Switch the scope off and on: it then runs the new firmwar
    "rest" = other files), batteryLow (the loader refused a write for the battery; until Install is pressed again), backup (none|saved|proven|stale), unfreeze, bootConfirmed, files {area: {name, length}}, upp ({name, areas} or null),
    unit, status, progress ({what, area, done, total}; what "loader": lines of the loader file; "loader-wait": its port is waited for), message, error ({text, now, todo}), written (the areas of the last install), ended (the
    end sentence of an install or of the way back, or null), fileProblem (what is wrong with the chosen files, as far as the unit is known, or null),
-   restore (the way back: original = {name} of the chosen original backup or null, confirmed = its risk is confirmed, begun = it has written
-   and has not ended, area = the area it stopped in or null, now = what the unit holds then, in the words of RestoreLog). */
+   restore (the way back: original = {name} of the chosen original backup or null, confirmed = its risk is confirmed, begun = one
+   stopped behind its first request and the scope is not known to be whole since), flash (what readUnitState read last, or null: not read). */
 class Controller {
   constructor({serial, clock, folderSupported, download, onChange = () => {}, date = isoDate, pin = null}) {
     this.serial = serial; this.clock = clock; this.pin = pin; this.download = download; this.onChange = onChange; this.date = date;
     this.port = this.session = this.record = this.loaderImage = null; this.sources = {};
     // bootTry: the bootloader file of the running install; `found` = null, or {alone} when the unit had that bootloader already.
     this.pendingBoot = this.bootTry = null; this.afterBefore = false;
-    // The way back: the files of both backups ({files, where}), the log of the running try, how far the furthest try came.
-    this.original = this.present = this.restoreLog = null; this.restoreDepth = 0;
+    // The way back: the files of both backups ({files, where}).
+    this.original = this.present = null;
     this.state = {serialSupported: !!serial, folderSupported: !!folderSupported, link: "none", loaderFile: null, busy: null, afterCommit: false, unwritten: null, batteryLow: false, backup: "none",
       unfreeze: false, bootConfirmed: false, files: {}, upp: null, unit: null, status: null, progress: null, message: null, error: null,
-      written: [], ended: null, fileProblem: null, restore: {original: null, confirmed: false, ...NOT_BEGUN}};
+      written: [], ended: null, fileProblem: null, restore: {original: null, confirmed: false, begun: false}, flash: null};
   }
 
   set(patch) { Object.assign(this.state, patch); this.onChange(this.state); }
@@ -375,11 +393,12 @@ class Controller {
   async finish(action, step) {
     const after = action === "install" ? {bootConfirmed: false} : {};
     try { await step(); } catch (err) {
-      const told = action === "restore" && !this.state.restore.begun ? {now: NOTHING_WRITTEN} : {};
       const opening = ["connect", "startLoader"].includes(action) && this.state.link !== "connected";
       const lost = isLost(err) || (!opening && !(await this.readUnitAgain()));
       if (lost || opening) await this.closePort();
       if (lost) Object.assign(after, AFTER_LINK_LOST);
+      else if (action === "install" && partOnly(this.state)) await ignoringErrors(() => this.readFlash());
+      const told = action === "restore" && this.state.flash && wholeFirmware(this.state.flash) === "ours" ? {now: NOTHING_WRITTEN} : {};
       return action === "startLoader" && opening ? this.startFailed(err) : this.failed(err, after, told);
     }
     if (action === "install" && !(await this.readUnitAgain())) {
@@ -435,13 +454,14 @@ class Controller {
 
   // What a failure left behind, for the error panel.
   unitNow() {
-    const {afterCommit, link, unwritten, restore: wayBackState} = this.state;
-    if (wayBackState.begun) return wayBackState.now;
+    const {afterCommit, link, unwritten} = this.state;
+    if (this.state.restore.begun) return wayBackNow(this.state);
     if (afterCommit) {
       return link === "connected" ? "The loader is running, but the bootloader on the unit is not the file's and may be half written. Do not switch the unit off." :
         "The loader may still be writing the bootloader, or the bootloader may be half written. Do not switch the unit off.";
     }
     if (unwritten === "app") return NO_FIRMWARE;
+    if (partOnly(this.state)) return this.state.flash.sentence;
     if (link === "lost") return "The link to the scope is lost; the loader keeps what it has written so far.";
     return this.port ? "The scope is still connected and no step is running." : "The page is not connected to the scope and no step is running.";
   }
@@ -453,10 +473,6 @@ class Controller {
   }
 
   onProgress(e) {
-    if (this.restoreLog) {
-      this.restoreLog.hear(e);
-      if (e.what === "write" && this.state.backup === "proven") this.set({backup: "stale"});
-    }
     if (e.what === "commit-sent") {
       this.pendingBoot = this.bootTry;
       this.set({afterCommit: true, progress: {what: "commit", area: "boot", done: 0, total: 0, deadlineS: e.deadlineS}});
@@ -512,9 +528,18 @@ class Controller {
       this.judge();
       return this.recoverBoot();
     }
-    const status = await this.session.status(), unit = describeUnit(this.session);
-    this.set({link: "connected", unit, status, message: unit.layout === "original" && !this.state.restore.begun ? ORIGINAL_FIRMWARE : null});
+    await this.readFlash();
+    const whole = wholeFirmware(this.state.flash);
+    this.set({link: "connected", status: this.session.reported,
+      message: whole === "original" ? ORIGINAL_FIRMWARE : partOnly(this.state) && !this.state.unwritten ? this.state.flash.sentence : null});
     this.judge();
+  }
+
+  // What the three parts of the flash hold, read from the scope. A scope that holds one whole firmware has no way back that is begun.
+  async readFlash() {
+    const {begun} = this.state.restore;
+    this.set({flash: await readUnitState(this.session, begun ? RESTORE_AGAIN : EITHER_AGAIN), unit: describeUnit(this.session)});
+    if (begun && wholeFirmware(this.state.flash)) this.setRestore({begun: false});
   }
 
   // The app or the rescue on the open port starts the chosen loader file. The browser gives the loader's new port without a click only if
@@ -556,23 +581,25 @@ class Controller {
     const {length, crc, withApp} = this.pendingBoot;
     if (withApp || Object.keys(this.state.files).some((area) => area !== "boot")) {
       const deadline = this.port.now() + writeDeadlineS(length, this.session.hello.row("boot").unitBytes);
-      await this.session.finishCommit(length, crc, deadline, null, false);
+      await this.session.finishCommit(length, crc, deadline, null);
+      if (this.state.restore.begun) await this.readFlash();
       return this.judge();
     }
     return this.untilRestarted(() => this.session.recoverBoot(length, crc));
   }
 
   /* `step` ends with the restart of the unit: the link and the loader's backup proof end there. A unit that did not restart (BootWritten) has
-     its own end sentence; one that had the bootloader and was sent nothing else keeps running the loader. */
+     its own end sentence; one that had the bootloader and was sent nothing else, or that would start no app, keeps running the loader. */
   async untilRestarted(step) {
-    let text = null;
-    try { await step(); } catch (err) {
+    let text = null, missing = null;
+    try { missing = (await step() || {missing: null}).missing; } catch (err) {
       if (!(err instanceof BootWritten)) throw err;
       text = err.message;
     }
-    const {found} = this.bootTry;
+    const found = this.bootTry && this.bootTry.found, last = missing ? NOT_RESTARTED(missing) : RESTARTED;
     if (found && found.alone) return this.end(BOOT_THERE_ALONE);
-    this.end(text || installedText(this.state.written.map((w) => w.area), found ? `${BOOT_THERE} ${RESTARTED}` : RESTARTED));
+    this.end(text || installedText(this.state.written.map((w) => w.area), found ? `${BOOT_THERE} ${last}` : last));
+    if (missing) { this.set({unwritten: missing === "app" ? "app" : null}); return this.judge(); }
     this.set({unit: null, backup: "stale"});
     await this.closePort();
     this.set({link: "none"});
@@ -580,8 +607,7 @@ class Controller {
 
   // An install that ended well ends a way back that was begun, too: the unit holds what the install wrote.
   end(text) {
-    this.restoreDepth = 0;
-    this.set({ended: text, unwritten: null, upp: Object.keys(this.state.files).length ? this.state.upp : null, restore: {...this.state.restore, ...NOT_BEGUN}});
+    this.set({ended: text, unwritten: null, flash: null, upp: Object.keys(this.state.files).length ? this.state.upp : null, restore: {...this.state.restore, begun: false}});
   }
 
   // ---- the backup
@@ -703,15 +729,9 @@ class Controller {
     return this.act("install", async () => {
       this.set({written: [], ended: null, batteryLow: false});
       const plan = this.buildPlan(), boot = plan.find((item) => item.area === "boot");
-      const update = () => this.session.update(plan, this.state.unfreeze, (item) => this.areaWritten(item));
-      if (boot) {
-        this.bootTry = {name: this.state.files.boot.name, length: boot.data.length, crc: crc32(boot.data), withApp: plan.some((item) => item.area === "app"),
-          found: null};
-        return this.untilRestarted(update);
-      }
-      await update();
-      this.end(installedText(this.state.written.map((w) => w.area), SWITCH_OFF_ON));
-      this.judge();
+      this.bootTry = boot ? {name: this.state.files.boot.name, length: boot.data.length, crc: crc32(boot.data), withApp: plan.some((item) => item.area === "app"),
+        found: null} : null;
+      return this.untilRestarted(() => this.session.update(plan, this.state.unfreeze, (item) => this.areaWritten(item)).catch(afterBootloader));
     });
   }
 
@@ -735,31 +755,27 @@ class Controller {
 
   restoreOriginal() {
     return this.act("restore", async () => {
-      const log = this.restoreLog = new RestoreLog(null, RESTORE_AGAIN), {original, present} = this;
+      const {original, present} = this;
       this.set({written: [], ended: null});
       try {
         await checkFiles(original.files, original.where, present.files, present.where);
         const plan = await planRestore(this.session, original.files, original.where, present.files, present.where, RESTORE_AGAIN);
-        const text = await restore(this.session, plan);
-        this.restoreDepth = 0;
-        this.set({ended: text, backup: "stale", restore: {...this.state.restore, ...NOT_BEGUN}});
-      } catch (err) {
-        this.restoreStopped(log);
-        throw err;
-      } finally {
-        this.restoreLog = null;
-        this.setRestore({confirmed: false});
-      }
+        this.set({backup: "stale", flash: null});
+        const text = await restore(this.session, plan).catch((err) => this.restoreStopped(err));
+        this.set({ended: text, restore: {...this.state.restore, begun: false}});
+      } finally { this.setRestore({confirmed: false}); }
     });
   }
 
-  // What a try that stopped has left, by its log. A later try that stopped earlier does not take back what an earlier one said: the
-  // unit is at least as far from its start as then.
-  restoreStopped(log) {
-    const depth = 2 * log.done.length + (log.unfinished === null ? 0 : 1);
-    if (!depth || depth < this.restoreDepth) return;
-    this.restoreDepth = depth;
-    this.setRestore({begun: true, area: log.unfinished, now: log.state()});
+  /* What a way back that stopped behind its first request has left, read from the scope. The loader refuses to read while the stream is open
+     and may be busy with its last piece: a new HELLO ends the stream, within the time of the longest piece. The error of the stop goes on. */
+  async restoreStopped(err) {
+    this.setRestore({begun: true});
+    if (!isLost(err)) {
+      await ignoringErrors(async () => { await this.session.sayHello(longestPieceS(this.session.hello)); await this.readFlash(); });
+      if (this.state.flash && wholeFirmware(this.state.flash) === "original") this.set({message: ORIGINAL_FIRMWARE});
+    }
+    throw err;
   }
 
   // The bootloader is recorded at its confirmation (bootConfirmedOnUnit).

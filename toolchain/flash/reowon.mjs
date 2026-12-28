@@ -128,12 +128,9 @@ async function restoreState(binding, path, again, deadlineS) {
     await session.sayHello(deadlineS);
     return (await RLRestore.readUnitState(session, again)).sentence;
   } catch (err) {                                                       // whatever ended the reading, the state is not known
-    return `The state of the scope was not read: do not switch it off, start the loader again, then ${again}.`;
+    return RLRestore.stateNotRead(again);
   } finally { await port.close(); }
 }
-
-// The longest the loader is busy with one piece of a restore, which may erase a unit of FPGA slot A and compare the whole stream.
-const longestPieceS = (hello) => RLWire.replyDeadlineS(hello.row("fpga_a").length, hello.row("fpga_a").unitBytes);
 
 const STOPPED = "Stopped: nothing was written to the scope.";
 const STOPPED_START = "Stopped: the loader may not run yet; run start again, and switch the scope off and on before it if the scope does not answer.";
@@ -206,7 +203,7 @@ async function main(argv) {
     if (command.again && port) {
       await port.close();
       console.log("Reading the state of the scope.");
-      const deadlineS = stopped && session && session.hello ? longestPieceS(session.hello) : RLWire.replyDeadlineS();
+      const deadlineS = stopped && session && session.hello ? RLRestore.longestPieceS(session.hello) : RLWire.replyDeadlineS();
       told = `${stopped ? "Stopped." : told} ${await restoreState(binding, options.port, command.again(...operands), deadlineS)}`;
     }
     console.error(told);

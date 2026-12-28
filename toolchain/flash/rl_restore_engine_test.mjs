@@ -77,8 +77,7 @@ async function install(session) {
 /* `restore` as reowon.mjs runs it (restoreInput, restoreRun, the catch of main). `hook(step)` may set a fault; `now`: the backup named
    with --backup, else a new one of the unit as it is; `only`: the areas of the plan that are sent. The last text, whether it ended well. */
 async function restoreRun(session, original, {hook = () => {}, now = null, only = RLRestore.ORDER} = {}) {
-  const log = new RLRestore.RestoreLog(COMMAND);
-  session.progress = (step) => { log.hear(step); hook(step); };
+  session.progress = hook;
   now ??= await backupOf(session);
   try {
     await RLRestore.checkFiles(original, "ORIGINAL", now, "NOW");
@@ -87,7 +86,7 @@ async function restoreRun(session, original, {hook = () => {}, now = null, only 
     return {ok: true, now, text: await RLRestore.restore(session, plan)};
   } catch (err) {
     if (!(err instanceof Failure)) throw err;
-    return {ok: false, now, text: log.fault(err.message), err};
+    return {ok: false, now, text: err.message, err};
   }
 }
 
@@ -134,21 +133,26 @@ const WHERE = (rows) => [rowsOf(rows, "start"), rowsOf(rows, "length")];
 const AGAIN = "take a new backup into another folder and run 'restore ORIGINAL --backup NEW_DIR' with it.";
 const NOT_PRESENT = "The backup in NOW is not this scope's flash as it is now: take a new backup into another folder and name it with --backup.";
 
-/* What a cut in the WRITE of each stream leaves, by the engine. `offset`: of the last piece that arrives; `state`: the end of the
-   text; `layout`, `access`: HELLO of the next loader start (access of boot, app, fpga_a); `oldProof`: is the backup of before the cut
+// The error of a lost link gives no step to take: the state that is read says how to go on.
+const ONE_FACT = /^The link to the loader was lost while writing .* bytes\. (?!.*same step again).*\.$/;
+const stateOf = async (session) => (await RLRestore.readUnitState(session, RLRestore.toolAgain(COMMAND))).sentence;
+const UNTOUCHED = `Nothing of the original firmware is in the flash; the scope may be switched off (it then starts our firmware). To restore, take a backup and run '${COMMAND}' with it.`;
+
+/* What a cut in the WRITE of each stream leaves, by the engine. `offset`: of the last piece that arrives; `state`: what the
+   next loader start reads from the unit; `layout`, `access`: HELLO of the next loader start (access of boot, app, fpga_a); `oldProof`: is the backup of before the cut
    still taken as proof (it is of the internal flash alone). */
 const CUTS = [
   {area: "fpga_a", offset: 0x12000, layout: "ours", access: [1, 1, 2], oldProof: true,
-    state: "With nothing whole written, FPGA slot A unfinished: the scope may be switched off (it then starts our firmware, without an image " +
+    state: "With nothing of the original firmware in the flash, FPGA slot A unfinished: the scope may be switched off (it then starts our firmware, without an image " +
       `in FPGA slot A), but it is not restored yet; ${AGAIN}`},
   {area: "app", offset: 0x3000, layout: "ours", access: [1, 1, 2], oldProof: false,
-    state: "With FPGA slot A of the original firmware written, the app unfinished: the scope may be switched off (it then starts our bootloader, which finds " +
+    state: "With FPGA slot A of the original firmware in the flash, the app unfinished: the scope may be switched off (it then starts our bootloader, which finds " +
       `no app and waits in rescue mode), but it is not restored yet; ${AGAIN}`},
   {area: "boot", offset: 0x2000, layout: "original", access: [1, 0, 0], oldProof: false,
-    state: "With FPGA slot A and the app of the original firmware written, the bootloader unfinished: do not switch the scope off, it may not start again; " +
+    state: "With FPGA slot A and the app of the original firmware in the flash, the bootloader unfinished: do not switch the scope off, it may not start again; " +
       `leave it on USB power, ${AGAIN}`},
   {area: "boot", offset: 0xC000, layout: "original", access: [1, 0, 0], oldProof: false,
-    state: "With FPGA slot A and the app of the original firmware written, the bootloader unfinished: do not switch the scope off, it may not start again; " +
+    state: "With FPGA slot A and the app of the original firmware in the flash, the bootloader unfinished: do not switch the scope off, it may not start again; " +
       `leave it on USB power, ${AGAIN}`},
 ];
 
@@ -167,11 +171,12 @@ if (realDir) {
       const {start, original} = await installedUnit(), first = await loaderStart(), installed = chips();
       const cut = await restoreRun(first, original, {hook: cutIn(area, offset)});
       assert.ok(!cut.ok && cut.err instanceof RLWire.Interrupted, cut.text);
-      assert.ok(cut.text.endsWith(` ${state}`), cut.text);
+      assert.match(cut.text, ONE_FACT);
       assert.ok(changedIn(area, installed).length > 0, "the cut stream has changed its area");
       const session = await loaderStart();
       assert.deepEqual([session.hello.layout(), session.hello.unfinishedNames(), rowsOf(session, "access")], [layout, [], access]);
       assert.deepEqual(WHERE(session), WHERE(first), "the rows are where they were");
+      assert.equal(await stateOf(session), state);
       const stale = await restoreRun(session, original, {now: cut.now});      // the backup of before the cut
       assert.equal(stale.ok, oldProof, stale.text);
       if (!oldProof) {
@@ -192,9 +197,12 @@ if (realDir) {
       unit.fault("cut_at_request_of", {kind: "CHECK"});
       unit.fault("reopen_fails", {value: true});
     }});
-    assert.ok(!cut.ok && cut.text.endsWith(` Nothing was written; the scope may be switched off. To restore, take a backup and run '${COMMAND}' with it.`), cut.text);
+    assert.ok(!cut.ok, cut.text);
+    assert.match(cut.text, ONE_FACT);
     assert.deepEqual(differences(installed, chips()), []);
-    const result = await restoreRun(await loaderStart(), original, {now: cut.now});
+    const again = await loaderStart();
+    assert.equal(await stateOf(again), UNTOUCHED);
+    const result = await restoreRun(again, original, {now: cut.now});
     assert.ok(result.ok, result.text);
     equalsStart(start);
   });
@@ -206,8 +214,9 @@ if (realDir) {
       unit.fault("cut_at_request_of", {kind: "WRITE"});
       unit.fault("reopen_fails", {value: true});
     }});
-    assert.ok(!cut.ok && cut.text.endsWith(" With nothing whole written, FPGA slot A possibly begun: the scope may be switched off (it then starts our " +
-      `firmware, possibly without an image in FPGA slot A), but it is not restored yet; ${AGAIN}`), cut.text);
+    assert.ok(!cut.ok, cut.text);
+    assert.match(cut.text, ONE_FACT);
+    assert.equal(await stateOf(await loaderStart()), UNTOUCHED);
     assert.deepEqual(differences(installed, chips()), []);
   });
 

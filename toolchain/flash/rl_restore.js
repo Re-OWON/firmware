@@ -3,7 +3,7 @@
    install, what is refused before the first of them, and what a stop or a fault leaves. Loaded after rl_session.js, in the same two ways. */
 const RLRestore = ((wire, core) => {
 const {REASONS, crc32, hex8, view, Failure, Refused} = wire;
-const {AREA_LABEL, RAM, FPGA_HEADER_BYTES, UNKNOWN_FLASH, isOwnFpgaImage, unfinishedAreas, wholeBackup, verifyBackup} = core;
+const {AREA_LABEL, RAM, FPGA_HEADER_BYTES, UNKNOWN_FLASH, isOwnFpgaImage, unfinishedAreas, STARTS_WITHOUT, wholeBackup, verifyBackup} = core;
 
 const ORIGINAL_FLAG = 2;                                  // ramloader/src/protocol/request.rs ORIGINAL: on every CHECK and WRITE piece
 /* Offsets in internal.bin. codeBytes, codeCrc: ramloader/src/formats.rs ORIGINAL_CODE_BYTES, ORIGINAL_CODE_CRC; appAt: app_start.rs
@@ -80,52 +80,10 @@ async function restore(session, plan, onWritten = () => {}) {
     const crc = await session.resumable(async () => {
       await session.stream("CHECK", area, ORIGINAL_FLAG, start, data);
       return session.stream("WRITE", area, ORIGINAL_FLAG, start, data);
-    }, `writing ${AREA_LABEL[area]}`).catch((err) => {
-      if (err instanceof Refused) session.progress({what: "refused", area});         // the loader answered: it did not take that piece
-      throw err;
-    });
+    }, `writing ${AREA_LABEL[area]}`, {linkLost: "", proofOld: ""});                 // the state of the unit says how to go on
     onWritten({area, length: data.length, crc32: crc});
   }
   return `The original firmware is written and the loader confirmed all three parts. ${plan.note} ${SWITCH}`;
-}
-
-/* What a restore has written, from the steps its Session tells (`hear`), and what to do when it stops there. `command`: the text of the
-   command to run again, with NEW_DIR for the folder of a new backup. `again`: the clause that says how to go on, for a host without a
-   command; it begins "take a new backup into another folder". */
-class RestoreLog {
-  constructor(command, again = toolAgain(command)) { this.again = again; this.done = []; this.unfinished = null; this.begun = false; this.confirmed = false; }
-
-  hear({what, area, done, total}) {
-    this.begun = true;
-    // After a CHECK the first piece of the WRITE is the next request: the loader may have it, `confirmed` when it answered one.
-    if (what === "check" && done === total) { this.unfinished = area; this.confirmed = false; }
-    else if (what === "write" && done === total) { this.done.push(area); this.unfinished = null; }
-    else if (what === "write") this.confirmed = true;
-    else if (what === "refused" && !this.confirmed) this.unfinished = null;         // its WRITE was refused at the first piece
-  }
-
-  // The state of the unit in one text: what is written, whether it may be switched off, what to run.
-  state() {
-    const {done, unfinished, again} = this, begun = this.confirmed ? "unfinished" : "possibly begun";
-    if (done.length === ORDER.length) return `All three parts are written. ${SWITCH}`;
-    if (unfinished === null && !done.length) {
-      return `Nothing was written; the scope may be switched off. To restore, ${again.replace("a new backup into another folder", "a backup")}.`;
-    }
-    const written = done.length ? `${done.map((area) => AREA_LABEL[area]).join(" and ")} of the original firmware written` : "nothing whole written";
-    const open = unfinished === null ? "" : `, ${AREA_LABEL[unfinished]} ${begun}`;
-    if (unfinished === "boot") {
-      return `With ${written}${open}: do not switch the scope off, it may not start again; leave it on USB power, ${again}.`;
-    }
-    const starts = done.includes("app") || unfinished === "app" ? "our bootloader, which finds no app and waits in rescue mode"
-      : unfinished === "fpga_a" ? `our firmware, ${this.confirmed ? "" : "possibly "}without an image in FPGA slot A`
-      : "our firmware, with the image of the original firmware in FPGA slot A";
-    return `With ${written}${open}: the scope may be switched off (it then starts ${starts}), but it is not restored yet; ${again}.`;
-  }
-
-  sentence() { return `Stopped. ${this.state()}`; }
-
-  // A refusal before the first stream is its own sentence: nothing was sent.
-  fault(message) { return this.begun ? `${message} ${this.state()}` : message; }
 }
 
 /* What each of the three parts holds, judged from the flash as it is and from no earlier run: {fpga_a, app, boot}, each "ours", "original"
@@ -159,8 +117,8 @@ function stateSentence(state, again) {
   }
   const holds = `With ${labels("original") || "nothing"} of the original firmware in the flash${labels("none") && `, ${labels("none")} unfinished`}`;
   if (state.boot !== "ours") return `${holds}: do not switch the scope off, it may not start again; leave it on USB power, ${again}.`;
-  const starts = state.app !== "ours" ? "our bootloader, which finds no app and waits in rescue mode"
-    : state.fpga_a === "none" ? "our firmware, without an image in FPGA slot A"
+  const starts = state.app !== "ours" ? STARTS_WITHOUT.app
+    : state.fpga_a === "none" ? STARTS_WITHOUT.fpga_a
     : "our firmware, with the image of the original firmware in FPGA slot A";
   return `${holds}: the scope may be switched off (it then starts ${starts}), but it is not restored yet; ${again}.`;
 }
@@ -177,7 +135,13 @@ async function readUnitState(session, again) {
   return {...state, sentence: stateSentence(state, again)};
 }
 
-return {ORIGINAL_FLAG, ORIGINAL, BATTERY_FLOOR_MV, ORDER, checkFiles, streamsOf, planRestore, restore, RestoreLog, toolAgain, unitState,
-  wholeFirmware, stateSentence, readUnitState};
+// In the place of that state when the loader does not answer; `again` as in stateSentence, or nothing where the page tells the steps.
+const stateNotRead = (again) => `The state of the scope was not read: do not switch it off, start the loader again${again ? `, then ${again}` : ""}.`;
+
+// The longest the loader is busy with one piece of a restore, which may erase a unit of FPGA slot A and compare the whole stream.
+const longestPieceS = (hello) => wire.replyDeadlineS(hello.row("fpga_a").length, hello.row("fpga_a").unitBytes);
+
+return {ORIGINAL_FLAG, ORIGINAL, BATTERY_FLOOR_MV, ORDER, checkFiles, streamsOf, planRestore, restore, toolAgain, unitState,
+  wholeFirmware, stateSentence, readUnitState, stateNotRead, longestPieceS};
 })(typeof module === "object" ? require("./rl_wire.js") : RLWire, typeof module === "object" ? require("./rl_session.js") : RLSession);
 if (typeof module === "object") module.exports = RLRestore;

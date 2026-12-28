@@ -34,12 +34,19 @@ const AFTER_BOOT_FAILED = (why) => `The bootloader is written and confirmed, but
   "yet, so do not switch it off: take a new backup into another folder and write the app (and the other files) again.";
 const NO_VERSION = "The loader's reply is not readable: this program and the loader differ in version.";
 
+/* What our bootloader starts when a part of the firmware is not whole, for the sentences that say whether the unit may be switched off: it
+   never needs the unit to stay on, because it waits in rescue mode without an app. */
+const STARTS_WITHOUT = {app: "our bootloader, which finds no app and waits in rescue mode", fpga_a: "our firmware, without an image in FPGA slot A"};
+// Whether the unit may be switched off while `area` ("boot", "app" or "fpga_a") is not whole, as a clause.
+const switchOffClause = (area) => area === "boot" ? "do not switch the scope off, it may not start again"
+  : `the scope may be switched off (it then starts ${STARTS_WITHOUT[area]})`;
+
 /* A plan held only the bootloader that is in the unit already, so nothing was written, and the firmware is not whole: `area` ("app" or
    "fpga_a") is what has to be written. */
 class FirmwareMissing extends Failure {
   constructor(area) {
-    super(`This bootloader is in the unit already, so nothing was written, but ${AREA_LABEL[area]} is not whole: REOWON.UPP is missing. ` +
-      "Do not switch the unit off; write REOWON.UPP.");
+    super(`This bootloader is in the unit already, so nothing was written, but ${AREA_LABEL[area]} is not whole: ` +
+      `${switchOffClause(area)}. Write REOWON.UPP.`);
     this.area = area;
   }
 }
@@ -90,6 +97,13 @@ class Hello {
 
 function isoDate() { return new Date().toISOString().slice(0, 19) + "+00:00"; }
 
+/* How the user goes on after a step that `resumable` could not finish: behind a link that did not come back, and behind a backup proof that
+   the step itself made old. A caller that says how to go on itself passes empty texts. */
+const GO_ON = {
+  linkLost: " Start the same step again: the loader keeps what it has and writes only what is missing.",
+  proofOld: " Take a new backup into another folder, then start the step again.",
+};
+
 /* One connection: HELLO done, requests one at a time. `progress({what, area, done, total})` tells how far a long step is. */
 class Session {
   constructor(transport, host, progress = () => {}, date = isoDate) {
@@ -116,7 +130,7 @@ class Session {
   ask(kindName, payload = EMPTY, size = {}) { return this.link.ask(kindName, payload, replyDeadlineS(size.length || 0, size.unitBytes || 0)); }
 
   // Open the port again, say HELLO, and present the backup proof again (the loader starts a session at HELLO).
-  async reconnect() {
+  async reconnect(goOn = GO_ON) {
     await this.host.sleep(TOOL.RECONNECT_PAUSE_S);
     await this.host.reopen();
     this.link.reconnect();
@@ -125,19 +139,18 @@ class Session {
     try { await this.prove(this.proofCrc); } catch (err) {
       if (!(err instanceof Refused) || REASONS[err.reason] !== "CrcMismatch") throw err;
       throw new Failure("The link was lost and the internal flash has changed since the backup (this step wrote it), so the loader no longer " +
-        "takes the backup as proof. Take a new backup into another folder, then start the step again.");
+        `takes the backup as proof.${goOn.proofOld}`);
     }
   }
 
   // Run `step`; a lost link or session is picked up again (reconnect, HELLO, backup proof) and `step` run from its start.
-  async resumable(step, what) {
+  async resumable(step, what, goOn = GO_ON) {
     for (let attempt = 0; ; attempt++) {
       try { return await step(); } catch (err) {
         if (!(err instanceof LinkLost || err instanceof SessionLost)) throw err;
-        if (attempt === TOOL.RECONNECTS || !(await this.reconnected())) {
+        if (attempt === TOOL.RECONNECTS || !(await this.reconnected(goOn))) {
           const [done, total] = this.at;
-          throw new Interrupted(`The link to the loader was lost while ${what} at ${done} of ${total} bytes. ${err.message} ` +
-            "Start the same step again: the loader keeps what it has and writes only what is missing.");
+          throw new Interrupted(`The link to the loader was lost while ${what} at ${done} of ${total} bytes. ${err.message}${goOn.linkLost}`);
         }
       }
     }
@@ -151,8 +164,8 @@ class Session {
     if (missing !== null) throw new FirmwareMissing(missing);
   }
 
-  async reconnected() {
-    try { await this.reconnect(); return true; } catch (err) {
+  async reconnected(goOn) {
+    try { await this.reconnect(goOn); return true; } catch (err) {
       if (err instanceof LinkLost || err instanceof SessionLost) return false;
       throw err;
     }
@@ -657,7 +670,7 @@ function checkAppFile(name, data, loadAddress, row) {
 }
 
 return {
-  INSTALL_ORDER, INSTALLED_ACCESS, BOOTLOADER_MAX, APP_RECORD, FPGA_HEADER_BYTES, RAM, BACKUP_NAMES, UNKNOWN_FLASH, FirmwareMissing,
+  INSTALL_ORDER, INSTALLED_ACCESS, BOOTLOADER_MAX, APP_RECORD, FPGA_HEADER_BYTES, RAM, BACKUP_NAMES, UNKNOWN_FLASH, FirmwareMissing, STARTS_WITHOUT, switchOffClause,
   requireInstall, updateFileAreas, isOwnFpgaImage, AREA_LABEL, HELLO_HEAD, ROW_BYTES, Hello, unfinishedAreas, isoDate, Session, wholeBackup, verifyBackup,
   FolderStore, DownloadStore, readChosen, UPP, parseUpdateFile, isUpdateFile, releaseParts, sourceBytes,
 };
