@@ -3,7 +3,7 @@
 # memloops (../mcu/memloops, no dependency of its own) only.
 [workspace]
 resolver = "2"
-members = ["."]
+members = [".", "host"]   # host: the engine as a program of the PC, never in the image
 
 [package]
 name = "ramloader"

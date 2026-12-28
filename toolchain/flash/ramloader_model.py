@@ -3,7 +3,7 @@
 ramloader/README.md, and a serial port (EmuPort) with a virtual clock and injectable faults. Host only; no port, no scope.
 Every behaviour cites its place in the README ("Sequence numbers", "Commands", "Write engine", "Error reply") or in
 ramloader/src/protocol/link.rs (Session::answer). What the README leaves open is marked ASSUMPTION.
-Reads: nothing. Writes: nothing. A library; run directly it is refused. ramloader_model_server.py serves it to the tests of the web page."""
+Reads: nothing. Writes: nothing. A library; run directly it is refused."""
 import os
 import random
 import struct
@@ -697,4 +697,4 @@ class EmuPort:
 
 
 if __name__ == "__main__":
-    sys.exit("ramloader_model.py is a library: run ramloader.py --emu, or ramloader_model_server.py for the page tests")
+    sys.exit("ramloader_model.py is a library: run ramloader.py --emu")

@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
-"""The Web Serial page of the RAM loader (ramloader.html) under node: its core (rl_wire.js, rl_session.js, rl_page_state.js) runs against the model
-(ramloader_model_server.py) through a fake navigator.serial, a virtual clock and a fake backup folder (ramloader_page_test.mjs).
+"""The Web Serial page of the RAM loader (ramloader.html) under node: its core (rl_wire.js, rl_session.js, rl_page_state.js) runs against the
+engine of the loader (the program ramloader-host, built here) through a fake navigator.serial, a virtual clock and a fake backup folder
+(ramloader_page_test.mjs).
 This wrapper holds what only Python can say: the constants of ramloader_wire.py and ramloader.py, deadline samples and REOWON.UPP files
 built by toolchain/package (the oracle, written to a fresh temporary file for the node run). Without node the test FAILS (it never skips).
-Reads: ramloader.html and its core files, the modules named. Writes: a temporary oracle file. Opens no port.
+Reads: ramloader.html and its core files, the modules named. Writes: a temporary directory (oracle, page, chip files) and the build of
+ramloader-host in ramloader/target. Opens no port.
 Run: python3 -I toolchain/flash/ramloader_page_test.py
 (cwd hds307s/)."""
 import json
 import os
+import random
 import shutil
 import struct
 import subprocess
@@ -21,13 +24,40 @@ sys.path.insert(0, os.path.join(HERE, "..", "package"))
 import package as packer  # noqa: E402
 import ramloader as R  # noqa: E402
 import ramloader_header as H  # noqa: E402
-import ramloader_model as M  # noqa: E402
 import ramloader_pin as P  # noqa: E402
 import ramloader_wire as W  # noqa: E402
 from ramloader_pin_test import DAMAGED  # noqa: E402     both parsers refuse the same lines
 
 COMMIT = "0123456789abcdef0123456789abcdef01234567"
 NODE_SECONDS = 120
+APP_ADDRESS = 0x08006000
+BOOT_WRITE_S = 4.0           # the write of the bootloader after COMMIT on the clock of the rig (a stand-in: not measured)
+RAMLOADER = os.path.join(HERE, "..", "..", "ramloader")
+TARGET = "x86_64-unknown-linux-gnu"
+
+
+def build_program():
+    """The path of ramloader-host, built from the sources of this checkout."""
+    cargo = os.path.expanduser("~/.cargo/bin/cargo")
+    subprocess.run([cargo, "build", "--release", "--quiet", "-p", "ramloader-host", "--target", TARGET], cwd=RAMLOADER, check=True)
+    return os.path.abspath(os.path.join(RAMLOADER, "target", TARGET, "release", "ramloader-host"))
+
+
+def loader_pin(program):
+    """The pin of the image the program names, by its own --info."""
+    return json.loads(subprocess.run([program, "--info"], stdout=subprocess.PIPE, check=True).stdout)["pin"]
+
+
+def made_up_app(n, seed):
+    """An app of the form the loader asks for: its vectors are the end of the RAM and an address in the app."""
+    return struct.pack("<II", 0x20010000, APP_ADDRESS + 0x101) + random.Random(seed).randbytes(n - 8)
+
+
+def made_up_fpga(n, seed):
+    """An FPGA image of the form the loader asks for: the preamble and the words before the first frame."""
+    data = bytearray(random.Random(seed).randbytes(n))
+    data[0x20:0x24], data[0x38:0x40] = b"\xCC\x55\xAA\x33", b"\xC3\x00\x00\x06\x00\x00\x00\x01"
+    return bytes(data)
 
 
 def upp_case(name, data):
@@ -43,9 +73,9 @@ def upp_case(name, data):
 
 
 def upp_cases():
-    app, image = M.app_blob(3000, 21), M.fpga_blob(70000, 22)
-    good = packer.build(app, COMMIT, 0x08006000, packer.Fpga(image, 0x1234, 3))
-    only = packer.build(app, COMMIT, 0x08006000)
+    app, image = made_up_app(3000, 21), made_up_fpga(70000, 22)
+    good = packer.build(app, COMMIT, APP_ADDRESS, packer.Fpga(image, 0x1234, 3))
+    only = packer.build(app, COMMIT, APP_ADDRESS)
     bad_image = bytearray(good)
     bad_image[-1] ^= 1
     bad_header = bytearray(good)
@@ -55,7 +85,7 @@ def upp_cases():
             upp_case("other version", good[:8] + struct.pack("<I", 2) + good[12:])]
 
 
-def oracle():
+def oracle(pin):
     """Every constant the page repeats, from its owner (ramloader_wire.py, ramloader.py, package.py), and samples of the functions."""
     wire = {name: getattr(W, name) for name in ("HEADER_LEN", "MAX_PAYLOAD", "CRC_LEN", "PROTOCOL", "REPLY_FLAG", "ERROR_KIND", "IDLE_S", "TICK_S",
                                                  "SILENCE_S", "PIECE_BYTES", "CHUNK_HEADER", "READ_BYTES", "UNFREEZE")}
@@ -79,15 +109,16 @@ def oracle():
         "upp": {"fields": packer.FIELDS.size, "header": packer.HEADER, "version": packer.VERSION},
         "reply_samples": reply_samples, "write_samples": write_samples, "resend": resend, "upp_cases": upp_cases(),
         "image": {"fields": list(W.LoaderImage._fields), "limits": {"HEADER_LEN": H.LEN, "MAX_LEN": H.MAX_LEN},
-                  "model": M.MODEL_IMAGE._asdict(), "pin": M.MODEL_PIN, "damaged": DAMAGED},
-        "commit": COMMIT, "boot_write_s": M.BOOT_WRITE_S,
+                  "numbers": P.parse(json.dumps(pin))._asdict(), "pin": json.dumps(pin),
+                  "damaged": DAMAGED, "changed_crc": "%08x" % (int(pin["read_only_crc"], 16) ^ 0xFFFFFFFF)},
+        "commit": COMMIT, "boot_write_s": BOOT_WRITE_S,
     }
 
 
-def page_for_the_model(directory):
-    """The page with the pin of the model's image, as ramloader_pin.py would write it: the cases run the page as it is after a pin."""
+def page_for_the_program(directory, pin):
+    """The page with the pin of the program's image, as ramloader_pin.py would write it: the cases run the page as it is after a pin."""
     with open(os.path.join(HERE, "ramloader.html")) as f:
-        page = P.page_with_pin(f.read(), M.MODEL_PIN)
+        page = P.page_with_pin(f.read(), json.dumps(pin))
     path = os.path.join(directory, "ramloader.html")
     with open(path, "w") as f:
         f.write(page)
@@ -99,12 +130,14 @@ def main():
     if node is None:
         print("FAIL: node is not installed; ramloader_page_test.py runs the page's core under node and never skips")
         return 1
+    program = build_program()
+    pin = loader_pin(program)
     with tempfile.TemporaryDirectory() as tmp:
         path = os.path.join(tmp, "oracle.json")
         with open(path, "w") as f:
-            json.dump(oracle(), f)
-        run = subprocess.run([node, os.path.join(HERE, "ramloader_page_test.mjs"), page_for_the_model(tmp), path,
-                              os.path.join(HERE, "ramloader_model_server.py")], timeout=NODE_SECONDS, check=False)
+            json.dump(oracle(pin), f)
+        run = subprocess.run([node, os.path.join(HERE, "ramloader_page_test.mjs"), page_for_the_program(tmp, pin), path,
+                              program, os.path.join(tmp, "chips")], timeout=NODE_SECONDS, check=False)
     return run.returncode
 
 
