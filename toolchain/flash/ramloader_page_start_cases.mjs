@@ -87,6 +87,9 @@ test("start: a file with a bad header and the file of another release are refuse
   same(console.fake.sent, []);
   ok(await c.chooseRelease(releaseFile({loader: image})));
   assert.equal(RL.allowedActions(c.state).startLoader, true);
+  const chosen = c.state.release;
+  assert.equal((await c.chooseRelease(releaseFile({loader: makeImage(332)}))).ok, false);
+  assert.deepEqual([c.state.release, c.loaderImage], [chosen, image], "a refused file leaves the chosen one and its loader");
   ok(c.removeRelease());
   assert.deepEqual([c.state.release, RL.allowedActions(c.state).startLoader], [null, false]);
 });

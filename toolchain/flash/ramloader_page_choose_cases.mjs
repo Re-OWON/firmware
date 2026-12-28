@@ -107,7 +107,7 @@ test("controller: files that do not fit or are empty are judged at choosing, the
   ok(await c.chooseFile("drive", fileOf("d.bin", blob(100, 54))));
   const before = await asked(rig);
   ok(c.setBootConfirmed(true));
-  blockedWith(await c.install(), "do not fit the app");
+  blockedWith(await rig.run(c.install()), "do not fit the app");
   assert.deepEqual(await asked(rig), before);
   ok(c.removeRelease());
   assert.equal(c.state.fileProblem, null);
