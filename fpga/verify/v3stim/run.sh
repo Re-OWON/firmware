@@ -2,10 +2,10 @@
 # Register-stimulus replay (cwd = the tree root): builds the cosim model of the current top
 # (cosim/build.sh) and replays MCU register write lists on it (replay.py), all lists in parallel.
 # Last line:
-# VERDICT v3stim PASS|FAIL lists=<ok>/<n> top=<sha> truth=<p>/<n>|none selftest=PASS|FAIL|none models=<equal>/<n>|none
-# (truth.py rows on the replayed pickles + truth_selftest.py, both run here; PASS = every list
-# conserved, truth PASS, selftest PASS, the one top of the pickles = the top.v of this build, and
-# the model row PASS). Exit 0 only for PASS.
+# VERDICT v3stim PASS|FAIL lists=<ok>/<n> top=<sha> truth=<p>/<n>|none selftest=PASS|FAIL|none
+# models=<equal>/<n>|none (truth.py rows on the replayed pickles + truth_selftest.py, both run here;
+# PASS = every list conserved, truth PASS, selftest PASS, the one top of the pickles = the top.v of
+# this build, and the model row PASS). Exit 0 only for PASS.
 #   [COSIM_DAMAGE=<register>] bash fpga/verify/v3stim/run.sh
 # Model row: the plain model (COSIM_PLAIN=1) replays three short lists too, model_compare.py
 # compares them with the replays on the model of this run -> fpga/build/v3stim/models. COSIM_DAMAGE
