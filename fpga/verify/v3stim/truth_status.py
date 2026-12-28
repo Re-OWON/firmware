@@ -1,6 +1,6 @@
 """The rows of truth.py for the row_* lists that read status, counters and events (none_rows)."""
 from signs import s16
-from truth_rows import ST_DONE_ANY, ST_TRIG_WAIT, fe_code, reads_of, reload_of, ring_elements, row, take_rows
+from truth_rows import ST_DONE_ANY, ST_TRIG_WAIT, fe_code, reads_of, reload_of, ring_elements, take_rows
 from truth_text import list_regs
 
 # EVENTS 0x0F, docs/46-register-map.md section 3
@@ -83,19 +83,19 @@ def cut_wait_us(text):
 #             trigger (EXTENT too).
 #             Both: the three reads = the 'P' take's own (they hold from the grant to the next
 #             one).
-def none_rows(name, d):
+def none_rows(report, name, d):
     """the rows of one row_* list; the rule of each row is in the comment above"""
     st, ev = reads_of(d, 0x0E), reads_of(d, 0x0F)
     if name == "row_status_events":
         if len(st) != 1 or len(ev) != 3:
-            row("STATEV", name, False, "%d STATUS / %d events reads (want 1 / 3)" % (len(st), len(ev)))
+            report.row("STATEV", name, False, "%d STATUS / %d events reads (want 1 / 3)" % (len(st), len(ev)))
             return
         s = st[0]
         evs = "events polls " + " ".join("0x%02x" % e for e in ev)
-        row("DONEANY", name, s & ST_DONE_ANY != 0, "STATUS 0x%04x after the take" % s)
-        row("TRIGWAIT", name, s & ST_TRIG_WAIT != 0, "STATUS 0x%04x after the take" % s)
-        row("EVRECDONE", name, ev[0] & EV_RECORD_DONE != 0, evs)
-        row("EVUNDER", name, ev[1] & EV_UNDERRUN == 0 and ev[2] & EV_UNDERRUN != 0, evs)
+        report.row("DONEANY", name, s & ST_DONE_ANY != 0, "STATUS 0x%04x after the take" % s)
+        report.row("TRIGWAIT", name, s & ST_TRIG_WAIT != 0, "STATUS 0x%04x after the take" % s)
+        report.row("EVRECDONE", name, ev[0] & EV_RECORD_DONE != 0, evs)
+        report.row("EVUNDER", name, ev[1] & EV_UNDERRUN == 0 and ev[2] & EV_UNDERRUN != 0, evs)
     elif name == "row_trig_mean":
         rd = reads_of(d, 0x3D) + reads_of(d, 0x3E)
         w = list_regs(d["list"])
@@ -104,24 +104,24 @@ def none_rows(name, d):
         want = [sum(c) if None not in c else None for c in fe]
         ok = len(rd) == 2 and None not in want and [s16(v) for v in rd] == want \
             and [s16(v) >> 8 for v in rd] == [MEAN_RAMP, MEAN_RAMP]
-        row("TRIGMEAN", name, ok, "trig_mean ch1, ch2 %s = integer %s (want %s, integer %d each)"
+        report.row("TRIGMEAN", name, ok, "trig_mean ch1, ch2 %s = integer %s (want %s, integer %d each)"
             % (["0x%04x" % v for v in rd], [s16(v) >> 8 for v in rd],
                ["0x%04x" % (x & 0xFFFF) if x is not None else None for x in want], MEAN_RAMP))
-        row("TRIGWAIT", name, len(st) == 1 and st[0] & ST_TRIG_WAIT != 0, "STATUS %s" % ["0x%04x" % s for s in st])
+        report.row("TRIGWAIT", name, len(st) == 1 and st[0] & ST_TRIG_WAIT != 0, "STATUS %s" % ["0x%04x" % s for s in st])
     elif name == "row_cmd_force":
         ok = len(st) == 2 and st[0] & (ST_DONE_ANY | ST_TRIG_WAIT) == ST_TRIG_WAIT \
             and st[1] & (ST_DONE_ANY | ST_TRIG_WAIT) == ST_DONE_ANY | ST_TRIG_WAIT \
             and len(d["takes"]) == 1 and d["takes"][0] is not None and all(d["takes"][0]["lanes"])
-        row("CMDFORCE", name, ok, "STATUS before / after the force %s, takes %d" %
+        report.row("CMDFORCE", name, ok, "STATUS before / after the force %s, takes %d" %
             (["0x%04x" % s for s in st], len(d["takes"])))
     elif name == "row_ref_ptr":
         ok = len(ev) == 2 and ev[0] & EV_OVERRUN == 0 and ev[1] & EV_OVERRUN != 0
-        row("REFPTR", name, ok, "events after the upload / after span_ptr lane 6 column 300: %s" % ["0x%02x" % e for e in ev])
+        report.row("REFPTR", name, ok, "events after the upload / after span_ptr lane 6 column 300: %s" % ["0x%02x" % e for e in ev])
     elif name == "row_take_short":
         got = list(zip(reads_of(d, 0x5D), reads_of(d, 0x5A), reads_of(d, 0x5C)))
         rows = take_rows(d["list"])
         if len(got) != 2 or len(d["takes"]) != 2:
-            row("TAKESHORT", name, False, "%d TAKE_REF / TAKE_LEN / TAKE_START groups, %d takes (want 2 / 2)" %
+            report.row("TAKESHORT", name, False, "%d TAKE_REF / TAKE_LEN / TAKE_START groups, %d takes (want 2 / 2)" %
                 (len(got), len(d["takes"])))
             return
         clocks = reload_of(d["list"]) + 1                        # core clocks per element (DUAL)
@@ -143,7 +143,7 @@ def none_rows(name, d):
                     pre, pre + TRIG_LATENCY + per_el + 1, post - 1, written, r["stop"]))
             if k == 1 and not (n == ring and after == post):
                 why.append("complete: want take_len %d with %d after the trigger" % (ring, post))
-        row("TAKESHORT", name, not why, "; ".join(det + why))
+        report.row("TAKESHORT", name, not why, "; ".join(det + why))
     elif name == "row_stats":
         rd = [r["value"] for r in d.get("reads", [])]
         w = list_regs(d["list"])
@@ -152,7 +152,7 @@ def none_rows(name, d):
         want = STATS_WINDOW // per
         tol = 2 * (rel + 1) + 4
         if len(rd) != 8:
-            row("STATS", name, False, "%d stats reads (want 8)" % len(rd))
+            report.row("STATS", name, False, "%d stats reads (want 8)" % len(rd))
             return
         got, ok = [], True
         for ch in (0, 1):
@@ -162,7 +162,8 @@ def none_rows(name, d):
             ticks = (h[3] << 16 | h[2]) & ((1 << 27) - 1)
             ok = ok and events in (want - 1, want) and abs(ticks - events * per) <= tol
             got.append("ch%d events %d ticks %d" % (ch + 1, events, ticks))
-        row("STATS", name, ok, "%s (want events %d or %d, ticks = events x %d +- %d)" %
+        report.row("STATS", name, ok, "%s (want events %d or %d, ticks = events x %d +- %d)" %
             (", ".join(got), want - 1, want, per, tol))
     else:
-        row("ROWLIST", name, False, "no rule")      # a row_* list without a rule: no silent PASS
+        # a row_* list without a rule: no silent PASS
+        report.row("ROWLIST", name, False, "no rule")

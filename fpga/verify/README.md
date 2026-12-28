@@ -243,7 +243,7 @@ DAC words, ns from the last write to the first sample, number of writes before i
 
 ### Rows of truth.py
 
-Each row's rule is in the docstring of the function named here. `UIFRAME` and `UISHOT` lines have their own form; the sha in the
+Each row's rule is in the docstring of the function named here (`none_rows`: in the comment above it). `UIFRAME` and `UISHOT` lines have their own form; the sha in the
 VERDICT line is `unknown` for a pickle without one.
 
 | module | rows and functions |
@@ -253,7 +253,12 @@ VERDICT line is `unknown` for a pickle without one.
 | `truth_centre.py` | TRIGPOS CENTRE `centre_rows`, SEGCOUNT SEGPOS SEGTIME SEGREWIN `seg_rows`, LANE `lane_row`, LANESEQ `lane_seq_row` |
 | `truth_deep.py` | ROLL `roll_row`, DEEP `deep_rows` |
 | `truth_trig.py` | TQPOS TQHOLD `tq_rows`, HIRES LOWPASS `acq_rows` |
-| `truth_status.py` | DONEANY TRIGWAIT EVRECDONE EVUNDER TRIGMEAN CMDFORCE REFPTR STATS TAKESHORT `none_rows` |
+| `truth_status.py` | DONEANY TRIGWAIT EVRECDONE EVUNDER TRIGMEAN CMDFORCE REFPTR STATS TAKESHORT, ROWLIST (a `row_` list without a rule: FAIL) `none_rows` |
 | `truth_ui.py` | UIFRAME UISHOT `ui_rows`, XYDOTS `xy_rows`, SPAN3EVENT `span_rows` |
 | `truth_gen.py` | GENTABLE GENBURST GENMANUAL `gen_rows`, GENNOISE `noise_rows` |
 | `truth_ser.py` | SERHIT SERMISS `ser_rows`, SERBUS `bus_rows` |
+
+The self-test cases of a family `truth_<family>.py` are in `truth_<family>_cases.py` (`centre`, `deep`, `trig`, `status`, `ui`,
+`gen`, `ser`). The generic rows of `truth.py`, SCALE and MERGE have theirs in `truth_selftest.py`; FRESH, REGMAP, the guards of
+the judge and more inputs of MONO, SCALE and TRIG in `truth_guard_cases.py`. `truth_bench.py` makes the takes and holds the case
+table, `truth_ramp.py` makes the ramp takes.

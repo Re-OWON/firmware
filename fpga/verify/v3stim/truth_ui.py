@@ -3,7 +3,7 @@ UISHOT), ui_xy (XYDOTS) and row_span3 (SPAN3EVENT)."""
 import os
 
 from signs import s16, s8
-from truth_rows import ROWS, fe_code, reads_of, row
+from truth_rows import fe_code, reads_of
 from truth_text import list_regs
 
 
@@ -33,7 +33,7 @@ def lcd_frame(words):
     return rows
 
 
-def span_rows(name, d):
+def span_rows(report, name, d):
     """row_span3 (three span words at column 150 on lanes 0..2 through span_ptr {lane [11:9], column
     [8:0]} + span_data, cmd_span_swap, two EVENTS reads around span_ptr lane 7; the LCD checks of
     this list are the ui_* lists, UIFRAME):
@@ -41,7 +41,7 @@ def span_rows(name, d):
                   (span_ptr = lane 7): [4] = 1 (docs/46-register-map.md row 0x68: an absent lane
                   sets event [4])."""
     ev = reads_of(d, 0x0F)
-    row("SPAN3EVENT", name, len(ev) == 2 and ev[0] >> 2 & 1 == 1 and ev[0] >> 4 & 1 == 0 and ev[1] >> 4 & 1 == 1,
+    report.row("SPAN3EVENT", name, len(ev) == 2 and ev[0] >> 2 & 1 == 1 and ev[0] >> 4 & 1 == 0 and ev[1] >> 4 & 1 == 1,
         "events after the swap / after span_ptr lane 7: %s" % ["0x%02x" % e for e in ev])
 
 
@@ -145,13 +145,13 @@ def xy_dots(text, stim):
     return dots or "no dot inside the box"
 
 
-def xy_rows(name, d):
+def xy_rows(report, name, d):
     """XYDOTS <list>: in every 'L' capture the pixels of the XY box with an overlay code 0 that have
     the dot colour are exactly xy_dots (missing / extra counted apart). Returns the dots for the
     UIFRAME expectation (empty set: none)."""
     dots, frames = xy_dots(d["list"], d["stim"]), [lcd_frame(c["words"]) for c in d.get("lcd", [])]
     if isinstance(dots, str) or not frames:
-        row("XYDOTS", name, False, dots if isinstance(dots, str) else "no LCD capture")
+        report.row("XYDOTS", name, False, dots if isinstance(dots, str) else "no LCD capture")
         return set()
     key, det, ok = overlay_codes(d["list"]), [], True
     for n, f in enumerate(frames):
@@ -164,24 +164,23 @@ def xy_rows(name, d):
         ok = ok and got == dots
         det.append("capture %d: %d dot pixels, %d missing %s, %d extra %s" % (
             n, len(got), len(dots - got), sorted(dots - got)[:2], len(got - dots), sorted(got - dots)[:2]))
-    row("XYDOTS", name, ok, "want %d dot pixels; %s" % (len(dots), "; ".join(det)))
+    report.row("XYDOTS", name, ok, "want %d dot pixels; %s" % (len(dots), "; ".join(det)))
     return dots
 
 
-def ui_rows(name, d):
+def ui_rows(report, name, d):
     """UIFRAME <list> <n>: every 'L' capture decoded (lcd_frame) equals its expected frame file
     pixel for pixel; diff=<k>/76800 and the first differing pixel (x, y, rtl, expected); the decoded
     frame is written as <list>_<n>.png. UISHOT <list>: the words popped from the 0x63 shot FIFO
     (replay.py 'N') are the 76800 pixels of the LCD-pin frame of the same list."""
     frames = []
-    dots = xy_rows(name, d) if name == "ui_xy" else ()
+    dots = xy_rows(report, name, d) if name == "ui_xy" else ()
     files = 0                                   # expected frame files <list>_0, _1, .. of the list
     while os.path.exists(os.path.join(EXP_DIR, "%s_%d.rgb565" % (name, files))):
         files += 1
     if files != len(d.get("lcd", [])):          # a list that lost its L op judges no frame
-        ROWS.append(False)
-        print("UIFRAME %s - FAIL captures %d, expected frame files %d"
-              % (name, len(d.get("lcd", [])), files))
+        report.line(False, "UIFRAME %s - FAIL captures %d, expected frame files %d"
+                    % (name, len(d.get("lcd", [])), files))
     for n, c in enumerate(d.get("lcd", [])):
         got = lcd_frame(c["words"])
         frames.append(got)
@@ -196,9 +195,8 @@ def ui_rows(name, d):
             detail = ""
         if got is not None and len(got) == UI_H and all(len(r) == UI_W for r in got):
             write_png(os.path.join(d["dir"], "%s_%d.png" % (name, n)), got)
-        ROWS.append(diff == 0)
-        print("UIFRAME %s %d %s diff=%d/76800 first=%s%s" % (name, n, "PASS" if diff == 0 else "FAIL", diff, first_text(first),
-                                                              " " + detail if detail else ""))
+        report.line(diff == 0, "UIFRAME %s %d %s diff=%d/76800 first=%s%s"
+                    % (name, n, "PASS" if diff == 0 else "FAIL", diff, first_text(first), " " + detail if detail else ""))
     shot = [w for p in d.get("pops", []) if p["reg"] == 0x63 for w in p["words"]]
     if shot:
         lcd = frames[-1] if frames else None
@@ -208,6 +206,5 @@ def ui_rows(name, d):
         else:
             diff, first = frame_diff([shot[y * UI_W:(y + 1) * UI_W] for y in range(UI_H)], want)
         ok = diff == 0
-        ROWS.append(ok)
-        print("UISHOT %s %s popped=%d/76800 diff=%d/76800 first=%s" % (name, "PASS" if ok else "FAIL", len(shot), diff,
-                                                                        first_text(first)))
+        report.line(ok, "UISHOT %s %s popped=%d/76800 diff=%d/76800 first=%s"
+                    % (name, "PASS" if ok else "FAIL", len(shot), diff, first_text(first)))

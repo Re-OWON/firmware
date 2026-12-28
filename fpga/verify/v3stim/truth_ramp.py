@@ -1,5 +1,6 @@
-"""The ramp takes of truth_selftest.py: a second way to the samples that truth_fit.py expects, clock
-by clock and without its shortcuts, so that a fault of the model does not pass its own test."""
+"""The ramp takes of the self-test cases of truth.py: a second way to the samples that truth_fit.py
+expects, clock by clock and without its shortcuts, so that a fault of the model does not pass its
+own test."""
 from truth_rows import fe_code, take_rows
 from truth_text import list_regs
 

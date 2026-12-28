@@ -1,17 +1,25 @@
-"""What the row families of truth.py share: row() prints a row and counts it, the settings a take
-was made with (take_rows), the rows of a list as numbers, the front end on an ADC code (fe_code),
-the ramp model of a take (take_phases) and the trigger event of a ramp. No function here judges a
-row by itself."""
+"""What the row families of truth.py share: the rows of one run (Report: prints a row and keeps its
+result), the settings a take was made with (take_rows), the rows of a list as numbers, the front end
+on an ADC code (fe_code), the ramp model of a take (take_phases) and the trigger event of a ramp. No
+function here judges a row by itself."""
 from signs import s16, s8
 from truth_fit import ramp_phases, take_unit
 from truth_text import list_regs, span
 
-ROWS = []
 
+class Report:
+    """the rows of one run of the judge: each prints its line and adds its result to `results`"""
 
-def row(name, lst, ok, detail):
-    ROWS.append(ok)
-    print("ROW %s %s %s %s" % (name, lst, "PASS" if ok else "FAIL", detail))
+    def __init__(self):
+        self.results = []
+
+    def line(self, ok, text):
+        """a row whose line has a form of its own (UIFRAME, UISHOT)"""
+        self.results.append(ok)
+        print(text)
+
+    def row(self, name, lst, ok, detail):
+        self.line(ok, "ROW %s %s %s %s" % (name, lst, "PASS" if ok else "FAIL", detail))
 
 
 ST_DONE_ANY, ST_TRIG_WAIT = 0x02, 0x04          # STATUS 0x0E, docs/46-register-map.md section 3

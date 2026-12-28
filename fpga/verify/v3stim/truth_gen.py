@@ -1,6 +1,5 @@
 """The rows of truth.py for the generator lists row_gen_* (GENTABLE, GENBURST, GENMANUAL,
 GENNOISE)."""
-from truth_rows import row
 from truth_text import span
 
 # GEN_PIN_OF_BIT: the DAC pin that carries code bit k (PIN_OF_BIT of the generator block),
@@ -122,7 +121,7 @@ def gen_bursts(g, start_idle=False):
     return out, runs[idle[0]][1], sum(n for _, _, n in runs[idle[-1] + 1:]), unknown
 
 
-def gen_rows(name, d):
+def gen_rows(report, name, d):
     """row_gen_table (gen::Upload start / sample x 8192 / finish of the 8-level staircase tests.rs
     level(i), File slot, 976.5625 kHz = phase step 2^33 = 128 DAC clocks per cycle, then 'S 300 8'):
       GENTABLE  every sample is a table level through the docs/42-gen.md §1 output stage (gain 0x88,
@@ -148,12 +147,12 @@ def gen_rows(name, d):
     sm = d.get("samples", [])
     tag = {"row_gen_table": "GENTABLE", "row_gen_burst": "GENBURST", "row_gen_manual": "GENMANUAL"}.get(name, "GEN?")
     if len(sm) != len(blocks) or any(len(s["raw"]) != b["n"] for s, b in zip(sm, blocks)):
-        row(tag, name, False, "sample blocks %s, list S ops %s (replay.py S conservation)" %
+        report.row(tag, name, False, "sample blocks %s, list S ops %s (replay.py S conservation)" %
             ([len(s["raw"]) for s in sm], [b["n"] for b in blocks]))
         return
     gs = [gen_block(pts, b, s["raw"]) for b, s in zip(blocks, sm)]
     if not gs or None in gs:
-        row(tag, name, False, "table / applied settings not judgeable (point 0 not distinct, step 0, gen_on 0 or noise on)")
+        report.row(tag, name, False, "table / applied settings not judgeable (point 0 not distinct, step 0, gen_on 0 or noise on)")
         return
     tol = 2 * DAC_NS + gs[0]["gap"]
 
@@ -179,7 +178,7 @@ def gen_rows(name, d):
         want_span = (len(st) - 1) * g["p_ns"]
         total_ok = len(st) >= 2 and abs(span - want_span) <= gap
         ok = order and dwell_ok and total_ok and set(seq) == set(range(g["m"]))
-        row("GENTABLE", name, ok, "%d samples, %d unknown codes, level sequence %s, "
+        report.row("GENTABLE", name, ok, "%d samples, %d unknown codes, level sequence %s, "
             "inner dwell ns %s (want %s), %d cycles span %.0f ns (want %.0f)" %
             (len(sm[0]["raw"]), unknown, seq[:20], sorted({round(t) for _, t, _ in dw}),
              sorted({round(x) for x in g["dwell"]}), max(len(st) - 1, 0), span, want_span))
@@ -191,7 +190,7 @@ def gen_rows(name, d):
         mode_ok = g["mode"] & 3 == 1 and g["count"] >= 1
         ok = mode_ok and unknown == 0 and lead == 0 and len(bl) >= 2 and burst_ok(g, bl) and \
             all(abs(x - g["period"] * DAC_NS) <= tol for x in sp)
-        row("GENBURST", name, ok, "mode %d count %d period %d clk (P %.0f ns): bursts %s, start spacing %s ns, lead %d, "
+        report.row("GENBURST", name, ok, "mode %d count %d period %d clk (P %.0f ns): bursts %s, start spacing %s ns, lead %d, "
             "trailing %d, unknown %d" % (g["mode"], g["count"], g["period"], g["p_ns"], fmt(bl),
                                           [round(x) for x in sp], lead, trail, unknown))
     elif name == "row_gen_manual":
@@ -206,9 +205,9 @@ def gen_rows(name, d):
             ok = ok and good
             det.append("block %d mode %d commands %d: bursts %s lead %d trailing %d unknown %d%s" %
                        (k, g["mode"], g["bursts"], fmt(bl), lead, trail, unknown, "" if good else " BAD"))
-        row("GENMANUAL", name, ok, "; ".join(det))
+        report.row("GENMANUAL", name, ok, "; ".join(det))
     else:
-        row(tag, name, False, "no rule")
+        report.row(tag, name, False, "no rule")
 
 
 NOISE_LAGS = 8                              # correlation distances judged (1 to 8 DAC clocks)
@@ -216,7 +215,7 @@ NOISE_LAGS = 8                              # correlation distances judged (1 to
 NOISE_PEAK, NOISE_SIGMA = 510, 148
 
 
-def noise_rows(name, d):
+def noise_rows(report, name, d):
     """GENNOISE (row_gen_noise: the staircase of row_gen_table + gen_mode [4:2] = noise level k,
     plain playback, one DAC sample per clock): code = the table level through gen_stage + noise
     (docs/42-gen.md section 1). The nearest level of every sample: the levels follow the table
@@ -233,7 +232,7 @@ def noise_rows(name, d):
     k, step = r.get(0x87, 0) >> 2 & 7, r.get(0x84, 0) | r.get(0x85, 0) << 16 | (r.get(0x86, 0) & 0xFF) << 32
     if len(blocks) != 1 or len(sm) != 1 or len(sm[0]["raw"]) != blocks[0]["n"] or blocks[0]["gap"] != DAC_NS or lv is None \
             or not k or r.get(0x87, 0) & 3 or not step or not r.get(0x80, 0) & 1:
-        row("GENNOISE", name, False, "sample blocks %s, list S ops %s, gen_mode 0x%x, step %d: not judgeable" %
+        report.row("GENNOISE", name, False, "sample blocks %s, list S ops %s, gen_mode 0x%x, step %d: not judgeable" %
             ([len(s["raw"]) for s in sm], [(b["n"], b["gap"]) for b in blocks], r.get(0x87, 0), step))
         return
     off = r.get(0x8F, 0) & 0x3FFF
@@ -241,7 +240,7 @@ def noise_rows(name, d):
     peak, sigma = NOISE_PEAK * 2.0 ** (k - 7), NOISE_SIGMA * 2.0 ** (k - 7)
     apart = min(abs(a - b) for i, a in enumerate(codes) for b in codes[:i])
     if apart <= 2 * (peak + 1) or min(codes) < peak or max(codes) > 16383 - peak:
-        row("GENNOISE", name, False, "levels %s: the noise of +-%.0f reaches the next level or the DAC range" % (codes, peak))
+        report.row("GENNOISE", name, False, "levels %s: the noise of +-%.0f reaches the next level or the DAC range" % (codes, peak))
         return
     got = [gen_code(x) for x in sm[0]["raw"]]
     near = [min(range(len(codes)), key=lambda j: abs(c - codes[j])) for c in got]
@@ -261,6 +260,6 @@ def noise_rows(name, d):
     top = max(map(abs, res))
     ok = order and not slow and top <= peak + 1 and abs(rms / sigma - 1) <= 0.1 and abs(mean) <= 4 * sigma / n ** 0.5 + 1 \
         and abs(corr) <= 4 / n ** 0.5
-    row("GENNOISE", name, ok, "level %d, %d samples, %d runs in table order %s, wrong dwells %s; noise max %.0f (<= %.0f), rms %.1f "
+    report.row("GENNOISE", name, ok, "level %d, %d samples, %d runs in table order %s, wrong dwells %s; noise max %.0f (<= %.0f), rms %.1f "
         "(want %.1f +-10 %%), mean %.2f, worst correlation %.3f at distance %d (<= %.3f)" %
         (k, n, len(seq), order, slow[:4], top, peak + 1, rms, sigma, mean, corr, corrs.index(corr) + 1, 4 / n ** 0.5))

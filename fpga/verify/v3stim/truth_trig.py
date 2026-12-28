@@ -1,7 +1,7 @@
 """The rows of truth.py for the trigger types trig_* (TQPOS, TQHOLD) and the sample filters acq_*
 (HIRES, LOWPASS)."""
 from signs import s8
-from truth_rows import fe_code, mean_step, row, samples_per_clock, take_rows, trigger_index, trigger_phases
+from truth_rows import fe_code, mean_step, samples_per_clock, take_rows, trigger_index, trigger_phases
 from truth_text import list_regs, span
 
 
@@ -74,7 +74,7 @@ def tq_window(w, sh, binv):
     return "no docs/33 rule for type %d falling %s binv %s" % (kind, falling, binv)
 
 
-def tq_rows(name, d):
+def tq_rows(report, name, d):
     """trigger-type lists (tests.rs v3stim_scenarios tq: Normal, CH1, K4 segmented 4, ramp '# ramp
     sh N', trig_runt SINGLE '# ramp binv 1'; take 0 = run take, takes 1.. = hold takes of segments 3
     0 1 2, each a PASS window over the whole record). TQPOS (docs/33-trigger.md §2.1): in every take
@@ -100,7 +100,7 @@ def tq_rows(name, d):
     spc = samples_per_clock(w)
     win = tq_window(w, sh, binv)
     if isinstance(win, str) or len(tk) != 5:
-        row("TQPOS", name, False, "rule %s, takes %d (want 5)" % (win, len(tk)))
+        report.row("TQPOS", name, False, "rule %s, takes %d (want 5)" % (win, len(tk)))
         return
     lo_s, hi_s = win[0] * spc - 3, win[1] * spc + 3
     rd = d.get("reads", [])
@@ -133,15 +133,15 @@ def tq_rows(name, d):
         ok = timeout_pos_ok(offs, ts, sels, (time + 1) * spc, win[1] * spc, (hold + 2) * spc, period * spc)
         want = "want exactly T + 1 = %.1f, or H + 2 after the previous trigger (<= %.1f)" % (
             (time + 1) * spc, win[1] * spc)
-    row("TQPOS", name, ok, "type word 0x%x: trigger %s samples after the wrap, %s" %
+    report.row("TQPOS", name, ok, "type word 0x%x: trigger %s samples after the wrap, %s" %
         (w.get(0x3F, 0), ", ".join(got), want))
     if not reads_ok:
-        row("TQHOLD", name, False, "SEG_COUNT %s (want [4]), %d SEG_TIME reads (want 12)" %
+        report.row("TQHOLD", name, False, "SEG_COUNT %s (want [4]), %d SEG_TIME reads (want 12)" %
             (cnt, len(tri)))
         return
     gaps = [ts[k] - ts[k - 1] for k in (1, 2, 3)]
     ok = ts[0] == 0 and all(hold + 2 <= g <= hold + period + tol for g in gaps)
-    row("TQHOLD", name, ok, "holdoff %d clocks, period %d: segment gaps %s (want %d..%d, tol %d "
+    report.row("TQHOLD", name, ok, "holdoff %d clocks, period %d: segment gaps %s (want %d..%d, tol %d "
         "above only), seg 0 time %d" % (hold, period, gaps, hold + 2, hold + period, tol, ts[0]))
 
 
@@ -184,7 +184,7 @@ def acq_model(w, g, k_hires, k_lp):
     return raw, [(x + (1 << k_hires >> 1)) >> k_hires for x in boxcar(raw, 1 << k_hires)]
 
 
-def acq_rows(name, d):
+def acq_rows(report, name, d):
     """HIRES (acq_hires) / LOWPASS (acq_lowpass): stimulus one ramp code per clock, element i ends
     at clock phi + i x I (I = reload + 1). In every take exactly one phase phi of 0..255 makes all
     samples of a lane equal acq_model, the same phi in both lanes. The trigger element (window
@@ -214,4 +214,4 @@ def acq_rows(name, d):
         ok = ok and good and trig
         det.append("t%d phase %d: %s samples off per lane, trigger element ends %s clocks after the event (want 0..%d)" %
                    (i, phi, [b[phi] for b in bad], [(at - e) % 256 for e in events], clocks - 1))
-    row(tag, name, ok, "; ".join(det) or "takes %d (want 2)" % len(tk))
+    report.row(tag, name, ok, "; ".join(det) or "takes %d (want 2)" % len(tk))
