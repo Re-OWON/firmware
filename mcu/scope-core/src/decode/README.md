@@ -281,31 +281,46 @@ Entry: `Kind::Data`, start = the first selected edge's sample, end = the last (8
 
 ### patterns
 
-Bit patterns of the decode test stimulus: ONE constant table used by BOTH the generator's
-test-only "bit pattern" table shape (console `GEN BITS<p> ...`, fpgamap gen `Shape::Bits`) and
-the host decoder tests, so the decoder is checked against exactly what the generator plays.
+Bit patterns of the decode test stimulus: one constant table (`PATTERNS`) used by both the
+generator and the host decoder tests, so a decoder is checked against exactly what the generator
+plays. The generator's shape is `gen::Shape::Bits(p)`. The generator Types UART, LIN and CAN
+play the patterns 0, 1 and 3; the console command `GEN BITS<p> ...` (feature `debug-cmds`) plays
+all five.
 
-Every pattern is a line-level bit sequence of exactly `nbits` bits (`Pattern`, the firmware's
-table: levels, bit rate, bit count); its decoded meaning as plain fields (`Meaning`,
-`MEANINGS[p]`: name, data, ID, CRC ...) is read by the host tests and the dump example only, no
-firmware code names it, so the image holds none of it. The
-generator renders table word i = level of bit floor(i * nbits / 8192) (high = table max, low =
-table min), played at `table_hz` = bit rate / nbits (UART / LIN: 96 bits x 100 Hz = 9600 baud;
-CAN: 125 bits x 1000 Hz = 125 kbit/s). The pattern repeats; the idle padding at both ends makes
-the wrap-around idle.
+| p | Name | Content | Bits | Bit rate | `table_hz` |
+|---|---|---|---|---|---|
+| 0 | `uart_4b` | bytes 55 A7 3C E1 | 96 | 9600 | 100 Hz |
+| 1 | `lin_good` | ID 0x2A, data 11 22 80 | 96 | 9600 | 100 Hz |
+| 2 | `lin_bad_checksum` | as 1, bit 0 of the checksum inverted | 96 | 9600 | 100 Hz |
+| 3 | `can_good` | ID 0x100, data A5 00 FF 3C | 125 | 125000 | 1000 Hz |
+| 4 | `can_bad_crc` | as 3, bit 3 of the CRC inverted | 125 | 125000 | 1000 Hz |
+
+Every pattern is a line-level bit sequence of exactly `nbits` bits (`Pattern`: protocol, bit
+rate, bit count, levels). Its decoded meaning as plain fields (`Meaning`, `MEANINGS[p]`: name,
+data, ID, CRC ...) is read by the host tests and the dump example only; no firmware code names
+it, so the image holds none of it. The generator renders table word i (0..8192) = level of bit
+floor(i * nbits / 8192), high = the table's maximum, low = its minimum. The pattern has its bit
+rate when the table repeats at `table_hz` = bit rate / nbits: a Type sets this frequency when it
+is selected and leaves it editable, the console command gives its own. The pattern repeats; the
+idle padding at both ends makes the wrap-around idle.
 
 Line levels (`Pattern::level`): UART / LIN idle = high, start bit low, data LSB first, stop bit
-high. CAN: the level is CAN_H, HIGH = DOMINANT (logical 0), LOW = recessive (logical 1, idle);
-the stuffing, CRC-15 (polynomial 0x4599) and field order are the logical bits (SOF 0, ID 11 bit
-MSB first, RTR 0, IDE 0, r0 0, DLC 4, data MSB first, CRC 15, delimiter 1, ACK slot 0
-(acknowledged), ACK delimiter 1, EOF 7 x 1, intermission 3 x 1). A stuff bit (opposite of 5
-equal bits) is inserted from SOF to the end of the CRC sequence. LIN uses the ENHANCED checksum
-(LIN 2.x: PID + data with end-around carry, inverted); the classic checksum of the chosen data
-differs (test `lin_classic_differs`), so a decoder using the wrong one fails.
+high. A LIN frame is a break of 13 low bits, a delimiter of 1 high bit, the sync byte 0x55, the
+protected ID, the data and the checksum. CAN: the level is CAN_H, HIGH = DOMINANT (logical 0),
+LOW = recessive (logical 1, idle). Its fields in logical bits: SOF 0, 11 ID bits, RTR 0, IDE 0,
+r0 0, 4 DLC bits, the data, 15 CRC bits (polynomial 0x4599), each MSB first; then CRC delimiter
+1, ACK slot 0 (acknowledged), ACK delimiter 1, EOF 7 x 1, intermission 3 x 1. A stuff bit
+(opposite of 5 equal bits) is inserted from SOF to the end of the CRC.
 
-`Bits` is built by const fns from the meaning fields; the host tests re-derive stuffing / CRC /
-parity / checksum with a separate implementation, and `examples/decode_patterns_dump.rs` prints
-the constants as JSON for a check outside Rust.
+LIN uses the ENHANCED checksum (LIN 2.x: PID + data with end-around carry, inverted). The
+classic checksum of the chosen data differs (test `lin_classic_differs`), so a decoder that
+knows only the classic one reports an error on pattern 1; `decode::lin` accepts either.
+
+The patterns are built by const fns from the constants beside the table (`UART_BYTES`, `LIN_ID`,
+`LIN_DATA`, `CAN_ID`, `CAN_DATA`, `CAN_BAD_CRC_BIT`). The host tests derive stuffing, CRC,
+parity and checksum again with a separate implementation, and
+`mcu/scope-core/examples/decode_patterns_dump.rs` prints the patterns and their meanings as JSON
+for a check outside Rust.
 
 ### ws2812
 
