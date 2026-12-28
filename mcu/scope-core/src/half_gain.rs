@@ -1,27 +1,9 @@
 //! Gain ratio of the two ADC halves from a signal: the unit's own generator, sine TONE_UHZ, on one
-//! channel alone (which both halves sample, `selfcal`). Console `SCAL GAIN`; the result is stored
-//! once and kept across Self-cal runs.
-//!
-//! Three kinds of record, each read as the magnitude of its tone bin (`tone`), RECORDS of each,
-//! summed. The pads carry own = p and other = k p:
-//!   S: gain words +1, +1       (`HalfMatch::Sum`)   |X| ~ 1 + k
-//!   P: gain words +1, -1       (`HalfMatch::Probe`) |X| ~ |1 - k|
-//!   K: gain words +1, -922/1024 (`HalfMatch::Skew`) |X| ~ 1 - 0.9 k
-//! P / S gives k or 1 / k; K / S tells which of the two. A change of the generator level between
-//! the records enters k only times 1 - k (0.2 % of level = 0.004 % of k). K / S alone would give k
-//! too, but up to 0.14 % off: the FPGA rounds pad x 922 / 1024 to a whole code, a sawtooth of 10
-//! codes period that changes the fundamental of a 66-code sine by about 0.1 % (test
-//! `skew_words_alone_are_biased`). The words +-1.0 round nothing.
-//!
-//! The same rounding acts on every trace shown: the gain words near 0.94 change the fundamental of
-//! each half by up to about 0.2 %, by an amount that depends on level and offset. The shown codes
-//! of a perfectly matched pair therefore differ by up to 0.4 % in fitted amplitude (calculated),
-//! and a ratio read from them is not the ratio at the pads.
-//! At the pads, fitted from records of one unit (CH1 | CH2): 100 kHz 1.013 | 1.013, 300 kHz
-//! 1.014 | 1.016, 1 MHz 1.018 | 1.021, 3.003 MHz 1.025 | 1.025. One gain word matches one
-//! frequency.
-//! HYPOTHESIS: `SCAL GAIN` reads 1.018 | 1.020 (CH1 | CH2) on a unit; a unit run with other
-//! readings shows it wrong.
+//! channel alone (which both halves sample, see `selfcal`). Console `SCAL GAIN`; the result is
+//! stored once and kept across Self-cal runs. Three kinds of record (Sum, Probe, Skew: gain words
+//! +1 +1, +1 -1, +1 -922/1024) are each read as the magnitude of their tone bin (`tone`); P / S
+//! gives k or 1 / k, K / S tells which. Why the Skew record alone is biased, and why the shown
+//! codes do not carry the ratio at the pads: `mcu/scope-core/README.md`, section "half_gain".
 
 use crate::channel::ChannelId;
 use crate::fe::HalfMatch;
@@ -209,7 +191,7 @@ pub(crate) mod model {
     pub type Diff = [f64; 256];
 
     /// Straight line plus two jumps of 1.2 codes at -32 and +30 (between them the line's own
-    /// offset), the size and the places seen on the unit.
+    /// offset), at the size and places of the ADC's code steps.
     pub fn staircase(slope: f64, offset: f64) -> Diff {
         core::array::from_fn(|i| {
             let x = i as f64 - 128.0;

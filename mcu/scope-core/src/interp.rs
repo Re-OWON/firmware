@@ -1,14 +1,10 @@
-//! Read-out interpolation on the MCU (interface v3 has no FPGA read-out interpolation; the MCU does
-//! it). Bit-exact model of the FPGA resampler's interpolation mode: `ratio` outputs per input,
-//! 8-tap Lanczos-4 polyphase, 16 phases, coefficients normalised to 2^14 per phase.
-//! - Window w[0] oldest .. w[7] newest; the outputs of a window lie between w[3] and w[4]: output k
-//!   at w[3] + phase/16. A run over inputs x[0..n] gives (n - 7) * ratio outputs; output j of input
-//!   m (m >= 7) = x[m - 4] + k / ratio (the MCU starts the source take 3 samples early:
-//!   `Window::interp_source`).
-//! - Phase of output k = floor(16 k / ratio): the RTL's Bresenham step (q, rem) = divmod(16, ratio)
-//!   (ratio > 31: 0, 16) gives exactly this sequence (err = 16 k mod ratio).
-//! - Value = clamp(round_half_up(sum c * w / 2^14), -128, 127) (RTL stage 5: floor + bit 13, clamp
-//!   on the 30-bit acc).
+//! Read-out interpolation on the MCU: the FPGA has no read-out interpolation, the MCU does it.
+//! Bit-exact model of the FPGA resampler's interpolation mode: `ratio` outputs per input, 8-tap
+//! Lanczos-4 polyphase, 16 phases, coefficients normalised to 2^14 per phase. A window holds w[0]
+//! oldest .. w[7] newest; the outputs of a window lie between w[3] and w[4], output k at
+//! w[3] + phase/16, phase = floor(16 k / ratio). Value = clamp(round_half_up(sum c * w / 2^14),
+//! -128, 127). Index rules and the resampler's stages: `mcu/scope-core/README.md`, section
+//! "interp".
 
 /// Taps per output.
 pub const TAPS: usize = 8;

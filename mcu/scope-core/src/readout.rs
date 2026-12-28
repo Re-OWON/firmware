@@ -1,28 +1,10 @@
 //! The read-out arbiter: who may read the FPGA's record FIFOs (CMD_TAKE .. CMD_RELEASE) or the
-//! 0x60-0x64 read-back, and the one window-code buffer those readers share. Before, every reader
-//! asked the others' `active()` flags in its own ad-hoc condition; now a reader `claim`s a `Holder`
-//! and the take sequences (`window::take`, `window::take_record`, `start::take_record`,
-//! `csv::RecordExport::take`, `take::write_step`, `phase::measure`) require `&mut Claim`, so a
-//! reader that forgot to claim does not compile. A claim is released when it is dropped.
-//!
-//! The table (`ROWS`, one row per requester, the sites named in its comments; "refuses" = the claim
-//! fails while that holder holds; "preempts" = the caller aborts that holder first, then claims, as
-//! the key / SCPI paths did with `TakeRunner::abort`; a claim made while a preempted holder still
-//! holds fails like a refusal). Derived from the ad-hoc exclusion the sites had; host test
-//! `table_rows` writes every row out.
-//!
-//! A holder never claims twice at once (its own bit set: refused). `Scan` claims around the phase
-//! choice of a start (fw acquire.rs `Acquire::start`: the takes of `phase::measure`); its entries
-//! also query the gate (`refusing`) first and preempt the take-run before the restart. The window
-//! buffer (`Claim::codes`) belongs to Screen and Csv only; the table makes the two refuse each
-//! other (host test `window_users_exclude_each_other`). What each holder uses is in `uses`; the
-//! build fails when two that share something may hold at once.
-//!
-//! The take loop (on from boot) ends a run and starts the next one in the same pass, also on a held
-//! record, so a TakeLoop claim is held at every console dispatch: a Console that it refused got
-//! `read-out busy` for as long as the loop ran (unit: minutes, in RUN and STOP). Console now
-//! preempts the loop run as the SCPI screen read-out does (`claim_preempting`); a console SHADOW
-//! single run (`TakeRun`) ends by itself and still refuses.
+//! 0x60-0x64 read-back, and the one window-code buffer those readers share. A reader `claim`s a
+//! `Holder`; the take sequences (`window::take`, `fpgamap::window::take_record`,
+//! `fpgamap::start::take_record`, `csv::RecordExport::take`, `take::write_step`,
+//! `phase::measure`) require `&mut Claim`, so a reader that forgot to claim does not compile. A
+//! claim is released when it is dropped. The table `ROWS` and its rules:
+//! `mcu/scope-core/README.md`, section "readout".
 
 use core::cell::{Cell, UnsafeCell};
 
