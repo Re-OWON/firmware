@@ -30,6 +30,7 @@ from ramloader_pin_test import DAMAGED  # noqa: E402     both parsers refuse the
 
 COMMIT = "0123456789abcdef0123456789abcdef01234567"
 NODE_SECONDS = 120
+APP_ADDRESS = 0x08006000
 BOOT_WRITE_S = 4.0           # the write of the bootloader after COMMIT on the clock of the rig (a stand-in: not measured)
 RAMLOADER = os.path.join(HERE, "..", "..", "ramloader")
 TARGET = "x86_64-unknown-linux-gnu"
@@ -47,8 +48,16 @@ def loader_pin(program):
     return json.loads(subprocess.run([program, "--info"], stdout=subprocess.PIPE, check=True).stdout)["pin"]
 
 
-def made_up(n, seed):
-    return random.Random(seed).randbytes(n)
+def made_up_app(n, seed):
+    """An app of the form the loader asks for: its vectors are the end of the RAM and an address in the app."""
+    return struct.pack("<II", 0x20010000, APP_ADDRESS + 0x101) + random.Random(seed).randbytes(n - 8)
+
+
+def made_up_fpga(n, seed):
+    """An FPGA image of the form the loader asks for: the preamble and the words before the first frame."""
+    data = bytearray(random.Random(seed).randbytes(n))
+    data[0x20:0x24], data[0x38:0x40] = b"\xCC\x55\xAA\x33", b"\xC3\x00\x00\x06\x00\x00\x00\x01"
+    return bytes(data)
 
 
 def upp_case(name, data):
@@ -64,9 +73,9 @@ def upp_case(name, data):
 
 
 def upp_cases():
-    app, image = made_up(3000, 21), made_up(70000, 22)
-    good = packer.build(app, COMMIT, 0x08006000, packer.Fpga(image, 0x1234, 3))
-    only = packer.build(app, COMMIT, 0x08006000)
+    app, image = made_up_app(3000, 21), made_up_fpga(70000, 22)
+    good = packer.build(app, COMMIT, APP_ADDRESS, packer.Fpga(image, 0x1234, 3))
+    only = packer.build(app, COMMIT, APP_ADDRESS)
     bad_image = bytearray(good)
     bad_image[-1] ^= 1
     bad_header = bytearray(good)

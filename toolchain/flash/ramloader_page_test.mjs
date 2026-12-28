@@ -269,7 +269,7 @@ test("backup: five files with lengths from HELLO, CRC-32 and SHA-256 of the byte
   }
   assert.equal(hex(dir.files.get("internal.bin")), await unit.query("bytes", {area: "internal", offset: 0, length: INTERNAL}));
   assert.equal(hex(dir.files.get("drive.bin")), await unit.query("bytes", {area: "drive", offset: 0, length: DRIVE}));
-  same([manifest.chip_id, manifest.jedec_drive, manifest.jedec_fpga, manifest.date], ["0f300e04", "ef4017", "ef4015", DATE()]);
+  same([manifest.chip_id, manifest.jedec_drive, manifest.jedec_fpga, manifest.date], ["0f300e04", "c84017", "c84015", DATE()]);
   same(manifest.files["fpga.bin"].parts.map((p) => p.area), ["fpga_a", "gap", "fpga_b"]);
   assert.equal(manifest.areas.drive.length, DRIVE);
   assert.equal(await RL.verifyBackup(await new RL.FolderStore(dir).readAll(), session.hello, "the folder", record.files), RL.crc32(dir.files.get("internal.bin")));
@@ -521,7 +521,8 @@ test("write: a damaged piece is a CRC sentence (nothing written in CHECK, area u
   assert.ok(done.filter(([area, offset]) => area === "fpga_a" && offset === 0).length <= 2 && new Set(done.map(String)).size === 3);
   await raises(RL.Refused, () => session.prove(1234), "not the one of the stored backup");
   assert.equal((await unit.query("executed")).PROOF, 3);
-  assert.equal(await unit.query("proven"), true);
+  await session.writeArea("fpga_a", fpgaBlob(150000, 17));              // the proof before the wrong one still holds
+  assert.equal((await unit.query("executed")).PROOF, 3);
 });
 
 test("write: low battery is refused before an erase; the loader reads it where a WRITE opens, so a drop during one stops the next", async () => {
@@ -562,7 +563,9 @@ test("write: a port that does not come back ends in one sentence; the second run
   const err = await raises(RL.Interrupted, () => session.writeArea("fpga_a", image), "link to the loader was lost", "writing FPGA slot A", "same step again");
   assert.ok(err.message.includes(" of 150000 bytes"));
   assert.equal(await unit.query("reopened"), 0);
-  same(await unit.query("programmed"), []);
+  // the cut is in the second block: the first one is programmed, but for the 64 bytes of its header, which the loader writes last
+  same(await unit.query("programmed"), [["fpga_a", 0], ["fpga_a", UNIT64K]]);
+  assert.equal(await bytesOf("fpga_a", 0, 64), "ff".repeat(64));
   same(await unit.query("unfinished"), ["fpga_a"]);
   await unit.fault("no_hook");
   await unit.fault("reopen_fails", {value: false});
@@ -657,7 +660,7 @@ test("update: one proof carries the writes of every area in the order of the too
     if (area === "boot") assert.ok((await session.bootImage(images.boot)).includes("confirmed"));
     else await session.writeArea(area, images[area], 0, area === "fpga_b");
   }
-  assert.deepEqual([...new Set((await unit.query("programmed")).map(([area]) => area))], ["fpga_b", "fpga_a", "drive", "app"]);
+  assert.deepEqual([...new Set((await unit.query("programmed")).map(([area]) => area))], ["fpga_b", "fpga_a", "drive", "app", "boot"]);
   assert.equal((await unit.query("executed")).PROOF, 1);
   assert.equal(await bytesOf("boot", 0, 4000), hex(images.boot));
   assert.equal(await bytesOf("app", 0, 3000), hex(images.app));
@@ -1443,10 +1446,11 @@ test("stream: a loader that keeps asking for another offset ends after three res
 //@GROUP-END
 // ---- the pin of the loader image (the tool: ramloader_pin_test.py)
 const pinWith = (fields) => JSON.stringify({...JSON.parse(ORACLE.image.pin), ...fields});
+const PINNED = ORACLE.image.numbers;
 const REFUSED_PINS = {
   "no pin": [null, "No loader image is pinned"], "wrong header CRC": [pinWith({header_crc: "00000001"}), "not the pinned one"],
-  "wrong read-only CRC": [pinWith({read_only_crc: "00000001"}), "not the pinned one"], "wrong size": [pinWith({image_length: 22500}), "not the pinned one"],
-  "wrong read-only size": [pinWith({read_only_length: 22396}), "not the pinned one"], "damaged pin": [ORACLE.image.damaged.cut, "damaged"],
+  "wrong read-only CRC": [pinWith({read_only_crc: "00000001"}), "not the pinned one"], "wrong size": [pinWith({image_length: PINNED.image_length + 4}), "not the pinned one"],
+  "wrong read-only size": [pinWith({read_only_length: PINNED.read_only_length - 4}), "not the pinned one"], "damaged pin": [ORACLE.image.damaged.cut, "damaged"],
 };
 const ONE_PIECE = (() => {
   const data = bootBlob(512, 81), crc = RL.crc32(data), piece = (area) => {
@@ -1548,10 +1552,13 @@ test("pin: a new session asks again, one session asks once", async () => {
 
 test("a loader whose code changed refuses the bootloader", async () => {
   const {session} = await provenSession(await fresh()), before = await unit.query("bytes", {area: "boot", offset: 0, length: 0x6000});
+  await session.link.requirePinnedImage();                             // the code changes after the page asked for the image
   await unit.call({op: "model", set: {image_changed: true}});
   const err = await raises(RL.Refused, () => session.bootImage(bootBlob(5000, 84)), "has changed since its start", ORACLE.image.changed_crc);
   assert.equal(RL.REASONS[err.reason], "ImageChanged");
   assert.equal(await unit.query("bytes", {area: "boot", offset: 0, length: 0x6000}), before);
+  await session.reconnect();                                            // the image the loader names now is another one
+  await raises(RL.NotPinned, () => session.bootImage(bootBlob(5000, 84)), "not the pinned one", ORACLE.image.changed_crc);
 });
 //@CASES
 
