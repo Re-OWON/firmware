@@ -69,7 +69,8 @@ pending changes nothing (one swap, the same picture); (d) the following pass lan
 picture stays until its swap); (e) a pointer write in the middle (lane 1 column 150) places the next word there (and
 lane 1 column 299 -> lane 2 column 0, lane 2 column 299 -> lane 0 column 0); (f) stream_overrun pulses one clock for overlay_ptr 19200 (and any value with bit 15), span_ptr bits [15:12], REF lane column 300,
 span_ptr column 300 (lane 0 and 1) and lane 7, not for 19199 / 299 and lane 2 column 299 nor for a full 19200-word overlay upload or the REF
-wraps. Position and settings rows: hsync edge to picture column 0 = 49 clocks, vsync edge to pixel 0 = 16 lines + 50 clocks; a
+wraps. Position and settings rows: hsync edge to picture column 0 = 49 clocks, vsync edge to pixel 0 = 16 lines + 50 clocks (rising edges only: the width
+and the level of the syncs are judged at the pads, by the chip testbench `fpga/verify/chip/tb_chip.v`); a
 progress bar switched off in the middle of a frame stays in that frame (setting change inside the frame); a second `shot_strobe`
 with another start address while the first capture is open changes nothing (ready stays 0, the 1920 words are those of
 the first start); a `shot_strobe` with start 76800 (before a screenshot) and 131071 (in the middle of a read-back) is ignored:

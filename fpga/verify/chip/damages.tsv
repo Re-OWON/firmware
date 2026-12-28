@@ -188,8 +188,14 @@ fectl.py	aux.power & aux_high	aux.power	product	out18 / out19 aux switch: gated 
 # LCD hsync one pixel clock too long
 compose.py	H_TOTAL, H_SYNC, H_START = 375, (3, 6), 52	H_TOTAL, H_SYNC, H_START = 375, (3, 7), 52	product	LCD hsync pad: not 4 pixel clocks high every 375
 
+# LCD hsync active low
+compose.py	self.lcd.hsync.eq(within(hpos, H_SYNC))	self.lcd.hsync.eq(~within(hpos, H_SYNC))	product	LCD hsync pad: not 4 pixel clocks high every 375
+
 # LCD vsync one line too long
 compose.py	V_TOTAL, V_SYNC, V_START = 264, (1, 4), 17	V_TOTAL, V_SYNC, V_START = 264, (1, 5), 17	product	LCD vsync pad: not high for 4 lines
+
+# LCD vsync active low
+compose.py	self.lcd.vsync.eq(vsync)	self.lcd.vsync.eq(~vsync)	product	LCD vsync pad: not high for 4 lines
 
 # LCD data enable ends one pixel early
 compose.py	de.eq(within(hpos, (H_START, H_START + WIDTH - 1))	de.eq(within(hpos, (H_START, H_START + WIDTH - 2))	product	LCD data enable pad: not 240 lines of 320 pixels, 49 clocks after hsync
@@ -352,6 +358,9 @@ pads.py	("out0", "out2", "out26")	("out2", "out0", "out26")	product	display bus:
 
 # display bus: the words for the one-time memory go out
 fectl.py	& ~word[15] & ~word[13:15].all())	& ~word[15])	product	display bus: a refused word moves a pin
+
+# display bus: a read word (bit 15 = 1) goes out
+fectl.py	& ~word[15] & ~word[13:15].all())	& ~word[13:15].all())	product	display bus: a refused word moves a pin
 
 # display bus: a write inside a frame starts a new one
 fectl.py	& (halves_left == 0)	& (halves_left == halves_left)	product	display bus: a write inside a frame changes it or is sent

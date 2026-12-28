@@ -67,7 +67,8 @@ ROWS = [
              "bits 1 to 4 reads 0 there also while fpga_ready reads 1")),
     Row(0xAD, "backlight", "W",
         base=True, sinks=(setting("fectl", "backlight"),),
-        doc=("backlight PWM duty")),
+        doc=("backlight PWM duty: high for this many of the 1001 ticks of a period (10.4 kHz); 0 = off, "
+             "1000 = the most the firmware writes, 1001 or more = always on")),
     Row(0xBE, "image_id", "R",
         base=True, sinks=(own_read("pads"),), strobe=(IMAGE_ID_V3, RELOAD_KEY),
         doc=("reads 0x%04X; writing key 0x%04X twice, then 0, reboots the FPGA into slot A, key "

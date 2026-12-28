@@ -42,7 +42,7 @@ CH1's bad stretch, not the longer one (`mcu/fpgamap/src/phase.rs`).
 ## 2. New inside
 - Clocks: clk_in pad (10 MHz, T7) -> global buffer `gclk_clk_in` -> PLL3 reference input REFCLK_10 at site X40Y71 (the buffer
   also clocks the reset generator). PLL3: C0 10 MHz = its feedback, C1 off, C2 6.49 MHz
-  = lcd_pclk pad (lags C4 by about 38.5 ns, a quarter of the 154 ns pixel period: the whole setup and hold argument of the LCD data, which leaves fabric registers in `lcd`; `PLL3_LCD_SHIFT_NS` in `clock_table.py`; that the panel samples on the rising edge is a HYPOTHESIS), C3 125 MHz -> PLL0 reference, `ps` and the ADC clock pads, C4 6.49 MHz = `lcd`.
+  = lcd_pclk pad (lags C4 by about 38.5 ns, a quarter of the 154 ns pixel period: the whole setup and hold argument of the LCD data, which leaves fabric registers in `lcd`; `PLL3_LCD_SHIFT_NS` in `clock_table.py`; the sampling edge depends on the display kind, see "LCD sampling edge" below), C3 125 MHz -> PLL0 reference, `ps` and the ADC clock pads, C4 6.49 MHz = `lcd`.
   PLL0: C0 feedback, C1 125 MHz = `core` (capture clock, also the clock of the generator and the DAC), C2 .. C4 off; one GCLK per
   clock (`clock_table.py`). The core clock has three periods (`clock_table.py`): 8 ns true; 7.875 ns in the timing analysis of the
   finished bitstream (sign-off), because a phase step of the capture clock moves its edge by one eighth of the 1 GHz
@@ -61,6 +61,16 @@ CH1's bad stretch, not the longer one (`mcu/fpgamap/src/phase.rs`).
   of NWE: the bus figure is 8.3 ns (one 120 MHz bus clock) and the check needs the clock path plus hold time minus the
   data path to stay below 4.0 ns by default, about half of it, as a stricter gate for the pad and delay model of the analysis
   (chosen, HYPOTHESIS).
+- LCD sampling edge: a setting of the display controller (ST7272A data sheet V0.5, register 0x19 bit 0; at least 12 ns setup and
+  12 ns hold). Times are nominal, pad delays not counted.
+
+  | Display | Edge of lcd_pclk | Setup / hold |
+  |---|---|---|
+  | types 1 and 2, after the firmware sent the word 0x19E0 (docs/40, section Display setup bus) | rising | 38.5 / 115.5 ns |
+  | default, no such word: kinds U and Z, unknown kind, an image with `map_rev` 4.1 or 4.2, the bootloader, the RAM loader | falling | 115.5 / 38.5 ns |
+
+  HYPOTHESIS: bit 0 = 0 means the rising edge and the lag of C2 has the sign given above; a margin measured at the panel pins would prove it.
+  Whether the controller of kinds U and Z has this register is UNKNOWN. The picture does not depend on it: either edge has at least 38.5 ns.
 - Reset generator (clocks.py), domain `ref` = the 10 MHz pad through its own global buffer, which runs without any PLL.
   PLL0 leaves its reset after 2048 clocks in a row with the PLL3 lock (0.2 ms), the domains leave theirs after 2048 more
   with both locks. A gap in a lock starts the count again; there is no timeout, because without both locks `fpga_ready` never

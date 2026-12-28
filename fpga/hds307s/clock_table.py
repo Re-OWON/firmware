@@ -28,10 +28,13 @@ PLL3_PARAMS = dict(
 # a quarter of the 154 ns pixel period. The pins therefore change a quarter period before the
 # pad's rising edge and stay a quarter period after it plus the register delay: the shift is the
 # whole setup and hold argument of the LCD data.
-# HYPOTHESIS: the panel samples on the rising edge of lcd_pclk and the lag has this sign; a margin
-# measured at the panel pins, or a picture error after changing PLL3_LCD_SHIFT_NS, would prove it.
-# The picture does not depend on it: the falling edge has 115.5 ns setup and 38.5 ns hold, so either
-# edge has at least 38.5 ns (nominal, pad delays not counted) against the 12 ns of the data sheet.
+# The edge at which the panel samples is a setting of its controller (ST7272A data sheet, register
+# 0x19 bit 0). Display types 1 and 2 get the word 0x19E0 (mcu/fpgamap/src/glass/panel_setup.rs):
+# rising edge, 38.5 ns setup and 115.5 ns hold. Without that word (kinds U and Z, a display of
+# unknown kind, the bootloader, the RAM loader) the default holds: falling edge, 115.5 ns and
+# 38.5 ns. Both are above the 12 ns that the data sheet asks for (nominal, pad delays not counted).
+# HYPOTHESIS: bit 0 = 0 means the rising edge and the lag has this sign; a margin measured at the
+# panel pins would prove it. The picture does not depend on it: either edge has at least 38.5 ns.
 PLL3_VCO_NS = 1000 / (float(PLL3_PARAMS["FIN"]) * PLL3_PARAMS["CLKC0_DIV"])          # 2 ns
 PLL3_LCD_SHIFT_NS = ((PLL3_PARAMS["CLKC2_CPHASE"] - PLL3_PARAMS["CLKC4_CPHASE"]) % PLL3_PARAMS["CLKC2_DIV"]
                      + (PLL3_PARAMS["CLKC2_FPHASE"] - PLL3_PARAMS["CLKC4_FPHASE"]) / 8) * PLL3_VCO_NS
