@@ -88,9 +88,9 @@ pub(crate) fn start_image(hw: &mut Hw, ui: &mut UiState) {
 }
 
 /// Sends the setup of this scope's display after every image load, before anything is drawn: the
-/// first page switches the backlight on. HYPOTHESIS: the display controller may lose its setup when
-/// a new image holds the pad lcd_18 low; the function of that line on the LCD connector would prove
-/// it.
+/// first page switches the backlight on. HYPOTHESIS: the display controller may lose its setup
+/// when a new image holds the pad lcd_18 low; the function of that line on the LCD connector would
+/// prove it.
 #[inline(never)]
 pub(crate) fn send_display_setup(hw: &mut Hw, ui: &mut UiState) {
     let (clock, mut kick) = (hw.clock, Time::new(hw.clock, &hw.uptime).kick());
