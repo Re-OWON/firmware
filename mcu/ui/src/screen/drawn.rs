@@ -250,9 +250,10 @@ impl Drawn {
 
 /// The bands whose drawing differs between two passes' `Drawn` (a superset: a widget's change marks
 /// every band the widget may cover). Widgets confined to fixed rows mark only those (note line,
-/// counter, measure readout, top-bar power symbol and Run / Stop / Trig'd marks, About panel, the
-/// menu bar's uptime / update items); any other change marks every band (the chrome spans the
-/// screen: channel / trigger markers, cursors, REF lines, a page or panel change).
+/// counter, Mask counts, segment readout, measure readout, top-bar power symbol and Run / Stop /
+/// Trig'd marks, AC trigger level marker, About panel, the menu bar's uptime / Segment items); any
+/// other change marks every band (the chrome spans the screen: channel / trigger markers, cursors,
+/// REF lines, a page or panel change).
 pub fn dirty(old: &Drawn, new: &Drawn) -> crate::BandMask {
     use crate::{ALL_BANDS, band_mask};
     let rows = |r: (i32, i32)| band_mask(r.0, r.1);
@@ -270,10 +271,13 @@ pub fn dirty(old: &Drawn, new: &Drawn) -> crate::BandMask {
         m |= rows(TOP_BAR_ROWS); // the top bar's power symbol (fresh pages)
     }
     // An overlay menu (its path, values, panels) redraws the page; a bar-only change (minute) the
-    // bar rows
+    // bar rows; a segment count or time its readout row
     match new.menu.drawn_change(&old.menu) {
         menu::MenuChange::Same => {}
         menu::MenuChange::Bar => m |= rows(MENU_ROWS),
+        menu::MenuChange::Seg { bar } => {
+            m |= rows(readouts::SEG_ROWS) | if bar { rows(MENU_ROWS) } else { 0 };
+        }
         menu::MenuChange::All => return ALL_BANDS,
     }
     m |= match (old.overlay, new.overlay) {

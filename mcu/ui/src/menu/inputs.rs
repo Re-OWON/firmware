@@ -118,6 +118,11 @@ impl SegState {
         }
     }
 
+    /// The count and the capacity are those of `old` (the rest changes while a record fills).
+    pub(super) fn same_counts(&self, old: &SegState) -> bool {
+        (self.word() ^ old.word()) >> Self::MAX_SHIFT & 0x3F == 0
+    }
+
     fn word(&self) -> u16 {
         u16::from_le_bytes(self.bits)
     }

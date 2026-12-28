@@ -123,6 +123,10 @@ pub enum MenuChange {
     Same,
     /// Only the open bar's text (the Turned-on minute): the bar rows.
     Bar,
+    /// The segment readout's text; `bar`: the open bar's text too (the Segment item, the minute).
+    Seg {
+        bar: bool,
+    },
     /// Anything else (path, values, focus, notes, panels): the menu reaches into the whole screen.
     All,
 }
@@ -139,11 +143,14 @@ impl Menu {
             || self.focus != old.focus
             || self.list_open != old.list_open
             || self.type_at != old.type_at
-            || self.inputs.seg != old.inputs.seg
+            || !self.inputs.seg.same_counts(&old.inputs.seg)
         {
             return MenuChange::All;
         }
         let minute = self.inputs.on_min() != old.inputs.on_min() && self.shows_turned_on();
+        if self.inputs.seg != old.inputs.seg {
+            return MenuChange::Seg { bar: minute || self.shows_segment() };
+        }
         if minute { MenuChange::Bar } else { MenuChange::Same }
     }
 }
@@ -173,6 +180,11 @@ impl Menu {
     /// An `Info::TurnedOn` item is on the open page (a new minute redraws the bar).
     pub fn shows_turned_on(&self) -> bool {
         self.page_shows(|i| matches!(i, Item::Info { info: Info::TurnedOn, .. }))
+    }
+
+    /// The Segment item ("k/N" of a held record) is on the open page.
+    fn shows_segment(&self) -> bool {
+        self.page_shows(|i| matches!(i, Item::Field { item: Field::Segment, .. }))
     }
 
     /// The "Segments" option shown: the choice clamped to the effective count (Off while no
@@ -554,8 +566,8 @@ mod tests {
         SegShown { count, max: 4, held: false, finished: 1, k: 0, ts_clocks: 0 }
     }
 
-    /// `drawn_change` answers All for a change of any one drawn field, Bar for a new Turned-on
-    /// minute, Same otherwise (the path compares the page too).
+    /// `drawn_change` answers All for a change of any one drawn field, Seg for the finished
+    /// segments, Bar for a new Turned-on minute, Same otherwise (the path compares the page too).
     #[test]
     #[expect(
         clippy::type_complexity,
@@ -573,7 +585,7 @@ mod tests {
             ("type_at", |m| m.type_at = 1),
             ("armed", |m| m.armed = Some(Armed::Confirm(0, 0))),
             ("note", |m| m.set_note(Act::Lane1, "x")),
-            ("seg", |m| {
+            ("seg count", |m| {
                 m.set_inputs(m.inputs().with_segments(seg(4)));
             }),
         ];
@@ -584,6 +596,16 @@ mod tests {
             assert_eq!(base.drawn_change(&new), MenuChange::All, "{what}, reversed");
         }
         assert_eq!(base.drawn_change(&base.clone()), MenuChange::Same);
+        let filling = |finished, on_ms| {
+            let mut m = base.clone();
+            let shown = SegShown { finished, ..seg(4) };
+            m.set_inputs(m.inputs().with_segments(shown).with_on_ms(on_ms));
+            m
+        };
+        for (on_ms, bar) in [(0, false), (60_000, true)] {
+            let change = filling(2, on_ms).drawn_change(&filling(1, 0));
+            assert_eq!(change, MenuChange::Seg { bar }, "finished, {on_ms} ms");
+        }
         // the Turned-on minute: a new minute redraws the bar rows, the same minute nothing
         for (from, to, want) in [
             (59_000, 60_000, MenuChange::Bar),

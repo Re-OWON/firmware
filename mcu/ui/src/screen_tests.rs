@@ -455,6 +455,48 @@ fn dirty_counter_marks_its_line() {
         screen::dirty(&drawn(&v), &drawn(&Screen { counter_freq: Some(2_000_000), ..v.clone() })),
         0
     );
+    // the Mask counts stand on the same line
+    let counts = |tested| Some(scope_core::hold::MaskCounts { tested, failed: 0 });
+    let (a, b) = (Screen { mask: counts(1), ..v.clone() }, Screen { mask: counts(2), ..v.clone() });
+    assert_eq!(screen::dirty(&drawn(&a), &drawn(&b)), rows(readouts::COUNTER_ROWS));
+}
+
+/// A finished segment, the end of the record and another shown segment mark the readout row, and
+/// the menu bar while its Segment item shows them.
+#[test]
+fn dirty_segment_readout_marks_its_line_and_the_segment_item() {
+    use crate::menu::Key;
+    let mut page3 = own();
+    for key in [Key::Hor, Key::F4, Key::F4] {
+        page3.menu.key(key, 0);
+    }
+    let seg = |held, finished, k| menu::SegShown {
+        count: 8,
+        max: 16,
+        held,
+        finished,
+        k,
+        ts_clocks: u64::from(k) * 1000,
+    };
+    let steps = [seg(false, 2, 0), seg(false, 3, 0), seg(true, 8, 0), seg(true, 8, 1)];
+    for (o, want) in [
+        (own(), rows(readouts::SEG_ROWS)),
+        (page3, rows(readouts::SEG_ROWS) | rows(screen::MENU_ROWS)),
+    ] {
+        for pair in steps.windows(2) {
+            let mut old = o.menu.menu.clone();
+            old.set_inputs(old.inputs().with_segments(pair[0]));
+            let mut new = o.menu.menu.clone();
+            new.set_inputs(new.inputs().with_segments(pair[1]));
+            let v = view(&o, Page::Scope, Overlay::None);
+            let (a, b) = (Screen { menu: &old, ..v.clone() }, Screen { menu: &new, ..v.clone() });
+            let (dirty, differ) =
+                assert_dirty_covers(&std::format!("{pair:?}"), &a, pair[0].held, &b, pair[1].held);
+            assert_ne!(differ & rows(readouts::SEG_ROWS), 0, "{pair:?}: the readout changes");
+            let top = if pair[0].held == pair[1].held { 0 } else { rows(screen::TOP_BAR_ROWS) };
+            assert_eq!(dirty, want | top, "{pair:?}");
+        }
+    }
 }
 
 #[test]
