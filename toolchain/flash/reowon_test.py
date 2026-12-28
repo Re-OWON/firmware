@@ -198,10 +198,12 @@ def test_no_writing_request_leaves_the_tool_and_the_loader_is_found_by_its_id():
 def test_a_wrong_command_line_opens_nothing():
     for args in ([], ["write"], ["status", "x"], ["backup"], ["backup", "a", "b"], ["--pin", "x", "status"], ["--port", "", "status"], ["toString"],
                  ["install"], ["install", "--boot", "b"], ["install", "--app", "a"], ["update"], ["update", "--pin", "p", "--backup", "b"],
-                 ["update", "x", "--app", "a"], ["update", "--app", ""], ["backup", "a", "--unfreeze"]):
+                 ["update", "x", "--app", "a"], ["update", "--app", ""], ["backup", "a", "--unfreeze"],
+                 ["start"], ["start", "a", "b"], ["start", "a", "--pin", "p"], ["status", "--dry"]):
         run = node(TOOL, *args)
         assert run.returncode == 2 and run.stderr.startswith("usage: reowon.mjs"), (args, run.returncode, run.stderr)
     one_sentence(node(TOOL, "--port", "/nonexistent/port", "status"), "cannot be opened")
+    one_sentence(node(TOOL, "start", "/nonexistent/loader.bin"), "cannot be read")
 
 
 def saved_files(tmp):

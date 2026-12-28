@@ -1,15 +1,18 @@
 #!/usr/bin/env node
 // The command line tool of the RAM loader, on the same core as the web page (rl_wire.js, rl_session.js). It writes to the
 // scope only with a pin (the text of ramloader.pin) and a backup, both named on the command line. Reads: the scope over the loader's
-// serial port, the files it is given. Writes: the backup folder of `backup`; the flash of the scope with `install` and `update`.
+// serial port, the files it is given. Writes: the backup folder of `backup`; the flash of the scope with `install` and `update`. `start` is in rl_start_node.mjs.
 // Exit codes: 0 done, 1 a failure told in one sentence on stderr, 2 a wrong command line.
 import {readFile} from "node:fs/promises";
 import {parseArgs} from "node:util";
 import RLWire from "./rl_wire.js";
 import RLSession from "./rl_session.js";
 import {DiskFolder, NodeSerialPort, serialBinding} from "./rl_node.mjs";
+import {startCommand} from "./rl_start_node.mjs";
 
 const USAGE = `usage: reowon.mjs [--port PATH] COMMAND
+  start IMAGE [--console PATH] [--dry]
+               the RAM loader image to the running app, or to the scope in rescue mode, and start it
   status       what the loader says about itself and the scope
   backup DIR   every memory of the scope as files in DIR, manifest.json last
   install --backup DIR --pin FILE --boot FILE (--app FILE | --upp FILE) [more files]
@@ -109,6 +112,8 @@ function tellProgress(step) {
 }
 
 async function main(argv) {
+  const started = await startCommand(argv);
+  if (started !== null) return started;
   const line = commandLine(argv);
   if (line === null) { console.error(USAGE); return 2; }
   let port = null;
