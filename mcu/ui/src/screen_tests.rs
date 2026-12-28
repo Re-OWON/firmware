@@ -703,7 +703,10 @@ fn assert_dirty_covers(
     new_held: bool,
 ) -> (BandMask, BandMask) {
     let (ha, hb) = (band_hashes(old, old_held), band_hashes(new, new_held));
-    let dirty = screen::dirty(&screen::Drawn::of(old, old_held), &screen::Drawn::of(new, new_held));
+    // one memo: the FFT label's change counts of two memos do not compare
+    let mut memo = screen::FftMemo::new();
+    let old = screen::Drawn::first(&mut memo, old, old_held);
+    let dirty = screen::dirty(&old, &screen::Drawn::first(&mut memo, new, new_held));
     let mut differ: BandMask = 0;
     for b in 0..BANDS {
         if ha[b] != hb[b] {
@@ -2189,8 +2192,10 @@ fn dirty_dmm_stats_change_marks_the_dmm_page() {
     assert_eq!(screen::dirty(&a, &b), crate::ALL_BANDS);
 }
 
+/// Another peak value, peak table or start bin marks the rows it is drawn on, not the screen; a
+/// label of another height moves the cursor readout box and marks every band.
 #[test]
-fn dirty_fft_peak_table_change_marks_every_band() {
+fn dirty_fft_label_change_marks_its_rows() {
     use scope_core::{fft::Fft, fft_peaks, fft_view::Trace};
     let o = own();
     let cfg = Fft { on: true, peaks: true, ..Default::default() };
@@ -2224,8 +2229,25 @@ fn dirty_fft_peak_table_change_marks_every_band() {
     let a = at(table(100));
     assert!(a.fft_key().is_some());
     assert_eq!(screen::dirty(&a, &at(table(100))), 0);
-    assert_eq!(screen::dirty(&a, &at(table(200))), crate::ALL_BANDS);
+    let range = rows(crate::fft_label::range_rows(main_screen::RANGE_TOP));
+    let peaks = crate::fft_label::Block::FftPeaks.last_row();
+    let label = |last| rows((crate::fft_label::ROW_TOP, last)) | range;
+    assert_eq!(screen::dirty(&a, &at(table(200))), label(peaks));
     assert_eq!(screen::dirty(&a, &at(None)), crate::ALL_BANDS);
+
+    let one = |start_bin, code| Screen {
+        fft: FftShown {
+            cfg: Some(Fft { on: true, zoom: 3, start_bin, ..Fft::default() }),
+            peak: run_peak(100, code),
+            ..FftShown::default()
+        },
+        ..view(&o, Page::Scope, Overlay::None)
+    };
+    for (what, new) in [("peak", one(0, 1000)), ("start bin", one(500, 3000))] {
+        let (dirty, differ) = assert_dirty_covers(what, &one(0, 3000), false, &new, false);
+        assert_eq!(dirty, label(crate::fft_label::ROW_BOTTOM), "{what}");
+        assert_ne!(differ, 0, "{what}: the change shows");
+    }
 }
 
 /// `Drawn::update` takes the FFT label key from the `FftMemo` while the label inputs repeat (no
