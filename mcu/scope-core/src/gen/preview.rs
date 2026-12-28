@@ -12,17 +12,18 @@ pub const PREVIEW_COLS: usize = 150;
 pub struct TablePreview {
     slot: u8,
     next: u8,
+    count: u32,
     cols: [u8; PREVIEW_COLS],
 }
 
 impl TablePreview {
     pub const fn new() -> TablePreview {
-        TablePreview { slot: 0, next: 0, cols: [0; PREVIEW_COLS] }
+        TablePreview { slot: 0, next: 0, count: 0, cols: [0; PREVIEW_COLS] }
     }
 
     /// A load starts, or ends without a table: nothing to draw.
     pub fn clear(&mut self) {
-        *self = TablePreview::new();
+        *self = TablePreview { count: self.count.wrapping_add(1), ..TablePreview::new() };
     }
 
     /// Table sample `i` = `v` (callers feed i = 0..TABLE_LEN in order).
@@ -38,6 +39,13 @@ impl TablePreview {
     /// All samples fed: the table of file slot `slot` is loaded.
     pub fn done(&mut self, slot: u8) {
         self.slot = slot;
+        self.count = self.count.wrapping_add(1);
+    }
+
+    /// Counts up with every `done` and `clear`: another count = another table or none, also of the
+    /// same file slot.
+    pub fn count(&self) -> u32 {
+        self.count
     }
 
     /// The file slot the columns came from; 0 = none.

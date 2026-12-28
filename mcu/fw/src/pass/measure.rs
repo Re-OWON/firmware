@@ -16,13 +16,10 @@ fn mask_tick(fpga: &mut impl fpgamap::Bus, acq: &mut AcqState, ui: &mut UiState)
     if acq.take_run.hold().take_stop() {
         let (app, mut ports) = acq.app_view(&mut *fpga);
         let _ = app.apply(app::command::Command::RunStop { stop: true }, &mut ports);
-        ui.redraw.request();
     }
     let hold = acq.take_run.hold();
     let shown = (hold.mode() == scope_core::hold::HoldMode::Mask).then(|| hold.mask_counts());
-    if ui.readout.show_mask(shown) {
-        ui.redraw.request();
-    }
+    ui.readout.show_mask(shown);
 }
 
 #[inline(never)]
@@ -49,23 +46,8 @@ pub(crate) fn pass_measure(
     let fresh = pass_measure_update(fpga, acq, ui.readout.counter_hold(), &setup);
     acq.acquire.engine.read_trig_means(fpga);
     acq.acquire.engine.follow_trig_mean(fpga, &setup);
-    // a Single that finished turns the top bar to 'Stop' without a key (poll on the measure tick);
-    // Trig / Ready / Auto follow the FPGA trigger state the same way.
-    let held = acq.acquire.engine.held(fpga, &setup);
-    let trig_changed = acq.acquire.engine.read_trig_state(fpga);
-    if ui.readout.show_held(held) || trig_changed {
-        ui.redraw.request();
-    }
-    let trig_mean = acq
-        .app
-        .settings()
-        .trigger_ac()
-        .then(|| acq.acquire.engine.trig_means()[setup.trig_source.index()]);
-    if ui.readout.show_trig_mean(trig_mean) {
-        // DC -> AC / AC -> DC: the coupling key already requested a redraw; a second one is
-        // harmless.
-        ui.redraw.request();
-    }
+    // Trig / Ready / Auto of the top bar follow the FPGA trigger state without a key.
+    acq.acquire.engine.read_trig_state(fpga);
     let math_take = acq.math_take(&setup);
     let (settings, meas_last) = (acq.app.settings(), acq.app.meas_last());
     ui.readout.readout(settings, meas_last, math_take, &setup, ms, fresh);

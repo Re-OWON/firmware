@@ -30,8 +30,8 @@ impl AboutKey {
 /// and marks the bands `dirty` against the next). Values `draw` reads only in part are kept as that
 /// part (the power symbol's bars, the AC trigger mean only while the trigger is AC coupled, the
 /// About time to the minute). A view that is a big value (the measure readout, the FFT label with
-/// its peak table, the DMM statistics; the Bode and event list views likewise) is kept as a change
-/// key of at most 8 B (`Drawn::fft`, `dmm_stats`, `meas`; `key_mix`), not as the value:
+/// its peak table, the DMM statistics, the event list) is kept as a change key (`Drawn::meas`,
+/// `fft`, `dmm_stats`, `decode`), not as the value:
 /// `Drawn::update` holds two of these on its stack frame (fw stack-frame check: under 1 KB).
 #[derive(Clone)]
 pub struct Drawn {
@@ -50,9 +50,9 @@ pub struct Drawn {
     cursor_focus: bool,
     gen: gen_screen::GenSettings,
     gen_ui: gen_screen::GenUi,
-    /// The file slot of the loaded GEN table (`TablePreview::slot`; 0 while a load runs: its start
-    /// clears the preview, so a reload of the same slot differs from the table before it).
-    arb_slot: u8,
+    /// The change count of the loaded GEN table (`TablePreview::count`: a reload of the same file
+    /// slot counts too).
+    arb_count: u32,
     /// The DMM session without its statistics (`dmm_stats`).
     dmm_ui: dmm::Session,
     /// Change key of the DMM Min / Max / Average statistics (`dmm_stats_key`).
@@ -76,8 +76,8 @@ pub struct Drawn {
     ets: scope_core::hold::EtsState,
     /// The AC trigger reference (None = DC trigger: the marker follows the channel position).
     trig_mean: Option<i32>,
-    /// Change count of the FFT label with its peak table (`FftMemo::key`; None = no label).
-    fft: Option<u32>,
+    /// The FFT label with its peak table (`FftMemo::key`; None = no label).
+    fft: Option<FftKey>,
     /// The decode job's change stamp (Decoded::stamp), the list length (the bus row's bands) and
     /// the idle text.
     decode: (u32, usize, Option<&'static str>),
@@ -131,6 +131,14 @@ fn str_key(h: u64, s: &str) -> u64 {
     key_mix(s.bytes().fold(h, |h, b| key_mix(h, u64::from(b))), 0x100)
 }
 
+/// The FFT label in a `Drawn`: its change count (`FftMemo`) and its block, whose last row the
+/// cursor readout box is stacked below.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct FftKey {
+    count: u32,
+    block: fft_label::Block,
+}
+
 /// The last pass's label inputs and the change count they gave, kept beside the kept `Drawn`
 /// (`Drawn::update`): building the label (soft u64 divisions, ui is opt-level z) costs a large part
 /// of an update's instructions in an FFT view, while the inputs repeat pass after pass. The key is
@@ -143,7 +151,7 @@ pub struct FftMemo(Option<MemoState>);
 /// What `FftMemo` keeps once a label is built.
 struct MemoState {
     inputs: LabelInputs,
-    key: u32,
+    key: FftKey,
 }
 
 impl FftMemo {
@@ -158,13 +166,14 @@ impl FftMemo {
     // its own stack frame (fw stack-frame check): beside `Drawn::build`, not under
     // `Drawn::update`'s new Drawn
     #[inline(never)]
-    fn key(&mut self, v: &Screen<'_>) -> Option<u32> {
+    fn key(&mut self, v: &Screen<'_>) -> Option<FftKey> {
         let inputs = LabelInputs::of(v)?;
         if let Some(m) = self.0.as_ref().filter(|m| m.inputs == inputs) {
             return Some(m.key);
         }
-        fft_label_of(&inputs)?;
-        let key = self.0.as_ref().map_or(1, |m| m.key.wrapping_add(1));
+        let block = fft_label::Block::of_fft(&fft_label_of(&inputs)?);
+        let count = self.0.as_ref().map_or(1, |m| m.key.count.wrapping_add(1));
+        let key = FftKey { count, block };
         self.0 = Some(MemoState { inputs, key });
         Some(key)
     }
@@ -191,7 +200,7 @@ impl Drawn {
 
     /// `of` with the FFT label's change key given (`FftMemo::key`).
     #[inline(never)] // its own stack frame (fw stack-frame check)
-    fn build(v: &Screen<'_>, held: bool, fft: Option<u32>) -> Drawn {
+    fn build(v: &Screen<'_>, held: bool, fft: Option<FftKey>) -> Drawn {
         let (menu, user) = (v.menu, v.user);
         let src = user.measure_source();
         Drawn {
@@ -207,7 +216,7 @@ impl Drawn {
             cursor_focus: v.cursor_focus,
             gen: *v.gen,
             gen_ui: *v.gen_ui,
-            arb_slot: v.arb_table.slot(),
+            arb_count: v.arb_table.count(),
             dmm_ui: v.dmm_ui.without_stats(),
             dmm_stats: dmm_stats_key(v.dmm_ui.stats()),
             counter: super::counter_on(user).then_some(v.counter_freq),
@@ -234,7 +243,7 @@ impl Drawn {
     /// The FFT label's change count (None = no label); for the tests.
     #[cfg(test)]
     pub(crate) fn fft_key(&self) -> Option<u32> {
-        self.fft
+        self.fft.map(|k| k.count)
     }
 
     /// Become what `draw(frame, v, held)` shows; the bands that differ from before (`dirty`).
@@ -250,9 +259,10 @@ impl Drawn {
 
 /// The bands whose drawing differs between two passes' `Drawn` (a superset: a widget's change marks
 /// every band the widget may cover). Widgets confined to fixed rows mark only those (note line,
-/// counter, measure readout, top-bar power symbol and Run / Stop / Trig'd marks, About panel, the
-/// menu bar's uptime / update items); any other change marks every band (the chrome spans the
-/// screen: channel / trigger markers, cursors, REF lines, a page or panel change).
+/// counter, Mask counts, segment readout, FFT label, measure readout, top-bar power symbol and
+/// Run / Stop / Trig'd marks, AC trigger level marker, About panel, the menu bar's uptime / Segment
+/// items); any other change marks every band (the chrome spans the screen: channel / trigger
+/// markers, cursors, REF lines, a page or panel change).
 pub fn dirty(old: &Drawn, new: &Drawn) -> crate::BandMask {
     use crate::{ALL_BANDS, band_mask};
     let rows = |r: (i32, i32)| band_mask(r.0, r.1);
@@ -270,10 +280,13 @@ pub fn dirty(old: &Drawn, new: &Drawn) -> crate::BandMask {
         m |= rows(TOP_BAR_ROWS); // the top bar's power symbol (fresh pages)
     }
     // An overlay menu (its path, values, panels) redraws the page; a bar-only change (minute) the
-    // bar rows
+    // bar rows; a segment count or time its readout row
     match new.menu.drawn_change(&old.menu) {
         menu::MenuChange::Same => {}
         menu::MenuChange::Bar => m |= rows(MENU_ROWS),
+        menu::MenuChange::Seg { bar } => {
+            m |= rows(readouts::SEG_ROWS) | if bar { rows(MENU_ROWS) } else { 0 };
+        }
         menu::MenuChange::All => return ALL_BANDS,
     }
     m |= match (old.overlay, new.overlay) {
@@ -285,7 +298,7 @@ pub fn dirty(old: &Drawn, new: &Drawn) -> crate::BandMask {
         let page_changed = if new.page == Page::Dmm {
             old.dmm_ui != new.dmm_ui || old.dmm_stats != new.dmm_stats
         } else {
-            old.gen != new.gen || old.gen_ui != new.gen_ui || old.arb_slot != new.arb_slot
+            old.gen != new.gen || old.gen_ui != new.gen_ui || old.arb_count != new.arb_count
         };
         let overlay_user = (old.menu.is_open() || new.menu.is_open()) && old.user != new.user;
         return if page_changed || overlay_user { ALL_BANDS } else { m };
@@ -294,7 +307,7 @@ pub fn dirty(old: &Drawn, new: &Drawn) -> crate::BandMask {
         || old.split != new.split
         || old.cursors != new.cursors
         || old.cursor_focus != new.cursor_focus
-        || old.fft != new.fft
+        || old.fft.map(|k| k.block) != new.fft.map(|k| k.block)
         || old.refs != new.refs
         || old.user != new.user
         || old.fft_items != new.fft_items
@@ -302,6 +315,13 @@ pub fn dirty(old: &Drawn, new: &Drawn) -> crate::BandMask {
     // the HOR cell's ETS tag (a rare change: fill -> lock -> timeout)
     {
         return ALL_BANDS;
+    }
+    if let (true, Some(k)) = (old.fft != new.fft, new.fft) {
+        // the same block: the label's rows, and the range text (a moved start bin changes it alone;
+        // the readouts it is stacked below are equal here)
+        let (range_top, _) = left_tops(&new.user, &new.cursors, true, &new.refs);
+        m |=
+            rows((fft_label::ROW_TOP, k.block.last_row())) | rows(fft_label::range_rows(range_top));
     }
     if old.trig_mean != new.trig_mean {
         // `main_screen::live` reads the mean only for the level marker's row (shown, so the level's

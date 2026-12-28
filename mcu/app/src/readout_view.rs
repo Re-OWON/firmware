@@ -71,13 +71,8 @@ impl CounterHold {
     }
 }
 
-/// What the screen last showed of the readout: the caches the redraw compare reads (held state ..
-/// statistics).
+/// What the screen shows of the readout: the values its redraw compare reads.
 pub struct ReadoutShown {
-    /// the held state the top bar last showed (a finished Single changes it without a key).
-    held: bool,
-    /// the AC trigger-level marker follows the running mean of the trigger source
-    trig_mean: Option<i32>,
     counter: CounterShown,
     counter_hold: CounterHold,
     /// Hold = Mask: the counts the readout shows; None = not in Mask.
@@ -91,21 +86,11 @@ pub struct ReadoutShown {
     log_mask: u32,
 }
 
-/// The new value is the shown one; true = it differs from the last (the caller redraws).
-#[inline]
-fn show<T: PartialEq>(shown: &mut T, now: T) -> bool {
-    let changed = *shown != now;
-    *shown = now;
-    changed
-}
-
 impl ReadoutShown {
     /// The empty readout as a constant: the boot installs it by a copy from flash into the owner
     /// slot (no stack temporary: the Stats and the value array are ~0.8 KB; the frame limit of the
     /// stack-frame budget check).
     pub const NEW: ReadoutShown = ReadoutShown {
-        held: false,
-        trig_mean: None,
         counter: CounterShown::NEW,
         counter_hold: CounterHold::NEW,
         mask: None,
@@ -118,22 +103,10 @@ impl ReadoutShown {
         ReadoutShown::NEW
     }
 
-    /// The held state of the top bar; true = it changed.
+    /// The counts (failed, tested) of Hold = Mask, None = another Hold.
     #[inline]
-    pub fn show_held(&mut self, held: bool) -> bool {
-        show(&mut self.held, held)
-    }
-
-    /// The mean the AC trigger-level marker follows (None = DC); true = it changed.
-    #[inline]
-    pub fn show_trig_mean(&mut self, mean: Option<i32>) -> bool {
-        show(&mut self.trig_mean, mean)
-    }
-
-    /// The counts (failed, tested) of Hold = Mask, None = another Hold; true = they changed.
-    #[inline]
-    pub fn show_mask(&mut self, counts: Option<MaskCounts>) -> bool {
-        show(&mut self.mask, counts)
+    pub fn show_mask(&mut self, counts: Option<MaskCounts>) {
+        self.mask = counts;
     }
 
     /// The shown mask counts.

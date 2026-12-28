@@ -512,6 +512,11 @@ pub fn draw_math(
 /// The Math label's ink = the lane-2 trace colour (palette register 10, 0xFBE4 at boot).
 pub const MATH_INK: Code = carbon::ORANGE;
 
+/// The rows (first, last) of the range box from its first row `range_top`.
+pub fn range_rows(range_top: i32) -> (i32, i32) {
+    (range_top, range_top + RANGE_H - 1)
+}
+
 /// Draw the label (top right of the trace area) and the range (under the `M:` box); nothing with
 /// the FFT off. `range_top` = the first row of the range box (main_screen::left_stack: RANGE_TOP,
 /// or below the cursor readout box). `table_width` keeps the width of the peak table over the bands
@@ -548,7 +553,7 @@ pub fn draw(
             );
         }
     }
-    let range_rows = (range_top, range_top + RANGE_H - 1);
+    let range_rows = range_rows(range_top);
     if f.rows_hit(range_rows.0, range_rows.1) {
         let mut r = Text24::new();
         let _ = work.format(|| l.range(&mut r));

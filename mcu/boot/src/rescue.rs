@@ -1,6 +1,8 @@
 //! Rescue mode: a USB serial port that takes a RAM loader image and starts it (`loader_port`), no
-//! app needed. The screen is dark, or the last picture frozen. The light of the Run/Stop key goes
-//! red and green in turn, about 1 s each; red for the loader. The power key switches the unit off.
+//! app needed. Nothing here writes to the screen: after a cold start it is dark (the FPGA starts
+//! with the backlight off), after a restart of this chip alone the FPGA runs on and shows the last
+//! picture and backlight. The light of the Run/Stop key changes between red and green about once a
+//! second, and stays red for the loader. The power key switches the unit off.
 
 use crate::chip::Hardware;
 use crate::clock::{Clock, SYSCLK_HZ};

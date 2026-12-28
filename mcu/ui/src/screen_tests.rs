@@ -392,7 +392,7 @@ fn every_screen_field_is_accounted_for_in_drawn() {
         cursor_focus: _, // Drawn::cursor_focus
         gen: _,          // Drawn::gen
         gen_ui: _,       // Drawn::gen_ui
-        arb_table: _,    // Drawn::arb_slot (a load clears the slot to 0 before it sets the new one)
+        arb_table: _,    // Drawn::arb_count (a load counts at its start and its end)
         gen_preview: _,  // not mirrored: filled from gen before the draw, a change redraws it
         dmm_ui: _,       // Drawn::dmm_ui
         counter_freq: _, // Drawn::counter
@@ -455,6 +455,48 @@ fn dirty_counter_marks_its_line() {
         screen::dirty(&drawn(&v), &drawn(&Screen { counter_freq: Some(2_000_000), ..v.clone() })),
         0
     );
+    // the Mask counts stand on the same line
+    let counts = |tested| Some(scope_core::hold::MaskCounts { tested, failed: 0 });
+    let (a, b) = (Screen { mask: counts(1), ..v.clone() }, Screen { mask: counts(2), ..v.clone() });
+    assert_eq!(screen::dirty(&drawn(&a), &drawn(&b)), rows(readouts::COUNTER_ROWS));
+}
+
+/// A finished segment, the end of the record and another shown segment mark the readout row, and
+/// the menu bar while its Segment item shows them.
+#[test]
+fn dirty_segment_readout_marks_its_line_and_the_segment_item() {
+    use crate::menu::Key;
+    let mut page3 = own();
+    for key in [Key::Hor, Key::F4, Key::F4] {
+        page3.menu.key(key, 0);
+    }
+    let seg = |held, finished, k| menu::SegShown {
+        count: 8,
+        max: 16,
+        held,
+        finished,
+        k,
+        ts_clocks: u64::from(k) * 1000,
+    };
+    let steps = [seg(false, 2, 0), seg(false, 3, 0), seg(true, 8, 0), seg(true, 8, 1)];
+    for (o, want) in [
+        (own(), rows(readouts::SEG_ROWS)),
+        (page3, rows(readouts::SEG_ROWS) | rows(screen::MENU_ROWS)),
+    ] {
+        for pair in steps.windows(2) {
+            let mut old = o.menu.menu.clone();
+            old.set_inputs(old.inputs().with_segments(pair[0]));
+            let mut new = o.menu.menu.clone();
+            new.set_inputs(new.inputs().with_segments(pair[1]));
+            let v = view(&o, Page::Scope, Overlay::None);
+            let (a, b) = (Screen { menu: &old, ..v.clone() }, Screen { menu: &new, ..v.clone() });
+            let (dirty, differ) =
+                assert_dirty_covers(&std::format!("{pair:?}"), &a, pair[0].held, &b, pair[1].held);
+            assert_ne!(differ & rows(readouts::SEG_ROWS), 0, "{pair:?}: the readout changes");
+            let top = if pair[0].held == pair[1].held { 0 } else { rows(screen::TOP_BAR_ROWS) };
+            assert_eq!(dirty, want | top, "{pair:?}");
+        }
+    }
 }
 
 #[test]
@@ -661,7 +703,10 @@ fn assert_dirty_covers(
     new_held: bool,
 ) -> (BandMask, BandMask) {
     let (ha, hb) = (band_hashes(old, old_held), band_hashes(new, new_held));
-    let dirty = screen::dirty(&screen::Drawn::of(old, old_held), &screen::Drawn::of(new, new_held));
+    // one memo: the FFT label's change counts of two memos do not compare
+    let mut memo = screen::FftMemo::new();
+    let old = screen::Drawn::first(&mut memo, old, old_held);
+    let dirty = screen::dirty(&old, &screen::Drawn::first(&mut memo, new, new_held));
     let mut differ: BandMask = 0;
     for b in 0..BANDS {
         if ha[b] != hb[b] {
@@ -2120,8 +2165,8 @@ fn drawn_holds_keys_not_view_values() {
     );
 }
 
-/// A file table of the same GEN settings: a load runs through slot 0 (`ArbLoad` clears the preview
-/// at its start), so the GEN page redraws when it starts and when it ends, with equal settings.
+/// A file table of the same GEN settings: the GEN page redraws when a load starts (`ArbLoad` clears
+/// the preview) and when it ends, also when one pass saw neither and the slot is the same.
 #[test]
 fn dirty_gen_table_load_marks_the_gen_page() {
     let mut o = own();
@@ -2134,7 +2179,7 @@ fn dirty_gen_table_load_marks_the_gen_page() {
     o.fx.arb_table.done(2);
     let again = drawn(&view(&o, Page::Gen, Overlay::None));
     assert_eq!(screen::dirty(&loading, &again), crate::ALL_BANDS, "load end");
-    assert_eq!(screen::dirty(&loaded, &again), 0, "same table, same bands");
+    assert_eq!(screen::dirty(&loaded, &again), crate::ALL_BANDS, "a reload within one pass");
 }
 
 #[test]
@@ -2147,8 +2192,10 @@ fn dirty_dmm_stats_change_marks_the_dmm_page() {
     assert_eq!(screen::dirty(&a, &b), crate::ALL_BANDS);
 }
 
+/// Another peak value, peak table or start bin marks the rows it is drawn on, not the screen; a
+/// label of another height moves the cursor readout box and marks every band.
 #[test]
-fn dirty_fft_peak_table_change_marks_every_band() {
+fn dirty_fft_label_change_marks_its_rows() {
     use scope_core::{fft::Fft, fft_peaks, fft_view::Trace};
     let o = own();
     let cfg = Fft { on: true, peaks: true, ..Default::default() };
@@ -2182,8 +2229,25 @@ fn dirty_fft_peak_table_change_marks_every_band() {
     let a = at(table(100));
     assert!(a.fft_key().is_some());
     assert_eq!(screen::dirty(&a, &at(table(100))), 0);
-    assert_eq!(screen::dirty(&a, &at(table(200))), crate::ALL_BANDS);
+    let range = rows(crate::fft_label::range_rows(main_screen::RANGE_TOP));
+    let peaks = crate::fft_label::Block::FftPeaks.last_row();
+    let label = |last| rows((crate::fft_label::ROW_TOP, last)) | range;
+    assert_eq!(screen::dirty(&a, &at(table(200))), label(peaks));
     assert_eq!(screen::dirty(&a, &at(None)), crate::ALL_BANDS);
+
+    let one = |start_bin, code| Screen {
+        fft: FftShown {
+            cfg: Some(Fft { on: true, zoom: 3, start_bin, ..Fft::default() }),
+            peak: run_peak(100, code),
+            ..FftShown::default()
+        },
+        ..view(&o, Page::Scope, Overlay::None)
+    };
+    for (what, new) in [("peak", one(0, 1000)), ("start bin", one(500, 3000))] {
+        let (dirty, differ) = assert_dirty_covers(what, &one(0, 3000), false, &new, false);
+        assert_eq!(dirty, label(crate::fft_label::ROW_BOTTOM), "{what}");
+        assert_ne!(differ, 0, "{what}: the change shows");
+    }
 }
 
 /// `Drawn::update` takes the FFT label key from the `FftMemo` while the label inputs repeat (no
