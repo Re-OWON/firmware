@@ -1345,7 +1345,7 @@ mod tests {
         assert_eq!(ink(&text_table, below), 0, "no row below the one line");
     }
 
-    /// Writes the review renders when HDS_RENDER_DIR is set (PPM; converted to PNG next to it by
+    /// Writes the picture renders when HDS_RENDER_DIR is set (PPM; converted to PNG next to it by
     /// the caller).
     #[test]
     fn write_renders_when_asked() {

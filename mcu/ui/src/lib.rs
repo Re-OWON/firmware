@@ -91,8 +91,8 @@ pub mod softkeys;
 // Public: the host bar reader (`mcu/host`, `read_bar`) uses the tray geometry.
 #[path = "fresh_look/tray.rs"]
 pub mod tray;
-// The layout rects / constants the host unit checkers read (`uirender --rects`): host-only, never
-// in the firmware.
+// The layout rects / constants a host check reads (`uirender --rects`): host-only, never in the
+// firmware.
 #[cfg(any(test, feature = "test-support"))]
 pub mod rects;
 pub mod sweep;

@@ -970,8 +970,8 @@ mod low_battery_warn_tests {
 /// Acquisition state as the status bar shows it (model type, scope_core::instrument).
 pub use scope_core::instrument::Status;
 
-/// Statsband2 `trig_time_col` and the live texts equal the 128-bit versions before the review (the
-/// `eng` strings: numfmt_tests goldens).
+/// `trig_time_col` and the live texts equal the 128-bit versions (the `eng` strings: numfmt_tests
+/// goldens).
 #[cfg(test)]
 mod eng_tests {
     use super::*;

@@ -33,8 +33,7 @@ pub(crate) fn image(mut draw: impl FnMut(&mut Frame)) -> Box<Image> {
     img
 }
 
-/// Binary PPM of `img` (key = dark grey) for the host review renders; the caller converts it to
-/// PNG.
+/// Binary PPM of `img` (key = dark grey) for the host renders; the caller converts it to PNG.
 pub(crate) fn write_ppm(img: &Image, path: &str) {
     let mut out = std::format!("P6\n{WIDTH} {HEIGHT}\n255\n").into_bytes();
     for y in 0..HEIGHT {
@@ -528,8 +527,8 @@ fn live_view_trigger_time_follows_the_h_position() {
     );
     inp.h_pos_ps = -2_500_000_000_000; // far left: marker kept on screen
     assert_eq!(live(&inp, &mut t, TextBlocks::ALL).trig_time_col, crate::cursor::COL_MIN + 4);
-    // roll review no trigger position markers in roll (time pentagon tip (col, 30), top-bar
-    // triangle row 9)
+    // roll: no trigger position markers in roll (time pentagon tip (col, 30), top-bar triangle row
+    // 9)
     inp.h_pos_ps = 0;
     let v = live(&inp, &mut t, TextBlocks::ALL);
     // marker pixels: the look's chrome_tests (roll_hides_the_trigger_markers)

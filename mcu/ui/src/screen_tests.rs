@@ -451,7 +451,7 @@ fn dirty_counter_marks_its_line() {
 #[test]
 fn dirty_measure_values_mark_the_readout_rows() {
     let mut o = own();
-    o.menu.user.set_show(1); // statsband the rows of the lines shown (two types = two lines)
+    o.menu.user.set_show(1); // the rows of the lines shown (two types = two lines)
     o.menu.user.set_measures(0b11);
     let a = drawn(&view(&o, Page::Scope, Overlay::None));
     o.meas.source = Source::CH2; // the other channel's values = '-'
@@ -990,7 +990,7 @@ fn math_measure_source_follows_the_math_item() {
 fn dirty_stats_rows_follow_the_latched_stamp_not_each_push() {
     let mut o = own();
     o.menu.user.set_show(2);
-    o.menu.user.set_measures(0b1_0101); // statsband three types = six Stats lines shown
+    o.menu.user.set_measures(0b1_0101); // three types = six Stats lines shown
     let rows_of =
         |o: &Own| rows(measure_view::rows_lines(screen::meas_bottom(&o.menu.menu), 2 * 3));
     let before = drawn(&view(&o, Page::Scope, Overlay::None));
@@ -1071,9 +1071,8 @@ fn bode_plot_owning_the_trend_lane_draws_no_trend_labels() {
     );
 }
 
-/// Statsband a Stats stamp change marks the rows of the lines shown, not the six-type panel; a
-/// change of the type count (the user settings differ) repaints at least the rows of the larger
-/// panel.
+/// A Stats stamp change marks the rows of the lines shown, not the six-type panel; a change of the
+/// type count (the user settings differ) repaints at least the rows of the larger panel.
 #[test]
 fn dirty_stats_marks_only_the_shown_lines() {
     let mut o = own();
@@ -1119,7 +1118,7 @@ fn dirty_stats_marks_only_the_shown_lines() {
     assert_eq!(m & panel6, panel6, "6 -> 1 types: every row of the 6-type panel is marked");
 }
 
-// ---- statsband2 the row guards change no band image ----
+// ---- the row guards of the Stats panel change no band image ----
 
 /// FNV1a of each of the 30 band images of `v`.
 fn band_hashes(v: &Screen<'_>, held: bool) -> [u64; BANDS] {

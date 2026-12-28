@@ -130,7 +130,7 @@ fn ink_in(img: &crate::Image, rows: (i32, i32), code: Code) -> usize {
 }
 
 /// Both states render (filling: "Seg 3/8", held: "2/8 +1.000ms" and the Segment item "2/8");
-/// HDS_RENDER_DIR set = the PPMs for the review PNGs are written.
+/// HDS_RENDER_DIR set = the PPMs for a look at the PNGs are written.
 #[test]
 fn filling_and_held_render() {
     let mut m = page3();

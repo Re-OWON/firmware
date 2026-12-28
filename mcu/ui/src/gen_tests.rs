@@ -549,7 +549,7 @@ fn console_gen_clamps_to_the_screen_limits() {
 
 #[test]
 fn console_gen_square_ignores_the_screen_pulse_duty() {
-    // Review a screen duty of 20 % (Pulse) must not leak into a console GEN square (50 %)
+    // The screen's duty of 20 % (Pulse) must not leak into a console GEN square (50 %)
     let mut g = Rig::new();
     g.take(Some(&console_gen(
         Shape::Pulse { duty: 200, rise_ns: 40, fall_ns: 60 },
