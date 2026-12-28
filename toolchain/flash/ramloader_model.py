@@ -369,7 +369,7 @@ class LoaderModel:
     def do_proof(self, payload):
         if len(payload) != 4:
             raise Refusal("BadPayload")
-        if self.flash_stream_open() or self.checked:        # engine/mod.rs proof: a backup is proven before the first CHECK
+        if self.flash_stream_open() or self.committed:      # engine/mod.rs proof: a passed CHECK does not matter
             raise Refusal("WrongPhase")
         mine = zlib.crc32(self.unit.bytes_of("internal", 0, INTERNAL_BYTES))
         if struct.unpack("<I", payload)[0] != mine:
@@ -415,6 +415,7 @@ class LoaderModel:
         self.battery_ok()
         if self.image_changed:
             raise Refusal("ImageChanged", self.image.read_only_crc ^ 1)
+        self.checked = None                      # engine/mod.rs forget_check: a WRITE behind this needs its CHECK again
         self.committed = self.boot_ready
         return b""
 

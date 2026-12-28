@@ -284,7 +284,7 @@ def test_flash_that_does_not_read_back_is_a_crc_mismatch():
 
 
 def test_open_stream_keeps_the_crc_unit():
-    """engine/mod.rs crc, proof, commit.rs commit: refused while a CHECK is open; PROOF also behind a passed one."""
+    """engine/mod.rs crc, proof, commit.rs commit: refused while a CHECK is open; PROOF is taken behind a passed one."""
     with tempfile.TemporaryDirectory() as tmp:
         port, session = proven_session(tmp)
         boot, data = boot_blob(5000, 86), blob(5000, 86)
@@ -295,7 +295,8 @@ def test_open_stream_keeps_the_crc_unit():
                               ("CRC", struct.pack("<BII", W.AREAS["drive"], 0, 4))):
             refused("WrongPhase", lambda: session.ask(kind, payload))
         session.stream("CHECK", "drive", 0, 0, data)
-        refused("WrongPhase", lambda: session.ask("PROOF", proof))
+        session.ask("PROOF", proof)
+        assert port.model.checked, "the PROOF ended the passed CHECK"
 
 
 def test_reads_of_the_internal_flash_are_whole_words():
@@ -347,6 +348,22 @@ def test_requests_behind_an_accepted_commit():
         assert got == ["ok", "WrongPhase", "WrongPhase", "WrongPhase", "ok"], got
         assert port.model.unit.bytes_of("boot", 0, len(boot)) == boot and port.model.committed is None
         assert pipelined(port, ("CHECK", chunk("drive", 0, data, data))) == ["ok"]
+
+
+def test_a_commit_ends_the_passed_check_and_holds_a_proof_back():
+    """engine/mod.rs forget_check and proof: only an accepted COMMIT does it, a refused one keeps the CHECK."""
+    with tempfile.TemporaryDirectory() as tmp:
+        port, session = proven_session(tmp)
+        boot, data = boot_blob(3000, 93), blob(1000, 93)
+        proof = ("PROOF", struct.pack("<I", zlib.crc32(port.model.unit.memory["internal"])))
+        session.stream("BOOT", "boot", 0, 0, boot)
+        session.stream("CHECK", "drive", 0, 0, data)
+        assert pipelined(port, ("COMMIT", struct.pack("<II", len(boot), 0))) == ["CrcMismatch"]
+        assert port.model.checked, "a refused COMMIT ended the CHECK"
+        got = pipelined(port, ("COMMIT", struct.pack("<II", len(boot), zlib.crc32(boot))), proof, ("WRITE", chunk("drive", 0, data, data)))
+        assert got == ["ok", "WrongPhase", "WrongPhase"], got
+        assert port.model.checked is None
+        assert pipelined(port, ("WRITE", chunk("drive", 0, data, data))) == ["NotChecked"]
 
 
 def test_piece_longer_than_its_stream_is_malformed_before_the_stream_is_looked_at():
