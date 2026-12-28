@@ -1595,7 +1595,7 @@ fn gen_file_revert_gives_the_modulation_back() {
         });
         assert_eq!(u.app.gen_settings().modulation().dev_hz(), 1_000_000);
         gen_select_file(&mut u);
-        assert_eq!(u.app.gen_settings().modulation().dev_hz(), 1, "cut to the file limit");
+        assert_eq!(u.app.gen_settings().modulation().dev_hz(), 0, "cut to the file limit");
         assert_eq!(u.app.apply(Command::GenArbRevert, &mut u.engine), Ok(true));
         let s = u.app.gen_settings();
         assert_eq!(
@@ -1629,7 +1629,7 @@ fn gen_file_revert_keeps_an_f2_value_set_at_the_file_limit() {
     // (mode, carrier Hz, f2 field, f2 before, the message part setting the limit, f2 asked)
     let cases = [
         (ModMode::Sweep, 1_000_000, ModField::Stop, 20_000_000, ":FUNC:SWE:STOP 5E6", 5_000_000),
-        (ModMode::Fm, 20_000_000, ModField::Dev, 1_000_000, ":FUNC:FM:DEV 1", 1),
+        (ModMode::Fm, 20_000_000, ModField::Dev, 1_000_000, ":FUNC:FM:DEV 1", 0),
     ];
     for (mode, carrier, field, before, set, asked) in cases {
         for msg in [format!("{set};:FUNC FILE1"), format!(":FUNC FILE1;{set}")] {
@@ -1691,7 +1691,7 @@ fn gen_file_revert_keeps_what_the_user_set_since() {
     assert_eq!(u.app.apply(Command::Gen(next), &mut u.engine).err(), None);
     revert(&mut u);
     let s = u.app.gen_settings();
-    assert_eq!((s.modulation().mode(), s.modulation().dev_hz()), (ModMode::Am, 1));
+    assert_eq!((s.modulation().mode(), s.modulation().dev_hz()), (ModMode::Am, 0));
 }
 
 /// What a message sets together with the file Type stays after the failure (`:FUNCtion

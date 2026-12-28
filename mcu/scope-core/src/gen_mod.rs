@@ -204,9 +204,10 @@ impl GenMod {
     pub fn set_stop_hz(&mut self, hz: u32) {
         self.stop_hz = hz.clamp(1, F2_HZ_MAX);
     }
-    /// FM peak deviation, 1 Hz ..= 30 MHz (`mod_step` clamps again to the carrier's range).
+    /// FM peak deviation, 0 ..= 30 MHz (`mod_step` clamps again to the carrier's range: 0 at either
+    /// end of the shape's range).
     pub fn set_dev_hz(&mut self, hz: u32) {
-        self.dev_hz = hz.clamp(1, F2_HZ_MAX);
+        self.dev_hz = hz.min(F2_HZ_MAX);
     }
     pub fn sweep_time_ms(&self) -> u32 {
         self.sweep_ms.get()
@@ -463,9 +464,9 @@ mod tests {
         assert_eq!(m.depth, 1000);
         m.set_stop_hz(0);
         m.set_dev_hz(0);
-        assert_eq!((m.stop_hz, m.dev_hz), (1, 1));
+        assert_eq!((m.stop_hz, m.dev_hz), (1, 0));
         m.set(ModField::Stop, 1 << 40, MIN_UHZ);
-        assert_eq!((m.stop_hz, m.dev_hz), (30_000_000, 1));
+        assert_eq!((m.stop_hz, m.dev_hz), (30_000_000, 0));
         m.set(ModField::Dev, 1 << 40, MIN_UHZ);
         assert_eq!(m.dev_hz, 30_000_000);
         // burst period: at least N cycles + 1 clock (10 kHz: 100 us per cycle, +1 clock rounds up
