@@ -1,0 +1,215 @@
+//! AUTO with a signal on both channels.
+
+use super::*;
+
+/// The same signal on both channels, a small one beside a large one, logic, and one far below
+/// GND: AUTO ends with CH1 above CH2, each at the V/div (mV) that leaves room for both. CH1 at
+/// -60 V stays below the middle of the screen at the largest range: both end centred.
+#[test]
+fn two_signals_end_apart() {
+    let sine = |vpp_uv| Input::sine(1e3, vpp_uv);
+    let small = Input { noise_codes: 3, noise_at_min: 19, ..sine(10e3) };
+    let logic = Input { logic: true, ..sine(3.3e6) };
+    let dc = |dc_uv, vpp_uv| Input { dc_uv, ..sine(vpp_uv) };
+    for (inputs, mv, apart) in [
+        ([small, small], [10, 10], true),
+        ([sine(1e6), sine(1e6)], [500, 500], true),
+        ([small, sine(1e6)], [10, 500], true),
+        ([logic, logic], [2_000, 2_000], true),
+        ([dc(-5e6, 2e6), sine(2e6)], [2_000, 1_000], true),
+        ([dc(-60e6, 10e6), sine(2e6)], [10_000, 500], false),
+    ] {
+        let (n, passes, _) = auto_with(&user_at(1_000_000, TB_DEFAULT, [true; 2]), inputs);
+        let at = std::format!("{inputs:?}: {passes} passes {n:?}");
+        assert_eq!(n.ch.map(|c| vdiv_uv(c.range) / 1000), mv, "{at}");
+        let uv = inputs.map(|i| {
+            let low = if i.logic { 0.0 } else { i.dc_uv - i.vpp_uv / 2.0 };
+            (low, low + i.vpp_uv)
+        });
+        assert_eq!(shown_apart(&n, uv), apart, "{at}");
+        assert!(apart || n.ch[0].pos == POS_SPAN && n.ch[1].pos.abs() <= 2, "{at}");
+    }
+}
+
+/// 5 divisions of a range (1 Vpp at 200 mV/div) read 126 codes there, 1 more than fits beside
+/// another signal, and at the next one a height that fits the smaller. AUTO ends at the smaller
+/// for a signal alone and at the larger beside another one or for a rail 7 divisions from GND,
+/// not after all passes between the two.
+#[test]
+fn a_signal_at_the_limit_of_a_range_does_not_flip_between_two() {
+    let small = Input { noise_codes: 3, noise_at_min: 19, ..Input::sine(1e3, 10e3) };
+    for range in RANGE_MIN..RANGE_MAX {
+        let vdiv = vdiv_uv(range);
+        let sine = Input::sine(1e3, f64::from(5 * vdiv));
+        let rail = Input { offset_codes: 0.7, dc_uv: f64::from(7 * vdiv), ..Input::sine(0.0, 0.0) };
+        for (input, pair) in [(sine, false), (sine, true), (rail, false)] {
+            let user = user_at(vdiv_uv(range + 1), TB_DEFAULT, [true, pair]);
+            let (n, passes, _) = auto_with(&user, [input, small]);
+            let at = std::format!("{vdiv} uV/div {input:?} pair {pair}: {passes} passes {n:?}");
+            assert!(passes <= 7, "{at}");
+            assert!((range..=range + 1).contains(&n.ch[0].range), "{at}");
+        }
+    }
+}
+
+/// AUTO on two 2 Vpp sines around GND, both channels on at `vdiv` (uV) and off centre, from
+/// timebase `tb`: both end at 1 V/div and apart, with the timebase and the trigger of
+/// channel `src`.
+fn both_channels_fitted(hz: [f64; 2], vdiv: [u32; 2], tb: Tb, src: ChannelId) {
+    let mut user = Setup { tb, ..Setup::default() };
+    for c in 0..2 {
+        user.ch[c].on = true;
+        user.ch[c].range = range_of(vdiv[c]);
+        user.ch[c].pos = 40;
+    }
+    let (n, passes, ms) = auto_from(&user, hz.map(|f| (f, 2e6)));
+    let at = std::format!("{hz:?} Hz at {vdiv:?} uV/div, tb {tb:?}: {passes} passes {ms} ms {n:?}");
+    assert_eq!([n.ch[0].range, n.ch[1].range], [range_of(1_000_000); 2], "range: {at}");
+    assert!(shown_apart(&n, [(-1e6, 1e6); 2]), "position: {at}");
+    let period = (1e12 / hz[src.index()]) as u64;
+    assert_eq!((n.tb, n.trig_source), (fit_tb(period), src), "{at}");
+    assert!(n.trig_level_px.abs() <= 5 && passes < MAX_PASSES, "{at}");
+}
+
+#[test]
+fn fast_ch1_and_slow_ch2_are_both_fitted() {
+    both_channels_fitted([1e6, 100.0], [2_000_000; 2], Tb::Us5, ChannelId::Ch1);
+}
+
+#[test]
+fn slow_ch1_and_fast_ch2_are_both_fitted() {
+    both_channels_fitted([100.0, 1e6], [2_000_000; 2], Tb::Us5, ChannelId::Ch2);
+}
+
+/// 2 Vpp at 200 mV/div reaches the rails: the short records show a part of the slow signal
+/// that does not clip, the whole of it does. At 50 mV/div the short records clip too.
+#[test]
+fn a_slow_channel_that_clips_is_fitted() {
+    for v in [200_000, 50_000] {
+        both_channels_fitted([1e6, 100.0], [2_000_000, v], Tb::Us5, ChannelId::Ch1);
+        both_channels_fitted([100.0, 1e6], [v, 2_000_000], Tb::Us5, ChannelId::Ch2);
+    }
+}
+
+/// The slowest period the counter measures (2^26 clocks, 1.87 Hz) beside a fast channel: a few
+/// passes at 100 ms/div.
+#[test]
+fn the_slowest_counted_signal_is_fitted_beside_a_fast_one() {
+    let slowest_hz = 1.87;
+    both_channels_fitted([1e6, slowest_hz], [2_000_000; 2], Tb::Us5, ChannelId::Ch1);
+    let mut user = Setup { tb: Tb::Us5, ..Setup::default() };
+    (user.ch[1].on, user.ch[1].range) = (true, range_of(2_000_000));
+    let (_, passes, ms) = auto_from(&user, [(1e6, 2e6), (slowest_hz, 2e6)]);
+    assert!(passes <= 6 && ms <= 20_000, "{passes} passes {ms} ms");
+}
+
+/// From a timebase that shows the slow channel it is fitted before that of the source, the
+/// taller trace, hides it: no pass goes back for it.
+#[test]
+fn a_channel_fitted_before_it_is_hidden_is_not_measured_again() {
+    let mut s = Setup { tb: fit_tb(10_000_000_000), ..Setup::default() };
+    s.ch[1].on = true;
+    (s.ch[0].range, s.ch[1].range) = (range_of(500_000), range_of(2_000_000));
+    let mut a = Autoset::new();
+    let end = loop {
+        let m = [(1.000_3e6, 2e6), (100.0, 3e6)];
+        let m = ChannelId::each(|ch| {
+            let (f_hz, vpp_uv) = m[ch.index()];
+            Some(sine_meas(&s, ch, f_hz, vpp_uv))
+        });
+        match a.step(&s, m) {
+            Step::Again(n) => s = n,
+            Step::Done(n) => break n,
+        }
+        assert!(a.hidden_fit.is_none(), "pass {}: {s:?}", a.pass);
+    };
+    assert_eq!([end.ch[0].range, end.ch[1].range], [range_of(1_000_000); 2]);
+    assert_eq!((end.tb, end.trig_source), (fit_tb(999_700), ChannelId::Ch1));
+}
+
+/// A channel that clips in every record of its own timebase, or whose period reads differently
+/// in each pass: AUTO ends at the largest range or after `MAX_PASSES`, at the source's
+/// timebase.
+#[test]
+fn a_hidden_channel_that_never_settles_ends_at_the_sources_timebase() {
+    let fast = sine(100, 0, Some(1_000_000));
+    let slow = |period_ps| ChMeas { hidden: true, ..sine(20, 0, Some(period_ps)) };
+    let clipped = LevelSample { p2p: 20, top: 119, base: 99, mean_milli_code: 109_000 };
+    for clips in [true, false] {
+        let mut a = Autoset::new();
+        let mut s = Setup { tb: fit_tb(1_000_000), ..Setup::default() };
+        s.ch[1].on = true;
+        let end = loop {
+            let m = if clips && a.hidden_fit.is_some() {
+                ChMeas { level: clipped, hidden: false, ..slow(10_000_000_000) }
+            } else if a.pass % 2 == 0 || clips {
+                slow(10_000_000_000)
+            } else {
+                slow(100_000_000_000)
+            };
+            match a.step(&s, [Some(fast), Some(m)]) {
+                Step::Again(n) => s = n,
+                Step::Done(n) => break n,
+            }
+        };
+        let ends_at_limit = if clips { end.ch[1].range == RANGE_MAX } else { a.pass == MAX_PASSES };
+        assert!(ends_at_limit, "clips {clips}: {} passes {end:?}", a.pass);
+        assert_eq!((end.tb, end.trig_source), (fit_tb(1_000_000), ChannelId::Ch1));
+    }
+}
+
+/// A channel that is flat off GND in its first two closer looks, and from then on hidden with a
+/// period that reads differently in each pass (bursts): AUTO does not end at the range of the
+/// look, which nothing was fitted to.
+#[test]
+fn a_channel_hidden_to_the_last_pass_does_not_keep_the_range_of_a_look() {
+    let fast = sine(100, 0, Some(1_000_000));
+    let user_range = range_of(2_000_000);
+    let mut kept = std::vec::Vec::new();
+    for off_gnd in 1..=20 {
+        let mut a = Autoset::new();
+        let mut s = Setup { tb: fit_tb(1_000_000), ..Setup::default() };
+        (s.ch[1].on, s.ch[1].range) = (true, user_range);
+        let end = loop {
+            let slow = |period_ps| ChMeas { hidden: true, ..sine(20, 0, Some(period_ps)) };
+            let m = match a.pass {
+                0 => sine(0, 0, None),
+                1 => sine(0, 1000 * off_gnd, None),
+                n if n % 2 == 0 => slow(10_000_000_000),
+                _ => slow(100_000_000_000),
+            };
+            match a.step(&s, [Some(fast), Some(m)]) {
+                Step::Again(n) => s = n,
+                Step::Done(n) => break n,
+            }
+        };
+        if a.pass == MAX_PASSES && end.ch[1].range < user_range {
+            kept.push((off_gnd, a.look[1].taken, end.ch[1].range));
+        }
+    }
+    assert_eq!(kept, [], "(level of the looks in codes, looks, end range)");
+}
+
+/// A slow sine from a fast timebase, and two channels whose signals need different timebases.
+#[test]
+fn slow_and_mixed_sines_converge() {
+    for f in [5.0, 200.0, 1e3, 2e4] {
+        for tb in [Tb::Us500, Tb::Us5, Tb::Ns20] {
+            let (n, passes) = auto_on(tb, [(f, 2e6), (0.0, 0.0)]);
+            assert_eq!(
+                (n.tb, n.ch[0].range),
+                (fit_tb((1e12 / f) as u64), fit_range(2_000_000, 0)),
+                "{f} Hz from tb {tb:?}, {passes} passes"
+            );
+            assert!(passes <= 6, "{f} Hz from tb {tb:?}: {passes} passes");
+        }
+    }
+    for tb in [Tb::Us500, Tb::Us5] {
+        let (n, passes) = auto_on(tb, [(1e6, 2e6), (100.0, 2e6)]);
+        assert!(
+            passes < MAX_PASSES && [1e6, 100.0].map(|f| fit_tb((1e12 / f) as u64)).contains(&n.tb),
+            "tb {:?} {passes} passes",
+            n.tb
+        );
+    }
+}

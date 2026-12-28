@@ -1,0 +1,162 @@
+//! The levels a channel shows from pass to pass: how a signal too slow for the FPGA counter is told
+//! from a rail.
+
+use super::{ChMeas, FLAT_CODES};
+use crate::fe::{POS_SPAN, PX_PER_DIV, vdiv_uv};
+use core::num::NonZeroU8;
+
+/// The levels a channel showed in records without a period, from GND. A signal slower than
+/// the FPGA counter measures is flat in a short record, but at another level in the next one; an
+/// open or a grounded input and a rail stay where they are. So does a signal with a period as long
+/// as a pass (about 1 s), until one pass waits longer (`UNEVEN_MS`). A record that clips shows
+/// the clip level, which is only a bound of its signal: on the clipped side that is the level
+/// (a rail that clips at one range and not at the next does not move), the other side of a flat
+/// record is unknown (`NO_LO`, `NO_HI`).
+/// Or the ends of a signal in the last record that showed its period (`signal`).
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Levels {
+    /// Lowest and highest level in 1/100 codes, each of the range it was measured at.
+    lo_centi_code: i16,
+    hi_centi_code: i16,
+    lo_range: u8,
+    hi_range: u8,
+    /// The smallest range measured at without a clip; `NonZeroU8::MAX` = none.
+    pub(super) clean_range: NonZeroU8,
+    pub(super) signal: bool,
+}
+
+/// How far (codes) the mean of a constant level may be off (`offset_uv` adds the half code that a
+/// record without noise rounds by), each range with its own offset: beyond
+/// the band self-cal ends in (`selfcal::tolerance_mc`). A larger offset makes an open input look
+/// like a slow signal, which costs AUTO a pass at `TB_SLOW`.
+/// HYPOTHESIS: an open input stays within this at every range; its means read at each range after
+/// a self-cal would prove it.
+pub(super) const MEAN_CODES: i64 = 2;
+/// Peak-to-peak from where on the FPGA counter gives the period of anything faster than a slow
+/// signal, such as the hum of an open input: a record this tall without one is a part of it.
+pub(super) const COUNTED_CODES: i32 = 16;
+/// Below this peak-to-peak a record may show only a part of a slower signal, and the noise on it
+/// (up to `COUNTED_CODES`) as a period: one far shorter than the counter's is noise. In a taller
+/// record that swings (`ch_meas`) it is that of a signal in bursts, which the counter averages over
+/// the gaps.
+pub(super) const NOISY_CODES: u8 = 2 * COUNTED_CODES as u8;
+/// The levels move when they are this far apart (codes of the smaller range of the two) beyond
+/// `offset_uv` on both sides: at one range that is `COUNTED_CODES`, and no period was counted.
+const MOVE_CODES: i64 = COUNTED_CODES as i64 - 2 * MEAN_CODES - 1;
+/// The lowest / highest level of a flat record that clipped on the other side: none. Never scaled
+/// by a range: at 10 mV/div `i16::MAX` is 131 mV, below the level of a later record.
+const NO_LO: i16 = i16::MAX;
+const NO_HI: i16 = i16::MIN;
+
+impl Levels {
+    /// The levels of the record `cm` measured at `range` with the GND marker at `pos`, which clips
+    /// at `limit`.
+    pub(super) fn of(cm: &ChMeas, range: u8, pos: i32, limit: i8) -> Levels {
+        let (top, base) = (cm.level.top >= limit, cm.level.base <= -limit);
+        let clean_range = NonZeroU8::new(range).filter(|_| !(top || base));
+        let ends = Levels {
+            clean_range: clean_range.unwrap_or(NonZeroU8::MAX),
+            signal: false,
+            ..Levels::of_signal(cm, range, pos)
+        };
+        if i32::from(cm.level.p2p) >= COUNTED_CODES {
+            return ends;
+        }
+        let mean = (cm.level.mean_milli_code / 10).clamp(i32::from(i16::MIN), i32::from(i16::MAX));
+        Levels {
+            lo_centi_code: if top { NO_LO } else { mean as i16 },
+            hi_centi_code: if base { NO_HI } else { mean as i16 },
+            ..ends
+        }
+    }
+
+    /// The lowest and the highest point, noise included, of the signal in the record `cm`, which
+    /// does not clip, measured at `range` with the GND marker at `pos`.
+    pub(super) fn of_signal(cm: &ChMeas, range: u8, pos: i32) -> Levels {
+        let lo = i32::from(cm.min) - pos;
+        // 100 times the most codes from GND, 128 + `POS_SPAN`, fit
+        let centi_code = |code: i32| (100 * code) as i16;
+        Levels {
+            lo_centi_code: centi_code(lo),
+            hi_centi_code: centi_code(lo + i32::from(cm.level.p2p)),
+            lo_range: range,
+            hi_range: range,
+            clean_range: NonZeroU8::new(range).unwrap_or(NonZeroU8::MAX),
+            signal: true,
+        }
+    }
+
+    /// These levels and those of the record `new`; of two levels the one that is further
+    /// out by more than the offset of its range.
+    pub(super) fn with(mut self, new: Levels) -> Levels {
+        let lo = |l: &Levels| match l.lo_centi_code {
+            NO_LO => i64::MAX,
+            code => level_uv(code, l.lo_range) + offset_uv(l.lo_range),
+        };
+        let hi = |l: &Levels| match l.hi_centi_code {
+            NO_HI => i64::MIN,
+            code => level_uv(code, l.hi_range) - offset_uv(l.hi_range),
+        };
+        if lo(&new) < lo(&self) {
+            (self.lo_centi_code, self.lo_range) = (new.lo_centi_code, new.lo_range);
+        }
+        if hi(&new) > hi(&self) {
+            (self.hi_centi_code, self.hi_range) = (new.hi_centi_code, new.hi_range);
+        }
+        self.clean_range = self.clean_range.min(new.clean_range);
+        self
+    }
+
+    /// The lowest and the highest level in uV, both the one the records showed when they showed
+    /// no other.
+    pub(super) fn ends_uv(&self) -> (i64, i64) {
+        let lo = level_uv(self.lo_centi_code, self.lo_range);
+        let hi = level_uv(self.hi_centi_code, self.hi_range);
+        match (self.lo_centi_code, self.hi_centi_code) {
+            (NO_LO, _) => (hi, hi),
+            (_, NO_HI) => (lo, lo),
+            _ => (lo, hi),
+        }
+    }
+
+    pub(super) fn mid_uv(&self) -> i64 {
+        let (lo, hi) = self.ends_uv();
+        lo.midpoint(hi)
+    }
+
+    /// Position (px of the GND marker) that puts their middle at the screen centre at `range`,
+    /// clamped to the position span.
+    pub(super) fn centre_pos(&self, range: u8) -> i32 {
+        let span = i64::from(POS_SPAN);
+        (-self.mid_uv() / code_uv(range)).clamp(-span, span) as i32
+    }
+
+    /// A level `FLAT_CODES` or more beyond zero, which no open or grounded input has. A slow signal
+    /// around GND is `COUNTED_CODES` or more away from it half a period later, so its levels move.
+    pub(super) fn off_gnd(&self) -> bool {
+        let centi_code = 100 * i16::from(FLAT_CODES);
+        self.lo_centi_code <= -centi_code || self.hi_centi_code >= centi_code
+    }
+
+    /// The levels are further apart than the offsets of their ranges explain.
+    pub(super) fn move_apart(&self) -> bool {
+        let off_uv = offset_uv(self.lo_range) + offset_uv(self.hi_range);
+        let (lo, hi) = self.ends_uv();
+        hi - lo - off_uv >= MOVE_CODES * code_uv(self.lo_range.min(self.hi_range))
+    }
+}
+
+/// A level in 1/100 codes of `range` in uV.
+fn level_uv(centi_code: i16, range: u8) -> i64 {
+    i64::from(centi_code) * code_uv(range) / 100
+}
+
+/// One code at `range` in uV.
+pub(super) fn code_uv(range: u8) -> i64 {
+    i64::from(vdiv_uv(range)) / i64::from(PX_PER_DIV)
+}
+
+/// How far the mean of a constant level at `range` may be off in uV.
+fn offset_uv(range: u8) -> i64 {
+    (2 * MEAN_CODES + 1) * code_uv(range) / 2
+}

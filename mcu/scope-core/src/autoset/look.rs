@@ -1,7 +1,8 @@
 //! The closer look at a flat channel, and what a pass tells of a channel for that at the other one.
 
-use super::ChMeas;
+use super::{Autoset, ChMeas, SMALL_LOOK_RANGE, TB_DEFAULT};
 use crate::channel::ChannelId;
+use crate::fe::{Channel, RANGE_MAX};
 use crate::setup::Setup;
 
 /// Closer looks (`Look`) at one channel at most: one that shows a part of a slow signal or a level
@@ -45,6 +46,11 @@ impl Seen {
 pub(super) const FLAT_FIT_RANGES: u8 = 4;
 
 impl Look {
+    /// No look follows the running one, or the one that has just told signal from noise.
+    pub(super) fn end_looks(&mut self) {
+        self.taken = MAX_LOOKS;
+    }
+
     /// What `m`, measured at Setup `s` before this pass is judged, tells of channel `ch`.
     pub(super) fn seen(&self, s: &Setup, ch: ChannelId, m: Option<ChMeas>) -> Seen {
         let real = m.is_some_and(|cm| cm.real(s, ch));
@@ -56,5 +62,75 @@ impl Look {
                 && self.from.is_none()
                 && m.is_some_and(|cm| cm.period_ps.is_some()),
         }
+    }
+}
+
+/// A signal whose period is about the time of a pass (`fresh_ms`, 950 ms at a fast timebase) is at
+/// one level in every pass, as a rail is. One pass waits this much longer (ms), half of that
+/// period: it meets the signal at the other side of its mean. A signal that this longer pass meets
+/// at the same level again (0.7 Hz, 1.4 Hz) moves between the other passes.
+pub(super) const UNEVEN_MS: u32 = 475;
+
+impl Autoset {
+    /// Once per AUTO, before it ends: true = channel `ch`, final as `fitted`, stayed at one level
+    /// off GND, and gets a look that waits longer. It has the smallest range measured at, where
+    /// the level on the other side of GND is the most codes away.
+    pub(super) fn uneven_look(&mut self, ch: ChannelId, fitted: &mut Channel) -> bool {
+        let c = ch.index();
+        let Some(levels) = self.still(ch).filter(|l| l.off_gnd() && self.uneven_after.is_none())
+        else {
+            return false;
+        };
+        self.next_waits_longer();
+        self.look[c].from = Some(fitted.range);
+        self.look[c].end_looks();
+        // none that did not clip: the range fitted
+        let range = Some(levels.clean_range.get()).filter(|r| *r <= RANGE_MAX);
+        let range = range.unwrap_or(fitted.range);
+        (fitted.range, fitted.pos) = (range, levels.centre_pos(range));
+        true
+    }
+
+    /// After a look that shows channel `c` flat but off GND, so no open input: true = one more at
+    /// the same range, as a slow signal leaves that level and a rail does not. The last one waits
+    /// longer (`UNEVEN_MS`).
+    pub(super) fn look_again(&mut self, ch: ChannelId, cm: &ChMeas) -> bool {
+        let passes_left = self.passes_left();
+        let look = &mut self.look[ch.index()];
+        let again = look.from.is_some()
+            && !cm.periodic()
+            && cm.level.flat()
+            && cm.off_gnd()
+            && look.taken < MAX_LOOKS
+            && passes_left;
+        look.taken += u8::from(again);
+        if again && look.taken == MAX_LOOKS && self.uneven_after.is_none() {
+            self.next_waits_longer();
+        }
+        again
+    }
+
+    /// While no source shows its period (`seen`): true = the look at channel `ch`, measured as `cm`
+    /// at Setup `s`, goes on at the same range until `TB_DEFAULT`. A shorter record of a small
+    /// signal shows its noise only, and the counter does not see the signal or counts the noise.
+    pub(super) fn look_waits(
+        &mut self,
+        s: &Setup,
+        ch: ChannelId,
+        cm: &ChMeas,
+        seen: &[Seen; 2],
+    ) -> bool {
+        let c = ch.index();
+        let other = seen[ch.other().index()];
+        let waits = !(seen[c].real || other.shown)
+            && self.look[c].from.is_some()
+            && s.ch[c].range <= SMALL_LOOK_RANGE
+            && s.tb < TB_DEFAULT
+            && (cm.level.flat() || cm.hidden_until(s.tb).is_some())
+            && self.passes_left();
+        if waits && !other.found {
+            self.resume_tb = Some(TB_DEFAULT);
+        }
+        waits
     }
 }
