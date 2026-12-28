@@ -19,7 +19,6 @@ fnlines	fpga/verify/v3stim/replay.py	main	112
 fnlines	fpga/verify/v3stim/truth_status.py	none_rows	117
 filelines	fpga/verify/model/selftest.py	-	1236
 filelines	fpga/verify/trigger/ref_model.py	-	1578
-filelines	fpga/verify/v3stim/truth_selftest.py	-	902
 wide	fpga/hds307s/rows_fectl.py	-	1
 wide	fpga/hds307s/rows_frontend.py	-	1
 wide	fpga/hds307s/rows_gen.py	-	1
@@ -46,7 +45,6 @@ wide	fpga/verify/port_rules/port_rules_edit.py	-	1
 wide	fpga/verify/slot_manager/verify.sh	-	1
 wide	fpga/verify/trigger/ref_model.py	-	3
 wide	fpga/verify/v3stim/replay.py	-	2
-wide	fpga/verify/v3stim/truth_selftest.py	-	1
 wide	toolchain/check/mcu_arch.sh	-	6
 wide	toolchain/flash/flashmap_test.py	-	6
 wide	toolchain/flash/hot_calls.py	-	8

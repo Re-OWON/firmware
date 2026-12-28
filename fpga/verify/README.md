@@ -77,7 +77,7 @@ entries name the tool that is missing here.
 | `native/` | `mk_fields_vh.py BLOCK` (settings record -> `fields.vh` of the block's tb); `--prefix P --vec NAME` adds a second block to the same tb (readout: `recorder --prefix R --vec rset` -> `fields_rec.vh`: `RF_*` / `RS_*` / `RSETTINGS_W` / `RSTATUS_W`, no `CMD_W` / `C_*` / `WS_*`) | - | - |
 | `chip/` | whole chip: tb + budget synth (`verify.sh`), place and route + bitstream + timing (`pnr.sh`) | see below | long run; synthesis and the chip flow need the build tools |
 | `cosim/` | Verilator model of the top for co-simulation (`build.sh`, `cosim_top.v`, `cosim_new.py`, `vl_tie.py`) | `build.sh` | long run; needs Verilator |
-| `v3stim/` | MCU register write lists replayed on the cosim model (`run.sh`, `replay.py`, `truth.py` with one `truth_<family>.py` per row family, listed in its header, `truth_selftest.py`, `model_compare.py`) | `run.sh` | not runnable here (see below) |
+| `v3stim/` | MCU register write lists replayed on the cosim model (`run.sh`, `replay.py`, `truth.py` with one `truth_<family>.py` per row family, listed in its header, `truth_selftest.py` with the cases of a family in `truth_<family>_cases.py`, `model_compare.py`) | `run.sh` | not runnable here (see below) |
 | `selftests.sh` | the self-tests of the checkers in this directory (`all.sh` calls it first) | `selftests.sh` | |
 | `probes/` | RAM-shape mapping probes (`run_probes.sh`, `mem_probes.py`; expected cells in `expect.tsv`) | `run_probes.sh` | needs the quick-synthesis script |
 | `all.sh` | every block's `verify.sh`, one after the other | `bash fpga/verify/all.sh [BLOCK...]` | long run |

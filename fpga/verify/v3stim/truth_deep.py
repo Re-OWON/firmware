@@ -1,7 +1,7 @@
 """The rows of truth.py for the roll list (ROLL) and the deep records deep32 / deep64 (DEEP)."""
 from signs import s8
 from truth_fit import zip_wraps
-from truth_rows import (fe_code, reload_of, ring_elements, row, take_phases, take_rows, trigger_index, trigger_phases)
+from truth_rows import (fe_code, reload_of, ring_elements, take_phases, take_rows, trigger_index, trigger_phases)
 from truth_text import list_regs
 
 # 16 core clocks: the STATUS read after stop()'s RUN 0 write must see STOPPED
@@ -32,7 +32,7 @@ def roll_snapshot(d, k, r):
     return why
 
 
-def roll_row(d):
+def roll_row(report, d):
     """ROLL: roll (tests.rs; not a MONO / TRIG list: the window part before the record's oldest
     element is stale): every take is a LIVE snapshot of the endless record (docs/47 sections 3,
     7.1): READY < 1 ms (it waits for no finish), take_triggered 0, take_ref = the position after the
@@ -46,7 +46,7 @@ def roll_row(d):
     one take is not compared with the next one's."""
     t, why = d["takes"], []
     if len(t) != 7:
-        row("ROLL", "roll", False, "takes %d != 7" % len(t))
+        report.row("ROLL", "roll", False, "takes %d != 7" % len(t))
         return
     for k, r in enumerate(take_rows(d["list"])):
         why += roll_snapshot(d, k, r)
@@ -68,11 +68,11 @@ def roll_row(d):
         why.append("after resume: take_len %d -> %d does not grow" % (n[4], n[5]))
     if not n[6] > n[5]:
         why.append("roll 0 without an APPLY event: take_len %d -> %d (restarted or stopped)" % (n[5], n[6]))
-    row("ROLL", "roll", not why, "; ".join(why) if why else "take_len %s, STATUS 0x%04x %.0f ns after RUN 0"
+    report.row("ROLL", "roll", not why, "; ".join(why) if why else "take_len %s, STATUS 0x%04x %.0f ns after RUN 0"
         % (n, st[0]["value"], st[0]["after_write_ns"]))
 
 
-def deep_rows(name, d):
+def deep_rows(report, name, d):
     """DEEP: deep32 / deep64 (tests.rs; not MONO / RATE / TRIG lists): the deep ring (ring_log2 0,
     docs/47 section 2) in DUAL, 32768 samples per channel, and in SINGLE, 65536 samples of CH1
     (reload 24: one sample per interval). Take 0 = display window over the record, take 1 = 2048 raw
@@ -82,7 +82,7 @@ def deep_rows(name, d):
     fails. The ring positions of a window are not the list's choice (an element is at idx modulo the
     ring), so no row names a position."""
     if len(d["takes"]) != 2:
-        row("DEEP", name, False, "takes %d (want 2)" % len(d["takes"]))
+        report.row("DEEP", name, False, "takes %d (want 2)" % len(d["takes"]))
         return
     r, fits = take_rows(d["list"])[0], [take_phases(d, k) for k in (0, 1)]
     # the ramp period in pairs of take 0
@@ -91,7 +91,7 @@ def deep_rows(name, d):
     far = [[b - a for a, b in zip(ks, ks[1:])] for ks in wraps]
     ok = not any(f for f, _, _ in fits) and all(g and all(abs(x - want) <= 1 for x in g) for g in far)
     phase = [deep_trigger(d, k, fits[k][2]) for k in (0, 1)]
-    row("DEEP", name, ok and all(p[0] for p in phase), "%s; t0 wraps at pairs %s, distance want %.1f +-1; %s" % (
+    report.row("DEEP", name, ok and all(p[0] for p in phase), "%s; t0 wraps at pairs %s, distance want %.1f +-1; %s" % (
         "; ".join("t%d %s" % (k, f or text) for k, (f, text, _) in enumerate(fits)), wraps, want,
         "; ".join("t%d %s" % (k, p[1]) for k, p in enumerate(phase))))
 

@@ -29,7 +29,7 @@ from truth_centre import centre_rows, lane_row, lane_seq_row, seg_rows   # noqa:
 from truth_deep import deep_rows, roll_row   # noqa: E402
 from truth_gen import gen_rows, noise_rows   # noqa: E402
 from truth_rows import (  # noqa: E402
-    APPLY_ROWS, ROWS, fe_code, mean_step, reload_of, ring_elements, row, samples_per_clock, take_phases, take_rows)
+    APPLY_ROWS, Report, fe_code, mean_step, reload_of, ring_elements, samples_per_clock, take_phases, take_rows)
 from truth_ser import bus_rows, ser_rows   # noqa: E402
 from truth_status import none_rows   # noqa: E402
 from truth_text import list_regs, merge_phase, scale_verdict, span, takes_differ   # noqa: E402
@@ -139,16 +139,16 @@ def extent_judge(take, r):
     return None, text
 
 
-def fresh_row(name, d):
+def fresh_row(report, name, d):
     """FRESH: the lists without a TRIG row (acq_*, lane_single_*, record_single*, trig_*,
     boot_full): no take is the record of the take before it (takes_differ)."""
     n = len(d["takes"])
     again = [k for k in range(1, n) if not takes_differ(d, ring_elements, samples_per_clock, k)]
-    row("FRESH", name, n > 1 and not again,
+    report.row("FRESH", name, n > 1 and not again,
         "%d takes, the record of the take before: %s" % (n, again or "none"))
 
 
-def mono_row(name, lv):
+def mono_row(report, name, lv):
     """MONO of the lanes lv of every take: every lane follows the rising ramp: pair maxima and pair
     minima never fall except at a ramp wrap (a drop > half the lane's code span), and no rise > half
     the span; a sample = signed 8-bit code. A lane = the samples of one channel in time order
@@ -162,10 +162,10 @@ def mono_row(name, lv):
                 bad.append("t%d l%d %d" % (k, li, n))
             elif name == "zip" and span(v) == 0:      # zip steps ramp codes: no flat lane
                 bad.append("t%d l%d flat" % (k, li))
-    row("MONO", name, not bad, "falls " + (", ".join(bad) if bad else "0"))
+    report.row("MONO", name, not bad, "falls " + (", ".join(bad) if bad else "0"))
 
 
-def order_row(name, d, lv):
+def order_row(report, name, d, lv):
     """ORDER of the lanes lv of every take: PEAK lists: every pair of a ZIP take is (max, min)
     (first >= second), pairs that straddle a wrap excluded; the raw PASS take 1 of centre_peak_zip:
     every element of both lanes = (min, max) of the ramp over its interval (docs/47 section 2:
@@ -180,11 +180,11 @@ def order_row(name, d, lv):
             if nb:
                 bad.append("t%d l%d %d/%d min-first" % (k, li, nb, len(prs)))
     fit = take_phases(d, 1)[:2] if raw and len(lv) == 2 else ("takes %d (want 2)" % len(lv) if raw else None, "")
-    row("ORDER", name, not bad and not fit[0], "out-of-order pairs " + (", ".join(bad) if bad else "0")
+    report.row("ORDER", name, not bad and not fit[0], "out-of-order pairs " + (", ".join(bad) if bad else "0")
         + ("; t1 (min, max) of the ramp model: %s" % (fit[0] or fit[1]) if raw else ""))
 
 
-def trig_row(name, d, lv):
+def trig_row(report, name, d, lv):
     """TRIG of the lanes lv of every take: triggered, not free-running: take 0 = take 1 within 1
     code + one sample's mean step (sampling phase) on the 9 pairs around the record centre (the
     takes start at different ramp phases, so equality needs the level trigger; take 1 = a new
@@ -205,12 +205,12 @@ def trig_row(name, d, lv):
     # + one element of trigger-to-sample phase
     tol = 1 + int(max(mean_step(v[0::2]) for v in lv[0]))
     ok = max(diffs) <= tol and (not need_move or moving[0] > 0) and new
-    row("TRIG", name, ok, "take0-take1 max |diff| per lane %s (tol %d) around sample %d%s%s"
+    report.row("TRIG", name, ok, "take0-take1 max |diff| per lane %s (tol %d) around sample %d%s%s"
         % (diffs, tol, cen, " centre pair span %d" % moving[0] if need_move else "",
            "" if new else "; take 1 = the record of take 0"))
 
 
-def apply_row(d):
+def apply_row(report, d):
     """APPLY of the k2_noarm pickle (docs/46 section 4 row 0x10): APPLY writes without ARM keep the
     running records old (take 2), the next ARM applies (take 3)"""
     parts = d["list"].split("\nT ")                # list text before take i = parts[0..i]
@@ -229,92 +229,92 @@ def apply_row(d):
         got = rates(d["takes"][i], reload)
         ok = ok and all(abs(g / want - 1) <= 0.01 for g in got)
         det.append("take %d %s want %.3f" % (i + 1, ", ".join("%.3f" % g for g in got), want))
-    row("APPLY", "k2_noarm", ok, "; ".join(det) or "takes %d != 3" % len(d["takes"]))
+    report.row("APPLY", "k2_noarm", ok, "; ".join(det) or "takes %d != 3" % len(d["takes"]))
 
 
 def judge(dd):
     """prints the rows of every pickle in the directory dd and the VERDICT line; True = all PASS"""
-    load = {}
+    load, report = {}, Report()
     for f in sorted(os.listdir(dd)):
         if f.endswith(".pkl"):
             with open(os.path.join(dd, f), "rb") as fh:
                 load[f[:-4]] = dict(pickle.load(fh), dir=dd)
     for a, want, got in regmap_check():
-        row("REGMAP", "regmap_v3", False, "literal 0x%02X judged as %s, regmap_v3 row %s" % (a, want, got))
+        report.row("REGMAP", "regmap_v3", False, "literal 0x%02X judged as %s, regmap_v3 row %s" % (a, want, got))
     tops = sorted({d.get("top_sha") or "unknown" for d in load.values()})    # replayed top(s)
     for name in [n for n, d in load.items() if any(t is None for t in d["takes"])]:
-        row("TAKES", name, False, "BAD take in pickle")    # no row below reads a list without takes
+        report.row("TAKES", name, False, "BAD take in pickle")    # no row below reads a list without takes
         del load[name]
     for name, d in load.items():
         if d["takes"]:
             bad = ["t%d: %s" % (k, w) for k, w in enumerate(words_judge(t) for t in d["takes"]) if w]
-            row("WORDS", name, not bad, "; ".join(bad) or "%d takes, %d words" % (len(d["takes"]), sum(t["n"] for t in d["takes"])))
+            report.row("WORDS", name, not bad, "; ".join(bad) or "%d takes, %d words" % (len(d["takes"]), sum(t["n"] for t in d["takes"])))
             if bad:
                 continue                          # the rows below index the lanes by the format
             ext = [extent_judge(t, r) for t, r in zip(d["takes"], take_rows(d["list"])) if not r[0x13] & 1]
             if ext:
-                row("EXTENT", name, all(w is None for w, _ in ext), "; ".join("%s%s" % ("BAD " if w else "", w or s)
+                report.row("EXTENT", name, all(w is None for w, _ in ext), "; ".join("%s%s" % ("BAD " if w else "", w or s)
                                                                              for w, s in ext))
         if skip_reason("generic", name, d["stim"]):
             continue
         peak = any(ln.split()[:3] == ["W", "23", "0001"] for ln in d["list"].splitlines())
         lv = [t["lanes"] for t in d["takes"]]
         if name != "single":                      # single (tb 3, sh 11): ramp flat over the record
-            mono_row(name, lv)
+            mono_row(report, name, lv)
         if peak:
-            order_row(name, d, lv)
+            order_row(report, name, d, lv)
         why = skip_reason("trig", name, d["stim"])
         if why:
             if why.startswith("INFO "):
                 print("INFO TRIG %s n/a: %s" % (name, why[5:]))
             continue
-        trig_row(name, d, lv)
+        trig_row(report, name, d, lv)
     if "boot" in load:
         ref = [mean_step(v) for v in load["boot"]["takes"][0]["lanes"]]
         for name in ("peak", "deep", "hpos", "zip"):
             if name in load:
-                row("SCALE", name, *scale_verdict(name, load[name], ref, mean_step, take_phases))
+                report.row("SCALE", name, *scale_verdict(name, load[name], ref, mean_step, take_phases))
     # SINGLE: one lane = CH1 merged a, b, a, b (b = ramp + bofs)
     for sname in ("record_single", "record_single_full"):
         if sname in load:
             ok, det = merge_judge(load[sname])
-            row("MERGE", sname, ok, det)
+            report.row("MERGE", sname, ok, det)
     for name in ("record", "record_single", "record_single_full"):
         if name not in load:
             continue
         d = load[name]
         want = (1 << d["stim"]["sh"]) / (reload_of(d["list"]) + 1)
         got = rates(d["takes"][0], reload_of(d["list"]))
-        row("RATE", name, all(abs(g / want - 1) <= 0.01 for g in got),
+        report.row("RATE", name, all(abs(g / want - 1) <= 0.01 for g in got),
             "samples/ramp code %s want %.3f" % (", ".join("%.3f" % g for g in got), want))
     if "k2_noarm" in load:
-        apply_row(load["k2_noarm"])
+        apply_row(report, load["k2_noarm"])
     if "roll" in load:
-        roll_row(load["roll"])
+        roll_row(report, load["roll"])
     for family in FAMILIES:                       # in table order; the lists of a family by name
         for name in sorted(load):
             rows = next((fn for prefix, fn in family if name.startswith(prefix)), None)
             if rows:
-                rows(name, load[name], load)
+                rows(report, name, load[name], load)
     if any(n.startswith("lane_") for n in load):
-        lane_row(load)
-        lane_seq_row(load)
-    p = sum(ROWS)
-    print("VERDICT v3stim-truth %s rows=%d/%d top=%s" % (
-        "PASS" if ROWS and p == len(ROWS) else "FAIL", p, len(ROWS), ",".join(tops) or "unknown"))
-    return bool(ROWS) and p == len(ROWS)
+        lane_row(report, load)
+        lane_seq_row(report, load)
+    p, n = sum(report.results), len(report.results)
+    ok = p == n > 0
+    print("VERDICT v3stim-truth %s rows=%d/%d top=%s" % ("PASS" if ok else "FAIL", p, n, ",".join(tops) or "unknown"))
+    return ok
 
 
 def alone(rows):
-    """a rows(name, pickle) function as an entry of FAMILIES, which also hands over all pickles"""
-    return lambda name, d, load: rows(name, d)
+    """a rows(report, name, pickle) function as an entry of FAMILIES, which also hands over all pickles"""
+    return lambda report, name, d, load: rows(report, name, d)
 
 
 # The per-list row families (judge(), after the generic rows). A family = (list name prefix,
-# rows(name, pickle, all pickles)) pairs: a list takes the first pair that matches. The roll list
+# rows(report, name, pickle, all pickles)) pairs: a list takes the first pair that matches. The roll list
 # (ROLL) and the lane_ pair (LANE / LANESEQ, both lists at once) are judged apart.
 FAMILIES = (
-    (("centre_", lambda name, d, load: centre_rows(name, d, load.get("centre_dual_zip"))),),
+    (("centre_", lambda report, name, d, load: centre_rows(report, name, d, load.get("centre_dual_zip"))),),
     (("seg_", alone(seg_rows)),),
     (("deep32", alone(deep_rows)), ("deep64", alone(deep_rows))),
     (("trig_", alone(tq_rows)),),
