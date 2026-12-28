@@ -180,6 +180,12 @@ const BUILDERS = {
     await p.ok(p.c.connect());
     return p.c.state;
   },
+  "29_bootloader_cut_at_its_confirmation": async () => {
+    const p = await firstInstallPage();
+    await unit.call({op: "model", set: {hang_after_commit: true}});
+    if ((await p.rig.run(p.c.install())).ok || !p.c.state.afterCommit || p.c.state.link !== "lost") throw new Error("the install was meant to stop at the confirmation");
+    return p.c.state;
+  },
   "18_unknown_flash": async () => {
     const p = await page(undefined, await originalUnit((internal) => { internal[0x4000] ^= 1; }));
     await p.ok(p.c.connect());
