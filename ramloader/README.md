@@ -121,8 +121,10 @@ repeats what the whole stream is (area, stream start, total length, total CRC-32
 stream is told apart. A stream covers the area bytes `[start, start + total_length)`, so it need not begin
 at 0: a part of the drive can be written. `offset` counts from `start`; `offset + data length` must not
 pass `total_length`, and `start + total_length` must not overflow the area address space. `flags` bit 0 is
-the unfreeze flag the host sets to write the frozen FPGA slot B; it is ignored on every other area and no
-other bit is allowed (`BadPayload`). The host sends the pieces of a stream in order from offset 0; a piece
+the unfreeze flag the host sets to write the frozen FPGA slot B; it is ignored on every other area. Bit 1 is the
+original flag: the stream is a part of the unit's own backup of the original firmware. With it FPGA_A takes an image
+without our header (a wrong image costs a slot the loader writes again; block 0 is still erased first and its first
+bytes written last); on every other area it is refused (`ReadOnly`). No other bit is allowed (`BadPayload`). The host sends the pieces of a stream in order from offset 0; a piece
 that is not the next one is refused with `BadOffset` (detail = the offset expected) and changes nothing. The
 reply to a piece is the **progress**: next_offset u32 (where the next piece must start, counted from
 `start`), stage u8 (0 more, 1 done).
@@ -164,7 +166,7 @@ The rules:
   its CHECK: a second WRITE of the same stream needs its own CHECK first (no CHECK outlives a WRITE).
 - CHECK streams the whole range once, computes its CRC-32 and compares it to `total_crc` (`CrcMismatch`);
   it writes nothing. For an APP stream it checks the image form (stack pointer, reset vector, length) and
-  for an FPGA stream the image header; it records, per erase unit, whether that unit already equals the
+  for an FPGA stream the image header (not with the original flag); it records, per erase unit, whether that unit already equals the
   flash, so WRITE can skip it.
 - A re-flash of the same image touches no flash: when every unit already equals the flash **and** the
   validity mark is already valid for this very length and CRC (APP, the record's magic, length and CRC;

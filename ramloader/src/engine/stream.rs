@@ -24,7 +24,7 @@ use crate::crc::Crc;
 use crate::formats;
 use crate::fpga_image as image;
 use crate::layout::{self, Grant, Rule, Space};
-use crate::protocol::{Chunk, Progress, Reason, Reply, Stage, UNFREEZE};
+use crate::protocol::{Chunk, ORIGINAL, Progress, Reason, Reply, Stage, UNFREEZE};
 use crate::spi_flash::chip_answers;
 
 /// Retry an erase up to `TRIES` times; the watchdog is kicked before each try.
@@ -150,6 +150,11 @@ impl<'a, D: Device> Engine<'a, D> {
             layout::Area::Boot => return Err(refuse(Reason::NotReady, 0)),
             _ => return Err(refuse(Reason::ReadOnly, 0)),
         };
+        // an image of the original firmware goes to FPGA slot A only
+        let original = chunk.flags & ORIGINAL != 0;
+        if original && flash != layout::Area::FpgaA {
+            return Err(refuse(Reason::ReadOnly, 0));
+        }
         let spec = areas::geometry(chunk.area);
         let start = chunk.start;
         let length = chunk.total_length;
@@ -186,6 +191,7 @@ impl<'a, D: Device> Engine<'a, D> {
             window_from: 0,
             block_erased: false,
             equal_image,
+            original,
             header: [0; HEADER_BYTES],
         })
     }
@@ -569,7 +575,8 @@ fn bounds(shape: Shape, size: u32, start: u32, length: u32) -> Result<(), Refuse
 }
 
 /// The form of the area, by the first bytes of the stream: the vectors of an app, the header of
-/// an own FPGA image.
+/// an own FPGA image. An FPGA image the host flags as original has no form the loader knows: a
+/// wrong one costs a slot the loader can write again.
 fn form_check(s: &Stream) -> Result<(), Refuse> {
     let ok = match s.shape {
         Shape::App => {
@@ -583,7 +590,7 @@ fn form_check(s: &Stream) -> Result<(), Refuse> {
             });
             formats::vectors_ok(sp, reset, s.length)
         }
-        Shape::Fpga => image::is_own_image(&s.header),
+        Shape::Fpga => s.original || image::is_own_image(&s.header),
         Shape::Drive => true,
     };
     if ok { Ok(()) } else { Err(refuse(Reason::NotReady, 0)) }

@@ -159,6 +159,8 @@ struct Stream {
     /// length and CRC: nothing is erased or programmed and the mark stays (README: a re-flash of
     /// the same image touches no flash).
     equal_image: bool,
+    /// The host flagged the stream as a part of the original firmware: no header of ours.
+    original: bool,
     /// The first bytes of an FPGA image (block 0), written last; also the APP vectors live here.
     header: [u8; HEADER_BYTES],
 }
