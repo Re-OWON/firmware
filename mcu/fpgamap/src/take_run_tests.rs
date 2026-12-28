@@ -2628,6 +2628,63 @@ fn fft_dropped_for_a_held_record_does_not_bind_another_record() {
     assert_eq!(run(&mut sh, &mut job, 9, 9000, FftSize::K16), (false, false));
 }
 
+/// The event list of a held record whose trigger lies outside the pan range of a centred record: a
+/// pan to a later frame reads the same samples again, so every entry keeps its time from the
+/// trigger. 99 UART frames at 9600 Bd from the trigger on, 10 ms/div, 50 kSa/s.
+#[test]
+fn a_pan_of_a_held_record_keeps_the_event_list_times() {
+    use scope_core::decode::{
+        job::{DecodeJob, Key},
+        menu::{BAUDS, DEFAULT, DecodeItem},
+        table::time_ps,
+    };
+    const BAUD: usize = 9600;
+    let ps_per_div = Tb::Ms10.ns() as i64 * 1000;
+    let started = Setup { tb: Tb::Ms10, h_pos_ps: -870 * ps_per_div / 100, ..setup() };
+    let acq = started.acq();
+    let d = acq.derive();
+    let rate = (d.rate_milli_sps() / 1000) as usize;
+    assert_eq!((rate, acq.split != 0), (50_000, true));
+    let level = |k: usize| {
+        let Some(after) = k.checked_sub(d.trig_sample as usize) else { return true };
+        let bit = after * BAUD / rate;
+        // start bit, 8 data bits from the least significant on, stop bit
+        bit >= 99 * 10 || (((bit / 10 * 37 % 256) << 1) | 0x200) >> (bit % 10) & 1 != 0
+    };
+    let lane: Vec<i8> = (0..65536).map(|k| if level(k) { 50 } else { -50 }).collect();
+    let baud = BAUDS.iter().position(|&b| b as usize == BAUD).expect("a baud of the menu") as u8;
+    let options = DecodeItem::Baud.put(DecodeItem::Decode.put(DEFAULT, 1), baud);
+    let rec = RecordView { split: acq.split_i16(), ..REC };
+    // the times of the first list page of the record shown with `s`
+    let list = |s: &Setup| -> Vec<i64> {
+        let win = scope_core::setup::display_window(s, &rec);
+        let key = Key::new(rec.gen, options, win, rate as u32).listing(s.depth);
+        let mut m = model_of(&started, [&lane, &record(1)]);
+        let (mut sh, _ro) = fresh();
+        let mut job = DecodeJob::new();
+        while let Some(read) = job.run_take(Some(key), 0) {
+            let reads = RunReads { decode: Some(read), ..Default::default() };
+            let run = RunRecord { setup: Some(s), view: rec };
+            assert_eq!(sh.start(&mut m, run, reads, 0, Holder::TakeLoop), Ok(false));
+            while sh.active() {
+                sh.poll(&mut m, Some(s), 0, rec, &mut job);
+            }
+            assert!(matches!(sh.outcome, Outcome::Spans { .. }), "{:?}", sh.outcome);
+        }
+        let page = job.remote_page(Some(0)).expect("the list is done");
+        assert_eq!(page.total, 99);
+        let time = |start| time_ps(page.offset + start, d.trig_sample, page.rate_milli_sps);
+        page.entries.iter().map(|e| time(e.start)).collect()
+    };
+    let times = list(&started);
+    assert_eq!(times[0], 0, "the first frame triggered");
+    // frame 65 to the screen centre
+    let to = Setup { h_pos_ps: -66_680_000_000, ..started };
+    let h_pos_ps = crate::start::pan(&started, &to, true, &rec).expect("a held record pans");
+    assert_eq!(h_pos_ps, to.h_pos_ps, "inside the pan range");
+    assert_eq!(list(&to), times);
+}
+
 /// A held roll that was stopped after 1000 of its 32K samples, decode on: a window before the
 /// written part ends the decode with an empty list in one run, and no later run reads for it. The
 /// window over the written part (panned there) then decodes that part.
