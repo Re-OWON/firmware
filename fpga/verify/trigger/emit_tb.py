@@ -9,6 +9,8 @@ from amaranth.back import verilog
 from hds307s.emit import Packed
 from hds307s.trigger import Trigger
 
+if len(sys.argv) != 2:
+    sys.exit("usage: %s OUTDIR" % sys.argv[0])
 out = sys.argv[1]
 os.makedirs(out, exist_ok=True)
 with open(os.path.join(out, "trigger.v"), "w") as f:
