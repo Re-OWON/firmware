@@ -41,17 +41,12 @@ impl<'a> LoaderPort<'a> {
     }
 
     /// One pass; Some = the image may be started at this address. A port that is not configured
-    /// (cable out, bus reset, suspend) drops the take. `drive_at_rest`: see `Load::poll`.
-    pub fn poll(
-        &mut self,
-        configured: bool,
-        chip: &mut Hardware,
-        drive_at_rest: bool,
-    ) -> Option<u32> {
+    /// (cable out, bus reset, suspend) drops the take.
+    pub fn poll(&mut self, configured: bool, chip: &mut Hardware) -> Option<u32> {
         if !configured {
             self.load.unplugged();
             return None;
         }
-        self.load.poll(&mut self.serial, chip, drive_at_rest)
+        self.load.poll(&mut self.serial, chip)
     }
 }

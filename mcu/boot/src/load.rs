@@ -125,13 +125,7 @@ impl<'a> Load<'a> {
 
     /// One pass: at most one line. While an answer waits no line is read, and the PC's next
     /// packets wait in the endpoint. Some = the image may be started at this address.
-    /// `drive_at_rest`: no drive command runs and no write of the PC waits for its judgement.
-    pub fn poll(
-        &mut self,
-        port: &mut impl Port,
-        chip: &mut impl Chip,
-        drive_at_rest: bool,
-    ) -> Option<u32> {
+    pub fn poll(&mut self, port: &mut impl Port, chip: &mut impl Chip) -> Option<u32> {
         if let Some(answer) = self.answer {
             if !port.write(answer.as_bytes()) {
                 return None;
@@ -142,7 +136,7 @@ impl<'a> Load<'a> {
             self.unread = 0..port.read(&mut self.packet);
         }
         while let Some(at) = self.unread.next() {
-            match self.feed(self.packet[at], chip, drive_at_rest) {
+            match self.feed(self.packet[at], chip) {
                 Some(Outcome::Start(entry)) => return Some(entry),
                 Some(Outcome::Answer(answer)) => {
                     self.answer = Some(answer);
@@ -155,7 +149,7 @@ impl<'a> Load<'a> {
     }
 
     /// One byte of the PC. A line ends at CR or LF; an empty one is ignored.
-    fn feed(&mut self, byte: u8, chip: &mut impl Chip, drive_at_rest: bool) -> Option<Outcome> {
+    fn feed(&mut self, byte: u8, chip: &mut impl Chip) -> Option<Outcome> {
         if byte != b'\r' && byte != b'\n' {
             if let Some(place) = self.line.get_mut(self.len) {
                 *place = byte;
@@ -190,7 +184,7 @@ impl<'a> Load<'a> {
                 self.take.cancel();
                 "RAMLOADX ok\r\n"
             }
-            Some(Row::Start) => match self.start(chip, drive_at_rest) {
+            Some(Row::Start) => match self.start(chip) {
                 Ok(entry) => return Some(Outcome::Start(entry)),
                 Err(refusal) => refusal,
             },
@@ -198,15 +192,11 @@ impl<'a> Load<'a> {
         Some(Outcome::Answer(answer))
     }
 
-    /// The entry address of a whole and good image. A refusal keeps the take: the PC may send
-    /// `RAMLOADGO` again once the drive is at rest.
-    fn start(&mut self, chip: &mut impl Chip, drive_at_rest: bool) -> Result<u32, &'static str> {
+    /// The entry address of a whole and good image.
+    fn start(&mut self, chip: &mut impl Chip) -> Result<u32, &'static str> {
         let Some(len) = self.take.image_len().filter(|_| self.take.complete()) else {
             return Err("ERR incomplete\r\n");
         };
-        if !drive_at_rest {
-            return Err("ERR drive busy\r\n");
-        }
         let header = loader_image::check(&mut self.image[..len as usize], |bytes| {
             let mut crc = Crc::start(chip);
             crc.feed(chip, bytes);

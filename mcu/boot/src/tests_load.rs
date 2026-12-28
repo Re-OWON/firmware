@@ -2,7 +2,7 @@
 //! answers, and a start only of a whole and good image.
 
 use crate::load::{Load, PACKET_BYTES, Port, Row, parse};
-use crate::tests::{Model, zlib};
+use crate::tests::{Flash, zlib};
 use console::{Action, Console, RamLoadCmd, S1W_MAX};
 use settings::loader_image::{CRC_AT, Header, LEN, LINK_ADDR, MAX_LEN};
 use std::{collections::VecDeque, format, string::String, vec, vec::Vec};
@@ -24,7 +24,12 @@ fn good_header() -> Header {
 
 /// An image with this header and the CRC that belongs to it.
 fn image_with(header: Header) -> Vec<u8> {
-    let mut image: Vec<u8> = (0..IMAGE_BYTES).map(|at| (at * 7 + at / 256) as u8).collect();
+    image_of(header, IMAGE_BYTES)
+}
+
+/// The same with `bytes` bytes, whatever the header says.
+fn image_of(header: Header, bytes: usize) -> Vec<u8> {
+    let mut image: Vec<u8> = (0..bytes).map(|at| (at * 7 + at / 256) as u8).collect();
     image[..LEN].copy_from_slice(&header.pack(0));
     let crc = zlib(&image);
     image[..LEN].copy_from_slice(&header.pack(crc));
@@ -74,12 +79,12 @@ impl Port for Wire {
 struct Pc<'a> {
     load: Load<'a>,
     wire: Wire,
-    chip: Model,
+    chip: Flash,
 }
 
 impl<'a> Pc<'a> {
     fn new(ram: &'a mut [u8; MAX_LEN]) -> Self {
-        Pc { load: Load::new(ram), wire: Wire::default(), chip: Model::new() }
+        Pc { load: Load::new(ram), wire: Wire::default(), chip: Flash::new() }
     }
 
     /// Sends `text` in packets of `size` bytes and polls until all of it is used up: the collected
@@ -89,7 +94,7 @@ impl<'a> Pc<'a> {
         let mut answers = vec![];
         // a line and its answer take two polls, a packet without a line end one
         for _ in 0..2 * text.len() + 2 {
-            if let Some(entry) = self.load.poll(&mut self.wire, &mut self.chip, true) {
+            if let Some(entry) = self.load.poll(&mut self.wire, &mut self.chip) {
                 return (answers, Some(entry));
             }
             answers.extend(
@@ -276,12 +281,12 @@ fn nothing_of_the_pc_before_is_left_after_an_unplug() {
     let mut ram = [RAM; MAX_LEN];
     let mut pc = Pc::new(&mut ram);
     pc.wire.to_unit.extend([b"NOPE\nRAMLOAD 3".to_vec(), b"00".to_vec()]);
-    pc.load.poll(&mut pc.wire, &mut pc.chip, true);
+    pc.load.poll(&mut pc.wire, &mut pc.chip);
     pc.wire.to_unit.clear(); // the endpoint of the bus reset is empty
     pc.load.unplugged();
     assert_eq!(pc.send("RAMLOADX\n", PACKET_BYTES), (vec!["RAMLOADX ok".into()], None));
     pc.wire.to_unit.push_back(b"RAMLO".to_vec());
-    pc.load.poll(&mut pc.wire, &mut pc.chip, true);
+    pc.load.poll(&mut pc.wire, &mut pc.chip);
     pc.load.unplugged();
     assert_eq!(pc.line("RAMLOAD 300"), "RAMLOAD ok");
 }
@@ -319,5 +324,22 @@ fn one_flipped_byte_of_the_image_is_not_started() {
             assert_eq!(answer, "ERR crc", "byte {at}");
         }
         // the header bytes before it have their own reasons; `line` refuses a start of any
+    }
+}
+
+/// Lengths at the top of the region and with every tail of a CRC word; the RAM behind a shorter
+/// image keeps what it held.
+#[test]
+fn an_image_of_any_length_up_to_the_region_is_taken_and_started() {
+    for length in [MAX_LEN, MAX_LEN - 1, MAX_LEN - 2, MAX_LEN - 3, MAX_LEN - 4] {
+        let header = Header { image_length: length as u32, ..good_header() };
+        let image = image_of(header, length);
+        let mut ram = [RAM; MAX_LEN];
+        let mut pc = Pc::new(&mut ram);
+        pc.take(&image);
+        let started = (vec![], Some(LINK_ADDR + ENTRY));
+        assert_eq!(pc.send("RAMLOADGO\n", PACKET_BYTES), started, "{length} bytes");
+        assert!(ram[..length] == image, "{length} bytes");
+        assert!(ram[length..].iter().all(|&byte| byte == RAM), "behind {length} bytes");
     }
 }

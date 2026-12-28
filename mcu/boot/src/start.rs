@@ -1,59 +1,12 @@
 //! Vector table, start-up code and the jump to the app. No interrupt is ever enabled here.
 
-#[cfg(not(feature = "swap"))]
 use boot::layout::APP_BASE;
-#[cfg(not(feature = "swap"))]
-use core::arch::asm;
-use core::arch::global_asm;
+use core::arch::{asm, global_asm};
+use settings::loader_image::{LINK_ADDR, MAX_LEN};
 
 // The reset stub, first code after reset: PA1 power hold, the Save-held slot failsafe, then
 // `boot_start`. Own source.
-#[cfg(not(feature = "swap"))]
 global_asm!(include_str!("reset_stub.S"), options(raw));
-
-// The installer and the restorer are entered by a bootloader, the original one with its 1 ms
-// SysTick interrupt running and PRIMASK 0, or by a reset through the interim page 0. All get the
-// core state of a reset: a pending interrupt would end in `fault`.
-#[cfg(feature = "swap")]
-global_asm!(
-    ".section .text,\"ax\"",
-    ".global program_entry",
-    ".type program_entry,%function",
-    ".thumb_func",
-    "program_entry:",
-    "    cpsid i",
-    "    movs r1, #0",
-    "    ldr r0, =0xE000E010", // SysTick CTRL
-    "    str r1, [r0]",
-    "    mvn r1, #0",
-    "    ldr r0, =0xE000E180", // NVIC ICER0-2: every line off
-    "    str r1, [r0]",
-    "    str r1, [r0, #4]",
-    "    str r1, [r0, #8]",
-    "    ldr r0, =0xE000E280", // NVIC ICPR0-2: nothing pending
-    "    str r1, [r0]",
-    "    str r1, [r0, #4]",
-    "    str r1, [r0, #8]",
-    "    ldr r0, =0xE000ED04", // ICSR: PENDSVCLR | PENDSTCLR
-    "    ldr r1, =0x0A000000",
-    "    str r1, [r0]",
-    "    dsb",
-    "    isb",
-    "    b.w boot_start",
-    ".ltorg",
-);
-
-// Where the two bootloaders look for the first two vectors of the restorer: ours at the app base,
-// the original one at its own.
-#[cfg(feature = "restore")]
-global_asm!(
-    ".section .app_vectors,\"a\"",
-    ".word _boot_stack_top",
-    ".word _boot_reset",
-    ".section .original_app_vectors,\"a\"",
-    ".word _boot_stack_top",
-    ".word _boot_reset",
-);
 
 // Vector table: SP, reset, 14 system exceptions (all end in `fault`: the watchdog resets). No
 // interrupt vectors. The reset stub branches to `boot_start`.
@@ -102,10 +55,8 @@ global_asm!(
     run = sym crate::run::run,
 );
 
-// The marker that tells the RAM loader this is our bootloader (boot::layout::is_ours): 8 bytes in
-// place behind the vector table (link.x, BOOT_MARKER_AT). Not in the installer and the
-// restorer: they run elsewhere.
-#[cfg(not(feature = "swap"))]
+// The marker that tells the RAM loader this is our bootloader: 8 bytes in
+// place behind the vector table (link.x, BOOT_MARKER_AT).
 global_asm!(
     ".section .boot_marker,\"a\"",
     ".word {first}",
@@ -114,9 +65,18 @@ global_asm!(
     second = const boot::layout::BOOT_MARKER[1],
 );
 
-#[cfg(not(feature = "swap"))]
-/// Start the app as after a reset: its stack pointer and its reset vector, nothing
-/// pending of ours. PRIMASK stays 1: the app masks interrupts first and unmasks them itself.
+// The RAM the loader image is linked for, as symbols: link.x asserts that it is free.
+global_asm!(
+    ".global _loader_ram_start, _loader_ram_end",
+    ".set _loader_ram_start, {start}",
+    ".set _loader_ram_end, {end}",
+    start = const LINK_ADDR,
+    end = const LINK_ADDR + MAX_LEN as u32,
+);
+
+/// Start the app with its stack pointer and its reset vector. It finds the clock at 120 MHz (8 MHz
+/// without a crystal), the watchdog running and no interrupt pending. PRIMASK stays 1: the app
+/// masks interrupts first and unmasks them itself.
 pub fn jump() -> ! {
     // SAFETY: APP_BASE is flash, always readable and word-aligned.
     let [stack, reset] = unsafe { (APP_BASE as *const [u32; 2]).read_volatile() };
@@ -134,7 +94,6 @@ pub fn jump() -> ! {
     }
 }
 
-#[cfg(feature = "rescue")]
 /// Start the RAM loader at `entry` (a Thumb address inside the image at `LINK_ADDR`). The image
 /// was checked (header, link address, CRC) and its entry sets up its own stack, vector table and
 /// clocks as its first action, so the bootloader only masks interrupts and branches; PRIMASK stays

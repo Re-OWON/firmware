@@ -265,15 +265,12 @@ dependencies = [
  "cortex-m",
  "critical-section",
  "drivers",
- "fat",
- "fpgamap",
  "gd32f3",
  "memloops",
  "settings",
  "usb-device",
  "usbd",
  "usbd-serial",
- "usbmsc",
 ]
 
 [[package]]
