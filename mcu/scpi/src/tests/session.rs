@@ -171,8 +171,8 @@ fn session_overflow_on_execute() {
     assert_eq!(t.errors(), [-400]);
 }
 
-/// Overflow while resuming: the message ends, the owner is cleared, -400 queued; what was written
-/// before the resume's mark stays (CDC: sent during the wait).
+/// Overflow while resuming: the message ends, the owner is cleared, -400 queued; what the message
+/// wrote before the resume's mark stays (CDC: sent during the wait).
 #[test]
 fn session_overflow_on_resume_clears_owner() {
     let mut t = Ts::new();

@@ -18,8 +18,8 @@ fn shown(e: &EventCounts) -> (u32, u32) {
     (e.fifo_underrun.min(SHOWN_MAX), e.stream_overrun.min(SHOWN_MAX))
 }
 
-/// The underrun sightings per read-out holder as `LOOP?` prints them (slots of
-/// `events::BY_NAMES`), each at most `BY_SHOWN_MAX`.
+/// The underrun sightings per read-out holder as `LOOP?` prints them (slots of `events::BY_NAMES`),
+/// each at most `BY_SHOWN_MAX`.
 fn underrun_by_shown(e: &EventCounts) -> [u32; BY_SLOTS] {
     e.underrun_by.map(|n| n.min(BY_SHOWN_MAX))
 }
@@ -282,8 +282,8 @@ mod tests {
             "%LOOP bus 1 30 186a0 31 32 33 fe00 ff00 41 42 43 44 45 46 47 48 49 4a 4b 2e 3 5 \
              0 0 2 0 0 4 0 0 1\r\n"
         );
-        // every field at its widest (0x8000_0000 = "-80000000") fits LINE_CAP: the `ev` tail is
-        // not cut
+        // every field at its widest (0x8000_0000 = "-80000000") fits LINE_CAP: the `ev` tail is not
+        // cut
         text(loop_status(&status(0x8000_0000, &passes(0x8000_0000, BINS - 2))));
     }
 

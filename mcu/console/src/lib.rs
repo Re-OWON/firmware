@@ -47,8 +47,9 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const HANG_MS: u32 = 25_000;
 
 /// Room for the longest accepted line: `RAMLOADW <8 hex offset> <256 hex digits>` is 274 B (a
-/// 256-byte SCPI program message `SCPI <msg>` is 261 B), 288 B leaves a margin. The buffer lives in
-/// main's stack frame: `RAMLOADW` carries 128 bytes per line.
+/// 256-byte SCPI program message `SCPI <msg>` is 261 B), 288 B leaves a margin. The buffer is the
+/// `line` field of `Console`, which the firmware keeps in a static slot (not on the stack):
+/// `RAMLOADW` carries 128 bytes per line.
 const LINE_MAX: usize = 288;
 
 /// Largest `RAMLOADW` payload (bytes per line).
@@ -73,7 +74,7 @@ pub struct Console {
     overflow: bool,
     /// The program message in `line` when the last byte ended a `SCPI <m>` line.
     message: Option<core::ops::Range<usize>>,
-    /// The terminal was open at the last `link` call (DTR of the CDC port).
+    /// The terminal state seen by the last `link` call: true = open (DTR of the CDC port).
     open: bool,
 }
 

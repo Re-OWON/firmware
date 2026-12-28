@@ -218,9 +218,8 @@ fn garbage_lines() {
     assert!(l.as_bytes().starts_with(b"ID Re:OWON HDS307S "), "a clean line after the random run");
 }
 
-/// CMD-34: a terminal closed in mid-line leaves half a line; the next terminal that opens (DTR
-/// rises) must not continue it. Without `link` the new line `ID?` read as `ID?ID?` (an unknown
-/// word).
+/// A terminal closed in mid-line leaves half a line; the next terminal that opens (DTR rises) must
+/// not continue it. Without `link` the new line `ID?` would read as `ID?ID?` (an unknown word).
 #[test]
 fn a_terminal_that_opens_drops_the_half_line_of_the_one_before() {
     let mut c = Console::new();

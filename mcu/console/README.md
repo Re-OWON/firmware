@@ -49,7 +49,7 @@ Every build (rescue set):
 | `FPGA?` | register 0x49 (1 = design up), the loaded image and the expected one; scope functions run only at `match` | `%FPGA` `FPGA 49 <hex> id <hex4> map_rev <n> build <hex4\|-> expect <hex4> <n> <match\|mismatch\|missing> bus <ctl>/<wt> image_kind <hex\|->` |
 | `S1ID?` | JEDEC id of the FPGA configuration flash | `%S1ID` |
 | `RELOAD`, `RELOAD A`, `RELOAD B` | the FPGA loads slot A or slot B (the failsafe copy); ends the held record, the acquisition starts again; the answer comes within `fpgamap::image::RETURN_MS` | `%RELOAD` `RELOAD <A\|B> <image as FPGA?> ACQ <outcome>`, `RELOAD failed no trigger` (nothing loaded), `RELOAD failed no image answers` (FPGA dead until a power cycle), `ERR RELOAD <why>` (nothing done) |
-| `S1CRC? <addr> <len>` | CRC-32 of an SPI1 range, hex numbers | `%S1CRC` |
+| `S1CRC? <addr> <len>` | CRC32 of an SPI1 range, hex numbers | `%S1CRC` |
 | `RAMLOAD <bytes>` | start taking a RAM-loader image of this many bytes into the staging buffer; the acquisition stops while a take runs and its on-screen trace freezes; a take drops after 5 s with no line | `RAMLOAD ok`, `ERR RAMLOAD <why>` |
 | `RAMLOADW <off> <hex bytes>` | the next line of the image: 1 to 128 bytes at byte offset `off` (hex), which must equal the bytes taken so far | `RAMLOADW ok`, `ERR RAMLOADW <why>` (not started, wrong offset, past the end) |
 | `RAMLOADX` | drop the image being taken; the scope then restarts. Without a take: nothing | `RAMLOADX ok` |
@@ -129,7 +129,7 @@ Builds with `debug-cmds` only:
 | `SHADOWM? <ch> stats <0\|1>` | statistics of the chosen measure types, three per page; Measure Source Math answers to either `<ch>` | `%SHMS` `take_run.rs` `meas_stats` |
 | `RDUMP? <ch> H`, `RDUMP? <ch> W`, `RDUMP? <ch> R <p>`, `RDUMP? <ch> D <p>` | a new take of the held record per call: header, written part, 128 codes of the record / of the display window | `record.rs` `dump_header`, `dump_written`, `dump_page`, or `ERR RDUMP <why>` |
 | `RTAKE? <1\|2\|12> <reps>` | 1 to 4 takes of the whole record; `same` = takes equal to the first | `record.rs` `rtake`, or `ERR RTAKE <why>` |
-| `SREAD? <sector> <page>` | 128 bytes of the USB drive's flash. The CRC-32 stands last: a cut line fails it | `SREAD s <sector> p <page> n 128 <hex> crc <hex8>` or `ERR SREAD <why>` |
+| `SREAD? <sector> <page>` | 128 bytes of the USB drive's flash. The CRC32 stands last: a cut line fails it | `SREAD s <sector> p <page> n 128 <hex> crc <hex8>` or `ERR SREAD <why>` |
 | `SHADOWF?`, `SHADOWF? <p>` | FFT summary of the newest finished FFT run; page p: 30 columns, 1 code = 1/64 octave of power | `pages.rs` `fft_summary`; `SHADOWF <p> <30 x code>`; `SHADOWF -` |
 | `SHADOWS? <p>` | trace spans the MCU computed, 10 plot columns per page; -128/127 = not drawn | `SHADOWS gen <g> <p> <top>/<bottom>,<top>/<bottom> ..` or `SHADOWS -` |
 | `SHADOWR? <p>` | 128 FFT input codes of the last `RAW` run | `SHADOWR gen <g> <p> <hex>` or `SHADOWR -` |

@@ -300,8 +300,8 @@ fn protocol_errors_stall() {
     assert_eq!(query(&mut t, 2, b"Q2", 4096), expected(2));
 }
 
-/// The first transfer of a message (no EOM) followed by a bad header: the started message goes
-/// with the refused transfer, the next command is executed alone.
+/// The first transfer of a message (no EOM) followed by a bad header: the started message goes with
+/// the refused transfer, the next command is executed alone.
 #[test]
 fn bad_header_drops_the_started_message() {
     let mut bad_tag = out_transfer(2, b"Q3", true).remove(0);
@@ -617,11 +617,11 @@ fn garbage_bulk_out() {
     assert_eq!(query(&mut t, 3, b"Q4", 4096), expected(4));
 }
 
-/// B: a short last packet loaded but not collected (abandoned read) is reported by
+/// A short last packet loaded but not collected (abandoned read) is reported by
 /// CHECK_ABORT_BULK_IN_STATUS and CHECK_CLEAR_STATUS (PENDING, D0 = 1) exactly while the endpoint
 /// FIFO holds it (`in_fifo_loaded`, read from the endpoint at the request): once drained, SUCCESS
-/// at once, with no callback in between (the old IN-complete flag was still set when the USB stack
-/// handled the next SETUP first).
+/// at once, with no callback in between (a flag set by the IN-complete callback would still be set
+/// when the USB stack handles the next SETUP first).
 #[test]
 fn loaded_short_packet_pending_while_in_fifo() {
     let mut t = T::new();
@@ -1137,11 +1137,11 @@ impl FwGlue {
     }
 }
 
-/// A unit run failed: `:DECode:DATA? 0` with a reply > OUTPUT_SIZE gave 4 read
-/// timeouts, 0 bytes, then -420. The suspended message kept Bulk-OUT NAKed (`can_receive`), so the
-/// host's REQUEST_DEV_DEP_MSG_IN never reached the flushed partial response. Through the fw glue
-/// order: the whole page arrives, only the last transfer has EOM, no error queued; the next query
-/// answers normally.
+/// A unit run failed: `:DECode:DATA? 0` with a reply > OUTPUT_SIZE gave 4 read timeouts, 0 bytes,
+/// then -420. The suspended message kept Bulk-OUT NAKed (`can_receive`), so the host's
+/// REQUEST_DEV_DEP_MSG_IN never reached the flushed partial response. Through the fw glue order:
+/// the whole page arrives, only the last transfer has EOM, no error queued; the next query answers
+/// normally.
 #[test]
 fn decode_page_streams_through_the_fw_glue_order() {
     let mut g = FwGlue::new(64); // 64 rows ~2.4 KB: three parts through the 1024 B buffer

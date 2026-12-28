@@ -1,6 +1,6 @@
 //! One engine, several transports (fw: USBTMC and the CDC console's `SCPI <msg>` lines): the
 //! refusal while a message is suspended and the output overflow rule live here once. Host tests:
-//! tests.rs (session_*).
+//! tests/session.rs (session_*).
 
 use crate::{Device, Error, Full, Output, Run, Scpi};
 

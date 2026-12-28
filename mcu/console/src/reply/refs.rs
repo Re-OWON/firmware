@@ -23,10 +23,9 @@ pub fn compare_tail(out: &mut Rec, shown: u8, refs: Result<u8, &str>) {
     }
 }
 
-/// `REF mask <shown>`, then per slot one of
-/// `[ R<n> CH<c> range <r> tb <t> probe <p> crc <crc>` | `R<n> -` | `R<n> format` |
-/// `R<n> lost]...`, then `[ ERR <why>]`; `slots` = the slots read before the first failure, `err` =
-/// that failure or the reason there is no store (`Missing::text`).
+/// `REF mask <shown>`, then per slot one of `[ R<n> CH<c> range <r> tb <t> probe <p> crc <crc>` |
+/// `R<n> -` | `R<n> format` | `R<n> lost]...`, then `[ ERR <why>]`; `slots` = the slots read before
+/// the first failure, `err` = that failure or the reason there is no store (`Missing::text`).
 pub fn query<'a>(mask: u8, slots: &'a [Slot], err: Option<&'a str>) -> impl ReplyText + 'a {
     line(move |out| {
         let _ = write!(out, "REF mask {mask:x}");
@@ -87,8 +86,8 @@ mod tests {
         text(query(0xf, &[w(), w(), w(), w()], Some("drive busy")));
     }
 
-    /// The REF? lines recorded at 43f683f31 (files test `ref_query_reply_lines_recorded`, files
-    /// still formatting), from the values those queries end with.
+    /// The REF? lines of a recorded session (the files crate test `ref_query_reply_lines_recorded`
+    /// formats the same lines), from the values those queries end with.
     #[test]
     fn recorded_lines() {
         let r3 = Ok((Info { source: 0, range: 10, tb: Tb::Us500, probe: 1 }, 0xab51_44bb));

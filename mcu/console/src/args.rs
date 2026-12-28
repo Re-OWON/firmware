@@ -44,7 +44,7 @@ pub(crate) fn hex(s: &[u8]) -> Option<u32> {
 /// The shared argument reader of the grammar: the words of an argument, split at each space.
 /// `strict` keeps empty words (two spaces = an empty word, which no number or name takes: `GEN`,
 /// `GEN MOD`, `SHADOWM?`); `loose` skips them. One non-generic reader for every multi-word argument
-/// (each `split` closure was its own iterator copy).
+/// (a `split` closure at every call site would be one more iterator copy in flash).
 #[derive(Clone)]
 pub(crate) struct Words<'a> {
     rest: Option<&'a [u8]>,
@@ -140,8 +140,8 @@ pub enum GenModCmd {
         dev_hz: u32,
         rate_dhz: u32,
     },
-    /// `BURST <cycles 1..65535> <period us | MANUAL>`: `period_us` None = manual start
-    /// (`GEN TRIG` / `*TRG`).
+    /// `BURST <cycles 1..65535> <period us | MANUAL>`: `period_us` None = manual start (`GEN TRIG`
+    /// / `*TRG`).
     Burst {
         cycles: u16,
         period_us: Option<u32>,
@@ -225,8 +225,8 @@ pub(crate) fn gen_mod_cmd(s: &[u8]) -> Option<GenModCmd> {
 
 /// `GEN`: `SIN`, `SQU` (no duty argument: 50 %), `RAMP` (`SYM`), `PULS` (`DUTY` / `RISE` / `FALL`),
 /// `ARB0..ARB15` built-in arbs, `FILE1..FILE8` the file ARB<n>.CSV, `BITS<p>` decode test pattern p
-/// (`scope_core::decode::patterns::PATTERNS`; not in the usage text); frequency in micro-Hz
-/// (`<Hz>` takes up to 6 decimals, 1 Hz..30 MHz); amplitude / offset at the load, `HZ` = High Z.
+/// (`scope_core::decode::patterns::PATTERNS`; not in the usage text); frequency in micro-Hz (`<Hz>`
+/// takes up to 6 decimals, 1 Hz..30 MHz); amplitude / offset at the load, `HZ` = High Z.
 #[cfg(feature = "debug-cmds")]
 pub(crate) fn gen_args(s: &[u8]) -> Option<scope_core::gen::Gen> {
     use scope_core::gen::{Gen, Load, Shape};
@@ -331,8 +331,7 @@ pub(crate) fn take_run_fft(s: &[u8]) -> Option<FftRequest> {
 static SELFCAL_CELLS: [[u8; 2]; 5] = [*b"LO", *b"HI", *b"BW", *b"AD", *b"MI"];
 
 /// A correction cell name: LO = 0, HI = 1, BW = 2 (the 20 MHz limit cell), AD = 3 (the match of the
-/// ADC halves; query
-/// only), MI = 4 (the centre), any case.
+/// ADC halves; query only), MI = 4 (the centre), any case.
 #[cfg(feature = "debug-cmds")]
 pub(crate) fn selfcal_cell(name: &[u8]) -> Option<scope_core::selfcal::Cell> {
     let i = SELFCAL_CELLS.iter().position(|n| same(name, n))?;
@@ -352,9 +351,9 @@ pub(crate) fn selfcal_set(s: &[u8]) -> Option<SelfcalCmd> {
     it.end().then_some(SelfcalCmd::Set { ch, range, end, code })
 }
 
-/// `FFT 1..` arguments as the view config: window, source 1 CH1 / 2 CH2 / 3 Math / 4 CH1+CH2
-/// (CH1 takes the first turn), size code 0..4 (4 = 16K), zoom, start bin 0..8191, mode N / A / M,
-/// avg_k, linear, marker, ref_code, gain.
+/// `FFT 1..` arguments as the view config: window, source 1 CH1 / 2 CH2 / 3 Math / 4 CH1+CH2 (CH1
+/// takes the first turn), size code 0..4 (4 = 16K), zoom, start bin 0..8191, mode N / A / M, avg_k,
+/// linear, marker, ref_code, gain.
 #[cfg(feature = "debug-cmds")]
 pub(crate) fn fft_view(s: &[u8]) -> Option<Fft> {
     let mut it = Words::loose(s);
@@ -396,8 +395,8 @@ pub(crate) fn fft_view(s: &[u8]) -> Option<Fft> {
     })
 }
 
-/// The data of a `RAMLOADW` line: 2..=2 * RAMLOADW_MAX hex digits, an even count
-/// (`ram_load_write` makes no other).
+/// The data of a `RAMLOADW` line: 2..=2 * RAMLOADW_MAX hex digits, an even count (`ram_load_write`
+/// makes no other).
 #[derive(Clone, Copy)]
 pub struct RamLoadData<'a>(&'a [u8]);
 
@@ -413,8 +412,8 @@ impl RamLoadData<'_> {
     }
 }
 
-/// `RAMLOADW` arguments `<hex offset> <2..256 hex digits>`: the next line of the image, `offset`
-/// in bytes. In every build (the RAM loader is the rescue feature).
+/// `RAMLOADW` arguments `<hex offset> <2..256 hex digits>`: the next line of the image, `offset` in
+/// bytes. In every build (the RAM loader is the rescue feature).
 pub(crate) fn ram_load_write(s: &[u8]) -> Option<RamLoadCmd<'_>> {
     let i = s.iter().position(|&b| b == b' ')?;
     let (off, data) = (hex(&s[..i])?, &s[i + 1..]);

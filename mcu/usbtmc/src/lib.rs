@@ -85,7 +85,7 @@ pub enum MessageStart {
     Nothing,
     /// The message ran.
     Started,
-    /// The message ran and an unread response was dropped before it (the glue queues -410).
+    /// The message ran and an unread response is dropped before it (the glue queues -410).
     DroppedUnread,
 }
 
@@ -132,23 +132,22 @@ enum Phase {
 enum BulkIn {
     Nothing,
     Transfer(Tx),
-    /// The last transfer ended, or was aborted, on a full packet: a ZLP terminates it.
+    /// The last transfer ends (or is aborted) on a full packet: a ZLP terminates it.
     Terminator,
 }
 
 /// Bulk-OUT: DEV_DEP_MSG_OUT transfers are assembled into the input buffer; a transfer with EOM
 /// completes a program message, which the main loop executes into the output buffer (`respond`, and
 /// `resume` while it is suspended; `flush` sends a partial response meanwhile).
-/// REQUEST_DEV_DEP_MSG_IN arms one Bulk-IN transfer
-/// (DEV_DEP_MSG_IN header + data + alignment). A reply is one transfer with EOM (up to the
-/// request's TransferSize): data lengths 49..52 mod 64 (header + data + alignment = a packet
-/// multiple) are not split. A transfer whose total length is a multiple of 64 bytes is terminated
-/// by a zero-length packet (USBTMC 3.3; `in_packet` returns it after the last full packet,
-/// `in_sent` arms it). Every transfer is shorter than one Linux URB (`new`). A request
-/// with nothing to answer (the message had no query) gets an empty EOM transfer and the glue queues
-/// -420, instead of a host timeout; behind a flushed part that was the whole response the empty EOM
-/// transfer is its end, without -420. A new message while a response is unread drops it (glue
-/// queues -410, 488.2 6.3.2.3).
+/// REQUEST_DEV_DEP_MSG_IN arms one Bulk-IN transfer (DEV_DEP_MSG_IN header + data + alignment). A
+/// reply is one transfer with EOM (up to the request's TransferSize): data lengths 49..52 mod 64
+/// (header + data + alignment = a packet multiple) are not split. A transfer whose total length is
+/// a multiple of 64 bytes is terminated by a zero-length packet (USBTMC 3.3; `in_packet` returns it
+/// after the last full packet, `in_sent` arms it). Every transfer is shorter than one Linux URB
+/// (`new`). A request with nothing to answer (the message had no query) gets an empty EOM transfer
+/// and the glue queues -420, instead of a host timeout; behind a flushed part that is the whole
+/// response the empty EOM transfer is its end, without -420. A new message while a response is
+/// unread drops it (glue queues -410, 488.2 6.3.2.3).
 ///
 /// Interrupt-IN (USB488 3.4): READ_STATUS_BYTE answers on it with [0x80 | bTag, STB]; no SRQ (SR0),
 /// no REN (RL0), no TRIGGER (DT0). The request (answered inside the USB stack's poll) stores its
@@ -236,8 +235,8 @@ impl<const IN: usize, const OUT: usize> Tmc<IN, OUT> {
     /// False while a received message waits for execution: the glue leaves Bulk-OUT unread (NAK)
     /// until then. A flushing message (suspended on a full output buffer) takes Bulk-OUT again
     /// while no request waits: its partial response leaves only on the host's
-    /// REQUEST_DEV_DEP_MSG_IN, which a NAKed Bulk-OUT never delivered (unit: 0 bytes, 4 read
-    /// timeouts). A new message there interrupts it (`bulk_out`).
+    /// REQUEST_DEV_DEP_MSG_IN, which a NAKed Bulk-OUT never delivers: the host reads time out. A
+    /// new message there interrupts it (`bulk_out`).
     pub fn can_receive(&self) -> bool {
         match self.state.phase {
             Phase::Idle | Phase::Receiving(_) | Phase::Cleared => true,
@@ -248,7 +247,7 @@ impl<const IN: usize, const OUT: usize> Tmc<IN, OUT> {
 
     /// One Bulk-OUT packet (`pkt.len() < PACKET` = short packet, end of transfer).
     ///
-    /// While a device clear is untaken (`take_cleared`) the packet is dropped: it was sent before
+    /// While a device clear is untaken (`take_cleared`) the packet is dropped: it comes from before
     /// the clear, the host sends nothing until CHECK_CLEAR_STATUS answers SUCCESS (USBTMC 4.2.1.6,
     /// HYPOTHESIS: from the spec text; no unit capture of the order) and the glue reads Bulk-OUT
     /// empty before it takes the flag.
@@ -337,7 +336,7 @@ impl<const IN: usize, const OUT: usize> Tmc<IN, OUT> {
         overrun
     }
 
-    /// Starts the response of the current message. True = an unread response was dropped (the glue
+    /// Starts the response of the current message. True = an unread response is dropped (the glue
     /// queues -410).
     fn begin_response(&mut self) -> bool {
         let unread = self.message_available() || matches!(self.state.bulk_in, BulkIn::Transfer(_));
@@ -534,17 +533,17 @@ impl<const IN: usize, const OUT: usize> Tmc<IN, OUT> {
     }
 
     /// Bulk-IN data still owed to the host after an abort/clear: the ZLP to load, or a packet in
-    /// the endpoint FIFO (`in_fifo_loaded`: the glue reads the endpoint's own state at the request;
-    /// B: a flag cleared by the IN-complete callback was stale when the USB stack handled the SETUP
-    /// first). An abort/clear does not withdraw a loaded packet: CHECK_*_STATUS reports it
-    /// (PENDING, D0 = 1) and the host drains it (USBTMC 4.2.1.5/4.2.1.7), so no stale packet meets
-    /// the next bTag.
+    /// the endpoint FIFO (`in_fifo_loaded`: the glue reads the endpoint's own state at the request:
+    /// a flag cleared by the IN-complete callback can still be set when the USB stack handles the
+    /// next SETUP first). An abort/clear does not withdraw a loaded packet: CHECK_*_STATUS reports
+    /// it (PENDING, D0 = 1) and the host drains it (USBTMC 4.2.1.5/4.2.1.7), so no stale packet
+    /// meets the next bTag.
     fn in_pending(&self, in_fifo_loaded: bool) -> bool {
         matches!(self.state.bulk_in, BulkIn::Terminator) || in_fifo_loaded
     }
 
     /// Drops the running Bulk-IN transfer and every unsent response byte; a ZLP follows when
-    /// packets already went out and the last one was full.
+    /// packets have gone out and the last one is full.
     fn drop_output(&mut self) {
         if let BulkIn::Transfer(tx) = self.state.bulk_in {
             self.state.tx_bytes_last = tx.sent.saturating_sub(HEADER).min(tx.n) as u32;
@@ -574,8 +573,8 @@ impl<const IN: usize, const OUT: usize> Tmc<IN, OUT> {
         if in_progress.is_none() {
             buf[1] = last_tag;
         }
-        // a transfer that ended with EOM was the whole response: a message received since then is
-        // not part of it and stays
+        // a transfer that ends with EOM is the whole response: a message received since then is not
+        // part of it and stays
         if !aborted || (running.is_none() && !self.state.eom_owed) {
             return;
         }
@@ -690,7 +689,7 @@ impl<const IN: usize, const OUT: usize> Tmc<IN, OUT> {
     }
 }
 
-/// The output buffer takes no more: nothing of the write was appended.
+/// The output buffer takes no more: nothing of the write is appended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Full;
 

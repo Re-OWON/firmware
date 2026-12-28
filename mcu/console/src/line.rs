@@ -6,8 +6,8 @@ use core::fmt::Write;
 
 /// Reply line capacity incl. "\r\n", the one place that states it. The longest reply is `LOOP?`
 /// with every field at its maximum (reply/loop_stat.rs `loop_status_record_and_worst_case`); a
-/// larger `Line` pushes the stack frames of its users over the 1 KB frame gate of the build
-/// checks. A longer reply is split into several queries.
+/// larger `Line` pushes the stack frames of its users over the 1 KB frame gate of the build checks.
+/// A longer reply is split into several queries.
 pub const LINE_CAP: usize = 336;
 
 /// Ends a reply cut at LINE_CAP: `~` glued to the last token (a cut number never parses) + the line
@@ -57,8 +57,8 @@ impl Line {
         }
     }
     /// Writes the reply `r` at the end of the line.
-    // Inlined: the code of a reply stays under its own `console::reply` name
-    // (cold: mcu/README.md, flash placement).
+    // Inlined: the code of a reply stays under its own `console::reply` name (cold: mcu/README.md,
+    // flash placement).
     #[inline(always)]
     pub fn say(&mut self, r: impl ReplyText) {
         r.write(self);

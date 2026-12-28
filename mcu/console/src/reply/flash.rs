@@ -9,7 +9,7 @@ pub fn s1id(id: u32) -> impl ReplyText {
     move |out: &mut Line| raw::put_words(out, "S1ID", &[id])
 }
 
-/// `S1CRC <CRC-32>` as the record `%S1CRC <crc>` (one word token: signed hex without leading zeros,
+/// `S1CRC <CRC32>` as the record `%S1CRC <crc>` (one word token: signed hex without leading zeros,
 /// see raw.rs).
 pub fn s1crc(crc: u32) -> impl ReplyText {
     move |out: &mut Line| raw::put_words(out, "S1CRC", &[crc])
@@ -42,7 +42,7 @@ pub enum Sread<'a> {
     NoFlash,
     DriveBusy,
     ReadFailed,
-    /// The page read: `sector`, `page` and its bytes (SREAD_PAGE = 128), `crc` = CRC-32 of the
+    /// The page read: `sector`, `page` and its bytes (SREAD_PAGE = 128), `crc` = CRC32 of the
     /// bytes.
     Page {
         sector: u16,

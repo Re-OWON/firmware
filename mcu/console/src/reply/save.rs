@@ -33,8 +33,8 @@ mod tests {
         assert_eq!(text(plain("IMAGE3.BMP", "No drive", 0)), "SAVE IMAGE3.BMP No drive ms 0\r\n");
     }
 
-    /// The SAVE lines recorded at 43f683f31 (files crate tests `*_save_reply_lines_recorded`, files
-    /// still formatting), from the values those saves end with.
+    /// The SAVE lines of a recorded session (the files crate tests `*_save_reply_lines_recorded`
+    /// format the same lines), from the values those saves end with.
     #[test]
     fn recorded_lines() {
         assert_eq!(text(bytes("WAVE6.CSV", "Busy", 0, 0)), "SAVE WAVE6.CSV Busy ms 0 bytes 0\r\n");

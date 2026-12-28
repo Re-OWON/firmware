@@ -1,5 +1,5 @@
-//! Reset cause of the app start: the GD32F303
-//! RCU_RSTSCK flags, decoded to the suffix of the console `UP?` reply (`UP ms <n> reset <cause>`).
+//! Reset cause of the app start: the GD32F303 RCU_RSTSCK flags, decoded to the suffix of the
+//! console `UP?` reply (`UP ms <n> reset <cause>`).
 
 use core::fmt::{self, Write};
 

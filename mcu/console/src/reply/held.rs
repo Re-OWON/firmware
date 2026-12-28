@@ -15,7 +15,7 @@ pub fn mask_status(mode: &str, tested: u32, failed: u32, stop: bool) -> impl Rep
 /// `ETS?` as the record `%ETS <state> <filled> <total> <fed> <rejected> <hist>...` (one word per
 /// entry): `ETS state <off|fill|lock|timeout> bins <filled>/<total> fed <n> rejected <n> hist <h0>
 /// .. <h19>` (scope-core hold::Hold::ets_report: the trigger lane's bins, the records fed /
-/// rejected since ETS was chosen, the residue histogram skip mod ratio in 20 entries since the last
+/// rejected since ETS began, the residue histogram skip mod ratio in 20 entries since the last
 /// clear).
 pub fn ets_status<'a>(
     state: &'a str,
@@ -68,16 +68,16 @@ pub struct DecodeStatus<'a> {
 
 /// The record `%DECODE <on> <held> <done> <n> <err> <baud> <input> <proto name> <state> <why> <fed>
 /// <span> <takes> <live> <age set> <age>` then the entries (UART: one word per byte, <= 16; other
-/// protocols: kind | fault << 8 and value per entry, <= 8; the host decoder prints the
-/// text: The tail `live <n> age <ms|->` (live decodes finished, ms since the last) follows `takes`.
+/// protocols: kind | fault << 8 and value per entry, <= 8; the host decoder prints the text: The
+/// tail `live <n> age <ms|->` (live decodes finished, ms since the last) follows `takes`.
 /// `DECODE on|off held <0|1> done <0|1> n <n> err <n> baud <b> input CH1|CH2 first <hex bytes, up
 /// to 16, '-' if none> state idle|range|decode|done why <-|off|hold|nosetup|peak|inputoff> at
-/// <fed>/<span> takes <n>` for UART (the host decoder's text). Another
-/// protocol adds `proto I2C|SPI|CAN|LIN` after the input and writes `first` as up to 8
-/// space-separated kind tokens (`decode::text::entry_token`: tag + hex value, "!" = the entry has a
-/// fault), e.g. `... baud 125000 input CH1 proto CAN first ID100 C04 CK1A5F! state done ...`; the
-/// input is `CH1+CH2` / `CH2+CH1` (SCL / CLK first) for I2C / SPI, the baud 0 there; `n` and `err`
-/// count all entries / faulty ones.
+/// <fed>/<span> takes <n>` for UART (the host decoder's text). Another protocol adds
+/// `proto I2C|SPI|CAN|LIN` after the input and writes `first` as up to 8 space-separated kind
+/// tokens (`decode::text::entry_token`: tag + hex value, "!" = the entry has a fault), e.g.
+/// `... baud 125000 input CH1 proto CAN first ID100 C04 CK1A5F! state done ...`; the input is
+/// `CH1+CH2` / `CH2+CH1` (SCL / CLK first) for I2C / SPI, the baud 0 there; `n` and `err` count all
+/// entries / faulty ones.
 pub fn decode_status<'a>(s: &'a DecodeStatus<'a>) -> impl ReplyText + 'a {
     use scope_core::decode::menu::Protocol;
     raw::rec("DECODE", move |r| {
