@@ -3000,12 +3000,7 @@ fn decode_off_uart_off_round_trip_by_keys() {
         // Decode, Input, and Setup when the protocol has something to set up
         let setup = !matches!(
             protocol_of(&m),
-            Protocol::I2c
-                | Protocol::Dmx
-                | Protocol::OneWire
-                | Protocol::Nec
-                | Protocol::Ws2812
-                | Protocol::Dali
+            Protocol::I2c | Protocol::Dmx | Protocol::OneWire | Protocol::Nec | Protocol::Dali
         );
         assert_eq!(open_titles(&m).len(), 2 + usize::from(setup), "on menu");
     }

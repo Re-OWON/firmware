@@ -976,6 +976,46 @@ mod tests {
         assert_eq!(bus_rate(o), 0);
     }
 
+    /// RGBW LEDs = NEC field + bits 13 and 14; the words stored without them read as before, with
+    /// RGB LEDs.
+    #[test]
+    fn rgbw_leds_are_the_nec_field_with_bits_13_and_14() {
+        for (word, p) in
+            [(0x1C0C, Protocol::Nec), (0x3C0C, Protocol::Ws2812), (0x5C0C, Protocol::Dali)]
+        {
+            let o = DecodeOptions::unpack(word);
+            assert_eq!(o, with_protocol(DEFAULT, p));
+            assert_eq!((o.led, o.pack()), (LedType::Rgb, word));
+        }
+        let rgb = DecodeItem::Decode.put(DEFAULT, 10);
+        let rgbw = DecodeItem::Led.put(rgb, 1);
+        assert_eq!((DecodeItem::Led.options(), DecodeItem::Led.get(rgbw)), (2, 1));
+        assert_eq!(rgbw, DecodeOptions { led: LedType::Rgbw, ..rgb });
+        assert_eq!((rgb.pack(), rgbw.pack()), (0x3C0D, 0x7C0D));
+        assert_eq!(DecodeOptions::unpack(0x7C0D), rgbw);
+        // Off and On again keeps the LED type, another protocol in between does not
+        assert_eq!(DecodeItem::Decode.put(DecodeItem::Decode.put(rgbw, 0), 10), rgbw);
+        for p in Protocol::ALL.iter().filter(|&&p| p != Protocol::Ws2812) {
+            assert_eq!(with_protocol(rgbw, *p), with_protocol(rgb, *p));
+            assert_eq!(with_protocol(with_protocol(rgbw, *p), Protocol::Ws2812).led, LedType::Rgb);
+        }
+    }
+
+    /// The bus row names the LED type; an RGBW LED is its 8 digits in every format.
+    #[test]
+    fn rgbw_leds_label_and_text() {
+        let o = DecodeItem::Led.put(with_protocol(DEFAULT, Protocol::Ws2812), 1);
+        assert_eq!(text_of(|s| label(s, o)), "WS2812 RGBW");
+        for (value, digits) in [(0xFF80_0AC3, "FF800AC3"), (0x0000_0001, "00000001")] {
+            let led = Entry::new(Kind::LedRgbw, 0, 3, value, Fault::None);
+            for format in [Format::Hex, Format::Ascii, Format::Dec] {
+                assert_eq!(text_of(|s| entry_text(s, &led, format)), digits);
+            }
+        }
+        let led = Entry::new(Kind::LedRgbw, 0, 3, 0xFF80_0AC3, Fault::None);
+        assert_eq!(text_of(|s| entry_token(s, &led)), "LWFF800AC3");
+    }
+
     #[test]
     fn new_protocols_round_trip_and_label() {
         for (i, p) in Protocol::ALL.iter().enumerate() {

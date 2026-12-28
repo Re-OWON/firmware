@@ -9,7 +9,7 @@ use crate::decode::dmx::Dmx;
 use crate::decode::i2c::I2c;
 use crate::decode::level::Threshold;
 use crate::decode::lin::Lin;
-use crate::decode::list::{EntryList, MAX_ENTRIES};
+use crate::decode::list::{EntryList, Kind, MAX_ENTRIES};
 use crate::decode::modbus::Modbus;
 use crate::decode::nec::Nec;
 use crate::decode::onewire::OneWire;
@@ -18,7 +18,7 @@ use crate::decode::uart::Uart;
 use crate::decode::ws2812::Ws2812;
 use crate::decode::{
     self,
-    menu::{DecodeOptions, Format, Protocol},
+    menu::{DecodeOptions, Format, LedType, Protocol},
 };
 
 #[path = "../../../testdata/garbage.rs"]
@@ -56,6 +56,21 @@ fn lane(rng: &mut garbage::Lcg, n: usize, scale: u32) -> Vec<u16> {
         for _ in 0..run.min(n - v.len()) {
             v.push(level(hi));
         }
+        hi = !hi;
+    }
+    v
+}
+
+/// One lane with the timing of an LED strip at `rate` samples/s: runs of up to 1.5 us, one in 100
+/// up to 150 us (a reset), so that whole LEDs come out.
+fn strip_lane(rng: &mut garbage::Lcg, n: usize, rate: u32) -> Vec<u16> {
+    let samples_per_us = (rate / 1_000_000).max(1);
+    let mut v = Vec::with_capacity(n);
+    let mut hi = false;
+    while v.len() < n {
+        let longest_us = if rng.chance(100) { 100 } else { 1 };
+        let run = 1 + rng.below(longest_us * samples_per_us * 3 / 2) as usize;
+        v.resize((v.len() + run).min(n), level(hi));
         hi = !hi;
     }
     v
@@ -99,6 +114,7 @@ fn garbage_decoders() {
     // ROUNDS per protocol; `built` = rounds whose config the decoder accepted: [uart, i2c, spi,
     // can, lin, dmx, onewire, nec, modbus, ws2812, dali]
     let mut built = [0u32; 11];
+    let mut rgbw_leds = 0;
     for (k, &p) in Protocol::ALL.iter().enumerate() {
         garbage::run("decoders", 0xDEC0_0001 + k as u32, garbage::ROUNDS, |rng, _| {
             let o: DecodeOptions = decode::menu::with_protocol(DecodeOptions::unpack(rng.u16()), p);
@@ -165,9 +181,18 @@ fn garbage_decoders() {
                     }
                 }
                 Protocol::Ws2812 => {
-                    if let Ok(mut d) = Ws2812::new(rate, th[0]) {
+                    if let Ok(d) = Ws2812::new(rate, th[0]) {
                         built[9] += 1;
-                        one_lane(rng, n, scale, |c| d.feed_pops(&mut list, c));
+                        let mut d = d.with_led(*rng.pick(&[LedType::Rgb, LedType::Rgbw]));
+                        let rec = if rng.chance(2) {
+                            lane(rng, n, scale)
+                        } else {
+                            strip_lane(rng, n, rate)
+                        };
+                        feed_pops(rng, &rec, |c| d.feed_pops(&mut list, c));
+                        d.finish(&mut list);
+                        let rgbw = list.entries().iter().filter(|e| e.kind == Kind::LedRgbw);
+                        rgbw_leds += rgbw.count();
                     }
                 }
                 Protocol::Dali => {
@@ -183,9 +208,10 @@ fn garbage_decoders() {
     }
     std::eprintln!(
         "garbage test: decoders built per protocol [uart i2c spi can lin dmx 1wire nec modbus \
-         ws2812 dali]: {built:?}"
+         ws2812 dali]: {built:?}, RGBW LEDs: {rgbw_leds}"
     );
     assert!(built.iter().all(|&b| b > 0), "a protocol never ran: {built:?}");
+    assert!(rgbw_leds > 0, "no record held a whole RGBW LED");
 }
 
 fn one_lane(rng: &mut garbage::Lcg, n: usize, scale: u32, each: impl FnMut(&[u16])) {

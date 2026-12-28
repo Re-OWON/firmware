@@ -192,10 +192,14 @@ mod tests {
     }
 
     fn run_at(rate: u32, runs: &[(bool, u32)], chunk: usize) -> Vec<Entry> {
+        run_led(LedType::Rgb, rate, runs, chunk)
+    }
+
+    fn run_led(led: LedType, rate: u32, runs: &[(bool, u32)], chunk: usize) -> Vec<Entry> {
         let p = pops(runs, 1_000_000_000 / rate);
         let mut r = Range::new();
         r.add_pops(&p);
-        let mut d = Ws2812::new(rate, r.threshold().unwrap()).unwrap();
+        let mut d = Ws2812::new(rate, r.threshold().unwrap()).unwrap().with_led(led);
         let mut l = EntryList::new();
         for c in p.chunks(chunk) {
             d.feed_pops(&mut l, c);
@@ -226,6 +230,56 @@ mod tests {
         // low of 8 samples is not part of the LED
         assert_eq!((e[0].start, e[0].end()), (600, 600 + 24 * 12 - 8 - 1));
         assert_eq!(e[1].start, 600 + 24 * 12);
+    }
+
+    /// The first `n` bits of an RGBW LED of colour 0xRRGGBBWW: G, R, B, W, MSB first, with the
+    /// pulses of an SK6812.
+    fn rgbw_bits(out: &mut Vec<(bool, u32)>, colour: u32, n: u32) {
+        let [r, g, b, w] = colour.to_be_bytes();
+        let wire = u32::from_be_bytes([g, r, b, w]);
+        for k in (32 - n..32).rev() {
+            let (high, low) = if wire >> k & 1 != 0 { (600, 600) } else { (300, 900) };
+            out.extend([(true, high), (false, low)]);
+        }
+    }
+
+    #[test]
+    fn three_rgbw_leds_decode_to_their_colours() {
+        let leds = [0x1234_5678, 0xFF80_0AC3, 0x0000_0001];
+        let mut r = vec![(false, 60_000)];
+        for c in leds {
+            rgbw_bits(&mut r, c, 32);
+        }
+        r.push((false, 60_000));
+        let e = run_led(LedType::Rgbw, 10_000_000, &r, 77);
+        assert_eq!(vals(&e), leds.map(|c| (Kind::LedRgbw, c, Fault::None)));
+        // 600 samples of reset low, then 32 bits of 1.2 us (12 samples); the last bit of the first
+        // LED is a 0: its low of 9 samples is not part of the LED
+        assert_eq!((e[0].start, e[0].end()), (600, 600 + 32 * 12 - 9 - 1));
+        assert_eq!(e[1].start, 600 + 32 * 12);
+    }
+
+    /// The bits of an LED that the reset cuts off are one `Error`, 24 of them too (an RGB LED is
+    /// whole with these), and the next frame reads from its first bit.
+    #[test]
+    fn a_frame_that_ends_inside_an_rgbw_led_is_one_error() {
+        for n in [1, 24, 31] {
+            let mut r = vec![(false, 60_000)];
+            rgbw_bits(&mut r, 0x1234_5678, 32);
+            rgbw_bits(&mut r, 0xFFFF_FFFF, n);
+            r.push((false, 60_000));
+            rgbw_bits(&mut r, 0x9ABC_DEF0, 32);
+            r.push((false, 60_000));
+            assert_eq!(
+                vals(&run_led(LedType::Rgbw, 10_000_000, &r, 123)),
+                [
+                    (Kind::LedRgbw, 0x1234_5678, Fault::None),
+                    (Kind::Error, 0, Fault::Framing),
+                    (Kind::LedRgbw, 0x9ABC_DEF0, Fault::None)
+                ],
+                "{n} bits"
+            );
+        }
     }
 
     #[test]
