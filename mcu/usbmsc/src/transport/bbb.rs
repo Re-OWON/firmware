@@ -69,8 +69,8 @@ enum State {
     DataTransferToHostEnding,
     /// Device actively reads data from host
     DataTransferFromHost,
-    /// Device has read `dCBWDataTransferLength` of data from the host and now waits for status
-    /// from user
+    /// Device has read `dCBWDataTransferLength` of data from the host and now waits for status from
+    /// user
     DataTransferFromHostStatusAwait,
     /// User has set the status before all `dCBWDataTransferLength` of data has been read
     DataTransferFromHostEnding,
@@ -98,8 +98,8 @@ type BulkOnlyTransportResult<T> = Result<T, TransportError<BulkOnlyError>>;
 /// Bulk Only Transport
 ///
 /// All data goes through an underlying IO buffer in both directions.
-/// During a Data Transfer, data could be read or written via [read_data], [write_data]
-/// and [try_write_data_all] methods.
+/// During a Data Transfer, data could be read or written via [read_data], [write_data] and
+/// [try_write_data_all] methods.
 ///
 /// [read_data]: crate::transport::bbb::BulkOnly::read_data
 /// [write_data]: crate::transport::bbb::BulkOnly::write_data
@@ -168,9 +168,9 @@ where
 
     /// Sets a `status` of the current command
     ///
-    /// This method doesn't try to send a status immediately. However, all further
-    /// writes to the IO buffer won't succeed. The transport will try to send all
-    /// contents of the buffer before `CSW`.
+    /// This method doesn't try to send a status immediately. However, all further writes to the IO
+    /// buffer won't succeed. The transport will try to send all contents of the buffer before
+    /// `CSW`.
     ///
     /// # Panics
     /// Panics if called during any but a Data Transfer state. Usually, this means an error in
@@ -203,8 +203,7 @@ where
     /// * `dst` - buffer, to read bytes into
     ///
     /// # Errors
-    /// Returns [BulkOnlyError::InvalidState] if called
-    /// during any but OUT Data Transfer state.
+    /// Returns [BulkOnlyError::InvalidState] if called during any but OUT Data Transfer state.
     ///
     /// [BulkOnlyError::InvalidState]: crate::transport::bbb::BulkOnlyError::InvalidState
     pub fn read_data(&mut self, dst: &mut [u8]) -> BulkOnlyTransportResult<usize> {
@@ -246,8 +245,7 @@ where
     /// * `src` - bytes to write
     ///
     /// # Errors
-    /// Returns [BulkOnlyError::InvalidState] if called
-    /// during any but IN Data Transfer state.
+    /// Returns [BulkOnlyError::InvalidState] if called during any but IN Data Transfer state.
     ///
     /// [BulkOnlyError::InvalidState]: crate::transport::bbb::BulkOnlyError::InvalidState
     pub fn write_data(&mut self, src: &[u8]) -> BulkOnlyTransportResult<usize> {
@@ -363,9 +361,9 @@ where
 
         let bytes_read = self.read_packet()?;
 
-        // Spec. 6.2.1: a CBW is one transfer of exactly CBW_LEN bytes. The transfer ends with
-        // a short packet (CBW_LEN is no multiple of a bulk packet size, so a full packet never
-        // ends it exactly).
+        // Spec. 6.2.1: a CBW is one transfer of exactly CBW_LEN bytes. The transfer ends with a
+        // short packet (CBW_LEN is no multiple of a bulk packet size, so a full packet never ends
+        // it exactly).
         let len = self.buf.available_read();
         let transfer_ended = bytes_read < self.packet_size();
         if len > CBW_LEN || (transfer_ended && len != CBW_LEN) {
@@ -425,8 +423,8 @@ where
 
         // allow a short packet if needed
         let bytes_sent = if self.left_to_transfer < self.packet_size() as u32 {
-            // a short packet ends the data phase for the host, so only send it
-            // once all remaining data is in the buffer.
+            // a short packet ends the data phase for the host, so only send it once all remaining
+            // data is in the buffer.
             if self.buf.available_read() < self.left_to_transfer as usize {
                 return Err(TransportError::Error(BulkOnlyError::ShortPacketExpected));
             }
@@ -530,8 +528,8 @@ where
             self.mark_as_transferred(bytes_read as u32);
         }
 
-        // All data has been read: send the status now. The last packet was the last bus event,
-        // so no further poll comes until the host has seen the status.
+        // All data has been read: send the status now. The last packet was the last bus event, so
+        // no further poll comes until the host has seen the status.
         if self.left_to_transfer == 0 {
             self.enter_state_status_transfer();
             return self.handle_status_transfer();
@@ -633,7 +631,7 @@ where
 
     /// Tries to write a single packet into IN EP returning the number of bytes actually written
     ///
-    /// Might write a short packet if not enough data was in the buffer
+    /// Might write a short packet if not enough data is in the buffer
     fn write_packet(&mut self) -> BulkOnlyTransportResult<usize> {
         let packet_size = self.packet_size();
 
@@ -687,9 +685,8 @@ where
 
         // Spec. section 3.2
         if req.request == CLASS_SPECIFIC_GET_MAX_LUN {
-            // always respond with LUN. A failure here means the host
-            // misbehaved or the bus glitched mid control-transfer; log and
-            // return rather than panicking the device.
+            // always respond with LUN. A failure here means the host misbehaved or the bus glitched
+            // mid control-transfer; ignore it rather than panic the device.
             let _ = xfer.accept_with(&[self.max_lun]);
         }
     }
@@ -709,9 +706,8 @@ where
     /// Each handler runs for the state matched here or the one entered just before the call; the
     /// builds with debug assertions (the host tests) check that.
     fn poll(&mut self) -> BulkOnlyTransportResult<()> {
-        // Spec. 3.3
-        // "The host may request Data-In or CSW before sending the associated CBW."
-        // Ignore that
+        // Spec. 3.3 "The host may request Data-In or CSW before sending the associated CBW." Ignore
+        // that
 
         match self.state {
             State::CommandTransfer => self.handle_read_cbw(),
@@ -751,8 +747,7 @@ impl CommandBlockWrapper {
         }
 
         // These slices are always exactly 4 / 4 / 16 bytes given the CBW layout;
-        // map the (unreachable) TryInto failure to InvalidCbwError rather than
-        // unwrapping.
+        // map the (unreachable) TryInto failure to InvalidCbwError rather than unwrapping.
         let tag = u32::from_le_bytes(value[..4].try_into().map_err(|_| InvalidCbwError)?);
         let data_transfer_len =
             u32::from_le_bytes(value[4..8].try_into().map_err(|_| InvalidCbwError)?);
@@ -883,8 +878,8 @@ mod tests {
     fn partially_written_data_does_not_end_data_phase_early() {
         // The device provides the data of a Data-In transfer in two chunks.
         // The first chunk must not be a multiple of packet size.
-        // The first chunk must not go out as a short packet, which would end the
-        // data phase before the host has received all data.
+        // The first chunk must not go out as a short packet, which would end the data phase before
+        // the host has received all data.
 
         const FIRST_CHUNK_PACKETS_NUM: usize = 5;
 
@@ -1058,9 +1053,9 @@ mod tests {
 
     #[test]
     fn staged_data_in_never_exceeds_transfer_length() {
-        // Spec. 6.7.2: "The device may send data up to a total of dCBWDataTransferLength."
-        // Bytes already staged in the buffer count against that total, not only the ones
-        // already sent, so a second write after a partial send must be refused.
+        // Spec. 6.7.2: "The device may send data up to a total of dCBWDataTransferLength." Bytes
+        // already staged in the buffer count against that total, not only the ones already sent, so
+        // a second write after a partial send must be refused.
         const D: u32 = 100; // several packets at every packet size
 
         for ps in PACKET_SIZES {
@@ -1101,8 +1096,8 @@ mod tests {
         }
     }
 
-    /// Spec. 6.2.1: a CBW is valid only as a transfer of exactly 31 bytes. A sequence the
-    /// old per-packet check accepted: 31 CBW bytes followed by more bytes in the same transfer.
+    /// Spec. 6.2.1: a CBW is valid only as a transfer of exactly 31 bytes. A per-packet length
+    /// check would accept 31 CBW bytes followed by more bytes in the same transfer.
     #[test]
     fn cbw_transfer_longer_than_31_bytes_is_invalid() {
         for ps in PACKET_SIZES {
@@ -1314,8 +1309,8 @@ mod tests {
             enqueue(&shared, &out_data(data_len as usize), packet_size);
         }
 
-        // Read the CBW (and, for Data-Out, all the OUT data) into the transport. A CBW
-        // spans several packets at small MTUs, so this may take multiple polls.
+        // Read the CBW (and, for Data-Out, all the OUT data) into the transport. A CBW spans
+        // several packets at small MTUs, so this may take multiple polls.
         for _ in 0..64 {
             let _ = bbb.poll();
             let out_drained = !matches!(host, Host::DataOut) || bbb.left_to_transfer == 0;
@@ -1333,8 +1328,8 @@ mod tests {
             }
         }
 
-        // The stream is data (if any) followed by the 13-byte CSW. Both fragment
-        // across packets at small MTUs, so reassemble and split off the trailing CSW.
+        // The stream is data (if any) followed by the 13-byte CSW. Both fragment across packets at
+        // small MTUs, so reassemble and split off the trailing CSW.
         let stream = std::mem::take(&mut *shared.input.lock().unwrap()).concat();
         assert!(stream.len() >= CSW_LEN, "no CSW sent");
         let (data, raw) = stream.split_at(stream.len() - CSW_LEN);

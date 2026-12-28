@@ -14,8 +14,8 @@ pub const TRANSPORT_VENDOR_SPECIFIC: u8 = 0xFF;
 
 /// USB Mass Storage transport.
 ///
-/// An implementation of this trait can be used as an underlying transport for subclasses
-/// defined in the [subclass] module.
+/// An implementation of this trait can be used as an underlying transport for subclasses defined in
+/// the [subclass] module.
 ///
 /// [subclass]: crate::subclass
 pub trait Transport {
@@ -37,8 +37,8 @@ pub trait Transport {
 
     /// Drives the IO.
     ///
-    /// Must be called as often as possible. Usually, from the
-    /// wrapping [usb_device::class::UsbClass::poll]
+    /// Must be called as often as possible. Usually, from the wrapping
+    /// [usb_device::class::UsbClass::poll]
     fn poll(&mut self) -> Result<(), TransportError<Self::Error>>;
 }
 

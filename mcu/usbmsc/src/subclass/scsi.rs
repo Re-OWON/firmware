@@ -309,8 +309,8 @@ mod tests {
 
     #[test]
     fn parse_cb_mode_sense_6_page_control_does_not_panic() {
-        // page_control = cb[2] >> 6; all four 2-bit values are valid, and a
-        // too-short CDB yields Unknown rather than panicking on an unwrap.
+        // page_control = cb[2] >> 6; all four 2-bit values are valid, and a too-short CDB yields
+        // Unknown rather than panicking on an unwrap.
         let cb = [MODE_SENSE_6, 0, 0b1100_0000, 0, 0];
         match parse_cb(&cb) {
             ScsiCommand::ModeSense6 { page_control, .. } => {
