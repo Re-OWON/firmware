@@ -219,23 +219,24 @@ fn face_clean() {
     let digits = digit_set();
     let mut bad = Vec::new();
     for (name, f) in [("S", FACE_S), ("M", FACE_M)] {
-        let mut r2: BTreeSet<String> = digits.clone();
+        let mut shown: BTreeSet<String> = digits.clone();
         if name == "S" {
-            r2.extend(menus.iter().cloned());
+            shown.extend(menus.iter().cloned());
         }
-        for s in &r2 {
+        for s in &shown {
             for c in s.chars() {
                 assert!(f.glyph_ink(c, |_, _| {}).is_some(), "{name}: glyphless {c:?} in {s:?}");
             }
         }
-        let (r2_hit, all_hit) = (touching_pairs(f, &r2), touching_pairs(f, &charset_pairs(f)));
+        let shown_hit = touching_pairs(f, &shown);
+        let all_hit = touching_pairs(f, &charset_pairs(f));
         let m = metrics(f);
         std::println!(
-            "FACE-CLEAN {name} touching R2 set {} all-pairs {} stem/xh/digadv/lost {m:?} R2 pairs {r2_hit:?}",
-            r2_hit.len(),
+            "FACE-CLEAN {name} touching shown {} all-pairs {} stem/xh/digadv/lost {m:?} shown pairs {shown_hit:?}",
+            shown_hit.len(),
             all_hit.len()
         );
-        if !r2_hit.is_empty()
+        if !shown_hit.is_empty()
             || !all_hit.is_empty()
             || m.0.is_none()
             || m.1.is_none()
@@ -243,7 +244,7 @@ fn face_clean() {
             || m.3 != 0
         {
             bad.push(std::format!(
-                "{name}: touching R2 {r2_hit:?} all-pairs {all_hit:?} metrics {m:?}"
+                "{name}: touching shown {shown_hit:?} all-pairs {all_hit:?} metrics {m:?}"
             ));
         }
     }

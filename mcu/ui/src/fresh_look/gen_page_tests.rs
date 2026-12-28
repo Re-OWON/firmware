@@ -79,7 +79,7 @@ fn mod_row_shows_the_mode_when_modulation_is_on() {
     let mut on = off;
     on.s.set_mod_mode(ModMode::Sweep);
     let (y0, y1) = row_rows(4);
-    assert_eq!((y0, y1), (172, 188), "the mock's fifth row");
+    assert_eq!((y0, y1), (172, 188), "the band of row 4");
     assert_eq!(vw(&on).row(4), ("Mod", ModMode::Sweep.name()));
     assert_eq!(vw(&off).row(4), ("Mod", ModMode::Off.name()));
     let (f_on, f_off) = (img(&on), img(&off));

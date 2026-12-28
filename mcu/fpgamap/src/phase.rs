@@ -62,7 +62,7 @@ pub const SCAN_TB: Tb = Tb::Us500;
 /// the user's: the scan calibrates on that front end path (`ScanHost::cal(bw_limit)`).
 #[expect(
     clippy::field_reassign_with_default,
-    reason = "starts from the default setup and sets only the scan fields; a struct-update literal would repeat the unrelated fields at each step"
+    reason = "the channel fields are set in place in a loop, so the other fields are assigned the same way"
 )]
 pub fn scan_setup(user: &scope_core::setup::Setup) -> scope_core::setup::Setup {
     let mut s = scope_core::setup::Setup::default();
@@ -639,6 +639,7 @@ pub fn search(mut bad: impl FnMut(u8) -> [bool; 2]) -> Scan {
     // Walk from a failing phase so every run is contiguous. Per run: its length and whether the bad
     // stretch before it holds a phase bad on lane a alone / the bad stretch after it a phase bad on
     // lane b alone.
+    // The unwrap holds: `any_bad` is not 0 here, so a phase that is not `ok` exists.
     let fail = (0..n).find(|&p| !ok(p)).unwrap();
     let pick = |named: &dyn Fn(usize, usize) -> bool| {
         let (mut best_start, mut best_len) = (0, 0);

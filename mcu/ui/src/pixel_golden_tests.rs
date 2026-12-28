@@ -631,7 +631,7 @@ fn the_screens_keep_their_pixels() {
     }
     if std::env::var_os("PIXEL_GOLDEN_RENEW").is_some() {
         let mut text = String::from(
-            "//! CRC-32 of the frame bytes of each named state (`pixel_golden_tests.rs`).\n\npub(super) const GOLDEN: &[(&str, u32)] = &[\n",
+            "//! CRC32 of the frame bytes of each named state (`pixel_golden_tests.rs`).\n\npub(super) const GOLDEN: &[(&str, u32)] = &[\n",
         );
         for (n, h) in &got {
             text.push_str(&format!("    ({n:?}, {h:#010X}),\n"));
