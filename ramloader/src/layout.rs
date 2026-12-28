@@ -94,7 +94,7 @@ pub enum Area {
     FpgaA,
     /// SPI1 between the slots, jump record included.
     Gap,
-    /// FPGA failsafe image, slot B.
+    /// FPGA restore image, slot B.
     FpgaB,
 }
 

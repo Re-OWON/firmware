@@ -82,7 +82,7 @@ fn an_empty_foreign_or_half_written_slot_a_is_not_loaded() {
     }
 }
 
-/// A power-on on a half-written slot A leaves the failsafe image running: the install that then
+/// A power-on on a half-written slot A leaves the restore image running: the install that then
 /// ends the write must be loaded at the next start.
 #[test]
 fn a_slot_a_finished_after_a_power_on_is_loaded() {

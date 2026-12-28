@@ -11,7 +11,7 @@ pub const PAGE: u32 = 0x100;
 pub const SPI1_SIZE: u32 = 0x20_0000;
 /// End of slot A (exclusive): the power-on image ends below it.
 pub const SLOT_A_END: u32 = 0x0C_0000;
-/// Start of slot B, the failsafe image.
+/// Start of slot B, the restore image.
 pub const SLOT_B: u32 = 0x10_0000;
 pub const SLOT_B_END: u32 = SPI1_SIZE;
 

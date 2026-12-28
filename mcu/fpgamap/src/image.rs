@@ -2,13 +2,13 @@
 //! layout of the configuration flash (SPI1), which the app only reads, and the reload trigger
 //! (`reload`). One FPGA image and one app are always shipped together. Slot A (offset 0) is
 //! configured by power-on, or by the app at its start (`start_image`); slot B (SLOT_B..SLOT_B_END)
-//! holds the failsafe image, reached on request only (console `RELOAD B`). Nothing of ours writes
-//! the block 0x0D0000. The reload sequence and the SPI1 layout are described in README.md.
+//! holds the restore image, loaded through the jump record when slot A is broken, or by console
+//! `RELOAD B`. The reload sequence, the record and the SPI1 layout are described in README.md.
 
 use crate::Bus;
 
 pub use crate::regs::{BLOCK, PAGE, SLOT_A_END, SPI1_SIZE};
-/// First byte of slot B (the failsafe image, on request only, never loaded at boot) = the offset
+/// First byte of slot B (the restore image) = the offset
 /// the image's slot B key reloads (regmap_v3.RELOAD_SLOTS, generated as regs::RELOAD_SLOT_B).
 pub const SLOT_B: u32 = crate::regs::RELOAD_SLOT_B;
 /// End of slot B (exclusive) = the chip end.
