@@ -25,7 +25,7 @@ fn users() -> Vec<UserSettings> {
         u.set_decode(DecodeItem::Decode.put(u.decode(), protocol));
         users.push(u);
     }
-    for kind in 1..=3 {
+    for kind in 1..=FileKind::Log as u8 {
         let mut u = new();
         u.set(Setting::FileKind, kind);
         users.push(u);
@@ -36,6 +36,23 @@ fn users() -> Vec<UserSettings> {
     u.set_bode_running(true);
     users.push(u);
     users
+}
+
+/// `UserSettings::set` takes any number: a choice past the options of its item would walk a state
+/// no key can make.
+#[test]
+fn the_walked_users_choose_only_options_of_the_menu() {
+    for user in users() {
+        for (name, page_menu) in every_menu_page(&user) {
+            let (def, page) = page_menu.current().unwrap();
+            for item in shown_page_for(def, page, &user) {
+                if let Item::Choice { setting, options, .. } = item {
+                    let choice = user.get(setting);
+                    assert!((choice as usize) < options.len(), "{name} {setting:?} = {choice}");
+                }
+            }
+        }
+    }
 }
 
 /// The event a press on a `Field` item answers: the same for the first press (an F key) and each
