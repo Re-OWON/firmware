@@ -586,8 +586,8 @@ async function readChosen(fileList) {
   return files;
 }
 
-// ---------------------------------------------------------------- REOWON.UPP (the reader of toolchain/package/package.py)
-const UPP = {FIELDS: 56, HEADER: 60, VERSION: 1};
+// ---------------------------------------------------------------- REOWON.UPP (the reader; the layout is defined in toolchain/package/update_file.py)
+const UPP = {FIELDS: 72, HEADER: 76, VERSION: 2, PARTS: 32};       // offsets: the header CRC-32, the first part, the length/CRC-32 pairs
 
 function parseUpdateFile(blob) {
   if (blob.length < UPP.HEADER) throw new Error("shorter than a header");
@@ -595,19 +595,22 @@ function parseUpdateFile(blob) {
   const magic = new TextDecoder().decode(blob.subarray(0, 8));
   if (magic !== TOOL.PACKAGE_MAGIC || v.getUint32(8, true) !== UPP.VERSION) throw new Error(`no update file of version ${UPP.VERSION}`);
   if (v.getUint32(UPP.FIELDS, true) !== crc32(blob.subarray(0, UPP.FIELDS))) throw new Error("header CRC");
-  const head = {commit: toHex(blob.subarray(12, 32)), loadAddress: v.getUint32(32, true), appLength: v.getUint32(36, true),
-    appCrc: v.getUint32(40, true), fpgaLength: v.getUint32(44, true), fpgaCrc: v.getUint32(48, true), imageId: v.getUint16(52, true),
-    mapRev: v.getUint16(54, true)};
-  if (blob.length !== UPP.HEADER + head.appLength + head.fpgaLength) throw new Error("file length");
-  const app = blob.slice(UPP.HEADER, UPP.HEADER + head.appLength), image = blob.slice(UPP.HEADER + head.appLength);
-  if (crc32(app) !== head.appCrc || crc32(image) !== head.fpgaCrc) throw new Error("image CRC");
-  return {commit: head.commit, loadAddress: head.loadAddress, app, fpga: head.fpgaLength ? {image, imageId: head.imageId, mapRev: head.mapRev} : null};
+  const heads = [0, 1, 2, 3].map((i) => ({length: v.getUint32(UPP.PARTS + 8 * i, true), crc: v.getUint32(UPP.PARTS + 8 * i + 4, true)}));
+  if (heads.some(({length}) => length === 0)) throw new Error("empty part");
+  if (blob.length !== heads.reduce((end, {length}) => end + length, UPP.HEADER)) throw new Error("file length");
+  let at = UPP.HEADER;
+  const parts = heads.map(({length}) => blob.slice(at, at += length));
+  if (parts.some((part, i) => crc32(part) !== heads[i].crc)) throw new Error("image CRC");
+  const [loader, bootloader, app, image] = parts;
+  return {commit: toHex(blob.subarray(12, 32)), loadAddress: v.getUint32(64, true), loader, bootloader, app,
+    fpga: {image, imageId: v.getUint16(68, true), mapRev: v.getUint16(70, true)}};
 }
 
 function isUpdateFile(blob) { return new TextDecoder().decode(blob.subarray(0, 8)) === TOOL.PACKAGE_MAGIC; }
 
-// The reasons of parseUpdateFile are those of package.py (the test compares them); the user is told them without the word CRC.
-const UPP_WHY = {"header CRC": "the checksum of its header is wrong", "image CRC": "the checksum of an image is wrong"};
+// The reasons of parseUpdateFile are those of update_file.py (the test compares them); the user is told them without the word CRC.
+const UPP_WHY = {"header CRC": "the checksum of its header is wrong", "image CRC": "the checksum of an image is wrong",
+  "empty part": "one of its images is empty"};
 
 /* The bytes for `area` out of the file `name`: a REOWON.UPP gives its app or its FPGA image, any other file is the image itself. */
 function sourceBytes(name, blob, area) {
@@ -615,17 +618,17 @@ function sourceBytes(name, blob, area) {
   let pack;
   try { pack = parseUpdateFile(blob); } catch (err) { throw new Failure(`${name} is no good update file (${UPP_WHY[err.message] || err.message}).`); }
   if (area === "app") return {data: pack.app, loadAddress: pack.loadAddress};
-  if (area === "fpga_a" && pack.fpga) return {data: pack.fpga.image, loadAddress: null};
-  throw new Failure(`${name} holds ${pack.fpga ? "an app and an FPGA image" : "an app only"}: it has nothing for ${AREA_LABEL[area]}.`);
+  if (area === "fpga_a") return {data: pack.fpga.image, loadAddress: null};
+  throw new Failure(`${name}: only the app and the FPGA image of an update file are used here, nothing for ${AREA_LABEL[area]}.`);
 }
 
-// The areas a REOWON.UPP fills; a Failure for a file that is none.
+// The areas a REOWON.UPP fills here; a Failure for a file that is none.
 function updateFileAreas(name, blob) {
   if (!isUpdateFile(blob)) {
     throw new Failure(`${name} is no update file (REOWON.UPP) for this program: it does not begin with ${TOOL.PACKAGE_MAGIC}, and a REOWON.UPP of an old version does not either.`);
   }
   sourceBytes(name, blob, "app");
-  return parseUpdateFile(blob).fpga ? ["app", "fpga_a"] : ["app"];
+  return ["app", "fpga_a"];
 }
 
 /* The rules for a file for the app area `row`: linked for its start, and a raw file must begin like an app (a stack in the RAM, a start

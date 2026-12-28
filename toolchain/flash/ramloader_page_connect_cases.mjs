@@ -70,7 +70,7 @@ test("deadlines and the resend schedule equal the tool's (DONE 4)", () => {
 });
 
 test("a REOWON.UPP built by toolchain/package gives the areas and CRC-32 of its parse (DONE 5)", () => {
-  assert.ok(ORACLE.upp_cases.length >= 6);
+  assert.ok(ORACLE.upp_cases.length >= 10);
   for (const c of ORACLE.upp_cases) {
     const blobBytes = unhex(c.hex);
     if (c.error !== undefined) {
@@ -78,15 +78,12 @@ test("a REOWON.UPP built by toolchain/package gives the areas and CRC-32 of its 
       continue;
     }
     const parsed = RL.parseUpdateFile(blobBytes);
-    same([parsed.commit, parsed.loadAddress, parsed.app.length, RL.crc32(parsed.app)], [c.commit, c.load_address, c.app_length, c.app_crc], c.name);
-    if (c.fpga === null) assert.equal(parsed.fpga, null, c.name);
-    else same([parsed.fpga.image.length, RL.crc32(parsed.fpga.image), parsed.fpga.imageId, parsed.fpga.mapRev],
-      [c.fpga.length, c.fpga.crc, c.fpga.image_id, c.fpga.map_rev], c.name);
+    const measure = (part) => ({length: part.length, crc: RL.crc32(part)});
+    same([parsed.commit, parsed.loadAddress, parsed.fpga.imageId, parsed.fpga.mapRev], [c.commit, c.load_address, c.image_id, c.map_rev], c.name);
+    same([parsed.loader, parsed.bootloader, parsed.app, parsed.fpga.image].map(measure), c.parts, c.name);
     // the area bytes the page takes out of the file: app -> app, FPGA image -> slot A, nothing for the others
-    const app = RL.sourceBytes("REOWON.UPP", blobBytes, "app");
-    same([app.data.length, app.loadAddress], [c.app_length, c.load_address], c.name);
-    if (c.fpga) same(RL.crc32(RL.sourceBytes("REOWON.UPP", blobBytes, "fpga_a").data), c.fpga.crc, c.name);
-    else assert.throws(() => RL.sourceBytes("REOWON.UPP", blobBytes, "fpga_a"), (err) => err instanceof RL.Failure && /an app only/.test(err.message), c.name);
+    const app = RL.sourceBytes("REOWON.UPP", blobBytes, "app"), fpga = RL.sourceBytes("REOWON.UPP", blobBytes, "fpga_a");
+    same([measure(app.data), app.loadAddress, measure(fpga.data), fpga.loadAddress], [c.parts[2], c.load_address, c.parts[3], null], c.name);
     for (const area of ["boot", "drive", "fpga_b"]) assert.throws(() => RL.sourceBytes("REOWON.UPP", blobBytes, area), RL.Failure, `${c.name} ${area}`);
   }
   const plain_file = Uint8Array.of(1, 2, 3);

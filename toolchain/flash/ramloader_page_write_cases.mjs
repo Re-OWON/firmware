@@ -230,8 +230,6 @@ test("update file: its app and its FPGA image are written, nothing for the other
   for (const [area, words] of [["boot", "the bootloader"], ["drive", "the drive"], ["fpga_b", "FPGA slot B"]]) {
     assert.throws(() => RL.sourceBytes("REOWON.UPP", file, area), (e) => e instanceof RL.Failure && plain(e.message).includes(`nothing for ${words}`), area);
   }
-  const only = unhex(ORACLE.upp_cases.find((c) => c.name === "app only").hex);
-  assert.throws(() => RL.sourceBytes("REOWON.UPP", only, "fpga_a"), /an app only/);
   const broken = Uint8Array.from(file); broken[broken.length - 1] ^= 1;
   assert.throws(() => RL.sourceBytes("REOWON.UPP", broken, "app"), (e) => e instanceof RL.Failure && e.message.includes("no good update file"));
 });
