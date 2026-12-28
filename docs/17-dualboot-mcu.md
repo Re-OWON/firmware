@@ -22,14 +22,43 @@ is the restart count (0x2000FFE8-0x2000FFEF, `settings` crash_count): the bootlo
 It starts the app or opens a serial port. It has no code that erases or programs flash, and it does not read the user drive.
 
 1. Reset stub: power hold PA1 high before anything else.
-2. Watchdog on (FWDGT, 19.2 s nominal), except when a debugger is attached; then the clock is set to 120 MHz.
-3. It opens the port when the System key is held, when this is the third start in a row caused by the watchdog, or when the app is not
+2. Watchdog on (FWDGT, 19.2 s nominal), except when a debugger is attached. Then the clock is set to 120 MHz; without the crystal
+   it stays at 8 MHz and everything runs slower, only USB is missing.
+3. The System key (PC14, low = pressed) is read once, 1 ms after the pull-up is switched on.
+4. It opens the port when the System key is held, when this is the third start in a row caused by the watchdog, or when the app is not
    valid. App check: the record's magic and length, the initial stack pointer, the reset vector and the CRC-32 of the whole image.
-4. Otherwise it jumps to the app.
+5. Otherwise it keeps the restart count and jumps to the app. The app finds the clock at 120 MHz, the watchdog running and no
+   interrupt pending; PRIMASK stays 1, the app unmasks the interrupts itself.
 
-The port (`mcu/boot/src/rescue.rs`, `load.rs`): a USB serial device 5345:1237 that takes a RAM loader image with the rows of the
-app console (`RAMLOAD` to `RAMLOADGO`) and starts it; the loader does the rest. The screen stays dark. The power key switches the
-unit off. The restart count is forgotten, so the start after it tries the app again.
+The port (`mcu/boot/src/rescue.rs`, `load.rs`): the bootloader forgets the restart count and clears the watchdog reset flag, so the
+start after it tries the app again. It detaches the D+ pull-up (PB1) for 0.1 s, then shows a USB serial device 5345:1237,
+product "HDS307S rescue", serial number "RESCUE". The screen stays dark. The power key switches the unit off.
+
+### Start of the RAM loader from the port
+
+The port takes a RAM loader image with the rows of the app console (`mcu/console/README.md`), one row per line, answered `ok` or
+`ERR <reason>`:
+
+1. `RAMLOAD <length>` (decimal, 1 to 24,576) opens the take; `RAMLOADW <offset> <hex bytes>` (offset in hex, 1 to 128 bytes) puts
+   the bytes straight into the RAM at the link address, and the offset must equal the bytes taken so far; `RAMLOADX` cancels.
+   A row out of order, past the declared length or too long is refused and changes nothing. There is no time-out and no battery
+   check: the loader checks the battery itself.
+2. `RAMLOADGO` checks the image the way the app does (header, link address, length, entry, CRC-32; "Image header" below) and
+   answers `ERR incomplete`, `ERR header`, `ERR link addr`, `ERR length`, `ERR entry` or `ERR crc` on a refusal. The bootloader
+   writes nothing to the flash in any case.
+3. On a good image the bootloader detaches the USB device (D+ pull-up off), masks the interrupts and branches to the entry
+   address, link address plus entry offset. Nothing of the bootloader runs after that. The loader sets up its own stack, vector
+   table and clocks, and the PC then sees the loader as 5345:1236. A cable that is pulled, a bus reset or a suspend drops a
+   take that is not finished.
+
+The RAM the bootloader keeps free for the image is 0x20002000-0x20007FFF (`LINK_ADDR` and `MAX_LEN`, "RAM map of the loader").
+The link script of the bootloader asserts that its own variables end below 0x20002000 and that at least 4 KB of its stack lie
+above 0x20008000; the stack grows down from 0x2000FF00. Above that address the fault record of the app and the restart count
+survive every reset (table above); the loader leaves them alone too.
+
+The marker of our bootloader is the 8 bytes `REOWBOOT` at 0x08000040, right behind the 16-word vector table of page 0
+(`BOOT_MARKER_AT` in `mcu/boot/src/layout.rs`). The RAM loader looks for it before it writes: a flash with the marker or with the
+magic of the app record is a unit with our layout, any other layout is read only for it ("Areas" below).
 
 ## Brick analysis (own bootloader)
 
