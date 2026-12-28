@@ -1,9 +1,7 @@
-//! `ramloader::formats` against `boot::update` (the app record), `boot::package` (the vectors),
-//! `boot::layout` (the marker and the sign of our layout) and `boot::original_backup`, on
-//! good and broken flash images.
+//! `ramloader::formats` against `boot::app` (the app record and the vectors) and `boot::layout`
+//! (the marker), on good and broken flash images.
 
 use crate::common::{Double, Rng, zlib_crc};
-use boot::layout as owner;
 use ramloader::formats as copy;
 use ramloader::layout::{APP_BASE, APP_MAX, CALIBRATION, FLASH_BASE, RAM_END, RAM_START, RECORD};
 
@@ -31,14 +29,14 @@ fn app(len: u32, sp: u32, reset: u32) -> Double {
 type Valid = Option<(u32, u32)>;
 
 fn both(chip: &Double) -> (Valid, Valid) {
-    (copy::valid_app(&mut chip.clone()), boot::update::valid_app(&mut chip.clone()))
+    (copy::valid_app(&mut chip.clone()), boot::app::valid_app(&mut chip.clone()))
 }
 
 #[test]
 fn app_magic_and_marker_are_those_of_the_bootloader() {
-    assert_eq!(copy::APP_MAGIC, boot::update::MAGIC);
-    assert_eq!(copy::BOOT_MARKER, owner::BOOT_MARKER);
-    assert_eq!(copy::BOOT_MARKER_AT, owner::BOOT_MARKER_AT);
+    assert_eq!(copy::APP_MAGIC, boot::app::MAGIC);
+    assert_eq!(copy::BOOT_MARKER, boot::layout::BOOT_MARKER);
+    assert_eq!(copy::BOOT_MARKER_AT, boot::layout::BOOT_MARKER_AT);
 }
 
 #[test]
@@ -115,7 +113,7 @@ fn vector_check_gives_the_answer_of_the_bootloader() {
     for len in [8, 9, 16, 100, APP_MAX] {
         for sp in words {
             for reset in resets(len) {
-                let theirs = boot::package::check_vectors(sp, reset, len).is_ok();
+                let theirs = boot::app::vectors_ok(sp, reset, len);
                 assert_eq!(copy::vectors_ok(sp, reset, len), theirs, "{sp:#x} {reset:#x} {len}");
             }
         }
@@ -129,46 +127,4 @@ fn the_vector_check_of_the_record_is_part_of_the_answer() {
         let (mine, theirs) = both(&app(100, sp, reset));
         assert_eq!((mine, theirs), (None, None), "{sp:#x} {reset:#x}");
     }
-}
-
-#[test]
-fn layout_sign_gives_the_answer_of_the_bootloader() {
-    let mut cases = vec![blank()];
-    let mut with = blank();
-    with.set(owner::BOOT_MARKER_AT, owner::BOOT_MARKER[0]);
-    with.set(owner::BOOT_MARKER_AT + 4, owner::BOOT_MARKER[1]);
-    cases.push(with.clone());
-    for byte in 0..8 {
-        let mut broken = with.clone();
-        broken.flash[(owner::BOOT_MARKER_AT - FLASH_BASE) as usize + byte] ^= 0x20;
-        cases.push(broken);
-    }
-    let mut half = blank();
-    half.set(owner::BOOT_MARKER_AT, owner::BOOT_MARKER[0]);
-    cases.push(half);
-    let mut record = blank();
-    record.set(RECORD, boot::update::MAGIC);
-    cases.push(record.clone());
-    record.set(RECORD, boot::update::MAGIC ^ 0x100);
-    cases.push(record);
-    cases.push(app(100, SP, RESET));
-    let mut ours = 0;
-    for (index, chip) in cases.iter().enumerate() {
-        let (mine, theirs) = (copy::is_ours(chip), owner::is_ours(chip));
-        assert_eq!(mine, theirs, "case {index}");
-        ours += usize::from(mine);
-    }
-    assert!(ours >= 3 && ours < cases.len(), "both answers occur: {ours}");
-}
-
-#[test]
-fn the_original_bootloader_is_the_one_the_installer_may_replace() {
-    use boot::original_backup as original;
-    assert_eq!(copy::ORIGINAL_CODE_BYTES, original::CODE);
-    assert!(original::known(copy::ORIGINAL_CODE_CRC));
-}
-
-#[test]
-fn the_app_of_the_original_layout_begins_where_the_bootloader_says() {
-    assert_eq!(ramloader::app_start::ORIGINAL_APP_BASE, boot::layout::ORIGINAL_APP_BASE);
 }

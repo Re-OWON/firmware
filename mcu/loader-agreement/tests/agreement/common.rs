@@ -3,32 +3,21 @@
 
 use boot::Chip;
 use ramloader::crc::{CrcUnit, SoftUnit};
-use ramloader::flash::BootFlash;
+use ramloader::flash::{BootFlash, FlashFault};
 
-/// One step of the flash that changes it, in the order it was asked.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Op {
-    Erase(u32),
-    Program(u32, u32),
-}
-
-/// The internal flash from `FLASH_BASE`: erase sets a page to ones, a program clears bits. After
-/// `cut_after` steps every erase and program fails and changes nothing (the power is gone).
+/// The internal flash from `FLASH_BASE` and the CRC unit; both sides only read it.
 pub struct Double {
     pub flash: Vec<u8>,
-    pub ops: Vec<(Op, bool)>,
-    pub cut_after: Option<usize>,
     soft: SoftUnit,
 }
 
 impl Double {
     pub fn erased(len: usize) -> Double {
-        Double { flash: vec![0xFF; len], ops: Vec::new(), cut_after: None, soft: SoftUnit::new() }
+        Double { flash: vec![0xFF; len], soft: SoftUnit::new() }
     }
 
     pub fn set(&mut self, address: u32, word: u32) {
-        let at = (address - ramloader::layout::FLASH_BASE) as usize;
-        self.flash[at..at + 4].copy_from_slice(&word.to_le_bytes());
+        self.set_bytes(address, &word.to_le_bytes());
     }
 
     pub fn set_bytes(&mut self, address: u32, bytes: &[u8]) {
@@ -43,54 +32,18 @@ impl Double {
         let word = self.flash.get(at..at + 4).unwrap_or_else(|| panic!("read of {address:#x}"));
         u32::from_le_bytes([word[0], word[1], word[2], word[3]])
     }
-
-    fn live(&self) -> bool {
-        self.cut_after.is_none_or(|steps| self.ops.len() < steps)
-    }
-
-    fn erase_page(&mut self, page: u32) -> bool {
-        let ok = self.live();
-        self.ops.push((Op::Erase(page), ok));
-        if ok {
-            let at = (page - ramloader::layout::FLASH_BASE) as usize;
-            let size = ramloader::layout::PAGE as usize;
-            self.flash[at..at + size].fill(0xFF);
-        }
-        ok
-    }
-
-    fn program_word(&mut self, address: u32, word: u32) -> bool {
-        let ok = self.live();
-        self.ops.push((Op::Program(address, word), ok));
-        if ok {
-            let old = self.read_word(address);
-            self.set(address, old & word);
-        }
-        ok
-    }
 }
 
 /// A copy has a fresh CRC unit: every CRC starts with a reset of the unit.
 impl Clone for Double {
     fn clone(&self) -> Double {
-        Double {
-            flash: self.flash.clone(),
-            ops: self.ops.clone(),
-            cut_after: self.cut_after,
-            soft: SoftUnit::new(),
-        }
+        Double { flash: self.flash.clone(), soft: SoftUnit::new() }
     }
 }
 
 impl Chip for Double {
     fn word(&self, address: u32) -> u32 {
         self.read_word(address)
-    }
-    fn erase(&mut self, page: u32) -> Result<(), boot::FlashFault> {
-        self.erase_page(page).then_some(()).ok_or(boot::FlashFault)
-    }
-    fn program(&mut self, address: u32, word: u32) -> Result<(), boot::FlashFault> {
-        self.program_word(address, word).then_some(()).ok_or(boot::FlashFault)
     }
     fn crc_reset(&mut self) {
         self.soft.crc_reset();
@@ -101,12 +54,6 @@ impl Chip for Double {
     fn crc_state(&self) -> u32 {
         self.soft.crc_state()
     }
-    fn crc_flash(&mut self, address: u32, words: u32) {
-        for index in 0..words {
-            let word = self.read_word(address + index * 4);
-            self.soft.crc_word(word.reverse_bits());
-        }
-    }
     fn kick(&mut self) {}
 }
 
@@ -114,11 +61,11 @@ impl BootFlash for Double {
     fn word(&self, address: u32) -> u32 {
         self.read_word(address)
     }
-    fn erase(&mut self, page: u32) -> Result<(), ramloader::flash::FlashFault> {
-        self.erase_page(page).then_some(()).ok_or(ramloader::flash::FlashFault)
+    fn erase(&mut self, _page: u32) -> Result<(), FlashFault> {
+        Err(FlashFault)
     }
-    fn program(&mut self, address: u32, word: u32) -> Result<(), ramloader::flash::FlashFault> {
-        self.program_word(address, word).then_some(()).ok_or(ramloader::flash::FlashFault)
+    fn program(&mut self, _address: u32, _word: u32) -> Result<(), FlashFault> {
+        Err(FlashFault)
     }
     fn kick(&mut self) {}
 }
