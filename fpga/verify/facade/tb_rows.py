@@ -68,7 +68,8 @@ _printed = {}
 
 
 def chk(got, exp, what, detail=""):
-    """count one check; a failing row prints its first difference only (a broken row differs again at every write)"""
+    """count one check; a failing row prints its first difference only (a broken row differs again
+    at every write)"""
     if got == exp:
         res["ok"] += 1
         return
@@ -81,9 +82,10 @@ def chk(got, exp, what, detail=""):
 
 # ---- the table by row name -----------------------------------------------------------------------
 def row_fields(r):
-    """the `fields` cell: sub-fields name:lsb:width of a packed W row; the image_kind row lists every image kind as
-    name:value (the MCU reads these numbers; the model below takes them from regmap_v3 as well, so only this cell notices
-    a change of them); the map_rev row holds rev:<MAP_REV>, which the model reads back from the recorded table"""
+    """the `fields` cell: sub-fields name:lsb:width of a packed W row; the image_kind row lists
+    every image kind as name:value (the MCU reads these numbers; the model below takes them from
+    regmap_v3 as well, so only this cell notices a change of them); the map_rev row holds
+    rev:<MAP_REV>, which the model reads back from the recorded table"""
     if r.name == "map_rev":
         return "rev:%d" % V.MAP_REV
     if r.name == "image_kind":
@@ -92,15 +94,16 @@ def row_fields(r):
 
 
 def field_shape(row, sink):
-    """(width, signed) of the struct field a sink names; block "facade" has no struct: a one-clock event made there"""
+    """(width, signed) of the struct field a sink names; block "facade" has no struct: a one-clock
+    event made there"""
     role = "Settings" if row.kind == "W" else "Status"
     return (1, False) if sink.block == "facade" else V.struct_of(sink.block, role)[sink.field]
 
 
 def sink_text(row, sink):
-    """a sink as block.field:word:lsb:width. word = which 16-bit word of the field the row carries, counted in addresses from
-    the field's lowest row; width = all bits of the field in the struct of its block; 0:0:0 = no field, the block takes
-    the row itself"""
+    """a sink as block.field:word:lsb:width. word = which 16-bit word of the field the row carries,
+    counted in addresses from the field's lowest row; width = all bits of the field in the struct of
+    its block; 0:0:0 = no field, the block takes the row itself"""
     word = width = 0
     if sink.field:
         word = row.addr - min(q.addr for q in V.ROWS if q.kind == row.kind
@@ -161,7 +164,8 @@ class Row:
 
 # ---- register model ------------------------------------------------------------------------------
 class Model:
-    """what the facade must show at its ports after each bus access: the register interface rules, one step per access"""
+    """what the facade must show at its ports after each bus access: the register interface rules,
+    one step per access"""
 
     def __init__(self, rows, kind):
         self.kind = V.IMAGE_KINDS[kind]
@@ -224,7 +228,8 @@ class Model:
         return commands, [(addr, data)] if row.stream else []
 
     def restarts(self, addr):
-        """a write to this address gives trigger_restart one pulse: a W row of the trigger window (docs/41)"""
+        """a write to this address gives trigger_restart one pulse: a W row of the trigger window
+        (docs/41)"""
         row = self.at.get(addr)
         return row is not None and row.name in self.rows and row.kind == "W" and V.in_window(addr, "trigger")
 
@@ -254,7 +259,8 @@ class Model:
 
 # ---- bench ---------------------------------------------------------------------------------------
 class Bench:
-    """one facade with its ports gathered into two wide signals, the bus master, and the model beside it"""
+    """one facade with its ports gathered into two wide signals, the bus master, and the model
+    beside it"""
 
     def __init__(self, kind, rows):
         self.tag, self.rows = kind, rows
@@ -446,7 +452,8 @@ class Bench:
         await self.clocks(3)
 
     def set_status(self, invert):
-        """a value into every status field: random, or the complement of the last one (no clock passes)"""
+        """a value into every status field: random, or the complement of the last one (no clock
+        passes)"""
         ctx, model = self.ctx, self.model
         pick = lambda old, width: (old ^ (1 << width) - 1) if invert else self.rng.getrandbits(width)
         for r in self.rows.values():
@@ -648,8 +655,8 @@ class Bench:
 
 
 def field_checks(rows, bench):
-    """width and sign of the settings fields: a sign lost in the table changes no bit on the facade port, but the
-    block's arithmetic"""
+    """width and sign of the settings fields: a sign lost in the table changes no bit on the facade
+    port, but the block's arithmetic"""
     for r in rows.values():
         for s in r.settings:
             what, name = "field " + r.name, "%s.%s" % (s.block, s.field)

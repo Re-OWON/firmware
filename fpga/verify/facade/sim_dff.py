@@ -6,7 +6,8 @@ from amaranth.hdl import ClockSignal, Module, Signal
 
 
 def dff_cell(kind, **ports):
-    """an amaranth module that behaves like Instance("DFF", ...) with the connections eg4.keep_reg makes"""
+    """an amaranth module that behaves like Instance("DFF", ...) with the connections eg4.keep_reg
+    makes"""
     clock = ports.pop("i_CLK")
     d, q = ports.pop("i_D"), ports.pop("o_Q")
     assert kind == "DFF" and isinstance(clock, ClockSignal), kind
@@ -19,5 +20,6 @@ def dff_cell(kind, **ports):
 
 
 def install(eg4):
-    """let the design module hds307s.eg4 build dff_cell where it would instantiate the vendor cell"""
+    """let the design module hds307s.eg4 build dff_cell where it would instantiate the vendor
+    cell"""
     eg4.Instance = dff_cell
