@@ -37,55 +37,54 @@ PASS_EVENT = {
     r'^files::logger::cold::recover': 'start-up',
     # keys, menu, files, commands
     r'^<app::command::App>::(apply|start|start_shown|restart_with|run_stop_shown|gen_put)::':
-        'a command, an image load',
-    r'^<hds307s_fw::pass::state::FileState>::flush_now': 'file work, power-off',
-    r'^hds307s_fw::pass::files::cold::': 'file work, power-off',
-    r'^hds307s_fw::pass::(acq|keys|usb_io)::cold::':
-        'a key press, a menu action, a due task, a suspended query',
-    r'^<hds307s_fw::settings_io::Saver>::note': 'a changed setting, a closed menu, a new note',
-    r'^<files::refs::RefIo>::menu_closed': 'a changed setting, a closed menu, a new note',
-    r'^<ui::note::Note>::put': 'a changed setting, a closed menu, a new note',
-    r'^hds307s_fw::console_cmd::ram_loader::take_pass':
-        'the RAM loader takes its image: no other pass runs',
+        'a command, a failed frame that stops Hold = Mask, an image load',
+    r'^<hds307s_fw::pass::state::FileState>::flush_now': 'a power-off, a due reset',
+    r'^hds307s_fw::pass::files::cold::log_end$': 'a power-off that ended a log',
+    r'^hds307s_fw::pass::acq::cold::tasks_(reboot|store_phase)$':
+        'a due reset, a finished phase scan',
+    r'^hds307s_fw::pass::keys::cold::(keys_press_run|menu_act_run)$': 'a key press, a menu action',
+    r'^hds307s_fw::pass::usb_io::cold::screen_start::': 'a CHn? query starts its wait',
+    r'^<hds307s_fw::settings_io::Saver>::note': 'a changed setting or stored content',
+    r'^<files::refs::RefIo>::menu_closed': 'the menu closed after its time',
+    r'^<ui::note::Note>::put': 'a new note',
     # timers of 100 ms and more
-    r'^hds307s_fw::pass::image::lock_poll': 'a poll of 500 ms or 2 s',
-    r'^<drivers::adc::BatteryAdc>::read': 'a poll of 500 ms or 2 s',
-    r'^<app::timers::Limits>::chosen': 'a poll of 500 ms or 2 s',
-    r'^hds307s_fw::pass::timers::upgrade_state': 'a poll of 500 ms or 2 s',
-    r'^<app::command::App>::runs_measure_math': 'measure tick (100 ms)',
+    r'^hds307s_fw::pass::image::lock_poll': 'a poll of 500 ms',
+    r'^<drivers::adc::BatteryAdc>::read': 'a poll of 2 s',
+    r'^<app::timers::Limits>::chosen': 'a poll of 2 s, a SCPI message that changed something',
+    r'^hds307s_fw::pass::timers::upgrade_state': 'a poll of 2 s',
+    r'^<app::command::App>::runs_measure_math': 'measure tick (100 ms), start of a take run',
     r'^<scope_core::measure::Update>::(longest_period_ps|run_mean_is_of_the_record)':
         'measure tick (100 ms)',
     r'^scope_core::measure::cold::': 'measure tick (100 ms)',
     r'^<scope_core::measure::cold::': 'measure tick (100 ms)',
-    r'^<app::sleeptest::Tick as ': 'sleep test command',
-    r'^<app::command::App>::bode_tick_cold::': 'a Bode sweep runs or its plot is released',
+    r'^<app::sleeptest::Tick as ': 'a new line of the sleep test',
+    r'^<app::command::App>::bode_tick_cold::':
+        'measure tick (100 ms) of a Bode sweep or of a plot to release',
     # USB transfers
     r'^<(scpi::|tmc::|hds307s_fw::tmc::ResponseOut)': 'a SCPI message',
     r'^<core::cell::lazy::LazyCell<app::scpi_tree::': 'a SCPI message',
     r'^<dmm::session::Session>::remote_copy': 'a SCPI message',
-    r'^<drivers::(msc::Disk>::(prevent_allow|write_phase)|nor::Nor<)':
-        'a mass-storage command, a USB control request',
-    r'^<usbmsc::transport::bbb::BulkOnly<': 'a mass-storage command, a USB control request',
-    r'^usbmsc::subclass::is_class_request': 'a mass-storage command, a USB control request',
-    # take run and decode: at the start or the end of a run
-    r'^hds307s_fw::pass::take_run::hot::loop_start': 'start or end of a take run',
-    r'^fpgamap::take_run::(done|pops::cold|debug_reads)::': 'start or end of a take run',
-    r'^<scope_core::(meas_stream|tone)::': 'start or end of a take run',
-    r'^<scope_core::decode::(dali::Dali|ws2812::Ws2812|modbus::Modbus)>::(finish|bit)':
-        'start or end of a decode, its rare protocols, the event list',
-    r'^<scope_core::decode::job::Decoder>::(new|feed_cold)':
-        'start or end of a decode, its rare protocols, the event list',
-    r'^<scope_core::decode::job::key::Key>::listing_part':
-        'start or end of a decode, its rare protocols, the event list',
-    r'^scope_core::trig_align::cold::': 'the shown span of a finished run',
+    r'^<drivers::msc::Disk>::prevent_allow': 'a PREVENT ALLOW command of the PC',
+    r'^usbmsc::subclass::is_class_request': 'a USB control request',
+    # take run and decode: once per run or per read of a run
+    r'^hds307s_fw::pass::take_run::hot::loop_start': 'start of a take run',
+    r'^fpgamap::take_run::done::': 'end of a take run',
+    r'^fpgamap::take_run::pops::cold::': 'start of a measure read',
+    r'^fpgamap::take_run::debug_reads::': 'the FFT read of a raw console run',
+    r'^<scope_core::(tone::Acc>::finish|meas_stream::(long_highs::LongHighs>::judge_edges|'
+    r'PairEdges>::missed))': 'end of a measure read',
+    r'^<scope_core::decode::(dali::Dali|ws2812::Ws2812|modbus::Modbus)>::finish':
+        'end of a decode read',
+    r'^<scope_core::decode::job::Decoder>::new': 'start of a decode read',
+    r'^scope_core::trig_align::cold::': 'the display read of a run with ETS',
     # generator, DMM
-    r'^<fpgamap::gen::ModRun>::(service|sync)::': 'a changed modulation, the upload of its table',
-    r'^<dmm::(session::(Asked>::keys|Session>::goal_step)|Plan>::(key|push)|Reading>::)':
+    r'^<dmm::(session::Session>::goal_step|Plan>::(key|push)|Reading>::overload)':
         'a meter frame, a plan of the meter',
     r'^dmm::(plan_to|mode_plan|stats::)': 'a meter frame, a plan of the meter',
 }
-# Slow functions that run in every pass (or in every pass of a mode): known, to be moved into fast
-# flash. An entry leaves the list with the move: one that matches no slow function is a FAIL.
+# Slow functions that run in every pass, or in every pass while a mode, a transfer or a task lasts:
+# known, candidates for the fast flash. An entry leaves the list with the move: one that matches no
+# slow function is a FAIL.
 PASS_SLOW = {
     r'^hds307s_fw::console_cmd::console_dispatch$': 'returns when no byte waits',
     r'^hds307s_fw::pass::scpi_link::scpi_after$': 'returns when no change waits',
@@ -98,6 +97,28 @@ PASS_SLOW = {
     r'^<scope_core::decode::job::DecodeJob>::(page|set_page)$': 'the page of the event list',
     r'^<dmm::Plan>::steps$': 'DmmLink::busy, twice per pass',
     r'^ui::dmm_screen::view$': 'twice per pass on the DMM screen',
+    # while a mode, a transfer or a task lasts
+    r'^hds307s_fw::pass::files::cold::files_body$':
+        'while a log, a file task or a table upload runs, a settings save or a mask band waits',
+    r'^hds307s_fw::pass::acq::cold::tasks_steps$': 'while Self-cal or autoset runs',
+    r'^hds307s_fw::pass::keys::cold::trigger_centre_pending$': 'while Trigger Center waits',
+    r'^hds307s_fw::pass::usb_io::cold::usb_resume_read$': 'while a query is suspended',
+    r'^hds307s_fw::console_cmd::ram_loader::take_pass$':
+        'while the RAM loader takes its image; no other pass function runs then',
+    r'^<drivers::msc::Disk>::write_phase::': 'while a WRITE of the PC runs',
+    r'^<usbmsc::transport::bbb::BulkOnly<.* as usbmsc::transport::Transport>::poll$':
+        'while a mass-storage command runs; a USB packet',
+    r'^<drivers::nor::Nor<.*>::(command_with_address|transfer)$':
+        'while a READ of the PC runs: per block',
+    r'^<scope_core::meas_stream::Fit>::rel_wide$':
+        'while a measure read runs: per edge of 512 samples and more',
+    r'^<scope_core::decode::job::Decoder>::feed_cold$':
+        'while a read of Modbus, WS2812 or DALI runs: per piece of samples',
+    r'^<scope_core::decode::job::key::Key>::listing_part$':
+        'while a record is held with the event list on',
+    r'^<fpgamap::gen::ModRun>::service::':
+        'while the slope table is written or a changed modulation waits for a file load',
+    r'^<dmm::session::Asked>::keys$': 'while a :DMM set waits for its frames, with the link idle',
 }
 
 
@@ -148,7 +169,7 @@ def pass_selftest():
     known = {r'^known$': 'k'}
     cases = [('compare in slow flash', compare, SLOW + 0x100, {}, 1, 'SLOW in the main-loop pass'),
              ('compare in fast flash', compare, 0x8000300, {}, 0, 'PASS'),
-             ('an event function', '<fpgamap::gen::ModRun>::service::<B>', SLOW + 0x100, {}, 0,
+             ('an event function', 'hds307s_fw::pass::image::lock_poll', SLOW + 0x100, {}, 0,
               'PASS'),
              ('a known call', 'known', SLOW + 0x100, known, 0, 'PASS'),
              ('a known call, now fast', 'known', 0x8000300, known, 1, 'PASS_SLOW entry')]
