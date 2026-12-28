@@ -6,7 +6,7 @@ use crate::draw::{Area, CELL_H};
 use crate::event_list::{ListView, PANEL, ROW0_TOP, ROWS, draw};
 use crate::menu::{Act, Event, Key};
 use crate::menu_harness::Menu;
-use crate::{Code, carbon};
+use crate::{Code, carbon, look};
 use scope_core::decode::job::Page;
 use scope_core::decode::table::Cursor;
 use scope_core::decode::uart::{Entry, Fault};
@@ -124,7 +124,7 @@ fn decoding_and_empty_states() {
         "no selection bar"
     );
     let img = render(&view(Some(page(&es[..0], 0)), 0));
-    assert!(count(&img, row(0), carbon::SURFACE_HI) > 8, "No frames decoded");
+    assert!(count(&img, row(0), look::TEXT_DIM) > 8, "No frames decoded");
     assert_eq!(count(&img, row(0), Code::WHITE), 0, "no bar");
 }
 
@@ -307,10 +307,13 @@ fn title_shows_the_error_count() {
         img
     });
     assert_eq!(columns(&imgs[0], carbon::RED), None, "no error: no red");
+    for img in &imgs {
+        assert_eq!(count(img, PANEL, carbon::SURFACE_HI), 0, "no text in the dark panel tone");
+    }
     for img in &imgs[1..] {
         let label = columns(img, Code::WHITE).expect("the title");
         let errors = columns(img, carbon::RED).expect("the error count");
-        let position = columns(img, carbon::SURFACE_HI).expect("the position");
+        let position = columns(img, look::TEXT_DIM).expect("the position");
         assert!(label.1 + 4 < errors.0 && errors.1 + 4 < position.0, "{label:?} {errors:?}");
         assert!(position.1 < PANEL.x1, "{position:?}");
     }
