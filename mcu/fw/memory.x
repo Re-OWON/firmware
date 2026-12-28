@@ -114,6 +114,11 @@ SECTIONS
       .text.*_10scope_core6decode4dali*);
     *(.text.*2ui10event_list* .text.*10scope_core6decode5table*);
     *(.rodata.*2ui10event_list* .rodata.*10scope_core6decode5table*);
+    /* the file system and the stores of the settings: start-up and file work. `_3fatNtB` = a method
+       of the crate, not a type of it in the name of another function */
+    *(.text.*_3fat5write* .text.*_3fat7journal* .text.*_3fatNtB* .text.*_3fat9fat12_set*);
+    *(.rodata.*_3fat7journal*);
+    *(.text.*_8settings4nref* .text.*_8settings5store* .text.*_8settings10fixed_file*);
     /* files, reference waveforms, stored settings, the guard of the table file on the drive */
     *(.text.*_5files8csv_text* .text.*_5files4refs* .text.*_5files5calib*);
     *(.rodata.*_5files8csv_text*);
