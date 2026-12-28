@@ -1,26 +1,31 @@
-// gen (signal generator) block tb (docs/42 §4): emitted `gen` = the outer contract (gen.py: settings loaded
-// by the apply command, table upload, gain, band PWMs) around the gen_core waveform core (gen_core.py; it has no tb of its own, the
-// pattern / ramp / jump rows below exercise it). Rows: power-up mid code (table only, no test sawtooth), a 1024-point
-// upload through cmd_gen_restart + gen_data words (constant table -> constant code), gen_jump words (the jump
-// rule of mcu/fpgamap/src/gen.rs point() on the held table), gain / gen_on through the apply command, band PWM duty,
-// gen_off pin, the output gate (mid code after 1023 points, the table after point 1023, still the table after a cmd_gen_restart
-// restart; the gate was also status [5] gen_complete until map_rev 7, now observed on the DAC code only). The tb drives the block's settings record and write stream (fields.vh from fpga/verify/native/mk_fields_vh.py
-// gen: settings fields, WS_* stream addresses).
-// Burst rows (gen_mode) on a ramp table pat[k] = 16 k + 8 (clean jump into point 0, so the last segment plays flat):
-// burst N = 1, 3 at 4 and 1024 samples per cycle (auto, period exact to the DAC clock over 3 bursts), N = 65535 at 4
-// samples per cycle (manual; +QUICK = most damage runs: 4 samples per cycle auto rows only, no
-// N = 65535), idle code = point 0, each burst command = one burst, a command while running ignored, count 0 = no burst.
-// Apply rows: a row without the command has no effect; a row written the shortest write distance after the command is not
-// taken; the command stops a running burst; with bit 0 of its word it restarts the phase, without it does not: a
-// frequency change mid-cycle and across a phase hi-word boundary plays every clock with the old or the new step only.
-// A burst command starts nothing in an automatic burst mode and in plain playback; an apply command around the clock in
-// which the period count runs out leaves no burst of the old period.
-// Interpolation: random points with a random jump word each, every one of the 8192 table addresses against the exact rule.
-// Noise: every code against a model of the bit sequence that starts with the same bits (Noise.SEED in gen_core.py).
-// Switch-on: the first code after the mid code is made with every setting of the same apply.
-// DAC clock switch: after power-up a few clocks with the mid code, then off until the first gen_on; after a switch-off it stays on until the DAC has taken the mid code.
-// Expected burst samples = the gen_core Timebase model: sample k of a burst plays phase k x inc (k = 0 .. N x 2^L - 1 at
-// inc = 2^(40-L)), then point 0.
+// gen (signal generator) block tb (docs/42 §4): emitted `gen` = the outer contract (gen.py:
+// settings loaded by the apply command, table upload, gain, band PWMs) around the gen_core waveform
+// core (gen_core.py; it has no tb of its own, the pattern / ramp / jump rows below exercise it).
+// Rows: power-up mid code (table only, no test sawtooth), a 1024-point upload through
+// cmd_gen_restart + gen_data words (constant table -> constant code), gen_jump words (the jump rule
+// of mcu/fpgamap/src/gen.rs point() on the held table), gain / gen_on through the apply command,
+// band PWM duty, gen_off pin, the output gate (mid code after 1023 points, the table after point
+// 1023, still the table after a cmd_gen_restart restart; the gate was also status [5] gen_complete
+// until map_rev 7, now observed on the DAC code only). The tb drives the block's settings record
+// and write stream (fields.vh from fpga/verify/native/mk_fields_vh.py gen: settings fields, WS_*
+// stream addresses). Burst rows (gen_mode) on a ramp table pat[k] = 16 k + 8 (clean jump into point
+// 0, so the last segment plays flat): burst N = 1, 3 at 4 and 1024 samples per cycle (auto, period
+// exact to the DAC clock over 3 bursts), N = 65535 at 4 samples per cycle (manual; +QUICK = most
+// damage runs: 4 samples per cycle auto rows only, no N = 65535), idle code = point 0, each burst
+// command = one burst, a command while running ignored, count 0 = no burst. Apply rows: a row
+// without the command has no effect; a row written the shortest write distance after the command is
+// not taken; the command stops a running burst; with bit 0 of its word it restarts the phase,
+// without it does not: a frequency change mid-cycle and across a phase hi-word boundary plays every
+// clock with the old or the new step only. A burst command starts nothing in an automatic burst
+// mode and in plain playback; an apply command around the clock in which the period count runs out
+// leaves no burst of the old period. Interpolation: random points with a random jump word each,
+// every one of the 8192 table addresses against the exact rule. Noise: every code against a model
+// of the bit sequence that starts with the same bits (Noise.SEED in gen_core.py). Switch-on: the
+// first code after the mid code is made with every setting of the same apply. DAC clock switch:
+// after power-up a few clocks with the mid code, then off until the first gen_on; after a
+// switch-off it stays on until the DAC has taken the mid code. Expected burst samples = the
+// gen_core Timebase model: sample k of a burst plays phase k x inc (k = 0 .. N x 2^L - 1 at inc =
+// 2^(40-L)), then point 0.
 `timescale 1ns/1ps
 `include "fields.vh"
 module tb_gen;
@@ -57,8 +62,9 @@ module tb_gen;
     integer t; begin t = ($signed({18'd0, p}) - 8192) * 65535; n13 = (t >>> 16) + 8192; end
   endfunction
 
-  // the wave between two points, `f` eighths into the segment: the rounded step on the magnitude, a tie towards the higher
-  // code; at a clean jump the lower point up to the step position and the upper one after it
+  // the wave between two points, `f` eighths into the segment: the rounded step on the magnitude, a
+  // tie towards the higher code; at a clean jump the lower point up to the step position and the
+  // upper one after it
   function [13:0] wave_of(input [13:0] lo, input [13:0] hi, input [3:0] jw, input [2:0] f);
     integer a, b;
     begin a = lo; b = hi;
@@ -73,8 +79,9 @@ module tb_gen;
   endtask
   task restart; begin @(posedge clk) cmd[`C_CMD_GEN_RESTART] <= 1; @(posedge clk) cmd[`C_CMD_GEN_RESTART] <= 0; repeat (16) @(posedge clk); end endtask
   task fill(input [13:0] v); for (u = 0; u < 1024; u = u + 1) pat[u] = v; endtask
-  // gen_jump before a point whose held step from the previous point is >= 64 codes (a fall one less) = clean jump at
-  // position 7 (gen.rs point() on the held table); smooth = no jumps; restart = the command
+  // gen_jump before a point whose held step from the previous point is >= 64 codes (a fall one
+  // less) = clean jump at position 7 (gen.rs point() on the held table); smooth = no jumps; restart
+  // = the command
   task upload_nat(input smooth, input with_restart);
     begin if (with_restart) restart;
       for (u = 0; u < 1024; u = u + 1) begin
@@ -87,8 +94,8 @@ module tb_gen;
   endtask
   task upload; upload_nat(0, 1); endtask
   // commands: one core clock each, started by an event so that a capture loop can send them
-  // As in facade.py, the word of the command stands on wstream.data from the command's clock until the next bus write; here
-  // that write comes at the shortest distance with the opposite bit
+  // As in facade.py, the word of the command stands on wstream.data from the command's clock until
+  // the next bus write; here that write comes at the shortest distance with the opposite bit
   event apply_ev, fire_ev;
   reg restart_bit = 1;                       // bit 0 of the apply command word
   always @(apply_ev) begin
@@ -99,8 +106,8 @@ module tb_gen;
   always @(fire_ev)  begin @(posedge clk) cmd[`C_CMD_GEN_BURST] <= 1; @(posedge clk) cmd[`C_CMD_GEN_BURST] <= 0; end
   task settle; begin -> apply_ev; repeat (120) @(posedge clk); end endtask   // apply the settings, let the pipeline follow
 
-  // an apply that moves a constant output from code `from` to code `to`: step_err = codes that are neither, or `from` again
-  // after `to`, + 1 if `to` does not come
+  // an apply that moves a constant output from code `from` to code `to`: step_err = codes that are
+  // neither, or `from` again after `to`, + 1 if `to` does not come
   integer step_err, step_i; reg step_new;
   task code_step(input integer from, input integer to);
     begin step_err = 0; step_new = 0; -> apply_ev;

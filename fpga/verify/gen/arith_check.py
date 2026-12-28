@@ -1,4 +1,5 @@
-"""Generator arithmetic that a testbench cannot run through (gen_core.py), checked by calculation; needs Amaranth.
+"""Generator arithmetic that a testbench cannot run through (gen_core.py), checked by calculation;
+  needs Amaranth.
   interpolation  lower + ((difference x weight + 4) >> 3) in one signed product = the rounded step on the magnitude with its
                  sign applied after, for every difference of two points and every weight
   period         the noise sequence b[n] = b[n - ORDER + TAP] ^ b[n - ORDER] repeats after 2^ORDER - 1 bits, not earlier
@@ -39,16 +40,17 @@ def power_of_x(e):
 
 
 def period():
-    """x has the order 2^ORDER - 1: the polynomial is primitive, and the sequence has this period from every seed but 0.
-    It is odd, so taking WORD = 32 bits per clock does not shorten it"""
+    """x has the order 2^ORDER - 1: the polynomial is primitive, and the sequence has this period
+    from every seed but 0. It is odd, so taking WORD = 32 bits per clock does not shorten it"""
     full = 2 ** ORDER - 1
     return (math.prod(FACTORS) == full and all(map(is_prime, FACTORS)) and 0 < SEED < 2 ** ORDER and full % 2 and WORD == 32
             and power_of_x(full) == 1 and all(power_of_x(full // q) != 1 for q in FACTORS))
 
 
 def amplitude():
-    """Over a period every WORD-bit pattern comes equally often (WORD <= ORDER), so the 4 bytes are independent and uniform:
-    their sum has the distribution counted here, that of any other source of uniform words"""
+    """Over a period every WORD-bit pattern comes equally often (WORD <= ORDER), so the 4 bytes are
+    independent and uniform: their sum has the distribution counted here, that of any other source
+    of uniform words"""
     count = {0: 1}
     for _ in range(4):
         new = {}

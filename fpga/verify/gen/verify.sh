@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
-# Signal generator (table upload, interpolation, gain, burst gate, noise, band PWMs, DAC clock switch): arithmetic check,
+# Signal generator (table upload, interpolation, gain, burst gate, noise, band PWMs, DAC clock
+# switch): arithmetic check,
 # testbench, damages, quick synthesis.
-# arith_check.py: the interpolation for every difference and weight, the period and the level of the noise.
-# Variants: main = the full testbench; quick = without the long burst rows (+QUICK).
-# Damages that must be caught: damages.tsv. Checks per undamaged run: checks.tsv. Exit 0 only when the last line is
-# `VERDICT gen PASS ...` (format: fpga/verify/README.md). Run from the directory that holds fpga/ and toolchain/:
+# arith_check.py: the interpolation for every difference and weight, the period and the level of the
+# noise. Variants: main = the full testbench; quick = without the long burst rows (+QUICK). Damages
+# that must be caught: damages.tsv. Checks per undamaged run: checks.tsv. Exit 0 only when the last
+# line is `VERDICT gen PASS ...` (format: fpga/verify/README.md). Run from the directory that holds
+# fpga/ and toolchain/:
 #   AMARANTH_PY=<python with amaranth> bash fpga/verify/gen/verify.sh
 set -e
 B=gen; O=fpga/build/verify_$B; V=fpga/verify/$B; mkdir -p $O/full
