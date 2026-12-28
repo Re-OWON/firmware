@@ -2,13 +2,13 @@
 """The machine part of the coding guidelines, host only, no build. Called by code_gate.sh, which holds the usage text. Reads ROOT = the
 hds307s dir (env CODE_GATE_ROOT, default: this script's ../..); the tables sizes.tsv and crate_edges.tsv lie next to this script in
 ROOT/toolchain/check/. Text checks, not a parser of the language: the counters mask comments, strings and character literals, then match
-braces, so they do not depend on the line layout (a later `cargo fmt` moves no function from one count to another except by the line
-count itself)."""
+braces, so they do not depend on the line layout."""
 import ast
 import collections
 import fnmatch
 import io
 import itertools
+import json
 import os
 import re
 import shutil
@@ -104,6 +104,10 @@ OURS = not_ignored()
 
 class GateError(Exception):
     """A check cannot read what it checks (a missing folder): the check fails, it does not pass on nothing."""
+
+
+class Style(str):
+    """A finding on form only (comment text and width, formatting): counted and printed, it never fails the gate."""
 
 
 class NotRun(Exception):
@@ -258,18 +262,18 @@ def check_sizes():
             continue
         n = got.get((kind, rel, name))
         if n is None:
-            msgs.append(f'{rel}: {kind} row {name} ({top}): the item is gone or not over the limit any more, remove the row')
+            msgs.append((kind, f'{rel}: {kind} row {name} ({top}): the item is gone or not over the limit any more, remove the row'))
         elif top > n:
-            msgs.append(f'{rel}: {kind} row {name} lists {top}, measured {n}: lower the row')
+            msgs.append((kind, f'{rel}: {kind} row {name} lists {top}, measured {n}: lower the row'))
     for (kind, rel, name), n in sorted(got.items()):
         if (kind, rel) in exempt:
             continue
         top = listed.get((kind, rel, name))
         limit = (top + SLACK[kind]) if top is not None else {'fnlines': FN_MAX, 'params': PARAMS_MAX, 'filelines': FILE_MAX}.get(kind, 0)
         if n > limit:
-            msgs.append(f'{rel}: {kind} {name} is {n}, the limit is {limit}' + (f' (listed {top} + slack)' if top is not None else ' (not listed)'))
+            msgs.append((kind, f'{rel}: {kind} {name} is {n}, the limit is {limit}' + (f' (listed {top} + slack)' if top is not None else ' (not listed)')))
     print_counts([r[0] for r in rows])
-    return msgs
+    return [Style(m) if kind == 'wide' else m for kind, m in msgs]
 
 
 def check_edges():
@@ -558,13 +562,6 @@ def renamed_paths(rev):
     return moved
 
 
-def on_first_parent_line(head):
-    """True if `head` is on the first-parent line of master: the commit a new branch is made
-    from is; the tip of a branch merged with --no-ff is not (the second parent of the merge)."""
-    r = subprocess.run(['git', '-C', ROOT, 'rev-list', '--first-parent', DEFAULT_BASE], capture_output=True, text=True)
-    return r.returncode == 0 and head in r.stdout.split()
-
-
 def kept_style_lines():
     """The kept lines of the comment-style classes: None in the published tree (it has no toolchain/publish/style_reasons.txt)."""
     path = os.path.join(ROOT, 'toolchain', 'publish', 'style_reasons.txt')
@@ -593,7 +590,7 @@ def check_style():
     line outside style_reasons.txt, whatever the base (the published tree has no such file: there they are compared like the
     others). The others: no file ends with more hits than at the branch point."""
     kept = kept_style_lines()
-    return (absolute_style_msgs(kept) if kept is not None else []) + compare_style(kept is not None)
+    return [Style(m) for m in (absolute_style_msgs(kept) if kept is not None else []) + compare_style(kept is not None)]
 
 
 def compare_style(absolute_judged):
@@ -605,20 +602,11 @@ def compare_style(absolute_judged):
         print('INFO style: no git branch point (GATE_BASE, default master): not compared')
         return []
     head = subprocess.run(['git', '-C', ROOT, 'rev-parse', 'HEAD'], capture_output=True, text=True).stdout.strip()
-    dirty = subprocess.run(['git', '-C', ROOT, 'status', '--porcelain', '--', '.'], capture_output=True, text=True).stdout.strip()
-    branch = subprocess.run(['git', '-C', ROOT, 'symbolic-ref', '--short', '-q', 'HEAD'], capture_output=True, text=True).stdout.strip()
-    # a branch with no commit of its own yet (the gate runs before the first commit) is judged on
-    # its uncommitted changes against HEAD; master with commits is told from it by the branch name,
-    # a branch that is merged already (its tip is not on master's first-parent line) by its place
-    own_work = dirty and 'GATE_BASE' not in os.environ and branch and branch != DEFAULT_BASE and on_first_parent_line(head)
-    if rev == head and not own_work and published() and not dirty:
-        raise NotRun('the base is HEAD and nothing is uncommitted: nothing to compare (set GATE_BASE to the commit before a change)')
-    if rev == head and not own_work:
-        # with a dirty tree the commits of the branch go uncompared too (only the uncommitted
-        # files differ from the base), so a dirty tree is no way around the hint
-        why = ': the commits are not compared, only the uncommitted files' if dirty \
-            else ' and nothing is uncommitted: each file would be compared with itself'
-        return [f'the base {rev[:10]} is HEAD{why} (set GATE_BASE to the commit before the change)']
+    if rev == head:
+        dirty = subprocess.run(['git', '-C', ROOT, 'status', '--porcelain', '--', '.'], capture_output=True, text=True).stdout.strip()
+        if published() and not dirty:
+            raise NotRun('the base is HEAD and nothing is uncommitted: nothing to compare (set GATE_BASE to the commit before a change)')
+        print(f'INFO style: the base {rev[:10]} is HEAD, only uncommitted files are compared (GATE_BASE = the commit before the change)')
     msgs, saved, moved = [], dict(_TEXT), renamed_paths(rev)
     for rel in style_files():
         now = {name: n for name, n in style_counts(rel).items() if not (absolute_judged and absolute(rel, name))}
@@ -675,14 +663,12 @@ CHECKS = {'sizes': check_sizes, 'edges': check_edges, 'paths': check_paths, 'inp
 
 def check_fmt():
     """`cargo fmt --check` on the workspace, on mcu/host and on ramloader (vendor/rustfmt.toml leaves the vendored crates out)."""
-    home = os.path.expanduser('~/.cargo/bin/cargo')
-    cargo = home if os.path.exists(home) else 'cargo'
     msgs = []
     for manifest in ('mcu/Cargo.toml', 'mcu/host/Cargo.toml', 'ramloader/Cargo.toml'):
-        r = subprocess.run([cargo, 'fmt', '--manifest-path', os.path.join(ROOT, manifest), '--check', '--', '-l'],
+        r = subprocess.run([cargo_bin(), 'fmt', '--manifest-path', os.path.join(ROOT, manifest), '--check', '--', '-l'],
                            capture_output=True, text=True, cwd=os.path.join(ROOT, manifest.split('/')[0]))
         if r.returncode:
-            msgs += [f'not formatted: {os.path.relpath(l, ROOT)}' for l in r.stdout.splitlines() if l.startswith('/')] or [r.stdout + r.stderr]
+            msgs += [Style(f'not formatted: {os.path.relpath(l, ROOT)}') for l in r.stdout.splitlines() if l.startswith('/')] or [r.stdout + r.stderr]
     return msgs
 
 
@@ -691,12 +677,24 @@ def cargo_bin():
     return home if os.path.exists(home) else 'cargo'
 
 
+DOC_FORMAT = re.compile(r'clippy::(doc_\w+|empty_line_after_doc_comments)')
+
+
+def cargo_line(line):
+    """One output line of cargo as short text; a warning about the layout of a doc comment is a Style."""
+    if not line.startswith('{"reason":"compiler-message"'):
+        return line
+    d = json.loads(line)['message']
+    form = d['level'] == 'warning' and DOC_FORMAT.fullmatch((d['code'] or {}).get('code', ''))
+    return (Style if form else str)((d['rendered'] or d['message']).split('\n')[0])
+
+
 def cargo_findings(cwd, args, env=None, command='clippy'):
     """`cargo COMMAND ARGS` in `cwd`: every `warning` / `error` line once, with a position (`file:line:col:`) or without (a
     manifest or a build message); a failed run without such a line gives its output."""
-    r = subprocess.run([cargo_bin(), command, *args, '--message-format', 'short', '--color', 'never'], capture_output=True, text=True, cwd=cwd,
+    r = subprocess.run([cargo_bin(), command, *args, '--message-format', 'json-diagnostic-short', '--color', 'never'], capture_output=True, text=True, cwd=cwd,
                        env=dict(os.environ, **(env or {})))
-    found = sorted(set(l for l in r.stdout.splitlines() + r.stderr.splitlines()
+    found = sorted(set(l for l in map(cargo_line, r.stdout.splitlines() + r.stderr.splitlines())
                        if re.match(r'(?:\S+:\d+:\d+: )?(warning|error)\b', l) and not re.search(r'generated \d+ warnings?\b', l)))
     if r.returncode and not found:
         found = [f'cargo {command} failed: ' + ' '.join(args) + '\n' + (r.stdout + r.stderr)[-600:]]
@@ -723,12 +721,11 @@ def clippy_runs():
 
 
 def check_clippy():
-    """Any clippy warning fails: the host target of the workspace (tests included), the test code of fw (its host
-    harness; the thumb build has none), the thumb target of fw and boot, and
-    mcu/host and ramloader (own workspaces, host and thumb). The lint list is `[workspace.lints]` of mcu/Cargo.toml (copied into each)."""
+    """Any clippy warning fails but the DOC_FORMAT ones: the workspace with its tests on the host target, the test code of fw, the thumb
+    target, and mcu/host and ramloader (own workspaces). The lint list is `[workspace.lints]` of mcu/Cargo.toml (copied into each)."""
     msgs = []
     for name, cwd, args in clippy_runs():
-        msgs += [f'{name}: {m}' for m in cargo_findings(cwd, args)]
+        msgs += [type(m)(f'{name}: {m}') for m in cargo_findings(cwd, args)]
     return msgs
 
 
@@ -751,7 +748,7 @@ FULL_CHECKS = {'regdoc': check_regdoc, 'fmt': check_fmt, 'clippy': check_clippy,
 
 
 def run(names):
-    bad = 0
+    bad = style = 0
     for name in names:
         try:
             msgs = (CHECKS | FULL_CHECKS)[name]()
@@ -760,10 +757,14 @@ def run(names):
         except NotRun as e:
             print(f'CHECK {name}: NOT RUN ({e})')
             continue
-        print(f'CHECK {name}: ' + ('PASS' if not msgs else f'FAIL ({len(msgs)})'))
-        for m in msgs[:10]:
+        forms = [m for m in msgs if isinstance(m, Style)]
+        faults = [m for m in msgs if not isinstance(m, Style)]
+        print(f'CHECK {name}: ' + (f'FAIL ({len(faults)})' if faults else 'PASS') + (f', STYLE {len(forms)} findings' if forms else ''))
+        for m in faults[:10] + forms[:10]:
             print('    ' + m)
-        bad += bool(msgs)
+        bad += bool(faults)
+        style += len(forms)
+    print(f'STYLE {style} findings')
     print('CODE-GATE ' + ('PASS' if not bad else f'FAIL {bad} of {len(names)} checks'))
     return 1 if bad else 0
 

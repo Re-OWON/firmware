@@ -1,5 +1,5 @@
-"""Settings of this machine: environment variable, else toolchain/local.env (format: local.env.example), else the
-toolchain/local.env of the main checkout when this tree is a linked git worktree."""
+"""Settings of this machine: environment variable, else the file local.env beside this one (format: local.env.example), else the
+local.env of the main checkout when this tree is a linked git worktree."""
 import os
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -43,8 +43,8 @@ def need(name, *instead):
     """The value of `name`, or the first set environment variable of `instead`; exits with a message when there is none."""
     value = get(name)
     if not value:
-        raise SystemExit("local_env: %s is not set; put it into toolchain/local.env (see toolchain/local.env.example)%s"
-                         % (name, " or set " + " / ".join(instead) if instead else ""))
+        raise SystemExit("local_env: %s is not set; put it into %s (format: local.env.example)%s"
+                         % (name, os.path.join(HERE, "local.env"), " or set " + " / ".join(instead) if instead else ""))
     return value
 
 

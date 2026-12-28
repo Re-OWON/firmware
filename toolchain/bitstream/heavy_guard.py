@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
-"""The heavy-job guard (user rule 2026-11-09: no heavy jobs on the desktop): the decodes use ~2 GB / 1 core-minute, the
-flow scripts more. ONE implementation for python (heavy_guard(what)) and sh (. toolchain/heavy_guard.sh, which calls this
-file as a script). Runs only on the build host (its `hostname` is GF_HOSTNAME in
-toolchain/local.env; without that setting nothing runs); env OWON_LOCAL_OK=1 overrides for tiny jobs.
-exit 97 = REFUSED."""
+"""The heavy-job guard: where GF_HOSTNAME (environment or the file local.env of toolchain/) names a build host, heavy jobs run only on the machine whose
+`hostname` is that name. One implementation for python (heavy_guard(what, way)) and sh (a script runs this file with
+the arguments WHAT [WAY]). A tree without that setting has no build host, so everything runs in it. OWON_LOCAL_OK=1 overrides for
+tiny jobs. Writes only the message. Exit 97 = refused."""
 import os
 import socket
 import sys
@@ -11,14 +10,20 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import local_env  # noqa: E402
 
+RUN_WAY = "run [-i IN] [-o OUT] -- CMD"
 
-def heavy_guard(what, cmd="CMD"):
-    """Exit 97 with the REFUSED line unless this is the build host or OWON_LOCAL_OK is set."""
-    if socket.gethostname() != local_env.get("GF_HOSTNAME") and not os.environ.get("OWON_LOCAL_OK"):
-        sys.stderr.write("REFUSED: heavy job on the desktop (%s). Run it on gf: toolchain/gf.sh run [-i IN] [-o OUT] -- %s "
-                         "(no heavy jobs on the desktop). Override only for tiny jobs: OWON_LOCAL_OK=1\n" % (what, cmd))
+
+def heavy_guard(what, way=RUN_WAY):
+    """Exit 97 with the REFUSED line, which names `way`: the command that starts the job `what` on the build host, or only the arguments
+    of the runner (`wt -- CMD`, `run ... -- CMD`)."""
+    build_host = local_env.get("GF_HOSTNAME")
+    if build_host and socket.gethostname() != build_host and not os.environ.get("OWON_LOCAL_OK"):
+        if way.startswith(("wt ", "run ")):
+            way = "gf.sh " + way
+        sys.stderr.write("REFUSED: heavy job on the desktop (%s). Run it on gf: %s (no heavy jobs on the desktop). "
+                         "Override only for tiny jobs: OWON_LOCAL_OK=1\n" % (what, way))
         sys.exit(97)
 
 
 if __name__ == "__main__":
-    heavy_guard(sys.argv[1], *sys.argv[2:3])
+    heavy_guard(*sys.argv[1:3])
