@@ -174,7 +174,7 @@ class FrontEnd(wiring.Component):
         at an element end: (reload, reload is 0, single, peak, hires k, its 2^k - 1)"""
         st = self.settings
         # 0x20/0x21 SAMPLE_RELOAD = interval - 1 itself (docs/46-register-map.md); the MCU builds it
-        # (mcu/scope-core/src/acq.rs sample_reload: 2 x div - 1 for dual PEAK, else max(div, 1) - 1),
+        # (mcu/scope-core/src/acq.rs sample_reload: 2 x div - 1 in dual PEAK, else max(div, 1) - 1),
         # so no PEAK doubling and no div - 1 carry here. One (min, max) pair per interval in PEAK.
         # shadow snapshot, registered each clock (one snapshot: reload, single, peak stay together)
         reload_reg = st.sample_div   # the two sample_reload rows, never half-written
