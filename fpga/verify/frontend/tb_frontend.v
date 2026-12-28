@@ -1,5 +1,6 @@
-// frontend block tb (docs/32 §4; run by frontend/verify.sh): emitted frontend.v against a behavioural model of the stock arithmetic
-// (stock ADC input stage) and the rec/raw stream rules (docs/31 §1). One line per failure ("BAD ..."), counts at the end.
+// frontend block tb (docs/32 §4; run by frontend/verify.sh): emitted frontend.v against a
+// behavioural model of the stock arithmetic (stock ADC input stage) and the rec/raw stream rules
+// (docs/31 §1). One line per failure ("BAD ..."), counts at the end.
 `timescale 1ns/1ps
 `include "fields.vh"
 `include "frontend_n.vh"                      // FE_REC_D, FE_SETTLE_CLOCKS, LP_LATENCY, WRITE_GAP_MIN, FE_RESTART_CLOCKS (emit_n.py: from the package, no typed copy)
