@@ -88,6 +88,8 @@ acts! {
     ListPageUp,
     ListPageDown,
     ListJump,
+    /// Return with no menu open: the next entry with a fault (decode::table::Cursor::next_fault).
+    ListNextFault,
     /// Measure > Decode page 2 Export: the whole event list to DECODE.CSV (one re-decode per 64
     /// rows).
     DecodeExport,
@@ -145,6 +147,7 @@ impl Act {
             | Act::ListPageUp
             | Act::ListPageDown
             | Act::ListJump
+            | Act::ListNextFault
             | Act::Unsafe => false,
         }
     }

@@ -18,7 +18,7 @@ use crate::band_work::BandWork;
 use crate::cursor::{COL_MAX, COL_MIN};
 use crate::draw::{Area, CELL_H, hline, outline, rect, text, text_width};
 use crate::text::{CutText, Text24, Text32};
-use crate::{Code, Frame, carbon};
+use crate::{Code, Frame, carbon, look};
 use core::fmt::Write;
 use scope_core::decode::job::Page;
 use scope_core::decode::list::{Fault, MAX_ENTRIES};
@@ -40,6 +40,8 @@ pub(crate) const ROW0_TOP: i32 = HEAD_TOP + CELL_H + 1;
 const BASE: i32 = 9;
 /// Column starts: #, Time, Type, Data, Error.
 const X_NUM: i32 = PANEL.x0 + 4;
+/// The error count of the title line: right of "Event list".
+const X_FAULTS: i32 = X_NUM + 66;
 const X_TIME: i32 = X_NUM + 36;
 const X_TYPE: i32 = X_TIME + 72;
 const X_DATA: i32 = X_TYPE + 36;
@@ -121,19 +123,24 @@ pub fn draw(f: &mut Frame, v: &ListView<'_>, work: impl BandWork) {
     outline(f, PANEL, carbon::LINE);
     text(f, "Event list", X_NUM, TITLE_TOP + BASE, Code::WHITE);
     if let Some(p) = v.page {
+        let mut t = Text24::new();
+        t.write_str("Err ").ignore_cut();
+        work.format(|| crate::text::write_dec(&mut t, u64::from(p.faults), 0)).ignore_cut();
+        let ink = if p.faults == 0 { look::TEXT_DIM } else { carbon::RED };
+        text(f, t.as_str(), X_FAULTS, TITLE_TOP + BASE, ink);
         let t = work.format(|| position_text(v.cursor.sel, p.total));
         text(
             f,
             t.as_str(),
             PANEL.x1 - 3 - text_width(t.as_str()),
             TITLE_TOP + BASE,
-            carbon::SURFACE_HI,
+            look::TEXT_DIM,
         );
     }
     for (x, h) in
         [(X_NUM, "#"), (X_TIME, "Time"), (X_TYPE, "Type"), (X_DATA, "Data"), (X_ERR, "Error")]
     {
-        text(f, h, x, HEAD_TOP + BASE, carbon::SURFACE_HI);
+        text(f, h, x, HEAD_TOP + BASE, look::TEXT_DIM);
     }
     hline(f, PANEL.x0 + 1, PANEL.x1 - 1, ROW0_TOP - 1, carbon::LINE);
     let Some(p) = v.page else {
@@ -147,7 +154,7 @@ pub fn draw(f: &mut Frame, v: &ListView<'_>, work: impl BandWork) {
         return;
     };
     if p.total == 0 {
-        text(f, "No frames decoded", X_NUM, ROW0_TOP + BASE, carbon::SURFACE_HI);
+        text(f, "No frames decoded", X_NUM, ROW0_TOP + BASE, look::TEXT_DIM);
         return;
     }
     let top = v.cursor.top(ROWS);
