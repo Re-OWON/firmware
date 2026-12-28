@@ -17,7 +17,7 @@ const {unit, MemDir, newUnit} = makeHarness({RL, ORACLE: JSON.parse(readFileSync
 const PIECE = RL.WIRE.PIECE_BYTES;
 const fileOf = (name, bytes) => ({name, arrayBuffer: async () => Uint8Array.from(bytes).buffer});
 
-// ---------------------------------------------------------------- the seven states, each from a fresh unit
+// ---------------------------------------------------------------- the states, each from a fresh unit
 const snapshot = (s) => JSON.parse(JSON.stringify(s));
 
 async function page(onState = () => {}) {
@@ -39,10 +39,10 @@ const BUILDERS = {
   },
   "4_writing": async () => {
     let shown = null;
-    const p = await proven((s) => { if (!shown && s.busy === "write" && s.progress && s.progress.what === "write" && s.progress.done >= 0.45 * s.progress.total) shown = snapshot(s); });
+    const p = await proven((s) => { if (!shown && s.busy === "install" && s.progress && s.progress.what === "write" && s.progress.done >= 0.45 * s.progress.total) shown = snapshot(s); });
     await p.c.chooseFile("fpga_a", fileOf("fpga-image.bin", fpgaBlob(150000, 4)));
     await p.c.chooseFile("app", fileOf("hds307s-fw.bin", appBlob(30000, 3)));
-    await p.ok(p.c.write());
+    await p.ok(p.c.install());
     return shown;
   },
   "5_link_lost_in_write": async () => {
@@ -50,7 +50,7 @@ const BUILDERS = {
     await p.c.chooseFile("fpga_a", fileOf("fpga-image.bin", fpgaBlob(150000, 4)));
     await unit.fault("cut_in_write", {offset: 70 * PIECE});
     await unit.fault("reopen_fails", {value: true});
-    const r = await p.rig.run(p.c.write());
+    const r = await p.rig.run(p.c.install());
     if (r.ok) throw new Error("the write was meant to lose its link");
     return p.c.state;
   },
@@ -63,8 +63,22 @@ const BUILDERS = {
     const p = await proven();
     await p.c.chooseFile("fpga_a", fileOf("fpga-image.bin", fpgaBlob(150000, 4)));
     await unit.call({op: "unit", set: {battery_mv: 3000}});
-    const r = await p.rig.run(p.c.write());
+    const r = await p.rig.run(p.c.install());
     if (r.ok) throw new Error("the write was meant to be refused for the battery");
+    return p.c.state;
+  },
+  "8_installed": async () => {
+    const p = await proven();
+    await p.c.chooseFile("app", fileOf("hds307s-fw.bin", appBlob(30000, 3)));
+    await p.ok(p.c.install());
+    return p.c.state;
+  },
+  "9_installed_with_the_bootloader": async () => {
+    const p = await proven();
+    await p.c.chooseFile("boot", fileOf("bootloader.bin", bootBlob(12000, 6)));
+    await p.c.chooseFile("app", fileOf("hds307s-fw.bin", appBlob(30000, 3)));
+    p.c.setBootConfirmed(true);
+    await p.ok(p.c.install());
     return p.c.state;
   },
 };

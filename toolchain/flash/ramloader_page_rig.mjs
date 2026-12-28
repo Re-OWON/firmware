@@ -31,6 +31,8 @@ export const fpgaBlob = (n, seed) =>
   withBytes(withBytes(blob(n, seed), 0x20, [0xCC, 0x55, 0xAA, 0x33]), 0x38, [0xC3, 0, 0, 6, 0, 0, 0, 1]);
 
 
+const ORIGINAL = {bytes: 0x8004, crc: 0xD859BAE6, app: 0xC800, erasedTo: 0x7D000};
+
 export function makeHarness({RL, ORACLE, program, dir}) {
   const unit = new EngineUnit({program, dir, kinds: ORACLE.kinds, areas: ORACLE.areas, bootWriteS: ORACLE.boot_write_s});
 
@@ -170,6 +172,22 @@ export function makeHarness({RL, ORACLE, program, dir}) {
     return new Rig();
   }
 
+  /* A unit with the original firmware: a code of ORIGINAL.bytes with the CRC-32 the loader knows (the last word is solved for it, as in
+     ramloader/src/tests_layout.rs with_original_crc), the vectors of its app, a blank page 0x0800C000, no marker and no record.
+     `change(internal)` alters the flash before the loader starts. */
+  async function originalUnit(change = () => {}) {
+    const ours = unit.chips["internal.bin"], internal = Buffer.from(ours), code = blob(ORIGINAL.bytes - 4, 71);
+    withBytes(code, 0, [0, 0, 1, 0x20, 1, 1, 0, 8]);
+    let state = ~ORIGINAL.crc >>> 0;
+    for (let i = 0; i < 32; i++) state = (state >>> 31 ? ((state ^ 0xEDB88320) << 1 | 1) : state << 1) >>> 0;
+    internal.fill(0xFF, 0, ORIGINAL.erasedTo);
+    internal.set(code, 0);
+    internal.writeUInt32LE((state ^ ~RL.crc32(code)) >>> 0, code.length);
+    internal.set([0, 0, 1, 0x20, 1, 0xC9, 0, 8], ORIGINAL.app);
+    change(internal);
+    unit.chips["internal.bin"] = internal;
+    try { return await newUnit(); } finally { unit.chips["internal.bin"] = ours; }
+  }
 
-  return {unit, DirectPort, VirtualClock, FakePort, FakeSerial, MemDir, Rig, settle, newUnit};
+  return {originalUnit, unit, DirectPort, VirtualClock, FakePort, FakeSerial, MemDir, Rig, settle, newUnit};
 }

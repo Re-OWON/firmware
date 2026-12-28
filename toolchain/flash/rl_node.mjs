@@ -3,6 +3,7 @@
 // The serial package comes from toolchain/package.json (`npm ci` in toolchain/).
 import {mkdir, open, readFile, rename} from "node:fs/promises";
 import {join} from "node:path";
+import {setTimeout as delay} from "node:timers/promises";
 import RLWire from "./rl_wire.js";
 import RLSession from "./rl_session.js";
 
@@ -11,6 +12,14 @@ const READ_BYTES = 4096;
 // The longest a request waits to be taken by the port. A busy loader takes no USB data, so a repeated request can wait longer in the PC;
 // that is no lost link: the deadline of the reply decides.
 const SEND_LIMIT_S = 2.0;
+
+/** Aborted by the first Ctrl-C or SIGTERM, for the port and the caller to stop at a whole request; the second one ends the process at once. */
+export function stopSignal() {
+  const stop = new AbortController();
+  const stopped = () => { if (stop.signal.aborted) process.exit(1); else stop.abort(); };
+  for (const name of ["SIGINT", "SIGTERM"]) process.on(name, stopped);
+  return stop.signal;
+}
 
 /** The serial package. Loaded at the first use, so that a wrong command line is told without it. */
 export async function serialBinding() {
@@ -38,13 +47,15 @@ const timer = (seconds) => {
 };
 
 /** The {send, receive} transport and the host of a Session on one serial port. `path` null: the loader is found by its USB id, also after
- *  it was plugged in again. `pin`: the text of a pin line; null: no writing request leaves the port (Link.requirePinnedImage). */
+ *  it was plugged in again. `pin`: the text of a pin line; null: no writing request leaves the port (Link.requirePinnedImage).
+ *  `signal`: once it is aborted no request begins and every call throws its reason, which is no Failure: no step is tried again. */
 export class NodeSerialPort {
-  constructor(binding, path = null, pin = null) {
-    this.binding = binding; this.path = path; this.pin = pin; this.port = null; this.reading = null; this.writing = Promise.resolve();
+  constructor(binding, path = null, pin = null, signal = new AbortController().signal) {
+    this.signal = signal; this.binding = binding; this.path = path; this.pin = pin; this.port = null; this.reading = null; this.writing = Promise.resolve();
   }
 
   async reopen() {
+    this.signal.throwIfAborted();
     await this.close();
     try {
       this.port = await this.binding.open({path: this.path ?? loaderPath(await this.binding.list()), baudRate: TOOL.BAUD});
@@ -54,24 +65,30 @@ export class NodeSerialPort {
     }
   }
 
+  // After a stop, a request the port is still taking goes out whole first. A lost link has no such wait: its request is given up.
   async close() {
     const port = this.port;
+    if (this.signal.aborted) await this.writing;
     this.port = this.reading = null; this.writing = Promise.resolve();
     if (port) try { await port.close(); } catch (err) { /* the port is gone already */ }
   }
 
   // Done when the port took the bytes, or after SEND_LIMIT_S; later requests wait behind bytes that are not taken yet.
   async send(bytes) {
+    this.signal.throwIfAborted();
     const port = this.opened(), limit = timer(SEND_LIMIT_S);
-    const write = this.writing.then(() => port.write(Buffer.from(bytes)));
+    const write = this.writing.then(() => { this.signal.throwIfAborted(); return port.write(Buffer.from(bytes)); });
     this.writing = write.catch(() => {});
     try { await Promise.race([write, limit.promise]); } catch (err) {
+      this.signal.throwIfAborted();
       throw new LinkLost(`The serial port refused the data (${reasonOf(err)}): check the cable.`);
     } finally { limit.cancel(); }
   }
 
-  // The first bytes that arrive within `ms`, else none. A read that is pending at the end is kept for the next call.
+  // The first bytes that arrive within `ms`, else none. A read that is pending at the end is kept for the next call. The link asks for a
+  // few ms at a time (RECEIVE_SLICE_S), so a stop is seen soon.
   async receive(ms) {
+    this.signal.throwIfAborted();
     const limit = timer(ms / 1000);
     this.reading ??= this.readOnce(this.opened());
     const got = await Promise.race([this.reading, limit.promise]);
@@ -93,7 +110,10 @@ export class NodeSerialPort {
   }
 
   now() { return performance.now() / 1000; }
-  sleep(seconds) { return timer(seconds).promise; }
+  async sleep(seconds) {
+    await delay(seconds * 1000, undefined, {signal: this.signal}).catch(() => {});      // it rejects for the stop only
+    this.signal.throwIfAborted();
+  }
   loaderPin() { return parsePin(this.pin); }
 }
 

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Re:OWON RAM loader</title>
+<title>Re:OWON installer</title>
 <style>
 :root {
   --bg: #f4f6f9; --card: #ffffff; --text: #1a2028; --muted: #46525f; --line: #c9d1da;
@@ -54,7 +54,6 @@ section.card[data-next="true"] .badge { display: inline-block; }
 button, input[type="file"]::file-selector-button { font: inherit; font-weight: 600; padding: .45rem .95rem; border-radius: 6px; border: 1px solid var(--accent);
   background: var(--accent); color: var(--on-accent); cursor: pointer; }
 input[type="file"]::file-selector-button { margin-right: .6rem; background: transparent; color: var(--accent-text); }
-section.boot input[type="file"]:enabled::file-selector-button { border-color: var(--danger); color: var(--danger); }
 button.quiet { background: transparent; color: var(--accent-text); }
 button.danger { background: var(--danger); border-color: var(--danger); color: var(--on-danger); }
 button:disabled, input[type="file"]:disabled::file-selector-button, input[type="file"]:disabled { background: var(--off); border-color: var(--line); color: var(--on-off); cursor: not-allowed; }
@@ -85,8 +84,8 @@ footer { padding-bottom: 2rem; color: var(--muted); font-size: .875rem; }
 </head>
 <body>
 <header>
-  <h1>Re:OWON RAM loader</h1>
-  <p class="lead">Back up the scope, then write new software or FPGA images to it, over the USB cable. This page runs on your computer and sends nothing anywhere.</p>
+  <h1>Re:OWON installer</h1>
+  <p class="lead">Install or update the Re:OWON firmware on the scope, over the USB cable. This page runs on your computer and sends nothing anywhere.</p>
 </header>
 <main id="app"><noscript>This page needs JavaScript.</noscript></main>
 <script src="rl_wire.js"></script>
@@ -116,8 +115,8 @@ const RLPage = (() => {
   const volts = (mv) => `${(mv / 1000).toFixed(2)} V`;
 
   // The card that holds the next step (a mark on a card, nothing is hidden).
-  const CARD_OF = {connect: "connect", loadFiles: "backup", backup: "backup", chooseFiles: "write", switch: "write", write: "write",
-    chooseBoot: "boot", confirmBoot: "boot", boot: "boot"};
+  const CARD_OF = {connect: "connect", loadFiles: "backup", backup: "backup", unknown: "backup", chooseFiles: "install", switch: "install", fixFiles: "install",
+    chooseBoot: "install", confirmBoot: "install", install: "install"};
   const BACKUP_TEXT = {none: "No backup yet.", saved: "Saved, but not compared with the scope yet.", proven: "Backup read back from the disk, equal, accepted.",
     stale: "Out of date: the scope was written after this backup."};
   const LINK_TEXT = {none: "Not connected", connected: "Connected", lost: "Link lost"};
@@ -205,65 +204,45 @@ const RLPage = (() => {
     return card("backup", 2, "Back up the scope", body);
   }
 
-  function fileRow(area, extra) {
-    const input = fileInput(AREA_NAME(area), (file) => controller.chooseFile(area, file), `file-${area}`);
-    const remove = gated("removeFile", el("button", {type: "button", class: "quiet", onclick: () => controller.removeFile(area)}, "Remove"), why());
-    remove.setAttribute("aria-label", `Remove the file for ${AREA_NAME(area)}`);
-    const chosen = el("span", {class: "chosen", "data-id": `chosen-${area}`, hidden: ""}, el("span", {class: "name"}), el("span", {class: "muted"}), remove);
-    ui.rows[area] = {input, chosen};
-    const label = el("label", {for: `file-${area}`}, AREA_NAME(area));
-    return el("li", {}, label, el("span", {class: "chosen"}, input, chosen), ...(extra ? [extra] : []));
-  }
   const AREA_NAME = (area) => RL.AREA_LABEL[area].replace(/^the /, "").replace(/^./, (c) => c.toUpperCase());
 
-  function buildWrite() {
-    ui.rows = {};
+  /* One chooser: the file input while nothing is chosen, else the name, the size and Remove. `key` is an area, or "upp" for the update file. */
+  function fileRow(key, label, onchoose, onremove, extra = []) {
+    const input = fileInput(label, onchoose, `file-${key}`);
+    const remove = gated("removeFile", el("button", {type: "button", class: "quiet", onclick: onremove}, "Remove"), why());
+    remove.setAttribute("aria-label", `Remove: ${label}`);
+    const name = el("span", {class: "name"}), size = el("span", {class: "muted"});
+    const chosen = el("span", {class: "chosen", hidden: ""}, name, size, remove);
+    ui.rows[key] = {input, chosen, name, size};
+    return el("li", {}, el("label", {for: `file-${key}`}, label), el("span", {class: "chosen"}, input, chosen), ...extra);
+  }
+  const areaRow = (area, label = AREA_NAME(area), extra = []) =>
+    fileRow(area, label, (file) => controller.chooseFile(area, file), () => controller.removeFile(area), extra);
+
+  function buildInstall() {
     const unfreeze = el("input", {type: "checkbox", id: "unfreeze", onchange: (e) => controller.setUnfreeze(e.target.checked)});
-    ui.unfreeze = unfreeze;
-    const upp = fileInput("Update file", (file) => controller.chooseUpdateFile(file), "file-upp");
-    ui.upp = upp;
-    const rows = el("ul", {class: "files"},
-      el("li", {}, el("label", {for: "file-upp"}, "Update file (REOWON.UPP)"), el("span", {class: "chosen"}, upp, el("span", {class: "muted", "data-id": "uppName"}))),
-      fileRow("fpga_b", el("label", {class: "check", style: "grid-column: 1 / -1; margin: 0"}, unfreeze,
-        el("span", {}, "Allow writing FPGA slot B. It is the frozen fallback copy: leave this off unless you know that you need it."))),
-      fileRow("fpga_a"), fileRow("drive"), fileRow("app"));
-    const body = el("div", {},
-      el("p", {}, "Choose the files to write: one update file, or one file for each part. Each file is written and read back. The bootloader has a step of its own below."),
-      rows, el("p", {class: "muted small", "data-id": "writeProblem"}),
-      el("div", {class: "row"}, button("Write the chosen files", "write", () => controller.write())),
-      el("p", {class: "muted small"}, "Calibration data and option bytes are only read, never written."));
-    return card("write", 3, "Write files", body);
-  }
-
-  function buildBoot() {
     const confirm = el("input", {type: "checkbox", id: "confirm-boot", onchange: (e) => controller.setBootConfirmed(e.target.checked)});
-    ui.confirm = confirm;
-    const body = el("div", {},
-      el("p", {}, el("strong", {}, "This is the one step that can leave the scope unable to start.")),
-      el("p", {}, "The bootloader starts everything else. If the cable, the battery or the power fails while it is written, or the file is wrong, the scope may not start again. ",
-        "Write it only when you need a new bootloader, with a charged battery and a safe cable. The page writes it last, after the backup."),
-      el("div", {class: "files"}, el("div", {class: "chosen"}, ...[fileRowBoot()])),
-      el("p", {class: "small", "data-id": "bootProblem"}),
-      el("label", {class: "check"}, confirm, el("span", {}, "I understand that the scope may not start again if this step is interrupted or goes wrong.")),
-      el("div", {class: "row"}, button("Write the bootloader", "boot", () => controller.boot(), "danger")));
-    const section = card("boot", 4, "Write the bootloader (separate step)", body);
-    section.classList.add("boot");
-    return section;
-  }
-
-  function fileRowBoot() {
-    const input = fileInput("Bootloader file", (file) => controller.chooseFile("boot", file), "file-boot");
-    const remove = gated("removeFile", el("button", {type: "button", class: "quiet", onclick: () => controller.removeFile("boot")}, "Remove"), why());
-    remove.setAttribute("aria-label", "Remove the bootloader file");
-    const chosen = el("span", {class: "chosen", hidden: ""}, el("span", {class: "name"}), el("span", {class: "muted"}), remove);
-    ui.rows.boot = {input, chosen};
-    return el("span", {class: "chosen"}, el("label", {for: "file-boot"}, "Bootloader file: "), input, chosen);
+    const install = button("Install", "install", () => controller.install());
+    Object.assign(ui, {unfreeze, confirm, install});
+    const slotBSwitch = el("label", {class: "check", style: "grid-column: 1 / -1; margin: 0"}, unfreeze,
+      el("span", {}, "Allow writing FPGA slot B. It is the frozen fallback copy: leave this off unless you know that you need it."));
+    return card("install", 3, "Install", el("div", {},
+      el("p", {}, "Choose the update file (REOWON.UPP). For the first install choose the bootloader file too. Everything is written in one go and read back."),
+      el("ul", {class: "files"},
+        fileRow("upp", "Update file", (file) => controller.chooseUpdateFile(file), () => controller.removeUpdateFile()), areaRow("boot", "Bootloader file")),
+      el("details", {"data-id": "single"}, el("summary", {}, "Single files"),
+        el("ul", {class: "files"}, areaRow("app"), areaRow("fpga_a"), areaRow("drive"), areaRow("fpga_b", AREA_NAME("fpga_b"), [slotBSwitch]))),
+      el("p", {class: "muted small", "data-id": "fileProblem"}),
+      el("div", {"data-id": "risk", hidden: ""},
+        el("p", {}, "The bootloader starts everything else. If the cable or the battery fails while it is written, the scope may not start again."),
+        el("label", {class: "check"}, confirm, el("span", {}, "I understand that the scope may not start again if this step is interrupted."))),
+      el("div", {class: "row"}, install),
+      el("p", {class: "muted small"}, "Calibration data and option bytes are only read, never written.")));
   }
 
   function build(host) {
     ui.rows = {};
-    const write = buildWrite();
-    host.replaceChildren(buildTop(), buildConnect(), buildBackup(), write, buildBoot(), el("footer", {},
+    host.replaceChildren(buildTop(), buildConnect(), buildBackup(), buildInstall(), el("footer", {},
       el("p", {}, "This page runs on your computer. It sends nothing anywhere and loads nothing from a server."),
       el("p", {}, "Backups and files stay on your disk. Close this page when you are done.")));
     // the reasons sit beside their controls: move them after the control
@@ -288,7 +267,7 @@ const RLPage = (() => {
   function drawTop(s) {
     const step = RL.nextStep(s), warning = RL.leaveWarning(s);
     set(text("next", ui.top), step.text);
-    for (const [id, node] of Object.entries(ui.cards)) node.dataset.next = String(CARD_OF[step.id] === id || (step.id === "fixFiles" && id === (s.fileProblems.write ? "write" : "boot")));
+    for (const [id, node] of Object.entries(ui.cards)) node.dataset.next = String(CARD_OF[step.id] === id);
     show(text("leave", ui.top).parentElement, !!warning);
     set(text("leave", ui.top), warning || "");
     const working = !!s.busy, bar = text("bar", ui.top);
@@ -322,22 +301,23 @@ const RLPage = (() => {
     rows.replaceChildren(...s.unit.areas.map((a) => el("tr", {}, el("td", {}, a.label), el("td", {}, bytes(a.length)), el("td", {}, ACCESS_TEXT[a.access]))));
   }
 
+  // The rows of the files: name and size per area, and for the update file its areas.
   function drawFiles(s) {
-    for (const [area, {input, chosen}] of Object.entries(ui.rows)) {
-      const file = s.files[area], [name, size] = chosen.querySelectorAll("span");
+    const card = ui.cards.install, allowed = RL.allowedActions(s), areas = s.upp ? s.upp.areas : [];
+    for (const [key, {input, chosen, name, size}] of Object.entries(ui.rows)) {
+      const file = key === "upp" ? s.upp : s.files[key];
       show(chosen, !!file); show(input, !file);
-      if (file) {
-        set(name, file.name + (s.upp && s.upp.areas.includes(area) ? " (from the update file)" : ""));
-        set(size, bytes(file.length));
-      }
       input.disabled = !!s.busy;
+      if (!file) continue;
+      set(name, file.name + (areas.includes(key) ? " (from the update file)" : ""));
+      set(size, key === "upp" ? areas.map((a) => RL.AREA_LABEL[a]).join(" and ") : bytes(file.length));
     }
-    set(text("uppName", ui.cards.write), s.upp ? `${s.upp.name}: ${s.upp.areas.map((a) => RL.AREA_LABEL[a]).join(" and ")}` : "");
-    show(ui.upp, !s.upp); ui.upp.disabled = !!s.busy;
-    ui.unfreeze.checked = s.unfreeze; ui.unfreeze.disabled = !RL.allowedActions(s).setUnfreeze;
-    ui.confirm.checked = s.bootConfirmed; ui.confirm.disabled = !RL.allowedActions(s).setBootConfirmed;
-    set(text("writeProblem", ui.cards.write), s.fileProblems.write || "");
-    set(text("bootProblem", ui.cards.boot), s.fileProblems.boot || "");
+    const boot = !!s.files.boot;
+    show(text("risk", card), boot);
+    card.classList.toggle("boot", boot); ui.install.classList.toggle("danger", boot);
+    ui.unfreeze.checked = s.unfreeze; ui.unfreeze.disabled = !allowed.setUnfreeze;
+    ui.confirm.checked = s.bootConfirmed; ui.confirm.disabled = !allowed.setBootConfirmed;
+    set(text("fileProblem", card), s.fileProblem || "");
   }
 
   function draw(s) {
