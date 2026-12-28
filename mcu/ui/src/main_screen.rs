@@ -46,8 +46,8 @@ pub struct ChannelView<'a> {
     pub zero_row: i32,
 }
 
-/// The fresh look's state pill (r1_1 / r1_2): green = acquiring with trigger lock (Trig, Scan),
-/// orange = waiting for a trigger (Auto untriggered, Ready), red = stopped.
+/// The state pill: green = acquiring with trigger lock (Trig, Scan), orange = waiting for a trigger
+/// (Auto untriggered, Ready), red = stopped.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Pill {
     Trig,
@@ -65,8 +65,8 @@ pub struct MainView<'a> {
     pub acq_tag: &'a str,
     /// The acquisition low-pass is on: the HOR cell shows its icon under the tag.
     pub acq_lp: bool,
-    /// Acquisition ETS state (hold_ets.rs): Off = no tag; else the HOR cell shows "ETS" in place of
-    /// `acq_tag`, dim while the bins fill, solid when locked, "ETS?" after a timeout.
+    /// Acquisition ETS state (`scope_core::hold`): Off = no tag; else the HOR cell shows "ETS" in
+    /// place of `acq_tag`, dim while the bins fill, solid when locked, "ETS?" after a timeout.
     pub ets: scope_core::hold::EtsState,
     /// Record length text of the fresh top strip, e.g. "8K".
     pub record_len: &'a str,
@@ -85,9 +85,9 @@ pub struct MainView<'a> {
     /// The knob focus: the selected channel box (`selected`); HOR: the `M:` and `T:` boxes, TRIG:
     /// the trigger box and the `T:` box are drawn as the selected box (light grey, black text).
     pub focus: Focus,
-    /// e.g. "250KSa/s" or "250kSa/s" (`chrome3`, per look).
+    /// e.g. "250kSa/s" (`chrome3`).
     pub sample_rate: &'a str,
-    /// Trigger source 0 = CH1, 1 = CH2.
+    /// Trigger source channel.
     pub trig_source: ChannelId,
     /// e.g. "CH1:DC".
     pub trig_label: &'a str,
@@ -100,11 +100,11 @@ pub struct MainView<'a> {
     pub trig_level_row: i32,
     /// Screen column of the trigger time (centre column of its top marker; 160 = T:0).
     pub trig_time_col: i32,
-    /// Trigger position markers (time pentagon, top-bar record triangle) drawn; false in roll (roll
-    /// review an untriggered roll record has no trigger position).
+    /// Trigger position markers (time pentagon, top-bar record triangle) drawn; false in roll (an
+    /// untriggered roll record has no trigger position).
     pub trig_pos_shown: bool,
-    /// A menu is open (the status cells then draw above the menu tray, `menu_cells`, and
-    /// leave row 221 to the tray). `live` sets false, `screen::draw` the menu's state.
+    /// A menu is open (the status cells then draw above the menu tray, `menu_cells`, and leave row
+    /// 221 to the tray). `live` sets false, `screen::draw` the menu's state.
     pub menu_open: bool,
 }
 
@@ -186,12 +186,12 @@ pub const REF_INFO_PITCH: i32 = 12;
 pub const RANGE_TOP: i32 = KEY_AREA.y0 + 1;
 pub const RANGE_H: i32 = 13;
 
-/// The texts at the top left of the plot stack top-down instead of overlapping: the
-/// cursor readout box (`cursor::readout_rows`), the FFT range text (`fft` = FFT on), the REF info
-/// lines (`ref_lines`). A text whose rows would hit one above it starts right below that one.
-/// Returns (first row of the range box, first row of the first REF info line); with no cursors and
-/// no FFT the REF lines stay at REF_INFO_ROW. Rows only (no value formatted), so the placement is
-/// the same in every band and does not follow the readout box dodging to the right.
+/// The texts at the top left of the plot stack top-down instead of overlapping: the cursor readout
+/// box (`cursor::readout_rows`), the FFT range text (`fft` = FFT on), the REF info lines
+/// (`ref_lines`). A text whose rows would hit one above it starts right below that one. Returns
+/// (first row of the range box, first row of the first REF info line); with no cursors and no FFT
+/// the REF lines stay at REF_INFO_ROW. Rows only (no value formatted), so the placement is the same
+/// in every band and does not follow the readout box dodging to the right.
 pub fn left_stack(readout: Option<(i32, i32)>, fft: bool, ref_lines: usize) -> (i32, i32) {
     let hit = |a: (i32, i32), b: (i32, i32)| a.0 <= b.1 && b.0 <= a.1;
     let mut range_top = RANGE_TOP;
@@ -253,8 +253,7 @@ pub fn ref_info(f: &mut Frame, refs: &crate::refs::RefShown, first_row: i32) {
     ref_info_through(f, refs, first_row, crate::band_work::Direct);
 }
 
-/// `ref_info` with its texts formatted through `work`.
-// Use: drawn only with a REF state.
+/// `ref_info` with its texts formatted through `work`. Drawn only with a REF state.
 #[inline(never)]
 pub(crate) fn ref_info_through(
     f: &mut Frame,
@@ -354,8 +353,7 @@ pub struct LiveChannel {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct PowerInput {
     /// Battery charge 0..=4 bars (`battery_bars_poll`: hysteresis, a failed reading keeps them for
-    /// `BAR_HOLD_POLLS`
-    /// polls); None = no reading (ADC error / none yet): dimmed.
+    /// `BAR_HOLD_POLLS` polls); None = no reading (ADC error / none yet): dimmed.
     pub battery_bars: Option<u8>,
     /// PB0 low = external (USB/charger) power: USB plug + charging bolt.
     /// HYPOTHESIS: PB0 = charger STAT or nPG, so the bolt does not mean 'not full';
@@ -377,9 +375,8 @@ pub struct PowerShown {
     /// The battery body is filled red; has priority over `low_battery_warn`.
     pub low_battery_off: bool,
     /// A red '!' in the battery icon at 0 bars: below the lowest bar level `BAR_MV[0]` (3500 mV),
-    /// and from 0 bars up to
-    /// `BAR_MV[0] + BAR_ADD_MV` (3550 mV, the first bar's hysteresis; measurements may be
-    /// affected).
+    /// and from 0 bars up to `BAR_MV[0] + BAR_ADD_MV` (3550 mV, the first bar's hysteresis;
+    /// measurements may be affected).
     pub low_battery_warn: bool,
 }
 
@@ -397,10 +394,8 @@ impl PowerShown {
 }
 
 /// Battery-bar thresholds in mV (Li-ion under load): a bar is shown from its threshold, 0 bars =
-/// below the first,
-/// near the 3.4 V flash / save minimum. On external power the reading is the charger-held cell
-/// (measured: ~4.3 V on
-/// USB; TODO(8.1-PSEL): check with a meter), so the bars show full while plugged in.
+/// below the first, near the 3.4 V flash / save minimum. On external power the reading is the
+/// charger-held cell, which stays above the top threshold, so the bars show full while plugged in.
 const BAR_MV: [u32; 4] = [3500, 3700, 3850, 4000];
 /// A bar that is not shown yet is added only this far above its threshold (hysteresis: a reading at
 /// the edge does not flicker).
@@ -410,9 +405,8 @@ const BAR_ADD_MV: u32 = 50;
 pub const BAR_HOLD_POLLS: u8 = 3;
 
 /// Battery bars 0..=4 from the cell voltage `mv` and the bars shown before (`prev`): a shown bar
-/// stays down to its
-/// threshold (3.50 / 3.70 / 3.85 / 4.00 V), a new bar is added at threshold + 50 mV; no `prev`: the
-/// plain thresholds.
+/// stays down to its threshold (3.50 / 3.70 / 3.85 / 4.00 V), a new bar is added at threshold + 50
+/// mV; no `prev`: the plain thresholds.
 pub fn battery_bars_next(prev: Option<u8>, mv: u32) -> u8 {
     let shown = prev.map(usize::from);
     let plain = BAR_MV
@@ -468,7 +462,7 @@ pub struct LiveInput {
     pub ch: [LiveChannel; 2],
     /// Sample rate per channel in mSa/s.
     pub rate_milli_sps: u64,
-    /// 0 = CH1, 1 = CH2.
+    /// Trigger source channel.
     pub trig_source: ChannelId,
     pub rising: bool,
     /// Trigger level in pixels above its reference: DC = the source channel's GND marker, AC = the
@@ -547,8 +541,8 @@ pub fn math_scale_text(
 
 /// Record length text: a multiple of 1024 in binary K ("64K" = 65536 samples, the Length menu and
 /// :ACQuire:DEPMem names), else whole thousands truncated ("8K" = 8000 samples), below 1000 the
-/// count (65536 showed "65K"). The 8192 samples of `Depth::S8K` (console `SHADOW DEPTH`) are
-/// written in full: "8K" is the 8000 of the menu. Also DEPMEM of the SCPI header (app::scpi_tree).
+/// count. The 8192 samples of `Depth::S8K` (console `SHADOW DEPTH`) are written in full: "8K" is
+/// the 8000 of the menu. Also DEPMEM of the SCPI header (app::scpi_tree).
 pub fn record_len<W: core::fmt::Write>(w: &mut W, len: u32) -> core::fmt::Result {
     // Plain writes, no write!: core::fmt::write sits in slow flash and this runs in screen::draw.
     if len == scope_core::acq::Depth::S8K.samples() {
@@ -626,8 +620,8 @@ pub const BOTTOM_BAR_TEXT_ROWS: (i32, i32) = (223, 238);
 
 /// Which text groups of the main screen `live` formats (the timebase and the sample rate change
 /// group with the look: `main_chrome::TIMEBASE_IN_TOP` / `RATE_IN_TOP`). A band that reaches no row
-/// of a group needs none of its texts (of the statsband2 review: 30 bands per sweep each formatted
-/// all of them); the others stay empty strings.
+/// of a group needs none of its texts (formatting them for each of the 30 bands of a sweep would
+/// cost more than the sweep); the others stay empty strings.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct TextBlocks {
     pub top_bar: bool,
@@ -752,8 +746,8 @@ pub(crate) fn live_through<'a>(
     }
 }
 
-/// The '!' in the battery icon below the 3.5 V level (`BAR_MV[0]`), and its priority
-/// below the power-off note.
+/// The '!' in the battery icon below the 3.5 V level (`BAR_MV[0]`), and its priority below the
+/// power-off note.
 #[cfg(test)]
 mod low_battery_warn_tests {
     extern crate std;
@@ -858,8 +852,7 @@ mod low_battery_warn_tests {
     }
 
     /// Without a reading the symbol is not the one of an empty battery, also on external power,
-    /// where
-    /// no warning mark tells them apart.
+    /// where no warning mark tells them apart.
     #[test]
     fn no_battery_reading_is_not_shown_as_an_empty_battery() {
         for external in [false, true] {
@@ -918,9 +911,8 @@ mod low_battery_warn_tests {
     #[test]
     fn warning_mark_never_overlaps_a_bar() {
         // the '!' only shows where no bar is drawn (0 bars), and the fw top-bar redraw key (bars,
-        // external, note)
-        // changes exactly when the warning does; below the first threshold no bar is shown,
-        // whatever was shown before
+        // external, note) changes exactly when the warning does; below the first threshold no bar
+        // is shown, whatever the previous pass showed
         let mut seen = [false; 5];
         for mv in 0..=5000 {
             for prev in [None, Some(0), Some(1), Some(2), Some(3), Some(4)] {
@@ -936,8 +928,8 @@ mod low_battery_warn_tests {
                 seen[usize::from(bars)] = true;
             }
         }
-        // Pixels: every bar count the sweep reaches is drawn; the '!' (the red 2 px stroke and
-        // dot) is in the picture of 0 bars only, never in one with a bar.
+        // Pixels: every bar count the sweep reaches is drawn; the '!' (the red 2 px stroke and dot)
+        // is in the picture of 0 bars only, never in one with a bar.
         assert_eq!(seen, [true; 5], "the sweep reaches every bar count");
         let mark: Vec<(i32, i32)> =
             [7, 8, 9, 10, 12].iter().flat_map(|&y| [(304, y), (305, y)]).collect();

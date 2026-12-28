@@ -1,7 +1,7 @@
-//! Fresh-look GEN page drawing tests (default build only): the mock r1_6 geometry
-//! (`gen_screen::page` consts) and the states the mock lacks, each named `invented_*` (output note,
-//! OUT OFF pill, scroll marks, the "No table loaded" note), the 6-row window with the digit
-//! underline, band draw = full draw, and the record-only slot-fit list.
+//! Fresh-look GEN page drawing tests (default build only): the geometry (`gen_screen::page` consts)
+//! and the further states, each named `invented_*` (output note, OUT OFF pill, scroll marks, the
+//! "No table loaded" note), the 6-row window with the digit underline, band draw = full draw, and
+//! the record-only slot-fit list.
 use super::*;
 use crate::BandFrame;
 use crate::carbon::{GREEN, GREY2, GROUND, RED, SURFACE, SURFACE_HI};
@@ -71,9 +71,8 @@ fn invented_output_note() {
     );
 }
 
-/// The Mod row (row 4, y 172..188, as the mock r1_6) with a modulation mode on: label "Mod" GREY2
-/// in the S face at x 16, the mode name WHITE in the M face at x 120, and the row's pixels differ
-/// from the Off row's.
+/// The Mod row (row 4, y 172..188) with a modulation mode on: label "Mod" GREY2 in the S face at x
+/// 16, the mode name WHITE in the M face at x 120, and the row's pixels differ from the Off row's.
 #[test]
 fn mod_row_shows_the_mode_when_modulation_is_on() {
     let off = Rig::new();
@@ -834,11 +833,11 @@ fn slot_fit_list() {
     );
 }
 
-/// While a menu is open over the GEN page no row is drawn under the tab chip (rows 184..195,
-/// x 11 ..= `tab_box_x1`) or in the status rows below it (196..214): the window shows `MENU_ROWS`
-/// rows, keeps the selected one (set before the menu opens: the overlay swallows the row keys),
-/// puts the "v" mark on its last row, and the closed frame comes back unchanged. Every shape, Mod
-/// off and the Sweep rows (the longest list).
+/// While a menu is open over the GEN page no row is drawn under the tab chip (rows 184..195, x 11
+/// ..= `tab_box_x1`) or in the status rows below it (196..214): the window shows `MENU_ROWS` rows,
+/// keeps the selected one (set before the menu opens: the overlay swallows the row keys), puts the
+/// "v" mark on its last row, and the closed frame comes back unchanged. Every shape, Mod off and
+/// the Sweep rows (the longest list).
 #[test]
 fn open_menu_draws_no_gen_row_under_the_tab() {
     use crate::fixture::Fixture;

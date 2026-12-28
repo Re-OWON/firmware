@@ -1,8 +1,7 @@
-//! Main-loop diagnostics read by the console: the take-run step times of
-//! `LOOP ..?`, the stack high-water mark (target: free >= 8192 B above the MPU guard under save +
-//! USB + SCPI) and the painted-stack scan. Pure logic (host tests in loop_gate_tests.rs,
-//! loop_runner_tests.rs); the fw main loop records and scans the painted
-//! stack. The crash record is crash_record.rs.
+//! Main-loop diagnostics read by the console: the take-run step times of `LOOP ..?`, the stack
+//! high-water mark (target: free >= 8192 B above the MPU guard under save + USB + SCPI) and the
+//! painted-stack scan. Pure logic (host tests in loop_gate_tests.rs, loop_runner_tests.rs); the fw
+//! main loop records and scans the painted stack. The crash record is crash_record.rs.
 
 use fpgamap::take_run::StepTag;
 

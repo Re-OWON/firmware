@@ -1,11 +1,10 @@
-//! The SCPI instrument tree: the command set of the original firmware on
-//! an instrument. Handlers get a `Remote` (scpi::Device::Run of one execute / resume: the
-//! Instrument plus safe borrows of the App and the fw's per-message `Facts`) and push their changes
-//! as `Op` tags (state payloads staged once per kind in `Pending`) in message order; a query reads
-//! the view overlaid with this message's pending ops (":CH1:SCALe 1;:CH1:SCALe?" answers 1). The fw
-//! applies the queue after the message (app::scpi_link::apply_ops), each op the way the key path
-//! does it.
-//! Reply formats: see the doc of `TREE`.
+//! The SCPI instrument tree: the command set of the original firmware on an instrument. Handlers
+//! get a `Remote` (scpi::Device::Run of one execute / resume: the Instrument plus safe borrows of
+//! the App and the fw's per-message `Facts`) and push their changes as `Op` tags (state payloads
+//! staged once per kind in `Pending`) in message order; a query reads the view overlaid with this
+//! message's pending ops (":CH1:SCALe 1;:CH1:SCALe?" answers 1). The fw applies the queue after the
+//! message (app::scpi_link::apply_ops), each op the way the key path does it. Reply formats: see
+//! the doc of `TREE`.
 use ::dmm::Group;
 use core::fmt::Write;
 use scope_core::channel::ChannelId;
@@ -263,7 +262,7 @@ impl Item<Instrument> for TreeItem {
 ///   ohm. FUNCtion* = the instrument's generator setting (GEN menu); the console `GEN` test
 ///   stimulus bypasses it (console Action::Gen).
 /// - DATa:WAVe:SCReen:HEAD? / CH1? / CH2? : binary framing as the original firmware sends it
-///   (4-byte LE length, no '\n'); see head_json, screen_q.
+///   (4-byte LE length, no '\n'); see `head_json`, `screen_query`.
 /// - DMM (DMM mode with a running link, else -221 / no frame yet -241): CONFigure RES|DIOD|CONT|CAP
 ///   (query VOLT|CURR|RES|DIOD|CONT|CAP), CONFigure:VOLTage|CURRent DC|AC, REL ON|OFF (refused on
 ///   AC / held: -221), AUTo ON|OFF (OFF = one RANGE press to manual), RANGe `<name>` (200MV |
@@ -287,7 +286,7 @@ pub static TREE: [Node<Instrument>; 19] = [
     node!("CHANnel", Some(channel_s), Some(channel_q)),
     node!("DMM", Some(dmm_conf_s), Some(dmm_conf_q), &DMM_NODES),
     node!("MODe", Some(mode_s), Some(mode_q)),
-    // All upper case: no short form that `MODe` also has (APP-104).
+    // All upper case: no short form that `MODe` also has.
     node!("MODEL", None, Some(model_q)),
     node!("AUToseton", Some(autoset_s), None),
     node!("Selfcorrec", Some(selfcal_s), None),
@@ -331,10 +330,10 @@ mod vocab_tests {
         }
     }
 
-    /// `UserSettings::set` stores an index as it is, so every SCPI word of every menu
-    /// node must be an option (the walk covers each `TreeItem::Menu` of the tree, not the listed
-    /// ones above), and the values a handler computes (probe unit, serial data nibbles,
-    /// brightness) stay inside their settings' maxima.
+    /// `UserSettings::set` stores an index as it is, so every SCPI word of every menu node must be
+    /// an option (the walk covers each `TreeItem::Menu` of the tree, not the listed ones above),
+    /// and the values a handler computes (probe unit, serial data nibbles, brightness) stay inside
+    /// their settings' maxima.
     #[test]
     fn every_menu_node_vocabulary_is_within_the_menu_options() {
         fn walk(nodes: &[Node<Instrument>], max: &[u8], seen: &mut usize) {

@@ -106,8 +106,7 @@ mod tests {
     }
 
     /// The log acts through the fw guard (`save_refusal(a.writes_drive(), ..)`): a start is refused
-    /// at a low battery and right
-    /// after a host write, a stop (it only ends the log) always passes.
+    /// at a low battery and right after a host write, a stop (it only ends the log) always passes.
     #[test]
     fn log_stop_passes_the_save_guard_a_start_does_not() {
         use ui::menu::Act;

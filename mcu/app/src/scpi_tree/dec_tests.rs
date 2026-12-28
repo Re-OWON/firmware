@@ -179,8 +179,8 @@ struct Stored {
     user: Setup,
     gen: GenSettings,
     brightness: u8,
-    /// False once a store was given a count that names no state (a time base number past
-    /// either end): no state the instrument reaches equals it.
+    /// False once a store is given a count that names no state (a time base number past either
+    /// end): no state the instrument reaches equals it.
     reachable: bool,
 }
 
@@ -255,8 +255,8 @@ struct Setter {
 }
 
 enum Grid {
-    /// count = round(value x `scale(variant)`); inputs are
-    /// value = j x 10^-step for j in -range..=range.
+    /// count = round(value x `scale(variant)`); inputs are value = j x 10^-step for j in
+    /// -range..=range.
     Counts { step: i32, range: i64, scale: fn(u64) -> Scale },
     /// Nearest of candidates (variant -> list) in units of 10^unit.
     Nearest { unit: i32, cands: fn(u64) -> Vec<u64> },
@@ -559,8 +559,8 @@ fn forms(out: &mut Vec<String>, m: i128, exp: i32, units: Option<&[&str]>) {
     if let Some(u) = units {
         let unit = u[0];
         for (p, s) in [("M", -3), ("U", -6), ("N", -9), ("K", 3), ("MA", 6), ("G", 9)] {
-            // `M` before HZ is mega (the unit parse ignores case: no milli-hertz spelling), so
-            // the milli form is skipped and mega is spelled `M`
+            // `M` before HZ is mega (the unit parse ignores case: no milli-hertz spelling), so the
+            // milli form is skipped and mega is spelled `M`
             let p = match (p, unit) {
                 ("M", "HZ") => continue,
                 ("MA", "HZ") => "M",
@@ -756,8 +756,8 @@ impl Differences {
                     let inside = format!("{}{inside}", if d.neg { "-" } else { "" });
                     assert_eq!(new, rig.set(s.node, &inside), "{row}: not where {inside} ends");
                 } else if let Ok(c) = count {
-                    // every other class: the stored count is a neighbour of the f64 one (a count
-                    // or an index one step away), never a wild value
+                    // every other class: the stored count is a neighbour of the f64 one (a count or
+                    // an index one step away), never a wild value
                     let near = [c - 1, c + 1].into_iter().any(|n| new == Ok(after(n)));
                     assert!(near, "{class} | {row}: stored {new:?} is not a neighbour");
                 }

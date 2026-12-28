@@ -62,15 +62,15 @@ fn source_colour(source: Source) -> crate::Code {
     }
 }
 
-/// Pixels the Math tag (text and gap) takes at the panel's right edge (`text_width(MATH_TAG)`
-/// is below it).
+/// Pixels the Math tag (text and gap) takes at the panel's right edge (`text_width(MATH_TAG)` is
+/// below it).
 const MATH_TAG_PX: i32 = 28;
 // every panel (the widest is the Stats panel) ends left of the tag
 const _: () = assert!(panel_cols(2).1 + MATH_TAG_PX <= KEY_AREA.x1 - 2);
 
 /// The top row of a panel of `lines` text lines ending at `bottom` (clipped to the key area);
-/// the Source tag "Math" sits at the panel's right edge on that row (the first readout line)
-/// when the source is Math.
+/// the Source tag "Math" sits at the panel's right edge on that row (the first readout line) when
+/// the source is Math.
 fn panel_top(f: &mut Frame, v: &MeasureView, bottom: i32, lines: i32) -> i32 {
     let top = (bottom + 1 - lines * LINE_H).max(KEY_AREA.y0 + 1);
     if v.ch == Source::Math {
@@ -372,7 +372,7 @@ pub fn draw_trend_labels(
 /// (cells `slot_cell` x..x + slot width - 1 from the panel's left edge KEY_AREA.x0 + 3; On = one
 /// column, Stats = three cells at `STAT_COLS`, All = two columns `ALL_COL2` apart). The host scope
 /// check masks the panel values (the SETUP? read-back does not carry them) over exactly these
-/// columns (the All second column 158..195 was outside the old fixed 10..157).
+/// columns (the All second column reaches 158..195).
 pub const fn panel_cols(show: u8) -> (i32, i32) {
     let x0 = KEY_AREA.x0;
     let right = match show {
@@ -566,8 +566,8 @@ mod tests {
         }
     }
 
-    /// `draw_stats` as before statsband (the one per-type pair guard, 5 texts formatted per touched
-    /// band).
+    /// `draw_stats` with the one per-type pair guard: at most 5 texts are formatted per touched
+    /// band.
     fn draw_stats_pair_guard(
         f: &mut Frame,
         v: &MeasureView,
@@ -880,9 +880,9 @@ mod tests {
         );
     }
 
-    /// Skipping the formatting of lines outside a band leaves every one of the 30 band images as
-    /// before. The FNV-1a hashes of the three panels' whole images were taken from the unguarded
-    /// drawing (tree).
+    /// Skipping the formatting of lines outside a band leaves every one of the 30 band images
+    /// unchanged. The FNV1a hashes of the three panels' whole images come from the unguarded
+    /// drawing.
     #[test]
     fn band_images_are_unchanged_by_the_row_guard() {
         let fnv = |img: &crate::Image| {

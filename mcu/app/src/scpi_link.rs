@@ -1,5 +1,5 @@
-//! The SCPI front-end: a message's queued `Op`s -> `Command`s in message order, each
-//! the way the key path does it (cold: mcu/README.md, flash placement).
+//! The SCPI front-end: a message's queued `Op`s -> `Command`s in message order, each the way the
+//! key path does it (cold: mcu/README.md, flash placement).
 use crate::command::{App, Command, Ports};
 use crate::scpi_tree::{Instrument, Mode, Op};
 use ui::menu::UserSettings;
@@ -11,7 +11,7 @@ use ui::refs::RefMenuWrite;
 pub struct Applied {
     /// The first SCPI error of an op.
     pub failed: Option<scpi::Error>,
-    /// A self-cal start was queued (fw: the System menu action).
+    /// A self-cal start is queued (fw: the System menu action).
     pub selfcal: bool,
     /// Manual burst triggers the message asked (`*TRG`, `:FUNCtion:BURSt:TRIGger`; fw: one
     /// gen_mode[3] toggle each, after the generator op of the message applied).
@@ -26,9 +26,10 @@ pub struct Applied {
 /// user's setup unless the message carries a SetUser; a stop holds the record of its pass); Mode
 /// like the Mode key; a pending Trigger Center chord ends silently on a remote stop or the first
 /// setup / menu change; menu values (`menu_synced` = the fw's follow-ups of a menu change); a
-/// SetUser restarts a running acquisition; the generator like gen_key (same table = retune);
-/// Run/Stop to the asked state; Autoset (scope mode at that point of the message) like AUTO. The fw
-/// handles a running self-cal before and the self-cal start and the DMM state after (`Applied`).
+/// SetUser restarts a running acquisition; the generator through `Command::Gen` (same table =
+/// retune); Run/Stop to the asked state; Autoset (scope mode at that point of the message) like
+/// AUTO. The fw handles a running self-cal before and the self-cal start and the DMM state after
+/// (`Applied`).
 pub fn apply_ops<P: Ports>(
     app: &mut App,
     ports: &mut P,

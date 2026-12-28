@@ -1,7 +1,6 @@
-//! The one-line readouts at the top right of the trace area: the frequency counter, the Hold =
-//! Mask counts and the
-//! segment readout (`menu::SegShown` in, text and pixels out). The value text of the counter is
-//! `measure_view`'s.
+//! The one-line readouts at the top right of the trace area: the frequency counter, the Hold = Mask
+//! counts and the segment readout (`menu::SegShown` in, text and pixels out). The value text of the
+//! counter is `measure_view`'s.
 use crate::Frame;
 use crate::band_work::BandWork;
 use crate::carbon;
@@ -18,10 +17,9 @@ const LINE_H: i32 = crate::draw::CELL_H;
 const COUNTER_SLOT_W: i32 = 6 * 15;
 
 /// Frequency counter (HDS300 manual HOR 'Counter On/Off'): the trigger source's frequency counter,
-/// one line at the top
-/// right of the trace area (the cursor readout owns the top left, the measure readout the lower
-/// left), right-aligned,
-/// "CH1 f:1.000kHz" in the source colour on the panel colour; '-' = no signal edges.
+/// one line at the top right of the trace area (the cursor readout owns the top left, the measure
+/// readout the lower left), right-aligned, "CH1 f:1.000kHz" in the source colour on the panel
+/// colour; '-' = no signal edges.
 pub const COUNTER_ROWS: (i32, i32) = (KEY_AREA.y0 + 3, KEY_AREA.y0 + 3 + LINE_H - 1);
 
 pub fn counter_line(ch: ChannelId, milli_hz: Option<u64>) -> Text24 {
@@ -56,10 +54,8 @@ pub fn draw_counter(f: &mut Frame, ch: ChannelId, milli_hz: Option<u64>, work: i
 }
 
 /// The Hold = Mask readout "Mask <failed>/<tested>" on the counter's row (`COUNTER_ROWS`),
-/// right-aligned
-/// ending 15 characters left of the right edge (the counter's lines are <= 14 characters), green
-/// while nothing failed,
-/// red after.
+/// right-aligned ending 15 characters left of the right edge (the counter's lines are <= 14
+/// characters), green while nothing failed, red after.
 pub fn mask_line(failed: u32, tested: u32) -> Text32 {
     let mut t = Text32::new();
     let _ = t.write_str("Mask ");
@@ -92,9 +88,8 @@ pub fn seg_of(sel: u8, count: u8) -> Text24 {
 }
 
 /// A time of `ns` nanoseconds as us / ms / s with four significant digits at most (truncated):
-/// "0.000us" (ts[0]),
-/// "12.50us", "1.234ms", "123.4ms", "5.000s", "8796s". Below 1 ms the unit is us, below 1 s ms,
-/// else s.
+/// "0.000us" (ts[0]), "12.50us", "1.234ms", "123.4ms", "5.000s", "8796s". Below 1 ms the unit is
+/// us, below 1 s ms, else s.
 pub fn seg_time<W: core::fmt::Write>(w: &mut W, ns: u64) -> core::fmt::Result {
     use crate::text::{PREFIX_READOUT, SiStyle, si};
     use scope_core::numfmt::Cut;
@@ -105,9 +100,8 @@ pub fn seg_time<W: core::fmt::Write>(w: &mut W, ns: u64) -> core::fmt::Result {
 }
 
 /// The segment readout: "Seg k/N" while the sequence fills (k = the segment being captured,
-/// 1-based), "k/N +t"
-/// while held (t = ts[k], the time since segment 1's trigger). None while no segments are in use
-/// (N = 1).
+/// 1-based), "k/N +t" while held (t = ts[k], the time since segment 1's trigger). None while no
+/// segments are in use (N = 1).
 #[inline]
 pub fn seg_line(s: crate::menu::SegShown) -> Option<Text24> {
     seg_line_through(s, crate::band_work::Direct)

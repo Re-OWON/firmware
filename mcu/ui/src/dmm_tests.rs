@@ -6,7 +6,7 @@ use crate::dmm_screen::*;
 use crate::menu::Key;
 use dmm::{Func, Input, Link, RangeGoal, Session, Target};
 
-// Drawing tests of the page: pixels + the states the mock lacks.
+// Drawing tests of the page: pixels and the further states.
 #[path = "fresh_look/dmm_page_tests.rs"]
 mod fresh_page;
 
@@ -253,8 +253,8 @@ fn fkeys_clear_local_hold_without_chip_hold_byte() {
     }
 }
 
-/// A hold press with no reading is refused with a note (no plan, no state change); an OL reading
-/// is a reading and holds; Run/Stop carries no chip plan (the hold is local).
+/// A hold press with no reading is refused with a note (no plan, no state change); an OL reading is
+/// a reading and holds; Run/Stop carries no chip plan (the hold is local).
 #[test]
 fn hold_refused_without_reading() {
     let mut d = running();
@@ -368,8 +368,8 @@ fn stats_keys_and_texts() {
     assert_eq!(key(&mut off, Key::Down), DmmEvent::Ignored);
 }
 
-/// A key without a function on the DMM screen (arrows) leaves the note and the SCPI range
-/// goal alone.
+/// A key without a function on the DMM screen (arrows) leaves the note and the SCPI range goal
+/// alone.
 #[test]
 fn keys_without_a_dmm_function_keep_the_note_and_the_range_goal() {
     let mut d = running();
@@ -427,8 +427,7 @@ fn an_f_key_without_a_target_changes_nothing() {
     }
 }
 
-/// The REL refusal says what `dmm::rel_plan` refuses (AC and a held display), nothing it
-/// allows.
+/// The REL refusal says what `dmm::rel_plan` refuses (AC and a held display), nothing it allows.
 #[test]
 fn rel_refusal_text_names_ac_and_hold() {
     let t = note_text(Some(dmm::Note::RelRefused));
@@ -436,9 +435,8 @@ fn rel_refusal_text_names_ac_and_hold() {
     assert!(!t.contains("DC") && !t.contains("resistance"), "{t}");
 }
 
-/// With the display held, the statistics of another quantity (SCPI CONFigure) carry the
-/// unit of that quantity,
-/// not the unit of the held reading.
+/// With the display held, the statistics of another quantity (SCPI CONFigure) carry the unit of
+/// that quantity, not the unit of the held reading.
 #[test]
 fn stats_of_a_new_quantity_while_held_use_its_unit() {
     let mut d = running();
@@ -476,8 +474,8 @@ fn stats_line(d: &Session) -> std::string::String {
     t.each_ref().map(|t| t.as_str()).join(" | ")
 }
 
-/// Case A: 4.700 kOhm measured, the leads lifted, the chip ranges up and sends OL on
-/// a MOhm range: the values stay 4.700 kOhm (not 4.700 MOhm).
+/// Case A: 4.700 kOhm measured, the leads lifted, the chip ranges up and sends OL on a MOhm range:
+/// the values stay 4.700 kOhm (not 4.700 MOhm).
 #[test]
 fn stats_keep_their_unit_when_an_ol_frame_ranges_up() {
     let kohm = pl(0xB, 2, 4700, 0x10, 0x01, 0x20, 0);
@@ -492,8 +490,8 @@ fn stats_keep_their_unit_when_an_ol_frame_ranges_up() {
     assert_eq!(stats_line(&d), want);
 }
 
-/// Case B: statistics on in DC V (5.000 V), the function changes to Ohm / Continuity /
-/// Diode with open leads (every frame OL): the statistics restart, "Min ----", no 5.000 MOhm.
+/// Case B: statistics on in DC V (5.000 V), the function changes to Ohm / Continuity / Diode with
+/// open leads (every frame OL): the statistics restart, "Min ----", no 5.000 MOhm.
 #[test]
 fn stats_restart_when_the_new_function_only_sends_ol() {
     for ol in [
@@ -510,8 +508,8 @@ fn stats_restart_when_the_new_function_only_sends_ol() {
     }
 }
 
-/// Case C: a frame that measures nothing on another input (no function named): the
-/// old values stay with the unit and the decimals they were measured in, never a bare number.
+/// Case C: a frame that measures nothing on another input (no function named): the old values stay
+/// with the unit and the decimals they were measured in, never a bare number.
 #[test]
 fn stats_keep_their_unit_while_no_function_is_named() {
     let mut d = running();
@@ -534,8 +532,8 @@ fn stats_lines(frames: &[[u8; 7]]) -> [std::string::String; 3] {
     stats_texts(&view(&d)).unwrap().each_ref().map(|t| t.as_str().into())
 }
 
-/// 1.000 MOhm, then 100.0 Ohm (same function, input and family: no restart). The maximum
-/// is 1 MOhm, never the cut `214748.4`; the unit of the latest reading holds where the value fits.
+/// 1.000 MOhm, then 100.0 Ohm (same function, input and family: no restart). The maximum is 1 MOhm,
+/// never the cut `214748.4`; the unit of the latest reading holds where the value fits.
 #[test]
 fn stats_ohm_range_4_then_range_0_shows_the_maximum_in_the_larger_unit() {
     let lines = stats_lines(&[
@@ -573,8 +571,8 @@ fn stats_negative_extreme_is_not_cut() {
     assert_eq!(lines, ["Min -1000.0 V", "Max 10.0 mV", "Avg -500.00 V"]);
 }
 
-/// the widest statistics text (label, sign, 5 digits of one kind, decimals, widest unit)
-/// fits the buffer and its column on the screen, every unit and every decimal count.
+/// the widest statistics text (label, sign, 5 digits of one kind, decimals, widest unit) fits the
+/// buffer and its column on the screen, every unit and every decimal count.
 #[test]
 fn stats_texts_fit_their_column() {
     use dmm::Unit::*;

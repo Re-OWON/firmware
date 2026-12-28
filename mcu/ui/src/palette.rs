@@ -1,5 +1,5 @@
-//! The overlay's pixel code, the named palette roles
-//! (`carbon`: the Carbon set; `look`: roles shared by the modules) and the code -> colour map.
+//! The overlay's pixel code, the named palette roles (`carbon`: the Carbon set; `look`: roles
+//! shared by the modules) and the code -> colour map.
 use embedded_graphics::pixelcolor::PixelColor;
 use embedded_graphics::pixelcolor::raw::RawU4;
 

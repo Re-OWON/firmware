@@ -19,8 +19,8 @@ use scope_core::window::SCREEN_POINTS;
 use scpi::{Call, Common, Device, Error, Response};
 use ui::menu::{SETTINGS, Setting, UserSettings};
 
-/// Instrument mode and the top-bar acquisition state: model types (scope_core::instrument), old
-/// paths kept.
+/// Instrument mode and the top-bar acquisition state: model types (scope_core::instrument),
+/// re-exported here.
 pub use scope_core::instrument::{Mode, Status};
 
 /// One change a handler emits, as a small tag; the payloads of the state ops (menu values, user
@@ -66,14 +66,14 @@ impl Op {
 /// asked before it).
 pub const PENDING: usize = 12;
 
-/// A message's ops in message order (small tags) plus one staged payload per state kind (the
-/// queue holds one copy of each payload, not 12 by-value Commands).
+/// A message's ops in message order (small tags) plus one staged payload per state kind (the queue
+/// holds one copy of each payload, not 12 by-value Commands).
 ///
-/// A state op of a kind already queued replaces nothing in the order when only state ops follow
-/// its tag (the same end state with one acquisition restart); after a non-state op it gets a
-/// second tag, and every tag of a kind applies the kind's staged (= last) payload: the end state
-/// and the order against Run/Stop / Mode / Autoset are the message's, an intermediate payload
-/// between two non-state ops is not replayed (the next tag sets the last one anyway).
+/// A state op of a kind already queued replaces nothing in the order when only state ops follow its
+/// tag (the same end state with one acquisition restart); after a non-state op it gets a second
+/// tag, and every tag of a kind applies the kind's staged (= last) payload: the end state and the
+/// order against Run/Stop / Mode / Autoset are the message's, an intermediate payload between two
+/// non-state ops is not replayed (the next tag sets the last one anyway).
 #[derive(Clone, Debug)]
 pub struct Pending {
     pub(super) ops: [Op; PENDING],
@@ -236,7 +236,7 @@ pub struct Instrument {
     pub dmm: Session,
     pub version: &'static str,
     pub serial: &'static str,
-    /// A `:MEASurement:CHn:GAIN? / PHASe? / DELay?` was asked since the last `*RST`: its one owner;
+    /// A `:MEASurement:CHn:GAIN? / PHASe? / DELay?` is asked since the last `*RST`: its one owner;
     /// the fw passes it to `App::tone_uhz`, which then bins the generator tone for the pair values.
     pub pair_asked: bool,
     /// What a suspended query waits for (fw pass/usb_io.rs `wait_start`, `usb_resume_read`).
@@ -269,9 +269,10 @@ pub struct Facts<'a> {
     /// The fw's FFT view is on: menu applies keep Sample acquisition then and the record depth =
     /// `fft_size` (controls::apply_menu).
     pub fft_on: bool,
-    /// The FFT view's take size (controls::MenuChoices::fft_size), read with `fft_on`.
+    /// The FFT view's take size (`RuntimeChoices::fft` of the choices, see
+    /// `controls::choices_under`), read with `fft_on`.
     pub fft_size: scope_core::take::FftSize,
-    /// The console `SHADOW DEPTH` record depth override (take_run::depth): a menu apply uses it
+    /// The console `SHADOW DEPTH` record depth override (`FftView::depth`): a menu apply uses it
     /// instead of the menu's depth, as the key path's menu_choices does (else an SCPI menu write
     /// and the next key Set compute two Setups from one menu, and the second restart ends a STOP).
     pub depth_override: Option<scope_core::acq::Depth>,
@@ -400,14 +401,14 @@ pub enum ScreenRead<'c> {
     /// A read-out can start.
     Idle,
     /// READY came for the requested channel: the fw popped the record and released it; these are
-    /// its screen codes (the screen points of its display window; a roll record: its
-    /// written points only).
+    /// its screen codes (the screen points of its display window; a roll record: its written points
+    /// only).
     Ready(&'c [i8]),
     /// No READY within the fw's deadline, or the acquisition changed meanwhile (released): -230.
     NoRecord,
 }
 
-/// The model name: the one source of `:MODel?` and `*IDN?` (the DMM has no variant, C10).
+/// The model name: the one source of `:MODel?` and `*IDN?` (the DMM has no variant).
 pub const MODEL: &str = "HDS307S";
 
 impl Instrument {
@@ -494,8 +495,8 @@ impl<'v> Remote<'v> {
         self.popped.unwrap_or_else(|| self.facts().screen_len)
     }
 
-    /// The shown record as the fw's `Acquire::record` gives it, as far as the display window
-    /// reads it (`DecodeJob::lists_of`).
+    /// The shown record as the fw's `Acquire::record` gives it, as far as the display window reads
+    /// it (`DecodeJob::lists_of`).
     pub(super) fn shown_record(&self) -> scope_core::record_view::RecordView {
         let f = self.facts();
         scope_core::record_view::RecordView {
@@ -731,9 +732,9 @@ impl Common for Remote<'_> {
     }
 
     /// Default scope + generator settings, scope mode, running; `UserSettings::reset` names what
-    /// stays. The FFT view stays as it is: its config belongs to the take loop, SCPI has no
-    /// command that could switch it on again, and the key focus that goes with it is the menu's,
-    /// which a message does not reach.
+    /// stays. The FFT view stays as it is: its config belongs to the take loop, SCPI has no command
+    /// that could switch it on again, and the key focus that goes with it is the menu's, which a
+    /// message does not reach.
     fn reset(&mut self) {
         // The reset replaces the message's changes so far: an empty queue holds all of it, so no
         // push below can fail. What they set of the kept choices is in `next`.

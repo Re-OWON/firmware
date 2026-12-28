@@ -2,13 +2,8 @@
 //!
 //! Chain: battery monitor -> settings save -> power hold (PA1) off. Cutoff 3.2 V, on battery and on
 //! external power (a weak USB port can still drain the cell). The decision uses the mean of the
-//! last [`WINDOW`] valid readings (none before the window is full), so one load dip does not switch
-//! the unit off; a missing ADC reading is skipped and never switches off. The reading is ~3 % high,
-//! so the mean is divided by [`READING_HIGH_PERMILLE`]. The verdict latches: once `PowerOff`, it
-//! stays.
-//!
-//! HYPOTHESIS: the divider ratio (`drivers::adc`) and the 3 % are the board's; a unit reading
-//! against a meter proves both.
+//! last [`WINDOW`] valid readings, so one load dip does not switch the unit off; a missing reading
+//! is skipped. The verdict latches: once `PowerOff`, it stays.
 
 /// Why a flash write is refused for the battery.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -22,15 +17,13 @@ pub enum Low {
 /// Lowest battery READING (mV, as `BAT?` shows it) at which the app writes flash on the user's
 /// behalf (Save -> File) or starts the RAM loader (`RAMLOADGO`). = the true 3.4 V flash rule x
 /// [`READING_HIGH_PERMILLE`] (3502, rounded to 3500). One constant on purpose: a change goes here
-/// only (the host
-/// flash scripts keep a copy of this value and check it against this line in their self-test).
+/// only (the host flash scripts keep a copy of this value and check it against this line in their
+/// self-test).
 pub const FLASH_MIN_READING_MV: u32 = 3500;
 
 /// The flash-write battery floor: one reading against [`FLASH_MIN_READING_MV`]. No external-power
-/// exemption (a weak
-/// USB port can still drain the cell, see the module doc). A caller that must not block on a
-/// missing reading (Save ->
-/// File) maps `NoReading` to allowed itself.
+/// exemption (a weak USB port can still drain the cell, see the module doc). A caller that must not
+/// block on a missing reading (Save -> File) maps `NoReading` to allowed itself.
 pub fn flash_floor(reading_mv: Option<u32>) -> Result<(), Low> {
     match reading_mv {
         None => Err(Low::NoReading),
@@ -41,9 +34,13 @@ pub fn flash_floor(reading_mv: Option<u32>) -> Result<(), Low> {
 
 /// Cutoff on the corrected mean (mV).
 pub const CUTOFF_MV: u32 = 3200;
-/// Readings averaged per decision (8 x 2 s poll = 16 s).
+/// Readings averaged per decision (8 x 2 s poll = 16 s); the mean is none before the window is
+/// full.
 pub const WINDOW: usize = 8;
-/// Reading / true voltage in per mille (the ~3 % of the module header).
+/// Reading / true voltage in per mille: the reading is ~3 % high, so the mean is divided by this.
+///
+/// HYPOTHESIS: the divider ratio (`drivers::adc`) and the 3 % are the board's; a unit reading
+/// against a meter proves both.
 pub const READING_HIGH_PERMILLE: u32 = 1030;
 /// Time the 'low battery' note shows before the power drops (ms).
 pub const NOTE_MS: u32 = 3000;

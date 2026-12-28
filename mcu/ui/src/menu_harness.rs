@@ -80,7 +80,7 @@ impl Menu {
             .event
     }
 
-    /// True once after a key that cancelled a confirm panel and was handed back.
+    /// True once after a key that cancelled a confirm panel and is handed back.
     pub(crate) fn panel_cancelled(&mut self) -> bool {
         core::mem::take(&mut self.cancelled)
     }
@@ -147,8 +147,8 @@ impl Menu {
         self.guard_math_view();
     }
 
-    /// The one place the FFT view's Source Math goes to CH1 while Math is off
-    /// (`Fft::guard_math`, as app::controls::fft_math_guard / fft_view_store do).
+    /// The one place the FFT view's Source Math goes to CH1 while Math is off (`Fft::guard_math`,
+    /// as app::controls::fft_math_guard / fft_view_store do).
     fn guard_math_view(&mut self) {
         self.fft = self.fft.guard_math(self.user.math() != 0);
     }

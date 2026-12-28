@@ -1,14 +1,14 @@
-//! The layout rects, rows and columns the unit checker scripts compare the screen against,
-//! read from the ui consts themselves: `uirender --rects` prints `entries` as JSON, the scripts
-//! read that and keep no copy of a rect, row or column. Rects are `[x0, x1, y0, y1]` inclusive;
-//! other entries are plain number lists named in the doc line. Host only (feature `test-support`);
-//! the fresh-look entries exist in the fresh build.
+//! The layout rects, rows and columns the unit checker scripts compare the screen against, read
+//! from the ui consts themselves: `uirender --rects` prints `entries` as JSON, the scripts read
+//! that and keep no copy of a rect, row or column. Rects are `[x0, x1, y0, y1]` inclusive; other
+//! entries are plain number lists named in the doc line. Host only (feature `test-support`); the
+//! fresh-look entries exist in the fresh build.
 use crate::cursor::{COL_MAX, COL_MIN, ROW_MAX, ROW_MIN};
 use crate::draw::{CELL_BASE, CELL_H, KEY_AREA};
 use crate::softkeys::{BAR, MENU_Y0, box_cols};
 
-/// The USB plug + battery icons of the top bar: live power state no read-back carries; the host
-/// GEN page check masks it.
+/// The USB plug + battery icons of the top bar: live power state no read-back carries; the host GEN
+/// page check masks it.
 pub const POWER_ICONS: crate::draw::Area = crate::draw::Area { x0: 287, x1: 315, y0: 4, y1: 15 };
 /// Every column the trigger level marker draws: pointer col 311 + the tab (host AC-coupling mask).
 pub const LEVEL_MARKER_COLS: (i32, i32) = (311, crate::main_chrome::LEVEL_TAB.1);
@@ -20,13 +20,12 @@ fn rect(a: crate::draw::Area) -> [i32; 4] {
 /// Calls `emit(name, numbers)` for every exported entry (names are `module.item`, the numbers are
 /// listed per entry).
 pub fn entries(emit: &mut dyn FnMut(&str, &[i32])) {
-    // trace area and cursor range (d37_rows ROW_MIN .. COL_MAX)
+    // trace area and cursor range (ROW_MIN .. COL_MAX)
     emit("draw.KEY_AREA", &rect(KEY_AREA));
     emit("cursor.range", &[COL_MIN, COL_MAX, ROW_MIN, ROW_MAX]);
-    // the cursor lines run down to the row above the menu bar
+    // the rows above the soft-key bar the cursor lines may use (the lines run ROW_MIN..=ROW_MAX)
     emit("cursor.line_rows", &[ROW_MIN, MENU_Y0 - 1]);
-    // the REF info lines: first row of the first line, line pitch, left pen column (ref_unit
-    // info_lines)
+    // the REF info lines: first row of the first line, line pitch, left pen column
     emit(
         "main_screen.REF_INFO",
         &[
@@ -35,7 +34,7 @@ pub fn entries(emit: &mut dyn FnMut(&str, &[i32])) {
             crate::main_screen::REF_INFO_COL,
         ],
     );
-    // the cursor readout box: first row of the stack, line height, cell baseline (uic_unit)
+    // the cursor readout box: first row of the stack, line height, cell baseline
     emit("cursor.readout", &[crate::cursor::READOUT_TOP, CELL_H, CELL_BASE]);
     // measure readout: pen column of every line (measure_view)
     emit("measure_view.READOUT_X", &[crate::measure_view::READOUT_X]);
@@ -54,18 +53,16 @@ pub fn entries(emit: &mut dyn FnMut(&str, &[i32])) {
             &[x0, x1],
         );
     }
-    // the bar of each look: first row the open menu owns, first row of the cells showing the menu
-    // values (d37_rows GEOM)
+    // the soft-key bar: first row, given for the menu rows and for the cells showing the menu
+    // values
     emit("geom.menu_rows", &[MENU_Y0, MENU_Y0]);
-    // the About panel text: pen x, key line baseline (uic_unit ABOUT_AT)
+    // the About panel text: pen x, key line baseline
     emit("menu.panel_text", &[crate::menu::PANEL_TEXT_X, crate::menu::PANEL_KEY_Y]);
-    // the note band rows y0, y1 and its text baseline / padding (uic_unit NOTE_BAND, NOTE_BASE,
-    // NOTE_PAD)
+    // the note band rows y0, y1 and its text baseline / padding
     emit("note.band_rows", &[crate::note::BAND.y0, crate::note::BAND.y1]);
     emit("note.base_pad", &[crate::note::BASELINE, crate::note::PAD]);
     // the FFT label's Pk lines (line 2 + the CH2 line 3 of the both-spectra block): first row (line
-    // 2 top, one 12-row line below ROW_TOP) .. last row of Block::FftBoth (uic_unit FFT live mask,
-    // the fft button's flip rows below it)
+    // 2 top, one 12-row line below ROW_TOP) .. last row of Block::FftBoth
     emit("fft_label.PK_ROWS", &[crate::fft_label::PK_ROWS.0, crate::fft_label::PK_ROWS.1]);
     fresh(emit);
 }
@@ -98,13 +95,12 @@ fn fresh(emit: &mut dyn FnMut(&str, &[i32])) {
     emit("dmm_page.state_at", &[dmm::FUNC_AT.0, STRIP_BASE]);
     // the value's right end (pen of face::text_r, the XL value box's last column), the REL chip's
     // columns x0, x1 (HOLD_COLS' left neighbour), the chips' label baseline (S face), the value's
-    // baseline (the fake DMM page and font_h1_unit's value box read these)
+    // baseline
     emit("dmm_page.VALUE_END", &[dmm::VALUE_END]);
     emit("dmm_page.VALUE_BASE", &[dmm::VALUE_BASE]);
     emit("dmm_page.REL_COLS", &[dmm::REL_COLS.0, dmm::REL_COLS.1]);
     emit("dmm_page.CHIP_BASE", &[dmm::CHIP_BASE]);
-    // GEN page rows: first row top, row pitch, value column (uic_unit GEN_ROW_Y0, GEN_ROW_PITCH,
-    // GEN_VALUE_X)
+    // GEN page rows: first row top, row pitch, value column
     emit(
         "gen_page.rows",
         &[

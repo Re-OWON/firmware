@@ -2,8 +2,7 @@
 //! scope_core::selfcal model, its judge and the correction each step puts in force, driven by the
 //! fw like the autoset (`App::selfcal_begin`, then `App::selfcal_measured` per fresh measure update
 //! and `App::selfcal_step` per pass). The fw keeps the hardware side (`Ports::cal_master`,
-//! `Ports::set_correction`), the stored correction (settings file) and the notes. Was fw
-//! pass/selfcal.rs.
+//! `Ports::set_correction`), the stored correction (settings file) and the notes.
 use crate::command::{App, Ports, Start};
 use crate::timers::reached;
 use scope_core::autoset::{AUTO_TIMEOUT_MS, SETTLE_UPDATE_MS};
@@ -72,7 +71,7 @@ impl GainMeas {
 pub enum GainStop {
     /// The signal does not fit.
     Signal(GainFail),
-    /// The generator output was changed meanwhile.
+    /// The generator output changed meanwhile.
     GenChanged,
     /// The acquisition did not start.
     NoAcq,
@@ -348,8 +347,8 @@ impl App {
     }
 
     #[cfg(feature = "debug-cmds")]
-    /// A gain measurement ended (its slot is set): the correction in force before
-    /// it back (`back`, None = left as it is), then the user's acquisition restarts.
+    /// A gain measurement ended (its slot is set): the correction in force before it back (`back`,
+    /// None = left as it is), then the user's acquisition restarts.
     fn gain_end<P: Ports>(&mut self, ports: &mut P, back: Option<Correction>) {
         if let Some(c) = back {
             ports.set_correction(&c);
@@ -358,7 +357,7 @@ impl App {
     }
 
     /// A console / recall restart ends a running Self-cal: the stored correction back in force
-    /// before the caller's restart (no last run left). true = a run was cancelled (note Cancel); no
+    /// before the caller's restart (no last run left). true = a run is cancelled (note Cancel); no
     /// run = no change.
     pub fn selfcal_cancel<P: Ports>(&mut self, ports: &mut P, stored: &Option<Correction>) -> bool {
         let back = match self.selfcal.back() {
@@ -373,7 +372,7 @@ impl App {
 
     /// Any key (panel, console KEY, remote) cancels a running Self-cal: the ended run stays, the
     /// stored correction comes back and the user's acquisition restarts (`selfcal_end`). true = a
-    /// run was cancelled (note Cancel).
+    /// run is cancelled (note Cancel).
     pub fn selfcal_key_cancel<P: Ports>(
         &mut self,
         ports: &mut P,

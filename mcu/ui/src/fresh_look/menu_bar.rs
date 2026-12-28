@@ -1,4 +1,4 @@
-//! The fresh-look menu bar (tray B): the menu tab over rows 184..=195 (the menu name in upper case,
+//! The fresh-look menu bar (`tray`): the menu tab over rows 184..=195 (the menu name in upper case,
 //! a dot per reachable page) and the four tray cells (`crate::tray`) over rows 215..=239. The
 //! status cells between them (rows 196..=214) belong to the scope chrome
 //! (`main_chrome::menu_cells`, drawn by `screen::draw` before the menu).
@@ -13,8 +13,8 @@ pub const TOP: i32 = TAB_Y.0;
 /// Item text budget: a tray cell (78 px) less 2 px each side, in pixels of the S face.
 pub const ITEM_TEXT_PX: i32 = 74;
 
-/// Peek list (mock `peek`): bottom row 183, 12 rows per entry under a 2-row gap below the top
-/// border; at most 13 entries (rows 28..183, column top 26: below the status bar).
+/// Peek list: bottom row 183, 12 rows per entry under a 2-row gap below the top border; at most 13
+/// entries (rows 28..183, column top 26: below the status bar).
 pub(crate) const PEEK_BOTTOM: i32 = 183;
 pub(crate) const PEEK_ROW: i32 = 12;
 pub(crate) const PEEK_PAD: i32 = 2;
@@ -31,9 +31,9 @@ pub(crate) fn peek_window(n: usize, current: usize) -> (usize, usize, i32) {
     (start, shown, PEEK_BOTTOM + 1 - PEEK_ROW * shown as i32 - PEEK_PAD)
 }
 
-/// The peek list over its cell (mock `peek`): SURFACE column, LINE frame, the shown entry on WHITE
-/// with BLACK text, the others GREY2, S face at x0 + 5. Band-aware: a band outside the column costs
-/// the row test only.
+/// The peek list over its cell: SURFACE column, LINE frame, the shown entry on WHITE with BLACK
+/// text, the others GREY2, S face at x0 + 5. Band-aware: a band outside the column costs the row
+/// test only.
 pub(super) fn peek(f: &mut Frame, p: &PeekView) {
     let (start, shown, top) = peek_window(p.entries.len(), usize::from(p.current));
     if !f.rows_hit(top, PEEK_BOTTOM) {
@@ -130,14 +130,14 @@ fn tick_square(f: &mut Frame, x: i32, y: i32, checked: bool, ink: Code) {
     }
 }
 
-/// Tab rows (mock `tab`: x 11 ..= 15 + name width + 27 for up to 4 pages, 6 more per further page;
+/// Tab rows (x 11 ..= 15 + name width + 27 for up to 4 pages, 6 more per further page;
 /// the name width is the measured S advance of the upper-case name).
 const TAB_Y: (i32, i32) = (184, 195);
 pub(crate) const TAB_X0: i32 = 11;
 pub(crate) const TAB_TEXT: (i32, i32) = (15, 194);
 /// Page dots: 3 x 3 px at x `tab_dot_x`, rows 188..=190, one per page (the original draws 4).
-/// The Trigger menu in Mode Serial has a 5th dot; it continues the 6 px pitch and the box grows
-/// by 6 px.
+/// The Trigger menu in Mode Serial has a 5th dot; it continues the 6 px pitch and the box grows by
+/// 6 px.
 const DOT_Y: (i32, i32) = (188, 190);
 /// Gap from the name's pen end to dot 0 (the glyph advance already leaves its own empty column; 3
 /// more keep the dot clear of the last letter's ink, SAVE).
@@ -145,7 +145,7 @@ const DOT_GAP: i32 = 3;
 /// Box room after the name's pen end for up to 4 pages; each further page adds `DOT_PITCH`.
 const BOX_TAIL: i32 = 27;
 const DOT_PITCH: i32 = 6;
-/// Pages the mock's box room holds.
+/// Pages the tab box holds before it grows.
 const BOX_PAGES: i32 = 4;
 /// Longest menu name the tab shows (the longest def name, "Auto measure", is 12).
 const NAME_MAX: usize = 16;
@@ -187,8 +187,8 @@ fn item(s: &SlotView) -> tray::Item<'_> {
 
 /// The menu tab: SURFACE box, the name in ASCII upper case (S face; the channel colour for CH1 /
 /// CH2, else WHITE), one dot per reachable page (WHITE = the shown one, GREY1 the others). The box
-/// and the dots follow the measured name width (`tab_box_x1`, `tab_dot_x`; the mock `tab` the same
-/// way), the box grows past 4 pages.
+/// and the dots follow the measured name width (`tab_box_x1`, `tab_dot_x`); the box grows past 4
+/// pages.
 fn tab_draw(f: &mut Frame, t: &TabView) {
     if !f.rows_hit(TAB_Y.0, TAB_Y.1) {
         return;

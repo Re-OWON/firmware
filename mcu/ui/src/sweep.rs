@@ -2,12 +2,10 @@
 //! uploaded in ascending order, spread over passes by a time budget (the interface v3 overlay
 //! pointer places each band alone, glass::display::begin_band). A request during a sweep runs one
 //! more sweep of its bands after it; of a tracked change only the bands drawn before it wait for
-//! that sweep (they show the older state until then).
-//!
-//! The sequencer only: no bus or DMA code here. Its hardware contact (palette + backlight at a
-//! sweep start, the band pointer + the band push) is a `BandSink` the firmware implements over
-//! `fpgamap::glass` and its DMA; time is a cycle counter function; the redraw request mask is a
-//! function polled at a sweep start. All generic (monomorphised, no dyn besides the draw callback).
+//! that sweep (they show the older state until then). The sequencer only: no bus or DMA code here.
+//! Its hardware contact (palette + backlight at a sweep start, the band pointer + the band push) is
+//! a `BandSink` the firmware implements over `fpgamap::glass` and its DMA; time is a cycle counter
+//! function; the redraw request mask is a function polled at a sweep start.
 
 use crate::BandFrame;
 use crate::screen::{Drawn, Page, Screen};
@@ -108,13 +106,13 @@ pub struct SweepStats<E> {
     /// Slowest band since boot or LOOP CLEAR: its time, its index.
     pub max_band_us: u32,
     pub max_band: u8,
-    /// Passes without a band since boot or LOOP CLEAR, over all bands and sweeps
-    /// (LOOP SWEEP? 'deferred').
+    /// Passes without a band since boot or LOOP CLEAR, over all bands and sweeps (LOOP SWEEP?
+    /// 'deferred').
     pub deferred_total: u32,
     /// Sweeps completed with all BANDS bands since boot or LOOP CLEAR (LOOP SWEEP? 'full').
     pub full_sweeps: u32,
-    /// The last of them: us from its first pending pass (deferred passes included) to its end
-    /// (LOOP SWEEP? 'wall'); `last_us` counts only the passes that drew.
+    /// The last of them: us from its first pending pass (deferred passes included) to its end (LOOP
+    /// SWEEP? 'wall'); `last_us` counts only the passes that drew.
     pub last_wall_us: u32,
     /// Failed band pushes since boot (each one ends the sweep, every band is requested again).
     pub push_errors: u16,
@@ -138,9 +136,9 @@ pub struct Sweep<'b, E> {
     /// estimate of a band not measured yet (`page_band_us` entry 0).
     sweep_band_us: u32,
     /// Last measured time per band and page (us, saturating; 0 = not measured since boot): the
-    /// band's own cost estimate. The first band of a pass measures its draw only, a later one
-    /// draw + wait for the previous push. In the Sweep (a static), not on the stack. Another
-    /// page's costs are no estimate of this one's: `band_us` reads the row of `page`.
+    /// band's own cost estimate. The first band of a pass measures its draw only, a later one draw
+    /// plus wait for the previous push. In the Sweep (a static), not on the stack. Another page's
+    /// costs are no estimate of this one's: `band_us` reads the row of `page`.
     page_band_us: [[u16; BANDS]; PAGE_SLOTS],
     /// `page_slot` of the page the last `track` saw.
     page: u8,
@@ -267,8 +265,8 @@ impl<'b, E: Copy> Sweep<'b, E> {
     }
 
     /// Mark the bands whose drawing changed since the last call (screen::dirty of the pass's screen
-    /// values): a running sweep takes those it has not reached, the next sweep the others and
-    /// every band of a page change.
+    /// values): a running sweep takes those it has not reached, the next sweep the others and every
+    /// band of a page change.
     pub fn track(&mut self, s: &Screen<'_>, held: bool) {
         // The band estimates follow the page: another page's costs are no estimate of this one's.
         let slot = page_slot(s.page);
@@ -284,8 +282,8 @@ impl<'b, E: Copy> Sweep<'b, E> {
             None => first_drawn(drawn, &mut self.fft_memo, s, held),
         };
         // The bands at or above the running sweep's next one: not drawn yet. A page change keeps
-        // them for its own sweep, so that this one is a whole redraw of the page with one wall
-        // time (`SweepStats::last_wall_us`).
+        // them for its own sweep, so that this one is a whole redraw of the page with one wall time
+        // (`SweepStats::last_wall_us`).
         let ahead = match self.next {
             Some(next) if self.page_sweep != PageSweep::Changed => changed & (ALL_BANDS << next),
             _ => 0,
@@ -487,8 +485,7 @@ impl<'b, E: Copy> Sweep<'b, E> {
         self.pending = ALL_BANDS;
         // the retry is a sweep of its own: its wall starts at its first pass, not the failed one's
         self.wall_start = None;
-        // the retry runs beside the take loop: a persistent push fault never holds the
-        // acquisition
+        // the retry runs beside the take loop: a persistent push fault never holds the acquisition
         if self.page_sweep == PageSweep::Running {
             self.page_sweep = PageSweep::None;
         }
@@ -516,9 +513,8 @@ impl<'b, E: Copy> Sweep<'b, E> {
     /// Finish a running sweep and run a requested one now (SCREEN, SHOT?, the save hold). The
     /// result says whether the glass is whole: a screenshot of a `Cut` glass would mix new bands
     /// above the failed one with old below.
-    /// The bands are drawn from what `draw` shows at the call and nothing is tracked here: a
-    /// change since the last `track` is not drawn unless a request covers it
-    /// (`finish_tracking` draws it).
+    /// The bands are drawn from what `draw` shows at the call and nothing is tracked here: a change
+    /// since the last `track` is not drawn unless a request covers it (`finish_tracking` draws it).
     /// A push error (the result of `step`, not the saturating `push_errors` count) ends the call:
     /// the failed sweep re-requests ALL_BANDS, so a persistent push fault would spin here without a
     /// watchdog kick; the caller's loop retries on its next pass.
@@ -532,8 +528,8 @@ impl<'b, E: Copy> Sweep<'b, E> {
         self.finish_with(None, frame, draw, io, requested)
     }
 
-    /// `finish` for a screenshot: `track` marks the changes of the values `draw` shows once at
-    /// the start of the call (a closure over `Sweep::track`). The bands the running sweep has not
+    /// `finish` for a screenshot: `track` marks the changes of the values `draw` shows once at the
+    /// start of the call (a closure over `Sweep::track`). The bands the running sweep has not
     /// reached are drawn by it with the new values, the bands it drew before wait in `pending` for
     /// the sweep after it, so that every band shows the new values when `Whole` returns. An idle
     /// sweep draws the changed bands. A push error returns `Cut` as in `finish`.
@@ -557,8 +553,8 @@ impl<'b, E: Copy> Sweep<'b, E> {
         mut requested: impl FnMut() -> BandMask,
     ) -> SweepEnd {
         let SweepIo { sink, clock, backlight } = io;
-        // a deferral run (`step_in_pass`) ends here: the sweep is drawn now, the next
-        // one starts its load window over
+        // a deferral run (`step_in_pass`) ends here: the sweep is drawn now, the next one starts
+        // its load window over
         self.deferred = 0;
         if let Some(track) = track {
             track(self);
@@ -619,7 +615,7 @@ impl Redraw {
 
 /// Band `b` is up after `band_us` (its draw and the wait for the push before it): the slowest
 /// band's stats, the sweep's slowest band, and the band's own time `measured` (>= 1: a measured
-/// band never reads as 'not measured'). `cur` = the frame the band was drawn into (the text work of
+/// band never reads as 'not measured'). `cur` = the frame the band is drawn into (the text work of
 /// the slowest band).
 #[inline(always)]
 fn record<E>(
@@ -636,8 +632,8 @@ fn record<E>(
     *measured = band_us.clamp(1, u32::from(u16::MAX)) as u16;
 }
 
-/// A further band only if there is one and it is expected to end within the budget: `elapsed_us`
-/// of this pass plus its cost (its own last measured time in `band_us`; not measured yet:
+/// A further band only if there is one and it is expected to end within the budget: `elapsed_us` of
+/// this pass plus its cost (its own last measured time in `band_us`; not measured yet:
 /// `sweep_band_us`, the slowest of this sweep) is <= `budget_us` (None = no limit).
 #[inline(always)]
 fn next_fits(
@@ -687,7 +683,7 @@ mod tests {
         /// push_while call index that fails (counted over all calls)
         fail_at: Option<usize>,
         /// the failing push runs `during` first and records its band, then returns the error (a
-        /// push error that surfaces after the next band was drawn)
+        /// push error that surfaces after the next band is drawn)
         err_after_during: bool,
         calls: usize,
     }
@@ -866,14 +862,14 @@ mod tests {
         assert_eq!((sweep3.deferred, sweep3.stats.deferred_total), (0, 0));
     }
 
-    /// A page change sweeps the new page with that page's own band costs, and a
-    /// band that no pass can hold does not wait. Grid: band cost {1000, 4200, 6000} us x pass load
-    /// before the sweep {200, 800, 2000} us (a constant load: no lighter pass ever comes, so any
-    /// wait is idle time); fw limit (target 4500, sweep 3000, max_deferred 8). Every one of the 6
-    /// page changes, between every pair of grid points (the page left and the page entered differ
-    /// in cost and load), completes in <= BANDS + 2 passes counted as loop iterations from the edge
-    /// (the first pass that tracks the new page). Before a band that did not fit (4200 + 800,
-    /// 6000 + any) waited the old cap of 64 passes, 30 x 65 passes a sweep.
+    /// A page change sweeps the new page with that page's own band costs, and a band that no pass
+    /// can hold does not wait. Grid: band cost {1000, 4200, 6000} us x pass load before the sweep
+    /// {200, 800, 2000} us (a constant load: no lighter pass ever comes, so any wait is idle time);
+    /// fw limit (target 4500, sweep 3000, max_deferred 8). Every one of the 6 page changes, between
+    /// every pair of grid points (the page left and the page entered differ in cost and load),
+    /// completes in <= BANDS + 2 passes counted as loop iterations from the edge (the first pass
+    /// that tracks the new page). Before a band that did not fit (4200 + 800, 6000 + any) waited
+    /// the old cap of 64 passes, 30 x 65 passes a sweep.
     #[test]
     fn mode_change_sweeps_in_bands_plus_two_passes() {
         use crate::screen::{Overlay, Page};
@@ -963,10 +959,10 @@ mod tests {
         assert_eq!(scope.stats.deferred_total, 0, "no scope band waited for a lighter pass");
     }
 
-    /// A band that one light pass could hold but the later passes cannot waits at
-    /// most `max_deferred` passes: pass loads one 100 us pass then 900 us passes, band cost 4000 us
-    /// (100 + 4000 fits the 4500 us target, 900 + 4000 does not), a 30-band sweep ends within BANDS
-    /// x (max_deferred + 1) passes.
+    /// A band that one light pass could hold but the later passes cannot waits at most
+    /// `max_deferred` passes: pass loads one 100 us pass then 900 us passes, band cost 4000 us (100
+    /// plus 4000 fits the 4500 us target, 900 + 4000 does not), a 30-band sweep ends within BANDS x
+    /// (max_deferred + 1) passes.
     #[test]
     fn one_light_pass_does_not_hold_a_sweep_beyond_the_cap() {
         const FW: PassLimit = PassLimit { target_us: 4500, sweep_us: 3000, max_deferred: 8 };
@@ -1066,8 +1062,8 @@ mod tests {
         );
     }
 
-    /// `band_us` (LOOP BANDS?) holds each band's own cost from its last drawn pass; a band the
-    /// last sweep did not redraw keeps the older value.
+    /// `band_us` (LOOP BANDS?) holds each band's own cost from its last drawn pass; a band the last
+    /// sweep did not redraw keeps the older value.
     #[test]
     fn band_costs_are_recorded_per_band() {
         let (mut front, mut back) = (Frame::new(), Frame::new());
@@ -1817,19 +1813,14 @@ mod tests {
         assert!(!sweep.page_sweep(), "a push error ends it");
     }
 
-    /// Pass model of the GEN -> SCOPE edge, measured on a unit:
-    /// non-take-run pass work 700 us (DMM -> GEN on the unit: (41.7 - 31.9) ms over 14 passes), the
-    /// scope page's take-run steps 3000 us a pass (app::take_loop::PASS_BUDGET_US; LOOP? maxsh 3492
-    /// on the GEN -> SCOPE edge, 10 on DMM -> GEN), none in the first pass after the edge (the take
-    /// loop held on the GEN screen until pass_timed sees SCOPE); scope band costs 730 us, band 28
-    /// 2156 us (LOOP SWEEP? band 28 2156, busy 21.7-22.2 ms for 30 bands). TakeRunner steps in
-    /// every pass (the old fw): one band a pass, wall > 100 ms (this constant load is the upper
-    /// bound: the unit, whose take-run steps vary, read 70 and 97 ms); band 28 waited the cap of 8
-    /// passes for a pass as light as the first one (wall 149 ms, 35 passes) until (`LIGHT_WINDOW`:
-    /// that pass is ~26 passes old, band 28 draws at once: wall 120 ms, 27 passes). TakeRunner
-    /// steps skipped while `page_sweep` (the fw now): 3000 us of the pass for the sweep, 8 passes
-    /// of 0.7 ms + the 23 ms of band work, wall <= 40 ms, no band waits, and the take-run load is
-    /// back after.
+    /// Pass model of the GEN -> SCOPE edge: non-take-run pass work 700 us, the scope page's
+    /// take-run steps 3000 us a pass (app::take_loop::PASS_BUDGET_US), none in the first pass after
+    /// the edge (the take loop is held on the GEN screen until pass_timed sees SCOPE); scope band
+    /// costs 730 us, band 28 2156 us. With TakeRunner steps in every pass a sweep takes one band a
+    /// pass and the wall time exceeds 100 ms; band 28 waits the cap of 8 passes for a pass as light
+    /// as the first one, until `LIGHT_WINDOW` lets it draw at once. With the TakeRunner steps
+    /// skipped while `page_sweep`, 3000 us of the pass go to the sweep: 8 passes of 0.7 ms plus the
+    /// 23 ms of band work, wall time <= 40 ms, no band waits, and the take-run load returns after.
     #[test]
     fn gen_to_scope_wall_with_the_take_run_steps_held() {
         use crate::screen::{Overlay, Page};
@@ -1917,15 +1908,15 @@ mod tests {
         );
     }
 
-    /// A sweep that is no page change (the scope page shown, a redraw of every band requested)
-    /// runs beside the take loop: the unit numbers of
-    /// `gen_to_scope_wall_with_the_take_run_steps_held` (pass work 700 us, take-run steps 3000 us,
-    /// scope bands 730 us, band 28 2156 us; fw limit target 4500, sweep 3000, max_deferred 8). (a)
-    /// One light pass (no take-run step) at the request, every later pass heavy: band 28 (3700 +
-    /// 2156 > 4500, 700 + 2156 fits) comes ~26 passes after the light pass, which is no evidence of
-    /// another one; the rule `LIGHT_WINDOW` draws it at once (before: it waited the cap of 8
-    /// passes). (b) A light pass every 3rd pass (a pass train with room in it): the wait is worth
-    /// it, band 28 waits <= 2 passes and draws in a light pass.
+    /// A sweep that is no page change (the scope page shown, a redraw of every band requested) runs
+    /// beside the take loop: the unit numbers of `gen_to_scope_wall_with_the_take_run_steps_held`
+    /// (pass work 700 us, take-run steps 3000 us, scope bands 730 us, band 28 2156 us; fw limit
+    /// target 4500, sweep 3000, max_deferred 8). (a) One light pass (no take-run step) at the
+    /// request, every later pass heavy: band 28 (3700 + 2156 > 4500, 700 + 2156 fits) comes ~26
+    /// passes after the light pass, which is no evidence of another one; the rule `LIGHT_WINDOW`
+    /// draws it at once (before: it waited the cap of 8 passes). (b) A light pass every 3rd pass (a
+    /// pass train with room in it): the wait is worth it, band 28 waits <= 2 passes and draws in a
+    /// light pass.
     #[test]
     fn non_page_sweep_beside_the_take_run_steps_waits_only_on_a_recent_light_pass() {
         use crate::screen::{Overlay, Page};

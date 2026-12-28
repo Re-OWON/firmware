@@ -14,8 +14,8 @@ use ui::screen::{CounterShown, MeasShown};
 
 mod cold;
 
-/// Measurement readout refresh at most this often (readable digits; each refresh = one frame
-/// redraw + upload).
+/// Measurement readout refresh at most this often (readable digits; each refresh is one frame
+/// redraw and upload).
 pub const MEAS_SHOW_MS: u32 = 500;
 
 /// No counter value for this long after a change of the channel's front end: the FPGA edge levels
@@ -26,10 +26,9 @@ pub const COUNTER_HOLD_MS: u32 = 700;
 /// pair later, after up to 3 periods more.
 const COUNTER_TICK_MS: u32 = 33;
 
-/// The longest hold: the widest `ticks` the register table holds is 2^27 clocks = 1074 ms (the
-/// FPGA pairs only up to 2^26 clocks = 537 ms, so a real hold is at most 700 + 3 x 537 = 2.3
-/// s). `track` adds 3 periods to `COUNTER_HOLD_MS`; the sum stays a few seconds and in u32
-/// (APP-84).
+/// The longest hold: the widest `ticks` the register table holds is 2^27 clocks = 1074 ms (the FPGA
+/// pairs only up to 2^26 clocks = 537 ms, so a real hold is at most 700 + 3 x 537 = 2.3 s). `track`
+/// adds 3 periods to `COUNTER_HOLD_MS`; the sum stays a few seconds and in u32.
 const _: () = assert!(
     COUNTER_HOLD_MS as u64
         + 3 * (fpgamap::regs::TICKS_CH[0].mask() / (measure::CLOCK_HZ as u64 / 1000))
@@ -319,9 +318,9 @@ pub fn trend(hold: &mut Hold, stats: &Stats, s: &UserSettings, setup: &Setup, fr
     hold.set_trend_range(range.map(|(min, max)| (scaled(min), scaled(max))));
 }
 
-/// Frequency counter: every MEAS_SHOW_MS while Counter is on, `shown` (the mHz = the
-/// source's stats events / ticks) is refreshed. `hold`: a held source channel shows no value at
-/// once, and its first value right after the hold.
+/// Frequency counter: every MEAS_SHOW_MS while Counter is on, `shown` (the mHz = the source's stats
+/// events / ticks) is refreshed. `hold`: a held source channel shows no value at once, and its
+/// first value right after the hold.
 #[inline(never)]
 fn counter(
     shown: &mut CounterShown,

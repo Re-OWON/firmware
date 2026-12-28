@@ -37,8 +37,8 @@ pub enum Page {
 }
 
 impl Page {
-    /// A `SCREEN n` test screen whose index is in `screens::ALL` (the one range rule of `draw`
-    /// and `dirty`).
+    /// A `SCREEN n` test screen whose index is in `screens::ALL` (the one range rule of `draw` and
+    /// `dirty`).
     pub(crate) fn is_test_screen(self) -> bool {
         matches!(self, Page::Test(n) if n < screens::ALL.len())
     }
@@ -94,7 +94,7 @@ pub fn page(test_screen: Option<usize>, mode: scope_core::instrument::Mode) -> P
 /// The frequency counter reading at its last refresh (`app::readout_view` refreshes and keeps it).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CounterShown {
-    /// When it was refreshed.
+    /// Time of the last refresh.
     pub at_ms: u32,
     /// The trigger source it is of.
     pub ch: ChannelId,
@@ -202,7 +202,7 @@ pub struct Screen<'a> {
 /// The FFT view and what its label is made from.
 #[derive(Clone, Default)]
 pub struct FftShown {
-    /// None = the FFT was never set.
+    /// None = the FFT has never been set.
     pub cfg: Option<scope_core::fft::Fft>,
     /// The peak of the last finished run.
     pub peak: Option<RunPeak>,
@@ -341,8 +341,8 @@ fn scope_live<'a>(
 
 /// The whole screen into `frame` (one band; the caller sweeps the bands). `held` = the record is
 /// held (STOP marker).
-// Its own stack frame (the fw checks every frame against the 1 KB limit), not folded into the
-// fw caller.
+// Its own stack frame (the fw checks every frame against the 1 KB limit), not folded into the fw
+// caller.
 #[inline(never)]
 pub fn draw(frame: &mut Frame, v: &Screen<'_>, held: bool) {
     draw_through(frame, v, held, Direct);
@@ -383,8 +383,8 @@ pub(crate) fn draw_through(frame: &mut Frame, v: &Screen<'_>, held: bool, work: 
                 user.math_level_unit(),
                 work,
             );
-            // A readout box dodged to the top right starts below the label block's last row
-            // the active cursor line solid + labelled, the inactive one dashed
+            // A readout box dodged to the top right starts below the label block's last row the
+            // active cursor line solid + labelled, the inactive one dashed
             cursor::draw_stacked(
                 frame,
                 cursors,
@@ -502,8 +502,8 @@ pub fn left_tops(
     )
 }
 
-/// The Math label's unit: Math on (the trace on span lane 2), the FFT view off (its label
-/// holds those rows); None = no label.
+/// The Math label's unit: Math on (the trace on span lane 2), the FFT view off (its label holds
+/// those rows); None = no label.
 pub fn math_label(
     user: &menu::UserSettings,
     shown: &Setup,
@@ -538,7 +538,7 @@ pub struct LabelInputs {
 }
 
 impl LabelInputs {
-    /// The label's inputs at the shown setup and probes; None = the FFT was never set: no
+    /// The label's inputs at the shown setup and probes; None = the FFT has never been set: no
     /// label.
     pub fn new(shown: &Setup, probe: [Probe; 2], fft: &FftShown) -> Option<LabelInputs> {
         use scope_core::fft::Source;
@@ -695,8 +695,8 @@ fn tb_ps(s: &Setup) -> u64 {
     s.tb.ns() * 1000
 }
 
-/// Volts/div of channel `c` at the probe tip in uV: VDIV_UV is at the BNC, x the menu PROBE factor
-/// (1X / 10X; as the csv does it in csv_io).
+/// Volts/div of channel `c` at the probe tip in uV: VDIV_UV is at the BNC, x the probe factor of
+/// the channel's menu PROBE option (`user.probe(c).factor()`: voltage and current probes).
 pub fn tip_vdiv_uv(user: &menu::UserSettings, s: &Setup, c: ChannelId) -> u64 {
     let r = (s.ch[c.index()].range as usize).min(scope_core::fe::VDIV_UV.len() - 1);
     u64::from(scope_core::fe::VDIV_UV[r]) * u64::from(user.probe(c).factor())

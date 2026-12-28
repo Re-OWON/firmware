@@ -68,7 +68,7 @@ enum Clip {
     Edge,
 }
 
-/// Why the generator did not do what was asked: the output is off, or the edit was refused.
+/// Why the generator did not do what the key asked: the output is off, or the edit is refused.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GenNote {
     None,
@@ -76,7 +76,7 @@ pub enum GenNote {
     NoCal,
     /// The FPGA image has no generator.
     OtherImage,
-    /// A file load runs: the edit was refused.
+    /// A file load runs: the edit is refused.
     Busy,
 }
 
@@ -133,7 +133,7 @@ pub struct GenUiState {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GenUi {
     st: GenUiState,
-    /// The limit the last key's step ran into (fw: the note line, batch2); cleared by the next key.
+    /// The limit the last key's step ran into (fw: the note line); cleared by the next key.
     /// The values (largest amplitude, largest offset, shape top) are read from the unchanged state.
     refused: Clip,
     /// The Type value of a file selection whose load failed (`App` `Command::GenArbRevert`; 0 =
@@ -315,8 +315,8 @@ impl GenUi {
         }
     }
     /// The label F2 offers on the selected row: what the key switches to. None: F2 does nothing
-    /// there, and the key is ignored (`key`). A modulation row names the other field of its
-    /// pair; DC's Offset has no alternate (`field_of`).
+    /// there, and the key is ignored (`key`). A modulation row names the other field of its pair;
+    /// DC's Offset has no alternate (`field_of`).
     pub(crate) fn f2_label(&self, s: &GenSettings) -> Option<&'static str> {
         let row = self.row(s);
         if row.is_mod() {
@@ -423,8 +423,8 @@ impl GenUi {
     }
 
     /// Up / Down on a field other than Amplitude Up, Offset, Frequency and Period (High, Low, the
-    /// smallest Amplitude, Duty, the modulation rows ...) that did not move or was cut short at the
-    /// field's limit by the last key.
+    /// smallest Amplitude, Duty, the modulation rows ...) that did not move, or that the last key
+    /// cut short at the field's limit.
     pub fn edge_refused(&self) -> bool {
         self.refused == Clip::Edge
     }
@@ -441,9 +441,9 @@ impl GenUi {
     }
 
     /// The note a GEN step the limit cut short raises (the one rule of the fw key path and of the
-    /// host's GEN pictures): amplitude past the load limit, offset past the level limit,
-    /// frequency / period past the shape's top or the lowest frequency, a step that did not move.
-    /// At most one applies.
+    /// host's GEN pictures): amplitude past the load limit, offset past the level limit, frequency
+    /// / period past the shape's top or the lowest frequency, a step that did not move. At most one
+    /// applies.
     pub fn limit_message<'a>(&self, s: &'a GenSettings) -> Option<crate::note::Message<'a>> {
         use crate::note::Message;
         Some(if let Some((max_mv, ohm)) = self.limit_refused(s) {

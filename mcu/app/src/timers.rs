@@ -1,12 +1,7 @@
 //! Timers: backlight time, auto dim, auto shutdown and turned-on time (HDS300 manual p20). Pure
-//! logic; the fw feeds it the uptime ms.
-//! - Backlight time (30 / 60 / 120 s / Unlimited): dark that long after the last key press or
-//!   change of this setting by SCPI, which also relights. A key press while dark only relights; it
-//!   and its auto-repeats do not act.
-//! - Auto dim (Off / 15 / 30 / 60 s, default Off): on battery only; any key restores the duty and
-//!   acts. A dark backlight wins over the dim.
-//! - Shutdown time (10 / 30 / 60 min / Unlimited, default Unlimited): power-off that long after the
-//!   last activity: a key press or remote use (SCPI / console, mass-storage transfer, Self-cal).
+//! logic; the fw feeds it the uptime ms. The options are `BACKLIGHT_MS`, `DIM_MS` and
+//! `SHUTDOWN_MS`; a key press or remote use (SCPI / console, mass-storage transfer, Self-cal)
+//! counts as activity. The behaviour per setting is in the README of this crate, section "Timers".
 
 use scope_core::user::{AUTO_DIM_OFF, BACKLIGHT_UNLIMITED, SHUTDOWN_UNLIMITED};
 use ui::menu::{Setting, UserSettings};
@@ -151,7 +146,7 @@ impl Timers {
     }
 
     /// Lit without a key (the sleep-current test, a Backlight time change by SCPI);
-    /// true = it was not, the caller writes the duty.
+    /// true = the lamp changes from dark to lit, the caller writes the duty.
     pub fn light(&mut self) -> bool {
         core::mem::replace(&mut self.lamp, Lamp::Lit) != Lamp::Lit
     }
@@ -173,12 +168,12 @@ impl Timers {
         KeyDone { used, relit: self.light() }
     }
 
-    /// A key event while a sleep-current test may run: `aborts_test` = this press just
-    /// aborted it (the caller ended the test). The aborting press does not act.
+    /// A key event while a sleep-current test may run: `aborts_test` = this press just aborted it
+    /// (the caller ended the test). The aborting press does not act.
     pub fn key_during_test(&mut self, now_ms: u32, repeat: u16, aborts_test: bool) -> KeyDone {
         if aborts_test {
-            // the Backlight time and Auto dim count from this key; its auto-repeats do not act
-            // (as after a waking press)
+            // the Backlight time and Auto dim count from this key; its auto-repeats do not act (as
+            // after a waking press)
             self.last_key_ms = now_ms;
             self.last_activity_ms = now_ms;
             self.waking_hold = true;
@@ -187,10 +182,10 @@ impl Timers {
         self.key(now_ms, repeat)
     }
 
-    /// The fw's periodic poll while a sleep-current test may run (`test`): the lamp stays
-    /// lit at the menu Brightness, the test counts as activity and the backlight time and Auto dim
-    /// do not apply; `chosen` = the user's limits.
-    /// Returns the due and whether the lamp was relit (the caller writes the duty of `lamp`).
+    /// The fw's periodic poll while a sleep-current test may run (`test`): the lamp stays lit at
+    /// the menu Brightness, the test counts as activity and the backlight time and Auto dim do not
+    /// apply; `chosen` = the user's limits. Returns the due and whether the lamp is relit (the
+    /// caller writes the duty of `lamp`).
     pub fn poll_during_test(
         &mut self,
         now_ms: u32,
@@ -200,9 +195,8 @@ impl Timers {
         test: bool,
     ) -> (Due, bool) {
         let limits = if test { chosen.lit() } else { chosen };
-        // the test counts as a key at every poll: the Backlight time and Auto dim count from
-        // the end of the test
-        // (at most one poll interval late)
+        // the test counts as a key at every poll: the Backlight time and Auto dim count from the
+        // end of the test (at most one poll interval late)
         if test {
             self.last_key_ms = now_ms;
         }

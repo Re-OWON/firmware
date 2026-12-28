@@ -27,8 +27,8 @@ impl AboutKey {
 /// and marks the bands `dirty` against the next). Values `draw` reads only in part are kept as that
 /// part (the power symbol's bars, the AC trigger mean only while the trigger is AC coupled, the
 /// About time to the minute). A view that is a big value (the measure readout, the FFT label with
-/// its peak table, the DMM statistics; the S7 Bode and event list views likewise) is kept as a
-/// change key of at most 8 B (`Drawn::fft`, `dmm_stats`, `meas`; `key_mix`), not as the value:
+/// its peak table, the DMM statistics; the Bode and event list views likewise) is kept as a change
+/// key of at most 8 B (`Drawn::fft`, `dmm_stats`, `meas`; `key_mix`), not as the value:
 /// `Drawn::update` holds two of these on its stack frame (fw stack-frame check: under 1 KB).
 #[derive(Clone)]
 pub struct Drawn {
@@ -75,7 +75,8 @@ pub struct Drawn {
     trig_mean: Option<i32>,
     /// Change count of the FFT label with its peak table (`FftMemo::key`; None = no label).
     fft: Option<u32>,
-    /// The decode job's change stamp (Decoded::stamp) and the list length (the bus row's bands)
+    /// The decode job's change stamp (Decoded::stamp), the list length (the bus row's bands) and
+    /// the idle text.
     decode: (u32, usize, Option<&'static str>),
     refs: refs::RefShown,
     overlay: Overlay<AboutKey>,
@@ -121,22 +122,22 @@ fn meas_key(m: &[Option<scope_core::measure::Value>; scope_core::measure::Kind::
     })
 }
 
-/// A string folded into the key `h` (the 0x100 end mark, no byte value, keeps ("ab", "c") and
-/// ("a", "bc") apart).
+/// A string folded into the key `h` (the 0x100 end mark, no byte value, keeps ("ab", "c") and ("a",
+/// "bc") apart).
 fn str_key(h: u64, s: &str) -> u64 {
     key_mix(s.bytes().fold(h, |h, b| key_mix(h, u64::from(b))), 0x100)
 }
 
 /// The last pass's label inputs and the change count they gave, kept beside the kept `Drawn`
-/// (`Drawn::update`): building the label (soft u64 divisions, ui is opt-level z) took ~40 % of an
-/// update's instructions in an FFT view at 100 us/div (unit measurement), while the inputs repeat
-/// pass after pass. The key is a counter, not a hash of the label: equal inputs keep the count, any
-/// changed input counts one up (a redraw of an unchanged text at worst), so two successive passes
-/// with different inputs never share a key. Keys of two memos do not compare. FFT off or never set
-/// = no label = key None, nothing kept.
+/// (`Drawn::update`): building the label (soft u64 divisions, ui is opt-level z) costs a large part
+/// of an update's instructions in an FFT view, while the inputs repeat pass after pass. The key is
+/// a counter, not a hash of the label: equal inputs keep the count, any changed input counts one up
+/// (a redraw of an unchanged text at worst), so two successive passes with different inputs never
+/// share a key. Keys of two memos do not compare. FFT off or never set = no label = key None,
+/// nothing kept.
 pub struct FftMemo(Option<MemoState>);
 
-/// What `FftMemo` keeps once a label was built.
+/// What `FftMemo` keeps once a label is built.
 struct MemoState {
     inputs: LabelInputs,
     key: u32,
@@ -300,8 +301,8 @@ pub fn dirty(old: &Drawn, new: &Drawn) -> crate::BandMask {
         return ALL_BANDS;
     }
     if old.trig_mean != new.trig_mean {
-        // `main_screen::live` reads the mean only for the level marker's row (shown, so the
-        // level's pixels, are equal here); the marker is inside the bands of its old and new row
+        // `main_screen::live` reads the mean only for the level marker's row (shown, so the level's
+        // pixels, are equal here); the marker is inside the bands of its old and new row
         let (Some(a), Some(b)) = (old.trig_mean, new.trig_mean) else { return ALL_BANDS };
         let level = new.shown.trig_level_px;
         m |=
@@ -327,8 +328,8 @@ pub fn dirty(old: &Drawn, new: &Drawn) -> crate::BandMask {
         m |= rows(measure_view::TREND_ROWS);
     }
     if old.meas != new.meas || (stamp_new && new.user.show() == 2) {
-        // the menu is unchanged here (else All above): one readout place
-        // only the lines shown (the larger of the old and new type count), not the 6-type panel
+        // the menu is unchanged here (else All above): one readout place only the lines shown (the
+        // larger of the old and new type count), not the 6-type panel
         let lines = readout_lines(old).max(readout_lines(new));
         if lines > 0 {
             m |= rows(measure_view::rows_lines(meas_bottom(&new.menu), lines));

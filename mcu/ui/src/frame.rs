@@ -1,5 +1,5 @@
-//! `Frame`: one band of the overlay as an embedded-graphics draw target, and the nibble helpers
-//! it shares with `Image`.
+//! `Frame`: one band of the overlay as an embedded-graphics draw target, and the nibble helpers it
+//! shares with `Image`.
 use crate::palette::Code;
 use crate::{BAND_BYTES, BAND_ROWS, BANDS, HEIGHT, WIDTH};
 use embedded_graphics::prelude::*;

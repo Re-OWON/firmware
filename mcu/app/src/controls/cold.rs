@@ -2,9 +2,9 @@
 //! `mcu/fw/memory.x` places each module of this name in the slow flash.
 use super::*;
 
-/// Puts the menu choices into `s`; true = `s` changed (restart the acquisition). With the FFT
-/// view on the record depth is the FFT size (`fft_depth`); the menu's depth comes back when the
-/// view is off.
+/// Puts the menu choices into `s`; true = `s` changed (restart the acquisition). With the FFT view
+/// on the record depth is the FFT size (`fft_depth`); the menu's depth comes back when the view is
+/// off.
 pub fn apply_menu(s: &mut Setup, choices: &AcqChoices, means: Means) -> bool {
     let was = *s;
     scope_core::user::put_choices(s, choices);
@@ -31,10 +31,10 @@ pub fn put_h_pos(s: &mut Setup, ps: i64, samples: i64) {
     s.h_pos_ps = (shift_samples(&d, ps) + samples).saturating_mul(d.sample_ps() as i64);
 }
 
-/// One arrow press in the FFT focus (FFT row): Up / Down = the reference level up / down (one
-/// `FFT_REF_STEP` x `step_mult(repeat)`, 0..=`FFT_REF_MAX`); Right / Left = the start frequency
-/// up / down by `fft_pan_step` x `step_mult(repeat)`, only while the span is narrower than the
-/// whole spectrum (zoom > x1) and kept in 0..=B - span. true = `f` changed.
+/// One arrow press in the FFT focus: Up / Down = the reference level up / down (one `FFT_REF_STEP`
+/// x `step_mult(repeat)`, 0..=`FFT_REF_MAX`); Right / Left = the start frequency up / down by
+/// `fft_pan_step` x `step_mult(repeat)`, only while the span is narrower than the whole spectrum
+/// (zoom > x1) and kept in 0..=B - span. true = `f` changed.
 #[inline(never)]
 pub fn fft_arrow(f: &mut Fft, key: Arrow, repeat: u16) -> bool {
     let was = *f;
@@ -145,10 +145,10 @@ pub fn fft_math_guard<V: FftView + ?Sized>(math_on: bool, view: &mut V) -> bool 
     true
 }
 
-/// The source's last record extremes (the take's min / max) as rows of the user's Setup, None =
-/// no record of it. The record belongs to `shown` (the Setup it was taken with): its rows count
-/// from the shown reference (DC: GND marker, AC: running mean) and scale with the shown V/div, so
-/// they are moved to the user's reference and V/div.
+/// The source's last record extremes (the take's min / max) as rows of the user's Setup, None = no
+/// record of it. The record belongs to `shown` (the Setup it is taken with): its rows count from
+/// the shown reference (DC: GND marker, AC: running mean) and scale with the shown V/div, so they
+/// are moved to the user's reference and V/div.
 #[inline(never)] // never a part of a hot caller
 pub fn source_extremes(
     user: &Setup,

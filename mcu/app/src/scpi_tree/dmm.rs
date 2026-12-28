@@ -27,8 +27,8 @@ fn dmm_reading(i: &Remote) -> Result<Reading, Error> {
 }
 
 /// The keys `p` of a set for the fw, behind those of the sets before it (`to` = the state a switch
-/// leads to); they
-/// end a range goal like a key does. -223 when the queue has no room: nothing changed.
+/// leads to); they end a range goal like a key does. -223 when the queue has no room: nothing
+/// changed.
 fn queue_keys(i: &mut Remote, p: Plan, to: Option<State>) -> Result<(), Error> {
     if !i.dmm.queue_set(p, to) {
         return Err(Error::TOO_MUCH_DATA);
@@ -279,9 +279,9 @@ fn dmm_range_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
     Ok(())
 }
 
-/// `:DMM:RANGe?` = the range word of the shown function, ASCII (`range_word`: the ohm sign as
-/// OHM, as `RANGe` takes it, the micro sign as u); -241 without a frame function, -221 for
-/// diode and continuity (no range).
+/// `:DMM:RANGe?` = the range word of the shown function, ASCII (`range_word`: the ohm sign as OHM,
+/// as `RANGe` takes it, the micro sign as u); -241 without a frame function, -221 for diode and
+/// continuity (no range).
 fn dmm_range_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
     call.params.done()?;
     let r = dmm_reading(i)?;
@@ -294,8 +294,8 @@ fn dmm_range_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<()
     Ok(())
 }
 
-/// A range name of the screen as a SCPI word: the ohm sign (U+03A9) as OHM, the micro sign
-/// (U+03BC) as u.
+/// A range name of the screen as a SCPI word: the ohm sign (U+03A9) as OHM, the micro sign (U+03BC)
+/// as u.
 fn range_word(out: &mut dyn Write, name: &str) -> fmt::Result {
     for c in name.chars() {
         match c {

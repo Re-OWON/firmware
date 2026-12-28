@@ -206,9 +206,9 @@ fn segment_state_round_trips_at_the_field_limits() {
     assert_eq!(m.segments(), sg(1, false, 0, 0, 0));
 }
 
-/// The segment count / capacity math of fw seg_sync (`menu::seg_plan`): not segmented (no
-/// work unless page 3 shows or a count was shown), segmented (count, started only while running),
-/// HOR page 3 (the capacity at the largest choice).
+/// The segment count / capacity math of fw seg_sync (`menu::seg_plan`): not segmented (no work
+/// unless page 3 shows or a count is shown), segmented (count, started only while running), HOR
+/// page 3 (the capacity at the largest choice).
 #[test]
 fn seg_plan_counts_and_capacity() {
     use crate::menu::{SegPlan, seg_plan};
@@ -239,8 +239,8 @@ fn seg_plan_counts_and_capacity() {
     let m = page3();
     assert_eq!(seg_plan(&m.menu, &off, None), Some(SegPlan { count: 1, started: false, max: 8 }));
     assert_eq!(seg_plan(&m.menu, &on, Some(on)), Some(SegPlan { count: 4, started: true, max: 8 }));
-    // page 3, running 4-segment record, deeper user Setup (capacity 1): the
-    // capacity stays at least the shown count (the doc of SegPlan::max)
+    // page 3, running 4-segment record, deeper user Setup (capacity 1): the capacity stays at least
+    // the shown count (the doc of SegPlan::max)
     let deep = Setup { depth: scope_core::acq::Depth::K32, ..on };
     let plan = seg_plan(&m.menu, &deep, Some(on)).unwrap();
     assert_eq!((plan.count, plan.max >= plan.count), (4, true), "{plan:?}");

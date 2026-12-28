@@ -1,6 +1,7 @@
-//! ui::screen::draw against the composition the firmware's draw_screen made earlier (`legacy`: the
-//! same calls in the same order, copied from fw/src/pass/screen.rs): the z-order must stay, every
-//! frame byte equal.
+//! ui::screen::draw against a reference composition of the scope stages (`legacy`: the same calls
+//! in the same order, copied from fw/src/pass/screen.rs): the z-order must stay and every frame
+//! byte of those stages be equal. Stats, All, trend, mask, segment readout and event list are not
+//! in the copy; they have their own tests.
 
 use crate::band_work::{BandWork, Direct};
 use crate::fixture::run_peak;
@@ -52,7 +53,7 @@ fn view<'a>(o: &'a Own, page: Page, overlay: Overlay<about::About<'a>>) -> Scree
     Screen { trig_means: [3, -4], ..o.fx.screen(page, &o.menu.menu, &o.menu.user, overlay) }
 }
 
-/// The scope branch of the old fw draw_screen, call for call.
+/// The reference composition of the scope screen, call for call.
 fn legacy(frame: &mut Frame, v: &Screen<'_>, held: bool) {
     let Screen { menu, user, cursors, shown, split, .. } = *v;
     let mut text = main_screen::LiveText::new();
@@ -388,7 +389,7 @@ fn every_screen_field_is_accounted_for_in_drawn() {
         counter_freq: _, // Drawn::counter
         mask: _,         // Drawn::mask
         meas_values: _,  // Drawn::meas
-        meas_stats: _,   // Drawn::stats, trend (the change stamps)
+        meas_stats: _,   // Drawn::stamp, trend_labels (the change stamps)
         bode_plot: _,    // Drawn::trend_labels
         power: _,        // Drawn::power
         triggered: _,    // Drawn::triggered
@@ -566,8 +567,8 @@ fn dirty_dmm_page_marks_only_the_menu_bar_and_the_power_symbol() {
 }
 
 /// The running Self-cal's panel ("any key cancels", menu.rs `selfcal_panel`) stands on every live
-/// page (a run started on the DMM or GEN page goes on: loophold.rs), is drawn over the menu, not
-/// on a `SCREEN n` test screen, and its start and its end mark every band.
+/// page (a run started on the DMM or GEN page goes on: loophold.rs), is drawn over the menu, not on
+/// a `SCREEN n` test screen, and its start and its end mark every band.
 #[test]
 fn selfcal_run_panel_stands_on_every_live_page() {
     let (x0, x1, y0, y1) = (40, 279, 80, 140); // menu.rs selfcal_panel's rectangle
@@ -814,8 +815,8 @@ fn dirty_trigger_mean_counts_only_with_ac_trigger() {
     );
 }
 
-/// The AC mean moves the level marker only (the one reader of `trig_mean_px`); every
-/// band that renders differently is marked, so the incremental frame equals a full redraw.
+/// The AC mean moves the level marker only (the one reader of `trig_mean_px`); every band that
+/// renders differently is marked, so the incremental frame equals a full redraw.
 #[test]
 fn dirty_trigger_mean_marks_the_marker_bands_and_covers_every_changed_band() {
     let mut o = own();
@@ -1120,7 +1121,7 @@ fn dirty_stats_marks_only_the_shown_lines() {
 
 // ---- statsband2 the row guards change no band image ----
 
-/// FNV-1a of each of the 30 band images of `v`.
+/// FNV1a of each of the 30 band images of `v`.
 fn band_hashes(v: &Screen<'_>, held: bool) -> [u64; BANDS] {
     let img = render(|f| screen::draw(f, v, held));
     let mut out = [0u64; BANDS];
@@ -1228,8 +1229,7 @@ fn label_of(shown: &Setup, fft: &FftShown) -> Option<fft_label::FftLabel> {
 }
 
 /// A channel with a current probe reads its FFT levels in dBA (the amperes every other readout of
-/// the
-/// channel shows), beside a voltage channel in dBV; the console reply names the unit of each.
+/// the channel shows), beside a voltage channel in dBV; the console reply names the unit of each.
 #[test]
 fn current_probe_fft_levels_read_dba() {
     use scope_core::fft::{Fft, Unit};
@@ -1308,11 +1308,11 @@ fn bands_without_text_rows_format_no_values() {
     check_formats_only_text_bands("trend", &view(&trend, Page::Scope, Overlay::None));
 }
 
-/// The cursor readout box, the FFT range text and the REF info lines never share a
-/// pixel: every combination of (no / voltage / time cursors, with the voltage lines at the top,
-/// middle, bottom) x FFT on / off x (no / two shown / "missing" REF lines). Each text is drawn
-/// alone into a blank frame at the place `screen::left_tops` gives (the same call the screen draw
-/// makes); the box is its `readout_area` (top left).
+/// The cursor readout box, the FFT range text and the REF info lines never share a pixel: every
+/// combination of (no / voltage / time cursors, with the voltage lines at the top, middle, bottom)
+/// x FFT on / off x (no / two shown / "missing" REF lines). Each text is drawn alone into a blank
+/// frame at the place `screen::left_tops` gives (the same call the screen draw makes); the box is
+/// its `readout_area` (top left).
 #[test]
 fn readout_box_range_text_and_ref_lines_share_no_pixel() {
     let fft = scope_core::fft::Fft { on: true, ..Default::default() };
@@ -1455,8 +1455,8 @@ fn dodge_state(active: u8, case: Label) -> Dodge {
     let lanes = [(100, -64), (200, -128)]
         .map(|(bin, code)| (case == Label::FftBoth).then_some(Peak { bin, code }));
     let fft_on = matches!(case, Label::Fft | Label::FftBoth);
-    // both lines inside the top-left box columns (an inactive line outside them does not
-    // dodge: see readout_place)
+    // both lines inside the top-left box columns (an inactive line outside them does not dodge: see
+    // readout_place)
     o.cursors.cols = [cursor::COL_MIN + 12, cursor::COL_MIN + 30];
     let (c, user) = (&o.cursors, &o.menu.user);
     let scale = screen::cursor_scale(user, &o.shown);
@@ -1593,9 +1593,8 @@ fn dodged_box_clears_the_labels(
     assert_eq!(last_row.map(|l| l + 1), expected_top, "{ctx}: dodged box top");
 }
 
-/// Time cursors whose active line is inside the box's top-left columns dodge
-/// the readout box to the top right (`cursor::readout_place`); a label block may sit there: the FFT
-/// label (rows 33..56),
+/// Time cursors whose active line is inside the box's top-left columns dodge the readout box to the
+/// top right (`cursor::readout_place`); a label block may sit there: the FFT label (rows 33..56),
 /// the FFT label of a CH1+CH2 view with both spectra (three lines, rows 33..68) or the Math label
 /// (one line, rows 33..44), so the dodged box must start right below the block's last row
 /// (`fft_label::last_row`). For every active choice (A / B / both) x label (none / FFT / FFT both
@@ -1688,10 +1687,10 @@ fn overlay_menu_draws_over_the_dmm_and_gen_soft_key_rows_and_marks_the_page() {
     }
 }
 
-/// Math A+B: the CH2 box keeps CH2 (tag "2", CH2's scale, coupling icon) and the Math
-/// label shows "Math A+B <unit>" top right in the lane-2 colour (carbon::ORANGE = palette register
-/// 10 = palette_10, the compositor's lane-2 colour).
-/// The FFT view on: no Math label (its label owns those rows).
+/// Math A+B: the CH2 box keeps CH2 (tag "2", CH2's scale, coupling icon) and the Math label shows
+/// "Math A+B <unit>" top right in the lane-2 colour (carbon::ORANGE = palette register 10 =
+/// palette_10, the compositor's lane-2 colour). The FFT view on: no Math label (its label owns
+/// those rows).
 #[test]
 fn math_keeps_the_ch2_box_and_draws_the_math_label() {
     let mut m = crate::menu_harness::Menu::default();
@@ -2210,8 +2209,8 @@ fn update_memoizes_the_fft_label_key() {
 }
 
 /// The fw's one bool (`FftShown::no_fft`) is an input of the label: a change redraws, the label
-/// then carries the reason whatever the last peak, and `FFT?` is the same with it set or clear
-/// (dB, dBV, Peaks on).
+/// then carries the reason whatever the last peak, and `FFT?` is the same with it set or clear (dB,
+/// dBV, Peaks on).
 #[test]
 fn no_fft_bool_redraws_and_names_the_reason() {
     use scope_core::fft::{Fft, Unit};

@@ -52,7 +52,7 @@ pub(crate) fn gen_result(
 /// ends in) of the settings before a Type change, and what the Type change alone leaves of them
 /// (the same mode): a failed file selection puts the first back (the shape's limit cut them) unless
 /// the user changed one since. A value that differs from the second already when the change is made
-/// was set by it, in the same SCPI message (one `Command::Gen`): that one stays.
+/// is set by it, in the same SCPI message (one `Command::Gen`): that one stays.
 #[derive(Clone, Copy)]
 pub(crate) struct TypeCut {
     before: (u64, u32),
@@ -101,7 +101,7 @@ impl TypeCut {
     }
 
     /// The frequency and / or the f2 of `before` into `s` (clamped to its shape), as `kept` says;
-    /// a value that was not cut stays as it is (an exact period).
+    /// a value that is not cut stays as it is (an exact period).
     fn give_back(&self, s: &mut GenSettings, (freq, f2): (bool, bool)) {
         if freq && s.f_uhz() != self.before.0 {
             s.set(Field::Freq, self.before.0 as i64);
@@ -119,8 +119,7 @@ impl TypeCut {
 
 impl App {
     /// The GEN screen's state takes the console's setting (limits = the generator calibration's),
-    /// so
-    /// the screen shows what was last set by any path; a file load that runs refuses a settings
+    /// so the screen shows what is last set by any path; a file load that runs refuses a settings
     /// edit.
     pub(crate) fn gen_take<P: Ports>(
         &mut self,
@@ -143,10 +142,10 @@ impl App {
         Ok(())
     }
 
-    /// Console `GEN`: `gen_take`, then the generator write of what the screen then
-    /// holds. The registers written (None = off) or why the write failed (the output is then off on
-    /// the screen too, with its note); Err = a file
-    /// load runs, nothing taken or written. Not a `Command`: its result is only for this caller.
+    /// Console `GEN`: `gen_take`, then the generator write of what the screen then holds. The
+    /// registers written (None = off) or why the write failed (the output is then off on the screen
+    /// too, with its note); Err = a file load runs, nothing taken or written. Not a `Command`: its
+    /// result is only for this caller.
     pub fn gen_console<P: Ports>(
         &mut self,
         ports: &mut P,
@@ -212,7 +211,7 @@ impl App {
             GenEvent::Redraw => Ok(()),
             GenEvent::Changed | GenEvent::Output(_) => {
                 if load_gate(ports.arb_loading(), &before, &self.gen) == LoadGate::Refuse {
-                    // a file load runs: nothing written, the screen as before, the note says so
+                    // a file load runs: nothing written, the screen unchanged, the note says so
                     (*self.gen, self.gen_ui) = (before, ui_before);
                     self.gen_ui.set_note(GenNote::Busy);
                     return true;
@@ -235,8 +234,7 @@ impl App {
             self.gen_ui.type_failed(self.gen.arb());
         }
         // a shape without a Type row: its remembered Type value (a failed file slot) would be the
-        // next
-        // F1's landing on Arb (the same failure again); without it that F1 lands on built-in 0
+        // next F1's landing on Arb (the same failure again); without it that F1 lands on built-in 0
         let to = type_fallback(self.arb_prev, failed).forget_hidden_type();
         let kept = self.arb_cut.kept(&self.gen);
         self.gen.set_type_pair(to);
@@ -269,8 +267,7 @@ impl App {
     /// The last slice of a built-in table's render failed to finish (fw pass `render_step`:
     /// `arb_finish` refused with reason `id`: the calibration record is gone, the image has no
     /// generator): the output goes off in the engine (`gen_off`: the write the stopped output
-    /// needs,
-    /// the live setting dropped) and on the screen with the note of a failed generator write
+    /// needs, the live setting dropped) and on the screen with the note of a failed generator write
     /// (`gen_result`).
     pub fn gen_render_failed<P: Ports>(&mut self, why: GenError, ports: &mut P) {
         self.gen_off(ports);

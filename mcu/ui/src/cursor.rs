@@ -232,9 +232,8 @@ pub fn readout_rows(c: &Cursors, kind: Kind) -> Option<(i32, i32)> {
 }
 
 /// First row of a readout box beside the left place under the label block ending on
-/// `label_last_row`
-/// (fft_label::last_row; None = no label block: no such place): the row right below the block, so
-/// the dodged box never covers a label line.
+/// `label_last_row` (fft_label::last_row; None = no label block: no such place): the row right
+/// below the block, so the dodged box never covers a label line.
 fn right_top_below(label_last_row: Option<i32>) -> Option<i32> {
     label_last_row.map(|last| last + 1)
 }
@@ -247,11 +246,11 @@ pub enum Place {
     Centre,
 }
 
-/// Rows / columns the readout box covers at `place` (voltage lines: moved down
-/// clear of the lines, `readout_top`). `label_last_row` (fft_label::last_row: the FFT or Math label
-/// block at the top right is shown and ends on that row; None = no label block) puts a box beside
-/// the left place right below the block instead of at the top of the trace area. The top-left place
-/// is the same with or without a label (the range text and the REF lines stack below it,
+/// Rows / columns the readout box covers at `place` (voltage lines: moved down clear of the lines,
+/// `readout_top`). `label_last_row` (fft_label::last_row: the FFT or Math label block at the top
+/// right is shown and ends on that row; None = no label block) puts a box beside the left place
+/// right below the block instead of at the top of the trace area. The top-left place is the same
+/// with or without a label (the range text and the REF lines stack below it,
 /// main_screen::left_stack).
 pub fn readout_area(
     c: &Cursors,
@@ -304,10 +303,8 @@ pub fn readout_lines(kind: Kind) -> i32 {
 }
 
 /// The place of the readout box: the first of top left, top right and top centre with no active
-/// time
-/// line in its columns, so the box never hides a line being moved. Voltage lines are full width:
-/// the box moves down
-/// instead (`readout_top`), never sideways.
+/// time line in its columns, so the box never hides a line being moved. Voltage lines are full
+/// width: the box moves down instead (`readout_top`), never sideways.
 pub fn readout_place(c: &Cursors, kind: Kind, s: &Scale, active: Active) -> Place {
     if kind == Kind::Time { place_of(c, &readouts(c, kind, s), active) } else { Place::Left }
 }
@@ -321,9 +318,9 @@ fn place_of(c: &Cursors, lines: &[Text24; 4], active: Active) -> Place {
     [Place::Left, Place::Right].into_iter().find(clear).unwrap_or(Place::Centre)
 }
 
-/// The active line solid, the inactive one dashed (2 on, 2 off), line ends labelled
-/// "A"/"B" (both kinds) in small text at the top (time) / left (voltage) end, the readout box top
-/// left or, while an active line is inside its columns, top right or centre (`readout_place`).
+/// The active line solid, the inactive one dashed (2 on, 2 off), line ends labelled "A"/"B" (both
+/// kinds) in small text at the top (time) / left (voltage) end, the readout box top left or, while
+/// an active line is inside its columns, top right or centre (`readout_place`).
 ///
 /// `focused`: while the CURSOR focus is set the readout box is the selected box, light grey with
 /// black text (as the channel box, main_screen). `label_last_row` = the last row of the label block
@@ -367,8 +364,7 @@ pub fn draw_stacked(
     let box_rows = 12 * readout_lines(kind);
     let box_top = readout_top(c, kind, box_rows);
     // the box may sit under the label block instead (beside the left place, time lines only): that
-    // decision needs the
-    // texts, so the band guard takes both places
+    // decision needs the texts, so the band guard takes both places
     let below_label = right_top_below(label_last_row).filter(|_| kind == Kind::Time);
     if !f.rows_hit(box_top, box_top + box_rows - 1)
         && !below_label.is_some_and(|top| f.rows_hit(top, top + box_rows - 1))

@@ -92,9 +92,9 @@ fn second_channel_at_64k_stores_32k() {
     assert_eq!(l.values()[Setting::RecordLength as usize], LENGTH_32K, "two channels: 32K");
 }
 
-/// Must have: Trig key, Return, Up changes the trigger level and not the channel position. The old
-/// `main.rs focus(menu)` derived Trigger only while the Trigger menu was open, so Up after Return
-/// moved the channel.
+/// Must have: Trig key, Return, Up changes the trigger level and not the channel position. A focus
+/// that derives Trigger only while the Trigger menu is open would let Up after Return move the
+/// channel.
 #[test]
 fn trig_key_return_up_changes_the_trigger_level_and_not_the_channel_position() {
     use crate::controls::{NO_MEANS, arrow};
@@ -110,8 +110,8 @@ fn trig_key_return_up_changes_the_trigger_level_and_not_the_channel_position() {
     assert_ne!(s.trig_level_px, level, "trigger level moved");
 }
 
-/// `set_values` (SCPI menu change, settings recall, Factory default) with Type None while
-/// the stored focus is CURSOR: the arrows go to the focus before, not nowhere.
+/// `set_values` (SCPI menu change, settings recall, Factory default) with Type None while the
+/// stored focus is CURSOR: the arrows go to the focus before, not nowhere.
 #[test]
 fn focus_cursor_then_set_values_type_none_gives_the_focus_before_and_up_moves_it() {
     use crate::controls::{NO_MEANS, arrow};
@@ -201,8 +201,8 @@ mod route {
         }
     }
 
-    /// APP-69: the Shot key touches no screen state: the note line and a Trigger Center wait stay
-    /// (the save's own note replaces the line when it ends).
+    /// The Shot key touches no screen state: the note line and a Trigger Center wait stay (the
+    /// save's own note replaces the line when it ends).
     #[test]
     fn shot_leaves_the_note_and_the_centre_wait() {
         let mut u = on(Mode::Osc);
@@ -318,8 +318,8 @@ mod route {
         }
     }
 
-    /// With an overlay open every key but Shot / Mode (and the About close) goes to the overlay
-    /// on DMM and GEN; the scope route is unchanged by the flag.
+    /// With an overlay open every key but Shot / Mode (and the About close) goes to the overlay on
+    /// DMM and GEN; the scope route is unchanged by the flag.
     #[test]
     fn overlay_open_takes_every_key_on_dmm_and_gen() {
         for key in Key::ALL.into_iter().filter(|k| !matches!(k, Key::Shot | Key::Mode)) {

@@ -1,5 +1,5 @@
-//! What the menu shows but does not own: the instrument's side gives it as one `MenuInputs`
-//! through `Menu::set_inputs`, the menu keeps it packed.
+//! What the menu shows but does not own: the instrument's side gives it as one `MenuInputs` through
+//! `Menu::set_inputs`, the menu keeps it packed.
 use super::*;
 use scope_core::decode::table::Cursor;
 
@@ -59,12 +59,12 @@ pub const SEG_CLOCK_NS: u64 = 8;
 /// What the "Seg k/N" readout and the Segment item show (`Menu::segments`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct SegShown {
-    /// Effective segment count of the record in use (a power of two, 1 = segments inactive): the
-    /// N of "Seg k/N" while filling.
+    /// Effective segment count of the record in use (a power of two, 1 = segments inactive): the N
+    /// of "Seg k/N" while filling.
     pub count: u8,
-    /// The most segments the setup allows at the largest choice (`acq::seg_log2_of` with choice
-    /// 16; a power of two, 1 = none, e.g. deep / roll): the "Segments" item shows its choice
-    /// clamped to it and wraps at it.
+    /// The most segments the setup allows at the largest choice (`acq::seg_log2_of` with choice 16;
+    /// a power of two, 1 = none, e.g. deep / roll): the "Segments" item shows its choice clamped to
+    /// it and wraps at it.
     pub max: u8,
     pub held: bool,
     /// Finished segments (SEG_COUNT): the filling k is `finished + 1`, the held N.
@@ -164,8 +164,8 @@ impl Menu {
 
 #[cfg(test)]
 impl Menu {
-    /// `set_inputs`; true = something shown differs: the segments, the list cursor or the
-    /// uptime's minute.
+    /// `set_inputs`; true = something shown differs: the segments, the list cursor or the uptime's
+    /// minute.
     pub(crate) fn set_inputs_changed(&mut self, new: MenuInputs) -> bool {
         let old = self.inputs;
         self.set_inputs(new);

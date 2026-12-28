@@ -128,10 +128,10 @@ impl App {
     }
 
     /// The scope-mode key after the menu took it (`result` = `Menu::key`), in this order:
-    /// the cursor lines or the FFT view (Cursor / FFT focus), the user Setup (a change
-    /// restarts a running acquisition, as a settings recall does), then AUTO, the end of a
-    /// running autoset and RUN/STOP. `redraw` = the main screen needs a redraw; `did` =
-    /// which of the keys the menu ignored acted here (the console KEY reply, `KeyReply`).
+    /// the cursor lines or the FFT view (Cursor / FFT focus), the user Setup (a change restarts a
+    /// running acquisition, as a settings recall does), then AUTO, the end of a running autoset and
+    /// RUN/STOP. `redraw` = the main screen needs a redraw; `did` = which of the keys the menu
+    /// ignored acted here (the console KEY reply, `KeyReply`).
     pub fn key_after_menu<P: Ports>(
         &mut self,
         ports: &mut P,
@@ -188,7 +188,7 @@ impl App {
     ) -> bool {
         let means = ports.trig_means();
         let math_on = self.settings.math() != 0;
-        // the item was pressed, or the change (a channel or Math off) ended a set qualifier
+        // the item is pressed, or the change (a channel or Math off) ended a set qualifier
         let qualifier = matches!(k.event, Event::Set(Setting::TriggerQualifier, _))
             || self.user.trig_qual.other != OtherLevel::Any;
         if let Some(cause) = self.settings.qualifier_refused().filter(|_| qualifier) {
@@ -254,8 +254,8 @@ impl App {
 
     /// AUTO starts the autoset passes; any other key ends a running autoset (`autoset_end_key`).
     /// RUN/STOP holds or resumes a started acquisition; during an autoset it holds the record of
-    /// the pass (`run_stop_shown`). Both act only when the menu ignored
-    /// them. Returns what the key did and whether the end of an autoset restarted the acquisition.
+    /// the pass (`run_stop_shown`). Both act only when the menu ignored them. Returns what the key
+    /// did and whether the end of an autoset restarted the acquisition.
     #[inline(always)] // one caller, whose key path fw/memory.x puts in slow flash
     fn run_key<P: Ports>(&mut self, ports: &mut P, k: &ScopeKey, changed: bool) -> (KeyDid, bool) {
         let ignored = k.event == Event::Ignored;

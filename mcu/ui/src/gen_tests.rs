@@ -364,8 +364,8 @@ fn arb_type() {
     );
 }
 
-/// The console-only frames (`GEN BITS` pattern 2 / 4 = Type 27 / 28, past the list's end): a
-/// Next / Up step from either lands on the first entry (AmpALT), not on entry 1 or 2.
+/// The console-only frames (`GEN BITS` pattern 2 / 4 = Type 27 / 28, past the list's end): a Next /
+/// Up step from either lands on the first entry (AmpALT), not on entry 1 or 2.
 #[test]
 fn type_step_up_from_the_console_only_frames_lands_on_the_first_entry() {
     for (pattern, at) in [(2u8, 27u8), (4, 28)] {
@@ -1168,8 +1168,8 @@ fn carrier_key_edit_keeps_burst_period_at_the_minimum() {
     assert_eq!(g.modulation().burst_period_us(), g.modulation().burst_min_us(g.f_uhz()));
 }
 
-/// The Mod row keys through every mode touch neither the sweep time nor the burst period; a
-/// sub-ms burst period never shows as the sweep time.
+/// The Mod row keys through every mode touch neither the sweep time nor the burst period; a sub-ms
+/// burst period never shows as the sweep time.
 #[test]
 fn mod_row_keeps_sweep_time_and_burst_period() {
     let mut g = on_mod();
@@ -1267,9 +1267,9 @@ fn dc_shows_offset_and_load_only() {
     assert_eq!(g.ui.row(&g.s), Row::Offset);
 }
 
-/// DC has no Low level: with the Offset row on its F2 choice in Sine (`alt` survives F1) the DC
-/// row is still the Offset (name, value, Up / Down move it) and F2 neither offers nor makes a
-/// change to Low; back in Sine the choice is as it was.
+/// DC has no Low level: with the Offset row on its F2 choice in Sine (`alt` survives F1) the DC row
+/// is still the Offset (name, value, Up / Down move it) and F2 neither offers nor makes a change to
+/// Low; back in Sine the choice is unchanged.
 #[test]
 fn dc_offset_row_stays_the_offset_whatever_f2_chose_in_sine() {
     let mut g = Rig::new();
@@ -1292,7 +1292,7 @@ fn dc_offset_row_stays_the_offset_whatever_f2_chose_in_sine() {
     assert_eq!(g.field(), Field::Low, "Sine: the choice made there is as it was");
 }
 
-/// DC: F2 on the Offset row (alt never set in DC) leaves `alt` as it was and the row the Offset.
+/// DC: F2 on the Offset row (alt never set in DC) leaves `alt` unchanged and the row the Offset.
 #[test]
 fn dc_f2_on_the_offset_row_does_nothing() {
     let mut g = Rig::new();
@@ -1380,8 +1380,8 @@ fn a_width_step_at_the_duty_limit_sets_the_limit_note() {
     assert!(g.edge_refused(), "998 -> 999 permille cut");
 }
 
-/// An Up / Down that does not move at a limit sets the edge note on the modulation rows,
-/// High, Low and the smallest Amplitude; a step that moves sets none.
+/// An Up / Down that does not move at a limit sets the edge note on the modulation rows, High, Low
+/// and the smallest Amplitude; a step that moves sets none.
 #[test]
 fn up_and_down_at_a_limit_set_the_edge_note() {
     // Amplitude: the smallest value, Down refused; a step that fits sets none
@@ -1437,8 +1437,8 @@ fn up_and_down_at_a_limit_set_the_edge_note() {
     }
 }
 
-/// The F2 label of the selected row (`GenView::alternate`) is shown exactly when the F2 key
-/// does something.
+/// The F2 label of the selected row (`GenView::alternate`) is shown exactly when the F2 key does
+/// something.
 #[track_caller]
 fn f2_label_matches_key(g: &Rig, what: &str) {
     // what the screen shows: the visible rows (label and value), the selection, the F2 label
@@ -1463,7 +1463,7 @@ fn f2_label_matches_key(g: &Rig, what: &str) {
         g.ui.row(&g.s)
     );
     // the label names a change the key makes (the row's label / value or the F2 label flips), and
-    // no label means the screen stays as it was: the event alone cannot tell a label that does
+    // no label means the screen stays unchanged: the event alone cannot tell a label that does
     // nothing
     let (before, after) = (shown(g), shown(&c));
     assert_eq!(

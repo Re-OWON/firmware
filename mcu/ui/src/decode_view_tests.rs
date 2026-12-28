@@ -627,8 +627,8 @@ fn i2c_boxes_texts_and_bars() {
 fn can_frame_part_colours() {
     let can = closed(menu_for(4));
     use scope_core::decode::list::Kind;
-    // CAN frame parts (CRC and stuff faults = red), right of the label panel ("CAN 100k" to
-    // COL_MIN + 49)
+    // CAN frame parts (CRC and stuff faults = red), right of the label panel ("CAN 100k" to COL_MIN
+    // + 49)
     let can_es = [
         Entry::new(Kind::Id, 60, 110, 0x100, Fault::None),
         Entry::new(Kind::Control, 120, 170, 4, Fault::None),

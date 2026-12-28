@@ -1,4 +1,4 @@
-//! Pixel goldens: one CRC-32 per named state of the product screen over the whole 320 x 240 frame,
+//! Pixel goldens: one CRC32 per named state of the product screen over the whole 320 x 240 frame,
 //! taken twice (the screen swept band by band in order, and every band drawn alone in reverse order
 //! into a fresh buffer). The table is `pixel_golden_table.rs`; a changed picture fails by state
 //! name.
@@ -55,7 +55,7 @@ impl Case {
     }
 }
 
-/// CRC-32 (IEEE, reflected) of `bytes`.
+/// CRC32 (IEEE, reflected) of `bytes`.
 fn crc32(bytes: &[u8]) -> u32 {
     let mut crc = !0u32;
     for &b in bytes {
@@ -104,8 +104,8 @@ fn menu_page_cases(user: &crate::menu::UserSettings, prefix: &str, only: &str) -
         .collect()
 }
 
-/// The scope screen with the channels: default, one channel off, both off, AC and GND coupling,
-/// 10X probe.
+/// The scope screen with the channels: default, one channel off, both off, AC and GND coupling, 10X
+/// probe.
 fn channel_cases() -> Vec<Case> {
     use scope_core::fe::Coupling;
     let mut out = Vec::new();
@@ -329,8 +329,7 @@ fn scope_cases() -> Vec<Case> {
     out
 }
 
-/// Popups, and prompts of the open menu over the scope screen, and the decode bus
-/// row.
+/// Popups, and prompts of the open menu over the scope screen, and the decode bus row.
 fn popup_cases() -> Vec<Case> {
     use crate::menu::Act;
     let mut out = Vec::new();

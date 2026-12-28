@@ -1,49 +1,11 @@
-//! HDS307S user interface (`no_std`, no allocation): the overlay band `Frame` (one band of the
-//! 320 x 240 4 bpp overlay the FPGA compositor shows over its layers), `Image` (host-test render),
-//! one module per screen, the reference waveform state. Drawing only; display: `fpgamap::glass`.
-//! Pixel p (row-major, p = y * 320 + x) lives in byte p / 2, low nibble when p is even, so the
-//! firmware streams `words()` to register 0x01 unchanged (upload word w = bytes 2w, 2w + 1
-//! little-endian: pixel 4w + k in nibble k).
-//! Codes: 0 = colour key (FPGA layers show through), 1 = white, 2 = black (hardwired), 3..15 =
-//! palette registers 0xC0..0xCC (RGB565, written at boot from `UI_PALETTE`).
-//!
-//! # Fresh look style sheet
-//!
-//! One rule per line: rule - source item.
-//!
-//! - Faces per role: S = FACE_S for tray, menu, notes, labels; M = FACE_M for the DMM function
-//!   name and unit; XL = FACE_XL for the large DMM digits (`faces/README.md`) - `face::FACE_S` /
-//!   `FACE_M` / `FACE_XL`, `fresh_look/dmm_page.rs`.
-//! - Ink roles: primary text WHITE, secondary text (key hints, About labels, tray titles) grey -
-//!   `look::TEXT_DIM` (= `carbon::GREY2`); selected fill WHITE with BLACK ink -
-//!   `look::SELECT_FILL`, `look::SELECT_INK`.
-//! - Number and unit touch, no space: "2.500Vpp", "50Ω" - `note::UNIT_GAP` (""), `note::OHM_TEXT`,
-//!   `gen_page::LOAD_UNIT` (Ω U+03A9).
-//! - Micro prefix is "μ" on screen, ASCII "u" only in off-screen text (files, console) -
-//!   `text::PREFIX_READOUT` <- `main_chrome::CHROME_PREFIX[2]`, `text::PREFIX_LOWER`.
-//! - Delta in cursor labels is "Δ" ("ΔT:", "1/ΔT:"), line labels "A:" / "B:" - `cursor::DELTA_T`,
-//!   `cursor::INV_DELTA_T`, `cursor::LINE_LABELS`.
-//! - Menu tab: ALL CAPS (the title is upper-cased when drawn) - `fresh_look/menu_bar.rs`
-//!   (`to_ascii_uppercase`); menu titles themselves are Title case ("Switch", "Coupling").
-//! - Values are Title case, including "Off": "On" / "Off" - `menu::defs::ON_OFF`; "Switch" means
-//!   on / off only, never "alternate" - `menu::defs` channel menu.
-//! - Status pill: one word, Title case: Auto / Trig / Ready / Scan / Stop - `MainView::mode`
-//!   (`main_screen::Status` strings in `live`).
-//! - Tray cell, two lines: title (S, grey) at `tray::TITLE_BASE`, value (S, white) at
-//!   `tray::VALUE_BASE`.
-//! - Tray cell, action: title only, one line centred in the value ink at `tray::TITLE_ONLY_BASE`.
-//! - GEN tray cells: F2 "Swap to" over the alternate field, F3 "Previous", F4 "Next" (one-line
-//!   actions) - `gen_page::TRAY_ALTERNATE_TITLE`, `TRAY_PREV_ROW`, `TRAY_NEXT_ROW`.
-//! - Note box: one line at top centre in `note::BAND` (rows 20..=34) inside a 1-px LINE frame,
-//!   FACE_S - `note::BAND`.
-//! - Note tone Info: white, 3 s - done action (saved, recalled, Self-cal done) -
-//!   `note::Tone::Info`, `note::INFO_MS`.
-//! - Note tone Hint: white, 5 s - refused key, limit, empty slot, no ARB file, no signal -
-//!   `note::Tone::Hint`, `note::ERROR_MS`.
-//! - Note tone Error: red, 5 s - failures: not saved, write error, Full, Busy, "exists", No drive,
-//!   battery low, Self-cal fail - `note::Tone::Error`, `note::ERROR_MS`.
-//! - A long-run result (Self-cal) stays until the next key; any key clears the note and still does
-//!   its job - `note::Span`.
+//! HDS307S user interface (`no_std`, no allocation): the overlay band `Frame` (one band of the 320
+//! x 240 4 bpp overlay the FPGA compositor shows over its layers), `Image` (host-test render), one
+//! module per screen, the reference waveform state. Drawing only; display: `fpgamap::glass`. Pixel
+//! p (row-major, p = y * 320 + x) lives in byte p / 2, low nibble when p is even, so the firmware
+//! streams `words()` to register 0x01 unchanged (upload word w = bytes 2w, 2w + 1 little-endian:
+//! pixel 4w + k in nibble k). Codes: 0 = colour key (FPGA layers show through), 1 = white, 2 =
+//! black, 3..15 = palette registers 0xC0..0xCC (RGB565, from `UI_PALETTE`). The style rules of the
+//! screens are in `README.md` of this crate.
 
 #![no_std]
 #![forbid(unsafe_code)]
@@ -116,7 +78,7 @@ pub mod gen_screen;
 mod main_chrome;
 pub mod main_screen;
 mod quantity;
-// The tray (tray B); public: the host bar reader (mcu/host read_bar) uses its geometry.
+// The measure readout of the main screen.
 pub mod measure_view;
 pub mod menu;
 pub mod note;
@@ -126,6 +88,7 @@ pub mod screen;
 pub mod screens;
 pub mod selfcal_note;
 pub mod softkeys;
+// Public: the host bar reader (`mcu/host`, `read_bar`) uses the tray geometry.
 #[path = "fresh_look/tray.rs"]
 pub mod tray;
 // The layout rects / constants the host unit checkers read (`uirender --rects`): host-only, never

@@ -15,8 +15,8 @@ pub struct SiStyle {
 
 impl SiStyle {
     /// The style of `cut` (its groups `lo..=hi` must lie within the table: p = -4 .. G = 3),
-    /// `prefix` and `zero`. Made in a `const`: the build refuses a cut outside the table, no
-    /// check runs.
+    /// `prefix` and `zero`. Made in a `const`: the build refuses a cut outside the table, no check
+    /// runs.
     pub const fn new(cut: Cut, prefix: &'static [&'static str; 8], zero: ZeroStyle) -> SiStyle {
         assert!(cut.lo >= -4 && cut.hi <= 3, "an SI cut outside the prefix table p..G");
         SiStyle { cut, prefix, zero }
@@ -56,8 +56,7 @@ pub const PREFIX_READOUT: [&str; 8] =
 /// The number of `si` (sign, digits, point; "0" for a bare zero) written to `w`, apart from the
 /// prefix and the unit.
 /// Returns the prefix that goes between the number and the unit ("" when the value has none);
-/// digits by
-/// `scope_core::numfmt::si_split`.
+/// digits by `scope_core::numfmt::si_split`.
 pub fn si_number<W: Write>(
     w: &mut W,
     v: i64,
@@ -82,8 +81,7 @@ pub fn si_number<W: Write>(
 }
 
 /// `v` x 10^`base_exp` `unit` with an SI prefix: `si_number`, the prefix, the unit; no
-/// `core::fmt::write`
-/// (statsband2).
+/// `core::fmt::write`.
 pub fn si<W: Write>(
     w: &mut W,
     v: i64,
@@ -113,9 +111,8 @@ const ENG: SiStyle = SiStyle::new(
 mod si_style_tests {
     use super::*;
 
-    /// A cut that reaches past the prefix table is refused when the style is made, not when a
-    /// value is drawn.
-    /// (Was: `si_number` indexed the table with `group + 4` and panicked in the draw.)
+    /// A cut that reaches past the prefix table is refused when the style is made, not when a value
+    /// is drawn. (Was: `si_number` indexed the table with `group + 4` and panicked in the draw.)
     #[test]
     #[should_panic(expected = "outside the prefix table")]
     fn a_cut_past_the_prefix_table_is_refused() {

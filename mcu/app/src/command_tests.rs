@@ -753,7 +753,7 @@ fn a_remote_stop_or_setup_change_ends_a_pending_trigger_centre_and_a_resume_keep
 }
 
 /// A remote `:RUNN RUN` with no Trigger Centre wait pending leaves nothing pending, and a tick long
-/// after any deadline shows no note (held before 0aac907118 by a test of the chord function).
+/// after any deadline shows no note.
 #[test]
 fn a_remote_run_with_no_trigger_centre_wait_pending_leaves_nothing_pending() {
     for before in [":RUNN RUN", ":RUNN STOP"] {
@@ -953,10 +953,9 @@ fn autoset_step_waits_for_settle_time_and_updates_and_ends_when_nothing_is_measu
     assert!(!u.app.autoset_step(&mut u.engine, &mut u.note, due));
 }
 
-/// A record saved with the unchanged layout (setup, menu [u8; M], measures) loads into the
-/// user's choices (`UserSettings`, App-owned) and into the Setup's menu-derived fields exactly as
-/// the boot did before the choices moved out of the menu: values through `load_values` (clamped),
-/// measures, and the Setup through `put_choices` + `clamp_ranges` (the old boot's `menu_apply`).
+/// A record saved with the unchanged layout (setup, menu [u8; M], measures) loads into the user's
+/// choices (`UserSettings`, App-owned) and into the Setup's menu-derived fields: values through
+/// `load_values` (clamped), measures, and the Setup through `put_choices` + `clamp_ranges`.
 #[test]
 fn saved_record_loads_into_user_settings() {
     use settings::{Context, Saved, SlotOp, Slots, State, decode, encode};
@@ -1022,8 +1021,7 @@ fn saved_record_loads_into_user_settings() {
     assert_eq!(app.settings.values()[Setting::CursorType as usize], 1);
     assert_eq!(app.user().depth, scope_core::acq::Depth::K64);
 
-    // the Setup's menu fields as the old boot derived them: put_choices + clamp_ranges on the saved
-    // Setup
+    // the Setup's menu fields as `put_choices` + `clamp_ranges` derive them from the saved Setup
     let mut old = back.current.setup;
     scope_core::user::put_choices(&mut old, &want.acq_choices());
     crate::controls::clamp_ranges(&mut old, NO_MEANS);
@@ -1035,8 +1033,8 @@ fn saved_record_loads_into_user_settings() {
     );
 }
 
-/// The saved state after a restart: the record written and read, then the fw's start
-/// (`App::fresh`, `App::load_boot`).
+/// The saved state after a restart: the record written and read, then the fw's start (`App::fresh`,
+/// `App::load_boot`).
 fn restarted(st: crate::command::SavedState) -> App {
     use settings::{Context, Saved, SlotOp, Slots, decode, encode};
     use ui::menu::SETTINGS;
@@ -1200,8 +1198,8 @@ fn selfcal_step_waits_for_settled_updates_then_judges_like_the_model() {
     assert_eq!(u.app.selfcal_step(&mut u.engine, due), None);
 }
 
-/// APP-147: no measure update ever comes (selfcal_measured is never called): the step ends as
-/// NoData after its give-up time, not only at a key.
+/// No measure update ever comes (selfcal_measured is never called): the step ends as NoData after
+/// its give-up time, not only at a key.
 #[test]
 fn a_selfcal_step_without_any_update_ends_as_no_data() {
     use scope_core::selfcal::Fail;
@@ -1624,8 +1622,8 @@ fn gen_file_revert_keeps_an_f2_value_set_at_the_file_limit() {
     }
 }
 
-/// What the user sets between the selection and its failure stays: the frequency, the f2 value,
-/// the modulation mode.
+/// What the user sets between the selection and its failure stays: the frequency, the f2 value, the
+/// modulation mode.
 #[test]
 fn gen_file_revert_keeps_what_the_user_set_since() {
     use scope_core::gen_mod::{ModField, ModMode};
@@ -1648,8 +1646,8 @@ fn gen_file_revert_keeps_what_the_user_set_since() {
     revert(&mut u);
     let s = u.app.gen_settings();
     assert_eq!((s.f_uhz(), s.modulation().dev_hz()), (2_000_000_000_000, 1_000_000));
-    // a frequency and a deviation set: both stay (at the file limit's carrier the deviation has
-    // no room)
+    // a frequency and a deviation set: both stay (at the file limit's carrier the deviation has no
+    // room)
     let mut u = Unit::boot();
     fm(&mut u);
     let mut next = *u.app.gen_settings();
@@ -1691,8 +1689,8 @@ fn gen_file_revert_keeps_what_the_same_message_set() {
     assert_eq!(u.app.gen_settings().f_uhz(), 5_000_000_000_000);
 }
 
-/// Each field gets only its own value back: the Stop never lands in the Deviation (FM selected
-/// with the file) nor the Deviation in the Stop (Sweep); one set in the message stays.
+/// Each field gets only its own value back: the Stop never lands in the Deviation (FM selected with
+/// the file) nor the Deviation in the Stop (Sweep); one set in the message stays.
 #[test]
 fn gen_file_revert_gives_each_f2_field_its_own_value() {
     use scope_core::gen_mod::{ModField, ModMode};
@@ -1812,13 +1810,12 @@ fn gen_f1_reaches_arb_after_a_failed_entry() {
     );
 }
 
-/// Two Type keys before one fw files pass (a panel key in `pass_keys` and a
-/// console KEY line in the same main-loop pass): ARB1 then ARB2 from built-in 15, both requests
-/// reach the engine (the fw link keeps only ARB2, its take is stale: files `Link::take`). No
-/// ARB2.CSV: the revert lands on ARB1, which the table never got; the fw replays the settings
-/// (stale take), so the engine is asked for ARB1 again; no ARB1.CSV either: the revert of the
-/// revert = built-in 0, replayed as a built-in table. The row never names a Type the engine was not
-/// asked for.
+/// Two Type keys before one fw files pass (a panel key in `pass_keys` and a console KEY line in the
+/// same main-loop pass): ARB1 then ARB2 from built-in 15, both requests reach the engine (the fw
+/// link keeps only ARB2, its take is stale: files `Link::take`). No ARB2.CSV: the revert lands on
+/// ARB1, which the table never got; the fw replays the settings (stale take), so the engine is
+/// asked for ARB1 again; no ARB1.CSV either: the revert of the revert = built-in 0, replayed as a
+/// built-in table. The row never names a Type the engine is not asked for.
 #[test]
 fn gen_two_type_keys_before_one_pass() {
     use scope_core::gen::Shape;
@@ -1898,12 +1895,12 @@ fn gen_type_key_after_a_failed_slot_on_the_other_side() {
     assert_eq!(u.app.gen_settings().arb(), 25);
 }
 
-/// On the unit (a run of the F2 key from ARB15 gave FILE1, then FILE1 forever): only ARB1.CSV
-/// loads; every other file slot fails, and the fw pass reverts it (fw pass/files.rs `arb_requests`:
-/// `Start::Missing` -> `arb_revert` -> `Command::GenArbRevert`). F2 Next from built-in 15 must
-/// still reach every Type entry: ARB1 loads, ARB2..ARB8 are each tried once (the Type goes back to
-/// ARB1, the previous shape keeps playing), then UART LIN CAN and the wrap to built-in 0. Down
-/// walks back the same way from UART to ARB1.
+/// With one file present (F2 from ARB15 must not stick at FILE1): only ARB1.CSV loads; every other
+/// file slot fails, and the fw pass reverts it (fw pass/files.rs `arb_requests`: `Start::Missing`
+/// -> `arb_revert` -> `Command::GenArbRevert`). F2 Next from built-in 15 must still reach every
+/// Type entry: ARB1 loads, ARB2..ARB8 are each tried once (the Type goes back to ARB1, the previous
+/// shape keeps playing), then UART LIN CAN and the wrap to built-in 0. Down walks back the same way
+/// from UART to ARB1.
 #[test]
 fn gen_type_next_walks_past_missing_files() {
     use scope_core::gen::Shape;
@@ -1990,7 +1987,7 @@ fn gen_type_next_walks_past_missing_files() {
 }
 
 /// While a load runs: a settings-only edit is refused (note "Busy", nothing written, the settings
-/// as before); a Type key goes through (the pass aborts the load); SCPI / console get the busy
+/// unchanged); a Type key goes through (the pass aborts the load); SCPI / console get the busy
 /// error, GEN OFF always goes through.
 #[test]
 fn gen_edits_while_a_file_load_runs() {
@@ -2049,8 +2046,8 @@ fn gen_edits_while_a_file_load_runs() {
     assert_ne!(u.app.gen_ui().note(), "Busy");
 }
 
-/// APP-48: Up on the Mod row while a file load runs is refused with "Busy"; the screen keeps its
-/// alternate field (the Mod key would have cleared it) and its row: only the note differs.
+/// Up on the Mod row while a file load runs is refused with "Busy"; the screen keeps its alternate
+/// field (the Mod key would have cleared it) and its row: only the note differs.
 #[test]
 fn refused_mod_key_keeps_the_screens_alternate_field() {
     use scope_core::gen_settings::ModMode;
@@ -2233,10 +2230,9 @@ fn segments_menu_follows_scpi_and_segment_next_wraps() {
     assert_eq!(u.app.settings.seg_choice(), 0);
 }
 
-/// Rule 4: console `GEN` through `App::gen_console` writes what the old fw path wrote
-/// (`App::apply(GenTake)`,
-/// then `Acquire::set_gen` with the screen's setting, a refusal `GenRefused`): same engine calls,
-/// same marker writes, same screen state.
+/// Rule 4: console `GEN` through `App::gen_console` writes what the direct fw path writes
+/// (`App::apply(GenTake)`, then `Acquire::set_gen` with the screen's setting, a refusal
+/// `GenRefused`): same engine calls, same marker writes, same screen state.
 #[test]
 fn gen_console_command_equals_the_old_direct_path() {
     use scope_core::gen::{Gen, Load, Shape};
@@ -2416,7 +2412,7 @@ fn gen_type_failed_select_from_scpi_or_console_does_not_steer_the_key() {
 }
 
 /// A key failure followed by a GEN page entry: the next F2 steps from the shown Type (the files may
-/// have changed while the user was elsewhere).
+/// change while the user is elsewhere).
 #[test]
 fn gen_type_failed_slot_ends_on_page_entry() {
     let mut u = Unit::boot();
@@ -2439,7 +2435,7 @@ fn gen_type_failed_slot_ends_on_a_drive_change() {
     gen_next(&mut u, 16); // ARB1
     assert_eq!(u.app.apply(Command::GenKey(Key::F2), &mut u.engine), Ok(true)); // ARB2 fails
     assert_eq!(u.app.apply(Command::GenArbRevert, &mut u.engine), Ok(true));
-    u.app.drive_changed(); // ARB2.CSV was copied
+    u.app.drive_changed(); // ARB2.CSV is copied
     assert_eq!(u.app.apply(Command::GenKey(Key::F2), &mut u.engine), Ok(true));
     assert_eq!(u.app.gen_settings().arb(), 17, "ARB2 again, not ARB3");
     // without the change the failed slot steers (the walk past a missing file)
@@ -2717,7 +2713,7 @@ fn half_gain_ends_at_a_key_a_restart_a_fault_and_a_generator_change() {
         assert!(u.engine.correction != stored);
         (u, stored)
     };
-    // the correction that was in force comes back, not the stored one (a console SCAL SET override)
+    // the correction in force comes back, not the stored one (a console SCAL SET override)
     let other = Some(scope_core::selfcal::ZERO);
     let (mut u, stored) = start();
     assert!(u.app.selfcal_key_cancel(&mut u.engine, &other));
@@ -2769,8 +2765,8 @@ fn half_gain_ends_at_a_key_a_restart_a_fault_and_a_generator_change() {
     );
 }
 
-/// A gain measurement whose measure updates stop ends like a Self-cal step without data, not
-/// never: as no signal, with the correction in force before it and the user's acquisition back.
+/// A gain measurement whose measure updates stop ends like a Self-cal step without data, not never:
+/// as no signal, with the correction in force before it and the user's acquisition back.
 #[cfg(feature = "debug-cmds")]
 #[test]
 fn half_gain_without_any_update_ends_as_no_signal() {
@@ -2798,9 +2794,9 @@ fn half_gain_without_any_update_ends_as_no_signal() {
 }
 
 /// The bound is per kind of record and starts again with the next kind, so a run that gets its
-/// updates is not cut: 18 updates 1.4 s apart (the 8 of a kind take 9.8 s, close under the bound
-/// of a kind, 8 x 2 x 650 ms; all 18 take more than that bound) are still a running measurement.
-/// A bound cut by 2.4 s ends the first kind (a bound cut by 0.8 s does not).
+/// updates is not cut: 18 updates 1.4 s apart (the 8 of a kind take 9.8 s, close under the bound of
+/// a kind, 8 x 2 x 650 ms; all 18 take more than that bound) are still a running measurement. A
+/// bound cut by 2.4 s ends the first kind (a bound cut by 0.8 s does not).
 #[cfg(feature = "debug-cmds")]
 #[test]
 fn half_gain_with_updates_is_not_given_up() {
@@ -2920,8 +2916,8 @@ fn a_changed_part_of_the_stored_state_is_marked_once() {
 }
 
 /// The fw start builds the App of the defaults in its slot and loads the saved record into it
-/// (`App::fresh`, `App::load_boot`; fw pass::boot new_app). It is the App the old start built:
-/// the choices loaded apart (`load_settings`), then `App::new(setup, choices)`.
+/// (`App::fresh`, `App::load_boot`; fw pass::boot new_app). It equals the App that
+/// `App::new(setup, choices)` builds after the choices are loaded apart (`load_settings`).
 /// A record that differs from the defaults in the Setup (time base, trigger level), the choices
 /// (trigger mode, probe, Ch2 switch) and the measures; the defaults record. It fails when
 /// `load_boot` skips the load of the choices, the Setup, the menu-derived Setup fields
@@ -2950,7 +2946,7 @@ fn start_in_place_is_the_app_of_choices_loaded_apart() {
         let sync = |_: &UserSettings| ui::refs::RefMenuWrite { display: 0 };
         let mut choices = UserSettings::new();
         load_settings(&mut choices, &st, sync);
-        // what the old start made of them: the Setup with its menu-derived fields, its sweep armed
+        // what the fw start makes of them: the Setup with its menu-derived fields, its sweep armed
         let mut want_user = st.setup;
         scope_core::user::put_choices(&mut want_user, &choices.acq_choices());
         let apart = App::new(st.setup, choices);
@@ -2981,8 +2977,8 @@ fn start_in_place_is_the_app_of_choices_loaded_apart() {
     }
 }
 
-/// Two mode changes before the fw's DMM service takes the request cancel: the link never moved
-/// (a Leave over an Enter would reach a link not entered; an Enter over a Leave one not left).
+/// Two mode changes before the fw's DMM service takes the request cancel: the link never moved (a
+/// Leave over an Enter would reach a link not entered; an Enter over a Leave one not left).
 #[test]
 fn two_mode_changes_before_the_dmm_service_cancel_its_request() {
     let mut u = Unit::boot();
@@ -3067,8 +3063,8 @@ fn a_reset_drops_the_meter_keys_of_its_message_when_the_meter_stays_on() {
     }
 }
 
-/// The same for the keys of an earlier message that still wait for the busy link. The plan of a
-/// DMM key is not the message's: it stays.
+/// The same for the keys of an earlier message that still wait for the busy link. The plan of a DMM
+/// key is not the message's: it stays.
 #[test]
 fn a_reset_drops_the_waiting_meter_keys_of_an_earlier_message() {
     for (msg, set_waits) in [

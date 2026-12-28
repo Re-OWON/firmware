@@ -13,7 +13,7 @@ use scope_core::take_loop_args::TakeLoop;
 const FFT: FftRequest =
     FftRequest::new(FftTake { size: FftSize::K8, source: FftSource::Ch1 }, Window::Hann);
 
-/// `LoopRunner::begin` with its inputs in one line; `fft` = an FFT take was on, is on.
+/// `LoopRunner::begin` with its inputs in one line; `fft` = (FFT take on before, on now).
 fn begin(
     l: &mut LoopRunner,
     fft: (bool, bool),
@@ -105,7 +105,7 @@ fn active_run_or_no_step_is_not_counted() {
     let mut l = LoopRunner::new(TakeLoop::On(None), 0);
     tick_start(&mut l, running(0), false);
     // run still active: no count, and a new start is asked for (the take-run's start decides about
-    // the run in flight, as before: the fw passes Start on every retry pass)
+    // the run in flight, as always: the fw passes Start on every retry pass)
     assert!(matches!(l.tick(running(10)), LoopAction::Start));
     assert_eq!((l.counts.ok, l.run), (0, Some((0, false))));
     // deferred compute / no step this pass: not counted even if not active
@@ -260,8 +260,8 @@ fn every_run_of_an_fft_view_carries_the_take() {
             stepped = true;
             *done += 1;
             if *done == RUN_PASSES {
-                // Done: the carrier's deferred FFT is loaded (the one before it was published
-                // before the FFT pops)
+                // Done: the carrier's deferred FFT is loaded (the one before it is published before
+                // the FFT pops)
                 assert_eq!(left, 0, "pass {pass}");
                 left = if *carries { COMPUTE_STEPS } else { 0 };
                 run = None;
@@ -350,13 +350,11 @@ const WORK_US: [u32; 4] = [2_200, 3_300, 8_300, 6_300];
 const STEP_US: u32 = 1_450;
 
 /// The cycle model of `compute_in_ready_waits_shortens_the_cycle`: per FFT cycle of 20 the time,
-/// the compute
-/// steps in READY waits and those in the 4th wait.
+/// the compute steps in READY waits and those in the 4th wait.
 fn cycle_model_us(in_wait: bool, early: bool, period: u32) -> (u32, u32, u32) {
-    // READY model (the readout block's run-mode CMD_TAKE): a run's first take answers the
-    // record
-    // after the newest DONE one = the next record end on the grid of the record period; a
-    // re-window (CALC + FIFO refill) is READY by the next pass
+    // READY model (the readout block's run-mode CMD_TAKE): a run's first take answers the record
+    // after the newest DONE one = the next record end on the grid of the record period; a re-window
+    // (CALC + FIFO refill) is READY by the next pass
     let next_record_end = |t: u32| (t / period + 1) * period;
     let mut l = LoopRunner::new(TakeLoop::On(None), 0);
     // the run: take index, work left of it, READY time of its take (None = popping); compute steps
@@ -365,15 +363,14 @@ fn cycle_model_us(in_wait: bool, early: bool, period: u32) -> (u32, u32, u32) {
         (0u32, 0usize, WORK_US[0], Some(next_record_end(0)), 0u32);
     let (mut dones, mut t_first, mut max_pass) = (0u32, 0u32, 0u32);
     // run-step time since the last compute step (fw diag.defer_run_us); the pending compute is the
-    // active
-    // run's own take (loaded early); compute steps run behind a READY wait / in the 4th wait
+    // active run's own take (loaded early); compute steps run behind a READY wait / in the 4th wait
     let (mut run_us, mut own, mut wait_steps, mut wait4_steps) = (0u32, false, 0u32, 0u32);
     while dones < 21 {
         t += 680;
         let pass_t0 = t;
         let pop_waits = left > 0 && take == 2 && ready_at.is_none() && work == WORK_US[2];
-        // TakeRunner::compute_pending: not the publish step of the carrier's own take before
-        // its Done
+        // TakeRunner::compute_pending: not the publish step of the carrier's own take before its
+        // Done
         let pending = |left: u32, own: bool| left > u32::from(own);
         let mut tag = StepTag::WaitReady;
         if begin(
@@ -437,11 +434,11 @@ fn cycle_model_us(in_wait: bool, early: bool, period: u32) -> (u32, u32, u32) {
 /// The numbers are those of an older firmware, so the model compares the plans with each other; it
 /// does not give the unit's time (one FFT run of the CH1 + CH2 view takes 32.8 ms there).
 ///
-/// Numbers: pass overhead 0.68 ms, READY 2.2 ms after a take, compute step 1.74 ms, 8
-/// steps, the carrier's 4 takes with 2.2 / 3.3 / 14 / 12 ms of pop + measure work, the FFT pops in
-/// take 3, PASS_BUDGET_US of work per pass. The compute in passes of its own at the FFT pops = the
-/// ~66 ms cycle; with the compute steps in the READY waits before the FFT pops the cycle is >= 4.5
-/// ms shorter and no pass has more take-run time than a pass of chained pops. Early compute start
+/// Numbers: pass overhead 0.68 ms, READY 2.2 ms after a take, compute step 1.74 ms, 8 steps, the
+/// carrier's 4 takes with 2.2 / 3.3 / 14 / 12 ms of pop + measure work, the FFT pops in take 3,
+/// PASS_BUDGET_US of work per pass. The compute in passes of its own at the FFT pops = the ~66 ms
+/// cycle; with the compute steps in the READY waits before the FFT pops the cycle is >= 4.5 ms
+/// shorter and no pass has more take-run time than a pass of chained pops. Early compute start
 /// (`early`): take 3's work = the FFT pops (2 ms) + the replay of their codes (12 ms of Timing),
 /// take 4 = the other lane's measure read 1 (12 ms); the take is Loaded at the replay's end
 /// (fpgamap take-run `load_next`), not at Done, so a compute step overlaps the 4th READY wait
@@ -477,8 +474,7 @@ fn compute_in_ready_waits_shortens_the_cycle() {
         );
         // with the 1.45 ms step and the 6.3 ms lanes the 4th wait does not shorten the cycle (it
         // would by >= 1.7 ms with longer steps): the cycle is bound by the work and the record
-        // grid,
-        // so only the grid phase moves it (< 1 ms)
+        // grid, so only the grid phase moves it (< 1 ms)
         assert!(
             waits4 <= waits + 1_000,
             "T={period}: 3 READY waits {waits} us, 4 READY waits {waits4} us"
@@ -595,11 +591,10 @@ fn defer_again_chains_one_further_compute_step() {
     assert!(!defer_again(true, StepTag::Defer, 1, 0, PASS_BUDGET_US, u32::MAX));
 }
 
-/// An FFT run's plan compute steps (LOOP? tags 10..17) as the fw pass loop chains
-/// them (fw pass/take_run.rs pass_take_run: step_again, else compute_again; a compute step only
-/// starts a pass). Step times = means of one unit log (LOOP SUMS? ms / LOOP NS? n 209:
-/// 10 43, 11 2550, 12 2560, 13 1349, 14 1263, 15 1263, 16 1191, 17 947 us). Returns each pass's
-/// tags and take-run us.
+/// An FFT run's plan compute steps (LOOP? tags 10..17) as the fw pass loop chains them (fw
+/// pass/take_run.rs pass_take_run: step_again, else compute_again; a compute step only starts a
+/// pass). Step times = means of one unit log (LOOP SUMS? ms / LOOP NS? n 209: 10 43, 11 2550, 12
+/// 2560, 13 1349, 14 1263, 15 1263, 16 1191, 17 947 us). Returns each pass's tags and take-run us.
 fn compute_passes(on: bool, tags_us: &[(u8, u32)]) -> std::vec::Vec<(std::vec::Vec<u8>, u32)> {
     use crate::take_loop::{ComputeChain, PASS_BUDGET_US, compute_again};
     let (mut out, mut tags, mut pass_us, mut compute_n) =
@@ -642,7 +637,7 @@ fn compute_again_pairs_fitting_compute_steps() {
     let on = compute_passes(true, &FFT_COMPUTE_1222);
     let tags: std::vec::Vec<_> = on.iter().map(|(t, _)| t.clone()).collect();
     // 13+14 and 15+16 chain; 12 stays alone (2560 + 13's 1349 > PASS_FIT_US); 11 is chained only
-    // behind the ~43 us step 10 and never with 12; 17 alone (16 was the second compute step of its
+    // behind the ~43 us step 10 and never with 12; 17 alone (16 is the second compute step of its
     // pass)
     assert_eq!(
         tags,
@@ -650,7 +645,7 @@ fn compute_again_pairs_fitting_compute_steps() {
         "{on:?}"
     );
     assert!(on.iter().all(|&(_, us)| us <= PASS_FIT_US), "{on:?}");
-    // switch off = the old behaviour: one compute step per pass (8 passes)
+    // switch off: one compute step per pass (8 passes)
     let off = compute_passes(false, &FFT_COMPUTE_1222);
     assert_eq!(off.len(), 8, "{off:?}");
     assert!(off.iter().all(|(t, _)| t.len() == 1));
@@ -781,7 +776,7 @@ fn step_mean_past_u32_sum() {
     assert_eq!(s.mean_us(9), 1_073);
 }
 
-/// APP-62: after 2^32 steps of one kind the count stops with its sum (the mean stays)
+/// After 2^32 steps of one kind the count stops with its sum (the mean stays)
 #[test]
 fn step_count_stops_at_u32_max_with_its_sum() {
     let mut s = StepStats::new();
@@ -846,14 +841,14 @@ fn take_at_start_fits() {
     assert!(!take_at_start(true, StepTag::Take, PASS_FIT_US - 114, PASS_FIT_US + 1, 115));
 }
 
-/// (a unit log): the log sequence on the take-run over a held FIFO model with the loop on
-/// (boot default, fw pass/boot.rs; the scope page: no DMM / GEN loop hold): loop runs on the held
-/// record, then a console `SHADOW` (fw console_cmd/take_run.rs TakeRunCmd::Start), then the passes
-/// of the 10 s `SHADOW?` poll. Each pass as fw pass/take_run.rs `pass_take_run`: one plan step,
-/// then the loop tick and its start. `SHADOW?` reads the outcome between passes (console_dispatch
-/// runs before pass_take_run). The console run's result must stay readable (was: the loop's next
-/// run started in the pass the console run ended and `SHADOW?` read 'running' for the whole poll,
-/// SHADOWS? '-').
+/// (a unit log): the log sequence on the take-run over a held FIFO model with the loop on (boot
+/// default, fw pass/boot.rs; the scope page: no DMM / GEN loop hold): loop runs on the held record,
+/// then a console `SHADOW` (fw console_cmd/take_run.rs TakeRunCmd::Start), then the passes of the
+/// 10 s `SHADOW?` poll. Each pass as fw pass/take_run.rs `pass_take_run`: one plan step, then the
+/// loop tick and its start. `SHADOW?` reads the outcome between passes (console_dispatch runs
+/// before pass_take_run). The console run's result must stay readable: the loop's next run must not
+/// start in the pass the console run ends, or `SHADOW?` reads 'running' for the whole poll and
+/// SHADOWS? '-'.
 #[cfg(feature = "debug-cmds")]
 mod console_take_run {
     use super::*;
@@ -1010,12 +1005,11 @@ fn console_result_pauses_the_loop_until_not_kept() {
 }
 
 /// Loop time model of a K16 loop (16K at SHADOW DEPTH 16384, CH1 + CH2 on, FFT CH1), from the unit
-/// sums (two unit runs): 116 ms/run with both lanes measured
-/// each run, of it tag 9 (Timing) 32.5 ms = 2 x 16.25 ms (both lanes' read 1) and tag 8 (levels)
-/// 3.86 ms (CH2's read 0; CH1's levels ride on FFT read 0). A run costs 79.64 ms without a measure
-/// take plus the takes of its measured lanes (take::Plan::measured / levels_lane); the run's
-/// renewed lane gets age 0 at its end (fw take-run done). Before (meas_age None): 116 ms/run;
-/// after: one lane per run at most, each >= 500 ms old.
+/// sums (two unit runs): 116 ms/run with both lanes measured each run, of it tag 9 (Timing) 32.5 ms
+/// = 2 x 16.25 ms (both lanes' read 1) and tag 8 (levels) 3.86 ms (CH2's read 0; CH1's levels ride
+/// on FFT read 0). A run costs 79.64 ms without a measure take plus the takes of its measured lanes
+/// (take::Plan::measured / levels_lane); the run's renewed lane gets age 0 at its end (fw take-run
+/// done). Before (meas_age None): 116 ms/run; after: one lane per run at most, each >= 500 ms old.
 #[test]
 fn k16_loop_time_model_measure_thinning() {
     use scope_core::take::{Config, FftSize, FftSource, FftTake, Lane, Plan, record_window};
@@ -1088,8 +1082,8 @@ fn k16_loop_time_model_measure_thinning() {
 /// P = 16.7 ms; a compute step pass = 1.45 ms (23.2 ms / 16 steps) + 0.49 ms pass; a plain run's
 /// MCU work 43.0 ms (16 compute passes 31.0 + pops 9.36 + tag 3 0.91 + other 1.6); a measure run
 /// +24.0 ms (measure runs take 5P). The inline fit gives plain runs 3P, measure runs 5P, READY wait
-/// 8.9 ms/run, 55.8 +- 2 ms/run. The deferred plan
-/// (take::Plan::deferred_read: read 1's 8 steps after the run) <= 48.0 ms/run.
+/// 8.9 ms/run, 55.8 +- 2 ms/run. The deferred plan (take::Plan::deferred_read: read 1's 8 steps
+/// after the run) <= 48.0 ms/run.
 #[test]
 fn k16_loop_time_model_record_period() {
     use scope_core::take::{Config, FftSize, FftSource, FftTake, Lane, Plan, Step, record_window};

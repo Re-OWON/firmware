@@ -287,7 +287,7 @@ fn rst_sets_the_runtime_options_to_their_defaults() {
 }
 
 /// A recalled state brings its own Invert, Default Setting ends it Off; Segments are not stored and
-/// end Off: in the Setup, in the choices and in the menu's view of them, whatever was on before.
+/// end Off: in the Setup, in the choices and in the menu's view of them, whatever the value before.
 #[test]
 fn recall_takes_the_stored_invert_and_ends_segments_off() {
     for default in [false, true] {
@@ -461,8 +461,8 @@ fn the_qualifier_item_and_its_scpi_word_write_the_same() {
     }
 }
 
-/// With one channel, or an image without the qualifier, the item stays Off and names the cause,
-/// and the SCPI word is a settings conflict.
+/// With one channel, or an image without the qualifier, the item stays Off and names the cause, and
+/// the SCPI word is a settings conflict.
 #[test]
 fn a_refused_qualifier_stays_off_and_names_its_cause() {
     type Refuse = fn(&mut Unit);

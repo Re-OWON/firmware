@@ -48,10 +48,10 @@ pub(crate) fn rate_text(out: &mut dyn Write, milli_sps: u64) -> fmt::Result {
 /// ('1.00 V', '20.0mV'); OFFSET / HOFFSET in pixels (25 per division); FREQUENCE Hz '%.3f' (0 = no
 /// value); FULLSCREEN 600 always, DATALEN = 600 too except a roll record that is not full and a cut
 /// deep one (`Instrument::screen_len`: the written points); DEPMEM = the record length as the top
-/// bar writes it; SLOWMOVE -1; Trig
-/// Level as :TRIGger:EDGe:LEVel? ('0.00V'), Type 'Edge' or the :TRIGger:TYPE? word of another type.
-/// IDN / MODEL = the strings of the original firmware ('owon_v1.2', the update tag 'HDS272SE_1')
-/// because tools key on them; `:MODel?` / the `*IDN?` version field name the own firmware.
+/// bar writes it; SLOWMOVE -1; Trig Level as :TRIGger:EDGe:LEVel? ('0.00V'), Type 'Edge' or the
+/// :TRIGger:TYPE? word of another type. IDN / MODEL = the strings of the original firmware
+/// ('owon_v1.2', the update tag 'HDS272SE_1') because tools key on them; `:MODel?` / the `*IDN?`
+/// version field name the own firmware.
 pub(super) fn head_json(i: &Remote, w: &mut dyn Write) -> fmt::Result {
     let menu = i.menu();
     let shown = &i.meas_setup();
@@ -148,9 +148,8 @@ const CODES_PART: usize = 32;
 /// 4-byte little-endian length + the signed screen bytes (the record format of the original
 /// firmware: 25 per division, 0 = the screen centre, the trace position included): 600 of them, a
 /// roll record, running or held, only its written points (the length header = their count, 0 = no
-/// data
-/// bytes), a held deep record cut by a stop request only its written points (ZIP: whole (max, min)
-/// pairs, an even count, `Window::screen_cut`). One fresh read-out of the shown acquisition,
+/// data bytes), a held deep record cut by a stop request only its written points (ZIP: whole (max,
+/// min) pairs, an even count, `Window::screen_cut`). One fresh read-out of the shown acquisition,
 /// cooperative (ScreenRead): the first run suspends the message, the resumed run answers; no record
 /// (no source, no READY, e.g. at the slowest timebases, or the acquisition changed meanwhile) =
 /// -230 and no reply.

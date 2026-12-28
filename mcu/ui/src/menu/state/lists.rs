@@ -28,7 +28,7 @@ pub(super) fn list_act(u: &UserSettings, key: Key, menu_open: bool) -> Option<Ac
 impl Menu {
     /// After a step of the Field `item` on `slot` its peek list opens (or stays, restarted at
     /// `now_ms`) exactly when the slot still holds that Field with a list (two or more options;
-    /// Decode keeps its item across the protocol's menu switch) and the step was not refused (Hold
+    /// Decode keeps its item across the protocol's menu switch) and the step is not refused (Hold
     /// with the FFT of CH1+CH2); else it closes.
     pub(super) fn field_peek(&mut self, u: &UserSettings, slot: u8, item: Field, now_ms: u32) {
         let listed = self.current().is_some_and(|(def, page)| {
@@ -41,8 +41,8 @@ impl Menu {
     /// A key while a peek list is up: Down = the next entry, Up = the previous one (the shown
     /// value, `Event::Set` as the F key; a Field: `field_step`, Down = one more press), each step
     /// restarting the PEEK_MS; None = no live peek or another key (the caller's path closes the
-    /// list, then the key acts as today). On the DMM / GEN overlays Up / Down never come here
-    /// (`overlay_key` swallows them). Inlined into `key` (cold).
+    /// list, then the key acts as it does with no peek list). On the DMM / GEN overlays Up / Down
+    /// never come here (`overlay_key` swallows them). Inlined into `key` (cold).
     #[inline(always)]
     pub(super) fn peek_key(
         &mut self,

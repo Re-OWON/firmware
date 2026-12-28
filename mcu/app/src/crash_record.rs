@@ -21,8 +21,8 @@ pub struct FaultRecord {
     /// crash.
     pub frame_sp: u32,
 }
-/// CFSR MMFSR bit MSTKERR: the exception entry could not stack the frame (MPU, e.g. into the
-/// stack guard).
+/// CFSR MMFSR bit MSTKERR: the exception entry could not stack the frame (MPU, e.g. into the stack
+/// guard).
 pub const CFSR_MSTKERR: u32 = 1 << 4;
 /// CFSR BFSR bit STKERR: the exception entry could not stack the frame (bus fault).
 pub const CFSR_STKERR: u32 = 1 << 12;
@@ -40,8 +40,7 @@ pub struct FaultStatus {
 }
 
 /// True when the exception entry failed to stack the frame: the frame words at the frame address
-/// are then not the
-/// faulting context but whatever the RAM held before.
+/// are then not the faulting context but whatever the RAM held before.
 pub fn frame_unstacked(cfsr: u32) -> bool {
     cfsr & (CFSR_MSTKERR | CFSR_STKERR) != 0
 }
@@ -60,8 +59,7 @@ pub fn frame_record(
 }
 
 /// Record of an unhandled interrupt (no frame): the interrupt number in the xpsr word, pc and lr 0;
-/// `sp` = the stack
-/// pointer at the crash.
+/// `sp` = the stack pointer at the crash.
 pub fn plain_record(kind: u32, detail: u32, sp: u32, status: FaultStatus) -> FaultRecord {
     FaultRecord { kind, pc: 0, lr: 0, xpsr: detail, status, frame_sp: sp }
 }
@@ -113,7 +111,7 @@ pub const KIND_PANIC: u32 = u32::from_le_bytes(*b"PANC");
 /// The last crash as the console `CRASH?` reports it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Crash {
-    /// Word 0 is no kind tag: nothing was recorded since the power-on.
+    /// Word 0 is no kind tag: nothing is recorded since the power-on.
     None,
     /// The calls that led to the panic (`panic_calls`).
     Panic { calls: [u32; PANIC_CALLS] },
@@ -170,7 +168,7 @@ mod fault_record_tests {
 
     #[test]
     fn frame_record_keeps_the_frame_when_stacked() {
-        // CFSR 0x82 = DACCVIOL + MMARVALID: the frame was stacked, pc/lr/xpsr are the faulting
+        // CFSR 0x82 = DACCVIOL + MMARVALID: the frame is stacked, pc/lr/xpsr are the faulting
         // context.
         let r = words(frame_record(1, [0x0800_1234, 0x0800_2001, 0x6100_0000], 0x2000_05a0, ST));
         assert_eq!(

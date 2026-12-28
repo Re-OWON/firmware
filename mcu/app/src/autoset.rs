@@ -1,5 +1,5 @@
-//! The AUTO key autoset run on the application: its pass timing, the passes `autoset_step`
-//! takes and the entry points the keys, SCPI and the fw measure tick call (`autoset_begin`,
+//! The AUTO key autoset run on the application: its pass timing, the passes `autoset_step` takes
+//! and the entry points the keys, SCPI and the fw measure tick call (`autoset_begin`,
 //! `autoset_measured`).
 use crate::command::{App, Ports};
 use crate::controls::menu_choices;
@@ -21,7 +21,7 @@ pub const AUTOSET_UPDATES: u8 = 3;
 
 impl App {
     /// Start the autoset passes from the user's setup (fw main loop: autoset_pass). AUTO key and
-    /// SCPI `:AUToset`, scope mode with a started acquisition.
+    /// SCPI `:AUToseton`, scope mode with a started acquisition.
     pub fn autoset_begin<P: Ports>(&mut self, ac: &mut P, ms: u32) {
         let s = scope_core::autoset::Autoset::begin(&self.user);
         self.restart(ac, s);

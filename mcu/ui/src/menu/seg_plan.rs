@@ -9,9 +9,8 @@ use scope_core::user::SEG_CHOICE_MAX;
 /// carries both in a u8).
 const SEG_CAP: u32 = 16;
 
-/// The segment state before the FPGA rows (fw `pass::screen::seg_sync`): the effective count of
-/// the shown
-/// setup and the capacity (`SegShown::max`).
+/// The segment state before the FPGA rows (fw `pass::screen::seg_sync`): the effective count of the
+/// shown setup and the capacity (`SegShown::max`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SegPlan {
     /// Effective segment count of the shown setup (1 = segments inactive).
@@ -19,14 +18,12 @@ pub struct SegPlan {
     /// A started segmented record: the FPGA rows (SEG_COUNT, the shown segment's time) are read.
     pub started: bool,
     /// The capacity >= any effective count: the user Setup at the largest choice while HOR page 3
-    /// shows (the Segments
-    /// item clamps and wraps at it), else the last one (at least `count`).
+    /// shows (the Segments item clamps and wraps at it), else the last one (at least `count`).
     pub max: u8,
 }
 
 /// The segment plan of `menu` for the shown setup (`running`, else `user`). None = nothing
-/// segmented and HOR
-/// page 3 not shown (no work, no FPGA read).
+/// segmented and HOR page 3 not shown (no work, no FPGA read).
 pub fn seg_plan(
     menu: &Menu,
     user: &scope_core::setup::Setup,

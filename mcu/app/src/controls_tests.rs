@@ -32,9 +32,9 @@ fn menu_of(s: &Setup) -> AcqChoices {
     }
 }
 
-/// Over every menu choice (channels, depth, Peak, XY, sweep) x FFT size x timebase, the FFT view
-/// on gives the depth of the FFT size and a record that is not deep (one slot: a STOP keeps the
-/// last complete record); off again gives the menu's depth back.
+/// Over every menu choice (channels, depth, Peak, XY, sweep) x FFT size x timebase, the FFT view on
+/// gives the depth of the FFT size and a record that is not deep (one slot: a STOP keeps the last
+/// complete record); off again gives the menu's depth back.
 #[test]
 fn fft_view_record_is_never_deep() {
     let mut n = 0;
@@ -122,8 +122,8 @@ fn trigger_centre_is_the_middle_of_the_extremes() {
 
 /// Up (one single press of the physical chord, the level steps, the restart clears the record),
 /// then the Up+Down chord before the next 100 ms measurement: the chord waits, the next record
-/// centres the level at (min+max)/2. On 45ba30c93 the chord found no record, showed "No signal" and
-/// the level stayed one step off.
+/// centres the level at (min+max)/2; the chord must not find "no record", show "No signal" and
+/// leave the level one step off.
 #[test]
 fn trigger_centre_chord_after_a_level_step_centres_on_the_next_record() {
     let (min, max) = (-30i32, 70i32);
@@ -160,9 +160,8 @@ fn waiting(deadline_ms: u32) -> CentreWait {
     CentreWait { deadline_ms: Some(deadline_ms) }
 }
 
-/// A pending chord with no record of the source until its deadline gives up with the "No
-/// signal" note and ends the wait (limit: Normal, no trigger, source on, no record ever = nothing
-/// shown).
+/// A pending chord with no record of the source until its deadline gives up with the "No signal"
+/// note and ends the wait (limit: Normal, no trigger, source on, no record ever = nothing shown).
 #[test]
 fn pending_trigger_centre_without_a_record_until_its_deadline_is_no_signal() {
     let mut s = Setup::default();
@@ -215,8 +214,8 @@ fn tb_of(label: &str) -> Tb {
 }
 
 /// Normal at 100 ms/div (a record takes >= 1.3 s): the chord does not give up at 1000 ms, the first
-/// record at 1400 ms centres, and with none the note comes at the deadline. On 80da4fbd4 (flat 1000
-/// ms) the tick at chord + 1000 ms gave NoSignal and the level never centred.
+/// record at 1400 ms centres, and with none the note comes at the deadline. A flat 1000 ms wait
+/// would give NoSignal at the tick of chord + 1000 ms and the level would never centre.
 #[test]
 fn pending_trigger_centre_waits_for_a_slow_timebase_record() {
     let mut s = Setup { tb: tb_of("100ms"), sweep: Sweep::Normal, ..Setup::default() };
@@ -268,8 +267,8 @@ fn xy_menu_choice_changes_the_setup() {
     assert!(!apply_menu(&mut s, &m, NO_MEANS));
 }
 
-/// The Peak setting reaches the Setup only with XY and the FFT view off; a change of the
-/// effective peak restarts; Peak caps 64K to 32K in the apply guard.
+/// The Peak setting reaches the Setup only with XY and the FFT view off; a change of the effective
+/// peak restarts; Peak caps 64K to 32K in the apply guard.
 #[test]
 fn peak_choice_follows_xy_and_fft() {
     let mut s = Setup::default();
@@ -586,7 +585,7 @@ fn timebase_change_reclamps_to_the_h_range() {
     assert!(apply_menu(&mut s, &m, NO_MEANS));
     let (lo, hi) = Window::h_range_ps(&s.acq());
     assert_eq!(s.h_pos_ps, hi);
-    let (plo, phi) = Window::pan_range_ps(&s.acq().centred()); // the centred record: today's range
+    let (plo, phi) = Window::pan_range_ps(&s.acq().centred()); // the centred record's range
     assert!(hi > phi && lo < plo, "{lo} {hi} pan {plo} {phi}");
     // slower timebase: the same time is within the (wider in time) range
     assert!(arrow(&mut s, Focus::Horizontal, Arrow::Up, NO_MEANS, 0));
@@ -744,8 +743,8 @@ fn chord_routing() {
     ] {
         assert_eq!(chord(f, ChordKey::LeftRight), Some(Chord::HorCentre), "Left+Right in {f:?}");
     }
-    // Chords: Cursor Up+Down = the lines to the centre, FFT Up+Down = reference to default,
-    // FFT Left+Right = start to 0 Hz
+    // Chords: Cursor Up+Down = the lines to the centre, FFT Up+Down = reference to default, FFT
+    // Left+Right = start to 0 Hz
     assert_eq!(chord(Focus::Cursor, ChordKey::UpDown), Some(Chord::CursorCentre));
     assert_eq!(chord(Focus::Fft, ChordKey::UpDown), Some(Chord::FftRefDefault));
     assert_eq!(chord(Focus::Fft, ChordKey::LeftRight), Some(Chord::FftStartZero));
@@ -1063,9 +1062,9 @@ fn fft_up_down_chord_sets_the_reference_level_to_default() {
     assert!(!fft_ref_to_default(&mut f), "already default");
 }
 
-/// Up+Down in the linear unit returns to the linear default (the window's 0 dBFS code),
-/// not the dB 0 (every column at or above the reference = full scale: a flat line on the top row).
-/// A tone column and the floor draw on different rows after the chord.
+/// Up+Down in the linear unit returns to the linear default (the window's 0 dBFS code), not the dB
+/// 0 (every column at or above the reference = full scale: a flat line on the top row). A tone
+/// column and the floor draw on different rows after the chord.
 #[test]
 fn fft_up_down_chord_in_linear_leaves_a_trace() {
     use scope_core::fft::Window as Win;

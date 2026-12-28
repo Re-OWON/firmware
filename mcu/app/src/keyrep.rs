@@ -1,15 +1,9 @@
 //! Key events from the debounced held key (fw keypad, polled every main-loop pass). The keypad
-//! reports one held pattern; this turns it into presses:
-//!   idle -> key            press (repeat 0)
-//!   single key -> chord    press of the chord (Up+Down = Key::UpDown,
-//!                          Left+Right = Key::LeftRight; manual p12/p13)
-//!   arrow held             repeats after REPEAT_DELAY_MS, then every REPEAT_PERIOD_MS
-//!                          (repeat = 1, 2, ...)
-//!   anything else          nothing until idle (chord -> single, key -> other key, unknown
-//!                          pattern), so releasing a chord one key at a time does not press
-//!                          the remaining key.
-//! Only the four arrows repeat (never F-keys: their 400 ms confirm, or the other one-shot keys).
-//! `step_mult(repeat)` is the held-key acceleration of the consumers (cursor lines, ...).
+//! reports one held pattern; `Repeater` turns it into presses: a key or a chord is one press
+//! (repeat 0), the four arrows then repeat after `REPEAT_DELAY_MS` and every `REPEAT_PERIOD_MS`,
+//! and any other change of the pattern gives nothing until idle. The state table is in the README
+//! of this crate, section "Key events". `step_mult(repeat)` is the held-key acceleration of the
+//! consumers (cursor lines, ...).
 
 use crate::timers::reached;
 use ui::menu::Key;
@@ -20,8 +14,8 @@ pub const REPEAT_DELAY_MS: u32 = 500;
 pub const REPEAT_PERIOD_MS: u32 = 100;
 
 /// Held-arrow step multiplier by the repeat number (x1, x5 from repeat 6, x25 from repeat 16);
-/// defined in fpgamap (channel position and trigger level use it there), shared here with the
-/// cursor lines.
+/// defined in `scope_core::focus` (channel position and trigger level use it there), shared here
+/// with the cursor lines.
 pub use scope_core::focus::step_mult;
 
 /// What the keypad holds at a poll.
@@ -209,8 +203,8 @@ mod tests {
         assert_eq!(ev.iter().map(|e| e.1.repeat).collect::<Vec<_>>(), vec![0, 1, 2, 3, 4, 5]);
     }
 
-    /// APP-72: a stall with an arrow held gives one repeat, not the missed ones in the next passes
-    /// (that would jump the value, from repeat 16 on x25): the next is due one period later.
+    /// A stall with an arrow held gives one repeat, not the missed ones in the next passes (that
+    /// would jump the value, from repeat 16 on x25): the next is due one period later.
     #[test]
     fn a_stall_gives_one_repeat_then_the_pace_goes_on() {
         let mut r = Repeater::new();
@@ -336,7 +330,7 @@ mod tests {
         assert!(r.update(Held::Key(Key::Left), 1200).is_some());
     }
 
-    /// APP-74: a hold shorter than one pass still gives its press (the reply says yes).
+    /// A hold shorter than one pass still gives its press (the reply says yes).
     #[test]
     fn a_hold_shorter_than_a_pass_gives_one_press() {
         let mut hold = ConsoleHold::new();
