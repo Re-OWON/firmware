@@ -6,7 +6,8 @@ import {readFileSync, writeSync} from "node:fs";
 import {createHash} from "node:crypto";
 import assert from "node:assert/strict";
 import RL from "./rl_page_state.js";
-import {makeHarness, hex, unhex, blob, bootBlob} from "./ramloader_page_rig.mjs";
+import {makeImage} from "./rl_start_fake.mjs";
+import {makeHarness, hex, unhex, blob, bootBlob, appBlob, fpgaBlob} from "./ramloader_page_rig.mjs";
 
 const [htmlPath, oraclePath, program, chipDir] = process.argv.slice(2);
 export const ORACLE = JSON.parse(readFileSync(oraclePath, "utf8"));
@@ -90,7 +91,7 @@ export const PIECE = RL.WIRE.PIECE_BYTES;
 export const bytesOf = (area, offset, length) => unit.query("bytes", {area, offset, length});
 
 // ---- the update file and a whole update (DONE 1: REOWON.UPP app, fpga_a, boot refused; update order)
-export const UPP_GOOD = () => unhex(ORACLE.upp_cases.find((c) => c.name === "app and fpga").hex);
+export const UPP_GOOD = () => releaseBytes();
 
 // ---- the same over WebSerialPort and the Rig: streams, timers and the clock of the page's adapter
 export async function webProven(rig, progress = () => {}) {
@@ -106,11 +107,35 @@ export async function webProven(rig, progress = () => {}) {
 export const fileOf = (name, bytes) => ({name, arrayBuffer: async () => Uint8Array.from(bytes).buffer});
 export const unreadable = (name) => ({name, arrayBuffer: async () => { throw new DOMException("The requested file could not be read.", "NotReadableError"); }});
 
+// A release file: the header of toolchain/package/update_file.py over four parts; its loader is the one of RELEASE_PIN.
+export const LOADER = makeImage(), RELEASE_PIN = JSON.stringify({...JSON.parse(PAGE_PIN), sha256: sha256(LOADER)});
+export function releaseBytes({loader = LOADER, boot = bootBlob(9000, 92), app = appBlob(3000, 93), fpga_a = fpgaBlob(20000, 94)} = {}, loadAddress = 0x08006000) {
+  const parts = [loader, boot, app, fpga_a], head = new Uint8Array(RL.UPP.HEADER), v = new DataView(head.buffer);
+  head.set(new TextEncoder().encode(ORACLE.tool.PACKAGE_MAGIC)); v.setUint32(8, RL.UPP.VERSION, true); v.setUint32(64, loadAddress, true);
+  parts.forEach((part, k) => { v.setUint32(RL.UPP.PARTS + 8 * k, part.length, true); v.setUint32(RL.UPP.PARTS + 8 * k + 4, RL.crc32(part), true); });
+  v.setUint32(RL.UPP.FIELDS, RL.crc32(head.subarray(0, RL.UPP.FIELDS)), true);
+  return Uint8Array.from(Buffer.concat([head, ...parts]));
+}
+export const RELEASE = "REOWON.UPP";
+export const releaseFile = (parts) => fileOf(RELEASE, releaseBytes(parts));
+/* The release file is chosen and of its parts only `area` and those left before are still to write: the state behind an install that
+   stopped when the others were written. For the cases that look at the writing of one part. */
+export async function choosePart(c, area, bytes) {
+  const left = {}, confirmed = c.state.bootConfirmed && area !== "boot";
+  for (const [name, source] of Object.entries(c.sources)) if (RL.RELEASE_AREAS.includes(name)) left[name] = RL.sourceBytes(source.name, source.blob, name).data;
+  left[area] = bytes;
+  const result = await c.chooseRelease(releaseFile(left));
+  if (!result.ok) return result;
+  for (const name of RL.RELEASE_AREAS) if (!left[name]) c.dropFile(name);
+  c.set({files: {...c.state.files}, bootConfirmed: confirmed});
+  c.judge();
+  return result;
+}
 // `core`: the page's core, or a changed copy of it that a case must notice.
 export function controllerOn(rig, options = {}, core = RL) {
   const downloads = [], watch = {warnings: new Set(), commit: [], busy: new Set()};
   const c = new core.Controller({serial: rig.serial, clock: rig.clock, folderSupported: true, download: (name, data) => downloads.push([name, data]),
-    date: DATE, pin: PAGE_PIN, onChange: (s) => {
+    date: DATE, pin: RELEASE_PIN, onChange: (s) => {
       const warning = core.leaveWarning(s);
       if (warning) watch.warnings.add(warning);
       if (s.busy) watch.busy.add(s.busy);
@@ -148,7 +173,7 @@ export const asked = async (rig) => ({executed: await unit.query("executed"), se
 export const COMMIT_WORDS = ["CRC-32 of the bootloader", "do not restart the unit or switch it off"];
 export async function bootPage(size, seed) {
   const page = await provenPage(), image = bootBlob(size, seed);
-  ok(await page.c.chooseFile("boot", fileOf("boot.bin", image)));
+  ok(await choosePart(page.c, "boot", image));
   ok(page.c.setBootConfirmed(true));
   return {...page, image};
 }

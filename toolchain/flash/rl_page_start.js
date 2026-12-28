@@ -6,7 +6,7 @@ const {USB, Failure, reasonOf, parsePin, sha256Hex} = wire;
 const {START, STARTERS, checked, connectLoader, reachLoader, start} = starter;
 const {STOCK_PRODUCT, identifyStock} = stock;
 
-const WRONG_LOADER_FILE = "This loader file is not the one of this page: take the loader file of the same release.";
+const WRONG_LOADER_FILE = "The loader in this file is not the one of this page: take the page and the file of the same release.";
 
 // What the browser offers at Connect: the loader, the two programs that start it, and a scope on the original firmware.
 const SERIAL_FILTERS = [{usbVendorId: USB.vendor, usbProductId: USB.product},

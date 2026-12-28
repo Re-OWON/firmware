@@ -8,15 +8,13 @@ import {join} from "node:path";
 import RL from "./rl_page_state.js";
 import RLRestore from "./rl_restore.js";
 import RLStart from "./rl_start.js";
-import {makeImage} from "./rl_start_fake.mjs";
 import {bootBlob, fpgaBlob} from "./ramloader_page_rig.mjs";
 import {PAGE_PIN, unit, newUnit, originalUnit, MemDir, controllerOn, fileOf, sha256, ok, blockedWith, test, same, kindsSent, UPP_GOOD,
-  bootPage} from "./ramloader_page_harness.mjs";
+  bootPage, choosePart, releaseFile, LOADER, RELEASE_PIN} from "./ramloader_page_harness.mjs";
 
 const {STARTERS} = RLStart;
 const CHIPS = ["internal.bin", "option.bin", "drive.bin", "fpga.bin"];
 const RECORD = {at: RLRestore.ORIGINAL.recordAt, end: RLRestore.ORIGINAL.recordAt + RLRestore.ORIGINAL.recordBytes};
-const LOADER = makeImage(), PIN = JSON.stringify({...JSON.parse(PAGE_PIN), sha256: sha256(LOADER)});
 
 const BUTTON = "Write the original firmware";
 const AGAIN = `take a new backup into another folder, then press ${BUTTON}.`;
@@ -55,7 +53,7 @@ function equalsStart(start) {
 // runs at each change while it is set.
 function pageOn(rig, core) {
   const seen = {banners: new Set(), warnings: new Set()};
-  const c = controllerOn(rig, {pin: PIN, onChange: (s) => {
+  const c = controllerOn(rig, {pin: RELEASE_PIN, onChange: (s) => {
     const warning = core.leaveWarning(s);
     if (warning) seen.warnings.add(warning);
     seen.banners.add(core.nextStep(s).text);
@@ -72,7 +70,7 @@ async function loaderAgain(rig, c, starter, known = true) {
   rig.serial.replug(); rig.startsFrom(starter); rig.serial.known = known;
   ok(await rig.run(c.connect()));
   const banners = [banner(c)];
-  if (!c.state.loaderFile) ok(await c.chooseLoaderFile(fileOf("loader.bin", LOADER)));
+  if (!c.state.release) ok(await c.chooseRelease(releaseFile()));
   ok(await rig.run(c.startLoader()));
   if (!known) { banners.push(banner(c)); ok(await rig.run(c.connect())); }
   assert.equal(c.state.link, "connected");
@@ -85,8 +83,8 @@ async function firstInstall(core) {
   ok(await rig.run(c.connect()));
   assert.equal(c.state.message, ORIGINAL_FIRMWARE);
   ok(await rig.run(c.backupFolder(original)));
-  ok(await c.chooseUpdateFile(fileOf("REOWON.UPP", UPP_GOOD())));
-  ok(await c.chooseFile("boot", fileOf("boot.bin", bootBlob(9000, 92))));
+  ok(await c.chooseRelease(fileOf("REOWON.UPP", UPP_GOOD())));
+  ok(await choosePart(c, "boot", bootBlob(9000, 92)));
   ok(c.setBootConfirmed(true));
   ok(await rig.run(c.install()));
   assert.equal(c.state.link, "none");
@@ -324,7 +322,7 @@ const GATES = {
       rig.startsFrom(starter);
       ok(await rig.run(c.connect()));
       await refusedBy(rig, c, "The loader does not run on the scope yet: start it first.");
-      ok(await c.chooseLoaderFile(fileOf("loader.bin", LOADER)));
+      ok(await c.chooseRelease(releaseFile()));
       ok(await rig.run(c.startLoader()));
       await refusedBy(rig, c, NEXT.started);
     }
@@ -349,7 +347,7 @@ const GATES = {
   },
   "restore gate: a file of step 3 is chosen": async () => {
     const {rig, c} = await readyPage();
-    ok(await c.chooseFile("fpga_a", fileOf("a.bin", fpgaBlob(20000, 93))));
+    ok(await choosePart(c, "fpga_a", fpgaBlob(20000, 93)));
     await refusedBy(rig, c, "Remove the files chosen in step 3 first: this step writes only the backup.");
   },
   [NO_BACKUP]: async (core) => {
