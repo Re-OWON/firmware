@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """The start of the RAM loader from the PC (rl_start.js, rl_start_node.mjs). rl_start_test.mjs holds the cases on fakes and is run here with
 images, release files and what ramloader_header.py says of the images; then the command runs as a Node process with the real serial package
-on pseudo terminals, behind which a small fake of the console rows and the model of the loader (ramloader_model.py) answer.
+on pseudo terminals, behind which a small fake of the console rows and the program ramloader-host (loader_on_pty.py) answer.
 Reads: the files named and the serial package (`npm ci` in toolchain/; without it or without node the test FAILS, it never skips). Writes:
-temporary directories. Opens no port of a scope. Exit 0 all passed, 1 not, 2 on an argument. Run: python3 -I toolchain/flash/rl_start_test.py"""
+temporary directories, ramloader/target (the build of the program). Opens no port of a scope.
+Exit 0 all passed, 1 not, 2 on an argument. Run: python3 -I toolchain/flash/rl_start_test.py"""
 import json
 import os
 import pty
@@ -19,10 +20,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import ramloader_header as H  # noqa: E402
 import ramloader_header_test as HT  # noqa: E402
-import ramloader_model as M  # noqa: E402
 from reowon_rig import (  # noqa: E402
-    LOADER, loader_image, name_port, pin_of, release, tool_copy, unname_port)
-from reowon_test import NODE, PtyLoader, node, one_sentence  # noqa: E402
+    LOADER, loader_image, pin_of, release, tool_copy)
+from loader_on_pty import (  # noqa: E402
+    NODE, EngineUnit, LoaderOnPty, name_port, running_image, unname_port)
+from reowon_test import node, one_sentence  # noqa: E402
 
 # Runs startCommand (from `module`) with the real serial package; only the list of the ports is made here: [path, vendor id, product id] of
 # the paths that exist. `module` is a copy of the tool, or a mutated one, so a case can show which check notices a defect.
@@ -155,14 +157,16 @@ class PtyStarter:
 
 def start(directory, ports, *args, img=LOADER, change=None):
     """The command with a release file whose loader is `img`, by a copy of the tool whose pin names it; `change` as tool_copy takes it."""
-    module = os.path.join(os.path.dirname(tool_copy(directory, pin_of(img), change)), "rl_start_node.mjs")
+    tool = tool_copy(directory, pin_of(img, running_image()), change)
+    module = os.path.join(os.path.dirname(tool), "rl_start_node.mjs")
     return node("--input-type=module", "-e", RUN_JS, module, HERE, json.dumps(ports), "start", release(directory, loader=img)[0], *args)
 
 
 def test_the_cases_on_fakes():
     with tempfile.TemporaryDirectory() as tmp:
         path, good, bad = os.path.join(tmp, "oracle.json"), loader_image(300), bad_crc_image()
-        core, bad_core = (os.path.dirname(tool_copy(tmp, pin_of(img))) for img in (good, bad))
+        pins = (pin_of(img, running_image()) for img in (good, bad))
+        core, bad_core = (os.path.dirname(tool_copy(tmp, pin)) for pin in pins)
         files = {"good": release(tmp, "good.upp", good)[0], "bad": release(tmp, "bad.upp", bad)[0],
                  "toolOfBad": os.path.join(bad_core, "rl_start_node.mjs")}
         with open(path, "w", encoding="utf-8") as f:
@@ -172,10 +176,22 @@ def test_the_cases_on_fakes():
         assert run.returncode == 0, run.stderr
 
 
+def running_unit():
+    """A unit whose loader runs already, as on a scope whose loader port is there."""
+    unit = EngineUnit()
+    unit.start()
+    return unit
+
+
+def assert_one_hello(loader):
+    """The tool may send the HELLO again when the reply is late; the loader executes it once and gets nothing else."""
+    assert set(loader.kinds) == {"HELLO"} and loader.executed == {"HELLO": 1}, (loader.kinds, loader.executed)
+
+
 def started_over_a_terminal(rescue, *, by_name):
     """One whole run: the ports found by their USB id, or named on the command line."""
-    unit = M.Unit.small()
-    with tempfile.TemporaryDirectory() as tmp, PtyLoader(unit) as loader:
+    unit = running_unit()
+    with tempfile.TemporaryDirectory() as tmp, LoaderOnPty(unit) as loader:
         port = os.path.join(tmp, "loader")          # the loader's port: there from the start of the loader on
         with PtyStarter(lambda: os.symlink(loader.path, port), rescue) as starter:
             ports = [] if by_name else [[starter.path, "5345", "1237" if rescue else "1235"], [port, "5345", "1236"]]
@@ -186,7 +202,7 @@ def started_over_a_terminal(rescue, *, by_name):
         assert "Taking 1000 bytes in 8 lines." in run.stdout and "the %s hands over" % ("rescue" if rescue else "app") in run.stdout, run.stdout
         assert "The loader runs on %s: version" % port in run.stdout, run.stdout
         assert "battery %d mV, chip id %08x." % (unit.battery_mv, unit.chip_id) in run.stdout, run.stdout
-        assert loader.kinds == ["HELLO"], loader.kinds
+        assert_one_hello(loader)
 
 
 def test_the_rescue_is_found_by_its_usb_id_and_starts_the_loader():
@@ -298,19 +314,19 @@ def assert_streamed_to_the_loader(run, stock, loader, unit, loader_port, tmp):
     assert bytes(stock.received) == b"*IDN?" + expected_stream(tmp), (len(stock.received), run.stderr)
     assert "The loader runs on %s: version" % loader_port in run.stdout, run.stdout
     assert "battery %d mV, chip id %08x." % (unit.battery_mv, unit.chip_id) in run.stdout, run.stdout
-    assert loader.kinds == ["HELLO"], loader.kinds
+    assert_one_hello(loader)
 
 
 def test_the_original_firmware_is_found_by_its_usb_id_and_streamed():
-    unit = M.Unit.small()
-    with tempfile.TemporaryDirectory() as tmp, PtyLoader(unit) as loader:
+    unit = running_unit()
+    with tempfile.TemporaryDirectory() as tmp, LoaderOnPty(unit) as loader:
         run, stock, port = run_stock(tmp, loader)
         assert_streamed_to_the_loader(run, stock, loader, unit, port, tmp)
 
 
 def test_the_original_firmware_on_named_ports():
-    unit = M.Unit.small()
-    with tempfile.TemporaryDirectory() as tmp, PtyLoader(unit) as loader:
+    unit = running_unit()
+    with tempfile.TemporaryDirectory() as tmp, LoaderOnPty(unit) as loader:
         run, stock, port = run_stock(tmp, loader, ports="named")
         assert_streamed_to_the_loader(run, stock, loader, unit, port, tmp)
 
@@ -325,7 +341,7 @@ def test_a_dry_run_names_the_original_firmware_and_opens_nothing():
 
 
 def test_a_scope_that_is_not_the_original_firmware_is_told_before_any_packet():
-    with tempfile.TemporaryDirectory() as tmp, PtyLoader(M.Unit.small()) as loader:
+    with tempfile.TemporaryDirectory() as tmp, LoaderOnPty(EngineUnit()) as loader:
         run, stock, _ = run_stock(tmp, loader, idn="OWON,HDS307S,0001,Re:OWON-0.1")
         one_sentence(run, "Re:OWON-0.1", "not the original firmware V8.8.2")
         assert bytes(stock.received) == b"*IDN?" and stock.idn_queries == 1, stock.received
@@ -333,14 +349,14 @@ def test_a_scope_that_is_not_the_original_firmware_is_told_before_any_packet():
 
 
 def test_a_scope_that_does_not_answer_idn_is_told_before_any_packet():
-    with tempfile.TemporaryDirectory() as tmp, PtyLoader(M.Unit.small()) as loader:
+    with tempfile.TemporaryDirectory() as tmp, LoaderOnPty(EngineUnit()) as loader:
         run, stock, _ = run_stock(tmp, loader, idn=None)
         one_sentence(run, "did not answer *IDN?")
         assert bytes(stock.received) == b"*IDN?" and loader.kinds == [], stock.received
 
 
 def test_the_stock_port_that_goes_in_the_middle_ends_the_run():
-    with tempfile.TemporaryDirectory() as tmp, PtyLoader(M.Unit.small()) as loader:
+    with tempfile.TemporaryDirectory() as tmp, LoaderOnPty(EngineUnit()) as loader:
         run, stock, _ = run_stock(tmp, loader, fail_after=2000)
         one_sentence(run, "stopped taking the loader stream")
         assert 2000 <= len(stock.received) < len(b"*IDN?" + expected_stream(tmp)), len(stock.received)
@@ -348,7 +364,7 @@ def test_the_stock_port_that_goes_in_the_middle_ends_the_run():
 
 
 def test_the_loader_is_not_seen_in_time():
-    with tempfile.TemporaryDirectory() as tmp, PtyLoader(M.Unit.small()) as loader:
+    with tempfile.TemporaryDirectory() as tmp, LoaderOnPty(EngineUnit()) as loader:
         run, _, _ = run_stock(tmp, loader, ports="no-loader")
         one_sentence(run, "did not appear within 20 s", "switch the scope off and on again")
 
@@ -361,20 +377,20 @@ def bad_crc_image():
 
 
 def test_a_bad_image_is_refused_before_the_port_is_opened():
-    with tempfile.TemporaryDirectory() as tmp, PtyLoader(M.Unit.small()) as loader:
+    with tempfile.TemporaryDirectory() as tmp, LoaderOnPty(EngineUnit()) as loader:
         run, stock, _ = run_stock(tmp, loader, img=bad_crc_image())
         one_sentence(run, "not a loader image")
         assert bytes(stock.received) == b"" and stock.idn_queries == 0 and loader.kinds == [], stock.received
 
 
 def test_a_mutant_without_the_image_check_is_caught():
-    with tempfile.TemporaryDirectory() as tmp, PtyLoader(M.Unit.small()) as loader:
+    with tempfile.TemporaryDirectory() as tmp, LoaderOnPty(EngineUnit()) as loader:
         run, stock, _ = run_stock(tmp, loader, img=bad_crc_image(), change=NO_IMAGE_CHECK)
         assert run.returncode == 0 and len(stock.received) > 100, (run.returncode, len(stock.received))  # streamed a bad image, as the check prevents
 
 
 def test_a_mutant_without_the_idn_check_is_caught():
-    with tempfile.TemporaryDirectory() as tmp, PtyLoader(M.Unit.small()) as loader:
+    with tempfile.TemporaryDirectory() as tmp, LoaderOnPty(EngineUnit()) as loader:
         run, stock, _ = run_stock(tmp, loader, idn="OWON,HDS307S,0001,Re:OWON-0.1", change=NO_IDN_CHECK)
         assert run.returncode == 0 and len(stock.received) > 100, (run.returncode, len(stock.received))  # streamed to the wrong firmware
 
