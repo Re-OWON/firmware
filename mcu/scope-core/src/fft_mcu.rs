@@ -1,10 +1,10 @@
 //! MCU run FFT: the spectrum of a held record computed on the MCU in the 16 KB arena (`take.rs`
 //! ARENA_POINTS = 4096 complex points of i16), one compute step per main-loop pass
 //! (`take::Step::Compute`). A 4096-point complex radix-2 DIF FFT in two fused passes of six stages
-//! (i32 scratch, FRAC = 8), then `post`: power codes (1/64 octave of power, 0 = full-scale sine on
-//! a bin centre = 0 dBFS, FLOOR_CODE = -200 dB) folded into the 300 view columns and the peak.
-//! 8K takes one read, 16K two. Stage layout, the 8K real split, the 16K reads and why the
-//! path is i32: `mcu/scope-core/README.md`, section "fft_mcu".
+//! (i32 scratch, FRAC = 8), then `post`: power codes (1/64 octave of power, `fft::ZERO_DBFS_CODE` =
+//! 0 dBFS = full-scale sine on a bin centre, FLOOR_CODE = no power) folded into 300 view columns.
+//! 8K takes one read, 16K two. Stage layout, the 8K real split, the 16K reads and why the path is
+//! i32: `mcu/scope-core/README.md`, section "fft_mcu".
 
 use crate::fft::{Peak, Size, Window};
 use crate::meas_stream::code;
@@ -15,8 +15,8 @@ pub const M: usize = ARENA_POINTS;
 const LOG2_M: u32 = 12;
 /// View columns (c < 300).
 pub const COLUMNS: usize = 300;
-/// Power code of an empty bin: -200 dB (ref_fft FLOOR_DB) in 1/64 octave = -200 / (10 log10 2)
-/// x 64.
+/// Power code of an empty bin: -200 dB (ref_fft FLOOR_DB) in 1/64 octave = -200 / (10 log10 2) x
+/// 64.
 pub const FLOOR_CODE: i16 = -4252;
 /// Displayed span of the view (the FPGA fold's rule): span = B >> zoom bins (B = N / 2), zoom
 /// clamped so a column covers >= 1 bin (span >= 512), start clamped to B - span; column of bin k =
@@ -91,8 +91,7 @@ const fn sin_table() -> [u16; QUARTER + 1] {
 /// sin(2 pi i / 16384) in Q15 (32768 = 1), i = 0..=4096 (flash, 8 KB).
 static SIN_Q: [u16; QUARTER + 1] = sin_table();
 
-/// sin(2 pi j / QN) in Q15, any j. Inlined: an out-of-line call per butterfly / window sample cost
-/// ~70 cycles on the device.
+/// sin(2 pi j / QN) in Q15, any j. Inlined: it runs for every butterfly and window sample.
 #[inline(always)]
 pub(crate) const fn sin_q(j: usize) -> i32 {
     // Branch-free (a quadrant match compiles to a jump table per lookup): odd quadrants mirror the
@@ -198,8 +197,8 @@ const LOAD_SHIFT_16K_READ1: i32 = 10;
 /// log2 of the half amplitude 64 of a full-scale sine in the loaded record (the 0 dBFS bin).
 const HALF_AMPLITUDE_LOG2: i32 = 6;
 
-/// Level offset (octaves of power) of a record loaded with `load_shift` left shift bits: the
-/// power scales as the amplitude squared, and a full-scale sine's half amplitude is 2^6.
+/// Level offset (octaves of power) of a record loaded with `load_shift` left shift bits: the power
+/// scales as the amplitude squared, and a full-scale sine's half amplitude is 2^6.
 const fn level_offset(load_shift: i32) -> i32 {
     2 * (load_shift - HALF_AMPLITUDE_LOG2)
 }
@@ -293,8 +292,7 @@ impl Run {
     /// Pops `first..first + pops.len()` of read `read`. 8K: what the DMA does (sample 2k / 2k + 1
     /// -> re / im of point k, codes of the FIFO pops as meas_stream::code); 16K: `dif4_add` (the
     /// pieces of a read in stream order: the first quarter's pops set their points, so the arena
-    /// needs no zeroing; in the cycle proxy the 16 KB clear per read costs 1.3 % of a Hann 16K
-    /// FFT).
+    /// needs no zeroing).
     // this crate's code for the per-sample loop, not the size-first caller's (fpgamap take-run
     // `poll`, in fw)
     #[inline(never)]
@@ -370,9 +368,8 @@ impl Run {
         (dc_view_bins(self.dc_bins_8k(), self.fold_shift) << u8::from(self.half_bins)) as u8
     }
 
-    /// The peak in dBFS: Spectrum::peak_bin / peak_code without
-    /// `ZERO_DBFS_CODE`; (0, FLOOR_CODE) when every bin is empty. What the FFT label and `FFT?`
-    /// show.
+    /// The peak in dBFS: Spectrum::peak_bin / peak_code without `ZERO_DBFS_CODE`; (0, FLOOR_CODE)
+    /// when every bin is empty. What the FFT label and `FFT?` show.
     #[inline(never)]
     pub fn peak_dbfs(&self) -> Peak {
         match self.peak {
@@ -417,9 +414,9 @@ impl Run {
     /// Pass 1, half `h`: stages 0-5 of each column, stored ONCE rounded by that column's fewest
     /// shifts k_j that fit i16 (one computation per column instead of a global max pass + a
     /// recompute). Pass 2 aligns column j to the read's exponent kmax = max k_j at its load
-    /// (`row_load`), so every pass 2 input is within 2^(k_j - kmax - 1) + 2^-FRAC-1 of the exact
-    /// value: never coarser than a global store (error 1/2). Exponent: + kmax - FRAC here, - FRAC
-    /// for pass 2's scaling (a small arena gains bits).
+    /// (`row_load`), so every pass 2 input is within 2^(k_j - kmax - 1) + 2^(-FRAC - 1) of the
+    /// exact value: never coarser than a global store (error 1/2). Exponent: + kmax - FRAC here, -
+    /// FRAC for pass 2's scaling (a small arena gains bits).
     #[cfg_attr(target_os = "none", optimize(speed))]
     fn pass1(&mut self, h: usize, arena: &mut [[i16; 2]; M]) {
         if h == 0 {
@@ -629,8 +626,8 @@ impl Run {
         let base = ((2 * self.exp + off) << 16) - 2 * log2_sum_w + ZERO_DBFS_Q16;
         let level = |p: u64| if p == 0 { None } else { Some(log2_q16(p) + base) };
         let first_bin = |c: usize| start + (c << log2_span).div_ceil(COLUMNS);
-        // first k at or above `bin` (stride 1 / 4: ceil((bin - phase) / stride)), at most `bins`
-        // (a view bin is 2^shift 8K bins; shift 0 for 16K)
+        // first k at or above `bin` (stride 1 / 4: ceil((bin - phase) / stride)), at most `bins` (a
+        // view bin is 2^shift 8K bins; shift 0 for 16K)
         let k_of = |bin: usize| {
             (((bin.saturating_sub(phase) + (1 << stride_log2) - 1) >> stride_log2) << shift)
                 .min(bins)

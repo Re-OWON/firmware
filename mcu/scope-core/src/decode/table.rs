@@ -1,11 +1,10 @@
 //! The decode event list's table, pure: the selected row's page (`decode::job::DecodeJob`
 //! `set_page`), the row moves (one row, one page, first / last), the time column (ps from the
-//! trigger), the jump-to-frame horizontal position, the kind / fault words and the CSV export
-//! row (the file save streams page by page: one re-decode per page). No list of its own: the
-//! rows are the job's page (`decode::job::Page`).
-//! Columns: "#" (entry number from 1), Time (the entry's first sample from the trigger), Type
-//! (`Kind::name`), Data (`decode::text` `entry_text` in the menu's Format), Error (`Fault::name`,
-//! empty = none).
+//! trigger), the jump-to-frame horizontal position, the kind / fault words and the CSV export row
+//! (the file save streams page by page: one re-decode per page). No list of its own: the rows are
+//! the job's page (`decode::job::Page`). Columns: "#" (entry number from 1), Time (the entry's
+//! first sample from the trigger), Type (`Kind::name`), Data (`decode::text` `entry_text` in the
+//! menu's Format), Error (`Fault::name`, empty = none).
 use crate::decode::job::Page;
 use crate::decode::list::{Entry, Fault, MAX_ENTRIES};
 use crate::decode::menu::Format;
@@ -156,9 +155,9 @@ pub fn csv_entry(
     csv_row(w, number, &e, trig_sample, rate_milli_sps, data.as_str())
 }
 
-/// One CSV export row: entry number (1-based), time from the trigger in seconds (12 decimals =
-/// 1 ps), Type, Data (`data`: see `csv_entry`), Error. No line end: the file pads the row before
-/// it, the reply writes it at once.
+/// One CSV export row: entry number (1-based), time from the trigger in seconds (12 decimals = 1
+/// ps), Type, Data (`data`: see `csv_entry`), Error. No line end: the file pads the row before it,
+/// the reply writes it at once.
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub fn csv_row(

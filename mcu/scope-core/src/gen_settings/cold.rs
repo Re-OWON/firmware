@@ -88,18 +88,17 @@ impl GenSettings {
     }
 
     /// Set a modulation field, clamped at the carrier. A new sweep stop / FM deviation moves the
-    /// amplitude limit: the
-    /// levels follow with `reclamp_levels` when the edit is complete (`step_mod`, app
-    /// `gen_change`), so a SCPI message
-    /// of several sets is limited once, at its end.
+    /// amplitude limit: the levels follow with `reclamp_levels` when the edit is complete
+    /// (`step_mod`, app `gen_change`), so a SCPI message of several sets is limited once, at its
+    /// end.
     pub fn set_mod(&mut self, f: ModField, v: i64) {
         self.modulation.set(f, v, self.f_uhz);
         self.reclamp_f2();
     }
 
-    /// The largest Stop / Deviation that the output reaches at the present shape and
-    /// carrier: the deviation keeps fc - dev and fc + dev inside the shape's range, the sweep stops
-    /// at the shape's top frequency.
+    /// The largest Stop / Deviation that the output reaches at the present shape and carrier: the
+    /// deviation keeps fc - dev and fc + dev inside the shape's range, the sweep stops at the
+    /// shape's top frequency.
     pub(super) fn f2_limit_hz(&self, f: ModField) -> u32 {
         let max_uhz = self.shape().max_uhz();
         match f {
@@ -168,8 +167,8 @@ impl GenSettings {
                 // +-2 * peak): the cut keeps `2 * v` far from an overflow and gives the same
                 // result.
                 let v = level_mv(v).clamp(-(4 * p + 4), 4 * p + 4);
-                // The centre that shows v: with an odd amplitude it is odd, half a mV beyond v (v
-                // = 0 keeps its side).
+                // The centre that shows v: with an odd amplitude it is odd, half a mV beyond v (v =
+                // 0 keeps its side).
                 let side = if v != 0 {
                     v.signum()
                 } else if c < 0 {
@@ -186,8 +185,8 @@ impl GenSettings {
                 self.reclamp_edges();
             }
             Field::Width => {
-                // A width of one period or more is the largest duty; the cut keeps `* 1000`
-                // inside u64.
+                // A width of one period or more is the largest duty; the cut keeps `* 1000` inside
+                // u64.
                 let width_ns = (v.max(0) as u64).min(self.period_ns);
                 let duty = div_round_u(width_ns * 1000, self.period_ns);
                 self.duty = duty.clamp(1, 999) as u16;

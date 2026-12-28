@@ -19,8 +19,8 @@ pub(super) fn pf_enc(p: u64) -> u32 {
     let lz = p.leading_zeros();
     ((64 - lz) << PF_MANT) | ((p << lz) >> (63 - PF_MANT)) as u32 & ((1 << PF_MANT) - 1)
 }
-/// (msb, Q30 mantissa) of pf_dec(e) for `log2_of_parts` (e != 0), without the u64: the
-/// mantissa is the pseudo-float's, less the bits pf_dec drops below bit 0 of p (msb < PF_MANT).
+/// (msb, Q30 mantissa) of pf_dec(e) for `log2_of_parts` (e != 0), without the u64: the mantissa is
+/// the pseudo-float's, less the bits pf_dec drops below bit 0 of p (msb < PF_MANT).
 #[inline(always)]
 pub(super) fn pf_log2_parts(e: u32) -> (u32, u32) {
     let msb = (e >> PF_MANT) - 1;
@@ -124,11 +124,10 @@ pub(super) fn code_of(level_q16: i32) -> i16 {
 /// All in i32 (the FFT need not be bit-exact): E and O are the sums halved (floor), T one
 /// `Twiddle::mul`, so each X component is within ~2.5 scratch LSB (2^-FRAC of an arena step at the
 /// read's exponent) of the exact value; exact 64-bit products with one rounding and 64-bit squares
-/// would cost ~190 cycles per pair in the cycle proxy, this form ~95. Test
-/// pair_pf_within_lsbs_of_exact.
-/// Ranges: |Z| <= 2^29.5 (FRAC note) -> the sums |.| <= 2^30.5 fit i32, halved < 2^30
-/// (Twiddle::mul's bound); |T| <= 2^30, |X| < 2^29.5 + 2^30 + 2 < 2^31.
-/// For k = 0 and k = M / 2 (their own conjugate bins) only the first power is meaningful.
+/// would take about twice the time. Test pair_pf_within_lsbs_of_exact. Ranges: |Z| <= 2^29.5 (FRAC
+/// note) -> the sums |.| <= 2^30.5 fit i32, halved < 2^30 (Twiddle::mul's bound); |T| <= 2^30, |X|
+/// < 2^29.5 + 2^30 + 2 < 2^31. For k = 0 and k = M / 2 (their own conjugate bins) only the first
+/// power is meaningful.
 #[inline(always)]
 pub(super) fn pair_pf(z: [i32; 2], zm: [i32; 2], w: Twiddle) -> (u32, u32) {
     let ([zr, zi], [mr, mi]) = (z, zm);

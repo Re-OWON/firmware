@@ -56,7 +56,7 @@ pub fn parse_row(t: &[&str]) -> (Window, Fft) {
 }
 
 /// The firmware's own columns, in the call order of `mcu/fpgamap/src/take_run`: 64-pop loads, then
-/// the compute steps; 16K = 4 reads of the whole record.
+/// the compute steps; 16K = 2 reads of the whole record.
 pub fn mcu_spectrum(codes: &[i8], win: Window, f: &Fft) -> Spectrum {
     let size = size_of(codes);
     let mut arena = Box::new([[0i16; 2]; 4096]);

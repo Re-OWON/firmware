@@ -90,17 +90,16 @@ impl Update {
         Some(self.rms_milli_code_at(acq.rate_milli_sps(), ch.pos))
     }
 
-    /// Mean in milli-codes relative to the GND marker `pos` (px = codes): the take mean, bounded
-    /// by the running mean when the record has a period or a bound of it (`longest_period_ps`). The
-    /// record is decimated from the same
-    /// clock as a phase-locked input (e.g. the own generator): a period of a whole number of
-    /// samples puts the edges at one fixed phase in every record, so the exact take sum is off by
-    /// (duty step) x pkpk (20 kHz square at 500 kSa/s: 13 / 12 samples, +4.8 codes, aliasing) and
-    /// no averaging helps. The running mean sums every full-rate sample, so the true mean lies in
-    /// [rm, rm + 1) codes (rm = floor of the FPGA's 8.8 mean, also below 0; test
-    /// run_mean_floor_matches_clamp_window), widened by run_mean_margin_milli. The take mean as is:
-    /// no period (DC, no edges: no such bias), no running mean, or a running mean of another signal
-    /// (`run_mean_is_of_the_record`).
+    /// Mean in milli-codes relative to the GND marker `pos` (px = codes): the take mean, bounded by
+    /// the running mean when the record has a period or a bound of it (`longest_period_ps`). The
+    /// record is decimated from the same clock as a phase-locked input (e.g. the own generator): a
+    /// period of a whole number of samples puts the edges at one fixed phase in every record, so
+    /// the exact take sum is off by (duty step) x pkpk (20 kHz square at 500 kSa/s: 13 / 12
+    /// samples, +4.8 codes, aliasing) and no averaging helps. The running mean sums every full-rate
+    /// sample, so the true mean lies in [rm, rm + 1) codes (rm = floor of the FPGA's 8.8 mean, also
+    /// below 0; test run_mean_floor_matches_clamp_window), widened by run_mean_margin_milli. The
+    /// take mean as is: no period (DC, no edges: no such bias), no running mean, or a running mean
+    /// of another signal (`run_mean_is_of_the_record`).
     // Use: once per measure tick and reader.
     #[inline(never)]
     pub fn mean_gnd_milli_code(&self, setup: &crate::setup::Setup, ch: ChannelId) -> i32 {
@@ -119,11 +118,10 @@ impl Update {
         })
     }
 
-    /// The record and the running mean can be of one stationary signal: then the bound may move
-    /// the mean `take` of the record (milli-codes about `pos`) by `moved`. The running mean
-    /// covers `RUN_MEAN_PS` before the take, a record may cover a burst in it, an input that went
-    /// away or a duty that changes. Two facts of the record decide, whatever the sweep and held
-    /// or not:
+    /// The record and the running mean can be of one stationary signal: then the bound may move the
+    /// mean `take` of the record (milli-codes about `pos`) by `moved`. The running mean covers
+    /// `RUN_MEAN_PS` before the take, a record may cover a burst in it, an input that went away or
+    /// a duty that changes. Two facts of the record decide, whatever the sweep and held or not:
     /// - Its edges cover it: no more than four times the mean distance of the rising edges
     ///   (record steps / count) before the first or after the last one (a stationary signal has
     ///   one there, and the part of an edge at the end of the record; a pulse shorter than a step

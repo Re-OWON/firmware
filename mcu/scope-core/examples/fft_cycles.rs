@@ -1,11 +1,10 @@
-//! Cycle proxy: the take-run FFT (fft_mcu::Run, the fw's call order: 64-pop `load` pieces, then
-//! the `ComputeStep`s per read) as a thumbv7em-none-eabihf program for qemu-arm user mode. The
-//! same crate, release profile and Thumb-2 code generation as the fw. Build it with
-//! `--features cycle-proxy`, run it under qemu-arm one instruction per translation block and count
-//! the executed instructions between the marker syscalls (one getpid before every load / compute
-//! step), weighted with the Cortex-M4 cycle table. argv[1] = window (r / h / f) + size (8 = 8K, 6 =
-//! 16K), e.g. `h6`. Prints the peak bin, peak code and a column checksum (same before / after a
-//! bit-exact change).
+//! Cycle proxy of the take-run FFT (`fft_mcu::Run`, per read 64-pop `load` pieces, then the
+//! `ComputeStep`s) for qemu-arm user mode. Build it for thumbv7em-none-eabihf with `--release
+//! --features cycle-proxy` (the profile of the fw), run it under qemu-arm with one instruction per
+//! translation block and count the instructions between the marker syscalls (a getpid before the
+//! load of each read, before each compute step and at the end), weighted with the Cortex-M4 cycle
+//! table. argv[1] = window (r / h / f) and size (8 = 8K, 6 = 16K), default `h6`. Prints the peak
+//! bin, the peak code and a checksum of the columns (equal for builds that compute the same).
 #![cfg_attr(target_os = "none", no_std, no_main)]
 
 #[cfg(not(target_os = "none"))]

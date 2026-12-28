@@ -8,8 +8,8 @@ pub fn sat_i32(v: i64) -> i32 {
     v.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32
 }
 
-// Run-time divisions of the generator maths, counted per test thread by `div_hit` at each
-// division of `phase_step`, `mod_step`, `RampTiming::of` and the slopes (tests only).
+// Run-time divisions of the generator maths, counted per test thread by `div_hit` at each division
+// of `phase_step`, `mod_step`, `RampTiming::of` and the slopes (tests only).
 #[cfg(test)]
 std::thread_local!(static DIVISIONS: core::cell::Cell<u32> = const { core::cell::Cell::new(0) });
 
@@ -26,10 +26,10 @@ pub(crate) fn div_take() -> u32 {
 }
 
 /// `n / d` rounded half away from zero, any sign of `d` (`d` != 0).
-/// Inlined, for the callers that run in a pass or whose change would shift hot code (the front
-/// end, the half-gain run, the half measure, the self-cal step). The callers that run only on
-/// an event (the generator's gain maths, the arrow-key step, the SCPI tree's number text and
-/// screen reply) call `cold::div_round`, one out-of-line copy in the slow flash.
+/// Inlined, for the callers that run in a pass or whose change would shift hot code (the front end,
+/// the half-gain run, the half measure, the self-cal step). The callers that run only on an event
+/// (the generator's gain maths, the arrow-key step, the SCPI tree's number text and screen reply)
+/// call `cold::div_round`, one out-of-line copy in the slow flash.
 #[inline(always)]
 pub fn div_round(n: i64, d: i64) -> i64 {
     #[cfg(test)]
@@ -38,12 +38,12 @@ pub fn div_round(n: i64, d: i64) -> i64 {
     if n >= 0 { (n + d / 2) / d } else { -((-n + d / 2) / d) }
 }
 
-/// Out-of-line copies for code that runs only on an event (the module name places them in the
-/// slow flash).
+/// Out-of-line copies for code that runs only on an event (the module name places them in the slow
+/// flash).
 pub mod cold {
-    /// `super::div_round` as one function. Only for callers in the slow flash that run in no
-    /// pass (the generator's gain maths in `gen`, the arrow-key step in `controls`, the SCPI
-    /// tree's `numfmt` and `screen`); a caller that also runs in a pass uses the inline
+    /// `super::div_round` as one function. Only for callers in the slow flash that run in no pass
+    /// (the generator's gain maths in `gen`, the arrow-key step in `controls`, the SCPI tree's
+    /// `numfmt` and `screen`); a caller that also runs in a pass uses the inline
     /// `super::div_round`.
     #[inline(never)]
     pub fn div_round(n: i64, d: i64) -> i64 {
@@ -211,8 +211,7 @@ mod tests {
         assert_eq!(cold::div_round(-1, 3), 0);
     }
 
-    /// Equal to the form `(2|n| + |d|) / (2|d|) * sign` (the selfcal copy it replaces) over a
-    /// sweep.
+    /// Equal to the form `(2|n| + |d|) / (2|d|) * sign` over a sweep.
     #[test]
     fn div_round_equals_the_double_numerator_form() {
         for n in -200i64..=200 {

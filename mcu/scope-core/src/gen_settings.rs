@@ -3,8 +3,8 @@
 //! them together. The screen (`ui::gen_screen::GenUi`), the SCPI tree and the console read and
 //! write this one struct (`App::gen`); none of them owns a copy. Saved form
 //! (`GenSettings::saved_bytes` / `restore`): shape, Type, frequency / period, levels, symmetry,
-//! duty, edges and load; never the output state, the modulation or a file / serial test frame
-//! Type (all power up as off / the shape). Level limits: `mcu/scope-core/README.md`, section
+//! duty, edges and load; never the output state or the modulation (both power up off); a file or
+//! serial test frame Type is not restored. Level limits: `mcu/scope-core/README.md`, section
 //! "gen_settings".
 
 use crate::decode;
@@ -64,8 +64,7 @@ impl TypeEntry {
 }
 
 /// The shape kind and the Type value (`GenSettings::type_pair`): what a refused / failed file
-/// selection can be taken
-/// back to (`type_fallback`).
+/// selection can be taken back to (`type_fallback`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TypePair {
     kind: Kind,
@@ -230,8 +229,8 @@ fn level_mv(v: i64) -> i32 {
 }
 
 impl GenSettings {
-    /// Power-on state. Out of line: run at start and on a recall only, one copy instead of one
-    /// per caller.
+    /// Power-on state. Out of line: run at start and on a recall only, one copy instead of one per
+    /// caller.
     #[inline(never)]
     pub const fn new() -> GenSettings {
         GenSettings {
@@ -598,11 +597,10 @@ impl GenSettings {
         self.modulation.set_manual(on);
     }
 
-    /// A key step of `step` units on a modulation field, the levels re-clamped; true = the
-    /// setting changed. FM keeps
-    /// the deviation inside the shape's range. The burst period has Manual below its shortest
-    /// value: a step down past
-    /// it turns Manual on; from Manual, Up goes back to the kept period and Down stays.
+    /// A key step of `step` units on a modulation field, the levels re-clamped; true = the setting
+    /// changed. FM keeps the deviation inside the shape's range. The burst period has Manual below
+    /// its shortest value: a step down past it turns Manual on; from Manual, Up goes back to the
+    /// kept period and Down stays.
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn step_mod(&mut self, f: ModField, step: i64) -> bool {
         let before = self.modulation;
@@ -696,7 +694,7 @@ impl GenSettings {
         // a file / serial test frame Type needs its file or bit rate: an Arb with one keeps the
         // power-up shape and Type. Another kind never plays its Type (it stays from the last Arb,
         // e.g. console `GEN BITS0` then `GEN SIN`): the shape restores and the Type stays the
-        // power-up one (on the unit Square came back as the power-up Sine)
+        // power-up one
         if let Some(k) = Kind::from_index(b[0]) {
             let built_in_type = b[1] < FILE_FIRST;
             if built_in_type || k != Kind::Arb {
@@ -1233,9 +1231,8 @@ mod tests {
         assert_eq!(r.get(Field::High), i64::from(r.peak_mv()));
     }
 
-    /// A non-Arb shape restores over a file / serial test frame
-    /// Type the last Arb left (console `GEN BITS0`, then `GEN SIN` / F1 / `:FUNCtion SQUare`); the
-    /// Type stays power-up.
+    /// A non-Arb shape restores over a file / serial test frame Type the last Arb left (console
+    /// `GEN BITS0`, then `GEN SIN` / F1 / `:FUNCtion SQUare`); the Type stays power-up.
     #[test]
     fn saved_shape_over_left_file_type() {
         for t in [FILE_FIRST, FILE_FIRST + 7, BITS_FIRST, TYPE_COUNT as u8 - 1] {
@@ -1550,8 +1547,8 @@ mod tests {
         assert_eq!(s.get(Field::Duty), 100);
     }
 
-    /// A Duty change that leaves no room for the edges cuts both, in their proportion; the width
-    /// on the output stays the Duty.
+    /// A Duty change that leaves no room for the edges cuts both, in their proportion; the width on
+    /// the output stays the Duty.
     #[test]
     fn pulse_duty_change_cuts_the_edges_to_the_new_room() {
         let mut s = pulse_1khz(500);
@@ -1868,8 +1865,8 @@ mod tests {
         g.keep_edit(kept, &before.freq_dependent());
     }
 
-    /// An amplitude and an offset set together at a point whose limit is lower than the one at
-    /// Go: both come back as set (not the amplitude of the point's limit with the new High).
+    /// An amplitude and an offset set together at a point whose limit is lower than the one at Go:
+    /// both come back as set (not the amplitude of the point's limit with the new High).
     #[test]
     fn give_back_keeps_an_amplitude_and_an_offset_set_at_a_lower_limit() {
         let mut g = GenSettings::new();
@@ -1931,8 +1928,8 @@ mod tests {
         assert_eq!((g.get(Field::Ampl), g.get(Field::Offset)), (4000, 300));
     }
 
-    /// Go in Sine 4000 mV at High Z (peak 2500 mV), the sweep steps once; `Some(offset)` = the
-    /// user sets the Offset after selecting DC.
+    /// Go in Sine 4000 mV at High Z (peak 2500 mV), the sweep steps once; `Some(offset)` = the user
+    /// sets the Offset after selecting DC.
     fn dc_in_the_sweep(offset: Option<i64>) -> (GenSettings, FreqDependent) {
         let mut g = GenSettings::new();
         g.set_high_z(true);

@@ -50,7 +50,7 @@ fn fft_f64(re: &mut [f64], im: &mut [f64]) {
     }
 }
 
-/// The reference model `spectrum`: dBFS per bin 0..N/2-1, floor -200.
+/// The level of each bin 0..N/2-1 in dBFS (0 = a full-scale sine on the bin centre), at least -200.
 pub fn bin_db(codes: &[i8], win: Window) -> Vec<f64> {
     let n = codes.len();
     let w = weights(n, win);
@@ -61,8 +61,8 @@ pub fn bin_db(codes: &[i8], win: Window) -> Vec<f64> {
     (0..n / 2).map(|k| (20.0 * (re[k].hypot(im[k]) / scale).log10()).max(-200.0)).collect()
 }
 
-/// The view's fold: span = B >> zoom (>= 512 bins), start <= B - span, column =
-/// (k - start) 300 / span = the max of its bins (unrounded; dB or codes).
+/// The view's fold: span = B >> zoom (>= 512 bins), start <= B - span, column = (k - start) 300 /
+/// span = the max of its bins (unrounded; dB or codes).
 pub fn fold(bins: &[f64], start: usize, zoom: u32) -> Vec<f64> {
     let b = bins.len();
     let mut span = b;

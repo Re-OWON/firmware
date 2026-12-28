@@ -1,10 +1,10 @@
 //! UART decode of a record: pure, `no_std`, no heap, fixed RAM.
-//! Two passes over the record in sample order: `decode::level::Range::add_pops` finds the
-//! threshold (50 % of the whole record's min..max, with hysteresis), then `Uart::new` and
-//! `feed_pops` per chunk (any size) list the bytes (`Kind::Data`) into the job's `EntryList`.
-//! Line model: idle high, start bit low, data LSB first, optional parity, one stop bit; every
-//! frame re-syncs on its falling edge. Framing and parity errors flag the entry.
-//! Full rules: `mcu/scope-core/src/decode/README.md`, section "uart".
+//! Two passes over the record in sample order: `decode::level::Range::add_pops` finds the threshold
+//! (50 % of the whole record's min..max, with hysteresis), then `Uart::new` and `feed_pops` per
+//! chunk (any size) list the bytes (`Kind::Data`) into the job's `EntryList`. Line model: idle
+//! high, start bit low, data LSB first, optional parity, one stop bit; every frame re-syncs on its
+//! falling edge. Framing and parity errors flag the entry. Full rules:
+//! `mcu/scope-core/src/decode/README.md`, section "uart".
 
 use crate::decode::byte::ByteSampler;
 use crate::decode::level::{CfgError, Threshold};
@@ -157,7 +157,7 @@ mod tests {
     // 001.
     const V4: &str = "1111 0 0101111 1 11 0 1101001 1 1111";
 
-    /// An idle-low (RS-232 level) line carrying 55 A7 (8N1, every level swapped) read through CH
+    /// An idle-low (RS232 level) line carrying 55 A7 (8N1, every level swapped) read through CH
     /// Invert On. fe.rs `Channel::invert` negates the ADC samples (every reader of the record sees
     /// the negated trace) and the decoder holds no polarity of its own (a record of codes, 50 %
     /// threshold), so the negated codes decode as the normal line and the un-negated record (Invert
@@ -442,8 +442,8 @@ mod tests {
         ((n, e[..n].iter().map(|e| e.byte()).collect()), e.to_vec())
     }
 
-    /// The same starts with `wait_idle` list no mis-framed byte; the first entry is the first
-    /// frame after the burst's idle gap (pattern bit 96 + 16), every later frame is listed.
+    /// The same starts with `wait_idle` list no mis-framed byte; the first entry is the first frame
+    /// after the burst's idle gap (pattern bit 96 + 16), every later frame is listed.
     #[test]
     fn wait_idle_drops_the_misframed_bytes() {
         let p = &crate::decode::patterns::PATTERNS[0];

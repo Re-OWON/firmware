@@ -10,9 +10,9 @@ use crate::decode::menu::{self as menu, DecodeOptions, TriggerProtocol};
 use crate::decode::uart::{Bits, Parity};
 use crate::measure::CLOCK_HZ;
 
-// The rows 0x40 / 0x44 / 0x48 are the generated `regs::SER_PATTERN` / `SER_MASK` / `SER_CFG`
-// (`fpga/hds307s` module `rows_trigser`).
-/// `trig_type` value of the serial trigger (reg 0x3F [2:0]).
+// The rows are the generated `regs::SER_PATTERN` / `SER_MASK` / `SER_CFG` (`fpga/hds307s` module
+// `rows_trigser`).
+/// `trig_type` value of the serial trigger (row `regs::TRIG_TYPE`).
 pub const TRIG_TYPE_SERIAL: u8 = 6;
 /// `ser_cfg` [7:6].
 pub const MODE_ASYNC: u16 = 0;
@@ -48,12 +48,11 @@ const _: () = {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SerialValue {
     /// CAN: the identifier (11 bits, 29 with `ext`); I2C: the 7-bit address; LIN: the ID 0..63;
-    /// UART, DMX, Modbus, 1-Wire, NEC: the (first) byte; SPI: the word. Extra high bits are
-    /// ignored.
+    /// UART, Modbus, DMX: the (first) byte; SPI: the word. Extra high bits are ignored.
     pub id: u32,
     /// CAN: `id` is a 29-bit extended identifier.
     pub ext: bool,
-    /// CAN: data byte 1; UART: byte 2; I2C: the first data byte. None = not compared.
+    /// CAN: data byte 1; UART, Modbus: byte 2; I2C: the first data byte. None = not compared.
     pub data: Option<u8>,
     /// I2C: the R/W bit.
     pub rw: ReadWrite,
@@ -73,13 +72,13 @@ pub enum ReadWrite {
 /// The programmed values of one serial trigger.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SerialRows {
-    /// 0x40-0x43.
+    /// `regs::SER_PATTERN`.
     pub pattern: u64,
-    /// 0x44-0x47.
+    /// `regs::SER_MASK`.
     pub mask: u64,
-    /// 0x48.
+    /// `regs::SER_CFG`.
     pub cfg: u16,
-    /// trig_time (0x39 / 0x3A): the bit period in 8 ns clocks (async), 0 for I2C and SPI.
+    /// `regs::TRIG_TIME`: the bit period in 8 ns clocks (async), 0 for I2C and SPI.
     pub period: u32,
     /// trig_slope: the start edge is rising (CAN) or falling (everything else).
     pub rising: bool,
@@ -230,9 +229,8 @@ pub fn trigger_rows(o: DecodeOptions, v: SerialValue) -> SerialRows {
 }
 
 /// The one-frame rows of the decode setup `o` triggering on `value` (UART: the data byte, LIN: the
-/// ID 0..63, CAN: the
-/// standard ID, I2C: the address byte (address << 1 | R/W), SPI: the data word; extra high bits
-/// are ignored).
+/// ID 0..63, CAN: the standard ID, I2C: the address byte (address << 1 | R/W), SPI: the data word;
+/// extra high bits are ignored).
 pub fn serial_rows(o: DecodeOptions, value: u16) -> SerialRows {
     let i2c = o.protocol == menu::Protocol::I2c;
     let v = SerialValue {
@@ -863,8 +861,8 @@ mod tests {
         .collect()
     }
 
-    /// UART byte 1 + byte 2 at 7N1 / 8N1 / 8E1 across a 3-bit gap (-+ 2 %, K = 1), byte 2 wrong
-    /// and the pair of bytes 2 + 3 (a hit: the engine compares every byte with the one before it).
+    /// UART byte 1 + byte 2 at 7N1 / 8N1 / 8E1 across a 3-bit gap (-+ 2 %, K = 1), byte 2 wrong and
+    /// the pair of bytes 2 + 3 (a hit: the engine compares every byte with the one before it).
     fn uart_pair_cases() -> Vec<Case> {
         let mut cases = Vec::new();
         for (bits, parity, tag) in [(1u8, 0u8, "7n1"), (0, 0, "8n1"), (0, 1, "8e1")] {
@@ -1017,12 +1015,12 @@ mod tests {
         }
     }
 
-    /// The type 6 stimulus of the FPGA trigger reference testbench (which reads the file,
-    /// replays it on its counter-exact engine model and the RTL, and requires these hits). The
-    /// cases are those of `uart_lin_cases`, `can_std_cases`, `can_ext_cases`, `uart_pair_cases`
-    /// and `i2c_cases`; DUAL (1 sample / clock, lane a) and SINGLE (2 samples / clock, lanes a b)
-    /// for the one-lane cases; levels +-100. Expected hits from `async_hits` / `i2c_hits`.
-    /// Writes testdata/trigger_serial.txt when its content changed.
+    /// The type 6 stimulus of the FPGA trigger reference testbench (which reads the file, replays
+    /// it on its counter-exact engine model and the RTL, and requires these hits). The cases are
+    /// those of `uart_lin_cases`, `can_std_cases`, `can_ext_cases`, `uart_pair_cases` and
+    /// `i2c_cases`; DUAL (1 sample / clock, lane a) and SINGLE (2 samples / clock, lanes a b) for
+    /// the one-lane cases; levels +-100. Expected hits from `async_hits` / `i2c_hits`. Writes
+    /// testdata/trigger_serial.txt when its content changed.
     #[test]
     fn serial_trigger_vectors() {
         let mut cases = uart_lin_cases();

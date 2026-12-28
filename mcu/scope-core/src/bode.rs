@@ -3,14 +3,14 @@
 //! lane at a fixed range (no autoscale). Ratio only: the plot is CH2 against CH1, whatever the
 //! generator's own level; a point above the generator shape's limit (`gen::Shape::max_uhz`) ends
 //! the sweep. Menu: Measure > Bode (Start, Stop, Points, Go); the app runs it (`app::bode`), this
-//! module is the plan. Which points count and which are gaps: `mcu/scope-core/README.md`,
-//! section "bode".
+//! module is the plan. Which points count and which are gaps: `mcu/scope-core/README.md`, section
+//! "bode".
 
 use crate::gen_settings::{FreqDependent, GenSettings};
 
 /// The Start options (Hz; the menu's Start item).
 pub const START_HZ: [u32; 5] = [10, 100, 1_000, 10_000, 100_000];
-/// The Stop options (Hz; the last = the generator's sine limit).
+/// The Stop options (Hz; the last = `MAX_HZ`).
 pub const STOP_HZ: [u32; 6] = [1_000, 10_000, 100_000, 1_000_000, 10_000_000, MAX_HZ];
 /// The Points options: each divides the 300 trace columns (one point = 300 / n columns).
 pub const POINTS: [u16; 4] = [50, 100, 150, 300];
@@ -64,7 +64,8 @@ pub fn freq_uhz(start_hz: u32, stop_hz: u32, n: u16, i: u16) -> u64 {
         return u64::from(stop_hz) * 1_000_000;
     }
     let ratio = stop_hz as f32 / start_hz as f32;
-    // f32 (no double arithmetic in the image): whole Hz and the fraction in uHz
+    // f32 (no double arithmetic in the image): above 16.7 MHz it holds even Hz only, fine for a
+    // plot over log-spaced points
     let hz = start_hz as f32 * libm::expf(f32::from(i) / f32::from(n - 1) * libm::logf(ratio));
     let whole = hz as u32;
     u64::from(whole) * 1_000_000 + u64::from(((hz - whole as f32) * 1e6) as u32)

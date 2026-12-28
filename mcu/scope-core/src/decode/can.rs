@@ -1,7 +1,7 @@
 //! CAN decode of a record, single-ended CAN_H: high = dominant (logical 0), low = recessive (1).
 //! One lane (the `Input` channel); the bit rate is the Baud item read as `decode::menu::CAN_RATES`.
 //! A frame starts at a recessive-to-dominant edge after 9.5 recessive bit times; every later such
-//! edge re-sets the bit clock. Stuffing and the CRC-15 are checked from SOF to the CRC sequence.
+//! edge re-sets the bit clock. Stuffing and the CRC15 are checked from SOF to the CRC sequence.
 //! Entries: `Id`, `Control`, `Data` per byte, `Check`, `Ack`; a failed frame is one `Error` entry,
 //! and an FD frame is not decoded.
 //! Full rules: `mcu/scope-core/src/decode/README.md`, section "can".
@@ -10,7 +10,7 @@ use crate::decode::list::{Entry, EntryList, Fault, Kind};
 use crate::decode::{self, menu::DecodeOptions};
 use crate::meas_stream::{code, v2};
 
-/// CRC-15 generator polynomial (x^15 + x^14 + x^10 + x^8 + x^7 + x^4 + x^3 + 1; the pattern
+/// CRC15 generator polynomial (x^15 + x^14 + x^10 + x^8 + x^7 + x^4 + x^3 + 1; the pattern
 /// generator shares it).
 pub const POLY: u16 = 0x4599;
 /// Recessive half bit times before a SOF edge: 9.5 bits. A frame may start after 10 (ACK delimiter,
@@ -362,8 +362,8 @@ mod tests {
     use std::vec;
     use std::vec::Vec;
 
-    /// A frame to build: the head bits are the test's own; CRC and stuffing come from the
-    /// const builder of decode::patterns.
+    /// A frame to build: the head bits are the test's own; CRC and stuffing come from the const
+    /// builder of decode::patterns.
     #[derive(Clone)]
     struct Frame {
         id: u32,
@@ -760,7 +760,7 @@ mod tests {
         assert!(Can::new(opts(7), 3_000_000, t).is_ok());
     }
 
-    /// FNV-1a over the `Debug` text of every entry: kind, start, end, value and fault of each.
+    /// FNV1a over the `Debug` text of every entry: kind, start, end, value and fault of each.
     fn entries_hash(e: &[Entry]) -> u64 {
         let mut h = 0xcbf2_9ce4_8422_2325_u64;
         for b in std::format!("{e:?}").bytes() {
@@ -769,8 +769,8 @@ mod tests {
         h
     }
 
-    /// Pins the whole result (positions included, not only kind / value / fault) of `bit`
-    /// over every frame kind and fault of the table, so a restructuring cannot move one.
+    /// Pins the whole result (positions included, not only kind / value / fault) of `bit` over
+    /// every frame kind and fault of the table, so a restructuring cannot move one.
     #[test]
     fn entries_of_every_case_are_pinned() {
         let mut crc_bad = Frame::std(0x2A5, &[0xC3, 0x3C]);

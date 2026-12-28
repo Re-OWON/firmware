@@ -1,5 +1,5 @@
-//! Level-edge tracker shared by the timing decoders (1-Wire, NEC, WS2812, DALI): the Schmitt
-//! level of the input lane (decode::level `Threshold`) and the runs between the level changes, in
+//! Level-edge tracker shared by the timing decoders (1-Wire, NEC, WS2812, DALI): the Schmitt level
+//! of the input lane (decode::level `Threshold`) and the runs between the level changes, in
 //! samples; `us` converts a run to microseconds. Pure, `no_std`, 20 B.
 use crate::decode::level::{CfgError, Threshold};
 use crate::meas_stream::{code, v2};
@@ -63,8 +63,8 @@ impl Edges {
         u64::from(n) * 1_000_000_000 / u64::from(self.rate)
     }
 
-    /// The shortest run, in samples, longer than `us` microseconds: `us(n) > us` exactly from
-    /// `n` on, so a per-sample test can compare samples and skip the division.
+    /// The shortest run, in samples, longer than `us` microseconds: `us(n) > us` exactly from `n`
+    /// on, so a per-sample test can compare samples and skip the division.
     pub(crate) fn run_over(&self, us: u64) -> u32 {
         ((us + 1) * u64::from(self.rate)).div_ceil(1_000_000).min(u64::from(u32::MAX)) as u32
     }

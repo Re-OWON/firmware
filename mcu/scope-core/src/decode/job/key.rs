@@ -10,9 +10,9 @@ mod cold;
 
 /// Live pre-roll bound, samples before the window read in RUN: 2 TIMING_CHUNK_POPS steps, counted
 /// in the LIVE_DECODE_MAX read (the read time stays bounded: a window over 7168 samples decodes
-/// 1024 fewer of them; a shorter one reads up to 1024 more). It reaches 34 frames before the
-/// window at 3 samples per bit (the decodable minimum), 1 frame at 9600 Bd and 1 MS/s; a pre-roll
-/// that does not reach an idle gap drops the leading rows (`Key::starts_inside`).
+/// 1024 fewer of them; a shorter one reads up to 1024 more). It reaches 34 frames before the window
+/// at 3 samples per bit (the decodable minimum), 1 frame at 9600 Bd and 1 MS/s; a pre-roll that
+/// does not reach an idle gap drops the leading rows (`Key::starts_inside`).
 pub(super) const LIVE_PREROLL: u32 = 1024;
 
 /// The lanes a take pops.
@@ -41,8 +41,8 @@ pub struct Key {
     /// Decode options without the Format field (Format changes only the text drawn).
     pub options: PackedOptions,
     pub reads: Reads,
-    /// Record sample rate in quarter samples/s, exact: every acquisition rate is a multiple of
-    /// 0.25 S/s (`AcqDerived::rate_milli_sps`, 0.25 S/s up to 250 MS/s = 1e9 quarters; test
+    /// Record sample rate in quarter samples/s, exact: every acquisition rate is a multiple of 0.25
+    /// S/s (`AcqDerived::rate_milli_sps`, 0.25 S/s up to 250 MS/s = 1e9 quarters; test
     /// `held_key_rate_is_the_exact_acquisition_rate`); a u64 in milli-S/s would grow the job.
     pub rate_quarter_sps: u32,
     /// The record runs (RUN): each decode read is a run's, at most take::LIVE_DECODE_MAX samples,
@@ -52,8 +52,8 @@ pub struct Key {
 }
 
 impl Key {
-    /// The options as a key holds them: the Format item only shows the entries, it decodes none
-    /// of them.
+    /// The options as a key holds them: the Format item only shows the entries, it decodes none of
+    /// them.
     pub fn pack_options(options: DecodeOptions) -> PackedOptions {
         PackedOptions::new(DecodeItem::Format.put(options, 0))
     }
@@ -85,8 +85,8 @@ impl Key {
         self.rate_quarter_sps / 4
     }
 
-    /// The window and the exact rate of the key (`job::window_part_of`): the part of a window
-    /// key that a time base, position or depth set changes.
+    /// The window and the exact rate of the key (`job::window_part_of`): the part of a window key
+    /// that a time base, position or depth set changes.
     pub fn window_part(&self) -> (Reads, u64) {
         (self.reads, self.rate_milli_sps())
     }

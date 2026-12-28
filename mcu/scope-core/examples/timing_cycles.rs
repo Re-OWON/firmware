@@ -38,7 +38,7 @@ mod thumb {
     const MAX_POPS: usize = 16384;
     static mut POPS: [[u16; MAX_POPS]; 2] = [[0; MAX_POPS]; 2];
 
-    /// sin(2 pi num / den) in Q14 (Bhaskara's rational form, <= 0.2 % off: the shape only matters).
+    /// sin(2 pi num / den) in Q14 (Bhaskara's approximation: only the rough shape matters here).
     fn sin_q14(num: u32, den: u32) -> i32 {
         let ph = (num % den) as i64;
         let (half, neg) = (den as i64, 2 * ph >= den as i64);
@@ -103,8 +103,8 @@ mod thumb {
                 let (mut lo, mut hi) = (i32::MAX, i32::MIN);
                 for s in 0..8u32 {
                     lcg = lcg.wrapping_mul(1664525).wrapping_add(1013904223);
-                    // sub-sample s of the pair's two nominal steps: phase (2 j + s / 4) pops = (8
-                    // j + s) / (4 period)
+                    // sub-sample s of the pair's two nominal steps: phase (2 j + s / 4) pops = (8 j
+                    // + s) / (4 period)
                     let v = (amp * sin_q14(8 * j as u32 + s + 4 * period - late, 4 * period) >> 14)
                         + off
                         + (lcg >> 30) as i32

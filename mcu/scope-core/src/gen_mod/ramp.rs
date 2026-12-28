@@ -14,12 +14,11 @@ const SEGMENTS: core::ops::RangeInclusive<u32> = 64..=128;
 /// DAC clocks of one tick: the ramp needs 8 to prepare the next one, the row holds 16 bits.
 const TICK_CLOCKS_MIN: u32 = 8;
 const TICK_CLOCKS_MAX: u32 = 1 << 16;
-/// Fewest ticks in a period: with fewer than 390 the step slope of FM with 15 MHz deviation
-/// leaves its word.
+/// Fewest ticks in a period: with fewer than 390 the step slope of FM with 15 MHz deviation leaves
+/// its word.
 const PERIOD_TICKS_MIN: u32 = 500;
-/// Ticks per segment of a slow modulation; twice as many above `LONG_PERIOD`, where the tick
-/// would leave its 16 bits. More ticks add rounding error to a segment end (half a slope unit per
-/// tick).
+/// Ticks per segment of a slow modulation; twice as many above `LONG_PERIOD`, where the tick would
+/// leave its 16 bits. More ticks add rounding error to a segment end (half a slope unit per tick).
 const TICKS: u32 = 1000;
 const LONG_PERIOD: u64 = 6_400_000_000;
 /// Tick counts tried per segment count.
@@ -156,8 +155,8 @@ impl RampTable {
 }
 
 /// The slope per tick that brings `value` to `target` in `ticks` ticks, held inside a signed word
-/// of `bits` bits. What rounding or the word leaves over stays in `value` and so goes into the
-/// next slope.
+/// of `bits` bits. What rounding or the word leaves over stays in `value` and so goes into the next
+/// slope.
 fn slope(value: &mut i64, target: i64, ticks: u32, bits: u32) -> i64 {
     #[cfg(test)]
     crate::num::div_hit(1);

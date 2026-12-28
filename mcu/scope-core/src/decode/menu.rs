@@ -977,8 +977,7 @@ mod tests {
         assert_eq!(bus_rate(o), 0);
     }
 
-    /// RGBW LEDs = NEC field + bits 13 and 14; a stored word without them reads as RGB
-    /// LEDs.
+    /// RGBW LEDs = NEC field + bits 13 and 14; a stored word without them reads as RGB LEDs.
     #[test]
     fn rgbw_leds_are_the_nec_field_with_bits_13_and_14() {
         for (word, p) in

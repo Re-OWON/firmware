@@ -2,8 +2,8 @@
 //! direct correlation) of a record lane at a known frequency, the generator's. It runs inside the
 //! measure take's read 0 (`meas_stream::LevelHistogram::with_tone`: the same pops, no sample copy,
 //! no new buffer), so CH1 and CH2 of one shown record each give one complex bin; gain, phase and
-//! delay are ratios of the two bins. Integer-only arithmetic with the FFT's Q15 sine table, so
-//! host and target sums are bit-identical. The correlation, the whole-period rule and the limits
+//! delay are ratios of the two bins. Integer-only arithmetic with the FFT's Q15 sine table, so host
+//! and target sums are bit-identical. The correlation, the whole-period rule and the limits
 //! (`Cfg::of`): `mcu/scope-core/README.md`, section "tone".
 
 use crate::fft_mcu::{QN, cos_q, sin_q};
@@ -119,9 +119,9 @@ impl Acc {
 
     /// The bin without the share of the DC level `mean` (codes), once all `len` samples were added
     /// (None = a short read). A period rarely ends on a sample, so a DC level m leaves m x S in the
-    /// sum: S = sum of e^(-j t n) over `len` samples = e^(j (t - d) / 2) sin(d / 2) / sin(t / 2),
-    /// t = the angle of one step, d = that of `len` steps past the whole turns. |S| <= 1, but
-    /// m = 75 codes against a tone of 1 code in 1500 samples is up to 1 dB or 6 degrees.
+    /// sum: S = sum of e^(-j t n) over `len` samples = e^(j (t - d) / 2) sin(d / 2) / sin(t / 2), t
+    /// = the angle of one step, d = that of `len` steps past the whole turns. |S| <= 1, but m = 75
+    /// codes against a tone of 1 code in 1500 samples is up to 1 dB or 6 degrees.
     // cold (once per lane and take): mcu/README.md, flash placement; kept out of the hot
     // LevelHistogram::finish.
     #[inline(never)]
@@ -147,9 +147,8 @@ impl Acc {
     }
 }
 
-/// Both bins of one record at one tone, each with its scale (uV per code at the probe tip: V/div x
-/// probe / codes per div); None = a missing bin, bins of different tones / lengths, or a tone below
-/// MIN_MAG2.
+/// Both bins of one record at one tone; None = a missing bin, bins of different tones / lengths, or
+/// a tone below MIN_MAG2.
 fn pair(a: Option<Bin>, b: Option<Bin>) -> Option<(Bin, Bin)> {
     let (a, b) = (a?, b?);
     (a.step == b.step && a.mag2() >= MIN_MAG2 && b.mag2() >= MIN_MAG2).then_some((a, b))
@@ -159,9 +158,8 @@ fn pair(a: Option<Bin>, b: Option<Bin>) -> Option<(Bin, Bin)> {
 /// of each channel.
 pub fn gain_mdb(ch1: Option<Bin>, ch2: Option<Bin>, scale: [u64; 2]) -> Option<i32> {
     let (a, b) = pair(ch1, ch2)?;
-    // 20 log10(r) = 10 log10(r^2): the squares, no square root
-    // scale = V/div (up to 1e7 uV) x probe (up to 1000) = 1e10: past u32, so no u32 clamp; the
-    // scale ratio first (f32)
+    // 20 log10(r) = 10 log10(r^2): the squares, no square root scale = V/div (up to 1e7 uV) x probe
+    // (up to 1000) = 1e10: past u32, so no u32 clamp; the scale ratio first (f32)
     let [ka, kb] = scale.map(|k| k.max(1) as f32);
     let kr = kb / ka;
     let ratio2 = (b.mag2() / a.mag2()) * (kr * kr);
@@ -323,10 +321,9 @@ mod tests {
         assert_eq!(phase_mdeg(tone, other), None, "two tones");
     }
 
-    /// The tone floor sits at |X| = 4096 (Q15 codes per
-    /// sample, `MIN_MAG2`; a tone of one code reads 16411): a
-    /// bin just under it on either lane reads no gain or phase, one just over it on both does (a
-    /// lower floor would show a value from noise).
+    /// The tone floor sits at |X| = 4096 (Q15 codes per sample, `MIN_MAG2`; a tone of one code
+    /// reads 16411): a bin just under it on either lane reads no gain or phase, one just over it on
+    /// both does (a lower floor would show a value from noise).
     #[test]
     fn the_tone_floor_is_4096() {
         let step = core::num::NonZeroU32::new(1000).unwrap();

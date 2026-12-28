@@ -14,8 +14,8 @@ use crate::decode::{
 use crate::focus::{AcqChoices, coerce_depth, fft_depth};
 use crate::setup::Setup;
 
-// The option indices of the items `choices` reads, in the order of each item's option list (the
-// 0 / 1 of a two-state item says which option is the one named here).
+// The option indices of the items `choices` reads, in the order of each item's option list (the 0 /
+// 1 of a two-state item says which option is the one named here).
 /// Switch (On, Off): On.
 pub(super) const SWITCH_ON: u8 = 0;
 /// Bandwidth (Full, 20MHz): 20MHz.
@@ -82,9 +82,9 @@ pub(super) fn choices(values: &[u8; SETTINGS]) -> crate::focus::MenuChoices {
 }
 
 /// The serial trigger value of the menu values (`UserSettings::choices` gives it its protocol
-/// meaning): digits 0..2,
-/// with ID Ext also digits 3..7 (29 bits); 0 unless the Mode is Serial (the Setup keeps one
-/// Edge-identical trigger for every other mode, so a changed nibble restarts nothing there).
+/// meaning): digits 0..2, with ID Ext also digits 3..7 (29 bits); 0 unless the Mode is Serial (the
+/// Setup keeps one Edge-identical trigger for every other mode, so a changed nibble restarts
+/// nothing there).
 // cold: runs per key press, SCPI message or settings load, never per pass
 #[cfg_attr(target_os = "none", optimize(size))]
 pub(super) fn serial_value(values: &[u8; SETTINGS]) -> u32 {
@@ -111,12 +111,11 @@ const SERIAL_DIGITS: [Setting; 8] = {
     ]
 };
 
-/// The top of the serial trigger ID / value of the decode protocol: CAN ID 0x7FF (Std) /
-/// 0x1FFFFFFF (`ext`: ID Ext on), LIN ID 63, I2C 7-bit address 127, SPI 255, UART 255 with Bits 8
-/// and 127 with Bits 7 (`decode::menu::config`: a Modbus byte has 8 bits whatever Bits
-/// says). The trigger matches these bits;
-/// `UserSettings::normalize` keeps the Digit items inside them and `:TRIGger:SERial:DATA`
-/// refuses a value above.
+/// The top of the serial trigger ID / value of the decode protocol: CAN ID 0x7FF (Std) / 0x1FFFFFFF
+/// (`ext`: ID Ext on), LIN ID 63, I2C 7-bit address 127, SPI 255, UART 255 with Bits 8 and 127 with
+/// Bits 7 (`decode::menu::config`: a Modbus byte has 8 bits whatever Bits says). The trigger
+/// matches these bits; `UserSettings::normalize` keeps the Digit items inside them and
+/// `:TRIGger:SERial:DATA` refuses a value above.
 pub fn serial_data_top(decode: DecodeOptions, ext: bool) -> u32 {
     use decode::menu::TriggerProtocol as P;
     match decode.protocol.trigger() {
@@ -168,9 +167,9 @@ pub fn coerce_length(values: &mut [u8; SETTINGS], math: bool) -> bool {
 }
 
 /// The serial trigger can run for `decode`: a protocol without a trigger byte (1-Wire, NEC, ..) not
-/// while it is decoded (with decode off the trigger's Protocol item shows UART for it, and
-/// UART it is). The one-lane protocols need no second channel; I2C / SPI take the other channel as
-/// the clock, so both have to be acquired (`acq_on`: Math acquires a channel whose Switch is Off).
+/// while it is decoded (with decode off the trigger's Protocol item shows UART for it, and UART it
+/// is). The one-lane protocols need no second channel; I2C / SPI take the other channel as the
+/// clock, so both have to be acquired (`acq_on`: Math acquires a channel whose Switch is Off).
 pub(super) fn serial_trigger_ok(acq_on: [bool; 2], decode: DecodeOptions) -> bool {
     if decode.on && !decode.protocol.has_trigger_byte() {
         return false;
@@ -178,8 +177,8 @@ pub(super) fn serial_trigger_ok(acq_on: [bool; 2], decode: DecodeOptions) -> boo
     !decode.protocol.two_lanes() || acq_on == [true; 2]
 }
 
-/// Mode Serial that cannot run (`serial_trigger_ok`) is stored as Edge: refused, as 64K
-/// is (`coerce_length`). true = changed.
+/// Mode Serial that cannot run (`serial_trigger_ok`) is stored as Edge: refused, as 64K is
+/// (`coerce_length`). true = changed.
 pub(super) fn coerce_serial(u: &mut UserSettings) -> bool {
     let bad = u.values[Setting::TriggerType as usize] == crate::acq::TrigKind::Serial as u8
         && !u.serial_allowed();
@@ -192,7 +191,7 @@ pub(super) fn coerce_serial(u: &mut UserSettings) -> bool {
 /// The setting values as the saved-settings record holds them (current state and S1..S8): the
 /// runtime-only settings at 0. Reference > Display mirrors what the FPGA REF layer shows now
 /// (refs::RefShown, every slot Off at boot), so a stored 1 would only make every Display toggle /
-/// Save -> Reference and the boot after a Display-On session queue an NSETUP.BIN write . The index
+/// Save -> Reference and the boot after a Display-On session queue an NSETUP.BIN write. The index
 /// stays in the record (menu value count M and the format version unchanged), so records written
 /// with Display On still load; the loader replaces the value anyway (sync_menu). Measure Source
 /// Math (`MEASURE_SOURCE_MATH`) is saved as CH1, like the Math item it needs (runtime only):
@@ -209,10 +208,10 @@ pub fn saved_form(mut values: [u8; SETTINGS]) -> [u8; SETTINGS] {
     values
 }
 
-/// The choices into the acquisition Setup: the one place the Setup's menu fields come from
-/// (the record depth is the FFT size while the FFT view is on; the menu's depth comes back when the
-/// view is off). Positions, levels and the timebase are untouched (app::controls::apply_menu clamps
-/// them after this).
+/// The choices into the acquisition Setup: the one place the Setup's menu fields come from (the
+/// record depth is the FFT size while the FFT view is on; the menu's depth comes back when the view
+/// is off). Positions, levels and the timebase are untouched (app::controls::apply_menu clamps them
+/// after this).
 pub fn put_choices(s: &mut Setup, c: &AcqChoices) {
     let AcqChoices { menu: m, runtime } = c;
     for ch in 0..2 {

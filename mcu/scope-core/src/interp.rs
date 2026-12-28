@@ -1,10 +1,9 @@
 //! Read-out interpolation on the MCU: the FPGA has no read-out interpolation, the MCU does it.
-//! Bit-exact model of the FPGA resampler's interpolation mode: `ratio` outputs per input, 8-tap
-//! Lanczos-4 polyphase, 16 phases, coefficients normalised to 2^14 per phase. A window holds w[0]
-//! oldest .. w[7] newest; the outputs of a window lie between w[3] and w[4], output k at
-//! w[3] + phase/16, phase = floor(16 k / ratio). Value = clamp(round_half_up(sum c * w / 2^14),
-//! -128, 127). Index rules and the resampler's stages: `mcu/scope-core/README.md`, section
-//! "interp".
+//! `ratio` outputs per input, 8-tap Lanczos-4 polyphase, 16 phases, coefficients normalised to 2^14
+//! per phase. A window holds w[0] oldest .. w[7] newest; the outputs of a window lie between w[3]
+//! and w[4], output k at w[3] + phase/16, phase = floor(16 k / ratio). Value =
+//! clamp(round_half_up(sum c * w / 2^14), -128, 127). Index rules: `mcu/scope-core/README.md`,
+//! section "interp".
 
 /// Taps per output.
 pub const TAPS: usize = 8;
@@ -14,8 +13,7 @@ pub const PHASES: u32 = 16;
 pub const COEF_FRAC: u32 = 14;
 
 /// Lanczos-4 coefficients per phase (tap t at distance (t - 3) - phase / 16; every row sums to
-/// 2^14). Generated from the Lanczos table, checked against it by the host vectors
-/// (interp_vec.txt).
+/// 2^14). The test `rtl_vectors_bit_exact` holds the outputs these rows give (interp_vec.txt).
 pub const COEF: [[i16; TAPS]; PHASES as usize] = [
     [0, 0, 0, 16384, 0, 0, 0, 0],
     [-93, 304, -850, 16271, 990, -345, 111, -4],
@@ -131,9 +129,10 @@ mod tests {
         }
     }
 
-    /// Vectors of the emitted RTL (recorded from the removed FPGA INTERP Resampler, testbench
-    /// tb_interp.v deleted, 22 ratios 1..250 incl. the > 31 step path, clamp at full-scale squares,
-    /// backpressure runs): `R <ratio> N <n>` / `I <hex x n>` / `O <hex x (n-7)*ratio>`.
+    /// Every output equals the recorded vector file bit for bit: 22 ratios from 1 to 250, each over
+    /// 96 inputs with a full-scale square, whose overshoot reaches both clamp limits from ratio 2
+    /// on. One run of the file, n inputs: `R <ratio> N <n>` / `I <hex x n>` / `O <hex x (n - 7) *
+    /// ratio>`.
     #[test]
     fn rtl_vectors_bit_exact() {
         let txt = include_str!("testdata/interp_vec.txt");
@@ -178,8 +177,8 @@ mod tests {
         assert_eq!(o, x[3..x.len() - 4]);
     }
 
-    /// The closed-form phase equals the RTL's Bresenham step (q, rem) = divmod(16, r) (r > 31: (0,
-    /// 16)).
+    /// The closed-form phase equals a Bresenham counter that steps by 16 / r per output: (q, rem) =
+    /// divmod(16, r), which is (0, 16) for r > 31.
     #[test]
     fn phase_is_bresenham() {
         for r in 1..=300u16 {

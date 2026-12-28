@@ -1,8 +1,8 @@
 //! Random-input test: each protocol decoder (decode::uart / i2c / spi / can / lin / dmx / onewire /
-//! nec / modbus / ws2812 / dali, built as decode::job::Decoder::new builds them) on
-//! random records: random options, sample rate, thresholds and chunking, records of random runs
-//! (idle, bit-like, long) and pure noise. Never a panic, the list never passes MAX_ENTRIES, every
-//! entry renders in every format.
+//! nec / modbus / ws2812 / dali, built as decode::job::Decoder::new builds them) on random records:
+//! random options, sample rate, thresholds and chunking, records of random runs (idle, bit-like,
+//! long) and pure noise. Never a panic, the list never passes MAX_ENTRIES, every entry renders in
+//! every format.
 use crate::decode::can::Can;
 use crate::decode::dali::Dali;
 use crate::decode::dmx::Dmx;

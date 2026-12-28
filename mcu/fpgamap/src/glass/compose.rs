@@ -1,7 +1,7 @@
 //! The MCU's own model of the FPGA composite picture (no progress bar), used by `trace_compare`
 //! (the screenshot trace check) and the console take-run render; the screenshot BMP itself comes
-//! from the FPGA read-back (registers 0x60-0x64). Layer order: overlay code (not the key) > XY dot
-//! > CH1 span > CH2 span > REF > graticule > black; the graticule geometry and the REF rule are in
+//! from the FPGA read-back (registers 0x60-0x64). Layers, top first: overlay code (not the key), XY
+//! dot, CH1 span, CH2 span, REF, graticule, black; the graticule geometry and the REF rule are in
 //! README.md. Not drawn here: the XY plane, which the FPGA composes under the overlay
 //! (fpga/hds307s/compose), so a host re-render lacks it (TODO: a host XY plane, when a test needs
 //! the full picture).

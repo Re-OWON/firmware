@@ -1,10 +1,10 @@
-//! Bit patterns of the decode test stimulus: one constant table used by both the generator's
-//! test-only "bit pattern" shape (console `GEN BITS<p> ...`, `fpgamap::gen` `Shape::Bits`) and
-//! the host decoder tests, so a decoder is checked against exactly what the generator plays.
-//! A `Pattern` is a line-level bit sequence of `nbits` bits with its bit rate; its decoded meaning
+//! Bit patterns of the decode test stimulus: one constant table used by both the generator's "bit
+//! pattern" shape (`gen::Shape::Bits`: serial test frame Types, console `GEN BITS<p> ...`) and the
+//! host decoder tests, so a decoder is checked against exactly what the generator plays. A
+//! `Pattern` is a line-level bit sequence of `nbits` bits with its bit rate; its decoded meaning
 //! (`Meaning`, `MEANINGS[p]`) is read by host tests and the dump example only, so the image holds
-//! none of it. Line levels, stuffing, CRC and checksums per protocol, and how the generator
-//! renders a pattern: `mcu/scope-core/src/decode/README.md`, section "patterns".
+//! none of it. Line levels, stuffing, CRC and checksums per protocol, and how the generator renders
+//! a pattern: `mcu/scope-core/src/decode/README.md`, section "patterns".
 
 /// Protocol of a pattern.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -44,7 +44,7 @@ pub struct Meaning {
     pub checksum: u8,
     /// LIN: the transmitted checksum is the correct one.
     pub checksum_ok: bool,
-    /// CAN CRC-15 as transmitted, 0 otherwise.
+    /// CAN CRC15 as transmitted, 0 otherwise.
     pub crc: u16,
     /// CAN: the transmitted CRC is the correct one.
     pub crc_ok: bool,
@@ -118,8 +118,8 @@ pub const MEANINGS: [Meaning; BUILT.len()] = {
 
 // ---- construction (const) ----
 
-/// The one builder of the pattern lines (the host test builders of `decode::can` and
-/// `serial_rows` call it too).
+/// The one builder of the pattern lines (the host test builders of `decode::can` and `serial_rows`
+/// call it too).
 #[derive(Clone, Copy)]
 pub(crate) struct Bits {
     pub(crate) n: u16,
@@ -236,7 +236,7 @@ const fn lin_pattern(name: &'static str, good: bool) -> Built {
     }
 }
 
-/// CAN CRC-15 of the logical bits (bit-serial shift register, polynomial 0x4599).
+/// CAN CRC15 of the logical bits (bit-serial shift register, polynomial 0x4599).
 pub(crate) const fn can_crc(bits: &Bits) -> u16 {
     let mut crc: u16 = 0;
     let mut k = 0;
@@ -345,7 +345,7 @@ mod tests {
         !(s as u8)
     }
 
-    /// Independent CRC-15: polynomial long division of (bits x^15) by the generator of ISO 11898
+    /// Independent CRC15: polynomial long division of (bits x^15) by the generator of ISO 11898
     /// (x^15 + x^14 + x^10 + x^8 + x^7 + x^4 + x^3 + 1 = 0xC599, written here as a literal, not
     /// `can::POLY`).
     fn crc_ref(bits: &[bool]) -> u16 {

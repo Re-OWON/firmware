@@ -119,8 +119,8 @@ pub fn bessel_j1(x: f32) -> f32 {
     bessel_miller(x).j1
 }
 
-/// Bessel Y1(x), 0 < x <= 20: Y1 = -Y0' of A&S 9.1.88,
-/// Y1 = 2/pi ((ln(x/2) + gamma) J1 - J0/x + odd sum).
+/// Bessel Y1(x), 0 < x <= 20: Y1 = -Y0' of A&S 9.1.88, Y1 = 2/pi ((ln(x/2) + gamma) J1 - J0/x + odd
+/// sum).
 pub fn bessel_y1(x: f32) -> f32 {
     let BesselSums { j0, j1, odd } = bessel_miller(x);
     core::f32::consts::FRAC_2_PI * ((libm::logf(x / 2.0) + EULER_GAMMA) * j1 - j0 / x + odd)

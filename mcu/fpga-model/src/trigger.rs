@@ -98,9 +98,9 @@ pub struct TrigEvent {
     pub forced: bool,
 }
 
-/// Runt depth: the mid stay must reach this many codes past the idle-side threshold (rising thr_lo
-/// + 4, falling thr_hi - 4; runt-neg). Window: the inside state sets at a sample in [thr_lo + 4,
-/// thr_hi - 4].
+/// Runt depth: the mid stay must reach this many codes past the idle-side threshold (rising:
+/// thr_lo + 4; falling: thr_hi - 4; runt-neg). Window: the inside state sets at a sample in
+/// [thr_lo + 4, thr_hi - 4].
 pub const RUNT_DEPTH: i16 = 4;
 
 /// The inner threshold registers: `v` saturated to -128..127.

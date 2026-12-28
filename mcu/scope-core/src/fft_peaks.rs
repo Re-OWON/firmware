@@ -110,8 +110,8 @@ fn ratio_q32(e: i32) -> u64 {
     (u64::from(POW64[(e % 64) as usize]) << 2).checked_shr(e / 64).unwrap_or(0)
 }
 
-/// The first column whose first bin (fft_mcu::fold_bins: `start + ceil(c * span / COLUMNS)`) is
-/// at or above bin `dc`, the end of the DC lobe; one u32 division, no scan.
+/// The first column whose first bin (fft_mcu::fold_bins: `start + ceil(c * span / COLUMNS)`) is at
+/// or above bin `dc`, the end of the DC lobe; one u32 division, no scan.
 fn first_peak_column(start: u32, span: u32, dc: u32) -> usize {
     match dc.saturating_sub(start) {
         0 => 0,
@@ -178,9 +178,9 @@ pub fn build(t: &Trace, f: &Fft, rate_milli_sps: u64) -> PeakTable {
     out
 }
 
-/// THD (0.01 %) of the fundamental in column `c0` at `f0` mHz (of its exact bin, else of the
-/// column centre): harmonics 2..=HARMONICS inside the span `(start, stop)` mHz. The `lobe_cols`
-/// columns to each side of `c0` may hold the main lobe of the fundamental: no search reaches them.
+/// THD (0.01 %) of the fundamental in column `c0` at `f0` mHz (of its exact bin, else of the column
+/// centre): harmonics 2..=HARMONICS inside the span `(start, stop)` mHz. The `lobe_cols` columns to
+/// each side of `c0` may hold the main lobe of the fundamental: no search reaches them.
 fn thd(
     t: &Trace,
     c0: usize,

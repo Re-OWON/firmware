@@ -658,7 +658,7 @@ mod tests {
             assert_eq!(amp_oc_mod(&c, &g, &m), c.max_mv_at(hz(30)));
             assert_eq!(amp_oc_mod(&c, &g, &m), m30);
             assert_mod_unclamped(&c, &g, &m, 1000);
-            // the carrier-only amp_oc (the old limit) would clamp at the far end
+            // the limit at the carrier alone (`amp_oc`) would clamp at the far end
             let f30 = c.flat_corr(hz(30));
             assert!(band_gain(&c.bands[c.band(5000)], c.flat_mode, f30, 5000) > 0xFFFF);
         }

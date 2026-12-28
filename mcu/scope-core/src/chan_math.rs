@@ -1,6 +1,6 @@
 //! Channel math and the low-pass: the paired-lane stream. Pure, no sample buffer: the caller pops
-//! up to `STAGE_POPS` pops of lane A (`PairStream::lane_a`), then the same record indices of lane
-//! B (`PairStream::lane_b`), which emits one ground-referenced i16 math code per index into the
+//! up to `STAGE_POPS` pops of lane A (`PairStream::lane_a`), then the same record indices of lane B
+//! (`PairStream::lane_b`), which emits one ground-referenced i16 math code per index into the
 //! caller's buffer; spans, measure and the FFT load consume those codes. `Op::Lpf1` / `Op::Lpf2`
 //! instead low-pass one channel with a single-pole IIR (`Lpf`, `LpfState`, 16 B). Code scaling,
 //! rounding, i16 range, PEAK pairs and the filter's start transient: `mcu/scope-core/README.md`,
@@ -379,8 +379,8 @@ impl PairStream {
 trait Kernel: Copy {
     /// `Math::code` of one pair.
     fn m(self, a: i32, b: i32) -> i32;
-    /// The (lo, hi) outer bounds of one PEAK pair: `m` of the corners of the sorted lane values
-    /// (al <= ah, bl <= bh).
+    /// The (lo, hi) outer bounds of one PEAK pair: `m` of the corners of the sorted lane values (al
+    /// <= ah, bl <= bh).
     fn bounds(self, al: i32, ah: i32, bl: i32, bh: i32) -> (i32, i32);
 }
 
@@ -945,10 +945,9 @@ mod tests {
 
     /// The per-op kernels of `PairStream::lane_b` (plain + PEAK) and `lane_b_pops` give exactly
     /// `Math::code` / `Math::peak` (span_code + the excess for the pops form): every (A, B) code
-    /// pair, every op, equal V/div
-    /// (q = 1) at several grounds, unequal ratios (q > 1) and a reduced huge ratio; PEAK pairs
-    /// exhaustive over the sorted extremes on a 17-code grid incl. both ends plus pseudo-random raw
-    /// (unsorted) pairs.
+    /// pair, every op, equal V/div (q = 1) at several grounds, unequal ratios (q > 1) and a reduced
+    /// huge ratio; PEAK pairs exhaustive over the sorted extremes on a 17-code grid incl. both ends
+    /// plus pseudo-random raw (unsorted) pairs.
     #[test]
     fn kernels_match_code_and_peak() {
         let mut maths = std::vec::Vec::new();

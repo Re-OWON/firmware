@@ -1,7 +1,7 @@
 //! Measure > Decode texts: the bus-row label per protocol ("UART 9600 8N1", "I2C", "SPI Rise MSB",
 //! "CAN 125k", "LIN 9600", ...), the entry text per kind and the `DECODE?` token per kind. The
-//! options these read are `decode::menu`; every number is written by `text::write_dec` / `hex`
-//! (no `core::fmt::write`, it sits in slow flash).
+//! options these read are `decode::menu`; every number is written by `text::write_dec` / `hex` (no
+//! `core::fmt::write`, it sits in slow flash).
 use crate::decode::list::{Entry, Fault, Kind};
 use crate::decode::menu::{
     DecodeOptions, Format, LedType, Protocol, SpiEdge, SpiOrder, baud, can_bit_rate,
@@ -127,10 +127,10 @@ pub fn entry_text<W: Write>(w: &mut W, e: &Entry, f: Format) -> core::fmt::Resul
     }
 }
 
-/// One entry as a `DECODE?` token: the kind tag (`Kind::words`, for example D data, A address,
-/// ID, CK check, BRK, ERR) + the value in hex of >= 2 digits (none for the kinds whose
-/// `tag_value` is false); "!" after it when the entry has a fault.
-/// Examples: "AA0" (address byte 0xA0), "ID100", "C04" (DLC 4), "CK1A5F".
+/// One entry as a `DECODE?` token: the kind tag (`Kind::words`, for example D data, A address, ID,
+/// CK check, BRK, ERR) + the value in hex of >= 2 digits (none for the kinds whose `tag_value` is
+/// false); "!" after it when the entry has a fault. Examples: "AA0" (address byte 0xA0), "ID100",
+/// "C04" (DLC 4), "CK1A5F".
 #[inline(never)]
 pub fn entry_token<W: Write>(w: &mut W, e: &Entry) -> core::fmt::Result {
     let words = e.kind.words();

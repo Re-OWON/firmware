@@ -1,8 +1,8 @@
 //! The table points the FPGA plays and their clean-jump values.
 use super::TABLE_LEN;
 
-/// Table points the FPGA plays (the uploaded table): every 8th sample, 1024 uniform
-/// segments, the last one interpolating to point 0 (the periodic signal).
+/// Table points the FPGA plays (the uploaded table): every 8th sample, 1024 uniform segments, the
+/// last one interpolating to point 0 (the periodic signal).
 pub const POINTS: usize = TABLE_LEN / 8;
 
 /// Clean-jump rule: a segment has a clean jump when exactly one step is >= JUMP_BIG codes and every
@@ -11,7 +11,8 @@ pub const POINTS: usize = TABLE_LEN / 8;
 pub const JUMP_BIG: i32 = 64;
 pub const JUMP_QUIET: i32 = 16;
 
-/// Point k (= sample 8k) and its gen_jump value (0x89, written just before the point's gen_data):
+/// Point k (= sample 8k) and its value of `regs::GEN_JUMP` (written just before the point's
+/// `regs::GEN_DATA`):
 /// [3] clean jump, [2:0] the jump's step position 0..7 in the segment ENDING at point k (k = 0: the
 /// last segment, point 1023 -> 0). `s(i)` = table sample i, i < TABLE_LEN (no table in RAM: 9
 /// samples per point).

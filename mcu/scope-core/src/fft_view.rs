@@ -1,7 +1,7 @@
 //! FFT view on the MCU (y path + trace state, spans + peak marker): the 300 column codes of a
-//! `fft_mcu::Run` (dBFS code + `ZERO_DBFS_CODE`) -> per-column trace state (normal /
-//! average / max hold, Q4) -> plot rows y (-100..99, dB or linear) -> the column spans of the
-//! composite FFT trace + the peak marker tick.
+//! `fft_mcu::Run` (dBFS code + `ZERO_DBFS_CODE`) -> per-column trace state (normal / average / max
+//! hold, Q4) -> plot rows y (-100..99, dB or linear) -> the column spans of the composite FFT
+//! trace + the peak marker tick.
 
 use crate::fft::{Fft, Mode, Peak, ZERO_DBFS_CODE};
 use crate::fft_mcu::{COLUMNS, Fold, Run, dc_bins};
@@ -31,8 +31,7 @@ const fn lin_t() -> [u16; 128] {
 }
 
 /// Fraction bits of the per-column trace state (s = code x 2^4 in a u16, 12 + 4 bits; the average
-/// weight k is clamped to 0..=AVG_K_MAX, so the average stalls under 1 code = 0.05 dB). Two traces
-/// cost one of the old 12 + 6 bit ones.
+/// weight k is clamped to 0..=AVG_K_MAX, so the average stalls under 1 code = 0.05 dB).
 pub const FRAC_BITS: u32 = 4;
 /// Largest average weight k of `Trace::update` (the fraction bits).
 const AVG_K_MAX: u8 = FRAC_BITS as u8;
@@ -178,8 +177,8 @@ pub fn column_span(y: &[i8; COLUMNS], c: usize) -> (i8, i8) {
     (y[c].max(p), y[c].min(p))
 }
 
-/// Peak marker in the column `peak` of the run's peak: the column and its tick span
-/// (min(top + 8, 99), bottom), replacing that column's span; None with the marker off.
+/// Peak marker in the column `peak` of the run's peak: the column and its tick span (min(top + 8,
+/// 99), bottom), replacing that column's span; None with the marker off.
 pub fn marker(y: &[i8; COLUMNS], peak: Option<usize>, f: &Fft) -> Option<(usize, (i8, i8))> {
     if !f.marker {
         return None;
@@ -515,8 +514,8 @@ mod tests {
         assert_eq!(quiet, 5 + 2, "5 identical pairs plus the two CH1+CH2 turns");
     }
 
-    /// Max hold keeps the column maximum; normal follows; negative / over-range codes clamp to 0
-    /// / 4095.
+    /// Max hold keeps the column maximum; normal follows; negative / over-range codes clamp to 0 /
+    /// 4095.
     #[test]
     fn max_hold_normal_clamp() {
         let mut t = Trace::new();
@@ -554,8 +553,8 @@ mod tests {
         assert_eq!(marker(&y, None, &f), None);
     }
 
-    /// The marker stands on the peak of the run: not on the first of the columns clipped at the
-    /// top row and not on the DC lobe. No peak in the shown span: no marker.
+    /// The marker stands on the peak of the run: not on the first of the columns clipped at the top
+    /// row and not on the DC lobe. No peak in the shown span: no marker.
     #[test]
     fn the_marker_is_on_the_peak_column() {
         let f = Fft { marker: true, ..fft(Window::Hann, 0, 1 << 16, false) };

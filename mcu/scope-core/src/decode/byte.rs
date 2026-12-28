@@ -1,5 +1,5 @@
-//! The byte sampler shared by the UART and the LIN, DMX and Modbus decoders: the Schmitt
-//! level, the falling-edge frame start and the per-bit centre sampling of one frame.
+//! The byte sampler shared by the UART and the LIN, DMX and Modbus decoders: the Schmitt level, the
+//! falling-edge frame start and the per-bit centre sampling of one frame.
 
 use crate::decode::edges::Edge;
 use crate::decode::level::{CfgError, MIN_SAMPLES_PER_BIT, Threshold, bit_period_q8};
@@ -28,8 +28,8 @@ pub(crate) struct ByteSampler {
     period_q8: u32,
     /// Index of the next sample fed.
     idx: u32,
-    /// In a frame: the sample index of the current bit's centre; while idle: the first sample
-    /// of the line's high run (`idle_run_ok`).
+    /// In a frame: the sample index of the current bit's centre; while idle: the first sample of
+    /// the line's high run (`idle_run_ok`).
     next: u32,
     /// Frame start, x 256 (half a sample before the first low sample: the crossing lies between the
     /// two).
