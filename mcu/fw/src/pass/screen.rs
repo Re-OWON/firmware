@@ -282,9 +282,12 @@ struct BandPush<'a, B: fpgamap::Bus> {
 impl<B: fpgamap::Bus> ui::sweep::BandSink for BandPush<'_, B> {
     type Error = dma::DmaError;
 
-    fn begin_sweep(&mut self, backlight: u16) {
+    fn begin_sweep(&mut self) {
         display::write_palette(&mut *self.fpga);
-        display::set_backlight(&mut *self.fpga, backlight);
+    }
+
+    fn set_backlight(&mut self, duty: u16) {
+        display::set_backlight(&mut *self.fpga, duty);
     }
 
     fn push_while(

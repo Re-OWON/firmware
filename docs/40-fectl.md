@@ -54,7 +54,7 @@ controller of the other display kinds: UNKNOWN.
 - a word written while a frame runs: it is lost, and the running frame stays whole. There is no busy row; the writer keeps the distance.
 
 **What the firmware sends.** At every start and after every image load of the running firmware, at least 100 ms after the FPGA is ready
-and before the first page is drawn, with at least 5 ms from one word to the next. A new image holds the LCD-on pin low for a moment
+and before the first page is drawn, with at least 5 ms from one word to the next. The backlight comes on after the first page is whole. A new image holds the LCD-on pin low for a moment
 (docs/43); whether that resets the controller is UNKNOWN, so the words are sent again. After a restart of the main chip alone the backlight
 is still on from before: there they are sent under the light, with the values the controller already has. The kind comes from the identity area of the internal flash (`mcu/scope-core/src/display_id.rs`); the
 first mark that is there counts, in the order of this table.

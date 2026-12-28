@@ -45,9 +45,10 @@ pub(crate) fn after_reload(
         // missing (no image answers until a power cycle)
         load_image(&mut ui.image, &mut ui.redraw, fpga);
     }
-    // Every register may be at its power-up value: palette + overlay, then the acquisition (the
-    // same image after NoTrigger restarts as it was; nothing starts on a dead FPGA). The progress
-    // bar of a running file save is written again on the next pass.
+    // Every register may be at its power-up value: palette + overlay + backlight, then the
+    // acquisition (the same image after NoTrigger restarts as it was; nothing starts on a dead
+    // FPGA). The progress bar of a running file save is written again on the next pass.
+    ui.sweep.image_loaded();
     ui.redraw.request();
     ui.progress_bar = crate::display::ProgressBar::new();
     image_loaded_start(hw, acq, ui, &mut files.ref_io, fresh)
@@ -88,7 +89,8 @@ pub(crate) fn start_image(hw: &mut Hw, ui: &mut UiState) {
 }
 
 /// Sends the setup of this scope's display after every image load, before anything is drawn: the
-/// first page switches the backlight on. A new image holds the pad lcd_18 low for a moment.
+/// backlight comes on after the first page (`ui::sweep::Sweep`). A new image holds the pad lcd_18
+/// low for a moment.
 /// HYPOTHESIS: that may reset the display controller; the use of the line on the LCD connector
 /// proves it.
 #[inline(never)]

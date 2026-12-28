@@ -507,11 +507,15 @@ mod tests {
     use super::*;
 
     /// Frames of the display setup before the first backlight write: under a lit backlight the
-    /// picture would jump.
+    /// picture would jump. The first page is whole before that write: the light would show an
+    /// overlay without a picture.
     fn setup_before_light(writes: &[(u8, u16)]) -> usize {
         use fpgamap::regs::addr::{BACKLIGHT, DISPLAY_WORD};
         let lit = writes.iter().position(|w| w.0 == BACKLIGHT).expect("backlight on");
-        writes[..lit].iter().filter(|w| w.0 == DISPLAY_WORD).count()
+        let count = |row: u8| writes[..lit].iter().filter(|w| w.0 == row).count();
+        use fpgamap::glass::{BAND_WORDS, BANDS, display::OVERLAY_DATA_ADDR};
+        assert_eq!(count(OVERLAY_DATA_ADDR), BANDS * BAND_WORDS, "the first page, then the light");
+        count(DISPLAY_WORD)
     }
 
     /// The bus accesses of main.rs `boot` (`Harness::boot_bare`) against
@@ -561,13 +565,14 @@ mod tests {
         assert_eq!(setup_before_light(&h.s.hw.fpga.ungated().0.writes()), 46);
         assert_eq!(h.s.ui.display_frames, 46);
         log.retain(|a| a.1 != fpgamap::regs::addr::DISPLAY_WORD);
-        // the page of the phase scan (palette to the last overlay word) is not in the list: one
-        // block of display writes after the boot head
+        // the page of the phase scan (palette to the backlight after the last overlay word) is not
+        // in the list: one block of display writes after the boot head
         let page = |a: &(char, u8, u16)| a.1 == fpgamap::glass::display::OVERLAY_DATA_ADDR;
         let first = log.iter().position(|a| a.1 == 0xC0).expect("the page's palette");
-        let last = log.iter().rposition(page).expect("the page's words");
+        let light = fpgamap::regs::BACKLIGHT.addr();
+        let last = log.iter().position(|a| a.1 == light).expect("the light after the page");
         let block: Vec<_> = log.drain(first..=last).collect();
-        let display = [fpgamap::regs::BACKLIGHT.addr(), fpgamap::regs::OVERLAY_PTR.addr()];
+        let display = [light, fpgamap::regs::OVERLAY_PTR.addr()];
         assert!(
             block.iter().all(|a| page(a) || (0xC0..0xD0).contains(&a.1) || display.contains(&a.1)),
             "only display writes in the page's block"
