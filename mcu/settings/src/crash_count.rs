@@ -2,10 +2,11 @@
 //! an app that crashes at every start. The bootloader counts and starts the USB rescue at
 //! `RESCUE_AT`; the app sets the count to 0 once it has run for `GOOD_RUN_MS`. Any other kind of
 //! reset ends the row. The count is two words, the second a check value, so the random RAM after
-//! power-on reads as
-//! 0. Pure part: the words are read and written by the bootloader's run.rs and by fw/src/fault.rs.
+//! power-on reads as 0. Pure part: the words are read and written by the bootloader's run.rs and by
+//! fw/src/fault.rs.
 
-/// The last 8 bytes of the RAM that survives a reset (fw/memory.x PRESERVED ends below them).
+/// The 8 bytes of RAM that survive a reset, right after fw/memory.x `PRESERVED` (the last 16 bytes
+/// of RAM stay free).
 pub const ADDRESS: u32 = 0x2000_FFE8;
 /// Restarts in a row at which the bootloader starts the rescue instead of the app.
 pub const RESCUE_AT: u32 = 3;

@@ -1,5 +1,5 @@
 //! The saved copy of this unit's factory calibration: SYSTEM/CALIB.BIN on the user drive, for the
-//! owner to copy to a PC. Layout, little endian: magic "CALB", length of the data (u32), CRC-32 of
+//! owner to copy to a PC. Layout, little endian: magic "CALB", length of the data (u32), CRC32 of
 //! the data, then the data = the internal flash from `fe::MASTER_ADDR` to its end, unchanged.
 //! `keep` writes the file at boot when it is absent or damaged, after `fixed_file::open` gave it a
 //! whole cluster chain of its own. The data comes from the calibration area, never from the damaged

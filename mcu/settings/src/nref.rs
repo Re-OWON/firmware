@@ -1,9 +1,9 @@
 //! Saved reference waveforms R1 to R4: SYSTEM/NREF.BIN on the user drive = 4 sectors, sector n =
 //! slot R(n+1), each one scope_core::refwave record (format there). No A/B copy: a torn slot fails
 //! its CRC and reads as empty. Same file rules as NSETUP.BIN (crate doc): created only by
-//! `RefStore::open(.., create = true)` at boot before USB starts (zero sectors = every slot
-//! empty); afterwards only in-place sector rewrites, re-checked against a host change
-//! (Error::Changed -> one remount + lookup, never a create).
+//! `RefStore::open(.., create = true)` at boot before USB starts (zero sectors = every slot empty);
+//! afterwards only in-place sector rewrites, re-checked against a host change (Error::Changed ->
+//! one remount + lookup, never a create).
 use fat::{Disk, Entry, SECTOR, Sector, Volume};
 use scope_core::refwave::{self, Info, SLOTS, Stale};
 
@@ -47,11 +47,11 @@ impl RefStore {
         Ok(())
     }
 
-    /// Before the record of `save_slot` is made (`buf` is then its place, so no scratch is left
-    /// for the check there): the file is found again when the host changed the drive; a chain
-    /// that another file shares = BadFile, nothing written. The chain is checked on every call: the
-    /// host can share it by changing the other file's entry only, and `load_slot` stores the
-    /// entry of a drive it found changed without that check.
+    /// Before the record of `save_slot` is made (`buf` is then its place, so no scratch is left for
+    /// the check there): the file is found again when the host changed the drive; a chain that
+    /// another file shares = BadFile, nothing written. The chain is checked on every call: the host
+    /// can share it by changing the other file's entry only, and `load_slot` stores the entry of a
+    /// drive it found changed without that check.
     pub fn settle<D: Disk>(
         &mut self,
         disk: &mut D,
