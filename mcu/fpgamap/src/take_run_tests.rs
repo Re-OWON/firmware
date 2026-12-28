@@ -3554,12 +3554,11 @@ impl<B: crate::Burst> crate::Burst for PopCount<'_, B> {
     }
 }
 
-/// (Unit case m8deep: LPF1 at 1 ms/div 64K LOOP? max 102421 us, tag 4 maxsh 100875 us): one
-/// take-run step of the Math LPF ZIP display read pops at most scope_core::take::TIMING_CHUNK_POPS
-/// points of both lanes (the loop-p99 step bound, ~2.1 us per index on the unit: <= ~1.1 ms,
-/// PASS_FIT_US chains them like the Timing steps); the read was one Pop of the whole span + lead
-/// (m8deep ~48K indices in one step). The m8lpf (200 us/div 4K) and m8deep settings of
-/// `lpf_zip_display_read_through_the_plan`; its equality to the direct read stays that test's.
+/// One take-run step of the Math LPF ZIP display read pops at most
+/// scope_core::take::TIMING_CHUNK_POPS points of both lanes (the bound of a step; PASS_FIT_US
+/// chains them like the Timing steps), also where span and lead are about 48K indices. The m8lpf
+/// (200 us/div 4K) and m8deep (1 ms/div 64K) settings of `lpf_zip_display_read_through_the_plan`,
+/// which proves that the read equals the direct one.
 #[test]
 fn lpf_zip_display_step_is_bounded() {
     let tb = |l: &str| Tb::ALL.into_iter().find(|t| t.label() == l).unwrap();

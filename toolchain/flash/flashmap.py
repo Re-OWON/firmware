@@ -1,15 +1,10 @@
 #!/usr/bin/env python3
-"""The GD32F303 flash map in one place.
-
-APP_BASE, APP_MAX come from the FLASH line of mcu/fw/memory.x and HOT_END (the end of the zero-wait flash) from its
-`_fast_flash_end` statement (the linker script is the source; its header comment names the layout); STATUS_PAGE = the end of the
-app region = APP_BASE + APP_MAX + RECORD_BYTES. ORIGINAL_APP_BASE (below) is a literal here. The Rust copy STATUS_PAGE of ramloader/src/layout.rs stays a
-literal; handover.rs takes the app base from the linker symbol __vector_table. flashmap_test.py holds the Rust copy equal to this module and
-fails on any other spelling of the app base under mcu/ and toolchain/ (OWNBL-D6).
-
+"""The GD32F303 flash map in one place. APP_BASE, APP_MAX come from the FLASH line of mcu/fw/memory.x and HOT_END (the end of the
+zero-wait flash) from its `_fast_flash_end` statement; STATUS_PAGE = the end of the app region = APP_BASE + APP_MAX + RECORD_BYTES.
+Other copies: STATUS_PAGE of ramloader/src/layout.rs is a literal; handover.rs takes the app base from the linker symbol __vector_table.
+flashmap_test.py holds the Rust copy equal and fails on any other spelling of the app base under mcu/ and toolchain/.
 Import: `import flashmap` (toolchain/flash on sys.path). Shell: `eval "$(python3 flashmap.py --sh)"` defines the decimal
-variables FLASH_BASE FLASH_END PAGE_BYTES APP_BASE APP_MAX STATUS_PAGE HOT_END; `python3 flashmap.py NAME` prints one as 0x%08x.
-"""
+variables FLASH_BASE FLASH_END PAGE_BYTES APP_BASE APP_MAX STATUS_PAGE HOT_END; `python3 flashmap.py NAME` prints one as 0x%08x."""
 import os
 import re
 import sys
@@ -30,9 +25,8 @@ RECORD_BYTES = 16
 # app and flasher write them); ties: mcu/boot layout.rs CALIBRATION.start, scope-core fe.rs
 # MASTER_ADDR (flashmap_test.py)
 CALIBRATION = 0x0807D800
-# stock-bootloader-app: where the STOCK V8.8.2 image and the stock bootloader's erase range start; a
-# fact of the stock firmware the cosim rigs and the golden tests run on, NOT the base of our app
-# (that is APP_BASE)
+# where the app of the original firmware and the erase range of its bootloader start: the rigs of the
+# simulation and the golden tests run on it. NOT the base of our app (that is APP_BASE)
 ORIGINAL_APP_BASE = 0x0800C800
 # the code of the known original bootloader from FLASH_BASE on and its CRC-32; ties:
 # ramloader/src/formats.rs ORIGINAL_CODE_BYTES, ORIGINAL_CODE_CRC

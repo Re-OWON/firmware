@@ -2,13 +2,6 @@
 //! No dependency, no fuzz crate: a crate's test module includes this file with
 //! `#[path = "../../testdata/garbage.rs"] mod garbage;` (path relative to the including file) and
 //! calls `garbage::run(name, seed, garbage::ROUNDS, |rng, round| ...)`.
-//!
-//! One round = one fresh `Lcg` whose seed derives from (seed, round): a failing round prints
-//! `garbage <name>: seed .. round .. round-seed ..` on stderr before the panic goes on, and
-//! `garbage::replay(name, round_seed, f)` re-runs exactly that round on fresh state. State kept
-//! across rounds (a persistent decoder / state machine) is reproduced by running from the base
-//! seed. "Bounded step count": every loop a round drives itself takes `Budget::tick`, which panics
-//! past its limit.
 #![allow(dead_code)]
 extern crate std;
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
@@ -52,7 +45,8 @@ impl Lcg {
     }
 }
 
-/// A step bound: `tick` panics once `limit` steps were taken.
+/// A step bound: `tick` panics once `limit` steps were taken. Every loop a round drives itself
+/// takes `tick`.
 pub struct Budget {
     limit: u32,
     used: u32,
@@ -78,7 +72,9 @@ pub fn round_seed(seed: u32, round: u32) -> u32 {
     r.u32()
 }
 
-/// `rounds` rounds of `f(rng, round)`; a panic prints the seeds, then goes on.
+/// `rounds` rounds of `f(rng, round)`, each with a fresh `Lcg` whose seed derives from (seed,
+/// round). A failing round prints `garbage <name>: seed .. round .. round-seed ..` on stderr, then
+/// the panic goes on.
 pub fn run(name: &str, seed: u32, rounds: u32, mut f: impl FnMut(&mut Lcg, u32)) {
     for round in 0..rounds {
         let rs = round_seed(seed, round);
@@ -90,7 +86,8 @@ pub fn run(name: &str, seed: u32, rounds: u32, mut f: impl FnMut(&mut Lcg, u32))
     }
 }
 
-/// One round again from its printed round seed.
+/// One round again from its printed round seed, on fresh state. State kept across rounds (a
+/// persistent decoder or state machine) is reproduced by `run` from the base seed.
 pub fn replay(round_seed: u32, mut f: impl FnMut(&mut Lcg)) {
     f(&mut Lcg::new(round_seed));
 }

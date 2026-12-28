@@ -112,7 +112,7 @@ def hand_code_cases(bench):
 
 
 def top_sha_cases(bench):
-    """REPLAY-SHA: the VERDICT line names the pickles' top; none stored = unknown, still judged"""
+    """the VERDICT line names the pickles' top; none stored = unknown, still judged"""
     def case(**extra):
         res, out = bench.lists_case("sha", {"boot": (lst("boot"), [[ramp(0.6, 600, 10)] * 2] * 2, extra)})
         return res, out.splitlines()[-1]

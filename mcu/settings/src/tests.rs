@@ -860,9 +860,8 @@ fn stored_phase_of_the_period_or_more_is_absent() {
 /// The loaded configuration of the tests (image id 0xBE, build 0x06, image kind 0x05).
 const KEY: PhaseKey = PhaseKey { image: 0x53C3, build: 0x1A2B, kind: 1 };
 
-// The stored phase is used only on the configuration it was scanned on. Under the id-only rule
-// (before) `stored_phase_for` compared `key.image` alone: the build / kind tests then got
-// Stored(12).
+// The stored phase is used only on the configuration it was scanned on: `stored_phase_for` compares
+// image, build and kind.
 #[test]
 fn cap_phase_key_match_uses_the_stored_phase() {
     assert_eq!(stored_phase_for(Some(CapPhase { key: KEY, phase: 12 }), KEY), Stored::Match(12));

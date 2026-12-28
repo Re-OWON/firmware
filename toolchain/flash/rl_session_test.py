@@ -377,7 +377,7 @@ def test_every_file_is_judged_before_the_first_write():
 
 
 def test_a_file_without_the_header_of_an_update_file_is_refused():
-    """RL-SOURCE-FORM: an old REOWON.UPP begins with other bytes; its own sentence names the cause, before anything is sent."""
+    """An old REOWON.UPP begins with other bytes; its own sentence names the cause, before anything is sent."""
     with tempfile.TemporaryDirectory() as tmp, Core() as core:
         old = os.path.join(tmp, "REOWON.UPP")
         with open(old, "wb") as f:
@@ -391,7 +391,7 @@ def test_a_file_without_the_header_of_an_update_file_is_refused():
 
 # ---- ramloader_test.py: backup and proof
 def test_a_folder_with_an_earlier_backup_is_refused_and_kept():
-    """RL-BACKUP-KEEP: of another flash state, of another unit, of this state, unreadable. The files that are there stay as they are."""
+    """An earlier backup of another flash state, of another unit, of this state, unreadable. The files that are there stay as they are."""
     other, changed = M.Unit.small(), M.Unit.small()
     other.chip_id, changed.memory["internal"][100] = 0x11111111, changed.memory["internal"][100] ^ 1
     with tempfile.TemporaryDirectory() as tmp:

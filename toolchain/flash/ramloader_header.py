@@ -1,18 +1,10 @@
 #!/usr/bin/env python3
-"""Fill and check the 32-byte header of a RAM loader image.
-
-The field layout and the CRC rule are owned by ramloader/src/image_header.rs; this script only
-mirrors the offsets named there. The linker fills every field but the CRC (link.x writes LONG(0)
-for it); this step computes the CRC-32 over the whole image with that word read as zero and writes
-it, the same value a starter recomputes before it branches.
+"""Fill and check the 32-byte header of a RAM loader image (layout and CRC rule: ramloader/src/image_header.rs, the owner).
 
 Usage:
   ramloader_header.py fill  IN.bin OUT.bin   # write the CRC-32 into IN, save as OUT
   ramloader_header.py check IMAGE.bin        # verify a finished image (fields and CRC)
-  (check_loadable(): check() plus the link address and the length limit, as the app's RAMLOADGO refuses them)
-
-Exit 0 on success; 2 on a malformed image or a CRC mismatch.
-"""
+Exit 0 on success; 2 on a malformed image or a CRC mismatch."""
 
 import sys
 import zlib
@@ -76,7 +68,8 @@ def computed_crc(image):
 
 
 def fill(image):
-    """Return a copy of `image` with the computed CRC-32 written into the CRC word."""
+    """Return a copy of `image` with the computed CRC-32 written into the CRC word.
+    The linker fills every other field (link.x writes LONG(0) for this one); a starter computes the same value before it branches."""
     check_fields(image)
     out = bytearray(image)
     out[CRC_AT : CRC_AT + 4] = computed_crc(image).to_bytes(4, "little")
@@ -93,7 +86,7 @@ def check(image):
 
 
 def check_loadable(image):
-    """`check` plus what the starters refuse: another link address, or an image over MAX_LEN. Raises HeaderError."""
+    """`check` plus what the starters refuse: another link address, or an image over MAX_LEN, as the app's RAMLOADGO does. Raises HeaderError."""
     check(image)
     link = _u32(image, _AT_LINK_ADDR)
     if link != LINK_ADDR:

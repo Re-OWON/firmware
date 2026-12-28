@@ -1,24 +1,8 @@
-# Trigger (spec docs/33): finds the trigger event of the selected type in the raw sample stream and
-# reports it to the recorder, one event per rise of `arm`, with the element index of the beat that
-# holds it (docs/31 section 2). Stages, one register between each (a beat = the one or two samples
-# of a clock; SINGLE has two, DUAL and packed SINGLE the same one twice):
-#   1 samples    the samples of the source channel
-#   2 zones      each sample against the thresholds: high, low, inside the inner band
-#   3 qualifier  the state after each sample and the event of the selected type
-#   4 wait       one more clock: the serial engine (trigser.py) answers one clock after stage 3
-#   5 merge      qualifier or serial engine, with the index of its beat
-#   6 event      armed, not yet fired, holdoff over; or a forced event
-# Settings: a write to a trigger row pulses `restart`. The rows reach their stages at different
-# clocks, so the qualifier and the serial engine are blanked until all of them have settled: no
-# event, and no time is measured from there. The last blanked beat is the restart beat, it enters
-# SETTLE clocks after the write and is the first one judged by the new settings alone. It takes up
-# the state of the signal: on an idle line the time of the timeout type starts there. Events and the
-# times of the other types begin with the beat after it. The write also ends a running holdoff
-# (docs/33 section 2). Relative levels: a new running mean (every 2^mean_bits clocks) moves the
-# thresholds without blanking, as blanking would cut every longer time measurement. If a constant
-# signal lies between the old and the new threshold its state changes, and that can give an event
-# with no edge in the record. Also here: the running means, the auto trigger, the holdoff. Clock
-# domain: core. Verification: fpga/verify/trigger/.
+# Trigger (spec docs/33-trigger.md): finds the trigger event of the selected type in the raw
+# sample stream and reports it to the recorder, one event per rise of `arm`, with the element index
+# of the beat that holds it (docs/31 section 2). Also here: the running means, the auto trigger, the
+# holdoff. The stages and the settling of the settings: at the class Trigger. Clock domain: core.
+# Verification: fpga/verify/trigger/.
 from amaranth.hdl import *
 from amaranth.lib import data, enum, wiring
 from amaranth.lib.wiring import In, Out
@@ -116,6 +100,24 @@ class LevelQualifier(data.Struct):
     low: 1
 
 
+# Stages, one register between each (a beat = the one or two samples of a clock; SINGLE has two,
+# DUAL and packed SINGLE the same one twice):
+#   1 samples    the samples of the source channel
+#   2 zones      each sample against the thresholds: high, low, inside the inner band
+#   3 qualifier  the state after each sample and the event of the selected type
+#   4 wait       one more clock: the serial engine (trigser.py) answers one clock after stage 3
+#   5 merge      qualifier or serial engine, with the index of its beat
+#   6 event      armed, not yet fired, holdoff over; or a forced event
+# Settings: a write to a trigger row pulses `restart`. The rows reach their stages at different
+# clocks, so the qualifier and the serial engine are blanked until all of them have settled: no
+# event, and no time is measured from there. The last blanked beat is the restart beat, it enters
+# SETTLE clocks after the write and is the first one judged by the new settings alone. It takes up
+# the state of the signal: on an idle line the time of the timeout type starts there. Events and the
+# times of the other types begin with the beat after it. The write also ends a running holdoff
+# (docs/33 section 2). Relative levels: a new running mean (every 2^mean_bits clocks) moves the
+# thresholds without blanking, as blanking would cut every longer time measurement. If a constant
+# signal lies between the old and the new threshold its state changes, and that can give an event
+# with no edge in the record.
 class Trigger(wiring.Component):
     LATENCY = 6                         # clocks from a raw beat to its event = the stages above
     # most elements by which the event's idx leads the newest rec element: the one that is still

@@ -2,11 +2,11 @@
 """flashmap.py vs its other copies: STATUS_PAGE of the RAM loader (ramloader/src/layout.rs)
 equals the value flashmap.py derives from memory.x; a layout.rs with another value and a memory.x
 without exactly one FLASH line or exactly one _fast_flash_end line are refused (scratch copies).
-OWNBL-D6: the app base is set only by the FLASH line of memory.x: any other
+The app base is set only by the FLASH line of memory.x: any other
 spelling of it (0x0800C800, 0x0800_C800, 0xC800, the region length 0x70800) in a file under mcu/ or toolchain/ fails, comments
-included. Excluded: history and docs (*.md, logs, toolchain/ext), toolchain/flash/blpatch/ (the stock bootloader's own
-facts), build output (target, vendor), and the lines of flashmap.py, the boot crate and rl_restore.js that define
-ORIGINAL_APP_BASE (the base of the stock firmware, where the installer runs)."""
+included. Excluded: history and docs (*.md, logs, toolchain/ext), toolchain/flash/blpatch/ (facts of the original
+bootloader), build output (target, vendor), and the lines of flashmap.py, the boot crate and rl_restore.js that define
+ORIGINAL_APP_BASE (the app base of the original firmware, where the installer runs)."""
 import os
 import re
 import sys
@@ -74,7 +74,7 @@ m = re.search(r'^const ORIGINAL = \{.*\bappAt: (0x[0-9A-Fa-f]+)\b', open(os.path
 assert m and int(m.group(1), 16) == flashmap.ORIGINAL_APP_BASE - flashmap.FLASH_BASE, 'rl_restore.js ORIGINAL.appAt != flashmap.ORIGINAL_APP_BASE'
 
 # The app base has one place. Spellings of 0x0800C800 / 0xC800 / the 0x70800 region length of the
-# stock layout (any case, any `_`).
+# original layout (any case, any `_`).
 SPELLING = re.compile(r'(?i)\b0x0?800_?c800\b|\b0x_?c800\b|\b0x0?70_?800\b')
 SKIP_DIRS = {'target', 'vendor', '.git', '__pycache__', 'blpatch', 'logs', 'ext'}
 SKIP_SUFFIX = {'.md', '.bin', '.elf', '.png', '.upp', '.gz', '.pyc', '.o', '.a', '.rlib', '.rmeta', '.d', '.lock'}

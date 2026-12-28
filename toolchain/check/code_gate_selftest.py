@@ -60,7 +60,13 @@ IN_LOADER, IN_ASM, IN_PY = 'ramloader/src/gate_case.rs', 'mcu/boot/src/gate_case
 # (class that refuses the text, None = it passes; file; the text of the whole file)
 STYLE_CASES = [
     ('history word', IN_RS, '// this was slower\n'),
-    ('history word', IN_RS, '// the same as before\n'),
+    *[('history word', IN_RS, f'// {text}\n') for text in (
+        'the same as before', 'as before, 4 steps', 'the limit was 8191', 'at 3 V (was 5 V)', 'dBA. (Was: dBV)', 'Was: dBV', 'it was faster',
+        'it was renamed', 'the row was introduced for it', 'it was originally a byte', 'formerly a byte', 'the former limit',
+        'it used to be a byte', 'previously a byte', 'before: 12', 'the table is retired')],
+    (None, IN_RS, '// the pass in which the bit was read; an edge was seen; it was not 1\n// the file as it was: its bytes\n'),
+    (None, IN_RS, '// the levels as before the selection\n// ended as before a power-off\n'),
+    (None, IN_PY, '# the element former stalls. The former makes the elements\n'),
     ('history word', IN_RS, '// the old fw reads it\n'),
     ('history word', IN_RS, 'fn a() {} // no longer used\n'),
     (None, IN_RS, '// it wastes no clock; the bold fwd key\nlet was = "this was the old fw, as before";\n'),

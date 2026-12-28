@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
-"""The machine part of the coding guidelines, host only, no build. Called by code_gate.sh, which
-holds the usage text. Reads ROOT = the hds307s dir (env CODE_GATE_ROOT, default: this script's ../..); the tables
-sizes.tsv and crate_edges.tsv lie next to this script in ROOT/toolchain/check/.
-Text checks, not a parser of the language: the counters mask comments, strings and character literals, then match braces,
-so they do not depend on the line layout (a later `cargo fmt` moves no function from one count to another except by
-the line count itself)."""
+"""The machine part of the coding guidelines, host only, no build. Called by code_gate.sh, which holds the usage text. Reads ROOT = the
+hds307s dir (env CODE_GATE_ROOT, default: this script's ../..); the tables sizes.tsv and crate_edges.tsv lie next to this script in
+ROOT/toolchain/check/. Text checks, not a parser of the language: the counters mask comments, strings and character literals, then match
+braces, so they do not depend on the line layout (a later `cargo fmt` moves no function from one count to another except by the line
+count itself)."""
 import ast
 import collections
 import fnmatch
@@ -55,9 +54,11 @@ BOOT_INPUTS = ['include_str!("reset_stub.S")', '(env!("OUT_DIR"), "/app_region.r
 STYLE_PATTERNS = {
     'vendor word': r'\bstock\b|V8\.8|disassembl|decompil', 'firmware address': r'\b0x(?:0?80|200)[0-9A-F]{5}\b',
     'docs/NN': r'\bdocs/\d\d\b(?!-[\w-]+\.md)', 'script name': r'\b[\w-]+\.(?:py|sh)\b',
-    'history word': r'\b(?:former(?:ly)?|no longer|used to be|previously|was|before: \d+|as before|old fw|retired)\b',
-    # not ids: names of standards (CRC-32, UTF-8, RS-232, SPC-2), words such as AND-OR, an exponent
-    # (2^-FRAC-1)
+    # the past of the code or of a value, not the past tense: "the edge was seen" passes
+    'history word': r"\b(?:formerly|former (?:value|name|limit|rule|code|version|form|layout|format|way|fw|firmware|design|place|size|default)|no longer"
+                    r"|used to be|previously|before: \d+|old fw|retired)\b|\bas before\b(?! (?:an?|the|its|each|every|any|this|that)\b)"
+                    r"|\(was\b|(?<!as it )\bwas:|\bwas (?:[-+]?\d|(?:slower|faster|renamed|introduced|originally)\b)",
+    # not ids: names of standards (CRC-32, UTF-8), words such as AND-OR, an exponent (2^-FRAC-1)
     'work-item id': r'\bV\d{3,5}\b|\b(?<!\^-)(?!(?:CRC|UTF|FNV|SHA|SCPI|SPC|RS|AND|ASCII|HDS|PARTIAL)-)'
                     r'(?:[A-Z][A-Z0-9]+(?:-[A-Z][A-Z0-9]+)+\b|[A-Z]{2,5}-[0-9]+)|[Bb]lock review|\([A-Z]\d{1,2}\)|\(C[0-9]+|\bstep \d+\)|\bRULES\b',
     'commit hash': r'\b(?!0b[01]+\b)(?=[0-9a-f]*[0-9])(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}\b',
@@ -68,9 +69,8 @@ PAST_CLASSES = ('vendor word', 'history word', 'work-item id', 'commit hash')
 # N2 of the page: lines of a module header; the class has no kept lines
 HEADER_MAX, HEADER = 8, 'module header over 8 lines'
 RS_COMMENT = re.compile(r'(?:^|[\s;{}(),])(//.*)$')
-# the one table of the comment-style classes: the publish lint imports it; CODE_WORD is the lint's
-# class for names and strings outside comments (the gate does not read it).
-# Kept lines: toolchain/publish/style_reasons.txt, authors' tree only.
+# the one table of the comment-style classes, imported by the publish lint; CODE_WORD: its class for
+# names and strings outside comments. Kept lines: toolchain/publish/style_reasons.txt (authors' tree)
 CODE_WORD = 'vendor word in code'
 STYLE_CLASSES = [*STYLE_PATTERNS, CODE_WORD]
 

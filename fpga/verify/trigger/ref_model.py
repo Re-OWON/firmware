@@ -241,7 +241,7 @@ class Model:
             if real:
                 self.last_real = (t, written["holdoff"])
             if real and qstay is not None:
-                # the timeout of this idle stay is delivered: its later beats no longer qualify. The
+                # the timeout of this idle stay is delivered: its later beats do not qualify. The
                 # trigger knows it one clock after the event, so a next stay that is due within
                 # those clocks is lost with it
                 stays = {self.q[j][2] for j in range(t - EV, t)} - {None}

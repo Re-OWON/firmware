@@ -6,8 +6,7 @@ This wrapper holds what only Python can say: the constants of ramloader_wire.py 
 built by toolchain/package (the oracle, written to a fresh temporary file for the node run). Without node the test FAILS (it never skips).
 Reads: ramloader.html and its core files, the modules named. Writes: a temporary directory (oracle, page, chip files) and the build of
 ramloader-host in ramloader/target. Opens no port.
-Run: python3 -I toolchain/flash/ramloader_page_test.py
-(cwd hds307s/)."""
+Run: python3 -I toolchain/flash/ramloader_page_test.py (cwd hds307s/)."""
 import json
 import os
 import random

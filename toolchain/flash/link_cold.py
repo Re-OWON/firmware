@@ -1,33 +1,10 @@
 #!/usr/bin/env python3
-"""link_cold.py: the fw linker (mcu/.cargo/config.toml `linker`), a two-pass wrapper around rust-lld.
+"""link_cold.py: the fw linker (mcu/.cargo/config.toml `linker`), a two-pass wrapper around rust-lld (what it moves and why: `link`).
 
-Why: memory.x fills the hot zone (.rodata_fast, zero-wait flash) by name pattern. Anonymous literals
-(`.rodata..Lanon.<hash>.N`) and LLVM-outlined code (`.text.OUTLINED_FUNCTION_N`) carry no module in their names and change
-with every source edit, so no hand-kept pattern can send the ones only cold code uses to the cold block. This script decides
-it at link time from who references the bytes:
-  pass 1: the rustc link line + `-Map` + `--emit-relocs` into <out>.linkcold/pass1.{elf,map}, with an empty cold_auto.x;
-     the symbol _link_cold_first_pass is set: nothing is moved yet, so memory.x does not limit
-     the fast block;
-  analysis: every relocation of an allocated section is an edge (input section holding the location -> input section holding
-     the target). Cold = the input sections placed in .text_fmt_slow. A candidate (`.rodata..Lanon.*`,
-     `.rodata..Lswitch.table.*`, `.text.OUTLINED_FUNCTION_*`, outside .text_fmt_slow, name unique in the map) moves when it
-     has at least one referrer and every referrer is in .text_fmt_slow, already moved, or in the output section .text (no
-     address test); repeated to a fixpoint (literal tables pointing at literals, outlined code using literals). Rule: it
-     moves unless a referrer lies in the hot zone, the vector table or .data; unlisted .text does not keep it hot.
-     Unreferenced sections stay; named .rodata.* sections and ordinary functions are never candidates.
-  pass 2: the unchanged link line with cold_auto.x = one `*(<exact name>)` per moved section (memory.x INCLUDEs it as the
-     first statement of the .text_fmt_slow block) and `-Map` into <out>.linkcold/pass2.map; FAIL (exit 1, output removed)
-     when a listed name is not an input section of .text_fmt_slow in pass 2.
-Same objects in both passes, so the list always fits the build. A link whose pass-1 map has no .text_fmt_slow output section
-gets pass 2 with an empty cold_auto.x (plain link). Kept per link in <out>.linkcold/: pass1.elf, pass1.map, cold_auto.x,
-pass2.map, summary.txt (byte census of the moves).
-
-Usage:
-  link_cold.py [-flavor gnu] <ld.lld args...>       linker mode (rustc calls it; rust-lld = $LINK_COLD_LLD or the sysroot's
-                                                    rustlib/<host>/bin/rust-lld found from rustc's `-L .../lib/rustlib/<t>/lib`)
-  link_cold.py --analyse PASS1_ELF PASS1_MAP [--list] census of an --emit-relocs ELF + its map (no link); --list prints names
-  link_cold.py --check-listed COLD_AUTO_X PASS2_MAP the pass-2 check alone (exit 1 + names when one matches no section)
-"""
+  link_cold.py [-flavor gnu] <ld.lld args...>          linker mode (rustc calls it; rust-lld = $LINK_COLD_LLD or the one of the sysroot);
+                                                       writes the output and <out>.linkcold/
+  link_cold.py --analyse PASS1_ELF PASS1_MAP [--list]  census of an --emit-relocs ELF + its map (no link); --list prints names
+  link_cold.py --check-listed COLD_AUTO_X PASS2_MAP    the pass-2 check alone (exit 1 + names when one matches no section)"""
 import bisect, glob, os, re, shutil, struct, subprocess, sys
 
 COLD_OUT = '.text_fmt_slow'
@@ -136,7 +113,7 @@ class Elf:
 
 
 def thm_branch_target(p, hw1, hw2):
-    """BL / B.W (T4) / BLX target of the 32-bit Thumb branch at p (ARM ARM A7.7.18 / A7.7.12)."""
+    """BL / B.W (encoding T4) / BLX target of the 32-bit Thumb branch at p (ARM ARM A7.7.18 / A7.7.12)."""
     s = (hw1 >> 10) & 1
     i1 = 1 - (((hw2 >> 13) & 1) ^ s)
     i2 = 1 - (((hw2 >> 11) & 1) ^ s)
@@ -150,7 +127,7 @@ def thm_branch_target(p, hw1, hw2):
 
 
 def thm_b19_target(p, hw1, hw2):
-    """B<c>.W (T3) target."""
+    """B<c>.W (encoding T3) target."""
     s = (hw1 >> 10) & 1
     imm = (s << 20) | (((hw2 >> 11) & 1) << 19) | (((hw2 >> 13) & 1) << 18) | ((hw1 & 0x3f) << 12) | ((hw2 & 0x7ff) << 1)
     if s:
@@ -159,7 +136,7 @@ def thm_b19_target(p, hw1, hw2):
 
 
 def thm_mov_imm16(hw1, hw2):
-    """imm16 of a Thumb-2 MOVW / MOVT (T3)."""
+    """imm16 of a Thumb-2 MOVW / MOVT (encoding T3)."""
     return ((hw1 & 0xf) << 12) | (((hw1 >> 10) & 1) << 11) | (((hw2 >> 12) & 7) << 8) | (hw2 & 0xff)
 
 
@@ -226,7 +203,9 @@ def edges(elf, idx):
 def cold_set(secs, refs, unresolved_hot):
     """Fixpoint: indexes of candidate input sections with >= 1 referrer, every referrer cold (in COLD_OUT or moved) or in
     the output section TEXT_OUT (unlisted .text; a referrer in the hot zone, the vector table or .data, or unknown, keeps it).
-    unresolved_hot: True when a non-cold location holds a relocation whose target is unknown (then nothing moves)."""
+    unresolved_hot: True when a non-cold location holds a relocation whose target is unknown (then nothing moves).
+    A candidate is a section of CAND_RE outside COLD_OUT whose name is unique in the map; literal tables that point at literals and outlined
+    code that uses literals need the fixpoint. Unreferenced sections stay; named .rodata.* sections and ordinary functions never move."""
     names = {}
     for s in secs:
         names[s.name] = names.get(s.name, 0) + 1
@@ -343,6 +322,17 @@ def run(cmd, log, quiet_ok=False):
 
 
 def link(argv):
+    """Why: memory.x fills the hot zone (.rodata_fast, zero-wait flash) by name pattern. Anonymous literals (`.rodata..Lanon.<hash>.N`) and
+    LLVM-outlined code (`.text.OUTLINED_FUNCTION_N`) carry no module in their names and change with every source edit, so no hand-kept
+    pattern can send the ones only cold code uses to the cold block. It is decided here from who references the bytes:
+      pass 1: the rustc link line + `-Map` + `--emit-relocs` into <out>.linkcold/pass1.{elf,map}, with an empty cold_auto.x; the symbol
+         _link_cold_first_pass is set: nothing is moved yet, so memory.x does not limit the fast block;
+      analysis: `edges` and `cold_set`;
+      pass 2: the unchanged link line with cold_auto.x = one `*(<exact name>)` per moved section (memory.x INCLUDEs it as the first
+         statement of the .text_fmt_slow block) and `-Map` into <out>.linkcold/pass2.map; FAIL (exit 1, output removed) when a listed
+         name is not an input section of .text_fmt_slow in pass 2.
+    Same objects in both passes, so the list always fits the build. A link whose pass-1 map has no .text_fmt_slow output section gets
+    pass 2 with an empty cold_auto.x (plain link). Kept in <out>.linkcold/ beside the two maps: cold_auto.x, summary.txt (byte census)."""
     args = expand_args(argv)
     if args[:1] != ['-flavor']:
         args = ['-flavor', 'gnu'] + args

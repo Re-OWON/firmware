@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 """The pin of the RAM loader: the one loader image through which ramloader.py and ramloader.html write a unit.
-
   ramloader_pin.py write IMAGE.elf IMAGE.bin
-
 Pin the loader image IMAGE.bin (header filled, ramloader_header.py) that passed the unit check; IMAGE.elf is the ELF it was made from.
 Reads: the two files (arm-none-eabi-objcopy, arm-none-eabi-nm). A .bin that is not the image of the ELF is refused and nothing is written.
 Writes: ramloader.pin beside this script (one JSON line: sha256, image_length, header_crc, read_only_length, read_only_crc) and the same

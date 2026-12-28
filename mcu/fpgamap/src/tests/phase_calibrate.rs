@@ -450,9 +450,8 @@ const COLD_VERDICT_POLLS: u32 = (phase::SETTLED_RUN + 6) * 10 + 1;
 
 #[test]
 fn phase_check_cold_centring_keeps_the_verdict_budget() {
-    // One shared budget sized for settle + judge was spent by a 4-step centring -> Unproven
-    // (budget, void at the stored phase). Per-stage budgets: the centring has its own, the verdict
-    // still gets all of its polls.
+    // Each stage has its own budget: a centring of 4 steps spends more than one budget for settle
+    // and judge holds, and the verdict still gets all of its polls (else: Unproven).
     let (mut e, ofs) = cold_eye();
     let mut t = phase::Trace::default();
     let budget =

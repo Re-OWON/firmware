@@ -1,8 +1,33 @@
 # Serial pattern trigger engine (docs/33 section 2.2), trigger type 6. A frame starts at a start
 # condition, takes N samples of the data line's hysteresis state and hits at the N-th iff (samples ^
 # pattern) & mask == 0. Sample i is compared with pattern bit N - 1 - i. The hit is a register,
-# valid one clock after the last sample's beat was at the inputs' register. Line type
-# (ser_cfg.mode):
+# valid one clock after the last sample's beat was at the inputs' register. The line and frame
+# types, idle count, the limits and the timing: at the class SerialTrigger. Clock domain: core.
+# Owner: trigger.py.
+from amaranth.hdl import *
+from amaranth.lib import data, wiring
+from amaranth.lib.wiring import In, Out
+
+from .eg4 import down_counter
+
+ASYNC, I2C, SPI = range(3)              # ser_cfg.mode
+PLAIN, CAN, UART_PAIR = range(3)        # ser_cfg.framing
+
+
+# packed settings row, sub-fields from bit 0 up (Row.packed in the register table); viewed with
+# data.View(SerCfgRow, value) at the use
+class SerCfgRow(data.Struct):
+    n_minus_1: 6
+    mode: 2
+    spi_falling: 1
+    idle: 4
+    framing: 2
+
+
+CFG_BITS = SerCfgRow.as_shape().size       # the ser_cfg row
+
+
+# Line type (ser_cfg.mode):
 #   ASYNC  start = a data edge in the slope direction after K idle bit cells; samples at T/2 + i T
 #          clocks after it
 #   I2C    start = data falls while the clock is high (also inside a frame); samples at the rising
@@ -33,30 +58,7 @@
 # is one register behind it. `cfg_chg` stops the engine from the clock after a write until these
 # registers have settled, so no frame and no hit mixes old and new values. A frame starts at the
 # earliest with the beat after the restart beat: a change of the line at that beat can come from the
-# write alone. Clock domain: core. Owner: trigger.py.
-from amaranth.hdl import *
-from amaranth.lib import data, wiring
-from amaranth.lib.wiring import In, Out
-
-from .eg4 import down_counter
-
-ASYNC, I2C, SPI = range(3)              # ser_cfg.mode
-PLAIN, CAN, UART_PAIR = range(3)        # ser_cfg.framing
-
-
-# packed settings row, sub-fields from bit 0 up (Row.packed in the register table); viewed with
-# data.View(SerCfgRow, value) at the use
-class SerCfgRow(data.Struct):
-    n_minus_1: 6
-    mode: 2
-    spi_falling: 1
-    idle: 4
-    framing: 2
-
-
-CFG_BITS = SerCfgRow.as_shape().size       # the ser_cfg row
-
-
+# write alone.
 class SerialTrigger(wiring.Component):
     PERIOD_BITS = 20                    # T < 2^20 clocks (8.4 ms per bit, >= 120 baud)
     MIN_PERIOD = 16                     # ASYNC: T >= 16 clocks

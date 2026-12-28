@@ -11,11 +11,11 @@
 
     .equ RCU_APB2EN,   0x40021018      @ bit2 PAEN, bit3 PBEN, bit4 PCEN
     .equ GPIOA_BASE,   0x40010800      @ PA1 = power hold
-    .equ GPIOB_BASE,   0x40010C00      @ +0x04 CTL1 (PB14 = bits 27:24), +0x0C OCTL, +0x10 BOP, +0x14 BC
+    .equ GPIOB_BASE,   0x40010C00      @ +4 CTL1 (PB14: bits 27:24), +0x0C OCTL, +0x10 BOP, +0x14 BC
     .equ GPIOC_BASE,   0x40011000      @ +0x04 CTL1 (PC13 = bits 23:20), +0x08 ISTAT, +0x0C OCTL
     .equ SYST_CSR,     0xE000E010      @ +0x04 RVR, +0x08 CVR
     .equ GLITCH_AT,    3080000         @ cycles after sample 0, 385 ms: the FPGA is reading slot A
-    .equ GLITCH_HALF,  14              @ NOPs per pulse half: ~16 cycles = 2 us at 8 MHz (low half, then high half)
+    .equ GLITCH_HALF,  14              @ NOPs per pulse half (low, then high): ~16 cycles = 2 us
     .equ PIN_SAVE,     0x2000          @ PC13
     .equ PIN_MISO,     0x4000          @ PB14
 
@@ -65,7 +65,8 @@ save_held:
     orr   r1, r12, #8          @ + PBEN
     str   r1, [r0]
     ldr   r1, [r0]             @ read back
-    @ SysTick: counter on HCLK, no interrupt, 0x00FFFFFF .. 0. Found state (CSR, RVR) is put back below.
+    @ SysTick: counter on HCLK, no interrupt, 0x00FFFFFF .. 0. CSR and RVR as found are put back
+    @ below.
     ldr   r0, =SYST_CSR
     ldr   r8, [r0]             @ CSR as found
     ldr   r9, [r0, #4]         @ RVR as found
@@ -89,9 +90,9 @@ save_held:
     cmp   r5, lr
     blo   4b
 
-    @ The pulse: PB14 push-pull low ~2 us, then high ~2 us, then back to its CTL1 as found (floating input).
-    @ Straight-line code with interrupts masked: the driven interval is 2 x GLITCH_HALF NOPs + 2 stores, ~34 cycles
-    @ (~4.3 us); no branch inside.
+    @ The pulse: PB14 push-pull low ~2 us, then high ~2 us, then back to its CTL1 as found
+    @ (floating input). Straight-line code with interrupts masked: the driven interval is
+    @ 2 x GLITCH_HALF NOPs + 2 stores, ~34 cycles (~4.3 us at 8 MHz); no branch inside.
     ldr   r1, =GPIOB_BASE
     ldr   r6, [r1, #4]         @ CTL1 as found
     ldr   r4, [r1, #0x0C]      @ OCTL as found

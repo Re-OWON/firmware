@@ -77,10 +77,10 @@ fn recorded_words(mut text: std::string::String) -> std::string::String {
         done += at + text[done + at..].find(" }").expect("the end of the measure copy");
         text.insert_str(done, ", math: false");
     }
-    // the timing result's `no_period` field was not there; a set one (a PEAK pair read that missed
-    // cycles) stays in the text and so in the digest
+    // the recorded text has no `no_period` field of the timing result; a set one (a PEAK pair read
+    // that missed cycles) stays in the text and so in the digest
     text = text.replace(", no_period: None", "");
-    // the power values beside the Math result were not there; set ones stay in the digest
+    // it has no power values beside the Math result either; set ones stay in the digest
     while let Some(at) = text.find("MathMeas { run: ") {
         let tail = at + text[at..].find(", power: ").expect("the power values");
         let none = ", power: None }";
@@ -88,7 +88,7 @@ fn recorded_words(mut text: std::string::String) -> std::string::String {
         text.replace_range(tail..end, "");
         text.replace_range(at..at + "MathMeas { run: ".len(), "");
     }
-    // the wanted level of the other channel was not there; a set one stays in the digest
+    // nor the wanted level of the other channel; a set one stays in the digest
     text = text.replace(", other: Any", "");
     // the split of a record is `RecordView::split`; the recorded Setup text carries "none held"
     text = text.replace("seg_lp: ", &std::format!("rec_split: RecSplit({}), seg_lp: ", i32::MIN));

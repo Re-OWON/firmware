@@ -34,7 +34,7 @@ const list = async () => JSON.parse(ports).filter(([path]) => existsSync(path)).
 process.exitCode = await startCommand(argv, {binding: {list, open: (options) => real.open(options)}});
 """
 
-# The original firmware's *IDN? answer, a host-visible format (docs/50-stock-ram-launch.md, docs/16-usb-scpi.md).
+# The original firmware's *IDN? answer, a host-visible format (docs/16-usb-scpi.md).
 STOCK_IDN = "OWON,HDS307S,12345678,V8.8.2"
 
 # Computes the exact byte stream stock_stream.js sends for loader.bin, on a recording transport (as launch_test.py does for launch.mjs).
@@ -273,7 +273,7 @@ class PtyStock:
 
 
 def run_stock(tmp, loader, *, idn=STOCK_IDN, fail_after=None, ports="id", img=LOADER, change=None):
-    """One whole `start` of a scope on the original firmware over a pty; returns (run, stock, loader_port). `ports`: "id" the starter and the
+    """One whole `start` of a scope on the original firmware over a pty; returns the run, the fake scope, the loader's port. `ports`: "id" the starter and the
     loader are found by their USB id, "named" both named on the command line, "no-loader" the loader is never offered after the stream."""
     loader_port = os.path.join(tmp, "loader")
     reach = ports != "no-loader"
@@ -350,7 +350,7 @@ def test_the_loader_is_not_seen_in_time():
 
 
 def bad_crc_image():
-    """A stock-shaped image (magic, length) that stock_stream.js takes, with a wrong CRC that RLStart.checked refuses."""
+    """An image of the form (magic, length) that stock_stream.js takes, with a wrong CRC that RLStart.checked refuses."""
     data = bytearray(LOADER)
     data[H.CRC_AT] ^= 1
     return bytes(data)

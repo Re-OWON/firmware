@@ -1,31 +1,11 @@
 #!/usr/bin/env python3
-"""size_diff.py BASE_ELF NEW_ELF [--top N] [--expect-change CRATE[,CRATE]] | --crates ELF | --inlined ELF [--top N | --callee TEXT] | --selftest
+"""size_diff.py BASE_ELF NEW_ELF [--top N] [--expect-change CRATE[:BYTES][,CRATE...]] | --crates ELF | --inlined ELF [--top N | --callee TEXT] | --selftest
 
---inlined ELF: from the DWARF of a release ELF (llvm-dwarfdump --debug-info), the functions inlined into two or more
-different cold callers, largest total first. Cold = the inlined code lies at or above HOT_END (the .text_fmt_slow zone).
-Columns: total bytes of all cold copies (exclusive of nested inlines), copies (cold sites), cold callers, bytes of the largest
-copy, the callee. total = bytes x copies; the ceiling of outlining the callee is total - largest - 4 B x copies
-(one body kept, a `bl` per site).
---callee TEXT lists the cold copies of the callees named like TEXT:
-bytes, file:line of the call, caller.
-
+BASE NEW: the hot-end and image-end deltas (end_lines), the N (default 30) largest flash symbol growths and shrinks between two release fw
+ELFs with their zone (parse_nm), and the per-crate sum. --expect-change: exit 3 REFUSE when a named crate did not change (unchanged).
 --crates ELF: the flash bytes of one ELF per crate (symbol sizes, fast / slow / total), largest first, and the sum.
-
---expect-change CRATE[:BYTES]: a size trial names the crate(s) it changed; exit 3 REFUSE when a
-named crate's changed bytes (sum of |symbol delta|) are below BYTES, default 1 % of the crate's BASE bytes (example: a trial
-of ui opt z->s that changed one 8 B ui symbol of 63976 B = stale reflinked ui build). A one-function trial gives an explicit
-floor (e.g. ui:32). On REFUSE: touch the crate's src/lib.rs, rebuild, re-run. Quoted size trials use it.
-
-First two lines: the hot-end and image-end deltas from the ELF section headers (.rodata_fast end; .rodata end + .data
-size): these move the stack_frames.sh fast / total margins; the symbol tables below are NOT margins.
-Prints the N (default 30) largest flash symbol growths and shrinks between two release fw ELFs with fast / slow zone and the
-per-crate sum. Run it on every feature merge and quote the top 5 lines.
-Zones: fast = below HOT_END (flashmap.py, 0x08040000: GD32F303 zero-wait flash), slow = HOT_END .. FLASH_END; RAM symbols
-(address outside flash) are skipped. Symbols come from `arm-none-eabi-nm -C -S --defined-only` (same tool and -C
-demangling as stack_frames.sh); a symbol is keyed by (demangled name, zone), so a move between zones shows as growth
-in one zone and shrink in the other. Duplicate names (generics, .Lanon.<hash>.N, OUTLINED_FUNCTION_N) are summed.
-Crate = first path segment of the demangled name ("<ui::X as core::T>::f" -> ui; names without "::" -> (local)).
-"""
+--inlined ELF: the functions inlined into two or more cold callers, largest total first (inlined_table); --callee TEXT lists the cold copies
+of the callees named like TEXT. Reads the ELFs (nm, readelf, llvm-dwarfdump), writes nothing."""
 import os, re, subprocess, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -51,7 +31,10 @@ def crate(name):
 def parse_nm(text, hot_end, flash_base, flash_end):
     """nm -C -S lines `ADDR SIZE TYPE NAME`; returns {(name, zone): bytes}. Mapping symbols have no size column: skipped.
     Names at one address with one size (aliases: __aeabi_memmove and __aeabi_memmove4) are one object, counted once under
-    the smallest name (the same in every ELF, whatever order nm printed them)."""
+    the smallest name (the same in every ELF, whatever order nm printed them).
+    Zones: fast = below HOT_END (flashmap.py: zero-wait flash), slow = HOT_END .. FLASH_END; RAM symbols (address outside flash) are skipped.
+    A symbol is keyed by (demangled name, zone), so a move between zones shows as growth in one and shrink in the other. Other names that
+    are equal after `norm` (generics, .Lanon.<hash>.N, OUTLINED_FUNCTION_N) are summed."""
     at = {}
     for line in text.splitlines():
         p = line.split(None, 3)
@@ -110,7 +93,10 @@ def report(deltas, top):
 
 
 def unchanged(base, deltas, specs):
-    """Specs 'crate' or 'crate:bytes' whose changed bytes (sum |delta|) are below the floor: [(crate, changed, floor)]."""
+    """Specs 'crate' or 'crate:bytes' whose changed bytes (sum |delta|) are below the floor: [(crate, changed, floor)].
+    The default floor is 1 % of the crate's bytes in BASE; a trial of one function gives its own (`ui:32`). A named crate below its floor is a
+    stale reflinked build (example: a trial of ui at another opt-level that changed one ui symbol of 8 B): touch the crate's src/lib.rs, build
+    again, run again. Quoted size trials use it."""
     out = []
     for spec in specs:
         c, _, floor = spec.partition(':')
@@ -143,6 +129,7 @@ def ends(sec):
 
 
 def end_lines(base_sec, new_sec):
+    """The two lines on the ELF section headers: these ends move the fast and total margins of stack_frames.sh; the symbol tables do not."""
     (bh, bi), (nh, ni) = ends(base_sec), ends(new_sec)
     return ['hot-end delta   %+d B (.rodata_fast end 0x%08x -> 0x%08x; fast margin changes by the opposite)' % (nh - bh, bh, nh),
             'image-end delta %+d B (.rodata end + .data size 0x%08x -> 0x%08x; total margin changes by the opposite)' % (ni - bi, bi, ni)]
@@ -228,7 +215,10 @@ def demangle(names):
 
 
 def inlined_table(sites, top):
-    """[(callee, caller, bytes, call site)] -> lines of the --inlined report (callees with >= 2 different cold callers)."""
+    """[(callee, caller, bytes, call site)] -> lines of the --inlined report (callees with >= 2 different cold callers).
+    Cold = the inlined code lies at or above HOT_END (the .text_fmt_slow zone). Columns: total bytes of all cold copies (without nested
+    inlines), copies (cold sites), cold callers, bytes of the largest copy, the callee. The ceiling of outlining the callee is
+    total - largest - 4 B x copies (one body kept, a `bl` per site)."""
     dm = demangle([x[0] for x in sites] + [x[1] for x in sites])
     by = {}
     for callee, caller, size, _ in sites:
@@ -293,10 +283,8 @@ def inlined_selftest():
 
 
 def selftest():
-    # Fake nm text models the real `arm-none-eabi-nm -C -S --defined-only hds307s-fw` format (a
-    # release ELF of master), e.g.
-    # `080445ee 0000047a t settings::fixed_file::open::<hds307s_fw::drive::Drive>`,
-    # `20006e9a 00004000 b hds307s_fw::pass::state::ARENA`
+    # Fake nm text in the format of `arm-none-eabi-nm -C -S --defined-only hds307s-fw` on a release
+    # ELF: address, size, type letter, demangled name
     hot, fb, fe = 0x08040000, 0x08000000, 0x08080000
     base = '\n'.join([
         '080300e4 00000122 t ui::tray::cell',

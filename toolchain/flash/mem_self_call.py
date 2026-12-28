@@ -1,21 +1,11 @@
 #!/usr/bin/env python3
-"""Memory-function recursion check of an ELF: no memory function reaches itself.
+"""Memory-function recursion check of an ELF: no memory function (memcpy, memmove, memset, memclr) reaches itself.
 
-The compiler turns a plain copy / fill loop into a call of memcpy, memmove, memset or memclr. Inside
-the function that implements it, such a call is an endless recursion: the image builds, fits and
-hangs at the first use. This check walks the direct call graph (`bl`, `b`, `b.w` and conditional
-forms to the start of a function; a branch to a place inside a function, or a conditional branch
-to the start of its own function, is a loop and no edge) and
-FAILs when a memory function reaches its own start again, directly or through other functions
-(tail jumps count). Aliases at one address (memmove = __aeabi_memmove) are one function. A name
-that is absent is no failure; an ELF with none of the names is one, the check would prove nothing.
-Indirect calls (blx rN, loads into pc) are not followed.
-
-Reads: the ELF argument (arm-none-eabi-nm, arm-none-eabi-objdump -d). Writes: stdout, one line
-per memory function that reaches itself plus one PASS / FAIL summary line.
-Usage: mem_self_call.py <ELF>        Exit: 0 = pass, 1 = a memory function reaches itself or none
-found, 2 = usage error or a tool failed.
-"""
+The compiler turns a plain copy / fill loop into a call of one of them. Inside the function that implements it, such a call
+is an endless recursion: the image builds, fits and hangs at the first use. Rules: `call_graph`, `judge`.
+Reads: the ELF argument (arm-none-eabi-nm, arm-none-eabi-objdump -d). Writes: stdout, one line per memory function that
+reaches itself plus one PASS / FAIL summary line.
+Usage: mem_self_call.py <ELF>   Exit: 0 = pass, 1 = a memory function reaches itself or none found, 2 = usage error or a tool failed."""
 import os
 import re
 import subprocess
@@ -52,7 +42,9 @@ def symbol_names(nm_text):
 
 
 def call_graph(dis_text):
-    """function start address -> set of function start addresses it calls or jumps to"""
+    """function start address -> set of function start addresses it calls or jumps to
+    An edge is a direct `bl`, `b`, `b.w` or conditional form to the start of a function. A branch to a place inside a function, or a
+    conditional branch to the start of its own function, is a loop and no edge. Indirect calls (blx rN, loads into pc) are not followed."""
     starts, edges, cur = set(), {}, None
     lines = dis_text.splitlines()
     for line in lines:
@@ -92,7 +84,9 @@ def cycle_through(edges, start):
 
 
 def judge(nm_text, dis_text):
-    """(lines to print, exit code)"""
+    """(lines to print, exit code)
+    FAIL when a memory function reaches its own start again, directly or through other functions (tail jumps count). Aliases at one
+    address (memmove = __aeabi_memmove) are one function. A name that is absent is no failure; an ELF with none of the names is one."""
     names = symbol_names(nm_text)
     memory = {a: [n for n in ns if MEMORY_NAME_RE.search(n)] for a, ns in names.items()}
     memory = {a: ns for a, ns in memory.items() if ns}
