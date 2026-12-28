@@ -55,7 +55,7 @@ async function firstInstallPage(onState) {
 // The first install, cut in the app behind the bootloader.
 async function cutBehindTheBootloader() {
   const p = await firstInstallPage();
-  await unit.fault("cut_in_write", {offset: 2 * PIECE});
+  await unit.fault("cut_in_write", {offset: 0});
   await unit.fault("reopen_fails", {value: true});
   if ((await p.rig.run(p.c.install())).ok || p.c.state.unwritten !== "app") throw new Error("the install was meant to stop behind the bootloader");
   return p;
