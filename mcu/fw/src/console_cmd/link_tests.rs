@@ -3,6 +3,7 @@
 use super::host_harness::{Harness, drive_with};
 use super::queue_reply;
 use crate::cdc_tx::TxQueue;
+use crate::usbd_model::Handshake;
 
 /// A terminal closed in mid-line, then a new terminal sends a new line: the reply holds only that
 /// line's answer (before: `ID?` + `ID?` was one line, "ERR unknown command").
@@ -48,6 +49,23 @@ fn a_terminal_that_opens_gets_no_late_reply_of_a_waiting_query() {
     assert_eq!(reply.matches("\r\n").count(), 1, "{reply:?}");
     assert_eq!(h.s.usb.instrument.suspended, app::scpi_tree::Suspended::Idle);
     assert!(h.line("SCPI *IDN?").contains("HDS307S"));
+}
+
+/// The PC reads one serial number, that of the identity area, as `*IDN?` and as the serial string
+/// of the USB device (string 3 of `usb-device`: after the maker and the product).
+#[test]
+fn fwhost_idn_and_the_usb_serial_string_are_the_serial_of_the_identity_area() {
+    let mut h = Harness::boot(drive_with(&[]));
+    let reply = h.line("SCPI *IDN?");
+    assert!(reply.starts_with("OWON,HDS307S,12345678,Re:OWON-"), "{reply:?}");
+    assert_eq!(crate::usb::host::get_string(3), Handshake::Ack);
+    let mut descriptor = vec![18, 3];
+    descriptor.extend("12345678".encode_utf16().flat_map(u16::to_le_bytes));
+    // the control endpoint sends packets of 8 bytes
+    for packet in descriptor.chunks(8) {
+        h.passes(1);
+        assert_eq!(crate::usb::host::receive(0), Handshake::Data(packet.to_vec()));
+    }
 }
 
 /// A reply that finds the queue full is dropped; the next reply

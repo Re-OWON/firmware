@@ -38,6 +38,12 @@ const fn build() -> [u8; 2156] {
         r[0x22C + i] = model[i];
         i += 1;
     }
+    let serial = b"12345678";
+    let mut i = 0;
+    while i < serial.len() {
+        r[0x218 + i] = serial[i]; // fw instrument.rs `SERIAL_FIELD`
+        i += 1;
+    }
     let mut ch = 0;
     while ch < 2 {
         let mut k = 0;

@@ -236,13 +236,15 @@ impl AcqState {
 
 pub(crate) use app::scpi_tree::Mode;
 
-/// The About page: open flag and the FPGA rows read when it opened.
+/// The About page: open flag, the FPGA rows and the serial number read when it opened.
 #[derive(Clone, Copy)]
 pub(crate) struct About {
     pub(in crate::pass) open: bool,
     /// The FPGA rows read when it opened (image id 0xBE; on the v3 image ID map_rev 0x04 and build
     /// 0x06).
     pub(in crate::pass) image: fpgamap::image::Loaded,
+    /// The scope's serial number, read when it opened.
+    pub(in crate::pass) serial: &'static str,
 }
 
 /// The DMM link request of a mode change and the Trigger Center wait (app layer types).

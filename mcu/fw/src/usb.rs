@@ -170,6 +170,11 @@ pub(crate) mod host {
     pub(crate) fn set_control_lines(lines: u8) -> Handshake {
         event(|usbd| usbd.host_setup(0, [0x21, 0x22, lines, 0, 1, 0, 0, 0]))
     }
+    /// GET_DESCRIPTOR(STRING `index`), at most 64 bytes: its SETUP packet; the data stage is
+    /// `receive(0)`.
+    pub(crate) fn get_string(index: u8) -> Handshake {
+        event(|usbd| usbd.host_setup(0, [0x80, 0x06, index, 0x03, 0x09, 0x04, 64, 0]))
+    }
     /// One OUT packet of the PC.
     pub(crate) fn send(ep: usize, packet: &[u8]) -> Handshake {
         event(|usbd| usbd.host_out(ep, packet))

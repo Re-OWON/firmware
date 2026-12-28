@@ -11,8 +11,16 @@ use scpi::Scpi;
 
 pub use app::scpi_tree::{Facts, Instrument, Remote, SegFacts};
 
-/// `*IDN?` serial field = the USB serial string (pass/boot.rs).
-pub const SERIAL: &str = "0001";
+mod cold;
+pub use cold::serial;
+
+/// The serial number in the identity area at `scope_core::fe::MASTER_ADDR`: ASCII digits, then
+/// zeros up to the next field. The original firmware prints it as a C string.
+const SERIAL_FIELD: core::ops::Range<usize> = 0x28..0x3C;
+
+/// The serial of a scope whose field is erased or damaged: IEEE 488.2 names "0" for a `*IDN?` field
+/// that is not available.
+const SERIAL_UNKNOWN: &str = "0";
 
 /// `*IDN?` version field: `<console::VERSION>+<app build id>` (fw build.rs, TODO; About keeps
 /// VERSION: 8-char field), so the replies of two app builds differ. One source for the version:
@@ -38,8 +46,8 @@ const JOINED: [u8; console::VERSION.len() + 1 + BUILD.len()] = {
     out
 };
 
-pub fn new() -> Instrument {
-    Instrument::new(APP_VERSION, SERIAL)
+pub fn new(serial: &'static str) -> Instrument {
+    Instrument::new(APP_VERSION, serial)
 }
 
 pub fn engine() -> Scpi<Instrument> {
@@ -48,7 +56,42 @@ pub fn engine() -> Scpi<Instrument> {
 
 #[cfg(test)]
 mod tests {
+    use super::cold::serial_in;
     use super::*;
+    use settings::calib::LEN;
+
+    /// An identity area whose serial field starts with `text`; the next field follows it.
+    fn area(text: &[u8]) -> [u8; LEN] {
+        let mut area = [0; LEN];
+        area[SERIAL_FIELD.start..][..text.len()].copy_from_slice(text);
+        area[SERIAL_FIELD.end..][..4].copy_from_slice(b"NEXT");
+        area
+    }
+
+    #[test]
+    fn a_serial_ends_at_its_first_zero() {
+        assert_eq!(serial_in(&area(b"12345678")), "12345678");
+        assert_eq!(serial_in(&area(b"AB12\x0099")), "AB12");
+    }
+
+    #[test]
+    fn the_longest_serial_leaves_one_zero_in_its_field() {
+        assert_eq!(serial_in(&area(b"1234567890123456789")), "1234567890123456789");
+        assert_eq!(serial_in(&area(b"12345678901234567890")), SERIAL_UNKNOWN, "no end");
+    }
+
+    #[test]
+    fn an_erased_or_empty_serial_field_reads_as_unknown() {
+        assert_eq!(serial_in(&[0xFF; LEN]), SERIAL_UNKNOWN);
+        assert_eq!(serial_in(&[0; LEN]), SERIAL_UNKNOWN);
+    }
+
+    #[test]
+    fn a_serial_with_another_character_than_digits_and_letters_reads_as_unknown() {
+        for text in [&b"1234\xFF678"[..], b"1234\n678", b"1234,678", b"1234 678", b"\xC3\xA9123"] {
+            assert_eq!(serial_in(&area(text)), SERIAL_UNKNOWN, "{text:?}");
+        }
+    }
 
     #[test]
     fn the_idn_version_is_the_console_version_plus_the_build_id() {
