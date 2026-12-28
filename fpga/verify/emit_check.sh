@@ -1,11 +1,11 @@
 #!/bin/bash
-# Emit check (cwd = the tree root): emit <block> and the top, iverilog compile both with the EG4 simulation
-# primitives, the undriven input negative test (top with trigger.timebase not connected must fail),
-# the two unnamed net negative tests (emit.py must refuse a Signal and a memory port without a name)
-# and the four of the chip level (a clock domain that the chip does not define, an input that
-# chip.py does not connect, a misspelt clock net, an output pin without a driver), then the register
-# table self-check (regmap_v3.py check() + --block-sources) and the unread-settings negative test.
-# Last line on success: EMIT_CHECK <block> PASS.
+# Emit check (cwd = the tree root): emit <block> and the top, iverilog compile both with the EG4
+# simulation primitives, the undriven input negative test (top with trigger.timebase not connected
+# must fail), the two unnamed net negative tests (emit.py must refuse a Signal and a memory port
+# without a name) and the four of the chip level (a clock domain that the chip does not define, an
+# input that chip.py does not connect, a misspelt clock net, an output pin without a driver), then
+# the register table self-check (regmap_v3.py check() + --block-sources) and the unread-settings
+# negative test. Last line on success: EMIT_CHECK <block> PASS.
 #   bash fpga/verify/emit_check.sh <block>
 set -e
 . fpga/verify/ivl.sh   # iverilog -> ivl: a port-width mismatch fails the compile
@@ -23,7 +23,8 @@ done
 # with the name of the input. The undamaged top emitted above. Fresh mktemp dir under fpga/build (no
 # deletes).
 D=$(mktemp -d "$ABS/fpga/build/undriven_dmg.XXXXXX"); mkdir "$D/fpga" "$D/toolchain"
-cp -r fpga/hds307s "$D/fpga/"; cp toolchain/amaranth_pin.txt "$D/toolchain/"   # emit.py reads its pin from there
+# emit.py reads its pin from there
+cp -r fpga/hds307s "$D/fpga/"; cp toolchain/amaranth_pin.txt "$D/toolchain/"
 python3 -I -B fpga/verify/damage.py apply $T 1 "$D/fpga/hds307s/top.py"
 if (cd "$D/fpga" && env -u HDS_IMAGE ${AMARANTH_PY:-python3} -m hds307s.emit top "$D" > "$D/emit.log" 2>&1); then
   echo "UNDRIVEN damage (trigger.timebase not connected) emitted: NOT caught"; exit 1
@@ -58,4 +59,5 @@ fi
 grep -q 'settings field no block source reads: gen\.gen_output' "$Z/check.log" || {
   tail -5 "$Z/check.log"; echo "UNREAD damage failed without the unread-settings error"; exit 1; }
 echo "UNREAD damage caught: gen.gen_output ($Z/check.log)"
-python3 -I -B fpga/hds307s/regmap_v3.py --no-docs --block-sources && echo "EMIT_CHECK $B PASS"   # docs/46 stale compare: MCU host test docs46_current.rs, not an RTL gate
+# docs/46 stale compare: MCU host test docs46_current.rs, not an RTL gate
+python3 -I -B fpga/hds307s/regmap_v3.py --no-docs --block-sources && echo "EMIT_CHECK $B PASS"

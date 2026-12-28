@@ -12,11 +12,11 @@
 # From the environment: AMARANTH_PY (Python with Amaranth, default python3), TB_TIMEOUT (seconds per
 # simulation), GF_PREFLIGHT (set by the compile-only preflight of the build tools: vvp and yosys are
 # stubs, only emits and compiles count;
-# GF_IVL names the iverilog directory there; both in docs/GLOSSARY.md), VVP_SLOTS / VVP_SLOT_N / VVP_SLOT_POLL (set
-# VVP_SLOTS to a directory: at most VVP_SLOT_N, default 12, simulations hold a slot at the same
-# time, over all scripts that use the same directory; the wait for a slot is not part of TB_TIMEOUT;
-# unset = no limit), VVP_TIME (set: CPU time and peak memory of every simulation to <log>.time, one
-# INFO cpu line per block; needs GNU time in TIME).
+# GF_IVL names the iverilog directory there; both in docs/GLOSSARY.md), VVP_SLOTS / VVP_SLOT_N /
+# VVP_SLOT_POLL (set VVP_SLOTS to a directory: at most VVP_SLOT_N, default 12, simulations hold a
+# slot at the same time, over all scripts that use the same directory; the wait for a slot is not
+# part of TB_TIMEOUT; unset = no limit), VVP_TIME (set: CPU time and peak memory of every simulation
+# to <log>.time, one INFO cpu line per block; needs GNU time in TIME).
 ABS=$PWD
 PY=${AMARANTH_PY:-python3}
 BASE=$O/full
@@ -24,10 +24,10 @@ VVP_ARGS=   # vvp plusargs of run_tb
 export PYTHONDONTWRITEBYTECODE=1
 . fpga/verify/ivl.sh
 
-# tools_check: the INFO line of the tools in use, once per script run. iverilog (compiler) and vvp (runtime) have to be of one
-# installation: a compiled .vvp file of one version does not run on the other. Two different
-# directories void the run (exit 2). Not under GF_PREFLIGHT (vvp is a stub there). A tool that is
-# not found only shows as none (the compile then fails by itself).
+# tools_check: the INFO line of the tools in use, once per script run. iverilog (compiler) and vvp
+# (runtime) have to be of one installation: a compiled .vvp file of one version does not run on the
+# other. Two different directories void the run (exit 2). Not under GF_PREFLIGHT (vvp is a stub
+# there). A tool that is not found only shows as none (the compile then fails by itself).
 tools_check() {
   local iv vv
   iv=$(command -v iverilog) && iv=$(readlink -f "$iv") || iv=
@@ -69,7 +69,8 @@ void_log() {
 # in its log
 run_vvp() {
   local bin=$ABS/$1 log=$ABS/$O/$2.log rc=0 why; shift 2
-  local -a tm=()   # VVP_TIME: GNU time around timeout: user s, system s, peak memory (kB) of the run to <log>.time
+  # VVP_TIME: GNU time around timeout: user s, system s, peak memory (kB) of the run to <log>.time
+  local -a tm=()
   [ -z "${VVP_TIME:-}" ] || [ ! -x "${TIME:-}" ] || tm=("$TIME" -f '%U %S %M' -o "$log.time")
   (cd "${TB_CWD:-.}" && vvp_slot ${tm[@]+"${tm[@]}"} timeout "${TB_TIMEOUT:-3600}" stdbuf -oL vvp -n "$bin" "$@" > "$log") || rc=$?
   [ $rc != 124 ] || echo "TIMEOUT after ${TB_TIMEOUT:-3600} s" >> "$log"
@@ -131,9 +132,9 @@ good() {
   OK=; BAD=; read -r OK BAD < "$r" || true
 }
 
-# synth DIR MODULE...: quick synthesis (the probe script of the nextpnr EG4 flow) of the emitted DIR; sets LUT FF BRAM B32K MULT
-# (cell sums; LUT = LUT4 + 2 x LUT5 + 4 x LUT6), DEPTH (logic levels per module) and SYNF (not
-# empty: synth=FAILED or synth=not-run, see synf)
+# synth DIR MODULE...: quick synthesis (the probe script of the nextpnr EG4 flow) of the emitted
+# DIR; sets LUT FF BRAM B32K MULT (cell sums; LUT = LUT4 + 2 x LUT5 + 4 x LUT6), DEPTH (logic levels
+# per module) and SYNF (not empty: synth=FAILED or synth=not-run, see synf)
 synth() {
   quick_synth "$O/synth.txt" "$@"; SYNF=$(synf "$O/synth.txt"); S=$(cat "$O/synth.txt")
   LUT=$(( $(cnt LUT4) + 2 * $(cnt '[$]lut_5') + 4 * $(cnt '[$]lut_6') )); FF=$(cnt 'DFF|_FF|REG'); B32K=$(cnt BRAM32K); BRAM=$(( $(cnt BRAM) - B32K )); MULT=$(cnt MULT18)
@@ -141,7 +142,8 @@ synth() {
 }
 # quick_synth FILE DIR MODULE...: the cell counts to FILE. A tree without the probe script (a
 # published export carries no
-# synthesis tools) writes the line `synth=not-run` instead: the counts stay 0 and the result rests on simulation and damages.
+# synthesis tools) writes the line `synth=not-run` instead: the counts stay 0 and the result rests
+# on simulation and damages.
 quick_synth() {
   local out=$1; shift
   if [ ! -f toolchain/nextpnr_eg4/probe.sh ]; then echo "synth=not-run" | tee "$out"; return 0; fi
@@ -165,8 +167,9 @@ time_sum() {
 
 # verdict RESULT "FIELDS": print the VERDICT line (format: fpga/verify/README.md; a gate script
 # reads it) and end the
-# script: exit 0 only for PASS. A failed quick synthesis turns every result into FAIL-synth; a missing one (synth=not-run)
-# leaves the result as it is; a gate that requires a quick synthesis does not accept the word synth=not-run.
+# script: exit 0 only for PASS. A failed quick synthesis turns every result into FAIL-synth; a
+# missing one (synth=not-run) leaves the result as it is; a gate that requires a quick synthesis
+# does not accept the word synth=not-run.
 verdict() {
   local r=$1; [ "$SYNF" != " synth=FAILED" ] || r=FAIL-synth
   time_sum

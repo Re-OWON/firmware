@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Self-tests of the checkers in fpga/verify (needs Python, bash and iverilog; no Amaranth, no synthesis tools). all.sh
-# calls it before the first block. Run from the directory that holds fpga/ and toolchain/: bash
-# fpga/verify/selftests.sh Reads the checkers and the damages.tsv tables, writes $D/<name>.log in a
-# fresh directory. Last line:
-# VERDICT selftests PASS|FAIL <passed>/<n>. Exit 0 only for PASS.
+# Self-tests of the checkers in fpga/verify (needs Python, bash and iverilog; no Amaranth, no
+# synthesis tools). all.sh calls it before the first block. Run from the directory that holds fpga/
+# and toolchain/: bash fpga/verify/selftests.sh Reads the checkers and the damages.tsv tables,
+# writes $D/<name>.log in a fresh directory. Last line: VERDICT selftests PASS|FAIL <passed>/<n>.
+# Exit 0 only for PASS.
 [ $# = 0 ] || { echo "selftests.sh: no argument expected: $*" >&2; exit 2; }
 V=fpga/verify; D=$(mktemp -d) || exit 1; n=0; ok=0
 # run NAME CMD...: one self-test, judged by its exit code
