@@ -67,9 +67,9 @@ class Clocks(wiring.Component):
         pll0_psclksel = Signal(3, name="pll0_psclksel")
         pll0_psdown = Signal(name="pll0_psdown")
 
+        def outputs(pll):
             """clkc[4:0] of a PLL: the nets of the clock table, an own net for an output without a
             load"""
-            """clkc[4:0] of a PLL: the nets of the clock table, an own net for an output without a load"""
             return Cat(net[name] if name else Signal(name="%s_c%d_unused" % (pll, k)) for k, name in enumerate(PLL_NETS[pll]))
 
         # PLL3 reference = the 10 MHz pad T7. The same pad drives the global buffer gclk_clk_in for
