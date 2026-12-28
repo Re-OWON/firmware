@@ -73,6 +73,8 @@ progress { width: 100%; height: 1rem; accent-color: var(--accent); }
 table { border-collapse: collapse; width: 100%; font-size: .875rem; }
 th, td { text-align: left; padding: .2rem .5rem .2rem 0; border-top: 1px solid var(--line); }
 details { margin: .5rem 0; }
+.when-closed { overflow-wrap: anywhere; }
+details[open] + .when-closed { display: none; }
 summary { cursor: pointer; font-weight: 600; color: var(--accent-text); }
 footer { padding-bottom: 2rem; color: var(--muted); font-size: .875rem; }
 [hidden] { display: none !important; }
@@ -98,8 +100,8 @@ footer { padding-bottom: 2rem; color: var(--muted); font-size: .875rem; }
 // The one loader image this page writes through: the line of toolchain/flash/ramloader.pin, null = none. ramloader_pin.py writes it.
 const LOADER_PIN = '{"sha256": "15425f0136629707fd696701f844a527d7d5d909460fdbdf158e09cf5e0bcb28", "image_length": 19184, "header_crc": "77135474", "read_only_length": 19184, "read_only_crc": "09cd5c3d"}';
 
-/* The drawing of the page. It shows what RL.allowedActions, RL.blockedBy, RL.nextStep, RL.leaveWarning and the state of the Controller say and
-   decides nothing itself: every click goes to a Controller method. The elements are made once; `draw(state)` only sets their text,
+/* The drawing of the page. It shows what RL.allowedActions, RL.blockedBy, RL.nextStep, RL.leaveWarning, RL.singleFilesLine and the state of the
+   Controller say and decides nothing itself: every click goes to a Controller method. The elements are made once; `draw(state)` only sets their text,
    `hidden` and `disabled`, so the focus and a chosen file survive every change of the state. */
 const RLPage = (() => {
   const el = (tag, attrs = {}, ...kids) => {
@@ -239,6 +241,7 @@ const RLPage = (() => {
         fileRow("upp", "Update file", (file) => controller.chooseUpdateFile(file), () => controller.removeUpdateFile()), areaRow("boot", "Bootloader file")),
       el("details", {"data-id": "single"}, el("summary", {}, "Single files"),
         el("ul", {class: "files"}, areaRow("app"), areaRow("fpga_a"), areaRow("drive"), areaRow("fpga_b", AREA_NAME("fpga_b"), [slotBSwitch]))),
+      el("p", {class: "small when-closed", "data-id": "singleFiles"}),
       el("p", {class: "muted small", "data-id": "fileProblem"}),
       el("div", {"data-id": "risk", hidden: ""},
         el("p", {}, "The bootloader starts everything else. If the cable or the battery fails while it is written, the scope may not start again."),
@@ -325,6 +328,8 @@ const RLPage = (() => {
     ui.unfreeze.checked = s.unfreeze; ui.unfreeze.disabled = !allowed.setUnfreeze;
     ui.confirm.checked = s.bootConfirmed; ui.confirm.disabled = !allowed.setBootConfirmed;
     set(text("fileProblem", card), s.fileProblem || "");
+    const single = RL.singleFilesLine(s);
+    set(text("singleFiles", card), single || ""); show(text("singleFiles", card), !!single);
   }
 
   function draw(s) {

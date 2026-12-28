@@ -239,6 +239,12 @@ function nextStep(s) {
   return installStep(s);
 }
 
+// The files chosen under "Single files" (those without a row of their own on the open page), as one sentence, or null.
+function singleFilesLine(s) {
+  const single = FILE_AREAS.filter((area) => area !== "boot" && s.files[area] && !(s.upp && s.upp.areas.includes(area)));
+  return single.length ? `Install writes these single files: ${single.map((area) => `${AREA_LABEL[area]} (${s.files[area].name})`).join(", ")}.` : null;
+}
+
 // ---------------------------------------------------------------- the controller
 // A lost link, also as the cause of the sentence that Session.update makes for a failure after the bootloader.
 const isLost = (err) => [err, err && err.cause].some((e) => e instanceof LinkLost || e instanceof SessionLost || e instanceof Interrupted);
@@ -589,7 +595,7 @@ class Controller {
 return {
   ...wire, ...session, ...pageStart,
   NO_SERIAL, browserClock, WebSerialTransport, WebSerialPort, FILE_AREAS, BACKUP_SENTENCE, gates,
-  allowedActions, blockedBy, leaveWarning, BUSY_TEXT, nextStep, Controller,
+  allowedActions, blockedBy, leaveWarning, BUSY_TEXT, nextStep, singleFilesLine, Controller,
 };
 })(typeof module === "object" ? require("./rl_wire.js") : RLWire, typeof module === "object" ? require("./rl_session.js") : RLSession,
   typeof module === "object" ? require("./rl_page_start.js") : RLPageStart);
