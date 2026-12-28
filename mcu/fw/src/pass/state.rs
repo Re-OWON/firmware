@@ -348,9 +348,9 @@ pub(in crate::pass) const POWER_OFF_MS: u32 = 1_000;
 
 impl FileState {
     /// Every file is ended now: the power drops (power key, auto / low-battery power-off) or the
-    /// MCU resets next (console REBOOT), RAM is lost; or the PC gets the unsafe drive. The one "flush before
-    /// power loss", bounded (each step one lend, no wait). A half-done MSC transfer would hold the
-    /// buffer and skip the writes: the power goes anyway, so it is dropped.
+    /// MCU resets next (console REBOOT), RAM is lost; or the PC gets the unsafe drive. The one
+    /// "flush before power loss", bounded (each step one lend, no wait). A half-done MSC transfer
+    /// would hold the buffer and skip the writes: the power goes anyway, so it is dropped.
     /// - a running data log: rows flushed, file cut to its length; its end (note, source) is
     ///   returned for a caller that goes on running to tell (`files::log_end`);
     /// - a running CSV, screenshot or export save: its unfinished file removed. Not finished
