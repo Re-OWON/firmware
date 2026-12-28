@@ -29,7 +29,7 @@ ROWS = [
         doc=Follows(0xA3)),
     Row(0xA5, "dmm_aux", "W",
         packed="DmmAuxRow", sinks=(setting("fectl", "dmm_aux"),),
-        doc=("[0] DMM power, [1] DMM pattern line (docs/29-dmm.md)")),
+        doc=("[0] DMM power, [1] DMM pattern line (docs/40-fectl.md, section Contract)")),
     Row(0xA6, "buzzer", "W",
         sinks=(setting("fectl", "buzzer"),),
         doc=("[0] 2 kHz tone")),
