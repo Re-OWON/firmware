@@ -1,19 +1,7 @@
-// readout block (take port, window placement, `ready`, FIFO words) with the real store, against the
-// host reader of the record model (docs/47 section 7). Steps of bench.txt (made by
-// ../model/readers.py), numbers are hexadecimal:
-//   clock CMD SETTINGS DONE RECORD WANT KIND EMPTY HELD
-//                       one clock with these inputs. After its edge: `want`, `kind` (if `want` is 1), with EMPTY = 1 no FIFO word
-//                       and `ready` 0; from then on the read rows show the record HELD (the bits outside HELD_MASK are `ready`)
-//   idle CLOCKS EMPTY   nothing happens: `want` and `kind` as before; with EMPTY = 1 no FIFO word and `ready` 0 in each clock
-//   ready LIMIT         `ready` rises within LIMIT clocks; no word is read before
-//   words ...           ../model/fifo_reader.vh
-// Settings and record hold random values in each clock in which the block has no reason to look at
-// them. In every clock:
-//   - `want` and `kind` stay as the last step has left them, also while the words are read
-//   - the read rows show the held record, their unused bits are 0
-//   - no store read while `want` is 0, or before the grant of the request
-//   - `ready` rises only in the clock after a `record_ready` pulse, which lasts one clock; it falls with a command and only then.
-//     When the pulse comes is not a rule of the clock: LIMIT bounds it above, the BURST of the words that follow below
+// Read-out block (take port, window placement, `ready`, FIFO words) with the real store, against
+// the host reader of the record model (docs/47-record-contract.md, host read-out). The steps come
+// from bench.txt (made by fpga/verify/model/readers.py); their format and the rules checked in
+// every clock: fpga/verify/readout/README.md.
 `timescale 1ns/1ps
 module tb_readout;
   `include "ports.vh"

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Host read-out with the sample store: take port, window placement, `ready`, held record and every
-# FIFO word against the host
-# reader of the record model (docs/47 section 7; bench data: ../model/readers.py). Damages, quick
-# synthesis. Damages that must be caught: damages.tsv. Checks per undamaged run: checks.tsv. Exit 0
-# only when the last line is `VERDICT readout PASS ...` (format: fpga/verify/README.md). Run from
+# FIFO word against the host reader of the record model (docs/47-record-contract.md section 7; bench
+# data: ../model/readers.py). Damages, quick synthesis. Damages that must be caught: damages.tsv.
+# Checks per undamaged run: checks.tsv. Exit 0 only when the last line is `VERDICT readout PASS ...`
+# (format: fpga/verify/README.md). Run from
 # the directory that holds fpga/ and toolchain/:
 #   AMARANTH_PY=<python with amaranth> bash fpga/verify/readout/verify.sh
 set -e
