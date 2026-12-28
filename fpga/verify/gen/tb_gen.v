@@ -1,31 +1,10 @@
-// gen (signal generator) block tb (docs/42 §4): emitted `gen` = the outer contract (gen.py:
-// settings loaded by the apply command, table upload, gain, band PWMs) around the gen_core waveform
-// core (gen_core.py; it has no tb of its own, the pattern / ramp / jump rows below exercise it).
-// Rows: power-up mid code (table only, no test sawtooth), a 1024-point upload through
-// cmd_gen_restart + gen_data words (constant table -> constant code), gen_jump words (the jump rule
-// of mcu/fpgamap/src/gen.rs point() on the held table), gain / gen_on through the apply command,
-// band PWM duty, gen_off pin, the output gate (mid code after 1023 points, the table after point
-// 1023, still the table after a cmd_gen_restart restart; the gate was also status [5] gen_complete
-// until map_rev 7, now observed on the DAC code only). The tb drives the block's settings record
-// and write stream (fields.vh from fpga/verify/native/mk_fields_vh.py gen: settings fields, WS_*
-// stream addresses). Burst rows (gen_mode) on a ramp table pat[k] = 16 k + 8 (clean jump into point
-// 0, so the last segment plays flat): burst N = 1, 3 at 4 and 1024 samples per cycle (auto, period
-// exact to the DAC clock over 3 bursts), N = 65535 at 4 samples per cycle (manual; +QUICK = most
-// damage runs: 4 samples per cycle auto rows only, no N = 65535), idle code = point 0, each burst
-// command = one burst, a command while running ignored, count 0 = no burst. Apply rows: a row
-// without the command has no effect; a row written the shortest write distance after the command is
-// not taken; the command stops a running burst; with bit 0 of its word it restarts the phase,
-// without it does not: a frequency change mid-cycle and across a phase hi-word boundary plays every
-// clock with the old or the new step only. A burst command starts nothing in an automatic burst
-// mode and in plain playback; an apply command around the clock in which the period count runs out
-// leaves no burst of the old period. Interpolation: random points with a random jump word each,
-// every one of the 8192 table addresses against the exact rule. Noise: every code against a model
-// of the bit sequence that starts with the same bits (Noise.SEED in gen_core.py). Switch-on: the
-// first code after the mid code is made with every setting of the same apply. DAC clock switch:
-// after power-up a few clocks with the mid code, then off until the first gen_on; after a
-// switch-off it stays on until the DAC has taken the mid code. Expected burst samples = the
-// gen_core Timebase model: sample k of a burst plays phase k x inc (k = 0 .. N x 2^L - 1 at inc =
-// 2^(40-L)), then point 0.
+// Bench of the signal generator (docs/42-gen.md): drives the emitted `gen` block (gen.py with its
+// waveform core gen_core.py) through its settings record, commands and write stream (offsets in
+// fields.vh, written by fpga/verify/native/mk_fields_vh.py) and compares the DAC codes with a model
+// or a formula written here; the ramp and burst rows also read some registers inside the block. The
+// cases: docs/42-gen.md, "Verification". A failed check prints one BAD line. +QUICK (most damage
+// runs) leaves out the bursts of 1024 samples per cycle and of N = 65535, and the ramp tables of
+// the firmware (mcu/testdata/gen_ramp.txt).
 `timescale 1ns/1ps
 `include "fields.vh"
 module tb_gen;
@@ -122,8 +101,9 @@ module tb_gen;
     end
   endtask
 
-  // ---- model of the noise word: b[n] = b[n - 47] ^ b[n - 65], 32 bits per clock, the sum of the 4 newest bytes; it reaches
-  // the DAC code 7 clocks after the word
+  // ---- model of the noise word --------------------------------------------------------------
+  // b[n] = b[n - 47] ^ b[n - 65], 32 bits per clock, the sum of the 4 newest bytes; it reaches the
+  // DAC code 7 clocks after the word
   reg [64:0] nm_h = 65'h1_243F_6A88_85A3_08D3;
   integer nm_sum [1:7]; integer nm_i; initial for (nm_i = 1; nm_i <= 7; nm_i = nm_i + 1) nm_sum[nm_i] = 0;
   integer nm_k;
@@ -260,9 +240,9 @@ module tb_gen;
     end
   endtask
 
-  // ---- model of the ramp (docs/42, section Ramp) and of the wave behind it: the rows and the slope table in, one complete add
-  // per tick, the code of every clock out. Plain playback only, offset 0, no noise, table `pat` /
-  // `jflag`
+  // ---- model of the ramp (docs/42-gen.md, "Ramp") and of the wave behind it -----------------
+  // The rows and the slope table go in, one complete add per tick, and the code of every clock
+  // comes out. Plain playback only, offset 0, no noise, table `pat` / `jflag`
   reg [15:0] rm_word [0:511]; integer rm_wi;
   reg rm_load = 0, rm_clear = 0, rm_zero = 0, rm_on = 0, rm_first = 0, rm_chk = 0;
   reg [47:0] rm_step = 0; reg [27:0] rm_gain = 0;             // 8 and 12 fraction bits
@@ -333,7 +313,7 @@ module tb_gen;
       repeat (7) lfsr = lfsr[0] ? (lfsr >> 1) ^ 16'hB400 : lfsr >> 1; rm_word[rm_wi] = lfsr; end
   endtask
   task ramp_watch(input on); begin @(posedge clk); rm_chk <= on; if (on) begin rm_cerr = 0; rm_verr = 0; rm_pair = 0; end @(posedge clk); end endtask
-  // mod_step's tables: file mcu/testdata/gen_ramp.txt
+  // the ramp tables of the firmware (mod_step): file mcu/testdata/gen_ramp.txt
   integer rf, rf_n, rf_seg, rf_segs, rf_ticks, rf_case, rf_serr, rf_gerr, rf_seen; reg [7:0] rf_c; reg [8*200-1:0] rf_line;
   reg [39:0] rf_a, rf_b, rf_d, rf_e, rf_f, rf_g, rf_step0, rf_span; reg [15:0] rf_gain0, rf_gspan;
   reg [39:0] rf_step [0:127]; reg [15:0] rf_gain [0:127];
@@ -372,7 +352,7 @@ module tb_gen;
     check("power-up: clocks with the mid code before the DAC clock stops", n, 7);
     check("power-up: the DAC clock never runs on another code", n2, 0);
     check("DAC clock off before the first gen_on", dac_clk_on, 0);
-    // ---- power-up: gen_on, no upload -> mid code (no test sawtooth); output relay on
+    // ---- power-up: gen_on, no upload -> mid code; output relay on
     `F_GEN_OUTPUT = 1; `F_GEN_ON = 1; `F_GEN_GAIN = 16'hFFFF; settle;
     n = 0; for (i = 0; i < 4096; i = i + 1) begin @(posedge clk); n = n + (code != 14'h2000); end
     check("power-up: no upload yet -> mid code 0x2000", n, 0);
@@ -448,7 +428,8 @@ module tb_gen;
     check("apply: gain and offset change the code in the same clock", n, 0);
     `F_GEN_GAIN = 16'hFFFF; settle; settle;
 
-    // ---- arbitrary pattern: a 1024-point table at phase_inc = 2^30 (40-bit phase, 8 interpolation addresses per point)
+    // ---- arbitrary pattern -----------------------------------------------------------------
+    // A 1024-point table at phase_inc = 2^30 (40-bit phase, 8 interpolation addresses per point)
     // plays one point per DAC clock; the pattern has full-scale toggles, a one-point impulse and a
     // step (clean jumps) plus pseudo-random points. Every DAC clock for 3000 clocks: code == point
     // (x gain 0xFFFF, floor) at one fixed alignment.
@@ -491,7 +472,8 @@ module tb_gen;
     check("jumps: clean step at position 7, other segments interpolate exactly", align >= 0 && njump > 0 && nramp > 0, 1);
     `F_GEN_PHASE = 40'h00_0040_0000;
 
-    // ---- random points, each with a random jump word: every address of the table exact (9000 clocks at one address per clock)
+    // ---- random points, each with a random jump word -----------------------------------------
+    // every address of the table exact (9000 clocks at one address per clock)
     restart;
     for (u = 0; u < 1024; u = u + 1) begin
       repeat (4) lfsr = lfsr[0] ? (lfsr >> 1) ^ 16'hB400 : lfsr >> 1;
@@ -533,7 +515,8 @@ module tb_gen;
     check("full-scale steps: points 0 and 16383 in turn, smooth and with a jump, exact at every fraction", align >= 0, 1);
     `F_GEN_PHASE = 40'h00_0040_0000; fill(14'h1234); upload; settle;
 
-    // ---- gen_on off -> mid-scale; the DAC clock runs on for 5 clocks with the mid code at the port, then it stops
+    // ---- gen_on off -> mid-scale ----------------------------------------------------------
+    // the DAC clock runs on for 5 clocks with the mid code at the port, then it stops
     check("DAC clock on while gen_on 1", dac_clk_on, 1);
     `F_GEN_ON = 0; repeat (200) @(posedge clk); check("DAC clock follows the applied gen_on, not the row", dac_clk_on, 1);
     -> apply_ev; n = 0; n2 = 0;
@@ -694,8 +677,9 @@ module tb_gen;
     check("noise level 0 after noise: manual burst of 3 cycles exact, then point 0", berr, 0);
     `F_GEN_MODE = 4'h0; settle;
 
-    // ---- ramp (docs/42, section Ramp), on the table of the burst rows. The model follows the phase from an apply with the restart bit
-    // on; the later applies are without it: the phase runs on
+    // ---- ramp (docs/42-gen.md, "Ramp"), on the table of the burst rows -----------------------
+    // The model follows the phase from an apply with the restart bit on; the later applies are
+    // without it: the phase runs on
     `F_GEN_BURST_COUNT = 1; ramp_random(128); ramp_load(128);
     ramp_rows(40'h00_F812_3456, 16'h8000, 8, 1, 128); `F_GEN_MODE = 6'h00; settle; restart_bit = 0; ramp_watch(1);
     repeat (3000) @(posedge clk); -> apply_ev; repeat (3000) @(posedge clk);
