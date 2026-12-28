@@ -1,5 +1,6 @@
 # file	old	new	variant	expected row (format: fpga/verify/damage.py)
-# trigger types of the rows "ref type N": 0 edge, 1 pulse width, 2 timeout, 3 runt, 4 slope, 5 window, 6 serial
+# trigger types of the rows "ref
+# type N": 0 edge, 1 pulse width, 2 timeout, 3 runt, 4 slope, 5 window, 6 serial
 
 # the low threshold compare is inclusive
 trigger.py	(sample <= lo)	(sample < lo)	ref	ref type 0
@@ -68,12 +69,13 @@ trigser.py	i2c_start | ~(running | between)	~(running | between)	ref	ref type 6
 # serial, SPI: always samples at the rising clock edge
 trigser.py	clock_changes & (self.c_lvl ^ clock_falling)	clock_changes & self.c_lvl	ref	ref type 6
 
-# One damage or more per check group, "group N" = the rows with written-out expectations in ref_model.py: 1 edge, 2 lane,
-# 3 forced event, 4 runt width, 5 holdoff, 6 slope time, 7 long time limits, 8 pulse with slow edges, 9 several serial frames,
-# 10 serial CAN bit grid restart, 11 serial UART pair, 12 holdoff 2^32 - 1, 13 timer restart, 14 serial restart,
-# 15 all settings at one beat, 16 serial bit time 2^20, 17 a fired timeout fires once, 18 serial rest before a write,
-# 19 settings write on constant levels, 20 settings write in a holdoff, 21 I2C start and a settings write,
-# 23 timeout on a line that is idle at a settings write. Group 22 = the random serial rows
+# One damage or more per check group, "group N" = the rows with written-out expectations in
+# ref_model.py: 1 edge, 2 lane, 3 forced event, 4 runt width, 5 holdoff, 6 slope time, 7 long time
+# limits, 8 pulse with slow edges, 9 several serial frames, 10 serial CAN bit grid restart, 11
+# serial UART pair, 12 holdoff 2^32 - 1, 13 timer restart, 14 serial restart, 15 all settings at one
+# beat, 16 serial bit time 2^20, 17 a fired timeout fires once, 18 serial rest before a write, 19
+# settings write on constant levels, 20 settings write in a holdoff, 21 I2C start and a settings
+# write, 23 timeout on a line that is idle at a settings write. Group 22 = the random serial rows
 # edge: a sample exactly at the upper threshold is not high
 trigger.py	sample >= hi	sample > hi	ref	group 1
 # lane: always 0
@@ -156,7 +158,8 @@ trigger.py	self._thresholds(m, "clock", ~source, mean)	self._thresholds(m, "cloc
 trigser.py	PAUSE_SHIFT = 2	PAUSE_SHIFT = 1	spi_short	SPI unexpected hit
 # serial, SPI: a pause is taken at more than 8 clock periods
 trigser.py	PAUSE_SHIFT = 2	PAUSE_SHIFT = 3	spi_short	SPI hit missing
-# serial, SPI: the period is never taken from a pause, so a clock that becomes slower restarts at every edge
+# serial, SPI: the period is never taken from a pause, so a clock that becomes slower restarts at
+# every edge
 trigser.py	~pause | after_pause	~pause	ref	ref type 6
 # serial, SPI: a pause inside a frame does not restart the sample count
 trigser.py	Mux(at_last & ~pause, byte_last, Mux(pause, n_last, left) - 1)	Mux(at_last, byte_last, left - 1)	spi_short	SPI hit missing

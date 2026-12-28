@@ -36,7 +36,8 @@ record_writer.py	extent.start.eq(after)	extent.start.eq(extent.start)	main	progr
 record_writer.py	after.eq((elem.idx + 1) & elem_mask)	after.eq(elem.idx + 1)	main	progress.extent.ref row full_single_window.0
 # ring base missing
 record_writer.py	& byte_mask | ring_base	& byte_mask	main	store_wr.addr row drop_after_restart.0
-# top byte address bit of the deep ring (the whole store, n = 0) stuck at 0: the upper half writes over the lower half
+# top byte address bit of the deep ring (the whole store, n = 0) stuck at 0: the upper half writes
+# over the lower half
 record_writer.py	& byte_mask | ring_base	& byte_mask & 0x7FFF | ring_base	main	store_wr.addr row writer_long_post.0
 # ring size of a PEAK record in elements of 2 bytes
 record_writer.py	Mux(fmt == FMT_PEAK, byte_mask[2:], byte_mask[1:])	byte_mask[1:]	main	progress.extent.start row port_random_0.0
