@@ -272,7 +272,8 @@ const RLPage = (() => {
       el("ul", {class: "files"},
         el("li", {"data-id": "originalFiles"}, el("label", {for: "original-files"}, "Files of the original backup"), el("span", {class: "chosen"}, gated("chooseOriginal", files, why()))),
         el("li", {"data-id": "originalChosen", hidden: ""}, el("span", {}, "Original backup: "), el("span", {class: "chosen"}, el("span", {class: "name", "data-id": "originalName"}), remove))),
-      el("p", {}, "The bootloader is written last. If the cable or the battery fails while it is written, the scope may not start again."),
+      el("p", {}, "The bootloader is written last. If the cable or the battery fails while it is written, the scope may not start again. " +
+        "In two short moments of that write a power cut leaves a scope that does not start at all; it then needs the opened case and a debug probe."),
       el("label", {class: "check"}, confirm, el("span", {}, RISK_UNDERSTOOD)),
       el("div", {class: "row"}, button("Write the original firmware", "restore", () => controller.restoreOriginal(), "danger"))));
   }

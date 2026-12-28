@@ -162,10 +162,16 @@ class FrameReader {
 
 // ---------------------------------------------------------------- deadlines
 // HYPOTHESIS: rates and times are pessimistic bounds, not measurements of the loader; the unit check of the loader measures them.
-function replyDeadlineS(length = 0, unitBytes = 0) {
+// `units`: how many units of `unitBytes` the loader may write before it replies.
+function replyDeadlineS(length = 0, unitBytes = 0, units = 1) {
   const unit = unitBytes ? DEADLINE.UNIT_TRIES * (DEADLINE.UNIT_TRY_S + DEADLINE.UNIT_TRY_S_PER_64K * unitBytes / 65536) : 0.0;
-  return DEADLINE.BASE_S + length / DEADLINE.SCAN_BYTES_PER_S + unit;
+  return DEADLINE.BASE_S + length / DEADLINE.SCAN_BYTES_PER_S + units * unit;
 }
+
+const ORIGINAL_FLAG = 2;                                  // ramloader/src/protocol/request.rs ORIGINAL: on every CHECK and WRITE piece of a way back
+/* HYPOTHESIS, as above: the bound of a WRITE piece of the original bootloader, `total` bytes. The loader may write three pages in one piece: the
+   sign page, page 0, and the start code into page 0 once more after a fault (ramloader/src/engine/stream.rs). */
+const originalBootDeadlineS = (total, unitBytes) => replyDeadlineS(total, unitBytes, 3);
 
 /* Seconds from COMMIT until the loader answers again, at most: it writes every page of the area `row` (the one of the bootloader), however
    short the file is; `original`: over the original bootloader. The parts are explained at commit_deadline_s of ramloader_wire.py.
@@ -366,7 +372,7 @@ class Link {
 return {
   SYNC, WIRE, KINDS, WRITE_KINDS, AREAS, ACCESS, REASONS, DEADLINE, USB, TOOL, RECEIVE_SLICE_S, LOADER_LIMITS,
   KIND_NAMES, AREA_NAMES, EMPTY, crc32, hex8, toHex, sha256Hex, concat, pack, view, reasonOf, Failure, NotPinned, LinkLost,
-  Refused, SessionLost, Interrupted, BootWritten, encode, FrameReader, replyDeadlineS, commitDeadlineS, resendTimes,
+  Refused, SessionLost, Interrupted, BootWritten, encode, FrameReader, replyDeadlineS, originalBootDeadlineS, commitDeadlineS, resendTimes, ORIGINAL_FLAG,
   DOING, UNKNOWN_AFTER_COMMIT, noAnswerAfterCommit, RUN_AGAIN, NOT_RUNNING, START_CODE_PAGE, SENTENCES, batteryFault, refusalSentence, IMAGE_FIELDS, imageText, parsePin, Link,
 };
 })();

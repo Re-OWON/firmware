@@ -210,6 +210,13 @@ const BUILDERS = {
   "21_original_written": async () => { const p = await wayBackPage(); await p.ok(p.c.restoreOriginal()); return p.c.state; },
   "22_original_cut_in_slot_a": async () => (await wayBackCutIn("fpga_a", 0x12000)).c.state,
   "23_original_cut_in_bootloader": async () => (await wayBackCutIn("boot", 0x2000)).c.state,
+  "31_original_no_answer_after_the_cut": async () => {
+    const p = await wayBackCutIn("boot", 0x2000);
+    await unit.fault("no_hook"); await unit.fault("reopen_fails", {value: false}); await unit.fault("cut_at_request_of", {kind: "HELLO"});
+    await p.rig.run(p.c.connect());
+    if (!p.c.state.connectFailed || p.c.state.link !== "lost") throw new Error("the Connect was meant to get no answer");
+    return p.c.state;
+  },
   "25_installed_without_an_app": async () => {
     const {rig} = await cutBehindTheBootloader();
     await unit.fault("no_hook"); await unit.fault("reopen_fails", {value: false});

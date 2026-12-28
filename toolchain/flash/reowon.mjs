@@ -120,7 +120,8 @@ async function restoreRun(session, options, {original, backup}, dir) {
 
 /* What the scope holds after a restore that did not end, read from the scope: this run knows nothing of an earlier one. The port is a new one
    without a pin, so no request that writes flash can leave it, and without the stop signal, which would end the reading too. The new HELLO
-   ends a stream that is still open; `deadlineS`: how long the loader may be busy with the last request before it answers that HELLO. */
+   ends a stream that is still open; `deadlineS`: how long the loader may be busy with the last request before it answers that HELLO.
+   Null: the loader did not answer. */
 async function restoreState(binding, path, again, deadlineS) {
   const port = new NodeSerialPort(binding, path);
   try {
@@ -129,7 +130,7 @@ async function restoreState(binding, path, again, deadlineS) {
     await session.sayHello(deadlineS);
     return (await RLRestore.readUnitState(session, again)).sentence;
   } catch (err) {                                                       // whatever ended the reading, the state is not known
-    return RLRestore.stateNotRead(again);
+    return null;
   } finally { await port.close(); }
 }
 
@@ -205,8 +206,9 @@ async function main(argv) {
     if (command.again && port) {
       await port.close();
       console.log("Reading the state of the scope.");
-      const deadlineS = stopped && session && session.hello ? RLRestore.longestPieceS(session.hello) : RLWire.replyDeadlineS();
-      told = `${stopped ? "Stopped." : told} ${await restoreState(binding, options.port, command.again(...operands), deadlineS)}`;
+      const deadlineS = session && session.hello ? RLRestore.longestPieceS(session.hello) : RLWire.replyDeadlineS();
+      const again = command.again(...operands), state = await restoreState(binding, options.port, again, deadlineS);
+      told = `${stopped ? "Stopped." : told} ${state ?? `${RLRestore.stateNotRead(again)}\n${NO_ANSWER_TWICE}`}`;
     }
     console.error(told);
     // a refusal is an answer: the loader did not take the confirmation and writes no bootloader

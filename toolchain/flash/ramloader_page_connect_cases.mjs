@@ -343,7 +343,7 @@ test("controller: connecting reads the state of the unit; no port offered is one
 
 // ---- a Connect after the link was lost behind the confirmation of the bootloader
 const AFTER_THE_CUT = "The link was lost while the bootloader was being written. Do not switch the scope off. Check the cable, give the scope five minutes, " +
-  "then press Connect: the page then checks the bootloader.";
+  'then press Connect: the page then checks the bootloader. If the PC shows no port of the scope, see "When something is cut" in INSTALL.md.';
 const STILL_SILENT = "The loader still does not answer. Unplug the USB cable, plug it in again and press Connect. If that fails too, the loader has " +
   "stopped: hold the power key for two seconds to switch the scope off, switch it on, then press Connect and install again. If the screen then " +
   'stays dark and the PC shows no port, see "When something is cut" in INSTALL.md.';
