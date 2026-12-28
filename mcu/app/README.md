@@ -21,6 +21,7 @@ One line per module of `src/lib.rs`, in its order.
 - `low_battery`: low-battery power-off decision
 - `ram_loader`: the take of a RAM loader image over the console
 - `readout_view`: measure readout decisions of the measure tick
+- `run_light`: what the light of the Run/Stop key says per screen (live or held)
 - `save_guard`: save refusal (flash floor, host write, unsafe drive)
 - `scangate`: entry gate of the capture-phase scan paths
 - `scpi_link`: the SCPI snapshot link

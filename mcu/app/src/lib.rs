@@ -24,6 +24,7 @@ pub mod loophold;
 pub mod low_battery;
 pub mod ram_loader;
 pub mod readout_view;
+pub mod run_light;
 pub mod save_guard;
 pub mod scangate;
 pub mod scpi_link;

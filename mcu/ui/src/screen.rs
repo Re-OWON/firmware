@@ -629,6 +629,14 @@ pub struct RunMarks {
     pub triggered: bool,
 }
 
+impl RunMarks {
+    /// RUN of the top bar.
+    #[inline]
+    pub fn running(self) -> bool {
+        self.started && !self.held
+    }
+}
+
 /// Main-screen chrome from the shown setup (running, else the user's), its record's split and the
 /// menu.
 pub fn live_input(
@@ -661,7 +669,7 @@ pub fn live_input(
         } else {
             scope_core::hold::EtsState::Off
         },
-        running: run.started && !run.held,
+        running: run.running(),
         status: crate::main_screen::Status::of(scope_core::instrument::StatusFacts {
             stopped: run.started && run.held,
             single: s.sweep == scope_core::acq::Sweep::Single,
