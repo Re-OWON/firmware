@@ -49,6 +49,16 @@ done
 # endpoint in newfail.txt fails the seed here (without the switch the package step judges the STA)
 NOREF=; [ "${PNR_NO_STOCK_REF:-}" != 1 ] || NOREF=1
 HOLD_MIN=$(cd fpga && python3 -m hds307s.clock_table hold_min) || exit 1   # smallest accepted hold slack in ns
+# The PLL rules and the STA of one seed: $1 = run dir, $2 = run name, $3 = meta file of the run's chip database. A rule that
+# did not run has no PASS line. An absent reference design only skips its comparison (line "comparison not run: <files>").
+# The output stays in pll_post.txt of the run dir. Return code 1 = the seed fails. Test: chip/pnr_seed_test.sh
+pll_rules() {
+  local pll_rc=0
+  python3 fpga/verify/chip/pll_post.py "$1" "$2" "$3" > "$1/pll_post.txt" 2>&1 || pll_rc=$?
+  cat "$1/pll_post.txt"
+  [ $pll_rc = 0 ] && [ "$(tail -1 "$1/pll_post.txt")" = "PLL_POST PASS $2" ] ||
+    { echo "PNR FAILED (pll_post.py rc $pll_rc or no final PLL_POST PASS: $1/pll_post.txt)"; return 1; }
+}
 # Not used (flow_build.sh has none of them): stock pad GND ties, the unused-pin opener, stock clock-route constraints, a BEL
 # placement file. PLL placement is free; per seed pll_post.py checks the decoded PLL refclk source against TD-built
 # references and runs the decoded STA with the decoded names of each PLL output at its placed site (net_names.json +
@@ -233,13 +243,7 @@ for S in $SEEDS; do
   grep -q "fixed placement:" $L && { echo "PNR FAILED (BEL constraints read: placement pins are not allowed)"; rc=1; }   # legality comes from the checks, not from pins
   [ $O/hdssim/hds_s7pnr_s$S.v -nt $O/pnr_start ] || { echo "PNR FAILED ($O/hdssim/hds_s7pnr_s$S.v older than this run: stale)"; rc=1; continue; }
   cp $O/hdssim/hds_s7pnr_s$S.v $R/hds.v   # pll_post reads the run's own netlist copy
-  # the PLL rules and the STA; a rule that did not run has no PASS line. An absent reference design only skips its comparison
-  # (line "comparison not run: <files>", kept in pll_post.txt)
-  PLLRC=0; python3 fpga/verify/chip/pll_post.py $R s7pnr_s$S toolchain/ext/nextpnr-eg4/snap/$DBN/eg4x20_meta.json \
-    > $R/pll_post.txt 2>&1 || PLLRC=$?   # meta = the run's chipdb
-  cat $R/pll_post.txt
-  [ $PLLRC = 0 ] && [ "$(tail -1 $R/pll_post.txt)" = "PLL_POST PASS s7pnr_s$S" ] ||
-    { echo "PNR FAILED (pll_post.py rc $PLLRC or no final PLL_POST PASS: $R/pll_post.txt)"; rc=1; continue; }
+  pll_rules $R s7pnr_s$S toolchain/ext/nextpnr-eg4/snap/$DBN/eg4x20_meta.json || { rc=1; continue; }
   # with the switch the build has to be clean on its own: no setup endpoint below 0 ns (newfail.txt last line "N new failing
   # endpoints vs stock"; without the stock table every negative endpoint is NEW). Without the switch the judgement of the STA
   # stays with the package step
