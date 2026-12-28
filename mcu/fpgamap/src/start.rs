@@ -14,6 +14,7 @@ use crate::{Bus, regs};
 
 mod cold;
 pub use cold::start_at_mean;
+pub(crate) use cold::{run_and_arm, write_setup};
 
 /// A held record: stopped by the RUN/STOP key (`stopped`), or a finished Single or segment sequence
 /// (`stops_by_itself`, the recorder holds after the last segment), and the FPGA status says stopped

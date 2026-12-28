@@ -703,7 +703,7 @@ impl<B: fpgamap::Bus> app::command::Ports for AppPorts<'_, '_, B> {
         self.ac.engine.record().split
     }
     fn force(&mut self) {
-        fpgamap::start::force(&mut *self.bus);
+        self.ac.engine.force(&mut *self.bus);
     }
     fn trig_means(&self) -> app::controls::Means {
         self.ac.engine.trig_means()
