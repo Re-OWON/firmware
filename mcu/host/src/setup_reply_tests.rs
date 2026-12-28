@@ -2,13 +2,13 @@
 //! read back into the state `--scope` draws; every keyword and refusal of the text form. The
 //! console crate's test `setup_records_with_distinct_values` writes the bytes of the records.
 use crate::scope_reply::{ScopeState, Ui3, scope_state};
-use ui::menu::{Setting, UpgradeState};
+use ui::menu::Setting;
 
 const SETUP: &str = "SETUP tb 10 running false sweep Auto trig 2 lv 0 ch1 on r10 p0 ch2 on r10 p0 depth K4 hpos 0 slope Rising xy 0 mode Sample tac 0 math 0 cpl1 Dc cpl2 Dc probe1 10 probe2 10 dec 12 why off show 0 meas 0 msrc 0 cnt 0 cur 0 0 69 169 110 210 trend 0 seg 0 ";
 const SETUP2: &str = "%SETUP2 7ff 2 1 3 4 155 10f0900 100501 1110701 120600 3 9 1 0 1 4 1 1 0 1 2 0 1 25 1004 4d2 -39 1 a -3 2bc -63 1 2a05f200 1\r\n";
-const SETUP3: &str = "%SETUP3 5 12345 7 product 9 Saved \"x\" 8 Run\\ning 7f 4 1 2 0 ff 3 fde8 1 1 8 10 1 5 2 1e240 2 1234 7 9 64 3 0 51 55 3 1235 6 1 2 b 4\r\n";
+const SETUP3: &str = "%SETUP3 5 12345 7 product 9 Saved \"x\" 8 Run\\ning 7f 4 1 2 0 ff 3 fde8 1 8 10 1 5 2 1e240 2 1234 7 9 64 3 0 51 55 3 1235 6 1 2 b 4\r\n";
 const TEXT2: &str = "SETUP2 fft on 2 1 3 4 341 r1 0 9 15 1 r2 1 5 16 0 r3 1 7 17 1 r4 0 6 18 0 miss 3 BadFile mask 1 inv 0 1 hold 4 rfr 1 ui 1 0 1 2 0 1 mres 37 4100 pk 1234 -57 1 ln1 10 -3 ln2 700 -99 cf 1 5000000000";
-const TEXT3: &str = r#"SETUP3 mp 4 1 2 0 255 3 on 4295032296 up 1 sg 8 16 1 5 2 8590058048 ab 12345 product 4660 7 9 12884901988 im 0 81 85 3 4661 6 4 nt 1 "Saved \"x\"" ar 2 bx 11 "Run\\ning""#;
+const TEXT3: &str = r#"SETUP3 mp 4 1 2 0 255 3 on 4295032296 sg 8 16 1 5 2 8590058048 ab 12345 product 4660 7 9 12884901988 im 0 81 85 3 4661 6 4 nt 1 "Saved \"x\"" ar 2 bx 11 "Run\\ning""#;
 
 /// The state of one text operand.
 pub fn setup_of_reply(text: &str) -> Result<ScopeState, String> {
@@ -65,9 +65,16 @@ fn every_word_of_setup3_reaches_its_field() {
     }
 }
 
+#[test]
+fn setup3_of_a_saved_log_with_the_upgrade_state_reads_the_same() {
+    let old = TEXT3.replacen(" sg ", " up 1 sg ", 1);
+    setup3_detail(setup3_of_reply(&old).unwrap());
+    let old = SETUP3.replacen(" 1 8 10 ", " 1 1 8 10 ", 1);
+    setup3_detail(state_of(&[SETUP2, &old]).ui3.unwrap());
+}
+
 fn setup3_detail(u: Ui3) {
     assert_eq!((u.path, u.on_ms), ([4, 1, 2, 0, 255, 3], 0x1_0000_fde8));
-    assert_eq!(u.upgrade, UpgradeState::Armed);
     let g = u.seg;
     assert_eq!((g.count, g.max, g.held, g.finished, g.k), (8, 16, true, 5, 2));
     assert_eq!(g.ts_clocks, 0x2_0001_e240);
@@ -246,8 +253,7 @@ fn a_bad_value_of_the_setup3_text_is_refused() {
         ("mp 4", "mp x", "mp"),
         ("mp 4", "mp 256", "mp"),
         ("on 4295032296", "on x", "on"),
-        ("up 1", "up 3", "up"),
-        ("up 1", "zz 1", "zz"),
+        ("sg 8", "zz 1 sg 8", "zz"),
         ("sg 8", "sg x", "sg"),
         ("im 0", "im x", "im"),
         (r#"nt 1 "Saved \"x\"" "#, "", "nt"),

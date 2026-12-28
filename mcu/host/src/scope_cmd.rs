@@ -152,7 +152,7 @@ fn replay_menu(
             _ => {}
         }
     }
-    menu.set_inputs(menu.inputs().with_segments(d.seg).with_on_ms(d.on_ms).with_upgrade(d.upgrade));
+    menu.set_inputs(menu.inputs().with_segments(d.seg).with_on_ms(d.on_ms));
     held.seg = false; // `draw` takes the readout from `Menu::segments`
     // The armed confirm prompt ("Again?") is the state the keys leave: the press of the armed
     // slot on the replayed path (an unarmable slot, e.g. a menu the path does not open, is
@@ -169,8 +169,8 @@ fn replay_menu(
             held.confirm = true;
         }
     }
-    // the item-box note of any act (the Upgrade box "ERR", the Hold box "Normal", the Save box
-    // results, the Self-cal "Running") is `Menu::note_shown` of the fw
+    // the item-box note of any act (the Hold box "Normal", the Save box results, the
+    // Self-cal "Running") is `Menu::note_shown` of the fw
     let running = ui::selfcal_note::SelfCalNote::Running.tag();
     if d.item_note.as_ref().is_some_and(|(a, t)| *a == ui::menu::Act::SelfCal && t == running) {
         menu.set_selfcal_running();

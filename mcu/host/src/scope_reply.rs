@@ -13,7 +13,7 @@ use scope_core::refwave::SLOTS;
 use scope_core::setup::{AcqMode, Setup};
 use scope_core::timebase::Tb;
 use std::str::FromStr;
-use ui::menu::{Act, SegShown, Setting, UpgradeState, UserSettings};
+use ui::menu::{Act, SegShown, Setting, UserSettings};
 use ui::refs::{Missing, RefShown};
 
 /// The states the unit shows over the closed scope page (the `ui` flags of `SETUP2?`; `confirm` is
@@ -89,7 +89,6 @@ pub type AboutNote = (String, String, u16, Option<(u16, u16)>, u64);
 pub struct Ui3 {
     pub path: [u8; 6],
     pub on_ms: u64,
-    pub upgrade: UpgradeState,
     pub seg: SegShown,
     pub about: Option<AboutNote>,
     pub image: Option<ui::fpga_image::ImageNote>,
@@ -226,7 +225,6 @@ fn rows_of_text<'a, F: Rows<'a>>(words: &'a [String], required: &str) -> Result<
 
 impl Ui3 {
     fn of(r: &Setup3) -> Result<Self, BadKey> {
-        let upgrade = [UpgradeState::Idle, UpgradeState::Armed, UpgradeState::Error];
         let image = |p: &ImagePanel| ui::fpga_image::ImageNote {
             missing: p.missing,
             ready: p.ready,
@@ -242,7 +240,6 @@ impl Ui3 {
         Ok(Ui3 {
             path: r.path,
             on_ms: r.on_ms,
-            upgrade: *upgrade.get(usize::from(r.upgrade)).ok_or("up")?,
             seg: r.seg,
             about: r
                 .about
@@ -255,9 +252,13 @@ impl Ui3 {
         })
     }
 
-    /// The text `SETUP3 mp .. bx ..`.
+    /// The text `SETUP3 mp .. bx ..`. The texts of saved logs have `up <n>` after the six numbers
+    /// of `mp` and the one of `on`, the state of an Upgrade menu item: it is not read.
     fn of_text(raw: &str) -> Result<Self, String> {
-        let words = words_of(raw);
+        let mut words = words_of(raw);
+        if words.len() > 11 && words[10] == "up" {
+            words.drain(10..12);
+        }
         rows_of_text(&words[1..], "mp")
             .and_then(|r| Ui3::of(&r))
             .map_err(|k| format!("SETUP3? reply: bad {k} in {raw:?}"))

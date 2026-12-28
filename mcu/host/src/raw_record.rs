@@ -24,7 +24,7 @@ fn read_record<'a, T>(line: &'a str, read: impl FnOnce(&str, &mut Rd<'a>) -> R<T
 
 /// The value of a record of a field table; the caller knows its tag.
 pub fn table_of_record<'a, F: Fields<'a>>(line: &'a str) -> R<F> {
-    read_record(line, |_, r| r.table())
+    read_record(line, Rd::table)
 }
 
 /// The record `line` as its text.
@@ -34,9 +34,9 @@ pub fn text_of_record(line: &str) -> R<String> {
         match tag {
             "SETUP" => setup(r, &mut out),
             #[cfg(test)]
-            "SETUP2" => table_text::setup2(r, &mut out),
+            "SETUP2" => table_text::setup2(tag, r, &mut out),
             #[cfg(test)]
-            "SETUP3" => table_text::setup3(r, &mut out),
+            "SETUP3" => table_text::setup3(tag, r, &mut out),
             "GENMOD" => genmod(r, &mut out),
             _ => Err("unknown tag (SETUP SETUP2 SETUP3 GENMOD)".into()),
         }?;
@@ -51,6 +51,10 @@ struct Rd<'a> {
 }
 
 type R<T> = Result<T, String>;
+
+/// A `SETUP3` record of 31 words, as saved logs hold them, has the state of an Upgrade menu item
+/// at this place, after the six `path` words and the two of `on_ms`; it is not read.
+const OLD_SETUP3_UPGRADE_WORD: usize = 8;
 
 impl<'a> Rd<'a> {
     fn tok(&mut self) -> R<&'a str> {
@@ -97,11 +101,16 @@ impl<'a> Rd<'a> {
         self.i = to;
         Ok(t)
     }
-    /// The text fields, `has` and the words of a field table.
-    fn table<F: Fields<'a>>(&mut self) -> R<F> {
-        let texts: Vec<&str> = (0..F::TEXTS).map(|_| self.text()).collect::<R<_>>()?;
-        let has = self.u32()?;
-        let words: Vec<u32> = (0..F::WORDS).map(|_| self.u32()).collect::<R<_>>()?;
+    /// The text fields, `has` and the words of the field table of `tag`.
+    fn table<F: Fields<'a>>(tag: &str, r: &mut Rd<'a>) -> R<F> {
+        let texts: Vec<&str> = (0..F::TEXTS).map(|_| r.text()).collect::<R<_>>()?;
+        let has = r.u32()?;
+        let old = tag == "SETUP3" && r.s[r.i..].matches(' ').count() == F::WORDS + 1;
+        let mut words: Vec<u32> =
+            (0..F::WORDS + usize::from(old)).map(|_| r.u32()).collect::<R<_>>()?;
+        if old {
+            words.remove(OLD_SETUP3_UPGRADE_WORD);
+        }
         of_record(&texts, has, &words)
             .ok_or("not the word count of the table")?
             .map_err(|e| format!("{} {} out of range", e.field, e.value))
@@ -227,8 +236,8 @@ mod table_text {
     }
 
     /// The `%SETUP2` record (console reply/keys.rs `Setup2`) as its text.
-    pub fn setup2(r: &mut Rd, o: &mut String) -> R<()> {
-        let s: Setup2 = r.table()?;
+    pub fn setup2(tag: &str, r: &mut Rd, o: &mut String) -> R<()> {
+        let s: Setup2 = Rd::table(tag, r)?;
         let _ = match s.fft {
             Some(f) => write!(
                 o,
@@ -291,15 +300,14 @@ mod table_text {
     }
 
     /// The `%SETUP3` record (console reply/keys.rs `Setup3`) as its text.
-    pub fn setup3(r: &mut Rd, o: &mut String) -> R<()> {
-        let s: Setup3 = r.table()?;
+    pub fn setup3(tag: &str, r: &mut Rd, o: &mut String) -> R<()> {
+        let s: Setup3 = Rd::table(tag, r)?;
         let mp = s.path.map(|p| p.to_string()).join(" ");
         let g = s.seg;
         let _ = write!(
             o,
-            "SETUP3 mp {mp} on {} up {} sg {} {} {} {} {} {}",
+            "SETUP3 mp {mp} on {} sg {} {} {} {} {} {}",
             s.on_ms,
-            s.upgrade,
             g.count,
             g.max,
             u8::from(g.held),
@@ -356,20 +364,20 @@ pub const CASES: &[(&str, &str)] = &[
         "SETUP2 fft on 65535 65535 65535 65535 65535 r1 255 255 34 255 r2 255 255 34 255 r3 255 255 34 255 r4 255 255 34 255 miss 255 ReadError mask 1 inv 255 255 hold 255 rfr 255 ui 1 1 1 255 1 1 mres 4294967295 4294967295 pk 65535 -32768 1 ln1 65535 -32768 ln2 65535 -32768 cf 4294967295 18446744073709551615",
     ),
     (
-        "%SETUP3 5 12345 7 product 9 Saved \"x\" 8 Run\\ning 7f 4 1 2 0 ff 0 fde8 0 1 8 10 1 5 2 1e240 0 1234 1 2 fde8 0 0 1 55 3 1234 4 1 2 b 4",
-        "SETUP3 mp 4 1 2 0 255 0 on 65000 up 1 sg 8 16 1 5 2 123456 ab 12345 product 4660 1 2 65000 im 0 1 85 3 4660 4 4 nt 1 \"Saved \\\"x\\\"\" ar 2 bx 11 \"Run\\\\ning\"",
+        "%SETUP3 5 12345 7 product 9 Saved \"x\" 8 Run\\ning 7f 4 1 2 0 ff 0 fde8 0 8 10 1 5 2 1e240 0 1234 1 2 fde8 0 0 1 55 3 1234 4 1 2 b 4",
+        "SETUP3 mp 4 1 2 0 255 0 on 65000 sg 8 16 1 5 2 123456 ab 12345 product 4660 1 2 65000 im 0 1 85 3 4660 4 4 nt 1 \"Saved \\\"x\\\"\" ar 2 bx 11 \"Run\\\\ning\"",
     ),
     (
-        "%SETUP3 0  0  0  0  0 0 0 ff 0 ff 0 0 0 0 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0",
-        "SETUP3 mp 0 0 255 0 255 0 on 0 up 0 sg 1 1 0 0 0 0 ab - im - nt - ar - bx -",
+        "%SETUP3 0  0  0  0  0 0 0 ff 0 ff 0 0 0 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0",
+        "SETUP3 mp 0 0 255 0 255 0 on 0 sg 1 1 0 0 0 0 ab - im - nt - ar - bx -",
     ),
     (
-        "%SETUP3 0  0  8 a  b \\ c 5 ab\"\"c 28 0 0 ff 0 ff 0 0 0 0 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0",
-        "SETUP3 mp 0 0 255 0 255 0 on 0 up 0 sg 1 1 0 0 0 0 ab - im - nt 0 \"a  b \\\\ c\" ar - bx 1 \"ab\\\"\\\"c\"",
+        "%SETUP3 0  0  8 a  b \\ c 5 ab\"\"c 28 0 0 ff 0 ff 0 0 0 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0",
+        "SETUP3 mp 0 0 255 0 255 0 on 0 sg 1 1 0 0 0 0 ab - im - nt 0 \"a  b \\\\ c\" ar - bx 1 \"ab\\\"\\\"c\"",
     ),
     (
-        "%SETUP3 0  0  3 x?y 6 a??b?c 28 0 0 ff 0 ff 0 0 0 0 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0",
-        "SETUP3 mp 0 0 255 0 255 0 on 0 up 0 sg 1 1 0 0 0 0 ab - im - nt 0 \"x?y\" ar - bx 1 \"a??b?c\"",
+        "%SETUP3 0  0  3 x?y 6 a??b?c 28 0 0 ff 0 ff 0 0 0 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0",
+        "SETUP3 mp 0 0 255 0 255 0 on 0 sg 1 1 0 0 0 0 ab - im - nt 0 \"x?y\" ar - bx 1 \"a??b?c\"",
     ),
     ("%GENMOD 0", "GEN MOD OFF"),
     ("%GENMOD 1 2710 3e8 0", "GEN MOD SWEEP stop 10000 time 1000 LIN"),
@@ -398,6 +406,21 @@ mod tests {
     }
 
     #[test]
+    fn a_setup3_record_of_31_words_gives_the_text_of_its_30() {
+        let mut seen = 0;
+        for (rec, text) in CASES.iter().filter(|(rec, _)| rec.starts_with("%SETUP3")) {
+            // 22 words follow the place of the old one
+            let at = rec.rmatch_indices(' ').nth(21).unwrap().0;
+            for state in 0..3 {
+                let old = format!("{} {state}{}", &rec[..at], &rec[at..]);
+                assert_eq!(text_of_record(&old).as_deref(), Ok(*text), "{old}");
+            }
+            seen += 1;
+        }
+        assert_eq!(seen, 4);
+    }
+
+    #[test]
     fn cut_short_long_and_out_of_range_records_are_errors() {
         for (rec, _) in CASES {
             // a record cut at the line limit: the `~` mark, with the partial last token or without
@@ -406,8 +429,10 @@ mod tests {
             if words > 1 {
                 let short = rec.rsplit_once(' ').unwrap().0;
                 assert!(text_of_record(short).is_err(), "one word short: {short}");
+                // one more word than a SETUP3 record is the old layout
+                let more = if rec.starts_with("%SETUP3") { "1 1" } else { "1" };
                 assert!(
-                    text_of_record(&format!("{rec} 1")).unwrap_err().contains("more words"),
+                    text_of_record(&format!("{rec} {more}")).unwrap_err().contains("more words"),
                     "{rec}"
                 );
                 assert!(text_of_record(&format!("{short} ~")).is_err());
