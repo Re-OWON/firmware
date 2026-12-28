@@ -214,14 +214,6 @@ class EngineUnit:
         with open(self.path("settings.txt"), "w", encoding="utf-8") as f:
             f.write("battery_mv = %d\nchip_id = 0x%08X\n" % (self.battery_mv, self.chip_id))
 
-    def measure(self, name, value):
-        """Changes `battery_mv` or `chip_id`, also under a loader that runs: it reads the settings at each request, and the last line of a
-        name counts."""
-        assert name in ("battery_mv", "chip_id"), name
-        setattr(self, name, value)
-        with open(self.path("settings.txt"), "a", encoding="utf-8") as f:
-            f.write("%s = %d\n" % (name, value))
-
     def path(self, name):
         return os.path.join(self.directory.name, name)
 

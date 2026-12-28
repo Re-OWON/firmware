@@ -22,10 +22,9 @@ import rl_session_rig as rig  # noqa: E402                puts ../package on the
 import update_file  # noqa: E402
 from loader_on_pty import made_up_app, made_up_bootloader, made_up_fpga  # noqa: E402
 from rl_session_rig import (  # noqa: E402
-    HALF, Core, CoreError, backup_of, battery_after_commit, changed_unit, content, cut_in_write, erased, flip_bit, made_up, make_upp, refused,
+    CORE_FILES, HALF, Core, CoreError, backup_of, battery_after_commit, changed_unit, content, cut_in_write, erased, flip_bit, made_up, make_upp, refused,
     save, small_install, wrong_byte)
 
-CORE_FILES = ("rl_wire.js", "rl_session.js", "rl_node.mjs")
 INSTALL_LOG = [("BOOT", "boot"), ("WRITE", "app"), ("WRITE", "fpga_a"), ("WRITE", "drive"), ("OFF", "")]
 FPGA_BLOCK = 0x10000                    # the erase unit of the FPGA flash
 RAM_START = 0x20000000                  # ramloader/src/layout.rs

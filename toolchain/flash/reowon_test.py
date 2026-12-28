@@ -469,6 +469,19 @@ def test_without_a_good_pin_beside_the_tool_nothing_is_sent():
         commands = ["install", upp, "--backup", backup], ["start", upp], ["restore", backup, "--backup", backup]
         nothing_asked(loader, tool_copy(tmp, None), *commands, words=("No loader image is pinned",))
         nothing_asked(loader, tool_copy(tmp, "{}"), *commands, words=("pin", "damaged"))
+        # what only reads needs no pin
+        run = reowon(loader, "status", tool=tool_copy(tmp, None))
+        assert (run.returncode, run.stderr) == (0, "") and "Loader image: %d bytes" % loader.image.image_length in run.stdout, (run.stdout, run.stderr)
+        new_backup(loader, tmp, tool_copy(tmp, None))
+
+
+def test_an_install_through_another_loader_than_the_pinned_one_ends_before_the_proof():
+    with tempfile.TemporaryDirectory() as tmp, LoaderOnPty(EngineUnit()) as loader:
+        (upp, _), backup = release(tmp), new_backup(loader, tmp)
+        other = loader.image._replace(read_only_crc=loader.image.read_only_crc ^ 1)
+        before = loader.executed.copy()
+        one_sentence(reowon(loader, "install", upp, "--backup", backup, tool=tool_copy(tmp, pin_of(LOADER, other))), "is not the pinned one")
+        assert set(loader.executed - before) == {"HELLO", "IMAGE"}, loader.executed - before
 
 
 def test_what_is_missing_is_told_before_the_port_is_opened():

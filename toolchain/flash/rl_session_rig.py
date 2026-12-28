@@ -21,6 +21,7 @@ from loader_on_pty import made_up_app, made_up_bootloader, made_up_fpga  # noqa:
 
 NODE = shutil.which("node")
 NODE_SECONDS = 60
+CORE_FILES = ("rl_wire.js", "rl_session.js", "rl_node.mjs")
 # ramloader/README.md "Data piece": area, flags, start, offset, total length and CRC-32;
 # the data follows
 PIECE_HEAD = struct.Struct("<BBIIII")
@@ -36,7 +37,7 @@ def made_up(n, seed=5):
 # {call, args} of the Session's port is answered with {value, clock}, or {lost, clock} for a port
 # that does not open.
 SESSION_JS = """
-const [dir, pin] = process.argv.slice(1);
+const [dir, pinJson] = process.argv.slice(1), pin = JSON.parse(pinJson);
 const {createInterface} = await import("node:readline"), {readFileSync} = await import("node:fs");
 const {DiskFolder, NodeSerialPort} = await import(dir + "/rl_node.mjs");
 const {default: W} = await import(dir + "/rl_wire.js"), {default: S} = await import(dir + "/rl_session.js");
@@ -68,6 +69,10 @@ const ops = {
     names: S.BACKUP_NAMES, fpgaHeader: S.FPGA_HEADER_BYTES, readOnly: W.ACCESS.READ_ONLY}),
   ownFpgaImages: (heads) => heads.map((head) => S.isOwnFpgaImage(new Uint8Array(Buffer.from(head, "hex")))),
   connect: async () => { await s.connect(); },
+  ask: async (kind, payload) => { await s.ask(kind, new Uint8Array(Buffer.from(payload, "hex"))); },
+  image: () => s.link.image(),
+  look: async (area, offset, length) => ({data: Buffer.from(await s.read(area, offset, length)).toString("hex"),
+    crc: await s.crc(area, offset, length), phase: (await s.status()).phase}),
   backup: (folder) => s.backup(new DiskFolder(folder)),
   prove: async (folder) => s.prove(await S.verifyBackup(await new DiskFolder(folder).readAll(), s.hello, folder)),
   plan: (files, unfreeze) => s.planUpdate(list(files), unfreeze).map((item) => item.area),
@@ -113,6 +118,13 @@ class CoreError(Exception):
         self.kinds = kinds
 
 
+def refusal(frame, reason, detail=0):
+    """The refusal of the request that `frame` is, or is the reply to."""
+    code = {name: code for code, name in L.wire().REASONS.items()}[reason]
+    at, kind = len(L.wire().SYNC), L.kind_code(frame) & ~L.wire().REPLY_FLAG
+    return L.with_payload(frame[:at] + bytes([L.wire().ERROR_KIND]) + frame[at + 1:], struct.pack("<BBI", code, kind, detail))
+
+
 class LoaderPort(L.LoaderOnPty):
     """The loader of `unit` behind the port of the Session, with a virtual clock instead of a terminal. `on_request(kind name, frame)` gives
     the frame that reaches the loader, None for a lost one; `on_reply`: see PtyPort. `seconds(kind name, changes)`: how long the loader works
@@ -151,10 +163,7 @@ class LoaderPort(L.LoaderOnPty):
 
     def refuse(self, request, reason, detail=0):
         """Answers `request` in the place of the loader, which never sees it; for `on_request`."""
-        code = {name: code for code, name in L.wire().REASONS.items()}[reason]
-        at = len(L.wire().SYNC)
-        frame = request[:at] + bytes([L.wire().ERROR_KIND]) + request[at + 1:]
-        self.waiting.append((self.clock, L.with_payload(frame, struct.pack("<BBI", code, L.kind_code(request), detail))))
+        self.waiting.append((self.clock, refusal(request, reason, detail)))
 
     def receive(self, seconds):
         until = self.clock + seconds
@@ -201,17 +210,18 @@ def backup_of(layout):
 
 class Core:
     """A Session of the core in directory `core` on a unit, connected; `core.update(...)` runs that op of SESSION_JS. `unit`: a layout, or
-    a unit, which ends with the Session unless `keep_unit`."""
+    a unit, which ends with the Session unless `keep_unit`. `pin`: the pin line the Session
+    goes by, that of the running image unless it is changed before the start; None: no pin."""
 
     def __init__(self, unit="ours", core=HERE, keep_unit=False):
         self.unit = unit_of(unit) if isinstance(unit, str) else unit
         self.start_layout = self.unit.layout()
         self.port = LoaderPort(self.unit)
         self.core, self.keep_unit = core, keep_unit
+        self.pin = json.dumps(L.loader_pin(L.build_program()))
 
     def __enter__(self):
-        pin = json.dumps(L.loader_pin(L.build_program()))
-        self.node = subprocess.Popen([NODE, "--input-type=module", "-e", SESSION_JS, self.core, pin], stdin=subprocess.PIPE,
+        self.node = subprocess.Popen([NODE, "--input-type=module", "-e", SESSION_JS, self.core, json.dumps(self.pin)], stdin=subprocess.PIPE,
                                      stdout=subprocess.PIPE, text=True)
         self.watchdog = threading.Timer(NODE_SECONDS, self.node.kill)
         self.watchdog.start()

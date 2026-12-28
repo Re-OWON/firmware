@@ -1,77 +1,70 @@
 #!/usr/bin/env python3
 """The pin of the RAM loader: ramloader_pin.py (pin line, pin file, the page's line, the write command on a small ELF made here) and the
-rule of ramloader.py that WRITE, BOOT and COMMIT leave the host only toward the pinned loader image. The rule runs over the model's port and
-over SerialPort with a fake serial module in front of the model, where the pin is the file as on a unit. The page's half of the rule:
-ramloader_page_test.mjs. No port is opened, no scope is touched. Needs arm-none-eabi-as, -ld, -objcopy, -nm.
-Run: python3 -I toolchain/flash/ramloader_pin_test.py (cwd hds307s/)."""
+rule of the JavaScript core (Link.ask of rl_wire.js, which the page and reowon.mjs share) that WRITE, BOOT and COMMIT leave the host only
+toward the pinned loader image. The loader is the program ramloader-host behind a Session (rl_session_rig.py). The pin file beside the
+tool: reowon_test.py. Reads: ramloader.pin, ramloader.html, the core, ramloader/. Writes: temporary directories and the build of
+ramloader-host in ramloader/target. Opens no port of a scope. Needs node and arm-none-eabi-as, -ld, -objcopy, -nm; without them it FAILS.
+Run: python3 -I toolchain/flash/ramloader_pin_test.py (cwd hds307s/). Exit code: 0 all passed, 1 a case failed, 2 an argument."""
 import contextlib
 import hashlib
 import io
 import json
 import os
+import shutil
 import struct
 import subprocess
 import sys
 import tempfile
+import time
+import traceback
 import zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-import ramloader as R  # noqa: E402
 import ramloader_header as H  # noqa: E402
-import ramloader_model as M  # noqa: E402
 import ramloader_pin as P  # noqa: E402
-import ramloader_wire as W  # noqa: E402
-from ramloader_port_test import FakeSerialModule  # noqa: E402
-from ramloader_model import blob, boot_blob  # noqa: E402
-from ramloader_test import raises, run_tests  # noqa: E402
+from loader_on_pty import made_up_bootloader, payload_of, running_image, wire, with_payload  # noqa: E402
+from rl_session_rig import (  # noqa: E402
+    CORE_FILES, NODE, Core, CoreError, raises, refusal, refused, save)
 
-GOOD = json.loads(M.MODEL_PIN)
+IMAGE = P.LoaderImage(22504, 0x5A17C3E8, 22400, 0x90D2461B)            # made up
+PIN = P.pin_text("5e" * 32, IMAGE)
+GOOD = json.loads(PIN)
 
 
 def changed(**fields):
     return json.dumps({**GOOD, **fields})
 
 
-def pin_of(**fields):
-    return P.pin_text(GOOD["sha256"], M.MODEL_IMAGE._replace(**fields))
-
-
 DAMAGED = {
-    "empty": "", "cut": M.MODEL_PIN[:-9], "not JSON": "sha256", "a list": "[]", "null": "null",
+    "empty": "", "cut": PIN[:-9], "not JSON": "sha256", "a list": "[]", "null": "null",
     "a field missing": json.dumps({k: v for k, v in GOOD.items() if k != "header_crc"}),
     "a field more": changed(note=1), "short sha256": changed(sha256="5e" * 31), "sha256 a number": changed(sha256=5), "CRC a number": changed(header_crc=5),
     "CRC with a sign": changed(read_only_crc="+1234567"), "CRC null": changed(read_only_crc=None), "length text": changed(image_length="22504"),
     "length true": changed(read_only_length=True), "length above the limit": changed(image_length=H.MAX_LEN + 4),
     "read-only part longer than the image": changed(read_only_length=GOOD["image_length"] + 4), "read-only part without a header": changed(read_only_length=0),
 }
-# what stands in ramloader.pin (None: no file) and a word of the refusal
-REFUSED = {
-    "no pin": (None, "No loader image is pinned"), "wrong header CRC": (pin_of(header_crc=1), "not the pinned one"),
-    "wrong read-only CRC": (pin_of(read_only_crc=1), "not the pinned one"), "wrong size": (pin_of(image_length=22500), "not the pinned one"),
-    "wrong read-only size": (pin_of(read_only_length=22396), "not the pinned one"), "damaged pin": (DAMAGED["cut"], "damaged"),
-}
 
 
 # ---- the pin line and the page ----
 def test_pin_line_round_trip_and_damage():
-    assert P.parse(M.MODEL_PIN) == M.MODEL_IMAGE and P.parse(M.MODEL_PIN + "\n") == M.MODEL_IMAGE
+    assert P.parse(PIN) == IMAGE and P.parse(PIN + "\n") == IMAGE
     for name, text in DAMAGED.items():
-        assert "damaged" in str(raises(W.NotPinned, lambda text=text: P.parse(text), "nothing is written")), name
+        assert "damaged" in str(raises(P.NotPinned, lambda text=text: P.parse(text), "nothing is written")), name
     with tempfile.TemporaryDirectory() as tmp:
         path = os.path.join(tmp, "ramloader.pin")
-        raises(W.NotPinned, lambda: P.read(path), "No loader image is pinned")
+        raises(P.NotPinned, lambda: P.read(path), "No loader image is pinned")
         open(path, "wb").write(b"\xff\x00")
-        raises(W.NotPinned, lambda: P.read(path), "damaged")
-        raises(W.NotPinned, lambda: P.read(tmp), "cannot be read")
+        raises(P.NotPinned, lambda: P.read(path), "damaged")
+        raises(P.NotPinned, lambda: P.read(tmp), "cannot be read")
 
 
 def test_page_line():
     page = "a\nconst LOADER_PIN = null;\nb\n"
-    pinned = P.page_with_pin(page, M.MODEL_PIN)
-    assert P.page_pin(page) is None and P.page_pin(pinned) == M.MODEL_PIN and P.page_with_pin(pinned, None) == page
-    raises(R.Failure, lambda: P.page_pin("nothing here"), "0 lines")
-    raises(R.Failure, lambda: P.page_with_pin(page + page, M.MODEL_PIN), "2 lines")
+    pinned = P.page_with_pin(page, PIN)
+    assert P.page_pin(page) is None and P.page_pin(pinned) == PIN and P.page_with_pin(pinned, None) == page
+    raises(P.Failure, lambda: P.page_pin("nothing here"), "0 lines")
+    raises(P.Failure, lambda: P.page_with_pin(page + page, PIN), "2 lines")
 
 
 def test_the_page_and_the_file_in_the_tree_hold_the_same_pin():
@@ -111,6 +104,10 @@ def build(directory, name, value=7, end="_sdata = .;"):
     return path + ".elf", path + ".bin", image
 
 
+def flip_bit(image, at):
+    return image[:at] + bytes([image[at] ^ 1]) + image[at + 1:]
+
+
 def test_write_command_pins_a_build_and_refuses_a_foreign_bin():
     with tempfile.TemporaryDirectory() as tmp:
         elf, binary, image = build(tmp, "one")
@@ -121,18 +118,19 @@ def test_write_command_pins_a_build_and_refuses_a_foreign_bin():
         unfinished = os.path.join(tmp, "one.raw")
         no_symbol = build(tmp, "three", end="")
         flipped, bad_crc = os.path.join(tmp, "flipped.bin"), os.path.join(tmp, "bad_crc.bin")
-        open(flipped, "wb").write(H.fill(M.flip_bit(image, 36)))
-        open(bad_crc, "wb").write(M.flip_bit(image, 36))
+        open(flipped, "wb").write(H.fill(flip_bit(image, 36)))
+        open(bad_crc, "wb").write(flip_bit(image, 36))
         for files, word in (((elf, other_bin), "is not the image of"), ((other_elf, binary), "is not the image of"), ((elf, flipped), "is not the image of"),
                             ((elf, bad_crc), "CRC is"), ((elf, unfinished), "CRC is"), ((binary, binary), "cannot be read as an ELF"),
                             ((elf, os.path.join(tmp, "none")), "cannot be used"), (no_symbol[:2], "no symbol _sdata")):
-            raises(R.Failure, lambda files=files: P.write(*files, pin, page), word, "nothing was written")
+            raises(P.Failure, lambda files=files: P.write(*files, pin, page), word, "nothing was written")
             assert not os.path.exists(pin) and open(page).read() == blank, files
         text = P.write(elf, binary, pin, page)
         assert json.loads(text)["sha256"] == hashlib.sha256(image).hexdigest()
-        want = W.LoaderImage(len(image), struct.unpack_from("<I", image, 28)[0], 40, zlib.crc32(image[:40]))
+        want = P.LoaderImage(len(image), struct.unpack_from("<I", image, 28)[0], 40, zlib.crc32(image[:40]))
         assert len(image) == 44 and P.read(pin) == want and P.page_pin(open(page).read()) == text
-        P.write(other_elf, other_bin, pin, page)                 # a new pin replaces the old one in both places
+        # a new pin replaces the old one in both places
+        P.write(other_elf, other_bin, pin, page)
         assert P.read(pin) != want and P.parse(P.page_pin(open(page).read())) == P.read(pin)
 
 
@@ -142,170 +140,155 @@ def test_write_command_line_refuses_what_it_does_not_know():
             assert P.main(argv) == 2 and "ramloader_pin.py write" in err.getvalue(), argv
 
 
-# ---- the rule of the host tool ----
-class UnitSerial(FakeSerialModule):
-    """The fake serial module with the model of the loader behind the port: SerialPort as on a unit."""
-
-    def __init__(self, unit):
-        super().__init__()
-        self.model, module, plain = M.LoaderModel(unit), self, self.Serial
-        self.kinds = []          # the kind of every frame that left the host
-
-        class Serial(plain):
-            def write(self, data):
-                super().write(data)
-                module.kinds.append(W.KIND_NAMES[data[4]])
-                for frame, _ in module.model.feed(data):
-                    self.incoming += frame
-        self.Serial = Serial
-
-
-@contextlib.contextmanager
-def pin_file(text):
-    """ramloader.pin of the tool is a file with `text` (None: it is missing) for the time of the block."""
-    with tempfile.TemporaryDirectory() as tmp:
-        saved, P.PIN_FILE = P.PIN_FILE, os.path.join(tmp, "ramloader.pin")
-        try:
-            if text is not None:
-                open(P.PIN_FILE, "w").write(text + "\n")
-            yield
-        finally:
-            P.PIN_FILE = saved
-
-
-def unit_session():
-    serial = UnitSerial(M.Unit.small())
-    session = R.Session(R.SerialPort("/dev/ttyACM9", serial))
-    session.connect()
-    return serial, session
-
-
-BOOT_DATA = boot_blob(512)
+# ---- the rule of the core ----
+BOOT_DATA = made_up_bootloader(512, 81)
 ONE_PIECE = {
-    "WRITE": struct.pack("<BBIIII", W.AREAS["drive"], 0, 0, 0, len(BOOT_DATA), zlib.crc32(BOOT_DATA)) + BOOT_DATA,
-    "BOOT": struct.pack("<BBIIII", W.AREAS["boot"], 0, 0, 0, len(BOOT_DATA), zlib.crc32(BOOT_DATA)) + BOOT_DATA,
+    "WRITE": struct.pack("<BBIIII", wire().AREAS["drive"], 0, 0, 0, len(BOOT_DATA), zlib.crc32(BOOT_DATA)) + BOOT_DATA,
+    "BOOT": struct.pack("<BBIIII", wire().AREAS["boot"], 0, 0, 0, len(BOOT_DATA), zlib.crc32(BOOT_DATA)) + BOOT_DATA,
     "COMMIT": struct.pack("<II", len(BOOT_DATA), zlib.crc32(BOOT_DATA)),
 }
 
 
-def refused_requests(serial, session, text, word, kinds=W.WRITE_KINDS):
-    """Send each of `kinds`: every one must be NotPinned with none of its bytes on the port."""
+def core_with(pin, directory=HERE):
+    """A Session that goes by the pin line `pin` (None: no pin)."""
+    core = Core(core=directory)
+    core.pin = pin
+    return core
+
+
+def refused_pins():
+    """What the pin is, a word of the refusal, and whether the loader is asked for its image before it."""
+    def running(**fields):
+        return P.pin_text(GOOD["sha256"], P.LoaderImage(*running_image())._replace(**fields))
+    image = running_image()
+    return {
+        "no pin": (None, "No loader image is pinned", False), "damaged pin": (DAMAGED["cut"], "damaged", False),
+        "wrong header CRC": (running(header_crc=image.header_crc ^ 1), "not the pinned one", True),
+        "wrong read-only CRC": (running(read_only_crc=image.read_only_crc ^ 1), "not the pinned one", True),
+        "wrong size": (running(image_length=image.image_length + 4), "not the pinned one", True),
+        "wrong read-only size": (running(read_only_length=image.read_only_length - 4), "not the pinned one", True),
+    }
+
+
+def nothing_leaves(core, word, kinds=tuple(ONE_PIECE)):
+    """Asks each of `kinds`: every one must be NotPinned, and none of them reaches the loader."""
     for kind in kinds:
-        with pin_file(text):
-            raises(W.NotPinned, lambda kind=kind: session.ask(kind, ONE_PIECE[kind]), word, "nothing is written")
-        assert not set(serial.kinds) & set(W.WRITE_KINDS), (kind, serial.kinds)
-        assert not set(serial.model.executed) & set(W.WRITE_KINDS), kind
+        refused(lambda kind=kind: core.ask(kind, ONE_PIECE[kind].hex()), word, "nothing is written", kind="NotPinned")
+        assert not set(core.port.kinds) & set(ONE_PIECE), (kind, core.port.kinds)
 
 
-def test_a_unit_gets_no_write_boot_or_commit_without_the_right_pin():
-    for name, (text, word) in REFUSED.items():
-        serial, session = unit_session()
-        refused_requests(serial, session, text, word)
-        assert (name in ("no pin", "damaged pin")) == ("IMAGE" not in serial.kinds), name
+def answered(core, kind):
+    """Asks `kind`, which may be refused by the loader alone: no CHECK and no proof went before it."""
+    try:
+        core.ask(kind, ONE_PIECE[kind].hex())
+    except CoreError as err:
+        assert "Refused" in err.kinds, (err.kinds, str(err))
+
+
+def test_no_write_boot_or_commit_leaves_without_the_right_pin():
+    assert set(ONE_PIECE) == set(wire().WRITE_KINDS), wire().WRITE_KINDS
+    for name, (pin, word, asked) in refused_pins().items():
+        with core_with(pin) as core:
+            nothing_leaves(core, word)
+            assert ("IMAGE" in core.port.kinds) == asked, (name, core.port.kinds)
 
 
 def test_a_loader_that_does_not_name_its_image_gets_no_write():
-    serial, session = unit_session()
-    serial.model.no_image_kind = True
-    refused_requests(serial, session, M.MODEL_PIN, "does not name its image")
-    assert session.read("app", 0, 16) and session.crc("app", 0, 16) and session.status()["phase"] == 0
+    with Core() as core:
+        core.port.on_reply = lambda name, frame, _count: refusal(frame, "UnknownKind") if name == "IMAGE" else frame
+        assert core.image() is None
+        nothing_leaves(core, "does not name its image")
+        assert core.look("app", 0, 16)["phase"] == 0
 
 
-def test_the_right_pin_lets_each_kind_through_to_a_unit():
-    for kind, payload in ONE_PIECE.items():
-        serial, session = unit_session()
-        with pin_file(M.MODEL_PIN):
-            try:
-                session.ask(kind, payload)
-            except R.Refused as err:                 # the loader answers: no CHECK, no bootloader before
-                assert W.REASONS[err.reason] in ("NotChecked", "WrongPhase"), kind
-        assert serial.kinds == ["HELLO", "IMAGE", kind] and serial.model.executed[kind] == 1, serial.kinds
+def test_the_right_pin_lets_each_kind_through():
+    for kind in ONE_PIECE:
+        with Core() as core:
+            answered(core, kind)
+            assert core.port.kinds == ["HELLO", "IMAGE", kind], core.port.kinds
 
 
 def test_the_matrix_sees_a_removed_check():
-    """With the check taken out of the link the same requests reach the loader: the refusals above come from the check alone."""
-    for kind in W.WRITE_KINDS:
-        serial, session = unit_session()
-        session.link.require_pinned_image = lambda: None
-        try:
-            refused_requests(serial, session, None, "No loader image is pinned", [kind])
-        except (AssertionError, R.Refused):
-            assert serial.model.executed[kind] == 1, kind
-        else:
-            raise AssertionError("the removed check was not seen")
+    """Without the check in the link the same requests reach the loader: the refusals above come from the check alone."""
+    check = "else if (WRITE_KINDS.includes(kindName)) await this.requirePinnedImage();"
+    with tempfile.TemporaryDirectory() as directory:
+        for file in CORE_FILES:
+            shutil.copy(os.path.join(HERE, file), directory)
+        path = os.path.join(directory, "rl_wire.js")
+        with open(path, encoding="utf-8") as f:
+            source = f.read()
+        assert source.count(check) == 1
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(source.replace(check, ""))
+        for kind in ONE_PIECE:
+            with core_with(None, directory) as core:
+                answered(core, kind)
+                assert core.port.kinds == ["HELLO", kind], core.port.kinds
 
 
-def test_a_unit_needs_no_pin_for_what_only_reads():
-    serial, session = unit_session()
-    with pin_file(None), tempfile.TemporaryDirectory() as tmp:
-        assert len(session.read("app", 0, 16)) == 16 and session.crc("app", 0, 16) == zlib.crc32(session.read("app", 0, 16))
-        assert session.backup(os.path.join(tmp, "b"))["files"]
-        out = io.StringIO()
-        assert R.run(R.parser().parse_args(["--port", "x", "status"]), session.port, out) == 0
-        assert "Loader image: 22504 bytes, header CRC-32 5a17c3e8, read-only part 22400 bytes with CRC-32 90d2461b." in out.getvalue()
-        serial.model.no_image_kind, out = True, io.StringIO()
-        assert R.run(R.parser().parse_args(["--port", "x", "status"]), session.port, out) == 0
-        assert "Loader image: the loader does not name it" in out.getvalue() and "Unfinished areas: none" in out.getvalue()
-
-
-def test_commands_on_a_unit_stop_before_proof_and_check():
-    with tempfile.TemporaryDirectory() as tmp:
-        serial, session = unit_session()
-        backup, data = os.path.join(tmp, "b"), os.path.join(tmp, "data.bin")
-        session.backup(backup)
-        open(data, "wb").write(blob(5000))
-        memory = {name: bytes(content) for name, content in serial.model.unit.memory.items()}
-        commands = (["write", "app", data], ["boot", data], ["update", "--drive", data, "--boot", data])
-        for command in commands:
-            serial.kinds.clear()
-            with pin_file(None):
-                raises(W.NotPinned, lambda command=command: R.run(R.parser().parse_args([*command, "--backup", backup]), session.port, io.StringIO()),
-                       "No loader image is pinned")
-            assert serial.kinds == ["HELLO"], serial.kinds
-            assert memory == {name: bytes(content) for name, content in serial.model.unit.memory.items()}, command
-        with pin_file(M.MODEL_PIN):
-            serial.kinds.clear()
-            assert R.run(R.parser().parse_args(["write", "drive", data, "--backup", backup]), session.port, io.StringIO()) == 0
-        assert serial.kinds[:3] == ["HELLO", "IMAGE", "PROOF"] and serial.kinds.count("IMAGE") == 1
-        assert serial.model.unit.bytes_of("drive", 0, 5000) == blob(5000)
+def test_what_only_reads_needs_no_pin():
+    with tempfile.TemporaryDirectory() as tmp, core_with(None) as core:
+        data = core.unit.bytes_of("app", 0, 16)
+        assert core.look("app", 0, 16) == {"data": data.hex(), "crc": zlib.crc32(data), "phase": 0}
+        core.backup(os.path.join(tmp, "b"))
+        assert core.image() == running_image()._asdict()
 
 
 def test_every_session_asks_again():
     """A HELLO can be answered by another loader, so what the last session said of the image is forgotten; one session asks once."""
-    port = M.EmuPort(M.Unit.small())
-    session = R.Session(port)
-    session.connect()
-    session.link.require_pinned_image()
-    session.link.require_pinned_image()
-    assert port.model.executed["IMAGE"] == 1
-    port.model.image = M.MODEL_IMAGE._replace(read_only_crc=1)
-    session.reconnect()
-    for kind, payload in ONE_PIECE.items():
-        raises(W.NotPinned, lambda kind=kind, payload=payload: session.ask(kind, payload), "not the pinned one")
-        assert port.model.executed[kind] == 0
+    def another_loader(name, frame, _count):
+        if name != "IMAGE":
+            return frame
+        payload = payload_of(frame)
+        return with_payload(frame, payload[:-1] + bytes([payload[-1] ^ 1]))
+    with Core() as core:
+        for kind in ONE_PIECE:
+            answered(core, kind)
+        assert core.port.kinds == ["HELLO", "IMAGE", *ONE_PIECE], core.port.kinds
+        core.port.on_reply = another_loader
+        core.connect()
+        core.port.kinds.clear()
+        nothing_leaves(core, "not the pinned one")
 
 
 def test_a_loader_whose_code_changed_refuses_the_commit():
-    port = M.EmuPort(M.Unit.small())
-    session = R.Session(port)
-    session.connect()
-    session.prove(zlib.crc32(port.model.unit.bytes_of("internal", 0, M.INTERNAL_BYTES)))
-    before = port.model.unit.bytes_of("boot", 0, 0x6000)
-    port.model.image_changed = True
-    err = raises(R.Refused, lambda: session.boot_image(boot_blob(5000)), "has changed since its start", "90d2461a")
-    assert W.REASONS[err.reason] == "ImageChanged" and port.model.unit.bytes_of("boot", 0, 0x6000) == before
+    with tempfile.TemporaryDirectory() as tmp, Core() as core:
+        def before_the_commit(name, frame):
+            if name == "COMMIT":
+                core.unit.set(image="changed")
+            return frame
+        core.proven()
+        core.port.on_request, before = before_the_commit, core.unit.bytes_of("boot", 0, 0x6000)
+        refused(lambda: core.boot(save(tmp, boot=made_up_bootloader(5000, 82))["boot"]), "has changed since its start", kind="Refused")
+        assert core.port.kinds.count("COMMIT") == 1 and core.unit.bytes_of("boot", 0, 0x6000) == before
 
 
 def test_the_command_line_takes_no_option_about_the_pin():
     for option in ("--pin", "--no-pin", "--force"):
-        with contextlib.redirect_stderr(io.StringIO()):
-            try:
-                R.parser().parse_args([option, "status"])
-            except SystemExit as exit_:
-                assert exit_.code == 2
-            else:
-                raise AssertionError(option)
+        run = subprocess.run([NODE, os.path.join(HERE, "reowon.mjs"), option, "status"], capture_output=True, text=True, timeout=60, check=False)
+        assert run.returncode == 2 and run.stderr.startswith("usage: reowon.mjs"), (option, run.returncode, run.stderr)
+
+
+def main():
+    if len(sys.argv) > 1:
+        print(__doc__, file=sys.stderr)
+        return 2
+    if NODE is None:
+        print("FAIL: node is not installed; ramloader_pin_test.py runs rl_wire.js and never skips")
+        return 1
+    tests = [(name, fn) for name, fn in globals().items() if name.startswith("test_")]
+    failed, started = 0, time.monotonic()
+    for name, fn in tests:
+        t0 = time.monotonic()
+        try:
+            fn()
+            print("ok   %-75s %.2f s" % (name, time.monotonic() - t0))
+        except Exception:  # noqa: BLE001     every case is run and told
+            failed += 1
+            print("FAIL %s\n%s" % (name, traceback.format_exc()))
+    print("ramloader_pin_test: %d of %d tests passed in %.1f s" % (len(tests) - failed, len(tests), time.monotonic() - started))
+    return 1 if failed else 0
 
 
 if __name__ == "__main__":
-    run_tests(globals(), "ramloader_pin_test")
+    sys.exit(main())

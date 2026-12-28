@@ -146,7 +146,7 @@ def test_restore_sends_fpga_slot_a_the_app_and_the_bootloader_with_the_original_
 
 def both_backups_of_another_unit(tool=None):
     with installed_unit() as (loader, paths, unit):
-        unit.measure("chip_id", unit.chip_id ^ 0x100)
+        unit.set(chip_id=unit.chip_id ^ 0x100)
         one_sentence(restore(loader, paths, tool), "of another scope")
         nothing_sent(loader)
 
@@ -196,7 +196,7 @@ def test_a_backup_that_is_not_the_present_flash_is_refused():
 
 def test_a_low_battery_is_refused():
     with installed_unit() as (loader, paths, unit):
-        unit.measure("battery_mv", 3499)
+        unit.set(battery_mv=3499)
         one_sentence(restore(loader, paths), "battery is too low")
         nothing_sent(loader)
         assert "PROOF" not in loader.kinds, loader.kinds
