@@ -43,9 +43,9 @@ pub(crate) struct Engine {
     pub(crate) depth: Option<Depth>,
     /// cal_master gives `cal` (fw Acquire::master: the parsed master record), false = it does not
     /// parse
-    master: bool,
+    pub(crate) master: bool,
     /// the correction in force (fw Acquire::set_correction: stored for the next start)
-    correction: scope_core::selfcal::Correction,
+    pub(crate) correction: scope_core::selfcal::Correction,
     /// the file-load side
     pub(crate) arb: ArbModel,
     /// the logging bus the port writes to (fw: AppPorts' `&FpgaBus`)
@@ -1228,17 +1228,6 @@ fn a_selfcal_step_without_any_update_ends_as_no_data() {
     );
     assert!(u.app.selfcal().run().is_none());
     assert!(!u.app.selfcal().active());
-}
-
-/// APP-146: no master record = no first step: nothing put in force, no run left.
-#[test]
-fn selfcal_begin_without_master_starts_nothing() {
-    let mut u = with_autoset();
-    u.engine.master = false;
-    u.engine.correction[scope_core::channel::ChannelId::Ch1][0][0] = 7;
-    assert!(!u.app.selfcal_begin(&mut u.engine, 100));
-    assert_eq!(u.engine.correction[scope_core::channel::ChannelId::Ch1][0][0], 7);
-    assert!(u.app.selfcal().run().is_none());
 }
 
 /// A start without the factory record ends NoCalibration: its note does not ask for a retry.

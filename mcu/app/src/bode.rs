@@ -520,6 +520,34 @@ mod tests {
         assert!(!u.app.bode.active() && !u.app.settings.bode_running());
     }
 
+    /// APP-146: a Self-cal refused for want of the master record changes nothing: the sweep and the
+    /// generator output go on, a running autoset too, the correction and the last run's end stay.
+    #[test]
+    fn a_selfcal_refused_without_a_master_record_changes_nothing() {
+        let mut u = go();
+        assert!(u.app.selfcal_begin(&mut u.engine, 0) && !u.app.gen.on);
+        assert!(u.app.selfcal_key_cancel(&mut u.engine, &None));
+        u.app.gen.on = true;
+        u.app.settings.set_bode_running(true);
+        tick(&mut u, true);
+        let sweeps =
+            |u: &Unit| u.app.gen.on && u.app.bode.active() && u.app.settings.bode_running();
+        assert!(sweeps(&u) && u.app.selfcal().last().is_some());
+        u.engine.correction[scope_core::channel::ChannelId::Ch1][0][0] = 7;
+        let correction = u.engine.correction;
+        u.engine.master = false;
+        assert!(!u.app.selfcal_begin(&mut u.engine, 100));
+        assert!(sweeps(&u), "the sweep and its output go on");
+        assert!(u.app.selfcal().last().is_some(), "the last run's end stays");
+        assert_eq!(u.engine.correction, correction);
+
+        let mut u = Unit::boot();
+        u.app.autoset_begin(&mut u.engine, 0);
+        u.engine.master = false;
+        assert!(!u.app.selfcal_begin(&mut u.engine, 100));
+        assert!(u.app.autoset().is_some() && !u.app.selfcal().active(), "the autoset goes on");
+    }
+
     /// The output switched off mid-sweep (GEN screen / SCPI = `Command::Gen` with the output off):
     /// the sweep ends on the next tick and nothing switches the output on again.
     #[test]
