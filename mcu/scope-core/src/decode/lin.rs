@@ -1,29 +1,9 @@
-//! LIN decode of a held record: pure, `no_std`, no heap, fixed RAM. One lane (the
-//! `Input` channel).
-//!
-//! Bytes: 8N1 at the Baud item (decode::menu), read by the UART's byte sampler
-//! (`decode::byte::ByteSampler`, shared, not copied). The break is told by the line's own level
-//! run: a low run of at least `BREAK_BITS` (11) bit times, closed by the rising edge; the sampler
-//! meanwhile reads its first 9.5 bit times as a byte 0x00 with the stop bit low, which is dropped
-//! (a 0x00 byte with a framing error is never listed: it cannot be told from a break before the
-//! line rises).
-//!
-//! Frame = break, sync 0x55, protected identifier, up to 8 data bytes, checksum. The record has no
-//! header giving the data length, so the checksum is the LAST byte of the frame: the end of a frame
-//! is the 9th byte after the PID, the next break or an idle line (`IDLE_BITS` bit times after the
-//! end of the last byte). The last byte is held back until the end is known; a record that ends
-//! before that lists the frame without its checksum. A response may start any time after the PID:
-//! with no byte held back an idle line ends nothing. Bytes after the end are ignored up to the next
-//! break.
-//!
-//! Entries (start / end = first / last sample): `Break`, `Sync` (value = the byte; fault `Sync` =
-//! not 0x55, or no byte before the next break / idle: value 0, one sample), `Id` (value = the 6-bit
-//! identifier; fault `PidParity`), `Data` (up to 8), `Check` (value = the received byte; fault
-//! `Checksum` unless it equals the classic OR the enhanced checksum). A byte whose stop bit is low
-//! gets `Framing` (the byte as sampled is kept). Bytes before the first break are ignored.
-//!
-//! RAM: `size_of::<Lin>()` in the job's `DECODER_MAX` (const assert in decode::job and test
-//! `ram_size`).
+//! LIN decode of a record: pure, `no_std`, no heap, fixed RAM. One lane (the `Input` channel).
+//! Bytes are 8N1 at the Baud item, read by the shared byte sampler `decode::byte::ByteSampler`.
+//! A frame = break (low run of `BREAK_BITS` bit times), sync 0x55, protected identifier, up to 8
+//! data bytes, checksum; it ends at the 9th byte after the PID, the next break or an idle line.
+//! Entries: `Break`, `Sync`, `Id`, `Data`, `Check`; the checksum may be classic or enhanced.
+//! Full rules: `mcu/scope-core/src/decode/README.md`, section "lin".
 use crate::decode::byte::{ByteSampler, RawFrame};
 use crate::decode::level::{CfgError, Threshold};
 use crate::decode::list::{Entry, EntryList, Fault, Kind};

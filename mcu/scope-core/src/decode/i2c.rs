@@ -1,33 +1,10 @@
-//! I2C decode of a held record (new decode code off the hot path). Pure, `no_std`, no heap.
-//!
-//! Lanes: lane A (CH1) = SCL and lane B (CH2) = SDA, swapped when the options' lane swap bit is set
-//! (`DecodeOptions::lanes_swapped`, read in `new`).
-//!
-//! Bus model (judged per sample pair on the two Schmitt levels, thresholds from the record's range
-//! with hysteresis):
-//!  - START = SDA falling while SCL is high (SCL high in the previous and the current sample), STOP
-//!    = SDA rising while SCL is high; both are entries `Kind::Start` / `Kind::Stop` at that sample
-//!    (a repeated START is a START while in a transfer);
-//!  - a bit = SDA at the sample of SCL's rising edge; 8 bits MSB first, then the 9th = ACK (SDA low
-//!    = ACK);
-//!  - the first byte after a START is `Kind::Address` with value = the byte as sent (7-bit address
-//!    << 1 | R/W: bit 0 = 1 reads), every later byte `Kind::Data`; a 10-bit address is shown as two
-//!    bytes (the 11110xx R/W byte as the address, the second address byte as data);
-//!  - a byte entry spans the sample of its first bit's SCL rising edge to the ACK bit's SCL rising
-//!    edge;
-//!  - NAK (9th bit high) flags the byte `Fault::Nak` (also a master's NAK that ends a read);
-//!  - a START / STOP inside a byte (after its first rising edge, before the ACK bit's) lists the
-//!    bits so far as an entry flagged `Fault::Misplaced` (value = those bits, last bit received =
-//!    LSB), then the START / STOP entry. A STOP and a repeated START both raise SCL first, so the
-//!    last rising edge before a condition is the condition's own clock, not a data bit: it is
-//!    dropped from the value, and a condition after that one edge only is no fault;
-//!  - clock edges before the first START of the window are ignored (a window starting inside a
-//!    transfer), and a STOP outside a transfer is not listed.
-//!
-//! Once the list is full decoding goes on without storing (the entries past the list are dropped;
-//! `EntryList::is_full`).
-//!
-//! RAM: `size_of::<I2c>()` (const assert below, test `ram_size`) fits `decode::job::DECODER_MAX`.
+//! I2C decode of a record: pure, `no_std`, no heap.
+//! Lane A (CH1) = SCL and lane B (CH2) = SDA, swapped by the lane swap option. Judged per sample
+//! pair on the two thresholds: START / STOP = SDA edge while SCL is high, a bit = SDA at SCL's
+//! rising edge, 8 bits MSB first, the 9th = ACK. The first byte after a START is `Kind::Address`,
+//! later ones `Kind::Data`; a NAK flags the byte, a START / STOP inside a byte flags
+//! `Fault::Misplaced`.
+//! Full rules: `mcu/scope-core/src/decode/README.md`, section "i2c".
 use crate::decode::level::{LanePair, Threshold};
 use crate::decode::list::{Entry, EntryList, Fault, Kind};
 use crate::decode::menu::DecodeOptions;

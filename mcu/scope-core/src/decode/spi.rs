@@ -1,26 +1,9 @@
-//! SPI (clock / data, no chip select) decode of a held record. Lane A = CLK (CH1), lane B = DATA
-//! (CH2), swapped by the options' lane swap bit.
-//!
-//! Rules:
-//! - a word is 8 bits; each bit is the DATA level at the sample *before* the selected CLK edge
-//!   (Rising / Falling, `DecodeOptions::spi_edge`), MSB or LSB first (`DecodeOptions::spi_order`);
-//! - the clock period is measured from the CLK edges seen last: the median of the last 3 intervals
-//!   between consecutive selected edges (with fewer than 3 intervals seen, the shortest of them;
-//!   none = no period yet), so one glitch edge or one fast burst does not fix the period for the
-//!   rest of the record, and a clock that really changes speed is followed after 2 intervals. A
-//!   pause between two selected edges longer than 4 clock periods (the period before that interval)
-//!   restarts the word: the bits shifted in before it become a `Fault::Partial` entry (value = the
-//!   bits so far, right-aligned in the order's shift direction), the edge after the pause is bit 0
-//!   of a new word;
-//! - the first interval has no period to be judged by: when the second one shows it was a pause
-//!   (longer than 4 of it: the samples start at a word's last bit), the word restarts at the edge
-//!   after it in the same way;
-//! - words follow each other with no pause needed (no CS): the 8th selected edge closes a word, the
-//!   next edge opens one;
-//! - a word still open at the record's end is not listed (no pause seen).
-//!
-//! Entry: `Kind::Data`, start = the first selected edge's sample, end = the last (8th) one's; value
-//! = the word.
+//! SPI decode of a record, clock and data, no chip select. Lane A = CLK (CH1), lane B = DATA
+//! (CH2), swapped by the lane swap option. A word is 8 bits, MSB or LSB first (`spi_order`); each
+//! bit is the DATA level just before the selected CLK edge (`spi_edge`). A pause of more than 4
+//! clock periods restarts the word and lists the bits so far as `Fault::Partial`. Entry:
+//! `Kind::Data`, value = the word. A word still open at the record's end is not listed.
+//! Full rules: `mcu/scope-core/src/decode/README.md`, section "spi".
 use crate::decode::level::{LanePair, Threshold};
 use crate::decode::list::{Entry, EntryList, Fault, Kind};
 use crate::decode::menu::{DecodeOptions, SpiEdge, SpiOrder};

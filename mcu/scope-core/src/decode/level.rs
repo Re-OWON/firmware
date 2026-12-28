@@ -1,8 +1,8 @@
 //! Line levels shared by the serial decoders: the record's range (pass 1), the Schmitt
 //! threshold made from it, the two-lane level tracking and the bit period.
 //!
-//! The pass protocol is in the `decode::uart` module doc: `Range::add_pops` over the
-//! whole record, `Range::threshold()`, then the decoder.
+//! The pass protocol (`Range::add_pops` over the whole record, `Range::threshold()`, then the
+//! decoder) is in `mcu/scope-core/src/decode/README.md`, section "uart".
 
 use crate::meas_stream::{code, v2};
 
@@ -18,7 +18,7 @@ pub const MIN_SAMPLES_PER_BIT: u32 = 3;
 pub enum CfgError {
     /// baud or sample rate 0.
     Zero,
-    /// sample_rate / baud < MIN_SAMPLES_PER_BIT, or under the `MIN_RATE` of 1-Wire or NEC.
+    /// sample_rate / baud < MIN_SAMPLES_PER_BIT, or under the `MIN_RATE` of 1-Wire, NEC or WS2812.
     TooFewSamplesPerBit,
 }
 

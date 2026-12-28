@@ -1,21 +1,9 @@
-//! DMX512 decode of a held record: pure, `no_std`, no heap, fixed RAM. One lane (the `Input`
-//! channel, the line as a single-ended level: idle high).
-//!
-//! The line is 250 kbit/s, 8 data bits LSB first, 2 stop bits, read by the UART's byte sampler
-//! (`decode::byte::ByteSampler`, shared: the second stop bit is idle high and costs nothing). Frame
-//! = BREAK (line low >= `BREAK_BITS` = 22 bit times = 88 us), MAB (mark after break, high >=
-//! `MAB_BITS` = 2 bit times = 8 us), the start code (one byte, 0x00 = dimmer data) and up to
-//! `MAX_SLOTS` (512) slot bytes. The break is told by the line's own low run (a break is longer
-//! than any byte); the sampler meanwhile reads its first 9.5 bit times as a byte 0x00 with the stop
-//! bit low, which is dropped (as in decode::lin: a 0x00 slot with a framing error is not listed). A
-//! frame ends at the next break; a record needs >= 3 samples per bit = 750 kS/s (`CfgError` below:
-//! no list).
-//!
-//! Entries (start / end = first / last sample): `Break` (value 0; fault `Form` = the break is
-//! shorter than 22 bit times or the MAB shorter than 2, by more than the one sample a run may lack:
-//! the entry is listed when the MAB ends, i.e. at the start bit of the start code), `Code` (the
-//! start code), `Data` (one per slot, slot 1 first; fault `Framing` = stop bit low). Bytes before
-//! the first break are ignored.
+//! DMX512 decode of a record: pure, `no_std`, no heap, fixed RAM. One lane (the `Input` channel,
+//! idle high). 250 kbit/s, 8 data bits LSB first, 2 stop bits, read by the shared byte sampler
+//! `decode::byte::ByteSampler`. A frame = BREAK (low >= 22 bit times), MAB (high >= 2 bit times),
+//! start code, up to 512 slot bytes; the next break ends it. Entries: `Break`, `Code`, `Data`.
+//! The record needs at least 3 samples per bit (750 kS/s).
+//! Full rules: `mcu/scope-core/src/decode/README.md`, section "dmx".
 use crate::decode::byte::{ByteSampler, RawFrame};
 use crate::decode::level::{CfgError, Threshold};
 use crate::decode::list::{Entry, EntryList, Fault, Kind};

@@ -127,10 +127,10 @@ pub fn entry_text<W: Write>(w: &mut W, e: &Entry, f: Format) -> core::fmt::Resul
     }
 }
 
-/// One entry as a `DECODE?` token: the kind tag (D data, A address, S start, P stop, ID, C control,
-/// CK check, BRK, SYN, ACK, ERR) + the value in hex of >= 2 digits (none for S, P, BRK, ERR); "!"
-/// after it when the entry has a fault. Examples: "", "AA0" (address byte 0xA0), "ID100", "C04"
-/// (DLC 4), "CK1A5F".
+/// One entry as a `DECODE?` token: the kind tag (`Kind::words`, for example D data, A address,
+/// ID, CK check, BRK, ERR) + the value in hex of >= 2 digits (none for the kinds whose
+/// `tag_value` is false); "!" after it when the entry has a fault.
+/// Examples: "AA0" (address byte 0xA0), "ID100", "C04" (DLC 4), "CK1A5F".
 #[inline(never)]
 pub fn entry_token<W: Write>(w: &mut W, e: &Entry) -> core::fmt::Result {
     let words = e.kind.words();

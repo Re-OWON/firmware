@@ -1,31 +1,10 @@
-//! WS2812 / SK6812 (RGB, RGBW) LED strip decode of a held record: pure, `no_std`, no heap, fixed
-//! RAM. One lane (the `Input` channel: the strip's data line, idle low): `new` once the input
-//! lane's threshold is known, then `feed_pops`, and `finish` at the end of the read.
-//!
-//! Timing (read from the level runs): a bit is a high pulse and the low after it, 1 or 0 by their
-//! ratio (`is_one`) or 1 by a low too short for a 0 (`ZERO_LOW_NS`); nominal WS2812 0.8 / 0.45 us
-//! and 0.4 / 0.85 us, SK6812 0.6 / 0.6 us and 0.3 / 0.9 us, each +-0.15 us. Before a low over
-//! `PAUSE_NS` the high alone counts, 1 from `ONE_NS` on.
-//! A low of `RESET_US` or more ends the frame (the strip latches). 24 bits per LED, MSB first, in
-//! the order G, R, B; 32 with RGBW LEDs (`LedType`), W last.
-//!
-//! Entries (start / end = first sample of the LED's first pulse / last sample of its last pulse):
-//! `Led` (value = the LED's number in the frame, counted from 0 modulo 256, in bits 24..31, and its
-//! colour 0xRRGGBB below) or `LedRgbw` (value = the colour 0xRRGGBBWW), listed when the low after
-//! its last pulse or the read ends. The bits of a last LED that are too few for one are one `Error`
-//! entry (fault `Framing`), and so is a high pulse of `RESET_US` or more (no strip sends it): the
-//! frame is lost. A frame starts only after a reset low: a record that starts inside a frame shows
-//! nothing of it.
-//!
-//! Rates from 5 MS/s on (`CfgError` below: no list). At every one the nominal bits and all of a
-//! WS2812 1 read right. Inside +-0.15 us can read wrong, by the phase of the samples (high / low):
-//! - 5 MS/s: 0 of over 0.4 / under 0.8 us; 1 of under 0.6 us high or over 0.6 us low; a 0 of under
-//!   0.2 us high can lie between two samples (its LED is lost);
-//! - 10 and 12.5 MS/s: 0 of over 0.4 / under 0.8 us or over 0.48 / under 0.9 us; 1 of under 0.6 /
-//!   over 0.56 us;
-//! - 25 MS/s: 0 of over 0.4 / under 0.8 us; 1 of under 0.56 / over 0.68 us. Up to here a bit of the
-//!   other value gives the same samples: no rule reads both;
-//! - from 50 MS/s on: 0 of over 0.54 / under 0.78 us or 0.44 / 0.7 us; 1 of under 0.56 / over 0.68.
+//! WS2812 / SK6812 (RGB, RGBW) LED strip decode of a record: pure, `no_std`, no heap, fixed RAM.
+//! One lane (the `Input` channel: the strip's data line, idle low). A bit is a high pulse and the
+//! low after it, 1 or 0 by their ratio; a low of `RESET_US` or more ends the frame. 24 bits per
+//! LED (G, R, B), 32 with RGBW LEDs, MSB first. Entries: `Led`, `LedRgbw`, or `Error`. The
+//! decoder accepts rates from 5 MS/s; which pulse widths read right at which rate is listed in the
+//! README.
+//! Full rules: `mcu/scope-core/src/decode/README.md`, section "ws2812".
 use crate::decode::edges::{Edge, Edges};
 use crate::decode::level::{CfgError, Threshold};
 use crate::decode::list::{Entry, EntryList, Fault, Kind};

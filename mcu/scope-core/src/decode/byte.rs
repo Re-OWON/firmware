@@ -18,7 +18,7 @@ pub(crate) struct RawFrame {
     pub stop: bool,
 }
 
-/// The byte sampler shared by the UART and the LIN decoder (decode::lin): the Schmitt level, the
+/// The byte sampler shared by the UART and the LIN, DMX and Modbus decoders: the Schmitt level, the
 /// falling-edge frame start and the per-bit centre sampling. A user feeds `step` one sample at a
 /// time and reads the finished frames.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -1,11 +1,10 @@
-//! The decode event list's table, pure: the selected row's page (decode::job
-//! `DecodeJob::set_page`), the row moves (one row, one page, first / last), the time column (ps
-//! from the trigger), the jump-to-frame horizontal position, the kind / fault words and the CSV
-//! export row (the file save streams page by page: one re-decode per page, decode::job module doc).
-//! No list of its own: the rows are the job's page (`decode::job::Page`).
-//!
+//! The decode event list's table, pure: the selected row's page (`decode::job::DecodeJob`
+//! `set_page`), the row moves (one row, one page, first / last), the time column (ps from the
+//! trigger), the jump-to-frame horizontal position, the kind / fault words and the CSV export
+//! row (the file save streams page by page: one re-decode per page). No list of its own: the
+//! rows are the job's page (`decode::job::Page`).
 //! Columns: "#" (entry number from 1), Time (the entry's first sample from the trigger), Type
-//! (`Kind::name`), Data (decode::text `entry_text` in the menu's Format), Error (`Fault::name`,
+//! (`Kind::name`), Data (`decode::text` `entry_text` in the menu's Format), Error (`Fault::name`,
 //! empty = none).
 use crate::decode::job::Page;
 use crate::decode::list::{Entry, Fault, MAX_ENTRIES};

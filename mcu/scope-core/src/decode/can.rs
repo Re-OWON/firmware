@@ -1,32 +1,10 @@
-//! CAN decode of a held record, single-ended CAN_H: high = dominant (logical 0), low = recessive
-//! (logical 1, idle). One lane (the `Input` channel). The bit rate is the 3-bit Baud field
-//! read as `decode::menu::CAN_RATES` (10k .. 1M).
-//!
-//! Frame start: a recessive-to-dominant edge after 9.5 recessive bit times (the run is counted from
-//! the last dominant-to-recessive edge inside the window, or from the window's first sample: a
-//! record starting inside a frame gives no SOF until a real idle). Timing: the SOF edge sets the
-//! bit clock (sample point = half a bit later); EVERY later recessive-to-dominant edge re-sets it
-//! (the edge starts the bit whose sample point is pending), so a bit rate off by a few % keeps in
-//! step (host tests +-1 %). Bits are read at the first sample at or after their centre. A level
-//! counts from its second sample on, so a glitch of one sample is no edge and no bit.
-//!
-//! Frame: SOF, ID 11, RTR / SRR, IDE, (extended: ID 18, RTR), FDF (r0 / r1 of classic frames),
-//! (extended: r0), DLC 4, data 8 x min(DLC, 8) (none when RTR), CRC 15, CRC delimiter, ACK slot,
-//! ACK delimiter. Stuffing (a bit of the opposite level after 5 equal) runs from SOF to the end of
-//! the CRC sequence (including a stuff bit after the last CRC bit); six equal bits are a stuff
-//! error. The CRC-15 (polynomial 0x4599) over SOF .. data is a running register: no frame buffer.
-//! The frame ends after the ACK delimiter; the 10 recessive bits of the next SOF count from the ACK
-//! slot's trailing edge, so the ACK delimiter + EOF (7) + intermission (3) satisfy them.
-//!
-//! Entries (decode::list): `Id` (value = the 11 / 29-bit identifier, spans the ID bits), `Control`
-//! (spans the DLC bits; value = DLC | RTR << 4 | IDE << 5), `Data` per byte, `Check` (the received
-//! CRC, `Fault::Crc` when it differs from the computed one), `Ack` (value 1 = dominant slot; 0 +
-//! `Fault::NoAck`). A failed frame is ONE `Error` entry on the offending bit (`Fault::Stuff`,
-//! `Fault::Form` = CRC / ACK delimiter dominant, `Fault::Fd` = FDF recessive: an FD frame is not
-//! decoded) and the decoder waits for the next idle. A frame cut by the record end lists only its
-//! completed fields. Once the list is full, `feed_pops` ignores the rest.
-//!
-//! RAM: `size_of::<Can>()` = 48 B (test `ram_size`); no heap, no `core::fmt`.
+//! CAN decode of a record, single-ended CAN_H: high = dominant (logical 0), low = recessive (1).
+//! One lane (the `Input` channel); the bit rate is the Baud item read as `decode::menu::CAN_RATES`.
+//! A frame starts at a recessive-to-dominant edge after 9.5 recessive bit times; every later such
+//! edge re-sets the bit clock. Stuffing and the CRC-15 are checked from SOF to the CRC sequence.
+//! Entries: `Id`, `Control`, `Data` per byte, `Check`, `Ack`; a failed frame is one `Error` entry,
+//! and an FD frame is not decoded.
+//! Full rules: `mcu/scope-core/src/decode/README.md`, section "can".
 use crate::decode::level::{CfgError, Threshold, bit_period_q8};
 use crate::decode::list::{Entry, EntryList, Fault, Kind};
 use crate::decode::{self, menu::DecodeOptions};

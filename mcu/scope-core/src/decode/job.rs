@@ -1,14 +1,11 @@
-//! Decode job (every protocol; one path for RUN and hold): the decoder fed from the take runs'
-//! decode reads (take::Purpose::Decode, fpgamap::take_run `DecodeSink`). Pure state, host-tested
-//! below. `want` gives the key while the decode is on (RUN too: a live key); a key change restarts
-//! the job. A read is the shown window plus a pre-roll (`Key::preroll`, `LIVE_PREROLL` live),
-//! popped in take::TIMING_CHUNK_POPS steps; one pass decodes with the previous read's Range
-//! thresholds and collects this read's Range. Held: Range read, decode read, then nothing until the
-//! key changes; live: at most one read per LIVE_PERIOD_MS. Entry indices count from the window's
-//! first sample. Lanes: UART, CAN, LIN, DMX, 1-Wire, NEC, Modbus, WS2812, DALI read the input
-//! channel (`feed`); I2C and SPI read both as pairs (`feed_pairs`). RAM: one `EntryList` and one
-//! `Decoder` enum within the 928 B bound (test `ram_size`); a held list key reads the whole record
-//! and pages (`set_page`).
+//! Decode job, one path for RUN and hold: feeds the decoder from the take runs' decode reads
+//! (`take::Purpose::Decode`, `fpgamap::take_run` `DecodeSink`). Pure state, host-tested below.
+//! `want` gives the key while the decode is on; a key change restarts the job. A read is the shown
+//! window plus a pre-roll (`Key::preroll`, `LIVE_PREROLL` live), popped in
+//! `take::TIMING_CHUNK_POPS` steps; a pass decodes with the previous read's `Range` thresholds and
+//! collects this read's. Held: Range read, decode read, then idle; live: one read per
+//! `LIVE_PERIOD_MS` at most. One-lane protocols use `feed`, I2C and SPI `feed_pairs`.
+//! RAM: one `EntryList` and one `Decoder` within the 928 B bound (test `ram_size`).
 mod key;
 mod state;
 
@@ -156,8 +153,8 @@ pub enum Decoder {
 /// like Timing per sample, 8192 samples x 1-2.4 us).
 pub const LIVE_PERIOD_MS: u32 = 100;
 
-/// RAM bound of `Decoder` (now 32 B: the UART's state, the tag in a niche): a decoder state may
-/// take up to 64 B (8-aligned); the job is 928 B with it (test `ram_size`).
+/// RAM bound of `Decoder`: a decoder state may take up to 64 B (8-aligned); the job is 928 B with
+/// it (test `ram_size`).
 pub const DECODER_MAX: usize = 64;
 const _: () = assert!(core::mem::size_of::<Decoder>() <= DECODER_MAX);
 
@@ -426,10 +423,9 @@ impl DecodeJob {
                 // asked (`set_page`)
                 let page = want.and_then(|w| w.list()).map(|_| self.list.page().unwrap_or(0));
                 self.list.clear_paged(page);
-                // p99: the redraw stamp moves only when `entries()` may change; a carried live key
+                // The redraw stamp moves only when `entries()` may change; a carried live key
                 // (only the record generation changed: every RUN run start) shows the same half
-                // over the same window, and a stamp per run start redrew the bus row's 3 bands
-                // (~2.3 ms each, LOOP? "bands 3") on every run
+                // over the same window, so it keeps the stamp and the bus row's bands stay.
                 self.stamp = self.stamp.wrapping_add(1);
             }
             self.key = want;
@@ -526,8 +522,8 @@ impl DecodeJob {
 
     fn finish(&mut self, outcome: Outcome) {
         // A finished live decode shows its half (a flat / refused live record shows an empty one);
-        // p99: live moves the redraw stamp only when the shown half's entries changed, held at
-        // every finish
+        // Live moves the redraw stamp only when the shown half's entries changed, held at every
+        // finish
         let changed = if self.key.is_some_and(|k| k.live) {
             if outcome != Outcome::List {
                 self.list.begin_half();
@@ -951,8 +947,8 @@ mod tests {
             }
         }
         assert_eq!(cases, 160);
-        // today: 118 true frames dropped (no idle in the 1 MS/s pre-roll), 2567 listed in all;
-        // a decoder that lists less or drops more is a regression
+        // Bound of this fixed case set: 118 true frames are dropped (no idle in the 1 MS/s
+        // pre-roll) and 2567 are listed; a decoder that lists less or drops more is a regression.
         assert!(dropped <= 118 && listed >= 2567, "listed {listed}, dropped {dropped}");
     }
 
@@ -1458,7 +1454,7 @@ mod tests {
         assert!(j.entries().0.is_empty());
     }
 
-    /// p99: the redraw stamp (the bus row's 3 bands, ui::screen::Drawn) moves whenever `entries()`
+    /// The redraw stamp (the bus row's 3 bands, ui::screen::Drawn) moves whenever `entries()`
     /// changes; on live runs a run start (new record generation, paced or read) and a live decode
     /// of the same entries keep it; another record's entries, a flat record and a key change move
     /// it.

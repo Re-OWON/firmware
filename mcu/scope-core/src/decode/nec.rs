@@ -1,22 +1,10 @@
-//! NEC infrared remote decode of a held record: pure, `no_std`, no heap, fixed RAM. One lane (the
-//! `Input` channel: the demodulated output of an IR receiver module, idle high, the burst = low).
-//!
-//! Timing (read from the level runs, nominal in us, accepted band in brackets): leader burst low
-//! 9000 [7000, 11000], then high 4500 [3500, 5500] = a frame, or high 2250 [1500, 3000] = a repeat
-//! code; then 32 bits, each a low burst of 562 [300, 900] followed by a high of 562 [300, 1125] = 0
-//! or 1687 [1125, 2500] = 1; the frame's 33rd burst (stop) is the end. Bits LSB first: address,
-//! inverted address, command, inverted command (the 16-bit extended address replaces the first two
-//! bytes when the second is not the inverse of the first). A repeat code is the leader, the short
-//! high and a stop burst.
-//!
-//! Entries (start / end = first / last sample): `Start` (the leader and its high), `Device` (value
-//! = the address: 8 bits, or 16 bits (high byte = the second byte) for an extended address),
-//! `Command` (value = the command byte; fault `Checksum` = the second command byte is not the
-//! inverse), `Repeat` (the repeat code, leader through its stop burst). A run outside its band ends
-//! the frame: a `Error` entry (fault `Framing`) from the leader to the sample before that run's
-//! end. The frame is listed when its last bit has been read (at the stop burst's start); a record
-//! that ends earlier lists nothing of it. The sample rate must be at least 20 kS/s (`CfgError`
-//! below: no list).
+//! NEC infrared remote decode of a record: pure, `no_std`, no heap, fixed RAM. One lane (the
+//! `Input` channel: the demodulated output of an IR receiver, idle high, burst = low).
+//! Leader burst 9 ms, then a 4.5 ms space (frame) or a 2.25 ms space (repeat code), then 32 bits
+//! as burst + space, read from the level runs against accepted bands. Entries: `Start`, `Device`,
+//! `Command`, `Repeat`; a run outside its band ends the frame as an `Error` entry. The sample
+//! rate must be at least 20 kS/s.
+//! Full rules: `mcu/scope-core/src/decode/README.md`, section "nec".
 use crate::decode::edges::{Edge, Edges};
 use crate::decode::level::{CfgError, Threshold};
 use crate::decode::list::{Entry, EntryList, Fault, Kind};

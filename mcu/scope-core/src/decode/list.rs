@@ -1,21 +1,10 @@
-//! The one result list of a held-record decode: `Entry` = one decoded item of any protocol (UART
-//! byte, I2C address / data, SPI word, CAN identifier / field, LIN break / PID / data / checksum),
-//! 12 B; `EntryList` = at most `MAX_ENTRIES` of them, owned by `decode::job::DecodeJob` (not by a
-//! decoder: one list whichever protocol runs).
-//!
-//! Sample indices count from the first sample fed (the shown window's first: decode::job module
-//! doc). A decoder advances its index with a plain `+= 1`: a read is at most one record (far below
-//! 2^32 samples). RAM: `Entry` 12 B, `EntryList` 784 B (64 x 12 + the count, fill half, shown
-//! count, the event list page with its entry and fault counters), test `ram_size`.
-//!
-//! Halves: a live decode (RUN) fills one half of the same bytes (`LIVE_ENTRIES`) while the other
-//! half keeps the last finished live list (`shown`), so the bus row never goes blank between two
-//! live decodes; a held decode uses all `MAX_ENTRIES` (`clear`).
-//!
-//! Event list pages (`clear_paged`): a held whole-record decode lists entry numbers
-//! [page x MAX_ENTRIES, + MAX_ENTRIES) of the record and counts every entry (`seen`, the list
-//! total) instead of stopping at a full list; the next page is the same decode again (no list of
-//! the whole record in RAM).
+//! The one result list of a decode: `Entry` = one decoded item of any protocol (12 B), `EntryList`
+//! = at most `MAX_ENTRIES` of them, owned by `decode::job::DecodeJob` (one list whichever protocol
+//! runs). Sample indices count from the first sample fed, the shown window's first. A live decode
+//! fills one half (`LIVE_ENTRIES`) while the other keeps the last finished list (`shown`); a held
+//! decode uses all of it (`clear`). `clear_paged` lists the entries page x MAX_ENTRIES onward and
+//! counts every entry, so the next page is the same decode again.
+//! RAM: `Entry` 12 B, `EntryList` 784 B (test `ram_size`).
 
 /// Most entries of one decode (the result list holds 64 entries).
 pub const MAX_ENTRIES: usize = 64;
@@ -28,11 +17,11 @@ pub const LIVE_ENTRIES: usize = MAX_ENTRIES / 2;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub enum Kind {
-    /// A data word: UART byte, I2C data byte, SPI word, CAN / LIN data byte. value = the word.
+    /// A data word: UART, I2C, SPI, CAN, LIN, DMX512, 1-Wire or Modbus data byte. value = the word.
     Data = 0,
     /// I2C address byte. value = the 7-bit address and the R/W bit as the decoder packs them.
     Address = 1,
-    /// I2C START / repeated START (value 0).
+    /// I2C START / repeated START, NEC leader (value 0).
     Start = 2,
     /// I2C STOP (value 0).
     Stop = 3,
@@ -43,25 +32,26 @@ pub enum Kind {
     Control = 5,
     /// CAN CRC / LIN checksum. value = the received check word.
     Check = 6,
-    /// LIN break (value 0).
+    /// LIN or DMX512 break (value 0).
     Break = 7,
     /// LIN sync byte (value 0x55 when good).
     Sync = 8,
     /// CAN ACK slot. value 1 = acknowledged (a dominant slot), 0 = not (`Fault::NoAck`).
     Ack = 9,
-    /// CAN error mark: a frame the decoder gives up on (`Fault::Stuff` / `Form` / `Fd`); value 0,
-    /// spans the offending bit.
+    /// A frame the decoder gives up on: CAN (`Fault::Stuff` / `Form` / `Fd`, spans the offending
+    /// bit), NEC or WS2812 (`Fault::Framing`); value 0.
     Error = 10,
     /// DMX512 start code (the byte after the break; value = the code, 0x00 = dimmer data).
     Code = 11,
     /// 1-Wire reset: value 1 = a presence pulse followed, 0 = none (`Fault::NoAck`).
     Reset = 12,
-    /// NEC IR address (value = 8 bits, or 16 for the extended address); DALI address byte.
+    /// NEC address (value = 8 bits, or 16 for the extended address), DALI address byte, Modbus
+    /// station address.
     Device = 13,
-    /// NEC IR command byte (fault `Checksum` = the inverted byte after it does not match); the last
-    /// byte of a DALI forward frame.
+    /// NEC command byte (fault `Checksum` = the inverted byte after it does not match), the last
+    /// byte of a DALI forward frame, Modbus function code.
     Command = 14,
-    /// NEC IR repeat code (value 0).
+    /// NEC repeat code (value 0).
     Repeat = 15,
     /// WS2812 LED: value = its number in the frame (modulo 256) << 24 | its colour 0xRRGGBB.
     Led = 16,
@@ -128,7 +118,8 @@ pub enum Fault {
     None,
     Parity,
     Framing,
-    /// SPI: a word cut short by a clock pause (decode::spi: value = the bits shifted in so far).
+    /// SPI or 1-Wire: a word cut short (a clock pause, a reset or an odd pulse); value = the bits
+    /// shifted in so far.
     Partial,
     /// I2C: the 9th bit of the byte was high (no acknowledge).
     Nak,
@@ -139,15 +130,17 @@ pub enum Fault {
     Sync,
     /// LIN: the protected identifier's parity bits are wrong.
     PidParity,
-    /// LIN: the checksum matches neither the classic nor the enhanced sum.
+    /// LIN: the checksum matches neither the classic nor the enhanced sum; NEC: the second command
+    /// byte is not the inverse of the first.
     Checksum,
     /// CAN: six equal bits in the stuffed part of the frame.
     Stuff,
     /// CAN: the received CRC differs from the computed one (on the `Kind::Check` entry).
     Crc,
-    /// CAN: a fixed-form bit has the wrong level (CRC or ACK delimiter dominant).
+    /// CAN: a fixed-form bit has the wrong level (CRC or ACK delimiter dominant); DMX512: the
+    /// break or the MAB is shorter than the standard.
     Form,
-    /// CAN: nobody acknowledged (the ACK slot is recessive).
+    /// CAN: nobody acknowledged (the ACK slot is recessive); 1-Wire: no presence pulse.
     NoAck,
     /// CAN: an FD frame (FDF recessive); the frame is not decoded (one entry, then the decoder
     /// waits for idle).
@@ -366,7 +359,7 @@ impl EntryList {
     }
 
     /// The filled half becomes the shown one (`shown`); the next `begin_half` fills the other.
-    /// p99: true = the shown entries changed (false also when not live), so the bus row's redraw
+    /// True = the shown entries changed (false also when not live), so the bus row's redraw
     /// follows the content, not each live decode (a steady signal decodes to the same entries every
     /// 100 ms).
     pub fn publish_half(&mut self) -> bool {

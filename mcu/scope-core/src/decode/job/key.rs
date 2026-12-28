@@ -9,11 +9,10 @@ use crate::window::Window;
 mod cold;
 
 /// Live pre-roll bound, samples before the window read in RUN: 2 TIMING_CHUNK_POPS steps, counted
-/// in the LIVE_DECODE_MAX read (worst read time unchanged: a window over 7168 samples decodes 1024
-/// fewer of them; a shorter one reads up to 1024 more, ~1.2-2.6 ms per live read at 1.14-2.54 us
-/// per sample, <= 10 reads/s). It reaches 34 frames before the window at 3 samples per bit (the
-/// decodable minimum), 1 frame at 9600 Bd and 1 MS/s; a pre-roll that does not reach an idle gap
-/// drops the leading rows (`Key::starts_inside`).
+/// in the LIVE_DECODE_MAX read (the read time stays bounded: a window over 7168 samples decodes
+/// 1024 fewer of them; a shorter one reads up to 1024 more). It reaches 34 frames before the
+/// window at 3 samples per bit (the decodable minimum), 1 frame at 9600 Bd and 1 MS/s; a pre-roll
+/// that does not reach an idle gap drops the leading rows (`Key::starts_inside`).
 pub(super) const LIVE_PREROLL: u32 = 1024;
 
 /// The lanes a take pops.

@@ -1,28 +1,10 @@
-//! Bit patterns of the decode test stimulus: ONE constant table used by BOTH the generator's
-//! test-only "bit pattern" table shape (console `GEN BITS<p> ...`, fpgamap gen `Shape::Bits`) and
-//! the host decoder tests, so the decoder is checked against exactly what the generator plays.
-//!
-//! Every pattern is a line-level bit sequence of exactly `nbits` bits (`Pattern`, the firmware's
-//! table: levels, bit rate, bit count); its decoded meaning as plain fields (`Meaning`,
-//! `MEANINGS[p]`: name, data, ID, CRC ...) is read by the host tests and the dump example only, no
-//! firmware code names it, so the image holds none of it. The
-//! generator renders table word i = level of bit floor(i * nbits / 8192) (high = table max, low =
-//! table min), played at `table_hz` = bit rate / nbits (UART / LIN: 96 bits x 100 Hz = 9600 baud;
-//! CAN: 125 bits x 1000 Hz = 125 kbit/s). The pattern repeats; the idle padding at both ends makes
-//! the wrap-around idle.
-//!
-//! Line levels (`Pattern::level`): UART / LIN idle = high, start bit low, data LSB first, stop bit
-//! high. CAN: the level is CAN_H, HIGH = DOMINANT (logical 0), LOW = recessive (logical 1, idle);
-//! the stuffing, CRC-15 (polynomial 0x4599) and field order are the logical bits (SOF 0, ID 11 bit
-//! MSB first, RTR 0, IDE 0, r0 0, DLC 4, data MSB first, CRC 15, delimiter 1, ACK slot 0
-//! (acknowledged), ACK delimiter 1, EOF 7 x 1, intermission 3 x 1). A stuff bit (opposite of 5
-//! equal bits) is inserted from SOF to the end of the CRC sequence. LIN uses the ENHANCED checksum
-//! (LIN 2.x: PID + data with end-around carry, inverted); the classic checksum of the chosen data
-//! differs (test `lin_classic_differs`), so a decoder using the wrong one fails.
-//!
-//! `Bits` is built by const fns from the meaning fields; the host tests re-derive stuffing / CRC /
-//! parity / checksum with a separate implementation, and `examples/decode_patterns_dump.rs` prints
-//! the constants as JSON for the independent Python check.
+//! Bit patterns of the decode test stimulus: one constant table used by both the generator's
+//! test-only "bit pattern" shape (console `GEN BITS<p> ...`, `fpgamap::gen` `Shape::Bits`) and
+//! the host decoder tests, so a decoder is checked against exactly what the generator plays.
+//! A `Pattern` is a line-level bit sequence of `nbits` bits with its bit rate; its decoded meaning
+//! (`Meaning`, `MEANINGS[p]`) is read by host tests and the dump example only, so the image holds
+//! none of it. Line levels, stuffing, CRC and checksums per protocol, and how the generator
+//! renders a pattern: `mcu/scope-core/src/decode/README.md`, section "patterns".
 
 /// Protocol of a pattern.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

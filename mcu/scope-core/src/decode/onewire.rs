@@ -1,23 +1,10 @@
-//! 1-Wire decode of a held record (Dallas / Maxim, standard speed): pure, `no_std`, no heap, fixed
-//! RAM. One lane (the `Input` channel, the open-drain bus as a level: idle high).
-//!
-//! Timing (standard speed, read from the low pulses): a low pulse of >= `RESET_MIN_US` (480 us; 400
-//! accepted) is the master's reset; the device answers with the presence pulse, a second low pulse
-//! starting within `PRESENCE_WINDOW_US` (300 us) after the reset ends. Every other low pulse of <=
-//! `SLOT_MAX_US` starts a bit slot: low for less than `ONE_MAX_US` (15 us) = bit 1, longer = bit 0
-//! (the line level the master samples 15 us after the falling edge: a write-1 or a read-1 slot, and
-//! a write-0 or a read-0 slot, look the same on the wire). Bits come LSB first, eight make a byte.
-//! A low pulse between `SLOT_MAX_US` and `RESET_MIN_US` is none of them and drops the byte in
-//! progress.
-//!
-//! Entries (start / end = first / last sample): `Reset` (value 1 = presence pulse seen, 0 = none:
-//! fault `NoAck`; spans the reset pulse through the presence pulse), `Data` (a byte; fault
-//! `Partial` = a reset or an odd pulse cut it: value = the bits so far, spans their slots). A low
-//! pulse the record start cuts is no slot; it may be a reset, so the presence pulse after it is
-//! none either; nor is a first pulse near the record start with the recovery time of a presence
-//! pulse after it (a master that pauses 150 us after a first 0 loses that bit). ROM and function
-//! commands are not decoded: the bytes are shown as sent. A record that ends inside a byte does not
-//! list it. The sample rate must be at least `MIN_RATE` (`CfgError` below: no list).
+//! 1-Wire decode of a record (standard speed): pure, `no_std`, no heap, fixed RAM. One lane (the
+//! `Input` channel, the open-drain bus as a level: idle high). Read from the low pulses: >=
+//! `RESET_MIN_US` is the master's reset (followed by the device's presence pulse), shorter ones
+//! up to `SLOT_MAX_US` are bit slots (low under `ONE_MAX_US` = 1), bits LSB first, 8 per byte.
+//! Entries: `Reset`, `Data`. ROM and function commands are not decoded. The sample rate must be
+//! at least `MIN_RATE`.
+//! Full rules: `mcu/scope-core/src/decode/README.md`, section "onewire".
 use crate::decode::edges::{Edge, Edges};
 use crate::decode::level::{CfgError, Threshold};
 use crate::decode::list::{Entry, EntryList, Fault, Kind};

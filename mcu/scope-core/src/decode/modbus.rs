@@ -1,23 +1,9 @@
-//! Modbus RTU decode of a held record, a view on the UART: pure, `no_std`, no heap, fixed RAM. One
-//! lane (the `Input` channel, the TTL line of the RS-485 transceiver: idle high).
-//!
-//! The bytes are the UART's (`decode::byte::ByteSampler`, shared) at the Baud and Parity items, 8
-//! data bits, 1 stop bit. A frame is the bytes between two silences of at least
-//! max(`SILENCE_BITS_X2` / 2 bit times (38.5 = 3.5 characters of 11 bits), `SILENCE_MIN_US`) on the
-//! line (the line standard fixes this time t3.5 at 1.75 ms above 19200 Bd). Silence is an idle
-//! (high) line: a line held low starts it anew. station address, function code, data, CRC-16 (poly
-//! 0xA001, init 0xFFFF, low byte first). The frame has no length field the decoder could use: the
-//! last two bytes are held back; when the silence ends the frame they are its CRC, the one `Check`
-//! entry, and a byte that follows them makes the older one data. A running CRC over the whole frame
-//! is 0 when the received CRC is right. The first frame of a record is only taken after a silence
-//! of that length inside the record (a record that starts inside a frame lists nothing of it); a
-//! record that ends inside a frame lists the held bytes as data (`finish`).
-//!
-//! Entries (start / end = first / last sample): `Device` (the station address), `Command` (the
-//! function code; 0x80 or more = an exception response: shown as is), `Data` (each byte between
-//! function and CRC), `Check` (value = the received CRC as the 16-bit word low byte first; fault
-//! `Crc` = it differs from the computed one). A byte with the stop bit low or a wrong parity gets
-//! `Framing` / `Parity`. A frame shorter than 4 bytes has no CRC: all data.
+//! Modbus RTU decode of a record, a view on the UART: pure, `no_std`, no heap, fixed RAM. One lane
+//! (the `Input` channel, the TTL line of an RS-485 transceiver: idle high). Bytes are the UART's
+//! at the Baud and Parity items. A frame is the bytes between two silences of 3.5 character times
+//! (at least `SILENCE_MIN_US`); the last two bytes are its CRC-16, held back until the silence.
+//! Entries: `Device`, `Command`, `Data`, `Check` (fault `Crc` when it differs from the computed).
+//! Full rules: `mcu/scope-core/src/decode/README.md`, section "modbus".
 use crate::decode::byte::{ByteSampler, RawFrame};
 use crate::decode::level::{CfgError, Threshold};
 use crate::decode::list::{Entry, EntryList, Fault, Kind};
@@ -108,8 +94,7 @@ impl Modbus {
     ) -> Result<Modbus, CfgError> {
         let cfg = Config { baud, bits: Bits::Eight, parity, sample_rate };
         let s = ByteSampler::new(cfg, th)?;
-        // samples x 256 >= period_q8 x 77 / 2 (whole division as before), rounded up to whole
-        // samples
+        // samples x 256 >= period_q8 x 77 / 2 (whole division), rounded up to whole samples
         let bits = (s.bits_q8(SILENCE_BITS_X2) / 2).div_ceil(256);
         let floor = (u64::from(sample_rate) * SILENCE_MIN_US).div_ceil(1_000_000);
         Ok(Modbus {

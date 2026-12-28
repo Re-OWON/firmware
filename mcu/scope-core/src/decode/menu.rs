@@ -2,7 +2,8 @@
 //! `unpack`) and the pure helpers on them: the UART `Config` and the `DECODE?` words `input` and
 //! `baud`; the texts made from them are `decode::text`.
 //! `DecodeItem::Decode` is the menu's Decode item: Off, then `Protocol::ALL` = `on` and the
-//! protocol; `DecodeItem::Input` is the lane order instead of the channel for a two-lane protocol.
+//! protocol; `DecodeItem::Input` selects the lane order for a two-lane protocol, the channel
+//! otherwise.
 use crate::decode::uart::{Bits, Config, Parity};
 
 mod cold;
@@ -976,8 +977,8 @@ mod tests {
         assert_eq!(bus_rate(o), 0);
     }
 
-    /// RGBW LEDs = NEC field + bits 13 and 14; the words stored without them read as before, with
-    /// RGB LEDs.
+    /// RGBW LEDs = NEC field + bits 13 and 14; a stored word without them reads as RGB
+    /// LEDs.
     #[test]
     fn rgbw_leds_are_the_nec_field_with_bits_13_and_14() {
         for (word, p) in

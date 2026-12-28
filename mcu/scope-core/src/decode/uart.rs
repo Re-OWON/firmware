@@ -1,34 +1,10 @@
-//! UART decode of one held record: pure, `no_std`, no heap, fixed RAM.
-//!
-//! Use, two passes over the same record in sample order (the take path reads a record in chunks:
-//! the module doc of fpgamap::take):
-//!  1. `decode::level::Range::add_pops` over the whole record -> `Range::threshold()` = 50 % of the
-//!    record's min..max
-//!     with a hysteresis band (None for a flat record: nothing to decode);
-//!  2. `Uart::new(cfg, threshold)`, then `feed_pops` per chunk in order into the caller's
-//!     `decode::list::EntryList` (the job owns the one list), any chunk size (the result does not
-//!     depend on how the record is cut); the list's `entries()` = the decoded bytes (`Kind::Data`),
-//!     at most `MAX_ENTRIES`.
-//!
-//! Why the threshold is a caller-supplied pass and not a running min/max: the threshold must be the
-//! WHOLE record's 50 % before the first bit is judged; a running min/max would judge the first
-//! frames with a threshold of the samples seen so far (a record starting on the idle-high line has
-//! no low level yet), and the output would depend on where the record starts. A finished min/max is
-//! also often already at hand (the console RTAKE? TakeStats min/max, meas_stream::Levels), so
-//! `Range::from_codes` takes it without a second read.
-//!
-//! Line model: idle high, start bit low, data LSB first (8 or 7 bits), optional parity bit, one
-//! stop bit (high). A frame starts at a falling edge seen while waiting; every bit is judged by the
-//! one sample nearest its centre (fractional samples per bit in 1/256 sample); after the stop bit
-//! the decoder waits for the next falling edge, so each frame re-syncs (a real UART's tolerance: a
-//! square at 5000 Hz read as 9600 baud is still 0x55 without error, see tests). Errors: stop bit
-//! low = Framing (the byte as sampled is kept), parity mismatch = Parity; Framing wins when both. A
-//! frame cut by the record end is not listed. Once the list is full decoding stops (a frame start
-//! is refused), so the caller may stop reading the record early (`EntryList::is_full`).
-//!
-//! RAM: `size_of::<Uart>()` = 32 B state on the target and the host (const assert below and test
-//! `ram_size`; the list is `decode::list::EntryList`), `Range` = 4 B. Code is in `.text.slow` (new
-//! decode code, off the hot path).
+//! UART decode of a record: pure, `no_std`, no heap, fixed RAM.
+//! Two passes over the record in sample order: `decode::level::Range::add_pops` finds the
+//! threshold (50 % of the whole record's min..max, with hysteresis), then `Uart::new` and
+//! `feed_pops` per chunk (any size) list the bytes (`Kind::Data`) into the job's `EntryList`.
+//! Line model: idle high, start bit low, data LSB first, optional parity, one stop bit; every
+//! frame re-syncs on its falling edge. Framing and parity errors flag the entry.
+//! Full rules: `mcu/scope-core/src/decode/README.md`, section "uart".
 
 use crate::decode::byte::ByteSampler;
 use crate::decode::level::{CfgError, Threshold};
@@ -63,7 +39,7 @@ pub struct Uart {
     s: ByteSampler,
 }
 
-// RAM bound (unchanged by the sampler split): the UART is the sampler.
+// RAM bound: the UART state is the byte sampler.
 const _: () = assert!(core::mem::size_of::<Uart>() <= 32);
 
 impl Uart {
