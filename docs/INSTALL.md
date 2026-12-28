@@ -7,7 +7,8 @@ It always goes in the same three steps:
 
 1. **Start the loader.** The loader is a small program that the PC sends into the scope's memory. It is not installed.
 2. **Take a backup.** The loader reads all memories of the scope, and the PC stores them as files.
-3. **Install.** The loader writes the release file into the scope. Then the scope restarts with the new firmware.
+3. **Install.** The loader writes the release file into the scope. Then the scope switches itself off;
+   press the power key to start the new firmware.
 
 You can do this with one of two programs. Both do the same:
 
@@ -122,11 +123,12 @@ Tool, with the backup of step 2 as `DIR`:
 written first, then the app, then the FPGA image. A bootloader that the scope has already is not written again. The factory
 calibration is never written.
 
-At the end the scope restarts by itself and the new firmware starts. You need not switch it off. After the first install the note
-`Settings format changed - factory settings` is normal once.
+At the end the scope switches itself off. Press the power key: the new firmware starts. The FPGA loads its image only at power-on, a
+restart of the main chip does not load it. After an install of single files without FPGA slot A the scope restarts by itself instead.
+After the first install the note `Settings format changed - factory settings` is normal once.
 
-The scope is not restarted when the app or the bootloader in it is not whole. The page or the tool then says so, and says what to do
-next. Follow that text.
+The scope is neither switched off nor restarted when the app or the bootloader in it is not whole. The page or the tool then
+says so, and says what to do next. Follow that text.
 
 ### Single files, for special cases
 
@@ -164,6 +166,7 @@ This part is tested on a PC only.
 3. Page, card 4 "Back to the original firmware": press "Choose the folder of the original backup…" and choose the first backup, taken
    before the first install. A browser that cannot open a folder shows the row "Files of the original backup" instead. Tick
    "I understand that the scope may not start again if this step is interrupted." and press "Write the original firmware".
+   In two short moments of that write a power cut leaves a scope that does not start at all; it then needs the opened case and a debug probe.
 
    Tool, with `ORIGINAL_DIR` = that first backup and `DIR` = the new one of step 2:
 
@@ -182,10 +185,11 @@ Slot B of the FPGA chip is not changed. The factory calibration was never writte
 and do what the page or the tool says. It is the same step again. When the app or the bootloader was already being written, take a new
 backup into another folder first.
 
-**The loader does not answer after the bootloader was confirmed.** Leave the scope on, wait five minutes, plug the USB cable in again and
+**The loader does not answer after the bootloader was confirmed, or while the way back writes the original bootloader.** Leave the scope on, wait five minutes, plug the USB cable in again and
 connect (tool: `status`). A scope that has restarted by itself is in one of the states of the row "bootloader" below. When the second
 try gets no answer either, or the PC shows no port of the scope, one thing is left: hold the power key for two seconds to switch the
 scope off, switch it on and go on as after a power cut. If the bootloader was half written, the scope may then not start.
+On the way back one minute is enough, and try another USB socket of the PC before the power key.
 
 **The power is cut** (empty battery, a held power key). Start the loader again, take a new backup into another folder and
 repeat the install or the way back from its beginning, with the same files.
@@ -200,7 +204,7 @@ What the scope does until then:
 | drive | files on the drive may be damaged | write the drive again, or format it from the PC |
 | way back, FPGA image | as "FPGA image, slot A" | see below, then all three parts again |
 | way back, original firmware | dark screen, the bootloader's port 5345:1237 | start the loader over this port, all three parts again |
-| way back, original bootloader | the original firmware, started directly | start the loader from it, all three parts again; the same two short moments |
+| way back, original bootloader | dark screen with the port 5345:1237, or the original firmware started directly, or the original firmware as before the install | start the loader, all three parts again; the same two short moments |
 
 **Two short moments need an SWD probe.** In every write of a bootloader, the install and the way back included, the first page of
 the flash is erased and written twice, about a tenth of a second each. A cut inside one of them leaves a scope that does not start

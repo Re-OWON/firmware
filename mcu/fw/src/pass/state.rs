@@ -288,6 +288,8 @@ pub(crate) struct UiState {
     pub(crate) console_hold: app::keyrep::ConsoleHold,
     /// what the last FPGA image load read (image kind, id / map_rev, ready word)
     pub(crate) image: fpgamap::image::Loaded,
+    /// Slot A holds an image of ours that only a power-on loads (`pass::image::start_image`).
+    pub(crate) power_cycle_needed: bool,
     /// The rule for a lost PLL lock and the time of its last poll (pass/image.rs `lock_poll`).
     pub(in crate::pass) lock_watch: fpgamap::lock::LockWatch,
     pub(crate) lock_polled_ms: u32,

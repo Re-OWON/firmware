@@ -20,8 +20,22 @@ const BUTTON = "Write the original firmware";
 const AGAIN = `take a new backup into another folder, then press ${BUTTON}.`;
 const NOT_FINISHED = "The way back is not finished.", KEEP_ON = "The way back is not finished: do not switch the scope off.";
 const LINK_LOST = "The link to the scope is lost: check the cable and connect again.";
-const LOADER_AGAIN = "Check the cable, then press Connect and choose the scope again.";
+// A cut in the bootloader: the step, and the step once a Connect got no answer.
+const LOADER_AGAIN = "Check the cable, wait a minute, then press Connect and choose the scope again. If the PC shows no port of the scope, " +
+  'see "When something is cut" in INSTALL.md.';
+const STILL_SILENT = "The loader still does not answer. Unplug the USB cable, plug it in again and press Connect. If that fails too, the loader has " +
+  "stopped: hold the power key for two seconds to switch the scope off, switch it on, then press Connect and write the original firmware again. " +
+  'If the screen then stays dark and the PC shows no port, see "When something is cut" in INSTALL.md.';
 const NOT_READ = "The state of the scope was not read: do not switch it off.";
+// A cut before the bootloader: the step, the row "now" and the leave warning.
+const BOOT_UNCHANGED = {
+  step: "The way back is not finished. The bootloader was not changed. Check the cable, then press Connect and choose the scope again; if the loader " +
+    "does not answer, switch the scope off and on and start the loader again.",
+  now: "The state of the scope was not read; the bootloader was not changed.",
+  warning: "The page does not know what the scope holds until the loader answers again. The bootloader was not changed, so the scope may be switched " +
+    "off; its firmware may then not start.",
+  heading: "The firmware on the scope is not complete.",
+};
 // The leave warning of a way back that was cut, until the state is read again, and its heading.
 const HALF_WRITTEN = "The page does not know what the scope holds until the loader answers again. The bootloader may be half written, and a scope that is " +
   "switched off now may then not start. Keep it on USB power and leave this page open.";
@@ -143,7 +157,7 @@ CASES["restore: first install by the page, the loader again, a new backup, the w
   assert.equal(c.state.unit.layout, "ours");
   ok(await rig.run(c.backupFolder(folder("now"))));
   ok(await rig.run(c.chooseOriginalFolder(original)));
-  assert.deepEqual(c.state.restore, {original: {name: "before-the-install"}, confirmed: false, begun: false});
+  assert.deepEqual(c.state.restore, {original: {name: "before-the-install"}, confirmed: false, begun: false, bootBegun: false});
   blockedWith(await c.restoreOriginal(), "Confirm first that you know the risk of writing the bootloader.");
   ok(c.setRestoreConfirmed(true));
   c.seen.banners.clear(); c.seen.warnings.clear();
@@ -182,19 +196,22 @@ const lostText = (area, offset) => {
   return `The link to the loader was lost while writing ${LABEL[area]} at ${at} of ${total} bytes.`;
 };
 
+// The step, the leave warning with its heading and the error panel, as one text.
+const shownOf = (c) => [banner(c), c.core.leaveHeading(c.state), c.core.leaveWarning(c.state), ...Object.values(c.state.error)].join(" ");
+
 // A ready page whose way back was cut in `area`: the banner, the three fields of the panel, the leave warning and the row Unfinished. With the link
-// down nothing is known of the scope, so all of them say to keep it on, and the warning says why. `prefix`: how the banner begins when the state was read again.
+// down nothing is known of the scope: behind the first write of the bootloader all of them say to keep it on, before it none does. `prefix`: how the banner begins when the state was read again.
 async function cutPage(area, offset, core = RL) {
   const page = await readyPage(core), {rig, c} = page, prefix = area === "boot" ? KEEP_ON : NOT_FINISHED;
   c.atProgress = cutBehind(area, offset);
   const result = await rig.run(c.restoreOriginal());
   c.atProgress = null;
   assert.equal(result.ok, false);
-  same(c.state.error, {text: lostText(area, offset), now: NOT_READ, todo: `${KEEP_ON} ${LOADER_AGAIN}`});
+  const inBoot = area === "boot", lost = inBoot ? {step: `${KEEP_ON} ${LOADER_AGAIN}`, now: NOT_READ, warning: HALF_WRITTEN, heading: STAY_ON} : BOOT_UNCHANGED;
+  same(c.state.error, {text: lostText(area, offset), now: lost.now, todo: lost.step});
   assert.equal(result.text, c.state.error.text);
-  assert.equal(banner(c), `${KEEP_ON} ${LOADER_AGAIN}`);
-  assert.equal(c.core.leaveWarning(c.state), HALF_WRITTEN);
-  assert.equal(c.core.leaveHeading(c.state), STAY_ON);
+  same([banner(c), c.core.leaveWarning(c.state), c.core.leaveHeading(c.state)], [lost.step, lost.warning, lost.heading]);
+  if (!inBoot) assert.doesNotMatch(shownOf(c), /do not switch (the scope|it) off/i);
   assert.notEqual(c.core.leaveWarning(c.state), c.state.error.now);
   assert.equal(c.core.unfinishedText(c.state), "not read");
   same([c.state.restore.original, c.state.restore.confirmed, c.state.backup, c.state.link], [{name: "before-the-install"}, false, "none", "lost"]);
@@ -204,14 +221,14 @@ async function cutPage(area, offset, core = RL) {
 
 CASES["restore: a cut in FPGA slot A behind 0x12000: the scope starts our firmware, the loader again, a new backup, the press: equal to the start"] = async (core) => {
   const {rig, c, start, prefix} = await cutPage("fpga_a", 0x12000, core);
-  same(await loaderAgain(rig, c, STARTERS.app), [`${KEEP_ON} ${NEXT.app}`]);
+  same(await loaderAgain(rig, c, STARTERS.app), [`${NOT_FINISHED} ${NEXT.app}`]);
   await backupConfirmPress(rig, c, prefix);
   endedAt(c, start);
 };
 
 CASES["restore: a cut in the app behind 0x3000: the scope waits in rescue mode, the loader on a new port; the backup of before the cut is refused and nothing is written; a new one ends equal to the start"] = async (core) => {
   const {rig, c, start, present, prefix} = await cutPage("app", 0x3000, core);
-  same(await loaderAgain(rig, c, STARTERS.rescue, false), [`${KEEP_ON} ${NEXT.rescue}`, `${KEEP_ON} ${NEXT.started}`]);
+  same(await loaderAgain(rig, c, STARTERS.rescue, false), [`${NOT_FINISHED} ${NEXT.rescue}`, `${NOT_FINISHED} ${NEXT.started}`]);
   const half = chips(), before = writes(rig);
   const refused = await rig.run(c.loadFolder(present));
   assert.match(refused.text, /^The loader's CRC-32 of the internal flash is [0-9a-f]{8}, not the one of the stored backup: the backup is of another state of the scope, take a new one\.$/);
@@ -263,6 +280,74 @@ CASES[RELOADED] = async (core) => {
   ok(c.setRestoreConfirmed(true));
   ok(await rig.run(c.restoreOriginal()));
   endedAt(c, start);
+};
+
+const SILENT = "restore: a cut in the bootloader, then a Connect without an answer names the last way; a cancelled choice and a refusal do not";
+CASES[SILENT] = async (core) => {
+  const {rig, c} = await cutPage("boot", 0x2000, core), step = () => { assert.equal(c.state.error.todo, banner(c)); return banner(c); };
+  const connect = async () => assert.equal((await rig.run(c.connect())).ok, false);
+  await unit.fault("no_hook"); await unit.fault("reopen_fails", {value: false});
+  rig.serial.offered = false;
+  await connect();
+  same([step(), c.state.connectFailed], [`${KEEP_ON} ${LOADER_AGAIN}`, false], "no port was chosen");
+  rig.serial.offered = true;
+  const right = RL.Session.prototype.sayHello, badPayload = Number(Object.keys(RL.REASONS).find((key) => RL.REASONS[key] === "BadPayload"));
+  RL.Session.prototype.sayHello = () => Promise.reject(new RL.Refused(badPayload, RL.KINDS.HELLO, 0));
+  try { await connect(); } finally { RL.Session.prototype.sayHello = right; }
+  same([step(), c.state.connectFailed], [`${KEEP_ON} ${LOADER_AGAIN}`, false], "the loader refused");
+  await unit.fault("cut_at_request_of", {kind: "HELLO"});
+  await connect();
+  for (const offered of [true, false]) {                           // a choice that is cancelled now changes nothing
+    if (!offered) { rig.serial.offered = false; await connect(); rig.serial.offered = true; }
+    same([step(), c.state.link, c.state.connectFailed], [STILL_SILENT, "lost", true]);
+    same([c.core.leaveHeading(c.state), c.state.error.now], ["The loader does not answer.", "The loader may have stopped; the bootloader may be half written."]);
+    assert.equal(c.core.leaveWarning(c.state), "A scope that is switched off with a half-written bootloader may not start again. " +
+      "Switch it off only when the second Connect fails too.");
+    assert.doesNotMatch(shownOf(c), /do not switch (the scope|it) off|install again/i);
+  }
+  await unit.fault("no_kind_faults");
+  ok(await rig.run(c.connect()));
+  same([c.state.message, c.state.connectFailed, banner(c)], [STATE.boot, false, `${KEEP_ON} ${NEXT.backup}`]);
+};
+
+const SILENT_EARLY = "restore: a cut in FPGA slot A, then a Connect without an answer: the bootloader was not changed, the step stays";
+CASES[SILENT_EARLY] = async (core) => {
+  const {rig, c} = await cutPage("fpga_a", 0x12000, core);
+  await unit.fault("no_hook"); await unit.fault("reopen_fails", {value: false}); await unit.fault("cut_at_request_of", {kind: "HELLO"});
+  assert.equal((await rig.run(c.connect())).ok, false);
+  same([banner(c), c.state.error.todo, c.state.connectFailed], [BOOT_UNCHANGED.step, BOOT_UNCHANGED.step, false]);
+};
+
+// The second way back begins with FPGA slot A again, over the bootloader that the first one left half written.
+const CUT_TWICE = "restore: a cut in the bootloader, then a second way back that is cut in FPGA slot A: the scope stays on";
+CASES[CUT_TWICE] = async (core) => {
+  const {rig, c} = await cutPage("boot", 0x2000, core);
+  await unit.fault("no_hook"); await unit.fault("reopen_fails", {value: false});
+  ok(await rig.run(c.connect()));
+  ok(await rig.run(c.backupFolder(folder("after-the-cut"))));
+  ok(c.setRestoreConfirmed(true));
+  let cut = false;
+  c.atProgress = (progress) => {
+    if (cut || !progress || progress.what !== "check" || progress.area !== "fpga_a") return;
+    cut = true;
+    unit.fault("cut_at_request_of", {kind: "CHECK"}); unit.fault("reopen_fails", {value: true});
+  };
+  assert.equal((await rig.run(c.restoreOriginal())).ok, false);
+  c.atProgress = null;
+  same([c.state.link, banner(c), c.core.leaveHeading(c.state), c.core.leaveWarning(c.state)], ["lost", `${KEEP_ON} ${LOADER_AGAIN}`, STAY_ON, HALF_WRITTEN]);
+};
+
+CASES["restore: a piece of the original bootloader has the time of three pages, a piece of the app that of one"] = async () => {
+  const {rig, c, start} = await readyPage(), {link} = c.session, ask = link.ask, times = {boot: [], app: []};
+  link.ask = function (kind, payload, deadlineS) {
+    const area = Object.keys(times).find((name) => RL.AREAS[name] === payload[0]);
+    if (kind === "WRITE" && area) times[area].push(deadlineS);
+    return ask.call(this, kind, payload, deadlineS);
+  };
+  ok(await rig.run(c.restoreOriginal()));
+  endedAt(c, start);
+  assert.ok(times.boot.length > 1 && times.boot.every((s) => s >= 37.26), `${Math.min(...times.boot)}`);
+  assert.equal(times.app[0], 14.25);
 };
 
 const SECOND_STOP = "restore: a second way back that is refused before its first write says what the first one left";
@@ -388,7 +473,7 @@ const GATES = {
   "restore gate: no original backup is chosen, also after Remove": async () => {
     const {rig, c} = await readyPage();
     ok(c.removeOriginal());
-    same(c.state.restore, {original: null, confirmed: false, begun: false});
+    same(c.state.restore, {original: null, confirmed: false, begun: false, bootBegun: false});
     await refusedBy(rig, c, "Choose the folder of the original backup first.");
   },
   "restore gate: a file of step 3 is chosen": async () => {
@@ -502,6 +587,10 @@ const CHANGED = [
   {what: "the layout alone says that the scope has the original firmware", noticedBy: BOOT_CUT(0x2000), how: (err) => err.actual === ORIGINAL_FIRMWARE,
     from: 'if (wholeFirmware(this.state.flash) === "original") return ORIGINAL_FIRMWARE;',
     to: 'if (this.session.layout() === "original") return ORIGINAL_FIRMWARE;'},
+  {what: "a Connect without an answer counts only behind a confirmed bootloader", noticedBy: SILENT, how: (err) => err.actual[0] === `${KEEP_ON} ${LOADER_AGAIN}`,
+    from: "(this.state.afterCommit || wayBackInBoot(this.state)) && isNoAnswer(err)", to: "this.state.afterCommit && isNoAnswer(err)"},
+  {what: "a bootloader that was read as half written is forgotten", noticedBy: CUT_TWICE, how: (err) => err.actual[1] === BOOT_UNCHANGED.step,
+    from: 'bootBegun: this.state.flash.boot !== "ours"', to: "bootBegun: false"},
 ];
 // `how(err)`: the assert that fails is the one of the changed behaviour.
 for (const {what, noticedBy, how, from, to} of CHANGED) {

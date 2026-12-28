@@ -23,9 +23,10 @@ MEMORY
      The bootloader runs in the same RAM: mcu/boot/build.rs takes this line. */
   RAM   : ORIGIN = 0x20000000, LENGTH = 0xFF00
   /* Survives a system reset: starts where RAM ends (mcu/boot/build.rs checks it).
-     0x2000FFE8-0x2000FFEF = restart count shared with the bootloader; 0x2000FFF0-0x2000FFFF = free
-     for the reset code of a debugger. */
-  PRESERVED : ORIGIN = 0x2000FF00, LENGTH = 0xE8
+     0x2000FFE0-0x2000FFE7 = what the FPGA loaded (fw/src/loaded_image.rs); 0x2000FFE8-0x2000FFEF =
+     restart count shared with the bootloader; 0x2000FFF0-0x2000FFFF = free for the reset code of a
+     debugger. */
+  PRESERVED : ORIGIN = 0x2000FF00, LENGTH = 0xE0
 }
 
 /* Stack below the statics: RAM = [guard | stack | .data .bss .uninit]. The statics end at the top of

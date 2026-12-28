@@ -1,17 +1,45 @@
-//! FPGA reload (console `RELOAD [A|B]`; the reload after a lost PLL lock, pass/image.rs
-//! `lock_poll`): float PB12-15 (the FPGA drives its configuration flash during the reload), then
-//! the bounded key sequence of `fpgamap::image::reload` (host-tested: 0xBE = key, 1 ms, 0xBE = 0;
-//! 0x49 leaves 1 within LEAVE_MS and is 1 for STABLE reads, all within RETURN_MS). The reload
-//! address is the key's slot (key A = offset 0, key B = slot B 0x100000, `fpgamap::image::Target`);
-//! the app never reloads at boot. No MCU reset afterwards (the bootloader would restart the app):
-//! every FPGA register may be at its power-up value, so the caller rewrites palette, overlay and
-//! the acquisition.
+//! FPGA reload: console `RELOAD [A|B]`, and at most once per start by the app itself, when slot A
+//! changed (pass/image/cold.rs `start_image`) or a PLL lost its lock (pass/image.rs `lock_poll`).
+//! PB12-15 float (the FPGA drives its configuration flash), then the bounded key sequence of
+//! `fpgamap::image::reload`. The key names the slot: A = offset 0, B = 0x100000
+//! (`fpgamap::image::Target`). What it loaded is kept for the next start (`LoadedImage`). No MCU
+//! reset afterwards (the bootloader would restart the app): every FPGA register may be at its
+//! power-up value, so the caller rewrites palette, overlay and the acquisition.
+use crate::config_flash::Spi1Flash;
+use crate::loaded_image::LoadedImage;
 use crate::ports::PortB;
 use fpgamap::image::{Reloaded, Target};
+use fpgamap::start_image::fingerprint;
+
+/// The fingerprint of slot A as it stands. Only while an image answers (0x49 = 1): the FPGA reads
+/// this flash while it configures itself.
+pub(crate) fn slot_a(spi1: &Spi1Flash, gpiob: &PortB, kick: &mut dyn FnMut()) -> Option<u32> {
+    fingerprint(|address, buf| spi1.read(gpiob, address, buf), crc32::crc32, kick)
+}
+
+/// `sequence`, with `loaded` following it: not known from the trigger on, then slot A as it was
+/// loaded; after slot B it stays unknown, so the next start loads slot A again.
+#[inline(never)]
+pub(crate) fn reload(
+    fpga: &mut impl fpgamap::Bus,
+    (spi1, gpiob): (&Spi1Flash, &PortB),
+    loaded: &mut LoadedImage,
+    target: Target,
+    kick: &mut dyn FnMut(),
+) -> Reloaded {
+    let before = loaded.get();
+    loaded.keep(None);
+    let reloaded = sequence(fpga, gpiob, target, kick);
+    match (reloaded, target) {
+        (Reloaded::Loaded, Target::A) => loaded.keep(slot_a(spi1, gpiob, kick)),
+        (Reloaded::NoTrigger, _) => loaded.keep(before),
+        (Reloaded::Loaded, Target::B) | (Reloaded::Dead, _) => {}
+    }
+    reloaded
+}
 
 #[cfg(not(test))]
-#[inline(never)]
-pub fn reload(
+fn sequence(
     fpga: &mut impl fpgamap::Bus,
     gpiob: &PortB,
     target: Target,
@@ -27,7 +55,7 @@ pub fn reload(
 
 /// Host test build: the key sequence without the pins, the bus timing and the 1 ms waits.
 #[cfg(test)]
-pub fn reload(
+fn sequence(
     fpga: &mut impl fpgamap::Bus,
     _: &PortB,
     target: Target,

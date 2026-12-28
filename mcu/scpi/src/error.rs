@@ -42,6 +42,7 @@ errors! {
     ILLEGAL_PARAMETER_VALUE = -224 "Illegal parameter value";
     DATA_STALE = -230 "Data corrupt or stale";
     HARDWARE_MISSING = -241 "Hardware missing";
+    POWER_CYCLE_NEEDED = -300 "Device-specific error;FPGA image not loaded, switch off and on";
     QUEUE_OVERFLOW = -350 "Queue overflow";
     INPUT_BUFFER_OVERRUN = -363 "Input buffer overrun";
     QUERY = -400 "Query error";

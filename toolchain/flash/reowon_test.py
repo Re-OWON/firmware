@@ -96,9 +96,10 @@ def reowon(loader, *args, tool=None):
     return node(tool or pinned_tool(), "--port", loader.path, *args)
 
 
-def stopped(loader, at, signal_number, *args, tool=None):
-    """The one sentence of a run that gets a signal in its request `at` (kind name, how many of this kind): the loader has the request and
-    keeps the reply back. The run ends with exit 1 and leaves no part of a request in the loader, which answers nothing after this."""
+def stopped(loader, at, signal_number, *args, tool=None, lines=1):
+    """What a run tells, on `lines` lines, that gets a signal in its request `at` (kind name, how
+    many of this kind): the loader has the request and keeps the reply back. The run ends with exit
+    1 and leaves no part of a request in the loader, which answers nothing after this."""
     def on_reply(kind, frame, count):
         if (kind, count) != at:
             return frame
@@ -111,7 +112,7 @@ def stopped(loader, at, signal_number, *args, tool=None):
             _, told = run.communicate(timeout=NODE_SECONDS)
         finally:
             run.kill()
-    assert run.returncode == 1 and told.count("\n") == 1, (run.returncode, told)
+    assert run.returncode == 1 and told.count("\n") == lines, (run.returncode, told)
     while select.select([loader.master], [], [], 0)[0]:
         time.sleep(0.01)
     loader.stop.set()
@@ -280,7 +281,9 @@ def holds(unit, parts):
         assert unit.bytes_of(area, 0, len(data)) == data, area
 
 
-REST = [("WRITE", "app"), ("WRITE", "fpga_a"), ("RESET", "")]
+REST = [("WRITE", "app"), ("WRITE", "fpga_a"), ("OFF", "")]
+SWITCHED_OFF = ("Everything is written and checked. The scope has switched itself off. Press the power key: the new FPGA image is loaded "
+                "only at power-on.\n")
 ALREADY_THERE = "The bootloader of this file is already in the scope (CRC-32 %08x): it is not written again.\n"
 
 
@@ -292,9 +295,9 @@ def test_install_on_the_original_firmware_writes_bootloader_app_and_slot_a_out_o
         run = reowon(loader, "install", upp, "--backup", backup)
         assert run.returncode == 0 and run.stderr == "", run.stderr
         assert log == [("BOOT", "boot"), *REST], log
-        assert [loader.model.executed[kind] for kind in ("PROOF", "COMMIT", "RESET")] == [1, 1, 1] and unit.layout() == "ours"
+        assert [loader.model.executed[kind] for kind in ("PROOF", "COMMIT", "OFF", "RESET")] == [1, 1, 1, 0] and unit.layout() == "ours"
         holds(unit, parts)
-        assert run.stdout.count("Wrote ") == 3 and run.stdout.endswith("the scope was restarted.\n") and "undefined" not in run.stdout, run.stdout
+        assert run.stdout.count("Wrote ") == 3 and run.stdout.endswith(SWITCHED_OFF) and "undefined" not in run.stdout, run.stdout
         assert "do not switch the scope off" in run.stdout, run.stdout
 
 
@@ -305,9 +308,9 @@ def installed_again(loader, tmp, tool=None):
     log = logged_order(loader)
     run = reowon(loader, "install", upp, "--backup", backup, tool=tool)
     assert (run.returncode, run.stderr) == (0, ""), (run.returncode, run.stderr)
-    assert run.stdout.endswith("the scope was restarted.\n") and "undefined" not in run.stdout, run.stdout
+    assert run.stdout.endswith(SWITCHED_OFF) and "undefined" not in run.stdout, run.stdout
     holds(loader.model.unit, parts)
-    assert loader.kinds.count("RESET") == 1 and not loader.model.unfinished, loader.model.unfinished
+    assert (loader.kinds.count("OFF"), loader.kinds.count("RESET")) == (1, 0) and not loader.model.unfinished, loader.model.unfinished
     return run.stdout, log
 
 
@@ -336,8 +339,8 @@ await port.reopen();
 await session.connect();
 await session.prove(await S.verifyBackup(await new DiskFolder(folder).readAll(), session.hello, folder));
 const named = await Promise.all(files.map(async (file) => { const [area, name] = file.split("="); return {area, name, blob: await fileBytes(name)}; }));
-const {written, restarted, missing} = await session.update(session.planUpdate(named));
-console.log(JSON.stringify([written.map((item) => item.area), restarted, missing]));
+const {written, end, missing} = await session.update(session.planUpdate(named));
+console.log(JSON.stringify([written.map((item) => item.area), end, missing]));
 await port.close();
 """
 
@@ -357,18 +360,19 @@ def updated(unit, *areas):
         return json.loads(run.stdout), log
 
 
-def test_an_update_of_app_and_slot_a_restarts_the_scope():
-    assert updated(M.Unit.small(), "app", "fpga_a") == ([["app", "fpga_a"], True, None], REST)
+def test_an_update_switches_the_scope_off_behind_slot_a_and_restarts_it_without():
+    assert updated(M.Unit.small(), "app", "fpga_a") == ([["app", "fpga_a"], "switched off", None], REST)
+    assert updated(M.Unit.small(), "app") == ([["app"], "restarted", None], [("WRITE", "app"), ("RESET", "")])
 
 
-def test_an_update_with_the_bootloader_restarts_the_scope_once():
-    assert updated(M.Unit.small(), "boot", "app", "fpga_a") == ([["boot", "app", "fpga_a"], True, None], [("BOOT", "boot"), *REST])
+def test_an_update_with_the_bootloader_ends_once():
+    assert updated(M.Unit.small(), "boot", "app", "fpga_a") == ([["boot", "app", "fpga_a"], "switched off", None], [("BOOT", "boot"), *REST])
 
 
 def test_app_missing_no_restart():
     unit = M.Unit.small()
     unit.put("app", 0, b"\xFF" * 4096)
-    assert updated(unit, "drive") == ([["drive"], False, "app"], [("WRITE", "drive")])
+    assert updated(unit, "drive") == ([["drive"], None, "app"], [("WRITE", "drive")])
 
     # the tool: the app it wrote reads back without its record
     def no_record(kind, frame, _count):

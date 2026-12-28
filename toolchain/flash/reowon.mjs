@@ -19,7 +19,8 @@ const USAGE = `usage: reowon.mjs [--port PATH] COMMAND
   backup DIR   every memory of the scope as files in DIR, manifest.json last
   install FILE --backup DIR [--drive FILE] [--fpga-b FILE --unfreeze]
                the first install and every update: the bootloader, the app and the image of FPGA slot A out of the release
-               file; a bootloader that the scope has already is not written again; the scope is restarted at the end
+               file; a bootloader that the scope has already is not written again; at the end the scope switches
+               itself off: press the power key, the FPGA image is loaded only at power-on
   restore ORIGINAL_DIR --backup DIR
                back to the original firmware: the bootloader, the app and FPGA slot A out of ORIGINAL_DIR, the backup
                taken before the first install of this scope; switch the scope off and on after it
@@ -63,13 +64,13 @@ async function install(session, options, {backup, files}) {
   const plan = session.planUpdate(files, options.unfreeze);
   await session.link.requirePinnedImage();
   await session.prove(await RLSession.verifyBackup(backup, session.hello, options.backup));
-  const {missing} = await session.update(plan, options.unfreeze, (item) => console.log(
+  const {end, missing} = await session.update(plan, options.unfreeze, (item) => console.log(
     `Wrote ${item.length} bytes to ${RLSession.AREA_LABEL[item.area]}; the loader confirmed the CRC-32 ${RLWire.hex8(item.crc32)}.`));
   if (missing !== null) {
     throw new RLWire.Failure(`All files are written, but the scope was not restarted, because ${RLSession.AREA_LABEL[missing]} in it is missing or not whole: ` +
       `${RLSession.switchOffClause(missing)}. Take a new backup into another folder and run the same command again with it.`);
   }
-  return "All files are written; the scope was restarted.";
+  return `Everything is written and checked. ${end === RLSession.ENDS.SWITCHED_OFF ? RLSession.SWITCHED_OFF_TEXT : "The scope was restarted."}`;
 }
 
 /* What an install has written, from the steps its Session tells (`hear`), and what to do when it is stopped there (`sentence`).
@@ -119,7 +120,8 @@ async function restoreRun(session, options, {original, backup}, dir) {
 
 /* What the scope holds after a restore that did not end, read from the scope: this run knows nothing of an earlier one. The port is a new one
    without a pin, so no request that writes flash can leave it, and without the stop signal, which would end the reading too. The new HELLO
-   ends a stream that is still open; `deadlineS`: how long the loader may be busy with the last request before it answers that HELLO. */
+   ends a stream that is still open; `deadlineS`: how long the loader may be busy with the last request before it answers that HELLO.
+   Null: the loader did not answer. */
 async function restoreState(binding, path, again, deadlineS) {
   const port = new NodeSerialPort(binding, path);
   try {
@@ -128,7 +130,7 @@ async function restoreState(binding, path, again, deadlineS) {
     await session.sayHello(deadlineS);
     return (await RLRestore.readUnitState(session, again)).sentence;
   } catch (err) {                                                       // whatever ended the reading, the state is not known
-    return RLRestore.stateNotRead(again);
+    return null;
   } finally { await port.close(); }
 }
 
@@ -204,8 +206,9 @@ async function main(argv) {
     if (command.again && port) {
       await port.close();
       console.log("Reading the state of the scope.");
-      const deadlineS = stopped && session && session.hello ? RLRestore.longestPieceS(session.hello) : RLWire.replyDeadlineS();
-      told = `${stopped ? "Stopped." : told} ${await restoreState(binding, options.port, command.again(...operands), deadlineS)}`;
+      const deadlineS = session && session.hello ? RLRestore.longestPieceS(session.hello) : RLWire.replyDeadlineS();
+      const again = command.again(...operands), state = await restoreState(binding, options.port, again, deadlineS);
+      told = `${stopped ? "Stopped." : told} ${state ?? `${RLRestore.stateNotRead(again)}\n${NO_ANSWER_TWICE}`}`;
     }
     console.error(told);
     // a refusal is an answer: the loader did not take the confirmation and writes no bootloader

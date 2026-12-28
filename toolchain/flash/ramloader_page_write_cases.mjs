@@ -176,7 +176,7 @@ test("boot: COMMIT, the loader writes alone, STATUS at the deadline of the write
   assert.equal(await bytesOf("boot", 0, 5000), hex(image));
   assert.ok(port.now() - t0 >= ORACLE.boot_write_s);
   same(BOOT_COUNTS(await unit.query("executed"), before), [1, 1, 1, 0]);
-  assert.equal(await session.restart(), null);
+  same(await session.endUpdate(), {end: "restarted", missing: null});
   assert.equal((await unit.query("executed")).RESET, 1);
   assert.equal(await unit.query("gone"), true);
   assert.ok(session.commitDeadline() > ORACLE.boot_write_s && ORACLE.boot_write_s > RL.replyDeadlineS());
@@ -297,7 +297,7 @@ test("rig: boot with COMMIT over the streams, the wait for the loader's write is
   assert.ok(rig.clock.now() - t0 >= ORACLE.boot_write_s);
   assert.equal(await bytesOf("boot", 0, 5000), hex(image));
   assert.ok(events.some((e) => e.what === "commit-confirmed"));
-  assert.equal(await rig.run(session.restart()), null);
+  same(await rig.run(session.endUpdate()), {end: "restarted", missing: null});
   assert.equal(await unit.query("gone"), true);
 });
 

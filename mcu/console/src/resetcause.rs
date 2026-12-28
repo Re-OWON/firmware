@@ -14,6 +14,11 @@ pub const FLAGS: [(u32, &str); 6] = [
     (1 << 31, "lp"),    // LPRSTF: low-power (deep-sleep / standby entry) reset
 ];
 
+/// The start follows a power-on (or a supply dip that reset the main chip): PORRSTF.
+pub const fn is_power_on(rstsck: u32) -> bool {
+    rstsck & FLAGS[0].0 != 0
+}
+
 /// `por+pin` style list of the set flags, `-` when none is set (e.g. the bootloader cleared them).
 #[inline(never)]
 pub fn write_cause(out: &mut impl Write, rstsck: u32) -> fmt::Result {

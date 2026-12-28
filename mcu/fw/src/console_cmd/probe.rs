@@ -22,6 +22,9 @@ pub(super) fn console_probe(out: &mut Line, cmd: ProbeCmd, hw: &mut Hw, ui: &UiS
                 write_timing,
                 image_kind,
             ));
+            if ui.power_cycle_needed {
+                out.say(reply::power_cycle_needed());
+            }
         }
         #[cfg(feature = "debug-cmds")]
         ProbeCmd::RegRead(reg) => out.say(reply::reg(reg, hw.fpga.read_raw(reg))),

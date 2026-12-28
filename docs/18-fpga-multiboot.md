@@ -1,7 +1,7 @@
 # 18 FPGA multiboot and the SPI1 configuration flash
 
 How the EG4 multiboot works and how the scope's SPI1 configuration flash holds the FPGA image. Bundle layout: an installed unit carries our FPGA image at SPI1 offset 0 (slot A) and in slot B, plus one
-app (the install by the RAM loader writes B first, then A: docs/17, docs/INSTALL.md); power-on configures offset 0 directly, the firmware performs no switch at boot and keeps no jump
+app (the install by the RAM loader writes B first, then A: docs/17, docs/INSTALL.md); power-on configures offset 0 directly, the firmware reloads slot A at its start only when an update changed it (`mcu/fpgamap/src/start_image.rs`) and keeps no jump
 record of its own. Slot B (0x100000..0x200000) = our image ni14 (id 53c4 build c1c1) as the failsafe,
 reached at runtime by console `RELOAD B` (key 0xD00B); the RAM loader writes it only with the unfreeze flag; the firmware never
 falls back to it by itself. The firmware side is `mcu/fpgamap/src/image.rs`
@@ -25,6 +25,7 @@ Unit results are marked where they exist.
 | Slot policy | **A (offset 0) and B (0x100000) both hold our image after an install**: the RAM loader writes B first (with the unfreeze flag), then A, each checked by CRC. A later update writes A only and leaves an older image of ours in B, the known good one. Power-on loads offset 0. With Save held at power-on our bootloader pulses PB14 inside A's read (docs/17 "Save held at power-on"), A's CRC fails and the FPGA loads B through the record (docs/fpga-failsafe "Evidence"). There is no early window: the FPGA is already reading A at the MCU's first instruction. A RELOAD does not follow the record; the factory image cannot reload at runtime | C (unit) / L (policy) |
 | Does a RELOAD follow the 0x0D0000 jump record? | No: an MBOOT reload goes to the running image's own address (unit: our STATIC-0 image with a valid golden in B and the record present reloaded offset 0); the record is documented only for a failed primary load (DS300 2.9.9), untested at power-on | C (unit) |
 | Can the factory (unpatched) image reload? | No: no MBOOT arc and no MCU-reachable config pin; a jump needs a changed offset 0 or FPGA JTAG. Bit-banging PB12-15 does nothing: `persist_bit` is 0 (cfg1 0x69010500) and the four balls are unrouted plain inputs. No EXMC access reaches the configuration block: cfg2 0xD4B04BB0 has bit 0 (`mult_boot_en`) and bit 2 (`usr_gsrn_en`) = 0, and the image has no tile x0y69 or x0y70 | C (bitstream) |
+| Original image running, our image at offset 0? | Only a power-on loads it; the loader ends such an install with OFF, and the user presses the power key | C (unit: after an install that ended with a restart the original image still ran) |
 | Partial reconfiguration? | No: a full reload; all fabric state and registers are lost | L |
 | Blackout (reload time) | ~1 s measured with the stock-era images (976-1021 ms), ~0.2 s (30 MHz) ... ~1.3 s (4.5 MHz) computed | C (unit) / G |
 | How the image gets into SPI1 | the RAM loader (`ramloader/README.md`, "Write engine"): CHECK of the whole image, 64 KiB erase, 256 B page program, read-back CRC, image header last; the app has no code that writes SPI1 | C |

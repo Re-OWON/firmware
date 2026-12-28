@@ -207,6 +207,7 @@ pub(crate) fn init_ui(
                 gen_preview: ui::gen_screen::PreviewCache::EMPTY,
                 console_hold: app::keyrep::ConsoleHold::new(),
                 image: fpgamap::image::Loaded::NONE,
+                power_cycle_needed: false,
                 lock_watch: fpgamap::lock::LockWatch::new(),
                 lock_polled_ms: 0,
                 note: ui::note::Note::new(),

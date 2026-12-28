@@ -10,7 +10,7 @@ use fpgamap::lock::{LockAction, read_lock_lost};
 use ui::note::Message;
 
 pub(crate) mod cold;
-pub(crate) use cold::reload_image;
+pub(crate) use cold::{reload_image, start_image};
 
 mod hot;
 pub(crate) use hot::{about_input, image_note};
@@ -49,10 +49,10 @@ pub(crate) fn overlay_code(about: &About, image: &fpgamap::image::Loaded) -> u8 
 /// power-on would prove it. No answer = the "missing" state.
 pub(crate) const BOOT_READY_MS: u32 = 1500;
 
-/// Power-on configures the one bundled image at SPI1 offset 0; the app performs no switch. It only
-/// waits (bounded) for 0x49 = 1 while that configuration may still run.
+/// Power-on configures the image at SPI1 offset 0: a bounded wait for 0x49 = 1 while that may still
+/// run. What the app then does about the image: `start_image`.
 #[inline(never)]
-pub(crate) fn boot_ready_wait(fpga: &mut impl fpgamap::Bus, kick: &mut dyn FnMut()) {
+fn boot_ready_wait(fpga: &mut impl fpgamap::Bus, kick: &mut dyn FnMut()) {
     let mut waited_ms = 0;
     while !fpgamap::image::read_ready(fpga) && waited_ms < BOOT_READY_MS {
         cortex_m::asm::delay(clock::CYCLES_PER_MS);
