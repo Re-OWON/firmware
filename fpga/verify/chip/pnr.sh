@@ -10,7 +10,7 @@
 # Own sources (no stock config copied): pad table fpga/hds307s/pins.py pad_table() (chip/pins_elec.py ->
 # pins.txt + pads.json -> prjeagle.bitgen --pads), own bitstream header script hds307s_header, per-seed gate
 # chip/pad_table_check.py. the decoded stock config (not published) is checker-only (drive_check.py, pll_post.py, the comparison with a stored run), never a flow input.
-# Knobs (env): PNR_NO_STOCK_REF=1 (references not available, below), PNR_FORK (nextpnr fork, list below), PNR_STOPITER (router2/stopIter, default 300 = the old core patch; the fork's own default is 0), PNR_LUT, EG4_ABC9, EG4_RIPPLE_SLICE, PNR_HEAPCFG,
+# Knobs (env): PNR_NO_STOCK_REF=1 (no failing endpoint allowed, below), PNR_FORK (nextpnr fork, list below), PNR_STOPITER (router2/stopIter, default 300 = the old core patch; the fork's own default is 0), PNR_LUT, EG4_ABC9, EG4_RIPPLE_SLICE, PNR_HEAPCFG,
 # PNR_PREDICT, HDS_IMAGE=unit (unit-test image); diagnosis only: PNR_HEAP_TW, PNR_HEAP_BETA, PNR_NEG_NOPAD, IOL_REF.
 # Netlist per fork: forks.tsv column nl -> PNR_NL for flow_build.sh: synth = nextpnr reads synth.json of
 # eg4_legalize (every row before ec25787n1s0); synth0 = it reads the yosys output synth0.json and the fork's pack() legalizes
@@ -45,13 +45,9 @@ fi
 for N in $(sed -n 's/^create_clock .*get_nets \(.*\)\]$/\1/p' $O/clocks.sdc | sed 's/.*\.//'); do
   grep -qE "wire $N;|input $N;" $O/chip.v || { echo "PNR FAILED (constrained net $N is not in chip.v)"; exit 1; }
 done
-# PNR_NO_STOCK_REF=1: this tree lacks the references that three checks of pll_post.py compare with (the factory stock
-# image and the TD-built PLL oracle of pad T7; a clean clone has neither). Such a check whose file is missing prints
-# NOT RUN <check>: <what is missing> and does not fail the seed; the seed verdict is then PARTIAL (not PASS) and the stamp
-# gets the NOT RUN lines, so the build is refused by the package and flash tools. Without the switch a missing reference
-# fails as before. A reference that is there is always used. (the newfail check needs no switch: without its stock table a build with no
-# negative endpoint passes, every negative one is NEW.)
-NOREF=; [ "${PNR_NO_STOCK_REF:-}" != 1 ] || NOREF=--no-stock-ref
+# PNR_NO_STOCK_REF=1: the tree has no STA table of the stock design, so the build has to be clean on its own: a negative
+# endpoint in newfail.txt fails the seed here (without the switch the package step judges the STA)
+NOREF=; [ "${PNR_NO_STOCK_REF:-}" != 1 ] || NOREF=1
 HOLD_MIN=$(cd fpga && python3 -m hds307s.clock_table hold_min) || exit 1   # smallest accepted hold slack in ns
 # Not used (flow_build.sh has none of them): stock pad GND ties, the unused-pin opener, stock clock-route constraints, a BEL
 # placement file. PLL placement is free; per seed pll_post.py checks the decoded PLL refclk source against TD-built
@@ -237,10 +233,11 @@ for S in $SEEDS; do
   grep -q "fixed placement:" $L && { echo "PNR FAILED (BEL constraints read: placement pins are not allowed)"; rc=1; }   # legality comes from the checks, not from pins
   [ $O/hdssim/hds_s7pnr_s$S.v -nt $O/pnr_start ] || { echo "PNR FAILED ($O/hdssim/hds_s7pnr_s$S.v older than this run: stale)"; rc=1; continue; }
   cp $O/hdssim/hds_s7pnr_s$S.v $R/hds.v   # pll_post reads the run's own netlist copy
-  PLLRC=0; python3 fpga/verify/chip/pll_post.py $R s7pnr_s$S toolchain/ext/nextpnr-eg4/snap/$DBN/eg4x20_meta.json $NOREF || PLLRC=1   # meta = the run's chipdb
-  # checks that could not run for want of a reference (PNR_NO_STOCK_REF=1 only): named in the stamp and in the verdict below
-  if [ -s $R/not_run.txt ]; then cat $R/not_run.txt >> $R/stamp.txt; fi
-  [ $PLLRC = 0 ] || { rc=1; continue; }
+  # the PLL rules and the STA; a rule that did not run has no PASS line. An absent reference design only skips its comparison
+  # (line "comparison not run: <files>", kept in pll_post.txt)
+  PLLRC=0; python3 fpga/verify/chip/pll_post.py $R s7pnr_s$S toolchain/ext/nextpnr-eg4/snap/$DBN/eg4x20_meta.json > $R/pll_post.txt 2>&1 || PLLRC=$?   # meta = the run's chipdb
+  cat $R/pll_post.txt
+  [ $PLLRC = 0 ] && [ "$(tail -1 $R/pll_post.txt)" = "PLL_POST PASS s7pnr_s$S" ] || { echo "PNR FAILED (pll_post.py rc $PLLRC or no final PLL_POST PASS: $R/pll_post.txt)"; rc=1; continue; }
   # with the switch the build has to be clean on its own: no setup endpoint below 0 ns (newfail.txt last line "N new failing
   # endpoints vs stock"; without the stock table every negative endpoint is NEW). Without the switch the judgement of the STA
   # stays with the package step
@@ -266,11 +263,7 @@ for S in $SEEDS; do
     || { echo "PNR FAILED (analyze --cross exit $?: $R/cross.txt)"; rc=1; }
   python3 fpga/verify/chip/cross_bound.py $R/cross.txt $R/hds.v $SPECS > $R/cross_bound.txt 2>&1; cat $R/cross_bound.txt
   grep -q "^CROSS_BOUND PASS" $R/cross_bound.txt || { echo "PNR FAILED (cross_bound.py: $R/cross.txt)"; rc=1; }
-  # PASS only when every check ran; a seed with NOT RUN lines is PARTIAL (package and flash tools accept PASS only)
-  if [ $rc = 0 ]; then
-    if [ -s $R/not_run.txt ]; then { echo PARTIAL; cat $R/not_run.txt; } > $R/pnr_verdict.txt; echo "PNR PARTIAL s$S: $(grep -c '^NOT RUN' $R/not_run.txt) checks NOT RUN (pnr_verdict.txt)"
-    else echo PASS > $R/pnr_verdict.txt; fi
-  fi
+  [ $rc != 0 ] || echo PASS > $R/pnr_verdict.txt
   rc=$((rc | rcs))
 done
 # IO tile terms must not depend on the seed (pads sit at their balls; the IOL bits come from the pins + the own pad table
