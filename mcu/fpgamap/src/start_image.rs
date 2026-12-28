@@ -52,9 +52,10 @@ pub enum StartAction {
 
 /// The rule at the start. `power_on` = this start follows a power-on, at which the FPGA loaded
 /// slot A itself; a running image without the trigger is not slot A even then (the original
-/// bootloader writes slot A and starts the app without a reset). `slot_a` = its `fingerprint` now, `loaded` = the one kept when the FPGA loaded
-/// (None = not known: the last load was slot B, or an app that keeps none ran). While no image
-/// answers the FPGA may be configuring itself: the caller does not read slot A then.
+/// bootloader writes slot A and starts the app without a reset). `slot_a` = its `fingerprint` now,
+/// `loaded` = the one kept when the FPGA loaded (None = not known: the last load was slot B, or an
+/// app that keeps none ran). While no image answers the FPGA may be configuring itself: the caller
+/// does not read slot A then.
 pub fn judge(
     running: &Loaded,
     power_on: bool,
