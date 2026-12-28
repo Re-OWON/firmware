@@ -254,15 +254,8 @@ fn own_spans(pops: &[u16], lane: usize, mode: scope_core::window::Mode) -> Strin
     use scope_core::window::{COLS, Render};
     let mut out = [EMPTY; SPAN_COLS];
     let r = Render::default();
-    let mut cs = ColumnSpans::new(
-        &mut out,
-        r.y[lane],
-        Style::of(r.vectors, mode),
-        pops.len() as u16,
-        (0, 0),
-    );
+    let mut cs = ColumnSpans::new(&mut out, r.y[lane], Style::of(mode), pops.len() as u16, (0, 0));
     pops.iter().for_each(|&p| cs.push(p as u8 as i8));
-    cs.finish();
     // SHADOWS? prints the COLS plot columns (SPAN_COLS = buffer width)
     out[..COLS as usize]
         .iter()

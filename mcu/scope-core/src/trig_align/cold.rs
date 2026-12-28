@@ -8,18 +8,17 @@ use super::*;
 /// are `drawn_point`'s 8-tap points (hot, one copy), the glue is a few instructions per column.
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))]
-pub(super) fn crossing_at(x: &[i8], trig: i32, m: i32, e: Edge, ratio: u16, vectors: bool) -> i32 {
+pub(super) fn crossing_at(x: &[i8], trig: i32, m: i32, e: Edge, ratio: u16) -> i32 {
     let sg = |c: i8| if e.falling { c.saturating_neg() } else { c };
     let l = i32::from(if e.falling { -e.level } else { e.level });
     let r = i32::from(ratio);
     let y = |o: i32| drawn_point(x, e.falling, m, ratio, o);
-    // the column of output o draws outputs o - back and o + 1 - back (back = 1: vectors, 0: join):
-    // drawn(j) = y(j - back), its mid point 2 x = drawn(o) + drawn(o + 1)
-    let back_cols = i32::from(vectors);
-    let drawn = |j: i32| y(j - back_cols);
+    // the column of output o draws the outputs o - 1 and o: drawn(j) = y(j - 1), its mid point 2 x =
+    // drawn(o) + drawn(o + 1)
+    let drawn = |j: i32| y(j - 1);
     // the column whose span reaches the first output at or above the level (output ratio = sample
     // m is) from the one before it: the fit's reference column
-    let k = (1..r).find(|&k| y(k).is_some_and(|code| code >= l)).unwrap_or(r) + back_cols;
+    let k = (1..r).find(|&k| y(k).is_some_and(|code| code >= l)).unwrap_or(r) + 1;
     let (lo, hi) = x.iter().fold((i8::MAX, i8::MIN), |(lo, hi), &c| (lo.min(sg(c)), hi.max(sg(c))));
     let band =
         ((i32::from(hi) - i32::from(lo)) / 4).min((i32::from(hi) - l).min(l - i32::from(lo)) / 2);

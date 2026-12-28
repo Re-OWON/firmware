@@ -332,16 +332,13 @@ impl FrameUpload {
     }
 }
 
-/// What a display read of the record memory draws: the window, the record it is taken from and the
-/// trace style.
+/// What a display read of the record memory draws: the window and the record it is taken from.
 #[derive(Clone, Copy)]
 pub struct DisplayRead<'a> {
     pub win: &'a scope_core::window::Window,
     pub acq: &'a scope_core::acq::Acq,
     /// The written part of the record.
     pub part: scope_core::setup::Partial,
-    /// Trace style Vectors, else Join (`Style::of`).
-    pub vectors: bool,
 }
 
 /// The channel lanes a display read draws into.
@@ -378,10 +375,10 @@ pub fn display_lanes<B: crate::Bus>(
     align: &mut Align,
     mut ets: Option<(&mut scope_core::hold::Hold, scope_core::hold::EtsRun)>,
 ) {
-    let DisplayRead { win, acq, part, vectors } = *read;
+    let DisplayRead { win, acq, part } = *read;
     let ChannelLanes { on, out, y } = lanes;
     let n = win.win_len;
-    let style = Style::of(vectors, win.mode);
+    let style = Style::of(win.mode);
     let Some(ratio) = aligned_ratio(win, count) else {
         let mask = part.mask(acq, win);
         let [o0, o1] = out;
@@ -395,9 +392,6 @@ pub fn display_lanes<B: crate::Bus>(
                 c.push(b);
             }
         });
-        for c in [ca, cb].into_iter().flatten() {
-            c.finish();
-        }
         return;
     };
     let mut buf = [[0i8; trig_align::SRC_MAX]; 2];
@@ -434,7 +428,6 @@ pub fn display_lanes<B: crate::Bus>(
                 sh.push([v], |[v]| cs.push(v));
             }
         }
-        cs.finish();
     }
 }
 
@@ -489,14 +482,14 @@ fn ets_lane(
     hold: &mut scope_core::hold::Hold,
     run: &scope_core::hold::EtsRun,
 ) -> bool {
-    let DisplayRead { win, acq, vectors, .. } = *read;
+    let DisplayRead { win, acq, .. } = *read;
     let AlignedLane { lane, trigger, edge, x, fed: (from, to), ratio, phase } = *aligned;
     let gain = run.gain[lane];
     let src = scope_core::hold::EtsSrc { x: &x[..to], from };
     let drawn = if trigger {
         let placed = match edge {
             Some(edge) => {
-                let take = trig_align::Take { x, win, acq, ratio, edge, vectors };
+                let take = trig_align::Take { x, win, acq, ratio, edge };
                 trig_align::with_place(phase, &take, gain)
             }
             None => phase,
@@ -536,9 +529,8 @@ fn lane_phase(
 ) -> scope_core::hold::EtsPhase {
     match edge {
         Some(e) => {
-            let (win, acq, vectors) = (read.win, read.acq, read.vectors);
-            let p =
-                trig_align::phase_of(&trig_align::Take { x, win, acq, ratio, edge: e, vectors });
+            let (win, acq) = (read.win, read.acq);
+            let p = trig_align::phase_of(&trig_align::Take { x, win, acq, ratio, edge: e });
             *skip = Some(p.skip);
             p
         }
@@ -1149,14 +1141,13 @@ mod lane2_tests {
         acq: &Acq,
         win: &Window,
         y: [ChanY; 2],
-        vectors: bool,
         align: &mut Align,
     ) -> [[Span; SPAN_COLS]; 2] {
         let mut out = [[EMPTY; SPAN_COLS]; 2];
         let count = scope_core::window::take_pops(win);
         display_lanes(
             bus,
-            &DisplayRead { win, acq, part: Partial::Whole, vectors },
+            &DisplayRead { win, acq, part: Partial::Whole },
             acq.derive().regs.single(),
             count,
             ChannelLanes { on: acq.ch_on, out: &mut out, y },
@@ -1280,7 +1271,7 @@ mod lane2_tests {
 
     /// Sub-sample trigger alignment (trig_align) on the display reads: a 20 MHz sine on each
     /// channel, whose level crossing lies `early` samples before the trigger sample. The trigger
-    /// lane stores the skip of its own crossing (nominal - round(early * ratio) + 1, vectors) and
+    /// lane stores the skip of its own crossing (nominal - round(early * ratio) + 1) and
     /// the other lane takes it. With both channels in phase both lanes draw the same spans; with
     /// two phases the skip follows the trigger lane (a read that took the other lane draws a
     /// trace that jitters with the trigger channel). display_math draws CH1 / CH2 as the plain
@@ -1303,19 +1294,19 @@ mod lane2_tests {
         };
         let y = ChanY::default();
         let edge = trig_align::Edge { level: 0, falling: false };
-        // + 1: drawn with vectors (column o = outputs o - 1 and o), the drawn edge is one column
+        // + 1: column o draws the outputs o - 1 and o, the drawn edge is one column
         //   right of the outputs
         let want = |early: f64| {
             trig_align::nominal_skip(&win, ratio) - ((early * f64::from(ratio)).round() as u16) + 1
         };
         for early in [[0.37, 0.37], [0.37, 0.81]] {
-            let nominal = lanes(&mut sine(early), &acq, &win, [y; 2], true, &mut Align::default());
+            let nominal = lanes(&mut sine(early), &acq, &win, [y; 2], &mut Align::default());
             let mut skips = [0; 2];
             for lane in [0u8, 1] {
                 let own = lane as usize;
                 let mut al = Align { edge: Some(edge), lane, skip: None };
                 let mut bus = sine(early);
-                let plain = lanes(&mut bus, &acq, &win, [y; 2], true, &mut al);
+                let plain = lanes(&mut bus, &acq, &win, [y; 2], &mut al);
                 assert_eq!(bus.pops, count as usize);
                 skips[own] = al.skip.expect("the crossing is found");
                 // the skip puts the drawn edge (trig_align::crossing_out: the line fit of the drawn
@@ -1331,7 +1322,7 @@ mod lane2_tests {
                 // the channels exchanged and the trigger with them: the same traces, exchanged
                 let mut swapped = Align { edge: Some(edge), lane: 1 - lane, skip: None };
                 let mut bus = sine([early[1], early[0]]);
-                let [b, a] = lanes(&mut bus, &acq, &win, [y; 2], true, &mut swapped);
+                let [b, a] = lanes(&mut bus, &acq, &win, [y; 2], &mut swapped);
                 assert_eq!((swapped.skip, [a, b]), (al.skip, plain), "{early:?} lane {lane}");
                 // the Math read of the same window
                 let (mut out, mut l2) = ([[EMPTY; SPAN_COLS]; 2], [EMPTY; SPAN_COLS]);
@@ -1339,7 +1330,7 @@ mod lane2_tests {
                 let mut bus = sine(early);
                 display_math(
                     &mut bus,
-                    &DisplayRead { win: &win, acq: &acq, part: Partial::Whole, vectors: true },
+                    &DisplayRead { win: &win, acq: &acq, part: Partial::Whole },
                     (0, count),
                     math,
                     MathLanes { channels: &mut out, y: [y, y], math: &mut l2 },
@@ -1358,8 +1349,8 @@ mod lane2_tests {
         // no crossing near the trigger sample: the nominal read
         let flat = || fifo(false, |_, _| 20);
         let mut al = Align { edge: Some(edge), lane: 0, skip: None };
-        let f = lanes(&mut flat(), &acq, &win, [y; 2], true, &mut al);
-        let g = lanes(&mut flat(), &acq, &win, [y; 2], true, &mut Align::default());
+        let f = lanes(&mut flat(), &acq, &win, [y; 2], &mut al);
+        let g = lanes(&mut flat(), &acq, &win, [y; 2], &mut Align::default());
         assert_eq!((al.skip, f), (Some(trig_align::nominal_skip(&win, ratio)), g));
     }
 
@@ -1400,7 +1391,7 @@ mod lane2_tests {
             let (mut out, mut l2) = ([[EMPTY; SPAN_COLS]; 2], [EMPTY; SPAN_COLS]);
             display_math(
                 &mut bus,
-                &DisplayRead { win: &win, acq: &acq, part: Partial::Whole, vectors: false },
+                &DisplayRead { win: &win, acq: &acq, part: Partial::Whole },
                 (0, count),
                 math,
                 MathLanes { channels: &mut out, y: [y, y], math: &mut l2 },
@@ -1437,7 +1428,7 @@ mod lane2_tests {
         let (mut out, mut l2) = ([[EMPTY; SPAN_COLS]; 2], [EMPTY; SPAN_COLS]);
         display_math(
             &mut bus,
-            &DisplayRead { win: &win, acq: &acq, part, vectors: false },
+            &DisplayRead { win: &win, acq: &acq, part },
             (0, count),
             math,
             MathLanes { channels: &mut out, y: [y, y], math: &mut l2 },
@@ -1454,8 +1445,7 @@ mod lane2_tests {
     }
 
     /// The drawn edge of `edge(c)` (the code at `c` samples after its level-0 crossing) in every
-    /// INTERP setting of the setting matrix (timebase x depth x channels) and both trace styles,
-    /// at 24 sub-sample phases of the crossing (the trigger sample = the first sample at or above
+    /// INTERP setting of the setting matrix (timebase x depth x channels), at 24 sub-sample phases of the crossing (the trigger sample = the first sample at or above
     /// the level, as the FPGA fires): it averages within 1.0 column of the trigger column 150 and
     /// wanders by at most 1.1 column. The skip is whole outputs (columns), so even without noise
     /// the drawn edge wanders by up to 1.0 column; the last 0.1: crossing_out's band (the samples'
@@ -1467,10 +1457,7 @@ mod lane2_tests {
         let (mut settings, mut bad) = (0, Vec::new());
         for tb in Tb::ALL {
             for depth in Depth::ALL {
-                for (ch_on, vectors) in [[true, true], [true, false], [false, true]]
-                    .into_iter()
-                    .flat_map(|c| [(c, false), (c, true)])
-                {
+                for ch_on in [[true, true], [true, false], [false, true]] {
                     let acq = Acq {
                         tb,
                         depth,
@@ -1493,7 +1480,7 @@ mod lane2_tests {
                                 fifo(acq.derive().regs.single(), |_, k| edge(k as f64 - tc));
                             let mut al = Align { edge: Some(level), lane: lane as u8, skip: None };
                             let y = [ChanY::default(); 2];
-                            let out = lanes(&mut bus, &acq, &win, y, vectors, &mut al);
+                            let out = lanes(&mut bus, &acq, &win, y, &mut al);
                             drawn_edge_column(&out[lane], 0.0).unwrap_or(f64::NAN)
                         })
                         .collect();
@@ -1502,7 +1489,7 @@ mod lane2_tests {
                         - cols.iter().cloned().fold(f64::MAX, f64::min);
                     if !((mean - 150.0).abs() <= 1.0 && spread <= 1.1) {
                         bad.push(std::format!(
-                            "vectors {vectors} tb {tb:?} {depth:?} {ch_on:?} ratio {ratio} win_len {}: mean {mean:.2} spread {spread:.2}",
+                            "tb {tb:?} {depth:?} {ch_on:?} ratio {ratio} win_len {}: mean {mean:.2} spread {spread:.2}",
                             win.win_len
                         ));
                     }
@@ -1562,7 +1549,7 @@ mod lane2_tests {
     }
 
     /// A 5 ns/div edge recorded on a unit (CH1 = S 1, GEN PULS 100 kHz RISE=20, INTERP ratio 40,
-    /// drawn with vectors: column c = points c - 1 and c): the drawn point of columns 0..300 (the
+    /// column c = points c - 1 and c): the drawn point of columns 0..300 (the
     /// code shared by the spans of columns c and c + 1), codes.
     #[rustfmt::skip]
     const UNIT_EDGE: [i8; 300] = [
@@ -1621,14 +1608,8 @@ mod lane2_tests {
 
     /// The spans of a window whose first `points` points are read, point n at row `point(n)`
     /// (clamped to the screen): point n belongs to column floor(300 n / win_len); a column spans
-    /// its points, with vectors also the point before them, with dots also the point after them
-    /// (ZIP: only its own points). A column is drawn when its last point is read.
-    fn point_spans(
-        win: &Window,
-        points: i32,
-        vectors: bool,
-        point: impl Fn(i32) -> i32,
-    ) -> [Span; SPAN_COLS] {
+    /// its points and the point before them (ZIP: only its own points). A column is drawn when its last point is read.
+    fn point_spans(win: &Window, points: i32, point: impl Fn(i32) -> i32) -> [Span; SPAN_COLS] {
         let n = i32::from(win.win_len);
         let row: Vec<i8> = (0..points).map(|i| point(i).clamp(-100, 99) as i8).collect();
         let zip = matches!(win.mode, scope_core::window::Mode::Zip(_));
@@ -1639,12 +1620,8 @@ mod lane2_tests {
             if last >= points {
                 return EMPTY;
             }
-            let (lo, hi) = match (zip, vectors) {
-                (true, _) => (first, last),
-                (false, true) => ((first - 1).max(0), last),
-                (false, false) => (first, (last + 1).min(points - 1)),
-            };
-            let shown = &row[lo as usize..=hi as usize];
+            let lo = if zip { first } else { (first - 1).max(0) };
+            let shown = &row[lo as usize..=last as usize];
             Span { top: *shown.iter().max().unwrap(), bottom: *shown.iter().min().unwrap() }
         })
     }
@@ -1655,15 +1632,14 @@ mod lane2_tests {
     fn expected_lane(
         win: &Window,
         count: u16,
-        vectors: bool,
         x: &dyn Fn(i32) -> i32,
         row: &dyn Fn(i32) -> i32,
     ) -> [Span; SPAN_COLS] {
         match win.interp_source() {
-            Some((_, r)) => point_spans(win, i32::from(win.win_len), vectors, |i| {
-                row(interp_point(win, r, i, x))
-            }),
-            None => point_spans(win, i32::from(count), vectors, |i| row(x(i))),
+            Some((_, r)) => {
+                point_spans(win, i32::from(win.win_len), |i| row(interp_point(win, r, i, x)))
+            }
+            None => point_spans(win, i32::from(count), |i| row(x(i))),
         }
     }
 
@@ -1674,18 +1650,17 @@ mod lane2_tests {
     fn expected_math(
         win: &Window,
         count: u16,
-        vectors: bool,
         [a, b]: [&dyn Fn(i32) -> i32; 2],
         code: &dyn Fn(i32, i32) -> i32,
     ) -> [Span; SPAN_COLS] {
         use scope_core::window::Mode;
         let points = i32::from(count);
         match win.mode {
-            Mode::Interp(r) => point_spans(win, i32::from(win.win_len), vectors, |i| {
+            Mode::Interp(r) => point_spans(win, i32::from(win.win_len), |i| {
                 code(interp_point(win, r, i, a), interp_point(win, r, i, b))
             }),
-            Mode::Pass => point_spans(win, points, vectors, |i| code(a(i), b(i))),
-            Mode::Zip(_) => point_spans(win, points, vectors, |i| {
+            Mode::Pass => point_spans(win, points, |i| code(a(i), b(i))),
+            Mode::Zip(_) => point_spans(win, points, |i| {
                 let (j, k) = (i & !1, i | 1);
                 let corners = [(j, j), (j, k), (k, j), (k, k)].map(|(p, q)| code(a(p), b(q)));
                 if i == j { *corners.iter().min().unwrap() } else { *corners.iter().max().unwrap() }
@@ -1693,7 +1668,7 @@ mod lane2_tests {
         }
     }
 
-    /// CH1, CH2 and their sum for PASS, ZIP and INTERP windows in both styles, every column as
+    /// CH1, CH2 and their sum for PASS, ZIP and INTERP windows, every column as
     /// `expected_lane` / `expected_math` computes it from the input samples. The Math read draws
     /// the lanes as the read without Math does, also with a position and a scale on CH2, whose
     /// trace is the one of its own ChanY.
@@ -1730,39 +1705,28 @@ mod lane2_tests {
                 Mode::Interp(_) => 2,
             }] += 1;
             let count = scope_core::window::take_pops(&win);
-            for vectors in [true, false] {
-                let what = std::format!("tb {tb:?} vectors {vectors}");
-                let plain = lanes(&mut read(), &acq, &win, [y1; 2], vectors, &mut Align::default());
-                assert_eq!(
-                    plain[0],
-                    expected_lane(&win, count, vectors, &a, &|c| c),
-                    "{what}: CH1"
-                );
-                assert_eq!(
-                    plain[1],
-                    expected_lane(&win, count, vectors, &b, &|c| c),
-                    "{what}: CH2"
-                );
-                for y in [y1, y2] {
-                    let own =
-                        lanes(&mut read(), &acq, &win, [y1, y], vectors, &mut Align::default());
-                    let (mut out, mut sum) = ([[EMPTY; SPAN_COLS]; 2], [EMPTY; SPAN_COLS]);
-                    let mut bus = read();
-                    display_math(
-                        &mut bus,
-                        &DisplayRead { win: &win, acq: &acq, part: Partial::Whole, vectors },
-                        (0, count),
-                        math,
-                        MathLanes { channels: &mut out, y: [y1, y], math: &mut sum },
-                        None,
-                        &mut Align::default(),
-                    )
-                    .unwrap();
-                    assert_eq!(bus.pops, count as usize, "{what}: one read");
-                    assert_eq!(out, own, "{what}: the lanes beside Math");
-                    let want = expected_math(&win, count, vectors, [&a, &b], &|a, b| a + b);
-                    assert_eq!(sum, want, "{what}: Math trace on lane 2");
-                }
+            let what = std::format!("tb {tb:?}");
+            let plain = lanes(&mut read(), &acq, &win, [y1; 2], &mut Align::default());
+            assert_eq!(plain[0], expected_lane(&win, count, &a, &|c| c), "{what}: CH1");
+            assert_eq!(plain[1], expected_lane(&win, count, &b, &|c| c), "{what}: CH2");
+            for y in [y1, y2] {
+                let own = lanes(&mut read(), &acq, &win, [y1, y], &mut Align::default());
+                let (mut out, mut sum) = ([[EMPTY; SPAN_COLS]; 2], [EMPTY; SPAN_COLS]);
+                let mut bus = read();
+                display_math(
+                    &mut bus,
+                    &DisplayRead { win: &win, acq: &acq, part: Partial::Whole },
+                    (0, count),
+                    math,
+                    MathLanes { channels: &mut out, y: [y1, y], math: &mut sum },
+                    None,
+                    &mut Align::default(),
+                )
+                .unwrap();
+                assert_eq!(bus.pops, count as usize, "{what}: one read");
+                assert_eq!(out, own, "{what}: the lanes beside Math");
+                let want = expected_math(&win, count, [&a, &b], &|a, b| a + b);
+                assert_eq!(sum, want, "{what}: Math trace on lane 2");
             }
         }
         assert!(modes.iter().all(|&n| n > 0), "PASS, ZIP and INTERP windows: {modes:?}");
@@ -1878,7 +1842,7 @@ mod lane2_tests {
                 let mut l2 = [EMPTY; SPAN_COLS];
                 display_math(
                     &mut bus,
-                    &DisplayRead { win: &win, acq: &acq, part: Partial::Whole, vectors: true },
+                    &DisplayRead { win: &win, acq: &acq, part: Partial::Whole },
                     (0, count),
                     math,
                     MathLanes { channels: &mut out, y: [y, y], math: &mut l2 },
@@ -1909,7 +1873,7 @@ mod lane2_tests {
                 let mut rb = lpf_taken(&acq, &r, &src);
                 let mut want = [EMPTY; SPAN_COLS];
                 let mut cs =
-                    ColumnSpans::new(&mut want, y, Style::of(true, win.mode), rw.win_len, (0, 0));
+                    ColumnSpans::new(&mut want, y, Style::of(win.mode), rw.win_len, (0, 0));
                 window::window_points(
                     &mut rb,
                     false,
@@ -1918,7 +1882,6 @@ mod lane2_tests {
                     src.win_len,
                     |[c, _]| cs.push(c),
                 );
-                cs.finish();
                 for c in 0..30 {
                     let (g, e) = (out[1][c], want[c]);
                     assert!(
@@ -1934,8 +1897,8 @@ mod lane2_tests {
     /// The burst read of `display_math` (two chunk slots, halves drawn during the bursts) draws
     /// every lane as `expected_lane` / `expected_math` computes it from the samples and pops
     /// `count` words: PASS and ZIP windows of every timebase, the three ops at equal and unequal
-    /// V/div (one point's code: `Math::code`, proven over every code pair in chan_math), vectors /
-    /// dots, full and odd / short pop counts.
+    /// V/div (one point's code: `Math::code`, proven over every code pair in chan_math), full
+    /// and odd / short pop counts.
     #[test]
     fn display_math_bursts_draw_every_lane_from_the_samples() {
         use scope_core::chan_math::{Lane, Math, Op};
@@ -1987,30 +1950,28 @@ mod lane2_tests {
                 .filter(|c| odd_ok || c % 2 == 0)
             {
                 for math in maths {
-                    for vectors in [true, false] {
-                        let (mut out, mut trace) = ([[EMPTY; SPAN_COLS]; 2], [EMPTY; SPAN_COLS]);
-                        let mut bus = read();
-                        display_math(
-                            &mut bus,
-                            &DisplayRead { win: &win, acq: &acq, part: Partial::Whole, vectors },
-                            (0, count),
-                            math,
-                            MathLanes { channels: &mut out, y: [y1, y2], math: &mut trace },
-                            None,
-                            &mut Align::default(),
-                        )
-                        .unwrap();
-                        let at = (tb, count, math.op(), vectors);
-                        assert_eq!(bus.pops, count as usize, "{at:?}: pops");
-                        let ch1 = expected_lane(&win, count, vectors, &a, &|c| c);
-                        assert_eq!(out[0], ch1, "{at:?}: CH1");
-                        let row2 = |c: i32| (((c + 3) * 900) >> 10) - 20; // y2
-                        let ch2 = expected_lane(&win, count, vectors, &b, &row2);
-                        assert_eq!(out[1], ch2, "{at:?}: CH2");
-                        let code = |a: i32, b: i32| i32::from(math.code(a as i8, b as i8));
-                        let want = expected_math(&win, count, vectors, [&a, &b], &code);
-                        assert_eq!(trace, want, "{at:?}: Math trace");
-                    }
+                    let (mut out, mut trace) = ([[EMPTY; SPAN_COLS]; 2], [EMPTY; SPAN_COLS]);
+                    let mut bus = read();
+                    display_math(
+                        &mut bus,
+                        &DisplayRead { win: &win, acq: &acq, part: Partial::Whole },
+                        (0, count),
+                        math,
+                        MathLanes { channels: &mut out, y: [y1, y2], math: &mut trace },
+                        None,
+                        &mut Align::default(),
+                    )
+                    .unwrap();
+                    let at = (tb, count, math.op());
+                    assert_eq!(bus.pops, count as usize, "{at:?}: pops");
+                    let ch1 = expected_lane(&win, count, &a, &|c| c);
+                    assert_eq!(out[0], ch1, "{at:?}: CH1");
+                    let row2 = |c: i32| (((c + 3) * 900) >> 10) - 20; // y2
+                    let ch2 = expected_lane(&win, count, &b, &row2);
+                    assert_eq!(out[1], ch2, "{at:?}: CH2");
+                    let code = |a: i32, b: i32| i32::from(math.code(a as i8, b as i8));
+                    let want = expected_math(&win, count, [&a, &b], &code);
+                    assert_eq!(trace, want, "{at:?}: Math trace");
                 }
             }
         }

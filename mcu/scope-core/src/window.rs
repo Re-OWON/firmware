@@ -424,14 +424,12 @@ impl Default for ChanY {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Render {
     pub y: [ChanY; 2],
-    /// true = vectors, false = dots.
-    pub vectors: bool,
     pub xy: bool,
 }
 
 impl Default for Render {
     fn default() -> Self {
-        Render { y: [ChanY::default(); 2], vectors: true, xy: false }
+        Render { y: [ChanY::default(); 2], xy: false }
     }
 }
 

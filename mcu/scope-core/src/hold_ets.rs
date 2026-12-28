@@ -1358,11 +1358,11 @@ mod tests {
         use crate::trig_align::{Edge, Take, nominal_skip, phase_of, with_place};
         let edge = Edge { level: 0, falling: false };
         let (win, acq, ratio) = (&rig.win, &rig.acq, rig.ratio);
-        let take = Take { x, win, acq, ratio, edge, vectors: true };
+        let take = Take { x, win, acq, ratio, edge };
         let mut q = with_place(phase_of(&take), &take, 1024);
         if q.ok {
             // x[s] = wave(s - ti + frac): the rising crossing (level 0) at s = ti - frac, `frac`
-            // samples before the trigger sample; ets_place: (nominal_skip + vectors) - before x
+            // samples before the trigger sample; ets_place: (nominal_skip + 1) - before x
             // ratio, rounded
             let truth =
                 (f64::from(nominal_skip(win, ratio) + 1) - frac * f64::from(ratio) + 0.5).floor();
