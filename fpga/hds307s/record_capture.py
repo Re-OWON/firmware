@@ -18,7 +18,7 @@ from .slot_manager import SlotManager
 # settings of the recorder, handed over by the facade and connected to the ports in top.py. Each
 # setting is declared once per sink: the register table (rows_*.py) names the field and takes its
 # width, sign and place from this struct. `trig_sweep` (row 0x33) has two sinks, this struct and
-# TriggerSettings in trigger.py, which also holds its codes (TrigSweep)
+# TriggerSettings of the trigger block, which also holds its codes (TrigSweep)
 class RecorderSettings(data.Struct):
     run: 1
     stop_req: 1
