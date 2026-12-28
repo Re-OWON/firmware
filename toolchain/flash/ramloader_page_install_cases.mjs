@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import RL from "./rl_page_state.js";
 import {hex, blob, appBlob, bootBlob, fpgaBlob} from "./ramloader_page_rig.mjs";
 import {plain, test, same, PIECE, bytesOf, fileOf, controllerOn, ok, blockedWith, connectedPage, provenPage, asked, bootPage,
-  kindsSent, RESTARTED, SWITCHED_OFF, NO_FIRMWARE, REST_LEFT, originalUnit, unit, MemDir, choosePart, chooseToInstall, releaseFile, releaseBytes} from "./ramloader_page_harness.mjs";
+  kindsSent, RESTARTED, SWITCHED_OFF, NO_FIRMWARE, REST_LEFT, originalUnit, unit, MemDir, choosePart, chooseToInstall, releaseFile, releaseBytes, changedCore} from "./ramloader_page_harness.mjs";
 
 test("controller: no bootloader write without its confirmation; the confirmation is used up by one try", async () => {
   const {rig, c} = await provenPage(), image = bootBlob(4000, 42);
@@ -440,4 +440,26 @@ test("battery low: a bootloader that is owed keeps its warning in front", async 
   ok(c.setBootConfirmed(true));
   ok(await rig.run(c.install()));
   assert.equal(await bytesOf("boot", 0, image.length), hex(image));
+});
+
+// The fault: an install on a scope whose display was never tried, which may leave it with a dark or wrong screen and nobody asked.
+async function displayOfType2(core) {
+  const rig = await originalUnit((internal) => internal.set([0, 1], RL.DISPLAY_AT.type1)), c = controllerOn(rig, {}, core);
+  ok(await rig.run(c.connect()));
+  ok(await rig.run(c.backupFolder(new MemDir())));
+  await chooseToInstall(c);
+  assert.equal(c.state.display.text, "Display kind of this scope: type 2.");
+  const before = await asked(rig);
+  blockedWith(await rig.run(c.install()), "This display kind has not been tested on a real scope yet");
+  assert.deepEqual(await asked(rig), before);
+  assert.deepEqual([core.nextStep(c.state).id, core.nextControl(c.state)], ["confirmDisplay", "displayConfirm"]);
+  assert.equal(core.blockedBy(c.state, "restore"), "Choose the folder of the original backup first.", "the way back does not ask");
+  ok(c.setDisplayConfirmed(true));
+  ok(await rig.run(c.install()));
+  assert.equal(c.state.ended, `Installed and read back: the bootloader, the app, FPGA slot A. ${SWITCHED_OFF}`);
+}
+test("display: an install on a display of type 2 is asked about before the first write, and goes on with a yes", () => displayOfType2(RL));
+test("display, a changed page: without the question its case fails", async () => {
+  const silent = changedCore("[!displayAsked(s) || s.displayConfirmed, CONFIRM_DISPLAY], ", "");
+  await assert.rejects(displayOfType2(silent), (err) => err instanceof assert.AssertionError && err.actual[0] === true);
 });

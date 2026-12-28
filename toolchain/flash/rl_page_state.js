@@ -7,7 +7,7 @@ const {
   AREA_NAMES, crc32, hex8, reasonOf, Failure, LinkLost, Refused, SessionLost, Interrupted, BootWritten,
 } = wire;
 const {AREA_LABEL, INSTALL_ORDER, UNKNOWN_FLASH, isoDate, Session, verifyBackup, FolderStore, DownloadStore, readChosen, releaseParts, sourceBytes,
-  ENDS, SWITCHED_OFF_TEXT, NotRestarted, switchOffClause, unfinishedAreas} = session;
+  ENDS, SWITCHED_OFF_TEXT, NotRestarted, switchOffClause, unfinishedAreas, UNTESTED_DISPLAY, displayKind} = session;
 const {programOn, loaderFileFault, startLoader, startLoaderStock, StreamStopped} = pageStart;
 const {NO_SERIAL, ignoringErrors, WebSerialPort} = pagePort;
 const {checkFiles, planRestore, restore, readUnitState, wholeFirmware, stateNotRead, longestPieceS} = wayBack;
@@ -68,6 +68,8 @@ const BACKUP_SENTENCE = {
   stale: "The scope was written after this backup, so the backup no longer shows the scope as it is: take a new backup first.",
 };
 const CONFIRM_RISK = "Confirm first that you know the risk of writing the bootloader.";
+const CONFIRM_DISPLAY = `${UNTESTED_DISPLAY}: confirm first that you want to install all the same.`;
+const displayAsked = (s) => !!s.display && !s.display.tested;          // the question of the install card; the way back never asks it
 // The way back to the original firmware (rl_restore.js): the page's words for how it goes on, and the next step while it is begun.
 const RESTORE_AGAIN = "take a new backup into another folder, then press Write the original firmware";
 // On a scope with a part of a firmware that this page did not write: an install or a way back may have stopped there.
@@ -114,7 +116,7 @@ function gates(s) {
     backupDownload: [idle, online],
     loadFolder: [idle, online, folder],
     loadFiles: [idle, online],
-    chooseFile: [idle], chooseRelease: [idle], removeFile: [idle], setUnfreeze: [idle], setBootConfirmed: [idle],
+    chooseFile: [idle], chooseRelease: [idle], removeFile: [idle], setUnfreeze: [idle], setBootConfirmed: [idle], setDisplayConfirmed: [idle],
     chooseOriginal: [idle], setRestoreConfirmed: [idle],
     restore: [idle, online, [!unknownFlash(s), UNKNOWN_FLASH], [!s.afterCommit, BOOT_UNFINISHED],
       [!!s.restore.original, "Choose the folder of the original backup first."],
@@ -124,7 +126,7 @@ function gates(s) {
       [Object.keys(s.files).length > 0, NO_RELEASE],
       [!s.afterCommit || !!s.files.boot, BOOT_UNFINISHED], [s.unwritten !== "app" || !!s.files.app, NO_APP_CHOSEN],
       [!s.files.fpga_b || s.unfreeze, FPGA_B_SWITCH], [!s.fileProblem, s.fileProblem],
-      [!s.files.boot || s.bootConfirmed, CONFIRM_RISK]],
+      [!displayAsked(s) || s.displayConfirmed, CONFIRM_DISPLAY], [!s.files.boot || s.bootConfirmed, CONFIRM_RISK]],
   };
 }
 
@@ -208,6 +210,7 @@ function installStep(s) {
   }
   if (s.files.fpga_b && !s.unfreeze) return step("switch", FPGA_B_SWITCH);
   if (s.fileProblem) return step("fixFiles", s.fileProblem);
+  if (displayAsked(s) && !s.displayConfirmed) return step("confirmDisplay", CONFIRM_DISPLAY);
   const press = s.batteryLow ? "press Install again" : "press Install";
   if (s.files.boot && !s.bootConfirmed) return step("confirmBoot", `Confirm the risk of writing the bootloader, then ${press}.`);
   if (s.batteryLow) return step("install", `Then ${press}.`);
@@ -256,9 +259,9 @@ function nextStep(s) {
   return step(id, keepOn(s.batteryLow && !unknownFlash(s) ? `${CHARGE_FIRST} ${text}` : text));
 }
 
-// The control that the text of nextStep(s) names: an action of `gates` with a button, "confirm" or "restoreConfirm" (the box of a risk), "switch", or null.
+// The control that the text of nextStep(s) names: an action of `gates` with a button, "confirm", "displayConfirm" or "restoreConfirm" (the box of a risk), "switch", or null.
 const CONTROL_OF = {connect: "connect", chooseRelease: "chooseRelease", startLoader: "startLoader", loadFiles: "loadFiles", chooseFiles: "chooseRelease", chooseBoot: "chooseRelease",
-  switch: "switch", confirmBoot: "confirm", install: "install", restoreConfirm: "restoreConfirm", restore: "restore"};
+  switch: "switch", confirmBoot: "confirm", confirmDisplay: "displayConfirm", install: "install", restoreConfirm: "restoreConfirm", restore: "restore"};
 function nextControl(s) {
   const {id} = nextStep(s);
   if (id === "backup" || id === "restoreBackup") return s.folderSupported ? "backupFolder" : "backupDownload";
@@ -320,7 +323,8 @@ const NOT_RESTARTED = (area, proven) => `The scope did not restart, because ${AR
    the loader; started: the loader runs, its port is not chosen yet), release (the release file: {name, length} or null; its
    loader is the pinned one), busy (null or the name of the running action), afterCommit
    (COMMIT sent, STATUS not read yet), connectFailed (a Connect after that, or after a way back that was cut in its bootloader, got no answer; false again once the loader answers, also with a refusal, or a starter does), unwritten (what an install still owes after its bootloader: null, "app" = the app and maybe more,
-   "rest" = other files), batteryLow (a write was refused for a low battery; until Install or the way back is pressed again), backup (none|saved|proven|stale), unfreeze, bootConfirmed, files {area: {name, length}} (what is still to write),
+   "rest" = other files), batteryLow (a write was refused for a low battery; until Install or the way back is pressed again), backup (none|saved|proven|stale), unfreeze, bootConfirmed,
+   display (what displayKind says of the last proven backup, or null), displayConfirmed (its question is answered with yes, until the next backup), files {area: {name, length}} (what is still to write),
    unit, status, progress ({what, area, done, total}; what "loader": lines of the loader; "loader-wait": its port is waited for), message, error ({text, now, todo}), written (the areas of the last install), ended (the
    end sentence of an install or of the way back, or null), fileProblem (what is wrong with the chosen files, as far as the unit is known, or null),
    restore (the way back: original = {name} of the chosen original backup or null, confirmed = its risk is confirmed, begun = one
@@ -337,7 +341,7 @@ class Controller {
     // The way back: the files of both backups ({files, where}).
     this.original = this.present = null;
     this.state = {serialSupported: !!serial, folderSupported: !!folderSupported, link: "none", release: null, busy: null, afterCommit: false, connectFailed: false, unwritten: null, batteryLow: false, backup: "none",
-      unfreeze: false, bootConfirmed: false, files: {}, unit: null, status: null, progress: null, message: null, error: null,
+      unfreeze: false, bootConfirmed: false, display: null, displayConfirmed: false, files: {}, unit: null, status: null, progress: null, message: null, error: null,
       written: [], ended: null, fileProblem: null, restore: {original: null, confirmed: false, begun: false, bootBegun: false}, flash: null};
   }
 
@@ -624,7 +628,7 @@ class Controller {
     if (this.state.backup === "proven") this.set({backup: "none"});
     await this.session.prove(crc);
     this.present = {files, where: `${where} of step 2`};
-    this.set({backup: "proven"});
+    this.set({backup: "proven", display: displayKind(files["internal.bin"]), displayConfirmed: false});
   }
 
   // ---- the files to write
@@ -681,6 +685,8 @@ class Controller {
   setUnfreeze(on) { return this.change("setUnfreeze", () => { this.set({unfreeze: !!on}); this.judge(); }); }
 
   setBootConfirmed(on) { return this.change("setBootConfirmed", () => this.set({bootConfirmed: !!on})); }
+
+  setDisplayConfirmed(on) { return this.change("setDisplayConfirmed", () => this.set({displayConfirmed: !!on})); }
 
   // What is wrong with the chosen files, as far as the unit is known (its layout, its areas and its app address).
   judge() {
@@ -763,7 +769,7 @@ class Controller {
 return {
   ...wire, ...session, ...pageStart, ...pagePort,
   FILE_AREAS, RELEASE_AREAS, BACKUP_SENTENCE, NO_RELEASE, gates,
-  allowedActions, blockedBy, leaveWarning, leaveHeading, BUSY_TEXT, nextStep, nextControl, singleFilesLine, unfinishedText, Controller,
+  allowedActions, blockedBy, leaveWarning, leaveHeading, BUSY_TEXT, nextStep, nextControl, singleFilesLine, unfinishedText, displayAsked, Controller,
 };
 })(typeof module === "object" ? require("./rl_wire.js") : RLWire, typeof module === "object" ? require("./rl_session.js") : RLSession,
   typeof module === "object" ? require("./rl_page_start.js") : RLPageStart, typeof module === "object" ? require("./rl_page_port.js") : RLPagePort,

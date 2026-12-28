@@ -47,6 +47,8 @@ AREA_AT = {
 # What HELLO names instead of the real lengths, so that a backup is 1.7 MB instead of 10.5 MB. Only
 # the last area of a chip can be shorter: the tool wants the areas of one file without a hole.
 SHORT_AREAS = {"drive": 0x10000, "fpga_b": 0x20000}
+# rl_session.js DISPLAY_AT: a 1 in the first byte is a display of type 1, else in the second one of type 2; from the start of `cal`
+DISPLAY_TYPE_AT, TYPE_1, TYPE_2 = 0x7C, b"\1\0", b"\0\1"
 # ramloader/README.md "Commands", the reply of HELLO; the last field counts the rows
 HELLO_HEAD = struct.Struct("<BHHI3s3sHB")
 HELLO_ROW = struct.Struct("<BBIII")                      # area, access, start, length, unit bytes
@@ -180,6 +182,8 @@ def internal_flash(layout):
     flash[MARKER_AT:MARKER_AT + len(MARKER)] = bytes(len(MARKER))
     flash[RECORD_AT:RECORD_AT + len(RECORD_MAGIC)] = bytes(len(RECORD_MAGIC))
     struct.pack_into("<II", flash, 0, RAM_END, flashmap.FLASH_BASE + 0x145)
+    at = AREA_AT["cal"][1] + DISPLAY_TYPE_AT
+    flash[at:at + len(TYPE_1)] = TYPE_1
     if layout == "ours":
         flash[MARKER_AT:MARKER_AT + len(MARKER)] = MARKER
         app = made_up_app(4 * flashmap.PAGE_BYTES, 2)

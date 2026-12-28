@@ -23,7 +23,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import flashmap  # noqa: E402
 from loader_on_pty import (  # noqa: E402
-    AREA_AT, CHIP_BYTES, NODE, SHORT_AREAS, START_CODE_AT, EngineUnit, LoaderOnPty, made_up_fpga, payload_of, running_image, wire, with_payload)
+    AREA_AT, CHIP_BYTES, DISPLAY_TYPE_AT, NODE, SHORT_AREAS, START_CODE_AT, TYPE_2, EngineUnit, LoaderOnPty, made_up_fpga, payload_of, running_image, wire, with_payload)
 from reowon_rig import (  # noqa: E402
     LOADER, changed_tool, loader_image, pin_of, pinned_tool, release, tool_copy)
 
@@ -300,6 +300,39 @@ def test_install_on_the_original_firmware_writes_bootloader_app_and_slot_a_out_o
         holds(unit, parts)
         assert run.stdout.count("Wrote ") == 3 and run.stdout.endswith(SWITCHED_OFF) and "undefined" not in run.stdout, run.stdout
         assert "do not switch the scope off" in run.stdout, run.stdout
+
+
+def install_on_a_display_of_type_2(tool=None):
+    """The fault: an install on a scope whose display was never tried, which may leave it with a dark or wrong screen and nobody asked."""
+    unit, kind = EngineUnit("original"), "Display kind of this scope: type 2.\n"
+    unit.put("cal", DISPLAY_TYPE_AT, TYPE_2)
+    with tempfile.TemporaryDirectory() as tmp, LoaderOnPty(unit) as loader:
+        (upp, parts), backup = release(tmp), new_backup(loader, tmp)
+        asked = len(loader.kinds)
+        for dry in [], ["--dry"]:
+            run = reowon(loader, "install", upp, "--backup", backup, *dry, tool=tool)
+            one_sentence(run, "This display kind has not been tested on a real scope yet: nothing was written.", "--untested-display")
+            assert run.stdout == kind and len(loader.kinds) == asked, (run.stdout, loader.kinds[asked:])
+        go_on = ["install", upp, "--backup", backup, "--untested-display"]
+        run = reowon(loader, *go_on, "--dry", tool=tool)
+        assert (run.returncode, run.stderr) == (0, "") and run.stdout.startswith(kind) and len(loader.kinds) == asked, (run.stdout, run.stderr)
+        run = reowon(loader, *go_on, tool=tool)
+        assert (run.returncode, run.stderr) == (0, "") and run.stdout.startswith(kind) and run.stdout.endswith(SWITCHED_OFF), (run.stdout, run.stderr)
+        holds(unit, parts)
+
+
+def test_install_stops_on_a_display_that_is_not_tested_until_it_is_told_to_go_on():
+    install_on_a_display_of_type_2()
+
+
+def test_the_display_case_sees_an_install_that_does_not_stop():
+    with changed_tool("reowon.mjs", "if (!display.tested && !goOn)", "if (false)", running_image()) as tool:
+        try:
+            install_on_a_display_of_type_2(tool)
+        except AssertionError as err:
+            assert str(err).startswith("(0, "), err
+            return
+    raise AssertionError("not seen: an install on an untested display that does not stop")
 
 
 def installed_again(loader, tmp, tool=None):

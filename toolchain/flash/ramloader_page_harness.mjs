@@ -3,6 +3,7 @@
 // ramloader_page_test.py gives the arguments: HTML path, oracle JSON path, path of ramloader-host, a directory for its chip files. Opens no port.
 import {fork} from "node:child_process";
 import {readFileSync, writeSync} from "node:fs";
+import {createRequire} from "node:module";
 import assert from "node:assert/strict";
 import RL from "./rl_page_state.js";
 import {makeHarness, bootBlob, RELEASE, releasePin} from "./ramloader_page_rig.mjs";
@@ -63,6 +64,17 @@ export async function provenSession(port = new DirectPort(), dir = new MemDir(),
 }
 export const fresh = async () => { await unit.call({op: "new"}); return new DirectPort(); };
 export const crcHex = (bytes) => RL.hex8(RL.crc32(bytes));
+
+// ---- changed copies of the page's state file
+const SOURCE = readFileSync(new URL("rl_page_state.js", import.meta.url), "utf8"), requireHere = createRequire(import.meta.url);
+
+// rl_page_state.js with `from` (it stands in it once) replaced, loaded on the same rl_wire.js, rl_session.js and rl_restore.js.
+export function changedCore(from, to) {
+  assert.equal(SOURCE.split(from).length, 2, `once in rl_page_state.js: ${from}`);
+  const module = {exports: null};
+  new Function("module", "require", SOURCE.replace(from, () => to))(module, requireHere);
+  return module.exports;
+}
 
 // ---------------------------------------------------------------- the cases
 const CASES = [];

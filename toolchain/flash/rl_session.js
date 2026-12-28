@@ -551,6 +551,18 @@ async function verifyBackup(files, hello, where, expected = null) {
   return crc32(files["internal.bin"]);
 }
 
+/* The kind of the display, from the internal flash file of a backup. The calibration data, which an install only reads, says it: DISPLAY_AT has the
+   offsets in the file, and the first mark that is there counts. `tested`: our firmware ran on a real scope with this kind. */
+const DISPLAY_AT = {type1: 0x7D87C, type2: 0x7D87D, letter: 0x7D9E7, voltage: 0x7D9E8};
+const DISPLAY = Object.freeze({TYPE_1: "type 1", TYPE_2: "type 2", U: "U", Z: "Z", UNKNOWN: "unknown"});
+const UNTESTED_DISPLAY = "This display kind has not been tested on a real scope yet";
+function displayKind(internal) {
+  const letters = {0x55: DISPLAY.U, 0x5A: DISPLAY.Z};
+  const kind = internal[DISPLAY_AT.type1] === 1 ? DISPLAY.TYPE_1 : internal[DISPLAY_AT.type2] === 1 ? DISPLAY.TYPE_2 : letters[internal[DISPLAY_AT.letter]] ?? DISPLAY.UNKNOWN;
+  const voltage = kind === DISPLAY.U ? `, stored voltage value ${internal[DISPLAY_AT.voltage]}` : "";
+  return {kind, tested: kind === DISPLAY.TYPE_1, text: `Display kind of this scope: ${kind}${voltage}.`};
+}
+
 const BACKUP_NAMES = ["manifest.json", ...TOOL.BACKUP_FILES.map(([name]) => name)];
 
 // A backup folder (a directory handle of the browser): files are written, then read back from the disk.
@@ -671,6 +683,7 @@ function checkAppFile(name, data, loadAddress, row) {
 return {
   INSTALL_ORDER, INSTALLED_ACCESS, BOOTLOADER_MAX, APP_RECORD, FPGA_HEADER_BYTES, RAM, BACKUP_NAMES, UNKNOWN_FLASH, ENDS, SWITCHED_OFF_TEXT, NotRestarted, STARTS_WITHOUT, switchOffClause, TOLD_BY_CALLER,
   requireInstall, updateFileAreas, isOwnFpgaImage, AREA_LABEL, HELLO_HEAD, ROW_BYTES, Hello, unfinishedAreas, isoDate, Session, wholeBackup, verifyBackup,
+  DISPLAY_AT, DISPLAY, UNTESTED_DISPLAY, displayKind,
   FolderStore, DownloadStore, readChosen, UPP, parseUpdateFile, isUpdateFile, releaseParts, sourceBytes,
 };
 })(typeof module === "object" ? require("./rl_wire.js") : RLWire);

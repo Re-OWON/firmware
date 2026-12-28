@@ -17,7 +17,7 @@ const USAGE = `usage: reowon.mjs [--port PATH] COMMAND
                the running app, the scope in rescue mode, or a scope with the original firmware V8.8.2
   status       what the loader says about itself and the scope
   backup DIR   every memory of the scope as files in DIR, manifest.json last
-  install FILE --backup DIR [--drive FILE] [--fpga-b FILE --unfreeze]
+  install FILE --backup DIR [--drive FILE] [--fpga-b FILE --unfreeze] [--untested-display] [--dry]
                the first install and every update: the bootloader, the app and the image of FPGA slot A out of the release
                file; a bootloader that the scope has already is not written again; at the end the scope switches
                itself off: press the power key, the FPGA image is loaded only at power-on
@@ -29,11 +29,14 @@ FILE           the release file REOWON.UPP; its loader must be the one that raml
 --backup DIR   a backup of this scope as it is now, taken with the backup command
 --drive FILE   an image for the drive
 --fpga-b FILE  an image for FPGA slot B, the frozen fallback; --unfreeze is its switch
+--untested-display  install on a scope with a display kind that has not been tested on a real scope yet; without it
+               install stops there before anything is written
+--dry          of install: check the files and the backup, tell the display kind, open no port
 --help         this text`;
 
 const AREA_OPTIONS = {"fpga-b": "fpga_b", drive: "drive"};       // option of a file of its own -> area
 const TEXT = {type: "string"};
-const INSTALL_OPTIONS = {backup: TEXT, unfreeze: {type: "boolean"}, ...Object.fromEntries(Object.keys(AREA_OPTIONS).map((name) => [name, TEXT]))};
+const INSTALL_OPTIONS = {backup: TEXT, unfreeze: {type: "boolean"}, "untested-display": {type: "boolean"}, dry: {type: "boolean"}, ...Object.fromEntries(Object.keys(AREA_OPTIONS).map((name) => [name, TEXT]))};
 
 function statusText(hello, status, image) {
   const hex = (n) => RLWire.hex8(n);
@@ -57,7 +60,15 @@ async function installInput(options, path) {
   for (const [name, area] of Object.entries(AREA_OPTIONS)) {
     if (options[name] !== undefined) files.push({area, name: options[name], blob: await fileBytes(options[name])});
   }
+  requireTestedDisplay(RLSession.displayKind(backup["internal.bin"]), options["untested-display"]);
   return {pin, backup, files};
+}
+
+function requireTestedDisplay(display, goOn) {
+  console.log(display.text);
+  if (!display.tested && !goOn) {
+    throw new RLWire.Failure(`${RLSession.UNTESTED_DISPLAY}: nothing was written. To install all the same, run the same command again with --untested-display.`);
+  }
 }
 
 async function install(session, options, {backup, files}) {
@@ -191,6 +202,7 @@ async function main(argv) {
   let binding = null, port = null, session = null;
   try {
     const input = command.input ? await command.input(options, ...operands) : null;
+    if (options.dry) { console.log("The files and the backup are good; nothing was sent to the scope."); return 0; }
     if (writes) writes.files = input.files.length;
     binding = await serialBinding();
     port = new NodeSerialPort(binding, options.port, input && input.pin, signal);
