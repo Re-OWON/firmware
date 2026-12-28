@@ -2,9 +2,10 @@
 of the co-simulation (cosim_top.v: value = (rca >> sh)[7:0], rca + 1 per core clock). Prints a line
 'ROW <name> <list> PASS|FAIL <detail>' per row, last 'VERDICT v3stim-truth PASS|FAIL rows=p/n
 top=<sha>', and writes <list>_<n>.png of every LCD capture into V3_DIR. Exit 0 = every row PASS, 1 =
-a row FAIL or no row. The rows and the module of each: fpga/verify/README.md "Rows of truth.py".
+a row FAIL or no row, 2 = wrong arguments. The rows: fpga/verify/README.md "Rows of truth.py".
 Usage: python3 -I fpga/verify/v3stim/truth.py [V3_DIR | --selftest]   (default
 fpga/build/v3stim/v3; --selftest = truth_selftest.py)"""
+import argparse
 import functools
 import importlib.util
 import os
@@ -400,10 +401,19 @@ def regmap_check(rows=None):
         for a in sorted(set(APPLY_ROWS) ^ set(rm.APPLY))]
 
 
-if __name__ == "__main__":
-    if sys.argv[1:2] == ["--selftest"]:
-        import tempfile
+def main(argv):
+    """the exit code of the command line argv; argparse exits 2 on an argument it does not know"""
+    parser = argparse.ArgumentParser(prog="truth.py", allow_abbrev=False)
+    what = parser.add_mutually_exclusive_group()
+    what.add_argument("v3_dir", metavar="V3_DIR", nargs="?", default="fpga/build/v3stim/v3",
+                      help="directory of the replay pickles (default %(default)s)")
+    what.add_argument("--selftest", action="store_true", help="run truth_selftest.py instead")
+    args = parser.parse_args(argv)
+    if args.selftest:
         import truth_selftest
-        with tempfile.TemporaryDirectory() as tmp:
-            sys.exit(0 if truth_selftest.selftest(tmp) else 1)
-    sys.exit(0 if judge(sys.argv[1] if len(sys.argv) > 1 else "fpga/build/v3stim/v3") else 1)
+        return truth_selftest.main([])
+    return 0 if judge(args.v3_dir) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
