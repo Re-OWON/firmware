@@ -75,10 +75,9 @@ class FeCtl(wiring.Component):
         # ---- ADC input switch: out38 = 0 while CH2 is on, out39 = 0 while CH1 is on. With both
         # pins 0 the second ADC samples CH2 in the 250 MSa/s merge. adc_clk0 has the same phase
         # only with both channels on.
-        # HYPOTHESIS: the pins follow ch_enable ([0] CH1, [1] CH2) also for the values the firmware
-        # never writes (0, 4-6), and a CH1-only override bit is not needed (the firmware writes
-        # ch_enable = 1 for CH1 only); the ADC switch pins read on the bench with those values
-        # would prove it
+        # HYPOTHESIS: with ch_enable = 0 (both channels off) the levels 1 / 1 harm nothing on the
+        # board; the ADC switch traced on the board would prove it. CH1 alone needs no override
+        # bit: it records right on the unit with ch_enable = 1
         ch1_on = st.ch_enable[0]
         ch2_on = st.ch_enable[1]
         m.d.sync += [self.board.adc_mux.eq(Cat(~ch2_on, ~ch1_on)),

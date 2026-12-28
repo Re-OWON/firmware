@@ -4,10 +4,10 @@ The register interface between the MCU firmware and the FPGA: every address the 
 its kind, width and meaning. The current interface is called **interface v3** (image ID 0x53C4, `map_rev` 4.2 = 0x0402). Earlier
 map generations existed during development; they are not described here.
 
-Every change of the map is a new `map_rev` (§7): the firmware supports the current value and the older ones named in the image check (§1).
+Every change of the map is a new `map_rev` (section Revision history): the firmware supports the current value and the older ones named in the image check (section Base ABI).
 
 - **Data source:** `fpga/hds307s/regmap_v3.py` defines the map (addresses, names, kinds, widths, windows, image kinds, status /
-  event bits, wide values, APPLY rows). The tables of §1-§4 are generated from it (row notes = its `DOC_*` data,
+  event bits, wide values, APPLY rows). The tables of the sections Base ABI to Block windows are generated from it (row notes = its `DOC_*` data,
   image kinds = `IMAGE_KINDS`): `python3 -I fpga/hds307s/regmap_v3.py --write-docs` rewrites them, and the plain run
   (`check()` + docs compare) fails when they are stale; edit the notes there, not here. The prose is hand-written.
 - **Implemented by:** `fpga/hds307s/facade.py` (bus decode, commands, write streams, read mux),
@@ -42,7 +42,7 @@ Every change of the map is a new `map_rev` (§7): the firmware supports the curr
   so no record starts with half-old settings.
 - **Image check:** the firmware enables scope features only when 0xBE reads 0x53C4 (`mcu/fpgamap/src/image.rs`
   `scope_image`); later compatible revisions change `map_rev` (0x04) only. The firmware runs on `map_rev` 4.2 and 4.1
-  (`OLDEST_MAP_REV`); on any other value it uses the base ABI (§1) only. A row that no firmware code reads does not change `map_rev`: row
+  (`OLDEST_MAP_REV`); on any other value it uses the base ABI only. A row that no firmware code reads does not change `map_rev`: row
   0x4A `pll_lock_lost` was added to `map_rev` 12 that way, and an image without it reads 0 there.
 
 Kinds used in the tables: **W** settings word, **S** strobe (command), **R** read without side effect, **T** write-stream
@@ -53,7 +53,7 @@ writing 1 clears that bit).
 
 Answered by every v3 image (product, test and reduced images alike) and frozen: a later map revision keeps these rows.
 Every image with this image ID and `map_rev` has every row of the tables below and every product function. Only the unit
-test rows (`regmap_v3.TEST_ROWS`) depend on the image: each names the image kinds that have it (`images=`, §3). In an image
+test rows (`regmap_v3.TEST_ROWS`) depend on the image: each names the image kinds that have it (`images=`, section image_kind). In an image
 of another kind it reads 0 and ignores writes, and its logic is not built. The debug rows (page 1 0x91-0x9F)
 are in the debug and unit images only, never in the product image.
 <!-- regmap_v3 table base (generated from fpga/hds307s/regmap_v3.py: python3 -I fpga/hds307s/regmap_v3.py --write-docs; do not edit) -->
@@ -71,7 +71,7 @@ are in the debug and unit images only, never in the product image.
 | 0xC0, 0xC1, 0xC2, 0xC3, 0xC4, 0xC5, 0xC6, 0xC7, 0xC8, 0xC9, 0xCB, 0xCC, 0xCD | palette_0, palette_1, palette_2, palette_3, palette_4, palette_5, palette_6, palette_7, palette_8, palette_9, palette_11, palette_12, palette_13 | W | overlay palette |
 | 0xCA | palette_10 | W | overlay palette (frame code 13); the same register is the colour of trace span lane 2 |
 <!-- regmap_v3 table base end -->
-0xB9 is the sleep row (a settings row the pad layer takes); the screenshot read-back 0x60-0x64 is the screenshot function (§2), in every image, not base ABI. 0x49, 0x4A and
+0xB9 is the sleep row (a settings row the pad layer takes); the screenshot read-back 0x60-0x64 is the screenshot function (section Windows), in every image, not base ABI. 0x49, 0x4A and
 0xBE answer in every image, also without the unit test bank (checked by the chip testbench).
 
 ## 2. Windows
@@ -122,7 +122,7 @@ and neither the firmware nor Factory reset clears one.
 qualified trigger event came within the auto timeout; the qualified event of the trigger type, row
 0x3F, restarts that timeout and the auto tick, not the raw edge; type 0 unchanged), [3] reads 0, [4] take
 ready, [5] removed in map_rev 7 (read 0; was the generator table complete flag, which had no MCU reader: the
-generator still gates its output on it internally, the mid code until point 1023 was written, docs/42 §1), [6] span swap requested (0x6A), not yet taken at a frame start.
+generator still gates its output on it internally, the mid code until point 1023 was written, docs/42, section Contract), [6] span swap requested (0x6A), not yet taken at a frame start.
 
 **events** (R; write 1 clears the bit): [0] record done, [1] record ready = take_ready rose after a take or a re-window (the FIFO
 holds the window, or its first 1000 words: win_words, 0x52), one event per take, [2] span swap taken (frame start), [3] FIFO
@@ -213,10 +213,10 @@ none (its 10-bit pointer = the table size). [5] to [15] read 0.
 
 Generator modulation rows: 0x87 gen_mode, 0x8A gen_burst_count, 0x8B / 0x8C gen_burst_period lo / hi are
 plain W rows (no APPLY, no strobe); power-up 0 = plain playback bit for bit. The MCU writes
-them in any order; cmd_gen_apply takes them all in one DAC clock, with the 40-bit phase step 0x84-0x86 (docs/42 §2,
-docs/29 §3.2). The generator window 0x80-0x8F is fully used (no free address).
+them in any order; cmd_gen_apply takes them all in one DAC clock, with the 40-bit phase step 0x84-0x86 (docs/42, section Settings;
+docs/29-generator-design.md, section Phase step). The generator window 0x80-0x8F is fully used (no free address).
 
-Trace render, measure and FFT are MCU work (§3); their FPGA modules, testbenches and store / recorder / compose
+Trace render, measure and FFT are MCU work (section image_kind); their FPGA modules, testbenches and store / recorder / compose
 plumbing are gone.
 
 ## 5. (removed)
@@ -226,7 +226,7 @@ plumbing are gone.
 ## 7. Revision history
 
 `map_rev` (row 0x04) = [15:8] major (an address or a meaning changed), [7:0] minor (rows added). The revisions 2 to 12 below are
-from before this split, on image ID 0x53C3, a plain count with the addresses of their time; the image check (§1) says which values the firmware supports. Revision 1 is the first
+from before this split, on image ID 0x53C3, a plain count with the addresses of their time; the image check (section Base ABI) says which values the firmware supports. Revision 1 is the first
 v3 table (no history kept). The current value is `MAP_REV` in `fpga/hds307s/regtypes.py`; the last revision below must equal
 it.
 
@@ -243,7 +243,7 @@ it.
 | 10 | serial pattern trigger: row 0x3F type 6, rows 0xAE ser_pattern, 0xAF ser_mask, 0xCE ser_cfg; caps [14] trig_serial |
 | 11 | third trace span lane: row 0x68 span_ptr {lane [10:9], column [8:0]}, lane 2 drawn under CH2 and over REF in the colour of palette_10 (0xCA); caps [0] span3. The same image puts the SINGLE trigger sample at one read-out window index for both pair samples (no register, no caps bit): an image of `map_rev` <= 10 has the lane-blind window; trig_lane rides the record info and the segment table entry (docs/47 sections 3 and 7.3) |
 | 12 | serial engine row 0x90 ser_cfg2: [9] resync, [10] slide; no caps bit was free, the MCU gates both on `map_rev` >= 12 |
-| 1.0 | image ID 0x53C4: address [7:4] names the owner of a row (§2), every wide value low word first. Serial trigger rows to 0x40-0x48 / 0x4B, front-end control to 0xA0-0xA6, screenshot read-back to 0x60-0x65, XY to 0xD0-0xD6, capture phase to 0xB0 / 0xB1, statistics to 0xF0 and 0xF2-0xF9; unit test rows: layout revision to 0x90, TDC to 0xD8-0xDF, a pin experiment to 0xE0-0xE9 (removed later). The base rows (§1) stay. Row 0x05 is image_kind (§3) instead of the caps word with one bit per feature: every image has every product function |
+| 1.0 | image ID 0x53C4: address [7:4] names the owner of a row (section Windows), every wide value low word first. Serial trigger rows to 0x40-0x48 / 0x4B, front-end control to 0xA0-0xA6, screenshot read-back to 0x60-0x65, XY to 0xD0-0xD6, capture phase to 0xB0 / 0xB1, statistics to 0xF0 and 0xF2-0xF9; unit test rows: layout revision to 0x90, TDC to 0xD8-0xDF, a pin experiment to 0xE0-0xE9 (removed later). The base rows (section Base ABI) stay. Row 0x05 is image_kind instead of the caps word with one bit per feature: every image has every product function |
 | 2.0 | meanings of rows changed. Trace spans: row 0x68 span_ptr lane [11:9] (lanes 4..7 = REF slots 0..3, y + 128), the separate REF pointer, data and window rows 0x70, 0x72 and 0x74-0x7B are gone. Serial trigger: row 0x4B ser_cfg2 = [1:0] N - 1 bits [5:4] and [3:2] framing (0 plain, 1 CAN, 2 UART byte pair; destuff, seg, resync and slide are gone, N = 2 .. 64). Generator: row 0x87 gen_mode = [0] burst, [1] manual trigger, [2] reserved, [5:3] noise_lvl (keep-phase and trigger-toggle bits gone); a changed setting no longer restarts the phase or a burst by itself: commands 0xA8 cmd_gen_apply (word bit 0 = restart the phase) and 0xA9 cmd_gen_burst added |
 | 3.0 | addresses and meanings changed. Serial trigger: one config row, 0x48 ser_cfg = [5:0] N - 1, [7:6] mode, [8] SPI clock edge, [12:9] idle count K, [14:13] framing; row 0x4B is gone. Pattern and mask are one 64-bit value each: the rows are named ser_pattern_0..3 and ser_mask_0..3, the addresses 0x40-0x47 stay. Generator: 0x87 gen_mode [4:2] = noise_lvl (the reserved bit is gone); 0x8D is the command cmd_gen_restart. Status 0x0E: trig_wait = [2] only, [3] reads 0. Row 0x7C grid_solid is gone: the graticule is always dots. Screenshot: shot_start is 17 bits (0x61 low word, 0x62 bit 0 = start bit 16), the row 0x65 shot_enable is gone: a strobe always captures. Trace port: one signed span format in every lane (the REF byte bias of 128 is gone), lanes 0..2 live, 3..6 REF slots 0..3, lane 7 is an overrun. Records (47-record-contract.md): 0x13 roll, 0x16 pre, 0x18 post (exact, 15 bits), 0x1A sequence, 0x1B ring_log2; 0x50 win_offset, 0x51 zip_m1, 0x52 win_words, 0x5C take_start, 0x5D take_ref / take_triggered, one FIFO row 0x5E record_fifo, event [1] record_ready; 0x17, 0x19 and 0x5F are gone |
 | 4.0 | a meaning changed. Serial trigger, SPI mode: a frame starts at the first selected clock edge after a pause of more than 4 measured clock periods, also inside a frame; ser_cfg [12:9] (idle count K) and trig_time (0x39 / 0x3A) have no effect in this mode |

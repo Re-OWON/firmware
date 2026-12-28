@@ -289,8 +289,8 @@ The LCD pad order is the one used by `LCD_RGB` and the sync constants in `fpga/h
 | out47 | P4 | PT33A | 7 | out | channel 2 offset DAC, PWM 4.17 kHz (same period, `offset_ch2`) |
 
 Front-end bits are numbered with bit 0 = CH1 and bit 1 = CH2 in a two-channel field; the gain code has 3 bits per
-channel (CH1 bits 2:0, CH2 bits 5:3). Which relay serves which channel was not checked on the board
-(HYPOTHESIS: bit order). `out0`, `out2` and `out26` form a serial bus of clock, data (16-bit frames, MSB first) and frame
+channel (CH1 bits 2:0, CH2 bits 5:3). Of these pins only the coupling of CH1 was checked on the board
+(HYPOTHESIS: the bit order of the others). `out0`, `out2` and `out26` form a serial bus of clock, data (16-bit frames, MSB first) and frame
 line; this design holds all three high.
 
 ### Unused balls (7)

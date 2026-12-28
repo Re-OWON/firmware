@@ -74,7 +74,7 @@ writes and the generator plays (Ramp, §5).
 - **An apply returns the gate to idle** (stop): a new frequency or amplitude in Burst mode interrupts a running burst and
   the period counter restarts; a new offset does not (no apply, §2).
 - No external trigger (no pin), no gated mode.
-- Timing (docs/29 §3): the carry-out feeds one LUT level into the `zero` register and the burst counter's clock enable;
+- Timing (docs/29-generator-design.md, section Burst gate and phase step): the carry-out feeds one LUT level into the `zero` register and the burst counter's clock enable;
   there is no reset mux behind the adder.
 
 ## Ramp (gen_mode bit 5)
@@ -156,6 +156,6 @@ like all generator settings, not part of the saved record).
   itself is expected to be at most one carrier sample step (not yet measured).
 - **Sweep measurement smear:** a measured frequency (`:MEASurement`, record of many periods) during a sweep is smeared
   over the record.
-- **Timing:** the 40-bit phase add with the carry-out into `zero` is the critical path on this clock (docs/29 §3);
+- **Timing:** the 40-bit phase add with the carry-out into `zero` is the critical path on this clock (docs/29-generator-design.md, section Burst gate and phase step);
   the seed / slack result is main's chip run, not recorded here. If it ever misses, the fallback is clearing one clock
   late (one extra sample at the burst end), documented then.
