@@ -61,9 +61,12 @@ fn lane(rng: &mut garbage::Lcg, n: usize, scale: u32) -> Vec<u16> {
     v
 }
 
-/// One lane with the timing of an LED strip at `rate` samples/s: runs of up to 1.5 us, one in 100
-/// up to 150 us (a reset), so that whole LEDs come out.
-fn strip_lane(rng: &mut garbage::Lcg, n: usize, rate: u32) -> Vec<u16> {
+/// `lane`, or one with the timing of an LED strip at `rate` samples/s: runs of up to 1.5 us, one in
+/// 100 up to 150 us (a reset), so that whole LEDs come out.
+fn strip_lane(rng: &mut garbage::Lcg, n: usize, scale: u32, rate: u32) -> Vec<u16> {
+    if rng.chance(2) {
+        return lane(rng, n, scale);
+    }
     let samples_per_us = (rate / 1_000_000).max(1);
     let mut v = Vec::with_capacity(n);
     let mut hi = false;
@@ -184,11 +187,7 @@ fn garbage_decoders() {
                     if let Ok(d) = Ws2812::new(rate, th[0]) {
                         built[9] += 1;
                         let mut d = d.with_led(*rng.pick(&[LedType::Rgb, LedType::Rgbw]));
-                        let rec = if rng.chance(2) {
-                            lane(rng, n, scale)
-                        } else {
-                            strip_lane(rng, n, rate)
-                        };
+                        let rec = strip_lane(rng, n, scale, rate);
                         feed_pops(rng, &rec, |c| d.feed_pops(&mut list, c));
                         d.finish(&mut list);
                         let rgbw = list.entries().iter().filter(|e| e.kind == Kind::LedRgbw);
