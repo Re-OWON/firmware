@@ -3098,3 +3098,36 @@ fn a_reset_drops_the_waiting_meter_keys_of_an_earlier_message() {
         }
     }
 }
+
+/// The same for a manual range of an earlier message that is still being reached: after the reset
+/// no frame asks for another RANGE press.
+#[test]
+fn a_reset_ends_the_range_goal_of_an_earlier_message() {
+    const DCV_2V_AUTO: [u8; 7] = [0x31, 0x04, 0xD2, 0x10, 0x01, 0x20, 0];
+    for (msg, pressed) in [
+        (&b"*RST;:MODe DMM"[..], false),
+        (b"*RST;:MODe DMM;:DMM:HOLD ON", false),
+        (b":DMM:HOLD ON", true),
+    ] {
+        let mut u = Unit::boot();
+        let _ = u.app.apply(Command::Mode(Mode::Dmm), &mut u.engine);
+        let _ = u.app.take_dmm_request();
+        let mut session = dmm::Session::new();
+        session.set_link(dmm::Link::Running);
+        session.frame_in(&DCV_2V_AUTO);
+        assert!(scpi_applied_on(&mut u, session.remote_copy(), b":DMM:RANG 1000V").dmm);
+        session.remote_apply(u.i.dmm);
+        assert!(session.range_goal().is_some() && session.next_plan(false).is_none());
+        if scpi_applied_on(&mut u, session.remote_copy(), msg).dmm {
+            session.remote_apply(u.i.dmm);
+        }
+        assert_eq!((u.app.mode(), u.app.take_dmm_request()), (Mode::Dmm, None));
+        let mut presses = 0;
+        for _ in 0..100 {
+            session.frame_in(&DCV_2V_AUTO);
+            presses += u32::from(session.next_plan(false).is_some());
+        }
+        assert_eq!(presses > 0, pressed, "{}: {presses} presses", msg.escape_ascii());
+        assert_eq!(session.note().is_some(), pressed, "{}", msg.escape_ascii());
+    }
+}

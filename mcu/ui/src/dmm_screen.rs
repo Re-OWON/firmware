@@ -142,8 +142,8 @@ pub fn func_name(func: Func, input: Option<Input>) -> &'static str {
         (Func::Acv, _) => "AC V",
         (Func::Dca, Some(Input::MilliA)) => "DC mA",
         (Func::Aca, Some(Input::MilliA)) => "AC mA",
-        (Func::Dca, Some(Input::MicroA)) => "DC uA",
-        (Func::Aca, Some(Input::MicroA)) => "AC uA",
+        (Func::Dca, Some(Input::MicroA)) => "DC μA",
+        (Func::Aca, Some(Input::MicroA)) => "AC μA",
         (Func::Dca, _) => "DC A",
         (Func::Aca, _) => "AC A",
         (Func::Ohm, _) => "Resistance",
@@ -226,7 +226,7 @@ pub fn soft_key_labels(d: &Session) -> [(&'static str, &'static str, bool); 4] {
     let input = match group {
         Some(Group::Curr) => {
             if micro {
-                page::MICRO_A
+                dmm::Unit::MicroA.text()
             } else if low {
                 "mA"
             } else {

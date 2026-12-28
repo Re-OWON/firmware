@@ -525,11 +525,12 @@ impl Session {
         self.plan
     }
 
-    /// Drop the queued plan (`*RST` in the SCPI copy, which holds only the plan of the sets).
-    /// true = one waited.
-    pub fn drop_plan(&mut self) -> bool {
+    /// Drop what the `:DMM` sets still ask for (`*RST` in the SCPI copy, which holds only the plan
+    /// of the sets): the queued plan and the range goal. true = one of them waited.
+    pub fn drop_sets(&mut self) -> bool {
         self.asked = None;
-        self.plan.take().is_some()
+        let goal = self.range_goal.take();
+        self.plan.take().is_some() || goal.is_some()
     }
 
     /// The plan the idle link runs now (taken from the slot); none while the link is busy or the
