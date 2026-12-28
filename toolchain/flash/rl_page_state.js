@@ -57,6 +57,8 @@ const EITHER_BACKUP = "Take a new backup into another folder.";
 const EITHER_CHOOSE = "Choose the release file REOWON.UPP in step 1, or the folder of the original backup in step 4.";
 const BOOT_NOT_WHOLE = "The bootloader on the scope is not finished: do not switch the scope off.";
 const RESTORE_LINK_LOST = "Check the cable, then press Connect and choose the scope again.";
+const RESTORE_NOT_READ = "The page does not know what the scope holds until the loader answers again. The bootloader may be half written, and a scope that " +
+  "is switched off now may then not start. Keep it on USB power and leave this page open.";
 const RESTORE_RUNNING = "The original firmware is being written: leaving now, or unplugging the scope, can leave it unable to start.";
 const RESTORE_NEXT = {
   backup: "Take a new backup into another folder, then press Write the original firmware: the rest is written.",
@@ -122,15 +124,17 @@ function leaveWarning(s) {
     return "The bootloader is being written: leaving now, or unplugging the scope, can leave it unable to start.";
   }
   if (installs && !bootNotWhole(s)) return "A write is running: leaving now, or unplugging the scope, leaves an area of the flash unfinished.";
-  if (s.restore.begun) return wayBackNow(s);
+  if (s.restore.begun) return s.flash ? s.flash.sentence : RESTORE_NOT_READ;
   if (bootNotWhole(s)) return s.flash.sentence;
   if (s.unwritten === "app") return NO_FIRMWARE;
   return null;
 }
 
 /* The heading above leaveWarning(s): it tells to keep the scope on only where that sentence does not say that it may be switched off. Of the
-   running steps only the two that write the flash need the scope on by themselves. */
+   running steps only the two that write the flash need the scope on by themselves. With the way back cut and the state not read, the user may have to
+   replug the cable: there it forbids only switching off. */
 function leaveHeading(s) {
+  if (!s.busy && !s.afterCommit && s.restore.begun && !s.flash) return "Do not switch the scope off.";
   const writes = s.busy === "install" || s.busy === "restore";
   const mayGoOff = !writes && !s.afterCommit && (s.restore.begun ? !!s.flash && s.flash.boot === "ours" : !bootNotWhole(s) && s.unwritten === "app");
   return mayGoOff ? "The firmware on the scope is not complete." : "Do not unplug the scope and do not close this page.";
