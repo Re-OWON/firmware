@@ -30,7 +30,7 @@ The members of the Cargo workspace `mcu/Cargo.toml`. "Depends on" names our own 
 | `regs` | the FPGA register table (interface v3, docs/46) generated at build time from the FPGA map (`build.rs` -> `gen_regs.py`), plus `Bus` (one 16-bit register access), `Burst` (FIFO read into a slice) and `Wide` (a register wider than 16 bit) | - | yes | host tests of the bus traits; the generated table in `fpgamap` (`tests/readers.rs`, `src/tests.rs`) |
 | `scope-core` | model and pure analysis (settings, take plan, measurements, math, FFT, decode, autoset, generator model); no bus access, no row address; modules: `scope-core/README.md` | `regs` (field packers, `TRIG_LATENCY`) | yes | host tests per module (`cargo test -p scope-core`), test data below |
 | `fpgamap` | the FPGA side: the sequences over `Bus` (acquisition, front-end, take-run, spans, generator, overlay `glass`); re-exports only `regs`, `Bus` and `Burst`, not the `scope-core` modules; details: `fpgamap/README.md` | `regs`, `scope-core`; tests: `fpga-model` | yes | host tests (`src/tests.rs` and per module, `tests/`), test data below |
-| `app` | application layer: key policy, SCPI command tree, the one `Command` -> `App::apply` path keys and SCPI share, the register-free pass logic; its `tests/mcu_arch.rs` runs the architecture gate; modules: `app/README.md` | `ui`, `fpgamap`, `scope-core`, `scpi`, `dmm`, `settings` | yes | host tests |
+| `app` | application layer: key policy, SCPI command tree, the one `Command` -> `App::apply` path keys and SCPI share, the register-free pass logic; modules: `app/README.md` | `ui`, `fpgamap`, `scope-core`, `scpi`, `dmm`, `settings` | yes | host tests |
 | `ui` | drawing only: 320 x 240 4 bpp overlay frame in FPGA upload order (`Frame`, implements `fpgamap::glass::BandFrame`), main screen, menus, cursors, GEN / DMM / About screens, `power_floor` (battery thresholds the screens show); writes no register | `fpgamap`, `scope-core`, `dmm` | yes | host tests |
 | `dump-collect` | the host side of the console dumps `FRAME?` and `SCREENSHOT` (the fw side is `fpgamap::glass::frame_dump` / `shot_stream`): line decoders and the collectors that check a whole dump; host only, never linked into the fw (used by `mcu/host` and as a `ui` dev-dependency) | `fpgamap`, `scope-core` | yes (alloc) | host tests; the round trips against the fw encoders are in `ui` (`frame_dump_tests`, `tests/display_mock.rs`) |
 | `scpi` | SCPI / IEEE 488.2 command engine (error queue, compound messages), transport independent | - | yes, no alloc | host tests |
@@ -86,8 +86,8 @@ drivers      fw: fpga_bus + dma, keypad, usb (crate usbd), dmm_link, uptime
 main.rs      boot, build the state structs, the fixed schedule of pass functions (<= 800 lines)
 ```
 
-The nine rules, as they hold in the code now (rules 1, 5, 6, 8 and 9 are checked by the architecture gate script
-`toolchain/check/mcu_arch.sh`, which the host test `mcu/app/tests/mcu_arch.rs` runs; the size of `main.rs` by `toolchain/check/code_gate.sh`):
+The nine rules, as they hold in the code now (rules 1, 5, 6, 8, 9 and the `main.rs` size are checked by
+the code gate, `toolchain/check/code_gate.sh`: its checks `arch` and `sizes`):
 
 1. Only `mcu/fw`, `mcu/drivers`, the chip modules of the own bootloader (`mcu/boot/src/{chip,rescue,run,start}.rs`) and the binary of the RAM loader name `gd32f3` / `cortex_m` (script check 2).
 2. Only `main.rs` and the drivers own peripherals: `main` holds every driver in the one `Hw`, and no file of
@@ -319,9 +319,9 @@ bootloader build (`arm-none-eabi-size -A <boot ELF>`), not from the gate output 
 
 ## Rules the code enforces
 
-- Architecture gate: `mcu/app/tests/mcu_arch.rs` runs the gate script with the host tests. Its checks 2 to 6: target crates only where rule 1
-  allows them; no forbidden Cargo edge and no bus access in `scope-core`; no `.rs:<line>` comment reference; a reason on every fw `static`;
-  the hot and cold symbols of the release ELF on their side (left out in the host test, run by `toolchain/flash/stack_frames.sh`).
+- Architecture gate: `toolchain/check/mcu_arch.sh` (target crates only in `fw`, no forbidden Cargo edge and no `Bus` in
+  `scope-core`, no `.rs:<line>` comment reference, a reason on every fw `static`, the hot and cold symbols of the release
+  ELF on their side). `toolchain/check/code_gate.sh` runs it without the ELF check, `stack_frames.sh` runs all of it.
 - Flash size: the app must fit APP_MAX = 0x76FF0 B (the FLASH LENGTH of `mcu/fw/memory.x`; the authors' packaging script asserts it, so the
   app ends at 0x0807cff0 at the latest), and the gate (`stack_frames.sh` TOTAL-FLASH) wants its end 4096 B below the status page 0x0807d000; the hot section must end 4096 B below
   0x08040000 (an ASSERT of `mcu/fw/memory.x`: the image does not link).

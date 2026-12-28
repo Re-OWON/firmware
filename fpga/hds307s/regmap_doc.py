@@ -1,6 +1,6 @@
 # docs/46-register-map.md tables (Base ABI, Windows, image_kind, Block windows) rendered from
 # regmap_v3 (the Row doc column + WINDOWS + IMAGE_KINDS): `python3 -I fpga/hds307s/regmap_v3.py
-# --write-docs` rewrites them, the plain run (and the MCU host test docs46_current.rs) fails when
+# --write-docs` rewrites them, the plain run (and the code gate, check `regdoc`) fails when
 # docs/46 is stale. The prose around the tables is hand-written. Row.doc: a note = one table row
 # (base table for Row.base rows, else block table) headed by this row; follower rows carry the head
 # row's address; See(where) = explained in the docs/46 prose (status, events). DOC_WINDOWS =

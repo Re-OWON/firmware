@@ -59,5 +59,5 @@ fi
 grep -q 'settings field no block source reads: gen\.gen_output' "$Z/check.log" || {
   tail -5 "$Z/check.log"; echo "UNREAD damage failed without the unread-settings error"; exit 1; }
 echo "UNREAD damage caught: gen.gen_output ($Z/check.log)"
-# docs/46 stale compare: MCU host test docs46_current.rs, not an RTL gate
+# docs/46 stale compare: code_gate.sh --only regdoc, not an RTL gate
 python3 -I -B fpga/hds307s/regmap_v3.py --no-docs --block-sources && echo "EMIT_CHECK $B PASS"

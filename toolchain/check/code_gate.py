@@ -6,8 +6,10 @@ Text checks, not a parser of the language: the counters mask comments, strings a
 so they do not depend on the line layout (a later `cargo fmt` moves no function from one count to another except by
 the line count itself)."""
 import ast
+import collections
 import fnmatch
 import io
+import itertools
 import os
 import re
 import shutil
@@ -53,11 +55,18 @@ BOOT_INPUTS = ['include_str!("reset_stub.S")', '(env!("OUT_DIR"), "/app_region.r
 STYLE_PATTERNS = {
     'vendor word': r'\bstock\b|V8\.8|disassembl|decompil', 'firmware address': r'\b0x(?:0?80|200)[0-9A-F]{5}\b',
     'docs/NN': r'\bdocs/\d\d\b(?!-[\w-]+\.md)', 'script name': r'\b[\w-]+\.(?:py|sh)\b',
-    'history word': r'\b(?:former(?:ly)?|no longer|used to be|previously|(?:was|before:) \d+|retired)\b',
-    'work-item id': r'\bV\d{3,5}\b|\b(?!CRC-|UTF-|FNV-|ASCII-|HDS-|PARTIAL-)[A-Z][A-Z0-9]+(?:-[A-Z][A-Z0-9]+)+\b'
-                    r'|[Bb]lock review|\([A-Z]\d{1,2}\)|\bstep \d+\)|\bRULES\b',
+    'history word': r'\b(?:former(?:ly)?|no longer|used to be|previously|was|before: \d+|as before|old fw|retired)\b',
+    # not ids: names of standards (CRC-32, UTF-8, RS-232, SPC-2), words such as AND-OR, an exponent
+    # (2^-FRAC-1)
+    'work-item id': r'\bV\d{3,5}\b|\b(?<!\^-)(?!(?:CRC|UTF|FNV|SHA|SCPI|SPC|RS|AND|ASCII|HDS|PARTIAL)-)'
+                    r'(?:[A-Z][A-Z0-9]+(?:-[A-Z][A-Z0-9]+)+\b|[A-Z]{2,5}-[0-9]+)|[Bb]lock review|\([A-Z]\d{1,2}\)|\(C[0-9]+|\bstep \d+\)|\bRULES\b',
+    'commit hash': r'\b(?!0b[01]+\b)(?=[0-9a-f]*[0-9])(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}\b',
     'bare HYPOTHESIS': r'\bHYPOTHESIS\b(?!: [^;]+;)', 'over 100 columns': r'^.{101}'}
 STYLE_RE = {n: re.compile(p, re.I if n in ('vendor word', 'firmware address', 'history word') else 0) for n, p in STYLE_PATTERNS.items()}
+# the classes no comment or docstring of a Python file may hold either, whatever the base
+PAST_CLASSES = ('vendor word', 'history word', 'work-item id', 'commit hash')
+# N2 of the page: lines of a module header; the class has no kept lines
+HEADER_MAX, HEADER = 8, 'module header over 8 lines'
 RS_COMMENT = re.compile(r'(?:^|[\s;{}(),])(//.*)$')
 # the one table of the comment-style classes: the publish lint imports it; CODE_WORD is the lint's
 # class for names and strings outside comments (the gate does not read it).
@@ -425,8 +434,8 @@ def check_coding():
 
 
 def style_files():
-    """Rust below mcu/, Python below fpga/, and the exported tool scripts (toolchain/ entries of paths.txt)."""
-    rs = [f for f in rel_files(RUST_TOPS, ('.rs',)) if not f.startswith('mcu/host/target/')]
+    """Rust and assembly of RUST_TOPS, Python below fpga/, and the exported tool scripts (toolchain/ entries of paths.txt)."""
+    rs = [f for f in rel_files(RUST_TOPS, ('.rs', '.S')) if not f.startswith('mcu/host/target/')]
     paths = os.path.join(ROOT, 'toolchain', 'publish', 'paths.txt')
     lines = [l.split('  #')[0].strip() for l in open(paths, encoding='utf-8')] if os.path.exists(paths) else []
     keep_ = [l for l in lines if l.startswith('toolchain/')]
@@ -437,19 +446,20 @@ def style_files():
 
 
 def comment_lines(rel):
-    """[(line, text of the comment, whole line)] of one file: Rust `//`, Python and shell `#`."""
+    """[(text of the comment, whole line)] of one file, one entry per line: Rust and assembly `//`, `/* */` (assembly also
+    `@`), Python and shell `#`. Text in a string is no comment."""
     text = text_of(rel)
     lines = text.split('\n')
     out = []
-    if rel.endswith('.rs'):
-        for l in lines:
-            m = RS_COMMENT.search(l)
-            if m:
-                out.append((m.group(1), l))
-        # a block comment line that also has a `//` comment is counted once
-        for start, _, token in (t for t in rust_tokens(text) if t[2].startswith('/*')):
+    if rel.endswith(('.rs', '.S')):
+        found = {}    # {line number: its comments}: two comments on a line count once
+        for start, _, token in (t for t in rust_tokens(text) if t[2].startswith(('//', '/*'))):
             first = text.count('\n', 0, start)
-            out += [(part, lines[first + k]) for k, part in enumerate(token.split('\n')) if not RS_COMMENT.search(lines[first + k])]
+            for k, part in enumerate(token.split('\n')):
+                found[first + k] = found.get(first + k, '') + part
+        if rel.endswith('.S'):
+            found |= {n: l[l.index('@'):] for n, l in enumerate(lines) if re.match(r'[^"@]*@', l)}
+        out = [(found[n], lines[n]) for n in sorted(found) if found[n].strip()]
     elif rel.endswith('.py'):
         try:
             for t in tokenize.generate_tokens(io.StringIO(text).readline):
@@ -465,15 +475,47 @@ def comment_lines(rel):
     return out
 
 
+def python_docstrings(rel):
+    """[(True for the module's, first line, last line)] of the docstrings of a Python file; [] if it does not parse (check_sizes names it)."""
+    try:
+        tree = ast.parse(text_of(rel), rel)
+    except SyntaxError:
+        return []
+    owners = [x for x in ast.walk(tree) if isinstance(x, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef))]
+    return [(isinstance(x, ast.Module), x.body[0].lineno, x.body[0].end_lineno) for x in owners if ast.get_docstring(x, clean=False) is not None]
+
+
+def header_length(rel):
+    """Lines of the module header: the first run of `//!` lines (Rust), the comment the file starts with (assembly), that
+    comment and the docstring of the module (Python; the `#!` line does not count)."""
+    lines = text_of(rel).split('\n')
+    if rel.endswith('.rs'):
+        lines = itertools.dropwhile(lambda l: not l.startswith('//!'), lines)
+        return len(list(itertools.takewhile(lambda l: l.startswith('//!'), lines)))
+    marks = '#' if rel.endswith('.py') else ('@', '//', '/*', ' *')
+    lines = lines[1:] if lines[0].startswith('#!') else lines
+    docstring = sum(b - a + 1 for module, a, b in python_docstrings(rel) if module) if rel.endswith('.py') else 0
+    return docstring + len(list(itertools.takewhile(lambda l: l.startswith(marks), lines)))
+
+
+def style_hits(rel):
+    """[(class, line)] of one file: the comments against every class, the docstrings of Python against PAST_CLASSES, the header."""
+    out = [(name, whole) for comment, whole in comment_lines(rel) for name, pat in STYLE_RE.items()
+           if pat.search(whole if name == 'over 100 columns' else comment)]
+    if rel.endswith('.py'):
+        lines = text_of(rel).split('\n')
+        numbers = sorted({n for _, a, b in python_docstrings(rel) for n in range(a, b + 1)})
+        out += [(name, lines[n - 1]) for n in numbers for name in PAST_CLASSES if STYLE_RE[name].search(lines[n - 1])]
+    if rel.endswith(('.rs', '.S', '.py')) and header_length(rel) > HEADER_MAX:
+        out.append((HEADER, f'{header_length(rel)} lines'))
+    return out
+
+
 def style_counts(rel, text=None):
+    """{class: lines of it} of one file (or of `text` as that file)."""
     if text is not None:
         _TEXT[rel] = text
-    counts = {}
-    for comment, whole in comment_lines(rel):
-        for name, pat in STYLE_RE.items():
-            if pat.search(whole if name == 'over 100 columns' else comment):
-                counts[name] = counts.get(name, 0) + 1
-    return counts
+    return collections.Counter(name for name, _ in style_hits(rel))
 
 
 DEFAULT_BASE = 'master'
@@ -535,29 +577,28 @@ def kept_style_lines():
         raise GateError(str(e))
 
 
-def mcu_style_msgs(kept):
-    """Absolute: a line of mcu/**/*.rs that breaks a class of STYLE_PATTERNS and has no row in style_reasons.txt, whatever the base."""
-    out = []
-    for rel in style_files():
-        if not (rel.startswith(('mcu/', 'ramloader/')) and rel.endswith('.rs')):
-            continue
-        for comment, whole in comment_lines(rel):
-            out += [f'{rel}: class "{name}" (a kept line has a row in toolchain/publish/style_reasons.txt): {whole.strip()[:90]}'
-                    for name, pat in STYLE_RE.items()
-                    if pat.search(whole if name == 'over 100 columns' else comment) and not style_kept(kept, name, rel, whole)]
-    return out
+def absolute(rel, name):
+    """True if no line of this class may be in this file, whatever the base: every class in Rust and assembly, PAST_CLASSES and
+    the header in Python."""
+    return rel.endswith(('.rs', '.S')) or (rel.endswith('.py') and name in (*PAST_CLASSES, HEADER))
+
+
+def absolute_style_msgs(kept):
+    """The lines of the absolute classes that have no row in style_reasons.txt."""
+    return [f'{rel}: class "{name}" (a kept line has a row in toolchain/publish/style_reasons.txt): {whole.strip()[:90]}'
+            for rel in style_files() for name, whole in style_hits(rel) if absolute(rel, name) and not style_kept(kept, name, rel, whole)]
 
 
 def check_style():
-    """The comment-style classes (the --style option of the publish lint). mcu/**/*.rs: no line outside style_reasons.txt, whatever
-    the base (the published tree has no such file: there the files are compared like the next ones). fpga/*.py and the exported
-    tool scripts: no file ends with more hits than at the branch point."""
+    """The comment-style classes (the --style option of the publish lint) and the module headers. The classes `absolute` names: no
+    line outside style_reasons.txt, whatever the base (the published tree has no such file: there they are compared like the
+    others). The others: no file ends with more hits than at the branch point."""
     kept = kept_style_lines()
-    return (mcu_style_msgs(kept) if kept is not None else []) + compare_style(kept is not None)
+    return (absolute_style_msgs(kept) if kept is not None else []) + compare_style(kept is not None)
 
 
-def compare_style(mcu_absolute):
-    """The per-file comparison with the branch point; the Rust files of mcu/ only if they are not judged absolutely."""
+def compare_style(absolute_judged):
+    """The per-file comparison with the branch point; the classes `absolute` names only if they are not judged already."""
     rev, prefix = branch_point()
     if rev is None:
         if published():
@@ -581,9 +622,7 @@ def compare_style(mcu_absolute):
         return [f'the base {rev[:10]} is HEAD{why} (set GATE_BASE to the commit before the change)']
     msgs, saved, moved = [], dict(_TEXT), renamed_paths(rev)
     for rel in style_files():
-        if mcu_absolute and rel.startswith(('mcu/', 'ramloader/')) and rel.endswith('.rs'):
-            continue
-        now = style_counts(rel)
+        now = {name: n for name, n in style_counts(rel).items() if not (absolute_judged and absolute(rel, name))}
         if not now:
             continue
         # a moved file is compared with its old path; a file that is really new has no base (0 hits)
@@ -601,9 +640,16 @@ def check_structure():
     return [l for l in r.stdout.splitlines() if l.startswith('FAIL')] or ([] if r.returncode == 0 else [r.stdout + r.stderr])
 
 
+# the checks of the architecture gate that need no release ELF (2 to 5)
+ARCH_CHECKS = 4
+
+
 def check_arch():
     r = subprocess.run(['bash', os.path.join(ROOT, 'toolchain', 'check', 'mcu_arch.sh'), '--no-elf'], capture_output=True, text=True)
-    return [] if r.returncode == 0 else [l for l in r.stdout.splitlines() if 'FAIL' in l or l.startswith('    ')][:8] or [r.stdout + r.stderr]
+    if r.returncode != 0:
+        return [l for l in r.stdout.splitlines() if 'FAIL' in l or l.startswith('    ')][:8] or [r.stdout + r.stderr]
+    passed, skipped = r.stdout.count(': PASS'), 'CHECK 6 placement on the release ELF: SKIP' in r.stdout
+    return [] if passed == ARCH_CHECKS and skipped else [f'mcu_arch.sh: want {ARCH_CHECKS} checks as PASS and check 6 as SKIP:\n{r.stdout}']
 
 
 def manual_missing():
@@ -695,7 +741,14 @@ def check_rescue_set():
             + cargo_findings(mcu, ['-p', 'console', *rescue, '--target', host_triple()], command='test'))
 
 
-FULL_CHECKS = {'fmt': check_fmt, 'clippy': check_clippy, 'rescue-set': check_rescue_set}
+def check_regdoc():
+    """The generated tables of docs/46-register-map.md are the ones regmap_v3.py writes."""
+    r = subprocess.run([sys.executable, '-I', '-B', 'fpga/hds307s/regmap_v3.py'], capture_output=True, text=True, cwd=ROOT)
+    current = r.returncode == 0 and 'DOCS docs/46 tables current' in r.stdout
+    return [] if current else [f'regmap_v3.py, exit {r.returncode} (--write-docs rewrites the tables): {(r.stdout + r.stderr)[-600:]}']
+
+
+FULL_CHECKS = {'regdoc': check_regdoc, 'fmt': check_fmt, 'clippy': check_clippy, 'rescue-set': check_rescue_set}
 
 
 def run(names):

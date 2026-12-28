@@ -1,6 +1,6 @@
 # app
 
-Application layer. Tests: host tests; `tests/mcu_arch.rs` runs the architecture gate.
+Application layer. Tests: host tests.
 
 ## Modules
 

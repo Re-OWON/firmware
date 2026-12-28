@@ -14,8 +14,11 @@
 #              (mcu/boot/src, mcu/drivers/src), no build script in drivers
 #   allow      an `allow(` attribute only in the exempt test files, not above its listed count
 #   coding     every path named in CODING.md exists (an INFO line while the file is missing)
-#   style      comment classes of mcu/, fpga/ and the exported tool scripts: no file above its
-#              count at the branch point (GATE_BASE, default master)
+#   style      comment classes (N1, N2, N3, N5 of the page) of mcu/, ramloader/, fpga/ and the
+#              exported tool scripts. Rust and assembly: no hit; Python, docstrings too: no original
+#              device, past, item id, commit hash; both: no module header over 8 lines. The other
+#              classes and files, and all in the published tree: no file above its count at the
+#              branch point (GATE_BASE, default master)
 #   structure  fpga/verify/structure_check: no `*` between signals, no long `elaborate`,
 #              a README row per module, ClockDomain / Instance / synchroniser /
 #              register address only where allowed
@@ -23,9 +26,10 @@
 #   manual     manual_cover: every label of mcu/ui/src is in work/manual/v3-additions.md
 #              (or an INTERNAL entry of the tool)
 # Options:
-#   --full          the default run, then fmt (`cargo fmt --check`), clippy (any warning fails):
-#                   workspace host target with tests, thumb target of fw and boot, mcu/host and
-#                   ramloader; and rescue-set (`cargo check` of the fw with
+#   --full          the default run, then regdoc (the tables of docs/46-register-map.md are the
+#                   ones the register map generator writes), fmt (`cargo fmt --check`), clippy (any
+#                   warning fails): workspace host target with tests, thumb target of fw and boot,
+#                   mcu/host and ramloader; and rescue-set (`cargo check` of the fw with
 #                   --no-default-features and the host tests of console so); needs the Rust
 #                   toolchain and built targets
 #   --only CHECK    run one check
