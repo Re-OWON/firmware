@@ -18,7 +18,7 @@ One line per module of `src/lib.rs`:
 - `table_guard`: `TableGuard`, `Verdict`, `TABLE_BYTES`: keeps `SYSTEM/TABLE.BIN` on a drive whose
   raw blocks a PC writes (section Table guard).
 - `write`: everything that changes the drive: create, replace, remove, mkdir, append, shrink, the
-  checked in-place block rewrites (`write_block_at` for the bootloader, `write_block` for the app),
+  checked in-place block rewrites (`write_block`),
   the data log calls.
 - `test_support`: an in-memory disk for host tests; with the feature `test-support`
   (dev-dependencies only, never the firmware) the tests of the crates on a `Disk` use it.
@@ -27,7 +27,7 @@ One line per module of `src/lib.rs`:
   (drives as `mkfs.fat` makes them, 1 to 8 sectors per cluster), `tests_free_start` (a directory
   entry whose first cluster the FAT has free) and `tests_shared_chain` (a damaged drive on which a
   replaced file shares clusters).
-- `tests_by_entry`: a file named by its entry is checked as one named by its path.
+- `tests_by_entry`: the answer of the check of a file named by its entry to every change a PC can make.
 - `tests_garbage`: mount, directory walk, lookup and read on byte-mutated drive images; never a
   panic, a bounded number of reads.
 - `tests_garbage_journal`: `recover` on mutated journals with the record checksum made right again.
@@ -64,7 +64,7 @@ gives the same entry, exact chain; the host may have changed the drive over USB 
 meanwhile). Directories are never extended.
 
 Callers read and write files in blocks of one sector, whatever the cluster size: the `index` of
-`write_block_at` and `write_block`, the counts of `create`, `create_log` and `largest_free_run` are
+`write_block`, the counts of `create`, `create_log` and `largest_free_run` are
 such blocks.
 
 ## Power cut
@@ -82,7 +82,7 @@ A cut inside a sector write (erase 4 KB, then program: the old content is gone f
   partition or another start may use them): no journal. A cut in the FAT write can lose every file
   longer than one cluster and all free space, a cut in a directory write the 128 entries of that
   sector.
-- Data cluster (`write_block_at`, `write_block`, `append`): no journal, that cluster of that file
+- Data cluster (`write_block`, `append`): no journal, that cluster of that file
   is lost (the crate `settings` keeps two).
 - Sectors the PC writes over USB mass storage: no journal, as on any USB stick.
 

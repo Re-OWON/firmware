@@ -408,7 +408,7 @@ fn edit_slot(d: &mut Ram, slot: u32, edit: impl FnOnce(&mut [u8; fat::SECTOR])) 
     let mut b = [0u8; fat::SECTOR];
     v.read(d, &e, slot * fat::SECTOR as u32, &mut b).unwrap();
     edit(&mut b);
-    v.write_block_at(d, "SYSTEM/NREF.BIN", &e, slot, &b).unwrap();
+    v.write_block(d, "SYSTEM", &e, slot, &b).unwrap();
 }
 
 /// Display On of the Target slot `slot` on a fresh RefIo: what the info line names, and that

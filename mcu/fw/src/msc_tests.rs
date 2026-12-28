@@ -160,7 +160,7 @@ fn normal_copy_and_delete_pass_with_no_refusal() {
     for (name, len) in [("PHOTO.BMP", 9000usize), ("NOTES.TXT", 300)] {
         let e = v.create_len(&mut after, &mut s, "", name, len as u32).unwrap();
         for c in 0..(len as u32).div_ceil(SECTOR as u32) {
-            v.write_block_at(&mut after, name, &e, c, &[0x30 + c as u8; SECTOR]).unwrap();
+            v.write_block(&mut after, "", &e, c, &[0x30 + c as u8; SECTOR]).unwrap();
         }
     }
     let photo = v.lookup(&mut after, "PHOTO.BMP").unwrap().unwrap();
@@ -419,7 +419,7 @@ fn only_metadata_below_the_mounted_data_start_marks() {
             .lend(|d, _| {
                 let v = Volume::mount(d).unwrap();
                 let e = v.lookup(d, "WAVE3.CSV").unwrap().unwrap();
-                v.write_block_at(d, "WAVE3.CSV", &e, 0, &[0x31; SECTOR]).unwrap();
+                v.write_block(d, "", &e, 0, &[0x31; SECTOR]).unwrap();
             })
             .unwrap();
     }
