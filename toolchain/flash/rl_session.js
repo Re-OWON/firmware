@@ -51,6 +51,9 @@ function isOwnFpgaImage(head) {
   return has(0x20, [0xCC, 0x55, 0xAA, 0x33]) && has(0x38, [0xC3, 0, 0, 6]) && (head[0x3F] & 1) === 1;
 }
 
+// The mask of the unfinished areas in a reply to HELLO or STATUS, as names.
+const unfinishedAreas = (mask) => Object.entries(AREAS).filter(([, code]) => mask >> code & 1).map(([name]) => name);
+
 class Hello {
   constructor(payload) {
     if (payload.length < HELLO_HEAD) throw new Failure(NO_VERSION);
@@ -82,7 +85,7 @@ class Hello {
     return boot.access ? "original" : "unknown";
   }
 
-  unfinishedNames() { return Object.entries(AREAS).filter(([, code]) => this.unfinished >> code & 1).map(([name]) => name); }
+  unfinishedNames() { return unfinishedAreas(this.unfinished); }
 }
 
 function isoDate() { return new Date().toISOString().slice(0, 19) + "+00:00"; }
@@ -92,6 +95,7 @@ class Session {
   constructor(transport, host, progress = () => {}, date = isoDate) {
     this.transport = transport; this.host = host; this.link = new Link(transport, host); this.progress = progress; this.date = date;
     this.hello = null; this.proofCrc = null; this.at = [0, 0];
+    this.reported = null;                         // the newest reply with `batteryMv` and `unfinished`: a Hello, or what status() gave
     this.installed = false;                       // a bootloader was written in this session: INSTALLED_ACCESS holds, not the table of HELLO
   }
 
@@ -101,7 +105,11 @@ class Session {
 
   async connect() {
     this.installed = false;
-    this.hello = new Hello(await this.link.ask("HELLO", Uint8Array.of(WIRE.PROTOCOL), replyDeadlineS()));
+    return this.sayHello(replyDeadlineS());
+  }
+
+  async sayHello(deadlineS) {
+    this.reported = this.hello = new Hello(await this.link.ask("HELLO", Uint8Array.of(WIRE.PROTOCOL), deadlineS));
     return this.hello;
   }
 
@@ -167,8 +175,9 @@ class Session {
     const payload = deadlineS === null ? await this.ask("STATUS") : await this.link.ask("STATUS", EMPTY, deadlineS);
     if (payload.length !== 10) throw new Failure(NO_VERSION);
     const v = view(payload);
-    return {phase: v.getUint8(0), area: AREA_NAMES[v.getUint8(1)] || null, nextOffset: v.getUint32(2, true), batteryMv: v.getUint16(6, true),
+    this.reported = {phase: v.getUint8(0), area: AREA_NAMES[v.getUint8(1)] || null, nextOffset: v.getUint32(2, true), batteryMv: v.getUint16(6, true),
       unfinished: v.getUint16(8, true)};
+    return this.reported;
   }
 
   async readAll(area, label) {
@@ -421,7 +430,7 @@ class Session {
       try {
         await this.host.reopen();
         this.link.reconnect();
-        this.hello = new Hello(await this.link.ask("HELLO", Uint8Array.of(WIRE.PROTOCOL), Math.max(DEADLINE.BASE_S, deadline - this.host.now())));
+        await this.sayHello(Math.max(DEADLINE.BASE_S, deadline - this.host.now()));
         this.proofCrc = null;
         return;
       } catch (err) {
@@ -636,7 +645,7 @@ function checkAppFile(name, data, loadAddress, row) {
 
 return {
   INSTALL_ORDER, INSTALLED_ACCESS, BOOTLOADER_MAX, APP_RECORD, FPGA_HEADER_BYTES, RAM, BACKUP_NAMES, UNKNOWN_FLASH, FirmwareMissing,
-  requireInstall, updateFileAreas, isOwnFpgaImage, AREA_LABEL, HELLO_HEAD, ROW_BYTES, Hello, isoDate, Session, wholeBackup, verifyBackup,
+  requireInstall, updateFileAreas, isOwnFpgaImage, AREA_LABEL, HELLO_HEAD, ROW_BYTES, Hello, unfinishedAreas, isoDate, Session, wholeBackup, verifyBackup,
   FolderStore, DownloadStore, readChosen, UPP, parseUpdateFile, isUpdateFile, sourceBytes,
 };
 })(typeof module === "object" ? require("./rl_wire.js") : RLWire);

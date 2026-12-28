@@ -5,11 +5,11 @@
    rl_page_start.js in one object, for the drawing code and the tests. */
 const RL = ((wire, session, pageStart) => {
 const {
-  TOOL, AREA_NAMES, EMPTY, crc32, hex8, concat, reasonOf, Failure, LinkLost, Refused, SessionLost, Interrupted,
+  TOOL, AREA_NAMES, REASONS, EMPTY, crc32, hex8, concat, reasonOf, Failure, LinkLost, Refused, SessionLost, Interrupted,
   BootWritten, NOT_RUNNING, parsePin, writeDeadlineS,
 } = wire;
 const {AREA_LABEL, INSTALL_ORDER, UNKNOWN_FLASH, isoDate, Session, verifyBackup, FolderStore, DownloadStore, readChosen, updateFileAreas, sourceBytes,
-  FirmwareMissing} = session;
+  FirmwareMissing, unfinishedAreas} = session;
 const {SERIAL_FILTERS, programOn, loaderPorts, loaderFileFault, startLoader} = pageStart;
 
 // ---------------------------------------------------------------- the Web Serial adapter
@@ -244,12 +244,14 @@ function nextStep(s) {
 }
 
 // The areas that are not complete, as one text. The loader forgets its own list when it restarts, so what the page knows is added: a
-// bootloader that was confirmed but not found equal, an app that the install still owes.
+// bootloader that was confirmed but not found equal, an app that the install still owes. When that list was not read, only those are named.
 function unfinishedText(s) {
-  const areas = new Set(s.unit ? s.unit.unfinished : []);
+  const read = !!s.unit && s.unit.unfinished !== null, areas = new Set(read ? s.unit.unfinished : []);
   if (s.afterCommit) areas.add("boot");
   if (s.unwritten === "app") areas.add("app");
-  return areas.size ? [...areas].map((area) => AREA_LABEL[area]).join(", ") : "nothing";
+  const names = [...areas].map((area) => AREA_LABEL[area]).join(", ");
+  if (read) return names || "nothing";
+  return names ? `${names}; the other areas were not read` : "not read";
 }
 
 // The files chosen under "Single files" (those without a row of their own on the open page), as one sentence, or null.
@@ -265,10 +267,12 @@ const isLost = (err) => [err, err && err.cause].some((e) => e instanceof LinkLos
 // What the page keeps of a unit whose link is gone.
 const AFTER_LINK_LOST = {link: "lost", backup: "none", unit: null};
 
-// `batteryMv` is the reading of HELLO; the page replaces it by each later reading (showStatus).
+// What of the unit changes while it is connected, from the newest reply of the loader (HELLO or STATUS); null: it did not come.
+const unitReading = (reply) => ({batteryMv: reply && reply.batteryMv, unfinished: reply && unfinishedAreas(reply.unfinished)});
+
 function describeUnit(session) {
   const {hello} = session;
-  return {version: hello.version, batteryMv: hello.batteryMv, chipId: hex8(hello.chipId), layout: session.layout(), unfinished: hello.unfinishedNames(),
+  return {version: hello.version, chipId: hex8(hello.chipId), layout: session.layout(), ...unitReading(session.reported),
     areas: Object.values(hello.areas).map((r) => ({name: AREA_NAMES[r.code], label: AREA_LABEL[AREA_NAMES[r.code]], start: r.start, length: r.length,
       unitBytes: r.unitBytes, access: session.access(AREA_NAMES[r.code])}))};
 }
@@ -319,18 +323,22 @@ class Controller {
     const after = action === "install" ? {bootConfirmed: false} : {};
     try { await step(); } catch (err) {
       const opening = ["connect", "startLoader"].includes(action) && this.state.link !== "connected";
-      const lost = isLost(err) || (!opening && !(await this.readBatteryAgain()));
+      const lost = isLost(err) || (!opening && !(await this.readUnitAgain()));
       if (lost || opening) await this.closePort();
       if (lost) Object.assign(after, AFTER_LINK_LOST);
       return action === "startLoader" && opening ? this.startFailed(err) : this.failed(err, after);
+    }
+    if (action === "install" && !(await this.readUnitAgain())) {
+      await this.closePort();
+      Object.assign(after, AFTER_LINK_LOST);
     }
     this.set({busy: null, ...after});
     return {ok: true};
   }
 
-  /* After a failure on an open link: the loader may have refused because of a battery reading that is newer than the one shown. An error
-     here is not told, the user needs the first one. False: the link was lost. */
-  async readBatteryAgain() {
+  /* The battery and the unfinished areas after a failure on an open link (the loader may have refused because of a reading that is newer
+     than the one shown) and after an install. An error here is not told: the user needs the first one, or the end of the install. False: the link was lost. */
+  async readUnitAgain() {
     if (!this.session) return true;                   // the app or the rescue is on the port: no loader to ask
     try { this.showStatus(await this.session.status()); } catch (err) {
       this.showStatus(null);
@@ -339,8 +347,8 @@ class Controller {
     return true;
   }
 
-  // `status`: a reply to STATUS, or null when it did not come: no battery value is shown then.
-  showStatus(status) { this.set({status, unit: {...this.state.unit, batteryMv: status && status.batteryMv}}); }
+  // `status`: a reply to STATUS, or null when it did not come: no battery value and no unfinished area of the loader is shown then.
+  showStatus(status) { this.set({status, unit: {...this.state.unit, ...unitReading(status)}}); }
 
   // A change of the choice only (no unit involved): the same gates, no busy.
   change(action, step) {
@@ -415,7 +423,7 @@ class Controller {
     const file = this.state.files.boot;
     if (file && file.name === name && file.length === length) this.dropFile("boot");
     this.pendingBoot = null; this.afterBefore = false;
-    this.set({afterCommit: false, unit: {...describeUnit(this.session), batteryMv: this.state.unit.batteryMv}, files: {...this.state.files},
+    this.set({afterCommit: false, unit: describeUnit(this.session), files: {...this.state.files},
       unwritten: withApp ? "app" : Object.keys(this.state.files).length ? "rest" : null});
   }
 

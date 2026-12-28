@@ -266,6 +266,7 @@ test("controller: a lost link takes the backup proof away; the same step goes on
   ok(await rig.run(c.install()));
   assert.equal(await bytesOf("fpga_a", 0, image.length), hex(image));
   same(await unit.query("unfinished"), []);
+  assert.equal(RL.unfinishedText(c.state), "nothing");
 });
 
 // Every file of an install, chosen in another order than it is written; the images by area.
@@ -596,4 +597,66 @@ test("battery: a bootloader that is in the scope already does not bring back the
   await chooseThese(c, {boot});
   ok(await rig.run(c.install()));
   assert.deepEqual([c.state.ended, c.state.unit.batteryMv], [NOTHING_TO_WRITE, 3000]);
+});
+
+// ---- the row "Unfinished" after an action
+
+const SLOT_A = "FPGA slot A";
+
+// A page whose install of FPGA slot A was refused in the middle of its WRITE: a piece arrived damaged.
+async function pageWithHalfSlotA() {
+  const {rig, c} = await provenPage();
+  ok(await c.chooseFile("fpga_a", fileOf("a.bin", fpgaBlob(150000, 99))));
+  assert.equal(RL.unfinishedText(c.state), "nothing");
+  await unit.fault("stream_glitch", {command: "WRITE", offset: 70 * PIECE, mask: 1});
+  assert.ok((await rig.run(c.install())).text.includes("CRC-32"));
+  same(await unit.query("unfinished"), ["fpga_a"]);
+  return {rig, c};
+}
+
+test("unfinished: a write refused in the middle names its area at once; Read state keeps it, the install that goes well ends it", async () => {
+  const {rig, c} = await pageWithHalfSlotA();
+  assert.deepEqual([RL.unfinishedText(c.state), c.state.link, c.state.backup], [SLOT_A, "connected", "proven"]);
+  ok(await rig.run(c.readState()));
+  assert.equal(RL.unfinishedText(c.state), SLOT_A);
+  ok(await rig.run(c.install()));
+  same(await unit.query("unfinished"), []);
+  assert.deepEqual([RL.unfinishedText(c.state), c.state.link, c.state.ended], ["nothing", "connected", `Installed and read back: ${SLOT_A}. ${SWITCHED}`]);
+});
+
+test("unfinished: Read state shows what the loader says now", async () => {
+  const {rig, c} = await pageWithHalfSlotA();
+  c.showStatus({...c.state.status, unfinished: 0});                             // the page is behind the unit
+  assert.equal(RL.unfinishedText(c.state), "nothing");
+  ok(await rig.run(c.readState()));
+  assert.equal(RL.unfinishedText(c.state), SLOT_A);
+});
+
+test("unfinished: a STATUS that the loader refuses leaves no claim, after a refused write and after an install that went well", async () => {
+  const {rig, c} = await provenPage(), status = c.session.status;
+  const refuse = () => { c.session.status = () => c.session.ask("STATUS", Uint8Array.of(1)); };      // a payload that STATUS does not have
+  ok(await c.chooseFile("fpga_a", fileOf("a.bin", fpgaBlob(150000, 99))));
+  await unit.fault("stream_glitch", {command: "WRITE", offset: 70 * PIECE, mask: 1});
+  refuse();
+  assert.ok((await rig.run(c.install())).text.includes("CRC-32"));
+  assert.deepEqual([RL.unfinishedText(c.state), c.state.link], ["not read", "connected"]);
+  c.session.status = status;
+  ok(await rig.run(c.readState()));
+  assert.equal(RL.unfinishedText(c.state), SLOT_A);
+  refuse();
+  ok(await rig.run(c.install()));
+  assert.deepEqual([RL.unfinishedText(c.state), c.state.link, c.state.error], ["not read", "connected", null]);
+});
+
+test("unfinished: a STATUS without an answer after an install that went well: the end sentence stays, the link is lost", async () => {
+  const {rig, c} = await provenPage();
+  ok(await c.chooseFile("fpga_a", fileOf("a.bin", fpgaBlob(70000, 99))));
+  await unit.fault("reply_lost_of", {kind: "STATUS"});
+  ok(await rig.run(c.install()));
+  const ended = `Installed and read back: ${SLOT_A}. ${SWITCHED}`;
+  assert.deepEqual([c.state.ended, c.state.link, c.state.unit, c.state.backup, c.state.error, c.state.busy], [ended, "lost", null, "none", null, null]);
+  same(RL.nextStep(c.state), {id: "done", text: ended});
+  await unit.fault("no_kind_faults");
+  ok(await rig.run(c.connect()));
+  assert.equal(RL.unfinishedText(c.state), "nothing");
 });

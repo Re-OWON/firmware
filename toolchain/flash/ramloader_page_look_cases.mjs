@@ -147,6 +147,8 @@ test("unfinished: the areas of the loader, and what the page knows after the loa
   assert.equal(text(["app"], {unwritten: "app"}), RL.AREA_LABEL.app, "named once");
   assert.equal(text([], {unwritten: "rest"}), "nothing");
   assert.equal(text([], {afterCommit: true}), RL.AREA_LABEL.boot);
+  assert.equal(text(null), "not read", "the list of the loader did not come");
+  assert.equal(text(null, {afterCommit: true, unwritten: "app"}), "the bootloader, the app; the other areas were not read");
   assert.ok(html.includes('set(text("unfinished", c), RL.unfinishedText(s));'));
 });
 
