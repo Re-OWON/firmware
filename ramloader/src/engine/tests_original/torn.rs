@@ -185,13 +185,10 @@ fn a_page_0_with_other_code_or_before_other_pages_is_read_only() {
     }
 }
 
-/// A COMMIT over the original layout was cut in its last erase of page 0: page 0 starts nothing,
-/// the layout is not ours and the pages behind are those of our bootloader. The way back is cut
-/// next, in the reset vector of the start code: only the sign tells that page 0 from a foreign one.
-#[test]
-fn a_page_0_that_starts_nothing_gets_the_sign_before_the_start_code() {
-    let backup = Backup::new();
-    let mut original = unit(&backup);
+/// The unit after a COMMIT over the original layout was cut in its last erase of page 0: page 0
+/// starts nothing, the layout is not ours, and the pages behind are those of our bootloader.
+fn cut_commit(backup: &Backup) -> Loader {
+    let mut original = unit(backup);
     send(&mut original, &backup.streams()).unwrap();
     let own = bootloader(3 * PAGE - 98, 9);
     let mut whole = restarted(&mut original);
@@ -204,19 +201,56 @@ fn a_page_0_that_starts_nothing_gets_the_sign_before_the_start_code() {
     replace(&mut eng, &own);
     let mut cut = restarted(&mut eng);
     assert_eq!(internal(&mut cut, FLASH_BASE, PAGE_LEN), [0xFF; PAGE_LEN]);
+    cut
+}
 
-    let mut whole = restarted(&mut cut);
+/// The way back is cut in the reset vector of the start code, which still starts a bootloader
+/// then, and is sent again.
+fn ends_whole_after_a_cut_in_the_start_vector(before: &mut Loader, backup: &Backup) {
+    let mut whole = restarted(before);
     assert_eq!(send(&mut whole, &backup.streams()), DONE);
-    let ops = &whole.device_mut().ops;
-    assert_eq!((ops[0].kind, ops[0].addr), (OpKind::Erase, APP_BASE), "the sign goes first");
     let vector = (OpKind::Program, FLASH_BASE + 4);
+    let ops = &whole.device_mut().ops;
     let vector = ops.iter().position(|op| (op.kind, op.addr) == vector).unwrap();
-    let mut again = cut_at(&mut cut, &backup, vector, Torn::After);
+    let mut again = cut_at(before, backup, vector, Torn::After);
     let page = internal(&mut again, FLASH_BASE, PAGE_LEN);
     set_page_0(&mut again, &with_reset(&page, 0x1000, false));
     let mut again = restarted(&mut again);
     assert_eq!(send(&mut again, &backup.streams()), DONE);
     assert_eq!(below_the_app(&mut again), backup.boot);
+    assert!(holds(&mut again, &backup.app));
+}
+
+/// Page 0 starts nothing and no sign stands, in two states: the way back was cut in its last erase
+/// of page 0, after it gave the page of the sign the bytes of the backup; or something else than
+/// this loader erased page 0. In the second the pages behind are not those of the stream, so only
+/// the sign tells a damaged start code from a foreign page 0.
+#[test]
+fn a_page_0_that_starts_nothing_gets_the_sign_before_the_start_code() {
+    let mut backup = Backup::new();
+    backup.boot[0xC000..0xC004].copy_from_slice(&[13, 14, 15, 16]);
+    let mut before = unit(&backup);
+    let [_, last] = page_0_erases(&mut before, &backup);
+    let way_back = (cut_at(&mut before, &backup, last, Torn::After), backup);
+
+    let backup = Backup::new();
+    let mut other_pages = cut_commit(&backup);
+    other_pages.device_mut().set_up_erased(SIGN_PAGE);
+    for (mut cut, backup) in [way_back, (restarted(&mut other_pages), backup)] {
+        assert_eq!(internal(&mut cut, FLASH_BASE, PAGE_LEN), [0xFF; PAGE_LEN]);
+        let mut whole = restarted(&mut cut);
+        assert_eq!(send(&mut whole, &backup.streams()), DONE);
+        let first = whole.device_mut().ops[0];
+        assert_eq!((first.kind, first.addr), (OpKind::Erase, SIGN_PAGE), "the sign goes first");
+        ends_whole_after_a_cut_in_the_start_vector(&mut cut, &backup);
+    }
+}
+
+/// The sign the COMMIT put opens the write again after a second cut, in the way back.
+#[test]
+fn a_way_back_cut_in_the_start_code_after_a_cut_commit_ends_whole() {
+    let backup = Backup::new();
+    ends_whole_after_a_cut_in_the_start_vector(&mut cut_commit(&backup), &backup);
 }
 
 /// A sign that does not land is a fault before page 0 is touched.
