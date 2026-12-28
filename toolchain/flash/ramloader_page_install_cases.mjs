@@ -508,8 +508,11 @@ test("install: the drive alone on a scope without an app: written, not restarted
   same(RL.nextStep(c.state), {id: "chooseFiles", text: ended});
   assert.deepEqual([c.state.link, c.state.unwritten, c.state.error, RL.leaveWarning(c.state)], ["connected", "app", null, NO_FIRMWARE]);
   assert.equal(since().RESET, 0);
-  await chooseToInstall(c);
   ok(await rig.run(c.backupFolder(new MemDir())));
+  ok(await c.chooseFile("drive", fileOf("drive.bin", blob(5000, 98))));
+  blockedWith(await rig.run(c.install()), "The scope has no complete firmware: choose the release file REOWON.UPP in step 1.");
+  ok(c.removeFile("drive"));
+  await chooseToInstall(c);
   ok(await rig.run(c.install()));
   assert.equal(RL.nextStep(c.state).text, `Installed and read back: the app, FPGA slot A. ${BOOT_THERE} ${RESTARTED}`);
   assert.equal(since().RESET, 1);
