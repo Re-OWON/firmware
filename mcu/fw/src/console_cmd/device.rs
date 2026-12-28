@@ -12,7 +12,7 @@ use console::reply::device as reply;
 use console::{DeviceCmd, Line};
 
 /// USB reply time before the reboot detach (main-loop passes run meanwhile).
-const REBOOT_DELAY_CYCLES: u32 = 50 * crate::clock::CYCLES_PER_MS;
+pub(super) const REBOOT_DELAY_CYCLES: u32 = 50 * crate::clock::CYCLES_PER_MS;
 
 /// The refusal of REBOOT and HANG while the mass-storage drive transfers.
 fn transfer_running(out: &mut Line) {

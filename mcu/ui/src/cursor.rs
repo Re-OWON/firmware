@@ -7,14 +7,11 @@
 //! Colour (`colour`): voltage lines in their channel's colour, time lines in `look::CURSOR_TIME`
 //! (no trace, trigger or REF layer uses it). Lines are named "A" / "B"; readouts: ΔT, ΔV, 1/ΔT.
 use crate::band_work::BandWork;
-use crate::draw::{Area, KEY_AREA, hline, rect, vline};
+use crate::draw::{Area, KEY_AREA, hline, rect, text, text_width, vline};
 use crate::menu::{Key, Setting};
 use crate::text::{Text24, eng};
 use crate::{BAND_ROWS, Code, Frame, carbon};
 use core::fmt::Write;
-use embedded_graphics::mono_font::{MonoTextStyleBuilder, ascii::FONT_5X8};
-use embedded_graphics::prelude::*;
-use embedded_graphics::text::{Baseline, Text};
 use scope_core::channel::ChannelId;
 
 mod cold;
@@ -183,10 +180,20 @@ pub fn colour(kind: Kind) -> Code {
     }
 }
 
-/// Rows each voltage line keeps clear of the readout box: its end label (8 rows above the line,
-/// below it at the top frame) and the line itself, so the box never crosses a full-width line,
-/// active or dashed.
-const LINE_CLEAR_ROWS: i32 = 10;
+/// Rows of a line's end label: a capital letter of the text face, without the rows of descenders.
+const LABEL_ROWS: i32 = 8;
+
+/// Rows each voltage line keeps clear of the readout box: its end label (`LABEL_ROWS` above the
+/// line, below it at the top frame), the free row between them and the line itself, so the box
+/// never crosses a full-width line, active or dashed.
+const LINE_CLEAR_ROWS: i32 = LABEL_ROWS + 2;
+
+/// The opaque end label `name` of a line: its cell starts at column `x`, row `top`.
+fn end_label(f: &mut Frame, name: &str, x: i32, top: i32, ink: Code) {
+    let cell = Area { x0: x, x1: x + text_width(name) - 1, y0: top, y1: top + LABEL_ROWS - 1 };
+    rect(f, cell, carbon::SURFACE);
+    text(f, name, x, top + LABEL_ROWS, ink);
+}
 
 /// The readout box's top row (also read by `rects`).
 pub(crate) const READOUT_TOP: i32 = ROW_MIN + 2;
@@ -338,11 +345,6 @@ pub fn draw_stacked(
     let time = kind == Kind::Time;
     let pos = if time { c.cols } else { c.rows };
     let (lo, hi) = if time { (ROW_MIN, ROW_MAX) } else { (COL_MIN, COL_MAX) };
-    let label = MonoTextStyleBuilder::new()
-        .font(&FONT_5X8)
-        .text_color(code)
-        .background_color(carbon::SURFACE)
-        .build();
     for (i, p) in pos.into_iter().enumerate() {
         if active.has(i) {
             if time { vline(f, p, lo, hi, code) } else { hline(f, lo, hi, p, code) }
@@ -352,12 +354,13 @@ pub fn draw_stacked(
         // end label: right of the line's top end (left of it at the right frame), above the line's
         // left end (below it at the top frame)
         let name = ["A", "B"][i];
-        let at = if time {
-            Point::new(if p + 2 + 5 > COL_MAX { p - 6 } else { p + 2 }, ROW_MIN)
+        let (x, top) = if time {
+            let w = text_width(name);
+            (if p + 2 + w > COL_MAX { p - 1 - w } else { p + 2 }, ROW_MIN)
         } else {
-            Point::new(COL_MIN + 1, if p - 9 < ROW_MIN { p + 2 } else { p - 9 })
+            (COL_MIN + 1, if p - 1 - LABEL_ROWS < ROW_MIN { p + 2 } else { p - 1 - LABEL_ROWS })
         };
-        f.text(&Text::with_baseline(name, at, label, Baseline::Top));
+        end_label(f, name, x, top, code);
     }
     // The readout box rows follow from the kind alone (the texts only set its width): no row of
     // this band, no format.
@@ -420,6 +423,7 @@ pub(crate) mod tests {
     use super::*;
     use crate::band_work::Direct;
     use crate::text::write_dec;
+    use embedded_graphics::prelude::Point;
     extern crate std;
     use std::string::String;
 
@@ -684,20 +688,19 @@ pub(crate) mod tests {
         }
     }
 
-    /// The 5 x 8 glyph `name` drawn at `at` as the label style draws it: the expected picture of a
+    /// The end label `name` drawn in FACE_S on a SURFACE cell at `at`: the expected picture of a
     /// line end.
     fn glyph(kind: Kind, name: &str, at: Point) -> std::boxed::Box<crate::Image> {
-        let style = MonoTextStyleBuilder::new()
-            .font(&FONT_5X8)
-            .text_color(colour(kind))
-            .background_color(carbon::SURFACE)
-            .build();
-        crate::tests::image(|b| b.text(&Text::with_baseline(name, at, style, Baseline::Top)))
+        crate::tests::image(|b| {
+            let x1 = at.x + text_width(name) - 1;
+            rect(b, Area { x0: at.x, x1, y0: at.y, y1: at.y + 7 }, carbon::SURFACE);
+            crate::face::text(b, crate::face::FACE_S, name, at.x, at.y + 8, colour(kind));
+        })
     }
 
     fn same_cell(a: &crate::Image, b: &crate::Image, at: Point) -> bool {
         (0..8).all(|dy| {
-            (0..5).all(|dx| {
+            (0..text_width("A")).all(|dx| {
                 a.get((at.x + dx) as usize, (at.y + dy) as usize)
                     == b.get((at.x + dx) as usize, (at.y + dy) as usize)
             })
@@ -739,13 +742,15 @@ pub(crate) mod tests {
                 "row {row}"
             );
         }
-        // time lines: the label is right of the line while its 5 px fit left of the right frame
-        // (line col <= 303), else left of it
-        for p in [303, 304, 307, 310] {
+        // time lines: the label is right of the line while its cell fits left of the right frame,
+        // else left of it
+        let w = text_width("A");
+        let last_right = COL_MAX - 2 - w;
+        for p in [last_right, last_right + 1, 307, 310] {
             let mut t = c;
             t.cols[0] = p;
-            let at = Point::new(if p <= 303 { p + 2 } else { p - 6 }, ROW_MIN);
-            assert!(at.x + 4 <= COL_MAX, "col {p}: the label stays inside the trace area");
+            let at = Point::new(if p <= last_right { p + 2 } else { p - 1 - w }, ROW_MIN);
+            assert!(at.x + w - 1 <= COL_MAX, "col {p}: the label stays inside the trace area");
             assert!(
                 same_cell(&render(&t, Kind::Time, Active::A), &glyph(Kind::Time, "A", at), at),
                 "col {p}"

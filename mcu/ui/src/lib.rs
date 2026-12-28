@@ -57,7 +57,7 @@ pub use fpgamap::glass::{
 
 // The test modules (`use super::*`) draw with the embedded-graphics prelude.
 #[cfg(test)]
-use embedded_graphics::{prelude::*, primitives::Rectangle};
+use embedded_graphics::prelude::*;
 
 mod frame;
 #[cfg(any(test, feature = "test-support"))]
@@ -65,7 +65,7 @@ mod image;
 pub mod palette;
 
 pub use fpgamap::glass::BandFrame;
-pub use frame::{Frame, TextStats};
+pub use frame::Frame;
 #[cfg(any(test, feature = "test-support"))]
 pub use image::Image;
 pub use palette::{Code, carbon, code_rgb, code_rgb565, look, rgb565_to_888};
@@ -98,7 +98,6 @@ pub const fn next_band(mask: BandMask, from: usize) -> Option<usize> {
 }
 
 pub mod about;
-mod band_text;
 pub mod band_work;
 pub mod busy_page;
 pub mod cursor;
@@ -143,8 +142,6 @@ mod dmm_tests;
 #[cfg(test)]
 mod event_list_tests;
 #[cfg(test)]
-mod fill_tests;
-#[cfg(test)]
 mod frame_dump_tests;
 #[cfg(test)]
 #[path = "fresh_look/menu_bar_tests.rs"]
@@ -169,8 +166,6 @@ mod screen_tests;
 mod segments_tests;
 #[cfg(test)]
 mod tests;
-#[cfg(test)]
-mod text_band_tests;
 // Tests pinning one look's geometry / colours (test rule), one cfg line each.
 #[cfg(test)]
 #[path = "fresh_look/chrome_tests.rs"]

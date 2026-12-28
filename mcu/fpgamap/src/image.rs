@@ -203,11 +203,11 @@ impl Loaded {
         v3: Option<(u16, u16)>,
         kind: Option<u16>,
     ) -> Loaded {
-        use crate::regs::image_kind::{DEBUG, PRODUCT, UNIT};
+        use crate::regs::image_kind::is_known;
         let state = match (v3, kind) {
             _ if ready_word != 1 => ImageState::Missing,
             // the kinds of regs::image_kind (0, what an absent row reads, is none)
-            (Some((map_rev, _)), Some(PRODUCT | DEBUG | UNIT)) if runs_on(id, map_rev) => {
+            (Some((map_rev, _)), Some(k)) if is_known(k) && runs_on(id, map_rev) => {
                 ImageState::Match
             }
             _ => ImageState::Mismatch,
@@ -350,7 +350,7 @@ pub fn has_row(kind: u16, reg: u8) -> bool {
 
 /// The block of the dual-boot jump record: with it the FPGA loads slot B when slot A does not
 /// configure. `program_ok` never writes it, so an erase would lose that fallback for good.
-const JUMP_RECORD_BLOCK: u32 = 0x0D_0000;
+const JUMP_RECORD_BLOCK: u32 = crate::regs::RECORD_BASE;
 
 /// A 64 KiB block erase at `addr`: any block of the chip (slot A included: the bundle writes the
 /// one image at 0) but the one of the jump record.

@@ -13,9 +13,11 @@ variables FLASH_BASE FLASH_END PAGE_BYTES APP_BASE APP_MAX STATUS_PAGE HOT_END; 
 import os
 import re
 import sys
+import zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MEMORY_X = os.path.join(HERE, '..', '..', 'mcu', 'fw', 'memory.x')
+BOOT_LINK_X = os.path.join(HERE, '..', '..', 'mcu', 'boot', 'link.x')
 
 # GD32F303 internal flash start (the own bootloader, mcu/boot, sits at FLASH_BASE..APP_BASE)
 FLASH_BASE = 0x08000000
@@ -32,6 +34,9 @@ CALIBRATION = 0x0807D800
 # fact of the stock firmware the cosim rigs and the golden tests run on, NOT the base of our app
 # (that is APP_BASE)
 ORIGINAL_APP_BASE = 0x0800C800
+# the code of the known original bootloader from FLASH_BASE on and its CRC-32; ties:
+# mcu/boot/src/original_backup.rs CODE, KNOWN
+ORIGINAL_CODE_BYTES, ORIGINAL_CODE_CRC = 0x8004, 0xD859BAE6
 
 
 def parse_memory_x(path=MEMORY_X, region='FLASH'):
@@ -54,6 +59,10 @@ APP_BASE, APP_MAX = parse_memory_x()   # memory.x FLASH ORIGIN / LENGTH
 HOT_END = parse_fast_flash_end()
 # the record, then the bootloader's status page (memory.x header)
 STATUS_PAGE = APP_BASE + APP_MAX + RECORD_BYTES
+# the longest bootloader = LENGTH of the boot linker script;
+# ramloader/src/bootwrite.rs BOOTLOADER_MAX must agree
+BOOTLOADER_MAX = int(re.search(r'^ *FLASH : .*LENGTH = (0x[0-9A-Fa-f]+)', open(BOOT_LINK_X).read(), re.M)[1], 16)
+assert BOOTLOADER_MAX <= APP_BASE - FLASH_BASE
 assert FLASH_BASE < APP_BASE < HOT_END < STATUS_PAGE < FLASH_END and APP_BASE % PAGE_BYTES == 0 and STATUS_PAGE % PAGE_BYTES == 0, \
     'flash map inconsistent: memory.x FLASH line or _fast_flash_end vs the chip constants of flashmap.py'
 assert STATUS_PAGE + PAGE_BYTES == CALIBRATION < FLASH_END, 'the calibration pages do not follow the status page'
@@ -65,6 +74,11 @@ def swd_writable(lo, hi, installer=False):
     page, never the calibration pages, never the option bytes."""
     first = FLASH_BASE if installer else APP_BASE
     return first <= lo < hi <= STATUS_PAGE and lo % PAGE_BYTES == 0 and hi % PAGE_BYTES == 0
+
+
+def is_original_bootloader(flash):
+    """`flash` (bytes from FLASH_BASE on) starts with the known original bootloader. The bytes behind its code are not judged."""
+    return len(flash) >= ORIGINAL_CODE_BYTES and zlib.crc32(flash[:ORIGINAL_CODE_BYTES]) == ORIGINAL_CODE_CRC
 
 
 def rust_lit(v):

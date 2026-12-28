@@ -207,6 +207,17 @@ pub(crate) fn drive_with(files: &[(&str, &[u8])]) -> Vec<u8> {
     d.0
 }
 
+/// Held by a test whose harness runs on `STAGING` (`Harness::boot_on_staging`) or that reads the
+/// staging view: the one process-global buffer, so such tests run one after the other.
+pub(crate) type StagingLock = std::sync::MutexGuard<'static, ()>;
+
+/// Takes the staging lock (a test that panicked while holding it does not block the next).
+pub(crate) fn staging_lock() -> StagingLock {
+    // static-lifetime: host-test lock that serialises the staging tests
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
 /// The fw state of one harness (main.rs `State` on leaked host `Hw` and `Pending`) and the fw time.
 pub(crate) struct Harness {
     pub(crate) s: State<'static>,
@@ -233,7 +244,7 @@ impl Harness {
 
     /// `boot` with an FPGA image of the register map `map_rev`.
     fn boot_on(image: Vec<u8>, map_rev: u16) -> Harness {
-        let mut h = Harness::boot_bare_on(image, map_rev);
+        let mut h = Harness::boot_with(image, None, map_rev);
         h.attach();
         h.passes(PASSES_PER_LINE);
         h
@@ -242,15 +253,33 @@ impl Harness {
     /// `boot` without the passes after it: the FPGA log holds exactly the bus accesses of main.rs
     /// `boot`.
     pub(crate) fn boot_bare(image: Vec<u8>) -> Harness {
-        Harness::boot_bare_on(image, fpgamap::regs::MAP_REV_V3)
+        Harness::boot_with(image, None, fpgamap::regs::MAP_REV_V3)
     }
 
-    fn boot_bare_on(image: Vec<u8>, map_rev: u16) -> Harness {
+    /// `boot` on the take-run memory of the fw's own `STAGING` (zeroed arena, as after a reset),
+    /// for the tests of the RAM-loader take: what a staged image overwrites is what the passes
+    /// use. `_lock` (`staging_lock`) is held by the test for the life of the harness.
+    pub(crate) fn boot_on_staging(_lock: &StagingLock, image: Vec<u8>) -> Harness {
+        // SAFETY: the lock lets one test at a time in, and that test dropped its earlier harness
+        // (one `Harness` binding per test, reassigned), so no other reference is in use.
+        let mem = unsafe { crate::pass::state::staging_mem() };
+        *mem.arena = [[0; 2]; scope_core::take::ARENA_POINTS];
+        let mut h = Harness::boot_with(image, Some(mem), fpgamap::regs::MAP_REV_V3);
+        h.attach();
+        h.passes(PASSES_PER_LINE);
+        h
+    }
+
+    /// `boot_bare`; `staging` replaces the harness's own take-run memory.
+    fn boot_with(image: Vec<u8>, staging: Option<take_run::Mem>, map_rev: u16) -> Harness {
         drive_flash::host::load(image);
         clock::host::set_ms(0);
         usb::host::power_up();
         let hw = leak(host_hw(clock::host::clock(), map_rev));
-        let (slots, bufs) = host_owners();
+        let (slots, mut bufs) = host_owners();
+        if let Some(mem) = staging {
+            bufs.take_run = mem;
+        }
         let s = crate::boot(hw, slots, bufs, leak(Pending::default()));
         Harness { s, check: console::Console::new(), ms: 0, heard: Vec::new() }
     }
@@ -348,7 +377,7 @@ impl Harness {
     /// harness's (console_cmd keys.rs `console_keys` KeyCmd::Press / SetupQuery, device.rs
     /// `console_device` Gen / GenQuery / SleepTest, screen.rs `console_screen` NoteQuery /
     /// GenUiQuery / CalibQuery / Shot, scpi.rs `console_scpi`, the starts
-    /// of keys.rs ACQ / FFT, take_run.rs SHADOW DEPTH and selfcal.rs SCAL GAIN / TRIM, PHASE SCAN;
+    /// of keys.rs ACQ / FFT, take_run.rs SHADOW .. and selfcal.rs SCAL GAIN / TRIM, PHASE SCAN;
     /// a line the editor answers itself).
     fn routed(&mut self, text: &str) {
         for &b in text.as_bytes() {
@@ -374,7 +403,11 @@ impl Harness {
                 | SelfcalCmd::HalfGain { .. },
             )
             | Action::Keys(KeyCmd::Acquire(_) | KeyCmd::Fft(_) | KeyCmd::FftView(_))
-            | Action::TakeRun(console::TakeRunCmd::Depth(_))
+            | Action::TakeRun(
+                console::TakeRunCmd::Depth(_)
+                | console::TakeRunCmd::Loop(_)
+                | console::TakeRunCmd::Start(_),
+            )
             | Action::RamLoad(_)
             | Action::Scpi(_) => {}
             _ => panic!(
@@ -971,8 +1004,8 @@ mod tests {
         assert_eq!(second(&mut h).0, None, "one report per loss");
     }
 
-    /// The page of the capture phase comes only before a scan, after the generator-off writes and
-    /// after the check of a stored phase; a start that keeps the stored phase draws nothing.
+    /// The page of the capture phase comes only before a scan, after the generator-off writes; a
+    /// start that keeps the stored phase after its check draws nothing.
     #[test]
     fn fwhost_the_scan_page_comes_before_a_scan_only_and_after_generator_off() {
         use fpgamap::glass::{BAND_WORDS, BANDS, display::OVERLAY_DATA_ADDR};
@@ -1364,6 +1397,25 @@ mod tests {
         );
         let compare = crate::usb::host::resets_answered();
         assert_eq!((shot - before, compare - shot), (1, 1), "resets answered in SHOT?, SHADOW?");
+    }
+
+    /// `SHADOW` reads a record that stands still: a running scope refuses it, and the results of
+    /// the last run stay.
+    #[cfg(feature = "debug-cmds")]
+    #[test]
+    fn fwhost_shadow_on_a_running_scope_is_refused_and_keeps_the_results() {
+        let mut h = Harness::boot(drive_with(&[]));
+        assert!(h.line("SHADOW LOOP 0").starts_with("SHADOW LOOP off"));
+        let acq = &mut h.s.acq;
+        let spans = crate::take_run::Outcome::Spans {
+            setup: *acq.app.acq_setup().as_ref().unwrap(),
+            win: scope_core::window::Window::new(scope_core::window::Mode::Pass, 0, 300),
+            gen: acq.acquire.engine.record().gen,
+        };
+        acq.take_run.set_outcome(spans);
+        let reply = h.line("SHADOW");
+        assert!(reply.starts_with("ERR SHADOW record not held"), "{reply}");
+        assert!(matches!(h.s.acq.take_run.outcome(), crate::take_run::Outcome::Spans { .. }));
     }
 
     /// A requested redraw reaches the FPGA through the pass: every band pointed at once, its words

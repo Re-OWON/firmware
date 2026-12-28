@@ -262,8 +262,7 @@ impl<T: Bus + Burst> StepRun<'_, '_, T> {
         } else {
             None
         };
-        let shown =
-            crate::spans::DisplayRead { win: &run.win, acq: &acq, part, vectors: r.vectors };
+        let shown = crate::spans::DisplayRead { win: &run.win, acq: &acq, part };
         let mut align = scope_core::trig_align::Align { edge, lane: src, skip: run.align_skip };
         let popped = match math {
             // CH1, CH2 and the Math trace on lane 2 from one paired read, popped by bursts

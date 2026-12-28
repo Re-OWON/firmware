@@ -11,7 +11,7 @@ use scope_core::window::{Place, TakenRecord, Window};
 /// always whole reads nothing.
 pub fn read_part<B: Bus>(bus: &mut B, acq: &scope_core::acq::Acq, roll: bool) -> Partial {
     Partial::of(acq, roll, || {
-        let reference = bus.read_raw(regs::addr::TAKE_REF);
+        let reference = bus.read_row(regs::TAKE_REF);
         TakenRecord {
             len: bus.read_row(regs::TAKE_LEN),
             start: bus.read_row(regs::TAKE_START),

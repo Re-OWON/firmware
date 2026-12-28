@@ -8,13 +8,6 @@
 use crate::{Bus, regs};
 use scope_core::readout::{HOLDERS, Holder, ReadOut};
 
-/// Every defined event bit (record done .. stream overrun): the mask of the clear write.
-pub const DEFINED: u16 = regs::events::RECORD_DONE
-    | regs::events::RECORD_READY
-    | regs::events::SPAN_SWAP
-    | regs::events::FIFO_UNDERRUN
-    | regs::events::STREAM_OVERRUN;
-
 /// Slots of `EventCounts::underrun_by`: one per read-out `Holder` (`Holder as usize`) + the last
 /// one = nobody held.
 pub const BY_SLOTS: usize = HOLDERS.len() + 1;
@@ -78,7 +71,7 @@ impl EventCounts {
     /// Count the error bits of one read events word seen while `readout` was held as it is now;
     /// returns the bits to write back to clear them (0 = no write).
     pub fn count(&mut self, word: u16, readout: &ReadOut) -> u16 {
-        let seen = word & DEFINED;
+        let seen = word & regs::events::ALL;
         if seen & regs::events::FIFO_UNDERRUN != 0 {
             let mut any = false;
             for h in HOLDERS.into_iter().filter(|&h| readout.is_held(h)) {
@@ -134,7 +127,7 @@ mod tests {
         assert_eq!((regs::events::FIFO_UNDERRUN, regs::events::STREAM_OVERRUN), (1 << 3, 1 << 4));
         // [1] record_ready: one event per take
         assert_eq!(regs::events::RECORD_READY, 1 << 1);
-        assert_eq!(DEFINED, 0x1F);
+        assert_eq!(regs::events::ALL, 0x1F);
     }
 
     #[test]
@@ -197,7 +190,7 @@ mod tests {
 
     #[test]
     fn undefined_bits_are_neither_counted_nor_written() {
-        let (mut c, mut m) = (EventCounts::new(), model(!DEFINED));
+        let (mut c, mut m) = (EventCounts::new(), model(!regs::events::ALL));
         c.poll(&mut m, &ReadOut::new());
         assert_eq!((c, m.writes().len()), (EventCounts::new(), 0));
     }

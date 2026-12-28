@@ -2,13 +2,11 @@
 
 use super::*;
 
-/// The record a run reads.
+/// The record a run reads: finished, or standing still for the run (the caller checks it).
 #[derive(Clone, Copy)]
 pub struct RunRecord<'a> {
     /// The acquisition that made the record; None = nothing was started (the run is refused).
     pub setup: Option<&'a Setup>,
-    /// The record stands still for the run (acquire::held); false = the run is refused.
-    pub held: bool,
     pub view: RecordView,
 }
 
@@ -29,4 +27,23 @@ pub struct RunReads {
     /// The decode read (scope_core::take::Config::decode; the fw loop's runs), dropped when the run
     /// carries the FFT take.
     pub decode: Option<scope_core::take::DecodeTake>,
+}
+
+impl TakeRunner<'_> {
+    /// The record depth override of `SHADOW DEPTH` (None = the menu's depth, always without
+    /// `debug-cmds`).
+    pub fn depth(&self) -> Option<Depth> {
+        #[cfg(feature = "debug-cmds")]
+        let depth = self.depth;
+        #[cfg(not(feature = "debug-cmds"))]
+        let depth = None;
+        depth
+    }
+
+    /// `SHADOW DEPTH`: the record depth override, None = the menu's depth (the caller re-applies
+    /// the menu and restarts the acquisition).
+    #[cfg(feature = "debug-cmds")]
+    pub fn set_depth(&mut self, depth: Option<Depth>) {
+        self.depth = depth;
+    }
 }

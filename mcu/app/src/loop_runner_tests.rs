@@ -926,7 +926,7 @@ mod console_take_run {
         if l.tick(inputs) == LoopAction::Start && ro.refusing(Holder::TakeLoop).is_none() {
             let r = sh.start(
                 &mut *m,
-                RunRecord { setup: Some(s), held: true, view: rec },
+                RunRecord { setup: Some(s), view: rec },
                 RunReads::default(),
                 ms,
                 Holder::TakeLoop,
@@ -950,7 +950,7 @@ mod console_take_run {
         assert_eq!(
             sh.start(
                 &mut m,
-                RunRecord { setup: Some(&s), held: true, view: REC },
+                RunRecord { setup: Some(&s), view: REC },
                 RunReads::default(),
                 2000,
                 Holder::TakeRun

@@ -65,7 +65,7 @@ fn run_with<R>(
     let arena: &mut Arena = arena.as_mut_slice().try_into().unwrap();
     let mut sh = TakeRunner::new(arena, &mut bufs, &readout, || 0);
     let fft = extra.fft.map(|take| fft::FftRequest::new(take, fft::Window::Hann));
-    let record = RunRecord { setup: Some(s), held: true, view: REC };
+    let record = RunRecord { setup: Some(s), view: REC };
     let reads = RunReads { fft, decode: extra.decode, ..Default::default() };
     let carries = sh.start(&mut *b, record, reads, 0, Holder::TakeRun);
     assert_eq!(carries, Ok(fft.is_some()));

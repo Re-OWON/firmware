@@ -3,6 +3,7 @@
 
 use super::arena::{Plain, view_mut};
 use super::*;
+use scope_core::channel::ChannelId;
 
 mod cold;
 pub(super) use cold::start_timing;
@@ -37,9 +38,7 @@ pub(super) fn capture_run_means<B: Bus>(
     let held = crate::start::held(&rec, setup, bus.read_row(regs::STATUS));
     let means = match *held_means {
         Some((g, m)) if held && g == gen => m,
-        _ => {
-            [regs::TRIG_MEAN_CH1, regs::TRIG_MEAN_CH2].map(|r| (bus.read_row(r) as i16 >> 8) as i8)
-        } // 8.8 fixed point: the integer part (floor)
+        _ => ChannelId::each(|ch| crate::acquire::trig_mean(bus, ch)),
     };
     if held {
         *held_means = Some((gen, means));

@@ -204,9 +204,10 @@ impl GenMod {
     pub fn set_stop_hz(&mut self, hz: u32) {
         self.stop_hz = hz.clamp(1, F2_HZ_MAX);
     }
-    /// FM peak deviation, 1 Hz ..= 30 MHz (`mod_step` clamps again to the carrier's range).
+    /// FM peak deviation, 0 ..= 30 MHz (`mod_step` clamps again to the carrier's range: 0 at either
+    /// end of the shape's range).
     pub fn set_dev_hz(&mut self, hz: u32) {
-        self.dev_hz = hz.clamp(1, F2_HZ_MAX);
+        self.dev_hz = hz.min(F2_HZ_MAX);
     }
     pub fn sweep_time_ms(&self) -> u32 {
         self.sweep_ms.get()
@@ -463,9 +464,9 @@ mod tests {
         assert_eq!(m.depth, 1000);
         m.set_stop_hz(0);
         m.set_dev_hz(0);
-        assert_eq!((m.stop_hz, m.dev_hz), (1, 1));
+        assert_eq!((m.stop_hz, m.dev_hz), (1, 0));
         m.set(ModField::Stop, 1 << 40, MIN_UHZ);
-        assert_eq!((m.stop_hz, m.dev_hz), (30_000_000, 1));
+        assert_eq!((m.stop_hz, m.dev_hz), (30_000_000, 0));
         m.set(ModField::Dev, 1 << 40, MIN_UHZ);
         assert_eq!(m.dev_hz, 30_000_000);
         // burst period: at least N cycles + 1 clock (10 kHz: 100 us per cycle, +1 clock rounds up
@@ -493,6 +494,23 @@ mod tests {
             let want = (u128::from(DAC_HZ) * 1_000_000 * 3).div_ceil(u128::from(f)) as u64;
             let got = burst_min_clocks(3, f);
             assert!(got > want && got <= want + want / 50_000 + 3, "f={f} {got} {want}");
+        }
+    }
+
+    #[test]
+    fn burst_min_clocks_is_exact_at_the_ends_of_count_and_frequency() {
+        for count in [0, 1, 2, u16::MAX - 1, u16::MAX] {
+            for f_uhz in [0, 1, MIN_UHZ - 1, MIN_UHZ, MIN_UHZ + 1, MAX_UHZ - 1, MAX_UHZ, u64::MAX] {
+                let n = u128::from(count.max(1));
+                let f = f_uhz.clamp(MIN_UHZ, MAX_UHZ);
+                let nominal = (n * u128::from(DAC_HZ) * 1_000_000).div_ceil(u128::from(f));
+                let stepped = (n << PHASE_BITS).div_ceil(u128::from(phase_step(f)));
+                assert_eq!(
+                    u128::from(burst_min_clocks(count, f_uhz)),
+                    nominal.max(stepped) + 1,
+                    "count {count} f {f_uhz}"
+                );
+            }
         }
     }
 

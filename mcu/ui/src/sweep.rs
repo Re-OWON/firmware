@@ -105,11 +105,9 @@ pub struct SweepStats<E> {
     pub last_us: u32,
     pub last_passes: u16,
     pub last_bands: u8,
-    /// Slowest band since boot or LOOP CLEAR: its time, its index, its text work
-    /// (`Sweep::max_band_text_us` converts the clock ticks).
+    /// Slowest band since boot or LOOP CLEAR: its time, its index.
     pub max_band_us: u32,
     pub max_band: u8,
-    pub max_band_text: crate::TextStats,
     /// Passes without a band since boot or LOOP CLEAR, over all bands and sweeps
     /// (LOOP SWEEP? 'deferred').
     pub deferred_total: u32,
@@ -208,7 +206,6 @@ impl<'b, E: Copy> Sweep<'b, E> {
                 last_bands: 0,
                 max_band_us: 0,
                 max_band: 0,
-                max_band_text: crate::TextStats { cycles: 0, calls: 0, glyphs: 0 },
                 deferred_total: 0,
                 full_sweeps: 0,
                 last_wall_us: 0,
@@ -244,11 +241,6 @@ impl<'b, E: Copy> Sweep<'b, E> {
         self.push_fault = true;
     }
 
-    /// Text time of the slowest band in us (`max_band_text.cycles` at the sweep's clock rate).
-    pub fn max_band_text_us(&self) -> u32 {
-        self.stats.max_band_text.cycles / self.per_us
-    }
-
     /// A page change's full redraw is waiting or running: the firmware's main loop gives such a
     /// pass to the sweep alone (fw pass::take_run `pass_take_run` runs no take-run step, the scope
     /// acquisition pauses for the redraw). The take-run steps of a scope pass (up to
@@ -258,10 +250,9 @@ impl<'b, E: Copy> Sweep<'b, E> {
         self.page_sweep != PageSweep::None
     }
 
-    /// LOOP CLEAR: the slowest-band record (time, index, text work) starts over.
+    /// LOOP CLEAR: the slowest-band record (time, index) starts over.
     pub fn clear_slowest(&mut self) {
-        (self.stats.max_band_us, self.stats.max_band, self.stats.max_band_text) =
-            (0, 0, crate::TextStats::default());
+        (self.stats.max_band_us, self.stats.max_band) = (0, 0);
     }
 
     /// The costs of the shown page's bands (us; LOOP BANDS?).
@@ -421,7 +412,7 @@ impl<'b, E: Copy> Sweep<'b, E> {
                 // draw + wait for the previous push
                 let band_us = now.wrapping_sub(t0) / per_us;
                 let measured = &mut self.page_band_us[usize::from(self.page)];
-                record(&mut self.stats, &mut self.sweep_band_us, &mut measured[b], b, band_us, cur);
+                record(&mut self.stats, &mut self.sweep_band_us, &mut measured[b], b, band_us);
                 self.done += 1;
                 self.next = next_band(self.mask, b + 1);
                 let elapsed_us = now.wrapping_sub(start) / per_us;
@@ -637,11 +628,9 @@ fn record<E>(
     measured: &mut u16,
     b: usize,
     band_us: u32,
-    cur: &Frame,
 ) {
     if band_us > stats.max_band_us {
         (stats.max_band_us, stats.max_band) = (band_us, b as u8);
-        stats.max_band_text = cur.text_stats();
     }
     *sweep_band_us = (*sweep_band_us).max(band_us);
     *measured = band_us.clamp(1, u32::from(u16::MAX)) as u16;
@@ -746,39 +735,15 @@ mod tests {
         }
     }
 
-    static SWEEP_TEXT_TICKS: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
-    fn sweep_text_ticks() -> u32 {
-        SWEEP_TEXT_TICKS.fetch_add(7, core::sync::atomic::Ordering::Relaxed)
-    }
-
-    /// The Sweep keeps the text work (cycles, calls, glyphs) of the slowest band; LOOP CLEAR resets
-    /// it.
+    /// The Sweep keeps the time and index of the slowest band; LOOP CLEAR resets them.
     #[test]
-    fn slowest_band_keeps_its_text_stats() {
-        use embedded_graphics::mono_font::{MonoTextStyleBuilder, ascii::FONT_6X10};
-        use embedded_graphics::{
-            prelude::Point,
-            text::{Baseline, Text},
-        };
+    fn slowest_band_is_kept_until_loop_clear() {
         let (mut front, mut back) = (Frame::new(), Frame::new());
-        front.set_text_clock(sweep_text_ticks);
-        back.set_text_clock(sweep_text_ticks);
         let mut sweep: Sweep<'_, Fault> = Sweep::new(&mut back, 2);
         let clock = Cell::new(0u32);
-        let style = MonoTextStyleBuilder::new().font(&FONT_6X10).text_color(Code::new(5)).build();
-        // band 2 is the slow one (1000 ticks) and draws 2 lines (3 + 4 glyphs); the others 1 line
-        // of 1 glyph, 100 ticks
+        // band 2 takes 1000 ticks, the others 100
         let mut draw = |f: &mut Frame| {
-            let y = f.y0() as i32;
-            let line = |s| Text::with_baseline(s, Point::new(0, y), style, Baseline::Top);
-            if f.band() == 2 {
-                f.text(&line("abc"));
-                f.text(&line("defg"));
-                clock.set(clock.get() + 1000);
-            } else {
-                f.text(&line("x"));
-                clock.set(clock.get() + 100);
-            }
+            clock.set(clock.get() + if f.band() == 2 { 1000 } else { 100 });
         };
         let mut sink = Sink::default();
         if sweep.idle() {
@@ -795,14 +760,8 @@ mod tests {
             (2, 500),
             "1000 ticks at 2 ticks/us"
         );
-        // 2 drawn calls x 7 ticks (read pair 7 apart), 3 + 4 glyphs; 14 ticks at 2 ticks/us = 7 us
-        assert_eq!(sweep.stats.max_band_text, crate::TextStats { cycles: 14, calls: 2, glyphs: 7 });
-        assert_eq!(sweep.max_band_text_us(), 7);
         sweep.clear_slowest();
-        assert_eq!(
-            (sweep.stats.max_band, sweep.stats.max_band_us, sweep.stats.max_band_text),
-            (0, 0, crate::TextStats::default())
-        );
+        assert_eq!((sweep.stats.max_band, sweep.stats.max_band_us), (0, 0));
     }
 
     const LIMIT: PassLimit = PassLimit { target_us: 4500, sweep_us: 3000, max_deferred: 3 };

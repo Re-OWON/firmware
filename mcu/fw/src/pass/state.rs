@@ -189,8 +189,8 @@ pub(crate) struct AcqState {
     pub(crate) compute_chain: bool,
     /// The take loop had an FFT take at the last pass (FftPacer::take_switched edge).
     pub(in crate::pass) loop_fft_take_on: bool,
-    /// The rescue RAM loader's staging take (console_cmd::ram_loader). While it is active
-    /// `pass_take_run` holds the acquisition off: the staging buffer is its memory.
+    /// The rescue RAM loader's staging take (console_cmd::ram_loader). Once it is active
+    /// `main_pass` runs no user of the take-run memory: the staging buffer is that memory.
     pub(crate) ram_loader: app::ram_loader::RamLoader,
 }
 
@@ -427,9 +427,9 @@ impl DiagState {
 }
 
 // AcqState stays within reach of the OWNERS address (see `Owners`), except the user's choices
-// (App::settings) and at most 464 B more. A new member raises the constant by its size and padding.
+// (App::settings) and at most 484 B more. A new member raises the constant by its size and padding.
 #[cfg(not(test))] // FWHOST: 32-bit sizes (the host build has 64-bit pointers)
-const _: () = assert!(size_of::<AcqState>() < 4096 + size_of::<ui::menu::UserSettings>() + 481);
+const _: () = assert!(size_of::<AcqState>() < 4096 + size_of::<ui::menu::UserSettings>() + 485);
 #[cfg(not(test))]
 const _: () = assert!(size_of::<UiState>() < 4096 && size_of::<UsbState>() < 4096);
 #[cfg(not(test))]
@@ -507,14 +507,6 @@ static mut STAGING: Staging = Staging {
     reserve: MaybeUninit::uninit(),
 };
 
-/// A raw pointer to all of `STAGING` and its byte length, the RAM loader's staging view. The loader
-/// writes the image here, checks it (`settings::loader_image::check`) and copies it to its link
-/// address. Sound only while the acquisition is stopped, so neither the TakeRunner nor the arena
-/// owner touches the two fields; `console_cmd::ram_loader` holds that off before the first line.
-fn staging_view() -> (*mut u8, usize) {
-    (addr_of_mut!(STAGING).cast::<u8>(), size_of::<Staging>())
-}
-
 /// The phase scan's log in `STAGING`. Main loop only: `acquire::scan_host` writes and reads it.
 #[cfg(feature = "debug-cmds")]
 pub(crate) fn scan_log() -> *mut crate::acquire::ScanLog {
@@ -529,16 +521,34 @@ pub(crate) fn staging_start() -> *const u32 {
     addr_of_mut!(STAGING).cast::<u32>()
 }
 
-/// The RAM loader's whole staging buffer as a byte slice, for as long as `f` runs. Takes
-/// `&mut AcqState` so no acquisition owner can reach the same bytes meanwhile: the take-run owner
-/// (the other writer of `STAGING`) lives under `AcqState`, so this exclusive borrow bars it, and
-/// `console_cmd::ram_loader` holds the acquisition off (`acq.ram_loader.active()`) before the first
-/// byte is written. Only caller: the RAM loader.
-pub(crate) fn with_staging<R>(_acq: &mut AcqState, f: impl FnOnce(&mut [u8]) -> R) -> R {
-    let (ptr, len) = staging_view();
-    // SAFETY: `_acq: &mut AcqState` is the one path to the take-run owner that also touches
-    // `STAGING`; this exclusive borrow means no other code reads or writes it now.
-    f(unsafe { core::slice::from_raw_parts_mut(ptr, len) })
+/// The RAM loader's staging view: all of `STAGING` as a byte slice, for as long as `f` runs. The
+/// loader writes the image here, checks it (`settings::loader_image::check`) and copies it to its
+/// link address. Only for an active take (`RamLoader::active`); only caller: the RAM loader.
+pub(crate) fn with_staging<R>(acq: &mut AcqState, f: impl FnOnce(&mut [u8]) -> R) -> R {
+    // only a broken rule of `console_cmd::ram_loader` fails this: it stages after `begin` only
+    assert!(acq.ram_loader.active());
+    // SAFETY: a take is active and stays so until the reset (`app::ram_loader::RamLoader` has no
+    // way back). From its first line on `main_pass` runs `console_cmd::ram_loader::take_pass` only,
+    // so the TakeRunner's two references into `STAGING` (`staging_mem`) are never used again; the
+    // slice is the one access for as long as `f` runs.
+    f(unsafe {
+        core::slice::from_raw_parts_mut(addr_of_mut!(STAGING).cast::<u8>(), size_of::<Staging>())
+    })
+}
+
+/// The TakeRunner's memory: the arena and the run buffers of `STAGING`.
+///
+/// # Safety
+/// The caller holds the one right to these two fields: `take_owners` (once per program), or a host
+/// test that holds the harness's staging lock and has dropped every earlier harness on them.
+pub(crate) unsafe fn staging_mem() -> take_run::Mem {
+    // SAFETY: the caller's condition above; the two fields do not overlap.
+    unsafe {
+        take_run::Mem {
+            arena: &mut *addr_of_mut!((*addr_of_mut!(STAGING)).arena),
+            bufs: &mut *addr_of_mut!((*addr_of_mut!(STAGING)).bufs),
+        }
+    }
 }
 
 /// The read-out arbiter with the window codes of the screen read-out and the CSV save. Everything
@@ -594,10 +604,7 @@ pub(crate) fn take_owners() -> (&'static mut Owners, Buffers) {
             frame: &mut *addr_of_mut!(FRAME),
             frame_back: &mut *addr_of_mut!(FRAME_BACK),
             readout: &*addr_of!(READOUT),
-            take_run: take_run::Mem {
-                arena: &mut *addr_of_mut!((*addr_of_mut!(STAGING)).arena),
-                bufs: &mut *addr_of_mut!((*addr_of_mut!(STAGING)).bufs),
-            },
+            take_run: staging_mem(),
         };
         (&mut *addr_of_mut!(OWNERS), bufs)
     }
@@ -641,8 +648,8 @@ pub(crate) struct AppPorts<'p, 'q, B: fpgamap::Bus> {
     pub(crate) ac: &'p mut acquire::Acquire,
     pub(crate) take_run: &'p mut take_run::TakeRunner,
     pub(crate) bus: &'p mut B,
-    /// The page a start shows before a scan; None = the scan runs without it (the console, a key
-    /// that cancels a Self-cal).
+    /// The page a start shows before a scan, not before the check of a stored phase; None = the
+    /// scan runs without it (the console, a key that cancels a Self-cal).
     pub(crate) scan_page: Option<&'p mut ScanPage<'q>>,
 }
 

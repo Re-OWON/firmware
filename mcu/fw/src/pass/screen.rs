@@ -373,7 +373,7 @@ fn finish_with(
 }
 
 /// What a start needs to put the page of the capture phase on the glass before a scan, which holds
-/// the main loop for seconds (`AppPorts::start`).
+/// the main loop for seconds (`AppPorts::start`). The check of a stored phase runs without it.
 pub(crate) struct ScanPage<'a> {
     sweep: &'a mut Sweep,
     frame: &'a mut ui::Frame,

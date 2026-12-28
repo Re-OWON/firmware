@@ -1371,6 +1371,46 @@ mod tests {
         assert_eq!(s.modulation().dev_hz(), 999);
     }
 
+    /// A carrier at either end of the shape's range leaves no room for a deviation: the setting
+    /// shows the 0 Hz the output plays, whether the carrier moved there, a key steps the field or a
+    /// value is set.
+    #[test]
+    fn fm_deviation_is_0_at_the_ends_of_the_carrier_range() {
+        let top_uhz = GenSettings::new().shape().max_uhz();
+        for end_uhz in [gen::MIN_UHZ, top_uhz] {
+            let mut s = GenSettings::new();
+            s.set_mod_mode(ModMode::Fm);
+            s.set(Field::Freq, end_uhz as i64);
+            assert_eq!((s.f_uhz(), s.modulation().dev_hz()), (end_uhz, 0));
+            assert!(
+                !s.step_mod(ModField::Dev, 1000),
+                "{end_uhz}: a key step up stays at the limit"
+            );
+            assert!(!s.step_mod(ModField::Dev, -1000), "{end_uhz}: a key step down stays at 0");
+            s.set_mod(ModField::Dev, 5000);
+            assert_eq!(s.modulation().dev_hz(), 0, "{end_uhz}: a set above the limit");
+        }
+        // inside the range 0 can be chosen too, and a key step leaves it again
+        let mut s = GenSettings::new();
+        s.set_mod_mode(ModMode::Fm);
+        s.set_mod(ModField::Dev, 0);
+        assert_eq!(s.modulation().dev_hz(), 0);
+        assert!(s.step_mod(ModField::Dev, 100));
+        assert_eq!(s.modulation().dev_hz(), 100);
+        assert!(s.step_mod(ModField::Dev, -100));
+        assert_eq!(s.modulation().dev_hz(), 0);
+    }
+
+    /// `Field::HighZ` reads and sets the load kind the F2 key switches.
+    #[test]
+    fn high_z_field_is_the_load_kind() {
+        let mut s = GenSettings::new();
+        for on in [true, false] {
+            assert!(s.set(Field::HighZ, i64::from(on)));
+            assert_eq!((s.high_z(), s.get(Field::HighZ)), (on, i64::from(on)));
+        }
+    }
+
     /// A sweep stops at the shape's top frequency: a Stop above it is cut at the set, at the step
     /// and when the shape changes with the Stop kept.
     #[test]

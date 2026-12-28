@@ -83,7 +83,7 @@ impl GenSettings {
             Field::Fall => i64::from(self.fall_ns),
             Field::Type => i64::from(self.arb),
             Field::Ohm => i64::from(self.ohm),
-            Field::HighZ => 0,
+            Field::HighZ => i64::from(self.high_z),
         }
     }
 
@@ -209,7 +209,7 @@ impl GenSettings {
                 self.ohm = v.clamp(1, OHM_MAX) as u16;
                 self.reclamp_levels();
             }
-            Field::HighZ => {}
+            Field::HighZ => self.set_high_z(v != 0),
         }
         true
     }

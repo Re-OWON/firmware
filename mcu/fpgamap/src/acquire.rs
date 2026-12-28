@@ -47,8 +47,9 @@ pub enum Outcome {
     },
     /// The calibration record did not parse (`StartPort::cal`): nothing written.
     NoCal,
-    /// The capture phase needs its scan of several seconds (`Acquire::pause_before_scan`): no user
-    /// setup written, nothing runs; the next start scans.
+    /// The capture phase needs its scan of several seconds (`Acquire::pause_before_scan`): without
+    /// a stored phase to check nothing is written; the acquisition of a check that glitched is
+    /// stopped. The next start scans.
     ScanDue,
     Started,
 }
@@ -251,7 +252,8 @@ impl Acquire {
     }
 
     /// The next start returns `Outcome::ScanDue` in place of a scan the phase of the loaded
-    /// configuration needs, so that the caller can tell the user; one-shot.
+    /// configuration needs, so that the caller can tell the user; one-shot. A stored phase that
+    /// passes its check needs no scan: that start starts.
     pub fn pause_before_scan(&mut self) {
         self.choice.pause_before_scan();
     }

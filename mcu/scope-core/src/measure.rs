@@ -154,11 +154,11 @@ impl Update {
     }
 
     /// Frequency in mHz from the record's rising edges: periods per time from the first to the
-    /// last; None without two. Fits u64: 1e12 mSa/s x 256 x half of `LevelHistogram::MAX_N` periods
-    /// < 2^63.
+    /// last; None without two or past u64 (1e12 mSa/s x 256 x half of `LevelHistogram::MAX_N`
+    /// periods fit).
     pub fn freq_milli_hz(&self, rate_milli_sps: u64) -> Option<u64> {
         let (span, periods) = self.timing?.periods()?;
-        Some(rate_milli_sps * SUB as u64 * periods / span)
+        Some(rate_milli_sps.checked_mul(SUB as u64 * periods)? / span)
     }
 
     pub fn period_ps(&self, rate_milli_sps: u64) -> Option<u64> {
@@ -825,6 +825,11 @@ mod tests {
                 "{f_hz} Hz: period {p} ps"
             );
         }
+        // more periods x rate than u64 holds: no value, never a wrong one
+        let past = TimingResult { rising: 100_001, last_rise: 1 << 40, ..TimingResult::default() };
+        let l = levels(-80, 80, 80, -80, 100, 0, 0);
+        let u = Update::of(Some(l), Some(past), None, StatsRaw::default()).unwrap();
+        assert_eq!(u.freq_milli_hz(1 << 50), None);
         // the longest measured record at the slowest rate: every product stays in u64
         let t = TimingResult {
             rising: 16_384,

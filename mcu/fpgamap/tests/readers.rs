@@ -1,6 +1,6 @@
 //! Consumer check: every FPGA read item - each R / E / Q row and each status / events bit of
 //! `regs::READ_ITEMS` (generated from fpga/hds307s/regmap_v3 read_items) - has a non-test MCU
-//! reader. Reader = a use of the generated constant (`regs::NAME`, `addr::NAME`, `status::NAME`,
+//! reader. Reader = a use of the generated constant (`regs::NAME`, `status::NAME`,
 //! `events::NAME`, or the bare name in a file that imports from that module with `::{`) in an MCU
 //! crate's src/ outside tests: files tests.rs / *_tests.rs and everything from a file's first
 //! `#[cfg(test)]` on are skipped; comments and string literals do not count (`code_only`); mcu/host
@@ -39,16 +39,17 @@ fn pair_array(name: &str) -> Option<&str> {
         .or_else(|| name.strip_suffix("_A").or(name.strip_suffix("_B")))
 }
 
+/// The event bits the product only clears (`regs::events::ALL`); a new bit needs a reader or
+/// a place here.
+const ONLY_CLEARED: [&str; 2] = ["RECORD_READY", "SPAN_SWAP"];
+
 fn has_reader(text: &str, module: &str, name: &str) -> bool {
     let m = if module.is_empty() { "regs" } else { module };
     let one = |name: &str| {
         word_at(text, &format!("{m}::{name}"))
             || (text.contains(&format!("{m}::{{")) && word_at(text, name))
     };
-    // a row with bits beyond its value (TAKE_REF [15]) is read raw by its address
-    one(name)
-        || (module.is_empty() && word_at(text, &format!("addr::{name}")))
-        || pair_array(name).is_some_and(|array| module.is_empty() && one(array))
+    one(name) || pair_array(name).is_some_and(|array| module.is_empty() && one(array))
 }
 
 /// `text` with comments, string literals and char literals blanked (newlines kept), so a name
@@ -153,7 +154,10 @@ fn every_read_item_has_a_reader() {
         .collect();
     let mut unread = Vec::new();
     for &(module, name) in fpgamap::regs::READ_ITEMS {
-        if !texts.iter().any(|(_, t)| has_reader(t, module, name)) {
+        let read = texts.iter().any(|(_, t)| has_reader(t, module, name));
+        let only_cleared = module == "events" && ONLY_CLEARED.contains(&name);
+        assert!(!(read && only_cleared), "{name} has a reader: not only cleared");
+        if !read && !only_cleared {
             unread.push(format!("{module}::{name}"));
         }
     }

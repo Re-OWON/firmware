@@ -9,6 +9,7 @@
 
 use crate::{decode, num::cold::div_round, wave_math};
 
+pub(crate) mod offset_line;
 mod points;
 mod preview;
 pub use points::{JUMP_BIG, JUMP_QUIET, POINTS, point};
@@ -40,8 +41,9 @@ const OFS_FLAT_MODE: usize = 0x26E;
 const OFS_FLAT_CORR: usize = 0x3DC;
 const OFS_BANDS: usize = 0x65A;
 const OFS_BAND_WORD: usize = 0x65C;
+/// Band word of the band above the lowest one.
+pub(crate) const OFS_BAND_WORD_1: usize = OFS_BAND_WORD + 2;
 const OFS_POINTS: usize = 0x666;
-const OFS_LINE: usize = 0x690;
 const MAX_BANDS: usize = 5;
 /// Flatness knots in Hz, ascending; in the record the correction at 30 MHz stands first
 /// (`GenCal::parse`).
@@ -67,7 +69,7 @@ pub struct GenCal {
     pub flat_mode: u16,
     /// Flatness correction at FLAT_HZ (already in ascending frequency order).
     pub flat: [i16; 7],
-    /// Offset line: open-circuit mV x0 -> code y0, x1 -> y1 (record F0, F4, F8, FC).
+    /// Offset line: open-circuit mV x0 -> code y0, x1 -> y1.
     pub line: [i32; 4],
 }
 
@@ -245,7 +247,7 @@ impl GenCal {
     }
 
     fn parse_shifted(rec: &[u8], shift: usize) -> Option<GenCal> {
-        if rec.len() + shift < OFS_LINE + 16 {
+        if rec.len() + shift < offset_line::OFS_LINE + 16 {
             return None;
         }
         let u = |o: usize| u16::from_le_bytes([rec[o - shift], rec[o - shift + 1]]);
@@ -287,12 +289,8 @@ impl GenCal {
             below = *b;
         }
         let c = |k: usize| u(OFS_FLAT_CORR + 2 * k) as i16;
-        let line = [i(OFS_LINE), i(OFS_LINE + 4), i(OFS_LINE + 8), i(OFS_LINE + 12)];
-        // The offset line's band refs (line[1], line[3]) are PWM high counts of `BAND_PWM_PERIOD`.
-        if line[2] == line[0]
-            || u(OFS_FLAT_MODE) > 1
-            || [line[1], line[3]].iter().any(|y| !(0..i32::from(BAND_PWM_PERIOD)).contains(y))
-        {
+        let line = offset_line::parse(i)?;
+        if line[0] == line[2] || u(OFS_FLAT_MODE) > 1 {
             return None;
         }
         Some(GenCal {
@@ -357,9 +355,7 @@ impl GenCal {
 
     /// GEN_BAND_REF code for an open-circuit offset (record line), clamped to the PWM range.
     pub fn offset_code(&self, o_mv: i32) -> u16 {
-        let [x0, y0, x1, y1] = self.line.map(i64::from);
-        let y = y0 + div_round((i64::from(o_mv) - x0) * (y1 - y0), x1 - x0);
-        y.clamp(0, i64::from(BAND_PWM_PERIOD) - 1) as u16
+        offset_line::code(self.line, o_mv)
     }
 }
 
@@ -853,8 +849,9 @@ pub(crate) mod tests {
             bad.push((what, t));
         }
         for (what, ofs, v) in [
-            ("line y0 = -1", OFS_LINE + 4, -1i32),
-            ("line y1 = period", OFS_LINE + 12, i32::from(BAND_PWM_PERIOD)),
+            ("line y0 = -1", offset_line::OFS_LINE + 4, -1i32),
+            ("line points at one voltage", offset_line::OFS_LINE + 8, -1000),
+            ("line y1 = period", offset_line::OFS_LINE + 12, i32::from(BAND_PWM_PERIOD)),
         ] {
             let mut t = TABLE.to_vec();
             t[ofs..ofs + 4].copy_from_slice(&v.to_le_bytes());
@@ -870,7 +867,7 @@ pub(crate) mod tests {
         }
         assert!(GenCal::parse(TABLE).is_some());
         let mut t = TABLE.to_vec();
-        t[OFS_LINE + 4..OFS_LINE + 8]
+        t[offset_line::OFS_LINE + 4..offset_line::OFS_LINE + 8]
             .copy_from_slice(&(i32::from(BAND_PWM_PERIOD) - 1).to_le_bytes());
         set(&mut t, OFS_POINTS + 2, 1);
         set(&mut t, OFS_POINTS + 6, 0xFFFE);
@@ -938,9 +935,10 @@ pub(crate) mod tests {
             Band { word: 2700, lo_mv: 501, lo_gain: 5440, hi_mv: 5000, hi_gain: 54_200 }
         );
         assert_eq!((c.flat_mode, c.flat), (1, [0, 80, 300, 600, 1000, 1500, 2200]));
-        assert_eq!((c.line, c.max_mv()), ([-1000, 8500, 1000, 5100], 5000));
+        assert_eq!(c.line, [-1000, 8500, 1000, 5100]);
+        assert_eq!(c.max_mv(), 5000);
         assert_eq!(GenCal::parse_master(&TABLE[crate::fe::MASTER_SHIFT..]), Some(c));
-        assert_eq!(GenCal::parse(&TABLE[..OFS_LINE]), None);
+        assert_eq!(GenCal::parse(&TABLE[..offset_line::OFS_LINE]), None);
 
         let mhz = |f: u64| f * 1_000_000_000_000;
         // band line at 1 Hz (flatness 0): 5440 + 499 x 48760 / 4499 = 10848.1; 1340 - 10 x 31960 /
@@ -998,7 +996,7 @@ pub(crate) mod tests {
         // Master copy = the same fields 0x1F0 lower.
         let table = device_table();
         assert_eq!(GenCal::parse_master(&table[crate::fe::MASTER_SHIFT..]), Some(c));
-        assert_eq!(GenCal::parse(&table[..OFS_LINE]), None);
+        assert_eq!(GenCal::parse(&table[..offset_line::OFS_LINE]), None);
     }
 
     /// The noise label scale: uV per code of the sample record's bands (4000 x hi_mv / hi_gain),

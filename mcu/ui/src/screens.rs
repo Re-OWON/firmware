@@ -1,10 +1,8 @@
 //! Test screens drawn identically by the host renderer (mcu/host) and the firmware (console
 //! `SCREEN <n>`), so a unit photo compares 1:1 with the PNG.
 use crate::{Code, Frame};
-use embedded_graphics::mono_font::{MonoTextStyle, ascii::FONT_6X10};
 use embedded_graphics::prelude::*;
 use embedded_graphics::primitives::{PrimitiveStyle, Rectangle};
-use embedded_graphics::text::Text;
 
 /// (name, draw) in `SCREEN <n>` order. Number 2 was the `skeleton` layout, deleted: the
 /// numbers of the
@@ -32,10 +30,6 @@ fn fill(f: &mut Frame, x: i32, y: i32, w: u32, h: u32, c: Code) {
         .draw(f);
 }
 
-fn text(f: &mut Frame, s: &str, x: i32, y: i32, style: MonoTextStyle<'_, Code>) {
-    f.text(&Text::new(s, Point::new(x, y), style));
-}
-
 /// All colour key: only the FPGA layers show (no MCU overlay).
 pub fn key(f: &mut Frame) {
     f.clear(Code::KEY);
@@ -49,8 +43,8 @@ pub fn palette(f: &mut Frame) {
         let (x, y) = (i32::from(c % 4) * 80, i32::from(c / 4) * 60);
         fill(f, x + 2, y + 2, 76, 56, Code::new(c));
         let light = matches!(c, 1 | 5 | 8 | 14);
-        let style = MonoTextStyle::new(&FONT_6X10, if light { Code::BLACK } else { Code::WHITE });
-        text(f, NUMBERS[c as usize], x + 6, y + 14, style);
+        let ink = if light { Code::BLACK } else { Code::WHITE };
+        crate::draw::text(f, NUMBERS[c as usize], x + 6, y + 14, ink);
     }
 }
 

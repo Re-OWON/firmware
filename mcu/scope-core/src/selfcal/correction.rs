@@ -115,13 +115,14 @@ impl Correction {
     }
 
     /// Sets an end, BW_CELL or MID_CELL of a range RANGE_MIN..=RANGE_MAX (`code` within
-    /// `cell_limit`).
+    /// `cell_limit`). HALF_CELL is no code of a range and changes nothing (`halves` holds it).
     pub(super) fn set_cell(&mut self, ch: ChannelId, range: usize, cell: Cell, code: i16) {
         let k = range_slot(range);
         match cell {
             Cell::Lo | Cell::Hi => self.ends[ch.index()][k][cell.number() as usize] = code,
             Cell::Mid => self.mid[ch.index()][k] = code as i8,
-            Cell::Bw | Cell::Half => self.bw_on[ch.index()][k] = code,
+            Cell::Bw => self.bw_on[ch.index()][k] = code,
+            Cell::Half => {}
         }
     }
 

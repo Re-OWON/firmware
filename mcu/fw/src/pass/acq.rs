@@ -10,10 +10,7 @@ use crate::{Hw, acquire, msc};
 use files::refs::RefIo;
 
 mod cold;
-use cold::{tasks_reboot, tasks_store_phase};
-
-mod hot;
-use hot::tasks_steps;
+use cold::{tasks_reboot, tasks_steps, tasks_store_phase};
 
 /// The take loop's FFT: its mode's (`SHADOW LOOP FFT ..`, wins), else
 /// the take of an on FFT view (`FFT 1`, scope_core::fft::view_take; None while the view's source
@@ -108,6 +105,12 @@ pub(crate) fn pass_tasks(hw: &mut Hw, w: &mut Work, t: Pass) {
     if let Some(scanned) = w.acq.acquire.engine.take_scan() {
         tasks_store_phase(w.acq, w.files, scanned, ms);
     }
+    pass_reboot(hw, w, now);
+}
+
+/// A due reset (`Pending::reboot_at`): the files and settings are flushed, then the MCU resets.
+#[inline(always)]
+pub(crate) fn pass_reboot(hw: &Hw, w: &mut Work, now: u32) {
     if let Some(at) = w.pending.reboot_at {
         if app::timers::reached(now, at) {
             tasks_reboot(hw, &mut w.usb.disk, w.files);
