@@ -117,7 +117,7 @@ argument it does not know. State is passed as arguments or kept in an object, no
 
 N1 `[gate]` A comment states a rule, an invariant, a unit, a hardware fact or a reason, and is
 true of the code as it is now. Not in comments of `mcu/` and `fpga/`: work-item or review ids,
-names of workers, the code's past ("was", "former", "no longer"), tuning logs, readings of one
+names of workers, the code's past ("was 8191", "formerly", "no longer"), tuning logs, readings of one
 unit, scripts outside the published tree. Another file is cited by its full path and an item
 name, never by a line or section number.
 
