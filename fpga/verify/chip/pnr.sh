@@ -60,8 +60,8 @@ pll_rules() {
     { echo "PNR FAILED (pll_post.py rc $pll_rc or no final PLL_POST PASS: $1/pll_post.txt)"; return 1; }
 }
 # Not used (flow_build.sh has none of them): stock pad GND ties, the unused-pin opener, stock clock-route constraints, a BEL
-# placement file. PLL placement is free; per seed pll_post.py checks the decoded PLL refclk source against TD-built
-# references and runs the decoded STA with the decoded names of each PLL output at its placed site (net_names.json +
+# placement file. PLL placement is free; per seed pll_post.py checks the decoded PLL refclk source by its rules
+# (and against TD-built references that are there) and runs the decoded STA with the decoded names of each PLL output at its placed site (net_names.json +
 # pll<K>_clkc_<n>, any layout).
 # nextpnr fork: binary $BIN + chip database $DBN from the snap directory of the nextpnr fork tree (not published; lineage in <bin>.src, which must
 # name $TAR). Each entry = its predecessor + the listed change; the default is the row with default=1. The older entries
