@@ -71,12 +71,13 @@ pub fn page_is(chip: &impl BootFlash, page: u32, start: &[u32]) -> bool {
     holds(chip, page, &|word| interim(start, word))
 }
 
-/// True when page 0 can be what a cut erase leaves of the interim one: an erase sets bits and
-/// clears none, so every bit set in the interim page is set.
-pub fn page_0_left_of(chip: &impl BootFlash, start: &[u32]) -> bool {
+/// True when the page at `page` can be what a cut erase or a cut write leaves of these first words
+/// with an erased rest: an erase only sets bits and a program only clears those of its word, so
+/// every bit set in the whole page is set.
+pub fn page_left_of(chip: &impl BootFlash, page: u32, start: &[u32]) -> bool {
     (0..PAGE_WORDS).all(|word| {
-        let old = interim(start, word);
-        chip.word(FLASH_BASE + word * 4) & old == old
+        let whole = interim(start, word);
+        chip.word(page + word * 4) & whole == whole
     })
 }
 

@@ -4,6 +4,7 @@
 
 use super::boot::{Backup, below_the_app, send};
 use super::*;
+use crate::engine::sign::SIGN_PAGE;
 use crate::engine::tests_commit::{boot, bootloader, commit, holds_bootloader, replace};
 use std::string::String;
 use std::vec::Vec;
@@ -186,14 +187,14 @@ fn a_page_0_with_other_code_or_before_other_pages_is_read_only() {
 fn a_sign_page_that_cannot_be_written_leaves_our_bootloader() {
     let backup = Backup::new();
     let faults: [fn(&mut Fake); 2] = [
-        |unit| unit.fail_erase_addr = Some(APP_BASE),
-        |unit| unit.corrupt_addr = Some(APP_BASE + 8),
+        |unit| unit.fail_erase_addr = Some(SIGN_PAGE),
+        |unit| unit.corrupt_addr = Some(SIGN_PAGE + 8),
     ];
     for fault in faults {
         let mut eng = unit(&backup);
         let before = internal(&mut eng, FLASH_BASE, (APP_BASE - FLASH_BASE) as usize);
         fault(eng.device_mut());
-        assert_eq!(send(&mut eng, &backup.streams()), Err((Reason::FlashFault, APP_BASE)));
+        assert_eq!(send(&mut eng, &backup.streams()), Err((Reason::FlashFault, SIGN_PAGE)));
         assert_eq!(internal(&mut eng, FLASH_BASE, before.len()), before);
         (eng.device_mut().fail_erase_addr, eng.device_mut().corrupt_addr) = (None, None);
         assert_eq!(send(&mut eng, &backup.streams()), DONE);

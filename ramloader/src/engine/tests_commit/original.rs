@@ -4,6 +4,7 @@
 
 use super::*;
 use crate::app_start::{self, ORIGINAL_APP_BASE};
+use crate::engine::sign::{self, SIGN_PAGE};
 use crate::formats::is_ours;
 use crate::protocol::Access;
 use crate::tests_layout::original_bootloader;
@@ -39,6 +40,22 @@ fn writable(eng: &mut Loader) -> Vec<Area> {
     }
 }
 
+/// Outside the bootloader nothing changed but the page of the sign, which holds a sign or what a
+/// cut in its write leaves.
+fn only_the_sign_changed(eng: &mut Loader, before: &Fake) -> bool {
+    let start = app_start::page_0(&**eng.device_mut()).expect("the app is still there");
+    let page = internal(eng, SIGN_PAGE, PAGE);
+    let with_page = |unit: &Fake| {
+        let mut unit = unit.persisted();
+        unit.set_up_erased(SIGN_PAGE);
+        unit.set_up_bytes(Space::Internal, SIGN_PAGE, &page).unwrap();
+        unit
+    };
+    let unit = eng.device_mut();
+    sign::page_is_free(&**unit, &start)
+        && with_page(unit).same_outside_the_bootloader(&with_page(before))
+}
+
 /// Page 0 holds the start code of the app and nothing else.
 fn page_0_starts_the_app(eng: &mut Loader) -> bool {
     let start = app_start::page_0(&**eng.device_mut()).expect("the app is still there");
@@ -59,9 +76,10 @@ fn boot_is_the_one_writable_area_and_a_commit_replaces_the_original_bootloader()
     prove(&mut eng);
     replace(&mut eng, &img);
     assert!(holds_bootloader(&mut eng, &img));
-    assert!(eng.device_mut().same_outside_the_bootloader(&before));
-    let pages: Vec<u32> = (0..PAGES).chain([0]).collect();
-    assert_eq!(erased(&mut eng), pages, "page 0 first and last");
+    assert!(only_the_sign_changed(&mut eng, &before));
+    let sign_page = (SIGN_PAGE - FLASH_BASE) / PAGE;
+    let pages: Vec<u32> = [sign_page].into_iter().chain(0..PAGES).chain([0]).collect();
+    assert_eq!(erased(&mut eng), pages, "the sign first, then page 0 first and last");
     let end = status(&mut eng);
     assert!(end.unfinished.is_empty() && end.phase == Phase::Idle);
 }
@@ -108,13 +126,16 @@ fn our_layout_with_an_invalid_app_never_takes_the_way_of_the_original_one() {
 #[test]
 fn an_app_write_is_accepted_after_the_commit_in_the_same_session() {
     let mut eng = original();
-    let new = app(5 * PAGE, 0x100);
+    // it reaches the page of the sign
+    let new = app(SIGN_PAGE + PAGE - layout::APP_BASE, 0x100);
     let before = check(&mut eng, Area::App, 0, &new, zlib(&new))
         .and_then(|_| write(&mut eng, Area::App, 0, &new, zlib(&new)));
     assert_eq!(before.unwrap_err(), (Reason::ReadOnly, 0));
     replace(&mut eng, &new_bootloader());
     assert_eq!(write_app(&mut eng, &new), Ok(Stage::Done));
     assert_eq!(eng.device_mut().app_valid(), Some((new.len() as u32, zlib(&new))));
+    let last_page = &new[new.len() - PAGE as usize..];
+    assert_eq!(internal(&mut eng, SIGN_PAGE, PAGE), last_page);
 }
 
 // --- power cuts -------------------------------------------------------------------------------
@@ -152,9 +173,12 @@ fn a_cut_at_every_operation_leaves_nothing_that_starts_only_inside_the_two_page_
     let swaps: Vec<usize> = (0..ops.len())
         .filter(|at| ops[*at].kind == OpKind::Erase && ops[*at].addr == FLASH_BASE)
         .collect();
-    let [0, last] = swaps[..] else { panic!("page 0 is erased first and once more: {swaps:?}") };
-    // operation 0 is the erase, then one program per word, the reset vector last
-    let interim_end = app_start::WORDS;
+    let [first, last] = swaps[..] else { panic!("page 0 is erased twice: {swaps:?}") };
+    // the sign comes before: an erase and the words of the start code
+    assert_eq!(first, 1 + app_start::WORDS);
+    assert!(ops[..first].iter().all(|op| (SIGN_PAGE..SIGN_PAGE + PAGE).contains(&op.addr)));
+    // then the erase and one program per word, the reset vector last
+    let interim_end = first + app_start::WORDS;
     assert_eq!((ops[interim_end].addr, ops[ops.len() - 1].addr), (FLASH_BASE + 4, FLASH_BASE + 4));
     let mut counts = [0; 4];
     for at in 0..ops.len() {
@@ -168,7 +192,7 @@ fn a_cut_at_every_operation_leaves_nothing_that_starts_only_inside_the_two_page_
             let mut eng = loader(eng.device_mut().persisted());
             let half = torn == Torn::Half;
             let expected = match at + usize::from(torn == Torn::After) {
-                0 if !half => Class::Original,
+                done if done < first || (done == first && !half) => Class::Original,
                 done if done <= interim_end => Class::Nothing,
                 done if done < last || (done == last && !half) => Class::Jump,
                 done if done < ops.len() => Class::Nothing,
@@ -177,7 +201,7 @@ fn a_cut_at_every_operation_leaves_nothing_that_starts_only_inside_the_two_page_
             let found = class(&mut eng, &img);
             assert_eq!(found, expected, "{at} {torn:?} {:?}", ops[at]);
             counts[found as usize] += 1;
-            assert!(eng.device_mut().same_outside_the_bootloader(&before), "{at} {torn:?}");
+            assert!(only_the_sign_changed(&mut eng, &before), "{at} {torn:?}");
         }
     }
     assert!(counts.iter().all(|count| *count > 0), "{counts:?}");
@@ -187,7 +211,7 @@ fn a_cut_at_every_operation_leaves_nothing_that_starts_only_inside_the_two_page_
 #[test]
 fn a_loader_started_after_a_cut_finishes_the_write() {
     let img = new_bootloader();
-    for at in [app_start::WORDS + 1, 700, 3000] {
+    for at in [2 * (app_start::WORDS + 1), 700, 3000] {
         let mut device = original_unit(APP_VECTORS);
         device.cut = Some((at, Torn::Half));
         let mut eng = loader(device);
@@ -233,7 +257,7 @@ fn fault_then_again(set: impl Fn(&mut Fake), jump: bool, what: &str) {
         let after = status(&mut eng);
         assert!(after.unfinished.contains(Area::Boot) && after.phase == Phase::BootReady, "{what}");
         assert_eq!(page_0_starts_the_app(&mut eng), jump, "{what}");
-        assert!(eng.device_mut().same_outside_the_bootloader(&before), "{what}");
+        assert!(only_the_sign_changed(&mut eng, &before), "{what}");
         let device = eng.device_mut();
         (device.fail_erase_addr, device.corrupt_addr, device.disturb) = (None, None, None);
         if hello {

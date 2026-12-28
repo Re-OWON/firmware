@@ -4,6 +4,7 @@
 //! Until the write nothing of the flash changes. COMMIT asks for a whole image of our form, a
 //! proven backup, no other unfinished area, a good battery and a flash that `may_replace` allows.
 
+use super::sign::{self, SIGN_PAGE};
 use super::{Device, Engine, Refuse, refuse, write_refusal};
 use crate::app_start;
 use crate::bootwrite::{BOOTLOADER_MAX, stack_pointer_ok};
@@ -123,13 +124,22 @@ impl<D: Device> Engine<'_, D> {
     }
 
     /// Page 0 starts the app while the write runs, so a cut leaves a unit that starts: the app must
-    /// be valid by its record on our layout, have the vectors of an app on the original one.
-    fn may_replace(&mut self) -> bool {
-        match self.found_layout() {
-            Layout::Ours => formats::valid_app(self.device.boot_parts().0).is_some(),
-            Layout::Original => app_start::page_0(self.device.boot_parts().0).is_some(),
+    /// be valid by its record on our layout, have the vectors of an app on the original one. There
+    /// the write needs a page for its sign too, and erases no bytes of anybody else for it.
+    fn may_replace(&mut self) -> Result<(), Refuse> {
+        let layout = self.found_layout();
+        let (chip, _) = self.device.boot_parts();
+        let app_starts = match layout {
+            Layout::Ours => formats::valid_app(chip).is_some(),
+            Layout::Original => match app_start::page_0(chip) {
+                Some(start) if !sign::page_is_free(chip, &start) => {
+                    return Err(refuse(Reason::NotReady, SIGN_PAGE));
+                }
+                start => start.is_some(),
+            },
             Layout::Unknown => false,
-        }
+        };
+        if app_starts { Ok(()) } else { Err(refuse(Reason::NotReady, 0)) }
     }
 
     /// Accept the image in RAM. Nothing is written before `run_commit`.
@@ -147,9 +157,10 @@ impl<D: Device> Engine<'_, D> {
         // BOOT itself does not count: a COMMIT may follow one that met a flash fault
         let mut others = self.unfinished;
         others.remove(Area::Boot);
-        if !self.proof_ok || !others.is_empty() || !self.may_replace() {
+        if !self.proof_ok || !others.is_empty() {
             return Err(refuse(Reason::NotReady, 0));
         }
+        self.may_replace()?;
         self.battery_ok()?;
         self.image_intact()?;
         // the write changes the flash that an earlier CHECK compared its windows with
@@ -169,12 +180,36 @@ impl<D: Device> Engine<'_, D> {
     /// the host can send the COMMIT again.
     pub fn run_commit(&mut self) {
         let BootImage::Committed { length, crc } = self.boot else { return };
-        let ours = self.ours();
         self.unfinished.insert(Area::Boot);
+        self.boot = if self.write_bootloader().is_ok() {
+            self.unfinished.remove(Area::Boot);
+            self.ours = Some(true);
+            BootImage::Empty
+        } else {
+            BootImage::Ready { length, crc }
+        };
+    }
+
+    /// Write the image in RAM. Over the original bootloader the sign comes first: until our app is
+    /// written it tells a page 0 torn by a power cut from a foreign bootloader.
+    fn write_bootloader(&mut self) -> Result<(), FlashFault> {
+        let ours = self.ours();
         let (chip, image) = self.device.boot_parts();
         // `swap` begins with an interim page 0 whatever the flash holds
         let equal =
             (0..PAGES * PAGE).step_by(4).all(|at| chip.word(FLASH_BASE + at) == word(image, at));
+        if equal {
+            return Ok(());
+        }
+        let start = if ours {
+            None
+        } else {
+            // COMMIT saw the vectors of this app, and no request since could change them
+            let start = app_start::page_0(chip).ok_or(FlashFault)?;
+            sign::put(&mut self.device, &start).map_err(|_| FlashFault)?;
+            Some(start)
+        };
+        let (chip, image) = self.device.boot_parts();
         let read = |page: u32, buf: &mut [u8]| {
             // the buffer ends with a page; the pages behind it are left erased
             buf.fill(0xFF);
@@ -184,23 +219,10 @@ impl<D: Device> Engine<'_, D> {
             Ok(())
         };
         let buf = &mut self.scratch.buf;
-        let written = if equal {
-            Ok(())
-        } else if ours {
-            swap::replace(chip, app_vectors(chip), PAGES, read, buf)
-        } else {
-            // COMMIT saw the vectors of this app, and no request since could change them
-            app_start::page_0(chip)
-                .ok_or(FlashFault)
-                .and_then(|start| swap::replace_checked(chip, &start, PAGES, read, buf))
-        };
-        self.boot = if written.is_ok() {
-            self.unfinished.remove(Area::Boot);
-            self.ours = Some(true);
-            BootImage::Empty
-        } else {
-            BootImage::Ready { length, crc }
-        };
+        match start {
+            None => swap::replace(chip, app_vectors(chip), PAGES, read, buf),
+            Some(start) => swap::replace_checked(chip, &start, PAGES, read, buf),
+        }
     }
 }
 

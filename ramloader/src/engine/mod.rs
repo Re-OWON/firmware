@@ -10,6 +10,7 @@
 mod commit;
 mod device;
 mod image;
+mod sign;
 
 #[cfg(test)]
 mod double;
@@ -203,12 +204,6 @@ impl Default for Scratch {
     }
 }
 
-/// Holds the start code of the original app while the way back erases page 0 of our bootloader: a
-/// cut there can leave a page 0 nobody can tell from a foreign one. The page lies in our app area
-/// below the original app, so nothing uses it then, and the same stream gives it its new bytes once
-/// page 0 holds the start code.
-const SIGN_PAGE: u32 = layout::APP_BASE;
-
 /// The engine: the session state, the borrowed buffers and the device behind the traits.
 pub struct Engine<'a, D> {
     device: D,
@@ -276,12 +271,12 @@ impl<'a, D: Device> Engine<'a, D> {
     }
 
     /// A write of the bootloader over another layout has begun: a fault left BOOT unfinished, or
-    /// the start code of the original app is in page 0 or, as the sign of the way back, in
-    /// `SIGN_PAGE`.
+    /// the start code of the original app is in page 0 or, as the sign of such a write, in
+    /// `sign::SIGN_PAGE`.
     fn boot_begun(&mut self) -> bool {
         let (chip, _) = self.device.boot_parts();
         let starts_app = |start: [u32; app_start::WORDS]| {
-            swap::page_0_starts(chip, &start) || swap::page_is(chip, SIGN_PAGE, &start)
+            swap::page_0_starts(chip, &start) || sign::stands(chip, &start)
         };
         self.unfinished.contains(Area::Boot) || app_start::page_0(chip).is_some_and(starts_app)
     }

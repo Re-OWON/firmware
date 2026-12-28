@@ -17,10 +17,11 @@
 //!   original bootloader, which starts the original app until then).
 
 use super::{
-    CHUNK, Checked, Device, Engine, HEADER_BYTES, Refuse, SIGN_PAGE, Shape, Stream, TRIES, WINDOW,
-    Windows,
+    CHUNK, Checked, Device, Engine, HEADER_BYTES, Refuse, Shape, Stream, TRIES, WINDOW, Windows,
     commit::{BootImage, bootloader_starts},
-    read_len, refuse, write_refusal,
+    read_len, refuse,
+    sign::{self, SIGN_PAGE},
+    write_refusal,
 };
 use crate::app_start::{self, ORIGINAL_APP_BASE};
 use crate::areas;
@@ -43,7 +44,11 @@ const ORIGINAL_BOOT_BYTES: u32 = ORIGINAL_APP_BASE - layout::FLASH_BASE;
 const PAGE: usize = layout::PAGE as usize;
 
 /// Retry an erase up to `TRIES` times; the watchdog is kicked before each try.
-fn erase_tries<D: Device>(device: &mut D, space: Space, addr: u32) -> Result<(), Refuse> {
+pub(super) fn erase_tries<D: Device>(
+    device: &mut D,
+    space: Space,
+    addr: u32,
+) -> Result<(), Refuse> {
     for _ in 0..TRIES {
         device.kick();
         if device.erase(space, addr).is_ok() {
@@ -54,7 +59,7 @@ fn erase_tries<D: Device>(device: &mut D, space: Space, addr: u32) -> Result<(),
 }
 
 /// Retry one program (a word of the internal flash, up to a page otherwise) up to `TRIES` times.
-fn program_tries<D: Device>(
+pub(super) fn program_tries<D: Device>(
     device: &mut D,
     space: Space,
     addr: u32,
@@ -338,25 +343,20 @@ impl<'a, D: Device> Engine<'a, D> {
         let behind = ORIGINAL_BOOT_BYTES - layout::PAGE;
         let (chip, _) = self.device.boot_parts();
         all_equal(&self.scratch.windows, layout::PAGE, behind, layout::PAGE)
-            && app_start::page_0(chip).is_some_and(|start| swap::page_0_left_of(chip, &start))
+            && app_start::page_0(chip)
+                .is_some_and(|start| swap::page_left_of(chip, layout::FLASH_BASE, &start))
     }
 
-    /// Put the sign of the way back into `SIGN_PAGE` before page 0 is erased. Only while page 0
+    /// Put the sign into its page before page 0 is erased (`sign`). Only while page 0
     /// is ours or starts nothing: else the gate passed by the sign or by the pages behind page 0,
     /// and a cut in this write would take that away.
-    fn write_sign(&mut self, start: &[u32]) -> Result<(), Refuse> {
+    fn write_sign(&mut self, start: &[u32; app_start::WORDS]) -> Result<(), Refuse> {
         let ours = self.ours();
         let (chip, _) = self.device.boot_parts();
-        let needed = ours || !swap::bootloader_starts(chip);
-        if !needed || swap::page_is(chip, SIGN_PAGE, start) {
+        if !ours && swap::bootloader_starts(chip) {
             return Ok(());
         }
-        erase_tries(&mut self.device, Space::Internal, SIGN_PAGE)?;
-        for (addr, word) in (SIGN_PAGE..).step_by(4).zip(start) {
-            program_tries(&mut self.device, Space::Internal, addr, &word.to_le_bytes())?;
-        }
-        let took = swap::page_is(self.device.boot_parts().0, SIGN_PAGE, start);
-        if took { Ok(()) } else { Err(refuse(Reason::FlashFault, SIGN_PAGE)) }
+        sign::put(&mut self.device, start)
     }
 
     /// Fill the RAM window with the bytes of a piece `takes` accepted and act on each full window
