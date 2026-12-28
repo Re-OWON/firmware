@@ -30,7 +30,8 @@ module tb_stats;
   reg clk = 0, single = 0; reg [7:0] l0 = 0, l1 = 0;
   reg [`CMD_W-1:0] cmd = 0;
   wire [`STATUS_W-1:0] status;
-  reg [25:0] tb_time = 0;  // shared timebase (fpga/hds307s/top.py "timebase"): free-running since power-up
+  // shared timebase (fpga/hds307s/top.py "timebase"): free-running since power-up
+  reg [25:0] tb_time = 0;
   reg [25:0] tb_step = 1;  // (f): 1024 = the scaled tick
   always @(posedge clk) tb_time <= tb_time + tb_step;
   stats dut(.clk(clk), .rst(1'b0), .raw__beat({2'b00, single, l1, l0, 17'd0}), .cmd(cmd), .timebase(tb_time), .status(status));
@@ -45,7 +46,8 @@ module tb_stats;
   reg alt_req = 0, alt_on = 0, alt_b = 0, tb_odd = 1; integer wstart = 0, p0, p1;
   // (f) slow signals: period slow_p clocks, CH1 +-50, CH2 +-30 a third of a period later
   reg slow = 0, slow_sine = 0; integer slow_p = 1000, ph0, ph1;
-  reg flat = 0; integer amp0 = 50, amp1 = 30, off0 = 0, off1 = 0;   // (g) both channels at their low level; (h) the steps
+  // (g) both channels at their low level; (h) the steps
+  reg flat = 0; integer amp0 = 50, amp1 = 30, off0 = 0, off1 = 0;
   // tb row index i: 0-7 = events CH1 lo/hi, events CH2 lo/hi, ticks CH1 lo/hi, ticks CH2 lo/hi ->
   // its word n of the packed status = rows 0xF2-0xF9 in address order (regmap_v3.STATUS_FIELDS: per
   // channel events lo, hi, ticks lo, hi)
@@ -62,8 +64,10 @@ module tb_stats;
   endtask
   always @(posedge clk) begin
     cyc <= cyc + 1; #1;
-    if (tb_time[21:0] == 0) begin                            // a tick (the block's tick follows one clock later)
-      if (tb_odd && (alt_req || alt_on)) begin alt_on = 1; alt_b = ~alt_b; wstart = cyc; end   // a window end
+    // a tick (the block's tick follows one clock later)
+    if (tb_time[21:0] == 0) begin
+      // a window end
+      if (tb_odd && (alt_req || alt_on)) begin alt_on = 1; alt_b = ~alt_b; wstart = cyc; end
       tb_odd = ~tb_odd;
     end
     if (slow) begin
@@ -93,7 +97,8 @@ module tb_stats;
       else ok = ok + 1;
       $display("INFO ch%0d P=%0d events=%0d ticks=%0d", ch + 1, p, k, t); end
   endtask
-  function freq_is(input integer ch, input integer p);    // (events, ticks) of channel ch = one window at period p
+  // (events, ticks) of channel ch = one window at period p
+  function freq_is(input integer ch, input integer p);
     integer k, t, kmax; begin k = {r(2 * ch + 1), r(2 * ch)}; t = {r(5 + 2 * ch), r(4 + 2 * ch)}; kmax = 8388608 / p;
       freq_is = t == k * p && k >= kmax - 1 && k <= kmax; end
   endfunction
@@ -172,7 +177,8 @@ module tb_stats;
     // boot: 10 ticks (the first edge levels after a reset may take 8 ticks, then one whole counter
     // window)
     repeat (10 * 4194304 + 16) @(posedge clk); #2;
-    for (i = 0; i < 8; i = i + 1) chk(i, 0);          // (a) no strobe yet: every row reads 0 (the counters run)
+    // (a) no strobe yet: every row reads 0 (the counters run)
+    for (i = 0; i < 8; i = i + 1) chk(i, 0);
     snap;
     chk_freq(0, 1000); chk_freq(1, 1250);
     held = status;
@@ -200,7 +206,8 @@ module tb_stats;
     alt_req = 1;
     two_windows;                                    // first swap + one whole window of the new set
     for (i = 0; i < 12; i = i + 1) begin
-      repeat (2796203) @(posedge clk); snap;        // ~1/3 window apart: strobes land at varying window phases
+      // ~1/3 window apart: strobes land at varying window phases
+      repeat (2796203) @(posedge clk); snap;
       if (freq_is(0, 1000) && freq_is(1, 1250)) begin ok = ok + 1; n_a = n_a + 1; end
       else if (freq_is(0, 1250) && freq_is(1, 1000)) begin ok = ok + 1; n_b = n_b + 1; end
       else begin bad = bad + 1; $display("BAD (e) strobe %0d: CH1 events %0d ticks %0d, CH2 events %0d ticks %0d not one window",

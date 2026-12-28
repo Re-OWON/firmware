@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Streaming statistics (extremes, frequency counters): testbench on the emitted block, damages, quick synthesis.
-# Damages that must be caught: damages.tsv. Checks per undamaged run: checks.tsv. Exit 0 only when
-# the last line is `VERDICT stats PASS ...` (format: fpga/verify/README.md). Run from the directory
-# that holds fpga/ and toolchain/:
+# Streaming statistics (extremes, frequency counters): testbench on the emitted block, damages,
+# quick synthesis. Damages that must be caught: damages.tsv. Checks per undamaged run: checks.tsv.
+# Exit 0 only when the last line is `VERDICT stats PASS ...` (format: fpga/verify/README.md). Run
+# from the directory that holds fpga/ and toolchain/:
 #   AMARANTH_PY=<python with amaranth> bash fpga/verify/stats/verify.sh
 set -e
 B=stats; O=fpga/build/verify_$B; V=fpga/verify/$B; mkdir -p $O/full
