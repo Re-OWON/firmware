@@ -57,14 +57,14 @@ fn every_menu_word_reads_as_the_same_choices() {
     let mut d = Digest::new();
     for &w in &words {
         let o = of(w);
-        d.text(dm::protocol(o).name());
+        d.text(o.protocol.name());
         d.text(dm::input_name(o));
         let c = dm::config(o, 1_000_000);
         let parity = [Parity::None, Parity::Even, Parity::Odd].iter().position(|&p| p == c.parity);
         for v in [
-            u32::from(dm::is_on(o)),
-            u32::from(dm::input_ch2(o)),
-            u32::from(dm::lanes_swapped(o)),
+            u32::from(o.on),
+            u32::from(o.input_ch2),
+            u32::from(o.lanes_swapped),
             dm::bus_rate(o),
             dm::baud(o),
             dm::can_bit_rate(o),
@@ -73,14 +73,14 @@ fn every_menu_word_reads_as_the_same_choices() {
         ] {
             d.add(v);
         }
-        if dm::protocol(o) == Protocol::Spi {
-            d.add(u32::from(dm::spi_edge(o) == dm::SpiEdge::Falling));
-            d.add(u32::from(dm::spi_order(o) == dm::SpiOrder::LsbFirst));
+        if o.protocol == Protocol::Spi {
+            d.add(u32::from(o.spi_edge == dm::SpiEdge::Falling));
+            d.add(u32::from(o.spi_order == dm::SpiOrder::LsbFirst));
         }
         let mut s = String::new();
         dt::label(&mut s, o).unwrap();
         let e = Entry::uart(0, 1, 65, Fault::None);
-        dt::entry_text(&mut s, &e, dm::format(o)).unwrap();
+        dt::entry_text(&mut s, &e, o.format).unwrap();
         d.text(&s);
         for item in items(o) {
             d.add(u32::from(item.get(o)) << 8 | u32::from(item.options_in(o)));
@@ -91,7 +91,7 @@ fn every_menu_word_reads_as_the_same_choices() {
 
 /// The items the menu offers for `o`.
 fn items(o: DecodeOptions) -> impl Iterator<Item = DecodeItem> {
-    let spi = dm::protocol(o) == Protocol::Spi;
+    let spi = o.protocol == Protocol::Spi;
     DecodeItem::ALL
         .into_iter()
         .filter(move |i| spi || !matches!(i, DecodeItem::SpiEdge | DecodeItem::SpiOrder))
@@ -108,7 +108,7 @@ fn every_menu_change_stores_the_same_word() {
                 d.add(word(item.put(o, v)).into());
             }
         }
-        for p in Protocol::DECODE {
+        for &p in Protocol::ALL {
             d.add(word(dm::with_protocol(o, p)).into());
         }
         d.add(word(dm::with_lanes_swapped(o, true)).into());

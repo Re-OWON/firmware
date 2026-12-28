@@ -11,7 +11,7 @@ const _: () = assert!(scope_core::user::SHOWN_MAX == 6, "the \"Max 6\" note name
 /// The event list act of an arrow key while the list is shown (decode and List on): None = not a
 /// list key.
 pub(super) fn list_act(u: &UserSettings, key: Key) -> Option<Act> {
-    if !(u.decode_list() && scope_core::decode::menu::is_on(u.decode())) {
+    if !(u.decode_list() && u.decode().on) {
         return None;
     }
     match key {

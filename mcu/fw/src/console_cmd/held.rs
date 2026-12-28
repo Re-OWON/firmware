@@ -27,7 +27,7 @@ fn decode_query_reply(out: &mut Line, hw: &mut Hw, acq: &mut AcqState, ms: u32) 
     let (entries, _) = acq.decode.entries();
     let (live, age) = acq.decode.live_stats(ms);
     out.say(reply::decode_status(&reply::DecodeStatus {
-        on: scope_core::decode::menu::is_on(o),
+        on: o.on,
         held,
         done: phase == scope_core::decode::job::Phase::Done,
         n: entries.len() as u32,
@@ -42,7 +42,7 @@ fn decode_query_reply(out: &mut Line, hw: &mut Hw, acq: &mut AcqState, ms: u32) 
             as u32,
         baud: scope_core::decode::menu::bus_rate(o),
         input: scope_core::decode::menu::input_name(o),
-        proto: scope_core::decode::menu::protocol(o),
+        proto: o.protocol,
         first: &entries[..entries.len().min(16)],
     }));
 }
