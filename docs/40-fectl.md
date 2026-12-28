@@ -1,7 +1,7 @@
 # 40 - Front-end control + board outputs
 
 Specifies the front-end control and board outputs: relay / gain pins, ADC input switch, offset DAC PWMs, backlight,
-buzzer, auxiliary outputs and the idle serial front-end pins (ser2).
+buzzer, auxiliary outputs and the idle pins of the serial settings bus (ser2).
 
 - **Code:** `fpga/hds307s/fectl.py`, clock domain `core` (every output is registered in it).
 - **Verification:** `fpga/verify/fectl/verify.sh`.
@@ -21,7 +21,7 @@ buzzer, auxiliary outputs and the idle serial front-end pins (ser2).
 | buzzer | `buzzer` bit 0 = tone: period 5208 ticks, high the first 2604 (2000.1 Hz) | `buzzer` |
 | out35 | free 1 kHz square: toggles at tone counter 0 of 0 .. 5207 (the tone counter runs free), power-up 0; its role is open (HYPOTHESIS) | - |
 | aux gate | out18 = `dmm_aux` power bit only while a free core counter 0 .. 2314 is below 1204 (54 kHz, 52 %); out19 = the pattern bit, static | `dmm_aux` |
-| ser2 pins | idle: clock = data = latch = 1 (out0 / out2 / out26), constants of the pad layer (`pads.py` `HIGH_PINS`), no port of this block. No interface v3 row sends a frame; the original firmware sends frames only when the model name has "10" or "20" as characters 5 and 6, or contains "_LS" (0x08016C90, 0x08016CC0, 0x08016E00); an `HDS307S` sends none, except from two soft keys of a hidden menu (0x2000031F) | - |
+| ser2 pins | idle: clock = data = latch = 1 (out0 / out2 / out26), constants of the pad layer (`pads.py` `HIGH_PINS`), no port of this block. No interface v3 row sends a frame. In the original FPGA image the pins send each 16-bit word written to register 0xFC or 0xFD; the original firmware writes 48 words at every start (0x0803F250). Format and all 47 registers fit the LCD driver Sitronix ST7272A (HYPOTHESIS: the three lines lead to the display; not followed on the board). Register 0xFE does not reach these pins: it sets the ADC of other models | - |
 
 ## 2. New inside
 - One 15-bit PWM counter for the two offset PWMs, two compares on carry chains (counter - register, sign bit), pins registered.
@@ -42,5 +42,5 @@ pins belong to the chip testbench. Damage: PWM period end 29999 -> 29998 must FA
 - The channel order of the attenuator, bandwidth and gain pins is HYPOTHESIS (coupling is measured on CH1): a swapped channel shows as a wrong amplitude once the two channels have different ranges. The unit rows of `fe_unit` (107/107) set
   the same range, coupling and position on both channels in every take (only the display on / off differs), so they do not tell the two channels' relays apart; the pad map
   (docs/43) is the single place to fix it.
-- ser2 frames: if a unit shows a display or front-end fault that the original boot does not, a row and the frame logic
+- ser2 frames: if a unit shows a display fault that the original boot does not, a row and the frame logic
   (git history of `fectl.py`) come back.
