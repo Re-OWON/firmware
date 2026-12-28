@@ -31,9 +31,9 @@ impl Decoder {
         }
     }
 
-    /// `feed` of DMX512, 1-Wire, NEC, Modbus and WS2812. The marks stand here, not at the `feed_pops` of a
-    /// protocol: the calls become part of this function, in the slow flash and for size. The other
-    /// decoders are part of `feed`, in the fast flash.
+    /// `feed` of DMX512, 1-Wire, NEC, Modbus and WS2812. The marks stand here, not at the
+    /// `feed_pops` of a protocol: the calls become part of this function, in the slow flash and for
+    /// size. The other decoders are part of `feed`, in the fast flash.
     #[inline(never)]
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub(super) fn feed_cold(&mut self, list: &mut EntryList, pops: &[u16]) {
