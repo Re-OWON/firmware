@@ -17,9 +17,10 @@ STRUCT_MODULES = ("clocks", "compose", "fectl", "frontend", "gen", "iface", "pad
 
 
 def read_structs(here):
-    """{struct name: {field: (width, signed)}} of every `class Name(data.Struct)` in STRUCT_MODULES of directory `here`, the
-    fields in the order of the struct. A field is annotated with a width: a number, signed(number), or a constant of the
-    same module; any other shape is refused, not guessed"""
+    """{struct name: {field: (width, signed)}} of every `class Name(data.Struct)` in STRUCT_MODULES
+    of directory `here`, the fields in the order of the struct. A field is annotated with a width:
+    a number, signed(number), or a constant of the same module; any other shape is refused, not
+    guessed"""
     structs = {}
     for file in (module + ".py" for module in STRUCT_MODULES):
         with open(os.path.join(here, file)) as f:
@@ -58,9 +59,10 @@ BLOCK_SOURCES = {"recorder": ("top",), "top": ("clocks", "pads")}
 
 
 def unread_settings(native, here):
-    """[(block, field)]: settings fields of `native` (regmap_v3.NATIVE) whose block source in directory `here` never reads
-    them. A setting(block, field) on a W row makes the facade build the field and wire it into the block; a block that
-    never reads it only costs the register bits."""
+    """[(block, field)]: settings fields of `native` (regmap_v3.NATIVE) whose block source in
+    directory `here` never reads them. A setting(block, field) on a W row makes the facade build
+    the field and wire it into the block; a block that never reads it only costs the register
+    bits."""
     bad = []
     for block, fields in sorted(native.items()):
         text = ""

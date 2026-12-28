@@ -1,18 +1,6 @@
 # Slot manager: decides which ring of the sample store is written next and which ring a reader gets
-# (contract: docs/47 section 4, ports 4.2, take port 5). Clock domain: core.
-#
-# One operation at a time, two clocks each. CHOOSE picks the first possible one of FINISH, GRANT to
-# XY, GRANT to the host and START and registers its operands; APPLY writes the result. Every clock
-# that is not an APPLY is a CHOOSE. Commands reach the state one clock later, through `drop` and
-# `stop`. Only the strobes `start` and `finish` look at the inputs themselves, so that neither meets
-# `drop`:
-#
-#   chosen    its strobe is not set, if in this clock          then
-#   FINISH    restart, or run falls without a stop request     drop in the next clock, no record
-#   GRANT     (never)                                          the reader keeps its ring over every
-#                                                              command
-#   START     restart, or run = 0, or a stop request           the next clock is a CHOOSE again
-#
+# (contract: docs/47-record-contract.md: state, ports, take port). Clock domain: core. One
+# operation at a time, two clocks each (CHOOSE, then APPLY; the table above class SlotManager).
 # Verification: fpga/verify/slot_manager/.
 from amaranth.hdl import *
 from amaranth.lib import wiring
@@ -21,8 +9,8 @@ from .iface import READERS, RING_BITS, RecordMode, SlotManagerPorts, TakeKind
 
 
 class State:
-    """the state of the manager (docs/47 section 4) and the operands that CHOOSE registers for
-    APPLY"""
+    """the state of the manager (docs/47-record-contract.md) and the operands that CHOOSE registers
+    for APPLY"""
 
     def __init__(self):
         # The layout is `writer.mode`, the mode of the last START; before the first one no ring is
@@ -64,6 +52,17 @@ class State:
         self.op_new_layout = Signal()
 
 
+# Operations. One at a time, two clocks each. CHOOSE picks the first possible one of FINISH, GRANT
+# to XY, GRANT to the host and START and registers its operands; APPLY writes the result. Every
+# clock that is not an APPLY is a CHOOSE. Commands reach the state one clock later, through `drop`
+# and `stop`. Only the strobes `start` and `finish` look at the inputs themselves, so that neither
+# meets `drop`:
+#
+#   chosen    its strobe is not set, if in this clock          then
+#   FINISH    restart, or run falls without a stop request     drop in the next clock, no record
+#   GRANT     (never)                                          the reader keeps its ring over every
+#                                                              command
+#   START     restart, or run = 0, or a stop request           the next clock is a CHOOSE again
 class SlotManager(wiring.Component):
     def __init__(self):
         super().__init__(SlotManagerPorts)
@@ -176,8 +175,8 @@ class SlotManager(wiring.Component):
         return m
 
     def apply(self, m, st, takes, want, done, grant):
-        """APPLY: hands the finished or running record to the readers and books the operation of CHOOSE;
-        returns the ring of a GRANT"""
+        """APPLY: hands the finished or running record to the readers and books the operation of
+        CHOOSE; returns the ring of a GRANT"""
         writer, progress = self.writer, self.progress
 
         # ---- APPLY -------------------------------------------------------------------------------

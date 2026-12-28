@@ -4,7 +4,6 @@
 # for pll_post.py). Frequencies are computed from the PLL dividers. Standard library only, so the
 # flow scripts run it without Amaranth:
 #   python3 -m hds307s.clock_table sdc|sta|hold_min
-# Parameter values and buffer names are the stock design's.
 import math
 import re
 import sys
@@ -23,13 +22,14 @@ PLL3_PARAMS = dict(
     ICP_CURRENT=9, KVCO=2, LPF_CAPACITOR=2, LPF_RESISTOR=8, PLLRST_ENA="ENABLE", REFCLK_DIV=1,
     SYNC_ENABLE="DISABLE", STDBY_ENABLE="DISABLE")
 
-# The LCD pins are driven by fabric registers in `lcd` (C4), the lcd_pclk pad by C2. C2 has CPHASE
-# 18 against 76 at divider 77 (modulo 77 a lag of 19 oscillator periods of 2 ns: the oscillator runs
-# at 10 MHz x 50 = 500 MHz) and FPHASE 2 (2 x 1/8 period = 0.5 ns more): 38.5 ns, a quarter of the
-# 154 ns pixel period. The pins therefore change a quarter period before the pad's rising edge and
-# stay a quarter period after it plus the register delay: the shift is the whole setup and hold
-# argument of the LCD data. HYPOTHESIS: the panel samples on the rising edge of lcd_pclk and the lag
-# has this sign; the picture on the device has shown no error, the margin is not measured.
+# The LCD pins are driven by fabric registers in `lcd` (PLL3 output C4), the lcd_pclk pad by C2.
+# C2 has CPHASE 18 against 76 at divider 77 (modulo 77 a lag of 19 oscillator periods of 2 ns: the
+# oscillator runs at 10 MHz x 50 = 500 MHz) and FPHASE 2 (2 x 1/8 period = 0.5 ns more): 38.5 ns,
+# a quarter of the 154 ns pixel period. The pins therefore change a quarter period before the
+# pad's rising edge and stay a quarter period after it plus the register delay: the shift is the
+# whole setup and hold argument of the LCD data.
+# HYPOTHESIS: the panel samples on the rising edge of lcd_pclk and the lag has this sign; a margin
+# measured at the panel pins, or a picture error after changing PLL3_LCD_SHIFT_NS, would prove it.
 PLL3_VCO_NS = 1000 / (float(PLL3_PARAMS["FIN"]) * PLL3_PARAMS["CLKC0_DIV"])          # 2 ns
 PLL3_LCD_SHIFT_NS = ((PLL3_PARAMS["CLKC2_CPHASE"] - PLL3_PARAMS["CLKC4_CPHASE"]) % PLL3_PARAMS["CLKC2_DIV"]
                      + (PLL3_PARAMS["CLKC2_FPHASE"] - PLL3_PARAMS["CLKC4_FPHASE"]) / 8) * PLL3_VCO_NS
@@ -55,9 +55,10 @@ PLL0_PARAMS = dict(
 # keeps these pins valid 8.3 ns after the rising edge of NWE (one 120 MHz bus clock: the bus figure,
 # hold must satisfy clock path (slowest) + hold time - data path (fastest) < 8.3 ns), and valid >=
 # 41.7 ns before it (setup). nwe_hold.py fails at a need above 4.0 ns, about half the bus figure:
-# the stricter gate leaves the other half for the pad and delay model of the analysis, which is not
-# measured (chosen, HYPOTHESIS). bus_io.awk (the read paths of the bus pads) and cross_bound.py (the
-# held-bus paths between clock domains)
+# the stricter gate leaves the other half for the pad and delay model of the analysis.
+# HYPOTHESIS: the pad and delay model of the analysis needs no more than the other half; a hold
+# measured on the unit at the NWE pad would prove it. The read paths of the bus pads are checked
+# by bus_io.awk, the held-bus paths between clock domains by cross_bound.py.
 BUS_CLOCKS = (("exmc_nwe", 11 * 1000 / 120),)
 
 PLLS = {"pll3": PLL3_PARAMS, "pll0": PLL0_PARAMS}
@@ -68,7 +69,7 @@ PLL_NETS = {
     "pll0": ("pll0_fb_pre", "clk_cap125_ps_pre", None, None, None),
 }
 
-# global clock buffers: instance (stock site name) -> (input net, output net)
+# global clock buffers: instance -> (input net, output net)
 GCLKS = (
     # `ref`: the reset generator, runs without a PLL
     ("gclk_clk_in", "clk_in_pad", "clk_in_ref"),
@@ -95,8 +96,9 @@ HOLD_SLACK_MIN_NS = 0.0
 
 
 def output_mhz(pll, k):
-    """frequency of clkc[k]. Feedback runs through output 0 and its buffer (FEEDBK_PATH CLKC0_EXT), so output 0 equals
-    reference / REFCLK_DIV * FBCLK_DIV and the oscillator runs at that times the divider of output 0"""
+    """frequency of clkc[k]. Feedback runs through output 0 and its buffer (FEEDBK_PATH CLKC0_EXT),
+    so output 0 equals reference / REFCLK_DIV * FBCLK_DIV and the oscillator runs at that times the
+    divider of output 0"""
     p = PLLS[pll]
     assert p["FEEDBK_PATH"] == "CLKC0_EXT"
     return float(p["FIN"]) / p["REFCLK_DIV"] * p["FBCLK_DIV"] * p["CLKC0_DIV"] / p["CLKC%d_DIV" % k]
@@ -130,20 +132,22 @@ assert (CORE_SIGNOFF_NS, CORE_CONSTRAINT_NS) == (7.875, 7.75)
 
 
 def analysis_mhz(net, mhz):
-    """frequency at which the analysis of the finished bitstream judges a PLL output (net before the buffer): the core
-    clock at CORE_SIGNOFF_NS or below (the frequency rounded up to the kHz the arguments print), every other clock at
-    its true frequency"""
+    """frequency at which the analysis of the finished bitstream judges a PLL output (net before the
+    buffer): the core clock at CORE_SIGNOFF_NS or below (the frequency rounded up to the kHz the
+    arguments print), every other clock at its true frequency"""
     return math.ceil(1e6 / CORE_SIGNOFF_NS) / 1e3 if net == _PRE[DOMAIN_CLOCK["core"]] else mhz
 
 
 def short_name(net):
-    """clk_cap125_ps_pre -> cap125, clk_125_pll0ref_pre -> pll0ref: the clock names in the flow's reports"""
+    """clk_cap125_ps_pre -> cap125, clk_125_pll0ref_pre -> pll0ref: the clock names in the
+    flow's reports"""
     return re.sub(r"^clk_(125_)?|(_ps)?_pre$", "", net)
 
 
 def sdc():
-    """clock constraints for nextpnr: the PLL output nets by their flattened names (nextpnr merges each buffer into its
-    PLL output net), the oscillator pin and the write strobe; the core clock at CORE_CONSTRAINT_NS"""
+    """clock constraints for nextpnr: the PLL output nets by their flattened names (nextpnr merges
+    each buffer into its PLL output net), the oscillator pin and the write strobe; the core clock at
+    CORE_CONSTRAINT_NS"""
     core = _PRE[DOMAIN_CLOCK["core"]]
     rows = [(HIER + "." + net, 1000 / CORE_CONSTRAINT_NS if net == core else mhz) for _, _, net, mhz in PLL_CLOCKS]
     rows += PIN_CLOCKS
@@ -152,8 +156,8 @@ def sdc():
 
 
 def sta_args():
-    """--clock arguments of the timing analysis of the decoded bitstream, by the net name behind each global buffer;
-    the core clock at CORE_SIGNOFF_NS"""
+    """--clock arguments of the timing analysis of the decoded bitstream, by the net name behind
+    each global buffer; the core clock at CORE_SIGNOFF_NS"""
     out = {pre: net for _, pre, net in GCLKS}
     return ["--clock %s=%.6g" % (out[net], analysis_mhz(net, mhz)) for _, _, net, mhz in PLL_CLOCKS] + ["--clock %s=%.6g" % c for c in PIN_CLOCKS]
 

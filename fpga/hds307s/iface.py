@@ -3,10 +3,9 @@
 # trigger, record slots, sample store, recorder parts, write streams, read window, pad groups) and
 # the packed register rows PeakRow and FeRow. No register table here: a block's settings and status
 # records are typed structs in the block's own module; regrecords.py packs the status into read
-# words and checks every struct against the table. Used by every block module,
-# top.py, facade.py and emit.py. Signatures are written from the SOURCE's view (Out = driven by the
-# source); a sink takes `In(sig)` = the flipped signature. The only logic is in the two helpers
-# ring_geometry and stream_word; verified through the block verifications (fpga/verify/<blk>/).
+# words and checks every struct against the table. Signatures are written from the SOURCE's view
+# (Out = driven by the source); a sink takes `In(sig)` = the flipped signature. The only logic is
+# in the helpers ring_geometry and stream_word; verified through fpga/verify/<blk>/.
 from amaranth.hdl import *
 from amaranth.lib import data, enum, wiring
 from amaranth.lib.wiring import In, Out
@@ -73,9 +72,10 @@ STORE_ADDR_BITS = 16                # byte address over the 64K store
 
 
 def ring_geometry(n, ring, bits):
-    """where a ring lies in the store, the one definition: 2^n rings, n = 0 .. SEG_LOG2_MAX, split a store of 2^bits units
-    (bytes, words) into equal parts. Returns (mask, base), both `bits` wide: unit p of the ring is at (p & mask) | base.
-    Users: record_writer.py in bytes, reader.py in words"""
+    """where a ring lies in the store, the one definition: 2^n rings, n = 0 .. SEG_LOG2_MAX, split
+    a store of 2^bits units (bytes, words) into equal parts. Returns (mask, base), both `bits`
+    wide: unit p of the ring is at (p & mask) | base. Users: record_writer.py in bytes, reader.py
+    in words"""
     mask, base = Const((1 << bits) - 1, bits), Const(0, bits)
     for k in range(1, SEG_LOG2_MAX + 1):
         mask = Mux(n == k, Const((1 << (bits - k)) - 1, bits), mask)
@@ -134,8 +134,8 @@ RecordMode = data.StructLayout({
     "sequence": 1,                  # fill the rings once, then hold
     "roll": 1,                      # one endless record without a trigger
 })
-# exact lengths in elements; a record of pre + 1 + post elements that does not fit its ring is cut
-# at the old end
+# exact lengths in elements; a record of pre + 1 + post elements that does not fit its ring loses
+# its oldest elements
 RecordLengths = data.StructLayout({
     "pre": POS_BITS,                # wanted before the trigger element
     # wanted after it, Trigger.LATENCY .. ring elements - 1. The writer takes a smaller value,
@@ -273,7 +273,8 @@ RecordCapturePorts = wiring.Signature({
 WRITE_GAP_MIN = 10
 # Clocks from the pad register to the corrected sample of the front end (FrontEnd.sample_path). The
 # rows of that path (offset, clamp, gain, GND) apply at their write and are not in the settle count
-# of a record start (frontend.SETTLE_CLOCKS): the start is a later bus write, so they are this old
+# of a record start (frontend.SETTLE_CLOCKS): the start is a later bus write, at least
+# WRITE_GAP_MIN clocks after the row write, so the row has reached the sample by then
 SAMPLE_PATH_CLOCKS = 6
 assert WRITE_GAP_MIN >= SAMPLE_PATH_CLOCKS
 
@@ -316,15 +317,16 @@ WStream = wiring.Signature({"valid": Out(1), "addr": Out(8), "data": Out(16)})
 
 
 def stream_word(ws, addr):
-    """1 in the clock `ws` (a WStream) carries a word of the write-stream row at v3 address `addr`"""
+    """1 in the clock `ws` (a WStream) carries a word of the write-stream row at v3 address
+    `addr`"""
     return ws.valid & (ws.addr == addr)
 
 
 # packed W rows declared here (the other packed rows are in their block's module): the row is a
 # settings field of the record, flat; a block views it as data.View(PeakRow, st.peak). Sub-fields
-# from bit 0 up; the register table takes their names and places from these structs (Row.packed) row
-# `peak`: read by the front end alone. The recorder needs no peak flag, it takes the format of a
-# record from the stream
+# from bit 0 up; the register table takes their names and places from these structs (Row.packed).
+# Row `peak`: read by the front end alone. The recorder needs no peak flag, it takes the format of
+# a record from the stream
 class PeakRow(data.Struct):
     peak: 1
     hires_log2: 4
@@ -367,13 +369,17 @@ Exmc = wiring.Signature({                                             # pins -> 
     "d_out": In(16), "d_oe": In(1),
 })
 Lcd = wiring.Signature({"rgb": Out(16), "hsync": Out(1), "vsync": Out(1), "de": Out(1)})
-# front-end control (docs/40): bit 0 = CH1, bit 1 = CH2 (HYPOTHESIS bit order, docs/09)
+# front-end control (docs/40-fectl.md): bit 0 = CH1, bit 1 = CH2 in every 2-bit field.
+# HYPOTHESIS: this bit order is right (docs/09-fpga-pinout.md); a pin read-back with only one
+# channel switched would prove it
 Board = wiring.Signature({
     # gain: CH1 bits 2:0, CH2 bits 5:3
     "coupling": Out(2), "atten": Out(2), "bw_limit": Out(2), "gain": Out(6),
     "aux_sw": Out(2), "ofs_pwm": Out(2), "backlight": Out(1), "buzzer": Out(1),
-    # analog input switch (bit 0 = out38 CH1 -> both ADCs, bit 1 = out39) + adc_clk0 DDR inverted vs
-    # adc_clk1
+    # analog input switch (bit 0 = out38 CH1 -> both ADCs, bit 1 = out39) + adc_clk0 DDR inverted
+    # vs adc_clk1
     "adc_mux": Out(2), "adc_clk0_inv": Out(1),
-    "toggle_1k": Out(1),    # out35, 1 kHz square wave (role open, HYPOTHESIS)
+    "toggle_1k": Out(1),    # out35, 1 kHz square wave
+    # HYPOTHESIS: the role of out35 is open (the pin table docs/09-fpga-pinout.md lists it as a
+    # free-running square wave); tracing the pin on the board would prove what it is for
 })

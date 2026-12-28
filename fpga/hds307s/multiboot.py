@@ -10,22 +10,26 @@ from . import regmap_v3
 
 
 class MultibootTrigger(Elaboratable):
-    """The reload trigger 0xBE. Two flip-flops: `slot` (0 = A, 1 = B; drives the address of the image) and `rebootn`
-    (low = reload). Each slot has a key (regmap_v3.RELOAD_SLOTS: slot -> (key, address)); power-up: rebootn high, slot A.
-    A write of
-    - a key of the other slot selects that slot when rebootn is high, rebootn is high after it; while rebootn is low it
-      only ends the reload pulse and the slot stays (the address never moves in the clock edge in which rebootn rises);
+    """The reload trigger 0xBE. Two flip-flops: `slot` (0 = A, 1 = B; drives the address of the
+    image) and `rebootn` (low = reload). Each slot has a key (regmap_v3.RELOAD_SLOTS: slot ->
+    (key, address)); power-up: rebootn high, slot A. A write of
+    - a key of the other slot selects that slot when rebootn is high, rebootn is high after it;
+      while rebootn is low it only ends the reload pulse and the slot stays (the address never
+      moves in the clock edge in which rebootn rises);
     - the key of the selected slot takes rebootn low = the reload starts;
     - any other value (the firmware writes 0) takes rebootn high; the slot stays.
-    So the key written twice reloads its slot from either state, and the falling edge of rebootn comes at the earliest one
-    whole bus write after the address has changed. Both outputs come straight from flip-flops (no gate that could
-    glitch); the data bus is sampled once per write, at its end, so a transient during a write has no effect.
+    So the key written twice reloads its slot from either state, and the falling edge of rebootn
+    comes at the earliest one whole bus write after the address has changed. Both outputs come
+    straight from flip-flops (no gate that could glitch); the data bus is sampled once per write,
+    at its end, so a transient during a write has no effect.
 
-    HYPOTHESIS (EG_LOGIC_MBOOT DYNAMIC timing): docs/18 Summary (TD manual 7.3.2) says a low pulse on rebootn reloads
-    from {address, 16'h0000}; when the configuration controller samples dynamic_addr is not documented there. With the
-    sequence key, key, 0 the address is stable from one write before the falling edge until after the rising edge, so
-    every sample point reads the right slot. Unit check: different images in both slots, console `RELOAD B`, then
-    register 0x06 (build) reads the value of the slot B image.
+    HYPOTHESIS: the configuration controller (EG_LOGIC_MBOOT, DYNAMIC address) reads the slot
+    address right at whatever point it samples dynamic_addr; docs/18 Summary (TD manual 7.3.2)
+    says a low pulse on rebootn reloads from {address, 16'h0000} and does not say when dynamic_addr
+    is sampled. With the sequence key, key, 0 the address is stable from one write before the
+    falling edge until after the rising edge, so every sample point reads the right slot. A unit
+    check would prove it: different images in both slots, console `RELOAD B`, then register 0x06
+    (build) reads the value of the slot B image.
     """
 
     def __init__(self):

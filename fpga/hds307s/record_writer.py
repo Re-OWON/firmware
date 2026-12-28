@@ -1,7 +1,7 @@
 # Record writer: puts the elements of one record into one ring of the sample store and keeps the
 # account of what the ring holds. The slot manager starts, drops and finishes the records; the
 # writer alone finds the end of a record: the trigger event plus `post` elements, a stop, or a
-# change of the element format. Contract: docs/47 sections 1 to 3 and 4.2. Latency: one register.
+# change of the element format. Contract: docs/47-record-contract.md. Latency: one register.
 # What the inputs say in one clock shows at all outputs in the next, all together. No delay line: an
 # element is written when it arrives, at position idx mod ring size. The event comes up to
 # TRIG_LATENCY elements late, so the trigger is armed only when the ring holds that many elements
@@ -96,9 +96,9 @@ class RecordWriter(wiring.Component):
         ]
 
         # ---- settling time -----------------------------------------------------------------------
-        # After new settings the front end delivers old samples for SETTLE_CLOCKS clocks, the clock
-        # that finds the change included, and then one element that was begun with them. The time
-        # runs with and without a record.
+        # After new settings the front end delivers samples with the previous settings for
+        # SETTLE_CLOCKS clocks, the clock that finds the change included, and then one element that
+        # was begun with them. The time runs with and without a record.
         settle = Signal(range(SETTLE_CLOCKS))
         with m.If(control.drop | fmt_change):
             m.d.sync += [settle.eq(SETTLE_CLOCKS - 1), settled.eq(0)]
@@ -147,7 +147,7 @@ class RecordWriter(wiring.Component):
         # least two elements are missing after the clock of the event, and every larger `post`
         # counts as that.
         short_post = Signal(range(TRIG_LATENCY + 3))
-        # of both distances
+        # width of the larger of both distances
         near = Shape.cast(range(-TRIG_LATENCY - 1, TRIG_AHEAD + TRIG_LATENCY + 2)).width
         # the low bits of idx have to cover both bounds of the trigger's distance
         assert near <= IDX_BITS
@@ -209,8 +209,9 @@ class RecordWriter(wiring.Component):
         return m
 
     def account_of_ring(self, m, state, extent, now, place, first_open, short_post):
-        """the extent of the record in its ring, written with every element and at the event; returns
-        the numbers of the newest element and of the event, and the flag that the next element fills the ring"""
+        """the extent of the record in its ring, written with every element and at the event;
+        returns the numbers of the newest element and of the event, and the flag that the next
+        element fills the ring"""
         control, elem, trig = self.control, self.rec.elem, self.trig
         take, event, waiting, from_written = now.take, now.event, now.waiting, now.from_written
         position_mask, elem_mask, position, after = place

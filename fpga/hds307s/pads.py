@@ -1,9 +1,9 @@
 # Pads of the chip (docs/43): everything between the package pins and the core `Top`, except the
 # clock generation (clocks.py): the pad registers (IDDR / ODDR), the pin order tables, the LCD-on
 # delay, the sleep gates of the converter clocks, the external bus with the bit 13/14 swap, the
-# image ID and the ready row, the reload trigger (multiboot.py). Pad instance names are the stock
-# pad sites. The chip reads an open primitive input as 1 (the OPEN-1 rule, docs/GLOSSARY.md), so
-# every one is driven.
+# image ID and the ready row, the reload trigger (multiboot.py). Pad instance names are the pad
+# site names of the package. The chip reads an unconnected primitive input as 1 (docs/GLOSSARY.md),
+# so every one is driven.
 from amaranth.hdl import Cat, ClockDomain, ClockSignal, Const, IOBufferInstance, Instance, Module, Mux, Signal
 from amaranth.lib import data, wiring
 from amaranth.lib.wiring import In, Out
@@ -14,8 +14,7 @@ from .multiboot import MultibootTrigger
 from . import regmap_v3
 
 # ADC data pads (IDDR on the capture clock) by core input bit: CH1 (`adc.a`, fifo_a) = adc_d8..d15,
-# CH2 (`adc.b`, fifo_b) = adc_d7 d6 d5 d4 d3 d2 d0 d1 (stock ADC input stage); the instance name is
-# the pad site
+# CH2 (`adc.b`, fifo_b) = adc_d7 d6 d5 d4 d3 d2 d0 d1; the instance name is the pad site
 ADC_IDDR = {
     0: "pad_iol4_r_x40y11_3", 1: "pad_iol4_r_x40y2_1", 2: "pad_iol4_r_x40y17_3", 3: "pad_iol4_r_x40y11_2",
     4: "pad_iol4_r_x40y17_2", 5: "pad_iol4_r_x40y14_3", 6: "pad_iol4_r_x40y20_1", 7: "pad_iol4_r_x40y23_1",
@@ -25,13 +24,12 @@ ADC_IDDR = {
 ADC_A = (8, 9, 10, 11, 12, 13, 14, 15)
 ADC_B = (7, 6, 5, 4, 3, 2, 0, 1)
 
-# LCD: RGB565 one palette bit per pin (stock LCD, ball list -> docs/09 pin names), then the sync
-# pins
+# LCD: RGB565 one palette bit per pin (ball list -> docs/09 pin names), then the sync pins
 LCD_RGB = (3, 4, 8, 7, 14,               # B0..B4 = rgb bits 0..4
            15, 17, 16, 0, 19, 2,         # G0..G5 = rgb bits 5..10
            1, 6, 10, 5, 9)               # R0..R4 = rgb bits 11..15
 LCD_HSYNC, LCD_VSYNC, LCD_DE, LCD_F8 = 12, 11, 13, 18
-# stock RTL interface: docs/09 lcd_18
+# lcd_18 (docs/09) is the LCD-on pin
 LCD_ON_DELAY = 1000  # lcd_18 low for this many pixel clocks after power-up
 
 # board pins (docs/09): Board / GenPins field -> pins, bit 0 first
@@ -50,11 +48,9 @@ HIGH_PINS = ("out0", "out2", "out26")
 # EXMC strobe-path rows (regmap_v3.STROBE_PATH, answered here, not by the facade): 0xBE image ID
 # read + multiboot write (docs/18), 0x49 fpga_ready, 0x4A pll_lock_lost; values in MCU bit order
 _STROBE = {name: (a, value, key) for a, (name, value, key) in regmap_v3.STROBE_PATH.items()}
-# interface v3 (docs/46 §1; the stock image reports 0x5307);
+# interface v3 (docs/46 §1): bits 13 and 14 of the image ID differ, so a missing pad swap shows in
+# the read; the multiboot key (0xB007 at the pads) goes through the same bit 13/14 swap
 REG_ID, IMAGE_ID, MBOOT_KEY = _STROBE["image_id"]
-                                                      # bits 13/14 differ, so a missing pad swap
-                                                      # shows in the read; key = 0xB007 at the pads
-                                                      # (the stock-image key, bit 13/14 swap)
 # bit 0 = both PLLs locked and the core released
 REG_READY, _, _ = _STROBE["fpga_ready"]
 # bit 0 = a lock was lost since the release from reset, 1..4 = clock state
@@ -73,8 +69,9 @@ class SleepRow(data.Struct):
 
 
 class Pads(wiring.Component):
-    """The signature is the inner side, connected in chip.py. pins = the package side: chip pin name -> Signal (input or
-    output) or IOPort (bus data), the ports of the chip itself; an IOPort cannot be a member of a signature."""
+    """The signature is the inner side, connected in chip.py. pins = the package side: chip pin
+    name -> Signal (input or output) or IOPort (bus data), the ports of the chip itself; an IOPort
+    cannot be a member of a signature."""
     def __init__(self, pins):
         self.pins = pins
         super().__init__({
@@ -109,12 +106,13 @@ class Pads(wiring.Component):
         m.d.comb += [self.adc.a.eq(Cat(adc_q[b] for b in ADC_A)), self.adc.b.eq(Cat(adc_q[b] for b in ADC_B))]
 
         # ---- clock-forwarding pads and the DAC data pads. ODDR order, stated here once: d0 goes
-        #      out after the rising edge of
-        # its clock, d1 after the falling edge, so a clock pad with d1 = 1, d0 = 0 is high in the
-        # second half of the clock and its rising edge lies half a period after the data pads' edge.
-        # d0 0 / d1 1 are the stock values. HYPOTHESIS: this is the order of the silicon; the
-        # simulation model and the chip may differ (forwarded clocks inverted), which no check here
-        # can tell, and the DAC sampling point below depends on it
+        # out after the rising edge of its clock, d1 after the falling edge, so a clock pad with
+        # d1 = 1, d0 = 0 is high in the second half of the clock and its rising edge lies half a
+        # period after the data pads' edge.
+        # HYPOTHESIS: this is the order of the silicon; a measurement of a forwarded clock edge
+        # against its data pad edge on the chip would prove it. The simulation model and the chip
+        # may differ here (forwarded clocks inverted), which no check here can tell, and the DAC
+        # sampling point below depends on it.
         def oddr(inst, pin, domain, d1, d0):
             q = Signal(name=pin + "_ddr")
             m.submodules[inst] = Instance("EG_LOGIC_ODDR", p_ASYNCRST="ENABLE", o_q=q, i_clk=ClockSignal(domain),
@@ -143,8 +141,8 @@ class Pads(wiring.Component):
         m.d.comb += p["lcd_pclk"].eq(self.clk_lcd_out)
 
         # ---- LCD pins: RGB565 + syncs from the compositor, lcd_18 = LCD on flag: a down counter
-        #      that starts at the release from reset, pin = registered 'counter at zero' (as in the
-        #      stock simulation); no re-preset (the stock run strobe has no firmware user)
+        #      that starts at the release from reset, pin = registered 'counter at zero'; it is
+        #      not preset again after that
         for k, pin in enumerate(LCD_RGB):
             m.d.comb += p["lcd_%d" % pin].eq(self.lcd.rgb[k])
         m.d.comb += [p["lcd_%d" % LCD_HSYNC].eq(self.lcd.hsync), p["lcd_%d" % LCD_VSYNC].eq(self.lcd.vsync),
@@ -164,9 +162,8 @@ class Pads(wiring.Component):
         m.d.comb += [p[pin].eq(1) for pin in HIGH_PINS]
 
         # ---- EXMC: control/address pads straight to the facade (it synchronises); data pads with
-        #      the 13/14 swap; a read
-        # of 0xBE drives the image ID, otherwise the facade drives the bus while its output enable
-        # is set
+        #      the 13/14 swap; a read of 0xBE drives the image ID, otherwise the facade drives the
+        #      bus while its output enable is set
         x = self.exmc
         addr = Cat(p["exmc_a%d" % i] for i in range(16, 24))
         d_in_bit = [Signal(name="exmc_in_b%d" % bit) for bit in range(16)]   # MCU bit order
@@ -184,8 +181,8 @@ class Pads(wiring.Component):
         m.d.comb += ready_rd.eq((addr == REG_READY) & ~p["exmc_ne0"] & ~p["exmc_noe"])
         # 0x4A: answered here for the same reason: bit 0 = a lock was lost, bits 1 to 4 = what
         # fpga_ready is made of. The locks have no synchroniser: in `ref` or `core` it would stand
-        # still with its clock and show an old level. A lock that changes during a read gives its
-        # old or new value, as in fpga_ready; the other three bits only ever rise
+        # still with its clock and show an earlier level. A lock that changes during a read gives
+        # its earlier or later value, as in fpga_ready; the other three bits only ever rise
         clock_state = Cat(self.lock_lost, self.lock, self.core_released, self.ref_ran)
         lost_rd = Signal(name="lock_lost_rd")
         m.d.comb += lost_rd.eq((addr == REG_LOCK_LOST) & ~p["exmc_ne0"] & ~p["exmc_noe"])

@@ -1,14 +1,11 @@
 # Verilog emit of one block, the core top or the chip top (see fpga/README.md):
 #   cd fpga && $AMARANTH_PY -m hds307s.emit <block|top|chip> OUTDIR [name=int ...]
-# block = a key of classes() below. name=int: constructor parameters (a class whose __init__ takes
-# them); default = the values the top builds. top / chip: the image is one top.ImageSpec built here
-# from the environment (image_spec; this CLI entry is the only place that reads it):
-# HDS_IMAGE=product|debug|unit (default product; debug = product + unit test bank page 1, unit =
-# product + the whole unit test bank, testbank.py) and HDS_BUILD=<hex> (build word 0x06, 0 when
-# unset). Writes OUTDIR/<block>.v; module name = the block name (chip: hds307s_fpga, the name the
-# flow expects). A block with a status record is wrapped in Packed (below). The output is generated;
-# never edit it by hand. emit_src=False: comments and line numbers do not reach the Verilog, Python
-# Signal names do (testbenches and fault injection use them).
+# block = a key of classes() below; name=int: constructor parameters (a class whose __init__ takes
+# them; default = the values the top builds). top / chip: the image is one top.ImageSpec built from
+# the environment (image_spec). HDS_IMAGE=product|debug|unit (default product) and HDS_BUILD=<hex>
+# (build word 0x06, 0 when unset). A block with a status record is wrapped in Packed (below).
+# Writes OUTDIR/<block>.v (chip: module hds307s_fpga, the name the flow expects). The output is
+# generated, never edit it by hand: comments and line numbers do not reach the Verilog, names do.
 import json, os, re, sys
 from importlib import metadata
 
@@ -22,9 +19,10 @@ from .regrecords import pack_words, event_fields
 
 
 class Packed(wiring.Component):
-    """a block with its status record replaced by the packed read words (pack_words, 16 bits per readable
-    address in address order = the facade's view), so block tbs check the register formats; each event field of the
-    record (regrecords.event_fields: one-clock pulses on no read row) is an Out(1) port of its name"""
+    """a block with its status record replaced by the packed read words (pack_words, 16 bits per
+    readable address in address order = the facade's view), so block tbs check the register
+    formats; each event field of the record (regrecords.event_fields: one-clock pulses on no read
+    row) is an Out(1) port of its name"""
     def __init__(self, blk, dut):
         self.blk, self.dut = blk, dut
         self.n = len(pack_words(blk, dut.status))
@@ -54,10 +52,12 @@ class Packed(wiring.Component):
         return m
 
 def require_pinned_amaranth():
-    """exit unless the installed Amaranth is the fork pinned in toolchain/amaranth_pin.txt. The fork reports the version of
-    its base plus the distance in commits, so the version alone cannot tell it from another tree: the commit pip recorded for the
-    install (direct_url.json of the distribution) has to be the pinned one as well. Stock Amaranth orders the clock and
-    reset ports of undefined clock domains by string hash and leaves some Signal names unset, so its text differs"""
+    """exit unless the installed Amaranth is the fork pinned in toolchain/amaranth_pin.txt. The fork
+    reports the version of its base plus the distance in commits, so the version alone cannot tell
+    it from another tree: the commit pip recorded for the install (direct_url.json of the
+    distribution) has to be the pinned one as well. Upstream Amaranth orders the clock and reset
+    ports of undefined clock domains by string hash and leaves some Signal names unset, so its text
+    differs"""
     pin_file = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "toolchain", "amaranth_pin.txt")
     try:
         with open(pin_file) as f:
@@ -78,8 +78,8 @@ def require_pinned_amaranth():
 
 
 def classes():
-    """the emit targets, name -> class: the blocks of top.BLOCKS, the low-pass, the prefetch stage, the
-    record capture and its three parts, the core top and the chip top"""
+    """the emit targets, name -> class: the blocks of top.BLOCKS, the low-pass, the prefetch stage,
+    the record capture and its three parts, the core top and the chip top"""
     from .top import BLOCKS, Top
     from .chip import Chip
     from .lowpass import LowPass
@@ -93,8 +93,9 @@ def classes():
 
 
 def image_spec(env):
-    """the image of this emit (top.ImageSpec) from the environment: HDS_IMAGE = product (default), debug or unit (ImageSpec
-    refuses any other value, which ends the emit); build = HDS_BUILD (hex)"""
+    """the image of this emit (top.ImageSpec) from the environment: HDS_IMAGE = product (default),
+    debug (product + unit test bank page 1) or unit (product + the whole unit test bank, see
+    testbank.py); ImageSpec refuses any other value, which ends the emit. build = HDS_BUILD (hex)"""
     from .top import ImageSpec
     try:
         return ImageSpec(env.get("HDS_IMAGE", "product"), int(env.get("HDS_BUILD", "0"), 16))

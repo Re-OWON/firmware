@@ -1,17 +1,11 @@
 # Generator core (design docs/29-generator-design, block spec docs/42), used by gen.py (the bus
-# side):
-#
-#   cmd_gen_restart, gen_data / gen_jump stream words (gen.py) --> Points (point address counter)
-#   gen_phase, gen_gain, slope table ---> Ramp: phase step and gain, fixed or by the table
-#   phase_inc --------------------------> Timebase: ONE phase accumulator --> index
-#   index + points ---------------------> Source: table (1024 points + jump info, 2 BRAM9K),
-#                                          interpolation in one MULT18
-#   noise_lvl --------------------------> Noise: pseudo-random numbers, added to the wave by gen.py
-# The MCU uploads 1024 points + clean-jump info (the jump rule is the MCU's: mcu/fpgamap
-# gen::point). The generator plays the uploaded table only (the MCU uploads every shape, docs/46 §4
-# / §5): no wave types (square / pulse edge segments, DC), no square dwell holds, no power-up test
-# sawtooth; before the first full upload the output is the mid code (gen.py). Verification:
-# fpga/verify/gen/.
+# side). Points counts the uploaded table points (cmd_gen_restart, gen_data / gen_jump words); Ramp
+# makes the phase step and gain, fixed or by the slope table; Timebase is the one phase accumulator
+# that gives the table index, with the burst gate; Source reads the table (1024 points + jump info,
+# 2 BRAM9K) and interpolates in one MULT18; Noise makes pseudo-random numbers that gen.py adds to
+# the wave. The generator plays the uploaded table only (the MCU uploads every shape, docs/46 §4 /
+# §5, and the jump rule is mcu/fpgamap gen::point); before the first full upload the output is the
+# mid code (gen.py). Verification: fpga/verify/gen/.
 from amaranth.hdl import *
 from amaranth.lib import wiring
 from amaranth.lib.wiring import In, Out
@@ -27,12 +21,15 @@ MID_SCALE = 0x2000                       # 14-bit DAC mid code
 
 
 class Points(wiring.Component):
-    """The table upload (docs/46): the MCU writes 1024 points + their clean-jump info (mcu/fpgamap gen::point).
+    """The table upload (docs/46): the MCU writes 1024 points + their clean-jump info
+    (mcu/fpgamap gen::point).
     restart (cmd_gen_restart) sets the point address to 0;
     a jump word (gen_jump) waits for the next point and belongs to that one only;
-    each written point (gen_data) goes to the table with its jump word at the address, then address + 1 (wraps).
+    each written point (gen_data) goes to the table with its jump word at the address, then
+    address + 1 (wraps).
     No busy state: a point written after the table is complete overwrites at the address.
-    complete = point 1023 written since power-up (the output gate: until then the mid code, gen.py)."""
+    complete = point 1023 written since power-up (the output gate: until then the mid code,
+    gen.py)."""
     restart: In(1)
     point_written: In(1)                     # `data` is a point ...
     jump_written: In(1)                      # ... or a jump word
@@ -69,10 +66,10 @@ class Ramp(wiring.Component):
       step slope [15:0], [31:16], {gain slope [7:0], step slope [39:32]}, gain slope [23:8];
       both slopes are signed, per tick, with STEP_FRACTION and GAIN_FRACTION fraction bits.
     `load` (one clock) takes the rows in the clock in which gen.py loads the live_* registers.
-    Beat 0 is the first clock of a value. Beats 0-3 read the four words, beats 2-4 add the step slope
-    to a shadow value, 16 bits each, beat 5 adds the gain slope or, before the wrap, loads the shadow
-    with the applied values. The tick comes at the end of beat 7 or later: `clocks` >= 7. The only
-    register in front of the 40-bit phase adder is `step`.
+    Beat 0 is the first clock of a value. Beats 0-3 read the four words, beats 2-4 add the step
+    slope to a shadow value, 16 bits each, beat 5 adds the gain slope or, before the wrap, loads
+    the shadow with the applied values. The tick comes at the end of beat 7 or later: `clocks` >= 7.
+    The only register in front of the 40-bit phase adder is `step`.
     A word written while the ramp runs may be read wrong: the firmware uploads with the ramp off."""
     restart: In(1)
     slope_written: In(1)
@@ -160,17 +157,21 @@ class Ramp(wiring.Component):
 
 
 class Timebase(wiring.Component):
-    """One DDS (direct digital synthesis) phase accumulator: steps by phase_inc each clock; index = the top ADDR_BITS of
-    the phase. `clear` (an apply command with the restart bit, gen.py) restarts it at 0.
-    Burst gate (gen_mode [0] burst, docs/42; caps gen_mod): idle holds the phase at 0 (table point 0, no output mux);
-    a start (period counter borrow with `manual` 0, a `trigger` (burst command) with `manual` 1; ignored while running,
-    and with count 0) plays exactly `count` carry-outs of the 40-bit add (= full table cycles from phase 0), then the
-    phase is 0 again and the gate idle; `stop` (the apply command) returns it to idle and restarts the period count.
-    Timing (one clock of 8 ns): the carry-out of the 40-bit add (the chain end) feeds one LUT into `zero` (D), the
-    `remaining` / `last` clock enable and nothing else; `zero` is a register: in a clock with zero = 1 the index is
-    forced to 0 (13-bit mux, registered select, into Source's address register) and the phase loads 0 at the edge.
-    So the clock after the final carry plays point 0 exactly (the phase holds the residue there one clock, unseen),
-    without a reset mux behind the adder in the carry-out clock. `last` = (remaining == 1), registered with the count."""
+    """One DDS (direct digital synthesis) phase accumulator: steps by phase_inc each clock; index =
+    the top ADDR_BITS of the phase. `clear` (an apply command with the restart bit, gen.py)
+    restarts it at 0.
+    Burst gate (gen_mode [0] burst, docs/42; caps gen_mod): idle holds the phase at 0 (table
+    point 0, no output mux); a start (period counter borrow with `manual` 0, a `trigger` (burst
+    command) with `manual` 1; ignored while running, and with count 0) plays exactly `count`
+    carry-outs of the 40-bit add (= full table cycles from phase 0), then the phase is 0 again and
+    the gate idle; `stop` (the apply command) returns it to idle and restarts the period count.
+    Timing (one clock of 8 ns): the carry-out of the 40-bit add (the chain end) feeds one LUT into
+    `zero` (D), the `remaining` / `last` clock enable and nothing else; `zero` is a register: in a
+    clock with zero = 1 the index is forced to 0 (13-bit mux, registered select, into Source's
+    address register) and the phase loads 0 at the edge. So the clock after the final carry plays
+    point 0 exactly (the phase holds the residue there one clock, unseen), without a reset mux
+    behind the adder in the carry-out clock. `last` = (remaining == 1), registered with the
+    count."""
     clear: In(1)
     stop: In(1)
     trigger: In(1)
@@ -227,10 +228,11 @@ class Timebase(wiring.Component):
 
 class Source(wiring.Component):
     """Wave sample for a table address, 8 clocks after the index.
-      1024 points with clean-jump info in two BRAM9K (even / odd points: both neighbours in one clock);
-      out = p[i] + round_half_up((p[i+1] - p[i]) * weight), weight = fraction / 8, point 1023's upper neighbour = point 0;
-      a clean jump (the MCU's rule, mcu/fpgamap gen::point) plays as a step at its position: weight 0 up to it, 1 after it.
-      The signed difference x the weight in eighths (0..8) is one MULT18. Registers stand on both sides of it and of each
+      1024 points with clean-jump info in two BRAM9K (even / odd points: both neighbours in one
+      clock); out = p[i] + round_half_up((p[i+1] - p[i]) * weight), weight = fraction / 8, point
+      1023's upper neighbour = point 0; a clean jump (the MCU's rule, mcu/fpgamap gen::point) plays
+      as a step at its position: weight 0 up to it, 1 after it. The signed difference x the weight
+      in eighths (0..8) is one MULT18. Registers stand on both sides of it and of each
       adder."""
     index: In(ADDR_BITS)
     write: In(1)                             # table write port (Points)
@@ -251,14 +253,13 @@ class Source(wiring.Component):
         index, fraction = addr_s1[S:], addr_s1[:S]
         # A write and a read of one address in the same clock: the point is stored, but the word
         # read in that clock is undefined. block_ram asks yosys for no bypass (no_rw_check), and the
-        # EG4 cell promises nothing for its two ports (the simulation cell returns the old word). An
-        # upload while the generator plays is no supported use: the firmware applies gen_on 0 first,
-        # so the output is the mid code whatever is read
+        # EG4 cell promises nothing for its two ports (the simulation cell returns the word stored
+        # before). An upload while the generator plays is no supported use: the firmware applies
+        # gen_on 0 first, so the output is the mid code whatever is read
         words = {}
-        # point i+1 / i of an even i (9-bit
+        # the read address of point i+1 / i: 9 bits, so point 1023's upper neighbour wraps to
+        # point 0
         for parity, raddr in (("even", index[1:] + index[0]), ("odd", index[1:])):
-                                             # address: point 1023's upper neighbour wraps to
-                                             # point 0)
             m.submodules["points_" + parity] = ram = block_ram(len(self.write_word), 2 ** (IB - 1))
             wp, rp = write_port(ram, f"points_{parity}_write"), read_port(ram, f"points_{parity}_read")
             m.d.comb += [wp.addr.eq(self.write_index[1:]), wp.data.eq(self.write_word),
@@ -296,14 +297,17 @@ class Source(wiring.Component):
 
 
 class Noise(wiring.Component):
-    """Additive noise source (gen_mode noise_lvl, docs/42). A free-running bit sequence b[n] = b[n - 47] ^ b[n - 65], 32 new
-    bits per clock. Both distances are longer than a word, so a new bit is the XOR of two register bits.
-    The characteristic polynomial x^65 + x^18 + 1 is primitive (fpga/verify/gen/arith_check.py proves it): the sequence
-    repeats after 2^65 - 1 words (9000 years), and over a period every 32-bit word comes equally often (the word 0 once less).
-    The 4 bytes of a word are summed (0..1020, an Irwin-Hall bell with sigma 148 codes), centred (- 510) and scaled by
-    2^(level - 7) (arithmetic shift right by 7 - level; level 7 = +-510 codes, level 1 = +-8). Level 0 = 0,
-    from the first clock after the level on. Stages (registered, no adder chain behind another): word, pair
-    sums, 4-byte sum, centred value, scaled value; no multiplier."""
+    """Additive noise source (gen_mode noise_lvl, docs/42). A free-running bit sequence
+    b[n] = b[n - 47] ^ b[n - 65], 32 new bits per clock. Both distances are longer than a word, so
+    a new bit is the XOR of two register bits.
+    The characteristic polynomial x^65 + x^18 + 1 is primitive (fpga/verify/gen/arith_check.py
+    proves it): the sequence repeats after 2^65 - 1 words (9000 years), and over a period every
+    32-bit word comes equally often (the word 0 once less).
+    The 4 bytes of a word are summed (0..1020, an Irwin-Hall bell with sigma 148 codes), centred
+    (- 510) and scaled by 2^(level - 7) (arithmetic shift right by 7 - level; level 7 = +-510
+    codes, level 1 = +-8). Level 0 = 0, from the first clock after the level on. Stages
+    (registered, no adder chain behind another): word, pair sums, 4-byte sum, centred value, scaled
+    value; no multiplier."""
     level: In(3)
     noise: Out(signed(11))                   # registered, -510 .. 510 >> (7 - level)
 
