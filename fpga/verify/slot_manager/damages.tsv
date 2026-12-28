@@ -3,27 +3,27 @@
 # (BAD <port name> row <row> ...); race = tb_slot_manager.v, the two blocks with a small writer (BAD race ...)
 
 # a claimed slot is never written: a START takes the older ring also while a reader has it
-slot_manager.py	older_owned = slot_owned[~newest[0]]	older_owned = Const(0, 1)	main	writer.start row writer_both_rings_owned.0
+slot_manager.py	older_owned = slot_owned[~st.newest[0]]	older_owned = Const(0, 1)	main	writer.start row writer_both_rings_owned.0
 # a running sequence writes the ring in flight again after a change of the format, although a reader has it as LIVE
-slot_manager.py	ring_free.eq(~owns_flight.any())	ring_free.eq(1)	main	writer.start row sequence_live_ring.0
+slot_manager.py	ring_free.eq(~st.owns_flight.any())	ring_free.eq(1)	main	writer.start row sequence_live_ring.0
 # release and take in one clock: a reader is answered while its last ring still counts as owned
-slot_manager.py	asks.eq(want & ~owned)	asks.eq(want)	main	take_host.done row cut_record_window.0
+slot_manager.py	asks.eq(want & ~st.owned)	asks.eq(want)	main	take_host.done row cut_record_window.0
 # live check: `want` is not looked at again in APPLY
-slot_manager.py	given.eq(op_readers & want &	given.eq(op_readers &	main	take_xy.done row port_random_2.0
+slot_manager.py	given.eq(st.op_readers & want &	given.eq(st.op_readers &	main	take_xy.done row port_random_2.0
 # newest record wins: the number of the ring that finished last is not kept
-slot_manager.py	newest.eq(writer.ring),		main	writer.ring row drop_after_restart.0
+slot_manager.py	st.newest.eq(writer.ring),		main	writer.ring row drop_after_restart.0
 # drop wins over a FINISH chosen in the clock of the command
 slot_manager.py	writer.finish.eq(~(self.restart | run_ends))	writer.finish.eq(1)	main	writer.finish row port_commands.0
 # stop wins over a START chosen in the clock of the command
 slot_manager.py	(self.restart | ~self.run | self.stop_req)	(self.restart | ~self.run)	main	writer.start row next_want_in_hold.0
 # a restart wins over the FINISH of the same clock: `fresh` stays set
-slot_manager.py	[hold.eq(0), unshown.eq(0), fresh.eq(0)]	[hold.eq(0), unshown.eq(0)]	race	race take
+slot_manager.py	[st.hold.eq(0), st.unshown.eq(0), st.fresh.eq(0)]	[st.hold.eq(0), st.unshown.eq(0)]	race	race take
 # single sweep holds after one record
 slot_manager.py	m.Elif(single_sweep)	m.Elif(0)	main	stopped row writer_single_hold.0
 # an unread deep record is not overwritten
-slot_manager.py	unshown.eq((writer.mode.n == 0) & ~given.any())	unshown.eq(0)	main	writer.start row port_commands.8
+slot_manager.py	st.unshown.eq((writer.mode.n == 0) & ~given.any())	st.unshown.eq(0)	main	writer.start row port_commands.8
 # the newest record is overwritten: `fresh` stays set and the host gets the older ring
-slot_manager.py	m.If(op_new_layout | (op_start_ring[0] == newest[0]))	m.If(op_new_layout)	race	newest gone
+slot_manager.py	m.If(st.op_new_layout | (st.op_start_ring[0] == st.newest[0]))	m.If(st.op_new_layout)	race	newest gone
 # sequence count at the table: the ring in flight counts as finished
 segment_table.py	self.seg_sel >= self.seg_count	self.seg_sel > self.seg_count	table	seg_time row port_random_0.0
 # segment time of a segment not yet recorded is not 0
@@ -37,7 +37,7 @@ slot_manager.py	run_ends = run_q & ~self.run & ~self.stop_req	run_ends = Const(0
 # both readers can be answered: the host comes before XY
 slot_manager.py	reader.eq(~can_grant[0])	reader.eq(can_grant[1])	main	take_xy.done row port_commands.14
 # a held sequence answers with the ring that finished last, not with the ring `seg_sel`
-slot_manager.py	op_by_number.eq(Array(picks_number)[reader])	op_by_number.eq(0)	main	take_host.record.ring row next_held_sequence.0
+slot_manager.py	st.op_by_number.eq(Array(picks_number)[reader])	st.op_by_number.eq(0)	main	take_host.record.ring row next_held_sequence.0
 # LIVE: the information comes from the table, not from the record in flight
 slot_manager.py	record.extent.eq(Mux(in_flight, 	record.extent.eq(Mux(writer.finish, 	main	take_host.record.extent.length row writer_stopped_roll_live.1
 # `stopped` comes one clock early, together with `seg_count` and `done_any`
@@ -47,17 +47,17 @@ slot_manager.py	writer.finish.eq(~(self.restart | run_ends))	writer.finish.eq(1)
 # a restart does not drop the record in flight
 slot_manager.py	writer.drop.eq(self.restart | run_ends)	writer.drop.eq(run_ends)	race	race drop
 # two rings: a START takes the newest ring, which the reader has just been given
-slot_manager.py	next_ring.eq(newest[0] ^ ~older_owned)	next_ring.eq(newest[0])	race	race claimed ring
+slot_manager.py	next_ring.eq(st.newest[0] ^ ~older_owned)	next_ring.eq(st.newest[0])	race	race claimed ring
 # a FINISH gives the information of an older record
-slot_manager.py	record.extent.eq(Mux(in_flight, 	record.extent.eq(Mux(op_live, 	race	race next record
+slot_manager.py	record.extent.eq(Mux(in_flight, 	record.extent.eq(Mux(st.op_live, 	race	race next record
 # two rings: no START while a reader has one of them
-slot_manager.py	ring_free.eq(~(older_owned & slot_owned[newest[0]]))	ring_free.eq(~owned.any())	race	newest first take
+slot_manager.py	ring_free.eq(~(older_owned & slot_owned[st.newest[0]]))	ring_free.eq(~st.owned.any())	race	newest first take
 # two rings: a START takes the older ring also while a reader has it
-slot_manager.py	older_owned = slot_owned[~newest[0]]	older_owned = Const(0, 1)	race	newest overwritten
+slot_manager.py	older_owned = slot_owned[~st.newest[0]]	older_owned = Const(0, 1)	race	newest overwritten
 # a FINISH gives the number of the other ring
 slot_manager.py	record.ring.eq(Mux(in_flight, writer.ring, grant_ring))	record.ring.eq(grant_ring)	race	newest next record
 # a START while a record is in flight
-slot_manager.py	~hold & ~progress.busy & ~writer.drop	~hold & ~writer.drop	race	port rules
+slot_manager.py	~st.hold & ~progress.busy & ~writer.drop	~st.hold & ~writer.drop	race	port rules
 # the counter of the segment time has 32 bits
 segment_table.py	elapsed.eq(elapsed + 1)	elapsed.eq((elapsed + 1)[:32])	race	segment time
 
@@ -94,23 +94,23 @@ slot_manager.py	m.d.comb += [take.record.eq(record) for take in takes]	m.d.comb 
 # the stop request does not reach the writer
 slot_manager.py	writer.stop.eq(self.stop_req)	writer.stop.eq(0)	main	writer.stop row cut_record_window.0
 # a START gives the writer another number of rings
-slot_manager.py	writer.mode.eq(op_mode),	writer.mode.eq(op_mode), writer.mode.n.eq(op_mode.n ^ 1),	main	writer.mode.n row cut_record_window.0
+slot_manager.py	writer.mode.eq(st.op_mode),	writer.mode.eq(st.op_mode), writer.mode.n.eq(st.op_mode.n ^ 1),	main	writer.mode.n row cut_record_window.0
 # a START gives the writer no sequence
-slot_manager.py	writer.mode.eq(op_mode),	writer.mode.eq(op_mode), writer.mode.sequence.eq(0),	main	writer.mode.sequence row next_held_sequence.0
+slot_manager.py	writer.mode.eq(st.op_mode),	writer.mode.eq(st.op_mode), writer.mode.sequence.eq(0),	main	writer.mode.sequence row next_held_sequence.0
 # a START gives the writer no roll
-slot_manager.py	writer.mode.eq(op_mode),	writer.mode.eq(op_mode), writer.mode.roll.eq(0),	main	writer.mode.roll row port_commands.10
+slot_manager.py	writer.mode.eq(st.op_mode),	writer.mode.eq(st.op_mode), writer.mode.roll.eq(0),	main	writer.mode.roll row port_commands.10
 # a held sequence reads the table entry of the ring that finished last
-slot_manager.py	self.table.rd_ring.eq(grant_ring)	self.table.rd_ring.eq(newest)	main	table.rd_ring row next_held_sequence.0
+slot_manager.py	self.table.rd_ring.eq(grant_ring)	self.table.rd_ring.eq(st.newest)	main	table.rd_ring row next_held_sequence.0
 # `done_any` only when both rings hold a finished record
-slot_manager.py	self.done_any.eq(valid.any())	self.done_any.eq(valid.all())	main	done_any row cut_record_window.0
+slot_manager.py	self.done_any.eq(st.valid.any())	self.done_any.eq(st.valid.all())	main	done_any row cut_record_window.0
 # a START does not clear the count of the sequence before
 slot_manager.py	self.seg_count.eq(0), 		main	seg_count row port_commands.0
 # no `record_done` for a record that a waiting reader gets
 slot_manager.py	self.record_done.eq(writer.finish)	self.record_done.eq(writer.finish & ~given.any())	main	record_done row fresh_other_ring_owned.0
 # a START while a record is in flight
-slot_manager.py	~hold & ~progress.busy & ~writer.drop	~hold & ~writer.drop	main	port rules row cut_record_window.0
+slot_manager.py	~st.hold & ~progress.busy & ~writer.drop	~st.hold & ~writer.drop	main	port rules row cut_record_window.0
 # a restart reaches `done_any` in its own clock
-slot_manager.py	self.done_any.eq(valid.any())	self.done_any.eq(valid.any() & ~self.restart)	main	output follows an input row drop_after_restart.0
+slot_manager.py	self.done_any.eq(st.valid.any())	self.done_any.eq(st.valid.any() & ~self.restart)	main	output follows an input row drop_after_restart.0
 # the lowest bit of `length` is inverted at the read port
 segment_table.py	self.access.rd_extent.eq(extent_rd.data),	self.access.rd_extent.eq(extent_rd.data), self.access.rd_extent.length.eq(extent_rd.data.length ^ 1),	table	access.rd_extent.length row cut_record_window.0
 # the lowest bit of `ref` is inverted at the read port
