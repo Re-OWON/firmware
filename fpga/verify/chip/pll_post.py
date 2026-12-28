@@ -319,11 +319,12 @@ def pad_clocks(run, report, clocks, hds, bus_nets):
 def analyze(run, clocks):
     """static timing of the decoded netlist: writes sta.txt and sta.tsv, returns both texts"""
     database = prjeagle_env.setup()          # also puts the pinned prjeagle on PYTHONPATH
-    # the analyzer does not follow data through a global buffer
+    # the analyzer does not follow data through a global buffer and skips the loads of a PLL lock
     with open(run.path("gclk_through.txt"), "w") as f:
         if subprocess.call(["python3", TIMING + "/timing/gclk_through.py", run.path("hds.v"), run.path("hds_thru.v")],
                            stdout=f, stderr=subprocess.STDOUT):
-            raise Void("GCLK output with data loads and no driver (%s)" % run.path("gclk_through.txt"))
+            verdicts = [x.strip() for x in open(run.path("gclk_through.txt")) if x.startswith(("ASYNC FAIL", "GCLK VOID"))]
+            raise Void("gclk_through.py: %s (%s)" % ((verdicts or ["no verdict line"])[0], run.path("gclk_through.txt")))
     args = ["python3", "-m", "prjeagle.sta.analyze", "--db", database, run.path("hds_thru.v"), run.path("dec.sdf"),
             "--tsv", run.path("sta.tsv")]
     for c in clocks.args:
