@@ -42,8 +42,8 @@ All numbers are little endian. One frame, request or reply:
 | 9+length | 4 | CRC-32 | over bytes 0 to 8+length (start word to the last payload byte) |
 
 The CRC-32 is the zlib one (reflected, polynomial 0xEDB88320, start and end value all ones; Python
-`zlib.crc32`), computed by `crc` (`src/crc.rs`) on the CRC unit. The longest frame is
-1037 bytes. Examples (checked by the tests `hello_frame_has_the_documented_bytes` and
+`zlib.crc32`), computed in software by `SoftUnit` (`src/crc.rs`); the CRC unit of the
+chip works for the areas. The longest frame is 1037 bytes. Examples (checked by the tests `hello_frame_has_the_documented_bytes` and
 `read_frame_has_the_documented_bytes`):
 
 ```
@@ -175,14 +175,17 @@ The rules:
 - Otherwise the old validity mark is erased first of all (the APP record page, FPGA block 0), so a cut can
   never leave an old valid mark over a half-new image; the area enters the `unfinished` set before that
   first erase. WRITE then erases and programs only the units that CHECK found different; an equal unit is
-  skipped. Data that differs from the CHECK pass is caught (per-unit running CRC) before that unit's erase.
+  skipped. Each window is confirmed against the CHECK pass by the low 16 bits of its running CRC. An app page
+  or a drive sector that differs is caught so before its erase; an FPGA block is erased before its later
+  windows arrive (see "RAM and the confirm-before-erase promise" below).
   Each erase and each program is retried up to 5 times; a unit that still fails stops the stream with
   `FlashFault` (detail = the address). A 64 KB FPGA block is erased only when one of the windows the image
   covers in it differs; windows behind the image's end in an equal last block are not compared.
 - A stream need not end at the end of an erase unit; the last unit is erased whole. On the drive the bytes
   of that sector behind the stream keep their old value: they are read before the erase, programmed again and
   compared (a stream starts at a sector, else `OutOfRange`). Behind an APP or FPGA image the rest of the last
-  page or 64 KB block reads `0xFF`; pages and blocks after it are not touched.
+  page or 64 KB block reads `0xFF` when that unit was erased; in an equal FPGA block, which is skipped, it
+  keeps its old value. Pages and blocks after it are not touched.
 - After the last unit the whole range is read back and its CRC-32 must equal `total_crc`; only then the
   validity mark is written last (APP, the record, its magic last; FPGA, the image header of block 0). The
   mark is then read back and confirmed, because `program` does not verify that bytes landed; a mark that
@@ -334,6 +337,7 @@ Library (`src/lib.rs`), host-tested. Files are below `src/`.
 | `fpga_image.rs` | the FPGA flash: `BLOCK`, `SLOT_A_END`, `SLOT_B`, `erase_ok`, `program_ok`, `is_own_image` |
 | `formats.rs` | what the flash holds: app record (`APP_MAGIC`, `valid_app`), marker of our bootloader (`BOOT_MARKER`), `is_ours` |
 | `image_header.rs` | header of the loader image and its RAM: `MAGIC`, `FORMAT`, `LOADER_VERSION`, `LEN`, `LINK_ADDR`, `MAX_LEN`, `WORK`; `build.rs` puts them into the link script |
+| `app_start.rs` | page 0 while the original bootloader is replaced: vectors and a small start code that hand a reset to the app of the original layout |
 | `bootwrite.rs`, `swap.rs` | bootloader write: `BOOTLOADER_MAX`, `BOOT_BUFFER`, `loader_boot_writable`; the order of the page writes |
 | `engine/mod.rs`, `engine/stream.rs`, `engine/commit.rs`, `engine/sign.rs`, `engine/image.rs` | every command: the gates, CHECK and WRITE, BOOT and COMMIT, the sign of a begun bootloader write, IMAGE |
 | `engine/device.rs` | the traits the engine runs over (`Memories`, `Environment`, `Crc32Stream`) |
