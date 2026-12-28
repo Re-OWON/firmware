@@ -20,7 +20,7 @@ pub use stats::Stats;
 #[cfg(test)]
 mod tests;
 
-/// USART1 baud rate (8N1; C1).
+/// USART1 baud rate (8N1).
 pub const BAUD: u32 = 9600;
 /// tx: the chip's special start (pattern 5, 0xCC); the chip answers it with one byte outside a
 /// frame, 0xBB = ok, 0xEE = failed. HYPOTHESIS: a chip calibration / self-test mode; the chip's
@@ -40,9 +40,8 @@ pub const POWER_MS: u16 = 500;
 /// DMM refresh: one frame consumed every 100 ms.
 pub const POLL_MS: u16 = 100;
 
-/// Chip keys = tx byte values. Measured: byte 1 toggles only frame bit b7.5 and the count keeps
-/// changing. Our app never sends it, the shown hold is local (`Session::set_hold`); bytes 4, 5 are
-/// unused.
+/// Chip keys = tx byte values. Byte 1 toggles only frame bit b7.5 and the count keeps changing. Our
+/// app never sends it, the shown hold is local (`Session::set_hold`); bytes 4, 5 are unused.
 /// HYPOTHESIS: byte 1 = HOLD; the chip's key list proves it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
@@ -76,9 +75,9 @@ pub enum Pattern {
     Spare7 = 7,
 }
 
-/// Pin levels of one switch pattern (true = high): PB7, PB6, PD6, PB5, AUX = FPGA aux register
-/// bit 1 (bit 0 = DMM power stays 1), PB8, PD3. The chip's setters drive PB7, PB6, PD6 and PB5 low
-/// for their argument 1, PB8 and PD3 high.
+/// Pin levels of one switch pattern (true = high): PB7, PB6, PD6, PB5, AUX = FPGA aux register bit
+/// 1 (bit 0 = DMM power stays 1), PB8, PD3. The chip's setters drive PB7, PB6, PD6 and PB5 low for
+/// their argument 1, PB8 and PD3 high.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Lines {
     pub pb7: bool,
@@ -164,7 +163,7 @@ const fn res_index(f: Func) -> u8 {
     }
 }
 
-/// Input the chip reports (frame function code, C2/C3).
+/// Input the chip reports (frame function code).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Input {
     MilliV,
@@ -260,9 +259,10 @@ impl Payload {
     }
 }
 
-/// Byte-wise frame reader: matches "f " and "\r\n" at any position; a "\r\n" inside the first
-/// PAYLOAD_MIN payload bytes is data (count bytes can hold 0x0D 0x0A). Bytes outside a frame are
-/// dropped.
+/// Byte-wise frame reader: a frame starts at "f " outside a frame and ends at "\r\n"; a "\r\n"
+/// inside the first PAYLOAD_MIN payload bytes is data (count bytes can hold 0x0D 0x0A). Inside a
+/// frame "f " is data too: after a lost "\r\n" the start of the next frame is swallowed until the
+/// buffer overflows and the reader looks for "f " again. Bytes outside a frame are dropped.
 #[derive(Clone, Debug, Default)]
 pub struct Reader {
     prev: u8,
@@ -306,7 +306,7 @@ impl Reader {
     }
 }
 
-// --------------------------------------------------------------------------------- decode (C2, C3)
+// --------------------------------------------------------------------------------- decode
 
 /// One decoded frame. Value = (negative ? -1 : 1) * count / 10^exp in `unit`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -342,10 +342,9 @@ fn res_func_unit(b1: u8, b4: u8, b6: u8, b7: u8) -> (Func, Unit) {
     } else {
         Func::Ohm
     };
-    // The last matching bit wins; the MOhm/kOhm bits count only inside the b7 bit4|bit3
-    // block and the uV/mV bits only inside the diode block (b4 bit1 is set in plain Ohm
-    // frames of this chip: measured on the device, '83.43 mV' on the 2kOhm range when read
-    // at top level).
+    // The last matching bit wins; the MOhm/kOhm bits count only inside the b7 bit4|bit3 block and
+    // the uV/mV bits only inside the diode block (b4 bit1 is set in plain Ohm frames of this chip:
+    // read at top level they would show '83.43 mV' on the 2kOhm range).
     let mut unit = Unit::None;
     if bit(b7, 4) || bit(b7, 3) {
         unit = Unit::Ohm;
@@ -365,8 +364,8 @@ fn res_func_unit(b1: u8, b4: u8, b6: u8, b7: u8) -> (Func, Unit) {
             unit = Unit::MilliV;
         }
     }
-    // This device's chip sends b7 = 0 in Ohm (measured), so no bit selects a unit: the unit
-    // follows the range (names 200Ohm | 2k 20k 200k | 2M 20M 100M).
+    // This device's chip sends b7 = 0 in Ohm, so no bit selects a unit: the unit follows the range
+    // (names 200Ohm | 2k 20k 200k | 2M 20M 100M).
     if func == Func::Ohm && unit == Unit::None {
         unit = match b1 & 0x0F {
             0 => Unit::Ohm,
@@ -493,15 +492,14 @@ impl Reading {
         const FS: [u32; 7] = [200_000, 2_000, 20_000, 200_000, 2_000, 20_000, 110_000];
         FS.get(self.range as usize).copied()
     }
-    /// Overload (shown "OL"): ACV 750 V, DCV 1000 V, Ohm 110 MOhm, current 11 A
-    /// are the limits above which it is shown; capacitance at range 7 (no 20 mF range);
-    /// plus an own rule: Ohm above the full scale of the frame range (measured on the device: 8343
-    /// / exp 2 on the 2 kOhm range = 83.43 kOhm).
-    /// With open leads the chip sends count 0xFFFF in all 7 Ohm ranges (measured).
+    /// Overload (shown "OL"): ACV 750 V, DCV 1000 V, Ohm 110 MOhm, current 11 A are the limits
+    /// above which it is shown; capacitance at range 7 (no 20 mF range); plus an own rule: Ohm
+    /// above the full scale of the frame range (8343 / exp 2 on the 2 kOhm range = 83.43 kOhm).
+    /// With open leads the chip sends count 0xFFFF in all 7 Ohm ranges.
     pub fn overload(&self) -> bool {
         // The chip's own overload marker: count 0xFFFF (b2 b3 = ff ff; device frame b0 ff ff in
         // continuity / diode with open leads, menu walk). It is OL in every function. The chip
-        // counts to about 20000 (measured in AC V), so the limits below still apply.
+        // counts to about 20000 in AC V, so the limits below still apply.
         if self.count == OVERLOAD_COUNT {
             return true;
         }
@@ -523,8 +521,8 @@ impl Reading {
     }
 }
 
-/// Range names per function as the screen writes them (ohm sign, micro sign U+03BC); ""
-/// past the end and for diode / continuity.
+/// Range names per function as the screen writes them (ohm sign, micro sign U+03BC); "" past the
+/// end and for diode / continuity.
 pub fn range_name(func: Func, index: u8) -> &'static str {
     const ACV: [&str; 5] = ["200mV", "2V", "20V", "200V", "750V"];
     const DCV: [&str; 5] = ["200mV", "2V", "20V", "200V", "1000V"];
@@ -555,8 +553,8 @@ pub enum Step {
     WaitMs(u16),
 }
 
-/// Steps of a plan. The longest has 5; 6 measured +296 B of flash (the `Plan` copies inline), so
-/// 12 stays.
+/// Steps of a plan. One plan has at most 5 steps, but `Plan::then` joins the plans of several
+/// `:DMM` sets, so 12 are kept; every step added to the limit grows each inline `Plan` copy.
 pub const PLAN_MAX: usize = 12;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -610,9 +608,8 @@ impl Plan {
 /// DMM mode key plan: pending-start flag 0, DMM power on, 500 ms, TX_MODE, pattern 0 (DCV). It runs
 /// on every DMM mode change: the DMM key, the SCPI mode select and boot with DMM mode restored
 /// (after the chip power off / on). So entry and leave send the same bytes and no 0xCC start: with
-/// a 0xCC entry the chip stayed in the zero-frame state (measured), power cycle + pattern 0 without
-/// it measured DCV. The chip stays powered after the leave; powering it off outside DMM mode is not
-/// modelled.
+/// a 0xCC entry the chip stays in the zero-frame state, power cycle + pattern 0 without it measures
+/// DCV. The chip stays powered after the leave; powering it off outside DMM mode is not modelled.
 pub fn mode_plan() -> Plan {
     let mut p = Plan::new();
     p.push(Step::Power(true));
@@ -663,8 +660,8 @@ impl Target {
     }
 }
 
-/// Steps from `cur` (None = unknown, e.g. right after start) to `t` (C5, C6): a pattern only when
-/// the input path changes, then SELECT presses along the group cycle.
+/// Steps from `cur` (None = unknown, e.g. right after start) to `t`: a pattern only when the input
+/// path changes, then SELECT presses along the group cycle.
 pub fn plan_to(cur: Option<State>, t: Target) -> Plan {
     let mut p = Plan::new();
     let group = t.func.group();

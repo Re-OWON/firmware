@@ -105,7 +105,7 @@ pub fn keep<D: Disk>(disk: &mut D, buf: &mut Sector, flash: &[u8; LEN], write: b
 }
 
 /// Puts the check value in: the original firmware's CRC, polynomial 0x1021 in a 32-bit register
-/// over signed bytes. True = it was right before.
+/// over signed bytes. True = the old value was right.
 fn seal(buf: &mut Sector) -> bool {
     let mut c = 0i32;
     for &b in &buf[..CHECK] {

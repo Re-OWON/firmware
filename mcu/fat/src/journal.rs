@@ -8,7 +8,7 @@ use crate::{ATTR_DIR, ATTR_LFN, ATTR_VOLUME, Disk, ENTRY, Error, FREE, SECTOR, S
 
 // Layout (drive addresses): 0x1000 = the log, 256 records of 16 bytes, filled from the start
 // without an erase; 0x2000 to 0x3EFFF = 61 image slots of one sector, used in turn (record n: slot
-// n % 61). A record = four little-endian words: target address, slot, CRC-32 over target + slot +
+// n % 61). A record = four little-endian words: target address, slot, CRC32 over target + slot +
 // image (+ FAT, for a directory), done (all ones = the target write has not ended).
 // Order of one write: image slot (erase + program), record (program), target (see below), done word
 // (program to 0). A cut before the record is complete leaves the target untouched; after it, the
@@ -138,7 +138,7 @@ impl Volume {
             && [table[20], table[36], table[52]] == [0; 3]
     }
 
-    /// CRC-32 of the first FAT for the record of a directory sector, 0 for the record of the FAT
+    /// CRC32 of the first FAT for the record of a directory sector, 0 for the record of the FAT
     /// itself.
     #[inline(never)] // as records_used
     fn fat_crc<D: Disk>(&self, disk: &mut D, target: u32) -> Result<u32, D::Error> {

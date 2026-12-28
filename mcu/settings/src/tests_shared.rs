@@ -110,8 +110,8 @@ fn cluster_of(m: &mut Mem, v: &Volume, path: &str) -> u16 {
     v.lookup(m, path).unwrap().unwrap().cluster
 }
 
-/// the PC moved the entry of NREF.BIN to the clusters of OTHER.BIN; a
-/// recall found the file again (Display On) and the save after it must not write there.
+/// the PC moved the entry of NREF.BIN to the clusters of OTHER.BIN; a recall found the file again
+/// (Display On) and the save after it must not write there.
 #[test]
 fn a_reference_save_after_a_recall_of_a_moved_entry_writes_nothing() {
     let (mut m, _, mut refs, v) = with_other(4);
@@ -124,8 +124,8 @@ fn a_reference_save_after_a_recall_of_a_moved_entry_writes_nothing() {
     assert!(m.d == before, "the drive changed");
 }
 
-/// only the entry of OTHER.BIN changed (it starts in NREF.BIN now); the
-/// entry of NREF.BIN reads as unchanged.
+/// only the entry of OTHER.BIN changed (it starts in NREF.BIN now); the entry of NREF.BIN reads as
+/// unchanged.
 #[test]
 fn a_reference_save_when_only_the_other_entry_changed_writes_nothing() {
     let (mut m, _, mut refs, v) = with_other(4);
@@ -183,9 +183,8 @@ fn fill_up(m: &mut Mem, v: &Volume) {
     }
 }
 
-/// another file starts in the clusters of NSETUP.BIN and no cluster is free
-/// for a chain of its own: the start loads the saved settings (S1 = the record saved), and the
-/// refusal of a save stays.
+/// another file starts in the clusters of NSETUP.BIN and no cluster is free for a chain of its own:
+/// the start loads the saved settings (S1 = the record saved), and the refusal of a save stays.
 #[test]
 fn a_shared_settings_chain_on_a_full_drive_is_loaded() {
     let (mut m, _, _, v) = with_other(4);

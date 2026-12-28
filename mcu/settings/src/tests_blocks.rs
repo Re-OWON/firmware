@@ -68,8 +68,8 @@ fn hex(b: &[u8]) -> String {
 
 fn correction(k: i16) -> Correction {
     let mut c = scope_core::selfcal::ZERO;
-    // the words of the stored 16-wide blocks, by their place there (the first range of
-    // `Correction` is range 4)
+    // the words of the stored 16-wide blocks, by their place there (the first range of `Correction`
+    // is range 4)
     let at = |ch: usize, r: usize| ch * 16 + r + RANGE_MIN as usize;
     for (ch, e) in c.ends.iter_mut().enumerate() {
         for (r, v) in e.iter_mut().enumerate() {
@@ -210,8 +210,8 @@ fn every_block_is_stored_as_the_recorded_bytes() {
 }
 
 /// The `ENDS` and `BW_ON` blocks stay 16 ranges wide: the word of range r, end e is at
-/// 2 * (16 * ch + r) + e, the ranges below RANGE_MIN and above RANGE_MAX hold 0 (the first layout,
-/// which stored one word per range 0..16).
+/// 2 * (16 * ch + r) + e, the ranges below RANGE_MIN and above RANGE_MAX hold 0 (one word per range
+/// 0..16 is stored).
 #[test]
 fn the_correction_blocks_stay_sixteen_ranges_wide() {
     let c = full(5).selfcal.unwrap();
@@ -360,10 +360,10 @@ fn the_blocks_load_without_a_valid_record() {
     }
 }
 
-/// A value that the newest valid record stored as none (a cleared Self-cal correction, a
-/// generator zero never set) stays none after a restart: the block of the older copy does not come
-/// back. A torn block in the newest copy (`a_block_lost_in_the_newest_copy`) still falls back to
-/// the older one.
+/// A value that the newest valid record stored as none (a cleared Self-cal correction, a generator
+/// zero never set) stays none after a restart: the block of the older copy does not come back. A
+/// torn block in the newest copy (`a_block_lost_in_the_newest_copy`) still falls back to the older
+/// one.
 #[test]
 fn a_cleared_value_does_not_come_back_from_the_older_copy() {
     let cleared = Saved { gen: full(2).gen, ..Saved { current: full(2).current, ..none() } };
@@ -379,8 +379,8 @@ fn a_cleared_value_does_not_come_back_from_the_older_copy() {
     assert_eq!((st.seq(), got), (2, part));
 }
 
-/// A power cut between the flash pages of a save: the record of the newest copy is whole, the
-/// pages behind it are still erased. The blocks of the older copy count.
+/// A power cut between the flash pages of a save: the record of the newest copy is whole, the pages
+/// behind it are still erased. The blocks of the older copy count.
 #[test]
 fn a_power_cut_before_the_blocks_keeps_the_values_of_the_older_copy() {
     const PAGE: usize = 256;
@@ -398,7 +398,7 @@ fn a_power_cut_before_the_blocks_keeps_the_values_of_the_older_copy() {
         (want.gen_zero, want.half_gain, want.phase)
     );
     assert_eq!(got.current, now);
-    // the generator state comes only from the record that loads: its block is erased, so none
-    // (not full(1).gen)
+    // the generator state comes only from the record that loads: its block is erased, so none (not
+    // full(1).gen)
     assert_eq!(got.gen, None);
 }

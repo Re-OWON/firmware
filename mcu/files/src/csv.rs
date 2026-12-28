@@ -1,11 +1,11 @@
 //! Save -> File -> Wave csv: WAVE<n>.CSV in the drive root (names wave1..8, kept compatible with
 //! the original firmware), text = crate::csv_text of one read-out record of the source channel. Two
 //! paths, one text format (crate::csv_text::Csv): whole record (depth K32 / K64, record held and
-//! taken: every written sample of the source lane; a cut deep / held roll record its written
-//! part; streamed by crate::csv_text::RecordExport) and display window (every other save: at most
-//! WIN_MAX read-out points). A Peak-detect record gives two rows per (min, max) pair in both
-//! paths: the minimum, then the maximum half the pair's time later. This file reads the record in
-//! (`Source`); the write steps, the lend and the early end are the `FileSave` skeleton.
+//! taken: every written sample of the source lane; a cut deep / held roll record its written part;
+//! streamed by crate::csv_text::RecordExport) and display window (every other save: at most WIN_MAX
+//! read-out points). A Peak-detect record gives two rows per (min, max) pair in both paths: the
+//! minimum, then the maximum half the pair's time later. This file reads the record in (`Source`);
+//! the write steps, the lend and the early end are the `FileSave` skeleton.
 
 use crate::csv_text::{Csv, RecordExport, RowCursor};
 use crate::{FileResult, FileSave, Lend, Outcome, Pass, SaveTail, Source};
@@ -71,8 +71,8 @@ struct Taken {
     window: scope_core::window::Window,
     /// `window` is a roll window.
     roll: bool,
-    /// The record is running (not held, not roll) and one record takes longer than the READY
-    /// cap: the save waits `READY_BASE_MS` only (a record not yet read comes at once) and ends
+    /// The record is running (not held, not roll) and one record takes longer than the READY cap:
+    /// the save waits `READY_BASE_MS` only (a record not yet read comes at once) and ends
     /// `StopFirst` when none does.
     stop_first: bool,
     /// Where the window of the take was placed (window::Place); `placed_part` places it again when
@@ -327,9 +327,9 @@ impl CsvIo {
     }
 
     /// Early end of a save as `note` (record changed, save deadline): the take released (a
-    /// window-path take still without READY, or a whole-record one); with no file of this save
-    /// yet = `finish` at once; from Free / Write on = FileSave::abandon, the file removed in a
-    /// later granted lend.
+    /// window-path take still without READY, or a whole-record one); with no file of this save yet
+    /// = `finish` at once; from Free / Write on = FileSave::abandon, the file removed in a later
+    /// granted lend.
     #[inline(never)]
     fn end_early<B: Bus>(&mut self, fpga: &mut B, note: FileResult, ms: u32) -> Option<Outcome> {
         if self.save.reading() && self.text.record().is_none() {

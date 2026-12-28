@@ -1,21 +1,9 @@
-//! The arbitrary-wave file reader (ARB1.CSV.. ARB8.CSV in the drive's root) and its table load, a
-//! polled job as `log::LogWriter`: each `ArbLoad::poll` reads at most ONE cluster through
+//! The arbitrary-wave file reader (ARB1.CSV..ARB8.CSV in the drive's root) and its table load, a
+//! polled job like `log::LogWriter`: each `ArbLoad::poll` reads at most one cluster through
 //! `Lend::lend`. No table in RAM: pass 1 counts the values N and finds min / max, pass 2 reads the
 //! file again and feeds the virtual table samples in order to `fpgamap::gen::Upload` (9-sample
-//! window). Integer arithmetic only.
-//!
-//! Text: one value per line; decimal, optional sign, fraction, exponent (`-1.5`, `+.5`, `2e-3`,
-//! `7.`); text after the number in a field is ignored (the volts unit of crate::csv_text rows:
-//! `0,-1.23V`). A line whose first field does not start with a number is skipped (headers, blank
-//! lines); of several comma-separated fields the last one that starts with a number counts. A line
-//! that holds a `;` is read as a `;`-separated one instead (a German spreadsheet's `0;0,5`): fields
-//! end at `;` only, `,` and `.` are both the decimal point, the last field that starts with a
-//! number counts; a line without `;` is read as above. A UTF-8 byte order mark (EF BB BF) at the
-//! file start is ignored. CR LF and LF lines; the last line may lack its end. 2..=65536 values.
-//! Mapping: virtual sample i (0..TABLE_LEN) = value floor(i x N / TABLE_LEN), scaled min -> 0, max
-//! -> 16383 (floor). Values keep 9 significant digits (more are cut); the scaling works in fixed
-//! point with 14 digits relative to the larger of |min| and |max| (exact for every file whose
-//! values need fewer digits).
+//! window). Integer arithmetic only. The text rules (number forms, `;` lines, byte order mark,
+//! 2..=65536 values) and the mapping to table codes are in README.md, section "arb".
 use crate::arb_text::{Dec, Parser, code, scaling};
 use crate::{FileResult, Lend, LendDeadline, NotLent};
 use fat::{Entry, Sector, Volume};
@@ -120,8 +108,8 @@ pub enum Start {
     Busy,
     /// No ARB<n>.CSV (or no drive): nothing happens, no note.
     Missing,
-    /// The FPGA image is not this map's (no generator registers): nothing happens, the caller
-    /// says so.
+    /// The FPGA image is not this map's (no generator registers): nothing happens, the caller says
+    /// so.
     NoGenerator,
 }
 
@@ -130,8 +118,8 @@ pub enum Start {
 pub enum ArbPass {
     /// Idle, or a step done / a lend refused within the deadline.
     Pending,
-    /// Points 1..1023 written: the caller ends it with `finish` (point 0, settings, output on) or
-    /// `abort`.
+    /// Points 1..TABLE_LEN - 1 written: the caller ends it with `finish` (point 0, settings, output
+    /// on) or `abort`.
     Ready,
     /// The load failed (the job is idle): the note; the caller plays the previous shape / output
     /// state again when `ArbLoad::table_lost`.
@@ -193,8 +181,7 @@ impl ArbLoad {
     }
 
     /// The table of the last finished load (slot 0 = none), for the GEN screen's file preview. A
-    /// new load clears it with
-    /// its first table write.
+    /// new load clears it with its first table write.
     pub fn preview(&self) -> &TablePreview {
         &self.preview
     }
@@ -260,8 +247,8 @@ impl ArbLoad {
     }
 
     /// Load ARB<slot>.CSV (slot 1..8): Started = the file is read from the next poll on, the
-    /// generator untouched until
-    /// the file is known to be good. `table_lost`: the table was already lost before this request.
+    /// generator untouched until the file is known to be good. `table_lost`: the table was already
+    /// lost before this request.
     pub fn start<D: Lend>(&mut self, drive: &mut D, slot: u8, table_lost: bool) -> Start {
         if self.active() {
             return Start::Busy;

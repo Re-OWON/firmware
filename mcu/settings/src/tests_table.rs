@@ -420,7 +420,7 @@ fn a_broken_cluster_chain_is_left_and_the_file_gets_its_own_cluster() {
             let e = v.lookup(&mut d, PATH).unwrap().unwrap();
             v.check_file(&mut d, PATH, &e).unwrap();
             assert_eq!(others(&mut d), other, "{what}, {size} bytes");
-            // Every link of the old chain and every byte of its clusters is as before.
+            // Every link of the old chain and every byte of its clusters is unchanged.
             for &(c, next) in entries.iter().filter(|e| e.1 != 0) {
                 let pair = 0x40000 + usize::from(c) * 3 / 2;
                 let now = u16::from_le_bytes([d.d[pair], d.d[pair + 1]]) >> (c % 2 * 4) & 0xFFF;

@@ -1,25 +1,9 @@
 //! Reference waveforms R1 to R4 (Save -> Reference), host-testable: the slots' state machine over a
-//! lent drive and an FPGA bus, no hardware access of its own. Record +
-//! upload = fpgamap::refwave, the file SYSTEM/NREF.BIN = settings::nref, the shown state =
-//! scope_core::ref_shown (`RefIo::shown`, read by draw_screen), its FPGA-writing changes =
-//! `shown_write`.
-//! - Display (Reference > Display): runtime only. On = load the Target slot from NREF.BIN and
-//!   upload it into the FPGA REF RAM (`show_slot`); an empty / invalid slot leaves the bit 0, the
-//!   menu value back to Off and the info line "R<n>: No waveform saved". Off = one ref_show write,
-//!   no file access. Every slot Off at boot and at every FPGA image load (`image_loaded`). The menu
-//!   value always = the mask bit of Target (`sync_menu`).
-//! - Save: the trace of Source on the screen (TakeRunner::shown_spans, columns 0..299), with the
-//!   setup it was taken with -> one NREF.BIN cluster, then the same recall path as Display On for
-//!   that slot (no second upload path). A run in flight or without a trigger does not matter: its
-//!   frame is not on the screen. A save waits for a finished frame on its way to the screen (the
-//!   take-run loop does not start the next run meanwhile: `save_waiting`), at most SAVE_WAIT_MS.
-//! - No static REF word copy: the file is the copy; a SHADOW? compare borrows the take-run arena
-//!   for the shown slots' words (`ref_words_into_arena`).
-//!
-//! File access only through the lent MSC block (msc::Disk::lend: no host transfer in flight), as
-//! settings_io. Generic over the drive (`Lend`), the FPGA bus and the take run (`TakeRunView`)
-//! (host tests tests/refs.rs); fw ref_io.rs passes drive::Drive, FpgaBus, the fw TakeRunner, the
-//! read-out arbiter.
+//! lent drive and an FPGA bus, no hardware access of its own. Record and upload =
+//! `fpgamap::refwave`, the file SYSTEM/NREF.BIN = `settings::nref`, the shown state =
+//! `scope_core::ref_shown`. File access only through the lent MSC block (`Lend`). Generic over the
+//! drive, the FPGA bus and the take run (`TakeRunView`). Display and Save rules: README.md, section
+//! "refs".
 use fat::Sector;
 
 use fpgamap::refwave;
@@ -552,9 +536,8 @@ impl RefIo {
         Ok(refs)
     }
 
-    /// `REF?`: the shown mask, then per slot empty or its NREF.BIN header with the CRC-32 of the
-    /// 300 words in the file, up to the first failure. The fw formats `REF mask <hex>`, then per
-    /// slot
+    /// `REF?`: the shown mask, then per slot empty or its NREF.BIN header with the CRC32 of the 300
+    /// words in the file, up to the first failure. The fw formats `REF mask <hex>`, then per slot
     /// `[ R<n> -` | `R<n> format` | `R<n> lost` |
     /// `R<n> CH<s> range <r> tb <t> probe <p> crc <hex>]...`, then `[ ERR <why>]` from it.
     #[inline(never)]

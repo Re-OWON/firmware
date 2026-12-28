@@ -116,7 +116,7 @@ impl Unit {
         self.d.m.d[new.at as usize..][..11].copy_from_slice(&old.name);
         assert_ne!(self.file().1.cluster, old.cluster);
     }
-    /// The PC writes `copies` over the old file: entry and clusters as before.
+    /// The PC writes `copies` over the old file: entry and clusters stay the same.
     fn overwrite(&mut self, copies: &Copies) {
         for (at, copy) in self.copies_at().into_iter().zip(copies) {
             self.d.m.d[at as usize..][..SECTOR].copy_from_slice(copy);

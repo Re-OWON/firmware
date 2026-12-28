@@ -131,7 +131,7 @@ impl Disk for Flash {
     }
 }
 
-/// The record checksum as the journal's header describes it: CRC-32 over the FAT's checksum (0 for
+/// The record checksum as the journal's header describes it: CRC32 over the FAT's checksum (0 for
 /// the FAT itself), target, slot and image.
 fn record_crc(fat: u32, target: u32, slot: u32, image: &[u8]) -> u32 {
     crc32(crc32(crc32(fat, &target.to_le_bytes()), &slot.to_le_bytes()), image)

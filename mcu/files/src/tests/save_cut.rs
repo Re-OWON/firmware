@@ -81,9 +81,8 @@ fn a_save_cut_at_any_step_leaves_no_partial_file() {
 }
 
 /// A screenshot over an older picture. The drive after a power cut between any two passes: the
-/// older picture whole, then
-/// a file without a BMP header, then the new one whole. A cut the scope knows of removes the file
-/// in between.
+/// older picture whole, then a file without a BMP header, then the new one whole. A cut the scope
+/// knows of removes the file in between.
 #[test]
 fn a_cut_screenshot_leaves_the_older_picture_no_picture_or_the_new_one() {
     let len = fpgamap::glass::shot::FILE_BYTES;

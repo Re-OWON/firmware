@@ -9,7 +9,7 @@
 
 /// Bytes of the header.
 pub const LEN: usize = 32;
-/// Offset of the CRC-32 word inside the header.
+/// Offset of the CRC32 word inside the header.
 pub const CRC_AT: usize = 28;
 /// First word of the image: `b"RLDR"` little-endian with the top bit of its last byte set, so it is
 /// no 7-bit text (bytes 0x52 0x4C 0x44 0xD2).
@@ -36,8 +36,8 @@ mod at {
     pub const LOADER_VERSION: usize = 20;
 }
 
-/// The header as fields, without the CRC (the CRC is read and written on its own: the linker
-/// cannot know it and a starter checks it last).
+/// The header as fields, without the CRC (the CRC is read and written on its own: the linker cannot
+/// know it and a starter checks it last).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Header {
     /// Where the image is linked and must be placed.
@@ -94,11 +94,11 @@ pub enum Refusal {
     Length,
     /// The entry is inside the header, outside the image, or not a Thumb address.
     Entry,
-    /// The CRC-32 over the image differs from the header's.
+    /// The CRC32 over the image differs from the header's.
     Crc,
 }
 
-/// The header of a whole image in `image` that may be started, or why not. `crc32` is the CRC-32
+/// The header of a whole image in `image` that may be started, or why not. `crc32` is the CRC32
 /// (zlib form) of the caller. It runs over the image with the CRC word read as zero, so one pass
 /// covers the header fields and the code; the word is put back before the return.
 pub fn check(image: &mut [u8], mut crc32: impl FnMut(&[u8]) -> u32) -> Result<Header, Refusal> {

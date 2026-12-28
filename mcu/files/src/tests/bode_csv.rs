@@ -245,7 +245,7 @@ fn host_file(d: &mut Ram, name: &str, len: u32, fill: u8) {
     }
 }
 
-/// C28-1: a write that fails because the host changed the drive removes only this save's own file:
+/// A write that fails because the host changed the drive removes only this save's own file:
 /// the host replaced BODE.CSV (a file of its own under the name stays), or reformatted and wrote a
 /// BODE.CSV (same).
 #[test]
@@ -257,10 +257,10 @@ fn a_failed_write_never_removes_the_hosts_file() {
     });
 }
 
-/// C27-3 / C28-4: in the Free step `old` is freed only while this save's file is still on the
-/// drive. The host reformatted (the same geometry) and its files took the clusters of `old`; the
-/// host deleted the file and wrote its own BODE.CSV; the host replaced the file with one that
-/// reuses its slot. No live cluster is freed, nothing is written.
+/// In the Free step `old` is freed only while this save's file is still on the drive. The host
+/// reformatted (the same geometry) and its files took the clusters of `old`; the host deleted the
+/// file and wrote its own BODE.CSV; the host replaced the file with one that reuses its slot. No
+/// live cluster is freed, nothing is written.
 #[test]
 fn the_free_step_frees_no_live_cluster_after_a_host_change() {
     host_changes_mid_save(1, |d, old| {
@@ -277,8 +277,8 @@ fn the_free_step_frees_no_live_cluster_after_a_host_change() {
     });
 }
 
-/// C27-4: a refused request (an export runs: "Busy") leaves the running export as it was: its start
-/// time (the save deadline and the outcome's ms), its lend deadline, its name and step.
+/// A refused request (an export runs: "Busy") leaves the running export as it was: its start time
+/// (the save deadline and the outcome's ms), its lend deadline, its name and step.
 #[test]
 fn a_refused_request_leaves_the_running_export_as_it_was() {
     let (sw, hold) = swept(3, None);

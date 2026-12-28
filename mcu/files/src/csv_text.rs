@@ -1,13 +1,10 @@
 //! CSV export, Save -> File -> Wave csv: the source channel as one text file, one text format (the
 //! header `Csv::header`, rows by `Csv::row`), written front to back by one `RowCursor`; two sources
-//! of the codes: the display window (<= WIN_MAX points in RAM, `WindowRows`; sized first with
-//! `len`) and the whole record (depth K32 / K64, record held: 32768 / 65536 rows, read once through
-//! the FIFO by `RecordExport`, which opens the file with an upper bound `max_len`). A Peak-detect
-//! record gives two rows per pair in both paths, the minimum and then the maximum, and 'Time
-//! interval' is half the pair's time: where in its pair's time a peak was is not recorded, both
-//! rows lie in it. Layout kept compatible with the original firmware (CRLF, nine 'label,value'
-//! header lines, blank line, 'index,CHn_Voltage(V)', one row per point); decimals 2, more below
-//! 0.01 V per code.
+//! of the codes: the display window (`WindowRows`, sized first with `len`) and the whole record
+//! (depth K32 / K64, `RecordExport`, which opens the file with an upper bound `max_len`). A
+//! Peak-detect record gives two rows per pair, the minimum and then the maximum. Layout: CRLF, nine
+//! 'label,value' header lines, a blank line, 'index,CHn_Voltage(V)', one row per point. More in
+//! README.md, section "csv_text".
 
 use core::fmt::{self, Write};
 use scope_core::channel::ChannelId;
@@ -221,8 +218,8 @@ impl WindowRows {
     }
 
     /// An INTERP display window `win` as the raw samples its CSV holds: `n` PASS points from its
-    /// first sample (the v3 FPGA has no INTERP read-out); any other window is itself. The one
-    /// place the CSV window is built: `take_window` and `mask` both start from it.
+    /// first sample (the v3 FPGA has no INTERP read-out); any other window is itself. The one place
+    /// the CSV window is built: `take_window` and `mask` both start from it.
     fn raw_window(&self, win: &scope_core::window::Window) -> scope_core::window::Window {
         use scope_core::window::{Mode, Window};
         match win.mode {
@@ -231,8 +228,8 @@ impl WindowRows {
         }
     }
 
-    /// The window this CSV take is written with for display window `win`: itself, an INTERP
-    /// window as its raw samples (`raw_window`).
+    /// The window this CSV take is written with for display window `win`: itself, an INTERP window
+    /// as its raw samples (`raw_window`).
     pub fn take_window(&self, win: &scope_core::window::Window) -> scope_core::window::Window {
         self.raw_window(win)
     }
@@ -302,9 +299,9 @@ impl Write for RowBuf {
     }
 }
 
-/// How far one export file is written: the text goes out front to back, each byte formatted once,
-/// a row split at the end of a cluster carried into the next one. The codes of the rows come from
-/// the caller's iterator, one `next` per row in row order.
+/// How far one export file is written: the text goes out front to back, each byte formatted once, a
+/// row split at the end of a cluster carried into the next one. The codes of the rows come from the
+/// caller's iterator, one `next` per row in row order.
 pub(crate) struct RowCursor {
     dec: u32,
     header_bytes: u32,
@@ -428,8 +425,8 @@ fn sample_ps(acq: &scope_core::acq::Acq) -> u64 {
 /// The written samples [lo, hi) of a taken record: `part` = its written part at READY
 /// (`take::placed_part`, `Partial::samples`: a roll record = its last `Acq::roll_filled` samples, a
 /// deep record cut by a stop request = `window::cut_samples` clamped to the record, the rules of
-/// take::Plan::set_partial; every other record = all of it). PEAK: whole pairs
-/// (record sample 0 starts a (min, max) pair).
+/// take::Plan::set_partial; every other record = all of it). PEAK: whole pairs (record sample 0
+/// starts a (min, max) pair).
 pub fn record_part(acq: &scope_core::acq::Acq, part: scope_core::setup::Partial) -> (u32, u32) {
     let scope_core::window::Samples { lo, hi } = part.samples(acq);
     if acq.derive().peak_active() {
@@ -718,7 +715,7 @@ mod tests {
         assert!(!t.contains("V/A"), "{t}");
     }
 
-    /// Below 1 Hz in mHz with the digits of the screen; 0 and 1 Hz up as before.
+    /// Below 1 Hz in mHz with the digits of the screen; 0 Hz and 1 Hz and up are written in Hz.
     #[test]
     fn slow_frequencies_are_written_in_millihertz() {
         let text = |milli_hz| {
@@ -864,8 +861,8 @@ mod tests {
         assert_eq!(peak.valid_samples(&rows, 7, 0), &[] as &[i8]);
     }
 
-    /// A cut ZIP record's CSV keeps exactly the rows (one row = one (max, min) pair) whose
-    /// bin [first + r x zip, first + (r + 1) x zip) lies inside the written samples, over
+    /// A cut ZIP record's CSV keeps exactly the rows (one row = one (max, min) pair) whose bin
+    /// [first + r x zip, first + (r + 1) x zip) lies inside the written samples, over
     /// `window::zip_cut_cases` (every ZIP timebase of K32 DUAL / PEAK and K64 SINGLE, win_len 600
     /// and others, ends of every kind); the bin is tested against the written samples, not against
     /// `cut_mask`.
@@ -929,8 +926,7 @@ mod tests {
     }
 
     /// The cuts of one deep record in the three windows (centred, both `h_pos` ends): each row
-    /// whose read point reaches
-    /// outside the written part is code 127 and never reaches the text.
+    /// whose read point reaches outside the written part is code 127 and never reaches the text.
     fn cut_deep_record_in_every_window(a: &scope_core::acq::Acq, counts: &mut CutCounts) {
         use scope_core::window::{Mode, Window};
         let depth = i64::from(a.depth.samples());
@@ -940,8 +936,8 @@ mod tests {
         let wr = window_rows(a);
         let (lo_ps, hi_ps) = Window::h_range_ps(a);
         for win in [Window::of(a), Window::at(a, lo_ps), Window::at(a, hi_ps)] {
-            // read point j covers the record samples [s0(j), s1(j)): INTERP = the raw
-            // sample first + j
+            // read point j covers the record samples [s0(j), s1(j)): INTERP = the raw sample first
+            // + j
             let (first, n) = (i64::from(win.first()), wr.n as i64);
             let span = if let Mode::Interp(_) = win.mode { n } else { i64::from(win.span()) };
             let s0 = |j: i64| first + j * span / n;
@@ -970,8 +966,8 @@ mod tests {
                     let t = text(&base(kept));
                     assert!(!t.contains("5.08"), "{ctx}: stale row in the file");
                     let written = rows.iter().filter(|&&c| c == 1).count();
-                    // at most one written row (Peak detect: pair) dropped at each edge
-                    // (rounding of the point mask)
+                    // at most one written row (Peak detect: pair) dropped at each edge (rounding of
+                    // the point mask)
                     assert!(
                         kept.len() + if wr.peak { 4 } else { 2 } >= written || written == 0,
                         "{ctx}: {} of {written} kept",
@@ -1236,8 +1232,8 @@ mod tests {
 
     /// A complete K32 DUAL (CH2 source) and K64 SINGLE record: the clusters joined equal byte for
     /// byte the text of `Csv { samples }` over the record, rows = record length (SINGLE round the
-    /// whole ring: one less); 'Time interval' = 1 / rate; the FIFO words of
-    /// the rows once, two rows in a SINGLE word; one CMD_TAKE, one CMD_RELEASE, no CMD_REWINDOW.
+    /// whole ring: one less); 'Time interval' = 1 / rate; the FIFO words of the rows once, two rows
+    /// in a SINGLE word; one CMD_TAKE, one CMD_RELEASE, no CMD_REWINDOW.
     #[test]
     fn record_export_is_the_csv_text_of_the_record() {
         use scope_core::acq::{Acq, Depth};
@@ -1390,8 +1386,8 @@ mod tests {
     }
 
     /// A PEAK K32 record (PASS read = (min, max) pairs from record sample 0, PEAK bytes minimum
-    /// first, meas_stream::Timing::of) exports every sample, two rows per pair: rows =
-    /// depth, rows x 'Time interval' = the record time; a cut PEAK record keeps whole pairs.
+    /// first, meas_stream::Timing::of) exports every sample, two rows per pair: rows = depth, rows
+    /// x 'Time interval' = the record time; a cut PEAK record keeps whole pairs.
     #[test]
     fn record_export_peak_rows_are_min_and_max() {
         use scope_core::acq::{Acq, Depth};
@@ -1428,9 +1424,8 @@ mod tests {
             record_ps,
             "rows x interval = record time"
         );
-        // cut PEAK: [lo, hi) in whole pairs
-        // elements [lo, hi), the trigger element is 8192; without a trigger the record ends at its
-        // last element
+        // cut PEAK: [lo, hi) in whole pairs elements [lo, hi), the trigger element is 8192; without
+        // a trigger the record ends at its last element
         for (lo, hi, triggered) in
             [(6_050usize, 16_051usize, true), (16_284, 16_384, false), (0, 16_377, true)]
         {

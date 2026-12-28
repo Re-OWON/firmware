@@ -374,8 +374,8 @@ fn superfloppy_and_host_changes() {
     assert_eq!(m.writes.len(), n);
 }
 
-/// A mask with the Gain / Phase / Delay bits (12-14) survives the record unchanged; the old
-/// masks (bits 0-14) keep their types and bit 15 (Duty) is stored like any other.
+/// A mask with the Gain / Phase / Delay bits (12-14) survives the record unchanged; the old masks
+/// (bits 0-14) keep their types and bit 15 (Duty) is stored like any other.
 #[test]
 fn measures_mask_keeps_the_pair_type_bits() {
     let mut b = [0u8; SECTOR];
@@ -387,8 +387,8 @@ fn measures_mask_keeps_the_pair_type_bits() {
     }
 }
 
-/// A record that a load would reject (position past the span) is never written. A time base
-/// past the last step cannot be in a `Setup`; its stored byte is poked in
+/// A record that a load would reject (position past the span) is never written. A time base past
+/// the last step cannot be in a `Setup`; its stored byte is poked in
 /// `codec_round_trip_and_rejects`.
 #[test]
 fn save_refuses_an_invalid_record() {
@@ -646,8 +646,8 @@ fn plain_cal() -> scope_core::fe::Cal {
 
 /// The self-cal (and its BW cells) loads only against the master it was measured against; a changed
 /// master (one DAC table cell), an old format 1 "SCAL" block and a torn block read as no
-/// correction, the settings record itself loads as before, and a save binds the block to the
-/// Store's master.
+/// correction, the settings record itself still loads, and a save binds the block to the Store's
+/// master.
 #[test]
 fn selfcal_is_bound_to_its_master() {
     let mut cal = plain_cal();
@@ -860,9 +860,9 @@ fn stored_phase_of_the_period_or_more_is_absent() {
 /// The loaded configuration of the tests (image id 0xBE, build 0x06, image kind 0x05).
 const KEY: PhaseKey = PhaseKey { image: 0x53C3, build: 0x1A2B, kind: 1 };
 
-// The stored phase is used only on the configuration it was scanned on. Under the
-// id-only rule (before) `stored_phase_for` compared `key.image` alone: the build / kind tests then
-// got Stored(12).
+// The stored phase is used only on the configuration it was scanned on. Under the id-only rule
+// (before) `stored_phase_for` compared `key.image` alone: the build / kind tests then got
+// Stored(12).
 #[test]
 fn cap_phase_key_match_uses_the_stored_phase() {
     assert_eq!(stored_phase_for(Some(CapPhase { key: KEY, phase: 12 }), KEY), Stored::Match(12));
@@ -1028,8 +1028,8 @@ fn clear_one_slot_keeps_the_others() {
     fsck_clean("clear one", &m.d);
 }
 
-/// The newest copy does not check any more (the host rewrote the file in place): the save finds
-/// the file again and takes the slots from the copy that is valid now (never an empty slot set by
+/// The newest copy does not check any more (the host rewrote the file in place): the save finds the
+/// file again and takes the slots from the copy that is valid now (never an empty slot set by
 /// mistake).
 #[test]
 fn slots_survive_a_host_rewrite_of_the_newest_copy() {
@@ -1284,8 +1284,8 @@ fn record_with_fewer_menu_values_loads_and_the_next_save_widens_it() {
     assert_eq!(check::<M>(&b), None);
 }
 
-/// A record of VERSION 5 (the previous format) loads as the caller's defaults; the self-cal
-/// block of the same copy is kept.
+/// A record of VERSION 5 (the previous format) loads as the caller's defaults; the self-cal block
+/// of the same copy is kept.
 #[test]
 fn v5_record_loads_as_defaults_and_keeps_the_selfcal_block() {
     let mut s = saved(1);
@@ -1314,8 +1314,8 @@ fn serial_value_above_12_bits_is_rejected() {
     assert_eq!(decode_setup(&s), None);
 }
 
-/// Copy A of a NSETUP.BIN written by the build before the generator block (master 05c45d7ec encode,
-/// VERSION 6, M 37): seq 7, current = state(3), gen zero -12, S1 = state(1), S3 = state(5).
+/// Copy A of a NSETUP.BIN written by the build before the generator block (VERSION 6, M 37): seq 7,
+/// current = state(3), gen zero -12, S1 = state(1), S3 = state(5).
 const FIXTURE_V6: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../testdata/nsetup_v6_m37.bin");
 
 /// The saved generator: Square 12.345 kHz 1.5 Vpp.
@@ -1335,8 +1335,8 @@ fn checked_in_v6_record_loads_with_slots() {
 }
 
 /// The old record through the user's settings: the choices it holds come back byte for byte, the
-/// decode options it does not hold are the power-on word, and any decode word then stored
-/// survives save and load.
+/// decode options it does not hold are the power-on word, and any decode word then stored survives
+/// save and load.
 #[recorded::recorded("testdata/nsetup_v6_m37.bin")]
 #[test]
 fn checked_in_v6_record_round_trips_through_the_user_settings() {
@@ -1479,8 +1479,8 @@ fn gen_change_alone_arms_no_save() {
     let (mut st, _) = open_(&mut m, &mut buf, true).unwrap();
     let mut s = saved(1);
     assert!(st.save(&mut m, &mut buf, &DEF, &s, &SlotOp::Keep).unwrap());
-    // no save is armed (the caller saves only when `take` says so; `take` has no drive), so
-    // the drive stays as saved; a save of that state would write the generator block
+    // no save is armed (the caller saves only when `take` says so; `take` has no drive), so the
+    // drive stays as saved; a save of that state would write the generator block
     assert!(!s.take(state(1), gen_square()));
     assert!(s.take(state(2), gen_square()));
     assert!(st.save(&mut m, &mut buf, &DEF, &s, &SlotOp::Keep).unwrap());
