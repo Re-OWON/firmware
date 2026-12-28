@@ -1572,14 +1572,15 @@ test("a loader whose code changed refuses the bootloader", async () => {
 
 // ---------------------------------------------------------------- run
 const started = performance.now();
-let failures = 0;
+let failures = 0, ran = 0;
 for (const [name, fn] of CASES) {
   if (process.env.RL_PAGE_CASE && !name.includes(process.env.RL_PAGE_CASE)) continue;          // one case while debugging
   const t0 = performance.now();
+  ran++;
   try { await fn(); console.log(`ok   ${name.padEnd(64)} ${((performance.now() - t0) / 1000).toFixed(2)} s`); } catch (err) {
     failures++; console.log(`FAIL ${name}\n${err && err.stack || err}`);
   }
 }
 await unit.close();
-console.log(`ramloader_page_test: ${CASES.length - failures} of ${CASES.length} cases passed in ${((performance.now() - started) / 1000).toFixed(1)} s`);
-process.exit(failures ? 1 : 0);
+console.log(`ramloader_page_test: ${ran - failures} of ${ran} cases passed (${CASES.length} in the file) in ${((performance.now() - started) / 1000).toFixed(1)} s`);
+process.exit(failures || !ran ? 1 : 0);
