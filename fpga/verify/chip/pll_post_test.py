@@ -508,6 +508,13 @@ def bits_below_terms():
         STOCK_PLL0 + "stock tile x1y0 3 decode mismatches (bits unexplained)\n",),
          damage=replace(STOCK_DIR + "tiles/tiles.txt", ".tile x1y0 x mismatches=0",
                         ".tile x1y0 x mismatches=3"))
+    unlisted = replace(STOCK_DIR + "tiles/tiles.txt", ".tile x1y0 x mismatches=0\n", "")
+    case("tile of the factory image decoded, not listed", (
+        STOCK_PLL0 + "stock tile x1y0 is decoded, not in tiles.txt\n",), damage=unlisted)
+    # the decoder leaves a tile without a set bit out of both files
+    case("empty tile of the factory image", ("STOCK ok u_clocks.pll0",), forbid=(" FAIL",), rc=0,
+         damage=together(unlisted, edit(STOCK_DIR + "tiles/decoded.json",
+                                        lambda dec: dec.pop("x1y0"))))
 
 
 def oracle_differs():
