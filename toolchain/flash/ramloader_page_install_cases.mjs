@@ -585,9 +585,9 @@ test("battery: a lost link sends nothing more", async () => {
 });
 
 test("battery: a bootloader that is in the scope already does not bring back the value of Connect", async () => {
-  const boot = bootBlob(9000, 92), app = appBlob(30000, 91);
+  const boot = bootBlob(9000, 92), app = appBlob(30000, 91), fpga = fpgaBlob(20000, 93);
   const {rig, c} = await pageAfterCut({boot, app}, 2 * PIECE);
-  await chooseThese(c, {app});
+  await chooseThese(c, {app, fpga_a: fpga});
   ok(await rig.run(c.install()));
   ok(await rig.run(c.backupFolder(new MemDir())));
   await setBattery(3000);
@@ -659,4 +659,53 @@ test("unfinished: a STATUS without an answer after an install that went well: th
   await unit.fault("no_kind_faults");
   ok(await rig.run(c.connect()));
   assert.equal(RL.unfinishedText(c.state), "nothing");
+});
+
+// ---- the next step after a refusal for the battery
+
+const CHARGE = "The loader refused to write because the battery was too low: leave the scope connected until it is charged.";
+const BOOT_OWED = "The bootloader on the unit is not the file's, it may be half written: do not switch the unit off.";
+const nextText = (c) => RL.nextStep(c.state).text;
+
+test("battery low: the next step is to charge the connected scope, then Install; the sentence goes when Install is pressed again", async () => {
+  const {rig, c} = await pageWithLowBattery();
+  assert.equal((await rig.run(c.install())).text, TOO_LOW);
+  same(RL.nextStep(c.state), {id: "install", text: `${CHARGE} Then press Install again.`});
+  assert.equal(c.state.error.todo, nextText(c));
+  assert.equal(RL.blockedBy(c.state, "install"), null);
+  ok(await rig.run(c.readState()));
+  assert.ok(nextText(c).startsWith(CHARGE), "another action does not end it");
+  await setBattery(4000);
+  await unit.fault("stream_glitch", {command: "CHECK", offset: 0, mask: 1});
+  const again = c.install();
+  assert.equal(c.state.batteryLow, false, "gone at the press, not at the end");
+  assert.ok((await rig.run(again)).text.includes("CRC-32"));
+  assert.equal(nextText(c), "Press Install: the files are written and read back.", "another refusal says nothing about the battery");
+  ok(await rig.run(c.install()));
+  assert.equal(RL.nextStep(c.state).id, "done");
+});
+
+test("battery low: a bootloader that is owed keeps its warning in front", async () => {
+  const {rig, c, image} = await bootPage(5000, 44);
+  await unit.call({op: "model", set: {commit_fault: true}});
+  assert.equal((await rig.run(c.install())).ok, false);
+  await unit.call({op: "model", set: {commit_fault: false}});
+  await setBattery(3000);
+  ok(c.setBootConfirmed(true));
+  assert.equal((await rig.run(c.install())).text, TOO_LOW);
+  assert.deepEqual([c.state.afterCommit, c.state.link], [true, "connected"]);
+  assert.equal(nextText(c), `${BOOT_OWED} ${CHARGE} Confirm the risk of writing the bootloader, then press Install again.`);
+  await setBattery(4000);
+  ok(c.setBootConfirmed(true));
+  ok(await rig.run(c.install()));
+  assert.equal(await bytesOf("boot", 0, image.length), hex(image));
+});
+
+test("battery low: the refusal behind a written bootloader counts too", async () => {
+  const {rig, c} = await provenPage();
+  await chooseThese(c, {boot: bootBlob(9000, 92), app: appBlob(150000, 91), drive: blob(5000, 98)});
+  await unit.fault("battery_drop_in_write", {offset: 70 * PIECE, mv: 3000});
+  assert.ok((await rig.run(c.install())).text.includes("The battery is too low"));
+  assert.deepEqual([c.state.written.map((w) => w.area), c.state.unwritten, c.state.afterCommit], [["boot", "app"], "rest", false]);
+  assert.equal(nextText(c), `${CHARGE} Take a new backup into another folder, then press Install again.`);
 });

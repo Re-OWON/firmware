@@ -138,6 +138,7 @@ const NO_FIRMWARE = "The scope has a new bootloader but no complete firmware: do
 const NO_APP_CHOSEN = "The scope has no complete firmware: choose the update file REOWON.UPP or the file of the app.";
 const REST_NOT_CHOSEN = "The scope does not have every file of the install yet: choose the update file REOWON.UPP or the single files that are left.";
 const NEW_BACKUP_THEN_REST = "Take a new backup into another folder, then press Install: the rest is written.";
+const CHARGE_FIRST = "The loader refused to write because the battery was too low: leave the scope connected until it is charged.";
 const BACKUP_SENTENCE = {
   none: "Nothing is written before a backup of the unit has been read back from the disk and found equal: take a backup first, or load the folder of an earlier one.",
   saved: "The backup files are saved but not compared with the unit yet: choose the saved files again.",
@@ -205,8 +206,25 @@ function installStep(s) {
   }
   if (s.files.fpga_b && !s.unfreeze) return step("switch", FPGA_B_SWITCH);
   if (s.fileProblem) return step("fixFiles", s.fileProblem);
-  if (s.files.boot && !s.bootConfirmed) return step("confirmBoot", "Confirm the risk of writing the bootloader, then press Install.");
+  const press = s.batteryLow ? "press Install again" : "press Install";
+  if (s.files.boot && !s.bootConfirmed) return step("confirmBoot", `Confirm the risk of writing the bootloader, then ${press}.`);
+  if (s.batteryLow) return step("install", `Then ${press}.`);
   return step("install", s.unwritten ? "Press Install: the rest is written." : "Press Install: the files are written and read back.");
+}
+
+// The next thing on a scope whose loader answers: {id, text}, without the sentences that stand before it (nextStep).
+function loaderStep(s) {
+  const step = (id, text) => ({id, text});
+  if (unknownFlash(s)) return step("unknown", UNKNOWN_FLASH);
+  if (s.backup === "saved") return step("loadFiles", BACKUP_SENTENCE.saved);
+  if (s.backup !== "proven") {
+    if (s.afterCommit) return step("backup", "Take a new backup of the scope, or load the folder of an earlier one, then write the bootloader again.");
+    if (s.batteryLow && s.backup === "stale") return step("backup", "Take a new backup into another folder, then press Install again.");
+    return step("backup", s.unwritten ? NEW_BACKUP_THEN_REST : s.backup === "stale" ? BACKUP_SENTENCE.stale :
+      "Take a backup of the scope, or load the folder of an earlier one.");
+  }
+  if (s.afterCommit && !s.files.boot) return step("chooseBoot", "Choose the bootloader file again, then write it.");
+  return installStep(s);
 }
 
 // The one next thing the user does: {id, text}.
@@ -225,22 +243,8 @@ function nextStep(s) {
   if (s.link !== "connected") {
     return s.link === "lost" ? step("connect", LINK_LOST) : step("connect", "Connect the scope with the USB cable and switch it on, then press Connect.");
   }
-  if (s.afterCommit) {
-    const todo = (id, text) => step(id, `${BOOT_UNFINISHED_NOW} ${text}`);
-    if (unknownFlash(s)) return todo("unknown", UNKNOWN_FLASH);
-    if (s.backup === "saved") return todo("loadFiles", BACKUP_SENTENCE.saved);
-    if (s.backup !== "proven") return todo("backup", "Take a new backup of the scope, or load the folder of an earlier one, then write the bootloader again.");
-    if (!s.files.boot) return todo("chooseBoot", "Choose the bootloader file again, then write it.");
-    const {id, text} = installStep(s);
-    return todo(id, text);
-  }
-  if (unknownFlash(s)) return step("unknown", UNKNOWN_FLASH);
-  if (s.backup === "saved") return step("loadFiles", BACKUP_SENTENCE.saved);
-  if (s.backup !== "proven") {
-    return step("backup", s.unwritten ? NEW_BACKUP_THEN_REST : s.backup === "stale" ? BACKUP_SENTENCE.stale :
-      "Take a backup of the scope, or load the folder of an earlier one.");
-  }
-  return installStep(s);
+  const {id, text} = loaderStep(s);
+  return step(id, keepOn(s.batteryLow && !unknownFlash(s) ? `${CHARGE_FIRST} ${text}` : text));
 }
 
 // The areas that are not complete, as one text. The loader forgets its own list when it restarts, so what the page knows is added: a
@@ -261,8 +265,10 @@ function singleFilesLine(s) {
 }
 
 // ---------------------------------------------------------------- the controller
-// A lost link, also as the cause of the sentence that Session.update makes for a failure after the bootloader.
-const isLost = (err) => [err, err && err.cause].some((e) => e instanceof LinkLost || e instanceof SessionLost || e instanceof Interrupted);
+// The failure or its cause: Session.update makes a sentence of its own for a failure after the bootloader.
+const isOrCauseIs = (err, test) => [err, err && err.cause].some(test);
+const isLost = (err) => isOrCauseIs(err, (e) => e instanceof LinkLost || e instanceof SessionLost || e instanceof Interrupted);
+const isBatteryLow = (err) => isOrCauseIs(err, (e) => e instanceof Refused && REASONS[e.reason] === "BatteryLow");
 
 // What the page keeps of a unit whose link is gone.
 const AFTER_LINK_LOST = {link: "lost", backup: "none", unit: null};
@@ -290,7 +296,7 @@ const SWITCH_OFF_ON = "Switch the scope off and on: it then runs the new firmwar
    the loader; started: the loader runs, its port is not chosen yet), loaderFile ({name, length, fault: why it cannot be started, or null} or
    null), busy (null or the name of the running action), afterCommit
    (COMMIT sent, STATUS not read yet), unwritten (what an install still owes after its bootloader: null, "app" = the app and maybe more,
-   "rest" = other files), backup (none|saved|proven|stale), unfreeze, bootConfirmed, files {area: {name, length}}, upp ({name, areas} or null),
+   "rest" = other files), batteryLow (the loader refused a write for the battery; until Install is pressed again), backup (none|saved|proven|stale), unfreeze, bootConfirmed, files {area: {name, length}}, upp ({name, areas} or null),
    unit, status, progress ({what, area, done, total}; what "loader": lines of the loader file; "loader-wait": its port is waited for), message, error ({text, now, todo}), written (the areas of the last install), ended (the
    end sentence of an install or null), fileProblem (what is wrong with the chosen files, as far as the unit is known, or null). */
 class Controller {
@@ -299,7 +305,7 @@ class Controller {
     this.port = this.session = this.record = this.loaderImage = null; this.sources = {};
     // bootTry: the bootloader file of the running install; `found` = null, or {alone} when the unit had that bootloader already.
     this.pendingBoot = this.bootTry = null; this.afterBefore = false;
-    this.state = {serialSupported: !!serial, folderSupported: !!folderSupported, link: "none", loaderFile: null, busy: null, afterCommit: false, unwritten: null, backup: "none",
+    this.state = {serialSupported: !!serial, folderSupported: !!folderSupported, link: "none", loaderFile: null, busy: null, afterCommit: false, unwritten: null, batteryLow: false, backup: "none",
       unfreeze: false, bootConfirmed: false, files: {}, upp: null, unit: null, status: null, progress: null, message: null, error: null,
       written: [], ended: null, fileProblem: null};
   }
@@ -360,6 +366,7 @@ class Controller {
   // `after`: what the failed step leaves in the state; `told`: its own sentences for the error panel.
   failed(err, after = {}, told = {}) {
     const patch = {busy: null};
+    if (isBatteryLow(err)) patch.batteryLow = true;
     if (isLost(err)) Object.assign(patch, AFTER_LINK_LOST);
     if (err instanceof Refused) patch.afterCommit = this.afterBefore;       // refused: this step started no write of the bootloader
     if (err instanceof FirmwareMissing) patch.unwritten = err.area === "app" ? "app" : "rest";
@@ -631,8 +638,8 @@ class Controller {
   // ---- the one way to write: every chosen file in one session, the bootloader first
   install() {
     return this.act("install", async () => {
+      this.set({written: [], ended: null, batteryLow: false});
       const plan = this.buildPlan(), boot = plan.find((item) => item.area === "boot");
-      this.set({written: [], ended: null});
       const update = () => this.session.update(plan, this.state.unfreeze, (item) => this.areaWritten(item));
       if (boot) {
         this.bootTry = {name: this.state.files.boot.name, length: boot.data.length, crc: crc32(boot.data), withApp: plan.some((item) => item.area === "app"),
