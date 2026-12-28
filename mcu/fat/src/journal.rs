@@ -3,8 +3,8 @@
 //! stored in the unused flash between the partition table and the volume before the old content is
 //! erased, and `recover` (once at boot, before anything else reads or writes the drive) repeats an
 //! interrupted write. Layout, order of a write, rule and limits: section Journal of `README.md`.
-use crate::crc::crc32;
 use crate::{ATTR_DIR, ATTR_LFN, ATTR_VOLUME, Disk, ENTRY, Error, FREE, SECTOR, Sector, Volume};
+use crc32::crc32;
 
 const LOG: u32 = 0x1000;
 const RECORD: u32 = 16;

@@ -113,6 +113,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "crc32"
+version = "0.1.0"
+
+[[package]]
 name = "critical-section"
 version = "1.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -130,9 +134,9 @@ name = "drivers"
 version = "0.1.0"
 dependencies = [
  "cortex-m",
+ "crc32",
  "fat",
  "gd32f3",
- "scope-core",
  "sessionguard",
  "usb-device",
  "usbmsc",
@@ -194,11 +198,15 @@ checksum = "edd0f118536f44f5ccd48bcb8b111bdc3de888b58c74639dfb034a357d0f206d"
 [[package]]
 name = "fat"
 version = "0.1.0"
+dependencies = [
+ "crc32",
+]
 
 [[package]]
 name = "files"
 version = "0.1.0"
 dependencies = [
+ "crc32",
  "dmm",
  "fat",
  "fpga-model",
@@ -228,6 +236,7 @@ dependencies = [
 name = "fpgamap"
 version = "0.1.0"
 dependencies = [
+ "crc32",
  "fpga-model",
  "libm",
  "recorded",
@@ -280,6 +289,7 @@ dependencies = [
  "console",
  "cortex-m",
  "cortex-m-rt",
+ "crc32",
  "critical-section",
  "dmm",
  "drivers",
@@ -445,6 +455,7 @@ dependencies = [
 name = "scope-core"
 version = "0.1.0"
 dependencies = [
+ "crc32",
  "libm",
  "recorded",
  "regs",
@@ -477,6 +488,7 @@ version = "0.1.0"
 name = "settings"
 version = "0.1.0"
 dependencies = [
+ "crc32",
  "fat",
  "recorded",
  "scope-core",
@@ -514,6 +526,7 @@ dependencies = [
 name = "ui"
 version = "0.1.0"
 dependencies = [
+ "crc32",
  "dmm",
  "dump-collect",
  "embedded-graphics",

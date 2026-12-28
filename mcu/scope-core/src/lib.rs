@@ -21,7 +21,6 @@ pub mod autoset;
 pub mod bode;
 pub mod chan_math;
 pub mod channel;
-pub mod crc;
 pub mod decode;
 pub mod fe;
 pub mod fft;

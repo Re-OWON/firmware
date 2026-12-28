@@ -6,6 +6,7 @@ publish.workspace = true
 description = "Model and pure analysis of the HDS307S app, no bus access, no row address (generated field packers only)"
 
 [dependencies]
+crc32 = { path = "../crc32" }
 libm.workspace = true
 regs = { path = "../regs" }
 

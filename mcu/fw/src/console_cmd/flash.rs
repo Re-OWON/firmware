@@ -99,12 +99,7 @@ pub(crate) fn sread_reply(
         Some(flash) => match disk.lend(|block| {
             let data = &mut block[..console::SREAD_PAGE];
             flash.read(port, address, data).map(|()| {
-                out.say(sread(Sread::Page {
-                    sector,
-                    page,
-                    data,
-                    crc: scope_core::crc::crc32(0, data),
-                }));
+                out.say(sread(Sread::Page { sector, page, data, crc: crc32::crc32(0, data) }));
             })
         }) {
             None => out.say(sread(Sread::DriveBusy)),

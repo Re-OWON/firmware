@@ -2,10 +2,10 @@
 //! between them, in order. `PLANS` holds the recorded sequences as a CRC per kind, so a change of
 //! the plan's types that moves one write or one pop fails here, as does a moved compute step. A
 //! wanted change of the read-out changes the table.
+use crc32::crc32;
 use fpga_model::RegFile;
 use fpgamap::take::write_step;
 use scope_core::acq::{Acq, Depth};
-use scope_core::crc::crc32;
 use scope_core::readout::{Holder, ReadOut};
 use scope_core::setup::Setup;
 use scope_core::window::{Mode, Place, Samples, Window};

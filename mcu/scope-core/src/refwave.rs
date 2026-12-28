@@ -96,7 +96,7 @@ fn word_ok(w: u16) -> bool {
 
 #[cfg_attr(target_os = "none", optimize(size))] // off the hot path: size
 fn crc(b: &[u8]) -> u32 {
-    crate::crc::crc32(0, b)
+    crc32::crc32(0, b)
 }
 
 /// Why a cluster is not a valid record.
@@ -178,7 +178,7 @@ mod tests {
         assert_eq!(decode(&b), Some(info()));
         assert!(words(&b).eq(s.iter().map(|&x| word(x))));
         assert!(b[RECORD_LEN..].iter().all(|&x| x == 0xFF));
-        assert_eq!(words_crc(&b), crate::crc::crc32(0, &b[WORDS_AT..CRC_AT]));
+        assert_eq!(words_crc(&b), crc32::crc32(0, &b[WORDS_AT..CRC_AT]));
         // short span list: the rest EMPTY
         assert!(encode(&info(), &s[..10], &mut b));
         assert!(words(&b).skip(10).all(|w| w == EMPTY_RECORD_WORD));

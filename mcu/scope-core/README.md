@@ -14,8 +14,7 @@ Every `pub mod` of `src/lib.rs`; `decode` and `acq` have their own page. Private
   ([src/acq/README.md](src/acq/README.md))
 - `autoset`: the Autoset search; `bode`: the frequency-response sweep plan; `tone`: the single-bin
   DFT the sweep reads
-- `chan_math`: Math channel and low-pass; `channel`: the name of an input channel; `crc`: the one
-  `crc32`
+- `chan_math`: Math channel and low-pass; `channel`: the name of an input channel
 - `decode`: the serial decoders ([src/decode/README.md](src/decode/README.md))
 - `fe`: front end (range, coupling, offset, calibration); `half_gain`: gain ratio of the two ADC
   halves

@@ -12,6 +12,7 @@ scope-core = { path = "../scope-core" }
 fpga-model = { path = "../fpga-model", optional = true }
 
 [dev-dependencies]
+crc32 = { path = "../crc32" }
 # only the take-run tests use it (take_run_tests.rs)
 libm.workspace = true
 recorded = { path = "../testdata/recorded" }

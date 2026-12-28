@@ -143,7 +143,7 @@ mod tests {
         Header { link_addr: LINK_ADDR, entry_offset: 0x41, image_length: 256, loader_version: 7 };
 
     fn crc(bytes: &[u8]) -> u32 {
-        scope_core::crc::crc32(0, bytes)
+        crc32::crc32(0, bytes)
     }
 
     /// A 256-byte image with `header` and the CRC that fits its bytes.

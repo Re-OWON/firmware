@@ -7,6 +7,7 @@ description = "Saved settings of the HDS307S app: SYSTEM/NSETUP.BIN = 2 clusters
 
 [dependencies]
 fat = { path = "../fat" }
+crc32 = { path = "../crc32" }
 scope-core = { path = "../scope-core" }
 
 [dev-dependencies]

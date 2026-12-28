@@ -21,6 +21,7 @@ debug-cmds = []
 test-support = ["dmm/test-support"]
 
 [dev-dependencies]
+crc32 = { path = "../crc32" }
 # the integration tests (tests/) draw into `Image`, a `test-support` item (`cfg(test)` is the
 # crate's own tests only)
 ui = { path = ".", features = ["test-support"] }

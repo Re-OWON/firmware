@@ -290,8 +290,8 @@ fn a_target_outside_the_volume_is_never_written() {
     let mut results = Vec::new();
     for target in [v.root, 0, v.base, v.data + v.clusters * SECTOR as u32] {
         log[last..last + 4].copy_from_slice(&target.to_le_bytes());
-        let fat = crc::crc32(0, &c.sector(v.fat));
-        let crc = crc::crc32(crc::crc32(fat, &log[last..last + 8]), &c.sector(slot));
+        let fat = crc32::crc32(0, &c.sector(v.fat));
+        let crc = crc32::crc32(crc32::crc32(fat, &log[last..last + 8]), &c.sector(slot));
         log[last + 8..last + 12].copy_from_slice(&crc.to_le_bytes());
         log[last + 12..last + 16].fill(0xFF);
         let mut c = c.clone();
