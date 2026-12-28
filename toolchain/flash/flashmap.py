@@ -35,7 +35,7 @@ CALIBRATION = 0x0807D800
 # (that is APP_BASE)
 ORIGINAL_APP_BASE = 0x0800C800
 # the code of the known original bootloader from FLASH_BASE on and its CRC-32; ties:
-# mcu/boot/src/original_backup.rs CODE, KNOWN
+# ramloader/src/formats.rs ORIGINAL_CODE_BYTES, ORIGINAL_CODE_CRC
 ORIGINAL_CODE_BYTES, ORIGINAL_CODE_CRC = 0x8004, 0xD859BAE6
 
 

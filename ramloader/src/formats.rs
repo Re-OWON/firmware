@@ -1,7 +1,7 @@
 //! What the loader tells from the flash by form: the app record and its magic, the vectors of an
-//! app, the marker of our bootloader, and whose layout it is. Must agree with `boot::update`
-//! (MAGIC, `valid_app`), `boot::package::check_vectors`, `boot::layout` (BOOT_MARKER, `is_ours`)
-//! and `boot::original_backup` (CODE, KNOWN); a host test of the agreement compares them.
+//! app, the marker of our bootloader, and whose layout it is. Must agree with `boot::app` (`MAGIC`,
+//! `valid_app`, `vectors_ok`) and `boot::layout` (`BOOT_MARKER`, `BOOT_MARKER_AT`); the crate
+//! `loader-agreement` compares them. Whose layout it is, only the loader decides.
 
 use crate::crc::{self, CrcUnit};
 use crate::flash::BootFlash;

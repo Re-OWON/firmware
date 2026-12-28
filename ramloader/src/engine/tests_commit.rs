@@ -543,7 +543,7 @@ impl Swap {
         }
     }
 
-    /// The two spans `mcu/boot/src/swap.rs` names: from an erase of page 0 until its reset vector
+    /// The two spans `ramloader/src/swap.rs` names: from an erase of page 0 until its reset vector
     /// is written, once for the interim and once for the final content.
     fn in_a_span(&self, at: usize, torn: Torn) -> bool {
         let interim = 0..=2;
