@@ -27,13 +27,15 @@ module tb_readout;
     .fifo__valid(fifo_valid), .fifo__data(fifo_data), .fifo__pop(fifo_pop),
     .rd__valid(rd_valid), .rd__ready(rd_ready), .rd__addr(rd_addr), .rd__rvalid(rd_rvalid), .rd__rdata(rd_rdata));
   wire ready = status[`READY_BIT];
-  wire ends = cmd[`BIT_RELEASE] | cmd[`BIT_ARM] | cmd[`BIT_RUN_HOLD] | cmd[`BIT_TAKE];     // the ring goes back
+  // the ring goes back
+  wire ends = cmd[`BIT_RELEASE] | cmd[`BIT_ARM] | cmd[`BIT_RUN_HOLD] | cmd[`BIT_TAKE];
 
   // rules of every clock
   reg [`STATUS_W-1:0] held = 0;
   reg granted = 0;                              // the request has its record
   reg want_now = 0; reg [1:0] kind_now = 0;     // the ownership of the ring after the last step
-  reg ready_due = 0, pulse_before = 0;          // what `ready` must be in this clock; `record_ready` in the clock before
+  // what `ready` must be in this clock; `record_ready` in the clock before
+  reg ready_due = 0, pulse_before = 0;
   always @(negedge clk) begin
     if (want !== want_now) fail("want", want, want_now);
     if (want_now && kind !== kind_now) fail("kind", kind, kind_now);
