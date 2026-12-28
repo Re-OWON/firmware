@@ -491,8 +491,8 @@ fn sine_residual(lane: &[Span; SPAN_COLS], period: f64) -> f64 {
 /// to the nearest code (frontend `sample_path`). DC of the ADC code = -0.41 (the saved runs of both
 /// images give -0.40 and -0.44). Mean over 8 seeds x 20 settled frames, no noise and an ideal ADC
 /// (the saved frames of the unit: 0.37 cut off, 0.51-0.53 nearest). Measured: gain 1024 0.238, cut
-/// off 0.371, nearest 0.413 rows; the read-out of firmware d40d2d6e8 gives the same three numbers
-/// on the same records.
+/// off 0.371, nearest 0.413 rows; the read-out of the firmware gives the same three numbers on
+/// the same records.
 #[test]
 fn f5ets_residual_comes_from_the_gain_rounding() {
     let (acq, win) = setting(40, BOTH).expect("a CH1 + CH2 ratio 40 setting");

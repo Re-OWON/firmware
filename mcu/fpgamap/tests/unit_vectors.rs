@@ -1,9 +1,9 @@
-//! Records captured on the device, replayed as host vectors (every take-run record + result kept as
+//! Records captured on the unit, replayed as host vectors (every take-run record + result kept as
 //! a Rust host vector). Each `vectors/fft_*.txt` holds the RAW record of an FFT view run on the
-//! device, its view rows and, per row, the device's own CH2 spans + marker (`OWN`) and the FPGA
+//! unit, its view rows and, per row, the device's own CH2 spans + marker (`OWN`) and the FPGA
 //! composite (`FPGA`, stored reference, not asserted). Test: the host MCU path
-//! (`rows::mcu_spectrum` cols + `rows::spans_of` = fw take_run.rs) == OWN exact per row for
-//! `EXPECT same`; `EXPECT diff` = a run of an older FFT core (before the current pass 1 exponents,
+//! (`rows::mcu_spectrum` cols + `rows::spans_of` = the take run) == OWN exact per row for
+//! `EXPECT same`; `EXPECT diff` = a run recorded with an older FFT core (other pass 1 exponents,
 //! radix-4 stages and Q31 products), checked within a tolerance (marker equal, spans within
 //! OLD_CORE_MAX_STEP, at most OLD_CORE_FAR columns more than one step off).
 use scope_core::fft::Window;
@@ -13,10 +13,10 @@ use std::collections::HashMap;
 #[path = "../../scope-core/examples/fft_ref/rows.rs"]
 mod rows;
 
-/// The recorded device runs drew a Rect column 128 codes (6 dB) above the other windows; the view
-/// now draws one level at one row in every window (`fft::ZERO_DBFS_CODE`).
+/// The recorded runs drew a Rect column 128 codes (6 dB) above the other windows; the view
+/// draws one level at one row in every window (`fft::ZERO_DBFS_CODE`).
 const RECT_OLD_OFFSET: i16 = 128;
-/// The recorded runs clamped a flat-top column at -77.0 dBFS, 155 codes above today's floor of
+/// The recorded runs clamped a flat-top column at -77.0 dBFS, 155 codes above the floor of
 /// -84.3 dBFS.
 const FLATTOP_OLD_FLOOR: i16 = 155;
 
@@ -98,8 +98,8 @@ fn check_fft_vector(path: &str, text: &str) -> bool {
         }
         let host = rows::spans_of(&cols, f);
         let (h, o) = ((&*host.0, &*host.1), (&*own[name].0, &*own[name].1));
-        // flat top: the recorded level offset was fractional (1636.64 codes), today's is whole: one
-        // step of rounding
+        // flat top: the recorded level offset was fractional (1636.64 codes), the current one is
+        // whole: one step of rounding
         let equal =
             if matches!(win, Window::FlatTop) { spans_close(h, o, 0, 1).is_ok() } else { h == o };
         if !equal {

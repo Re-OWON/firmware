@@ -1,5 +1,4 @@
-//! The bus sequences of `scope_core::window` (the model and the pure parts are there; re-exported
-//! here).
+//! The bus sequences of `scope_core::window`; the model and the pure parts are in that module.
 use scope_core::window::*;
 
 use crate::{Bus, regs};
@@ -271,7 +270,7 @@ mod tests {
     }
 
     /// A hold with no DONE record takes nothing (answer at once); a DONE record, a running
-    /// acquisition or scan take as before.
+    /// acquisition or scan takes.
     #[test]
     fn take_record_skips_a_hold_without_record() {
         use regs::status::{DONE_ANY, STOPPED};

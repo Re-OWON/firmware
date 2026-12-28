@@ -18,10 +18,9 @@ fn phase_calibrate_settled() {
 #[test]
 fn phase_calibrate_takes_the_window_after_lane_a_when_it_is_the_shorter() {
     // lane b's zone at 24..=26: runs 2..23 (22 steps, after lane a's zone 60..1) and 27..59 (33
-    // steps). The longest-run
-    // rule took 43 (the window that draws CH2 one ADC sample ahead of CH1 on the unit); the scan
-    // takes 12, with
-    // the records of the default scan: the lanes' side costs no record
+    // steps). The longest-run rule took 43 (the window that draws CH2 one ADC sample ahead of CH1
+    // on the unit); the scan takes 12, with the records of the default scan: the lanes' side costs
+    // no record
     let mut e = eye(0, 0);
     e.zone_b = 24..=26;
     assert_eq!(
@@ -41,9 +40,8 @@ fn phase_calibrate_takes_the_window_after_lane_a_when_it_is_the_shorter() {
 
 #[test]
 fn phase_calibrate_waits_for_the_lanes_to_flip() {
-    // seen on the device after SLOT: CH2 not flipping for a while. Without the settle wait its zone
-    // 30..34 stays invisible and
-    // the run 2..59 gives 30, next to it.
+    // After a slot switch CH2 does not flip for a while. Without the settle wait its zone 30..34
+    // stays invisible and the run 2..59 gives 30, next to it.
     let mut e = eye(0, 50);
     assert_eq!(
         calibrate_short(&mut e, &mut test_claim(Scan), 10, &mut || {}),
@@ -125,8 +123,8 @@ fn phase_check_lane_stuck_negative_is_unproven() {
 }
 
 /// The phase that gave no verdict is reported inside 0..PERIOD: the stored phase 60 judges 60, 52
-/// and 4 (= 60 + 8
-/// wrapped, no bad zone of lane a); lane b stops flipping before the third.
+/// and 4 (= 60 + 8 wrapped, no bad zone of lane a);
+/// lane b stops flipping before the third.
 #[test]
 fn phase_check_void_phase_wraps_past_the_period() {
     let mut t = phase::Trace::default();
@@ -329,11 +327,9 @@ fn phase_calibrate_low_duty_lane_is_judged_over_records() {
 #[test]
 fn phase_centre_moves_a_lane_onto_the_flip() {
     // lane b at 2 negative samples per record (2 flipping words) at the scan setup's DAC 1000;
-    // every DAC code
-    // lower adds 20 flipping words (span 3000: 20 DAC codes per code of trace). Centring trims it
-    // down until >= 20 %
-    // of the 512 samples are negative (CENTRED 103); lane a (256) is left alone; the scan then
-    // finds the unit-eye centre in one attempt.
+    // every DAC code lower adds 20 flipping words (span 3000: 20 DAC codes per code of trace).
+    // Centring trims it down until >= 20 % of the 512 samples are negative (CENTRED 103); lane a
+    // (256) is left alone; the scan then finds the unit-eye centre in one attempt.
     let ofs = phase::Offsets { dac: [2000, 1000], span: [3000, 3000] };
     assert_eq!(
         (ofs.trimmed(Ch2, -1000), ofs.trimmed(Ch2, 500), ofs.trimmed(Ch1, 0)),
@@ -389,9 +385,8 @@ fn phase_centre_moves_a_lane_onto_the_flip() {
 }
 
 /// Overshoot of the centring: DAC 1000 reads all positive, 990 all negative, 995 half and half. The
-/// first step (-500
-/// milli-codes = DAC 990) overshoots, the second goes back by the halved step (+250): trim -250, in
-/// 2 steps.
+/// first step (-500 milli-codes = DAC 990) overshoots, the second goes back by the halved step
+/// (+250): trim -250, in 2 steps.
 #[test]
 fn phase_centre_halves_the_step_after_an_overshoot() {
     let ofs = phase::Offsets { dac: [2000, 1000], span: [3000, 3000] };
@@ -418,9 +413,8 @@ fn phase_centre_halves_the_step_after_an_overshoot() {
 #[test]
 fn phase_calibrate_logs_every_record_with_its_phase() {
     // per-lane scan log: every record reaches the log, settle records at FALLBACK, then each
-    // phase's
-    // discarded + judged record at that phase; lane b's negative count shows its side of GND (0
-    // while not flipping)
+    // phase's discarded + judged record at that phase; lane b's negative count shows its side of
+    // GND (0 while not flipping)
     let mut t = phase::Trace::default();
     let mut e = eye(0, 50);
     let mut log: Vec<(u8, [u16; 2])> = Vec::new();
@@ -442,10 +436,8 @@ fn phase_calibrate_logs_every_record_with_its_phase() {
 }
 
 /// Cold power-on model (unit): lane b sits off the flip until the centring trims it down 4 x 500
-/// milli-codes
-/// (DAC 1000 -> 960), every record costs 10 polls (cold records are slower). Centring = 5 x
-/// CENTRE_SETTLE records,
-/// settle SETTLED_RUN, 3 phases x 2 records: 86 records.
+/// milli-codes (DAC 1000 -> 960), every record costs 10 polls (cold records are slower). Centring =
+/// 5 x CENTRE_SETTLE records, settle SETTLED_RUN, 3 phases x 2 records: 86 records.
 fn cold_eye() -> (Eye, phase::Offsets) {
     let ofs = phase::Offsets { dac: [2000, 1000], span: [3000, 3000] };
     let mut e = eye(0, 0);
@@ -463,9 +455,8 @@ const COLD_VERDICT_POLLS: u32 = (phase::SETTLED_RUN + 6) * 10 + 1;
 #[test]
 fn phase_check_cold_centring_keeps_the_verdict_budget() {
     // One shared budget sized for settle + judge was spent by a 4-step centring -> Unproven
-    // (budget, void at
-    // the stored phase). Per-stage budgets: the centring has its own, the verdict still gets all of
-    // its polls.
+    // (budget, void at the stored phase). Per-stage budgets: the centring has its own, the verdict
+    // still gets all of its polls.
     let (mut e, ofs) = cold_eye();
     let mut t = phase::Trace::default();
     let budget =
@@ -526,9 +517,8 @@ fn phase_check_out_of_budget_stays_unproven() {
     assert_eq!(c, phase::Check::Unproven, "{t:?}");
     assert!(t.budget_out && t.void_phase.is_none(), "{t:?}");
     // the centring's budget runs out after 2 of its 4 steps: reported apart (centrebudget); lane b,
-    // still off the
-    // flip, never settles and the verdict budget ends the check: Unproven, bounded by centre +
-    // verdict polls
+    // still off the flip, never settles and the verdict budget ends the check: Unproven, bounded by
+    // centre + verdict polls
     let (mut e, ofs) = cold_eye();
     let budget =
         phase::CheckBudget { centre: 3 * phase::CENTRE_SETTLE * 10, verdict: COLD_VERDICT_POLLS };

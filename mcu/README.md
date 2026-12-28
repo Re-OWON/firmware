@@ -26,9 +26,9 @@ Cargo workspace `mcu/Cargo.toml` (embedded crates); `mcu/host` is a separate wor
 | crate | role | depends on | `no_std` | tested how |
 |---|---|---|---|---|
 | `fw` (`hds307s-fw`) | the firmware binary: boot, main loop, drivers (EXMC, USB composite, SPI flashes, DMA, keys, DMM UART), glue of all crates (the library crate `app` is named directly; the fw module of the main-loop passes is `src/pass/`) | all crates below | yes (binary) | builds for the target; on the unit; stack / fast-flash check |
-| `regs` | the FPGA register table (interface v3, docs/46) generated at build time from the FPGA map (`build.rs` -> `gen_regs.py`), plus `Bus` (one 16-bit register access), `Burst` (FIFO read into a slice) and `Reg32` | - | yes | host test of the generated table in `fpgamap` (`tests/readers.rs`, `src/tests.rs`) |
+| `regs` | the FPGA register table (interface v3, docs/46) generated at build time from the FPGA map (`build.rs` -> `gen_regs.py`), plus `Bus` (one 16-bit register access), `Burst` (FIFO read into a slice) and `Wide` (a register wider than 16 bit) | - | yes | host test of the generated table in `fpgamap` (`tests/readers.rs`, `src/tests.rs`) |
 | `scope-core` | model and pure analysis (settings, take plan, measurements, math, FFT, decode, autoset, generator model); no bus access, no row address; modules: `scope-core/README.md` | `libm` | yes | host tests per module (`cargo test -p scope-core`), test data below |
-| `fpgamap` | the FPGA side: the sequences over `Bus` (acquisition, front-end, take-run, spans, generator, overlay `glass`); re-exports `regs` and the Bus-free `scope-core` modules; details: `fpgamap/README.md` | `regs`, `scope-core`, `libm` | yes | host tests (`src/tests.rs` and per module, `tests/`), test data below |
+| `fpgamap` | the FPGA side: the sequences over `Bus` (acquisition, front-end, take-run, spans, generator, overlay `glass`); re-exports only `regs`, `Bus` and `Burst`, not the `scope-core` modules; details: `fpgamap/README.md` | `regs`, `scope-core`, `libm` | yes | host tests (`src/tests.rs` and per module, `tests/`), test data below |
 | `app` | application layer: key policy, SCPI command tree, the one `Command` -> `App::apply` path keys and SCPI share, the register-free pass logic; its `tests/mcu_arch.rs` runs the architecture gate; modules: `app/README.md` | `ui`, `fpgamap`, `scope-core`, `scpi`, `dmm` | yes | host tests |
 | `ui` | drawing only: 320 x 240 4 bpp overlay frame in FPGA upload order (`Frame`, implements `fpgamap::glass::BandFrame`), main screen, menus, cursors, GEN / DMM / About screens, `power_floor` (battery thresholds the screens show); writes no register | `fpgamap`, `scope-core`, `dmm` | yes | host tests |
 | `dump-collect` | the host side of the console dumps `FRAME?` and `SCREENSHOT` (the fw side is `fpgamap::glass::frame_dump` / `shot_stream`): line decoders and the collectors that check a whole dump; host only, never linked into the fw (used by `mcu/host` and as a `ui` dev-dependency) | `fpgamap`, `scope-core` | yes (alloc) | host tests; the round trips against the fw encoders are in `ui` (`frame_dump_tests`, `tests/display_mock.rs`) |
@@ -67,7 +67,7 @@ front-ends   keys (keypad + app::keyrep)   SCPI tree (scpi engine)   console par
 app          Command -> App::apply(cmd, ports); App = user / acquisition Setup, screen mode, last measurements,
              AUTO passes, Trigger Center wait, DMM request, GenSettings; controls, scpi_tree, scpi_link, keyrep, timers,
              low_battery, save_guard, loophold, scangate, diag, crash_record (host-tested)
-services     ui (draw only)   fpgamap: sequences over Bus (start, window, phase, front end, gen, image, glass) + pure analysis
+services     ui (draw only)   fpgamap: sequences over Bus (start, window, phase, front end, gen, image, glass)
              settings / fat, dmm, usbtmc, scpi, console (parse + reply text)
 tasks (fw)   TakeRunner (fpgamap::take_run + fw ARENA / FifoIo), Sweep, CsvIo, ShotIo, Saver, RefIo, ScreenWait, DmmLink: struct + poll
 drivers (fw) fpga_bus + dma, spi flashes, adc, keypad, usb (crate usbd), gpio, clocks, uptime

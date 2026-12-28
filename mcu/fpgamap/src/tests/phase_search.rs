@@ -41,9 +41,8 @@ fn phase_search_unit_eye() {
 #[test]
 fn phase_search_takes_the_run_after_lane_a_when_it_is_the_shorter() {
     // lane b's zone at 28: runs 1..27 (27 steps, starts after lane a's zone) and 29..59 (31 steps):
-    // the shorter is the
-    // pairing window (unit: lane a 60..0, lane b near 32; the longest-run rule took the other
-    // window: stored 46)
+    // the shorter is the pairing window (unit: lane a 60..0, lane b near 32; the longest-run rule
+    // took the other window: stored 46)
     assert_eq!(phase::search(zones(a_zone(0), |p| p == 28)), phase::Scan::Centre(14));
     // ... and the same with the zone of lane b widened to 3 phases
     assert_eq!(
@@ -90,8 +89,8 @@ fn phase_search_names_a_lane_from_one_zone() {
 }
 
 /// A phase bad on both lanes next to a zone of one lane: the run named by the lane's zone is taken
-/// at every offset,
-/// not the longer run 29..59 (31 steps; the other pairing window of CH1 and CH2, 8 ns apart).
+/// at every offset, not the longer run 29..59 (31 steps; the other pairing window of CH1 and CH2, 8
+/// ns apart).
 #[test]
 #[expect(
     clippy::type_complexity,
@@ -134,7 +133,7 @@ fn phase_search_both_lane_phases_beside_a_one_lane_zone() {
 
 #[test]
 fn phase_search_without_a_named_lane_takes_the_longest_run() {
-    // every bad phase bad on both lanes, or none bad: today's rule
+    // every bad phase bad on both lanes, or none bad: the longest run
     // run 33..31 wraps through 0
     assert_eq!(phase::search(|p| [p == 32; 2]), phase::Scan::Centre(0));
     // run 21..9 (53 long)

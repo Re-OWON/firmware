@@ -221,9 +221,8 @@ fn split_words(single: bool, words: &[u16], [a, b]: &mut [[u16; STAGE]; 2]) {
 /// Pops `count` points of the plan lanes `lanes` in one pass: `consume(lane, offset, points)` per
 /// piece and lane, one code per u16 (low byte). A channel gets its own points, `Lane::Math` the
 /// math codes of both (chan_math::PairStream::lane_b_pops; `math` None = the caller's error,
-/// checked before),
-/// `Lane::DecodePairs` the FIFO words (`word_pairs`). Pieces of <= STAGE points, of `Layout::Words`
-/// <= DMA_STAGE. Ok = `clock` cycles spent waiting for the burst.
+/// checked before), `Lane::DecodePairs` the FIFO words (`word_pairs`). Pieces of <= STAGE points,
+/// of `Layout::Words` <= DMA_STAGE. Ok = `clock` cycles spent waiting for the burst.
 #[inline(always)]
 pub(super) fn pop_each<T: Burst>(
     io: &mut T,

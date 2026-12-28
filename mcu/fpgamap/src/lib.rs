@@ -1,14 +1,10 @@
 //! The sequences over the FPGA register bus of the HDS307S app (`regs::Bus`): acquisition start /
-//! stop / take, window and front-end writes, the generator, events, phase scan, SPI1 image + write
-//! gate, the take-run step machine, span upload, CSV. `no_std`, host-testable. The register table +
-//! `Bus` / `Burst` are in `regs`; the model and the pure analysis (acq, fe, window, start::Setup,
-//! take plan, measurements, FFT, decode, ...) in `scope-core` (`scope_core::fft_mcu`,
-//! `scope_core::acq::Acq`, ...); a module that has both halves (acq, fe, window, start, take,
-//! spans, refwave) is a module of each crate with the same name: the model there, the bus part
-//! here.
-//! Host tests (cwd `mcu/`): `cargo test -p fpgamap --target
-//! x86_64-unknown-linux-gnu` (unit tests in src/tests.rs and the modules, device-record vectors in
-//! tests/unit_vectors.rs).
+//! stop / take, window and front-end writes, the generator, events, phase scan, SPI1 image and
+//! write gate, the take-run step machine, span upload. `no_std`, host-testable. The register
+//! table, `Bus` and `Burst` are in `regs`; the model and the pure analysis are in `scope-core`.
+//! A module here that writes the bus for a `scope-core` module of the same name (acq, fe, window,
+//! take, spans, refwave, gen; `start` for `scope_core::setup`) holds only the bus part.
+//! Host tests: see README.md.
 #![cfg_attr(not(test), no_std)]
 
 pub use regs::{self, Burst, Bus};

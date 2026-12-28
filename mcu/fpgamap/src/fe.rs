@@ -1,5 +1,4 @@
-//! The bus sequences of `scope_core::fe` (the model and the pure parts are there; re-exported
-//! here).
+//! The bus sequences of `scope_core::fe`; the model and the pure parts are in that module.
 use scope_core::channel::ChannelId;
 use scope_core::fe::*;
 

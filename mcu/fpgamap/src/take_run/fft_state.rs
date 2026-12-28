@@ -192,7 +192,7 @@ pub(super) fn fft_state(
 }
 
 /// `slot` (FFT or FFT_NEXT) = a new FftState, built in this own frame: `TakeRunner::start` stays <=
-/// 1 KB (stack_frames; two inlined `fft_state` temporaries made it 1060 B at e44d13658).
+/// 1 KB (the stack guard limit): two inlined `fft_state` temporaries would push its frame over.
 #[inline(never)]
 pub(super) fn install_state(
     slot: &mut Option<FftState>,

@@ -1,24 +1,10 @@
 //! The MCU's own model of the FPGA composite picture (no progress bar), used by `trace_compare`
 //! (the screenshot trace check) and the console take-run render; the screenshot BMP itself comes
-//! from the FPGA read-back through 0x60-0x64.
-//! Rules = fpga/hds307s/compose (graticule stage 0, layers stage 4 `picture`) and
-//! the compose rows 'layers under the key', 'graticule', 'live spans':
-//!
-//! overlay code != key -> its palette colour; key -> XY dot > CH1 span (palette 2, 0xC2) > CH2 span
-//! (palette 3, 0xC3; the FFT view is drawn in CH2) > REF > graticule > black.
-//!
-//! Graticule: frame cols 10/311 x rows 19..220 and rows 19/220 x cols 10..311 (0x4A69), 2-pixel
-//! frame ticks inside at 5-pixel pitch (cols 15..305, rows 24..214); grid lines every 25 (cols
-//! 35..285, rows 44..194), drawn as dots in palette 13 (0xCD) where a grid line meets a tick;
-//! centre axes 3 px wide (cols 159..161 / rows 118..120) with tick dots in palette 13. Priority:
-//! frame (+ frame ticks) > axis tick / dot.
-//!
-//! REF: record words of the slots (crate::refwave; the upload converts them to the
-//! layer's signed words), one colour for all slots (palette 12 = 0xB9F7, compose REF_COLOUR), every
-//! column 0..299 (an empty word never hits), hit rule scope_core::refwave::word_hit. Not drawn
-//! here: the XY plane (fw sets XY_ON, scope_core::window::Render::write); the FPGA composes it
-//! under the overlay and its screenshot read-back captures it (fpga/hds307s/compose), so a host
-//! re-render lacks it (TODO_later).
+//! from the FPGA read-back (registers 0x60-0x64). Layer order: overlay code (not the key) > XY dot
+//! > CH1 span > CH2 span > REF > graticule > black; the graticule geometry and the REF rule are in
+//! README.md. Not drawn here: the XY plane, which the FPGA composes under the overlay
+//! (fpga/hds307s/compose), so a host re-render lacks it (TODO: a host XY plane, when a test
+//! needs the full picture).
 
 use scope_core::refwave::SLOTS;
 use scope_core::spans::{SPAN_COLS, Span};

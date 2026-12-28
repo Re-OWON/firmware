@@ -1,27 +1,21 @@
 //! The FPGA image: which one is loaded (`Loaded`, `ImageState`), the rows it has (`has_row`), the
-//! layout of the configuration flash (SPI1), which the app only reads, and the reload
-//! trigger (`reload`). Bundle: one FPGA image + one app, always together. SPI1 layout: slot A = the
-//! one image at offset 0, configured by power-on (the FPGA multiboot notes: power-on always loads
-//! offset 0); the app performs no image switch at boot. Slot B (SLOT_B..SLOT_B_END) holds the
-//! failsafe image, reached on request only (the app never falls back to it by itself): console
-//! `RELOAD B`. No jump record of ours: nothing of ours writes the block 0x0D0000; a unit that got
-//! one from other firmware still carries it. Reload (the FPGA multiboot notes; own source
-//! fpga/hds307s/multiboot MultibootTrigger + EG_LOGIC_MBOOT): 0xBE = key, 1 ms, 0xBE = 0 (rebootn
-//! is a low pulse: the release gives the edge); reg 0x49 leaves 1 within LEAVE_MS and is 1 again
-//! for STABLE reads; the whole wait ends within RETURN_MS. The key picks the slot
-//! (regmap_v3.RELOAD_SLOTS: RELOAD_KEY = offset 0, RELOAD_KEY_B = SLOT_B); an image without the
-//! slot B key ignores it (NoTrigger).
+//! layout of the configuration flash (SPI1), which the app only reads, and the reload trigger
+//! (`reload`). One FPGA image and one app are always shipped together. Slot A (offset 0) is
+//! configured by power-on; slot B (SLOT_B..SLOT_B_END) holds the failsafe image, reached on
+//! request only (console `RELOAD B`), never by the app on its own. Nothing of ours writes the
+//! block 0x0D0000. The reload sequence and the SPI1 layout are described in README.md.
 
 use crate::Bus;
 
 pub use crate::regs::{BLOCK, PAGE, SLOT_A_END, SPI1_SIZE};
 /// First byte of slot B (the failsafe image, on request only, never loaded at boot) = the offset
-/// the image's slot B key reloads
-/// (regmap_v3.RELOAD_SLOTS, generated as regs::RELOAD_SLOT_B).
+/// the image's slot B key reloads (regmap_v3.RELOAD_SLOTS, generated as regs::RELOAD_SLOT_B).
 pub const SLOT_B: u32 = crate::regs::RELOAD_SLOT_B;
 /// End of slot B (exclusive) = the chip end.
 pub const SLOT_B_END: u32 = SPI1_SIZE;
+/// Longest wait, in ms, for reg 0x49 to leave 1 after the reload trigger.
 pub const LEAVE_MS: u32 = 200;
+/// Longest wait of a whole reload, in ms, until the image answers again.
 pub const RETURN_MS: u32 = 4000;
 /// Consecutive ready reads before the image counts as up.
 pub const STABLE: u32 = 20;
@@ -68,8 +62,8 @@ pub enum Reloaded {
 /// PB12-15 first (the FPGA multiboot notes).
 pub fn reload<B: Bus>(bus: &mut B, target: Target, wait_ms: &mut dyn FnMut()) -> Reloaded {
     // The first key selects the slot (the trigger fires only for the key of the slot already
-    // selected), the second fires; an image with the old one-write trigger fires on the first and
-    // ignores the second.
+    // selected), the second fires; an image whose trigger fires on a single write fires on the
+    // first and ignores the second.
     bus.write_reload(target.key());
     bus.write_reload(target.key());
     wait_ms();

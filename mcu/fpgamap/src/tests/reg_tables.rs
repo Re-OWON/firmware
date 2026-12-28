@@ -1,5 +1,5 @@
-//! Host tests of fpgamap: register map tables: Reg32 word order, front-end slices, start rows, unit
-//! test rows.
+//! Host tests of fpgamap: register map tables: the word order of a wide (`Wide`) register,
+//! front-end slices, start rows, unit test rows.
 use super::*;
 
 fn slice_mask(reg: u8) -> u16 {
@@ -107,9 +107,8 @@ fn wide_values_are_settings_rows() {
 }
 
 /// Unit test rows (generated from regmap_v3.TEST_ROWS): unique, by address, the revision row at
-/// 0x90, page 1
-/// (0x91-0x9F) in the debug and the unit image, every other one in the unit image only,
-/// none on a row the start writes.
+/// 0x90, page 1 (0x91-0x9F) in the debug and the unit image, every other one in the unit image
+/// only, none on a row the start writes.
 #[test]
 #[expect(
     clippy::assertions_on_constants,

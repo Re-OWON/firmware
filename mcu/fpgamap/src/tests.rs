@@ -1,15 +1,10 @@
-//! Crate-level host tests of fpgamap. This file keeps what several of them share (the recording
-//! register file `Rec`, the unit-eye model `Eye`, the scan helpers); the tests are one file per
-//! behaviour in tests/:
-//! - `reg_tables`: Reg32 word order, front-end slices, start rows, unit test rows;
-//! - `phase_search`, `phase_measure`, `phase_calibrate`, `phase_choice`, `phase_scan_setup`: the
-//!   capture phase (search over the clean zones, record measurement, scan / check / centring on
-//!   the `Eye` model, the stored-phase choice, the scan setup);
-//! - `image_gate`: scope features only on the image of this map, nothing written to another map;
-//! - `v3stim`: the register-write stimulus lists of the FPGA simulation (`v3stim_lists`);
-//! - `ui_lists`: the UI frame lists and their expected frames (fpga/verify/v3stim/v3/ui_*.lst);
-//! - `run_passes`, `screen_reads`, `table_preview`: run loop passes, SCPI screen points and the
-//!   screen wait, the generator table preview.
+//! Crate-level host tests of fpgamap: the shared test helpers (the recording register file `Rec`,
+//! the unit-eye model `Eye`, the scan helpers) and one file per behaviour in tests/: register
+//! tables (`reg_tables`, `Wide` word order), the capture phase (`phase_*`: search, measurement,
+//! scan / check / centring on the `Eye` model, stored-phase choice, scan setup), `image_gate`
+//! (scope features only on this register map), `v3stim` (the write lists of the FPGA simulation),
+//! `ui_lists` (UI frame lists and their expected frames), `run_passes`, `screen_reads`,
+//! `table_preview`.
 use super::*;
 use regs::addr::*;
 use regs::{SAMPLE_RELOAD, W_SLICES, WIDE_ROWS};

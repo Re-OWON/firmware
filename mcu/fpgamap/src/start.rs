@@ -1,5 +1,4 @@
-//! The bus sequences of `scope_core::setup` (the model and the pure parts are there; re-exported
-//! here).
+//! The bus sequences of `scope_core::setup`; the model and the pure parts are in that module.
 use scope_core::setup::*;
 
 use crate::WriteRegs;
@@ -16,7 +15,7 @@ use crate::{Bus, regs};
 mod cold;
 pub use cold::start_at_mean;
 
-/// A held record (roll review): stopped by the RUN/STOP key (`stopped`), or a finished Single or
+/// A held record: stopped by the RUN/STOP key (`stopped`), or a finished Single or
 /// segment sequence (`stops_by_itself`, the recorder holds after the last segment), and the FPGA
 /// status says stopped (`status` = register STATUS, the register map status [0]): no record is in
 /// flight any more (the record contract's stop rules). `stop` drops the record in flight
@@ -58,9 +57,8 @@ pub fn screen_take<B: Bus>(
 }
 
 /// The written part of the READY screen take (a roll, running or held: TAKE_LEN). None = the record
-/// has
-/// no trigger and its window was placed again (`take::placed_part`): wait for READY once more. `at`
-/// = `Setup::place` at the take.
+/// has no trigger and its window was placed again (`take::placed_part`): wait for READY once more.
+/// `at` = `Setup::place` at the take.
 pub fn screen_part<B: Bus>(
     bus: &mut B,
     setup: &Setup,
@@ -117,8 +115,7 @@ pub fn force<B: Bus>(bus: &mut B) {
 }
 
 /// RUN/STOP key, scope running -> stopped (manual 'Stop: stop collecting waveform data'): the
-/// read-out keeps serving the newest finished record (checked on the device with a register
-/// script).
+/// read-out keeps serving the newest finished record.
 ///
 /// Abandon form (`stop_abandons`): RUN 0, CMD_RUN_HOLD, STOP_REQ 1: `run` falls while there is no
 /// stop request, so the record in flight is dropped, also one that has its trigger; the STOP_REQ 1
@@ -160,12 +157,10 @@ pub fn resume<B: Bus>(bus: &mut B) {
 }
 
 /// RUN/STOP key (or a finished Single re-armed) on the shown setup `shown`: a held record whose
-/// split
-/// `split` (`RecordView::split`) is not that of h_pos (panned past its range) re-arms with the
-/// split of h_pos:
-/// the record shape (PRE, POST) of `shown`, then `resume` (CMD_ARM applies them). `split` follows.
-/// Segmented: SEG_SEL back to the newest segment of the new sequence (a step or a STOP moved it),
-/// as `start`.
+/// split `split` (`RecordView::split`) is not that of h_pos (panned past its range) re-arms with
+/// the split of h_pos: the record shape (PRE, POST) of `shown`, then `resume` (CMD_ARM applies
+/// them). `split` follows. Segmented: SEG_SEL back to the newest segment of the new sequence (a
+/// step or a STOP moved it), as `start`.
 pub fn resume_setup<B: Bus>(bus: &mut B, shown: &Setup, split: &mut i16) {
     resume_prepare(bus, shown, split);
     resume_segments(bus, shown.acq().derive().segments());
@@ -319,7 +314,7 @@ mod tests {
         }
     }
 
-    /// d2 re-review a held roll record (STOPPED, no DONE_ANY) is taken; a triggered hold with no
+    /// A held roll record (STOPPED, no DONE_ANY) is taken again; a triggered hold with no
     /// record is not.
     #[test]
     fn take_record_follows_the_roll_of_the_setup() {
@@ -946,9 +941,8 @@ mod tests {
     }
 
     /// STOP soon after the start of a roll: the read-out of the held record sends the points the
-    /// display
-    /// draws (`Partial::mask`), panned or not, and no stale code; a roll that filled its record
-    /// sends 600.
+    /// display draws (`Partial::mask`), panned or not, and no stale code; a roll that filled its
+    /// record sends 600.
     #[test]
     fn screen_readout_of_a_held_roll_is_what_the_display_draws() {
         use scope_core::{
