@@ -1,4 +1,4 @@
-"""Names and numbers for tb_restore.v, from the sources of the restore chip: writes OUT/restore.vh.
+"""Names and numbers for tb_restore.v, from the sources of the restore chip: writes restore.vh to OUT.
 Reads hds307s.restore (LEVELS), compose (scan), pads, regmap_v3; HDS_BUILD (environment) = the build
 word of the emitted chip. Exit codes: 0, or a Python error.
     python verify/restore/mk_restore_vh.py OUT          (from fpga/, a python with amaranth)"""
