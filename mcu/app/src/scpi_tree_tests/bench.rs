@@ -202,7 +202,7 @@ impl Bench {
             let Need::Record { ch } = need else {
                 match need {
                     Need::Record { .. } => unreachable!(),
-                    // fw wait_start: the table moves; the job re-decodes
+                    // fw pass_wait_start: the table moves; the job re-decodes
                     Need::Page { page, list } => {
                         self.suspensions += 1;
                         self.table_page = list.then_some(page);

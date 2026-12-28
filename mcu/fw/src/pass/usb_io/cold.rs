@@ -93,7 +93,7 @@ pub(super) fn usb_resume_read(
         usb.screen_wait.reply_done(); // the reply read the codes: the Screen claim's buffer is free
         scpi_after(usb, ui, acq, files, ms, hw);
         let fpga = &mut hw.fpga;
-        if let Some(ch) = wait_start(usb, ui, ms) {
+        if let Some(ch) = pass_wait_start(usb, ui, ms) {
             screen_start(fpga, acq, usb, ms, ch); // the next CHn? of the same message
         }
     }

@@ -42,7 +42,7 @@ pub struct Instrument {
     /// A `:MEASurement:CHn:GAIN? / PHASe? / DELay?` is asked since the last `*RST`: its one owner;
     /// the fw passes it to `App::tone_uhz`, which then bins the generator tone for the pair values.
     pub pair_asked: bool,
-    /// What a suspended query waits for (fw pass/usb_io.rs `wait_start`, `usb_resume_read`).
+    /// What a suspended query waits for (fw pass/usb_io.rs `pass_wait_start`, `usb_resume_read`).
     pub suspended: Suspended,
 }
 
