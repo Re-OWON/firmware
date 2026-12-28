@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import RL from "./rl_page_state.js";
 import {unhex, hex, bootBlob, fpgaBlob} from "./ramloader_page_rig.mjs";
-import {plain, raises, DATE, sessionOn, provenSession, fresh, test, same, webPort, webSession, PIECE, bytesOf, controllerOn, ok,
+import {plain, raises, DATE, sessionOn, provenSession, fresh, test, same, webPort, webSession, PIECE, bytesOf, controllerOn, unreadable, ok,
   blockedWith, unit, MemDir, newUnit, DRIVE, ORACLE} from "./ramloader_page_harness.mjs";
 
 // ---- wire (DONE 2: the two example frames; DONE 4: constants; DONE 5: REOWON.UPP)
@@ -323,8 +323,12 @@ test("controller: connecting reads the state of the unit; no port offered is one
   assert.deepEqual([c.state.link, c.state.busy, c.state.backup], ["none", null, "none"]);
   same(Object.keys(c.state.error), ["text", "now", "todo"]);
   assert.equal(c.state.error.todo, RL.nextStep(c.state).text);
+  assert.equal(c.state.error.now, "The page is not connected to the scope and no step is running.");
   rig.serial.offered = true;
   ok(await rig.run(c.connect()));
+  assert.equal((await c.chooseFile("app", unreadable("gone.bin"))).ok, false);
+  assert.equal(c.state.error.now, "The scope is still connected and no step is running.");
+  ok(await rig.run(c.readState()));
   assert.equal(c.state.link, "connected");
   assert.equal(c.state.error, null);
   assert.equal(c.state.unit.chipId, RL.hex8(c.session.hello.chipId));

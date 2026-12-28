@@ -340,7 +340,8 @@ class Controller {
         "The loader is running, but the bootloader on the unit is not the file's and may be half written. Do not switch the unit off.";
     }
     if (unwritten === "app") return NO_FIRMWARE;
-    return link === "lost" ? "The link to the scope is lost; the loader keeps what it has written so far." : "The scope is still connected and no step is running.";
+    if (link === "lost") return "The link to the scope is lost; the loader keeps what it has written so far.";
+    return this.port ? "The scope is still connected and no step is running." : "The page is not connected to the scope and no step is running.";
   }
 
   async closePort() {
