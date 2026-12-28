@@ -157,9 +157,9 @@ export const kindsSent = (rig) => rig.written.map((frame) => RL.KIND_NAMES[frame
 
 
 // ---- sentences that more than one file of cases compares
-export const SWITCHED = "Switch the scope off and on: it then runs the new firmware.";
 export const RESTARTED = "The scope restarted and runs the Re:OWON firmware. You can unplug it.";
-export const NO_FIRMWARE = "The scope has a new bootloader but no complete firmware: do not switch it off.";
+export const NO_FIRMWARE = "The scope has a new bootloader but no complete firmware: the scope may be switched off (it then starts our bootloader, " +
+  "which finds no app and waits in rescue mode).";
 export const REST_LEFT = "Take a new backup into another folder, then press Install: the rest is written.";
 
 // ---------------------------------------------------------------- run
