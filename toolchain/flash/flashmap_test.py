@@ -69,7 +69,7 @@ for page_start in range(C, E, P):
     for lo in (page_start, E - 4):
         assert not W(lo - P if lo - P >= 0 else 0, page_start + P, True) and not W(page_start, page_start + P, False)
 
-# rl_restore.js runs in the browser and cannot import flashmap.py: its copy of the stock app base equals ORIGINAL_APP_BASE.
+# The code in the browser cannot import this map: its copy of the original app base is equal.
 m = re.search(r'^const ORIGINAL = \{.*\bappAt: (0x[0-9A-Fa-f]+)\b', open(os.path.join(ROOT, 'toolchain/flash/rl_restore.js')).read(), re.M)
 assert m and int(m.group(1), 16) == flashmap.ORIGINAL_APP_BASE - flashmap.FLASH_BASE, 'rl_restore.js ORIGINAL.appAt != flashmap.ORIGINAL_APP_BASE'
 
