@@ -25,16 +25,16 @@ const BOOTLOADER_MAX = 0x5800;                                       // flashmap
 const APP_RECORD = {BYTES: 16, MAGIC: "ReOW", APP_MIN: 8};
 const FPGA_HEADER_BYTES = 0x40;                                      // what isOwnFpgaImage judges, from the start of an FPGA slot
 const RAM = {start: 0x20000000, end: 0x20010000};                    // the stack of an app starts in it
-const FIRST_INSTALL = (missing) => "This unit still has the original firmware: the loader writes only the first install, the bootloader and the app " +
+const FIRST_INSTALL = (missing) => "This scope still has the original firmware: the loader writes only the first install, the bootloader and the app " +
   `together. Give both files in one step, the app as its own file or in a REOWON.UPP${missing.length ? ` (missing now: ${missing.map((a) => AREA_LABEL[a]).join(", ")})` : ""}.`;
-const UNKNOWN_FLASH = "The loader finds neither our bootloader nor the original firmware in this unit's flash (it is erased, half written or another " +
-  "version), so it writes nothing: this program cannot repair that state yet. Leave the unit on USB power, take a backup to keep what is there, " +
+const UNKNOWN_FLASH = "The loader finds neither the Re:OWON bootloader nor the original firmware in this scope's flash (it is erased, half written or another " +
+  "version), so it writes nothing: this program cannot repair that state yet. Leave the scope on USB power, take a backup to keep what is there, " +
   "and ask for help with that folder and the backup you took before the install.";
 /* A failure behind a written bootloader: the loader takes the old backup no more, so a new one is the way on. The sentence of a battery
    refusal has an instruction of its own for a loader that still takes the old backup, so it is not repeated here. */
 const AFTER_BOOT_FAILED = (err, area) => {
   const battery = {low: "the battery is too low to write flash", unread: "the loader got no usable reading of the battery"}[err.battery];
-  const [why, take] = [battery || reasonOf(err), err.battery === "low" ? "Charge the unit, then take" : "Take"];
+  const [why, take] = [battery || reasonOf(err), err.battery === "low" ? "Charge the scope, then take" : "Take"];
   return `The bootloader is written and confirmed, but the next step failed: ${why}. Not every file is written yet: ${switchOffClause(area)}. ` +
     `${take} a new backup into another folder and write the files that are left.`;
 };
@@ -42,7 +42,7 @@ const NO_VERSION = "The loader's reply is not readable: this program and the loa
 
 /* What our bootloader starts when a part of the firmware is not whole, for the sentences that say whether the unit may be switched off: it
    never needs the unit to stay on, because it waits in rescue mode without an app. */
-const STARTS_WITHOUT = {app: "our bootloader, which finds no app and waits in rescue mode", fpga_a: "our firmware, without an image in FPGA slot A"};
+const STARTS_WITHOUT = {app: "the Re:OWON bootloader, which finds no app and waits in rescue mode", fpga_a: "the Re:OWON firmware, without an image in FPGA slot A"};
 // Whether the unit may be switched off while `area` is not whole, as a clause.
 const switchOffClause = (area) => area === "boot" ? "do not switch the scope off, it may not start again"
   : `the scope may be switched off${area in STARTS_WITHOUT ? ` (it then starts ${STARTS_WITHOUT[area]})` : ""}`;
@@ -249,10 +249,10 @@ class Session {
   async whatItHolds(bytes) {
     const manifest = readManifest(bytes);
     if (manifest === null) return "This folder already holds a backup, and its manifest.json is not readable";
-    if (!isOfUnit(manifest, this.hello)) return "This folder already holds a backup of another unit";
+    if (!isOfUnit(manifest, this.hello)) return "This folder already holds a backup of another scope";
     const stored = manifest.files["internal.bin"], now = await this.crc("internal", 0, this.hello.row("internal").length);
-    if (!stored || stored.crc32 !== hex8(now)) return "This folder already holds a backup of another state of this unit's flash, which may be the only good one";
-    return "This folder already holds a backup of this unit as it is now";
+    if (!stored || stored.crc32 !== hex8(now)) return "This folder already holds a backup of another state of this scope's flash, which may be the only good one";
+    return "This folder already holds a backup of this scope as it is now";
   }
 
   // The loader's CRC of a second read of each area must equal the CRC of the stored bytes; one difference leaves no manifest.
@@ -402,10 +402,10 @@ class Session {
     try { await this.ask("RESET"); } catch (err) {
       if (err instanceof LinkLost) return null;    // the reply is sent before the restart, but a cut link is what a restart looks like
       if (err instanceof SessionLost) {
-        throw new BootWritten("Every file is written and its CRC-32 is confirmed, but the loader lost the session at the restart: switch the unit off and on.");
+        throw new BootWritten("Every file is written and its CRC-32 is confirmed, but the loader lost the session at the restart: switch the scope off and on.");
       }
       if (!(err instanceof Refused)) throw err;
-      throw new BootWritten(`Every file is written and its CRC-32 is confirmed, but the loader did not restart the unit (${reasonOf(err)}): switch it off and on.`);
+      throw new BootWritten(`Every file is written and its CRC-32 is confirmed, but the loader did not restart the scope (${reasonOf(err)}): switch it off and on.`);
     }
     return null;
   }
@@ -469,12 +469,12 @@ class Session {
     const status = await this.status(writeDeadlineS(length, row.unitBytes));
     if (status.unfinished >> AREAS.boot & 1) {
       throw new Failure("The loader reports the bootloader unfinished after the confirmation (the flash did not take it). It is still running: " +
-        `do not restart the unit or switch it off, ${RUN_AGAIN}.`);
+        `do not restart the scope or switch it off, ${RUN_AGAIN}.`);
     }
     const got = await this.crc("boot", 0, length);
     if (got !== crc) {
       throw new Failure(`After the confirmation the loader's CRC-32 of the bootloader is ${hex8(got)}, not ${hex8(crc)}: the bootloader may be half ` +
-        `written or not written at all, so do not restart the unit or switch it off, ${RUN_AGAIN}.`);
+        `written or not written at all, so do not restart the scope or switch it off, ${RUN_AGAIN}.`);
     }
     this.installed = true;
     this.progress({what: "commit-confirmed"});
@@ -524,7 +524,7 @@ async function wholeBackup(files, where, expected = null) {
     if (!data || !want) throw new Failure(NO_BACKUP_FILES(where));
     const got = await describeFile(data);
     if (!sameFile(got, want)) throw new Failure(`The backup in ${where} is damaged: ${name} differs from its manifest. Take a new backup.`);
-    if (expected && !sameFile(got, expected[name])) throw new Failure(`The saved file ${name} is not the one just read from the unit: save the backup again.`);
+    if (expected && !sameFile(got, expected[name])) throw new Failure(`The saved file ${name} is not the one just read from the scope: save the backup again.`);
   }
   return manifest;
 }
@@ -532,7 +532,7 @@ async function wholeBackup(files, where, expected = null) {
 /* A whole backup against this unit; returns the CRC-32 of its internal flash file, which is what the loader is shown as proof. */
 async function verifyBackup(files, hello, where, expected = null) {
   const manifest = await wholeBackup(files, where, expected);
-  if (!isOfUnit(manifest, hello)) throw new Failure(`The backup in ${where} is of another unit: its chip and flash ids differ from this one's.`);
+  if (!isOfUnit(manifest, hello)) throw new Failure(`The backup in ${where} is of another scope: its chip and flash ids differ from this one's.`);
   if (manifest.files["internal.bin"].length !== hello.row("internal").length) {
     throw new Failure(`The backup in ${where} has another internal flash size than the loader reports.`);
   }
@@ -651,7 +651,7 @@ function checkAppFile(name, data, loadAddress, row) {
   const [stack, start] = data.length < 8 ? [0, 0] : [view(data).getUint32(0, true), view(data).getUint32(4, true)];
   const good = stack > RAM.start && stack <= RAM.end && stack % 4 === 0 && start % 2 === 1 && start >= row.start + 8 && start < row.start + data.length;
   if (!good) {
-    throw new Failure(`${name} is no app for this unit: it has neither the ${TOOL.PACKAGE_MAGIC} header of an update file nor the start of an app image. ` +
+    throw new Failure(`${name} is no app for this scope: it has neither the ${TOOL.PACKAGE_MAGIC} header of an update file nor the start of an app image. ` +
       "A REOWON.UPP of an old version looks like this: get the current file.");
   }
 }

@@ -181,13 +181,13 @@ const RLPage = (() => {
       el("section", {class: "panel notice", id: "progress", hidden: ""}, el("p", {"data-id": "progress"}),
         el("progress", {"data-id": "bar", max: "100", "aria-label": "Progress"})),
       el("section", {class: "panel error", id: "error", role: "alert", hidden: ""}, el("h2", {}, "This did not work"), el("p", {"data-id": "errorText"}),
-        el("dl", {class: "facts"}, el("dt", {}, "The unit now"), el("dd", {"data-id": "errorNow"}), el("dt", {"data-id": "errorTodoLabel"}, "What to do"), el("dd", {"data-id": "errorTodo"}))),
+        el("dl", {class: "facts"}, el("dt", {}, "The scope now"), el("dd", {"data-id": "errorNow"}), el("dt", {"data-id": "errorTodoLabel"}, "What to do"), el("dd", {"data-id": "errorTodo"}))),
       el("section", {class: "panel notice", id: "message", role: "status", hidden: ""}, el("p", {"data-id": "message"})));
   }
 
   function buildConnect() {
     const body = el("div", {},
-      el("p", {}, "Connect the scope with the USB cable and switch it on. Press Connect and choose the scope in the list of the browser."),
+      el("p", {}, "Connect the scope with the USB cable; if it is off, switch it on. Press Connect and choose the scope in the list of the browser."),
       el("div", {class: "row"}, el("span", {class: "pill", "data-id": "link"}), button("Connect", "connect", () => controller.connect())),
       el("ul", {class: "files"}, fileRow("release", "Release file (REOWON.UPP)", (file) => controller.chooseRelease(file), () => controller.removeRelease())),
       el("div", {class: "row"}, button("Start the loader", "startLoader", () => controller.startLoader())),

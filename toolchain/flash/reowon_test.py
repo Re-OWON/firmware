@@ -283,7 +283,7 @@ def test_install_on_the_original_firmware_writes_bootloader_app_and_slot_a_out_o
         assert [loader.model.executed[kind] for kind in ("PROOF", "COMMIT", "RESET")] == [1, 1, 1] and unit.layout() == "ours"
         holds(unit, parts)
         assert run.stdout.count("Wrote ") == 3 and run.stdout.endswith("the scope was restarted.\n") and "undefined" not in run.stdout, run.stdout
-        assert "do not switch the unit off" in run.stdout, run.stdout
+        assert "do not switch the scope off" in run.stdout, run.stdout
 
 
 def installed_again(loader, tmp, tool=None):
@@ -368,7 +368,9 @@ def test_app_missing_no_restart():
         (upp, _), backup = release(tmp), new_backup(loader, tmp)
         loader.on_reply = no_record
         run = reowon(loader, "install", upp, "--backup", backup)
-        one_sentence(run, "All files are written, but the scope was not restarted, because the app in it is missing or not whole: do not switch it off")
+        one_sentence(run, "All files are written, but the scope was not restarted, because the app in it is missing or not whole: "
+                     "the scope may be switched off (it then starts the Re:OWON bootloader, which finds no app and waits in rescue mode). "
+                     "Take a new backup into another folder and run the same command again with it.")
         assert run.stdout.count("Wrote ") == 3 and "RESET" not in loader.kinds, (run.stdout, loader.kinds[-5:])
 
 

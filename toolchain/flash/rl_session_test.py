@@ -281,7 +281,7 @@ def test_unknown_flash_is_read_only_and_says_so():
         files = small_install(tmp, 44)
         for fn in (lambda: core.plan(files), lambda: core.updateUnplanned(files), lambda: core.boot(files["boot"]),
                    lambda: core.write("app", files["app"])):
-            refused(fn, "neither our bootloader nor the original", "backup", "ask for help")
+            refused(fn, "neither the Re:OWON bootloader nor the original", "backup", "ask for help")
         assert core.ran("BOOT", "COMMIT", "PROOF", "CHECK") == [0] * 4
         refused(lambda: core.stream("BOOT", "boot", files["boot"]), "read only", kind="Refused")      # the loader's own rule
 
@@ -291,7 +291,7 @@ def test_second_boot_after_a_commit_fault_keeps_the_layout_of_the_start():
         core.proven(os.path.join(tmp, "b"))
         files = small_install(tmp, 61)
         core.model.commit_fault = True
-        refused(lambda: core.update(files, False), "unfinished", "do not restart the unit or switch it off")
+        refused(lambda: core.update(files, False), "unfinished", "do not restart the scope or switch it off")
         assert core.unit.layout() == "unknown" and core.model.unfinished == {"boot"} and core.ran("WRITE", "RESET") == [0, 0]
         core.model.commit_fault = False
         core.update(files, False)
@@ -385,7 +385,7 @@ def test_a_file_without_the_header_of_an_update_file_is_refused():
         files = {"boot": save(tmp, boot=boot_blob(5000, 73))["boot"], "app": old}
         before = Counter(core.model.executed)
         refused(lambda: core.uppAreas(old), "REOWON.UPP is no update file", "does not begin with " + R.PACKAGE_MAGIC.decode(), "old version")
-        refused(lambda: core.plan(files, False), "REOWON.UPP is no app for this unit", R.PACKAGE_MAGIC.decode(), "old version")
+        refused(lambda: core.plan(files, False), "REOWON.UPP is no app for this scope", R.PACKAGE_MAGIC.decode(), "old version")
         assert core.model.executed == before, core.model.executed
 
 
@@ -399,8 +399,8 @@ def test_a_folder_with_an_earlier_backup_is_refused_and_kept():
         with Core() as core:
             core.backup(folder)
             kept = {name: content(os.path.join(folder, name)) for name in os.listdir(folder)}
-            refused(lambda: core.backup(folder), "a backup of this unit as it is now", "choose another folder")
-        for unit, words in ((changed, "another state of this unit's flash, which may be the only good one"), (other, "a backup of another unit")):
+            refused(lambda: core.backup(folder), "a backup of this scope as it is now", "choose another folder")
+        for unit, words in ((changed, "another state of this scope's flash, which may be the only good one"), (other, "a backup of another scope")):
             with Core(unit) as core:
                 refused(lambda core=core: core.backup(folder), words, "nothing was written into it", "choose another folder")
                 assert core.ran("READ") == [0]
@@ -430,7 +430,7 @@ def test_a_backup_that_is_no_proof_of_this_unit():
             refused(lambda: core.update(files, False), "not ready", kind="Refused")        # no proof: the loader refuses the COMMIT itself
             assert core.model.erased == core.model.programmed == [] and core.ran("RESET") == [0]
         with Core(other) as core:
-            refused(lambda: core.prove(folder), "of another unit")
+            refused(lambda: core.prove(folder), "of another scope")
             assert core.ran("PROOF") == [0]
         with Core(changed) as core:
             refused(lambda: core.prove(folder), "another state", kind="Refused")
@@ -521,7 +521,7 @@ def test_link_cut_after_the_internal_flash_changed_asks_for_a_new_backup():
 
 
 def test_a_low_battery_behind_a_written_bootloader_reads_as_one_sequence():
-    """Charge the unit, then the new backup; a refusal before anything is written keeps the sentence of the loader's reason."""
+    """Charge the scope, then the new backup; a refusal before anything is written keeps the sentence of the loader's reason."""
     with tempfile.TemporaryDirectory() as tmp:
         files = small_install(tmp, 53)
         with Core(M.Unit.small("original")) as core:
@@ -534,13 +534,13 @@ def test_a_low_battery_behind_a_written_bootloader_reads_as_one_sequence():
                 return reply
             core.model.do_commit = commit_then_low_battery
             told = str(refused(lambda: core.update(files, False), "the next step failed: the battery is too low to write flash. Not every file"))
-            assert told.endswith("Charge the unit, then take a new backup into another folder and write the files that are left."), told
+            assert told.endswith("Charge the scope, then take a new backup into another folder and write the files that are left."), told
             assert "again" not in told and told.lower().count("charge") == 1, told
         with Core() as core:
             core.proven(os.path.join(tmp, "whole"))
             core.unit.battery_mv = 3000
             told = str(refused(lambda: core.update(files, False), kind="Refused"))
-            assert told == "The battery is too low to write flash: charge the unit and start again.", told
+            assert told == "The battery is too low to write flash: leave the scope on the charger, then start the step again.", told
 
 
 def test_no_battery_reading_behind_a_written_bootloader_asks_for_the_new_backup_alone():
@@ -603,7 +603,7 @@ def test_a_lost_link_behind_a_written_bootloader_gives_one_instruction():
 def test_faults_at_the_confirmation_stop_the_update():
     """The link goes before the loader took COMMIT, the loader restarts in its write, it never answers again: COMMIT is sent once, no other
     file is written, no restart."""
-    keep_on = "Do not restart the unit or switch it off"
+    keep_on = "Do not restart the scope or switch it off"
     with tempfile.TemporaryDirectory() as tmp:
         files = small_install(tmp, 22)
         for name, words, commits in (("cut", (keep_on[8:], "CRC-32 of the bootloader"), 0), ("restart_in_commit", (keep_on[8:], "half written"), 1),
@@ -621,7 +621,8 @@ def test_faults_at_the_confirmation_stop_the_update():
 
 
 def test_a_refused_restart_says_the_files_are_written():
-    for reason, words in (("WrongPhase", "is confirmed, but the loader did not restart the unit"), ("NeedHello", "the loader lost the session at the restart")):
+    for reason, words in (("WrongPhase", "is confirmed, but the loader did not restart the scope"),
+                          ("NeedHello", "the loader lost the session at the restart")):
         with tempfile.TemporaryDirectory() as tmp, Core() as core:
             core.proven(os.path.join(tmp, "b"))
             files = small_install(tmp, 25)

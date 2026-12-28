@@ -18,14 +18,14 @@ const NOT_PRESENT = (where, how) => `The backup in ${where} is not this scope's 
 // How the user of the command line tool gives a new backup; a page gives its own words for both.
 const TOOL_NEW_BACKUP = "take a new backup into another folder and name it with --backup";
 const toolAgain = (command) => `take a new backup into another folder and run '${command}' with it`;
-const RECORD_NOTE = (kept) => `The ${ORIGINAL.recordBytes} bytes at 0x0807CFF0 are not restored, they stay erased` +
-  (kept ? "; the backup holds other bytes there" : " as they are in the backup");
+const RECORD_NOTE = (kept) => `The last ${ORIGINAL.recordBytes} bytes of the app area stay erased` +
+  (kept ? "; the backup holds other bytes there, and they are not written" : ", as they are in the backup");
 
 // What can be judged without the scope: both backups whole, of one unit, and the first one with the original firmware in it.
 async function checkFiles(original, originalWhere, now, nowWhere) {
   const first = await wholeBackup(original, originalWhere), second = await wholeBackup(now, nowWhere);
   for (const id of ["chip_id", "jedec_drive", "jedec_fpga"]) {
-    if (first[id] !== second[id]) throw new Failure(`The backups in ${originalWhere} and ${nowWhere} are of two different units: nothing is written.`);
+    if (first[id] !== second[id]) throw new Failure(`The backups in ${originalWhere} and ${nowWhere} are of two different scopes: nothing is written.`);
   }
   const internal = original["internal.bin"];
   if (internal.length < ORIGINAL.recordAt + ORIGINAL.recordBytes) throw new Failure(NOT_ORIGINAL(originalWhere, "its internal flash file is too short"));
@@ -60,7 +60,7 @@ async function planRestore(session, original, originalWhere, now, nowWhere, newB
   const streams = streamsOf(original, hello), app = streams.find((stream) => stream.area === "app"), base = hello.row("app").start + app.start;
   if (!startsApp(app.data, base, app.data.length)) throw new Failure(NOT_ORIGINAL(originalWhere, `no app begins at 0x${hex8(base).toUpperCase()}`));
   const {batteryMv} = await session.status();
-  if (batteryMv < BATTERY_FLOOR_MV) throw new Failure(wire.refusalSentence(REASONS_BY_NAME.BatteryLow, 0, batteryMv));
+  if (batteryMv < BATTERY_FLOOR_MV) throw batteryStop(batteryMv);
   await session.link.requirePinnedImage();
   try { await session.prove(proof); } catch (err) {
     if (err instanceof Refused && REASONS[err.reason] === "CrcMismatch") throw new Failure(NOT_PRESENT(nowWhere, newBackup));
@@ -70,6 +70,10 @@ async function planRestore(session, original, originalWhere, now, nowWhere, newB
   return {streams, note: `${RECORD_NOTE(record.some((byte) => byte !== 0xFF))}.`};
 }
 const REASONS_BY_NAME = Object.fromEntries(Object.entries(REASONS).map(([code, name]) => [name, Number(code)]));
+
+// The stop for the battery before the first request that writes: the sentence and the field `battery` of the loader's own refusal (Refused).
+const batteryStop = (batteryMv) => Object.assign(new Failure(wire.refusalSentence(REASONS_BY_NAME.BatteryLow, 0, batteryMv)),
+  {battery: wire.batteryFault(REASONS_BY_NAME.BatteryLow, batteryMv)});
 
 const SWITCH = "Switch the scope off and on: it starts the original firmware.";
 
@@ -83,7 +87,7 @@ async function restore(session, plan, onWritten = () => {}) {
     }, `writing ${AREA_LABEL[area]}`, TOLD_BY_CALLER);                 // the state of the unit says how to go on
     onWritten({area, length: data.length, crc32: crc});
   }
-  return `The original firmware is written and the loader confirmed all three parts. ${plan.note} ${SWITCH}`;
+  return `The original firmware is written and the loader confirmed all three parts. ${SWITCH} ${plan.note}`;
 }
 
 /* What each of the three parts holds, judged from the flash as it is and from no earlier run: {fpga_a, app, boot}, each "ours", "original"
@@ -112,14 +116,14 @@ function stateSentence(state, again) {
   if (state.boot === "unknown") return UNKNOWN_FLASH;
   if (whole === "original") return `All three parts of the original firmware are in the flash. ${SWITCH}`;
   if (whole === "ours") {
-    return "Nothing of the original firmware is in the flash; the scope may be switched off (it then starts our firmware). To restore, " +
+    return "Nothing of the original firmware is in the flash; the scope may be switched off (it then starts the Re:OWON firmware). To restore, " +
       `${again.replace("a new backup into another folder", "a backup")}.`;
   }
   const holds = `With ${labels("original") || "nothing"} of the original firmware in the flash${labels("none") && `, ${labels("none")} unfinished`}`;
   if (state.boot !== "ours") return `${holds}: do not switch the scope off, it may not start again; leave it on USB power, ${again}.`;
   const starts = state.app !== "ours" ? STARTS_WITHOUT.app
     : state.fpga_a === "none" ? STARTS_WITHOUT.fpga_a
-    : "our firmware, with the image of the original firmware in FPGA slot A";
+    : "the Re:OWON firmware, with the image of the original firmware in FPGA slot A";
   return `${holds}: the scope may be switched off (it then starts ${starts}), but it is not restored yet; ${again}.`;
 }
 
@@ -135,8 +139,9 @@ async function readUnitState(session, again) {
   return {...state, sentence: stateSentence(state, again)};
 }
 
-// In the place of that state when the loader does not answer; `again` as in stateSentence, or nothing where the page tells the steps.
-const stateNotRead = (again) => `The state of the scope was not read: do not switch it off, start the loader again${again ? `, then ${again}` : ""}.`;
+/* In the place of that state when the loader does not answer; `again` as in stateSentence, or nothing where the page tells the steps. The
+   loader may still run on the scope, so it is only connected again: a new start of it needs the scope off. */
+const stateNotRead = (again) => `The state of the scope was not read: do not switch it off.${again ? ` Check the cable, then ${again}.` : ""}`;
 
 // The longest the loader is busy with one piece of a restore, which may erase a unit of FPGA slot A and compare the whole stream.
 const longestPieceS = (hello) => wire.replyDeadlineS(hello.row("fpga_a").length, hello.row("fpga_a").unitBytes);

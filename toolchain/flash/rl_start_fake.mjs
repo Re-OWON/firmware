@@ -41,7 +41,7 @@ export class FakeConsole {
   }
 
   async receive(ms) {
-    if (this.gone || (this.leaving && !this.out)) { this.gone = true; throw new LinkLost("The serial port was closed by the unit (EIO): check the cable."); }
+    if (this.gone || (this.leaving && !this.out)) { this.gone = true; throw new LinkLost("The serial port was closed by the scope (EIO): check the cable."); }
     if (this.whole || !this.out) this.clock.t += ms / 1000;
     const got = this.out;
     this.out = "";

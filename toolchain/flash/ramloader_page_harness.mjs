@@ -162,7 +162,7 @@ export async function provenPage(options = {}) {
 export const asked = async (rig) => ({executed: await unit.query("executed"), sent: rig.written.length, programmed: await unit.query("programmed")});
 
 // ---- RL-D10C in the page: COMMIT is never repeated in a new session, a lost link from COMMIT on goes one way, every WRITE piece has the erase deadline
-export const COMMIT_WORDS = ["CRC-32 of the bootloader", "do not restart the unit or switch it off"];
+export const COMMIT_WORDS = ["CRC-32 of the bootloader", "do not restart the scope or switch it off"];
 export async function bootPage(size, seed) {
   const page = await provenPage(), image = bootBlob(size, seed);
   await chooseToInstall(page.c, {boot: image});
@@ -174,7 +174,7 @@ export const kindsSent = (rig) => rig.written.map((frame) => RL.KIND_NAMES[frame
 
 // ---- sentences that more than one file of cases compares
 export const RESTARTED = "The scope restarted and runs the Re:OWON firmware. You can unplug it.";
-export const NO_FIRMWARE = "The scope has a new bootloader but no complete firmware: the scope may be switched off (it then starts our bootloader, " +
+export const NO_FIRMWARE = "The scope has the Re:OWON bootloader but no complete firmware: the scope may be switched off (it then starts the Re:OWON bootloader, " +
   "which finds no app and waits in rescue mode).";
 export const REST_LEFT = "Take a new backup into another folder, then press Install: the rest is written.";
 

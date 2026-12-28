@@ -20,8 +20,8 @@ const BUTTON = "Write the original firmware";
 const AGAIN = `take a new backup into another folder, then press ${BUTTON}.`;
 const NOT_FINISHED = "The way back is not finished.", KEEP_ON = "The way back is not finished: do not switch the scope off.";
 const LINK_LOST = "The link to the scope is lost: check the cable and connect again.";
-const LOADER_AGAIN = "Check the cable, press Connect and start the loader again.";
-const NOT_READ = "The state of the scope was not read: do not switch it off, start the loader again.";
+const LOADER_AGAIN = "Check the cable, then press Connect and choose the scope again.";
+const NOT_READ = "The state of the scope was not read: do not switch it off.";
 const NEXT = {
   app: "The scope runs the Re:OWON firmware. Choose the release file REOWON.UPP, then press Start the loader.",
   rescue: "The scope is in rescue mode. Choose the release file REOWON.UPP, then press Start the loader.",
@@ -30,12 +30,14 @@ const NEXT = {
   confirm: `Confirm the risk of writing the bootloader, then press ${BUTTON}.`,
   press: `Press ${BUTTON}: the rest is written.`,
 };
-const WRITTEN = "The original firmware is written and the loader confirmed all three parts. The 16 bytes at 0x0807CFF0 are not restored, they stay " +
-  "erased as they are in the backup. Switch the scope off and on: it starts the original firmware.";
+const WRITTEN = "The original firmware is written and the loader confirmed all three parts. Switch the scope off and on: it starts " +
+  "the original firmware. The last 16 bytes of the app area stay erased, as they are in the backup.";
 const RUNNING = "The original firmware is being written: leaving now, or unplugging the scope, can leave it unable to start.";
 const ORIGINAL_FIRMWARE = "This scope has the original firmware. The first install writes the bootloader and the firmware together.";
+const TOO_LOW = "The battery is too low to write flash: leave the scope on the charger, then start the step again.";
+const CHARGE = "The battery was too low to write flash: leave the scope connected until it is charged.";
 const NOTHING_WRITTEN = "Nothing was written to the flash.";
-const STALE = "The unit was written after this backup, so it no longer shows the unit as it is: take a new backup first.";
+const STALE = "The scope was written after this backup, so the backup no longer shows the scope as it is: take a new backup first.";
 
 const chips = () => Object.fromEntries(CHIPS.map((name) => [name, readFileSync(join(unit.dir, name))]));
 const folder = (name) => Object.assign(new MemDir(), {name});
@@ -161,9 +163,9 @@ const cutBehind = (area, offset) => (progress) => {
 };
 
 const STATE = {
-  fpga_a: "With nothing of the original firmware in the flash, FPGA slot A unfinished: the scope may be switched off (it then starts our firmware, without an image in FPGA " +
+  fpga_a: "With nothing of the original firmware in the flash, FPGA slot A unfinished: the scope may be switched off (it then starts the Re:OWON firmware, without an image in FPGA " +
     `slot A), but it is not restored yet; ${AGAIN}`,
-  app: "With FPGA slot A of the original firmware in the flash, the app unfinished: the scope may be switched off (it then starts our bootloader, which " +
+  app: "With FPGA slot A of the original firmware in the flash, the app unfinished: the scope may be switched off (it then starts the Re:OWON bootloader, which " +
     `finds no app and waits in rescue mode), but it is not restored yet; ${AGAIN}`,
   boot: "With FPGA slot A and the app of the original firmware in the flash, the bootloader unfinished: do not switch the scope off, it may not start " +
     `again; leave it on USB power, ${AGAIN}`,
@@ -206,7 +208,7 @@ CASES["restore: a cut in the app behind 0x3000: the scope waits in rescue mode, 
   same(await loaderAgain(rig, c, STARTERS.rescue, false), [`${KEEP_ON} ${NEXT.rescue}`, `${KEEP_ON} ${NEXT.started}`]);
   const half = chips(), before = writes(rig);
   const refused = await rig.run(c.loadFolder(present));
-  assert.match(refused.text, /^The loader's CRC-32 of the internal flash is [0-9a-f]{8}, not the one of the stored backup: the backup is of another state of the unit, take a new one\.$/);
+  assert.match(refused.text, /^The loader's CRC-32 of the internal flash is [0-9a-f]{8}, not the one of the stored backup: the backup is of another state of the scope, take a new one\.$/);
   same([c.state.backup, c.state.error, c.state.restore.original], ["none", {text: refused.text, now: STATE.app, todo: `${prefix} ${NEXT.backup}`}, {name: "before-the-install"}]);
   same(await c.restoreOriginal(), {ok: false, blocked: true, text: RL.BACKUP_SENTENCE.none});
   assert.equal(writes(rig), before);
@@ -265,10 +267,50 @@ CASES[SECOND_STOP] = async (core) => {
   ok(c.setRestoreConfirmed(true));
   await unit.call({op: "unit", set: {battery_mv: 3499}});
   const before = writes(rig), half = chips(), {text} = await rig.run(c.restoreOriginal());
-  assert.equal(text, "The battery is too low to write flash: charge the unit and start again.");
-  same(c.state.error, {text, now: STATE.app, todo: `${prefix} ${NEXT.confirm}`});
+  assert.equal(text, TOO_LOW);
+  same(c.state.error, {text, now: STATE.app, todo: `${prefix} ${CHARGE} ${NEXT.confirm}`});
+  assert.equal(banner(c), c.state.error.todo);
   same([writes(rig), c.state.restore.begun, c.state.backup, c.core.leaveWarning(c.state)], [before, true, "proven", STATE.app]);
   for (const name of CHIPS) assert.ok(chips()[name].equals(half[name]), `${name} was written`);
+};
+
+// The battery falls behind the CHECK of `area`: the loader refuses the first piece of its WRITE.
+const batteryFallsBefore = (area) => (progress) => {
+  if (progress && progress.what === "check" && progress.area === area && progress.done === progress.total) unit.call({op: "unit", set: {battery_mv: 3000}});
+};
+async function batteryRefusal(area, core) {
+  const page = await readyPage(core), {rig, c} = page;
+  c.atProgress = batteryFallsBefore(area);
+  const {text} = await rig.run(c.restoreOriginal());
+  c.atProgress = null;
+  assert.equal(text, TOO_LOW);
+  same([c.state.link, c.state.backup, c.state.batteryLow, c.state.error.todo], ["connected", "stale", true, banner(c)]);
+  return page;
+}
+// Charged, a new backup, the press: the sentence of the battery goes at the press.
+async function chargedAgain({rig, c, start}) {
+  await unit.call({op: "unit", set: {battery_mv: 4000}});
+  ok(await rig.run(c.backupFolder(folder("charged"))));
+  ok(c.setRestoreConfirmed(true));
+  const again = c.restoreOriginal();
+  assert.equal(c.state.batteryLow, false, "gone at the press, not at the end");
+  ok(await rig.run(again));
+  endedAt(c, start);
+}
+
+const LOW_BEGUN = "restore: the loader refuses the app for a low battery: the next step is to charge the connected scope, then a new backup";
+CASES[LOW_BEGUN] = async (core) => {
+  const page = await batteryRefusal("app", core), {c} = page;
+  same([c.state.restore.begun, banner(c)], [true, `${NOT_FINISHED} ${CHARGE} ${NEXT.backup}`]);
+  await chargedAgain(page);
+};
+
+const LOW_FIRST = "restore: the loader refuses the first write of the way back for a low battery: the next step names the button of the way back, not Install";
+CASES[LOW_FIRST] = async (core) => {
+  const page = await batteryRefusal("fpga_a", core), {c} = page;
+  same([c.state.restore.begun, c.state.error.now], [false, NOTHING_WRITTEN]);
+  assert.equal(banner(c), `${CHARGE} Take a new backup into another folder, then press ${BUTTON}.`);
+  await chargedAgain(page);
 };
 
 // The loader asks for another offset again and again, its stream stays open (it refuses CRC then) and the link is up.
@@ -335,7 +377,7 @@ const GATES = {
     await unit.call({op: "model", set: {commit_fault: true}});
     assert.equal((await rig.run(c.install())).ok, false);
     same([c.state.link, c.state.afterCommit], ["connected", true]);
-    await refusedBy(rig, c, "The bootloader on the unit is not finished: write the bootloader again first, and do not switch the unit off.");
+    await refusedBy(rig, c, "The bootloader on the scope is not finished: write the bootloader again first, and do not switch the scope off.");
   },
   "restore gate: no original backup is chosen, also after Remove": async () => {
     const {rig, c} = await readyPage();
@@ -389,7 +431,8 @@ async function refusedUnwritten(page, sentence) {
 CASES["restore refused: the battery is under 3500 mV"] = async () => {
   const page = await readyPage();
   await unit.call({op: "unit", set: {battery_mv: 3499}});
-  await refusedUnwritten(page, "The battery is too low to write flash: charge the unit and start again.");
+  await refusedUnwritten(page, TOO_LOW);
+  assert.equal(banner(page.c), `${CHARGE} ${NEXT.confirm}`);
 };
 
 CASES["restore refused: the original backup is of another unit"] = async () => {
@@ -398,7 +441,7 @@ CASES["restore refused: the original backup is of another unit"] = async () => {
   for (const [name, data] of original.files) foreign.files.set(name, name === "manifest.json" ? new TextEncoder().encode(JSON.stringify(manifest)) : data);
   ok(await rig.run(c.chooseOriginalFolder(foreign)));
   ok(c.setRestoreConfirmed(true));
-  await refusedUnwritten(page, "The backups in the folder of the original backup and the folder of step 2 are of two different units: nothing is written.");
+  await refusedUnwritten(page, "The backups in the folder of the original backup and the folder of step 2 are of two different scopes: nothing is written.");
 };
 
 CASES["restore refused: the original backup holds our bootloader"] = async () => {

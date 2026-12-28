@@ -255,9 +255,9 @@ const COMMAND_CASES = {
       "Starter: the app, port /dev/ttyACM0. Expected time: transfer about 0 s (a planning figure of 0.03 s per line, not measured), then up to 20 s for the loader's port."});
     assert.match((await dry(row(RESCUE_PATH, "1237"))).said, /Starter: the rescue, port \/dev\/ttyACM2\./);
     const refused = async (words, ...ports) => { const got = await dry(...ports); assert.equal(got.code, 1); assert.ok(got.complained.startsWith(words), got.complained); };
-    await refused("No console port of the app was found: connect the unit with the app running, or name it with --console.");
+    await refused("No console port of the app was found: connect the scope with the app running, or name it with --console.");
     await refused("More than one console port of the app was found", row("/dev/a", "1235"), row("/dev/b", "1235"));
-    await refused("More than one serial port of the rescue was found: connect one unit in rescue mode, or name the port with --console.",
+    await refused("More than one serial port of the rescue was found: connect one scope in rescue mode, or name the port with --console.",
       row("/dev/a", "1237"), row("/dev/b", "1237"));
     const bad = await command(["start", files.bad, "--dry"], [row(APP_PATH, "1235")], files.startBad);
     assert.ok(bad.code === 1 && bad.said === "" && bad.complained.includes("not a loader image"));
@@ -293,7 +293,7 @@ const COMMAND_CASES = {
     const closed = {list: async () => [row(APP_PATH, "1235")], open: async () => { throw new Error("Permission denied"); }}, said = [];
     assert.equal(await startCommand(["start", files.good], {binding: closed, say: (text) => said.push(text), complain: (text) => said.push(text)}), 1);
     assert.deepEqual(said, ["The console of the app cannot be opened (The serial port cannot be opened (Permission denied).".replace(/\.$/, "") +
-      "): connect the unit with the app running or in rescue mode, or name the port with --console."]);
+      "): connect the scope with the app running or in rescue mode, or name the port with --console."]);
     const two = await command(["start", files.good], [row("/dev/a", "1237"), row("/dev/b", "1237")]);
     assert.ok(two.code === 1 && two.complained.startsWith("More than one serial port of the rescue"), two.complained);
   },

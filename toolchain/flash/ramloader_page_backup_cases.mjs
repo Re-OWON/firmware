@@ -85,7 +85,7 @@ test("controller: no write before a proven backup; a saved backup is proven only
   ok(await rig.run(c.backupDownload()));
   assert.equal(c.state.backup, "saved");
   assert.deepEqual(c.downloads.map(([name]) => name), [...RL.TOOL.BACKUP_FILES.map(([name]) => name), "manifest.json"]);
-  blockedWith(await c.install(), "not compared with the unit yet");
+  blockedWith(await c.install(), "not compared with the scope yet");
   assert.equal((await unit.query("executed")).PROOF, undefined);
   const saved = c.downloads.map(([name, data]) => fileOf(name, data)), wrong = saved.map((f) => f.name === "drive.bin" ? fileOf(f.name, blob(10)) : f);
   assert.equal((await rig.run(c.loadFiles(wrong))).ok, false);
@@ -114,7 +114,7 @@ test("controller: a backup of another unit or a folder with no manifest is never
   const foreign = new MemDir();
   for (const [name, data] of dir.files) foreign.files.set(name, name === "manifest.json" ? new TextEncoder().encode(JSON.stringify(manifest)) : data);
   assert.equal((await rig.run(c.loadFolder(foreign))).ok, false);
-  assert.ok(c.state.error.text.includes("another unit"));
+  assert.ok(c.state.error.text.includes("another scope"));
   assert.equal((await unit.query("executed")).PROOF, 1);
   ok(await rig.run(c.loadFolder(dir)));
   assert.equal((await unit.query("executed")).PROOF, 2);

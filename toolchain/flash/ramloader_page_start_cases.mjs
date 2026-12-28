@@ -107,7 +107,7 @@ test("start: an error answer of RAMLOADGO shows its sentence, the flash is untou
 });
 
 test("start: a start that fails, or a Connect that is cancelled, after an unfinished bootloader write keeps the sentences that say do not switch off", async () => {
-  const HALF = "The loader may still be writing the bootloader, or the bootloader may be half written. Do not switch the unit off.";
+  const HALF = "The loader may still be writing the bootloader, or the bootloader may be half written. Do not switch the scope off.";
   for (const starter of Object.values(STARTERS)) {
     const {rig, c} = await bootPage(5000, 23), image = makeImage();
     await unit.fault("reply_lost_of", {kind: "COMMIT"});
@@ -115,7 +115,7 @@ test("start: a start that fails, or a Connect that is cancelled, after an unfini
     assert.equal((await rig.run(c.install())).ok, false);
     assert.deepEqual([c.state.link, c.state.afterCommit], ["lost", true]);
     const step = RL.nextStep(c.state).text;
-    assert.ok(step.includes("Do not switch the unit off."));
+    assert.ok(step.includes("Do not switch the scope off."));
     rig.startsFrom(starter, {go: "ERR header"});
     c.pin = JSON.stringify({...JSON.parse(PAGE_PIN), sha256: sha256(image)});
     ok(await rig.run(c.connect()));
@@ -132,7 +132,7 @@ test("start: a start that fails, or a Connect that is cancelled, after an unfini
 });
 
 test("sentences: the card Connect and the progress of the start", () => {
-  for (const sentence of ["Connect the scope with the USB cable and switch it on. Press Connect and choose the scope in the list of the browser.",
+  for (const sentence of ["Connect the scope with the USB cable; if it is off, switch it on. Press Connect and choose the scope in the list of the browser.",
     "Original firmware",
     "Sending the loader to the scope: ${p.done} of ${p.total} lines.",
     "The loader is sent. The page waits until it runs on the scope."]) assert.equal(html.split(sentence).length, 2, sentence);

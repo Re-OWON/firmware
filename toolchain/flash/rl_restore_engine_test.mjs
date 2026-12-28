@@ -113,8 +113,9 @@ async function roundTrip(change) {
   assert.equal(session.hello.layout(), "ours");
   const result = await restoreRun(session, original);
   assert.ok(result.ok, result.text);
-  assert.ok(result.text.startsWith("The original firmware is written and the loader confirmed all three parts. "), result.text);
-  assert.ok(result.text.endsWith(" Switch the scope off and on: it starts the original firmware."), result.text);
+  const erased = start["internal.bin"].subarray(RECORD.at, RECORD.end).every((byte) => byte === 0xFF);
+  assert.equal(result.text, "The original firmware is written and the loader confirmed all three parts. Switch the scope off and on: it starts the original " +
+    `firmware. The last 16 bytes of the app area stay erased${erased ? ", as they are in the backup" : "; the backup holds other bytes there, and they are not written"}.`);
   equalsStart(start);
   const again = await loaderStart();
   assert.equal(again.hello.layout(), "original", "the loader sees the original firmware again");
@@ -136,17 +137,17 @@ const NOT_PRESENT = "The backup in NOW is not this scope's flash as it is now: t
 // The error of a lost link gives no step to take: the state that is read says how to go on.
 const ONE_FACT = /^The link to the loader was lost while writing .* bytes\.$/;
 const stateOf = async (session) => (await RLRestore.readUnitState(session, RLRestore.toolAgain(COMMAND))).sentence;
-const UNTOUCHED = `Nothing of the original firmware is in the flash; the scope may be switched off (it then starts our firmware). To restore, take a backup and run '${COMMAND}' with it.`;
+const UNTOUCHED = `Nothing of the original firmware is in the flash; the scope may be switched off (it then starts the Re:OWON firmware). To restore, take a backup and run '${COMMAND}' with it.`;
 
 /* What a cut in the WRITE of each stream leaves, by the engine. `offset`: of the last piece that arrives; `state`: what the
    next loader start reads from the unit; `layout`, `access`: HELLO of the next loader start (access of boot, app, fpga_a); `oldProof`: is the backup of before the cut
    still taken as proof (it is of the internal flash alone). */
 const CUTS = [
   {area: "fpga_a", offset: 0x12000, layout: "ours", access: [1, 1, 2], oldProof: true,
-    state: "With nothing of the original firmware in the flash, FPGA slot A unfinished: the scope may be switched off (it then starts our firmware, without an image " +
+    state: "With nothing of the original firmware in the flash, FPGA slot A unfinished: the scope may be switched off (it then starts the Re:OWON firmware, without an image " +
       `in FPGA slot A), but it is not restored yet; ${AGAIN}`},
   {area: "app", offset: 0x3000, layout: "ours", access: [1, 1, 2], oldProof: false,
-    state: "With FPGA slot A of the original firmware in the flash, the app unfinished: the scope may be switched off (it then starts our bootloader, which finds " +
+    state: "With FPGA slot A of the original firmware in the flash, the app unfinished: the scope may be switched off (it then starts the Re:OWON bootloader, which finds " +
       `no app and waits in rescue mode), but it is not restored yet; ${AGAIN}`},
   {area: "boot", offset: 0x2000, layout: "original", access: [1, 0, 0], oldProof: false,
     state: "With FPGA slot A and the app of the original firmware in the flash, the bootloader unfinished: do not switch the scope off, it may not start again; " +
@@ -165,6 +166,7 @@ if (realDir) {
   });
 } else {
   test("restore: first install, restore, install again: the flash, the status page, the calibration and FPGA slot A equal the start", () => roundTrip());
+  test("restore: a backup with other bytes in the 16 bytes of the record: they stay erased and the end says so", () => roundTrip((internal) => { internal[RECORD.at] = 0x12; }));
 
   for (const {area, offset, state, layout, access, oldProof} of CUTS) {
     test(`restore: a cut in the stream of ${area} at ${offset}, a new loader start, a new backup and a second restore end equal to the start`, async () => {

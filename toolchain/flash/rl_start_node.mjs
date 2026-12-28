@@ -22,8 +22,8 @@ const clock = {now: () => performance.now() / 1000, sleep: (seconds) => new Prom
 
 const USAGE = `usage: reowon.mjs [--port PATH] start FILE [--console PATH] [--dry]
   start FILE       take the RAM loader of the release file (REOWON.UPP) to one scope and start it; the starter is found by its USB id:
-    the app        the scope running our app
-    the rescue     the scope in our bootloader's rescue mode
+    the app        the scope running the Re:OWON app
+    the rescue     the scope in the Re:OWON bootloader's rescue mode
     the original   a scope with the original firmware V8.8.2, started through stock_stream.js
   --console PATH   the serial port of the starter (default: its own id; the app or the rescue first, then the original firmware)
   --dry            check the file, tell the starter and port and the expected time, send nothing
@@ -56,8 +56,8 @@ async function startPorts(named, ports) {
 function onePath({starter, paths}) {
   if (paths.length === 1) return paths[0];
   const [port, next] = starter.stock ? ["serial port", "connect one scope on the original firmware, or name its port with --console"]
-    : starter === STARTERS.app ? ["console port", "connect the unit with the app running, or name it with --console"]
-    : ["serial port", "connect one unit in rescue mode, or name the port with --console"];
+    : starter === STARTERS.app ? ["console port", "connect the scope with the app running, or name it with --console"]
+    : ["serial port", "connect one scope in rescue mode, or name the port with --console"];
   throw new Failure(`${paths.length ? "More than one" : "No"} ${port} of the ${starter.name} was found: ${next}.`);
 }
 
@@ -136,7 +136,7 @@ async function run(line, binding, say) {
   try {
     await starterPort.reopen().catch((err) => {
       if (!(err instanceof LinkLost)) throw err;
-      throw new Failure(`The console of the ${chosen.starter.name} cannot be opened (${reasonOf(err)}): connect the unit with the app running or in ` +
+      throw new Failure(`The console of the ${chosen.starter.name} cannot be opened (${reasonOf(err)}): connect the scope with the app running or in ` +
         "rescue mode, or name the port with --console.");
     });
     const loader = {

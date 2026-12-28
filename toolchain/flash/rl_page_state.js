@@ -35,18 +35,18 @@ const START_AGAIN = "Press Connect and start the loader again.";
 const SWITCH_OFF_START = "Switch the scope off and on again, then press Connect and start the loader again.";
 const NO_FOLDER = "This browser cannot save into a folder: take the backup as downloads and choose the saved files again.";
 const FPGA_B_SWITCH = "FPGA slot B is the frozen fallback: it is written only when its switch is on.";
-const BOOT_UNFINISHED = "The bootloader on the unit is not finished: write the bootloader again first, and do not switch the unit off.";
-const BOOT_UNFINISHED_NOW = "The bootloader on the unit is not the file's, it may be half written: do not switch the unit off.";
+const BOOT_UNFINISHED = "The bootloader on the scope is not finished: write the bootloader again first, and do not switch the scope off.";
+const BOOT_UNFINISHED_NOW = "The bootloader on the scope is not the file's, it may be half written: do not switch the scope off.";
 const ORIGINAL_FIRMWARE = "This scope has the original firmware. The first install writes the bootloader and the firmware together.";
-const NO_FIRMWARE = `The scope has a new bootloader but no complete firmware: ${switchOffClause("app")}.`;
+const NO_FIRMWARE = `The scope has the Re:OWON bootloader but no complete firmware: ${switchOffClause("app")}.`;
 const NO_APP_CHOSEN = "The scope has no complete firmware: choose the release file REOWON.UPP in step 1.";
 const REST_NOT_CHOSEN = "The scope does not have every file of the install yet: choose the release file REOWON.UPP in step 1.";
 const NEW_BACKUP_THEN_REST = "Take a new backup into another folder, then press Install: the rest is written.";
-const CHARGE_FIRST = "The loader refused to write because the battery was too low: leave the scope connected until it is charged.";
+const CHARGE_FIRST = "The battery was too low to write flash: leave the scope connected until it is charged.";
 const BACKUP_SENTENCE = {
-  none: "Nothing is written before a backup of the unit has been read back from the disk and found equal: take a backup first, or load the folder of an earlier one.",
-  saved: "The backup files are saved but not compared with the unit yet: choose the saved files again.",
-  stale: "The unit was written after this backup, so it no longer shows the unit as it is: take a new backup first.",
+  none: "Nothing is written before a backup of the scope has been read back from the disk and found equal: take a backup first, or load the folder of an earlier one.",
+  saved: "The backup files are saved but not compared with the scope yet: choose the saved files again.",
+  stale: "The scope was written after this backup, so the backup no longer shows the scope as it is: take a new backup first.",
 };
 const CONFIRM_RISK = "Confirm first that you know the risk of writing the bootloader.";
 // The way back to the original firmware (rl_restore.js): the page's words for how it goes on, and the next step while it is begun.
@@ -56,7 +56,7 @@ const EITHER_AGAIN = "take a new backup into another folder, then press Install 
 const EITHER_BACKUP = "Take a new backup into another folder.";
 const EITHER_CHOOSE = "Choose the release file REOWON.UPP in step 1, or the folder of the original backup in step 4.";
 const BOOT_NOT_WHOLE = "The bootloader on the scope is not finished: do not switch the scope off.";
-const RESTORE_LINK_LOST = "Check the cable, press Connect and start the loader again.";
+const RESTORE_LINK_LOST = "Check the cable, then press Connect and choose the scope again.";
 const RESTORE_RUNNING = "The original firmware is being written: leaving now, or unplugging the scope, can leave it unable to start.";
 const RESTORE_NEXT = {
   backup: "Take a new backup into another folder, then press Write the original firmware: the rest is written.",
@@ -72,6 +72,8 @@ const wayBackNow = (s) => s.flash ? s.flash.sentence : stateNotRead();
 const OFFLINE = {none: NOT_CONNECTED, lost: LINK_LOST, app: START_FIRST, rescue: START_FIRST, original: START_FIRST, started: CHOOSE_AGAIN};
 // The chosen files that are not of the release file.
 const singleFiles = (s) => SINGLE_AREAS.filter((area) => s.files[area]);
+// The way back is what the user does next: its original backup is chosen, and no file that it does not write.
+const restoreChosen = (s) => !!s.restore.original && !singleFiles(s).length;
 const unknownFlash = (s) => !!s.unit && s.unit.layout === "unknown";
 
 function gates(s) {
@@ -111,28 +113,32 @@ function blockedBy(s, action) {
   return blocking ? blocking[1] : null;
 }
 
-// What leaving the page (closing the tab, reloading) would cost, or null when nothing is at stake.
+/* What leaving the page (closing the tab, reloading) would cost, or null when nothing is at stake. A write that runs stands before what an
+   earlier step left: that may say that the scope may be switched off. */
 function leaveWarning(s) {
+  const installs = s.busy === "install" && Object.keys(s.files).length > 0;
   if (s.busy === "restore") return RESTORE_RUNNING;
-  if (s.restore.begun) return wayBackNow(s);
-  if (s.afterCommit || (s.busy === "install" && s.files.boot)) {
+  if (s.afterCommit || (installs && s.files.boot)) {
     return "The bootloader is being written: leaving now, or unplugging the scope, can leave it unable to start.";
   }
+  if (installs && !bootNotWhole(s)) return "A write is running: leaving now, or unplugging the scope, leaves an area of the flash unfinished.";
+  if (s.restore.begun) return wayBackNow(s);
   if (bootNotWhole(s)) return s.flash.sentence;
   if (s.unwritten === "app") return NO_FIRMWARE;
-  if (s.busy === "install" && Object.keys(s.files).length) return "A write is running: leaving now, or unplugging the scope, leaves an area of the flash unfinished.";
   return null;
 }
 
-// The heading above leaveWarning(s): it tells to keep the scope on only where that sentence does not say that it may be switched off.
+/* The heading above leaveWarning(s): it tells to keep the scope on only where that sentence does not say that it may be switched off. Of the
+   running steps only the two that write the flash need the scope on by themselves. */
 function leaveHeading(s) {
-  const mayGoOff = !s.busy && !s.afterCommit && (s.restore.begun ? !!s.flash && s.flash.boot === "ours" : !bootNotWhole(s) && s.unwritten === "app");
+  const writes = s.busy === "install" || s.busy === "restore";
+  const mayGoOff = !writes && !s.afterCommit && (s.restore.begun ? !!s.flash && s.flash.boot === "ours" : !bootNotWhole(s) && s.unwritten === "app");
   return mayGoOff ? "The firmware on the scope is not complete." : "Do not unplug the scope and do not close this page.";
 }
 
 const BUSY_TEXT = {
   connect: "connecting", startLoader: "starting the loader", readState: "reading the state", backupFolder: "taking the backup", backupDownload: "taking the backup",
-  loadFolder: "comparing the backup with the unit", loadFiles: "comparing the backup with the unit", chooseFile: "reading the file",
+  loadFolder: "comparing the backup with the scope", loadFiles: "comparing the backup with the scope", chooseFile: "reading the file",
   chooseRelease: "reading the file", install: "installing", chooseOriginal: "reading the original backup", restore: "writing the original firmware",
 };
 
@@ -148,11 +154,12 @@ function starterStep(s) {
 
 // The next thing while the way back is begun and not ended. A state that was not read may be a bootloader that is half written.
 function restoreStep(s) {
-  const prefix = !s.flash || s.flash.boot !== "ours" ? "The way back is not finished: do not switch the scope off." : "The way back is not finished.";
+  let prefix = !s.flash || s.flash.boot !== "ours" ? "The way back is not finished: do not switch the scope off." : "The way back is not finished.";
   const step = (id, text) => ({id, text: `${prefix} ${text}`});
   if (s.link in STARTER_RUNS) return step(...starterStep(s));
   if (s.link === "started") return step("connect", CHOOSE_AGAIN);
   if (s.link !== "connected") return step("connect", RESTORE_LINK_LOST);
+  if (s.batteryLow) prefix += ` ${CHARGE_FIRST}`;
   if (s.backup !== "proven") return step("restoreBackup", RESTORE_NEXT.backup);
   return s.restore.confirmed ? step("restore", RESTORE_NEXT.press) : step("restoreConfirm", RESTORE_NEXT.confirm);
 }
@@ -181,12 +188,14 @@ function loaderStep(s) {
   if (s.backup === "saved") return step("loadFiles", BACKUP_SENTENCE.saved);
   if (s.backup !== "proven") {
     if (s.afterCommit) return step("backup", "Take a new backup of the scope, or load the folder of an earlier one, then write the bootloader again.");
-    if (s.batteryLow && s.backup === "stale") return step("backup", "Take a new backup into another folder, then press Install again.");
+    if (s.batteryLow && s.backup === "stale") {
+      return step("backup", `Take a new backup into another folder, then press ${restoreChosen(s) ? "Write the original firmware" : "Install again"}.`);
+    }
     return step("backup", s.unwritten ? NEW_BACKUP_THEN_REST : partOnly(s) ? EITHER_BACKUP : s.backup === "stale" ? BACKUP_SENTENCE.stale :
       "Take a backup of the scope, or load the folder of an earlier one.");
   }
   if (s.afterCommit && !s.files.boot) return step("chooseBoot", "Choose the release file REOWON.UPP again in step 1, then write the bootloader again.");
-  if (s.restore.original && !singleFiles(s).length) {               // the way back is chosen; the release file started the loader
+  if (restoreChosen(s)) {                                          // a release file that is chosen started the loader
     return s.restore.confirmed ? step("restore", RESTORE_NEXT.start) : step("restoreConfirm", RESTORE_NEXT.confirm);
   }
   return installStep(s);
@@ -199,7 +208,7 @@ function nextStep(s) {
   if (s.busy) return step("wait", `Wait: the page is ${BUSY_TEXT[s.busy]}.`);
   if (s.restore.begun) return restoreStep(s);
   if (s.afterCommit && s.link === "lost") {
-    return step("connect", "The link was lost while the bootloader was being written. Do not switch the unit off. Check the cable, give the scope a minute, " +
+    return step("connect", "The link was lost while the bootloader was being written. Do not switch the scope off. Check the cable, give the scope a minute, " +
       "then press Connect: the page then checks the bootloader.");
   }
   if (s.ended && !Object.keys(s.files).length) return step(s.unwritten ? "chooseFiles" : "done", s.ended);
@@ -245,7 +254,7 @@ function singleFilesLine(s) {
 // The failure or its cause: Session.update makes a sentence of its own for a failure after the bootloader.
 const isOrCauseIs = (err, test) => [err, err && err.cause].some(test);
 const isLost = (err) => isOrCauseIs(err, (e) => e instanceof LinkLost || e instanceof SessionLost || e instanceof Interrupted);
-const isBatteryLow = (err) => isOrCauseIs(err, (e) => e instanceof Refused && e.battery === "low");
+const isBatteryLow = (err) => isOrCauseIs(err, (e) => !!e && e.battery === "low");
 
 // What the page keeps of a unit whose link is gone.
 const AFTER_LINK_LOST = {link: "lost", backup: "none", unit: null, flash: null};
@@ -263,9 +272,10 @@ function describeUnit(session) {
 const installedText = (areas, then) => `Installed and read back: ${areas.map((area) => AREA_LABEL[area]).join(", ")}. ${then}`;
 const RESTARTED = "The scope restarted and runs the Re:OWON firmware. You can unplug it.";
 const BOOT_THERE = "The bootloader of this file was in the scope already and was not written again.";
-// The end of an install behind which the scope would start no app: `area` ("app" or "boot") is not whole, so nothing was restarted.
-const NOT_RESTARTED = (area) => `The scope did not restart, because ${AREA_LABEL[area]} is not whole: ${switchOffClause(area)}. ` +
-  `Next, choose the release file REOWON.UPP in step 1, take a new backup into another folder and press Install.`;
+/* The end of an install behind which the scope would start no app: `area` ("app" or "boot") is not whole, so nothing was restarted.
+   `proven`: the backup is still the scope's, so the next Install asks for no new one. */
+const NOT_RESTARTED = (area, proven) => `The scope did not restart, because ${AREA_LABEL[area]} is not whole: ${switchOffClause(area)}. ` +
+  `Next, choose the release file REOWON.UPP in step 1${proven ? "" : ", take a new backup into another folder"} and press Install.`;
 
 /* Everything the page keeps, and the only way to a write: every method goes through the gates (blockedBy) in this class, sets `busy`
    before its first await and never rejects; it answers {ok: true} or {ok: false, text, blocked?}. `blocked` = refused by the gates, nothing
@@ -274,7 +284,7 @@ const NOT_RESTARTED = (area) => `The scope did not restart, because ${AREA_LABEL
    the loader; started: the loader runs, its port is not chosen yet), release (the release file: {name, length} or null; its
    loader is the pinned one), busy (null or the name of the running action), afterCommit
    (COMMIT sent, STATUS not read yet), unwritten (what an install still owes after its bootloader: null, "app" = the app and maybe more,
-   "rest" = other files), batteryLow (the loader refused a write for a low battery; until Install is pressed again), backup (none|saved|proven|stale), unfreeze, bootConfirmed, files {area: {name, length}} (what is still to write),
+   "rest" = other files), batteryLow (a write was refused for a low battery; until Install or the way back is pressed again), backup (none|saved|proven|stale), unfreeze, bootConfirmed, files {area: {name, length}} (what is still to write),
    unit, status, progress ({what, area, done, total}; what "loader": lines of the loader; "loader-wait": its port is waited for), message, error ({text, now, todo}), written (the areas of the last install), ended (the
    end sentence of an install or of the way back, or null), fileProblem (what is wrong with the chosen files, as far as the unit is known, or null),
    restore (the way back: original = {name} of the chosen original backup or null, confirmed = its risk is confirmed, begun = one
@@ -374,8 +384,8 @@ class Controller {
     const {afterCommit, link, unwritten} = this.state;
     if (this.state.restore.begun) return wayBackNow(this.state);
     if (afterCommit) {
-      return link === "connected" ? "The loader is running, but the bootloader on the unit is not the file's and may be half written. Do not switch the unit off." :
-        "The loader may still be writing the bootloader, or the bootloader may be half written. Do not switch the unit off.";
+      return link === "connected" ? "The loader is running, but the bootloader on the scope is not the file's and may be half written. Do not switch the scope off." :
+        "The loader may still be writing the bootloader, or the bootloader may be half written. Do not switch the scope off.";
     }
     if (unwritten === "app") return NO_FIRMWARE;
     if (partOnly(this.state)) return this.state.flash.sentence;
@@ -509,7 +519,7 @@ class Controller {
       if (!(err instanceof BootWritten)) throw err;
       text = err.message;
     }
-    const found = this.bootTry && this.bootTry.found, last = missing ? NOT_RESTARTED(missing) : RESTARTED;
+    const found = this.bootTry && this.bootTry.found, last = missing ? NOT_RESTARTED(missing, this.state.backup === "proven") : RESTARTED;
     this.end(text || installedText(this.state.written.map((w) => w.area), found ? `${BOOT_THERE} ${last}` : last));
     if (missing) { this.set({unwritten: missing === "app" ? "app" : null}); return this.judge(); }
     this.set({unit: null, backup: "stale"});
@@ -529,28 +539,28 @@ class Controller {
       const store = new FolderStore(dir), record = await this.session.backup(store);
       this.record = record.files;
       await this.proveFrom(await store.readAll(), "the folder", record.files);
-      this.set({message: "The backup is saved in the folder, read back from the disk and found equal to what the unit holds."});
+      this.set({message: "The backup is saved in the folder, read back from the disk and found equal to what the scope holds."});
     });
   }
 
   backupDownload() {
     return this.act("backupDownload", async () => {
       this.record = (await this.session.backup(new DownloadStore(this.download))).files;
-      this.set({backup: "saved", message: "The backup files were handed to the browser for download: choose the saved files now, to compare them with the unit."});
+      this.set({backup: "saved", message: "The backup files were handed to the browser for download: choose the saved files now, to compare them with the scope."});
     });
   }
 
   loadFolder(dir) {
     return this.act("loadFolder", async () => {
       await this.proveFrom(await new FolderStore(dir).readAll(), "the folder", null);
-      this.set({message: "The backup in the folder is whole and is the backup of this unit."});
+      this.set({message: "The backup in the folder is whole and is the backup of this scope."});
     });
   }
 
   loadFiles(fileList) {
     return this.act("loadFiles", async () => {
       await this.proveFrom(await readChosen(fileList), "the chosen files", this.state.backup === "saved" ? this.record : null);
-      this.set({message: "The saved backup files are whole and equal to what the unit holds."});
+      this.set({message: "The saved backup files are whole and equal to what the scope holds."});
     });
   }
 
@@ -662,7 +672,7 @@ class Controller {
   restoreOriginal() {
     return this.act("restore", async () => {
       const {original, present} = this;
-      this.set({written: [], ended: null});
+      this.set({written: [], ended: null, batteryLow: false});
       try {
         await checkFiles(original.files, original.where, present.files, present.where);
         const plan = await planRestore(this.session, original.files, original.where, present.files, present.where, RESTORE_AGAIN);

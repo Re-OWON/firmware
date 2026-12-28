@@ -99,7 +99,8 @@ test("leave warning: a write, the bootloader write and the time after COMMIT; no
   assert.ok(plain(RL.leaveWarning(ready({busy: "install", files: {app: FILE, boot: FILE}}))).includes("bootloader"));
   assert.ok(plain(RL.leaveWarning(ready({afterCommit: true, link: "lost"}))).includes("unable to start"));
   assert.equal(plain(RL.leaveWarning(ready({unwritten: "app"}))), NO_FIRMWARE);
-  assert.equal(RL.leaveWarning(ready({busy: "install", files: {app: FILE}, unwritten: "app"})), NO_FIRMWARE);
+  assert.equal(RL.leaveWarning(ready({busy: "install", files: {app: FILE}, unwritten: "app"})),
+    "A write is running: leaving now, or unplugging the scope, leaves an area of the flash unfinished.");
   assert.equal(RL.leaveWarning(ready({busy: "install", written: [{area: "boot"}]})), null, "all is written, only the restart is awaited");
   assert.equal(RL.leaveWarning(ready({unwritten: "rest", files: {drive: FILE}})), null);
 });
@@ -109,11 +110,15 @@ test("leave warning: its heading keeps the scope on exactly where the sentence d
   const flash = (boot, sentence) => ({fpga_a: "original", app: "none", boot, sentence}), begun = {original: null, confirmed: false, begun: true};
   for (const [patch, heading] of [[{unwritten: "app"}, OFF], [{unwritten: "app", busy: "install", files: {app: FILE}}, KEEP], [{unwritten: "app", afterCommit: true}, KEEP],
     [{busy: "restore"}, KEEP], [{restore: begun, flash: null}, KEEP], [{restore: begun, flash: flash("ours", "the scope may be switched off")}, OFF],
+    [{unwritten: "app", busy: "backupFolder"}, OFF], [{restore: begun, flash: flash("ours", "the scope may be switched off"), busy: "backupFolder"}, OFF],
+    [{restore: begun, flash: flash("ours", "the scope may be switched off"), busy: "install", files: {app: FILE}}, KEEP],
+    [{restore: begun, flash: flash("ours", "the scope may be switched off"), afterCommit: true}, KEEP],
+    [{flash: flash("none", "do not switch the scope off"), busy: "install", files: {app: FILE}}, KEEP],
     [{restore: begun, flash: flash("none", "do not switch the scope off")}, KEEP], [{flash: flash("none", "do not switch the scope off")}, KEEP]]) {
     const s = ready(patch);
     assert.ok(RL.leaveWarning(s));
     assert.equal(RL.leaveHeading(s), heading, JSON.stringify(patch));
-    if (heading === KEEP && !s.busy) assert.ok(!RL.leaveWarning(s).includes("may be switched off"));
+    assert.equal(RL.leaveWarning(s).includes("may be switched off"), heading === OFF, JSON.stringify(patch));
   }
 });
 
@@ -123,7 +128,7 @@ test("next step: one plain sentence for every state of the page, in the order of
   assert.equal(next({busy: "install", link: "connected"}).id, "wait");
   assert.equal(next({afterCommit: true, busy: "install", link: "connected"}).id, "wait");
   assert.equal(next({afterCommit: true, link: "lost"}).id, "connect");
-  assert.ok(next({afterCommit: true, link: "lost"}).text.includes("do not switch the unit off") || next({afterCommit: true, link: "lost"}).text.includes("Do not switch the unit off"));
+  assert.ok(next({afterCommit: true, link: "lost"}).text.includes("do not switch the scope off") || next({afterCommit: true, link: "lost"}).text.includes("Do not switch the scope off"));
   assert.equal(next({}).id, "connect");
   assert.ok(next({link: "lost"}).text.includes("link to the scope is lost"));
   const on = {link: "connected"};
@@ -148,21 +153,25 @@ test("next step: one plain sentence for every state of the page, in the order of
 
 test("next step: after an unfinished bootloader write every link state says do not switch off", () => {
   for (const link of ["lost", "app", "rescue", "started", "connected"]) {
-    assert.match(plain(RL.nextStep(baseState({afterCommit: true, link})).text), /do not switch the unit off/i, link);
+    assert.match(plain(RL.nextStep(baseState({afterCommit: true, link})).text), /do not switch the scope off/i, link);
   }
-  for (const link of ["app", "rescue", "started"]) assert.doesNotMatch(RL.nextStep(baseState({link})).text, /switch the unit off/i, link);
+  for (const link of ["app", "rescue", "started"]) assert.doesNotMatch(RL.nextStep(baseState({link})).text, /switch the scope off/i, link);
 });
 
 test("next step: after a refusal for the battery the scope is charged first; an owed bootloader write keeps its warning in front", () => {
   const low = (patch) => plain(RL.nextStep(ready({batteryLow: true, files: {app: FILE}, ...patch})).text);
-  const charge = "The loader refused to write because the battery was too low: leave the scope connected until it is charged.";
+  const charge = "The battery was too low to write flash: leave the scope connected until it is charged.";
   assert.equal(low({}), `${charge} Then press Install again.`);
   assert.equal(RL.allowedActions(ready({batteryLow: true, files: {app: FILE}})).install, true);
   assert.equal(low({files: {boot: FILE}}), `${charge} Confirm the risk of writing the bootloader, then press Install again.`);
   assert.equal(low({backup: "stale"}), `${charge} Take a new backup into another folder, then press Install again.`);
+  const chosen = {original: {name: "before"}, confirmed: false, begun: false};
+  assert.equal(low({backup: "stale", restore: chosen}), `${charge} Take a new backup into another folder, then press Write the original firmware.`);
+  assert.equal(low({backup: "stale", restore: chosen, files: {drive: FILE}}), `${charge} Take a new backup into another folder, then press Install again.`);
   const owed = low({afterCommit: true, files: {boot: FILE}, bootConfirmed: true});
-  assert.equal(owed, `The bootloader on the unit is not the file's, it may be half written: do not switch the unit off. ${charge} Then press Install again.`);
+  assert.equal(owed, `The bootloader on the scope is not the file's, it may be half written: do not switch the scope off. ${charge} Then press Install again.`);
   assert.doesNotMatch(low({link: "lost"}), /battery/, "a lost link is told alone");
+  assert.doesNotMatch(low({link: "lost", restore: {...chosen, begun: true}}), /battery/, "also while a way back is not finished");
   assert.doesNotMatch(low({unit: {layout: "unknown"}}), /battery/, "nothing can be installed on that unit");
 });
 
