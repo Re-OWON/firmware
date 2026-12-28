@@ -16,6 +16,9 @@ import cosim_fpga as C  # noqa: E402  (no unicorn needed)
 
 
 class RawFpga(C.Fpga):
+    """One access per call only: the block accesses write_n and read_n of the base class swap the two
+    data bits."""
+
     def write(self, reg, v):
         self.n_acc += 1
         if self.log is not None:
@@ -29,13 +32,6 @@ class RawFpga(C.Fpga):
             self.log.append((self.now(), "r", reg, v))
         return v
 
-    def write_n(self, reg, vals):
-        for v in vals:
-            self.write(reg, v)
-
-    def read_n(self, reg, n):
-        return [self.read(reg) for _ in range(n)]
-
     def poll(self, reg, mask, gap_ns=1000, max_ns=1e6):
         v = self.lib.cs_poll(reg, mask, float(gap_ns), float(max_ns))
         return None if v < 0 else v
@@ -47,15 +43,6 @@ class RawFpga(C.Fpga):
         if not hasattr(self.lib, "cs_adc_src"):
             raise SystemExit("BAD A: the cosim lib has no cs_adc_src (no DAC loopback)")
         self.lib.cs_adc_src(1 if loop else 0)
-
-
-def model(name):
-    """The model of another netlist, by library name: C.Fpga, which swaps the data bits 13 and
-    14. A name that starts with s7 is this design's top; it is refused here, because the register
-    replay of fpga/verify/v3stim drives it through RawFpga."""
-    if not name.startswith("s7"):
-        return C.Fpga(name)
-    raise SystemExit("stock-firmware scenarios do not run on the s7 top (interface v3 only): use fpga/verify/v3stim")
 
 
 def lib_stamp(name):

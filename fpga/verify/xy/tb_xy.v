@@ -2,7 +2,7 @@
 // and the dot formula of docs/47-record-contract.md. The steps come from bench.txt (made by
 // fpga/verify/model/readers.py); their format: fpga/verify/xy/README.md. Before each draw all bits
 // of the hidden plane are unknown: each must be written. In every clock: no plane write and no
-// store read while `want` is 0 or before the grant; xy_addr is at most 19999.
+// store read while `want` is 0 or before the grant; xy_addr is below `XY_PLANE.
 `timescale 1ns/1ps
 module tb_xy;
   `include "ports.vh"
@@ -15,13 +15,13 @@ module tb_xy;
     .plane__xy_bit(xy_bit),
     .rd__valid(rd_valid), .rd__ready(rd_ready), .rd__addr(rd_addr), .rd__rvalid(rd_rvalid), .rd__rdata(rd_rdata));
 
-  reg plane [0:39999];                          // address {xy_addr, plane}
+  reg plane [0:2*`XY_PLANE-1];                  // address {xy_addr, plane}
   reg granted = 0;                              // the request has its record
   always @(negedge clk) begin
     if (rd_valid !== 0 && !(want === 1 && granted)) fail("store read", rd_valid, 0);
     if (xy_we !== 0) begin
       if (!(want === 1 && granted)) fail("plane write", xy_we, 0);
-      if ((xy_addr < 20000) === 1'b1) plane[{xy_addr, ~front}] = xy_bit; else fail("xy_addr", xy_addr, 19999);
+      if ((xy_addr < `XY_PLANE) === 1'b1) plane[{xy_addr, ~front}] = xy_bit; else fail("xy_addr", xy_addr, `XY_PLANE - 1);
     end
     granted = want === 1 && (granted || done);
   end
@@ -41,7 +41,7 @@ module tb_xy;
     end
   endtask
 
-  reg toggle; reg [31:0] clocks, period; integer waited, r, b, wrong; reg [99:0] dots, plane_row;
+  reg toggle; reg [31:0] clocks, period; integer waited, r, b, wrong; reg [`XY_ROW_BITS-1:0] dots, plane_row;
   initial begin
     open_bench;
     next_step;
@@ -65,7 +65,7 @@ module tb_xy;
         end
         "draw": begin
           got = $fscanf(file, "%h %h", clocks, period); expect_fields(2);
-          for (k = 0; k < 20000; k = k + 1) plane[2 * k + (1 - next_front)] = 1'bx;
+          for (k = 0; k < `XY_PLANE; k = k + 1) plane[2 * k + (1 - next_front)] = 1'bx;
           for (waited = 0; want !== 0 && waited < clocks; waited = waited + 1) begin
             if (period != 0 && waited % period == period - 1) frame = ~frame;
             tick; noise;
@@ -78,9 +78,9 @@ module tb_xy;
           check("xy at finish", xy, next_xy);
           check("front at finish", front, next_front);
           next_want = 0; wrong = 0;
-          for (r = 0; r < 200; r = r + 1) begin
+          for (r = 0; r < `XY_SIZE; r = r + 1) begin
             got = $fscanf(file, "%h", dots); expect_fields(1);
-            for (b = 0; b < 100; b = b + 1) plane_row[b] = plane[2 * (100 * r + b) + (1 - next_front)];
+            for (b = 0; b < `XY_ROW_BITS; b = b + 1) plane_row[b] = plane[2 * (`XY_ROW_BITS * r + b) + (1 - next_front)];
             if (plane_row !== dots) wrong = wrong + 1;
           end
           check("plane", wrong, 0);             // the value of a failure = plane rows that differ

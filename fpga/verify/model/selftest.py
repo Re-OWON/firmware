@@ -6,7 +6,7 @@ faults and when a run is bad: `fpga/verify/model/README.md`, "Rows to have in th
     python3 selftest.py --vectors DIR [ROW ...]    the port values of each clock to DIR (vectors.py)
 
 Last line: RESULT model ok=<n> bad=<n>. The exit code is 0 only if bad = 0, the number of runs is as
-expected, and every fault belongs to a row. """
+expected, and every fault belongs to a row; 2: wrong arguments. """
 import os
 import random
 import sys
@@ -1215,12 +1215,13 @@ def attempt(row, *design):
 
 
 def main():
-    if sys.argv[1:2] == ["--vectors"]:
-        if len(sys.argv) < 3:
-            print(__doc__)
-            return 2
-        return write_vectors(sys.argv[2], sys.argv[3:])
-    verbose = "-v" in sys.argv[1:]
+    args = sys.argv[1:]
+    if args[:1] == ["--vectors"] and args[1:] and not args[1].startswith("-"):
+        return write_vectors(args[1], args[2:])
+    if args not in ([], ["-v"]):
+        print(__doc__)
+        return 2
+    verbose = args == ["-v"]
     ok = bad = faults = 0
 
     def count(good, text):

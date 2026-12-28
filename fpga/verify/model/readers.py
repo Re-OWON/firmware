@@ -13,21 +13,19 @@ import sys
 sys.path[:0] = [os.path.join(os.path.dirname(os.path.abspath(__file__)), *path) for path in ((), ("..", ".."))]
 from amaranth.hdl import Shape
 from amaranth.lib import data
-from hds307s.iface import Commands, RecordDesc
+from hds307s.iface import FMT_DUAL, FMT_PEAK, FMT_SINGLE, XY_PLANE, XY_ROW_BITS, XY_SIZE, Commands, RecordDesc, TakeKind
 from hds307s.readout import ReadoutSettings
 from hds307s.regrecords import read_groups, status_fields
 from hds307s.xy import XySettings
 from record_model import (DUAL, LIVE, NEWEST, NEXT, PEAK, READY_WORDS, SINGLE, HostReader, Info, Rules, Settings, SlotPort,
                           Store, XyReader, capacity, full_single_window, ring_samples, window_words)
 
-KIND = {NEXT: 0, NEWEST: 1, LIVE: 2}            # iface.TakeKind
-FMT = {DUAL: 0, SINGLE: 1, PEAK: 2}             # iface.FMT_*
+FMT = {DUAL: FMT_DUAL, SINGLE: FMT_SINGLE, PEAK: FMT_PEAK}      # record model -> design
 # docs/47-record-contract.md, "Values that the implementation may choose": at least one store word
 # per 8 clocks
 WORD_CLOCKS = 8
 # docs/47-record-contract.md, "XY reader": about 5 clocks per element, 2 elements per word
 XY_WORD_CLOCKS = 16
-XY_PLANE = 20000
 # `words`: pop is 1 in every clock, also while there is no word
 GREEDY = 0xFFFF
 
@@ -203,7 +201,7 @@ class ReadoutBench(Bench):
         """what the block shows in the clock after the last step"""
         held = self.host.info
         status = held and read_words(take_start=held.start, take_len=held.length, take_ref=held.ref, take_triggered=held.triggered)
-        return self.port.want, KIND[self.port.kind], not self.host.fifo, status or 0
+        return self.port.want, TakeKind[self.port.kind].value, not self.host.fifo, status or 0
 
     def step(self, command=None, grant=None, **rows):
         """one clock. Only in the clock of the command do the window rows hold the window"""
@@ -366,7 +364,7 @@ class XyBench(Bench):
         if copies:
             self.copied = self.rows
         self.put(1, "clock", toggle, pack(XySettings, **self.rows) if toggle and copies else self.noise(XySettings), grant is not None,
-                 record_bits(grant) if grant else self.noise(RecordDesc), self.port.want, KIND[self.port.kind],
+                 record_bits(grant) if grant else self.noise(RecordDesc), self.port.want, TakeKind[self.port.kind].value,
                  int(self.xy.visible), int(self.xy.front))
 
     def idle(self, clocks):
@@ -499,6 +497,8 @@ def ports_header(block):
     sizes = {"RECORD_W": width(RecordDesc), "SETTINGS_W": width(XySettings if block == "xy" else ReadoutSettings),
              "COMMANDS_W": width(Commands), "STATUS_W": status_w, "READY_BIT": ready.bit_length() - 1,
              "HELD_MASK": f"{status_w}'h{(1 << status_w) - 1 & ~ready:x}"}
+    if block == "xy":
+        sizes |= {"XY_PLANE": XY_PLANE, "XY_SIZE": XY_SIZE, "XY_ROW_BITS": XY_ROW_BITS}
     commands = data.Layout.cast(Commands)
     sizes |= {f"BIT_{name.upper()}": commands[f"cmd_{name}"].offset for name in ReadoutBench.COMMANDS}
     return f"// made by fpga/verify/model/readers.py {block}\n" + "".join(f"`define {k} {v}\n" for k, v in sizes.items())

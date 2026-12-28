@@ -156,7 +156,7 @@ the inputs and compares the outputs, so the parts can be built and tested apart 
 |---|---|
 | `image.hex` | the store: 16384 words of 4 random bytes. The bench writes them through the write port of the store |
 | `bench.txt` | one step per line, `row NAME` before the steps of a row. The head of the bench describes its steps |
-| `ports.vh` | widths and places of the fields at the ports of the block, from its structures in `hds307s/` |
+| `ports.vh` | widths and places of the fields at the ports of the block, from its structures in `hds307s/`; for `tb_xy.v` also the size of the plane |
 
 - A clock is prescribed only where the contract does it: `want`, `kind` and everything a command does. When a word or
   `ready` comes is free (section "Values that the implementation may choose"); of these the bench checks the order, the

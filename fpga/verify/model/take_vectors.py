@@ -2,7 +2,7 @@
 writes. mcu/fpga-model/src/take.rs replays the file, so one executable form of
 docs/47-record-contract.md judges the design and the register model that the firmware is tested on.
 The facade is added here: the APPLY rows wait for an apply event (regmap_v3). The line format is in
-the docstring of `main`. From the tree root:
+the docstring of `main`. Exit code 2: wrong arguments. From the tree root:
 
     PYTHONPATH=fpga python3 fpga/verify/model/take_vectors.py mcu/testdata/take_vectors.txt """
 import os
@@ -21,7 +21,7 @@ FIELD = {"run": "run", "stop_req": "stop", "roll": "roll", "sequence": "sequence
 COMMAND = {"cmd_arm": "arm", "cmd_take": "take", "cmd_release": "release", "cmd_rewindow": "rewindow", "cmd_run_hold": "run_hold"}
 # clocks between two bus accesses: more than SETTLE_CLOCKS and than any grant
 WRITE_CLOCKS = 200
-READY, UNDERRUN = 1 << 1, 1 << 3    # event bits
+READY, UNDERRUN = (1 << regmap_v3.EVENTS[name] for name in ("record_ready", "fifo_underrun"))
 
 
 def value(idx, lane):
@@ -484,4 +484,7 @@ def main(path):
 
 
 if __name__ == "__main__":
+    if len(sys.argv) != 2 or sys.argv[1].startswith("-"):
+        print(__doc__)
+        sys.exit(2)
     main(sys.argv[1])
