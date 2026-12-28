@@ -402,8 +402,8 @@ def pattern_trees(tree):
     """One pattern each that a check let through: paths (cfg_attr, include!), arch (pub(in ..) static, a dependency table),
     sizes (a second fn of a listed name, a .py that does not parse)."""
     read = lambda rel: open(os.path.join(tree, rel)).read()      # noqa: E731
-    # the fn below is listed in sizes.tsv at 143 lines
-    listed = 'mcu/boot/src/tests_garbage.rs'
+    # run_boot of this file has a row in sizes.tsv; the second one below has none
+    listed = 'toolchain/flash/boot_own_emu.py'
     clock = '"../../drivers/src/clock.rs"'
     wrong = [('paths', 'cfg_attr path leaves the crate', {SMALL_RS: read(SMALL_RS) + f'#[cfg_attr(not(test), path = {clock})]\nmod gate_probe;\n'}),
              ('paths', 'include! leaves the crate', {SMALL_RS: read(SMALL_RS) + f'include!({clock});\n'}),
@@ -412,7 +412,7 @@ def pattern_trees(tree):
              ('arch', 'fpga-model as a [dependencies.fpga-model] table',
               {'mcu/dmm/Cargo.toml': read('mcu/dmm/Cargo.toml') + '\n[dependencies.fpga-model]\npath = "../fpga-model"\n'}),
              ('sizes', 'second fn of a listed name over the limit',
-              {listed: read(listed) + '\nfn update_package_mutated_and_random() {\n' + '    let _ = 0;\n' * 103 + '}\n'}),
+              {listed: read(listed) + '\n\ndef run_boot(x):\n' + '    x = 0\n' * 103}),
              ('sizes', 'a .py that does not parse', {'toolchain/check/gate_probe.py': 'def (:\n'}),
              ('paths', 'include!(concat!(env!("CARGO_MANIFEST_DIR"), ..)) leaves the crate',
               {SMALL_RS: read(SMALL_RS) + 'include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../drivers/src/clock.rs"));\n'}),
@@ -436,7 +436,8 @@ def missing_trees(tree):
     return out
 
 
-INPUT_PROBES = ('mcu/drivers/src/msc/mount.rs', 'mcu/fat/src/write.rs', 'mcu/usbmsc/src/transport/bbb.rs')
+INPUT_PROBES = ('mcu/drivers/src/msc/mount.rs', 'mcu/fat/src/write.rs', 'mcu/memloops/src/lib.rs',
+                'mcu/settings/src/loader_image.rs', 'mcu/usbd/src/bus.rs')
 
 
 def input_trees(tree, probes=INPUT_PROBES):

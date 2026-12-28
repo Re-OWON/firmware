@@ -44,9 +44,10 @@ LISTED_PATHS = {('mcu/fat/src/lib.rs', 'mcu/scope-core/src/crc.rs'),
                 ('mcu/app/src/command_tests/scpi_garbage.rs', 'mcu/testdata/garbage.rs'),
                 ('mcu/fw/src/console_cmd/host_harness.rs', 'mcu/testdata/arb_staircase.csv')}
 # the source directories of the bootloader image and the only files its code may read at build time
-# (the crates the bootloader links: fat, settings, usbd, usbmsc, drivers)
-BOOT_INPUT_DIRS = ['mcu/boot/src', 'mcu/drivers/src', 'mcu/fat/src', 'mcu/settings/src', 'mcu/usbd/src', 'mcu/usbmsc/src']
-BOOT_INPUTS = ['include_str!("reset_stub.S")', '(env!("OUT_DIR"), "/payload.rs")', '(env!("OUT_DIR"), "/app_region.rs")']
+# (its dependencies in mcu/boot/Cargo.toml and fat, which settings links; not listed: scope-core,
+# fpgamap and regs, which come in through settings and drivers)
+BOOT_INPUT_DIRS = ['mcu/boot/src', 'mcu/drivers/src', 'mcu/fat/src', 'mcu/memloops/src', 'mcu/settings/src', 'mcu/usbd/src']
+BOOT_INPUTS = ['include_str!("reset_stub.S")', '(env!("OUT_DIR"), "/app_region.rs")']
 # the classes of the comment-style count of the publish lint, with `docs/NN` read as the rule says:
 # docs/NN-<name>.md is a document name, a bare docs/NN is not
 STYLE_PATTERNS = {
@@ -349,7 +350,7 @@ def check_paths():
 
 def check_inputs():
     """The bootloader image reads project source only: in the crates it links (BOOT_INPUT_DIRS, tests apart) no
-    `include_bytes!`, `.incbin`, `.include` or `#[path`, `include_str!` / `include!` only of the three listed inputs,
+    `include_bytes!`, `.incbin`, `.include` or `#[path`, `include_str!` / `include!` only of the listed inputs (BOOT_INPUTS),
     and no build script in a crate but boot (it could bring in bytes this check does not see)."""
     msgs = []
     msgs += [f'build.rs of {d}: a build script could bring in bytes this check does not see' for d in map(os.path.dirname, BOOT_INPUT_DIRS)
@@ -671,7 +672,6 @@ def clippy_runs():
     return [('host', mcu, ['--workspace', '--exclude', 'hds307s-fw', '--all-targets'] + host),
             ('fw tests', mcu, ['-p', 'hds307s-fw', '--tests'] + host),
             ('thumb', mcu, ['--workspace', '--exclude', 'fpga-model']),
-            ('thumb rescue', mcu, ['--workspace', '--exclude', 'fpga-model', '--features', 'rescue']),
             ('mcu/host', os.path.join(mcu, 'host'), ['--all-targets']),
             ('ramloader host', loader, ['--all-targets'] + host),
             ('ramloader thumb', loader, [])]
@@ -679,7 +679,7 @@ def clippy_runs():
 
 def check_clippy():
     """Any clippy warning fails: the host target of the workspace (tests included), the test code of fw (its host
-    harness; the thumb build has none), the thumb target of fw and boot without and with `--features rescue`, and
+    harness; the thumb build has none), the thumb target of fw and boot, and
     mcu/host and ramloader (own workspaces, host and thumb). The lint list is `[workspace.lints]` of mcu/Cargo.toml (copied into each)."""
     msgs = []
     for name, cwd, args in clippy_runs():

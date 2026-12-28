@@ -47,7 +47,7 @@ Cargo workspace `mcu/Cargo.toml` (embedded crates); `mcu/host` is a separate wor
 | `fat` | minimal FAT12 layer for the SPI0 user drive `1:`; FAT and directory writes go through a journal in the unused sectors 1 to 62 (`src/journal.rs`) | `crc.rs` of `scope-core` by `#[path]` | yes | host tests on a drive image in the device's format and mkfs.fat images, a power cut at every flash operation |
 | `files` | the file saves: what every save to the user drive shares, over the drive and the FPGA bus, and the CSV text (`csv_text`); knows no screen | see `mcu/files/Cargo.toml` (never `ui`) | yes | host tests on a RAM image of a drive |
 | `drivers` | the chip drivers the app and the own bootloader share, one source (clock, flash, ports, SPI0 NOR and user drive, USB mass storage); no state of its own; modules: `drivers/README.md` | `fat`, `sessionguard`, `usbmsc` (each with its feature only), `fpgamap` and `scope-core` (`config_flash`: the SPI1 write ranges and bus gate, the CRC-32) | yes | host tests in `fw` and `boot` |
-| `boot` | own bootloader: app check, update from `1:/REOWON.UPP`, USB rescue (feature `rescue`, off by default: without it the image has no USB rescue). Image with the rescue: `cargo build --profile boot -p hds307s-boot --features rescue` | `fat`, `settings`, `fpgamap` (`image`: the FPGA flash rules of the area table), `usbd`, `usbmsc` (as the app), `drivers`, `memloops`; tests: `console` | yes (logic) | host tests |
+| `boot` | own bootloader: checks the app record and starts the app; with the System key held, after 3 restarts by the watchdog in a row or without a valid app it opens a USB serial port instead, takes the image of the RAM loader there and starts it. It writes no flash. Image: `cargo build --profile boot -p hds307s-boot` | `settings` (restart count, loader image and its take), `usbd`, `drivers`, `memloops`; tests: `console`, `usbd` | yes (logic) | host tests |
 | `fpga-model` | host-only model of the FPGA register file: one bus double for all host tests | `regs` | no | host tests; never part of the firmware |
 | `settings` | saved settings `SYSTEM/NSETUP.BIN` on the user drive (two clusters A/B; the calibration file `TABLE.BIN` is never written); formats shared with the bootloader: `upgrade_record`, `crash_count`, `loader_image` (header and check of the RAM loader's image) | `fat`, `scope-core` | yes | host tests on the drive dump |
 | `host` (`uirender`, own workspace) | renders `ui` frames to PNG (`cd mcu/host && cargo run --release -- --help` lists its options; `--fresh-check` compares the product screens with saved pictures); its `.cargo/config.toml` fixes the target `x86_64-unknown-linux-gnu` (a PC of another architecture changes it) | `ui`, `png`, `recorded` (dev) | no | runs on a PC |
@@ -76,7 +76,7 @@ main.rs      boot, build the state structs, the fixed schedule of pass functions
 The nine rules, as they hold in the code now (rules 1, 5, 6, 8, 9 and the `main.rs` size are checked by
 the architecture gate script, which the host test `mcu/app/tests/mcu_arch.rs` runs):
 
-1. Only `mcu/fw`, `mcu/drivers` and the chip modules of the own bootloader (`mcu/boot/src/{chip,installer,rescue,run,start}.rs`) name `gd32f3` / `cortex_m` (script check 2).
+1. Only `mcu/fw`, `mcu/drivers` and the chip modules of the own bootloader (`mcu/boot/src/{chip,rescue,run,start}.rs`) name `gd32f3` / `cortex_m` (script check 2).
 2. Only `main.rs` and the drivers own peripherals: `main` holds every driver in the one `Hw`, and no file of
    `fw/src/pass/` names a `pac` type or `FpgaBus`. A pass function takes the drivers it uses (the FPGA as `&mut impl Bus`,
    others as `&mut Dma`, `&PortB`, .. or as the bundles `Time`, `Store`, `Io` of `pass/state.rs`). It takes `&mut Hw` only
@@ -182,7 +182,7 @@ Host tests (on a PC):
 They need `python3`, `dosfstools` (`mkfs.fat`, `fsck.fat`), `mtools` and `git` on the PC, and no instrument.
 
 The bootloader `boot` builds in the published tree too: its reset stub is `boot/src/reset_stub.S`, own source, and no file outside
-`mcu/` is read. Checked: `cargo build --profile boot -p hds307s-boot --features rescue` on a copy of `mcu/` and `fpga/` with only the
+`mcu/` is read. Checked: `cargo build --profile boot -p hds307s-boot` on a copy of `mcu/` and `fpga/` with only the
 published `toolchain/flash` files (`link_cold.py`, `flashmap.py`, `hot_calls.py`) gave the same image as the authors' tree.
 
 Left out in the published tree: 32 tests of the first command and 1 more of the third, listed as `ignored, needs FILE, not
