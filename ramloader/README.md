@@ -247,16 +247,21 @@ original flag, in this order; each is cut from the backup of that same unit, and
   ends with `CrcMismatch` (detail = the CRC-32 found). Its WRITE is `NotReady` unless a WRITE of stream 2 has finished
   since this loader started and no APP write erased anything since, and while another area is unfinished; it is
   `ImageChanged` when the loader's code is not the one of its start. The host therefore always sends 1, 2, 3.
-  It replaces our bootloader, or goes on where its own write stopped (page 0 holds the start code or starts nothing);
+  It replaces our bootloader, or goes on where its own write stopped: page 0 holds the start code or starts nothing, the
+  sign (next point) is there, or all pages behind page 0 equal the stream and page 0 is what an erase leaves of the start code;
   over any other bootloader, the original one included, a stream that would change a byte is `ReadOnly`.
-- The WRITE of stream 3 first gives page 0 the start code of the original app (`app_start`, as COMMIT does over the
-  original bootloader). Then each page that differs is written: below 0x08006000 through `swap` (compared at once), up to
+- The WRITE of stream 3 first writes a sign: the start code of the original app into the page at 0x08006000, which lies
+  in our app area and is free then. A cut erase can leave a page 0 that still has a reset vector and lost our marker; the
+  sign tells it from a foreign bootloader, and HELLO then lists BOOT as whole. Next page 0 gets the start code
+  (`app_start`, as COMMIT does over the original bootloader). Then each page that differs is written: below 0x08006000 through `swap` (compared at once), up to
   0x0800C800 as a page of the app area. Then the whole range is read back with the new page 0 from RAM, and page 0 is
   written last. A fault leaves the start code (after a failed last page 0 it is written again), BOOT `unfinished`, and
   the same CHECK and WRITE can be sent again.
 - A stream whose bytes are all in the flash already writes nothing and passes on any layout; it opens no area of a
   layout that is not ours. So after a power cut
   anywhere the host starts the loader again and sends 1, 2, 3 once more: what is there costs no write, the rest is done.
+  One state is refused (`ReadOnly`): the power went inside the program of the very last word, the reset vector of the
+  original bootloader, and left another address inside the bootloader there. The flash does not tell it from a changed bootloader.
 
 What a power cut leaves:
 
@@ -264,7 +269,7 @@ What a power cut leaves:
 |---|---|
 | stream 1 | our bootloader and our app; slot A has no image until the stream is sent again |
 | stream 2 | our bootloader, which finds no app and waits |
-| stream 3, before the first erase | our bootloader, which finds no app and waits |
+| stream 3, before the first erase of page 0 (the sign is written) | our bootloader, which finds no app and waits |
 | stream 3, from the first erase of page 0 until the reset vector of the start code is written (1 erase and 15 words) | nothing |
 | stream 3, while the pages behind page 0 are written and read back | the original app, by the start code |
 | stream 3, from the second erase of page 0 until its reset vector is written (1 erase and at most 512 words) | nothing |

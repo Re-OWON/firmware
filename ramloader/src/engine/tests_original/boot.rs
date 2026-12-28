@@ -126,12 +126,15 @@ fn a_cut_at_every_operation_leaves_a_unit_that_starts_outside_the_two_writes_of_
     let page_0: std::vec::Vec<usize> = (0..ops.len())
         .filter(|at| ops[*at].kind == OpKind::Erase && ops[*at].addr == FLASH_BASE)
         .collect();
-    let [0, last] = page_0[..] else { panic!("page 0 is erased first and once more: {page_0:?}") };
-    // operation 0 is the erase, then one program per word of the start code, the reset vector last
-    let interim_end = app_start::WORDS;
+    let [first, last] = page_0[..] else { panic!("page 0 is erased twice: {page_0:?}") };
+    // the sign comes before: an erase and the words of the start code, outside the bootloader
+    assert_eq!(first, 1 + app_start::WORDS);
+    assert!(ops[..first].iter().all(|op| op.addr >= APP_BASE));
+    // then the erase and one program per word of the start code, the reset vector last
+    let interim_end = first + app_start::WORDS;
     assert_eq!((ops[interim_end].addr, ops[ops.len() - 1].addr), (FLASH_BASE + 4, FLASH_BASE + 4));
     // the two spans in which nothing starts, in flash operations: an erase of page 0 and its words
-    assert_eq!((interim_end + 1, ops.len() - last), (16, 4));
+    assert_eq!((interim_end + 1 - first, ops.len() - last), (16, 4));
     let mut counts = [0; 4];
     for at in 0..ops.len() {
         for torn in [Torn::Before, Torn::Half, Torn::After] {
@@ -146,7 +149,7 @@ fn a_cut_at_every_operation_leaves_a_unit_that_starts_outside_the_two_writes_of_
             let half = torn == Torn::Half;
             // a cut after an operation is the one before the next
             let expected = match at + usize::from(torn == Torn::After) {
-                0 if !half => Starts::OurBootloader,
+                done if done < first || (done == first && !half) => Starts::OurBootloader,
                 done if done <= interim_end => Starts::Nothing,
                 done if done < last || (done == last && !half) => Starts::OriginalApp,
                 done if done < ops.len() => Starts::Nothing,

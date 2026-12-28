@@ -17,7 +17,8 @@
 //!   original bootloader, which starts the original app until then).
 
 use super::{
-    CHUNK, Checked, Device, Engine, HEADER_BYTES, Refuse, Shape, Stream, TRIES, WINDOW, Windows,
+    CHUNK, Checked, Device, Engine, HEADER_BYTES, Refuse, SIGN_PAGE, Shape, Stream, TRIES, WINDOW,
+    Windows,
     commit::{BootImage, bootloader_starts},
     read_len, refuse, write_refusal,
 };
@@ -314,12 +315,12 @@ impl<'a, D: Device> Engine<'a, D> {
 
     /// The original bootloader goes over ours and over the start of our app area, so no rule of
     /// the area table covers it: it replaces our bootloader or goes on where its own write stopped
-    /// (`boot_begun`, or a page 0 that starts nothing), and leaves any other bootloader alone,
-    /// also behind an original app that was there already. While it is written page 0 hands a
+    /// (`boot_begun`, `last_erase_cut`, or a page 0 that starts nothing), and leaves any other
+    /// bootloader alone, also behind an original app that was there already. While it is written page 0 hands a
     /// reset to the original app: that app must be whole (`original_app`), no other area half
     /// written (as for COMMIT) and the loader's own image as it started.
     fn original_boot_gate(&mut self, equal: bool) -> Result<(), Refuse> {
-        let replaces = equal || self.ours() || self.boot_begun();
+        let replaces = equal || self.ours() || self.boot_begun() || self.last_erase_cut();
         if !replaces && swap::bootloader_starts(self.device.boot_parts().0) {
             return Err(refuse(Reason::ReadOnly, 0));
         }
@@ -329,6 +330,33 @@ impl<'a, D: Device> Engine<'a, D> {
             return Err(refuse(Reason::NotReady, 0));
         }
         self.image_intact()
+    }
+
+    /// The power went while the start code was erased for the final page 0: all pages behind page 0
+    /// hold the bytes of the stream, and page 0 holds nothing but what is left of the start code.
+    fn last_erase_cut(&mut self) -> bool {
+        let behind = ORIGINAL_BOOT_BYTES - layout::PAGE;
+        let (chip, _) = self.device.boot_parts();
+        all_equal(&self.scratch.windows, layout::PAGE, behind, layout::PAGE)
+            && app_start::page_0(chip).is_some_and(|start| swap::page_0_left_of(chip, &start))
+    }
+
+    /// Put the sign of the way back into `SIGN_PAGE` before page 0 is erased. Only while page 0 is
+    /// ours or starts nothing: else the gate passed by the sign or by the pages behind page 0, and a
+    /// cut in this write would take that away.
+    fn write_sign(&mut self, start: &[u32]) -> Result<(), Refuse> {
+        let ours = self.ours();
+        let (chip, _) = self.device.boot_parts();
+        let needed = ours || !swap::bootloader_starts(chip);
+        if !needed || swap::page_is(chip, SIGN_PAGE, start) {
+            return Ok(());
+        }
+        erase_tries(&mut self.device, Space::Internal, SIGN_PAGE)?;
+        for (addr, word) in (SIGN_PAGE..).step_by(4).zip(start) {
+            program_tries(&mut self.device, Space::Internal, addr, &word.to_le_bytes())?;
+        }
+        let took = swap::page_is(self.device.boot_parts().0, SIGN_PAGE, start);
+        if took { Ok(()) } else { Err(refuse(Reason::FlashFault, SIGN_PAGE)) }
     }
 
     /// Fill the RAM window with the bytes of a piece `takes` accepted and act on each full window
@@ -427,6 +455,7 @@ impl<'a, D: Device> Engine<'a, D> {
                 let (chip, _) = self.device.boot_parts();
                 let start = app_start::page_0(chip).ok_or(refuse(Reason::NotReady, 0))?;
                 self.unfinished.insert(s.area);
+                self.write_sign(&start)?;
                 // our marker goes with page 0
                 self.ours = Some(false);
                 swap::start_page(self.device.boot_parts().0, &start)?;
@@ -462,7 +491,9 @@ impl<'a, D: Device> Engine<'a, D> {
                 self.program_internal(addr, skip..valid)
             }
             Shape::OriginalBoot => {
-                // page 0 is the mark, written last
+                // page 0 is the mark, written last; the sign may stand where the CHECK found the
+                // bytes of the stream
+                let equal = equal && addr != SIGN_PAGE;
                 if s.equal_image || equal || s.window_from == 0 {
                     return Ok(());
                 }
