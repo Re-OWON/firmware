@@ -1445,12 +1445,12 @@ mod lane2_tests {
     }
 
     /// The drawn edge of `edge(c)` (the code at `c` samples after its level-0 crossing) in every
-    /// INTERP setting of the setting matrix (timebase x depth x channels), at 24 sub-sample phases of the crossing (the trigger sample = the first sample at or above
-    /// the level, as the FPGA fires): it averages within 1.0 column of the trigger column 150 and
-    /// wanders by at most 1.1 column. The skip is whole outputs (columns), so even without noise
-    /// the drawn edge wanders by up to 1.0 column; the last 0.1: crossing_out's band (the samples'
-    /// extent) and this measure's (the drawn extent) cut the staircase of ratio > 16 at different
-    /// steps.
+    /// INTERP setting of the setting matrix (timebase x depth x channels), at 24 sub-sample phases
+    /// of the crossing (the trigger sample = the first sample at or above the level, as the FPGA
+    /// fires): it averages within 1.0 column of the trigger column 150 and wanders by at most 1.1
+    /// column. The skip is whole outputs (columns), so even without noise the drawn edge wanders by
+    /// up to 1.0 column; the last 0.1: crossing_out's band (the samples' extent) and this measure's
+    /// (the drawn extent) cut the staircase of ratio > 16 at different steps.
     fn edge_sits_at_the_trigger_column(edge: impl Fn(f64) -> i32) {
         const PHASES: usize = 24;
         let level = trig_align::Edge { level: 0, falling: false };
@@ -1608,7 +1608,8 @@ mod lane2_tests {
 
     /// The spans of a window whose first `points` points are read, point n at row `point(n)`
     /// (clamped to the screen): point n belongs to column floor(300 n / win_len); a column spans
-    /// its points and the point before them (ZIP: only its own points). A column is drawn when its last point is read.
+    /// its points and the point before them (ZIP: only its own points). A column is drawn when its
+    /// last point is read.
     fn point_spans(win: &Window, points: i32, point: impl Fn(i32) -> i32) -> [Span; SPAN_COLS] {
         let n = i32::from(win.win_len);
         let row: Vec<i8> = (0..points).map(|i| point(i).clamp(-100, 99) as i8).collect();

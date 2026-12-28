@@ -322,8 +322,8 @@ mod tests {
     }
 
     /// The trailing points of a cut deep record are not drawn: a column that closes with one stays
-    /// empty, and the drawn columns are those of the same window with the tail points absent. With a
-    /// miss as well.
+    /// empty, and the drawn columns are those of the same window with the tail points absent. With
+    /// a miss as well.
     #[test]
     fn tail_points_draw_nothing() {
         let y = ChanY { off: -3, scale: 0x300, pos: 5 };

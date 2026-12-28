@@ -421,16 +421,10 @@ impl Default for ChanY {
 }
 
 /// XY block rows (interface v3 has no FPGA trace render; the MCU draws the traces).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Render {
     pub y: [ChanY; 2],
     pub xy: bool,
-}
-
-impl Default for Render {
-    fn default() -> Self {
-        Render { y: [ChanY::default(); 2], xy: false }
-    }
 }
 
 /// `h_pos_ps` in samples of the setting `d`, rounded half away from zero. Any i64: no sum here

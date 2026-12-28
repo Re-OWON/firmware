@@ -13,8 +13,8 @@ pub(super) fn crossing_at(x: &[i8], trig: i32, m: i32, e: Edge, ratio: u16) -> i
     let l = i32::from(if e.falling { -e.level } else { e.level });
     let r = i32::from(ratio);
     let y = |o: i32| drawn_point(x, e.falling, m, ratio, o);
-    // the column of output o draws the outputs o - 1 and o: drawn(j) = y(j - 1), its mid point 2 x =
-    // drawn(o) + drawn(o + 1)
+    // the column of output o draws the outputs o - 1 and o: drawn(j) = y(j - 1), its mid point 2 x
+    // = drawn(o) + drawn(o + 1)
     let drawn = |j: i32| y(j - 1);
     // the column whose span reaches the first output at or above the level (output ratio = sample
     // m is) from the one before it: the fit's reference column

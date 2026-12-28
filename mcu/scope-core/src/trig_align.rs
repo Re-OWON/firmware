@@ -231,14 +231,15 @@ const ETS_TAPS: i32 = 8;
 /// The ETS placement skip of one record (hold_ets.rs): the level crossing between the bracket
 /// samples x[m - 1], x[m] by a 16-tap windowed-sinc interpolation of the source samples (window
 /// (1 - (d / 8)^2)^2), placed as the drawn skip places a crossing (`nominal_skip` puts the trigger
-/// sample at column 150, + 1 column (a column reaches back to the output before it), minus the crossing's distance before the trigger
-/// sample in outputs). The drawn skip's crossing (`crossing_out`, a line fit of the drawn outputs)
-/// moves with the phase by the interpolation error: +-2 columns at 0.4 cycle per sample (ratio 40),
-/// which smears the ETS bins by +-7 codes of a full-scale 50 MHz sine at 125 MSa/s; this one moves
-/// by <= 0.25 column there (host test). None = outside the spare samples' range. The sign of the
-/// interpolated (x - level) at t in (0, 1) after x[m - 1] is that of sum_k (-1)^k y[m - 1 + k]
-/// w(t - k) / (t - k) (the common factor sin(pi t) / pi > 0 dropped): bisection, 12 steps. Always
-/// inlined into its one fw caller `with_place` (cold zone symbol).
+/// sample at column 150, + 1 column (a column reaches back to the output before it), minus the
+/// crossing's distance before the trigger sample in outputs). The drawn skip's crossing
+/// (`crossing_out`, a line fit of the drawn outputs) moves with the phase by the interpolation
+/// error: +-2 columns at 0.4 cycle per sample (ratio 40), which smears the ETS bins by +-7 codes of
+/// a full-scale 50 MHz sine at 125 MSa/s; this one moves by <= 0.25 column there (host test). None
+/// = outside the spare samples' range. The sign of the interpolated (x - level) at t in (0, 1)
+/// after x[m - 1] is that of sum_k (-1)^k y[m - 1 + k] w(t - k) / (t - k) (the common factor sin(pi
+/// t) / pi > 0 dropped): bisection, 12 steps. Always inlined into its one fw caller `with_place`
+/// (cold zone symbol).
 #[inline(always)]
 pub fn ets_place(t: &Take, trig: i32, m: i32, gain: i16) -> Option<u16> {
     let Take { x, win, ratio, edge: e, .. } = *t;
