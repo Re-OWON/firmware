@@ -12,7 +12,8 @@ import {startCommand} from "./rl_start_node.mjs";
 
 const USAGE = `usage: reowon.mjs [--port PATH] COMMAND
   start IMAGE [--console PATH] [--dry]
-               the RAM loader image to the running app, or to the scope in rescue mode, and start it
+               take the RAM loader image to one scope and start it; the starter is found by its USB id:
+               the running app, the scope in rescue mode, or a scope with the original firmware V8.8.2
   status       what the loader says about itself and the scope
   backup DIR   every memory of the scope as files in DIR, manifest.json last
   install --backup DIR --pin FILE --boot FILE (--app FILE | --upp FILE) [more files]

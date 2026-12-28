@@ -233,15 +233,10 @@ async function connectLoader(host, transport = host) {
   }
 }
 
-/** Take `image` into `starter` (a row of STARTERS), start it, wait for the loader's port and say HELLO; a Failure for every way it stops.
- *  transport {send(bytes), receive(ms)}: the open port of the starter; clock {now(), sleep(s)} in seconds; say(sentence): progress;
- *  loader {release(), find(), connect(port)}: let go of the starter's port, list the loader's ports ({path}), open one -> its Hello. */
-async function start(image, starter, {transport, clock, say, loader}) {
-  const lines = checked(image);
-  say(`Taking ${image.length} bytes in ${lines.length} lines.`);
-  const take = new Take(new ConsoleLines(transport, clock), starter, say);
-  await take.put(lines, image.length);
-  await take.go();
+/** Let go of the starter's port, wait for the loader's port and say HELLO; the tail every starter shares after the image is on the scope.
+ *  clock {now(), sleep(s)} in seconds; say(sentence): progress; loader {release(), find(), connect(port)}: let go of the starter's port,
+ *  list the loader's ports ({path}), open one -> its Hello. */
+async function reachLoader({clock, say, loader}) {
   await loader.release();
   const port = await waitLoader(loader.find, clock);
   const hello = await loader.connect(port);
@@ -249,6 +244,17 @@ async function start(image, starter, {transport, clock, say, loader}) {
   return hello;
 }
 
-return {START, IMAGE_HEADER, STARTERS, RESCUE_REFUSALS, checked, waitLoader, connectLoader, start};
+/** Take `image` into `starter` (a row of STARTERS), start it, wait for the loader's port and say HELLO; a Failure for every way it stops.
+ *  transport {send(bytes), receive(ms)}: the open port of the starter; clock, say, loader: as reachLoader. */
+async function start(image, starter, {transport, clock, say, loader}) {
+  const lines = checked(image);
+  say(`Taking ${image.length} bytes in ${lines.length} lines.`);
+  const take = new Take(new ConsoleLines(transport, clock), starter, say);
+  await take.put(lines, image.length);
+  await take.go();
+  return reachLoader({clock, say, loader});
+}
+
+return {START, IMAGE_HEADER, STARTERS, RESCUE_REFUSALS, checked, waitLoader, connectLoader, reachLoader, start};
 })(typeof module === "object" ? require("./rl_wire.js") : RLWire, typeof module === "object" ? require("./rl_session.js") : RLSession);
 if (typeof module === "object") module.exports = RLStart;
