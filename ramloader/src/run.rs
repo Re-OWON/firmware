@@ -23,7 +23,8 @@ use usb_registers::UsbRegisters;
 /// A reply has at most this long to leave the port, so a host that stays configured but stops
 /// reading cannot hold the loader (and its dead power key) for ever.
 const SEND_DEADLINE_CYCLES: u32 = 5 * SYSCLK_HZ;
-/// 30 minutes with no valid request switches the unit off summed in cycles.
+/// 30 minutes in cycles: with no valid request for so long the unit is switched off, unless BOOT is
+/// unfinished.
 const IDLE_OFF_CYCLES: u64 = 30 * 60 * SYSCLK_HZ as u64;
 /// The power key held this long switches the unit off.
 type HeldKey = runtime::PowerKey<SYSCLK_HZ>;
@@ -245,8 +246,8 @@ fn serve_loop(
         engine.run_commit();
 
         poll_power_key(&mut key, &port_a, now);
-        if idle_off.expired() {
-            port_a.release_power_hold(); // 30 minutes with no valid request: switch off
+        if idle_off.expired() && engine.may_switch_off_idle() {
+            port_a.release_power_hold(); // no valid request for 30 minutes, no half-written BOOT
         }
         match pending {
             Some(Action::Reset) => cortex_m::peripheral::SCB::sys_reset(),

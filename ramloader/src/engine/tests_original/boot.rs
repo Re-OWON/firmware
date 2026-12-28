@@ -111,6 +111,30 @@ fn the_original_bootloader_is_written_behind_its_app_with_page_0_last() {
     assert!(again.device_mut().ops.is_empty());
 }
 
+/// The host is gone in the middle of the stream: from the first erase on the loader stays on, also
+/// for a new session, until the same stream ends whole.
+#[test]
+fn a_cut_original_bootloader_stream_keeps_the_unit_on_until_it_is_finished() {
+    let backup = Backup::new();
+    let mut eng = behind_the_app(&backup);
+    let boot = original_boot(&backup.boot);
+    boot.check(&mut eng).unwrap();
+    assert!(eng.may_switch_off_idle(), "a CHECK writes nothing");
+    eng.device_mut().ops.clear();
+    for offset in (0..LEN / 2).step_by(DATA_MAX) {
+        boot.piece(&mut eng, true, offset).unwrap();
+        let begun = !eng.device_mut().ops.is_empty();
+        assert_eq!(eng.may_switch_off_idle(), !begun, "{offset:#x}");
+    }
+    assert!(!eng.may_switch_off_idle(), "cut in the middle");
+    assert!(matches!(eng.handle(Request::Hello { protocol: 1 }), Reply::Hello(_)));
+    assert!(!eng.may_switch_off_idle(), "a new session");
+    prove(&mut eng);
+    assert_eq!(send(&mut eng, &backup.streams()), Ok(Stage::Done));
+    assert_eq!(below_the_app(&mut eng), backup.boot);
+    assert!(eng.may_switch_off_idle(), "finished");
+}
+
 /// Our bootloader, the original app or the original bootloader starts after a cut, except in the
 /// two writes of page 0; the three streams sent to a loader started after the cut end whole.
 #[test]

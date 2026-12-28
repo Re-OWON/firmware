@@ -282,6 +282,12 @@ impl<'a, D: Device> Engine<'a, D> {
         self.unfinished.contains(Area::Boot) || app_start::page_0(chip).is_some_and(starts_app)
     }
 
+    /// Whether the loader may switch the unit off by itself. Not while BOOT is unfinished: the unit
+    /// may not start again, and the image in RAM would be lost.
+    pub fn may_switch_off_idle(&self) -> bool {
+        !self.unfinished.contains(Area::Boot)
+    }
+
     /// The device, for the loader's main loop (power key, watchdog).
     pub fn device_mut(&mut self) -> &mut D {
         &mut self.device

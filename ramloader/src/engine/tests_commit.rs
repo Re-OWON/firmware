@@ -730,6 +730,20 @@ fn hello_names_a_bootloader_write_that_met_a_fault() {
     assert!(status(&mut eng).unfinished.is_empty());
 }
 
+#[test]
+fn a_commit_that_met_a_fault_keeps_the_unit_on_until_it_is_finished() {
+    let (mut eng, _, new) = all_pages_differ();
+    assert!(eng.may_switch_off_idle(), "nothing begun");
+    eng.device_mut().fail_erase_addr = Some(FLASH_BASE + 3 * PAGE);
+    replace(&mut eng, &new);
+    assert!(!eng.may_switch_off_idle(), "after the fault");
+    eng.device_mut().fail_erase_addr = None;
+    assert_eq!(commit(&mut eng, &new), Ok(()));
+    eng.run_commit();
+    assert!(holds_bootloader(&mut eng, &new));
+    assert!(eng.may_switch_off_idle(), "finished");
+}
+
 // --- any flash content ------------------------------------------------------------------------
 
 /// The loader judges the bytes in the flash and nothing else, not who started it: over a page 0 and
