@@ -225,6 +225,18 @@ COMMIT replaces it ("Over the original bootloader" below).
   bootloader, the start of the original app, or the new bootloader; nothing starts only inside the two writes of page 0. After
   a fault, a HELLO or a new start of the loader the layout still counts as the original one, so BOOT and COMMIT can be
   sent again. The finished write makes the layout ours: the APP WRITE may follow in the same session.
+- Before the first erase of page 0 that COMMIT puts the sign ("The sign" below). With it BOOT and COMMIT, and the way back
+  too, go on after a cut that left a page 0 nobody can tell from a foreign bootloader. The sign stays behind the finished
+  COMMIT until an APP WRITE that reaches its page takes the page; on our own layout it means nothing, and a COMMIT there puts none.
+- That page must be free: blank, or a sign, whole or in part. With any other bytes in it COMMIT is `NotReady` (detail =
+  0x0800C000) and nothing is erased; such a unit keeps its original firmware. A cut while COMMIT puts the sign leaves
+  the original firmware whole and starting. The same install goes on; the way back has nothing to repair then, and its stream 3 is `ReadOnly`
+  if a part of a sign is in the page.
+
+**The sign** (`src/engine/sign.rs`). The start code of the original app (`app_start`) in the page at 0x0800C000, the last one below
+that app. An erase of page 0 that the power cuts can leave a page with a reset vector and without our marker; the sign tells it
+from a foreign bootloader. Both writes that replace a bootloader put it before they erase page 0: COMMIT over the original one
+and stream 3 of the way back. Only a whole sign counts.
 - The loader stays alive after the write and never restarts by itself; RESET is the host's.
 - While no bootloader starts (page 0 starts the app itself, or is erased) and the app is valid, a WRITE of the APP is
   `NotReady`: a cut in it would leave nothing that starts. COMMIT first. With an invalid app the WRITE passes.
@@ -247,13 +259,21 @@ original flag, in this order; each is cut from the backup of that same unit, and
   ends with `CrcMismatch` (detail = the CRC-32 found). Its WRITE is `NotReady` unless a WRITE of stream 2 has finished
   since this loader started and no APP write erased anything since, and while another area is unfinished; it is
   `ImageChanged` when the loader's code is not the one of its start. The host therefore always sends 1, 2, 3.
-- The WRITE of stream 3 first gives page 0 the start code of the original app (`app_start`, as COMMIT does over the
-  original bootloader). Then each page that differs is written: below 0x08006000 through `swap` (compared at once), up to
+  It replaces our bootloader, or goes on where its own write stopped: page 0 holds the start code or starts nothing, the
+  sign is there (next point), or all pages behind page 0 equal the stream and page 0 is what an erase leaves of the start code;
+  over any other bootloader, the original one included, a stream that would change a byte is `ReadOnly`.
+- The WRITE of stream 3 first puts the sign into the page at 0x0800C000, which lies in our app area and is free then: our app
+  is gone. HELLO lists BOOT as whole while the sign stands. The same stream gives the page the bytes of the backup, as the
+  last one before the read-back. After the sign page 0 gets the start code
+  (`app_start`, as COMMIT does over the original bootloader). Then each page that differs is written: below 0x08006000 through `swap` (compared at once), up to
   0x0800C800 as a page of the app area. Then the whole range is read back with the new page 0 from RAM, and page 0 is
   written last. A fault leaves the start code (after a failed last page 0 it is written again), BOOT `unfinished`, and
   the same CHECK and WRITE can be sent again.
-- A stream whose bytes are all in the flash already writes nothing and passes on any layout. So after a power cut
+- A stream whose bytes are all in the flash already writes nothing and passes on any layout; it opens no area of a
+  layout that is not ours. So after a power cut
   anywhere the host starts the loader again and sends 1, 2, 3 once more: what is there costs no write, the rest is done.
+  One state is refused (`ReadOnly`): the power went inside the program of the very last word, the reset vector of the
+  original bootloader, and left another address inside the bootloader there. The flash does not tell it from a changed bootloader.
 
 What a power cut leaves:
 
@@ -261,7 +281,7 @@ What a power cut leaves:
 |---|---|
 | stream 1 | our bootloader and our app; slot A has no image until the stream is sent again |
 | stream 2 | our bootloader, which finds no app and waits |
-| stream 3, before the first erase | our bootloader, which finds no app and waits |
+| stream 3, before the first erase of page 0 (the sign is written) | our bootloader, which finds no app and waits |
 | stream 3, from the first erase of page 0 until the reset vector of the start code is written (1 erase and 15 words) | nothing |
 | stream 3, while the pages behind page 0 are written and read back | the original app, by the start code |
 | stream 3, from the second erase of page 0 until its reset vector is written (1 erase and at most 512 words) | nothing |
@@ -292,7 +312,7 @@ Kind `0xFF`, payload: reason u8, request_kind u8 (the kind byte of the request, 
 | 11 | WrongPhase | the command does not fit the state of the session |
 | 12 | FlashFault | detail = the address |
 | 13 | BadOffset | a piece that is not the next one; detail = the offset expected |
-| 14 | NotReady | a condition of the command is not met (no backup proof; BOOT: not our bootloader; COMMIT: an area unfinished, no valid app; APP WRITE: "Bootloader write") |
+| 14 | NotReady | a condition of the command is not met (no backup proof; BOOT: not our bootloader; COMMIT: an area unfinished, no valid app, detail 0x0800C000 = other bytes in the page of the sign; APP WRITE: "Bootloader write") |
 | 15 | Internal | the loader could not build its reply |
 | 16 | ImageChanged | COMMIT: the read-only bytes of the running loader changed; detail = their CRC-32 now |
 
@@ -315,7 +335,7 @@ Library (`src/lib.rs`), host-tested. Files are below `src/`.
 | `formats.rs` | what the flash holds: app record (`APP_MAGIC`, `valid_app`), marker of our bootloader (`BOOT_MARKER`), `is_ours` |
 | `image_header.rs` | header of the loader image and its RAM: `MAGIC`, `FORMAT`, `LOADER_VERSION`, `LEN`, `LINK_ADDR`, `MAX_LEN`, `WORK`; `build.rs` puts them into the link script |
 | `bootwrite.rs`, `swap.rs` | bootloader write: `BOOTLOADER_MAX`, `BOOT_BUFFER`, `loader_boot_writable`; the order of the page writes |
-| `engine/mod.rs`, `engine/stream.rs`, `engine/commit.rs`, `engine/image.rs` | every command: the gates, CHECK and WRITE, BOOT and COMMIT, IMAGE |
+| `engine/mod.rs`, `engine/stream.rs`, `engine/commit.rs`, `engine/sign.rs`, `engine/image.rs` | every command: the gates, CHECK and WRITE, BOOT and COMMIT, the sign of a begun bootloader write, IMAGE |
 | `engine/device.rs` | the traits the engine runs over (`Memories`, `Environment`, `Crc32Stream`) |
 | `nor.rs`, `spi_flash.rs`, `bus_quiet.rs` | command sequences of an SPI flash; the two chips and what may be erased in them; the quiet rule of the SPI1 bus |
 | `flash.rs`, `crc.rs`, `battery.rs` | the internal flash as a trait; CRC-32 on the CRC unit; battery reading and floor (3500 mV) |

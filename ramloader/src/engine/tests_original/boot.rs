@@ -8,21 +8,21 @@ use crate::swap;
 use crate::tests_layout::with_original_crc;
 
 /// Bytes of the original layout below its app.
-const LEN: usize = (ORIGINAL_APP_BASE - FLASH_BASE) as usize;
+pub(super) const LEN: usize = (ORIGINAL_APP_BASE - FLASH_BASE) as usize;
 /// A word of page 0 behind the start code: only the final page 0 programs it.
 const PAGE_0_WORD: usize = 0x100;
 
 /// The three parts of a unit's backup: the image of FPGA slot A, the app, and all below the app.
-struct Backup {
-    fpga: Bytes,
-    app: Bytes,
-    boot: Bytes,
+pub(super) struct Backup {
+    pub(super) fpga: Bytes,
+    pub(super) app: Bytes,
+    pub(super) boot: Bytes,
 }
 
 impl Backup {
     /// The bootloader has the known CRC over its code and few words a page, so a test can cut
     /// every operation; behind its code lie bytes, as the backups of the units hold them.
-    fn new() -> Backup {
+    pub(super) fn new() -> Backup {
         let mut code = std::vec![0xFFu8; ORIGINAL_CODE_BYTES as usize - 4];
         code[PAGE_0_WORD..PAGE_0_WORD + 4].copy_from_slice(&[1, 2, 3, 4]);
         for page in 1..code.len() / PAGE as usize {
@@ -40,7 +40,7 @@ impl Backup {
     }
 
     /// The streams in the order the host sends them.
-    fn streams(&self) -> [Sent<'_>; 3] {
+    pub(super) fn streams(&self) -> [Sent<'_>; 3] {
         let fpga = &self.fpga;
         [
             Sent { area: Area::FpgaA, flags: ORIGINAL, start: 0, data: fpga, crc: zlib(fpga) },
@@ -50,23 +50,23 @@ impl Backup {
     }
 }
 
-fn original_boot(data: &[u8]) -> Sent<'_> {
+pub(super) fn original_boot(data: &[u8]) -> Sent<'_> {
     Sent { area: Area::Boot, flags: ORIGINAL, start: 0, data, crc: zlib(data) }
 }
 
 /// Each stream checked and written, in the order given.
-fn send(eng: &mut Loader, streams: &[Sent<'_>]) -> Answer {
+pub(super) fn send(eng: &mut Loader, streams: &[Sent<'_>]) -> Answer {
     streams.iter().try_for_each(|sent| sent.check_and_write(eng).map(|_| ())).map(|()| Stage::Done)
 }
 
 /// A unit of ours with the first two streams written, in the loader that wrote them.
-fn behind_the_app(backup: &Backup) -> Loader {
+pub(super) fn behind_the_app(backup: &Backup) -> Loader {
     let mut eng = ours();
     send(&mut eng, &backup.streams()[..2]).unwrap();
     eng
 }
 
-fn below_the_app(eng: &mut Loader) -> Bytes {
+pub(super) fn below_the_app(eng: &mut Loader) -> Bytes {
     internal(eng, FLASH_BASE, LEN)
 }
 
@@ -126,12 +126,15 @@ fn a_cut_at_every_operation_leaves_a_unit_that_starts_outside_the_two_writes_of_
     let page_0: std::vec::Vec<usize> = (0..ops.len())
         .filter(|at| ops[*at].kind == OpKind::Erase && ops[*at].addr == FLASH_BASE)
         .collect();
-    let [0, last] = page_0[..] else { panic!("page 0 is erased first and once more: {page_0:?}") };
-    // operation 0 is the erase, then one program per word of the start code, the reset vector last
-    let interim_end = app_start::WORDS;
+    let [first, last] = page_0[..] else { panic!("page 0 is erased twice: {page_0:?}") };
+    // the sign comes before: an erase and the words of the start code, outside the bootloader
+    assert_eq!(first, 1 + app_start::WORDS);
+    assert!(ops[..first].iter().all(|op| op.addr >= APP_BASE));
+    // then the erase and one program per word of the start code, the reset vector last
+    let interim_end = first + app_start::WORDS;
     assert_eq!((ops[interim_end].addr, ops[ops.len() - 1].addr), (FLASH_BASE + 4, FLASH_BASE + 4));
     // the two spans in which nothing starts, in flash operations: an erase of page 0 and its words
-    assert_eq!((interim_end + 1, ops.len() - last), (16, 4));
+    assert_eq!((interim_end + 1 - first, ops.len() - last), (16, 4));
     let mut counts = [0; 4];
     for at in 0..ops.len() {
         for torn in [Torn::Before, Torn::Half, Torn::After] {
@@ -146,7 +149,7 @@ fn a_cut_at_every_operation_leaves_a_unit_that_starts_outside_the_two_writes_of_
             let half = torn == Torn::Half;
             // a cut after an operation is the one before the next
             let expected = match at + usize::from(torn == Torn::After) {
-                0 if !half => Starts::OurBootloader,
+                done if done < first || (done == first && !half) => Starts::OurBootloader,
                 done if done <= interim_end => Starts::Nothing,
                 done if done < last || (done == last && !half) => Starts::OriginalApp,
                 done if done < ops.len() => Starts::Nothing,
