@@ -22,7 +22,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, "..", "package"))
 import flashmap  # noqa: E402
-import package as packer  # noqa: E402
+import update_file as packer  # noqa: E402
 import ramloader as R  # noqa: E402
 import ramloader_header as H  # noqa: E402
 import ramloader_pin as P  # noqa: E402
