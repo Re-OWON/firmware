@@ -2,12 +2,12 @@
 // The command line tool of the RAM loader, on the same core as the web page (rl_wire.js, rl_session.js). It writes to the
 // scope only with a pin (the text of ramloader.pin) and a backup, both named on the command line. Reads: the scope over the loader's
 // serial port, the files it is given. Writes: the backup folder of `backup`; the flash of the scope with `install` and `update`. `start` is in rl_start_node.mjs.
-// Exit codes: 0 done, 1 a failure told in one sentence on stderr, 2 a wrong command line.
+// Exit codes: 0 done, 1 a failure or a stop (Ctrl-C, SIGTERM) told in one sentence on stderr, 2 a wrong command line.
 import {readFile} from "node:fs/promises";
 import {parseArgs} from "node:util";
 import RLWire from "./rl_wire.js";
 import RLSession from "./rl_session.js";
-import {DiskFolder, NodeSerialPort, serialBinding} from "./rl_node.mjs";
+import {DiskFolder, NodeSerialPort, serialBinding, stopSignal} from "./rl_node.mjs";
 import {startCommand} from "./rl_start_node.mjs";
 
 const USAGE = `usage: reowon.mjs [--port PATH] COMMAND
@@ -78,6 +78,42 @@ async function write(session, options, {backup, files}) {
   return plan.some((item) => item.area === "boot") ? "All files are written; the scope was restarted." : "All files are written; the loader still runs.";
 }
 
+/* What an install or update has written, from the steps its Session tells (`hear`), and what to do when it is stopped there (`sentence`).
+   `files`: how many it has to write. */
+class Writes {
+  constructor() { this.files = 0; this.done = []; this.unfinished = null; }
+
+  hear({what, area, done, total}) {
+    if (what === "commit-sent") this.unfinished = "boot";
+    else if (what === "commit-confirmed") this.finish("boot");
+    else if (what === "check" && done === total) this.unfinished = area;            // the first piece of its WRITE is the next request
+    else if (what === "write" && done === total) this.finish(area);
+  }
+
+  finish(area) { this.done.push(area); this.unfinished = null; }
+
+  /* A write into the internal flash changes it, so the backup is no proof any more. Behind a written bootloader the same command would send
+     the bootloader again, which the loader refuses while the app or another area is not whole. */
+  sentence() {
+    const {done, unfinished} = this, boot = done.includes("boot");
+    if (unfinished === "boot") {
+      return "Stopped while the loader writes the bootloader, which may be unfinished: do not switch the scope off, wait a little, take a new backup " +
+        "into another folder and run the same command again with it; if the loader is then not ready for the bootloader, that one is written: " +
+        "write the other files with the command update, without --boot.";
+    }
+    if (unfinished === null && !done.length) return "Stopped before the first write: nothing was written; leave the scope switched on and run the same command again.";
+    if (done.length === this.files) return "Stopped after the last file: all files are written; switch the scope off and on.";
+    const where = unfinished === null ? `after writing ${done.map((area) => RLSession.AREA_LABEL[area]).join(", ")}`
+      : `while writing ${RLSession.AREA_LABEL[unfinished]}, which is unfinished now`;
+    if (!boot && unfinished !== "app" && !done.includes("app")) return `Stopped ${where}: leave the scope switched on and run the same command again.`;
+    const again = boot ? "write the other files with it and the command update, without --boot" : "run the same command again with it";
+    return `Stopped ${where}: leave the scope switched on, take a new backup into another folder and ${again}.`;
+  }
+}
+
+const STOPPED = "Stopped: nothing was written to the scope.";
+const STOPPED_START = "Stopped: the loader may not run yet; run start again, and switch the scope off and on before it if the scope does not answer.";
+
 const hasApp = (options) => options.app !== undefined || options.upp !== undefined;
 const hasFile = (options) => options.upp !== undefined || Object.keys(AREA_OPTIONS).some((name) => options[name] !== undefined);
 
@@ -112,22 +148,32 @@ function tellProgress(step) {
   else if (step.total !== undefined && step.done === step.total) console.log(`${step.what === "read" ? "" : `${step.what} `}${step.area}: 100%`);
 }
 
+// `start` has ports of its own and writes no flash: a stop ends the process, which closes them.
+async function startOrStop(argv, signal) {
+  const stopped = () => { console.error(STOPPED_START); process.exit(1); };
+  signal.addEventListener("abort", stopped);
+  try { return await startCommand(argv); } finally { signal.removeEventListener("abort", stopped); }
+}
+
 async function main(argv) {
-  const started = await startCommand(argv);
+  const signal = stopSignal(), started = await startOrStop(argv, signal);
   if (started !== null) return started;
   const line = commandLine(argv);
   if (line === null) { console.error(USAGE); return 2; }
+  const {command, operands, options} = line, writes = command.input ? new Writes() : null;
   let port = null;
   try {
-    const {command, operands, options} = line, input = command.input ? await command.input(options) : null;
-    port = new NodeSerialPort(await serialBinding(), options.port, input && input.pin);
+    const input = command.input ? await command.input(options) : null;
+    port = new NodeSerialPort(await serialBinding(), options.port, input && input.pin, signal);
+    if (writes) writes.files = input.files.length;
     await port.reopen();
-    const session = new RLSession.Session(port, port, tellProgress);
+    const session = new RLSession.Session(port, port, (step) => { tellProgress(step); if (writes) writes.hear(step); });
     await session.connect();
     console.log(await command.run(session, options, input, ...operands));
     return 0;
   } catch (err) {
-    console.error(err instanceof RLWire.Failure || err.code ? err.message : err.stack);       // a stack is a fault of this tool
+    if (err === signal.reason) console.error(writes ? writes.sentence() : STOPPED);
+    else console.error(err instanceof RLWire.Failure || err.code ? err.message : err.stack);       // a stack is a fault of this tool
     return 1;
   } finally { if (port) await port.close(); }
 }
