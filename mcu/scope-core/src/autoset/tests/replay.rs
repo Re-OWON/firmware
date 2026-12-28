@@ -198,7 +198,8 @@ impl Recorded<'_> {
 
 /// AUTO on two sines of `HZ`, `GRID` = their mVpp as `ch1/ch2,ch1/ch2,..`, from both channels at
 /// each V/div of `FROM` (mV) and 6 timebases, `RUNS` times each. One line per cell: the runs where
-/// a channel misses the range of its signal (or the next), the passes and the ms.
+/// a channel misses the range of its signal (or the next), the passes, the ms and the runs per pair
+/// of end ranges (mV/div).
 #[test]
 #[ignore = "needs REPLAY, a file of recorded codes; prints, judges nothing"]
 fn grid() {
@@ -219,6 +220,7 @@ fn grid() {
         let mut input = Recorded { records: &records, hz, random: 0x2F6E_2B1D };
         let (mut misses, mut missed_runs) = ([0; 2], 0);
         let (mut passes, mut times_ms) = (Vec::new(), Vec::new());
+        let mut ends = std::collections::BTreeMap::new();
         let mut trace = new_trace();
         for tb in [Tb::Ns200, Tb::Us5, Tb::Us50, Tb::Us200, Tb::Ms1, Tb::Ms10] {
             for _ in 0..runs {
@@ -235,6 +237,7 @@ fn grid() {
                         range.wrapping_sub(fit) > 1
                     }
                 });
+                *ends.entry(n.ch.map(|c| vdiv_uv(c.range) / 1000)).or_insert(0) += 1;
                 for c in 0..2 {
                     misses[c] += u32::from(miss[c]);
                 }
@@ -249,7 +252,7 @@ fn grid() {
         let mean = passes.iter().map(|&p| f64::from(p)).sum::<f64>() / passes.len() as f64;
         format!(
             "{}R {ch1}/{ch2} from {from_mv}: miss {missed_runs} ({miss1}/{miss2}) p{}-{} med {} \
-             mean {mean:.2} ms {}",
+             mean {mean:.2} ms {} ends {ends:?}",
             trace.unwrap_or_default(),
             passes[0],
             passes[passes.len() - 1],

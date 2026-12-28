@@ -31,6 +31,35 @@ fn two_signals_end_apart() {
     }
 }
 
+/// One signal on both channels, whose records differ by offset and noise: both end at the same
+/// V/div, whatever its height, also as logic, which lies on one side of GND, and as a ripple on a
+/// rail, from the height on that shows it at the V/div of the rail. 60 mVpp ends at one V/div,
+/// whatever the noise.
+#[test]
+fn one_signal_on_both_channels_ends_at_one_range() {
+    let sine = Input::sine(1e3, 0.0);
+    let logic = Input { logic: true, ..sine };
+    let ripple = Input { dc_uv: 3.3e6, ..sine };
+    let end = |input: Input, noise: [u8; 2], offset: f64| {
+        let inputs = [(noise[0], offset), (noise[1], -offset)]
+            .map(|(noise_codes, offset_codes)| Input { noise_codes, offset_codes, ..input });
+        auto_with(&user_at(1_000_000, TB_DEFAULT, [true; 2]), inputs).0.ch.map(|c| c.range)
+    };
+    for (kind, smallest_uv) in [(sine, 20e3), (logic, 20e3), (ripple, 200e3)] {
+        for step in 0..150 {
+            let input = Input { vpp_uv: smallest_uv * 1.03f64.powi(step), ..kind };
+            for (noise, offset) in [([4, 2], 1.0), ([2, 5], -1.0)] {
+                let [ch1, ch2] = end(input, noise, offset);
+                assert_eq!(ch1, ch2, "{noise:?} {offset} {input:?}");
+            }
+        }
+    }
+    for noise in [[2, 2], [4, 6], [8, 4], [8, 8]] {
+        let input = Input { vpp_uv: 60e3, ..sine };
+        assert_eq!(end(input, noise, 0.5), [range_of(50_000); 2], "{noise:?}");
+    }
+}
+
 /// 5 divisions of a range (1 Vpp at 200 mV/div) read 126 codes there, 1 more than fits beside
 /// another signal, and at the next one a height that fits the smaller. AUTO ends at the smaller
 /// for a signal alone and at the larger beside another one or for a rail 7 divisions from GND,
