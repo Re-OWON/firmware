@@ -102,13 +102,17 @@ impl ChMeas {
 /// The autoset input of one channel from its latest measure results at Setup `s`. The FPGA counter
 /// sees every full-rate sample whatever the timebase, and sampling too slowly only ever makes a
 /// period longer: a record without a period, with one over twice the counter's, or with one of
-/// noise (`NOISY_CODES`) hides the signal.
+/// noise hides the signal. A period shorter than half the counter's is that of a signal in bursts
+/// if the record is tall (`NOISY_CODES`) and an edge rises from 10 % to 90 % of its height. The
+/// noise on a part of one slope, which is as tall as the screen at a small range, makes several
+/// edges around the middle, none of them that tall.
 pub fn ch_meas(u: &crate::measure::Update, s: &Setup, ch: ChannelId) -> ChMeas {
     let l = &u.levels;
     let record = u.period_ps(s.acq().derive().rate_milli_sps());
     let counter =
         crate::measure::counter_milli_hz(&u.stats).and_then(|f| PS_PER_KILOSECOND.checked_div(f));
-    let noisy = l.pkpk() < NOISY_CODES;
+    let swings = u.timing.is_some_and(|t| t.rise.count > 0);
+    let noisy = l.pkpk() < NOISY_CODES || !swings;
     let hidden = counter.is_some_and(|c| record.is_none_or(|r| r > 2 * c || noisy && r < c / 2));
     ChMeas {
         level: LevelSample {

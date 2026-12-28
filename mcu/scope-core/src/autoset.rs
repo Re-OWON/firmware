@@ -149,7 +149,8 @@ const MEAN_CODES: i64 = 2;
 const COUNTED_CODES: i32 = 16;
 /// Below this peak-to-peak a record may show only a part of a slower signal, and the noise on it
 /// (up to `COUNTED_CODES`) as a period: one far shorter than the counter's is noise. In a taller
-/// record it is that of a signal in bursts, which the counter averages over the gaps.
+/// record that swings (`ch_meas`) it is that of a signal in bursts, which the counter averages over
+/// the gaps.
 const NOISY_CODES: u8 = 2 * COUNTED_CODES as u8;
 /// The levels move when they are this far apart (codes of the smaller range of the two) beyond
 /// `offset_uv` on both sides: at one range that is `COUNTED_CODES`, and no period was counted.
@@ -2108,13 +2109,30 @@ mod tests {
         }
     }
 
+    /// A record of 33 us from 10 mV/div holds up to 70 codes of the slope of a 1 kHz sine of
+    /// 250 mVpp, and the noise crosses its middle more than once: AUTO does not end there.
+    #[test]
+    fn noise_on_the_slope_of_a_tall_signal_is_no_period() {
+        let open = Input { noise_at_min: 19, ..Input::noise(0) };
+        for phase in 0..40 {
+            let phase = 0.96 + f64::from(phase) / 1000.0;
+            let sine = Input { noise_at_min: 8, phase, ..Input::sine(1e3, 250e3) };
+            let (n, passes, _) = auto_with(&user_at(10_000, Tb::Ns200, [true; 2]), [open, sine]);
+            let at = std::format!("phase {phase}: {passes} passes {n:?}");
+            assert_eq!((n.trig_source, n.tb), (ChannelId::Ch2, fit_tb(1_000_000_000)), "{at}");
+            let fit = fit_range(250_000, 0);
+            assert!((fit..=fit + 1).contains(&n.ch[1].range), "{at}");
+        }
+    }
+
     /// Ten cycles of 1 kHz in 100 ms: the counter gives their mean rate, a tall record the period.
     #[test]
     fn a_tall_burst_keeps_the_period_of_its_cycles() {
-        use crate::meas_stream::{SignalLevels, TimingResult};
+        use crate::meas_stream::{SignalLevels, Sums, TimingResult};
         let s = Setup::default();
         let step_ps = 1_000_000_000_000_000 / s.acq().derive().rate_milli_sps();
         let last_rise = (9 * 1_000_000_000 / step_ps * 256) as i64;
+        let rise = Sums { sum: 0, count: 10 };
         let update = |top: i8| crate::measure::Update {
             levels: SignalLevels {
                 n: 600,
@@ -2126,7 +2144,7 @@ mod tests {
                 sq: 0,
                 tone: None,
             },
-            timing: Some(TimingResult { rising: 10, last_rise, ..TimingResult::default() }),
+            timing: Some(TimingResult { rising: 10, last_rise, rise, ..TimingResult::default() }),
             run_mean: None,
             stats: crate::measure::StatsRaw { events: 10, ticks: 12_500_000 },
         };
