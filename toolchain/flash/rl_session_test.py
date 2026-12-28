@@ -3,7 +3,8 @@
 writes, the proof, the source files, lost links and refusals, on Session.planUpdate and Session.update. The loader is the program
 ramloader-host: the protocol and the write engine of the loader image over chip files (rl_session_rig.py). Node is needed: without it the
 test FAILS, it never skips. Writes: temporary directories. Opens no port of a scope. Run: python3 -I toolchain/flash/rl_session_test.py
-(cwd hds307s/). Exit code: 0 all passed, 1 a case failed or node is missing, 2 an argument."""
+(cwd hds307s/). Exit code: 0 all passed, 1 a case failed or node is missing, 2 an argument, 97 refused on a machine that is not
+the build host (heavy_guard.py)."""
 import contextlib
 import os
 import shutil
@@ -16,7 +17,9 @@ from collections import Counter
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.join(HERE, "..", "bitstream"))
 import flashmap  # noqa: E402
+from heavy_guard import heavy_guard  # noqa: E402
 import loader_on_pty as L  # noqa: E402
 import rl_session_rig as rig  # noqa: E402                puts ../package on the path
 import update_file  # noqa: E402
@@ -581,4 +584,5 @@ def main():
 
 
 if __name__ == "__main__":
+    heavy_guard("rl_session_test.py", "wt -- python3 -I toolchain/flash/rl_session_test.py")
     sys.exit(main())

@@ -20,7 +20,7 @@ pub enum SaveRefusal {
 /// What the USB host does with the drive.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct HostUse {
-    /// The unsafe drive is on (`msc::Disk::is_unprotected`).
+    /// The unsafe drive is on (`usb_disk::Disk::is_unprotected`).
     pub unprotected: bool,
     /// The ms of the last host block write.
     pub wrote_ms: Option<u32>,

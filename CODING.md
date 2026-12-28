@@ -6,7 +6,9 @@ you touch. This page says how it is kept.
 
 New code follows this page. Old code you touch must not get worse; you need not repair it,
 and a fix carries no clean-up. `[gate]` = checked by `toolchain/check/code_gate.sh`: run it
-before you commit (seconds, no build; `--full` with the builds is the maintainer's run). Every
+before you commit (seconds, no build; `--full` with the builds is the maintainer's run). It fails on
+structure, sizes and correctness. Findings on form (N1, N2, N3, N5, `cargo fmt`, line width, the
+clippy lints on doc-comment layout) are printed as `STYLE n findings` and never fail it. Every
 other rule is held by you and the reader of your change: your commit message or report answers
 S3 to S7 in one line, "none" or what you added and where.
 
@@ -47,7 +49,8 @@ workaround that cannot be avoided is marked `WORKAROUND: <what it hides>` and na
 ## Rust (`mcu/`)
 
 R1 `[gate]` No `#[allow]`: an exception is `#[expect(<lint>, reason = "...")]` at the smallest
-item. `--full`: `cargo fmt --check` is clean and `cargo clippy` gives no warning (the lints named in
+item. `--full`: `cargo fmt --check` is clean (form) and `cargo clippy` gives no warning (doc-comment
+layout is form; the lints named in
 `mcu/Cargo.toml`, repeated in `mcu/host/Cargo.toml`; host target, thumb target of fw and boot,
 mcu/host, ramloader); the fw also compiles without a warning with `--no-default-features`, and the
 host tests of `console` pass so.
@@ -113,15 +116,24 @@ map changes `map_rev`, except a new row that no firmware code reads (`docs/46-re
 T1 A script says in its header what it reads, what it writes and its exit codes, and refuses an
 argument it does not know. State is passed as arguments or kept in an object, not in module globals.
 
+## Tests
+
+T2 A new test names the fault it catches and how a user would meet it: a wrong reading, lost data,
+a hang, a wrong screen or a bad flash. A condition that only a fake can produce gets no test. A
+dropped check is one line with its reason.
+
+T3 Outside `fpga/` (A6) a planted fault is asked only of tests of code that erases or writes the
+instrument's flash: one per changed test file.
+
 ## Names and comments
 
-N1 `[gate]` A comment states a rule, an invariant, a unit, a hardware fact or a reason, and is
-true of the code as it is now. Not in comments of `mcu/` and `fpga/`: work-item or review ids,
+N1 `[gate]` (form) A comment states a rule, an invariant, a unit, a hardware fact or a reason, and
+is true of the code as it is now. Not in comments of `mcu/` and `fpga/`: work-item or review ids,
 names of workers, the code's past ("was 8191", "formerly", "no longer"), tuning logs, readings of one
 unit, scripts outside the published tree. Another file is cited by its full path and an item
 name, never by a line or section number.
 
-N2 `[gate]` Comment lines have at most 100 columns; a module header at most 8 lines. A number
+N2 `[gate]` (form) Comment lines have at most 100 columns; a module header at most 8 lines. A number
 in a comment is one the code enforces or derives a constant from, with its unit; a bound says
 what breaks beyond it.
 

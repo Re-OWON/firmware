@@ -4,6 +4,8 @@
 # multiplier budget of the EG4X20. Variants: product = default emit; test = HDS_IMAGE=debug; unit =
 # HDS_IMAGE=unit. Damages: damages.tsv; checks per run: checks.tsv. Exit 0 only when the last line
 # is `VERDICT chip PASS ...` (format: fpga/verify/README.md; others: FAIL, FAIL-budget, FAIL-synth).
+# DMG_PASSED="<checks hash> <job>" (from the CHECKS line of the last PASS job that ran the damages):
+# with the same testbench, tables and check scripts the damages do not run again.
 # Run from the directory that holds fpga/ and toolchain/, AMARANTH_PY = a python with amaranth.
 # Netlist mode (NETLIST_V=<netlist> HDS_BUILD_NL=<build word>): only the pin and bus rows on the
 # netlist after place and route (chip/pnr.sh); last line `VERDICT chip-netlist PASS|FAIL-...`.
@@ -60,7 +62,13 @@ sim() {
 good product; SOK=$OK; SBAD=$BAD
 good test; TOK=$OK; TBAD=$BAD
 good unit; UOK=$OK; UBAD=$BAD
-damages
+CHECKS=$(cat $V/tb_chip.v $V/*.vh $V/checks.tsv $V/damages.tsv $V/verify.sh $V/mk_*.py \
+  fpga/verify/lib.sh fpga/verify/ivl.sh fpga/verify/damage.sh fpga/verify/damage.py | sha256sum | cut -c1-12)
+echo "CHECKS $CHECKS"
+if [ "${DMG_PASSED%% *}" = "$CHECKS" ]; then
+  DMG=not-run; DMG_OK=1; echo "damages: not run, checks unchanged since ${DMG_PASSED#* }"
+  DMG_NOTE=" damages: not run, checks unchanged since ${DMG_PASSED#* }"
+else damages; DMG_NOTE=; fi
 # ADC pin order against the board wiring, on the emitted text of the two images with a signal path
 PINS=PASS
 for image in product test; do python3 -I $V/adc_pins_check.py $O/good_$image/$B.v || PINS=FAIL; done
@@ -88,4 +96,4 @@ budget() {
 budget test; TS="test:LUT=$LUT,BRAM=$BRAM,B32K=$B32K,MULT=$MULT"; TSYNF=$SYNF
 budget unit; TS="$TS unit:LUT=$LUT,BRAM=$BRAM,B32K=$B32K,MULT=$MULT"; TSYNF=${TSYNF:-$SYNF}
 budget product; SYNF=${SYNF:-$TSYNF}
-verdict $R "sim=$SOK/$SBAD test=$TOK/$TBAD ut=$UOK/$UBAD dmg=$DMG $TS"
+verdict $R "sim=$SOK/$SBAD test=$TOK/$TBAD ut=$UOK/$UBAD dmg=$DMG$DMG_NOTE $TS"

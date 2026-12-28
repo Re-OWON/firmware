@@ -6,7 +6,7 @@ use crate::pass::screen::ScanPage;
 use crate::pass::selfcal::{selfcal_end, store_correction};
 use crate::pass::state::{AcqState, FileState, Mode, Pass, UiState, Work};
 use crate::pass::take_run::{scan_gate_now, scan_preempt};
-use crate::{Hw, acquire, msc};
+use crate::{Hw, acquire};
 use files::refs::RefIo;
 
 mod cold;

@@ -2,6 +2,7 @@
 //! differing, foreign or unusable file, with a drive that is no volume, with a calibration that is
 //! not sound, and a power cut at every flash operation of the restore. The file is the original
 //! firmware's: its own settings, this unit's calibration, a check value.
+use super::DIR;
 use super::calib::{self, LEN, sound};
 use super::table::{PATH, State, keep};
 use super::tests_calib::{Chip, area, file};
@@ -79,7 +80,7 @@ fn of_size(len: u32) -> MemDisk {
     let (v, mut buf) = (Volume::mount(&mut d).unwrap(), [0x5A; SECTOR]);
     let e = v.create_len(&mut d, &mut buf, "SYSTEM", "TABLE.BIN", len).unwrap();
     for i in 0..len.div_ceil(SECTOR as u32) {
-        v.write_block_at(&mut Unlocked(&mut d), PATH, &e, i, &buf).unwrap();
+        v.write_block(&mut Unlocked(&mut d), DIR, &e, i, &buf).unwrap();
     }
     d.writes.clear();
     d
@@ -91,7 +92,7 @@ fn put_file<D: Disk<Error = ()>>(d: &mut D, bytes: &[u8]) {
     let e = v.lookup(d, PATH).unwrap().unwrap();
     let mut sector = [0; SECTOR];
     sector[..bytes.len()].copy_from_slice(bytes);
-    v.write_block_at(&mut Unlocked(d), PATH, &e, 0, &sector).unwrap();
+    v.write_block(&mut Unlocked(d), DIR, &e, 0, &sector).unwrap();
 }
 
 /// A file `len` bytes long with `dest` (a path with mtools' "::") written by the PC: `mcopy` makes
@@ -137,7 +138,7 @@ fn with_other_files(mut d: MemDisk) -> MemDisk {
     let (v, mut buf) = (Volume::mount(&mut d).unwrap(), [0; SECTOR]);
     let e = v.create_len(&mut d, &mut buf, "", "KEEP.TXT", 3000).unwrap();
     buf.iter_mut().enumerate().for_each(|(i, b)| *b = (i * 13 + 5) as u8);
-    v.write_block_at(&mut d, "KEEP.TXT", &e, 0, &buf).unwrap();
+    v.write_block(&mut d, "", &e, 0, &buf).unwrap();
     d.writes.clear();
     d
 }
@@ -418,7 +419,7 @@ fn a_broken_cluster_chain_is_left_and_the_file_gets_its_own_cluster() {
             assert_eq!(restore(&mut d, &flash), State::Equal, "{what}, {size} bytes");
             assert!(is_restored(&file(&mut d, PATH).unwrap(), &flash), "{what}, {size} bytes");
             let e = v.lookup(&mut d, PATH).unwrap().unwrap();
-            v.check_file(&mut d, PATH, &e).unwrap();
+            v.check_entry(&mut d, DIR, &e).unwrap();
             assert_eq!(others(&mut d), other, "{what}, {size} bytes");
             // Every link of the old chain and every byte of its clusters is unchanged.
             for &(c, next) in entries.iter().filter(|e| e.1 != 0) {
@@ -473,7 +474,7 @@ fn a_file_linked_to_its_directory_leaves_the_directory_as_it_is() {
             assert_eq!(link(&d.d), link(&before), "{what}: link of the directory's cluster {c}");
         }
         let e = v.lookup(&mut d, PATH).unwrap().unwrap();
-        v.check_file(&mut d, PATH, &e).unwrap();
+        v.check_entry(&mut d, DIR, &e).unwrap();
         let writes = d.writes.len();
         assert_eq!(restore(&mut d, &flash), State::Equal, "{what}");
         assert_eq!(d.writes.len(), writes, "{what}: the chain is good now");

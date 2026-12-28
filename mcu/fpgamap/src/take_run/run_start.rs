@@ -38,7 +38,7 @@ impl TakeRunner<'_> {
         let Some(s) = setup else { return Err("no acquisition") };
         // the window the fw wrote for this setup (start.rs / acquire::pan), panned records included
         let win = scope_core::setup::display_window(s, &rec);
-        let plan = self.plan_run(s, rec.gen, win, &fft, decode, ms)?;
+        let plan = self.plan_run(s, &rec, win, &fft, decode, ms)?;
         self.install_fft(s, rec.gen, &fft);
         self.run = Some(Run {
             plan,
@@ -120,12 +120,12 @@ impl TakeRunner<'_> {
         StartFft { take, deferred, overlap: pace.keep_next && deferred }
     }
 
-    /// The plan of a run on record `gen` of `s` at the display window `win`.
+    /// The plan of a run on record `rec` of `s` at the display window `win`.
     #[cfg_attr(target_os = "none", optimize(size))] // as `start`
     fn plan_run(
         &self,
         s: &Setup,
-        gen: u32,
+        rec: &RecordView,
         win: Window,
         fft: &StartFft,
         decode: Option<scope_core::take::DecodeTake>,
@@ -137,11 +137,11 @@ impl TakeRunner<'_> {
         // (FftWait).
         let arena_busy =
             !fft.deferred && self.res.arena_owner(self.active()) != scope_core::take::Owner::Free;
-        let acq = s.acq();
+        let acq = s.record_acq(rec.split);
         let measure_math = self.res.measures_math();
         // FFT-run measure thinning (8K too): the ages of the published values (Plan ignores them
         // without an FFT take)
-        let meas_age = Some(self.res.meas_age(s, gen, ms));
+        let meas_age = Some(self.res.meas_age(s, rec.gen, ms));
         let cfg = scope_core::take::Config {
             display: win,
             depth: acq.depth.samples(),

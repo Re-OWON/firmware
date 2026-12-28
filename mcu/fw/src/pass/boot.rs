@@ -8,7 +8,7 @@ use crate::pass::state::{
     UsbState,
 };
 use crate::{
-    USB_VID_PID, acquire, display, drive_flash, instrument, msc, pass::power::POWER_POLL_MS,
+    USB_VID_PID, acquire, display, drive_flash, instrument, pass::power::POWER_POLL_MS,
     settings_io, take_run, tmc, usb,
 };
 use console::Console;
@@ -133,7 +133,7 @@ pub(crate) fn init_usb(
                         .serial_number(serial)])
                     .unwrap()
                     .build(),
-                disk: msc::Disk::new(msc_block),
+                disk: usb_disk::Disk::new(msc_block),
                 scpi: scpi::ScpiSession::new(instrument::engine()),
                 instrument: instrument::new(serial),
                 buffer: [0u8; 64],

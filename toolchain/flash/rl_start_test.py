@@ -220,6 +220,7 @@ def test_a_busy_app_whose_port_goes_after_the_answer():
         assert (run.returncode, run.stderr) == (1, "ERR RAMLOADGO busy\n"), (run.returncode, run.stderr)
         assert time.monotonic() - t0 < 5, "a refusal is told at once"
         assert starter.commands[-1] == "RAMLOADGO"
+        starter.thread.join(5)          # ends when the port is gone, 50 ms after the answer
         one_sentence(start(tmp, [[starter.path, "5345", "1235"]]), "No console port of the app was found")       # the port is gone: the next run says so
 
 

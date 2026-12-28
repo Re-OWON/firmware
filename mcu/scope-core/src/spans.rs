@@ -3,9 +3,9 @@
 //!
 //! Point n of npts lies in column floor(n * SPAN_COLS / npts); with npts < SPAN_COLS each point has
 //! its own column and the rest stays empty. A column's span runs from the lowest to the highest y
-//! (`ChanY::y`) of its points; `Style` names what it takes from its neighbours.
-//! Points n < `miss` (a roll has not written them yet) are not drawn: a column that closes with one
-//! stays empty, and none joins a span.
+//! (`ChanY::y`) of its points and touches or overlaps the drawn column before it (`Style`). Points
+//! n < `miss` (a roll has not written them yet) are not drawn: a column that closes with one stays
+//! empty, and none joins a span.
 
 use crate::window::{ChanY, Mode};
 
@@ -53,6 +53,19 @@ impl Span {
     pub const fn port_word(self) -> u16 {
         ((self.top as u8 as u16) << 8) | self.bottom as u8 as u16
     }
+
+    /// This extent, reaching to the nearest row of `prev` when rows are free between the two.
+    /// Both are drawn extents (`Y_BOTTOM..=Y_TOP`), so the row beside them fits an i8.
+    #[inline(always)]
+    fn joined(self, prev: Span) -> Span {
+        if self.bottom > prev.top + 1 {
+            Span { bottom: prev.top, ..self }
+        } else if self.top < prev.bottom - 1 {
+            Span { top: prev.bottom, ..self }
+        } else {
+            self
+        }
+    }
 }
 
 /// The span port word of an undrawn column (EMPTY: top -128, bottom 127), also the compositor's
@@ -71,12 +84,13 @@ impl ChanY {
     }
 }
 
-/// How a column's span reaches beyond its own points (as the FPGA render).
+/// How a column's span reaches beyond its own points to the drawn column before it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Style {
     /// The previous point, when it is drawn.
     Vectors,
-    /// Nothing.
+    /// The nearest row of the previous column's own points, only when rows are free between them:
+    /// a column holds a (maximum, minimum) pair, and an edge between two pairs is in neither.
     Zip,
 }
 
@@ -104,7 +118,7 @@ pub struct ColumnSpans<'a> {
 
 /// The binning position of a `ColumnSpans` after the points pushed so far (`pos`; `kept` continues
 /// there): a window drawn over several calls (fpgamap spans::display_math_piece, a Math display
-/// read in plan steps). 10 B, kept in the take run.
+/// read in plan steps). 12 B, kept in the take run: 10 B of binning and the 2 B `prev`.
 #[derive(Clone, Copy, Debug)]
 pub struct ColumnPos {
     acc: u16,
@@ -115,12 +129,23 @@ pub struct ColumnPos {
     bottom: i8,
     y_prev: i8,
     open: bool,
+    /// The extent of the last drawn column's own points (`Style::Zip`); before the first one the
+    /// whole screen, which leaves no free row to any column.
+    prev: Span,
 }
-const _: () = assert!(size_of::<ColumnPos>() == 10);
+const _: () = assert!(size_of::<ColumnPos>() == 12);
 
 impl ColumnPos {
-    const START: ColumnPos =
-        ColumnPos { acc: 0, n: 0, col: 0, top: 0, bottom: 0, y_prev: 0, open: false };
+    const START: ColumnPos = ColumnPos {
+        acc: 0,
+        n: 0,
+        col: 0,
+        top: 0,
+        bottom: 0,
+        y_prev: 0,
+        open: false,
+        prev: Span { top: Y_TOP as i8, bottom: Y_BOTTOM as i8 },
+    };
 }
 
 impl<'a> ColumnSpans<'a> {
@@ -206,9 +231,12 @@ impl<'a> ColumnSpans<'a> {
             p.acc = (acc - self.npts) as u16;
             p.col += 1;
             p.open = false;
-            let s = Span { top: p.top, bottom: p.bottom };
+            let mut s = Span { top: p.top, bottom: p.bottom };
             // unwritten (roll): the column stays empty
             if drawn {
+                if self.style == Style::Zip {
+                    s = s.joined(core::mem::replace(&mut p.prev, s));
+                }
                 self.write(col, s);
             }
         } else {
@@ -216,6 +244,29 @@ impl<'a> ColumnSpans<'a> {
             p.open = drawn;
         }
     }
+}
+
+/// Host tests: the trace of a ZIP window whose column k holds points of the extent `own[k]`
+/// (EMPTY: not drawn), worked out row by row, without `ColumnSpans`.
+#[cfg(any(test, feature = "test-support"))]
+pub fn zip_joined(own: &[Span; SPAN_COLS]) -> [Span; SPAN_COLS] {
+    core::array::from_fn(|k| {
+        let s = own[k];
+        let Some(p) = k.checked_sub(1).map(|j| own[j]).filter(|p| !p.is_empty() && !s.is_empty())
+        else {
+            return s;
+        };
+        let free = |row: i32| {
+            let above = |s: Span| row > i32::from(s.top);
+            let below = |s: Span| row < i32::from(s.bottom);
+            above(p) && below(s) || above(s) && below(p)
+        };
+        if (Y_BOTTOM..=Y_TOP).any(free) {
+            Span { top: s.top.max(p.bottom), bottom: s.bottom.min(p.top) }
+        } else {
+            s
+        }
+    })
 }
 
 #[cfg(test)]
@@ -273,7 +324,7 @@ mod tests {
             let bottom = set.iter().map(|&n| ys[n]).min().unwrap();
             *column = Span { top: top as i8, bottom: bottom as i8 };
         }
-        out
+        if style == Style::Zip { zip_joined(&out) } else { out }
     }
 
     const STYLES: [Style; 2] = [Style::Vectors, Style::Zip];
@@ -376,9 +427,9 @@ mod tests {
         let c: Vec<i8> = (0..600).map(|n| if n < 4 { 0 } else { 50 }).collect();
         let span = |st| run(&c, ChanY::default(), st, (0, 0));
         let s = |top, bottom| Span { top, bottom };
-        // vectors: column 2 reaches back to point 3; zip: it does not
+        // vectors: column 2 reaches back to point 3; zip: to the row of column 1
         assert_eq!(span(Style::Vectors)[..4], [s(0, 0), s(0, 0), s(50, 0), s(50, 50)]);
-        assert_eq!(span(Style::Zip)[..4], [s(0, 0), s(0, 0), s(50, 50), s(50, 50)]);
+        assert_eq!(span(Style::Zip)[..4], [s(0, 0), s(0, 0), s(50, 0), s(50, 50)]);
     }
 
     #[test]

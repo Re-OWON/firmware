@@ -43,14 +43,14 @@ const LOAD_READS: u32 = 5;
 
 impl fpgamap::Bus for HostFpga {
     fn write_raw(&mut self, reg: u8, value: u16) {
-        use fpgamap::regs::{FPGA_READY, IMAGE_ID, RELOAD_KEY};
+        use fpgamap::regs::{FPGA_READY, IMAGE_ID, RELOAD_KEY, RELOAD_KEY_B};
         if reg == IMAGE_ID.addr() {
             if value == 0 && self.1.key {
                 self.1.reads_left = LOAD_READS;
                 self.1.loads += 1;
                 self.0.rows.answer(FPGA_READY.addr(), 0);
             }
-            self.1.key = value == RELOAD_KEY;
+            self.1.key = value == RELOAD_KEY || value == RELOAD_KEY_B;
         }
         self.0.write_raw(reg, value);
     }
@@ -197,7 +197,7 @@ pub(crate) fn drive_with(files: &[(&str, &[u8])]) -> Vec<u8> {
         for (c, chunk) in bytes.chunks(fat::SECTOR).enumerate() {
             let mut b = [0u8; fat::SECTOR];
             b[..chunk.len()].copy_from_slice(chunk);
-            v.write_block_at(&mut d, name, &e, c as u32, &b).unwrap();
+            v.write_block(&mut d, "", &e, c as u32, &b).unwrap();
         }
     }
     d.0
@@ -383,9 +383,9 @@ impl Harness {
     /// Panics unless `text` is a line whose `console_dispatch` handler needs no driver beyond the
     /// harness's (console_cmd keys.rs `console_keys` KeyCmd::Press / SetupQuery, device.rs
     /// `console_device` Gen / GenQuery / SleepTest, screen.rs `console_screen` NoteQuery /
-    /// GenUiQuery / CalibQuery / Shot, scpi.rs `console_scpi`, the starts of keys.rs ACQ / FFT,
-    /// take_run.rs SHADOW .. and selfcal.rs SCAL GAIN / TRIM, PHASE SCAN; a line the editor answers
-    /// itself).
+    /// GenUiQuery / CalibQuery / Shot, flash.rs Spi1Crc / Reload, scpi.rs `console_scpi`, the
+    /// starts of keys.rs ACQ / FFT, take_run.rs SHADOW .. and selfcal.rs SCAL GAIN / TRIM, PHASE
+    /// SCAN; a line the editor answers itself).
     fn routed(&mut self, text: &str) {
         for &b in text.as_bytes() {
             self.check.feed(b);
@@ -402,7 +402,7 @@ impl Harness {
                 | ScreenCmd::CalibQuery
                 | ScreenCmd::Shot(_),
             )
-            | Action::Flash(FlashCmd::Spi1Crc { .. })
+            | Action::Flash(FlashCmd::Spi1Crc { .. } | FlashCmd::Reload(_))
             | Action::Probe(console::ProbeCmd::FpgaRead)
             | Action::Selfcal(
                 SelfcalCmd::PhaseSet(_)
@@ -419,7 +419,7 @@ impl Harness {
             | Action::RamLoad(_)
             | Action::Scpi(_) => {}
             _ => panic!(
-                "harness: line {text:?} not routed (KEY SETUP? GEN GEN? GENUI? NOTE? CALIB? SHOT? S1CRC? PHASE <p> SCAL SET SCPI)"
+                "harness: line {text:?} not routed (KEY SETUP? GEN GEN? GENUI? NOTE? CALIB? SHOT? S1CRC? RELOAD PHASE <p> SCAL SET SCPI)"
             ),
         }
     }
@@ -963,8 +963,10 @@ mod tests {
         assert_eq!(plan, dmm::Plan::new(), "image of another map: no plan");
     }
 
-    /// 0x4A of the harness FPGA reads `value` from now on.
+    /// 0x4A of the harness FPGA reads `value` from now on. Slot A holds an image to load again: it
+    /// comes after the boot, which would load a changed slot A itself.
     fn set_lock_lost(h: &mut Harness, value: u16) {
+        drivers::nor_host::HostSpi::Configuration.load(crate::start_image_tests::slot_a(1));
         h.s.hw.fpga.ungated().0.rows.answer(fpgamap::regs::PLL_LOCK_LOST.addr(), value);
     }
 

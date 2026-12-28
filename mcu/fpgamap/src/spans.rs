@@ -1605,13 +1605,13 @@ mod lane2_tests {
 
     /// The spans of a window whose first `points` points are read, point n at row `point(n)`
     /// (clamped to the screen): point n belongs to column floor(300 n / win_len); a column spans
-    /// its points and the point before them (ZIP: only its own points). A column is drawn when its
-    /// last point is read.
+    /// its points and the point before them (ZIP: its own points, then `zip_joined`). A column is
+    /// drawn when its last point is read.
     fn point_spans(win: &Window, points: i32, point: impl Fn(i32) -> i32) -> [Span; SPAN_COLS] {
         let n = i32::from(win.win_len);
         let row: Vec<i8> = (0..points).map(|i| point(i).clamp(-100, 99) as i8).collect();
         let zip = matches!(win.mode, scope_core::window::Mode::Zip(_));
-        core::array::from_fn(|col| {
+        let spans = core::array::from_fn(|col| {
             let mut own = (0..n).filter(|i| i * SPAN_COLS as i32 / n == col as i32);
             let Some(first) = own.next() else { return EMPTY };
             let last = own.next_back().unwrap_or(first);
@@ -1621,7 +1621,8 @@ mod lane2_tests {
             let lo = if zip { first } else { (first - 1).max(0) };
             let shown = &row[lo as usize..=last as usize];
             Span { top: *shown.iter().max().unwrap(), bottom: *shown.iter().min().unwrap() }
-        })
+        });
+        if zip { scope_core::spans::zip_joined(&spans) } else { spans }
     }
 
     /// The trace of one channel for a read of `count` words with the samples `x(k)`, computed

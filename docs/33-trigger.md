@@ -118,6 +118,8 @@ pair (between the two the last level counts), taken at the beat of the edge: a l
 new value. An edge with the wrong level is no event: it starts no holdoff and does not restart the auto timeout. SINGLE beats hold
 no sample of the other channel, there the qualifier has no effect. The other types ignore it. `top.py` feeds this
 port of the trigger block from `trig_type` [4] (`on`) and [5] (`low`); a write to the row restarts the qualifier like any trigger row.
+The app writes the same trigger level to the pairs of both channels (relative: each lane adds its own mean), so high and low mean above
+and below the trigger level line, not above and below the mean of the other channel.
 
 ### 2.2 Serial pattern trigger (type 6)
 `fpga/hds307s/trigser.py` (owner `trigger.py`: its `hit` joins the other types at pipeline stage 5). Type 6 = `trig_type` [2:0] = 6.

@@ -29,12 +29,12 @@ Behaviour (diff of `src/subclass/scsi.rs`, `src/subclass.rs`, `src/transport/bbb
   (`handle_data_transfer_from_host_ending`). Upstream sends it on the next poll, but usb-device polls a class only on a bus event
   and the host is silent until it has the status: it hangs until its command timeout. Tests: `mcu/fw/src/msc_refused_tests.rs`.
 - `BulkOnly::takes_host_data` and `host_data_complete` (also on `Command`): the host has sent all data it announced. A WRITE
-  that announces less data than its blocks need ends with an error instead of waiting for the rest (`mcu/drivers/src/msc.rs`,
+  that announces less data than its blocks need ends with an error instead of waiting for the rest (`mcu/usb-disk/src/cold.rs`,
   `write_phase`).
 - A CBW is one transfer of exactly 31 bytes (spec 6.2.1). Upstream checks per packet, so 31 CBW bytes followed by more bytes in
   the same transfer, or a CBW split over two short transfers, were taken as valid. Both are invalid now.
-- `Buffer::shift` moves the unread bytes in steps between separate ranges: `copy_within` would link `memmove` (1.4 KB in the
-  bootloader, which has no other use for it).
+- `Buffer::shift` moves the unread bytes in steps between separate ranges. No reason is left for it: the app, the one
+  image with this crate, links `memmove` anyway, so upstream's `copy_within` would do.
 - A failed control reply (GET MAX LUN) and an error of `Scsi::poll` are ignored (`let _ =`), not logged.
 
 Build only (no change of behaviour):

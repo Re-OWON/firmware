@@ -5,8 +5,8 @@
 //! order and what a power cut leaves: README.md, section "shot".
 
 // A failed new file would be full size over stale clusters, hence the removal. The SPI0 flash is
-// used only while no MSC transfer runs (msc::Disk::lend), as the settings saver does. Generic over
-// the drive (`Lend`) and the FPGA bus (host tests tests/shot.rs); fw shot_io.rs passes
+// used only while no MSC transfer runs (usb_disk::Disk::lend), as the settings saver does. Generic
+// over the drive (`Lend`) and the FPGA bus (host tests tests/shot.rs); fw shot_io.rs passes
 // drive::Drive, FpgaBus and the read-out arbiter.
 
 use crate::partial::Partial;

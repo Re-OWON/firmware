@@ -70,14 +70,13 @@ pub(crate) fn start_image(hw: &mut Hw, ui: &mut UiState) {
             }
         }
         StartAction::Reload => {
+            let flash = (&hw.spi1, &hw.gpiob);
+            let Some(slot) = fpga_reload::loadable(&mut hw.fpga, flash, Target::A) else {
+                return;
+            };
             ui.lock_watch.reloaded_at_start();
-            let reloaded = fpga_reload::reload(
-                &mut hw.fpga,
-                (&hw.spi1, &hw.gpiob),
-                &mut hw.loaded_image,
-                Target::A,
-                &mut kick,
-            );
+            let reloaded =
+                fpga_reload::reload(&mut hw.fpga, flash, &mut hw.loaded_image, slot, &mut kick);
             ui.power_cycle_needed = reloaded == Reloaded::NoTrigger;
             load_image(&mut ui.image, &mut ui.redraw, &mut hw.fpga);
         }
@@ -88,14 +87,16 @@ pub(crate) fn start_image(hw: &mut Hw, ui: &mut UiState) {
 /// The one reload of the running app: ends what runs on the loaded image, loads the image of
 /// `target` through its trigger (offset 0, or slot B), then `after_reload`. The caller asked
 /// `scan_gate_now` first and marks the pass exempt. At most fpgamap::image::RETURN_MS, with a
-/// watchdog kick every millisecond.
+/// watchdog kick every millisecond. None = the slot holds no bitstream: nothing was written, what
+/// ran goes on.
 pub(crate) fn reload_image(
     hw: &mut Hw,
     acq: &mut AcqState,
     ui: &mut UiState,
     files: &mut FileState,
     target: fpgamap::image::Target,
-) -> (fpgamap::image::Reloaded, acquire::Outcome) {
+) -> Option<(fpgamap::image::Reloaded, acquire::Outcome)> {
+    let slot = fpga_reload::loadable(&mut hw.fpga, (&hw.spi1, &hw.gpiob), target)?;
     // the take run ends before acq_setup is replaced by the restart below (its restore needs the
     // setup and the old image)
     scan_preempt(&mut hw.fpga, &mut acq.take_run, &mut acq.take_loop);
@@ -112,9 +113,9 @@ pub(crate) fn reload_image(
         &mut hw.fpga,
         (&hw.spi1, &hw.gpiob),
         &mut hw.loaded_image,
-        target,
+        slot,
         &mut Time::new(hw.clock, &hw.uptime).kick(),
     );
     let outcome = after_reload(hw, acq, ui, files, reloaded);
-    (reloaded, outcome)
+    Some((reloaded, outcome))
 }

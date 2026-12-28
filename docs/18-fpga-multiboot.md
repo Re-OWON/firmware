@@ -24,7 +24,7 @@ Unit results are marked where they exist.
 | Fallback if an image fails to load | TD's "Dual Boot" jump record at 0x0D0000 redirects a failed primary load (DS300 2.9.9; proven on this unit: a power-on with a glitched slot A loaded slot B through the record, docs/fpga-failsafe "Evidence"); our code never writes and never erases that block (`program_ok`, `erase_ok`), so the record is there only where an earlier write put it: this development unit carries one (0x0D0000 -> 0x100000, slot B; crc 9b11a660, untouched since the restore of the unit), a unit that never had the stock-era flash has none that we put there (what the vendor's factory flash holds at 0x0D0000: not read). Recovery chain: a configured image (any, even a wrong one) -> the app rewrites SPI1; app dead -> SWD; no image configures -> FPGA JTAG at CO6, if present (JTAG interrupts a running configuration, DS300 2.9.8), else the flash clip, because an unconfigured FPGA can disturb SPI1 (a RELOAD of an erased target left reg 0x49 != 1 and SPI1 reads unreliable) and the MCU cannot reset it; avoided by the B-trial-first order and no RELOAD / power-off inside a slot-A write | C (format) / L (behaviour) |
 | Slot policy | **A (offset 0) and B (0x100000) both hold our image after an install**: the RAM loader writes B first (with the unfreeze flag), then A, each checked by CRC. A later update writes A only and leaves an older image of ours in B, the known good one. Power-on loads offset 0. With Save held at power-on our bootloader pulses PB14 inside A's read (docs/17 "Save held at power-on"), A's CRC fails and the FPGA loads B through the record (docs/fpga-failsafe "Evidence"). There is no early window: the FPGA is already reading A at the MCU's first instruction. A RELOAD does not follow the record; the factory image cannot reload at runtime | C (unit) / L (policy) |
 | Does a RELOAD follow the 0x0D0000 jump record? | No: an MBOOT reload goes to the running image's own address (unit: our STATIC-0 image with a valid golden in B and the record present reloaded offset 0); the record is documented only for a failed primary load (DS300 2.9.9), untested at power-on | C (unit) |
-| Can the factory (unpatched) image reload? | No: no MBOOT arc and no MCU-reachable config pin; a jump needs a changed offset 0 or FPGA JTAG | C (docs/18 encoding) / G |
+| Can the factory (unpatched) image reload? | No: no MBOOT arc and no MCU-reachable config pin; a jump needs a changed offset 0 or FPGA JTAG. Bit-banging PB12-15 does nothing: `persist_bit` is 0 (cfg1 0x69010500) and the four balls are unrouted plain inputs. No EXMC access reaches the configuration block: cfg2 0xD4B04BB0 has bit 0 (`mult_boot_en`) and bit 2 (`usr_gsrn_en`) = 0, and the image has no tile x0y69 or x0y70 | C (bitstream) |
 | Original image running, our image at offset 0? | Only a power-on loads it; the loader ends such an install with OFF, and the user presses the power key | C (unit: after an install that ended with a restart the original image still ran) |
 | Partial reconfiguration? | No: a full reload; all fabric state and registers are lost | L |
 | Blackout (reload time) | ~1 s measured with the stock-era images (976-1021 ms), ~0.2 s (30 MHz) ... ~1.3 s (4.5 MHz) computed | C (unit) / G |
@@ -97,6 +97,9 @@ trigger fires on the first key and ignores the second.
 
 ### Switch sequence (`mcu/fw/src/fpga_reload.rs`, `fpgamap::image::reload`)
 
+0. read the header of the slot (`Loadable::check`): without the preamble CC 55 AA 33 at 0x20 nothing is written, the
+running image goes on and the console answers `RELOAD failed slot B empty` (or A); while reg 0x49 is not 1 the flash is
+not read and the sequence runs unchecked;
 1. float PB12-15; 2. write the key to 0xBE twice (`RELOAD_KEY` 0xD007 for A, `RELOAD_KEY_B` for B), wait 1 ms, write 0;
 3. reg 0x49 leaves 1 within `LEAVE_MS` (200 ms; else `no trigger`) and is 1 again for `STABLE` (20) consecutive
 reads, the whole wait ends within `RETURN_MS` (4 s; else `RELOAD failed`, never a hang); 4. the app reads the image id /
@@ -128,6 +131,8 @@ S1* + ARM alive; `FPGA?` names the read and the expected values; X1 fast timing 
 - **Bus bits 13/14 are swapped** between the MCU and the FPGA's `exmc_d13`/`exmc_d14` names (image ID 0xDE01 read as
   0xBE01): the MCU writes **0xD007** for the FPGA-side 0xB007 compare. Every netlist name derived from
   the pads has to take this into account.
-- The bootloader does **not** reload the FPGA after flashing; a running image's trigger (or power-on) does.
+- The bootloader does **not** reload the FPGA after flashing; a running image's trigger (or power-on) does. In an original update
+  the original app then runs on the old image until the next power-on (original bootloader: SPI1 write 0x0800548C, jump to the
+  app without a reset 0x08000D78, wait for reg 0x49 0x080075A8).
 - TD-built images scrambled the screen (zeroed ROM MSLICEs); our own
   tool-chain images are the ones that run.

@@ -258,16 +258,33 @@ fn own_spans(pops: &[u16], lane: usize, mode: scope_core::window::Mode) -> Strin
     let mut cs = ColumnSpans::new(&mut out, r.y[lane], Style::of(mode), pops.len() as u16, (0, 0));
     pops.iter().for_each(|&p| cs.push(p as u8 as i8));
     // SHADOWS? prints the COLS plot columns (SPAN_COLS = buffer width)
-    out[..COLS as usize]
-        .iter()
-        .map(|s| format!("{}/{}", s.top, s.bottom))
-        .collect::<Vec<_>>()
-        .join(",")
+    spans_text(&out[..COLS as usize])
+}
+
+/// The spans of an `OWNS` line. The device drew the ZIP columns of these records from their own
+/// points alone; `ColumnSpans` joins them (`zip_joined`).
+fn recorded_spans(line: &str, mode: scope_core::window::Mode) -> String {
+    use scope_core::spans::{Span, zip_joined};
+    if !matches!(mode, scope_core::window::Mode::Zip(_)) {
+        return line.to_string();
+    }
+    let own: Vec<Span> = line
+        .split(',')
+        .map(|c| {
+            let (top, bottom) = c.split_once('/').unwrap();
+            Span { top: top.parse().unwrap(), bottom: bottom.parse().unwrap() }
+        })
+        .collect();
+    spans_text(&zip_joined(&own.try_into().unwrap()))
+}
+
+fn spans_text(spans: &[scope_core::spans::Span]) -> String {
+    spans.iter().map(|s| format!("{}/{}", s.top, s.bottom)).collect::<Vec<_>>().join(",")
 }
 
 /// One gen vector (`vectors/gen_*.txt` text) judged: per take (a `ROW` line to the next), host
-/// measure of R == OWNM (sums of the rise and fall times included) and host spans of D == OWNS,
-/// exact.
+/// measure of R == OWNM (sums of the rise and fall times included) and host spans of D == OWNS
+/// (`recorded_spans`), exact.
 /// -> (takes judged, the differences).
 fn judge_gen_vector(text: &str) -> (usize, Vec<String>) {
     use scope_core::window::Mode;
@@ -305,7 +322,7 @@ fn judge_gen_vector(text: &str) -> (usize, Vec<String>) {
                     if host != ownm {
                         diffs.push(format!("{} lane {} measure", row[0], lane + 1));
                     }
-                    if own_spans(&d, lane, mode) != rest {
+                    if own_spans(&d, lane, mode) != recorded_spans(rest, mode) {
                         diffs.push(format!("{} lane {} spans", row[0], lane + 1));
                     }
                     n += 1;

@@ -23,9 +23,7 @@ console	scope-core	dep
 console	ui	dep
 dmm	scope-core	dep
 drivers	crc32	dep
-drivers	fat	dep
-drivers	sessionguard	dep
-drivers	usbmsc	dep
+drivers	usb-disk	dep
 dump-collect	fpgamap	dep
 dump-collect	scope-core	dep
 fat	crc32	dep
@@ -59,9 +57,10 @@ fw	fpgamap	dep
 fw	memmove	dep
 fw	scope-core	dep
 fw	scpi	dep
-fw	sessionguard	dep
 fw	settings	dep
 fw	ui	dep
+fw	usb-disk	dep
+fw	usb-disk	dev
 fw	usbd	dep
 fw	usbmsc	dep
 fw	usbtmc	dep
@@ -96,4 +95,7 @@ ui	fpgamap	dev
 ui	scope-core	dep
 ui	testdata/recorded	dev
 ui	ui	dev
+usb-disk	fat	dep
+usb-disk	fat	dev
+usb-disk	usbmsc	dep
 usbd	usbmsc	dev
