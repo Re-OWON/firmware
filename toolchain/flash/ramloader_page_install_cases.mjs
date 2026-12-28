@@ -530,6 +530,23 @@ test("install: the bootloader of the scope as the only file, firmware not whole:
   }
 });
 
+test("install: FPGA slot A alone on a scope without an app: written, not restarted, the update file is asked for and then installed", async () => {
+  const {rig, c, since} = await pageAfterCut({boot: bootBlob(9000, 92), app: appBlob(30000, 91)}, 2 * PIECE);
+  await chooseThese(c, {fpga_a: fpgaBlob(20000, 93)});
+  ok(await rig.run(c.install()));
+  const ended = "Installed and read back: FPGA slot A. The scope did not restart, because the app is not whole: the scope may be switched off (it then " +
+    "starts our bootloader, which finds no app and waits in rescue mode). Next, choose the update file REOWON.UPP, take a new backup into another " +
+    "folder and press Install.";
+  same(RL.nextStep(c.state), {id: "done", text: ended});
+  assert.deepEqual([c.state.link, c.state.unwritten, c.state.error, RL.leaveWarning(c.state)], ["connected", "app", null, NO_FIRMWARE]);
+  assert.equal(since().RESET, 0);
+  ok(await c.chooseUpdateFile(fileOf("REOWON.UPP", UPP_GOOD())));
+  ok(await rig.run(c.backupFolder(new MemDir())));
+  ok(await rig.run(c.install()));
+  assert.equal(RL.nextStep(c.state).text, `Installed and read back: the app, FPGA slot A. ${RESTARTED}`);
+  assert.equal(since().RESET, 1);
+});
+
 // ---- the battery value beside an error
 
 const TOO_LOW = "The battery is too low to write flash: charge the unit and start again.";
@@ -745,4 +762,19 @@ test("battery low: the refusal behind a written bootloader counts too", async ()
     "write the files that are left.");
   assert.deepEqual([c.state.written.map((w) => w.area), c.state.unwritten, c.state.afterCommit], [["boot", "app"], "rest", false]);
   assert.equal(nextText(c), `${CHARGE} Take a new backup into another folder, then press Install again.`);
+});
+
+test("battery without a reading behind a written bootloader: one instruction, the new backup; nothing says to charge, to try again or to start the loader", async () => {
+  const {rig, c} = await provenPage();
+  await chooseThese(c, {boot: bootBlob(9000, 92), app: appBlob(150000, 91), drive: blob(5000, 98)});
+  await unit.fault("battery_drop_in_write", {offset: 70 * PIECE, mv: "none"});
+  const {text} = await rig.run(c.install());
+  assert.equal(text, "The bootloader is written and confirmed, but the next step failed: the loader got no usable reading of the battery. Not every " +
+    "file is written yet: the scope may be switched off. Take a new backup into another folder and write the files that are left.");
+  same(c.state.error, {text, now: c.state.error.now, todo: REST_LEFT});
+  assert.deepEqual([nextText(c), c.state.batteryLow, c.state.unwritten, c.state.backup, c.state.link], [REST_LEFT, false, "rest", "stale", "connected"]);
+  await unit.fault("no_hook"); await setBattery(4000);
+  ok(await rig.run(c.backupFolder(new MemDir())));
+  ok(await rig.run(c.install()));
+  assert.equal(nextText(c), `Installed and read back: the drive. ${RESTARTED}`);
 });

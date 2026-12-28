@@ -243,6 +243,58 @@ async function bootCut(offset, core) {
 const BOOT_CUT = (offset) => `restore: a cut in the bootloader behind 0x${offset.toString(16).toUpperCase()}: Connect on the loader that still runs, a new backup, the press: equal to the start`;
 for (const offset of [0x2000, 0xC000]) CASES[BOOT_CUT(offset)] = (core) => bootCut(offset, core);
 
+// The page is loaded again (a new Controller, nothing kept) while the loader that was cut in the bootloader still runs.
+const RELOADED = "restore: the page loaded again after a cut in the bootloader stream says that the bootloader is unfinished and the scope stays on";
+CASES[RELOADED] = async (core) => {
+  const {rig, start, original} = await cutPage("boot", 0x2000, core);
+  await unit.fault("no_hook"); await unit.fault("reopen_fails", {value: false});
+  const c = pageOn(rig, core);
+  ok(await rig.run(c.connect()));
+  const unfinished = "With FPGA slot A and the app of the original firmware in the flash, the bootloader unfinished: do not switch the scope off, it may not start " +
+    `again; leave it on USB power, take a new backup into another folder, then press Install with REOWON.UPP and the bootloader file chosen, or ${BUTTON}.`;
+  same([c.state.message, c.core.leaveWarning(c.state), c.state.restore.begun], [unfinished, unfinished, false]);
+  assert.match(banner(c), /do not switch the scope off.* Take a new backup into another folder\.$/);
+  ok(await rig.run(c.backupFolder(folder("after-the-reload"))));
+  ok(await rig.run(c.chooseOriginalFolder(original)));
+  ok(c.setRestoreConfirmed(true));
+  ok(await rig.run(c.restoreOriginal()));
+  endedAt(c, start);
+};
+
+const SECOND_STOP = "restore: a second way back that is refused before its first write says what the first one left";
+CASES[SECOND_STOP] = async (core) => {
+  const {rig, c, prefix} = await cutPage("app", 0x3000, core);
+  await loaderAgain(rig, c, STARTERS.rescue);
+  ok(await rig.run(c.backupFolder(folder("after-the-cut"))));
+  ok(c.setRestoreConfirmed(true));
+  await unit.call({op: "unit", set: {battery_mv: 3499}});
+  const before = writes(rig), half = chips(), {text} = await rig.run(c.restoreOriginal());
+  assert.equal(text, "The battery is too low to write flash: charge the unit and start again.");
+  same(c.state.error, {text, now: STATE.app, todo: `${prefix} ${NEXT.confirm}`});
+  same([writes(rig), c.state.restore.begun, c.state.backup, c.core.leaveWarning(c.state)], [before, true, "proven", STATE.app]);
+  for (const name of CHIPS) assert.ok(chips()[name].equals(half[name]), `${name} was written`);
+};
+
+// The loader asks for another offset again and again, its stream stays open (it refuses CRC then) and the link is up.
+const REFUSED_OPEN = "restore: the loader refuses in the middle of the app stream, the link is up: the page shows the state it read, not that nothing was read";
+CASES[REFUSED_OPEN] = async (core) => {
+  const {rig, c, start} = await readyPage(core), {session} = c, ask = session.ask;
+  session.ask = function (command, payload, ...rest) {
+    if (command === "WRITE" && payload[0] === RL.AREAS.app) {
+      const at = new DataView(payload.buffer, payload.byteOffset), offset = at.getUint32(6, true);
+      if (offset >= 0x3000) at.setUint32(6, offset + 1, true);
+    }
+    return ask.call(this, command, payload, ...rest);
+  };
+  const {text} = await rig.run(c.restoreOriginal());
+  assert.match(text, /^The loader expected the next piece of data at offset \d+\.$/);
+  delete session.ask;
+  same(c.state.error, {text, now: STATE.app, todo: `${NOT_FINISHED} ${NEXT.backup}`});
+  same([c.state.link, c.state.backup, c.state.restore.begun, c.core.leaveWarning(c.state)], ["connected", "stale", true, STATE.app]);
+  await backupConfirmPress(rig, c, NOT_FINISHED);
+  endedAt(c, start);
+};
+
 // ---- the reasons beside the button, the first that fails: the page sends nothing
 async function refusedBy(rig, c, sentence) {
   const sent = rig.written.length;

@@ -543,6 +543,24 @@ def test_a_low_battery_behind_a_written_bootloader_reads_as_one_sequence():
             assert told == "The battery is too low to write flash: charge the unit and start again.", told
 
 
+def test_no_battery_reading_behind_a_written_bootloader_asks_for_the_new_backup_alone():
+    """The loader takes the old backup no more, so "try again" is not the way on; the text is the one the page shows (install cases)."""
+    with tempfile.TemporaryDirectory() as tmp:
+        files = small_install(tmp, 55)
+        with Core(M.Unit.small("original")) as core:
+            core.proven(os.path.join(tmp, "b"))
+            commit = core.model.do_commit
+
+            def commit_then_no_reading(payload):
+                reply = commit(payload)
+                core.unit.battery_mv = 0
+                return reply
+            core.model.do_commit = commit_then_no_reading
+            told = str(refused(lambda: core.update(files, False), "the next step failed: the loader got no usable reading of the battery. Not every"))
+            assert told.endswith("Take a new backup into another folder and write the files that are left."), told
+            assert not any(word in told for word in ("again", "Charge", "start the loader")), told
+
+
 def test_no_answer_before_the_restart_says_switch_off_and_on():
     """Every file is written, then the loader refuses the check of the app, or its link goes and does not come back: the old backup is no
     proof any more, so the same step cannot be the way on."""

@@ -4,7 +4,7 @@
    RL is this file, rl_wire.js, rl_session.js, rl_page_start.js and rl_page_port.js in one object, for the drawing code and the tests. */
 const RL = ((wire, session, pageStart, pagePort, wayBack) => {
 const {
-  AREA_NAMES, REASONS, crc32, hex8, reasonOf, Failure, LinkLost, Refused, SessionLost, Interrupted, BootWritten, writeDeadlineS,
+  AREA_NAMES, crc32, hex8, reasonOf, Failure, LinkLost, Refused, SessionLost, Interrupted, BootWritten, writeDeadlineS,
 } = wire;
 const {AREA_LABEL, INSTALL_ORDER, UNKNOWN_FLASH, isoDate, Session, verifyBackup, FolderStore, DownloadStore, readChosen, updateFileAreas, sourceBytes,
   FirmwareMissing, NotRestarted, switchOffClause, unfinishedAreas} = session;
@@ -211,7 +211,7 @@ function singleFilesLine(s) {
 // The failure or its cause: Session.update makes a sentence of its own for a failure after the bootloader.
 const isOrCauseIs = (err, test) => [err, err && err.cause].some(test);
 const isLost = (err) => isOrCauseIs(err, (e) => e instanceof LinkLost || e instanceof SessionLost || e instanceof Interrupted);
-const isBatteryLow = (err) => isOrCauseIs(err, (e) => e instanceof Refused && REASONS[e.reason] === "BatteryLow");
+const isBatteryLow = (err) => isOrCauseIs(err, (e) => e instanceof Refused && e.battery === "low");
 
 // What the page keeps of a unit whose link is gone.
 const AFTER_LINK_LOST = {link: "lost", backup: "none", unit: null, flash: null};
@@ -241,7 +241,7 @@ const NOT_RESTARTED = (area) => `The scope did not restart, because ${AREA_LABEL
    the loader; started: the loader runs, its port is not chosen yet), loaderFile ({name, length, fault: why it cannot be started, or null} or
    null), busy (null or the name of the running action), afterCommit
    (COMMIT sent, STATUS not read yet), unwritten (what an install still owes after its bootloader: null, "app" = the app and maybe more,
-   "rest" = other files), batteryLow (the loader refused a write for the battery; until Install is pressed again), backup (none|saved|proven|stale), unfreeze, bootConfirmed, files {area: {name, length}}, upp ({name, areas} or null),
+   "rest" = other files), batteryLow (the loader refused a write for a low battery; until Install is pressed again), backup (none|saved|proven|stale), unfreeze, bootConfirmed, files {area: {name, length}}, upp ({name, areas} or null),
    unit, status, progress ({what, area, done, total}; what "loader": lines of the loader file; "loader-wait": its port is waited for), message, error ({text, now, todo}), written (the areas of the last install), ended (the
    end sentence of an install or of the way back, or null), fileProblem (what is wrong with the chosen files, as far as the unit is known, or null),
    restore (the way back: original = {name} of the chosen original backup or null, confirmed = its risk is confirmed, begun = one
