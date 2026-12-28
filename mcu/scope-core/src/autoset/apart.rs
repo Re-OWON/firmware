@@ -13,6 +13,15 @@ const EDGE_PX: i64 = 4 * PX_PER_DIV as i64;
 const MARGIN_PX: i64 = MEAN_CODES + 1;
 /// The least distance between the levels of the two traces.
 const GAP_PX: i64 = PX_PER_DIV as i64 + 2 * MARGIN_PX;
+/// How far apart two records can show the same level of one signal: offset, gain error and noise of
+/// both channels.
+const SAME_PX: i64 = 10;
+/// The tallest that one signal on both channels is shown, without its noise: 2.8 divisions, between
+/// the common heights of 2.5 and 3 divisions. Two traces of 3 divisions and their noise are as tall
+/// as the screen has room for: there each record would decide anew.
+const BOTH_PX: i64 = 70;
+/// The peak-to-peak noise of an input, which its levels include.
+const INPUT_NOISE_UV: i64 = 5_000;
 
 /// The lowest and the highest level of a signal in uV from GND, as placed.
 #[derive(Clone, Copy)]
@@ -65,6 +74,18 @@ impl Trace {
     fn fits_half(&self, range: u8) -> bool {
         self.below_edge(range, MARGIN_PX).is_some_and(|p| 2 * p.lowest >= GAP_PX)
     }
+
+    /// At `range` it is taller than `BOTH_PX`.
+    fn tall(&self, range: u8) -> bool {
+        self.hi_uv - self.lo_uv - INPUT_NOISE_UV > BOTH_PX * code_uv(range)
+    }
+}
+
+/// The `upper` and the `lower` trace (upside down) show one signal: both ends within `SAME_PX` of
+/// the smaller of `ranges`.
+fn same_signal(upper: Trace, lower: Trace, ranges: [u8; 2]) -> bool {
+    let apart_uv = (upper.lo_uv + lower.hi_uv).abs().max((upper.hi_uv + lower.lo_uv).abs());
+    apart_uv <= SAME_PX * code_uv(ranges[0].min(ranges[1]))
 }
 
 /// The positions of the `upper` and the `lower` trace (upside down) at `ranges`: half of the free
@@ -82,19 +103,24 @@ fn positions(upper: Trace, lower: Trace, ranges: [u8; 2]) -> Option<[i32; 2]> {
 
 /// Ranges and positions that show CH1 and CH2, signals of these `levels`, apart, from `ranges`, the
 /// smallest that fit each alone. Where both do not fit there, a channel that does not fit its half
-/// of the screen goes up, so equal signals keep equal ranges. None: a channel without a signal, or
-/// a DC part moves CH1 so far below GND, or CH2 above it, that at `RANGE_MAX` the position span
-/// does not bring it into its half.
+/// of the screen goes up. One signal on both has one range: the larger, and both go up, also when
+/// both are `tall`. None: a channel without a signal, or a DC part moves CH1 so far below GND, or
+/// CH2 above it, that at `RANGE_MAX` the position span does not bring it into its half.
 fn apart(levels: [Option<Levels>; 2], mut ranges: [u8; 2]) -> Option<([u8; 2], [i32; 2])> {
     let traces = [
         Trace::of(ChannelId::Ch1, levels[0]?, ranges[0]),
         Trace::of(ChannelId::Ch2, levels[1]?, ranges[1]),
     ];
+    let same = same_signal(traces[0], traces[1], ranges);
+    if same {
+        ranges = [ranges[0].max(ranges[1]); 2];
+    }
     loop {
-        if let Some(pos) = positions(traces[0], traces[1], ranges) {
+        let tall = same && ranges[0] < RANGE_MAX && traces.iter().all(|t| t.tall(ranges[0]));
+        if let Some(pos) = positions(traces[0], traces[1], ranges).filter(|_| !tall) {
             return Some((ranges, pos));
         }
-        let up = [0, 1].map(|c| ranges[c] < RANGE_MAX && !traces[c].fits_half(ranges[c]));
+        let up = [0, 1].map(|c| ranges[c] < RANGE_MAX && (same || !traces[c].fits_half(ranges[c])));
         if up == [false; 2] {
             return None;
         }
