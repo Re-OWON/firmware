@@ -43,9 +43,9 @@ IDX_MASK = (1 << IDX_BITS) - 1
 ELEM_BYTES = {DUAL: 2, SINGLE: 2, PEAK: 4}
 TRIG_LATENCY = Trigger.LATENCY  # clocks of the trigger block = elements at one element per clock
 TRIG_AHEAD = Trigger.AHEAD      # elements by which trig.idx may lead the stream
-# SETTLE_CLOCKS (imported above): clocks from a record start until no later element holds an old value
-# of the rows that belong to the start (sample_div, interleave, peak, acq_lp). A row of the sample
-# path (offset, thresholds, gain) must be written before the start; two bus writes are always
+# SETTLE_CLOCKS (imported above): clocks from a record start until no later element holds an old
+# value of the rows that belong to the start (sample_div, interleave, peak, acq_lp). A row of the
+# sample path (offset, thresholds, gain) must be written before the start; two bus writes are always
 # WRITE_GAP_MIN clocks apart
 FIFO_WORDS = 1024
 READY_WORDS = 1000
