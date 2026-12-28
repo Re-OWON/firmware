@@ -353,8 +353,8 @@ class Trigger(wiring.Component):
         return event, lane, {"d_lvl": state, "level": above, "d_start": edges, "d_chg": changed}, is_timeout
 
     def _other_level(self, m, clock_zone):
-        """the other channel's hysteresis state after the beat at stage 3 (its own thresholds) and its
-        register, the state after the beat before: 1 = high"""
+        """the other channel's hysteresis state after the beat at stage 3 (its own thresholds) and the
+        register clock_level, which follows it by one beat: 1 = high"""
         clock_level = Signal()
         clock_now = clock_zone.hi | (clock_level & ~clock_zone.lo)
         m.d.sync += clock_level.eq(clock_now)
