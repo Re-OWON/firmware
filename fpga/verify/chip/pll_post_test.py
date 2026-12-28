@@ -372,6 +372,74 @@ def rules():
          damage=edit("oracles/stock_factory/nl/nets.json", lambda d: d["gnd"].pop("drivers")))
 
 
+def reset_from(net, driver, name="nl/nets.json"):
+    """a damage: another driver of a PLL's reset net"""
+    return edit(name, lambda d: d[net].update(drivers=[driver]))
+
+
+def together(*damages):
+    def damage(run):
+        for d in damages:
+            d(run)
+    return damage
+
+
+def declared_pin():
+    """a declared pin difference to the factory image: both sides have the declared forms, else the
+    declaration is stale (no difference) or has drifted (another one). The table declares no pin
+    now, so a made-up entry stands in it"""
+    stock_nets, gnd = "oracles/stock_factory/nl/nets.json", ["const", "gnd"]
+    fault = "PLL FAIL u_clocks.pll0 on X0Y0/PLL vs stock pll0 x0y0: declared pin reset %s\n"
+    drift = fault % "drift: ours %s stock %s, declared fabric / const gnd"
+    known = pll_ref_cmp.STOCK_DECLARED
+    pll_ref_cmp.STOCK_DECLARED = {
+        **known, "u_clocks.pll0": {"pin:reset": ("fabric", "const gnd", "made up")}}
+    case("declared pin: both forms as declared", (
+        "pin:reset (ours fabric, stock const gnd: made up)",), rc=0, forbid=(" FAIL", "VOID"),
+         damage=reset_from("pll0_rst", gnd, stock_nets))
+    case("declared pin: stale, both forms equal",
+         (fault % "stale: ours and stock both fabric",))
+    case("declared pin: drift of our form", (drift % ("pll", "const gnd"),),
+         damage=together(reset_from("pll0_rst", gnd, stock_nets),
+                         reset_from("pll0_rst", ["pll3", "clkc0"])))
+    case("declared pin: drift of the factory form", (drift % ("fabric", "const vcc"),),
+         damage=reset_from("pll0_rst", ["const", "vcc"], stock_nets))
+    pll_ref_cmp.STOCK_DECLARED = known
+
+
+def declared_term():
+    """a declared term difference that is not there: our image runs an output declared as off"""
+    case("declared term not present", (
+        "PLL FAIL u_clocks.pll0 on X0Y0/PLL vs stock pll0 x0y0: "
+        "declared -WIRE(PLL_CLKC2) not present\n",),
+         damage=edit("tiles/decoded.json",
+                     lambda d: d["pll_m_x0y0"]["terms"].append("WIRE(PLL_CLKC2)")))
+
+
+def void_pin_compare():
+    """two decodes without the reset pin are equal, yet nothing was compared. The design ties the
+    reset to 1, where an open pin is right, so no other rule fails"""
+    def tied(name):
+        return together(*(edit_cells(f, lambda c: c["u_clocks." + name]["connections"].update(
+            reset=["1"])) for f in ("routed.json", "synth.json")))
+
+    def no_reset(net, *files):
+        return together(*(edit(f, lambda d: d.pop(net)) for f in files))
+    ours, stock = "nl/nets.json", "oracles/stock_factory/nl/nets.json"
+    oracle = "oracles/g4p_T7_x40y0/nl/nets.json"
+    case("pin compare void: factory image", (
+        "PLL FAIL u_clocks.pll0 on X0Y0/PLL vs stock pll0 x0y0: "
+        "pin compare void: reset ours absent stock absent\n",),
+         damage=together(tied("pll0"), no_reset("pll0_rst", ours, stock)))
+    case("pin compare void: vendor tool's design", (
+        "PLL FAIL u_clocks.pll3 on X40Y0/PLL: tile/pins differ from TD oracle g4p_T7_x40y0: "
+        "pin compare void: reset pin ours absent TD absent (25 / 25 pins)\n",), ("stock_factory",),
+         damage=together(tied("pll3"), no_reset("pll3_rst", ours, oracle)))
+    case("reset tied to 1 on both sides and named", ("STOCK ok u_clocks.pll0",), rc=0,
+         forbid=(" FAIL", "VOID"), damage=together(tied("pll0"), *(
+             reset_from("pll0_rst", ["const", "vcc"], f) for f in (ours, stock))))
+
+
 def rule_that_stops():
     """a rule that raises or judges nothing never ends in a pass"""
     def raises(_run, _report):
@@ -393,7 +461,8 @@ def rule_that_stops():
 
 
 def main():
-    for group in (passes, moved_rules, changed_behaviour, rules, rule_that_stops):
+    for group in (passes, moved_rules, changed_behaviour, rules, declared_pin, declared_term,
+                  void_pin_compare, rule_that_stops):
         group()
     print("PLL_POST_TEST %s" % ("FAIL: %d cases" % len(bad) if bad else "PASS"))
     sys.exit(1 if bad else 0)
