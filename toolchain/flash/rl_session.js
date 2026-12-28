@@ -612,22 +612,26 @@ function isUpdateFile(blob) { return new TextDecoder().decode(blob.subarray(0, 8
 const UPP_WHY = {"header CRC": "the checksum of its header is wrong", "image CRC": "the checksum of an image is wrong",
   "empty part": "one of its images is empty"};
 
+// The parts (parseUpdateFile) of the REOWON.UPP `name`; a Failure for a file that is none, is of another version or is damaged.
+function releaseParts(name, blob) {
+  if (!isUpdateFile(blob)) {
+    throw new Failure(`${name} is no update file (REOWON.UPP) for this program: it does not begin with ${TOOL.PACKAGE_MAGIC}, and a REOWON.UPP of an old version does not either.`);
+  }
+  try { return parseUpdateFile(blob); } catch (err) { throw new Failure(`${name} is no good update file (${UPP_WHY[err.message] || err.message}).`); }
+}
+
 /* The bytes for `area` out of the file `name`: a REOWON.UPP gives its app or its FPGA image, any other file is the image itself. */
 function sourceBytes(name, blob, area) {
   if (!isUpdateFile(blob)) return {data: blob, loadAddress: null};
-  let pack;
-  try { pack = parseUpdateFile(blob); } catch (err) { throw new Failure(`${name} is no good update file (${UPP_WHY[err.message] || err.message}).`); }
-  if (area === "app") return {data: pack.app, loadAddress: pack.loadAddress};
-  if (area === "fpga_a") return {data: pack.fpga.image, loadAddress: null};
+  const parts = releaseParts(name, blob);
+  if (area === "app") return {data: parts.app, loadAddress: parts.loadAddress};
+  if (area === "fpga_a") return {data: parts.fpga.image, loadAddress: null};
   throw new Failure(`${name}: only the app and the FPGA image of an update file are used here, nothing for ${AREA_LABEL[area]}.`);
 }
 
 // The areas a REOWON.UPP fills here; a Failure for a file that is none.
 function updateFileAreas(name, blob) {
-  if (!isUpdateFile(blob)) {
-    throw new Failure(`${name} is no update file (REOWON.UPP) for this program: it does not begin with ${TOOL.PACKAGE_MAGIC}, and a REOWON.UPP of an old version does not either.`);
-  }
-  sourceBytes(name, blob, "app");
+  releaseParts(name, blob);
   return ["app", "fpga_a"];
 }
 
@@ -649,7 +653,7 @@ function checkAppFile(name, data, loadAddress, row) {
 return {
   INSTALL_ORDER, INSTALLED_ACCESS, BOOTLOADER_MAX, APP_RECORD, FPGA_HEADER_BYTES, RAM, BACKUP_NAMES, UNKNOWN_FLASH, FirmwareMissing,
   requireInstall, updateFileAreas, isOwnFpgaImage, AREA_LABEL, HELLO_HEAD, ROW_BYTES, Hello, unfinishedAreas, isoDate, Session, wholeBackup, verifyBackup,
-  FolderStore, DownloadStore, readChosen, UPP, parseUpdateFile, isUpdateFile, sourceBytes,
+  FolderStore, DownloadStore, readChosen, UPP, parseUpdateFile, isUpdateFile, releaseParts, sourceBytes,
 };
 })(typeof module === "object" ? require("./rl_wire.js") : RLWire);
 if (typeof module === "object") module.exports = RLSession;
