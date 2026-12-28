@@ -25,7 +25,7 @@ test("controller: no bootloader write without its confirmation; the confirmation
   assert.equal((await unit.query("executed")).COMMIT, 1);
   assert.deepEqual([c.state.bootConfirmed, c.state.backup, c.state.link, c.state.afterCommit, c.state.files], [false, "stale", "none", false, {}]);
   assert.equal(c.state.written[0].area, "boot");
-  assert.equal(c.state.ended, `Installed and read back: the bootloader, the app, FPGA slot B, FPGA slot A. ${SWITCHED_OFF} ${RESTORE_HINT}`);
+  assert.equal(c.state.ended, `Installed and read back: the bootloader, the app, FPGA slot B, FPGA slot A. ${NEW_IMAGE}`);
   same([...c.watch.warnings], ["The bootloader is being written: leaving now, or unplugging the scope, can leave it unable to start.",
     "A write is running: leaving now, or unplugging the scope, leaves an area of the flash unfinished."]);
   same(c.watch.commit, [false, true, false]);
@@ -38,8 +38,8 @@ async function writesTheRest(rig, c) {
   same(RL.nextStep(c.state), {id: "backup", text: REST_LEFT});
   ok(await rig.run(c.backupFolder(new MemDir())));
   ok(await rig.run(c.install()));
-  assert.equal(c.state.ended, `Installed and read back: the app, FPGA slot B, FPGA slot A. ${SWITCHED_OFF} ${RESTORE_HINT}`);
-  assert.deepEqual([(await unit.query("executed")).COMMIT, kindsSent(rig).filter((kind) => kind === "OFF").length], [1, 1]);
+  assert.equal(c.state.ended, `Installed and read back: the app, FPGA slot B, FPGA slot A. ${NEW_IMAGE}`);
+  assert.deepEqual([(await unit.query("executed")).COMMIT, kindsSent(rig).filter((kind) => kind === "RESET").length], [1, 1]);
   assert.deepEqual([c.state.link, c.state.files, RL.nextStep(c.state).id], ["none", {}, "done"]);
 }
 
