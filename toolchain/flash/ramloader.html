@@ -90,6 +90,8 @@ footer { padding-bottom: 2rem; color: var(--muted); font-size: .875rem; }
 <main id="app"><noscript>This page needs JavaScript.</noscript></main>
 <script src="rl_wire.js"></script>
 <script src="rl_session.js"></script>
+<script src="rl_start.js"></script>
+<script src="rl_page_start.js"></script>
 <script src="rl_page_state.js"></script>
 <script>
 "use strict";
@@ -115,11 +117,11 @@ const RLPage = (() => {
   const volts = (mv) => `${(mv / 1000).toFixed(2)} V`;
 
   // The card that holds the next step (a mark on a card, nothing is hidden).
-  const CARD_OF = {connect: "connect", loadFiles: "backup", backup: "backup", unknown: "backup", chooseFiles: "install", switch: "install", fixFiles: "install",
+  const CARD_OF = {connect: "connect", startLoader: "connect", loadFiles: "backup", backup: "backup", unknown: "backup", chooseFiles: "install", switch: "install", fixFiles: "install",
     chooseBoot: "install", confirmBoot: "install", install: "install"};
   const BACKUP_TEXT = {none: "No backup yet.", saved: "Saved, but not compared with the scope yet.", proven: "Backup read back from the disk, equal, accepted.",
     stale: "Out of date: the scope was written after this backup."};
-  const LINK_TEXT = {none: "Not connected", connected: "Connected", lost: "Link lost"};
+  const LINK_TEXT = {none: "Not connected", connected: "Connected", lost: "Link lost", app: "Firmware runs", rescue: "Rescue mode", started: "Loader started"};
   const ACCESS_TEXT = ["Backup only", "Writable", "Writable", "Writable with its switch"];
 
   let controller = null, last = null;
@@ -176,9 +178,13 @@ const RLPage = (() => {
 
   function buildConnect() {
     const body = el("div", {},
-      el("p", {}, "Start the loader on the scope and connect the USB cable. The browser then asks which port to use: choose the scope."),
-      el("div", {class: "row"}, el("span", {class: "pill", "data-id": "link"}), button("Connect", "connect", () => controller.connect()), ),
+      el("p", {}, "Connect the scope with the USB cable and switch it on. Press Connect and choose the scope in the list of the browser."),
+      el("div", {class: "row"}, el("span", {class: "pill", "data-id": "link"}), button("Connect", "connect", () => controller.connect())),
+      el("ul", {class: "files"}, fileRow("loader", "Loader file", (file) => controller.chooseLoaderFile(file), () => controller.removeLoaderFile())),
+      el("div", {class: "row"}, button("Start the loader", "startLoader", () => controller.startLoader())),
       el("div", {class: "row"}, button("Read state", "readState", () => controller.readState(), "quiet")),
+      el("details", {}, el("summary", {}, "Scope with the original firmware"),
+        el("p", {}, "Start the loader with the command line tool first, then press Connect.")),
       el("dl", {class: "facts", "data-id": "unit", hidden: ""},
         el("dt", {}, "Loader"), el("dd", {"data-id": "version"}), el("dt", {}, "Battery"), el("dd", {"data-id": "battery"}),
         el("dt", {}, "Chip"), el("dd", {"data-id": "chip"}), el("dt", {}, "Unfinished"), el("dd", {"data-id": "unfinished"})),
@@ -206,7 +212,8 @@ const RLPage = (() => {
 
   const AREA_NAME = (area) => RL.AREA_LABEL[area].replace(/^the /, "").replace(/^./, (c) => c.toUpperCase());
 
-  /* One chooser: the file input while nothing is chosen, else the name, the size and Remove. `key` is an area, or "upp" for the update file. */
+  /* One chooser: the file input while nothing is chosen, else the name, the size and Remove. `key` is an area, "upp" for the update file or
+     "loader" for the loader file. */
   function fileRow(key, label, onchoose, onremove, extra = []) {
     const input = fileInput(label, onchoose, `file-${key}`);
     const remove = gated("removeFile", el("button", {type: "button", class: "quiet", onclick: onremove}, "Remove"), why());
@@ -257,7 +264,7 @@ const RLPage = (() => {
     if (!p) return {line: `The page is ${RL.BUSY_TEXT[s.busy] || "working"}…`, value: null};
     const part = p.total ? ` ${bytes(p.done)} of ${bytes(p.total)} (${Math.floor(100 * p.done / p.total)} %)` : "";
     const lines = {
-      read: `Reading ${p.area}:${part}`, check: `Checking ${label(p.area)} in the loader before writing:${part}`,
+      loader: `Sending the loader to the scope: ${p.done} of ${p.total} lines.`, read: `Reading ${p.area}:${part}`, check: `Checking ${label(p.area)} in the loader before writing:${part}`,
       write: `Writing ${label(p.area)}:${part}`, boot: `Sending the bootloader to the loader:${part}`,
       commit: `The loader writes the bootloader by itself. This takes up to ${Math.round(p.deadlineS || 0)} seconds.`,
     };
@@ -305,7 +312,7 @@ const RLPage = (() => {
   function drawFiles(s) {
     const card = ui.cards.install, allowed = RL.allowedActions(s), areas = s.upp ? s.upp.areas : [];
     for (const [key, {input, chosen, name, size}] of Object.entries(ui.rows)) {
-      const file = key === "upp" ? s.upp : s.files[key];
+      const file = {upp: s.upp, loader: s.loaderFile}[key] || s.files[key];
       show(chosen, !!file); show(input, !file);
       input.disabled = !!s.busy;
       if (!file) continue;

@@ -2,7 +2,7 @@
 /* The start of the loader from the web page: which program is on a chosen port, whether a chosen loader file is the one of the page, and
    rl_start.js run over a Web Serial port. Loaded after rl_wire.js, rl_session.js and rl_start.js, before rl_page_state.js. */
 const RLPageStart = ((wire, starter) => {
-const {USB, TOOL, Failure, parsePin, sha256Hex} = wire;
+const {USB, Failure, parsePin, sha256Hex} = wire;
 const {START, STARTERS, checked, connectLoader, start} = starter;
 
 const WRONG_LOADER_FILE = "This loader file is not the one of this page: take the loader file of the same release.";

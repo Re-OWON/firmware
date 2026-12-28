@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The Web Serial page of the RAM loader (ramloader.html) under node: its core (rl_wire.js, rl_session.js, rl_page_state.js) runs against the
+"""The Web Serial page of the RAM loader (ramloader.html) under node: its core (the files that its script tags name) runs against the
 engine of the loader (the program ramloader-host, built here) through a fake navigator.serial, a virtual clock and a fake backup folder
 (ramloader_page_test.mjs, ramloader_page_harness.mjs and the ramloader_page_*_cases.mjs).
 This wrapper holds what only Python can say: the constants of ramloader_wire.py and ramloader.py, deadline samples and REOWON.UPP files
