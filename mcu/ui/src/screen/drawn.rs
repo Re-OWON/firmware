@@ -261,8 +261,8 @@ impl Drawn {
 /// every band the widget may cover). Widgets confined to fixed rows mark only those (note line,
 /// counter, Mask counts, segment readout, FFT label, measure readout, top-bar power symbol and
 /// Run / Stop / Trig'd marks, AC trigger level marker, About panel, the menu bar's uptime / Segment
-/// items); any other change marks every band (the chrome spans the screen: channel / trigger markers, cursors,
-/// REF lines, a page or panel change).
+/// items); any other change marks every band (the chrome spans the screen: channel / trigger
+/// markers, cursors, REF lines, a page or panel change).
 pub fn dirty(old: &Drawn, new: &Drawn) -> crate::BandMask {
     use crate::{ALL_BANDS, band_mask};
     let rows = |r: (i32, i32)| band_mask(r.0, r.1);
