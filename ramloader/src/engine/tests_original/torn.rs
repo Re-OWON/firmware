@@ -177,9 +177,12 @@ fn a_page_0_with_other_code_or_before_other_pages_is_read_only() {
         assert!(eng.device_mut().ops.is_empty(), "{at:#x}");
     }
     set_page_0(&mut cut, &with_reset(&start, 0, true));
-    cut.device_mut().set_up_bytes(Space::Internal, FLASH_BASE + PAGE, &[0]).unwrap();
-    let mut eng = restarted(&mut cut);
-    assert_eq!(send(&mut eng, &backup.streams()), read_only);
+    // the first and the last page behind page 0
+    for page in [FLASH_BASE + PAGE, ORIGINAL_APP_BASE - PAGE] {
+        let mut eng = restarted(&mut cut);
+        eng.device_mut().set_up_bytes(Space::Internal, page, &[0]).unwrap();
+        assert_eq!(send(&mut eng, &backup.streams()), read_only, "{page:#x}");
+    }
 }
 
 /// A sign that does not land is a fault before page 0 is touched.
@@ -196,8 +199,24 @@ fn a_sign_page_that_cannot_be_written_leaves_our_bootloader() {
         fault(eng.device_mut());
         assert_eq!(send(&mut eng, &backup.streams()), Err((Reason::FlashFault, SIGN_PAGE)));
         assert_eq!(internal(&mut eng, FLASH_BASE, before.len()), before);
+        // no word goes on a page that was not erased
+        let ops = &eng.device_mut().ops;
+        assert!(ops.is_empty() || ops[0].kind == OpKind::Erase);
         (eng.device_mut().fail_erase_addr, eng.device_mut().corrupt_addr) = (None, None);
         assert_eq!(send(&mut eng, &backup.streams()), DONE);
         assert_eq!(below_the_app(&mut eng), backup.boot);
     }
+}
+
+/// A repeat finds the sign of the stream before it and leaves its page alone.
+#[test]
+fn a_sign_that_is_there_already_is_not_written_again() {
+    let backup = Backup::new();
+    let mut before = unit(&backup);
+    let [first, _] = page_0_erases(&mut before, &backup);
+    let mut eng = cut_at(&mut before, &backup, first, Torn::Before);
+    assert_eq!(send(&mut eng, &backup.streams()), DONE);
+    let op = eng.device_mut().ops[0];
+    assert_eq!((op.kind, op.addr), (OpKind::Erase, FLASH_BASE));
+    assert_eq!(below_the_app(&mut eng), backup.boot);
 }

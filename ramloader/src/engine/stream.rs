@@ -28,7 +28,7 @@ use crate::areas;
 use crate::crc::Crc;
 use crate::formats;
 use crate::fpga_image as image;
-use crate::layout::{self, Grant, Rule, Space};
+use crate::layout::{self, Grant, Space};
 use crate::protocol::{Area, Chunk, ORIGINAL, Progress, Reason, Reply, Stage, UNFREEZE};
 use crate::spi_flash::chip_answers;
 use crate::swap;
@@ -98,8 +98,8 @@ impl Stream {
         ((self.start + self.window_from) / self.shape.step()) as usize
     }
 
-    /// The piece continues this stream: the same kind, the same stream, the next offset, and no
-    /// byte behind the stated length.
+    /// The piece continues this stream: the same kind, the same stream, the next offset. The codec
+    /// passes no piece that ends behind the stated length (`Request` of `protocol`).
     fn takes(&self, chunk: &Chunk<'_>, writing: bool) -> Result<(), Refuse> {
         if self.writing != writing {
             return Err(refuse(Reason::WrongPhase, 0));
@@ -110,9 +110,6 @@ impl Stream {
                 == (chunk.start, chunk.total_length, chunk.total_crc);
         if !same || chunk.offset != self.consumed {
             return Err(refuse(Reason::BadOffset, self.consumed));
-        }
-        if chunk.data.len() as u32 > self.length - self.consumed {
-            return Err(refuse(Reason::BadPayload, 0));
         }
         Ok(())
     }
@@ -194,11 +191,8 @@ impl<'a, D: Device> Engine<'a, D> {
             self.checked = None;
             equal_image
         } else {
-            // CHECK writes nothing, but it precedes a WRITE: refuse a read-only area outright, and
-            // forget any earlier passed CHECK (a WRITE must follow its own CHECK).
-            if matches!(spec.rule, Rule::ReadOnly) {
-                return Err(refuse(Reason::ReadOnly, 0));
-            }
+            // CHECK writes nothing, but it precedes a WRITE: forget any earlier passed CHECK (a
+            // WRITE must follow its own CHECK).
             self.forget_check();
             false
         };
@@ -484,7 +478,6 @@ impl<'a, D: Device> Engine<'a, D> {
                     return Ok(());
                 }
                 if !is_record_page {
-                    self.unfinished.insert(s.area);
                     erase_tries(&mut self.device, Space::Internal, addr)?;
                 }
                 let skip = if vectors_last { VECTOR_BYTES } else { 0 };
@@ -524,7 +517,6 @@ impl<'a, D: Device> Engine<'a, D> {
         if from != 0 && from.is_multiple_of(image::BLOCK) {
             s.block_erased = self.block_dirty(s, from);
             if s.block_erased {
-                self.unfinished.insert(s.area);
                 erase_tries(&mut self.device, Space::Spi1, s.spec.start + from)?;
             }
         }

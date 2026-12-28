@@ -64,8 +64,12 @@ pub struct Flash {
     pub ours_calls: u32,
     /// Calls to `erase` (failed tries included), to prove the retry count.
     pub erase_calls: u32,
+    /// Calls to `program`, as `erase_calls`.
+    pub program_calls: u32,
     /// An erase at this address always fails (a flash fault).
     pub fail_erase_addr: Option<u32>,
+    /// A program at this address always fails and stores nothing (a flash fault the chip reports).
+    pub fail_program_addr: Option<u32>,
     /// A read of this space that covers this address fails (a stuck or driven bus).
     pub fail_read: Option<(Space, u32)>,
     /// A program stores the bit-inverse, so a read-back never matches (a flash fault).
@@ -117,7 +121,9 @@ impl Flash {
             jedec_fpga: [0xC8, 0x40, 0x15],
             ours_calls: 0,
             erase_calls: 0,
+            program_calls: 0,
             fail_erase_addr: None,
+            fail_program_addr: None,
             fail_read: None,
             corrupt_program: false,
             corrupt_addr: None,
@@ -176,6 +182,10 @@ impl Flash {
     }
 
     fn program_bytes(&mut self, space: Space, addr: u32, data: &[u8]) -> Result<(), FlashFault> {
+        self.program_calls += 1;
+        if self.fail_program_addr == Some(addr) {
+            return Err(FlashFault);
+        }
         let corrupt = self.corrupt_program || self.corrupt_addr == Some(addr);
         let torn = self
             .begin_op(Op { kind: OpKind::Program, space, addr, len: data.len() as u32 })

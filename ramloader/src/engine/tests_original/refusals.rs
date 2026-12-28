@@ -61,7 +61,8 @@ fn an_fpga_flash_that_does_not_answer_is_a_flash_fault_for_the_original_image() 
     assert!(no_ops(&mut eng));
 }
 
-/// The CHECK must be of the same area, length and CRC. (The start of each stream is fixed.)
+/// The CHECK must be of the same area, length and CRC. (The start of each stream is fixed.) Of the
+/// three only slot A shares its start with another area of the original firmware.
 #[test]
 fn each_stream_needs_its_own_check() {
     let backup = Backup::new();
@@ -85,6 +86,9 @@ fn each_stream_needs_its_own_check() {
     let boot = original_boot(&backup.boot);
     assert_eq!(Sent { area: Area::FpgaA, ..boot }.check(&mut eng), DONE);
     assert_eq!(boot.all(&mut eng, true), not_checked);
+    // and the other way round
+    boot.check(&mut eng).unwrap();
+    assert_eq!(Sent { area: Area::FpgaA, ..boot }.all(&mut eng, true), not_checked);
     assert!(no_ops(&mut eng));
 }
 
@@ -110,6 +114,9 @@ fn each_piece_continues_its_stream_or_is_a_bad_offset() {
                 let tag = std::format!("stream {nr} writing {writing}: {what}");
                 assert_eq!(piece.piece(&mut eng, writing, offset), refused, "{tag}");
             }
+            // a WRITE piece in a CHECK, a CHECK piece in a WRITE
+            let other_kind = sent.piece(&mut eng, !writing, at);
+            assert_eq!(other_kind, Err((Reason::WrongPhase, 0)), "stream {nr} writing {writing}");
             let mut offset = at;
             while offset < sent.data.len() {
                 offset = sent.piece(&mut eng, writing, offset).unwrap() as usize;
@@ -210,6 +217,36 @@ fn a_flash_that_does_not_take_the_first_erase_a_page_or_the_mark_is_a_flash_faul
             assert!(eng.device_mut().erase_calls - calls >= u32::from(TRIES), "{tag}");
         }
         (eng.device_mut().fail_erase_addr, eng.device_mut().corrupt_addr) = (None, None);
+        assert_eq!(sent.check_and_write(&mut eng), DONE, "{tag}");
+    }
+}
+
+/// A program the chip reports as failed is tried `TRIES` times and named by its own address, not
+/// found by a later read-back: a word of the image, of the mark and of the sign.
+#[test]
+fn a_program_that_fails_is_tried_again_and_a_flash_fault_at_its_address() {
+    let backup = Backup::new();
+    let slot = areas::geometry(Area::FpgaA).start;
+    for (nr, bad) in [
+        (0, slot + 256),
+        (0, slot),
+        (1, ORIGINAL_APP_BASE + 16),
+        (1, ORIGINAL_APP_BASE + 4),
+        (2, APP_BASE + 8),
+        (2, FLASH_BASE + 0x8800),
+    ] {
+        let tag = std::format!("stream {nr} at {bad:#x}");
+        let sent = backup.streams()[nr];
+        let mut eng = before(&backup, nr);
+        sent.check(&mut eng).unwrap();
+        eng.device_mut().fail_program_addr = Some(bad);
+        let calls = eng.device_mut().program_calls;
+        assert_eq!(sent.all(&mut eng, true), Err((Reason::FlashFault, bad)), "{tag}");
+        assert!(eng.unfinished.contains(sent.area), "{tag}");
+        let landed = eng.device_mut().ops.iter().filter(|op| op.kind == OpKind::Program).count();
+        let failed = eng.device_mut().program_calls - calls - landed as u32;
+        assert_eq!(failed, u32::from(TRIES), "{tag}");
+        eng.device_mut().fail_program_addr = None;
         assert_eq!(sent.check_and_write(&mut eng), DONE, "{tag}");
     }
 }
