@@ -1,18 +1,46 @@
-# The IO tile parameters (terms PROPERTY(IOL..): pad electrical keys, output mux, IO register modes)
-# of two place-and-route runs must be equal: they come from the pin list and the netlist, not from
-# the seed. Input: two term lists as the bitgen writes them (decoded.json directly in the run
-# directory), here of the first and of another seed, or a reference list and a seed. Not the decode
-# of fpga.bin (the decoded.json that the decode step writes into tiles/ of the run directory): that
-# has no PULLUP term; whether fpga.bin holds the terms is not judged here. Prints the counts and the
-# first 8 tiles that differ; last line IOL_SAME PASS|FAIL, the exit code is 0 for both.
-#   iol_same.py A_JSON B_JSON
-import json, sys
-a, b = (json.load(open(f)) for f in sys.argv[1:3])
-def iol(d):
-    return {t: sorted(x for x in v["terms"] if x.startswith("PROPERTY(IOL")) for t, v in d.items() if v["type"].startswith("iol_")}
-A, B = iol(a), iol(b)
-diff = [t for t in sorted(set(A) | set(B)) if A.get(t) != B.get(t)]
-print("IOL tiles %d / %d, terms %d / %d, differing tiles %d" % (len(A), len(B), sum(map(len, A.values())), sum(map(len, B.values())), len(diff)))
-for t in diff[:8]:
-    print(t, "only old:", sorted(set(A.get(t, [])) - set(B.get(t, [])))[:6], "only new:", sorted(set(B.get(t, [])) - set(A.get(t, [])))[:6])
-print("IOL_SAME PASS" if not diff else "IOL_SAME FAIL")
+# Compares the IO tile parameters (terms PROPERTY(IOL..): pad electrical keys, output mux, IO
+# register modes) of two term lists; they come from the pin list and the netlist, not from the seed.
+# Reads two term lists of the bitgen (decoded.json directly in a run directory). The decode of
+# fpga.bin (tiles/decoded.json) has no PULLUP term: a lost pull-up is not seen in it.
+#   python3 -I iol_same.py A_JSON B_JSON
+# Prints the counts and the first 8 tiles that differ, writes no file; last line IOL_SAME PASS or
+# IOL_SAME FAIL. Exit 0 = equal, 1 = different or an input is not readable, 2 = wrong arguments.
+import json
+import sys
+
+
+def iol_terms(path):
+    """tile name -> sorted IOL terms of the IO tiles; ValueError if the file is no term list"""
+    try:
+        with open(path, encoding="utf-8") as file:
+            tiles = {name: sorted(term for term in tile["terms"] if term.startswith("PROPERTY(IOL"))
+                     for name, tile in json.load(file).items() if tile["type"].startswith("iol_")}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
+        raise ValueError(f"{path} is no term list: {type(error).__name__} {error}") from error
+    if not any(tiles.values()):
+        raise ValueError(f"{path} has no IOL term")
+    return tiles
+
+
+def main(argv):
+    if len(argv) != 2 or any(arg.startswith("-") for arg in argv):
+        print("usage: iol_same.py A_JSON B_JSON", file=sys.stderr)
+        return 2
+    try:
+        a, b = map(iol_terms, argv)
+    except ValueError as error:
+        print(error)
+        print("IOL_SAME FAIL")
+        return 1
+    diff = [tile for tile in sorted(a.keys() | b.keys()) if a.get(tile) != b.get(tile)]
+    print(f"IOL tiles {len(a)} / {len(b)}, terms {sum(map(len, a.values()))} / {sum(map(len, b.values()))}, "
+          f"differing tiles {len(diff)}")
+    for tile in diff[:8]:
+        in_a, in_b = set(a.get(tile, [])), set(b.get(tile, []))
+        print(tile, "only A:", sorted(in_a - in_b)[:6], "only B:", sorted(in_b - in_a)[:6])
+    print("IOL_SAME FAIL" if diff else "IOL_SAME PASS")
+    return 1 if diff else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

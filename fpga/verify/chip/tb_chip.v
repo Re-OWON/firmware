@@ -639,10 +639,12 @@ module tb;
     wr(`R_OVERLAY_PTR, 16'd8000);                    // word 8000 = pixel 32000 = row 100, column 0
     for (lc_j = 0; lc_j < 5; lc_j = lc_j + 1) wr(`R_OVERLAY_DATA, {4{lc_j[3:0] + 4'd3}});
   end endtask
-  // Judged when the picture of the first frame is complete. The last of its 240 lines ends about
-  // 15 ms after the release
+  // Judged when the picture of the first frame is complete: the last of its 240 lines ends about
+  // 15 ms after the release, the first line of the second frame ends after 16 ms. A wait that ends
+  // by the limit is a failed check; a complete picture counts no check here
   task picture_wait; begin
     while (lcd_de_lines < 240 && $realtime < t_release + 16000000) #10000;
+    if (lcd_de_lines < 240) chk(1'b0, "LCD picture: 240 lines not complete 16 ms after the reset release");
   end endtask
   task lcd_rows; begin
     $display("INFO LCD pads: frame colour run %0d, hsync low %0d clocks every %0d (%0d off), %0d lines of 320 (%0d off), vsync low %0d lines, colour bits seen 1 %b 0 %b, off the core colour %0d",
@@ -651,7 +653,7 @@ module tb;
     chk(lcd_run_max == 302, "LCD pads: no run of the frame colour 4A69 in the board pad order");
     chk(lcd_hs_lines > 0 && lcd_hs_bad == 0 && lcd_hs_len == 4 && lcd_hs_period == 375,
         "LCD hsync pad: not 4 pixel clocks low every 375");
-    chk(lcd_de_bad == 0 && lcd_de_lines >= 200, "LCD data enable pad: a line does not carry 320 pixels");
+    chk(lcd_de_bad == 0 && lcd_de_lines == 240, "LCD data enable pad: not 240 lines of 320 pixels");
     chk(lcd_vs_len == 4, "LCD vsync pad: not low for 4 lines");
     chk(&lcd_seen1 && &lcd_seen0, "LCD pads: a colour bit pad is stuck, not seen at 0 and at 1");
 `ifndef NETLIST
@@ -1174,7 +1176,8 @@ module tb;
     lcd_rows;
 `else
     absent_rows; span_rows;
-    // the span swap waited for the start of the second frame
+    // the span swap waited for the start of the second frame: an undamaged picture is complete
+    picture_wait;
     lcd_rows;
     shot_rows;
 `endif

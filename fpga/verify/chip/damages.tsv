@@ -192,7 +192,13 @@ compose.py	H_TOTAL, H_SYNC_END, H_START = 375, 5, 52	H_TOTAL, H_SYNC_END, H_STAR
 compose.py	V_TOTAL, V_SYNC_END, V_START = 264, 5, 17	V_TOTAL, V_SYNC_END, V_START = 264, 6, 17	product	LCD vsync pad: not low for 4 lines
 
 # LCD data enable ends one pixel early
-compose.py	de.eq(within(hpos, (H_START, H_START + WIDTH - 1))	de.eq(within(hpos, (H_START, H_START + WIDTH - 2))	product	LCD data enable pad: a line does not carry 320 pixels
+compose.py	de.eq(within(hpos, (H_START, H_START + WIDTH - 1))	de.eq(within(hpos, (H_START, H_START + WIDTH - 2))	product	LCD data enable pad: not 240 lines of 320 pixels
+
+# the last line of the LCD picture is dropped: the wait for the picture ends by its limit
+compose.py	within(line, (V_START, V_START + HEIGHT - 1))	within(line, (V_START, V_START + HEIGHT - 2))	product	LCD picture: 240 lines not complete 16 ms after the reset release
+
+# the same fault, seen in the line count
+compose.py	within(line, (V_START, V_START + HEIGHT - 1))	within(line, (V_START, V_START + HEIGHT - 2))	product	LCD data enable pad: not 240 lines of 320 pixels
 
 # the LCD-on flag comes after half the pixel clocks
 pads.py	LCD_ON_DELAY = 1000 	LCD_ON_DELAY = 500 	product	lcd_18 on 1000 px after the reset release
