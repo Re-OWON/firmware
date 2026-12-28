@@ -1,5 +1,5 @@
 //! Reply texts of the enums the console prints by name. Each text equals what `derive(Debug)`
-//! printed before (a unit variant = its name, a tuple variant = `Name(field, ..)` with integer
+//! would print (a unit variant = its name, a tuple variant = `Name(field, ..)` with integer
 //! Display), but is a plain match on the variant: the fw does not link
 //! `Formatter::debug_tuple_field*_finish` / `PadAdapter` / the `&dyn Debug` vtables for them .
 //! Every match is exhaustive (macro `name_fn!`): a new variant is a compile error here.

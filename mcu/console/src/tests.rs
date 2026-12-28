@@ -149,7 +149,7 @@ fn flag_fpga_battery_hang_loop_and_record_dump_words(c: &mut Console, end: u8) {
     assert!(matches!(line(c, b"BAT FORCE 9000", end), Action::Reply(_)));
     assert!(matches!(line(c, b"KEY?", end), Action::Device(DeviceCmd::Keypad)));
     assert!(matches!(line(c, b"UP?", end), Action::Device(DeviceCmd::Uptime)));
-    // HANG (cleanup2): exactly the bare word; no argument form, no query form (a typo never starts
+    // HANG: exactly the bare word; no argument form, no query form (a typo never starts
     // a hang)
     assert!(matches!(line(c, b"HANG", end), Action::Device(DeviceCmd::Hang)));
     for other in [&b"HANG 5"[..], b"HANG?", b"HANGX", b"hang", b" HANG"] {

@@ -15,7 +15,6 @@ pub const FLAGS: [(u32, &str); 6] = [
 ];
 
 /// `por+pin` style list of the set flags, `-` when none is set (e.g. the bootloader cleared them).
-// Use: console UP? only.
 #[inline(never)]
 pub fn write_cause(out: &mut impl Write, rstsck: u32) -> fmt::Result {
     let mut first = true;

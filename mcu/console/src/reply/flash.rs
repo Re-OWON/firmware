@@ -1,4 +1,4 @@
-//! SPI1 flash replies: `S1ID?`, `S1CRC?` (read-only probes of the on-board flash).
+//! SPI1 flash replies: `S1ID?`, `S1CRC?`, `SREAD?` and the `LOWBAT` refusal of the flash commands.
 use super::{line, raw};
 use crate::{Line, ReplyText};
 use core::fmt::Write;

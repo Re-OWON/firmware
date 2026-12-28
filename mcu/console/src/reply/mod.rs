@@ -1,10 +1,10 @@
 //! Console replies as formatters over plain values: the fw handlers in `fw/src/console_cmd/` read
 //! the hardware / app state and hand plain values to these functions. The host tests in each file
 //! pin the text (exact bytes, worst case <= `LINE_CAP`). One file per command domain of the table
-//! in README.md; the generator replies have no file of their own: `GEN?`, `GEN MOD` and `GEN TRIM`
+//! in README.md; the generator replies have no file of their own: `GEN?`, `GEN MOD` and `GENZ`
 //! are in device.rs, `GEN` and `GENUI?` in keys.rs.
-//! A text reply (`write!`) widens every small number to `u32` / `i32` first: each further integer
-//! type it prints links its own `Display` code (i8 and i16 cost 174 and 228 B of flash). A record
+//! A text reply (`write!`) should print `u32` / `i32` values (widen a small number first): each
+//! further integer type it prints can link its own `Display` code (i8 and i16 cost 174 and 228 B of flash). A record
 //! takes the values as they are (`raw::words!`, `Rec::w`).
 pub mod bus;
 pub mod device;
@@ -37,8 +37,8 @@ impl Line {
 }
 
 /// The reply written by `f` and ended with the line end `\r\n` (the formatters write no line end
-/// themselves); a write that does not fit leaves the line cut (`Line::is_cut`), as the handlers
-/// always did.
+/// themselves); a write that does not fit leaves the line cut (`Line::is_cut`), as every handler
+/// does.
 pub(crate) fn line<'a>(f: impl FnOnce(&mut Line) + 'a) -> impl ReplyText + 'a {
     move |out: &mut Line| {
         f(out);

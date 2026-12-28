@@ -1,5 +1,5 @@
 //! The main-loop time histogram that `LOOP?` and `LOOP BINS?` print: the fw records each pass,
-//! `reply` formats it. Targets it checks: pass p99 <= 5 ms, max <= 30 ms outside the exception set
+//! `reply` formats it. Targets the numbers are read against: pass p99 <= 5 ms, max <= 30 ms outside the exception set
 //! (save, self-cal, slot write).
 
 /// Upper bin edges in us: bin i counts passes with time < EDGES_US[i] (and >= the previous edge);
