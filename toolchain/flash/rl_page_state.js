@@ -42,7 +42,7 @@ const NO_FIRMWARE = `The scope has a new bootloader but no complete firmware: ${
 const NO_APP_CHOSEN = "The scope has no complete firmware: choose the release file REOWON.UPP in step 1.";
 const REST_NOT_CHOSEN = "The scope does not have every file of the install yet: choose the release file REOWON.UPP in step 1.";
 const NEW_BACKUP_THEN_REST = "Take a new backup into another folder, then press Install: the rest is written.";
-const CHARGE_FIRST = "The loader refused to write because the battery was too low: leave the scope connected until it is charged.";
+const CHARGE_FIRST = "The battery was too low to write flash: leave the scope connected until it is charged.";
 const BACKUP_SENTENCE = {
   none: "Nothing is written before a backup of the unit has been read back from the disk and found equal: take a backup first, or load the folder of an earlier one.",
   saved: "The backup files are saved but not compared with the unit yet: choose the saved files again.",
@@ -72,6 +72,8 @@ const wayBackNow = (s) => s.flash ? s.flash.sentence : stateNotRead();
 const OFFLINE = {none: NOT_CONNECTED, lost: LINK_LOST, app: START_FIRST, rescue: START_FIRST, original: START_FIRST, started: CHOOSE_AGAIN};
 // The chosen files that are not of the release file.
 const singleFiles = (s) => SINGLE_AREAS.filter((area) => s.files[area]);
+// The way back is what the user does next: its original backup is chosen, and no file that it does not write.
+const restoreChosen = (s) => !!s.restore.original && !singleFiles(s).length;
 const unknownFlash = (s) => !!s.unit && s.unit.layout === "unknown";
 
 function gates(s) {
@@ -152,11 +154,12 @@ function starterStep(s) {
 
 // The next thing while the way back is begun and not ended. A state that was not read may be a bootloader that is half written.
 function restoreStep(s) {
-  const prefix = !s.flash || s.flash.boot !== "ours" ? "The way back is not finished: do not switch the scope off." : "The way back is not finished.";
+  let prefix = !s.flash || s.flash.boot !== "ours" ? "The way back is not finished: do not switch the scope off." : "The way back is not finished.";
   const step = (id, text) => ({id, text: `${prefix} ${text}`});
   if (s.link in STARTER_RUNS) return step(...starterStep(s));
   if (s.link === "started") return step("connect", CHOOSE_AGAIN);
   if (s.link !== "connected") return step("connect", RESTORE_LINK_LOST);
+  if (s.batteryLow) prefix += ` ${CHARGE_FIRST}`;
   if (s.backup !== "proven") return step("restoreBackup", RESTORE_NEXT.backup);
   return s.restore.confirmed ? step("restore", RESTORE_NEXT.press) : step("restoreConfirm", RESTORE_NEXT.confirm);
 }
@@ -185,12 +188,14 @@ function loaderStep(s) {
   if (s.backup === "saved") return step("loadFiles", BACKUP_SENTENCE.saved);
   if (s.backup !== "proven") {
     if (s.afterCommit) return step("backup", "Take a new backup of the scope, or load the folder of an earlier one, then write the bootloader again.");
-    if (s.batteryLow && s.backup === "stale") return step("backup", "Take a new backup into another folder, then press Install again.");
+    if (s.batteryLow && s.backup === "stale") {
+      return step("backup", `Take a new backup into another folder, then press ${restoreChosen(s) ? "Write the original firmware" : "Install again"}.`);
+    }
     return step("backup", s.unwritten ? NEW_BACKUP_THEN_REST : partOnly(s) ? EITHER_BACKUP : s.backup === "stale" ? BACKUP_SENTENCE.stale :
       "Take a backup of the scope, or load the folder of an earlier one.");
   }
   if (s.afterCommit && !s.files.boot) return step("chooseBoot", "Choose the release file REOWON.UPP again in step 1, then write the bootloader again.");
-  if (s.restore.original && !singleFiles(s).length) {               // the way back is chosen; the release file started the loader
+  if (restoreChosen(s)) {                                          // a release file that is chosen started the loader
     return s.restore.confirmed ? step("restore", RESTORE_NEXT.start) : step("restoreConfirm", RESTORE_NEXT.confirm);
   }
   return installStep(s);
@@ -249,7 +254,7 @@ function singleFilesLine(s) {
 // The failure or its cause: Session.update makes a sentence of its own for a failure after the bootloader.
 const isOrCauseIs = (err, test) => [err, err && err.cause].some(test);
 const isLost = (err) => isOrCauseIs(err, (e) => e instanceof LinkLost || e instanceof SessionLost || e instanceof Interrupted);
-const isBatteryLow = (err) => isOrCauseIs(err, (e) => e instanceof Refused && e.battery === "low");
+const isBatteryLow = (err) => isOrCauseIs(err, (e) => !!e && e.battery === "low");
 
 // What the page keeps of a unit whose link is gone.
 const AFTER_LINK_LOST = {link: "lost", backup: "none", unit: null, flash: null};
@@ -279,7 +284,7 @@ const NOT_RESTARTED = (area, proven) => `The scope did not restart, because ${AR
    the loader; started: the loader runs, its port is not chosen yet), release (the release file: {name, length} or null; its
    loader is the pinned one), busy (null or the name of the running action), afterCommit
    (COMMIT sent, STATUS not read yet), unwritten (what an install still owes after its bootloader: null, "app" = the app and maybe more,
-   "rest" = other files), batteryLow (the loader refused a write for a low battery; until Install is pressed again), backup (none|saved|proven|stale), unfreeze, bootConfirmed, files {area: {name, length}} (what is still to write),
+   "rest" = other files), batteryLow (a write was refused for a low battery; until Install or the way back is pressed again), backup (none|saved|proven|stale), unfreeze, bootConfirmed, files {area: {name, length}} (what is still to write),
    unit, status, progress ({what, area, done, total}; what "loader": lines of the loader; "loader-wait": its port is waited for), message, error ({text, now, todo}), written (the areas of the last install), ended (the
    end sentence of an install or of the way back, or null), fileProblem (what is wrong with the chosen files, as far as the unit is known, or null),
    restore (the way back: original = {name} of the chosen original backup or null, confirmed = its risk is confirmed, begun = one
@@ -667,7 +672,7 @@ class Controller {
   restoreOriginal() {
     return this.act("restore", async () => {
       const {original, present} = this;
-      this.set({written: [], ended: null});
+      this.set({written: [], ended: null, batteryLow: false});
       try {
         await checkFiles(original.files, original.where, present.files, present.where);
         const plan = await planRestore(this.session, original.files, original.where, present.files, present.where, RESTORE_AGAIN);

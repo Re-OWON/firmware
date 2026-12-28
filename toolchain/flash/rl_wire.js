@@ -194,7 +194,7 @@ const SENTENCES = {
   OutOfRange: () => "The range lies outside the area or does not fit the erase units of the area.",
   NotChecked: () => "The loader has not checked this data yet: write again from the start.",
   CrcMismatch: (d) => `The loader's CRC-32 of the data is ${hex8(d.detail)}, which differs from the expected one: the data is damaged or is not the file.`,
-  BatteryLow: () => "The battery is too low to write flash: charge the unit and start again.",
+  BatteryLow: () => "The battery is too low to write flash: leave the scope on the charger, then start the step again.",
   WrongPhase: (d) => `The loader is in another state for ${d.doing}: read its state again, or restart the loader.`,
   FlashFault: (d) => `The flash did not take the data at address 0x${hex8(d.detail)}: the area stays unfinished, write it again.`,
   BadOffset: (d) => `The loader expected the next piece of data at offset ${d.detail}.`,
@@ -345,7 +345,7 @@ return {
   SYNC, WIRE, KINDS, WRITE_KINDS, AREAS, ACCESS, REASONS, DEADLINE, USB, TOOL, RECEIVE_SLICE_S, LOADER_LIMITS,
   KIND_NAMES, AREA_NAMES, EMPTY, crc32, hex8, toHex, sha256Hex, concat, pack, view, reasonOf, Failure, NotPinned, LinkLost,
   Refused, SessionLost, Interrupted, BootWritten, encode, FrameReader, replyDeadlineS, writeDeadlineS, resendTimes,
-  DOING, UNKNOWN_AFTER_COMMIT, RUN_AGAIN, NOT_RUNNING, START_CODE_PAGE, SENTENCES, refusalSentence, IMAGE_FIELDS, imageText, parsePin, Link,
+  DOING, UNKNOWN_AFTER_COMMIT, RUN_AGAIN, NOT_RUNNING, START_CODE_PAGE, SENTENCES, batteryFault, refusalSentence, IMAGE_FIELDS, imageText, parsePin, Link,
 };
 })();
 if (typeof module === "object") module.exports = RLWire;

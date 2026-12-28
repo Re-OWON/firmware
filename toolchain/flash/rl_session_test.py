@@ -540,7 +540,7 @@ def test_a_low_battery_behind_a_written_bootloader_reads_as_one_sequence():
             core.proven(os.path.join(tmp, "whole"))
             core.unit.battery_mv = 3000
             told = str(refused(lambda: core.update(files, False), kind="Refused"))
-            assert told == "The battery is too low to write flash: charge the unit and start again.", told
+            assert told == "The battery is too low to write flash: leave the scope on the charger, then start the step again.", told
 
 
 def test_no_battery_reading_behind_a_written_bootloader_asks_for_the_new_backup_alone():

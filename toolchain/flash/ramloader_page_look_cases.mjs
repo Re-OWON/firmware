@@ -160,14 +160,18 @@ test("next step: after an unfinished bootloader write every link state says do n
 
 test("next step: after a refusal for the battery the scope is charged first; an owed bootloader write keeps its warning in front", () => {
   const low = (patch) => plain(RL.nextStep(ready({batteryLow: true, files: {app: FILE}, ...patch})).text);
-  const charge = "The loader refused to write because the battery was too low: leave the scope connected until it is charged.";
+  const charge = "The battery was too low to write flash: leave the scope connected until it is charged.";
   assert.equal(low({}), `${charge} Then press Install again.`);
   assert.equal(RL.allowedActions(ready({batteryLow: true, files: {app: FILE}})).install, true);
   assert.equal(low({files: {boot: FILE}}), `${charge} Confirm the risk of writing the bootloader, then press Install again.`);
   assert.equal(low({backup: "stale"}), `${charge} Take a new backup into another folder, then press Install again.`);
+  const chosen = {original: {name: "before"}, confirmed: false, begun: false};
+  assert.equal(low({backup: "stale", restore: chosen}), `${charge} Take a new backup into another folder, then press Write the original firmware.`);
+  assert.equal(low({backup: "stale", restore: chosen, files: {drive: FILE}}), `${charge} Take a new backup into another folder, then press Install again.`);
   const owed = low({afterCommit: true, files: {boot: FILE}, bootConfirmed: true});
   assert.equal(owed, `The bootloader on the unit is not the file's, it may be half written: do not switch the unit off. ${charge} Then press Install again.`);
   assert.doesNotMatch(low({link: "lost"}), /battery/, "a lost link is told alone");
+  assert.doesNotMatch(low({link: "lost", restore: {...chosen, begun: true}}), /battery/, "also while a way back is not finished");
   assert.doesNotMatch(low({unit: {layout: "unknown"}}), /battery/, "nothing can be installed on that unit");
 });
 

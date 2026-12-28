@@ -527,7 +527,7 @@ test("install: files written, an app that is not whole and a backup that is not 
 
 // ---- the battery value beside an error
 
-const TOO_LOW = "The battery is too low to write flash: charge the unit and start again.";
+const TOO_LOW = "The battery is too low to write flash: leave the scope on the charger, then start the step again.";
 const setBattery = (mv) => unit.call({op: "unit", set: {battery_mv: mv}});
 const statusRequests = (rig) => kindsSent(rig).filter((kind) => kind === "STATUS").length;
 
@@ -694,7 +694,7 @@ test("unfinished: a STATUS without an answer behind the last file: written but n
 
 // ---- the next step after a refusal for the battery
 
-const CHARGE = "The loader refused to write because the battery was too low: leave the scope connected until it is charged.";
+const CHARGE = "The battery was too low to write flash: leave the scope connected until it is charged.";
 const BOOT_OWED = "The bootloader on the unit is not the file's, it may be half written: do not switch the unit off.";
 const nextText = (c) => RL.nextStep(c.state).text;
 

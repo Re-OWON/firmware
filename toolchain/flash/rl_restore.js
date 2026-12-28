@@ -60,7 +60,7 @@ async function planRestore(session, original, originalWhere, now, nowWhere, newB
   const streams = streamsOf(original, hello), app = streams.find((stream) => stream.area === "app"), base = hello.row("app").start + app.start;
   if (!startsApp(app.data, base, app.data.length)) throw new Failure(NOT_ORIGINAL(originalWhere, `no app begins at 0x${hex8(base).toUpperCase()}`));
   const {batteryMv} = await session.status();
-  if (batteryMv < BATTERY_FLOOR_MV) throw new Failure(wire.refusalSentence(REASONS_BY_NAME.BatteryLow, 0, batteryMv));
+  if (batteryMv < BATTERY_FLOOR_MV) throw batteryStop(batteryMv);
   await session.link.requirePinnedImage();
   try { await session.prove(proof); } catch (err) {
     if (err instanceof Refused && REASONS[err.reason] === "CrcMismatch") throw new Failure(NOT_PRESENT(nowWhere, newBackup));
@@ -70,6 +70,10 @@ async function planRestore(session, original, originalWhere, now, nowWhere, newB
   return {streams, note: `${RECORD_NOTE(record.some((byte) => byte !== 0xFF))}.`};
 }
 const REASONS_BY_NAME = Object.fromEntries(Object.entries(REASONS).map(([code, name]) => [name, Number(code)]));
+
+// The stop for the battery before the first request that writes: the sentence and the field `battery` of the loader's own refusal (Refused).
+const batteryStop = (batteryMv) => Object.assign(new Failure(wire.refusalSentence(REASONS_BY_NAME.BatteryLow, 0, batteryMv)),
+  {battery: wire.batteryFault(REASONS_BY_NAME.BatteryLow, batteryMv)});
 
 const SWITCH = "Switch the scope off and on: it starts the original firmware.";
 

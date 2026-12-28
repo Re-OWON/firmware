@@ -34,6 +34,8 @@ const WRITTEN = "The original firmware is written and the loader confirmed all t
   "the original firmware. The last 16 bytes of the app area stay erased, as they are in the backup.";
 const RUNNING = "The original firmware is being written: leaving now, or unplugging the scope, can leave it unable to start.";
 const ORIGINAL_FIRMWARE = "This scope has the original firmware. The first install writes the bootloader and the firmware together.";
+const TOO_LOW = "The battery is too low to write flash: leave the scope on the charger, then start the step again.";
+const CHARGE = "The battery was too low to write flash: leave the scope connected until it is charged.";
 const NOTHING_WRITTEN = "Nothing was written to the flash.";
 const STALE = "The unit was written after this backup, so it no longer shows the unit as it is: take a new backup first.";
 
@@ -265,10 +267,50 @@ CASES[SECOND_STOP] = async (core) => {
   ok(c.setRestoreConfirmed(true));
   await unit.call({op: "unit", set: {battery_mv: 3499}});
   const before = writes(rig), half = chips(), {text} = await rig.run(c.restoreOriginal());
-  assert.equal(text, "The battery is too low to write flash: charge the unit and start again.");
-  same(c.state.error, {text, now: STATE.app, todo: `${prefix} ${NEXT.confirm}`});
+  assert.equal(text, TOO_LOW);
+  same(c.state.error, {text, now: STATE.app, todo: `${prefix} ${CHARGE} ${NEXT.confirm}`});
+  assert.equal(banner(c), c.state.error.todo);
   same([writes(rig), c.state.restore.begun, c.state.backup, c.core.leaveWarning(c.state)], [before, true, "proven", STATE.app]);
   for (const name of CHIPS) assert.ok(chips()[name].equals(half[name]), `${name} was written`);
+};
+
+// The battery falls behind the CHECK of `area`: the loader refuses the first piece of its WRITE.
+const batteryFallsBefore = (area) => (progress) => {
+  if (progress && progress.what === "check" && progress.area === area && progress.done === progress.total) unit.call({op: "unit", set: {battery_mv: 3000}});
+};
+async function batteryRefusal(area, core) {
+  const page = await readyPage(core), {rig, c} = page;
+  c.atProgress = batteryFallsBefore(area);
+  const {text} = await rig.run(c.restoreOriginal());
+  c.atProgress = null;
+  assert.equal(text, TOO_LOW);
+  same([c.state.link, c.state.backup, c.state.batteryLow, c.state.error.todo], ["connected", "stale", true, banner(c)]);
+  return page;
+}
+// Charged, a new backup, the press: the sentence of the battery goes at the press.
+async function chargedAgain({rig, c, start}) {
+  await unit.call({op: "unit", set: {battery_mv: 4000}});
+  ok(await rig.run(c.backupFolder(folder("charged"))));
+  ok(c.setRestoreConfirmed(true));
+  const again = c.restoreOriginal();
+  assert.equal(c.state.batteryLow, false, "gone at the press, not at the end");
+  ok(await rig.run(again));
+  endedAt(c, start);
+}
+
+const LOW_BEGUN = "restore: the loader refuses the app for a low battery: the next step is to charge the connected scope, then a new backup";
+CASES[LOW_BEGUN] = async (core) => {
+  const page = await batteryRefusal("app", core), {c} = page;
+  same([c.state.restore.begun, banner(c)], [true, `${NOT_FINISHED} ${CHARGE} ${NEXT.backup}`]);
+  await chargedAgain(page);
+};
+
+const LOW_FIRST = "restore: the loader refuses the first write of the way back for a low battery: the next step names the button of the way back, not Install";
+CASES[LOW_FIRST] = async (core) => {
+  const page = await batteryRefusal("fpga_a", core), {c} = page;
+  same([c.state.restore.begun, c.state.error.now], [false, NOTHING_WRITTEN]);
+  assert.equal(banner(c), `${CHARGE} Take a new backup into another folder, then press ${BUTTON}.`);
+  await chargedAgain(page);
 };
 
 // The loader asks for another offset again and again, its stream stays open (it refuses CRC then) and the link is up.
@@ -389,7 +431,8 @@ async function refusedUnwritten(page, sentence) {
 CASES["restore refused: the battery is under 3500 mV"] = async () => {
   const page = await readyPage();
   await unit.call({op: "unit", set: {battery_mv: 3499}});
-  await refusedUnwritten(page, "The battery is too low to write flash: charge the unit and start again.");
+  await refusedUnwritten(page, TOO_LOW);
+  assert.equal(banner(page.c), `${CHARGE} ${NEXT.confirm}`);
 };
 
 CASES["restore refused: the original backup is of another unit"] = async () => {
