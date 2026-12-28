@@ -86,9 +86,9 @@ impl Rec<'_> {
         let m = f.unwrap_or_default();
         self.ws(&words![f.is_some(), m.x, m.y, m.got, m.expected,]);
     }
-    /// A string token: ` ` + `s`. `s` holds no space or control byte (a space would split the
-    /// token for the host decoder); every caller passes a name of our own, so only a debug build
-    /// checks it.
+    /// A string token: ` ` + `s`. `s` holds no space or control byte (a space would split the token
+    /// for the host decoder); every caller passes a name of our own, so only a debug build checks
+    /// it.
     pub fn tok(&mut self, s: &str) {
         debug_assert!(s.bytes().all(|b| b > b' ' && b != 0x7f), "record token {s:?}");
         let _ = self.0.put(b" ");

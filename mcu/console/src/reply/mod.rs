@@ -1,10 +1,8 @@
 //! Console replies as formatters over plain values: the fw handlers in `fw/src/console_cmd/` read
-//! the hardware / app state and hand plain values to these functions; the text is pinned by the
-//! host tests in each file (exact bytes copied from the pre-change fw format strings, worst case <=
-//! `LINE_CAP`). One file per command domain of the table in lib.rs; the generator replies have no
-//! file of their own: `GEN?`, `GEN MOD` and `GEN TRIM` are in device.rs, `GEN` and `GENUI?` in
-//! keys.rs.
-//!
+//! the hardware / app state and hand plain values to these functions. The host tests in each file
+//! pin the text (exact bytes, worst case <= `LINE_CAP`). One file per command domain of the table
+//! in README.md; the generator replies have no file of their own: `GEN?`, `GEN MOD` and `GEN TRIM`
+//! are in device.rs, `GEN` and `GENUI?` in keys.rs.
 //! A text reply (`write!`) widens every small number to `u32` / `i32` first: each further integer
 //! type it prints links its own `Display` code (i8 and i16 cost 174 and 228 B of flash). A record
 //! takes the values as they are (`raw::words!`, `Rec::w`).
@@ -48,13 +46,13 @@ pub(crate) fn line<'a>(f: impl FnOnce(&mut Line) + 'a) -> impl ReplyText + 'a {
     }
 }
 
-/// The reply written by `f` with no line end added: the abort tail of a cut dump (the
-/// dump's own line end comes first, `screen::abort_tail`).
+/// The reply written by `f` with no line end added: the abort tail of a cut dump (the dump's own
+/// line end comes first, `screen::abort_tail`).
 pub(crate) fn line_bare<'a>(f: impl FnOnce(&mut Line) + 'a) -> impl ReplyText + 'a {
     f
 }
 
-/// Test helper: the reply's text; fails when the line was cut or is longer than `LINE_CAP`.
+/// Test helper: the reply's text; fails when the line is cut or is longer than `LINE_CAP`.
 #[cfg(test)]
 pub(crate) fn text(r: impl ReplyText) -> std::string::String {
     let mut l = Line::new();

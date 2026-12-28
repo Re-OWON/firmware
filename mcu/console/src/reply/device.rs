@@ -27,8 +27,7 @@ pub struct Stat {
     pub table_refused: u32,
     /// The guard stopped every PC write until the next attach of the drive.
     pub pc_writes_stopped: bool,
-    /// The stale-mount rule (`msc::Disk::mount`): its flag, PC WRITEs
-    /// refused while stale.
+    /// The stale-mount rule (`msc::Disk::mount`): its flag, PC WRITEs refused while stale.
     pub stale: bool,
     pub stale_refused: u32,
     /// State of SYSTEM/TABLE.BIN at the start or after a restore (`settings::table::State::name`).
@@ -177,8 +176,7 @@ pub fn dmm_ui(hold: bool, note: &str) -> impl ReplyText + '_ {
 }
 
 /// `UP ms <n> reset <cause> dbg <0|1>` (cause: RCU_RSTSCK word, `resetcause::write_cause`; dbg 1 =
-/// a debugger is or was
-/// attached).
+/// a debugger has been seen attached since power-on).
 pub fn uptime(ms: u64, reset_flags: u32, debugger_seen: bool) -> impl ReplyText {
     line(move |out| {
         let _ = write!(out, "UP ms {ms} reset ");
@@ -244,7 +242,7 @@ pub fn hang_survived() -> impl ReplyText {
     crate::reply_lit(lit!(b"HANG SURVIVED"))
 }
 
-/// `GENZ <counts> ref <r>` (`reference` = the 0x56 band ref the trim was set against) or
+/// `GENZ <counts> ref <r>` (`reference` = the 0x56 band ref the trim is set against) or
 /// `GENZ <counts> no master`; the record `%GENZ <counts> <has ref> <ref>`.
 pub fn gen_trim(counts: i16, reference: Option<u16>) -> impl ReplyText {
     move |out: &mut Line| {
@@ -641,8 +639,8 @@ mod tests {
         w.set_rate_dhz(u32::MAX);
         w.set_sweep_time_ms(u32::MAX);
         w.set_burst_period_us(u32::MAX, 0);
-        // four words of any value: the mode and at most three fields, whatever the setters allow
-        // (a word is signed hex: 0x8000_0000 is the longest)
+        // four words of any value: the mode and at most three fields, whatever the setters allow (a
+        // word is signed hex: 0x8000_0000 is the longest)
         let room = text(raw::rec("GENMOD", |r| r.ws(&[1 << 31; 4]))).len();
         assert_eq!(room, "%GENMOD".len() + 4 * " -80000000".len() + "\r\n".len());
         assert!(room < crate::LINE_CAP);

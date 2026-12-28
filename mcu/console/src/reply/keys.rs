@@ -319,8 +319,8 @@ pub fn setup2(s: &Setup2) -> impl ReplyText + '_ {
 
 record_fields! {
 /// What `SETUP3?` reads back, the detail of the held states `SETUP2?` flags (each is its default
-/// while the state is not up). The rows are the record's words (reply/fields.rs); the text form
-/// is `SETUP3 <key> <value> ..`, `-` = None, the note texts quoted with `"` and `\` escaped by a
+/// while the state is not up). The rows are the record's words (reply/fields.rs); the text form is
+/// `SETUP3 <key> <value> ..`, `-` = None, the note texts quoted with `"` and `\` escaped by a
 /// backslash.
 pub struct Setup3<'a> {
     /// `ui::menu::Menu::path_code`.
@@ -363,7 +363,7 @@ pub struct ImagePanel {
     pub ready: u16,
     pub id: u16,
     pub map_rev: u16,
-    /// The (id, map_rev) this app was built for.
+    /// The (id, map_rev) this app expects.
     pub expect: ImageId,
 }
 }
@@ -469,7 +469,7 @@ pub fn slot_query<'a>(slots: &'a [SlotState; 8]) -> impl ReplyText + 'a {
     })
 }
 
-/// `SLOT CLR <1..8> ok|err`: err = the clear was refused (no drive, or an earlier slot change not
+/// `SLOT CLR <1..8> ok|err`: err = the clear is refused (no drive, or an earlier slot change not
 /// written yet).
 pub fn slot_clear(slot: u8, ok: bool) -> impl ReplyText {
     line(move |out| {
@@ -660,8 +660,8 @@ mod tests {
             math: u8::MAX,
             probe: [u16::MAX; 2],
             // the overlay fields at their menu maxima (Show 3, 12 measure kinds, source CH1 / CH2 /
-            // Math, cursor type 3 / active 2 and positions on the 320 x 240 screen, Segments
-            // choice 4)
+            // Math, cursor type 3 / active 2 and positions on the 320 x 240 screen, Segments choice
+            // 4)
             overlay: SetupOverlay {
                 decode: u16::MAX,
                 decode_why: "inputoff",
@@ -898,8 +898,8 @@ mod tests {
         );
     }
 
-    /// A value of its own in every field; `setup_reply_tests` of the host crate read the same
-    /// bytes back.
+    /// A value of its own in every field; `setup_reply_tests` of the host crate read the same bytes
+    /// back.
     #[test]
     fn setup_records_with_distinct_values() {
         let two = Setup2 {

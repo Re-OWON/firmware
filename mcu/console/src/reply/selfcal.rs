@@ -1,9 +1,7 @@
 //! Self-cal and capture-phase replies: `SCAL?`, `SCAL? <ch> <LO|HI|BW|AD|MI>`, `SCAL
 //! SET`,
-//! `FE?`, `PHASE`, `PHASE?`, `PHASE SET`, `PHASE SCAN`,
-//! `PLOG?`: raw
-//! records (reply::raw; the host text in the host decoder, pinned by its selftest). Each doc names
-//! the record and the host text.
+//! `FE?`, `PHASE`, `PHASE?`, `PHASE SET`, `PHASE SCAN`, `PLOG?`: raw records (reply::raw; the host
+//! text in the host decoder, pinned by its selftest). Each doc names the record and the host text.
 use super::raw::{put_words, rec, words};
 use crate::{Line, ReplyText};
 use fpgamap::phase::{LogRecord, Trace as PhaseTrace};
@@ -39,18 +37,17 @@ pub struct End {
 }
 
 /// `%SCAL <flags> <run pos> <prog> <note>`
-/// `[<end pos> <corr1> <corr2> [<m1 mean> <m1 p2p|base|top>] [<m2 ..>]] [<step> ...]`
-/// (raw record): flags bit 0 run, 1 stored, 2 end, 3 fail_ch, 4 / 5 m1 / m2 known, bits 8..15
-/// percent, 16..23 fail_ch; pos = range | point << 8 | iter a << 16 | iter b << 24;
-/// prog = done | total << 16; note a text field; m = p2p | base << 8 | top << 16 (i8 bytes); a
-/// step = its pos word, both means, before a, after a, before b, after b.
-/// Host text: `SCAL run <pct>% r<r> p<p> i<a>,<b>` (`run`) or `SCAL idle`, then
-/// ` note=<tag> stored=<0|1>`, ` end ...` when idle with a last run, then
-/// ` busy=<0|1> prog=<done>/<total>` (busy 1 = a Self-cal run is in flight; prog = the run's
-/// steps done of its total, idle: the last run's, `0/<total>` before any run; always printed, so
-/// a cut trace never loses it), then the trace steps
-/// ` |r<r>p<p>i<a>,<b> <mean|-> <mean|-> <before>><after>,<before>><after>`.
-/// The line is cut at LINE_CAP like every reply (a long trace loses its tail).
+/// `[<end pos> <corr1> <corr2> [<m1 mean> <m1 p2p|base|top>] [<m2 ..>]] [<step> ...]` (raw record):
+/// flags bit 0 run, 1 stored, 2 end, 3 fail_ch, 4 / 5 m1 / m2 known, bits 8..15 percent, 16..23
+/// fail_ch; pos = range | point << 8 | iter a << 16 | iter b << 24; prog = done | total << 16; note
+/// a text field; m = p2p | base << 8 | top << 16 (i8 bytes); a step = its pos word, both means,
+/// before a, after a, before b, after b. Host text: `SCAL run <pct>% r<r> p<p> i<a>,<b>` (`run`) or
+/// `SCAL idle`, then ` note=<tag> stored=<0|1>`, ` end ...` when idle with a last run, then
+/// ` busy=<0|1> prog=<done>/<total>` (busy 1 = a Self-cal run is in flight; prog = the run's steps
+/// done of its total, idle: the last run's, `0/<total>` before any run; always printed, so a cut
+/// trace never loses it), then the trace steps
+/// ` |r<r>p<p>i<a>,<b> <mean|-> <mean|-> <before>><after>,<before>><after>`. The line is cut at
+/// LINE_CAP like every reply (a long trace loses its tail).
 pub fn query<'a>(
     run: Option<(u8, Pos)>,
     note: &'a str,
@@ -120,7 +117,7 @@ pub enum SetOutcome {
     NoSpan { range: u8, end: Cell },
     /// Code outside `-limit..limit`.
     Code { range: u8, end: Cell, code: i16, limit: i16 },
-    /// The cell is in RAM, the restart that applies it was refused: another FPGA image (FWA-58).
+    /// The cell is in RAM, the restart that applies it is refused: another FPGA image.
     NotClean { id: u16, map_rev: u16 },
 }
 
@@ -167,7 +164,7 @@ pub enum Gain {
     },
     /// The signal does not fit; nothing stored.
     Failed(scope_core::half_gain::GainFail),
-    /// The generator output was changed meanwhile; nothing stored.
+    /// The generator output changed meanwhile; nothing stored.
     GenChanged,
     /// The acquisition did not start again; nothing stored.
     NoAcq,
@@ -175,8 +172,8 @@ pub enum Gain {
 
 /// `%SCALGAIN <kind> <ch> ...` (ch 0-based): kind 0 = `run`, kind 1 = measured and stored
 /// `<gain> <ratio> <amp> <in force> <has store>` (gain word 1/16384, other / own half 1e-5,
-/// amplitude in milli-codes), kind 2 = failed `<reason>` (0 no signal, 1 amplitude, 2 clipped,
-/// 3 not a sine, 4 implausible, 5 gen changed, 6 no acq). Host text `SCAL GAIN ch <ch+1> run` |
+/// amplitude in milli-codes), kind 2 = failed `<reason>` (0 no signal, 1 amplitude, 2 clipped, 3
+/// not a sine, 4 implausible, 5 gen changed, 6 no acq). Host text `SCAL GAIN ch <ch+1> run` |
 /// `.. ratio <x.xxxxx> gain <n> amp <mc> stored, in force` | `.. stored, Self-cal needed`, each +
 /// ` (no store)` when no settings store exists | `.. fail <reason>`.
 pub fn gain(ch: ChannelId, state: Gain) -> impl ReplyText {
@@ -246,8 +243,8 @@ pub struct Phase<'a> {
     pub how: &'a str,
     /// `clean` / `glitch` / `unproven` of the stored-phase check.
     pub check: Option<&'a str>,
-    /// The configuration key (image id, build, kind) and what the stored phase was at that choice
-    /// (`match` / `mismatch` / `none`).
+    /// The configuration key (image id, build, kind) and whether the stored phase fits it (`match`
+    /// / `mismatch` / `none`).
     pub key: Option<([u16; 3], &'a str)>,
     /// The last scan or check and how long it took (ms).
     pub trace: Option<(PhaseTrace, u32)>,
@@ -255,11 +252,11 @@ pub struct Phase<'a> {
 
 /// `%PHASE <flags> [<phase> <how> [<check>] [<stored> <image> <build> <kind>]`
 /// `[<att> <settle> <void> <ms> <trim a> <trim b> <steps>]]` (raw record; how / check / stored
-/// string tokens): flags bit 0 known, 1 check, 2 key, 3 trace, 4 noready, 5 budget, 6 void
-/// known, 7 centrebudget. Host text
+/// string tokens): flags bit 0 known, 1 check, 2 key, 3 trace, 4 noready, 5 budget, 6 void known, 7
+/// centrebudget. Host text
 /// `PHASE <p> <how>[ check <c>][ key <image>/<build>/<kind> stored <u>][ att <n> settle <n>`
-/// `[ noready][ budget] void <p|-> ms <ms> trim <a>/<b> steps <n>[ centrebudget]]` or
-/// `PHASE none` before the first one.
+/// `[ noready][ budget] void <p|-> ms <ms> trim <a>/<b> steps <n>[ centrebudget]]` or `PHASE none`
+/// before the first one.
 pub fn phase<'a>(p: Option<&'a Phase<'a>>) -> impl ReplyText + 'a {
     rec("PHASE", move |r| {
         let Some(p) = p else {

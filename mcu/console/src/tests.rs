@@ -199,8 +199,7 @@ fn flag_fpga_battery_hang_loop_and_record_dump_words(c: &mut Console, end: u8) {
     }
 }
 
-/// SREAD? with its ranges, LOOP queries, REBOOT, SHOT, FRAME, SCREENSHOT, PIX? and
-/// BL.
+/// SREAD? with its ranges, LOOP queries, REBOOT, SHOT, FRAME, SCREENSHOT, PIX? and BL.
 fn sector_read_loop_screen_and_backlight_words(c: &mut Console, end: u8) {
     // SREAD?: sector 0..2047 x page 0..31, read-only
     assert!(matches!(
@@ -1025,9 +1024,8 @@ fn cut_reply_still_ends_the_line() {
 /// read-back registers 0x60-0x65 of fpgamap::glass::readback); reads return 0.
 type RecBus = fpga_model::Shared<()>;
 
-/// The fw order of a read-back command (main.rs Shot / Pixels arms, screenshot()): the busy
-/// check first, the read-back (modelled by one 0x60 strobe) only when `ReadBack::admit` lets it
-/// run.
+/// The fw order of a read-back command (main.rs Shot / Pixels arms, screenshot()): the busy check
+/// first, the read-back (modelled by one 0x60 strobe) only when `ReadBack::admit` lets it run.
 fn dispatch(
     c: &mut Console,
     text: &[u8],
@@ -1160,9 +1158,9 @@ fn screenshot_of_a_cut_glass_replies_that_the_screen_is_not_complete() {
 }
 
 /// SHOT?, PIX? and SCREENSHOT on an image whose state is not Match (another id or map_rev, a
-/// missing or unknown image kind, no ready word) answer at once with the refusal wording and
-/// the image read; on the matching image they run, and the other screen commands are never
-/// refused by it.
+/// missing or unknown image kind, no ready word) answer at once with the refusal wording and the
+/// image read; on the matching image they run, and the other screen commands are never refused by
+/// it.
 #[test]
 fn screenshot_commands_are_refused_on_an_image_that_is_not_match() {
     use fpgamap::{
@@ -1224,9 +1222,9 @@ fn screenshot_commands_are_refused_on_an_image_that_is_not_match() {
     }
 }
 
-/// SHOT? / PIX? claim `Holder::Shot` of the read-out arbiter, so every holder the table lets
-/// refuse `Shot` (readout::rule: a Shot save, a CSV save) answers the busy reply, and none of the
-/// others does. Derived from the table: a new refuser row is covered without a change here.
+/// SHOT? / PIX? claim `Holder::Shot` of the read-out arbiter, so every holder the table lets refuse
+/// `Shot` (readout::rule: a Shot save, a CSV save) answers the busy reply, and none of the others
+/// does. Derived from the table: a new refuser row is covered without a change here.
 #[test]
 fn readback_commands_are_refused_by_every_holder_that_refuses_shot() {
     use scope_core::readout::{HOLDERS, Holder, ReadOut, Rule, rule};
@@ -1398,9 +1396,8 @@ fn fixed_text_replies_are_lit() {
 }
 
 /// The first-match edges of the grammar: a `GEN MOD..` that is no `GEN MOD` form goes on to `GEN `,
-/// a
-/// bad `SHADOWM?` is an unknown command, the two-part `REG` / `SCAL?` arguments keep their unsplit
-/// tail, double spaces stay empty words where they were.
+/// a bad `SHADOWM?` is an unknown command, the two-part `REG` / `SCAL?` arguments keep their
+/// unsplit tail, double spaces stay empty words where they were.
 #[test]
 fn table_first_match_edges() {
     let mut c = Console::new();

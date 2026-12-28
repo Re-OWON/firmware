@@ -1,12 +1,11 @@
 //! The console grammar: one row per command form (name, key with its argument rule and error text,
-//! action), tried in this order, the first match wins. `grammar!` makes of the rows the packed
-//! static `GRAMMAR`, which `rows` reads back, and `action`, the match over the row names: a row
-//! without an action, or an action without a row, does not compile. The two groups are the builds:
-//! `rescue` in every image, `debug` with the feature `debug-cmds` (mcu/console/Cargo.toml).
-//! `GRAMMAR` is a named static of `console::parse`, so mcu/fw/memory.x places it in the cold block.
-//!
-//! Packed row: `kind (2 bits) and key length (6 bits), key`; a non-EXACT row adds `error length,
-//! error text`; a NUMBER row adds the inclusive range `lo` (u16 LE), `hi` (24 bit LE).
+//! action), tried in order, the first match wins. `grammar!` makes of the rows the packed static
+//! `GRAMMAR` (which `rows` reads back) and `action`, the match over the row names: a row without an
+//! action, or an action without a row, does not compile. The two groups are the builds: `rescue` in
+//! every image, `debug` with the feature `debug-cmds` (mcu/console/Cargo.toml). `GRAMMAR` is a
+//! named static of `console::parse`, so mcu/fw/memory.x places it in the cold block. Packed row:
+//! `kind (2 bits) and key length (6 bits), key`; a non-EXACT row adds `error length, error
+//! text`; a NUMBER row adds the inclusive range `lo` (u16 LE), `hi` (24 bit LE).
 
 use super::*;
 use fpgamap::image::Target;
@@ -100,8 +99,8 @@ macro_rules! grammar {
             $(#[cfg(feature = "debug-cmds")] $debug,)*
         }
 
-        /// The index of each named row in `ROWS`: the names are in the order of `ROWS`, so no
-        /// table of them is kept.
+        /// The index of each named row in `ROWS`: the names are in the order of `ROWS`, so no table
+        /// of them is kept.
         mod row_at {
             use super::RowName;
             $(pub(super) const $rescue: usize = RowName::$rescue as usize;)*
@@ -157,8 +156,8 @@ grammar! {
             Action::Flash(FlashCmd::Spi1Crc { addr, len })
         },
         // RAM loader (rescue): take a loader image into the staging buffer, then start it. The
-        // exact rows come first; `RAMLOADW `/`RAMLOAD ` need the trailing space, so `RAMLOADGO`
-        // and `RAMLOADX` do not match them.
+        // exact rows come first; `RAMLOADW `/`RAMLOAD ` need the trailing space, so `RAMLOADGO` and
+        // `RAMLOADX` do not match them.
         RAMLOADGO: exact(b"RAMLOADGO") => Action::RamLoad(RamLoadCmd::Start),
         RAMLOADX: exact(b"RAMLOADX") => Action::RamLoad(RamLoadCmd::Cancel),
         RAMLOADW: rest(b"RAMLOADW ", b"ERR RAMLOADW <hex offset> <2..256 hex digits>") =>
