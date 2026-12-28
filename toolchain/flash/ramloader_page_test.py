@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The Web Serial page of the RAM loader (ramloader.html) under node: its core (rl_wire.js, rl_session.js, rl_page_state.js) runs against the
 engine of the loader (the program ramloader-host, built here) through a fake navigator.serial, a virtual clock and a fake backup folder
-(ramloader_page_test.mjs).
+(ramloader_page_test.mjs, ramloader_page_harness.mjs and the ramloader_page_*_cases.mjs).
 This wrapper holds what only Python can say: the constants of ramloader_wire.py and ramloader.py, deadline samples and REOWON.UPP files
 built by toolchain/package (the oracle, written to a fresh temporary file for the node run). Without node the test FAILS (it never skips).
 Reads: ramloader.html and its core files, the modules named. Writes: a temporary directory (oracle, page, chip files) and the build of
@@ -29,7 +29,7 @@ import ramloader_wire as W  # noqa: E402
 from ramloader_pin_test import DAMAGED  # noqa: E402     both parsers refuse the same lines
 
 COMMIT = "0123456789abcdef0123456789abcdef01234567"
-NODE_SECONDS = 120
+NODE_SECONDS = 300           # for a loaded host; a case ends after CASE_SECONDS of ramloader_page_harness.mjs
 APP_ADDRESS = 0x08006000
 BOOT_WRITE_S = 4.0           # the write of the bootloader after COMMIT on the clock of the rig (a stand-in: not measured)
 RAMLOADER = os.path.join(HERE, "..", "..", "ramloader")
@@ -136,8 +136,12 @@ def main():
         path = os.path.join(tmp, "oracle.json")
         with open(path, "w") as f:
             json.dump(oracle(pin), f)
-        run = subprocess.run([node, os.path.join(HERE, "ramloader_page_test.mjs"), page_for_the_program(tmp, pin), path,
-                              program, os.path.join(tmp, "chips")], timeout=NODE_SECONDS, check=False)
+        try:
+            run = subprocess.run([node, os.path.join(HERE, "ramloader_page_test.mjs"), page_for_the_program(tmp, pin), path,
+                                  program, os.path.join(tmp, "chips")], timeout=NODE_SECONDS, check=False)
+        except subprocess.TimeoutExpired:
+            print(f"\nFAIL: stopped after {NODE_SECONDS} s in the case that the line above names", flush=True)
+            return 1
     return run.returncode
 
 

@@ -6,9 +6,9 @@
 const RL = ((wire, session) => {
 const {
   USB, TOOL, AREA_NAMES, EMPTY, crc32, hex8, concat, reasonOf, Failure, LinkLost, Refused, SessionLost, Interrupted,
-  BootWritten, NOT_RUNNING, parsePin,
+  BootWritten, NOT_RUNNING, parsePin, writeDeadlineS,
 } = wire;
-const {AREA_LABEL, isoDate, Session, verifyBackup, FolderStore, DownloadStore, readChosen, updateFileAreas, sourceBytes} = session;
+const {AREA_LABEL, INSTALL_ORDER, UNKNOWN_FLASH, isoDate, Session, verifyBackup, FolderStore, DownloadStore, readChosen, updateFileAreas, sourceBytes} = session;
 
 // ---------------------------------------------------------------- the Web Serial adapter
 const NO_SERIAL = "This browser cannot use a serial port: open this page in a current desktop browser that offers Web Serial.";
@@ -116,8 +116,7 @@ class WebSerialPort {
 /* The state of the page (the object of Controller, below) -> what may be done now. `gates` is the one table: per action the
    ordered [ok, sentence] pairs; the first that fails is the reason the action is blocked, as a sentence for the user. The buttons
    show allowedActions, the Controller asks blockedBy before it sends anything. */
-const FILE_AREAS = TOOL.UPDATE_ORDER;
-const WRITE_AREAS = FILE_AREAS.filter((area) => area !== "boot");
+const FILE_AREAS = INSTALL_ORDER;
 const BUSY = "Another step is still running: wait until it has finished.";
 const NOT_CONNECTED = "The scope is not connected: connect first.";
 const LINK_LOST = "The link to the scope is lost: check the cable and connect again.";
@@ -125,17 +124,20 @@ const NO_FOLDER = "This browser cannot save into a folder: take the backup as do
 const FPGA_B_SWITCH = "FPGA slot B is the frozen fallback: it is written only when its switch is on.";
 const BOOT_UNFINISHED = "The bootloader on the unit is not finished: write the bootloader again first, and do not switch the unit off.";
 const BOOT_UNFINISHED_NOW = "The bootloader on the unit is not the file's, it may be half written: do not switch the unit off.";
+const ORIGINAL_FIRMWARE = "This scope has the original firmware. The first install writes the bootloader and the firmware together.";
+const NO_FIRMWARE = "The scope has a new bootloader but no complete firmware: do not switch it off.";
+const NO_APP_CHOSEN = "The scope has no complete firmware: choose the update file or the file of the app.";
+const NEW_BACKUP_THEN_REST = "Take a new backup into another folder, then press Install: the rest is written.";
 const BACKUP_SENTENCE = {
   none: "Nothing is written before a backup of the unit has been read back from the disk and found equal: take a backup first, or load the folder of an earlier one.",
   saved: "The backup files are saved but not compared with the unit yet: choose the saved files again.",
   stale: "The unit was written after this backup, so it no longer shows the unit as it is: take a new backup first.",
 };
+const unknownFlash = (s) => !!s.unit && s.unit.layout === "unknown";
 
 function gates(s) {
   const idle = [!s.busy, BUSY];
-  const bootDone = [!s.afterCommit, BOOT_UNFINISHED];
   const online = [s.link === "connected", s.link === "lost" ? LINK_LOST : NOT_CONNECTED];
-  const backedUp = [s.backup === "proven", BACKUP_SENTENCE[s.backup]];
   const folder = [s.folderSupported, NO_FOLDER];
   return {
     connect: [idle, [s.serialSupported, NO_SERIAL], [s.link !== "connected", "The scope is connected already."]],
@@ -145,10 +147,11 @@ function gates(s) {
     loadFolder: [idle, online, folder],
     loadFiles: [idle, online],
     chooseFile: [idle], chooseUpdateFile: [idle], removeFile: [idle], setUnfreeze: [idle], setBootConfirmed: [idle],
-    write: [idle, online, bootDone, backedUp, [WRITE_AREAS.some((area) => s.files[area]), "Choose the files to write first."],
-      [!s.files.fpga_b || s.unfreeze, FPGA_B_SWITCH], [!s.fileProblems.write, s.fileProblems.write]],
-    boot: [idle, online, backedUp, [!!s.files.boot, "Choose the bootloader file first."],
-      [s.bootConfirmed, "Confirm first that you know the risk of writing the bootloader."], [!s.fileProblems.boot, s.fileProblems.boot]],
+    install: [idle, online, [!unknownFlash(s), UNKNOWN_FLASH], [s.backup === "proven", BACKUP_SENTENCE[s.backup]],
+      [Object.keys(s.files).length > 0, "Choose the files to install first."],
+      [!s.afterCommit || !!s.files.boot, BOOT_UNFINISHED], [s.unwritten !== "app" || !!s.files.app, NO_APP_CHOSEN],
+      [!s.files.fpga_b || s.unfreeze, FPGA_B_SWITCH], [!s.fileProblem, s.fileProblem],
+      [!s.files.boot || s.bootConfirmed, "Confirm first that you know the risk of writing the bootloader."]],
   };
 }
 
@@ -164,18 +167,32 @@ function blockedBy(s, action) {
 
 // What leaving the page (closing the tab, reloading) would cost, or null when nothing is at stake.
 function leaveWarning(s) {
-  if (s.afterCommit || s.busy === "boot") {
+  if (s.afterCommit || (s.busy === "install" && s.files.boot)) {
     return "The bootloader is being written: leaving now, or unplugging the scope, can leave it unable to start.";
   }
-  if (s.busy === "write") return "A write is running: leaving now, or unplugging the scope, leaves an area of the flash unfinished.";
+  if (s.unwritten === "app") return NO_FIRMWARE;
+  if (s.busy === "install" && Object.keys(s.files).length) return "A write is running: leaving now, or unplugging the scope, leaves an area of the flash unfinished.";
   return null;
 }
 
 const BUSY_TEXT = {
   connect: "connecting", readState: "reading the state", backupFolder: "taking the backup", backupDownload: "taking the backup",
   loadFolder: "comparing the backup with the unit", loadFiles: "comparing the backup with the unit", chooseFile: "reading the file",
-  chooseUpdateFile: "reading the file", write: "writing", boot: "writing the bootloader",
+  chooseUpdateFile: "reading the file", install: "installing",
 };
+
+// What is missing for the install once the backup is proven: {id, text}. `s.fileProblem` names what the chosen files lack.
+function installStep(s) {
+  const step = (id, text) => ({id, text});
+  if (s.unwritten === "app" && !s.files.app) return step("chooseFiles", NO_APP_CHOSEN);
+  if (!Object.keys(s.files).length) {
+    return step("chooseFiles", s.unit && s.unit.layout === "original" ? "Choose the update file and the bootloader file." : "Choose the files to install.");
+  }
+  if (s.files.fpga_b && !s.unfreeze) return step("switch", FPGA_B_SWITCH);
+  if (s.fileProblem) return step("fixFiles", s.fileProblem);
+  if (s.files.boot && !s.bootConfirmed) return step("confirmBoot", "Confirm the risk of writing the bootloader, then press Install.");
+  return step("install", s.unwritten ? "Press Install: the rest is written." : "Press Install: the files are written and read back.");
+}
 
 // The one next thing the user does: {id, text}.
 function nextStep(s) {
@@ -186,60 +203,59 @@ function nextStep(s) {
     return step("connect", "The link was lost while the bootloader was being written. Do not switch the unit off. Check the cable, give the scope a minute, " +
       "then press Connect: the page then checks the bootloader.");
   }
-  if (s.written.length && !Object.keys(s.files).length) return step("done", "Everything chosen is written. You can disconnect the scope.");
+  if (s.ended && !Object.keys(s.files).length) return step("done", s.ended);
   if (s.link !== "connected") {
     return s.link === "lost" ? step("connect", LINK_LOST) : step("connect", "Start the loader on the scope, connect the USB cable, then press Connect.");
   }
   if (s.afterCommit) {
     const todo = (id, text) => step(id, `${BOOT_UNFINISHED_NOW} ${text}`);
+    if (unknownFlash(s)) return todo("unknown", UNKNOWN_FLASH);
     if (s.backup === "saved") return todo("loadFiles", BACKUP_SENTENCE.saved);
     if (s.backup !== "proven") return todo("backup", "Take a new backup of the scope, or load the folder of an earlier one, then write the bootloader again.");
     if (!s.files.boot) return todo("chooseBoot", "Choose the bootloader file again, then write it.");
-    if (s.fileProblems.boot) return todo("fixFiles", s.fileProblems.boot);
-    return todo(s.bootConfirmed ? "boot" : "confirmBoot", s.bootConfirmed ? "Press Write bootloader." :
-      "Confirm the risk of writing the bootloader, then press Write bootloader.");
+    const {id, text} = installStep(s);
+    return todo(id, text);
   }
+  if (unknownFlash(s)) return step("unknown", UNKNOWN_FLASH);
   if (s.backup === "saved") return step("loadFiles", BACKUP_SENTENCE.saved);
-  if (s.backup === "none" || s.backup === "stale") {
-    return step("backup", s.backup === "stale" ? BACKUP_SENTENCE.stale : "Take a backup of the scope, or load the folder of an earlier one.");
+  if (s.backup !== "proven") {
+    return step("backup", s.unwritten ? NEW_BACKUP_THEN_REST : s.backup === "stale" ? BACKUP_SENTENCE.stale :
+      "Take a backup of the scope, or load the folder of an earlier one.");
   }
-  const chosen = WRITE_AREAS.some((area) => s.files[area]);
-  if (!chosen && !s.files.boot) {
-    return step("chooseFiles", "Choose the files to write.");
-  }
-  if (s.files.fpga_b && !s.unfreeze) return step("switch", FPGA_B_SWITCH);
-  if (s.fileProblems.write) return step("fixFiles", s.fileProblems.write);
-  if (chosen) return step("write", "Press Write: the files are written and read back.");
-  if (s.fileProblems.boot) return step("fixFiles", s.fileProblems.boot);
-  return s.bootConfirmed ? step("boot", "Press Write bootloader.") : step("confirmBoot", "Confirm the risk of writing the bootloader, then press Write bootloader.");
+  return installStep(s);
 }
 
 // ---------------------------------------------------------------- the controller
-const isLost = (err) => err instanceof LinkLost || err instanceof SessionLost || err instanceof Interrupted;
+// A lost link, also as the cause of the sentence that Session.update makes for a failure after the bootloader.
+const isLost = (err) => [err, err && err.cause].some((e) => e instanceof LinkLost || e instanceof SessionLost || e instanceof Interrupted);
 
-function describeUnit(hello) {
-  return {version: hello.version, batteryMv: hello.batteryMv, chipId: hex8(hello.chipId), unfinished: hello.unfinishedNames(),
+function describeUnit(session) {
+  const {hello} = session;
+  return {version: hello.version, batteryMv: hello.batteryMv, chipId: hex8(hello.chipId), layout: session.layout(), unfinished: hello.unfinishedNames(),
     areas: Object.values(hello.areas).map((r) => ({name: AREA_NAMES[r.code], label: AREA_LABEL[AREA_NAMES[r.code]], start: r.start, length: r.length,
-      unitBytes: r.unitBytes, access: r.access}))};
+      unitBytes: r.unitBytes, access: session.access(AREA_NAMES[r.code])}))};
 }
 
-const writtenText = (done) => `Written, read back and found equal: ${done.map((w) => `${AREA_LABEL[w.area]} (${w.length} bytes)`).join(", ")}.`;
+const installedText = (areas, then) => `Installed and read back: ${areas.map((area) => AREA_LABEL[area]).join(", ")}. ${then}`;
+const RESTARTED = "The scope restarted and runs the Re:OWON firmware. You can unplug it.";
+const SWITCH_OFF_ON = "Switch the scope off and on: it then runs the new firmware.";
 
 /* Everything the page keeps, and the only way to a write: every method goes through the gates (blockedBy) in this class, sets `busy`
    before its first await and never rejects; it answers {ok: true} or {ok: false, text, blocked?}. `blocked` = refused by the gates, nothing
    was sent and the state is unchanged; otherwise the text is also in state.error. `onChange(state)` runs after every change.
    state: serialSupported, folderSupported, link (none|connected|lost), busy (null or the name of the running action), afterCommit
-   (COMMIT sent, STATUS not read yet), backup (none|saved|proven|stale), unfreeze, bootConfirmed, files {area: {name, length}}, upp
-   ({name, areas} or null), unit, status, progress ({what, area, done, total}), message, error ({text, now, todo}), written,
-   fileProblems ({write, boot}: what is wrong with the chosen files, as far as the unit is known). */
+   (COMMIT sent, STATUS not read yet), unwritten (what an install still owes after its bootloader: null, "app" = the app and maybe more,
+   "rest" = other files), backup (none|saved|proven|stale), unfreeze, bootConfirmed, files {area: {name, length}}, upp ({name, areas} or null),
+   unit, status, progress ({what, area, done, total}), message, error ({text, now, todo}), written (the areas of the last install), ended (the
+   end sentence of an install or null), fileProblem (what is wrong with the chosen files, as far as the unit is known, or null). */
 class Controller {
   constructor({serial, clock, folderSupported, download, onChange = () => {}, date = isoDate, pin = null}) {
     this.serial = serial; this.clock = clock; this.pin = pin; this.download = download; this.onChange = onChange; this.date = date;
     this.port = this.session = this.record = null; this.sources = {};
     this.pendingBoot = this.bootTry = null; this.afterBefore = false;
-    this.state = {serialSupported: !!serial, folderSupported: !!folderSupported, link: "none", busy: null, afterCommit: false, backup: "none",
+    this.state = {serialSupported: !!serial, folderSupported: !!folderSupported, link: "none", busy: null, afterCommit: false, unwritten: null, backup: "none",
       unfreeze: false, bootConfirmed: false, files: {}, upp: null, unit: null, status: null, progress: null, message: null, error: null,
-      written: [], fileProblems: {write: null, boot: null}};
+      written: [], ended: null, fileProblem: null};
   }
 
   set(patch) { Object.assign(this.state, patch); this.onChange(this.state); }
@@ -258,9 +274,9 @@ class Controller {
   }
 
   async finish(action, step) {
-    const after = action === "boot" ? {bootConfirmed: false} : {};
+    const after = action === "install" ? {bootConfirmed: false} : {};
     try { await step(); } catch (err) {
-      if (isLost(err) || this.state.link !== "connected") await this.closePort();
+      if (isLost(err) || (action === "connect" && this.state.link !== "connected")) await this.closePort();
       return this.failed(err, after);
     }
     this.set({busy: null, ...after});
@@ -281,12 +297,19 @@ class Controller {
     const text = err instanceof Failure ? err.message : `The page met a fault it does not know (${reasonOf(err)}).`;
     if (this.session && this.session.proofCrc === null && this.state.backup === "proven") patch.backup = "none";     // a new session says HELLO with no proof
     Object.assign(this.state, patch);
-    const now = this.state.afterCommit ? (this.state.link === "lost" ? "The loader may still be writing the bootloader, or the bootloader may be half written. Do not switch the unit off." :
-      "The loader is running, but the bootloader on the unit is not the file's and may be half written. Do not switch the unit off.") :
-      this.state.link === "lost" ? "The link to the scope is lost; the loader keeps what it has written so far." :
-        "The scope is still connected and no step is running.";
-    this.set({error: {text, now, todo: nextStep(this.state).text}});
+    this.set({error: {text, now: this.unitNow(), todo: nextStep(this.state).text}});
     return {ok: false, text};
+  }
+
+  // What a failure left behind, for the error panel.
+  unitNow() {
+    const {afterCommit, link, unwritten} = this.state;
+    if (afterCommit) {
+      return link === "lost" ? "The loader may still be writing the bootloader, or the bootloader may be half written. Do not switch the unit off." :
+        "The loader is running, but the bootloader on the unit is not the file's and may be half written. Do not switch the unit off.";
+    }
+    if (unwritten === "app") return NO_FIRMWARE;
+    return link === "lost" ? "The link to the scope is lost; the loader keeps what it has written so far." : "The scope is still connected and no step is running.";
   }
 
   async closePort() {
@@ -296,29 +319,41 @@ class Controller {
   }
 
   onProgress(e) {
-    if (e.what === "commit-sent") this.pendingBoot = this.bootTry;
-    if (e.what === "commit-sent") this.set({afterCommit: true, progress: {what: "commit", area: "boot", done: 0, total: 0, deadlineS: e.deadlineS}});
-    else if (e.what === "commit-confirmed") this.set({afterCommit: false});
+    if (e.what === "commit-sent") {
+      this.pendingBoot = this.bootTry;
+      this.set({afterCommit: true, progress: {what: "commit", area: "boot", done: 0, total: 0, deadlineS: e.deadlineS}});
+    } else if (e.what === "commit-confirmed") this.bootConfirmedOnUnit();
     else this.set({progress: {what: e.what, area: e.area, done: e.done, total: e.total}});
+  }
+
+  /* The bootloader of the unit is the file's: its warning ends and the files that are left are owed. This runs at the confirmation and not
+     at the end of the step: a step that fails right after it must find the state so. */
+  bootConfirmedOnUnit() {
+    const {name, length, crc, withApp} = this.pendingBoot, file = this.state.files.boot;
+    if (file && file.name === name && file.length === length) this.dropFile("boot");
+    this.pendingBoot = null;
+    this.set({afterCommit: false, backup: "stale", unit: describeUnit(this.session), files: {...this.state.files},
+      written: [...this.state.written, {area: "boot", offset: 0, length, crc32: crc}],
+      unwritten: withApp ? "app" : Object.keys(this.state.files).length ? "rest" : null});
   }
 
   // ---- the unit
   connect() {
     return this.act("connect", async () => {
-      this.set({written: []});
+      this.set({written: [], ended: null});
       const port = new WebSerialPort(this.serial, this.clock, this.pin);
       await port.choose();
       this.port = port;
       await port.open();
       this.session = new Session(port.transport, port, (e) => this.onProgress(e), this.date);
-      const hello = await this.session.connect();
+      await this.session.connect();
       if (this.state.afterCommit && this.pendingBoot) {          // the bootloader may be half written: that is looked at before anything else
-        this.set({link: "connected", unit: describeUnit(hello)});
+        this.set({link: "connected", unit: describeUnit(this.session)});
         this.judge();
         return this.recoverBoot();
       }
-      const status = await this.session.status();
-      this.set({link: "connected", unit: describeUnit(hello), status});
+      const status = await this.session.status(), unit = describeUnit(this.session);
+      this.set({link: "connected", unit, status, message: unit.layout === "original" ? ORIGINAL_FIRMWARE : null});
       this.judge();
     });
   }
@@ -332,27 +367,32 @@ class Controller {
   }
 
   /* The link was lost after the bootloader was confirmed (or the CRC-32 of it did not equal the file's): the unit says what it holds, the
-     warning stays until that is the file's. A loader that restarted says nothing is unfinished, so the CRC-32 of the bootloader decides. */
+     warning stays until that is the file's. A loader that restarted says nothing is unfinished, so the CRC-32 of the bootloader decides.
+     The unit is restarted only when nothing is left to write: without its app it would not start. */
   async recoverBoot() {
-    const pending = this.pendingBoot;
-    let text;
-    try { text = await this.session.recoverBoot(pending.length, pending.crc); } catch (err) {
+    const {length, crc, withApp} = this.pendingBoot;
+    if (withApp || Object.keys(this.state.files).some((area) => area !== "boot")) {
+      const deadline = this.port.now() + writeDeadlineS(length, this.session.hello.row("boot").unitBytes);
+      await this.session.finishCommit(length, crc, deadline, null, false);
+      return this.judge();
+    }
+    return this.untilRestarted(() => this.session.recoverBoot(length, crc));
+  }
+
+  // `step` ends with the restart of the unit: the link ends there. A unit that did not restart (BootWritten) has its own end sentence.
+  async untilRestarted(step) {
+    let text = null;
+    try { await step(); } catch (err) {
       if (!(err instanceof BootWritten)) throw err;
       text = err.message;
     }
-    await this.bootWritten(text, pending);
-  }
-
-  // The bootloader of the unit is the file's and the unit was restarted: the link ends here.
-  async bootWritten(text, pending) {
-    const file = this.state.files.boot;
-    if (file && file.name === pending.name && file.length === pending.length) { delete this.sources.boot; delete this.state.files.boot; }
-    this.pendingBoot = null;
-    this.set({files: {...this.state.files}, afterCommit: false, backup: "stale", written: [{area: "boot", length: pending.length, crc32: pending.crc}],
-      message: text, unit: null});
+    this.end(text || installedText(this.state.written.map((w) => w.area), RESTARTED));
+    this.set({unit: null});
     await this.closePort();
     this.set({link: "none"});
   }
+
+  end(text) { this.set({ended: text, unwritten: null, upp: Object.keys(this.state.files).length ? this.state.upp : null}); }
 
   // ---- the backup
   backupFolder(dir) {
@@ -425,85 +465,77 @@ class Controller {
 
   keepFile(area, source, length) {
     this.sources[area] = source;
-    this.set({files: {...this.state.files, [area]: {name: source.name, length}}, ...(area === "boot" ? {bootConfirmed: false} : {})});
+    this.set({files: {...this.state.files, [area]: {name: source.name, length}}, ended: null, ...(area === "boot" ? {bootConfirmed: false} : {})});
     this.judge();
   }
 
+  dropFile(area) { delete this.sources[area]; delete this.state.files[area]; }
+
   dropUpp() {
-    for (const area of (this.state.upp ? this.state.upp.areas : [])) { delete this.sources[area]; delete this.state.files[area]; }
+    for (const area of (this.state.upp ? this.state.upp.areas : [])) this.dropFile(area);
     this.state.upp = null;
   }
 
+  // Takes a chosen file back; a file from the update file takes the whole update file with it.
   removeFile(area) {
     return this.change("removeFile", () => {
       if (this.sources[area] && this.sources[area].fromUpp) this.dropUpp();
-      delete this.sources[area]; delete this.state.files[area];
+      this.dropFile(area);
       this.set({files: {...this.state.files}, ...(area === "boot" ? {bootConfirmed: false} : {})});
       this.judge();
     });
+  }
+
+  removeUpdateFile() {
+    return this.change("removeFile", () => { this.dropUpp(); this.set({files: {...this.state.files}}); this.judge(); });
   }
 
   setUnfreeze(on) { return this.change("setUnfreeze", () => { this.set({unfreeze: !!on}); this.judge(); }); }
 
   setBootConfirmed(on) { return this.change("setBootConfirmed", () => this.set({bootConfirmed: !!on})); }
 
-  // What is wrong with the chosen files, as far as the unit is known (its areas and its app address).
+  // What is wrong with the chosen files, as far as the unit is known (its layout, its areas and its app address).
   judge() {
-    const problems = {write: null, boot: null};
-    if (this.session) {
-      const first = (check) => { try { check(); return null; } catch (err) { return err instanceof Failure ? err.message : String(err); } };
-      problems.write = first(() => this.buildPlan());
-      problems.boot = first(() => this.buildBootPlan());
-    }
-    this.set({fileProblems: problems});
+    let problem = null;
+    if (this.session) try { this.buildPlan(); } catch (err) { problem = err instanceof Failure ? err.message : String(err); }
+    this.set({fileProblem: problem});
   }
 
-  // The chosen files of `areas`, judged before anything is sent: a plan of Session.update.
-  planOf(areas) {
-    const chosen = areas.filter((area) => this.sources[area]);
+  // The chosen files, judged before anything is sent: a plan of Session.update.
+  buildPlan() {
+    const chosen = FILE_AREAS.filter((area) => this.sources[area]);
     return chosen.length ? this.session.planUpdate(chosen.map((area) => ({area, ...this.sources[area]})), this.state.unfreeze) : [];
   }
 
-  buildPlan() { return this.planOf(WRITE_AREAS); }
-
-  buildBootPlan() {
-    const [item] = this.planOf(["boot"]);
-    return item ? item.data : null;
-  }
-
-  // ---- the writes
-  write() {
-    return this.act("write", async () => {
-      const plan = this.buildPlan(), written = [];
-      await this.session.update(plan, this.state.unfreeze, (item) => {
-        const {area} = item;
-        written.push(item);
-        delete this.sources[area]; delete this.state.files[area];
-        this.set({written: [...written], files: {...this.state.files}, ...(area === "app" ? {backup: "stale"} : {})});
-      }, WRITE_AREAS);
-      if (this.state.upp && !this.state.upp.areas.some((area) => this.sources[area])) this.set({upp: null});
-      this.set({message: writtenText(written)});
+  // ---- the one way to write: every chosen file in one session, the bootloader first
+  install() {
+    return this.act("install", async () => {
+      const plan = this.buildPlan(), boot = plan.find((item) => item.area === "boot");
+      this.set({written: [], ended: null});
+      const update = () => this.session.update(plan, this.state.unfreeze, (item) => this.areaWritten(item));
+      if (boot) {
+        this.bootTry = {name: this.state.files.boot.name, length: boot.data.length, crc: crc32(boot.data), withApp: plan.some((item) => item.area === "app")};
+        return this.untilRestarted(update);
+      }
+      await update();
+      this.end(installedText(this.state.written.map((w) => w.area), SWITCH_OFF_ON));
       this.judge();
     });
   }
 
-  boot() {
-    return this.act("boot", async () => {
-      const image = this.buildBootPlan();
-      this.bootTry = {name: this.state.files.boot.name, length: image.length, crc: crc32(image)};
-      let text;
-      try { text = await this.session.bootImage(image); } catch (err) {
-        if (!(err instanceof BootWritten)) throw err;
-        text = err.message;
-      }
-      await this.bootWritten(text, this.bootTry);
-    });
+  // The bootloader is recorded at its confirmation (bootConfirmedOnUnit).
+  areaWritten(item) {
+    const {area} = item;
+    if (area === "boot") return;
+    this.dropFile(area);
+    this.set({written: [...this.state.written, item], files: {...this.state.files}, ...(area === "app" ? {backup: "stale"} : {})});
+    if (area === "app" && this.state.unwritten) this.set({unwritten: "rest"});
   }
 }
 
 return {
   ...wire, ...session,
-  NO_SERIAL, browserClock, WebSerialTransport, WebSerialPort, FILE_AREAS, WRITE_AREAS, BACKUP_SENTENCE, gates,
+  NO_SERIAL, browserClock, WebSerialTransport, WebSerialPort, FILE_AREAS, BACKUP_SENTENCE, gates,
   allowedActions, blockedBy, leaveWarning, BUSY_TEXT, nextStep, Controller,
 };
 })(typeof module === "object" ? require("./rl_wire.js") : RLWire, typeof module === "object" ? require("./rl_session.js") : RLSession);

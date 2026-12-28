@@ -176,8 +176,13 @@ const DOING = {
 const UNKNOWN_AFTER_COMMIT = (why) => `The loader did not answer after the confirmation of the bootloader (${why}): whether the bootloader is written is not ` +
   "known. Do not restart the unit or switch it off; wait a little, then connect to the loader again, and take the battery out only when nothing else helps.";
 const RUN_AGAIN = "write the bootloader again (with a new backup if the loader refuses the old one)";
-const NOT_RUNNING = "The loader is not running on the scope: no port was chosen, or the browser found none. Start the loader on the scope, " +
-  "connect the USB cable, then press Connect again.";
+const NOT_RUNNING = "No port was chosen, or the browser found no scope. Connect the scope with the USB cable and switch it on, then press Connect " +
+  "again and choose it. A scope with the original firmware is in the list only after the loader was started on it.";
+/* COMMIT over the original bootloader needs the page at this address for the start code of the original app: NotReady with the address as
+   its detail says that other bytes are in it (ramloader/README.md, "Write engine"). */
+const START_CODE_PAGE = 0x0800C000;
+const OTHER_START_CODE_PAGE = `The page of the flash at 0x${hex8(START_CODE_PAGE)} holds data the installer does not know, and the first install needs that ` +
+  "page: nothing was written, the scope keeps its original firmware.";
 const SENTENCES = {
   UnknownKind: (d) => `The loader does not know the request of ${d.doing}: this program and the loader differ in version.`,
   BadPayload: (d) => `The loader refused a request as malformed while ${d.doing}.`,
@@ -192,7 +197,7 @@ const SENTENCES = {
   WrongPhase: (d) => `The loader is in another state for ${d.doing}: read its state again, or restart the loader.`,
   FlashFault: (d) => `The flash did not take the data at address 0x${hex8(d.detail)}: the area stays unfinished, write it again.`,
   BadOffset: (d) => `The loader expected the next piece of data at offset ${d.detail}.`,
-  NotReady: (d) => `The loader is not ready for ${d.doing}: no backup is accepted as proof yet, an area is unfinished, or the app is not valid.`,
+  NotReady: (d) => d.detail === START_CODE_PAGE ? OTHER_START_CODE_PAGE : `The loader is not ready for ${d.doing}: no backup is accepted as proof yet, an area is unfinished, or the app is not valid.`,
   Internal: () => "The loader could not build its reply.",
   ImageChanged: (d) => `The code of the loader in memory has changed since its start (CRC-32 now ${hex8(d.detail)}), so it writes no bootloader: start the loader again.`,
 };
@@ -332,7 +337,7 @@ return {
   SYNC, WIRE, KINDS, WRITE_KINDS, AREAS, ACCESS, REASONS, DEADLINE, USB, TOOL, RECEIVE_SLICE_S, LOADER_LIMITS,
   KIND_NAMES, AREA_NAMES, EMPTY, crc32, hex8, toHex, sha256Hex, concat, pack, view, reasonOf, Failure, NotPinned, LinkLost,
   Refused, SessionLost, Interrupted, BootWritten, encode, FrameReader, replyDeadlineS, writeDeadlineS, resendTimes,
-  DOING, UNKNOWN_AFTER_COMMIT, RUN_AGAIN, NOT_RUNNING, SENTENCES, refusalSentence, IMAGE_FIELDS, imageText, parsePin, Link,
+  DOING, UNKNOWN_AFTER_COMMIT, RUN_AGAIN, NOT_RUNNING, START_CODE_PAGE, SENTENCES, refusalSentence, IMAGE_FIELDS, imageText, parsePin, Link,
 };
 })();
 if (typeof module === "object") module.exports = RLWire;
