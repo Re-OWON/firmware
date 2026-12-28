@@ -100,7 +100,7 @@ export const UNIT64K = 65536;
 export const PIECE = RL.WIRE.PIECE_BYTES;
 export const bytesOf = (area, offset, length) => unit.query("bytes", {area, offset, length});
 
-// ---- the update file and a whole update (DONE 1: REOWON.UPP app, fpga_a, boot refused; update order)
+// ---- the update file and a whole update (DONE 1: REOWON.UPP app, fpga_a, boot refused)
 export const UPP_GOOD = () => releaseBytes();
 
 // ---- the same over WebSerialPort and the Rig: streams, timers and the clock of the page's adapter

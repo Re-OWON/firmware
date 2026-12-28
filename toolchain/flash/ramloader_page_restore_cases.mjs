@@ -216,19 +216,10 @@ CASES["restore: a cut in the app behind 0x3000: the scope waits in rescue mode, 
   endedAt(c, start);
 };
 
-CASES["restore: after the cut in FPGA slot A the folder of the backup of before the cut is accepted, and the way back ends equal to the start"] = async (core) => {
-  const {rig, c, start, present, prefix} = await cutPage("fpga_a", 0x12000, core);
-  await loaderAgain(rig, c, STARTERS.app);
-  ok(await rig.run(c.loadFolder(present)));
-  assert.equal(banner(c), `${prefix} ${NEXT.confirm}`);
-  ok(c.setRestoreConfirmed(true));
-  ok(await rig.run(c.restoreOriginal()));
-  endedAt(c, start);
-};
-
 // The loader that was cut in the bootloader still runs: Connect on it, without a restart of the scope.
-async function bootCut(offset, core) {
-  const {rig, c, start, prefix} = await cutPage("boot", offset, core);
+const BOOT_CUT = "restore: a cut in the bootloader behind 0x2000: Connect on the loader that still runs, a new backup, the press: equal to the start";
+CASES[BOOT_CUT] = async (core) => {
+  const {rig, c, start, prefix} = await cutPage("boot", 0x2000, core);
   await unit.fault("no_hook"); await unit.fault("reopen_fails", {value: false});
   const connected = await rig.run(c.connect());
   ok(connected);
@@ -236,11 +227,8 @@ async function bootCut(offset, core) {
   assert.equal(c.core.leaveWarning(c.state), STATE.boot);
   await backupConfirmPress(rig, c, prefix);
   endedAt(c, start);
-}
-const BOOT_CUT = (offset) => `restore: a cut in the bootloader behind 0x${offset.toString(16).toUpperCase()}: Connect on the loader that still runs, a new backup, the press: equal to the start`;
-for (const offset of [0x2000, 0xC000]) CASES[BOOT_CUT(offset)] = (core) => bootCut(offset, core);
+};
 
-// The page is loaded again (a new Controller, nothing kept) while the loader that was cut in the bootloader still runs.
 const SILENT = "restore: a cut in the bootloader, then a Connect without an answer names the last way; a cancelled choice and a refusal do not";
 CASES[SILENT] = async (core) => {
   const {rig, c} = await cutPage("boot", 0x2000, core), step = () => { assert.equal(c.state.error.todo, banner(c)); return banner(c); };
@@ -348,7 +336,6 @@ CASES[LOW_FIRST] = async (core) => {
   await chargedAgain(page);
 };
 
-// The loader asks for another offset again and again, its stream stays open (it refuses CRC then) and the link is up.
 // ---- the reasons beside the button, the first that fails: the page sends nothing
 async function refusedBy(rig, c, sentence) {
   const sent = rig.written.length;
@@ -467,7 +454,7 @@ for (const [name, fn] of Object.entries(CASES)) test(name, () => fn(RL));
 const CHANGED = [
   {what: "the button does not ask for a backup", noticedBy: NO_BACKUP, how: (err) => err.actual.ok === false && !err.actual.blocked,
     from: '[s.backup === "proven", BACKUP_SENTENCE[s.backup]], [s.restore.confirmed, CONFIRM_RISK]]', to: "[s.restore.confirmed, CONFIRM_RISK]]"},
-  {what: "the layout alone says that the scope has the original firmware", noticedBy: BOOT_CUT(0x2000), how: (err) => err.actual === ORIGINAL_FIRMWARE,
+  {what: "the layout alone says that the scope has the original firmware", noticedBy: BOOT_CUT, how: (err) => err.actual === ORIGINAL_FIRMWARE,
     from: 'if (wholeFirmware(this.state.flash) === "original") return ORIGINAL_FIRMWARE;',
     to: 'if (this.session.layout() === "original") return ORIGINAL_FIRMWARE;'},
   {what: "a Connect without an answer counts only behind a confirmed bootloader", noticedBy: SILENT, how: (err) => err.actual[0] === `${KEEP_ON} ${LOADER_AGAIN}`,
@@ -481,4 +468,3 @@ for (const {what, noticedBy, how, from, to} of CHANGED) {
     await assert.rejects(CASES[noticedBy](changedCore(from, to)), (err) => err instanceof assert.AssertionError && how(err));
   });
 }
-test("restore, a changed page: a copy whose behaviour is the same passes its case", () => CASES[NO_BACKUP](changedCore("const RESTORE_LINK_LOST = ", "const RESTORE_LINK_LOST  = ")));

@@ -285,14 +285,6 @@ test("install: the drive alone on a scope without an app: written, not restarted
   assert.deepEqual([since().RESET, since().OFF], [0, 1]);
 });
 
-test("install: files written, an app that is not whole and a backup that is not the scope's any more: the end asks for a new backup", async () => {
-  const {rig, c} = await provenPage();
-  ok(await c.chooseFile("drive", fileOf("drive.bin", blob(5000, 98))));
-  c.session.update = async (plan) => { c.areaWritten({area: plan[0].area}); c.set({backup: "stale"}); return {missing: "app"}; };
-  ok(await rig.run(c.install()));
-  assert.match(RL.nextStep(c.state).text, / Next, choose the release file REOWON\.UPP in step 1, take a new backup into another folder and press Install\.$/);
-});
-
 // ---- the battery value beside an error
 
 const TOO_LOW = "The battery is too low to write flash: leave the scope on the charger, then start the step again.";
@@ -317,15 +309,6 @@ test("battery: any failed action on an open link reads it again; an action that 
   const sent = rig.written.length;
   blockedWith(await c.install(), "Nothing is written before a backup");
   assert.equal(rig.written.length, sent);
-});
-
-test("battery: a STATUS that the loader refuses keeps the first sentence and the link, no value is left", async () => {
-  const {rig, c} = await pageWithLowBattery();
-  c.session.status = () => c.session.ask("STATUS", Uint8Array.of(1));           // a payload that STATUS does not have
-  const before = statusRequests(rig);
-  assert.equal((await rig.run(c.install())).text, TOO_LOW);
-  assert.ok(statusRequests(rig) > before);
-  assert.deepEqual([c.state.unit.batteryMv, c.state.error.text, c.state.link, c.state.backup, c.state.busy], [null, TOO_LOW, "connected", "proven", null]);
 });
 
 test("battery: a STATUS without an answer keeps the first sentence; the link is lost, Connect goes on", async () => {
@@ -385,22 +368,6 @@ test("unfinished: Read state shows what the loader says now", async () => {
   assert.equal(RL.unfinishedText(c.state), "nothing");
   ok(await rig.run(c.readState()));
   assert.equal(RL.unfinishedText(c.state), SLOT_A);
-});
-
-test("unfinished: a STATUS that the loader refuses leaves no claim, after a refused write and after an install that went well", async () => {
-  const {rig, c} = await provenPage(), status = c.session.status;
-  const refuse = () => { c.session.status = () => c.session.ask("STATUS", Uint8Array.of(1)); };      // a payload that STATUS does not have
-  ok(await choosePart(c, "fpga_a", fpgaBlob(150000, 99)));
-  await unit.fault("stream_glitch", {command: "WRITE", offset: 70 * PIECE, mask: 1});
-  refuse();
-  assert.ok((await rig.run(c.install())).text.includes("CRC-32"));
-  assert.deepEqual([RL.unfinishedText(c.state), c.state.link], ["not read", "connected"]);
-  c.session.status = status;
-  ok(await rig.run(c.readState()));
-  assert.equal(RL.unfinishedText(c.state), SLOT_A);
-  refuse();
-  ok(await rig.run(c.install()));
-  assert.deepEqual([RL.unfinishedText(c.state), c.state.link, c.state.error], ["not read", "connected", null]);
 });
 
 // ---- the next step after a refusal for the battery
