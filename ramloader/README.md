@@ -268,7 +268,7 @@ Library (`src/lib.rs`), host-tested. Files are below `src/`.
 | `areas.rs` | wire area to flash area, and the table HELLO lists |
 | `fpga_image.rs` | the FPGA flash: `BLOCK`, `SLOT_A_END`, `SLOT_B`, `erase_ok`, `program_ok`, `is_own_image` |
 | `formats.rs` | what the flash holds: app record (`APP_MAGIC`, `valid_app`), marker of our bootloader (`BOOT_MARKER`), `is_ours` |
-| `image_header.rs` | header of the loader image and its RAM: `MAGIC`, `FORMAT`, `LEN`, `LINK_ADDR`, `MAX_LEN`, `WORK`; `build.rs` puts them into the link script |
+| `image_header.rs` | header of the loader image and its RAM: `MAGIC`, `FORMAT`, `LOADER_VERSION`, `LEN`, `LINK_ADDR`, `MAX_LEN`, `WORK`; `build.rs` puts them into the link script |
 | `bootwrite.rs`, `swap.rs` | bootloader write: `BOOTLOADER_MAX`, `BOOT_BUFFER`, `loader_boot_writable`; the order of the page writes |
 | `engine/mod.rs`, `engine/stream.rs`, `engine/commit.rs`, `engine/image.rs` | every command: the gates, CHECK and WRITE, BOOT and COMMIT, IMAGE |
 | `engine/device.rs` | the traits the engine runs over (`Memories`, `Environment`, `Crc32Stream`) |
@@ -281,7 +281,7 @@ Binary (`src/main.rs`), the only code that touches the chip:
 
 | file | what |
 |---|---|
-| `start.rs` | vector table, start-up, `LOADER_VERSION` |
+| `start.rs` | vector table, start-up |
 | `run.rs`, `run/usb_registers.rs` | bring-up and run loop; access to the USB block |
 | `chip.rs` | internal flash, SPI flashes, battery and CRC unit behind the traits of the engine |
 | `gpio.rs`, `clock.rs`, `spi.rs`, `fmc.rs`, `adc.rs` | the registers of one block each |
