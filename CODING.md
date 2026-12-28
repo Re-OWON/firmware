@@ -94,9 +94,11 @@ constant `Array` as a ROM. A used primitive input is driven explicitly; an unuse
 A4 Timing at 125 MHz. A memory or multiplier output feeds a register, and no adder follows
 it in the same clock. A compare of 8 bits or more that selects, enables or feeds a memory
 is registered or taken from a subtract borrow; an equality wider than 16 bits is split into
-registered parts. A value loaded at a boundary is derived in a register; its comment gives the
-load point and the clocks until its use. A stage adds registers to a stream only where sample
-numbers carry the alignment.
+registered parts. Two forms may compare and select in one clock, if the compare reads only
+registers and constants and its result ends in registers: a counter of at most 17 bits that wraps
+to 0 at its last value, and a running maximum or minimum of 8-bit samples. A value loaded at a
+boundary is derived in a register; its comment gives the load point and the clocks until its use.
+A stage adds registers to a stream only where sample numbers carry the alignment.
 
 A5 `[gate]` Product blocks run in the core clock. Another clock domain exists only in the files
 the gate lists; a signal crosses only through a primitive of `cdc.py`.
