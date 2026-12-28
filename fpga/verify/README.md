@@ -63,7 +63,7 @@ entries name the tool that is missing here.
 | `port_rules/` | the port rules of the record writer (`port_rules.v`, used by `record_writer/`, `record_capture/`, `slot_manager/`) and their proof: no error on the model's port values, one broken line per rule is found | `verify.sh` | long run |
 | `prefetch/` | window position to FIFO words of the host read-out (fetch, zip, FIFO), against the record model (`model/readers.py`) | `verify.sh` | long run |
 | `readout/` | host read-out: take port, window placement, `ready`, every FIFO word, against the record model (`model/readers.py`) | `verify.sh` | long run |
-| `stats/` | streaming stats (extremes, frequency counters) | `verify.sh` | long run |
+| `stats/` | streaming stats (frequency counters of both channels; the extremes only through the frequency they produce) | `verify.sh` | long run |
 | `slot_manager/` | slot manager and segment table of the recorder contract (docs/47) against the port vectors of `model/` | `verify.sh` | long run |
 | `xy/` | XY plane writer: take port, settings copy, every plane bit, against the record model (`model/readers.py`) | `verify.sh` | long run |
 | `record_writer/` | record writer: every output in every clock against the record model (stimulus and bench: `model/replay.py`, `model/tb_replay.v`) | `verify.sh` | long run |
@@ -90,7 +90,7 @@ entries name the tool that is missing here.
 | `damage.sh` | `damages`: runs every line of the block's `damages.tsv` | - | - |
 | `damage.py` | format of the damage tables (read its header); applies one damage, judges one log | - | - |
 | `dmg_check.py` | every damage of a `.py` file finds its text exactly once; prints `<n> anchors, 0 bad` per table | `python3 -I fpga/verify/dmg_check.py [BLOCK...]` | local |
-| `emit_check.sh` | emit a block + the top, compile both, run the register table self-check (`regmap_v3.py`), four negative tests (`emit_damages.tsv`: unwired port, unread setting, unnamed Signal, unnamed memory port); last line `EMIT_CHECK <blk> PASS` | `bash fpga/verify/emit_check.sh <blk>` | long run |
+| `emit_check.sh` | emit a block + the top, compile both, run the register table self-check (`regmap_v3.py`), eight negative tests (`emit_damages.tsv`: unwired input, unread setting, unnamed Signal, unnamed memory port, and four of the chip level: a clock domain the chip does not define, a board input without connection, a misspelt clock net, an output pin without a driver); last line `EMIT_CHECK <blk> PASS` | `bash fpga/verify/emit_check.sh <blk>` | long run |
 
 ## Damages (`<blk>/damages.tsv`)
 
