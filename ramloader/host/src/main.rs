@@ -71,16 +71,22 @@ impl Port {
     /// Tells the host what the flash did, then how far it was served: a lost frame has no reply to
     /// wait for.
     fn report(&self, engine: &mut Engine<'_, HostUnit>) {
-        report_changes(engine.device_mut());
+        let mut lines = change_lines(engine.device_mut());
         let unfinished = unfinished_areas(engine);
-        eprintln!("served {} replied {} unfinished {unfinished}", self.received, self.sent);
+        let Port { received, sent, .. } = self;
+        lines += &format!("served {received} replied {sent} unfinished {unfinished}\n");
+        tell(&lines);
     }
 }
 
-fn report_changes(unit: &mut HostUnit) {
-    for change in unit.take_changes() {
-        eprintln!("{change}");
-    }
+/// Writes `lines` to stderr in one piece: stderr has no buffer, so each formatted value would be a
+/// write of its own that wakes the host.
+fn tell(lines: &str) {
+    eprint!("{lines}");
+}
+
+fn change_lines(unit: &mut HostUnit) -> String {
+    unit.take_changes().map(|change| change + "\n").collect()
 }
 
 /// The codes of the areas the engine calls unfinished, or `-`. It is asked without the `Link`,
@@ -173,7 +179,7 @@ fn serve(dir: &Path) -> Result<End, String> {
             port.check()?;
             if let Some(end) = after_replies(&mut engine, &settings, pending)? {
                 // no `served` line: the program takes nothing more, and its last line says why
-                report_changes(engine.device_mut());
+                tell(&change_lines(engine.device_mut()));
                 return Ok(end);
             }
         }
