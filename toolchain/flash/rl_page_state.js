@@ -1,9 +1,9 @@
 "use strict";
 /* What only the web page needs beside the drawing: the Web Serial adapter (WebSerialTransport for the bytes, WebSerialPort for
    choosing, opening and reopening), one pure function from the state of the page to the allowed actions (allowedActions) and
-   the Controller. Loaded after rl_wire.js, rl_session.js, rl_start.js and rl_page_start.js; RL is this file, rl_wire.js, rl_session.js and
+   the Controller. Loaded after rl_wire.js, rl_session.js, rl_restore.js, rl_start.js and rl_page_start.js; RL is this file, rl_wire.js, rl_session.js and
    rl_page_start.js in one object, for the drawing code and the tests. */
-const RL = ((wire, session, pageStart) => {
+const RL = ((wire, session, pageStart, wayBack) => {
 const {
   TOOL, AREA_NAMES, REASONS, EMPTY, crc32, hex8, concat, reasonOf, Failure, LinkLost, Refused, SessionLost, Interrupted,
   BootWritten, NOT_RUNNING, parsePin, writeDeadlineS,
@@ -11,6 +11,7 @@ const {
 const {AREA_LABEL, INSTALL_ORDER, UNKNOWN_FLASH, isoDate, Session, verifyBackup, FolderStore, DownloadStore, readChosen, updateFileAreas, sourceBytes,
   FirmwareMissing, unfinishedAreas} = session;
 const {SERIAL_FILTERS, programOn, loaderPorts, loaderFileFault, startLoader} = pageStart;
+const {checkFiles, planRestore, restore, RestoreLog} = wayBack;
 
 // ---------------------------------------------------------------- the Web Serial adapter
 const NO_SERIAL = "This browser cannot use a serial port: open this page in a current desktop browser that offers Web Serial.";
@@ -144,6 +145,16 @@ const BACKUP_SENTENCE = {
   saved: "The backup files are saved but not compared with the unit yet: choose the saved files again.",
   stale: "The unit was written after this backup, so it no longer shows the unit as it is: take a new backup first.",
 };
+const CONFIRM_RISK = "Confirm first that you know the risk of writing the bootloader.";
+// The way back to the original firmware (rl_restore.js): the page's words for how it goes on, and the next step while it is begun.
+const RESTORE_AGAIN = "take a new backup into another folder, then press Write the original firmware";
+const RESTORE_RUNNING = "The original firmware is being written: leaving now, or unplugging the scope, can leave it unable to start.";
+const RESTORE_NEXT = {
+  backup: "Take a new backup into another folder, then press Write the original firmware: the rest is written.",
+  confirm: "Confirm the risk of writing the bootloader, then press Write the original firmware.",
+  press: "Press Write the original firmware: the rest is written.",
+};
+const NOT_BEGUN = {begun: false, area: null, now: null};
 // Why the loader does not answer on this link, for the actions that need it.
 const OFFLINE = {none: NOT_CONNECTED, lost: LINK_LOST, app: START_FIRST, rescue: START_FIRST, started: CHOOSE_AGAIN};
 const unknownFlash = (s) => !!s.unit && s.unit.layout === "unknown";
@@ -162,11 +173,16 @@ function gates(s) {
     loadFolder: [idle, online, folder],
     loadFiles: [idle, online],
     chooseFile: [idle], chooseUpdateFile: [idle], removeFile: [idle], setUnfreeze: [idle], setBootConfirmed: [idle],
+    chooseOriginal: [idle], setRestoreConfirmed: [idle],
+    restore: [idle, online, [!unknownFlash(s), UNKNOWN_FLASH], [!s.afterCommit, BOOT_UNFINISHED],
+      [!!s.restore.original, "Choose the folder of the original backup first."],
+      [!Object.keys(s.files).length, "Remove the files chosen in step 3 first: this step writes only the backup."],
+      [s.backup === "proven", BACKUP_SENTENCE[s.backup]], [s.restore.confirmed, CONFIRM_RISK]],
     install: [idle, online, [!unknownFlash(s), UNKNOWN_FLASH], [s.backup === "proven", BACKUP_SENTENCE[s.backup]],
       [Object.keys(s.files).length > 0, "Choose the files to install first."],
       [!s.afterCommit || !!s.files.boot, BOOT_UNFINISHED], [s.unwritten !== "app" || !!s.files.app, NO_APP_CHOSEN],
       [!s.files.fpga_b || s.unfreeze, FPGA_B_SWITCH], [!s.fileProblem, s.fileProblem],
-      [!s.files.boot || s.bootConfirmed, "Confirm first that you know the risk of writing the bootloader."]],
+      [!s.files.boot || s.bootConfirmed, CONFIRM_RISK]],
   };
 }
 
@@ -182,6 +198,8 @@ function blockedBy(s, action) {
 
 // What leaving the page (closing the tab, reloading) would cost, or null when nothing is at stake.
 function leaveWarning(s) {
+  if (s.busy === "restore") return RESTORE_RUNNING;
+  if (s.restore.begun) return s.restore.now;
   if (s.afterCommit || (s.busy === "install" && s.files.boot)) {
     return "The bootloader is being written: leaving now, or unplugging the scope, can leave it unable to start.";
   }
@@ -193,8 +211,19 @@ function leaveWarning(s) {
 const BUSY_TEXT = {
   connect: "connecting", startLoader: "starting the loader", readState: "reading the state", backupFolder: "taking the backup", backupDownload: "taking the backup",
   loadFolder: "comparing the backup with the unit", loadFiles: "comparing the backup with the unit", chooseFile: "reading the file",
-  chooseUpdateFile: "reading the file", install: "installing",
+  chooseUpdateFile: "reading the file", install: "installing", chooseOriginal: "reading the original backup", restore: "writing the original firmware",
 };
+
+// The next thing while the way back is begun and not ended; `s.restore.area` is the area it stopped in.
+function restoreStep(s) {
+  const prefix = s.restore.area === "boot" ? "The way back is not finished: do not switch the scope off." : "The way back is not finished.";
+  const step = (id, text) => ({id, text: `${prefix} ${text}`});
+  if (s.link in STARTER_NEXT) return step("startLoader", STARTER_NEXT[s.link]);
+  if (s.link === "started") return step("connect", CHOOSE_AGAIN);
+  if (s.link !== "connected") return step("connect", LINK_LOST);
+  if (s.backup !== "proven") return step("restoreBackup", RESTORE_NEXT.backup);
+  return s.restore.confirmed ? step("restore", RESTORE_NEXT.press) : step("restoreConfirm", RESTORE_NEXT.confirm);
+}
 
 // What is missing for the install once the backup is proven: {id, text}. `s.fileProblem` names what the chosen files lack.
 function installStep(s) {
@@ -232,6 +261,7 @@ function nextStep(s) {
   const step = (id, text) => ({id, text});
   if (!s.serialSupported) return step("unsupported", NO_SERIAL);
   if (s.busy) return step("wait", `Wait: the page is ${BUSY_TEXT[s.busy]}.`);
+  if (s.restore.begun) return restoreStep(s);
   if (s.afterCommit && s.link === "lost") {
     return step("connect", "The link was lost while the bootloader was being written. Do not switch the unit off. Check the cable, give the scope a minute, " +
       "then press Connect: the page then checks the bootloader.");
@@ -248,11 +278,13 @@ function nextStep(s) {
 }
 
 // The areas that are not complete, as one text. The loader forgets its own list when it restarts, so what the page knows is added: a
-// bootloader that was confirmed but not found equal, an app that the install still owes. When that list was not read, only those are named.
+// bootloader that was confirmed but not found equal, an app that the install still owes, the area the way back stopped in. When that list
+// was not read, only those are named.
 function unfinishedText(s) {
   const read = !!s.unit && s.unit.unfinished !== null, areas = new Set(read ? s.unit.unfinished : []);
   if (s.afterCommit) areas.add("boot");
   if (s.unwritten === "app") areas.add("app");
+  if (s.restore.area) areas.add(s.restore.area);
   const names = [...areas].map((area) => AREA_LABEL[area]).join(", ");
   if (read) return names || "nothing";
   return names ? `${names}; the other areas were not read` : "not read";
@@ -298,16 +330,20 @@ const SWITCH_OFF_ON = "Switch the scope off and on: it then runs the new firmwar
    (COMMIT sent, STATUS not read yet), unwritten (what an install still owes after its bootloader: null, "app" = the app and maybe more,
    "rest" = other files), batteryLow (the loader refused a write for the battery; until Install is pressed again), backup (none|saved|proven|stale), unfreeze, bootConfirmed, files {area: {name, length}}, upp ({name, areas} or null),
    unit, status, progress ({what, area, done, total}; what "loader": lines of the loader file; "loader-wait": its port is waited for), message, error ({text, now, todo}), written (the areas of the last install), ended (the
-   end sentence of an install or null), fileProblem (what is wrong with the chosen files, as far as the unit is known, or null). */
+   end sentence of an install or of the way back, or null), fileProblem (what is wrong with the chosen files, as far as the unit is known, or null),
+   restore (the way back: original = {name} of the chosen original backup or null, confirmed = its risk is confirmed, begun = it has written
+   and has not ended, area = the area it stopped in or null, now = what the unit holds then, in the words of RestoreLog). */
 class Controller {
   constructor({serial, clock, folderSupported, download, onChange = () => {}, date = isoDate, pin = null}) {
     this.serial = serial; this.clock = clock; this.pin = pin; this.download = download; this.onChange = onChange; this.date = date;
     this.port = this.session = this.record = this.loaderImage = null; this.sources = {};
     // bootTry: the bootloader file of the running install; `found` = null, or {alone} when the unit had that bootloader already.
     this.pendingBoot = this.bootTry = null; this.afterBefore = false;
+    // The way back: the files of both backups ({files, where}), the log of the running try, how far the furthest try came.
+    this.original = this.present = this.restoreLog = null; this.restoreDepth = 0;
     this.state = {serialSupported: !!serial, folderSupported: !!folderSupported, link: "none", loaderFile: null, busy: null, afterCommit: false, unwritten: null, batteryLow: false, backup: "none",
       unfreeze: false, bootConfirmed: false, files: {}, upp: null, unit: null, status: null, progress: null, message: null, error: null,
-      written: [], ended: null, fileProblem: null};
+      written: [], ended: null, fileProblem: null, restore: {original: null, confirmed: false, ...NOT_BEGUN}};
   }
 
   set(patch) { Object.assign(this.state, patch); this.onChange(this.state); }
@@ -328,11 +364,12 @@ class Controller {
   async finish(action, step) {
     const after = action === "install" ? {bootConfirmed: false} : {};
     try { await step(); } catch (err) {
+      const told = action === "restore" && !this.state.restore.begun ? {now: NOTHING_WRITTEN} : {};
       const opening = ["connect", "startLoader"].includes(action) && this.state.link !== "connected";
       const lost = isLost(err) || (!opening && !(await this.readUnitAgain()));
       if (lost || opening) await this.closePort();
       if (lost) Object.assign(after, AFTER_LINK_LOST);
-      return action === "startLoader" && opening ? this.startFailed(err) : this.failed(err, after);
+      return action === "startLoader" && opening ? this.startFailed(err) : this.failed(err, after, told);
     }
     if (action === "install" && !(await this.readUnitAgain())) {
       await this.closePort();
@@ -386,7 +423,8 @@ class Controller {
 
   // What a failure left behind, for the error panel.
   unitNow() {
-    const {afterCommit, link, unwritten} = this.state;
+    const {afterCommit, link, unwritten, restore: wayBackState} = this.state;
+    if (wayBackState.begun) return wayBackState.now;
     if (afterCommit) {
       return link === "connected" ? "The loader is running, but the bootloader on the unit is not the file's and may be half written. Do not switch the unit off." :
         "The loader may still be writing the bootloader, or the bootloader may be half written. Do not switch the unit off.";
@@ -403,6 +441,10 @@ class Controller {
   }
 
   onProgress(e) {
+    if (this.restoreLog) {
+      this.restoreLog.hear(e);
+      if (e.what === "write" && this.state.backup === "proven") this.set({backup: "stale"});
+    }
     if (e.what === "commit-sent") {
       this.pendingBoot = this.bootTry;
       this.set({afterCommit: true, progress: {what: "commit", area: "boot", done: 0, total: 0, deadlineS: e.deadlineS}});
@@ -458,7 +500,7 @@ class Controller {
       return this.recoverBoot();
     }
     const status = await this.session.status(), unit = describeUnit(this.session);
-    this.set({link: "connected", unit, status, message: unit.layout === "original" ? ORIGINAL_FIRMWARE : null});
+    this.set({link: "connected", unit, status, message: unit.layout === "original" && !this.state.restore.begun ? ORIGINAL_FIRMWARE : null});
     this.judge();
   }
 
@@ -520,7 +562,11 @@ class Controller {
     this.set({link: "none"});
   }
 
-  end(text) { this.set({ended: text, unwritten: null, upp: Object.keys(this.state.files).length ? this.state.upp : null}); }
+  // An install that ended well ends a way back that was begun, too: the unit holds what the install wrote.
+  end(text) {
+    this.restoreDepth = 0;
+    this.set({ended: text, unwritten: null, upp: Object.keys(this.state.files).length ? this.state.upp : null, restore: {...this.state.restore, ...NOT_BEGUN}});
+  }
 
   // ---- the backup
   backupFolder(dir) {
@@ -558,6 +604,7 @@ class Controller {
     const crc = await verifyBackup(files, this.session.hello, where, expected);
     if (this.state.backup === "proven") this.set({backup: "none"});
     await this.session.prove(crc);
+    this.present = {files, where: `${where} of step 2`};
     this.set({backup: "proven"});
   }
 
@@ -652,6 +699,53 @@ class Controller {
     });
   }
 
+  // ---- the way back to the original firmware: the three streams of rl_restore.js out of the chosen original backup
+  setRestore(patch) { this.set({restore: {...this.state.restore, ...patch}}); }
+
+  chooseOriginalFolder(dir) { return this.keepOriginal(dir.name, "the folder of the original backup", () => new FolderStore(dir).readAll()); }
+
+  chooseOriginalFiles(fileList) { return this.keepOriginal("the chosen files", "the chosen files of the original backup", () => readChosen(fileList)); }
+
+  keepOriginal(name, where, read) {
+    return this.act("chooseOriginal", async () => {
+      this.original = {files: await read(), where};
+      this.setRestore({original: {name}, confirmed: false});
+    });
+  }
+
+  removeOriginal() { return this.change("removeFile", () => { this.original = null; this.setRestore({original: null, confirmed: false}); }); }
+
+  setRestoreConfirmed(on) { return this.change("setRestoreConfirmed", () => this.setRestore({confirmed: !!on})); }
+
+  restoreOriginal() {
+    return this.act("restore", async () => {
+      const log = this.restoreLog = new RestoreLog(null, RESTORE_AGAIN), {original, present} = this;
+      this.set({written: [], ended: null});
+      try {
+        await checkFiles(original.files, original.where, present.files, present.where);
+        const plan = await planRestore(this.session, original.files, original.where, present.files, present.where, RESTORE_AGAIN);
+        const text = await restore(this.session, plan);
+        this.restoreDepth = 0;
+        this.set({ended: text, backup: "stale", restore: {...this.state.restore, ...NOT_BEGUN}});
+      } catch (err) {
+        this.restoreStopped(log);
+        throw err;
+      } finally {
+        this.restoreLog = null;
+        this.setRestore({confirmed: false});
+      }
+    });
+  }
+
+  // What a try that stopped has left, by its log. A later try that stopped earlier does not take back what an earlier one said: the
+  // unit is at least as far from its start as then.
+  restoreStopped(log) {
+    const depth = 2 * log.done.length + (log.unfinished === null ? 0 : 1);
+    if (!depth || depth < this.restoreDepth) return;
+    this.restoreDepth = depth;
+    this.setRestore({begun: true, area: log.unfinished, now: log.state()});
+  }
+
   // The bootloader is recorded at its confirmation (bootConfirmedOnUnit).
   areaWritten(item) {
     const {area} = item;
@@ -668,5 +762,5 @@ return {
   allowedActions, blockedBy, leaveWarning, BUSY_TEXT, nextStep, singleFilesLine, unfinishedText, Controller,
 };
 })(typeof module === "object" ? require("./rl_wire.js") : RLWire, typeof module === "object" ? require("./rl_session.js") : RLSession,
-  typeof module === "object" ? require("./rl_page_start.js") : RLPageStart);
+  typeof module === "object" ? require("./rl_page_start.js") : RLPageStart, typeof module === "object" ? require("./rl_restore.js") : RLRestore);
 if (typeof module === "object") module.exports = RL;

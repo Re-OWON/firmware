@@ -11,7 +11,7 @@ const [htmlPath, oraclePath, program, chipDir] = process.argv.slice(2);
 export const ORACLE = JSON.parse(readFileSync(oraclePath, "utf8"));
 export const html = readFileSync(htmlPath, "utf8");
 // The page loads the core from these files, in this order, and holds the drawing and its pin line itself; the test runs the same files.
-const CORE_FILES = ["rl_wire.js", "rl_session.js", "rl_start.js", "rl_page_start.js", "rl_page_state.js"];
+const CORE_FILES = ["rl_wire.js", "rl_session.js", "rl_restore.js", "rl_start.js", "rl_page_start.js", "rl_page_state.js"];
 assert.deepEqual([...html.matchAll(/<script(?: src="(.*?)")?>/g)].map((m) => m[1]), [...CORE_FILES, undefined]);
 export const PAGE_PIN = /^const LOADER_PIN = '(.*)';$/m.exec(html)[1];       // the pin of the image of ramloader-host (page_for_the_program)
 assert.match(html, /new RL\.Controller\(\{[^}]*\bpin: LOADER_PIN\b/, "the page gives its pin to the Controller");
@@ -104,11 +104,12 @@ export async function webProven(rig, progress = () => {}) {
 export const fileOf = (name, bytes) => ({name, arrayBuffer: async () => Uint8Array.from(bytes).buffer});
 export const unreadable = (name) => ({name, arrayBuffer: async () => { throw new DOMException("The requested file could not be read.", "NotReadableError"); }});
 
-export function controllerOn(rig, options = {}) {
+// `core`: the page's core, or a changed copy of it that a case must notice.
+export function controllerOn(rig, options = {}, core = RL) {
   const downloads = [], watch = {warnings: new Set(), commit: [], busy: new Set()};
-  const c = new RL.Controller({serial: rig.serial, clock: rig.clock, folderSupported: true, download: (name, data) => downloads.push([name, data]),
+  const c = new core.Controller({serial: rig.serial, clock: rig.clock, folderSupported: true, download: (name, data) => downloads.push([name, data]),
     date: DATE, pin: PAGE_PIN, onChange: (s) => {
-      const warning = RL.leaveWarning(s);
+      const warning = core.leaveWarning(s);
       if (warning) watch.warnings.add(warning);
       if (s.busy) watch.busy.add(s.busy);
       if (watch.commit[watch.commit.length - 1] !== s.afterCommit) watch.commit.push(s.afterCommit);

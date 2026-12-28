@@ -1,0 +1,375 @@
+// Cases of the page tests: card 4, the way back to the original firmware. The first install and every step after it are actions of the
+// page's Controller on the engine of the loader; the chip files of the unit are compared with their start. Then changed copies of
+// rl_page_state.js, which a named case must notice. Run by ramloader_page_test.mjs.
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import {createRequire} from "node:module";
+import {join} from "node:path";
+import RL from "./rl_page_state.js";
+import RLRestore from "./rl_restore.js";
+import RLStart from "./rl_start.js";
+import {makeImage} from "./rl_start_fake.mjs";
+import {bootBlob, fpgaBlob} from "./ramloader_page_rig.mjs";
+import {PAGE_PIN, unit, newUnit, originalUnit, MemDir, controllerOn, fileOf, sha256, ok, blockedWith, test, same, kindsSent, UPP_GOOD,
+  bootPage} from "./ramloader_page_harness.mjs";
+
+const {STARTERS} = RLStart;
+const CHIPS = ["internal.bin", "option.bin", "drive.bin", "fpga.bin"];
+const RECORD = {at: RLRestore.ORIGINAL.recordAt, end: RLRestore.ORIGINAL.recordAt + RLRestore.ORIGINAL.recordBytes};
+const LOADER = makeImage(), PIN = JSON.stringify({...JSON.parse(PAGE_PIN), sha256: sha256(LOADER)});
+
+const BUTTON = "Write the original firmware";
+const AGAIN = `take a new backup into another folder, then press ${BUTTON}.`;
+const NOT_FINISHED = "The way back is not finished.", KEEP_ON = "The way back is not finished: do not switch the scope off.";
+const LINK_LOST = "The link to the scope is lost: check the cable and connect again.";
+const NEXT = {
+  app: "The scope runs the Re:OWON firmware. Choose the loader file, then press Start the loader.",
+  rescue: "The scope is in rescue mode. Choose the loader file, then press Start the loader.",
+  started: "The loader runs. Press Connect once more and choose the scope again: it is a new port now.",
+  backup: `Take a new backup into another folder, then press ${BUTTON}: the rest is written.`,
+  confirm: `Confirm the risk of writing the bootloader, then press ${BUTTON}.`,
+  press: `Press ${BUTTON}: the rest is written.`,
+};
+const WRITTEN = "The original firmware is written and the loader confirmed all three parts. The 16 bytes at 0x0807CFF0 are not restored, they stay " +
+  "erased as they are in the backup. Switch the scope off and on: it starts the original firmware.";
+const RUNNING = "The original firmware is being written: leaving now, or unplugging the scope, can leave it unable to start.";
+const ORIGINAL_FIRMWARE = "This scope has the original firmware. The first install writes the bootloader and the firmware together.";
+const NOTHING_WRITTEN = "Nothing was written to the flash.";
+const STALE = "The unit was written after this backup, so it no longer shows the unit as it is: take a new backup first.";
+
+const chips = () => Object.fromEntries(CHIPS.map((name) => [name, readFileSync(join(unit.dir, name))]));
+const folder = (name) => Object.assign(new MemDir(), {name});
+const writes = (rig) => kindsSent(rig).filter((kind) => kind === "WRITE").length;
+
+// The chip files equal `start`, but for the 16 bytes of the record, which stay erased.
+function equalsStart(start) {
+  const now = chips(), record = now["internal.bin"].subarray(RECORD.at, RECORD.end);
+  assert.ok(record.every((byte) => byte === 0xFF), "the record is erased");
+  start["internal.bin"].copy(now["internal.bin"], RECORD.at, RECORD.at, RECORD.end);
+  for (const name of CHIPS) assert.ok(now[name].equals(start[name]), `${name} differs from the start`);
+}
+
+// The page on `rig`, with the pin of the loader file LOADER. `seen`: every banner and leave warning it showed; `atProgress(progress)`
+// runs at each change while it is set.
+function pageOn(rig, core) {
+  const seen = {banners: new Set(), warnings: new Set()};
+  const c = controllerOn(rig, {pin: PIN, onChange: (s) => {
+    const warning = core.leaveWarning(s);
+    if (warning) seen.warnings.add(warning);
+    seen.banners.add(core.nextStep(s).text);
+    if (c.atProgress) c.atProgress(s.progress);
+  }}, core);
+  return Object.assign(c, {core, seen, atProgress: null});
+}
+const banner = (c) => c.core.nextStep(c.state).text;
+
+// The scope was switched off and on and runs `starter`: Connect, the loader file, Start the loader; with `known` false the browser does
+// not list the loader's port, so a second Connect follows. The banners on the way.
+async function loaderAgain(rig, c, starter, known = true) {
+  await unit.call({op: "restart"});
+  rig.serial.replug(); rig.startsFrom(starter); rig.serial.known = known;
+  ok(await rig.run(c.connect()));
+  const banners = [banner(c)];
+  if (!c.state.loaderFile) ok(await c.chooseLoaderFile(fileOf("loader.bin", LOADER)));
+  ok(await rig.run(c.startLoader()));
+  if (!known) { banners.push(banner(c)); ok(await rig.run(c.connect())); }
+  assert.equal(c.state.link, "connected");
+  return banners;
+}
+
+// The first install by the page on a unit with the original firmware, its backup in the folder `original`; the unit restarts at the end.
+async function firstInstall(core) {
+  const rig = await originalUnit(), start = chips(), c = pageOn(rig, core), original = folder("before-the-install");
+  ok(await rig.run(c.connect()));
+  assert.equal(c.state.message, ORIGINAL_FIRMWARE);
+  ok(await rig.run(c.backupFolder(original)));
+  ok(await c.chooseUpdateFile(fileOf("REOWON.UPP", UPP_GOOD())));
+  ok(await c.chooseFile("boot", fileOf("boot.bin", bootBlob(9000, 92))));
+  ok(c.setBootConfirmed(true));
+  ok(await rig.run(c.install()));
+  assert.equal(c.state.link, "none");
+  return {rig, c, start, original, installed: chips()};
+}
+
+// One first install for the cases that begin behind it: {start, original, installed}, the chip files before and after it.
+let firstInstalled = null;
+const installedOnce = () => (firstInstalled ??= firstInstall(RL));
+
+// A new visit of the page on a unit that had the first install, its loader running: connected, the original backup chosen.
+async function installedPage(core = RL) {
+  const {start, original, installed} = await installedOnce(), ours = unit.chips;
+  unit.chips = installed;
+  const rig = await newUnit().finally(() => { unit.chips = ours; }), c = pageOn(rig, core);
+  ok(await rig.run(c.connect()));
+  assert.equal(c.state.unit.layout, "ours");
+  ok(await rig.run(c.chooseOriginalFolder(original)));
+  return {rig, c, start, original, installed};
+}
+
+// ... with a new backup in `present` and the risk confirmed: the button is free.
+async function readyPage(core = RL) {
+  const page = await installedPage(core), present = folder("now");
+  ok(await page.rig.run(page.c.backupFolder(present)));
+  ok(page.c.setRestoreConfirmed(true));
+  assert.equal(page.c.core.blockedBy(page.c.state, "restore"), null);
+  return {...page, present};
+}
+
+// A new backup into another folder, the confirmation, the press: the banner before each.
+async function backupConfirmPress(rig, c, prefix) {
+  assert.equal(banner(c), `${prefix} ${NEXT.backup}`);
+  ok(await rig.run(c.backupFolder(folder("after-the-cut"))));
+  assert.equal(banner(c), `${prefix} ${NEXT.confirm}`);
+  ok(c.setRestoreConfirmed(true));
+  assert.equal(banner(c), `${prefix} ${NEXT.press}`);
+  ok(await rig.run(c.restoreOriginal()));
+}
+
+function endedAt(c, start) {
+  equalsStart(start);
+  assert.deepEqual([banner(c), c.state.backup, c.state.restore.begun, c.core.leaveWarning(c.state), c.state.error], [WRITTEN, "stale", false, null, null]);
+}
+
+// ---- the plain way back
+const CASES = {};
+
+CASES["restore: first install by the page, the loader again, a new backup, the way back by the page: the chip files equal the start; a second press is refused by the backup"] = async (core) => {
+  const {rig, c, start, original} = await (core === RL ? installedOnce() : firstInstall(core));
+  same(await loaderAgain(rig, c, STARTERS.app), [NEXT.app]);
+  assert.equal(c.state.unit.layout, "ours");
+  ok(await rig.run(c.backupFolder(folder("now"))));
+  ok(await rig.run(c.chooseOriginalFolder(original)));
+  assert.deepEqual(c.state.restore, {original: {name: "before-the-install"}, confirmed: false, begun: false, area: null, now: null});
+  blockedWith(await c.restoreOriginal(), "Confirm first that you know the risk of writing the bootloader.");
+  ok(c.setRestoreConfirmed(true));
+  c.seen.banners.clear(); c.seen.warnings.clear();
+  ok(await rig.run(c.restoreOriginal()));
+  same([...c.seen.warnings], [RUNNING]);
+  same([...c.seen.banners], ["Wait: the page is writing the original firmware.", WRITTEN]);
+  endedAt(c, start);
+  assert.equal(c.state.restore.original.name, "before-the-install");
+  const before = writes(rig);
+  ok(c.setRestoreConfirmed(true));
+  same(await c.restoreOriginal(), {ok: false, blocked: true, text: STALE});
+  assert.equal(writes(rig), before);
+};
+
+// ---- a cut in each stream
+// The link goes down in the WRITE of `area` behind the piece at `offset`, and the port does not come back.
+const cutBehind = (area, offset) => (progress) => {
+  if (!progress || progress.what !== "check" || progress.area !== area || progress.done !== progress.total) return;
+  unit.fault("cut_in_write", {offset});
+  unit.fault("reopen_fails", {value: true});
+};
+
+const STATE = {
+  fpga_a: "With nothing whole written, FPGA slot A unfinished: the scope may be switched off (it then starts our firmware, without an image in FPGA " +
+    `slot A), but it is not restored yet; ${AGAIN}`,
+  app: "With FPGA slot A of the original firmware written, the app unfinished: the scope may be switched off (it then starts our bootloader, which " +
+    `finds no app and waits in rescue mode), but it is not restored yet; ${AGAIN}`,
+  boot: "With FPGA slot A and the app of the original firmware written, the bootloader unfinished: do not switch the scope off, it may not start " +
+    `again; leave it on USB power, ${AGAIN}`,
+};
+const LABEL = {fpga_a: "FPGA slot A", app: "the app", boot: "the bootloader"};
+// The sentence of the lost link, by the area and the offset of the cut: [bytes that were sent, bytes of the stream, seconds waited].
+const SENT = {"fpga_a 0x12000": [75300, 786432, 53], "app 0x3000": [14056, 460784, 14], "boot 0x2000": [10040, 51200, 14], "boot 0xc000": [50200, 51200, 15]};
+const lostText = (area, offset) => {
+  const [at, total, seconds] = SENT[`${area} 0x${offset.toString(16)}`];
+  return `The link to the loader was lost while writing ${LABEL[area]} at ${at} of ${total} bytes. The loader does not answer within ${seconds} s while ` +
+    "writing: check the cable and the unit, then start again. Start the same step again: the loader keeps what it has and writes only what is missing.";
+};
+
+// A ready page whose way back was cut in `area`: the banner, the three fields of the panel, the leave warning and the row Unfinished.
+async function cutPage(area, offset, core = RL) {
+  const page = await readyPage(core), {rig, c} = page, prefix = area === "boot" ? KEEP_ON : NOT_FINISHED;
+  c.atProgress = cutBehind(area, offset);
+  const result = await rig.run(c.restoreOriginal());
+  c.atProgress = null;
+  assert.equal(result.ok, false);
+  same(c.state.error, {text: lostText(area, offset), now: STATE[area], todo: `${prefix} ${LINK_LOST}`});
+  assert.equal(result.text, c.state.error.text);
+  assert.equal(banner(c), `${prefix} ${LINK_LOST}`);
+  assert.equal(c.core.leaveWarning(c.state), STATE[area]);
+  assert.equal(c.core.unfinishedText(c.state), `${LABEL[area]}; the other areas were not read`);
+  same([c.state.restore.original, c.state.restore.confirmed, c.state.backup, c.state.link], [{name: "before-the-install"}, false, "none", "lost"]);
+  same(await c.restoreOriginal(), {ok: false, blocked: true, text: LINK_LOST});
+  return {...page, prefix};
+}
+
+CASES["restore: a cut in FPGA slot A behind 0x12000: the scope starts our firmware, the loader again, a new backup, the press: equal to the start"] = async (core) => {
+  const {rig, c, start, prefix} = await cutPage("fpga_a", 0x12000, core);
+  same(await loaderAgain(rig, c, STARTERS.app), [`${prefix} ${NEXT.app}`]);
+  await backupConfirmPress(rig, c, prefix);
+  endedAt(c, start);
+};
+
+CASES["restore: a cut in the app behind 0x3000: the scope waits in rescue mode, the loader on a new port; the backup of before the cut is refused and nothing is written; a new one ends equal to the start"] = async (core) => {
+  const {rig, c, start, present, prefix} = await cutPage("app", 0x3000, core);
+  same(await loaderAgain(rig, c, STARTERS.rescue, false), [`${prefix} ${NEXT.rescue}`, `${prefix} ${NEXT.started}`]);
+  const half = chips(), before = writes(rig);
+  const refused = await rig.run(c.loadFolder(present));
+  assert.match(refused.text, /^The loader's CRC-32 of the internal flash is [0-9a-f]{8}, not the one of the stored backup: the backup is of another state of the unit, take a new one\.$/);
+  same([c.state.backup, c.state.error, c.state.restore.original], ["none", {text: refused.text, now: STATE.app, todo: `${prefix} ${NEXT.backup}`}, {name: "before-the-install"}]);
+  same(await c.restoreOriginal(), {ok: false, blocked: true, text: RL.BACKUP_SENTENCE.none});
+  assert.equal(writes(rig), before);
+  for (const name of CHIPS) assert.ok(chips()[name].equals(half[name]), `${name} was written`);
+  await backupConfirmPress(rig, c, prefix);
+  endedAt(c, start);
+};
+
+CASES["restore: after the cut in FPGA slot A the folder of the backup of before the cut is accepted, and the way back ends equal to the start"] = async (core) => {
+  const {rig, c, start, present, prefix} = await cutPage("fpga_a", 0x12000, core);
+  await loaderAgain(rig, c, STARTERS.app);
+  ok(await rig.run(c.loadFolder(present)));
+  assert.equal(banner(c), `${prefix} ${NEXT.confirm}`);
+  ok(c.setRestoreConfirmed(true));
+  ok(await rig.run(c.restoreOriginal()));
+  endedAt(c, start);
+};
+
+// The loader that was cut in the bootloader still runs: Connect on it, without a restart of the scope.
+async function bootCut(offset, core) {
+  const {rig, c, start, prefix} = await cutPage("boot", offset, core);
+  await unit.fault("no_hook"); await unit.fault("reopen_fails", {value: false});
+  const connected = await rig.run(c.connect());
+  ok(connected);
+  assert.equal(c.state.message, null, "nothing says that this scope has the original firmware");
+  await backupConfirmPress(rig, c, prefix);
+  endedAt(c, start);
+}
+const BOOT_CUT = (offset) => `restore: a cut in the bootloader behind 0x${offset.toString(16).toUpperCase()}: Connect on the loader that still runs, a new backup, the press: equal to the start`;
+for (const offset of [0x2000, 0xC000]) CASES[BOOT_CUT(offset)] = (core) => bootCut(offset, core);
+
+// ---- the reasons beside the button, the first that fails: the page sends nothing
+async function refusedBy(rig, c, sentence) {
+  const sent = rig.written.length;
+  same(await rig.run(c.restoreOriginal()), {ok: false, blocked: true, text: sentence});       // the clock runs: a page that is not refused sends
+  same([writes(rig), rig.written.length], [0, sent]);
+}
+const NO_BACKUP = "restore gate: without a backup of the scope as it is now the button answers with the sentence of the backup";
+const GATES = {
+  "restore gate: another step is still running": async () => {
+    const {rig, c} = await readyPage(), running = c.readState();
+    await refusedBy(rig, c, "Another step is still running: wait until it has finished.");
+    ok(await rig.run(running));
+  },
+  "restore gate: the page is not connected": async () => {
+    const rig = await newUnit();
+    await refusedBy(rig, pageOn(rig, RL), "The scope is not connected: connect first.");
+  },
+  "restore gate: the link is lost": async () => {
+    const {rig, c} = await readyPage();
+    await unit.fault("cut_at_request_of", {kind: "STATUS"}); await unit.fault("reopen_fails", {value: true});
+    assert.equal((await rig.run(c.readState())).ok, false);
+    await refusedBy(rig, c, LINK_LOST);
+  },
+  "restore gate: our firmware or the rescue is on the port, then the loader on a port that is not chosen yet": async () => {
+    for (const starter of Object.values(STARTERS)) {
+      const rig = await newUnit(), c = pageOn(rig, RL);
+      rig.startsFrom(starter);
+      ok(await rig.run(c.connect()));
+      await refusedBy(rig, c, "The loader does not run on the scope yet: start it first.");
+      ok(await c.chooseLoaderFile(fileOf("loader.bin", LOADER)));
+      ok(await rig.run(c.startLoader()));
+      await refusedBy(rig, c, NEXT.started);
+    }
+  },
+  "restore gate: a flash that the loader does not know": async () => {
+    const rig = await originalUnit((internal) => { internal[0x4000] ^= 1; }), c = pageOn(rig, RL);
+    ok(await rig.run(c.connect()));
+    await refusedBy(rig, c, RL.UNKNOWN_FLASH);
+  },
+  "restore gate: a bootloader that an install left unfinished": async () => {
+    const {rig, c} = await bootPage(5000, 43);
+    await unit.call({op: "model", set: {commit_fault: true}});
+    assert.equal((await rig.run(c.install())).ok, false);
+    same([c.state.link, c.state.afterCommit], ["connected", true]);
+    await refusedBy(rig, c, "The bootloader on the unit is not finished: write the bootloader again first, and do not switch the unit off.");
+  },
+  "restore gate: no original backup is chosen, also after Remove": async () => {
+    const {rig, c} = await readyPage();
+    ok(c.removeOriginal());
+    same(c.state.restore, {original: null, confirmed: false, begun: false, area: null, now: null});
+    await refusedBy(rig, c, "Choose the folder of the original backup first.");
+  },
+  "restore gate: a file of step 3 is chosen": async () => {
+    const {rig, c} = await readyPage();
+    ok(await c.chooseFile("fpga_a", fileOf("a.bin", fpgaBlob(20000, 93))));
+    await refusedBy(rig, c, "Remove the files chosen in step 3 first: this step writes only the backup.");
+  },
+  [NO_BACKUP]: async (core) => {
+    const {rig, c} = await installedPage(core);
+    ok(c.setRestoreConfirmed(true));
+    await refusedBy(rig, c, RL.BACKUP_SENTENCE.none);
+  },
+  "restore gate: the new backup is downloaded and not compared with the unit yet": async () => {
+    const {rig, c} = await installedPage();
+    ok(await rig.run(c.backupDownload()));
+    ok(c.setRestoreConfirmed(true));
+    await refusedBy(rig, c, RL.BACKUP_SENTENCE.saved);
+  },
+  "restore gate: the risk is not confirmed": async () => {
+    const {rig, c} = await readyPage();
+    ok(c.setRestoreConfirmed(false));
+    await refusedBy(rig, c, "Confirm first that you know the risk of writing the bootloader.");
+  },
+};
+Object.assign(CASES, GATES);
+
+// ---- refused before the first stream: the engine's sentence, nothing written, the banner as what to do
+async function refusedUnwritten(page, sentence) {
+  const {rig, c, installed} = page, result = await rig.run(c.restoreOriginal());
+  same(c.state.error, {text: sentence, now: NOTHING_WRITTEN, todo: banner(c)});
+  same([result, writes(rig), c.state.restore.begun, c.core.leaveWarning(c.state)], [{ok: false, text: sentence}, 0, false, null]);
+  for (const name of CHIPS) assert.ok(chips()[name].equals(installed[name]), `${name} was written`);
+}
+
+CASES["restore refused: the battery is under 3500 mV"] = async () => {
+  const page = await readyPage();
+  await unit.call({op: "unit", set: {battery_mv: 3499}});
+  await refusedUnwritten(page, "The battery is too low to write flash: charge the unit and start again.");
+};
+
+CASES["restore refused: the original backup is of another unit"] = async () => {
+  const page = await readyPage(), {rig, c, original} = page, foreign = folder("another-scope");
+  const manifest = {...JSON.parse(new TextDecoder().decode(original.files.get("manifest.json"))), chip_id: "00000000"};
+  for (const [name, data] of original.files) foreign.files.set(name, name === "manifest.json" ? new TextEncoder().encode(JSON.stringify(manifest)) : data);
+  ok(await rig.run(c.chooseOriginalFolder(foreign)));
+  ok(c.setRestoreConfirmed(true));
+  await refusedUnwritten(page, "The backups in the folder of the original backup and the folder of step 2 are of two different units: nothing is written.");
+};
+
+CASES["restore refused: the original backup holds our bootloader"] = async () => {
+  const page = await readyPage(), {rig, c, present} = page;
+  ok(await rig.run(c.chooseOriginalFolder(present)));
+  ok(c.setRestoreConfirmed(true));
+  await refusedUnwritten(page, "The backup in the folder of the original backup does not hold the original firmware (its bootloader is another one): " +
+    "name the backup taken before the first install of this scope.");
+};
+
+for (const [name, fn] of Object.entries(CASES)) test(name, () => fn(RL));
+
+// ---- changed copies of the page's state file: the named case fails on each
+const SOURCE = readFileSync(new URL("rl_page_state.js", import.meta.url), "utf8"), requireHere = createRequire(import.meta.url);
+
+// rl_page_state.js with `from` (it stands in it once) replaced, loaded on the same rl_wire.js, rl_session.js and rl_restore.js.
+function changedCore(from, to) {
+  assert.equal(SOURCE.split(from).length, 2, `once in rl_page_state.js: ${from}`);
+  const module = {exports: null};
+  new Function("module", "require", SOURCE.replace(from, () => to))(module, requireHere);
+  return module.exports;
+}
+
+const CHANGED = [
+  {what: "the button does not ask for a backup", noticedBy: NO_BACKUP, how: (err) => err.actual.ok === false && !err.actual.blocked,
+    from: '[s.backup === "proven", BACKUP_SENTENCE[s.backup]], [s.restore.confirmed, CONFIRM_RISK]]', to: "[s.restore.confirmed, CONFIRM_RISK]]"},
+  {what: "a begun way back says that the scope has the original firmware", noticedBy: BOOT_CUT(0x2000), how: (err) => err.actual === ORIGINAL_FIRMWARE,
+    from: ' && !this.state.restore.begun ? ORIGINAL_FIRMWARE', to: " ? ORIGINAL_FIRMWARE"},
+];
+// `how(err)`: the assert that fails is the one of the changed behaviour.
+for (const {what, noticedBy, how, from, to} of CHANGED) {
+  test(`restore, a changed page: ${what}: the case "${noticedBy}" fails`, async () => {
+    await assert.rejects(CASES[noticedBy](changedCore(from, to)), (err) => err instanceof assert.AssertionError && how(err));
+  });
+}
+test("restore, a changed page: a copy whose behaviour is the same passes its case", () => CASES[NO_BACKUP](changedCore("const NOT_BEGUN = ", "const NOT_BEGUN  = ")));
