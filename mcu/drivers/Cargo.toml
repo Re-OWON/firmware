@@ -14,13 +14,12 @@ usb-device = { workspace = true, optional = true }
 # the app and the bootloader take the same copy (`mcu/fw/Cargo.toml` says what it changes)
 usbmsc = { path = "../usbmsc", features = ["scsi", "bbb"], optional = true }
 fat = { path = "../fat", optional = true }
-sessionguard = { path = "../sessionguard", optional = true }   # the stale-mount rule (two flags), host-tested
 
 [features]
 # `msc`: the SPI0 user drive as a USB disk.
 mass-storage = ["dep:usb-device", "dep:usbmsc"]
 # `msc` refuses PC writes that would damage SYSTEM/TABLE.BIN or that come from a stale mount.
-table-guard = ["mass-storage", "dep:fat", "dep:sessionguard"]
+table-guard = ["mass-storage", "dep:fat"]
 # The host doubles (`clock::host`, ..) for the tests of other crates: enable from host dev-dependencies only;
 # a chip build with it does not compile.
 test-support = []

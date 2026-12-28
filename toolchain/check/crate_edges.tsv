@@ -24,7 +24,6 @@ console	ui	dep
 dmm	scope-core	dep
 drivers	crc32	dep
 drivers	fat	dep
-drivers	sessionguard	dep
 drivers	usbmsc	dep
 dump-collect	fpgamap	dep
 dump-collect	scope-core	dep
@@ -59,7 +58,6 @@ fw	fpgamap	dep
 fw	memmove	dep
 fw	scope-core	dep
 fw	scpi	dep
-fw	sessionguard	dep
 fw	settings	dep
 fw	ui	dep
 fw	usbd	dep

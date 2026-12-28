@@ -30,7 +30,6 @@ usbd-serial = "0.2.2"
 # CDB bit; upstream drops it) + the status of a refused WRITE with its last data packet. The bootloader (boot/Cargo.toml) and the usbd
 # tests take the same crate.
 usbmsc = { path = "../usbmsc", features = ["scsi", "bbb"] }
-sessionguard = { path = "../sessionguard" }   # the stale-mount rule (two flags), host-tested
 scpi = { path = "../scpi" }
 usbtmc = { path = "../usbtmc" }
 memmove = { path = "../memmove" }   # memmove and its ARM ABI names (the strong symbols; fast flash by the module `hot`)
