@@ -1,8 +1,8 @@
 /* RAM loader. It runs from RAM: a starter places the whole image at its link address, checks the
    CRC-32 and branches to link_addr + entry_offset. The workspace .cargo/config passes -Tramloader.x (the script built from this file);
    this crate has no cortex-m-rt, so the file is its own. build.rs writes the final script into
-   OUT_DIR and fills each @NAME@: @VERSION@ from src/start.rs (LOADER_VERSION), the others from
-   the constants of the same name in ramloader/src/image_header.rs. */
+   OUT_DIR and fills each @NAME@: @VERSION@ from LOADER_VERSION, the others from the constants of the same name,
+   all in ramloader/src/image_header.rs. */
 MEMORY
 {
   /* Image region: header, vectors, code and data, the loaded bytes. The RAM map is in ramloader/README.md. */
@@ -34,7 +34,7 @@ SECTIONS
   } > RAM
   /* The 96 bytes between the header and the vectors (128-byte aligned) are in the image anyway: they
      hold the routines named here, `__aeabi_llsl`, `__aeabi_llsr` (compiler_builtins, 44 each) and
-     `__aeabi_memclr` (mem.rs, 8) = 96 bytes. The ASSERT below refuses a set that is not exactly the
+     `__aeabi_memclr` (crate memloops, 8) = 96 bytes. The ASSERT below refuses a set that is not exactly the
      gap: a name that stops matching leaves the gap empty, a set that is too big moves the vectors. */
   .gap_code ORIGIN(RAM) + 32 : { *(.text.__aeabi_llsl .text.__aeabi_llsr .text.__aeabi_memclr) } > RAM
   /* The loader's own vector table; VTOR points here (src/start.rs). Aligned to 128 bytes, the

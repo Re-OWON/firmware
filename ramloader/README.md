@@ -3,14 +3,15 @@
 A program that runs from RAM with its own USB serial port and reads, checks and writes the flash areas
 of the unit on the request of a host.
 It is a workspace of its own beside `mcu/`: own `Cargo.toml`, `Cargo.lock`, toolchain file and target directory. It uses
-no code of the app or of the bootloader; the direct dependencies are `gd32f3` and `cortex-m`. Where it must agree with
+no code of the app, and of the bootloader only the memory functions (crate `../mcu/memloops`, no dependency of its own);
+the other direct dependencies are `gd32f3` and `cortex-m`. Where it must agree with
 them (flash map, app record, FPGA header, CRC-32, battery floor, image header) it holds its own copy, and the host tests
 of `../mcu/loader-agreement` compare each copy with the original.
 The library half has no hardware: `no_std`, no allocation, `forbid(unsafe_code)`. The binary half is the start-up code,
 the chip and the USB port; the image starts with the header of `src/image_header.rs`. Which file is in which half: "Code".
-The binary also holds the memory functions (`src/mem.rs`: `memcpy`, `memmove`, `memset`, `memcmp`, the ARM
+The binary also holds the memory functions (crate `memloops`: `memcpy`, `memmove`, `memset`, `memcmp`, the ARM
 `__aeabi_*` names), short volatile loops in place of the 2.4 KB of `compiler_builtins`; their host tests are
-`tests/mem.rs`.
+in that crate.
 `src/cdc.rs` is a USB serial device for the loader: endpoint 0 and one CDC-ACM function, every descriptor in the one
 table of `src/cdc/descriptors.rs`. It has no data buffer: a received packet stays in its endpoint (NAK) until `read` takes
 it. A request it does not know is refused with STALL. `src/usb.rs` below it drives the chip's USB block by polling, with
@@ -61,9 +62,9 @@ read are both found, and one byte per read gives the same replies as one read.
 
 A false frame with a long length field would hold the bytes of the next frame until its own end. Two
 things end the wait:
-- the loader calls `Link::idle` when no byte has arrived for `IDLE_MS` (100 ms) while a frame is
-  incomplete: the first held byte is dropped and the rest searched again, which finds a real frame
-  held behind it;
+- the loader calls `Link::idle` after every `IDLE_MS` (100 ms) without a byte. Held bytes are then
+  an incomplete frame (a complete one is answered at once): the first held byte is dropped and the
+  rest searched again, which finds a real frame held behind it. With no byte held it does nothing;
 - the port was closed or reopened (`Link::reset`): the held bytes are forgotten.
 
 Host rules that follow: send every frame in one write or in writes less than 100 ms apart; if no reply
@@ -120,8 +121,9 @@ repeats what the whole stream is (area, stream start, total length, total CRC-32
 stream is told apart. A stream covers the area bytes `[start, start + total_length)`, so it need not begin
 at 0: a part of the drive can be written. `offset` counts from `start`; `offset + data length` must not
 pass `total_length`, and `start + total_length` must not overflow the area address space. `flags` bit 0 is
-the unfreeze flag the host sets to write the frozen FPGA slot B; it is ignored on every other area and no
-other bit is allowed (`BadPayload`). The host sends the pieces of a stream in order from offset 0; a piece
+the unfreeze flag the host sets to write the frozen FPGA slot B; it is ignored on every other area. Bit 1 is the
+original flag: the stream is a part of the unit's own backup of the original firmware ("Way back" below). A WRITE
+needs a CHECK with the same flag, no piece changes it, and on DRIVE and FPGA_B it is refused (`ReadOnly`). No other bit is allowed (`BadPayload`). The host sends the pieces of a stream in order from offset 0; a piece
 that is not the next one is refused with `BadOffset` (detail = the offset expected) and changes nothing. The
 reply to a piece is the **progress**: next_offset u32 (where the next piece must start, counted from
 `start`), stage u8 (0 more, 1 done).
@@ -163,7 +165,7 @@ The rules:
   its CHECK: a second WRITE of the same stream needs its own CHECK first (no CHECK outlives a WRITE).
 - CHECK streams the whole range once, computes its CRC-32 and compares it to `total_crc` (`CrcMismatch`);
   it writes nothing. For an APP stream it checks the image form (stack pointer, reset vector, length) and
-  for an FPGA stream the image header; it records, per erase unit, whether that unit already equals the
+  for an FPGA stream the image header (not with the original flag); it records, per erase unit, whether that unit already equals the
   flash, so WRITE can skip it.
 - A re-flash of the same image touches no flash: when every unit already equals the flash **and** the
   validity mark is already valid for this very length and CRC (APP, the record's magic, length and CRC;
@@ -226,6 +228,47 @@ COMMIT replaces it ("Over the original bootloader" below).
 - While no bootloader starts (page 0 starts the app itself, or is erased) and the app is valid, a WRITE of the APP is
   `NotReady`: a cut in it would leave nothing that starts. COMMIT first. With an invalid app the WRITE passes.
 
+**Way back** (`src/engine/stream.rs`). The original firmware returns as three CHECK and WRITE streams with the
+original flag, in this order; each is cut from the backup of that same unit, and the loader holds no byte of it.
+
+| | stream | area, start, length | written last |
+|---|---|---|---|
+| 1 | image of FPGA slot A | FPGA_A, 0, the image | its first bytes (block 0 is erased first) |
+| 2 | app | APP, 0x6800 (= 0x0800C800), up to our record at 0x0807CFF0 | its stack pointer, then its reset vector |
+| 3 | bootloader and all below the app | BOOT, 0, 0xC800 exactly | page 0, its reset vector last |
+
+- Stream 1 has no header of ours, so its form is not checked: a wrong image costs a slot the loader writes again.
+- Stream 2 goes behind a bootloader only (`NotReady` while page 0 starts our app itself). Our record is erased first and
+  stays erased: the 16 bytes at 0x0807CFF0 are not restored, also when a backup holds bytes there. The first page is
+  always written. Its vectors must be those of an app at 0x0800C800 (`NotReady`).
+- Stream 3 is the backup from the flash base to the app, the bytes behind the code included. Any other start or length
+  is `OutOfRange`. Its first 0x8004 bytes must have the CRC-32 of the one known original bootloader, else the CHECK
+  ends with `CrcMismatch` (detail = the CRC-32 found). Its WRITE is `NotReady` unless a WRITE of stream 2 has finished
+  since this loader started and no APP write erased anything since, and while another area is unfinished; it is
+  `ImageChanged` when the loader's code is not the one of its start. The host therefore always sends 1, 2, 3.
+- The WRITE of stream 3 first gives page 0 the start code of the original app (`app_start`, as COMMIT does over the
+  original bootloader). Then each page that differs is written: below 0x08006000 through `swap` (compared at once), up to
+  0x0800C800 as a page of the app area. Then the whole range is read back with the new page 0 from RAM, and page 0 is
+  written last. A fault leaves the start code (after a failed last page 0 it is written again), BOOT `unfinished`, and
+  the same CHECK and WRITE can be sent again.
+- A stream whose bytes are all in the flash already writes nothing and passes on any layout. So after a power cut
+  anywhere the host starts the loader again and sends 1, 2, 3 once more: what is there costs no write, the rest is done.
+
+What a power cut leaves:
+
+| cut in | a reset starts |
+|---|---|
+| stream 1 | our bootloader and our app; slot A has no image until the stream is sent again |
+| stream 2 | our bootloader, which finds no app and waits |
+| stream 3, before the first erase | our bootloader, which finds no app and waits |
+| stream 3, from the first erase of page 0 until the reset vector of the start code is written (1 erase and 15 words) | nothing |
+| stream 3, while the pages behind page 0 are written and read back | the original app, by the start code |
+| stream 3, from the second erase of page 0 until its reset vector is written (1 erase and at most 512 words) | nothing |
+| after stream 3 | the original bootloader |
+
+In the two spans without a start the unit needs the loader started again (the same three streams); they are the
+two spans of a COMMIT.
+
 **phase** (STATUS): 0 idle, 1 a CHECK or BOOT stream is open, 2 a CHECK passed, 3 a WRITE is running, 4 the BOOT
 image is whole in RAM and confirmed (COMMIT may follow).
 
@@ -269,7 +312,7 @@ Library (`src/lib.rs`), host-tested. Files are below `src/`.
 | `areas.rs` | wire area to flash area, and the table HELLO lists |
 | `fpga_image.rs` | the FPGA flash: `BLOCK`, `SLOT_A_END`, `SLOT_B`, `erase_ok`, `program_ok`, `is_own_image` |
 | `formats.rs` | what the flash holds: app record (`APP_MAGIC`, `valid_app`), marker of our bootloader (`BOOT_MARKER`), `is_ours` |
-| `image_header.rs` | header of the loader image and its RAM: `MAGIC`, `FORMAT`, `LEN`, `LINK_ADDR`, `MAX_LEN`, `WORK`; `build.rs` puts them into the link script |
+| `image_header.rs` | header of the loader image and its RAM: `MAGIC`, `FORMAT`, `LOADER_VERSION`, `LEN`, `LINK_ADDR`, `MAX_LEN`, `WORK`; `build.rs` puts them into the link script |
 | `bootwrite.rs`, `swap.rs` | bootloader write: `BOOTLOADER_MAX`, `BOOT_BUFFER`, `loader_boot_writable`; the order of the page writes |
 | `engine/mod.rs`, `engine/stream.rs`, `engine/commit.rs`, `engine/image.rs` | every command: the gates, CHECK and WRITE, BOOT and COMMIT, IMAGE |
 | `engine/device.rs` | the traits the engine runs over (`Memories`, `Environment`, `Crc32Stream`) |
@@ -282,15 +325,14 @@ Binary (`src/main.rs`), the only code that touches the chip:
 
 | file | what |
 |---|---|
-| `start.rs` | vector table, start-up, `LOADER_VERSION` |
+| `start.rs` | vector table, start-up |
 | `run.rs`, `run/usb_registers.rs` | bring-up and run loop; access to the USB block |
 | `chip.rs` | internal flash, SPI flashes, battery and CRC unit behind the traits of the engine |
 | `gpio.rs`, `clock.rs`, `spi.rs`, `fmc.rs`, `adc.rs` | the registers of one block each |
-| `mem.rs` | the memory functions |
 
 The loader's main loop: for every received byte `link.push(byte)` and `while let Some(reply) =
-link.serve(&mut chip, &mut handler) { send(reply) }` (`Link::receive` does it for a slice); every 10 ms or
-so, if a frame is incomplete and no byte came for `IDLE_MS`, `link.idle(...)`; on a closed port
+link.serve(&mut chip, &mut handler) { send(reply) }` (`Link::receive` does it for a slice); after every
+`IDLE_MS` without a byte `link.idle(...)`, which changes nothing when no byte is held; on a closed port
 `link.reset()`.
 
 ## RAM map

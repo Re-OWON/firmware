@@ -1,5 +1,5 @@
 //! The flash and chip hardware behind the RAM loader's write engine on the GD32F303, as one `Chips`
-//! struct for the engine's `Memories`, `Environment` and `Crc32Stream` traits: the internal flash
+//! struct for the engine's `Memories`, `Environment` and `BootParts` traits: the internal flash
 //! (read, page erase and word program through the FMC, and the CRC unit), the user drive on SPI0,
 //! the FPGA configuration flash on SPI1, the battery ADC and the layout check.
 //!
@@ -14,8 +14,8 @@ use crate::fmc::{BUSY_TIMEOUT_MS, Fmc};
 use crate::spi::{FpgaBus, SpiBus};
 use gd32f3::gd32f303 as pac;
 use ramloader::bootwrite::{BOOT_BUFFER, BOOTLOADER_MAX, loader_boot_writable};
-use ramloader::crc::{Crc, CrcUnit};
-use ramloader::engine::{BootParts, Crc32Stream, Environment, Memories};
+use ramloader::crc::CrcUnit;
+use ramloader::engine::{BootParts, Environment, Memories};
 use ramloader::flash::{BootFlash, FlashFault, ReadFault};
 use ramloader::formats;
 use ramloader::layout::{self, Space};
@@ -24,8 +24,7 @@ use ramloader::spi_flash::{Drive, FpgaFlash};
 /// Chip identifier reported in HELLO: the DBGMCU IDCODE register.
 const DBGMCU_IDCODE: *const u32 = 0xE004_2000 as *const u32;
 
-/// `BUSY_TIMEOUT_MS` in cycles of the core clock. On the 8 MHz of a failed crystal it is 15 s,
-/// still inside the 19 s of the watchdog.
+/// `BUSY_TIMEOUT_MS` in cycles of the core clock.
 const BUSY_TIMEOUT_CYCLES: u32 = BUSY_TIMEOUT_MS * CYCLES_PER_MS;
 
 /// The RAM for a whole new bootloader.
@@ -52,7 +51,7 @@ impl Internal {
 
     /// Wait for the FMC operation, kicking the watchdog on every poll, then lock again and report
     /// the result. A page erase can take up to ~800 ms while the watchdog needs a kick within
-    /// ~100 ms, so unlike the bootloader's `finish` this one kicks in the busy loop.
+    /// ~100 ms.
     fn finish(&mut self) -> Result<(), FlashFault> {
         let start = self.clock.now_cycles();
         let mut status = self.fmc.status();
@@ -67,22 +66,30 @@ impl Internal {
         Ok(())
     }
 
-    fn erase_page(&mut self, address: u32) -> Result<(), FlashFault> {
-        if !layout::loader_app_writable(address) {
+    /// Erase the page at `page` if `writable` allows it. The two guards are
+    /// `layout::loader_app_writable` (the engine) and `loader_boot_writable` (`swap`).
+    fn erase_guarded(&mut self, page: u32, writable: fn(u32) -> bool) -> Result<(), FlashFault> {
+        if !writable(page) {
             return Err(FlashFault);
         }
         self.clock.kick();
         self.fmc.open();
-        self.fmc.start_erase(address);
+        self.fmc.start_erase(page);
         self.finish()
     }
 
-    fn program_word(&mut self, address: u32, word: u32) -> Result<(), FlashFault> {
-        if !layout::loader_app_writable(address) {
+    /// Program one erased word at `address` if `writable` allows it.
+    fn program_guarded(
+        &mut self,
+        address: u32,
+        word: u32,
+        writable: fn(u32) -> bool,
+    ) -> Result<(), FlashFault> {
+        if !writable(address) {
             return Err(FlashFault);
         }
         self.fmc.open();
-        // SAFETY: a word start inside the app range, checked by `loader_app_writable` above.
+        // SAFETY: a word start in flash that the loader may change, checked by `writable` above.
         unsafe { self.fmc.program(address, word) };
         self.finish()
     }
@@ -105,24 +112,11 @@ impl BootFlash for Internal {
     }
 
     fn erase(&mut self, page: u32) -> Result<(), FlashFault> {
-        if !loader_boot_writable(page) {
-            return Err(FlashFault);
-        }
-        self.clock.kick();
-        self.fmc.open();
-        self.fmc.start_erase(page);
-        self.finish()
+        self.erase_guarded(page, loader_boot_writable)
     }
 
     fn program(&mut self, address: u32, word: u32) -> Result<(), FlashFault> {
-        if !loader_boot_writable(address) {
-            return Err(FlashFault);
-        }
-        self.fmc.open();
-        // SAFETY: a word start inside the bootloader's pages, checked by `loader_boot_writable`
-        // above.
-        unsafe { self.fmc.program(address, word) };
-        self.finish()
+        self.program_guarded(address, word, loader_boot_writable)
     }
 
     fn kick(&mut self) {
@@ -149,7 +143,6 @@ impl CrcUnit for Internal {
 /// ADC are `Option`: a missing chip answers `FlashFault` or no battery reading, never a panic.
 pub struct Chips<'a> {
     internal: Internal,
-    crc_run: Option<Crc>,
     drive: Option<Drive<SpiBus>>,
     fpga: FpgaFlash<SpiBus, FpgaBus>,
     adc: Option<BatteryAdc>,
@@ -168,7 +161,6 @@ impl<'a> Chips<'a> {
     ) -> Chips<'a> {
         Chips {
             internal,
-            crc_run: None,
             drive,
             fpga,
             adc,
@@ -195,10 +187,9 @@ impl Memories for Chips<'_> {
         result.map_err(|FlashFault| ReadFault { address: addr })
     }
 
-    fn erase(&mut self, space: Space, addr: u32, _unit: u32) -> Result<(), FlashFault> {
+    fn erase(&mut self, space: Space, addr: u32) -> Result<(), FlashFault> {
         match space {
-            // The address guard is inside `erase_page`.
-            Space::Internal => self.internal.erase_page(addr),
+            Space::Internal => self.internal.erase_guarded(addr, layout::loader_app_writable),
             Space::Spi0 => self.drive.as_mut().ok_or(FlashFault)?.erase_sector(addr),
             Space::Spi1 => self.fpga.erase_block(addr),
         }
@@ -212,7 +203,7 @@ impl Memories for Chips<'_> {
                     return Err(FlashFault);
                 }
                 let word = u32::from_le_bytes([data[0], data[1], data[2], data[3]]);
-                self.internal.program_word(addr, word)
+                self.internal.program_guarded(addr, word, layout::loader_app_writable)
             }
             Space::Spi0 => self.drive.as_mut().ok_or(FlashFault)?.program_page(addr, data),
             Space::Spi1 => self.fpga.program_page(addr, data),
@@ -256,29 +247,5 @@ impl Environment for Chips<'_> {
 
     fn is_ours(&mut self) -> bool {
         formats::is_ours(&self.internal)
-    }
-}
-
-impl Crc32Stream for Chips<'_> {
-    fn crc_begin(&mut self) {
-        self.crc_run = Some(Crc::start(&mut self.internal));
-    }
-
-    fn crc_feed(&mut self, bytes: &[u8]) {
-        if let Some(crc) = self.crc_run.as_mut() {
-            crc.feed(&mut self.internal, bytes);
-        }
-    }
-
-    fn crc_running(&self) -> u32 {
-        // The running value `crc::Crc::so_far` reports: the data register, bit-reversed.
-        !self.internal.crc_state().reverse_bits()
-    }
-
-    fn crc_end(&mut self) -> u32 {
-        match self.crc_run.take() {
-            Some(crc) => crc.finish(&mut self.internal),
-            None => !self.internal.crc_state().reverse_bits(),
-        }
     }
 }

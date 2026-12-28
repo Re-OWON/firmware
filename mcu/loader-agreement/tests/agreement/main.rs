@@ -8,4 +8,3 @@ mod fpga;
 mod header;
 mod layout;
 mod links;
-mod swap;

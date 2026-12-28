@@ -23,7 +23,7 @@ const PAGE: u32 = layout::PAGE;
 const WINDOW: u32 = super::WINDOW as u32;
 
 /// A fresh engine over a ready-to-write double; no backup proof presented yet.
-fn fresh() -> Engine<'static, Fake> {
+pub(super) fn fresh() -> Engine<'static, Fake> {
     Engine::new(Fake::new(), LOADER_IMAGE, Box::leak(Box::new(Scratch::new())))
 }
 
@@ -47,7 +47,7 @@ pub(super) fn prove(eng: &mut Engine<'static, Fake>) {
 }
 
 /// A fresh engine over a ready-to-write double whose backup proof is accepted.
-fn ready() -> Engine<'static, Fake> {
+pub(super) fn ready() -> Engine<'static, Fake> {
     ready_over(Fake::new())
 }
 
@@ -120,7 +120,7 @@ pub(super) fn app_image(len: u32) -> Bytes {
 }
 
 /// A valid FPGA image of `len` bytes (the header passes `is_own_image`).
-fn fpga_image(len: u32) -> Bytes {
+pub(super) fn fpga_image(len: u32) -> Bytes {
     let mut img = pattern(len);
     img[0x20..0x24].copy_from_slice(&[0xCC, 0x55, 0xAA, 0x33]);
     img[0x38..0x3C].copy_from_slice(&[0xC3, 0, 0, 6]);
@@ -1060,10 +1060,12 @@ fn a_lost_link_mid_fpga_a_write_keeps_the_ram_and_status_names_the_area_then_the
 // map, so it writes the exact bytes), and the engine answers RESET/OFF directly (no
 // `take_pending`).
 
-/// A fresh engine over a double whose layout is NOT ours (writes forbidden, everything read-only).
-fn fresh_not_ours() -> Engine<'static, Fake> {
+/// A fresh engine over a double whose layout is NOT ours (writes forbidden, everything read-only):
+/// page 0 erased, so no marker, and no app record.
+pub(super) fn fresh_not_ours() -> Engine<'static, Fake> {
     let mut device = Fake::new();
-    device.ours = false;
+    device.set_up_erased(layout::FLASH_BASE);
+    let device = device.persisted();
     Engine::new(device, LOADER_IMAGE, Box::leak(Box::new(Scratch::new())))
 }
 
@@ -1113,10 +1115,10 @@ fn hello_reports_our_layout_and_the_passed_ids() {
         panic!("HELLO answers HELLO");
     };
     assert_eq!(hello.protocol, crate::protocol::PROTOCOL_VERSION);
-    assert_eq!(hello.loader_version, super::LOADER_VERSION);
+    assert_eq!(hello.loader_version, crate::image_header::LOADER_VERSION);
     assert_eq!(hello.battery_mv, 4000);
     assert_eq!(hello.chip_id, 0x1234_5678);
-    assert_eq!(hello.jedec_drive, [0xEF, 0x40, 0x18]);
+    assert_eq!(hello.jedec_drive, [0xC8, 0x40, 0x17]);
     assert_eq!(hello.jedec_fpga, [0xC8, 0x40, 0x15]);
     assert_eq!(hello.areas.find(Area::App).unwrap().access, Access::Whole);
 }
@@ -1146,7 +1148,7 @@ fn read_of_the_app_area_returns_flash_bytes() {
     let mut eng = fresh();
     let bytes: Bytes = (0..256u32).map(|n| n as u8).collect();
     let start = areas::geometry(Area::App).start;
-    eng.device_mut().program(Space::Internal, start, &bytes).unwrap();
+    eng.device_mut().set_up_bytes(Space::Internal, start, &bytes).unwrap();
     let range = Range { area: Area::App, offset: 0, length: 256 };
     assert_eq!(eng.handle(Request::Read(range)), Reply::Read(&bytes));
 }
@@ -1156,7 +1158,7 @@ fn read_of_the_drive_returns_drive_bytes() {
     let mut eng = fresh();
     let bytes: Bytes = (0..64u32).map(|n| (n + 4096) as u8).collect();
     let addr = areas::geometry(Area::Drive).start + 4096;
-    eng.device_mut().program(Space::Spi0, addr, &bytes).unwrap();
+    eng.device_mut().set_up_bytes(Space::Spi0, addr, &bytes).unwrap();
     let range = Range { area: Area::Drive, offset: 4096, length: 64 };
     assert_eq!(eng.handle(Request::Read(range)), Reply::Read(&bytes));
 }
@@ -1166,8 +1168,8 @@ fn crc_of_the_internal_area_matches_zlib() {
     let mut eng = fresh();
     let bytes: Bytes = (0..256u32).map(|n| (n * 7) as u8).collect(); // length a multiple of 4
     let start = areas::geometry(Area::Internal).start;
-    eng.device_mut().erase(Space::Internal, start, PAGE).unwrap();
-    eng.device_mut().program(Space::Internal, start, &bytes).unwrap();
+    eng.device_mut().set_up_erased(start);
+    eng.device_mut().set_up_bytes(Space::Internal, start, &bytes).unwrap();
     let range = Range { area: Area::Internal, offset: 0, length: 256 };
     assert_eq!(eng.handle(Request::Crc(range)), Reply::Crc { crc: zlib(&bytes) });
 }
@@ -1177,7 +1179,7 @@ fn crc_of_the_drive_matches_zlib() {
     let mut eng = fresh();
     let bytes: Bytes = (0..1000u32).map(|n| n as u8).collect();
     let start = areas::geometry(Area::Drive).start;
-    eng.device_mut().program(Space::Spi0, start, &bytes).unwrap();
+    eng.device_mut().set_up_bytes(Space::Spi0, start, &bytes).unwrap();
     let range = Range { area: Area::Drive, offset: 0, length: 1000 };
     assert_eq!(eng.handle(Request::Crc(range)), Reply::Crc { crc: zlib(&bytes) });
 }
@@ -1196,7 +1198,7 @@ fn a_fault_in_an_fpga_read_is_answered_with_its_address_by_read_crc_and_check() 
     assert_eq!(eng.handle(Request::Crc(at(0, 0x4000))), fault(2, start + 0x1800));
     let img = fpga_image(0x4000);
     // equal up to the fault, so the compare gets there
-    eng.device_mut().program(Space::Spi1, start, &img).unwrap();
+    eng.device_mut().set_up_bytes(Space::Spi1, start, &img).unwrap();
     let refused = check(&mut eng, Area::FpgaB, 0, &img, zlib(&img)).unwrap_err();
     assert_eq!(refused, (Reason::FlashFault, start + 0x1800));
 }

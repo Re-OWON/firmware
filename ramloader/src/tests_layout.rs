@@ -89,9 +89,16 @@ impl CrcUnit for WithCrc {
 /// Bytes with the length and the CRC-32 of the original bootloader: a pattern whose last word is
 /// solved for that CRC, by running the CRC backwards over one word.
 pub(crate) fn original_bootloader() -> Vec<u8> {
-    let mut code: Vec<u8> = (0..ORIGINAL_CODE_BYTES - 4).map(|at| (at * 31 % 251) as u8).collect();
-    code[..4].copy_from_slice(&0x2000_5000u32.to_le_bytes());
-    code[4..8].copy_from_slice(&(FLASH_BASE + 0x221).to_le_bytes());
+    with_original_crc((0..ORIGINAL_CODE_BYTES - 4).map(|at| (at * 31 % 251) as u8).collect())
+}
+
+/// These bytes, one word short of the original bootloader, with made-up vectors and the word that
+/// gives the whole its CRC-32.
+pub(crate) fn with_original_crc(mut code: Vec<u8>) -> Vec<u8> {
+    assert_eq!(code.len() as u32, ORIGINAL_CODE_BYTES - 4);
+    // Made-up vectors of a program at the flash base: a stack in RAM and a Thumb entry in page 0.
+    code[..4].copy_from_slice(&crate::layout::RAM_END.to_le_bytes());
+    code[4..8].copy_from_slice(&(FLASH_BASE + 0x101).to_le_bytes());
     let mut unit = SoftUnit::new();
     Crc::start(&mut unit).feed(&mut unit, &code);
     let mut state = !ORIGINAL_CODE_CRC;

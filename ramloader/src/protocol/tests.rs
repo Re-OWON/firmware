@@ -269,7 +269,7 @@ fn requests_with_wrong_fields_are_refused_before_use() {
         // an unknown flag bit is a bad value
         (
             Kind::Write.code(),
-            [&[area, 2][..], &le(0), &le(0), &le(10), &le(0), &[1][..]].concat(),
+            [&[area, 4][..], &le(0), &le(0), &le(10), &le(0), &[1][..]].concat(),
             Fault::Value,
         ),
         // a data piece in the wrong area for BOOT

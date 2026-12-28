@@ -11,6 +11,8 @@ pub const LEN: usize = 32;
 pub const MAGIC: u32 = u32::from_le_bytes(*b"RLDR") | 0x8000_0000;
 /// The header format.
 pub const FORMAT: u16 = 1;
+/// Version of the loader, in the header field of that name and in the HELLO reply.
+pub const LOADER_VERSION: u16 = 1;
 /// Where the image is linked: above the statics of the bootloader, below its stack.
 pub const LINK_ADDR: u32 = 0x2000_2000;
 /// Most loaded bytes of an image, header included. Both starters hold this much in one piece, and

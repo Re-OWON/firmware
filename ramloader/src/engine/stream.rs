@@ -6,37 +6,46 @@
 //! - the old validity mark is erased first of all (APP record page, FPGA block 0), so a cut never
 //!   leaves an old valid mark over a half-new image;
 //! - a running CRC per window, recorded by CHECK, is confirmed before the window's erase or
-//!   program,
-//!   so data that differs from the CHECK pass is caught before any flash is touched;
+//!   program, so a window that differs from the CHECK pass is caught before its flash is touched;
 //! - a unit equal to the flash is skipped (APP page by page, drive sector by sector); a 64 KB FPGA
 //!   block is erased only when one of its windows differs, and then all its windows are programmed;
 //! - each erase and each program is retried up to `TRIES` times; a unit that still fails stops the
 //!   stream with `FlashFault` (detail = the address);
 //! - after the last window the whole range is read back and its CRC must equal the stated one; only
-//!   then is the mark written last (APP record, magic last; FPGA block-0 header).
+//!   then is the mark written last (APP record, magic last; FPGA block-0 header; the two vector
+//!   words of an app of the original layout, whose first page is always written; page 0 of the
+//!   original bootloader, which starts the original app until then).
 
 use super::{
-    CHUNK, Checked, Device, Engine, HEADER_BYTES, Refuse, Shape, Stream, TRIES, WINDOW, WindowBits,
+    CHUNK, Checked, Device, Engine, HEADER_BYTES, Refuse, Shape, Stream, TRIES, WINDOW, Windows,
     commit::{BootImage, bootloader_starts},
     read_len, refuse, write_refusal,
 };
-use crate::areas::{self, Geo};
+use crate::app_start::{self, ORIGINAL_APP_BASE};
+use crate::areas;
+use crate::crc::Crc;
 use crate::formats;
 use crate::fpga_image as image;
 use crate::layout::{self, Grant, Rule, Space};
-use crate::protocol::{Area, Chunk, Phase, Progress, Reason, Reply, Stage, UNFREEZE};
+use crate::protocol::{Area, Chunk, ORIGINAL, Progress, Reason, Reply, Stage, UNFREEZE};
 use crate::spi_flash::chip_answers;
+use crate::swap;
+use core::ops::Range;
+
+/// The stack pointer and the reset vector at the start of an app.
+const VECTOR_BYTES: usize = 8;
+/// The original bootloader with all that the original layout holds below its app: the stream of
+/// it is the unit's backup from the flash base on.
+const ORIGINAL_BOOT_BYTES: u32 = ORIGINAL_APP_BASE - layout::FLASH_BASE;
+/// A page of the internal flash in the window buffer; page 0 of the original bootloader waits in
+/// the second one.
+const PAGE: usize = layout::PAGE as usize;
 
 /// Retry an erase up to `TRIES` times; the watchdog is kicked before each try.
-fn erase_tries<D: Device>(
-    device: &mut D,
-    space: Space,
-    addr: u32,
-    unit: u32,
-) -> Result<(), Refuse> {
+fn erase_tries<D: Device>(device: &mut D, space: Space, addr: u32) -> Result<(), Refuse> {
     for _ in 0..TRIES {
         device.kick();
-        if device.erase(space, addr, unit).is_ok() {
+        if device.erase(space, addr).is_ok() {
             return Ok(());
         }
     }
@@ -72,8 +81,52 @@ fn progress(writing: bool, next: u32, stage: Stage) -> Reply<'static> {
     if writing { Reply::Write(p) } else { Reply::Check(p) }
 }
 
+impl Stream {
+    /// The flash address of the current window.
+    fn window_addr(&self) -> u32 {
+        self.spec.start + self.start + self.window_from
+    }
+
+    /// The current window's place in the tables of `Windows`.
+    fn window_index(&self) -> usize {
+        ((self.start + self.window_from) / self.shape.step()) as usize
+    }
+
+    /// The piece continues this stream: the same kind, the same stream, the next offset, and no
+    /// byte behind the stated length.
+    fn takes(&self, chunk: &Chunk<'_>, writing: bool) -> Result<(), Refuse> {
+        if self.writing != writing {
+            return Err(refuse(Reason::WrongPhase, 0));
+        }
+        let same = self.area == chunk.area
+            && self.original == (chunk.flags & ORIGINAL != 0)
+            && (self.start, self.length, self.crc)
+                == (chunk.start, chunk.total_length, chunk.total_crc);
+        if !same || chunk.offset != self.consumed {
+            return Err(refuse(Reason::BadOffset, self.consumed));
+        }
+        if chunk.data.len() as u32 > self.length - self.consumed {
+            return Err(refuse(Reason::BadPayload, 0));
+        }
+        Ok(())
+    }
+
+    /// Where the code of the original bootloader ends in the current window, if it does: a word
+    /// into a page.
+    fn original_code_end(&self) -> Option<usize> {
+        let end = formats::ORIGINAL_CODE_BYTES.checked_sub(self.window_from)?;
+        (self.shape == Shape::OriginalBoot && end < layout::PAGE).then_some(end as usize)
+    }
+}
+
 impl<'a, D: Device> Engine<'a, D> {
     /// One piece of a CHECK (`writing` false) or WRITE (`writing` true) stream.
+    ///
+    /// The open stream is taken out of the engine here and put back only when it goes on: a piece
+    /// that does not continue it is refused with the stream as it was (the host resyncs at the
+    /// offset of the `BadOffset` reply), and every error after a byte was taken (a flash fault, a
+    /// window that differs from the CHECK pass) ends the stream. A continuing piece then gets
+    /// `WrongPhase` and a fresh CHECK or WRITE starts clean.
     pub(super) fn piece(
         &mut self,
         chunk: Chunk<'_>,
@@ -84,39 +137,56 @@ impl<'a, D: Device> Engine<'a, D> {
             return Err(refuse(Reason::WrongPhase, 0));
         }
         if chunk.offset == 0 {
-            self.open(&chunk, writing)?;
+            self.stream = Some(self.open(&chunk, writing)?);
         }
-        self.feed(&chunk)
+        let Some(mut stream) = self.stream.take() else {
+            return Err(refuse(Reason::WrongPhase, 0));
+        };
+        if let Err(refusal) = stream.takes(&chunk, writing) {
+            self.stream = Some(stream);
+            return Err(refusal);
+        }
+        self.feed(&mut stream, chunk.data)?;
+        if stream.consumed == stream.length {
+            return self.finish(&stream);
+        }
+        let reply = progress(writing, stream.consumed, Stage::More);
+        self.stream = Some(stream);
+        Ok(reply)
     }
 
     /// Open a new stream at offset 0: classify the area, check bounds and, for a WRITE, the whole
     /// gate (a passed CHECK of the same stream, the battery, the proof, the ids, a quiet bus and
     /// the area's write permission).
-    fn open(&mut self, chunk: &Chunk<'_>, writing: bool) -> Result<(), Refuse> {
+    fn open(&mut self, chunk: &Chunk<'_>, writing: bool) -> Result<Stream, Refuse> {
         let flash = match areas::flash_area(chunk.area) {
             Some(flash) => flash,
             // the whole internal flash is read only
             None => return Err(refuse(Reason::ReadOnly, 0)),
         };
-        let shape = match flash {
-            layout::Area::App => Shape::App,
-            layout::Area::Drive => Shape::Drive,
-            layout::Area::FpgaA | layout::Area::FpgaB => Shape::Fpga,
-            // the bootloader has its own two commands; every other area is read only
-            layout::Area::Boot => return Err(refuse(Reason::NotReady, 0)),
+        // a part of the original firmware is its bootloader, its app or the image of FPGA slot A
+        let original = chunk.flags & ORIGINAL != 0;
+        let shape = match (flash, original) {
+            (layout::Area::App, false) => Shape::App,
+            (layout::Area::App, true) => Shape::OriginalApp,
+            (layout::Area::Drive, false) => Shape::Drive,
+            (layout::Area::FpgaA, _) | (layout::Area::FpgaB, false) => Shape::Fpga,
+            (layout::Area::Boot, true) => Shape::OriginalBoot,
+            // our bootloader has its own two commands; every other area is read only
+            (layout::Area::Boot, false) => return Err(refuse(Reason::NotReady, 0)),
             _ => return Err(refuse(Reason::ReadOnly, 0)),
         };
         let spec = areas::geometry(chunk.area);
         let start = chunk.start;
         let length = chunk.total_length;
-        self.bounds(shape, spec.size, start, length)?;
+        bounds(shape, spec.size, start, length)?;
         let grant = Grant { ours: self.ours(), unfreeze: chunk.flags & UNFREEZE != 0 };
         let equal_image = if writing {
-            self.write_gate(chunk, flash, spec, shape, grant)?;
+            let equal_image = self.write_gate(chunk, flash, shape, grant)?;
             // A WRITE consumes its CHECK: a second WRITE needs its own CHECK, so the README's
             // "the host checks, then writes" holds without exception (no CHECK outlives a WRITE).
             self.checked = None;
-            self.equal_image(shape, start, length, chunk.total_crc)?
+            equal_image
         } else {
             // CHECK writes nothing, but it precedes a WRITE: refuse a read-only area outright, and
             // forget any earlier passed CHECK (a WRITE must follow its own CHECK).
@@ -124,13 +194,11 @@ impl<'a, D: Device> Engine<'a, D> {
                 return Err(refuse(Reason::ReadOnly, 0));
             }
             self.checked = None;
-            self.equal = WindowBits::new();
+            self.scratch.windows.forget_equal();
             false
         };
         self.boot.end_stream();
-        self.device.crc_begin();
-        self.phase = if writing { Phase::Writing } else { Phase::Checking };
-        self.stream = Some(Stream {
+        Ok(Stream {
             writing,
             shape,
             area: chunk.area,
@@ -138,65 +206,52 @@ impl<'a, D: Device> Engine<'a, D> {
             start,
             length,
             crc: chunk.total_crc,
+            running: Crc::start(self.device.boot_parts().0),
             consumed: 0,
             filled: 0,
             window_from: 0,
-            mark_erased: false,
             block_erased: false,
             equal_image,
+            original,
             header: [0; HEADER_BYTES],
-        });
-        Ok(())
+        })
     }
 
     /// A WRITE is a no-op when every unit already equals the flash and the validity mark is valid
     /// for this very length and CRC: then nothing is erased or programmed and the mark stays in
-    /// place. For an APP image the reader of `formats` is the judge (the record's magic, length and
-    /// CRC); for an FPGA image the header is among the compared bytes, so a fully-equal image is
-    /// enough. A drive has no mark and skips its equal sectors one by one, so it never needs this.
-    fn equal_image(
-        &mut self,
-        shape: Shape,
-        start: u32,
-        length: u32,
-        crc: u32,
-    ) -> Result<bool, Refuse> {
-        if !all_equal(&self.equal, start, length, shape.step()) {
-            return Ok(false);
-        }
-        match shape {
-            Shape::App => {
-                let mut rec = [0u8; 12];
-                self.device.read(Space::Internal, layout::RECORD, &mut rec)?;
-                let magic = u32::from_le_bytes([rec[0], rec[1], rec[2], rec[3]]);
-                let len = u32::from_le_bytes([rec[4], rec[5], rec[6], rec[7]]);
-                let stored = u32::from_le_bytes([rec[8], rec[9], rec[10], rec[11]]);
-                Ok(magic == formats::APP_MAGIC && len == length && stored == crc)
+    /// place. For an APP image the record must name this length and CRC under its magic (the
+    /// record as `formats` reads it); for an FPGA image the header is among the compared bytes, so
+    /// a fully-equal image is enough, as are the vectors of an app of the original layout, which
+    /// has no record of ours beside it, and page 0 of the original bootloader. A drive has no mark
+    /// and skips its equal sectors one by one, so it never needs this.
+    fn equal_image(&mut self, shape: Shape, start: u32, length: u32, crc: u32) -> bool {
+        all_equal(&self.scratch.windows, start, length, shape.step())
+            && match shape {
+                Shape::App => self.record_names(length, crc),
+                Shape::OriginalApp => self.record()[0] != formats::APP_MAGIC,
+                Shape::Fpga | Shape::OriginalBoot => true,
+                Shape::Drive => false,
             }
-            Shape::Fpga => Ok(true),
-            Shape::Drive => Ok(false),
-        }
     }
 
-    /// The stream covers `[start, start + length)` of the area and respects the shape's alignment.
-    fn bounds(&self, shape: Shape, size: u32, start: u32, length: u32) -> Result<(), Refuse> {
-        let fits = length > 0 && start.checked_add(length).is_some_and(|end| end <= size);
-        let aligned = match shape {
-            Shape::App => start == 0 && (8..=layout::APP_MAX).contains(&length),
-            Shape::Fpga => start == 0 && length >= HEADER_BYTES as u32,
-            Shape::Drive => start.is_multiple_of(layout::DRIVE_SECTOR),
-        };
-        if fits && aligned { Ok(()) } else { Err(refuse(Reason::OutOfRange, 0)) }
+    /// The app record in the flash is the mark of an image of this length and CRC.
+    fn record_names(&mut self, length: u32, crc: u32) -> bool {
+        self.record() == [formats::APP_MAGIC, length, crc]
     }
 
+    fn record(&mut self) -> [u32; 3] {
+        formats::record(self.device.boot_parts().0)
+    }
+
+    /// The gate of a WRITE; `Ok` tells whether the image is in the flash already (`equal_image`).
     fn write_gate(
         &mut self,
         chunk: &Chunk<'_>,
         flash: layout::Area,
-        spec: Geo,
         shape: Shape,
         grant: Grant,
-    ) -> Result<(), Refuse> {
+    ) -> Result<bool, Refuse> {
+        let spec = areas::geometry(chunk.area);
         let (start, length) = (chunk.start, chunk.total_length);
         // a CHECK of the same stream must have passed in this session
         match self.checked {
@@ -204,19 +259,28 @@ impl<'a, D: Device> Engine<'a, D> {
                 if c.area == chunk.area
                     && c.start == start
                     && c.length == length
-                    && c.crc == chunk.total_crc => {}
+                    && c.crc == chunk.total_crc
+                    && c.original == (chunk.flags & ORIGINAL != 0) => {}
             _ => return Err(refuse(Reason::NotChecked, 0)),
         }
+        let equal = self.equal_image(shape, start, length, chunk.total_crc);
         self.battery_ok()?;
         if !self.proof_ok {
             return Err(refuse(Reason::NotReady, 0));
         }
         // while page 0 starts the app itself, a cut in its write would leave nothing that starts;
-        // an app that is not valid has nothing to lose. The CRC unit is free: a passed CHECK, asked
-        // for above, leaves no stream open
+        // an app that is not valid has nothing to lose, and an app of the original layout is
+        // written behind a bootloader only; the original bootloader brings a page 0 of its own for
+        // the time of its write. The CRC unit is free: this WRITE opens a stream, and the one it
+        // replaces is not continued
         let (chip, _) = self.device.boot_parts();
-        let alone = shape == Shape::App && !bootloader_starts(chip);
-        if alone && formats::valid_app(chip).is_some() {
+        let loses_the_start = match shape {
+            Shape::App => !bootloader_starts(chip) && formats::valid_app(chip).is_some(),
+            // one that is there already is not written and loses nothing
+            Shape::OriginalApp => !equal && !bootloader_starts(chip),
+            Shape::OriginalBoot | Shape::Drive | Shape::Fpga => false,
+        };
+        if loses_the_start {
             return Err(refuse(Reason::NotReady, 0));
         }
         // the chip answers, the bus is quiet, the target flash answers
@@ -228,145 +292,143 @@ impl<'a, D: Device> Engine<'a, D> {
         {
             return Err(refuse(Reason::FlashFault, 0));
         }
-        // the area is writable the way asked (rule, range, unfreeze); start is 0 for APP and FPGA,
-        // so their permission is the whole area / slot, as the engine writes it in units
-        let ok = match shape {
-            Shape::App | Shape::Fpga => layout::erase_ok(flash, 0, spec.size, grant),
-            // a partly covered last sector is erased whole and keeps its old bytes
-            Shape::Drive => {
-                let sectors = length.next_multiple_of(layout::DRIVE_SECTOR);
-                layout::erase_ok(flash, start, sectors, grant)
-            }
-        };
-        if ok { Ok(()) } else { Err(refuse(write_refusal(spec.rule, grant), 0)) }
+        if shape == Shape::OriginalBoot {
+            return self.original_boot_gate().map(|()| equal);
+        }
+        // An image that is in the flash already is not written, so it needs no permission: a way
+        // back that a power cut stopped is repeated from its first stream, whatever layout the cut
+        // left. Else the area is writable the way asked (rule, range, unfreeze); start is 0 for
+        // APP and FPGA, so their permission is the whole area / slot, as the engine writes it
+        let ok = equal
+            || match shape {
+                Shape::App | Shape::OriginalApp | Shape::OriginalBoot | Shape::Fpga => {
+                    layout::erase_ok(flash, 0, spec.size, grant)
+                }
+                // a partly covered last sector is erased whole and keeps its old bytes
+                Shape::Drive => {
+                    let sectors = length.next_multiple_of(layout::DRIVE_SECTOR);
+                    layout::erase_ok(flash, start, sectors, grant)
+                }
+            };
+        if ok { Ok(equal) } else { Err(refuse(write_refusal(spec.rule, grant), 0)) }
     }
 
-    fn feed(&mut self, chunk: &Chunk<'_>) -> Result<Reply<'static>, Refuse> {
-        let (consumed, length, step) = {
-            let s = match &self.stream {
-                Some(s) => s,
-                None => return Err(refuse(Reason::WrongPhase, 0)),
-            };
-            if s.area != chunk.area
-                || s.start != chunk.start
-                || s.length != chunk.total_length
-                || s.crc != chunk.total_crc
-            {
-                return Err(refuse(Reason::BadOffset, s.consumed));
-            }
-            (s.consumed, s.length, s.shape.step() as usize)
-        };
-        if chunk.offset != consumed {
-            return Err(refuse(Reason::BadOffset, consumed));
+    /// The original bootloader goes over ours and over the start of our app area, so no rule of
+    /// the area table covers it. While it is written page 0 hands a reset to the original app:
+    /// that app must be whole (`original_app`), no other area half written (as for COMMIT) and
+    /// the loader's own image as it started.
+    fn original_boot_gate(&mut self) -> Result<(), Refuse> {
+        let mut others = self.unfinished;
+        others.remove(Area::Boot);
+        if !self.original_app || !others.is_empty() {
+            return Err(refuse(Reason::NotReady, 0));
         }
-        let mut data = chunk.data;
+        self.image_intact()
+    }
+
+    /// Fill the RAM window with the bytes of a piece `takes` accepted and act on each full window
+    /// and on the last one of the stream.
+    fn feed(&mut self, s: &mut Stream, mut data: &[u8]) -> Result<(), Refuse> {
+        let step = s.shape.step() as usize;
         while !data.is_empty() {
-            let filled = self.stream.as_ref().unwrap().filled;
-            let take = (step - filled).min(data.len());
-            self.scratch.buf[filled..filled + take].copy_from_slice(&data[..take]);
+            let take = (step - s.filled).min(data.len());
+            self.scratch.buf[s.filled..s.filled + take].copy_from_slice(&data[..take]);
             data = &data[take..];
-            {
-                let s = self.stream.as_mut().unwrap();
-                s.filled += take;
-                s.consumed += take as u32;
-            }
-            let s = self.stream.as_ref().unwrap();
-            if s.filled == step || s.consumed == length {
-                // an error after `consumed` has moved (a flash fault, a window that differs from
-                // the CHECK pass) ends the stream here: a continuing piece then gets a clear
-                // `WrongPhase`, a fresh CHECK or WRITE starts clean -- never a hang or a write at
-                // the wrong place. A `BadOffset` above leaves the stream open to be resynced.
-                if let Err(e) = self.process_unit() {
-                    self.abort();
-                    return Err(e);
-                }
+            s.filled += take;
+            s.consumed += take as u32;
+            if s.filled == step || s.consumed == s.length {
+                self.window(s)?;
             }
         }
-        if self.stream.as_ref().unwrap().consumed == length {
-            self.finalize()
-        } else {
-            let s = self.stream.as_ref().unwrap();
-            Ok(progress(s.writing, s.consumed, Stage::More))
-        }
+        Ok(())
     }
 
     /// One window: CHECK records its equality and running mark; WRITE confirms the mark, then
     /// erases and programs as the shape and the equality bits require.
-    fn process_unit(&mut self) -> Result<(), Refuse> {
-        let (shape, writing, spec, start, window_from, filled) = {
-            let s = self.stream.as_ref().unwrap();
-            (s.shape, s.writing, s.spec, s.start, s.window_from, s.filled)
-        };
-        let step = shape.step();
-        let addr = spec.start + start + window_from;
-        let idx = ((start + window_from) / step) as usize;
-        // feed this window into the one accumulator and read its running value
-        self.device.crc_feed(&self.scratch.buf[..filled]);
-        let mark = (self.device.crc_running() & 0xFFFF) as u16;
+    fn window(&mut self, s: &mut Stream) -> Result<(), Refuse> {
+        let step = s.shape.step();
+        let (addr, idx, filled) = (s.window_addr(), s.window_index(), s.filled);
+        // the running CRC with this window, the bytes after its last whole word included
+        let (unit, _) = self.device.boot_parts();
+        // only the one original bootloader `formats` knows is taken, by the CRC of its code
+        let code_end = s.original_code_end().unwrap_or(0);
+        s.running.feed(unit, &self.scratch.buf[..code_end]);
+        let code = s.running.so_far(unit);
+        if code_end != 0 && code != formats::ORIGINAL_CODE_CRC {
+            return Err(refuse(Reason::CrcMismatch, code));
+        }
+        s.running.feed(unit, &self.scratch.buf[code_end..filled]);
+        let mark = s.running.so_far(unit) as u16;
         // capture the form bytes at the first window
-        if window_from == 0 {
-            let take = match shape {
-                Shape::App => 8,
+        if s.window_from == 0 {
+            let take = match s.shape {
+                Shape::App | Shape::OriginalApp => VECTOR_BYTES,
                 Shape::Fpga => filled.min(HEADER_BYTES),
-                Shape::Drive => 0,
+                Shape::OriginalBoot | Shape::Drive => 0,
             };
-            self.stream.as_mut().unwrap().header[..take].copy_from_slice(&self.scratch.buf[..take]);
+            s.header[..take].copy_from_slice(&self.scratch.buf[..take]);
         }
         // the bytes of a drive sector behind the end of the stream belong to the user: they are
         // read into the window, so the sector is compared and programmed whole
-        let keeps_tail = shape == Shape::Drive && filled < step as usize;
+        let keeps_tail = s.shape == Shape::Drive && filled < step as usize;
         let valid = if keeps_tail { step as usize } else { filled };
         if keeps_tail {
             self.device.read(
-                spec.space,
+                s.spec.space,
                 addr + filled as u32,
                 &mut self.scratch.buf[filled..valid],
             )?;
         }
-        if writing {
-            // data that differs from the CHECK pass is caught here, before any flash is touched
-            if self.marks[idx] != mark {
-                return Err(refuse(Reason::CrcMismatch, window_from));
+        if s.writing {
+            // a window that differs from the CHECK pass is caught here, before its flash is touched
+            if !self.scratch.windows.confirm(idx, mark) {
+                return Err(refuse(Reason::CrcMismatch, s.window_from));
             }
-            if window_from == 0 {
-                self.pre_erase_mark(shape, spec)?;
+            if s.window_from == 0 {
+                self.pre_erase_mark(s)?;
             }
-            self.write_unit(shape, spec, start, window_from, valid, idx)?;
+            self.write_unit(s, valid)?;
             // the final read-back covers the stream only, so the kept bytes are confirmed here
-            if keeps_tail && !self.unit_equals_flash(spec.space, addr, valid, step)? {
+            if keeps_tail && !self.unit_equals_flash(s.spec.space, addr, valid, step)? {
                 return Err(refuse(Reason::FlashFault, addr));
             }
         } else {
-            self.marks[idx] = mark;
-            let equal = self.unit_equals_flash(spec.space, addr, valid, step)?;
-            self.equal.set(idx, equal);
+            let equal = self.unit_equals_flash(s.spec.space, addr, valid, step)?;
+            self.scratch.windows.record(idx, mark, equal);
         }
-        let s = self.stream.as_mut().unwrap();
         s.window_from += step;
         s.filled = 0;
         Ok(())
     }
 
-    /// Erase the old validity mark before any other erase: the APP record page, or FPGA block 0
-    /// (block 0 is erased even when equal, as its header is the mark and is rewritten last).
-    fn pre_erase_mark(&mut self, shape: Shape, spec: Geo) -> Result<(), Refuse> {
-        if self.stream.as_ref().unwrap().equal_image {
+    /// Erase the old validity mark before any other erase: the APP record page, FPGA block 0
+    /// (block 0 is erased even when equal, as its header is the mark and is rewritten last), or
+    /// page 0 of the bootloader, which gets the start code of the original app in its place. The
+    /// area is marked unfinished before the erase: an erase that fails must not leave a
+    /// half-erased unit counting as finished (a later BOOT commit relies on the set).
+    fn pre_erase_mark(&mut self, s: &mut Stream) -> Result<(), Refuse> {
+        if s.equal_image {
             return Ok(());
         }
-        match shape {
-            Shape::App => {
-                // the area is marked unfinished before the first erase: an erase that fails must
-                // not leave a half-erased unit counting as finished (a later BOOT commit relies on
-                // the set).
-                self.mark_unfinished();
-                erase_tries(&mut self.device, Space::Internal, layout::RECORD_PAGE, layout::PAGE)?;
-                self.stream.as_mut().unwrap().mark_erased = true;
+        match s.shape {
+            Shape::App | Shape::OriginalApp => {
+                self.unfinished.insert(s.area);
+                self.original_app = false;
+                erase_tries(&mut self.device, Space::Internal, layout::RECORD_PAGE)?;
+            }
+            Shape::OriginalBoot => {
+                // the new page 0 waits in the half of the buffer a stream of pages leaves free
+                self.scratch.buf.copy_within(..PAGE, PAGE);
+                let (chip, _) = self.device.boot_parts();
+                let start = app_start::page_0(chip).ok_or(refuse(Reason::NotReady, 0))?;
+                self.unfinished.insert(s.area);
+                // our marker goes with page 0
+                self.ours = Some(false);
+                swap::start_page(self.device.boot_parts().0, &start)?;
             }
             Shape::Fpga => {
-                self.mark_unfinished();
-                erase_tries(&mut self.device, Space::Spi1, spec.start, image::BLOCK)?;
-                let s = self.stream.as_mut().unwrap();
-                s.mark_erased = true;
+                self.unfinished.insert(s.area);
+                erase_tries(&mut self.device, Space::Spi1, s.spec.start)?;
                 s.block_erased = true;
             }
             Shape::Drive => {}
@@ -374,85 +436,94 @@ impl<'a, D: Device> Engine<'a, D> {
         Ok(())
     }
 
-    fn write_unit(
-        &mut self,
-        shape: Shape,
-        spec: Geo,
-        start: u32,
-        window_from: u32,
-        valid: usize,
-        idx: usize,
-    ) -> Result<(), Refuse> {
-        let addr = spec.start + start + window_from;
-        match shape {
-            Shape::App => {
+    /// Write the window `buf[..valid]` unless it equals the flash.
+    fn write_unit(&mut self, s: &mut Stream, valid: usize) -> Result<(), Refuse> {
+        let addr = s.window_addr();
+        let equal = self.scratch.windows.equal(s.window_index());
+        match s.shape {
+            Shape::App | Shape::OriginalApp => {
                 // the record page was erased with the old mark, unless the whole image is equal
                 let is_record_page = addr == layout::RECORD_PAGE;
-                let s = self.stream.as_ref().unwrap();
-                if s.equal_image || (self.equal.get(idx) && !is_record_page) {
+                // the first page of an app of the original layout waits for its vectors: the mark
+                let vectors_last = s.shape == Shape::OriginalApp && s.window_from == 0;
+                if s.equal_image || (equal && !is_record_page && !vectors_last) {
                     return Ok(());
                 }
                 if !is_record_page {
-                    self.mark_unfinished();
-                    erase_tries(&mut self.device, Space::Internal, addr, layout::PAGE)?;
+                    self.unfinished.insert(s.area);
+                    erase_tries(&mut self.device, Space::Internal, addr)?;
                 }
-                self.program_internal(addr, valid)
+                let skip = if vectors_last { VECTOR_BYTES } else { 0 };
+                self.program_internal(addr, skip..valid)
             }
-            Shape::Drive => {
-                if self.equal.get(idx) {
+            Shape::OriginalBoot => {
+                // page 0 is the mark, written last
+                if s.equal_image || equal || s.window_from == 0 {
                     return Ok(());
                 }
-                self.mark_unfinished();
-                erase_tries(&mut self.device, Space::Spi0, addr, layout::DRIVE_SECTOR)?;
+                // each page by the guard of its area: the bootloader's as `swap` writes them, the
+                // pages of our app area as an app is written
+                if addr < layout::APP_BASE {
+                    return self.boot_page(addr, 0);
+                }
+                erase_tries(&mut self.device, Space::Internal, addr)?;
+                self.program_internal(addr, 0..valid)
+            }
+            Shape::Drive => {
+                if equal {
+                    return Ok(());
+                }
+                self.unfinished.insert(s.area);
+                erase_tries(&mut self.device, Space::Spi0, addr)?;
                 self.program_pages(Space::Spi0, addr, valid, 0)
             }
-            Shape::Fpga => self.write_fpga_window(spec, window_from, valid),
+            Shape::Fpga => self.write_fpga_window(s, valid),
         }
     }
 
     /// An FPGA window: at a new 64 KB block decide its erase (any window dirty), then program this
     /// window if the block was erased; block 0's header [0, HEADER_BYTES) is deferred to the mark.
-    fn write_fpga_window(
-        &mut self,
-        spec: Geo,
-        window_from: u32,
-        valid: usize,
-    ) -> Result<(), Refuse> {
-        let block_off = window_from - window_from % image::BLOCK;
-        if window_from != 0 && window_from.is_multiple_of(image::BLOCK) {
-            if self.block_dirty(block_off) {
-                self.mark_unfinished();
-                erase_tries(&mut self.device, Space::Spi1, spec.start + block_off, image::BLOCK)?;
-                self.stream.as_mut().unwrap().block_erased = true;
-            } else {
-                self.stream.as_mut().unwrap().block_erased = false;
+    fn write_fpga_window(&mut self, s: &mut Stream, valid: usize) -> Result<(), Refuse> {
+        let from = s.window_from;
+        if from != 0 && from.is_multiple_of(image::BLOCK) {
+            s.block_erased = self.block_dirty(s, from);
+            if s.block_erased {
+                self.unfinished.insert(s.area);
+                erase_tries(&mut self.device, Space::Spi1, s.spec.start + from)?;
             }
         }
-        if !self.stream.as_ref().unwrap().block_erased {
+        if !s.block_erased {
             return Ok(());
         }
-        let addr = spec.start + window_from;
-        let skip = if window_from == 0 { HEADER_BYTES } else { 0 };
-        self.program_pages(Space::Spi1, addr, valid, skip)
+        let skip = if from == 0 { HEADER_BYTES } else { 0 };
+        self.program_pages(Space::Spi1, s.window_addr(), valid, skip)
     }
 
-    /// Any window of this 64 KB block that belongs to the image differs from the flash. Windows
-    /// behind the image's end (a last block that does not fill 64 KB) are not compared: what lies
-    /// there in an equal last block is left alone (README).
-    fn block_dirty(&self, block_off: u32) -> bool {
+    /// Any window of the 64 KB block at `block_off` that belongs to the image differs from the
+    /// flash. Windows behind the image's end (a last block that does not fill 64 KB) are not
+    /// compared: what lies there in an equal last block is left alone (README).
+    fn block_dirty(&self, s: &Stream, block_off: u32) -> bool {
         let step = WINDOW as u32;
-        let s = self.stream.as_ref().unwrap();
         let first = (block_off / step) as usize;
         let total = s.length.div_ceil(step) as usize;
         let end = ((block_off + image::BLOCK) / step) as usize;
-        let last = end.min(total);
-        (first..last).any(|i| !self.equal.get(i))
+        (first..end.min(total)).any(|i| !self.scratch.windows.equal(i))
     }
 
-    /// Program `buf[0..valid]` into an erased internal page, one word at a time, skipping the words
-    /// that are already all ones (as the loader programs the app).
-    fn program_internal(&mut self, addr: u32, valid: usize) -> Result<(), Refuse> {
-        let mut at = 0;
+    /// Write the bootloader page at `addr` from the window buffer at `from`; `swap` leaves a page
+    /// that holds its content alone and compares what it wrote.
+    fn boot_page(&mut self, addr: u32, from: usize) -> Result<(), Refuse> {
+        let index = (addr - layout::FLASH_BASE) / layout::PAGE;
+        let content = &self.scratch.buf[from..from + PAGE];
+        swap::page(self.device.boot_parts().0, index, content)
+            .map_err(|_| refuse(Reason::FlashFault, addr))
+    }
+
+    /// Program `buf[bytes]` (from a word start on) into an erased internal page at `addr`, one word
+    /// at a time, skipping the words that are already all ones; a last word the data does not fill
+    /// is padded with ones.
+    fn program_internal(&mut self, addr: u32, bytes: Range<usize>) -> Result<(), Refuse> {
+        let (mut at, valid) = (bytes.start, bytes.end);
         while at < valid {
             let mut word = [0xFF; 4];
             let n = (valid - at).min(4);
@@ -519,174 +590,158 @@ impl<'a, D: Device> Engine<'a, D> {
         Ok(true)
     }
 
-    fn finalize(&mut self) -> Result<Reply<'static>, Refuse> {
-        let (writing, shape, spec, start, length, crc, area) = {
-            let s = self.stream.as_ref().unwrap();
-            (s.writing, s.shape, s.spec, s.start, s.length, s.crc, s.area)
-        };
-        if !writing {
-            let computed = self.device.crc_end();
-            if computed != crc {
-                self.abort();
+    /// The last window is done. A CHECK passes when the whole data has the stated CRC and the form
+    /// of its area. A WRITE reads its range back and writes the validity mark last; any error
+    /// before that leaves the area unfinished and without a mark.
+    fn finish(&mut self, s: &Stream) -> Result<Reply<'static>, Refuse> {
+        let done = Progress { next_offset: s.length, stage: Stage::Done };
+        if !s.writing {
+            let computed = s.running.so_far(self.device.boot_parts().0);
+            if computed != s.crc {
                 return Err(refuse(Reason::CrcMismatch, computed));
             }
-            if let Err(bad) = self.form_check(shape, length) {
-                self.abort();
-                return Err(bad);
-            }
-            self.checked = Some(Checked { area, start, length, crc });
-            self.stream = None;
-            self.phase = Phase::Checked;
-            Ok(Reply::Check(Progress { next_offset: length, stage: Stage::Done }))
-        } else {
-            // close the data accumulator
-            let _ = self.device.crc_end();
-            if self.stream.as_ref().unwrap().equal_image {
-                // nothing was written: an equal image with a valid mark is a finished area, also
-                // when an earlier write of it stopped with an error (README).
-                self.unfinished.remove(area);
-                self.stream = None;
-                self.phase = Phase::Idle;
-                return Ok(Reply::Write(Progress { next_offset: length, stage: Stage::Done }));
-            }
-            // read the whole range back and confirm it before the mark is written
-            let readback = match self.readback_crc(shape, spec, start, length) {
-                Ok(readback) => readback,
-                Err(e) => {
-                    // the mark is not written: the area stays unfinished
-                    self.stream = None;
-                    self.phase = Phase::Idle;
-                    return Err(e);
-                }
-            };
-            if readback != crc {
-                self.stream = None;
-                self.phase = Phase::Idle;
+            form_check(s)?;
+            self.checked = Some(Checked {
+                area: s.area,
+                start: s.start,
+                length: s.length,
+                crc: s.crc,
+                original: s.original,
+            });
+            return Ok(Reply::Check(done));
+        }
+        // An equal image with a valid mark had nothing written: it is a finished area, also when
+        // an earlier write of it stopped with an error (README).
+        if !s.equal_image {
+            let readback = self.readback_crc(s)?;
+            if readback != s.crc {
                 return Err(refuse(Reason::CrcMismatch, readback));
             }
-            if let Err(e) = self.write_mark(shape, spec, length, crc) {
-                // the mark did not read back equal: the area stays unfinished (not removed)
-                self.stream = None;
-                self.phase = Phase::Idle;
-                return Err(e);
-            }
-            self.unfinished.remove(area);
-            self.stream = None;
-            self.phase = Phase::Idle;
-            Ok(Reply::Write(Progress { next_offset: length, stage: Stage::Done }))
+            self.write_mark(s)?;
         }
-    }
-
-    fn abort(&mut self) {
-        self.stream = None;
-        self.phase = Phase::Idle;
-    }
-
-    fn form_check(&self, shape: Shape, length: u32) -> Result<(), Refuse> {
-        match shape {
-            Shape::App => {
-                let h = &self.stream.as_ref().unwrap().header;
-                let sp = u32::from_le_bytes([h[0], h[1], h[2], h[3]]);
-                let reset = u32::from_le_bytes([h[4], h[5], h[6], h[7]]);
-                if formats::vectors_ok(sp, reset, length) {
-                    Ok(())
-                } else {
-                    Err(refuse(Reason::NotReady, 0))
-                }
-            }
-            Shape::Fpga => {
-                let head = &self.stream.as_ref().unwrap().header;
-                if image::is_own_image(head) { Ok(()) } else { Err(refuse(Reason::NotReady, 0)) }
-            }
-            Shape::Drive => Ok(()),
+        self.unfinished.remove(s.area);
+        if s.shape == Shape::OriginalApp {
+            self.original_app = true;
         }
+        Ok(Reply::Write(done))
     }
 
-    /// CRC-32 of the written range read back from the flash; for an FPGA image the deferred block-0
-    /// header (still erased in the flash) is substituted from the buffer.
-    fn readback_crc(
-        &mut self,
-        shape: Shape,
-        spec: Geo,
-        start: u32,
-        length: u32,
-    ) -> Result<u32, Refuse> {
-        self.device.crc_begin();
-        let base = spec.start + start;
-        let fpga = shape == Shape::Fpga;
+    /// CRC-32 of the written range read back from the flash; the bytes that wait for the mark
+    /// (the block-0 header of an FPGA image and the vectors of an app of the original layout,
+    /// still erased in the flash; page 0 of the original bootloader) are substituted from RAM.
+    fn readback_crc(&mut self, s: &Stream) -> Result<u32, Refuse> {
+        let mut crc = Crc::start(self.device.boot_parts().0);
+        let base = s.spec.start + s.start;
+        let waiting: &[u8] = match s.shape {
+            Shape::Fpga => &s.header,
+            Shape::OriginalApp => &s.header[..VECTOR_BYTES],
+            Shape::OriginalBoot => &self.scratch.buf[PAGE..2 * PAGE],
+            Shape::App | Shape::Drive => &[],
+        };
         let mut at = 0u32;
-        while at < length {
+        while at < s.length {
             self.device.kick();
-            let want = (length - at).min(CHUNK as u32) as usize;
-            let read = read_len(spec.space, want);
-            self.device.read(spec.space, base + at, &mut self.scratch.chunk[..read])?;
-            if fpga && at < HEADER_BYTES as u32 {
-                let end = (at + want as u32).min(HEADER_BYTES as u32);
-                for pos in at..end {
-                    self.scratch.chunk[(pos - at) as usize] =
-                        self.stream.as_ref().unwrap().header[pos as usize];
-                }
+            let want = (s.length - at).min(CHUNK as u32) as usize;
+            let read = read_len(s.spec.space, want);
+            self.device.read(s.spec.space, base + at, &mut self.scratch.chunk[..read])?;
+            if let Some(deferred) = waiting.get(at as usize..) {
+                let n = deferred.len().min(want);
+                self.scratch.chunk[..n].copy_from_slice(&deferred[..n]);
             }
-            self.device.crc_feed(&self.scratch.chunk[..want]);
+            crc.feed(self.device.boot_parts().0, &self.scratch.chunk[..want]);
             at += want as u32;
         }
-        Ok(self.device.crc_end())
+        Ok(crc.finish(self.device.boot_parts().0))
     }
 
-    /// Write the validity mark last: the APP record (length, CRC, then the magic) or the FPGA
-    /// block-0 header buffered during the write.
-    fn write_mark(&mut self, shape: Shape, spec: Geo, length: u32, crc: u32) -> Result<(), Refuse> {
-        match shape {
+    /// Write the validity mark last: the APP record (length, CRC, then the magic), the FPGA
+    /// block-0 header buffered during the write, the stack pointer and then the reset vector of
+    /// an app of the original layout, or page 0 of the original bootloader (its vectors last, as
+    /// `swap` writes a page). `program` does not verify (see device.rs), so the
+    /// mark is read back; one that did not take is a flash fault and the area stays unfinished.
+    fn write_mark(&mut self, s: &Stream) -> Result<(), Refuse> {
+        match s.shape {
             Shape::App => {
-                program_tries(
-                    &mut self.device,
-                    Space::Internal,
-                    layout::RECORD + 4,
-                    &length.to_le_bytes(),
-                )?;
-                program_tries(
-                    &mut self.device,
-                    Space::Internal,
-                    layout::RECORD + 8,
-                    &crc.to_le_bytes(),
-                )?;
-                program_tries(
-                    &mut self.device,
-                    Space::Internal,
-                    layout::RECORD,
-                    &formats::APP_MAGIC.to_le_bytes(),
-                )?;
-                // `program` does not verify (see device.rs): read the record back and judge it by
-                // the same reader the bootloader uses. A mark that did not take is a flash fault;
-                // the area is left unfinished.
-                let mut rec = [0u8; 12];
-                self.device.read(Space::Internal, layout::RECORD, &mut rec)?;
-                let ok = u32::from_le_bytes([rec[0], rec[1], rec[2], rec[3]]) == formats::APP_MAGIC
-                    && u32::from_le_bytes([rec[4], rec[5], rec[6], rec[7]]) == length
-                    && u32::from_le_bytes([rec[8], rec[9], rec[10], rec[11]]) == crc;
-                if ok { Ok(()) } else { Err(refuse(Reason::FlashFault, layout::RECORD)) }
+                let fields = [(4, s.length), (8, s.crc), (0, formats::APP_MAGIC)];
+                for (at, word) in fields {
+                    let addr = layout::RECORD + at;
+                    program_tries(&mut self.device, Space::Internal, addr, &word.to_le_bytes())?;
+                }
+                let took = self.record_names(s.length, s.crc);
+                if took { Ok(()) } else { Err(refuse(Reason::FlashFault, layout::RECORD)) }
             }
             Shape::Fpga => {
-                let head = self.stream.as_ref().unwrap().header;
-                program_tries(&mut self.device, Space::Spi1, spec.start, &head)?;
-                // read the header back and confirm it, as `program` does not verify (see device.rs)
+                let at = s.spec.start;
+                program_tries(&mut self.device, Space::Spi1, at, &s.header)?;
                 let mut back = [0u8; HEADER_BYTES];
-                self.device.read(Space::Spi1, spec.start, &mut back)?;
-                if back == head { Ok(()) } else { Err(refuse(Reason::FlashFault, spec.start)) }
+                self.device.read(Space::Spi1, at, &mut back)?;
+                if back == s.header { Ok(()) } else { Err(refuse(Reason::FlashFault, at)) }
+            }
+            Shape::OriginalApp => {
+                let at = s.spec.start + s.start;
+                let vectors = &s.header[..VECTOR_BYTES];
+                for (word, bytes) in vectors.chunks(4).enumerate() {
+                    program_tries(&mut self.device, Space::Internal, at + 4 * word as u32, bytes)?;
+                }
+                let mut back = [0u8; VECTOR_BYTES];
+                self.device.read(Space::Internal, at, &mut back)?;
+                if back == *vectors { Ok(()) } else { Err(refuse(Reason::FlashFault, at)) }
+            }
+            Shape::OriginalBoot => {
+                let last = self.boot_page(layout::FLASH_BASE, PAGE);
+                let (chip, _) = self.device.boot_parts();
+                if let (Err(_), Some(start)) = (&last, app_start::page_0(chip)) {
+                    // better the original app at the next start than a unit that does not start
+                    let _ = swap::start_page(chip, &start);
+                }
+                last
             }
             Shape::Drive => Ok(()),
         }
-    }
-
-    fn mark_unfinished(&mut self) {
-        let area: Area = self.stream.as_ref().unwrap().area;
-        self.unfinished.insert(area);
     }
 }
 
+/// The stream covers `[start, start + length)` of the area and respects the shape's alignment.
+fn bounds(shape: Shape, size: u32, start: u32, length: u32) -> Result<(), Refuse> {
+    // the original bootloader ends behind BOOT of our layout; its arm names its whole range
+    let fits = shape == Shape::OriginalBoot
+        || (length > 0 && start.checked_add(length).is_some_and(|end| end <= size));
+    let aligned = match shape {
+        Shape::App => start == 0 && (8..=layout::APP_MAX).contains(&length),
+        // from its vectors to, at most, the record of ours that must stay erased
+        Shape::OriginalApp => {
+            start == ORIGINAL_APP_BASE - layout::APP_BASE
+                && length >= VECTOR_BYTES as u32
+                && start.saturating_add(length) <= layout::APP_MAX
+        }
+        Shape::OriginalBoot => (start, length) == (0, ORIGINAL_BOOT_BYTES),
+        Shape::Fpga => start == 0 && length >= HEADER_BYTES as u32,
+        Shape::Drive => start.is_multiple_of(layout::DRIVE_SECTOR),
+    };
+    if fits && aligned { Ok(()) } else { Err(refuse(Reason::OutOfRange, 0)) }
+}
+
+/// The form of the area, by the first bytes of the stream: the vectors of an app (of ours or of the
+/// original layout, each counted from its own base), the header of
+/// an own FPGA image. An FPGA image the host flags as original has no form the loader knows: a
+/// wrong one costs a slot the loader can write again. The original bootloader is judged by the CRC
+/// of its code while it arrives (`window`).
+fn form_check(s: &Stream) -> Result<(), Refuse> {
+    let [sp, reset] = [0, 4].map(|at| {
+        u32::from_le_bytes([s.header[at], s.header[at + 1], s.header[at + 2], s.header[at + 3]])
+    });
+    let ok = match s.shape {
+        Shape::App => formats::vectors_ok(sp, reset, s.length),
+        Shape::OriginalApp => app_start::starts_app(sp, reset, s.start + s.length),
+        Shape::Fpga => s.original || image::is_own_image(&s.header),
+        Shape::OriginalBoot | Shape::Drive => true,
+    };
+    if ok { Ok(()) } else { Err(refuse(Reason::NotReady, 0)) }
+}
+
 /// Every window the image covers (`start` for `length` bytes in `step` units) equals the flash.
-fn all_equal(equal: &WindowBits, start: u32, length: u32, step: u32) -> bool {
+fn all_equal(windows: &Windows, start: u32, length: u32, step: u32) -> bool {
     let first = (start / step) as usize;
     let count = length.div_ceil(step) as usize;
-    (first..first + count).all(|i| equal.get(i))
+    (first..first + count).all(|i| windows.equal(i))
 }

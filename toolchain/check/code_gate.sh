@@ -24,8 +24,8 @@
 #              (or an INTERNAL entry of the tool)
 # Options:
 #   --full          the default run, then fmt (`cargo fmt --check`), clippy (any warning fails):
-#                   workspace host target with tests, thumb target of fw and boot with and without
-#                   --features rescue, mcu/host; and rescue-set (`cargo check` of the fw with
+#                   workspace host target with tests, thumb target of fw and boot, mcu/host and
+#                   ramloader; and rescue-set (`cargo check` of the fw with
 #                   --no-default-features and the host tests of console so); needs the Rust
 #                   toolchain and built targets
 #   --only CHECK    run one check

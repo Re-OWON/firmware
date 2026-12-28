@@ -38,7 +38,7 @@ The MCU: `cd mcu && cargo build --release -p hds307s-fw`, see `mcu/README.md`.
   `cargo` must be the one of rustup, which reads that file; the cargo of a Linux distribution has no such target.
   `toolchain/flash/stack_frames.sh` also needs the binutils for `arm-none-eabi` (`objdump`, `nm`, `readelf`) and gawk.
   `cd mcu && cargo check -p hds307s-fw` checks the firmware. The bootloader `mcu/boot` builds from this tree too
-  (`cargo build --profile boot -p hds307s-boot [--features rescue]`; its reset stub is `mcu/boot/src/reset_stub.S`; checked on a copy
+  (`cargo build --profile boot -p hds307s-boot`; its reset stub is `mcu/boot/src/reset_stub.S`; checked on a copy
   with only the published files).
 - FPGA: Python 3 with the packages of `fpga/requirements.txt`; the Amaranth fork of `toolchain/amaranth_pin.txt`; iverilog for
   the testbenches.

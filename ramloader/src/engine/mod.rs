@@ -17,8 +17,12 @@ mod double;
 mod tests;
 #[cfg(test)]
 mod tests_commit;
+#[cfg(test)]
+mod tests_original;
+#[cfg(test)]
+mod tests_stream;
 
-pub use device::{BootParts, Crc32Stream, Device, Environment, FlashFault, Memories};
+pub use device::{BootParts, Device, Environment, FlashFault, Memories};
 pub use image::LoaderImage;
 
 use self::commit::BootImage;
@@ -26,6 +30,7 @@ use self::commit::BootImage;
 use crate::app_start;
 use crate::areas::{self, Geo};
 use crate::battery::{self as low_battery, Low};
+use crate::crc::Crc;
 use crate::formats::{self, Layout};
 use crate::layout::{self, Grant, Rule, Space};
 use crate::protocol::{
@@ -42,10 +47,8 @@ const MAX_WINDOWS: usize = (layout::DRIVE_BYTES / WINDOW as u32) as usize;
 const CHUNK: usize = 1024;
 /// Tries per erase and per program before a unit stops the stream.
 const TRIES: u8 = 5;
-/// The internal-flash header of an FPGA image, written last of block 0.
+/// The header of an FPGA image, written last of block 0.
 const HEADER_BYTES: usize = crate::fpga_image::HEADER_BYTES;
-/// The loader's version, reported by HELLO.
-pub const LOADER_VERSION: u16 = 1;
 
 /// Why a request is refused, with the detail of its error reply.
 struct Refuse {
@@ -64,37 +67,54 @@ impl From<FlashFault> for Refuse {
     }
 }
 
-/// One bit per window of the stream: its bytes equal the flash, so WRITE may skip the window.
-#[derive(Clone, Copy)]
-struct WindowBits([u64; MAX_WINDOWS / 64]);
+/// What the last CHECK found per window of its stream, for the WRITE after it: the low 16 bits of
+/// the running CRC at the end of the window (WRITE confirms each window against it before it
+/// touches the flash: confirm-before-erase) and one bit "its bytes equal the flash" (WRITE may skip
+/// the window). An index behind the largest stream is never recorded and never confirmed.
+pub struct Windows {
+    marks: [u16; MAX_WINDOWS],
+    equal: [u64; MAX_WINDOWS / 64],
+}
 
-impl WindowBits {
-    const fn new() -> WindowBits {
-        WindowBits([0; MAX_WINDOWS / 64])
+impl Windows {
+    const fn new() -> Windows {
+        Windows { marks: [0; MAX_WINDOWS], equal: [0; MAX_WINDOWS / 64] }
     }
 
-    fn set(&mut self, index: usize, value: bool) {
-        if let Some(word) = self.0.get_mut(index / 64) {
+    /// A CHECK opens: no window of the one before counts as equal.
+    fn forget_equal(&mut self) {
+        self.equal.fill(0);
+    }
+
+    fn record(&mut self, index: usize, mark: u16, equal: bool) {
+        if let Some(slot) = self.marks.get_mut(index) {
+            *slot = mark;
             let bit = 1 << (index % 64);
-            if value {
-                *word |= bit;
-            } else {
-                *word &= !bit;
-            }
+            let word = &mut self.equal[index / 64];
+            *word = if equal { *word | bit } else { *word & !bit };
         }
     }
 
-    fn get(&self, index: usize) -> bool {
-        self.0.get(index / 64).is_some_and(|word| word & (1 << (index % 64)) != 0)
+    /// The window's running CRC is the one the CHECK recorded.
+    fn confirm(&self, index: usize, mark: u16) -> bool {
+        self.marks.get(index) == Some(&mark)
+    }
+
+    fn equal(&self, index: usize) -> bool {
+        self.equal.get(index / 64).is_some_and(|word| word & (1 << (index % 64)) != 0)
     }
 }
 
-/// The three shapes of a write, each with its own erase unit and validity mark: the APP image
-/// (pages of 2 KB, the record last), the user drive (sectors of 4 KB, no mark) and an FPGA image
-/// (64 KB blocks programmed in 4 KB windows, the block-0 header last).
+/// The shapes of a write, each with its own erase unit and validity mark: the APP image (pages of
+/// 2 KB, the record last), the app of the original layout (pages of 2 KB, its two vector words
+/// last), the original bootloader with all that lies below its app (pages of 2 KB, page 0 last),
+/// the user drive (sectors of 4 KB, no mark) and an FPGA image (64 KB blocks programmed in 4 KB
+/// windows, the block-0 header last).
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Shape {
     App,
+    OriginalApp,
+    OriginalBoot,
     Drive,
     Fpga,
 }
@@ -104,7 +124,7 @@ impl Shape {
     /// (APP), a sector (drive) or a 4 KB slice of a 64 KB block (FPGA).
     fn step(self) -> u32 {
         match self {
-            Shape::App => layout::PAGE,
+            Shape::App | Shape::OriginalApp | Shape::OriginalBoot => layout::PAGE,
             Shape::Drive => layout::DRIVE_SECTOR,
             Shape::Fpga => WINDOW as u32,
         }
@@ -112,14 +132,15 @@ impl Shape {
 }
 
 /// A CHECK that passed, kept for the WRITE gate: the same `(area, start, length, crc)` must be
-/// written. What the CHECK found per window lives in the engine's tables (`equal`, `marks`), which
-/// no request overwrites while this holds.
+/// written, with the same word on the original firmware. What the CHECK found per window lives
+/// in `Windows`, which no request overwrites while this holds.
 #[derive(Clone, Copy)]
 struct Checked {
     area: Area,
     start: u32,
     length: u32,
     crc: u32,
+    original: bool,
 }
 
 /// An open CHECK or WRITE stream.
@@ -131,21 +152,24 @@ struct Stream {
     start: u32,
     length: u32,
     crc: u32,
+    /// The CRC-32 of the bytes consumed so far, on the chip's one CRC unit.
+    running: Crc,
     /// Bytes of the stream consumed so far (= the offset the next piece must carry).
     consumed: u32,
     /// Bytes in `buf` of the current window.
     filled: usize,
     /// The current window's offset from `start`.
     window_from: u32,
-    /// The old validity mark was erased first (APP record page, FPGA block 0).
-    mark_erased: bool,
     /// The current FPGA 64 KB block was erased, so all its windows are programmed.
     block_erased: bool,
     /// A WRITE whose data already equal the flash and whose validity mark is valid for this very
     /// length and CRC: nothing is erased or programmed and the mark stays (README: a re-flash of
     /// the same image touches no flash).
     equal_image: bool,
-    /// The first bytes of an FPGA image (block 0), written last; also the APP vectors live here.
+    /// The host flagged the stream as a part of the original firmware: no header of ours.
+    original: bool,
+    /// The first bytes of an FPGA image (block 0), written last; also the APP vectors live here,
+    /// those of an app of the original layout until they are written last.
     header: [u8; HEADER_BYTES],
 }
 
@@ -155,18 +179,21 @@ impl Stream {
     }
 }
 
-/// The engine's large working buffers: the 4 KB window and the 1 KB flash/READ sub-chunk. Borrowed
+/// The engine's large working memory: the 4 KB window, the 1 KB flash/READ sub-chunk and the
+/// tables of the last CHECK. Borrowed
 /// by `Engine` as a `&mut Scratch`, taken once as a `&'static mut` at start-up.
 pub struct Scratch {
-    /// The current window (and a scratch for the proof).
+    /// The current window (and a scratch for the proof). A stream of pages fills its lower half;
+    /// the upper half keeps page 0 of the original bootloader until it is written last.
     buf: [u8; WINDOW],
     /// A READ reply and the flash sub-chunks of compare and read-back.
     chunk: [u8; CHUNK],
+    windows: Windows,
 }
 
 impl Scratch {
     pub const fn new() -> Scratch {
-        Scratch { buf: [0; WINDOW], chunk: [0; CHUNK] }
+        Scratch { buf: [0; WINDOW], chunk: [0; CHUNK], windows: Windows::new() }
     }
 }
 
@@ -182,41 +209,37 @@ pub struct Engine<'a, D> {
     image: LoaderImage,
     /// CRC-32 of the read-only bytes of `image` when the loader started.
     image_crc: u32,
-    phase: Phase,
     proof_ok: bool,
     /// `is_ours` of the flash, read once per start of the loader (the record is one of its signs,
     /// the first APP erase removes it, so the cached value outlives a HELLO). A finished
     /// bootloader write makes it true: the marker is in the flash then.
     ours: Option<bool>,
     unfinished: AreaSet,
+    /// The app of the original layout is whole in the flash: a WRITE of it finished since this
+    /// loader started and no APP write erased anything since. The original bootloader is written
+    /// behind it only.
+    original_app: bool,
     stream: Option<Stream>,
     checked: Option<Checked>,
     boot: BootImage,
-    /// The window and sub-chunk.
+    /// The window, the sub-chunk and the tables of the last CHECK.
     scratch: &'a mut Scratch,
-    /// The low 16 bits of the running CRC at the end of each window of the last passed CHECK; WRITE
-    /// confirms each window against it before it touches the flash (confirm-before-erase).
-    marks: [u16; MAX_WINDOWS],
-    /// Equality per window: an opened CHECK clears it and writes it, the WRITE after it reads it.
-    equal: WindowBits,
 }
 
 impl<'a, D: Device> Engine<'a, D> {
     pub fn new(mut device: D, image: LoaderImage, scratch: &'a mut Scratch) -> Engine<'a, D> {
         Engine {
-            image_crc: image.crc(&mut device),
+            image_crc: image.crc(device.boot_parts().0),
             image,
             device,
-            phase: Phase::Idle,
             proof_ok: false,
             ours: None,
             unfinished: AreaSet::new(),
+            original_app: false,
             stream: None,
             checked: None,
             boot: BootImage::Empty,
             scratch,
-            marks: [0; MAX_WINDOWS],
-            equal: WindowBits::new(),
         }
     }
 
@@ -305,7 +328,6 @@ impl<'a, D: Device> Engine<'a, D> {
         self.checked = None;
         self.stream = None;
         self.boot.end_session();
-        self.phase = Phase::Idle;
         let battery_mv = self.device.battery_reading_mv();
         let areas = match self.found_layout() {
             Layout::Ours => areas::table(true),
@@ -314,7 +336,7 @@ impl<'a, D: Device> Engine<'a, D> {
         };
         Reply::Hello(Hello {
             protocol: crate::protocol::PROTOCOL_VERSION,
-            loader_version: LOADER_VERSION,
+            loader_version: crate::image_header::LOADER_VERSION,
             battery_mv: battery_mv.unwrap_or(0).min(u32::from(u16::MAX)) as u16,
             chip_id: self.device.chip_id(),
             jedec_drive: self.device.jedec(Space::Spi0),
@@ -330,10 +352,13 @@ impl<'a, D: Device> Engine<'a, D> {
             (None, BootImage::Receiving { consumed, .. }) => (Some(Area::Boot), consumed),
             _ => (None, 0),
         };
-        let phase = match self.boot {
-            BootImage::Empty => self.phase,
-            BootImage::Receiving { .. } => Phase::Checking,
-            BootImage::Ready { .. } | BootImage::Committed { .. } => Phase::BootReady,
+        // the phase is what the session holds, no state of its own
+        let phase = match (self.boot, &self.stream, self.checked) {
+            (BootImage::Ready { .. } | BootImage::Committed { .. }, ..) => Phase::BootReady,
+            (BootImage::Empty, Some(s), _) if s.writing => Phase::Writing,
+            (BootImage::Receiving { .. }, ..) | (BootImage::Empty, Some(_), _) => Phase::Checking,
+            (BootImage::Empty, None, Some(_)) => Phase::Checked,
+            (BootImage::Empty, None, None) => Phase::Idle,
         };
         let battery_mv =
             self.device.battery_reading_mv().unwrap_or(0).min(u32::from(u16::MAX)) as u16;
@@ -368,8 +393,8 @@ impl<'a, D: Device> Engine<'a, D> {
     }
 
     fn proof(&mut self, crc: u32) -> Result<Reply<'static>, Refuse> {
-        // only when idle: the one CRC accumulator is free then, and a backup is taken before writes
-        if self.stream.is_some() || self.phase != Phase::Idle {
+        // the one CRC unit belongs to an open stream, and an accepted COMMIT writes first
+        if self.stream.is_some() || matches!(self.boot, BootImage::Committed { .. }) {
             return Err(refuse(Reason::WrongPhase, 0));
         }
         let internal = areas::geometry(Area::Internal);
@@ -382,19 +407,19 @@ impl<'a, D: Device> Engine<'a, D> {
     }
 
     /// CRC-32 over `len` bytes at `addr` of `space`, read in `CHUNK` sub-reads (internal reads are
-    /// word-rounded). The one accumulator must be free.
+    /// word-rounded). The one CRC unit must be free.
     fn crc_range(&mut self, space: Space, addr: u32, len: u32) -> Result<u32, Refuse> {
-        self.device.crc_begin();
+        let mut crc = Crc::start(self.device.boot_parts().0);
         let mut at = 0u32;
         while at < len {
             self.device.kick();
             let want = (len - at).min(CHUNK as u32) as usize;
             let read = read_len(space, want);
             self.device.read(space, addr + at, &mut self.scratch.chunk[..read])?;
-            self.device.crc_feed(&self.scratch.chunk[..want]);
+            crc.feed(self.device.boot_parts().0, &self.scratch.chunk[..want]);
             at += want as u32;
         }
-        Ok(self.device.crc_end())
+        Ok(crc.finish(self.device.boot_parts().0))
     }
 }
 

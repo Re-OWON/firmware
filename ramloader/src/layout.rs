@@ -1,7 +1,8 @@
 //! The flash and RAM map of the RAM loader: the nine areas the host names, what a read, an erase
 //! and a program may do in each, and the pages the engine itself may write. Every number and rule
-//! here must agree with `boot::layout` (map, rules) and `fpgamap::image` (SPI1 rules,
-//! `fpga_image`); the loader holds its own copy and a host test of the agreement compares the two.
+//! here has one home: the map agrees with `boot::layout` and `fpga_image` (SPI1 rules) with
+//! `fpgamap::image`, of which the loader holds copies that the crate `loader-agreement` compares.
+//! The rules of the areas are the loader's own.
 //!
 //! The app base is the FLASH origin of `fw/memory.x`; the app region ends at the status page, its
 //! last 16 bytes are the app record.

@@ -35,12 +35,17 @@ const CONSTANTS: [u32; 5] = [
     ORIGINAL_APP_BASE,
 ];
 
+/// The vectors of an app of the original layout that ends `len` bytes behind our app base, from
+/// which `vectors_ok` counts.
+pub fn starts_app(stack: u32, reset: u32, len: u32) -> bool {
+    reset >= ORIGINAL_APP_BASE + 8 && vectors_ok(stack, reset, len)
+}
+
 /// The first words of a page 0 that starts the app in the flash, the rest of the page erased.
 /// `None` when its vectors are not those of an app: nothing would start.
 pub fn page_0(chip: &impl BootFlash) -> Option<[u32; WORDS]> {
     let (stack, reset) = (chip.word(ORIGINAL_APP_BASE), chip.word(ORIGINAL_APP_BASE + 4));
-    // `vectors_ok` counts from our app base, which lies below
-    if reset < ORIGINAL_APP_BASE + 8 || !vectors_ok(stack, reset, APP_MAX) {
+    if !starts_app(stack, reset, APP_MAX) {
         return None;
     }
     let mut page = [0; WORDS];

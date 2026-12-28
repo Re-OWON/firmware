@@ -5,6 +5,9 @@
 #![cfg_attr(target_os = "none", no_std, no_main)]
 
 #[cfg(target_os = "none")]
+extern crate memloops as _; // the strong memory functions and their ARM names
+
+#[cfg(target_os = "none")]
 mod adc;
 #[cfg(target_os = "none")]
 mod chip;
@@ -14,8 +17,6 @@ mod clock;
 mod fmc;
 #[cfg(target_os = "none")]
 mod gpio;
-#[cfg(target_os = "none")]
-mod mem;
 #[cfg(target_os = "none")]
 mod run;
 #[cfg(target_os = "none")]

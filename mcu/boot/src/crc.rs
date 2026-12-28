@@ -19,7 +19,7 @@ impl Crc {
 
     #[expect(
         clippy::chunks_exact_to_as_chunks,
-        reason = "the chunk size is the record layout of the data (words / pairs on the wire or in the arena); the slice loop is the form the size and stack measurements were taken with"
+        reason = "the CRC unit takes whole words; the bytes after them are the tail"
     )]
     pub fn feed(&mut self, chip: &mut impl Chip, bytes: &[u8]) {
         debug_assert!(self.state.is_none(), "a part after one that was no multiple of 4");
@@ -45,11 +45,6 @@ impl Crc {
         self.state = Some(state);
     }
 
-    /// The CRC of the bytes fed so far, a multiple of 4; more may follow.
-    pub fn so_far(&self, chip: &mut impl Chip) -> u32 {
-        !chip.crc_state().reverse_bits()
-    }
-
     pub fn finish(self, chip: &mut impl Chip) -> u32 {
         !self.state.unwrap_or_else(|| chip.crc_state().reverse_bits())
     }
@@ -58,7 +53,10 @@ impl Crc {
 /// CRC-32 of `len` bytes of internal flash at `address` (word aligned).
 pub fn of_flash(chip: &mut impl Chip, address: u32, len: u32) -> u32 {
     let mut crc = Crc::start(chip);
-    chip.crc_flash(address, len / 4);
+    for index in 0..len / 4 {
+        let word = chip.word(address + index * 4);
+        chip.crc_word(word.reverse_bits());
+    }
     if !len.is_multiple_of(4) {
         let last = chip.word(address + (len & !3)).to_le_bytes();
         crc.tail(chip, &last[..(len % 4) as usize]);

@@ -260,16 +260,16 @@ dependencies = [
 name = "hds307s-boot"
 version = "0.1.0"
 dependencies = [
+ "console",
  "cortex-m",
  "critical-section",
  "drivers",
- "fat",
- "fpgamap",
  "gd32f3",
+ "memloops",
  "settings",
  "usb-device",
  "usbd",
- "usbmsc",
+ "usbd-serial",
 ]
 
 [[package]]
@@ -332,6 +332,10 @@ dependencies = [
  "usbd",
  "usbd-serial",
 ]
+
+[[package]]
+name = "memloops"
+version = "0.1.0"
 
 [[package]]
 name = "memmove"
@@ -417,6 +421,7 @@ version = "0.1.0"
 dependencies = [
  "cortex-m",
  "gd32f3",
+ "memloops",
 ]
 
 [[package]]

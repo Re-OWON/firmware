@@ -16,8 +16,7 @@ fn original_unit(app_vectors: [u32; 2]) -> Fake {
     let mut device = unit(&original_bootloader(), None);
     let mut app = pattern(3 * PAGE);
     app[..8].copy_from_slice(&only(app_vectors));
-    device.program(Space::Internal, ORIGINAL_APP_BASE, &app).unwrap();
-    device.ours = false;
+    device.set_up_bytes(Space::Internal, ORIGINAL_APP_BASE, &app).unwrap();
     device.persisted()
 }
 
@@ -94,11 +93,10 @@ fn our_layout_with_an_invalid_app_never_takes_the_way_of_the_original_one() {
         set_word(&mut start, formats::BOOT_MARKER_AT - FLASH_BASE + at, marker);
     }
     let mut device = original_unit(APP_VECTORS);
-    Memories::erase(&mut device, Space::Internal, FLASH_BASE, PAGE).unwrap();
+    device.set_up_erased(FLASH_BASE);
     let page_0 = &start[..PAGE as usize];
-    Memories::program(&mut device, Space::Internal, FLASH_BASE, page_0).unwrap();
+    device.set_up_bytes(Space::Internal, FLASH_BASE, page_0).unwrap();
     assert!(is_ours(&*device) && app_start::page_0(&*device).is_some());
-    device.ours = true;
     let mut eng = loader(device.persisted());
     let img = new_bootloader();
     boot(&mut eng, &img).unwrap();
@@ -213,8 +211,8 @@ fn a_page_0_that_differs_from_the_start_code_is_unknown() {
         for changed in [false, true] {
             page[at] ^= u8::from(changed);
             let mut device = original_unit(APP_VECTORS);
-            Memories::erase(&mut device, Space::Internal, FLASH_BASE, PAGE).unwrap();
-            Memories::program(&mut device, Space::Internal, FLASH_BASE, &page).unwrap();
+            device.set_up_erased(FLASH_BASE);
+            device.set_up_bytes(Space::Internal, FLASH_BASE, &page).unwrap();
             let areas = writable(&mut loader(device.persisted()));
             assert_eq!(areas.is_empty(), changed, "{at}");
         }
