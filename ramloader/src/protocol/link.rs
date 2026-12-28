@@ -1,13 +1,11 @@
 //! `Link`: the parser plus the sequence rules and the cached last reply. One request is answered at
 //! a time; a bad frame changes nothing.
 //!
-//! Rules (README, "Sequence numbers"):
-//! - HELLO is accepted with any sequence number and sets the next expected one to `seq + 1`.
-//! - Any other request must carry the expected number; it is answered once and the number advances.
-//! - A request with the number of the last answered one gets that reply again, byte for byte, and
-//!   the handler is not called (the host did not see the reply).
-//! - Any other number gets an error reply (`BadSequence`, detail = the expected number; `NeedHello`
-//!   before the first HELLO) that is not remembered.
+//! Rules (README, "Sequence numbers"): HELLO is accepted with any sequence number and sets the next
+//! expected one to `seq + 1`. Any other request must carry the expected number, is answered once
+//! and advances it. A request with the number of the last answered one gets that reply again, byte
+//! for byte, and the handler is not called. Any other number gets an error reply that is not
+//! remembered.
 
 use super::crc::Crc32;
 use super::frame::{Frame, HEADER_LEN, MAX_FRAME, Parser};

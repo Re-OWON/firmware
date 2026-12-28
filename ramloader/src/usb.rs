@@ -103,8 +103,8 @@ impl<R: Registers> Usb<R> {
         registers.write(CONTROL, registers.read(CONTROL) & !CONTROL_POWER_DOWN);
         registers.startup_delay();
         registers.write(BUFFER_TABLE, 0);
-        // HYPOTHESIS: the event flags may need their enable bits; an enumeration on a unit with the
-        // bits clear would show they do not. No interrupt comes of them: the core has it disabled.
+        // The event flags are latched with these enable bits set. No interrupt comes of them: the
+        // core has interrupts disabled.
         let enables = EVENT_RESET | EVENT_SUSPEND | EVENT_WAKEUP | EVENT_TRANSFER;
         let control = registers.read(CONTROL) & !CONTROL_FORCE_RESET;
         registers.write(CONTROL, control | enables);

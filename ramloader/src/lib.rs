@@ -1,12 +1,8 @@
 //! RAM loader of the HDS307S: a program that runs from RAM with its own USB serial port and reads,
 //! checks and writes the flash areas on the host's request. The library holds the parts with no
-//! hardware: the protocol (`protocol`: the frame codec, the request and reply types and the
-//! sequence rules), the map between the wire areas and the flash
-//! layout (`areas`, over the loader's own map `layout`, `fpga_image` and the formats it checks:
-//! `formats`, `crc`, `swap`, `app_start`, `battery`), the two SPI flash chips (`nor`, `spi_flash`,
-//! `bus_quiet`), the write engine (`engine`) that answers every command and the USB serial device
-//! (`cdc`, on the driver `usb`). The binary adds the start-up and the register code. `no_std`, no
-//! allocation. The wire format and every command are in `ramloader/README.md`. Host tests (cwd
+//! hardware (protocol, write engine, flash maps and formats, the SPI flash chips, the USB serial
+//! device); the binary adds the start-up and the register code. `no_std`, no allocation. The file
+//! table, the wire format and every command are in `ramloader/README.md`. Host tests (cwd
 //! `ramloader/`, its own workspace):
 //! `cargo test -p ramloader --target x86_64-unknown-linux-gnu`.
 #![cfg_attr(not(test), no_std)]

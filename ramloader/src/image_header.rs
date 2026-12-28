@@ -6,8 +6,8 @@
 
 /// Bytes of the header.
 pub const LEN: usize = 32;
-/// First byte of the image: `b"RLDR"` little-endian, a word whose first byte has the top bit set
-/// so it is no 7-bit text.
+/// The first word of the image: the text `RLDR` with the top bit of its last byte set (bytes
+/// `0x52 0x4C 0x44 0xD2`), so the word is no 7-bit text.
 pub const MAGIC: u32 = u32::from_le_bytes(*b"RLDR") | 0x8000_0000;
 /// The header format.
 pub const FORMAT: u16 = 1;

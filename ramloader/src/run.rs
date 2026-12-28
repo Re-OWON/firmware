@@ -23,7 +23,7 @@ use usb_registers::UsbRegisters;
 /// A reply has at most this long to leave the port, so a host that stays configured but stops
 /// reading cannot hold the loader (and its dead power key) for ever.
 const SEND_DEADLINE_CYCLES: u32 = 5 * SYSCLK_HZ;
-/// 30 minutes with no valid request switches the unit off (design 5.7), summed in cycles.
+/// 30 minutes with no valid request switches the unit off summed in cycles.
 const IDLE_OFF_CYCLES: u64 = 30 * 60 * SYSCLK_HZ as u64;
 /// The power key held this long switches the unit off.
 type HeldKey = runtime::PowerKey<SYSCLK_HZ>;
@@ -100,8 +100,8 @@ fn send_all(device: &mut Device, clock: Clock, key: &mut HeldKey, port: &PortA, 
 }
 
 /// Resets the blocks the loader configures, so a state left by the program before it cannot leak
-/// in. USB is reset by its clock enable; the CRC unit by its own CTL reset in
-/// `Hardware::new`; GPIO is not reset (the power hold on PA1 must stay). SPI0 and both ADCs sit on
+/// in. USB is reset by its clock enable; the CRC unit by its own CTL reset in `Internal::new`;
+/// GPIO is not reset (the power hold on PA1 must stay). SPI0 and both ADCs sit on
 /// APB2, SPI1 on APB1: a reset pulse through the RCU reset registers for each.
 fn reset_used_blocks(rcu: &pac::RCU) {
     rcu.apb2rst.modify(|_, w| w.spi0rst().set_bit().adc0rst().set_bit().adc1rst().set_bit());

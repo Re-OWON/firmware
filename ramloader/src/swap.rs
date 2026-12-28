@@ -3,16 +3,9 @@
 //!
 //! Page 0 holds the vectors a reset starts from. It first gets an interim content: only the stack
 //! pointer and the reset vector of the running program, so a power cut from there on starts that
-//! program again, which goes on here. Then the pages behind it are written, page 0 last of all. In
-//! a page the two vector words are written last, the reset vector after the stack pointer: a page 0
-//! with a reset vector is complete.
-//!
-//! `replace_checked` differs in two things: its interim page 0 holds a start code beside the
-//! vectors, for an app that does not go on here, and it reads every page behind page 0 back before
-//! page 0 is written for good, so that app starts for as long as a page is wrong.
-//!
-//! The unit does not start after a power cut in one of two spans: from an erase of page 0 until its
-//! reset vector is written, once for the interim and once for the final content.
+//! program again. Then the pages behind it are written, page 0 last of all; in a page the reset
+//! vector goes after the stack pointer, so a page 0 with a reset vector is complete. The two spans
+//! without a start are in `ramloader/README.md`, "Write engine".
 
 use crate::flash::{BootFlash, FlashFault};
 use crate::layout::{FLASH_BASE, ORIGINAL_BOOTLOADER_END, PAGE};

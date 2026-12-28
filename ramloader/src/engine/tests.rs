@@ -1002,7 +1002,7 @@ fn a_cut_over_an_older_image_never_leaves_a_mark_on_mixed_data() {
         assert!(ops_len > 5, "both units of {area:?} are written");
         let mut mixed = 0;
         // the FPGA image has 260 operations, all but a few of them page programs of block 0: every
-        // cut near both ends and each 32nd between them (all 260 passed once, in 30 s)
+        // cut near both ends and each 32nd between them
         for at in (0..ops_len).filter(|at| *at < 6 || at + 6 >= ops_len || at % 32 == 0) {
             for torn in [Torn::Before, Torn::Half, Torn::After] {
                 let tag = std::format!("{area:?} op {at} {torn:?}");
@@ -1120,10 +1120,9 @@ fn a_lost_link_mid_fpga_a_write_keeps_the_ram_and_status_names_the_area_then_the
     assert!(eng.device_mut().fpga_header_is_image(), "no header after the write went on");
 }
 
-// The read/CRC/HELLO/STATUS/area-table tests moved here from the old `handler` module, adapted to
-// the flash double: content is seeded with `device_mut().program` (a program ANDs into an all-0xFF
-// map, so it writes the exact bytes), and the engine answers RESET/OFF directly (no
-// `take_pending`).
+// The read, CRC, HELLO, STATUS and area-table tests, on the flash double: content is seeded with
+// `device_mut().program` (a program ANDs into an all-0xFF map, so it writes the exact bytes), and
+// the engine answers RESET and OFF directly.
 
 /// A fresh engine over a double whose layout is NOT ours (writes forbidden, everything read-only):
 /// page 0 erased, so no marker, and no app record.

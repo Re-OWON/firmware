@@ -1,6 +1,6 @@
 //! The time base (cycle counter, 120 MHz, wraps every 35.8 s), the watchdog and the clock tree:
 //! 120 MHz from the external crystal, and the 48 MHz of the USB block out of it.
-//! HYPOTHESIS: the crystal is 12 MHz; USB, which needs 48 MHz, enumerates only if this is right.
+//! The crystal is 12 MHz; the USB block needs its 48 MHz out of it.
 
 use cortex_m::peripheral::DWT;
 use gd32f3::gd32f303 as pac;

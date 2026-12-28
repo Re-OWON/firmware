@@ -75,8 +75,8 @@ global_asm!(
 );
 
 /// Start the app with its stack pointer and its reset vector. It finds the clock at 120 MHz (8 MHz
-/// without a crystal), the watchdog running and no interrupt pending. PRIMASK stays 1: the app
-/// masks interrupts first and unmasks them itself.
+/// without a crystal), the watchdog running (not under a debugger) and no interrupt pending.
+/// PRIMASK stays 1: the app masks interrupts first and unmasks them itself.
 pub fn jump() -> ! {
     // SAFETY: APP_BASE is flash, always readable and word-aligned.
     let [stack, reset] = unsafe { (APP_BASE as *const [u32; 2]).read_volatile() };
