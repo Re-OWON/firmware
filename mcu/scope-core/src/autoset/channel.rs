@@ -2,11 +2,10 @@
 
 use super::look::{FLAT_FIT_RANGES, Look, MAX_LOOKS};
 use super::{
-    Autoset, CLIP_CODE, ChMeas, Levels, MAX_PASSES, Refit, SMALL_LOOK_RANGE, centre_pos, fit_range,
-    fits,
+    Autoset, ChMeas, Levels, Refit, SMALL_LOOK_RANGE, centre_pos, code_uv, fit_range, fits,
 };
 use crate::channel::ChannelId;
-use crate::fe::{Channel, PX_PER_DIV, RANGE_MAX, RANGE_MIN, vdiv_uv};
+use crate::fe::{Channel, RANGE_MAX, RANGE_MIN, vdiv_uv};
 use crate::setup::Setup;
 
 impl Autoset {
@@ -14,7 +13,7 @@ impl Autoset {
     pub(super) fn levels_move(&mut self, s: &Setup, ch: ChannelId, cm: &ChMeas) -> bool {
         let old = s.ch[ch.index()];
         let range = old.range.clamp(RANGE_MIN, RANGE_MAX);
-        let new = Levels::of(cm, range, old.pos, self.clip.unwrap_or(CLIP_CODE));
+        let new = Levels::of(cm, range, old.pos, self.clip_limit());
         let levels = self.still(ch).map_or(new, |l| l.with(new));
         self.levels[ch.index()].insert(levels).move_apart()
     }
@@ -46,7 +45,7 @@ impl Autoset {
         let range = n.range.clamp(RANGE_MIN, RANGE_MAX);
         n.range = fit_range(l.ends_uv().1.abs_diff(l.ends_uv().0), l.mid_uv().unsigned_abs());
         let mut refit = Refit::Settled;
-        if cm.level.clipped_at(self.clip.unwrap_or(CLIP_CODE)) && range < RANGE_MAX {
+        if cm.level.clipped_at(self.clip_limit()) && range < RANGE_MAX {
             n.range = n.range.max(range + 2).min(RANGE_MAX);
             refit = Refit::Range;
         }
@@ -74,13 +73,13 @@ impl Autoset {
             // The counter alone saw the signal. The first look is repeated at a timebase that shows
             // it; a later one waits for that timebase, as the other channel may set another. After
             // the last pass none comes: the range of the look was fitted to no signal.
-            if self.look[c].taken == 1 || self.pass >= MAX_PASSES {
+            if self.look[c].taken == 1 || !self.passes_left() {
                 self.look[c].from = None;
                 (n.range, n.pos) = (from, 0);
             }
             return (n, Refit::Settled);
         }
-        let clipped = cm.level.clipped_at(self.clip.unwrap_or(CLIP_CODE));
+        let clipped = cm.level.clipped_at(self.clip_limit());
         if clipped {
             self.levels[c] = self.still(ch);
         }
@@ -101,7 +100,7 @@ impl Autoset {
                     let refit = if cm.period_ps.is_some() { Refit::Look } else { Refit::Settled };
                     return (n, refit);
                 }
-                self.look[c].taken = MAX_LOOKS;
+                self.look[c].end_looks();
             }
             n.range = (range + 2).min(RANGE_MAX);
             return (n, Refit::Range);
@@ -112,32 +111,32 @@ impl Autoset {
         if cm.period_ps.is_some() && !(clipped || cm.level.flat()) {
             self.levels[c] = Some(Levels::of_signal(cm, range, s.ch[c].pos));
         }
-        let vdiv = u64::from(vdiv_uv(range));
+        let one_code_uv = code_uv(range).unsigned_abs();
         // The range also keeps the offset on screen (else small AC on a large DC oscillates).
-        let mean_uv =
-            i64::from(cm.level.mean_milli_code).unsigned_abs() * vdiv / PX_PER_DIV as u64 / 1000;
-        let vpp_uv = u64::from(cm.level.p2p) * vdiv / PX_PER_DIV as u64;
+        let mean_uv = i64::from(cm.level.mean_milli_code).unsigned_abs() * one_code_uv / 1000;
+        let vpp_uv = u64::from(cm.level.p2p) * one_code_uv;
         let fit = self.fit_from(ch, range, clipped, vpp_uv, mean_uv);
         // A flat channel with an offset zooms in to the offset's range (a small ripple on a rail
         // shows up there and is fitted next pass); one at GND keeps its range or is looked at.
         let noise = cm.level.flat() && cm.at_gnd() && fits(0, mean_uv, range);
         // a record of 0 codes can hide a signal of up to 1 code
-        let look = fit_range(vpp_uv.max(vdiv / PX_PER_DIV as u64), mean_uv);
+        let look = fit_range(vpp_uv.max(one_code_uv), mean_uv);
         let from = self.look[c].from.take();
         // above that range a flat look leaves a sine of 10 mVpp possible
         let closer = from.is_some() && noise && range > SMALL_LOOK_RANGE;
         if from.is_some() && !closer {
-            self.look[c].taken = MAX_LOOKS;
+            self.look[c].end_looks();
         }
         let refit;
         (n.range, refit) = match from {
-            _ if noise
-                && look < range
-                && self.look[c].taken < MAX_LOOKS
-                && self.pass < MAX_PASSES =>
-            {
+            _ if noise && look < range && self.look[c].taken < MAX_LOOKS && self.passes_left() => {
                 let taken = (self.look[c].taken + 1).min(MAX_LOOKS);
                 self.look[c] = Look { taken, from: from.or(Some(range)) };
+                if beside_signal && !cm.off_gnd() && look > SMALL_LOOK_RANGE {
+                    (n.range, n.pos) = (SMALL_LOOK_RANGE, 0);
+                    self.fitted[c] = false;
+                    return (n, Refit::Look);
+                }
                 (look, if closer && !beside_signal { Refit::CloserLook } else { Refit::Look })
             }
             Some(from) if cm.level.flat() => (from, Refit::Settled),
@@ -145,17 +144,15 @@ impl Autoset {
             _ => {
                 // Noise can be as tall as a small signal: the smaller range tells them apart.
                 if fit < range && !cm.level.flat() && cm.noise_counts(s, ch) {
-                    self.look[c] = Look { taken: MAX_LOOKS, from: from.or(Some(range)) };
+                    self.look[c].from = from.or(Some(range));
+                    self.look[c].end_looks();
                 }
                 (fit, Refit::Range)
             }
         };
-        n.pos = centre_pos(cm.level.mean_milli_code, vdiv, u64::from(vdiv_uv(n.range)));
+        let vdiv = |range| u64::from(vdiv_uv(range));
+        n.pos = centre_pos(cm.level.mean_milli_code, vdiv(range), vdiv(n.range));
         self.fitted[c] = cm.period_ps.is_some() && n.range == range;
-        let looks = noise && self.look[c].from.is_some();
-        if looks && beside_signal && !cm.off_gnd() && n.range > SMALL_LOOK_RANGE {
-            (n.range, n.pos) = (SMALL_LOOK_RANGE, 0);
-        }
         (n, refit)
     }
 }

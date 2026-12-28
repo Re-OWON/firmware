@@ -155,6 +155,21 @@ impl Autoset {
         self.clip = Some((top - 2).clamp(0, i16::from(CLIP_CODE)) as i8);
     }
 
+    /// The clip limit of the running pass.
+    fn clip_limit(&self) -> i8 {
+        self.clip.unwrap_or(CLIP_CODE)
+    }
+
+    /// Another pass may follow the running one.
+    fn passes_left(&self) -> bool {
+        self.pass < MAX_PASSES
+    }
+
+    /// The next pass waits `UNEVEN_MS` longer.
+    fn next_waits_longer(&mut self) {
+        self.uneven_after = NonZeroU8::new(self.pass);
+    }
+
     /// The Setup the first pass measures with: the user's channels and ranges, Auto sweep (records
     /// without a trigger). Also an edge trigger without holdoff: a pulse, runt or serial trigger
     /// finds nothing in a plain signal and a long holdoff hides edges, so every pass and the Setup
@@ -275,14 +290,14 @@ impl Autoset {
             }
         }
         if again {
-            if self.pass < MAX_PASSES {
+            if self.passes_left() {
                 return Step::Again(n);
             }
             // no pass left: a search stands at a timebase that shows nothing
             if m[src].is_some_and(|cm| cm.period_ps.is_none()) {
                 n.tb = TB_DEFAULT;
             }
-        } else if self.pass < MAX_PASSES {
+        } else if self.passes_left() {
             let ch = n.trig_source.other();
             let own_tb = m[ch.index()].filter(|_| s.ch[ch.index()].on).and_then(|cm| {
                 let hidden = cm.hidden_until(s.tb).filter(|_| !self.fitted[ch.index()]);
@@ -311,7 +326,7 @@ impl Autoset {
             };
             // the counter reads another period than before: judged at that timebase
             n.tb = cm.hidden_until(s.tb).unwrap_or(s.tb);
-            if (refit, n.tb) != (Refit::Settled, s.tb) && self.pass < MAX_PASSES {
+            if (refit, n.tb) != (Refit::Settled, s.tb) && self.passes_left() {
                 return Step::Again(n);
             }
         }

@@ -1,10 +1,9 @@
 //! The closer look at a flat channel, and what a pass tells of a channel for that at the other one.
 
-use super::{Autoset, ChMeas, MAX_PASSES, SMALL_LOOK_RANGE, TB_DEFAULT};
+use super::{Autoset, ChMeas, SMALL_LOOK_RANGE, TB_DEFAULT};
 use crate::channel::ChannelId;
 use crate::fe::{Channel, RANGE_MAX};
 use crate::setup::Setup;
-use core::num::NonZeroU8;
 
 /// Closer looks (`Look`) at one channel at most: one that shows a part of a slow signal or a level
 /// off GND is repeated, which a signal in bursts could ask for until `MAX_PASSES`.
@@ -47,6 +46,11 @@ impl Seen {
 pub(super) const FLAT_FIT_RANGES: u8 = 4;
 
 impl Look {
+    /// No look follows the running one, or the one that has just told signal from noise.
+    pub(super) fn end_looks(&mut self) {
+        self.taken = MAX_LOOKS;
+    }
+
     /// What `m`, measured at Setup `s` before this pass is judged, tells of channel `ch`.
     pub(super) fn seen(&self, s: &Setup, ch: ChannelId, m: Option<ChMeas>) -> Seen {
         let real = m.is_some_and(|cm| cm.real(s, ch));
@@ -77,8 +81,9 @@ impl Autoset {
         else {
             return false;
         };
-        self.uneven_after = NonZeroU8::new(self.pass);
-        self.look[c] = Look { taken: MAX_LOOKS, from: Some(fitted.range) };
+        self.next_waits_longer();
+        self.look[c].from = Some(fitted.range);
+        self.look[c].end_looks();
         // none that did not clip: the range fitted
         let range = Some(levels.clean_range.get()).filter(|r| *r <= RANGE_MAX);
         let range = range.unwrap_or(fitted.range);
@@ -90,16 +95,17 @@ impl Autoset {
     /// the same range, as a slow signal leaves that level and a rail does not. The last one waits
     /// longer (`UNEVEN_MS`).
     pub(super) fn look_again(&mut self, ch: ChannelId, cm: &ChMeas) -> bool {
+        let passes_left = self.passes_left();
         let look = &mut self.look[ch.index()];
         let again = look.from.is_some()
             && !cm.periodic()
             && cm.level.flat()
             && cm.off_gnd()
             && look.taken < MAX_LOOKS
-            && self.pass < MAX_PASSES;
+            && passes_left;
         look.taken += u8::from(again);
         if again && look.taken == MAX_LOOKS && self.uneven_after.is_none() {
-            self.uneven_after = NonZeroU8::new(self.pass);
+            self.next_waits_longer();
         }
         again
     }
@@ -121,7 +127,7 @@ impl Autoset {
             && s.ch[c].range <= SMALL_LOOK_RANGE
             && s.tb < TB_DEFAULT
             && (cm.level.flat() || cm.hidden_until(s.tb).is_some())
-            && self.pass < MAX_PASSES;
+            && self.passes_left();
         if waits && !other.found {
             self.resume_tb = Some(TB_DEFAULT);
         }
