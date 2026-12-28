@@ -113,6 +113,15 @@ map changes `map_rev`, except a new row that no firmware code reads (`docs/46-re
 T1 A script says in its header what it reads, what it writes and its exit codes, and refuses an
 argument it does not know. State is passed as arguments or kept in an object, not in module globals.
 
+## Tests
+
+T2 A new test names the fault it catches and how a user would meet it: a wrong reading, lost data,
+a hang, a wrong screen or a bad flash. A condition that only a fake can produce gets no test. A
+dropped check is one line with its reason.
+
+T3 Outside `fpga/` (A6) a planted fault is asked only of tests of code that erases or writes the
+instrument's flash: one per changed test file.
+
 ## Names and comments
 
 N1 `[gate]` A comment states a rule, an invariant, a unit, a hardware fact or a reason, and is
