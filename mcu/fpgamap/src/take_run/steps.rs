@@ -128,6 +128,14 @@ impl TakeRunner<'_> {
 }
 
 impl<T: Bus + Burst> StepRun<'_, '_, T> {
+    /// The acquisition of the record read. Its trigger lies where the record was written
+    /// (`RecordView::split`), not at the split of h_pos (`Setup::acq`): a pan of a held record
+    /// moves only h_pos.
+    #[inline(always)] // no frame of its own in the hot `TakeRunner::poll`
+    fn acq(&self) -> Acq {
+        self.run.setup.record_acq(self.rec.split)
+    }
+
     /// Runs `step` (every step but Done, which ends the run in `TakeRunner::poll`).
     #[cfg_attr(target_os = "none", optimize(speed))] // part of the hot `TakeRunner::poll`
     fn step<D: DecodeSink>(&mut self, step: Step, decode: &mut D) -> StepEnd {
@@ -184,7 +192,7 @@ impl<T: Bus + Burst> StepRun<'_, '_, T> {
     #[cfg_attr(target_os = "none", optimize(speed))] // part of the hot `TakeRunner::poll`
     fn wait_ready(&mut self) -> StepEnd {
         if !window::ready(self.bus, &self.run.claim) {
-            return if !deadline_passed(&self.run.setup.acq(), *self.since_ms, self.ms) {
+            return if !deadline_passed(&self.acq(), *self.since_ms, self.ms) {
                 StepEnd::Waits
             } else if self.run.plan.ready_timeout_waits(self.run.setup.sweep) {
                 // Normal without a trigger event = waiting, not a failure
@@ -201,9 +209,9 @@ impl<T: Bus + Burst> StepRun<'_, '_, T> {
         // Read once per run, at the display take's READY (the run's first; the later READYs
         // re-window the same claim): the plan's measure / FFT reads
         // (scope_core::take::Plan::set_partial) and the display lanes follow it
-        let Run { plan, setup: s, at, part, claim, .. } = &mut *self.run;
-        if part.is_none() {
-            let acq = s.acq();
+        if self.run.part.is_none() {
+            let acq = self.acq();
+            let Run { plan, setup: s, at, part, claim, .. } = &mut *self.run;
             let Step::Take { window: read, .. } = plan.first_take() else {
                 return StepEnd::Failed(Fail::NoTake);
             };
@@ -243,7 +251,7 @@ impl<T: Bus + Burst> StepRun<'_, '_, T> {
     /// both channels and the math on lane 2 (spans::display_math).
     #[cfg_attr(target_os = "none", optimize(speed))] // part of the hot `TakeRunner::poll`
     fn display_pop(&mut self, points: Points, math: Option<Math>) -> StepEnd {
-        let acq = self.run.setup.acq();
+        let acq = self.acq();
         if !self.display_goes_on(points, &acq, math.as_ref()) {
             return StepEnd::Failed(Fail::Step);
         }
