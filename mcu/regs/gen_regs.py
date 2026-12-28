@@ -48,7 +48,7 @@ def header():
             "/// 0xBE image ID of every interface v3 image (later revisions change MAP_REV only).",
             "pub const IMAGE_ID_V3: u16 = 0x%04X;" % V.IMAGE_ID_V3,
             "/// map_rev (0x04) this table describes: [15:8] major, [7:0] minor.", "pub const MAP_REV_V3: u16 = 0x%04X;" % V.MAP_REV,
-            "/// map_rev (0x04) of the restore image (fpga/hds307s/restore.py): major 0, the image has no rows of this table.",
+            "/// map_rev (0x04) of the restore image: major 0, the image has no rows of this table.",
             "pub const RESTORE_MAP_REV: u16 = 0x%04X;" % V.RESTORE_MAP_REV,
             "/// Elements by which the trigger can lag the newest element: the least value of row 0x18 (trigger.Trigger.LATENCY).",
             "pub const TRIG_LATENCY: u32 = %d;" % trig_latency(),

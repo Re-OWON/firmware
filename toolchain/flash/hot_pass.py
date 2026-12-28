@@ -42,6 +42,8 @@ PASS_EVENT = {
     r'^hds307s_fw::pass::files::cold::log_end$': 'a power-off that ended a log',
     r'^hds307s_fw::pass::acq::cold::tasks_arm(::<|$)':
         'the passes of up to 400 ms after a start that changed an input setting (Acquire::is_settling)',
+    r'^hds307s_fw::pass::acq::cold::loop_hold_edge$':
+        'the DMM or GEN page opens or closes, Self-cal starts or ends',
     r'^hds307s_fw::pass::acq::cold::tasks_(reboot|store_phase)$':
         'a due reset, a finished phase scan',
     r'^hds307s_fw::pass::keys::cold::(keys_press_run|menu_act_run)$': 'a key press, a menu action',
@@ -96,8 +98,6 @@ PASS_SLOW = {
     r'^app::keyscan::held$': 'the key of the scan',
     r'^<app::readout_view::CounterHold>::track$': 'while the scope screen has a setup',
     r'^<scope_core::decode::job::DecodeJob>::(page|set_page)$': 'the page of the event list',
-    r'^<dmm::Plan>::steps$': 'DmmLink::busy, twice per pass',
-    r'^ui::dmm_screen::view$': 'twice per pass on the DMM screen',
     # while a mode, a transfer or a task lasts
     r'^hds307s_fw::pass::files::cold::files_body$':
         'while a log, a file task or a table upload runs, a settings save or a mask band waits',
@@ -119,7 +119,6 @@ PASS_SLOW = {
         'while a record is held with the event list on',
     r'^<fpgamap::gen::ModRun>::service::':
         'while the slope table is written or a changed modulation waits for a file load',
-    r'^<dmm::session::Asked>::keys$': 'while a :DMM set waits for its frames, with the link idle',
 }
 
 

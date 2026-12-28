@@ -222,7 +222,7 @@ fn last_function_differs_where_everything_else_is_equal() {
     assert_ne!(named.last_function(), unnamed.last_function());
 }
 
-// The chip plan slot and the leave state (fw pass::modes::dmm_service runs what they decide).
+// The chip plan slot and the leave state (fw pass::modes::pass_dmm runs what they decide).
 
 #[test]
 fn enter_drops_a_queued_plan_and_a_running_leave() {

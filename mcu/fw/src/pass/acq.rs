@@ -10,7 +10,7 @@ use crate::{Hw, acquire};
 use files::refs::RefIo;
 
 mod cold;
-use cold::{tasks_arm, tasks_reboot, tasks_steps, tasks_store_phase};
+use cold::{loop_hold_edge, tasks_arm, tasks_reboot, tasks_steps, tasks_store_phase};
 
 /// The take loop's FFT: its mode's (`SHADOW LOOP FFT ..`, wins), else the take of an on FFT view
 /// (`FFT 1`, scope_core::fft::view_take; None while the view's source channel is off or the shown
@@ -26,22 +26,6 @@ pub(crate) fn loop_fft_take(acq: &AcqState) -> Option<scope_core::fft::FftReques
             scope_core::fft::view_take(acq.take_run.fft_view_cfg(), on, record)
         }),
         scope_core::take_loop_args::TakeLoop::Off => None,
-    }
-}
-
-/// Edge of the take loop hold (app::loophold): it begins = the measurements of the last scope run
-/// are dropped (`meas_last` stays None while held: the measure tick reads no run); it ends = the
-/// first scope pass starts a run with the same setup at once and the stay is no gap between runs.
-#[inline(never)]
-pub(crate) fn loop_hold_edge(
-    step: app::loophold::HoldStep,
-    take_loop: &mut app::take_loop::LoopRunner,
-    app: &mut app::command::App,
-) {
-    match step {
-        app::loophold::HoldStep::Begins => app.clear_meas(),
-        app::loophold::HoldStep::Ends => take_loop.hold_ended(),
-        app::loophold::HoldStep::Same => {}
     }
 }
 

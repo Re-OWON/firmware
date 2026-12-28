@@ -1,5 +1,5 @@
 //! Key and menu helpers: menu_key, generator keys, FFT view, trigger centre, chords, focus.
-use crate::pass::dmm::dmm_service;
+use crate::pass::dmm::pass_dmm;
 use crate::pass::image::{about_close, about_open};
 use crate::pass::notes::{file_result_note, shot_mark};
 use crate::pass::screen::{
@@ -161,7 +161,7 @@ pub(crate) fn pass_keys(hw: &mut Hw, w: &mut Work<'_>, t: Pass) {
         .key_events
         .update(held, ms)
         .filter(|p| key_acts(ui, acq.app.settings(), ms, p.repeat, &mut hw.fpga));
-    if dmm_service(hw, ui, &mut acq.app, ms) {
+    if pass_dmm(hw, ui, &mut acq.app, ms) {
         ui.redraw.request();
     }
     // a key press runs its body (cold flash, mcu/fw/memory.x) per press; per pass only the scan and

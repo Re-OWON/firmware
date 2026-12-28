@@ -2,6 +2,22 @@
 //! `mcu/fw/memory.x` places each module of this name in the slow flash.
 use super::*;
 
+/// Edge of the take loop hold (app::loophold): it begins = the measurements of the last scope run
+/// are dropped (`meas_last` stays None while held: the measure tick reads no run); it ends = the
+/// first scope pass starts a run with the same setup at once and the stay is no gap between runs.
+#[inline(never)]
+pub(super) fn loop_hold_edge(
+    step: app::loophold::HoldStep,
+    take_loop: &mut app::take_loop::LoopRunner,
+    app: &mut app::command::App,
+) {
+    match step {
+        app::loophold::HoldStep::Begins => app.clear_meas(),
+        app::loophold::HoldStep::Ends => take_loop.hold_ended(),
+        app::loophold::HoldStep::Same => {}
+    }
+}
+
 /// A clean phase scan (boot without a stored phase, Self-cal, PHASE SCAN, a Glitch check) is stored
 /// for its configuration key (image id + build + image kind; debounced save; written only when
 /// changed).

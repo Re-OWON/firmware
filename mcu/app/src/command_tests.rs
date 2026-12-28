@@ -2980,7 +2980,7 @@ fn start_in_place_is_the_app_of_choices_loaded_apart() {
 /// Two mode changes before the fw's DMM service takes the request cancel: the link never moved (a
 /// Leave over an Enter would reach a link not entered; an Enter over a Leave one not left).
 #[test]
-fn two_mode_changes_before_the_dmm_service_cancel_its_request() {
+fn two_mode_changes_before_the_pass_dmm_cancel_its_request() {
     let mut u = Unit::boot();
     assert_eq!(u.app.apply(Command::Mode(Mode::Dmm), &mut u.engine), Ok(true));
     assert_eq!(u.app.take_dmm_request(), Some(DmmRequest::Enter));
