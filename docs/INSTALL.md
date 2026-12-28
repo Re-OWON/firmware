@@ -6,9 +6,9 @@ For a developer: [17-dualboot-mcu.md](17-dualboot-mcu.md), section "RAM loader".
 
 Two PC programs do this, on the same JavaScript code:
 
-- **the page**, "Re:OWON installer": `toolchain/flash/ramloader.html`, for backup, install and update;
+- **the page**, "Re:OWON installer": `toolchain/flash/ramloader.html`, for backup, install, update and the way back;
 - **the tool**, `toolchain/flash/reowon.mjs`, a command line program: the same, and also the start of the loader from the original
-  firmware and the way back.
+  firmware.
 
 **State.** Neither of the two has been used with a scope yet; they are tested on a PC, against the loader's own code and a model of
 it. No write by the loader has been made on a scope either. Reading has: with an older program of the authors, two runs read all three
@@ -33,8 +33,8 @@ describes the programs and their tests, not an experience.
 ## Start the page or the tool
 
 **The page.** Open `toolchain/flash/ramloader.html` in the browser, from the disk; the `rl_*.js` files must lie beside it. It loads
-nothing from a server and sends nothing anywhere. It has three cards, "Connect the scope", "Back up the scope" and "Install", and
-always names the next step.
+nothing from a server and sends nothing anywhere. It has four cards, "Connect the scope", "Back up the scope", "Install"
+and "Back to the original firmware", and always names the next step.
 
 **The tool.** Once, in the directory `toolchain/`, fetch the one package it needs (the serial port):
 
@@ -124,16 +124,18 @@ backup still reads the whole drive as one image.
 
 ## The way back to the original firmware
 
-The tool can write the original firmware back from **this scope's own first backup**; no file from OWON is needed. The page cannot.
+The page and the tool can write the original firmware back from **this scope's own first backup**; no file from OWON is needed.
 This part is tested on a PC only.
 
 1. Copy what you want to keep from the scope's drive to the PC: the original firmware may format the drive.
 2. Start the loader (as in "Update" or "Repair") and take a new backup.
-3. ORIGINAL_DIR is the first backup, taken before the first install; DIR is the new one of step 2:
+3. Page: in the card "Back to the original firmware" choose the folder of the first backup, taken before the first install,
+   confirm the risk and press "Write the original firmware". Tool, with ORIGINAL_DIR = that first backup and DIR = the new one of
+   step 2:
 
        node reowon.mjs restore ORIGINAL_DIR --backup DIR --pin ramloader.pin
 
-   The tool sends three parts of the first backup, always in this order: the FPGA image of slot A, the original firmware, the
+   Both send three parts of the first backup, always in this order: the FPGA image of slot A, the original firmware, the
    original bootloader.
 4. Switch the scope off and on: the original bootloader starts the original firmware.
 
@@ -176,4 +178,4 @@ Against the original firmware's own update:
 - the scope shows no progress and no battery text while the loader runs
 - when the firmware does not start, the files on the drive cannot be opened from the PC, only read as one image
 - the first install does not go through the original update menu; it depends on starting the loader from the original firmware
-- there is no way back without the tool on a PC, and none without the first backup of this same scope
+- there is no way back without the page or the tool on a PC, and none without the first backup of this same scope
