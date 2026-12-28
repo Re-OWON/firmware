@@ -584,14 +584,14 @@ module tb;
   // lcd_2, R0..R4 = lcd_1 lcd_6 lcd_10 lcd_5 lcd_9; hsync lcd_12, vsync lcd_11, data enable lcd_13
   // (docs/43-top.md, pin table). The frame of the graticule is drawn in 0x4A69; its top edge is a
   // run of 302 pixels in a line. Every line is judged (hsync period and width, 320 pixels of data
-  // enable); on the RTL the pad colour must equal the core colour at every pixel of the picture.
+  // enable from 49 clocks after the rising hsync edge on); on the RTL the pad colour must equal the core colour at every pixel of the picture.
   wire [15:0] lcd_rgb = {lcd_pad[9], lcd_pad[5], lcd_pad[10], lcd_pad[6], lcd_pad[1], lcd_pad[2], lcd_pad[19], lcd_pad[0],
                          lcd_pad[16], lcd_pad[17], lcd_pad[15], lcd_pad[14], lcd_pad[7], lcd_pad[8], lcd_pad[4], lcd_pad[3]};
   wire lcd_hs = lcd_pad[12], lcd_vs = lcd_pad[11], lcd_de = lcd_pad[13];
-  integer lcd_pix = 0, lcd_run = 0, lcd_run_max = 0, lcd_hs_low = 0, lcd_hs_len = 0, lcd_hs_t = 0, lcd_hs_period = 0;
+  integer lcd_pix = 0, lcd_run = 0, lcd_run_max = 0, lcd_hs_high = 0, lcd_hs_len = 0, lcd_hs_t = 0, lcd_hs_period = 0;
   integer lcd_hs_bad = 0, lcd_hs_lines = 0, lcd_core_bad = 0;
   integer lcd_de_run = 0, lcd_de_bad = 0, lcd_de_lines = 0, lcd_vs_cnt = 0, lcd_vs_len = 0;
-  reg lcd_hs_q = 1, lcd_de_q = 0, lcd_vs_q = 1;
+  reg lcd_hs_q = 0, lcd_de_q = 0, lcd_vs_q = 0;
   // colour bits seen at 1 / at 0 on a pixel of the picture
   reg [15:0] lcd_seen1 = 16'h0000, lcd_seen0 = 16'h0000;
   always @(negedge lcd_pclk) begin
@@ -605,19 +605,20 @@ module tb;
       if (lcd_rgb !== dut.lcd__rgb) lcd_core_bad = lcd_core_bad + 1;
 `endif
     end
-    if (lcd_hs === 1'b0) lcd_hs_low = lcd_hs_low + 1;
-    if (lcd_hs_q === 1'b1 && lcd_hs === 1'b0) begin               // hsync falls: one line
-      lcd_hs_period = lcd_pix - lcd_hs_t; lcd_hs_t = lcd_pix; if (lcd_vs === 1'b0) lcd_vs_cnt = lcd_vs_cnt + 1;
+    if (lcd_hs === 1'b1) lcd_hs_high = lcd_hs_high + 1;
+    if (lcd_hs_q === 1'b0 && lcd_hs === 1'b1) begin               // hsync rises: one line
+      lcd_hs_period = lcd_pix - lcd_hs_t; lcd_hs_t = lcd_pix; if (lcd_vs === 1'b1) lcd_vs_cnt = lcd_vs_cnt + 1;
       if (lcd_hs_lines > 0 && lcd_hs_period != 375) lcd_hs_bad = lcd_hs_bad + 1;
-      // lines are judged from the first fall on
-      lcd_hs_low = 1; lcd_hs_lines = lcd_hs_lines + 1;
+      // lines are judged from the first rise on
+      lcd_hs_high = 1; lcd_hs_lines = lcd_hs_lines + 1;
     end
-    if (lcd_hs_q === 1'b0 && lcd_hs === 1'b1 && lcd_hs_lines > 0) begin
-      lcd_hs_len = lcd_hs_low; lcd_hs_low = 0; if (lcd_hs_len != 4) lcd_hs_bad = lcd_hs_bad + 1;
+    if (lcd_hs_q === 1'b1 && lcd_hs === 1'b0 && lcd_hs_lines > 0) begin
+      lcd_hs_len = lcd_hs_high; lcd_hs_high = 0; if (lcd_hs_len != 4) lcd_hs_bad = lcd_hs_bad + 1;
     end
-    // vsync falls: count the lines it stays low
-    if (lcd_vs_q === 1'b1 && lcd_vs === 1'b0) lcd_vs_cnt = 0;
-    if (lcd_vs_q === 1'b0 && lcd_vs === 1'b1) lcd_vs_len = lcd_vs_cnt;
+    // vsync rises: count the lines it stays high
+    if (lcd_vs_q === 1'b0 && lcd_vs === 1'b1) lcd_vs_cnt = 0;
+    if (lcd_vs_q === 1'b1 && lcd_vs === 1'b0) lcd_vs_len = lcd_vs_cnt;
+    if (lcd_de_q === 1'b0 && lcd_de === 1'b1 && lcd_pix - lcd_hs_t != 49) lcd_de_bad = lcd_de_bad + 1;
     if (lcd_de === 1'b1) lcd_de_run = lcd_de_run + 1;
     if (lcd_de_q === 1'b1 && lcd_de === 1'b0) begin
       if (lcd_de_run != 320) lcd_de_bad = lcd_de_bad + 1; else lcd_de_lines = lcd_de_lines + 1;
@@ -647,14 +648,14 @@ module tb;
     if (lcd_de_lines < 240) chk(1'b0, "LCD picture: 240 lines not complete 16 ms after the reset release");
   end endtask
   task lcd_rows; begin
-    $display("INFO LCD pads: frame colour run %0d, hsync low %0d clocks every %0d (%0d off), %0d lines of 320 (%0d off), vsync low %0d lines, colour bits seen 1 %b 0 %b, off the core colour %0d",
+    $display("INFO LCD pads: frame colour run %0d, hsync high %0d clocks every %0d (%0d off), %0d lines of 320 (%0d off), vsync high %0d lines, colour bits seen 1 %b 0 %b, off the core colour %0d",
              lcd_run_max, lcd_hs_len, lcd_hs_period, lcd_hs_bad, lcd_de_lines, lcd_de_bad, lcd_vs_len, lcd_seen1, lcd_seen0,
              lcd_core_bad);
     chk(lcd_run_max == 302, "LCD pads: no run of the frame colour 4A69 in the board pad order");
     chk(lcd_hs_lines > 0 && lcd_hs_bad == 0 && lcd_hs_len == 4 && lcd_hs_period == 375,
-        "LCD hsync pad: not 4 pixel clocks low every 375");
-    chk(lcd_de_bad == 0 && lcd_de_lines == 240, "LCD data enable pad: not 240 lines of 320 pixels");
-    chk(lcd_vs_len == 4, "LCD vsync pad: not low for 4 lines");
+        "LCD hsync pad: not 4 pixel clocks high every 375");
+    chk(lcd_de_bad == 0 && lcd_de_lines == 240, "LCD data enable pad: not 240 lines of 320 pixels, 49 clocks after hsync");
+    chk(lcd_vs_len == 4, "LCD vsync pad: not high for 4 lines");
     chk(&lcd_seen1 && &lcd_seen0, "LCD pads: a colour bit pad is stuck, not seen at 0 and at 1");
 `ifndef NETLIST
     chk(lcd_core_bad == 0, "LCD pads: the pad colour is not the core colour on every pixel");

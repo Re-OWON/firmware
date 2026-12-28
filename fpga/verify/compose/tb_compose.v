@@ -258,17 +258,17 @@ module tb_compose;
 
   integer i, k, c, r, n, idx, check, frames = 0, hcount = 0, hlast = 0, vlast = 0;
   reg [15:0] word, exp; reg again;
-  reg vs_d = 1, hs_d = 1, de_d = 0, capture = 0, mid_change = 0;
-  // LCD pixel checker: a frame runs from one falling vsync edge to the next; idx = pixel index,
+  reg vs_d = 0, hs_d = 0, de_d = 0, capture = 0, mid_change = 0;
+  // LCD pixel checker: a frame runs from one rising vsync edge to the next; idx = pixel index,
   // counted over the clocks with de = 1
   always @(negedge lcd_clk) begin
     hcount = hcount + 1;
-    if (!hs && hs_d) begin
+    if (hs && !hs_d) begin
       if (capture && hlast != 0 && hcount - hlast != 375) begin bad = bad + 1; $display("BAD hsync period %0d", hcount - hlast); end
       hlast = hcount;
     end
     hs_d = hs;
-    if (!vs && vs_d) begin
+    if (vs && !vs_d) begin
       // frame length: 264 lines of 375 clocks (docs/39-compose.md)
       if (vlast != 0) begin if (hcount - vlast == 375 * 264) ok = ok + 1;
         else begin bad = bad + 1; $display("BAD vsync period %0d", hcount - vlast); end end
@@ -281,14 +281,14 @@ module tb_compose;
       frames = frames + 1; idx = 0;
     end
     vs_d = vs;
-    // picture position relative to the syncs: hsync falls at hpos 1, column 0 is hpos 52; vsync
-    // falls at line 1 hpos 0
+    // picture position relative to the syncs: hsync rises at hpos 3, column 0 is hpos 52; vsync
+    // rises at line 1 hpos 2
     if (de && !de_d && capture) begin
-      if (hcount - hlast == 51) ok = ok + 1;
-      else begin bad = bad + 1; if (bad < 20) $display("BAD hsync to picture %0d clocks, exp 51", hcount - hlast); end
+      if (hcount - hlast == 49) ok = ok + 1;
+      else begin bad = bad + 1; if (bad < 20) $display("BAD hsync to picture %0d clocks, exp 49", hcount - hlast); end
       if (idx == 0) begin
-        if (hcount - vlast == 16 * 375 + 52) ok = ok + 1;
-        else begin bad = bad + 1; $display("BAD vsync to picture %0d clocks, exp %0d", hcount - vlast, 16 * 375 + 52); end
+        if (hcount - vlast == 16 * 375 + 50) ok = ok + 1;
+        else begin bad = bad + 1; $display("BAD vsync to picture %0d clocks, exp %0d", hcount - vlast, 16 * 375 + 50); end
       end
     end
     de_d = de;

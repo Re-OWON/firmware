@@ -21,7 +21,7 @@ scan and timing; the screenshot read port.
 | progress bar | bit 0 = show, bits 7:1 = percent: bar cols 106..210 x rows 111..127, fill rows 114..124 to col 108 + percent; on top of everything on the LCD, not in the screenshot | `progress` |
 | screenshot | `shot_strobe` captures the 1920 composed pixels from pixel index {`shot_addr_hi`, `shot_addr_lo`} (17 bits: low word, high word bit 0; the higher bits are not kept) as the scan passes them; `shot_ready` = 1 when complete (0 from the `shot_strobe` write on); `shot_fifo` reads them in order (RGB565, FifoRead, pop per read). A `shot_strobe` while a capture is open (`shot_ready` = 0) is ignored and changes nothing: start address and pixels stay those of the open one. A strobe with a start above 76799 is ignored: `shot_ready` stays 1 and the strobe clears the read pointer, so `shot_fifo` holds no element (a read there is an underrun, event `fifo_underrun`, its word is no pixel) until the next accepted capture; the words of the previous capture are not readable again | `shot_strobe`, `shot_addr_lo`, `shot_addr_hi`, `shot_ready`, `shot_fifo` |
 | settings | the shown REF slots and the progress bar are taken over once per frame, in the vertical blank: a change shows from the next frame on and never inside a frame (of several rows written during the hand-over some may follow one frame later) | `ref_show`, `progress` |
-| LCD pins | 375 clocks per line: hsync hpos 1..4, picture hpos 52..371; 264 lines: vsync lines 1..4, picture lines 17..256; sync active low, de high | (pads) |
+| LCD pins | 375 clocks per line: hsync hpos 3..6, picture hpos 52..371; 264 lines: vsync from line 1 hpos 2 to line 5 hpos 1 (4 lines, both edges one clock before an hsync), picture lines 17..256; hsync, vsync and de active high | (pads) |
 
 ## 2. New inside
 One 5-bit colour index per pixel; the colour table turns it into RGB565 at the pins and at the screenshot read-back.
@@ -69,7 +69,7 @@ pending changes nothing (one swap, the same picture); (d) the following pass lan
 picture stays until its swap); (e) a pointer write in the middle (lane 1 column 150) places the next word there (and
 lane 1 column 299 -> lane 2 column 0, lane 2 column 299 -> lane 0 column 0); (f) stream_overrun pulses one clock for overlay_ptr 19200 (and any value with bit 15), span_ptr bits [15:12], REF lane column 300,
 span_ptr column 300 (lane 0 and 1) and lane 7, not for 19199 / 299 and lane 2 column 299 nor for a full 19200-word overlay upload or the REF
-wraps. Position and settings rows: hsync edge to picture column 0 = 51 clocks, vsync edge to pixel 0 = 16 lines + 52 clocks; a
+wraps. Position and settings rows: hsync edge to picture column 0 = 49 clocks, vsync edge to pixel 0 = 16 lines + 50 clocks; a
 progress bar switched off in the middle of a frame stays in that frame (setting change inside the frame); a second `shot_strobe`
 with another start address while the first capture is open changes nothing (ready stays 0, the 1920 words are those of
 the first start); a `shot_strobe` with start 76800 (before a screenshot) and 131071 (in the middle of a read-back) is ignored:
