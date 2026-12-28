@@ -3,11 +3,10 @@
 // ramloader_page_test.py gives the arguments: HTML path, oracle JSON path, path of ramloader-host, a directory for its chip files. Opens no port.
 import {fork} from "node:child_process";
 import {readFileSync, writeSync} from "node:fs";
-import {createHash} from "node:crypto";
 import assert from "node:assert/strict";
 import RL from "./rl_page_state.js";
-import {makeImage} from "./rl_start_fake.mjs";
-import {makeHarness, hex, unhex, blob, bootBlob, appBlob, fpgaBlob} from "./ramloader_page_rig.mjs";
+import {makeHarness, bootBlob, RELEASE, releasePin} from "./ramloader_page_rig.mjs";
+export {fileOf, sha256, RELEASE, LOADER} from "./ramloader_page_rig.mjs";
 
 const [htmlPath, oraclePath, program, chipDir] = process.argv.slice(2);
 export const ORACLE = JSON.parse(readFileSync(oraclePath, "utf8"));
@@ -20,7 +19,7 @@ export const PAGE_PIN = /^const LOADER_PIN = '(.*)';$/m.exec(html)[1];       // 
 assert.match(html, /new RL\.Controller\(\{[^}]*\bpin: LOADER_PIN\b/, "the page gives its pin to the Controller");
 
 // the unit with the engine of the loader, the virtual clock, the fake navigator.serial and the fake folder: ramloader_page_rig.mjs (shared with the shots)
-export const {originalUnit, unit, DirectPort, MemDir, newUnit} = makeHarness({RL, ORACLE, program, dir: chipDir});
+export const {releaseBytes, releaseFile, originalUnit, unit, DirectPort, MemDir, newUnit} = makeHarness({RL, ORACLE, program, dir: chipDir});
 
 // The sizes of the unit as its HELLO gives them: the asserts below take them from here.
 await newUnit();
@@ -63,7 +62,6 @@ export async function provenSession(port = new DirectPort(), dir = new MemDir(),
   return {session, port, dir, record};
 }
 export const fresh = async () => { await unit.call({op: "new"}); return new DirectPort(); };
-export const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 export const crcHex = (bytes) => RL.hex8(RL.crc32(bytes));
 
 // ---------------------------------------------------------------- the cases
@@ -104,20 +102,9 @@ export async function webProven(rig, progress = () => {}) {
 }
 
 // ---- the Controller over the Rig (WebSerialPort, streams, virtual clock) against the engine
-export const fileOf = (name, bytes) => ({name, arrayBuffer: async () => Uint8Array.from(bytes).buffer});
 export const unreadable = (name) => ({name, arrayBuffer: async () => { throw new DOMException("The requested file could not be read.", "NotReadableError"); }});
 
-// A release file: the header of toolchain/package/update_file.py over four parts; its loader is the one of RELEASE_PIN.
-export const LOADER = makeImage(), RELEASE_PIN = JSON.stringify({...JSON.parse(PAGE_PIN), sha256: sha256(LOADER)});
-export function releaseBytes({loader = LOADER, boot = bootBlob(9000, 92), app = appBlob(3000, 93), fpga_a = fpgaBlob(20000, 94)} = {}, loadAddress = 0x08006000) {
-  const parts = [loader, boot, app, fpga_a], head = new Uint8Array(RL.UPP.HEADER), v = new DataView(head.buffer);
-  head.set(new TextEncoder().encode(ORACLE.tool.PACKAGE_MAGIC)); v.setUint32(8, RL.UPP.VERSION, true); v.setUint32(64, loadAddress, true);
-  parts.forEach((part, k) => { v.setUint32(RL.UPP.PARTS + 8 * k, part.length, true); v.setUint32(RL.UPP.PARTS + 8 * k + 4, RL.crc32(part), true); });
-  v.setUint32(RL.UPP.FIELDS, RL.crc32(head.subarray(0, RL.UPP.FIELDS)), true);
-  return Uint8Array.from(Buffer.concat([head, ...parts]));
-}
-export const RELEASE = "REOWON.UPP";
-export const releaseFile = (parts) => fileOf(RELEASE, releaseBytes(parts));
+export const RELEASE_PIN = releasePin(PAGE_PIN);
 /* The release file is chosen and of its app and its FPGA image only `area` and those left before are still to write: the state behind an
    install that stopped when the others were written. For the cases that look at the writing of one part. */
 export async function choosePart(c, area, bytes) {

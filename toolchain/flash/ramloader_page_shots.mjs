@@ -10,17 +10,15 @@ import {join} from "node:path";
 import RL from "./rl_page_state.js";
 import RLStart from "./rl_start.js";
 import {makeImage} from "./rl_start_fake.mjs";
-import {blob, makeHarness, appBlob, bootBlob, fpgaBlob} from "./ramloader_page_rig.mjs";
+import {blob, makeHarness, appBlob, bootBlob, fpgaBlob, fileOf, releasePin} from "./ramloader_page_rig.mjs";
 
 const [htmlPath, oraclePath, program, chipDir, outDir, scratch, chrome, ...only] = process.argv.slice(2);
 const source = readFileSync(htmlPath, "utf8"), PIN = /^const LOADER_PIN = '(.*)';$/m.exec(source)[1];
 const html = source.replaceAll('<script src="', `<script src="${new URL(".", import.meta.url)}`);
 const ORACLE = JSON.parse(readFileSync(oraclePath, "utf8"));
-const {originalUnit, unit, MemDir, newUnit} = makeHarness({RL, ORACLE, program, dir: chipDir});
+const {releaseFile: release, originalUnit, unit, MemDir, newUnit} = makeHarness({RL, ORACLE, program, dir: chipDir});
 const PIECE = RL.WIRE.PIECE_BYTES;
-const RELEASE = "REOWON.UPP";
-const LOADER = makeImage(19184), RELEASE_PIN = JSON.stringify({...JSON.parse(PIN), sha256: await RL.sha256Hex(LOADER)});      // the page takes releaseFile()
-const fileOf = (name, bytes) => ({name, arrayBuffer: async () => Uint8Array.from(bytes).buffer});
+const RELEASE_PIN = releasePin(PIN);
 
 // ---------------------------------------------------------------- the states, each from a fresh unit
 const snapshot = (s) => JSON.parse(JSON.stringify(s));
@@ -34,14 +32,8 @@ async function page(onState = () => {}, rig = null) {
 }
 const proven = async (extra) => { const p = await page(extra); await p.ok(p.c.connect()); await p.ok(p.c.backupFolder(new MemDir())); return p; };
 
-// The release file of the pictures: the layout of toolchain/package/update_file.py over four parts.
-function releaseFile({loader = LOADER, boot = bootBlob(12000, 6), app = appBlob(30000, 3), fpga_a = fpgaBlob(150000, 4)} = {}) {
-  const parts = [loader, boot, app, fpga_a], head = new Uint8Array(RL.UPP.HEADER), v = new DataView(head.buffer);
-  head.set(new TextEncoder().encode(ORACLE.tool.PACKAGE_MAGIC)); v.setUint32(8, RL.UPP.VERSION, true); v.setUint32(64, 0x08006000, true);
-  parts.forEach((part, k) => { v.setUint32(RL.UPP.PARTS + 8 * k, part.length, true); v.setUint32(RL.UPP.PARTS + 8 * k + 4, RL.crc32(part), true); });
-  v.setUint32(RL.UPP.FIELDS, RL.crc32(head.subarray(0, RL.UPP.FIELDS)), true);
-  return fileOf(RELEASE, Buffer.concat([head, ...parts]));
-}
+// The release file of the pictures: parts large enough that a write shows its progress.
+const releaseFile = (parts) => release({boot: bootBlob(12000, 6), app: appBlob(30000, 3), fpga_a: fpgaBlob(150000, 4), ...parts});
 
 // A scope whose app runs, connected, with the release file chosen.
 async function starterPage(onState) {
@@ -50,6 +42,15 @@ async function starterPage(onState) {
   const p = await page(onState, rig);
   await p.ok(p.c.connect());
   await p.ok(p.c.chooseRelease(releaseFile()));
+  return p;
+}
+
+// A scope on the original firmware V8.8.2 (USB id 5345:1234), connected: no loader runs yet.
+async function stockPage() {
+  const rig = await newUnit();
+  rig.startsFromStock();
+  const p = await page(undefined, rig);
+  await p.ok(p.c.connect());
   return p;
 }
 
@@ -103,11 +104,7 @@ async function wayBackCutIn(area, offset) {
 const BUILDERS = {
   "1_first_view": async () => (await page()).c.state,
   "2_connected_no_backup": async () => { const p = await page(); await p.ok(p.c.connect()); return p.c.state; },
-  "3_backup_proven": async () => {
-    const p = await proven();
-    await p.ok(p.c.chooseRelease(releaseFile()));
-    return p.c.state;
-  },
+  "3_backup_proven": async () => (await proven()).c.state,
   "4_writing": async () => {
     let shown = null;
     const p = await proven((s) => { if (!shown && s.busy === "install" && s.progress && s.progress.what === "write" && s.progress.done >= 0.45 * s.progress.total) shown = snapshot(s); });
@@ -162,11 +159,11 @@ const BUILDERS = {
   },
   "12_second_click": async () => { const p = await starterPage(); await p.ok(p.c.startLoader()); return p.c.state; },
   "13_original_found": async () => { const p = await page(undefined, await originalUnit()); await p.ok(p.c.connect()); return p.c.state; },
-  "24_stock_firmware_connected": async () => {
-    const rig = await newUnit();
-    rig.startsFromStock();                        // a scope on the original firmware V8.8.2 (USB id 5345:1234)
-    const p = await page(undefined, rig);
-    await p.ok(p.c.connect());                    // card Connect, link "original", the Original firmware banner
+  "24_stock_firmware_connected": async () => (await stockPage()).c.state,
+  "27_file_chosen": async () => { const p = await stockPage(); await p.ok(p.c.chooseRelease(releaseFile())); return p.c.state; },
+  "28_file_refused": async () => {
+    const p = await stockPage();
+    if ((await p.rig.run(p.c.chooseRelease(releaseFile({loader: makeImage(332)})))).ok) throw new Error("the file was meant to be refused");
     return p.c.state;
   },
   "14_first_install_ready": async () => (await firstInstallPage()).c.state,
