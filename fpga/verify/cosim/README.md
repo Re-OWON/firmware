@@ -1,0 +1,64 @@
+# Co-simulation model
+
+`fpga/verify/cosim/build.sh` turns the emitted top into a shared library: Verilator compiles
+`cosim_top.v` around the top, and the C harness `toolchain/cosim/cosim_c.cpp` gives it bus timing,
+ADC stimulus and LCD capture. `cosim_new.py` loads the library into Python. What the model is used
+for: `EXPECT.md`.
+
+## Model forms
+
+`libkey.sh` is the one place that defines the flags. `build.sh` prints the form it built.
+
+- **default**: none of the variables below is set. The clocks come from the C harness, there is one
+  eval per rising clock edge, and the top is activity-gated (`vl_flat.py`, `vl_gate.py`, groups in
+  `vl_groups.json`). Needs yosys, clang++ and ld.lld; runs about 15 times faster than the plain form.
+- **plain**: `COSIM_PLAIN=1`. The clocks are delays in `cosim_top.v` (`--timing`), compiled by g++,
+  no gating; `COSIM_*`, `OPT_*` and `CXX` values are added to its flags. A probe build (`VL_EXTRA`)
+  always has this form, because the gated top has no inner names of the design.
+- **custom**: any variable of the table but `COSIM_DAMAGE` is set without `COSIM_PLAIN`: the plain
+  flags plus the given values.
+
+`build.sh` and the replay build one form and do not compare it with another one. That the gated
+model equals the plain one rests on the argument in `generate` of `vl_gate.py`; to test it, run the
+same list on both forms, and once with `COSIM_DAMAGE`, which must differ.
+
+| Variable | Meaning |
+|---|---|
+| `VL` | the Verilator binary (default `verilator`) |
+| `COSIM_PLAIN` | 1 = the plain form |
+| `COSIM_VL_FLAGS` | Verilator flags, appended to the base line |
+| `OPT_FAST`, `OPT_SLOW`, `OPT_GLOBAL` | Verilator's make variables, given to make only when set |
+| `COSIM_GXX_FLAGS` | flags for compiling and linking the harness, appended |
+| `CXX` | C++ compiler of model and harness (default g++; `CXX=g++` counts as not set) |
+| `COSIM_ENV` | NAME=value words, exported for the whole build; an empty value is exported empty |
+| `COSIM_MAKE` | NAME=value words for the make command line of the model, where the makefile's own `=` lines (`AR`, `LINK`) beat the environment |
+| `COSIM_DAMAGE` | a register name: the gated model with bit 0 of the next state of that register inverted, to prove that a comparison sees a wrong model; refused with a form that is not gated |
+| `COSIM_OUT` | another directory for model and library (default `toolchain/ext/cosim`) |
+| `VL_EXTRA` | Verilator arguments of a probe build: the defines `PROBE0`, `PROBE1`, `WRLOG`, `RDLOG` of `cosim_top.v` |
+
+`toolchain/verilator/bench.sh` sets these variables from its config files. clang++ and ld.lld are
+looked for in `nix-shell -p clang lld` when they are not on PATH; yosys must be there (`YOSYS` names
+another binary).
+
+## Switches in `COSIM_VL_FLAGS`
+
+- `+define+CS_EXTCLK`: the clocks are input ports that the C harness toggles at the instants of the
+  delays; `--timing` becomes `--no-timing`.
+- `+define+CS_ONEEVAL` (needs `CS_EXTCLK`): no eval at a falling clock edge. The ramp, the loopback
+  select and the ADC registers of the falling core edge are then in `cosim_c.cpp`. This is right
+  only while the top has no falling-edge logic; the build checks that and stops otherwise.
+- `+define+CS_GATED` (with `CS_ONEEVAL`): the model is built from the activity-gated copy of the top.
+
+Each switch is part of the key, so two forms never share a model.
+
+## Stimulus
+
+The core clock has 125 MHz, the lcd clock 6.49 MHz (`docs/31-interfaces.md`). On every falling core
+edge the ADC inputs take one of two sources, selected by `adc_loop` (`cs_adc_src`, replay op
+`A loop`):
+
+- 0, the power-up value: a ramp. The counter `rca` runs while `ramp_on` is 1; channel a = its bits
+  from `rampsh` on, channel b = the same plus `bofs`, or inverted when `binv` is 1.
+- 1: the generator loopback. Both channels get the top 8 bits of the DAC code as a two's complement
+  value. This is a stimulus path, not a model of the board: the comment beside `lv` in `cosim_top.v`
+  names what it assumes.

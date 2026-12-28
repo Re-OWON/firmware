@@ -1,11 +1,9 @@
 #!/usr/bin/env python3
-"""Flat word-level netlist of the emitted top for vl_gate.py (cosim model only).   vl_flat.py TOP_VL.v PRIMS.v OUT.json
-TOP_VL.v = vl_tie.py output, PRIMS.v = toolchain/sim/eg4_prims.v. Needs yosys (YOSYS, default
-`yosys`; about 1 s). Two rewrites make yosys fast and exact, each with a check that stops the build
-when it does not hold:
-- memory words with a 0 start value are dropped (Verilator starts a memory at 0; 100000 initial assignments cost yosys 100 s);
-- the primitives' INIT parameters are dropped: every block RAM of the top must start at 0;
-- yosys has no `pullup`: the open source pins of EG_PHY_MULT18 are tied to 1 (their open value); no instance may connect them."""
+"""Flat word-level netlist of the emitted top, the input of vl_gate (co-simulation model only).
+Usage: vl_flat TOP_VL.v PRIMS.v OUT.json: TOP_VL.v = the output of vl_tie, PRIMS.v =
+toolchain/sim/eg4_prims.v. Needs yosys (the variable YOSYS names another binary). The sources are
+rewritten for yosys first, see strip_top and strip_prims; a case that a rewrite does not cover stops
+the build."""
 import os
 import re
 import subprocess
@@ -20,6 +18,9 @@ def need(ok, what):
 
 
 def strip_top(s):
+    """The top without start values of 0: the zero words of a memory, which cost yosys much time
+    and which Verilator sets to 0 anyway, and the INIT parameters of the block RAMs. A block RAM
+    with another start value stops the build."""
     other = set(re.findall(r"^\s*((?:EG_|DFF)\w*) #?\(", s, re.M)) - set(USED)
     need(not other, "primitives not handled here: %s" % sorted(other))
     need(not re.search(r"\.INIT_\w+\(256'h(?!0+\))", s), "a block RAM has a start value other than 0")
@@ -31,6 +32,9 @@ def strip_top(s):
 
 
 def strip_prims(p, top):
+    """The used primitives without their INIT parameters (all 0, checked by strip_top) and without
+    `pullup`, which yosys does not know: the open source pins of EG_PHY_MULT18 become 1, the value
+    that the chip reads there. An instance that connects them stops the build."""
     out = p[: p.index("module eg4_cfg")]
     for m in USED:
         i = p.index("module %s " % m)

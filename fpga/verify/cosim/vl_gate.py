@@ -1,23 +1,11 @@
 #!/usr/bin/env python3
-"""Activity-gated copy of the emitted top for the Verilated cosim model (speed only; the product RTL
-stays as it is). Usage: vl_gate.py FLAT.json COSIM_TOP.v OUT.v [--groups GROUPS.json] [--trace]
-[--damage REGISTER] FLAT.json = the flat word-level netlist of `top` (vl_flat.py). GROUPS.json =
-lists of item names, made by a script of the authors' toolchain (not published) from a change trace
-of real runs; a name that no longer exists is ignored, an item that is not listed goes to group 0.
-OUT.v = a module `top` with the same ports.
---damage inverts bit 0 of the value that REGISTER loads (a name of the lists, e.g. facade_record_fifo_data_q): a wrong model on purpose.
-
-Verilator runs the whole clocked code on every edge, although most registers of this design hold for
-thousands of clocks. Here the registers and memory write ports are split into groups. A group is
-evaluated at a core clock only when something it reads (a register, a memory, a pin; found by
-tracing its next-state logic back) changed at the clock before. If nothing it reads changed, its
-next state is the one it computed last time, which is the state it already holds, so skipping it is
-exact for EVERY split; the split only decides speed.
-  wake   = one bit per group: evaluate at this clock. Commit sets the bits of all readers of a register whose value changed.
-  phase 1: every awake group computes the next values t_* from the old q_*.   phase 2: every awake group commits t_* to q_*.
-Group 0 is never gated. All in one always block with blocking assignments, so the order is as
-written. The lcd clock domain is one ungated block with nonblocking assignments; it reads core
-registers through nonblocking copies x_*, so a simultaneous edge sees the old values."""
+"""Activity-gated copy of the emitted top for the Verilated co-simulation model: it runs faster, the
+product RTL is not touched. Usage: vl_gate FLAT.json COSIM_TOP.v OUT.v [--groups GROUPS.json]
+[--trace] [--damage REGISTER]. FLAT.json = the flat netlist of `top` (vl_flat); GROUPS.json = lists
+of item names, made from a change trace of real runs (an unknown name is ignored, an item that is
+not listed goes to group 0). OUT.v = a module `top` with the same ports. --damage inverts bit 0 of
+the value that REGISTER loads (a name of the lists, e.g. facade_record_fifo_data_q): a wrong model
+on purpose. How the gating works: see generate."""
 import collections
 import json
 import re
@@ -373,8 +361,22 @@ def live_items(net, outs):
 
 
 def generate(net, outs, groups, trace=False):
-    """groups: list of item lists for the core clock, group 0 not gated. Returns the Verilog
-    text."""
+    """The Verilog text of the gated top. groups: list of item lists for the core clock, group 0 not
+    gated.
+
+    Verilator runs the whole clocked code on every edge, although most registers of this design hold
+    for thousands of clocks. Here the registers and memory write ports are split into groups. A
+    group is evaluated at a core clock only when something it reads (a register, a memory, a pin;
+    found by tracing its next-state logic back) changed at the clock before. If nothing it reads
+    changed, its next state is the one it computed last time, which is the state it already holds,
+    so skipping it changes nothing, whatever the split; the split only decides the speed.
+      wake    = one bit per group: evaluate at this clock. A commit sets the bits of all readers of
+                a register whose value changed.
+      phase 1 : every awake group computes the next values t_* from the old q_*.
+      phase 2 : every awake group commits t_* to q_*.
+    All in one always block with blocking assignments, so the order is as written. The lcd clock
+    domain is one block without gating and with nonblocking assignments; it reads core registers
+    through nonblocking copies x_*, so a simultaneous edge sees the old values."""
     live = live_items(net, outs)
     lcd = [it for it in net.items if it in live and net.items[it]["clk"] == 1]
     lcdset = set(lcd)
