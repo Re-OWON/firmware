@@ -3,17 +3,19 @@
 # emit chip.v, per seed flow_seed.sh + flow_build.sh, then the per-seed gates, pll_post.py,
 # sta_names.py.
 #   bash fpga/verify/chip/pnr.sh [SEED...]   (default seeds 1-6, run in parallel)
-# Needs HDS_BUILD=<4 hex digits of the image commit>; HDS_IMAGE=product|debug|unit (default
-# product). Per seed: fpga/build/pnr/runs/s7pnr_s<SEED>/pnr_verdict.txt = PASS or FAILED; exit code
+# Needs HDS_BUILD=<4 hex digits of the image commit>; HDS_IMAGE=product|debug|unit|restore
+# (default product). Per seed: fpga/build/pnr/runs/s7pnr_s<SEED>/pnr_verdict.txt = PASS or FAILED; exit code
 # 0 = every seed passed. Own sources only. Flow, knobs (env) and the netlist per fork:
 # chip/README.md.
 set -u
 case "${HDS_BUILD:-}" in [0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]) ;;
   *) echo "PNR refused: HDS_BUILD='${HDS_BUILD:-}' not 4 hex digits (the first 4 hex digits of the image commit, register 0x06)"; exit 1;; esac
 export HDS_BUILD
-case "${HDS_IMAGE:-product}" in product|debug|unit) ;;
-  *) echo "PNR refused: HDS_IMAGE='$HDS_IMAGE' is not product, debug or unit"; exit 1;; esac
+case "${HDS_IMAGE:-product}" in product|debug|unit|restore) ;;
+  *) echo "PNR refused: HDS_IMAGE='$HDS_IMAGE' is not product, debug, unit or restore"; exit 1;; esac
 export HDS_IMAGE=${HDS_IMAGE:-product}
+# the restore image has no PLL0 and no core clock: pll_post.py takes its clock list by this word
+CLOCK_LIST=; [ $HDS_IMAGE != restore ] || CLOCK_LIST=restore
 O=fpga/build/pnr; mkdir -p $O; ABS=$PWD
 # PNR_RECORDED_NL_DIR=DIR (used by the fork replay scripts): replay a RECORDED netlist instead of
 # emitting this tree's: chip.v of DIR (a finished job's fpga/build/pnr) are copied unchanged;
@@ -44,12 +46,12 @@ NOREF=; [ "${PNR_NO_STOCK_REF:-}" != 1 ] || NOREF=1
 # smallest accepted hold slack in ns
 HOLD_MIN=$(cd fpga && python3 -m hds307s.clock_table hold_min) || exit 1
 # The PLL rules and the STA of one seed: $1 = run dir, $2 = run name, $3 = meta file of the run's
-# chip database. A rule that did not run has no PASS line. An absent reference design only skips its
+# chip database, $4 = the clock list (restore or empty). A rule that did not run has no PASS line. An absent reference design only skips its
 # comparison (line "comparison not run: <files>"). The output stays in pll_post.txt of the run dir.
 # Return code 1 = the seed fails. Test: chip/pnr_seed_test.sh
 pll_rules() {
   local pll_rc=0
-  python3 fpga/verify/chip/pll_post.py "$1" "$2" "$3" > "$1/pll_post.txt" 2>&1 || pll_rc=$?
+  python3 fpga/verify/chip/pll_post.py "$1" "$2" "$3" $4 > "$1/pll_post.txt" 2>&1 || pll_rc=$?
   cat "$1/pll_post.txt"
   [ $pll_rc = 0 ] && [ "$(tail -1 "$1/pll_post.txt")" = "PLL_POST PASS $2" ] ||
     { echo "PNR FAILED (pll_post.py rc $pll_rc or no final PLL_POST PASS: $1/pll_post.txt)"; return 1; }
@@ -263,14 +265,15 @@ for S in $SEEDS; do
   # whole-slice cells only
   echo "PNR occupancy s$S (of 4900 each): $(grep -h 'instances EG_PHY_[LM]SLICE' $R/verilog.log | tr -s ' ' | tr '\n' ';')"
   grep -E "Max frequency for clock|ERROR" $L | tail -8
-  for c in cap125; do   # the core clock
+  # the core clock, or the pixel clock of the image without one
+  for c in $([ -n "$CLOCK_LIST" ] && echo lcd_pix || echo cap125_ps); do
     echo "nextpnr critical path $c:"
-    awk "/Critical path report for clock .u_clocks.clk_${c}_ps_pre/,/^Info: *\$/" $L | grep -E 'Net |ns logic' | grep -v 'abc\$\|\$frontend\$' | tail -4 | cut -c1-160
+    awk "/Critical path report for clock .u_clocks.clk_${c}_pre/,/^Info: *\$/" $L | grep -E 'Net |ns logic' | grep -v 'abc\$\|\$frontend\$' | tail -4 | cut -c1-160
   done
   grep -q "fixed placement:" $L && { echo "PNR FAILED (BEL constraints read: placement pins are not allowed)"; rc=1; }   # legality comes from the checks, not from pins
   [ $O/hdssim/hds_s7pnr_s$S.v -nt $O/pnr_start ] || { echo "PNR FAILED ($O/hdssim/hds_s7pnr_s$S.v older than this run: stale)"; rc=1; continue; }
   cp $O/hdssim/hds_s7pnr_s$S.v $R/hds.v   # pll_post reads the run's own netlist copy
-  pll_rules $R s7pnr_s$S toolchain/ext/nextpnr-eg4/snap/$DBN/eg4x20_meta.json || { rc=1; continue; }
+  pll_rules $R s7pnr_s$S toolchain/ext/nextpnr-eg4/snap/$DBN/eg4x20_meta.json "$CLOCK_LIST" || { rc=1; continue; }
   # with the switch the build has to be clean on its own: no setup endpoint below 0 ns (newfail.txt
   # last line "N new failing endpoints"; without a reference table every negative endpoint is
   # NEW). Without the switch the judgement of the STA stays with the package step
@@ -291,11 +294,19 @@ for S in $SEEDS; do
   read -r CORE LCD PS CIN <<< "$X"
   # timed: core to lcd / ps (held words, pulses); synchronizer first stage: lcd to core, and the
   # oscillator clock (when the image has it) to every other clock
-  XS="--cross $CORE=$LCD --cross $CORE=$PS --cross $LCD=$CORE"; SPECS="$CORE=$LCD:154 $CORE=$PS:8 $LCD=$CORE:sync+"
-  if [ "$CIN" != none ]; then
-    for T_ in $CORE $PS $LCD; do XS="$XS --cross $CIN=$T_"; SPECS="$SPECS $CIN=$T_:sync"; done
+  if [ -n "$CLOCK_LIST" ]; then
+    # the crossing this image always has: the release of `lcd`, oscillator clock to lcd
+    echo "PNR check not asked of the restore image: crossings cap125 to lcd_pix, cap125 to pll0ref, lcd_pix to cap125, clk_in to cap125, clk_in to pll0ref (no PLL0, no core clock)"
+    CK=$LCD=$(cd fpga && python3 -c 'from hds307s import clock_table as c; print("%.6g" % c.DOMAIN_MHZ["lcd"])')
+    XS="--cross $CIN=$LCD"; SPECS="$CIN=$LCD:sync+"
+  else
+    CK=$CORE=125
+    XS="--cross $CORE=$LCD --cross $CORE=$PS --cross $LCD=$CORE"; SPECS="$CORE=$LCD:154 $CORE=$PS:8 $LCD=$CORE:sync+"
+    if [ "$CIN" != none ]; then
+      for T_ in $CORE $PS $LCD; do XS="$XS --cross $CIN=$T_"; SPECS="$SPECS $CIN=$T_:sync"; done
+    fi
   fi
-  ( . toolchain/prjeagle_env.sh && python3 -m prjeagle.sta.analyze --db $PRJEAGLE_DB $R/hds_thru.v $R/dec.sdf --clock $CORE=125 $XS ) > $R/cross.txt 2>&1 \
+  ( . toolchain/prjeagle_env.sh && python3 -m prjeagle.sta.analyze --db $PRJEAGLE_DB $R/hds_thru.v $R/dec.sdf --clock $CK $XS ) > $R/cross.txt 2>&1 \
     || { echo "PNR FAILED (analyze --cross exit $?: $R/cross.txt)"; rc=1; }
   python3 fpga/verify/chip/cross_bound.py $R/cross.txt $R/hds.v $SPECS > $R/cross_bound.txt 2>&1; cat $R/cross_bound.txt
   grep -q "^CROSS_BOUND PASS" $R/cross_bound.txt || { echo "PNR FAILED (cross_bound.py: $R/cross.txt)"; rc=1; }

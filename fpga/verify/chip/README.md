@@ -208,9 +208,15 @@ nextpnr reads synth.json of eg4_legalize (every row of the table before ec25787n
 yosys output synth0.json and the fork's pack() legalizes (pack.cc legalize(), the C++ port of
 eg4_legalize) with the EG4_RIPPLE_SLICE / EG4_NO_RIPPLE_FF / EG4_LUTG knobs as -o options. Image
 (required): HDS_BUILD=<4 hex digits of the image commit> (register 0x06; refused when unset),
-HDS_IMAGE=product|debug|unit (default product; debug = page 1 of the unit test bank, unit = the
-whole bank, an unknown value is refused); both reach the log line below and the stamp DEVIATIONS
+HDS_IMAGE=product|debug|unit|restore (default product; debug = page 1 of the unit test bank, unit = the
+whole bank, restore = the restore chip, docs/43; an unknown value is refused); both reach the log line below and the stamp DEVIATIONS
 line (image=..., build=...).
+The restore image has no PLL0, no core clock and no register behind its bus reads. Its run takes the
+clock list `RESTORE_PLL_CLOCKS` and prints one line "check not asked of the restore image" for each
+check that needs those parts: the crossings of the core and `ps` clocks (asked instead: oscillator clock
+to `lcd` ends in a synchronizer, and has a path), and the strobe and data registers of `bus_io.awk`
+(asked instead: all 16 output enables, and the pad to pad read path within the same limit). Every
+other check is the same, `nwe_hold.py` included.
 
 ### forks.tsv
 

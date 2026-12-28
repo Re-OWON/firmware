@@ -16,7 +16,7 @@ assert sys.argv[1:3] == ["run", "s7pnr_s7"] and sys.argv[3].split("/")[-2:] == [
 sys.stdout.write(os.environ["STUB_TEXT"])
 sys.exit(int(os.environ["STUB_RC"]))
 P
-{ echo 'set -u; rc=0; R=run; DBN=db'; cat "$T/function.sh"; echo 'for S in 7; do'; cat "$T/call.sh"
+{ echo 'set -u; rc=0; R=run; DBN=db; CLOCK_LIST='; cat "$T/function.sh"; echo 'for S in 7; do'; cat "$T/call.sh"
   echo '  echo SEED-GOES-ON'; echo 'done'; echo 'exit $rc'; } > "$T/loop"
 seed() {  # $1 = name, $2 = pass | fail, $3 = exit code of pll_post.py, $4 = its output
   # what an earlier run left behind must not count

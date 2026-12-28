@@ -8,6 +8,7 @@
 # Amaranth fork makes the text seed-independent).
 OUT=$1; JT=${2:-.}; PY=${PKG_EMIT_PY:-${AMARANTH_PY:?set AMARANTH_PY to the Python that has Amaranth}}
 T="frontend trigger recorder store readout stats compose gen fectl facade xy top chip"
+[ "${HDS_IMAGE:-}" != restore ] || T=chip      # the restore chip has no blocks of its own to emit
 [ -d "$JT/fpga" ] && [ -x "$PY" ] || { echo "EMIT SUMS none: no $JT/fpga or $PY"; exit 0; }
 V=$($PY -c 'import sys, amaranth
 from amaranth._toolchain.yosys import find_yosys

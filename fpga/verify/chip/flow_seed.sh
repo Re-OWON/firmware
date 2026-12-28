@@ -21,8 +21,9 @@ grep -E "FAIL|PASS" $O/drc.txt 2>/dev/null | head -2
 . toolchain/prjeagle_env.sh || exit 1
 python3 -m prjeagle.sta.sdf --db $PRJEAGLE_DB write $O/tiles/decoded.json $P/hdssim/hds_$NAME.v --iop $IOPATH_JSON --checks $CHECKS_JSON \
   -o $O/dec.sdf > $O/dec_sdf.log 2>&1 || { tail -3 $O/dec_sdf.log; exit 1; }
-# every clock of fpga/hds307s/clock_table.py
-STA_CLOCKS=$(cd fpga && python3 -m hds307s.clock_table sta) || exit 1
+# every clock of the image in fpga/hds307s/clock_table.py
+RESTORE=; [ "${HDS_IMAGE:-product}" != restore ] || RESTORE=restore
+STA_CLOCKS=$(cd fpga && python3 -m hds307s.clock_table sta $RESTORE) || exit 1
 # the analyzer does not follow EG_PHY_GCLK: data loads behind a global buffer move to its input net;
 # the loads of a PLL lock, which it skips, are judged here (GCLK VOID or ASYNC FAIL = exit 1)
 python3 toolchain/nextpnr_eg4/timing/gclk_through.py $P/hdssim/hds_$NAME.v $O/hds_thru.v > $O/gclk_through.txt 2>&1 \
@@ -36,7 +37,7 @@ grep -E "^clk_" $O/sta.txt | head -10
 # from a register or pad to a data pad, judged against the bus budget (docs/41-facade.md)
 python3 -m prjeagle.sta.analyze --db $PRJEAGLE_DB $P/hdssim/hds_$NAME.v $O/dec.sdf --io '^exmc_' > $O/bus_io.txt 2>&1 \
   || echo "BUS_IO FAIL (prjeagle.sta.analyze --io rc != 0: $O/bus_io.txt)"
-awk -f fpga/verify/chip/bus_io.awk $O/bus_io.txt
+awk -v image="$RESTORE" -f fpga/verify/chip/bus_io.awk $O/bus_io.txt
 # exit 1 on a violation
 python3 toolchain/nextpnr_eg4/chk_dpram_tiles.py $O/routed.json > $O/dpram_tiles.txt 2>&1; rc=$?
 tail -1 $O/dpram_tiles.txt; exit $rc
