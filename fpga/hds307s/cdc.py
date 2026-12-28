@@ -1,7 +1,7 @@
-# Clock-domain crossing helpers shared by the blocks (docs/31 section 6): toggle hand-over of a
-# 16-bit word (handover_words), one-clock event to another domain (pulse_to), a level to another
-# domain (cross_flag), a register chain in a domain (delayed). Every synchroniser of the design is
-# made here.
+# Clock-domain crossing helpers shared by the blocks (docs/31-interfaces.md, "Settings, commands,
+# write streams"): toggle hand-over of a 16-bit word (handover_words), one-clock event to another
+# domain (pulse_to), a level to another domain (cross_flag), a register chain in a domain (delayed).
+# Every synchroniser of the design is made here.
 from amaranth.hdl import *
 from amaranth.lib import data
 from amaranth.lib.cdc import FFSynchronizer, PulseSynchronizer
@@ -53,11 +53,11 @@ def pulse_to(m, name, event, domain, i_domain="sync"):
 
 
 def handover_words(m, word, domain, start):
-    """toggle hand-over (docs/31 §6) of one core word of up to 16 bits to `domain`.
-    start: a core pulse; the sender then sends the word once per pulse and rests until the next
-    one, so the copy changes only during a pass (compose.py: once per frame in vertical blank). A
-    pulse during a pass, its last clock included, gives one more pass after it, so the last value
-    always arrives; more pulses during the same pass count as one.
+    """toggle hand-over (docs/31-interfaces.md, "Settings, commands, write streams") of one core
+    word of up to 16 bits to `domain`. start: a core pulse; the sender then sends the word once per
+    pulse and rests until the next one, so the copy changes only during a pass (compose.py: once per
+    frame in vertical blank). A pulse during a pass, its last clock included, gives one more pass
+    after it, so the last value always arrives; more pulses during the same pass count as one.
     The sender sends the word without a change detect (an unchanged word is rewritten with its own
     value): at ack == req it loads the word into the hold register, then toggles req; the receiver
     writes the copy and toggles ack (two 2-flop synchronizers per pass, ~0.5 us at the 6.49 MHz lcd

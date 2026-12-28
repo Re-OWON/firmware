@@ -5,7 +5,7 @@ from truth_text import span
 # GEN_PIN_OF_BIT: the DAC pin that carries code bit k (PIN_OF_BIT of the generator block),
 # docs/46-register-map.md rows 0x8D cmd_gen_restart (the next word is point 0, whatever its data)
 # and 0x8E gen_data (address wraps at 1024), 0xA8 cmd_gen_apply (no waveform row acts without it),
-# docs/42-gen.md section 3 the 40-bit phase, docs/42-gen.md §1 DAC clock 125 MHz
+# docs/42-gen.md, "Burst gate": the 40-bit phase; DAC clock = core clock, 125 MHz
 GEN_PIN_OF_BIT = (0, 1, 7, 13, 6, 10, 5, 12, 4, 9, 3, 8, 2, 11)
 GEN_POINTS, GEN_PHASE_BITS, DAC_NS = 1024, 40, 8
 
@@ -20,7 +20,7 @@ def gen_raw(code):
 
 
 def gen_stage(wave, gain, offset):
-    """docs/42-gen.md §1 output stage: clamp(((wave - 8192) x gain) >> 16 + 8192 + offset,
+    """docs/42-gen.md, "Contract", output stage: clamp(((wave - 8192) x gain) >> 16 + 8192 + offset,
     0..16383)"""
     return min(16383, max(0, (((wave - 8192) * gain) >> 16) + 8192 + offset))
 
@@ -96,10 +96,10 @@ def gen_block(pts, b, raw):
 
 
 def gen_bursts(g, start_idle=False):
-    """docs/42-gen.md §3 burst gate on one block: idle = a point-0 run longer than one played
-    point-0 dwell (the gate holds phase 0); a burst = the runs between two idle runs; its start =
-    its first non-point-0 sample - the point-0 dwell (a burst starts at phase 0, the idle level and
-    its own first point-0 dwell are one run), its end = the next idle run's first sample.
+    """docs/42-gen.md, "Burst gate", on one block: idle = a point-0 run longer than one
+    played point-0 dwell (the gate holds phase 0); a burst = the runs between two idle runs; its
+    start = its first non-point-0 sample - the point-0 dwell (a burst starts at phase 0, the idle
+    level and its own first point-0 dwell are one run), its end = the next idle run's first sample.
     start_idle: the block continues an idle state (its first point-0 run is idle at any length).
     Returns (bursts [(start ns, end ns, full cycles, order ok)], lead samples before the first idle
     run, trailing non-idle samples after the last idle run, unknown-code samples)"""
@@ -124,7 +124,8 @@ def gen_bursts(g, start_idle=False):
 def gen_rows(report, name, d):
     """row_gen_table (gen::Upload start / sample x 8192 / finish of the 8-level staircase tests.rs
     level(i), File slot, 976.5625 kHz = phase step 2^33 = 128 DAC clocks per cycle, then 'S 300 8'):
-      GENTABLE  every sample is a table level through the docs/42-gen.md §1 output stage (gain 0x88,
+      GENTABLE  every sample is a table level through the output stage of docs/42-gen.md, "Contract"
+                (gain 0x88,
                 offset 0x8F, levels = the uploaded points, distinct point 0), consecutive levels
                 follow the table order (level j -> j + 1, the last -> point 0), every level seen,
                 every inner run lasts its points x P / 1024 within one sample gap + 1 DAC clock (P =
@@ -132,8 +133,10 @@ def gen_rows(report, name, d):
                 x P apart over the whole block within one sample gap (total period, 2 % off fails);
                 sample count = the S op's n.
     row_gen_burst (+ gen::mod_hw Burst: count N 0x8A, period - 1 0x8B/0x8C DAC clocks, gen_mode 0x87
-    [1:0] = 1, then the apply command 0xA8, docs/42-gen.md §2; 'D 2', 'S 2600 8'):
-      GENBURST  docs/42-gen.md §3: the block starts idle (gate on: no plain playback left), >= 2
+    [1:0] = 1, then the apply command 0xA8, docs/42-gen.md, "Settings: rows and one apply command";
+    'D 2', 'S 2600 8'):
+      GENBURST  docs/42-gen.md, "Burst gate": the block starts idle (gate on: no plain playback
+                left), >= 2
                 complete bursts, each exactly N full cycles in table order from point 0 back to the
                 idle point-0 level, N x P long within 2 DAC clocks + one gap; successive starts one
                 period apart within 2 DAC clocks + one gap; every sample a table level; no point-0
@@ -218,7 +221,7 @@ NOISE_PEAK, NOISE_SIGMA = 510, 148
 def noise_rows(report, name, d):
     """GENNOISE (row_gen_noise: the staircase of row_gen_table + gen_mode [4:2] = noise level k,
     plain playback, one DAC sample per clock): code = the table level through gen_stage + noise
-    (docs/42-gen.md section 1). The nearest level of every sample: the levels follow the table
+    (docs/42-gen.md, "Contract"). The nearest level of every sample: the levels follow the table
     order, all of them occur, every inner run lasts its dwell within one sample. Residual to that
     level (docs/46-register-map.md row 0x87): |r| <= 510 x 2^(k-7) + 1, rms = 148 x 2^(k-7) within
     10 %, |mean| <= 4 sigma / sqrt n + 1; a new word every DAC clock (docs/46-register-map.md row

@@ -86,8 +86,8 @@ def seg_rows_cases(bench):
     the two fill takes (pass window of 300 / 1000, wrap at the trigger), three hold takes of
     segments 7, 0, 5 (wrap `late` samples after the trigger), SEG_COUNT 8, SEG_TIME of segment k = k
     ramp periods + 1 clock of sampling phase (segment 0 = 0; the trigger lands on the first sample
-    after its wrap, within 2 x (reload + 1) = 2 clocks, docs/47-record-contract.md section 7.2
-    SEG_TIME), STATUS take_ready, and the re-window pops = the last hold take from sample 400 on
+    after its wrap, within 2 x (reload + 1) = 2 clocks, docs/47-record-contract.md, "Segment
+    time"), STATUS take_ready, and the re-window pops = the last hold take from sample 400 on
     (`rw_shift` samples later = a damage)"""
     text = lst("seg_dual")
 

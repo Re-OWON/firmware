@@ -3,9 +3,9 @@
 # (gen_output), the gen_data / gen_jump stream words, the settings loaded by one apply command
 # (cmd_gen_apply), the burst trigger (cmd_gen_burst), the output stage (gain MULT18, gen_on, mid
 # code before the first full upload), the DAC register in pin order and the switch of the DAC clock
-# pad. Table playback only (docs/46 §4, §5). One clock: core, 125 MHz, forwarded to the DAC by
-# pads.py. Ports: settings (docs/46 §4), wstream, cmd, dac (14-bit code), dac_clk_on, pins
-# (GenPins). Verification: fpga/verify/gen/.
+# pad. Table playback only (docs/46-register-map.md, "Block windows"). One clock: core, 125 MHz,
+# forwarded to the DAC by pads.py. Ports: settings (docs/46-register-map.md, "Block windows"),
+# wstream, cmd, dac (14-bit code), dac_clk_on, pins (GenPins). Verification: fpga/verify/gen/.
 from amaranth.hdl import *
 from amaranth.lib import data, wiring
 from amaranth.lib.wiring import In, Out

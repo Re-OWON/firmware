@@ -72,10 +72,10 @@ def merge_judge(d):
     """MERGE of one record_single* pickle: (ok, detail). A SINGLE take (record_single: ramp bofs 64)
     is one lane, CH1 merged (a, b, a, b per element). Pair phase per take: sample 0 = pair sample a
     (phase 0) or b (phase 1): the window starts at 2 x take_ref + lane + win_offset
-    (docs/47-record-contract.md section 7.3), so either is legal and lane is in no register; the
-    phase = the sign of the median non-wrapping pair difference (b - a = +bofs x gain); a phase-1
-    take is judged from sample 1. Then b - a within 2 codes of its median except at a wrap. Not
-    shown: an a / b swap inside every element reads as phase 1 here (sh 3: one ramp code spans
+    (docs/47-record-contract.md, "Window and FIFO"), so either is legal and lane is in no register;
+    the phase = the sign of the median non-wrapping pair difference (b - a = +bofs x gain); a
+    phase-1 take is judged from sample 1. Then b - a within 2 codes of its median except at a wrap.
+    Not shown: an a / b swap inside every element reads as phase 1 here (sh 3: one ramp code spans
     several elements), so MERGE does not tell the pair order; that check is the LANESEQ row (sh 0,
     every sample against the a, b model), the trigger-lane placement the LANE row's."""
     bofs = d["stim"].get("bofs", 0)
@@ -107,12 +107,12 @@ def merge_judge(d):
 
 def extent_judge(take, r):
     """EXTENT of one take made with the rows r (take_rows): (fault or None, text). Every take
-    outside roll (docs/47-record-contract.md sections 3, 4, docs/46-register-map.md rows 0x16 / 0x18
-    / 0x1B; the APPLY rows as the last APPLY event before the take left them): take_triggered (0x5D
-    [15]) = 1; elements after the trigger element, take_len - 1 - (take_ref - take_start) modulo the
-    ring, = post exactly; elements before it >= pre, or the ring full when pre + post + 1 is more
-    than it holds (65536 >> ring_log2 bytes, 2 per element, PEAK 4). A deep record under a stop
-    request may be cut: only 1 <= take_len <= ring there."""
+    outside roll (docs/47-record-contract.md, "Record" and "Slot manager", docs/46-register-map.md
+    rows 0x16 / 0x18 / 0x1B; the APPLY rows as the last APPLY event before the take left them):
+    take_triggered (0x5D [15]) = 1; elements after the trigger element, take_len - 1 - (take_ref -
+    take_start) modulo the ring, = post exactly; elements before it >= pre, or the ring full when
+    pre + post + 1 is more than it holds (65536 >> ring_log2 bytes, 2 per element, PEAK 4). A deep
+    record under a stop request may be cut: only 1 <= take_len <= ring there."""
     ring = ring_elements(r[0x1B], take["fmt"])
     before = (take["take_ref"] - take["take_start"]) % ring
     after = take["take_len"] - 1 - before
@@ -144,7 +144,7 @@ def mono_row(report, name, lv):
     minima never fall except at a ramp wrap (a drop > half the lane's code span), and no rise > half
     the span; a sample = signed 8-bit code. A lane = the samples of one channel in time order
     (replay.py split_words): DUAL and PEAK two lanes with one sample per FIFO word each, SINGLE one
-    lane with two samples per word (docs/47-record-contract.md section 7.3)."""
+    lane with two samples per word (docs/47-record-contract.md, "Window and FIFO")."""
     bad = []
     for k, tl in enumerate(lv):
         for li, v in enumerate(tl):
@@ -160,8 +160,8 @@ def order_row(report, name, d, lv):
     """ORDER of the lanes lv of every take: PEAK lists: every pair of a ZIP take is (max, min)
     (first >= second), pairs that straddle a wrap excluded; the raw PASS take 1 of centre_peak_zip:
     every element of both lanes = (min, max) of the ramp over its interval
-    (docs/47-record-contract.md section 2: minimum first) at one phase (take_phases), so a record
-    without peak detection fails."""
+    (docs/47-record-contract.md, "Store layout": minimum first) at one phase (take_phases), so a
+    record without peak detection fails."""
     bad = []
     raw = name.startswith("centre_")      # take 1 = raw PASS take: the ramp model
     for k, tl in enumerate(lv[:1] if raw else lv):
@@ -203,8 +203,8 @@ def trig_row(report, name, d, lv):
 
 
 def apply_row(report, d):
-    """APPLY of the k2_noarm pickle (docs/46-register-map.md section 4 row 0x10): APPLY writes
-    without ARM keep the running records old (take 2), the next ARM applies (take 3)"""
+    """APPLY of the k2_noarm pickle (docs/46-register-map.md, "Block windows", row 0x10): APPLY
+    writes without ARM keep the running records old (take 2), the next ARM applies (take 3)"""
     parts = d["list"].split("\nT ")                # list text before take i = parts[0..i]
     ok, det = len(d["takes"]) == 3, []
     for i in (1, 2):

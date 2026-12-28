@@ -60,8 +60,8 @@ module port_rules (
     end
 endmodule
 
-// Rule of one reader of the record capture (docs/47-record-contract.md section 4.2, START): no `we`
-// into a ring that a reader owns, unless the reader has it as LIVE of the record that is being
+// Rule of one reader of the record capture (docs/47-record-contract.md, "Slot manager", START): no
+// `we` into a ring that a reader owns, unless the reader has it as LIVE of the record that is being
 // written. One instance
 // per reader, next to the three blocks connected.
 //   own    the reader owns the ring from the clock after the `done` that answered its `want`, until

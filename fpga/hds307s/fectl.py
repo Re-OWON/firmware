@@ -1,7 +1,7 @@
 # Front-end control + board outputs (spec docs/40): relay / gain pins as register bits, offset-DAC
 # PWMs, the ADC input switch and adc_clk0 phase, buzzer tone and backlight PWM. Clock domain: core.
 # Ports: settings = the native fectl record (register window 0xA0-0xAF with the backlight 0xAD,
-# docs/46 §4), board (Board) pins. Verification: fpga/verify/fectl/.
+# docs/46-register-map.md, "Block windows"), board (Board) pins. Verification: fpga/verify/fectl/.
 from amaranth.hdl import *
 from amaranth.lib import data, wiring
 from amaranth.lib.wiring import In, Out
@@ -53,9 +53,10 @@ class FeCtl(wiring.Component):
         m = Module()
         st = self.settings
 
-        # ---- static pins: register bits, registered once in core (docs/40 §1 'relays')
-        # native fe_chN (docs/46 §4, iface.FeRow): coupling (pin = its bit 0), atten relay,
-        # bw_limit, gain
+        # ---- static pins: register bits, registered once in core (docs/40-fectl.md, "Contract",
+        # 'relays')
+        # native fe_chN (docs/46-register-map.md, "Block windows", iface.FeRow): coupling (pin = its
+        # bit 0), atten relay, bw_limit, gain
         fe1, fe2, aux = data.View(FeRow, st.fe_ch1), data.View(FeRow, st.fe_ch2), data.View(DmmAuxRow, st.dmm_aux)
         m.d.sync += [self.board.coupling.eq(Cat(fe1.coupling[0], fe2.coupling[0])),
                      self.board.atten.eq(Cat(fe1.atten, fe2.atten)),

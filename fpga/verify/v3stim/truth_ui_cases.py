@@ -78,7 +78,7 @@ def span_ui_rows_cases(bench):
 
 def xy_rows_cases(bench):
     """XYDOTS and the UIFRAME of ui_xy: the checked-in expected picture with the dots of a sampled
-    record (elements walk along the ramp, docs/38-render.md section 1 on each) as LCD pins"""
+    record (elements walk along the ramp, docs/38-render.md, "Contract" on each) as LCD pins"""
     text, saved = lst("ui_xy"), truth_ui.EXP_DIR
     truth_ui.EXP_DIR = os.path.join(HERE, "v3")
     w, key = list_regs(text), truth_ui.overlay_codes(text)
