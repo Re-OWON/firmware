@@ -28,7 +28,7 @@ import ramloader_model as M  # noqa: E402
 import ramloader_wire as W  # noqa: E402
 from ramloader_test import logged_order  # noqa: E402
 from reowon_rig import (  # noqa: E402
-    LOADER, changed_tool, loader_image, pin_of, pinned_tool, release, tool_copy)
+    LOADER, changed_tool, loader_image, name_port, pin_of, pinned_tool, release, tool_copy, unname_port)
 
 NODE = shutil.which("node")
 NODE_SECONDS = 60
@@ -46,7 +46,7 @@ class PtyLoader:
         self.requests = W.FrameReader()
         self.master, self.slave = pty.openpty()
         tty.setraw(self.slave)
-        self.path = os.ttyname(self.slave)
+        self.path = name_port(self.slave)
         self.stop, self.error = threading.Event(), None
         self.thread = threading.Thread(target=self.serve, daemon=True)
 
@@ -61,6 +61,7 @@ class PtyLoader:
         assert self.error is None, self.error
 
     def unplug(self):
+        unname_port(self.path)
         for name in ("slave", "master"):
             fd = getattr(self, name)
             if fd is not None:
@@ -182,6 +183,13 @@ def test_a_wrong_byte_leaves_no_manifest():
     with tempfile.TemporaryDirectory() as tmp, PtyLoader(M.Unit.small(), damage) as loader:
         one_sentence(reowon(loader, "backup", tmp), "internal.bin is not trusted")
         assert not os.path.exists(os.path.join(tmp, "manifest.json"))
+
+
+def test_the_port_of_an_unplugged_loader_is_not_the_next_one():
+    gone = PtyLoader(M.Unit.small())
+    gone.unplug()
+    with PtyLoader(M.Unit.small()) as other:
+        assert os.path.exists(other.path) and not os.path.exists(gone.path)
 
 
 def test_a_unit_that_leaves_the_bus_ends_the_command():
