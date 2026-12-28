@@ -50,31 +50,6 @@ trig_align	main	forced	OPEN: no damage written, nothing shows yet that this chec
 trig_align	main	kcover	counts the stimulus of the bench: it guards that the rows above it ran
 trig_align	main	range	OPEN: no damage written, nothing shows yet that this check can fail
 trig_align	main	wrap	counts the stimulus of the bench: it guards that the rows above it ran
-trigger	block_short	after force gap	OPEN: no damage written, nothing shows yet that this check can fail
-trigger	block_short	auto qualified k	OPEN: no damage written, nothing shows yet that this check can fail
-trigger	block_short	auto seg	OPEN: no damage written, nothing shows yet that this check can fail
-trigger	block_short	auto seg 1 (edges)	OPEN: no damage written, nothing shows yet that this check can fail
-trigger	block_short	edge after the level_mode writes	OPEN: no damage written, nothing shows yet that this check can fail
-trigger	block_short	force events	OPEN: no damage written, nothing shows yet that this check can fail
-trigger	block_short	force not forced	OPEN: no damage written, nothing shows yet that this check can fail
-trigger	block_short	force under holdoff	OPEN: no damage written, nothing shows yet that this check can fail
-trigger	block_short	forced event H	OPEN: no damage written, nothing shows yet that this check can fail
-trigger	block_short	holdoff	OPEN: no damage written, nothing shows yet that this check can fail
-trigger	block_short	level_mode write on DC levels	OPEN: no damage written, nothing shows yet that this check can fail
-trigger	block_short	mean16 seg	OPEN: no damage written, nothing shows yet that this check can fail
-trigger	block_short	packed force	OPEN: no damage written, nothing shows yet that this check can fail
-trigger	block_short	probe level	OPEN: no damage written, nothing shows yet that this check can fail
-trigger	block_short	saturation k	OPEN: no damage written, nothing shows yet that this check can fail
-trigger	block_short	source select	OPEN: no damage written, nothing shows yet that this check can fail
-trigger	block_short	trig_wait	OPEN: no damage written, nothing shows yet that this check can fail
-trigger	block_short	trig_wait CH1 only, source CH1	OPEN: no damage written, nothing shows yet that this check can fail
-trigger	block_short	trig_wait CH1 only, source CH2	OPEN: no damage written, nothing shows yet that this check can fail
-trigger	block_short	trig_wait CH2 only, source CH2	OPEN: no damage written, nothing shows yet that this check can fail
-trigger	block_short	trig_wait after edge	OPEN: no damage written, nothing shows yet that this check can fail
-trigger	block_short	trig_wait after forced event	OPEN: no damage written, nothing shows yet that this check can fail
-trigger	block_short	trig_wait after re-arm	OPEN: no damage written, nothing shows yet that this check can fail
-trigger	block_short	trig_wait after timeout	OPEN: no damage written, nothing shows yet that this check can fail
-trigger	block_short	trig_wait timed out	OPEN: no damage written, nothing shows yet that this check can fail
 trigger	ref	ref	counts the stimulus of the bench: it guards that the rows above it ran
 trigger	spi_short	SPI	reads the input file of the bench, no output of the design
 trigger	spi_short	SPI vector file without its end	reads the input file of the bench, no output of the design
