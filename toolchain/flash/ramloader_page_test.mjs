@@ -18,7 +18,7 @@ const PAGE_PIN = /^const LOADER_PIN = '(.*)';$/m.exec(html)[1];       // the pin
 assert.match(html, /new RL\.Controller\(\{[^}]*\bpin: LOADER_PIN\b/, "the page gives its pin to the Controller");
 
 // the unit with the engine of the loader, the virtual clock, the fake navigator.serial and the fake folder: ramloader_page_rig.mjs (shared with the shots)
-const {unit, DirectPort, VirtualClock, FakePort, FakeSerial, MemDir, Rig, settle, newUnit} = makeHarness({RL, ORACLE, program, dir: chipDir});
+const {originalUnit, unit, DirectPort, VirtualClock, FakePort, FakeSerial, MemDir, Rig, settle, newUnit} = makeHarness({RL, ORACLE, program, dir: chipDir});
 
 // The sizes of the unit as its HELLO gives them: the asserts below take them from here.
 await newUnit();
@@ -1568,7 +1568,96 @@ test("a loader whose code changed refuses the bootloader", async () => {
   await session.reconnect();                                            // the image the loader names now is another one
   await raises(RL.NotPinned, () => session.bootImage(bootBlob(5000, 84)), "not the pinned one", ORACLE.image.changed_crc);
 });
-//@CASES
+
+// ---- Install: the first install on the original flash, the way on after a cut behind the bootloader
+const SWITCHED = "Switch the scope off and on: it then runs the new firmware.";
+const RESTARTED = "The scope restarted and runs the Re:OWON firmware. You can unplug it.";
+const NO_FIRMWARE = "The scope has a new bootloader but no complete firmware: do not switch it off.";
+
+async function firstInstallPage(change) {
+  const rig = await originalUnit(change), c = controllerOn(rig), app = appBlob(30000, 91), boot = bootBlob(9000, 92);
+  ok(await rig.run(c.connect()));
+  return {rig, c, app, boot};
+}
+
+test("install: the first install on the original flash writes the bootloader and the update file in one go and restarts the scope", async () => {
+  const {rig, c, boot} = await firstInstallPage(), upp = UPP_GOOD();
+  assert.equal(c.state.message, "This scope has the original firmware. The first install writes the bootloader and the firmware together.");
+  ok(await rig.run(c.backupFolder(new MemDir())));
+  ok(await c.chooseUpdateFile(fileOf("REOWON.UPP", upp)));
+  blockedWith(await c.install(), "missing now: the bootloader");
+  ok(await c.chooseFile("boot", fileOf("boot.bin", boot)));
+  blockedWith(await c.install(), "risk of writing the bootloader");
+  ok(c.setBootConfirmed(true));
+  ok(await rig.run(c.install()));
+  assert.equal(RL.nextStep(c.state).text, `Installed and read back: the bootloader, the app, FPGA slot A. ${RESTARTED}`);
+  assert.equal(await bytesOf("boot", 0, boot.length), hex(boot));
+  for (const area of ["app", "fpga_a"]) {
+    const {data} = RL.sourceBytes("REOWON.UPP", upp, area);
+    assert.equal(await bytesOf(area, 0, data.length), hex(data), area);
+  }
+  assert.equal(kindsSent(rig).at(-1), "RESET");
+  assert.deepEqual([c.state.link, c.state.unwritten, c.state.files, c.state.upp], ["none", null, {}, null]);
+});
+
+test("install: a flash that the loader does not know gets a backup and no install", async () => {
+  const {rig, c, app} = await firstInstallPage((internal) => { internal[0x4000] ^= 1; });
+  same(RL.nextStep(c.state), {id: "unknown", text: RL.UNKNOWN_FLASH});
+  ok(await rig.run(c.backupFolder(new MemDir())));
+  await c.chooseFile("app", fileOf("app.bin", app));
+  assert.equal((await c.install()).text, RL.UNKNOWN_FLASH);
+});
+
+test("install: a cut behind the bootloader keeps the warning, a new backup and Install write the rest without a restart", async () => {
+  const {rig, c, app, boot} = await firstInstallPage();
+  ok(await rig.run(c.backupFolder(new MemDir())));
+  await c.chooseFile("app", fileOf("app.bin", app)); await c.chooseFile("boot", fileOf("boot.bin", boot));
+  ok(c.setBootConfirmed(true));
+  await unit.fault("cut_in_write", {offset: 2 * PIECE});
+  await unit.fault("reopen_fails", {value: true});
+  assert.equal((await rig.run(c.install())).ok, false);
+  assert.deepEqual([c.state.link, c.state.unwritten, Object.keys(c.state.files)], ["lost", "app", ["app"]]);
+  assert.equal(RL.leaveWarning(c.state), NO_FIRMWARE);
+  await unit.fault("no_hook"); await unit.fault("reopen_fails", {value: false});
+  ok(await rig.run(c.connect()));
+  assert.equal(RL.nextStep(c.state).text, "Take a new backup into another folder, then press Install: the rest is written.");
+  ok(await rig.run(c.backupFolder(new MemDir())));
+  ok(await rig.run(c.install()));
+  assert.equal(RL.nextStep(c.state).text, `Installed and read back: the app. ${SWITCHED}`);
+  assert.equal(await bytesOf("app", 0, app.length), hex(app));
+  assert.equal(RL.leaveWarning(c.state), null);
+  assert.ok(!kindsSent(rig).includes("RESET"));
+});
+
+test("install: the link is lost at the confirmation: Connect finds the bootloader written and restarts nothing while the app is missing", async () => {
+  const {rig, c, app, boot} = await firstInstallPage();
+  ok(await rig.run(c.backupFolder(new MemDir())));
+  await c.chooseFile("app", fileOf("app.bin", app)); await c.chooseFile("boot", fileOf("boot.bin", boot));
+  ok(c.setBootConfirmed(true));
+  await unit.fault("reply_lost_of", {kind: "COMMIT"});
+  await unit.fault("reopen_fails", {value: true});
+  assert.equal((await rig.run(c.install())).ok, false);
+  assert.deepEqual([c.state.link, c.state.afterCommit], ["lost", true]);
+  await unit.fault("reopen_fails", {value: false}); await unit.fault("no_kind_faults");
+  ok(await rig.run(c.connect()));
+  assert.deepEqual([c.state.link, c.state.afterCommit, c.state.unwritten], ["connected", false, "app"]);
+  assert.ok(!kindsSent(rig).includes("RESET"));
+  assert.equal(RL.nextStep(c.state).text, "Take a new backup into another folder, then press Install: the rest is written.");
+});
+
+test("sentences: other bytes in the page of the start code, and no port chosen", async () => {
+  const {rig, c, app, boot} = await firstInstallPage((internal) => { internal[0xC010] = 0x55; });
+  ok(await rig.run(c.backupFolder(new MemDir())));
+  await c.chooseFile("app", fileOf("app.bin", app)); await c.chooseFile("boot", fileOf("boot.bin", boot));
+  ok(c.setBootConfirmed(true));
+  const programmed = await unit.query("programmed");
+  assert.equal((await rig.run(c.install())).text, "The page of the flash at 0x0800c000 holds data the installer does not know, and the first install " +
+    "needs that page: nothing was written, the scope keeps its original firmware.");
+  same(await unit.query("programmed"), programmed);
+  assert.deepEqual([c.state.link, c.state.afterCommit, c.state.unwritten], ["connected", false, null]);
+  assert.ok(!RL.NOT_RUNNING.includes("not running") && plain(RL.NOT_RUNNING).startsWith("No port was chosen"));
+  assert.ok(RL.refusalSentence(14, RL.KINDS.COMMIT, 0).includes("not ready"));
+});
 
 // ---------------------------------------------------------------- run
 const started = performance.now();
