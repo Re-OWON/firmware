@@ -1,12 +1,14 @@
-// Front end + trigger tb (docs/47 section 1; run by trig_align/verify.sh): the emitted front end and trigger
-// connected by raw (emit_tb.py). At every trigger event d = trig.idx - (idx of the newest rec element), taken as a signed
-// 17-bit number, lies in [-LATENCY, TRIG_AHEAD]. For a step on the input that crosses the level, the crossing beat is k
-// beats before the last beat of its element (D beats long), the element leaves k + 1 + REC_D clocks after the beat and the
-// event LATENCY clocks after it, so d = +1 if LATENCY < k + 1 + REC_D, else d = -floor((LATENCY - 1 - REC_D - k) / D).
-// Independent of idx: the pads are flat low, then one step to a value above the level that stays; trig.idx must be the idx
-// of the first rec element that holds the new value (PEAK: as the maximum of the source channel). SINGLE: trig.lane
-// must be the first lane of that element that holds it. One line per failed check ("BAD <row> ..."), `RESULT ok bad` at
-// the end. LATENCY, REC_D and TRIG_AHEAD come from trig_align_n.vh.
+// Front end + trigger tb (docs/47 section 1; run by trig_align/verify.sh): the emitted front end
+// and trigger connected by raw (emit_tb.py). At every trigger event d = trig.idx - (idx of the
+// newest rec element), taken as a signed 17-bit number, lies in [-LATENCY, TRIG_AHEAD]. For a step
+// on the input that crosses the level, the crossing beat is k beats before the last beat of its
+// element (D beats long), the element leaves k + 1 + REC_D clocks after the beat and the event
+// LATENCY clocks after it, so d = +1 if LATENCY < k + 1 + REC_D, else d = -floor((LATENCY - 1 -
+// REC_D - k) / D). Independent of idx: the pads are flat low, then one step to a value above the
+// level that stays; trig.idx must be the idx of the first rec element that holds the new value
+// (PEAK: as the maximum of the source channel). SINGLE: trig.lane must be the first lane of that
+// element that holds it. One line per failed check ("BAD <row> ..."), `RESULT ok bad` at the end.
+// LATENCY, REC_D and TRIG_AHEAD come from trig_align_n.vh.
 `timescale 1ns/1ps
 `include "fields.vh"
 `include "tfields.vh"

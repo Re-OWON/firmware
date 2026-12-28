@@ -20,7 +20,8 @@ MEAN_BITS = 8
 
 
 class TrigAlign(wiring.Component):
-    """front end -> raw -> trigger; the rec stream, the raw stream and the trigger ports are visible"""
+    """front end -> raw -> trigger; the rec stream, the raw stream and the trigger ports are
+    visible"""
     def __init__(self):
         super().__init__({
             "adc": In(AdcIn), "settings": In(FrontendSettings), "tset": In(TriggerSettings), "restart": In(1),
