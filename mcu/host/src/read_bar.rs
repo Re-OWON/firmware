@@ -1,18 +1,10 @@
 //! `uirender --read-bar <dump.txt>`: the four bar slots of a FRAME? dump, read by glyph matching
 //! with the product's own faces at the product's own cell geometry; one JSON line
 //! `{"look":"fresh"|"none","slots":[{"titles":[..],"values":[..],"unexplained":n}x4],`
-//! `"page":"p/n"|null}`.
-//!
-//! No guessed OCR: a run of ink that no glyph string explains rejects its line (the line is left
-//! out and its pixels count in `unexplained`), a cell whose string is not ambiguity-free (two
-//! different strings draw the same pixels at the centred pen) is rejected too (one exception:
-//! strings that differ only by `I` / `l` at index 0 read as the one with the capital `I`, the face
-//! draws both alike and the product's menu strings start with `I`). What it reads from the product
-//! (nothing is copied): fresh: `ui::tray` (TOP, TITLE_BASE, VALUE_BASE, TITLE_ONLY_BASE,
-//! `chevron_pixels`), `ui::softkeys::box_cols` (cell k = box k), `ui::face::FACE_S` through
-//! `PFont::chars` / `glyph_ink` (the table is never read directly), colours `ui::carbon`. The bar
-//! is detected from the dump itself (the gaps between the boxes = GROUND over the tray rows); a
-//! dump without it reads as `none`.
+//! `"page":"p/n"|null}`. No guessed OCR: a run of ink that no glyph string explains rejects its
+//! line (the line is left out and its pixels count in `unexplained`), and so does a cell whose
+//! string is not ambiguity-free (`explain`). Nothing is copied from the product: geometry, faces
+//! and colours are read from the `ui` crate (`read`).
 
 use crate::json::quote;
 use std::collections::{HashMap, HashSet};
@@ -148,6 +140,11 @@ pub fn detect(r: &Rows) -> Look {
     Look::None
 }
 
+/// Reads the bar slots. The bar is detected from the dump itself (the gaps between the boxes =
+/// GROUND over the tray rows); a dump without it reads as `none`. What it takes from the `ui`
+/// crate: `tray` (TOP, TITLE_BASE, VALUE_BASE, TITLE_ONLY_BASE, `chevron_pixels`),
+/// `softkeys::box_cols` (cell k = box k), `face::FACE_S` through `PFont::chars` / `glyph_ink` (the
+/// table is never read directly), and the colours of `carbon`.
 pub fn read(r: &Rows) -> Bar {
     let look = detect(r);
     let fg = (look == Look::Fresh).then(|| FaceGlyphs::of(FACE_S));
@@ -277,7 +274,10 @@ impl Search<'_> {
 }
 
 /// The one string whose glyphs, centred in x0..=x1 on `base`, draw exactly `ink`; None = no string,
-/// several strings, or too much search (the line is rejected). Empty ink = Some("").
+/// several strings, or too much search (the line is rejected). Empty ink = Some(""). Two different
+/// strings that draw the same pixels at the centred pen are ambiguous and give None, with one
+/// exception: strings that differ only by `I` / `l` at index 0 read as the one with the capital
+/// `I`, because the face draws both alike and the product's menu strings start with `I`.
 fn explain(
     fg: &FaceGlyphs,
     ink: &HashSet<Px>,
@@ -589,8 +589,7 @@ mod tests {
     }
 
     /// A Sub cell (a title and the chevron) reads as the title with ">" as its value, and the
-    /// chevron
-    /// ink is not taken for part of the title.
+    /// chevron ink is not taken for part of the title.
     #[test]
     fn sub_cell_reads_back_with_its_chevron() {
         let img = crate::render(|b| {

@@ -1,11 +1,11 @@
-//! `uirender --uic-dumps <dir>` (part 2a): the FRAME? dumps (`uic_<scene>.txt`, the `--bar-dumps`
-//! writer) of the fresh-look scenes the UIC unit script judges, and `uic_scenes.txt`, one line per
-//! scene `scene<TAB>keys[<TAB>why]`: `keys` = the key names (console `KEY` names, space separated)
-//! that reach the scene from its start state (empty = the start state itself); `-` = the fixture
-//! sets the state directly (a keypad cannot reach it) and `why` says why. A key-reachable scene is
-//! built by playing exactly those keys through the product code (`Menu::key`, `GenUi::key`, the
-//! note rules of the fw), so index and picture cannot drift apart. Start states: scope scenes
-//! = the scope screen at power-up; gen_* = the GEN screen at power-up; dmm_* = DMM screen entered.
+//! `uirender --uic-dumps <dir>`: the FRAME? dumps (`uic_<scene>.txt`, the `--bar-dumps` writer) of
+//! the fresh-look scenes that a layout check judges, and `uic_scenes.txt`, one line per scene
+//! `scene<TAB>keys[<TAB>why]`: `keys` = the key names (console `KEY` names, space separated) that
+//! reach the scene from its start state (empty = the start state itself); `-` = the fixture sets
+//! the state directly (a keypad cannot reach it) and `why` says why. A key-reachable scene is built
+//! by playing exactly those keys through the product code (`Menu::key`, `GenUi::key`, the note
+//! rules of the fw), so index and picture cannot drift apart. Start states: scope scenes = the
+//! scope screen at power-up; gen_* = the GEN screen at power-up; dmm_* = DMM screen entered.
 use crate::scene::{Group, Scene, scenes};
 use scope_core::timebase::Tb;
 use std::{fs, path::Path};
@@ -68,8 +68,8 @@ fn gen_scene(name: &'static str, keys: &[Key]) -> Scene {
     Scene::product(name, &scr, false).indexed(names(keys), "")
 }
 
-/// The GEN fixture after `keys`: settings, edit state and the note the product raises for the
-/// last key.
+/// The GEN fixture after `keys`: settings, edit state and the note the product raises for the last
+/// key.
 fn gen_fixture(keys: &[Key]) -> Fixture {
     let mut fx = Fixture::default();
     let (mut s, mut g) = (ui::gen_screen::GenSettings::new(), ui::gen_screen::GenUi::new());
@@ -226,8 +226,8 @@ mod gen_note_tests {
     use super::*;
 
     /// The GEN scenes raise the note of the product rule (`GenUi::limit_message`, called by
-    /// `app::key_route::gen_limit_notes`): the offset and frequency limits show, not the
-    /// amplitude limit alone.
+    /// `app::key_route::gen_limit_notes`): the offset and frequency limits show, not the amplitude
+    /// limit alone.
     #[test]
     fn the_gen_scene_note_is_the_product_note_of_every_limit() {
         use Key::{Down, F1, F2, F4, Left, Up};
