@@ -85,8 +85,8 @@ pub struct ImageLoaded<'a> {
 }
 
 /// The image tokens of a record:
-/// `<id> <map_rev> <has build> <build> <expect id> <expect map_rev> <state>` (the same tokens in the
-/// `RELOAD` and `FPGA?` records).
+/// `<id> <map_rev> <has build> <build> <expect id> <expect map_rev> <state>` (the same tokens in
+/// the `RELOAD` and `FPGA?` records).
 pub fn image_tokens(r: &mut raw::Rec, l: &ImageLoaded) {
     r.ws(&words![
         l.id,
@@ -132,8 +132,8 @@ impl ReloadAcq {
 /// `RELOAD failed no trigger` | `RELOAD failed no image answers` |
 /// `RELOAD <target> <image> ACQ <outcome>` as the record `%RELOAD 0 <why: text>` |
 /// `%RELOAD 1 <target> <image tokens> <acq 0 started 1 no calibration 2 refused>`; the image text
-/// is `id <hex4> map_rev <n> build <hex4|->` `expect <hex4> <n> <state>` (the host decoder turns
-/// it into this text).
+/// is `id <hex4> map_rev <n> build <hex4|->` `expect <hex4> <n> <state>` (the host decoder turns it
+/// into this text).
 pub fn reload<'a>(
     r: Result<(&'a str, ImageLoaded<'a>, ReloadAcq), &'a str>,
 ) -> impl ReplyText + 'a {

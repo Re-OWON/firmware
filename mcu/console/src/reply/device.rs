@@ -443,8 +443,7 @@ mod tests {
             "DMMUI hold 1 note \"Range not reached\"\r\n"
         );
         assert_eq!(text(dmm_ui(false, "a\r\nb\x7f")), "DMMUI hold 0 note \"a??b?\"\r\n");
-        // a quote and a backslash in the note are escaped (the host parser
-        // unescapes)
+        // a quote and a backslash in the note are escaped (the host parser unescapes)
         assert_eq!(text(dmm_ui(true, "a\"b\\c")), "DMMUI hold 1 note \"a\\\"b\\\\c\"\r\n");
         // round trip: the host parser's rule (a backslash takes the next char literally, an
         // unescaped quote ends the note)

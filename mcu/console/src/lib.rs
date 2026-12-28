@@ -16,8 +16,8 @@ mod resetcause;
 /// `.rodata.*_7console4args*`, `.rodata.*_7console5reply*`, `.rodata.*11console_cmd*`: use it in
 /// those modules) places it in the cold flash zone; a plain literal is anonymous rodata
 /// (`.rodata..Lanon.*`, no module in its name under fat LTO) and lands in the fast-flash hot zone.
-/// The grammar runs once per received line, never per pass. A reply that is one fixed text should be
-/// `reply_lit(lit!(b".."))` (reply::*, fw console_cmd via `console::lit!`); `reply(&str)` is for
+/// The grammar runs once per received line, never per pass. A reply that is one fixed text should
+/// be `reply_lit(lit!(b".."))` (reply::*, fw console_cmd via `console::lit!`); `reply(&str)` is for
 /// built text.
 #[macro_export]
 macro_rules! lit {

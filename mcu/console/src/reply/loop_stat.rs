@@ -52,8 +52,8 @@ pub struct LoopStatus<'a> {
 /// <maxsh> <zlp> <setup> <out> <over5ms> <ev u> <ev o> <by per holder ...>` (`last` a string token,
 /// `p99 known` 0 = the open last bin); the host decoder shows it as the text `LOOP n <count> p99
 /// <us|open> max .. stack free <f> of <t> sweep us .. passes .. bands .. band max .. push errors ..
-/// last <none|length|alignment|bus|timeout> shmax .. tag .. maxsh .. ep0 zlp .. setup .. out .. over5ms .. ev
-/// u/o by <holder>:<n> ..|by -`.
+/// last <none|length|alignment|bus|timeout> shmax .. tag .. maxsh .. ep0 zlp .. setup .. out ..
+/// over5ms .. ev u/o by <holder>:<n> ..|by -`.
 pub fn loop_status<'a>(v: &'a LoopStatus<'a>) -> impl ReplyText + 'a {
     let (p, p99_us) = (v.passes, v.passes.percentile_bound_us(990));
     let (underrun, overrun) = shown(v.events);
