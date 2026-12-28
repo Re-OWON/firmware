@@ -1,7 +1,8 @@
-// Slot manager and segment table (docs/47 sections 4 to 6), the race rows: the two blocks with a small writer in front, for
-// what the vectors of the record model hardly reach. The expected values come from the rules of docs/47, not from the model.
-// The port values of each clock against the model are the benches of fpga/verify/model/tb_replay.v (slot_manager.v and
-// segment_table.v alone: verify.sh, variants main and table).
+// Slot manager and segment table (docs/47 sections 4 to 6), the race rows: the two blocks with a
+// small writer in front, for what the vectors of the record model hardly reach. The expected values
+// come from the rules of docs/47, not from the model. The port values of each clock against the
+// model are the benches of fpga/verify/model/tb_replay.v (slot_manager.v and segment_table.v alone:
+// verify.sh, variants main and table).
 //   row "take, finish, restart"   2 layouts x 2 readers x 9 x 9 orders of take and restart around a FINISH, 4 checks each
 //   row "overwritten newest"      3 clocks of the request x 3 checks
 //   row "segment time"            21 checks
@@ -12,7 +13,8 @@ module rows(input clk, output reg finished, output integer ok, output integer ba
   reg restart = 0, end_record = 0; reg [2:0] n = 1; reg [1:0] want = 0;       // want[0] = XY, want[1] = host; both NEXT
   wire start, drop, finish, stop, stopped, done_any, record_done; wire [1:0] done;
   wire [3:0] ring, rd_ring; wire [4:0] mode, seg_count; wire [49:0] rd_extent; wire [56:0] record, record_h; wire [39:0] seg_time;
-  // the writer: a record has an element at once and ends when the row says so. Its information is its number
+  // the writer: a record has an element at once and ends when the row says so. Its information is
+  // its number
   reg busy = 0, ended = 0; reg [49:0] number = 0;
   always @(posedge clk)
     if (drop | finish) begin busy <= 0; ended <= 0; end
@@ -75,10 +77,11 @@ module rows(input clk, output reg finished, output integer ok, output integer ba
   // end the record in flight and give the manager 8 clocks
   task finish_record; begin clear; end_record = 1; tick; end_record = 0; repeat (8) tick; end endtask
 
-  // Row "take, finish, restart": `finish` is due in clock F; want rises in F + take_at, the restart comes in F + restart_at,
-  // each from -4 to 4. Rules (section 4): a restart up to the clock before F suppresses the finish; a waiting reader gets
-  // the record with the finish; a later one gets it while its `fresh` is set, which a restart clears for the next clock;
-  // a request that is not answered waits for the next record
+  // Row "take, finish, restart": `finish` is due in clock F; want rises in F + take_at, the restart
+  // comes in F + restart_at, each from -4 to 4. Rules (section 4): a restart up to the clock before
+  // F suppresses the finish; a waiting reader gets the record with the finish; a later one gets it
+  // while its `fresh` is set, which a restart clears for the next clock; a request that is not
+  // answered waits for the next record
   localparam F = 9;
   integer choose_at; reg due, given; reg [49:0] old; reg [3:0] old_ring;
   task take_finish_restart;
@@ -91,10 +94,12 @@ module rows(input clk, output reg finished, output integer ok, output integer ba
         tick;
       end
       due = restart_at >= 0;
-      // the first CHOOSE that answers a request which has missed the finish. docs/47 section 4: every clock that is not an APPLY
-      // is a CHOOSE, and it knows the answer to NEXT from the clock before, but not from the clock of a START. Section 5.1,
-      // "Both readers wait for a record": the FINISH is applied in F, so `fresh` is 1 from F + 1 and F + 2 can answer. With two
-      // rings F + 1 takes the START of the next record, F + 2 is its APPLY, F + 3 has no answer and F + 4 can answer
+      // the first CHOOSE that answers a request which has missed the finish. docs/47 section 4:
+      // every clock that is not an APPLY is a CHOOSE, and it knows the answer to NEXT from the
+      // clock before, but not from the clock of a START. Section 5.1, "Both readers wait for a
+      // record": the FINISH is applied in F, so `fresh` is 1 from F + 1 and F + 2 can answer. With
+      // two rings F + 1 takes the START of the next record, F + 2 is its APPLY, F + 3 has no answer
+      // and F + 4 can answer
       choose_at = n == 1 ? 4 : take_at <= 2 ? 2 : take_at;
       given = due && (take_at <= -1 || restart_at >= choose_at);
       check(finishes == due && (!due || finish_at == F), "race finish");
@@ -110,9 +115,10 @@ module rows(input clk, output reg finished, output integer ok, output integer ba
     end
   endtask
 
-  // Row "overwritten newest": XY keeps the older ring, so the next record goes over the newest one, which the host has not
-  // had. Rule (section 4, START): `fresh` is cleared, so the host waits for the next record and never gets the older ring, also
-  // if it asks `ask_at` clocks after the `finish` before that START, which is 2 clocks after the `finish`
+  // Row "overwritten newest": XY keeps the older ring, so the next record goes over the newest one,
+  // which the host has not had. Rule (section 4, START): `fresh` is cleared, so the host waits for
+  // the next record and never gets the older ring, also if it asks `ask_at` clocks after the
+  // `finish` before that START, which is 2 clocks after the `finish`
   task overwritten_newest(input integer ask_at);
     begin
       n = 1; r = 0; take_at = ask_at; restart_at = 0;
@@ -130,8 +136,9 @@ module rows(input clk, output reg finished, output integer ok, output integer ba
     end
   endtask
 
-  // Row "segment time": the times that need bits 19 to 39, which no vector reaches (2^19 clocks are 4 ms). The counter is set to
-  // one below 2^b (its register has the name of the write data of the table in the emitted file), so the clock before the event carries through all bits below b
+  // Row "segment time": the times that need bits 19 to 39, which no vector reaches (2^19 clocks are
+  // 4 ms). The counter is set to one below 2^b (its register has the name of the write data of the
+  // table in the emitted file), so the clock before the event carries through all bits below b
   task segment_times;
     for (i = 19; i < 40; i = i + 1) begin
       time_ring = 0; time_event = 1; tick; time_event = 0;
