@@ -157,11 +157,12 @@ def test_cut_fpga_write_loses_block_0_again_when_it_is_resumed():
         assert port.model.unit.bytes_of("fpga_a", 0, len(image)) == image
 
 
-def test_a_whole_slot_b_gets_the_jump_record_on_erased_bytes_only():
-    """The three cases of engine/jump_record.rs: a scope without the record stays dark when slot A is broken."""
+def test_a_whole_slot_b_gets_the_jump_record_but_not_over_foreign_bytes():
+    """The cases of engine/jump_record.rs: a scope without the record stays dark when slot A is broken."""
     foreign = M.JUMP_RECORD[:17] + b"\x0E" + M.JUMP_RECORD[18:]
-    for found, says, left in ((b"\xFF" * 22, "record written", M.JUMP_RECORD), (M.JUMP_RECORD, "record present", M.JUMP_RECORD),
-                              (foreign, "record foreign", foreign)):
+    half = M.JUMP_RECORD[:12] + b"\xFB" + b"\xFF" * 9           # the power went while the record was programmed
+    for found, says, left in ((b"\xFF" * 22, "record written", M.JUMP_RECORD), (half, "record written", M.JUMP_RECORD),
+                              (M.JUMP_RECORD, "record present", M.JUMP_RECORD), (foreign, "record foreign", foreign)):
         with tempfile.TemporaryDirectory() as tmp:
             port, session = proven_session(tmp)
             unit = port.model.unit

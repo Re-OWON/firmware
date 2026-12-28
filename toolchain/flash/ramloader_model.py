@@ -379,9 +379,10 @@ class LoaderModel:
                            sum(1 << AREAS[n] for n in self.unfinished), self.jump_record)
 
     def put_jump_record(self):
-        """engine/jump_record.rs: only onto erased bytes, behind a whole slot B."""
+        """engine/jump_record.rs: only where a program, which clears bits, still leads to the record, behind a whole slot B."""
         found = self.unit.bytes_of("gap", self.unit.record_in_gap, len(JUMP_RECORD))
-        self.jump_record = 2 if found == JUMP_RECORD else 1 if found == b"\xFF" * len(JUMP_RECORD) else 3
+        allows = all(have & want == want for have, want in zip(found, JUMP_RECORD))
+        self.jump_record = 2 if found == JUMP_RECORD else 1 if allows else 3
         if self.jump_record == 1:
             self.unit.put("gap", self.unit.record_in_gap, JUMP_RECORD)
 

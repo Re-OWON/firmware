@@ -474,7 +474,7 @@ fn slot_b_over(
 
 /// Without the record the scope shows nothing when slot A is broken.
 #[test]
-fn a_whole_slot_b_gets_the_jump_record_on_erased_bytes_only() {
+fn a_whole_slot_b_gets_the_jump_record_but_not_over_foreign_bytes() {
     let (answer, record, bytes) = slot_b_over(&[], None);
     assert!(answer.is_ok());
     assert_eq!((record, bytes), (Some(JumpRecord::Written), image::JUMP_RECORD));
@@ -488,6 +488,20 @@ fn a_whole_slot_b_gets_the_jump_record_on_erased_bytes_only() {
     let (answer, record, bytes) = slot_b_over(&other, None);
     assert!(answer.is_ok());
     assert_eq!((record, bytes), (Some(JumpRecord::Foreign), other));
+}
+
+/// The power went while the record was programmed: with no way to complete it the scope would show
+/// nothing when slot A is broken.
+#[test]
+fn a_half_programmed_jump_record_is_completed() {
+    let mut half_byte = image::JUMP_RECORD;
+    half_byte[12] = 0xFB;
+    half_byte[13..].fill(0xFF);
+    for found in [&image::JUMP_RECORD[..13], &half_byte] {
+        let (answer, record, bytes) = slot_b_over(found, None);
+        assert!(answer.is_ok());
+        assert_eq!((record, bytes), (Some(JumpRecord::Written), image::JUMP_RECORD));
+    }
 }
 
 #[test]

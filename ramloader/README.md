@@ -117,8 +117,8 @@ The `unfinished` set has bit n for area code n.
 
 **jump_record** (STATUS): what the last finished WRITE of FPGA_B found at 0x0D0000, where the FPGA looks for the
 record that leads it to slot B when slot A does not load. 0 no such WRITE since the loader started; 1 written: the
-bytes were erased, the loader programmed the record and read it back; 2 present: the record stood there; 3 foreign:
-other bytes, nothing written. The loader writes the record by itself, from a constant; no command writes or erases
+bytes were erased or held a part of the record (a power cut in its program), the loader programmed the record and
+read it back; 2 present: the record stood there; 3 foreign: other bytes, nothing written. The loader writes the record by itself, from a constant; no command writes or erases
 that block. A record that does not read back is refused with `FlashFault` (detail 0x0D0000); slot B is whole then.
 
 **Data piece** (CHECK, WRITE, BOOT): area u8, flags u8, start u32, offset u32, total_length u32,
