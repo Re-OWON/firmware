@@ -19,15 +19,8 @@ frontend	main,short	H k change	OPEN: no damage written, nothing shows yet that t
 frontend	main,short	H packed hi-res elements checked	counts the stimulus of the bench: it guards that the rows above it ran
 frontend	main,short	P packed elements checked	counts the stimulus of the bench: it guards that the rows above it ran
 frontend	main,short	idx cyc	OPEN: no damage written, nothing shows yet that this check can fail
-trig_align	main	burst	OPEN: no damage written, nothing shows yet that this check can fail
-trig_align	main	burstidx	OPEN: no damage written, nothing shows yet that this check can fail
 trig_align	main	cover	counts the stimulus of the bench: it guards that the rows above it ran
-trig_align	main	d	OPEN: no damage written, nothing shows yet that this check can fail
-trig_align	main	ev	OPEN: no damage written, nothing shows yet that this check can fail
-trig_align	main	forced	OPEN: no damage written, nothing shows yet that this check can fail
 trig_align	main	kcover	counts the stimulus of the bench: it guards that the rows above it ran
-trig_align	main	range	OPEN: no damage written, nothing shows yet that this check can fail
-trig_align	main	wrap	counts the stimulus of the bench: it guards that the rows above it ran
 trigger	ref	ref	counts the stimulus of the bench: it guards that the rows above it ran
 trigger	spi_short	SPI	reads the input file of the bench, no output of the design
 trigger	spi_short	SPI vector file without its end	reads the input file of the bench, no output of the design
