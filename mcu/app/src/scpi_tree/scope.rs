@@ -447,7 +447,7 @@ pub(super) fn running_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> 
 
 /// Selfcorrec needs a running acquisition (-241) and scope mode (-221; the self-cal menu exists
 /// only there); AUToseton (`autoset_s`) needs scope mode only: with no acquisition it tries the
-/// start again like RUN. A running self-cal ends like on a key (fw apply_ops).
+/// start again like RUN. A running self-cal ends like on a key (`apply_ops`).
 fn scope_action_allowed(i: &Remote, scope_mode_only: bool) -> Result<(), Error> {
     if !i.acquisition() {
         return Err(Error::HARDWARE_MISSING);
@@ -504,7 +504,7 @@ fn brightness_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
     Ok(())
 }
 
-/// `:SYSTem:VERSion?`: the SCPI standard version the tree follows (SCPI-99 21.21).
+/// `:SYSTem:VERSion?`: the SCPI standard version the tree follows (SCPI 1999.0, section 21.21).
 fn system_version(_: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
     call.params.done()?;
     write!(out, "1999.0")?;
@@ -529,8 +529,7 @@ pub(super) static SYSTEM: [Node<Instrument>; 2] = [
 // ---- decode list ----
 
 /// The decode state a list query needs, with this message's sets: stopped and the decode on, else
-/// -221 (RUN decodes
-/// only the last live window).
+/// -221 (RUN decodes only the last live window).
 fn decode_held(i: &Remote) -> Result<(), Error> {
     if !i.stopped() || !i.decode_opts().on {
         return Err(Error::SETTINGS_CONFLICT);
@@ -539,8 +538,8 @@ fn decode_held(i: &Remote) -> Result<(), Error> {
 }
 
 /// A set of this message makes the held list old: other decode options, another segment, or (list
-/// off: the key holds the display window and the rate) a window of the staged setup that is not
-/// the shown one.
+/// off: the key holds the display window and the rate) a window of the staged setup that is not the
+/// shown one.
 fn list_outdated(i: &Remote) -> bool {
     let segment = i.pending.last(Op::Segment(0));
     i.decode_opts() != i.app().settings.decode()
@@ -570,15 +569,12 @@ fn list_of_now(i: &Remote) -> bool {
 /// is answered at once; another list page moves the table to it and suspends the message like a
 /// CHn? (`Need::Page`: the fw resumes it once the held record re-decoded; -230 when the fw's
 /// deadline passes first). -221 while running or with the decode off, -222 past page 255. -221 also
-/// for a held page
-/// that a set of this message makes old: the job holds it until its next take run, so the fw's wait
-/// for the page would
-/// end at once with the old rows.
-/// A page larger than the transport's reply buffer (fw USBTMC OUTPUT_SIZE / CDC TxQueue, 1024 B)
-/// streams: a row that does not fit (the message's final LF kept free) suspends the query at that
-/// row (`Need::Room`), the fw sends the partial reply (USBTMC: transfers without
-/// EOM) and resumes the query once it left; -230 when its deadline passes first or the held record
-/// has gone.
+/// for a held page that a set of this message makes old: the job holds it until its next take run,
+/// so the fw's wait for the page would end at once with the old rows. A page larger than the
+/// transport's reply buffer (fw USBTMC OUTPUT_SIZE / CDC TxQueue, 1024 B) streams: a row that does
+/// not fit (the message's final LF kept free) suspends the query at that row (`Need::Room`), the fw
+/// sends the partial reply (USBTMC: transfers without EOM) and resumes the query once it left; -230
+/// when its deadline passes first or the held record has gone.
 #[inline(never)]
 pub(super) fn decode_data_query(
     i: &mut Remote,

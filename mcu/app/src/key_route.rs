@@ -1,6 +1,6 @@
 //! The key route: one menu key (a panel key or console `KEY <name>`) from the press up to the menu
-//! step, `App::key`. The fw then runs its hardware menu effects (disk, kick, battery, bus)
-//! and, for a scope key, `App::key_after_menu`; the two stages keep that order. The GEN key and the
+//! step, `App::key`. The fw then runs its hardware menu effects (disk, kick, battery, bus) and, for
+//! a scope key, `App::key_after_menu`; the two stages keep that order. The GEN key and the
 //! note-line helpers of the route live here too (bus-free `ui::note` policy); they keep their own
 //! frames (`#[inline(never)]`, the stack-frame budget check).
 use crate::command::{App, Command, Ports};
@@ -13,8 +13,8 @@ use ui::note::{FileResult, Message, Note};
 /// Where `App::key` sends a key; the first matching row wins. The Shot key is the screenshot
 /// (`Act::SaveImage`) on every screen: it neither closes the About page nor touches the DMM, GEN or
 /// menu state (no `Menu::key`: that would clear the menu note and disarm a confirm prompt), nor the
-/// note line or the Trigger Center wait. No panel key maps to it (keyscan.rs): only console
-/// `KEY SHOT`.
+/// note line or the Trigger Center wait. The one exception: a running autoset ends and restores the
+/// user's Setup (`App::key`). No panel key maps to it (keyscan.rs): only console `KEY SHOT`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum KeyRoute {
     Shot,
@@ -81,13 +81,12 @@ pub struct KeyUi<'a> {
 
 impl App {
     /// One menu key up to the menu step (fw `pass::keys::menu_key` runs the rest): any key clears
-    /// the note line and the Trigger Center wait and still does its job (Shot: neither). `route_of`
-    /// (host-tested):
-    /// the Shot key saves the screen image on every screen; any other key closes an open About page
-    /// and does nothing else; Mode cycles SCOPE -> DMM -> GEN -> SCOPE (HDS300 manual p22, p25);
-    /// the DMM and GEN screens take the other keys. The generator output stays as set in every mode
-    /// (manual p25: watch it on the scope input). Save (GEN only; DMM Save = the data log) and
-    /// System open a menu over the DMM / GEN soft-key rows.
+    /// the note line and the Trigger Center wait and still does its job (Shot: neither). The route
+    /// (`route_of`, host-tested): the Shot key saves the screen image on every screen; any other
+    /// key closes an open About page and does nothing else; Mode cycles SCOPE -> DMM -> GEN ->
+    /// SCOPE (HDS300 manual p22, p25); the DMM and GEN screens take the other keys. The generator
+    /// output stays as set in every mode (manual p25: watch it on the scope input). Save (GEN only;
+    /// DMM Save = the data log) and System open a menu over the DMM / GEN soft-key rows.
     pub fn key<P: Ports>(
         &mut self,
         ports: &mut P,
@@ -166,7 +165,7 @@ impl App {
         }
         gen_limit_notes(note, &self.gen, &self.gen_ui, ms);
         if self.gen_ui.state().note == ui::gen_screen::GenNote::Busy {
-            // a file load runs: the edit was refused
+            // a file load runs: the edit is refused
             note.show(ms, Message::File(FileResult::Busy, ""));
         }
         scope_key_note(note, key, ms);
@@ -183,8 +182,8 @@ pub fn scope_key_note(note: &mut Note, key: Key, ms: u32) {
 }
 
 /// The note line for a GEN step the limit cut short (note line): amplitude past the load limit,
-/// offset past the level limit (batch2), frequency / period past the shape's top or the lowest
-/// frequency. At most one applies.
+/// offset past the level limit, frequency / period past the shape's top or the lowest frequency. At
+/// most one applies.
 #[inline(never)]
 pub fn gen_limit_notes(note: &mut Note, s: &GenSettings, g: &GenUi, ms: u32) {
     if let Some(message) = g.limit_message(s) {

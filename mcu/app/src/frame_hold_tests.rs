@@ -53,7 +53,7 @@ fn second_request_waits_behind_the_first_and_gets_its_own_wait() {
     assert!(!h.waiting());
 }
 
-/// APP-68: the 9th FRAME? that waits at the same time is answered, not lost: it is served at once.
+/// The 9th FRAME? that waits at the same time is answered, not lost: it is served at once.
 #[test]
 fn a_request_beyond_the_eighth_is_served_at_once() {
     let mut h = FrameHold::new();

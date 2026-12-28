@@ -1,6 +1,6 @@
-//! `App::key_after_menu` branch by branch: what one scope-mode key changes and what it reports,
-//! for the events the menu hands over (`Event::Do`, an FFT item) and for the keys it ignores in
-//! each focus.
+//! `App::key_after_menu` branch by branch: what one scope-mode key changes and what it reports, for
+//! the events the menu hands over (`Event::Do`, an FFT item) and for the keys it ignores in each
+//! focus.
 use super::*;
 use crate::acquisition::{StartNote, StartRefused};
 use crate::command::{AfterMenu, KeyDid};
@@ -273,7 +273,7 @@ fn the_stop_note_is_shown_once_for_the_key_that_deferred_a_change() {
     assert!(u.note == ui::note::Note::new());
 }
 
-/// A unit whose last start was refused: the calibration record does not parse.
+/// A unit whose last start is refused: the calibration record does not parse.
 fn refused_unit() -> Unit {
     let mut u = Unit::boot();
     u.engine.master = false;
@@ -470,9 +470,9 @@ fn stop_during_an_autoset_holds_the_pass_and_run_takes_the_user_setup() {
     }
 }
 
-/// Sweep Normal, AUTO, STOP in its first pass, then sweep Auto from the menu: the user Setup
-/// then equals the pass except h_pos, but the sweep differs from the one armed at the STOP, so
-/// the held record restarts (AUTO/NORMAL/SINGLE is the arm command) and the scope runs.
+/// Sweep Normal, AUTO, STOP in its first pass, then sweep Auto from the menu: the user Setup then
+/// equals the pass except h_pos, but the sweep differs from the one armed at the STOP, so the held
+/// record restarts (AUTO/NORMAL/SINGLE is the arm command) and the scope runs.
 #[test]
 fn a_sweep_chosen_after_stop_in_an_autoset_pass_restarts_the_held_record() {
     use scope_core::acq::Sweep;

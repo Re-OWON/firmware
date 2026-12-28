@@ -4,9 +4,8 @@ use super::*;
 
 impl App {
     /// Start the model's current step (its correction in force); false when the acquisition does
-    /// not
-    /// start. In place (moving the run by value cost a 2660 B frame); own frame (stack-frame budget
-    /// check).
+    /// not start. In place (moving the run by value would cost a ~2.6 KB frame); own frame
+    /// (stack-frame budget check).
     #[inline(never)]
     pub(super) fn selfcal_apply<P: Ports>(&mut self, ports: &mut P, ms: u32) -> bool {
         let Some(r) = self.selfcal.step_mut() else {

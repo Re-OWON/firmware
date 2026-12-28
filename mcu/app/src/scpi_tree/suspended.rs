@@ -7,8 +7,8 @@ use scope_core::channel::ChannelId;
 /// What a suspended query waits for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Need {
-    /// `:DATa:WAVe:SCReen:CHn?`: a fresh record of channel `ch`. Its deadline and end are
-    /// the read-out's (fpgamap `ScreenWait`); the resumed query gets it as `ScreenRead`.
+    /// `:DATa:WAVe:SCReen:CHn?`: a fresh record of channel `ch`. Its deadline and end are the
+    /// read-out's (fpgamap `ScreenWait`); the resumed query gets it as `ScreenRead`.
     Record { ch: ChannelId },
     /// `:DECode:DATA?`: the decode job holds this list page; `list` = the event list is on, so its
     /// table moves to the page.
@@ -19,7 +19,7 @@ pub enum Need {
 }
 
 /// The one wait of a message between its runs. `:DECode:DATA?` takes it, so every run starts from
-/// `Idle`; a message that was dropped leaves no wait (fw pass/usb_io.rs `wait_start`: `Idle` while
+/// `Idle`; a message that is dropped leaves no wait (fw pass/usb_io.rs `wait_start`: `Idle` while
 /// no message is suspended).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Suspended {

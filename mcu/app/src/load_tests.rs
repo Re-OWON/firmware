@@ -188,9 +188,9 @@ fn default_setting_and_reset_end_on_the_power_on_trigger() {
     assert_eq!(trigger(&Setup::default()), want, "the power-on Setup and menu agree");
 }
 
-/// Copy A of a NSETUP.BIN written by the build of commit c960e2091e (56 menu values, a measures
-/// mask of 16 bits) in hex: the header with the current state, the state of S3 (the one used slot)
-/// and the CRC. The other slots are zero bytes; the blocks behind the record are left out (0xFF).
+/// Copy A of a NSETUP.BIN written by an earlier build (56 menu values, a measures mask of 16 bits)
+/// in hex: the header with the current state, the state of S3 (the one used slot) and the CRC. The
+/// other slots are zero bytes; the blocks behind the record are left out (0xFF).
 const MASK16_CURRENT: &str = concat!(
     "4e53455406003800090000000401000500000001000aecff000900000002110080841e0000000000",
     "00010003020000000180000100000000030000000000000101000000010101010000000000000004",

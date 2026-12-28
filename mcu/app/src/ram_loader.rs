@@ -1,8 +1,8 @@
-//! The app's take of a RAM loader image over the console: the rules of `settings::loader_take`,
-//! the time-out and the one-way rule. The fw handler (fw console_cmd::ram_loader) owns one, does
-//! the byte writes into the staging view and the start. The staging buffer is the take-run memory,
-//! so from the first `RAMLOAD` on the take owns it for good: it ends in the loader or, on a cancel,
-//! a time-out or a refused start, in a restart of the scope (`ended`). The fw feeds the uptime ms.
+//! The app's take of a RAM loader image over the console: the rules of `settings::loader_take`, the
+//! time-out and the one-way rule. The fw handler (fw console_cmd::ram_loader) owns one, does the
+//! byte writes into the staging view and the start. The staging buffer is the take-run memory, so
+//! from the first `RAMLOAD` on the take owns it for good: it ends in the loader or, on a cancel, a
+//! time-out or a refused start, in a restart of the scope (`ended`). The fw feeds the uptime ms.
 
 use settings::loader_take::{LoadError, Take};
 
@@ -10,7 +10,7 @@ use settings::loader_take::{LoadError, Take};
 /// `tick`); the host sends the next line well inside it.
 pub const TIMEOUT_MS: u32 = 5000;
 
-/// Why `RAMLOAD <len>` was refused.
+/// Why `RAMLOAD <len>` is refused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BeginRefusal {
     /// `len` is not the length of a loader image.
@@ -19,13 +19,13 @@ pub enum BeginRefusal {
     Restarting,
 }
 
-/// The staging tracker. `Default` = idle (no image was taken since the start of the scope).
+/// The staging tracker. `Default` = idle (no image taken since the start of the scope).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct RamLoader {
     take: Take,
     /// The uptime ms of the last begin or write (the time-out measures from here).
     last_ms: u32,
-    /// A take was begun and has ended without a start: the fw restarts the scope.
+    /// A take has begun and ended without a start: the fw restarts the scope.
     ended: bool,
 }
 
@@ -61,8 +61,8 @@ impl RamLoader {
         Ok(())
     }
 
-    /// `RAMLOADW <off> <bytes>`: `n` bytes at `off` (`Take::write`). A good one resets the
-    /// time-out clock to `now_ms`.
+    /// `RAMLOADW <off> <bytes>`: `n` bytes at `off` (`Take::write`). A good one resets the time-out
+    /// clock to `now_ms`.
     pub fn write(&mut self, off: u32, n: u32, now_ms: u32) -> Result<(), LoadError> {
         self.take.write(off, n)?;
         self.last_ms = now_ms;
@@ -74,9 +74,8 @@ impl RamLoader {
         self.take.complete()
     }
 
-    /// A pass at uptime `now_ms`: an image being taken whose last begin or write was `timeout_ms`
-    /// or more ago ends the take (`end`). Uptime ms wraps; the span is read as a wrapping
-    /// difference.
+    /// A pass at uptime `now_ms`: an image being taken whose last begin or write is `timeout_ms` or
+    /// more ago ends the take (`end`). Uptime ms wraps; the span is a wrapping difference.
     pub fn tick(&mut self, now_ms: u32, timeout_ms: u32) {
         if self.take.active() && now_ms.wrapping_sub(self.last_ms) >= timeout_ms {
             self.end();

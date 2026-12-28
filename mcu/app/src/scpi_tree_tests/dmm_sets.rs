@@ -38,11 +38,11 @@ impl Meter {
         }
     }
 
-    /// The chip takes one step. Its keys and cycles are those of the key table and C6 of
-    /// the meter notes of the authors (not published) (SELECT cycles DC <-> AC and Ohm -> Cont ->
-    /// Diode -> Ohm, REL toggles, RANGE leaves auto, AUTO sets it) and of the header of
-    /// `mcu/dmm/src/lib.rs`
-    /// (a pattern change starts the first function of the new input group).
+    /// The chip takes one step. Its keys and cycles are those of the key table of the meter notes
+    /// of the authors (not published) (SELECT cycles DC <-> AC and Ohm -> Cont -> Diode -> Ohm, REL
+    /// toggles, RANGE leaves auto, AUTO sets it) and of the header of `mcu/dmm/src/lib.rs` (a
+    /// pattern change starts the first function of the new input group).
+    ///
     /// HYPOTHESIS: a switch of function clears REL and sets AUTO; a unit log of the chip frames
     /// after a SELECT or a pattern step would prove it.
     fn chip_takes(&mut self, step: Step) {
@@ -205,8 +205,8 @@ fn a_range_after_a_queued_function_waits_for_the_switch() {
     assert_eq!(m.func(), Func::Acv);
 }
 
-/// More keys than the queue holds: the set that finds no room answers an error, the ones before
-/// it stay.
+/// More keys than the queue holds: the set that finds no room answers an error, the ones before it
+/// stay.
 #[test]
 fn a_set_without_room_for_its_keys_answers_an_error() {
     let mut m = Meter::new();
@@ -328,8 +328,8 @@ fn auto_range_behind_a_waiting_auto_press_ends_the_manual_range() {
     m.bench.no_error();
 }
 
-/// AUTo ON, then the manual range the chip already shows: the frames that still show the range
-/// from before the AUTO press do not count as the range reached.
+/// AUTo ON, then the manual range the chip already shows: the frames that still show the range from
+/// before the AUTO press do not count as the range reached.
 #[test]
 fn a_manual_range_the_chip_shows_follows_an_auto_press_set_before_it() {
     const MANUAL_20V: [u8; 7] = [0x32, 0x04, 0xD2, 0x10, 0x01, 0x00, 0x00];

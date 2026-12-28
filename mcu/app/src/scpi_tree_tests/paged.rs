@@ -325,9 +325,9 @@ fn a_list_of_another_record_is_never_answered() {
     assert_eq!((sent.concat().trim_end(), b.err().as_str()), ("", STALE));
 }
 
-/// With the event list off the job's key holds the display window and the
-/// rate of the setup it decoded. `window_bench` = the list off, the record held (generation 2),
-/// the shown setup `shown`, the job keyed with the window of `decoded_of`.
+/// With the event list off the job's key holds the display window and the rate of the setup it
+/// decoded. `window_bench` = the list off, the record held (generation 2), the shown setup `shown`,
+/// the job keyed with the window of `decoded_of`.
 fn window_bench(shown: Setup, decoded_of: &Setup) -> Bench {
     let mut b = Bench::new();
     b.app.settings.set_decode(DecodeItem::Decode.put(DEFAULT, 1));
@@ -338,13 +338,13 @@ fn window_bench(shown: Setup, decoded_of: &Setup) -> Bench {
     b
 }
 
-/// The record view the key of `setup` was made at (generation 2, held).
+/// The record view the key of `setup` is made at (generation 2, held).
 fn held_record() -> scope_core::record_view::RecordView {
     scope_core::record_view::RecordView { stopped: false, gen: 2, gain: [1024; 2], split: 0 }
 }
 
-/// The job once it decoded the window of `setup` (a silent record: no entries, the page is
-/// answered all the same).
+/// The job once it decoded the window of `setup` (a silent record: no entries, the page is answered
+/// all the same).
 fn window_job(setup: &Setup) -> &'static DecodeJob {
     let options = DecodeItem::Decode.put(DEFAULT, 1);
     let win = scope_core::setup::display_window(setup, &held_record());
@@ -384,8 +384,8 @@ fn a_window_set_in_the_message_makes_the_held_list_old() {
     }
 }
 
-/// A set of an earlier message is applied but the job decoded the window before it: DATA? waits
-/// for the job (the deadline ends it with -230), COUNt? answers -230.
+/// A set of an earlier message is applied but the job decoded the window before it: DATA? waits for
+/// the job (the deadline ends it with -230), COUNt? answers -230.
 #[test]
 fn a_window_set_of_an_earlier_message_is_never_answered_with_the_old_rows() {
     let (a, b2) = two_time_bases();

@@ -22,7 +22,7 @@ const PAIR_KINDS: u32 =
 impl App {
     /// The tone the take-run's measure reads bin (fpgamap::take_run::TakeRunner::set_tone): the
     /// generator frequency while its output is on and a Gain / Phase / Delay type is chosen, a
-    /// remote pair query was asked (`pair_asked` = `Instrument::pair_asked`, its one owner), the
+    /// remote pair query is asked (`pair_asked` = `Instrument::pair_asked`, its one owner), the
     /// sweep or the gain measurement of the ADC halves (`half_gain`) runs; else None (no per-sample
     /// cost).
     pub fn tone_uhz(&self, pair_asked: bool) -> Option<u64> {
@@ -47,7 +47,7 @@ impl App {
 
     /// One measure tick (`fresh` = a new update in `meas_last`): starts / stops the sweep as the
     /// run bit says, and with a fresh update maybe finishes a point (Some = plot it). `note` (at
-    /// `ms`) says why a Go or a point was refused.
+    /// `ms`) says why a Go or a point is refused.
     #[inline]
     pub fn bode_tick<P: Ports>(
         &mut self,
@@ -520,7 +520,7 @@ mod tests {
         assert!(!u.app.bode.active() && !u.app.settings.bode_running());
     }
 
-    /// APP-146: a Self-cal refused for want of the master record changes nothing: the sweep and the
+    /// A Self-cal refused for want of the master record changes nothing: the sweep and the
     /// generator output go on, a running autoset too, the correction and the last run's end stay.
     #[test]
     fn a_selfcal_refused_without_a_master_record_changes_nothing() {
@@ -659,7 +659,7 @@ mod tests {
         panic!("the sweep does not end");
     }
 
-    /// Three points done, then `end` (Stop, an error): the whole generator is as before Go.
+    /// Three points done, then `end` (Stop, an error): the whole generator is the same as at Go.
     fn midway_then(before: GenSettings, start: u8, stop: u8, end: impl FnOnce(&mut Unit)) {
         let mut u = go_from(before, start, stop);
         tick(&mut u, false);
@@ -703,8 +703,8 @@ mod tests {
         });
     }
 
-    /// A generator value the user changes during the sweep stays after it (the same as before the
-    /// fix); the rest is as before Go.
+    /// A generator value the user changes during the sweep stays after it; the rest is the same as
+    /// at Go.
     #[test]
     fn a_value_the_user_changes_during_the_sweep_stays_after_it() {
         let before = pulse_before();
@@ -813,8 +813,8 @@ mod tests {
     }
 
     /// DC selected during the sweep (Go in Sine 4000 mV, or in DC with 4000 mV held), the Offset
-    /// set in it, Sine selected again: the generator shows 1000 mV around 2000 mV, a record
-    /// written then and the generator after the end hold the same (not 2500 mV around 1250 mV).
+    /// set in it, Sine selected again: the generator shows 1000 mV around 2000 mV, a record written
+    /// then and the generator after the end hold the same (not 2500 mV around 1250 mV).
     #[test]
     fn a_sweep_left_to_sine_keeps_the_offset_and_the_record_agrees() {
         for go_in_dc in [false, true] {

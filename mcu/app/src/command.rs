@@ -65,13 +65,13 @@ pub enum Command<'a> {
     /// start: start, Err(-241) when it is refused again.
     RunStop { stop: bool },
     /// AUTO key / `:AUToseton`: start the autoset passes; `ms` = now.
-    /// Err(-241) = the start was refused.
+    /// Err(-241) = the start is refused.
     Autoset { ms: u32 },
-    /// Trigger Force on a started acquisition.
+    /// Trigger Force on a started acquisition (Ok(false): it changes no state).
     Force,
     /// `:ACQuire:SEGMents:INDex k`: show segment k of the held segmented record
     /// (`Ports::select_segment`); Err(-221) when it refuses (the record changed since the message
-    /// was read).
+    /// is read).
     SelectSegment { k: u8 },
     /// The generator settings become this (`:GEN...`): off, retune on the same table, or a new
     /// configuration.
@@ -87,9 +87,9 @@ pub enum Command<'a> {
     /// generator key arms that (`arb_by_key`); it ends on a GEN page entry and on a drive change
     /// (`drive_changed`).
     GenArbRevert,
-    /// A recalled setting (the Setup `App::load_state` returned) becomes the user Setup and
-    /// the acquisition restarts with it (`Start::Restart`: a running autoset ends). Err(-241) = the
-    /// start was refused.
+    /// A recalled setting (the Setup `App::load_state` returned) becomes the user Setup and the
+    /// acquisition restarts with it (`Start::Restart`: a running autoset ends). Err(-241) = the
+    /// start is refused.
     Recall(Setup),
 }
 
@@ -220,7 +220,7 @@ impl App {
         }
     }
 
-    /// What follows from the choices and the user Setup after either was replaced: the Setup's
+    /// What follows from the choices and the user Setup after either is replaced: the Setup's
     /// menu-derived fields (`put_choices`) and the armed sweep (the Setup's).
     fn derive_user(&mut self) {
         scope_core::user::put_choices(&mut self.user, &self.settings.acq_choices());
@@ -326,7 +326,7 @@ impl App {
         self.settings.set_hold(mode as u8);
     }
 
-    /// File no. advances (fw: a screenshot from the Shot key was saved).
+    /// File no. advances (fw: after the screenshot of the Shot key is saved).
     pub fn advance_file_number(&mut self) {
         ui::menu::advance_file_number(&mut self.settings);
     }
@@ -422,8 +422,9 @@ impl App {
 
 impl App {
     /// Carry out one command: Ok(true) = it acted (a restart, a toggle, a started autoset, a mode
-    /// change ...), Err = the SCPI error of a refused request or a failed generator write (the GEN
-    /// screen shows its note). The screen bands come from the values (ui::screen::dirty).
+    /// change ...; Ok(false) for a command that changes no state, like Force), Err = the SCPI error
+    /// of a refused request or a failed generator write (the GEN screen shows its note). The screen
+    /// bands come from the values (ui::screen::dirty).
     pub fn apply<P: Ports>(&mut self, cmd: Command, ports: &mut P) -> Result<bool, AppError> {
         match cmd {
             Command::SetUser(s) => {
@@ -488,7 +489,7 @@ impl App {
         }
     }
 
-    /// Err(-241) = no acquisition runs, the last start was refused.
+    /// Err(-241) = no acquisition runs, the last start is refused.
     fn started(&self) -> Result<(), AppError> {
         self.acq_setup.map(|_| ()).ok_or(scpi::Error::HARDWARE_MISSING)
     }

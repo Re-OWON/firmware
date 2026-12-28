@@ -1,5 +1,5 @@
 //! The bench of the SCPI tree tests: an engine, an `Instrument` and the App the handlers read; the
-//! ops of a message fold into the App after it (the fw's `apply_ops`), their kinds as `change`
+//! ops of a message fold into the App after it (`scpi_link::apply_ops`), their kinds as `change`
 //! bits.
 extern crate std;
 use std::string::String;
@@ -34,10 +34,10 @@ pub(super) mod change {
     pub const DMM: u16 = 1 << 7;
     /// A manual burst trigger (fw: one gen_mode[3] toggle; scpi_link `Applied::gen_trigs`).
     pub const GEN_TRIG: u16 = 1 << 8;
-    /// A segment of the held segmented record was selected (`:ACQuire:SEGMents:INDex`; fw:
+    /// A segment of the held segmented record is selected (`:ACQuire:SEGMents:INDex`; fw:
     /// playback).
     pub const SEGMENT: u16 = 1 << 9;
-    /// The Measure > Decode options changed (`:DECode:TYPE` / `:BAUD` / `:INPut`; fw:
+    /// The Measure > Decode options change (`:DECode:TYPE` / `:BAUD` / `:INPut`; fw:
     /// `Command::SetDecode`).
     pub const DECODE: u16 = 1 << 10;
 }
@@ -61,8 +61,8 @@ fn change_bit(op: &Op) -> u16 {
 pub(super) struct Bench {
     pub(super) engine: Scpi<Instrument>,
     pub(super) i: Instrument,
-    /// The App the handlers read (the fw's model; a message's ops fold into it after the
-    /// message, `fold`).
+    /// The App the handlers read (the fw's model; a message's ops fold into it after the message,
+    /// `fold`).
     pub(super) app: App,
     /// The engine ports (with their bus) `Command::MenuValues` runs on (it writes no register).
     pub(super) ports: Engine,
@@ -72,8 +72,8 @@ pub(super) struct Bench {
     pub(super) changes: u16,
     /// What the fake fw read-out ends with when a CHn? query suspends.
     pub(super) fake: ScreenRead<'static>,
-    /// The codes the fake fw pops for channel `ch` (0/1) when `fake` is `Ready` (the fw
-    /// pops them at poll time).
+    /// The codes the fake fw pops for channel `ch` (0/1) when `fake` is `Ready` (the fw pops them
+    /// at poll time).
     pub(super) fake_codes: fn(usize) -> Vec<i8>,
     pub(super) suspensions: u32,
     /// The job the fake fw holds once the table moved for a suspended `:DECode:DATA?` (fw:
@@ -177,10 +177,9 @@ impl Bench {
         self.exec(msg, &mut out);
         out.0
     }
-    /// One message the way the fw runs it: each suspension ends (the page decoded, the part
-    /// of the reply left, a CHn?
-    /// record = `fake`), then the message resumes. Returns the parts that left; `out` keeps
-    /// the rest.
+    /// One message the way the fw runs it: each suspension ends (the page decoded, the part of the
+    /// reply left, a CHn? record = `fake`), then the message resumes. Returns the parts that left;
+    /// `out` keeps the rest.
     pub(super) fn exec(&mut self, msg: &str, out: &mut Sink) -> Vec<Vec<u8>> {
         let mut parts = Vec::new();
         let mut r = self

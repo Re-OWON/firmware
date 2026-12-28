@@ -2,15 +2,8 @@
 //! values and arrow keys into these types, applies them to its Setup and restarts the acquisition
 //! when they report a change.
 //!
-//! Key use (the HDS300 has no knobs): channel selected (its menu open, or the last channel menu
-//! opened while another / no menu is open): Up/Down = vertical position, Left/Right = V/div; HOR
-//! menu open: Up/Down = timebase, Left/Right = horizontal (trigger) position (STEP_PX columns of
-//! the current timebase per press; kept in time across timebase changes, re-clamped to the record
-//! after every change: window::Window::h_range_ps; Hor Center = 0); Trigger menu open: Up/Down =
-//! trigger level, Left/Right = horizontal position as in the HOR focus, Up+Down = Trigger Center.
-//! Held Up/Down (channel position, trigger level) accelerate with `step_mult(repeat)` (x1 / x5 /
-//! x25). Up and Right = the larger value (higher position / level, larger V/div, slower timebase,
-//! larger :HORizontal:OFFSet?); a press moves 5 px (0.2 div).
+//! The key table (which arrow or chord moves what in each menu focus) is in the README of this
+//! crate, section "Key use"; the code of it is `focus`, `arrow_of`, `chord` and `h_step_mult`.
 use crate::command::FftView;
 use crate::timers::reached;
 use scope_core::channel::ChannelId;
@@ -90,8 +83,8 @@ pub enum CentreTick {
 
 impl CentreWait {
     /// 1000 ms plus two records of the Setup's acquisition (the trigger event, then the record
-    /// itself; a record is ~13.1 div x timebase), at most `READY_MAX_MS`. A flat 1000 ms gave
-    /// "No signal" before the first record at 100 ms/div and slower.
+    /// itself; a record is ~13.1 div x timebase), at most `READY_MAX_MS`. A fixed 1000 ms would
+    /// show "No signal" before the first record at 100 ms/div and slower.
     fn wait_ms(s: &Setup) -> u32 {
         (1000 + 2 * s.acq().record_ms()).min(u64::from(scope_core::acq::READY_MAX_MS)) as u32
     }
@@ -192,9 +185,9 @@ pub fn fft_start_to_zero(f: &mut Fft) -> bool {
     f.start_bin != was
 }
 
-/// Horizontal position step multiplier by the key repeat number (the record end at a fast
-/// timebase is ~16k single steps away): x1 for the first 10 repeats (~1.5 s held), then x10, x100,
-/// x1000 per second.
+/// Horizontal position step multiplier by the key repeat number (the record end at a fast timebase
+/// is ~16k single steps away): x1 up to repeat 10 (held ~1.4 s, see `keyrep`), then x10 for ten
+/// repeats (one second), x100 for ten more, x1000 after that.
 pub fn h_step_mult(repeat: u16) -> u32 {
     match repeat {
         0..=10 => 1,
@@ -269,10 +262,9 @@ pub fn fft_view_store<V: FftView + ?Sized>(
     menu.fft_view_set(settings, view.menu_options());
 }
 
-/// (FFT row): the arrows and the two chords in the FFT focus change the FFT view config of the
-/// take-run (reference level, start frequency; controls::fft_arrow / fft_ref_to_default /
-/// fft_start_to_zero). true = the config changed (redraw; a start change restarts the trace through
-/// set_fft_view).
+/// The arrows and the two chords in the FFT focus change the FFT view config of the take-run
+/// (reference level, start frequency; `fft_arrow`, `fft_ref_to_default`, `fft_start_to_zero`).
+/// true = the config changed (redraw; a start change restarts the trace through `set_fft_view`).
 pub fn fft_key<V: FftView + ?Sized>(
     focus: Focus,
     key: Key,

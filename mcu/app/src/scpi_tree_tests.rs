@@ -21,7 +21,7 @@ mod bench;
 mod dmm_sets;
 mod paged;
 
-/// APP-104: no two sibling keywords share a long or short form (the first match would hide one).
+/// No two sibling keywords share a long or short form (the first match would hide one).
 fn forms_collide(nodes: &[scpi::Node<Instrument>], path: &str, found: &mut Vec<String>) {
     let forms = |k: &str| {
         let short = k.bytes().take_while(|b| b.is_ascii_uppercase() || b.is_ascii_digit()).count();
@@ -37,7 +37,7 @@ fn forms_collide(nodes: &[scpi::Node<Instrument>], path: &str, found: &mut Vec<S
     }
 }
 
-/// APP-119: a value beyond the f64 range is no error: it picks the end of the table.
+/// A value beyond the f64 range is no error: it picks the end of the table.
 #[test]
 fn a_scale_beyond_the_f64_range_picks_the_end_of_the_table() {
     let mut b = Bench::new();
@@ -52,8 +52,8 @@ fn a_scale_beyond_the_f64_range_picks_the_end_of_the_table() {
     assert_eq!((b.run(":HORizontal:SCALe?"), b.run("*ESR?")), (bottom, "0".into()));
 }
 
-/// A scale past either end of the 35 steps (above 1000 s/div, below 5 ns/div) is the nearest
-/// end step, without an error.
+/// A scale past either end of the 35 steps (above 1000 s/div, below 5 ns/div) is the nearest end
+/// step, without an error.
 #[test]
 fn a_scale_past_the_slowest_or_the_fastest_step_sets_that_step() {
     let mut b = Bench::new();
@@ -756,9 +756,9 @@ fn number_formats() {
     assert_eq!(f(&|s| eng3(s, 9996, -4, "V")), "1.00V");
 }
 
-/// Golden strings of the rest of the number formats (`eng3`, `eng_sig` with its two shipped
-/// shapes, `sci` / `fixed` edges), recorded from the code as it stands; SCPI replies are
-/// tool-facing. One row = the rule it pins, the form call and the reply.
+/// Golden strings of the rest of the number formats (`eng3`, `eng_sig` with its two shipped shapes,
+/// `sci` / `fixed` edges), recorded from the code as it stands; SCPI replies are tool-facing. One
+/// row = the rule it pins, the form call and the reply.
 #[test]
 fn number_formats_golden() {
     use crate::scpi_tree::fmt_test::{eng_sig, eng3, fixed, sci};
@@ -1020,7 +1020,7 @@ fn dmm_meas_overload_and_scaled_unit() {
     assert_eq!(b.run(":DMM:MEAS?;:DMM?"), "4.7000e+03;RES");
 }
 
-/// The HEAD reply of the original firmware (recorded; 589 B JSON, prefix 4d020000).
+/// The HEAD reply of the original firmware (recorded; 589 B JSON behind a 4-byte length prefix).
 const REFERENCE_HEAD: &str = concat!(
     r#"{"TIMEBASE":{"SCALE":"1.0ms","HOFFSET":0},"SAMPLE":{"FULLSCREEN":600,"SLOWMOVE":-1,"DATALEN":600,"#,
     r#""SAMPLERATE":"250KSa/s","TYPE":"SAMPle","DEPMEM":"4K"},"CHANNEL":[{"NAME":"CH1","DISPLAY":"ON","COUPLING":"DC","#,
@@ -1318,9 +1318,9 @@ fn roll_empty_codes(_: usize) -> Vec<i8> {
     Vec::new()
 }
 
-/// The fw facts are read when a handler first asks, all of them in one sample: none for `*IDN?`
-/// and the App's own values, one for a message of several queries, one more for the run a CHn?
-/// record resumes, whose HEAD gives the popped points.
+/// The fw facts are read when a handler first asks, all of them in one sample: none for `*IDN?` and
+/// the App's own values, one for a message of several queries, one more for the run a CHn? record
+/// resumes, whose HEAD gives the popped points.
 #[test]
 fn fw_facts_are_read_on_demand_and_once_per_run() {
     use core::cell::{Cell, LazyCell};
@@ -1453,7 +1453,7 @@ fn trigger_status_answers_scan_in_roll() {
 }
 
 /// Deep-depth `:ACQuire:DEPMem 32K` sets K32, the query and HEAD answer 32K with the K32 rate;
-/// screen sizes stay 600; an unknown token (16K) is refused as today (value unchanged).
+/// screen sizes stay 600; an unknown token (16K) is refused (value unchanged).
 #[test]
 fn depmem_32k_set_query_head() {
     let mut b = Bench::new();
@@ -1613,9 +1613,9 @@ fn depmem_64k_one_channel_only() {
     assert_eq!((b.app.user.depth, b.run(":ACQuire:DEPMem?").as_str()), (Depth::K32, "32K"));
 }
 
-/// With the console `SHADOW DEPTH` override set (fw remote_facts -> `depth_override`), an SCPI
-/// menu write applies the override as the key path does (Setup unchanged, no SETUP change = no
-/// restart ending a STOP).
+/// With the console `SHADOW DEPTH` override set (fw remote_facts -> `depth_override`), an SCPI menu
+/// write applies the override as the key path does (Setup unchanged, no SETUP change = no restart
+/// ending a STOP).
 #[test]
 fn menu_write_keeps_depth_override() {
     let mut b = Bench::new();
@@ -1631,8 +1631,8 @@ fn menu_write_keeps_depth_override() {
     assert_eq!(b.app.user.depth, Depth::K4, "menu depth back without the override");
 }
 
-/// A query sees the sets before it in the same message (the view overlays the pending ops); the
-/// App changes only after the message (fold = the fw's apply_ops).
+/// A query sees the sets before it in the same message (the view overlays the pending ops); the App
+/// changes only after the message (fold = `scpi_link::apply_ops`).
 #[test]
 fn query_sees_earlier_set_of_the_message() {
     let mut b = Bench::new();
@@ -1645,8 +1645,8 @@ fn query_sees_earlier_set_of_the_message() {
     b.no_error();
 }
 
-/// The ops keep message order (Run/Stop before or after a setup change as written); state ops
-/// (menu values, user Setup, generator) merge into one per kind while only state ops follow (one
+/// The ops keep message order (Run/Stop before or after a setup change as written); state ops (menu
+/// values, user Setup, generator) merge into one per kind while only state ops follow (one
 /// acquisition restart).
 #[test]
 fn ops_keep_message_order() {
@@ -1662,9 +1662,9 @@ fn ops_keep_message_order() {
     b.no_error();
 }
 
-/// `DATA2` is two menu sets (high and low nibble): with the op queue one slot short or full
-/// a set of it stages both or neither (the second nibble merges into the op of the first),
-/// never the high nibble alone.
+/// `DATA2` is two menu sets (high and low nibble): with the op queue one slot short or full a set
+/// of it stages both or neither (the second nibble merges into the op of the first), never the high
+/// nibble alone.
 #[test]
 fn data2_with_the_queue_nearly_full_stages_both_nibbles_or_neither() {
     for runs in crate::scpi_tree::PENDING - 4..=crate::scpi_tree::PENDING {
@@ -1841,10 +1841,9 @@ fn dali_is_set_and_read() {
     assert_eq!(scope_core::user::serial_data_top(o, false), 127);
 }
 
-/// UART with 7 data bits: the trigger matches the low 7 bits of the byte, so
-/// `:TRIGger:SERial:DATA` tops out at 127 (the Bits item has no SCPI word: the menu / a loaded
-/// setup sets it); with 8 bits 255 is taken. A Bits change clears the digits above the top, as
-/// a change of the protocol does.
+/// UART with 7 data bits: the trigger matches the low 7 bits of the byte, so `:TRIGger:SERial:DATA`
+/// tops out at 127 (the Bits item has no SCPI word: the menu / a loaded setup sets it); with 8 bits
+/// 255 is taken. A Bits change clears the digits above the top, as a change of the protocol does.
 #[test]
 fn serial_trigger_data_top_follows_the_uart_bits() {
     use scope_core::decode::menu::DecodeItem;
@@ -2064,7 +2063,7 @@ fn gen_mod_burst_count_is_cut_to_the_period_register() {
     assert!(per >= f64::from(n), "PER {per} holds {n} cycles of 1 s");
 }
 
-/// `:FUNC <built-in Arb>` after a serial test frame was the Type: the frequency stays, the frame's
+/// `:FUNC <built-in Arb>` after a serial test frame as the Type: the frequency stays, the frame's
 /// bit rate is not applied.
 #[test]
 fn function_builtin_arb_keeps_the_frequency_after_a_serial_type() {
@@ -2146,7 +2145,7 @@ fn gen_mod_burst_and_trigger() {
     // one message: the mode set and the trigger both apply, in message order (mode first)
     b.run(":FUNC:MOD OFF");
     b.run(":FUNC:MOD BURS;:FUNC:BURS:TRIG;*TRG");
-    // (Bench::run folds the message: the mode set was visible to the trigger of the same message)
+    // (Bench::run folds the message: the mode set is visible to the trigger of the same message)
     assert_eq!(b.trigs, 4);
     b.run(":FUNC:BURS:TRIG 1");
     assert_eq!(b.err(), "-108,\"Parameter not allowed\"");
@@ -2555,7 +2554,7 @@ fn decode_data_pages_the_held_list_as_export_rows() {
 }
 
 /// The reply of `msg` through a reply buffer of `cap` bytes, as the fw sends it: the chunks that
-/// left while the query was suspended (fw usb_resume_read), joined, and how many left.
+/// leave while the query is suspended (fw usb_resume_read), joined, and how many leave.
 fn stream_page(b: &mut Bench, msg: &str, cap: usize) -> (String, u32) {
     let mut out = Sink::with_cap(cap);
     let mut parts = b.exec(msg, &mut out);
@@ -2586,8 +2585,8 @@ fn a_dropped_decode_wait_does_not_reach_the_next_message() {
     }
 }
 
-/// `:DECode:DATA?` of a 261-frame UART record at 50 ms/div 32K (GEN BITS0, bytes 55 A7 3C E1,
-/// 9600 8N1; 32768 samples at 50 kSa/s = 655 ms) through the fw's 1024 B reply buffer (fw tmc
+/// `:DECode:DATA?` of a 261-frame UART record at 50 ms/div 32K (GEN BITS0, bytes 55 A7 3C E1, 9600
+/// 8N1; 32768 samples at 50 kSa/s = 655 ms) through the fw's 1024 B reply buffer (fw tmc
 /// OUTPUT_SIZE, console TxQueue): a full 64-row page (~1.9 KB) answered -400 with an empty reply.
 /// Every page 0..4 now arrives whole in chunks of <= 1024 B (the partial reply leaves while the
 /// query is suspended, `Need::Room`), each page <= 4080 B.
@@ -2682,10 +2681,9 @@ fn decode_data_pages_stream_through_the_1024_byte_reply_buffer() {
     b.no_error();
 }
 
-/// Square came back as Sine on the unit: the saved generator form restores the shape set over
-/// `:FUNCtion` (and the console `GEN`) after a serial test frame left its Type (console
-/// `GEN BITS0`, then `GEN SIN`): a non-Arb shape never plays the Type, so the stale file / bits
-/// Type must not drop the shape at restore.
+/// The saved generator form restores the shape set over `:FUNCtion` (and the console `GEN`) after a
+/// serial test frame left its Type (console `GEN BITS0`, then `GEN SIN`): a non-Arb shape never
+/// plays the Type, so the stale file / bits Type must not drop the shape at restore.
 #[test]
 fn gen_saved_shape_after_bits_type() {
     use scope_core::gen::{Gen, Shape};
@@ -2973,8 +2971,8 @@ fn dmm_range_query_is_ascii_and_round_trips() {
             }
             b.run(&format!(":DMM:RANG {word}"));
             b.no_error();
-            // the low volt and current words (200mV, 200mA, 10A) switch the input and
-            // queue no goal; every other word does
+            // the low volt and current words (200mV, 200mA, 10A) switch the input and queue no
+            // goal; every other word does
             let no_goal = matches!(func, Func::Dca | Func::Aca)
                 || (matches!(func, Func::Dcv | Func::Acv) && range == 0);
             match b.i.dmm.range_goal() {

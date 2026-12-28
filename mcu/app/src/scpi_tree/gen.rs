@@ -8,9 +8,9 @@ use scpi::{Call, Error, Node, Param, Response, Scale};
 
 // ---- generator ----
 
-// `function_q` / `function_s` index FUNCTIONS by Kind (the SHAPES kinds before Arb), SHAPES +
-// the Type value (0..TYPE_COUNT) and the last entry (Dc): the table has exactly those, so no
-// fallback below is reached (APP-97).
+// `function_q` / `function_s` index FUNCTIONS by Kind (the SHAPES kinds before Arb), SHAPES + the
+// Type value (0..TYPE_COUNT) and the last entry (Dc): the table has exactly those, so no fallback
+// below is reached.
 const _: () = assert!(
     Kind::ALL.len() == SHAPES + 2 && FUNCTIONS.len() == SHAPES + gen_settings::TYPE_COUNT + 1
 );
@@ -54,8 +54,8 @@ fn gen_scale(field: Field) -> (&'static str, i32) {
 /// Saturation of a generator count from a parameter (GenSettings clamps further).
 const GEN_CAP: u64 = 9_000_000_000_000_000_000;
 
-/// The next number with a unit from `units`, as the ratio of `Dec::ratio` (one copy of the `?`
-/// and the call).
+/// The next number with a unit from `units`, as the ratio of `Dec::ratio` (one copy of the `?` and
+/// the call).
 #[inline(never)]
 fn scaled_ratio(call: &mut Call, units: &[&str], scale: Scale, cap: u64) -> Result<i64, Error> {
     Ok(call.params.scaled(units)?.ratio(scale, cap))
@@ -74,9 +74,9 @@ pub(super) fn gen_set(field: Field, i: &mut Remote, call: &mut Call) -> Result<(
     Ok(())
 }
 
-/// The count of a generator value is
-/// printed '%.6e' (7 significant digits, the format of the original firmware's FUNCtion replies):
-/// a micro-unit count with more digits is rounded to those 7.
+/// The count of a generator value is printed '%.6e' (7 significant digits, the format of the
+/// original firmware's FUNCtion replies): a micro-unit count with more digits is rounded to those
+/// 7.
 #[inline(never)]
 pub(super) fn gen_query(
     field: Field,

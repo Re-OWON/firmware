@@ -1,5 +1,5 @@
-//! What the application needs from the firmware: the acquisition engine, the generator and the
-//! take loop's FFT view, as traits the fw implements over its bus.
+//! What the application needs from the firmware: the acquisition engine, the generator and the take
+//! loop's FFT view, as traits the fw implements over its bus.
 use crate::acquisition::StartRefused;
 use crate::controls::Means;
 use scope_core::acq::Depth;
@@ -7,7 +7,7 @@ use scope_core::fft::Fft;
 use scope_core::gen::Gen;
 use scope_core::setup::Setup;
 
-/// Why a generator write was refused (nothing was written).
+/// Why a generator write is refused (nothing is written).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GenError {
     /// no generator calibration / no usable master record
@@ -26,8 +26,8 @@ pub trait FftView {
     fn depth(&self) -> Option<Depth>;
 }
 
-/// The fw's take-run holds the view config and the depth override (its impl is
-/// here, beside the trait: orphan rule).
+/// The fw's take-run holds the view config and the depth override (its impl is here, beside the
+/// trait: orphan rule).
 impl FftView for fpgamap::take_run::TakeRunner<'_> {
     fn fft_view(&self) -> Option<Fft> {
         self.fft_view_cfg()
@@ -40,14 +40,14 @@ impl FftView for fpgamap::take_run::TakeRunner<'_> {
     }
 }
 
-/// The acquisition engine and the take loop as the application sees them (fw: acquire::Acquire
-/// over `&FpgaBus` + take_run::TakeRunner); the FFT view is the `FftView` supertrait.
+/// The acquisition engine and the take loop as the application sees them (fw: acquire::Acquire over
+/// `&FpgaBus` + take_run::TakeRunner); the FFT view is the `FftView` supertrait.
 pub trait Ports: FftView {
     /// The engine's start result (fw: acquire::Outcome; replies name its variants).
     type Outcome;
     /// Write `setup` and start the acquisition (fw: Acquire::start). Called by `start_shown` only.
     fn start(&mut self, setup: &Setup) -> Self::Outcome;
-    /// Why nothing was started; None = the acquisition runs.
+    /// Why nothing started; None = the acquisition runs.
     fn refused(outcome: &Self::Outcome) -> Option<StartRefused>;
     /// A horizontal-position-only change on a held record: pan the shown record (fw: Acquire::pan)
     /// to the h_pos_ps returned; None = running, the caller restarts.
@@ -82,8 +82,8 @@ pub trait Ports: FftView {
     /// The calibration master record (None = it does not parse): the Self-cal model's reference.
     fn cal_master(&self) -> Option<scope_core::fe::Cal>;
     /// The code both ADC halves reach under the last start's front-end words (`Fe::top_code`;
-    /// fw: `Acquire::last_fe`), the autoset's clip limit. None = no start yet (and the host
-    /// fakes): CLIP_CODE.
+    /// fw: `Acquire::last_fe`), the autoset's clip limit. None = no start yet (and the host fakes):
+    /// CLIP_CODE.
     fn top_code(&self) -> Option<i16> {
         None
     }

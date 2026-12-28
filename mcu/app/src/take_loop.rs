@@ -4,11 +4,11 @@ use fpgamap::take_run::StepTag;
 use scope_core::take::DeferMode;
 use scope_core::take_loop_args::TakeLoop;
 
-/// Gaps between the ends of ok loop runs (SHADOW LOOP? gapmax / gap60: the update unevenness of
-/// the trace).
+/// Gaps between the ends of ok loop runs (SHADOW LOOP? gapmax / gap60: the update unevenness of the
+/// trace).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct RunGaps {
-    /// End time of the last ok run (None: no run since the loop was switched on or the hold ended).
+    /// End time of the last ok run (None: no run since the loop is switched on or the hold ends).
     end_ms: Option<u32>,
     /// The longest gap between two ok run ends in ms.
     pub max_ms: u32,
@@ -117,7 +117,7 @@ pub enum LoopAction {
     Start,
 }
 
-/// The counts of the loop runs since the loop was switched (`SHADOW LOOP?`); no decision reads
+/// The counts of the loop runs since the loop is switched on (`SHADOW LOOP?`); no decision reads
 /// them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LoopCounts {
@@ -161,7 +161,7 @@ impl LoopCounts {
         (self.failed, self.last_fail) = (self.failed.saturating_add(1), Some(reason));
     }
 
-    /// SHADOW LOOP? rate: ok runs/s x10 since the loop was switched (0 at no elapsed time).
+    /// SHADOW LOOP? rate: ok runs/s x10 since the loop is switched on (0 at no elapsed time).
     /// Counters saturate; the elapsed time is the u32 ms clock, so the rate is right for the first
     /// 49.7 days after the switch.
     pub fn rate10(&self, ms: u32) -> u32 {
@@ -170,7 +170,7 @@ impl LoopCounts {
     }
 }
 
-/// `SHADOW LOOP`: back-to-back take runs (RUN or held), their counts since it was switched on and
+/// `SHADOW LOOP`: back-to-back take runs (RUN or held), their counts since it is switched on and
 /// the decisions of the main-loop pass: the deferred compute first (`begin`), count the ended run
 /// and start the next (`tick` / `started`). Pure state; the fw maps `LoopAction` to the take-run
 /// calls.
@@ -183,13 +183,13 @@ pub struct LoopRunner {
     fail_ms: Option<u32>,
     /// FFT pacing: which loop runs carry the FFT take (the others keep the last FFT result).
     pacer: scope_core::take::FftPacer,
-    /// Start time + FFT take of the loop run in flight (None: no loop run started yet / it was
+    /// Start time + FFT take of the loop run in flight (None: no loop run started yet / it is
     /// counted / preempted).
     run: Option<(u32, bool)>,
     /// `SHADOW LOOP END`: no new loop run starts; the run in flight finishes normally, then the
     /// loop is off.
     ending: bool,
-    /// A console SHADOW run was started (`console_started`): no loop run starts while its result is
+    /// A console SHADOW run started (`console_started`): no loop run starts while its result is
     /// kept (LoopInputs::console_kept: its spans are the shown record's, or it failed / waited on
     /// the still held record), so `SHADOW?` / `SHADOWS?` read that run and not the loop run started
     /// in the pass it ended. Cleared when the result stops being kept (RUN, a new record or setup)
@@ -291,8 +291,8 @@ impl LoopRunner {
             }
             LoopAction::Nothing
         } else if retry && !i.held && !self.console_holds() {
-            // Compute overlap: also over a pending deferred compute; the run's own FFT pops
-            // wait for it (fpgamap::take_run FftWait), its display / measure takes do not
+            // Compute overlap: also over a pending deferred compute; the run's own FFT pops wait
+            // for it (fpgamap::take_run FftWait), its display / measure takes do not
             LoopAction::Start
         } else {
             LoopAction::Nothing
@@ -346,20 +346,18 @@ impl LoopRunner {
 }
 
 /// TakeRunner time per main-loop pass after which no further plan step starts (take plan in
-/// fpgamap). A pass's take-run time stays below this + the
-/// slowest step (~4.4 ms) with the 512-pop Timing steps (take::TIMING_CHUNK_POPS, <= ~1.35 ms
-/// each); the fit rule PASS_FIT_US bounds the chaining by the expected cost. Run rate: at 3 ms the
-/// idle run's ~11.4 ms of busy take-run work takes 4 passes, at 2.5 ms 5; each pass pays ~0.5 ms of
-/// non-take-run work before the next run's CMD_TAKE, and a run-mode take answers the first record
-/// DONE after it, so that extra 0.5 ms pushes many runs past a record boundary (a whole record
-/// period of READY wait: 53 instead of 63 runs/s at 500 us/div 4K AUTO).
+/// fpgamap). A pass's take-run time stays below this + the slowest step (~4.4 ms) with the 512-pop
+/// Timing steps (take::TIMING_CHUNK_POPS, <= ~1.35 ms each); the fit rule PASS_FIT_US bounds the
+/// chaining by the expected cost. Run rate: a lower budget splits a run over more passes; each pass
+/// pays ~0.5 ms of non-take-run work before the next run's CMD_TAKE, and a run-mode take answers
+/// the first record DONE after it, so the extra 0.5 ms pushes runs past a record boundary (a whole
+/// record period of READY wait).
 pub const PASS_BUDGET_US: u32 = 3_000;
 
 /// TakeRunner time a pass may reach with a further step (the loop p99 <= 5 ms target of diag.rs): a
 /// step is chained only when the pass's take-run time plus that step's expected cost stays within
-/// this; the rest of a pass (draw, console, span upload) is ~0.5 ms on the idle unit (measured: 20
-/// s / 8159 passes minus the LOOP SUMS? take-run sums), so 3.5 ms keeps a pass below the 5 ms bin
-/// edge with margin. A step that does not fit runs first next pass.
+/// this; the rest of a pass (draw, console, span upload) is ~0.5 ms on an idle unit, so 3.5 ms
+/// keeps a pass below the 5 ms bin edge with margin. A step that does not fit runs first next pass.
 pub const PASS_FIT_US: u32 = 3_500;
 
 /// The pass budget test of every chained step: the pass's take-run time `pass_us` is below
@@ -379,7 +377,7 @@ const FOLLOW_SHIFT: u32 = 3;
 /// Steps of one tag after which its estimate has followed a change of the step cost (FOLLOW_SHIFT).
 pub const FOLLOW_STEPS: usize = 16;
 
-/// A longer step counts as this: it fits no pass, how much longer it was decides nothing. So one
+/// A longer step counts as this: it fits no pass, how much longer it is decides nothing. So one
 /// outlier (an interrupt burst in a step) raises an estimate by at most 1/8 of it, 438 us.
 const COST_CAP_US: u32 = PASS_FIT_US + 1;
 
@@ -448,7 +446,7 @@ pub const DEFER_CHAIN_MAX: u8 = 2;
 
 /// One further deferred FFT compute step in the same pass. A K16 run has 8 compute steps of ~1.47
 /// ms (LOOP? tag 18), and a pass of its own costs each ~0.5 ms of non-take-run work. Chained when
-/// the last step was a deferred compute step, another is pending, fewer than DEFER_CHAIN_MAX ran in
+/// the last step is a deferred compute step, another is pending, fewer than DEFER_CHAIN_MAX ran in
 /// this pass (`defer_n`) and it fits the pass (`fits_pass`, `est_us` of `StepTag::Defer`).
 #[inline]
 pub const fn defer_again(
@@ -484,8 +482,8 @@ pub struct ComputeChain {
 
 /// One further plan compute step in the same pass, as `defer_again` does for the deferred ones: a
 /// pass of its own costs each step ~0.8 ms of non-take-run work. Chained when `chain.on`, the last
-/// step was a plan compute step and advanced, the next is one too, fewer than COMPUTE_CHAIN_MAX
-/// ran in this pass and it fits the pass (`fits_pass`). Of an FFT run's steps (LOOP? tags 10..17)
+/// step is a plan compute step and advanced, the next is one too, fewer than COMPUTE_CHAIN_MAX ran
+/// in this pass and it fits the pass (`fits_pass`). Of an FFT run's steps (LOOP? tags 10..17)
 /// 10+11, 13+14 and 15+16 pair; 12 stays alone (12 and 13 exceed PASS_FIT_US), 17 too (the cap
 /// after 16).
 #[inline]

@@ -1,10 +1,9 @@
 //! Keypad debounce: the fw keypad (fw keypad.rs `Keypad::poll`) completes one scan word every three
 //! main-loop passes (one phase per pass, each phase at least `PHASE_MS`), so the scan period is the
-//! pass time x 3. A fixed count of equal scans made the press and release latency scale with the
-//! pass time: 3 scans at 5 ms passes = 30..45 ms per edge, and a quick tap (press or gap shorter
-//! than that) was lost. The debounce is a time span instead: a word is accepted once it was read in
-//! `MIN_SCANS` consecutive scans spanning at least `DEBOUNCE_MS` (first sighting to now). At 1 ms
-//! phases (3 ms scans) that is the third equal scan, as before; at longer passes the second one.
+//! pass time x 3. The debounce is a time span, not a scan count (a count would make the press and
+//! release latency scale with the pass time and lose a quick tap): a word is accepted once it is
+//! read in `MIN_SCANS` consecutive scans spanning at least `DEBOUNCE_MS` (first sighting to now).
+//! At 1 ms phases (3 ms scans) that is the third equal scan; at longer passes the second one.
 
 use ui::menu::Key;
 

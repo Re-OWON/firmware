@@ -68,7 +68,7 @@ impl App {
     }
 
     /// A changed user Setup restarts a running acquisition with it (also an h_pos change that moves
-    /// the pre/post split) A held record (RUN/STOP stopped or a finished Single) stays held: a
+    /// the pre/post split). A held record (RUN/STOP stopped or a finished Single) stays held: a
     /// horizontal-position-only change pans it (window registers) instead of re-arming (the record
     /// keeps its split and `user` h_pos clamps to its range, Ports::pan); any other change keeps
     /// the held record and its shown Setup and RUN starts with the user's Setup (`run_stop_shown`;
@@ -76,7 +76,7 @@ impl App {
     /// trigger sweep: another sweep than at the last start or STOP (`armed_sweep`) restarts even a
     /// held record (AUTO/NORMAL/SINGLE is the arm command). The same sweep chosen again is no
     /// change here: a finished Single is armed again by RUN/STOP, or by SCPI with
-    /// `:TRIGger:SWEep SINGle`, which asks for RUN then. Nothing started (the last start was
+    /// `:TRIGger:SWEep SINGle`, which asks for RUN then. Nothing started (the last start is
     /// refused): the start is tried again. Shared by the keys and SCPI.
     pub fn restart_with<P: Ports>(&mut self, ac: &mut P) {
         let Some(shown) = self.acq_setup else {
@@ -119,13 +119,12 @@ impl App {
         self.acq_setup.is_some_and(|a| Setup { h_pos_ps: self.user.h_pos_ps, ..a } != *self.user)
     }
 
-    /// RUN/STOP; true = it acted. Nothing started (the last start was refused): the start is tried
+    /// RUN/STOP; true = it acted. Nothing started (the last start is refused): the start is tried
     /// again, false when it is refused again.
-    /// A held record with a user Setup changed in STOP
-    /// resumes with that Setup (a restart: the engine's start runs); else the engine's toggle.
-    /// A running record with another Setup than the user's is the pass of an autoset this STOP
-    /// ended: it is held as it is (a start with the user Setup here would leave no record to hold),
-    /// and RUN takes the user Setup.
+    /// A held record with a user Setup changed in STOP resumes with that Setup (a restart: the
+    /// engine's start runs); else the engine's toggle. A running record with another Setup than the
+    /// user's is the pass of an autoset this STOP ended: it is held as it is (a start with the user
+    /// Setup here would leave no record to hold), and RUN takes the user Setup.
     pub(crate) fn run_stop_shown<P: Ports>(&mut self, ac: &mut P) -> bool {
         let Some(shown) = self.acq_setup else {
             self.restart(ac, *self.user);
