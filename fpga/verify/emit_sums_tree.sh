@@ -5,7 +5,7 @@
 #   sh fpga/verify/emit_sums_tree.sh OUT_FILE [TREE_ROOT]     (cwd or TREE_ROOT = hds307s/; AMARANTH_PY = the Python that has Amaranth; PKG_EMIT_PY overrides it)
 # Same targets as fpga/verify/emit_pair_sums.sh; no forced hash seed (the pinned Amaranth fork makes the text seed-independent). Sums of two hosts or venvs differ: compare only equal line 1.
 OUT=$1; JT=${2:-.}; PY=${PKG_EMIT_PY:-${AMARANTH_PY:?set AMARANTH_PY to the Python that has Amaranth}}
-T="frontend trigger recorder store readout stats compose gen fectl facade xy resample top chip"
+T="frontend trigger recorder store readout stats compose gen fectl facade xy top chip"
 [ -d "$JT/fpga" ] && [ -x "$PY" ] || { echo "EMIT SUMS none: no $JT/fpga or $PY"; exit 0; }
 V=$($PY -c 'import sys, amaranth
 from amaranth._toolchain.yosys import find_yosys

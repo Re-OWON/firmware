@@ -2,7 +2,7 @@
 # Emitted-RTL identity of two image commits, product variant, one host + venv.
 # Input: DIR/{a,b}/{fpga,toolchain} = `git archive <commit> fpga toolchain/amaranth_pin.txt` trees (archived in the project directory,
 # copied to the host that runs this script), and a file COMMIT in a and in b. Without DIR the script makes a fresh directory under
-# $TMPDIR, prints its path and stops: fill it, then run again with it. Emits every target of hds307s.emit (11 blocks, resample, top, chip) in each
+# $TMPDIR, prints its path and stops: fill it, then run again with it. Emits every target of hds307s.emit (11 blocks, top, chip) in each
 # tree with the pinned Amaranth fork (its text does not depend on the hash seed) and prints one 'SAME|DIFF <file>' line per target, then EMIT_PAIR DONE.
 # Exit 0 only after EMIT_PAIR DONE (every target emitted in both trees); an EMITFAIL line ends the run with exit 1 and no DONE line; a DIR
 # that already holds out_a / out_b is refused (exit 2: the old files would be compared).
@@ -15,7 +15,7 @@ fi
 P=$(cd "$1" && pwd)
 [ -f "$P/a/COMMIT" ] && [ -f "$P/b/COMMIT" ] || { echo "$P: no a/COMMIT or b/COMMIT"; exit 2; }
 PY=${AMARANTH_PY:-python3}
-T="frontend trigger recorder store readout stats compose gen fectl facade xy resample top chip"
+T="frontend trigger recorder store readout stats compose gen fectl facade xy top chip"
 FAIL=0
 for s in a b; do
   mkdir $P/out_$s || { echo "$P/out_$s exists: use a fresh DIR"; exit 2; }

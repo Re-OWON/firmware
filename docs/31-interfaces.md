@@ -1,7 +1,7 @@
 # 31 - Shared interfaces of the FPGA
 
 The interfaces every FPGA block uses: sample streams, the trigger hand-over, the recorder parts and the take port, the
-sample store ports, the resampler, settings / commands / write streams from the facade, the read path, the resource budget and
+sample store ports, the zip stage, settings / commands / write streams from the facade, the read path, the resource budget and
 register ownership. Mechanisms A-D are introduced in docs/30-amaranth-fpga §1.
 
 - **Code:** `fpga/hds307s/iface.py` (each interface is a `lib.wiring.Signature`, records are `lib.data.StructLayout`;
@@ -89,9 +89,9 @@ starts at byte `k * (65536 >> n)`. The recorder is three blocks, wired by `recor
 - Throughput per reader: one request per `n_readers` clocks at most (2 readers: every second clock); each reader states its
   need (host read-out: at least one word per 8 clocks, docs/47 section 8).
 
-## 5. Resampler - used by the host read-out
+## 5. Zip stage - used by the host read-out
 Stage between a store read port and its consumer: zip (max then min over `zip_ratio` elements). In: element stream +
-`fmt`; out: `valid` + value(s) per output point. One component (`fpga/hds307s/resample.py`, docs/47 section 7.3), PASS and ZIP
+`fmt`; out: `valid` + value(s) per output point. It is a part of `fpga/hds307s/prefetch.py` (docs/47 section 7.3), PASS and ZIP
 only: the MCU interpolates.
 
 ## 6. Settings, commands, write streams (mechanism C) - facade -> blocks
