@@ -1291,7 +1291,7 @@ fn average_steps_once_per_spectrum_of_the_fft_view() {
             stepped: false,
             ms: 0,
             lane1: LaneOwner::Ch2,
-            fft: 0,
+            fft: None,
         };
         want.apply(&mut plain.spans().clone(), feed);
         for c in 0..SPAN_COLS {

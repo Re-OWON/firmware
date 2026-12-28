@@ -140,8 +140,8 @@ pub struct Feed<'a> {
     pub ms: u32,
     /// The owner of span lane 1 as drawn in this frame (Mask tests lane 1 only for Ch2 / Math)
     pub lane1: LaneOwner,
-    /// How an FFT trace on lane 1 was drawn (`fft_view::drawn_key`), 0 = lane 1 is no FFT trace
-    pub fft: u32,
+    /// How an FFT trace on lane 1 was drawn (`fft_view::drawn_key`); None = lane 1 is no FFT trace
+    pub fft: Option<u32>,
 }
 
 /// The owner of a held lane-1 trace: with Trend on, lane 1's words are the Trend ring and the hold
@@ -575,7 +575,7 @@ impl Hold {
         } else {
             feed.stopped || (feed.single && !self.tags.fresh && feed.gen == self.tags.fed_gen)
         };
-        self.own_lane1(feed.lane1, Some(feed.fft).filter(|&key| key != 0));
+        self.own_lane1(feed.lane1, feed.fft);
         if !self.tags.frozen {
             self.roll(feed.ms);
             let mode = self.tags.mode;
@@ -635,8 +635,8 @@ impl Hold {
     }
 
     /// Lane 1 of the finished frame was redrawn as the FFT trace (deferred FFT publish; `fft` =
-    /// `Feed::fft`): fed as a new displayed lane (at the last fed time) unless the state is frozen,
-    /// then shown.
+    /// the key of `Feed::fft`): fed as a new displayed lane (at the last fed time) unless the
+    /// state is frozen, then shown.
     pub fn redraw_lane1(&mut self, lane: &mut [Span; SPAN_COLS], fft: u32) {
         if matches!(self.tags.mode, HoldMode::Normal | HoldMode::Mask) || self.tags.fresh {
             return;

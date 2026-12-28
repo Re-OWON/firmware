@@ -668,9 +668,9 @@ impl AcqRegs {
     }
 
     /// `regs::SAMPLE_RELOAD`: the interval - 1 the FPGA reloads, 2 x div - 1 for dual PEAK (peak
-    /// and not interleaved), else max(div, 1) - 1. The same interval as the divider-based reload
-    /// of the host test `k3_reload_matches_v2`.
-    pub fn v3_sample_reload(&self) -> u32 {
+    /// and not interleaved), else max(div, 1) - 1. The same interval as the divider stage
+    /// of the host test `sample_reload_is_the_divider_stage_reload`.
+    pub fn sample_reload(&self) -> u32 {
         let base = self.sample_div.max(1);
         if self.mode.is_peak() && !self.interleave { 2 * base - 1 } else { base - 1 }
     }
@@ -678,12 +678,12 @@ impl AcqRegs {
     /// K of the `hires_log2` field of `regs::PEAK` = min(floor(log2(interval in clocks)),
     /// `HIRES_LOG2_MAX`) in HiRes, else 0; so 2^k <= interval always (the FPGA averages 2^k samples
     /// per output sample, never more than the clocks between two outputs). The interval =
-    /// `v3_sample_reload` + 1.
+    /// `sample_reload` + 1.
     pub fn hires_log2(&self) -> u8 {
         if !matches!(self.mode, AcqMode::HiRes) {
             return 0;
         }
-        (31 - (self.v3_sample_reload() + 1).leading_zeros()).min(u32::from(HIRES_LOG2_MAX)) as u8
+        (31 - (self.sample_reload() + 1).leading_zeros()).min(u32::from(HIRES_LOG2_MAX)) as u8
     }
 }
 
@@ -1170,7 +1170,7 @@ mod tests {
                         );
                         // the reload interval = 2 x div: one (min, max) pair per 2 x div clocks,
                         // the nominal rate
-                        assert_eq!(r.v3_sample_reload(), 2 * r.sample_div - 1, "{a:?}");
+                        assert_eq!(r.sample_reload(), 2 * r.sample_div - 1, "{a:?}");
                         active.push(tb);
                     } else if matches!(Window::of(&a).mode, Mode::Zip(_)) {
                         assert!(
@@ -1518,7 +1518,7 @@ mod reload_tests {
                     lp: 0,
                 };
                 assert_eq!(
-                    u64::from(r.v3_sample_reload()),
+                    u64::from(r.sample_reload()),
                     divider_reload(div, peak, single),
                     "div {div} peak {peak} single {single}"
                 );
