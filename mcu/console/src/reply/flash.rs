@@ -1,6 +1,6 @@
 //! SPI1 flash replies: `S1ID?`, `S1CRC?`, `SREAD?` and the `LOWBAT` refusal of the flash commands.
 use super::{line, raw};
-use crate::{Line, ReplyText};
+use crate::{Line, ReplyText, reply_lit};
 use core::fmt::Write;
 
 /// `S1ID <JEDEC id>` as the record `%S1ID <id>` (one word token: signed hex without leading zeros,
@@ -54,24 +54,22 @@ pub enum Sread<'a> {
 
 /// `SREAD s <sector> p <page> n <n> <hex> crc <crc>` or `ERR SREAD <why>`.
 pub fn sread(r: Sread<'_>) -> impl ReplyText + '_ {
-    line(move |out| {
-        let _ = match r {
-            Sread::NoFlash => write!(out, "ERR SREAD no flash"),
-            Sread::DriveBusy => write!(out, "ERR SREAD drive busy or off, try again"),
-            Sread::ReadFailed => write!(out, "ERR SREAD flash read"),
-            Sread::Page { sector, page, data, crc } => {
-                let _ = write!(
-                    out,
-                    "SREAD s {} p {} n {} ",
-                    u32::from(sector),
-                    u32::from(page),
-                    data.len()
-                );
-                let _ = out.put_hex(data.iter().copied());
-                write!(out, " crc {crc:08x}")
-            }
-        };
-    })
+    move |out: &mut Line| match r {
+        Sread::NoFlash => out.say(reply_lit(lit!(b"ERR SREAD no flash"))),
+        Sread::DriveBusy => out.say(reply_lit(lit!(b"ERR SREAD drive busy or off, try again"))),
+        Sread::ReadFailed => out.say(reply_lit(lit!(b"ERR SREAD flash read"))),
+        Sread::Page { sector, page, data, crc } => out.say(line(move |out| {
+            let _ = write!(
+                out,
+                "SREAD s {} p {} n {} ",
+                u32::from(sector),
+                u32::from(page),
+                data.len() as u32
+            );
+            let _ = out.put_hex(data.iter().copied());
+            let _ = write!(out, " crc {crc:08x}");
+        })),
+    }
 }
 
 #[cfg(test)]

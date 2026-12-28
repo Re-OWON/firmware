@@ -1,6 +1,7 @@
 //! Host tests: cargo test -p console --target x86_64-unknown-linux-gnu
 extern crate std;
 use super::*;
+use core::fmt::Write;
 use scope_core::channel::ChannelId;
 use scope_core::fft::{Fft, FftRequest, Mode, Source, Unit, Window};
 use scope_core::selfcal::Cell;
@@ -1351,7 +1352,9 @@ fn parse_and_args_literals_are_all_lit() {
 /// (anonymous rodata in the fast flash zone). `reply(&str)` stays for built text. Every source file
 /// of this crate (its test files apart) and of the fw's console_cmd is read from the directory, so
 /// a new file is scanned without a list; a `reply(` whose literal is on the next line counts, a
-/// `//` inside a string does not cut the line.
+/// `//` inside a string does not cut the line. A `write!` of a text without a value is one too: it
+/// is `reply_lit(lit!(..))` as a reply, `put(lit!(..))` as a part of one (the reply files' tests,
+/// from their `mod tests` on, may write such a text).
 #[test]
 fn fixed_text_replies_are_lit() {
     let here = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -1389,6 +1392,17 @@ fn fixed_text_replies_are_lit() {
                 "{name}:{}: reply(\"..\") with a bare literal (use reply_lit(lit!(b\"..\"))): {}",
                 code[..i].matches('\n').count() + 1,
                 code[i..].lines().next().unwrap().trim()
+            );
+        }
+        let product = code.split("\nmod tests {").next().unwrap();
+        for (i, _) in product.match_indices("write!(") {
+            let args = product[i + 7..].split_once(',').map_or("", |(_, args)| args.trim_start());
+            let text = args.strip_prefix('"').map(|t| t.split('"').next().unwrap());
+            assert!(
+                text.is_none_or(|t| t.contains('{')),
+                "{name}:{}: write! of a fixed text (use lit!): {}",
+                product[..i].matches('\n').count() + 1,
+                product[i..].lines().next().unwrap().trim()
             );
         }
     }

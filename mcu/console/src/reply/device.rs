@@ -42,7 +42,7 @@ pub fn stat(out: &mut Line, s: &Stat) {
     let _ = match s.spi {
         SpiState::Id(id) => write!(out, " spi {id:06x}"),
         SpiState::WrongId(id) => write!(out, " spi err-id-{id:06x}"),
-        SpiState::InitFailed => write!(out, " spi err-init"),
+        SpiState::InitFailed => out.put(lit!(b" spi err-init")),
     };
     let _ = write!(
         out,

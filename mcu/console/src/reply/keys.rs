@@ -3,7 +3,7 @@ use super::fields::{record, record_fields};
 use super::line;
 use super::names::write_event;
 use super::raw::{self, words};
-use crate::{Line, ReplyText};
+use crate::{Line, ReplyText, reply_lit};
 use core::fmt::{self, Write};
 use fpgamap::image::ImageId;
 use scope_core::fft::{Peak, RunPeak};
@@ -89,26 +89,24 @@ pub enum GenOutcome {
 /// `GEN on band <hex4> ref <n> gain <n> phase <hex12>`, `GEN off`, `GEN no master`,
 /// `GEN not clean image <hex4>`, `GEN busy`.
 pub fn gen(o: GenOutcome) -> impl ReplyText {
-    line(move |out| {
-        let _ = match o {
-            GenOutcome::On { band_word, band_ref, gain, phase } => {
-                write!(
-                    out,
-                    "GEN on band {:04x} ref {} gain {} phase {:012x}",
-                    u32::from(band_word),
-                    u32::from(band_ref),
-                    u32::from(gain),
-                    phase
-                )
-            }
-            GenOutcome::Off => write!(out, "GEN off"),
-            GenOutcome::NoMaster => write!(out, "GEN no master"),
-            GenOutcome::NotClean { id } => {
-                write!(out, "GEN not clean image {:04x}", u32::from(id))
-            }
-            GenOutcome::Busy => write!(out, "GEN busy"),
-        };
-    })
+    move |out: &mut Line| match o {
+        GenOutcome::On { band_word, band_ref, gain, phase } => out.say(line(move |out| {
+            let _ = write!(
+                out,
+                "GEN on band {:04x} ref {} gain {} phase {:012x}",
+                u32::from(band_word),
+                u32::from(band_ref),
+                u32::from(gain),
+                phase
+            );
+        })),
+        GenOutcome::Off => out.say(reply_lit(lit!(b"GEN off"))),
+        GenOutcome::NoMaster => out.say(reply_lit(lit!(b"GEN no master"))),
+        GenOutcome::NotClean { id } => out.say(line(move |out| {
+            let _ = write!(out, "GEN not clean image {:04x}", u32::from(id));
+        })),
+        GenOutcome::Busy => out.say(reply_lit(lit!(b"GEN busy"))),
+    }
 }
 
 /// `NOTE <tag|-> <text|->` (`tag` empty = none).
@@ -166,15 +164,20 @@ pub enum AcqOutcome {
 }
 
 pub fn acq(o: AcqOutcome) -> impl ReplyText {
-    line(move |out| {
-        let _ = match o {
-            AcqOutcome::Started { tb } => write!(out, "ACQ started tb {}", u32::from(tb as u8)),
-            AcqOutcome::NoCal => write!(out, "ACQ ERR calibration record"),
-            AcqOutcome::NotClean { id, map_rev } => {
-                write!(out, "ACQ ERR image id {:04x} map_rev {}", u32::from(id), u32::from(map_rev))
-            }
-        };
-    })
+    move |out: &mut Line| match o {
+        AcqOutcome::Started { tb } => out.say(line(move |out| {
+            let _ = write!(out, "ACQ started tb {}", u32::from(tb as u8));
+        })),
+        AcqOutcome::NoCal => out.say(reply_lit(lit!(b"ACQ ERR calibration record"))),
+        AcqOutcome::NotClean { id, map_rev } => out.say(line(move |out| {
+            let _ = write!(
+                out,
+                "ACQ ERR image id {:04x} map_rev {}",
+                u32::from(id),
+                u32::from(map_rev)
+            );
+        })),
+    }
 }
 
 /// `MEAS? ..` with the report text `report` writes (scope_core::measure::report: no line end).
@@ -186,12 +189,12 @@ pub fn meas_report<'a>(report: impl FnOnce(&mut Line) -> fmt::Result + 'a) -> im
 
 /// `MEAS ERR channel off or no step yet`.
 pub fn meas_channel_off() -> impl ReplyText {
-    crate::reply_lit(lit!(b"MEAS ERR channel off or no step yet"))
+    reply_lit(lit!(b"MEAS ERR channel off or no step yet"))
 }
 
 /// `MEAS ERR no clean-image acquisition`.
 pub fn meas_no_acq() -> impl ReplyText {
-    crate::reply_lit(lit!(b"MEAS ERR no clean-image acquisition"))
+    reply_lit(lit!(b"MEAS ERR no clean-image acquisition"))
 }
 
 /// `FFT on|off`.
@@ -203,7 +206,7 @@ pub fn fft(on: bool) -> impl ReplyText {
 
 /// `FFT on view`.
 pub fn fft_view() -> impl ReplyText {
-    crate::reply_lit(lit!(b"FFT on view"))
+    reply_lit(lit!(b"FFT on view"))
 }
 
 /// What `SETUP?` appends to the user setup: the rest of what the scope page's chrome draws (the

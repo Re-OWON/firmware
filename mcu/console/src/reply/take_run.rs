@@ -3,24 +3,24 @@
 //! or measure engine); the status of the held record's mask / ETS / decode jobs is in `held.rs`.
 use super::line;
 use super::raw::{self, Rec, words};
-use crate::ReplyText;
+use crate::{Line, ReplyText, reply_lit};
 use core::fmt::{Display, Write};
 use fpgamap::glass::Mismatch;
 use scope_core::channel::ChannelId;
 
 /// `ERR SHADOW read-out busy` (a CSV / screen read-out owns the FIFO).
 pub fn busy() -> impl ReplyText {
-    crate::reply_lit(lit!(b"ERR SHADOW read-out busy"))
+    reply_lit(lit!(b"ERR SHADOW read-out busy"))
 }
 
 /// `SHADOW started` or `ERR SHADOW <why>`.
 pub fn start(r: Result<(), &dyn Display>) -> impl ReplyText + '_ {
-    line(move |out| {
-        let _ = match r {
-            Ok(()) => write!(out, "SHADOW started"),
-            Err(e) => write!(out, "ERR SHADOW {e}"),
-        };
-    })
+    move |out: &mut Line| match r {
+        Ok(()) => out.say(reply_lit(lit!(b"SHADOW started"))),
+        Err(e) => out.say(line(move |out| {
+            let _ = write!(out, "ERR SHADOW {e}");
+        })),
+    }
 }
 
 /// `SHADOW LOOP on|off`.
@@ -64,7 +64,7 @@ pub fn loop_status<'a>(s: &'a LoopStatus<'a>) -> impl ReplyText + 'a {
 
 /// `ERR SHADOW DEPTH read-out busy`.
 pub fn depth_busy() -> impl ReplyText {
-    crate::reply_lit(lit!(b"ERR SHADOW DEPTH read-out busy"))
+    reply_lit(lit!(b"ERR SHADOW DEPTH read-out busy"))
 }
 
 /// `SHADOW DEPTH <samples> started <0|1>`.

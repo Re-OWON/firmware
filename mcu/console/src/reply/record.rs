@@ -31,12 +31,12 @@ pub fn rtake<'a>(
 ) -> impl ReplyText + 'a {
     line(move |out| {
         let _ = write!(out, "RTAKE depth {} reps {} us {}", depth, u32::from(reps), max_us);
-        for (ch, l) in lanes.iter().enumerate() {
+        for (ch, l) in (1u32..).zip(lanes) {
             if let Some(l) = l {
                 let _ = write!(
                     out,
                     " L{} n {} crc {:08x} same {} min {} max {} jumps {}",
-                    ch + 1,
+                    ch,
                     l.n,
                     l.crc,
                     u32::from(l.same),
@@ -69,7 +69,7 @@ pub fn dump_header<'a>(h: &'a DumpHeader<'a>) -> impl ReplyText + 'a {
         let _ = write!(
             out,
             "RDUMP L{} depth {} mode {} {} start {} len {} R n {} crc {:08x} D n {} crc {:08x}",
-            h.lane.index() + 1,
+            h.lane.index() as u32 + 1,
             h.depth,
             h.mode,
             u32::from(h.factor),
@@ -96,8 +96,14 @@ pub struct DumpWritten<'a> {
 /// `RDUMP L<lane> W lo <lo> hi <hi> part <part>`.
 pub fn dump_written<'a>(w: &'a DumpWritten<'a>) -> impl ReplyText + 'a {
     line(move |out| {
-        let _ =
-            write!(out, "RDUMP L{} W lo {} hi {} part {}", w.lane.index() + 1, w.lo, w.hi, w.part);
+        let _ = write!(
+            out,
+            "RDUMP L{} W lo {} hi {} part {}",
+            w.lane.index() as u32 + 1,
+            w.lo,
+            w.hi,
+            w.part
+        );
     })
 }
 
@@ -115,10 +121,10 @@ pub fn dump_page(
         let _ = write!(
             out,
             "RDUMP L{} {} p {} n {} crc {:08x} ",
-            lane.index() + 1,
+            lane.index() as u32 + 1,
             if display { "D" } else { "R" },
             u32::from(p),
-            n,
+            n as u32,
             crc
         );
         let _ = out.put_hex(codes.iter().map(|&c| c as u8));
