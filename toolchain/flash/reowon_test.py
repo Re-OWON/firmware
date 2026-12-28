@@ -10,6 +10,7 @@ import pty
 import re
 import select
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -90,6 +91,29 @@ def node(*args):
 
 def reowon(loader, *args):
     return node(TOOL, "--port", loader.path, *args)
+
+
+def stopped(loader, at, signal_number, *args):
+    """The one sentence of a run that gets a signal in its request `at` (kind name, how many of this kind): the loader has the request and
+    keeps the reply back. The run ends with exit 1 and leaves no part of a request in the loader, which answers nothing after this."""
+    def on_reply(kind, frame, count):
+        if (kind, count) != at:
+            return frame
+        run.send_signal(signal_number)
+        return None
+    loader.on_reply = on_reply
+    with subprocess.Popen([NODE, TOOL, "--port", loader.path, *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as run:
+        try:
+            _, told = run.communicate(timeout=NODE_SECONDS)
+        finally:
+            run.kill()
+    assert run.returncode == 1 and told.count("\n") == 1, (run.returncode, told)
+    while select.select([loader.master], [], [], 0)[0]:
+        time.sleep(0.01)
+    loader.stop.set()
+    loader.thread.join(5)
+    assert loader.kinds.count(at[0]) == at[1] and not loader.requests.buf, (loader.kinds[-3:], len(loader.requests.buf))
+    return told
 
 
 def one_sentence(run, *words):
@@ -208,7 +232,7 @@ def test_a_wrong_command_line_opens_nothing():
 
 def saved_files(tmp):
     """area option -> path of one good file each, and the pin of the model's loader."""
-    data = {"boot": M.boot_blob(5000, 31), "app": M.app_blob(3000, 32), "fpga-a": M.fpga_blob(70000, 33), "fpga-b": M.fpga_blob(3000, 34),
+    data = {"boot": M.boot_blob(5000, 31), "app": M.app_blob(9000, 32), "fpga-a": M.fpga_blob(70000, 33), "fpga-b": M.fpga_blob(3000, 34),
             "drive": M.blob(5000, 35), "pin": M.MODEL_PIN.encode()}
     paths = {}
     for name, content in data.items():
@@ -287,6 +311,101 @@ def test_what_is_missing_is_told_before_the_port_is_opened():
         one_sentence(reowon(loader, "install", *files, *backup, "--pin", os.path.join(tmp, "other.pin")), "not the pinned one")
         one_sentence(reowon(loader, "update", *options(paths, "app"), *pin, *backup), "original firmware", "missing now: the bootloader")
         assert not set(loader.kinds) & set(W.WRITE_KINDS), set(loader.kinds)
+
+
+STOPPED_IN = (      # layout, command, files; the request the signal comes in, the signal; areas unfinished then; the sentence
+    ("original", "install", ("boot", "app"), ("BOOT", 1), signal.SIGINT, set(),
+     "Stopped before the first write: nothing was written; leave the scope switched on and run the same command again.\n"),
+    ("original", "install", ("boot", "app"), ("COMMIT", 1), signal.SIGINT, set(),
+     "Stopped while the loader writes the bootloader, which may be unfinished: do not switch the scope off, wait a little, take a new backup into "
+     "another folder and run the same command again with it; if the loader is then not ready for the bootloader, that one is written: write the "
+     "other files with the command update, without --boot.\n"),
+    ("original", "install", ("boot", "app"), ("WRITE", 5), signal.SIGINT, {"app"},
+     "Stopped while writing the app, which is unfinished now: leave the scope switched on, take a new backup into another folder and write the "
+     "other files with it and the command update, without --boot.\n"),
+    ("ours", "update", ("app",), ("WRITE", 5), signal.SIGINT, {"app"},
+     "Stopped while writing the app, which is unfinished now: leave the scope switched on, take a new backup into another folder and run the "
+     "same command again with it.\n"),
+    ("ours", "update", ("fpga-a",), ("WRITE", 30), signal.SIGTERM, {"fpga_a"},
+     "Stopped while writing FPGA slot A, which is unfinished now: leave the scope switched on and run the same command again.\n"),
+)
+
+
+def test_a_stop_of_a_write_says_what_is_unfinished_and_what_to_do():
+    for layout, command, files, at, signal_number, unfinished, sentence in STOPPED_IN:
+        unit = M.Unit.small(layout)
+        with tempfile.TemporaryDirectory() as tmp, PtyLoader(unit) as loader:
+            paths = saved_files(tmp) | {"backup": os.path.join(tmp, "b")}
+            assert reowon(loader, "backup", paths["backup"]).returncode == 0
+            told = stopped(loader, at, signal_number, command, *options(paths, *files, "pin", "backup"))
+            assert told == sentence, (at, told)
+            assert loader.model.unfinished == unfinished, (at, loader.model.unfinished)
+            assert at[0] != "BOOT" or not loader.model.erased and unit.layout() == layout, loader.model.erased
+
+
+def test_a_stop_of_status_or_backup_says_that_nothing_was_written():
+    with tempfile.TemporaryDirectory() as tmp:
+        for at, *args in (("STATUS", 1), "status"), (("READ", 5), "backup", tmp):
+            with PtyLoader(M.Unit.small()) as loader:
+                assert stopped(loader, at, signal.SIGINT, *args) == "Stopped: nothing was written to the scope.\n", at
+        assert "manifest.json" not in os.listdir(tmp), os.listdir(tmp)
+
+
+# Runs in Node: a port that takes the bytes of a request only when a line comes on stdin. Each step is one line on stdout.
+BUSY_PORT_JS = """
+const {NodeSerialPort, stopSignal} = await import(process.argv[1] + "/rl_node.mjs");
+const taken = new Promise((resolve) => process.stdin.once("data", resolve));
+const busy = {
+  async write() { console.log("write begins"); await taken; console.log("write ended"); },
+  read: () => new Promise(() => {}),
+  async close() { console.log("closed"); },
+};
+const signal = stopSignal(), port = new NodeSerialPort({open: async () => busy}, "busy", null, signal);
+await port.reopen();
+try { await port.send(new Uint8Array(30)); await port.receive(1000); } catch (err) {
+  console.log(err === signal.reason ? "stopped" : err.stack);
+} finally { await port.close(); }
+process.stdin.destroy();
+"""
+
+
+def test_a_stop_closes_the_port_behind_the_request_it_is_taking_and_a_second_one_ends_the_tool():
+    for second in (None, signal.SIGINT, signal.SIGTERM):
+        with subprocess.Popen([NODE, "--input-type=module", "-e", BUSY_PORT_JS, HERE], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE, text=True) as run:
+            try:
+                assert run.stdout.readline() == "write begins\n"
+                run.send_signal(signal.SIGINT)
+                assert run.stdout.readline() == "stopped\n"
+                assert not select.select([run.stdout], [], [], 0.3)[0], run.stdout.readline()
+                t0 = time.monotonic()
+                if second is not None:
+                    run.send_signal(second)
+                    run.wait(NODE_SECONDS)               # the write is pending until the end
+                rest, told = run.communicate("taken\n" if second is None else None, timeout=NODE_SECONDS)
+            finally:
+                run.kill()
+        want = (0, "write ended\nclosed\n") if second is None else (1, "")
+        assert (run.returncode, rest) == want and told == "" and time.monotonic() - t0 < 2, (second, run.returncode, rest, told)
+
+
+def test_install_tells_a_first_install_that_the_start_code_page_holds_other_data():
+    for detail, sentence in (
+            (0x0800C000, "The page of the flash at 0x0800c000 holds data the installer does not know, and the first install needs that page: "
+                         "nothing was written, the scope keeps its original firmware.\n"),
+            (0, "The loader is not ready for confirming the bootloader: no backup is accepted as proof yet, an area is unfinished, or the app is "
+                "not valid.\n")):
+        unit = M.Unit.small("original")
+        with tempfile.TemporaryDirectory() as tmp, PtyLoader(unit) as loader:
+            paths = saved_files(tmp) | {"backup": os.path.join(tmp, "b")}
+            assert reowon(loader, "backup", paths["backup"]).returncode == 0
+
+            def refuse(_payload, detail=detail):         # ramloader engine commit.rs may_replace; the model has no such page
+                raise M.Refusal("NotReady", detail)
+            loader.model.do_commit = refuse
+            run = reowon(loader, "install", *options(paths, "boot", "app", "pin", "backup"))
+            assert (run.returncode, run.stderr) == (1, sentence), (run.returncode, run.stderr)
+            assert loader.kinds.count("COMMIT") == 1 and "WRITE" not in loader.kinds and unit.layout() == "original", loader.kinds[-5:]
 
 
 def main():
