@@ -46,8 +46,7 @@ fn pops<B: Behaviour>(b: &RegFile<B>) -> usize {
 }
 
 /// STATUS reads TAKE_READY from poll `ready_after + 1` on (polls counted from the start); every
-/// FIFO word holds the sample
-/// `a` of CH1 (low byte) and `b` of CH2 (high byte).
+/// FIFO word holds the sample `a` of CH1 (low byte) and `b` of CH2 (high byte).
 fn fifo(
     ready_after: u32,
     a: i8,
@@ -95,10 +94,8 @@ fn ramp(next: i8) -> RegFile<(Status, Words<impl FnMut(usize) -> u16>, Otherwise
 }
 
 /// Device eye model: CH1 (lane a) glitches at 60..63 and 0..1, CH2 (lane b) at 30..34 (its glitch
-/// words
-/// 2c00 replace the negative ones: unmixed but dirty); lane b sits at 0000
-/// (no flip, so no glitch either) in the records `unsettled` covers; READY never comes when `ready`
-/// is false.
+/// words 2c00 replace the negative ones: unmixed but dirty); lane b sits at 0000 (no flip, so no
+/// glitch either) in the records `unsettled` covers; READY never comes when `ready` is false.
 struct EyeScene {
     target: u16,
     phase: u8,
@@ -123,8 +120,7 @@ struct EyeScene {
     /// record.
     unsettled_negative: bool,
     /// From this record on lane a glitches at every phase (a large input: no clean phase; the
-    /// settle at FALLBACK
-    /// comes first).
+    /// settle at FALLBACK comes first).
     all_bad_from: Option<u32>,
 }
 /// The eye model on the register file (fields through `Deref`: `e.records`, `e.zone_a`).

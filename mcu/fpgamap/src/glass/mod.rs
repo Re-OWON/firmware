@@ -1,11 +1,11 @@
 //! The glass: everything between the overlay frame and the LCD that talks to FPGA registers or
-//! models what the FPGA shows, without drawing a pixel itself (the drawing is the `ui` crate,
-//! which depends on fpgamap, never the reverse): `display` (overlay upload, palette, backlight,
-//! progress bar), `readback` (the 0x60..0x64 read-back) with its users `shot`, `shot_stream`,
-//! `frame_dump` and `shot_compare`, and `compose` / `trace_compare` (the MCU's own model of the
-//! composite picture and the span check). Overlay pixel codes are plain `u8` 0..=15 (0 = colour
-//! key, 1 = white, 2 = black, 3..15 = palette registers 0xC0..0xCC); `BandFrame` is what the
-//! display logic needs of the ui band renderer `ui::Frame`.
+//! models what the FPGA shows, without drawing a pixel itself (the drawing is the `ui` crate, which
+//! depends on fpgamap, never the reverse): `display` (overlay upload, palette, backlight, progress
+//! bar), `readback` (the 0x60..0x64 read-back) with its users `shot`, `shot_stream`, `frame_dump`
+//! and `shot_compare`, and `compose` / `trace_compare` (the MCU's own model of the composite
+//! picture and the span check). Overlay pixel codes are plain `u8` 0..=15 (0 = colour key, 1 =
+//! white, 2 = black, 3..15 = palette registers 0xC0..0xCC); `BandFrame` is what the display logic
+//! needs of the ui band renderer `ui::Frame`.
 
 pub mod compose;
 pub mod display;
@@ -17,8 +17,7 @@ pub mod shot_compare;
 pub mod shot_stream;
 pub mod trace_compare;
 
-/// A pixel that differs from its model: where, the colour read, the colour expected
-/// (0 = none).
+/// A pixel that differs from its model: where, the colour read, the colour expected (0 = none).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Mismatch {
     pub x: u16,
@@ -51,7 +50,8 @@ pub const DEFAULT_PALETTE: [u16; 14] = [
 ];
 
 /// The fresh-look palette "Carbon": registers C2 C3 CA CB CC CD keep the default values (the FPGA
-/// draws traces, REF and grid dots with them).
+/// draws the traces with C2 C3 CA and the grid dots with CD; REF has a colour of its own, see
+/// `REF_COLOUR`).
 pub const CARBON_PALETTE: [u16; 14] = [
     0x10A3,
     0x1926,

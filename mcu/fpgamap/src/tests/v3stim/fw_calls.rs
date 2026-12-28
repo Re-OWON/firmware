@@ -1,5 +1,5 @@
-//! Lists of rows that one fpgamap function reads or drives: the bus log of the function the fw
-//! uses for them is the list. Default ramp (sh 11) unless `v3stim_lists` gives a '# ramp' header.
+//! Lists of rows that one fpgamap function reads or drives: the bus log of the function the fw uses
+//! for them is the list. Default ramp (sh 11) unless `v3stim_lists` gives a '# ramp' header.
 use super::*;
 use scope_core::record_view::RecordView;
 use scope_core::timebase::Tb;
@@ -8,8 +8,8 @@ use scope_core::timebase::Tb;
 type FwRegs = RegFile<(Answers, Otherwise)>;
 
 /// The bus accesses of `f` as lines (a write = W, a read = R). An events poll
-/// (`events::EventCounts::poll`) reads the answer `regs::events::ALL` (every bit may be set),
-/// so the generated clear write covers each bit the FPGA could have set: the next poll sees only
+/// (`events::EventCounts::poll`) reads the answer `regs::events::ALL` (every bit may be set), so
+/// the generated clear write covers each bit the FPGA could have set: the next poll sees only
 /// events of the steps in between. A taken record is the one of row_take_short: from ring element
 /// 0, its trigger element 16384, stopped 53 ms = 26500 elements of 2 us after its start.
 pub(super) fn calls(f: impl FnOnce(&mut FwRegs)) -> Vec<String> {

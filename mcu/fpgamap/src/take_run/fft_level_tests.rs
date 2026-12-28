@@ -48,8 +48,8 @@ fn fnv(values: impl Iterator<Item = i32>) -> u32 {
 }
 
 /// What a reader sees of a trace: the run's peak, the strongest column's dBFS code, how many
-/// columns are above the code floor, the digests of all levels and rows, the table's
-/// first row and THD.
+/// columns are above the code floor, the digests of all levels and rows, the table's first row and
+/// THD.
 fn seen(t: &Trace, cfg: &fft::Fft) -> String {
     let level = |c: usize| t.dbfs_code(c);
     let table = fft_peaks::build(t, cfg, RATE_MILLI_SPS);

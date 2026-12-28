@@ -375,11 +375,11 @@ impl ModRun {
         }
     }
 
-    /// The pass's modulation work, one part per pass: the sync when it is due, then the
-    /// slope table: start values and time rows, its segments in slices, the ramp bit.
-    /// `CMD_GEN_RESTART` clears the write address of the waveform table as well as of the slope
-    /// table, so an upload of the waveform table and one of the slope table exclude each other: the
-    /// slope table waits and starts over.
+    /// The pass's modulation work, one part per pass: the sync when it is due, then the slope
+    /// table: start values and time rows, its segments in slices, the ramp bit. `CMD_GEN_RESTART`
+    /// clears the write address of the waveform table as well as of the slope table, so an upload
+    /// of the waveform table and one of the slope table exclude each other: the slope table waits
+    /// and starts over.
     #[inline(never)]
     fn service<B: Bus>(
         &mut self,

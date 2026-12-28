@@ -58,9 +58,9 @@ fn phase_calibrate_waits_for_the_lanes_to_flip() {
 
 #[test]
 fn phase_check_judges_a_stored_phase() {
-    // a stored phase whose +-CHECK_MARGIN neighbours are inside the clean run = Clean; the
-    // phase or a neighbour in CH1's zone (60..63, 0..1) or CH2's (30..34) = Glitch; settle + 3 x
-    // (discard + 1 judged record) when clean (the unit eye flips both ways per record)
+    // a stored phase whose +-CHECK_MARGIN neighbours are inside the clean run = Clean; the phase or
+    // a neighbour in CH1's zone (60..63, 0..1) or CH2's (30..34) = Glitch; settle + 3 x (discard +
+    // 1 judged record) when clean (the unit eye flips both ways per record)
     let mut t = phase::Trace::default();
     let check = |e: &mut Eye, p: u8, t: &mut phase::Trace| {
         phase::check_logged(
@@ -102,8 +102,7 @@ fn phase_check_judges_a_stored_phase() {
 }
 
 /// A lane stuck on one sign proves nothing, whichever sign: lane b all negative (below the flip)
-/// after the settle
-/// gives no verdict at the judged phase, as all-positive does.
+/// after the settle gives no verdict at the judged phase, as all-positive does.
 #[test]
 fn phase_check_lane_stuck_negative_is_unproven() {
     let mut t = phase::Trace::default();
@@ -154,9 +153,8 @@ fn phase_calibrate_unsettled_is_bounded() {
     );
     assert_eq!(e.records, phase::SETTLE_RECORDS);
     // stops flipping mid-scan: the attempt is void after RETRIES, the rest of its phases are not
-    // measured; the retry
-    // then times out in its settle wait
-    // records 0..SETTLED_RUN-1 settle, phase p = SR + 2p (discarded), SR + 2p + 1 judged
+    // measured; the retry then times out in its settle wait records 0..SETTLED_RUN-1 settle, phase
+    // p = SR + 2p (discarded), SR + 2p + 1 judged
     let stop = phase::SETTLED_RUN + 2 * 8 + 1;
     let mut e = eye(stop, u32::MAX);
     assert_eq!(
@@ -277,8 +275,8 @@ fn phase_calibrate_trace_names_no_ready_and_the_budget_out() {
     assert!(t.budget_out && t.no_ready && t.attempts == 1);
 }
 
-/// The budget ends inside the phase loop: the attempt is voided at that phase and no second
-/// attempt runs on the empty budget (READY never failed: no_ready stays false).
+/// The budget ends inside the phase loop: the attempt is voided at that phase and no second attempt
+/// runs on the empty budget (READY never failed: no_ready stays false).
 #[test]
 fn phase_calibrate_budget_out_in_the_phase_loop_voids_without_a_second_attempt() {
     let mut e = eye(0, 0);
@@ -297,8 +295,7 @@ fn phase_calibrate_low_duty_lane_is_judged_over_records() {
     // device: CH2 at GND shows 7..80 negative samples of 512 per record (14..160 of 1024 by the old
     // double count).
     // Records alternating 20 / 40 negative (a flipping word = one negative sample) dip under
-    // MIN_SIGN (32) one by one
-    // but flip on: the summed records find the unit-eye centre.
+    // MIN_SIGN (32) one by one but flip on: the summed records find the unit-eye centre.
     let mut e = eye(0, 0);
     e.b_flips = Some(|r| if r % 2 == 0 { 20 } else { 40 });
     let mut t = phase::Trace::default();
@@ -448,8 +445,7 @@ fn cold_eye() -> (Eye, phase::Offsets) {
 }
 
 /// Polls of the cold model's settle + 3 judged phases: 26 records x 10, + 1 (the last record's
-/// READY needs its 11th
-/// STATUS read inside the record's poll allowance).
+/// READY needs its 11th STATUS read inside the record's poll allowance).
 const COLD_VERDICT_POLLS: u32 = (phase::SETTLED_RUN + 6) * 10 + 1;
 
 #[test]
@@ -482,8 +478,7 @@ fn phase_check_cold_centring_keeps_the_verdict_budget() {
 #[test]
 fn phase_check_out_of_budget_stays_unproven() {
     // the verdict budget truly runs out (one record short of the 3 judged phases): Unproven,
-    // budget, the stored phase
-    // named, as on the unit
+    // budget, the stored phase named, as on the unit
     let (mut e, ofs) = cold_eye();
     let mut t = phase::Trace::default();
     let budget = phase::CheckBudget {

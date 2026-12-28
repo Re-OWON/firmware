@@ -1,11 +1,10 @@
 //! Capture phase choice of a fresh FPGA configuration (boot, RELOAD): the stored phase of the
 //! loaded configuration's key after a `check_logged`, else a scan (`calibrate`), with the poll
 //! budgets, the watchdog kicks inside the waits and the trace / scan log the console reports
-//! (PHASE?, PHASE LOG?). Generic over the `Bus` and a watchdog kick callback; the time base and
-//! the scan log ring are the caller's (`ScanHost`). The configuration key
-//! (scope_core::phase::PhaseKey) and the stored phase stay with the caller: it hands in the lookup
-//! result (`Stored`) and stores a clean scan (`Choice::take_scanned`). Host tests:
-//! src/tests/phase_choice.rs (bus model `Eye`).
+//! (PHASE?, PHASE LOG?). Generic over the `Bus` and a watchdog kick callback; the time base and the
+//! scan log ring are the caller's (`ScanHost`). The configuration key (scope_core::phase::PhaseKey)
+//! and the stored phase stay with the caller: it hands in the lookup result (`Stored`) and stores a
+//! clean scan (`Choice::take_scanned`). Host tests: src/tests/phase_choice.rs (bus model `Eye`).
 use super::{
     Check, CheckBudget, Record, Scan, ScanCtx, ScanWindow, Trace, calibrate, check_logged,
     scan_offsets, scan_setup,
@@ -46,9 +45,9 @@ pub enum KeyUse {
 }
 
 /// Phase scan bounds in 10 us polls (`ScanHost::poll`): 0.8 s per record, 10 s per scan. One record
-/// may take SCAN_RECORD_POLLS (0.8 s > the FPGA forced record after 0.537 s without a trigger edge,
-/// autoset::AUTO_TIMEOUT_MS: the first record after the scan setup came later than 0.3 s on the
-/// device), the whole scan SCAN_BUDGET_POLLS.
+/// may take SCAN_RECORD_POLLS (0.8 s, above the 0.537 s after which the FPGA forces a record
+/// without a trigger edge, autoset::AUTO_TIMEOUT_MS: the first record after the scan setup can come
+/// later than the usual ones), the whole scan SCAN_BUDGET_POLLS.
 pub const SCAN_RECORD_POLLS: u32 = 80_000;
 pub const SCAN_BUDGET_POLLS: u32 = 1_000_000;
 /// Watchdog reload period inside the scan waits: 1 s of polls, far below the ~19 s FWDGT, so the
@@ -59,16 +58,15 @@ pub const SCAN_KICK_POLLS: u32 = 100_000;
 /// Check of a stored phase, one budget per stage (CheckBudget). The centring has its own budget:
 /// on a cold power-on it takes 3-4 trim steps (48 / 60 records), which would use up one budget
 /// shared with the judged phases, so the stored phase would stay unchecked. Centring:
-/// CENTRE_RECORDS_MAX (96) records. Cold records cost up to ~2_200 polls each (150_000 polls
-/// spent by >= 69 / >= 81 records; warm ~720 polls, PHASE LOG? 8.4 ms apart), the
-/// first after the scan setup up to ~54_000 (forced record, autoset::AUTO_TIMEOUT_MS): 96 x 2_200 =
-/// 211_200 -> 2.2 s.
+/// CENTRE_RECORDS_MAX (96) records. A cold record costs up to ~2_200 polls, the first after the
+/// scan setup up to ~54_000 (a forced record, autoset::AUTO_TIMEOUT_MS): 96 x 2_200 = 211_200 polls
+/// = 2.1 s.
 pub const CHECK_CENTRE_BUDGET_POLLS: u32 = 250_000;
 /// Settle + 3 judged phases: 26..47 records when settled (~0.7 s cold); 1.5 s. Out of budget =
 /// Unproven = the stored phase is kept, so a RELOAD does not block for the post-RELOAD settle tail.
 /// Worst case (boot): check 4.0 s + Glitch rescan SCAN_BUDGET_POLLS 10 s = 14.0 s of polls (+ ~5 %
-/// record read-out outside the polls, 1581 ms for 1.5 s) ~14.8 s; the waits reload the watchdog
-/// (SCAN_KICK_POLLS), the UI waits that long.
+/// record read-out outside the polls) ~14.8 s; the waits reload the watchdog (SCAN_KICK_POLLS), the
+/// UI waits that long.
 pub const CHECK_VERDICT_BUDGET_POLLS: u32 = 150_000;
 
 use scope_core::phase::Stored;

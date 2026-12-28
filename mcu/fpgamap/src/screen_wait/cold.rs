@@ -3,9 +3,8 @@
 use super::*;
 
 impl<'r> ScreenWait<'r> {
-    /// Releases a taken record (the message was dropped by a device clear, the deadline passed,
-    /// the acquisition
-    /// changed).
+    /// Releases a taken record (the message was dropped by a device clear, the deadline passed, the
+    /// acquisition changed).
     pub fn abort<B: Bus>(&mut self, bus: &mut B) {
         if let (Some(_), Some(mut claim)) = (self.taken.take(), self.claim.take()) {
             crate::window::release(bus, &mut claim);

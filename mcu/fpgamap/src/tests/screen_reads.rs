@@ -3,8 +3,7 @@ use super::*;
 use scope_core::timebase::Tb;
 
 /// SCPI screen record: take, READY, n pops (one point each in a DUAL window), exactly `points`
-/// codes, point k = sample
-/// k*n/points of the asked channel, released.
+/// codes, point k = sample k*n/points of the asked channel, released.
 #[test]
 fn screen_points_resample_the_record() {
     for (n, points) in [(1000, 600), (600, 600), (300, 600), (8, 600), (1, 3)] {
@@ -72,8 +71,7 @@ fn step_fpga(acq: &scope_core::acq::Acq) -> RegFile<Take> {
 }
 
 /// The screen read-out of channel `ch` of the step record of `setup`, as screen_wait::ScreenWait
-/// does it: the 600 codes, the
-/// FPGA model after it.
+/// does it: the 600 codes, the FPGA model after it.
 fn screen_read(setup: &scope_core::setup::Setup, ch: usize) -> (Vec<i8>, RegFile<Take>) {
     let run = scope_core::record_view::RecordView::RUNNING;
     let mut f = step_fpga(&setup.acq());
@@ -193,8 +191,7 @@ fn screen_read_interp_takes_the_source() {
 }
 
 /// Unit check: for every acquisition (timebase x depth x channels) at h-pos 0 the step at the
-/// trigger sample
-/// crosses within one sample (in points, at least 2) of screen point 300.
+/// trigger sample crosses within one sample (in points, at least 2) of screen point 300.
 #[test]
 fn screen_read_step_at_the_centre_everywhere() {
     for tb in Tb::ALL {
@@ -323,8 +320,8 @@ impl fpga_model::Behaviour for SlowGlass {
     }
 }
 
-/// After a window that timed out its request is still open: the next window waits for it to end
-/// and then reads its own pixels, not those of the old request.
+/// After a window that timed out its request is still open: the next window waits for it to end and
+/// then reads its own pixels, not those of the old request.
 #[test]
 fn a_window_after_a_timeout_reads_its_own_pixels() {
     use crate::glass::readback::{READY_TIMEOUT_US, Waiter, Window, read_window};

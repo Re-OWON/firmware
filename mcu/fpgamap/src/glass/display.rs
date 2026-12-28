@@ -1,8 +1,8 @@
 //! Display overlay over the FPGA bus: the frame upload (interface v3: per band, overlay_ptr (reg
 //! 0x03) = the band's first word, then the band's halfword writes to register 0x01 in order, one
 //! `strh` per word and no extra delay, the EXMC write time paces it), the palette (registers
-//! 0xC0..0xCD = `crate::glass::UI_PALETTE`) and the backlight (register 0xAD, PWM duty 0..1000,
-//! 0 = off). These rows are base rows of every interface v3 image. Generic over `crate::Bus`: the
+//! 0xC0..0xCD = `crate::glass::UI_PALETTE`) and the backlight (register 0xAD, PWM duty 0..1000, 0 =
+//! off). These rows are base rows of every interface v3 image. Generic over `crate::Bus`: the
 //! firmware passes its EXMC `FpgaBus`, host tests a register mock (mcu/ui/tests/display_mock.rs:
 //! upload sink, palette registers, read-back FIFO).
 use crate::Bus;

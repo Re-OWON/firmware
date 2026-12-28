@@ -2,8 +2,8 @@
 
 use super::*;
 
-/// The O3/O4 arena (scope_core::take::ARENA_BYTES = 16 KB) as the TakeRunner sees it; the storage
-/// is a fw static.
+/// The take arena (scope_core::take::ARENA_BYTES = 16 KB) as the TakeRunner sees it; the storage is
+/// a fw static.
 pub type Arena = [[i16; 2]; ARENA_POINTS];
 
 /// Data the arena's codes can be lent as.

@@ -1,10 +1,10 @@
-//! FPGA read-back of the glass (screenshot source, registers 0x60-0x64): the one read loop of
-//! every screenshot target (`shot` = flash BMP file, `shot_stream` = usb console stream) and of
-//! the SHOT? / PIX? diagnostics (`shot_compare`). Sequence: SETTLE_MS, then per window: start
-//! pixel -> 0x61 (low 16) / 0x62 (bit 16), 0x60 = 1, the 0x64 ready handshake, WINDOW_PIXELS
-//! RGB565 words from 0x63 (row-major, the window start is pixel granular). A window's words stay
-//! in the FPGA until the next 0x60 strobe, so a slow reader only slows the capture. Why the ready
-//! row is never stale after the strobe: README.md.
+//! FPGA read-back of the glass (screenshot source, registers 0x60-0x64): the one read loop of every
+//! screenshot target (`shot` = flash BMP file, `shot_stream` = usb console stream) and of the SHOT?
+//! / PIX? diagnostics (`shot_compare`). Sequence: SETTLE_MS, then per window: start pixel -> 0x61
+//! (low 16) / 0x62 (bit 16), 0x60 = 1, the 0x64 ready handshake, WINDOW_PIXELS RGB565 words from
+//! 0x63 (row-major, the window start is pixel granular). A window's words stay in the FPGA until
+//! the next 0x60 strobe, so a slow reader only slows the capture. Why the ready row is never stale
+//! after the strobe: README.md.
 
 use crate::Bus;
 use crate::glass::{HEIGHT, WIDTH};
@@ -55,14 +55,13 @@ fn wait_ready<W: Waiter + ?Sized>(bus: &mut impl Bus, waiter: &mut W) -> bool {
     true
 }
 
-/// Request the window at pixel `start` (pixel granular), wait for its ready, then hand its words
-/// in order to `reader(waiter, i, word)` (i = 0..WINDOW_PIXELS); `reader` returns false to stop.
-/// A request that a timeout left open ends first: the FPGA ignores a strobe while one is open and
+/// Request the window at pixel `start` (pixel granular), wait for its ready, then hand its words in
+/// order to `reader(waiter, i, word)` (i = 0..WINDOW_PIXELS); `reader` returns false to stop. A
+/// request that a timeout left open ends first: the FPGA ignores a strobe while one is open and
 /// would then give the old window's words (`fpga/hds307s` module `compose`, `accept`).
-/// READY_TIMEOUT_US bounds each 0x64 wait. No kick here: the reader or the caller does it.
-/// A window that reaches past the last pixel goes on with the first pixels of the next picture (the
-/// capture counts picture pixels, `fpga/hds307s` module `compose`, `_screenshot`): valid words, no
-/// overrun.
+/// READY_TIMEOUT_US bounds each 0x64 wait. No kick here: the reader or the caller does it. A window
+/// that reaches past the last pixel goes on with the first pixels of the next picture (the capture
+/// counts picture pixels, `fpga/hds307s` module `compose`, `_screenshot`): valid words, no overrun.
 /// A `start` past the last pixel is ignored by the FPGA and must not be asked for.
 pub fn read_window<W: Waiter + ?Sized>(
     bus: &mut impl Bus,

@@ -1,10 +1,10 @@
 //! Test model of the compositor's trace port, built from fpga/hds307s/compose (not from
 //! `spans::push_lanes`), so the upload tests judge the writer against the port's rules. A
-//! `fpga_model::Behaviour`: the test drives it through `fpga_model::RegFile`
-//! (`SpanPort::bus()`), which checks every access against the row kinds and logs it. Any live
-//! lane write or swap request while a swap is pending is counted in `pending_writes`: the upload
-//! contract is "no write while pending". Test builds only (fpgamap tests; ui tests through the
-//! `span-port-model` feature). The port rules it models are in README.md.
+//! `fpga_model::Behaviour`: the test drives it through `fpga_model::RegFile` (`SpanPort::bus()`),
+//! which checks every access against the row kinds and logs it. Any live lane write or swap request
+//! while a swap is pending is counted in `pending_writes`: the upload contract is "no write while
+//! pending". Test builds only (fpgamap tests; ui tests through the `span-port-model` feature). The
+//! port rules it models are in README.md.
 use crate::regs;
 use scope_core::spans::{EMPTY_WORD, SPAN_COLS, Span};
 

@@ -17,8 +17,8 @@ fn peak_setup() -> Setup {
     panic!("no PEAK timebase at 8K");
 }
 
-/// The levels of the Math measure of two sines of amplitude 50 codes, CH2 `deg` behind CH1,
-/// a period of 4 pairs (8 fine samples per pair, the pair = min / max of them).
+/// The levels of the Math measure of two sines of amplitude 50 codes, CH2 `deg` behind CH1, a
+/// period of 4 pairs (8 fine samples per pair, the pair = min / max of them).
 fn math_levels(deg: f64) -> (Setup, scope_core::meas_stream::SignalLevels) {
     let s = peak_setup();
     let n = s.acq().depth.samples() as usize;

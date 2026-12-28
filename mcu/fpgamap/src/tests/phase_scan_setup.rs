@@ -83,10 +83,10 @@ fn phase_scan_setup_ignores_every_user_field_but_the_bandwidth_limit() {
 /// calibration rows at SCAN_RANGE: both orders of the end points down to a span of 1, the Self-cal
 /// correction (`selfcal::corrected`) of each end, the 20 MHz cell and the centre at its limit in
 /// either sign, the longest trim (CENTRE_STEPS steps of CENTRE_STEP_MILLI, no direction change)
-/// either way. With the correction, the 20 MHz cell and the centre cell all at their top limit
-/// the centre stays at least 0.26 spans of the end points below the DAC's largest code; the trim
-/// of 4 trace codes moves it 0.027 spans. So the clamp of `Offsets::trimmed` to the u16 is never
-/// reached and no word leaves the DAC.
+/// either way. With the correction, the 20 MHz cell and the centre cell all at their top limit the
+/// centre stays at least 0.26 spans of the end points below the DAC's largest code; the trim of 4
+/// trace codes moves it 0.027 spans. So the clamp of `Offsets::trimmed` to the u16 is never reached
+/// and no word leaves the DAC.
 #[test]
 fn centre_trim_stays_within_the_offset_dac() {
     use scope_core::channel::ChannelId;

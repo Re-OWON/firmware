@@ -320,8 +320,8 @@ impl<T: Bus + Burst> StepRun<'_, '_, T> {
 
     /// Pops measure points of `lanes` into their Levels (read 0) or Timing (read 1).
     #[inline(always)]
-    // a call would put the whole `StepRun` in memory for every step
-    // hot per-sample path, part of `TakeRunner::poll`
+    // a call would put the whole `StepRun` in memory for every step hot per-sample path, part of
+    // `TakeRunner::poll`
     #[cfg_attr(target_os = "none", optimize(speed))]
     fn measure_pop(
         &mut self,
@@ -433,8 +433,8 @@ impl<T: Bus + Burst> StepRun<'_, '_, T> {
 
     /// Pops FFT points of `lane` into the arena; read 0 of the levels lane feeds its Levels too.
     #[inline(always)]
-    // a call would put the whole `StepRun` in memory for every step
-    // hot per-sample path, part of `TakeRunner::poll`
+    // a call would put the whole `StepRun` in memory for every step hot per-sample path, part of
+    // `TakeRunner::poll`
     #[cfg_attr(target_os = "none", optimize(speed))]
     fn fft_pop(
         &mut self,
@@ -507,8 +507,8 @@ impl<T: Bus + Burst> StepRun<'_, '_, T> {
     /// Pops the run's decode read (scope_core::take::Config::decode) into the decode job: the
     /// points of one lane, or both channels (`Lane::DecodePairs`) as pairs (CH1[k], CH2[k]).
     #[inline(always)]
-    // a call would put the whole `StepRun` in memory for every step
-    // hot per-sample path, part of `TakeRunner::poll`
+    // a call would put the whole `StepRun` in memory for every step hot per-sample path, part of
+    // `TakeRunner::poll`
     #[cfg_attr(target_os = "none", optimize(speed))]
     fn decode_pop<D: DecodeSink>(
         &mut self,
@@ -548,8 +548,8 @@ impl<T: Bus + Burst> StepRun<'_, '_, T> {
     }
 }
 
-/// What ETS needs of the record of `run`. Not Single, not segmented, not 64K, no XY (a Math read
-/// is a paired read: real-time).
+/// What ETS needs of the record of `run`. Not Single, not segmented, not 64K, no XY (a Math read is
+/// a paired read: real-time).
 #[cfg_attr(target_os = "none", optimize(speed))] // part of the hot `TakeRunner::poll`
 fn ets_run<'a>(
     s: &'a Setup,

@@ -183,10 +183,10 @@ fn feed(
     (hold, states)
 }
 
-/// At INTERP ratios 5, 10, 20, 40 a sine (period 9.7 samples, +-60 codes) of random
-/// phase first draws Sample's frame (bins filling), then locks and draws the shown lanes from the
-/// bin means; the bus log of every ETS read equals Sample's. CH1 + CH2, CH1 alone and CH2 alone
-/// (SINGLE records among them).
+/// At INTERP ratios 5, 10, 20, 40 a sine (period 9.7 samples, +-60 codes) of random phase first
+/// draws Sample's frame (bins filling), then locks and draws the shown lanes from the bin means;
+/// the bus log of every ETS read equals Sample's. CH1 + CH2, CH1 alone and CH2 alone (SINGLE
+/// records among them).
 #[test]
 fn d5_unlocked_frame_is_samples_locked_frame_is_the_bin_means() {
     let sig = |u: f64| 60.0 * (2.0 * core::f64::consts::PI * u / 9.7).sin();
@@ -300,16 +300,16 @@ fn d10a_locked_50mhz_sine_at_125msas_within_2_codes_lanczos_not() {
     );
 }
 
-/// Fast lock by coverage: (a) at ratios 5, 10, 20, 40 a
-/// sine of uniform random phase locks within 40 fed records in at least 99 of 100 seeds (no run of
-/// more than 3 empty bins + the balanced histogram); (b) a 50 MHz sine (+-60 codes) at 125 MSa/s
-/// (ratio 40, CH1 + CH2) drawn at the first locked record (20 seeds, empty bins interpolated, outer
-/// empty bins extrapolated on the line of the two nearest filled bins, placement as d10a), every
-/// column 0..300. Measured on the unit: interior max 4.23 codes, edge columns up to 12.0 (an
-/// extrapolated outer bin carries the unaveraged placement error of one sample per filled bin; the
-/// settled floor of d10a is 1.9). Bound 12.5 codes = below the real-time (Lanczos) frame's 16.68 of
-/// d10a on this signal, so the first locked trace is never worse than Sample's (the outer repeat
-/// drew up to 21 codes flat: worse); the plan named 2 codes.
+/// Fast lock by coverage: (a) at ratios 5, 10, 20, 40 a sine of uniform random phase locks within
+/// 40 fed records in at least 99 of 100 seeds (no run of more than 3 empty bins + the balanced
+/// histogram); (b) a 50 MHz sine (+-60 codes) at 125 MSa/s (ratio 40, CH1 + CH2) drawn at the first
+/// locked record (20 seeds, empty bins interpolated, outer empty bins extrapolated on the line of
+/// the two nearest filled bins, placement as d10a), every column 0..300. Measured on the unit:
+/// interior max 4.23 codes, edge columns up to 12.0 (an extrapolated outer bin carries the
+/// unaveraged placement error of one sample per filled bin; the settled floor of d10a is 1.9).
+/// Bound 12.5 codes = below the real-time (Lanczos) frame's 16.68 of d10a on this signal, so the
+/// first locked trace is never worse than Sample's (the outer repeat drew up to 21 codes flat:
+/// worse); the plan named 2 codes.
 #[test]
 fn lock_by_coverage() {
     let sine = |u: f64| 60.0 * (2.0 * core::f64::consts::PI * u / 9.7).sin();
@@ -491,8 +491,8 @@ fn sine_residual(lane: &[Span; SPAN_COLS], period: f64) -> f64 {
 /// to the nearest code (frontend `sample_path`). DC of the ADC code = -0.41 (the saved runs of both
 /// images give -0.40 and -0.44). Mean over 8 seeds x 20 settled frames, no noise and an ideal ADC
 /// (the saved frames of the unit: 0.37 cut off, 0.51-0.53 nearest). Measured: gain 1024 0.238, cut
-/// off 0.371, nearest 0.413 rows; the read-out of the firmware gives the same three numbers on
-/// the same records.
+/// off 0.371, nearest 0.413 rows; the read-out of the firmware gives the same three numbers on the
+/// same records.
 #[test]
 fn f5ets_residual_comes_from_the_gain_rounding() {
     let (acq, win) = setting(40, BOTH).expect("a CH1 + CH2 ratio 40 setting");

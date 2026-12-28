@@ -67,8 +67,8 @@ fn scope_image_refuses_all_but_v3_of_this_map_rev() {
     }
 }
 
-/// The level qualifier of the edge trigger is there from map 4.2 on; an image this app does not
-/// run on tells nothing.
+/// The level qualifier of the edge trigger is there from map 4.2 on; an image this app does not run
+/// on tells nothing.
 #[test]
 fn the_level_qualifier_is_in_the_image_from_map_4_2() {
     let has = |ready: u16, id: u16, rev: u16| {
@@ -96,8 +96,7 @@ fn the_level_qualifier_is_in_the_image_from_map_4_2() {
 }
 
 /// The write gate (`image::Gated`) behind an image that answers `id` / `rev`, after a reload from
-/// the matching image: `before`
-/// ran on the matching one, the result = the writes of `after`.
+/// the matching image: `before` ran on the matching one, the result = the writes of `after`.
 fn writes_after_reload(
     id: u16,
     rev: u16,
@@ -130,8 +129,8 @@ const OTHER_MAPS: [(u16, u16); 3] = [
 ];
 
 /// The gate over every row address: on another map only the rows of the image message and the
-/// reload trigger are written; a
-/// bus that has not read an image yet is as closed; the matching image gets every write.
+/// reload trigger are written; a bus that has not read an image yet is as closed; the matching
+/// image gets every write.
 #[test]
 fn another_map_gets_only_the_rows_of_the_image_message() {
     struct All(Vec<u8>, Option<[u16; 3]>);
@@ -174,11 +173,9 @@ fn another_map_gets_only_the_rows_of_the_image_message() {
 }
 
 /// The jobs that write without reading the image, on another map after a reload: the trace frame's
-/// clear upload once the setup
-/// is gone, the REF layer, the acquisition start / stop / force, takes and the window, the
-/// generator table, the front end's
-/// DMM row, the capture phase, the progress bar and the sleep row. On the matching image each of
-/// them writes.
+/// clear upload once the setup is gone, the REF layer, the acquisition start / stop / force, takes
+/// and the window, the generator table, the front end's DMM row, the capture phase, the progress
+/// bar and the sleep row. On the matching image each of them writes.
 #[test]
 #[expect(
     clippy::type_complexity,

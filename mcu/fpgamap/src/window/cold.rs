@@ -14,17 +14,15 @@ pub struct ScreenCut {
 
 /// The taken, READY record of lane `ch` (a take of `take_window(display)`, see `screen_take`;
 /// `single` = the record format, `Place`; `record` = the samples of the record,
-/// `scope_core::setup::Partial::samples`) as `points` screen points; the caller releases the
-/// take. The window's win_len points
-/// (`window_points`: INTERP = the MCU interpolation of the PASS source take, as the display draws
-/// it) map to the `points` nearest-left: point k = window point k * win_len / points (a ZIP
-/// window's (max, min) pairs stay in order).
-/// The first `skip` points (`Window::screen_skip`: a running roll record's stale part) and the last
-/// `tail` points (a cut deep record's points after its written part, `Window::screen_cut`) are
-/// popped but not emitted: `emit` gets exactly `points - skip - tail` codes (skip + tail <=
-/// points).
-/// A code is a screen pixel (25 per division, 0 = the centre, the trace position included; as
-/// csv.rs), i.e. one signed byte.
+/// `scope_core::setup::Partial::samples`) as `points` screen points; the caller releases the take.
+/// The window's win_len points (`window_points`: INTERP = the MCU interpolation of the PASS source
+/// take, as the display draws it) map to the `points` nearest-left: point k = window point k *
+/// win_len / points (a ZIP window's (max, min) pairs stay in order). The first `skip` points
+/// (`Window::screen_skip`: a running roll record's stale part) and the last `tail` points (a cut
+/// deep record's points after its written part, `Window::screen_cut`) are popped but not emitted:
+/// `emit` gets exactly `points - skip - tail` codes (skip + tail <= points). A code is a screen
+/// pixel (25 per division, 0 = the centre, the trace position included; as csv.rs), i.e. one signed
+/// byte.
 // Use: SCPI read-out only.
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size

@@ -15,8 +15,8 @@ use scope_core::measure::{CLOCK_HZ, StatsRaw};
 // table must fit u64
 const _: () = assert!(regs::EVENTS_CH[0].mask().checked_mul(CLOCK_HZ as u64 * 1000).is_some());
 
-/// Latch every stats row of both channels at once: events and ticks of one read belong
-/// to one counter window (two rows read apart could otherwise pair two windows).
+/// Latch every stats row of both channels at once: events and ticks of one read belong to one
+/// counter window (two rows read apart could otherwise pair two windows).
 pub fn snap_stats<B: Bus>(bus: &mut B) {
     bus.strobe(regs::CMD_STATS_SNAP);
 }

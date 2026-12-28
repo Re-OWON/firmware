@@ -1,5 +1,5 @@
-//! What only the console's debug commands read from the take runs (feature `debug-cmds`): the
-//! RAW FFT input record (SHADOW FFT .. RAW, SHADOWR?), the extents of the last compare and the REF
+//! What only the console's debug commands read from the take runs (feature `debug-cmds`): the RAW
+//! FFT input record (SHADOW FFT .. RAW, SHADOWR?), the extents of the last compare and the REF
 //! words in the free arena (SHADOW?, SHADOWC?), and whether a console run's result is still the
 //! shown one.
 
@@ -82,8 +82,8 @@ pub struct CompareBufs<'s> {
 impl TakeRunner<'_> {
     /// The ended run's result still belongs to the shown record: its spans are `current`, or it
     /// failed / waited (no record generation kept) while the record stays held (`held`, read only
-    /// then). False while a run is in flight or none ended. The fw take loop keeps a console
-    /// SHADOW run's result while this holds (app take_loop LoopRunner::console).
+    /// then). False while a run is in flight or none ended. The fw take loop keeps a console SHADOW
+    /// run's result while this holds (app take_loop LoopRunner::console).
     pub fn result_current(
         &self,
         setup: Option<&Setup>,

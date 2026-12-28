@@ -19,9 +19,9 @@ pub(crate) fn push_lanes<B: Bus>(bus: &mut B, lane: usize, words: impl Iterator<
     bus.push_all(regs::SPAN_DATA, words);
 }
 
-/// The port writes of one frame (no status check): the 300 words of lane 0, of lane 1 and of
-/// lane 2 in one `push_lanes` chain (the port wraps lane 0 -> 1 -> 2), cmd_span_swap. 902 writes;
-/// the spans are read in place.
+/// The port writes of one frame (no status check): the 300 words of lane 0, of lane 1 and of lane 2
+/// in one `push_lanes` chain (the port wraps lane 0 -> 1 -> 2), cmd_span_swap. 902 writes; the
+/// spans are read in place.
 fn push_frame<B: Bus>(bus: &mut B, frame: &Frame, lane2: &[Span; SPAN_COLS]) {
     let chain = frame[0].iter().chain(&frame[1]).chain(lane2).map(|s| s.port_word());
     push_lanes(bus, 0, chain);
@@ -216,9 +216,8 @@ impl FrameUpload {
         }
     }
 
-    /// Span lane 2 of the running run (Trend). Only right before `finished`
-    /// (Trend draws at the run's end): a frame still owed goes at that `finished` (see the type
-    /// doc).
+    /// Span lane 2 of the running run (Trend). Only right before `finished` (Trend draws at the
+    /// run's end): a frame still owed goes at that `finished` (see the type doc).
     pub fn lane2_mut(&mut self) -> &mut [Span; SPAN_COLS] {
         self.claim_lane2();
         &mut self.lane2
@@ -354,13 +353,13 @@ pub struct ChannelLanes<'a> {
 /// interpolation, as the screen read-out). `part` = the written part of the record
 /// (`Partial::mask`): the window points before the written part of a roll record, and before and
 /// after the written part of a deep record cut by a stop request, stay empty. Sub-sample trigger
-/// alignment (trig_align): an INTERP window (its ratio is 2 or more) is read into a buffer
-/// for both lanes first; the trigger lane (`align.lane`, its edge = `align.edge`) finds the
-/// crossing and is drawn `align.skip` outputs late, the other lane with the same skip. Any other
-/// window starts at the nominal place. Acquisition ETS (scope_core hold_ets.rs): `ets` = the Hold
-/// state and the record's facts. An aligned read hands its source samples and skip to
-/// `Hold::ets_read` and, while ETS is locked, draws the lane from the bin means
-/// (`Hold::ets_points`) instead of the interpolation.
+/// alignment (trig_align): an INTERP window (its ratio is 2 or more) is read into a buffer for both
+/// lanes first; the trigger lane (`align.lane`, its edge = `align.edge`) finds the crossing and is
+/// drawn `align.skip` outputs late, the other lane with the same skip. Any other window starts at
+/// the nominal place. Acquisition ETS (scope_core hold_ets.rs): `ets` = the Hold state and the
+/// record's facts. An aligned read hands its source samples and skip to `Hold::ets_read` and, while
+/// ETS is locked, draws the lane from the bin means (`Hold::ets_points`) instead of the
+/// interpolation.
 // own frame: its buffers and those of `TakeRunner::poll` are above 1 KB together
 #[inline(never)]
 // hot per-sample path, instantiated in fw (fw crate at "z")
@@ -515,8 +514,8 @@ fn aligned_ratio(win: &scope_core::window::Window, count: u16) -> Option<u16> {
     }
 }
 
-/// The phase of one lane of the aligned `read` from its source points `x`. The trigger
-/// lane (`edge` Some) finds the crossing and stores its skip; the other lane takes the stored one.
+/// The phase of one lane of the aligned `read` from its source points `x`. The trigger lane (`edge`
+/// Some) finds the crossing and stores its skip; the other lane takes the stored one.
 #[inline(always)]
 fn lane_phase(
     x: &[i8],
@@ -625,8 +624,8 @@ mod tests {
             lane.iter().map(|s| s.port_word()).collect()
         }
 
-        /// The port model behind the recording register file: its log holds every access
-        /// ('w' | 'r', row, value).
+        /// The port model behind the recording register file: its log holds every access ('w' |
+        /// 'r', row, value).
         type Port = RegFile<SpanPort>;
 
         fn clean(p: &SpanPort) {
@@ -932,8 +931,8 @@ mod tests {
             (0..2).all(|lane| p.front(lane).iter().all(|&w| w == EMPTY_WORD))
         }
 
-        /// The clear of a setup that is gone (`clear_owed`, `pass`): the bus refuses it twice
-        /// (swap pending), and it goes up at the first pass after the swap is taken, not twice.
+        /// The clear of a setup that is gone (`clear_owed`, `pass`): the bus refuses it twice (swap
+        /// pending), and it goes up at the first pass after the swap is taken, not twice.
         #[test]
         fn clear_owed_is_retried_until_the_bus_takes_it() {
             let (mut p, mut f) = pending_port(&random_spans(31));
@@ -1003,8 +1002,8 @@ mod tests {
         /// whether a clear reached the front.
         #[test]
         fn clear_owed_table() {
-            // (state, has_setup, ran, front cleared after the swap is taken)
-            // fresh: nothing was ever up; had_setup false, clear_owed false
+            // (state, has_setup, ran, front cleared after the swap is taken) fresh: nothing was
+            // ever up; had_setup false, clear_owed false
             let mut p = SpanPort::bus();
             let mut f = FrameUpload::new();
             let r = f.pass(&mut p, false);
@@ -1102,8 +1101,8 @@ mod tests {
     }
 }
 
-/// Span lane 2 against the port model (span_port.rs, from regmap_v3 row
-/// 0x68 / compose lane wrap) and the Math read's lane split.
+/// Span lane 2 against the port model (span_port.rs, from regmap_v3 row 0x68 / compose lane wrap)
+/// and the Math read's lane split.
 #[cfg(test)]
 mod lane2_tests {
     use super::*;
@@ -1269,11 +1268,11 @@ mod lane2_tests {
 
     /// Sub-sample trigger alignment (trig_align) on the display reads: a 20 MHz sine on each
     /// channel, whose level crossing lies `early` samples before the trigger sample. The trigger
-    /// lane stores the skip of its own crossing (nominal - round(early * ratio) + 1) and
-    /// the other lane takes it. With both channels in phase both lanes draw the same spans; with
-    /// two phases the skip follows the trigger lane (a read that took the other lane draws a
-    /// trace that jitters with the trigger channel). display_math draws CH1 / CH2 as the plain
-    /// read does and stores the same skip; no crossing (flat record) = the nominal read (no edge).
+    /// lane stores the skip of its own crossing (nominal - round(early * ratio) + 1) and the other
+    /// lane takes it. With both channels in phase both lanes draw the same spans; with two phases
+    /// the skip follows the trigger lane (a read that took the other lane draws a trace that
+    /// jitters with the trigger channel). display_math draws CH1 / CH2 as the plain read does and
+    /// stores the same skip; no crossing (flat record) = the nominal read (no edge).
     #[test]
     fn aligned_reads_follow_the_trigger_lanes_skip() {
         use scope_core::chan_math::Op;
@@ -1547,8 +1546,8 @@ mod lane2_tests {
     }
 
     /// A 5 ns/div edge recorded on a unit (CH1 = S 1, GEN PULS 100 kHz RISE=20, INTERP ratio 40,
-    /// column c = points c - 1 and c): the drawn point of columns 0..300 (the
-    /// code shared by the spans of columns c and c + 1), codes.
+    /// column c = points c - 1 and c): the drawn point of columns 0..300 (the code shared by the
+    /// spans of columns c and c + 1), codes.
     #[rustfmt::skip]
     const UNIT_EDGE: [i8; 300] = [
         -50, -50, -50, -50, -50, -50, -50, -50, -50, -50, -50, -50, -50, -50, -50, -50, -49, -49, -49, -49, -49, -49, -49, -49, -49, -49, -49, -49,
@@ -1592,8 +1591,8 @@ mod lane2_tests {
     }
 
     /// Drawn point `i` of an INTERP window read from the source samples `x(k)` (k = the read's pop
-    /// index): point n lies (n - win_len / 2) / r samples after the trigger sample, source index
-    /// 3 + SPARE + half_span; the 8 taps of phase floor(16 k / r), rounded half up.
+    /// index): point n lies (n - win_len / 2) / r samples after the trigger sample, source index 3
+    /// + SPARE + half_span; the 8 taps of phase floor(16 k / r), rounded half up.
     fn interp_point(win: &Window, ratio: u16, i: i32, x: &dyn Fn(i32) -> i32) -> i32 {
         use scope_core::interp::{COEF, TAPS};
         let r = i32::from(ratio);
@@ -1667,10 +1666,10 @@ mod lane2_tests {
         }
     }
 
-    /// CH1, CH2 and their sum for PASS, ZIP and INTERP windows, every column as
-    /// `expected_lane` / `expected_math` computes it from the input samples. The Math read draws
-    /// the lanes as the read without Math does, also with a position and a scale on CH2, whose
-    /// trace is the one of its own ChanY.
+    /// CH1, CH2 and their sum for PASS, ZIP and INTERP windows, every column as `expected_lane` /
+    /// `expected_math` computes it from the input samples. The Math read draws the lanes as the
+    /// read without Math does, also with a position and a scale on CH2, whose trace is the one of
+    /// its own ChanY.
     #[test]
     fn display_math_draws_both_lanes_and_their_sum() {
         use scope_core::chan_math::{Lane, Math, Op};
@@ -1789,14 +1788,14 @@ mod lane2_tests {
             - d.iter().map(|s| i32::from(s.bottom)).min().unwrap()
     }
 
-    /// Math = LPF1 of a sine record (amplitude 60 codes, period 11 samples at Fs/22, 200 at
-    /// Fs/399: about twice the cutoff; INTERP 100) in one ZIP, one PASS and one INTERP time base
-    /// (4K, Sample). Right of column 30 the Math lane's peak-to-peak / CH1's = the single-pole |H|
-    /// at the sine's frequency within +-10 % (the filter runs per record sample, so its cutoff is
-    /// the promised fraction of the sample rate in every window mode). The left 30 columns are
-    /// within 2 codes of a reference IIR (f64) run from the record start and drawn the same way
-    /// (the display window's samples; ZIP = a PASS window of its span), so the read's lead hides
-    /// the filter's start.
+    /// Math = LPF1 of a sine record (amplitude 60 codes, period 11 samples at Fs/22, 200 at Fs/399:
+    /// about twice the cutoff; INTERP 100) in one ZIP, one PASS and one INTERP time base (4K,
+    /// Sample). Right of column 30 the Math lane's peak-to-peak / CH1's = the single-pole |H| at
+    /// the sine's frequency within +-10 % (the filter runs per record sample, so its cutoff is the
+    /// promised fraction of the sample rate in every window mode). The left 30 columns are within 2
+    /// codes of a reference IIR (f64) run from the record start and drawn the same way (the display
+    /// window's samples; ZIP = a PASS window of its span), so the read's lead hides the filter's
+    /// start.
     #[test]
     fn lpf_math_lane_ripple_is_the_single_pole_gain() {
         use crate::window;
@@ -1896,8 +1895,8 @@ mod lane2_tests {
     /// The burst read of `display_math` (two chunk slots, halves drawn during the bursts) draws
     /// every lane as `expected_lane` / `expected_math` computes it from the samples and pops
     /// `count` words: PASS and ZIP windows of every timebase, the three ops at equal and unequal
-    /// V/div (one point's code: `Math::code`, proven over every code pair in chan_math), full
-    /// and odd / short pop counts.
+    /// V/div (one point's code: `Math::code`, proven over every code pair in chan_math), full and
+    /// odd / short pop counts.
     #[test]
     fn display_math_bursts_draw_every_lane_from_the_samples() {
         use scope_core::chan_math::{Lane, Math, Op};

@@ -26,8 +26,7 @@ fn a_zone(k: u8) -> impl Fn(u8) -> bool {
 #[test]
 fn phase_search_unit_eye() {
     // device eye scan: CH1 fails -4..0 (= 60..64), CH2 fails at 32 -> runs 1..31 (after lane a's
-    // zone) and 33..59
-    // -> centre of 1..31.
+    // zone) and 33..59 -> centre of 1..31.
     let mut order = Vec::new();
     let mut bad = zones(a_zone(0), |p| p == 32);
     let got = phase::search(|p| {
@@ -75,8 +74,7 @@ fn phase_search_names_a_lane_from_one_zone() {
             "a only, offset {k}"
         );
         // only lane b's zone visible (at 20, 1 phase wide): the run that ends at it (21..19
-        // wrapped, 63 steps), the
-        // run is the only one; centre = start 21 + 31
+        // wrapped, 63 steps), the run is the only one; centre = start 21 + 31
         assert_eq!(
             phase::search(zones(|_| false, |p| p == sh(20))),
             phase::Scan::Centre(sh(52)),
@@ -133,8 +131,7 @@ fn phase_search_both_lane_phases_beside_a_one_lane_zone() {
 
 #[test]
 fn phase_search_without_a_named_lane_takes_the_longest_run() {
-    // every bad phase bad on both lanes, or none bad: the longest run
-    // run 33..31 wraps through 0
+    // every bad phase bad on both lanes, or none bad: the longest run run 33..31 wraps through 0
     assert_eq!(phase::search(|p| [p == 32; 2]), phase::Scan::Centre(0));
     // run 21..9 (53 long)
     assert_eq!(phase::search(|p| [(10..=20).contains(&p); 2]), phase::Scan::Centre(47));

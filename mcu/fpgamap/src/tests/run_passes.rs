@@ -3,9 +3,9 @@ use super::*;
 use scope_core::timebase::Tb;
 
 /// Roll display loop = take / pops / release per pass with the fw's own step writes
-/// (take::write_step); 5 passes (measure on) write CMD_TAKE and CMD_RELEASE once each per pass
-/// (one record per run), CMD_REWINDOW for every further FIFO read, and never CMD_ARM (ARM only in
-/// start / resume).
+/// (take::write_step); 5 passes (measure on) write CMD_TAKE and CMD_RELEASE once each per pass (one
+/// record per run), CMD_REWINDOW for every further FIFO read, and never CMD_ARM (ARM only in start
+/// / resume).
 #[test]
 fn roll_display_passes_never_arm() {
     use crate::take;
@@ -61,10 +61,8 @@ fn roll_display_passes_never_arm() {
 
 ///  (unit NORMAL, one Force -> 'READY timeout', no measure): one take run (measure on, CH2
 /// only, 4K) with exactly one record finishing after its first step (the Force while the display
-/// take waits) reaches
-/// Done with one CMD_TAKE and one CMD_RELEASE. The old plan (a CMD_TAKE + CMD_RELEASE per read)
-/// waited at the measure
-/// take's READY for a second record.
+/// take waits) reaches Done with one CMD_TAKE and one CMD_RELEASE. The old plan (a CMD_TAKE +
+/// CMD_RELEASE per read) waited at the measure take's READY for a second record.
 #[test]
 fn one_record_feeds_the_whole_run() {
     // Points: the display window and the measurement's 4000. DUAL: the ZIP window of 600 points, a
@@ -153,8 +151,8 @@ fn whole_run(tb: Tb, single: bool, words: u32) {
 
 ///  (b27_trig log: NORMAL idle, 'failed' +1 every 3 s, last 'READY timeout'): with no record (no
 /// trigger event) the run's CMD_TAKE never gets READY; in Normal that deadline is 'waiting', in
-/// Auto / Single a
-/// failure; a deadline at a re-window's READY (a claimed record) is a failure in every sweep.
+/// Auto / Single a failure; a deadline at a re-window's READY (a claimed record) is a failure in
+/// every sweep.
 #[test]
 fn normal_wait_without_trigger_is_waiting() {
     use crate::take;

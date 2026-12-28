@@ -92,9 +92,8 @@ fn draw_aligned(
     (out, b)
 }
 
-/// PASS window of 300 points: column k holds point k and is joined to point
-/// k - 1 before it. `point(k)` = None: no sample, the column stays empty and nothing is joined to
-/// it.
+/// PASS window of 300 points: column k holds point k and is joined to point k - 1 before it.
+/// `point(k)` = None: no sample, the column stays empty and nothing is joined to it.
 fn joined(point: impl Fn(usize) -> Option<i8>) -> [Span; SPAN_COLS] {
     std::array::from_fn(|k| match (point(k), k.checked_sub(1).and_then(&point)) {
         (Some(p), Some(q)) => Span { top: p.max(q), bottom: p.min(q) },
@@ -435,8 +434,7 @@ fn record_stopped_shortly_after_its_trigger() {
 }
 
 /// An edge that rises by `slope` codes per sample and crosses code 0 half a sample before the
-/// trigger sample, held at
-/// +-100 far from it.
+/// trigger sample, held at +-100 far from it.
 fn edge_at(trigger: usize, n: usize, slope: i32) -> Vec<i8> {
     (0..n as i32)
         .map(|k| ((k - trigger as i32) * slope + slope / 2).clamp(-100, 100) as i8)
@@ -463,9 +461,9 @@ fn check_line(what: &str, lane: &[Span; SPAN_COLS], cross: f64, slope: f64) {
 }
 
 /// The line through the middles of the columns 100 ..= 200 (least squares): the column where it
-/// crosses code 0 and its codes per column. The rounding of the points averages out, so this sees
-/// a shift of the whole trace by one column, which the tolerance of `check_line` (1.5 codes =
-/// several columns on a slope of 0.4) does not.
+/// crosses code 0 and its codes per column. The rounding of the points averages out, so this sees a
+/// shift of the whole trace by one column, which the tolerance of `check_line` (1.5 codes = several
+/// columns on a slope of 0.4) does not.
 fn fitted_line(lane: &[Span; SPAN_COLS]) -> (f64, f64) {
     let (n, xs): (f64, Vec<f64>) = (101.0, (100..=200).map(f64::from).collect());
     let ys: Vec<f64> = (100..=200).map(|k| middle(&lane[k])).collect();
@@ -1252,8 +1250,8 @@ fn columns_between_samples_of_the_record_are_drawn_and_no_others() {
 }
 
 /// The next eighth of a sample moves the crossing by ratio / 8 columns (to the rounding and a
-/// column of the skip): the place of the case before (`prev`, None after a case not placed) and
-/// the one now.
+/// column of the skip): the place of the case before (`prev`, None after a case not placed) and the
+/// one now.
 fn place_moves_by_an_eighth(prev: &mut Option<i32>, place: i32, ratio: u16, what: &str) {
     if let Some(before) = prev.replace(place) {
         let step = (place - before).rem_euclid(i32::from(ratio));

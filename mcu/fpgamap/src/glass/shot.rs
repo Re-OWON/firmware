@@ -142,8 +142,8 @@ impl Shot {
         }
     }
 
-    /// Build cluster `n` of the file in `out` (bytes past FILE_BYTES = 0). A window
-    /// whose 0x64 wait times out (READY_TIMEOUT_US) fails the shot.
+    /// Build cluster `n` of the file in `out` (bytes past FILE_BYTES = 0). A window whose 0x64 wait
+    /// times out (READY_TIMEOUT_US) fails the shot.
     pub fn fill(
         &mut self,
         bus: &mut impl Bus,

@@ -130,8 +130,7 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<List> {
 
 /// The PEAK lists come from the fw's own start (Setup peak): PEAK row, reload 2 x 250 - 1, and
 /// centre_peak_zip's display window starts half its 3000-sample span before the trigger (win_offset
-/// -1500), the
-/// PASS take 500 samples before it.
+/// -1500), the PASS take 500 samples before it.
 #[test]
 fn v3stim_peak_lists() {
     let all = v3stim_scenarios(crate::test_record::TABLE);

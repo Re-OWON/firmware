@@ -2,8 +2,8 @@
 //! spans under the key and an end line, as ASCII lines; the host turns them into a picture
 //! (mcu/host `uirender --frame`). No LCD read-back, no flash: the firmware re-renders the bands
 //! (`draw_screen`) into its band buffer and formats them here. The encoder is here (no_std, no
-//! allocation); the host decoder and `Collector` are in the crate `dump-collect`. The line
-//! formats (`F`, `S`, `FRAME end`, `FRAME abort`) are in README.md.
+//! allocation); the host decoder and `Collector` are in the crate `dump-collect`. The line formats
+//! (`F`, `S`, `FRAME end`, `FRAME abort`) are in README.md.
 
 use scope_core::spans::{SPAN_COLS, Span};
 
