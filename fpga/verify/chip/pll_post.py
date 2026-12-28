@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Per-seed check after routing: the PLL rules and the static timing of the decoded bitstream (cwd =
-hds307s/; run by the seed flow and the packaging). Usage: pll_post.py RUN_DIR NAME META (META =
-eg4x20_meta.json of the run's chip database). Reads the decode, hds.v, dec.sdf and fpga.bin of
+hds307s/; run by the seed flow and the packaging). Usage: pll_post.py RUN_DIR NAME META [restore]
+(META = eg4x20_meta.json of the run's chip database; restore = the clock list of the restore image). Reads the decode, hds.v, dec.sdf and fpga.bin of
 RUN_DIR; writes sta.txt, sta.tsv, sta_r.tsv, newfail.txt, sta_domains.json, sta_loads.json,
 gclk_through.txt, hds_thru.v there. The rules decide and need no reference design; one that is there
 is compared too, and a difference fails. Last line "PLL_POST PASS <name>" (exit 0): every rule ran,
@@ -26,12 +26,6 @@ import pll_ref_cmp  # noqa: E402
 from hds307s import clock_table  # noqa: E402  (stdlib only)
 
 TIMING = "toolchain/nextpnr_eg4"
-# PLL cell -> (output number, MHz of the analysis, short clock name) of every output with a load,
-# from the clock table of the source (the core clock at its sign-off period)
-OUTS = {}
-for pll_, k_, net_, mhz_ in clock_table.PLL_CLOCKS:
-    OUTS.setdefault("%s.%s" % (clock_table.HIER, pll_), []).append(
-        (k_, "%.6g" % clock_table.analysis_mhz(net_, mhz_), clock_table.short_name(net_)))
 # the only site where the vendor tool builds DYNCFG
 DYNCFG_BELS = ("X0Y0/PLL",)
 PAD_T7_NET = "pad_iol4_t_x20y71_1_di"        # decoded net of the oscillator pad
@@ -40,6 +34,16 @@ CTL_PINS = r"(daddr_\d|di_\d|dclk|dcs|dwe|stdby|psclk|psclksel_\d|psdown|psstep|
 
 # ---- rules: each prints its lines, counts its failures in the report and returns how many things
 # it judged; None or 0 means that it did not run, which fails the seed (run_rules)
+
+def pll_outputs(clocks):
+    """PLL cell -> (output number, MHz of the analysis, short clock name) of every output with a load,
+    from a clock list of the source (the core clock at its sign-off period)"""
+    outs = {}
+    for pll, k, net, mhz in clocks:
+        outs.setdefault("%s.%s" % (clock_table.HIER, pll), []).append(
+            (k, "%.6g" % clock_table.analysis_mhz(net, mhz), clock_table.short_name(net)))
+    return outs
+
 
 def pad_fault(run, pll):
     """why the vendor tool does not route this pad reference into refclk_11, "" if it does: a global
@@ -164,10 +168,10 @@ def pll_reference(run, report):
 
 def plls_placed(run, report):
     """every PLL of the clock table is in the routed design"""
-    for name in OUTS:
+    for name in run.outs:
         if name not in run.plls:
             report.fail("PLL FAIL %s: not in this image" % name)
-    return len(OUTS)
+    return len(run.outs)
 
 
 def pll_sites(run, report):
@@ -228,9 +232,9 @@ def outputs_constrained(run, report):
     """every PLL output with a load is in the clock table, else its clock would be untimed"""
     for name, pll in sorted(run.plls.items()):
         loaded = [i for i, b in enumerate(pll.cell["connections"].get("clkc", [])) if run.users.get(b)]
-        listed = [o[0] for o in OUTS.get(name, ())]
-        if name not in OUTS or set(loaded) - set(listed):
-            report.fail("PNR VOID: routed PLL %s loaded clkc %s, OUTS lists %s: unconstrained clock" % (name, loaded, listed))
+        listed = [o[0] for o in run.outs.get(name, ())]
+        if name not in run.outs or set(loaded) - set(listed):
+            report.fail("PNR VOID: routed PLL %s loaded clkc %s, the clock table lists %s: unconstrained clock" % (name, loaded, listed))
     return len(run.plls)
 
 
@@ -251,7 +255,7 @@ def pll_clocks(run, report, clocks):
     decoded = json.load(open(path if os.path.exists(path) else "toolchain/data/net_names.json"))
     kinds = noreg_loads.load_kinds(run.cells)
     skipped = []
-    for inst, outs in OUTS.items():
+    for inst, outs in run.outs.items():
         if inst not in run.plls:
             continue                         # failed in plls_placed
         pll = run.plls[inst]
@@ -385,19 +389,25 @@ def run_step(step, run, report):
 
 
 def main():
-    if len(sys.argv) != 4:
-        print("usage: pll_post.py RUN_DIR NAME META")
+    restore = sys.argv[4:] == ["restore"]
+    if len(sys.argv) != 4 and not restore:
+        print("usage: pll_post.py RUN_DIR NAME META [restore]")
         sys.exit(2)
-    path, name, meta = sys.argv[1:]
+    path, name, meta = sys.argv[1:4]
     report = Report()
     report.line("pll_post: start")           # the boundary to the caller's part of a log
     try:
         run = Run(path, meta)
+        run.outs = pll_outputs(clock_table.RESTORE_PLL_CLOCKS if restore else clock_table.PLL_CLOCKS)
     except (Void, OSError, ValueError, LookupError) as e:
         report.fail("PNR VOID: run %s: %s" % (path, e))
         report.line("PLL_POST FAILED %s: no rule ran" % name)
         sys.exit(1)
-    not_run = [rule.__name__ for rule in RULES if not run_step(rule, run, report)]
+    judged = {rule.__name__: run_step(rule, run, report) for rule in RULES}
+    if restore and judged.get("io_register_clocks") == 0:
+        report.line("IOCLK check not asked of the restore image: it has no clocked pad register")
+        del judged["io_register_clocks"]
+    not_run = [rule for rule, count in judged.items() if not count]
     run_step(pll_ref_cmp.compare, run, report)
     if not_run or report.failures:
         report.line("PLL_POST FAILED %s: %d failures, rules that did not run: %s" % (name, report.failures, ", ".join(not_run) or "none"))

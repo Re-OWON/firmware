@@ -23,6 +23,7 @@ KIND = {"EG_PHY_BRAM": "BRAM", "EG_PHY_FIFO": "BRAM", "EG_PHY_BRAM32K": "BRAM32K
         "EG_PHY_PAD": "PAD", "IOB": "PAD"}
 # decoded terms the cell never asked for are checked too
 TWO_WAY = ("BRAM", "BRAM32K", "MULT")
+BLOCK_RAM = ("BRAM", "BRAM32K")
 BEL = re.compile(r"X(\d+)Y(\d+)/(\w+)$")
 PROP = re.compile(r"PROPERTY\((\w+)\.(\w+),(\w+)\)$")
 SELE = re.compile(r"SELECTOR\(PLL,(\w+),(\d+)\)$")
@@ -98,8 +99,12 @@ class Decoded:
         self.iol = set()
         # (x, y) -> (block, "RID"|"WID") -> bits
         self.ids = collections.defaultdict(lambda: collections.defaultdict(set))
+        # (x, y) of the block RAM tiles: the decode names a tile only when a bit of it is set
+        self.emb = set()
         for tile in decoded.values():
             xy = (tile["x"], tile["y"])
+            if tile.get("type", "").startswith("emb"):
+                self.emb.add(xy)
             if tile.get("type", "").startswith("iol"):
                 self.iol.add(xy)
             for t in tile.get("terms", []):
@@ -368,7 +373,11 @@ def check_init(synth, routed, dec, blocks, out):
         out.append("FAIL BRAMINIT: decoded block t0_id%03d belongs to no block RAM cell with INIT parameters%s" % (
             i, (" (id of %s, which has none)" % owned[i]) if i in owned else ""))
     if st["cells"] == 0:
-        out.append("FAIL BRAMINIT: 0 block RAM cells compared")
+        # right only for an image that has no block RAM anywhere
+        cells = [any(KIND.get(c.get("type")) in BLOCK_RAM for _, c in cells_of(netlist)) for netlist in (synth, routed)]
+        held = [name for name, there in zip(("synth.json", "routed.json", "the decoded bits"), (*cells, dec.emb or blocks)) if there]
+        if held:
+            out.append("FAIL BRAMINIT: 0 block RAM cells compared, but block RAM in %s" % ", ".join(held))
     return st
 
 
@@ -545,6 +554,21 @@ def bitless_cases():
     ]
 
 
+def no_bram_cases(synth, routed, dec):
+    """Netlists without a block RAM cell: [(label, data, every failure line of part (c))]."""
+    synth, routed = copy.deepcopy((synth, routed))
+    for netlist in (synth, routed):
+        cells = netlist["modules"]["top"]["cells"]
+        for n in [n for n, c in cells.items() if KIND.get(c["type"]) in BLOCK_RAM]:
+            del cells[n]
+    bare = {n: t for n, t in dec.items() if not t["type"].startswith("emb")}
+    return [
+        ("no block RAM in the netlists and in the bits", (synth, routed, bare, {}), []),
+        ("damage: block RAM in the decoded bits only", (synth, routed, dec, {}),
+         ["FAIL BRAMINIT: 0 block RAM cells compared, but block RAM in the decoded bits"]),
+    ]
+
+
 def selftest():
     synth, routed, dec, blocks, rids = fixture()
     res = []
@@ -693,18 +717,12 @@ def selftest():
     case("damage: no block directory given (0 cells compared)", (synth, routed, dec, None), False)
     case("damage: empty block directory", (synth, routed, dec, {}), False)
 
-    def no_bram(sy, ro, de, bl):
-        for s_ in (sy, ro):
-            cs = s_["modules"]["top"]["cells"]
-            for n in [n for n, c in cs.items() if c["type"] in ("EG_PHY_BRAM", "EG_PHY_BRAM32K")]:
-                del cs[n]
-        bl.clear()
-    d = mut(no_bram)
-    out = []
-    check_init(d[0], d[1], Decoded(d[2]), d[3], out)
-    case("damage: netlist without block RAM cells (0 cells compared, no other finding)", d, False)
-    print("    0 cells compared reported alone: %s" % (out == ["FAIL BRAMINIT: 0 block RAM cells compared"]))
-    res.append(out == ["FAIL BRAMINIT: 0 block RAM cells compared"])
+    for label, data, lines in no_bram_cases(synth, routed, dec):
+        out = []
+        check_init(data[0], data[1], Decoded(data[2]), data[3], out)
+        case(label, data, not lines)
+        print("    lines of part (c) as expected: %s" % (out == lines))
+        res.append(out == lines)
     ok = all(res)
     print("NET_TERMS_CHECK SELFTEST %s (%d cases)" % ("PASS" if ok else "FAIL", len(res)))
     return ok

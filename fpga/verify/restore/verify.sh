@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Restore chip on its pins (docs/43-top.md, "Restore image"): bus rows, reload trigger, LCD scan,
+# fixed pin levels. Damages that must be caught: damages.tsv; checks per undamaged run: checks.tsv.
+# Writes one frame of the LCD pins to fpga/build/verify_restore/frame.txt (README.md). Exit 0 only
+# when the last line is `VERDICT restore PASS ...` (format: fpga/verify/README.md). Run from the
+# directory that holds fpga/ and toolchain/:
+#   AMARANTH_PY=<python with amaranth> bash fpga/verify/restore/verify.sh
+set -e
+B=restore; O=fpga/build/verify_$B; V=fpga/verify/$B; mkdir -p $O/full $O/synth
+. fpga/verify/lib.sh; . fpga/verify/damage.sh
+python3 -I fpga/verify/check_names.py $V/damages.tsv main $V/tb_$B.v
+export HDS_BUILD=C0DE   # the build word; the testbench reads it back
+(cd fpga && $PY verify/restore/mk_restore_vh.py "$ABS/$O/full")
+dut() { (cd "$2" && env HDS_IMAGE=restore $PY -m hds307s.emit chip "$ABS/$3"); }
+sim() {
+  local VVP_ARGS=
+  [ "$3" != good_main ] || VVP_ARGS="+frame=$ABS/$O/frame.txt"
+  run_tb $V/tb_$B.v "$3" "$2/chip.v" "-s tb -I $2"
+}
+good main; SOK=$OK; SBAD=$BAD
+damages
+cp $O/good_main/chip.v $O/synth/hds307s_fpga.v
+synth $O/synth hds307s_fpga
+simok "$SOK" "$SBAD" && [ "$DMG_OK" = 1 ] && R=PASS || R=FAIL
+verdict $R "sim=$SOK/$SBAD dmg=$DMG"

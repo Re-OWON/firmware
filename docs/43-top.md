@@ -130,6 +130,27 @@ CH1's bad stretch, not the longer one (`mcu/fpgamap/src/phase.rs`).
 - Every used primitive input is driven: the chip reads an open input as 1 (the OPEN-1 rule: docs/GLOSSARY.md, headers of `clocks.py` and `pads.py`).
 - The unit image (`HDS_IMAGE=unit`) is the product image plus the test bank (docs/44).
 
+## Restore image: `fpga/hds307s/restore.py`
+
+`HDS_IMAGE=restore` emits a second, small chip with the same module name and pins. It has no
+oscilloscope core, no PLL0 and no register facade, and shows its picture without any bus access.
+
+- Clocks: PLL3 with the parameters of the product image; its 125 MHz output has no load. `lcd`
+  leaves its reset 2048 reference clocks after the lock. `clock_table.py` has its own clock list
+  (`RESTORE_PLL_CLOCKS`), written to `clocks.sdc`.
+- Reads: 0xBE = image ID, 0x04 = `RESTORE_MAP_REV` (major 0 = no facade rows), 0x06 = build word,
+  0x49 = 1 while PLL3 is locked, every other address 0. The data pads are driven only while NE0 and
+  NOE are low. No clock takes part in a read.
+- Writes: only the reload trigger 0xBE (`multiboot.py`, as in the product image).
+- LCD: the scan of `compose.py`; lcd_18 rises after `LCD_ON_DELAY` pixel clocks, the backlight pin
+  goes high for good at the first frame start after that.
+- Picture: RESTORE MODE and FPGA IMAGE BROKEN, centred, white on black, capitals 20 pixels high.
+  `fpga/tools/gen_restore_text.py` draws both lines with the device font `mcu/ui/faces/H1_M.txt`
+  into the bitmap `restore_text.py`; LUTs hold it, one bit = 2 x 2 pixels. After a change
+  of the font or the text run the script again; the bench compares the pins with the font.
+- Every other output pin has a fixed level from the table `LEVELS`. `emit.py` refuses an emitted
+  chip whose constant output pins are not exactly the pins of that table.
+
 ## 3. Verification: `fpga/verify/chip/verify.sh`
 `tb_chip.v` on the emitted chip (PLL model clocks, GD32 bus timing at the pads, writes by v3 name via `mk_map_vh.py`):
 `fpga_ready` reads 1, `image_id` reads the image ID (bits 13/14 differ at the pads: the swap is visible), `RELOAD_KEY` twice + release -> one
