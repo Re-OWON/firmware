@@ -319,35 +319,27 @@ pub(crate) fn list_act(hw: &mut Hw, w: &mut Work<'_>, ms: u32, a: ui::menu::Act)
         ui.redraw.request();
         return;
     }
-    // None = the jump key; every other act is not a list act (the dispatcher passes all acts)
-    let step = match a {
-        Act::ListUp => Some(Move::Up),
-        Act::ListDown => Some(Move::Down),
-        Act::ListPageUp => Some(Move::PageUp),
-        Act::ListPageDown => Some(Move::PageDown),
-        Act::ListJump => None,
+    let cursor = ui.menu.list_cursor();
+    let Some(p) = acq.decode.page() else { return };
+    let to = match a {
+        Act::ListUp => cursor.moved(Move::Up, p.total),
+        Act::ListDown => cursor.moved(Move::Down, p.total),
+        Act::ListPageUp => cursor.moved(Move::PageUp, p.total),
+        Act::ListPageDown => cursor.moved(Move::PageDown, p.total),
+        Act::ListNextFault => cursor.next_fault(&p),
+        Act::ListJump => {
+            if let Some(sample) = cursor.entry(p.first, p.entries).map(|e| p.offset + e.start) {
+                // a running record restarts: the page of a capture phase scan first
+                let mut page = ScanPage::new(&mut ui.sweep, ui.frame, &mut hw.dma, hw.clock);
+                let (app, mut ports) = acq.app_view_paged(&mut hw.fpga, &mut page);
+                let _ = app.list_jump(&mut ports, sample); // the redraw below shows the live screen
+            }
+            cursor
+        }
+        // the dispatcher passes all acts
         _ => return,
     };
-    let cursor = ui.menu.list_cursor();
-    let Some((total, jump)) = acq
-        .decode
-        .page()
-        .map(|p| (p.total, cursor.entry(p.first, p.entries).map(|e| p.offset + e.start)))
-    else {
-        return;
-    };
-    match (step, jump) {
-        (Some(step), _) => {
-            ui.menu.set_inputs(ui.menu.inputs().with_list_cursor(cursor.moved(step, total)));
-        }
-        (None, Some(sample)) => {
-            // a running record restarts: the page of a capture phase scan first
-            let mut page = ScanPage::new(&mut ui.sweep, ui.frame, &mut hw.dma, hw.clock);
-            let (app, mut ports) = acq.app_view_paged(&mut hw.fpga, &mut page);
-            let _ = app.list_jump(&mut ports, sample); // the redraw below shows the live screen
-        }
-        (None, None) => {}
-    }
+    ui.menu.set_inputs(ui.menu.inputs().with_list_cursor(to));
     ui.redraw.request();
 }
 

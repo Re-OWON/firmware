@@ -254,8 +254,10 @@ enum ListMode {
     /// window's first sample.
     Bus { floor: u16 },
     /// Event list page `page`; `seen` = entries the paged decode produced so far, all pages
-    /// (saturating): the event list total once the decode is done.
-    Paged { page: u8, seen: u16 },
+    /// (saturating): the event list total once the decode is done; `faults` = those with a fault,
+    /// `next` = the first of them after this page, else the first of the record (only listed ones:
+    /// `decode::table::PAGES`).
+    Paged { page: u8, seen: u16, faults: u16, next: Option<u16> },
 }
 
 impl Default for EntryList {
@@ -309,7 +311,7 @@ impl EntryList {
     pub fn clear_paged(&mut self, page: Option<u8>) {
         self.clear();
         if let Some(page) = page {
-            self.mode = ListMode::Paged { page, seen: 0 };
+            self.mode = ListMode::Paged { page, seen: 0, faults: 0, next: None };
         }
     }
 
@@ -331,6 +333,23 @@ impl EntryList {
         match self.mode {
             ListMode::Paged { seen, .. } => seen,
             ListMode::Bus { .. } => 0,
+        }
+    }
+
+    /// Entries with a fault the paged decode produced so far, on every page (0 when not paged).
+    pub fn faults(&self) -> u16 {
+        match self.mode {
+            ListMode::Paged { faults, .. } => faults,
+            ListMode::Bus { .. } => 0,
+        }
+    }
+
+    /// Number of the first entry with a fault after this page, else of the record's first one
+    /// (None = no such entry, or not paged).
+    pub fn next_fault(&self) -> Option<u16> {
+        match self.mode {
+            ListMode::Paged { next, .. } => next,
+            ListMode::Bus { .. } => None,
         }
     }
 
@@ -373,9 +392,17 @@ impl EntryList {
         }
         e.start -= floor;
         let first = self.first_number();
-        if let ListMode::Paged { seen, .. } = &mut self.mode {
+        if let ListMode::Paged { seen, faults, next, .. } = &mut self.mode {
             let at = *seen;
             *seen = seen.saturating_add(1);
+            if e.fault != Fault::None {
+                *faults = faults.saturating_add(1);
+                let end = first + MAX_ENTRIES as u16;
+                let listed = at < crate::decode::table::PAGES * MAX_ENTRIES as u16;
+                if listed && next.is_none_or(|n| n < end && at >= end) {
+                    *next = Some(at);
+                }
+            }
             if at < first || self.n >= self.cap {
                 return true;
             }

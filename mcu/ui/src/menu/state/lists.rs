@@ -8,9 +8,9 @@ mod cold;
 const MAX_NOTE: &str = "Max 6";
 const _: () = assert!(scope_core::user::SHOWN_MAX == 6, "the \"Max 6\" note names SHOWN_MAX");
 
-/// The event list act of an arrow key while the list is shown (decode and List on): None = not a
-/// list key.
-pub(super) fn list_act(u: &UserSettings, key: Key) -> Option<Act> {
+/// The event list act of a key while the list is shown (decode and List on): None = not a list key.
+/// Return belongs to an open menu (`menu_open`), which it closes.
+pub(super) fn list_act(u: &UserSettings, key: Key, menu_open: bool) -> Option<Act> {
     if !(u.decode_list() && u.decode().on) {
         return None;
     }
@@ -20,6 +20,7 @@ pub(super) fn list_act(u: &UserSettings, key: Key) -> Option<Act> {
         Key::Left => Some(Act::ListPageUp),
         Key::Right => Some(Act::ListPageDown),
         Key::LeftRight => Some(Act::ListJump),
+        Key::Return if !menu_open => Some(Act::ListNextFault),
         _ => None,
     }
 }

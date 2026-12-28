@@ -250,6 +250,10 @@ pub struct Page<'a> {
     pub entries: &'a [Entry],
     /// Entries of the whole record (saturating at 65535).
     pub total: u16,
+    /// Entries with a fault, counted as `total` is.
+    pub faults: u16,
+    /// The first entry with a fault after this page, else the first of the record.
+    pub next_fault: Option<u16>,
     /// Record sample rate, milli-samples/s (the time column; `AcqDerived::rate_milli_sps`).
     pub rate_milli_sps: u64,
     /// Record sample of entry sample 0 (the first written sample of a cut / roll record, else 0):
@@ -591,6 +595,8 @@ impl DecodeJob {
                 first,
                 entries: &[],
                 total: 0,
+                faults: 0,
+                next_fault: None,
                 rate_milli_sps: k.rate_milli_sps(),
                 offset: k.origin(),
             });
@@ -606,6 +612,8 @@ impl DecodeJob {
             first,
             entries,
             total: self.list.entries().len() as u16,
+            faults: 0,
+            next_fault: None,
             rate_milli_sps: k.rate_milli_sps(),
             offset: k.origin(),
         })

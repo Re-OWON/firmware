@@ -40,6 +40,8 @@ pub(crate) const ROW0_TOP: i32 = HEAD_TOP + CELL_H + 1;
 const BASE: i32 = 9;
 /// Column starts: #, Time, Type, Data, Error.
 const X_NUM: i32 = PANEL.x0 + 4;
+/// The error count of the title line: right of "Event list".
+const X_FAULTS: i32 = X_NUM + 66;
 const X_TIME: i32 = X_NUM + 36;
 const X_TYPE: i32 = X_TIME + 72;
 const X_DATA: i32 = X_TYPE + 36;
@@ -121,6 +123,11 @@ pub fn draw(f: &mut Frame, v: &ListView<'_>, work: impl BandWork) {
     outline(f, PANEL, carbon::LINE);
     text(f, "Event list", X_NUM, TITLE_TOP + BASE, Code::WHITE);
     if let Some(p) = v.page {
+        let mut t = Text24::new();
+        t.write_str("Err ").ignore_cut();
+        work.format(|| crate::text::write_dec(&mut t, u64::from(p.faults), 0)).ignore_cut();
+        let ink = if p.faults == 0 { carbon::SURFACE_HI } else { carbon::RED };
+        text(f, t.as_str(), X_FAULTS, TITLE_TOP + BASE, ink);
         let t = work.format(|| position_text(v.cursor.sel, p.total));
         text(
             f,

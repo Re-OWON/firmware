@@ -7,7 +7,8 @@
 //! Columns: "#" (entry number from 1), Time (the entry's first sample from the trigger), Type
 //! (`Kind::name`), Data (decode::text `entry_text` in the menu's Format), Error (`Fault::name`,
 //! empty = none).
-use crate::decode::list::{Entry, MAX_ENTRIES};
+use crate::decode::job::Page;
+use crate::decode::list::{Entry, Fault, MAX_ENTRIES};
 use crate::decode::menu::Format;
 use crate::decode::text::entry_text;
 use crate::text::{Text24, rounded};
@@ -81,6 +82,16 @@ impl Cursor {
     /// another one.
     pub fn entry(self, first: u16, entries: &[Entry]) -> Option<&Entry> {
         entries.get(self.sel.checked_sub(first)? as usize)
+    }
+
+    /// The selection on the next entry with a fault after it, on the done page `p` or a later one;
+    /// after the last one the first of the record; no such entry = unmoved.
+    pub fn next_fault(self, p: &Page<'_>) -> Cursor {
+        let on_page = (p.first..)
+            .zip(p.entries)
+            .find(|&(n, e)| n > self.sel && e.fault != Fault::None)
+            .map(|(n, _)| n);
+        Cursor { sel: on_page.or(p.next_fault).unwrap_or(self.sel) }
     }
 
     /// The first row shown of a `rows`-row table: the selection's row kept on screen, the window
@@ -173,7 +184,7 @@ pub fn csv_row(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::decode::list::{Fault, Kind};
+    use crate::decode::list::Kind;
     use crate::decode::menu::Format;
     extern crate std;
     use std::string::String;
