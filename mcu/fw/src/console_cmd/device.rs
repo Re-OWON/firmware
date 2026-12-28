@@ -39,7 +39,7 @@ pub(super) fn console_device(
             pending.reboot_at = Some(now.wrapping_add(REBOOT_DELAY_CYCLES));
             out.say(console::reply_lit(console::lit!(b"REBOOTING")));
         }
-        DeviceCmd::Stat => stat_line(out, hw, &usb.disk, files),
+        DeviceCmd::Stat => stat_line(out, hw, ui, &usb.disk, files),
         #[cfg(feature = "debug-cmds")]
         DeviceCmd::DmmRead => dmm_read_reply(out, hw, ui, ms),
         #[cfg(feature = "debug-cmds")]
@@ -142,7 +142,7 @@ fn gen_trigger_reply(out: &mut Line, fpga: &mut crate::Fpga, acq: &mut AcqState)
 
 /// The `STAT?` line, from the drive and settings counters.
 #[inline(never)]
-fn stat_line(out: &mut Line, hw: &Hw, disk: &usb_disk::Disk, files: &FileState) {
+fn stat_line(out: &mut Line, hw: &Hw, ui: &UiState, disk: &usb_disk::Disk, files: &FileState) {
     use reply::{SpiState, Stat, stat};
     let spi = match &hw.flash {
         Ok(chip) => SpiState::Id(chip.id()),
@@ -164,6 +164,8 @@ fn stat_line(out: &mut Line, hw: &Hw, disk: &usb_disk::Disk, files: &FileState) 
             pc_writes_stopped: disk.pc_writes_stopped(),
             stale: disk.mount.stale(),
             stale_refused: disk.mount.refused,
+            display_frames: ui.display_frames.into(),
+            display: crate::instrument::display().kind.name(),
             table: files.calib.table.name(),
         },
     );

@@ -22,7 +22,8 @@ re-exported here; `regs`, `Bus` and `Burst` are.
   writes `mod_hw` / `mod_trigger`
 - `glass`: the register side of the overlay frame: palette, band upload, backlight, progress word,
   pixel read-back, screenshot `shot` / `shot_stream`, `compose`, `trace_compare`, `frame_dump`, the
-  `BandFrame` trait that `ui::Frame` implements (see "The glass" below)
+  `BandFrame` trait that `ui::Frame` implements (see "The glass" below); `panel_setup`: the frames
+  that set up the LCD's controller at every start
 - `start_image`: the rule at the start of the app: fingerprint of slot A against the one the FPGA loaded
 - `image`: which FPGA image is loaded, the SPI1 layout, the reload trigger (see "Image reload")
 - `lock`: what the app does when an FPGA PLL lost its lock (one reload, then tell the user)

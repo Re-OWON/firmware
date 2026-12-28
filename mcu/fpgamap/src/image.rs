@@ -250,9 +250,19 @@ impl Loaded {
     /// The level qualifier of the edge trigger (0x3F bits 4 and 5) is in this image; None = the
     /// image is not one this app runs on.
     pub fn has_level_qualifier(&self) -> Option<bool> {
-        const SINCE: u16 = 0x0402;
+        self.is_from(0x0402)
+    }
+
+    /// The row `display_word` (0xFC) is in this image and this app runs on it.
+    pub fn has_display_word(&self) -> bool {
+        self.is_from(0x0403) == Some(true)
+    }
+
+    /// The image has the map revision `since` or a later one; None = the image is not one this app
+    /// runs on.
+    fn is_from(&self, since: u16) -> Option<bool> {
         let (map_rev, _) = self.v3.filter(|_| self.state == ImageState::Match)?;
-        Some(map_rev >= SINCE)
+        Some(map_rev >= since)
     }
 
     /// The image has the reload trigger (0xBE): every image with the v3 image ID, whatever its map

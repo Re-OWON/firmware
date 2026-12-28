@@ -84,6 +84,20 @@ pub(crate) fn start_image(hw: &mut Hw, ui: &mut UiState) {
     }
 }
 
+/// Sends the setup of this scope's display through the image that `start_image` left. Runs before
+/// anything is drawn: the first page switches the backlight on.
+#[inline(never)]
+pub(crate) fn send_display_setup(hw: &mut Hw, ui: &mut UiState) {
+    let (clock, mut kick) = (hw.clock, Time::new(hw.clock, &hw.uptime).kick());
+    let mut wait_ms = || {
+        clock.wait_us(1000);
+        kick();
+    };
+    let display = instrument::display();
+    ui.display_frames =
+        fpgamap::glass::panel_setup::send(&mut hw.fpga, &ui.image, &display, &mut wait_ms);
+}
+
 /// The one reload of the running app: ends what runs on the loaded image, loads the image of
 /// `target` through its trigger (offset 0, or slot B), then `after_reload`. The caller asked
 /// `scan_gate_now` first and marks the pass exempt. At most fpgamap::image::RETURN_MS, with a

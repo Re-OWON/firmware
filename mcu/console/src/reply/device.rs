@@ -30,13 +30,18 @@ pub struct Stat {
     /// The stale-mount rule (`usb_disk::Disk::mount`): its flag, PC WRITEs refused while stale.
     pub stale: bool,
     pub stale_refused: u32,
+    /// Frames of the display setup sent at this start.
+    pub display_frames: u32,
+    /// `scope_core::display_id::DisplayKind::name`.
+    pub display: &'static str,
     /// State of SYSTEM/TABLE.BIN at the start or after a restore (`settings::table::State::name`).
     pub table: &'static str,
 }
 
 /// `STAT written <n> skipped <n> errors <n> spi <hex6|err-id-hex6|err-init> set <opened>`
 /// `seq <n> w <n> e <n> table_refused <n> pc_writes_stopped <0|1> stale <0|1> refused <n>`
-/// `table=<equal|differs|missing|no_volume>`, filled into `out` (no line end is appended).
+/// `display_frames <n> table=<equal|differs|missing|no_volume>`
+/// `display=<type 1|type 2|U|Z|none>`, filled into `out` (no line end is appended).
 pub fn stat(out: &mut Line, s: &Stat) {
     let _ = write!(out, "STAT written {} skipped {} errors {}", s.written, s.skipped, s.errors);
     let _ = match s.spi {
@@ -46,7 +51,8 @@ pub fn stat(out: &mut Line, s: &Stat) {
     };
     let _ = write!(
         out,
-        " set {} seq {} w {} e {} table_refused {} pc_writes_stopped {} stale {} refused {}",
+        " set {} seq {} w {} e {} table_refused {} pc_writes_stopped {} stale {} refused {} \
+         display_frames {}",
         s.set,
         s.seq,
         s.saves,
@@ -54,11 +60,14 @@ pub fn stat(out: &mut Line, s: &Stat) {
         s.table_refused,
         u32::from(s.pc_writes_stopped),
         u32::from(s.stale),
-        s.stale_refused
+        s.stale_refused,
+        s.display_frames
     );
     // the next lines use no `write!` and no loop: both would add to the fast flash
     let _ = out.write_str(" table=");
     let _ = out.write_str(s.table);
+    let _ = out.write_str(" display=");
+    let _ = out.write_str(s.display);
     let _ = out.write_str("\r\n");
 }
 
@@ -351,11 +360,13 @@ mod tests {
             pc_writes_stopped: true,
             stale: false,
             stale_refused: 4,
+            display_frames: 46,
+            display: "type 1",
             table: "equal",
         };
-        assert_eq!(run(&s(SpiState::Id(0xef4018))).as_bytes(), b"STAT written 3 skipped 4 errors 0 spi ef4018 set Loaded seq 7 w 2 e 1 table_refused 5 pc_writes_stopped 1 stale 0 refused 4 table=equal\r\n");
-        assert_eq!(run(&s(SpiState::WrongId(0x12))).as_bytes(), b"STAT written 3 skipped 4 errors 0 spi err-id-000012 set Loaded seq 7 w 2 e 1 table_refused 5 pc_writes_stopped 1 stale 0 refused 4 table=equal\r\n");
-        assert_eq!(run(&s(SpiState::InitFailed)).as_bytes(), b"STAT written 3 skipped 4 errors 0 spi err-init set Loaded seq 7 w 2 e 1 table_refused 5 pc_writes_stopped 1 stale 0 refused 4 table=equal\r\n");
+        assert_eq!(run(&s(SpiState::Id(0xef4018))).as_bytes(), b"STAT written 3 skipped 4 errors 0 spi ef4018 set Loaded seq 7 w 2 e 1 table_refused 5 pc_writes_stopped 1 stale 0 refused 4 display_frames 46 table=equal display=type 1\r\n");
+        assert_eq!(run(&s(SpiState::WrongId(0x12))).as_bytes(), b"STAT written 3 skipped 4 errors 0 spi err-id-000012 set Loaded seq 7 w 2 e 1 table_refused 5 pc_writes_stopped 1 stale 0 refused 4 display_frames 46 table=equal display=type 1\r\n");
+        assert_eq!(run(&s(SpiState::InitFailed)).as_bytes(), b"STAT written 3 skipped 4 errors 0 spi err-init set Loaded seq 7 w 2 e 1 table_refused 5 pc_writes_stopped 1 stale 0 refused 4 display_frames 46 table=equal display=type 1\r\n");
         let m = u32::MAX;
         run(&Stat {
             written: m,
@@ -370,6 +381,8 @@ mod tests {
             pc_writes_stopped: true,
             stale: true,
             stale_refused: m,
+            display_frames: m,
+            display: "type 1",
             table: "no_volume",
         });
     }

@@ -11,6 +11,7 @@ pub mod compose;
 pub mod display;
 pub mod frame_dump;
 pub mod lines;
+pub mod panel_setup;
 pub mod readback;
 pub mod shot;
 pub mod shot_compare;

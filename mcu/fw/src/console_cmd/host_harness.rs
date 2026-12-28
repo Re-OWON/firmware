@@ -550,6 +550,12 @@ mod tests {
             .into_iter()
             .filter(|a| !(a.0 == 'r' && a.1 == fpgamap::regs::STATUS.addr()))
             .collect();
+        // the display setup is not in the list; under a lit backlight the picture would jump
+        let setup = |a: &(char, u8, u16)| a.1 == fpgamap::regs::DISPLAY_WORD.addr();
+        let lit = log.iter().position(|a| a.1 == fpgamap::regs::BACKLIGHT.addr()).expect("lit");
+        assert_eq!(log[..lit].iter().filter(|&a| setup(a)).count(), 46);
+        assert_eq!(h.s.ui.display_frames, 46);
+        log.retain(|a| !setup(a));
         // the page of the phase scan (palette to the last overlay word) is not in the list: one
         // block of display writes after the boot head
         let page = |a: &(char, u8, u16)| a.1 == fpgamap::glass::display::OVERLAY_DATA_ADDR;
@@ -998,6 +1004,8 @@ mod tests {
         let mut booted: Vec<u8> = writes.iter().map(|w| w.0).collect();
         booted.sort_unstable();
         booted.dedup();
+        // the display keeps its setup when the FPGA loads its image again
+        booted.retain(|&r| r != fpgamap::regs::addr::DISPLAY_WORD);
         let started = fpgamap::regs::addr::SAMPLE_RELOAD_LO;
         assert!(booted.contains(&started), "{booted:02X?}");
 
@@ -1687,13 +1695,13 @@ mod tests {
         let head = "%DMM 1 1 Starting 1 1d 4 ";
         let tail =
             " 2 0 0 3b6 9 31 3e 9f c 1 20 0 aa 55 384 9 31 0 1 c 1 20 0 aa 55 320 2 55 a 2bc 0";
-        // the ms of the line is the harness clock: its value is not pinned, it is one decimal word
+        // the ms of the line is the harness clock: its value is not pinned, it is one hex word
         let middle = reply
             .trim_end()
             .strip_prefix(head)
             .and_then(|rest| rest.strip_suffix(tail))
             .unwrap_or_else(|| panic!("{reply:?}"));
-        assert!(!middle.is_empty() && middle.bytes().all(|b| b.is_ascii_digit()), "{reply:?}");
+        assert!(!middle.is_empty() && middle.bytes().all(|b| b.is_ascii_hexdigit()), "{reply:?}");
     }
 
     /// The USBTMC interface's bulk endpoint, IN and OUT (the first class of `init_usb`).

@@ -53,7 +53,7 @@ Every build (rescue set):
 | Command | What it does | Reply |
 |---|---|---|
 | `ID?` | names the firmware | `ID Re:OWON HDS307S <version>` |
-| `STAT?` | mass storage counts since the start, SPI flash, settings store | `device.rs` `stat` |
+| `STAT?` | mass storage counts since the start, SPI flash, settings store, display kind and the frames of its setup sent at this start | `device.rs` `stat` |
 | `BAT?` | battery ADC reading; `ext 1` = external power | `%BAT` `BAT mV <n> raw <n> vref <n> (<min>..<max>) vdda <n> ext <0\|1>` or `BAT err <why>` |
 | `UP?` | time since the start, all reset causes joined by `+` (`-` = none), `dbg 1` = a debugger is or was attached since power-on | `UP ms <n> reset <causes> dbg <0\|1>` |
 | `CRASH?` | last crash record (see below); not erased | `CRASH none`, `CRASH panic <hex>..` or `CRASH <kind> [irq <n>] pc <hex> lr <hex> cfsr <hex>` |
@@ -87,7 +87,7 @@ Builds with `debug-cmds` only:
 | `GEN TRIG` | one burst, as `*TRG`; Burst with the manual start only | `GEN TRIG OK` or `ERR GEN TRIG needs BURST MANUAL, output on` |
 | `BL <duty>` | backlight, 0 to 1000 | `BL <duty>` |
 | `SLEEPTEST <s>` | after the delay the sleep states one after the other, for a current meter in the USB line; a key ends it | `SLEEPTEST <s>` or `ERR SLEEPTEST <why>` |
-| `REG? <r>`, `REG <r> <v>` | one FPGA register read / write, decimal; a FIFO register pops at a read | `%REG` `REG <r> <v>` |
+| `REG? <r>`, `REG <r> <v>` | one FPGA register read / write, decimal; a FIFO register pops at a read; no write to 252, the display's serial bus | `%REG` `REG <r> <v>` |
 | `LOOP?` | pass times, stack reserve, sweep, USB and FPGA event counts | `%LOOP` `loop_stat.rs` `loop_status` |
 | `LOOP BINS?` | passes below 100, 250, 500 us, 1, 2, 5, 10, 20, 30, 50, 100 ms and the rest | `%BINS` `BINS <12 x n>` |
 | `LOOP STEPS?`, `LOOP NS?` | slowest take-run poll in us / passes, per step tag; 18 = deferred FFT compute, 19 = span upload, 20 = decode read | `%STEPS` `STEPS <21 x us>`, `%NS` `NS <21 x n>` |

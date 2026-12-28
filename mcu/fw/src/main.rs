@@ -151,7 +151,7 @@ use pass::boot::{
     init_acq, init_console, init_decode, init_diag, init_files, init_power, init_ui, init_usb,
 };
 use pass::files::pass_files;
-use pass::image::{image_features, lock_poll, start_image};
+use pass::image::{image_features, lock_poll, send_display_setup, start_image};
 use pass::keys::{pass_keys, pass_menu_act};
 use pass::measure::pass_events;
 use pass::measure::pass_measure;
@@ -468,6 +468,7 @@ pub(crate) fn boot<'a>(
     let power = init_power(&mut slots.power);
     drop(kick);
     start_image(hw, ui);
+    send_display_setup(hw, ui);
     if ui.power_cycle_needed {
         usb.scpi.push_error(scpi::Error::POWER_CYCLE_NEEDED);
     }

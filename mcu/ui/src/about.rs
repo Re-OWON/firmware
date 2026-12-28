@@ -40,17 +40,6 @@ pub(crate) const ROW_Y: [i32; 3] = crate::menu::PANEL_LINE_Y;
 const USB_Y: i32 = ROW_Y[2] + LINE_STEP;
 const KEY_Y: i32 = crate::menu::PANEL_KEY_Y + LINE_STEP;
 
-/// The display kind as the page shows it.
-pub(crate) fn display_text(kind: DisplayKind) -> &'static str {
-    match kind {
-        DisplayKind::Type1 => "type 1",
-        DisplayKind::Type2 => "type 2",
-        DisplayKind::U => "U",
-        DisplayKind::Z => "Z",
-        DisplayKind::Unnamed => "none",
-    }
-}
-
 /// The value lines, in order; the panel draws them as rows of two (left, right).
 pub fn lines(a: &About) -> [(&'static str, Text24); 6] {
     let mut out = [
@@ -75,7 +64,7 @@ pub fn lines(a: &About) -> [(&'static str, Text24); 6] {
         None => write!(out[3].1, "{:04X}", a.image_id),
     };
     let _ = turned_on(&mut out[4].1, a.on_ms);
-    let _ = out[5].1.write_str(display_text(a.display));
+    let _ = out[5].1.write_str(a.display.name());
     out
 }
 

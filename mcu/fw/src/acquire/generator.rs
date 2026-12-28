@@ -51,7 +51,8 @@ pub fn calibration() -> &'static [u8; CALIB_LEN] {
     return &HOST_AREA;
 }
 
-/// Host test double: the made-up master record with zeros behind it.
+/// Host test double: the made-up master record with zeros behind it, on a scope with a display of
+/// type 1.
 #[cfg(test)]
 const HOST_AREA: [u8; CALIB_LEN] = {
     let (mut a, mut i) = ([0; CALIB_LEN], 0);
@@ -59,6 +60,7 @@ const HOST_AREA: [u8; CALIB_LEN] = {
         a[i] = crate::test_drive::record::TABLE[scope_core::fe::MASTER_SHIFT + i];
         i += 1;
     }
+    a[0x7C] = 1;
     a
 };
 

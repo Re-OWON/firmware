@@ -10,7 +10,7 @@ use fpgamap::lock::{LockAction, read_lock_lost};
 use ui::note::Message;
 
 pub(crate) mod cold;
-pub(crate) use cold::{reload_image, start_image};
+pub(crate) use cold::{reload_image, send_display_setup, start_image};
 
 mod hot;
 pub(crate) use hot::{about_input, image_note};

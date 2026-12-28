@@ -21,6 +21,19 @@ pub enum DisplayKind {
     Unnamed,
 }
 
+impl DisplayKind {
+    /// The kind as the About page and the console's `STAT?` show it.
+    pub const fn name(self) -> &'static str {
+        match self {
+            DisplayKind::Type1 => "type 1",
+            DisplayKind::Type2 => "type 2",
+            DisplayKind::U => "U",
+            DisplayKind::Z => "Z",
+            DisplayKind::Unnamed => "none",
+        }
+    }
+}
+
 /// How the backlight duty follows the Brightness steps.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LampCurve {
