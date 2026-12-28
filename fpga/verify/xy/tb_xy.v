@@ -1,18 +1,8 @@
-// xy block (take port, plane writes) with the real store, against the XY reader of the record model
-// and the dot formula of docs/47 section 11. Steps of bench.txt (made by ../model/readers.py),
-// numbers are hexadecimal:
-//   clock TOGGLE SETTINGS DONE RECORD WANT KIND XY FRONT
-//                          one clock with these inputs, TOGGLE = 1: `frame` changes its level. After its edge: `want`, `kind`
-//                          (if `want` is 1), `xy` and `front`
-//   idle CLOCKS            nothing happens: `want`, `kind`, `xy` and `front` as before
-//   draw LIMIT PERIOD ROW*200
-//                          comes in the clock after the grant. `want` falls within LIMIT clocks; meanwhile a frame toggle every
-//                          PERIOD clocks (0 = none); the shown plane does not change. Then the plane that is not shown: bit b of
-//                          ROW r = the bit at xy_addr 100 * r + b
-// The bench keeps both planes as compose does. Before each draw all bits of the hidden one are
-// unknown: each must be written. Settings and record hold random values in each clock in which the
-// block has no reason to look at them. In every clock: no plane write and no store read while
-// `want` is 0 or before the grant; xy_addr is at most 19999.
+// XY block (take port, plane writes) with the real store, against the XY reader of the record model
+// and the dot formula of docs/47-record-contract.md. The steps come from bench.txt (made by
+// fpga/verify/model/readers.py); their format: fpga/verify/xy/README.md. Before each draw all bits
+// of the hidden plane are unknown: each must be written. In every clock: no plane write and no
+// store read while `want` is 0 or before the grant; xy_addr is at most 19999.
 `timescale 1ns/1ps
 module tb_xy;
   `include "ports.vh"
