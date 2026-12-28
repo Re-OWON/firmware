@@ -2,7 +2,7 @@
 """`reowon.mjs restore` (rl_restore.js) as a user runs it, in the form of reowon_test.py: a Node process on a pseudo terminal, behind which
 the model of the loader answers. The model does not know the way back, so the pieces with the original flag are answered here (WayBack),
 kept, and put into the flash of the model in a simple form: the cases judge what the tool SENDS (flag, order, ranges, bytes), what it refuses
-and what it tells of the flash it finds; how a loader writes is the emulator's part (rl_unit_state_test.py).
+and what it tells of the flash it finds; how a loader writes is the emulator's part.
 Each mutant of the last case must fail its own case.
 Reads: a copy of the tool (reowon_rig.py) and its serial package. Writes: temporary directories. Opens no port of a scope.
 Exit 0 all passed, 1 not, 2 on an argument.
