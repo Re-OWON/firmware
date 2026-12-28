@@ -194,13 +194,26 @@ HOR > Acquisition `ETS` (SCPI `:ACQuire:MODe ETS`). No FPGA change: the bus read
   goes to the bin of its column (1 column, 2 when ratio > 20): first hit = the sample, then mean += (v - mean) / 4.
 - Lock: drawn from the bin means once no run of more than 3
   adjacent trigger-lane bins is empty (`ETS_MAX_GAP`) and the 20-entry residue histogram has no excess (no entry above
-  4x its share + 2 records; halved every 256 fed records, so it judges the last few hundred); until then the frame equals Sample. An empty bin is drawn on the line of its
+  4x its share + 2 records nor above the limit on one residue, `Hold::ets_locked`; halved every 256 fed records, so it
+  judges the last few hundred); until then the frame equals Sample. An empty bin is drawn on the line of its
   nearest filled neighbours, an outer empty bin on the line of the two nearest filled bins; the trace refines as the
   bins fill (host: lock within 40 records, first locked 50 MHz trace <= 12.5 codes = below Sample's 16.68, settled
   1.9). The histogram entry is the record's bin class. Cleared on a setup change, RUN after STOP and after 256
   records without lock. HOR cell: `ETS` grey filling, white while the trace is
   drawn from the bins (a real-time trace of Single, Math or a slower timebase is grey again), orange `ETS?` timeout. Console `ETS?`
   (debug-cmds): state, bins, fed / rejected, histogram.
+- Ratios: ETS runs at 5, 10, 20 and 40 columns per sample, the only ones of a window from 5 on (test
+  `ets_ratios_are_5_10_20_40`).
+- Rise time of the locked trace (host model: 16 runs; edges of 1.5, 2.5 and 4 samples, 1 code rms noise, random phase;
+  rms error over the runs, "single" = `Timing` over one record). Over 64 records from the lock on: 1.6 to 3.3 % of the
+  rise (test `locked_ets_rise_time_is_within_10_percent`), single 3.4 to 22 %. At the first locked record: 2.0 to 5.5 %,
+  at most half of the single error in 5 of the 9 cases of ratios 5, 10 and 20.
+- Why the lock does not wait for full bins: a "ready" state after the lock, every trigger-lane bin hit k times, was
+  measured in the same model. Error at most half of the single error in 7, 7 and 9 of the 9 cases for k = 1, 2 and 4,
+  but at ratios 10 and 20 it takes 2.5 to 5.3, 5.4 to 7.0 and 6.3 to 12 times the records of the lock (filling every
+  residue class is a coupon collection, about n ln n records for n classes). The placement error is 0.0 mean, 0.9 column
+  rms; with the true placement 6 of 9 cases at the first locked record instead of 5: a trigger-fraction register in the
+  FPGA would gain little there.
 - Limits: edge >= 1 sample period (a faster edge never locks), the signal asynchronous to the sample clock (a
   commensurate phase times out), measure and decode stay real-time (byte-equal to Sample). Single, Math / FFT / XY,
   64K and segmented records draw real-time. RAM: 60 B in the Hold buffer (ETS and Hold modes exclude each other).
