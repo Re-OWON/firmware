@@ -53,7 +53,7 @@
 // writes the entry (size) before the FAT (tail freed): a cut at any step leaves at worst a
 // full-length file or a chain longer than its entry.
 
-/// The app's one CRC-32. Its source file and not the crate: a dependency would reorder the
+/// The app's one CRC32. Its source file and not the crate: a dependency would reorder the
 /// bootloader image, which links this crate too (the image on the instruments must stay
 /// reproducible byte for byte).
 #[path = "../../scope-core/src/crc.rs"]
