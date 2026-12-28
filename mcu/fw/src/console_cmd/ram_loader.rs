@@ -114,7 +114,7 @@ fn ram_load_start(out: &mut Line, hw: &mut Hw, w: &mut Work<'_>, power: &mut Pow
 /// returns.
 fn hand_over_to_loader(hw: &mut Hw, w: &mut Work<'_>, header: &loader_image::Header) -> ! {
     let io = BandHw { fpga: &mut hw.fpga, dma: &mut hw.dma, clock: hw.clock };
-    show_busy_page(&mut w.ui.sweep, w.ui.frame, io, ui::update_page::Page::RamLoader);
+    show_busy_page(&mut w.ui.sweep, w.ui.frame, io, ui::busy_page::Page::RamLoader);
     let src = staging_start();
     let words = header.image_length.div_ceil(4) as usize;
     let entry = loader_image::LINK_ADDR + header.entry_offset;

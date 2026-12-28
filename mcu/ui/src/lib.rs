@@ -100,6 +100,7 @@ pub const fn next_band(mask: BandMask, from: usize) -> Option<usize> {
 pub mod about;
 mod band_text;
 pub mod band_work;
+pub mod busy_page;
 pub mod cursor;
 pub mod decode_view;
 pub mod dmm_screen;
@@ -134,7 +135,6 @@ pub mod tray;
 pub mod rects;
 pub mod sweep;
 pub mod text;
-pub mod update_page;
 
 #[cfg(test)]
 mod decode_view_tests;

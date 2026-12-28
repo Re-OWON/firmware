@@ -8,7 +8,7 @@ pub(crate) fn show_busy_page(
     sweep: &mut Sweep,
     frame: &mut ui::Frame,
     io: BandHw<'_, impl fpgamap::Bus>,
-    page: ui::update_page::Page,
+    page: ui::busy_page::Page,
 ) {
     let mut redraw = ui::sweep::Redraw::default();
     redraw.request();
@@ -16,7 +16,7 @@ pub(crate) fn show_busy_page(
         sweep,
         &mut redraw,
         frame,
-        &mut |f| ui::update_page::draw(f, page),
+        &mut |f| ui::busy_page::draw(f, page),
         io,
         display::BACKLIGHT_MAX / 2,
     );
@@ -26,7 +26,7 @@ impl<'a> ScanPage<'a> {
     #[inline(never)]
     pub(crate) fn show(&mut self, fpga: &mut impl fpgamap::Bus) {
         let io = BandHw { fpga, dma: self.dma, clock: self.clock };
-        show_busy_page(self.sweep, self.frame, io, ui::update_page::Page::CapturePhase);
+        show_busy_page(self.sweep, self.frame, io, ui::busy_page::Page::CapturePhase);
         self.shown = true;
     }
 }
