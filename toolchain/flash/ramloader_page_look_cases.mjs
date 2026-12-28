@@ -132,6 +132,24 @@ test("next step: one plain sentence for every state of the page, in the order of
   for (const s of [{}, {link: "lost"}, on, {...on, backup: "saved"}, {...on, backup: "proven", files: {boot: FILE}}]) plain(next(s).text);
 });
 
+test("next step: after an unfinished bootloader write every link state says do not switch off", () => {
+  for (const link of ["lost", "app", "rescue", "started", "connected"]) {
+    assert.match(plain(RL.nextStep(baseState({afterCommit: true, link})).text), /do not switch the unit off/i, link);
+  }
+  for (const link of ["app", "rescue", "started"]) assert.doesNotMatch(RL.nextStep(baseState({link})).text, /switch the unit off/i, link);
+});
+
+test("unfinished: the areas of the loader, and what the page knows after the loader restarted", () => {
+  const text = (unfinished, patch = {}) => RL.unfinishedText(ready({unit: {unfinished}, ...patch}));
+  assert.equal(text([]), "nothing");
+  assert.equal(text(["fpga_a"]), RL.AREA_LABEL.fpga_a);
+  assert.equal(text([], {unwritten: "app"}), RL.AREA_LABEL.app);
+  assert.equal(text(["app"], {unwritten: "app"}), RL.AREA_LABEL.app, "named once");
+  assert.equal(text([], {unwritten: "rest"}), "nothing");
+  assert.equal(text([], {afterCommit: true}), RL.AREA_LABEL.boot);
+  assert.ok(html.includes('set(text("unfinished", c), RL.unfinishedText(s));'));
+});
+
 test("single files: the files of the closed Single files are named in one line, those of the other rows are not", () => {
   const file = (name) => ({name, length: 100});
   const line = (files, upp = null) => RL.singleFilesLine(ready({files, upp}));

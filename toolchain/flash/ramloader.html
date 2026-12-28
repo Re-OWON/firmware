@@ -307,7 +307,7 @@ const RLPage = (() => {
     set(text("version", c), `version ${s.unit.version}`);
     set(text("battery", c), volts(s.unit.batteryMv));
     set(text("chip", c), s.unit.chipId);
-    set(text("unfinished", c), s.unit.unfinished.length ? s.unit.unfinished.map((a) => RL.AREA_LABEL[a]).join(", ") : "nothing");
+    set(text("unfinished", c), RL.unfinishedText(s));
     const rows = text("areaRows", c);
     rows.replaceChildren(...s.unit.areas.map((a) => el("tr", {}, el("td", {}, a.label), el("td", {}, bytes(a.length)), el("td", {}, ACCESS_TEXT[a.access]))));
   }

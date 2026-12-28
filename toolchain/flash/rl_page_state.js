@@ -216,8 +216,9 @@ function nextStep(s) {
       "then press Connect: the page then checks the bootloader.");
   }
   if (s.ended && !Object.keys(s.files).length) return step("done", s.ended);
-  if (s.link in STARTER_NEXT) return step("startLoader", STARTER_NEXT[s.link]);
-  if (s.link === "started") return step("connect", CHOOSE_AGAIN);
+  const keepOn = (text) => (s.afterCommit ? `${BOOT_UNFINISHED_NOW} ${text}` : text);
+  if (s.link in STARTER_NEXT) return step("startLoader", keepOn(STARTER_NEXT[s.link]));
+  if (s.link === "started") return step("connect", keepOn(CHOOSE_AGAIN));
   if (s.link !== "connected") {
     return s.link === "lost" ? step("connect", LINK_LOST) : step("connect", "Connect the scope with the USB cable and switch it on, then press Connect.");
   }
@@ -237,6 +238,15 @@ function nextStep(s) {
       "Take a backup of the scope, or load the folder of an earlier one.");
   }
   return installStep(s);
+}
+
+// The areas that are not complete, as one text. The loader forgets its own list when it restarts, so what the page knows is added: a
+// bootloader that was confirmed but not found equal, an app that the install still owes.
+function unfinishedText(s) {
+  const areas = new Set(s.unit ? s.unit.unfinished : []);
+  if (s.afterCommit) areas.add("boot");
+  if (s.unwritten === "app") areas.add("app");
+  return areas.size ? [...areas].map((area) => AREA_LABEL[area]).join(", ") : "nothing";
 }
 
 // The files chosen under "Single files" (those without a row of their own on the open page), as one sentence, or null.
@@ -597,7 +607,7 @@ class Controller {
 return {
   ...wire, ...session, ...pageStart,
   NO_SERIAL, browserClock, WebSerialTransport, WebSerialPort, FILE_AREAS, BACKUP_SENTENCE, gates,
-  allowedActions, blockedBy, leaveWarning, BUSY_TEXT, nextStep, singleFilesLine, Controller,
+  allowedActions, blockedBy, leaveWarning, BUSY_TEXT, nextStep, singleFilesLine, unfinishedText, Controller,
 };
 })(typeof module === "object" ? require("./rl_wire.js") : RLWire, typeof module === "object" ? require("./rl_session.js") : RLSession,
   typeof module === "object" ? require("./rl_page_start.js") : RLPageStart);
