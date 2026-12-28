@@ -43,6 +43,43 @@ impl Target {
             Target::B => "B",
         }
     }
+
+    /// First byte of the slot in the configuration flash.
+    const fn offset(self) -> u32 {
+        match self {
+            Target::A => 0,
+            Target::B => SLOT_B,
+        }
+    }
+}
+
+/// A slot that `reload` may load. Only `check` makes one: a reload of a slot without a bitstream
+/// leaves the FPGA without an image until a power-on.
+#[derive(Debug)]
+pub struct Loadable(Target);
+
+impl Loadable {
+    /// None = no bitstream in the slot of `target`; nothing was written. `read` reads the
+    /// configuration flash. While no image answers (0x49 != 1) the FPGA may drive the bus of that
+    /// flash: the slot is not read then and counts as loadable.
+    pub fn check<B: Bus>(
+        bus: &mut B,
+        target: Target,
+        read: impl FnOnce(u32, &mut [u8]),
+    ) -> Option<Self> {
+        if read_ready(bus) {
+            let mut head = [0; HEADER_BYTES];
+            read(target.offset(), &mut head);
+            if !is_bitstream(&head) {
+                return None;
+            }
+        }
+        Some(Loadable(target))
+    }
+
+    pub const fn target(&self) -> Target {
+        self.0
+    }
 }
 
 /// Result of `reload`.
@@ -60,12 +97,13 @@ pub enum Reloaded {
 /// The reload sequence on `bus` (key, key, 0); `wait_ms` waits 1 ms (and kicks the watchdog).
 /// Bounded: at most RETURN_MS calls of `wait_ms` in all, so it never hangs. The caller floats
 /// PB12-15 first (the FPGA multiboot notes).
-pub fn reload<B: Bus>(bus: &mut B, target: Target, wait_ms: &mut dyn FnMut()) -> Reloaded {
+pub fn reload<B: Bus>(bus: &mut B, slot: Loadable, wait_ms: &mut dyn FnMut()) -> Reloaded {
+    let key = slot.target().key();
     // The first key selects the slot (the trigger fires only for the key of the slot already
     // selected), the second fires; an image whose trigger fires on a single write fires on the
     // first and ignores the second.
-    bus.write_reload(target.key());
-    bus.write_reload(target.key());
+    bus.write_reload(key);
+    bus.write_reload(key);
     wait_ms();
     bus.write_reload(0);
     let mut ms = 1;
@@ -348,16 +386,19 @@ pub fn has_row(kind: u16, reg: u8) -> bool {
         .is_none_or(|r| r.1.checked_shr(kind.into()).unwrap_or(0) & 1 != 0)
 }
 
-/// The bytes `is_own_image` judges.
+/// The bytes `is_bitstream` and `is_own_image` judge.
 pub const HEADER_BYTES: usize = 0x40;
+
+/// `head` starts a bitstream, of this project or not: the preamble.
+fn is_bitstream(head: &[u8; HEADER_BYTES]) -> bool {
+    head[0x20..0x24] == [0xCC, 0x55, 0xAA, 0x33]
+}
 
 /// `head` starts a bitstream with a multiboot trigger: the preamble, then bit 0 of the
 /// configuration word 0xC3. The images of this project have the trigger, the factory image has
 /// none.
 pub fn is_own_image(head: &[u8; HEADER_BYTES]) -> bool {
-    head[0x20..0x24] == [0xCC, 0x55, 0xAA, 0x33]
-        && head[0x38..0x3C] == [0xC3, 0, 0, 6]
-        && head[0x3F] & 1 != 0
+    is_bitstream(head) && head[0x38..0x3C] == [0xC3, 0, 0, 6] && head[0x3F] & 1 != 0
 }
 
 #[cfg(test)]
@@ -449,7 +490,7 @@ mod tests {
             low: false,
             fired: Vec::new(),
         });
-        let r = reload(&mut s, target, &mut || clock.set(clock.get() + 1));
+        let r = reload(&mut s, Loadable(target), &mut || clock.set(clock.get() + 1));
         let fired = s.rows.fired.clone();
         (r, clock.get(), s.writes(), fired)
     }
@@ -503,6 +544,31 @@ mod tests {
         let (r, ms, _) =
             run(Target::A, |t| if (3..RETURN_MS - STABLE).contains(&t) { 0 } else { 1 });
         assert_eq!((r, ms), (Reloaded::Loaded, RETURN_MS));
+    }
+
+    /// Only the slot asked for counts, and it is read only while an image answers: an FPGA that
+    /// configures itself drives the bus of the flash.
+    #[test]
+    fn an_empty_slot_is_not_loadable_and_a_silent_fpga_is_not_disturbed() {
+        let ready = |value| RegFile::with(Answers::new(&[(crate::regs::addr::FPGA_READY, value)]));
+        for (target, offset) in [(Target::A, 0), (Target::B, SLOT_B)] {
+            // the other slot holds an image
+            let only = |filled: bool| {
+                move |at: u32, buf: &mut [u8]| {
+                    buf.fill(0xFF);
+                    if (at == offset) == filled {
+                        buf[0x20..0x24].copy_from_slice(&[0xCC, 0x55, 0xAA, 0x33]);
+                    }
+                }
+            };
+            let mut bus = ready(1);
+            assert!(Loadable::check(&mut bus, target, only(false)).is_none());
+            let slot = Loadable::check(&mut bus, target, only(true)).unwrap();
+            assert_eq!(slot.target(), target);
+            assert_eq!(bus.writes(), []);
+            let silent = Loadable::check(&mut ready(0), target, |_, _| panic!("flash read"));
+            assert!(silent.is_some());
+        }
     }
 
     /// The keys follow the FPGA table: regmap_v3.RELOAD_KEY / RELOAD_KEY_B / RELOAD_SLOTS
