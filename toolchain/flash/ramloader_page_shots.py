@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Screenshots of the drawing of ramloader.html: the states of the page that BUILDERS of ramloader_page_shots.mjs names (the start of the
-loader, backup, install and first install, their ends and failures), each at 1400 and 400 px, light and dark (headless Chrome from file://; a
-console error fails the run). STATE...: only these states, a few per run, because node is stopped after NODE_SECONDS; none = every state. Reads: ramloader.html, the oracle of ramloader_page_test.py. Writes the PNG files into
+"""Screenshots of the drawing of ramloader.html: the states of the page that BUILDERS of ramloader_page_shots.mjs names
+(the start of the loader, backup, install and first install, their ends and failures), each at 1400 and 400 px, light and
+dark (headless Chrome from file://; a console error fails the run). STATE...: only these states, a few per run, because node
+is stopped after NODE_SECONDS; none = every state. Reads: ramloader.html, the oracle of ramloader_page_test.py. Writes the PNG files into
 the directory given, HTML copies and chip files into a temporary directory and the build of ramloader-host in ramloader/target. Opens no serial port.
 Exit code 0 = every picture is written, 1 = anything else.
 Run: python3 -I toolchain/flash/ramloader_page_shots.py OUTDIR [STATE...]"""
