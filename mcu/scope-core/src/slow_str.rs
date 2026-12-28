@@ -14,8 +14,8 @@ macro_rules! slow_str {
             }
             a
         };
-        // Checked at build time. A static, not a const: clippy cannot read a const that points
-        // to a static.
+        // Checked at build time. A static, not a const: clippy cannot read a const that points to a
+        // static.
         static S: &str = match core::str::from_utf8(&B) {
             Ok(s) => s,
             Err(_) => panic!("the bytes of a str are UTF-8"),

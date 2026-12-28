@@ -1,9 +1,9 @@
-//! SPI decode of a record, clock and data, no chip select. Lane A = CLK (CH1), lane B = DATA
-//! (CH2), swapped by the lane swap option. A word is 8 bits, MSB or LSB first (`spi_order`); each
-//! bit is the DATA level just before the selected CLK edge (`spi_edge`). A pause of more than 4
-//! clock periods restarts the word and lists the bits so far as `Fault::Partial`. Entry:
-//! `Kind::Data`, value = the word. A word still open at the record's end is not listed.
-//! Full rules: `mcu/scope-core/src/decode/README.md`, section "spi".
+//! SPI decode of a record, clock and data, no chip select. Lane A = CLK (CH1), lane B = DATA (CH2),
+//! swapped by the lane swap option. A word is 8 bits, MSB or LSB first (`spi_order`); each bit is
+//! the DATA level just before the selected CLK edge (`spi_edge`). A pause of more than 4 clock
+//! periods restarts the word and lists the bits so far as `Fault::Partial`. Entry: `Kind::Data`,
+//! value = the word. A word still open at the record's end is not listed. Full rules:
+//! `mcu/scope-core/src/decode/README.md`, section "spi".
 use crate::decode::level::{LanePair, Threshold};
 use crate::decode::list::{Entry, EntryList, Fault, Kind};
 use crate::decode::menu::{DecodeOptions, SpiEdge, SpiOrder};
@@ -371,7 +371,7 @@ mod tests {
     #[test]
     fn a_clock_that_slows_down_is_followed() {
         // 3 words at period 4, then 3 words at period 40 (10 x), no pause between: the slow bits
-        // are no gaps once the period follows (the old minimum rule listed every slow bit as a
+        // are no gaps once the period follows (as gaps they would list every slow bit as a
         // Partial).
         let mut p = Vec::new();
         idle(&mut p, 50, true);

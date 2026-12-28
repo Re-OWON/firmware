@@ -1,9 +1,9 @@
 //! Modbus RTU decode of a record, a view on the UART: pure, `no_std`, no heap, fixed RAM. One lane
-//! (the `Input` channel, the TTL line of an RS-485 transceiver: idle high). Bytes are the UART's
-//! at the Baud and Parity items. A frame is the bytes between two silences of 3.5 character times
-//! (at least `SILENCE_MIN_US`); the last two bytes are its CRC-16, held back until the silence.
-//! Entries: `Device`, `Command`, `Data`, `Check` (fault `Crc` when it differs from the computed).
-//! Full rules: `mcu/scope-core/src/decode/README.md`, section "modbus".
+//! (the `Input` channel, the TTL line of an RS485 transceiver: idle high). Bytes are the UART's at
+//! the Baud and Parity items. A frame is the bytes between two silences of 3.5 character times (at
+//! least `SILENCE_MIN_US`); the last two bytes are its CRC16, held back until the silence. Entries:
+//! `Device`, `Command`, `Data`, `Check` (fault `Crc` when it differs from the computed). Full
+//! rules: `mcu/scope-core/src/decode/README.md`, section "modbus".
 use crate::decode::byte::{ByteSampler, RawFrame};
 use crate::decode::level::{CfgError, Threshold};
 use crate::decode::list::{Entry, EntryList, Fault, Kind};
@@ -17,7 +17,7 @@ pub const SILENCE_BITS_X2: u64 = 77;
 /// bit times are longer).
 pub const SILENCE_MIN_US: u64 = 1750;
 
-/// CRC-16/MODBUS of `bytes` on top of `crc` (init 0xFFFF).
+/// CRC16/MODBUS of `bytes` on top of `crc` (init 0xFFFF).
 pub const fn crc16(mut crc: u16, bytes: &[u8]) -> u16 {
     let mut i = 0;
     while i < bytes.len() {
@@ -286,9 +286,8 @@ mod tests {
         assert_eq!((c as u8, (c >> 8) as u8), (0xC5, 0xCD));
     }
 
-    /// A window's left edge (the list's pre-roll floor) between the two CRC bytes drops the
-    /// Check entry whole (never one CRC byte as Data); an edge before the CRC keeps both bytes in
-    /// it.
+    /// A window's left edge (the list's pre-roll floor) between the two CRC bytes drops the Check
+    /// entry whole (never one CRC byte as Data); an edge before the CRC keeps both bytes in it.
     #[test]
     fn crc_pair_on_the_left_edge() {
         let mut bits = vec![true; 50];
@@ -493,9 +492,9 @@ mod tests {
         }
     }
 
-    /// One frame stream decoded as event list page `page`: the stored rows are the stored
-    /// rows of the whole-record decode (`want`), the count is its length, whatever page the CRC
-    /// bytes land on.
+    /// One frame stream decoded as event list page `page`: the stored rows are the stored rows of
+    /// the whole-record decode (`want`), the count is its length, whatever page the CRC bytes land
+    /// on.
     fn paged(bits: &[bool], page: u8) -> (Vec<Entry>, u16) {
         let p = pops(bits);
         let mut r = Range::new();

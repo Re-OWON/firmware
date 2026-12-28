@@ -266,8 +266,8 @@ pub struct DecodeJob {
     /// The current read's levels: of the input lane ([0]), or of lane A, lane B (two lanes).
     range: [Range; 2],
     /// The thresholds of the last read that came to its end, for the next one of the same key
-    /// (live: of the key without its record generation). None = no such read, a flat one, or a
-    /// read under way.
+    /// (live: of the key without its record generation). None = no such read, a flat one, or a read
+    /// under way.
     thresholds: Option<[Threshold; 2]>,
     dec: Decoder,
     /// The one result list, filled by `dec`.
@@ -423,9 +423,9 @@ impl DecodeJob {
                 // asked (`set_page`)
                 let page = want.and_then(|w| w.list()).map(|_| self.list.page().unwrap_or(0));
                 self.list.clear_paged(page);
-                // The redraw stamp moves only when `entries()` may change; a carried live key
-                // (only the record generation changed: every RUN run start) shows the same half
-                // over the same window, so it keeps the stamp and the bus row's bands stay.
+                // The redraw stamp moves only when `entries()` may change; a carried live key (only
+                // the record generation changed: every RUN run start) shows the same half over the
+                // same window, so it keeps the stamp and the bus row's bands stay.
                 self.stamp = self.stamp.wrapping_add(1);
             }
             self.key = want;
@@ -554,10 +554,10 @@ impl DecodeJob {
     }
 
     /// The list is of record generation `gen` decoded under `options` and of the kind `list` (the
-    /// event list on or off) in force now: the job takes new options and a changed Decode List
-    /// key only at its next take run, so until then its list is of the options and kind before.
-    /// With `now` (the shown setup and record) a window key (event list off) is also of the
-    /// display window and rate of `now`: the job takes a changed window at its next take run too.
+    /// event list on or off) in force now: the job takes new options and a changed Decode List key
+    /// only at its next take run, so until then its list is of the options and kind before. With
+    /// `now` (the shown setup and record) a window key (event list off) is also of the display
+    /// window and rate of `now`: the job takes a changed window at its next take run too.
     #[cfg_attr(target_os = "none", optimize(size))] // off the hot path: size
     pub fn lists_of(
         &self,
@@ -1064,8 +1064,8 @@ mod tests {
         );
     }
 
-    /// the held key's rate is the acquisition's exact rate for every time
-    /// base and depth (2.5 and 12.5 S/s are not whole times 1000 / 1000, 0.5 S/s is not 0).
+    /// the held key's rate is the acquisition's exact rate for every time base and depth (2.5 and
+    /// 12.5 S/s are not whole times 1000 / 1000, 0.5 S/s is not 0).
     #[test]
     fn held_key_rate_is_the_exact_acquisition_rate() {
         let rec = RecordView::STOPPED;
@@ -1120,8 +1120,8 @@ mod tests {
         assert!(j.entries().0.iter().any(|e| e.kind == crate::decode::list::Kind::Address));
     }
 
-    /// a job finished for good without a list answers the remote reader
-    /// with an empty page of total 0, the table on (event list key) and off (window key).
+    /// a job finished for good without a list answers the remote reader with an empty page of total
+    /// 0, the table on (event list key) and off (window key).
     #[test]
     fn remote_page_of_a_finished_job_without_a_list_is_empty() {
         let flat = vec![50i8 as u16; 65_536];
@@ -1256,9 +1256,9 @@ mod tests {
         Key::new(gen, o, Window::new(Mode::Pass, 0, n as u16), rate).with_live(live)
     }
 
-    /// The tag's two-phase decode of `rec` (done-rlb1-204474c9 `next` / `chunk_done`: Range over
-    /// the window, thresholds, `Decoder::new`, then the decoder over the window; no list for a flat
-    /// lane or a refused config), written out directly deleted that path.
+    /// The reference for the job: the decode of `rec` in two passes, written out directly (Range
+    /// over the window, thresholds, `Decoder::new`, then the decoder over the window; no list for a
+    /// flat lane or a refused config).
     fn two_phase(k: Key, rec: &[[u16; 2]]) -> Vec<Entry> {
         let part = &rec[k.first() as usize..(k.first() + k.len()) as usize];
         let mut r = [Range::new(); 2];
@@ -1372,9 +1372,9 @@ mod tests {
         assert_eq!(got, want.iter().map(|e| e.start + 7).collect::<Vec<_>>());
     }
 
-    /// The pair the take runner gives (`pops.rs` passes one skip to both calls): both start and
-    /// end see skip 7 and the read holds the samples from the 7th; the entries are those of the
-    /// read alone, shifted to window sample indices.
+    /// The pair the take runner gives (`pops.rs` passes one skip to both calls): both start and end
+    /// see skip 7 and the read holds the samples from the 7th; the entries are those of the read
+    /// alone, shifted to window sample indices.
     #[test]
     fn run_read_skip_in_both_calls_shifts_entries() {
         let (_, o, rate, rec) = cases().remove(0);
@@ -1596,8 +1596,8 @@ mod tests {
         );
     }
 
-    /// (Moved from fpgamap decode_take, deleted.) Two lanes need both channels on; UART only
-    /// its input.
+    /// (Moved from fpgamap decode_take, deleted.) Two lanes need both channels on; UART only its
+    /// input.
     #[test]
     fn two_lanes_want_both_channels() {
         let i2c = decode::menu::with_protocol(on(), Protocol::I2c);
@@ -2063,8 +2063,8 @@ mod tests {
         lv.iter().map(|&b| [lvl(b), lvl(true)]).collect()
     }
 
-    /// UART 115200 8N1 at 1 MS/s (8.68 samples per bit): the 4 UART_BYTES back to back as frames
-    /// of 10 bits + 12 idle bits.
+    /// UART 115200 8N1 at 1 MS/s (8.68 samples per bit): the 4 UART_BYTES back to back as frames of
+    /// 10 bits + 12 idle bits.
     fn bench_uart() -> Vec<[u16; 2]> {
         use crate::decode::patterns as pat;
         let mut bits = vec![true; 20];
@@ -2080,9 +2080,9 @@ mod tests {
         bench_one_lane(&uart)
     }
 
-    /// CAN: the decode::patterns frames can_good, can_bad_crc, can_good, can_bad_crc (125 bits,
-    /// 16 samples per bit; the recorded rate = bit rate x 16, as in `cases`), idle high up to
-    /// 8192 samples. Returns the record and its sample rate.
+    /// CAN: the decode::patterns frames can_good, can_bad_crc, can_good, can_bad_crc (125 bits, 16
+    /// samples per bit; the recorded rate = bit rate x 16, as in `cases`), idle high up to 8192
+    /// samples. Returns the record and its sample rate.
     fn bench_can() -> (Vec<[u16; 2]>, u32) {
         use crate::decode::patterns::{self as pat, PATTERNS};
         let frames: Vec<&pat::Pattern> = ["can_good", "can_bad_crc", "can_good", "can_bad_crc"]
@@ -2097,8 +2097,8 @@ mod tests {
         (bench_one_lane(&can), frames[0].bit_rate * 16)
     }
 
-    /// I2C at 1 MS/s, 10 samples per half bit: write transfers START, 0xA0 + ACK, two data
-    /// bytes + ACK, STOP, as `cases`.
+    /// I2C at 1 MS/s, 10 samples per half bit: write transfers START, 0xA0 + ACK, two data bytes +
+    /// ACK, STOP, as `cases`.
     fn bench_i2c() -> Vec<[u16; 2]> {
         let mut i2c: Vec<[u16; 2]> = Vec::new();
         let mut d = 0u8;
@@ -2132,8 +2132,8 @@ mod tests {
         min
     }
 
-    /// Best time of the decode run's feed of `rec` (as `DecodeJob::feed` / `feed_pairs` get it
-    /// in the fw), and the number of entries the decode made.
+    /// Best time of the decode run's feed of `rec` (as `DecodeJob::feed` / `feed_pairs` get it in
+    /// the fw), and the number of entries the decode made.
     fn bench_decode(k: Key, rec: &[[u16; 2]]) -> (std::time::Duration, usize) {
         use std::hint::black_box;
         use std::time::Instant;

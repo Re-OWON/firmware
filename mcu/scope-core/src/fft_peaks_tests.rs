@@ -121,8 +121,8 @@ fn zoomed_view_places_rows_in_the_shown_span() {
 #[test]
 fn thd_of_second_and_third_harmonic() {
     let f = fft();
-    // fundamental column 20; 2nd at 40 (-40 dB = 1 %), 3rd at 60 (-60 dB = 0.1 %): THD =
-    // sqrt(1e-4 + 1e-6) = 1.005 %
+    // fundamental column 20; 2nd at 40 (-40 dB = 1 %), 3rd at 60 (-60 dB = 0.1 %): THD = sqrt(1e-4
+    // + 1e-6) = 1.005 %
     let (c1, h2, h3) = (-500, -500 - code(40.0), -500 - code(60.0));
     // exact bin so the harmonics land at the multiples of f0 (bin 563 = column 20.6 -> column 20)
     let t = trace_with_peak(&[(20, c1), (40, h2), (60, h3)], -5000, (560, c1 as i16));
@@ -157,8 +157,8 @@ fn a_shoulder_on_a_slope_is_no_peak() {
     assert_eq!((table.len(), table.row(0, a, b).unwrap().milli_hz), (1, at(105)));
 }
 
-/// Without the exact bin the fundamental may lie anywhere in its column, so harmonic h may lie
-/// h / 2 columns from h times the column centre.
+/// Without the exact bin the fundamental may lie anywhere in its column, so harmonic h may lie h /
+/// 2 columns from h times the column centre.
 #[test]
 fn thd_without_an_exact_bin_finds_every_harmonic() {
     let f = fft();
@@ -237,8 +237,8 @@ fn first_peak_column_is_the_first_column_clear_of_the_dc_lobe() {
     }
 }
 
-/// A clean sine near the upper edge of its column: the next column holds its window skirt (Hann
-/// -6 dB); the exact-bin search of the 2nd harmonic read it as a harmonic (THD 50 %).
+/// A clean sine near the upper edge of its column: the next column holds its window skirt (Hann -6
+/// dB); the exact-bin search of the 2nd harmonic read it as a harmonic (THD 50 %).
 #[test]
 fn thd_of_a_clean_sine_at_the_column_edge_is_none() {
     let f = fft();
@@ -247,8 +247,8 @@ fn thd_of_a_clean_sine_at_the_column_edge_is_none() {
 }
 
 /// Every exact bin of a clean sine, widest column (27 bins) to narrowest (1 bin), Hann and
-/// flat-top: the columns that hold a bin of the main lobe (`dc_bins` bins to each side of the
-/// peak bin) are never read as a harmonic.
+/// flat-top: the columns that hold a bin of the main lobe (`dc_bins` bins to each side of the peak
+/// bin) are never read as a harmonic.
 #[test]
 fn thd_of_a_clean_sine_never_reads_its_main_lobe_columns() {
     use crate::fft::{Size, Window};

@@ -4,10 +4,10 @@ use super::*;
 
 impl Fit {
     /// The crossing relative to k0 (1/256 steps) of the least-squares line through the episode's
-    /// samples, in i128 (n < 2^16, `LevelHistogram::MAX_N`: a < 2^60 and the quotient below
-    /// stays inside i64 for any b >= 1, level within 2^9 of the mean); None with a slope of the
-    /// wrong sign. A
-    /// function of its own: the long episodes only (slow slopes), off `close`'s straight line.
+    /// samples, in i128 (n < 2^16, `LevelHistogram::MAX_N`: a < 2^60 and the quotient below stays
+    /// inside i64 for any b >= 1, level within 2^9 of the mean); None with a slope of the wrong
+    /// sign. A function of its own: the long episodes only (slow slopes), off `close`'s straight
+    /// line.
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     #[inline(never)]
     pub(super) fn rel_wide(&self, level: i16, rising: bool) -> Option<i64> {
@@ -37,26 +37,26 @@ const NOISE_LONGEST: i32 = 12 * SUB32;
 /// Times between edges with a relative variance above 1 / 15 (a deviation of 26 % of their mean)
 /// are those of noise, or of cycles that noise hides. Derived: a square of 2.3 steps per period,
 /// whose edges are 2 or 3 steps apart, must pass (1 / 25). Fitted: 15 itself, on generated sines
-/// and squares of 4 to 60 codes amplitude with noise of 1 to 8 codes. With 14 right periods of
-/// PEAK records are hidden, with 16 wrong widths are shown.
+/// and squares of 4 to 60 codes amplitude with noise of 1 to 8 codes. With 14 right periods of PEAK
+/// records are hidden, with 16 wrong widths are shown.
 const EVEN_VARIANCE: u64 = 15;
 /// The same for a record with half codes (`Timing::of`), 1 / 36 (a deviation of 17 %). Derived:
 /// only that it is stricter, as without the rounding of the middles the edges are more even.
-/// Fitted: 36, on the same signals as PEAK records: 26 to 40 show none of their periods wrong,
-/// but with 30 and 33 a sine of 100 steps as small as its noise shows a wrong period.
+/// Fitted: 36, on the same signals as PEAK records: 26 to 40 show none of their periods wrong, but
+/// with 30 and 33 a sine of 100 steps as small as its noise shows a wrong period.
 const EVEN_VARIANCE_HALF_CODES: u64 = 36;
 
 /// Widths are alike when their mean is at most 20 / 19 of the shortest one: noise makes short parts
 /// at the edges, and a part that holds missed cycles raises the mean. A larger ratio lets widths
 /// with missed cycles in them pass. Chosen, not derived: of 20 / 19, 17 / 16, 24 / 23 and 32 / 31
-/// on generated records (192 per row; the 38 noise rows of sines and squares, and the sines of 4
-/// to 60 codes with a modulated amplitude or frequency), 20 / 19 is the largest ratio with no wrong
-/// width in a noise row and at most 1 wrong in 192 records of any other row; 17 / 16 shows 2
-/// in a row, 24 / 23 and 32 / 31 give back no more right ones (commit d201014211). Just
-/// above the ratio a right width is hidden: the user sees '-'. The ratio bounds the error, it does
-/// not exclude every missed cycle: of many right parts and one long one that holds missed cycles
-/// (a sine whose amplitude falls below the hysteresis once), the mean shown is up to 5 % too long.
-/// The products stay below 2^24 x 20: they fit i32.
+/// on generated records (192 per row; the 38 noise rows of sines and squares, and the sines of 4 to
+/// 60 codes with a modulated amplitude or frequency), 20 / 19 is the largest ratio with no wrong
+/// width in a noise row and at most 1 wrong in 192 records of any other row; 17 / 16 shows 2 in a
+/// row, 24 / 23 and 32 / 31 give back no more right ones. Just above the ratio a right width is
+/// hidden: the user sees '-'. The ratio bounds the error, it does not exclude every missed cycle:
+/// of many right parts and one long one that holds missed cycles (a sine whose amplitude falls
+/// below the hysteresis once), the mean shown is up to 5 % too long. The products stay below 2^24 x
+/// 20: they fit i32.
 fn alike(widths: Sums, shortest: i32) -> bool {
     widths.sum as i32 * 19 <= shortest * widths.count as i32 * 20
 }
@@ -85,8 +85,8 @@ impl Thresholds {
     /// Turns the times from `lo10` to `hi90` into those from 10 % to 90 % of the amplitude: at 8
     /// codes the levels are 7 codes apart, not 6.4. Near these levels the time between two of them
     /// grows with their distance to the power 1 on a straight edge, 1.4 on a sine and 2 on the
-    /// charging curve of a capacitor. This takes 3/2, to the first order: time x (3 q - 1) / 2,
-    /// q = 80 % of the amplitude / distance.
+    /// charging curve of a capacitor. This takes 3/2, to the first order: time x (3 q - 1) / 2, q =
+    /// 80 % of the amplitude / distance.
     #[inline(always)]
     fn scale_swings(self, r: &mut TimingResult) {
         // > 0: a tenth of the amplitude or less is cut on each side
@@ -157,8 +157,8 @@ impl LongHighs {
                 r.low = Sums { sum: i64::from(span - high), count };
             }
         }
-        // n x squares = span^2 x (1 + relative variance). The edges of a pulse train or of data
-        // are uneven too, but they swing from 10 % to 90 %
+        // n x squares = span^2 x (1 + relative variance). The edges of a pulse train or of data are
+        // uneven too, but they swing from 10 % to 90 %
         let (span, n) = r.rise_span();
         let square = span * span;
         let even = if scale.shift == 0 { EVEN_VARIANCE_HALF_CODES } else { EVEN_VARIANCE };
@@ -198,14 +198,13 @@ const HALF_CODE_SPAN: u8 = 32;
 
 impl Timing {
     /// The timing of the record with these levels, None for a flat one. `pairs` = a PEAK record
-    /// (AcqDerived::peak_active): the read gets
-    /// (min, max) pairs (low lane, then high lane), which as plain samples alternate between the
-    /// band edges and give a bogus rising crossing inside every falling edge pair (max of the pair
-    /// before above mid, min of the edge pair below, its max above, the next min below). Each pair
-    /// is read as (m, m) instead, m = its middle (`PairMid`): one sample per half pair at the
-    /// nominal rate, the levels (read 0) unchanged. The pairs are aligned: the measure take reads
-    /// from record sample 0 (take::record_window) and a pair split across two `add` calls is joined
-    /// (`pair_min`).
+    /// (AcqDerived::peak_active): the read gets (min, max) pairs (low lane, then high lane), which
+    /// as plain samples alternate between the band edges and give a bogus rising crossing inside
+    /// every falling edge pair (max of the pair before above mid, min of the edge pair below, its
+    /// max above, the next min below). Each pair is read as (m, m) instead, m = its middle
+    /// (`PairMid`): one sample per half pair at the nominal rate, the levels (read 0) unchanged.
+    /// The pairs are aligned: the measure take reads from record sample 0 (take::record_window) and
+    /// a pair split across two `add` calls is joined (`pair_min`).
     // Use: once per measure read.
     #[inline(never)]
     #[cfg_attr(target_os = "none", optimize(size))]
@@ -236,8 +235,8 @@ impl Timing {
 }
 
 impl MissedCycles {
-    /// Upper bound of the period (steps) in a record of `n` steps: a period holds a crossed pair
-    /// or more, and two of its distances leave room for one whose crossings fall between pairs.
+    /// Upper bound of the period (steps) in a record of `n` steps: a period holds a crossed pair or
+    /// more, and two of its distances leave room for one whose crossings fall between pairs.
     pub fn longest_period(self, n: u32) -> u32 {
         2 * n / u32::from(self.crossed.max(1))
     }

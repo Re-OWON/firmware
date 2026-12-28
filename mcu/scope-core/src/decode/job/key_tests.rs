@@ -27,8 +27,8 @@ fn parts(n: u32) -> Vec<(u32, u32)> {
     at.into_iter().flat_map(|lo| at.into_iter().map(move |hi| (lo, hi))).collect()
 }
 
-/// (first, length) the event list reads of the part `written` of `n` samples. The unwritten tail
-/// is held in 16 bits, so a 64K record without a written sample at 0 reads one.
+/// (first, length) the event list reads of the part `written` of `n` samples. The unwritten tail is
+/// held in 16 bits, so a 64K record without a written sample at 0 reads one.
 fn list_read(n: u32, written: (u32, u32)) -> (u32, u32) {
     let hi = written.1.min(n);
     let lo = written.0.min(hi);

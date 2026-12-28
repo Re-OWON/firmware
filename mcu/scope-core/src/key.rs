@@ -26,14 +26,11 @@ pub enum Key {
     Left,
     Right,
     Shot,
-    /// The panel's single CH1/CH2 key (key map as the panel's): opens CH1, then switches CH1
-    /// <-> CH2; Return closes.
+    /// The panel's single CH1/CH2 key: opens CH1, then switches CH1 <-> CH2; Return closes.
     Chan,
-    /// Up + Down together (key code 20, pattern 0x3BC): centre the vertical position (HDS300 manual
-    /// p12).
+    /// Up + Down together: centre the vertical position.
     UpDown,
-    /// Left + Right together (key code 19, pattern 0x35E): centre the horizontal position (HDS300
-    /// manual p13).
+    /// Left + Right together: centre the horizontal position.
     LeftRight,
 }
 

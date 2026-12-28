@@ -52,7 +52,7 @@ impl<const N: usize> Write for Text<N> {
         append(&mut self.buf, &mut self.len, s)
     }
 
-    /// As the default `write_char` (one `write_str` of the UTF-8 bytes), spelled out so it inlines
+    /// As the default `write_char` (one `write_str` of the UTF8 bytes), spelled out so it inlines
     /// with `write_str`.
     #[inline(always)]
     fn write_char(&mut self, c: char) -> core::fmt::Result {

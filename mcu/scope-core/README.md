@@ -68,7 +68,7 @@ module is the plan.
 
 A point counts after SETTLE fresh measure updates whose two bins are at the point's tone
 (`tone::Bin::step` = the point's phase step at the record's rate: a record of the previous tone,
-or one bined with the previous tone, does not count); after GIVE_UP fresh updates without that
+or one binned with the previous tone, does not count); after GIVE_UP fresh updates without that
 it is a gap (too few periods in the record, above 0.4 x the sample rate, a channel off or flat),
 drawn at the bottom edge of the plot. The ring holds the gains as measured; the plot
 (hold::Hold::draw_trend) shows those outside PLOT_MDB at its edge, BODE.CSV (files::bode_csv)
@@ -77,16 +77,15 @@ writes them all.
 ### interp
 
 Read-out interpolation on the MCU (interface v3 has no FPGA read-out interpolation; the MCU does
-it). Bit-exact model of the FPGA resampler's interpolation mode: `ratio` outputs per input,
+it). `ratio` outputs per input,
 8-tap Lanczos-4 polyphase, 16 phases, coefficients normalised to 2^14 per phase.
 - Window w[0] oldest .. w[7] newest; the outputs of a window lie between w[3] and w[4]: output k
   at w[3] + phase/16. A run over inputs x[0..n] gives (n - 7) * ratio outputs; output j of input
   m (m >= 7) = x[m - 4] + k / ratio (the MCU starts the source take 3 samples early:
   `Window::interp_source`).
-- Phase of output k = floor(16 k / ratio): the RTL's Bresenham step (q, rem) = divmod(16, ratio)
+- Phase of output k = floor(16 k / ratio): a Bresenham step (q, rem) = divmod(16, ratio)
   (ratio > 31: 0, 16) gives exactly this sequence (err = 16 k mod ratio).
-- Value = clamp(round_half_up(sum c * w / 2^14), -128, 127) (RTL stage 5: floor + bit 13, clamp
-  on the 30-bit acc).
+- Value = clamp(round_half_up(sum c * w / 2^14), -128, 127) (half up: half of 2^14 is added before the shift).
 
 ### gen_settings
 
@@ -284,11 +283,11 @@ Pure table work on `decode::menu` + the `decode::patterns` const fns; no bus acc
 are the trigger setup's).
 
 Row layout (the rows are declared in `fpga/hds307s` module `rows_trigser`, row `ser_cfg` and its
-neighbours, and generated into `regs`): 0x40-0x43 `ser_pattern` and
-0x44-0x47 `ser_mask` (64 bits each, low word first), 0x48 `ser_cfg` ([5:0] N - 1, [7:6] mode 0
+neighbours, and generated into `regs`): `ser_pattern` and
+`ser_mask` (64 bits each, low word first), `ser_cfg` ([5:0] N - 1, [7:6] mode 0
 async / 1 I2C / 2 SPI, [8] SPI clock edge (1 = falling), [12:9] idle count K, [14:13] framing 0
-plain / 1 CAN / 2 UART byte pair), `trig_time` (0x39 / 0x3A) = the bit period in 8 ns clocks,
-0x3F [2:0] = 6 = serial; N = 2 .. 64. The combinations written here are the ones listed below.
+plain / 1 CAN / 2 UART byte pair), `trig_time` = the bit period in 8 ns clocks,
+`trig_type` = 6 = serial; N = 2 .. 64. The combinations written here are the ones listed below.
 
 Bit order: the samples are taken in time order after the start edge; the first sample lands at
 pattern bit N - 1, the last at bit 0 (so an MSB-first byte compares as the byte itself). Unused

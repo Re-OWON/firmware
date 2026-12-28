@@ -3,9 +3,9 @@
 //!
 //! Times of the record are in 1/256 of a step, one step = one sample of the channel, so the step
 //! period is 1 / `AcqDerived::rate_milli_sps`. Amplitudes are ADC codes (1 code = 1 screen pixel)
-//! relative
-//! to the screen centre; level values count from the channel's GND marker (`Setup::ch[c].pos`).
-//! The arithmetic is integer with rounding (`milli_code_to_uv` truncates toward zero, up to 1 uV).
+//! relative to the screen centre; level values count from the channel's GND marker
+//! (`Setup::ch[c].pos`). The arithmetic is integer with rounding (`milli_code_to_uv` truncates
+//! toward zero, up to 1 uV).
 use crate::chan_math::Unit as MathUnit;
 use crate::channel::ChannelId;
 use crate::meas_stream::{SUB, SignalLevels, Sums, TimingResult};
@@ -14,8 +14,8 @@ use crate::user::Probe;
 mod cold;
 pub use cold::{Power, pair_value};
 
-/// Sample period in ps x rate in mSa/s: 1e12 ps per s x 1e3 mSa per Sa
-/// (period_ps = PS_MILLI_SPS / rate_milli_sps).
+/// Sample period in ps x rate in mSa/s: 1e12 ps per s x 1e3 mSa per Sa (period_ps = PS_MILLI_SPS /
+/// rate_milli_sps).
 const PS_MILLI_SPS: u64 = 1_000_000_000_000_000;
 
 /// One channel's FPGA counter of the last snap_stats.
@@ -103,9 +103,9 @@ pub struct Update {
     /// Edges and widths (take read 1); None = flat record (top == base: no edges to time).
     pub timing: Option<TimingResult>,
     /// The FPGA running mean of this channel (TRIG_MEAN, codes) captured with the take of this
-    /// record (fpgamap `capture_run_means`: a held record keeps the mean of its first take); None
-    /// = not captured. It covers the `RUN_MEAN_PS` before that take, so it can be of another
-    /// signal than the record.
+    /// record (fpgamap `capture_run_means`: a held record keeps the mean of its first take); None =
+    /// not captured. It covers the `RUN_MEAN_PS` before that take, so it can be of another signal
+    /// than the record.
     pub run_mean: Option<i8>,
     /// FPGA reciprocal counter of the last snap.
     pub stats: StatsRaw,
@@ -334,8 +334,8 @@ pub fn math_value(
     unit: MathUnit,
     k: Kind,
 ) -> Option<Value> {
-    // A x B of a PEAK record multiplies the min / max pairs of the lanes one by one: no mean
-    // or RMS of it (A + B and A - B keep theirs: the sum is linear, the mean of the bounds holds).
+    // A x B of a PEAK record multiplies the min / max pairs of the lanes one by one: no mean or RMS
+    // of it (A + B and A - B keep theirs: the sum is linear, the mean of the bounds holds).
     if matches!((unit, k), (MathUnit::Product(_), Kind::Mean | Kind::Rms))
         && setup.acq().derive().peak_active()
     {
@@ -523,12 +523,12 @@ pub fn raw(v: Value) -> i64 {
 /// Statistics of one measurement type over the finished runs (None values are not counted).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct KindStats {
-    /// The value of the last finished run; `NO_CUR` when that run had no value (no flag of its
-    /// own: its byte would take `rem` out of the 40 B).
+    /// The value of the last finished run; `NO_CUR` when that run had no value (no flag of its own:
+    /// its byte would take `rem` out of the 40 B).
     cur: i64,
-    /// The mean of the `count` runs to within one, and `rem` what is left: the sum of the
-    /// values is `mean_q * count + rem`, |rem| < count (no wide sum: nothing fills up). `min`
-    /// and `max` mean nothing while `count` is 0.
+    /// The mean of the `count` runs to within one, and `rem` what is left: the sum of the values is
+    /// `mean_q * count + rem`, |rem| < count (no wide sum: nothing fills up). `min` and `max` mean
+    /// nothing while `count` is 0.
     mean_q: i64,
     min: i64,
     max: i64,
@@ -989,8 +989,8 @@ mod tests {
             }
         }
         assert!(worst <= 158, "{worst}"); // console::LINE_CAP 160 incl. "\r\n"
-        // The 1-step periods above read no period ('-' for f, T, d). One period of the whole
-        // record has the digits: the widest f, T and d of a real line.
+        // The 1-step periods above read no period ('-' for f, T, d). One period of the whole record
+        // has the digits: the widest f, T and d of a real line.
         let measured = Update {
             timing: Some(TimingResult { rising: 2, last_rise: i64::from(n - 1) * 256, ..t }),
             ..u
@@ -1320,8 +1320,7 @@ mod tests {
     }
 
     /// The update of the record `codes` through meas_stream Levels / Timing as the fw take (`pairs`
-    /// = a
-    /// PEAK record).
+    /// = a PEAK record).
     fn record_update(codes: &[i8], pairs: bool, run_mean: Option<i8>) -> Update {
         use crate::meas_stream::{LevelHistogram, Timing};
         let pops: Vec<u16> = codes.iter().map(|&c| u16::from(c as u8)).collect();
@@ -1381,8 +1380,7 @@ mod tests {
     }
 
     /// Edges in a part of the record only, of so few samples per period that the difference of the
-    /// means
-    /// alone is within what sampling can do: idle before, idle after.
+    /// means alone is within what sampling can do: idle before, idle after.
     #[test]
     fn mean_of_a_record_with_edges_in_a_part_of_it_is_as_taken() {
         let before = burst(3000, 2, 3, 4000);
@@ -1393,8 +1391,7 @@ mod tests {
     }
 
     /// A record held longer than its input lasted (Normal without a new trigger, STOP long after
-    /// the last
-    /// one), and a record longer than the mean window whose duty changes.
+    /// the last one), and a record longer than the mean window whose duty changes.
     #[test]
     fn mean_of_a_record_whose_input_changed_is_as_taken() {
         for rm in [-120, -105, 60, 119] {
@@ -1408,9 +1405,9 @@ mod tests {
 
     /// A periodic input that did not change always reads the running mean +- its margin, whatever
     /// its period, duty and phase to the samples, in a Sample and in a PEAK record. A PEAK record
-    /// of three periods or more does so without a period, too, and so does its RMS. A pulse of
-    /// 0.45 step in 4.9 (period 98, duty 10) read -95.5 codes for -98.05 in a record without
-    /// pairs: the samples that hit it leave holes of 2.7 read periods.
+    /// of three periods or more does so without a period, too, and so does its RMS. A pulse of 0.45
+    /// step in 4.9 (period 98, duty 10) read -95.5 codes for -98.05 in a record without pairs: the
+    /// samples that hit it leave holes of 2.7 read periods.
     #[test]
     fn mean_of_an_unchanged_periodic_input_is_always_bounded() {
         const FINE: usize = 20;
@@ -1466,8 +1463,8 @@ mod tests {
     }
 
     /// Mean and RMS name one signal: of a 10 % pulse on the ground, 2.5 samples of 25 high, a
-    /// record that holds 3 in each period reads the RMS of its bounded mean, sqrt(239 x mean),
-    /// and the plain sums without a running mean.
+    /// record that holds 3 in each period reads the RMS of its bounded mean, sqrt(239 x mean), and
+    /// the plain sums without a running mean.
     #[test]
     fn rms_follows_the_bounded_mean() {
         let rate = 500_000_000;
@@ -1485,11 +1482,11 @@ mod tests {
         assert!(even.rms_milli_code_at(rate, 0).abs_diff(119_500) <= 10);
     }
 
-    /// meas-alias-v3 the exact take mean of a square with a whole number of samples per period is
-    /// biased by the duty step (20 kHz at 500 kSa/s: 13 / 12 samples -> +4.28 codes on screen,
-    /// 50.24 mV at 200 mV/div, GND at -2); the running-mean bound (rm = -1) brings it to its edge.
-    /// B15 rows: 20k 16 720 uV, 4k 4 432 uV (both at an edge), 10k 12 000 uV (25 / 25, inside).
-    /// Without a period or a running mean the take mean stays.
+    /// The exact take mean of a square with a whole number of samples per period is biased by the
+    /// duty step (20 kHz at 500 kSa/s: 13 / 12 samples -> +4.28 codes on screen, 50.24 mV at 200
+    /// mV/div, GND at -2); the running-mean bound (rm = -1) brings it to its edge. Rows: 20k 16 720
+    /// uV, 4k 4 432 uV (both at an edge), 10k 12 000 uV (25 / 25, inside). Without a period or a
+    /// running mean the take mean stays.
     #[test]
     fn mean_bounded_phase_locked_square() {
         let mut s = crate::setup::Setup { tb: Tb::Us500, ..Default::default() };
@@ -1680,8 +1677,8 @@ mod tests {
         assert_eq!((n.kind(6).cur(), n.kind(6).max()), (Some(i64::MAX), Some(i64::MAX)));
     }
 
-    /// 1e15 nano-units per run (A x B at 500 V/div): the mean and the count of 1e4 runs
-    /// (the i64 sum was full after 9223 of them).
+    /// 1e15 nano-units per run (A x B at 500 V/div): the mean and the count of 1e4 runs (an i64 sum
+    /// is full after 9223 of them).
     #[test]
     fn stats_of_large_products_keep_counting() {
         let mut s = Stats::new();

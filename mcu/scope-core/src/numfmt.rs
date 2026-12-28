@@ -1,7 +1,7 @@
-//! The digit engine of every SI-prefix number text: ui `text::si` (screen
-//! labels, hot) and app `scpi_tree::numfmt::eng_sig` (SCPI replies, cold) print what `si_split`
-//! computes. Non-generic and no `core::fmt`: it only does the integer maths; each crate keeps its
-//! own writer, prefix table and zero text.
+//! The digit engine of every SI-prefix number text: ui `text::si` (screen labels, hot) and app
+//! `scpi_tree::numfmt::eng_sig` (SCPI replies, cold) print what `si_split` computes. Non-generic
+//! and no `core::fmt`: it only does the integer maths; each crate keeps its own writer, prefix
+//! table and zero text.
 
 /// How `si_split` cuts a number.
 #[derive(Clone, Copy)]

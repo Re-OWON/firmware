@@ -1,9 +1,8 @@
 //! WS2812 / SK6812 (RGB, RGBW) LED strip decode of a record: pure, `no_std`, no heap, fixed RAM.
 //! One lane (the `Input` channel: the strip's data line, idle low). A bit is a high pulse and the
-//! low after it, 1 or 0 by their ratio; a low of `RESET_US` or more ends the frame. 24 bits per
-//! LED (G, R, B), 32 with RGBW LEDs, MSB first. Entries: `Led`, `LedRgbw`, or `Error`. The
-//! decoder accepts rates from 5 MS/s; which pulse widths read right at which rate is listed in the
-//! README.
+//! low after it, 1 or 0 by their ratio; a low of `RESET_US` or more ends the frame. 24 bits per LED
+//! (G, R, B), 32 with RGBW LEDs, MSB first. Entries: `Led`, `LedRgbw`, or `Error`. The decoder
+//! accepts rates from 5 MS/s; which pulse widths read right at which rate is listed in the README.
 //! Full rules: `mcu/scope-core/src/decode/README.md`, section "ws2812".
 use crate::decode::edges::{Edge, Edges};
 use crate::decode::level::{CfgError, Threshold};
@@ -14,8 +13,8 @@ use crate::decode::menu::LedType;
 pub const ONE_NS: u64 = 550;
 /// A low shorter than this is not the one of a 0 (0.85 - 0.15 us), ns.
 const ZERO_LOW_NS: u64 = 700;
-/// The least high a low under `ZERO_LOW_NS` makes a 1, ns: the shortest 1 (0.6 - 0.15 us) as
-/// 25 MS/s shows it (11 samples). Below it, at 12.5 MS/s, a 0 of 0.4 / 0.7 us would be a 1.
+/// The least high a low under `ZERO_LOW_NS` makes a 1, ns: the shortest 1 (0.6 - 0.15 us) as 25
+/// MS/s shows it (11 samples). Below it, at 12.5 MS/s, a 0 of 0.4 / 0.7 us would be a 1.
 const ONE_HIGH_NS: u64 = 440;
 /// A low longer than this is a pause between two bits, not a part of the bit, ns.
 const PAUSE_NS: u64 = 1200;
@@ -140,8 +139,8 @@ impl Ws2812 {
 /// A bit of `high` and `low` samples is a 1 by its ratio: the high is longer than 3/4 of the low.
 /// A pulse is up to one sample longer or shorter than its time, so from 4 samples of high on the
 /// low counts one less: an SK6812 1 of 0.6 / 0.75 us is a 1 at 10 MS/s (6 / 8 samples). At 3 or
-/// less (5 MS/s) that sample is too much: a WS2812 0 of 0.42 / 0.83 us (3 / 4 samples) would be
-/// a 1.
+/// less (5 MS/s) that sample is too much: a WS2812 0 of 0.42 / 0.83 us (3 / 4 samples) would be a
+/// 1.
 fn is_one(high: u32, low: u32) -> bool {
     4 * high + 3 * u32::from(high > 3) > 3 * low
 }

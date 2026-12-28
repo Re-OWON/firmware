@@ -1,10 +1,9 @@
 //! 1-Wire decode of a record (standard speed): pure, `no_std`, no heap, fixed RAM. One lane (the
 //! `Input` channel, the open-drain bus as a level: idle high). Read from the low pulses: >=
-//! `RESET_MIN_US` is the master's reset (followed by the device's presence pulse), shorter ones
-//! up to `SLOT_MAX_US` are bit slots (low under `ONE_MAX_US` = 1), bits LSB first, 8 per byte.
-//! Entries: `Reset`, `Data`. ROM and function commands are not decoded. The sample rate must be
-//! at least `MIN_RATE`.
-//! Full rules: `mcu/scope-core/src/decode/README.md`, section "onewire".
+//! `RESET_MIN_US` is the master's reset (followed by the device's presence pulse), shorter ones up
+//! to `SLOT_MAX_US` are bit slots (low under `ONE_MAX_US` = 1), bits LSB first, 8 per byte.
+//! Entries: `Reset`, `Data`. ROM and function commands are not decoded. The sample rate must be at
+//! least `MIN_RATE`. Full rules: `mcu/scope-core/src/decode/README.md`, section "onewire".
 use crate::decode::edges::{Edge, Edges};
 use crate::decode::level::{CfgError, Threshold};
 use crate::decode::list::{Entry, EntryList, Fault, Kind};
@@ -101,8 +100,8 @@ impl OneWire {
         let low_us = self.e.us(at - from);
         let st = core::mem::replace(&mut self.st, St::Idle);
         // a presence pulse starts at most 60 us after its reset, the first slot 180 us or more
-        // after a presence pulse, the next slot of a byte at once: the limit lies between, half
-        // the window, 150 us
+        // after a presence pulse, the next slot of a byte at once: the limit lies between, half the
+        // window, 150 us
         let near = self.presence_end / 2;
         if (self.n, self.bits) == (1, 0) && self.byte_start < near && from - self.byte_end > near {
             self.n = 0; // the record's first pulse: the presence pulse of a reset before it
@@ -345,8 +344,8 @@ mod tests {
         }
     }
 
-    /// Bytes with write-1 lows of `low_us` sampled at `rate`: the sampling phases (of 20 per
-    /// sample period) at which a byte is wrong or missing.
+    /// Bytes with write-1 lows of `low_us` sampled at `rate`: the sampling phases (of 20 per sample
+    /// period) at which a byte is wrong or missing.
     fn wrong_phases(low_us: u32, rate: u32) -> usize {
         let bytes = [0x55u8, 0xF0, 0xFF, 0x01];
         let mut r = vec![(true, 100)];

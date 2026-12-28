@@ -1,10 +1,9 @@
 //! NEC infrared remote decode of a record: pure, `no_std`, no heap, fixed RAM. One lane (the
 //! `Input` channel: the demodulated output of an IR receiver, idle high, burst = low).
-//! Leader burst 9 ms, then a 4.5 ms space (frame) or a 2.25 ms space (repeat code), then 32 bits
-//! as burst + space, read from the level runs against accepted bands. Entries: `Start`, `Device`,
-//! `Command`, `Repeat`; a run outside its band ends the frame as an `Error` entry. The sample
-//! rate must be at least 20 kS/s.
-//! Full rules: `mcu/scope-core/src/decode/README.md`, section "nec".
+//! Leader burst 9 ms, then a 4.5 ms space (frame) or a 2.25 ms space (repeat code), then 32 bits as
+//! burst + space, read from the level runs against accepted bands. Entries: `Start`, `Device`,
+//! `Command`, `Repeat`; a run outside its band ends the frame as an `Error` entry. The sample rate
+//! must be at least 20 kS/s. Full rules: `mcu/scope-core/src/decode/README.md`, section "nec".
 use crate::decode::edges::{Edge, Edges};
 use crate::decode::level::{CfgError, Threshold};
 use crate::decode::list::{Entry, EntryList, Fault, Kind};

@@ -1,7 +1,7 @@
-//! The menu-side model of the panel keys (it sits below the app crate because `ui`
-//! needs it): what the arrows act on (Focus, FocusState and its events), the arrow keys, the
-//! acquisition's menu choices, the record depth rules and the held-key step multiplier. The key
-//! policy on top (menu choices / arrows / chords -> Setup) is `app::controls`.
+//! The menu-side model of the panel keys (it sits below the app crate because `ui` needs it): what
+//! the arrows act on (Focus, FocusState and its events), the arrow keys, the acquisition's menu
+//! choices, the record depth rules and the held-key step multiplier. The key policy on top (menu
+//! choices / arrows / chords -> Setup) is `app::controls`.
 use crate::acq::Sweep;
 use crate::acq::{Depth, Slope};
 use crate::channel::ChannelId;
@@ -21,7 +21,7 @@ pub enum Arrow {
 /// What the arrow keys act on (from the open menu, see the module text).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Focus {
-    /// 0 = CH1, 1 = CH2.
+    /// The channel of the open CH1 / CH2 menu.
     Channel(ChannelId),
     Horizontal,
     Trigger,
@@ -190,9 +190,8 @@ pub const fn fft_depth(size: FftSize) -> Depth {
     }
 }
 
-/// 64K is a one-channel Sample depth (SINGLE over the whole store; a PEAK record holds at
-/// most 32768 samples): allowed only with exactly one channel on and the
-/// Acquisition setting `peak` off.
+/// 64K is a one-channel Sample depth (SINGLE over the whole store; a PEAK record holds at most
+/// 32768 samples): allowed only with exactly one channel on and the Acquisition setting `peak` off.
 pub const fn depth_allowed(on: [bool; 2], depth: Depth, peak: bool) -> bool {
     !matches!(depth, Depth::K64) || (on[0] != on[1] && !peak)
 }
@@ -204,11 +203,11 @@ pub const fn coerce_depth(on: [bool; 2], depth: Depth, peak: bool) -> Depth {
     if depth_allowed(on, depth, peak) { depth } else { Depth::K32 }
 }
 
-/// Held-arrow step multiplier by the repeat number: x1 for the press and repeats 1-5 (the first
-/// 500 ms of repeating), x5 for repeats 6-15, x25 from repeat 16 on (repeats come every 100 ms
-/// after 500 ms, so x5 from 1.0 s and x25 from 2.0 s of hold). A single press (repeat 0) is always
-/// one step. Channel position, trigger level (here) and the cursor lines (ui::cursor, via
-/// app::keyrep) use it; the horizontal position has `h_step_mult`.
+/// Held-arrow step multiplier by the repeat number: x1 for the press and repeats 1-5 (the first 500
+/// ms of repeating), x5 for repeats 6-15, x25 from repeat 16 on (repeats come every 100 ms after
+/// 500 ms, so x5 from 1.0 s and x25 from 2.0 s of hold). A single press (repeat 0) is always one
+/// step. Channel position, trigger level (here) and the cursor lines (ui::cursor, via app::keyrep)
+/// use it; the horizontal position has `h_step_mult`.
 pub const fn step_mult(repeat: u16) -> i32 {
     match repeat {
         0..=5 => 1,

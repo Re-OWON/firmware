@@ -3,8 +3,8 @@
 //! `cargo test -p scope-core --lib padded_record_table -- --nocapture` (host target).
 //!
 //! Two references: `ideal` = the DFT of the record's samples alone under the window stretched to
-//! their number; `exact` = the DFT of what the take transforms (padding, window of 4096 / 8192),
-//! so that the integer arithmetic shows alone. Bins are fs / 8192 everywhere.
+//! their number; `exact` = the DFT of what the take transforms (padding, window of 4096 / 8192), so
+//! that the integer arithmetic shows alone. Bins are fs / 8192 everywhere.
 use super::*;
 use crate::take::ComputeStep;
 use std::f64::consts::TAU;
@@ -201,8 +201,8 @@ struct Seen {
     second_err: Option<f64>,
 }
 
-/// Half the main lobe of a record of `samples`, in bins, rounded up, plus the bin the tone may
-/// lie off its peak bin.
+/// Half the main lobe of a record of `samples`, in bins, rounded up, plus the bin the tone may lie
+/// off its peak bin.
 fn lobe(win: Window, samples: usize) -> usize {
     let half = match win {
         Window::Rect => 1,

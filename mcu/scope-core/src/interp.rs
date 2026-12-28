@@ -1,10 +1,9 @@
 //! Read-out interpolation on the MCU: the FPGA has no read-out interpolation, the MCU does it.
-//! Bit-exact model of the FPGA resampler's interpolation mode: `ratio` outputs per input, 8-tap
-//! Lanczos-4 polyphase, 16 phases, coefficients normalised to 2^14 per phase. A window holds w[0]
-//! oldest .. w[7] newest; the outputs of a window lie between w[3] and w[4], output k at
-//! w[3] + phase/16, phase = floor(16 k / ratio). Value = clamp(round_half_up(sum c * w / 2^14),
-//! -128, 127). Index rules and the resampler's stages: `mcu/scope-core/README.md`, section
-//! "interp".
+//! `ratio` outputs per input, 8-tap Lanczos-4 polyphase, 16 phases, coefficients normalised to 2^14
+//! per phase. A window holds w[0] oldest .. w[7] newest; the outputs of a window lie between w[3]
+//! and w[4], output k at w[3] + phase/16, phase = floor(16 k / ratio). Value =
+//! clamp(round_half_up(sum c * w / 2^14), -128, 127). Index rules: `mcu/scope-core/README.md`,
+//! section "interp".
 
 /// Taps per output.
 pub const TAPS: usize = 8;

@@ -68,8 +68,8 @@ pub struct SignalLevels {
     pub max: i8,
     pub top: i8,
     pub base: i8,
-    /// Sum and sum of squares of the codes (exact; mean / RMS vs any ground code via `mean_milli`
-    /// / `rms_milli`). Of the Math stream: of the codes before the clip, within
+    /// Sum and sum of squares of the codes (exact; mean / RMS vs any ground code via `mean_milli` /
+    /// `rms_milli`). Of the Math stream: of the codes before the clip, within
     /// `chan_math::pop_excess`.
     pub sum: i64,
     pub sq: u64,
@@ -124,8 +124,8 @@ impl SignalLevels {
 
 impl LevelHistogram {
     /// Most samples one `LevelHistogram` takes: every histogram bin stays exact (no saturation), so
-    /// `finish` derives the sum and sum of squares from the bins. The measure take reads at
-    /// most take::MEASURE_MAX_POPS per lane (const assert there).
+    /// `finish` derives the sum and sum of squares from the bins. The measure take reads at most
+    /// take::MEASURE_MAX_POPS per lane (const assert there).
     pub const MAX_N: u32 = u16::MAX as u32;
 
     /// Levels that also correlate their pops with the tone `cfg` (None = plain Levels).
@@ -169,11 +169,10 @@ impl LevelHistogram {
         let mid = (lo + hi) / 2;
         let need = (self.n / 32).max(1) as u16;
         // mode of each half (ties -> the outer code); a plateau = the mode holds >= `need` samples
-        // AND the mode +- PLATEAU_CODES holds >= 1 / PLATEAU of its half (coherent
-        // sampling, e.g. 12.5 samples per period, fills ~25 codes equally, each >= n/32, so the
-        // bare `need` would pick an arbitrary code; a 'mode >= 4 x mean occupied code' rule loses
-        // a square's top to its edge / overshoot codes); else the extreme (ramp, sine without
-        // plateau)
+        // AND the mode +- PLATEAU_CODES holds >= 1 / PLATEAU of its half (coherent sampling, e.g.
+        // 12.5 samples per period, fills ~25 codes equally, each >= n/32, so the bare `need` would
+        // pick an arbitrary code; a 'mode >= 4 x mean occupied code' rule loses a square's top to
+        // its edge / overshoot codes); else the extreme (ramp, sine without plateau)
         let mode = |range: core::ops::RangeInclusive<usize>, outer_hi: bool, extreme: usize| {
             let mut best = extreme;
             let mut total = 0u32;
@@ -189,8 +188,8 @@ impl LevelHistogram {
                 (best.saturating_sub(PLATEAU_CODES).max(r0), (best + PLATEAU_CODES).min(r1));
             let cluster: u32 = (c0..=c1).map(|i| u32::from(self.hist[i])).sum();
             // density: cluster / cluster codes >= PLATEAU_DENSITY x total / half codes (device
-            // record: the 1 kHz sine at 2 us/div = a 13-code slope, half 7 codes, mode
-            // +- 2 = 5 of them -> 'plateau' top 0 of max 6)
+            // record: the 1 kHz sine at 2 us/div = a 13-code slope, half 7 codes, mode +- 2 = 5 of
+            // them -> 'plateau' top 0 of max 6)
             let dense =
                 cluster * (r1 - r0 + 1) as u32 >= PLATEAU_DENSITY * total * (c1 - c0 + 1) as u32;
             if self.hist[best] >= need && cluster * PLATEAU >= total && dense {
@@ -200,10 +199,9 @@ impl LevelHistogram {
             }
         };
         // one level (DC + noise): a span under LEVEL_SPAN_CODES and all but < 1/32 of the samples
-        // within the record's mode +- LEVEL_NOISE_CODES -> top =
-        // base = that mode (device record: GND CH1 -3..0, mean -1.04, sigma 0.5: the halves split
-        // at the range mid put the noise peak in one half -> no plateau -> extremes 0/-3,
-        // FPGA -1/-1)
+        // within the record's mode +- LEVEL_NOISE_CODES -> top = base = that mode (device record:
+        // GND CH1 -3..0, mean -1.04, sigma 0.5: the halves split at the range mid put the noise
+        // peak in one half -> no plateau -> extremes 0/-3, FPGA -1/-1)
         let g = (lo..=hi).fold(lo, |b, i| if self.hist[i] > self.hist[b] { i } else { b });
         let near: u32 = (g.saturating_sub(LEVEL_NOISE_CODES).max(lo)
             ..=(g + LEVEL_NOISE_CODES).min(hi))
@@ -254,8 +252,8 @@ pub struct Thresholds {
     /// Top less base.
     pub amp: i16,
     pub hyst: i16,
-    /// Half width of the line-fit band around mid (>= hyst): amp/20 gives a 0.1 code/step ramp
-    /// ~120 samples and 1.08 steps worst period error; amp/8 would take ~310 samples.
+    /// Half width of the line-fit band around mid (>= hyst): amp/20 gives a 0.1 code/step ramp ~120
+    /// samples and 1.08 steps worst period error; amp/8 would take ~310 samples.
     pub fit: i16,
 }
 

@@ -19,10 +19,9 @@ pub(super) fn log2_q16(f: u64) -> i64 {
 
 /// Phase step and gain of the modulation at the position `frac` of its period (0 ..= 1 <<
 /// `FRAC_BITS`). Off and Burst return the carrier values of `regs`. Sweep: g.f_uhz -> m.stop_hz
-/// (linear or log), gain from the flatness line at the instantaneous frequency. AM: gain =
-/// carrier x (1 + d s) / (1 + d), the peak is the set amplitude. FM: phase = carrier + deviation
-/// x s (m.dev_hz, kept inside the shape's range). `amp_mv` = `mod_amplitude` of the
-/// same settings.
+/// (linear or log), gain from the flatness line at the instantaneous frequency. AM: gain = carrier
+/// x (1 + d s) / (1 + d), the peak is the set amplitude. FM: phase = carrier + deviation x s
+/// (m.dev_hz, kept inside the shape's range). `amp_mv` = `mod_amplitude` of the same settings.
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub fn mod_step(cal: &GenCal, g: &Gen, m: &GenMod, amp_mv: NonZeroU16, frac: u32) -> ModStep {
@@ -71,9 +70,9 @@ pub(super) fn mod_wave(frac: u32) -> i64 {
     (i64::from(sample(Shape::Sine, 0, idx)) - i64::from(MID)).clamp(-S_ONE, S_ONE)
 }
 
-/// The frequencies (uHz, lo..=hi) the modulation reaches around the (clamped) carrier fc of a
-/// shape with `max_uhz`: Sweep fc..f2, FM fc -/+ deviation, the other modes the carrier only (AM
-/// scales the carrier gain down).
+/// The frequencies (uHz, lo..=hi) the modulation reaches around the (clamped) carrier fc of a shape
+/// with `max_uhz`: Sweep fc..f2, FM fc -/+ deviation, the other modes the carrier only (AM scales
+/// the carrier gain down).
 #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub fn mod_reach(fc_uhz: u64, max_uhz: u64, m: &GenMod) -> (u64, u64) {
     let fc = fc_uhz.clamp(MIN_UHZ, max_uhz);
@@ -90,10 +89,9 @@ pub fn mod_reach(fc_uhz: u64, max_uhz: u64, m: &GenMod) -> (u64, u64) {
     }
 }
 
-/// Burst registers: count (1..=`burst_max_count`), period register = period in DAC clocks - 1
-/// (the period is >= N cycles + 1 clock, <= 2^32 clocks), mode word. Burst mode: BURST (+ MANUAL
-/// when the manual flag is set). Every other mode: 0. Every mode carries the noise level
-/// `m.noise`.
+/// Burst registers: count (1..=`burst_max_count`), period register = period in DAC clocks - 1 (the
+/// period is >= N cycles + 1 clock, <= 2^32 clocks), mode word. Burst mode: BURST (+ MANUAL when
+/// the manual flag is set). Every other mode: 0. Every mode carries the noise level `m.noise`.
 #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub fn burst_regs(g: &Gen, m: &GenMod) -> BurstRegs {
     let count = m.count.clamp(1, burst_max_count(g.f_clamped()));
@@ -111,12 +109,12 @@ pub fn burst_regs(g: &Gen, m: &GenMod) -> BurstRegs {
     BurstRegs { mode, count, period }
 }
 
-/// Open-circuit amplitude (mV) of the setting for the modulation `m` (`gen::regs` takes the
-/// carrier only): the limit is the minimum over the frequencies the mode reaches (`mod_reach`),
-/// so the Sweep / FM gain never clamps at the far end and the amplitude stays constant for the
-/// whole mode. `GenSettings` applies the same limit to the level when the mode, f2 or the carrier
-/// changes, so `regs` of its `gen()` is already inside it. It depends on the settings and the
-/// record only, not on the time: `mod_step` takes it as `amp_mv`.
+/// Open-circuit amplitude (mV) of the setting for the modulation `m` (`gen::regs` takes the carrier
+/// only): the limit is the minimum over the frequencies the mode reaches (`mod_reach`), so the
+/// Sweep / FM gain never clamps at the far end and the amplitude stays constant for the whole mode.
+/// `GenSettings` applies the same limit to the level when the mode, f2 or the carrier changes, so
+/// `regs` of its `gen()` is already inside it. It depends on the settings and the record only, not
+/// on the time: `mod_step` takes it as `amp_mv`.
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub fn mod_amplitude(cal: &GenCal, g: &Gen, m: &GenMod) -> NonZeroU16 {
@@ -128,9 +126,9 @@ pub fn mod_amplitude(cal: &GenCal, g: &Gen, m: &GenMod) -> NonZeroU16 {
 }
 
 /// Largest burst count (1..=65535) whose period, `burst_min_clocks`, fits `BURST_US_MAX` at
-/// `f_uhz`: the period register holds 32 bits, so more cycles would cut the period below the
-/// burst and the repeat would not be the one shown. One cycle is always allowed (below about 0.03
-/// Hz even it is longer than the register).
+/// `f_uhz`: the period register holds 32 bits, so more cycles would cut the period below the burst
+/// and the repeat would not be the one shown. One cycle is always allowed (below about 0.03 Hz even
+/// it is longer than the register).
 #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub fn burst_max_count(f_uhz: u64) -> u16 {
     let max_clocks = u64::from(BURST_US_MAX) * (DAC_HZ / 1_000_000);
@@ -172,9 +170,9 @@ pub(super) static POW2_Q16: [u32; 17] = [
 ];
 
 impl GenMod {
-    /// Burst cycles 1..=`burst_max_count(f_uhz)`; the burst period follows UP to the new minimum
-    /// at `f_uhz` (more cycles need a longer period; as a Cycles step on the screen does), in
-    /// every mode (the period is its own field).
+    /// Burst cycles 1..=`burst_max_count(f_uhz)`; the burst period follows UP to the new minimum at
+    /// `f_uhz` (more cycles need a longer period; as a Cycles step on the screen does), in every
+    /// mode (the period is its own field).
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn set_count(&mut self, n: u32, f_uhz: u64) {
         self.count = n.clamp(1, u32::from(burst_max_count(f_uhz))) as u16;

@@ -61,11 +61,10 @@ pub(super) fn fused_stages(g: &mut [[i32; 2]; GROUP], s0: u32, stride: usize, j_
 /// a0 - a2, D = (a1 - a3)(-j): y0 = A + B, y1 = (A - B) wa^2, y2 = (C + D) wa, y3 = (C - D) wa^3 =
 /// 3 twiddle products instead of 4, each output through at most one product (the radix-2 pair took
 /// y3 through two). Twiddle index of stage s, point m: (j + 64 m) << s, x QN / M; for stages 0, 2,
-/// 4 it stays below QUARTER (W^ta, W^2ta, W^3ta from `Twiddle::below_three_quarters`).
-/// One const-generic call per stage pair (block width 2H constant: no index checks in the
-/// butterfly). The first stage pair reads its points from column j of the arena (the points j +
-/// GROUP m, one per row, x 2^FRAC = `column_load`) and writes the scratch: no load pass of its own
-/// (cycle proxy: 16 cycles per point).
+/// 4 it stays below QUARTER (W^ta, W^2ta, W^3ta from `Twiddle::below_three_quarters`). One
+/// const-generic call per stage pair (block width 2H constant: no index checks in the butterfly).
+/// The first stage pair reads its points from column j of the arena (the points j + GROUP m, one
+/// per row, x 2^FRAC = `column_load`) and writes the scratch: no load pass of its own.
 #[cfg_attr(target_os = "none", optimize(speed))]
 pub(super) fn fused_stages_column(arena: &[[i16; 2]; M], g: &mut [[i32; 2]; GROUP], j: usize) {
     let j = j % GROUP;
@@ -83,8 +82,7 @@ pub(super) fn fused_stages_column(arena: &[[i16; 2]; M], g: &mut [[i32; 2]; GROU
     };
     // stage pair 0/1 = radix4_layer::<{ GROUP / 2 }> (one block of GROUP points) on the arena
     // column: the sums of every butterfly first, then one loop per twiddle power (all in one loop:
-    // 8 points + 6 twiddle parts, the device build kept ~30 values on the stack; cycle proxy 223
-    // cycles per butterfly)
+    // 8 points + 6 twiddle parts, the device build would keep most values on the stack)
     const Q: usize = GROUP / 4;
     for m in 0..Q {
         let point = |q: usize| {
@@ -181,8 +179,8 @@ fn radix4_layer<const H: usize>(
 }
 
 /// The radix-4 DIF butterfly (derivation at fused_stages_column) on blk[m + {0, H/2, H, 3H/2}]
-/// before the twiddle products: y0 = A + B (stored to its point), returns [y1, y2, y3] = [A - B, C
-/// + D, C - D] for the products with W^2ta, W^ta, W^3ta.
+/// before the twiddle products: y0 = A + B (stored to its point), returns [y1, y2, y3] = [A - B,
+/// C + D, C - D] for the products with W^2ta, W^ta, W^3ta.
 #[inline(always)]
 fn radix4_sums<const H: usize>(blk: &mut [[i32; 2]], m: usize) -> ([usize; 3], [[i32; 2]; 3]) {
     let h2 = H / 2;
@@ -209,8 +207,8 @@ pub(super) fn radix4_point_sums(
     )
 }
 
-/// One radix-4 DIF butterfly with the twiddles w = [W^ta, W^2ta, W^3ta]: y1 = (A - B) w[1], y2 = (C
-/// + D) w[0], y3 = (C - D) w[2]; MUL = false: all twiddles W^0.
+/// One radix-4 DIF butterfly with the twiddles w = [W^ta, W^2ta, W^3ta]: y1 = (A - B) w[1], y2 =
+/// (C + D) w[0], y3 = (C - D) w[2]; MUL = false: all twiddles W^0.
 #[inline(always)]
 fn radix4<const H: usize, const MUL: bool>(blk: &mut [[i32; 2]], m: usize, w: &[Twiddle; 3]) {
     let ([p1, p2, p3], [y1, y2, y3]) = radix4_sums::<H>(blk, m);
@@ -326,10 +324,9 @@ impl Twiddle {
         self.mul2([z[0] << 1, z[1] << 1])
     }
 
-    /// `mul` of a point given doubled (`z2` = 2z, no component i32::MIN: its
-    /// negation wraps; |z2| < 2^31 in the callers): z W^t = `mul2(2z)`, with the same two
-    /// roundings per component and no bit of z lost to a halving first (`pair_pf` hands in a sum of
-    /// two points as it is).
+    /// `mul` of a point given doubled (`z2` = 2z, no component i32::MIN: its negation wraps; |z2| <
+    /// 2^31 in the callers): z W^t = `mul2(2z)`, with the same two roundings per component and no
+    /// bit of z lost to a halving first (`pair_pf` hands in a sum of two points as it is).
     #[inline(always)]
     pub(super) fn mul2(self, z2: [i32; 2]) -> [i32; 2] {
         let [dr, di] = z2;

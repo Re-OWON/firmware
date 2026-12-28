@@ -1,10 +1,9 @@
 //! The user's saved choices: the menu option values (`Setting` index -> option index), the chosen
-//! automatic
-//! measurement types and the Measure > Decode options, in one `UserSettings` the instrument owns;
-//! the menu (ui::menu) borrows it for a key or a draw. The saved-settings record holds the values
-//! and the measures mask (settings::State), the acquisition `Setup`'s menu fields are derived from
-//! it (`put_choices`). The FFT view options are not here: the FFT view config has one owner, the
-//! take-run (`fpgamap::take_run`).
+//! automatic measurement types and the Measure > Decode options, in one `UserSettings` the
+//! instrument owns; the menu (ui::menu) borrows it for a key or a draw. The saved-settings record
+//! holds the values and the measures mask (settings::State), the acquisition `Setup`'s menu fields
+//! are derived from it (`put_choices`). The FFT view options are not here: the FFT view config has
+//! one owner, the take-run (`fpgamap::take_run`).
 
 use crate::acq::{Slope, Sweep};
 use crate::channel::ChannelId;
@@ -45,8 +44,8 @@ impl ProbeUnit {
     }
 }
 
-/// The probe of a channel, one of the menu PROBE options: BNC micro-volts x `factor` =
-/// micro-`unit` at the probe tip.
+/// The probe of a channel, one of the menu PROBE options: BNC micro-volts x `factor` = micro-`unit`
+/// at the probe tip.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Probe(u8); // < PROBE_FACTOR.len(): `of_option` is the only way in
 
@@ -117,14 +116,12 @@ listed_enum! {
         Brightness,
         BacklightTime,
         MenuTime,
-        /// Save > File > Interval (1 s / 10 s / 60 s) of Type Log csv. Uses the record slot of a
-        /// removed Language setting (always 0 = English there): old records read as 1 s, the record
-        /// layout is unchanged.
+        /// Save > File > Interval (1 s / 10 s / 60 s) of Type Log csv. Its slot is 0 in a record
+        /// written without this setting, which reads as 1 s.
         LogInterval,
         ShutdownTime,
         /// Utility > Display > Auto dim (Off / 15 s / 30 s / 60 s without a key, on battery only).
-        /// Uses the record slot of a removed USB mode (never settable: always 0 = Off in old
-        /// records), so the record layout is unchanged.
+        /// Its slot is 0 in a record written without this setting, which reads as Off.
         AutoDim,
         /// (appended: the record keeps the indices above): trigger type 0 edge, 1 pulse width, 2
         /// timeout, 3 runt, 4 slope, 5 window (acq::TrigKind).
@@ -144,8 +141,8 @@ listed_enum! {
         TriggerDigit2,
         TriggerDigit1,
         TriggerDigit0,
-        /// (Appended) HOR page 3 Low-pass: the acquisition low-pass k 0..=4 (0 = Off; FPGA row 0x23
-        /// acq_lp).
+        /// (Appended) HOR page 3 Low-pass: the acquisition low-pass k 0..=4 (0 = Off; field
+        /// `acq_lp` of the row `regs::PEAK`).
         AcqLowPass,
         /// (Appended: a record without them loads them as 0) TRIG > Serial "ID": 0 = Std (11 bit),
         /// 1 = Ext (29 bit, CAN only).
@@ -302,7 +299,7 @@ pub enum QualifierRefused {
     OneChannel,
 }
 
-/// System settings `*RST` leaves as they are (SCPI-99 `*RST`: no communication / display
+/// System settings `*RST` leaves as they are (SCPI 1999 `*RST`: no communication / display
 /// preferences).
 const KEPT_ON_RESET: [Setting; 6] = [
     Setting::Brightness,
@@ -313,7 +310,7 @@ const KEPT_ON_RESET: [Setting; 6] = [
     Setting::AutoDim,
 ];
 
-/// Largest Low-pass option index = k of the FPGA 0x23 row's `acq_lp` field (0 = Off).
+/// Largest Low-pass option index = k of the field `acq_lp` of the row `regs::PEAK` (0 = Off).
 pub const ACQ_LP_MAX: u8 = 4;
 /// The largest "Segments" choice: 16 segments.
 pub const SEG_CHOICE_MAX: u8 = 4;
@@ -584,8 +581,8 @@ impl UserSettings {
         self.segments = n.min(SEG_CHOICE_MAX);
     }
 
-    /// `set` would store `v` for `s` as it is (a refused 64K, Mode Serial or trigger
-    /// qualifier becomes another value).
+    /// `set` would store `v` for `s` as it is (a refused 64K, Mode Serial or trigger qualifier
+    /// becomes another value).
     #[cfg_attr(target_os = "none", optimize(size))] // off the hot path: size
     pub fn allowed(&self, s: Setting, v: u8) -> bool {
         match s {
@@ -719,8 +716,8 @@ impl UserSettings {
 
     /// The Trigger menu values of a Setup's trigger fields (the inverse of `choices` for the
     /// trigger rows): an autoset chose them; the Setup is then derived from these values again
-    /// (`put_choices`). Of the qualifier the type, the holdoff and the level of the
-    /// other channel are written.
+    /// (`put_choices`). Of the qualifier the type, the holdoff and the level of the other channel
+    /// are written.
     pub fn set_trigger(
         &mut self,
         trig_source: ChannelId,
@@ -775,8 +772,8 @@ mod probe_tests {
 mod measure_mask_tests {
     use super::*;
 
-    /// The mask spans every `Kind` (Gain, Phase, Delay are bits 12-14, Duty bit 15, the power
-    /// kinds bits 16 and 17); All lists only the 12 single kinds.
+    /// The mask spans every `Kind` (Gain, Phase, Delay are bits 12-14, Duty bit 15, the power kinds
+    /// bits 16 and 17); All lists only the 12 single kinds.
     #[test]
     fn set_measures_keeps_the_pair_type_bits() {
         assert_eq!((MEASURE_KINDS, SINGLE_KINDS), (18, 12));
@@ -860,9 +857,9 @@ mod tests {
         }
     }
 
-    /// No options word a menu or a record sets is the "not stored" word: every u16 through
-    /// `unpack` and `set_decode` is stored (Parity index 3 reads as the last option, so `pack`
-    /// never gives 0xFFFF).
+    /// No options word a menu or a record sets is the "not stored" word: every u16 through `unpack`
+    /// and `set_decode` is stored (Parity index 3 reads as the last option, so `pack` never gives
+    /// 0xFFFF).
     #[test]
     fn every_options_word_set_by_the_menu_is_stored() {
         let mut u = UserSettings::new();

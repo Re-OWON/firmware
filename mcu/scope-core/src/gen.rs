@@ -15,7 +15,7 @@ mod preview;
 pub use points::{JUMP_BIG, JUMP_QUIET, POINTS, point};
 pub use preview::{PREVIEW_COLS, TablePreview};
 
-/// Table length (upload words); the FPGA stores 8191 of them (the 8192nd write is not stored).
+/// Samples in one period of a shape's table. The FPGA gets every 8th of them (`POINTS`).
 pub const TABLE_LEN: usize = 8192;
 /// Full-scale sample (14 bit).
 pub const FULL: u16 = 0x3FFF;
@@ -497,11 +497,11 @@ pub struct GenRegs {
     pub band_word: u16,
     pub band_ref: u16,
     pub gain: u16,
-    /// 40-bit phase step per DAC clock (interface v3 0x84-0x86, hi = [7:0]).
+    /// 40-bit phase step per DAC clock (`regs::GEN_PHASE`).
     pub phase: u64,
 }
 
-/// Width in bits of the phase accumulator of the FPGA generator (step registers 0x84 to 0x86).
+/// Width in bits of the phase accumulator of the FPGA generator (`regs::GEN_PHASE`).
 pub const PHASE_BITS: u32 = 40;
 
 /// 125 MHz x 1e6 uHz = 2^12 x 5^15: the phase step is round(f x 2^28 / 5^15).
@@ -509,7 +509,7 @@ const PHASE_DEN5: u64 = 30_517_578_125;
 const _: () = assert!(PHASE_DEN5 << 12 == DAC_HZ * 1_000_000 && PHASE_BITS == 40);
 
 /// Phase step per DAC clock for f (uHz): round(f x 2^PHASE_BITS / 125 MHz).
-// Out of line, u64 only (a u128 divide costs ~650 B per copy; mod_step calls it up to 9x).
+// Out of line, u64 only (a u128 divide is a large loop in place at every call: `num::div_u128`).
 #[inline(never)]
 pub fn phase_step(f_uhz: u64) -> u64 {
     // f x 2^28 / D = (q D + r) 2^28 / D: q = f / D, (r 2^28 + D / 2) / D, r < D < 2^35 (fits u64)
@@ -634,7 +634,7 @@ impl Sampler {
             Shape::File(_) => 0,
             Shape::Dc => MID,
             Shape::Bits(p) => {
-                // an index past the table plays pattern 0 (the console refuses it first)
+                // an index past the table wraps around (the console refuses it first)
                 let pat =
                     &decode::patterns::PATTERNS[usize::from(p) % decode::patterns::PATTERNS.len()];
                 if pat.table_level(i as usize) { FULL } else { 0 }
@@ -874,8 +874,8 @@ pub(crate) mod tests {
         assert!(GenCal::parse(&t).is_some(), "the word's own limits parse");
     }
 
-    /// The noise label takes its scale from the band the amplitude is put out on, also between
-    /// two bands that do not meet.
+    /// The noise label takes its scale from the band the amplitude is put out on, also between two
+    /// bands that do not meet.
     #[test]
     fn the_noise_scale_is_the_one_of_the_band_in_use() {
         let band = |lo_mv, hi_mv, hi_gain| Band { word: 1, lo_mv, lo_gain: 100, hi_mv, hi_gain };
@@ -890,8 +890,8 @@ pub(crate) mod tests {
         }
     }
 
-    /// A record with 3 to 5 bands (`parse_shifted` takes them): every band keeps its own
-    /// scale in the label.
+    /// A record with 3 to 5 bands (`parse_shifted` takes them): every band keeps its own scale in
+    /// the label.
     #[test]
     fn the_noise_scale_follows_every_band_of_a_longer_record() {
         let band = |lo_mv, hi_mv, hi_gain| Band { word: 1, lo_mv, lo_gain: 100, hi_mv, hi_gain };
@@ -1429,7 +1429,7 @@ pub(crate) mod tests {
 
     /// gen_core Source playback at table address a = 8 i + f: lower point i, upper = i + 1
     /// (`earlier_last`: point 1023 reads the address-8191 word with weight f / 6 up to f = 6;
-    /// otherwise (interface v3) point 0 with f / 8); clean jump: lower while f <= pos, then upper;
+    /// otherwise point 0 with f / 8); clean jump: lower while f <= pos, then upper;
     /// lower +- round_half_up(|diff| x weight / 2^16) (falling: (Q + 2^15 - 1) >> 16).
     fn play(lower: (u16, u8), upper: (u16, u8), f: u32, earlier_last: bool) -> u16 {
         let weight: u64 = if upper.1 & 8 != 0 {
@@ -1471,7 +1471,7 @@ pub(crate) mod tests {
                 let (v2, earlier_last) = capture_v2(s);
                 let v3: std::vec::Vec<_> = (0..POINTS).map(|k| point(s, k)).collect();
                 for a in 0..TABLE_LEN {
-                    // same DAC stream except the last segment (CHANGE)
+                    // same DAC stream; the reference gives the last segment's upper point apart
                     let (i, f) = (a >> 3, (a & 7) as u32);
                     let o2 = play(
                         v2[i],
@@ -1488,8 +1488,7 @@ pub(crate) mod tests {
                     let p = point(s, k);
                     assert_eq!(p.0, sample(shape, f_uhz, 8 * k), "{shape:?} k={k}");
                     if k > 0 {
-                        // earlier capture point 0 = the stale segment before the upload; its last
-                        // segment = the CHANGE
+                        // point 0 is not compared: its segment is the wrap 1023 -> 0 (tested below)
                         assert_eq!(p, v2[k], "{shape:?} f={f_uhz} k={k}");
                     }
                     jumps += usize::from(p.1 != 0);

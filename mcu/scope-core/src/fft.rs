@@ -83,8 +83,8 @@ const GAIN_LINEAR_FULL: u32 = 199 * 16;
 
 /// The column code of 0 dBFS, the same for every window: column code = dBFS code + this, so a tone
 /// of one level draws at one row in Rect, Hann and flat-top (the run removes the window's coherent
-/// gain). Column code 0 = 84.3 dB below full scale. `fft_mcu::Run` adds it to every column and
-/// peak code; `Run::peak_dbfs` and `fft_view::Trace::dbfs_code` remove it again.
+/// gain). Column code 0 = 84.3 dB below full scale. `fft_mcu::Run` adds it to every column and peak
+/// code; `Run::peak_dbfs` and `fft_view::Trace::dbfs_code` remove it again.
 pub const ZERO_DBFS_CODE: u16 = 1792;
 
 /// The default dB reference (the code at row 0): 0 dBFS (`ZERO_DBFS_CODE`) draws at the top row 99
@@ -455,9 +455,9 @@ impl Fft {
         ZERO_DBFS_CODE
     }
 
-    /// `self` switched to `unit` with that unit's default reference
-    /// (`default_ref`) and gain: the dB reference is near the code floor, so a linear view keeping
-    /// it clips the whole trace to the top row.
+    /// `self` switched to `unit` with that unit's default reference (`default_ref`) and gain: the
+    /// dB reference is near the code floor, so a linear view keeping it clips the whole trace to
+    /// the top row.
     pub const fn with_unit(mut self, unit: Unit) -> Fft {
         self.unit = unit;
         self.ref_code = self.default_ref();
@@ -915,9 +915,9 @@ mod tests {
         assert_eq!(MenuItem::OnOff.with_option(Fft { on: true, ..f }, 0).size, Size::K8);
     }
 
-    /// One default reference per unit + window (`default_ref`), used by `with_unit`; a
-    /// window change in the linear unit moves the reference by the windows' difference (an Up /
-    /// Down offset stays), in dB it keeps the reference.
+    /// One default reference per unit + window (`default_ref`), used by `with_unit`; a window
+    /// change in the linear unit moves the reference by the windows' difference (an Up / Down
+    /// offset stays), in dB it keeps the reference.
     #[test]
     fn mode_menu_is_discriminant_order() {
         for (k, m) in [Mode::Normal, Mode::Average, Mode::MaxHold].into_iter().enumerate() {
@@ -985,8 +985,8 @@ mod tests {
         assert_eq!(bin_milli_hz(4096, fs, 8192), 62_500_000_000);
         assert_eq!(bin_milli_hz(1, fs, 1024), 122_070_313);
         // deep-depth K32 dual at 1 ms/div = 2.5 MSa/s (the derived rate row); the axis follows
-        // AcqDerived::rate_milli_sps,
-        // so bin 1 = 2.5 MHz / 8192 = 305.176 Hz (K4 at the same timebase: 250 kSa/s -> 30.518 Hz)
+        // AcqDerived::rate_milli_sps, so bin 1 = 2.5 MHz / 8192 = 305.176 Hz (K4 at the same
+        // timebase: 250 kSa/s -> 30.518 Hz)
         let k32 = crate::acq::Acq {
             tb: Tb::Ms1,
             depth: crate::acq::Depth::K32,

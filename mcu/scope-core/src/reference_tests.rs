@@ -1,8 +1,8 @@
 //! The streaming measure (meas_stream.rs) and the MCU FFT (fft_mcu.rs) against plain references
-//! worked out over the whole record at once: `timing_by_definition` for the edges, the f64
-//! spectrum of `fft_ref` for the FFT. The records are random walks, noisy squares with samples on
-//! the level thresholds, sines, flat input, noise and impulses, cut into the firmware's 64-pop
-//! pieces or into random ones.
+//! worked out over the whole record at once: `timing_by_definition` for the edges, the f64 spectrum
+//! of `fft_ref` for the FFT. The records are random walks, noisy squares with samples on the level
+//! thresholds, sines, flat input, noise and impulses, cut into the firmware's 64-pop pieces or into
+//! random ones.
 use crate::fft::Window;
 use crate::take::FftSize;
 use crate::{fft_mcu as new_fft, meas_stream as new_ms};
@@ -99,8 +99,8 @@ fn sums_of(times: &[i64]) -> new_ms::Sums {
     new_ms::Sums { sum: times.iter().sum(), count: times.len() as u32 }
 }
 
-/// The rising edges that count, and the high and the low widths, of the `edges` (rising, time) of
-/// a record; `swings` = its edges that swing from 10 % to 90 %.
+/// The rising edges that count, and the high and the low widths, of the `edges` (rising, time) of a
+/// record; `swings` = its edges that swing from 10 % to 90 %.
 fn counted_edges(
     edges: &[(bool, i64)],
     hyst: i64,
@@ -117,9 +117,9 @@ fn counted_edges(
     };
     let mut rises: Vec<i64> = edges.iter().filter(|e| e.0).map(|e| e.1).collect();
     // Noise makes short high parts at a slow edge. Below a hyst of 8 codes, with a part of 12
-    // samples or more, and when fewer edges swing from 10 % to 90 %, the edges that count are
-    // those of the parts longer than 1/6 of the longest one up to them, from the last part on that
-    // is longer than 6 times all before it.
+    // samples or more, and when fewer edges swing from 10 % to 90 %, the edges that count are those
+    // of the parts longer than 1/6 of the longest one up to them, from the last part on that is
+    // longer than 6 times all before it.
     let highs: Vec<(i64, i64)> =
         edges.windows(2).filter(|w| w[0].0).map(|w| (w[0].1, w[1].1 - w[0].1)).collect();
     let longest = |parts: &[(i64, i64)]| parts.iter().map(|p| p.1).max().unwrap_or(0);
@@ -343,14 +343,14 @@ fn measure_equals_its_definition() {
     assert!(timed >= 150 && flat >= 50, "{timed} timed, {flat} flat");
 }
 
-/// Small sines with noise up to their own size, and some without noise whose amplitude is
-/// modulated by 60 %, so that high or low widths alone hold missed cycles, or whose frequency is by
-/// 50 %, as plain samples and as the (min, max) pairs of a PEAK record: `Timing` gives what
-/// the definition gives for the samples, or for the middles of the pairs. These are exact below a
-/// span of 32 codes, where the times of the edges must be more even (1/36), and whole codes,
-/// rounded down, from there on. With missed cycles the verdict of the pairs is taken as given.
-/// The offset is cut so that no sample wraps in i8; the counts `even` and `uneven` hold the
-/// records the variance rule judged, so that they show it has seen both kinds.
+/// Small sines with noise up to their own size, and some without noise whose amplitude is modulated
+/// by 60 %, so that high or low widths alone hold missed cycles, or whose frequency is by 50 %, as
+/// plain samples and as the (min, max) pairs of a PEAK record: `Timing` gives what the definition
+/// gives for the samples, or for the middles of the pairs. These are exact below a span of 32
+/// codes, where the times of the edges must be more even (1/36), and whole codes, rounded down,
+/// from there on. With missed cycles the verdict of the pairs is taken as given. The offset is cut
+/// so that no sample wraps in i8; the counts `even` and `uneven` hold the records the variance rule
+/// judged, so that they show it has seen both kinds.
 #[test]
 fn timing_of_small_noisy_records_equals_its_definition() {
     let mut r = Lcg(2512);
@@ -414,8 +414,8 @@ fn timing_of_small_noisy_records_equals_its_definition() {
             let form = usize::from(pairs) + usize::from(pairs && !half_codes);
             // too few of its edges swing from 10 % to 90 % to tell that it is a signal
             let few_swings = 4 * got.rise.count < 3 * got.rising;
-            // the variance rule judges only these (`judge_edges`; one with a frequency that
-            // varies is exempt too, which is not seen from here)
+            // the variance rule judges only these (`judge_edges`; one with a frequency that varies
+            // is exempt too, which is not seen from here)
             if got.no_period.is_some() {
                 uneven[form] += 1;
             } else if few_swings && lv.hyst < new_ms::cold::NOISE_HYST {
@@ -435,8 +435,8 @@ fn timing_of_small_noisy_records_equals_its_definition() {
     );
 }
 
-/// Reference columns below this level (dBFS) are the rounding floor of noiseless synthetic
-/// records; the ADC floor of real records is -82..-90 dBFS.
+/// Reference columns below this level (dBFS) are the rounding floor of noiseless synthetic records;
+/// the ADC floor of real records is -82..-90 dBFS.
 const FFT_VISIBLE_DB: f64 = -100.0;
 /// Largest amplitude error of a spectrum column vs the f64 reference (dBFS), 8K and 16K. Measured
 /// over the 48 cases: -102.0 and -94.0 dBFS.

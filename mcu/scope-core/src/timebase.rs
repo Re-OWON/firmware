@@ -7,8 +7,8 @@ pub const TIMEBASES: usize = 35;
 
 macro_rules! timebases {
     ($($step:ident $label:literal,)*) => {
-        /// A time base. As a number (settings byte, reference wave, console, table index) the
-        /// steps count from 0 = 5 ns/div to 34 = 1000 s/div; the order is fastest first.
+        /// A time base. As a number (settings byte, reference wave, console, table index) the steps
+        /// count from 0 = 5 ns/div to 34 = 1000 s/div; the order is fastest first.
         #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
         #[repr(u8)]
         pub enum Tb {

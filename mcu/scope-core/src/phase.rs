@@ -1,9 +1,9 @@
 //! The capture phase as it is stored, its key and the verdict on it, defined once: fpgamap's scan
 //! makes the record, settings stores it and answers the verdict, the fw hands one to the other.
 
-/// The FPGA configuration a capture phase was scanned on: image id (0xBE), build (0x06) and image
-/// kind (0x05). One image id covers every build of a register map, so the id alone would reuse a
-/// phase across two different builds.
+/// The FPGA configuration a capture phase was scanned on: the rows `regs::IMAGE_ID`,
+/// `regs::BUILD` and `regs::IMAGE_KIND`. One image id covers every build of a register map, so the
+/// id alone would reuse a phase across two different builds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PhaseKey {
     pub image: u16,

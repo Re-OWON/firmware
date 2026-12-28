@@ -50,9 +50,9 @@ impl TimingResult {
 
     /// Whole cycles are missing between the edges, so the count is too low and the widths are too
     /// long. The pairs of a PEAK record tell it (`missed`). Without pairs it is so below 2.3 steps
-    /// per period: near two some cycles stay inside the hysteresis band (a sine of 2.08 steps
-    /// reads 2.27). False with fewer than two rising edges in a record without pairs: there is no
-    /// period to judge, and the width of a single pulse is right.
+    /// per period: near two some cycles stay inside the hysteresis band (a sine of 2.08 steps reads
+    /// 2.27). False with fewer than two rising edges in a record without pairs: there is no period
+    /// to judge, and the width of a single pulse is right.
     #[inline(never)]
     fn misses_cycles(&self) -> bool {
         let (span, periods) = self.rise_span();
@@ -79,8 +79,8 @@ impl TimingResult {
         (!unlike && !self.misses_cycles()).then_some(self.low)
     }
 
-    /// The 10 % to 90 % times of the rising edges; None with missed cycles (the pairs tell of
-    /// them, or without pairs the edges are closer than 2.3 steps).
+    /// The 10 % to 90 % times of the rising edges; None with missed cycles (the pairs tell of them,
+    /// or without pairs the edges are closer than 2.3 steps).
     pub fn rise_times(&self) -> Option<Sums> {
         (!self.misses_cycles()).then_some(self.rise)
     }
@@ -107,10 +107,10 @@ impl TimingResult {
 
 /// Band samples of one edge for a least-squares line fit (the last mid crossing alone jitters by
 /// noise / slope, +-2..8 steps per period on a 1250-step sine / ramp). The episode starts at the
-/// last sample on the far side of the fit band (mid -+ fit) and ends at the first sample beyond
-/// its near side (the edge is confirmed earlier at mid +- hyst and held pending until then). An
-/// edge of a cycle that turns back inside the fit band has no such episode of its own:
-/// `Timing::close` takes its interpolated mid crossing.
+/// last sample on the far side of the fit band (mid -+ fit) and ends at the first sample beyond its
+/// near side (the edge is confirmed earlier at mid +- hyst and held pending until then). An edge of
+/// a cycle that turns back inside the fit band has no such episode of its own: `Timing::close`
+/// takes its interpolated mid crossing.
 #[derive(Clone, Copy, Debug, Default)]
 struct Fit {
     k0: i64,
@@ -238,8 +238,7 @@ impl Fit {
     /// `rel_wide` in i64, exact under `small`: a <= n sxx < 2^35, |b| <= n |sxy| + sx |sy| < 2^34 +
     /// 2^35, |SUB sx b| < 2^61, |n level - sy| < 2^17 + 2^18, |SUB (n level - sy) a| < 2^62: the
     /// numerator stays below 2^63 (fit_cross_small_equals_wide). One 64-bit divide instead of the
-    /// i128 products and divide (Timing::close ~1900 -> ~540 cycles per edge on the M4 cycle
-    /// proxy).
+    /// i128 products and divide (library calls on the M4).
     #[inline(always)]
     fn rel_small(&self, level: i16, rising: bool) -> Option<i64> {
         let n = self.n;
@@ -297,11 +296,12 @@ pub struct MissedCycles {
     pub throughout: bool,
 }
 
-/// The crossings inside the pairs of a PEAK record. A pair that reaches both mid - hyst / 2 and
-/// mid + hyst / 2 (a crossed pair) holds at least one edge, while its middle m names one state at
-/// most. Half of hyst: in a signal of few codes the peak in a pair can stay below hyst. So from one
-/// uncrossed pair with a state to the next, the states of m change at least as often as
-/// there are crossed pairs, or a part of the signal is missing between the edges.
+/// The crossings inside the pairs of a PEAK record. A pair that reaches both ends of
+/// mid +- hyst / 2 (a crossed pair) holds at least one edge, while its middle m names one state at
+/// most.
+/// Half of hyst: in a signal of few codes the peak in a pair can stay below hyst. So from one
+/// uncrossed pair with a state to the next, the states of m change at least as often as there are
+/// crossed pairs, or a part of the signal is missing between the edges.
 #[derive(Clone, Copy, Debug, Default)]
 struct PairEdges {
     /// The state of the last m beyond mid +- hyst (true = high).
@@ -410,8 +410,7 @@ fn zone_thresholds(lv: &Thresholds) -> [i16; 7] {
 
 /// Inclusive value range of the zone of `a` among the ascending thresholds `th`: (a, a) when `a`
 /// equals one, else the open interval between the nearest threshold below and above (Timing::add
-/// zone fast path). One scan up to the first threshold >= a (the unsorted form scanned all 7 twice,
-/// ~210 cycles per zone change on the M4 cycle proxy = 18 % of a PEAK 10 kHz run;
+/// zone fast path). One scan up to the first threshold >= a (sorted thresholds need no second scan;
 /// zone_bounds_equals_reference).
 #[inline(always)]
 fn zone_bounds(th: &[i16; 7], a: i16) -> (i16, i16) {
@@ -432,8 +431,8 @@ fn zone_bounds(th: &[i16; 7], a: i16) -> (i16, i16) {
 }
 
 /// Samples at the start of `rest` inside the zone lo ..= lo + span (`add_samples` far-zone run: no
-/// fit sums). A function of its own: inlined into `add_samples` the scan kept its pointer on the
-/// stack (8 instructions per sample).
+/// fit sums). A function of its own: inlined into `add_samples` the scan keeps its pointer on the
+/// stack.
 #[inline(never)]
 fn run_len(rest: &[u8], lo: i32, span: u32) -> usize {
     rest.iter().position(|&p| (i32::from(v2(p as i8)) - lo) as u32 > span).unwrap_or(rest.len())
@@ -482,11 +481,10 @@ impl Timing {
     /// PEAK: the pairs of `pops` as (m, m) through `add_samples` (u8 codes, the fw's one instance),
     /// PAIR_STAGE codes at a time; an odd end keeps its min for the next call.
     // Hot like add_samples (fw/memory.x: no cold pattern): the per-pop loop of every PEAK Timing
-    // measure; from slow flash it was the largest step of a PEAK run. Own frame: the stage stays
-    // off add's caller. The pair loop holds no state across pops (a pair left open by the call
-    // before is closed first, an odd last pop kept after): 2 loads, the mid, 2 stores per pair; the
-    // per-pop `pair_min` take / set form cost 26 cycles per pop on the M4 cycle proxy.
-    // `add_samples` is chunk-invariant (chunk_invariant), so the stage cuts are free.
+    // measure, too slow from slow flash. Own frame: the stage stays off add's caller. The pair loop
+    // holds no state across pops (a pair left open by the call before is closed first, an odd last
+    // pop kept after): 2 loads, the mid, 2 stores per pair. `add_samples` is chunk-invariant
+    // (chunk_invariant), so the stage cuts are free.
     #[inline(never)]
     // hot per-sample path, instantiated in fw (fw crate at "z")
     #[cfg_attr(target_os = "none", optimize(speed))]
@@ -524,8 +522,7 @@ impl Timing {
     // hot per-sample path, instantiated in fw (fw crate at "z")
     #[cfg_attr(target_os = "none", optimize(speed))]
     fn add_samples(&mut self, pops: &[u8]) {
-        // Zone fast path (replaces an earlier beyond-every-threshold skip, which a sine left
-        // for ~59 % of its samples): a sample in the same zone as the previous one (`zone_bounds`:
+        // Zone fast path: a sample in the same zone as the previous one (`zone_bounds`:
         // strictly between the same two thresholds, or equal to the same one) meeting no pending
         // close changes no crossing, close or hysteresis state in `sample`; it only advances k /
         // prev, resets a fit episode (n == 0 after the first, so only k0 moves) or pushes both fits
@@ -543,11 +540,10 @@ impl Timing {
                 let (far_up, far_down) = (Self::far::<true>(lv, a), Self::far::<false>(lv, a));
                 let push = !far_up && !far_down;
                 // the run of samples in a's zone, as two specialised loops (one loop with both
-                // pushes inlined spilled its state to the stack, ~25 instructions per sample even
-                // without a push) out of the zone as one unsigned compare, (v - lo) as u32 > hi -
-                // lo (a v below lo wraps to a huge value; hi - lo <= 65535): per sample a load, a
-                // subtract, a compare (the two signed compares against i16 bounds took 12
-                // instructions per sample at opt-level "s")
+                // pushes inlined spills its state to the stack, even without a push) out of the
+                // zone as one unsigned compare, (v - lo) as u32 > hi - lo (a v below lo wraps to a
+                // huge value; hi - lo <= 65535): per sample a load, a subtract, a compare (two
+                // signed compares against i16 bounds take more)
                 let rest = &pops[i..];
                 let (lo32, span) = (i32::from(lo), (i32::from(hi) - i32::from(lo)) as u32);
                 let out = |p: u8| (i32::from(v2(p as i8)) - lo32) as u32 > span;
@@ -595,13 +591,11 @@ impl Timing {
     }
 
     /// One sample through the full edge / fit logic, per direction (`Thresholds::toward`, index
-    /// `rising as usize`). Each step runs the rising direction first, then the falling one (the
-    /// order of the mirrored form this replaces: bit-exact, golden_hash_levels_timing). the
-    /// direction is a const generic (`R`) of the per-direction helpers, so each one compiles
-    /// straight-line with its direction folded; a runtime `for rising in [true, false]` stays a
-    /// loop at opt-level "s" with the per-direction levels and state indexed through the stack
-    /// (thumbv7em: +14..47 % instructions, +60 % loads per sample against the mirrored form, LOOP?
-    /// p99 5000 -> 10000 us).
+    /// `rising as usize`). Each step runs the rising direction first, then the falling one
+    /// (golden_hash_levels_timing holds this order). The direction is a const generic (`R`) of the
+    /// per-direction helpers, so each one compiles straight-line with its direction folded; a
+    /// runtime `for rising in [true, false]` stays a loop at opt-level "s" with the per-direction
+    /// levels and state indexed through the stack, which costs loads in every sample.
     #[inline(always)]
     fn sample(&mut self, lv: Thresholds, v: i16) {
         // a pending edge is timed when its fit episode ends: beyond the fit band, or the opposite
@@ -918,8 +912,8 @@ mod tests {
         for codes in [5, 6, 7, 8, 9, 10, 11, 12, 14, 16, 19, 20, 24, 31, 40] {
             // top and base are whole codes: the middle of an odd number of them is half a code
             let (amp, off) = (f64::from(codes) / 2.0, f64::from(codes % 2) / 2.0);
-            // no small ratio of whole numbers: such a period meets the codes at the same few
-            // places in every cycle, and the time is off by up to the distance of two samples
+            // no small ratio of whole numbers: such a period meets the codes at the same few places
+            // in every cycle, and the time is off by up to the distance of two samples
             for period in [45.7, 61.3, 101.7, 333.3, 900.7] {
                 for phase in [0.0, 0.2, 0.4, 0.6, 0.8] {
                     let t = time(&|x| off + amp * (2.0 * PI * (x / period + phase)).sin());
@@ -1029,8 +1023,8 @@ mod tests {
         assert!(hidden.is_empty(), "not shown: {hidden:?}");
     }
 
-    /// A part missed between long ones is no missed cycle: a square of 100 steps with a glitch in
-    /// a high part, and noise at the slow edges of a sine, keep the period and the edge times.
+    /// A part missed between long ones is no missed cycle: a square of 100 steps with a glitch in a
+    /// high part, and noise at the slow edges of a sine, keep the period and the edge times.
     #[test]
     fn peak_glitch_and_noise_keep_the_period_of_a_slow_signal() {
         let glitch = |t: f64| {
@@ -1070,8 +1064,8 @@ mod tests {
             .collect()
     }
 
-    /// Noise of 4 codes makes several edges at each slow edge of a sine of 20 codes: the
-    /// period shown is that of the sine.
+    /// Noise of 4 codes makes several edges at each slow edge of a sine of 20 codes: the period
+    /// shown is that of the sine.
     #[test]
     fn noisy_sine_shows_its_period() {
         let missed = noisy_sines_missed(|f| {
@@ -1193,8 +1187,8 @@ mod tests {
         assert!(missed.is_empty(), "{missed:?}");
     }
 
-    /// Sines modulated in amplitude: the duties in 1/1000 that `time` shows wrong by 2.5 % or
-    /// more, and the number of the right ones in records without a period.
+    /// Sines modulated in amplitude: the duties in 1/1000 that `time` shows wrong by 2.5 % or more,
+    /// and the number of the right ones in records without a period.
     fn modulated_sine_duties(
         time: impl Fn(&dyn Fn(f64) -> f64) -> TimingResult,
     ) -> (Vec<String>, usize) {
@@ -1329,9 +1323,9 @@ mod tests {
         assert!((got - 75.0).abs() <= 1.0, "{got}");
     }
 
-    /// The mean high and low width and the mean period (steps) of the generator `f` over n
-    /// samples, from its own crossings of `mid`; a crossing counts once `f` has passed
-    /// mid +- hyst (codes), as an edge does.
+    /// The mean high and low width and the mean period (steps) of the generator `f` over n samples,
+    /// from its own crossings of `mid`; a crossing counts once `f` has passed mid +- hyst (codes),
+    /// as an edge does.
     fn true_times(n: usize, mid: f64, hyst: f64, f: impl Fn(f64) -> f64) -> [f64; 3] {
         const FINE: usize = 64;
         let (mut high, mut cross) = (None, 0.0);
@@ -1358,8 +1352,8 @@ mod tests {
         [width(true), width(false), (rises[rises.len() - 1] - rises[0]) / (rises.len() - 1) as f64]
     }
 
-    /// Widths, duty and period of `t` against `true_times`: widths within a step, the period
-    /// within 1 %.
+    /// Widths, duty and period of `t` against `true_times`: widths within a step, the period within
+    /// 1 %.
     fn check_times(name: &str, t: &TimingResult, [high, low, period]: [f64; 3]) {
         let steps = |v: Option<i64>| v.unwrap() as f64 / SUB as f64;
         let got = [steps(t.high.mean()), steps(t.low.mean()), steps(t.period())];
@@ -1489,8 +1483,8 @@ mod tests {
         assert!((p - 2.6).abs() <= 0.026, "period {p}");
     }
 
-    /// Whoever divides by the span or the number of periods never divides by 0, also for edges
-    /// that all lie at one time.
+    /// Whoever divides by the span or the number of periods never divides by 0, also for edges that
+    /// all lie at one time.
     #[test]
     fn periods_are_no_shorter_than_two_steps() {
         for (rising, last_rise) in [(0, 0), (1, 0), (2, 0), (3, -5), (3, 4 * SUB), (3, 5 * SUB)] {
@@ -1599,10 +1593,10 @@ mod tests {
         assert_eq!(odd.finish(), t.unwrap());
     }
 
-    /// The zone fast path of `add` leaves the whole Timing state equal to `sample` per value,
-    /// for sine / square / ramp / triangle / noise / flat records, both levels sources, any
-    /// chunking. Acc::push_run == m Acc::push calls (every field), random k / m (0 .. 9000) / codes
-    /// (absolute k).
+    /// The zone fast path of `add` leaves the whole Timing state equal to `sample` per value, for
+    /// sine / square / ramp / triangle / noise / flat records, both levels sources, any chunking.
+    /// Acc::push_run == m Acc::push calls (every field), random k / m (0 .. 9000) / codes (absolute
+    /// k).
     #[test]
     fn acc_push_run_equals_push() {
         let mut seed = 0x1234_5678u32;
@@ -1763,9 +1757,9 @@ mod tests {
         }
     }
 
-    /// `zone_bounds` over the sorted thresholds = the definition over the unsorted ones (the form
-    /// it replaces), for every code x 2 and beyond, over level sets from flat-ish (hyst / fit at
-    /// their floor, thresholds out of order or equal) to full scale.
+    /// `zone_bounds` over the sorted thresholds = the definition over the unsorted ones, for every
+    /// code x 2 and beyond, over level sets from flat-ish (hyst / fit at their floor, thresholds
+    /// out of order or equal) to full scale.
     #[test]
     fn zone_bounds_equals_reference() {
         fn reference(th: &[i16; 7], a: i16) -> (i16, i16) {
@@ -2388,7 +2382,7 @@ mod tests {
         }
     }
 
-    /// Bit-exact guard for speed edits of Levels / Timing: FNV-1a of the Debug results over sine /
+    /// Bit-exact guard for speed edits of Levels / Timing: FNV1a of the Debug results over sine /
     /// square / noisy / ramp sets in 2048 and odd chunks. GOLDEN = the value of the code with
     /// `scale_swings` (the 10 % and 90 % levels kept). One hash says that something changed, not
     /// which field: the fields are guarded one by one in
@@ -2438,7 +2432,7 @@ mod tests {
                     t.finish()
                 });
                 timed += t.map_or(0, |t| usize::from(t.rising >= 2));
-                // GOLDEN was taken while `SignalLevels` was named `LevelResult`
+                // GOLDEN is the hash of texts that call `SignalLevels` `LevelResult`
                 let text = without_pairs_field(format!("{lr:?}{t:?}"))
                     .replace("SignalLevels", "LevelResult");
                 for b in text.bytes() {

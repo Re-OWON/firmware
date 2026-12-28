@@ -1,5 +1,5 @@
-//! Line levels shared by the serial decoders: the record's range (pass 1), the Schmitt
-//! threshold made from it, the two-lane level tracking and the bit period.
+//! Line levels shared by the serial decoders: the record's range (pass 1), the Schmitt threshold
+//! made from it, the two-lane level tracking and the bit period.
 //!
 //! The pass protocol (`Range::add_pops` over the whole record, `Range::threshold()`, then the
 //! decoder) is in `mcu/scope-core/src/decode/README.md`, section "uart".
@@ -22,8 +22,8 @@ pub enum CfgError {
     TooFewSamplesPerBit,
 }
 
-/// Decision levels in 2 x code units (meas_stream::v2): low below `lo2`, high above `hi2`,
-/// else unchanged.
+/// Decision levels in 2 x code units (meas_stream::v2): low below `lo2`, high above `hi2`, else
+/// unchanged.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Threshold {
     pub lo2: i16,

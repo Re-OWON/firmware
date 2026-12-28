@@ -1,5 +1,5 @@
-//! The option values a program decision hangs on, read by name: callers never compare an option
-//! index.
+//! The option values a program decision hangs on, read by name: a method of `UserSettings`, or a
+//! constant for an option that a caller compares with.
 
 use super::values::{COUPLING_AC, OPTION_ON};
 use super::{Probe, Setting, UserSettings};

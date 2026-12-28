@@ -103,8 +103,8 @@ mod thumb {
                 let (mut lo, mut hi) = (i32::MAX, i32::MIN);
                 for s in 0..8u32 {
                     lcg = lcg.wrapping_mul(1664525).wrapping_add(1013904223);
-                    // sub-sample s of the pair's two nominal steps: phase (2 j + s / 4) pops = (8
-                    // j + s) / (4 period)
+                    // sub-sample s of the pair's two nominal steps: phase (2 j + s / 4) pops = (8 j
+                    // + s) / (4 period)
                     let v = (amp * sin_q14(8 * j as u32 + s + 4 * period - late, 4 * period) >> 14)
                         + off
                         + (lcg >> 30) as i32

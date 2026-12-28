@@ -1,10 +1,10 @@
 //! The read-out arbiter: who may read the FPGA's record FIFOs (CMD_TAKE .. CMD_RELEASE) or the
-//! 0x60-0x64 read-back, and the one window-code buffer those readers share. A reader `claim`s a
+//! screenshot read-back, and the one window-code buffer those readers share. A reader `claim`s a
 //! `Holder`; the take sequences (`window::take`, `fpgamap::window::take_record`,
-//! `fpgamap::start::take_record`, `csv::RecordExport::take`, `take::write_step`,
-//! `phase::measure`) require `&mut Claim`, so a reader that forgot to claim does not compile. A
-//! claim is released when it is dropped. The table `ROWS` and its rules:
-//! `mcu/scope-core/README.md`, section "readout".
+//! `fpgamap::start::take_record`, `csv::RecordExport::take`, `take::write_step`, `phase::measure`)
+//! require `&mut Claim`, so a reader that forgot to claim does not compile. A claim is released
+//! when it is dropped. The table `ROWS` and its rules: `mcu/scope-core/README.md`, section
+//! "readout".
 
 use core::cell::{Cell, UnsafeCell};
 
@@ -114,7 +114,7 @@ struct Uses {
     record_fifos: bool,
     /// The window-code buffer (`Claim::codes`).
     window_codes: bool,
-    /// The read-back rows 0x60-0x64.
+    /// The screenshot read-back rows, `regs::SHOT_STROBE` to `regs::SHOT_READY`.
     readback_rows: bool,
 }
 
@@ -173,8 +173,8 @@ const fn bit(h: Holder) -> u16 {
     1 << h as u8
 }
 
-/// The arbiter and the window-code buffer (~1 KB, a static buffer of the fw: a frame of main has
-/// at most 2048 B, any other frame 1 KB, the stack rule of the fw).
+/// The arbiter and the window-code buffer (~1 KB, a static buffer of the fw: a frame of main has at
+/// most 2048 B, any other frame 1 KB, the stack rule of the fw).
 pub struct ReadOut {
     held: Cell<u16>,
     codes: UnsafeCell<[i8; crate::window::WIN_MAX as usize]>,

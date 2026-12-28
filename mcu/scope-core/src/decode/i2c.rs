@@ -21,8 +21,8 @@ pub struct I2c {
     in_xfer: bool,
     /// The next byte is the first after a START (the address).
     first: bool,
-    /// Bits of the current byte taken so far (0..=8; 8 = the ACK bit is next; `ACK_HIGH` = the
-    /// ACK bit's SCL is high and the byte waits for SCL to fall, `ack_at` / `ack_sda`).
+    /// Bits of the current byte taken so far (0..=8; 8 = the ACK bit is next; `ACK_HIGH` = the ACK
+    /// bit's SCL is high and the byte waits for SCL to fall, `ack_at` / `ack_sda`).
     nbit: u8,
     /// Sample of the ACK bit's SCL rising edge while `nbit` = `ACK_HIGH`.
     ack_at: u32,

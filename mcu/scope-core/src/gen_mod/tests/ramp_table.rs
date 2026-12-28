@@ -1,5 +1,5 @@
-//! The slope tables of `RampTable`, played by a model of the generator's ramp (`Ramp` in the
-//! FPGA): every segment end is on `mod_step`. One table per kind of modulation is written to
+//! The slope tables of `RampTable`, played by a model of the generator's ramp (`Ramp` in the FPGA):
+//! every segment end is on `mod_step`. One table per kind of modulation is written to
 //! testdata/gen_ramp.txt, which the FPGA test bench of the generator plays and compares.
 use super::*;
 use std::string::String;
@@ -39,8 +39,7 @@ fn play(start: ModStep, words: &[[u16; 4]], ticks: u32) -> Vec<(i64, i64)> {
         .collect()
 }
 
-/// Every segment end is within 0.1 % of the span; `slack` = further units of the step and the
-/// gain.
+/// Every segment end is within 0.1 % of the span; `slack` = further units of the step and the gain.
 fn assert_on_mod_step(g: &Gen, m: &GenMod, timing: RampTiming, slack: (i64, i64)) {
     let (t, words) = table(g, m, timing);
     let to = targets(g, m, timing.segments);
@@ -191,8 +190,8 @@ fn the_slope_tables_of_the_testbench_are_current() {
 
 // Divisions of one pass of the slope table, counted where `phase_step`, `mod_step`,
 // `RampTiming::of` and the slopes divide (`crate::num::div_hit`): `of` divides about 2000 times
-// (each of up to 65 segment counts tries 32 tick counts), so the pass that builds the table is
-// the longest.
+// (each of up to 65 segment counts tries 32 tick counts), so the pass that builds the table is the
+// longest.
 /// `RampTiming::of` with `period_clocks`: 65 segment counts, 2 divisions each, 32 tick counts.
 const OF_DIVISIONS_MAX: u32 = 65 * (2 + 32) + 1;
 /// `RampTable::new` without the timing: the amplitude limit and the start values.
@@ -206,8 +205,8 @@ fn divisions<T>(f: impl FnOnce() -> T) -> (T, u32) {
     (v, crate::num::div_take())
 }
 
-/// Worst case of `RampTiming::of` over every sweep time (1 ms ..= 100 s) and every rate (0.1 Hz
-/// ..= 20 kHz) the settings allow.
+/// Worst case of `RampTiming::of` over every sweep time (1 ms ..= 100 s) and every rate (0.1 Hz ..=
+/// 20 kHz) the settings allow.
 #[test]
 fn the_timing_divides_at_most_a_fixed_number_of_times() {
     let mut worst = 0;

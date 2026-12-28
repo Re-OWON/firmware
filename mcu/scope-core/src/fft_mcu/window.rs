@@ -12,8 +12,8 @@ const fn q16(a: f64) -> i64 {
     (a * 65536.0 + 0.5) as i64
 }
 
-/// The five flat-top coefficients (D'Antona and Ferrero 2006, as in
-/// `scipy.signal.windows.flattop`; the reference model FLATTOP) in Q16.
+/// The five flat-top coefficients (D'Antona and Ferrero 2006, as in `scipy.signal.windows.flattop`;
+/// the reference model FLATTOP) in Q16.
 pub(super) const FLATTOP_Q16: [i64; 5] =
     [q16(0.21557895), q16(0.41663158), q16(0.277263158), q16(0.083578947), q16(0.006947368)];
 /// `flattop_weight` sums its terms in i32: sum |a_k| x 32768 (|cos_q| <= 32768) must stay below
@@ -27,18 +27,17 @@ const _: () = assert!(
 /// The FlatTop weight at the table angle j.
 #[inline(always)]
 pub(super) fn flattop_weight(j: usize) -> i32 {
-    // Unrolled i32 sum (an i64 loop with a quadrant jump per term costs ~250 cycles
-    // per weight). Exact: |acc| <= sum a_k x 32768 < 2^31
-    // (FLATTOP_FITS_I32); round(acc / 2^16) as floor(acc / 2^16) + bit 15, because acc + 2^15
-    // overflows i32 at the window centre.
+    // Unrolled i32 sum (an i64 loop with a quadrant jump per term costs ~250 cycles per weight).
+    // Exact: |acc| <= sum a_k x 32768 < 2^31 (FLATTOP_FITS_I32); round(acc / 2^16) as floor(acc /
+    // 2^16) + bit 15, because acc + 2^15 overflows i32 at the window centre.
     let a = |k: usize| FLATTOP_Q16[k] as i32;
     let acc = a(0) * cos_q(0) - a(1) * cos_q(j) + a(2) * cos_q(2 * j) - a(3) * cos_q(3 * j)
         + a(4) * cos_q(4 * j);
     (acc >> 16) + ((acc >> 15) & 1)
 }
 
-/// The 8K window step in place: x[n] = shr(w[n] x[n], 8) over the whole record (N = x.len() >= 2,
-/// a power of two, w[N - n] == w[n]); returns sum w as an i32 (N <= 16384 weights of |w| <= 32768 +
+/// The 8K window step in place: x[n] = shr(w[n] x[n], 8) over the whole record (N = x.len() >= 2, a
+/// power of two, w[N - n] == w[n]); returns sum w as an i32 (N <= 16384 weights of |w| <= 32768 +
 /// 1). n = 0 and n = N / 2 (weights `w0`, `wh`) have no mirror partner; `pairs` gets the two halves
 /// of x and runs the pairs n, N - n (n = 1..N / 2) with `window_pairs`: one weight serves two
 /// samples, which the loads cannot do (their pops come in stream order).
@@ -318,11 +317,10 @@ pub(super) fn flattop_weights(j0: usize, dj: usize, w: &mut [i32]) {
 }
 
 /// Two terms of `flattop_weights` on a piece: out[i] = a0 cos 0 + ca T[ia] + cb T[ib] (first pair),
-/// or out[i] = round(out[i] + ca T[ia] + cb T[ib]) (`last` pair; the rounding of
-/// `flattop_weight`), the table indices walking by their steps.
-/// A function of its own: its loops hold two walks (index, step, coefficient) in registers; inlined
-/// into `flattop_weights` the device build kept them on the stack (cycle proxy: 73 cycles per
-/// weight).
+/// or out[i] = round(out[i] + ca T[ia] + cb T[ib]) (`last` pair; the rounding of `flattop_weight`),
+/// the table indices walking by their steps. A function of its own: its loops hold two walks
+/// (index, step, coefficient) in registers; inlined into `flattop_weights` the device build kept
+/// them on the stack (cycle proxy: 73 cycles per weight).
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(speed))]
 fn flattop_terms(

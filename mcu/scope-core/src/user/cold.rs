@@ -4,17 +4,17 @@ use super::*;
 use values::serial_data_top;
 
 impl UserSettings {
-    /// The menu's acquisition choices: the values (`choices`), the serial trigger's rows and
-    /// Math (on = both channels on, the stream reads both lanes: chan_math::ch_on_with_math).
+    /// The menu's acquisition choices: the values (`choices`), the serial trigger's rows and Math
+    /// (on = both channels on, the stream reads both lanes: chan_math::ch_on_with_math).
     #[inline(never)] // `acq_choices` stays small beside it
     #[cfg_attr(target_os = "none", optimize(size))]
     pub fn choices(&self) -> MenuChoices {
         let (values, decode) = (&self.values, self.decode());
         let mut c = choices(values);
         if c.trig_qual.kind == crate::acq::TrigKind::Serial {
-            // the serial rows follow the decode options (0 for every mode but Serial)
-            // and the value's meaning: CAN std = 11 bits, ext 29; I2C = 7-bit address + R/W; Data
-            // (CAN / UART / I2C) the data byte
+            // the serial rows follow the decode options (0 for every mode but Serial) and the
+            // value's meaning: CAN std = 11 bits, ext 29; I2C = 7-bit address + R/W; Data (CAN /
+            // UART / I2C) the data byte
             use decode::menu::TriggerProtocol as P;
             let p = decode.protocol.trigger();
             let get = |s: Setting| values[s as usize];

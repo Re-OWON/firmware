@@ -61,8 +61,8 @@ pub fn bin_db(codes: &[i8], win: Window) -> Vec<f64> {
     (0..n / 2).map(|k| (20.0 * (re[k].hypot(im[k]) / scale).log10()).max(-200.0)).collect()
 }
 
-/// The view's fold: span = B >> zoom (>= 512 bins), start <= B - span, column =
-/// (k - start) 300 / span = the max of its bins (unrounded; dB or codes).
+/// The view's fold: span = B >> zoom (>= 512 bins), start <= B - span, column = (k - start) 300 /
+/// span = the max of its bins (unrounded; dB or codes).
 pub fn fold(bins: &[f64], start: usize, zoom: u32) -> Vec<f64> {
     let b = bins.len();
     let mut span = b;

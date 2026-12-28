@@ -137,8 +137,8 @@ pub enum Fault {
     Stuff,
     /// CAN: the received CRC differs from the computed one (on the `Kind::Check` entry).
     Crc,
-    /// CAN: a fixed-form bit has the wrong level (CRC or ACK delimiter dominant); DMX512: the
-    /// break or the MAB is shorter than the standard.
+    /// CAN: a fixed-form bit has the wrong level (CRC or ACK delimiter dominant); DMX512: the break
+    /// or the MAB is shorter than the standard.
     Form,
     /// CAN: nobody acknowledged (the ACK slot is recessive); 1-Wire: no presence pulse.
     NoAck,
@@ -341,8 +341,8 @@ impl EntryList {
         }
     }
 
-    /// Number of the first entry with a fault after this page, else of the record's first one
-    /// (None = no such entry, or not paged).
+    /// Number of the first entry with a fault after this page, else of the record's first one (None
+    /// = no such entry, or not paged).
     pub fn next_fault(&self) -> Option<u16> {
         match self.mode {
             ListMode::Paged { next, .. } => next,
@@ -359,9 +359,9 @@ impl EntryList {
     }
 
     /// The filled half becomes the shown one (`shown`); the next `begin_half` fills the other.
-    /// True = the shown entries changed (false also when not live), so the bus row's redraw
-    /// follows the content, not each live decode (a steady signal decodes to the same entries every
-    /// 100 ms).
+    /// True = the shown entries changed (false also when not live), so the bus row's redraw follows
+    /// the content, not each live decode (a steady signal decodes to the same entries every 100
+    /// ms).
     pub fn publish_half(&mut self) -> bool {
         if self.cap != LIVE_ENTRIES as u8 {
             return false;

@@ -1,6 +1,6 @@
 //! The Measure > Decode options against their stored word: what each word means, and which word
-//! each menu change of it gives. The digests are over every word the menu can make, so a moved
-//! bit or a changed rule changes them.
+//! each menu change of it gives. The digests are over every word the menu can make, so a moved bit
+//! or a changed rule changes them.
 extern crate std;
 
 use crate::decode::list::{Entry, Fault};
@@ -18,9 +18,9 @@ fn word(o: DecodeOptions) -> u16 {
     o.pack()
 }
 
-/// Every word the menu can make: parity and format index 0..=2; bits 13 and 14 are the SPI edge
-/// and order, the Modbus view and the high Baud bit of UART, bit 13 the WS2812 and bit 14 the DALI
-/// view of NEC, both WS2812 with RGBW LEDs, and 0 for every other protocol.
+/// Every word the menu can make: parity and format index 0..=2; bits 13 and 14 are the SPI edge and
+/// order, the Modbus view and the high Baud bit of UART, bit 13 the WS2812 and bit 14 the DALI view
+/// of NEC, both WS2812 with RGBW LEDs, and 0 for every other protocol.
 pub(crate) fn menu_words() -> Vec<u16> {
     (0..=u16::MAX)
         .filter(|w| {
