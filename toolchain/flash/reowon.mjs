@@ -108,7 +108,7 @@ async function restoreInput(options, dir) {
   const pin = await readPin();
   const original = await new DiskFolder(dir).readAll(), backup = await new DiskFolder(options.backup).readAll();
   await RLRestore.checkFiles(original, dir, backup, options.backup);
-  return {pin, original, backup, log: new RLRestore.RestoreLog(`reowon.mjs restore ${dir} --backup NEW_DIR`)};
+  return {pin, original, backup};
 }
 
 async function restoreRun(session, options, {original, backup}, dir) {
@@ -117,11 +117,30 @@ async function restoreRun(session, options, {original, backup}, dir) {
     `Wrote ${item.length} bytes of the original firmware to ${RLSession.AREA_LABEL[item.area]}; the loader confirmed the CRC-32 ${RLWire.hex8(item.crc32)}.`));
 }
 
+/* What the scope holds after a restore that did not end, read from the scope: this run knows nothing of an earlier one. The port is a new one
+   without a pin, so no request that writes flash can leave it, and without the stop signal, which would end the reading too. The new HELLO
+   ends a stream that is still open; `deadlineS`: how long the loader may be busy with the last request before it answers that HELLO. */
+async function restoreState(binding, path, again, deadlineS) {
+  const port = new NodeSerialPort(binding, path);
+  try {
+    await port.reopen();
+    const session = new RLSession.Session(port, port);
+    await session.sayHello(deadlineS);
+    return (await RLRestore.readUnitState(session, again)).sentence;
+  } catch (err) {                                                       // whatever ended the reading, the state is not known
+    return `The state of the scope was not read: do not switch it off, start the loader again, then ${again}.`;
+  } finally { await port.close(); }
+}
+
+// The longest the loader is busy with one piece of a restore, which may erase a unit of FPGA slot A and compare the whole stream.
+const longestPieceS = (hello) => RLWire.replyDeadlineS(hello.row("fpga_a").length, hello.row("fpga_a").unitBytes);
+
 const STOPPED = "Stopped: nothing was written to the scope.";
 const STOPPED_START = "Stopped: the loader may not run yet; run start again, and switch the scope off and on before it if the scope does not answer.";
 
 /* `operands`: how many; `options`: those beside --port; `complete`: whether the options make a command; `input`: what is read from the disk
-   before the port is opened ({pin} is the port's); `run` gives the last text. */
+   before the port is opened ({pin} is the port's); `run` gives the last text. What a stop or a fault leaves is told by `log`, the record of
+   the run, or read from the scope: `again` is then the clause that says how to go on. */
 const COMMANDS = {
   status: {operands: 0, options: {}, async run(session) {
     return statusText(session.hello, await session.status(), await session.link.image());
@@ -130,8 +149,9 @@ const COMMANDS = {
     const record = await session.backup(new DiskFolder(dir));
     return `Backup of ${Object.keys(record.files).length} files with manifest.json written to ${dir}; the loader's CRC-32 of a second read equals the stored bytes.`;
   }},
-  install: {operands: 1, options: INSTALL_OPTIONS, input: installInput, run: install},
-  restore: {operands: 1, options: {backup: TEXT}, complete: (options) => options.backup !== undefined, input: restoreInput, run: restoreRun},
+  install: {operands: 1, options: INSTALL_OPTIONS, input: installInput, log: Writes, run: install},
+  restore: {operands: 1, options: {backup: TEXT}, complete: (options) => options.backup !== undefined, input: restoreInput, run: restoreRun,
+    again: (dir) => RLRestore.toolAgain(`reowon.mjs restore ${dir} --backup NEW_DIR`)},
 };
 
 // {command, operands, options}, or null for a command line that is not in USAGE.
@@ -167,21 +187,29 @@ async function main(argv) {
   const line = commandLine(argv);
   if (line === null) { console.error(USAGE); return 2; }
   const {command, operands, options} = line;
-  let port = null, writes = command.input ? new Writes() : null;       // `writes`: what a stop or a fault leaves
+  const writes = command.log ? new command.log() : null;
+  let binding = null, port = null, session = null;
   try {
     const input = command.input ? await command.input(options, ...operands) : null;
-    port = new NodeSerialPort(await serialBinding(), options.port, input && input.pin, signal);
-    if (input && input.log) writes = input.log;
-    else if (writes) writes.files = input.files.length;
+    if (writes) writes.files = input.files.length;
+    binding = await serialBinding();
+    port = new NodeSerialPort(binding, options.port, input && input.pin, signal);
     await port.reopen();
-    const session = new RLSession.Session(port, port, (step) => { tellProgress(step); if (writes) writes.hear(step); });
+    session = new RLSession.Session(port, port, (step) => { tellProgress(step); if (writes) writes.hear(step); });
     await session.connect();
     console.log(await command.run(session, options, input, ...operands));
     return 0;
   } catch (err) {
-    if (err === signal.reason) console.error(writes ? writes.sentence() : STOPPED);
-    else if (err instanceof RLWire.Failure && writes && writes.fault && port) console.error(writes.fault(err.message));
-    else console.error(err instanceof RLWire.Failure || err.code ? err.message : err.stack);       // a stack is a fault of this tool
+    const stopped = err === signal.reason;
+    let told = err instanceof RLWire.Failure || err.code ? err.message : err.stack;       // a stack is a fault of this tool
+    if (stopped) told = writes ? writes.sentence() : STOPPED;
+    if (command.again && port) {
+      await port.close();
+      console.log("Reading the state of the scope.");
+      const deadlineS = stopped && session && session.hello ? longestPieceS(session.hello) : RLWire.replyDeadlineS();
+      told = `${stopped ? "Stopped." : told} ${await restoreState(binding, options.port, command.again(...operands), deadlineS)}`;
+    }
+    console.error(told);
     return 1;
   } finally { if (port) await port.close(); }
 }
