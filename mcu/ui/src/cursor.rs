@@ -122,9 +122,9 @@ impl Cursors {
         let px = i64::from(PX_PER_DIV);
         match kind {
             Kind::None => None,
-            Kind::Time => Some(
-                self.cols.map(|c| (i64::from(c) - s.trig_col).saturating_mul(s.tb_ps as i64) / px),
-            ),
+            Kind::Time => Some(self.cols.map(|c| {
+                i64::from(c).saturating_sub(s.trig_col).saturating_mul(s.tb_ps as i64) / px
+            })),
             Kind::Volt(ch) => Some(self.rows.map(|r| {
                 i64::from(s.zero_row[ch.index()] - r) * s.vdiv_uv[ch.index()] as i64 / px
             })),
@@ -995,6 +995,21 @@ pub(crate) mod tests {
         let c = Cursors::default();
         assert_eq!(c.values(CH1_V, &s), Some([-360_000, -4_360_000]));
         assert_eq!(c.values(CH2_V, &s), Some([2_220_000, 220_000]));
+    }
+
+    /// `main_screen::trig_col` ends at the i64 range for a far horizontal position: the line values
+    /// end there too.
+    #[test]
+    fn time_values_saturate_at_the_largest_horizontal_position() {
+        let c = Cursors { cols: [COL_MIN, COL_MAX], ..Cursors::default() };
+        for (h_pos_ps, end) in [(-i64::MAX, i64::MAX), (i64::MAX, i64::MIN)] {
+            let trig_col = crate::main_screen::trig_col(h_pos_ps, 1);
+            let s =
+                Scale { tb_ps: 1, trig_col, vdiv_uv: [1; 2], zero_row: [0; 2], amp: [false; 2] };
+            let end = end / i64::from(PX_PER_DIV);
+            let near = |v: i64| v.abs_diff(end) <= crate::WIDTH as u64;
+            assert!(c.values(Kind::Time, &s).unwrap().into_iter().all(near), "{h_pos_ps} ps");
+        }
     }
 
     /// The voltage readout box (36 rows) sits at the first of: top 22, bottom 183, just below line
