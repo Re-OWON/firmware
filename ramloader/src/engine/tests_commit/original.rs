@@ -17,7 +17,6 @@ fn original_unit(app_vectors: [u32; 2]) -> Fake {
     let mut app = pattern(3 * PAGE);
     app[..8].copy_from_slice(&only(app_vectors));
     device.set_up_bytes(Space::Internal, ORIGINAL_APP_BASE, &app).unwrap();
-    device.ours = false;
     device.persisted()
 }
 
@@ -98,7 +97,6 @@ fn our_layout_with_an_invalid_app_never_takes_the_way_of_the_original_one() {
     let page_0 = &start[..PAGE as usize];
     device.set_up_bytes(Space::Internal, FLASH_BASE, page_0).unwrap();
     assert!(is_ours(&*device) && app_start::page_0(&*device).is_some());
-    device.ours = true;
     let mut eng = loader(device.persisted());
     let img = new_bootloader();
     boot(&mut eng, &img).unwrap();

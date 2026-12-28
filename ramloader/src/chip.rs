@@ -67,22 +67,30 @@ impl Internal {
         Ok(())
     }
 
-    fn erase_page(&mut self, address: u32) -> Result<(), FlashFault> {
-        if !layout::loader_app_writable(address) {
+    /// Erase the page at `page` if `writable` allows it. The two guards are
+    /// `layout::loader_app_writable` (the engine) and `loader_boot_writable` (`swap`).
+    fn erase_guarded(&mut self, page: u32, writable: fn(u32) -> bool) -> Result<(), FlashFault> {
+        if !writable(page) {
             return Err(FlashFault);
         }
         self.clock.kick();
         self.fmc.open();
-        self.fmc.start_erase(address);
+        self.fmc.start_erase(page);
         self.finish()
     }
 
-    fn program_word(&mut self, address: u32, word: u32) -> Result<(), FlashFault> {
-        if !layout::loader_app_writable(address) {
+    /// Program one erased word at `address` if `writable` allows it.
+    fn program_guarded(
+        &mut self,
+        address: u32,
+        word: u32,
+        writable: fn(u32) -> bool,
+    ) -> Result<(), FlashFault> {
+        if !writable(address) {
             return Err(FlashFault);
         }
         self.fmc.open();
-        // SAFETY: a word start inside the app range, checked by `loader_app_writable` above.
+        // SAFETY: a word start in flash that the loader may change, checked by `writable` above.
         unsafe { self.fmc.program(address, word) };
         self.finish()
     }
@@ -105,24 +113,11 @@ impl BootFlash for Internal {
     }
 
     fn erase(&mut self, page: u32) -> Result<(), FlashFault> {
-        if !loader_boot_writable(page) {
-            return Err(FlashFault);
-        }
-        self.clock.kick();
-        self.fmc.open();
-        self.fmc.start_erase(page);
-        self.finish()
+        self.erase_guarded(page, loader_boot_writable)
     }
 
     fn program(&mut self, address: u32, word: u32) -> Result<(), FlashFault> {
-        if !loader_boot_writable(address) {
-            return Err(FlashFault);
-        }
-        self.fmc.open();
-        // SAFETY: a word start inside the bootloader's pages, checked by `loader_boot_writable`
-        // above.
-        unsafe { self.fmc.program(address, word) };
-        self.finish()
+        self.program_guarded(address, word, loader_boot_writable)
     }
 
     fn kick(&mut self) {
@@ -195,8 +190,7 @@ impl Memories for Chips<'_> {
 
     fn erase(&mut self, space: Space, addr: u32) -> Result<(), FlashFault> {
         match space {
-            // The address guard is inside `erase_page`.
-            Space::Internal => self.internal.erase_page(addr),
+            Space::Internal => self.internal.erase_guarded(addr, layout::loader_app_writable),
             Space::Spi0 => self.drive.as_mut().ok_or(FlashFault)?.erase_sector(addr),
             Space::Spi1 => self.fpga.erase_block(addr),
         }
@@ -210,7 +204,7 @@ impl Memories for Chips<'_> {
                     return Err(FlashFault);
                 }
                 let word = u32::from_le_bytes([data[0], data[1], data[2], data[3]]);
-                self.internal.program_word(addr, word)
+                self.internal.program_guarded(addr, word, layout::loader_app_writable)
             }
             Space::Spi0 => self.drive.as_mut().ok_or(FlashFault)?.program_page(addr, data),
             Space::Spi1 => self.fpga.program_page(addr, data),

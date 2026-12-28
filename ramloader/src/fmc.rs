@@ -1,7 +1,7 @@
 //! The flash controller, bank 0: the register steps of a page erase and of a word program. It
 //! knows no range: `chip.rs`, its only user, checks every address first and waits for the end.
 //! One operation is `open`, then `start_erase` or `program`, then `close` once `status` is not
-//! busy. No mass erase and no option bytes: no function here can start one.
+//! busy. No mass erase and no option bytes: `open` clears those modes and no function sets one.
 
 use gd32f3::gd32f303 as pac;
 
@@ -19,7 +19,8 @@ impl Fmc {
         Fmc(regs)
     }
 
-    /// Unlocks CTL0 and clears the result flags of the operation before.
+    /// Unlocks CTL0, switches every erase and program mode off and clears the result flags of the
+    /// operation before.
     pub fn open(&self) {
         let locked = self.0.ctl0.read().lk().bit_is_set();
         // The key sequence is for a locked controller only.
@@ -29,6 +30,20 @@ impl Fmc {
                 self.0.key.write(|w| unsafe { w.key().bits(key) });
             }
         }
+        // Whatever ran before may have left a mode set, and `start_erase` and `program` only add
+        // theirs: with mass erase or an option byte mode still on they would start that one.
+        self.0.ctl0.modify(|_, w| {
+            w.pg()
+                .clear_bit()
+                .per()
+                .clear_bit()
+                .mer()
+                .clear_bit()
+                .obpg()
+                .clear_bit()
+                .ober()
+                .clear_bit()
+        });
         // The flags are cleared by writing 1.
         self.0.stat0.write(|w| w.end().set_bit().pgerr().set_bit().wperr().set_bit());
     }

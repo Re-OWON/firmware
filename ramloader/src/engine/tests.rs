@@ -1060,10 +1060,12 @@ fn a_lost_link_mid_fpga_a_write_keeps_the_ram_and_status_names_the_area_then_the
 // map, so it writes the exact bytes), and the engine answers RESET/OFF directly (no
 // `take_pending`).
 
-/// A fresh engine over a double whose layout is NOT ours (writes forbidden, everything read-only).
-fn fresh_not_ours() -> Engine<'static, Fake> {
+/// A fresh engine over a double whose layout is NOT ours (writes forbidden, everything read-only):
+/// page 0 erased, so no marker, and no app record.
+pub(super) fn fresh_not_ours() -> Engine<'static, Fake> {
     let mut device = Fake::new();
-    device.ours = false;
+    device.set_up_erased(layout::FLASH_BASE);
+    let device = device.persisted();
     Engine::new(device, LOADER_IMAGE, Box::leak(Box::new(Scratch::new())))
 }
 

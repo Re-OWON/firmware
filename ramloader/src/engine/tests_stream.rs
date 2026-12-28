@@ -1,6 +1,7 @@
 //! Host tests of the stream rules piece by piece: FPGA slot B with and without its flag, the
 //! resync of a CHECK and of a WRITE after a piece the engine refuses, a stream whose length is no
-//! multiple of 4, and the kind of a continuing piece.
+//! multiple of 4, the kind of a continuing piece, and the gates of a WRITE, a CHECK and a READ that
+//! no other test passes through.
 
 use super::Engine;
 use super::Memories;
@@ -10,7 +11,7 @@ use crate::areas;
 use crate::fpga_image as image;
 use crate::layout::{self, Space};
 use crate::protocol::{
-    Area, Chunk, DATA_MAX, Handler, Phase, Progress, Reason, Reply, Request, Stage, UNFREEZE,
+    Area, Chunk, DATA_MAX, Handler, Phase, Progress, Range, Reason, Reply, Request, Stage, UNFREEZE,
 };
 
 const PAGE: u32 = layout::PAGE;
@@ -267,4 +268,70 @@ fn the_proof_is_taken_after_a_passed_check() {
     super::tests::prove(&mut eng);
     assert_eq!(status(&mut eng).0, Phase::Checked);
     assert_eq!(Sent::write(Area::App, &img).rest(&mut eng, 0).map(|p| p.stage), Ok(Stage::Done));
+}
+
+// --- gates ------------------------------------------------------------------------------------
+
+/// A drive image and an FPGA image with the area each goes to.
+fn spi_streams() -> [(Area, Bytes); 2] {
+    [(Area::Drive, pattern(layout::DRIVE_SECTOR + 904)), (Area::FpgaA, two_block_image())]
+}
+
+#[test]
+fn a_write_to_a_flash_chip_that_does_not_answer_is_a_flash_fault() {
+    for (area, img) in spi_streams() {
+        for silent in [[0xFF; 3], [0; 3]] {
+            let mut eng = ready();
+            let checked = Sent::check(area, &img);
+            assert_eq!(checked.rest(&mut eng, 0).map(|p| p.stage), Ok(Stage::Done));
+            match area {
+                Area::Drive => eng.device_mut().jedec_drive = silent,
+                _ => eng.device_mut().jedec_fpga = silent,
+            }
+            let sent = Sent::write(area, &img);
+            assert_eq!(sent.piece(&mut eng, 0), Err((Reason::FlashFault, 0)), "{area:?}");
+            assert!(eng.device_mut().ops.is_empty());
+        }
+    }
+}
+
+#[test]
+fn a_write_on_a_layout_that_is_not_ours_is_read_only_in_every_area() {
+    let app = app_image(PAGE + 16);
+    let streams = spi_streams().into_iter().chain([(Area::App, app)]);
+    for (area, img) in streams {
+        let mut eng = super::tests::fresh_not_ours();
+        super::tests::prove(&mut eng);
+        let checked = Sent::check(area, &img);
+        assert_eq!(checked.rest(&mut eng, 0).map(|p| p.stage), Ok(Stage::Done), "{area:?}");
+        let sent = Sent::write(area, &img);
+        assert_eq!(sent.piece(&mut eng, 0), Err((Reason::ReadOnly, 0)), "{area:?}");
+        assert!(eng.device_mut().ops.is_empty());
+    }
+}
+
+#[test]
+fn a_check_of_the_bootloader_area_names_its_own_commands() {
+    let img = pattern(PAGE);
+    let mut eng = ready();
+    assert_eq!(Sent::check(Area::Boot, &img).piece(&mut eng, 0), Err((Reason::NotReady, 0)));
+    assert_eq!(Sent::write(Area::Boot, &img).piece(&mut eng, 0), Err((Reason::NotReady, 0)));
+    assert_eq!(status(&mut eng).0, Phase::Idle);
+    assert!(eng.device_mut().ops.is_empty());
+}
+
+#[test]
+fn a_read_takes_one_chunk_and_not_a_byte_more() {
+    let chunk = super::CHUNK as u32;
+    let mut eng = ready();
+    let img = pattern(2 * chunk);
+    eng.device_mut().set_up_bytes(Space::Spi0, 0, &img).unwrap();
+    match eng.handle(Request::Read(Range { area: Area::Drive, offset: 0, length: chunk })) {
+        Reply::Read(bytes) => assert_eq!(bytes, &img[..chunk as usize]),
+        other => panic!("read of one chunk: {other:?}"),
+    }
+    match eng.handle(Request::Read(Range { area: Area::Drive, offset: 0, length: chunk + 1 })) {
+        Reply::Error { reason, .. } => assert_eq!(reason, Reason::OutOfRange),
+        other => panic!("read of one chunk and a byte: {other:?}"),
+    }
 }

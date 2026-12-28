@@ -60,7 +60,6 @@ pub struct Flash {
     pub spi1_quiet: bool,
     pub jedec_drive: [u8; 3],
     pub jedec_fpga: [u8; 3],
-    pub ours: bool,
     /// How often `is_ours` was asked of the chip (the engine must read it once per session).
     pub ours_calls: u32,
     /// Calls to `erase` (failed tries included), to prove the retry count.
@@ -116,7 +115,6 @@ impl Flash {
             spi1_quiet: true,
             jedec_drive: [0xC8, 0x40, 0x17],
             jedec_fpga: [0xC8, 0x40, 0x15],
-            ours: true,
             ours_calls: 0,
             erase_calls: 0,
             fail_erase_addr: None,
@@ -201,11 +199,17 @@ impl Flash {
 }
 
 impl Fake {
-    /// A chip ready for a write: a good battery, a live chip and bus, known JEDEC ids, our mark
-    /// and a page 0 whose vectors start a bootloader (entry of mcu/boot/link.x).
+    /// A chip ready for a write: a good battery, a live chip and bus, known JEDEC ids and a page 0
+    /// with the marker of our bootloader and vectors that start one (entry of mcu/boot/link.x).
+    /// Whether the layout is ours is read from this flash by `formats::is_ours`.
     pub fn new() -> Fake {
         let mut flash = Flash::new();
-        for (at, word) in [(0, layout::RAM_END), (4, layout::FLASH_BASE + 0x145)] {
+        let [marker, marker_end] = formats::BOOT_MARKER;
+        let marker_at = formats::BOOT_MARKER_AT - layout::FLASH_BASE;
+        let vectors = [(0, layout::RAM_END), (4, layout::FLASH_BASE + 0x145)];
+        for (at, word) in
+            vectors.into_iter().chain([(marker_at, marker), (marker_at + 4, marker_end)])
+        {
             let bytes = u32::to_le_bytes(word);
             flash.internal.extend((layout::FLASH_BASE + at..).zip(bytes));
         }
@@ -227,7 +231,6 @@ impl Fake {
             spi1_quiet: old.spi1_quiet,
             jedec_drive: old.jedec_drive,
             jedec_fpga: old.jedec_fpga,
-            ours: old.ours,
             ..Flash::new()
         };
         Fake { flash, ..Fake::new() }
@@ -346,7 +349,7 @@ impl Environment for Fake {
 
     fn is_ours(&mut self) -> bool {
         self.ours_calls += 1;
-        self.ours
+        formats::is_ours(&self.flash)
     }
 }
 
