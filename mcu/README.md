@@ -198,11 +198,11 @@ The bootloader `boot` builds in the published tree too: its reset stub is `boot/
 `mcu/` is read. Checked: `cargo build --profile boot -p hds307s-boot` on a copy of `mcu/` and `fpga/` with only the
 published `toolchain/flash` files (`link_cold.py`, `flashmap.py`, `hot_calls.py`) gave the same image as the authors' tree.
 
-Left out in the published tree: 32 tests of the first command and 1 more of the third, listed as `ignored, needs FILE, not
+Left out in the published tree: 33 tests of the first command and 1 more of the third, listed as `ignored, needs FILE, not
 published`. Their files are recordings of the authors' instrument, vendor data or large outputs, and they carry
 `#[recorded("FILE")]` (`testdata/recorded`). In the authors' tree they run and fail when a file is missing. The checks that
-follow the instrument's calibration record run in both trees on a made-up record as well. (Two more tests of the first command and one of the second, long
-measurements and a tool entry, are ignored in every tree.) One left-out test can be run anywhere: make its 15 MB file
+follow the instrument's calibration record run in both trees on a made-up record as well. (One more test of the first command, a long
+measurement, and one of the second, a tool entry, are ignored in every tree.) One left-out test can be run anywhere: make its 15 MB file
 with our reference model, in a new directory OUTDIR (about 15 s), then ask for the ignored test:
 
     python3 -I fpga/verify/trigger/ref_model.py OUTDIR mcu/testdata/trigger_vectors.txt
