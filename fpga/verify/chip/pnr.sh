@@ -206,7 +206,8 @@ for S in $SEEDS; do
   N=$(grep -c "td_pad_nodata:" $L); [ "$N" = 0 ] || { echo "PNR FAILED ($N td_pad_nodata PAD arcs without TD data: oracle them)"; grep -m3 "td_pad_nodata:" $L | cut -c1-200; rc=1; }
   # a DSP / FIFO / EMB_32K / BRAM configuration without TD data has no configuration-free arc or check (nextpnr td_hard_block) -> refused here
   N=$(grep -c "td_hard_nodata:" $L); [ "$N" = 0 ] || { echo "PNR FAILED ($N td_hard_nodata hard-block arcs / checks without TD data: learn the configuration)"; grep -m3 "td_hard_nodata:" $L | cut -c1-200; rc=1; }
-  # pad electrical terms of the decoded image = the own pad table per ball (fpga/hds307s/pins.py pad_table(), every image);
+  # pad electrical terms of the bitgen's term list ($R/decoded.json) = the own pad table per ball
+  # (fpga/hds307s/pins.py pad_table(), every image);
   # damage case: pad_table_check.py --selftest
   # (no tee /dev/stderr: it reopens a redirected log file with O_TRUNC)
   PT=$(python3 fpga/verify/chip/pad_table_check.py $R/decoded.json 2>&1); echo "$PT" | tail -4
@@ -215,8 +216,9 @@ for S in $SEEDS; do
   # paths of the MCU bus pads within the bus budget (flow_seed.sh, docs/41 section 2)
   grep '^BUS_IO' $O/s7pnr_s$S.run
   { grep -q '^BUS_IO PASS' $O/s7pnr_s$S.run && ! grep -q '^BUS_IO FAIL' $O/s7pnr_s$S.run; } || { echo "PNR FAILED (MCU bus pad paths: $R/bus_io.txt)"; rc=1; }
-  # every parameter of a block RAM / FIFO / multiplier / PLL / pad cell has its decoded term or sits on the listed
-  # no-bit table, no unused block RAM / multiplier / pad input is tied to constant 0 (eg4_bitgen drops an
+  # every parameter of a block RAM / FIFO / multiplier / PLL / pad cell has its term in the decode of
+  # the bits of fpga.bin ($R/tiles/decoded.json) or sits on a listed no-bit / shared-bit table, no unused
+  # block RAM / multiplier / pad input is tied to constant 0 in routed.json (the bitgen drops an
   # unknown PROPERTY silently), and the INIT_xx / INITP_xx start content of every block RAM equals the memory blocks
   # dumped from fpga.bin ($R/dump/bram); damage cases: net_terms_check.py --selftest
   NT=$(python3 fpga/verify/chip/net_terms_check.py $R 2>&1); echo "$NT" | grep "^FAIL" | head -6; echo "$NT" | tail -8
@@ -272,7 +274,8 @@ for S in $SEEDS; do
   rc=$((rc | rcs))
 done
 # IO tile terms must not depend on the seed (pads sit at their balls; the IOL bits come from the pins + the own pad table
-# only); env IOL_REF=<decoded.json> also compares every seed with a reference decode
+# only), read from the bitgen's term lists; env IOL_REF=<such a list> also
+# compares every seed with a reference decode
 F=; for S in $SEEDS; do D=$O/runs/s7pnr_s$S/decoded.json; [ -f $D ] || continue; [ -n "$F" ] || F=$D
   for B in $F ${IOL_REF:-}; do [ $B = $D ] && continue
     python3 -I fpga/verify/chip/iol_same.py $B $D | tail -1 | grep -q 'IOL_SAME PASS' || { echo "PNR FAILED (iol_same s$S vs $B)"; rc=1; }
