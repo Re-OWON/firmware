@@ -38,7 +38,8 @@ def status_page_refusal(root):
 
 assert not (why := status_page_refusal(ROOT)), why
 assert flashmap.rust_lit(flashmap.STATUS_PAGE) == '0x0807_D000'
-with tempfile.TemporaryDirectory() as d:   # a changed value, in the literal or in place of the name, is refused
+# a changed value, in the literal or in place of the name, is refused
+with tempfile.TemporaryDirectory() as d:
     os.makedirs(os.path.join(d, os.path.dirname(LAYOUT)))
     text = open(os.path.join(ROOT, LAYOUT)).read()
     for old, new in (('APP_END: u32 = 0x0807_D000;', 'APP_END: u32 = 0x0807_C800;'), ('STATUS_PAGE: u32 = APP_END;', 'STATUS_PAGE: u32 = 0x0807_D800;')):
