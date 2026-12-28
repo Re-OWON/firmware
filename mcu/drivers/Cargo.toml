@@ -19,8 +19,7 @@ sessionguard = { path = "../sessionguard", optional = true }   # the stale-mount
 [features]
 # `msc`: the SPI0 user drive as a USB disk.
 mass-storage = ["dep:usb-device", "dep:usbmsc"]
-# The app only: `msc` refuses PC writes that would damage SYSTEM/TABLE.BIN or that come from a stale mount. The rescue
-# drive of the bootloader has neither (no firmware save there, and the PC may repair the drive).
+# `msc` refuses PC writes that would damage SYSTEM/TABLE.BIN or that come from a stale mount.
 table-guard = ["mass-storage", "dep:fat", "dep:sessionguard"]
 # The host doubles (`clock::host`, ..) for the tests of other crates: enable from host dev-dependencies only;
 # a chip build with it does not compile.

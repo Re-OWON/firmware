@@ -13,7 +13,6 @@ pub mod adc;
 pub mod clock;
 pub mod config_flash;
 pub mod drive_flash;
-pub mod fmc;
 pub mod gpio;
 #[cfg(feature = "test-support")]
 pub mod host;
