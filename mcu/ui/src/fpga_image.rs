@@ -1,8 +1,8 @@
-//! The one "FPGA image mismatch" / "FPGA image missing"
-//! state. Shown as a panel over the trace area while the loaded FPGA image is not the app's (id,
-//! map_rev) or no image answers (0x49 != 1): the scope functions are refused (no acquisition,
-//! generator, REF layer), console, mass storage, the SPI1 commands and ARM stay. On a dead FPGA
-//! nothing reaches the LCD (the FPGA drives it): the console `FPGA?` line is the reader then.
+//! The one "FPGA image mismatch" / "FPGA image missing" state. Shown as a panel over the trace area
+//! while the loaded FPGA image is not the app's (id, map_rev) or no image answers (0x49 != 1): the
+//! scope functions are refused (no acquisition, generator, REF layer), console, mass storage, the
+//! SPI1 commands and ARM stay. On a dead FPGA nothing reaches the LCD (the FPGA drives it): the
+//! console `FPGA?` line is the reader then.
 
 use crate::draw::{Area, hline, rect, text, vline};
 use crate::text::{Text24, Text32};
@@ -24,7 +24,7 @@ pub struct ImageNote {
     pub id: u16,
     /// 0x04 map_rev read (0 on a foreign image id, fpgamap::image::Loaded::read).
     pub map_rev: u16,
-    /// The (id, map_rev) this app was built for.
+    /// The (id, map_rev) this app is built for.
     pub expect: ImageId,
     /// 0x05 image_kind read (fpgamap::image::Loaded::kind); None = not read (a foreign id or
     /// map_rev, or no image).

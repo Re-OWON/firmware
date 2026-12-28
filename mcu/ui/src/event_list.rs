@@ -1,19 +1,6 @@
 //! The decode event list table (Measure > Decode page 2 List On): the held record's decoded entries
-//! as rows over the plot, one opaque panel above the bus row.
-//!
-//! Panel (`PANEL`, columns COL_MIN + 2 .. COL_MAX - 2, rows 24 .. 157): a title line "Event list"
-//! with the selection and page on its right ("12/873 Page 2/110"), a column header "# Time Type
-//! Data Error", then `ROWS` entry rows of one text cell each (draw::CELL_H). The rows shown are the
-//! `ROWS`-row screen of the selection (decode::table::Cursor::top); `ROWS` divides
-//! decode::list::MAX_ENTRIES, so a screen never straddles two job pages. The selected row is
-//! inverted (light fill, dark text); an entry with a fault is drawn red. While the job re-decodes
-//! for another page (decode::job::DecodeJob::page is None) the rows read "Decoding...", or
-//! "Timebase too slow" when the job refused the rate (`Idle::Rate`: under the least rate of the
-//! protocol).
-//!
-//! Columns: "#" the entry number from 1, Time from the trigger (text::eng, ps base), Type
-//! (`Kind::name`), Data (decode::text::entry_text in the menu's Format, cut to its column), Error
-//! (`Fault::name`).
+//! as rows over the plot, one opaque panel above the bus row. Layout and columns: `README.md` of
+//! this crate.
 use crate::band_work::BandWork;
 use crate::cursor::{COL_MAX, COL_MIN};
 use crate::draw::{Area, CELL_H, hline, outline, rect, text, text_width};
@@ -64,10 +51,9 @@ pub struct ListView<'a> {
     pub rate_milli_sps: u64,
 }
 
-/// The title's right side, "12/873  Page 2/110": the selected entry of the total, and the screen
-/// of `ROWS` entries it
-/// lies on of all screens (0 entries: "0/0  Page 1/1"; the entries past `decode::table::PAGES` job
-/// pages are counted, not listed).
+/// The title's right side, "12/873 Page 2/110": the selected entry of the total, and the screen of
+/// `ROWS` entries it lies on of all screens (0 entries: "0/0 Page 1/1"; the entries past
+/// `decode::table::PAGES` job pages are counted, not listed).
 pub(crate) fn position_text(sel: u16, total: u16) -> Text32 {
     let listed = total.min(decode::table::PAGES * MAX_ENTRIES as u16);
     let mut t = Text32::new();

@@ -70,8 +70,9 @@ impl Menu {
     /// after the setup's largest: every press changes what is shown (with no segment possible, deep
     /// / roll: it stays Off).
     /// HYPOTHESIS: Up skips the entries above the setup's largest as the press does;
-    /// they stay in the peek list (Up from Off lands on the largest, none possible: it stays Off),
-    /// and the original's peek list on such a setup would show it wrong.
+    /// they stay in the peek list (Up from Off lands on the largest, none possible: it stays Off);
+    /// a test that opens the peek list on a setup with a smaller maximum and steps Up would prove
+    /// it.
     #[inline(always)]
     pub(super) fn segments_step(&self, u: &mut UserSettings, back: bool) -> Event {
         let (shown, max) = (self.seg_option(u), self.inputs.seg.max_log2());

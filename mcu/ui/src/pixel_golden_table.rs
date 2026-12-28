@@ -1,4 +1,4 @@
-//! CRC-32 of the frame bytes of each named state (`pixel_golden_tests.rs`).
+//! CRC32 of the frame bytes of each named state (`pixel_golden_tests.rs`).
 
 pub(super) const GOLDEN: &[(&str, u32)] = &[
     ("popup Type list, first item", 0xE7A639E9),

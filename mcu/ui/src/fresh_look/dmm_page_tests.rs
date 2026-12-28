@@ -1,6 +1,6 @@
-//! Fresh-look DMM page drawing tests (default build only): the mock r1_5 geometry
-//! (`dmm_screen::page` consts) and the states the mock lacks, each named `invented_*` (REL chip,
-//! meter state texts, note line, OL in RED).
+//! Fresh-look DMM page drawing tests (default build only): the geometry (`dmm_screen::page` consts)
+//! and the further states, each named `invented_*` (REL chip, meter state texts, note line, OL in
+//! RED).
 use super::*;
 use crate::BandFrame;
 use crate::Code;
@@ -291,8 +291,8 @@ fn fill_state_and_note_texts(sl: &mut FitSlots) {
 /// Slots 3..9: the frames decoded per code, bit subsets, range and count (value, unit, range,
 /// name).
 fn fill_decoded_readings(sl: &mut FitSlots) {
-    // Readings: per code the bits it reads. (b4 sign / mV, b5, b6, b7 masks; exp is the b4 bits
-    // 3 / 4 / 5 alone.)
+    // Readings: per code the bits it reads. (b4 sign / mV, b5, b6, b7 masks; exp is the b4 bits 3 /
+    // 4 / 5 alone.)
     let counts: [(u16, usize); 4] = [(0, 3), (1999, 4), (65534, 5), (0xFFFF, 6)];
     let exps = [0u8, 0x08, 0x10, 0x20];
     for code in 0..16u8 {
@@ -339,8 +339,8 @@ fn fill_decoded_readings(sl: &mut FitSlots) {
 
 /// Slot 9: the soft key labels of the tray, first with no state, then per chip state.
 fn fill_tray_labels(sl: &mut FitSlots) {
-    // The tray over the chip states: no state yet, then every function x input the frames report
-    // (a session fed one frame).
+    // The tray over the chip states: no state yet, then every function x input the frames report (a
+    // session fed one frame).
     let d = Session::new();
     for (_, l, _) in soft_key_labels(&d) {
         sl.put(9, l, &|| "no state".into());

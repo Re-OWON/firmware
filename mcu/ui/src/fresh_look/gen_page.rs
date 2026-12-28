@@ -1,11 +1,9 @@
-//! The fresh look of the GEN page (pixel reference
-//! `uirender --fresh-check`): page label pill, output pill and power symbol on top, the shape name
-//! (M face), the preview (SURFACE box, LINE midline, GREEN curve), the rows (label S face, value
-//! number M face and its prefix + unit S face; the selected one SURFACE_HI with a GREEN bar and the
-//! edited digit underlined), the tray (`crate::tray`, no selected cell). States the mock lacks
-//! (invented here, listed in the A2 C2 hand-back): the output note (RED pill "OUT OFF" + the note
-//! right-aligned in the top bar), the OUT OFF pill, the scroll marks, the "No table loaded" note,
-//! rows 5 and 6.
+//! The GEN page: page label pill, output pill and power symbol on top, the shape name (M face), the
+//! preview (SURFACE box, LINE midline, GREEN curve), the rows (label S face, value number M face
+//! and its prefix + unit S face; the selected one SURFACE_HI with a GREEN bar and the edited digit
+//! underlined), the tray (`crate::tray`, no selected cell), the output note (RED pill "OUT OFF" +
+//! the note right-aligned in the top bar), the OUT OFF pill, the scroll marks, the "No table
+//! loaded" note, rows 5 and 6.
 
 use super::{GenView, MAX_ROWS, Output, PreviewCache, curve, table_missing};
 use crate::band_work::BandWork;
@@ -21,12 +19,12 @@ pub const PREVIEW: Area = Area { x0: 10, x1: 309, y0: 24, y1: 96 };
 /// The preview's midline row (LINE).
 pub const MIDLINE: i32 = 60;
 /// The curve: 60 rows high, centred on the midline (rows 30..=90; each column one row thicker
-/// below, as the mock).
+/// below).
 pub(crate) const PREVIEW_H: i64 = 60;
 pub(crate) const CURVE_BOTTOM: i32 = MIDLINE + PREVIEW_H as i32 / 2;
 const _: () = assert!(CURVE_BOTTOM < PREVIEW.y1 && CURVE_BOTTOM - (PREVIEW_H as i32) > PREVIEW.y0);
-/// First row top and row pitch (rows y .. y + 16); label / value columns and baselines (y + 12 /
-/// y + 14).
+/// First row top and row pitch (rows y .. y + 16); label / value columns and baselines (y + 12 / y
+/// + 14).
 pub const ROW_Y0: i32 = 104;
 pub const ROW_PITCH: i32 = 17;
 pub const LABEL_X: i32 = 16;
@@ -68,10 +66,10 @@ const fn rows_above(top: i32) -> usize {
 }
 const _: () = assert!(MENU_ROWS >= 1 && MENU_ROWS <= MAX_ROWS);
 
-/// A row value as (M-face part, S-face part): the number (sign, digits, point) in M and the
-/// prefix + unit in S, as the scope status cells (`main_chrome::value_text`), the split the
-/// formatter made (`QuantityBuf`); a text value ("Off", "Sine": its number part is the whole text)
-/// or one whose split does not fit the slot stays whole in M.
+/// A row value as (M-face part, S-face part): the number (sign, digits, point) in M and the prefix
+/// and unit in S, as the scope status cells (`main_chrome::value_text`), the split the formatter
+/// made (`QuantityBuf`); a text value ("Off", "Sine": its number part is the whole text) or one
+/// whose split does not fit the slot stays whole in M.
 pub(crate) fn value_parts(whole: &str, number_len: u8) -> (&str, &str) {
     let (number, unit) = whole.split_at(usize::from(number_len));
     if !split_fits(number, unit, VALUE_ROOM) {

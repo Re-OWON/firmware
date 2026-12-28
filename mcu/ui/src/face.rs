@@ -1,5 +1,5 @@
-//! Proportional bitmap faces of the fresh look (FACE_S cap 8 px, FACE_M cap 10 px, FACE_XL cap
-//! 46 px; face H1, our own drawing, licence as the project: `ui/faces/README.md`) and their band
+//! Proportional bitmap faces of the fresh look (FACE_S cap 8 px, FACE_M cap 10 px, FACE_XL cap 46
+//! px; face H1, our own drawing, licence as the project: `ui/faces/README.md`) and their band
 //! blitter. `face_tables.rs` is generated from the files of mcu/ui/faces alone. Format: per glyph a
 //! record (advance, bitmap offset from the pen at the baseline, size, first byte of its bits; the
 //! code point is the index in the face's dense range or the key of an extras entry) and the packed
@@ -48,7 +48,7 @@ impl PFont {
         self.extras.iter().find(|(e, _)| u32::from(*e) == c).map(|(_, g)| g)
     }
 
-    /// The glyph of `ch`; a character the face lacks draws as its space (as the mock canvas does).
+    /// The glyph of `ch`; a character the face lacks draws as its space.
     pub fn glyph(&self, ch: char) -> Option<&Glyph> {
         self.lookup(ch as u32).or_else(|| self.glyph_space())
     }
@@ -136,7 +136,7 @@ pub fn text(f: &mut Frame, face: &PFont, s: &str, x: i32, base: i32, c: Code) ->
     pen - x
 }
 
-/// Text centred between x0 and x1 (inclusive), as the mock canvas `text_c`.
+/// Text centred between x0 and x1 (inclusive).
 pub fn text_c(f: &mut Frame, face: &PFont, s: &str, x0: i32, x1: i32, base: i32, c: Code) {
     let w = face.width(s);
     text(f, face, s, x0 + (x1 - x0 + 1 - w) / 2, base, c);

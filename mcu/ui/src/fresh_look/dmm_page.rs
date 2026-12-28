@@ -1,15 +1,10 @@
-//! The fresh look of the DMM page (pixel reference `uirender --fresh-check`): page label pill +
-//! power symbol on top, function name (M face), range (S face, right-aligned), the value in the XL
-//! face right-aligned to the unit (M face), the HOLD chip, a LINE rule over the tray
-//! (`crate::tray`). States the mock lacks (invented here, listed in the A2 hand-back): REL chip
-//! left of HOLD, the session note under the rule, OL in RED, and the page without a reading: "----"
-//! in the value place in GREY2 and a short user text on the function name's pen (`NO_READING`..). a
-//! frame that measures nothing names no function, so the session offers the latest measuring
-//! frame's function while the chip stays on its input (`dmm::Session::last_function`): its name and
-//! unit are drawn at the places of a reading (the unit in GREY2 with the dashes), and the state
-//! text moves right-aligned to `RANGE_END`. The HOLD chip belongs to a shown value; a hold without
-//! one is named in the text. The mock's option bar (rows 160..167) is a flagged option and not
-//! drawn.
+//! The DMM page: page label pill + power symbol on top, function name (M face), range (S face,
+//! right-aligned), the value in the XL face right-aligned to the unit (M face), the HOLD chip, a
+//! LINE rule over the tray (`crate::tray`), a REL chip left of HOLD, the session note under the
+//! rule, OL in RED. A page without a reading shows "----" in GREY2 and a short text on the function
+//! name's pen (`NO_READING`); the function and unit of the latest measuring frame stay drawn
+//! (`dmm::Session::last_function`). The HOLD chip belongs to a shown value; a hold without one is
+//! named in the text.
 
 use super::{DmmView, func_name, note_text, range_text, unit_text, value_text};
 use crate::carbon::{CH1, GREY2, GROUND, LINE, RED};

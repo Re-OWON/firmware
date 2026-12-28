@@ -3,7 +3,7 @@ use super::*;
 use crate::note::UNIT_GAP;
 
 /// Settings no menu item shows (nothing reads them): each keeps its byte of the stored record, and
-/// a loaded byte is limited to the option count it was written under.
+/// a loaded byte is limited to the option count it has in the stored record.
 pub const RETIRED: [(Setting, u8); 2] = [
     (Setting::Refresh, 1),      // High, Low
     (Setting::MeasureType, 15), // the Type popup's highlight (`Menu` holds it)
@@ -11,8 +11,7 @@ pub const RETIRED: [(Setting, u8); 2] = [
 
 /// The acts are ONE list; the macro declares the enum, `ALL` (declaration order) and `code` (= the
 /// index in `ALL`, the number the console `SETUP3?` reply names an item-box note's act by), so a
-/// new act cannot get a code without being in `ALL` (before: a hand-kept `ALL` and a hand-numbered
-/// `code` could drift, `from_code` None).
+/// new act cannot get a code without being in `ALL`.
 macro_rules! acts {
     ($( $(#[$m:meta])* $v:ident, )*) => {
         /// Actions the menu cannot carry out itself.
@@ -167,11 +166,11 @@ pub enum Event {
     /// The bar changed (opened, page, submenu, closed, confirm prompt): redraw only.
     Redraw,
     Set(Setting, u8),
-    /// A Math / Invert / Trend field was pressed (a packed `UserSettings` field, no `Setting`): the
+    /// A Math / Invert / Trend field is pressed (a packed `UserSettings` field, no `Setting`): the
     /// menu choices apply again (the channel enables follow). The console `KEY` reply names this,
-    /// not a setting that was not touched.
+    /// not a setting that is untouched.
     Reapply,
-    /// A Measure > FFT item was pressed: its next option goes into the FFT view config (the owner,
+    /// A Measure > FFT item is pressed: its next option goes into the FFT view config (the owner,
     /// take_run::set_fft_view; app::controls::fft_item_store) and the menu choices apply. A
     /// one-byte payload, as `Set` (a wide `Event` makes every compare in the fw main loop larger:
     /// fast-flash margin).
@@ -213,8 +212,8 @@ pub enum Field {
     /// point as a fraction of the sample rate (chan_math::CUTOFF_OPTIONS); applies while Math is
     /// LPF1 / LPF2.
     MathCutoff,
-    /// CH1 / CH2 page 2 Invert: Off / On of the channel (`UserSettings::invert`): negated ADC
-    /// gain in the front end (scope_core::fe::front_end), the zero marker stays.
+    /// CH1 / CH2 page 2 Invert: Off / On of the channel (`UserSettings::invert`): negated ADC gain
+    /// in the front end (scope_core::fe::front_end), the zero marker stays.
     Invert(ChannelId),
     /// HOR page 2 Hold: Normal / Average / Envelope / Persist (`UserSettings::hold`, not saved):
     /// the display hold of the span frames (fpgamap::take_run::TakeRunner::set_hold).
@@ -258,7 +257,7 @@ pub enum Item {
     /// A Measure > FFT or Measure > Decode item: each press selects the next option of that field;
     /// the value lives in the FFT menu options the caller passes in and in `UserSettings::decode`,
     /// not in a `Setting` (not in the saved-settings record). One variant for both: a second `Item`
-    /// variant grew the hot main loop by 1.4 KB.
+    /// variant would grow the hot main loop.
     Field {
         title: &'static str,
         item: Field,
@@ -394,7 +393,7 @@ const CH_MATH_SRC: &[&str] = &["CH1", "CH2", "Math"];
 /// The FFT item's Source options (Measure Source keeps CH_MATH_SRC).
 const FFT_SRC: &[&str] = &["CH1", "CH2", "Math", "CH1+CH2"];
 const COUPLING: &[&str] = &["DC", "AC", "Ground"];
-/// Feature decision (memory feature-decisions): 10X probe only, 1X = the probe switch position;
+/// 10X probe only, 1X = the probe switch position;
 /// then the current probes by their output scale (user::PROBE_FACTOR order): the readouts of that
 /// channel are in A.
 const PROBE: &[&str] = &["1X", "10X", "1mV/A", "10mV/A", "100mV/A", "1V/A"];
@@ -522,10 +521,9 @@ pub static HOR: MenuDef = MenuDef {
     ],
 };
 
-/// The two pages of a Decode menu: the protocol item, the input item, the Setup item
-/// (`setup_item`: a Sub, or `Item::Empty` for
-/// a protocol with nothing to set up); Format, List (the event list table),
-/// Export (DECODE.CSV).
+/// The two pages of a Decode menu: the protocol item, the input item, the Setup item (`setup_item`:
+/// a Sub, or `Item::Empty` for a protocol with nothing to set up); Format, List (the event list
+/// table), Export (DECODE.CSV).
 macro_rules! decode_menu_pages {
     ($input:expr, $input_options:expr, $setup_item:expr) => {
         [
@@ -1045,8 +1043,8 @@ pub const TRIG_MODES: &[&str] = &["Edge", "Pulse", "Timeout", "Runt", "Slope", "
 /// Condition options: false = longer than the time, true = shorter (`acq::TrigQual::shorter`).
 pub const TRIG_CONDITIONS: &[&str] = &["Longer", "Shorter"];
 
-/// Option text built at compile time from the tables of `fpgamap::acq` (one option per index; the
-/// values are typed once, there): the bytes and the used length.
+/// Option text built at compile time from the tables of `scope_core::acq` (one option per index;
+/// the values are typed once, there): the bytes and the used length.
 type Txt = ([u8; 8], usize);
 
 const fn put_num(t: &mut Txt, mut v: u64) {
@@ -1227,9 +1225,9 @@ pub static SAVE: MenuDef = MenuDef {
     ]],
 };
 
-/// The Save overlay of the GEN screen: Setting and Reference are scope-only and hidden; F3 the
-/// file number of the image file, F4 the screenshot (`Act::SaveImage`: the Shot key's save, File
-/// Type ignored).
+/// The Save overlay of the GEN screen: Setting and Reference are scope-only and hidden; F3 the file
+/// number of the image file, F4 the screenshot (`Act::SaveImage`: the Shot key's save, File Type
+/// ignored).
 pub static SAVE_GEN: MenuDef = MenuDef {
     id: MenuId::SaveGen,
     name: "Save",

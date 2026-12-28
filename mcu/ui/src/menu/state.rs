@@ -48,8 +48,8 @@ fn opened_by(menu: &'static MenuDef, u: &UserSettings) -> &'static MenuDef {
     if menu.id == MenuId::MeasureDecode { decode_def(u.decode()) } else { menu }
 }
 
-/// `Menu::path_code`: the first word for the Save overlay of the GEN screen (the TOP menus are 1
-/// to `TOP.len()`).
+/// `Menu::path_code`: the first word for the Save overlay of the GEN screen (the TOP menus are 1 to
+/// `TOP.len()`).
 const OVERLAY_SAVE_GEN: u8 = TOP.len() as u8 + 1;
 
 /// `Menu::path_code`: the slot of the last open level.
@@ -57,20 +57,20 @@ pub const PATH_END: u8 = 0xFF;
 
 /// The menu's navigation state: the open path, the confirm prompt, notes, the selected channel, the
 /// arrow focus, the Type list popup. The option values it shows and sets are the model's
-/// (`UserSettings`, R3) and the FFT items show the FFT view's options (owner: the take-run's view
-/// config, R3): a key or a draw borrows them.
+/// (`UserSettings`) and the FFT items show the FFT view's options (owner: the take-run's view
+/// config): a key or a draw borrows them.
 #[derive(Clone)]
 pub struct Menu {
     path: [Option<(&'static MenuDef, u8)>; DEPTH],
     /// Slot (0..3) waiting for its confirming second press, and the time of the first press; or
     /// (the peek list) the Choice slot whose peek list is up and the time of its last step (one
-    /// storage: the Menu size guard below has no slack, review).
+    /// storage: the Menu size guard below has no slack).
     pub(super) armed: Option<Armed>,
     last_key_ms: u32,
     /// Result text of an action that runs on after the key (screenshot: "Saving", "Saved", an
     /// error), shown in the box of the item with that Act until the next key.
     note: Option<ItemNote>,
-    /// The channel the vertical controls act on (0 = CH1, 1 = CH2): the last channel menu opened;
+    /// The channel the vertical controls act on: the last channel menu opened;
     /// it stays when the menu closes (manual p12: the CH1/CH2 keys pick the channel the direction
     /// keys act on).
     channel: ChannelId,
@@ -223,7 +223,7 @@ impl Menu {
         self.list_open
     }
 
-    /// The selected channel (0 = CH1, 1 = CH2), see `channel`.
+    /// The selected channel, see `channel`.
     pub fn selected_channel(&self) -> ChannelId {
         self.channel
     }
@@ -267,8 +267,8 @@ impl Menu {
             {
                 self.key(u, fft, key, now_ms)
             }
-            // any other key cancels a confirm prompt and is handed back (as on the scope screen)
-            // (a peek list stays: Up / Down are swallowed, not steps)
+            // any other key cancels a confirm prompt and is handed back (as on the scope screen) (a
+            // peek list stays: Up / Down are swallowed, not steps)
             _ => KeyResult {
                 event: Event::Ignored,
                 redraw: self.confirm_slot().is_some() && self.disarm(),
@@ -401,7 +401,7 @@ impl Menu {
     }
 
     /// The confirm question and the peek list are gone (their key, another key, Return, menu time).
-    /// True = a confirm question was up (a peek list never counts: closing it changes no returned
+    /// True = a confirm question is up (a peek list never counts: closing it changes no returned
     /// Event).
     fn disarm(&mut self) -> bool {
         matches!(self.armed.take(), Some(Armed::Confirm(..)))
@@ -416,7 +416,7 @@ impl Menu {
     fn channel_key(&self, key: Key) -> Key {
         match key {
             // CH1/2 rule: an open channel menu switches to the other one; with no channel menu open
-            // the first press reopens the last selected channel (from power-up CH1, as before).
+            // the first press reopens the last selected channel (CH1 from power-up).
             Key::Chan if self.top() == Some(MenuId::Ch1) => Key::Ch2,
             Key::Chan if self.top() == Some(MenuId::Ch2) => Key::Ch1,
             Key::Chan if self.channel == ChannelId::Ch2 => Key::Ch2,
@@ -464,8 +464,8 @@ impl Menu {
         owner: LaneOwner,
     ) -> bool {
         let taken = u.take_lane1(owner, fft);
-        // One press ends lane 1 and a Hold mode (FFT of CH1+CH2): one note names both, on the
-        // items that show the lane note (Hold itself is on another page).
+        // One press ends lane 1 and a Hold mode (FFT of CH1+CH2): one note names both, on the items
+        // that show the lane note (Hold itself is on another page).
         let both = usize::from(taken.hold_off);
         let text = match taken.off {
             Some(LaneOwner::Trend) => ["Trend off", LANE_HOLD_TREND][both],
@@ -496,7 +496,7 @@ impl Menu {
         }
     }
 
-    /// The menu key `def` was opened (not closed): the focus table rows CH1/2, HOR, Trig key.
+    /// The menu key `def` is opened (not closed): the focus table rows CH1/2, HOR, Trig key.
     fn focus_key(&mut self, def: &'static MenuDef) {
         use scope_core::focus::FocusEvent;
         let ev = match def.id {

@@ -146,8 +146,8 @@ pub(crate) fn look_eng4(
 }
 
 /// `v` x 10^`base_exp` `unit` truncated to `digits` with the look's prefix table and zero text
-/// (`main_chrome::CHROME_PREFIX`, `CHROME_ZERO`); the kilo group is allowed, except for seconds
-/// (hi 0). Returns the length of the number part (the text before the prefix).
+/// (`main_chrome::CHROME_PREFIX`, `CHROME_ZERO`); the kilo group is allowed, except for seconds (hi
+/// 0). Returns the length of the number part (the text before the prefix).
 fn chrome(
     w: &mut crate::text::Text24,
     v: i64,
@@ -205,9 +205,9 @@ pub(crate) fn timebase_quantity(q: &mut QuantityBuf, label: &str) -> core::fmt::
     timebase_text(&mut q.text, label)
 }
 
-/// The time/div label of the look: `label` (`Tb::label`, "500us") with its micro "u" written as
-/// the look's micro (`main_chrome::CHROME_PREFIX`: "500μs"). Plain writes, no write!
-/// (core::fmt::write sits in slow flash).
+/// The time/div label of the look: `label` (`Tb::label`, "500us") with its micro "u" written as the
+/// look's micro (`main_chrome::CHROME_PREFIX`: "500μs"). Plain writes, no write! (core::fmt::write
+/// sits in slow flash).
 pub(crate) fn timebase_text<W: core::fmt::Write>(w: &mut W, label: &str) -> core::fmt::Result {
     let micro = crate::main_chrome::CHROME_PREFIX[2];
     let mut start = 0;

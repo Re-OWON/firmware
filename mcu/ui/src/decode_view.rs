@@ -1,30 +1,8 @@
-//! Protocol decode bus row of the main screen.
-//!
-//! One row of 14 pixel rows (`ROW_TOP..=ROW_BOTTOM` = 179..192) across the trace area: the protocol
-//! label ("UART 9600 8N1", "I2C", "SPI Rise MSB", "CAN 125k", "LIN 9600") at the row's left end,
-//! then per decoded entry one box with angled (chamfered) ends over its time span, in MAGENTA; the
-//! entry as text inside (`decode::text::entry_text`: "41" / "A" / "65" per the Format item, "S" /
-//! "P" / "50W" / "100" / "BRK" ... by kind) when the box is wide enough, else only the box; an
-//! entry with any fault (parity, framing, NAK, stuff, CRC ...) is drawn red (box and text).
-//!
-//! Label over the data: the held decode covers the whole window, so a box can start
-//! anywhere, the left edge included. The label (and the idle reason after it) is drawn last on its
-//! own panel: the band background over the full row height from the first plot column to one column
-//! right of the text (`label_end`). A box under the panel is cut square at the panel's right edge
-//! (no chamfer there: it did not start there, it continues behind the label), and its text is
-//! centred in the part right of the panel. Not clipping the boxes to the right of the label: a
-//! clipped box would show a chamfered start at the panel edge, a start time the data does not have.
-//!
-//! The row is not drawn while a menu is open: the menu bar (rows 209..239) and its Type-list popup
-//! / confirm panel reach up to the measurement readout, and the bar's top border sits at row 209
-//! only, but the open menu is the user's focus and the row at 179..192 would overlap the list popup
-//! (TODO_later); the decision here: closed menu only.
-//!
-//! Which decoded bytes and where: `Entry` start / end are sample indices of the shown window, 0 =
-//! its first sample at the first plot column (scope-core decode::job: the decode read starts at the
-//! window's first sample, the decoder counts from 0, `run_end` shifts by take::Plan::decode_skip
-//! back to window samples); the caller passes the window's samples per plot column (x 256,
-//! decode::job::per_px_q8), so the same draw serves any window of the record.
+//! Protocol decode bus row of the main screen: one row of 14 pixel rows (`ROW_TOP..=ROW_BOTTOM`)
+//! across the trace area with the protocol label at its left end and, per decoded entry, a
+//! chamfered box over its time span with the entry text inside; a faulty entry is red. The row is
+//! not drawn while a menu is open. Entry start / end are sample indices of the shown window; the
+//! caller passes the window samples per plot column (x 256). Details: `README.md` of this crate.
 use crate::cursor::{COL_MAX, COL_MIN};
 use crate::draw::{Area, hline, rect, text, text_width};
 use crate::menu::Menu;

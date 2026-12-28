@@ -4,8 +4,8 @@ use super::*;
 
 impl Message<'_> {
     /// The text of a file result that names no file: the scope screens' note line and the DMM
-    /// screen's note line show it (the other results keep their `word`). It sits in `Message`
-    /// so that the symbol name matches the cold list.
+    /// screen's note line show it (the other results keep their `word`). It sits in `Message` so
+    /// that the symbol name matches the cold list.
     pub(crate) fn nameless_file_text(result: FileResult) -> &'static str {
         match result {
             FileResult::Full => note_text!("Drive full - not saved"),
@@ -33,8 +33,8 @@ impl Note {
             (true, tone, span, now_ms, tag);
     }
 
-    /// Show the message in place of the note shown now. False = there is no text for it, the
-    /// shown note stays.
+    /// Show the message in place of the note shown now. False = there is no text for it, the shown
+    /// note stays.
     pub fn show(&mut self, now_ms: u32, message: Message) -> bool {
         if let Message::ScopeKey(key) = message {
             debug_assert!(scope_key_refused(key), "{key:?} is no scope key");

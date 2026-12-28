@@ -1,11 +1,10 @@
-//! The fresh-look tray (tray B): four cells over rows
-//! `TOP ..= BOTTOM` on a GROUND strip, cell k at x 80k+1 ..= 80k+78 (`softkeys::box_cols`), each a
-//! SURFACE (or, selected, WHITE) box with its title (S face, GREY2 / BLACK) and value (S face,
-//! WHITE / BLACK) centred, an optional chevron. A cell with a title and no value is one line: the
-//! title alone, vertically centred (`TITLE_ONLY_BASE`) in the value ink. A primitive only: no focus
-//! or pressed state; the Choice peek list is drawn over a cell by fresh_look/menu_bar.rs.
-//! Band-aware: a band that misses the tray rows costs the row test only. Compiled in both looks
-//! (lib.rs: the host bar reader reads its geometry); only the fresh screens draw it.
+//! The tray: four cells over rows `TOP ..= BOTTOM` on a GROUND strip, cell k at x 80k+1 ..= 80k+78
+//! (`softkeys::box_cols`), each a SURFACE (or, selected, WHITE) box with its title (S face, GREY2 /
+//! BLACK) and value (S face, WHITE / BLACK) centred, an optional chevron. A cell with a title and
+//! no value is one line: the title alone, vertically centred (`TITLE_ONLY_BASE`) in the value ink.
+//! A primitive only: no focus or pressed state; the Choice peek list is drawn over a cell by
+//! fresh_look/menu_bar.rs. Band-aware: a band that misses the tray rows costs the row test only.
+//! The host bar reader reads its geometry (`lib.rs`).
 
 use crate::Code;
 use crate::Frame;

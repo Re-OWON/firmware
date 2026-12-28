@@ -35,8 +35,8 @@ impl Cursors {
     }
 
     /// Up+Down in the Cursor focus: the active line(s) to the centre of the trace area (voltage
-    /// lines: the centre row, time lines: the centre column; both lines of AB land on it). true =
-    /// a line moved.
+    /// lines: the centre row, time lines: the centre column; both lines of AB land on it). true = a
+    /// line moved.
     #[inline(never)] // never a part of a hot caller
     pub fn centre(&mut self, kind: Kind, active: Active) -> bool {
         let (pos, to) = match kind {

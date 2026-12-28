@@ -27,7 +27,7 @@ pub const RATE_IN_TOP: bool = true;
 /// "10.0kV^2"; the no-prefix group is empty ("250Sa/s").
 pub const CHROME_PREFIX: [&str; 8] = ["p", "n", "μ", "m", "", "k", "M", "G"];
 /// The zero of the `live()` chrome texts (trigger level, T offset): the no-prefix group, "0.00V" /
-/// "0.000s" (a zero shows no pico prefix; of the shot-issues review).
+/// "0.000s" (a zero shows no pico prefix).
 pub const CHROME_ZERO: crate::text::ZeroStyle = crate::text::ZeroStyle::NoPrefix;
 
 /// Baseline of every text of the top strip rows 2..=16 (state pill, sample rate, record length,
@@ -44,8 +44,8 @@ const BLACK_INK: Code = Code::BLACK;
 const IDENT: [Code; 4] = [CH1, CH2, GREY2, ORANGE];
 /// First row of the bottom status cells (identity bar 221..=222, body 223..=239).
 const CELLS_Y: i32 = 221;
-/// First row of the status cells while a menu is open (tray B, mock r1_3b: cells 196..=214 between
-/// the menu tab and the tray; `menu_cells`).
+/// First row of the status cells while a menu is open (cells 196..=214 between the menu tab and the
+/// tray; `menu_cells`).
 const MENU_CELLS_Y: i32 = 196;
 /// The fresh look draws the status cells at the menu stage while a menu is open (`screen::draw`).
 pub const MENU_CELLS: bool = true;
@@ -406,8 +406,8 @@ const ACQ_TAG_BASE_LP: i32 = 12;
 const ETS_TAG_END: i32 = 76;
 const ETS_TAG_GAP: i32 = 2;
 
-/// The HOR cell's content: "H", the timebase and one tag. The ETS tag replaces the mode tag and
-/// the low-pass icon; it may be wider than their slot and shortens the timebase slot then.
+/// The HOR cell's content: "H", the timebase and one tag. The ETS tag replaces the mode tag and the
+/// low-pass icon; it may be wider than their slot and shortens the timebase slot then.
 fn hor_cell(f: &mut Frame, v: &MainView, (x0, y0): (i32, i32), focused: bool) {
     let ink = |c| if focused { BLACK_INK } else { c };
     let (m_base, s_base) = (y0 + CELL_BASE_M, y0 + CELL_BASE_S);
@@ -481,8 +481,8 @@ fn ch_cell(f: &mut Frame, v: &MainView, k: usize, at: (i32, i32), focused: bool)
     coupling_icon(f, x0 + TRIG_ICON_X, y0 + COUPLING_ICON_Y, ch.coupling, ink);
 }
 
-/// The TRIG cell: the edge icon in the source's identity colour (on a GROUND box when focused),
-/// the level and the coupling icon.
+/// The TRIG cell: the edge icon in the source's identity colour (on a GROUND box when focused), the
+/// level and the coupling icon.
 fn trig_cell(f: &mut Frame, v: &MainView, at: (i32, i32), focused: bool) {
     let (x0, y0) = at;
     let ink = if focused { BLACK_INK } else { WHITE };
@@ -544,9 +544,9 @@ pub fn draw(f: &mut Frame, v: &MainView) {
     }
 }
 
-/// The open menu's status cells (tray B, mock r1_3b): GROUND over rows 196..=214, the four cells at
-/// row 196 (the same `status_cell` as row 221). Drawn by `screen::draw` at the menu stage, after
-/// the cursors and the measure readout.
+/// The open menu's status cells: GROUND over rows 196..=214, the four cells at row 196 (the same
+/// `status_cell` as row 221). Drawn by `screen::draw` at the menu stage, after the cursors and the
+/// measure readout.
 pub fn menu_cells(f: &mut Frame, v: &MainView) {
     if !f.rows_hit(MENU_CELLS_Y, MENU_CELLS_Y + 18) {
         return;

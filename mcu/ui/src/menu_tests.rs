@@ -25,9 +25,8 @@ pub(crate) fn titles(item: &Item) -> std::vec::Vec<&'static str> {
     }
 }
 
-/// (review): no option of any menu item in the fresh look is number + space + unit (every
-/// `MenuDef` option, the draw-time swapped-in items with Log csv's Interval, and LOG_INTERVAL
-/// itself).
+/// (review): no option of any menu item in the fresh look is number + space + unit (every `MenuDef`
+/// option, the draw-time swapped-in items with Log csv's Interval, and LOG_INTERVAL itself).
 #[test]
 fn fresh_menu_options_have_no_number_space_unit() {
     // a number word ("20", "0.5") then a space and a word that starts with a letter (the unit); a
@@ -113,9 +112,8 @@ pub(crate) fn each_menu(f: &mut dyn FnMut(&'static MenuDef)) {
     }
 }
 
-/// No menu item opens a submenu whose items are all empty (the Decode Setup of I2C, DMX,
-/// 1-Wire and NEC had an
-/// arrow and four empty boxes).
+/// No menu item opens a submenu whose items are all empty (the Decode Setup of I2C, DMX, 1-Wire and
+/// NEC had an arrow and four empty boxes).
 #[test]
 fn no_submenu_is_all_empty() {
     each_menu(&mut |def| {
@@ -486,8 +484,8 @@ fn set_values_clamps_to_the_menu_ranges() {
 #[test]
 fn chan_key_reopens_the_last_channel_first() {
     // the panel's single CH1/CH2 key (key map checked on the device): the first press opens CH1,
-    // the next one switches. CH1/2 rule: after working on CH2 one press reopens CH2, a second
-    // press switches
+    // the next one switches. CH1/2 rule: after working on CH2 one press reopens CH2, a second press
+    // switches
     let mut m = Menu::new();
     assert_eq!(m.key(Key::Chan, 0), Event::Redraw);
     assert_eq!(m.current().map(|(d, _)| d.name), Some(CH1.name));
@@ -560,8 +558,8 @@ fn measure_show_cycles_off_on_stats_all() {
     );
 }
 
-/// Measure > Auto > Type opens a list popup; its F key checks the highlighted type and moves
-/// on; at most six; the first check sets Measure On; Up / Down move; Return closes only the popup.
+/// Measure > Auto > Type opens a list popup; its F key checks the highlighted type and moves on; at
+/// most six; the first check sets Measure On; Up / Down move; Return closes only the popup.
 #[test]
 fn measure_type_list_checks_up_to_six() {
     use Key::*;
@@ -596,8 +594,8 @@ fn measure_type_list_checks_up_to_six() {
     assert!(!m.list_open() && m.is_open(), "Return closes the popup, the menu stays");
 }
 
-/// The Type list ends in "Clear all": a press on it unchecks every type, leaves Measure On
-/// and wraps the highlight to the first type; Up from the first type reaches it.
+/// The Type list ends in "Clear all": a press on it unchecks every type, leaves Measure On and
+/// wraps the highlight to the first type; Up from the first type reaches it.
 #[test]
 fn measure_type_list_clear_all() {
     use Key::*;
@@ -1078,7 +1076,7 @@ fn menu_time_choice_changes_the_close_time() {
     assert!(m.tick(100_000 + 5_000), "closes at 5 s");
 }
 
-/// System > System page 1 starts with Shutdown; the slot that was Language reads as the log
+/// System > System page 1 starts with Shutdown; the slot of the Language item reads as the log
 /// interval.
 #[test]
 fn visible_if_language_item_is_gone() {
@@ -1479,9 +1477,8 @@ fn confirm_panel_other_key_cancels_and_acts() {
         }
         // another soft key cancels and then acts as that key
         let mut m = armed();
-        // (page 2 of System: F1 = Factory arms its own prompt, F3 is empty)
-        // System page 1: F1 opens Display; page 2 with the table differing: F3 = Restore asks its
-        // own prompt
+        // (page 2 of System: F1 = Factory arms its own prompt, F3 is empty) System page 1: F1 opens
+        // Display; page 2 with the table differing: F3 = Restore asks its own prompt
         m.user.set_table_restore(true);
         let other = if name == "Self-cal" { Key::F3 } else { Key::F1 };
         assert_eq!(m.key(other, 1_000), Event::Redraw, "{name}");
@@ -1642,8 +1639,8 @@ fn d2_trigger_mode_item_is_titled_type() {
     );
 }
 
-/// The File page number item shows WAVE<n> / IMAGE<n> by Type; the stored index is the
-/// number - 1 as before, so the F-key still cycles it.
+/// The File page number item shows WAVE<n> / IMAGE<n> by Type; the stored index is the number - 1,
+/// so the F-key still cycles it.
 #[test]
 fn d2_file_number_item_shows_the_file_name_by_type() {
     let (x0, x1) = box_cols(1);
@@ -1910,7 +1907,7 @@ fn hold_refused_while_the_fft_shows_both_channels() {
     assert_eq!((m.user.hold(), m.note(Act::Lane1)), (0, Some("Hold off")));
 }
 
-/// A Source step to CH1+CH2 that ends a Hold mode says so on the page it was made on.
+/// A Source step to CH1+CH2 that ends a Hold mode says so on the page where it is made.
 #[test]
 fn an_fft_source_step_that_ends_hold_is_noted_on_the_fft_page() {
     use scope_core::fft::{Fft, MenuItem, Source};
@@ -1953,8 +1950,8 @@ fn fft_source_leaving_math_switches_math_off() {
     }
 }
 
-/// The On press of FFT CH1+CH2 with Math and Hold on ends both: one Lane1 note names both,
-/// it shows on the On item of Measure > FFT and fits the box.
+/// The On press of FFT CH1+CH2 with Math and Hold on ends both: one Lane1 note names both, it shows
+/// on the On item of Measure > FFT and fits the box.
 #[test]
 fn fft_both_on_ends_math_and_hold_with_one_visible_note() {
     use scope_core::fft::{Fft, MenuItem, Source};
@@ -2321,10 +2318,10 @@ fn trigger_option_lists_follow_the_tables() {
     assert_eq!(m.key(Key::F2, 70), Event::Set(Setting::TriggerHoldoff, 0), "wraps");
 }
 
-/// Mode Serial = TRIG page 5 "Serial": its pages follow the protocol (labels
-/// CAN Std Data Off 1/2, CAN Ext Data On 1/5, I2C Data On 1/3); the digits, ID Ext, Data and R/W
-/// make the Setup's serial value (0 in every other mode); Next skips page 5 in every other mode;
-/// the mode is refused (stored Edge) for I2C / SPI unless both channels are on.
+/// Mode Serial = TRIG page 5 "Serial": its pages follow the protocol (labels CAN Std Data Off 1/2,
+/// CAN Ext Data On 1/5, I2C Data On 1/3); the digits, ID Ext, Data and R/W make the Setup's serial
+/// value (0 in every other mode); Next skips page 5 in every other mode; the mode is refused
+/// (stored Edge) for I2C / SPI unless both channels are on.
 #[test]
 fn trigger_serial_page_value_and_refusals() {
     use scope_core::decode::menu::{Protocol, with_protocol};
@@ -2455,8 +2452,8 @@ fn the_shown_serial_trigger_digits_are_the_id_the_trigger_matches() {
                 let id = c.trig_qual.serial_value().id;
                 // the ID whose rows the trigger programs (LIN: 6 ID bits, UART 7 bits: 7)
                 let matched = (0..all.len()).find(|&n| all[n] == rows(id)).unwrap() as u32;
-                // a value inside the ID's range is shown as it was set (a clamp that clears digits
-                // fails here)
+                // a value inside the ID's range is shown as set (a clamp that clears digits fails
+                // here)
                 let kept = n > top || shown == n;
                 (shown != matched || !kept).then_some((shown, matched))
             })
@@ -2758,9 +2755,8 @@ fn gen_save_overlay_shows_file_number_and_screenshot_only() {
     assert!(overlay_is(&m, &SAVE_GEN), "Save replaces the System overlay");
 }
 
-/// The Save overlay of the GEN screen (not in `TOP`) has its own path code; `SETUP3?` no
-/// longer says "closed"
-/// and the code rebuilds the overlay.
+/// The Save overlay of the GEN screen (not in `TOP`) has its own path code; `SETUP3?` does not
+/// say "closed" for it and the code rebuilds the overlay.
 #[test]
 fn gen_save_overlay_has_a_path_code() {
     use crate::menu::{Menu as M, TOP};
@@ -3017,8 +3013,8 @@ fn decode_off_uart_off_round_trip_by_keys() {
     );
 }
 
-// -- (fresh look): F1..F4 focus with no menu, the peek
-// list ---------------------------------------------------
+// -- (fresh look): F1..F4 focus with no menu, the peek list
+// ---------------------------------------------------
 
 /// The first closed-menu F press moves the focus to its status cell (F3 = HOR; F1 at power-up would
 /// open CH1 at once, its cell has the focus); then a menu key opens its menu, another switches, the
@@ -3260,9 +3256,9 @@ fn field_after(
     )
 }
 
-/// Task 1: a press on a Field slot with a list acts as before (same Event) and opens the peek list
-/// over the slot: entries = the item's options, current = the option the slot shows; Segment (no
-/// list) opens none.
+/// A press on a Field slot with a list gives the same Event as without a list and opens the peek
+/// list over the slot: entries = the item's options, current = the option the slot shows; Segment
+/// (no list) opens none.
 #[test]
 #[expect(
     clippy::type_complexity,
@@ -3774,8 +3770,8 @@ fn type_popup_takes_the_keys() {
 }
 
 /// The FFT view's Source is kept with the view off and Measure > FFT shows it, so Math off with
-/// Source Math moves it to CH1 (app::controls::fft_math_guard) and the note "FFT CH1" is true
-/// with the view off too.
+/// Source Math moves it to CH1 (app::controls::fft_math_guard) and the note "FFT CH1" is true with
+/// the view off too.
 #[test]
 fn math_off_with_the_fft_view_off_and_source_math_notes_ch1() {
     use scope_core::fft::{Fft, Source};
@@ -3967,8 +3963,8 @@ fn write_restore_renders_when_asked() {
     crate::tests::write_ppm(&img, &std::format!("{dir}/nostore_note.ppm"));
 }
 
-/// A protocol set from the console while the Decode menu (or its Setup) is open: the menu
-/// follows to the Input item and the Setup of the new protocol; Off gives the Off menu.
+/// A protocol set from the console while the Decode menu (or its Setup) is open: the menu follows
+/// to the Input item and the Setup of the new protocol; Off gives the Off menu.
 #[test]
 fn console_protocol_change_reaches_the_open_decode_menu() {
     use scope_core::decode::menu::{Protocol, with_protocol};

@@ -1,12 +1,12 @@
 //! The bar view (`MenuView`) and the drawing of the bar, the Type list and the confirm panels.
 use super::*;
 
-// The bar: tray B + the menu tab.
+// The bar: the tray and the menu tab.
 #[path = "../fresh_look/menu_bar.rs"]
 pub(crate) mod bar;
 
-/// First row the open menu owns (the menu tab above the status cells and the tray); the
-/// screen's menu rows, the measure readout's bottom and the panels' clearance read it.
+/// First row the open menu owns (the menu tab above the status cells and the tray); the screen's
+/// menu rows, the measure readout's bottom and the panels' clearance read it.
 pub const BAR_TOP: i32 = bar::TOP;
 /// Text budget of one bar item in pixels of the S face inside a tray cell.
 pub const ITEM_TEXT_PX: i32 = bar::ITEM_TEXT_PX;
@@ -206,7 +206,7 @@ fn action_slot(
 }
 
 /// The value texts of the Choice `setting` in the menu `def`: its `options`, but the file number
-/// shows the file name, WAVE<n> / IMAGE<n> by Type.
+/// shows the file name, WAVE<n> / IMAGE<n> / LOG<n> by Type.
 fn choice_entries(
     def: &MenuDef,
     u: &UserSettings,
@@ -307,8 +307,8 @@ pub(crate) const PANEL_LINE_Y: [i32; 3] = [102, 113, 124];
 pub(crate) const PANEL_KEY_Y: i32 = 135;
 pub(crate) const PANEL_TEXT_X: i32 = PANEL_AREA.x0 + 8;
 
-/// PANEL fill, white frame, the title (shared with the About panel).
-// Use: a prompt is up / the page is open.
+/// PANEL fill, white frame, the title (shared with the About panel). Drawn while a prompt is up or
+/// the page is open.
 pub(crate) fn panel_frame(f: &mut Frame, title: &str) {
     let p = PANEL_AREA;
     rect(f, p, carbon::SURFACE);
@@ -319,7 +319,7 @@ pub(crate) fn panel_frame(f: &mut Frame, title: &str) {
 pub(crate) use scope_core::slow_str;
 
 /// The text of the confirm panel of `act`: the title and up to three lines, '\n' between (one
-/// slow-flash literal and one UTF-8 check per panel). "" = the act has no panel.
+/// slow-flash literal and one UTF8 check per panel). "" = the act has no panel.
 #[inline(always)]
 pub(crate) fn panel_text(act: Act) -> &'static str {
     match act {

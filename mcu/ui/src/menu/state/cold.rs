@@ -5,8 +5,8 @@ use super::*;
 impl Menu {
     /// A key press at `now_ms` on the model `u` (the option values it sets) with the FFT view's
     /// options `fft` (what the Measure > FFT items show; an FFT item press reports `Event::Fft`,
-    /// the owner of the view applies it). Its steps are inlined: `fw/memory.x` places the key
-    /// path in slow flash by this name.
+    /// the owner of the view applies it). Its steps are inlined: `fw/memory.x` places the key path
+    /// in slow flash by this name.
     pub fn key(
         &mut self,
         u: &mut UserSettings,
@@ -23,8 +23,8 @@ impl Menu {
             self.top_key(def);
             return Event::Redraw.into();
         }
-        // The decode event list (List On) takes the arrows, menu open or closed (not while the
-        // Type popup or a peek list has them): the fw moves its selection / jumps (menu_act_run)
+        // The decode event list (List On) takes the arrows, menu open or closed (not while the Type
+        // popup or a peek list has them): the fw moves its selection / jumps (menu_act_run)
         let peek_up =
             matches!(self.armed, Some(Armed::Peek(_, at)) if now_ms.wrapping_sub(at) < PEEK_MS);
         if let Some(a) = list_act(u, key, self.is_open()).filter(|_| !self.list_open && !peek_up) {
@@ -59,13 +59,12 @@ impl Menu {
         }
     }
 
-    /// One step of a Field item (cold, out of the hot key path): an F press and the
-    /// peek list's Down are the next option (`back` false), the peek list's Up the previous one
-    /// (`back` true). Each step applies the side effects the forward press applies on reaching
-    /// that value, never those of the values in between (Up from Math A+B to Off is one Math-off
-    /// step, not three presses through AxB and A-B). The step back applies the forward
-    /// press's rules for that value; the two-option items toggle (Up = Down).
-    /// Up is the step to the previous value.
+    /// One step of a Field item (cold, out of the hot key path): an F press and the peek list's
+    /// Down are the next option (`back` false), the peek list's Up the previous one (`back` true).
+    /// Each step applies the side effects the forward press applies on reaching that value, never
+    /// those of the values in between (Up from Math A+B to Off is one Math-off step, not three
+    /// presses through AxB and A-B). The step back applies the forward press's rules for that
+    /// value; the two-option items toggle (Up = Down).
     pub(super) fn field_step(
         &mut self,
         u: &mut UserSettings,

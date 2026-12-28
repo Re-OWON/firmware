@@ -1,5 +1,4 @@
-//! FFT labels of the main screen (the FFT range start-stop Hz
-//! is shown WITH the timebase readout).
+//! FFT labels of the main screen. The FFT range start-stop Hz is shown with the timebase readout.
 //!
 //! With the FFT on: a label at the top right of the trace area (rows 33..56, below the trigger-time
 //! marker): line 1 "FFT CH<n> <window> <x>Hz/div", line 2 "Pk <f> <dB>dB"; and the shown span
@@ -127,8 +126,7 @@ pub enum Body {
 }
 
 /// The scale of a channel's levels in the dBV Unit: what a level in dBFS needs to read in dBV, or
-/// in
-/// dBA with a current probe (0 dBA = 1 A rms).
+/// in dBA with a current probe (0 dBA = 1 A rms).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LevelScale {
     off_tenths: i32,
@@ -163,9 +161,9 @@ pub struct FftLabel {
     /// The Unit is dBV (`set_dbv`): the scale of each channel, applied to the levels of `body` at
     /// display. None = the levels show as dBFS.
     pub dbv: Option<[LevelScale; 2]>,
-    /// The shown record can have no FFT (`scope_core::fft::view_lacks_fft`): the one body line
-    /// says `NO_FFT_TEXT` instead of the peak, and the block is the one line of a single
-    /// spectrum. Not a field of `FFT?`.
+    /// The shown record can have no FFT (`scope_core::fft::view_lacks_fft`): the one body line says
+    /// `NO_FFT_TEXT` instead of the peak, and the block is the one line of a single spectrum. Not a
+    /// field of `FFT?`.
     pub no_fft: bool,
 }
 
@@ -272,8 +270,8 @@ impl FftLabel {
         };
     }
 
-    /// A dBV view's label: the shown levels (peaks, table rows; added at display) are dBFS +
-    /// the offset of their channel's scale; the Math source (no volt scale) unchanged. The caller
+    /// A dBV view's label: the shown levels (peaks, table rows; added at display) are dBFS + the
+    /// offset of their channel's scale; the Math source (no volt scale) unchanged. The caller
     /// checks `Fft::unit`.
     pub fn set_dbv(&mut self, scale: [LevelScale; 2]) {
         if !matches!(self.body, Body::Peak(Spectrum::Math, _) | Body::Table(Spectrum::Math, _)) {
@@ -344,9 +342,8 @@ impl FftLabel {
     }
 
     /// Line `i` (< `body_len`) below the title. "Pk 1.000kHz -6.0dB" ("Pk -" with no peak;
-    /// "Pk1 " / "Pk2 " with both spectra shown); of the table "1 1.000kHz -6.0dB" ("1 -" = no
-    /// such peak), then "THD 0.35%" ("THD -" = no harmonic in the span or none above the
-    /// threshold).
+    /// "Pk1 " / "Pk2 " with both spectra shown); of the table "1 1.000kHz -6.0dB" ("1 -" = no such
+    /// peak), then "THD 0.35%" ("THD -" = no harmonic in the span or none above the threshold).
     pub fn body_line<W: Write>(&self, i: usize, w: &mut W) -> core::fmt::Result {
         if self.no_fft {
             return w.write_str(NO_FFT_TEXT);
@@ -489,11 +486,11 @@ fn tenths<W: Write>(w: &mut W, v: i32) -> core::fmt::Result {
     crate::text::fixed(w, v < 0, u64::from(v.unsigned_abs()), 1)
 }
 
-/// The Math label (the Math trace draws on span lane 2, the CH2 box keeps CH2): one line
-/// "Math <op> <unit>/div scale" at the label rows' first line, top right, in the lane-2 colour
-/// (frame code of palette register 10 = the compositor's lane-2 colour, palette_10 0xCA). The FFT
-/// label never shows with it (the menu keeps Math and the FFT view exclusive); the cursor readout
-/// box stacks below it as below the FFT label.
+/// The Math label (the Math trace draws on span lane 2, the CH2 box keeps CH2): one line "Math <op>
+/// <unit>/div scale" at the label rows' first line, top right, in the lane-2 colour (frame code of
+/// palette register 10 = the compositor's lane-2 colour, palette_10 0xCA). The FFT label never
+/// shows with it (the menu keeps Math and the FFT view exclusive); the cursor readout box stacks
+/// below it as below the FFT label.
 pub fn draw_math(
     f: &mut Frame,
     op: &str,
@@ -918,7 +915,7 @@ mod tests {
         );
     }
 
-    /// A Math view's title names the Math stream, not CH1 / CH2 (it was "FFT CH2" for a kept CH2
+    /// A Math view's title names the Math stream, not CH1 / CH2 (never "FFT CH2" for a kept CH2
     /// option).
     #[test]
     fn math_view_title_names_math() {
@@ -1258,8 +1255,8 @@ mod tests {
         out
     }
 
-    /// The flag turns the body into the one reason line, in the one-spectrum block of any body
-    /// kind (the peak table included), and nothing else: `FFT?` and the title stay as they were.
+    /// The flag turns the body into the one reason line, in the one-spectrum block of any body kind
+    /// (the peak table included), and nothing else: `FFT?` and the title stay as they were.
     #[test]
     fn no_fft_flag_is_one_text_line_and_leaves_the_query() {
         for (f, l) in bodies() {

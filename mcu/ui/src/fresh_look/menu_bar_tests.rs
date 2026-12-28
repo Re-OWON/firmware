@@ -1,6 +1,6 @@
-//! Menu bar tests: the open/close band pair (mock r2_24), the status cells over a cursor, the
-//! Upgrade cell, the slot-fit assert (tray cell, peek column: 0 overflow lines; the tray title and
-//! value lines keep an empty row between them) and the tab dot clearance.
+//! Menu bar tests: the open/close band pair, the status cells over a cursor, the Upgrade cell, the
+//! slot-fit assert (tray cell, peek column: 0 overflow lines; the tray title and value lines keep
+//! an empty row between them) and the tab dot clearance.
 
 extern crate std;
 use crate::face::FACE_S;
@@ -33,15 +33,14 @@ fn changed_bands(a: &Image, b: &Image) -> crate::BandMask {
     m
 }
 
-/// Mock r2_24 (tray B open / close = bands 23..29): opening the Trigger menu over the scope screen
-/// changes exactly the bands of rows 184..239 (tab, moved status cells, tray), and `screen::dirty`
-/// marks a superset of them.
+/// Menu open / close = bands 23..29: opening the Trigger menu over the scope screen changes exactly
+/// the bands of rows 184..239 (tab, moved status cells, tray), and `screen::dirty` marks a superset
+/// of them.
 #[test]
 fn tray_b_open_close_changes_bands_23_to_29() {
     let fx = crate::fixture::Fixture::default();
     let mut m = Menu::default();
     // focus on TRIG first (the key path sets it on open): the pair then differs by the menu alone
-    // (as the mock pair)
     m.key(Key::Trigger, 0);
     m.key(Key::Return, 10);
     assert!(
@@ -349,9 +348,9 @@ fn peek_lines(def: &MenuDef, item: &Item, lines: &mut Vec<String>) {
     }
 }
 
-/// Slot fit: every item string in a tray cell (S face vs `ITEM_TEXT_PX`) and the peek
-/// column of each Choice (top row vs row 19, entry width vs 72 px) fit: 0 overflow lines. The tab
-/// is `tab_dot_clear_of_name_ink`.
+/// Slot fit: every item string in a tray cell (S face vs `ITEM_TEXT_PX`) and the peek column of
+/// each Choice (top row vs row 19, entry width vs 72 px) fit: 0 overflow lines. The tab is
+/// `tab_dot_clear_of_name_ink`.
 #[test]
 fn slot_fit_list_has_no_overflow() {
     let mut ink = TrayInk { title_bottom: i32::MIN, value_top: i32::MAX };

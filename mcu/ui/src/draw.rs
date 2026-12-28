@@ -164,10 +164,10 @@ pub(crate) fn value_text(f: &mut Frame, s: &str, x_end: i32, row: i32, c: Code) 
     crate::face::text_r(f, crate::face::FACE_S, s, x_end, row, c);
 }
 
-/// Per-view checks (FACE_S through `text` / `slot_text` / `slot_cell`): the ink stays
-/// inside each view's box and the numbers end at their slot end (the value's last ink column within
-/// the right bearing of the slot end). The note line, the decode row, the About and mismatch panels
-/// keep their own box tests (note_tests `check`, decode_view_tests, about / fpga_image tests).
+/// Per-view checks (FACE_S through `text` / `slot_text` / `slot_cell`): the ink stays inside each
+/// view's box and the numbers end at their slot end (the value's last ink column within the right
+/// bearing of the slot end). The note line, the decode row, the About and mismatch panels keep
+/// their own box tests (note_tests `check`, decode_view_tests, about / fpga_image tests).
 #[cfg(test)]
 mod fresh_view_tests {
     use super::*;

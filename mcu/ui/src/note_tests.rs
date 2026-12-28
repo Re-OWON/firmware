@@ -349,8 +349,8 @@ fn self_cal_put_sites() -> [(&'static str, Message<'static>, Tone, Option<u32>);
     ]
 }
 
-/// The put sites of a bad calibration record and of the FPGA (image, clock, update): until the
-/// next key.
+/// The put sites of a bad calibration record and of the FPGA (image, clock, update): until the next
+/// key.
 fn fpga_and_record_put_sites() -> [(&'static str, Message<'static>, Tone, Option<u32>); 5] {
     const UNTIL_KEY: Option<u32> = None;
     [
@@ -626,8 +626,8 @@ fn stop_first_is_a_hint_on_the_note_line_inside_the_band() {
     assert!(area.x0 >= BAND.x0 && area.x1 <= BAND.x1, "{area:?}");
 }
 
-/// The export of a decode list longer than its pages reach: saved, and
-/// the note says that it is cut.
+/// The export of a decode list longer than its pages reach: saved, and the note says that it is
+/// cut.
 #[test]
 fn file_list_cut() {
     let mut n = Note::new();

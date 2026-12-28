@@ -87,8 +87,8 @@ mod tests {
         assert_eq!(m2.get(Setting::RefDisplay), 0);
     }
 
-    /// A failed Display On names its slot only until Target changes or the bar leaves the
-    /// Reference menu (a key or the menu time).
+    /// A failed Display On names its slot only until Target changes or the bar leaves the Reference
+    /// menu (a key or the menu time).
     #[test]
     fn missing_ends_with_target_change_and_menu_close() {
         let mut r = RefShown::new();

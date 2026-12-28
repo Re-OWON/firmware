@@ -1,16 +1,11 @@
-//! The note line: one line of text at the top centre
-//! of the screen (`BAND`), in every mode, in one of three tones (`Tone`): white information (3 s),
-//! a white hint (a refused key or a limit, 5 s), a red failure (not saved, write error, Full, Busy,
-//! exists, No drive, USB host writing, battery low, Self-cal fail; 5 s). The result of a long run
-//! (Self-cal) and the boot notes of a failed start (settings, calibration record, FPGA clock) stay
-//! until the next key; any key clears it and still does its job. The fresh look frames the note box
-//! with a 1-px LINE border so it reads as a box over the GEN preview. One slot (`Note`) owned by
-//! the fw main loop, drawn last by every screen (`draw`).
-//!
-//! `Message` lists what the line can say, `Note::show` shows it; a result with no text here stays
-//! where it was (the menu item box, `menu::Menu::set_note`) and `show` returns false. A number
-//! touches its unit and the Ohm sign as the Greek capital omega (the faces carry it): "2.500Vpp at
-//! 50Ω".
+//! The note line: one line of text at the top centre of the screen (`BAND`), in every mode, in one
+//! of three tones (`Tone`): white information (3 s), a white hint (a refused key or a limit, 5 s),
+//! a red failure (not saved, write error, Full, Busy, exists, No drive, USB host writing, battery
+//! low, Self-cal fail; 5 s). The result of a long run and the boot notes of a failed start stay
+//! until the next key; any key clears it and still does its job. One slot (`Note`) owned by the fw
+//! main loop, drawn last by every screen (`draw`). `Message` lists what the line can say,
+//! `Note::show` shows it; a result with no text here stays in the menu item box
+//! (`menu::Menu::set_note`) and `show` returns false.
 
 use crate::draw::outline;
 use crate::draw::{Area, rect, text, text_width};
@@ -110,7 +105,7 @@ pub enum Tone {
 /// Why a start runs on the factory settings although the settings file should hold the saved ones.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum SettingsFallback {
-    /// The file holds no valid copy and was not made at this start.
+    /// The file holds no valid copy and none is made at this start.
     Damaged,
     /// The file is of another format than this build reads (an update): a planned reset.
     OtherVersion,
@@ -165,13 +160,13 @@ pub enum Message<'a> {
     /// The PC has the unsafe drive: said when it starts and for each save refused until the
     /// restart.
     DriveUnprotected,
-    /// Boot: the stored Self-cal was measured on another FPGA build or fw arithmetic
+    /// Boot: the stored Self-cal comes from another FPGA build or fw arithmetic
     /// (settings::selfcal_check).
     SelfCalNeeded,
     /// Boot: the calibration record in the internal flash is erased or damaged (`Cal::parse_master`
     /// refused it), so no acquisition starts.
     CalibrationBad,
-    /// A start was refused: the FPGA does not answer with the image of this firmware.
+    /// A start is refused: the FPGA does not answer with the image of this firmware.
     FpgaImageBad,
     /// Boot: the settings of this start are the factory ones.
     Settings(SettingsFallback),
@@ -194,8 +189,8 @@ pub enum Message<'a> {
     GenOffsetLimit {
         max_mv: u32,
     },
-    /// An Up / Down step that did not move at the field's limit (High, Low, the smallest
-    /// Amplitude, the modulation rows ...).
+    /// An Up / Down step that did not move at the field's limit (High, Low, the smallest Amplitude,
+    /// the modulation rows ...).
     GenEdge,
     /// A Freq/Period step clamped at the top frequency of the shape of this name (all are >= 1
     /// MHz).
@@ -206,7 +201,7 @@ pub enum Message<'a> {
     /// A Freq/Period step clamped at the lowest frequency.
     GenFreqMin,
     /// A scope key (`scope_key_refused`) on the DMM / GEN screen: one text for every such key, what
-    /// was refused - what to do.
+    /// is refused and what to do.
     ScopeKey(Key),
     /// Trigger Center (the menu item and the Up+Down chord) with the source off, nothing running or
     /// no record of it.
@@ -216,9 +211,9 @@ pub enum Message<'a> {
     /// A setting changed on a held record (STOP or a finished Single): the chrome keeps the held
     /// record's Setup, the change waits for RUN.
     AppliesAtRun,
-    /// The image was loaded again after a lost PLL lock (the user may not have been looking). The
+    /// The image is loaded again after a lost PLL lock (the user may not have been looking). The
     /// settings are back, only the generator output stays off after a load, so the text says so
-    /// when it was on.
+    /// when the output had been on.
     FpgaRestarted {
         generator_was_on: bool,
     },
@@ -463,7 +458,7 @@ impl Note {
         if self.shown { self.tag } else { "" }
     }
 
-    /// Any key: the note goes. True = a note was shown (the band needs a redraw).
+    /// Any key: the note goes. True = a note is shown (the band needs a redraw).
     pub fn clear(&mut self) -> bool {
         core::mem::replace(&mut self.shown, false)
     }

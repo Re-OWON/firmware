@@ -4,9 +4,8 @@ use crate::{Code, Frame};
 use embedded_graphics::prelude::*;
 use embedded_graphics::primitives::{PrimitiveStyle, Rectangle};
 
-/// (name, draw) in `SCREEN <n>` order. Number 2 was the `skeleton` layout, deleted: the
-/// numbers of the
-/// screens behind it stay what scripts and docs say, so it is held by an all-key screen.
+/// (name, draw) in `SCREEN <n>` order. Number 2 is an all-key screen: the numbers of the screens
+/// behind it stay what scripts and docs say.
 #[expect(
     clippy::type_complexity,
     reason = "the tuple / closure type is the shape of one table row or callback, read once at this place; an alias used once only adds an indirection"

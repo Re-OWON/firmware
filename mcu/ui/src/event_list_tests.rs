@@ -83,8 +83,8 @@ fn rows_selection_and_faults() {
     assert_eq!(count(&img, row(1), carbon::RED), 0, "row 1 has no fault");
     assert!(count(&img, row(2), carbon::RED) > 8, "framing fault in red");
     assert_eq!(count(&img, row(2), Code::WHITE), 0, "no white in the fault row");
-    // row ROWS is not shown on this screen (entry 8 .. 11 are the next screen)
-    // a ninth row would start where the panel ends: nothing is drawn below it
+    // row ROWS is not shown on this screen (entry 8 .. 11 are the next screen) a ninth row would
+    // start where the panel ends: nothing is drawn below it
     let below = Area { y0: PANEL.y1 + 1, y1: PANEL.y1 + CELL_H, ..row(ROWS) };
     for c in [Code::WHITE, carbon::SURFACE, carbon::RED] {
         assert_eq!(count(&img, below, c), 0, "nothing below the panel: {c:?}");
@@ -322,7 +322,7 @@ fn title_shows_the_error_count() {
 /// The table needs a held record (manual v3-additions "Only STOP"): Decode List On with a done
 /// page, the scope screen in RUN draws no table (the panel rows equal those of List Off: the bus
 /// row only), held (the STOP marker) draws it; the redraw key follows (screen::Drawn::decode): RUN
-/// <-> STOP dirties every band of the panel. The cursor is the menu's and stays as it was (the next
+/// <-> STOP dirties every band of the panel. The cursor is the menu's and stays unchanged (the next
 /// held record shows the same selection).
 #[test]
 fn table_only_over_a_held_record() {
@@ -382,8 +382,8 @@ fn table_only_over_a_held_record() {
 }
 
 /// The list cursor is not part of `Menu::drawn_change`: the table's redraw key
-/// (screen::decode_len_key) holds the selection, so a cursor move dirties the panel bands with
-/// the table shown, and no band with List Off or in RUN.
+/// (screen::decode_len_key) holds the selection, so a cursor move dirties the panel bands with the
+/// table shown, and no band with List Off or in RUN.
 #[test]
 fn list_cursor_move_redraws_only_a_shown_table() {
     use crate::screen::{self, Decoded, Overlay, Screen};
@@ -412,8 +412,7 @@ fn list_cursor_move_redraws_only_a_shown_table() {
     assert_eq!(screen::dirty(&run0, &run1), 0, "RUN: no table, nothing to redraw");
 }
 
-/// The title counts screens of `ROWS` entries, not job pages of 64: eight screens
-/// in a row do not
+/// The title counts screens of `ROWS` entries, not job pages of 64: eight screens in a row do not
 /// share a page number. The longest title leaves the "Event list" label alone.
 #[test]
 fn title_pages_count_screens_of_rows_entries() {
@@ -436,8 +435,8 @@ fn title_pages_count_screens_of_rows_entries() {
 
 /// The cursor on entry 499 of a 500-entry record, then a finished list of 50 entries (the job's
 /// page 7 of the new record: first 448, no entries, total 50): the cursor comes back to the last
-/// entry (49) and its screen draws rows; a list of 0 entries puts it on 0; a cursor inside the
-/// list stays.
+/// entry (49) and its screen draws rows; a list of 0 entries puts it on 0; a cursor inside the list
+/// stays.
 #[test]
 fn cursor_past_a_smaller_list_returns_to_its_last_entry() {
     let es: std::vec::Vec<Entry> =

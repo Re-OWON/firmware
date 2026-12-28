@@ -251,9 +251,8 @@ fn face_clean() {
     assert!(bad.is_empty(), "{bad:?}");
 }
 
-/// XL: over all ordered pairs of the 14 inked XL glyphs, at the pen positions of
-/// `face::text` no two ink pixels touch and every row both glyphs ink has at least 4 empty columns
-/// between them.
+/// XL: over all ordered pairs of the 14 inked XL glyphs, at the pen positions of `face::text` no
+/// two ink pixels touch and every row both glyphs ink has at least 4 empty columns between them.
 #[test]
 #[expect(
     clippy::type_complexity,

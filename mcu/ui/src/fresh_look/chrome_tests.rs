@@ -116,8 +116,8 @@ struct Slot {
     /// the chrome draws them).
     lo: i32,
     hi: i32,
-    /// Drawn through `main_chrome::value_text` (M number + S unit; the whole S text when that
-    /// split overflows).
+    /// Drawn through `main_chrome::value_text` (M number + S unit; the whole S text when that split
+    /// overflows).
     split: bool,
     shapes: BTreeMap<String, (i32, String)>,
 }
@@ -301,12 +301,11 @@ fn print_slot_fit(slots: &[Slot; 5]) -> u32 {
     n
 }
 
-/// Slot fit: the widest text of every formatted slot of the fresh chrome
-/// against its slot, measured with the fresh-look face advances (`PFont::width`) over the full
-/// format range, as the chrome draws it (the scale, level, timebase and Math scale:
-/// `main_chrome::value_text`, two tiers: M number + S unit, whole
-/// S text; the unit is smaller than the number). Every
-/// overflow is printed one per line (`cargo test -- --nocapture`), then the count is asserted
+/// Slot fit: the widest text of every formatted slot of the fresh chrome against its slot, measured
+/// with the fresh-look face advances (`PFont::width`) over the full format range, as the chrome
+/// draws it (the scale, level, timebase and Math scale: `main_chrome::value_text`, two tiers: M
+/// number + S unit, whole S text; the unit is smaller than the number). Every overflow is printed
+/// one per line (`cargo test -- --nocapture`), then the count is asserted
 /// 0. One line per slot and text shape (digits shown as #): the widest instance of that shape.
 #[test]
 fn slot_fit_records_overflows() {
@@ -411,8 +410,8 @@ fn markers_stay_in_the_plot_at_both_clamp_ends() {
     assert_eq!(checked, 16);
 }
 
-/// Every CH tag ("1", "2") inks only cols 1..=7 of its zero marker
-/// (tag ink = the pixels that differ from the same marker with a blank tag).
+/// Every CH tag ("1", "2") inks only cols 1..=7 of its zero marker (tag ink = the pixels that
+/// differ from the same marker with a blank tag).
 #[test]
 fn zero_marker_tag_ink_inside_the_tab() {
     use crate::main_screen::{LiveText, TextBlocks, draw, live};
@@ -441,10 +440,10 @@ fn zero_marker_tag_ink_inside_the_tab() {
         }
         assert!(ink > 0, "tag {tag:?} draws ink");
     }
-    // The level marker's "T" (7 columns, H1 S) inks cols 312..=318 of the tab 312..=319,
-    // so col 319 is blank-of-T inside the tab and col 311 is the pointer (ORANGE rows
-    // level-4..=level+4, the cut corners rows level-5 and level+5 only: the frame line pixel is not
-    // orange); both sides of the T are ORANGE on the T's top-bar row.
+    // The level marker's "T" (7 columns, H1 S) inks cols 312..=318 of the tab 312..=319, so col 319
+    // is blank-of-T inside the tab and col 311 is the pointer (ORANGE rows level-4..=level+4, the
+    // cut corners rows level-5 and level+5 only: the frame line pixel is not orange); both sides of
+    // the T are ORANGE on the T's top-bar row.
     let img = image(|b| draw(b, &v));
     let level = v.trig_level_row;
     let orange = |x: i32, y: i32| img.get(x as usize, y as usize) == carbon::ORANGE;
@@ -490,9 +489,9 @@ fn zero_marker_tag_ink_inside_the_tab() {
     );
 }
 
-/// The fresh chrome unit rule (replaces live_chrome_uses_the_looks_kilo_glyph and the fresh arm
-/// of the zero texts): number + prefix + unit with no gap and micro = U+03BC, through `live()` for
-/// the chrome texts (scale, level, rate, delay, timebase).
+/// The fresh chrome unit rule (replaces live_chrome_uses_the_looks_kilo_glyph and the fresh arm of
+/// the zero texts): number + prefix + unit with no gap and micro = U+03BC, through `live()` for the
+/// chrome texts (scale, level, rate, delay, timebase).
 #[test]
 #[expect(
     clippy::type_complexity,
@@ -971,11 +970,11 @@ fn hor_cell_shows_the_acquisition_mode() {
     }
 }
 
-/// With the acquisition low-pass on (`MainView::acq_lp`) the HOR
-/// tag draws the mode text raised (ink rows y0+4..=y0+11, row y0+12 blank in the slot
-/// x0+62..=x0+75, y0 = 221) and the low-pass icon under it, exactly: hline x0+62..=x0+68 at y0+13,
-/// px (x0+69, y0+14), px (x0+70, y0+15), hline x0+71..=x0+75 at y0+16; black in the focused cell;
-/// no ink elsewhere in the slot columns; the plain tag is unchanged.
+/// With the acquisition low-pass on (`MainView::acq_lp`) the HOR tag draws the mode text raised
+/// (ink rows y0+4..=y0+11, row y0+12 blank in the slot x0+62..=x0+75, y0 = 221) and the low-pass
+/// icon under it, exactly: hline x0+62..=x0+68 at y0+13, px (x0+69, y0+14), px (x0+70, y0+15),
+/// hline x0+71..=x0+75 at y0+16; black in the focused cell; no ink elsewhere in the slot columns;
+/// the plain tag is unchanged.
 #[test]
 fn hor_cell_shows_the_low_pass() {
     use crate::main_screen::{MainView, REFERENCE_VIEW, acq_tag, draw};
@@ -1063,7 +1062,7 @@ fn live_view_takes_mode_and_low_pass() {
 /// on: no LP icon), right-aligned in the cell (ink x0+50..=x0+76, rows y0+6..=y0+13), dim GREY2
 /// (the mode tag's grey) while the bins fill, WHITE when locked (same pixels), "ETS?" in ORANGE
 /// after a timeout (more pixels); the timebase of an ETS setting ("5ns" .. "50ns") is drawn as
-/// without ETS; Off = the mode tag as before.
+/// without ETS; Off = the mode tag.
 #[test]
 fn hor_cell_shows_the_ets_state() {
     use super::main_chrome::ets_tag;
