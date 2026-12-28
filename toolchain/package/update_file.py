@@ -1,7 +1,7 @@
-"""The container of the release file REOWON.UPP, version 2, and the definition of its layout: one file with the loader, the bootloader,
-the app image and the FPGA image. `build` writes it, `parse` reads it back. The other reader is parseUpdateFile of
-toolchain/flash/rl_session.js; the page test compares the two. A library: it opens no file. Layout (little endian; every part is
-there, an empty one is refused):
+"""The container of the release file REOWON.UPP, version 2, and the definition of its layout: one file
+with the loader, the bootloader, the app image and the FPGA image. `build` writes it, `parse` reads it
+back. The other reader is parseUpdateFile of toolchain/flash/rl_session.js; the page test compares the
+two. A library: it opens no file. Layout (little endian; an empty part is refused):
    0  magic "REOWONUP"           8  version u32              12  commit, 20 bytes
   32  length u32, CRC-32 u32 of loader, bootloader, app and FPGA image (four pairs)
   64  load address of the app   68  FPGA image id u16        70  register map revision u16
@@ -15,7 +15,8 @@ MAGIC, VERSION = b"REOWONUP", 2
 FIELDS = struct.Struct("<8sI20s8IIHH")      # every header field before the header's own CRC-32
 HEADER = FIELDS.size + 4
 Fpga = namedtuple("Fpga", "image image_id map_rev")
-Package = namedtuple("Package", "commit load_address loader bootloader app fpga")     # commit: 40 hex digits, fpga: Fpga
+# commit: 40 hex digits; fpga: Fpga
+Package = namedtuple("Package", "commit load_address loader bootloader app fpga")
 
 
 def build(package):
