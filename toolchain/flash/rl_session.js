@@ -47,15 +47,6 @@ const STARTS_WITHOUT = {app: "our bootloader, which finds no app and waits in re
 const switchOffClause = (area) => area === "boot" ? "do not switch the scope off, it may not start again"
   : `the scope may be switched off${area in STARTS_WITHOUT ? ` (it then starts ${STARTS_WITHOUT[area]})` : ""}`;
 
-/* A plan held only the bootloader that is in the unit already, so nothing was written, and the firmware is not whole: `area` ("app" or
-   "fpga_a") is what has to be written. */
-class FirmwareMissing extends Failure {
-  constructor(area) {
-    super(`This bootloader is in the unit already, so nothing was written, but ${AREA_LABEL[area]} is not whole: ` +
-      `${switchOffClause(area)}. Write REOWON.UPP.`);
-    this.area = area;
-  }
-}
 
 /* The end of an update whose files are all written, when the loader did not say whether a restart would start an app: nothing was restarted.
    With every file written the unit starts by itself when it is switched on. `cause`: the refusal, or the lost link. */
@@ -352,14 +343,6 @@ class Session {
     return unfinished >> AREAS.app & 1 || !(await this.holdsApp()) ? "app" : null;
   }
 
-  // The area a unit with our bootloader needs before it can run as a scope, or null: FPGA slot A is told by its header.
-  async missingFirmware() {
-    const missing = await this.missingToStart();
-    if (missing !== null) return missing;
-    if (this.reported.unfinished >> AREAS.fpga_a & 1 || !isOwnFpgaImage(await this.read("fpga_a", 0, FPGA_HEADER_BYTES))) return "fpga_a";
-    return null;
-  }
-
   // ---- first install and update
   /* Every file against the unit, before anything is sent. `files`: [{area, name, blob}], at most one per area; the answer is the plan of
      `update`: [{area, data}]. With a bootloader among them the other files are judged by the rows the loader has after it. */
@@ -379,20 +362,13 @@ class Session {
 
   /* Writes a plan in `order`, all in one session with one backup proof: no HELLO between the bootloader and the app. A bootloader the
      unit has already is not written again (`progress` tells "boot-present"): the loader replaces one only while the app is whole, which it
-     is not when an install was stopped behind the bootloader. When it is the only file (`alone` in that step), nothing is written and
-     nothing restarted, or it is a FirmwareMissing. Else the unit is restarted last (`restart`). `onWritten(item)` hears each written area;
+     is not when an install was stopped behind the bootloader. The unit is restarted last (`restart`). `onWritten(item)` hears each written area;
      the answer is {written: the list of them, restarted, missing: what `restart` answered}. */
   async update(plan, unfreeze = false, onWritten = () => {}, order = INSTALL_ORDER) {
     requireInstall(this.layout(), plan.map((item) => item.area));
     const done = [], boot = plan.find((item) => item.area === "boot"), fileCrc = boot ? crc32(boot.data) : null;
     const present = !!boot && await this.resumable(() => this.holdsBoot(boot.data, fileCrc), "comparing the bootloader");
-    const alone = present && plan.length === 1;
-    if (present) this.progress({what: "boot-present", area: "boot", length: boot.data.length, crc32: fileCrc, alone});
-    if (alone) {
-      const missing = await this.resumable(() => this.missingFirmware(), "checking the firmware");
-      if (missing !== null) throw new FirmwareMissing(missing);
-      return {written: done, restarted: false, missing};
-    }
+    if (present) this.progress({what: "boot-present", area: "boot", length: boot.data.length, crc32: fileCrc});
     let bootWritten = false;
     for (const area of order) {
       const item = plan.find((p) => p.area === area);
@@ -681,7 +657,7 @@ function checkAppFile(name, data, loadAddress, row) {
 }
 
 return {
-  INSTALL_ORDER, INSTALLED_ACCESS, BOOTLOADER_MAX, APP_RECORD, FPGA_HEADER_BYTES, RAM, BACKUP_NAMES, UNKNOWN_FLASH, FirmwareMissing, NotRestarted, STARTS_WITHOUT, switchOffClause, TOLD_BY_CALLER,
+  INSTALL_ORDER, INSTALLED_ACCESS, BOOTLOADER_MAX, APP_RECORD, FPGA_HEADER_BYTES, RAM, BACKUP_NAMES, UNKNOWN_FLASH, NotRestarted, STARTS_WITHOUT, switchOffClause, TOLD_BY_CALLER,
   requireInstall, updateFileAreas, isOwnFpgaImage, AREA_LABEL, HELLO_HEAD, ROW_BYTES, Hello, unfinishedAreas, isoDate, Session, wholeBackup, verifyBackup,
   FolderStore, DownloadStore, readChosen, UPP, parseUpdateFile, isUpdateFile, releaseParts, sourceBytes,
 };
