@@ -234,8 +234,8 @@ FPGA images: slot A (offset 0 of the configuration flash) is the power-on image 
 restarts the main chip only, so at its start the app compares slot A with what the FPGA loaded and reloads it, at most once
 per start; a running image without the reload trigger is reported, `FPGA?` and `:SYST:ERR?` then ask for switching off and
 on (`mcu/fpgamap/src/start_image.rs`). Slot B
-(`mcu/fpgamap/src/image.rs` SLOT_B) holds the failsafe image, reached through the record at 0x0D0000 (docs/18); the loader
-writes slot B only with the unfreeze flag and never the record.
+(`mcu/fpgamap/src/image.rs` SLOT_B) holds the restore image, reached through the jump record at 0x0D0000 when slot A is
+broken (docs/18); the loader writes slot B only with the unfreeze flag, and the record itself when slot B is whole.
 
 Flash over SWD (ST-Link + openocd; a step with the physical device - read docs/17 first). The SWD flash script of the
 authors' toolchain (not published) takes the release ELF and refuses a real flash without a `--dry` run of the same image

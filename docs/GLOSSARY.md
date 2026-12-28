@@ -229,7 +229,7 @@ of one A/B arm.
 `fpga/hds307s/regmap_v3.py`; window items I1 (h_fine register out) and I2a (XY reads the store with its own reader).
 
 **slot A / slot B** - the two SPI1 image areas: A at offset 0 = the one bundle image, loaded by power-on (default); B at
-0x100000 = the failsafe image, on request only (console `RELOAD B`, the bundle flash tool with `--slot B`), never a fallback
+0x100000 = the restore image (RESTORE MODE), loaded through the jump record when slot A is broken, or by console `RELOAD B`
 (docs/18, `mcu/fpgamap/src/image.rs`).
 
 **snapshot pair / torn pair** - two 16-bit registers that together hold one 32-bit value, latched by a strobe; a
@@ -239,7 +239,7 @@ torn pair = the two halves read from different moments (docs/46).
 0x68-0x6A).
 
 **SPI0 / SPI1 flash** - the two external SPI flashes: SPI0 = the user drive `1:` (FAT: screenshots, recordings,
-settings), SPI1 = the FPGA configuration flash (the one image at offset 0; slot B the failsafe image) (docs/18).
+settings), SPI1 = the FPGA configuration flash (the product image at offset 0, the restore image in slot B) (docs/18).
 
 **STA** - static timing analysis; here on the delays decoded from the final bitstream, at a nominal and a conservative
 corner.

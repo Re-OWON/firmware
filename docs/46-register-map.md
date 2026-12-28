@@ -73,7 +73,21 @@ are in the debug and unit images only, never in the product image.
 | 0xCA | palette_10 | W | overlay palette (frame code 13); the same register is the colour of trace span lane 2 |
 <!-- regmap_v3 table base end -->
 0xB9 is the sleep row (a settings row the pad layer takes); the screenshot read-back 0x60-0x64 is the screenshot function (section Windows), in every image, not base ABI. 0x49, 0x4A and
-0xBE answer in every image, also without the unit test bank (checked by the chip testbench).
+0xBE answer in every image of this map, also without the unit test bank (checked by the chip testbench).
+
+**Restore image** (FPGA slot B, `fpga/hds307s/restore.py`, docs/43 section Restore image). It has the image ID of this map but none of its
+other functions. It answers four addresses and reads 0 at every other one, 0x05 and 0x4A included:
+
+| addr | name | read |
+|---|---|---|
+| 0x04 | map_rev | 0x0001 = `RESTORE_MAP_REV` (`fpga/hds307s/regtypes.py`): major 0 = no rows of the facade |
+| 0x06 | build | build word of the restore image |
+| 0x49 | fpga_ready | bit 0 = 1 while PLL3 is locked, else 0 |
+| 0xBE | image_id | 0x53C4 |
+
+The only write it takes is the reload trigger at 0xBE, with the keys and the sequence of the table above; every other write is ignored.
+With this image ID, major 0 belongs to no revision of the map: the image check refuses the image, and the firmware names it `restore`
+(`fpgamap::image::Loaded::restore_build`). It has not run on a scope yet.
 
 ## 2. Windows
 
