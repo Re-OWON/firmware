@@ -71,7 +71,7 @@ Paths are below `mcu/` unless they start with `fpga/` or `docs/`.
 |---|---|
 | band outputs while the generator is off; ends of the offset line in millivolts | `scope-core/src/fe.rs`, `GenOff` (`DEFAULT_BAND_WORD`, `F0_MV`, `F8_MV`) |
 | generator part of the calibration record; frequencies of the flatness correction | `scope-core/src/gen.rs`, `OFS_*`, `FLAT_HZ` |
-| the set and menu order of the arbitrary shapes. The formulas are ours, fitted to the waveform tables of the original firmware | `scope-core/src/gen.rs`, `Arb` |
+| the set and menu order of the arbitrary shapes. The formulas are ours, fitted to the waveform tables of the original firmware | `scope-core/src/gen/arb.rs`, `Arb` |
 
 ### Multimeter
 

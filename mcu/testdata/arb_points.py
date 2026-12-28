@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Expected values of the 16 arbitrary shapes (`Arb` in scope-core/src/gen.rs) for the test `arb_shapes_at_known_points`.
+"""Expected values of the 16 arbitrary shapes (`Arb` in scope-core/src/gen/arb.rs) for the test `arb_shapes_at_known_points`.
 Prints the rows of its `points` table. Closed formulas in double precision, written from the doc comments of `Arb`; no code of
 the firmware, no vendor table. Bessel J1 / Y1 by their power series, the normalizing extrema (J1 max / min, Y1 max, sinc min)
 searched numerically. Usage: python3 testdata/arb_points.py   (rows to stdout, extrema to stderr)"""
