@@ -88,7 +88,7 @@ Re:OWON firmware, its screen shows "Starting the RAM loader" first. How the orig
 [50-stock-ram-launch.md](50-stock-ram-launch.md).
 
 The loader runs until the scope restarts or is switched off with the power key. After 30 minutes without a request it switches the
-scope off.
+scope off, except while the bootloader is only partly written.
 
 ### Step 2: take the backup
 
