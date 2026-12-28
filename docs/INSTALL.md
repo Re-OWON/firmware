@@ -7,8 +7,8 @@ It always goes in the same three steps:
 
 1. **Start the loader.** The loader is a small program that the PC sends into the scope's memory. It is not installed.
 2. **Take a backup.** The loader reads all memories of the scope, and the PC stores them as files.
-3. **Install.** The loader writes the release file into the scope. Then the scope switches itself off;
-   press the power key to start the new firmware.
+3. **Install.** The loader writes the release file into the scope. After the first install the scope switches itself off;
+   press the power key to start the new firmware. After an update it restarts by itself.
 
 You can do this with one of two programs. Both do the same:
 
@@ -146,8 +146,13 @@ this order:
 
 What the scope has already is not written again, so an update normally leaves slot B as it is. The factory calibration is never written.
 
-At the end the scope switches itself off. Press the power key: the new firmware starts. The FPGA loads its image only at power-on, a
-restart of the main chip does not load it. After an install of single files without FPGA slot A the scope restarts by itself instead.
+At the end of the **first install** the scope switches itself off. Press the power key: the new firmware starts. The FPGA image of the
+original firmware still runs until then, and only a power-on replaces it.
+
+At the end of an **update** the scope restarts and loads the new FPGA image itself; the power key is not needed. If the screen stays
+dark, switch the scope off and on. That can happen when a first install was cut and you finish it with the tool or with a page that you
+opened anew: they do not know that it began on the original firmware.
+
 If the screen still shows RESTORE MODE, switch the scope off and on (see [RESTORE MODE](#restore-mode)).
 After the first install the note `Settings format changed - factory settings` is normal once.
 
@@ -230,7 +235,8 @@ port, the drive on the PC and the start of the loader work.
 1. Switch the scope off and on once, without holding Save. If slot A is whole, the normal screen is back.
 2. If the two lines come again, slot A is broken. Connect the charger and the USB cable and do the three steps of "Install and update"
    again, from step 1, with the release file.
-3. At the end the scope switches itself off. Press the power key.
+3. At the end the scope restarts and loads the new FPGA image itself. If the screen stays dark or still shows RESTORE MODE, switch the
+   scope off and on.
 
 Not tried on a scope yet: the restore image itself, the way to it through the jump record that our loader writes, and Save at power-on with
 our bootloader. Save works only on a scope that has the restore image and the jump record; without them the result is not known.

@@ -283,9 +283,11 @@ def holds(unit, parts):
         assert unit.bytes_of(area, 0, len(data)) == data, area
 
 
-REST = [("WRITE", "app"), ("WRITE", "fpga_b"), ("WRITE", "fpga_a"), ("OFF", "")]
+REST = [("WRITE", "app"), ("WRITE", "fpga_b"), ("WRITE", "fpga_a")]
 SWITCHED_OFF = ("Everything is written and checked. The scope has switched itself off. Press the power key: the new FPGA image is loaded "
                 "only at power-on.\nIf the screen still shows RESTORE MODE, switch the scope off and on.\n")
+NEW_IMAGE = ("Everything is written and checked. The scope restarts and loads the new FPGA image itself. If the screen stays dark or still shows "
+             "RESTORE MODE, switch the scope off and on.\n")
 ALREADY_THERE = "The bootloader of this file is already in the scope (CRC-32 %08x): it is not written again.\n"
 
 
@@ -295,7 +297,7 @@ def test_install_on_the_original_firmware_writes_bootloader_app_and_both_slots_o
         (upp, parts), backup = release(tmp), new_backup(loader, tmp)
         run = reowon(loader, "install", upp, "--backup", backup)
         assert run.returncode == 0 and run.stderr == "", run.stderr
-        assert loader.order == [("BOOT", "boot"), *REST], loader.order
+        assert loader.order == [("BOOT", "boot"), *REST, ("OFF", "")], loader.order
         assert [loader.executed[kind] for kind in ("PROOF", "COMMIT", "OFF", "RESET")] == [1, 1, 1, 0] and unit.layout() == "ours"
         holds(unit, parts)
         assert run.stdout.count("Wrote ") == 4 and run.stdout.endswith(SWITCHED_OFF) and "undefined" not in run.stdout, run.stdout
@@ -341,14 +343,14 @@ def installed_again(loader, tmp, tool=None):
     (upp, parts), backup = release(tmp), new_backup(loader, tmp, tool)
     run = reowon(loader, "install", upp, "--backup", backup, tool=tool)
     assert (run.returncode, run.stderr) == (0, ""), (run.returncode, run.stderr)
-    assert run.stdout.endswith(SWITCHED_OFF) and "undefined" not in run.stdout, run.stdout
+    assert run.stdout.endswith(NEW_IMAGE) and "undefined" not in run.stdout, run.stdout
     holds(loader.unit, parts)
-    assert (loader.kinds.count("OFF"), loader.kinds.count("RESET")) == (1, 0) and not loader.unit.unfinished, loader.unit.unfinished
+    assert (loader.kinds.count("OFF"), loader.kinds.count("RESET")) == (0, 1) and not loader.unit.unfinished, loader.unit.unfinished
     return run.stdout, loader.order
 
 
 def not_written_again(told, log, parts):
-    assert log == REST, log
+    assert log == [*REST, ("RESET", "")], log
     assert told.count(ALREADY_THERE % zlib.crc32(parts["boot"])) == 1 and "to the bootloader" not in told, told
 
 
@@ -393,14 +395,15 @@ def updated(unit, *areas):
         return json.loads(run.stdout), loader.order
 
 
-def test_an_update_switches_the_scope_off_behind_slot_a_and_restarts_it_without():
-    assert updated(EngineUnit(), "app", "fpga_a") == ([["app", "fpga_a"], "switched off", None], [("WRITE", "app"), ("WRITE", "fpga_a"), ("OFF", "")])
+def test_an_update_restarts_the_scope_and_tells_a_new_fpga_image():
+    assert updated(EngineUnit(), "app", "fpga_a") == ([["app", "fpga_a"], "restarted, new FPGA image", None],
+                                                      [("WRITE", "app"), ("WRITE", "fpga_a"), ("RESET", "")])
     assert updated(EngineUnit(), "app") == ([["app"], "restarted", None], [("WRITE", "app"), ("RESET", "")])
 
 
 def test_an_update_with_the_bootloader_ends_once():
-    assert updated(EngineUnit(), "boot", "app", "fpga_a") == ([["boot", "app", "fpga_a"], "switched off", None],
-                                                              [("BOOT", "boot"), ("WRITE", "app"), ("WRITE", "fpga_a"), ("OFF", "")])
+    assert updated(EngineUnit(), "boot", "app", "fpga_a") == ([["boot", "app", "fpga_a"], "restarted, new FPGA image", None],
+                                                              [("BOOT", "boot"), ("WRITE", "app"), ("WRITE", "fpga_a"), ("RESET", "")])
 
 
 def test_app_missing_no_restart():

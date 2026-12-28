@@ -20,7 +20,8 @@ const USAGE = `usage: reowon.mjs [--port PATH] COMMAND
   install FILE --backup DIR [--drive FILE] [--fpga-b FILE --unfreeze] [--untested-display] [--dry]
                the first install and every update: the bootloader, the app, the restore image for FPGA slot B and the image
                of FPGA slot A out of the release file; a bootloader that the scope has already is not written again; at
-               the end the scope switches itself off: press the power key, the FPGA image is loaded only at power-on
+               the end of an update the scope restarts and loads the new FPGA image itself: switch it off and on if the
+               screen stays dark; at the end of the first install it switches itself off: press the power key
   restore ORIGINAL_DIR --backup DIR
                back to the original firmware: the bootloader, the app and FPGA slot A out of ORIGINAL_DIR, the backup
                taken before the first install of this scope; switch the scope off and on after it
@@ -34,6 +35,8 @@ FILE           the release file REOWON.UPP; its loader must be the one that raml
 --dry          of install: check the files and the backup, tell the display kind, open no port
 --help         this text`;
 
+const ENDED = {[RLSession.ENDS.RESTARTED]: "The scope was restarted.", [RLSession.ENDS.RESTARTED_NEW_IMAGE]: RLSession.NEW_IMAGE_TEXT,
+  [RLSession.ENDS.SWITCHED_OFF]: RLSession.SWITCHED_OFF_TEXT};
 const AREA_OPTIONS = {"fpga-b": "fpga_b", drive: "drive"};       // option of a file of its own -> area
 const TEXT = {type: "string"};
 const INSTALL_OPTIONS = {backup: TEXT, unfreeze: {type: "boolean"}, "untested-display": {type: "boolean"}, dry: {type: "boolean"}, ...Object.fromEntries(Object.keys(AREA_OPTIONS).map((name) => [name, TEXT]))};
@@ -84,8 +87,7 @@ async function install(session, options, {backup, files}) {
     throw new RLWire.Failure(`All files are written, but the scope was not restarted, because ${RLSession.AREA_LABEL[missing]} in it is missing or not whole: ` +
       `${RLSession.switchOffClause(missing)}. Take a new backup into another folder and run the same command again with it.`);
   }
-  const ended = end === RLSession.ENDS.SWITCHED_OFF ? RLSession.SWITCHED_OFF_TEXT : "The scope was restarted.";
-  return [`Everything is written and checked. ${ended}`, RLSession.restoreModeHint(written)].filter(Boolean).join("\n");
+  return [`Everything is written and checked. ${ENDED[end]}`, RLSession.restoreModeHint(written, end)].filter(Boolean).join("\n");
 }
 
 /* What an install has written, from the steps its Session tells (`hear`), and what to do when it is stopped there (`sentence`).

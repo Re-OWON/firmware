@@ -29,6 +29,7 @@ from rl_session_rig import (  # noqa: E402
     save, small_install, wrong_byte)
 
 INSTALL_LOG = [("BOOT", "boot"), ("WRITE", "app"), ("WRITE", "fpga_a"), ("WRITE", "drive"), ("OFF", "")]
+UPDATE_LOG = INSTALL_LOG[:-1] + [("RESET", "")]
 FPGA_BLOCK = 0x10000                    # the erase unit of the FPGA flash
 RAM_START = 0x20000000                  # ramloader/src/layout.rs
 # an erase or program inside a COMMIT: the flash holds neither the old bootloader nor the new one
@@ -195,8 +196,8 @@ def test_update_order_on_a_unit_of_ours():
             refused(lambda: core.update(files, False), "FPGA slot B is the frozen fallback", "switch")
             assert core.unit.changes == log == [], log               # nothing written, the bootloader included
             core.update(files, True)
-            assert log == INSTALL_LOG[:2] + [("WRITE", "fpga_b")] + INSTALL_LOG[2:], log
-            assert core.ran("PROOF", "HELLO", "COMMIT", "OFF", "RESET") == [1, 1, 1, 1, 0]
+            assert log == UPDATE_LOG[:2] + [("WRITE", "fpga_b")] + UPDATE_LOG[2:], log
+            assert core.ran("PROOF", "HELLO", "COMMIT", "OFF", "RESET") == [1, 1, 1, 0, 1]
             for area, path in files.items():
                 assert core.unit.bytes_of(area, 0, os.path.getsize(path)) == content(path), area
         upp, app, fpga = make_upp(tmp)
@@ -205,7 +206,7 @@ def test_update_order_on_a_unit_of_ours():
             log = core.port.order
             assert core.uppAreas(upp) == ["app", "fpga_b", "fpga_a"]
             assert len(core.update({"fpga_a": upp, "app": upp, "fpga_b": upp}, False)["written"]) == 3      # slot B without its switch
-            assert log == [INSTALL_LOG[1], ("WRITE", "fpga_b"), INSTALL_LOG[2], INSTALL_LOG[-1]] and core.unit.end == "off", log
+            assert log == [UPDATE_LOG[1], ("WRITE", "fpga_b"), UPDATE_LOG[2], UPDATE_LOG[-1]] and core.unit.end == "reset", log
             assert core.unit.bytes_of("app", 0, len(app)) == app and core.unit.bytes_of("fpga_a", 0, len(fpga)) == fpga
             assert core.unit.bytes_of("fpga_b", 0, 30000) == made_up_fpga(30000, 24)
 
@@ -341,7 +342,7 @@ def test_link_cut_in_an_update_is_picked_up_or_told():
                     core.port.reopen_fails = not comes_back
                     if comes_back:
                         core.update(files, False)
-                        assert core.port.reopened == 1 and core.ran("HELLO", "PROOF", "OFF") == [2, 2, 1]
+                        assert core.port.reopened == 1 and core.ran("HELLO", "PROOF", "RESET") == [2, 2, 1]
                     else:
                         refused(lambda core=core: core.update(files, False), "link to the loader was lost while writing FPGA slot A",
                                 "of 150000 bytes", "Start the same step again", kind="Interrupted")
@@ -484,11 +485,11 @@ def ended(area, data, cut=False):
         return core.ran("OFF", "RESET"), done.get("end"), done["missing"]
 
 
-def test_an_update_that_wrote_slot_a_ends_with_off():
-    """The FPGA loads its image only at power-on; a write that was cut and picked up again counts, too."""
+def test_an_update_of_ours_that_wrote_slot_a_restarts_and_says_that_the_image_is_new():
+    """The app loads slot A at its start, so the user needs no power key; a write that was cut and picked up again counts, too."""
     for cut in (False, True):
         got = ended("fpga_a", made_up_fpga(150000, 41), cut)
-        assert got == ([1, 0], "switched off", None), (cut, got)
+        assert got == ([0, 1], "restarted, new FPGA image", None), (cut, got)
 
 
 def test_an_update_without_slot_a_ends_with_a_restart():
