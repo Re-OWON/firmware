@@ -37,7 +37,7 @@ const ORIGINAL_FIRMWARE = "This scope has the original firmware. The first insta
 const TOO_LOW = "The battery is too low to write flash: leave the scope on the charger, then start the step again.";
 const CHARGE = "The battery was too low to write flash: leave the scope connected until it is charged.";
 const NOTHING_WRITTEN = "Nothing was written to the flash.";
-const STALE = "The scope was written after this backup, so it no longer shows the scope as it is: take a new backup first.";
+const STALE = "The scope was written after this backup, so the backup no longer shows the scope as it is: take a new backup first.";
 
 const chips = () => Object.fromEntries(CHIPS.map((name) => [name, readFileSync(join(unit.dir, name))]));
 const folder = (name) => Object.assign(new MemDir(), {name});

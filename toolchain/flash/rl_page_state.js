@@ -46,7 +46,7 @@ const CHARGE_FIRST = "The battery was too low to write flash: leave the scope co
 const BACKUP_SENTENCE = {
   none: "Nothing is written before a backup of the scope has been read back from the disk and found equal: take a backup first, or load the folder of an earlier one.",
   saved: "The backup files are saved but not compared with the scope yet: choose the saved files again.",
-  stale: "The scope was written after this backup, so it no longer shows the scope as it is: take a new backup first.",
+  stale: "The scope was written after this backup, so the backup no longer shows the scope as it is: take a new backup first.",
 };
 const CONFIRM_RISK = "Confirm first that you know the risk of writing the bootloader.";
 // The way back to the original firmware (rl_restore.js): the page's words for how it goes on, and the next step while it is begun.
