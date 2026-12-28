@@ -279,6 +279,35 @@ fn a_partly_covered_drive_sector_keeps_its_old_bytes() {
     assert!(eng.device_mut().ops.is_empty(), "an equal drive part touched flash");
 }
 
+/// The read-back of the stream ends before the kept bytes, so they are compared on their own.
+#[test]
+fn a_kept_drive_byte_that_does_not_land_is_a_flash_fault() {
+    let mut eng = ready();
+    let old = vec![0x5A; layout::DRIVE_SECTOR as usize];
+    check(&mut eng, Area::Drive, 0, &old, zlib(&old)).unwrap();
+    write(&mut eng, Area::Drive, 0, &old, zlib(&old)).unwrap();
+    let part = pattern(904);
+    let sector = areas::geometry(Area::Drive).start;
+    check(&mut eng, Area::Drive, 0, &part, zlib(&part)).unwrap();
+    eng.device_mut().corrupt_addr = Some(sector + 8 * layout::PROGRAM_PAGE);
+    let err = write(&mut eng, Area::Drive, 0, &part, zlib(&part)).unwrap_err();
+    assert_eq!(err, (Reason::FlashFault, sector));
+    assert!(eng.unfinished.contains(Area::Drive));
+}
+
+#[test]
+fn a_drive_write_at_another_sector_than_checked_is_not_checked() {
+    let mut eng = ready();
+    let data = pattern(100);
+    let (sector, crc) = (layout::DRIVE_SECTOR, zlib(&data));
+    for (checked, written) in [(0, sector), (sector, 0)] {
+        check(&mut eng, Area::Drive, checked, &data, crc).unwrap();
+        let err = write(&mut eng, Area::Drive, written, &data, crc).unwrap_err();
+        assert_eq!(err, (Reason::NotChecked, 0), "checked at {checked:#x}");
+        assert!(eng.device_mut().ops.is_empty());
+    }
+}
+
 #[test]
 fn a_drive_stream_inside_a_sector_is_out_of_range() {
     let mut eng = ready();
@@ -369,6 +398,42 @@ fn mark_that_does_not_read_back_is_refused() {
     let err = write(&mut eng, Area::App, 0, &img, crc).unwrap_err();
     assert_eq!(err, (Reason::FlashFault, layout::RECORD));
     assert!(unfinished_app(&mut eng), "area stays unfinished when the mark fails");
+}
+
+/// The read-back of the record would name its first word.
+#[test]
+fn a_record_word_that_cannot_be_programmed_is_a_flash_fault_at_its_address() {
+    for at in [layout::RECORD + 4, layout::RECORD + 8] {
+        let mut eng = ready();
+        let img = app_image(PAGE + 100);
+        let crc = zlib(&img);
+        check(&mut eng, Area::App, 0, &img, crc).unwrap();
+        eng.device_mut().fail_program_addr = Some(at);
+        let err = write(&mut eng, Area::App, 0, &img, crc).unwrap_err();
+        assert_eq!(err, (Reason::FlashFault, at));
+        assert!(!has_op(&mut eng, OpKind::Program, Space::Internal, layout::RECORD), "no magic");
+        assert!(unfinished_app(&mut eng), "{at:#x}");
+    }
+}
+
+/// The header lands with the last operation before the power goes: the read-back alone would pass a
+/// program the chip reports as failed.
+#[test]
+fn an_fpga_header_whose_program_is_reported_as_failed_is_a_flash_fault_though_it_landed() {
+    let img = fpga_image(WINDOW);
+    let crc = zlib(&img);
+    let mut whole = ready();
+    check(&mut whole, Area::FpgaA, 0, &img, crc).unwrap();
+    write(&mut whole, Area::FpgaA, 0, &img, crc).unwrap();
+    let header = whole.device_mut().ops.len() - 1;
+    let mut eng = ready();
+    check(&mut eng, Area::FpgaA, 0, &img, crc).unwrap();
+    eng.device_mut().cut = Some((header, Torn::After));
+    let slot = areas::geometry(Area::FpgaA).start;
+    let err = write(&mut eng, Area::FpgaA, 0, &img, crc).unwrap_err();
+    assert_eq!(err, (Reason::FlashFault, slot));
+    assert!(eng.device_mut().fpga_header_is_image(), "it landed");
+    assert!(eng.unfinished.contains(Area::FpgaA));
 }
 
 #[test]

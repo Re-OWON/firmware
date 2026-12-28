@@ -428,6 +428,16 @@ fn a_lost_boot_piece_goes_on_at_the_offset_the_loader_names() {
 
 /// Between the reply of a COMMIT and its write no request changes what is written.
 #[test]
+fn a_boot_piece_after_another_stream_opened_is_wrong_phase() {
+    let (mut eng, img) = healthy();
+    let next = send(&mut eng, boot_chunk(&img, zlib(&img), 0)).unwrap().next_offset;
+    let files = pattern(100);
+    check(&mut eng, Area::Drive, 0, &files, zlib(&files)).unwrap();
+    let answer = send(&mut eng, boot_chunk(&img, zlib(&img), next as usize));
+    assert_eq!(answer, Err((Reason::WrongPhase, 0)));
+}
+
+#[test]
 fn an_accepted_commit_is_written_whatever_the_host_sends_after_it() {
     let (mut eng, img) = healthy();
     let other = small_app();

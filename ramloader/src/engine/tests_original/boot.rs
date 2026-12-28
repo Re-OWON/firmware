@@ -275,6 +275,35 @@ fn the_original_bootloader_is_not_written_before_a_whole_original_app() {
     );
 }
 
+/// The app was whole when its stream ended; without its vectors there is no start code for page 0.
+#[test]
+fn the_original_bootloader_is_not_written_before_an_app_whose_vectors_are_gone() {
+    let backup = Backup::new();
+    let mut eng = behind_the_app(&backup);
+    let before = below_the_app(&mut eng);
+    let boot = original_boot(&backup.boot);
+    boot.check(&mut eng).unwrap();
+    eng.device_mut().set_up_erased(ORIGINAL_APP_BASE);
+    eng.device_mut().ops.clear();
+    assert_eq!(boot.all(&mut eng, true), Err((Reason::NotReady, 0)));
+    assert!(eng.device_mut().ops.is_empty() && !eng.unfinished.contains(Area::Boot));
+    assert_eq!(below_the_app(&mut eng), before);
+}
+
+/// Our marker goes with page 0: the loader that wrote the new one takes the layout as not ours.
+#[test]
+fn an_app_of_ours_is_read_only_after_the_original_bootloader_in_the_same_loader() {
+    let backup = Backup::new();
+    let mut eng = behind_the_app(&backup);
+    send(&mut eng, &backup.streams()[2..]).unwrap();
+    eng.device_mut().ops.clear();
+    let own = app_image(PAGE);
+    check(&mut eng, Area::App, 0, &own, zlib(&own)).unwrap();
+    let answer = write(&mut eng, Area::App, 0, &own, zlib(&own));
+    assert_eq!(answer.unwrap_err(), (Reason::ReadOnly, 0));
+    assert!(eng.device_mut().ops.is_empty());
+}
+
 #[test]
 fn the_original_bootloader_is_not_written_while_another_area_is_half_written() {
     let backup = Backup::new();
