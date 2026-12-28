@@ -99,7 +99,7 @@ class Refused extends Failure {
 class SessionLost extends Refused {}
 // The link was lost and picking it up again failed, or the loader went silent after its confirmation: what the loader holds is not known.
 class Interrupted extends Failure {}
-// The bootloader is written and confirmed, but the loader refused the restart: a success that needs one action of the user.
+// Every file is written and confirmed, but the loader refused the restart: a success that needs one action of the user.
 class BootWritten extends Failure {}
 
 // ---------------------------------------------------------------- frames

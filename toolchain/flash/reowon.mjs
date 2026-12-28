@@ -63,8 +63,12 @@ async function install(session, options, {backup, files}) {
   const plan = session.planUpdate(files, options.unfreeze);
   await session.link.requirePinnedImage();
   await session.prove(await RLSession.verifyBackup(backup, session.hello, options.backup));
-  await session.update(plan, options.unfreeze, (item) => console.log(
+  const {missing} = await session.update(plan, options.unfreeze, (item) => console.log(
     `Wrote ${item.length} bytes to ${RLSession.AREA_LABEL[item.area]}; the loader confirmed the CRC-32 ${RLWire.hex8(item.crc32)}.`));
+  if (missing !== null) {
+    throw new RLWire.Failure(`All files are written, but the scope was not restarted, because ${RLSession.AREA_LABEL[missing]} in it is missing or not whole: ` +
+      "do not switch it off, take a new backup into another folder and run the same command again with it.");
+  }
   return "All files are written; the scope was restarted.";
 }
 

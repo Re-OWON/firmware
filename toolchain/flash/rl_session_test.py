@@ -65,7 +65,7 @@ const ops = {
   update: (files, unfreeze) => s.update(s.planUpdate(list(files), unfreeze), unfreeze),
   updateUnplanned: (files) => s.update(list(files).map(({area, blob}) => ({area, data: blob}))),
   uppAreas: (path) => S.updateFileAreas(path.split("/").at(-1), read(path)),
-  boot: (path, reset) => s.bootImage(read(path), reset),
+  boot: (path) => s.bootImage(read(path)),
   write: (area, path) => s.writeArea(area, read(path)),
   stream: (command, area, path) => s.stream(command, area, 0, 0, read(path)),
   setInstalled: (value) => { s.installed = value; },
@@ -237,8 +237,8 @@ def first_install(core_dir=HERE):
             assert core.unit.bytes_of(area, 0, os.path.getsize(path)) == content(path), area
         state = core.state()
         assert core.unit.layout() == state["layout"] == "ours" and state["helloLayout"] == "original"      # the table was never asked again
-        assert [(d["area"], d["length"], d["crc32"]) for d in done] == [
-            (area, os.path.getsize(files[area]), zlib.crc32(content(files[area]))) for area in ("boot", "app", "fpga_a", "drive")], done
+        assert [(d["area"], d["length"], d["crc32"]) for d in done["written"]] == [
+            (area, os.path.getsize(files[area]), zlib.crc32(content(files[area]))) for area in ("boot", "app", "fpga_a", "drive")] and done["restarted"], done
 
 
 def test_first_install_on_the_original_firmware():
@@ -249,7 +249,7 @@ def test_the_table_of_hello_alone_would_refuse_the_app_after_the_bootloader():
     with tempfile.TemporaryDirectory() as tmp, Core(M.Unit.small("original")) as core:
         core.proven(os.path.join(tmp, "b"))
         files = save(tmp, boot=boot_blob(5000, 35), app=app_blob(3000, 36), drive=blob(3000, 37))
-        core.boot(files["boot"], False)
+        core.boot(files["boot"])
         state = core.state()
         assert state["access"]["app"] == W.ACCESS_READ_ONLY and state["installed"], state
         core.write("app", files["app"])
@@ -279,7 +279,7 @@ def test_unknown_flash_is_read_only_and_says_so():
     with tempfile.TemporaryDirectory() as tmp, Core(M.Unit.small("unknown")) as core:
         core.backup(os.path.join(tmp, "b"))                                # the backup works on any flash
         files = small_install(tmp, 44)
-        for fn in (lambda: core.plan(files), lambda: core.updateUnplanned(files), lambda: core.boot(files["boot"], True),
+        for fn in (lambda: core.plan(files), lambda: core.updateUnplanned(files), lambda: core.boot(files["boot"]),
                    lambda: core.write("app", files["app"])):
             refused(fn, "neither our bootloader nor the original", "backup", "ask for help")
         assert core.ran("BOOT", "COMMIT", "PROOF", "CHECK") == [0] * 4
@@ -347,12 +347,12 @@ def test_update_order_on_a_unit_of_ours():
             for area, path in files.items():
                 assert core.unit.bytes_of(area, 0, os.path.getsize(path)) == content(path), area
         upp, app, fpga = make_upp(tmp)
-        with Core() as core:                                               # no bootloader: no restart
+        with Core() as core:                                               # no bootloader: a restart all the same
             core.proven(os.path.join(tmp, "b2"))
             log = logged_order(core.port)
             assert core.uppAreas(upp) == ["app", "fpga_a"]
-            assert len(core.update({"fpga_a": upp, "app": upp}, False)) == 2
-            assert log == INSTALL_LOG[1:3] and not core.model.gone, log
+            assert len(core.update({"fpga_a": upp, "app": upp}, False)["written"]) == 2
+            assert log == INSTALL_LOG[1:3] + INSTALL_LOG[-1:] and core.model.gone, log
             assert core.unit.bytes_of("app", 0, len(app)) == app and core.unit.bytes_of("fpga_a", 0, len(fpga.image)) == fpga.image
 
 
@@ -489,7 +489,7 @@ def test_link_cut_in_an_update_is_picked_up_or_told():
                 core.model.on_piece, faults.reopen_fails = half_cut(faults, lambda core=core: core.port), not comes_back
                 if comes_back:
                     core.update(files, False)
-                    assert core.port.reopened == 1 and core.ran("HELLO", "PROOF", "RESET") == [2, 2, 0]
+                    assert core.port.reopened == 1 and core.ran("HELLO", "PROOF", "RESET") == [2, 2, 1]
                 else:
                     refused(lambda core=core: core.update(files, False), "link to the loader was lost while writing FPGA slot A", "of 150000 bytes",
                             "Start the same step again", kind="Interrupted")
@@ -569,7 +569,7 @@ def test_a_slow_proof_and_a_slow_erase_are_waited_for():
 MUTANTS = (
     ("the app before the bootloader", 'INSTALL_ORDER = ["boot", "app",', 'INSTALL_ORDER = ["app", "boot",'),
     ("the drive before the FPGA image", '"fpga_a", "drive"];', '"drive", "fpga_a"];'),
-    ("the restart before the app", "await this.bootImage(item.data, false);", "await this.bootImage(item.data, true);"),
+    ("the restart before the app", "await this.bootImage(item.data);", 'await this.bootImage(item.data); await this.ask("RESET");'),
     ("the proof sent twice", "    let bootWritten = false;\n", "    let bootWritten = false;\n    await this.prove(this.proofCrc);\n"),
 )
 
