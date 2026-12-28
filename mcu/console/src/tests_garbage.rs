@@ -11,13 +11,11 @@ mod garbage;
 /// Command heads and forms of the grammar (the lines tests.rs sends, valid and refused).
 const HEADS: &[&str] = &[
     "ACQ",
-    "ARM",
     "BAT?",
     "BAT FORCE",
     "BL",
     "CRASH?",
     "DECODE?",
-    "DISARM",
     "DMM?",
     "DMMPWR",
     "DMMUI",
@@ -25,7 +23,6 @@ const HEADS: &[&str] = &[
     "FE?",
     "FFT?",
     "FFT",
-    "FLAG?",
     "FOCUS",
     "FPGA?",
     "FRAME?",
@@ -67,9 +64,7 @@ const HEADS: &[&str] = &[
     "RELOAD",
     "RTAKE?",
     "S1CRC?",
-    "S1E",
     "S1ID?",
-    "S1W",
     "SCAL?",
     "SCAL SET",
     "SCPI",
@@ -209,8 +204,8 @@ fn garbage_lines() {
         if let Action::Reply(r) = &a {
             assert!(r.as_bytes().len() <= LINE_CAP, "reply line {} bytes", r.as_bytes().len());
         }
-        if let Action::Flash(FlashCmd::Spi1Write { data, .. }) = &a {
-            assert!((1..=S1W_MAX).contains(&data.decode(&mut [0; S1W_MAX]).len()));
+        if let Action::RamLoad(RamLoadCmd::Write { data, .. }) = &a {
+            assert!((1..=RAMLOADW_MAX).contains(&data.decode(&mut [0; RAMLOADW_MAX]).len()));
         }
         let message = if let Action::Scpi(m) = a { Some(m.to_vec()) } else { None };
         assert_eq!(c.waiting_message(), message.as_deref());

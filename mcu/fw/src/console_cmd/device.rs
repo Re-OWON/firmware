@@ -1,16 +1,12 @@
-//! Console domain handler: device: ARM / REBOOT, status page, DMM link, uptime, the no-kick HANG,
+//! Console domain handler: device: REBOOT, DMM link, uptime, the no-kick HANG,
 //! generator trim, backlight, keypad, battery (cold: mcu/README.md, flash placement). The reply
 //! text is `console::reply::device` (plain values in, text pinned by the host tests there).
 use super::queue_reply;
-use crate::console_cmd::flash::low_battery_reply;
 #[cfg(feature = "debug-cmds")]
 use crate::display;
-use crate::pass::battery::BatterySource;
-use crate::pass::menu_effects::set_update_flag;
 use crate::pass::state::{
     AcqState, FileState, Pass, Pending, PowerState, Store, Time, UiState, UsbState, Work,
 };
-use crate::pass::timers::upgrade_state;
 use crate::{Hw, dmm_link, drive_flash, msc};
 use console::reply::device as reply;
 use console::{DeviceCmd, Line};
@@ -22,7 +18,7 @@ const REBOOT_DELAY_CYCLES: u32 = 50 * crate::clock::CYCLES_PER_MS;
 fn transfer_running(out: &mut Line) {
     out.say(console::reply_lit(console::lit!(b"ERR mass storage transfer in progress")));
 }
-/// Console lines of the device: ARM / REBOOT, status page flag, DMM link, uptime, generator trim
+/// Console lines of the device: REBOOT, DMM link, uptime, generator trim
 /// and registers, backlight, keypad, battery.
 #[inline(never)]
 pub(super) fn console_device(
@@ -36,17 +32,12 @@ pub(super) fn console_device(
     let Pass { now, ms } = t;
     let Work { acq, ui, usb, files, pending } = w;
     match cmd {
-        DeviceCmd::Arm(armed) => arm_reply(out, hw, ui, usb, power.battery_force, armed),
         DeviceCmd::Reboot if usb.disk.busy() => {
             transfer_running(out);
         }
         DeviceCmd::Reboot => {
             pending.reboot_at = Some(now.wrapping_add(REBOOT_DELAY_CYCLES));
             out.say(console::reply_lit(console::lit!(b"REBOOTING")));
-        }
-        DeviceCmd::Flag => {
-            use crate::status_page::{reported_word, word};
-            out.say(reply::flag(reported_word(), word(0), word(3)));
         }
         DeviceCmd::Stat => stat_line(out, hw, &usb.disk, files),
         #[cfg(feature = "debug-cmds")]
@@ -171,27 +162,6 @@ fn stat_line(out: &mut Line, hw: &Hw, disk: &msc::Disk, files: &FileState) {
             table: files.calib.table.name(),
         },
     );
-}
-
-/// `ARM` / `DISARM`: the update flag, then the Upgrade box follows at once.
-fn arm_reply(
-    out: &mut Line,
-    hw: &Hw,
-    ui: &mut UiState,
-    usb: &mut UsbState,
-    battery_force: Option<u32>,
-    armed: bool,
-) {
-    let mut kick = Time::new(hw.clock, &hw.uptime).kick();
-    console_arm(
-        out,
-        &mut usb.disk,
-        armed,
-        &mut kick,
-        BatterySource { adc: &hw.battery, gpiob: &hw.gpiob, force: battery_force },
-    );
-    // the Upgrade box follows a console ARM / DISARM at once
-    ui.menu.set_inputs(ui.menu.inputs().with_upgrade(upgrade_state()));
 }
 
 /// `DMM?`: the link state and the last raw frames.
@@ -385,30 +355,6 @@ pub(crate) fn console_gen(
         Err(app::command::GenError::NoCalibration) => GenOutcome::NoMaster,
         Err(app::command::GenError::OtherImage { id }) => GenOutcome::NotClean { id },
     }));
-}
-
-/// Console `ARM` / `DISARM`. arming is refused below the flash floor (also when unreadable),
-/// nothing written; DISARM is never refused (it only makes the next boot safer). `battery` = the
-/// floor reading's source (read for ARM only).
-// Use: console path.
-#[inline(never)]
-pub(crate) fn console_arm(
-    out: &mut Line,
-    disk: &mut msc::Disk,
-    armed: bool,
-    kick: &mut dyn FnMut(),
-    battery: BatterySource,
-) {
-    if armed {
-        if let Err(low) = app::low_battery::flash_floor(battery.mv()) {
-            return low_battery_reply(out, "", low);
-        }
-    }
-    match set_update_flag(disk, armed, kick) {
-        Ok(()) if armed => out.say(console::reply_lit(console::lit!(b"ARMED"))),
-        Ok(()) => out.say(console::reply_lit(console::lit!(b"DISARMED"))),
-        Err(e) => out.say(console::reply(console::reply::flash::flag_error(e))),
-    }
 }
 
 #[cfg(test)]

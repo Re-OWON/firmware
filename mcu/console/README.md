@@ -41,19 +41,15 @@ Every build (rescue set):
 | Command | What it does | Reply |
 |---|---|---|
 | `ID?` | names the firmware | `ID Re:OWON HDS307S <version>` |
-| `FLAG?` | status page words | `%FLAG` `FLAG <word 2> CRC <word 0> GATE <word 3>` |
 | `STAT?` | mass storage counts since the start, SPI flash, settings store | `device.rs` `stat` |
 | `BAT?` | battery ADC reading; `ext 1` = external power | `%BAT` `BAT mV <n> raw <n> vref <n> (<min>..<max>) vdda <n> ext <0\|1>` or `BAT err <why>` |
 | `UP?` | time since the start, all reset causes joined by `+` (`-` = none), `dbg 1` = a debugger is or was attached since power-on | `UP ms <n> reset <causes> dbg <0\|1>` |
 | `CRASH?` | last crash record (see below); not erased | `CRASH none`, `CRASH panic <hex>..` or `CRASH <kind> [irq <n>] pc <hex> lr <hex> cfsr <hex>` |
-| `ARM`, `DISARM` | sets / clears the update flag: the bootloader flashes `1:/REOWON.UPP` at the next boot; only `ARM` needs the battery floor | `ARMED`, `DISARMED`, `ERR <why>`; `%LOWBAT` `ERR low battery <mV> mV < <floor>` or `ERR battery unreadable` |
 | `REBOOT` | USB detach, system reset | `REBOOTING` or `ERR mass storage transfer in progress` |
 | `FPGA?` | register 0x49 (1 = design up), the loaded image and the expected one; scope functions run only at `match` | `%FPGA` `FPGA 49 <hex> id <hex4> map_rev <n> build <hex4\|-> expect <hex4> <n> <match\|mismatch\|missing> bus <ctl>/<wt> image_kind <hex\|->` |
 | `S1ID?` | JEDEC id of the FPGA configuration flash | `%S1ID` |
 | `RELOAD`, `RELOAD A`, `RELOAD B` | the FPGA loads slot A or slot B (the failsafe copy); ends the held record, the acquisition starts again; the answer comes within `fpgamap::image::RETURN_MS` | `%RELOAD` `RELOAD <A\|B> <image as FPGA?> ACQ <outcome>`, `RELOAD failed no trigger` (nothing loaded), `RELOAD failed no image answers` (FPGA dead until a power cycle), `ERR RELOAD <why>` (nothing done) |
-| `S1CRC? <addr> <len> [<crc>]` | CRC-32 of an SPI1 range, hex numbers; the third number: see below | `%S1CRC` |
-| `S1E <addr>` | erases the 64 KiB block; needs the battery floor and a quiet SPI1 bus | `S1E ok`, `S1E ERR <why>` |
-| `S1W <addr> <hex bytes>` | programs 1 to 128 bytes inside one page of slot A or slot B; needs a quiet SPI1 bus | `S1W ok`, `S1W ERR <why>` |
+| `S1CRC? <addr> <len> [<crc>]` | CRC-32 of an SPI1 range, hex numbers; the third number is checked for its form only | `%S1CRC` |
 | `RAMLOAD <bytes>` | start taking a RAM-loader image of this many bytes into the staging buffer; the acquisition stops while a take runs and its on-screen trace freezes; a take drops after 5 s with no line | `RAMLOAD ok`, `ERR RAMLOAD <why>` |
 | `RAMLOADW <off> <hex bytes>` | the next line of the image: 1 to 128 bytes at byte offset `off` (hex), which must equal the bytes taken so far | `RAMLOADW ok`, `ERR RAMLOADW <why>` (not started, wrong offset, past the end) |
 | `RAMLOADX` | drop the image being taken; the acquisition runs again | `RAMLOADX ok` |
@@ -153,14 +149,6 @@ The CDC transmit queue holds 1024 bytes (`fw/src/cdc_tx.rs`). A console reply li
 next reply that fits is led by the text line `ERR reply lost`: the host that sent many lines without reading knows its
 answers stopped before this one. The line is told once per loss; a terminal that opens (below) starts without it.
 
-## The CRC that ends a slot-A write
-
-`S1CRC? <addr> <len> [<crc>]` (hex) answers the CRC-32 of the SPI1 range, with or without the third number. From the first
-`S1E` of slot A the app refuses the power-off (at most 10 idle minutes for a tool that stopped) and does not reload the FPGA
-by itself. It ends that only when the third number is the CRC the flash has, the range covers every block erased since, and
-slot A has its image header (`mcu/app/src/flashwin.rs`). Without the third number the command only reads. An app that does not
-know it answers `ERR S1CRC? <hex addr> <hex len>`: the flash script of the authors' toolchain then asks again with two numbers.
-
 ## A terminal that opens
 
 When the host sets DTR on the CDC port (`Console::link`, called by `console_dispatch` once per pass) the half line a closed
@@ -171,7 +159,7 @@ only. A bus reset clears DTR, so the next open is again a start. A host that nev
 
 | Build | Feature set | Grammar |
 |---|---|---|
-| rescue | `hds307s-fw --no-default-features` | rescue set only: ID? STAT? FLAG? BAT? UP? CRASH? ARM DISARM REBOOT FPGA? S1ID? S1CRC? S1E S1W RELOAD [A\|B] RAMLOAD RAMLOADW RAMLOADX RAMLOADGO |
+| rescue | `hds307s-fw --no-default-features` | rescue set only: ID? STAT? BAT? UP? CRASH? REBOOT FPGA? S1ID? S1CRC? RELOAD [A\|B] RAMLOAD RAMLOADW RAMLOADX RAMLOADGO |
 | default image | `debug-cmds` (fw default) | every command |
 
 Every debug command stays in the default image. The build without them is for a flash that is short; a debug command then

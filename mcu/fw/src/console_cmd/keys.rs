@@ -5,9 +5,7 @@ use crate::pass::keys::cold::key_press;
 use crate::pass::keys::fft_view_apply;
 use crate::pass::screen::ScanPage;
 use crate::pass::selfcal::{CancelCause, selfcal_cancel};
-use crate::pass::state::{
-    AcqState, FileState, Pass, PowerState, Store, Time, UiState, UsbState, Work,
-};
+use crate::pass::state::{AcqState, FileState, Pass, Store, Time, UiState, UsbState, Work};
 use crate::pass::timers::key_acts;
 use crate::settings_io::SlotOp;
 use crate::{Hw, acquire};
@@ -21,14 +19,7 @@ use ui::screen::{FftShown, LabelInputs, fft_label_of};
 /// Console lines of keys and acquisition control: KEY, KEY HOLD, ACQ, measurements, FFT, setup
 /// query.
 #[inline(never)]
-pub(super) fn console_keys(
-    out: &mut Line,
-    cmd: KeyCmd,
-    hw: &mut Hw,
-    w: &mut Work<'_>,
-    power: &PowerState,
-    t: Pass,
-) {
+pub(super) fn console_keys(out: &mut Line, cmd: KeyCmd, hw: &mut Hw, w: &mut Work<'_>, t: Pass) {
     let Pass { ms, .. } = t;
     let Work { acq, ui, usb, files, .. } = &mut *w;
     match cmd {
@@ -53,7 +44,7 @@ pub(super) fn console_keys(
             if cancelled {
                 out.say(reply::key_cancel(key.name()));
             } else {
-                key_reply(out, hw, w, power, key, acts, ms);
+                key_reply(out, hw, w, key, acts, ms);
             }
         }
         KeyCmd::Acquire(tb) => acquire_reply(out, hw, acq, ui, files, tb),
@@ -148,14 +139,13 @@ fn key_reply(
     out: &mut Line,
     hw: &mut Hw,
     w: &mut Work<'_>,
-    power: &PowerState,
     key: ui::menu::Key,
     acts: bool,
     ms: u32,
 ) {
     // timers: a console key = a panel key, also for the backlight wake (`acts`: key_acts)
     let press = app::keyrep::Press { key, repeat: 0 };
-    let (event, note, exempt, did) = key_press(hw, w, press, acts, power.battery_force, ms);
+    let (event, note, exempt, did) = key_press(hw, w, press, acts, ms);
     w.pending.loop_exempt |= exempt;
     out.say(reply::key(
         key.name(),

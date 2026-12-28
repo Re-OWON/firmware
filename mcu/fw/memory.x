@@ -2,7 +2,7 @@
      0x08000000 up to the FLASH origin  bootloader, never written by the app
      FLASH                              app region; the bootloader erases and writes only here
      0x0807CFF0-0x0807CFFF              the bootloader's app record (magic, length, CRC-32)
-     0x0807D000-0x0807D7FF              status page: upgrade flag (word 2) + bootloader parameters
+     0x0807D000-0x0807D7FF              status page of the bootloader, never written by the app
      0x0807D800-0x0807FFFF              identity + calibration, read only
    The FLASH line is the only place the app base is set. */
 
@@ -123,7 +123,7 @@ SECTIONS
     /* screen dumps, memory dumps, SPI1 bus test, FPGA configuration */
     *(.text.*_7fpgamap5glass5lines* .text.*_7fpgamap5glass10frame_dump*
       .text.*_7fpgamap8take_run11debug_reads* .text.*_7fpgamap7spi1bus*);
-    *(.text.*_3app8flashwin* .text.*_10hds307s_fw11fpga_reload*);
+    *(.text.*_10hds307s_fw11fpga_reload*);
     /* the clock-phase calibration at the start of an acquisition */
     *(.text.*7fpgamap5phase*);
     . = ALIGN(8);

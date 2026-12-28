@@ -324,9 +324,6 @@ pub(crate) fn init_power(slot: &'static mut MaybeUninit<PowerState>) -> &'static
                 battery_force: None,
                 low_battery_off_at: None,
                 auto_off_due: false,
-                // recovery no power key / auto power-off between the first S1E of slot A and the
-                // matching S1CRC?
-                slot_a_window: app::flashwin::SlotAWindow::new(),
             }
         )
     }

@@ -176,7 +176,7 @@ pub(crate) fn console_dispatch(
             }
             #[cfg(feature = "debug-cmds")]
             Action::Keys(c) => {
-                console_keys(&mut out, c, hw, w, power, t);
+                console_keys(&mut out, c, hw, w, t);
             }
             #[cfg(feature = "debug-cmds")]
             Action::Selfcal(c) => console_selfcal(&mut out, c, hw, w.acq, w.ui, w.files, t),
@@ -191,7 +191,7 @@ pub(crate) fn console_dispatch(
             #[cfg(feature = "debug-cmds")]
             Action::Pages(c) => console_pages(&mut out, c, w.acq),
             Action::Flash(c) => {
-                console_flash(&mut out, c, hw, w, power);
+                console_flash(&mut out, c, hw, w);
             }
             #[cfg(feature = "debug-cmds")]
             Action::Scpi(message) => console_scpi(hw, w.acq, w.ui, w.usb, w.files, message, t),

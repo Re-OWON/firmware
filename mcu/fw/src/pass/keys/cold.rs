@@ -16,12 +16,12 @@ pub(crate) fn key_press(
     w: &mut Work<'_>,
     press: app::keyrep::Press,
     acts: bool,
-    battery_force: Option<u32>,
     ms: u32,
 ) -> (ui::menu::Event, KeyNote, bool, app::command::KeyDid) {
     // a press in the pass of a queued menu action (the slot empties later in the pass) only wakes
     let (event, note, did) = if acts && w.ui.act.is_none() {
-        menu_key(hw, w, press, battery_force, ms)
+        let (event, did) = menu_key(hw, w, press, ms);
+        (event, KeyNote::None, did)
     } else {
         (ui::menu::Event::Ignored, KeyNote::Wake, NOT_DID)
     };
@@ -52,19 +52,13 @@ pub(crate) fn key_press(
 /// (mcu/fw/memory.x, runs once per press and repeat) and check 6 of the architecture gate keeps
 /// every main-loop pass_* hot.
 #[inline(never)]
-pub(super) fn keys_press_run(
-    hw: &mut Hw,
-    w: &mut Work<'_>,
-    press: app::keyrep::Press,
-    battery_force: Option<u32>,
-    ms: u32,
-) {
+pub(super) fn keys_press_run(hw: &mut Hw, w: &mut Work<'_>, press: app::keyrep::Press, ms: u32) {
     // a key during a Self-cal run only cancels it (consumed).
     let cause = CancelCause::Key { dma: &mut hw.dma, clock: hw.clock };
     if selfcal_cancel(&mut hw.fpga, w.acq, w.ui, &w.files.saver.saved.selfcal, cause) {
         return;
     }
-    let exempt = key_press(hw, w, press, true, battery_force, ms).2;
+    let exempt = key_press(hw, w, press, true, ms).2;
     w.pending.loop_exempt |= exempt;
 }
 
@@ -87,8 +81,8 @@ pub(super) fn menu_act_run(
     let shot_key = a == ui::menu::Act::SaveImage;
     let a = if shot_key { ui::menu::Act::SaveFile } else { a };
     // a power-off during a FAT/root erase+program loses the volume -> no act that writes the
-    // drive below the flash floor (app::low_battery::flash_floor, BAT FORCE applied). Unlike arm
-    // / S1E an unreadable ADC does not block a save.
+    // drive below the flash floor (app::low_battery::flash_floor, BAT FORCE applied). Unlike
+    // RAMLOADGO an unreadable ADC does not block a save.
     let refusal = app::save_guard::save_refusal(
         a.writes_drive(),
         || hw.battery_source(power.battery_force).mv(),

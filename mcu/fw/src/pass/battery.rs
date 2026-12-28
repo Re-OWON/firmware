@@ -1,9 +1,8 @@
-//! The battery reading source of every battery rule (the update flag and the menu effects:
-//! pass/menu_effects.rs).
+//! The battery reading source of every battery rule.
 use crate::adc;
 
 /// The battery reading of every battery rule (2 s poll + low-battery power-off, Save -> File,
-/// Upgrade arm, S1E): the ADC with the console `BAT FORCE` value applied, so each refusal can be
+/// RAMLOADGO): the ADC with the console `BAT FORCE` value applied, so each refusal can be
 /// tested on the unit. `BAT?` reads the ADC itself (raw diagnosis, force not applied). Passed by
 /// value, not as a closure: two `&dyn Fn` captures at the `menu_key` calls cost ~560 B of the main
 /// loop (fast-flash region).
@@ -17,10 +16,6 @@ pub(crate) struct BatterySource<'a> {
 }
 
 impl BatterySource<'_> {
-    /// The same source with the console's `BAT FORCE` value.
-    pub(crate) fn forced(self, force: Option<u32>) -> Self {
-        Self { force, ..self }
-    }
     /// (mV, external power); None = no ADC reading and no force.
     // Use: 2 s poll, key and console paths.
     #[inline(never)]

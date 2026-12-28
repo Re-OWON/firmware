@@ -22,9 +22,6 @@ fn rescue_set_parses() {
         matches!(line(&mut c, b"ID?"), Action::Reply(l) if l.as_bytes().starts_with(b"ID Re:OWON HDS307S"))
     );
     assert!(matches!(line(&mut c, b"STAT?"), Action::Device(DeviceCmd::Stat)));
-    assert!(matches!(line(&mut c, b"FLAG?"), Action::Device(DeviceCmd::Flag)));
-    assert!(matches!(line(&mut c, b"ARM"), Action::Device(DeviceCmd::Arm(true))));
-    assert!(matches!(line(&mut c, b"DISARM"), Action::Device(DeviceCmd::Arm(false))));
     assert!(matches!(line(&mut c, b"REBOOT"), Action::Device(DeviceCmd::Reboot)));
     assert!(matches!(line(&mut c, b"BAT?"), Action::Device(DeviceCmd::Battery)));
     assert!(matches!(line(&mut c, b"UP?"), Action::Device(DeviceCmd::Uptime)));
@@ -35,13 +32,13 @@ fn rescue_set_parses() {
         line(&mut c, b"S1CRC? 0 100"),
         Action::Flash(FlashCmd::Spi1Crc { addr: 0, len: 0x100, expected: None })
     ));
-    assert!(matches!(line(&mut c, b"S1E 10000"), Action::Flash(FlashCmd::Spi1Erase(0x10000))));
-    // S1W: the address and every data byte reach the command (hex, 2 digits per byte)
-    let Action::Flash(FlashCmd::Spi1Write { addr, data }) = line(&mut c, b"S1W 10 00ff7a") else {
-        panic!("S1W is not a flash write");
+    // RAMLOADW: the offset and every data byte reach the command (hex, 2 digits per byte)
+    let Action::RamLoad(RamLoadCmd::Write { off, data }) = line(&mut c, b"RAMLOADW 10 00ff7a")
+    else {
+        panic!("RAMLOADW is not a loader write");
     };
-    let mut out = [0u8; S1W_MAX];
-    assert_eq!((addr, data.decode(&mut out)), (0x10, &[0x00, 0xff, 0x7a][..]));
+    let mut out = [0u8; RAMLOADW_MAX];
+    assert_eq!((off, data.decode(&mut out)), (0x10, &[0x00, 0xff, 0x7a][..]));
     assert!(matches!(
         line(&mut c, b"RELOAD"),
         Action::Flash(FlashCmd::Reload(fpgamap::image::Target::A))
@@ -59,13 +56,10 @@ fn the_grammar_holds_only_the_rescue_rows() {
     let keys: std::vec::Vec<&[u8]> = parse::grammar_rows().map(|(key, _, _)| key).collect();
     let rescue: [&[u8]; 21] = [
         b"ID?",
-        b"FLAG?",
         b"STAT?",
         b"BAT?",
         b"UP?",
         b"CRASH?",
-        b"ARM",
-        b"DISARM",
         b"REBOOT",
         b"FPGA?",
         b"S1ID?",
@@ -73,8 +67,6 @@ fn the_grammar_holds_only_the_rescue_rows() {
         b"RELOAD A",
         b"RELOAD B",
         b"S1CRC? ",
-        b"S1E ",
-        b"S1W ",
         b"RAMLOADGO",
         b"RAMLOADX",
         b"RAMLOADW ",

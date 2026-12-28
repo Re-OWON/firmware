@@ -36,13 +36,10 @@ fn parse(text: &[u8]) -> Action<'_> {
 }
 
 const RESCUE: &[Taken] = taken! {
-    b"FLAG?" => Device(DeviceCmd::Flag),
     b"STAT?" => Device(DeviceCmd::Stat),
     b"BAT?" => Device(DeviceCmd::Battery),
     b"UP?" => Device(DeviceCmd::Uptime),
     b"CRASH?" => Device(DeviceCmd::Crash),
-    b"ARM" => Device(DeviceCmd::Arm(true)),
-    b"DISARM" => Device(DeviceCmd::Arm(false)),
     b"REBOOT" => Device(DeviceCmd::Reboot),
     b"FPGA?" => Probe(ProbeCmd::FpgaRead),
     b"S1ID?" => Flash(FlashCmd::Spi1Id),
@@ -52,8 +49,6 @@ const RESCUE: &[Taken] = taken! {
     b"S1CRC? 1F000 a0" => Flash(FlashCmd::Spi1Crc { addr: 0x1F000, len: 0xA0, expected: None }),
     b"S1CRC? 0 BEE79 6c3cb26c" =>
         Flash(FlashCmd::Spi1Crc { addr: 0, len: 0xBEE79, expected: Some(0x6C3C_B26C) }),
-    b"S1E 7ff000" => Flash(FlashCmd::Spi1Erase(0x7F_F000)),
-    b"S1W 100 00ffA5" => Flash(FlashCmd::Spi1Write { addr: 0x100, .. }),
     b"RAMLOADGO" => RamLoad(RamLoadCmd::Start),
     b"RAMLOADX" => RamLoad(RamLoadCmd::Cancel),
     b"RAMLOADW 100 00ffA5" => RamLoad(RamLoadCmd::Write { off: 0x100, .. }),
@@ -214,12 +209,6 @@ const RESCUE_REFUSED: &[Refused] = &[
     (b"S1CRC? 0 100 ", b"ERR S1CRC? <hex addr> <hex len> [<hex crc>]"),
     (b"S1CRC? 0 100 1 2", b"ERR S1CRC? <hex addr> <hex len> [<hex crc>]"),
     (b"S1CRC? 0 100 123456789", b"ERR S1CRC? <hex addr> <hex len> [<hex crc>]"),
-    (b"S1E xyz", b"ERR S1E <hex addr>"),
-    (b"S1E ", b"ERR S1E <hex addr>"),
-    (b"S1W 100", b"ERR S1W <hex addr> <2..256 hex digits>"),
-    (b"S1W 100 ", b"ERR S1W <hex addr> <2..256 hex digits>"),
-    (b"S1W 100 123", b"ERR S1W <hex addr> <2..256 hex digits>"),
-    (b"S1W 100 zz", b"ERR S1W <hex addr> <2..256 hex digits>"),
     (b"RAMLOADW 100", b"ERR RAMLOADW <hex offset> <2..256 hex digits>"),
     (b"RAMLOADW 100 123", b"ERR RAMLOADW <hex offset> <2..256 hex digits>"),
     (b"RAMLOAD xyz", b"ERR RAMLOAD <bytes>"),

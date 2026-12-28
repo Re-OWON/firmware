@@ -35,7 +35,7 @@ pub(super) fn console_ram_loader(
             Err(_) => out.say(console::reply_lit(console::lit!(b"ERR RAMLOAD length"))),
         },
         RamLoadCmd::Write { off, data } => {
-            let mut bytes = [0u8; console::S1W_MAX];
+            let mut bytes = [0u8; console::RAMLOADW_MAX];
             let bytes = data.decode(&mut bytes);
             match w.acq.ram_loader.write(off, bytes.len() as u32, t.ms) {
                 // SAFETY of the copy: the tracker took the line, so `off + bytes.len() <= len <=
@@ -89,7 +89,7 @@ fn ram_load_start(out: &mut Line, hw: &mut Hw, w: &mut Work<'_>, power: &mut Pow
                 return;
             }
         };
-    // 3. the battery floor (as S1E: the jump leaves the app, so a weak cell must not brown out)
+    // 3. the battery floor (the jump leaves the app, so a weak cell must not brown out)
     let floor = app::low_battery::flash_floor(
         BatterySource { adc: &hw.battery, gpiob: &hw.gpiob, force: power.battery_force }.mv(),
     );
@@ -174,8 +174,8 @@ mod tests {
     /// `RAMLOAD <len>`; asserts every line is taken. Returns nothing; the staging holds the image.
     fn stage(h: &mut Harness, bytes: &[u8]) {
         assert_eq!(run(h, RamLoadCmd::Begin { len: bytes.len() as u32 }), "RAMLOAD ok");
-        for (i, chunk) in bytes.chunks(console::S1W_MAX).enumerate() {
-            let off = (i * console::S1W_MAX) as u32;
+        for (i, chunk) in bytes.chunks(console::RAMLOADW_MAX).enumerate() {
+            let off = (i * console::RAMLOADW_MAX) as u32;
             let r = write_line(h, off, chunk);
             assert_eq!(r, "RAMLOADW ok", "chunk {i}");
         }
@@ -266,7 +266,7 @@ mod tests {
         stage(&mut h, &crc_bad);
         assert_eq!(run(&mut h, RamLoadCmd::Start), "ERR RAMLOADGO crc");
 
-        // low battery: the ADC is unreadable and no force (the %LOWBAT record, as S1E's refusal)
+        // low battery: the ADC is unreadable and no force (the %LOWBAT record)
         h.s.power.battery_force = None;
         stage(&mut h, &image(256));
         assert_eq!(run(&mut h, RamLoadCmd::Start), "%LOWBAT 9 RAMLOADGO 0 0 0");

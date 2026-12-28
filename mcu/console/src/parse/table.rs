@@ -140,13 +140,10 @@ grammar! {
     rescue {
         // Device
         ID: exact(b"ID?") => Action::Reply(Reply::Id),
-        FLAG: exact(b"FLAG?") => Action::Device(DeviceCmd::Flag),
         STAT: exact(b"STAT?") => Action::Device(DeviceCmd::Stat),
         BAT: exact(b"BAT?") => Action::Device(DeviceCmd::Battery),
         UP: exact(b"UP?") => Action::Device(DeviceCmd::Uptime),
         CRASH: exact(b"CRASH?") => Action::Device(DeviceCmd::Crash),
-        ARM: exact(b"ARM") => Action::Device(DeviceCmd::Arm(true)),
-        DISARM: exact(b"DISARM") => Action::Device(DeviceCmd::Arm(false)),
         REBOOT: exact(b"REBOOT") => Action::Device(DeviceCmd::Reboot),
         // Probe
         FPGA: exact(b"FPGA?") => Action::Probe(ProbeCmd::FpgaRead),
@@ -159,8 +156,6 @@ grammar! {
             let (addr, len, expected) = crc_range(arg)?;
             Action::Flash(FlashCmd::Spi1Crc { addr, len, expected })
         },
-        S1E: rest(b"S1E ", b"ERR S1E <hex addr>") => Action::Flash(FlashCmd::Spi1Erase(hex(arg)?)),
-        S1W: rest(b"S1W ", b"ERR S1W <hex addr> <2..256 hex digits>") => Action::Flash(s1w(arg)?),
         // RAM loader (rescue): take a loader image into the staging buffer, then start it. The
         // exact rows come first; `RAMLOADW `/`RAMLOAD ` need the trailing space, so `RAMLOADGO`
         // and `RAMLOADX` do not match them.
