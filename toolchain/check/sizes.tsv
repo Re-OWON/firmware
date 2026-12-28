@@ -35,7 +35,7 @@ wide	fpga/hds307s/rows_trigser.py	-	2
 wide	fpga/verify/all.sh	-	1
 wide	fpga/verify/chip/flow_build.sh	-	4
 wide	fpga/verify/chip/flow_seed.sh	-	1
-wide	fpga/verify/chip/net_terms_check.py	-	9
+wide	fpga/verify/chip/net_terms_check.py	-	8
 wide	fpga/verify/chip/pll_post.py	-	2
 wide	fpga/verify/chip/pnr.sh	-	17
 wide	fpga/verify/chip/tdc_cells.py	-	1

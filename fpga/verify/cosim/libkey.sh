@@ -20,6 +20,8 @@
 #   COSIM_GXX_FLAGS    extra flags of the harness C++ line (compile and link), appended   (field 6)
 #   CXX                the C++ compiler of model and harness (default g++; CXX=g++ counts as not set)   (field 7)
 #   COSIM_ENV          NAME=value words exported for the whole build, an empty value is exported empty   (field 9)
+#   COSIM_DAMAGE       <register>: the gated model with bit 0 of the next state of that register of the top inverted (vl_gate.py
+#                      --damage), for the proof that a comparison with the plain model sees a wrong gated model; own key, no other form
 #   COSIM_MAKE         NAME=value words on the make command line of the model, where `=` lines of verilated.mk (AR, LINK) beat the environment   (field 10)
 # Tools: a form that needs clang++ / ld.lld (CXX or -fuse-ld=lld) or yosys (CS_GATED) stops with a message naming the missing one.
 # clang++ and ld.lld are looked for in `nix-shell -p clang lld` when not on PATH (a job on the build farm has no such environment); yosys is not
@@ -75,6 +77,10 @@ cosim_prev() {
 }
 VL_BASE_FLAGS="$TIMING -j 8 --default-language 1364-2005 -O3 --x-assign fast --x-initial fast -Wno-fatal -Wno-lint -Wno-style -Wno-UNOPTFLAT -Wno-MULTIDRIVEN -Wno-COMBDLY -Wno-TIMESCALEMOD -Wno-INITIALDLY -CFLAGS -fPIC"
 VL_FLAGS="$VL_BASE_FLAGS ${COSIM_VL_FLAGS:-}"
+case "${COSIM_DAMAGE:+damage} $VL_FLAGS" in
+  damage*CS_GATED*) ;;
+  damage*) echo "libkey.sh: COSIM_DAMAGE needs the gated model, this is the form $COSIM_FORM" >&2; return 1 2> /dev/null || exit 1 ;;
+esac
 GXX=${CXX:-g++}
 GXX_BASE_FLAGS="-O2 -fPIC -shared -std=c++20 -fcoroutines$EXTCLK_DEF"
 GXX_FLAGS="$GXX_BASE_FLAGS ${COSIM_GXX_FLAGS:-}"
@@ -91,6 +97,7 @@ GXX_LIBS="-pthread -latomic"
   [ -z "${VL_EXTRA:-}" ] || echo "VL_EXTRA: $VL_EXTRA"
   # only when set, so the key of a build without them stays the one it had before these two existed
   case "$VL_FLAGS" in *CS_GATED*) cat fpga/verify/cosim/vl_flat.py fpga/verify/cosim/vl_gate.py fpga/verify/cosim/vl_groups.json; ${YOSYS:-yosys} -V ;; esac
+  [ -z "${COSIM_DAMAGE:-}" ] || echo "DAMAGE: $COSIM_DAMAGE"
   [ -z "${COSIM_ENV:-}" ] || echo "ENV: $COSIM_ENV"
   [ -z "${COSIM_MAKE:-}" ] || echo "MAKE: $COSIM_MAKE"
 } | sha256sum | cut -c1-16

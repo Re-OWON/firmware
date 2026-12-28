@@ -16,6 +16,7 @@ run ivl bash $V/ivl_selftest.sh
 run emit_pair_sums bash $V/emit_pair_sums_selftest.sh
 run mboot_log_check bash $V/chip/mboot_log_check_test.sh
 run pad_table python3 $V/chip/pad_table_test.py
+run model_compare python3 -I $V/v3stim/model_compare.py --selftest
 for s in pad_table_check net_terms_check noreg_loads nwe_hold ioclk_kinds; do run $s python3 $V/chip/$s.py --selftest; done
 # the bitstream comparison reads the chip database, which only the build host has
 if ls -d toolchain/ext/prjeagle_db/*/eagle_20 > /dev/null 2>&1; then run bitgen_own_cmp python3 $V/chip/bitgen_own_cmp.py --selftest
