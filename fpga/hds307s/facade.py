@@ -26,9 +26,6 @@ from .noreset import holds, read_under
 # write of seg_sel: the setting has its new value 1 clock after the write, the recorder answers 1
 # clock later. The next bus access is >= WRITE_GAP_MIN away
 SEG_TIME_LOAD = 3
-# Bus timing in numbers: docs/41 section 2
-# address/data are taken 32-40 ns after NWE low, on the edge that raises `wr`
-WR_SAMPLE = 1  # clocks after the filtered NWE fall
 # Settings that keep the reset: a wrong 1 in one of them would start something before the first
 # write (a record, the DAC clock, the XY engine, a pulse on the buzzer, aux switch or backlight pin,
 # the sleep mode of a converter), or the facade compares the next write with it (run, stop_req: the
@@ -96,17 +93,17 @@ class Facade(wiring.Component):
         we_start, _ = strobe("we", ~x.ncs & ~x.nwe)
         rd_start, rd_end = strobe("rd", ~x.ncs & ~x.noe)
 
-        # ---- write capture: address and data sampled WR_SAMPLE clocks after the start, `wr` raised
-        #      on the same edge
-        # (no strobe-end event, so a write does not depend on the NWE width). waddr / wdata stay
-        # until the next write's sample, >= WRITE_GAP_MIN clocks later
-        sample_at = Signal(WR_SAMPLE)
+        # ---- write capture: address and data are taken in the clock after the filtered start of
+        # NWE, 32-40 ns after NWE low (docs/41 section 2), on the edge that raises `wr`. There is no
+        # strobe-end event, so a write does not depend on the NWE width. waddr / wdata stay until
+        # the next write's sample, >= WRITE_GAP_MIN clocks later
+        sample_at = Signal()
         waddr = Signal(8, reset_less=True)
         wdata = Signal(16, reset_less=True)
         holds(waddr, wdata)
         wr = Signal()
-        m.d.sync += [sample_at.eq(Cat(we_start, sample_at[:-1])), wr.eq(sample_at[-1])]
-        with m.If(sample_at[-1]):
+        m.d.sync += [sample_at.eq(we_start), wr.eq(sample_at)]
+        with m.If(sample_at):
             m.d.sync += [waddr.eq(x.addr), wdata.eq(x.d_in)]
         # the one write decode, in two one-hot codes as on the read side: group = address[7:4] with
         # the strobe, low = address[3:0]. A row is the AND of its two bits, so waddr loads the two
