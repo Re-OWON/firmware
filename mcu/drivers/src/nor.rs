@@ -3,7 +3,7 @@
 //! here: 0x9F read ID, 0x03 read, 0x05 read status (WIP = bit 0, WEL = bit 1), 0x06 write enable,
 //! 0x02 page program (256 B); the erase command (0x20 4 KB sector / 0xD8 64 KiB block) is the
 //! caller's. Mode 0, 8 bit, polled; CS is a GPIO driven through the `cs` closure. The drivers keep
-//! their own rules (IDs, address ranges, bus gate, pin borrow, busy timeout, error enum).
+//! their own rules (IDs, address ranges, pin borrow, busy timeout, error enum).
 
 use crate::clock::Clock;
 use core::cell::Cell;

@@ -22,12 +22,12 @@ pub(super) fn console_flash(out: &mut Line, cmd: FlashCmd, hw: &mut Hw, w: &mut 
             out.say(console::reply_lit(console::lit!(b"ERR len > 400000")));
         }
         // a range that ends past the chip would read wrapped or erased bytes: refused, no CRC
-        FlashCmd::Spi1Crc { addr: address, len, .. }
+        FlashCmd::Spi1Crc { addr: address, len }
             if address.checked_add(len).is_none_or(|end| end > fpgamap::image::SPI1_SIZE) =>
         {
             out.say(console::reply_lit(console::lit!(b"ERR end > 200000")));
         }
-        FlashCmd::Spi1Crc { addr: address, len, .. } => {
+        FlashCmd::Spi1Crc { addr: address, len } => {
             pending.loop_exempt = true; // the chunked read holds its pass
             let mut kick = Time::new(hw.clock, &hw.uptime).kick();
             let crc = hw.spi1.read_crc32(&hw.gpiob, address, len, &mut kick);

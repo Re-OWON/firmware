@@ -152,9 +152,9 @@ grammar! {
         RELOAD: exact(b"RELOAD") => Action::Flash(FlashCmd::Reload(Target::A)),
         RELOAD_A: exact(b"RELOAD A") => Action::Flash(FlashCmd::Reload(Target::A)),
         RELOAD_B: exact(b"RELOAD B") => Action::Flash(FlashCmd::Reload(Target::B)),
-        S1CRC: rest(b"S1CRC? ", b"ERR S1CRC? <hex addr> <hex len> [<hex crc>]") => {
-            let (addr, len, expected) = crc_range(arg)?;
-            Action::Flash(FlashCmd::Spi1Crc { addr, len, expected })
+        S1CRC: rest(b"S1CRC? ", b"ERR S1CRC? <hex addr> <hex len>") => {
+            let (addr, len) = crc_range(arg)?;
+            Action::Flash(FlashCmd::Spi1Crc { addr, len })
         },
         // RAM loader (rescue): take a loader image into the staging buffer, then start it. The
         // exact rows come first; `RAMLOADW `/`RAMLOAD ` need the trailing space, so `RAMLOADGO`

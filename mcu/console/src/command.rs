@@ -288,9 +288,8 @@ pub enum FlashCmd {
     SectorRead { sector: u16, page: u8 },
     /// `S1ID?`: JEDEC id of the FPGA configuration flash (SPI1).
     Spi1Id,
-    /// `S1CRC? <addr> <len> [<crc>]`: CRC-32 of an SPI1 range;
-    /// `<crc>` is parsed, no handler reads it.
-    Spi1Crc { addr: u32, len: u32, expected: Option<u32> },
+    /// `S1CRC? <addr> <len>`: CRC-32 of an SPI1 range.
+    Spi1Crc { addr: u32, len: u32 },
     /// `RELOAD [A|B]`: the FPGA loads its image again, from slot A or slot B.
     Reload(fpgamap::image::Target),
 }

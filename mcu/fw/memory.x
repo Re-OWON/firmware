@@ -120,9 +120,9 @@ SECTIONS
     /* texts of the note line and of a file result */
     *(.text.*_10scope_core11file_result*);
     *(.rodata.*_10scope_core11file_result* .rodata.*_2ui4note*);
-    /* screen dumps, memory dumps, SPI1 bus test, FPGA configuration */
+    /* screen dumps, memory dumps, FPGA configuration */
     *(.text.*_7fpgamap5glass5lines* .text.*_7fpgamap5glass10frame_dump*
-      .text.*_7fpgamap8take_run11debug_reads* .text.*_7fpgamap7spi1bus*);
+      .text.*_7fpgamap8take_run11debug_reads*);
     *(.text.*_10hds307s_fw11fpga_reload*);
     /* the clock-phase calibration at the start of an acquisition */
     *(.text.*7fpgamap5phase*);

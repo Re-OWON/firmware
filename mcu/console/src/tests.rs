@@ -804,7 +804,7 @@ fn genz_flash_s1_reload_screen_and_key_words(c: &mut Console, end: u8) {
     assert!(matches!(line(c, b"SLOT", end), Action::Reply(_)), "SLOT retired");
     assert!(matches!(
         line(c, b"S1CRC? 100000 B5425", end),
-        Action::Flash(FlashCmd::Spi1Crc { addr: 0x100000, len: 0xB5425, expected: None })
+        Action::Flash(FlashCmd::Spi1Crc { addr: 0x100000, len: 0xB5425 })
     ));
     assert!(matches!(line(c, b"S1CRC? 100000", end), Action::Reply(_)));
     assert!(matches!(line(c, b"SCREEN 3", end), Action::Screen(ScreenCmd::TestScreen(3))));

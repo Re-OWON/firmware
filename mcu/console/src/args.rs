@@ -92,15 +92,10 @@ impl<'a> Iterator for Words<'a> {
     }
 }
 
-/// `<addr> <len> [<expected CRC>]`: hex numbers separated by one space.
-pub(crate) fn crc_range(s: &[u8]) -> Option<(u32, u32, Option<u32>)> {
+/// `<addr> <len>`: hex numbers separated by one space.
+pub(crate) fn crc_range(s: &[u8]) -> Option<(u32, u32)> {
     let mut words = Words::strict(s);
-    let (addr, len) = (hex(words.next()?)?, hex(words.next()?)?);
-    let expected = match words.tail() {
-        Some(crc) => Some(hex(crc)?),
-        None => None,
-    };
-    Some((addr, len, expected))
+    Some((hex(words.next()?)?, hex(words.tail()?)?))
 }
 
 /// Largest `RISE` / `FALL` the console takes (ns); the screen clamps it to its own limit for the

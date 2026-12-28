@@ -30,7 +30,7 @@ fn rescue_set_parses() {
     assert!(matches!(line(&mut c, b"S1ID?"), Action::Flash(FlashCmd::Spi1Id)));
     assert!(matches!(
         line(&mut c, b"S1CRC? 0 100"),
-        Action::Flash(FlashCmd::Spi1Crc { addr: 0, len: 0x100, expected: None })
+        Action::Flash(FlashCmd::Spi1Crc { addr: 0, len: 0x100 })
     ));
     // RAMLOADW: the offset and every data byte reach the command (hex, 2 digits per byte)
     let Action::RamLoad(RamLoadCmd::Write { off, data }) = line(&mut c, b"RAMLOADW 10 00ff7a")

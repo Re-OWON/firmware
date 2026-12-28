@@ -49,7 +49,7 @@ Every build (rescue set):
 | `FPGA?` | register 0x49 (1 = design up), the loaded image and the expected one; scope functions run only at `match` | `%FPGA` `FPGA 49 <hex> id <hex4> map_rev <n> build <hex4\|-> expect <hex4> <n> <match\|mismatch\|missing> bus <ctl>/<wt> image_kind <hex\|->` |
 | `S1ID?` | JEDEC id of the FPGA configuration flash | `%S1ID` |
 | `RELOAD`, `RELOAD A`, `RELOAD B` | the FPGA loads slot A or slot B (the failsafe copy); ends the held record, the acquisition starts again; the answer comes within `fpgamap::image::RETURN_MS` | `%RELOAD` `RELOAD <A\|B> <image as FPGA?> ACQ <outcome>`, `RELOAD failed no trigger` (nothing loaded), `RELOAD failed no image answers` (FPGA dead until a power cycle), `ERR RELOAD <why>` (nothing done) |
-| `S1CRC? <addr> <len> [<crc>]` | CRC-32 of an SPI1 range, hex numbers; the third number is checked for its form only | `%S1CRC` |
+| `S1CRC? <addr> <len>` | CRC-32 of an SPI1 range, hex numbers | `%S1CRC` |
 | `RAMLOAD <bytes>` | start taking a RAM-loader image of this many bytes into the staging buffer; the acquisition stops while a take runs and its on-screen trace freezes; a take drops after 5 s with no line | `RAMLOAD ok`, `ERR RAMLOAD <why>` |
 | `RAMLOADW <off> <hex bytes>` | the next line of the image: 1 to 128 bytes at byte offset `off` (hex), which must equal the bytes taken so far | `RAMLOADW ok`, `ERR RAMLOADW <why>` (not started, wrong offset, past the end) |
 | `RAMLOADX` | drop the image being taken; the acquisition runs again | `RAMLOADX ok` |
