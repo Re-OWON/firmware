@@ -7,6 +7,8 @@ import os, sys
 sys.path.insert(0, os.getcwd())
 from hds307s import frontend, iface, lowpass
 
+if len(sys.argv) != 2:
+    sys.exit("usage: %s OUTDIR" % sys.argv[0])
 out = sys.argv[1]
 os.makedirs(out, exist_ok=True)
 with open(os.path.join(out, "frontend_n.vh"), "w") as f:

@@ -142,8 +142,9 @@ class FrontEnd(wiring.Component):
         return sample_d
 
     def high_resolution(self, m, sample_in, count, elem_end, cut, log2_next, window_mask):
-        """per group the rounded mean of the last 2^k samples of the element that ends (of all its samples when the
-        interval is shorter), valid in the clock after elem_end like the PEAK min / max; k = 0: the last sample.
+        """per group the rounded mean of the last 2^k samples of the element that ends, valid in the clock after
+        elem_end like the PEAK min / max; k = 0: the last sample. An interval shorter than 2^k samples gives the sum
+        of all its samples / 2^k, which is not their mean: the MCU writes no such k (mcu/fpgamap/src/acq.rs, HiRes).
         sample_in: the value the sample register takes; log2_next: k of the next element; window_mask: 2^k - 1
         cut: this elem_end comes from a restart, count is not 0"""
         log2_current = Signal(4, name="mean_log2")
@@ -281,8 +282,8 @@ class FrontEnd(wiring.Component):
             low[g], high[g] = Signal(signed(8), name=f"low_{g}"), Signal(signed(8), name=f"high_{g}")
             s = sample_peak[g]
             # signed 8-bit compares on carry chains (as LUT logic: 6 LUT levels)
-            below = s.as_signed() < acc_low
-            above = acc_high < s.as_signed()
+            below = s < acc_low
+            above = acc_high < s
             m.d.comb += [
                 low[g].eq(Mux(first | below, s, acc_low)),
                 high[g].eq(Mux(first | above, s, acc_high)),
