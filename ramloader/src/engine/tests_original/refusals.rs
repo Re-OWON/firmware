@@ -5,6 +5,7 @@ use super::boot::{Backup, original_boot, send};
 use super::*;
 use crate::areas;
 use crate::engine::{TRIES, WINDOW};
+use crate::fpga_image::{HELD_AT, HELD_LEN};
 
 const DONE: Answer = Ok(Stage::Done);
 
@@ -169,9 +170,9 @@ fn a_read_back_that_differs_writes_no_mark_of_any_stream() {
         assert!(eng.unfinished.contains(sent.area), "stream {nr}");
         match sent.area {
             Area::FpgaA => {
-                let mut header = [0; 32];
-                eng.device_mut().read(Space::Spi1, slot, &mut header).unwrap();
-                assert_eq!(header, [0xFF; 32]);
+                let mut held = [0; HELD_LEN];
+                eng.device_mut().read(Space::Spi1, slot + HELD_AT as u32, &mut held).unwrap();
+                assert_eq!(held, [0xFF; HELD_LEN]);
             }
             Area::App => assert_eq!(internal(&mut eng, ORIGINAL_APP_BASE, 8), [0xFF; 8]),
             _ => assert_ne!(internal(&mut eng, FLASH_BASE, 0x800), backup.boot[..0x800]),
@@ -187,10 +188,11 @@ fn a_read_back_that_differs_writes_no_mark_of_any_stream() {
 fn a_flash_that_does_not_take_the_first_erase_a_page_or_the_mark_is_a_flash_fault() {
     let backup = Backup::new();
     let slot = areas::geometry(Area::FpgaA).start;
+    let held = slot + HELD_AT as u32;
     let (erase, program) = (true, false);
     for (nr, erases, bad, detail) in [
         (0, erase, slot, slot),
-        (0, program, slot, slot),
+        (0, program, held, held),
         (1, erase, layout::RECORD_PAGE, layout::RECORD_PAGE),
         (1, erase, ORIGINAL_APP_BASE, ORIGINAL_APP_BASE),
         (1, program, ORIGINAL_APP_BASE, ORIGINAL_APP_BASE),

@@ -35,6 +35,7 @@ use crate::areas::{self, Geo};
 use crate::battery::{self as low_battery, Low};
 use crate::crc::Crc;
 use crate::formats::{self, Layout};
+use crate::fpga_image::HELD_LEN;
 use crate::layout::{self, Grant, Rule, Space};
 use crate::protocol::{
     Area, AreaSet, Handler, Hello, JumpRecord, Phase, Range, Reason, Reply, Request, Status,
@@ -50,8 +51,6 @@ const MAX_WINDOWS: usize = (layout::DRIVE_BYTES / WINDOW as u32) as usize;
 const CHUNK: usize = 1024;
 /// Tries per erase and per program before a unit stops the stream.
 const TRIES: u8 = 5;
-/// The header of an FPGA image, written last of block 0.
-const HEADER_BYTES: usize = crate::fpga_image::HEADER_BYTES;
 
 /// Why a request is refused, with the detail of its error reply.
 struct Refuse {
@@ -112,7 +111,7 @@ impl Windows {
 /// 2 KB, the record last), the app of the original layout (pages of 2 KB, its two vector words
 /// last), the original bootloader with all that lies below its app (pages of 2 KB, page 0 last),
 /// the user drive (sectors of 4 KB, no mark) and an FPGA image (64 KB blocks programmed in 4 KB
-/// windows, the block-0 header last).
+/// windows, `HELD_LEN` bytes of its first frame last).
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Shape {
     App,
@@ -173,9 +172,10 @@ struct Stream {
     original: bool,
     /// A WRITE of FPGA_B with the permission to change the slot: the jump record follows it.
     jump_record: bool,
-    /// The first bytes of an FPGA image (block 0), written last; also the APP vectors live here,
-    /// those of an app of the original layout until they are written last.
-    header: [u8; HEADER_BYTES],
+    /// Bytes of the first window that are needed at the end: of an FPGA image the header a CHECK
+    /// judges or the held bytes a WRITE programs last; of an app its vectors, which are written
+    /// last in the original layout.
+    kept: [u8; HELD_LEN],
 }
 
 impl Stream {

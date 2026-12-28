@@ -113,10 +113,10 @@ fn fpga_b_with_the_flag_is_written_at_its_slot_with_the_jump_record_behind_it() 
         assert_eq!(op.space, Space::Spi1, "{op:?}");
         assert!(inside.contains(&op.addr) && op.addr + op.len <= inside.end, "{op:?}");
     }
-    // the mark is the last program in the slot: the header at the start of the slot
+    // the mark is the last program in the slot: the held bytes of its first frame
     let last = ops.last().unwrap();
-    assert_eq!((last.kind, last.addr), (OpKind::Program, slot.start));
-    assert_eq!(last.len as usize, image::HEADER_BYTES);
+    assert_eq!((last.kind, last.addr), (OpKind::Program, slot.start + image::HELD_AT as u32));
+    assert_eq!(last.len as usize, image::HELD_LEN);
     // both blocks were erased, each at its own start
     let erased: Bytes = ops.iter().filter(|op| op.kind == OpKind::Erase).map(|_| 0).collect();
     assert_eq!(erased.len(), 2);
@@ -433,9 +433,9 @@ fn an_fpga_image_without_our_header_is_written_to_slot_a_with_the_original_flag(
     let sent = Sent { writing: true, ..sent };
     assert_eq!(sent.rest(&mut eng, 0).map(|p| p.stage), Ok(Stage::Done));
     assert_eq!(flash_bytes(&mut eng, Space::Spi1, 0, img.len()), img);
-    // the first bytes of the slot are still written last
+    // the held bytes are written last here too
     let last = *eng.device_mut().ops.last().unwrap();
-    assert_eq!((last.space, last.addr), (Space::Spi1, 0));
+    assert_eq!((last.space, last.addr), (Space::Spi1, image::HELD_AT as u32));
 }
 
 #[test]

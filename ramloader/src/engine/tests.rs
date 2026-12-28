@@ -6,7 +6,7 @@
 use super::Engine;
 use super::Memories;
 use super::Scratch;
-use super::double::{Fake, LOADER_IMAGE, Op, OpKind, Torn, zlib};
+use super::double::{FIRST_FRAME, Fake, LOADER_IMAGE, Op, OpKind, Torn, first_frame_crc, zlib};
 use crate::areas;
 use crate::formats;
 use crate::fpga_image as image;
@@ -119,12 +119,20 @@ pub(super) fn app_image(len: u32) -> Bytes {
     img
 }
 
-/// A valid FPGA image of `len` bytes (the header passes `is_own_image`).
+/// Put the right CRC behind the first frame of an FPGA image.
+fn seal_first_frame(img: &mut [u8]) {
+    let end = FIRST_FRAME.end;
+    let crc = first_frame_crc(img);
+    img[end..end + 2].copy_from_slice(&crc);
+}
+
+/// A valid FPGA image of `len` bytes: the header passes `is_own_image`, the first frame its CRC.
 pub(super) fn fpga_image(len: u32) -> Bytes {
     let mut img = pattern(len);
     img[0x20..0x24].copy_from_slice(&[0xCC, 0x55, 0xAA, 0x33]);
     img[0x38..0x3C].copy_from_slice(&[0xC3, 0, 0, 6]);
     img[0x3F] |= 1;
+    seal_first_frame(&mut img);
     img
 }
 
@@ -164,7 +172,7 @@ fn app_mark_erased_first_and_written_last() {
 }
 
 #[test]
-fn fpga_block0_erased_first_header_last() {
+fn fpga_block0_is_erased_first_then_page_0_is_written_and_the_held_bytes_last() {
     let mut eng = ready();
     let img = fpga_image(3 * WINDOW);
     let crc = zlib(&img);
@@ -173,10 +181,10 @@ fn fpga_block0_erased_first_header_last() {
     let ops = &eng.device_mut().ops;
     let first = ops.first().unwrap();
     assert!(first.kind == OpKind::Erase && first.space == Space::Spi1 && first.addr == 0);
-    let last = ops.last().unwrap();
-    assert!(
-        last.kind == OpKind::Program && last.addr == 0 && last.len == image::HEADER_BYTES as u32
-    );
+    let program = |addr, len| Op { kind: OpKind::Program, space: Space::Spi1, addr, len };
+    assert_eq!(ops[1], program(0, image::PAGE), "the preamble directly after the erase");
+    let held = program(image::HELD_AT as u32, image::HELD_LEN as u32);
+    assert_eq!(ops.last(), Some(&held));
 }
 
 // --- an equal image writes nothing --------------------------------------------------------------
@@ -364,7 +372,7 @@ fn fpga_image_shorter_than_a_block_still_writes() {
     let crc = zlib(&img);
     check(&mut eng, Area::FpgaA, 0, &img, crc).unwrap();
     assert_eq!(write(&mut eng, Area::FpgaA, 0, &img, crc).unwrap().stage, Stage::Done);
-    // the whole 64 KB block 0 is erased once, the header written at the start
+    // the whole 64 KB block 0 is erased once, page 0 written at the start
     assert!(has_op(&mut eng, OpKind::Erase, Space::Spi1, 0));
     assert!(has_op(&mut eng, OpKind::Program, Space::Spi1, 0));
 }
@@ -416,23 +424,23 @@ fn a_record_word_that_cannot_be_programmed_is_a_flash_fault_at_its_address() {
     }
 }
 
-/// The header lands with the last operation before the power goes: the read-back alone would pass a
-/// program the chip reports as failed.
+/// The held bytes land with the last operation before the power goes: the read-back alone would
+/// pass a program the chip reports as failed.
 #[test]
-fn an_fpga_header_whose_program_is_reported_as_failed_is_a_flash_fault_though_it_landed() {
+fn held_bytes_whose_program_is_reported_as_failed_are_a_flash_fault_though_they_landed() {
     let img = fpga_image(WINDOW);
     let crc = zlib(&img);
     let mut whole = ready();
     check(&mut whole, Area::FpgaA, 0, &img, crc).unwrap();
     write(&mut whole, Area::FpgaA, 0, &img, crc).unwrap();
-    let header = whole.device_mut().ops.len() - 1;
+    let held = whole.device_mut().ops.len() - 1;
     let mut eng = ready();
     check(&mut eng, Area::FpgaA, 0, &img, crc).unwrap();
-    eng.device_mut().cut = Some((header, Torn::After));
-    let slot = areas::geometry(Area::FpgaA).start;
+    eng.device_mut().cut = Some((held, Torn::After));
+    let held_at = areas::geometry(Area::FpgaA).start + image::HELD_AT as u32;
     let err = write(&mut eng, Area::FpgaA, 0, &img, crc).unwrap_err();
-    assert_eq!(err, (Reason::FlashFault, slot));
-    assert!(eng.device_mut().fpga_header_is_image(), "it landed");
+    assert_eq!(err, (Reason::FlashFault, held_at));
+    assert!(eng.device_mut().fpga_first_frame_is_whole(), "they landed");
     assert!(eng.unfinished.contains(Area::FpgaA));
 }
 
@@ -846,11 +854,13 @@ fn thin_app() -> Bytes {
 /// A thin FPGA_A image inside one 64 KB block: the own-image header and one data word, the rest
 /// erased.
 fn thin_fpga() -> Bytes {
-    let mut img = std::vec![0xFFu8; 512];
+    let mut img = std::vec![0xFFu8; 1024];
     img[0x20..0x24].copy_from_slice(&[0xCC, 0x55, 0xAA, 0x33]);
     img[0x38..0x3C].copy_from_slice(&[0xC3, 0, 0, 6]);
     img[0x3F] |= 1;
     img[0x100..0x104].copy_from_slice(&[9, 8, 7, 6]);
+    img[image::HELD_AT + 0x7C..image::HELD_END].copy_from_slice(&[5, 4, 3, 2]);
+    seal_first_frame(&mut img);
     img
 }
 
@@ -933,7 +943,7 @@ fn a_cut_after_every_app_operation_leaves_no_valid_record_unless_whole() {
 }
 
 #[test]
-fn a_cut_after_every_fpga_a_operation_leaves_no_image_header_unless_whole() {
+fn a_cut_after_every_fpga_a_operation_leaves_a_first_frame_that_fails_unless_whole() {
     let img = thin_fpga();
     let crc = zlib(&img);
     let ops_len = undisturbed_ops(Area::FpgaA, &img, crc);
@@ -945,9 +955,9 @@ fn a_cut_after_every_fpga_a_operation_leaves_no_image_header_unless_whole() {
             check(&mut eng, Area::FpgaA, 0, &img, crc).unwrap();
             eng.device_mut().cut = Some((at, torn));
             let _ = write(&mut eng, Area::FpgaA, 0, &img, crc);
-            // the block-0 header is written last; it is whole only when that program lands in full
+            // the held bytes are written last: the frame is whole only when they land in full
             let whole = at == ops_len - 1 && torn == Torn::After;
-            assert_eq!(eng.device_mut().fpga_header_is_image(), whole, "{tag}: header");
+            assert_eq!(eng.device_mut().fpga_first_frame_is_whole(), whole, "{tag}: first frame");
             assert!(eng.device_mut().ops.iter().all(in_fpga_area), "{tag}: left slot A");
             // a power cut: a fresh session repairs it; the block (the only unit) is re-erased
             let mut eng2 = ready_over(eng.device_mut().persisted());
@@ -957,7 +967,9 @@ fn a_cut_after_every_fpga_a_operation_leaves_no_image_header_unless_whole() {
                 Stage::Done,
                 "{tag}"
             );
-            assert!(eng2.device_mut().fpga_header_is_image(), "{tag}: second run no header");
+            assert!(eng2.device_mut().fpga_first_frame_is_whole(), "{tag}: second run");
+            let erased = has_op(&mut eng2, OpKind::Erase, Space::Spi1, 0);
+            assert_eq!(erased, !whole, "{tag}: a slot that is not the image is written anew");
             assert!(
                 eng2.device_mut().ops.iter().all(in_fpga_area),
                 "{tag}: second run left slot A"
@@ -968,12 +980,12 @@ fn a_cut_after_every_fpga_a_operation_leaves_no_image_header_unless_whole() {
 
 /// Whether the mark of `area` says "a whole image is here", asked from the firmware's own reader.
 fn marked_valid(flash: &Fake, area: Area) -> bool {
-    if area == Area::App { flash.app_valid().is_some() } else { flash.fpga_header_is_image() }
+    if area == Area::App { flash.app_valid().is_some() } else { flash.fpga_first_frame_is_whole() }
 }
 
-/// The usual case: the unit holds an older valid image. The FPGA header carries no CRC, so a cut
-/// that left the old header over new data would be loaded: whatever the cut, a mark that says
-/// "valid" stands on the whole old image or on the whole new one.
+/// The usual case: the unit holds an older valid image. The FPGA would load a slot whose first
+/// frame is right over mixed data behind it: whatever the cut, a mark that says "valid" stands on
+/// the whole old image or on the whole new one.
 #[test]
 fn a_cut_over_an_older_image_never_leaves_a_mark_on_mixed_data() {
     let mut old_app = thin_app();
@@ -984,7 +996,8 @@ fn a_cut_over_an_older_image_never_leaves_a_mark_on_mixed_data() {
     new_fpga.resize(block + 64, 0xFF);
     new_fpga[block..block + 4].copy_from_slice(&[4, 3, 2, 1]);
     let mut old_fpga = new_fpga.clone();
-    old_fpga[0x100..0x104].copy_from_slice(&[7; 4]);
+    old_fpga[0x200..0x204].copy_from_slice(&[7; 4]);
+    seal_first_frame(&mut old_fpga);
     old_fpga[block..block + 4].copy_from_slice(&[5; 4]);
     for (area, old, new) in [(Area::App, old_app, thin_app()), (Area::FpgaA, old_fpga, new_fpga)] {
         let (geo, crc) = (areas::geometry(area), zlib(&new));
@@ -1024,6 +1037,59 @@ fn a_cut_over_an_older_image_never_leaves_a_mark_on_mixed_data() {
         }
         assert!(mixed > 5, "{area:?}: the cuts leave mixed data to judge");
     }
+}
+
+/// A power cut in a WRITE of slot A over another image, `at` = the operation it hits of so many.
+/// The FPGA finds a slot that fails, with a preamble (then it goes on to slot B) or without; the
+/// held bytes are erased. A new install writes the whole image.
+fn slot_a_after_a_cut(at: impl Fn(usize) -> (usize, Torn), preamble: bool) {
+    let new = fpga_image(image::BLOCK + WINDOW);
+    let mut old: Bytes = new.iter().map(|byte| byte ^ 0x55).collect();
+    old[..0x100].copy_from_slice(&new[..0x100]);
+    seal_first_frame(&mut old);
+    let ops = undisturbed_ops(Area::FpgaA, &new, zlib(&new));
+    let mut eng = ready();
+    check(&mut eng, Area::FpgaA, 0, &old, zlib(&old)).unwrap();
+    write(&mut eng, Area::FpgaA, 0, &old, zlib(&old)).unwrap();
+    assert!(eng.device_mut().fpga_first_frame_is_whole(), "the image before");
+
+    let mut eng = ready_over(eng.device_mut().persisted());
+    check(&mut eng, Area::FpgaA, 0, &new, zlib(&new)).unwrap();
+    eng.device_mut().cut = Some(at(ops));
+    assert!(write(&mut eng, Area::FpgaA, 0, &new, zlib(&new)).is_err());
+    let mut flash = eng.device_mut().persisted();
+    assert!(!flash.fpga_first_frame_is_whole());
+    let mut start = [0; image::HELD_END];
+    flash.read(Space::Spi1, 0, &mut start).unwrap();
+    assert_eq!(start[0x20..0x24] == [0xCC, 0x55, 0xAA, 0x33], preamble);
+    assert_eq!(start[image::HELD_AT..], [0xFF; image::HELD_LEN]);
+
+    let mut eng = ready_over(flash);
+    check(&mut eng, Area::FpgaA, 0, &new, zlib(&new)).unwrap();
+    write(&mut eng, Area::FpgaA, 0, &new, zlib(&new)).unwrap();
+    let mut have = std::vec![0; new.len()];
+    eng.device_mut().read(Space::Spi1, 0, &mut have).unwrap();
+    assert!(have == new, "the new install");
+}
+
+#[test]
+fn a_cut_after_the_erase_of_block_0_leaves_slot_a_without_a_preamble() {
+    slot_a_after_a_cut(|_| (0, Torn::After), false);
+}
+
+#[test]
+fn a_cut_after_page_0_leaves_a_slot_a_that_fails_behind_its_preamble() {
+    slot_a_after_a_cut(|_| (1, Torn::After), true);
+}
+
+#[test]
+fn a_cut_in_the_body_leaves_a_slot_a_that_fails_behind_its_preamble() {
+    slot_a_after_a_cut(|ops| (ops / 2, Torn::Half), true);
+}
+
+#[test]
+fn a_cut_before_the_held_bytes_leaves_a_slot_a_that_fails_behind_its_preamble() {
+    slot_a_after_a_cut(|ops| (ops - 1, Torn::Before), true);
 }
 
 // --- a lost link keeps the RAM; STATUS names the unfinished area; the write goes on ---
@@ -1115,9 +1181,9 @@ fn a_lost_link_mid_fpga_a_write_keeps_the_ram_and_status_names_the_area_then_the
         }
         other => panic!("status {other:?}"),
     }
-    assert!(!eng.device_mut().fpga_header_is_image(), "header before the write finished");
+    assert!(!eng.device_mut().fpga_first_frame_is_whole(), "whole before the write finished");
     assert_eq!(write_range(&mut eng, Area::FpgaA, &img, crc, first, img.len()).stage, Stage::Done);
-    assert!(eng.device_mut().fpga_header_is_image(), "no header after the write went on");
+    assert!(eng.device_mut().fpga_first_frame_is_whole(), "not whole after the write went on");
 }
 
 /// The bootloader is whole in these states, so the unit starts again.

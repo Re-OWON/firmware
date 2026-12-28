@@ -55,6 +55,13 @@ pub fn is_jump_record(addr: u32, data: &[u8]) -> bool {
     addr == JUMP_RECORD_AT && data == JUMP_RECORD
 }
 
+/// The bytes a WRITE of a slot programs last, inside the data of the first configuration frame
+/// (0x12C..0x314). Until then the slot has its preamble and a first frame with a wrong CRC, which
+/// sends the FPGA to slot B; a slot without a preamble does not.
+pub const HELD_AT: usize = 0x180;
+pub const HELD_LEN: usize = 0x80;
+pub const HELD_END: usize = HELD_AT + HELD_LEN;
+
 /// The bytes `is_own_image` judges.
 pub const HEADER_BYTES: usize = 0x40;
 

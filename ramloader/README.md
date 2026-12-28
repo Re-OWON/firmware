@@ -176,7 +176,7 @@ The rules:
   flash, so WRITE can skip it.
 - A re-flash of the same image touches no flash: when every unit already equals the flash **and** the
   validity mark is already valid for this very length and CRC (APP, the record's magic, length and CRC;
-  FPGA, the header, which is among the compared bytes), the WRITE erases and programs nothing — not even
+  FPGA, the held bytes, which are among the compared ones), the WRITE erases and programs nothing — not even
   the mark — and answers `done`.
 - Otherwise the old validity mark is erased first of all (the APP record page, FPGA block 0), so a cut can
   never leave an old valid mark over a half-new image; the area enters the `unfinished` set before that
@@ -193,9 +193,14 @@ The rules:
   page or 64 KB block reads `0xFF` when that unit was erased; in an equal FPGA block, which is skipped, it
   keeps its old value. Pages and blocks after it are not touched.
 - After the last unit the whole range is read back and its CRC-32 must equal `total_crc`; only then the
-  validity mark is written last (APP, the record, its magic last; FPGA, the image header of block 0). The
+  validity mark is written last (APP, the record, its magic last; FPGA, the held bytes 0x180..0x1FF of the slot). The
   mark is then read back and confirmed, because `program` does not verify that bytes landed; a mark that
   does not read back is a `FlashFault` and the area stays `unfinished`.
+- The held bytes of an FPGA image lie in the data of its first configuration frame. Block 0 is erased first, its page 0
+  (preamble and header) is programmed directly after that and the rest follows in stream order: so a cut write leaves a
+  slot whose first frame fails its CRC, and the FPGA goes on to slot B, which it does not do from a slot without a
+  preamble. Only a cut between that erase and the program of page 0 leaves such a slot. A valid header therefore does
+  not say that the slot is whole. An FPGA image has at least 0x200 bytes, else `OutOfRange`.
 - An area whose WRITE has erased a unit and whose mark is not yet written is in the `unfinished` set
   (HELLO and STATUS). After a lost link the host reconnects with HELLO, sends PROOF, repeats CHECK (the written units
   now equal the flash and are skipped) and WRITE, which writes only the units still missing and, with them,
@@ -207,7 +212,7 @@ RAM and the confirm-before-erase promise: the loader has one 4 KB block plus the
 drive erase unit (4 KB) and an app page (2 KB) fit, so such a unit is held whole in RAM and compared to
 the flash before its erase. The FPGA erase unit is 64 KB and does not fit; a 64 KB block that CHECK found
 different is erased before all of its new bytes are in hand. The promise there rests not on RAM but on the
-CHECK pass (the whole new image arrived and its CRC matched once), the header-last validity mark (a
+CHECK pass (the whole new image arrived and its CRC matched once), the validity mark written last (a
 part-written slot is never a valid image) and the failsafe slot, and the read-back CRC after the write.
 This is weaker than "the whole unit in RAM before its erase" and is stated so on purpose.
 
@@ -255,7 +260,7 @@ original flag, in this order; each is cut from the backup of that same unit, and
 
 | | stream | area, start, length | written last |
 |---|---|---|---|
-| 1 | image of FPGA slot A | FPGA_A, 0, the whole slot (0xC0000 bytes) as the host sends it; the loader takes any length from 0x40 bytes up to the slot | its first bytes (block 0 is erased first) |
+| 1 | image of FPGA slot A | FPGA_A, 0, the whole slot (0xC0000 bytes) as the host sends it; the loader takes any length from 0x200 bytes up to the slot | its held bytes 0x180..0x1FF (block 0 is erased first) |
 | 2 | app | APP, 0x6800 (= 0x0800C800), up to our record at 0x0807CFF0 | its stack pointer, then its reset vector |
 | 3 | bootloader and all below the app | BOOT, 0, 0xC800 exactly | page 0, its reset vector last |
 
