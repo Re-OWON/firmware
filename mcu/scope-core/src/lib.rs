@@ -1,8 +1,8 @@
 //! Model and pure analysis of the HDS307S app: no bus access, no row address, `no_std`,
 //! host-testable. It reads the generated table `regs` only for the field packers `regs::gen_mode` /
-//! `fe_ch` / `ser_cfg` (mcu_arch check 3) and does not depend on fpgamap, so `Bus` is not in reach.
-//! The bus sequences that drive these models are in fpgamap.
-//! Host tests (cwd `mcu/`): `cargo test -p scope-core --target x86_64-unknown-linux-gnu`.
+//! `fe_ch` / `ser_cfg` (held by the architecture checks) and does not depend on fpgamap, so `Bus`
+//! is not in reach. The bus sequences that drive these models are in fpgamap. Host tests (cwd
+//! `mcu/`): `cargo test -p scope-core --target x86_64-unknown-linux-gnu`.
 #![cfg_attr(not(test), no_std)]
 // Arm DSP intrinsics (fft_mcu::rotate: SMUAD / SMUSDX); the module `core::arch::arm` is gated by
 // the NEON feature.

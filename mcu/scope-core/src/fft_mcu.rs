@@ -1,43 +1,10 @@
-//! MCU run FFT: the spectrum of a held record computed on the MCU in the 16 KB arena (take.rs
+//! MCU run FFT: the spectrum of a held record computed on the MCU in the 16 KB arena (`take.rs`
 //! ARENA_POINTS = 4096 complex points of i16), one compute step per main-loop pass
-//! (`take::Step::Compute`, `take::ComputeStep`s per read).
-//!
-//! Core: 4096-point complex radix-2 DIF FFT, natural order in, bit-reversed out, twiddles from one
-//! Q15 quarter-wave sine table (period 16384, serves 8K, 16K and the 4096-point core by stride),
-//! used as Q31 (q31) in the products. The 12 stages run as two fused passes of six (radix-4 pairs;
-//! 64 = 2^FUSED points each, i32 scratch with FRAC = 8 fraction bits, each twiddle product within 1
-//! scratch LSB = 2^-FRAC of an arena step of exact, Twiddle::mul): pass 1 = stages 0-5 on each
-//! column j + 64 m (the DIF sub-FFTs of the first six stages), stored rounded ONCE to that column's
-//! full i16 range (per-column shift k_j; the read's exponent = max k_j); pass 2 = stages 6-11 on
-//! each row of 64 (each element aligned to the read's exponent at load) and, still in i32, the bin
-//! powers (8K: the real split pairs row b with the row of the conjugate bins), written back into
-//! the bins' own arena slots as monotone u32 pseudo-floats (`pf_enc`, 2^-25 relative). Post folds
-//! them in bin order.
-//! Why i32: an i16 path (block-shifted i16 stages 0-5 + one full-scale i16 store of the output)
-//! loses the 8K FFT's ~90 dB tone-to-floor range: floor bins at -82..-90 dBFS under a -6.6 dBFS
-//! tone came out 0.08 dB high on average, valley columns up to 0.56 dB (12 codes) above an f64
-//! reference. With i32 throughout and no output store the error is at most 2.8 codes (tests
-//! small_tone_floor, ramp_floor_exact).
-//! - 8K (one read): the DMA puts sample 2k / 2k+1 into re / im of point k; pre = window x code >> 8
-//!   (arena = 128 w code); 12 stages; post = bit-reversed read + real split X[k] = E[k] + W_8192^k
-//!   O[k] (bins 0..4095, Nyquist dropped). Each conjugate pair (k, M - k) shares one twiddle
-//!   product T = W_8192^k O in the i32 scratch (`pair_pf`): X[k] = E + T, X[M - k] = conj(E - T),
-//!   within ~2.5 scratch LSB of exact (the FFT need not be bit-exact to a 64-bit pair power).
-//! - 16K (reads 0, 1): read 0 folds z[m] = (w code >> 8)[m] + (w code >> 8)[m + 8192] into the 8K
-//!   layout (`fold2_add`, arena = 128 w code) and runs the 8K real path without its window step:
-//!   X[2k] = Z_8192[k], the even bins. Read 1: the pops accumulate y[m] = sum_q (-j)^q (w code >>
-//!   10)[m + 4096 q] (`dif4_add`, arena = 32 w code); pre = twiddle W_16384^m; 12 stages; post =
-//!   bins 4k + 1 for k < 2048 and the bins 4k + 3 (real record: X[N - n] = conj X[n]), so two reads
-//!   cover the bins.
-//!
-//! Post converts the bins to power codes (1/64 octave of power, 0 = full-scale sine on a bin centre
-//! = 0 dBFS as the float reference model, FLOOR_CODE = its -200 dB floor) and folds them into the
-//! 300 view columns (column c = max of bins ceil(c B / 300) .. ceil((c + 1) B / 300) - 1, as the
-//! reference model) and the peak (bins >= 1). Only the column / peak maxima take a logarithm
-//! (monotone), so post costs one log2 per column per read.
-//! The compute functions carry `#[optimize(speed)]` on the device build (`target_os = "none"`; the
-//! crate builds with opt-level "s", and the attribute is only stable from rustc 1.101, the host
-//! tests also build on older stable).
+//! (`take::Step::Compute`). A 4096-point complex radix-2 DIF FFT in two fused passes of six stages
+//! (i32 scratch, FRAC = 8), then `post`: power codes (1/64 octave of power, 0 = full-scale sine on
+//! a bin centre = 0 dBFS, FLOOR_CODE = -200 dB) folded into the 300 view columns and the peak.
+//! 8K takes one read, 16K two. Stage layout, the 8K real split, the 16K reads and why the
+//! path is i32: `mcu/scope-core/README.md`, section "fft_mcu".
 
 use crate::fft::{Peak, Size, Window};
 use crate::meas_stream::code;
@@ -670,7 +637,8 @@ impl Run {
         };
         // pass 2 left the bin power (8K: |X|^2, 16K: |Z|^2) as a pseudo-float in the bin's own
         // slot; the maxima compare the pseudo-floats themselves (pf_enc is strictly monotone;
-        // decoded once per column / peak, measured: the per-bin u64 decode was most of post).
+        // decoded once per column / peak: a u64 decode of every bin would be most of the post
+        // cost).
         let power = |k: usize| slot_get(&arena[rev(k) ^ slot_flip]);
         // the strongest bin power of the k range, four bins per step
         let strongest = |from: usize, to: usize| {

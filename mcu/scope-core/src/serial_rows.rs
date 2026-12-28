@@ -1,59 +1,10 @@
 //! The serial-trigger row values of a decode setup: from the decode options
 //! (`decode::menu::DecodeOptions`) and the value to trigger on (`SerialValue`), the numbers the
 //! FPGA's serial trigger (type 6) is programmed with: pattern, mask, cfg, bit period and slope.
-//! Pure table work on `decode::menu` + the `decode::patterns` const fns; no bus access (the writes
-//! are the trigger setup's).
-//!
-//! Row layout (the rows are declared in `fpga/hds307s` module `rows_trigser`, row `ser_cfg` and its
-//! neighbours, and generated into `regs`): 0x40-0x43 `ser_pattern` and
-//! 0x44-0x47 `ser_mask` (64 bits each, low word first), 0x48 `ser_cfg` ([5:0] N - 1, [7:6] mode 0
-//! async / 1 I2C / 2 SPI, [8] SPI clock edge (1 = falling), [12:9] idle count K, [14:13] framing 0
-//! plain / 1 CAN / 2 UART byte pair), `trig_time` (0x39 / 0x3A) = the bit period in 8 ns clocks,
-//! 0x3F [2:0] = 6 = serial; N = 2 .. 64. The combinations written here are the ones listed below.
-//!
-//! Bit order: the samples are taken in time order after the start edge; the first sample lands at
-//! pattern bit N - 1, the last at bit 0 (so an MSB-first byte compares as the byte itself). Unused
-//! high bits and masked bits: pattern 0, mask 0.
-//!
-//! What is compared, per protocol (the samples start AT the start edge, so sample 0 is the start
-//! bit / SOF / the first address bit):
-//! - UART: start bit, 7 or 8 data bits LSB first, the parity bit when set, one stop bit (frame F =
-//!   9 .. 11), slope falling; `id` = the data byte (7-bit: the low 7 bits). K = 1 (the stop bit).
-//!   With `data` (byte 2): byte 1 frame + byte 2 frame (N = 2 F), framing UART pair: the engine
-//!   waits after each byte for the next start edge (any gap) and compares the latest two bytes at
-//!   each byte end, so a pair matches anywhere in the data, also inside a back-to-back burst (bytes
-//!   are framed from the first idle gap). Without byte 2 the rows stay the one-frame ones, not a
-//!   pair with byte 2 masked: that would hit one frame late and hold a lone byte until the next
-//!   one.
-//! - LIN: the protected-ID byte (start, 8 bits LSB first, stop; N = 10), `id` = the 6-bit ID,
-//!   parity bits added. The break / sync are not compared (the engine frames single bytes): any
-//!   byte equal to the PID after an idle bit also matches. Always 8 bits no parity (the LIN frame),
-//!   whatever the UART Bits / Parity items say.
-//! - CAN: CAN_H levels (dominant = high), slope rising, framing CAN (the engine starts a frame
-//!   after 6 idle bits, more than the 5 recessive bits stuffing allows inside a frame); `id` = the
-//!   standard or extended ID. The engine removes the stuff bits, the samples are the logical bits:
-//!   standard SOF, ID 11, RTR, IDE = 0, r0, DLC 4 (N = 19), + data byte 1 (N = 27); extended SOF,
-//!   ID 11 (`id` [28:18]), SRR = 1, IDE = 1, ID 18 ([17:0]), RTR (N = 33), + r1, r0, DLC 4, data
-//!   byte 1 (N = 47). r0 / r1 / DLC are masked; RTR is masked without a data byte and compared as 0
-//!   (data frame) with one. Each recessive-to-dominant edge of the frame restarts the bit grid, so
-//!   the clock error is checked at +-3 % (about 5 % ideal).
-//! - I2C: the 7-bit address MSB first, the R/W bit (compared only when `rw` is set) at the clock
-//!   rising edges (N = 8); with `data`: + ACK (masked) + data byte MSB first (N = 17). Start = SDA
-//!   falls while SCL high (slope falling); mode 1, no period, no K. The ACK of the address alone is
-//!   never compared.
-//! - SPI: one 8 bit word on the data lane at the clock edge of the SPI Edge item, in the SPI Order
-//!   item's order. Mode 2, no period, no K. Start = the first such edge after a pause, also inside
-//!   a word. The engine measures the clock itself: a pause is longer than 4 clock periods, the
-//!   decoder's rule (`decode::spi`), or longer than 8.4 ms. After a settings write the 8.4 ms count
-//!   from the write, and alone until two edges have shown the period. Words with shorter pauses
-//!   between them are one burst: only its first word can trigger. A clock below about 120 Hz never
-//!   triggers.
-//! - DMX, Modbus, 1-Wire, NEC: the UART byte rows; `data` / `ext` / `rw` are ignored there and for
-//!   LIN / SPI.
-//!
-//! `source_ch2` is the channel the trigger source is set to: the decode input for the one-lane
-//! protocols, the DATA lane for I2C / SPI (CH2 unless the lanes are swapped; the other channel is
-//! the clock).
+//! Pure table work on `decode::menu` and the `decode::patterns` const fns; no bus access (the
+//! writes are the trigger setup's). The row layout, the bit order and what is compared per
+//! protocol: `mcu/scope-core/README.md`, section "serial_rows". `source_ch2` is the channel the
+//! trigger source is set to.
 use crate::decode::lin::protected_id;
 use crate::decode::menu::{self as menu, DecodeOptions, TriggerProtocol};
 use crate::decode::uart::{Bits, Parity};

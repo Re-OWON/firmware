@@ -169,11 +169,10 @@ impl LevelHistogram {
         let mid = (lo + hi) / 2;
         let need = (self.n / 32).max(1) as u16;
         // mode of each half (ties -> the outer code); a plateau = the mode holds >= `need` samples
-        // AND the mode +- PLATEAU_CODES holds >= 1 / PLATEAU of its half (seen on the
-        // device: coherent sampling, e.g. 12.5 samples per period, fills ~25 codes equally,
-        // each >= n/32, so the bare `need` picked an arbitrary code: unit sine base 0, ramp
-        // top 2; a 'mode >= 4 x mean occupied code' rule lost the device's 10 kHz square top (62 ->
-        // max 65) to its edge / overshoot codes); else the extreme (ramp, sine without
+        // AND the mode +- PLATEAU_CODES holds >= 1 / PLATEAU of its half (coherent
+        // sampling, e.g. 12.5 samples per period, fills ~25 codes equally, each >= n/32, so the
+        // bare `need` would pick an arbitrary code; a 'mode >= 4 x mean occupied code' rule loses
+        // a square's top to its edge / overshoot codes); else the extreme (ramp, sine without
         // plateau)
         let mode = |range: core::ops::RangeInclusive<usize>, outer_hi: bool, extreme: usize| {
             let mut best = extreme;
@@ -247,16 +246,16 @@ impl LevelHistogram {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Thresholds {
     /// The levels between which an edge is timed: 10 % and 90 %, moved out to a whole half code.
-    /// Exact ones would give the same time on a slow edge, as it is seen only where the code
-    /// changes. `Thresholds::scale_swings` makes the time that of 10 % to 90 %.
+    /// Exact ones would give the same time on a slow edge, as the crossing is seen only where the
+    /// code changes. `Thresholds::scale_swings` makes the time that of 10 % to 90 %.
     pub lo10: i16,
     pub mid: i16,
     pub hi90: i16,
     /// Top less base.
     pub amp: i16,
     pub hyst: i16,
-    /// Half width of the line-fit band around mid (>= hyst; measured: amp/20 gave the device's 0.1
-    /// code/step ramp ~120 samples -> 1.08 steps worst period error; amp/8 -> ~310 samples).
+    /// Half width of the line-fit band around mid (>= hyst): amp/20 gives a 0.1 code/step ramp
+    /// ~120 samples and 1.08 steps worst period error; amp/8 would take ~310 samples.
     pub fit: i16,
 }
 

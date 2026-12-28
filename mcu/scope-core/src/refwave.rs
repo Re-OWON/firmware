@@ -1,27 +1,9 @@
 //! Reference waveforms (slots 1 to 4): the FPGA REF layer word of a trace span, the saved slot
 //! record (one 4096 B cluster of SYSTEM/NREF.BIN, crate settings::nref) and the upload into the
-//! FPGA REF RAM.
-//!
-//! FPGA REF layer: 4 slots (span_ptr lanes 3..6) x 300 columns of one
-//! 16-bit word each; the layer holds the signed span words of the live lanes
-//! (`spans::Span::port_word`). A pixel of plot column c, trace row y (+y up, -100..=99) shows the
-//! REF colour when the slot's ref_show bit is set and the column's bottom <= y <= top. A column
-//! without a trace holds the empty span, which never hits; the upload always writes all 300
-//! columns. Below the CH spans, above the graticule; one colour for all slots. Write-only: the MCU
-//! keeps no copy (the file is the copy).
-//!
-//! The saved record keeps its own word, the span biased by 128 (`word`: `top + 128`, `bottom + 128`
-//! as unsigned bytes), so records saved before the layer took signed words still load; `port_word`
-//! converts at the upload (`fpgamap::refwave::upload`).
-//!
-//! Slot record (one cluster, `CLUSTER` bytes; all multi-byte fields LE):
-//! - 0..4 magic "NREF", 4..6 version, 6 source channel (0 = CH1), 7 V/div index (fe range), 8
-//!   time/div index (acq timebase), 9 probe index (menu option: 0 = 1X, 1 = 10X, 2..5 = 1 / 10 /
-//!   100 / 1000 mV/A), 10..610 the 300 column words, 610..614 CRC-32 (IEEE, = crc::crc32) of
-//!   bytes 0..610; the rest of the cluster 0xFF.
-//!
-//! Anything else is a `Stale` slot: no magic (erased, zeroed) = Empty, another version =
-//! OtherFormat, a torn or damaged record = Lost.
+//! FPGA REF RAM. The layer holds 4 slots x 300 columns of one 16-bit signed span word each
+//! (`spans::Span::port_word`) and is write-only: the file is the copy. The saved record keeps the
+//! span biased by 128 (`word`) and `port_word` converts at the upload. Layer drawing rules and the
+//! byte layout of the record: `mcu/scope-core/README.md`, section "refwave".
 
 use crate::fe::{RANGE_MAX, RANGE_MIN};
 use crate::timebase::Tb;

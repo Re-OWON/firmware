@@ -105,12 +105,12 @@ impl TimingResult {
     }
 }
 
-/// Band samples of one edge for a least-squares line fit (measured: the last mid crossing alone
-/// jittered by noise / slope, +-2..8 steps per period on the unit's 1250-step sine / ramp; FPGA
-/// within 1). The episode starts at the last sample on the far side of the fit band (mid -+ fit)
-/// and ends at the first sample beyond its near side (the edge is confirmed earlier at mid +- hyst
-/// and held pending until then). An edge of a cycle that turns back inside the fit band has no such
-/// episode of its own: `Timing::close` takes its interpolated mid crossing.
+/// Band samples of one edge for a least-squares line fit (the last mid crossing alone jitters by
+/// noise / slope, +-2..8 steps per period on a 1250-step sine / ramp). The episode starts at the
+/// last sample on the far side of the fit band (mid -+ fit) and ends at the first sample beyond
+/// its near side (the edge is confirmed earlier at mid +- hyst and held pending until then). An
+/// edge of a cycle that turns back inside the fit band has no such episode of its own:
+/// `Timing::close` takes its interpolated mid crossing.
 #[derive(Clone, Copy, Debug, Default)]
 struct Fit {
     k0: i64,
@@ -2086,8 +2086,8 @@ mod tests {
     }
 
     /// 1250-step sine / ramp of +-62 codes (the unit's 1 kHz at 4K, 0.1-0.3 code/step) + sigma 0.5
-    /// noise (unit GND sigma 0.48/0.55), 40 phases: period within 1 step (measured on the device:
-    /// last mid crossing 2.4-8 steps, amp/20 fit band 1.08).
+    /// noise (unit GND sigma 0.48/0.55), 40 phases: period within 1 step (last mid crossing within
+    /// 2.4-8 steps, amp/20 fit band 1.08).
     #[test]
     fn slow_slope_period_with_noise() {
         for kind in 0..2 {
@@ -2323,13 +2323,13 @@ mod tests {
         text.replace(", no_period: None", "")
     }
 
-    /// Every TimingResult field of fixed sample streams (plain and PEAK-pair mode, chunks 2048
-    /// and 333) equals the Debug text recorded on the Option<i64>-field Timing (f8e5f7ead6, 12-16;
-    /// the guard for a Timing state representation change), except the `rise` and `fall` sums of
-    /// three of the nine streams (the sines of 1250 and 400 steps, the square of 37.3 steps with 9
-    /// codes): those are the sums that `Thresholds::scale_swings` scales (b5f60bc649, 8c9e2e5bfd),
-    /// each recalculated by hand as the recorded sum x its factor (amp 248, 12, 22: 0.98799,
-    /// 0.93999, 0.96667); every other field of every text is still the recorded one.
+    /// Every TimingResult field of fixed sample streams (plain and PEAK-pair mode, chunks 2048 and
+    /// 333) equals the Debug text recorded with `Timing` holding `Option<i64>` fields (the guard
+    /// for a change of the Timing state representation), except the `rise` and `fall` sums of three
+    /// of the nine streams (the sines of 1250 and 400 steps, the square of 37.3 steps with 9
+    /// codes): those are the sums that `Thresholds::scale_swings` scales, each recalculated by hand
+    /// as the recorded sum x its factor (amp 248, 12, 22: 0.98799, 0.93999, 0.96667); every other
+    /// field of every text is still the recorded one.
     #[test]
     #[expect(
         clippy::vec_init_then_push,
@@ -2388,12 +2388,11 @@ mod tests {
         }
     }
 
-    /// Bit-exact guard for speed edits of Levels / Timing: FNV-1a of the Debug results over
-    /// sine / square / noisy / ramp sets in 2048 and odd chunks. GOLDEN = the value of the code of
-    /// 8c9e2e5bfd (`scale_swings`, the 10 % and 90 % levels kept). It was taken again by b5f60bc649
-    /// and by that one: the first value, c4abbc1d583ab0ad, is that of the code before the speed
-    /// edits. One hash says that something changed, not which field: the fields are guarded one
-    /// by one in `timing_result_fields_recorded_on_base_with_scaled_swings`.
+    /// Bit-exact guard for speed edits of Levels / Timing: FNV-1a of the Debug results over sine /
+    /// square / noisy / ramp sets in 2048 and odd chunks. GOLDEN = the value of the code with
+    /// `scale_swings` (the 10 % and 90 % levels kept). One hash says that something changed, not
+    /// which field: the fields are guarded one by one in
+    /// `timing_result_fields_recorded_on_base_with_scaled_swings`.
     #[test]
     fn golden_hash_levels_timing() {
         const GOLDEN: u64 = 0x96b9fa1763ee0e85;

@@ -21,7 +21,7 @@ impl MenuItem {
             }
             MenuItem::Source => f.source = f.source.with_option(o),
             MenuItem::Window => f = f.with_window(WINDOW_MENU[o as usize]), // linear: ref follows
-            // Average = fixed k 3 (alpha 1/8; the menu used to leave k 0 = Normal)
+            // Average = fixed k 3 (alpha 1/8); every other mode takes k 0
             MenuItem::Mode => {
                 f.mode = [Mode::Normal, Mode::Average, Mode::MaxHold][o as usize];
                 f.avg_k = if o == 1 { 3 } else { 0 };

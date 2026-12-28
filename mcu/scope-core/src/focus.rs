@@ -1,5 +1,5 @@
-//! The menu-side model of the panel keys (moved out of `controls`, `ui` sits below the app crate
-//! and needs these): what the arrows act on (Focus, FocusState and its events), the arrow keys, the
+//! The menu-side model of the panel keys (it sits below the app crate because `ui`
+//! needs it): what the arrows act on (Focus, FocusState and its events), the arrow keys, the
 //! acquisition's menu choices, the record depth rules and the held-key step multiplier. The key
 //! policy on top (menu choices / arrows / chords -> Setup) is `app::controls`.
 use crate::acq::Sweep;
@@ -190,8 +190,8 @@ pub const fn fft_depth(size: FftSize) -> Depth {
     }
 }
 
-/// 64K is a one-channel Sample depth (deep-depth review SINGLE over the whole store; a PEAK
-/// record holds at most 32768 samples): allowed only with exactly one channel on and the
+/// 64K is a one-channel Sample depth (SINGLE over the whole store; a PEAK record holds at
+/// most 32768 samples): allowed only with exactly one channel on and the
 /// Acquisition setting `peak` off.
 pub const fn depth_allowed(on: [bool; 2], depth: Depth, peak: bool) -> bool {
     !matches!(depth, Depth::K64) || (on[0] != on[1] && !peak)
