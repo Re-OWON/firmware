@@ -11,8 +11,9 @@ mod commit;
 mod device;
 mod image;
 
-#[cfg(test)]
-mod double;
+#[cfg(not(target_os = "none"))] // host builds: the tests and `ramloader/host`
+#[expect(clippy::new_without_default, reason = "a unit ready for a write is no neutral default")]
+pub mod double;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
