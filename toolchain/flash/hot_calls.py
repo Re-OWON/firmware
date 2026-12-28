@@ -17,6 +17,10 @@ mcu/fw/memory.x between the HOT-ALLOWLIST-BEGIN / -END markers, one demangled na
 `--memx FILE` (stack_frames.sh) FAILs, naming the memory.x line, when the block differs from the walk: a callee that became allowed / slow or
 left the slow zone changes the list, and the list is then re-generated (and reviewed) with the placement change. Comment only: no byte of flash.
 
+Main-loop pass (hot_pass.py, part of the plain run): the same walk from every function that
+main_pass calls. FAIL on a slow function that neither its PASS_EVENT (runs only on an event) nor its
+PASS_SLOW (runs in every pass, known) names, and on a PASS_SLOW entry that no slow function matches any more.
+
 `--same-hot BASE NEW` (exit 1 = a hot function differs) compares the hot sets of two ELFs: see same_hot().
 
 Usage: hot_calls.py <ELF> [--list] [--reachable] [--inline] [--memx FILE [--write]]   (--reachable: every reachable hot-path function, for #[optimize(speed)] picks; --inline: MUST_INLINE helpers called out of line)
@@ -413,14 +417,14 @@ def walk_plain(e, roots):
     return reach(roots, pointer_edges(e), e.name)
 
 
-def reach(roots, edges, name):
+def reach(roots, edges, name, allow=ALLOW):
     """(seen, via): every function reachable from `roots` through edges(a); not below a slow callee
-    (address >= SLOW), nor below an ALLOW function (cold by design wherever it was placed). via[t] = the
-    function that first reached t."""
+    (address >= SLOW), nor below an `allow` function (cold by design wherever it was placed).
+    via[t] = the function that first reached t."""
     seen, via, todo = set(roots), {}, list(roots)
     while todo:
         a = todo.pop()
-        if a >= SLOW or any(re.search(r, name(a)) for r in ALLOW):
+        if a >= SLOW or any(re.search(r, name(a)) for r in allow):
             continue
         for t in edges(a):
             if t not in seen:
@@ -665,11 +669,12 @@ def same_hot_elf_selftest():
 
 
 def main():
+    import hot_pass   # it takes Elf and the walk from this module
     if sys.argv[1:] == ['--selftest']:
         return (names_selftest() | calls_selftest() | roots_selftest() | same_hot_selftest()
-                | same_hot_elf_selftest() | inline_slow_root_selftest())
+                | same_hot_elf_selftest() | inline_slow_root_selftest() | hot_pass.pass_selftest())
     bad = dead_names(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'mcu'),
-                     list(ROOTS) + list(INLINE_ROOTS) + list(MUST_INLINE))
+                     list(ROOTS) + list(INLINE_ROOTS) + [r'main_pass$'] + list(MUST_INLINE))
     for b in bad:
         print('FAIL hot-path pattern names nothing in the source: ' + b)
     if bad or sys.argv[1:] == ['--names']:
@@ -712,7 +717,10 @@ def main():
                          for c in seen if c < SLOW and a in edges(c))
         print('  SLOW 0x%08x %s <- %s' % (a, n[:110], ' | '.join(callers) or '?'))
     print('%s hot-path calls: %d reachable from %d root(s), %d slow (%d allowed)' % ('FAIL' if bad else 'PASS', len(seen), len(roots), bad + allowed, allowed))
-    rc = 1 if bad else 0
+    rc, lines = hot_pass.pass_check(e, '--list' in sys.argv)
+    for l in lines:
+        print(l)
+    rc |= 1 if bad else 0
     if '--memx' in sys.argv:
         rc |= memx_list(sys.argv[sys.argv.index('--memx') + 1], sorted(set(allowed_names)), '--write' in sys.argv)
     return rc

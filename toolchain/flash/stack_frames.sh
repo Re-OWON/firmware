@@ -92,7 +92,8 @@ arm-none-eabi-nm "$ELF" | awk -v min=$STACKMIN '$3=="_stack_end"{e=strtonum("0x"
         ok = (e == 0x20000000 && t > 0 && g >= 32 && tot >= min)
         printf "%s stack: guard base _stack_end 0x%08x + %d B, _stack_start 0x%08x, stack total %d B (limit >= %d B, margin %d B)\n", (ok ? "PASS" : "FAIL"), e, g, t, tot, min, tot - min; exit (ok ? 0 : 1) }' || rc=1
 # Hot path: no slow-flash callee reachable from screen::draw / Sweep::step outside the allow-list
-# + HOT-ALLOWLIST: the memory.x allow-list block must equal the walk
+# + HOT-ALLOWLIST: the memory.x allow-list block must equal the walk; and no unlisted slow callee of
+# the functions of the main-loop pass
 python3 toolchain/flash/hot_calls.py "$ELF" --memx mcu/fw/memory.x || rc=1
 # Memory functions: none reaches itself
 python3 -I toolchain/flash/mem_self_call.py "$ELF" || rc=1
