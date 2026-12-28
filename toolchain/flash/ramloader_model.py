@@ -19,7 +19,7 @@ from ramloader_wire import AREAS, KINDS  # noqa: E402
 
 REASON = {name: code for code, name in W.REASONS.items()}
 NO_DETAIL = 0
-FLOOR_MV = 3500              # ramloader/src/battery.rs FLASH_MIN_READING_MV (ramloader_model_test.py compares)
+FLOOR_MV = 3500              # ramloader/src/battery.rs FLASH_MIN_READING_MV
 SCAN_BYTES_PER_S = 2_000_000
 INTERNAL_BYTES = 0x80000
 OPT_ADDRESS, OPT_BYTES = 0x1FFFF7E0, 48  # ramloader/src/layout.rs OPT: flash size, unique id, option bytes
