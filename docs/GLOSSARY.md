@@ -3,9 +3,9 @@
 Project terms and abbreviations used in this tree, alphabetical. Format: **term** - definition (where it is
 specified). Paths are relative to the root of the tree (the directory that holds `fpga/`, `mcu/` and `docs/`).
 
-**.upp** - an update file on the user drive. `REOWON.UPP` = own format (header, app image, optional FPGA image), installed by
-the own bootloader and built by the package script of the toolchain. `Scope.upp` = the original update file, installed by the
-original bootloader only (docs/17).
+**.upp** - a release file for the PC. `REOWON.UPP` = own format (header, app image, optional FPGA image), read by the PC tool of the
+RAM loader, which writes its parts; nothing on the scope reads it. `Scope.upp` = the original update file, installed by the
+original bootloader only.
 
 **0x53C2 image / interface v2** - the previous block-native register map (image ID 0x53C2); the unit runs it until
 the first interface-v3 flash; frozen as the v2 reference.
@@ -154,7 +154,7 @@ its script (the legalizer) belongs to the build tools.
 **MBOOT / multiboot** - the EG4 reconfiguration from another SPI1 address; triggered by writing 0xD007 to 0xBE (docs/18,
 docs/43).
 
-**MSC** - USB mass storage: the user drive `1:` on SPI0 that receives `REOWON.UPP` (`mcu/fat`).
+**MSC** - USB mass storage: the user drive `1:` on SPI0 while the app runs, for the user's files (`mcu/fat`).
 
 **native record / settings record** - the settings port of a block: the list of its register fields (name, width,
 sign, apply boundary) as the facade hands them over (`regmap_v3.NATIVE`, the block's `<Block>Settings` struct; docs/31 §6).
@@ -238,7 +238,7 @@ torn pair = the two halves read from different moments (docs/46).
 **span** - one (top, bottom) pair per trace column, the unit the compositor draws traces in (docs/39, docs/46 §4
 0x68-0x6A).
 
-**SPI0 / SPI1 flash** - the two external SPI flashes: SPI0 = the user drive `1:` (FAT: REOWON.UPP, screenshots,
+**SPI0 / SPI1 flash** - the two external SPI flashes: SPI0 = the user drive `1:` (FAT: screenshots, recordings,
 settings), SPI1 = the FPGA configuration flash (the one image at offset 0; slot B the failsafe image) (docs/18).
 
 **STA** - static timing analysis; here on the delays decoded from the final bitstream, at a nominal and a conservative

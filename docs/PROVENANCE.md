@@ -101,8 +101,8 @@ Paths are below `mcu/` unless they start with `fpga/` or `docs/`.
 | fact | where |
 |---|---|
 | user drive: partition at sector 63, 1985 sectors of 4096 bytes, 512 root entries, 1979 clusters | `fat/src/lib.rs`; `fat/src/journal.rs`, `VOLUME` |
-| status page: words 0 to 3 hold check and gate values, word 2 is the update flag. The log in words 4 to 511 is ours | `settings/src/upgrade_record.rs`; `fw/src/status_page.rs`, header |
-| where the original bootloader ends and its application begins; the check value of the one bootloader our installer replaces | `boot/src/layout.rs`; `boot/src/original_backup.rs`, `KNOWN` |
+| status page: words 0 to 3 hold check and gate values, word 2 is the update flag; nothing of ours writes it | `ramloader/src/layout.rs`, `STATUS_PAGE` |
+| where the original bootloader ends and its application begins; the check value of the one bootloader our RAM loader replaces and puts back | `ramloader/src/app_start.rs`, `ORIGINAL_APP_BASE`; `ramloader/src/formats.rs`, `is_original` |
 
 ## Formats kept compatible on purpose
 
@@ -123,7 +123,7 @@ We keep these forms so that PC programs made for the original can go on working,
 | calibration file `TABLE.BIN`: its layout is read; the menu action Restore writes it again (default settings of the original firmware, this scope's calibration) | `scope-core/src/fe.rs` and `gen.rs`, `parse`; `settings/src/table.rs`; `settings/src/lib.rs`, `settings/src/tests.rs` |
 | state after "Default Setting" | `fw/src/settings_io.rs`, `defaults` |
 | texts on the screen: reference line, measurement names and values | `ui/src/main_screen.rs`, `ref_info_line`; `ui/src/measure_view.rs`, `line`, `TYPE_NAMES` |
-| original update file `Scope.upp` (title `UpgradePack`, eight key bytes), so that our firmware can be installed on an original unit and the original put back | `boot/src/vendor_package.rs`; `files/src/tests/package.rs` |
+| original update file `Scope.upp` (title `UpgradePack`, eight key bytes): read by a codec of the authors' toolchain, by nothing on the scope | `toolchain/package/upp.py` (not published) |
 
 ## What is our own
 
@@ -131,7 +131,6 @@ We keep these forms so that PC programs made for the original can go on working,
   numbers, such as the ready row 0x49, the backlight 0xAD and the colours from 0xC0, are those of the original.
 - The MCU application and the bootloader, written in Rust. Two parts are other people's open source: the USB driver
   `usbd` is derived from stm32-usbd, and `vendor/usb-device` is the crate of that name with one change.
-- Our update file `REOWON.UPP`, whose name (`fw/src/pass/keys.rs`, `menu_key`; `fw/src/status_page.rs`) and layout
-  (`settings/src/update_file.rs`) are not those of the original.
-- The saved settings `NSETUP.BIN`, the reference waveforms `NREF.BIN` and the update log on the status page.
+- Our release file `REOWON.UPP`, whose name and layout are not those of the original; the PC tool reads it, nothing on the scope does.
+- The saved settings `NSETUP.BIN` and the reference waveforms `NREF.BIN`.
 - Functions the original does not have; `docs/` marks them OWN.

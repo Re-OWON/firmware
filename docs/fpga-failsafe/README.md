@@ -3,7 +3,7 @@
 Category: FPGA failsafe, history. Multiboot basics: `docs/18`.
 
 **This page is history.** It records the glitch method and its unit runs, made for a layout with the vendor's image in slot A
-(never erased) and ours in slot B. That layout is not the one in use: the installer writes our image into slot B first and then
+(never erased) and ours in slot B. That layout is not the one in use: the RAM loader writes our image into slot B first and then
 into slot A (`docs/17` "Install and way back", `docs/INSTALL.md`), so both slots hold our image. The glitch itself and the
 evidence below are valid for the layout in use; the runs below were made with an earlier image of ours, whose ID was 0x53C3
 (today 0x53C4).
