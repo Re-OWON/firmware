@@ -92,6 +92,7 @@ footer { padding-bottom: 2rem; color: var(--muted); font-size: .875rem; }
 <main id="app"><noscript>This page needs JavaScript.</noscript></main>
 <script src="rl_wire.js"></script>
 <script src="rl_session.js"></script>
+<script src="rl_restore.js"></script>
 <script src="rl_start.js"></script>
 <script src="rl_page_start.js"></script>
 <script src="rl_page_state.js"></script>
@@ -120,7 +121,7 @@ const RLPage = (() => {
 
   // The card that holds the next step (a mark on a card, nothing is hidden).
   const CARD_OF = {connect: "connect", startLoader: "connect", loadFiles: "backup", backup: "backup", unknown: "backup", chooseFiles: "install", switch: "install", fixFiles: "install",
-    chooseBoot: "install", confirmBoot: "install", install: "install"};
+    chooseBoot: "install", confirmBoot: "install", install: "install", restoreBackup: "restore", restoreConfirm: "restore", restore: "restore"};
   const BACKUP_TEXT = {none: "No backup yet.", saved: "Saved, but not compared with the scope yet.", proven: "Backup read back from the disk, equal, accepted.",
     stale: "Out of date: the scope was written after this backup."};
   const LINK_TEXT = {none: "Not connected", connected: "Connected", lost: "Link lost", app: "Firmware runs", rescue: "Rescue mode", started: "Loader started"};
@@ -228,6 +229,8 @@ const RLPage = (() => {
   const areaRow = (area, label = AREA_NAME(area), extra = []) =>
     fileRow(area, label, (file) => controller.chooseFile(area, file), () => controller.removeFile(area), extra);
 
+  const RISK_UNDERSTOOD = "I understand that the scope may not start again if this step is interrupted.";
+
   function buildInstall() {
     const unfreeze = el("input", {type: "checkbox", id: "unfreeze", onchange: (e) => controller.setUnfreeze(e.target.checked)});
     const confirm = el("input", {type: "checkbox", id: "confirm-boot", onchange: (e) => controller.setBootConfirmed(e.target.checked)});
@@ -245,14 +248,35 @@ const RLPage = (() => {
       el("p", {class: "muted small", "data-id": "fileProblem"}),
       el("div", {"data-id": "risk", hidden: ""},
         el("p", {}, "The bootloader starts everything else. If the cable or the battery fails while it is written, the scope may not start again."),
-        el("label", {class: "check"}, confirm, el("span", {}, "I understand that the scope may not start again if this step is interrupted."))),
+        el("label", {class: "check"}, confirm, el("span", {}, RISK_UNDERSTOOD))),
       el("div", {class: "row"}, install),
       el("p", {class: "muted small"}, "Calibration data and option bytes are only read, never written.")));
   }
 
+  // The way back: the original backup is chosen here, the backup of the scope as it is now is the one of card 2.
+  function buildRestore() {
+    const confirm = el("input", {type: "checkbox", id: "confirm-restore", onchange: (e) => controller.setRestoreConfirmed(e.target.checked)});
+    const files = el("input", {type: "file", id: "original-files", multiple: "",
+      onchange: (e) => { const list = [...e.target.files]; e.target.value = ""; if (list.length) controller.chooseOriginalFiles(list); }});
+    const remove = gated("removeFile", el("button", {type: "button", class: "quiet", onclick: () => controller.removeOriginal()}, "Remove"), why());
+    remove.setAttribute("aria-label", "Remove: the original backup");
+    ui.restoreConfirm = confirm;
+    return card("restore", 4, "Back to the original firmware", el("div", {},
+      el("p", {}, "This writes the original firmware back from the backup taken before the first install on this scope: FPGA slot A, the app, then the bootloader. " +
+        "The Re:OWON firmware is gone after it. The drive and FPGA slot B are not written."),
+      el("p", {}, "It needs two backups: the one from before the first install, chosen here, and a new one of the scope as it is now, taken in step 2 into another folder."),
+      el("div", {class: "row", "data-id": "originalFolder"},
+        button("Choose the folder of the original backup…", "chooseOriginal", () => pickFolder("read", (dir) => controller.chooseOriginalFolder(dir)), "quiet")),
+      el("div", {class: "row", "data-id": "originalFiles"}, el("label", {for: "original-files"}, "Files of the original backup"), gated("chooseOriginal", files, why())),
+      el("div", {class: "row", "data-id": "originalChosen", hidden: ""}, el("span", {class: "name", "data-id": "originalName"}), remove),
+      el("p", {}, "The bootloader is written last. If the cable or the battery fails while it is written, the scope may not start again."),
+      el("label", {class: "check"}, confirm, el("span", {}, RISK_UNDERSTOOD)),
+      el("div", {class: "row"}, button("Write the original firmware", "restore", () => controller.restoreOriginal(), "danger"))));
+  }
+
   function build(host) {
     ui.rows = {};
-    host.replaceChildren(buildTop(), buildConnect(), buildBackup(), buildInstall(), el("footer", {},
+    host.replaceChildren(buildTop(), buildConnect(), buildBackup(), buildInstall(), buildRestore(), el("footer", {},
       el("p", {}, "This page runs on your computer. It sends nothing anywhere and loads nothing from a server."),
       el("p", {}, "Backups and files stay on your disk. Close this page when you are done.")));
     // the reasons sit beside their controls: move them after the control
@@ -333,6 +357,14 @@ const RLPage = (() => {
     set(text("singleFiles", card), single || ""); show(text("singleFiles", card), !!single);
   }
 
+  function drawRestore(s) {
+    const c = ui.cards.restore, chosen = s.restore.original;
+    show(text("originalFolder", c), !chosen && s.folderSupported); show(text("originalFiles", c), !chosen && !s.folderSupported);
+    show(text("originalChosen", c), !!chosen);
+    set(text("originalName", c), chosen ? `Original backup: ${chosen.name}` : "");
+    ui.restoreConfirm.checked = s.restore.confirmed; ui.restoreConfirm.disabled = !RL.allowedActions(s).setRestoreConfirmed;
+  }
+
   function draw(s) {
     last = s;
     if (!ui.top) return;
@@ -343,7 +375,7 @@ const RLPage = (() => {
       const sentence = allowed[action] || s.busy ? null : RL.blockedBy(s, action);
       set(reason, sentence || "");
     }
-    drawTop(s); drawConnect(s); drawFiles(s);
+    drawTop(s); drawConnect(s); drawFiles(s); drawRestore(s);
     set(text("backup", ui.cards.backup), BACKUP_TEXT[s.backup]);
     show(text("folder", ui.cards.backup), s.folderSupported);
     if (!s.folderSupported || s.backup === "saved") text("nofolder", ui.cards.backup).open = true;

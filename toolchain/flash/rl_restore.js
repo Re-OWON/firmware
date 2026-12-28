@@ -14,8 +14,10 @@ const ORDER = ["fpga_a", "app", "boot"];                  // the loader takes th
 
 const NOT_ORIGINAL = (where, why) => `The backup in ${where} does not hold the original firmware (${why}): name the backup taken before the ` +
   "first install of this scope.";
-const NOT_PRESENT = (where) => `The backup in ${where} is not this scope's flash as it is now: take a new backup into another folder and ` +
-  "name it with --backup.";
+const NOT_PRESENT = (where, how) => `The backup in ${where} is not this scope's flash as it is now: ${how}.`;
+// How the user of the command line tool gives a new backup; a page gives its own words for both.
+const TOOL_NEW_BACKUP = "take a new backup into another folder and name it with --backup";
+const toolAgain = (command) => `take a new backup into another folder and run '${command}' with it`;
 const RECORD_NOTE = (kept) => `The ${ORIGINAL.recordBytes} bytes at 0x0807CFF0 are not restored, they stay erased` +
   (kept ? "; the backup holds other bytes there" : " as they are in the backup");
 
@@ -43,8 +45,9 @@ function streamsOf(original, hello) {
 }
 
 /* Both backups against the unit that answers, the app of the original one against its place, the battery, then the present backup as
-   proof to the loader. Nothing is written here; the answer is the plan of `restore`. */
-async function planRestore(session, original, originalWhere, now, nowWhere) {
+   proof to the loader. Nothing is written here; the answer is the plan of `restore`. `newBackup`: what to do when the present backup is
+   not the unit's, without its full stop. */
+async function planRestore(session, original, originalWhere, now, nowWhere, newBackup = TOOL_NEW_BACKUP) {
   const hello = session.hello;
   await verifyBackup(original, hello, originalWhere);
   const proof = await verifyBackup(now, hello, nowWhere);
@@ -57,7 +60,7 @@ async function planRestore(session, original, originalWhere, now, nowWhere) {
   if (batteryMv < BATTERY_FLOOR_MV) throw new Failure(wire.refusalSentence(REASONS_BY_NAME.BatteryLow, 0, 0));
   await session.link.requirePinnedImage();
   try { await session.prove(proof); } catch (err) {
-    if (err instanceof Refused && REASONS[err.reason] === "CrcMismatch") throw new Failure(NOT_PRESENT(nowWhere));
+    if (err instanceof Refused && REASONS[err.reason] === "CrcMismatch") throw new Failure(NOT_PRESENT(nowWhere, newBackup));
     throw err;
   }
   const record = original["internal.bin"].subarray(ORIGINAL.recordAt, ORIGINAL.recordAt + ORIGINAL.recordBytes);
@@ -84,9 +87,10 @@ async function restore(session, plan, onWritten = () => {}) {
 }
 
 /* What a restore has written, from the steps its Session tells (`hear`), and what to do when it stops there. `command`: the text of the
-   command to run again, with NEW_DIR for the folder of a new backup. */
+   command to run again, with NEW_DIR for the folder of a new backup. `again`: the clause that says how to go on, for a host without a
+   command; it begins "take a new backup into another folder". */
 class RestoreLog {
-  constructor(command) { this.command = command; this.done = []; this.unfinished = null; this.begun = false; this.confirmed = false; }
+  constructor(command, again = toolAgain(command)) { this.again = again; this.done = []; this.unfinished = null; this.begun = false; this.confirmed = false; }
 
   hear({what, area, done, total}) {
     this.begun = true;
@@ -99,7 +103,7 @@ class RestoreLog {
 
   // The state of the unit in one text: what is written, whether it may be switched off, what to run.
   state() {
-    const {done, unfinished} = this, begun = this.confirmed ? "unfinished" : "possibly begun", again = `take a new backup into another folder and run '${this.command}' with it`;
+    const {done, unfinished, again} = this, begun = this.confirmed ? "unfinished" : "possibly begun";
     if (done.length === ORDER.length) return `All three parts are written. ${SWITCH}`;
     if (unfinished === null && !done.length) {
       return `Nothing was written; the scope may be switched off. To restore, ${again.replace("a new backup into another folder", "a backup")}.`;
