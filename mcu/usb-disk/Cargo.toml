@@ -1,0 +1,21 @@
+[package]
+name = "usb-disk"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "The user drive as a USB disk of the PC: SCSI answers, the PC's session, the refusal of writes that would damage SYSTEM/TABLE.BIN or come from a stale mount. no_std"
+
+[dependencies]
+fat = { path = "../fat" }
+usb-device = { workspace = true }
+usbmsc = { path = "../usbmsc", features = ["scsi", "bbb"] }
+
+[dev-dependencies]
+fat = { path = "../fat", features = ["test-support"] }
+
+[features]
+# The parts of `Disk` only host tests use: enable from dev-dependencies only.
+test-support = []
+
+[lints]
+workspace = true

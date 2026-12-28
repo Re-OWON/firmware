@@ -4,7 +4,7 @@ use crate::console_cmd::probe::image_loaded;
 use crate::pass::image::reload_image;
 use crate::pass::state::{AcqState, FileState, Time, UiState, Work};
 use crate::pass::take_run::scan_gate_now;
-use crate::{Hw, acquire, drive_flash, gpio, msc};
+use crate::{Hw, acquire, drive_flash, gpio};
 use console::{FlashCmd, Line};
 
 /// Console lines of the flash chips and the FPGA image: SREAD?, SPI1 id / CRC, RELOAD.
@@ -52,16 +52,20 @@ fn reload_reply(
     files: &mut FileState,
     target: fpgamap::image::Target,
 ) {
+    use fpgamap::image::{Reloaded, Target};
     // the gate first: a refusal writes no register and changes nothing; RELOAD under STOP runs (the
     // reload ends the held record, the restart is running)
     if let Some(busy) = scan_gate_now(app::scangate::ScanEntry::Reload, acq, &mut hw.fpga) {
         return out.say(console::reply::record::err("RELOAD", &super::scan_busy_text(busy)));
     }
-    let (reloaded, outcome) = reload_image(hw, acq, ui, files, target);
-    out.say(console::reply::screen::reload(match reloaded {
-        fpgamap::image::Reloaded::NoTrigger => Err("no trigger"),
-        fpgamap::image::Reloaded::Dead => Err("no image answers"),
-        fpgamap::image::Reloaded::Loaded => Ok((
+    out.say(console::reply::screen::reload(match reload_image(hw, acq, ui, files, target) {
+        None => Err(match target {
+            Target::A => "slot A empty",
+            Target::B => "slot B empty",
+        }),
+        Some((Reloaded::NoTrigger, _)) => Err("no trigger"),
+        Some((Reloaded::Dead, _)) => Err("no image answers"),
+        Some((Reloaded::Loaded, outcome)) => Ok((
             target.name(),
             image_loaded(&fpgamap::image::Loaded::read(&mut hw.fpga)),
             match outcome {
@@ -85,7 +89,7 @@ const _: () = assert!(
 #[inline(never)]
 pub(crate) fn sread_reply(
     out: &mut Line,
-    disk: &mut msc::Disk,
+    disk: &mut usb_disk::Disk,
     flash: Option<&drive_flash::SpiFlash>,
     port: &gpio::PortA,
     sector: u16,

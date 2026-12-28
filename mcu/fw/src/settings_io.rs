@@ -149,7 +149,7 @@ pub struct Saver {
     hold: bool,
     /// ms of the last debounced write (MIN_INTERVAL_MS).
     written_at: Option<u32>,
-    /// msc::Disk::blocks_written as last seen: a host write restarts the debounce.
+    /// usb_disk::Disk::blocks_written as last seen: a host write restarts the debounce.
     host_blocks: u32,
     /// How the last slot change ended in `poll`, until the pass takes it (`take_slot_end`).
     slot_end: Option<SlotEnd>,

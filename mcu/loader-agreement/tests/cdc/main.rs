@@ -2,6 +2,8 @@
 //! serial data, and the same host script on it and on usb-device with usbd-serial.
 
 mod bench;
+#[path = "../client/mod.rs"]
+mod client;
 #[path = "../../../usbd/tests/model/mod.rs"]
 mod model;
 mod scenarios;
@@ -75,6 +77,13 @@ fn every_answer_equals_that_of_usb_device_and_usbd_serial() {
     assert_eq!([5, 6, 7, 8].map(length), [4, 16, 30, 14].map(Ok), "strings 0 to 3");
     assert_eq!(length(10), Err(&Stalled), "an unknown string");
     assert_eq!(new[6].as_ref().unwrap().len(), 3, "a full last packet: a zero-length one follows");
+}
+
+#[test]
+fn the_javascript_client_asks_for_the_vendor_and_product_of_the_loader() {
+    let device = Device::new().control_in(get_descriptor(1, 0, 0, 18)).unwrap().concat();
+    let id = |at: usize| u16::from_le_bytes([device[at], device[at + 1]]);
+    client::assert_entries("rl_wire.js", "USB", [("vendor", id(8)), ("product", id(10))]);
 }
 
 fn a_descriptor_cut_at_a_full_packet_ends_there() {

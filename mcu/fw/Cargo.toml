@@ -7,7 +7,7 @@ publish.workspace = true
 [dependencies]
 console = { path = "../console", default-features = false }   # debug-cmds: hds307s-fw decides (console/Cargo.toml)
 dmm = { path = "../dmm" }
-drivers = { path = "../drivers", features = ["table-guard"] }   # the chip drivers shared with the own bootloader
+drivers = { path = "../drivers", features = ["mass-storage"] }   # the chip drivers shared with the own bootloader
 fat = { path = "../fat" }
 files = { path = "../files" }   # the file-save step machines (CSV), host-tested
 crc32 = { path = "../crc32" }
@@ -27,10 +27,10 @@ usbd-serial = "0.2.2"
 # 4.0.0: handles the Bulk-Only Mass Storage Reset (host-to-device, `control_out`; 3.0.0 had it in `control_in`, never called
 # for it) and does not panic on a short command block (parse_cb); the API is unchanged for us.
 # The crate usbmsc, derived from usbd-storage 4.0.0, adds ScsiCommand::PreventAllowRemoval { prevent } (the stale-mount rule needs the
-# CDB bit; upstream drops it) + the status of a refused WRITE with its last data packet. The bootloader (boot/Cargo.toml) and the usbd
-# tests take the same crate.
+# CDB bit; upstream drops it) + the status of a refused WRITE with its last data packet. The usbd tests take the same
+# crate.
 usbmsc = { path = "../usbmsc", features = ["scsi", "bbb"] }
-sessionguard = { path = "../sessionguard" }   # the stale-mount rule (two flags), host-tested
+usb-disk = { path = "../usb-disk" }   # the user drive as a USB disk of the PC
 scpi = { path = "../scpi" }
 usbtmc = { path = "../usbtmc" }
 memmove = { path = "../memmove" }   # memmove and its ARM ABI names (the strong symbols; fast flash by the module `hot`)
@@ -44,6 +44,7 @@ debug-cmds = ["console/debug-cmds", "app/debug-cmds", "fpgamap/debug-cmds", "ui/
 # FWHOST: host test harness only (console_cmd/host_harness.rs; never in the fw image)
 [target.'cfg(not(target_os = "none"))'.dev-dependencies]
 drivers = { path = "../drivers", features = ["test-support"] }
+usb-disk = { path = "../usb-disk", features = ["test-support"] }
 fpga-model = { path = "../fpga-model" }
 critical-section.workspace = true   # the host test critical section (host_harness.rs; the cortex-m single-core impl is target only)
 

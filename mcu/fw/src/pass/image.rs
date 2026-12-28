@@ -81,9 +81,9 @@ pub(crate) fn lock_poll(
         LockAction::Reload => {
             pending.loop_exempt = true;
             let generator_on = acq.app.gen_settings().on;
-            let (reloaded, _) = reload_image(hw, acq, ui, files, Target::A);
+            let reload = reload_image(hw, acq, ui, files, Target::A);
             // no reload: the next poll reports; no image: the image panel
-            if reloaded == Reloaded::Loaded {
+            if let Some((Reloaded::Loaded, _)) = reload {
                 ui.note.show(ms, Message::FpgaRestarted { generator_was_on: generator_on });
             }
         }

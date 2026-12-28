@@ -7,7 +7,7 @@ use crate::display;
 use crate::pass::state::{
     AcqState, FileState, Pass, Pending, PowerState, Store, Time, UiState, UsbState, Work,
 };
-use crate::{Hw, dmm_link, drive_flash, msc};
+use crate::{Hw, dmm_link, drive_flash};
 use console::reply::device as reply;
 use console::{DeviceCmd, Line};
 
@@ -137,7 +137,7 @@ fn gen_trigger_reply(out: &mut Line, fpga: &mut crate::Fpga, acq: &mut AcqState)
 
 /// The `STAT?` line, from the drive and settings counters.
 #[inline(never)]
-fn stat_line(out: &mut Line, hw: &Hw, disk: &msc::Disk, files: &FileState) {
+fn stat_line(out: &mut Line, hw: &Hw, disk: &usb_disk::Disk, files: &FileState) {
     use reply::{SpiState, Stat, stat};
     let spi = match &hw.flash {
         Ok(chip) => SpiState::Id(chip.id()),

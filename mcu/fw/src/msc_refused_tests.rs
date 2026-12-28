@@ -6,14 +6,15 @@
 use crate::clock;
 use crate::drive_flash::{self, SECTOR_SIZE, SpiFlash};
 use crate::gpio::{self, PortA};
-use crate::msc::{BLOCK_COUNT, Disk, SENSE_LBA_OUT_OF_RANGE, ScsiBbb};
 use crate::msc_tests as tests;
 use crate::usb::host::VARIANT;
 use crate::usbd_model::Handshake;
 use crate::usbd_model::fw::{Bus, Fw, PASS_US, allocator};
+use drivers::usb_drive::UsbDrive;
 use fat::{TableGuard, Volume};
 use usb_device::class::UsbClass;
 use usb_device::device::UsbDeviceState;
+use usb_disk::{BlockDevice, Disk, SENSE_LBA_OUT_OF_RANGE, ScsiBbb};
 use usbmsc::subclass::scsi::Scsi;
 
 /// The drive's two bulk endpoints are index 1 (IN and OUT).
@@ -27,6 +28,8 @@ const STALE: (u8, u8) = (0x06, 0x28);
 const PROTECTED: (u8, u8) = (0x07, 0x27);
 const ABORTED: (u8, u8) = (0x0B, 0x00);
 const INVALID_FIELD: (u8, u8) = (0x05, 0x24);
+const INVALID_OPCODE: (u8, u8) = (0x05, 0x20);
+const NO_MEDIUM: (u8, u8) = (0x02, 0x3A);
 /// SET_CONFIGURATION(1)
 const SET_CONFIGURATION: [u8; 8] = [0x00, 0x09, 1, 0, 0, 0, 0, 0];
 const PACKETS_PER_BLOCK: usize = SECTOR_SIZE / PACKET;
@@ -154,9 +157,10 @@ impl Pc {
         );
         disk.bus_state(state);
         let mut called = false;
+        let mut device = UsbDrive { flash, port, kick: &mut || {} };
         let _ = drive.poll_command(|command| {
             called = true;
-            disk.handle(command, Some(flash), port, &mut || {})
+            disk.handle(command, Some(&mut device))
         });
         if !called || state != UsbDeviceState::Configured {
             disk.abort();
@@ -295,7 +299,7 @@ fn a_write_past_the_end_of_the_drive_ends_with_an_error() {
         let mut pc = Pc::new();
         let data = vec![0x5A; count * SECTOR_SIZE];
         pc.refused(
-            BLOCK_COUNT - count as u32 + 1,
+            UsbDrive::BLOCK_COUNT - count as u32 + 1,
             &data,
             data.len(),
             (SENSE_LBA_OUT_OF_RANGE.key, SENSE_LBA_OUT_OF_RANGE.asc),
@@ -308,7 +312,7 @@ fn a_write_past_the_end_of_the_drive_ends_with_an_error() {
 fn a_write_that_ends_on_the_last_block_of_the_drive_passes() {
     for count in [1, 2, 25] {
         let mut pc = Pc::new();
-        let lba = BLOCK_COUNT - count as u32;
+        let lba = UsbDrive::BLOCK_COUNT - count as u32;
         let data = vec![0x5A; count * SECTOR_SIZE];
         assert_eq!(pc.write(lba, &data), Some((PASSED, 0)), "{count} blocks at {lba}");
         assert!(blocks(&drive_flash::host::image(), lba, count) == data);
@@ -730,6 +734,21 @@ fn a_command_whose_data_phase_does_not_fit_ends_with_an_error() {
         assert_eq!(pc.sense(), INVALID_FIELD, "{what}");
         assert_eq!(pc.unit_ready(), Some((PASSED, 0)), "{what}: the next command");
     }
+}
+
+/// REQUEST SENSE gives the reason of the last failure once. While the scope holds the block of a
+/// failed status write the PC sees no medium: the answer is NOT READY, and the reason stays.
+#[test]
+fn request_sense_tells_the_reason_once_and_keeps_it_while_there_is_no_medium() {
+    let mut pc = Pc::new();
+    assert!(pc.block(&[0xFF; 10], 0, false));
+    assert_eq!(pc.status(), Some((FAILED, 0)), "an unknown command");
+    pc.disk.lend_keep(|_, _| ((), true)).expect("the drive is free");
+    assert_eq!(pc.sense(), NO_MEDIUM);
+    assert_eq!(pc.sense(), NO_MEDIUM, "told at each request");
+    pc.disk.lend_keep(|_, _| ((), false)).expect("the drive is free");
+    assert_eq!(pc.sense(), INVALID_OPCODE, "the reason from before");
+    assert_eq!(pc.sense(), (0, 0), "told once");
 }
 
 /// A WRITE of two blocks whose PC announces fewer bytes to USB: whole packets, a short last packet,

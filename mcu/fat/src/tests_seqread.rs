@@ -35,7 +35,7 @@ fn with_file(name: &str, sectors: &str, clusters: usize) -> (Counting, Volume, E
     let mut buf = [0u8; SECTOR];
     let e = v.create_len(&mut m, &mut buf, "", "BIG.BIN", len as u32).unwrap();
     for (i, part) in bytes.chunks(SECTOR).enumerate() {
-        v.write_block_at(&mut m, "BIG.BIN", &e, i as u32, part.try_into().unwrap()).unwrap();
+        v.write_block(&mut m, "", &e, i as u32, part.try_into().unwrap()).unwrap();
     }
     let fat = v.fat..v.root;
     (Counting { m, fat, fat_reads: 0 }, v, e, bytes)
@@ -105,7 +105,7 @@ fn a_read_after_a_write_a_truncation_or_a_jump_back_is_a_fresh_read() {
     }
     // a write in place into a block ahead of the cursor
     let block = [0x5A; SECTOR];
-    v.write_block_at(&mut d, "BIG.BIN", &e, 30, &block).unwrap();
+    v.write_block(&mut d, "", &e, 30, &block).unwrap();
     let n = v.read_from(&mut d, &e, 29 * SECTOR as u32, &mut buf, &mut cur).unwrap();
     assert!(buf[..n] == fresh(&mut d, &v, &e, 29 * SECTOR, 3 * SECTOR)[..]);
     assert_eq!(buf[SECTOR..2 * SECTOR], block);
@@ -116,7 +116,7 @@ fn a_read_after_a_write_a_truncation_or_a_jump_back_is_a_fresh_read() {
     v.free_chain(&mut d, &mut sec, old).unwrap();
     let new = data(5 * SECTOR, 9);
     for (i, part) in new.chunks(SECTOR).enumerate() {
-        v.write_block_at(&mut d, "BIG.BIN", &e2, i as u32, part.try_into().unwrap()).unwrap();
+        v.write_block(&mut d, "", &e2, i as u32, part.try_into().unwrap()).unwrap();
     }
     let mut kept = cur;
     for c in [&mut Cursor::default(), &mut kept] {

@@ -8,9 +8,7 @@ mod staging;
 
 use crate::pass::battery::BatterySource;
 use crate::pass::screen::{ScanPage, Sweep};
-use crate::{
-    acquire, display, drive_flash, gpio, instrument, msc, settings_io, take_run, tmc, uptime,
-};
+use crate::{acquire, display, drive_flash, gpio, instrument, settings_io, take_run, tmc, uptime};
 use app::acquisition::StartRefused;
 use console::Console;
 use core::mem::{MaybeUninit, size_of};
@@ -92,7 +90,7 @@ impl<'a> Store<'a> {
     pub(crate) fn drive<'b>(
         self,
         kick: &'a mut dyn FnMut(),
-        disk: &'a mut msc::Disk<'b>,
+        disk: &'a mut usb_disk::Disk<'b>,
     ) -> crate::drive::Drive<'a, 'b> {
         crate::drive::Drive::new(self.flash, self.port_a, kick, disk)
     }
@@ -103,7 +101,7 @@ impl<'a> Store<'a> {
     pub(crate) fn drive_on_event<'b>(
         self,
         kick: &'a mut dyn FnMut(),
-        disk: &'a mut msc::Disk<'b>,
+        disk: &'a mut usb_disk::Disk<'b>,
     ) -> crate::drive::Drive<'a, 'b> {
         self.drive(kick, disk)
     }
@@ -310,7 +308,7 @@ pub(crate) struct UsbState {
     pub(crate) serial: SerialPort<'static, UsbBusT, [u8; CDC_STORE], [u8; CDC_STORE]>,
     pub(crate) scsi: ScsiT,
     pub(crate) device: UsbDevice<'static, UsbBusT>,
-    pub(crate) disk: msc::Disk<'static>,
+    pub(crate) disk: usb_disk::Disk<'static>,
     /// the SCPI engine shared by USBTMC and the console, with the owner of a suspended message
     pub(crate) scpi: scpi::ScpiSession<instrument::Instrument>,
     pub(crate) instrument: instrument::Instrument,

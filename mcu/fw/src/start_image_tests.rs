@@ -1,16 +1,17 @@
-//! The start of the app on an older or foreign FPGA image (`pass::image::start_image`), on the host
-//! harness: slot A in the flash double, the reloads counted by the FPGA double.
+//! The start of the app on an older or foreign FPGA image (`pass::image::start_image`) and the
+//! console RELOAD, on the host harness: the slots in the flash double, the reloads counted by the
+//! FPGA double.
 use crate::console_cmd::host_harness::{Harness, drive_with};
 use drivers::nor_host::HostSpi;
-use fpgamap::image::{HEADER_BYTES, SLOT_B_END};
-use fpgamap::regs::{IMAGE_ID, MAP_REV_V3};
+use fpgamap::image::{HEADER_BYTES, SLOT_B, SLOT_B_END};
+use fpgamap::regs::{IMAGE_ID, MAP_REV_V3, addr::SAMPLE_RELOAD_LO};
 
 const POWER_ON: u32 = 1 << 27;
 /// Byte of the CRC of the first configuration frame: another value = another image.
 const FRAME_CRC: usize = 0x2BC8 + 488;
 
 /// The configuration flash with an image of ours in slot A, `build` in the CRC of a frame.
-fn slot_a(build: u8) -> Vec<u8> {
+pub(crate) fn slot_a(build: u8) -> Vec<u8> {
     let mut flash = vec![0; SLOT_B_END as usize];
     let mut header = [0xFF; HEADER_BYTES];
     header[0x20..0x24].copy_from_slice(&[0xCC, 0x55, 0xAA, 0x33]);
@@ -87,4 +88,43 @@ fn a_foreign_running_image_is_reported_on_console_and_scpi_and_not_reloaded() {
         assert!(error.contains("-300") && error.contains("switch off and on"), "{error}");
         assert!(h.line("FPGA?").contains("switch the scope off and on"));
     }
+}
+
+/// A RELOAD of an erased slot left the FPGA without an image until a power-on: slot B is erased
+/// on a scope that never had an image of ours in it.
+#[test]
+fn a_reload_of_an_empty_slot_is_refused_and_the_acquisition_goes_on() {
+    let mut only_b = vec![0xFF; SLOT_B_END as usize];
+    only_b[SLOT_B as usize..][..HEADER_BYTES].copy_from_slice(&slot_a(1)[..HEADER_BYTES]);
+    let mut only_a = slot_a(1);
+    only_a[SLOT_B as usize..].fill(0xFF);
+    for (flash, filled, empty) in [(only_a, "A", "B"), (only_b, "B", "A")] {
+        let mut h = Harness::boot(drive_with(&[]));
+        HostSpi::Configuration.load(flash);
+        h.attach();
+        h.s.hw.fpga.ungated().0.clear_log();
+        let reply = h.line(&format!("RELOAD {empty}"));
+        assert!(reply.contains(&format!("slot {empty} empty")), "{reply}");
+        assert_eq!(loads(&mut h), 0);
+        let written = h.s.hw.fpga.ungated().0.writes();
+        assert!(
+            written.iter().all(|w| w.0 != IMAGE_ID.addr() && w.0 != SAMPLE_RELOAD_LO),
+            "no key and no acquisition start: {written:02X?}"
+        );
+        let reply = h.line(&format!("RELOAD {filled}"));
+        assert!(reply.contains("match"), "{reply}");
+        assert_eq!(loads(&mut h), 1);
+    }
+}
+
+/// An image without the trigger (the original one) is a bitstream too.
+#[test]
+fn a_slot_with_a_foreign_image_is_loaded() {
+    let mut flash = slot_a(1);
+    flash[0x3F] &= !1;
+    let mut h = Harness::boot(drive_with(&[]));
+    HostSpi::Configuration.load(flash);
+    h.attach();
+    h.line("RELOAD A");
+    assert_eq!(loads(&mut h), 1);
 }

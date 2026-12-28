@@ -48,7 +48,8 @@ fpga/hds307s/multiboot, `MultibootTrigger`): register 0xBE = key, 1 ms, 0xBE = 0
 is a low pulse: the release gives the edge); reg 0x49 leaves 1 within `LEAVE_MS` and is 1 again for
 `STABLE` reads; the whole wait ends within `RETURN_MS`. The key picks the slot
 (regmap_v3.RELOAD_SLOTS: `RELOAD_KEY` = offset 0, `RELOAD_KEY_B` = SLOT_B); an image without the
-slot B key ignores it (`NoTrigger`).
+slot B key ignores it (`NoTrigger`). `Loadable::check` reads the header of the slot first: without
+a bitstream there nothing is written, because the FPGA would have no image until a power-on.
 
 ## The glass
 

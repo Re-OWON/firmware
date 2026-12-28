@@ -3,24 +3,18 @@ name = "drivers"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
-description = "The chip drivers the app (fw) and the own bootloader (boot) share: clock and watchdog, ports, power pins, SPI0 user drive, USB mass storage. No main, no state."
+description = "The chip drivers the app (fw) and the own bootloader (boot) share: clock and watchdog, ports, power pins, SPI0 user drive. No main, no state."
 
 [dependencies]
 cortex-m.workspace = true
 # no "rt" feature: the bootloader has a vector table of its own; fw turns "rt" on in its Cargo.toml
 crc32 = { path = "../crc32" }   # config_flash: the CRC-32 of a flash range
 gd32f3 = { workspace = true, features = ["gd32f303"] }
-usb-device = { workspace = true, optional = true }
-# the app and the bootloader take the same copy (`mcu/fw/Cargo.toml` says what it changes)
-usbmsc = { path = "../usbmsc", features = ["scsi", "bbb"], optional = true }
-fat = { path = "../fat", optional = true }
-sessionguard = { path = "../sessionguard", optional = true }   # the stale-mount rule (two flags), host-tested
+usb-disk = { path = "../usb-disk", optional = true }
 
 [features]
-# `msc`: the SPI0 user drive as a USB disk.
-mass-storage = ["dep:usb-device", "dep:usbmsc"]
-# `msc` refuses PC writes that would damage SYSTEM/TABLE.BIN or that come from a stale mount.
-table-guard = ["mass-storage", "dep:fat", "dep:sessionguard"]
+# `usb_drive`: the SPI0 user drive as the memory of the USB disk (crate usb-disk); the app only.
+mass-storage = ["dep:usb-disk"]
 # The host doubles (`clock::host`, ..) for the tests of other crates: enable from host dev-dependencies only;
 # a chip build with it does not compile.
 test-support = []

@@ -38,7 +38,7 @@ fn abort_with_refused_lend_leaves_no_file() {
     // an earlier export (3 clusters written)
     let (e0, _) = v.replace_len(&mut m, &mut buf, "WAVE1.CSV", 10_000).unwrap();
     for i in 0..3 {
-        v.write_block_at(&mut m, "WAVE1.CSV", &e0, i, &pattern(60 + i as u8)).unwrap();
+        v.write_block(&mut m, "", &e0, i, &pattern(60 + i as u8)).unwrap();
     }
     // (a) Free step: a new export of another size = new chain, the old chain not yet freed; record
     // changes, refused
@@ -59,7 +59,7 @@ fn abort_with_refused_lend_leaves_no_file() {
     let (e2, old) = v.replace_len(&mut m, &mut buf, "WAVE1.CSV", 20_000).unwrap();
     assert_eq!(old, 0);
     for i in 0..2 {
-        v.write_block_at(&mut m, "WAVE1.CSV", &e2, i, &pattern(70 + i as u8)).unwrap();
+        v.write_block(&mut m, "", &e2, i, &pattern(70 + i as u8)).unwrap();
     }
     let p = Partial { volume: v, entry: e2, old };
     assert_eq!(pass(&mut m, false, &p), None);
