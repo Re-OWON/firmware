@@ -1,0 +1,142 @@
+// Cases of the page tests: what the user sees: the colours, the buttons that are on, the leave warning, the next step, the sentences.
+// Run by ramloader_page_test.mjs.
+import assert from "node:assert/strict";
+import RL from "./rl_page_state.js";
+import {plain, test, same, NO_FIRMWARE, REST_LEFT, unit, html} from "./ramloader_page_harness.mjs";
+
+// ---- the colours of the page: every text colour on every background it is drawn on, at least 4.5:1 (WCAG AA), light and dark
+function luminance(hexColor) {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hexColor.slice(i, i + 2), 16) / 255).map((c) => c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+const contrast = (a, b) => { const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x); return (hi + 0.05) / (lo + 0.05); };
+const colourVars = (block) => Object.fromEntries([...block.matchAll(/--([a-z-]+):\s*(#[0-9a-fA-F]{6})\s*;/g)].map((m) => [m[1], m[2]]));
+
+test("colours: every text colour on every background it is drawn on has a contrast of at least 4.5:1, light and dark", () => {
+  const css = /<style>([\s\S]*?)<\/style>/.exec(html)[1];
+  const light = colourVars(/:root \{([^}]*)\}/.exec(css)[1]);
+  const dark = colourVars(/@media \(prefers-color-scheme: dark\) \{\s*:root \{([^}]*)\}/.exec(css)[1]);
+  const names = Object.keys(light);
+  assert.ok(names.length >= 12 && JSON.stringify(Object.keys(dark)) === JSON.stringify(names), "both schemes define the same variables");
+  const PAIRS = [["text", "bg"], ["text", "card"], ["muted", "bg"], ["muted", "card"], ["text", "accent-soft"], ["muted", "accent-soft"],
+    ["accent-text", "card"], ["accent-text", "bg"], ["accent-text", "accent-soft"], ["on-accent", "accent"], ["on-danger", "danger"], ["danger", "card"],
+    ["danger", "danger-soft"], ["text", "danger-soft"], ["muted", "danger-soft"], ["on-off", "off"]];
+  for (const [scheme, vars] of [["light", light], ["dark", dark]]) {
+    for (const [fg, bg] of PAIRS) {
+      assert.ok(vars[fg] && vars[bg], `${scheme}: --${fg} or --${bg} is not defined`);
+      assert.ok(contrast(vars[fg], vars[bg]) >= 4.5, `${scheme}: --${fg} ${vars[fg]} on --${bg} ${vars[bg]} is ${contrast(vars[fg], vars[bg]).toFixed(2)}:1`);
+    }
+  }
+  assert.ok(Math.abs(contrast("#000000", "#ffffff") - 21) < 1e-9 && Math.abs(contrast("#777777", "#ffffff") - 4.48) < 0.01, "the ratio is the WCAG formula");
+});
+
+// ---- what the page allows (gates, allowedActions, blockedBy, leaveWarning, nextStep: pure functions of the state)
+const baseState = (patch = {}) => ({serialSupported: true, folderSupported: true, link: "none", busy: null, afterCommit: false, backup: "none",
+  unfreeze: false, bootConfirmed: false, files: {}, upp: null, unit: null, status: null, progress: null, message: null, error: null, written: [],
+  unwritten: null, ended: null, fileProblem: null, ...patch});
+const FILE = {name: "x.bin", length: 100};
+const ready = (patch = {}) => baseState({link: "connected", backup: "proven", ...patch});
+
+test("allowed actions: no write before a proven backup, in every state of the backup", () => {
+  const files = {app: FILE};
+  assert.equal(RL.allowedActions(ready({files})).install, true);
+  for (const backup of ["none", "saved", "stale"]) {
+    const s = ready({files, backup});
+    assert.equal(RL.allowedActions(s).install, false, backup);
+    assert.equal(RL.blockedBy(s, "install"), RL.BACKUP_SENTENCE[backup]);
+    plain(RL.blockedBy(s, "install"));
+  }
+  assert.equal(RL.allowedActions(ready({files, link: "lost", backup: "none"})).install, false);
+  assert.ok(RL.blockedBy(ready({files, link: "lost"}), "install").includes("link to the scope is lost"));
+  assert.ok(RL.blockedBy(ready({link: "none"}), "install").includes("not connected"));
+  assert.equal(RL.blockedBy(ready(), "install"), "Choose the files to install first.");
+});
+
+test("allowed actions: no bootloader write without its confirmation; slot B only with its switch", () => {
+  const boot = ready({files: {boot: FILE}});
+  assert.equal(RL.allowedActions(boot).install, false);
+  assert.ok(RL.blockedBy(boot, "install").includes("risk of writing the bootloader"));
+  assert.equal(RL.allowedActions({...boot, bootConfirmed: true}).install, true);
+  assert.equal(RL.allowedActions({...boot, bootConfirmed: true, backup: "stale"}).install, false);
+  assert.equal(RL.allowedActions({...boot, bootConfirmed: true, files: {}}).install, false);
+  const slotB = ready({files: {fpga_b: FILE}});
+  assert.equal(RL.allowedActions(slotB).install, false);
+  assert.equal(RL.blockedBy(slotB, "install"), "FPGA slot B is the frozen fallback: it is written only when its switch is on.");
+  assert.equal(RL.allowedActions({...slotB, unfreeze: true}).install, true);
+  const problem = ready({files: {app: FILE}, fileProblem: "The file is no good."});
+  assert.equal(RL.blockedBy(problem, "install"), "The file is no good.");
+  for (const s of [boot, slotB, problem, baseState(), ready({files: {app: FILE}})]) {
+    for (const action of Object.keys(RL.gates(s))) {
+      const why = RL.blockedBy(s, action);
+      assert.equal(why === null, RL.allowedActions(s)[action], action);
+      if (why !== null) plain(why);
+    }
+  }
+  assert.throws(() => RL.blockedBy(baseState(), "format"), /no such action/);
+});
+
+test("allowed actions: connecting, the folder and a running step", () => {
+  assert.equal(RL.allowedActions(baseState()).connect, true);
+  assert.equal(RL.allowedActions(baseState({link: "lost"})).connect, true);
+  assert.equal(RL.allowedActions(ready()).connect, false);
+  assert.equal(RL.blockedBy(baseState({serialSupported: false}), "connect"), RL.NO_SERIAL);
+  const noFolder = ready({folderSupported: false});
+  assert.equal(RL.allowedActions(noFolder).backupFolder, false);
+  assert.equal(RL.allowedActions(noFolder).backupDownload, true);
+  assert.equal(RL.allowedActions(noFolder).loadFolder, false);
+  const busy = ready({busy: "install", files: {app: FILE}});
+  for (const [action, allowed] of Object.entries(RL.allowedActions(busy))) assert.equal(allowed, false, `${action} while a step runs`);
+  assert.equal(RL.blockedBy(busy, "install"), "Another step is still running: wait until it has finished.");
+  assert.equal(RL.allowedActions(baseState()).chooseFile, true);
+  assert.equal(RL.allowedActions(baseState()).backupFolder, false);
+});
+
+test("leave warning: a write, the bootloader write and the time after COMMIT; nothing else", () => {
+  assert.equal(RL.leaveWarning(baseState()), null);
+  assert.equal(RL.leaveWarning(ready({busy: "backupFolder"})), null);
+  assert.ok(plain(RL.leaveWarning(ready({busy: "install", files: {app: FILE}}))).includes("unfinished"));
+  assert.ok(plain(RL.leaveWarning(ready({busy: "install", files: {app: FILE, boot: FILE}}))).includes("bootloader"));
+  assert.ok(plain(RL.leaveWarning(ready({afterCommit: true, link: "lost"}))).includes("unable to start"));
+  assert.equal(plain(RL.leaveWarning(ready({unwritten: "app"}))), NO_FIRMWARE);
+  assert.equal(RL.leaveWarning(ready({busy: "install", files: {app: FILE}, unwritten: "app"})), NO_FIRMWARE);
+  assert.equal(RL.leaveWarning(ready({busy: "install", written: [{area: "boot"}]})), null, "all is written, only the restart is awaited");
+  assert.equal(RL.leaveWarning(ready({unwritten: "rest", files: {drive: FILE}})), null);
+});
+
+test("next step: one plain sentence for every state of the page, in the order of the work", () => {
+  const next = (patch) => RL.nextStep(baseState(patch));
+  assert.equal(next({serialSupported: false}).id, "unsupported");
+  assert.equal(next({busy: "install", link: "connected"}).id, "wait");
+  assert.equal(next({afterCommit: true, busy: "install", link: "connected"}).id, "wait");
+  assert.equal(next({afterCommit: true, link: "lost"}).id, "connect");
+  assert.ok(next({afterCommit: true, link: "lost"}).text.includes("do not switch the unit off") || next({afterCommit: true, link: "lost"}).text.includes("Do not switch the unit off"));
+  assert.equal(next({}).id, "connect");
+  assert.ok(next({link: "lost"}).text.includes("link to the scope is lost"));
+  const on = {link: "connected"};
+  assert.equal(next({...on}).id, "backup");
+  assert.equal(next({...on, backup: "saved"}).id, "loadFiles");
+  assert.equal(next({...on, backup: "stale"}).id, "backup");
+  assert.equal(next({...on, backup: "proven"}).id, "chooseFiles");
+  assert.equal(next({...on, backup: "proven", files: {fpga_b: FILE}}).id, "switch");
+  assert.equal(next({...on, backup: "proven", files: {app: FILE}, fileProblem: "Bad file."}).id, "fixFiles");
+  assert.equal(next({...on, backup: "proven", files: {app: FILE}}).id, "install");
+  assert.equal(next({...on, backup: "proven", files: {boot: FILE}}).id, "confirmBoot");
+  assert.equal(next({...on, backup: "proven", files: {boot: FILE}, bootConfirmed: true}).id, "install");
+  assert.equal(next({...on, backup: "stale", written: [{area: "app"}], ended: "Installed."}).id, "done");
+  assert.equal(next({backup: "stale", written: [{area: "boot"}], ended: "Installed."}).id, "done");
+  assert.equal(next({...on, unit: {layout: "unknown"}, backup: "proven", files: {app: FILE}}).id, "unknown");
+  assert.equal(next({...on, backup: "proven", files: {boot: FILE}, fileProblem: "Bad file."}).id, "fixFiles");
+  assert.equal(next({...on, backup: "stale", unwritten: "app", files: {app: FILE}}).text, REST_LEFT);
+  same(next({...on, backup: "proven", unwritten: "app", files: {drive: FILE}}),
+    {id: "chooseFiles", text: "The scope has no complete firmware: choose the update file or the file of the app."});
+  for (const s of [{}, {link: "lost"}, on, {...on, backup: "saved"}, {...on, backup: "proven", files: {boot: FILE}}]) plain(next(s).text);
+});
+
+// ---- the sentences of the page itself
+test("sentences: the title, the lead and the card Install", () => {
+  for (const sentence of ["<title>Re:OWON installer</title>", "<h1>Re:OWON installer</h1>",
+    "Install or update the Re:OWON firmware on the scope, over the USB cable. This page runs on your computer and sends nothing anywhere.",
+    "Choose the update file (REOWON.UPP). For the first install choose the bootloader file too. Everything is written in one go and read back.",
+    "The bootloader starts everything else. If the cable or the battery fails while it is written, the scope may not start again.",
+    "I understand that the scope may not start again if this step is interrupted."]) assert.equal(html.split(sentence).length, 2, sentence);
+});

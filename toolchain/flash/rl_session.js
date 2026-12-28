@@ -15,7 +15,7 @@ const AREA_LABEL = {
 };
 const HELLO_HEAD = 18, ROW_BYTES = 14;
 /* The one order of the writes, for a first install and an update: the bootloader first, because the loader takes it only while the app
-   that is there is whole. The page writes its files without a bootloader in the order of its list (TOOL.UPDATE_ORDER). */
+   that is there is whole. */
 const INSTALL_ORDER = ["boot", "app", "fpga_b", "fpga_a", "drive"];
 /* The access of the rows once a bootloader was written in this session. The loader changes its table then, but a HELLO that asks for it
    would forget the backup proof. */
@@ -577,7 +577,7 @@ function checkAppFile(name, data, loadAddress, row) {
 }
 
 return {
-  INSTALL_ORDER, INSTALLED_ACCESS, BOOTLOADER_MAX, RAM, BACKUP_NAMES, requireInstall, updateFileAreas,
+  INSTALL_ORDER, INSTALLED_ACCESS, BOOTLOADER_MAX, RAM, BACKUP_NAMES, UNKNOWN_FLASH, requireInstall, updateFileAreas,
   AREA_LABEL, HELLO_HEAD, ROW_BYTES, Hello, isoDate, Session, wholeBackup, verifyBackup, FolderStore, DownloadStore, readChosen,
   UPP, parseUpdateFile, isUpdateFile, sourceBytes,
 };

@@ -1,0 +1,407 @@
+// Cases of the page tests: the user presses Install: the bootloader, the order, a cut, the first install, the end sentences.
+// Run by ramloader_page_test.mjs.
+import assert from "node:assert/strict";
+import RL from "./rl_page_state.js";
+import {hex, blob, appBlob, bootBlob, fpgaBlob} from "./ramloader_page_rig.mjs";
+import {plain, test, same, PIECE, bytesOf, UPP_GOOD, fileOf, controllerOn, ok, blockedWith, provenPage, asked, COMMIT_WORDS, bootPage,
+  kindsSent, SWITCHED, RESTARTED, NO_FIRMWARE, REST_LEFT, originalUnit, unit, MemDir} from "./ramloader_page_harness.mjs";
+
+test("controller: no bootloader write without its confirmation; the confirmation is used up by one try", async () => {
+  const {rig, c} = await provenPage(), image = bootBlob(4000, 42);
+  ok(await c.chooseFile("boot", fileOf("boot.bin", image)));
+  const before = await asked(rig);
+  blockedWith(await c.install(), "risk of writing the bootloader");
+  assert.deepEqual(await asked(rig), before);
+  ok(c.setBootConfirmed(true));
+  assert.equal(c.state.bootConfirmed, true);
+  ok(c.removeFile("boot"));
+  assert.equal(c.state.bootConfirmed, false);
+  ok(await c.chooseFile("boot", fileOf("boot.bin", image)));
+  assert.equal(c.state.bootConfirmed, false, "a new file needs a new confirmation");
+  ok(c.setBootConfirmed(true));
+  ok(await rig.run(c.install()));
+  assert.equal(await bytesOf("boot", 0, 4000), hex(image));
+  assert.equal((await unit.query("executed")).COMMIT, 1);
+  assert.deepEqual([c.state.bootConfirmed, c.state.backup, c.state.link, c.state.afterCommit, c.state.files], [false, "stale", "none", false, {}]);
+  assert.equal(c.state.written[0].area, "boot");
+  assert.equal(c.state.ended, `Installed and read back: the bootloader. ${RESTARTED}`);
+  assert.ok([...c.watch.warnings].every((w) => w.includes("bootloader")) && c.watch.warnings.size === 1);
+  same(c.watch.commit, [false, true, false]);
+  assert.equal(RL.nextStep(c.state).id, "done");
+});
+
+test("controller: a bootloader write that leaves the loader unfinished keeps the link and says so; silence after COMMIT keeps the warning", async () => {
+  const {rig, c} = await provenPage(), image = bootBlob(5000, 43);
+  await c.chooseFile("boot", fileOf("boot.bin", image)); c.setBootConfirmed(true);
+  await unit.call({op: "model", set: {commit_fault: true}});
+  const failed = await rig.run(c.install());
+  assert.equal(failed.ok, false);
+  assert.ok(failed.text.includes("unfinished") && failed.text.includes("do not restart"));
+  assert.deepEqual([c.state.link, c.state.afterCommit, c.state.bootConfirmed, c.state.backup], ["connected", true, false, "proven"]);
+  assert.ok(c.state.files.boot, "the file stays chosen for the second try");
+  assert.equal(RL.nextStep(c.state).id, "confirmBoot");
+  await unit.call({op: "model", set: {commit_fault: false}});
+  c.setBootConfirmed(true);
+  ok(await rig.run(c.install()));
+  assert.equal(await bytesOf("boot", 0, 5000), hex(image));
+  const second = await provenPage();
+  await second.c.chooseFile("boot", fileOf("boot.bin", image)); second.c.setBootConfirmed(true);
+  await unit.call({op: "model", set: {hang_after_commit: true}});
+  const silent = await second.rig.run(second.c.install());
+  assert.equal(silent.ok, false);
+  assert.ok(silent.text.includes("not known"));
+  assert.deepEqual([second.c.state.link, second.c.state.afterCommit, second.c.state.backup], ["lost", true, "none"]);
+  assert.ok(RL.leaveWarning(second.c.state).includes("unable to start"));
+  assert.ok(second.c.state.error.now.includes("still be writing the bootloader"));
+  assert.equal(RL.nextStep(second.c.state).id, "connect");
+});
+
+test("controller boot: the confirmation reply is lost, the loader writes and lives: HELLO without a proof, the checks, the restart; COMMIT once (tool: test_commit_reply_lost_loader_writes_and_lives)", async () => {
+  const {rig, c, image} = await bootPage(5000, 21);
+  await unit.fault("reply_lost_of", {kind: "COMMIT"});
+  const t0 = rig.clock.t;
+  const done = ok(await rig.run(c.install()));
+  assert.equal(await bytesOf("boot", 0, 5000), hex(image));
+  assert.equal(c.state.ended, `Installed and read back: the bootloader. ${RESTARTED}`);
+  assert.equal(c.state.written[0].crc32, RL.crc32(image));
+  const executed = await unit.query("executed");
+  assert.deepEqual([executed.COMMIT, executed.PROOF, executed.HELLO, executed.RESET], [1, 1, 2, 1]);
+  assert.ok(rig.clock.t - t0 >= 4.0, "the page waited for the write of the loader");
+  assert.deepEqual([c.state.link, c.state.afterCommit, c.state.backup], ["none", false, "stale"]);
+  same(c.watch.commit, [false, true, false]);
+  assert.ok(done);
+});
+
+test("controller boot: the link is cut at the confirmation before the loader took it: no second confirmation in a new session, one way back (Connect), the warning stays (tool: test_commit_cut_before_the_loader_took_it)", async () => {
+  const {rig, c, image} = await bootPage(5000, 22);
+  const before = await bytesOf("boot", 0, 5000);
+  await unit.fault("cut_at_request_of", {kind: "COMMIT"});
+  const failed = await rig.run(c.install());
+  assert.equal(failed.ok, false);
+  plain(failed.text);
+  for (const word of COMMIT_WORDS) assert.ok(failed.text.includes(word), `${word} in ${failed.text}`);
+  let executed = await unit.query("executed");
+  assert.deepEqual([executed.COMMIT || 0, executed.RESET || 0, executed.PROOF], [0, 0, 1], "no second COMMIT, no proof in the new session");
+  assert.equal(await bytesOf("boot", 0, 5000), before);
+  assert.deepEqual([c.state.link, c.state.afterCommit, c.state.backup], ["connected", true, "none"], "the new session has no proof");
+  assert.ok(c.state.error.now.includes("Do not switch the unit off"));
+  assert.ok(RL.leaveWarning(c.state).includes("unable to start"));
+  await unit.fault("no_kind_faults");
+  // reading the state again: the CRC-32 of the bootloader is compared with the file before anything else; the warning stays until it is equal
+  const again = await rig.run(c.readState());
+  assert.equal(again.ok, false);
+  for (const word of COMMIT_WORDS) assert.ok(again.text.includes(word), `${word} in ${again.text}`);
+  assert.deepEqual([c.state.link, c.state.afterCommit], ["connected", true]);
+  executed = await unit.query("executed");
+  assert.deepEqual([executed.COMMIT || 0, executed.RESET || 0], [0, 0]);
+  const step = RL.nextStep(c.state);
+  assert.equal(step.id, "backup");
+  assert.ok(step.text.includes("not the file's") && step.text.includes("write the bootloader again"), step.text);
+  assert.ok(c.state.files.boot, "the file is still chosen");
+  blockedWith(await c.install(), "Nothing is written before a backup");
+  assert.ok(RL.leaveWarning(c.state));
+  // the next step is the one named: a new backup, the confirmation, the bootloader again
+  const dir = new MemDir();
+  ok(await rig.run(c.backupFolder(dir)));
+  assert.equal(RL.nextStep(c.state).id, "confirmBoot");
+  ok(c.removeFile("boot")); ok(await c.chooseFile("drive", fileOf("d.bin", blob(100, 27))));
+  blockedWith(await c.install(), "not finished");                       // nothing else is written before the bootloader is whole
+  assert.equal(RL.nextStep(c.state).id, "chooseBoot");
+  ok(c.removeFile("drive")); ok(await c.chooseFile("boot", fileOf("boot.bin", image)));
+  ok(c.setBootConfirmed(true));
+  assert.equal(RL.nextStep(c.state).id, "install");
+  ok(await rig.run(c.install()));
+  assert.equal(await bytesOf("boot", 0, 5000), hex(image));
+  assert.equal((await unit.query("executed")).COMMIT, 1);
+  assert.deepEqual([c.state.afterCommit, c.state.link], [false, "none"]);
+});
+
+test("controller boot: the loader restarts in the write: unfinished is 0, only the CRC-32 of the bootloader tells; no restart, COMMIT once, no proof in the new session (tool: test_commit_loader_restarts_during_the_write)", async () => {
+  const {rig, c, image} = await bootPage(5000, 23);
+  await unit.call({op: "model", set: {restart_in_commit: true}});
+  const failed = await rig.run(c.install());
+  assert.equal(failed.ok, false);
+  plain(failed.text);
+  for (const word of [...COMMIT_WORDS, "half written"]) assert.ok(failed.text.includes(word), `${word} in ${failed.text}`);
+  const executed = await unit.query("executed");
+  assert.deepEqual([executed.COMMIT, executed.RESET || 0, executed.PROOF], [1, 0, 1]);
+  assert.deepEqual(await unit.query("unfinished"), []);
+  assert.equal(c.state.unit.unfinished.length, 0, "the loader says nothing is unfinished");
+  assert.deepEqual([c.state.link, c.state.afterCommit], ["connected", true]);
+  assert.notEqual(await bytesOf("boot", 0, 5000), hex(image));
+  assert.ok(c.state.error.now.includes("not the file's"));
+  assert.equal(RL.nextStep(c.state).id, "backup");
+  // reading the state does not forget it
+  await rig.run(c.readState());
+  assert.equal(c.state.afterCommit, true);
+  assert.ok(RL.leaveWarning(c.state));
+  // press Connect on a lost link: the same check, the same answer
+  c.state.link = "lost"; await c.closePort();
+  const again = await rig.run(c.connect());
+  assert.equal(again.ok, false);
+  assert.ok(again.text.includes("half written") && c.state.afterCommit && c.state.link === "connected");
+});
+
+test("controller boot: no answer on the way back, then Connect finds the bootloader written: the CRC-32 equals the file's, the unit is restarted, the warning ends there", async () => {
+  const {rig, c, image} = await bootPage(5000, 26);
+  await unit.fault("reply_lost_of", {kind: "COMMIT"});
+  await unit.fault("reopen_fails", {value: true});
+  const failed = await rig.run(c.install());
+  assert.equal(failed.ok, false);
+  assert.ok(failed.text.includes("not known") && failed.text.includes("Do not restart the unit or switch it off"), failed.text);
+  assert.deepEqual([c.state.link, c.state.afterCommit], ["lost", true]);
+  assert.equal(RL.nextStep(c.state).id, "connect");
+  await unit.fault("reopen_fails", {value: false});
+  await unit.fault("no_kind_faults");
+  ok(await rig.run(c.connect()));
+  assert.equal(await bytesOf("boot", 0, 5000), hex(image));
+  const executed = await unit.query("executed");
+  assert.deepEqual([executed.COMMIT, executed.RESET], [1, 1]);
+  assert.deepEqual([c.state.afterCommit, c.state.link, c.state.files], [false, "none", {}]);
+  assert.equal(c.state.ended, `Installed and read back: the bootloader. ${RESTARTED}`);
+  assert.equal(c.state.written[0].area, "boot");
+  assert.equal(RL.nextStep(c.state).id, "done");
+});
+
+test("controller boot: a refused restart after the CRC-32 was confirmed says the bootloader IS written (tool: test_commit_then_reset_refused_is_written)", async () => {
+  const {rig, c, image} = await bootPage(5000, 25);
+  const ask = RL.Session.prototype.ask;
+  RL.Session.prototype.ask = function (kind, ...rest) { return kind === "RESET" ? Promise.reject(new RL.Refused(2, RL.KINDS.RESET, 0)) : ask.call(this, kind, ...rest); };
+  try { ok(await rig.run(c.install())); } finally { RL.Session.prototype.ask = ask; }
+  assert.ok(c.state.ended.includes("is confirmed") && c.state.ended.includes("switch it off and on") && !c.state.ended.includes("not known"));
+  assert.equal(await bytesOf("boot", 0, 5000), hex(image));
+  assert.deepEqual([c.state.afterCommit, c.state.link], [false, "none"]);
+});
+
+test("controller write: every WRITE piece may erase for the time of one erase unit, no lost link, no second connect (tool: test_every_write_piece_may_erase_for_a_set_time)", async () => {
+  const {rig, c} = await provenPage(), image = fpgaBlob(70000, 24);
+  await unit.call({op: "model", set: {first_erase_s: 20.0}});
+  assert.ok(RL.replyDeadlineS(0, 65536) > 20.0 && 20.0 > RL.replyDeadlineS());
+  ok(await c.chooseFile("fpga_a", fileOf("a.bin", image)));
+  ok(await rig.run(c.install()));
+  assert.equal(await bytesOf("fpga_a", 0, 70000), hex(image));
+  const executed = await unit.query("executed");
+  assert.deepEqual([executed.HELLO, executed.PROOF], [1, 1]);
+  assert.equal(c.state.link, "connected");
+});
+
+test("controller: slot B only with its switch, and one slot-B file blocks the whole write", async () => {
+  const {rig, c} = await provenPage(), slotB = fpgaBlob(20000, 44), app = appBlob(3000, 45);
+  await c.chooseFile("fpga_b", fileOf("b.bin", slotB)); await c.chooseFile("app", fileOf("app.bin", app));
+  const before = await asked(rig);
+  blockedWith(await c.install(), "frozen fallback", "switch");
+  assert.deepEqual(await asked(rig), before);
+  ok(c.setUnfreeze(true));
+  ok(await rig.run(c.install()));
+  assert.equal(await bytesOf("fpga_b", 0, 20000), hex(slotB));
+  assert.equal(await bytesOf("app", 0, 3000), hex(app));
+  assert.deepEqual(c.state.written.map((w) => w.area), ["app", "fpga_b"]);
+});
+
+test("controller: a double click sends once, a blocked action sends nothing", async () => {
+  const {rig, c} = await provenPage(), image = fpgaBlob(150000, 46);
+  await c.chooseFile("fpga_a", fileOf("a.bin", image));
+  const first = c.install();
+  assert.equal(c.state.busy, "install", "busy is set before the first await");
+  const second = c.install(), third = c.backupFolder(new MemDir()), fourth = c.chooseFile("app", fileOf("app.bin", blob(10)));
+  for (const click of [await second, await third, await fourth]) blockedWith(click, "still running");
+  assert.equal(c.state.error, null);
+  ok(await rig.run(first));
+  assert.equal(c.state.busy, null);
+  assert.equal((await unit.query("executed")).PROOF, 1);
+  same(await unit.query("programmed"), [["fpga_a", 65536], ["fpga_a", 131072], ["fpga_a", 0]]);
+  assert.equal(await bytesOf("fpga_a", 0, image.length), hex(image));
+  assert.ok(c.watch.warnings.size === 1 && [...c.watch.warnings][0].includes("unfinished"));
+  const idle = await asked(rig);
+  blockedWith(await c.install(), "Choose the files to install first");
+  const cold = controllerOn(rig), sentBefore = rig.written.length;
+  for (const call of [() => cold.readState(), () => cold.backupFolder(new MemDir()), () => cold.backupDownload(), () => cold.install()]) {
+    blockedWith(await call(), "not connected");
+  }
+  assert.equal(rig.written.length, sentBefore);
+  assert.deepEqual(await asked(rig), idle);
+});
+
+test("controller: after an app write the old backup is stale, after a slot write it is not", async () => {
+  const {rig, c} = await provenPage();
+  ok(await c.chooseFile("drive", fileOf("d.bin", blob(5000, 47))));
+  ok(await rig.run(c.install()));
+  assert.equal(c.state.backup, "proven");
+  await c.chooseFile("fpga_a", fileOf("a.bin", fpgaBlob(70000, 48))); await c.chooseFile("app", fileOf("app.bin", appBlob(3000, 49)));
+  ok(await rig.run(c.install()));
+  assert.equal(c.state.backup, "stale");
+  assert.equal(c.state.link, "connected");
+  assert.deepEqual(c.state.written.map((w) => w.area), ["app", "fpga_a"]);
+  assert.deepEqual(c.state.files, {});
+  assert.equal(c.state.ended, `Installed and read back: the app, FPGA slot A. ${SWITCHED}`);
+  await c.chooseFile("drive", fileOf("d.bin", blob(100, 50)));
+  blockedWith(await c.install(), "no longer shows the unit");
+  assert.equal(RL.nextStep(c.state).id, "backup");
+  const dir = new MemDir();
+  ok(await rig.run(c.backupFolder(dir)));
+  assert.equal(c.state.backup, "proven");
+  ok(await rig.run(c.install()));
+});
+
+test("controller: a lost link takes the backup proof away; the same step goes on after a new proof", async () => {
+  const {rig, c, dir} = await provenPage(), image = fpgaBlob(150000, 51);
+  await c.chooseFile("fpga_a", fileOf("a.bin", image));
+  await unit.fault("cut_in_write", {offset: 70 * PIECE});
+  await unit.fault("reopen_fails", {value: true});
+  const failed = await rig.run(c.install());
+  assert.equal(failed.ok, false);
+  assert.ok(failed.text.includes("link to the loader was lost") && failed.text.includes("same step again"));
+  assert.deepEqual([c.state.link, c.state.backup, c.state.busy, c.state.unit], ["lost", "none", null, null]);
+  assert.ok(c.state.files.fpga_a, "the file stays chosen");
+  assert.ok(c.state.error.now.includes("link to the scope is lost") && c.state.error.todo.includes("link to the scope is lost"));
+  const before = await asked(rig);
+  blockedWith(await c.install(), "link to the scope is lost");
+  assert.deepEqual(await asked(rig), before);
+  await unit.fault("no_hook"); await unit.fault("reopen_fails", {value: false});
+  ok(await rig.run(c.connect()));
+  same(c.state.unit.unfinished, ["fpga_a"]);
+  assert.equal(c.state.backup, "none");
+  blockedWith(await c.install(), "Nothing is written before a backup");
+  ok(await rig.run(c.loadFolder(dir)));
+  ok(await rig.run(c.install()));
+  assert.equal(await bytesOf("fpga_a", 0, image.length), hex(image));
+  same(await unit.query("unfinished"), []);
+});
+
+// Every file of an install, chosen in another order than it is written; the images by area.
+async function chooseAll(c) {
+  const images = {app: appBlob(3000, 55), drive: blob(5000, 56), fpga_a: fpgaBlob(70000, 57), fpga_b: fpgaBlob(20000, 58), boot: bootBlob(4000, 59)};
+  for (const area of ["app", "drive", "fpga_b", "fpga_a", "boot"]) ok(await c.chooseFile(area, fileOf(`${area}.bin`, images[area])));
+  ok(c.setUnfreeze(true)); ok(c.setBootConfirmed(true));
+  return images;
+}
+
+// The areas in the order they are written, the frames that write and the bytes in the flash of an install of every file.
+async function installsAllInOrder(rig, c, images) {
+  const all = ["boot", "app", "fpga_b", "fpga_a", "drive"], text = "the bootloader, the app, FPGA slot B, FPGA slot A, the drive";
+  same(RL.INSTALL_ORDER, all);
+  assert.deepEqual(c.buildPlan().map((p) => p.area), all);
+  ok(await rig.run(c.install()));
+  assert.deepEqual([...new Set((await unit.query("programmed")).map(([area]) => area))], all);
+  assert.deepEqual(c.state.written.map((w) => w.area), all);
+  const executed = await unit.query("executed"), sent = kindsSent(rig);
+  assert.deepEqual([executed.PROOF, executed.COMMIT, executed.RESET], [1, 1, 1]);
+  assert.ok(sent.lastIndexOf("BOOT") < sent.indexOf("COMMIT") && sent.indexOf("COMMIT") < sent.indexOf("WRITE"), "the bootloader is whole before the next area");
+  same([sent.indexOf("RESET"), sent.at(-1)], [sent.length - 1, "RESET"]);
+  assert.deepEqual(c.state.files, {});
+  for (const area of all) assert.equal(await bytesOf(area, 0, images[area].length), hex(images[area]), area);
+  assert.equal(c.state.ended, `Installed and read back: ${text}. ${RESTARTED}`);
+}
+
+test("install: the order is the session's whatever the order of choosing, the bootloader first and the restart last", async () => {
+  const {rig, c} = await provenPage();
+  await installsAllInOrder(rig, c, await chooseAll(c));
+});
+
+// ---- Install: the first install on the original flash, the way on after a cut behind the bootloader
+
+async function firstInstallPage(change) {
+  const rig = await originalUnit(change), c = controllerOn(rig), app = appBlob(30000, 91), boot = bootBlob(9000, 92);
+  ok(await rig.run(c.connect()));
+  return {rig, c, app, boot};
+}
+
+test("install: the first install on the original flash writes the bootloader and the update file in one go and restarts the scope", async () => {
+  const {rig, c, boot} = await firstInstallPage(), upp = UPP_GOOD();
+  assert.equal(c.state.message, "This scope has the original firmware. The first install writes the bootloader and the firmware together.");
+  ok(await rig.run(c.backupFolder(new MemDir())));
+  ok(await c.chooseUpdateFile(fileOf("REOWON.UPP", upp)));
+  blockedWith(await c.install(), "missing now: the bootloader");
+  ok(await c.chooseFile("boot", fileOf("boot.bin", boot)));
+  blockedWith(await c.install(), "risk of writing the bootloader");
+  ok(c.setBootConfirmed(true));
+  ok(await rig.run(c.install()));
+  assert.equal(RL.nextStep(c.state).text, `Installed and read back: the bootloader, the app, FPGA slot A. ${RESTARTED}`);
+  assert.equal(await bytesOf("boot", 0, boot.length), hex(boot));
+  for (const area of ["app", "fpga_a"]) {
+    const {data} = RL.sourceBytes("REOWON.UPP", upp, area);
+    assert.equal(await bytesOf(area, 0, data.length), hex(data), area);
+  }
+  assert.equal(kindsSent(rig).at(-1), "RESET");
+  assert.deepEqual([c.state.link, c.state.unwritten, c.state.files, c.state.upp], ["none", null, {}, null]);
+});
+
+test("install: the first install with every file writes in the same order on the original flash, the restart last", async () => {
+  const {rig, c} = await firstInstallPage();
+  ok(await rig.run(c.backupFolder(new MemDir())));
+  await installsAllInOrder(rig, c, await chooseAll(c));
+});
+
+test("install: the update file alone on a scope with our firmware ends with switch off and on, without a restart", async () => {
+  const {rig, c} = await provenPage(), upp = UPP_GOOD();
+  assert.equal(c.state.unit.layout, "installed");
+  ok(await c.chooseUpdateFile(fileOf("REOWON.UPP", upp)));
+  assert.equal(RL.nextStep(c.state).id, "install");
+  ok(await rig.run(c.install()));
+  same(RL.nextStep(c.state), {id: "done", text: `Installed and read back: the app, FPGA slot A. ${SWITCHED}`});
+  for (const area of ["app", "fpga_a"]) {
+    const {data} = RL.sourceBytes("REOWON.UPP", upp, area);
+    assert.equal(await bytesOf(area, 0, data.length), hex(data), area);
+  }
+  assert.ok(!kindsSent(rig).some((kind) => ["BOOT", "COMMIT", "RESET"].includes(kind)));
+  assert.deepEqual([c.state.link, c.state.unwritten, c.state.files, c.state.upp], ["connected", null, {}, null]);
+});
+
+test("install: a flash that the loader does not know gets a backup and no install", async () => {
+  const {rig, c, app} = await firstInstallPage((internal) => { internal[0x4000] ^= 1; });
+  same(RL.nextStep(c.state), {id: "unknown", text: RL.UNKNOWN_FLASH});
+  ok(await rig.run(c.backupFolder(new MemDir())));
+  await c.chooseFile("app", fileOf("app.bin", app));
+  assert.equal((await c.install()).text, RL.UNKNOWN_FLASH);
+});
+
+test("install: a cut behind the bootloader keeps the warning, a new backup and Install write the rest without a restart", async () => {
+  const {rig, c, app, boot} = await firstInstallPage();
+  ok(await rig.run(c.backupFolder(new MemDir())));
+  await c.chooseFile("app", fileOf("app.bin", app)); await c.chooseFile("boot", fileOf("boot.bin", boot));
+  ok(c.setBootConfirmed(true));
+  await unit.fault("cut_in_write", {offset: 2 * PIECE});
+  await unit.fault("reopen_fails", {value: true});
+  assert.equal((await rig.run(c.install())).ok, false);
+  assert.deepEqual([c.state.link, c.state.unwritten, Object.keys(c.state.files)], ["lost", "app", ["app"]]);
+  assert.equal(RL.leaveWarning(c.state), NO_FIRMWARE);
+  await unit.fault("no_hook"); await unit.fault("reopen_fails", {value: false});
+  ok(await rig.run(c.connect()));
+  assert.equal(RL.nextStep(c.state).text, REST_LEFT);
+  ok(await rig.run(c.backupFolder(new MemDir())));
+  ok(await rig.run(c.install()));
+  assert.equal(RL.nextStep(c.state).text, `Installed and read back: the app. ${SWITCHED}`);
+  assert.equal(await bytesOf("app", 0, app.length), hex(app));
+  assert.equal(RL.leaveWarning(c.state), null);
+  assert.ok(!kindsSent(rig).includes("RESET"));
+});
+
+test("install: the link is lost at the confirmation: Connect finds the bootloader written and restarts nothing while the app is missing", async () => {
+  const {rig, c, app, boot} = await firstInstallPage();
+  ok(await rig.run(c.backupFolder(new MemDir())));
+  await c.chooseFile("app", fileOf("app.bin", app)); await c.chooseFile("boot", fileOf("boot.bin", boot));
+  ok(c.setBootConfirmed(true));
+  await unit.fault("reply_lost_of", {kind: "COMMIT"});
+  await unit.fault("reopen_fails", {value: true});
+  assert.equal((await rig.run(c.install())).ok, false);
+  assert.deepEqual([c.state.link, c.state.afterCommit], ["lost", true]);
+  await unit.fault("reopen_fails", {value: false}); await unit.fault("no_kind_faults");
+  ok(await rig.run(c.connect()));
+  assert.deepEqual([c.state.link, c.state.afterCommit, c.state.unwritten], ["connected", false, "app"]);
+  assert.ok(!kindsSent(rig).includes("RESET"));
+  assert.equal(RL.nextStep(c.state).text, REST_LEFT);
+});
+
+test("sentences: other bytes in the page of the start code, and no port chosen", async () => {
+  const {rig, c, app, boot} = await firstInstallPage((internal) => { internal[0xC010] = 0x55; });
+  ok(await rig.run(c.backupFolder(new MemDir())));
+  await c.chooseFile("app", fileOf("app.bin", app)); await c.chooseFile("boot", fileOf("boot.bin", boot));
+  ok(c.setBootConfirmed(true));
+  const programmed = await unit.query("programmed");
+  assert.equal((await rig.run(c.install())).text, "The page of the flash at 0x0800c000 holds data the installer does not know, and the first install " +
+    "needs that page: nothing was written, the scope keeps its original firmware.");
+  same(await unit.query("programmed"), programmed);
+  assert.deepEqual([c.state.link, c.state.afterCommit, c.state.unwritten], ["connected", false, null]);
+  assert.ok(!RL.NOT_RUNNING.includes("not running") && plain(RL.NOT_RUNNING).startsWith("No port was chosen"));
+  assert.ok(RL.refusalSentence(14, RL.KINDS.COMMIT, 0).includes("not ready"));
+});

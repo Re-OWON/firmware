@@ -8,7 +8,7 @@ const {
   USB, TOOL, AREA_NAMES, EMPTY, crc32, hex8, concat, reasonOf, Failure, LinkLost, Refused, SessionLost, Interrupted,
   BootWritten, NOT_RUNNING, parsePin, writeDeadlineS,
 } = wire;
-const {AREA_LABEL, INSTALL_ORDER, requireInstall, isoDate, Session, verifyBackup, FolderStore, DownloadStore, readChosen, updateFileAreas, sourceBytes} = session;
+const {AREA_LABEL, INSTALL_ORDER, UNKNOWN_FLASH, isoDate, Session, verifyBackup, FolderStore, DownloadStore, readChosen, updateFileAreas, sourceBytes} = session;
 
 // ---------------------------------------------------------------- the Web Serial adapter
 const NO_SERIAL = "This browser cannot use a serial port: open this page in a current desktop browser that offers Web Serial.";
@@ -133,8 +133,6 @@ const BACKUP_SENTENCE = {
   saved: "The backup files are saved but not compared with the unit yet: choose the saved files again.",
   stale: "The unit was written after this backup, so it no longer shows the unit as it is: take a new backup first.",
 };
-// The sentence of the session for a flash that it does not know: Session.planUpdate refuses every file with it.
-const UNKNOWN_FLASH = (() => { try { return requireInstall("unknown", null); } catch (err) { return err.message; } })();
 const unknownFlash = (s) => !!s.unit && s.unit.layout === "unknown";
 
 function gates(s) {
@@ -173,7 +171,7 @@ function leaveWarning(s) {
     return "The bootloader is being written: leaving now, or unplugging the scope, can leave it unable to start.";
   }
   if (s.unwritten === "app") return NO_FIRMWARE;
-  if (s.busy === "install") return "A write is running: leaving now, or unplugging the scope, leaves an area of the flash unfinished.";
+  if (s.busy === "install" && Object.keys(s.files).length) return "A write is running: leaving now, or unplugging the scope, leaves an area of the flash unfinished.";
   return null;
 }
 
@@ -537,7 +535,7 @@ class Controller {
 
 return {
   ...wire, ...session,
-  NO_SERIAL, browserClock, WebSerialTransport, WebSerialPort, FILE_AREAS, BACKUP_SENTENCE, UNKNOWN_FLASH, gates,
+  NO_SERIAL, browserClock, WebSerialTransport, WebSerialPort, FILE_AREAS, BACKUP_SENTENCE, gates,
   allowedActions, blockedBy, leaveWarning, BUSY_TEXT, nextStep, Controller,
 };
 })(typeof module === "object" ? require("./rl_wire.js") : RLWire, typeof module === "object" ? require("./rl_session.js") : RLSession);
