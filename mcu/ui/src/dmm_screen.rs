@@ -226,7 +226,7 @@ pub fn soft_key_labels(d: &Session) -> [(&'static str, &'static str, bool); 4] {
     let input = match group {
         Some(Group::Curr) => {
             if micro {
-                "uA"
+                page::MICRO_A
             } else if low {
                 "mA"
             } else {

@@ -286,7 +286,7 @@ fn input_box_only_in_volt_and_current() {
     assert_eq!(soft_key_labels(&d)[2].1, "mA");
     let _ = d.frame(&pl(9, 0, 12, 0, 0x01, 0x20, 0)); // DC uA input: the top bar says "DC uA"
     assert_eq!(func_name(d.state().unwrap().func, d.state().map(|s| s.input)), "DC uA");
-    assert_eq!(soft_key_labels(&d)[2].1, "uA");
+    assert_eq!(soft_key_labels(&d)[2].1, "μA");
 }
 
 /// The continuity / diode overload frame (count ff ff) shows "OL", not 655.35 / 6.5535.

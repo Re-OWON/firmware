@@ -66,7 +66,7 @@ pub(super) const GOLDEN: &[(&str, u32)] = &[
     ("meter DC mV", 0xEC4A134D),
     ("meter DC A", 0x77DB0690),
     ("meter DC mA", 0xD51C8E6E),
-    ("meter DC uA", 0x5812CAEC),
+    ("meter DC uA", 0x719D9155),
     ("meter AC mA", 0xF1EC0ACB),
     ("meter ohm 2k", 0xA03AED31),
     ("meter ohm overload", 0x5A75A205),

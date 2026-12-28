@@ -23,6 +23,8 @@ use dmm::{Meter, Note};
 /// The ohm sign of the unit, the range text and the R/C box value (the fresh-look faces carry the Ω
 /// glyph).
 pub const OHM: &str = "\u{3a9}";
+/// The input cell of the microampere jack: the micro of `main_chrome::CHROME_PREFIX`.
+pub const MICRO_A: &str = "\u{3bc}A";
 /// The meter's user texts on the function name's pen (user words, no developer strings).
 pub const NO_READING: &str = "No reading";
 pub const HOLD_NO_READING: &str = "Hold - no reading";
