@@ -1,16 +1,19 @@
-"""Writes the ports that the checkers of port_rules.v watch, from a vector file of the record model (`fpga/verify/model/README.md`, "Port values of each clock"), for
-tb_port_rules.v; on request with one line changed so that it breaks one rule (see verify.sh).
+"""Writes the ports that the checkers of port_rules.v watch, from a vector file of the record model
+(`fpga/verify/model/README.md`, "Port values of each clock"), for tb_port_rules.v; on request with
+one line changed so that it breaks one rule (see verify.sh).
 
     python3 -I port_rules_edit.py RULE IN OUT      RULE: none strobes start finish extent ring mode own_xy own_host
 
-A line of OUT = one clock: the clock number, then the signals of COLUMNS in binary, x = undefined. With a RULE other than
-`none` it changes one line and prints `RULE clock=<n> column: old -> new ...`. The change breaks the rule of its name once and no
-other: strobes = a line with start = 1 also gets drop = 1; start = a line in flight (busy = 1, no strobe) gets start = 1;
-finish = a line without ended and without strobe gets finish = 1; extent = the last clock of an ended record (the clock of
-finish, after at least one more clock of ended) gets a changed extent; ring, mode = the last line of the file gets another ring
-or mode (it is the line after a clock without start); own_xy, own_host = the clock after the grant of a finished record to that
-reader, while the other reader asks for nothing, gets a store write to the first address of the granted ring (not ring 0).
-"""
+A line of OUT = one clock: the clock number, then the signals of COLUMNS in binary, x = undefined.
+With a RULE other than `none` it changes one line and prints
+`RULE clock=<n> column: old -> new ...`. The change breaks the rule of its name once and no other:
+strobes = a line with start = 1 also gets drop = 1; start = a line in flight (busy = 1, no strobe)
+gets start = 1; finish = a line without ended and without strobe gets finish = 1; extent = the last
+clock of an ended record (the clock of finish, after at least one more clock of ended) gets a
+changed extent; ring, mode = the last line of the file gets another ring or mode (it is the line
+after a clock without start); own_xy, own_host = the clock after the grant of a finished record to
+that reader, while the other reader asks for nothing, gets a store write to the first address of the
+granted ring (not ring 0). """
 import sys
 
 READERS = ("take_xy", "take_host")
