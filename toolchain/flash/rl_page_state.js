@@ -56,7 +56,7 @@ const EITHER_AGAIN = "take a new backup into another folder, then press Install 
 const EITHER_BACKUP = "Take a new backup into another folder.";
 const EITHER_CHOOSE = "Choose the release file REOWON.UPP in step 1, or the folder of the original backup in step 4.";
 const BOOT_NOT_WHOLE = "The bootloader on the scope is not finished: do not switch the scope off.";
-const RESTORE_LINK_LOST = "Check the cable, press Connect and start the loader again.";
+const RESTORE_LINK_LOST = "Check the cable, then press Connect and choose the scope again.";
 const RESTORE_RUNNING = "The original firmware is being written: leaving now, or unplugging the scope, can leave it unable to start.";
 const RESTORE_NEXT = {
   backup: "Take a new backup into another folder, then press Write the original firmware: the rest is written.",
@@ -111,22 +111,26 @@ function blockedBy(s, action) {
   return blocking ? blocking[1] : null;
 }
 
-// What leaving the page (closing the tab, reloading) would cost, or null when nothing is at stake.
+/* What leaving the page (closing the tab, reloading) would cost, or null when nothing is at stake. A write that runs stands before what an
+   earlier step left: that may say that the scope may be switched off. */
 function leaveWarning(s) {
+  const installs = s.busy === "install" && Object.keys(s.files).length > 0;
   if (s.busy === "restore") return RESTORE_RUNNING;
-  if (s.restore.begun) return wayBackNow(s);
-  if (s.afterCommit || (s.busy === "install" && s.files.boot)) {
+  if (s.afterCommit || (installs && s.files.boot)) {
     return "The bootloader is being written: leaving now, or unplugging the scope, can leave it unable to start.";
   }
+  if (installs && !bootNotWhole(s)) return "A write is running: leaving now, or unplugging the scope, leaves an area of the flash unfinished.";
+  if (s.restore.begun) return wayBackNow(s);
   if (bootNotWhole(s)) return s.flash.sentence;
   if (s.unwritten === "app") return NO_FIRMWARE;
-  if (s.busy === "install" && Object.keys(s.files).length) return "A write is running: leaving now, or unplugging the scope, leaves an area of the flash unfinished.";
   return null;
 }
 
-// The heading above leaveWarning(s): it tells to keep the scope on only where that sentence does not say that it may be switched off.
+/* The heading above leaveWarning(s): it tells to keep the scope on only where that sentence does not say that it may be switched off. Of the
+   running steps only the two that write the flash need the scope on by themselves. */
 function leaveHeading(s) {
-  const mayGoOff = !s.busy && !s.afterCommit && (s.restore.begun ? !!s.flash && s.flash.boot === "ours" : !bootNotWhole(s) && s.unwritten === "app");
+  const writes = s.busy === "install" || s.busy === "restore";
+  const mayGoOff = !writes && !s.afterCommit && (s.restore.begun ? !!s.flash && s.flash.boot === "ours" : !bootNotWhole(s) && s.unwritten === "app");
   return mayGoOff ? "The firmware on the scope is not complete." : "Do not unplug the scope and do not close this page.";
 }
 
@@ -263,9 +267,10 @@ function describeUnit(session) {
 const installedText = (areas, then) => `Installed and read back: ${areas.map((area) => AREA_LABEL[area]).join(", ")}. ${then}`;
 const RESTARTED = "The scope restarted and runs the Re:OWON firmware. You can unplug it.";
 const BOOT_THERE = "The bootloader of this file was in the scope already and was not written again.";
-// The end of an install behind which the scope would start no app: `area` ("app" or "boot") is not whole, so nothing was restarted.
-const NOT_RESTARTED = (area) => `The scope did not restart, because ${AREA_LABEL[area]} is not whole: ${switchOffClause(area)}. ` +
-  `Next, choose the release file REOWON.UPP in step 1, take a new backup into another folder and press Install.`;
+/* The end of an install behind which the scope would start no app: `area` ("app" or "boot") is not whole, so nothing was restarted.
+   `proven`: the backup is still the scope's, so the next Install asks for no new one. */
+const NOT_RESTARTED = (area, proven) => `The scope did not restart, because ${AREA_LABEL[area]} is not whole: ${switchOffClause(area)}. ` +
+  `Next, choose the release file REOWON.UPP in step 1${proven ? "" : ", take a new backup into another folder"} and press Install.`;
 
 /* Everything the page keeps, and the only way to a write: every method goes through the gates (blockedBy) in this class, sets `busy`
    before its first await and never rejects; it answers {ok: true} or {ok: false, text, blocked?}. `blocked` = refused by the gates, nothing
@@ -509,7 +514,7 @@ class Controller {
       if (!(err instanceof BootWritten)) throw err;
       text = err.message;
     }
-    const found = this.bootTry && this.bootTry.found, last = missing ? NOT_RESTARTED(missing) : RESTARTED;
+    const found = this.bootTry && this.bootTry.found, last = missing ? NOT_RESTARTED(missing, this.state.backup === "proven") : RESTARTED;
     this.end(text || installedText(this.state.written.map((w) => w.area), found ? `${BOOT_THERE} ${last}` : last));
     if (missing) { this.set({unwritten: missing === "app" ? "app" : null}); return this.judge(); }
     this.set({unit: null, backup: "stale"});

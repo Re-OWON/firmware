@@ -187,7 +187,7 @@ const RLPage = (() => {
 
   function buildConnect() {
     const body = el("div", {},
-      el("p", {}, "Connect the scope with the USB cable and switch it on. Press Connect and choose the scope in the list of the browser."),
+      el("p", {}, "Connect the scope with the USB cable; if it is off, switch it on. Press Connect and choose the scope in the list of the browser."),
       el("div", {class: "row"}, el("span", {class: "pill", "data-id": "link"}), button("Connect", "connect", () => controller.connect())),
       el("ul", {class: "files"}, fileRow("release", "Release file (REOWON.UPP)", (file) => controller.chooseRelease(file), () => controller.removeRelease())),
       el("div", {class: "row"}, button("Start the loader", "startLoader", () => controller.startLoader())),

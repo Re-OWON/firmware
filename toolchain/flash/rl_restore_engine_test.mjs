@@ -113,8 +113,9 @@ async function roundTrip(change) {
   assert.equal(session.hello.layout(), "ours");
   const result = await restoreRun(session, original);
   assert.ok(result.ok, result.text);
-  assert.ok(result.text.startsWith("The original firmware is written and the loader confirmed all three parts. "), result.text);
-  assert.ok(result.text.endsWith(" Switch the scope off and on: it starts the original firmware."), result.text);
+  const erased = start["internal.bin"].subarray(RECORD.at, RECORD.end).every((byte) => byte === 0xFF);
+  assert.equal(result.text, "The original firmware is written and the loader confirmed all three parts. Switch the scope off and on: it starts the original " +
+    `firmware. The last 16 bytes of the app area stay erased${erased ? ", as they are in the backup" : "; the backup holds other bytes there, and they are not written"}.`);
   equalsStart(start);
   const again = await loaderStart();
   assert.equal(again.hello.layout(), "original", "the loader sees the original firmware again");
@@ -165,6 +166,7 @@ if (realDir) {
   });
 } else {
   test("restore: first install, restore, install again: the flash, the status page, the calibration and FPGA slot A equal the start", () => roundTrip());
+  test("restore: a backup with other bytes in the 16 bytes of the record: they stay erased and the end says so", () => roundTrip((internal) => { internal[RECORD.at] = 0x12; }));
 
   for (const {area, offset, state, layout, access, oldProof} of CUTS) {
     test(`restore: a cut in the stream of ${area} at ${offset}, a new loader start, a new backup and a second restore end equal to the start`, async () => {

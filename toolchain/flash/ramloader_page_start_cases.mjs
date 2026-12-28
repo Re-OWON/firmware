@@ -132,7 +132,7 @@ test("start: a start that fails, or a Connect that is cancelled, after an unfini
 });
 
 test("sentences: the card Connect and the progress of the start", () => {
-  for (const sentence of ["Connect the scope with the USB cable and switch it on. Press Connect and choose the scope in the list of the browser.",
+  for (const sentence of ["Connect the scope with the USB cable; if it is off, switch it on. Press Connect and choose the scope in the list of the browser.",
     "Original firmware",
     "Sending the loader to the scope: ${p.done} of ${p.total} lines.",
     "The loader is sent. The page waits until it runs on the scope."]) assert.equal(html.split(sentence).length, 2, sentence);

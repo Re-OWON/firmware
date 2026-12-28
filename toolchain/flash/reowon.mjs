@@ -67,7 +67,7 @@ async function install(session, options, {backup, files}) {
     `Wrote ${item.length} bytes to ${RLSession.AREA_LABEL[item.area]}; the loader confirmed the CRC-32 ${RLWire.hex8(item.crc32)}.`));
   if (missing !== null) {
     throw new RLWire.Failure(`All files are written, but the scope was not restarted, because ${RLSession.AREA_LABEL[missing]} in it is missing or not whole: ` +
-      "do not switch it off, take a new backup into another folder and run the same command again with it.");
+      `${RLSession.switchOffClause(missing)}. Take a new backup into another folder and run the same command again with it.`);
   }
   return "All files are written; the scope was restarted.";
 }

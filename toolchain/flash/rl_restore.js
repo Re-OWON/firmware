@@ -18,8 +18,8 @@ const NOT_PRESENT = (where, how) => `The backup in ${where} is not this scope's 
 // How the user of the command line tool gives a new backup; a page gives its own words for both.
 const TOOL_NEW_BACKUP = "take a new backup into another folder and name it with --backup";
 const toolAgain = (command) => `take a new backup into another folder and run '${command}' with it`;
-const RECORD_NOTE = (kept) => `The ${ORIGINAL.recordBytes} bytes at 0x0807CFF0 are not restored, they stay erased` +
-  (kept ? "; the backup holds other bytes there" : " as they are in the backup");
+const RECORD_NOTE = (kept) => `The last ${ORIGINAL.recordBytes} bytes of the app area stay erased` +
+  (kept ? "; the backup holds other bytes there, and they are not written" : ", as they are in the backup");
 
 // What can be judged without the scope: both backups whole, of one unit, and the first one with the original firmware in it.
 async function checkFiles(original, originalWhere, now, nowWhere) {
@@ -83,7 +83,7 @@ async function restore(session, plan, onWritten = () => {}) {
     }, `writing ${AREA_LABEL[area]}`, TOLD_BY_CALLER);                 // the state of the unit says how to go on
     onWritten({area, length: data.length, crc32: crc});
   }
-  return `The original firmware is written and the loader confirmed all three parts. ${plan.note} ${SWITCH}`;
+  return `The original firmware is written and the loader confirmed all three parts. ${SWITCH} ${plan.note}`;
 }
 
 /* What each of the three parts holds, judged from the flash as it is and from no earlier run: {fpga_a, app, boot}, each "ours", "original"
@@ -135,8 +135,9 @@ async function readUnitState(session, again) {
   return {...state, sentence: stateSentence(state, again)};
 }
 
-// In the place of that state when the loader does not answer; `again` as in stateSentence, or nothing where the page tells the steps.
-const stateNotRead = (again) => `The state of the scope was not read: do not switch it off, start the loader again${again ? `, then ${again}` : ""}.`;
+/* In the place of that state when the loader does not answer; `again` as in stateSentence, or nothing where the page tells the steps. The
+   loader may still run on the scope, so it is only connected again: a new start of it needs the scope off. */
+const stateNotRead = (again) => `The state of the scope was not read: do not switch it off.${again ? ` Check the cable, then ${again}.` : ""}`;
 
 // The longest the loader is busy with one piece of a restore, which may erase a unit of FPGA slot A and compare the whole stream.
 const longestPieceS = (hello) => wire.replyDeadlineS(hello.row("fpga_a").length, hello.row("fpga_a").unitBytes);

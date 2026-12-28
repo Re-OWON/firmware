@@ -99,7 +99,8 @@ test("leave warning: a write, the bootloader write and the time after COMMIT; no
   assert.ok(plain(RL.leaveWarning(ready({busy: "install", files: {app: FILE, boot: FILE}}))).includes("bootloader"));
   assert.ok(plain(RL.leaveWarning(ready({afterCommit: true, link: "lost"}))).includes("unable to start"));
   assert.equal(plain(RL.leaveWarning(ready({unwritten: "app"}))), NO_FIRMWARE);
-  assert.equal(RL.leaveWarning(ready({busy: "install", files: {app: FILE}, unwritten: "app"})), NO_FIRMWARE);
+  assert.equal(RL.leaveWarning(ready({busy: "install", files: {app: FILE}, unwritten: "app"})),
+    "A write is running: leaving now, or unplugging the scope, leaves an area of the flash unfinished.");
   assert.equal(RL.leaveWarning(ready({busy: "install", written: [{area: "boot"}]})), null, "all is written, only the restart is awaited");
   assert.equal(RL.leaveWarning(ready({unwritten: "rest", files: {drive: FILE}})), null);
 });
@@ -109,11 +110,15 @@ test("leave warning: its heading keeps the scope on exactly where the sentence d
   const flash = (boot, sentence) => ({fpga_a: "original", app: "none", boot, sentence}), begun = {original: null, confirmed: false, begun: true};
   for (const [patch, heading] of [[{unwritten: "app"}, OFF], [{unwritten: "app", busy: "install", files: {app: FILE}}, KEEP], [{unwritten: "app", afterCommit: true}, KEEP],
     [{busy: "restore"}, KEEP], [{restore: begun, flash: null}, KEEP], [{restore: begun, flash: flash("ours", "the scope may be switched off")}, OFF],
+    [{unwritten: "app", busy: "backupFolder"}, OFF], [{restore: begun, flash: flash("ours", "the scope may be switched off"), busy: "backupFolder"}, OFF],
+    [{restore: begun, flash: flash("ours", "the scope may be switched off"), busy: "install", files: {app: FILE}}, KEEP],
+    [{restore: begun, flash: flash("ours", "the scope may be switched off"), afterCommit: true}, KEEP],
+    [{flash: flash("none", "do not switch the scope off"), busy: "install", files: {app: FILE}}, KEEP],
     [{restore: begun, flash: flash("none", "do not switch the scope off")}, KEEP], [{flash: flash("none", "do not switch the scope off")}, KEEP]]) {
     const s = ready(patch);
     assert.ok(RL.leaveWarning(s));
     assert.equal(RL.leaveHeading(s), heading, JSON.stringify(patch));
-    if (heading === KEEP && !s.busy) assert.ok(!RL.leaveWarning(s).includes("may be switched off"));
+    assert.equal(RL.leaveWarning(s).includes("may be switched off"), heading === OFF, JSON.stringify(patch));
   }
 });
 

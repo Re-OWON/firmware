@@ -368,7 +368,9 @@ def test_app_missing_no_restart():
         (upp, _), backup = release(tmp), new_backup(loader, tmp)
         loader.on_reply = no_record
         run = reowon(loader, "install", upp, "--backup", backup)
-        one_sentence(run, "All files are written, but the scope was not restarted, because the app in it is missing or not whole: do not switch it off")
+        one_sentence(run, "All files are written, but the scope was not restarted, because the app in it is missing or not whole: "
+                     "the scope may be switched off (it then starts our bootloader, which finds no app and waits in rescue mode). Take a new backup into "
+                     "another folder and run the same command again with it.")
         assert run.stdout.count("Wrote ") == 3 and "RESET" not in loader.kinds, (run.stdout, loader.kinds[-5:])
 
 

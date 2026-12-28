@@ -20,8 +20,8 @@ const BUTTON = "Write the original firmware";
 const AGAIN = `take a new backup into another folder, then press ${BUTTON}.`;
 const NOT_FINISHED = "The way back is not finished.", KEEP_ON = "The way back is not finished: do not switch the scope off.";
 const LINK_LOST = "The link to the scope is lost: check the cable and connect again.";
-const LOADER_AGAIN = "Check the cable, press Connect and start the loader again.";
-const NOT_READ = "The state of the scope was not read: do not switch it off, start the loader again.";
+const LOADER_AGAIN = "Check the cable, then press Connect and choose the scope again.";
+const NOT_READ = "The state of the scope was not read: do not switch it off.";
 const NEXT = {
   app: "The scope runs the Re:OWON firmware. Choose the release file REOWON.UPP, then press Start the loader.",
   rescue: "The scope is in rescue mode. Choose the release file REOWON.UPP, then press Start the loader.",
@@ -30,8 +30,8 @@ const NEXT = {
   confirm: `Confirm the risk of writing the bootloader, then press ${BUTTON}.`,
   press: `Press ${BUTTON}: the rest is written.`,
 };
-const WRITTEN = "The original firmware is written and the loader confirmed all three parts. The 16 bytes at 0x0807CFF0 are not restored, they stay " +
-  "erased as they are in the backup. Switch the scope off and on: it starts the original firmware.";
+const WRITTEN = "The original firmware is written and the loader confirmed all three parts. Switch the scope off and on: it starts " +
+  "the original firmware. The last 16 bytes of the app area stay erased, as they are in the backup.";
 const RUNNING = "The original firmware is being written: leaving now, or unplugging the scope, can leave it unable to start.";
 const ORIGINAL_FIRMWARE = "This scope has the original firmware. The first install writes the bootloader and the firmware together.";
 const NOTHING_WRITTEN = "Nothing was written to the flash.";

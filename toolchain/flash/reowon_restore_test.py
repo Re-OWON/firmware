@@ -148,8 +148,9 @@ def the_three_streams(tool=None):
                 assert sent == data, "bytes of %s %s" % (command, area)
         assert loader.flags == {ORIGINAL_FLAG}, "flags %r" % loader.flags
         assert loader.kinds.count("PROOF") == 1 and "RESET" not in loader.kinds, loader.kinds
-        assert run.stdout.count("Wrote ") == 3 and "0x0807CFF0 are not restored" in run.stdout, run.stdout
-        assert run.stdout.endswith("Switch the scope off and on: it starts the original firmware.\n"), run.stdout
+        assert run.stdout.count("Wrote ") == 3, run.stdout
+        assert run.stdout.endswith("all three parts. Switch the scope off and on: it starts the original firmware. The last 16 bytes of the app area "
+                                   "stay erased; the backup holds other bytes there, and they are not written.\n"), run.stdout
 
 
 def test_restore_sends_fpga_slot_a_the_app_and_the_bootloader_with_the_original_flag():
@@ -229,7 +230,7 @@ SLOT, APP = pieces(M.Unit.small().areas["fpga_a"][4]), pieces(RECORD_AT - APP_AT
 LANDED = pieces(M.WINDOW)            # the first piece of a WRITE that changes the flash
 BOOT_OPEN = ("With FPGA slot A and the app of the original firmware in the flash, the bootloader unfinished: do not switch the scope off, it may "
              "not start again; leave it on USB power, take a new backup")
-NOT_READ = ("The state of the scope was not read: do not switch it off, start the loader again, then take a new backup into another folder "
+NOT_READ = ("The state of the scope was not read: do not switch it off. Check the cable, then take a new backup into another folder "
             "and run 'reowon.mjs restore %s --backup NEW_DIR' with it.\n")
 
 
