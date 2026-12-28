@@ -123,7 +123,7 @@ We keep these forms so that PC programs made for the original can go on working,
 | calibration file `TABLE.BIN`: its layout is read; the menu action Restore writes it again (default settings of the original firmware, this scope's calibration) | `scope-core/src/fe.rs` and `gen.rs`, `parse`; `settings/src/table.rs`; `settings/src/lib.rs`, `settings/src/tests.rs` |
 | state after "Default Setting" | `fw/src/settings_io.rs`, `defaults` |
 | texts on the screen: reference line, measurement names and values | `ui/src/main_screen.rs`, `ref_info_line`; `ui/src/measure_view.rs`, `line`, `TYPE_NAMES` |
-| original update file `Scope.upp` (title `UpgradePack`, eight key bytes): read by a codec of the authors' toolchain, by nothing on the scope | `toolchain/package/upp.py` (not published) |
+| original update file `Scope.upp` (title `UpgradePack`, eight key bytes): read by nothing on the scope | a codec of the authors' toolchain (not published) |
 
 ## What is our own
 
