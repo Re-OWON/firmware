@@ -60,15 +60,18 @@ class Store(wiring.Component):
         raddr = Signal(12, reset_less=True)
         # one-hot reader per stage
         rid = [Signal(N_READERS, name=f"rid{k}") for k in range(STORE_READ_LAT)]
-        rrow_d = [Signal(2, name=f"rrow{k}", reset_less=True) for k in range(STORE_READ_LAT)]
+        # the RAM row, up to the stage that selects rdata
+        rrow_d = [Signal(2, name=f"rrow{k}", reset_less=True) for k in range(RAM_LAT + 1)]
         read_under(rid[0], raddr)
-        for k in range(STORE_READ_LAT):
+        for k in range(RAM_LAT + 1):
             read_under(rid[k], rrow_d[k])
         sel_addr = Array(p.addr for p in readers)[turn]
         m.d.sync += [raddr.eq(sel_addr[2:14]),
                      rid[0].eq(Cat(*[p.valid & p.ready for p in readers])), rrow_d[0].eq(sel_addr[14:16])]
         for k in range(1, STORE_READ_LAT):
-            m.d.sync += [rid[k].eq(rid[k - 1]), rrow_d[k].eq(rrow_d[k - 1])]
+            m.d.sync += rid[k].eq(rid[k - 1])
+        for k in range(1, RAM_LAT + 1):
+            m.d.sync += rrow_d[k].eq(rrow_d[k - 1])
         # the 16 RAMs: T2 + T3 inside each (eg4.bram32k_x8_outreg); dob = the word of raddr two
         # clocks after T1
         dob = [[bram32k_x8_outreg(m, f"ram_r{r}c{c}", col_addr[c], col_data[c], col_we[r][c], raddr)

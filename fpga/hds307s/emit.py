@@ -78,18 +78,17 @@ def require_pinned_amaranth():
 
 
 def classes():
-    """the emit targets, name -> class: the blocks of top.BLOCKS, the low-pass, the resampler, the
+    """the emit targets, name -> class: the blocks of top.BLOCKS, the low-pass, the prefetch stage, the
     record capture and its three parts, the core top and the chip top"""
     from .top import BLOCKS, Top
     from .chip import Chip
     from .lowpass import LowPass
-    from .resample import Resampler
     from .prefetch import Prefetch
     from .record_capture import RecordCapture
     from .record_writer import RecordWriter
     from .segment_table import SegmentTable
     from .slot_manager import SlotManager
-    return dict(BLOCKS, prefetch=Prefetch, lowpass=LowPass, resample=Resampler, top=Top, chip=Chip,
+    return dict(BLOCKS, prefetch=Prefetch, lowpass=LowPass, top=Top, chip=Chip,
                 record_capture=RecordCapture, record_writer=RecordWriter, slot_manager=SlotManager, segment_table=SegmentTable)
 
 
@@ -105,6 +104,8 @@ def image_spec(env):
 
 if __name__ == "__main__":
     require_pinned_amaranth()
+    if len(sys.argv) < 3 or sys.argv[1] not in classes() or not all(re.fullmatch(r"\w+=-?\d+", a) for a in sys.argv[3:]):
+        sys.exit("emit FAILED: arguments are <block> OUTDIR [name=int ...], block one of: " + " ".join(classes()))
     blk, out = sys.argv[1], sys.argv[2]
     params = {k: int(v) for k, v in (a.split("=") for a in sys.argv[3:])}
     if blk in ("top", "chip"):           # the image: built once, here (the only environment read)

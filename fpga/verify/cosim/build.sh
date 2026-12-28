@@ -5,10 +5,12 @@
 # or "BUILD FAIL first errors: ...".   bash fpga/verify/cosim/build.sh
 # Model form: the default model (activity-gated, clang++; needs yosys, clang++, ld.lld) unless COSIM_PLAIN=1 or another COSIM_* /
 # OPT_* / CXX variable is set; the first output line names it (libkey.sh has the flags and the rules).
+# COSIM_DAMAGE=<register>: the gated model with one wrong next state (libkey.sh), own key; it is never copied to libcosim_s7top.so.
 # VL_EXTRA: extra verilator args (diagnosis probes, e.g. '+define+PROBE0=...', read via cs_probe0): the plain form, own key.
 set -e
 # flags, tool and OPT_* of the model: the one definition in libkey.sh (it also keys the model name on them)
-. fpga/verify/cosim/libkey.sh
+# (`|| exit`: set -e alone does not stop at the `return 1 || exit 1` of a sourced file)
+. fpga/verify/cosim/libkey.sh || exit 1
 # COSIM_ENV (bench config field 9, e.g. NIX_HARDENING_ENABLE= for the nix compiler wrapper): exported for everything below
 [ -z "${COSIM_ENV:-}" ] || export $COSIM_ENV
 # COSIM_OUT: another model/lib directory (toolchain/verilator/bench.sh builds into a fresh one of its own); default = the shared one
@@ -21,7 +23,7 @@ O=fpga/build/top; mkdir -p $O $E
 SHA=$(bash fpga/verify/cosim/libkey.sh)
 # a probe build (VL_EXTRA) has its own key (libkey.sh): a probed lib never replaces the plain one in the shared model directory
 M=$E/vl_s7top_$SHA
-echo "model form: $COSIM_FORM (key $SHA)"
+echo "model form: $COSIM_FORM (key $SHA)${COSIM_DAMAGE:+ DAMAGED next state of $COSIM_DAMAGE}"
 $VL --version
 T0=$(date +%s.%N)
 # Verilator copy with the open DFF CE/SR tied (2-state: EG4_Z = 0 -> keep_reg would never load); top.v unchanged
@@ -32,7 +34,8 @@ J=$(echo "$VL_FLAGS" | sed -n 's/.*-j \([0-9][0-9]*\).*/\1/p')
 RTL="$O/top_vl.v toolchain/sim/eg4_prims.v"
 case "$VL_FLAGS" in *CS_GATED*)
   RTL=$M.gated.v; python3 fpga/verify/cosim/vl_flat.py $O/top_vl.v toolchain/sim/eg4_prims.v $M.flat.json > $M.build.log 2>&1 || fail
-  python3 fpga/verify/cosim/vl_gate.py $M.flat.json fpga/verify/cosim/cosim_top.v $RTL --groups fpga/verify/cosim/vl_groups.json 2>> $M.build.log || fail ;;
+  python3 fpga/verify/cosim/vl_gate.py $M.flat.json fpga/verify/cosim/cosim_top.v $RTL --groups fpga/verify/cosim/vl_groups.json \
+    ${COSIM_DAMAGE:+--damage "$COSIM_DAMAGE"} 2>> $M.build.log || fail ;;
 esac
 T1=$(date +%s.%N)
 $VL --cc $VL_FLAGS $VL_EXTRA --top-module cosim_top --Mdir $M fpga/verify/cosim/cosim_top.v $RTL \
@@ -54,6 +57,7 @@ STAGES=$(awk -v a=$T1 -v b=$T2 -v d=$T4 'BEGIN { printf "verilate_s=%.1f compile
 # provenance (job trees share the model directory via symlink): a runner compares this sha with its own tree's top.v
 # before and after each s7top run
 [ -n "${VL_EXTRA:-}" ] && { echo "built $E/libcosim_s7top_$SHA.so (probe)"; exit 0; }
+[ -n "${COSIM_DAMAGE:-}" ] && { echo "built $E/libcosim_s7top_$SHA.so (DAMAGED next state of $COSIM_DAMAGE)"; exit 0; }
 cp $E/libcosim_s7top_$SHA.so $E/libcosim_s7top.so.$$ && mv $E/libcosim_s7top.so.$$ $E/libcosim_s7top.so
 echo $SHA > $E/libcosim_s7top.sha
 echo "built $E/libcosim_s7top.so ($(cat $E/libcosim_s7top.sha)) in $(printf %.0f $(awk -v a=$T0 -v b=$T4 'BEGIN { print b - a }')) s ($STAGES)"

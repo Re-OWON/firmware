@@ -15,6 +15,9 @@
 set -e
 B=trigger; O=fpga/build/verify_$B; V=fpga/verify/$B; mkdir -p $O/full $O/ref
 . fpga/verify/lib.sh; . fpga/verify/damage.sh
+python3 -I fpga/verify/check_names.py $V/damages.tsv block_short,block $V/tb_$B.v
+python3 -I fpga/verify/check_names.py $V/damages.tsv ref $V/tb_trigger_ref.v
+python3 -I fpga/verify/check_names.py $V/damages.tsv spi_short $V/tb_trigger_spi.v
 # $O/full: the full-size build; dut replaces it by the build with small counters in the directory of each run.
 # fields.vh: offsets of the settings record fields that the testbenches drive
 (cd fpga && $PY -m hds307s.emit $B "$ABS/$O/full" && $PY verify/native/mk_fields_vh.py $B > "$ABS/$O/full/fields.vh")

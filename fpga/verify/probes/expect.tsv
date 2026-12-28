@@ -1,0 +1,4 @@
+# probe	BRAM cells of its line in probes.txt (docs/31: two 9K for the span RAM, 38 for the overlay, one 32K for the store)
+p_span	EG_PHY_BRAM=2
+p_overlay	EG_PHY_BRAM=38
+p_store	EG_PHY_BRAM32K=1

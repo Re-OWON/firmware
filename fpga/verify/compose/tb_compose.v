@@ -26,8 +26,8 @@ module tb_compose;
   wire span_pending = status[`S_SPAN_PENDING_LSB], shot_ready = status[`S_SHOT_READY_LSB];   // read rows status (0x0E) / shot_ready
   compose dut(.clk(clk), .rst(1'b0), .lcd_clk(lcd_clk), .lcd_rst(1'b0),
     .xy_plane__frame(frame), .xy_plane__xy(xy), .xy_plane__front(xyf), .xy_plane__xy_we(xyw), .xy_plane__xy_addr(xya), .xy_plane__xy_bit(xyb),
-    .wstream__valid(wv), .wstream__addr(wa), .wstream__data(wd), .shot__pop(pop), .shot__data(shot_data),
-    .shot__valid(shot_valid), .lcd__rgb(rgb), .lcd__hsync(hs), .lcd__vsync(vs), .lcd__de(de),
+    .wstream__valid(wv), .wstream__addr(wa), .wstream__data(wd), .shot_fifo__pop(pop), .shot_fifo__data(shot_data),
+    .shot_fifo__valid(shot_valid), .lcd__rgb(rgb), .lcd__hsync(hs), .lcd__vsync(vs), .lcd__de(de),
     .settings(settings), .cmd(cmd), .status(status),
     .span_swap(span_swap), .stream_overrun(stream_overrun));
   always #4 clk = ~clk;          // core
@@ -79,9 +79,9 @@ module tb_compose;
     span_word = ch_empty(c + sh) ? 16'h807F : ((r_top(ch, c + sh) & 255) << 8) | (r_bot(ch, c + sh) & 255);
   endfunction
   function [15:0] model(input integer c, input integer r, input bar_on);
-    integer pc, y, refrow, n, q0, q1, q2; reg [15:0] w; reg grid, solid, xt, yt;
+    integer pc, y, refrow, n, q0, q1, q2; reg [15:0] w; reg grid, xt, yt;
     begin
-      pc = c - 11; y = 119 - r; refrow = 247 - r; solid = 0; q0 = pc + pic_sh(0, pc); q1 = pc + pic_sh(1, pc); q2 = pc + pic_sh(2, pc);
+      pc = c - 11; y = 119 - r; refrow = 247 - r; q0 = pc + pic_sh(0, pc); q1 = pc + pic_sh(1, pc); q2 = pc + pic_sh(2, pc);
       grid = c >= 11 && c <= 310 && r >= 19 && r <= 219;
       if (bar_on && c >= 106 && c <= 210 && r >= 111 && r <= 127)
         model = (r >= 114 && r <= 124 && c >= 109 && c <= 108 + 50) ? 16'h42F0 :
@@ -105,7 +105,7 @@ module tb_compose;
               || (xt && (r == 20 || r == 21 || r == 218 || r == 219)) || (yt && (c == 11 || c == 12 || c == 309 || c == 310)))
             model = 16'h4A69;
           else if ((xt && r >= 118 && r <= 120) || (yt && c >= 159 && c <= 161)
-                   || (!solid && ((c >= 35 && c <= 285 && (c - 10) % 25 == 0 && yt) || (r >= 44 && r <= 194 && (r - 19) % 25 == 0 && xt))))
+                   || (((c >= 35 && c <= 285 && (c - 10) % 25 == 0 && yt) || (r >= 44 && r <= 194 && (r - 19) % 25 == 0 && xt))))
             model = 16'hF81F;
         end
       end
@@ -304,10 +304,18 @@ module tb_compose;
     for (k = 0; k < 19200; k = k + 1) begin
       r = (12345 + k) % 19200;
       for (i = 0; i < 4; i = i + 1)
-        word[4 * i +: 4] = code_at((4 * r + i) % 320, (4 * r + i) / 320) ^ ((r >= 8000 && r < 8160) ? 4'hF : 4'h0);
+        word[4 * i +: 4] = code_at((4 * r + i) % 320, (4 * r + i) / 320) ^ (((r >= 8000 && r < 8160) || r < 4) ? 4'hF : 4'h0);
       wstream(`WS_OVERLAY_DATA, word);
     end
     if (n_over == 0) ok = ok + 1; else begin bad = bad + 1; $display("BAD stream_overrun on a full overlay upload"); end
+    // a pointer beyond the screen (word 20480 of 19200): one overrun pulse, and the data words after it start at word 0.
+    // Words 0..3 were uploaded with inverted codes above, so the picture is right only when these four land there
+    over_row(`WS_OVERLAY_PTR, 20480, 1);
+    n_over = 0;                                  // this pulse was meant: the REF row below counts from here
+    for (r = 0; r < 4; r = r + 1) begin
+      for (i = 0; i < 4; i = i + 1) word[4 * i +: 4] = code_at((4 * r + i) % 320, (4 * r + i) / 320);
+      wstream(`WS_OVERLAY_DATA, word);
+    end
     wstream(`WS_OVERLAY_PTR, 8000);
     for (r = 8000; r < 8160; r = r + 1) begin
       for (i = 0; i < 4; i = i + 1) word[4 * i +: 4] = code_at((4 * r + i) % 320, (4 * r + i) / 320);

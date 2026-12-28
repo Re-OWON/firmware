@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-"""Cell parameters and ties between synthesis and bitstream (light; called by chip/pnr.sh per seed; replaces the earlier BRAM-only gate, whose terms and 4 damage cases are part (a) here).
-Why: eg4_bitgen silently drops a PROPERTY the bit database does not know (comment at the PLL_DB_NAMES line): a cell parameter
-the synthesis asked for can vanish between synth.json and decoded.json with no other gate noticing (an OUTREG block RAM
-without register bit reads one clock early). And unused block RAM / multiplier / pad inputs stay open, never tied
+"""Cell parameters and ties between synthesis and bitstream (light; called by chip/pnr.sh per seed).
+Reads the decode of the bits of fpga.bin (RUN_DIR/tiles/decoded.json, toolchain/bitstream/eg4_decode.py), never the term list the
+bitgen wrote (RUN_DIR/decoded.json): a term of that list is no proof of a bit.
+Why: the bitgen silently drops a PROPERTY the bit database does not know: a cell parameter the synthesis asked for can vanish
+between synth.json and fpga.bin with no other gate noticing (an OUTREG block RAM without register bit reads one clock early).
+And unused block RAM / multiplier / pad inputs stay open, never tied
 to 0 (ties to 0 on unused block RAM address bits scrambled the LCD of every rebuilt image).
 
 (a) PARAMETERS. Cells: EG_PHY_BRAM, EG_PHY_FIFO, EG_PHY_BRAM32K, EG_PHY_MULT18, EG_PHY_PLL (parameters from routed.json, which
@@ -12,11 +14,14 @@ to 0 (ties to 0 on unused block RAM address bits scrambled the LCD of every rebu
       - a decoded PROPERTY(<block>.<NAME>,<VALUE>) of the same value, or
       - for the numeric PLL parameters, SELECTOR(PLL,<NAME>,<bit>) terms whose bit set is the value in the db encoding
         (PLL_SEL_OFFSET), or
-      - an entry in NO_TERM (parameter without a bit, with its reason), or in VALUE_ALIAS (decoded spelling differs).
+      - an entry in NO_TERM (parameter without a bit, with its reason; a decoded term of another value still FAILs), or in
+        VALUE_ALIAS (decoded spelling differs), or
+      - a term of SHARED_BIT: two parameters set the same bit and the decode names one of them; neither term = FAIL.
     A parameter in none of them = FAIL (cell, parameter, value printed). Block RAM, 32K block RAM and multiplier are compared
     both ways: a decoded term the cell never asked for = FAIL too. Pads and PLLs one way only (the bitgen adds registers /
     tristate terms of its own: TO_DFFMODE, TSMUX INV).
-(b) TIES. A constant-0 tie = a cell input on a net driven by the GND_DRV cell (or a literal "0"). Counted per cell kind on
+(b) TIES, read from routed.json (which pins are tied is no term of a decode).
+    A constant-0 tie = a cell input on a net driven by the GND_DRV cell (or a literal "0"). Counted per cell kind on
     UNUSED inputs only, defined by mode and width:
       block RAM (9K, 32K): a control pin cea/ceb/wea/web/ocea/oceb/rsta/rstb/csa/csb whose paired *MUX parameter is a
         constant (0 or 1, not SIG): the mux ignores the pin; every address bit addra/addrb (a constant address bit is depth the
@@ -49,7 +54,7 @@ to 0 (ties to 0 on unused block RAM address bits scrambled the LCD of every rebu
     (the verdict line prints cells, blocks and bits compared.)
 Data on neither table is a finding: never widen the tables to hide a FAIL.
 Usage: net_terms_check.py RUN_DIR [--bram DIR] | --synth S.json --routed R.json --decoded D.json --bram DIR | --selftest
-(RUN_DIR alone reads RUN_DIR/synth.json routed.json decoded.json dump/bram.)
+(RUN_DIR alone reads the files of RUN_FILES in it.)
 Last line NET_TERMS_CHECK PASS|FAIL (--selftest: NET_TERMS_CHECK SELFTEST PASS|FAIL)."""
 import argparse
 import collections
@@ -59,8 +64,11 @@ import os
 import random
 import re
 import sys
+import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+# what is read of a run directory
+RUN_FILES = {"synth": "synth.json", "routed": "routed.json", "decoded": "tiles/decoded.json", "bram": "dump/bram"}
 PAD_TYPES = ("EG_PHY_PAD", "IOB")
 KIND = {"EG_PHY_BRAM": "BRAM", "EG_PHY_FIFO": "BRAM", "EG_PHY_BRAM32K": "BRAM32K", "EG_PHY_MULT18": "MULT", "EG_PHY_PLL": "PLL",
         "EG_PHY_PAD": "PAD", "IOB": "PAD"}
@@ -83,7 +91,18 @@ NO_TERM = [
     ("PLL", "FEEDBK_PATH", None, "feedback source: the routed arc ARCVAL(FBCLK,..) carries it (pll_post.py rule 1), no PROPERTY"),
     ("PLL", "REFCLK_DIV", "1", "divider 1 = db default, leaves no bit; UNSURE, a value other than 1 has no entry and FAILs until the encoding is known"),
     ("PLL", "FBCLK_DIV", "1", "divider 1 = db default, leaves no bit; UNSURE (same as REFCLK_DIV)"),
+    ("PLL", r"(STDBY|SYNC)_ENABLE", "DISABLE", "the bit means ENABLE (pll_matrix MC1_STDBY, MC1_ENABLE_SYNC); DISABLE = bit clear"),
+    ("MULT", "SRMODE", "SYNC", "the bit means ASYNC (dsp MC1_ASYN); SYNC = bit clear"),
+    ("PAD", "PULLMODE", "PULLUP", "in no db expression: NONE, PULLDOWN and KEEPER each set a bit (iol USR_PD, USR_PU_N), pull-up = both "
+     "clear; pad_table_check.py checks that the bitgen asked for it"),
 ]
+# one bit, several parameters: F_WEN_0 of a 9K block is set by READBACK OFF and by each of the modes
+# DP8K, PDPW8K, FIFO8K, and the decode names one term for it. (kind, parameter, value) -> the terms
+# that prove the bit. The bits cannot tell DP8K with READBACK OFF from SP8K with READBACK OFF.
+SHARED_BIT = {
+    ("BRAM", "MODE", "DP8K"): {("READBACK", "OFF")},
+    ("BRAM", "READBACK", "OFF"): {("MODE", "DP8K"), ("MODE", "PDPW8K"), ("MODE", "FIFO8K")},
+}
 # decoded spelling differs from the cell parameter: (kind, parameter, cell value) -> decoded value
 VALUE_ALIAS = {
     # s9: 15 pad cells MODE=BIDIR, decode IOL MODE,BI (16 terms, one more is a MODE=BI cell)
@@ -207,6 +226,8 @@ def check_params(synth, routed, dec, out):
                 stat[(kind, "matched")] += 1
             elif no_term(kind, k, v) and not got:
                 stat[(kind, "listed")] += 1
+            elif not got and any(v2 in props.get("%s.%s" % (b, k2), ()) for k2, v2 in SHARED_BIT.get((kind, k, v), ())):
+                stat[(kind, "shared")] += 1
             else:
                 out.append("FAIL %s %s %s=%s: %s" % (kind, name, k, v, ("decoded %s.%s has %s" % (b, k, sorted(got))) if got else "no decoded term %s.%s" % (b, k)))
         if kind in TWO_WAY:
@@ -409,8 +430,9 @@ def check(synth, routed, decoded, blocks=None, quiet=False):
         if len(out) > 60:
             print("... %d more FAIL lines" % (len(out) - 60))
         for kind in ("BRAM", "BRAM32K", "MULT", "PLL", "PAD"):
-            print("%-8s cells %3d params %4d (same value decoded %4d, on NO_TERM table %4d)  unused inputs tied to 0: %d%s" % (
+            print("%-8s cells %3d params %4d (same value decoded %4d, on NO_TERM table %4d, shared bit %3d)  unused inputs tied to 0: %d%s" % (
                 kind, stat[(kind, "cells")], stat[(kind, "params")], stat[(kind, "matched")], stat[(kind, "listed")],
+                stat[(kind, "shared")],
                 ties[(kind, "tied")], ("  [info: operand bits a/b tied %d]" % ties[("MULT", "info")]) if kind == "MULT" else ""))
         print("BRAMINIT cells %d compared (%d 9K, %d 32K; %d without INIT = content not defined), blocks %d, content bits %d, differing %d" % (
             ini["cells"], sum(v for k, v in ini.items() if isinstance(k, tuple) and k[1].startswith("9K")),
@@ -472,6 +494,10 @@ def fixture():
             for j, data in expected_blocks(par, k32).items():
                 blocks[nxt + j] = data
         nxt += 4 if k32 else 1
+    # F_WEN_0 of a 9K block: a real decode names READBACK for a DP8K cell, MODE for a PDPW8K cell
+    for n, mode, term in ((nine[1], "DP8K", "READBACK,OFF"), (nine[2], "PDPW8K", "MODE,PDPW8K")):
+        cells[n]["parameters"].update(MODE=mode, READBACK="OFF")
+        dec[where[n][0]]["terms"].append("PROPERTY(%s.%s)" % (where[n][1], term))
     # pad dac_d9 (X30Y0/PAD0): parameters of routed.json, terms of decoded iol4_b_x30y0 IOL0 (BALL
     # has no term)
     cells["dac_d9"] = {"type": "EG_PHY_PAD", "attributes": {"NEXTPNR_BEL": "X30Y0/PAD0"}, "connections": {"rst": [G], "do": [G, 49577], "I": []},
@@ -492,11 +518,74 @@ def fixture():
           "RSTANMUX": "1", "RSTBNMUX": "1", "RSTPDNMUX": "1", "SIGNEDAMUX": "0", "SIGNEDBMUX": "0", "SRMODE": "SYNC"}
     cells["u_core.gen.source.mul_source"] = {"type": "EG_PHY_MULT18", "attributes": {"NEXTPNR_BEL": "X16Y0/MULT18_3"},
         "parameters": {k: v + " " if v in "01" else v for k, v in mp.items()}, "connections": {"a": [49708, 49710, G, G], "b": [56495, G]}}
-    dec["mult_x16y0"] = {"type": "mult", "x": 16, "y": 0, "terms": ["PROPERTY(MULT18_3.%s,%s)" % kv for kv in mp.items()]}
+    dec["mult_x16y0"] = {"type": "mult", "x": 16, "y": 0, "terms": ["PROPERTY(MULT18_3.%s,%s)" % kv for kv in mp.items() if kv[0] != "SRMODE"]}
     cells["$PACKER_GND_DRV"] = {"type": "GND_DRV", "attributes": {}, "parameters": {}, "connections": {"GND": [G]}}
     routed = {"modules": {"top": {"cells": cells}}}
     synth = {"modules": {"top": {"cells": {k: v for k, v in cells.items() if v["type"] not in PAD_TYPES and v["type"] != "GND_DRV"}}}}
     return synth, routed, dec, blocks, rids
+
+
+def run_dir_cases():
+    """The gate as chip/pnr.sh calls it, on a run directory whose bitgen list has every term: [(label, passed, wanted)]."""
+    synth, routed, bits, blocks, _ = fixture()
+    listed = copy.deepcopy(bits)
+    listed["mult_x16y0"]["terms"].append("PROPERTY(MULT18_3.SRMODE,SYNC)")
+    for tile in listed.values():
+        tile["terms"] += [t.replace("READBACK,OFF", "MODE,DP8K").replace("MODE,PDPW8K", "READBACK,OFF") for t in tile["terms"]
+                          if t.endswith((".READBACK,OFF)", ".MODE,PDPW8K)"))]
+    lost = "PROPERTY(IOL0.SLEWRATE,FAST)"
+    res = []
+    for label, term, want in (("run directory, every term in the bits", None, True),
+                              ("damage: run directory, %s in the bitgen list and not in the bits" % lost, lost, False)):
+        dec = copy.deepcopy(bits)
+        if term:
+            dec["iol4_b_x30y0"]["terms"].remove(term)
+        with tempfile.TemporaryDirectory(prefix="net_terms_") as run:
+            for d in ("tiles", "dump/bram"):
+                os.makedirs(os.path.join(run, d))
+            for f, data in (("synth.json", synth), ("routed.json", routed), ("decoded.json", listed), ("tiles/decoded.json", dec)):
+                with open(os.path.join(run, f), "w") as fh:
+                    json.dump(data, fh)
+            for i, block in blocks.items():
+                with open(os.path.join(run, "dump/bram", "t0_id%03d.bin" % i), "wb") as fh:
+                    fh.write(block)
+            print("--- selftest: %s (expect %s)" % (label, "PASS" if want else "FAIL"))
+            res.append((label, check(*load(run), quiet=True), want))
+    return res
+
+
+def bitless_cases():
+    """Entries of NO_TERM and SHARED_BIT that a real decode needs, each with the damage it must not hide:
+    [(label, change of (cells of synth, cells of routed, decode), wanted)]."""
+    mult, pad = "u_core.gen.source.mul_source", "dac_d9"
+
+    def pullup(term):
+        def change(sy, ro, de):
+            ro[pad]["parameters"]["PULLMODE"] = "PULLUP"
+            if not term:
+                de["iol4_b_x30y0"]["terms"].remove("PROPERTY(IOL0.PULLMODE,NONE)")
+        return change
+
+    def shared(find, new):
+        def change(sy, ro, de):
+            tile = next(t for t in de.values() if any(find in x for x in t["terms"]))
+            i = next(i for i, x in enumerate(tile["terms"]) if find in x)
+            old = tile["terms"].pop(i)
+            if new:
+                tile["terms"].append(old.replace(find, new))
+        return change
+
+    return [
+        ("pad PULLMODE=PULLUP, no pull term in the bits", pullup(False), True),
+        ("damage: pad PULLMODE=PULLUP, the bits say NONE", pullup(True), False),
+        ("damage: multiplier SRMODE=SYNC, the bits say ASYNC",
+         lambda sy, ro, de: de["mult_x16y0"]["terms"].append("PROPERTY(MULT18_3.SRMODE,ASYNC)"), False),
+        ("damage: multiplier asks SRMODE=ASYNC, no term in the bits",
+         lambda sy, ro, de: [c[mult]["parameters"].update(SRMODE="ASYNC") for c in (sy, ro)], False),
+        ("damage: block RAM DP8K + READBACK=OFF, the bit of both lost", shared("READBACK,OFF", None), False),
+        ("damage: block RAM DP8K, the bits say PDPW8K", shared("READBACK,OFF", "MODE,PDPW8K"), False),
+        ("damage: block RAM PDPW8K, only READBACK=OFF in the bits", shared("MODE,PDPW8K", "READBACK,OFF"), False),
+    ]
 
 
 def selftest():
@@ -519,7 +608,12 @@ def selftest():
         return next(c for c in netlist["modules"]["top"]["cells"].values() if pred(c))
 
     case("undamaged: block RAM slice + pad + PLL + multiplier + GND_DRV + start content", (synth, routed, dec, blocks), True)
-    # the 4 damage cases of the former BRAM-only gate
+    for label, got, want in run_dir_cases():
+        res.append(got == want)
+        if got != want:
+            print("SELFTEST case wrong: %s" % label)
+    for label, change, want in bitless_cases():
+        case(label, mut(lambda sy, ro, de, bl, change=change: change(*(x["modules"]["top"]["cells"] for x in (sy, ro)), de)), want)
     for pat, label in (("REGMODE_B,OUTREG", "one REGMODE_B=OUTREG term removed"), ("OCEBMUX,1", "one OCEBMUX=1 term removed")):
         def rm(sy, ro, de, bl, pat=pat):
             t = next((t, tile) for tile in de.values() for t in tile["terms"] if t.endswith(pat + ")"))
@@ -659,6 +753,13 @@ def selftest():
     return ok
 
 
+def load(run=None, **given):
+    """(synth, routed, decoded, blocks): each file as given, else the one of RUN_FILES in the run directory."""
+    path = {k: given.get(k) or (os.path.join(run, f) if run else None) for k, f in RUN_FILES.items()}
+    blocks = load_blocks(path["bram"]) if path["bram"] and os.path.isdir(path["bram"]) else None
+    return (*(json.load(open(path[k])) for k in ("synth", "routed", "decoded")), blocks)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("run", nargs="?")
@@ -672,11 +773,7 @@ def main():
         sys.exit(0 if selftest() else 1)
     if not (a.run or (a.synth and a.routed and a.decoded)):
         ap.error("RUN_DIR or --synth/--routed/--decoded")
-    pick = lambda opt, f: opt or os.path.join(a.run, f)
-    bram = a.bram or (os.path.join(a.run, "dump", "bram") if a.run else None)
-    blocks = load_blocks(bram) if bram and os.path.isdir(bram) else None
-    ok = check(*(json.load(open(pick(o, f))) for o, f in ((a.synth, "synth.json"), (a.routed, "routed.json"), (a.decoded, "decoded.json"))),
-               blocks=blocks)
+    ok = check(*load(a.run, synth=a.synth, routed=a.routed, decoded=a.decoded, bram=a.bram))
     sys.exit(0 if ok else 1)
 
 

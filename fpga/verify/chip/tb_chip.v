@@ -32,9 +32,9 @@ module tb;
   `define TB_END 11000000  // forced arm + 8 waits of 600 us for the TDC windows (2^15 x 8 ns)
 `elsif TEST
   `define DEBUG_ROWS
-  `define TB_END 28900000  // + the screenshot row after the span swap: the scan reaches picture row 19 (~2.1 ms)
+  `define TB_END 60000000  // an undamaged run ends by itself at half of it; the rest is for the span and screenshot rows of a
 `else
-  `define TB_END 23900000  // + the span swap row: up to one LCD frame (375 x 264 pixel clocks at 6.49 MHz = 15.3 ms)
+  `define TB_END 60000000  // damaged run, each up to 18.2 ms (one LCD frame = 375 x 264 pixel clocks at 6.49 MHz = 15.3 ms)
   `define SIGNAL_PATH      // task adc_rows, on the RTL and on the netlist
 `endif
   integer ok = 0, bad = 0;
@@ -51,7 +51,7 @@ module tb;
   assign adc_d[15:8] = adc_ch1 & (adc_bit_stuck ? 8'hF7 : 8'hFF);
   assign {adc_d[1], adc_d[0], adc_d[2], adc_d[3], adc_d[4], adc_d[5], adc_d[6], adc_d[7]} = adc_ch2;
   realtime t_on = 0; integer n_on = 0;               // lcd_18: last rising edge, number of rising edges
-  realtime t_release = 411000;                       // the reset generator releases all domains (tb_reset.vh)
+  realtime t_release = 438000;                       // the reset generator releases all domains (tb_reset.vh)
 `ifndef NETLIST
   always @(posedge dut.u_clocks.running) t_release = $realtime;
 `endif
@@ -503,7 +503,7 @@ module tb;
     wr(`R_ROLL, 16'h0000); wr(`R_STOP_REQ, 16'h0000); wr(`R_RUN, 16'h0001); record_start;
     record_wait(80);
     pk_run = 0;
-    chk(q[1:0] === 2'b11, "packed SINGLE: no finished record without a force (status [0] stopped, [1] record there)");
+    chk(q[1:0] === 2'b11, "packed SINGLE: no finished record without a force (status [0], [1])");
     record_take;
     chk(q[4] === 1'b1, "packed SINGLE: the taken record is not ready (status [4])");
     fifo_read(PK_WIN / 2);

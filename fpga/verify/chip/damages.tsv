@@ -66,6 +66,9 @@ clocks.py	pll0_reset = Signal(init=1, name="pll0_reset")	pll0_reset = Signal(ini
 # each reset step waits for half the clocks
 clocks.py	LOCK_STABLE = 2048	LOCK_STABLE = 1024	product	PLL0 reset high until 2048 clocks of PLL3 lock
 
+# reset step 2 does not wait for the lock of PLL0
+clocks.py	locked = pll3_locked & (pll0_locked | pll0_reset)	locked = pll3_locked	product	reset: step 2 waits for the PLL0 lock
+
 # a gap in a lock does not start the count again
 clocks.py	Mux(locked, lock_count + 1, 0)	lock_count + locked	unit	PLL0 reset: a gap in the PLL3 lock starts the count again
 
@@ -127,7 +130,7 @@ frontend.py	elem.lane[0].eq(Mux(emit_packed, pair_a, mean["a"])),\n             
 pads.py	LCD_RGB = (3, 4, 8, 7, 14,	LCD_RGB = (4, 3, 8, 7, 14,	product	LCD pads: no run of the frame colour 4A69 in the board pad order
 
 # the DAC clock pad follows the setting row and not the applied one: it stops before the mid code
-top.py	self.dac_clk_on.eq(b.gen.dac_clk_on)	self.dac_clk_on.eq(b.facade.gen_settings.gen_on)	product	mid code is clocked into the DAC at switch-off
+top.py	self.dac_clk_on.eq(b.gen.dac_clk_on)	self.dac_clk_on.eq(b.facade.gen_settings.gen_on)	product	mid code is clocked into the DAC at switch-off: the row alone stops the clock
 
 # the DAC clock pad stops with the applied setting, before the mid code
 gen.py	DAC_CLK_HOLD = 7	DAC_CLK_HOLD = 1	product	mid code is clocked into the DAC at switch-off
@@ -218,3 +221,363 @@ testbank.py	wp.data.eq(WRITE_DATA)	wp.data.eq(WRITE_DATA ^ 1)	test	bank BRAM wri
 
 # test bank: the counter of arm A3 is dead
 testbank.py	m.d.ut_core += hold.eq(ones_k)	m.d.ut_core += hold.eq(0 if name == "fan" else ones_k)	unit	A3 counts 32768 when inverted
+
+# 0x04 answers another revision
+facade.py	Const(rm.MAP_REV, 16)	Const(rm.MAP_REV ^ 1, 16)	product	0x04 map_rev = regmap_v3.MAP_REV
+
+# the same fault, seen in the next row
+facade.py	Const(rm.MAP_REV, 16)	Const(rm.MAP_REV ^ 1, 16)	unit	unit image: map_rev = regmap_v3.MAP_REV
+
+# 0x05 answers another image kind
+facade.py	Const(self.kind, 16)	Const(self.kind ^ 1, 16)	product	0x05 image_kind: not the product image
+
+# the same fault, seen in the next row
+facade.py	Const(self.kind, 16)	Const(self.kind ^ 1, 16)	test	0x05 image_kind: not the debug image
+
+# the same fault, seen in the next row
+facade.py	Const(self.kind, 16)	Const(self.kind ^ 1, 16)	unit	0x05 image_kind: not the unit image
+
+# 0x06 answers another build word
+facade.py	Const(self.build, 16)	Const(self.build ^ 1, 16)	product	0x06 build = env HDS_BUILD of the emit
+
+# 0x49 never reads 1
+pads.py	ready = self.core_released & self.lock.all()	ready = Const(0, 1)	product	0x49 fpga_ready != 1
+
+# 0x49 answers the clock state of 0x4A
+pads.py	Mux(ready_rd, ready, clock_state)	clock_state	test	0x49 on the strobe path
+
+# 0x49 follows the locks and not the release
+pads.py	ready = self.core_released & self.lock.all()	ready = self.lock.all()	product	0x49 reads 0 before the release
+
+# 0x49 sees the locks through a register of the core clock
+pads.py	ready = self.core_released & self.lock.all()	locks_q = Signal(2, name="locks_q"); m.d.core += locks_q.eq(self.lock); ready = self.core_released & locks_q.all()	product	0x49 reads 0 on a PLL3 lock loss with the core clock stopped
+
+# 0x49 does not depend on the PLL0 lock
+pads.py	ready = self.core_released & self.lock.all()	ready = self.core_released & self.lock[0]	product	0x49 reads 0 while PLL0 has no lock
+
+# 0x49 stays 0 after a lock loss that is over
+pads.py	ready = self.core_released & self.lock.all()	ready = self.core_released & self.lock.all() & ~self.lock_lost	product	0x49 reads 1 after the PLL3 lock is back
+
+# the same fault, seen in the next row
+pads.py	ready = self.core_released & self.lock.all()	ready = self.core_released & self.lock.all() & ~self.lock_lost	product	0x49 reads 1 after the core clock and the PLL3 lock are back
+
+# the same fault, seen in the next row
+pads.py	ready = self.core_released & self.lock.all()	ready = self.core_released & self.lock.all() & ~self.lock_lost	product	0x49 reads 1 after the PLL0 lock is back
+
+# each reset step waits for 2560 clocks: the release comes after 540 us
+clocks.py	m.d.ref += lock_count.eq(Mux(locked, lock_count + 1, 0))\n            with m.If(locked & (lock_count == LOCK_STABLE - 1)):	slow_count = Signal(12, name="slow_count")\n            m.d.ref += slow_count.eq(Mux(locked & (slow_count != 2559), slow_count + 1, 0))\n            with m.If(locked & (slow_count == 2559)):	product	reset: released after 2048 clocks of both locks
+
+# the same fault, seen in the next row
+clocks.py	m.d.ref += lock_count.eq(Mux(locked, lock_count + 1, 0))\n            with m.If(locked & (lock_count == LOCK_STABLE - 1)):	slow_count = Signal(12, name="slow_count")\n            m.d.ref += slow_count.eq(Mux(locked & (slow_count != 2559), slow_count + 1, 0))\n            with m.If(locked & (slow_count == 2559)):	product	0x49 reads 1 after the release
+
+# each reset step waits for twice the clocks
+clocks.py	LOCK_STABLE = 2048	LOCK_STABLE = 4096	product	PLL0 reset low after its start
+
+# the domains are released together with PLL0, before its lock and its clocks
+clocks.py	running.eq(~pll0_reset)	running.eq(1)	product	reset: held until 2048 clocks of both locks
+
+# the same fault, seen in the next row
+clocks.py	running.eq(~pll0_reset)	running.eq(1)	product	reset: core, lcd and ps are clocked while they are held
+
+# 0x4A: the release bit is always 1
+pads.py	self.lock, self.core_released, self.ref_ran)	self.lock, Const(1, 1), self.ref_ran)	product	0x4A reads 0x16 before the release
+
+# 0x4A: the lock-lost bit is set by the release
+clocks.py	with m.Elif(~locked):	with m.Else():	product	0x4A reads 0x1E after a start with both locks
+
+# the LCD-on counter stands still
+pads.py	lcd_on_left.eq(lcd_on_left - 1)	lcd_on_left.eq(lcd_on_left)	product	reset: core and lcd run after the release
+
+# domain lcd without its reset, seen in the scan of compose
+chip.py	ResetSignal(domain).eq(~clocks.released[domain])	ResetSignal(domain).eq(~clocks.released[domain] if domain != "lcd" else 0)	product	reset: lcd domain (compose scan) changes before the release
+
+# the LCD-on flag is 1 during the reset
+pads.py	lcd_on = Signal(name="lcd_on", init=0)	lcd_on = Signal(name="lcd_on", init=1)	product	lcd_18 high during the reset
+
+# the first ADC clock pad is at a constant level
+pads.py	oddr("pad_iol4_r_x40y35_3", "adc_clk0", "ps", ~adc_clk0_inv & adc_on, adc_clk0_inv & adc_on)	oddr("pad_iol4_r_x40y35_3", "adc_clk0", "ps", Const(0, 1), Const(0, 1))	product	adc_clk0: no edge within 1 us
+
+# the second ADC clock pad is at a constant level
+pads.py	"adc_clk1", "ps", adc_on, 0)	"adc_clk1", "ps", Const(0, 1), 0)	product	clocks: lcd_pclk / adc_clk0 / adc_clk1 not at their frequency
+
+# the DAC clock pad is at a constant level
+pads.py	"dac_clk", "core", dac_clk_run, 0)	"dac_clk", "core", Const(0, 1), 0)	product	dac_clk: no edge within 1 us
+
+# the DAC clock does not start with the generator
+gen.py	clk_hold.eq(DAC_CLK_HOLD)	clk_hold.eq(0)	product	dac_clk stopped with gen_on = 1
+
+# the DAC clock never stops
+gen.py	clk_hold.eq(clk_hold - 1)	clk_hold.eq(clk_hold)	product	mid code is held by the DAC during an upload
+
+# the DAC stays at the mid code
+gen.py	dac_code.eq(Mux(play, clamped, MID_SCALE))	dac_code.eq(MID_SCALE)	product	the generator plays again after the upload
+
+# the ADC clock does not come back after a sleep
+pads.py	adc_on = ~adc_asleep	adc_was = Signal(name="adc_was"); m.d.ps += adc_was.eq(adc_was | adc_asleep); adc_on = ~(adc_asleep | adc_was)	product	sleep 0: adc_clk0 / dac_clk not restored
+
+# the ADC clock comes back turned over after a sleep
+pads.py	oddr("pad_iol4_r_x40y35_3", "adc_clk0", "ps", ~adc_clk0_inv & adc_on, adc_clk0_inv & adc_on)	adc_was = Signal(name="adc_was"); m.d.ps += adc_was.eq(adc_was | adc_asleep); oddr("pad_iol4_r_x40y35_3", "adc_clk0", "ps", (~adc_clk0_inv ^ adc_was) & adc_on, (adc_clk0_inv ^ adc_was) & adc_on)	product	sleep 0: dac_clk vs adc_clk0 phase changed
+
+# sleep: the clock pads of the ADC run on, seen with all three bits
+pads.py	adc_on = ~adc_asleep	adc_on = Const(1, 1)	product	sleep 0b111: adc_clk0 / dac_clk not held low
+
+# sleep of the ADC takes the bus pads away
+pads.py	oe=x.d_oe)	oe=x.d_oe & ~self.sleep.sleep_adc)	product	sleep 0b011: core read (0x04) failed
+
+# the same fault, seen in the next row
+pads.py	oe=x.d_oe)	oe=x.d_oe & ~self.sleep.sleep_adc)	product	sleep 0b111: core read (0x04) failed (bit 2 deferred: core runs)
+
+# the phase stepper never arrives
+clocks.py	ps_away.eq(ps_pos != ps_target)	ps_away.eq(1)	product	capture phase stepper still moving after 200 us
+
+# generator output: the disconnect pad powers up connected
+iface.py	"gen_off": Out(1, init=1)	"gen_off": Out(1, init=0)	product	generator output connected before the PLL lock
+
+# generator output: the disconnect pad is always at the level connected
+gen.py	self.pins.gen_off.eq(~st.gen_output[0])	self.pins.gen_off.eq(0)	product	out30 gen_off: not low with gen_output 1 or high with 0
+
+# one of the three high pads is low
+pads.py	[p[pin].eq(1) for pin in HIGH_PINS]	[p[pin].eq(pin != "out2") for pin in HIGH_PINS]	product	out0 / out2 / out26 (ser2 clk, data, latch) not idle high
+
+# offset PWM pads turned over
+fectl.py	self.board.ofs_pwm[ch].eq(ofs_high[ch])	self.board.ofs_pwm[ch].eq(~ofs_high[ch])	product	out46 offset PWM high at offset_ch1 = 0
+
+# offset PWM pads stay low
+fectl.py	self.board.ofs_pwm[ch].eq(ofs_high[ch])	self.board.ofs_pwm[ch].eq(0)	product	out46 offset PWM low at offset_ch1 = FFFF
+
+# an offset PWM pad that was high once stays high
+fectl.py	self.board.ofs_pwm[ch].eq(ofs_high[ch])	self.board.ofs_pwm[ch].eq(ofs_high[ch] | self.board.ofs_pwm[ch])	product	write right after cmd_cap_phase lost (offset_ch1 = 0: out46 low)
+
+# the CH2 offset pad carries the CH1 offset
+fectl.py	self.board.ofs_pwm[ch].eq(ofs_high[ch])	self.board.ofs_pwm[ch].eq(ofs_high[0])	product	out47 offset PWM CH2: not high at FFFF or low at 0
+
+# board: the two band PWM pads swapped
+pads.py	("out28", "out29")	("out29", "out28")	product	out28 / out29 band PWMs: pad order or levels (word FFFF/ref 0, then swapped)
+
+# the 1 kHz pad stands still
+fectl.py	toggle_1k.eq(~self.board.toggle_1k)	toggle_1k.eq(self.board.toggle_1k)	product	out35 does not toggle
+
+# the two channel switch pads swapped
+fectl.py	Cat(~ch2_on, ~ch1_on)	Cat(~ch1_on, ~ch2_on)	product	out38 / out39 do not follow ch_enable (out38 = not CH2, out39 = not CH1)
+
+# the data pads are driven between two accesses
+facade.py	x.d_oe.eq(~x.ncs & ~x.noe)	x.d_oe.eq(~x.noe | (x.ncs & x.nwe))	product	bus pads still driven after a read cycle
+
+# the data pads are driven by a read strobe while NE0 is high, at a register of the core
+facade.py	x.d_oe.eq(~x.ncs & ~x.noe)	x.d_oe.eq(~x.noe)	product	bus pads driven by a status read strobe with NE0 high
+
+# writing 1 does not clear an event
+facade.py	(events & ~clear) | event_set	events | event_set	product	events [2] span_swap cleared by W1C
+
+# every read of a FIFO reports an underrun
+facade.py	(rd_end & at_fifo & ~valid_q) | (port.pop & ~port.valid)	rd_end & at_fifo	product	signal path: FIFO underrun in the window
+
+# the same fault, seen in the next row
+facade.py	(rd_end & at_fifo & ~valid_q) | (port.pop & ~port.valid)	rd_end & at_fifo	product	no FIFO underrun on the shot reads
+
+# a colour pad (G4) stuck at 0
+chip.v	assign lcd_19 = lcd__rgb[9];	assign lcd_19 = 1'h0;	product	LCD pads: a colour bit pad is stuck, not seen at 0 and at 1
+
+# LCD: two entries of the RGB pad order swapped, seen against the core colour
+pads.py	LCD_RGB = (3, 4, 8, 7, 14,	LCD_RGB = (4, 3, 8, 7, 14,	product	LCD pads: the pad colour is not the core colour on every pixel
+
+# a span swap is never reported as waiting
+compose.py	self.status.span_pending.eq(self.filled ^ front_core)	self.status.span_pending.eq(0)	product	status [6] span_pending after span_ptr + span_data + cmd_span_swap
+
+# the frame start does not swap the span buffers
+compose.py	self.front.eq(filled_lcd)	self.front.eq(self.front)	product	status [6] span_pending cleared at the next LCD frame start
+
+# screenshot: never ready, in the register and at its FIFO
+chip.v	re:^  assign (\\\$\d+ ) = shot_idle & \\\$\d+ ;$	  assign \g<1> = 1'h0;	product	shot_ready within one LCD frame
+
+# two ADC bits swapped (CH1 bits 0 and 1)
+pads.py	ADC_A = (8, 9, 10,	ADC_A = (9, 8, 10,	product	CH1 signal path: a sample on the bus is not the code at the pins
+
+# one ADC bit stuck at 0 (CH2 bit 3)
+chip.v	.d(adc_d4),	.d(1'h0),	product	CH2 signal path: a sample bit never changes
+
+# CH1 and CH2 swapped behind the pads, seen in CH2 and in the long record
+pads.py	self.adc.a.eq(Cat(adc_q[b] for b in ADC_A)), self.adc.b.eq(Cat(adc_q[b] for b in ADC_B))	self.adc.a.eq(Cat(adc_q[b] for b in ADC_B)), self.adc.b.eq(Cat(adc_q[b] for b in ADC_A))	product	CH2 signal path: the words read do not follow the CH2 pins
+
+# the same fault, seen in the next row
+pads.py	self.adc.a.eq(Cat(adc_q[b] for b in ADC_A)), self.adc.b.eq(Cat(adc_q[b] for b in ADC_B))	self.adc.a.eq(Cat(adc_q[b] for b in ADC_B)), self.adc.b.eq(Cat(adc_q[b] for b in ADC_A))	product	32K record: the first window does not follow the pins of both channels
+
+# the trigger event never fires, seen in the other records
+trigger.py	self.trig.event.eq(fire)	self.trig.event.eq(0)	product	signal path: no finished record (status [0] stopped, [1] record there)
+
+# the same fault, seen in the next row
+trigger.py	self.trig.event.eq(fire)	self.trig.event.eq(0)	product	32K record: no finished record (status [0] stopped, [1] record there)
+
+# the same fault, seen in the next row
+trigger.py	self.trig.event.eq(fire)	self.trig.event.eq(0)	product	packed SINGLE: no finished record without a force (status [0], [1])
+
+# the trigger fires without an edge
+trigger.py	self.trig.event.eq(fire)	self.trig.event.eq(1)	product	trigger: the record stopped on a quiet input without a trigger event
+
+# record_ready is reported all the time
+readout.py	self.status.record_ready.eq(filled & ~ready)	self.status.record_ready.eq(1)	product	signal path: events [1] record_ready before a take
+
+# a taken record never gets ready
+readout.py	self.status.take_ready.eq(ready)	self.status.take_ready.eq(0)	product	signal path: the taken record is not ready (status [4])
+
+# the same fault, seen in the next row
+readout.py	self.status.take_ready.eq(ready)	self.status.take_ready.eq(0)	product	32K record: a window is not ready (status [4])
+
+# the same fault, seen in the next row
+readout.py	self.status.take_ready.eq(ready)	self.status.take_ready.eq(0)	product	packed SINGLE: the taken record is not ready (status [4])
+
+# the window starts one sample too late, seen in the words
+readout.py	first.eq(trigger_sample + settings.win_offset)	first.eq(trigger_sample + settings.win_offset + 1)	product	trigger: words 31 / 32 are not the quiet level 0xC0 and the step 0x40
+
+# the taken record is never marked as triggered
+readout.py	self.status.take_triggered.eq(extent.triggered)	self.status.take_triggered.eq(0)	product	packed SINGLE: the record is not triggered
+
+# sample store: the upper read address bit is stuck at 0, seen in CH2
+store.py	raddr.eq(sel_addr[2:14])	raddr.eq(Cat(sel_addr[2:13], Const(0, 1)))	product	32K record: a CH2 sample is not the code at the pins
+
+# one data pad of the bus is never driven
+pads.py	oe=x.d_oe)	oe=x.d_oe if bit != 3 else Const(0, 1))	product	packed SINGLE: a sample of the window reads x or z
+
+# frontend: packed SINGLE takes the samples of group b, seen against the ramp of a
+frontend.py	m.d.comb += d.eq(lowpass.filtered[lane])	m.d.comb += d.eq(Mux(st.interleave & (st.sample_div != 0), lowpass.filtered[1 - lane], lowpass.filtered[lane]))	product	packed SINGLE: the samples are not the ramp of group a
+
+# reload trigger: a second write of the key ends the pulse
+multiboot.py	self.rebootn.eq(~(key & (key_b == slot)))	self.rebootn.eq(~(key & (key_b == slot) & self.rebootn))	product	reload: key B with a double NWE edge
+
+# the same fault, seen in the next row
+multiboot.py	self.rebootn.eq(~(key & (key_b == slot)))	self.rebootn.eq(~(key & (key_b == slot) & self.rebootn))	product	reload: the same key three times falls once
+
+# reload trigger: slot A cannot be selected again after slot B
+multiboot.py	slot.eq(key_b)	slot.eq(slot | key_b)	product	reload: key A with a double NWE edge selects and fires
+
+# reload trigger: a value that is no key does not release
+multiboot.py	self.rebootn.eq(~(key & (key_b == slot)))	self.rebootn.eq(~(key & (key_b == slot)) & (key | self.rebootn))	product	reload: release with a double NWE edge
+
+# reload trigger: a value that is no key does not release slot A
+multiboot.py	self.rebootn.eq(~(key & (key_b == slot)))	self.rebootn.eq(~(key & (key_b == slot)) & (key | self.rebootn | slot))	product	reload: release with all PLL clocks stopped
+
+# reload trigger: every key fires, whichever slot is selected
+multiboot.py	self.rebootn.eq(~(key & (key_b == slot)))	self.rebootn.eq(~key)	product	reload: the second key B selects slot B without a pulse
+
+# reload trigger: the data bus acts during the write, not at its end
+chip.v	.rebootn(mb_rebootn)	.rebootn(mb_write ? ~(mb_key & (mb_key_b == mb_slot)) : mb_rebootn)	product	reload: other key for 4 ns in the key write
+
+# reload trigger: any key on the data bus acts during the write
+chip.v	.rebootn(mb_rebootn)	.rebootn(mb_write ? ~mb_key : mb_rebootn)	product	reload: other key for 4 ns in the release write
+
+# reload trigger: its output waits for a core clock
+multiboot.py	m.submodules.mboot = Instance("EG_LOGIC_MBOOT", p_ADDR_SOURCE_SEL="DYNAMIC", p_STATIC_ADDR=Const(0, 8),\n                                      i_rebootn=self.rebootn,	late = Signal(init=1, name="mb_late"); m.d.core += late.eq(self.rebootn)\n        m.submodules.mboot = Instance("EG_LOGIC_MBOOT", p_ADDR_SOURCE_SEL="DYNAMIC", p_STATIC_ADDR=Const(0, 8),\n                                      i_rebootn=late,	product	reload to slot B with all PLL clocks stopped
+
+# the same fault, seen in the next row
+multiboot.py	m.submodules.mboot = Instance("EG_LOGIC_MBOOT", p_ADDR_SOURCE_SEL="DYNAMIC", p_STATIC_ADDR=Const(0, 8),\n                                      i_rebootn=self.rebootn,	late = Signal(init=1, name="mb_late"); m.d.core += late.eq(self.rebootn)\n        m.submodules.mboot = Instance("EG_LOGIC_MBOOT", p_ADDR_SOURCE_SEL="DYNAMIC", p_STATIC_ADDR=Const(0, 8),\n                                      i_rebootn=late,	product	reload to slot A with all PLL clocks stopped
+
+# reload trigger: works only with both locks
+pads.py	mb.write.eq((addr == REG_ID) & ~p["exmc_ne0"])	mb.write.eq((addr == REG_ID) & ~p["exmc_ne0"] & self.lock.all())	product	reload without the PLL3 lock
+
+# page 9 answers in an image without the test bank
+pads.py	Mux(self.bank_rd, self.bank_d, x.d_out)	Mux(addr[4:] == 9, self.bank_d | 1, x.d_out)	product	full: 0x90 absent, reads 0
+
+# the same fault, seen in the next row
+pads.py	Mux(self.bank_rd, self.bank_d, x.d_out)	Mux(addr[4:] == 9, self.bank_d | 1, x.d_out)	product	product: 0x92 page 1 absent, reads 0
+
+# the same fault, seen in the next row
+pads.py	Mux(self.bank_rd, self.bank_d, x.d_out)	Mux(addr[4:] == 9, self.bank_d | 1, x.d_out)	product	product: 0x9C BRAM probe absent: reads 0
+
+# the test bank is not on the bus
+pads.py	Mux(self.bank_rd, self.bank_d, x.d_out)	x.d_out	test	test: 0x92 page 1 answers (125 MHz counter not 0)
+
+# test bank: free addresses of page 9 answer with the PLL locks
+testbank.py	m.d.comb += self.rd.eq(Cat(*[self.addr == a for a in rows]).any() & ~self.ncs & ~self.noe)	m.d.comb += [self.rd.eq((self.addr[4:] == 9) & ~self.ncs & ~self.noe), self.d_out.eq(self.pll_lock)]	test	0x93 is no bank row: reads 0
+
+# the same fault, seen in the next row
+testbank.py	m.d.comb += self.rd.eq(Cat(*[self.addr == a for a in rows]).any() & ~self.ncs & ~self.noe)	m.d.comb += [self.rd.eq((self.addr[4:] == 9) & ~self.ncs & ~self.noe), self.d_out.eq(self.pll_lock)]	test	0x98 is no bank row: reads 0
+
+# test bank: the two upper address bits are not compared
+testbank.py	self.addr == a for a in rows]	self.addr[:6] == a & 63 for a in rows]	unit	0x52 (v3 win_words) not a bank read
+
+# the same fault, seen in the next row
+testbank.py	self.addr == a for a in rows]	self.addr[:6] == a & 63 for a in rows]	unit	0x5E (v3 record_fifo) not a bank read
+
+# test bank: it also takes the address 0x0F
+testbank.py	self.addr == a for a in rows]	self.addr == a for a in [*rows, 0x0F]]	unit	0x0F (v3 events) not a bank read
+
+# test bank: it also takes the address 0xD7
+testbank.py	self.addr == a for a in rows]	self.addr == a for a in [*rows, 0xD7]]	unit	0xD7 (free, between the xy rows and the TDC rows) not a bank read
+
+# test bank: it also takes the address 0xE0
+testbank.py	self.addr == a for a in rows]	self.addr == a for a in [*rows, 0xE0]]	unit	0xE0 (free, after the TDC rows) not a bank read
+
+# test bank: it does not take its last address
+testbank.py	self.addr == a for a in rows]	self.addr == a for a in rows if a != 0xDF]	unit	0xDF is a bank read
+
+# test bank: another revision
+testbank.py	.eq(regmap_v3.UNIT_REV)	.eq(regmap_v3.UNIT_REV ^ 1)	unit	0x90 ut_rev = regmap_v3.UNIT_REV (chip_map.vh)
+
+# test bank: the PLL0 lock is not shown
+testbank.py	self.entry("ut_pll_lock").eq(self.pll_lock)	self.entry("ut_pll_lock").eq(self.pll_lock[0])	test	bank PLL locks != 3
+
+# test bank: the step row counts the answers
+testbank.py	("psstep", self.psstep)	("psstep", self.psdone)	test	bank psstep count != 544
+
+# test bank: the mismatch bit of the block RAM probe is turned over
+testbank.py	Cat(done, mism != 0)	Cat(done, mism == 0)	test	bank BRAM probe not done/ok
+
+# test bank: one word of the block RAM probe has a wrong start value
+testbank.py	[init_word(a) for a in range(PROBE_DEPTH)]	[init_word(a) ^ (a == 100) for a in range(PROBE_DEPTH)]	test	bank BRAM init mismatches
+
+# TDC: the armed bit turned over
+testbank.py	Cat(seq, armed, idx_hold)	Cat(seq, ~armed, idx_hold)	unit	tdc_status bit 4 armed
+
+# TDC: the window number stands still
+testbank.py	seq.eq(seq + 1)	seq.eq(seq)	unit	tdc_status sequence advanced >= 2 windows in 600 us
+
+# TDC: arm A0 counts half of the captures wrong
+testbank.py	ones_k.eq(ones_k + diff)	ones_k.eq(ones_k + (diff ^ win[0] if name == "half" else diff))	unit	A0 half: 0 or 32768 in zero-delay sim
+
+# TDC: the path of arm A1 turns the launch over
+testbank.py	dut["lut"] = x	dut["lut"] = ~x	unit	A1 lut hold 0 (polarity kept)
+
+# TDC: the path of arm A2 turns the launch over
+testbank.py	dut["carry"] = tdc_carry[-1]	dut["carry"] = ~tdc_carry[-1]	unit	A2 carry hold 0 (armed: carry out = launch)
+
+# TDC: the path of arm A3 turns the launch over
+testbank.py	dut["fan"] = x	dut["fan"] = ~x	unit	A3 fan hold 0
+
+# TDC: the path of arm A4 turns the launch over
+testbank.py	dut["bram"] = trp.data[0]	dut["bram"] = ~trp.data[0]	unit	A4 bram hold 0 (do[0] = launch)
+
+# TDC: the path of arm A5 turns the launch over
+testbank.py	TDC_DSP_LUT_N = 4	TDC_DSP_LUT_N = 3	unit	A5 dsp hold 0 (p[0] = launch two clocks later)
+
+# TDC: the path of arm A6 turns the launch over
+testbank.py	m.d.ut_core += c.eq(launch)	m.d.ut_core += c.eq(~launch)	unit	A6 ocv hold 0 (every capture pair = launch)
+
+# TDC: the counter of arm A2 is dead
+testbank.py	hold.eq(ones_k)	hold.eq(0 if name == "carry" else ones_k)	unit	A2 counts 32768 when inverted
+
+# TDC: the counter of arm A4 is dead
+testbank.py	hold.eq(ones_k)	hold.eq(0 if name == "bram" else ones_k)	unit	A4 counts 32768 when inverted
+
+# TDC: the counter of arm A5 is dead
+testbank.py	hold.eq(ones_k)	hold.eq(0 if name == "dsp" else ones_k)	unit	A5 counts 32768 when inverted
+
+# TDC: the row of arm A3 shows A2
+testbank.py	self.entries[hold.name] = hold	self.entries[hold.name] = self.entries["ut_tdc_hold_carry"] if name == "fan" else hold	unit	A2 .. A5: a row counts while another arm is inverted
+
+# TDC: the row of arm A3 shows A1
+testbank.py	self.entries[hold.name] = hold	self.entries[hold.name] = self.entries["ut_tdc_hold_lut"] if name == "fan" else hold	unit	A3 unaffected
+
+# TDC: the row of arm A5 shows A1
+testbank.py	self.entries[hold.name] = hold	self.entries[hold.name] = self.entries["ut_tdc_hold_lut"] if name == "dsp" else hold	unit	A5 unaffected (a dsp hold wired to A1 reads 32768)
+
+# TDC: arm A6 selects the next pair
+testbank.py	ocv_diff.bit_select(idx, 1)	ocv_diff.bit_select(idx + 1, 1)	unit	A6 pair 37 hold 0 while pair 38 is inverted (mux index exact)
+
+# TDC: the counter of arm A6 is dead
+testbank.py	ocv_hold.eq(ocv_ones)	ocv_hold.eq(0)	unit	A6 pair 37 counts 32768 when inverted
+
+# TDC: the index of arm A6 is one too high
+testbank.py	idx_hold.eq(idx)	idx_hold.eq(idx + 1)	unit	tdc_status[10:5] = A6 index 37 latched with the hold
+
+# TDC: arm A6 leaves a pair after two windows
+testbank.py	TDC_OCV_DWELL = 11	TDC_OCV_DWELL = 1	unit	tdc_status[10:5] still 37

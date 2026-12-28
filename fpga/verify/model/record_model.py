@@ -216,6 +216,9 @@ class Recorder:
         self.fresh = [False, False]
         # a finished deep record that no reader has been given
         self.unshown = False
+        # per reader: ring that a NEXT request can get, or None; the design finds it one clock
+        # before it looks at the request
+        self.next_ring = [None, None]
         # segment time
         self.time_zero, self.trig_time, self.time = 0, 0, [0] * RINGS
         self.run_q = self.stop_q = False
@@ -309,6 +312,7 @@ class Recorder:
         if restart:
             self.hold = self.unshown = False
             self.fresh = [False, False]
+            self.next_ring = [None, None]
         if drop:
             self.sequence_running = False
         elif s.stop and self.sequence_running:
@@ -408,24 +412,28 @@ class Recorder:
         self.record_done, self.done = False, [False, False]
         # a ring is free in the clock after its release
         owned = {own[0] for own in self.owned if own}
+        # of the state before the operation of this clock; a START takes it back
+        next_ring = [self._next_ring(s, r) for r in range(len(self.ports))]
         for r, p in enumerate(self.ports):
             if not p.want:                                      # release
                 self.owned[r], p.grant = None, False
         if self.op is None:
             self.op = self._choose(s, drop, owned)
+            self.next_ring = next_ring
             return False
         (op, *operands), self.op = self.op, None
+        self.next_ring = [None, None] if op == "START" else next_ring
         {"FINISH": self._finish, "GRANT": self._grant, "START": self._start}[op](s, *operands)
         return op == "START"
 
     def _wants(self, r):
-        """the reader's request as the manager sees it in CHOOSE: (kind, sel) or None"""
+        """the `kind` of the reader's request as the manager sees it in CHOOSE, or None"""
         port = self.ports[r]
-        return (port.kind, port.sel) if port.want and not self.owned[r] else None
+        return port.kind if port.want and not self.owned[r] else None
 
     def _choose(self, s, drop, owned):
         if self.state == "ENDED" and not drop:
-            waiting = [r for r in (XY, HOST) if self._wants(r) and self._wants(r)[0] != LIVE]
+            waiting = [r for r in (XY, HOST) if self._wants(r) not in (None, LIVE)]
             return "FINISH", waiting
         for r in (XY, HOST):
             ring = self._answer(s, r)
@@ -439,15 +447,18 @@ class Recorder:
 
     def _answer(self, s, r):
         """ring that reader r can get now, "LIVE", or None"""
-        ask = self._wants(r)
-        if ask is None:
+        kind = self._wants(r)
+        if kind is None:
             return None
-        kind, sel = ask
         if kind == LIVE:
             return "LIVE" if self.live else None
-        newest = self.newest if self.valid[self.newest] else None
         if kind == NEWEST:
-            return newest
+            return self.newest if self.valid[self.newest] else None
+        return self.next_ring[r]
+
+    def _next_ring(self, s, r):
+        """ring that a NEXT request of reader r can get, or None"""
+        newest, sel = self.newest if self.valid[self.newest] else None, self.ports[HOST].sel
         if self._held_for(s, r):
             if self.layout and self.layout[1] and self.rules.hold_sequence_sel:
                 return sel if sel < self.count else None

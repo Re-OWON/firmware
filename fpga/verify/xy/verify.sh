@@ -10,7 +10,7 @@ B=xy; O=fpga/build/verify_$B; V=fpga/verify/$B; mkdir -p $O/full
 VEC=$(mktemp -d "$O/vectors.XXXXXX")   # one set for all runs: it does not depend on the design
 $PY fpga/verify/model/readers.py $B "$VEC" > $O/vectors.log; tail -1 $O/vectors.log
 VVP_ARGS="+dir=$ABS/$VEC"
-python3 -I fpga/verify/model/check_names.py $V/damages.tsv main $V/tb_$B.v fpga/verify/model/reader_bench.vh
+python3 -I fpga/verify/check_names.py $V/damages.tsv main $V/tb_$B.v fpga/verify/model/reader_bench.vh
 (cd fpga && for m in $B store; do $PY -m hds307s.emit $m "$ABS/$O/full"; done)
 dut() { (cd "$2" && for m in $B store; do $PY -m hds307s.emit $m "$ABS/$3" || exit 1; done); }
 sim() { run_tb $V/tb_$B.v "$3" "$2/$B.v $2/store.v" "-I $VEC -I fpga/verify/model"; }

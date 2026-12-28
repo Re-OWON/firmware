@@ -22,16 +22,10 @@ from .regrecords import SETTINGS, STATUS, pack_words
 from .eg4 import keep_reg
 from .noreset import holds, read_under
 
-# v3 "Q" row -> FIFO port; read k = element k
-FIFO_OF = {"record_fifo": "record_fifo", "shot_fifo": "shot"}
-FIFO_SOURCES = tuple(FIFO_OF.values())
 # seg_time has three rows. They all show the time as it was SEG_TIME_LOAD clocks after the last
 # write of seg_sel: the setting has its new value 1 clock after the write, the recorder answers 1
 # clock later. The next bus access is >= WRITE_GAP_MIN away
 SEG_TIME_LOAD = 3
-# Bus timing in numbers: docs/41 section 2
-# address/data are taken 32-40 ns after NWE low, on the edge that raises `wr`
-WR_SAMPLE = 1  # clocks after the filtered NWE fall
 # Settings that keep the reset: a wrong 1 in one of them would start something before the first
 # write (a record, the DAC clock, the XY engine, a pulse on the buzzer, aux switch or backlight pin,
 # the sleep mode of a converter), or the facade compares the next write with it (run, stop_req: the
@@ -60,13 +54,12 @@ class Facade(wiring.Component):
             for blk in blocks:
                 have = {f: (Shape.cast(fld.shape).width, Shape.cast(fld.shape).signed) for f, fld in data.Layout.cast(structs[blk])}
                 assert have == dict(rm.struct_of(blk, role)), "struct of %s %s differs from the register table" % (blk, role)
-        q_rows = {a: FIFO_OF[r.name] for a, r in rm.ROW.items() if r.kind == "Q"}
-        assert sorted(q_rows.values()) == sorted(FIFO_SOURCES), "FIFO ports = the v3 Q rows"
-        self.fifo_addrs = q_rows
+        # a v3 "Q" row reads the FIFO port of its name; read k = element k
+        self.fifo_addrs = {a: r.name for a, r in rm.ROW.items() if r.kind == "Q"}
         ports = {"exmc": In(Exmc), "cmd": Out(Commands), "wstream": Out(WStream)}
         ports.update({"%s_settings" % b: Out(SETTINGS[b]) for b in self.settings_blocks})
         ports.update({"%s_status" % b: In(STATUS[b]) for b in self.status_blocks})
-        ports.update({f: In(FifoRead) for f in FIFO_SOURCES})
+        ports.update({f: In(FifoRead) for f in self.fifo_addrs.values()})
         # a trigger row was written: high in the first clock of its new value
         ports["trigger_restart"] = Out(1)
         super().__init__(ports)
@@ -100,17 +93,17 @@ class Facade(wiring.Component):
         we_start, _ = strobe("we", ~x.ncs & ~x.nwe)
         rd_start, rd_end = strobe("rd", ~x.ncs & ~x.noe)
 
-        # ---- write capture: address and data sampled WR_SAMPLE clocks after the start, `wr` raised
-        #      on the same edge
-        # (no strobe-end event, so a write does not depend on the NWE width). waddr / wdata stay
-        # until the next write's sample, >= WRITE_GAP_MIN clocks later
-        sample_at = Signal(WR_SAMPLE)
+        # ---- write capture: address and data are taken in the clock after the filtered start of
+        # NWE, 32-40 ns after NWE low (docs/41 section 2), on the edge that raises `wr`. There is no
+        # strobe-end event, so a write does not depend on the NWE width. waddr / wdata stay until
+        # the next write's sample, >= WRITE_GAP_MIN clocks later
+        sample_at = Signal()
         waddr = Signal(8, reset_less=True)
         wdata = Signal(16, reset_less=True)
         holds(waddr, wdata)
         wr = Signal()
-        m.d.sync += [sample_at.eq(Cat(we_start, sample_at[:-1])), wr.eq(sample_at[-1])]
-        with m.If(sample_at[-1]):
+        m.d.sync += [sample_at.eq(we_start), wr.eq(sample_at)]
+        with m.If(sample_at):
             m.d.sync += [waddr.eq(x.addr), wdata.eq(x.d_in)]
         # the one write decode, in two one-hot codes as on the read side: group = address[7:4] with
         # the strobe, low = address[3:0]. A row is the AND of its two bits, so waddr loads the two

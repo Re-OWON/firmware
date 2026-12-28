@@ -36,7 +36,7 @@ status and events.
   `rd_active`) changes only after two equal samples in a row. One stray sample inside or between two strobes gives no
   second start and no second end; next to an edge it moves that edge by at most 2 clocks. So one access is one read or
   one write.
-- Write: address / data taken `WR_SAMPLE` = 1 clock after the filtered start; `wr` rises on the same edge; there is no
+- Write: address / data taken 1 clock after the filtered start; `wr` rises on the same edge; there is no
   strobe-end event, so a write does not depend on the NWE width beyond the limits below. Everything a write
   changes (settings, `cmd`, `wstream`, waiting rows, event clear) changes on the one edge at the end of the `wr` clock.
 - Record start: a write to `cmd_arm`, `run` 0 -> 1 or `stop_req` 1 -> 0 puts the waiting APPLY rows, the new `run` / `stop_req`
@@ -119,8 +119,8 @@ snapshot). Damage "stats_snap strobe dead" must fail. Settings registers are fli
 Timing: `tb_v3.py` also drives the bus on a ns time base (write shapes of data setup 6 HCLK (a console `DSET 6` of the older firmware) and the firmware's own,
 read shapes of mode A, strobe phase 0..7 ns), a FIFO model that pops on `pop & valid` with a live source
 (8-word bursts at 192 ns spacing read elements 0..7; the F1 window sweep pushes an element 0..40 ns after the read
-starts: it is either returned and popped or kept and counted as an underrun, never lost), and the damages `WR_SAMPLE
-= 4`, pop at `rd_start`, valid_q reverted, `wr` one clock before its data. The limits of §2 have their own rows (`tb_limits`):
+starts: it is either returned and popped or kept and counted as an underrun, never lost), and the damages address / data
+taken 4 clocks after the start, pop at `rd_start`, valid_q reverted, `wr` one clock before its data. The limits of §2 have their own rows (`tb_limits`):
 distance of back-to-back writes, reads with NOE high 16 ns, an address 7 ns after NOE, one wrong address sample (no pop), one
 stray sample on NOE and one on NWE at every place around the strobe (one read, one write), with the damages: a read or a
 write started by one sample, a pop decided by one address sample, each of which must fail.
