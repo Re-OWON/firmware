@@ -1,20 +1,21 @@
-//! WS2812 / SK6812 (RGB) LED strip decode of a held record: pure, `no_std`, no heap, fixed RAM. One
-//! lane (the `Input` channel: the strip's data line, idle low): `new` once the input lane's
-//! threshold is known, then `feed_pops`, and `finish` at the end of the read.
+//! WS2812 / SK6812 (RGB, RGBW) LED strip decode of a held record: pure, `no_std`, no heap, fixed
+//! RAM. One lane (the `Input` channel: the strip's data line, idle low): `new` once the input
+//! lane's threshold is known, then `feed_pops`, and `finish` at the end of the read.
 //!
 //! Timing (read from the level runs): a bit is a high pulse and the low after it, 1 or 0 by their
 //! ratio (`is_one`) or 1 by a low too short for a 0 (`ZERO_LOW_NS`); nominal WS2812 0.8 / 0.45 us
 //! and 0.4 / 0.85 us, SK6812 0.6 / 0.6 us and 0.3 / 0.9 us, each +-0.15 us. Before a low over
 //! `PAUSE_NS` the high alone counts, 1 from `ONE_NS` on.
 //! A low of `RESET_US` or more ends the frame (the strip latches). 24 bits per LED, MSB first, in
-//! the order G, R, B.
+//! the order G, R, B; 32 with RGBW LEDs (`LedType`), W last.
 //!
 //! Entries (start / end = first sample of the LED's first pulse / last sample of its last pulse):
 //! `Led` (value = the LED's number in the frame, counted from 0 modulo 256, in bits 24..31, and its
-//! colour 0xRRGGBB below), listed when the low after its last pulse or the read ends. The bits of a
-//! last LED that are fewer than 24 are one `Error` entry (fault `Framing`), and so is a high pulse
-//! of `RESET_US` or more (no strip sends it): the frame is lost. A frame starts only after a reset
-//! low: a record that starts inside a frame shows nothing of it.
+//! colour 0xRRGGBB below) or `LedRgbw` (value = the colour 0xRRGGBBWW), listed when the low after
+//! its last pulse or the read ends. The bits of a last LED that are too few for one are one `Error`
+//! entry (fault `Framing`), and so is a high pulse of `RESET_US` or more (no strip sends it): the
+//! frame is lost. A frame starts only after a reset low: a record that starts inside a frame shows
+//! nothing of it.
 //!
 //! Rates from 5 MS/s on (`CfgError` below: no list). At every one the nominal bits and all of a
 //! WS2812 1 read right. Inside +-0.15 us can read wrong, by the phase of the samples (high / low):
@@ -28,6 +29,7 @@
 use crate::decode::edges::{Edge, Edges};
 use crate::decode::level::{CfgError, Threshold};
 use crate::decode::list::{Entry, EntryList, Fault, Kind};
+use crate::decode::menu::LedType;
 
 /// Before a pause a high pulse shorter than this is a 0, ns.
 pub const ONE_NS: u64 = 550;
@@ -42,9 +44,6 @@ const PAUSE_NS: u64 = 1200;
 pub const RESET_US: u64 = 50;
 /// Least sample rate, samples/s.
 pub const MIN_RATE: u32 = 5_000_000;
-/// Bits of one LED.
-const LED_BITS: u8 = 24;
-
 /// The decoder state (RAM: the job's `Decoder` enum holds it; budget in decode::job).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Ws2812 {
@@ -61,14 +60,21 @@ pub struct Ws2812 {
     led: u8,
     /// In a frame (else waiting for a reset).
     in_frame: bool,
+    led_type: LedType,
 }
 
 impl Ws2812 {
-    /// The decoder for a record at `sample_rate` samples/s with the input lane's threshold; Err =
-    /// not decodable.
+    /// The decoder of RGB LEDs for a record at `sample_rate` samples/s with the input lane's
+    /// threshold; Err = not decodable.
     pub fn new(sample_rate: u32, th: Threshold) -> Result<Ws2812, CfgError> {
         let e = Edges::new(sample_rate, MIN_RATE, th)?;
-        Ok(Ws2812 { e, led_at: 0, high: 0, word: 0, n: 0, led: 0, in_frame: false })
+        let led_type = LedType::Rgb;
+        Ok(Ws2812 { e, led_at: 0, high: 0, word: 0, n: 0, led: 0, in_frame: false, led_type })
+    }
+
+    /// This decoder, for LEDs of type `led_type`.
+    pub const fn with_led(self, led_type: LedType) -> Ws2812 {
+        Ws2812 { led_type, ..self }
     }
 
     /// Samples fed so far.
@@ -125,12 +131,18 @@ impl Ws2812 {
         };
         self.word = self.word << 1 | u32::from(one);
         self.n += 1;
-        if self.n == LED_BITS {
-            // wire order G, R, B -> 0xRRGGBB
-            let w = self.word;
-            let rgb = (w >> 8 & 0xFF) << 16 | (w >> 16 & 0xFF) << 8 | (w & 0xFF);
-            let value = u32::from(self.led) << 24 | rgb;
-            list.push(Entry::new(Kind::Led, self.led_at, at - 1, value, Fault::None));
+        let led_bits = match self.led_type {
+            LedType::Rgb => 24,
+            LedType::Rgbw => 32,
+        };
+        if self.n == led_bits {
+            // wire order G, R, B, W -> R, G, B, W; the bits of an RGB LED start at bit 23
+            let [w, b, r, g] = (self.word << (32 - led_bits)).to_le_bytes();
+            let (kind, value) = match self.led_type {
+                LedType::Rgb => (Kind::Led, u32::from_be_bytes([self.led, r, g, b])),
+                LedType::Rgbw => (Kind::LedRgbw, u32::from_be_bytes([r, g, b, w])),
+            };
+            list.push(Entry::new(kind, self.led_at, at - 1, value, Fault::None));
             self.led = self.led.wrapping_add(1);
             self.n = 0;
         }

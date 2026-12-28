@@ -3,8 +3,8 @@
 use super::*;
 
 /// The box text of 1-Wire Reset, NEC and Modbus address (Device) and command, NEC Repeat and the
-/// DMX start code (Code), the LED strip pixel (Led): called from `entry_text` only for those
-/// kinds. Any other kind never reaches it.
+/// DMX start code (Code), the LED strip pixels (Led, LedRgbw): called from `entry_text` only for
+/// those kinds. Any other kind never reaches it.
 #[inline(never)]
 pub(super) fn entry_text_cold<W: Write>(w: &mut W, e: &Entry, f: Format) -> core::fmt::Result {
     match e.kind {
@@ -19,6 +19,7 @@ pub(super) fn entry_text_cold<W: Write>(w: &mut W, e: &Entry, f: Format) -> core
             w.write_char(':')?;
             hex(w, e.value & 0xFF_FFFF, 6)
         }
+        Kind::LedRgbw => hex(w, e.value, 8),
         _ => {
             w.write_str(e.kind.words().tag)?;
             num(w, e.value, f, 2)

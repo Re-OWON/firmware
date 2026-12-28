@@ -21,6 +21,7 @@ impl DecodeItem {
             DecodeItem::Format => o.format = Format::of(v),
             DecodeItem::SpiEdge => o.spi_edge = SpiEdge::of(v),
             DecodeItem::SpiOrder => o.spi_order = SpiOrder::of(v),
+            DecodeItem::Led => o.led = LedType::of(v),
             DecodeItem::Protocol => o = with_protocol(o, Protocol::TRIGGER[v as usize]),
         }
         o

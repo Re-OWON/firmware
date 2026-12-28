@@ -17,6 +17,16 @@ pub(super) static DECODE_INPUT_PAGES: [[Item; 4]; 2] =
 pub(super) static DECODE_MODBUS_PAGES: [[Item; 4]; 2] =
     decode_menu_pages!("Input", CH_SRC, Item::Sub { title: "Setup", menu: &DECODE_SETUP_MODBUS });
 
+pub(super) static DECODE_WS2812_PAGES: [[Item; 4]; 2] =
+    decode_menu_pages!("Input", CH_SRC, Item::Sub { title: "Setup", menu: &DECODE_SETUP_WS2812 });
+
+pub(super) static DECODE_WS2812_SETUP_PAGES: [[Item; 4]; 1] = [[
+    Item::Field { title: "LED", item: Field::Decode(DecodeItem::Led), options: &["RGB", "RGBW"] },
+    Item::Empty,
+    Item::Empty,
+    Item::Empty,
+]];
+
 /// Modbus RTU: the UART's baud and parity (8 data bits fixed).
 pub(super) static DECODE_MODBUS_SETUP_PAGES: [[Item; 4]; 1] = [[
     Item::Field { title: "Baud", item: Field::Decode(DecodeItem::Baud), options: &DEC_BAUD_NAMES },

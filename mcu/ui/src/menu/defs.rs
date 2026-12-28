@@ -319,6 +319,7 @@ pub enum MenuId {
     DecodeSetupCan,
     DecodeSetupLin,
     DecodeSetupModbus,
+    DecodeSetupWs2812,
     MeasureAuto,
     MeasureFft,
     Bode,
@@ -561,7 +562,10 @@ macro_rules! decode_menu_pages {
 
 mod cold;
 pub use cold::load_values;
-use cold::{DEC_BAUD_NAMES, DECODE_INPUT_PAGES, DECODE_MODBUS_PAGES, DECODE_MODBUS_SETUP_PAGES};
+use cold::{
+    DEC_BAUD_NAMES, DECODE_INPUT_PAGES, DECODE_MODBUS_PAGES, DECODE_MODBUS_SETUP_PAGES,
+    DECODE_WS2812_PAGES, DECODE_WS2812_SETUP_PAGES,
+};
 
 macro_rules! decode_menu {
     ($id:ident, $input:expr, $input_options:expr, $setup_item:expr) => {
@@ -625,7 +629,7 @@ static DECODE_NEC: MenuDef =
 static DECODE_MODBUS: MenuDef =
     MenuDef { id: MenuId::DecodeModbus, name: "Decode", pages: &DECODE_MODBUS_PAGES };
 static DECODE_WS2812: MenuDef =
-    MenuDef { id: MenuId::DecodeWs2812, name: "Decode", pages: &DECODE_INPUT_PAGES };
+    MenuDef { id: MenuId::DecodeWs2812, name: "Decode", pages: &DECODE_WS2812_PAGES };
 static DECODE_DALI: MenuDef =
     MenuDef { id: MenuId::DecodeDali, name: "Decode", pages: &DECODE_INPUT_PAGES };
 
@@ -754,6 +758,12 @@ static DECODE_SETUP_MODBUS: MenuDef = MenuDef {
     id: MenuId::DecodeSetupModbus,
     name: "Modbus setup",
     pages: &DECODE_MODBUS_SETUP_PAGES,
+};
+
+static DECODE_SETUP_WS2812: MenuDef = MenuDef {
+    id: MenuId::DecodeSetupWs2812,
+    name: "WS2812 setup",
+    pages: &DECODE_WS2812_SETUP_PAGES,
 };
 
 /// LIN: the first 8 of the list (bit 14 is the SPI order there).

@@ -25,6 +25,8 @@ pub struct DecodeOptions {
     /// value.
     pub spi_edge: SpiEdge,
     pub spi_order: SpiOrder,
+    /// Read by WS2812 only; a change of the protocol returns it to RGB.
+    pub led: LedType,
 }
 
 impl DecodeOptions {
@@ -32,14 +34,13 @@ impl DecodeOptions {
     /// protocol, 15 lane swap. Bits 13 and 14 depend on the protocol: SPI has its clock edge and
     /// bit order there; UART and Modbus share protocol field 0, where bit 13 = Modbus and bit 14 =
     /// the high bit of the Baud index; NEC, WS2812 and DALI share the NEC field, where bit 13 =
-    /// WS2812 and bit 14 = DALI;
-    /// 0 for every other one.
+    /// WS2812, bit 14 = DALI and both = WS2812 with RGBW LEDs; 0 for every other one.
     #[cfg_attr(target_os = "none", optimize(size))]
     pub const fn pack(self) -> u16 {
         let (field, bit_13, bit_14) = match self.protocol {
             Protocol::Uart => (0, 0, self.baud as u16 >> 3),
             Protocol::Modbus => (0, 1, self.baud as u16 >> 3),
-            Protocol::Ws2812 => (Protocol::Nec as u16, 1, 0),
+            Protocol::Ws2812 => (Protocol::Nec as u16, 1, self.led as u16),
             Protocol::Dali => (Protocol::Nec as u16, 0, 1),
             Protocol::Spi => (Protocol::Spi as u16, self.spi_edge as u16, self.spi_order as u16),
             p => (p as u16, 0, 0),
@@ -75,6 +76,7 @@ impl DecodeOptions {
             format: Format::of(field(w, DecodeItem::Format)),
             spi_edge: SpiEdge::Rising,
             spi_order: SpiOrder::MsbFirst,
+            led: LedType::Rgb,
         };
         match o.protocol {
             Protocol::Uart => {
@@ -83,7 +85,10 @@ impl DecodeOptions {
                     o.protocol = Protocol::Modbus;
                 }
             }
-            Protocol::Nec if bit_13 == 1 => o.protocol = Protocol::Ws2812,
+            Protocol::Nec if bit_13 == 1 => {
+                o.protocol = Protocol::Ws2812;
+                o.led = LedType::of(bit_14);
+            }
             Protocol::Nec if bit_14 == 1 => o.protocol = Protocol::Dali,
             Protocol::Spi => {
                 o.spi_edge = SpiEdge::of(bit_13);
@@ -142,6 +147,7 @@ pub const DEFAULT: DecodeOptions = DecodeOptions {
     format: Format::Hex,
     spi_edge: SpiEdge::Rising,
     spi_order: SpiOrder::MsbFirst,
+    led: LedType::Rgb,
 };
 
 /// One menu item = one field of the options.
@@ -163,6 +169,8 @@ pub enum DecodeItem {
     SpiEdge,
     /// SPI bit order: MSB, LSB first.
     SpiOrder,
+    /// WS2812 LED type: RGB, RGBW.
+    Led,
     /// The protocol field alone (UART, I2C, SPI, CAN, LIN), the on bit untouched: the TRIG page's
     /// Protocol item (Mode Serial) sets the protocol with decode Off or On; `Decode` sets the same
     /// bits plus the on bit.
@@ -214,7 +222,7 @@ impl Parity {
 }
 
 impl DecodeItem {
-    pub const ALL: [DecodeItem; 9] = [
+    pub const ALL: [DecodeItem; 10] = [
         DecodeItem::Decode,
         DecodeItem::Input,
         DecodeItem::Baud,
@@ -223,6 +231,7 @@ impl DecodeItem {
         DecodeItem::Format,
         DecodeItem::SpiEdge,
         DecodeItem::SpiOrder,
+        DecodeItem::Led,
         DecodeItem::Protocol,
     ];
 
@@ -237,7 +246,7 @@ impl DecodeItem {
             DecodeItem::Parity => 6,
             DecodeItem::Format => 8,
             DecodeItem::SpiEdge => 13,
-            DecodeItem::SpiOrder => 14,
+            DecodeItem::SpiOrder | DecodeItem::Led => 14,
             DecodeItem::Protocol => 10,
         }
     }
@@ -248,7 +257,8 @@ impl DecodeItem {
             | DecodeItem::Input
             | DecodeItem::Bits
             | DecodeItem::SpiEdge
-            | DecodeItem::SpiOrder => 1,
+            | DecodeItem::SpiOrder
+            | DecodeItem::Led => 1,
             DecodeItem::Baud | DecodeItem::Protocol => 7,
             DecodeItem::Parity | DecodeItem::Format => 3,
         }
@@ -259,7 +269,11 @@ impl DecodeItem {
         match self {
             DecodeItem::Decode => Protocol::ALL.len() as u8 + 1,
             DecodeItem::Protocol => Protocol::TRIGGER.len() as u8,
-            DecodeItem::Input | DecodeItem::Bits | DecodeItem::SpiEdge | DecodeItem::SpiOrder => 2,
+            DecodeItem::Input
+            | DecodeItem::Bits
+            | DecodeItem::SpiEdge
+            | DecodeItem::SpiOrder
+            | DecodeItem::Led => 2,
             DecodeItem::Baud => 8,
             DecodeItem::Parity | DecodeItem::Format => 3,
         }
@@ -291,6 +305,7 @@ impl DecodeItem {
             DecodeItem::Format => o.format as u8,
             DecodeItem::SpiEdge => o.spi_edge as u8,
             DecodeItem::SpiOrder => o.spi_order as u8,
+            DecodeItem::Led => o.led as u8,
             DecodeItem::Protocol => o.protocol.trigger() as u8,
         }
     }
@@ -475,9 +490,9 @@ impl Protocol {
 }
 
 /// `o` with protocol `p`.
-/// A change of protocol returns the SPI edge to Rising and the SPI order to MSB, and the Baud index
-/// to one of the first 8, except between UART and Modbus, which share the Baud list; the same
-/// protocol leaves `o` as is.
+/// A change of protocol returns the SPI edge to Rising, the SPI order to MSB and the LED type to
+/// RGB, and the Baud index to one of the first 8, except between UART and Modbus, which share the
+/// Baud list; the same protocol leaves `o` as is.
 pub const fn with_protocol(mut o: DecodeOptions, p: Protocol) -> DecodeOptions {
     if o.protocol as u8 == p as u8 {
         return o;
@@ -487,6 +502,7 @@ pub const fn with_protocol(mut o: DecodeOptions, p: Protocol) -> DecodeOptions {
     }
     o.spi_edge = SpiEdge::Rising;
     o.spi_order = SpiOrder::MsbFirst;
+    o.led = LedType::Rgb;
     o.protocol = p;
     o
 }
@@ -503,6 +519,20 @@ pub enum SpiEdge {
 pub enum SpiOrder {
     MsbFirst,
     LsbFirst,
+}
+
+/// The LEDs of a WS2812 strip: the colours each one takes from the data.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LedType {
+    Rgb,
+    /// With a white LED (SK6812 RGBW).
+    Rgbw,
+}
+
+impl LedType {
+    const fn of(v: u8) -> Self {
+        if v == 0 { LedType::Rgb } else { LedType::Rgbw }
+    }
 }
 
 impl SpiEdge {
