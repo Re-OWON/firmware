@@ -12,6 +12,7 @@ const FLASH_BASE = 0x08000000, OPTION_BASE = 0x1FFFF7E0;
 const INTERNAL_BYTES = 0x80000, OPTION_BYTES = 48, DRIVE_BYTES = 8 << 20, FPGA_BYTES = 2 << 20;
 const PAGE = 2048, APP_AT = 0x6000, RECORD_AT = 0x7CFF0, MARKER_AT = 0x40;
 const SETTINGS = {battery_mv: 4000, chip_id: 0x0F300E04};
+const HELLO_HEAD = 18, HELLO_ROW = 14, ROW_LENGTH_AT = 6;     // the area count is the last byte of the head; a row begins with the area code
 const PAYLOAD_AT = 9, CRC_BYTES = 4, PIECE_HEAD = 18;         // sync, kind, sequence, length; area, flags, start, offset, total, CRC-32
 const REPLY_FLAG = 0x80, ERROR_KIND = 0xFF, UNKNOWN_KIND = 1;
 const LOADER_IDLE_S = 0.1, LOADER_IDLE_WAIT_MS = 130;          // IDLE_MS of the `Link`; the program measures it in real time
@@ -140,7 +141,7 @@ export class EngineUnit {
     await this.op_stop();
     for (const [name, bytes] of Object.entries(this.chips)) writeFileSync(join(this.dir, name), bytes);
     this.settings = {...SETTINGS}; this.changes = []; this.executed = {}; this.previous = null; this.gone = false;
-    this.slow = {}; this.firstEraseS = 0; this.image = null; this.hangAfterCommit = this.noImageKind = this.restartInCommit = false;
+    this.slow = {}; this.firstEraseS = 0; this.image = null; this.areaLengths = {}; this.hangAfterCommit = this.noImageKind = this.restartInCommit = false;
     this.readGlitches = []; this.streamGlitches = [];
     this.saveSettings();
     this.op_new_port();
@@ -175,6 +176,7 @@ export class EngineUnit {
   op_model({set}) {
     const switches = {
       slow: (v) => { this.slow = v; }, first_erase_s: (v) => { this.firstEraseS = v; }, image: (v) => { this.image = v; },
+      area_lengths: (v) => { this.areaLengths = v; },         // a unit with smaller chips: HELLO names these lengths, the loader serves the rest as before
       hang_after_commit: (v) => { this.hangAfterCommit = v; }, no_image_kind: (v) => { this.noImageKind = v; },
       restart_in_commit: (v) => { this.restartInCommit = v; this.set("commit_cut", v ? "9 half" : "none"); },
       commit_fault: (v) => this.set("commit_fault", v ? "9" : "none"), image_changed: (v) => this.set("image", v ? "changed" : "intact"),
@@ -270,6 +272,7 @@ export class EngineUnit {
       refusal[4] = ERROR_KIND;
       return framed(refusal, Buffer.from([UNKNOWN_KIND, this.kinds.IMAGE, 0, 0, 0, 0]));
     }
+    if (name === "HELLO" && frame[4] !== ERROR_KIND && Object.keys(this.areaLengths).length) return framed(frame, this.shorterAreas(frame));
     if (name === "IMAGE" && this.image) {
       const numbers = Buffer.alloc(16);
       this.image.forEach((number, i) => numbers.writeUInt32LE(number, 4 * i));
@@ -283,6 +286,17 @@ export class EngineUnit {
     const [{offset, mask}] = this.readGlitches.splice(hit, 1);
     payload[offset - start] ^= mask;
     return framed(frame, payload);
+  }
+
+  /** The payload of a HELLO reply with the lengths of `areaLengths` in the rows of the area table. */
+  shorterAreas(frame) {
+    const payload = Buffer.from(frame.subarray(PAYLOAD_AT, -CRC_BYTES));
+    for (const [area, length] of Object.entries(this.areaLengths)) {
+      const row = Array.from({length: payload[HELLO_HEAD - 1]}, (_, i) => HELLO_HEAD + i * HELLO_ROW).find((at) => this.areaNames[payload[at]] === area);
+      assert.ok(row !== undefined && length <= payload.readUInt32LE(row + ROW_LENGTH_AT), `no area ${area} of at least ${length} bytes`);
+      payload.writeUInt32LE(length, row + ROW_LENGTH_AT);
+    }
+    return payload;
   }
 
   /** The first reply that is ready within `s` seconds, else the time goes by: the bytes of the reply, or null, and the clock. */

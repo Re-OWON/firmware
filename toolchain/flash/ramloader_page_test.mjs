@@ -280,11 +280,19 @@ test("backup: a folder with a manifest is refused; another unit gives other file
   const dir = new MemDir(), session = await sessionOn();
   await session.backup(new RL.FolderStore(dir));
   await raises(RL.Failure, () => session.backup(new RL.FolderStore(dir)), "already holds a backup");
-  await unit.call({op: "new", unit: {drive_bytes: 0x20000, slots: [0x30000, 0x10000, 0x20000], seed: 1}});
-  const other = new MemDir();
-  await (await sessionOn(new DirectPort())).backup(new RL.FolderStore(other));
-  assert.equal(other.files.get("drive.bin").length, 0x20000);
-  assert.equal(dir.files.get("drive.bin").length, 0x10000);
+  // The engine has one area table: the unit with smaller chips is a HELLO whose rows for the last area of each chip name less. The CRC-32
+  // the page compares each file with is the engine's own, over the length the page asks for.
+  await fresh();
+  await unit.call({op: "model", set: {area_lengths: {drive: 0x20000, fpga_b: 0x30000}}});
+  const other = new MemDir(), manifest = await (await sessionOn(new DirectPort())).backup(new RL.FolderStore(other));
+  const smaller = {"drive.bin": 0x20000, "fpga.bin": SLOT_A + GAP + 0x30000}, whole = {"drive.bin": DRIVE, "fpga.bin": SLOT_A + GAP + SLOT_B};
+  for (const [name, length] of Object.entries(smaller)) {
+    assert.ok(length < whole[name], name);
+    assert.equal(dir.files.get(name).length, whole[name]);
+    assert.equal(manifest.files[name].length, length);
+    assert.equal(crcHex(other.files.get(name)), crcHex(dir.files.get(name).subarray(0, length)));
+  }
+  same([manifest.areas.drive.length, manifest.areas.fpga_b.length], [0x20000, 0x30000]);
   await fresh();
   const downloads = [], saved = await sessionOn();
   const record = await saved.backup(new RL.DownloadStore((name, data) => downloads.push([name, data])));
