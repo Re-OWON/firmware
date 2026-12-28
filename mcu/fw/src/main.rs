@@ -142,7 +142,7 @@ mod usb;
 #[path = "../../usbd/tests/model/mod.rs"]
 mod usbd_model;
 use console_cmd::console_dispatch;
-use drivers::{adc, clock, config_flash, drive_flash, gpio, msc, ports};
+use drivers::{adc, clock, config_flash, drive_flash, gpio, ports};
 use fpgamap::glass::display;
 #[cfg(feature = "debug-cmds")]
 use fpgamap::glass::shot_compare;

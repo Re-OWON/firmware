@@ -9,9 +9,11 @@
 #![forbid(unsafe_code)]
 
 mod journal;
+mod session_guard;
 mod table_guard;
 mod write;
 pub use journal::recover;
+pub use session_guard::SessionGuard;
 pub use table_guard::{TABLE_BYTES, TableGuard, Verdict};
 
 /// Bytes of a drive sector, the one unit callers read and write a file in (its "blocks"). A cluster

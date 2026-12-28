@@ -48,7 +48,7 @@ impl Unit {
         self.fw.pass_with(&mut [&mut self.drive], 0);
     }
 
-    /// drivers msc.rs `read_phase`
+    /// usb-disk `read_phase`
     fn serve_drive(&mut self) {
         let done = &mut self.done;
         let _ = self.drive.poll_command(|mut command| {

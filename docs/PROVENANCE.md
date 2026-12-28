@@ -120,7 +120,7 @@ We keep these forms so that PC programs made for the original can go on working,
 | USB vendor id 0x5345; the product id differs from the original one | `fw/src/main.rs`, `USB_VID_PID` |
 | CSV files: header labels, line ends, column names, time units, two decimals | `files/src/csv_text.rs`, `LABELS` |
 | file names `WAVE<n>.CSV` and `IMAGE<n>.BMP`, n = 1 to 8 | `files/src/csv.rs`, `files/src/shot.rs` |
-| layout of the user drive, also when a PC reads it as a disk | `fat/src/lib.rs`, `fat/src/journal.rs`, `fat/src/tests.rs`; `testdata/drive.rs`; `drivers/src/msc.rs` |
+| layout of the user drive, also when a PC reads it as a disk | `fat/src/lib.rs`, `fat/src/journal.rs`, `fat/src/tests.rs`; `testdata/drive.rs`; `usb-disk/src/lib.rs` |
 | calibration file `TABLE.BIN`: its layout is read; the menu action Restore writes it again (default settings of the original firmware, this scope's calibration) | `scope-core/src/fe.rs` and `gen.rs`, `parse`; `settings/src/table.rs`; `settings/src/lib.rs`, `settings/src/tests.rs` |
 | start of an FPGA configuration file: filler, sync word, chip id of the EG4X20, setup registers and pre-load, as the chip asks for them | written by the authors' bitstream tool (not published) |
 | state after "Default Setting" | `fw/src/settings_io.rs`, `defaults` |

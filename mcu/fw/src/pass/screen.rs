@@ -3,7 +3,7 @@
 use crate::clock::Clock;
 use crate::pass::selfcal::SelfCalState;
 use crate::pass::state::{AcqState, DiagState, FileState, Mode, PowerState, UiState, Work};
-use crate::{Hw, acquire, clock, display, dma, msc, take_run};
+use crate::{Hw, acquire, clock, display, dma, take_run};
 use files::shot::ShotIo;
 use scope_core::readout::ReadOut;
 use ui::sweep::SweepEnd;
@@ -48,7 +48,7 @@ const SWEEP_PASS_LIMIT: ui::sweep::PassLimit = ui::sweep::PassLimit {
 pub(crate) fn task_percent(
     selfcal: &SelfCalState,
     files: &FileState,
-    disk: &msc::Disk<'static>,
+    disk: &usb_disk::Disk<'static>,
     readout: &ReadOut,
 ) -> Option<u8> {
     crate::task::list(selfcal, files, disk, readout).progress()

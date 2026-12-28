@@ -31,14 +31,14 @@ pub(crate) fn restore_table<D: Disk<Error = ()>>(m: &mut D) {
     let v = Volume::mount(m).unwrap();
     v.mkdir(m, &mut buf, "", "SYSTEM").unwrap();
     let e = v.create_len(m, &mut buf, "SYSTEM", "TABLE.BIN", TABLE.len() as u32).unwrap();
-    write_all(&mut Unlocked(m), &v, TABLE_PATH, &e, TABLE);
+    write_all(&mut Unlocked(m), &v, "SYSTEM", &e, TABLE);
 }
 
-fn write_all<D: Disk<Error = ()>>(m: &mut D, v: &Volume, path: &str, e: &Entry, data: &[u8]) {
+fn write_all<D: Disk<Error = ()>>(m: &mut D, v: &Volume, parent: &str, e: &Entry, data: &[u8]) {
     for (i, part) in data.chunks(SECTOR).enumerate() {
         let mut block = [0u8; SECTOR];
         block[..part.len()].copy_from_slice(part);
-        v.write_block_at(m, path, e, i as u32, &block).unwrap();
+        v.write_block(m, parent, e, i as u32, &block).unwrap();
     }
 }
 
@@ -73,9 +73,9 @@ fn table_is_restored_and_protected(
     assert_eq!(read_all(m, v, TABLE_PATH), TABLE);
     assert_eq!(mtype(name, &m.d[vol..], TABLE_PATH), TABLE);
     let t = v.lookup(m, TABLE_PATH).unwrap().unwrap();
-    assert_eq!(v.write_block_at(m, TABLE_PATH, &t, 0, &[0; SECTOR]), Err(Error::Protected));
+    assert_eq!(v.write_block(m, "SYSTEM", &t, 0, &[0; SECTOR]), Err(Error::Protected));
     assert_eq!(crate::test_support::remove_path(v, m, buf, TABLE_PATH), Err(Error::Protected));
-    write_all(&mut Unlocked(&mut *m), v, TABLE_PATH, &t, TABLE);
+    write_all(&mut Unlocked(&mut *m), v, "SYSTEM", &t, TABLE);
 }
 
 /// Files that end inside a block, inside a cluster, fill one, are one byte more, or take several
@@ -99,7 +99,7 @@ fn files_of_every_length_are_read_back(
             len.div_ceil(cluster) as u32,
             "{file}: clusters taken"
         );
-        write_all(m, v, &file, &e, &data);
+        write_all(m, v, "", &e, &data);
     }
     for (i, &len) in lens.iter().enumerate() {
         let (file, data) = (format!("F{i}.BIN"), content(i as u8, len));
@@ -151,7 +151,7 @@ fn replace_and_log_append_over_cluster_borders(
     let (e, old) = v.replace_len(m, buf, "F2.BIN", cluster as u32 + 1).unwrap();
     assert!(old >= 2);
     v.free_chain(m, buf, old).unwrap();
-    write_all(m, v, "F2.BIN", &e, &content(50, cluster + 1));
+    write_all(m, v, "", &e, &content(50, cluster + 1));
     let (_, blocks) = v.largest_free_run(m, buf).unwrap();
     assert_eq!(blocks, free_runs(m, v).1 * sectors as u32);
     let log = v.create_log(m, buf, "", "LOG.CSV", 20, &[]).unwrap();
@@ -274,7 +274,7 @@ fn a_fat_longer_than_needed() {
     let v = Volume::mount(&mut m).unwrap();
     let mut buf = [0u8; SECTOR];
     let e = v.create_len(&mut m, &mut buf, "", "NEW.BIN", 9000).unwrap();
-    write_all(&mut m, &v, "NEW.BIN", &e, &content(5, 9000));
+    write_all(&mut m, &v, "", &e, &content(5, 9000));
     assert_eq!(read_all(&mut m, &v, TABLE_PATH), TABLE);
     assert!(mtype("fat2", &m.d[VOL..], "NEW.BIN") == content(5, 9000));
     fsck_clean("fat2", &m.d[VOL..]);

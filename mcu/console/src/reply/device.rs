@@ -23,11 +23,11 @@ pub struct Stat {
     pub seq: u32,
     pub saves: u32,
     pub save_errors: u32,
-    /// PC blocks the SYSTEM/TABLE.BIN guard refused (`msc::Disk::table_refused`).
+    /// PC blocks the SYSTEM/TABLE.BIN guard refused (`usb_disk::Disk::table_refused`).
     pub table_refused: u32,
     /// The guard stopped every PC write until the next attach of the drive.
     pub pc_writes_stopped: bool,
-    /// The stale-mount rule (`msc::Disk::mount`): its flag, PC WRITEs refused while stale.
+    /// The stale-mount rule (`usb_disk::Disk::mount`): its flag, PC WRITEs refused while stale.
     pub stale: bool,
     pub stale_refused: u32,
     /// State of SYSTEM/TABLE.BIN at the start or after a restore (`settings::table::State::name`).

@@ -64,7 +64,7 @@ PASS_EVENT = {
     r'^<(scpi::|tmc::|hds307s_fw::tmc::ResponseOut)': 'a SCPI message',
     r'^<core::cell::lazy::LazyCell<app::scpi_tree::': 'a SCPI message',
     r'^<dmm::session::Session>::remote_copy': 'a SCPI message',
-    r'^<drivers::msc::Disk>::prevent_allow': 'a PREVENT ALLOW command of the PC',
+    r'^<usb_disk::Disk>::prevent_allow': 'a PREVENT ALLOW command of the PC',
     r'^usbmsc::subclass::is_class_request': 'a USB control request',
     # take run and decode: once per run or per read of a run
     r'^hds307s_fw::pass::take_run::hot::loop_start': 'start of a take run',
@@ -91,7 +91,7 @@ PASS_SLOW = {
     r'^hds307s_fw::pass::usb_io::wait_start$': 'returns when no query is suspended',
     r'^<fpgamap::screen_wait::ScreenWait>::abort::': 'while no query is suspended',
     r'^hds307s_fw::drive::cold::table_guard_session$': 'three tests of the disk state',
-    r'^<drivers::msc::Disk>::bus_state$': 'a compare',
+    r'^<usb_disk::Disk>::bus_state$': 'a compare',
     r'^app::keyscan::held$': 'the key of the scan',
     r'^<app::readout_view::CounterHold>::track$': 'while the scope screen has a setup',
     r'^<scope_core::decode::job::DecodeJob>::(page|set_page)$': 'the page of the event list',
@@ -105,7 +105,7 @@ PASS_SLOW = {
     r'^hds307s_fw::pass::usb_io::cold::usb_resume_read$': 'while a query is suspended',
     r'^hds307s_fw::console_cmd::ram_loader::take_pass$':
         'while the RAM loader takes its image; no other pass function runs then',
-    r'^<drivers::msc::Disk>::write_phase::': 'while a WRITE of the PC runs',
+    r'^<usb_disk::Disk>::write_phase::': 'while a WRITE of the PC runs',
     r'^<usbmsc::transport::bbb::BulkOnly<.* as usbmsc::transport::Transport>::poll$':
         'while a mass-storage command runs; a USB packet',
     r'^<drivers::nor::Nor<.*>::(command_with_address|transfer)$':

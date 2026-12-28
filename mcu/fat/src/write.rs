@@ -1,8 +1,8 @@
 //! Files created, replaced, written, cut and removed: every write to the volume's structure.
 
 use crate::{
-    ATTR_ARCHIVE, ATTR_DIR, ATTR_LFN, Cursor, Dir, Disk, ENTRY, Entry, Error, FAT12_EOC,
-    FAT12_EOC_MIN, FREE, SECTOR, Sector, Volume, fat12_get, fat12_set, name83,
+    ATTR_ARCHIVE, ATTR_DIR, ATTR_LFN, Dir, Disk, ENTRY, Entry, Error, FAT12_EOC, FAT12_EOC_MIN,
+    FREE, SECTOR, Sector, Volume, fat12_get, fat12_set, name83,
 };
 
 /// A byte of the drive after an erase.
@@ -501,59 +501,9 @@ impl Volume {
         Ok(e)
     }
 
-    /// Ok when the drive still holds file `e` at `path` exactly as looked up: the same volume (a
-    /// host reformat changes or removes it), `path` from the root resolves to the same entry (slot,
-    /// name, attributes, first cluster, size), and the FAT chain has exactly the file's cluster
-    /// count, ending in an end-of-chain mark (a stale entry in an old directory cluster must never
-    /// be written through). Else Error::Changed; a mount that fails (NoVolume, Unsupported, Disk)
-    /// is passed on as it is.
-    pub fn check_file<D: Disk>(
-        &self,
-        disk: &mut D,
-        path: &str,
-        e: &Entry,
-    ) -> Result<(), Error<D::Error>> {
-        if Volume::mount(disk)? != *self {
-            return Err(Error::Changed);
-        }
-        match self.lookup(disk, path) {
-            Ok(Some(now)) if now == *e => {}
-            Ok(_) | Err(Error::NotADirectory) => return Err(Error::Changed),
-            Err(x) => return Err(x),
-        }
-        if e.size != 0 && self.chain_len(disk, e)? != Some(self.clusters_for(e.size)) {
-            return Err(Error::Changed);
-        }
-        Ok(())
-    }
-
-    /// Rewrite block `index` (4096 bytes) of file `e` (found at `path`) in place, only if
-    /// `check_file` passes; else Error::Changed and nothing is written. The bootloader's one: any
-    /// other code here changes its image, and the released bootloader stays unchanged. The app uses
-    /// `write_block`.
-    pub fn write_block_at<D: Disk>(
-        &self,
-        disk: &mut D,
-        path: &str,
-        e: &Entry,
-        index: u32,
-        data: &Sector,
-    ) -> Result<(), Error<D::Error>> {
-        if e.is_dir() || index >= e.size.div_ceil(SECTOR as u32) {
-            return Err(Error::OutOfRange);
-        }
-        self.check_file(disk, path, e)?;
-        if self.locked(disk, e.cluster) {
-            return Err(Error::Protected);
-        }
-        let at = self.chain_addr(disk, e.cluster, index * SECTOR as u32, &mut Cursor::default())?;
-        disk.write_sector(at, data)?;
-        Ok(())
-    }
-
-    /// `write_block_at` for a caller that knows the file by its entry: `e` is in the directory
-    /// `parent` ("" = root) under `e.name`. The check gives the block's address, so the chain is
-    /// walked once.
+    /// Rewrite block `index` (4096 bytes) of file `e` in place: `e` is in the directory `parent`
+    /// ("" = root) under `e.name`. Only if `checked_block` passes; else its error and nothing is
+    /// written.
     pub fn write_block<D: Disk>(
         &self,
         disk: &mut D,
@@ -570,7 +520,7 @@ impl Volume {
         Ok(())
     }
 
-    /// `check_file` for a caller that knows the file by its entry, as `write_block`.
+    /// Ok when the drive still holds file `e` in `parent` as looked up (`checked_block`).
     pub fn check_entry<D: Disk>(
         &self,
         disk: &mut D,
@@ -580,10 +530,14 @@ impl Volume {
         self.checked_block(disk, parent, e, 0, Purpose::Read).map(drop)
     }
 
-    /// The one walk of file `e`'s chain behind every check of a file known by its entry. Returns
-    /// the drive address of its block `index` (no use past the file's end). It is good within one
-    /// lend: after that the PC may have changed the drive. Error::Changed as `check_file` tells;
-    /// for `Purpose::Change` then Error::Protected as `locked` tells.
+    /// The one check of a file known by its entry. Returns the drive address of its block `index`
+    /// (no use past the file's end). It is good within one lend: after that the PC may have changed
+    /// the drive. Error::Changed unless the drive holds file `e` exactly as looked up: the same
+    /// volume (a host reformat changes or removes it), the same entry in `parent` (slot, name,
+    /// attributes, first cluster, size), and a FAT chain of exactly the file's cluster count that
+    /// ends in an end-of-chain mark (a stale entry in an old directory cluster must never be
+    /// written through). A mount that fails (NoVolume, Unsupported, Disk) is passed on as it is.
+    /// For `Purpose::Change` then Error::Protected as `locked` tells.
     #[inline(never)] // one copy for its callers
     fn checked_block<D: Disk>(
         &self,

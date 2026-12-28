@@ -3,6 +3,7 @@ use crate::pass::scpi_link::{remote_facts, scpi_after};
 use crate::pass::state::{AcqState, FileState, ScsiT, Store, UiState, UsbState, Work};
 use crate::{Hw, instrument};
 use app::scpi_tree::{Need, ScreenRead, Suspended};
+use drivers::usb_drive::UsbDrive;
 use usb_device::prelude::UsbDeviceState;
 
 mod cold;
@@ -107,7 +108,7 @@ pub(crate) fn pass_usb_send(hw: &mut Hw, usb: &mut UsbState) {
 /// the host's 30 s command time run out.
 pub(crate) fn pass_drive_step(
     scsi: &mut ScsiT,
-    disk: &mut crate::msc::Disk<'static>,
+    disk: &mut usb_disk::Disk<'static>,
     state: UsbDeviceState,
     flash: Option<&crate::drive_flash::SpiFlash>,
     port_a: &crate::gpio::PortA,
@@ -125,9 +126,10 @@ pub(crate) fn pass_drive_step(
     );
     disk.bus_state(state);
     let mut callback_ran = false;
+    let mut device = flash.map(|flash| UsbDrive { flash, port: port_a, kick });
     // The Err is dropped on purpose: nothing is lost, no command is left without its status.
     // - The callback (`Disk::handle`) answers every command with pass / fail (Ok), except a WRITE
-    //   that waits for the next OUT packet: Usb(WouldBlock) (drivers msc.rs `write_phase`).
+    //   that waits for the next OUT packet: Usb(WouldBlock) (usb-disk `write_phase`).
     //   `poll_command` skips its transport poll then and calls the callback again on the next pass,
     //   as the command has no status yet (`has_status`). The other Err of `write_phase` is
     //   `read_data`'s, only InvalidState (bbb.rs `read_data`; tests
@@ -142,7 +144,7 @@ pub(crate) fn pass_drive_step(
     //   host's reset recovery ends it; a bus reset drops the command (`abort` below).
     let _ = scsi.poll_command(|command| {
         callback_ran = true;
-        disk.handle(command, flash, port_a, kick)
+        disk.handle(command, device.as_mut())
     });
     if !callback_ran || state != UsbDeviceState::Configured {
         disk.abort();

@@ -197,7 +197,7 @@ pub(crate) fn drive_with(files: &[(&str, &[u8])]) -> Vec<u8> {
         for (c, chunk) in bytes.chunks(fat::SECTOR).enumerate() {
             let mut b = [0u8; fat::SECTOR];
             b[..chunk.len()].copy_from_slice(chunk);
-            v.write_block_at(&mut d, name, &e, c as u32, &b).unwrap();
+            v.write_block(&mut d, "", &e, c as u32, &b).unwrap();
         }
     }
     d.0

@@ -49,7 +49,6 @@ fn untouched(what: &str, m: &Mem, v: &Volume, op: impl Fn(&Volume, &mut Mem, &mu
 #[test]
 fn entry_of_the_file_is_refused_by_every_changing_function() {
     let (m, v, t, _) = linked();
-    refused("write_block_at", &m, &v, |v, m, _| v.write_block_at(m, TABLE_PATH, &t, 0, &data()));
     refused("write_block", &m, &v, |v, m, _| v.write_block(m, "SYSTEM", &t, 0, &data()));
     refused("append", &m, &v, |v, m, b| v.append(m, b, "SYSTEM", &t, 0, &[1, 2, 3]));
     refused("shrink_file", &m, &v, |v, m, b| v.shrink_file(m, b, "SYSTEM", &t, 100).map(|_| ()));
@@ -67,7 +66,6 @@ fn chain_that_holds_the_cluster_is_refused_by_every_changing_function() {
         v.replace_len(m, b, "LINK.BIN", 2 * SECTOR as u32).map(|_| ())
     });
     refused("free_chain", &m, &v, |v, m, b| v.free_chain(m, b, l.cluster));
-    refused("write_block_at", &m, &v, |v, m, _| v.write_block_at(m, "LINK.BIN", &l, 0, &data()));
     refused("write_block", &m, &v, |v, m, _| v.write_block(m, "", &l, 0, &data()));
     refused("append", &m, &v, |v, m, b| v.append(m, b, "", &l, 0, &[1, 2, 3]));
     refused("shrink_file", &m, &v, |v, m, b| v.shrink_file(m, b, "", &l, 0).map(|_| ()));
@@ -106,7 +104,7 @@ fn chain_that_holds_the_cluster_is_refused_by_every_changing_function() {
 fn unlocked_disk_changes_the_file() {
     let (mut m, v, t, l) = linked();
     let mut buf = [0u8; SECTOR];
-    v.write_block_at(&mut Unlocked(&mut m), TABLE_PATH, &t, 0, &data()).unwrap();
+    v.write_block(&mut Unlocked(&mut m), "SYSTEM", &t, 0, &data()).unwrap();
     assert_eq!(&m.d[v.cluster_addr(t.cluster) as usize..][..SECTOR], &data());
     crate::test_support::remove_path(&v, &mut Unlocked(&mut m), &mut buf, "LINK.BIN").unwrap();
     assert_eq!(v.lookup(&mut m, "LINK.BIN"), Ok(None));
@@ -141,7 +139,7 @@ fn other_places_are_normal() {
     m.d[t.at as usize] = FREE;
     v.mkdir(&mut m, &mut buf, "", "OTHER").unwrap();
     let o = v.create_len(&mut m, &mut buf, "OTHER", "TABLE.BIN", SECTOR as u32).unwrap();
-    v.write_block_at(&mut m, "OTHER/TABLE.BIN", &o, 0, &data()).unwrap();
+    v.write_block(&mut m, "OTHER", &o, 0, &data()).unwrap();
     v.shrink_file(&mut m, &mut buf, "OTHER", &o, 100).unwrap();
     v.create_len(&mut m, &mut buf, "", "TABLE.BIN", 100).unwrap();
     crate::test_support::remove_path(&v, &mut m, &mut buf, "TABLE.BIN").unwrap();
@@ -184,14 +182,14 @@ fn a_new_file_never_gets_the_cluster_of_the_table() {
             c = v.fat_next(&mut m, c).unwrap();
         }
         for i in 0..e.size.div_ceil(SECTOR as u32) {
-            assert_eq!(v.write_block_at(&mut m, "NEW.BIN", &e, i, &data()), Ok(()), "{what}");
+            assert_eq!(v.write_block(&mut m, "", &e, i, &data()), Ok(()), "{what}");
         }
         let mut now = [0; SECTOR];
         assert_eq!(v.lookup(&mut m, TABLE_PATH), Ok(Some(t)), "{what}");
         v.read(&mut m, &t, 0, &mut now).unwrap();
         assert!(now == table, "{what}: the bytes of the table");
         // The same FAT write gave the table its cluster back, so the PC sees it in use too.
-        assert_eq!(v.check_file(&mut m, TABLE_PATH, &t), Ok(()), "{what}");
+        assert_eq!(v.check_entry(&mut m, "SYSTEM", &t), Ok(()), "{what}");
     }
 }
 
@@ -237,7 +235,7 @@ fn a_new_file_never_gets_a_cluster_of_the_directory_of_the_table() {
         v.read(&mut m, &t, 0, &mut table).unwrap();
         let e = v.create_len(&mut m, &mut buf, "", "NEW.BIN", 9000).unwrap();
         for i in 0..3 {
-            assert_eq!(v.write_block_at(&mut m, "NEW.BIN", &e, i, &data()), Ok(()), "{what}");
+            assert_eq!(v.write_block(&mut m, "", &e, i, &data()), Ok(()), "{what}");
         }
         assert_eq!(v.lookup(&mut m, TABLE_PATH), Ok(Some(t)), "{what}");
         v.read(&mut m, &t, 0, &mut now).unwrap();
@@ -270,14 +268,11 @@ type Change = fn(&Volume, &mut Mem, &mut Sector, &str, &Entry) -> R;
 /// would overwrite or free the directory, and the table would be hidden.
 #[test]
 fn a_file_linked_to_the_directory_of_the_table_is_never_changed() {
-    let changes: [(&str, Change); 8] = [
+    let changes: [(&str, Change); 7] = [
         ("remove", |v, m, b, _, e| v.remove(m, b, "", e)),
         ("replace_len same", |v, m, b, n, e| v.replace_len(m, b, n, e.size).map(|_| ())),
         ("replace_len grown", |v, m, b, n, _| v.replace_len(m, b, n, 0x5000).map(|_| ())),
         ("free_chain", |v, m, b, _, e| v.free_chain(m, b, e.cluster)),
-        ("write_block_at", |v, m, _, n, e| {
-            v.write_block_at(m, n, e, (e.size - 1) / SECTOR as u32, &data())
-        }),
         ("write_block", |v, m, _, _, e| {
             v.write_block(m, "", e, (e.size - 1) / SECTOR as u32, &data())
         }),
@@ -306,14 +301,14 @@ fn a_file_linked_to_the_directory_of_the_table_is_never_changed() {
         }
         m.writes.clear();
         let e = v.lookup(&mut m, "LINK.BIN").unwrap().unwrap();
-        assert_eq!(v.check_file(&mut m, "LINK.BIN", &e), Ok(()));
+        assert_eq!(v.check_entry(&mut m, "", &e), Ok(()));
         for (what, change) in changes {
             let what = format!("{what}, two {two}, behind {behind}, table {table}");
             refused(&what, &m, &v, |v, m, b| change(v, m, b, "LINK.BIN", &e));
         }
         // Other files change as ever.
         let e = v.create_len(&mut m, &mut buf, "", "OWN.BIN", 9000).unwrap();
-        v.write_block_at(&mut m, "OWN.BIN", &e, 2, &data()).unwrap();
+        v.write_block(&mut m, "", &e, 2, &data()).unwrap();
         v.replace_len(&mut m, &mut buf, "OWN.BIN", 100).unwrap();
         crate::test_support::remove_path(&v, &mut m, &mut buf, "OWN.BIN").unwrap();
     }
