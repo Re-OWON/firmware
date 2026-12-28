@@ -231,8 +231,8 @@ fn max_err(pts: &[i8], truth: impl Fn(usize) -> f64) -> f64 {
 /// A 50 MHz sine (+-60 codes) at 125 MSa/s (0.4 cycle per sample; CH1 + CH2, ratio 40 = 5 ns/div),
 /// random phase: 150 records after the lock (the bin means need them to settle) the ETS trace of
 /// both lanes is within 2 codes of the true sine at every column, the real-time (Lanczos) frames of
-/// the same records are not. Truth of ETS column c = the sine at (c + nominal_skip + 1) / ratio + 3
-/// - trig samples after the crossing (the exact placement: crossing at the trigger column, + 1 with
+/// the same records are not. Truth of ETS column c = the sine at
+/// `(c + nominal_skip + 1) / ratio + 3 - trig` samples after the crossing (the exact placement: crossing at the trigger column, + 1 with
 /// vectors); a real-time frame against its own record's placement (skip / ratio + 3 - crossing; its
 /// phase-0 outputs are the samples, asserted).
 #[test]
