@@ -71,7 +71,7 @@ def loader_values():
         "RECORD_AT": layout.RECORD - base, "APP_MAX": layout.APP_MAX, "RECORD_PAGE": layout.RECORD_PAGE - layout.APP_BASE,
         "RAM_START": layout.RAM_START, "RAM_END": layout.RAM_END, "ORIGINAL_BOOTLOADER_END": layout.ORIGINAL_BOOTLOADER_END,
         "INTERNAL_BYTES": layout.CALIBRATION.stop - base, "OPT_ADDRESS": layout.OPT.start, "OPT_BYTES": len(layout.OPT),
-        "FPGA_BLOCK": image.BLOCK, "FPGA_HEADER_BYTES": image.HEADER_BYTES, "JUMP_RECORD": bytes(image.JUMP_RECORD), "SPI1_SIZE": image.SPI1_SIZE, "WINDOW": engine.WINDOW,
+        "FPGA_BLOCK": image.BLOCK, "HELD_AT": image.HELD_AT, "HELD_LEN": image.HELD_LEN, "JUMP_RECORD": bytes(image.JUMP_RECORD), "SPI1_SIZE": image.SPI1_SIZE, "WINDOW": engine.WINDOW,
         "BOOTLOADER_MAX": boot.BOOTLOADER_MAX, "RECORD_MAGIC": struct.pack("<I", formats.APP_MAGIC),
         "MARKER_AT": formats.BOOT_MARKER_AT - base, "MARKER": struct.pack("<2I", *formats.BOOT_MARKER),
         "ORIGINAL_CODE_BYTES": formats.ORIGINAL_CODE_BYTES, "ORIGINAL_CODE_CRC": formats.ORIGINAL_CODE_CRC,
@@ -127,7 +127,7 @@ def test_the_deadline_of_commit_counts_what_the_loader_writes():
     assert W.COMMIT_REPLY_S == 2 * int(re.search(r"const SEND_DEADLINE_CYCLES: u32 = (\d+) \* SYSCLK_HZ;", run)[1])
 
 
-def test_fpga_image_loses_block_0_first_and_gets_its_header_last():
+def test_fpga_image_loses_block_0_first_and_gets_its_held_bytes_last():
     """stream.rs pre_erase_mark, write_mark: block 0 is equal, one byte of block 1 is not."""
     with tempfile.TemporaryDirectory() as tmp:
         port, session = proven_session(tmp)
@@ -138,11 +138,11 @@ def test_fpga_image_loses_block_0_first_and_gets_its_header_last():
 
         def look(command, offset):
             if command == "WRITE" and offset >= UNIT64K:
-                seen.append((unit.bytes_of("fpga_a", 0, 64), unit.bytes_of("fpga_a", 64, 4032)))
+                seen.append(unit.bytes_of("fpga_a", 0, 4096))
         model.on_piece = look
         session.write_area("fpga_a", bytes(image))
         assert model.erased == [("fpga_a", 0), ("fpga_a", UNIT64K)], model.erased
-        assert seen and set(seen) == {(b"\xFF" * 64, bytes(image[64:4096]))}
+        assert seen and set(seen) == {bytes(image[:0x180]) + b"\xFF" * 0x80 + bytes(image[0x200:4096])}
         assert unit.bytes_of("fpga_a", 0, len(image)) == image and not model.unfinished
 
 
@@ -253,8 +253,8 @@ def test_short_images_are_out_of_range():
     with tempfile.TemporaryDirectory() as tmp:
         port, session = proven_session(tmp)
         refused("OutOfRange", lambda: session.stream("CHECK", "app", 0, 0, app_blob(8)[:7]))
-        refused("OutOfRange", lambda: session.stream("CHECK", "fpga_a", 0, 0, fpga_blob(64)[:63]))
-        session.stream("CHECK", "fpga_a", 0, 0, fpga_blob(64))
+        refused("OutOfRange", lambda: session.stream("CHECK", "fpga_a", 0, 0, fpga_blob(0x200)[:0x1FF]))
+        session.stream("CHECK", "fpga_a", 0, 0, fpga_blob(0x200))
 
 
 def test_layout_and_flag_are_asked_for_a_write_after_its_check():
