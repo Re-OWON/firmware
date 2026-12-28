@@ -27,7 +27,9 @@ impl Decoder {
                 let c = decode::menu::config(o, sample_rate);
                 Modbus::new(c.baud, c.parity, sample_rate, th[0]).map(Decoder::Modbus)
             }
-            Protocol::Ws2812 => Ws2812::new(sample_rate, th[0]).map(Decoder::Ws2812),
+            Protocol::Ws2812 => {
+                Ws2812::new(sample_rate, th[0]).map(|d| Decoder::Ws2812(d.with_led(o.led)))
+            }
             Protocol::Dali => Dali::new(sample_rate, th[0]).map(Decoder::Dali),
         }
     }

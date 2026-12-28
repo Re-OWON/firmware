@@ -474,8 +474,8 @@ fn per_protocol_menus_input_and_setup_items() {
         (name, (0..4).map(|i| titles(&m, i)).collect::<std::vec::Vec<_>>())
     };
     assert_eq!(setup(1).0, "UART setup");
-    // I2C, DMX, 1-Wire and NEC have nothing to set up: an empty Setup slot, F3 does nothing
-    for p in [2, 6, 7, 8] {
+    // I2C, DMX, 1-Wire, NEC and DALI have nothing to set up: an empty Setup slot, F3 does nothing
+    for p in [2, 6, 7, 8, 11] {
         let mut m = menu_for(p);
         assert_eq!(titles(&m, 2), ("", std::vec![]), "protocol {p}: no Setup item");
         press(&mut m, &[Key::F3]);
@@ -511,6 +511,25 @@ fn per_protocol_menus_input_and_setup_items() {
     let mut m = closed(menu_for(2));
     press(&mut m, &[Key::Measure, Key::F4, Key::F1]);
     assert_eq!(titles(&m, 1).0, "Inputs");
+}
+
+/// Setup of WS2812 holds the LED type alone; F1 there changes it, and the bus row names RGBW.
+#[test]
+fn ws2812_setup_chooses_the_led_type() {
+    use crate::menu::Item;
+    use scope_core::decode::menu::LedType;
+    let mut m = menu_for(10);
+    press(&mut m, &[Key::F3]);
+    let page = m.current().unwrap().0;
+    assert_eq!((page.name, page.pages.len()), ("WS2812 setup", 1));
+    let Item::Field { title, options, .. } = page.pages[0][0] else { panic!("no LED item") };
+    assert_eq!((title, options), ("LED", &["RGB", "RGBW"][..]));
+    assert_eq!(page.pages[0][1..], [Item::Empty; 3]);
+    assert_eq!((m.decode().led, decode_menu_label(&m).as_str()), (LedType::Rgb, "WS2812"));
+    press(&mut m, &[Key::F1]);
+    assert_eq!((m.decode().led, decode_menu_label(&m).as_str()), (LedType::Rgbw, "WS2812 RGBW"));
+    press(&mut m, &[Key::F1]);
+    assert_eq!(m.decode().led, LedType::Rgb);
 }
 
 /// The box of `a` without its border: where the entry text is.
@@ -785,5 +804,80 @@ fn dali_frames_show_in_the_row_and_in_the_list() {
     assert_eq!((0..9).filter(|&r| red(&table, line(r)) > 0).count(), 1);
     if let Ok(dir) = std::env::var("DECODE_PPM_DIR") {
         crate::tests::write_ppm(&table, &std::format!("{dir}/dali_list.ppm"));
+    }
+}
+
+/// Two RGBW LEDs at 12.5 MS/s, 15 samples per bit, with the options the menu keys give: each one's
+/// colour stands whole, to its last digit, in its box of the bus row and in its row of the event
+/// list.
+#[test]
+fn rgbw_leds_show_whole_in_the_row_and_in_the_list() {
+    use crate::event_list::{self, ListView};
+    use scope_core::decode::{level::Range, list::EntryList, table::Cursor, ws2812::Ws2812};
+    const RATE: u32 = 12_500_000;
+    const SAMPLES_PER_PX: u32 = 8;
+    let mut m = menu_for(10);
+    press(&mut m, &[Key::F3, Key::F1, Key::Return]);
+    let m = closed(m);
+    let decoded = |wire: [u32; 2]| {
+        let mut pops = std::vec![-50i16 as u16; 750];
+        for bit in wire.iter().flat_map(|w| (0..32).rev().map(move |k| w >> k & 1 == 1)) {
+            let high = if bit { 8 } else { 4 };
+            pops.extend((0..15).map(|i| (if i < high { 50i16 } else { -50 }) as u16));
+        }
+        pops.extend([-50i16 as u16; 750]);
+        let mut range = Range::new();
+        range.add_pops(&pops);
+        let dec = Ws2812::new(RATE, range.threshold().unwrap()).unwrap();
+        let (mut dec, mut list) = (dec.with_led(m.decode().led), EntryList::new());
+        dec.feed_pops(&mut list, &pops);
+        dec.finish(&mut list);
+        list
+    };
+    let table = |entries: &[Entry]| {
+        let rate_milli_sps = u64::from(RATE) * 1000;
+        let total = entries.len() as u16;
+        let page = decode::job::Page { first: 0, entries, total, rate_milli_sps, offset: 0 };
+        let v = ListView {
+            options: m.decode(),
+            cursor: Cursor { sel: 0 },
+            page: Some(page),
+            slow: false,
+            trig_sample: 750,
+            rate_milli_sps,
+        };
+        crate::tests::image(|b| {
+            b.clear(Code::KEY);
+            event_list::draw(b, &v, crate::band_work::Direct);
+        })
+    };
+    let line = |r: i32| Area {
+        x0: 0,
+        x1: 319,
+        y0: event_list::ROW0_TOP + r * crate::draw::CELL_H,
+        y1: event_list::ROW0_TOP + (r + 1) * crate::draw::CELL_H - 1,
+    };
+    // the colours 0x12345678 and 0xFF800AC3 as G, R, B, W; then each with another last digit
+    let list = decoded([0x3412_5678, 0x80FF_0AC3]);
+    let other = decoded([0x3412_5679, 0x80FF_0AC2]);
+    let (list, other) = (list.entries(), other.entries());
+    assert_eq!(
+        list.iter().map(|e| e.value).collect::<std::vec::Vec<_>>(),
+        [0x1234_5678, 0xFF80_0AC3]
+    );
+    let row = |e: &[Entry]| render(&m, e, SAMPLES_PER_PX * 256);
+    let (row, row_other) = (row(list), row(other));
+    let (tab, tab_other) = (table(list), table(other));
+    for (i, e) in list.iter().enumerate() {
+        let x = |sample: u32| COL_MIN + (sample / SAMPLES_PER_PX) as i32;
+        let inside =
+            Area { x0: x(e.start) + 3, x1: x(e.end()) - 3, y0: ROW_TOP + 2, y1: ROW_BOTTOM - 2 };
+        assert!(pixels(&row, inside) != pixels(&row_other, inside), "LED {i}: box");
+        let line = line(i as i32);
+        assert!(pixels(&tab, line) != pixels(&tab_other, line), "LED {i}: list row");
+    }
+    if let Ok(dir) = std::env::var("DECODE_PPM_DIR") {
+        crate::tests::write_ppm(&row, &std::format!("{dir}/rgbw_row.ppm"));
+        crate::tests::write_ppm(&tab, &std::format!("{dir}/rgbw_list.ppm"));
     }
 }
