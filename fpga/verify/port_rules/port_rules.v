@@ -1,32 +1,10 @@
-// Port rules of the record writer and its manager (docs/47-record-contract.md, section 4.2), as a
-// checker.
-//
-// One module with the ports of WriterControl and RecordProgress, plain Verilog-2001. It only
-// watches: it drives nothing in the design. `errors` counts every clock in which a rule is broken
-// (one count per rule and clock). The name of each rule and the time of its first break are printed
-// once per rule.
-//
-// Rules:
-//   strobes  `start`, `drop` and `finish` are never 1 in the same clock.
-//   start    `start` only while `busy` = 0.
-//   finish   `finish` only while `ended` = 1.
-//   extent   `extent` is the same in every clock of `ended`, the clock of `finish` or `drop` included.
-//   ring     `ring` and `mode` change only in the clock after `start`: they stay from there until the clock after the
-//            next `start`.
-// A digit x in a signal is a value like any other (the comparison is `!==`); an input that is x in
-// one clock and defined in the next counts as a change. `start`, `drop`, `finish`, `busy` and
-// `ended` count only when they are 1.
-//
-// Use. The replay bench (verify/model/tb_replay.v) and the slot manager bench each instantiate it
-// once, next to the block under test, on the signals that connect the manager and the writer. The
-// bench clock is the block's clock; `errors` is read at the end of a run, or of a row, and must not
-// have grown (the bench reports a failure otherwise). While `rst` = 1 nothing is checked, and the
-// next clock counts as the first one: a bench that resets the block between two rows gives the same
-// reset here.
-//
-// The inputs are sampled at the rising edge of `clk`, as the register of a part would take them, so
-// a bench must drive them away from the edge. Widths: ring RING_BITS = 4, mode RecordMode = 5 (n 3,
-// sequence 1, roll 1), extent RecordExtent = 50, as fpga/hds307s/iface.py emits them.
+// Port rules of the record writer and its manager (docs/47-record-contract.md), as a checker with
+// the ports of WriterControl and RecordProgress. It only watches. `errors` counts every clock in
+// which a rule is broken (one count per rule and clock); the name of each rule and the time of its
+// first break are printed once. The rules and how a bench uses the checker:
+// fpga/verify/port_rules/README.md. The inputs are sampled at the rising edge of `clk`: drive them
+// away from it. Widths: ring RING_BITS = 4, mode RecordMode = 5 (n 3, sequence 1, roll 1), extent
+// RecordExtent = 50 (fpga/hds307s/iface.py).
 `timescale 1ns/1ps
 module port_rules (
     input  wire        clk,
@@ -82,15 +60,18 @@ module port_rules (
     end
 endmodule
 
-// Rule of one reader of the record capture (docs/47 section 4.2, START): no `we` into a ring that a
-// reader owns, unless the reader has it as LIVE of the record that is being written. One instance
+// Rule of one reader of the record capture (docs/47-record-contract.md section 4.2, START): no `we`
+// into a ring that a reader owns, unless the reader has it as LIVE of the record that is being
+// written. One instance
 // per reader, next to the three blocks connected.
-//   own    the reader owns the ring from the clock after the `done` that answered its `want`, until the clock after `want`
-//          falls: own = want & (own | done). `done` with `want` = 0 is void. The register holds the value of the clock before:
-//          in the clock in which `want` falls the ring still counts as owned
-//   live   the answer was a LIVE take (kind 2 at `done`); `start` (a new record) clears it. LIVE owns the record in flight,
-//          which goes on writing its own ring, so its `we` are allowed
-//   ring   the ring of the take: n and ring of `record` at `done` (ring number = addr >> (16 - n), the address in bytes)
+//   own    the reader owns the ring from the clock after the `done` that answered its `want`, until
+//          the clock after `want` falls: own = want & (own | done). `done` with `want` = 0 is void.
+//          The register holds the value of the clock before: in the clock in which `want` falls the
+//          ring still counts as owned
+//   live   the answer was a LIVE take (kind 2 at `done`); `start` (a new record) clears it. LIVE
+//          owns the record in flight, which goes on writing its own ring, so its `we` are allowed
+//   ring   the ring of the take: n and ring of `record` at `done` (ring number = addr >> (16 - n),
+//          the address in bytes)
 // Error: `we` while own = 1, live = 0 and the address lies in the ring of the take. The count and
 // the first message are those of port_rules (`errors`, one per clock). Sampled at the rising edge
 // of `clk`, as port_rules is; nothing is checked while rst = 1.
