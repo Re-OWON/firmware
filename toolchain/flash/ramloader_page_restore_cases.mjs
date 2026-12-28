@@ -587,6 +587,10 @@ const CHANGED = [
   {what: "the layout alone says that the scope has the original firmware", noticedBy: BOOT_CUT(0x2000), how: (err) => err.actual === ORIGINAL_FIRMWARE,
     from: 'if (wholeFirmware(this.state.flash) === "original") return ORIGINAL_FIRMWARE;',
     to: 'if (this.session.layout() === "original") return ORIGINAL_FIRMWARE;'},
+  {what: "a Connect without an answer counts only behind a confirmed bootloader", noticedBy: SILENT, how: (err) => err.actual[0] === `${KEEP_ON} ${LOADER_AGAIN}`,
+    from: "(this.state.afterCommit || wayBackInBoot(this.state)) && isNoAnswer(err)", to: "this.state.afterCommit && isNoAnswer(err)"},
+  {what: "a bootloader that was read as half written is forgotten", noticedBy: CUT_TWICE, how: (err) => err.actual[1] === BOOT_UNCHANGED.step,
+    from: 'bootBegun: this.state.flash.boot !== "ours"', to: "bootBegun: false"},
 ];
 // `how(err)`: the assert that fails is the one of the changed behaviour.
 for (const {what, noticedBy, how, from, to} of CHANGED) {
