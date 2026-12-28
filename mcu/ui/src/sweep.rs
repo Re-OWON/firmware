@@ -3,9 +3,8 @@
 //! pointer places each band alone, glass::display::begin_band). A request during a sweep runs one
 //! more sweep of its bands after it; of a tracked change only the bands drawn before it wait for
 //! that sweep (they show the older state until then). The sequencer only: no bus or DMA code here.
-//! Its hardware contact (palette + backlight at a sweep start, the band pointer + the band push) is
-//! a `BandSink` the firmware implements over `fpgamap::glass` and its DMA; time is a cycle counter
-//! function; the redraw request mask is a function polled at a sweep start.
+//! Its hardware contact (palette, backlight, the band pointer + the band push) is a `BandSink` the
+//! firmware implements over `fpgamap::glass` and its DMA; time is a cycle counter function.
 
 use crate::BandFrame;
 use crate::screen::{Drawn, Page, Screen};
@@ -37,6 +36,19 @@ enum PageSweep {
     Running,
 }
 
+/// When the running sweep (none runs: the next one) writes the backlight. The backlight is off
+/// after an FPGA image load, and the overlay memory then holds no picture.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum LampWrite {
+    /// After its last band: the first sweep since the start or the image load.
+    AfterPicture,
+    /// After its last band: the retry of a first sweep that a failed push ended.
+    AfterRetry,
+    /// At its start: a picture is on the glass, or the retry failed too (without the backlight a
+    /// lasting push fault would look like a dead instrument).
+    AtStart,
+}
+
 /// How `Sweep::finish` left the glass.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SweepEnd {
@@ -50,9 +62,12 @@ pub enum SweepEnd {
 pub trait BandSink {
     /// Kind of a failed band push (kept as the sweep's `last_push_error`).
     type Error: Copy;
-    /// A sweep's first band: palette and backlight (registers may be at power-up after RELOAD). No
-    /// push runs here.
-    fn begin_sweep(&mut self, backlight: u16);
+    /// A sweep's first band: the palette (registers may be at power-up after RELOAD). No push runs
+    /// here.
+    fn begin_sweep(&mut self);
+    /// The backlight duty, once per sweep: at its start, or after the last band of the first sweep
+    /// since the start or an image load. No push runs here.
+    fn set_backlight(&mut self, duty: u16);
     /// Place band `band` and push its `bytes`; `during` runs once while the push runs (the next
     /// band is drawn there). Returns after `during` has run and the push has ended.
     fn push_while(
@@ -68,7 +83,7 @@ pub trait BandSink {
 }
 
 /// The hardware side one sweep call works with: the band sink, the cycle clock (rate =
-/// `Sweep::per_us`) and the backlight the sweep's first band sets (`BandSink::begin_sweep`).
+/// `Sweep::per_us`) and the backlight duty the sweep sets (`BandSink::set_backlight`).
 pub struct SweepIo<'a, S, C> {
     pub sink: &'a mut S,
     pub clock: C,
@@ -174,6 +189,8 @@ pub struct Sweep<'b, E> {
     /// sweep that started after it, so it lasts at most two sweeps (one running at the change, then
     /// its own).
     page_sweep: PageSweep,
+    /// When the sweep writes the backlight.
+    lamp: LampWrite,
 }
 
 /// The first tracked pass: every band.
@@ -225,7 +242,15 @@ impl<'b, E: Copy> Sweep<'b, E> {
             fft_memo: crate::screen::FftMemo::new(),
             pending: 0,
             page_sweep: PageSweep::None,
+            lamp: LampWrite::AfterPicture,
         }
+    }
+
+    /// The FPGA image was loaded again: the overlay lost its bands and the registers their values.
+    /// A running sweep ends here; the next one draws every band and then sets the backlight.
+    pub fn image_loaded(&mut self) {
+        self.restart();
+        self.lamp = LampWrite::AfterPicture;
     }
 
     /// What the console reads of the sweeps.
@@ -360,7 +385,8 @@ impl<'b, E: Copy> Sweep<'b, E> {
     /// not measured yet: the slowest band of this sweep) is <= `budget_us`, so a pass ends near the
     /// budget instead of up to one band past it, and one slow band gets a pass of its own without
     /// slowing the other bands' passes. Idle: the pending bands (tracked, requested) start a sweep.
-    /// A sweep's first band calls `begin_sweep` first. Each band is drawn while the sink pushes the
+    /// A sweep's first band calls `begin_sweep` first; `LampWrite` says when the backlight is
+    /// written. Each band is drawn while the sink pushes the
     /// previous one; every return comes after the last push call (the sink waits there), so outside
     /// step() the bus never carries a running push. A failed push ends the sweep and requests every
     /// band again; the result is then true.
@@ -388,7 +414,10 @@ impl<'b, E: Copy> Sweep<'b, E> {
             if self.done == 0 {
                 // No push runs here: a sweep starts in a fresh step() call (the previous one waited
                 // at its return).
-                sink.begin_sweep(backlight);
+                sink.begin_sweep();
+                if self.lamp == LampWrite::AtStart {
+                    sink.set_backlight(backlight);
+                }
             }
             let cur = &mut *bufs[usize::from(self.done & 1)];
             cur.begin(b);
@@ -442,6 +471,10 @@ impl<'b, E: Copy> Sweep<'b, E> {
         }
         let spent = clock().wrapping_sub(start);
         if self.next.is_none() {
+            if self.lamp != LampWrite::AtStart {
+                sink.set_backlight(backlight);
+                self.lamp = LampWrite::AtStart;
+            }
             self.sweep_done(spent, start, clock);
         } else {
             self.cycles += spent;
@@ -481,11 +514,21 @@ impl<'b, E: Copy> Sweep<'b, E> {
     fn push_failed(&mut self, e: E) {
         self.stats.push_errors = self.stats.push_errors.saturating_add(1);
         self.stats.last_push_error = Some(e);
+        self.lamp = match self.lamp {
+            LampWrite::AfterPicture => LampWrite::AfterRetry,
+            LampWrite::AfterRetry | LampWrite::AtStart => LampWrite::AtStart,
+        };
+        self.restart();
+    }
+
+    /// The running sweep ends without its last bands; the next one draws every band.
+    #[inline(always)]
+    fn restart(&mut self) {
         self.next = None;
         self.pending = ALL_BANDS;
-        // the retry is a sweep of its own: its wall starts at its first pass, not the failed one's
+        // the next sweep is one of its own: its wall starts at its first pass, not this one's
         self.wall_start = None;
-        // the retry runs beside the take loop: a persistent push fault never holds the acquisition
+        // it runs beside the take loop: a persistent push fault never holds the acquisition
         if self.page_sweep == PageSweep::Running {
             self.page_sweep = PageSweep::None;
         }
@@ -672,12 +715,15 @@ mod tests {
     struct Fault;
 
     /// Host model of the firmware sink (fw pass::screen `BandPush`): begin_sweep = glass::display
-    /// `write_palette` + `set_backlight`; push_while = glass::display `begin_band` + fw `dma`
-    /// `push_while`, whose `during` runs once after the push started and whose error returns before
-    /// it (`self.finish()?`); bus_fault = fw `dma` `fault_probe` (always a bus error).
+    /// `write_palette`; set_backlight = its `set_backlight`; push_while = glass::display
+    /// `begin_band` + fw `dma` `push_while`, whose `during` runs once after the push started and
+    /// whose error returns before it (`self.finish()?`); bus_fault = fw `dma` `fault_probe` (always
+    /// a bus error).
     #[derive(Default)]
     struct Sink {
-        begins: Vec<u16>,
+        begins: usize,
+        /// (duty, push_while calls before it)
+        lamp: Vec<(u16, usize)>,
         /// (band, source buffer address, band marker read from the pushed bytes)
         pushes: Vec<(usize, usize, u8)>,
         /// push_while call index that fails (counted over all calls)
@@ -690,8 +736,11 @@ mod tests {
 
     impl BandSink for Sink {
         type Error = Fault;
-        fn begin_sweep(&mut self, backlight: u16) {
-            self.begins.push(backlight);
+        fn begin_sweep(&mut self) {
+            self.begins += 1;
+        }
+        fn set_backlight(&mut self, duty: u16) {
+            self.lamp.push((duty, self.calls));
         }
         fn push_while(
             &mut self,
@@ -1141,7 +1190,8 @@ mod tests {
             sink.pushes.iter().map(|p| p.0).collect::<Vec<_>>(),
             (0..BANDS).collect::<Vec<_>>()
         );
-        assert_eq!(sink.begins, [7], "palette + backlight once, at the sweep start");
+        assert_eq!(sink.begins, 1, "palette once");
+        assert_eq!(sink.lamp, [(7, BANDS)], "first sweep: backlight after the last band");
         assert_eq!(sweep.stats.last_bands as usize, BANDS);
         assert_eq!(sweep.stats.last_passes, passes);
         assert_eq!(passes as usize, BANDS.div_ceil(3));
@@ -1169,7 +1219,42 @@ mod tests {
             SweepIo { sink: &mut sink, clock: &|| clock.get(), backlight: 9 },
             None,
         );
-        assert_eq!(sink.begins, [7, 9]);
+        assert_eq!(sink.begins, 2);
+        assert_eq!(sink.lamp, [(7, BANDS), (9, BANDS)], "a later sweep: backlight at its start");
+    }
+
+    /// The backlight comes on with the first whole picture also when a push error or an image load
+    /// ends the first sweep early, and at the latest with the sweep after two push errors: a user
+    /// would meet a dark screen, or a lit one without the picture.
+    #[test]
+    fn a_first_sweep_cut_short_still_ends_in_a_lit_screen() {
+        let (mut front, mut back) = (Frame::new(), Frame::new());
+        let mut sweep: Sweep<'_, Fault> = Sweep::new(&mut back, 1);
+        let clock = Cell::new(0u32);
+        let mut draw = |_: &mut Frame| clock.set(clock.get() + 100);
+        let mut sink = Sink::default();
+        // runs `step` with the budget; push `fail` of the call fails; the backlight writes, each
+        // with the pushes of this call before it
+        let mut step = |sweep: &mut Sweep<'_, Fault>, fail: Option<usize>, budget: Option<u32>| {
+            (sink.calls, sink.fail_at) = (0, fail);
+            let now: &dyn Fn() -> u32 = &|| clock.get();
+            let io = SweepIo { sink: &mut sink, clock: now, backlight: 7 };
+            sweep.step(&mut front, &mut draw, io, budget);
+            core::mem::take(&mut sink.lamp)
+        };
+        sweep.pending = ALL_BANDS;
+        assert_eq!(step(&mut sweep, Some(2), None), [], "cut");
+        assert_eq!(step(&mut sweep, None, None), [(7, BANDS)], "the retry is whole");
+
+        sweep.image_loaded();
+        assert_eq!(step(&mut sweep, None, Some(300)), [], "three bands up");
+        sweep.image_loaded();
+        assert_eq!(step(&mut sweep, None, None), [(7, BANDS)], "every band again, then the light");
+
+        sweep.image_loaded();
+        assert_eq!(step(&mut sweep, Some(0), None), []);
+        assert_eq!(step(&mut sweep, Some(0), None), []);
+        assert_eq!(step(&mut sweep, Some(0), None), [(7, 0)], "a lasting fault: lit all the same");
     }
 
     #[test]
