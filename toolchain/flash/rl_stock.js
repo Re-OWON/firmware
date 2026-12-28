@@ -7,7 +7,7 @@ const {Failure} = wire;
 
 const STOCK_PRODUCT = 0x1234;     // the USB product id of a scope on the original firmware (docs/50-stock-ram-launch.md)
 const STOCK_IDN_MS = 1500;        // a reply to *IDN? is expected within this (docs/50-stock-ram-launch.md)
-const STOCK_IDN = /^OWON,HDS307S,[^,]*,V8\.8\.2$/;    // the original firmware's *IDN? answer, a host-visible format (docs/16-usb-scpi.md)
+const STOCK_IDN = /^OWON,HDS307S,[^,]*,V8\.8\.2$/;    // the original firmware's *IDN? answer, a host-visible format (docs/50-stock-ram-launch.md)
 
 // Send *IDN? and check the original firmware V8.8.2 answered, before any packet of the stream; a Failure in one sentence otherwise.
 async function identifyStock(transport) {
