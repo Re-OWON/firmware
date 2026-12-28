@@ -65,6 +65,9 @@ pub enum Kind {
     Repeat = 15,
     /// WS2812 LED: value = its number in the frame (modulo 256) << 24 | its colour 0xRRGGBB.
     Led = 16,
+    /// WS2812 LED with a white channel: value = its colour 0xRRGGBBWW, which leaves no bits for its
+    /// number: the entries of a frame are its LEDs in order.
+    LedRgbw = 17,
 }
 
 /// The words of one entry kind, `Kind::words`.
@@ -107,6 +110,7 @@ impl Kind {
             Kind::Command => const { &words("Cmd", "CM", true) },
             Kind::Repeat => const { &words("Rep", "REP", false) },
             Kind::Led => const { &words("LED", "LD", true) },
+            Kind::LedRgbw => const { &words("LED", "LW", true) },
         }
     }
 
@@ -189,8 +193,8 @@ impl Fault {
     }
 }
 
-/// One decoded item: `start` = its first sample, `end()` = its last sample, `value` (up to 29 bits:
-/// a CAN extended identifier) read by `kind`.
+/// One decoded item: `start` = its first sample, `end()` = its last sample, `value` (up to 32 bits:
+/// an RGBW colour) read by `kind`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Entry {
     pub start: u32,
@@ -441,6 +445,7 @@ mod tests {
             (Kind::Command, "Cmd", "CM", true),
             (Kind::Repeat, "Rep", "REP", false),
             (Kind::Led, "LED", "LD", true),
+            (Kind::LedRgbw, "LED", "LW", true),
         ];
         for (i, (k, name, tag, tag_value)) in all.into_iter().enumerate() {
             assert_eq!(k as usize, i);

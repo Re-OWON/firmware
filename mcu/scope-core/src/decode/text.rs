@@ -3,7 +3,9 @@
 //! options these read are `decode::menu`; every number is written by `text::write_dec` / `hex`
 //! (no `core::fmt::write`, it sits in slow flash).
 use crate::decode::list::{Entry, Fault, Kind};
-use crate::decode::menu::{DecodeOptions, Format, Protocol, SpiEdge, SpiOrder, baud, can_bit_rate};
+use crate::decode::menu::{
+    DecodeOptions, Format, LedType, Protocol, SpiEdge, SpiOrder, baud, can_bit_rate,
+};
 use crate::decode::uart::Bits;
 use crate::text::write_dec;
 use core::fmt::Write;
@@ -42,7 +44,9 @@ pub fn label<W: Write>(w: &mut W, o: DecodeOptions) -> core::fmt::Result {
             w.write_str(" 8")?;
             w.write_char(o.parity.letter())
         }
-        Protocol::Ws2812 => w.write_str("WS2812"),
+        Protocol::Ws2812 => {
+            w.write_str(if o.led == LedType::Rgb { "WS2812" } else { "WS2812 RGBW" })
+        }
         Protocol::Dali => w.write_str("DALI"),
     }
 }
@@ -113,9 +117,13 @@ pub fn entry_text<W: Write>(w: &mut W, e: &Entry, f: Format) -> core::fmt::Resul
         Kind::Start | Kind::Stop | Kind::Break | Kind::Sync | Kind::Error => {
             w.write_str(e.kind.words().tag)
         }
-        Kind::Reset | Kind::Device | Kind::Command | Kind::Repeat | Kind::Code | Kind::Led => {
-            entry_text_cold(w, e, f)
-        }
+        Kind::Reset
+        | Kind::Device
+        | Kind::Command
+        | Kind::Repeat
+        | Kind::Code
+        | Kind::Led
+        | Kind::LedRgbw => entry_text_cold(w, e, f),
     }
 }
 

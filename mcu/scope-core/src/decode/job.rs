@@ -714,6 +714,37 @@ mod tests {
         );
     }
 
+    /// Two RGBW LEDs of an SK6812 strip (a 1 = 0.6 / 0.6 us, a 0 = 0.3 / 0.9 us) at 12.5 MS/s = 15
+    /// samples per bit, after 60 us of reset low: the menu's LED type reaches the decoder.
+    #[test]
+    fn two_rgbw_leds_list_their_colours() {
+        use crate::decode::list::{Fault, Kind};
+        const SAMPLE_NS: u32 = 80;
+        let mut runs = vec![(false, 60_000)];
+        // on the wire G, R, B, W: 0x12345678 and 0xFF800AC3 as RRGGBBWW
+        for wire in [0x3412_5678u32, 0x80FF_0AC3] {
+            for k in (0..32).rev() {
+                let (high, low) = if wire >> k & 1 == 1 { (600, 600) } else { (300, 900) };
+                runs.extend([(true, high), (false, low)]);
+            }
+        }
+        runs.push((false, 60_000));
+        let rec = decode::test_support::pops(&runs, SAMPLE_NS);
+        let ws2812 = Protocol::ALL.iter().position(|&p| p == Protocol::Ws2812).unwrap();
+        let o = DecodeItem::Led.put(DecodeItem::Decode.put(DEFAULT, ws2812 as u8 + 1), 1);
+        let win = Window::new(Mode::Pass, 0, rec.len() as u16);
+        let mut j = DecodeJob::new();
+        run(&mut j, Some(Key::new(1, o, win, 1_000_000_000 / SAMPLE_NS)), &rec);
+        // from the first sample of the first pulse to the last one of the last pulse
+        assert_eq!(
+            j.entries().0,
+            [
+                Entry::new(Kind::LedRgbw, 750, 1218, 0x1234_5678, Fault::None),
+                Entry::new(Kind::LedRgbw, 1230, 1702, 0xFF80_0AC3, Fault::None)
+            ]
+        );
+    }
+
     #[test]
     fn held_decodes_to_completion_across_passes() {
         let rec = line(8000);

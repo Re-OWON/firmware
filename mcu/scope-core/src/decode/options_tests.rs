@@ -20,16 +20,22 @@ fn word(o: DecodeOptions) -> u16 {
 
 /// Every word the menu can make: parity and format index 0..=2; bits 13 and 14 are the SPI edge
 /// and order, the Modbus view and the high Baud bit of UART, bit 13 the WS2812 and bit 14 the DALI
-/// view of NEC (never both), and 0 for every other protocol.
+/// view of NEC, both WS2812 with RGBW LEDs, and 0 for every other protocol.
 pub(crate) fn menu_words() -> Vec<u16> {
     (0..=u16::MAX)
         .filter(|w| {
             let field = w >> 10 & 7;
-            w >> 6 & 3 < 3
-                && w >> 8 & 3 < 3
-                && (matches!(field, 0 | 2) || w >> 13 & 3 == 0 || field == 7 && w >> 13 & 3 != 3)
+            w >> 6 & 3 < 3 && w >> 8 & 3 < 3 && (matches!(field, 0 | 2 | 7) || w >> 13 & 3 == 0)
         })
         .collect()
+}
+
+/// The field and the bits 13 and 14 of WS2812 with RGBW LEDs.
+const RGBW: u16 = 0x7C00;
+
+/// The words without those of RGBW LEDs: the digests are over these.
+fn words_without_rgbw() -> Vec<u16> {
+    menu_words().into_iter().filter(|w| w & RGBW != RGBW).collect()
 }
 
 struct Digest(u64);
@@ -53,7 +59,7 @@ impl Digest {
 
 #[test]
 fn every_menu_word_reads_as_the_same_choices() {
-    let words = menu_words();
+    let words = words_without_rgbw();
     let mut d = Digest::new();
     for &w in &words {
         let o = of(w);
@@ -89,17 +95,34 @@ fn every_menu_word_reads_as_the_same_choices() {
     assert_eq!((words.len(), d.0), (18_432, 2_806_823_632_710_393_061));
 }
 
-/// The items the menu offers for `o`.
+/// The items the menu offers for `o`, without the LED type:
+/// `an_rgbw_word_is_its_ws2812_word_with_another_led_type` has it.
 fn items(o: DecodeOptions) -> impl Iterator<Item = DecodeItem> {
     let spi = o.protocol == Protocol::Spi;
-    DecodeItem::ALL
-        .into_iter()
-        .filter(move |i| spi || !matches!(i, DecodeItem::SpiEdge | DecodeItem::SpiOrder))
+    DecodeItem::ALL.into_iter().filter(move |i| match i {
+        DecodeItem::SpiEdge | DecodeItem::SpiOrder => spi,
+        DecodeItem::Led => false,
+        _ => true,
+    })
+}
+
+/// The LED item turns the word of a WS2812 decode into its RGBW word and back; every other choice
+/// of the two reads the same.
+#[test]
+fn an_rgbw_word_is_its_ws2812_word_with_another_led_type() {
+    let words: Vec<u16> = menu_words().into_iter().filter(|w| w & RGBW == RGBW).collect();
+    assert_eq!(words.len(), 1152);
+    for w in words {
+        let (rgbw, rgb) = (of(w), of(w & !(1 << 14)));
+        assert_eq!((rgbw.protocol, rgbw.led), (Protocol::Ws2812, dm::LedType::Rgbw));
+        assert_eq!(rgb, DecodeOptions { led: dm::LedType::Rgb, ..rgbw });
+        assert_eq!((DecodeItem::Led.put(rgb, 1), DecodeItem::Led.put(rgbw, 0)), (rgbw, rgb));
+    }
 }
 
 #[test]
 fn every_menu_change_stores_the_same_word() {
-    let words = menu_words();
+    let words = words_without_rgbw();
     let mut d = Digest::new();
     for &w in &words {
         let o = of(w);
