@@ -76,7 +76,7 @@ The bootloader leaves PRIMASK 1, VTOR at its table, the clock up, PA1 high and t
 running (from a bare reset `main` starts it, `power::start_watchdog`); the app stops and resets
 whatever else may be left (`quiesce`). The RAM-loader start runs the same `quiesce`, copies the
 staged image to its link address and branches to its entry (`start_loader`, `copy_and_jump`).
-The loader brings the core to a reset-clean state itself (`mcu/ramloader/src/start.rs`), so the
+The start code of the loader brings the core to a reset-clean state itself, so the
 app path only detaches USB, masks, quiesces and jumps.
 
 ## USBTMC (`src/tmc.rs`)

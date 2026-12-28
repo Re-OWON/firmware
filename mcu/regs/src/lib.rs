@@ -1,7 +1,7 @@
 //! FPGA register table and bus access of the HDS307S app; `no_std`, no dependencies. The table
 //! (one typed constant per row, row addresses, write slices, wide values, field packers, CH1/CH2
 //! and A/B row pairs, status and event bits, image kinds, the SPI1 map) is generated at build
-//! time from the FPGA register map `regmap_v3` (build.rs runs gen_regs.py); no copy is
+//! time by `build.rs` from the FPGA register map `regmap_v3`, the one source; no copy is
 //! committed. Beside it: the `Bus` trait (one 16-bit register access; `mcu/fw/src/fpga_bus.rs`
 //! implements it on the EXMC bus), `Burst` (a FIFO burst) and the row kinds. See README.md.
 #![cfg_attr(not(test), no_std)]
