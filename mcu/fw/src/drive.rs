@@ -1,13 +1,12 @@
 //! The SPI0 drive of one file access: flash + port + watchdog kick + the MSC block buffer, as one
 //! argument. `Drive` is the FAT layer's byte-addressed `fat::Disk` (read kicks the watchdog;
 //! write_sector = the erase and programs the sector needs + read-back verify; program = the journal
-//! records of crate `fat`) and lends the MSC block (msc::Disk::lend: None while a host READ/WRITE
-//! holds it). `lend` hands the closure the Drive itself (as the fat::Disk) and the lent sector
-//! together: the MSC reference is taken out of the Drive for the closure's run and put back after
-//! it (no second borrow of the block).
+//! records of crate `fat`) and lends the MSC block (usb_disk::Disk::lend: None while a host
+//! READ/WRITE holds it). `lend` hands the closure the Drive itself (as the fat::Disk) and the lent
+//! sector together: the MSC reference is taken out of the Drive for the closure's run and put back
+//! after it (no second borrow of the block).
 use crate::drive_flash::{FlashError, SpiFlash};
 use crate::gpio::PortA;
-use crate::msc;
 use fat::Sector;
 use files::Lend as _;
 
@@ -38,16 +37,16 @@ pub struct Drive<'a, 'b> {
     port: &'a PortA,
     kick: &'a mut dyn FnMut(),
     /// None during a `lend` (the closure holds the block) and for the boot Drive (no MSC yet).
-    msc: Option<&'a mut msc::Disk<'b>>,
+    msc: Option<&'a mut usb_disk::Disk<'b>>,
     /// What happened while the MSC reference was out, reported when it comes back
-    /// (`msc::Disk::after_access`): CHANGED = `medium_changed` was called; META = a `write_sector`
-    /// / `program` below `data` ran (FAT, root directory, journal).
+    /// (`usb_disk::Disk::after_access`): CHANGED = `medium_changed` was called; META = a
+    /// `write_sector` / `program` below `data` ran (FAT, root directory, journal).
     pending: u8,
     /// `fat::Disk::table_open`: true only inside `restore_table`.
     table_open: bool,
     /// Drive address where the mounted volume's data area starts (`fat::Volume::data` of the BPB,
-    /// read at each attach of the drive: `table_guard_session`; msc::Disk::data_start). 0 = unknown
-    /// (the boot Drive; the data start is never 0): every write then counts as metadata.
+    /// read at each attach of the drive: `table_guard_session`; usb_disk::Disk::data_start). 0 =
+    /// unknown (the boot Drive; the data start is never 0): every write then counts as metadata.
     data: u32,
 }
 
@@ -58,7 +57,7 @@ impl<'a, 'b> Drive<'a, 'b> {
         flash: Option<&'a SpiFlash>,
         port: &'a PortA,
         kick: &'a mut dyn FnMut(),
-        msc: &'a mut msc::Disk<'b>,
+        msc: &'a mut usb_disk::Disk<'b>,
     ) -> Self {
         Drive {
             flash: flash.filter(|_| !msc.is_unprotected()),
@@ -82,19 +81,19 @@ impl<'a, 'b> Drive<'a, 'b> {
     #[inline(never)]
     fn note_write(&mut self, addr: u32) {
         if addr < self.data || self.data == 0 {
-            self.pending |= msc::META;
+            self.pending |= usb_disk::META;
         }
     }
 
-    /// Take the block from a half-done MSC transfer (msc::Disk::flush_abort: power-off / reboot
-    /// flush; the PC's command fails once).
+    /// Take the block from a half-done MSC transfer (usb_disk::Disk::flush_abort: power-off /
+    /// reboot flush; the PC's command fails once).
     pub fn abort(&mut self) {
         if let Some(m) = self.msc.as_deref_mut() {
             m.flush_abort();
         }
     }
 
-    /// msc::Disk::blocks_written (host block writes so far; 0 for the boot Drive).
+    /// usb_disk::Disk::blocks_written (host block writes so far; 0 for the boot Drive).
     pub fn blocks_written(&self) -> u32 {
         self.msc.as_deref().map_or(0, |m| m.blocks_written())
     }
@@ -108,7 +107,7 @@ impl files::Lend for Drive<'_, '_> {
     }
 
     /// Run `f` with the Drive (as the fat::Disk) and the lent MSC block; the read cache is dropped
-    /// (msc::Disk::lend).
+    /// (usb_disk::Disk::lend).
     fn lend<R>(&mut self, f: impl FnOnce(&mut Self, &mut Sector) -> R) -> Result<R, NotLent> {
         if self.flash.is_none() {
             return Err(NotLent::NoDrive);
@@ -128,7 +127,7 @@ impl files::Lend for Drive<'_, '_> {
     fn medium_changed(&mut self) {
         match self.msc.as_deref_mut() {
             Some(m) => m.medium_changed(),
-            None => self.pending |= msc::CHANGED,
+            None => self.pending |= usb_disk::CHANGED,
         }
     }
 }

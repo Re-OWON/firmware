@@ -6,14 +6,15 @@
 use crate::clock;
 use crate::drive_flash::{self, SECTOR_SIZE, SpiFlash};
 use crate::gpio::{self, PortA};
-use crate::msc::{BLOCK_COUNT, Disk, SENSE_LBA_OUT_OF_RANGE, ScsiBbb};
 use crate::msc_tests as tests;
 use crate::usb::host::VARIANT;
 use crate::usbd_model::Handshake;
 use crate::usbd_model::fw::{Bus, Fw, PASS_US, allocator};
+use drivers::usb_drive::UsbDrive;
 use fat::{TableGuard, Volume};
 use usb_device::class::UsbClass;
 use usb_device::device::UsbDeviceState;
+use usb_disk::{BlockDevice, Disk, SENSE_LBA_OUT_OF_RANGE, ScsiBbb};
 use usbmsc::subclass::scsi::Scsi;
 
 /// The drive's two bulk endpoints are index 1 (IN and OUT).
@@ -156,9 +157,10 @@ impl Pc {
         );
         disk.bus_state(state);
         let mut called = false;
+        let mut device = UsbDrive { flash, port, kick: &mut || {} };
         let _ = drive.poll_command(|command| {
             called = true;
-            disk.handle(command, Some(flash), port, &mut || {})
+            disk.handle(command, Some(&mut device))
         });
         if !called || state != UsbDeviceState::Configured {
             disk.abort();
@@ -297,7 +299,7 @@ fn a_write_past_the_end_of_the_drive_ends_with_an_error() {
         let mut pc = Pc::new();
         let data = vec![0x5A; count * SECTOR_SIZE];
         pc.refused(
-            BLOCK_COUNT - count as u32 + 1,
+            UsbDrive::BLOCK_COUNT - count as u32 + 1,
             &data,
             data.len(),
             (SENSE_LBA_OUT_OF_RANGE.key, SENSE_LBA_OUT_OF_RANGE.asc),
@@ -310,7 +312,7 @@ fn a_write_past_the_end_of_the_drive_ends_with_an_error() {
 fn a_write_that_ends_on_the_last_block_of_the_drive_passes() {
     for count in [1, 2, 25] {
         let mut pc = Pc::new();
-        let lba = BLOCK_COUNT - count as u32;
+        let lba = UsbDrive::BLOCK_COUNT - count as u32;
         let data = vec![0x5A; count * SECTOR_SIZE];
         assert_eq!(pc.write(lba, &data), Some((PASSED, 0)), "{count} blocks at {lba}");
         assert!(blocks(&drive_flash::host::image(), lba, count) == data);

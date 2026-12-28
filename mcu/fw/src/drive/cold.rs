@@ -2,20 +2,20 @@
 //! `mcu/fw/memory.x` places each module of this name in the slow flash.
 use super::*;
 
-/// The guard of SYSTEM/TABLE.BIN against the PC's writes (msc::Disk). SYSTEM/TABLE.BIN and the data
-/// start are looked up before the next command after a bus that was not Configured (`configured`
-/// false: the drive attaches anew), after the PC closed the disk (ALLOW) and once at boot, before
-/// the pull-up (`Disk::new` starts due). No file = no guard; the unsafe drive has none either, and
-/// the flash is not read for it (`Disk::serve_unprotected`). The latch of a refusal is not cleared
-/// here: a bus reset is not the end of the PC's session (msc::Disk::stopped).
-/// The app's own saves go through `Drive::write_sector`, never through the guard.
+/// The guard of SYSTEM/TABLE.BIN against the PC's writes (usb_disk::Disk). SYSTEM/TABLE.BIN and the
+/// data start are looked up before the next command after a bus that was not Configured
+/// (`configured` false: the drive attaches anew), after the PC closed the disk (ALLOW) and once at
+/// boot, before the pull-up (`Disk::new` starts due). No file = no guard; the unsafe drive has none
+/// either, and the flash is not read for it (`Disk::serve_unprotected`). The latch of a refusal is
+/// not cleared here: a bus reset is not the end of the PC's session (usb_disk::Disk::stopped). The
+/// app's own saves go through `Drive::write_sector`, never through the guard.
 #[inline(never)] // cold; the guard's buffers must not lie on the caller's frame
 pub fn table_guard_session(
     configured: bool,
     flash: Option<&SpiFlash>,
     port: &PortA,
     kick: &mut dyn FnMut(),
-    disk: &mut msc::Disk<'_>,
+    disk: &mut usb_disk::Disk<'_>,
 ) {
     if !configured {
         disk.unplugged();
@@ -41,7 +41,7 @@ pub fn restore_table(
     flash: Option<&SpiFlash>,
     port: &PortA,
     kick: &mut dyn FnMut(),
-    disk: &mut msc::Disk<'_>,
+    disk: &mut usb_disk::Disk<'_>,
     calibration: &[u8; settings::calib::LEN],
 ) -> Result<settings::table::State, NotLent> {
     let state = Drive::new(flash, port, kick, disk).lend(|d, buf| {

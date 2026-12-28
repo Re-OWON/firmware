@@ -2,7 +2,7 @@
 //! PC's disk stays as before the call.
 use crate::drive_flash::SECTOR_SIZE;
 use crate::gpio;
-use crate::msc::Disk;
+use usb_disk::Disk;
 
 #[test]
 fn restore_table_without_a_drive_leaves_the_pc_disk_as_it_was() {

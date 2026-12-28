@@ -268,7 +268,7 @@ pub(crate) struct HeldUsb<'a> {
     pub(crate) usbtmc: &'a mut crate::tmc::TmcClass<'static, UsbBusT>,
     pub(crate) serial: &'a mut SerialPort<'static, UsbBusT, [u8; CDC_STORE], [u8; CDC_STORE]>,
     pub(crate) scsi: &'a mut ScsiT,
-    pub(crate) disk: &'a mut crate::msc::Disk<'static>,
+    pub(crate) disk: &'a mut usb_disk::Disk<'static>,
     pub(crate) store: Store<'a>,
     pub(crate) time: Time<'a>,
 }

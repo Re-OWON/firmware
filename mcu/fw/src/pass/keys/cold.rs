@@ -151,8 +151,8 @@ pub(super) fn menu_act_run(
 
 /// System > System > Unsafe drive (confirmed): the files are ended as before a power-off, then the
 /// PC sees the drive detach and attach again, now without a guard, and the scope keeps off it until
-/// the restart (`msc::Disk::serve_unprotected`). A mode of the running app, not a restart into one:
-/// the start would have to leave out each file it opens, and no restart = none to count.
+/// the restart (`usb_disk::Disk::serve_unprotected`). A mode of the running app, not a restart into
+/// one: the start would have to leave out each file it opens, and no restart = none to count.
 #[inline(never)]
 fn unsafe_drive_begin(
     hw: &mut Hw,

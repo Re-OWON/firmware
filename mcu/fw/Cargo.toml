@@ -30,6 +30,7 @@ usbd-serial = "0.2.2"
 # CDB bit; upstream drops it) + the status of a refused WRITE with its last data packet. The usbd tests take the same
 # crate.
 usbmsc = { path = "../usbmsc", features = ["scsi", "bbb"] }
+usb-disk = { path = "../usb-disk" }   # the user drive as a USB disk of the PC
 scpi = { path = "../scpi" }
 usbtmc = { path = "../usbtmc" }
 memmove = { path = "../memmove" }   # memmove and its ARM ABI names (the strong symbols; fast flash by the module `hot`)
@@ -43,6 +44,7 @@ debug-cmds = ["console/debug-cmds", "app/debug-cmds", "fpgamap/debug-cmds", "ui/
 # FWHOST: host test harness only (console_cmd/host_harness.rs; never in the fw image)
 [target.'cfg(not(target_os = "none"))'.dev-dependencies]
 drivers = { path = "../drivers", features = ["test-support"] }
+usb-disk = { path = "../usb-disk", features = ["test-support"] }
 fpga-model = { path = "../fpga-model" }
 critical-section.workspace = true   # the host test critical section (host_harness.rs; the cortex-m single-core impl is target only)
 

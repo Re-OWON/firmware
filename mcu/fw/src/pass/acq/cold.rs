@@ -22,7 +22,7 @@ pub(super) fn tasks_store_phase(
 /// A due restart (console REBOOT, the end of the unsafe drive): every file is ended before the
 /// reset (`FileState::flush_now`).
 #[inline(never)]
-pub(super) fn tasks_reboot(hw: &Hw, disk: &mut msc::Disk<'static>, files: &mut FileState) {
+pub(super) fn tasks_reboot(hw: &Hw, disk: &mut usb_disk::Disk<'static>, files: &mut FileState) {
     let mut kick = hw.time().kick();
     // the reset follows: no end of a log to tell
     let _ = files.flush_now(&mut hw.store().drive(&mut kick, disk));

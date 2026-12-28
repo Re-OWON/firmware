@@ -566,12 +566,12 @@ def missing_trees(tree):
     return out
 
 
-INPUT_PROBES = ('mcu/drivers/src/msc/mount.rs', 'mcu/fat/src/write.rs', 'mcu/memloops/src/lib.rs',
+INPUT_PROBES = ('mcu/drivers/src/usb_drive.rs', 'mcu/fat/src/write.rs', 'mcu/memloops/src/lib.rs',
                 'mcu/settings/src/loader_image.rs', 'mcu/usbd/src/bus.rs')
 
 
 def input_trees(tree, probes=INPUT_PROBES):
-    """inputs: an included binary in a subfolder of drivers/src, and in a crate the bootloader links."""
+    """inputs: an included binary in drivers/src and in a crate the bootloader links."""
     out = []
     for rel in probes:
         if not os.path.exists(os.path.join(tree, rel)):

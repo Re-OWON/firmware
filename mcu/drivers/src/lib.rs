@@ -16,10 +16,10 @@ pub mod drive_flash;
 pub mod gpio;
 #[cfg(feature = "test-support")]
 pub mod host;
-#[cfg(feature = "mass-storage")]
-pub mod msc;
 pub mod nor;
 #[cfg(feature = "test-support")]
 pub mod nor_host;
 pub mod ports;
 pub mod power;
+#[cfg(feature = "mass-storage")]
+pub mod usb_drive;

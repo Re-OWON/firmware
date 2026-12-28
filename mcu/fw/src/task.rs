@@ -2,7 +2,6 @@
 //! bar 0x7D and the FRAME? end line) and exempt (the pass is left out of the LOOP? maximum). All
 //! three queries run over the one task list (`task_list!`); a new task implements this trait and is
 //! added there. Polls keep their own arguments.
-use crate::msc;
 use crate::pass::selfcal::SelfCalState;
 use crate::pass::state::FileState;
 use scope_core::readout::{Holder, ReadOut};
@@ -28,9 +27,9 @@ pub(crate) trait Task {
 }
 
 /// The auto power-off waits for a running READ/WRITE.
-impl Task for msc::Disk<'_> {
+impl Task for usb_disk::Disk<'_> {
     fn busy(&self) -> bool {
-        msc::Disk::busy(self)
+        usb_disk::Disk::busy(self)
     }
 }
 
@@ -73,7 +72,7 @@ task_list!(
     selfcal: SelfCalState,
     exports: files::exports::Exports,
     readout: ReadOut,
-    disk: msc::Disk<'static>,
+    disk: usb_disk::Disk<'static>,
     log: files::logger::Logger,
     arb: files::arb::ArbLoad,
 );
@@ -84,7 +83,7 @@ task_list!(
 pub(crate) fn list<'a>(
     selfcal: &'a SelfCalState,
     files: &'a FileState,
-    disk: &'a msc::Disk<'static>,
+    disk: &'a usb_disk::Disk<'static>,
     readout: &'a ReadOut,
 ) -> Tasks<'a> {
     Tasks { selfcal, exports: &files.exports, readout, disk, log: &files.log, arb: &files.arb }

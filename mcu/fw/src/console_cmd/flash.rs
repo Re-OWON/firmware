@@ -4,7 +4,7 @@ use crate::console_cmd::probe::image_loaded;
 use crate::pass::image::reload_image;
 use crate::pass::state::{AcqState, FileState, Time, UiState, Work};
 use crate::pass::take_run::scan_gate_now;
-use crate::{Hw, acquire, drive_flash, gpio, msc};
+use crate::{Hw, acquire, drive_flash, gpio};
 use console::{FlashCmd, Line};
 
 /// Console lines of the flash chips and the FPGA image: SREAD?, SPI1 id / CRC, RELOAD.
@@ -85,7 +85,7 @@ const _: () = assert!(
 #[inline(never)]
 pub(crate) fn sread_reply(
     out: &mut Line,
-    disk: &mut msc::Disk,
+    disk: &mut usb_disk::Disk,
     flash: Option<&drive_flash::SpiFlash>,
     port: &gpio::PortA,
     sector: u16,

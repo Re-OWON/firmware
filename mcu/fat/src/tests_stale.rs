@@ -1,6 +1,6 @@
 //! A record left open and then the PC: what the PC wrote after the interrupted or refused target
 //! write must survive the next start of the app (journal.rs `recover`). The PC writes whole sectors
-//! past the journal, only those that differ (drivers/src/msc.rs `write_phase`), and leaves whole
+//! past the journal, only those that differ (usb-disk `write_phase`), and leaves whole
 //! directories and FATs.
 use super::*;
 
