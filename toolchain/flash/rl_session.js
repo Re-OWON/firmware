@@ -30,8 +30,14 @@ const FIRST_INSTALL = (missing) => "This unit still has the original firmware: t
 const UNKNOWN_FLASH = "The loader finds neither our bootloader nor the original firmware in this unit's flash (it is erased, half written or another " +
   "version), so it writes nothing: this program cannot repair that state yet. Leave the unit on USB power, take a backup to keep what is there, " +
   "and ask for help with that folder and the backup you took before the install.";
-const AFTER_BOOT_FAILED = (why, area) => `The bootloader is written and confirmed, but the next step failed: ${why}. Not every file is written ` +
-  `yet: ${switchOffClause(area)}. Take a new backup into another folder and write the files that are left.`;
+const NEW_BACKUP_AND_REST = "ake a new backup into another folder and write the files that are left.";
+/* A failure behind a written bootloader: the loader takes the old backup no more, so a new one is the way on. The battery refusal has an
+   instruction of its own, which comes first here. */
+const AFTER_BOOT_FAILED = (err, area) => {
+  const low = err instanceof Refused && REASONS[err.reason] === "BatteryLow" && err.detail !== 0;
+  return `The bootloader is written and confirmed, but the next step failed: ${low ? "the battery is too low to write flash" : reasonOf(err)}. ` +
+    `Not every file is written yet: ${switchOffClause(area)}. ${low ? "Charge the unit, then t" : "T"}${NEW_BACKUP_AND_REST}`;
+};
 const NO_VERSION = "The loader's reply is not readable: this program and the loader differ in version.";
 
 /* What our bootloader starts when a part of the firmware is not whole, for the sentences that say whether the unit may be switched off: it
@@ -52,11 +58,11 @@ class FirmwareMissing extends Failure {
 }
 
 /* The end of an update whose files are all written, when the loader did not say whether a restart would start an app: nothing was restarted.
-   `cause`: the refusal, or the lost link. */
+   With every file written the unit starts by itself when it is switched on. `cause`: the refusal, or the lost link. */
 class NotRestarted extends Failure {
   constructor(cause) {
     super(`Every file is written, but the scope did not restart: ${cause instanceof Refused ? "the loader refused to tell its state"
-      : "the link to the loader was lost"}.${GO_ON.linkLost}`, {cause});
+      : "the link to the loader was lost"}. Switch the scope off and on again.`, {cause});
   }
 }
 
@@ -408,7 +414,7 @@ class Session {
         } else done.push(await this.writeArea(area, item.data, 0, unfreeze, bootWritten ? TOLD_BY_CALLER : GO_ON));
       } catch (err) {
         if (!bootWritten || !(err instanceof Failure)) throw err;
-        throw new Failure(AFTER_BOOT_FAILED(reasonOf(err), area === "boot" ? "app" : area), {cause: err});
+        throw new Failure(AFTER_BOOT_FAILED(err, area === "boot" ? "app" : area), {cause: err});
       }
       onWritten(done.at(-1));
     }

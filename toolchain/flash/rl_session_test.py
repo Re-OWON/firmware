@@ -520,6 +520,54 @@ def test_link_cut_after_the_internal_flash_changed_asks_for_a_new_backup():
                 assert ("bootloader is written and confirmed" in str(err)) == ("boot" in given) and core.ran("RESET") == [0]
 
 
+def test_a_low_battery_behind_a_written_bootloader_reads_as_one_sequence():
+    """Charge the unit, then the new backup; a refusal before anything is written keeps the sentence of the loader's reason."""
+    with tempfile.TemporaryDirectory() as tmp:
+        files = small_install(tmp, 53)
+        with Core(M.Unit.small("original")) as core:
+            core.proven(os.path.join(tmp, "b"))
+            commit = core.model.do_commit
+
+            def commit_then_low_battery(payload):
+                reply = commit(payload)
+                core.unit.battery_mv = 3000
+                return reply
+            core.model.do_commit = commit_then_low_battery
+            told = str(refused(lambda: core.update(files, False), "the next step failed: the battery is too low to write flash. Not every file"))
+            assert told.endswith("Charge the unit, then take a new backup into another folder and write the files that are left."), told
+            assert "again" not in told and told.lower().count("charge") == 1, told
+        with Core() as core:
+            core.proven(os.path.join(tmp, "whole"))
+            core.unit.battery_mv = 3000
+            told = str(refused(lambda: core.update(files, False), kind="Refused"))
+            assert told == "The battery is too low to write flash: charge the unit and start again.", told
+
+
+def test_no_answer_before_the_restart_says_switch_off_and_on():
+    """Every file is written, then the loader refuses the check of the app, or its link goes and does not come back: the old backup is no
+    proof any more, so the same step cannot be the way on."""
+    with tempfile.TemporaryDirectory() as tmp:
+        files = small_install(tmp, 54)
+        for cause, why in (("refused", "the loader refused to tell its state"), ("link", "the link to the loader was lost")):
+            faults = M.Faults()
+            with Core(faults=faults) as core:
+                core.proven(os.path.join(tmp, cause))
+                status = core.model.do_status
+
+                def no_answer(payload, core=core, faults=faults, cause=cause, status=status):
+                    if core.unit.bytes_of("app", 0, os.path.getsize(files["app"])) != content(files["app"]):
+                        return status(payload)
+                    if cause == "refused":
+                        raise M.Refusal("WrongPhase")
+                    faults.reopen_fails = True
+                    core.port.down = True
+                    return status(payload)
+                core.model.do_status = no_answer
+                told = str(refused(lambda core=core: core.update(files, False), kind="NotRestarted"))
+                assert told == f"Every file is written, but the scope did not restart: {why}. Switch the scope off and on again.", told
+                assert core.ran("RESET") == [0]
+
+
 def test_a_lost_link_behind_a_written_bootloader_gives_one_instruction():
     """The loader takes the old backup no more, so a new one is the instruction; whether the link comes back or not, no other one stands beside it."""
     with tempfile.TemporaryDirectory() as tmp:
