@@ -125,11 +125,10 @@ calibration is never written.
 
 At the end the scope switches itself off. Press the power key: the new firmware starts. The FPGA loads its image only at power-on, a
 restart of the main chip does not load it. After an install of single files without FPGA slot A the scope restarts by itself instead.
-After the first install the note
-`Settings format changed - factory settings` is normal once.
+After the first install the note `Settings format changed - factory settings` is normal once.
 
-The scope is neither switched off nor restarted when the app or the bootloader in it is not whole. The page or the tool then says so, and says what to do
-next. Follow that text.
+The scope is neither switched off nor restarted when the app or the bootloader in it is not whole. The page or the tool then
+says so, and says what to do next. Follow that text.
 
 ### Single files, for special cases
 
