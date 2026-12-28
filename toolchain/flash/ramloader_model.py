@@ -40,6 +40,7 @@ FPGA_BLOCK = 65536                                              # ramloader/src/
 HELD_AT, HELD_LEN = 0x180, 0x80                                 # fpga_image.rs: the bytes of a slot that a WRITE programs last
 FPGA_SLOTS = ("fpga_a", "fpga_b")
 JUMP_RECORD = bytes.fromhex("ffffffffffffffffcc55aa33c9000006031000002ecd")            # fpga_image.rs JUMP_RECORD
+JUMP_RECORD_AT = 0x0D0000                                       # fpga_image.rs JUMP_RECORD_AT, in the configuration flash
 WINDOW = 4096                # ramloader/src/engine WINDOW: the engine checks, erases and programs window by window
 
 
@@ -167,7 +168,7 @@ class Unit:
     @classmethod
     def real(cls, layout="ours"):
         """The sizes of the unit: 8 MB drive, 2 MB configuration flash with slot A below 0xC0000 and slot B from 0x100000."""
-        return cls(8 << 20, (0xC0000, 0x40000, 0x100000), layout=layout, record_in_gap=0x10000)
+        return cls(8 << 20, (0xC0000, 0x40000, 0x100000), layout=layout, record_in_gap=JUMP_RECORD_AT - 0xC0000)
 
     @classmethod
     def small(cls, layout="ours"):
