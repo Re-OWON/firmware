@@ -38,7 +38,6 @@ wide	fpga/verify/chip/pnr.sh	-	16
 wide	fpga/verify/chip/tdc_cells.py	-	1
 wide	fpga/verify/chip/verify.sh	-	1
 wide	fpga/verify/cosim/libkey.sh	-	2
-wide	fpga/verify/emit_check.sh	-	1
 wide	fpga/verify/emit_sums_tree.sh	-	2
 wide	fpga/verify/facade/verify.sh	-	1
 wide	fpga/verify/lib.sh	-	1

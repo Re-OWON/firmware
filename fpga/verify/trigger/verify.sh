@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Trigger: three testbenches on a build with small counters (emit_tb.py), damages, quick synthesis of the full-size build.
+# Trigger: three testbenches on a build with small counters (emit_tb.py), damages, quick synthesis
+# of the full-size build.
 #   block        tb_trigger.v: arm / event logic, levels, means, auto timeout, force, holdoff
 #   block_short  the same without its holdoff row of 2^20 clocks (damages)
 #   ref          tb_trigger_ref.v: replays the vectors of ref_model.py, a cycle model of every trigger type
@@ -34,7 +35,8 @@ sim() {
   case $1 in
     block)       run_tb $V/tb_$B.v "$3" "$2/$B.v" "-I $2 -I $O/ref" ;;
     block_short) run_tb $V/tb_$B.v "$3" "$2/$B.v" "-I $2 -I $O/ref -Ptb_trigger.LONG=0" ;;
-    ref)         TB_CWD=$O/ref run_tb $V/tb_${B}_ref.v "$3" "$2/$B.v" "-I $2 -I $O/ref" ;;   # reads its vectors from $O/ref
+    # reads its vectors from $O/ref
+    ref)         TB_CWD=$O/ref run_tb $V/tb_${B}_ref.v "$3" "$2/$B.v" "-I $2 -I $O/ref" ;;
     spi)         run_tb $V/tb_${B}_spi.v "$3" "$2/$B.v" "-I $2 -I $O/ref" ;;
     spi_short)   run_tb $V/tb_${B}_spi.v "$3" "$2/$B.v" "-I $2 -I $O/ref -Ptb_trigger_spi.LONG=0" ;;
   esac
