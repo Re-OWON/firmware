@@ -1,7 +1,7 @@
 //! `regs::Burst` on the take model: a FIFO burst is `buf.len()` pops of its FIFO row through
-//! `read_raw` (kind checked and logged like register pops), then `during` runs (fw dma.rs
-//! Dma::read_while: the transfer fills `buf` while `during` overlaps it, the end awaited; `during`
-//! does not run when the start fails).
+//! `read_raw` (kind checked and logged like register pops), then `during` runs. The firmware's
+//! `Dma::read_while` (`mcu/fw/src/dma.rs`) behaves alike: the transfer fills `buf` while `during`
+//! overlaps it, the end is awaited, and `during` does not run when the start fails.
 use crate::{RegFile, Take};
 use regs::{Burst, Bus, Fifo};
 

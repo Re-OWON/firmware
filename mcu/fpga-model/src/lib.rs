@@ -1,21 +1,10 @@
 //! Host-only recording model of the FPGA register file (interface v3) for the host tests of the
-//! HDS307S app: one `regs::Bus` double instead of a hand-written one per test file. Never a fw
-//! dependency.
-//!
-//! `RegFile` does three things on every access:
-//! 1. checks it against the row's kind from the generated table (`regs::ROW_KIND`, built from
-//!    regmap_v3 by regs/build.rs): a write to a read / FIFO row (other than a `regs::KEYED_WRITES`
-//!    key), a read of a settings / strobe / pointer / stream row, or any access to an address
-//!    without a row panics with the row's address, name and kind. On the FPGA such a read returns 0
-//!    and such a write is lost, so it is a program bug;
-//! 2. logs it (`log`: `('w' | 'r', row, value)`, the value written or the value the read returned)
-//!    and keeps the last value written to every row (`written`: what the FPGA holds, the "readback"
-//!    a behaviour may use);
-//! 3. hands it to the test's `Behaviour`: the scenario's FPGA (STATUS bits, FIFO words, fixed ID
-//!    rows, a record / eye / take model). A read no behaviour answers returns 0.
-//!
-//! `RegFile<B>` dereferences to its behaviour, so a test reads and sets the scenario state as
-//! fields of the model (`eye.records`, `eye.zone_a = false`).
+//! HDS307S app: one `regs::Bus` double instead of a hand-written one per test file; never a
+//! firmware dependency. `RegFile` checks every access against the row kind of the generated
+//! table (a wrong access panics: on the FPGA such a read returns 0 and such a write is lost), logs
+//! it, keeps the last value written to every row, and hands it to the test's `Behaviour` (the
+//! scenario's FPGA: status bits, FIFO words, records). `RegFile<B>` dereferences to its
+//! behaviour. See README.md.
 #![forbid(unsafe_code)]
 use regs::{Bus, Kind, ROW_KIND, takes_write};
 use std::ops::{Deref, DerefMut};
