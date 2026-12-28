@@ -41,7 +41,7 @@ pub struct Stat {
 /// `STAT written <n> skipped <n> errors <n> spi <hex6|err-id-hex6|err-init> set <opened>`
 /// `seq <n> w <n> e <n> table_refused <n> pc_writes_stopped <0|1> stale <0|1> refused <n>`
 /// `display_frames <n> table=<equal|differs|missing|no_volume>`
-/// `display=<type 1|type 2|U|Z|none>`, filled into `out` (no line end is appended).
+/// `display=<type 1|type 2|U|Z|unknown>`, filled into `out` (no line end is appended).
 pub fn stat(out: &mut Line, s: &Stat) {
     let _ = write!(out, "STAT written {} skipped {} errors {}", s.written, s.skipped, s.errors);
     let _ = match s.spi {

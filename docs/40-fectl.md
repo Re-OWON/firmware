@@ -65,7 +65,7 @@ first mark that is there counts, in the order of this table.
 | type 2 | the same 48, but 0x1160, 0x1520, 0x1630 for contrast, red and blue brightness | the same 46 as type 1 with these three |
 | U | one word, 0x3A00 + the voltage byte stored in the scope | the same word, once |
 | Z | nothing | nothing |
-| none of these | 24-bit messages, each as two 16-bit writes to 0xFC and 0xFD; what leaves its pins is UNKNOWN | nothing |
+| unknown (no mark that is known) | 24-bit messages, each as two 16-bit writes to 0xFC and 0xFD; what leaves its pins is UNKNOWN | nothing |
 
 One function of the firmware is the only writer of 0xFC. It refuses an address of 0x60 or more by itself, and writes nothing on an
 FPGA image with a `map_rev` below 4.3, which has no such row. No console command sends a frame; `STAT?` tells the kind and the number of
