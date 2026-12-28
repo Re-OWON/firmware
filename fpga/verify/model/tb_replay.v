@@ -23,7 +23,8 @@ module tb_replay;
 
   integer ok = 0, bad = 0, file, got, clock;
   reg [8*48-1:0] row, next_row; reg [8*256-1:0] path;
-  reg [`FIELDS:0] reported;                 // per field: a difference of this row is printed. The last: input to output
+  // per field: a difference of this row is printed. The last: input to output
+  reg [`FIELDS:0] reported;
 
   task check(input integer field, input [8*40-1:0] name, input [63:0] value, input [63:0] expected,
              input [63:0] undef, input [63:0] all);
@@ -42,7 +43,8 @@ module tb_replay;
     begin bad = bad + 1; $display("BAD %0s row %0s clock %0d", name, row, clock); end
   endtask
 
-  task end_row;                             // `clock` is the one that began the next row, or the last of the file
+  // `clock` is the one that began the next row, or the last of the file
+  task end_row;
     begin
       if (`RULED) begin
         if (rule_errors === rule_errors_before) ok = ok + 1;

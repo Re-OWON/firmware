@@ -25,7 +25,8 @@
   reg [8*32-1:0] row = "power_up", shown_row = 0; reg [8*24-1:0] shown_what = 0;
   reg [8*8-1:0] op; reg [8*256-1:0] dir;
   reg [31:0] image [0:16383];
-  reg writes = 0; reg [15:0] target;            // writes = 1: the image is in the store, `tick` writes parts of it again
+  // writes = 1: the image is in the store, `tick` writes parts of it again
+  reg writes = 0; reg [15:0] target;
 
   // one failure: every one counts, a repetition of the last one in the same row is not printed
   task fail(input [8*24-1:0] what, input [63:0] value, input [63:0] expected);
