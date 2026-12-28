@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 // The command line tool of the RAM loader, on the same core as the web page (rl_wire.js, rl_session.js). It writes to the
 // scope only with a pin (the text of ramloader.pin) and a backup, both named on the command line. Reads: the scope over the loader's
-// serial port, the files it is given. Writes: the backup folder of `backup`; the flash of the scope with `install` and `update`. `start` is in rl_start_node.mjs.
+// serial port, the files it is given. Writes: the backup folder of `backup`; the flash of the scope with `install`, `update` and `restore`. `start` is in rl_start_node.mjs.
 // Exit codes: 0 done, 1 a failure or a stop (Ctrl-C, SIGTERM) told in one sentence on stderr, 2 a wrong command line.
 import {readFile} from "node:fs/promises";
 import {parseArgs} from "node:util";
 import RLWire from "./rl_wire.js";
 import RLSession from "./rl_session.js";
+import RLRestore from "./rl_restore.js";
 import {DiskFolder, NodeSerialPort, serialBinding, stopSignal} from "./rl_node.mjs";
 import {startCommand} from "./rl_start_node.mjs";
 
@@ -21,8 +22,11 @@ const USAGE = `usage: reowon.mjs [--port PATH] COMMAND
   update --backup DIR --pin FILE [files]
                any of the files; the scope is restarted at the end when the bootloader is among them
                (install and update do not write a bootloader again that the scope has already)
+  restore ORIGINAL_DIR --backup DIR --pin FILE
+               back to the original firmware: the bootloader, the app and FPGA slot A out of ORIGINAL_DIR, the backup
+               taken before the first install of this scope; switch the scope off and on after it
 --port PATH    the loader's serial port (default: the one with the loader's USB id)
-For install and update:
+For install, update and restore:
 --backup DIR   a backup of this scope as it is now, taken with the backup command
 --pin FILE     the pin of the loader image that runs (ramloader.pin); without it nothing is written
 --upp FILE     a REOWON.UPP: the app and, when it holds one, the image of FPGA slot A
@@ -111,6 +115,21 @@ class Writes {
   }
 }
 
+// What `restore` needs from the disk: both backups, judged before the port is opened.
+async function restoreInput(options, dir) {
+  const pin = options.pin === undefined ? null : new TextDecoder().decode(await fileBytes(options.pin));
+  RLWire.parsePin(pin);
+  const original = await new DiskFolder(dir).readAll(), backup = await new DiskFolder(options.backup).readAll();
+  await RLRestore.checkFiles(original, dir, backup, options.backup);
+  return {pin, original, backup, log: new RLRestore.RestoreLog(`reowon.mjs restore ${dir} --backup NEW_DIR --pin ${options.pin}`)};
+}
+
+async function restoreRun(session, options, {original, backup}, dir) {
+  const plan = await RLRestore.planRestore(session, original, dir, backup, options.backup);
+  return RLRestore.restore(session, plan, (item) => console.log(
+    `Wrote ${item.length} bytes of the original firmware to ${RLSession.AREA_LABEL[item.area]}; the loader confirmed the CRC-32 ${RLWire.hex8(item.crc32)}.`));
+}
+
 const STOPPED = "Stopped: nothing was written to the scope.";
 const STOPPED_START = "Stopped: the loader may not run yet; run start again, and switch the scope off and on before it if the scope does not answer.";
 
@@ -129,6 +148,7 @@ const COMMANDS = {
   }},
   install: {operands: 0, options: WRITE_OPTIONS, complete: (options) => options.boot !== undefined && hasApp(options), input: writeInput, run: write},
   update: {operands: 0, options: WRITE_OPTIONS, complete: hasFile, input: writeInput, run: write},
+  restore: {operands: 1, options: {backup: TEXT, pin: TEXT}, complete: (options) => options.backup !== undefined, input: restoreInput, run: restoreRun},
 };
 
 // {command, operands, options}, or null for a command line that is not in USAGE.
@@ -163,12 +183,13 @@ async function main(argv) {
   if (started !== null) return started;
   const line = commandLine(argv);
   if (line === null) { console.error(USAGE); return 2; }
-  const {command, operands, options} = line, writes = command.input ? new Writes() : null;
-  let port = null;
+  const {command, operands, options} = line;
+  let port = null, writes = command.input ? new Writes() : null;       // `writes`: what a stop or a fault leaves
   try {
-    const input = command.input ? await command.input(options) : null;
+    const input = command.input ? await command.input(options, ...operands) : null;
     port = new NodeSerialPort(await serialBinding(), options.port, input && input.pin, signal);
-    if (writes) writes.files = input.files.length;
+    if (input && input.log) writes = input.log;
+    else if (writes) writes.files = input.files.length;
     await port.reopen();
     const session = new RLSession.Session(port, port, (step) => { tellProgress(step); if (writes) writes.hear(step); });
     await session.connect();
@@ -176,6 +197,7 @@ async function main(argv) {
     return 0;
   } catch (err) {
     if (err === signal.reason) console.error(writes ? writes.sentence() : STOPPED);
+    else if (err instanceof RLWire.Failure && writes && writes.fault && port) console.error(writes.fault(err.message));
     else console.error(err instanceof RLWire.Failure || err.code ? err.message : err.stack);       // a stack is a fault of this tool
     return 1;
   } finally { if (port) await port.close(); }

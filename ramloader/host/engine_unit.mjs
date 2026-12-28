@@ -148,6 +148,9 @@ export class EngineUnit {
     await this.start();
   }
 
+  /** The same unit switched off and on and its loader started again (the chip files as they are), behind a new port. */
+  async op_restart() { await this.op_stop(); this.op_new_port(); this.gone = false; this.executed = {}; await this.start(); }
+
   /** The same unit, its loader still running, behind a new port. */
   op_new_port() {
     this.t = 0; this.busyUntil = 0; this.lastSend = 0; this.unanswered = false; this.queue = []; this.down = false;
