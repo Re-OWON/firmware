@@ -762,7 +762,15 @@ fn dali_frames_show_in_the_row_and_in_the_list() {
     assert_eq!(red(&row, red_box), red(&row, ROW));
 
     let rate_milli_sps = u64::from(RATE) * 1000;
-    let page = decode::job::Page { first: 0, entries, total: 9, rate_milli_sps, offset: 0 };
+    let page = decode::job::Page {
+        first: 0,
+        entries,
+        total: 9,
+        faults: 1,
+        next_fault: Some(5),
+        rate_milli_sps,
+        offset: 0,
+    };
     let v = ListView {
         options: m.decode(),
         cursor: Cursor { sel: 0 },

@@ -7,7 +7,7 @@
 //! key changes; live: at most one read per LIVE_PERIOD_MS. Entry indices count from the window's
 //! first sample. Lanes: UART, CAN, LIN, DMX, 1-Wire, NEC, Modbus, WS2812, DALI read the input
 //! channel (`feed`); I2C and SPI read both as pairs (`feed_pairs`). RAM: one `EntryList` and one
-//! `Decoder` enum within the 920 B bound (test `ram_size`); a held list key reads the whole record
+//! `Decoder` enum within the 928 B bound (test `ram_size`); a held list key reads the whole record
 //! and pages (`set_page`).
 mod key;
 mod state;
@@ -157,7 +157,7 @@ pub enum Decoder {
 pub const LIVE_PERIOD_MS: u32 = 100;
 
 /// RAM bound of `Decoder` (now 32 B: the UART's state, the tag in a niche): a decoder state may
-/// take up to 64 B (8-aligned); the job is 920 B with it (test `ram_size`).
+/// take up to 64 B (8-aligned); the job is 928 B with it (test `ram_size`).
 pub const DECODER_MAX: usize = 64;
 const _: () = assert!(core::mem::size_of::<Decoder>() <= DECODER_MAX);
 
@@ -291,7 +291,7 @@ pub struct DecodeJob {
 
 // RAM of one static, nearly all of it the list and the decoder (`DECODER_MAX`). A budget, no
 // hardware limit: what it takes, the stack loses.
-const _: () = assert!(core::mem::size_of::<DecodeJob>() <= 920);
+const _: () = assert!(core::mem::size_of::<DecodeJob>() <= 928);
 
 impl Default for DecodeJob {
     fn default() -> Self {
@@ -643,6 +643,7 @@ mod tests {
     use super::*;
     use crate::acq::Depth;
     use crate::decode::menu::{DEFAULT, DecodeItem};
+    use crate::decode::table::Cursor;
     use crate::take::Lane;
     use crate::timebase::Tb;
 
@@ -1155,7 +1156,7 @@ mod tests {
             "DecodeJob {job} B, Decoder {dec} B, EntryList {list} B, Uart {} B",
             core::mem::size_of::<Uart>()
         );
-        assert!(job == 920 && dec <= DECODER_MAX && list == 776);
+        assert!(job == 928 && dec <= DECODER_MAX && list == 784);
         assert_eq!(core::mem::size_of::<Key>(), 24);
     }
 
@@ -1612,6 +1613,11 @@ mod tests {
     /// with one idle bit): the frames the generator wrote, as (start sample, byte), only frames
     /// whose stop bit lies in the record.
     fn uart_64k() -> (Vec<u16>, Vec<(u32, u8)>) {
+        uart_64k_with(&[])
+    }
+
+    /// `uart_64k` with a low stop bit (a framing error) in the frames numbered in `bad`.
+    fn uart_64k_with(bad: &[usize]) -> (Vec<u16>, Vec<(u32, u8)>) {
         const BAUD: u64 = 115_200;
         let (rate, n) = (u64::from(RATE), 65_536u64);
         let mut bits = vec![true; 20];
@@ -1625,7 +1631,7 @@ mod tests {
             frames.push(((start_bit * rate).div_ceil(BAUD) as u32, k as u8));
             bits.push(false);
             bits.extend((0..8).map(|i| (k as u8) >> i & 1 == 1));
-            bits.extend([true, true]);
+            bits.extend([!bad.contains(&k), true]);
         }
         let rec =
             (0..n).map(|i| lvl(*bits.get((i * BAUD / rate) as usize).unwrap_or(&true))).collect();
@@ -1783,6 +1789,80 @@ mod tests {
             j.entries().0,
             &two_phase(w, &rec.iter().map(|&v| [v, v]).collect::<Vec<_>>())[..]
         );
+    }
+
+    /// A held event list of `uart_64k_with(bad)` on its page 0, decoded; its key and record.
+    fn listed(bad: &[usize]) -> (DecodeJob, Key, Vec<u16>) {
+        let (rec, _) = uart_64k_with(bad);
+        let o = DecodeItem::Baud.put(on(), 7);
+        let k = Key::new(5, o, Window::new(Mode::Pass, 1000, 300), RATE).listing(Depth::K64);
+        let mut j = DecodeJob::new();
+        run(&mut j, Some(k), &rec);
+        (j, k, rec)
+    }
+
+    /// `n` times the next error from entry `sel`, each page decoded as the pass does; the entries
+    /// selected.
+    fn next_errors((j, k, rec): &mut (DecodeJob, Key, Vec<u16>), sel: u16, n: usize) -> Vec<u16> {
+        let mut show = |c: Cursor| {
+            j.set_page(c.page());
+            run(j, Some(*k), rec);
+            c.next_fault(&j.page().expect("a done page"))
+        };
+        let mut next = show(Cursor { sel });
+        let mut at = Vec::new();
+        for _ in 0..n {
+            at.push(next.sel);
+            next = show(next);
+        }
+        at
+    }
+
+    /// One framing error in the record, on page 1: page 0 already counts it and the next error
+    /// selects its entry, which carries the fault; from there it stays (the first one again).
+    #[test]
+    fn one_framing_error_is_counted_and_selected() {
+        let mut list = listed(&[100]);
+        assert_eq!(list.0.page().expect("page 0").faults, 1);
+        assert_eq!(next_errors(&mut list, 0, 3), [100, 100, 100]);
+        let p = list.0.page().expect("page 1");
+        let e = Cursor { sel: 100 }.entry(p.first, p.entries).expect("the entry on its page");
+        assert_eq!((e.byte(), e.fault), (100, crate::decode::list::Fault::Framing));
+    }
+
+    /// Errors on several pages (two on one page, neighbours, the first and the last entry of a
+    /// page) come in the record's order from any entry; after the last one the first.
+    #[test]
+    fn next_error_goes_through_the_pages_in_order_and_round() {
+        let bad = [5, 9, 127, 128, 500];
+        let mut list = listed(&bad);
+        assert_eq!(next_errors(&mut list, 0, 7), [5, 9, 127, 128, 500, 5, 9]);
+        assert_eq!(next_errors(&mut list, 300, 2), [500, 5]);
+        assert_eq!(next_errors(&mut list, 501, 2), [5, 9]);
+    }
+
+    /// A record without an error: count 0 and the selection stays, on the first and a later page.
+    #[test]
+    fn without_an_error_the_selection_stays() {
+        let mut list = listed(&[]);
+        for sel in [0, 7, 300] {
+            assert_eq!(next_errors(&mut list, sel, 1), [sel]);
+            assert_eq!(list.0.page().expect("a done page").faults, 0);
+        }
+    }
+
+    /// Every page gives the error count of the whole record, also a page without an error and the
+    /// empty one past the end.
+    #[test]
+    fn every_page_counts_the_errors_of_the_whole_record() {
+        let (mut j, k, rec) = listed(&[5, 9, 127, 128, 500]);
+        let pages = j.page().expect("page 0").total.div_ceil(MAX_ENTRIES as u16) as u8;
+        for page in 0..=pages {
+            j.set_page(page);
+            run(&mut j, Some(k), &rec);
+            let p = j.page().expect("a done page");
+            assert_eq!((p.first, p.faults), (u16::from(page) * 64, 5), "page {page}");
+        }
     }
 
     /// A cut / roll record (setup::Partial::samples): the list decodes the written part only, the

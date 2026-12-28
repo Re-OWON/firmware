@@ -5,8 +5,8 @@
 //!
 //! Sample indices count from the first sample fed (the shown window's first: decode::job module
 //! doc). A decoder advances its index with a plain `+= 1`: a read is at most one record (far below
-//! 2^32 samples). RAM: `Entry` 12 B, `EntryList` 776 B (64 x 12 + the count, fill half, shown
-//! count, the event list page and its entry counter), test `ram_size`.
+//! 2^32 samples). RAM: `Entry` 12 B, `EntryList` 784 B (64 x 12 + the count, fill half, shown
+//! count, the event list page with its entry and fault counters), test `ram_size`.
 //!
 //! Halves: a live decode (RUN) fills one half of the same bytes (`LIVE_ENTRIES`) while the other
 //! half keeps the last finished live list (`shown`), so the bus row never goes blank between two
@@ -444,7 +444,7 @@ mod tests {
     #[test]
     fn ram_size() {
         assert_eq!(core::mem::size_of::<Entry>(), 12);
-        assert_eq!(core::mem::size_of::<EntryList>(), 776);
+        assert_eq!(core::mem::size_of::<EntryList>(), 784);
     }
 
     /// The word table is in the order of `Kind`: each kind reads its own name and token tag.
@@ -500,6 +500,22 @@ mod tests {
         l.clear_paged(Some(1));
         l.clear();
         assert_eq!((l.page(), l.seen(), l.first_number()), (None, 0, 0));
+    }
+
+    /// An error past the last reachable page is counted, but is no next error: its entry cannot be
+    /// listed.
+    #[test]
+    fn an_error_past_the_last_page_is_counted_not_selected() {
+        let limit = u32::from(crate::decode::table::PAGES) * MAX_ENTRIES as u32;
+        for (at, next) in [(limit - 1, Some(limit as u16 - 1)), (limit, None)] {
+            let mut l = EntryList::new();
+            l.clear_paged(Some(0));
+            for i in 0..limit + 10 {
+                let fault = if i == at { Fault::Framing } else { Fault::None };
+                l.push(Entry::uart(i, i, 0, fault));
+            }
+            assert_eq!((l.faults(), l.next_fault()), (1, next), "error at entry {at}");
+        }
     }
 
     #[test]

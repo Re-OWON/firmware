@@ -552,7 +552,7 @@ mod tests {
     #[test]
     fn ram_size() {
         assert_eq!(core::mem::size_of::<Entry>(), 12);
-        // The 64-entry list lives in decode::list::EntryList (776 B, owned by the job), not in this
+        // The 64-entry list lives in decode::list::EntryList (784 B, owned by the job), not in this
         // state.
         assert_eq!(core::mem::size_of::<Uart>(), 32);
         assert_eq!(core::mem::size_of::<Range>(), 4);
