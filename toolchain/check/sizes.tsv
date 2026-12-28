@@ -12,7 +12,7 @@ params	fpga/verify/trigger/ref_model.py	pair	8
 fnlines	fpga/hds307s/regmap_v3.py	check	105
 fnlines	fpga/verify/chip/net_terms_check.py	selftest	156
 fnlines	fpga/verify/cosim/vl_gate.py	generate	143
-fnlines	fpga/verify/facade/tb_v3.py	tb_timed	105
+fnlines	fpga/verify/facade/tb_v3.py	tb_timed	102
 fnlines	fpga/verify/trigger/ref_model.py	gen_directed	149
 fnlines	fpga/verify/trigger/ref_model.py	restart_rows	107
 fnlines	fpga/verify/trigger/ref_model.py	ser_directed_long	111

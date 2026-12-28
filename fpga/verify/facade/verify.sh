@@ -1,14 +1,9 @@
 #!/usr/bin/env bash
-# Host register interface: tb_v3.py runs Facade() under amaranth.sim (bus in clock steps, then on a
-# nanosecond time base),
-# damages, quick synthesis of the emitted facade.
-# The testbench counts two groups of checks; each is a variant: v3 = the register interface, f1 = a
-# FIFO element that becomes valid inside a read (either returned and popped, or underrun event and
-# kept). Both must pass. Variant rows = the checks of the register table alone (tb_rows.py);
-# tb_v3.py runs the same checks in its v3 group, and the damages of the register table are judged in
-# variant rows. Damages that must be caught: damages.tsv. Checks per undamaged run: checks.tsv. Exit
-# 0 only when the last line is `VERDICT facade PASS ... v3dmg=<id>+...` (format:
-# fpga/verify/README.md). Run from the directory that holds fpga/ and toolchain/:
+# Host register interface: Amaranth simulation of Facade(), damages, quick synthesis. Variants: v3 =
+# the register interface, f1 = a FIFO element that becomes valid inside a read, rows = the checks of
+# the register table alone (part of v3). What each checks: README.md beside this file; format of the
+# last line, `VERDICT facade PASS|FAIL ...`, and exit status: fpga/verify/README.md.
+# Run from the directory that holds fpga/ and toolchain/:
 #   AMARANTH_PY=<python with amaranth> bash fpga/verify/facade/verify.sh
 set -e
 B=facade; O=fpga/build/verify_$B; V=fpga/verify/$B; TB=$V; mkdir -p $O/full $O/base $O/tables

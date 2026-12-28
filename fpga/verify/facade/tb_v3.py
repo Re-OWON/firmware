@@ -1,17 +1,10 @@
-# Facade bench, bus timing (amaranth venv; run by fpga/verify/facade/verify.sh): Facade() under
-# amaranth.sim, the EXMC bus (the MCU's external memory bus) driven on a nanosecond time base. Every
-# row of the register table (settings routing, read and write sweep of all addresses, absent rows,
-# power-up values, events against their clear, the data lines, a source moving under NOE low):
-# tb_rows.py, run first from here and counted in RESULT v3. What the rows cannot reach is the bus
-# timing, judged here: Timed section (tb_timed): the bus in the chip tb's write / mode-A read shapes
-# and the stock mode-1 shapes, strobe phase swept 0..7 ns per write path / read kind ("SWEEP"
-# lines): a direct settings row and a write-stream row (alone and four back to back), a FIFO burst
-# against a model with a live source (prefetch.py HeadFifo, pop & valid), the window sweep of an
-# element that becomes valid inside a read (counted apart: "RESULT f1"), and the bus limits of
-# docs/41 section 2 (tb_limits): distance of back-to-back writes, smallest gap between two reads,
-# late address, one stray sample on NOE, on NWE and on the address.
-# Usage: cd fpga && $AMARANTH_PY verify/facade/tb_v3.py DIR   (DIR holds the hds307s package: fpga/ or a
-# damaged copy). Last line: RESULT v3 ok=N bad=M
+# Facade bench, bus timing: Facade() under amaranth.sim, the EXMC bus (the external memory bus of
+# the microcontroller) driven on a nanosecond time base. It runs the checks of every register row
+# (tb_rows.py) first, then sweeps the phase of the bus strobes against the core clock for writes,
+# FIFO reads and the bus limits. The checks: README.md beside this file.
+# Usage: cd fpga && $AMARANTH_PY verify/facade/tb_v3.py DIR   (DIR holds the hds307s package: fpga/
+# or a damaged copy). Last lines: RESULT f1 ok=N bad=M, RESULT v3 ok=N bad=M; the exit status does
+# not show a failed check.
 import sys
 sys.path.insert(0, sys.argv[1])
 
@@ -68,16 +61,17 @@ PARK_ADDR = A["map_rev"]           # an R row: no write path
 # rise). Data phase of n HCLK = NWE low n - 1 HCLK, then 1 HCLK with NE0 low (GD32F30x user manual
 # Rev 2.9, figures 21-7 and 21-9)
 WRITE_SHAPES = {
-    # fastest write that was measured on the unit (docs/41-facade.md): address setup 5, data phase
-    # 6, idle 1 HCLK
+    # shorter than any write of the firmware: address setup 5, data phase 6, idle 1 HCLK. NWE low is
+    # just above the shortest pulse the facade allows, 40 ns (docs/41-facade.md, "Bus timing")
     "dset6": (41.667, 41.667, 8.333, 8.333),
     # write of the firmware (fpga_bus.rs SNWTCFG0_WRITE): address setup 5, data phase 10, idle 1
     # HCLK
     "stock": (41.667, 75.0, 8.333, 8.333),
 }
-# write data valid this long after the NWE fall: figure 21-9 starts the data with the data
+# write data valid this long after the NWE fall: figure 21-9 starts the data with the data phase and
+# gives no delay. HYPOTHESIS: the delay is at most 1 HCLK (8.3 ns); a measurement of a data line
+# against NWE on the board would prove it
 DATA_LATE_NS = 8
-                                   # phase and gives no delay (HYPOTHESIS: at most 1 HCLK)
 # read shapes (ns): (address + NE0 low -> NOE fall, NOE low (d_out sampled at its end, NOE and NE0
 # rise), idle). The MCU holds NOE low 2 HCLK longer than the data phase (figures 21-6 and 21-8); the
 # bench ends the strobe with the data phase
@@ -85,11 +79,11 @@ READ_SHAPES = {
     # read of the firmware, extended mode A (fpga_bus.rs SNTCFG0_READ): address setup 3, data phase
     # 12, bus latency 2 HCLK
     "modeA": (25.0, 100.0, 16.667),
-    # mode 1, address setup 5, data phase 10 HCLK (the vendor firmware): NOE falls with NE0 and the
-    # address
+    # mode 1, address setup 5, data phase 10 HCLK: NOE falls together with NE0 and the address, so
+    # the facade gets no address setup
     "mode1": (0.0, 125.0, 16.667),
 }
-# the limits of the facade (docs/41 section 2), swept over every phase in tb_limits
+# the limits of the facade (docs/41-facade.md, "Bus timing"), swept over every phase in tb_limits
 READ_SHAPE_MIN_GAP = (0.0, 100.0, 16.0)        # NOE high 16 ns between two reads
 ADDR_LATE_NS = 7                               # read address valid this long after the NOE fall
 BURST_SPACING_NS = 192             # FIFO burst, one read every 192 ns (start to start)
@@ -144,8 +138,8 @@ async def twr_at(ctx, shape, phase, a, d):
 
 
 async def trd(ctx, shape, a, mid=None):
-    """one bus read in `shape` (a name or its times; starts now); returns d_out at the NOE rise (None if d_oe is off
-    there); mid = (ns after the NOE fall, callable) runs inside the strobe"""
+    """one bus read in `shape` (a name or its times; starts now); returns d_out at the NOE rise
+    (None if d_oe is off there); mid = (ns after the NOE fall, callable) runs inside the strobe"""
     setup, low, idle = READ_SHAPES.get(shape, shape)
     ctx.set(xt.addr, a); ctx.set(xt.ncs, 0)
     await wait_ns(ctx, setup)
@@ -206,8 +200,9 @@ def seg_time_of(seg_sel):
 
 
 async def recorder_seg_time(ctx):
-    """the recorder as the facade sees it, as far as seg_time goes: the time of ring seg_sel one clock after the setting
-    (the answer the facade waits for in SEG_TIME_LOAD; record_capture.py reads it from the segment table)"""
+    """the recorder as the facade sees it, as far as seg_time goes: the time of ring seg_sel one
+    clock after the setting (the answer the facade waits for in SEG_TIME_LOAD; record_capture.py
+    reads it from the segment table)"""
     async for _clk, _rst, seg_sel in ctx.tick().sample(dutt.recorder_settings.seg_sel):
         ctx.set(dutt.recorder_status.seg_time, seg_time_of(seg_sel))
 
@@ -241,7 +236,7 @@ def single_row_field(row):
 
 
 async def settle(ctx):
-    # > wr (was 2-3 clocks after NWE rise) + register / cmd / stream clock
+    # longer than the strobe filter after the NWE rise plus the register, command or stream clock
     await ctx.tick().repeat(6)
 
 
@@ -275,8 +270,7 @@ async def tb_timed(ctx):
             await settle(ctx)
             chk_at("T/P", shape, ph, mon["words"], [(stream_row, w) for w in burst], "4 back-to-back stream words")
             chk_at("T/P", shape, ph, sum(mon["cmd"].values()), 0, "no command")
-    # ---- seg_time: written seg_sel, then the three time rows: the time of the new ring (held 3
-    #      clocks after the write) -------
+    # ---- seg_time: a write of seg_sel, then the three time rows show the time of the new ring ----
     for si, shape in enumerate(WRITE_SHAPES):
         for ph in PHASES:
             # 1 .. 15: the new time differs from the one before
@@ -286,8 +280,7 @@ async def tb_timed(ctx):
                 got = await trd(ctx, "mode1", A[row])
                 chk_at("seg_time", shape, ph, got, seg_time_of(sel) >> lsb & (1 << width) - 1, f"{row} after a write of seg_sel")
     await twr_at(ctx, "dset6", 0, events_row, 0xFFFF)
-    # ---- FIFO reads (record_fifo 0x5E -> record_fifo, FifoModel): 8-word bursts at 192 ns
-    #      spacing ------------------------
+    # ---- FIFO reads (record_fifo 0x5E, FifoModel): 8-word bursts at 192 ns spacing --------------
     fm, fifo_row = record_fifo_model, A["record_fifo"]
     for ri, shape in enumerate(READ_SHAPES):
         setup, low, idle = READ_SHAPES[shape]
@@ -315,12 +308,11 @@ async def tb_timed(ctx):
                 chk_at(path, shape, ph, fm.pops, 8, "8 pops")
                 chk_at(path, shape, ph, ctx.get(dutt.record_fifo.valid), 0, "FIFO empty after the burst")
                 chk_at(path, shape, ph, (await trd_at(ctx, "modeA", 0, events_row)) & under, 0, "no underrun event")
-    # ---- window sweep: one element pushed at every offset 0..40 ns (2 ns steps) after the NOE
-    #      fall ---------------
+    # ---- window sweep: one element pushed 0..40 ns (2 ns steps) after the NOE fall --------------
     # Covers the clock where the facade takes the data (data_q on the rd_start edge) and the clocks
     # around it: each read must either return the element and pop it (no underrun) or count as an
-    # underrun and keep the element for the next read; a stale word with a pop (silent slip) or an
-    # element lost fails. Both outcomes must occur per shape (else the offsets missed the window).
+    # underrun and keep the element for the next read; a stale word with a pop or a lost element
+    # fails. Both outcomes must occur per shape (else the offsets missed the window).
     # Counted in res_f1 (fails when the facade judges the FIFO valid at the end of the read instead
     # of at the start: damages.tsv [F]).
     for ri, shape in enumerate(READ_SHAPES):
@@ -353,8 +345,8 @@ async def tb_timed(ctx):
 
 
 async def strobe_samples(ctx, strobe, levels, at=()):
-    """drives `strobe` with one level per core clock, changed in the middle between two clock edges; at = {index: callable}
-    runs with that level"""
+    """drives `strobe` with one level per core clock, changed in the middle between two clock edges;
+    at = {index: callable} runs with that level"""
     await align(ctx, CLK_NS // 2, 0)
     for i, level in enumerate(levels):
         ctx.set(strobe, level)
@@ -364,7 +356,7 @@ async def strobe_samples(ctx, strobe, levels, at=()):
 
 
 async def tb_limits(ctx):
-    """the limits stated in docs/41 section 2"""
+    """the limits of docs/41-facade.md ("Bus timing")"""
     fm, fifo_row, stream_row = record_fifo_model, A["record_fifo"], A["span_data"]
     # distance of the write events of back-to-back writes
     for shape in WRITE_SHAPES:
