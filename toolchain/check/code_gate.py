@@ -70,7 +70,7 @@ PAST_CLASSES = ('vendor word', 'history word', 'work-item id', 'commit hash')
 HEADER_MAX, HEADER = 8, 'module header over 8 lines'
 RS_COMMENT = re.compile(r'(?:^|[\s;{}(),])(//.*)$')
 # the one table of the comment-style classes, imported by the publish lint; CODE_WORD: its class for
-# names and strings outside comments. Kept lines: toolchain/publish/style_reasons.txt (authors' tree)
+# names and strings outside comments. Kept lines: toolchain/publish/style_reasons.txt (not exported)
 CODE_WORD = 'vendor word in code'
 STYLE_CLASSES = [*STYLE_PATTERNS, CODE_WORD]
 

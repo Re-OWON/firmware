@@ -25,8 +25,8 @@ RECORD_BYTES = 16
 # app and flasher write them); ties: mcu/boot layout.rs CALIBRATION.start, scope-core fe.rs
 # MASTER_ADDR (flashmap_test.py)
 CALIBRATION = 0x0807D800
-# where the app of the original firmware and the erase range of its bootloader start: the rigs of the
-# simulation and the golden tests run on it. NOT the base of our app (that is APP_BASE)
+# where the app of the original firmware and the erase range of its bootloader start: the rigs of
+# the simulation and the golden tests run on it. NOT the base of our app (that is APP_BASE)
 ORIGINAL_APP_BASE = 0x0800C800
 # the code of the known original bootloader from FLASH_BASE on and its CRC-32; ties:
 # ramloader/src/formats.rs ORIGINAL_CODE_BYTES, ORIGINAL_CODE_CRC

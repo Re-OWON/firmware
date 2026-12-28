@@ -9,15 +9,15 @@ params	fpga/verify/model/selftest.py	__init__	9
 params	fpga/verify/trigger/ref_model.py	bound_vec	8
 params	fpga/verify/trigger/ref_model.py	literal	10
 params	fpga/verify/trigger/ref_model.py	pair	8
-fnlines	fpga/hds307s/regmap_v3.py	check	105
-fnlines	fpga/verify/chip/net_terms_check.py	selftest	156
-fnlines	fpga/verify/cosim/vl_gate.py	generate	143
+fnlines	fpga/hds307s/regmap_v3.py	check	115
+fnlines	fpga/verify/chip/net_terms_check.py	selftest	163
+fnlines	fpga/verify/cosim/vl_gate.py	generate	146
 fnlines	fpga/verify/facade/tb_v3.py	tb_timed	102
-fnlines	fpga/verify/trigger/ref_model.py	gen_directed	149
+fnlines	fpga/verify/trigger/ref_model.py	gen_directed	150
 fnlines	fpga/verify/trigger/ref_model.py	restart_rows	107
 fnlines	fpga/verify/trigger/ref_model.py	ser_directed_long	111
 fnlines	fpga/verify/trigger/ref_model.py	ser_random	117
-fnlines	fpga/verify/trigger/ref_model.py	ser_scan	101
+fnlines	fpga/verify/trigger/ref_model.py	ser_scan	102
 fnlines	fpga/verify/v3stim/replay.py	main	119
 filelines	fpga/verify/model/selftest.py	-	1261
 filelines	fpga/verify/trigger/ref_model.py	-	1730
@@ -34,7 +34,7 @@ wide	fpga/verify/model/verify.sh	-	1
 wide	fpga/verify/trigger/ref_model.py	-	2
 wide	toolchain/check/mcu_arch.sh	-	6
 wide	toolchain/flash/flashmap_test.py	-	6
-wide	toolchain/flash/hot_calls.py	-	8
+wide	toolchain/flash/hot_calls.py	-	7
 wide	toolchain/flash/stack_frames.sh	-	7
 exempt	mcu/testdata/drive.rs	allow	-	shared test helper: each crate uses its part
 exempt	mcu/testdata/garbage.rs	allow	-	shared test helper: each crate uses its part
