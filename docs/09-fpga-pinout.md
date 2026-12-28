@@ -291,7 +291,7 @@ The LCD pad order is the one used by `LCD_RGB` and the sync constants in `fpga/h
 Front-end bits are numbered with bit 0 = CH1 and bit 1 = CH2 in a two-channel field; the gain code has 3 bits per
 channel (CH1 bits 2:0, CH2 bits 5:3). Of these pins only the coupling of CH1 was checked on the board
 (HYPOTHESIS: the bit order of the others). `out0`, `out2` and `out26` are the display setup bus: clock, data (16-bit
-frames, MSB first) and select. A write to row 0xFC sends one frame to the display controller; the firmware does it at each start (docs/40,
+frames, MSB first) and select. A write to row 0xFC sends one frame to the display controller; the firmware does it at each start and image load (docs/40,
 section Display setup bus). That the lines lead to the display is measured on one scope, display type 1.
 
 ### Unused balls (7)

@@ -53,8 +53,10 @@ controller of the other display kinds: UNKNOWN.
 - bit 15 = 1: a read. The controller would drive the data line against out2, which is an output only. So nothing can be read back;
 - a word written while a frame runs: it is lost, and the running frame stays whole. There is no busy row; the writer keeps the distance.
 
-**What the firmware sends.** At every start, at least 100 ms after the FPGA is ready and before the backlight goes on, with at least
-5 ms from one word to the next. The kind comes from the identity area of the internal flash (`mcu/scope-core/src/display_id.rs`); the
+**What the firmware sends.** At every start and after every image load of the running firmware, at least 100 ms after the FPGA is ready
+and before the first page is drawn, with at least 5 ms from one word to the next. A new image holds the LCD-on pin low for a moment
+(docs/43); whether that resets the controller is UNKNOWN, so the words are sent again. After a restart of the main chip alone the backlight
+is still on from before: there they are sent under the light, with the values the controller already has. The kind comes from the identity area of the internal flash (`mcu/scope-core/src/display_id.rs`); the
 first mark that is there counts, in the order of this table.
 
 | Kind | The original firmware (READ) | This firmware |
@@ -67,7 +69,7 @@ first mark that is there counts, in the order of this table.
 
 One function of the firmware is the only writer of 0xFC. It refuses an address of 0x60 or more by itself, and writes nothing on an
 FPGA image with a `map_rev` below 4.3, which has no such row. No console command sends a frame; `STAT?` tells the kind and the number of
-frames written at this start.
+frames written after the last image load.
 
 The syncs fit the word 0x19E0 of the list, which sets both to active high (READ): docs/39, row "LCD pins".
 
