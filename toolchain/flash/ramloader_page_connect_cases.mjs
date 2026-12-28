@@ -358,10 +358,11 @@ function stepAfterTheCut(c) {
   return step.text;
 }
 
-// Presses Connect while `method` of the session answers with a refusal.
-async function refusedAt(method, rig, c) {
-  const right = RL.Session.prototype[method];
-  RL.Session.prototype[method] = () => Promise.reject(new RL.Refused(2, RL.KINDS.HELLO, 0));
+// Presses Connect while `method` of the session answers with a refusal, of the class that the link makes of `reason`.
+async function refusedAt(method, rig, c, reason = "BadPayload") {
+  const right = RL.Session.prototype[method], code = Number(Object.keys(RL.REASONS).find((key) => RL.REASONS[key] === reason));
+  const Kind = reason === "NeedHello" ? RL.SessionLost : RL.Refused;
+  RL.Session.prototype[method] = () => Promise.reject(new Kind(code, RL.KINDS.HELLO, 0));
   try { assert.equal((await rig.run(c.connect())).ok, false); } finally { RL.Session.prototype[method] = right; }
 }
 
@@ -425,4 +426,17 @@ test("controller boot: in the state that names the last way the error above keep
   assert.equal((await rig.run(c.connect())).ok, false);
   assert.equal(stepAfterTheCut(c), STILL_SILENT);
   assert.match(c.state.error.text, /^The loader does not answer within 3 s while connecting\.$/);
+});
+
+test("controller boot: a loader that refuses the HELLO has answered, so the step before the last way stands again", async () => {
+  for (const reason of ["WrongPhase", "NeedHello"]) {
+    const {rig, c} = await bootPage(5000, 30);
+    await unit.call({op: "model", set: {hang_after_commit: true}});
+    assert.equal((await rig.run(c.install())).ok, false);
+    assert.equal((await rig.run(c.connect())).ok, false);
+    assert.equal(stepAfterTheCut(c), STILL_SILENT);
+    await refusedAt("sayHello", rig, c, reason);
+    assert.equal(stepAfterTheCut(c), AFTER_THE_CUT, reason);
+    assert.equal(c.state.connectFailed, false);
+  }
 });

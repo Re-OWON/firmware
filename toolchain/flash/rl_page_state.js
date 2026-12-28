@@ -274,8 +274,8 @@ function singleFilesLine(s) {
 // The failure or its cause: Session.update makes a sentence of its own for a failure after the bootloader.
 const isOrCauseIs = (err, test) => [err, err && err.cause].some(test);
 const isLost = (err) => isOrCauseIs(err, (e) => e instanceof LinkLost || e instanceof SessionLost || e instanceof Interrupted);
-// The loader was silent; an Interrupted that was made of a refusal is an answer.
-const isNoAnswer = (err) => isOrCauseIs(err, (e) => e instanceof LinkLost || e instanceof SessionLost || (e instanceof Interrupted && e.noAnswer));
+// The loader was silent; a refusal of any kind, also inside an Interrupted, is an answer.
+const isNoAnswer = (err) => isOrCauseIs(err, (e) => e instanceof LinkLost || (e instanceof Interrupted && e.noAnswer));
 const isBatteryLow = (err) => isOrCauseIs(err, (e) => !!e && e.battery === "low");
 
 // What the page keeps of a unit whose link is gone.
@@ -305,7 +305,7 @@ const NOT_RESTARTED = (area, proven) => `The scope did not restart, because ${AR
    state: serialSupported, folderSupported, link (none|connected|lost; app|rescue: the open port is that program and not
    the loader; started: the loader runs, its port is not chosen yet), release (the release file: {name, length} or null; its
    loader is the pinned one), busy (null or the name of the running action), afterCommit
-   (COMMIT sent, STATUS not read yet), connectFailed (a Connect after that got no answer; false again once the loader or a starter answers), unwritten (what an install still owes after its bootloader: null, "app" = the app and maybe more,
+   (COMMIT sent, STATUS not read yet), connectFailed (a Connect after that got no answer; false again once the loader answers, also with a refusal, or a starter does), unwritten (what an install still owes after its bootloader: null, "app" = the app and maybe more,
    "rest" = other files), batteryLow (a write was refused for a low battery; until Install or the way back is pressed again), backup (none|saved|proven|stale), unfreeze, bootConfirmed, files {area: {name, length}} (what is still to write),
    unit, status, progress ({what, area, done, total}; what "loader": lines of the loader; "loader-wait": its port is waited for), message, error ({text, now, todo}), written (the areas of the last install), ended (the
    end sentence of an install or of the way back, or null), fileProblem (what is wrong with the chosen files, as far as the unit is known, or null),
@@ -478,7 +478,10 @@ class Controller {
   // HELLO to the loader on the open port, and what its unit is.
   async greetLoader() {
     this.session = new Session(this.port.transport, this.port, (e) => this.onProgress(e), this.date);
-    await this.session.connect();
+    try { await this.session.connect(); } catch (err) {
+      if (!isNoAnswer(err)) this.set({connectFailed: false});
+      throw err;
+    }
     if (this.state.afterCommit && this.pendingBoot) {          // the bootloader may be half written: that is looked at before anything else
       this.set({link: "connected", unit: describeUnit(this.session)});
       this.judge();
