@@ -3,7 +3,7 @@
 
 use crate::load::{Load, PACKET_BYTES, Port, Row, parse};
 use crate::tests::{Flash, zlib};
-use console::{Action, Console, RamLoadCmd, S1W_MAX};
+use console::{Action, Console, RAMLOADW_MAX, RamLoadCmd};
 use settings::loader_image::{CRC_AT, Header, LEN, LINK_ADDR, MAX_LEN};
 use std::{collections::VecDeque, format, string::String, vec, vec::Vec};
 
@@ -47,9 +47,9 @@ fn hex(bytes: &[u8]) -> String {
 /// The rows that bring `image`, as a PC sends them.
 pub(crate) fn rows(image: &[u8]) -> Vec<String> {
     let writes = image
-        .chunks(S1W_MAX)
+        .chunks(RAMLOADW_MAX)
         .enumerate()
-        .map(|(at, bytes)| format!("RAMLOADW {:x} {}", at * S1W_MAX, hex(bytes)));
+        .map(|(at, bytes)| format!("RAMLOADW {:x} {}", at * RAMLOADW_MAX, hex(bytes)));
     [format!("RAMLOAD {}", image.len())].into_iter().chain(writes).collect()
 }
 
@@ -128,7 +128,7 @@ fn by_console(line: &str) -> Fields {
     match console.feed(b'\n') {
         Action::RamLoad(RamLoadCmd::Begin { len }) => Some(("begin", len, vec![])),
         Action::RamLoad(RamLoadCmd::Write { off, data }) => {
-            Some(("write", off, data.decode(&mut [0; S1W_MAX]).to_vec()))
+            Some(("write", off, data.decode(&mut [0; RAMLOADW_MAX]).to_vec()))
         }
         Action::RamLoad(RamLoadCmd::Cancel) => Some(("cancel", 0, vec![])),
         Action::RamLoad(RamLoadCmd::Start) => Some(("start", 0, vec![])),
@@ -158,8 +158,8 @@ fn the_app_console_and_the_bootloader_read_every_row_the_same() {
         "RAMLOADW 100 00ffA5",
         "RAMLOADW 00000100 Ff",
         "RAMLOADW fFfFfFfF 0123456789abcdefABCDEF",
-        &format!("RAMLOADW 0 {}", bytes(S1W_MAX)),
-        &format!("RAMLOADW 12345678 {}", bytes(S1W_MAX)),
+        &format!("RAMLOADW 0 {}", bytes(RAMLOADW_MAX)),
+        &format!("RAMLOADW 12345678 {}", bytes(RAMLOADW_MAX)),
         "RAMLOADX",
         "RAMLOADGO",
     ];
@@ -194,7 +194,7 @@ fn the_app_console_and_the_bootloader_read_every_row_the_same() {
         "RAMLOADW 0x100 00",
         "RAMLOADW 10g 00",
         "RAMLOADW 000000100 00",
-        &format!("RAMLOADW 0 {}", bytes(S1W_MAX + 1)),
+        &format!("RAMLOADW 0 {}", bytes(RAMLOADW_MAX + 1)),
         "RAMLOADX ",
         "RAMLOADX 1",
         "RAMLOADGO ",
