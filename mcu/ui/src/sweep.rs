@@ -716,8 +716,9 @@ mod tests {
 
     /// Host model of the firmware sink (fw pass::screen `BandPush`): begin_sweep = glass::display
     /// `write_palette`; set_backlight = its `set_backlight`; push_while = glass::display
-    /// `begin_band` + fw `dma` `push_while`, whose `during` runs once after the push started and whose error returns before
-    /// it (`self.finish()?`); bus_fault = fw `dma` `fault_probe` (always a bus error).
+    /// `begin_band` + fw `dma` `push_while`, whose `during` runs once after the push started and
+    /// whose error returns before it (`self.finish()?`); bus_fault = fw `dma` `fault_probe` (always
+    /// a bus error).
     #[derive(Default)]
     struct Sink {
         begins: usize,
