@@ -96,9 +96,10 @@ def reowon(loader, *args, tool=None):
     return node(tool or pinned_tool(), "--port", loader.path, *args)
 
 
-def stopped(loader, at, signal_number, *args, tool=None):
-    """The one sentence of a run that gets a signal in its request `at` (kind name, how many of this kind): the loader has the request and
-    keeps the reply back. The run ends with exit 1 and leaves no part of a request in the loader, which answers nothing after this."""
+def stopped(loader, at, signal_number, *args, tool=None, lines=1):
+    """What a run tells, on `lines` lines, that gets a signal in its request `at` (kind name, how
+    many of this kind): the loader has the request and keeps the reply back. The run ends with exit
+    1 and leaves no part of a request in the loader, which answers nothing after this."""
     def on_reply(kind, frame, count):
         if (kind, count) != at:
             return frame
@@ -111,7 +112,7 @@ def stopped(loader, at, signal_number, *args, tool=None):
             _, told = run.communicate(timeout=NODE_SECONDS)
         finally:
             run.kill()
-    assert run.returncode == 1 and told.count("\n") == 1, (run.returncode, told)
+    assert run.returncode == 1 and told.count("\n") == lines, (run.returncode, told)
     while select.select([loader.master], [], [], 0)[0]:
         time.sleep(0.01)
     loader.stop.set()

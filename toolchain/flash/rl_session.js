@@ -4,7 +4,7 @@
 const RLSession = ((wire) => {
 const {
   WIRE, AREAS, ACCESS, REASONS, DEADLINE, TOOL, AREA_NAMES, EMPTY, crc32, hex8, toHex, sha256Hex, concat, pack, view,
-  reasonOf, Failure, LinkLost, Refused, SessionLost, Interrupted, BootWritten, replyDeadlineS, commitDeadlineS,
+  reasonOf, Failure, LinkLost, Refused, SessionLost, Interrupted, BootWritten, replyDeadlineS, commitDeadlineS, ORIGINAL_FLAG, ORIGINAL_BOOT_UNITS,
   UNKNOWN_AFTER_COMMIT, noAnswerAfterCommit, RUN_AGAIN, Link,
 } = wire;
 
@@ -140,7 +140,7 @@ class Session {
     return this.hello;
   }
 
-  ask(kindName, payload = EMPTY, size = {}) { return this.link.ask(kindName, payload, replyDeadlineS(size.length || 0, size.unitBytes || 0)); }
+  ask(kindName, payload = EMPTY, size = {}) { return this.link.ask(kindName, payload, replyDeadlineS(size.length || 0, size.unitBytes || 0, size.units)); }
 
   // Open the port again, say HELLO, and present the backup proof again (the loader starts a session at HELLO).
   async reconnect(goOn = GO_ON) {
@@ -218,9 +218,11 @@ class Session {
     for (;;) {
       const piece = data.subarray(offset, offset + WIRE.PIECE_BYTES), end = offset + piece.length;
       const mayErase = command === "WRITE" ? row.unitBytes : 0;       // any WRITE piece may carry an erase (replyDeadlineS)
+      const size = mayErase && area === "boot" && flags & ORIGINAL_FLAG ? {length: total, unitBytes: mayErase, units: ORIGINAL_BOOT_UNITS}
+        : {length: end === total ? total : 0, unitBytes: mayErase};
       const payload = concat(pack("BBIIII", AREAS[area], flags, start, offset, total, crc), piece);
       let reply;
-      try { reply = await this.ask(command, payload, {length: end === total ? total : 0, unitBytes: mayErase}); } catch (err) {
+      try { reply = await this.ask(command, payload, size); } catch (err) {
         if (!(err instanceof Refused) || REASONS[err.reason] !== "BadOffset" || resyncs >= 3 || !(err.detail < total)) throw err;
         resyncs += 1; offset = err.detail;
         continue;

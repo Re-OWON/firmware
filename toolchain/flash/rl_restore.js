@@ -2,10 +2,9 @@
 /* The way back to the original firmware (ramloader/README.md "Way back"): the three streams out of the backup taken before the first
    install, what is refused before the first of them, and what a stop or a fault leaves. Loaded after rl_session.js, in the same two ways. */
 const RLRestore = ((wire, core) => {
-const {REASONS, crc32, hex8, view, Failure, Refused} = wire;
+const {REASONS, crc32, hex8, view, Failure, Refused, ORIGINAL_FLAG} = wire;
 const {AREA_LABEL, RAM, FPGA_HEADER_BYTES, UNKNOWN_FLASH, isOwnFpgaImage, unfinishedAreas, STARTS_WITHOUT, TOLD_BY_CALLER, wholeBackup, verifyBackup} = core;
 
-const ORIGINAL_FLAG = 2;                                  // ramloader/src/protocol/request.rs ORIGINAL: on every CHECK and WRITE piece
 /* Offsets in internal.bin. codeBytes, codeCrc: ramloader/src/formats.rs ORIGINAL_CODE_BYTES, ORIGINAL_CODE_CRC; appAt: app_start.rs
    ORIGINAL_APP_BASE; recordAt: layout.rs RECORD, the 16 bytes the loader erases and does not write. */
 const ORIGINAL = {codeBytes: 0x8004, codeCrc: 0xD859BAE6, appAt: 0xC800, recordAt: 0x7CFF0, recordBytes: 16};

@@ -290,7 +290,7 @@ What a power cut leaves:
 | stream 3, from the second erase of page 0 until its reset vector is written (1 erase and at most 512 words) | nothing |
 | after stream 3 | the original bootloader |
 
-In the two spans without a start the unit needs the loader started again (the same three streams); they are the
+In the two spans without a start nothing starts the loader: the unit needs an SWD probe (docs/17, window W1); they are the
 two spans of a COMMIT.
 
 **phase** (STATUS): 0 idle, 1 a CHECK or BOOT stream is open, 2 a CHECK passed, 3 a WRITE is running, 4 the BOOT

@@ -39,16 +39,23 @@ const BOOT_UNFINISHED = "The bootloader on the scope is not finished: write the 
 const BOOT_UNFINISHED_NOW = "The bootloader on the scope is not the file's, it may be half written: do not switch the scope off.";
 const BOOT_CUT = "A scope that is switched off now may then not start. Keep it on USB power and leave this page open: it checks the bootloader at the " +
   "next Connect.";
-// The link was lost behind the confirmation of the bootloader, and a Connect after that got no answer either.
+const WHEN_CUT = 'see "When something is cut" in INSTALL.md.';
+/* The link was lost behind the confirmation of the bootloader, or while the way back wrote its bootloader, and a Connect after that got no
+   answer either. `again`: what the user does once the scope answers. */
 const STILL_SILENT = {
-  step: "The loader still does not answer. Unplug the USB cable, plug it in again and press Connect. If that fails too, the loader has stopped: hold the power " +
-    "key for two seconds to switch the scope off, switch it on, then press Connect and install again. If the screen then stays dark and the PC shows no " +
-    'port, see "When something is cut" in INSTALL.md.',
+  step: (again) => "The loader still does not answer. Unplug the USB cable, plug it in again and press Connect. If that fails too, the loader has stopped: hold the power " +
+    "key for two seconds to switch the scope off, switch it on, then press Connect and " +
+    `${again}. If the screen then stays dark and the PC shows no port, ${WHEN_CUT}`,
   heading: "The loader does not answer.",
   warning: "A scope that is switched off with a half-written bootloader may not start again. Switch it off only when the second Connect fails too.",
   now: "The loader may have stopped; the bootloader may be half written.",
 };
-const stillSilent = (s) => s.afterCommit && s.link === "lost" && s.connectFailed;
+/* A way back that is begun, with its state not read: the bootloader may be half written (restore.bootBegun), or the way back did not reach it.
+   A confirmed bootloader of an install (afterCommit) has its own sentences. */
+const wayBackUnread = (s) => s.restore.begun && !s.flash && !s.afterCommit;
+const wayBackInBoot = (s) => wayBackUnread(s) && s.restore.bootBegun;
+const wayBackBeforeBoot = (s) => wayBackUnread(s) && !s.restore.bootBegun;
+const stillSilent = (s) => (s.afterCommit || wayBackInBoot(s)) && s.link === "lost" && s.connectFailed;
 const ORIGINAL_FIRMWARE = "This scope has the original firmware. The first install writes the bootloader and the firmware together.";
 const NO_FIRMWARE = `The scope has the Re:OWON bootloader but no complete firmware: ${switchOffClause("app")}.`;
 const NO_APP_CHOSEN = "The scope has no complete firmware: choose the release file REOWON.UPP in step 1.";
@@ -68,9 +75,13 @@ const EITHER_AGAIN = "take a new backup into another folder, then press Install 
 const EITHER_BACKUP = "Take a new backup into another folder.";
 const EITHER_CHOOSE = "Choose the release file REOWON.UPP in step 1, or the folder of the original backup in step 4.";
 const BOOT_NOT_WHOLE = "The bootloader on the scope is not finished: do not switch the scope off.";
-const RESTORE_LINK_LOST = "Check the cable, then press Connect and choose the scope again.";
+const RESTORE_LINK_LOST = `Check the cable, wait a minute, then press Connect and choose the scope again. If the PC shows no port of the scope, ${WHEN_CUT}`;
+const RESTORE_LOST_BEFORE_BOOT = "The bootloader was not changed. Check the cable, then press Connect and choose the scope again; if the loader does not answer, " +
+  "switch the scope off and on and start the loader again.";
 const RESTORE_NOT_READ = "The page does not know what the scope holds until the loader answers again. The bootloader may be half written, and a scope that " +
   "is switched off now may then not start. Keep it on USB power and leave this page open.";
+const RESTORE_NOT_READ_BEFORE_BOOT = "The page does not know what the scope holds until the loader answers again. The bootloader was not changed, so the scope " +
+  "may be switched off; its firmware may then not start.";
 const RESTORE_RUNNING = "The original firmware is being written: leaving now, or unplugging the scope, can leave it unable to start.";
 const RESTORE_NEXT = {
   backup: "Take a new backup into another folder, then press Write the original firmware: the rest is written.",
@@ -81,7 +92,7 @@ const RESTORE_NEXT = {
 // What the flash holds as it was read last (`s.flash`): a part of a firmware; then also a bootloader that may not start.
 const partOnly = (s) => !!s.flash && s.flash.boot !== "unknown" && wholeFirmware(s.flash) === null;
 const bootNotWhole = (s) => partOnly(s) && s.flash.boot === "none";
-const wayBackNow = (s) => s.flash ? s.flash.sentence : stateNotRead();
+const wayBackNow = (s) => s.flash ? s.flash.sentence : wayBackBeforeBoot(s) ? "The state of the scope was not read; the bootloader was not changed." : stateNotRead();
 // Why the loader does not answer on this link, for the actions that need it.
 const OFFLINE = {none: NOT_CONNECTED, lost: LINK_LOST, app: START_FIRST, rescue: START_FIRST, original: START_FIRST, started: CHOOSE_AGAIN};
 // The chosen files that are not of the release file.
@@ -137,21 +148,22 @@ function leaveWarning(s) {
     return "The bootloader is being written: leaving now, or unplugging the scope, can leave it unable to start.";
   }
   if (installs && !bootNotWhole(s)) return "A write is running: leaving now, or unplugging the scope, leaves an area of the flash unfinished.";
-  if (s.restore.begun) return s.flash ? s.flash.sentence : RESTORE_NOT_READ;
+  if (stillSilent(s)) return STILL_SILENT.warning;
+  if (s.restore.begun) return s.flash ? s.flash.sentence : wayBackBeforeBoot(s) ? RESTORE_NOT_READ_BEFORE_BOOT : RESTORE_NOT_READ;
   if (bootNotWhole(s)) return s.flash.sentence;
   if (s.unwritten === "app") return NO_FIRMWARE;
   return null;
 }
 
 /* The heading above leaveWarning(s): it tells to keep the scope on only where that sentence does not say that it may be switched off. Of the
-   running steps only the two that write the flash need the scope on by themselves. With the way back cut and the state not read, or the link gone after
+   running steps only the two that write the flash need the scope on by themselves. With the way back cut in its bootloader and the state not read, or the link gone after
    the confirmation of the bootloader, the user may have to replug the cable: there it forbids only switching off, and not even that once a Connect got no answer. */
 function leaveHeading(s) {
   const writes = s.busy === "install" || s.busy === "restore";
-  const wayBackCut = s.restore.begun && !s.flash && !s.afterCommit, bootCut = s.afterCommit && s.link !== "connected";
+  const bootCut = s.afterCommit && s.link !== "connected";
   if (!writes && stillSilent(s)) return STILL_SILENT.heading;
-  if (!writes && (wayBackCut || bootCut)) return "Do not switch the scope off.";
-  const mayGoOff = !writes && !s.afterCommit && (s.restore.begun ? !!s.flash && s.flash.boot === "ours" : !bootNotWhole(s) && s.unwritten === "app");
+  if (!writes && (wayBackInBoot(s) || bootCut)) return "Do not switch the scope off.";
+  const mayGoOff = !writes && !s.afterCommit && (s.restore.begun ? wayBackBeforeBoot(s) || (!!s.flash && s.flash.boot === "ours") : !bootNotWhole(s) && s.unwritten === "app");
   return mayGoOff ? "The firmware on the scope is not complete." : "Do not unplug the scope and do not close this page.";
 }
 
@@ -171,13 +183,15 @@ function starterStep(s) {
     ["chooseRelease", `${runs} Choose the release file REOWON.UPP, then press Start the loader.`];
 }
 
-// The next thing while the way back is begun and not ended. A state that was not read may be a bootloader that is half written.
+// The next thing while the way back is begun and not ended. A state that was not read may be a bootloader that is half written,
+// unless the way back did not reach the bootloader.
 function restoreStep(s) {
-  let prefix = !s.flash || s.flash.boot !== "ours" ? "The way back is not finished: do not switch the scope off." : "The way back is not finished.";
+  const bootWhole = s.flash ? s.flash.boot === "ours" : wayBackBeforeBoot(s);
+  let prefix = !bootWhole ? "The way back is not finished: do not switch the scope off." : "The way back is not finished.";
   const step = (id, text) => ({id, text: `${prefix} ${text}`});
   if (s.link in STARTER_RUNS) return step(...starterStep(s));
   if (s.link === "started") return step("connect", CHOOSE_AGAIN);
-  if (s.link !== "connected") return step("connect", RESTORE_LINK_LOST);
+  if (s.link !== "connected") return step("connect", wayBackBeforeBoot(s) ? RESTORE_LOST_BEFORE_BOOT : RESTORE_LINK_LOST);
   if (s.batteryLow) prefix += ` ${CHARGE_FIRST}`;
   if (s.backup !== "proven") return step("restoreBackup", RESTORE_NEXT.backup);
   return s.restore.confirmed ? step("restore", RESTORE_NEXT.press) : step("restoreConfirm", RESTORE_NEXT.confirm);
@@ -225,10 +239,10 @@ function nextStep(s) {
   const step = (id, text) => ({id, text});
   if (!s.serialSupported) return step("unsupported", NO_SERIAL);
   if (s.busy) return step("wait", `Wait: the page is ${BUSY_TEXT[s.busy]}.`);
-  if (stillSilent(s)) return step("connect", STILL_SILENT.step);
+  if (stillSilent(s)) return step("connect", STILL_SILENT.step(s.afterCommit ? "install again" : "write the original firmware again"));
   if (s.afterCommit && s.link === "lost") {
     return step("connect", "The link was lost while the bootloader was being written. Do not switch the scope off. Check the cable, give the scope five minutes, " +
-      "then press Connect: the page then checks the bootloader.");
+      `then press Connect: the page then checks the bootloader. If the PC shows no port of the scope, ${WHEN_CUT}`);
   }
   if (s.restore.begun) return restoreStep(s);
   if (s.ended && !Object.keys(s.files).length) return step(s.unwritten ? "chooseFiles" : "done", s.ended);
@@ -305,12 +319,13 @@ const NOT_RESTARTED = (area, proven) => `The scope did not restart, because ${AR
    state: serialSupported, folderSupported, link (none|connected|lost; app|rescue: the open port is that program and not
    the loader; started: the loader runs, its port is not chosen yet), release (the release file: {name, length} or null; its
    loader is the pinned one), busy (null or the name of the running action), afterCommit
-   (COMMIT sent, STATUS not read yet), connectFailed (a Connect after that got no answer; false again once the loader answers, also with a refusal, or a starter does), unwritten (what an install still owes after its bootloader: null, "app" = the app and maybe more,
+   (COMMIT sent, STATUS not read yet), connectFailed (a Connect after that, or after a way back that was cut in its bootloader, got no answer; false again once the loader answers, also with a refusal, or a starter does), unwritten (what an install still owes after its bootloader: null, "app" = the app and maybe more,
    "rest" = other files), batteryLow (a write was refused for a low battery; until Install or the way back is pressed again), backup (none|saved|proven|stale), unfreeze, bootConfirmed, files {area: {name, length}} (what is still to write),
    unit, status, progress ({what, area, done, total}; what "loader": lines of the loader; "loader-wait": its port is waited for), message, error ({text, now, todo}), written (the areas of the last install), ended (the
    end sentence of an install or of the way back, or null), fileProblem (what is wrong with the chosen files, as far as the unit is known, or null),
    restore (the way back: original = {name} of the chosen original backup or null, confirmed = its risk is confirmed, begun = one
-   stopped behind its first request and the scope is not known to be whole since), flash (what readUnitState read last, or null: not read). */
+   stopped behind its first request and the scope is not known to be whole since,
+      bootBegun = the bootloader may not be ours: a way back began to write it since the flash was read, or the flash read so), flash (what readUnitState read last, or null: not read). */
 class Controller {
   constructor({serial, clock, folderSupported, download, onChange = () => {}, date = isoDate, pin = null}) {
     this.serial = serial; this.clock = clock; this.pin = pin; this.download = download; this.onChange = onChange; this.date = date;
@@ -323,7 +338,7 @@ class Controller {
     this.original = this.present = null;
     this.state = {serialSupported: !!serial, folderSupported: !!folderSupported, link: "none", release: null, busy: null, afterCommit: false, connectFailed: false, unwritten: null, batteryLow: false, backup: "none",
       unfreeze: false, bootConfirmed: false, files: {}, unit: null, status: null, progress: null, message: null, error: null,
-      written: [], ended: null, fileProblem: null, restore: {original: null, confirmed: false, begun: false}, flash: null};
+      written: [], ended: null, fileProblem: null, restore: {original: null, confirmed: false, begun: false, bootBegun: false}, flash: null};
   }
 
   set(patch) {
@@ -352,7 +367,7 @@ class Controller {
       const opening = ["connect", "startLoader"].includes(action) && this.state.link !== "connected";
       const lost = isLost(err) || (!opening && !(await this.readUnitAgain()));
       if (lost || opening) await this.closePort();
-      if (action === "connect" && this.state.afterCommit && isNoAnswer(err)) after.connectFailed = true;
+      if (action === "connect" && (this.state.afterCommit || wayBackInBoot(this.state)) && isNoAnswer(err)) after.connectFailed = true;
       if (lost) Object.assign(after, AFTER_LINK_LOST);
       else if (action === "install" && partOnly(this.state)) await ignoringErrors(() => this.readFlash());
       const told = action === "restore" && this.state.flash && wholeFirmware(this.state.flash) === "ours" ? {now: NOTHING_WRITTEN} : {};
@@ -432,6 +447,8 @@ class Controller {
   }
 
   onProgress(e) {
+    // the first piece that writes the bootloader is the next request
+    if (this.state.busy === "restore" && e.what === "check" && e.area === "boot" && e.done === e.total) this.setRestore({bootBegun: true});
     if (e.what === "commit-sent") {
       this.pendingBoot = this.bootTry;
       this.set({afterCommit: true, progress: {what: "commit", area: "boot", done: 0, total: 0, deadlineS: e.deadlineS}});
@@ -505,7 +522,7 @@ class Controller {
   async readFlash() {
     const {begun} = this.state.restore;
     this.set({flash: await readUnitState(this.session, begun ? RESTORE_AGAIN : EITHER_AGAIN), unit: describeUnit(this.session)});
-    if (begun && wholeFirmware(this.state.flash)) this.setRestore({begun: false});
+    this.setRestore({bootBegun: this.state.flash.boot !== "ours", ...(begun && wholeFirmware(this.state.flash) ? {begun: false} : {})});
   }
 
   // The app or the rescue on the open port starts the loader of the release file. The browser gives the loader's new port without a click only if
