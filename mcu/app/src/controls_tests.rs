@@ -729,11 +729,11 @@ fn trigger_level_stays_on_screen() {
 fn chord_routing() {
     assert_eq!(
         chord(Focus::Channel(ChannelId::Ch2), ChordKey::UpDown),
-        Chord::PosCentre(scope_core::channel::ChannelId::Ch2)
+        Some(Chord::PosCentre(scope_core::channel::ChannelId::Ch2))
     );
     assert_eq!(
         chord(Focus::Channel(ChannelId::Ch1), ChordKey::UpDown),
-        Chord::PosCentre(scope_core::channel::ChannelId::Ch1)
+        Some(Chord::PosCentre(scope_core::channel::ChannelId::Ch1))
     );
     for f in [
         Focus::Channel(ChannelId::Ch1),
@@ -742,21 +742,21 @@ fn chord_routing() {
         Focus::Trigger,
         Focus::Cursor,
     ] {
-        assert_eq!(chord(f, ChordKey::LeftRight), Chord::HorCentre, "Left+Right in {f:?}");
+        assert_eq!(chord(f, ChordKey::LeftRight), Some(Chord::HorCentre), "Left+Right in {f:?}");
     }
     // Chords: Cursor Up+Down = the lines to the centre, FFT Up+Down = reference to default,
     // FFT Left+Right = start to 0 Hz
-    assert_eq!(chord(Focus::Cursor, ChordKey::UpDown), Chord::CursorCentre);
-    assert_eq!(chord(Focus::Fft, ChordKey::UpDown), Chord::FftRefDefault);
-    assert_eq!(chord(Focus::Fft, ChordKey::LeftRight), Chord::FftStartZero);
-    assert_eq!(chord(Focus::Horizontal, ChordKey::UpDown), Chord::None);
+    assert_eq!(chord(Focus::Cursor, ChordKey::UpDown), Some(Chord::CursorCentre));
+    assert_eq!(chord(Focus::Fft, ChordKey::UpDown), Some(Chord::FftRefDefault));
+    assert_eq!(chord(Focus::Fft, ChordKey::LeftRight), Some(Chord::FftStartZero));
+    assert_eq!(chord(Focus::Horizontal, ChordKey::UpDown), None);
 }
 
 #[test]
 fn up_down_in_trigger_focus_is_trig_centre() {
     assert_eq!(
         chord(Focus::Trigger, ChordKey::UpDown),
-        Chord::TrigCentre,
+        Some(Chord::TrigCentre),
         "Up+Down in Trigger focus = TrigCentre"
     );
 }
