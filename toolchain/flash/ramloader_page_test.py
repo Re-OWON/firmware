@@ -22,7 +22,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, "..", "package"))
 import flashmap  # noqa: E402
-import package as packer  # noqa: E402
+import update_file as packer  # noqa: E402
 import ramloader as R  # noqa: E402
 import ramloader_header as H  # noqa: E402
 import ramloader_pin as P  # noqa: E402
@@ -87,7 +87,7 @@ def upp_cases():
 
 
 def oracle(pin):
-    """Every constant the page repeats, from its owner (ramloader_wire.py, ramloader.py, package.py), and samples of the functions."""
+    """Every constant the page repeats, from its owner (ramloader_wire.py, ramloader.py, update_file.py), and samples of the functions."""
     wire = {name: getattr(W, name) for name in ("HEADER_LEN", "MAX_PAYLOAD", "CRC_LEN", "PROTOCOL", "REPLY_FLAG", "ERROR_KIND", "IDLE_S", "TICK_S",
                                                  "SILENCE_S", "PIECE_BYTES", "CHUNK_HEADER", "READ_BYTES", "UNFREEZE")}
     deadline = {name: getattr(W, name) for name in ("BASE_S", "SCAN_BYTES_PER_S", "UNIT_TRY_S", "UNIT_TRY_S_PER_64K", "UNIT_TRIES")}

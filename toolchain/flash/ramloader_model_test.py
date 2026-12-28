@@ -11,7 +11,6 @@ import tempfile
 import zlib
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import battery  # noqa: E402
 import flashmap  # noqa: E402
 import ramloader as R  # noqa: E402
 import ramloader_model as M  # noqa: E402
@@ -83,7 +82,7 @@ def loader_values():
 
 def model_values():
     unit = M.Unit.real()
-    owners = {"FLOOR_MV": battery.FLASH_FLOOR, "SPI1_SIZE": len(unit.memory["spi1"])}
+    owners = {"SPI1_SIZE": len(unit.memory["spi1"])}
     owners |= {name: getattr(flashmap, name) for name in ("FLASH_BASE", "APP_BASE", "BOOTLOADER_MAX", "ORIGINAL_APP_BASE")}
     owners |= {name: getattr(M, name) for name in loader_values() if hasattr(M, name)}
     return owners | {"area " + name: (*row[3:], row[2]) for name, row in unit.areas.items()}
