@@ -881,20 +881,20 @@ mod tests {
         };
         assert_eq!(
             text(setup3(&c)),
-            "%SETUP3 0  0  8 a  b \\ c 5 ab\"\"c 28 0 0 ff 0 ff 0 0 0 0 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0\r\n"
+            "%SETUP3 0  0  8 a  b \\ c 5 ab\"\"c 28 0 0 ff 0 ff 0 0 0 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0\r\n"
         );
         let c =
             Setup3 { item_note: Some((1, &format!("{}\"{}", "a".repeat(31), "b"))), ..n_setup() };
         assert_eq!(
             text(setup3(&c)),
-            "%SETUP3 0  0  0  21 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"b 20 0 0 ff 0 ff 0 0 0 0 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0\r\n"
+            "%SETUP3 0  0  0  21 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"b 20 0 0 ff 0 ff 0 0 0 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0\r\n"
         );
         // a control character never breaks the record line (sent as `?`, Rec::text)
         let c =
             Setup3 { item_note: Some((1, "a\r\nb\tc")), note: Some((false, "x\ny")), ..n_setup() };
         assert_eq!(
             text(setup3(&c)),
-            "%SETUP3 0  0  3 x?y 6 a??b?c 28 0 0 ff 0 ff 0 0 0 0 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0\r\n"
+            "%SETUP3 0  0  3 x?y 6 a??b?c 28 0 0 ff 0 ff 0 0 0 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0\r\n"
         );
     }
 
