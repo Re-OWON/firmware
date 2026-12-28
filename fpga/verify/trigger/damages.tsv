@@ -190,6 +190,8 @@ trigger.py	event & ~level_wrong	event	ref	group 24
 # rows of tb_trigger.v; the two of variant block need its holdoff row of 2^20 clocks
 # auto: no forced event while the source channel is off
 trigger.py	tick & ~(source_on & waiting)	tick & source_on & ~waiting	block_short	auto seg 0
+# auto: the timeout counts for a source channel that is off too
+trigger.py	tick & ~(source_on & waiting)	tick & ~waiting	block_short	source off within the timeout
 # auto: an event is forced at once, without a wait for the timeout or a tick
 trigger.py	tick & ~(source_on & waiting)	Const(1)	block_short	auto seg 1 (edges)
 # auto: every edge restarts the timeout, not only an event of the selected type
