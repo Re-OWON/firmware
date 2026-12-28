@@ -7,22 +7,22 @@ import {plain, test, same, UPP_GOOD, fileOf, unreadable, controllerOn, ok, block
   newUnit, ORACLE} from "./ramloader_page_harness.mjs";
 
 test("controller: an update file brings its app and its image, a file of its own for the same area is refused (both given), either order", async () => {
-  const {c} = await connectedPage(), upp = UPP_GOOD(), own = fileOf("own.bin", blob(500, 52));
+  const {rig, c} = await connectedPage(), upp = UPP_GOOD(), own = fileOf("own.bin", blob(500, 52));
   ok(await c.chooseUpdateFile(fileOf("REOWON.UPP", upp)));
   assert.deepEqual(c.state.upp, {name: "REOWON.UPP", areas: ["app", "fpga_a"]});
   assert.deepEqual(Object.keys(c.state.files), ["app", "fpga_a"]);
-  const refused = await c.chooseFile("app", own);
+  const refused = await rig.run(c.chooseFile("app", own));
   assert.equal(refused.ok, false);
   for (const word of ["REOWON.UPP", "own.bin", "both given for the app"]) assert.ok(refused.text.includes(word), refused.text);
   plain(refused.text);
   assert.ok(c.state.error.text === refused.text);
-  assert.equal((await c.chooseFile("fpga_a", own)).ok, false);
+  assert.equal((await rig.run(c.chooseFile("fpga_a", own))).ok, false);
   ok(await c.chooseFile("drive", own));
   ok(c.removeFile("app"));
   assert.deepEqual([c.state.upp, c.state.files.drive.name], [null, "own.bin"]);
   assert.deepEqual(Object.keys(c.state.files), ["drive"]);
   ok(await c.chooseFile("app", own));
-  const second = await c.chooseUpdateFile(fileOf("REOWON.UPP", upp));
+  const second = await rig.run(c.chooseUpdateFile(fileOf("REOWON.UPP", upp)));
   assert.equal(second.ok, false);
   assert.ok(second.text.includes("both given for the app"));
   assert.equal(c.state.files.app.name, "own.bin");
@@ -34,24 +34,24 @@ test("controller: an update file brings its app and its image, a file of its own
 });
 
 test("controller: an unreadable file, a file that is no update file, a damaged update file and a read-only area are refused with one sentence and nothing chosen", async () => {
-  const {c} = await connectedPage();
-  let r = await c.chooseFile("app", unreadable("gone.bin"));
+  const {rig, c} = await connectedPage();
+  let r = await rig.run(c.chooseFile("app", unreadable("gone.bin")));
   assert.equal(r.ok, false);
   assert.ok(r.text.includes("gone.bin cannot be read") && r.text.includes("could not be read"), r.text);
   plain(r.text);
   assert.equal(c.state.busy, null);
-  r = await c.chooseUpdateFile(unreadable("gone.upp"));
+  r = await rig.run(c.chooseUpdateFile(unreadable("gone.upp")));
   assert.ok(r.text.includes("gone.upp cannot be read"));
-  r = await c.chooseUpdateFile(fileOf("plain.bin", blob(100, 53)));
+  r = await rig.run(c.chooseUpdateFile(fileOf("plain.bin", blob(100, 53))));
   assert.ok(r.text.includes("plain.bin is no update file"), r.text);
   const damaged = Uint8Array.from(UPP_GOOD()); damaged[damaged.length - 1] ^= 1;
-  r = await c.chooseUpdateFile(fileOf("bad.upp", damaged));
+  r = await rig.run(c.chooseUpdateFile(fileOf("bad.upp", damaged)));
   assert.ok(r.text.includes("no good update file (the checksum of an image is wrong)") && plain(r.text));
-  r = await c.chooseFile("app", fileOf("bad.upp", damaged));
+  r = await rig.run(c.chooseFile("app", fileOf("bad.upp", damaged)));
   assert.ok(r.text.includes("no good update file"));
-  r = await c.chooseFile("internal", fileOf("i.bin", blob(10)));
+  r = await rig.run(c.chooseFile("internal", fileOf("i.bin", blob(10))));
   assert.ok(r.text.includes("the internal flash") && r.text.includes("read only") && plain(r.text));
-  r = await c.chooseFile("boot", fileOf("REOWON.UPP", UPP_GOOD()));
+  r = await rig.run(c.chooseFile("boot", fileOf("REOWON.UPP", UPP_GOOD())));
   assert.ok(r.text.includes("nothing for the bootloader"), r.text);
   assert.deepEqual([c.state.files, c.state.upp], [{}, null]);
 });

@@ -262,6 +262,10 @@ function singleFilesLine(s) {
 // A lost link, also as the cause of the sentence that Session.update makes for a failure after the bootloader.
 const isLost = (err) => [err, err && err.cause].some((e) => e instanceof LinkLost || e instanceof SessionLost || e instanceof Interrupted);
 
+// What the page keeps of a unit whose link is gone.
+const AFTER_LINK_LOST = {link: "lost", backup: "none", unit: null};
+
+// `batteryMv` is the reading of HELLO; the page replaces it by each later reading (showStatus).
 function describeUnit(session) {
   const {hello} = session;
   return {version: hello.version, batteryMv: hello.batteryMv, chipId: hex8(hello.chipId), layout: session.layout(), unfinished: hello.unfinishedNames(),
@@ -315,12 +319,28 @@ class Controller {
     const after = action === "install" ? {bootConfirmed: false} : {};
     try { await step(); } catch (err) {
       const opening = ["connect", "startLoader"].includes(action) && this.state.link !== "connected";
-      if (isLost(err) || opening) await this.closePort();
+      const lost = isLost(err) || (!opening && !(await this.readBatteryAgain()));
+      if (lost || opening) await this.closePort();
+      if (lost) Object.assign(after, AFTER_LINK_LOST);
       return action === "startLoader" && opening ? this.startFailed(err) : this.failed(err, after);
     }
     this.set({busy: null, ...after});
     return {ok: true};
   }
+
+  /* After a failure on an open link: the loader may have refused because of a battery reading that is newer than the one shown. An error
+     here is not told, the user needs the first one. False: the link was lost. */
+  async readBatteryAgain() {
+    if (!this.session) return true;                   // the app or the rescue is on the port: no loader to ask
+    try { this.showStatus(await this.session.status()); } catch (err) {
+      this.showStatus(null);
+      return !isLost(err);
+    }
+    return true;
+  }
+
+  // `status`: a reply to STATUS, or null when it did not come: no battery value is shown then.
+  showStatus(status) { this.set({status, unit: {...this.state.unit, batteryMv: status && status.batteryMv}}); }
 
   // A change of the choice only (no unit involved): the same gates, no busy.
   change(action, step) {
@@ -332,7 +352,7 @@ class Controller {
   // `after`: what the failed step leaves in the state; `told`: its own sentences for the error panel.
   failed(err, after = {}, told = {}) {
     const patch = {busy: null};
-    if (isLost(err)) Object.assign(patch, {link: "lost", backup: "none", unit: null});
+    if (isLost(err)) Object.assign(patch, AFTER_LINK_LOST);
     if (err instanceof Refused) patch.afterCommit = this.afterBefore;       // refused: this step started no write of the bootloader
     if (err instanceof FirmwareMissing) patch.unwritten = err.area === "app" ? "app" : "rest";
     const text = err instanceof Failure ? err.message : `The page met a fault it does not know (${reasonOf(err)}).`;
@@ -395,7 +415,7 @@ class Controller {
     const file = this.state.files.boot;
     if (file && file.name === name && file.length === length) this.dropFile("boot");
     this.pendingBoot = null; this.afterBefore = false;
-    this.set({afterCommit: false, unit: describeUnit(this.session), files: {...this.state.files},
+    this.set({afterCommit: false, unit: {...describeUnit(this.session), batteryMv: this.state.unit.batteryMv}, files: {...this.state.files},
       unwritten: withApp ? "app" : Object.keys(this.state.files).length ? "rest" : null});
   }
 
@@ -452,8 +472,7 @@ class Controller {
   readState() {
     return this.act("readState", async () => {
       if (this.state.afterCommit && this.pendingBoot) return this.recoverBoot();
-      const status = await this.session.status();
-      this.set({status});
+      this.showStatus(await this.session.status());
     });
   }
 

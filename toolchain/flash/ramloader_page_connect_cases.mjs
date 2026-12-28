@@ -326,7 +326,7 @@ test("controller: connecting reads the state of the unit; no port offered is one
   assert.equal(c.state.error.now, "The page is not connected to the scope and no step is running.");
   rig.serial.offered = true;
   ok(await rig.run(c.connect()));
-  assert.equal((await c.chooseFile("app", unreadable("gone.bin"))).ok, false);
+  assert.equal((await rig.run(c.chooseFile("app", unreadable("gone.bin")))).ok, false);
   assert.equal(c.state.error.now, "The scope is still connected and no step is running.");
   ok(await rig.run(c.readState()));
   assert.equal(c.state.link, "connected");
