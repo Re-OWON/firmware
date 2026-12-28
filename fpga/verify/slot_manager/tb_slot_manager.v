@@ -10,7 +10,8 @@
 `timescale 1ns/1ps
 
 module rows(input clk, output reg finished, output integer ok, output integer bad);
-  reg restart = 0, end_record = 0; reg [2:0] n = 1; reg [1:0] want = 0;       // want[0] = XY, want[1] = host; both NEXT
+  // want[0] = XY, want[1] = host; both NEXT
+  reg restart = 0, end_record = 0; reg [2:0] n = 1; reg [1:0] want = 0;
   wire start, drop, finish, stop, stopped, done_any, record_done; wire [1:0] done;
   wire [3:0] ring, rd_ring; wire [4:0] mode, seg_count; wire [49:0] rd_extent; wire [56:0] record, record_h; wire [39:0] seg_time;
   // the writer: a record has an element at once and ends when the row says so. Its information is
@@ -41,7 +42,8 @@ module rows(input clk, output reg finished, output integer ok, output integer ba
     .progress__ended(1'b0), .progress__extent(50'd0), .progress__event(time_event), .finish(1'b0), .ring(time_ring),
     .seg_sel(4'd1), .seg_count(5'd2), .seg_time(long_time));
 
-  integer i, r, take_at, restart_at;            // r = the reader of the row, clocks from `finish` to its events
+  // r = the reader of the row, clocks from `finish` to its events
+  integer i, r, take_at, restart_at;
   task check(input good, input [8*32-1:0] name);
     if (good) ok = ok + 1;
     else begin
@@ -105,7 +107,8 @@ module rows(input clk, output reg finished, output integer ok, output integer ba
       check(finishes == due && (!due || finish_at == F), "race finish");
       check(drops == 1 && drop_at == F + restart_at + 1 && meets == 0, "race drop");
       check(grants == given && (!given || granted == {old_ring, n, old}), "race take");
-      if (given)                                // the ring stays the reader's: never written, the deep layout waits
+      // the ring stays the reader's: never written, the deep layout waits
+      if (given)
         check(n == 1 ? busy && ring != old_ring : !busy, "race claimed ring");
       else begin
         old = number; old_ring = ring;
