@@ -1,127 +1,16 @@
 "use strict";
-/* What only the web page needs beside the drawing: the Web Serial adapter (WebSerialTransport for the bytes, WebSerialPort for
-   choosing, opening and reopening), one pure function from the state of the page to the allowed actions (allowedActions) and
-   the Controller. Loaded after rl_wire.js, rl_session.js, rl_restore.js, rl_start.js and rl_page_start.js; RL is this file, rl_wire.js, rl_session.js and
-   rl_page_start.js in one object, for the drawing code and the tests. */
-const RL = ((wire, session, pageStart, wayBack) => {
+/* What only the web page needs beside the drawing and its port: one pure function from the state of the page to the allowed actions
+   (allowedActions) and the Controller. Loaded after rl_wire.js, rl_session.js, rl_restore.js, rl_start.js, rl_page_start.js and rl_page_port.js;
+   RL is this file, rl_wire.js, rl_session.js, rl_page_start.js and rl_page_port.js in one object, for the drawing code and the tests. */
+const RL = ((wire, session, pageStart, pagePort, wayBack) => {
 const {
-  TOOL, AREA_NAMES, REASONS, EMPTY, crc32, hex8, concat, reasonOf, Failure, LinkLost, Refused, SessionLost, Interrupted,
-  BootWritten, NOT_RUNNING, parsePin, writeDeadlineS,
+  AREA_NAMES, REASONS, crc32, hex8, reasonOf, Failure, LinkLost, Refused, SessionLost, Interrupted, BootWritten, writeDeadlineS,
 } = wire;
 const {AREA_LABEL, INSTALL_ORDER, UNKNOWN_FLASH, isoDate, Session, verifyBackup, FolderStore, DownloadStore, readChosen, updateFileAreas, sourceBytes,
   FirmwareMissing, NotRestarted, switchOffClause, unfinishedAreas} = session;
-const {SERIAL_FILTERS, programOn, loaderPorts, loaderFileFault, startLoader, startLoaderStock, StreamStopped} = pageStart;
+const {programOn, loaderFileFault, startLoader, startLoaderStock, StreamStopped} = pageStart;
+const {NO_SERIAL, ignoringErrors, WebSerialPort} = pagePort;
 const {checkFiles, planRestore, restore, readUnitState, wholeFirmware, stateNotRead, longestPieceS} = wayBack;
-
-// ---------------------------------------------------------------- the Web Serial adapter
-const NO_SERIAL = "This browser cannot use a serial port: open this page in a current desktop browser that offers Web Serial.";
-
-const browserClock = {
-  now: () => performance.now() / 1000,
-  timer(seconds) {
-    let handle;
-    const promise = new Promise((resolve) => { handle = setTimeout(resolve, seconds * 1000); });
-    return {promise, cancel: () => clearTimeout(handle)};
-  },
-};
-
-// A port that is cut refuses to be closed in the usual order; every step is tried on its own.
-async function ignoringErrors(step) { try { await step(); } catch (err) { /* the port is gone already */ } }
-
-/* The {send, receive} transport of the tools on the streams of a Web Serial port (the same two calls as in ramlaunch/reowon_launcher.html).
-   receive(ms) waits the whole ms and returns what arrived. A read that is pending at the end is kept (a read cannot be taken back); its
-   bytes reach the next receive. `clock` has timer(seconds) -> {promise, cancel}. */
-class WebSerialTransport {
-  constructor(clock) { this.clock = clock; this.reader = this.writer = null; this.pending = null; }
-
-  attach(reader, writer) { this.reader = reader; this.writer = writer; this.pending = null; }
-
-  // The streams are let go in the order that works on a port that is cut; every step is tried on its own.
-  async detach() {
-    const {reader, writer} = this;
-    this.reader = this.writer = this.pending = null;
-    if (reader) { await ignoringErrors(() => reader.cancel()); await ignoringErrors(() => reader.releaseLock()); }
-    if (writer) await ignoringErrors(() => writer.releaseLock());
-  }
-
-  async send(bytes) {
-    try { await this.writer.write(bytes); } catch (err) { throw new LinkLost(`The serial port refused the data (${reasonOf(err)}): check the cable.`); }
-  }
-
-  async receive(ms) {
-    const timer = this.clock.timer(ms / 1000), chunks = [];
-    for (;;) {
-      if (this.pending === null) {
-        if (!this.reader) { timer.cancel(); throw new LinkLost("The serial port is not open: check the cable."); }
-        this.pending = this.reader.read().then((r) => r, (err) => ({done: true, err}));
-      }
-      const winner = await Promise.race([this.pending, timer.promise.then(() => null)]);
-      if (winner === null) return chunks.length ? concat(...chunks) : EMPTY;
-      this.pending = null;
-      if (winner.done) {
-        timer.cancel();
-        throw new LinkLost(`The serial port was closed by the browser or the unit (${winner.err ? reasonOf(winner.err) : "no more data"}): check the cable.`);
-      }
-      chunks.push(winner.value);
-    }
-  }
-}
-
-/* The host of a Session on a Web Serial port: choosing, opening and reopening the port, the clock and the pinned image. `serial` is
-   navigator.serial, `clock` has now() and timer(seconds), `pin` is the pin line (null: none, nothing is written).
-   The bytes go through `transport`. */
-class WebSerialPort {
-  constructor(serial, clock, pin = null) {
-    this.serial = serial; this.clock = clock; this.pin = pin; this.port = null; this.transport = new WebSerialTransport(clock);
-  }
-
-  loaderPin() { return parsePin(this.pin); }
-
-  async choose() {
-    if (!this.serial) throw new Failure(NO_SERIAL);
-    try { this.port = await this.serial.requestPort({filters: SERIAL_FILTERS}); } catch (err) {
-      if (err && err.name === "NotFoundError") throw new Failure(NOT_RUNNING);
-      throw new Failure(`The browser did not offer a serial port (${reasonOf(err)}).`);
-    }
-  }
-
-  async open() {
-    try {
-      await this.port.open({baudRate: TOOL.BAUD});
-      this.transport.attach(this.port.readable.getReader(), this.port.writable.getWriter());
-    } catch (err) {
-      await this.close();
-      throw new LinkLost(`The serial port cannot be opened (${reasonOf(err)}).`);
-    }
-  }
-
-  // A scope on the original firmware: open the port but take neither the reader nor the writer, so stock_web_transport.js can use a fresh
-  // writer per send (one send = one USB transfer). Nothing is sent here; the link is told by the USB id alone.
-  async openStock() {
-    try { await this.port.open({baudRate: TOOL.BAUD}); } catch (err) {
-      await this.close();
-      throw new LinkLost(`The serial port cannot be opened (${reasonOf(err)}).`);
-    }
-  }
-
-  async close() {
-    await this.transport.detach();
-    if (this.port) await ignoringErrors(() => this.port.close());
-  }
-
-  // The unit was unplugged and plugged in again, or the loader restarted: close, find the unit among the ports the user allowed, open.
-  async reopen() {
-    await this.close();
-    let listed = [];
-    try { listed = await loaderPorts(this.serial); } catch (err) { /* none listed */ }
-    if (!listed.length) throw new LinkLost("The scope is not found on the serial ports any more: check the cable.");
-    if (!listed.includes(this.port)) this.port = listed[0];
-    await this.open();
-  }
-
-  now() { return this.clock.now(); }
-  sleep(seconds) { return this.clock.timer(seconds).promise; }
-}
 
 // ---------------------------------------------------------------- what the page allows
 /* The state of the page (the object of Controller, below) -> what may be done now. `gates` is the one table: per action the
@@ -795,10 +684,11 @@ class Controller {
 }
 
 return {
-  ...wire, ...session, ...pageStart,
-  NO_SERIAL, browserClock, WebSerialTransport, WebSerialPort, FILE_AREAS, BACKUP_SENTENCE, gates,
+  ...wire, ...session, ...pageStart, ...pagePort,
+  FILE_AREAS, BACKUP_SENTENCE, gates,
   allowedActions, blockedBy, leaveWarning, BUSY_TEXT, nextStep, singleFilesLine, unfinishedText, Controller,
 };
 })(typeof module === "object" ? require("./rl_wire.js") : RLWire, typeof module === "object" ? require("./rl_session.js") : RLSession,
-  typeof module === "object" ? require("./rl_page_start.js") : RLPageStart, typeof module === "object" ? require("./rl_restore.js") : RLRestore);
+  typeof module === "object" ? require("./rl_page_start.js") : RLPageStart, typeof module === "object" ? require("./rl_page_port.js") : RLPagePort,
+  typeof module === "object" ? require("./rl_restore.js") : RLRestore);
 if (typeof module === "object") module.exports = RL;

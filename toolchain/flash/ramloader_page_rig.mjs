@@ -34,14 +34,16 @@ function withBytes(image, at, bytes) {
 export const appBlob = (n, seed) => withBytes(blob(n, seed), 0, [0, 0, 1, 0x20, 1, 0x61, 0, 8]);
 export const bootBlob = (n, seed) =>
   withBytes(withBytes(blob(n, seed), 0, [0, 0, 1, 0x20, 0x45, 1, 0, 8]), 0x40, new TextEncoder().encode("REOWBOOT"));
-export const fpgaBlob = (n, seed) =>
-  withBytes(withBytes(blob(n, seed), 0x20, [0xCC, 0x55, 0xAA, 0x33]), 0x38, [0xC3, 0, 0, 6, 0, 0, 0, 1]);
+const withFpgaHeader = (image) => withBytes(withBytes(image, 0x20, [0xCC, 0x55, 0xAA, 0x33]), 0x38, [0xC3, 0, 0, 6, 0, 0, 0, 1]);
+export const fpgaBlob = (n, seed) => withFpgaHeader(blob(n, seed));
 
 
 const ORIGINAL = {bytes: 0x8004, crc: 0xD859BAE6, erasedTo: 0x7D000};   // its app: ORACLE.original_app_at
 
 export function makeHarness({RL, ORACLE, program, dir}) {
   const unit = new EngineUnit({program, dir, kinds: ORACLE.kinds, areas: ORACLE.areas, bootWriteS: ORACLE.boot_write_s});
+  const originalFpga = Buffer.from(unit.chips["fpga.bin"]);
+  withFpgaHeader(unit.chips["fpga.bin"]);            // a unit with our bootloader and app has our image in FPGA slot A, too: our whole firmware
 
   // ---------------------------------------------------------------- a Session straight on the unit (no streams, no timers)
   // `transport` is the plain {send, receive(ms)} of the tools; the port is the host of the page (clock, pin, reopen) over the same unit.
@@ -262,10 +264,11 @@ export function makeHarness({RL, ORACLE, program, dir}) {
   }
 
   /* A unit with the original firmware: a code of ORIGINAL.bytes with the CRC-32 the loader knows (the last word is solved for it, as in
-     ramloader/src/tests_layout.rs with_original_crc), the vectors of its app, a blank page 0x0800C000, no marker and no record.
+     ramloader/src/tests_layout.rs with_original_crc), the vectors of its app, a blank page 0x0800C000, no marker and no record,
+     and an image that is not ours in FPGA slot A.
      `change(internal)` alters the flash before the loader starts. */
   async function originalUnit(change = () => {}) {
-    const ours = unit.chips["internal.bin"], internal = Buffer.from(ours), code = blob(ORIGINAL.bytes - 4, 71);
+    const ours = {...unit.chips}, internal = Buffer.from(ours["internal.bin"]), code = blob(ORIGINAL.bytes - 4, 71);
     withBytes(code, 0, [0, 0, 1, 0x20, 1, 1, 0, 8]);
     let state = ~ORIGINAL.crc >>> 0;
     for (let i = 0; i < 32; i++) state = (state >>> 31 ? ((state ^ 0xEDB88320) << 1 | 1) : state << 1) >>> 0;
@@ -274,8 +277,8 @@ export function makeHarness({RL, ORACLE, program, dir}) {
     internal.writeUInt32LE((state ^ ~RL.crc32(code)) >>> 0, code.length);
     internal.set([0, 0, 1, 0x20, 1, 0xC9, 0, 8], ORACLE.original_app_at);
     change(internal);
-    unit.chips["internal.bin"] = internal;
-    try { return await newUnit(); } finally { unit.chips["internal.bin"] = ours; }
+    Object.assign(unit.chips, {"internal.bin": internal, "fpga.bin": originalFpga});
+    try { return await newUnit(); } finally { Object.assign(unit.chips, ours); }
   }
 
   return {originalUnit, unit, DirectPort, VirtualClock, FakePort, StockPort, FakeSerial, MemDir, Rig, settle, newUnit};

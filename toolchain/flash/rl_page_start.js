@@ -1,6 +1,6 @@
 "use strict";
 /* The start of the loader from the web page: which program is on a chosen port, whether a chosen loader file is the one of the page, and
-   rl_start.js run over a Web Serial port. Loaded after rl_wire.js, rl_session.js and rl_start.js, before rl_page_state.js. */
+   rl_start.js run over a Web Serial port. Loaded after rl_wire.js, rl_session.js and rl_start.js, before rl_page_port.js and rl_page_state.js. */
 const RLPageStart = ((wire, starter, stock, stream, StockTransport) => {
 const {USB, Failure, reasonOf, parsePin, sha256Hex} = wire;
 const {START, STARTERS, checked, connectLoader, reachLoader, start} = starter;
