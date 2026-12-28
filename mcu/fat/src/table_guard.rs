@@ -38,11 +38,14 @@
 //! cluster. Every entry of the FAT lies in the first block of each copy (`Volume::mount`).
 use crate::journal::whole;
 use crate::{ATTR_DIR, ATTR_VOLUME, Dir, Disk, ENTRY, Entry, Error, FAT12_EOC};
-use crate::{FAT12_EOC_MIN, FREE, SECTOR};
+use crate::{FAT12_EOC_MIN, FREE};
 use crate::{Sector, Volume, fat12_get, fat12_set, is_boot_sector};
 
 /// The size of a complete TABLE.BIN; a file of another size is not protected.
 pub const TABLE_BYTES: u32 = 2156;
+
+/// The attribute bits that tell a file, a directory and a volume name apart.
+const KIND: u8 = ATTR_DIR | ATTR_VOLUME;
 
 /// What to do with a block of the PC that differs from the flash.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -93,26 +96,27 @@ impl TableGuard {
         })
     }
 
-    /// Judges `new`, the PC's content for drive block `block`, which differs from the flash, before
-    /// it is written. `read` reads the drive's present bytes at an address; false = failed, the
-    /// block is refused then.
+    /// Judges `new`, the PC's content for the drive block at the byte address `addr`, which differs
+    /// from the flash, before it is written. `read` reads the drive's present bytes at an address;
+    /// false = failed, the block is refused then.
     #[inline(never)] // its buffers must not lie on the caller's stack
     pub fn check(
         &self,
-        block: u32,
+        addr: u32,
         new: &Sector,
         read: &mut dyn FnMut(u32, &mut [u8]) -> bool,
     ) -> Verdict {
         let v = &self.volume;
-        let addr = block * SECTOR as u32;
+        let [dir, file] = [self.dir_entry, self.file_entry];
         let is_fat =
             addr >= v.fat && addr < v.root && (addr - v.fat).is_multiple_of(v.fat_stride());
         // Cluster number of the block; no 16-bit number in front of the first cluster.
         let cluster = (addr.wrapping_sub(v.data) / v.cluster_bytes()).wrapping_add(2);
+        let in_dir = cluster == u32::from(self.dir_cluster);
         // The directory blocks that a lookup of the file reads.
-        let on_path = (addr >= v.root && addr <= self.dir_entry)
-            || (cluster == u32::from(self.dir_cluster) && addr <= self.file_entry);
-        if (is_fat || on_path) && !new.first_chunk().is_some_and(|head| whole(is_fat, head))
+        let on_path = (addr >= v.root && addr <= dir) || (in_dir && addr <= file);
+        if cluster == u32::from(self.file_cluster) // the file's data: every byte stays
+            || (is_fat || on_path) && !new.first_chunk().is_some_and(|head| whole(is_fat, head))
             || addr == 0 && is_boot_sector(new[0]) != (v.base == 0)
         {
             return Verdict::Refused;
@@ -121,36 +125,36 @@ impl TableGuard {
             return self.check_fat(new, read);
         }
         // Entries in front of the one `lookup` looks for: none may end the directory.
-        let before = if cluster == u32::from(self.dir_cluster) {
-            self.file_entry
-        } else if addr >= v.root {
-            self.dir_entry
-        } else {
-            0
+        let before = match on_path {
+            true if in_dir => file,
+            true => dir,
+            false => 0,
         };
-        for (at, new) in new.iter().enumerate() {
-            let here = addr + at as u32;
-            if *new == 0 && here.is_multiple_of(ENTRY as u32) && here < before {
-                return Verdict::Refused;
-            }
-            // Place in the entry of `SYSTEM` (root) or of the file (`SYSTEM`) that holds this byte.
-            let entry = [self.dir_entry, self.file_entry]
-                .iter()
-                .map(|e| here.wrapping_sub(*e))
-                .find(|i| *i < ENTRY as u32);
-            // The bits of the byte that stay. The file's data: all. Block 0: the partition table.
-            // Boot sector: geometry and signature; byte 37 is free, a PC marks a mounted volume
-            // there. Entries: name, cluster and size, and the kind (not the other attributes).
-            let mask = match entry {
-                _ if cluster == u32::from(self.file_cluster) => 0xFF,
-                _ if addr == 0 && (446..512).contains(&at) => 0xFF,
-                _ if addr == v.base && ((11..36).contains(&at) || (510..512).contains(&at)) => 0xFF,
-                Some(11) => ATTR_DIR | ATTR_VOLUME,
-                Some(0..11 | 26..) => 0xFF,
-                _ => 0,
-            };
-            let mut old = [0];
-            if mask != 0 && (!read(here, &mut old) || (old[0] ^ new) & mask != 0) {
+        if (addr..before).step_by(ENTRY).zip(new.chunks(ENTRY)).any(|(_, entry)| entry[0] == 0) {
+            return Verdict::Refused;
+        }
+        // Address and number of the bytes that stay, and which of their bits.
+        let kept = [
+            // The partition table and the signature behind it.
+            (446, 66, 0xFF),
+            // Boot sector: geometry and signature. Byte 37 is free, a PC marks a mounted volume
+            // there.
+            (v.base + 11, 25, 0xFF),
+            (v.base + 510, 2, 0xFF),
+            // Entries: name, kind (not the other attributes), cluster and size.
+            (dir, 11, 0xFF),
+            (dir + 11, 1, KIND),
+            (dir + 26, 6, 0xFF),
+            (file, 11, 0xFF),
+            (file + 11, 1, KIND),
+            (file + 26, 6, 0xFF),
+        ];
+        for (at, len, mask) in kept {
+            let new = at.checked_sub(addr).and_then(|o| new.get(o as usize..)?.get(..len));
+            let Some(new) = new else { continue }; // in another block
+            let mut old = [0; 66];
+            let old = &mut old[..len];
+            if !read(at, old) || old.iter().zip(new).any(|(old, new)| (old ^ new) & mask != 0) {
                 return Verdict::Refused;
             }
         }
