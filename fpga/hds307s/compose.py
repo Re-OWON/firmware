@@ -122,7 +122,7 @@ class Compose(wiring.Component):
         super().__init__({
             "xy_plane": In(XyPlane),
             "wstream": In(WStream),
-            "shot": Out(FifoRead),
+            "shot_fifo": Out(FifoRead),
             "lcd": Out(Lcd),
             "settings": In(ComposeSettings),
             "cmd": In(Commands),
@@ -270,7 +270,7 @@ class Compose(wiring.Component):
         # stream overrun (docs/46 §3 event [4]): a pointer word beyond its stream, never a wrap by a
         # data word. The compares see the whole 16-bit word (also the bits the pointer register
         # drops), registered at the word; one clock later their OR, a bad overlay pointer -> word 0
-        ovl_beyond, span_beyond = Signal(), Signal()
+        ovl_beyond, span_beyond = Signal(name="ovl_beyond"), Signal(name="span_beyond")
         m.d.sync += [
             ovl_beyond.eq(stream_word(ws, regmap_v3.ADDR["overlay_ptr"]) & (ws.data >= PIXELS // 4)),
             span_beyond.eq(stream_word(ws, regmap_v3.ADDR["span_ptr"])
@@ -499,20 +499,20 @@ class Compose(wiring.Component):
         # bank of the words on the RAM outputs
         rd_bank = Signal()
         rd_index = Signal(5)
-        m.d.comb += self.shot.valid.eq(self.status.shot_ready & (rd_ptr != SHOT_WORDS))
+        m.d.comb += self.shot_fifo.valid.eq(self.status.shot_ready & (rd_ptr != SHOT_WORDS))
         with m.If(accept):
             m.d.sync += rd_ptr.eq(0)
         # a start beyond the last pixel: ignored, nothing to read now
         with m.Elif(strobe & idle):
             # (a strobe while a request is open: idle = 0, nothing changes)
             m.d.sync += rd_ptr.eq(SHOT_WORDS)
-        with m.Elif(self.shot.pop & self.shot.valid):
+        with m.Elif(self.shot_fifo.pop & self.shot_fifo.valid):
             m.d.sync += rd_ptr.eq(rd_ptr + 1)
         reads = [read_port(mem, f"shot{k}_read") for k, mem in enumerate(banks)]
         m.d.comb += [rp.addr.eq(rd_ptr[:10]) for rp in reads]
         m.d.sync += [rd_bank.eq(rd_ptr[10]), rd_index.eq(Mux(rd_bank, reads[1].data, reads[0].data))]
         colour_r = read_port(self.colours, "shot_colour_read", domain="comb")
-        m.d.comb += [colour_r.addr.eq(rd_index), self.shot.data.eq(colour_r.data)]
+        m.d.comb += [colour_r.addr.eq(rd_index), self.shot_fifo.data.eq(colour_r.data)]
 
         # lcd: capture from the start pixel on, over picture pixels only. `start` (17 bits) crosses
         # to `lcd` without a synchronizer: it is loaded in the clock of the request toggle and used

@@ -104,6 +104,8 @@ def image_spec(env):
 
 if __name__ == "__main__":
     require_pinned_amaranth()
+    if len(sys.argv) < 3 or sys.argv[1] not in classes() or not all(re.fullmatch(r"\w+=-?\d+", a) for a in sys.argv[3:]):
+        sys.exit("emit FAILED: arguments are <block> OUTDIR [name=int ...], block one of: " + " ".join(classes()))
     blk, out = sys.argv[1], sys.argv[2]
     params = {k: int(v) for k, v in (a.split("=") for a in sys.argv[3:])}
     if blk in ("top", "chip"):           # the image: built once, here (the only environment read)

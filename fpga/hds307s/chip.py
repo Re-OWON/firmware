@@ -14,7 +14,7 @@ from amaranth.hdl import ClockDomain, ClockSignal, Elaboratable, IOPort, Module,
 from amaranth.lib.wiring import connect
 
 from . import regmap_v3
-from .clock_table import DOMAIN_CLOCK
+from .clock_table import DOMAIN_CLOCK, HIER
 from .clocks import Clocks
 from .pads import Pads
 from .pins import PINS
@@ -36,11 +36,11 @@ class Chip(Elaboratable):
 
     def elaborate(self, platform):
         m = Module()
-        m.submodules.u_clocks = clocks = Clocks()
+        m.submodules[HIER] = clocks = Clocks()      # the name the constraints are written with
         m.submodules.u_core = core = Top(self.spec, own_domains=False)
         m.submodules.u_pads = pads = Pads(self.pins)
         # read by port_check.py, as is `tied`
-        self.blocks = {"u_clocks": clocks, "u_core": core, "u_pads": pads}
+        self.blocks = {HIER: clocks, "u_core": core, "u_pads": pads}
         self.tied = ()
         # The shared clock domains belong here: a domain that one part defines does not exist in the
         # parts beside it, and its clock and reset would become two more ports of the chip there

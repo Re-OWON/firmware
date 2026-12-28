@@ -71,7 +71,7 @@ class FeCtl(wiring.Component):
         aux_cnt = Signal(range(AUX_GATE_PERIOD), init=0)
         aux_end = Signal(init=0)        # loaded at counter 2313, used one clock later at 2314
         m.d.sync += aux_end.eq(aux_cnt == AUX_GATE_PERIOD - 2)
-        aux_high, = pwm(m, aux_cnt, AUX_GATE_PERIOD, [AUX_GATE_HIGH], end=aux_end)
+        aux_high, = pwm(m, aux_cnt, aux_end, [AUX_GATE_HIGH])
         m.d.sync += self.board.aux_sw[0].eq(aux.power & aux_high)
 
         # ---- ADC input switch (stock simulation, what 0x27 does on the ADC side, 0x27 = 3/1/2/7;
@@ -90,7 +90,7 @@ class FeCtl(wiring.Component):
         ofs_cnt = Signal(range(OFS_PWM_PERIOD), init=0)
         ofs_end = Signal()
         m.d.comb += ofs_end.eq(ofs_cnt == OFS_PWM_PERIOD - 1)
-        ofs_high = pwm(m, ofs_cnt, OFS_PWM_PERIOD, (st.offset_ch1, st.offset_ch2), end=ofs_end)
+        ofs_high = pwm(m, ofs_cnt, ofs_end, (st.offset_ch1, st.offset_ch2))
         m.d.sync += [self.board.ofs_pwm[ch].eq(ofs_high[ch]) for ch in range(2)]
 
         # ---- slow outputs, counted in ticks of 12 core clocks: buzzer tone, out35 toggle (one
@@ -99,15 +99,15 @@ class FeCtl(wiring.Component):
         tick_cnt = Signal(range(TICK_CLOCKS), init=0)
         tick = Signal(name="slow_tick")
         m.d.sync += tick.eq(tick_cnt == TICK_CLOCKS - 1)
-        pwm(m, tick_cnt, TICK_CLOCKS)
+        pwm(m, tick_cnt, tick_cnt == TICK_CLOCKS - 1)
         tone_cnt = Signal(range(TONE_PERIOD), init=0)
         bl_cnt = Signal(range(BACKLIGHT_PERIOD), init=0)
         with m.If(tick):
-            pwm(m, tone_cnt, TONE_PERIOD)
+            pwm(m, tone_cnt, tone_cnt == TONE_PERIOD - 1)
             m.d.sync += self.board.buzzer.eq(st.buzzer[0] & (tone_cnt < TONE_HIGH))
             with m.If(tone_cnt == 0):
                 m.d.sync += self.board.toggle_1k.eq(~self.board.toggle_1k)
             # high while counter < duty
-            bl_high, = pwm(m, bl_cnt, BACKLIGHT_PERIOD, [st.backlight])
+            bl_high, = pwm(m, bl_cnt, bl_cnt == BACKLIGHT_PERIOD - 1, [st.backlight])
             m.d.sync += self.board.backlight.eq(bl_high)
         return m

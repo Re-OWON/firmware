@@ -22,9 +22,6 @@ from .regrecords import SETTINGS, STATUS, pack_words
 from .eg4 import keep_reg
 from .noreset import holds, read_under
 
-# v3 "Q" row -> FIFO port; read k = element k
-FIFO_OF = {"record_fifo": "record_fifo", "shot_fifo": "shot"}
-FIFO_SOURCES = tuple(FIFO_OF.values())
 # seg_time has three rows. They all show the time as it was SEG_TIME_LOAD clocks after the last
 # write of seg_sel: the setting has its new value 1 clock after the write, the recorder answers 1
 # clock later. The next bus access is >= WRITE_GAP_MIN away
@@ -60,13 +57,12 @@ class Facade(wiring.Component):
             for blk in blocks:
                 have = {f: (Shape.cast(fld.shape).width, Shape.cast(fld.shape).signed) for f, fld in data.Layout.cast(structs[blk])}
                 assert have == dict(rm.struct_of(blk, role)), "struct of %s %s differs from the register table" % (blk, role)
-        q_rows = {a: FIFO_OF[r.name] for a, r in rm.ROW.items() if r.kind == "Q"}
-        assert sorted(q_rows.values()) == sorted(FIFO_SOURCES), "FIFO ports = the v3 Q rows"
-        self.fifo_addrs = q_rows
+        # a v3 "Q" row reads the FIFO port of its name; read k = element k
+        self.fifo_addrs = {a: r.name for a, r in rm.ROW.items() if r.kind == "Q"}
         ports = {"exmc": In(Exmc), "cmd": Out(Commands), "wstream": Out(WStream)}
         ports.update({"%s_settings" % b: Out(SETTINGS[b]) for b in self.settings_blocks})
         ports.update({"%s_status" % b: In(STATUS[b]) for b in self.status_blocks})
-        ports.update({f: In(FifoRead) for f in FIFO_SOURCES})
+        ports.update({f: In(FifoRead) for f in self.fifo_addrs.values()})
         # a trigger row was written: high in the first clock of its new value
         ports["trigger_restart"] = Out(1)
         super().__init__(ports)
