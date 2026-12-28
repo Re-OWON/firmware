@@ -115,7 +115,7 @@ test("update: one proof carries the writes of every area in the order of the too
     if (area === "boot") await session.bootImage(images.boot);
     else await session.writeArea(area, images[area], 0, area === "fpga_b");
   }
-  assert.deepEqual([...new Set((await unit.query("programmed")).map(([area]) => area))], ["fpga_b", "fpga_a", "drive", "app", "boot"]);
+  assert.deepEqual([...new Set((await unit.query("programmed")).map(([area]) => area))], ["fpga_b", "gap", "fpga_a", "drive", "app", "boot"]);
   assert.equal((await unit.query("executed")).PROOF, 1);
   assert.equal(await bytesOf("boot", 0, 4000), hex(images.boot));
   assert.equal(await bytesOf("app", 0, 3000), hex(images.app));
