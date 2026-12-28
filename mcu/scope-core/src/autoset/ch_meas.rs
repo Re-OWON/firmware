@@ -15,6 +15,8 @@ pub struct ChMeas {
     /// The levels, the mean relative to the GND marker in milli-codes
     /// (measure::Update::mean_gnd_milli_code).
     pub level: LevelSample,
+    /// The lowest code of the record; the highest is `level.p2p` above it.
+    pub min: i8,
     /// Period (measure::period_ps at the pass's sample rate, or the FPGA counter's when `hidden`),
     /// None = no edges.
     pub period_ps: Option<u64>,
@@ -115,6 +117,7 @@ pub fn ch_meas(u: &crate::measure::Update, s: &Setup, ch: ChannelId) -> ChMeas {
             top: l.top,
             base: l.base,
         },
+        min: l.min,
         period_ps: if hidden { counter } else { record },
         record_ps: record,
         hidden,

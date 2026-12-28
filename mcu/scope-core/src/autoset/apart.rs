@@ -1,0 +1,111 @@
+//! The end of AUTO with a signal on both channels: CH1 above CH2, both complete on the screen and
+//! at least 1 division between them.
+
+use super::{Autoset, Levels, MEAN_CODES, Step, code_uv};
+use crate::fe::{POS_SPAN, PX_PER_DIV, RANGE_MAX};
+use crate::setup::Setup;
+
+/// The upper edge of the screen from its centre: 4 divisions.
+const EDGE_PX: i64 = 4 * PX_PER_DIV as i64;
+/// How much nearer to an edge or to the other trace a trace may come than its levels say: the
+/// offset of another range or position, and 1 px of rounding.
+const MARGIN_PX: i64 = MEAN_CODES + 1;
+/// The least distance between the levels of the two traces.
+const GAP_PX: i64 = PX_PER_DIV as i64 + 2 * MARGIN_PX;
+
+/// The lowest and the highest level of a signal in uV from GND, as placed.
+#[derive(Clone, Copy)]
+struct Trace {
+    lo_uv: i64,
+    hi_uv: i64,
+}
+
+/// A trace placed on the screen: the GND marker and the lowest point, px from the screen centre.
+struct Placed {
+    pos: i64,
+    lowest: i64,
+}
+
+impl Trace {
+    /// That of a signal without a period in its records, which can be taller than they showed (as
+    /// at `TB_SLOW`), has room for a quarter of the height they showed at each end.
+    fn of(levels: Levels) -> Trace {
+        let (lo_uv, hi_uv) = levels.ends_uv();
+        let room_uv = if levels.signal { 0 } else { (hi_uv - lo_uv) / 4 };
+        Trace { lo_uv: lo_uv - room_uv, hi_uv: hi_uv + room_uv }
+    }
+
+    /// Upside down: the lower trace is placed as the upper one.
+    fn mirrored(self) -> Trace {
+        Trace { lo_uv: -self.hi_uv, hi_uv: -self.lo_uv }
+    }
+
+    /// Its lowest and highest point in px from GND at `range`.
+    fn px(&self, range: u8) -> (i64, i64) {
+        let uv = code_uv(range);
+        (self.lo_uv.div_euclid(uv), -(-self.hi_uv).div_euclid(uv))
+    }
+
+    /// At `range` with its highest point `edge_px` below the upper edge, or as near to that as the
+    /// position span allows. None: beyond the edge there.
+    fn below_edge(&self, range: u8, edge_px: i64) -> Option<Placed> {
+        let (lo, hi) = self.px(range);
+        let span = i64::from(POS_SPAN);
+        let pos = (EDGE_PX - edge_px - hi).clamp(-span, span);
+        (pos + hi <= EDGE_PX - MARGIN_PX).then_some(Placed { pos, lowest: pos + lo })
+    }
+
+    /// At `range` it fits the upper half of the screen, with half of the gap below it.
+    fn fits_half(&self, range: u8) -> bool {
+        self.below_edge(range, MARGIN_PX).is_some_and(|p| 2 * p.lowest >= GAP_PX)
+    }
+}
+
+/// The positions of the `upper` and the `mirrored` lower trace at `ranges`: half of the free height
+/// or, if that is more, `GAP_PX` between them and the rest at the edges. Where the position span
+/// does not allow that, both are at the edges. None: not `GAP_PX` apart there either.
+fn positions(upper: Trace, lower: Trace, ranges: [u8; 2]) -> Option<[i32; 2]> {
+    let height = |(lo, hi)| hi - lo;
+    let free = 2 * EDGE_PX - height(upper.px(ranges[0])) - height(lower.px(ranges[1]));
+    [(free / 4).min((free - GAP_PX) / 2), MARGIN_PX].into_iter().find_map(|edge_px| {
+        let up = upper.below_edge(ranges[0], edge_px)?;
+        let low = lower.below_edge(ranges[1], edge_px)?;
+        (up.lowest + low.lowest >= GAP_PX).then_some([up.pos as i32, -low.pos as i32])
+    })
+}
+
+/// Ranges and positions that show CH1 and CH2, signals of these `levels`, apart, from `ranges`, the
+/// smallest that fit each alone. Where both do not fit there, a channel that does not fit its half
+/// of the screen goes up, so equal signals keep equal ranges. None: a channel without a signal, or
+/// a DC part moves CH1 so far below GND, or CH2 above it, that at `RANGE_MAX` the position span
+/// does not bring it into its half.
+fn apart(levels: [Option<Levels>; 2], mut ranges: [u8; 2]) -> Option<([u8; 2], [i32; 2])> {
+    let traces = [Trace::of(levels[0]?), Trace::of(levels[1]?).mirrored()];
+    loop {
+        if let Some(pos) = positions(traces[0], traces[1], ranges) {
+            return Some((ranges, pos));
+        }
+        let up = [0, 1].map(|c| ranges[c] < RANGE_MAX && !traces[c].fits_half(ranges[c]));
+        if up == [false; 2] {
+            return None;
+        }
+        ranges = [0, 1].map(|c| ranges[c] + u8::from(up[c]));
+    }
+}
+
+impl Autoset {
+    /// AUTO ends with `n`, two signals apart: from their levels, without a pass more. Where that
+    /// takes a larger range, the trigger level stays at the same voltage.
+    pub(super) fn done(&self, mut n: Setup) -> Step {
+        let signals = self.levels.map(|l| l.filter(|l| l.signal || l.move_apart()));
+        if let Some((ranges, pos)) = apart(signals, n.ch.map(|c| c.range)) {
+            let src = n.trig_source.index();
+            let level_uv = i64::from(n.trig_level_px) * code_uv(n.ch[src].range);
+            n.trig_level_px = (level_uv / code_uv(ranges[src])) as i32;
+            for c in 0..2 {
+                (n.ch[c].range, n.ch[c].pos) = (ranges[c], pos[c]);
+            }
+        }
+        Step::Done(n)
+    }
+}
