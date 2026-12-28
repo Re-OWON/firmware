@@ -55,10 +55,6 @@ acts! {
     FactorySetting,
     SelfCal,
     About,
-    /// The new app's firmware-upgrade entry (= console ARM).
-    Upgrade,
-    /// A press on the Upgrade item while armed (= console DISARM; no confirm: the safe direction).
-    UpgradeDisarm,
     /// No action, the key of the lane-1 owner note ("FFT off" on the Math item, "Math off" on the
     /// FFT item): choosing one owner of span lane 1 switches the previous one off
     /// (spans::LaneOwner).
@@ -100,8 +96,8 @@ acts! {
     BodeExport,
     /// Measure > FFT page 3 Export: the held view's columns and peak table to FFT.CSV.
     FftExport,
-    /// System > System > Unsafe drive: restart into the bootloader's USB drive (the one the
-    /// System key at power-on starts), where the host has the whole drive and no app writes.
+    /// System > System > Unsafe drive: the PC alone has the whole drive, SYSTEM/TABLE.BIN too, and
+    /// the scope saves nothing until it restarts. The item pressed again restarts it.
     Unsafe,
     /// System page 2 Restore (shown while SYSTEM/TABLE.BIN differs or is missing,
     /// `UserSettings::table_restore`): the fw writes the file again from this scope's calibration
@@ -137,8 +133,6 @@ impl Act {
             | Act::DefaultSetting
             | Act::SelfCal
             | Act::About
-            | Act::Upgrade
-            | Act::UpgradeDisarm
             | Act::Lane1
             | Act::LogStop
             | Act::Hold
@@ -158,24 +152,6 @@ impl Act {
     /// The act with number `code`, None = no such act.
     pub fn from_code(code: u8) -> Option<Act> {
         Self::ALL.get(code as usize).copied()
-    }
-}
-
-/// What the Upgrade item shows: the bootloader's update flag (status page word 2) in
-/// `MenuInputs::upgrade`, from three writers: `effects` on a written flag, the fw after a console
-/// ARM/DISARM, and the fw's poll (an arm from an earlier boot, a flag changed elsewhere).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum UpgradeState {
-    Idle = 0,
-    Armed = 1,
-    /// The flag word is neither 0/erased nor 1 (unknown bootloader state).
-    Error = 2,
-}
-
-impl UpgradeState {
-    /// The number of the value in the console records (a new variant gets the next free one).
-    pub const fn wire_code(self) -> u8 {
-        self as u8
     }
 }
 
@@ -336,6 +312,7 @@ pub enum MenuId {
     DecodeNec,
     DecodeModbus,
     DecodeWs2812,
+    DecodeDali,
     DecodeOff,
     DecodeSetup,
     DecodeSetupSpi,
@@ -649,6 +626,8 @@ static DECODE_MODBUS: MenuDef =
     MenuDef { id: MenuId::DecodeModbus, name: "Decode", pages: &DECODE_MODBUS_PAGES };
 static DECODE_WS2812: MenuDef =
     MenuDef { id: MenuId::DecodeWs2812, name: "Decode", pages: &DECODE_INPUT_PAGES };
+static DECODE_DALI: MenuDef =
+    MenuDef { id: MenuId::DecodeDali, name: "Decode", pages: &DECODE_INPUT_PAGES };
 
 /// The Decode menu of a protocol in use.
 pub const fn decode_menu(p: scope_core::decode::menu::Protocol) -> &'static MenuDef {
@@ -664,6 +643,7 @@ pub const fn decode_menu(p: scope_core::decode::menu::Protocol) -> &'static Menu
         P::Nec => &DECODE_NEC,
         P::Modbus => &DECODE_MODBUS,
         P::Ws2812 => &DECODE_WS2812,
+        P::Dali => &DECODE_DALI,
     }
 }
 
@@ -1287,7 +1267,7 @@ pub static SYSTEM_DISPLAY: MenuDef = MenuDef {
 pub static SYSTEM_SYSTEM: MenuDef = MenuDef {
     id: MenuId::SystemSystem,
     name: "System",
-    // One page: Shutdown, About, Upgrade, Unsafe drive, no Next. Feature decision (memory
+    // One page: Shutdown, About, Unsafe drive, no Next. Feature decision (memory
     // feature-decisions): no CJK, English only, so no Language item.
     pages: &[[
         Item::Choice {
@@ -1296,8 +1276,8 @@ pub static SYSTEM_SYSTEM: MenuDef = MenuDef {
             options: &["10min", "30min", "60min", "Unlimited"],
         },
         Item::Action { title: "About", label: "", act: Act::About, confirm: false },
-        Item::Action { title: "Upgrade", label: "", act: Act::Upgrade, confirm: true },
         Item::Action { title: "Unsafe", label: "drive", act: Act::Unsafe, confirm: true },
+        Item::Empty,
     ]],
 };
 

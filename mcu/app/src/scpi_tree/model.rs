@@ -764,7 +764,7 @@ impl Common for Remote<'_> {
         // the SCPI-side state of a fresh instrument (the chip's DMM state and the fw facts stay;
         // measurements and DATALEN read as fresh for the rest of the message: Pending::reset)
         self.pending.reset = true;
-        self.dmm.drop_plan();
+        self.dmm_changed |= self.dmm.drop_sets();
         self.suspended = Suspended::Idle;
         self.pair_asked = false;
     }

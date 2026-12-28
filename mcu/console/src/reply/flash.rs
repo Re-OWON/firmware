@@ -1,9 +1,7 @@
 //! SPI1 flash replies: `S1ID?`, `S1CRC?` (read-only probes of the on-board flash).
 use super::{line, raw};
 use crate::{Line, ReplyText};
-use core::fmt::{Display, Write};
-use scope_core::slow_str;
-use ui::menu::FlagError;
+use core::fmt::Write;
 
 /// `S1ID <JEDEC id>` as the record `%S1ID <id>` (one word token: signed hex without leading zeros,
 /// see raw.rs).
@@ -15,27 +13,6 @@ pub fn s1id(id: u32) -> impl ReplyText {
 /// see raw.rs).
 pub fn s1crc(crc: u32) -> impl ReplyText {
     move |out: &mut Line| raw::put_words(out, "S1CRC", &[crc])
-}
-
-/// How an S1E / S1W SPI1 operation ended (drivers config_flash::Spi1Error).
-pub enum Spi1Result<'a> {
-    Ok,
-    /// The gate refusal (spi1bus::Busy Display text).
-    BusBusy(&'a dyn Display),
-    /// Any other error: the `Spi1Error` variant name and its number (`NoChip(<id>)`).
-    Failed(&'static str, Option<u32>),
-}
-
-/// `<cmd> ok` | `<cmd> ERR bus busy ...` | `<cmd> ERR <error>` (cmd `S1E` / `S1W`).
-pub fn spi1_result<'a>(cmd: &'a str, r: Spi1Result<'a>) -> impl ReplyText + 'a {
-    line(move |out| {
-        let _ = match r {
-            Spi1Result::Ok => write!(out, "{cmd} ok"),
-            Spi1Result::BusBusy(b) => write!(out, "{cmd} ERR {b}"),
-            Spi1Result::Failed(e, None) => write!(out, "{cmd} ERR {e}"),
-            Spi1Result::Failed(e, Some(n)) => write!(out, "{cmd} ERR {e}({n})"),
-        };
-    })
 }
 
 /// The refusal of a flash write below the battery floor (fw app::low_battery::Low).
@@ -58,19 +35,6 @@ pub fn low_battery(command: &str, low: LowBattery) -> impl ReplyText + '_ {
             LowBattery::NoReading => r.ws(&[0, 0, 0]),
         }
     })
-}
-
-/// Why the update flag was not written, as `ARM`, `DISARM` and `KEY` say it.
-pub fn flag_error(e: FlagError) -> &'static str {
-    match e {
-        FlagError::DriveBusy => slow_str!("ERR mass storage transfer in progress, try again"),
-        FlagError::UnknownFlag => slow_str!("ERR flag word not 0/1/erased, nothing written"),
-        FlagError::Program => slow_str!("ERR program (USB drive off until a write succeeds)"),
-        FlagError::Verify => slow_str!("ERR verify (USB drive off until a write succeeds)"),
-        FlagError::Timeout => {
-            slow_str!("ERR flash busy timeout (USB drive off until a write succeeds)")
-        }
-    }
 }
 
 /// How an `SREAD?` ended.
@@ -116,30 +80,14 @@ mod tests {
     use super::*;
     use crate::reply::text;
 
-    struct Busy;
-    impl Display for Busy {
-        fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-            write!(f, "bus busy 49 0002 ready 3/20 us 5 n 7")
-        }
-    }
-
     #[test]
-    fn spi1_result_and_battery_texts() {
-        assert_eq!(text(spi1_result("S1E", Spi1Result::Ok)), "S1E ok\r\n");
+    fn battery_texts() {
         assert_eq!(
-            text(spi1_result("S1W", Spi1Result::BusBusy(&Busy))),
-            "S1W ERR bus busy 49 0002 ready 3/20 us 5 n 7\r\n"
-        );
-        assert_eq!(
-            text(spi1_result("S1W", Spi1Result::Failed("NoChip", Some(0xffffff)))),
-            "S1W ERR NoChip(16777215)\r\n"
-        );
-        assert_eq!(
-            text(low_battery("S1E", LowBattery::Below { mv: 3300, floor_mv: 3400 })),
-            "%LOWBAT 3 S1E 1 ce4 d48\r\n"
+            text(low_battery("RAMLOADGO", LowBattery::Below { mv: 3300, floor_mv: 3400 })),
+            "%LOWBAT 9 RAMLOADGO 1 ce4 d48\r\n"
         );
         assert_eq!(text(low_battery("", LowBattery::NoReading)), "%LOWBAT 0  0 0 0\r\n");
-        text(low_battery("S1E", LowBattery::Below { mv: u32::MAX, floor_mv: u32::MAX }));
+        text(low_battery("RAMLOADGO", LowBattery::Below { mv: u32::MAX, floor_mv: u32::MAX }));
     }
 
     #[test]

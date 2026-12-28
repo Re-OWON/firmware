@@ -4,6 +4,7 @@ use crate::console_cmd::host_harness::{Harness, PASS_MS, drive_with};
 use crate::drive_flash;
 use crate::settings_io::{DEBOUNCE_MS, MIN_INTERVAL_MS, SlotOp, State, defaults};
 use crate::usbd_model::Handshake;
+use settings::Slot;
 use ui::menu::Act;
 
 /// Passes after which a slot change has been tried.
@@ -22,7 +23,7 @@ fn s1(h: &mut Harness) -> Option<State> {
     let crate::pass::state::Io { time, store, .. } = hw.io();
     let mut kick = time.kick();
     let mut drive = store.drive(&mut kick, &mut work.usb.disk);
-    work.files.saver.load_slot(0, &mut drive).ok().expect("S1 reads")
+    work.files.saver.load_slot(Slot::ALL[0], &mut drive).ok().expect("S1 reads")
 }
 
 fn note(h: &Harness) -> Option<&str> {
@@ -82,7 +83,7 @@ fn a_slot_clear_told_as_failed_is_not_written_later() {
     let (mut h, saved) = with_s1();
     drive_flash::host::wear_out();
     let ms = h.ms;
-    assert!(h.s.files.saver.slot_op(SlotOp::Clear(0), ms));
+    assert!(h.s.files.saver.slot_op(SlotOp::Clear(Slot::ALL[0]), ms));
     h.passes(TRY_PASSES);
     assert_eq!(note(&h), Some("Write error - not saved"));
     assert!(s1(&mut h) == Some(saved), "Recall gives what the drive holds");

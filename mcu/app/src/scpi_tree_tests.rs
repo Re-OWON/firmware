@@ -921,10 +921,10 @@ fn dmm_function_sets_queue_the_chip_keys() {
     b.run(":DMM:CONFigure RESistance");
     assert_eq!(b.i.dmm.queued().unwrap().steps(), &[Step::Pattern(Pattern::Ohm)]);
     assert_eq!(b.take_changes(), change::DMM);
-    b.i.dmm.drop_plan();
+    b.i.dmm.drop_sets();
     b.run(":DMM:CONF:VOLT AC");
     assert_eq!(b.i.dmm.queued().unwrap().steps(), &[ChipKey::Select.step()]);
-    b.i.dmm.drop_plan();
+    b.i.dmm.drop_sets();
     b.run(":DMM:CONF:VOLT DC");
     assert!(b.i.dmm.queued().is_none(), "already DCV: nothing to press");
     b.no_error();
@@ -935,7 +935,7 @@ fn dmm_function_sets_queue_the_chip_keys() {
     b.no_error();
     b.run(":DMM:CONFigure:VOLTage AC");
     assert_eq!(b.i.dmm.queued().unwrap().steps(), &[ChipKey::Select.step()]);
-    b.i.dmm.drop_plan();
+    b.i.dmm.drop_sets();
     b.no_error();
 }
 
@@ -949,7 +949,7 @@ fn dmm_range_is_a_goal_reached_frame_by_frame() {
     b.run(":DMM:RANGe 200mV");
     assert_eq!(b.i.dmm.queued().unwrap().steps()[0], Step::Pattern(Pattern::MilliV));
     assert!(b.i.dmm.range_goal().is_none());
-    b.i.dmm.drop_plan();
+    b.i.dmm.drop_sets();
     b.run(":DMM:RANG 20V");
     assert!(b.i.dmm.queued().is_none());
     let g = b.i.dmm.range_goal().unwrap();
@@ -1796,7 +1796,7 @@ fn trigger_type_vocabulary_round_trips() {
 #[test]
 fn serial_trigger_data_range_per_protocol() {
     // (messages that make the protocol current, the top, its name for the failure text)
-    let rows: [(&str, i64, &str); 11] = [
+    let rows: [(&str, i64, &str); 12] = [
         (":DEC:TYPE OFF", 255, "no decode"),
         (":DEC:TYPE UART", 255, "UART byte"),
         (":DEC:TYPE SPI", 255, "SPI word"),
@@ -1808,6 +1808,7 @@ fn serial_trigger_data_range_per_protocol() {
         (":DEC:TYPE ONEW", 255, "1-Wire"),
         (":DEC:TYPE NEC", 255, "NEC"),
         (":DEC:TYPE MODB", 255, "Modbus"),
+        (":DEC:TYPE DALI", 255, "DALI"),
     ];
     for (protocol, top, what) in rows {
         let mut b = Bench::new();
@@ -1822,6 +1823,22 @@ fn serial_trigger_data_range_per_protocol() {
         assert_eq!(b.err(), "-222,\"Data out of range\"", "{what}");
         assert_eq!(b.run(":TRIG:SER:DATA?"), std::format!("{top}"), "{what}: the value stays");
     }
+}
+
+/// DALI has an input channel, no rate and no serial trigger; switched off with 7 data bits kept,
+/// the trigger runs as a 7-bit UART.
+#[test]
+fn dali_is_set_and_read() {
+    use scope_core::decode::menu::DecodeItem;
+    let mut b = Bench::new();
+    b.run(":DEC:TYPE DALI;:DEC:INP CH2");
+    b.no_error();
+    assert_eq!(b.run(":DEC:TYPE?;:DEC:INP?;:DEC:BAUD?"), "DALI;CH2;0");
+    b.run(":TRIG:TYPE SER");
+    assert_ne!(b.run(":TRIG:TYPE?"), "SERial");
+    b.err();
+    let o = DecodeItem::Bits.put(b.app.settings.decode(), 1);
+    assert_eq!(scope_core::user::serial_data_top(o, false), 127);
 }
 
 /// UART with 7 data bits: the trigger matches the low 7 bits of the byte, so
@@ -2983,6 +3000,18 @@ fn dmm_range_query_is_ascii_and_round_trips() {
     let mut b = dmm_bench(none);
     assert_eq!(b.run(":DMM:RANG?"), "");
     assert!(b.err().starts_with("-241"));
+}
+
+/// `:DMM:RANGe?` writes the micro sign of the screen as an ASCII `u`.
+#[test]
+fn dmm_range_query_of_a_capacitance_says_uf() {
+    use dmm::{Func, Input, Unit};
+    let words = [3, 4, 5].map(|range| {
+        let mut r = reading(Func::Cap, Input::Cap, range, Unit::MicroF, 1234, 3, true);
+        r.code = 8;
+        dmm_bench(r).run(":DMM:RANG?")
+    });
+    assert_eq!(words, ["2uF", "20uF", "200uF"]);
 }
 
 /// A unit that is not the channel's is refused: `1A` on a voltage probe is no atto.

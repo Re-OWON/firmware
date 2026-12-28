@@ -9,8 +9,8 @@ pub fn load_values(u: &mut UserSettings, values: &[u8; SETTINGS]) {
     u.set_values(values, &value_max());
 }
 
-// The pages of the DMX512, 1-Wire, NEC, WS2812 and Modbus menus: read only while such a menu is
-// open.
+// The pages of the DMX512, 1-Wire, NEC, WS2812, DALI and Modbus menus: read only while
+// such a menu is open.
 pub(super) static DECODE_INPUT_PAGES: [[Item; 4]; 2] =
     decode_menu_pages!("Input", CH_SRC, Item::Empty);
 

@@ -20,7 +20,7 @@ pub use cold::{restore_table, table_guard_session};
 /// Why a file access failed at the drive.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DriveError {
-    /// No flash passed its ID check at start.
+    /// No flash passed its ID check at start, or the PC has the unsafe drive.
     Absent,
     Flash(FlashError),
 }
@@ -33,6 +33,7 @@ impl From<FlashError> for DriveError {
 }
 
 pub struct Drive<'a, 'b> {
+    /// None: no flash passed its ID check, or the PC has the unsafe drive (`new`).
     flash: Option<&'a SpiFlash>,
     port: &'a PortA,
     kick: &'a mut dyn FnMut(),
@@ -51,7 +52,8 @@ pub struct Drive<'a, 'b> {
 }
 
 impl<'a, 'b> Drive<'a, 'b> {
-    /// The main loop's Drive (main's locals, borrowed for the call).
+    /// The main loop's Drive (main's locals, borrowed for the call). While the PC has the unsafe
+    /// drive there is no flash here: every file access ends NoDrive.
     pub fn new(
         flash: Option<&'a SpiFlash>,
         port: &'a PortA,
@@ -59,7 +61,7 @@ impl<'a, 'b> Drive<'a, 'b> {
         msc: &'a mut msc::Disk<'b>,
     ) -> Self {
         Drive {
-            flash,
+            flash: flash.filter(|_| !msc.is_unprotected()),
             port,
             kick,
             data: msc.data_start(),
@@ -100,7 +102,7 @@ impl<'a, 'b> Drive<'a, 'b> {
 
 /// The host-tested file saves (files crate) see the Drive through files::Lend.
 impl files::Lend for Drive<'_, '_> {
-    /// A flash passed its ID check at start (false: every file access ends NoDrive).
+    /// There is a flash to use (false: every file access ends NoDrive).
     fn present(&self) -> bool {
         self.flash.is_some()
     }

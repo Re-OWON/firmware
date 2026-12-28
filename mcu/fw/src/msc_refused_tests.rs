@@ -38,9 +38,6 @@ struct Pc {
     flash: SpiFlash,
     port: PortA,
     tag: u32,
-    /// The bootloader's rescue drive (boot/src/rescue.rs `run`): no TABLE.BIN guard, only
-    /// `attached` / `unplugged` / `abort`.
-    rescue: bool,
     /// The scope flushes every pass (a low-battery power-off that does not cut the power).
     flushing: bool,
 }
@@ -51,14 +48,12 @@ impl Pc {
         Pc::build(false)
     }
 
-    /// The rescue drive of the bootloader: the same Disk, driven by the calls `rescue::run` makes
-    /// (the boot crate's host build has no drivers, `#[cfg(target_os = "none")]`; the feature
-    /// `table-guard` is not set there, these calls do not need it).
-    fn rescue() -> Pc {
+    /// The scope with the unsafe drive on (`Disk::serve_unprotected`): no TABLE.BIN guard.
+    fn unprotected() -> Pc {
         Pc::build(true)
     }
 
-    fn build(rescue: bool) -> Pc {
+    fn build(unprotected: bool) -> Pc {
         let image = crate::test_drive::drive();
         drive_flash::host::load(image.clone());
         clock::host::set_ms(0);
@@ -66,7 +61,9 @@ impl Pc {
         let drive =
             Scsi::new(bus, PACKET as u16, 0, &mut Box::leak(Box::new([0u8; 512]))[..]).unwrap();
         let mut disk = Disk::new(Box::leak(Box::new([0u8; SECTOR_SIZE])));
-        if !rescue {
+        if unprotected {
+            disk.serve_unprotected();
+        } else {
             disk.set_data_start(
                 Volume::mount(&mut tests::Mem(image.clone())).map_or(u32::MAX, |v| v.data),
             );
@@ -74,16 +71,8 @@ impl Pc {
         }
         let fw = Fw::build(peripheral, bus);
         let flash = drive_flash::host::flash(clock::host::clock());
-        let mut pc = Pc {
-            fw,
-            drive,
-            disk,
-            flash,
-            port: gpio::host_port_a(),
-            tag: 0,
-            rescue,
-            flushing: false,
-        };
+        let mut pc =
+            Pc { fw, drive, disk, flash, port: gpio::host_port_a(), tag: 0, flushing: false };
         pc.bus_reset();
         pc
     }
@@ -152,26 +141,18 @@ impl Pc {
         if self.flushing {
             self.flush();
         }
-        let Pc { fw, drive, disk, flash, port, rescue, .. } = self;
+        let Pc { fw, drive, disk, flash, port, .. } = self;
         let classes: &mut [&mut dyn UsbClass<Bus>] = &mut [&mut *drive];
         fw.pass_with(classes, PASS_US);
         let state = fw.state();
-        if *rescue {
-            if state == UsbDeviceState::Configured {
-                disk.attached();
-            } else {
-                disk.unplugged();
-            }
-        } else {
-            crate::drive::table_guard_session(
-                state == UsbDeviceState::Configured,
-                Some(flash),
-                port,
-                &mut || {},
-                disk,
-            );
-            disk.bus_state(state);
-        }
+        crate::drive::table_guard_session(
+            state == UsbDeviceState::Configured,
+            Some(flash),
+            port,
+            &mut || {},
+            disk,
+        );
+        disk.bus_state(state);
         let mut called = false;
         let _ = drive.poll_command(|command| {
             called = true;
@@ -545,14 +526,14 @@ fn a_suspend_between_two_commands_changes_nothing() {
     }
 }
 
-/// The rescue drive (bootloader), a suspend at each stop of a WRITE: the blocks sent before are in
+/// The unsafe drive, a suspend at each stop of a WRITE: the blocks sent before are in
 /// place, nothing else changed, one FAILED status with ABORTED COMMAND; the same write sent again
 /// is right and counts as the host's write.
 #[test]
-fn rescue_a_suspend_in_a_write_fails_it_with_no_block_out_of_place() {
+fn unsafe_drive_a_suspend_in_a_write_fails_it_with_no_block_out_of_place() {
     for (stop, reset) in STOPS.into_iter().flat_map(|stop| [(stop, false), (stop, true)]) {
-        let what = format!("rescue drive, suspend after {stop} packets, bus reset {reset}");
-        let mut pc = Pc::rescue();
+        let what = format!("unsafe drive, suspend after {stop} packets, bus reset {reset}");
+        let mut pc = Pc::unprotected();
         let (before, data) = (drive_flash::host::image(), numbered(BLOCKS));
         let (sent, rest) = data.split_at(stop * PACKET);
         assert!(pc.transfer(false, 1000, data.len()) && pc.send_all(sent), "{what}");
@@ -588,11 +569,11 @@ fn rescue_a_suspend_in_a_write_fails_it_with_no_block_out_of_place() {
     }
 }
 
-/// The rescue drive: a suspend after the last data keeps the passed status, a suspend between
+/// The unsafe drive: a suspend after the last data keeps the passed status, a suspend between
 /// commands changes nothing.
 #[test]
-fn rescue_a_suspend_after_the_data_or_between_commands_changes_nothing() {
-    let mut pc = Pc::rescue();
+fn unsafe_drive_a_suspend_after_the_data_or_between_commands_changes_nothing() {
+    let mut pc = Pc::unprotected();
     let (before, data) = (drive_flash::host::image(), numbered(BLOCKS));
     assert_eq!(pc.unit_ready(), Some((PASSED, 0)));
     pc.suspend();
@@ -601,15 +582,15 @@ fn rescue_a_suspend_after_the_data_or_between_commands_changes_nothing() {
     assert_eq!(pc.status(), Some((PASSED, 0)));
     pc.suspend();
     pc.resume();
-    assert_only_written(&before, 1000, &data, data.len(), "rescue write, suspend after it");
+    assert_only_written(&before, 1000, &data, data.len(), "unsafe drive write, suspend after it");
     assert!(pc.read_block(1001) == blocks(&data, 1, 1));
 }
 
-/// The rescue drive: PREVENT ALLOW MEDIUM REMOVAL (either bit) passes with no residue, as it did
+/// The unsafe drive: PREVENT ALLOW MEDIUM REMOVAL (either bit) passes with no residue, as it did
 /// when the class passed it on as an unknown opcode; the drive does not change.
 #[test]
-fn rescue_prevent_allow_medium_removal_passes() {
-    let mut pc = Pc::rescue();
+fn unsafe_drive_prevent_allow_medium_removal_passes() {
+    let mut pc = Pc::unprotected();
     let before = drive_flash::host::image();
     for prevent in [1u8, 0] {
         assert!(pc.block(&[0x1E, 0, 0, 0, prevent, 0], 0, false));
@@ -619,15 +600,15 @@ fn rescue_prevent_allow_medium_removal_passes() {
     assert!(drive_flash::host::image() == before && !pc.disk.take_host_write());
 }
 
-/// The rescue drive: the normal copy (no suspend) is written in place and seen by
+/// The unsafe drive: the normal copy (no suspend) is written in place and seen by
 /// `take_host_write`.
 #[test]
-fn rescue_a_normal_copy_is_written_in_place() {
-    let mut pc = Pc::rescue();
+fn unsafe_drive_a_normal_copy_is_written_in_place() {
+    let mut pc = Pc::unprotected();
     let (before, data) = (drive_flash::host::image(), numbered(BLOCKS));
     assert!(!pc.disk.take_host_write());
     assert_eq!(pc.write(1000, &data), Some((PASSED, 0)));
-    assert_only_written(&before, 1000, &data, data.len(), "rescue copy");
+    assert_only_written(&before, 1000, &data, data.len(), "unsafe drive copy");
     assert!(pc.disk.take_host_write() && !pc.disk.take_host_write());
 }
 
@@ -732,10 +713,10 @@ fn a_command_whose_data_phase_does_not_fit_ends_with_an_error() {
         ("READ, data to the scope", &read, 2 * SECTOR_SIZE, false),
         ("INQUIRY, data to the scope", &[0x12, 0, 0, 0, 36, 0], 36, false),
     ];
-    for ((what, cdb, length, direction_in), rescue) in
+    for ((what, cdb, length, direction_in), unprotected) in
         cases.into_iter().flat_map(|case| [(case, false), (case, true)])
     {
-        let mut pc = Pc::build(rescue);
+        let mut pc = Pc::build(unprotected);
         assert!(pc.block(cdb, length, direction_in), "{what}");
         if direction_in {
             for _ in 0..length.div_ceil(PACKET) {
@@ -758,9 +739,9 @@ fn a_command_whose_data_phase_does_not_fit_ends_with_an_error() {
 fn a_write_with_less_usb_data_than_its_blocks_ends_with_an_error() {
     let block = SECTOR_SIZE;
     let lengths = [PACKET, 100, block - 1, block, block + PACKET, block + 100, 2 * block - 1];
-    for (announced, rescue) in lengths.into_iter().flat_map(|n| [(n, false), (n, true)]) {
-        let what = format!("two blocks, {announced} bytes announced, rescue {rescue}");
-        let mut pc = Pc::build(rescue);
+    for (announced, unprotected) in lengths.into_iter().flat_map(|n| [(n, false), (n, true)]) {
+        let what = format!("two blocks, {announced} bytes announced, unprotected {unprotected}");
+        let mut pc = Pc::build(unprotected);
         let (before, data) = (drive_flash::host::image(), numbered(2));
         assert!(pc.block(&[0x2A, 0, 0, 0, 0x03, 0xE8, 0, 0, 2, 0], announced, false), "{what}");
         assert!(pc.send_all(&data[..announced]), "{what}: the data is taken");
@@ -778,15 +759,15 @@ fn a_write_with_less_usb_data_than_its_blocks_ends_with_an_error() {
 /// without a look. Without data it passes.
 #[test]
 fn a_verify_with_data_to_compare_is_refused_and_one_without_passes() {
-    for rescue in [false, true] {
-        let mut pc = Pc::build(rescue);
+    for unprotected in [false, true] {
+        let mut pc = Pc::build(unprotected);
         let before = drive_flash::host::image();
         assert!(pc.block(&[0x2F, 0x02, 0, 0, 0, 40, 0, 0, 1, 0], SECTOR_SIZE, false));
         assert!(pc.send_all(&[0xA5; SECTOR_SIZE]));
-        assert_eq!(pc.status(), Some((FAILED, SECTOR_SIZE as u32)), "rescue {rescue}");
-        assert_eq!(pc.sense(), INVALID_FIELD, "rescue {rescue}");
+        assert_eq!(pc.status(), Some((FAILED, SECTOR_SIZE as u32)), "unprotected {unprotected}");
+        assert_eq!(pc.sense(), INVALID_FIELD, "unprotected {unprotected}");
         assert!(pc.block(&[0x2F, 0, 0, 0, 0, 40, 0, 0, 1, 0], 0, false));
-        assert_eq!(pc.status(), Some((PASSED, 0)), "rescue {rescue}");
+        assert_eq!(pc.status(), Some((PASSED, 0)), "unprotected {unprotected}");
         assert!(drive_flash::host::image() == before, "flash untouched");
     }
 }

@@ -1,6 +1,6 @@
-//! Level-edge tracker shared by the timing decoders (1-Wire, NEC, WS2812): the Schmitt level of the
-//! input lane (decode::level `Threshold`) and the runs between the level changes, in samples; `us`
-//! converts a run to microseconds. Pure, `no_std`, 20 B.
+//! Level-edge tracker shared by the timing decoders (1-Wire, NEC, WS2812, DALI): the Schmitt
+//! level of the input lane (decode::level `Threshold`) and the runs between the level changes, in
+//! samples; `us` converts a run to microseconds. Pure, `no_std`, 20 B.
 use crate::decode::level::{CfgError, Threshold};
 use crate::meas_stream::{code, v2};
 

@@ -227,7 +227,8 @@ impl Volume {
     /// directory and the FAT) the file moves to a new chain: the blocks the old chain still reaches
     /// are copied, the others are erased (0xFF), then the entry leads there. The old chain is freed
     /// only when it was the file's alone; no other cluster is changed. NoSpace = the file stays as
-    /// it is.
+    /// it is; so does OutOfRange = a file of 0 bytes that has a cluster (a new chain has one or
+    /// more).
     pub fn mend_chain<D: Disk>(
         &self,
         disk: &mut D,
@@ -250,7 +251,8 @@ impl Volume {
     /// when missing (`lookup` answers Ok(None) for a missing name). An existing entry is reused
     /// only as a plain file (no directory, read-only, hidden, system or volume bit) of exactly
     /// `len` bytes; another plain file under the name = Exists, any other entry =
-    /// NotAPlainFile (never overwritten). Returns (entry,
+    /// NotAPlainFile (never overwritten). `len` 0 is for an empty file that is there: OutOfRange,
+    /// nothing written, when it is missing or another file has a part of its chain. Returns (entry,
     /// created).
     pub fn open_len<D: Disk>(
         &self,
@@ -429,7 +431,8 @@ impl Volume {
     /// clusters at once. The old chain is NOT freed here: the returned `old` (first cluster, 0 =
     /// none) goes to `free_chain` in a later step (metadata work split over main-loop passes; a
     /// lost `old` = lost clusters, fsck). A chain that another file shares is left as it is and
-    /// never returned. Returns (entry, old).
+    /// never returned. `len` 0 is OutOfRange, nothing written, as in `create`. Returns (entry,
+    /// old).
     pub fn replace_len<D: Disk>(
         &self,
         disk: &mut D,

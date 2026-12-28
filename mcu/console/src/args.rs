@@ -92,15 +92,10 @@ impl<'a> Iterator for Words<'a> {
     }
 }
 
-/// `<addr> <len> [<expected CRC>]`: hex numbers separated by one space.
-pub(crate) fn crc_range(s: &[u8]) -> Option<(u32, u32, Option<u32>)> {
+/// `<addr> <len>`: hex numbers separated by one space.
+pub(crate) fn crc_range(s: &[u8]) -> Option<(u32, u32)> {
     let mut words = Words::strict(s);
-    let (addr, len) = (hex(words.next()?)?, hex(words.next()?)?);
-    let expected = match words.tail() {
-        Some(crc) => Some(hex(crc)?),
-        None => None,
-    };
-    Some((addr, len, expected))
+    Some((hex(words.next()?)?, hex(words.tail()?)?))
 }
 
 /// Largest `RISE` / `FALL` the console takes (ns); the screen clamps it to its own limit for the
@@ -401,13 +396,14 @@ pub(crate) fn fft_view(s: &[u8]) -> Option<Fft> {
     })
 }
 
-/// The data of an `S1W` line: 2..=2 * S1W_MAX hex digits, an even count (`s1w` makes no other).
+/// The data of a `RAMLOADW` line: 2..=2 * RAMLOADW_MAX hex digits, an even count
+/// (`ram_load_write` makes no other).
 #[derive(Clone, Copy)]
-pub struct S1wData<'a>(&'a [u8]);
+pub struct RamLoadData<'a>(&'a [u8]);
 
-impl S1wData<'_> {
+impl RamLoadData<'_> {
     /// Decodes the bytes into `out` and returns them.
-    pub fn decode<'o>(&self, out: &'o mut [u8; S1W_MAX]) -> &'o [u8] {
+    pub fn decode<'o>(&self, out: &'o mut [u8; RAMLOADW_MAX]) -> &'o [u8] {
         let mut n = 0;
         for (o, digits) in out.iter_mut().zip(self.0.as_chunks::<2>().0) {
             *o = digits.iter().fold(0, |byte, &d| byte << 4 | nibble(d).unwrap_or(0));
@@ -417,24 +413,14 @@ impl S1wData<'_> {
     }
 }
 
-/// `S1W` arguments `<hex addr> <2..256 hex digits>`.
-pub(crate) fn s1w(s: &[u8]) -> Option<FlashCmd<'_>> {
-    let i = s.iter().position(|&b| b == b' ')?;
-    let (addr, data) = (hex(&s[..i])?, &s[i + 1..]);
-    let whole_bytes = !data.is_empty() && data.len() % 2 == 0 && data.len() <= 2 * S1W_MAX;
-    (whole_bytes && data.iter().all(u8::is_ascii_hexdigit))
-        .then_some(FlashCmd::Spi1Write { addr, data: S1wData(data) })
-}
-
-/// `RAMLOADW` arguments `<hex offset> <2..256 hex digits>`: the next line of the image, as `S1W`
-/// (`s1w`) but the offset is a byte offset into the image, not a flash address. In every build (the
-/// RAM loader is the rescue feature).
+/// `RAMLOADW` arguments `<hex offset> <2..256 hex digits>`: the next line of the image, `offset`
+/// in bytes. In every build (the RAM loader is the rescue feature).
 pub(crate) fn ram_load_write(s: &[u8]) -> Option<RamLoadCmd<'_>> {
     let i = s.iter().position(|&b| b == b' ')?;
     let (off, data) = (hex(&s[..i])?, &s[i + 1..]);
-    let whole_bytes = !data.is_empty() && data.len() % 2 == 0 && data.len() <= 2 * S1W_MAX;
+    let whole_bytes = !data.is_empty() && data.len() % 2 == 0 && data.len() <= 2 * RAMLOADW_MAX;
     (whole_bytes && data.iter().all(u8::is_ascii_hexdigit))
-        .then_some(RamLoadCmd::Write { off, data: S1wData(data) })
+        .then_some(RamLoadCmd::Write { off, data: RamLoadData(data) })
 }
 
 /// `REG` arguments `<register 0..255> <value 0..65535>`.
@@ -446,29 +432,15 @@ pub(crate) fn reg_write(s: &[u8]) -> Option<ProbeCmd> {
     w.end().then_some(ProbeCmd::RegWrite { register, value })
 }
 
-/// Why `key_press` takes no key.
-#[cfg(feature = "debug-cmds")]
-pub(crate) enum KeyError {
-    /// No key name before the ` HOLD ` or the line end.
-    Name,
-    /// The hold time is no number in 1..=10000 ms.
-    Hold,
-}
-
 /// `KEY` arguments `<name>` or `<name> HOLD <1..10000 ms>`.
 #[cfg(feature = "debug-cmds")]
-pub(crate) fn key_press(s: &[u8]) -> Result<KeyCmd, KeyError> {
+pub(crate) fn key_press(s: &[u8]) -> Option<KeyCmd> {
     let mut w = Words::strict(s);
-    let name = w.next().unwrap_or_default();
-    let key = scope_core::key::Key::from_name(name).ok_or(KeyError::Name)?;
-    match w.tail().map(|t| t.split_at_checked(5)) {
-        None => Ok(KeyCmd::Press(key)),
-        Some(Some((word, ms))) if same(word, lit!(b"HOLD ")) => dec(ms)
-            .filter(|ms| (1..=10000).contains(ms))
-            .map(|ms| KeyCmd::Hold(key, ms))
-            .ok_or(KeyError::Hold),
-        Some(_) => Err(KeyError::Name),
-    }
+    let key = scope_core::key::Key::from_name(w.next()?)?;
+    let Some(hold) = w.tail() else { return Some(KeyCmd::Press(key)) };
+    let (word, ms) = hold.split_at_checked(5)?;
+    let ms = dec(ms).filter(|ms| same(word, lit!(b"HOLD ")) && (1..=10000).contains(ms))?;
+    Some(KeyCmd::Hold(key, ms))
 }
 
 /// `SCAL?` arguments `<1|2> <cell>`.
@@ -522,7 +494,7 @@ pub(crate) fn record_takes(s: &[u8]) -> Option<RecordCmd> {
 
 /// `SREAD?` arguments `<sector> <page>`.
 #[cfg(feature = "debug-cmds")]
-pub(crate) fn sector_read(s: &[u8]) -> Option<FlashCmd<'static>> {
+pub(crate) fn sector_read(s: &[u8]) -> Option<FlashCmd> {
     let mut it = Words::loose(s);
     let sector = it.num(0, SREAD_SECTORS - 1)? as u16;
     let page = it.num(0, SREAD_PAGES - 1)? as u8;

@@ -7,6 +7,9 @@
 //! input: a scan preempts a running take run (fw: `take_run.abort`), because the loop is on by
 //! default and the scan would be unreachable. Pure logic (host tests in loop_gate_tests.rs).
 
+// A phase a scan can find is one that the settings record loads.
+const _: () = assert!(settings::PHASE_PERIOD == fpgamap::phase::PERIOD);
+
 /// Which scan path asks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ScanEntry {

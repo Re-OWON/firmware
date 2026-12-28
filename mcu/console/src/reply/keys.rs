@@ -1,6 +1,5 @@
 //! Replies of keys and acquisition control: `KEY`, `KEY HOLD`, `ACQ`, `MEAS?`, `FFT`, `SETUP?`.
 use super::fields::{record, record_fields};
-use super::flash::flag_error;
 use super::line;
 use super::names::write_event;
 use super::raw::{self, words};
@@ -14,7 +13,7 @@ use scope_core::refwave::Info;
 use scope_core::setup::Setup;
 use scope_core::slow_str;
 use scope_core::timebase::Tb;
-use ui::menu::{Event, SegShown, UpgradeResult};
+use ui::menu::{Event, SegShown};
 
 /// `KEY <name> Cancel(SelfCal)`: the key cancelled a running Self-cal.
 pub fn key_cancel(name: &str) -> impl ReplyText + '_ {
@@ -41,7 +40,6 @@ pub enum KeyNote {
     None,
     /// The press only woke the backlight.
     Wake,
-    Upgrade(UpgradeResult),
 }
 
 impl KeyNote {
@@ -49,13 +47,6 @@ impl KeyNote {
         let words = match self {
             KeyNote::None => return Ok(()),
             KeyNote::Wake => slow_str!(" Wake"),
-            KeyNote::Upgrade(UpgradeResult::Armed) => slow_str!(" ARMED"),
-            KeyNote::Upgrade(UpgradeResult::Disarmed) => slow_str!(" DISARMED"),
-            KeyNote::Upgrade(UpgradeResult::LowBattery) => slow_str!(" ERR low battery"),
-            KeyNote::Upgrade(UpgradeResult::Failed(e)) => {
-                out.write_str(" ")?;
-                flag_error(e)
-            }
         };
         out.write_str(words)
     }
@@ -336,8 +327,6 @@ pub struct Setup3<'a> {
     pub path: [u8; 6] => "mp",
     /// The menu's uptime (the System menu's "Turned on" item).
     pub on_ms: u64 => "on",
-    /// The Upgrade item (`ui::menu::UpgradeState`: 0 idle, 1 armed, 2 error).
-    pub upgrade: u8 => "up",
     /// `Menu::segments`.
     pub seg: SegShown => "sg",
     /// The About panel, None = not up.
@@ -397,7 +386,7 @@ record_fields!(impl SegShown {
 /// `Setup3` (the texts first, so a text ending in blanks is not at the line end). A control byte of
 /// a text is sent as `?` (Rec::text), so the record stays one line.
 pub fn setup3<'a>(s: &'a Setup3<'a>) -> impl ReplyText + 'a {
-    record::<_, 31, 4>("SETUP3", s)
+    record::<_, 30, 4>("SETUP3", s)
 }
 
 /// `SETUP?` as the raw record (console reply::raw) `%SETUP <why> <tb> <running> <sweep> <trig
@@ -532,26 +521,6 @@ mod tests {
             text(key("RUN", Event::Ignored, "RunStop", KeyNote::None)),
             "KEY RUN RunStop\r\n"
         );
-    }
-
-    /// The Upgrade words of `KEY`, and the same error words `ARM` / `DISARM` answer with.
-    #[test]
-    fn upgrade_texts() {
-        use ui::menu::FlagError as E;
-        let press = |r| text(key("F3", Event::Ignored, "", KeyNote::Upgrade(r)));
-        assert_eq!(press(UpgradeResult::Armed), "KEY F3 Ignored ARMED\r\n");
-        assert_eq!(press(UpgradeResult::Disarmed), "KEY F3 Ignored DISARMED\r\n");
-        assert_eq!(press(UpgradeResult::LowBattery), "KEY F3 Ignored ERR low battery\r\n");
-        for (e, words) in [
-            (E::DriveBusy, "ERR mass storage transfer in progress, try again"),
-            (E::UnknownFlag, "ERR flag word not 0/1/erased, nothing written"),
-            (E::Program, "ERR program (USB drive off until a write succeeds)"),
-            (E::Verify, "ERR verify (USB drive off until a write succeeds)"),
-            (E::Timeout, "ERR flash busy timeout (USB drive off until a write succeeds)"),
-        ] {
-            assert_eq!(flag_error(e), words);
-            assert_eq!(press(UpgradeResult::Failed(e)), format!("KEY F3 Ignored {words}\r\n"));
-        }
     }
 
     #[test]
@@ -819,7 +788,6 @@ mod tests {
         Setup3 {
             path: [0, 0, 255, 0, 255, 0],
             on_ms: 0,
-            upgrade: 0,
             seg: SegShown { count: 1, max: 1, held: false, finished: 0, k: 0, ts_clocks: 0 },
             about: None,
             image: None,
@@ -835,7 +803,6 @@ mod tests {
         let s = Setup3 {
             path: [4, 1, 2, 0, 255, 0],
             on_ms: 65_000,
-            upgrade: 1,
             seg: SegShown { count: 8, max: 16, held: true, finished: 5, k: 2, ts_clocks: 123_456 },
             about: Some(AboutPanel {
                 serial: "12345",
@@ -858,18 +825,17 @@ mod tests {
         };
         assert_eq!(
             text(setup3(&s)),
-            "%SETUP3 5 12345 7 product 9 Saved \"x\" 8 Run\\ning 7f 4 1 2 0 ff 0 fde8 0 1 8 10 1 5 2 1e240 0 1234 1 2 fde8 0 0 1 55 3 1234 4 1 2 b 4\r\n"
+            "%SETUP3 5 12345 7 product 9 Saved \"x\" 8 Run\\ning 7f 4 1 2 0 ff 0 fde8 0 8 10 1 5 2 1e240 0 1234 1 2 fde8 0 0 1 55 3 1234 4 1 2 b 4\r\n"
         );
         assert_eq!(
             text(setup3(&n_setup())),
-            "%SETUP3 0  0  0  0  0 0 0 ff 0 ff 0 0 0 0 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0\r\n"
+            "%SETUP3 0  0  0  0  0 0 0 ff 0 ff 0 0 0 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0\r\n"
         );
         // the worst case: every field at its maximum, the note at ui::note::MAX_CHARS (44), the box
         // note longer than the host's 32-character cut
         let w = Setup3 {
             path: [u8::MAX; 6],
             on_ms: u64::MAX,
-            upgrade: u8::MAX,
             seg: SegShown {
                 count: u8::MAX,
                 max: u8::MAX,
@@ -902,7 +868,7 @@ mod tests {
         assert_eq!(
             l,
             format!(
-                "%SETUP3 c 123456789012 d 0.0.0-product 2c {} 28 {} 7f ff ff ff ff ff ff -1 -1 ff ff ff 1 ff ff -1 -1 ffff ffff ffff -1 -1 1 ffff ffff ffff ffff ffff 1 ff ff ffff\r\n",
+                "%SETUP3 c 123456789012 d 0.0.0-product 2c {} 28 {} 7f ff ff ff ff ff ff -1 -1 ff ff 1 ff ff -1 -1 ffff ffff ffff -1 -1 1 ffff ffff ffff ffff ffff 1 ff ff ffff\r\n",
                 "\"".repeat(44),
                 "\"".repeat(40)
             )
@@ -915,20 +881,20 @@ mod tests {
         };
         assert_eq!(
             text(setup3(&c)),
-            "%SETUP3 0  0  8 a  b \\ c 5 ab\"\"c 28 0 0 ff 0 ff 0 0 0 0 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0\r\n"
+            "%SETUP3 0  0  8 a  b \\ c 5 ab\"\"c 28 0 0 ff 0 ff 0 0 0 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0\r\n"
         );
         let c =
             Setup3 { item_note: Some((1, &format!("{}\"{}", "a".repeat(31), "b"))), ..n_setup() };
         assert_eq!(
             text(setup3(&c)),
-            "%SETUP3 0  0  0  21 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"b 20 0 0 ff 0 ff 0 0 0 0 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0\r\n"
+            "%SETUP3 0  0  0  21 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"b 20 0 0 ff 0 ff 0 0 0 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0\r\n"
         );
         // a control character never breaks the record line (sent as `?`, Rec::text)
         let c =
             Setup3 { item_note: Some((1, "a\r\nb\tc")), note: Some((false, "x\ny")), ..n_setup() };
         assert_eq!(
             text(setup3(&c)),
-            "%SETUP3 0  0  3 x?y 6 a??b?c 28 0 0 ff 0 ff 0 0 0 0 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0\r\n"
+            "%SETUP3 0  0  3 x?y 6 a??b?c 28 0 0 ff 0 ff 0 0 0 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0\r\n"
         );
     }
 
@@ -965,7 +931,6 @@ mod tests {
         let three = Setup3 {
             path: [4, 1, 2, 0, 255, 3],
             on_ms: 0x1_0000_fde8,
-            upgrade: 1,
             seg: SegShown {
                 count: 8,
                 max: 16,
@@ -995,7 +960,7 @@ mod tests {
         };
         assert_eq!(
             text(setup3(&three)),
-            "%SETUP3 5 12345 7 product 9 Saved \"x\" 8 Run\\ning 7f 4 1 2 0 ff 3 fde8 1 1 8 10 1 5 2 1e240 2 1234 7 9 64 3 0 51 55 3 1235 6 1 2 b 4\r\n"
+            "%SETUP3 5 12345 7 product 9 Saved \"x\" 8 Run\\ning 7f 4 1 2 0 ff 3 fde8 1 8 10 1 5 2 1e240 2 1234 7 9 64 3 0 51 55 3 1235 6 1 2 b 4\r\n"
         );
     }
 }

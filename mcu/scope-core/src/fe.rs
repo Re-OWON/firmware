@@ -7,6 +7,7 @@
 //! Otherwise each group has its own channel's values; with GND coupling its gain is 1.0.
 
 use crate::channel::ChannelId;
+use crate::gen::{OFS_BAND_WORD_1, offset_line};
 
 /// Screen pixels per vertical division.
 pub const PX_PER_DIV: i32 = 25;
@@ -218,9 +219,14 @@ impl HalfMatch {
         HalfMatch { gain, trim }
     }
 
-    /// The match of a stored gain / trim pair (the settings record).
+    /// The match of a stored gain / trim pair (the settings record). The settings Self-cal
+    /// measures with are never stored: their words are a damaged record and read as not measured.
     pub const fn from_stored([gain, trim]: [i16; 2]) -> HalfMatch {
-        HalfMatch { gain, trim }
+        let m = HalfMatch { gain, trim };
+        match m.kind() {
+            HalfKind::Probe | HalfKind::Sum | HalfKind::Skew => HalfMatch::NotMeasured,
+            HalfKind::NotMeasured | HalfKind::Measured { .. } => m,
+        }
     }
 
     /// The stored gain / trim pair.
@@ -288,8 +294,8 @@ pub struct Cal {
 
 /// Generator band PWM values with the generator off (`Cal::parse`).
 /// `band_word`: from the record on a model whose name holds "_LS", else `DEFAULT_BAND_WORD`.
-/// `band_ref`: the code at 0 mV on the record's offset line, which runs through the code F4 at
-/// -1 V and the code FC at +1 V: F4 + (FC - F4) / 2, the division truncates toward 0.
+/// `band_ref`: the code at 0 mV on the record's offset line, as the generator plays it switched on
+/// at 0 mV (`gen::offset_line::code`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GenOff {
     pub band_word: u16,
@@ -325,12 +331,6 @@ const OFS_ADC_HI: usize = 0x6A8;
 const OFS_SKEW: usize = 0x858;
 
 const OFS_MODEL: usize = 0x22C;
-
-const OFS_GEN_BAND1: usize = 0x65E;
-
-const OFS_GEN_F4: usize = 0x694;
-
-const OFS_GEN_FC: usize = 0x69C;
 
 /// The master calibration record in the MCU's internal flash: the bytes of the TABLE.BIN layout
 /// from `MASTER_SHIFT` on.
@@ -379,14 +379,6 @@ impl Cal {
         let m = &rec[OFS_MODEL - shift..OFS_MODEL - shift + 32];
         let len = m.iter().position(|&b| b == 0).unwrap_or(m.len());
         let has_ls = (4..len).any(|i| m.get(i..i + 3) == Some(b"_LS".as_slice()));
-        let (f4, fc) = (i(OFS_GEN_F4), i(OFS_GEN_FC));
-        let pwm = 0..i32::from(crate::gen::BAND_PWM_PERIOD);
-        if !pwm.contains(&f4) || !pwm.contains(&fc) {
-            return None; // a band ref outside the PWM period (erased flash reads -1)
-        }
-        // 0 mV is the middle of the line (its ends are at -1 V and +1 V): half the code step,
-        // toward 0
-        let zero = fc.wrapping_sub(f4) / 2;
         let cal = Cal {
             dac_lo: table(OFS_DAC_LO),
             dac_hi: table(OFS_DAC_HI),
@@ -397,8 +389,8 @@ impl Cal {
             halves: [HalfMatch::NotMeasured; 2],
             mid: [[0; RANGES]; 2],
             gen_off: GenOff {
-                band_word: if has_ls { u(OFS_GEN_BAND1) } else { GenOff::DEFAULT_BAND_WORD },
-                band_ref: zero.wrapping_add(f4) as u16,
+                band_word: if has_ls { u(OFS_BAND_WORD_1) } else { GenOff::DEFAULT_BAND_WORD },
+                band_ref: offset_line::code(offset_line::parse(i)?, 0),
             },
         };
         cal.usable().then_some(cal)
@@ -621,6 +613,7 @@ impl Fe {
 mod tests {
     use super::*;
 
+    use crate::gen::offset_line::OFS_LINE;
     use crate::test_record::{TABLE, device_table};
     use recorded::recorded;
 
@@ -805,12 +798,12 @@ mod tests {
             }
             bad.push((what, t));
         }
-        for (what, ofs) in
-            [("gen F4 0xFFFFFFFF", OFS_GEN_F4), ("gen FC above the PWM period", OFS_GEN_FC)]
-        {
+        for (what, ofs, v) in [
+            ("gen offset code erased", OFS_LINE + 4, -1i32),
+            ("gen offset code above the PWM period", OFS_LINE + 12, 12500),
+        ] {
             let mut t = TABLE.to_vec();
-            t[ofs..ofs + 4]
-                .copy_from_slice(&(if ofs == OFS_GEN_F4 { -1i32 } else { 12500 }).to_le_bytes());
+            t[ofs..ofs + 4].copy_from_slice(&v.to_le_bytes());
             bad.push((what, t));
         }
         for (what, t) in &bad {
@@ -935,15 +928,20 @@ mod tests {
     fn half_match_stored_form_round_trips() {
         for (m, words) in [
             (HalfMatch::NotMeasured, [0, 0]),
-            (HalfMatch::Probe, [i16::MIN, 0]),
-            (HalfMatch::Sum, [i16::MIN + 1, 0]),
-            (HalfMatch::Skew, [i16::MIN + 2, 0]),
             (HalfMatch::measured(16089, -3), [16089, -3]),
             (HalfMatch::measured(0, 4), [0, 4]),
             (HalfMatch::measured(i16::MIN, 1), [i16::MIN, 1]),
         ] {
             assert_eq!((m.stored(), HalfMatch::from_stored(words)), (words, m));
             assert_eq!((m.gain(), m.trim()), (words[0], words[1]));
+        }
+    }
+
+    /// A damaged record never starts the scope with a setting only Self-cal measures with.
+    #[test]
+    fn a_stored_self_cal_setting_reads_as_not_measured() {
+        for m in [HalfMatch::Probe, HalfMatch::Sum, HalfMatch::Skew] {
+            assert_eq!(HalfMatch::from_stored(m.stored()), HalfMatch::NotMeasured, "{m:?}");
         }
     }
 
@@ -961,7 +959,7 @@ mod tests {
             ([i16::MIN, 1], Measured { gain: i16::MIN, trim: 1 }),
             ([0, 4], Measured { gain: 0, trim: 4 }),
         ] {
-            assert_eq!(HalfMatch::from_stored(words).kind(), kind);
+            assert_eq!(HalfMatch::measured(words[0], words[1]).kind(), kind);
         }
         assert_eq!(format!("{:?}", HalfMatch::Sum), "Sum");
     }
@@ -1067,6 +1065,25 @@ mod tests {
         gen_off(TABLE, GenOff { band_word: 0x0A8C, band_ref: 6800 }, 6785);
     }
 
+    /// Generator on at 0 mV = generator off, also where the code of 0 mV falls on a half count and
+    /// where the points of the line are not at -1 V and +1 V.
+    #[test]
+    fn gen_off_is_the_generators_code_at_0_mv() {
+        for (line, code) in [
+            ([-1000, 9000, 1000, 4000], 6500),
+            ([-1000, 9000, 1000, 4001], 6500), // 9000 - 2499.5
+            ([-1000, 8477, 1000, 5088], 6782), // 8477 - 1694.5
+            ([-1000, 9000, 3000, 5000], 8000),
+        ] {
+            let mut r = TABLE.to_vec();
+            for (k, v) in line.iter().enumerate() {
+                r[OFS_LINE + 4 * k..][..4].copy_from_slice(&i32::to_le_bytes(*v));
+            }
+            let on = crate::gen::GenCal::parse(&r).unwrap().offset_code(0);
+            assert_eq!((Cal::parse(&r).unwrap().gen_off.band_ref, on), (code, code), "{line:?}");
+        }
+    }
+
     /// `trimmed` = the code of `want` moved by -15.
     fn gen_off(table: &[u8], want: GenOff, trimmed: u16) {
         assert_eq!(Cal::parse(table).unwrap().gen_off, want);
@@ -1074,17 +1091,9 @@ mod tests {
             Cal::parse_master(&table[MASTER_SHIFT..MASTER_SHIFT + MASTER_LEN]).unwrap().gen_off,
             want
         );
-        // Another line (F4 9000, FC 4000): 1000 * -5000 / 2000 + 9000 = 6500; odd span truncates
-        // like C (toward 0).
         let mut r = table.to_vec();
-        r[OFS_GEN_F4..OFS_GEN_F4 + 4].copy_from_slice(&9000i32.to_le_bytes());
-        r[OFS_GEN_FC..OFS_GEN_FC + 4].copy_from_slice(&4000i32.to_le_bytes());
-        assert_eq!(Cal::parse(&r).unwrap().gen_off.band_ref, 6500);
-        r[OFS_GEN_FC..OFS_GEN_FC + 4].copy_from_slice(&4001i32.to_le_bytes());
-        // 1000 * -4999 / 2000 = -2499 (C truncation; floor = -2500)
-        assert_eq!(Cal::parse(&r).unwrap().gen_off.band_ref, 6501);
         // A model with "_LS" takes the band word from the record, any other one the default.
-        r[OFS_GEN_BAND1..OFS_GEN_BAND1 + 2].copy_from_slice(&0x1234u16.to_le_bytes());
+        r[OFS_BAND_WORD_1..OFS_BAND_WORD_1 + 2].copy_from_slice(&0x1234u16.to_le_bytes());
         assert_eq!(Cal::parse(&r).unwrap().gen_off.band_word, 0x0A8C);
         r[OFS_MODEL..OFS_MODEL + 32].fill(0);
         r[OFS_MODEL..OFS_MODEL + 11].copy_from_slice(b"HDS2102S_LS");

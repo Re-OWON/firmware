@@ -28,13 +28,11 @@ mod csv;
 mod csv_record;
 mod decode_csv;
 mod fft_csv;
-mod fpga_update;
 #[path = "../../../testdata/garbage.rs"]
 mod garbage;
 mod garbage_arb;
 mod log;
 mod logger;
-mod package;
 mod partial;
 mod pass_work;
 mod refs;

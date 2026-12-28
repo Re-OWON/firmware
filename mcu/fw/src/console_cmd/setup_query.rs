@@ -129,7 +129,6 @@ fn held_detail(out: &mut Line, ui: &UiState, acq: &AcqState) {
     out.say(reply::setup3(&reply::Setup3 {
         path: ui.menu.path_code(acq.app.settings()),
         on_ms: ui.menu.on_ms(),
-        upgrade: ui.menu.upgrade().wire_code(),
         seg: ui.menu.segments(),
         about: about.as_ref().map(|a| reply::AboutPanel {
             serial: a.serial,

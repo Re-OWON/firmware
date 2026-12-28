@@ -1,7 +1,6 @@
-//! Timers pass helpers: the backlight register, key wake rule, the 2 s timers poll, Upgrade box
-//! sync.
+//! Timers pass helpers: the backlight register, key wake rule, the 2 s timers poll.
+use crate::display;
 use crate::pass::state::UiState;
-use crate::{display, status_page};
 use app::timers::{Due, KeyUse, Lamp, Limits};
 
 mod hot;
@@ -47,18 +46,5 @@ pub(crate) fn sleeptest_pass(ui: &mut UiState, ms: u32, fpga: &mut impl fpgamap:
     if tick.redraw {
         ui.note.show_text(ms, format_args!("{tick}"));
         ui.redraw.request();
-    }
-}
-
-/// The bootloader's update flag as the status page record holds it, for `MenuInputs::upgrade`. That
-/// input has three writers: ui::menu::effects on a written flag (the key press), a console ARM /
-/// DISARM, and the timers poll (an arm from an earlier boot, a flag changed elsewhere).
-// Use: console / 2 s poll.
-#[inline(never)]
-pub(crate) fn upgrade_state() -> ui::menu::UpgradeState {
-    match status_page::flag() {
-        status_page::Flag::Idle => ui::menu::UpgradeState::Idle,
-        status_page::Flag::Armed => ui::menu::UpgradeState::Armed,
-        status_page::Flag::Unknown => ui::menu::UpgradeState::Error,
     }
 }

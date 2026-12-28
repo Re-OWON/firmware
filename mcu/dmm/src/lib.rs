@@ -205,20 +205,21 @@ pub enum Unit {
 }
 
 impl Unit {
+    /// The unit as the screen writes it: ohm sign and micro sign (U+03BC).
     pub const fn text(self) -> &'static str {
         match self {
             Unit::None => "E",
             Unit::Ohm => "Ω",
             Unit::KOhm => "kΩ",
             Unit::MOhm => "MΩ",
-            Unit::MicroA => "uA",
+            Unit::MicroA => "μA",
             Unit::MilliA => "mA",
             Unit::A => "A",
             Unit::PicoF => "pF",
             Unit::NanoF => "nF",
-            Unit::MicroF => "uF",
+            Unit::MicroF => "μF",
             Unit::MilliF => "mF",
-            Unit::MicroV => "uV",
+            Unit::MicroV => "μV",
             Unit::MilliV => "mV",
             Unit::V => "V",
         }
@@ -522,13 +523,14 @@ impl Reading {
     }
 }
 
-/// Range names per function; "" past the end and for diode / continuity.
+/// Range names per function as the screen writes them (ohm sign, micro sign U+03BC); ""
+/// past the end and for diode / continuity.
 pub fn range_name(func: Func, index: u8) -> &'static str {
     const ACV: [&str; 5] = ["200mV", "2V", "20V", "200V", "750V"];
     const DCV: [&str; 5] = ["200mV", "2V", "20V", "200V", "1000V"];
     const AMP: [&str; 3] = ["200mA", "2A", "10A"];
     const OHM: [&str; 7] = ["200Ω", "2kΩ", "20kΩ", "200kΩ", "2MΩ", "20MΩ", "100MΩ"];
-    const CAP: [&str; 8] = ["20nF", "20nF", "200nF", "2uF", "20uF", "200uF", "2mF", "20mF"];
+    const CAP: [&str; 8] = ["20nF", "20nF", "200nF", "2μF", "20μF", "200μF", "2mF", "20mF"];
     let t: &[&str] = match func {
         Func::Acv => &ACV,
         Func::Dcv => &DCV,

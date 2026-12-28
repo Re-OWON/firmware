@@ -80,7 +80,7 @@ impl App {
             Chord::PosCentre(c) => controls::pos_centre(&mut self.user, c),
             Chord::TrigCentre => self.trigger_centre_chord(ports, note, ms),
             // the cursor lines and the FFT view config are not the Setup: `cursor_key` / `fft_key`
-            Chord::CursorCentre | Chord::FftRefDefault | Chord::FftStartZero | Chord::None => false,
+            Chord::CursorCentre | Chord::FftRefDefault | Chord::FftStartZero => false,
         }
     }
 
@@ -146,7 +146,8 @@ impl App {
         self.start_note = None;
         let focus = focus(menu, &self.settings);
         let ignored = event == Event::Ignored;
-        let chord = chord_of_key(press.key).filter(|_| ignored).map(|k| controls::chord(focus, k));
+        let chord =
+            chord_of_key(press.key).filter(|_| ignored).and_then(|k| controls::chord(focus, k));
         let k = ScopeKey { press, event, focus, chord, ms };
         let moved = ignored && self.cursor_key(cursors, &k);
         // The FFT focus keys change the FFT view config (not the Setup: no acquisition restart)

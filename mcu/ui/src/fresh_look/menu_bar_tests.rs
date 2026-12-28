@@ -6,7 +6,7 @@ extern crate std;
 use crate::face::FACE_S;
 use crate::menu::*;
 use crate::menu_harness::Menu;
-use crate::menu_tests::{bar, each_menu, open_upgrade_page, titles};
+use crate::menu_tests::{bar, each_menu, open_system_page, titles};
 use crate::screen::{self, Overlay, Page};
 use crate::tray::{TITLE_BASE, TITLE_ONLY_BASE, TOP, VALUE_BASE};
 use crate::{Image, band_mask};
@@ -107,35 +107,23 @@ fn cursor_at_row_200_leaves_the_open_menu_cells_intact() {
     );
 }
 
-/// Idle, Armed, Error, the prompt and a note differ from each other inside tray cell 2 only (+ the
-/// confirm panel of the prompt).
+/// The label, the prompt and a note of an action differ from each other inside tray cell 2 only (+
+/// the confirm panel of the prompt).
 #[test]
-fn upgrade_cell_shows_state() {
+fn action_cell_shows_label_prompt_and_note() {
     let mut m = Menu::new();
-    open_upgrade_page(&mut m, 0);
+    open_system_page(&mut m, 0);
     let idle = bar(&m);
-    m.menu.set_inputs(m.menu.inputs().with_upgrade(UpgradeState::Armed));
-    let armed = bar(&m);
-    m.menu.set_inputs(m.menu.inputs().with_upgrade(UpgradeState::Error));
-    let error = bar(&m);
     m.key(Key::F3, 100);
     let again = bar(&m);
     m.key(Key::Return, 200);
-    m.set_note(Act::Upgrade, "Low bat");
+    m.set_note(Act::Unsafe, "Busy");
     let noted = bar(&m);
-    m.menu.set_inputs(m.menu.inputs().with_upgrade(UpgradeState::Idle));
-    assert_eq!(bar(&m).as_bytes(), noted.as_bytes(), "a note wins over the state");
     let (x0, x1) = crate::softkeys::box_cols(2);
     let in_cell2 = |x: usize, y: usize| {
         (x0 as usize..=x1 as usize).contains(&x) && y >= crate::tray::TOP as usize
     };
-    let images = [
-        ("idle", &idle),
-        ("armed", &armed),
-        ("error", &error),
-        ("again", &again),
-        ("note", &noted),
-    ];
+    let images = [("idle", &idle), ("again", &again), ("note", &noted)];
     for (i, (na, a)) in images.iter().enumerate() {
         for (nb, b) in &images[i + 1..] {
             let mut differ = false;

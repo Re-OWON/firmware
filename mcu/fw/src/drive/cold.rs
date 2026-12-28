@@ -5,7 +5,8 @@ use super::*;
 /// The guard of SYSTEM/TABLE.BIN against the PC's writes (msc::Disk). SYSTEM/TABLE.BIN and the data
 /// start are looked up before the next command after a bus that was not Configured (`configured`
 /// false: the drive attaches anew), after the PC closed the disk (ALLOW) and once at boot, before
-/// the pull-up (`Disk::new` starts due). No file = no guard. The latch of a refusal is not cleared
+/// the pull-up (`Disk::new` starts due). No file = no guard; the unsafe drive has none either, and
+/// the flash is not read for it (`Disk::serve_unprotected`). The latch of a refusal is not cleared
 /// here: a bus reset is not the end of the PC's session (msc::Disk::stopped).
 /// The app's own saves go through `Drive::write_sector`, never through the guard.
 #[inline(never)] // cold; the guard's buffers must not lie on the caller's frame
@@ -18,6 +19,8 @@ pub fn table_guard_session(
 ) {
     if !configured {
         disk.unplugged();
+    } else if disk.is_unprotected() {
+        disk.attached();
     } else if disk.replug_due() {
         disk.arm_table_guard(fat::TableGuard::find(&mut Drive::boot(flash, port, kick)));
         // the data start of the volume the host now sees (BPB): below it a firmware write is

@@ -153,7 +153,7 @@ fn a_settings_save_after_a_recall_of_a_moved_entry_writes_nothing() {
     let other = cluster_of(&mut m, &v, "OTHER.BIN");
     point(&mut m, &v, PATH, other);
     let before = m.d.clone();
-    assert!(st.load_slot::<_, M>(&mut m, &mut buf, &DEF, 0).is_ok());
+    assert!(st.load_slot::<_, M>(&mut m, &mut buf, &DEF, Slot::ALL[0]).is_ok());
     let r = st.save(&mut m, &mut buf, &DEF, &saved(5), &SlotOp::Keep);
     assert_eq!(r, Err(Error::BadFile));
     assert!(m.d == before, "the drive changed");

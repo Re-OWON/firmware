@@ -1,4 +1,5 @@
-//! The texts of a reading: the DMM screen shows them and the data log writes them.
+//! The texts of a reading as the DMM screen shows them; the data log writes them with an ASCII
+//! micro.
 use crate::stats::StatValue;
 use crate::{Reading, Unit, range_name};
 use core::fmt::Write;

@@ -1,8 +1,8 @@
 //! The quiet rule of the SPI1 bus. The FPGA loads itself from the configuration flash and the MCU
 //! can neither reset nor hold it, so it may drive the bus: an erase or a program starts only after
 //! the bus, sampled with the pins as floating inputs for `QUIET_MS`, had its chip select high on
-//! every sample and no clock edge. Must agree with `fpgamap::spi1bus` (`QUIET_MS`, `sample`,
-//! `BusStats::quiet`). The binary supplies the time and the pin levels.
+//! every sample and no clock edge. `QUIET_MS` must agree with `fpgamap::spi1bus`. The binary
+//! supplies the time and the pin levels.
 
 /// Shortest sample that clears a write, in milliseconds.
 pub const QUIET_MS: u32 = 50;

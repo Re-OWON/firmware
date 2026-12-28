@@ -14,7 +14,7 @@ All paths below are relative to the root of the tree (the directory that holds `
 |---|---|
 | 0x08000000-0x08005FFF | own bootloader (`mcu/boot`); never written by the app |
 | 0x08006000-0x0807CFFF | this app, with its record (magic, length, CRC-32) in the last 16 bytes |
-| 0x0807D000-0x0807D7FF | status page: the app writes only the update / rescue flag word, read-modify-write of the whole page |
+| 0x0807D000-0x0807D7FF | status page of the original firmware: never written by the app |
 | 0x0807D800-0x0807FFFF | identity + calibration master: read-only for the app |
 | SRAM 0x20000000-0x2000FEFF | MPU stack guard at the base, stack, then the statics up to the top (memory.x `.stack`); 0x2000FF00-0x2000FFEF survives a system reset; 0x2000FFF0-FFFF kept free for the SWD reset trampoline |
 Defined in `mcu/fw/memory.x`. The GD32F303 runs zero-wait only below 0x08040000, so the hot code and tables go into a
@@ -34,7 +34,7 @@ Cargo workspace `mcu/Cargo.toml` (embedded crates); `mcu/host` is a separate wor
 | `dump-collect` | the host side of the console dumps `FRAME?` and `SCREENSHOT` (the fw side is `fpgamap::glass::frame_dump` / `shot_stream`): line decoders and the collectors that check a whole dump; host only, never linked into the fw (used by `mcu/host` and as a `ui` dev-dependency) | `fpgamap`, `scope-core` | yes (alloc) | host tests; the round trips against the fw encoders are in `ui` (`frame_dump_tests`, `tests/display_mock.rs`) |
 | `scpi` | SCPI / IEEE 488.2 command engine (error queue, compound messages), transport independent | - | yes, no alloc | host tests |
 | `usbd` | GD32F303 USBD bus driver for `usb-device` (derived from stm32-usbd 0.8.0, MIT): register and packet-RAM access behind the `Hardware` trait (`ChipHardware` on the chip, a model in the host tests) | - (tests: `usbmsc`) | yes | host tests on the register model |
-| `usbmsc` | USB Mass Storage class (SCSI over Bulk-Only Transport) for `usb-device`, derived from usbd-storage 4.0.0 (MIT, apohrebniak): ScsiCommand::PreventAllowRemoval, the status of a refused WRITE with its last data packet; the drive of the app and of the rescue; the library's own tests run in `cargo test --workspace` | - | yes | host tests |
+| `usbmsc` | USB Mass Storage class (SCSI over Bulk-Only Transport) for `usb-device`, derived from usbd-storage 4.0.0 (MIT, apohrebniak): ScsiCommand::PreventAllowRemoval, the status of a refused WRITE with its last data packet; the drive of the app; the library's own tests run in `cargo test --workspace` | - | yes | host tests |
 | `vendor/usb-device` | the `usb-device` 0.3.3 crate, vendored with one change (string-descriptor language list 16 -> 1, saves about 480 B of RAM; `mcu/Cargo.toml` `[patch.crates-io]`) | - | yes | not run here |
 | `testdata/recorded` | the proc macro `#[recorded("FILE")]` for host tests that read a data file (section on test data below) | - | no (proc macro) | - |
 | `../ramloader` | the RAM loader, its own workspace beside `mcu/` (own `Cargo.lock` and target; `loader-agreement` names it as a path dependency). Library half (`protocol/`, `engine/`, `layout`, `areas`, `formats`, `cdc`, `usb`, `runtime` and more): the serial protocol (frame codec with a streaming parser that finds frames among garbage, request and reply types of every command, sequence rules), the area map, the write engine (CHECK and WRITE for APP, DRIVE, FPGA_A/B, BOOT and COMMIT for the bootloader, over traits, tested on a flash double), the run-loop timing logic and a USB serial device (`cdc`: endpoint 0 and one CDC-ACM function, on the polling driver `usb`); `no_std`, no alloc, `forbid(unsafe_code)`. Binary half (`src/main.rs`, `start.rs`, `chip.rs`, `run.rs` and the register code `gpio`, `clock`, `spi`, `fmc`, `adc`, `run/usb_registers`): own vector table and RAM start-up, the loader's own chip drivers and the USB serial run loop, so it uses the hardware crates. Details and wire format: `../ramloader/README.md` | none of `mcu/`; binary: `gd32f3`, `cortex-m` | yes, no alloc, `forbid(unsafe_code)` (lib) | host tests |
@@ -47,10 +47,10 @@ Cargo workspace `mcu/Cargo.toml` (embedded crates); `mcu/host` is a separate wor
 | `dmm` | DMM model: frame reader / decode, range plans, OL, the texts of a reading (`text`: screen and data log) | `scope-core` (the text buffer) | yes | host tests vs a chip model |
 | `fat` | minimal FAT12 layer for the SPI0 user drive `1:`; FAT and directory writes go through a journal in the unused sectors 1 to 62 (`src/journal.rs`) | `crc.rs` of `scope-core` by `#[path]` | yes | host tests on a drive image in the device's format and mkfs.fat images, a power cut at every flash operation |
 | `files` | the file saves: what every save to the user drive shares, over the drive and the FPGA bus, and the CSV text (`csv_text`); knows no screen | see `mcu/files/Cargo.toml` (never `ui`) | yes | host tests on a RAM image of a drive |
-| `drivers` | the chip drivers the app and the own bootloader share, one source (clock, flash, ports, SPI0 NOR and user drive, USB mass storage); no state of its own; modules: `drivers/README.md` | `fat`, `sessionguard`, `usbmsc` (each with its feature only), `fpgamap` and `scope-core` (`config_flash`: the SPI1 write ranges and bus gate, the CRC-32) | yes | host tests in `fw` and `boot` |
+| `drivers` | the chip drivers the app and the own bootloader share, one source (clock, flash, ports, SPI0 NOR and user drive, USB mass storage); no state of its own; modules: `drivers/README.md` | `fat`, `sessionguard`, `usbmsc` (each with its feature only), `scope-core` (`config_flash`: the CRC-32) | yes | host tests in `fw` and `boot` |
 | `boot` | own bootloader: checks the app record and starts the app; with the System key held, after 3 restarts by the watchdog in a row or without a valid app it opens a USB serial port instead, takes the image of the RAM loader there and starts it. It writes no flash. Image: `cargo build --profile boot -p hds307s-boot` | `settings` (restart count, loader image and its take), `usbd`, `drivers`, `memloops`; tests: `console`, `usbd` | yes (logic) | host tests |
 | `fpga-model` | host-only model of the FPGA register file: one bus double for all host tests | `regs` | no | host tests; never part of the firmware |
-| `settings` | saved settings `SYSTEM/NSETUP.BIN` on the user drive (two clusters A/B; the calibration file `TABLE.BIN` is never written); formats shared with the bootloader: `upgrade_record`, `crash_count`, `loader_image` (header and check of the RAM loader's image) | `fat`, `scope-core` | yes | host tests on the drive dump |
+| `settings` | saved settings `SYSTEM/NSETUP.BIN` on the user drive (two clusters A/B; the calibration file `TABLE.BIN` is never written); shared with the bootloader: `crash_count` (restarts by the watchdog), `loader_image` (header and check of the RAM loader's image), `loader_take` (the take of that image row by row) | `fat`, `scope-core` | yes | host tests on the drive dump |
 | `host` (`uirender`, own workspace) | renders `ui` frames to PNG (`cd mcu/host && cargo run --release -- --help` lists its options; `--fresh-check` compares the product screens with saved pictures); its `.cargo/config.toml` fixes the target `x86_64-unknown-linux-gnu` (a PC of another architecture changes it) | `ui`, `png`, `recorded` (dev) | no | runs on a PC |
 
 Data flow: keys and USB (SCPI via USBTMC or the console) -> `ui` / `scpi` -> `fpgamap` (register values, wide
@@ -120,7 +120,7 @@ single-threaded main loop); `State` also holds the console and the cross-pass ha
 | `UiState` | key repeater, `Menu`, cursors, timers, the band `Sweep`, DMM screen, About page, note line, progress bar, what the top bar last showed |
 | `UsbState` | the USB device (`UsbDevice`) with its classes (USBTMC, CDC serial, mass-storage `Scsi`) and the `Disk`, the SCPI session + `Instrument`, the 64 B CDC receive buffer with its feed position and length, the CDC transmit queue, `ScreenWait`, the host block-write count and the ms it last changed (`pass/state.rs` `UsbState`; the `Console` and the pending reboot are not in it) |
 | `FileState` | settings `Saver`, `RefIo`, the factory calibration copy (`CalibIo`), picture and CSV saves (`Exports`), the data log (`Logger`), the arbitrary-wave load (`ArbLoad`), the Shot key mark and the power-off time that stops file steps |
-| `PowerState` | battery reading and poll, low-battery cutoff, auto power-off, slot-A flash window |
+| `PowerState` | battery reading and poll, low-battery cutoff, auto power-off |
 | `DiagState` | LOOP? pass statistics and take-run step times, FPGA event counters |
 
 Each loop pass runs these functions in this order (details: `main_pass` in `main.rs`): `pass_power` (kick, time, power key, battery),
@@ -208,24 +208,21 @@ above 0x08040000; it prints the fast-flash margin; needs `objdump`, `nm` and `re
 
     sh toolchain/flash/stack_frames.sh
 
-Installing your own build is not supported with this tree: the package tool, the SWD flash script and the bundle scripts named
-below are not published. To install the released files, follow `docs/INSTALL.md`.
+Installing your own build is not supported with this tree: the host tool of the RAM loader and the SWD flash script named below
+are not published. To install the released files, follow `docs/INSTALL.md`.
 
-Update package: a package tool of the authors' toolchain (not published) writes an app-only package from the release ELF (release
-builds only; it asserts the app region's size, `mcu/fw/memory.x`).
+The app writes neither its own flash nor the FPGA images. The RAM loader does (`ramloader/README.md`): a program in RAM with its
+own USB serial port. The running app takes its image over the console (`RAMLOAD`, `RAMLOADW`, `RAMLOADGO`:
+`mcu/console/README.md`), checks it and starts it; a host tool of the authors' toolchain (not published) then backs up the
+flash and writes the app, the FPGA image or both.
 
-The own bootloader installs a package named `REOWON.UPP` from the user drive once the update is armed (System > Upgrade or
-console `ARM`) and the scope is restarted; a `Scope.upp` is ignored.
+FPGA images: slot A (offset 0 of the configuration flash) is the power-on image and the one an update writes. Slot B
+(`mcu/fpgamap/src/image.rs` SLOT_B) holds the failsafe image, reached through the record at 0x0D0000 (docs/18); the loader
+writes slot B only with the unfreeze flag and never the record.
 
 Flash over SWD (ST-Link + openocd; a step with the physical device - read docs/17 first). The SWD flash script of the
 authors' toolchain (not published) takes the release ELF and refuses a real flash without a `--dry` run of the same image
 in the last 30 minutes.
-
-The normal flash is a bundle: one FPGA image at SPI1 offset 0 + the app, built and flashed together by two scripts of the
-toolchain (not published; the flash script takes `--dry`, `--slot A|B`, `--app-first`, `--no-bat`). Slot A (offset 0) is
-the power-on image and the one the tool writes; B (`fpgamap/src/image.rs` SLOT_B) holds the frozen failsafe golden reached
-through the 0x0D0000 record (docs/17, docs/18): the tool checks B + record CRCs around every slot-A write and writes B only
-with `--slot B --unfreeze-b`.
 
 ## Test data (`mcu/testdata/`)
 
@@ -269,15 +266,15 @@ settings)` == the row's `FE?` words. Nothing in this tree runs code of the origi
 
 ## Resources of the firmware image
 
-The release image `hds307s-fw` at commit `9481d1cb1e` (the build the merge gates measured; the flash end, `.data` and stack lines
+The release image `hds307s-fw` at commit `1b42e260d6` (the build the merge gates measured; the flash end, `.data` and stack lines
 below are the gate output). `ELF` = `mcu/target/thumbv7em-none-eabihf/release/hds307s-fw`, built with
 `cargo build --release -p hds307s-fw`; the commands run from the directory that holds `mcu/` and `toolchain/`.
 
 | resource | measured | limit | margin | command |
 |---|---|---|---|---|
-| fast flash (zero wait, below 0x08040000) | hot section ends at 0x08038e70 | 0x08040000 less 4096 B = 0x0803f000 | 24976 B | `sh toolchain/flash/stack_frames.sh` |
-| code above 0x08040000 (`__etext` less 0x08040000) | 40844 B | | | `sh toolchain/flash/stack_frames.sh` |
-| total flash, app and its initial data | ends at 0x0807ac44 | 0x0807d000 less 4096 B = 0x0807c000 | 5052 B | `sh toolchain/flash/stack_frames.sh` |
+| fast flash (zero wait, below 0x08040000) | hot section ends at 0x08037038 | 0x08040000 less 4096 B = 0x0803f000 | 32712 B | `sh toolchain/flash/stack_frames.sh` |
+| code above 0x08040000 (`__etext` less 0x08040000) | 34100 B | | | `sh toolchain/flash/stack_frames.sh` |
+| total flash, app and its initial data | ends at 0x08079a14 | 0x0807d000 less 4096 B = 0x0807c000 | 9708 B | `sh toolchain/flash/stack_frames.sh` |
 | static RAM (`.data` 28 B, `.bss`, `.preserved`) | 49296 B (RAM end 0x2000ff00 less `_stack_start` 0x20003e70) | 49972 B budget | 676 B | `arm-none-eabi-size -A ELF`, `arm-none-eabi-nm ELF` for `_stack_start` |
 | stack region (below the statics, 1024 B guard at its base) | 14960 B | at least 14284 B | 676 B | `sh toolchain/flash/stack_frames.sh` |
 | worst single stack frame | `main`, 1144 B | 2048 B for `main`, 1 KB for any other | 904 B | `sh toolchain/flash/stack_frames.sh` |
@@ -289,20 +286,20 @@ fast = below 0x08040000, slow = above; the sections also hold padding and unname
 
 | crate | fast | slow | total |
 |---|---|---|---|
-| `hds307s_fw` | 29544 | 81188 | 110732 |
-| `scope_core` | 64108 | 25684 | 89792 |
-| `ui` | 42512 | 20451 | 62963 |
-| `fpgamap` | 32972 | 12714 | 45686 |
-| `app` | 9836 | 29624 | 39460 |
-| `files` | 4318 | 12610 | 16928 |
-| `console` | 214 | 12673 | 12887 |
-| `fat` | 7237 | 2894 | 10131 |
-| `settings` | 3966 | 4733 | 8699 |
-| `scpi` | 0 | 7692 | 7692 |
-| `core` (the Rust library) | 4110 | 1718 | 5828 |
-| `usb_device` | 5020 | 0 | 5020 |
-| all other symbols (`(local)`, `compiler_builtins`, drivers, `dmm`, USB classes, `libm`, ...) | | | 30729 |
-| sum of all symbols | 220089 | 226458 | 446547 |
+| `hds307s_fw` | 29210 | 75257 | 104467 |
+| `scope_core` | 65878 | 29512 | 95390 |
+| `ui` | 41833 | 20335 | 62168 |
+| `fpgamap` | 33472 | 12204 | 45676 |
+| `app` | 10316 | 27684 | 38000 |
+| `files` | 3786 | 12870 | 16656 |
+| `console` | 214 | 10744 | 10958 |
+| `fat` | 7569 | 3262 | 10831 |
+| `settings` | 3946 | 4565 | 8511 |
+| `scpi` | 0 | 7782 | 7782 |
+| `core` (the Rust library) | 3940 | 1732 | 5672 |
+| `usb_device` | 5050 | 0 | 5050 |
+| all other symbols (`(local)`, `compiler_builtins`, drivers, `dmm`, USB classes, `libm`, ...) | | | 27721 |
+| sum of all symbols | 219493 | 219389 | 438882 |
 
 The bootloader (`hds307s-boot`) has the flash region 0x08000000 to 0x08005800 (0x5800 B, `boot/link.x`); its size is taken from the
 bootloader build (`arm-none-eabi-size -A <boot ELF>`), not from the gate output above.

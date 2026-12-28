@@ -27,12 +27,10 @@ pub const CONFIRM_MIN_MS: u32 = 400;
 /// Menu depth: top menu + two submenu levels (Measure > Decode > Setup; the others use one).
 const DEPTH: usize = 3;
 
-mod effects;
 mod field;
 mod lists;
 mod press;
 
-pub use effects::{Effects, FlagError, UpgradeResult, effects};
 use lists::list_act;
 
 mod cold;
@@ -89,15 +87,12 @@ pub struct Menu {
     pub(super) inputs: MenuInputs,
 }
 
-/// What `Menu::armed` holds: a confirm prompt, the peek list of a Choice slot (fresh look only), or
-/// the F key that armed the Upgrade. The slot (0..3) and the time of the first press (Confirm), of
-/// the last step (Peek) or of the confirming press (Upgrade: a press on it within
-/// `CONFIRM_MIN_MS` is a bounce; any other key forgets it).
+/// What `Menu::armed` holds: a confirm prompt, or the peek list of a Choice slot (fresh look only).
+/// The slot (0..3) and the time of the first press (Confirm) or of the last step (Peek).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Armed {
     Confirm(u8, u32),
     Peek(u8, u32),
-    Upgrade(u8, u32),
 }
 
 /// How long a peek list stays up after the last step.
@@ -126,7 +121,7 @@ const _: () = assert!(core::mem::size_of::<Menu>() <= 72);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MenuChange {
     Same,
-    /// Only the open bar's text (the Turned-on minute, the Upgrade state): the bar rows.
+    /// Only the open bar's text (the Turned-on minute): the bar rows.
     Bar,
     /// Anything else (path, values, focus, notes, panels): the menu reaches into the whole screen.
     All,
@@ -149,8 +144,7 @@ impl Menu {
             return MenuChange::All;
         }
         let minute = self.inputs.on_min() != old.inputs.on_min() && self.shows_turned_on();
-        let upgrade = self.inputs.upgrade != old.inputs.upgrade && self.is_open();
-        if minute || upgrade { MenuChange::Bar } else { MenuChange::Same }
+        if minute { MenuChange::Bar } else { MenuChange::Same }
     }
 }
 
@@ -561,7 +555,7 @@ mod tests {
     }
 
     /// `drawn_change` answers All for a change of any one drawn field, Bar for a new Turned-on
-    /// minute or the upgrade state, Same otherwise (the path compares the page too).
+    /// minute, Same otherwise (the path compares the page too).
     #[test]
     #[expect(
         clippy::type_complexity,
@@ -607,9 +601,6 @@ mod tests {
         new.path[0] = old.path[0];
         new.set_inputs(new.inputs().with_on_ms(60_000));
         assert_eq!(new.drawn_change(&old), MenuChange::Same);
-        let mut up = base.clone();
-        up.set_inputs(up.inputs().with_upgrade(UpgradeState::Armed));
-        assert_eq!(up.drawn_change(&base), MenuChange::Bar);
     }
 
     /// Calls `body` in a thread and fails when it does not finish in time: a `Next` that never ends

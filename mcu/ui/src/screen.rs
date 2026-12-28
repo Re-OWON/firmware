@@ -170,8 +170,8 @@ pub struct Screen<'a> {
     /// read (the band draw then fills its own).
     pub gen_preview: &'a gen_screen::PreviewCache,
     pub dmm_ui: &'a dmm::Session,
-    /// Frequency counter of the trigger source (None = '-': not yet measured, other source, or no
-    /// acquisition).
+    /// Frequency counter of the trigger source in millihertz (None = '-': not yet measured, other
+    /// source, or no acquisition).
     pub counter_freq: Option<u64>,
     /// Hold = Mask running: the readout "Mask <failed>/<tested>".
     pub mask: Option<MaskCounts>,

@@ -155,7 +155,7 @@ fn cluster_of(d: &[u8], path: &str) -> u16 {
 fn judge(guard: &TableGuard, d: &[u8], block: u32, after: &[u8]) -> Verdict {
     let at = block as usize * SECTOR;
     let new: Sector = after[at..at + SECTOR].try_into().unwrap();
-    guard.check(block, &new, &mut |a, b: &mut [u8]| {
+    guard.check(at as u32, &new, &mut |a, b: &mut [u8]| {
         b.copy_from_slice(&d[a as usize..a as usize + b.len()]);
         true
     })
@@ -422,7 +422,41 @@ fn geometry_and_entry_changes_are_refused() {
     // A block that cannot be compared is refused: block 0, boot sector, the entries.
     for block in [0, 63, 65, 69] {
         let new = [0; SECTOR];
-        assert_eq!(guard.check(block, &new, &mut |_, _| false), Refused, "block {block}");
+        let refused = guard.check(block * SECTOR as u32, &new, &mut |_, _| false);
+        assert_eq!(refused, Refused, "block {block}");
+    }
+}
+
+/// What the guard reads of the flash: nothing for the file's data, whole ranges elsewhere, nothing
+/// for a block that holds none of them, up to the last address.
+#[test]
+fn the_flash_is_read_in_ranges() {
+    let d = drive();
+    let guard = TableGuard::find(&mut Mem::new(d.clone())).unwrap();
+    let reads = |addr: u32, new: &Sector| {
+        let mut reads = Vec::new();
+        let verdict = guard.check(addr, new, &mut |a, b: &mut [u8]| {
+            reads.push((a, b.len()));
+            b.copy_from_slice(&d[a as usize..][..b.len()]);
+            true
+        });
+        (verdict, reads)
+    };
+    // The last byte of the block differs, a free one in every block but the file's.
+    let changed = |addr: usize| {
+        let mut new: Sector = d[addr..][..SECTOR].try_into().unwrap();
+        new[SECTOR - 1] ^= 0x41;
+        reads(addr as u32, &new)
+    };
+    assert_eq!(changed(0x46000), (Refused, vec![]));
+    assert_eq!(changed(0), (Pass, vec![(446, 66)]));
+    let vol = VOL as u32;
+    assert_eq!(changed(VOL), (Pass, vec![(vol + 11, 25), (vol + 510, 2)]));
+    let entry = |at| vec![(at, 11), (at + 11, 1), (at + 26, 6)];
+    assert_eq!(changed(0x41000), (Pass, entry(0x41000)));
+    assert_eq!(changed(0x45000), (Pass, entry(0x45040)));
+    for addr in [d.len() as u32, u32::MAX - SECTOR as u32 + 1] {
+        assert_eq!(reads(addr, &[0; SECTOR]), (Pass, vec![]), "{addr:#x}");
     }
 }
 

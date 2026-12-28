@@ -18,10 +18,8 @@ fpga-model = { path = "../fpga-model" }
 default = ["debug-cmds"]  # as in the unit image (hds307s-fw): every command
 # debug-cmds (the debug commands stay in the image; a build without them only when all is fine
 # + stable, or flash is short): the console grammar beyond the RESCUE SET. The rescue set is what no other path does
-# and stays in every image: the two update paths and their checks, i.e. the app update (REOWON.UPP
-# on the drive, then
-# ARM / DISARM, REBOOT; FLAG? reads the status page), the FPGA image update (the host bundle flash tool:
-# S1ID?, S1CRC?, S1E, S1W, RELOAD [A|B], FPGA?), and the state a host needs before and after one (ID?, STAT?, BAT?,
+# and stays in every image: the start of the RAM loader (RAMLOAD, RAMLOADW, RAMLOADX, RAMLOADGO), REBOOT, the checks of
+# the FPGA image (S1ID?, S1CRC?, RELOAD [A|B], FPGA?), and the state a host needs before and after an update (ID?, STAT?, BAT?,
 # UP?, CRASH?). Every other command is debug: tests, probes and remote control the user already has on the glass, keys and
 # SCPI over USBTMC (KEY .., ACQ, SCREEN, SHOT?, FRAME?, SHADOW .., LOOP .., SCAL .., PHASE .., DMM*, GEN* / GENZ / BL,
 # BAT FORCE, KEY?, REG? / REG, XE, PIX?, SREAD?, RTAKE? / RDUMP?, SHADOWF/R/S/C?, the

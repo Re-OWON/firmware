@@ -151,12 +151,6 @@ impl<P: Deref<Target = RegisterBlock>> Port<P> {
         self.replace_high(group.fields, group.value);
     }
 
-    /// The modes the pins of `group` have now, for a later `set_high_modes`.
-    #[inline]
-    pub fn high_modes(&self, group: HighModes) -> HighModes {
-        HighModes { value: self.regs.ctl1.read().bits() & group.fields, ..group }
-    }
-
     /// CTL0 (pins 0..7): the bits of `fields` become `value`.
     #[inline(always)]
     fn replace_low(&self, fields: u32, value: u32) {

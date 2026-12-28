@@ -64,12 +64,6 @@ pub fn stat(out: &mut Line, s: &Stat) {
     let _ = out.write_str("\r\n");
 }
 
-/// `FLAG <word 2> CRC <word 0> GATE <word 3>` (status page put_words, hex) as the record
-/// `%FLAG <word 2> <word 0> <word 3>`.
-pub fn flag(word2: u32, word0: u32, word3: u32) -> impl ReplyText {
-    move |out: &mut Line| raw::put_words(out, "FLAG", &[word2, word0, word3])
-}
-
 /// `GEN MOD?`: `GEN MOD <OFF|SWEEP|AM|FM|BURST>` then the settings of the active mode (Off: none):
 /// SWEEP `stop <Hz> time <ms> <LIN|LOG>`, AM `depth <0.1 %> rate <0.1 Hz>`, FM `dev <Hz> rate <0.1
 /// Hz>`, BURST `cycles <n> period <us|MANUAL>`; sent as the record `%GENMOD <mode index 0..4>` +
@@ -376,7 +370,6 @@ mod tests {
 
     #[test]
     fn short_replies() {
-        assert_eq!(text(flag(1, 0xdead_beef, 0x80)), "%FLAG 1 -21524111 80\r\n");
         assert_eq!(text(gen_trim(-5, Some(1234))), "%GENZ -5 1 4d2\r\n");
         assert_eq!(text(gen_trim(i16::MAX, None)), "%GENZ 7fff 0 0\r\n");
         assert_eq!(text(backlight(1000)), "BL 1000\r\n");

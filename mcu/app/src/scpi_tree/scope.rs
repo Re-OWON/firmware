@@ -661,9 +661,9 @@ const DECODE_INPUT: &[&str] = &["CH1", "CH2"];
 // `Input.get` is one bit: the table holds both values, so the index read below stays in range.
 const _: () = assert!(DECODE_INPUT.len() == DecodeItem::Input.options() as usize);
 
-/// `:DECode:TYPE OFF|UART|I2C|SPI|CAN|LIN|DMX|ONEWire|NEC|MODBus|WS2812`: `DecodeItem::Decode.put`
-/// on the options word the menu edits (a protocol switches the decode on, OFF off; the fw reads
-/// the word when it draws / decodes).
+/// `:DECode:TYPE OFF|UART|I2C|SPI|CAN|LIN|DMX|ONEWire|NEC|MODBus|WS2812|DALI`:
+/// `DecodeItem::Decode.put` on the options word the menu edits (a protocol switches the decode on,
+/// OFF off; the fw reads the word when it draws / decodes).
 fn decode_type_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
     let v = call.params.choice(Protocol::DECODE_SCPI)?;
     call.params.done()?;

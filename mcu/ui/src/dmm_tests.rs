@@ -273,6 +273,26 @@ fn hold_refused_without_reading() {
     assert!(!d.hold());
 }
 
+/// Every micro unit of the page is written with the micro sign: beside the value, in the range text
+/// and in the top bar.
+#[test]
+fn the_page_writes_the_micro_sign() {
+    let unit = |u| unit_text(&dmm::Reading { unit: u, ..dmm::decode(&DCV).unwrap() });
+    assert_eq!(unit(dmm::Unit::MicroA).as_str(), "μA");
+    assert_eq!(unit(dmm::Unit::MicroF).as_str(), "μF");
+    assert_eq!(unit(dmm::Unit::MicroV).as_str(), "μV");
+    let ranges = [3, 4, 5].map(|range| {
+        let cap = dmm::decode(&pl(0xE, range, 1234, 0x10, 0, 0x40, 0)).unwrap();
+        std::string::String::from(range_text(&cap).as_str())
+    });
+    assert_eq!(
+        ranges.map(|t| t.replace("Manual", "Auto")),
+        ["Auto 2μF", "Auto 20μF", "Auto 200μF"]
+    );
+    assert_eq!(func_name(Func::Dca, Some(Input::MicroA)), "DC μA");
+    assert_eq!(func_name(Func::Aca, Some(Input::MicroA)), "AC μA");
+}
+
 /// The Input box names the input only where F3 acts (voltage / current).
 #[test]
 fn input_box_only_in_volt_and_current() {
@@ -284,9 +304,9 @@ fn input_box_only_in_volt_and_current() {
     assert_eq!(soft_key_labels(&d)[2].1, "V");
     let _ = d.frame(&pl(7, 0, 12, 0, 0x01, 0x20, 0)); // DC mA input
     assert_eq!(soft_key_labels(&d)[2].1, "mA");
-    let _ = d.frame(&pl(9, 0, 12, 0, 0x01, 0x20, 0)); // DC uA input: the top bar says "DC uA"
-    assert_eq!(func_name(d.state().unwrap().func, d.state().map(|s| s.input)), "DC uA");
-    assert_eq!(soft_key_labels(&d)[2].1, "uA");
+    let _ = d.frame(&pl(9, 0, 12, 0, 0x01, 0x20, 0)); // the microampere input
+    assert_eq!(func_name(d.state().unwrap().func, d.state().map(|s| s.input)), "DC μA");
+    assert_eq!(soft_key_labels(&d)[2].1, "μA");
 }
 
 /// The continuity / diode overload frame (count ff ff) shows "OL", not 655.35 / 6.5535.
@@ -540,7 +560,7 @@ fn stats_capacitance_uf_against_nf_is_not_cut() {
         pl(0xE, 5, 5000, 0x00, 0x01, 0x60, 0), // 500.0 uF
         pl(0xE, 2, 1000, 0x10, 0x01, 0xA0, 0), // 1.000 nF
     ]);
-    assert_eq!(lines, ["Min 1.000 nF", "Max 500.00 uF", "Avg 250.00 uF"]);
+    assert_eq!(lines, ["Min 1.000 nF", "Max 500.00 μF", "Avg 250.00 μF"]);
 }
 
 /// A negative extreme: -1000.0 V, then 10.0 mV on the same DC V input.

@@ -16,7 +16,6 @@ pub mod command;
 pub mod controls;
 pub mod crash_record;
 pub mod diag;
-pub mod flashwin;
 pub mod frame_hold;
 pub mod key_route;
 pub mod keyrep;

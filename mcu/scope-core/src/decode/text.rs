@@ -43,6 +43,7 @@ pub fn label<W: Write>(w: &mut W, o: DecodeOptions) -> core::fmt::Result {
             w.write_char(o.parity.letter())
         }
         Protocol::Ws2812 => w.write_str("WS2812"),
+        Protocol::Dali => w.write_str("DALI"),
     }
 }
 

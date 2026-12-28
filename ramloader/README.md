@@ -162,7 +162,8 @@ The rules:
   session (`NotChecked`), the battery reading is at or above the flash floor (`BatteryLow`), the backup
   proof was accepted (`NotReady`), the chip and flash ids answer and the SPI1 bus is quiet (`FlashFault`).
   The area rule, range and unfreeze flag are the area table's (`ReadOnly`, `OutOfRange`). A WRITE consumes
-  its CHECK: a second WRITE of the same stream needs its own CHECK first (no CHECK outlives a WRITE).
+  its CHECK: a second WRITE of the same stream needs its own CHECK first (no CHECK outlives a WRITE
+  or an accepted COMMIT).
 - CHECK streams the whole range once, computes its CRC-32 and compares it to `total_crc` (`CrcMismatch`);
   it writes nothing. For an APP stream it checks the image form (stack pointer, reset vector, length) and
   for an FPGA stream the image header (not with the original flag); it records, per erase unit, whether that unit already equals the

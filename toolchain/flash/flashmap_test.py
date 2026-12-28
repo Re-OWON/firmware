@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""flashmap.py vs its other copies: the Rust literals STATUS_PAGE (fw status_page.rs)
-equals the value flashmap.py derives from memory.x; a memory.x without exactly one FLASH line or exactly one _fast_flash_end line
-is refused (negative case on scratch copies). OWNBL-D6: the app base is set only by the FLASH line of memory.x: any other
+"""flashmap.py vs its other copies: STATUS_PAGE of the RAM loader (ramloader/src/layout.rs)
+equals the value flashmap.py derives from memory.x; a layout.rs with another value and a memory.x
+without exactly one FLASH line or exactly one _fast_flash_end line are refused (scratch copies).
+OWNBL-D6: the app base is set only by the FLASH line of memory.x: any other
 spelling of it (0x0800C800, 0x0800_C800, 0xC800, the region length 0x70800) in a file under mcu/ or toolchain/ fails, comments
 included. Excluded: history and docs (*.md, logs, toolchain/ext), toolchain/flash/blpatch/ (the stock bootloader's own
 facts), build output (target, vendor), and the lines of flashmap.py and the boot crate that define
@@ -17,15 +18,34 @@ import flashmap  # noqa: E402
 ROOT = os.path.join(flashmap.HERE, '..', '..')
 
 
-def rust_const(rel, name):
-    m = re.search(rf'^(?:pub )?const {name}: u32 = (0x[0-9A-Fa-f_]+);', open(os.path.join(ROOT, rel)).read(), re.M)
-    assert m, f'{rel}: no `const {name}: u32 = 0x..;`'
-    return int(m.group(1).replace('_', ''), 16)
+def rust_const(rel, name, root=ROOT):
+    """The value of `const NAME: u32` in the file REL: a hex literal, or the name of another such constant of the file."""
+    m = re.search(rf'^(?:pub )?const {name}: u32 = (?:(0x[0-9A-Fa-f_]+)|([A-Z_]+));', open(os.path.join(root, rel)).read(), re.M)
+    assert m, f'{rel}: no `const {name}: u32 = 0x..;` and no name of another constant there'
+    return int(m.group(1).replace('_', ''), 16) if m.group(1) else rust_const(rel, m.group(2), root)
 
 
-sp = rust_const('mcu/fw/src/status_page.rs', 'STATUS_PAGE')
-assert sp == flashmap.STATUS_PAGE, f'status_page.rs STATUS_PAGE {sp:#x} != flashmap.STATUS_PAGE {flashmap.STATUS_PAGE:#x} (memory.x FLASH end)'
-assert flashmap.rust_lit(sp) == '0x0807_D000'
+LAYOUT = 'ramloader/src/layout.rs'
+
+
+def status_page_refusal(root):
+    """Why STATUS_PAGE of the RAM loader's layout below ROOT is not the end of the app region of memory.x (None = it is)."""
+    sp = rust_const(LAYOUT, 'STATUS_PAGE', root)
+    if sp == flashmap.STATUS_PAGE:
+        return None
+    return f'{LAYOUT} STATUS_PAGE {sp:#x} != flashmap.STATUS_PAGE {flashmap.STATUS_PAGE:#x} (memory.x FLASH end)'
+
+
+assert not (why := status_page_refusal(ROOT)), why
+assert flashmap.rust_lit(flashmap.STATUS_PAGE) == '0x0807_D000'
+# a changed value, in the literal or in place of the name, is refused
+with tempfile.TemporaryDirectory() as d:
+    os.makedirs(os.path.join(d, os.path.dirname(LAYOUT)))
+    text = open(os.path.join(ROOT, LAYOUT)).read()
+    for old, new in (('APP_END: u32 = 0x0807_D000;', 'APP_END: u32 = 0x0807_C800;'), ('STATUS_PAGE: u32 = APP_END;', 'STATUS_PAGE: u32 = 0x0807_D800;')):
+        assert text.count(old) == 1, f'{LAYOUT}: {old}'
+        open(os.path.join(d, LAYOUT), 'w').write(text.replace(old, new))
+        assert status_page_refusal(d), f'negative case accepted: {new}'
 
 # the start of the calibration pages has three spellings, tied here; and swd_writable never lets an
 # SWD write reach them.

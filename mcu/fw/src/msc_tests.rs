@@ -97,6 +97,30 @@ fn refused_write_keeps_flash_gives_07_27_and_stops_later_writes() {
     assert!(r.flash() == image);
 }
 
+/// The same write of TABLE.BIN's sector: refused, accepted once the unsafe drive is on (after the
+/// attach that follows, too), refused again by the disk of the next start.
+#[test]
+fn the_unsafe_drive_takes_a_write_of_the_table_until_the_restart() {
+    let image = crate::test_drive::drive();
+    let mut r = Rig::new(image.clone());
+    let (data, _) = table_block(&image);
+    let mut bad = block_of(&image, data);
+    bad[0] ^= 0xFF;
+    assert_eq!(r.pc_write(data, &bad), Some((0x07, 0x27)));
+    r.disk.serve_unprotected();
+    replug(&mut r);
+    for configured in [false, true] {
+        let flash = Some(&r.flash);
+        crate::drive::table_guard_session(configured, flash, &r.port, &mut || {}, &mut r.disk);
+    }
+    assert!(!r.disk.replug_due(), "commands run");
+    assert_eq!(r.pc_write(data, &bad), None);
+    assert!(block_of(&r.flash(), data) == bad, "the PC's bytes are in the flash");
+    let mut next = Rig::new(image.clone());
+    assert_eq!(next.pc_write(data, &bad), Some((0x07, 0x27)));
+    assert!(next.flash() == image);
+}
+
 #[test]
 fn replug_arms_the_guard_again_and_the_session_end_clears_the_latch() {
     let image = crate::test_drive::drive();

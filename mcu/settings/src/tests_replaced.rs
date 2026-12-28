@@ -67,7 +67,7 @@ impl Unit {
         let (st, _) = Store::open(&mut d, &mut buf, true, MASTER, &mut saved(0)).unwrap();
         let mut u = Unit { d, st, buf };
         for n in 1..=saves {
-            let put = SlotOp::Put(usize::from(n) - 1, state(n));
+            let put = SlotOp::Put(Slot::ALL[usize::from(n) - 1], state(n));
             assert_eq!(u.save(n, &put), Ok(true));
         }
         u
@@ -77,7 +77,7 @@ impl Unit {
     }
     /// The first menu value of slot `i`, None = empty.
     fn slot(&mut self, i: usize) -> Result<Option<u8>, Error<()>> {
-        let s = self.st.load_slot(&mut self.d, &mut self.buf, &DEF, i)?;
+        let s = self.st.load_slot(&mut self.d, &mut self.buf, &DEF, Slot::ALL[i])?;
         Ok(s.map(|s| s.menu[0]))
     }
     /// The slots as a restart finds them.
@@ -128,7 +128,7 @@ impl Unit {
 fn backup() -> Copies {
     let mut u = Unit::new(0);
     for (i, k) in [(0, 50), (7, 58)] {
-        u.save(50, &SlotOp::Put(i, state(k))).unwrap();
+        u.save(50, &SlotOp::Put(Slot::ALL[i], state(k))).unwrap();
     }
     u.content()
 }
@@ -182,7 +182,7 @@ fn a_replaced_file_with_a_freed_chain_is_found_again() {
     assert_eq!(u.slot(7), Ok(Some(58)));
     let mut u = Unit::new(2);
     u.replace(&backup());
-    assert_eq!(u.save(9, &SlotOp::Put(2, state(9))), Ok(true));
+    assert_eq!(u.save(9, &SlotOp::Put(Slot::ALL[2], state(9))), Ok(true));
     let slots = u.slots_after_restart();
     assert_eq!(slots[..3], [Some(50), None, Some(9)]);
     assert_eq!(slots[7], Some(58));

@@ -10,6 +10,7 @@ use crate::note::*;
 use crate::selfcal_note::SelfCalNote;
 use crate::tests::image;
 use crate::{Code, Frame, HEIGHT, WIDTH, carbon};
+use scope_core::gen_field::Kind;
 use scope_core::selfcal::Fail;
 use scope_core::user::QualifierRefused;
 use std::vec::Vec;
@@ -115,8 +116,8 @@ fn tone_ink(tone: Tone) -> Code {
     }
 }
 
-/// The GEN limit, scope-key, no-signal and upgrade put sites of the table.
-fn gen_put_sites() -> [(&'static str, Message<'static>, Tone, Option<u32>); 10] {
+/// The GEN limit, scope-key and no-signal put sites of the table.
+fn gen_put_sites() -> [(&'static str, Message<'static>, Tone, Option<u32>); 9] {
     [
         (
             "Max 2.500Vpp at 50\u{3a9}",
@@ -157,17 +158,11 @@ fn gen_put_sites() -> [(&'static str, Message<'static>, Tone, Option<u32>); 10] 
             Tone::Hint,
             Some(ERROR_MS),
         ),
-        (
-            "Upgrade armed: switch off and on to update",
-            Message::UpgradeArmed,
-            Tone::Info,
-            Some(INFO_MS),
-        ),
     ]
 }
 
 /// The put sites a later review added to the table (RECHECK-M-UI): their tone and time.
-fn later_put_sites() -> [(&'static str, Message<'static>, Tone, Option<u32>); 8] {
+fn later_put_sites() -> [(&'static str, Message<'static>, Tone, Option<u32>); 7] {
     const UNTIL_KEY: Option<u32> = None;
     [
         ("At limit", Message::GenEdge, Tone::Hint, Some(ERROR_MS)),
@@ -202,12 +197,6 @@ fn later_put_sites() -> [(&'static str, Message<'static>, Tone, Option<u32>); 8]
             Tone::Error,
             Some(ERROR_MS),
         ),
-        (
-            "FPGA updated: switch off and on",
-            Message::FpgaUpdate(FpgaUpdate::Written),
-            Tone::Info,
-            UNTIL_KEY,
-        ),
     ]
 }
 
@@ -240,16 +229,15 @@ fn variant_of(m: &Message) -> usize {
         Message::AppliesAtRun => 22,
         Message::FpgaRestarted { .. } => 23,
         Message::FpgaClockFault => 24,
-        Message::FpgaUpdate(_) => 25,
-        Message::Bode(_) => 26,
-        Message::UpgradeArmed => 27,
-        Message::Qualifier(_) => 28,
+        Message::Bode(_) => 25,
+        Message::Qualifier(_) => 26,
+        Message::DriveUnprotected => 27,
     }
 }
 
 /// Every `Message` variant has at least one row in the table.
 fn every_variant_has_a_row(table: &[(&str, Message, Tone, Option<u32>)]) {
-    for v in 0..=28 {
+    for v in 0..=27 {
         assert!(
             table.iter().any(|row| variant_of(&row.1) == v),
             "no table row for Message variant {v}"
@@ -259,7 +247,7 @@ fn every_variant_has_a_row(table: &[(&str, Message, Tone, Option<u32>)]) {
 
 /// The put sites of the setting slots, the files, the low battery and the USB host write: all last
 /// a fixed time (INFO_MS, or ERROR_MS for errors and hints).
-fn store_put_sites() -> [(&'static str, Message<'static>, Tone, Option<u32>); 16] {
+fn store_put_sites() -> [(&'static str, Message<'static>, Tone, Option<u32>); 17] {
     [
         ("Saved to S1", Message::SettingSaved(0), Tone::Info, Some(INFO_MS)),
         ("Recalled S1", Message::SettingRecalled(0), Tone::Info, Some(INFO_MS)),
@@ -312,6 +300,12 @@ fn store_put_sites() -> [(&'static str, Message<'static>, Tone, Option<u32>); 16
         ),
         ("Battery low - not saved", Message::BatteryLow, Tone::Error, Some(ERROR_MS)),
         ("USB host writing - retry", Message::UsbHostWriting, Tone::Error, Some(ERROR_MS)),
+        (
+            "Unsafe drive on: no save until a restart",
+            Message::DriveUnprotected,
+            Tone::Hint,
+            Some(ERROR_MS),
+        ),
     ]
 }
 
@@ -357,7 +351,7 @@ fn self_cal_put_sites() -> [(&'static str, Message<'static>, Tone, Option<u32>);
 
 /// The put sites of a bad calibration record and of the FPGA (image, clock, update): until the
 /// next key.
-fn fpga_and_record_put_sites() -> [(&'static str, Message<'static>, Tone, Option<u32>); 7] {
+fn fpga_and_record_put_sites() -> [(&'static str, Message<'static>, Tone, Option<u32>); 5] {
     const UNTIL_KEY: Option<u32> = None;
     [
         ("Calibration record bad - no trace", Message::CalibrationBad, Tone::Error, UNTIL_KEY),
@@ -375,18 +369,6 @@ fn fpga_and_record_put_sites() -> [(&'static str, Message<'static>, Tone, Option
             UNTIL_KEY,
         ),
         ("FPGA clock fault: switch off and on", Message::FpgaClockFault, Tone::Error, UNTIL_KEY),
-        (
-            "FPGA image missing: charge, press Power",
-            Message::FpgaUpdate(FpgaUpdate::Broken),
-            Tone::Error,
-            UNTIL_KEY,
-        ),
-        (
-            "No FPGA image: charge, switch off and on",
-            Message::FpgaUpdate(FpgaUpdate::Missing),
-            Tone::Error,
-            UNTIL_KEY,
-        ),
     ]
 }
 
@@ -470,6 +452,30 @@ fn an_overlong_text_is_cut_between_characters() {
     let fits = "x".repeat(MAX_CHARS - 1);
     let n = Note::showing(&std::format!("{fits}\u{3a9}"), Tone::Info);
     assert_eq!(n.text(), Some(fits.as_str()));
+}
+
+/// The texts with a number or a name in them fit the slot at their widest: the slot cuts a longer
+/// one in silence.
+#[test]
+fn the_widest_variable_texts_fit_the_slot() {
+    const FILE: &str = "ABCDEFGH.CSV"; // the longest name of the drive (8.3)
+    let shape = Kind::ALL.map(Kind::name).into_iter().max_by_key(|n| n.len()).unwrap();
+    for message in [
+        Message::SettingSaved(7),
+        Message::SettingRecalled(7),
+        Message::SettingEmpty(7),
+        Message::File(FileResult::Saved, FILE),
+        Message::File(FileResult::ListCut, FILE),
+        Message::File(FileResult::Exists, FILE),
+        Message::File(FileResult::BadFile, FILE),
+        Message::GenLimit { max_mv: u32::MAX, ohm: Some(u16::MAX) },
+        Message::GenOffsetLimit { max_mv: u32::MAX },
+        Message::GenFreqMax { max_uhz: u64::from(u32::MAX) * 1_000_000_000, shape },
+        Message::GenFreqMin,
+    ] {
+        let text = std::format!("{message}");
+        assert!(text.len() <= MAX_CHARS, "{text}");
+    }
 }
 
 /// Every scope key on DMM / GEN shows the same refusal text.
@@ -792,13 +798,6 @@ fn gen_down_and_other_fields_are_no_limit_refusal() {
     g.set(Field::Offset, 1250);
     g.key(Key::Up);
     assert_eq!(g.limit_refused(), None);
-}
-
-#[test]
-fn upgrade_armed() {
-    let mut n = Note::new();
-    n.show(0, Message::UpgradeArmed);
-    check(&n, "Upgrade armed: switch off and on to update", Tone::Info);
 }
 
 #[test]

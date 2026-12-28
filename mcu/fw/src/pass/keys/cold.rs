@@ -1,6 +1,9 @@
 //! The parts that run on an event (a key, a message, a file action, a set-up), never in every pass:
 //! `mcu/fw/memory.x` places each module of this name in the slow flash.
 use super::*;
+use crate::pass::selfcal::selfcal_note;
+use settings::Slot;
+use ui::selfcal_note::SelfCalNote;
 
 /// Cold (mcu/fw/memory.x): runs once per accepted key press, never every pass. One key press, the
 /// panel's and the console's alike (a console key = a panel key by construction): `acts` false =
@@ -13,12 +16,12 @@ pub(crate) fn key_press(
     w: &mut Work<'_>,
     press: app::keyrep::Press,
     acts: bool,
-    battery_force: Option<u32>,
     ms: u32,
 ) -> (ui::menu::Event, KeyNote, bool, app::command::KeyDid) {
     // a press in the pass of a queued menu action (the slot empties later in the pass) only wakes
     let (event, note, did) = if acts && w.ui.act.is_none() {
-        menu_key(hw, w, press, battery_force, ms)
+        let (event, did) = menu_key(hw, w, press, ms);
+        (event, KeyNote::None, did)
     } else {
         (ui::menu::Event::Ignored, KeyNote::Wake, NOT_DID)
     };
@@ -49,19 +52,13 @@ pub(crate) fn key_press(
 /// (mcu/fw/memory.x, runs once per press and repeat) and check 6 of the architecture gate keeps
 /// every main-loop pass_* hot.
 #[inline(never)]
-pub(super) fn keys_press_run(
-    hw: &mut Hw,
-    w: &mut Work<'_>,
-    press: app::keyrep::Press,
-    battery_force: Option<u32>,
-    ms: u32,
-) {
+pub(super) fn keys_press_run(hw: &mut Hw, w: &mut Work<'_>, press: app::keyrep::Press, ms: u32) {
     // a key during a Self-cal run only cancels it (consumed).
     let cause = CancelCause::Key { dma: &mut hw.dma, clock: hw.clock };
     if selfcal_cancel(&mut hw.fpga, w.acq, w.ui, &w.files.saver.saved.selfcal, cause) {
         return;
     }
-    let exempt = key_press(hw, w, press, true, battery_force, ms).2;
+    let exempt = key_press(hw, w, press, true, ms).2;
     w.pending.loop_exempt |= exempt;
 }
 
@@ -84,12 +81,15 @@ pub(super) fn menu_act_run(
     let shot_key = a == ui::menu::Act::SaveImage;
     let a = if shot_key { ui::menu::Act::SaveFile } else { a };
     // a power-off during a FAT/root erase+program loses the volume -> no act that writes the
-    // drive below the flash floor (app::low_battery::flash_floor, BAT FORCE applied). Unlike arm
-    // / S1E an unreadable ADC does not block a save.
+    // drive below the flash floor (app::low_battery::flash_floor, BAT FORCE applied). Unlike
+    // RAMLOADGO an unreadable ADC does not block a save.
     let refusal = app::save_guard::save_refusal(
         a.writes_drive(),
         || hw.battery_source(power.battery_force).mv(),
-        usb.host_write_ms,
+        app::save_guard::HostUse {
+            unprotected: usb.disk.is_unprotected(),
+            wrote_ms: usb.host_write_ms,
+        },
         ms,
         SAVE_AFTER_HOST_WRITE_MS,
     );
@@ -98,6 +98,7 @@ pub(super) fn menu_act_run(
         let message = match why {
             app::save_guard::SaveRefusal::BatteryLow => Message::BatteryLow,
             app::save_guard::SaveRefusal::HostWriting => Message::UsbHostWriting,
+            app::save_guard::SaveRefusal::Unprotected => Message::DriveUnprotected,
         };
         ui.note.show(ms, message);
         // a refused act does nothing else: `setting_act` and `list_act` below also run acts that
@@ -111,10 +112,12 @@ pub(super) fn menu_act_run(
         let started = {
             let mut page = ScanPage::new(&mut ui.sweep, ui.frame, &mut hw.dma, hw.clock);
             let (app, mut ports) = acq.app_view_paged(&mut hw.fpga, &mut page);
-            app.selfcal_start(&mut ports, ms)
+            app.selfcal_begin(&mut ports, ms)
         };
         match started {
             Ok(()) => ui.menu.set_selfcal_running(),
+            // refused before anything changed
+            Err(note @ SelfCalNote::NoCalibration) => selfcal_note(ui, note),
             // the first step did not start -> the stored correction back in RAM (not ZERO)
             Err(note) => selfcal_end(ui, note, &files.saver.saved.selfcal, acq, hw),
         }
@@ -122,9 +125,10 @@ pub(super) fn menu_act_run(
     } else if a == ui::menu::Act::Unsafe {
         if usb.disk.busy() {
             ui.menu.set_note(a, "Busy");
-        } else {
-            pending.rescue_drive = true;
+        } else if usb.disk.is_unprotected() {
             pending.reboot_at = Some(hw.clock.now_cycles());
+        } else {
+            unsafe_drive_begin(hw, acq, ui, usb, files, ms);
         }
     } else if a == ui::menu::Act::Restore {
         let Io { time, store, .. } = hw.io();
@@ -143,6 +147,30 @@ pub(super) fn menu_act_run(
     }
     setting_act(hw, w, ms, a);
     list_act(hw, w, ms, a);
+}
+
+/// System > System > Unsafe drive (confirmed): the files are ended as before a power-off, then the
+/// PC sees the drive detach and attach again, now without a guard, and the scope keeps off it until
+/// the restart (`msc::Disk::serve_unprotected`). A mode of the running app, not a restart into one:
+/// the start would have to leave out each file it opens, and no restart = none to count.
+#[inline(never)]
+fn unsafe_drive_begin(
+    hw: &mut Hw,
+    acq: &mut AcqState,
+    ui: &mut UiState,
+    usb: &mut UsbState,
+    files: &mut FileState,
+    ms: u32,
+) {
+    let mut kick = hw.time().kick();
+    let log_end = files.flush_now(&mut hw.store().drive(&mut kick, &mut usb.disk));
+    crate::usb::reattach(&hw.gpiob, &mut kick, || usb.disk.serve_unprotected());
+    if let Some((note, source)) = log_end {
+        crate::pass::files::log_end(acq, ui, source, note, ms);
+    }
+    // last: it replaces the note of the log's end
+    ui.note.show(ms, Message::DriveUnprotected);
+    ui.redraw.request();
 }
 
 /// System page 2 Restore (confirmed): SYSTEM/TABLE.BIN written again from this scope's
@@ -341,8 +369,8 @@ pub(crate) fn setting_act(hw: &mut Hw, w: &mut Work<'_>, ms: u32, a: ui::menu::A
     let Io { fpga, dma, time, store, .. } = hw.io();
     let mut kick = time.kick();
     let slot_setting = ui::menu::Setting::SaveSlot as usize;
-    let slot =
-        (acq.app.settings().get(ui::menu::Setting::SaveSlot) as usize).min(settings::SLOTS - 1);
+    let target = usize::from(acq.app.settings().get(ui::menu::Setting::SaveSlot));
+    let slot = Slot::ALL[target.min(settings::SLOTS - 1)];
     let now = acq.app.saved_state();
     // S1..S8 live on the drive (Saver::slot_op / load_slot); a refusal shows its note.
     let load = match a {
@@ -363,7 +391,7 @@ pub(crate) fn setting_act(hw: &mut Hw, w: &mut Work<'_>, ms: u32, a: ui::menu::A
             match files.saver.load_slot(slot, &mut store.drive_on_event(&mut kick, &mut usb.disk)) {
                 Ok(Some(st)) => Some(st),
                 Ok(None) => {
-                    ui.note.show(ms, Message::SettingEmpty(slot));
+                    ui.note.show(ms, Message::SettingEmpty(slot.index()));
                     None
                 }
                 Err(settings_io::LoadError::NoDrive) => {
@@ -393,7 +421,7 @@ pub(crate) fn setting_act(hw: &mut Hw, w: &mut Work<'_>, ms: u32, a: ui::menu::A
     if let Some(mut st) = load {
         st.menu[slot_setting] = now.menu[slot_setting]; // the Target slot shown stays selected
         if a == ui::menu::Act::CallSetting {
-            ui.note.show(ms, Message::SettingRecalled(slot));
+            ui.note.show(ms, Message::SettingRecalled(slot.index()));
         }
         let io = BandHw { fpga, dma, clock: time.clock };
         recall_setup(acq, ui, files, &st, io, ms);

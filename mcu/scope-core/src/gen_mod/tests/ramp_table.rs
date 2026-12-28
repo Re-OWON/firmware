@@ -45,9 +45,11 @@ fn assert_on_mod_step(g: &Gen, m: &GenMod, timing: RampTiming, slack: (i64, i64)
     let (t, words) = table(g, m, timing);
     let to = targets(g, m, timing.segments);
     assert_eq!(words.len(), to.len());
-    let step_span = span(t.start.phase as i64, to.iter().map(|s| s.phase as i64));
-    let gain_span = span(t.start.gain.into(), to.iter().map(|s| s.gain.into()));
-    for (k, ((step, gain), to)) in play(t.start, &words, timing.ticks).iter().zip(&to).enumerate() {
+    let step_span = span(t.reached().phase as i64, to.iter().map(|s| s.phase as i64));
+    let gain_span = span(t.reached().gain.into(), to.iter().map(|s| s.gain.into()));
+    for (k, ((step, gain), to)) in
+        play(t.reached(), &words, timing.ticks).iter().zip(&to).enumerate()
+    {
         let (step_error, gain_error) = (step - to.phase as i64, gain - i64::from(to.gain));
         let at = std::format!("{g:?} {m:?} {timing:?} segment {k}");
         assert!(step_error.abs() * 1000 <= step_span + slack.0 * 1000, "{at}: step {step_error}");
@@ -111,8 +113,8 @@ fn a_slope_beyond_its_word_never_turns_the_sweep_round() {
     let to = targets(&g, &m, timing.segments);
     let steepest = to.windows(2).map(|w| w[1].phase - w[0].phase).max().unwrap();
     assert!(steepest / u64::from(timing.ticks) >= 1 << 31, "the case reaches the limit");
-    let mut before = t.start.phase as i64;
-    for ((step, _), to) in play(t.start, &words, timing.ticks).into_iter().zip(&to) {
+    let mut before = t.reached().phase as i64;
+    for ((step, _), to) in play(t.reached(), &words, timing.ticks).into_iter().zip(&to) {
         assert!(step >= before - 1 && step <= to.phase as i64 + 1, "{before} -> {step}, {to:?}");
         before = step;
     }
@@ -164,10 +166,10 @@ fn the_slope_tables_of_the_testbench_are_current() {
         let to = targets(&g, &m, segments);
         out += &format!(
             "C {segments:x} {TICKS:x} {:x} {:x} {:x} {:x}\n",
-            t.start.phase,
-            t.start.gain,
-            span(t.start.phase as i64, to.iter().map(|s| s.phase as i64)),
-            span(t.start.gain.into(), to.iter().map(|s| s.gain.into())),
+            t.reached().phase,
+            t.reached().gain,
+            span(t.reached().phase as i64, to.iter().map(|s| s.phase as i64)),
+            span(t.reached().gain.into(), to.iter().map(|s| s.gain.into())),
         );
         for (w, to) in words.iter().zip(to) {
             out += &format!(

@@ -76,7 +76,7 @@ pub(super) fn console_ram_loader(
             }
         }
         RamLoadCmd::Write { off, data } => {
-            let mut bytes = [0u8; console::S1W_MAX];
+            let mut bytes = [0u8; console::RAMLOADW_MAX];
             let bytes = data.decode(&mut bytes);
             match w.acq.ram_loader.write(off, bytes.len() as u32, t.ms) {
                 // the tracker took the line, so `off + bytes.len() <= len <= MAX_LEN <= staging
@@ -142,7 +142,7 @@ fn start_checks(
             return None;
         }
     };
-    // 3. the battery floor (as S1E: the jump leaves the app, so a weak cell must not brown out)
+    // 3. the battery floor (the jump leaves the app, so a weak cell must not brown out)
     let floor = app::low_battery::flash_floor(
         BatterySource { adc: &hw.battery, gpiob: &hw.gpiob, force: power.battery_force }.mv(),
     );
@@ -172,7 +172,7 @@ fn hand_over_to_loader(hw: &mut Hw, w: &mut Work<'_>, header: &Header) -> ! {
         let _ = w.files.flush_now(&mut hw.store().drive(&mut kick, &mut w.usb.disk));
     }
     let io = BandHw { fpga: &mut hw.fpga, dma: &mut hw.dma, clock: hw.clock };
-    show_busy_page(&mut w.ui.sweep, w.ui.frame, io, ui::update_page::Page::RamLoader);
+    show_busy_page(&mut w.ui.sweep, w.ui.frame, io, ui::busy_page::Page::RamLoader);
     let src = staging_start();
     let words = header.image_length.div_ceil(4) as usize;
     let entry = loader_image::LINK_ADDR + header.entry_offset;
@@ -267,8 +267,8 @@ mod tests {
     /// taken. `bytes` shorter than `len` leaves the take incomplete.
     fn stage(h: &mut Harness, len: usize, bytes: &[u8]) {
         assert_eq!(run(h, RamLoadCmd::Begin { len: len as u32 }), "RAMLOAD ok");
-        for (i, chunk) in bytes.chunks(console::S1W_MAX).enumerate() {
-            assert_eq!(write_line(h, i * console::S1W_MAX, chunk), "RAMLOADW ok", "chunk {i}");
+        for (i, chunk) in bytes.chunks(console::RAMLOADW_MAX).enumerate() {
+            assert_eq!(write_line(h, i * console::RAMLOADW_MAX, chunk), "RAMLOADW ok", "chunk {i}");
         }
     }
 
@@ -310,8 +310,8 @@ mod tests {
         let img = image(MAX_LEN);
         grant_a_record(&mut h);
         assert_eq!(h.line(&format!("RAMLOAD {}", img.len())).trim(), "RAMLOAD ok");
-        for (i, chunk) in img.chunks(console::S1W_MAX).enumerate() {
-            let reply = h.line(&write_text(i * console::S1W_MAX, chunk));
+        for (i, chunk) in img.chunks(console::RAMLOADW_MAX).enumerate() {
+            let reply = h.line(&write_text(i * console::RAMLOADW_MAX, chunk));
             assert_eq!(reply.trim(), "RAMLOADW ok", "chunk {i}");
         }
         assert!(!took_a_record(&mut h), "a record was taken while the image was staged");

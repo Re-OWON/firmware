@@ -239,3 +239,36 @@ pub fn put_choices(s: &mut Setup, c: &AcqChoices) {
     s.seg_lp.set_segments(runtime.segments);
     s.seg_lp.set_lp(m.lp); // the low-pass sits before every view: XY and FFT keep it
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::decode::menu::{DecodeItem, Protocol};
+
+    /// A protocol without a trigger byte stays chosen when the decode is turned off, and the serial
+    /// trigger is UART: the top of its value and the Digit items follow Bits.
+    #[test]
+    fn the_serial_value_follows_bits_after_a_protocol_without_a_trigger_byte() {
+        let kept = |p: &Protocol| !p.has_trigger_byte();
+        assert_eq!(
+            Protocol::ALL.iter().copied().filter(kept).collect::<Vec<_>>(),
+            [Protocol::OneWire, Protocol::Nec, Protocol::Ws2812, Protocol::Dali]
+        );
+        for (n, &p) in Protocol::ALL.iter().enumerate().filter(|(_, p)| kept(p)) {
+            let mut u = UserSettings::new();
+            for v in [n as u8 + 1, 0] {
+                u.set_decode(DecodeItem::Decode.put(u.decode(), v));
+            }
+            assert_eq!((u.decode().on, u.decode().protocol), (false, p));
+            u.set(Setting::TriggerDigit0, 15);
+            u.set(Setting::TriggerDigit1, 15);
+            for (bits, top) in [(0, 255), (1, 127)] {
+                u.set_decode(DecodeItem::Bits.put(u.decode(), bits));
+                assert_eq!(serial_data_top(u.decode(), false), top, "{p:?}");
+                let digits = [Setting::TriggerDigit1, Setting::TriggerDigit0];
+                let value = digits.iter().fold(0, |n, &s| n << 4 | u32::from(u.get(s)));
+                assert_eq!(value, top, "{p:?}: the Digit items");
+            }
+        }
+    }
+}

@@ -284,7 +284,7 @@ def test_flash_that_does_not_read_back_is_a_crc_mismatch():
 
 
 def test_open_stream_keeps_the_crc_unit():
-    """engine/mod.rs crc, proof, commit.rs commit: refused while a CHECK is open; PROOF also behind a passed one."""
+    """engine/mod.rs crc, proof, commit.rs commit: refused while a CHECK is open; PROOF is taken behind a passed one."""
     with tempfile.TemporaryDirectory() as tmp:
         port, session = proven_session(tmp)
         boot, data = boot_blob(5000, 86), blob(5000, 86)
@@ -295,7 +295,8 @@ def test_open_stream_keeps_the_crc_unit():
                               ("CRC", struct.pack("<BII", W.AREAS["drive"], 0, 4))):
             refused("WrongPhase", lambda: session.ask(kind, payload))
         session.stream("CHECK", "drive", 0, 0, data)
-        refused("WrongPhase", lambda: session.ask("PROOF", proof))
+        session.ask("PROOF", proof)
+        assert port.model.checked, "the PROOF ended the passed CHECK"
 
 
 def test_reads_of_the_internal_flash_are_whole_words():
@@ -304,6 +305,151 @@ def test_reads_of_the_internal_flash_are_whole_words():
         port, session = proven_session(tmp)
         refused("OutOfRange", lambda: session.ask("CRC", struct.pack("<BII", W.AREAS["app"], 2, 4)))
         refused("BadPayload", lambda: session.ask("CRC", struct.pack("<BII", W.AREAS["opt"], 0, M.OPT_BYTES + 4)))
+
+
+def raw(port, *requests):
+    """The replies (kind, payload) to requests that reach the loader in one read of the port. They pass by the host's link, which asks for
+    IMAGE before its first BOOT."""
+    seq, frames = port.model.next_seq, b""
+    for at, (kind, payload) in enumerate(requests):
+        frames += W.encode(W.KINDS[kind], seq + at & 0xFFFF, payload)
+    replies = [W.FrameReader().feed(frame)[0] for frame, _ in port.model.feed(frames)]
+    return [(kind, payload) for kind, _, payload in replies]
+
+
+def refusal(session, kind, payload):
+    """The loader's refusal of one request as (reason, detail)."""
+    (code, body), = raw(session.port, (kind, payload))
+    assert code == W.ERROR_KIND, "not refused: %s" % kind
+    session.link.seq = session.port.model.next_seq       # the link did not see this request
+    reason, asked, detail = struct.unpack("<BBI", body)
+    assert asked == W.KINDS[kind]
+    return W.REASONS[reason], detail
+
+
+def pipelined(port, *requests):
+    """The replies to `raw`: a refusal by its name, else "ok"."""
+    return [W.REASONS[payload[0]] if kind == W.ERROR_KIND else "ok" for kind, payload in raw(port, *requests)]
+
+
+def chunk(area, offset, data, total, flags=0):
+    """The payload of one data piece of the stream `total`."""
+    return struct.pack("<BBIIII", W.AREAS[area], flags, 0, offset, len(total), zlib.crc32(total)) + data
+
+
+def test_requests_behind_an_accepted_commit():
+    """engine piece, open_boot, commit: WrongPhase until run_commit has written, which the main loop calls after the requests it holds."""
+    with tempfile.TemporaryDirectory() as tmp:
+        port, session = proven_session(tmp)
+        boot, data = boot_blob(3000, 90), blob(1000, 90)
+        session.stream("BOOT", "boot", 0, 0, boot)
+        commit = ("COMMIT", struct.pack("<II", len(boot), zlib.crc32(boot)))
+        got = pipelined(port, commit, commit, ("CHECK", chunk("drive", 0, data, data)), ("BOOT", chunk("boot", 0, boot[:1000], boot)), ("STATUS", b""))
+        assert got == ["ok", "WrongPhase", "WrongPhase", "WrongPhase", "ok"], got
+        assert port.model.unit.bytes_of("boot", 0, len(boot)) == boot and port.model.committed is None
+        assert pipelined(port, ("CHECK", chunk("drive", 0, data, data))) == ["ok"]
+
+
+def test_a_commit_ends_the_passed_check_and_holds_a_proof_back():
+    """engine/mod.rs forget_check and proof: only an accepted COMMIT does it, a refused one keeps the CHECK."""
+    with tempfile.TemporaryDirectory() as tmp:
+        port, session = proven_session(tmp)
+        boot, data = boot_blob(3000, 93), blob(1000, 93)
+        proof = ("PROOF", struct.pack("<I", zlib.crc32(port.model.unit.memory["internal"])))
+        session.stream("BOOT", "boot", 0, 0, boot)
+        session.stream("CHECK", "drive", 0, 0, data)
+        assert pipelined(port, ("COMMIT", struct.pack("<II", len(boot), 0))) == ["CrcMismatch"]
+        assert port.model.checked, "a refused COMMIT ended the CHECK"
+        got = pipelined(port, ("COMMIT", struct.pack("<II", len(boot), zlib.crc32(boot))), proof, ("WRITE", chunk("drive", 0, data, data)))
+        assert got == ["ok", "WrongPhase", "WrongPhase"], got
+        assert port.model.checked is None
+        assert pipelined(port, ("WRITE", chunk("drive", 0, data, data))) == ["NotChecked"]
+
+
+def test_piece_longer_than_its_stream_is_malformed_before_the_stream_is_looked_at():
+    """request.rs chunk refuses it, so the engine never sees it: no WrongPhase, no BadOffset, and at offset 0 the open stream stays."""
+    with tempfile.TemporaryDirectory() as tmp:
+        port, session = proven_session(tmp)
+        data, other = blob(2000, 91), blob(500, 92)
+        assert refusal(session, "WRITE", chunk("drive", 1500, bytes(501), data)) == ("BadPayload", 0)
+        piece(session, "CHECK", "drive", 0, data[:1000], data)
+        assert refusal(session, "WRITE", chunk("drive", 1500, bytes(501), data)) == ("BadPayload", 0)
+        assert refusal(session, "CHECK", chunk("drive", 1500, bytes(501), data)) == ("BadPayload", 0)
+        assert refusal(session, "CHECK", chunk("drive", 0, bytes(501), other)) == ("BadPayload", 0)
+        piece(session, "CHECK", "drive", 1000, data[1000:], data)
+        assert port.model.checked
+
+
+def test_continuing_piece_is_asked_for_its_kind_before_its_offset():
+    """stream.rs, commit.rs boot_piece."""
+    with tempfile.TemporaryDirectory() as tmp:
+        port, session = proven_session(tmp)
+        data, boot = blob(3000, 93), boot_blob(3000, 93)
+        piece(session, "CHECK", "drive", 0, data[:1000], data)
+        assert refusal(session, "WRITE", chunk("drive", 2000, data[2000:], data)) == ("WrongPhase", 0)
+        assert refusal(session, "BOOT", chunk("boot", 1000, boot[1000:2000], boot)) == ("WrongPhase", 0)
+        assert refusal(session, "CHECK", chunk("drive", 2000, data[2000:], data)) == ("BadOffset", 1000)
+
+
+def test_payload_is_read_area_first_and_whole():
+    """request.rs decode: an unknown area before a wrong length; RESET and OFF carry nothing; any version of a HELLO is answered."""
+    with tempfile.TemporaryDirectory() as tmp:
+        port, session = proven_session(tmp)
+        for kind in ("CRC", "READ", "CHECK", "WRITE", "BOOT"):
+            assert refusal(session, kind, b"\xEE") == ("NoSuchArea", 0), kind
+            assert refusal(session, kind, b"") == refusal(session, kind, bytes([W.AREAS["boot"]])) == ("BadPayload", 0), kind
+        for kind in ("RESET", "OFF"):
+            assert refusal(session, kind, b"x") == ("BadPayload", 0) and not port.model.gone
+        assert refusal(session, "HELLO", b"") == ("BadPayload", 0)
+        assert session.ask("HELLO", bytes([W.PROTOCOL + 1]))[0] == W.PROTOCOL
+
+
+def test_range_is_judged_after_the_size_of_a_reply_and_after_an_open_stream():
+    """request.rs decode (READ), engine/mod.rs crc."""
+    with tempfile.TemporaryDirectory() as tmp:
+        port, session = proven_session(tmp)
+        size, data = port.model.unit.areas["drive"][4], blob(2000, 94)
+        assert refusal(session, "READ", struct.pack("<BII", W.AREAS["drive"], size - 4, W.MAX_PAYLOAD + 4)) == ("BadPayload", 0)
+        outside = struct.pack("<BII", W.AREAS["drive"], size - 4, 8)
+        assert refusal(session, "READ", outside) == refusal(session, "CRC", outside) == ("OutOfRange", 0)
+        piece(session, "CHECK", "drive", 0, data[:1000], data)
+        assert refusal(session, "CRC", outside) == ("WrongPhase", 0)
+
+
+def test_refused_boot_ends_an_open_check_only_on_a_layout_that_is_not_ours():
+    """commit.rs open_boot: to tell whose layout it is takes the CRC unit of the open stream."""
+    for layout, area_length, reason, left in (("ours", flashmap.BOOTLOADER_MAX + 1, "OutOfRange", 1000), ("unknown", 3000, "ReadOnly", 0),
+                                              ("original", flashmap.BOOTLOADER_MAX + 1, "OutOfRange", 0)):
+        with tempfile.TemporaryDirectory() as tmp:
+            port, session = proven_session(tmp, M.Unit.small(layout))
+            data, boot = blob(2000, 95), boot_blob(area_length, 95)
+            piece(session, "CHECK", "drive", 0, data[:1000], data)
+            assert refusal(session, "BOOT", chunk("boot", 0, boot[:1000], boot)) == (reason, 0), layout
+            assert struct.unpack_from("<BBI", session.ask("STATUS", b""))[2] == left, layout
+
+
+def test_write_gate_names_the_battery_reading_and_a_dead_chip():
+    """engine/mod.rs battery_ok; stream.rs write_gate: the ids of the chip and of the target flash, after the proof, before the layout."""
+    for name, value, area, expected in (("battery_mv", 3400, "drive", ("BatteryLow", 3400)), ("chip_id", 0, "app", ("FlashFault", 0)),
+                                        ("jedec_drive", b"\xFF" * 3, "drive", ("FlashFault", 0)), ("jedec_fpga", bytes(3), "fpga_b", ("FlashFault", 0))):
+        with tempfile.TemporaryDirectory() as tmp:
+            port, session = proven_session(tmp)
+            data = {"app": app_blob, "drive": blob, "fpga_b": fpga_blob}[area](900, 96)
+            session.stream("CHECK", area, 0, 0, data)
+            setattr(port.model.unit, name, value)
+            assert refusal(session, "WRITE", chunk(area, 0, data, data)) == expected, name
+            assert port.model.checked and not port.model.erased
+
+
+def test_equal_image_is_not_read_back():
+    """stream.rs finalize: a WRITE of the image CHECK found in the flash ends without a look at the flash."""
+    with tempfile.TemporaryDirectory() as tmp:
+        port, session = proven_session(tmp)
+        image = fpga_blob(5000, 97)
+        session.write_area("fpga_a", image)
+        session.stream("CHECK", "fpga_a", 0, 0, image)
+        port.model.unit.memory["spi1"][4000] ^= 1
+        session.stream("WRITE", "fpga_a", 0, 0, image)
 
 
 def test_host_tool_refuses_a_long_bootloader_before_it_is_sent():

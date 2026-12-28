@@ -4,9 +4,12 @@
 Regenerate (the one place of the recipe), from the hds307s directory:
     python3 -I mcu/ui/faces/fontgen.py
 The faces are read from this directory alone and the file is written beside `face.rs`; `--faces` and
-`--out` name other places. Two runs give a byte-identical file.
+`--out` name other places. The file is in the form `cargo fmt` keeps: over unchanged glyph files the
+run gives the committed file byte for byte. Exit 0 = written, 1 = a malformed glyph file (its
+`file:line: reason` on stderr), 2 = an unknown argument.
 
-Glyph text format (one file per face, `# ` = hash and space starts a comment line):
+Glyph text format (one file per face, `# ` = hash and space starts a comment line, and a lone `#`
+outside a glyph block is an empty one; in a block it is a row of a glyph 1 pixel wide):
     FACE <name> cap=<n> xh=<n> desc=<n>
     U+0048 H 8       code point, the character (or a name), advance in pixels
     .#....#.         one row per pixel row, '#' = ink, '.' = empty; the row width = the advance
@@ -21,6 +24,7 @@ the ink box, and the packed 1 bpp bits (row-major, MSB first) of the ink box.
 import argparse
 import os
 import sys
+import textwrap
 from typing import NamedTuple
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -34,6 +38,8 @@ FACES = [
     ('FACE_XL', 'H1_XL.txt', None, (0x2D, 0x39)),
 ]
 ABSENT = (0, 0, 0, 0, 0, 0)
+RUST_COLUMNS = 100    # max_width of mcu/rustfmt.toml
+ARRAY_COLUMNS = 99    # the widest line `cargo fmt` fills with array elements
 
 
 class Glyph(NamedTuple):
@@ -77,7 +83,7 @@ def parse_txt(path):
 
     for n, line in enumerate(lines, 1):
         s = line.strip()
-        if s == '#' or (s.startswith('# ') and s != '# <'):
+        if (s == '#' and cur is None) or (s.startswith('# ') and s != '# <'):
             continue
         if not s:
             close()
@@ -85,14 +91,23 @@ def parse_txt(path):
             continue
         elif s.startswith('U+'):
             close()
-            w = s.split()
-            cur = (int(w[0][2:], 16), int(w[2]), [], n)
+            cur = (*code_and_advance(s, f'{path}:{n}'), [], n)
         elif cur is None:
             sys.exit(f'{path}:{n}: row outside a glyph block')
         else:
             cur[2].append(s)
     close()
     return glyphs
+
+
+def code_and_advance(line, at):
+    """The code point and the advance of a `U+0048 H 8` line (the rest of it is a comment); `at` = its
+    `file:line`."""
+    try:
+        code, _, advance = line.split()[:3]
+        return int(code[2:], 16), int(advance)
+    except ValueError:
+        sys.exit(f"{at}: '{line}' is not `U+<hex> <character> <advance>`")
 
 
 def box(adv, grid, base):
@@ -122,6 +137,23 @@ def rust_glyph(g):
     return f'Glyph {{ adv: {adv}, dx: {dx}, dy: {dy}, w: {w}, h: {h}, off: {off} }}'
 
 
+def rust_bytes(values, indent):
+    """The elements of a Rust byte array as indented lines, broken where `cargo fmt` breaks them."""
+    lines = textwrap.wrap(', '.join(map(str, values)) + ',', ARRAY_COLUMNS - indent - 4)
+    return [f'    {line}' for line in lines]
+
+
+def rust_struct(head, name, fields):
+    """`<head> = <name> { <fields> };` as `cargo fmt` breaks it: on one line, the value on a line of
+    its own, or a line per field."""
+    value = f"{name} {{ {', '.join(fields)} }};"
+    if len(head) + 3 + len(value) <= RUST_COLUMNS:
+        return [f'{head} = {value}']
+    if 4 + len(value) <= RUST_COLUMNS:
+        return [f'{head} =', f'    {value}']
+    return [f'{head} = {name} {{', *(f'    {field},' for field in fields), '};']
+
+
 def face_tables(name, glyphs, charset, lo, hi):
     """The Rust lines of one face: bits, dense records `lo..=hi`, extras, the `PFont`."""
     codes = [ord(c) for c in charset] if charset else sorted(glyphs)
@@ -138,19 +170,20 @@ def face_tables(name, glyphs, charset, lo, hi):
     cap = -rec[ord('H') if ord('H') in rec else ord('0')][2]
     cold = name in COLD
     vis = 'pub ' if cold else ''
-    out = ['mod cold {', 'use super::Glyph;', ''] if cold else []
-    out += [f'{vis}static {name}_BITS: [u8; {len(bits)}] = {bits!r};',
-            f'{vis}static {name}_GLYPHS: [Glyph; {len(dense)}] = ['
-            f'   // code points {lo:#04x}..={hi:#04x}; adv 0 = absent']
+    out = [f'{vis}static {name}_BITS: [u8; {len(bits)}] = [', *rust_bytes(bits, 4 if cold else 0), '];',
+           f'{vis}static {name}_GLYPHS: [Glyph; {len(dense)}] = [',
+           f'    // code points {lo:#04x}..={hi:#04x}; adv 0 = absent']
     out += [f'    {rust_glyph(g)},' for g in dense]
     out += ['];']
     if cold:
-        out += ['}', f'use cold::{{{name}_BITS, {name}_GLYPHS}};']
+        out = ['mod cold {', '    use super::Glyph;', '', *(f'    {line}' for line in out), '}',
+               f'use cold::{{{name}_BITS, {name}_GLYPHS}};']
     out += [f'static {name}_EXTRAS: [(u16, Glyph); {len(extras)}] = [']
     out += [f'    ({c}, {rust_glyph(g)}),' for c, g in extras]
     out += ['];',
-            f'pub static {name}: PFont = PFont {{ cap: {cap}, first: {lo}, glyphs: &{name}_GLYPHS,'
-            f' extras: &{name}_EXTRAS, bits: &{name}_BITS }};',
+            *rust_struct(f'pub static {name}: PFont', 'PFont',
+                         [f'cap: {cap}', f'first: {lo}', f'glyphs: &{name}_GLYPHS',
+                          f'extras: &{name}_EXTRAS', f'bits: &{name}_BITS']),
             '']
     size = len(bits) + 8 * len(dense) + 10 * len(extras)
     print(name, 'glyphs', len(dense), 'extras', len(extras), 'bits', len(bits), 'bytes', size)

@@ -34,7 +34,7 @@ pub mod loop_stat;
 mod parse;
 pub mod reply;
 
-pub use args::{GenModCmd, S1wData};
+pub use args::{GenModCmd, RamLoadData};
 pub use command::*;
 pub use gate::{ReadBack, Refusal};
 pub use line::*;
@@ -46,13 +46,13 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// one u32 cycle span).
 pub const HANG_MS: u32 = 25_000;
 
-/// Room for the longest accepted line: `S1W <8 hex addr> <256 hex digits>` is 269 B (a 256-byte
-/// SCPI program message `SCPI <msg>` is 261 B), 288 B leaves a margin. The buffer lives in main's
-/// stack frame: S1W carries half a page per line.
+/// Room for the longest accepted line: `RAMLOADW <8 hex offset> <256 hex digits>` is 274 B (a
+/// 256-byte SCPI program message `SCPI <msg>` is 261 B), 288 B leaves a margin. The buffer lives in
+/// main's stack frame: `RAMLOADW` carries 128 bytes per line.
 const LINE_MAX: usize = 288;
 
-/// Largest S1W payload (bytes per line, inside one 256-byte page).
-pub const S1W_MAX: usize = 128;
+/// Largest `RAMLOADW` payload (bytes per line).
+pub const RAMLOADW_MAX: usize = 128;
 
 /// RDUMP? page size (codes) and the last page of the deepest record (64K single, deep-depth).
 pub const DUMP_PAGE: usize = 128;

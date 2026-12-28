@@ -1,5 +1,5 @@
 //! One `Screen` fixture: the owned values a `screen::Screen` borrows, with the defaults the host
-//! renders and the ui screen tests share (the instrument's power-up state, battery 3.9 V,
+//! renders and the ui screen tests share (the instrument's power-up state, battery at 3 bars,
 //! triggered, no overlay). Built only for ui's own tests and for the host `uirender` (feature
 //! `test-support`), never in the firmware.
 use crate::main_screen::{
@@ -9,6 +9,9 @@ use crate::screen::{Decoded, Overlay, Page, Screen};
 use crate::{Frame, cursor, gen_screen, main_screen, menu, note, refs};
 use scope_core::channel::ChannelId;
 use scope_core::setup::Setup;
+
+/// The counter reading of the fixture, 1 kHz.
+pub const COUNTER_MILLIHZ: u64 = 1_000 * 1_000;
 
 /// The owned state of a screen except the menu and the user's settings (each caller varies those
 /// per picture).
@@ -50,9 +53,9 @@ pub fn run_peak(bin: u16, code: i16) -> Option<scope_core::fft::RunPeak> {
 }
 
 impl Fixture {
-    /// The `Screen` of `page` over this state with `menu` / `user`: running, triggered, counter 1
-    /// MHz, no FFT, REF, mask or decode list, trigger means 0. Callers override single fields by
-    /// struct update (`Screen { fft, ..fx.screen(..) }`).
+    /// The `Screen` of `page` over this state with `menu` / `user`: running, triggered, counter
+    /// `COUNTER_MILLIHZ`, no FFT, REF, mask or decode list, trigger means 0. Callers override
+    /// single fields by struct update (`Screen { fft, ..fx.screen(..) }`).
     pub fn screen<'a>(
         &'a self,
         page: Page,
@@ -74,7 +77,7 @@ impl Fixture {
             arb_table: &self.arb_table,
             gen_preview: &self.gen_preview,
             dmm_ui: &self.dmm_ui,
-            counter_freq: Some(1_000_000),
+            counter_freq: Some(COUNTER_MILLIHZ),
             mask: None,
             meas_values: &self.meas,
             meas_stats: &self.stats,

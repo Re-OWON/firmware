@@ -232,14 +232,22 @@ impl Response<'_> {
     }
 
     /// A raw response: what `body` writes, its length as 4 bytes (little-endian) ahead of it.
+    /// A body that fails with room left leaves no byte: the query ends like a failed text query.
     pub fn counted(
         &mut self,
         body: impl FnOnce(&mut Self) -> Result<(), Error>,
     ) -> Result<(), Error> {
+        let before = self.mark();
         self.raw();
-        let at = self.out.written().len();
+        let at = before.len;
         self.bytes(&[0; 4])?;
-        body(self)?;
+        if let Err(error) = body(self) {
+            if !self.failed {
+                self.rollback(before);
+                self.raw = false;
+            }
+            return Err(error);
+        }
         if let Some((length, data)) =
             self.out.written().get_mut(at..).and_then(<[u8]>::split_first_chunk_mut)
         {

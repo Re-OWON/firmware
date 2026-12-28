@@ -1,27 +1,18 @@
 //! SPI1 = the FPGA configuration flash: mode 0, master, APB1/8 = 7.5 MHz, PB12 = CS (GPIO), PB13
 //! SCK, PB14 MISO, PB15 MOSI. The FPGA loads itself from this flash, so the pins are borrowed per
 //! operation only and floated afterwards (inputs): between operations the bus belongs to the FPGA.
-//! Writes: every erase/program address passes `fpgamap::image::erase_ok` (a 64 KiB block) /
-//! `program_ok` (one page in slot A [0, 0x0C0000) or slot B [0x100000, 0x200000); block 0x0D0000 is
-//! never programmed); no chip-erase command. Bus gate (`fpgamap::spi1bus::write_gate`): reg 0x49 ==
-//! 1 for 20 reads in a row, or a quiet bus over 50 ms, else `BusBusy` (an FPGA without a
-//! configured image may still drive the bus). A program with no FPGA bus passes [`no_fpga_bus`] as
-//! `ready` and takes the quiet way only.
+//! Read only: nothing here erases or programs the chip.
 
 use crate::clock::Clock;
 use crate::gpio::PinMode;
-use crate::nor::{Nor, NorError, Spi as _};
+use crate::nor::{Nor, Spi as _};
 use crate::ports::{HighModes, PortB};
-use fpgamap::{image, spi1bus};
 use gd32f3::gd32f303 as pac;
 
-mod cold;
-
-const CMD_BLOCK_ERASE_64K: u8 = 0xD8;
 /// CTL0 PSC = 0b010: PCLK1 / 8 = 7.5 MHz at APB1 = 60 MHz.
 const PSC_DIV8: u8 = 0b010;
-/// 6 s at 120 MHz (64 KiB block erase max ~2 s in the GD25/MX25/W25 class, page program max 5 ms).
-const BUSY_TIMEOUT_CYCLES: u32 = 720_000_000;
+/// No busy wait: only an erase or a program waits for the chip, and nothing here starts one.
+const BUSY_TIMEOUT_CYCLES: u32 = 0;
 const PIN_CS: u8 = 12;
 /// PB12..PB15 (CS, SCK, MISO, MOSI) while an operation runs.
 const BUS_MODES: HighModes = HighModes::new(
@@ -40,33 +31,6 @@ const RELEASED: HighModes = HighModes::new(PIN_CS, [PinMode::InputFloating; 4]);
 #[inline(always)]
 pub fn release_pins(gpiob: &PortB) {
     gpiob.set_high_modes(RELEASED);
-}
-
-/// The `ready` of a program that has no FPGA register bus (the RAM loader): reg 0x49 is never 1, so
-/// the write gate takes the quiet-bus way only.
-pub fn no_fpga_bus() -> u16 {
-    0
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Spi1Error {
-    /// Address/length outside the writable ranges (fpgamap::image erase_ok / program_ok): refused
-    /// before any bus access.
-    Refused,
-    /// No flash answers (ID 000000 / FFFFFF): refused before any erase/program.
-    NoChip(u32),
-    /// The chip refused or did not finish an erase or a program, or the SPI block is stuck.
-    Nor(NorError),
-    /// Gate: 0x49 not 1 for 20 reads and the bus not quiet; refused before any bus access.
-    BusBusy(spi1bus::Busy),
-}
-
-impl Spi1Error {
-    /// False for the refusals before any bus access (`Refused`, `BusBusy`) and for `NoChip`
-    /// (no erase / program started): the flash itself was not touched.
-    pub fn reached_flash(&self) -> bool {
-        !matches!(self, Spi1Error::Refused | Spi1Error::NoChip(_) | Spi1Error::BusBusy(_))
-    }
 }
 
 pub struct Spi1Flash {
@@ -123,50 +87,6 @@ impl Spi1Flash {
         crc
     }
 
-    /// Erase the 64 KiB block at `address` (fpgamap::image::erase_ok); `ready` reads reg 0x49
-    /// (gate).
-    pub fn erase_block(
-        &self,
-        gpiob: &PortB,
-        address: u32,
-        ready: &mut dyn FnMut() -> u16,
-        kick: &mut dyn FnMut(),
-    ) -> Result<(), Spi1Error> {
-        if !image::erase_ok(address) {
-            return Err(Spi1Error::Refused);
-        }
-        self.bus_gate(gpiob, ready, kick)?;
-        self.check_chip(gpiob)?;
-        let erase = || self.nor(gpiob).erase(CMD_BLOCK_ERASE_64K, address, kick);
-        self.with_bus(gpiob, erase).map_err(Spi1Error::from)
-    }
-
-    /// Program `data` at `address` (slot A or slot B, inside one page; the page must be erased);
-    /// `ready` reads reg 0x49 (gate).
-    pub fn program(
-        &self,
-        gpiob: &PortB,
-        address: u32,
-        data: &[u8],
-        ready: &mut dyn FnMut() -> u16,
-        kick: &mut dyn FnMut(),
-    ) -> Result<(), Spi1Error> {
-        if !image::program_ok(address, data.len() as u32) {
-            return Err(Spi1Error::Refused);
-        }
-        self.bus_gate(gpiob, ready, kick)?;
-        self.check_chip(gpiob)?;
-        self.with_bus(gpiob, || self.nor(gpiob).program(address, data, kick))
-            .map_err(Spi1Error::from)
-    }
-
-    fn check_chip(&self, gpiob: &PortB) -> Result<(), Spi1Error> {
-        match self.read_id(gpiob) {
-            id @ (0 | 0xFF_FFFF) => Err(Spi1Error::NoChip(id)),
-            _ => Ok(()),
-        }
-    }
-
     /// Take PB12-15 (CS high first), enable SPI1, run `op`, then disable SPI1 and float the pins
     /// again.
     fn with_bus<R>(&self, gpiob: &PortB, op: impl FnOnce() -> R) -> R {
@@ -200,11 +120,5 @@ impl Spi1Flash {
             if high { gpiob.set_pins(1 << PIN_CS) } else { gpiob.clear_pins(1 << PIN_CS) }
         };
         Nor::new(self.spi.wire(), self.clock, BUSY_TIMEOUT_CYCLES, cs)
-    }
-}
-
-impl From<NorError> for Spi1Error {
-    fn from(error: NorError) -> Self {
-        Self::Nor(error)
     }
 }

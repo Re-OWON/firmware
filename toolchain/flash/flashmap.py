@@ -3,7 +3,7 @@
 
 APP_BASE, APP_MAX come from the FLASH line of mcu/fw/memory.x and HOT_END (the end of the zero-wait flash) from its
 `_fast_flash_end` statement (the linker script is the source; its header comment names the layout); STATUS_PAGE = the end of the
-app region = APP_BASE + APP_MAX + RECORD_BYTES. ORIGINAL_APP_BASE (below) is a literal here. The Rust copy status_page.rs STATUS_PAGE stays a
+app region = APP_BASE + APP_MAX + RECORD_BYTES. ORIGINAL_APP_BASE (below) is a literal here. The Rust copy STATUS_PAGE of ramloader/src/layout.rs stays a
 literal; handover.rs takes the app base from the linker symbol __vector_table. flashmap_test.py holds the Rust copy equal to this module and
 fails on any other spelling of the app base under mcu/ and toolchain/ (OWNBL-D6).
 
@@ -35,7 +35,7 @@ CALIBRATION = 0x0807D800
 # (that is APP_BASE)
 ORIGINAL_APP_BASE = 0x0800C800
 # the code of the known original bootloader from FLASH_BASE on and its CRC-32; ties:
-# mcu/boot/src/original_backup.rs CODE, KNOWN
+# ramloader/src/formats.rs ORIGINAL_CODE_BYTES, ORIGINAL_CODE_CRC
 ORIGINAL_CODE_BYTES, ORIGINAL_CODE_CRC = 0x8004, 0xD859BAE6
 
 

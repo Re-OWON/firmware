@@ -9,6 +9,7 @@ use app::command::App;
 use fat::Sector;
 use files::Lend as _;
 use scope_core::setup::Setup;
+use settings::Slot;
 use ui::menu::SETTINGS;
 
 mod hot;
@@ -124,8 +125,8 @@ impl LoadError {
 /// S1..S8 stay as they are on the drive.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum SlotEnd {
-    /// Save Setting: this slot (0-based) is on the drive.
-    Saved(usize),
+    /// Save Setting: this slot is on the drive.
+    Saved(Slot),
     /// The change of one slot failed.
     NotSaved,
     /// Factory Setting did not erase S1..S8.
@@ -276,19 +277,22 @@ impl Saver {
         self.slot_end.take()
     }
 
-    /// Recall Setting: slot i from the drive (a slot change not written yet wins). Err = why not
+    /// Recall Setting: the slot from the drive (a slot change not written yet wins). Err = why not
     /// (`LoadError::note`).
-    pub fn load_slot(&mut self, i: usize, drive: &mut Drive) -> Result<Option<State>, LoadError> {
+    pub fn load_slot(&mut self, slot: Slot, drive: &mut Drive) -> Result<Option<State>, LoadError> {
         match self.pending {
-            SlotOp::Put(p, st) if p == i => return Ok(Some(st)),
-            SlotOp::Clear(p) if p == i => return Ok(None),
+            SlotOp::Put(p, st) if p == slot => return Ok(Some(st)),
+            SlotOp::Clear(p) if p == slot => return Ok(None),
             SlotOp::ClearAll => return Ok(None),
             _ => {}
         }
         let (Some(store), true) = (self.store.as_mut(), drive.present()) else {
             return Err(LoadError::NoDrive);
         };
-        match drive.lend(|d, buf| store.load_slot::<_, SETTINGS>(d, buf, &default_menu(), i)).ok() {
+        match drive
+            .lend(|d, buf| store.load_slot::<_, SETTINGS>(d, buf, &default_menu(), slot))
+            .ok()
+        {
             None => Err(LoadError::UsbBusy),
             Some(Ok(st)) => Ok(st),
             Some(Err(_)) => Err(LoadError::ReadError),

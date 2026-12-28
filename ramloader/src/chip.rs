@@ -51,7 +51,7 @@ impl Internal {
 
     /// Wait for the FMC operation, kicking the watchdog on every poll, then lock again and report
     /// the result. A page erase can take up to ~800 ms while the watchdog needs a kick within
-    /// ~100 ms, so unlike the bootloader's `finish` this one kicks in the busy loop.
+    /// ~100 ms.
     fn finish(&mut self) -> Result<(), FlashFault> {
         let start = self.clock.now_cycles();
         let mut status = self.fmc.status();

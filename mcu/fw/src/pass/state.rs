@@ -109,15 +109,13 @@ impl<'a> Store<'a> {
     }
 }
 
-/// The FPGA bus, the timebase, the storage drivers and the battery of one call: disjoint borrows
+/// The FPGA bus, the timebase, the storage drivers of one call: disjoint borrows
 /// of `Hw` (`Hw::io`).
 pub(crate) struct Io<'a> {
     pub(crate) fpga: &'a mut crate::Fpga,
     pub(crate) dma: &'a mut crate::dma::Dma,
     pub(crate) time: Time<'a>,
     pub(crate) store: Store<'a>,
-    /// not forced (`BatterySource::forced`)
-    pub(crate) battery: BatterySource<'a>,
 }
 
 impl crate::Hw {
@@ -129,7 +127,6 @@ impl crate::Hw {
             dma: &mut self.dma,
             time: Time::new(self.clock, &self.uptime),
             store: Store::new(&self.flash, &self.port_a),
-            battery: BatterySource { adc: &self.battery, gpiob: &self.gpiob, force: None },
         }
     }
     /// The timebase alone (`Time::kick` is the watchdog kick).
@@ -292,8 +289,8 @@ pub(crate) struct UiState {
     /// The rule for a lost PLL lock and the time of its last poll (pass/image.rs `lock_poll`).
     pub(in crate::pass) lock_watch: fpgamap::lock::LockWatch,
     pub(crate) lock_polled_ms: u32,
-    /// The note line (UX B3, ui::note): shown by the result of a save, Self-cal, a refused GEN step
-    /// and the Upgrade arm; every screen draws it last (draw_screen).
+    /// The note line (UX B3, ui::note): shown by the result of a save, Self-cal, a refused GEN
+    /// step; every screen draws it last (draw_screen).
     pub(crate) note: ui::note::Note,
     /// The GEN preview curve of the shown setting; `pass_draw` updates it before the band sweep
     /// (sampled once per setting change, so no band draw takes a `gen::Sampler::at`).
@@ -351,9 +348,9 @@ pub(in crate::pass) const POWER_OFF_MS: u32 = 1_000;
 
 impl FileState {
     /// Every file is ended now: the power drops (power key, auto / low-battery power-off) or the
-    /// MCU resets next (console REBOOT, System > Unsafe drive), RAM is lost. The one "flush before
-    /// power loss", bounded (each step one lend, no wait). A half-done MSC transfer would hold the
-    /// buffer and skip the writes: the power goes anyway, so it is dropped.
+    /// MCU resets next (console REBOOT), RAM is lost; or the PC gets the unsafe drive. The one
+    /// "flush before power loss", bounded (each step one lend, no wait). A half-done MSC transfer
+    /// would hold the buffer and skip the writes: the power goes anyway, so it is dropped.
     /// - a running data log: rows flushed, file cut to its length; its end (note, source) is
     ///   returned for a caller that goes on running to tell (`files::log_end`);
     /// - a running CSV, screenshot or export save: its unfinished file removed. Not finished
@@ -373,7 +370,7 @@ impl FileState {
     }
 }
 
-/// Power owner: battery poll, low-battery cutoff, auto power-off, slot-A flash window.
+/// Power owner: battery poll, low-battery cutoff, auto power-off.
 pub(crate) struct PowerState {
     /// What the status slot shows of the power: the last battery reading (`battery_poll`; none
     /// yet: no value).
@@ -385,7 +382,6 @@ pub(crate) struct PowerState {
     pub(crate) battery_force: Option<u32>,
     pub(in crate::pass) low_battery_off_at: Option<u32>,
     pub(crate) auto_off_due: bool,
-    pub(crate) slot_a_window: app::flashwin::SlotAWindow,
 }
 
 /// Pass time owner: the scheduler's step costs, and the diagnostics of the pass times (LOOP?) and
@@ -623,12 +619,9 @@ pub(crate) struct Pending {
     /// the pass): `pass_keys`, `console_dispatch`, `pass_menu_act`, `pass_files` -> `pass_power` of
     /// the next pass (LOOP? statistics of the pass that ended; cleared there).
     pub(crate) loop_exempt: bool,
-    /// DWT cycle count of a due reset (console REBOOT): `console_dispatch` -> `pass_tasks`
-    /// (settings flushed, then reset).
+    /// DWT cycle count of a due reset (console REBOOT: `console_dispatch`; the end of the unsafe
+    /// drive: `pass_menu_act`) -> `pass_tasks` (settings flushed, then reset).
     pub(crate) reboot_at: Option<u32>,
-    /// The due reset goes into the bootloader's USB drive (System > Unsafe drive), not a plain
-    /// restart.
-    pub(crate) rescue_drive: bool,
     /// DWT cycle count of a due no-kick hang (console `HANG`): `console_device` ->
     /// `console_dispatch` of a later pass (console_cmd/device.rs `hang_due`: the reply is sent
     /// first).
@@ -655,8 +648,8 @@ pub(crate) struct AppPorts<'p, 'q, B: fpgamap::Bus> {
     pub(crate) ac: &'p mut acquire::Acquire,
     pub(crate) take_run: &'p mut take_run::TakeRunner,
     pub(crate) bus: &'p mut B,
-    /// The page a start shows before a scan; None = the scan runs without it (the console, a key
-    /// that cancels a Self-cal).
+    /// The page a start shows before a scan, not before the check of a stored phase; None = the
+    /// scan runs without it (the console, a key that cancels a Self-cal).
     pub(crate) scan_page: Option<&'p mut ScanPage<'q>>,
 }
 

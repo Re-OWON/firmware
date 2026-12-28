@@ -238,7 +238,7 @@ pub fn off<B: Bus>(bus: &mut B, gen_off: &scope_core::fe::GenOff) {
 /// Begins the slope table: its start values and time rows applied with the ramp bit 0, the write
 /// address at segment 0.
 fn start_ramp_table<B: Bus>(bus: &mut B, table: &RampTable, applied: &mut Applied) {
-    let (start, t) = (table.start, table.timing);
+    let (start, t) = (table.reached(), table.timing);
     applied.step(start.phase, start.gain);
     bus.set(regs::GEN_GAIN, start.gain);
     regs::GEN_PHASE.write(bus, start.phase);
@@ -332,6 +332,9 @@ pub struct ModRun {
     /// A generator write (set_gen / retune_gen / arb_finish) or an image load since the last sync:
     /// the pass syncs.
     dirty: bool,
+    /// The settings of the last sync, which the rows and the slope table are made of; None = no
+    /// sync since the image load.
+    synced: Option<GenMod>,
     /// gen_mode is not 0 or Sweep / AM / FM runs (Off then writes 0 once).
     armed: bool,
 }
@@ -348,6 +351,17 @@ impl ModRun {
         *self = ModRun { dirty: true, ..ModRun::default() };
     }
 
+    /// The rows wait for a sync: after `dirty`, or `m` is not what the last one wrote. A `match`,
+    /// no closure: fw/memory.x puts the functions of this module into the slow flash, and `pass`
+    /// compares in every main-loop pass.
+    #[inline(always)]
+    fn sync_due(&self, m: &GenMod) -> bool {
+        match &self.synced {
+            Some(synced) => self.dirty || synced != m,
+            None => self.dirty,
+        }
+    }
+
     /// Once per pass: a test of the state unless a sync is due or the slope table is being written.
     /// `cal` = the generator calibration (read only for the slope table).
     #[inline(always)]
@@ -359,17 +373,12 @@ impl ModRun {
         feed: TableFeed,
         m: &GenMod,
     ) {
-        let ramp_work = match self.ramp {
-            Ramp::Off => false,
-            Ramp::Due | Ramp::Upload(_) => true,
-            Ramp::On => !m.mode().stepped(), // the mode changed without a generator write
-        };
-        if self.dirty || ramp_work {
+        if matches!(self.ramp, Ramp::Due | Ramp::Upload(_)) || self.sync_due(m) {
             self.service(bus, live, cal, feed, m);
         }
     }
 
-    /// The pass's modulation work, one part per pass: the sync after a generator write, then the
+    /// The pass's modulation work, one part per pass: the sync when it is due, then the
     /// slope table: start values and time rows, its segments in slices, the ramp bit.
     /// `CMD_GEN_RESTART` clears the write address of the waveform table as well as of the slope
     /// table, so an upload of the waveform table and one of the slope table exclude each other: the
@@ -389,7 +398,7 @@ impl ModRun {
         if feed == TableFeed::File {
             return;
         }
-        if self.dirty || !m.mode().stepped() {
+        if self.sync_due(m) {
             return self.sync(bus, live, m);
         }
         if feed == TableFeed::BuiltIn {
@@ -429,6 +438,7 @@ impl ModRun {
     #[inline(never)]
     fn sync<B: Bus>(&mut self, bus: &mut B, live: Option<&Gen>, m: &GenMod) {
         self.dirty = false;
+        self.synced = Some(*m);
         self.ramp = Ramp::Off;
         // plain mode with noise still writes gen_mode
         let live = live.filter(|_| m.mode() != ModMode::Off || m.noise() != 0);
@@ -457,7 +467,7 @@ impl ModRun {
         if feed != TableFeed::Idle {
             return false;
         }
-        if self.dirty {
+        if self.sync_due(m) {
             self.sync(bus, live, m);
         }
         if !self.armed || live.is_none() || !crate::image::Loaded::read(bus).is_match() {
@@ -955,7 +965,7 @@ mod tests {
                 assert!(passes <= 35, "sync, start, 128 segments in slices of 4, the ramp bit");
             }
             let (t, slopes) = slopes_of(&g, &m);
-            let (start, time) = (t.start, t.timing);
+            let (start, time) = (t.reached(), t.timing);
             let head = [
                 (GEN_MODE, 0),
                 (CMD_GEN_APPLY, 0),
@@ -1090,10 +1100,48 @@ mod tests {
                 assert!(first(regs::addr::GEN_MODE) < first(regs::addr::CMD_GEN_APPLY));
                 r.dirty();
                 passes_until_on(&mut r, &mut b, &louder, &m);
-                let start = slopes_of(&louder, &m).0.start.gain;
+                let start = slopes_of(&louder, &m).0.reached().gain;
                 assert_eq!(played(&b.writes()).ramp_bases, [start], "{:?} {upload}", m.mode());
             }
         }
+    }
+
+    /// Settings that change without `dirty` reach the output whole: a running ramp starts over with
+    /// the new mode or value, a table half written is not continued with other values, and a mode
+    /// that starts or ends writes its rows.
+    #[test]
+    fn a_change_of_the_settings_alone_is_synced() {
+        let g = mg(10_000);
+        let [sweep, am, _] = ramps();
+        let mut wider = sweep;
+        wider.set_stop_hz(9_000);
+        // 40 passes = the ramp runs, 10 = in the middle of its table
+        for (from, to, passes) in
+            [(sweep, am, 40), (sweep, wider, 40), (sweep, wider, 10), (GenMod::new(), am, 1)]
+        {
+            let what = std::format!("{:?} to {:?} after {passes}", from.mode(), to.mode());
+            let (mut r, mut b) = (ModRun::default(), scope());
+            r.image_loaded();
+            for _ in 0..passes {
+                r.pass(&mut b, Some(&g), || Some(cal()), TableFeed::Idle, &from);
+            }
+            b.clear_log();
+            for _ in 0..40 {
+                r.pass(&mut b, Some(&g), || Some(cal()), TableFeed::Idle, &to);
+            }
+            let p = played(&b.writes());
+            assert_eq!((p.mode, p.slopes), (GEN_MODE_RAMP, slopes_of(&g, &to).1), "{what}");
+        }
+        // Burst ends
+        let mut burst = GenMod::new();
+        burst.set_mode(ModMode::Burst);
+        let (mut r, mut b) = (ModRun::default(), scope());
+        r.image_loaded();
+        r.pass(&mut b, Some(&g), || None, TableFeed::Idle, &burst);
+        assert_eq!(played(&b.writes()).mode, GEN_MODE_BURST);
+        b.clear_log();
+        r.pass(&mut b, Some(&g), || None, TableFeed::Idle, &GenMod::new());
+        assert_eq!(b.writes()[..1], [(regs::addr::GEN_MODE, 0)]);
     }
 
     /// Without a calibration record no ramp starts; the pass then rests.

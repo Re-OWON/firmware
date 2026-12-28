@@ -44,7 +44,7 @@ fn reset_cause_names() {
     assert_eq!(cause(0), "-");
     assert_eq!(cause(1 << 26 | 1 << 29), "pin+fwdgt");
     assert_eq!(cause(1 << 27 | 1 << 26), "por+pin");
-    assert_eq!(cause(app::flashwin::POWER_ON_RESET), "por");
+    assert_eq!(cause(1 << 27), "por");
     assert_eq!(cause(1 << 28), "sw");
     assert_eq!(cause(1 << 30), "wwdgt");
     assert_eq!(cause(1 << 31), "lp");
@@ -135,7 +135,6 @@ fn gen_mod_cmd(c: &mut Console, s: &[u8], end: u8) -> Option<Option<GenModCmd>> 
 /// FLAG, FPGA, BAT, KEY, UP, HANG (the bare word only), LOOP and RDUMP? lines and the bad RDUMP?
 /// forms.
 fn flag_fpga_battery_hang_loop_and_record_dump_words(c: &mut Console, end: u8) {
-    assert!(matches!(line(c, b"FLAG?", end), Action::Device(DeviceCmd::Flag)));
     assert!(matches!(line(c, b"FPGA?", end), Action::Probe(ProbeCmd::FpgaRead)));
     assert!(matches!(line(c, b"BAT?", end), Action::Device(DeviceCmd::Battery)));
     assert!(matches!(
@@ -200,7 +199,7 @@ fn flag_fpga_battery_hang_loop_and_record_dump_words(c: &mut Console, end: u8) {
     }
 }
 
-/// SREAD? with its ranges, LOOP queries, ARM / DISARM / REBOOT, SHOT, FRAME, SCREENSHOT, PIX? and
+/// SREAD? with its ranges, LOOP queries, REBOOT, SHOT, FRAME, SCREENSHOT, PIX? and
 /// BL.
 fn sector_read_loop_screen_and_backlight_words(c: &mut Console, end: u8) {
     // SREAD?: sector 0..2047 x page 0..31, read-only
@@ -234,8 +233,6 @@ fn sector_read_loop_screen_and_backlight_words(c: &mut Console, end: u8) {
     assert!(matches!(line(c, b"LOOP EV?", end), Action::Loop(LoopCmd::Ev)));
     assert!(matches!(line(c, b"LOOP READY?", end), Action::Loop(LoopCmd::Ready)));
     assert!(matches!(line(c, b"LOOP CLEAR", end), Action::Loop(LoopCmd::Clear)));
-    assert!(matches!(line(c, b"ARM", end), Action::Device(DeviceCmd::Arm(true))));
-    assert!(matches!(line(c, b"DISARM", end), Action::Device(DeviceCmd::Arm(false))));
     assert!(matches!(line(c, b"REBOOT", end), Action::Device(DeviceCmd::Reboot)));
     assert!(matches!(line(c, b"SHOT?", end), Action::Screen(ScreenCmd::Shot(0))));
     assert!(matches!(line(c, b"SHOT? 10", end), Action::Screen(ScreenCmd::Shot(10))));
@@ -785,7 +782,7 @@ fn gen_mod_and_trig_words(c: &mut Console, end: u8) {
     }
 }
 
-/// GENZ limits, S1ID? / S1CRC? / S1E / S1W, RELOAD, SCREEN, KEY and KEY .. HOLD.
+/// GENZ limits, S1ID? / S1CRC?, RELOAD, SCREEN, KEY and KEY .. HOLD.
 fn genz_flash_s1_reload_screen_and_key_words(c: &mut Console, end: u8) {
     assert!(matches!(line(c, b"GENZ 4097", end), Action::Reply(_)));
     assert!(matches!(line(c, b"GENZ --1", end), Action::Reply(_)));
@@ -807,14 +804,9 @@ fn genz_flash_s1_reload_screen_and_key_words(c: &mut Console, end: u8) {
     assert!(matches!(line(c, b"SLOT", end), Action::Reply(_)), "SLOT retired");
     assert!(matches!(
         line(c, b"S1CRC? 100000 B5425", end),
-        Action::Flash(FlashCmd::Spi1Crc { addr: 0x100000, len: 0xB5425, expected: None })
+        Action::Flash(FlashCmd::Spi1Crc { addr: 0x100000, len: 0xB5425 })
     ));
     assert!(matches!(line(c, b"S1CRC? 100000", end), Action::Reply(_)));
-    assert!(matches!(line(c, b"S1E 1f0000", end), Action::Flash(FlashCmd::Spi1Erase(0x1F0000))));
-    assert!(matches!(line(c, b"S1E 123456789", end), Action::Reply(_)));
-    assert!(matches!(line(c, b"S1W 100000 0", end), Action::Reply(_)));
-    assert!(matches!(line(c, b"S1W 100000 zz", end), Action::Reply(_)));
-    assert!(matches!(line(c, b"S1W 100000", end), Action::Reply(_)));
     assert!(matches!(line(c, b"SCREEN 3", end), Action::Screen(ScreenCmd::TestScreen(3))));
     assert!(matches!(
         line(c, b"KEY f4", end),
@@ -832,11 +824,10 @@ fn genz_flash_s1_reload_screen_and_key_words(c: &mut Console, end: u8) {
         line(c, b"KEY right hold 10000", end),
         Action::Keys(KeyCmd::Hold(scope_core::key::Key::Right, 10000))
     ));
-    assert_eq!(reply_text(line(c, b"KEY RIGHT HOLD 10001", end)), b"ERR HOLD <1..10000 ms>\r\n");
-    assert_eq!(reply_text(line(c, b"KEY RIGHT HOLD 0", end)), b"ERR HOLD <1..10000 ms>\r\n");
-    assert_eq!(reply_text(line(c, b"KEY RIGHT HOLD", end)), b"ERR key name\r\n");
-    assert_eq!(reply_text(line(c, b"KEY RIGHT HOLD x", end)), b"ERR HOLD <1..10000 ms>\r\n");
-    assert_eq!(reply_text(line(c, b"KEY F5 HOLD 100", end)), b"ERR key name\r\n");
+    for wrong in ["RIGHT HOLD 10001", "RIGHT HOLD 0", "RIGHT HOLD", "RIGHT HOLD x", "F5 HOLD 100"] {
+        let reply = reply_text(line(c, std::format!("KEY {wrong}").as_bytes(), end));
+        assert_eq!(reply, b"ERR KEY <name> [HOLD <1..10000 ms>]\r\n", "{wrong}");
+    }
     assert!(line(c, b"ID?", end).is_reply_starting(b"ID Re:OWON HDS307S "));
     assert!(matches!(line(c, b"STAT?", end), Action::Device(DeviceCmd::Stat)));
 }
@@ -916,7 +907,10 @@ fn numeric_arguments_are_range_checked() {
     assert_eq!(reply_text(line(&mut c, b"PIX? 76785", b'\n')), b"ERR pixel 0..76784\r\n");
     assert_eq!(reply_text(line(&mut c, b"BL 1001", b'\n')), b"ERR duty 0..1000\r\n");
     assert_eq!(reply_text(line(&mut c, b"BL x", b'\n')), b"ERR duty 0..1000\r\n");
-    assert_eq!(reply_text(line(&mut c, b"KEY F5", b'\n')), b"ERR key name\r\n");
+    assert_eq!(
+        reply_text(line(&mut c, b"KEY F5", b'\n')),
+        b"ERR KEY <name> [HOLD <1..10000 ms>]\r\n"
+    );
     assert_eq!(reply_text(line(&mut c, b"BL 99999999999", b'\n')), b"ERR duty 0..1000\r\n");
     // the one checked number parser: a value past u32 or a bound the old length cap implied is
     // refused by its caller
@@ -984,24 +978,25 @@ impl ReplyStart for Action<'_> {
 }
 
 #[test]
-fn s1w_payload_decodes_a_half_page_and_refuses_more() {
+fn a_ram_loader_line_carries_128_bytes_and_refuses_more() {
     let mut c = Console::new();
-    let mut text = b"S1W 1000ff ".to_vec();
-    let want: Vec<u8> = (0..S1W_MAX as u8).map(|b| b.wrapping_mul(2).wrapping_add(0x81)).collect();
+    let mut text = b"RAMLOADW 1000ff ".to_vec();
+    let want: Vec<u8> =
+        (0..RAMLOADW_MAX as u8).map(|b| b.wrapping_mul(2).wrapping_add(0x81)).collect();
     for b in &want {
         text.extend_from_slice(std::format!("{b:02X}").as_bytes());
     }
     let written = |a: Action<'_>| match a {
-        Action::Flash(FlashCmd::Spi1Write { addr, data }) => {
-            (addr, data.decode(&mut [0; S1W_MAX]).to_vec())
+        Action::RamLoad(RamLoadCmd::Write { off, data }) => {
+            (off, data.decode(&mut [0; RAMLOADW_MAX]).to_vec())
         }
-        _ => panic!("not an S1W"),
+        _ => panic!("not a RAMLOADW"),
     };
     assert_eq!(written(line(&mut c, &text, b'\n')), (0x1000FF, want));
-    // One byte more than S1W_MAX: refused, not truncated.
+    // One byte more than RAMLOADW_MAX: refused, not truncated.
     text.extend_from_slice(b"00");
-    assert!(line(&mut c, &text, b'\n').is_reply_starting(b"ERR S1W"));
-    assert_eq!(written(line(&mut c, b"S1W 10 a5", b'\r')), (0x10, std::vec![0xA5]));
+    assert!(line(&mut c, &text, b'\n').is_reply_starting(b"ERR RAMLOADW"));
+    assert_eq!(written(line(&mut c, b"RAMLOADW 10 a5", b'\r')), (0x10, std::vec![0xA5]));
 }
 
 #[test]
@@ -1420,8 +1415,7 @@ fn table_first_match_edges() {
     assert_eq!(text(b"REG 1 2 3"), "ERR REG <0..255> <0..65535>\r\n");
     assert_eq!(text(b"SCAL? 1 LO X"), "ERR SCAL? <1|2> <LO|HI|BW|AD|MI>\r\n");
     assert_eq!(text(b"FRAME?X"), "ERR FRAME? takes no argument\r\n");
-    assert_eq!(text(b"S1E 12345678X"), "ERR S1E <hex addr>\r\n");
     assert_eq!(text(b"SHADOW DEPTH 8193"), "ERR SHADOW DEPTH <0|8192|16384>\r\n");
     assert_eq!(text(b"BAT FORCE 0"), "ERR BAT FORCE <1..5000 mV>|OFF\r\n");
-    assert_eq!(text(b"KEY NOPE"), "ERR key name\r\n");
+    assert_eq!(text(b"KEY NOPE"), "ERR KEY <name> [HOLD <1..10000 ms>]\r\n");
 }

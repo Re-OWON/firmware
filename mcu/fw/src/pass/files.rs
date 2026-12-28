@@ -62,7 +62,7 @@ fn slot_end_note(ui: &mut UiState, files: &mut FileState, ms: u32) {
     };
     ui.menu.clear_note(ui::menu::Act::SaveSetting);
     let message = match end {
-        SlotEnd::Saved(slot) => Message::SettingSaved(slot),
+        SlotEnd::Saved(slot) => Message::SettingSaved(slot.index()),
         SlotEnd::NotSaved => Message::File(FileResult::WriteError, ""),
         SlotEnd::NotErased => Message::SettingsNotErased,
     };

@@ -20,8 +20,8 @@ pub(crate) fn timers_poll(
     #[cfg(not(feature = "debug-cmds"))]
     let test = false;
     let UiState { timers, menu, remote_use, .. } = ui;
-    // a new Turned-on / About minute or flag redraws through ui::screen::dirty
-    menu.set_inputs(menu.inputs().with_on_ms(uptime_ms).with_upgrade(upgrade_state()));
+    // a new Turned-on / About minute redraws through ui::screen::dirty
+    menu.set_inputs(menu.inputs().with_on_ms(uptime_ms));
     // a running sleep-current test: backlight at the menu Brightness all along (Unlimited, Auto
     // dim Off) and the test is activity (no auto power-off); the key abort path ends it
     let (due, relit) = timers.poll_during_test(

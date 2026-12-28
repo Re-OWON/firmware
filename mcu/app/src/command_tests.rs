@@ -43,9 +43,9 @@ pub(crate) struct Engine {
     pub(crate) depth: Option<Depth>,
     /// cal_master gives `cal` (fw Acquire::master: the parsed master record), false = it does not
     /// parse
-    master: bool,
+    pub(crate) master: bool,
     /// the correction in force (fw Acquire::set_correction: stored for the next start)
-    correction: scope_core::selfcal::Correction,
+    pub(crate) correction: scope_core::selfcal::Correction,
     /// the file-load side
     pub(crate) arb: ArbModel,
     /// the logging bus the port writes to (fw: AppPorts' `&FpgaBus`)
@@ -1146,7 +1146,7 @@ fn selfcal_running() -> (Unit, u32) {
     u.app.gen.on = true;
     // a stale correction: the first step puts the model's in force
     u.engine.correction[scope_core::channel::ChannelId::Ch1][0][0] = 7;
-    assert!(u.app.selfcal_begin(&mut u.engine, 100));
+    assert!(u.app.selfcal_begin(&mut u.engine, 100).is_ok());
     let model = scope_core::selfcal::SelfCal::new();
     let r = u.app.selfcal().run().expect("running");
     assert_eq!((u.app.autoset().is_none(), u.app.gen.on), (true, false));
@@ -1228,30 +1228,6 @@ fn a_selfcal_step_without_any_update_ends_as_no_data() {
     );
     assert!(u.app.selfcal().run().is_none());
     assert!(!u.app.selfcal().active());
-}
-
-/// APP-146: no master record = no first step: nothing put in force, no run left.
-#[test]
-fn selfcal_begin_without_master_starts_nothing() {
-    let mut u = with_autoset();
-    u.engine.master = false;
-    u.engine.correction[scope_core::channel::ChannelId::Ch1][0][0] = 7;
-    assert!(!u.app.selfcal_begin(&mut u.engine, 100));
-    assert_eq!(u.engine.correction[scope_core::channel::ChannelId::Ch1][0][0], 7);
-    assert!(u.app.selfcal().run().is_none());
-}
-
-/// A start without the factory record ends NoCalibration: its note does not ask for a retry.
-#[test]
-fn selfcal_start_without_master_says_no_calibration() {
-    let mut u = with_autoset();
-    u.engine.master = false;
-    assert_eq!(
-        u.app.selfcal_start(&mut u.engine, 100),
-        Err(ui::selfcal_note::SelfCalNote::NoCalibration)
-    );
-    u.engine.master = true;
-    assert_eq!(u.app.selfcal_start(&mut u.engine, 100), Ok(()));
 }
 
 #[test]
@@ -1595,7 +1571,7 @@ fn gen_file_revert_gives_the_modulation_back() {
         });
         assert_eq!(u.app.gen_settings().modulation().dev_hz(), 1_000_000);
         gen_select_file(&mut u);
-        assert_eq!(u.app.gen_settings().modulation().dev_hz(), 1, "cut to the file limit");
+        assert_eq!(u.app.gen_settings().modulation().dev_hz(), 0, "cut to the file limit");
         assert_eq!(u.app.apply(Command::GenArbRevert, &mut u.engine), Ok(true));
         let s = u.app.gen_settings();
         assert_eq!(
@@ -1629,7 +1605,7 @@ fn gen_file_revert_keeps_an_f2_value_set_at_the_file_limit() {
     // (mode, carrier Hz, f2 field, f2 before, the message part setting the limit, f2 asked)
     let cases = [
         (ModMode::Sweep, 1_000_000, ModField::Stop, 20_000_000, ":FUNC:SWE:STOP 5E6", 5_000_000),
-        (ModMode::Fm, 20_000_000, ModField::Dev, 1_000_000, ":FUNC:FM:DEV 1", 1),
+        (ModMode::Fm, 20_000_000, ModField::Dev, 1_000_000, ":FUNC:FM:DEV 1", 0),
     ];
     for (mode, carrier, field, before, set, asked) in cases {
         for msg in [format!("{set};:FUNC FILE1"), format!(":FUNC FILE1;{set}")] {
@@ -1691,7 +1667,7 @@ fn gen_file_revert_keeps_what_the_user_set_since() {
     assert_eq!(u.app.apply(Command::Gen(next), &mut u.engine).err(), None);
     revert(&mut u);
     let s = u.app.gen_settings();
-    assert_eq!((s.modulation().mode(), s.modulation().dev_hz()), (ModMode::Am, 1));
+    assert_eq!((s.modulation().mode(), s.modulation().dev_hz()), (ModMode::Am, 0));
 }
 
 /// What a message sets together with the file Type stays after the failure (`:FUNCtion
@@ -2703,7 +2679,7 @@ fn half_gain_refuses_a_wrong_generator_and_changes_nothing() {
         (GainAnswer::Busy, |u| {
             let _ = u.app.apply(Command::Autoset { ms: 0 }, &mut u.engine);
         }),
-        (GainAnswer::Busy, |u| assert!(u.app.selfcal_begin(&mut u.engine, 0))),
+        (GainAnswer::Busy, |u| assert!(u.app.selfcal_begin(&mut u.engine, 0).is_ok())),
     ];
     for (want, change) in spoil {
         let (mut u, stored) = gain_unit();
@@ -3038,7 +3014,13 @@ fn acquire_sequence_makes_its_segments_and_invert_the_menu_choices() {
 
 /// One SCPI message the way the fw runs it: parsed, then its ops applied.
 fn scpi_applied(u: &mut Unit, msg: &[u8]) -> crate::scpi_link::Applied {
+    scpi_applied_on(u, dmm::Session::new(), msg)
+}
+
+/// `scpi_applied` with the SCPI copy `meter` of the meter session.
+fn scpi_applied_on(u: &mut Unit, meter: dmm::Session, msg: &[u8]) -> crate::scpi_link::Applied {
     let facts = u.sync();
+    u.i.dmm = meter;
     let mut out = Sink::new();
     let run = u
         .scpi
@@ -3062,4 +3044,90 @@ fn a_selfcal_asked_before_a_mode_change_of_the_message_is_not_started() {
     assert!(scpi_applied(&mut u, b":Selfcorrec").selfcal, "scope mode: started");
     assert!(!scpi_applied(&mut u, b":Selfcorrec;:MODe DMM").selfcal);
     assert_eq!(u.app.mode(), Mode::Dmm);
+}
+
+/// `*RST` drops the meter keys the message queued before it, also when a `:MODe DMM` behind it
+/// keeps the meter link open (no leave, which would drop them): nothing is sent to the chip.
+#[test]
+fn a_reset_drops_the_meter_keys_of_its_message_when_the_meter_stays_on() {
+    let mut u = Unit::boot();
+    let _ = u.app.apply(Command::Mode(Mode::Dmm), &mut u.engine);
+    assert_eq!(u.app.take_dmm_request(), Some(DmmRequest::Enter));
+    for (msg, keys) in [
+        (&b":DMM:CONF RES;:MODe OSC;:MODe DMM"[..], true),
+        (&b":DMM:CONF RES;*RST;:MODe DMM"[..], false),
+    ] {
+        let mut session = dmm::Session::new();
+        session.set_link(dmm::Link::Running);
+        session.set_frames(1);
+        assert!(scpi_applied_on(&mut u, session.remote_copy(), msg).dmm);
+        session.remote_apply(u.i.dmm);
+        assert_eq!((u.app.mode(), u.app.take_dmm_request()), (Mode::Dmm, None), "the link stays");
+        assert_eq!(session.next_plan(false).is_some(), keys);
+    }
+}
+
+/// The same for the keys of an earlier message that still wait for the busy link. The plan of a
+/// DMM key is not the message's: it stays.
+#[test]
+fn a_reset_drops_the_waiting_meter_keys_of_an_earlier_message() {
+    for (msg, set_waits) in [
+        (&b"*RST;:MODe DMM"[..], false),
+        (&b"*RST;:MODe DMM;:DMM:HOLD ON"[..], false),
+        (&b":DMM:HOLD ON"[..], true),
+    ] {
+        for key in [false, true] {
+            let mut u = Unit::boot();
+            let _ = u.app.apply(Command::Mode(Mode::Dmm), &mut u.engine);
+            let _ = u.app.take_dmm_request();
+            let mut session = dmm::Session::new();
+            session.set_link(dmm::Link::Running);
+            session.set_frames(1);
+            assert!(scpi_applied_on(&mut u, session.remote_copy(), b":DMM:CONF RES").dmm);
+            session.remote_apply(u.i.dmm);
+            assert!(session.next_plan(true).is_none(), "the link is busy");
+            if key {
+                session.queue(dmm::auto_plan());
+            }
+            if scpi_applied_on(&mut u, session.remote_copy(), msg).dmm {
+                session.remote_apply(u.i.dmm);
+            }
+            assert_eq!((u.app.mode(), u.app.take_dmm_request()), (Mode::Dmm, None));
+            let sent = session.next_plan(false).is_some();
+            assert_eq!(sent, key || set_waits, "{} key {key}", msg.escape_ascii());
+        }
+    }
+}
+
+/// The same for a manual range of an earlier message that is still being reached: after the reset
+/// no frame asks for another RANGE press.
+#[test]
+fn a_reset_ends_the_range_goal_of_an_earlier_message() {
+    const DCV_2V_AUTO: [u8; 7] = [0x31, 0x04, 0xD2, 0x10, 0x01, 0x20, 0];
+    for (msg, pressed) in [
+        (&b"*RST;:MODe DMM"[..], false),
+        (b"*RST;:MODe DMM;:DMM:HOLD ON", false),
+        (b":DMM:HOLD ON", true),
+    ] {
+        let mut u = Unit::boot();
+        let _ = u.app.apply(Command::Mode(Mode::Dmm), &mut u.engine);
+        let _ = u.app.take_dmm_request();
+        let mut session = dmm::Session::new();
+        session.set_link(dmm::Link::Running);
+        session.frame_in(&DCV_2V_AUTO);
+        assert!(scpi_applied_on(&mut u, session.remote_copy(), b":DMM:RANG 1000V").dmm);
+        session.remote_apply(u.i.dmm);
+        assert!(session.range_goal().is_some() && session.next_plan(false).is_none());
+        if scpi_applied_on(&mut u, session.remote_copy(), msg).dmm {
+            session.remote_apply(u.i.dmm);
+        }
+        assert_eq!((u.app.mode(), u.app.take_dmm_request()), (Mode::Dmm, None));
+        let mut presses = 0;
+        for _ in 0..100 {
+            session.frame_in(&DCV_2V_AUTO);
+            presses += u32::from(session.next_plan(false).is_some());
+        }
+        assert_eq!(presses > 0, pressed, "{}: {presses} presses", msg.escape_ascii());
+        assert_eq!(session.note().is_some(), pressed, "{}", msg.escape_ascii());
+    }
 }

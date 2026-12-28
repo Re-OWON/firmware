@@ -28,7 +28,7 @@ pub enum OpKind {
 
 /// How far an erase or a program got before the power went: nothing of it (`Before`), its first
 /// half (`Half`, a half-erased or half-programmed unit) or the whole of it and then the power went
-/// (`After`). Mirrors the installer's `Torn` in mcu/boot/src/tests_install.rs.
+/// (`After`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Torn {
     Before,
@@ -379,8 +379,7 @@ pub fn zlib(bytes: &[u8]) -> u32 {
 }
 
 /// The GD32 CRC unit's table (polynomial 0x04C11DB7, highest bit first, eight bits per step), the
-/// unreflected form `crc` drives; identical to the installer's `CRC_UNIT`
-/// (mcu/boot/src/tests_install.rs).
+/// unreflected form `crc` drives.
 const CRC_UNIT: [u32; 256] = {
     let mut table = [0; 256];
     let mut index = 0;
@@ -396,7 +395,7 @@ const CRC_UNIT: [u32; 256] = {
     table
 };
 
-/// The internal flash as the bootloader's modules see it: `swap` writes it through the same
+/// The internal flash as `BootFlash`: `swap` writes it through the same
 /// log, cut and faults as the engine's own writes, and `formats::valid_app` judges the APP
 /// record with its own rule. The CRC unit is the GD32's (`crc`): words go in bit-reversed
 /// and the state comes out bit-reversed. It is the one the engine's stream CRC runs on, so its

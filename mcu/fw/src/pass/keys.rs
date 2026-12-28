@@ -1,7 +1,6 @@
 //! Key and menu helpers: menu_key, generator keys, FFT view, trigger centre, chords, focus.
 use crate::pass::dmm::dmm_service;
-use crate::pass::image::about_close;
-use crate::pass::menu_effects::{MenuEffects, menu_effects};
+use crate::pass::image::{about_close, about_open};
 use crate::pass::notes::{file_result_note, shot_mark};
 use crate::pass::screen::{
     BandHw, FrameState, Glass, ScanPage, ShotRefused, screen_view, screenshot_flash, task_percent,
@@ -28,23 +27,15 @@ const NOT_DID: app::command::KeyDid = app::command::KeyDid::Nothing;
 
 /// One menu key (console `KEY <name>` or a mapped physical key); any event but `Ignored` redraws,
 /// and so does an `Ignored` one the app then acted on (the third value: RUN/STOP, AUTO;
-/// `app::command::KeyReply` names it for the console). System > Upgrade (confirmed) arms the FW
-/// upgrade like console `ARM` (same battery floor, same flag write): the own bootloader flashes
-/// REOWON.UPP from the drive at the next restart (HDS300 manual p21: the menu arms, the user
-/// restarts; no reboot here); a press while armed disarms. `battery_force` =
-/// `PowerState::battery_force` (the battery is read only when an arm needs it). Returns the event
-/// and the Upgrade result for the console.
+/// `app::command::KeyReply` names it for the console).
 fn menu_key(
     hw: &mut Hw,
     w: &mut Work<'_>,
     press: app::keyrep::Press,
-    battery_force: Option<u32>,
     ms: u32,
-) -> (ui::menu::Event, KeyNote, app::command::KeyDid) {
-    let Work { acq, ui, usb, .. } = w;
-    let Io { fpga, dma, time, battery, .. } = hw.io();
-    let mut kick_hw = time.kick();
-    let kick: &mut dyn FnMut() = &mut kick_hw;
+) -> (ui::menu::Event, app::command::KeyDid) {
+    let Work { acq, ui, .. } = w;
+    let Io { fpga, dma, time, .. } = hw.io();
     let mut page = ScanPage::new(&mut ui.sweep, ui.frame, dma, time.clock);
     // app::key_route `App::key` (host-tested): the note line, the Shot / About / Mode / DMM / GEN
     // routes, the menu step
@@ -64,38 +55,24 @@ fn menu_key(
         ui.redraw.request();
     }
     let (result, overlay_key) = match step {
-        KeyStep::Done(event) => return (event, KeyNote::None, NOT_DID),
+        KeyStep::Done(event) => return (event, NOT_DID),
         KeyStep::AboutClose => {
             about_close(&mut ui.about, &mut ui.redraw);
-            return (ui::menu::Event::Redraw, KeyNote::None, NOT_DID);
+            return (ui::menu::Event::Redraw, NOT_DID);
         }
         KeyStep::Menu { result, overlay } => (result, overlay),
     };
     let event = result.event;
-    // About, Upgrade arm (battery floor) and disarm: ui::menu::effects (host-tested call counts)
-    let upgrade = menu_effects(
-        &mut ui.menu,
-        event,
-        &mut MenuEffects {
-            disk: &mut usb.disk,
-            kick,
-            fpga,
-            battery: battery.forced(battery_force),
-            about: &mut ui.about,
-            redraw: &mut ui.redraw,
-        },
-    );
-    if upgrade == Some(ui::menu::UpgradeResult::Armed) {
-        ui.note.show(ms, Message::UpgradeArmed);
+    if event == ui::menu::Event::Do(ui::menu::Act::About) {
+        about_open(fpga, &mut ui.about, &mut ui.redraw);
     }
-    let note = upgrade.map_or(KeyNote::None, KeyNote::Upgrade);
     if overlay_key {
         // the DMM / GEN screen has no scope controls: no key_after_menu (it would apply the scope
         // setup)
         if result.redraw {
             ui.redraw.request();
         }
-        return (event, note, NOT_DID);
+        return (event, NOT_DID);
     }
     // the rest of a scope-mode key: app::command::App::key_after_menu (host-tested)
     let (app, mut ports) = acq.app_view_paged(&mut *fpga, &mut page);
@@ -111,7 +88,7 @@ fn menu_key(
     if after.redraw || page.shown {
         ui.redraw.request();
     }
-    (event, note, after.did)
+    (event, after.did)
 }
 
 /// A recalled setting: its menu choices, and the Setup they give as the user Setup
@@ -174,7 +151,7 @@ pub(crate) fn fft_view_apply(
 }
 
 #[inline(never)]
-pub(crate) fn pass_keys(hw: &mut Hw, w: &mut Work<'_>, battery_force: Option<u32>, t: Pass) {
+pub(crate) fn pass_keys(hw: &mut Hw, w: &mut Work<'_>, t: Pass) {
     let Pass { now, ms } = t;
     hw.keys.poll(&hw.gpioc, &hw.gpioe, now, ms);
     let Work { acq, ui, .. } = &mut *w;
@@ -190,7 +167,7 @@ pub(crate) fn pass_keys(hw: &mut Hw, w: &mut Work<'_>, battery_force: Option<u32
     // a key press runs its body (cold flash, mcu/fw/memory.x) per press; per pass only the scan and
     // the DMM link
     if let Some(press) = press {
-        keys_press_run(hw, w, press, battery_force, ms);
+        keys_press_run(hw, w, press, ms);
     }
 }
 
@@ -436,7 +413,7 @@ mod tests {
         let (hw, mut w, ..) = h.s.split();
         w.ui.act = Some(ui::menu::Act::SelfCal);
         let press = app::keyrep::Press { key: ui::menu::Key::Save, repeat: 0 };
-        let (event, _, _, _) = key_press(hw, &mut w, press, true, None, ms);
+        let (event, _, _, _) = key_press(hw, &mut w, press, true, ms);
         assert_eq!(event, ui::menu::Event::Ignored);
         assert_eq!(w.ui.act, Some(ui::menu::Act::SelfCal));
     }

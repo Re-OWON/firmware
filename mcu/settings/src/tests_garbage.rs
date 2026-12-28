@@ -1,4 +1,4 @@
-//! Random-input tests of the settings file, the reference store and the upgrade record: random
+//! Random-input tests of the settings file and the reference store: random
 //! sectors, and valid records mutated with every checksum made right again, so the field decode
 //! behind the checks is reached. After a load every field of an accepted record is inside the range
 //! its user indexes with (`in_range`).
@@ -91,7 +91,7 @@ fn valid_copy(rng: &mut garbage::Lcg) -> Sector {
         if rng.chance(2) {
             encode(
                 &s,
-                &SlotOp::Put(i, random_state(rng)),
+                &SlotOp::Put(Slot::ALL[i], random_state(rng)),
                 if i > 0 { Slots::Kept } else { Slots::Empty },
                 Context { seq: rng.u32(), master: MASTER, defaults: &DEF },
                 &mut b,
@@ -215,8 +215,8 @@ fn load_all(b: &Sector, reached: &mut Reached) -> Option<Saved<M>> {
     // the blocks are read one by one as the scan does, valid copy or not
     let _ = (get_cal(b, master), get_cal_on(b), blocks::get_gn(b), get_ph(b), get_gz(b), get_hg(b));
     let mut slots = 0;
-    for i in 0..SLOTS + 1 {
-        if let Some(st) = decode_slot::<M>(b, &DEF, i) {
+    for slot in Slot::ALL {
+        if let Some(st) = decode_slot::<M>(b, &DEF, slot) {
             in_range(&st.setup);
             slots += 1;
         }
@@ -303,7 +303,10 @@ fn settings_store_survives_mutated_copies_on_the_drive() {
     let mut rng0 = garbage::Lcg::new(1);
     for k in 0..2 {
         out.current = random_state(&mut rng0);
-        assert_eq!(st.save(&mut m, &mut buf, &DEF, &out, &SlotOp::Put(k, out.current)), Ok(true));
+        assert_eq!(
+            st.save(&mut m, &mut buf, &DEF, &out, &SlotOp::Put(Slot::ALL[k], out.current)),
+            Ok(true)
+        );
     }
     let at = copy_offsets(&m);
     assert_eq!(at.len(), 2, "both copies written");
@@ -339,8 +342,8 @@ fn settings_store_survives_mutated_copies_on_the_drive() {
             reached.opened += 1;
             in_range(&out.current.setup);
         }
-        for i in 0..SLOTS + 1 {
-            if let Ok(Some(s)) = st.load_slot(&mut m, &mut buf, &DEF, i) {
+        for slot in Slot::ALL {
+            if let Ok(Some(s)) = st.load_slot(&mut m, &mut buf, &DEF, slot) {
                 in_range(&s.setup);
                 reached.slots += 1;
             }
@@ -351,7 +354,7 @@ fn settings_store_survives_mutated_copies_on_the_drive() {
             &mut buf,
             &DEF,
             &out,
-            &SlotOp::Put(rng.below(SLOTS as u32) as usize, out.current),
+            &SlotOp::Put(Slot::ALL[rng.below(SLOTS as u32) as usize], out.current),
         );
         assert!(
             m.writes.len() <= 2 && m.writes.iter().all(|&w| at.contains(&(w as usize))),
@@ -433,95 +436,4 @@ fn reference_store_survives_mutated_clusters() {
     });
     std::eprintln!("reference store: loaded {} empty {}", reached.0, reached.1);
     assert!(reached.0 > 100 && reached.1 > 100);
-}
-
-/// The upgrade record: `plan` on random flash pages (random log, torn words, any word 2) never
-/// panics, never writes words 0 to 3 outside a rewrite, programs only erased words, reaches the
-/// wanted flag, and refuses an unknown flag.
-#[test]
-fn upgrade_record_plan_on_random_pages() {
-    use crate::upgrade_record::{
-        Flag, LOG_PAIRS, PAGE_BYTES, PAGE_WORDS, PageSource, Plan, Wanted, holds, plan, state, word,
-    };
-    let mut seen = [0u32; 5];
-    garbage::run("upgrade record", 0x5E71_0004, garbage::ROUNDS, |rng, _| {
-        let mut flash: Vec<u32> =
-            (0..PAGE_WORDS).map(|_| if rng.chance(2) { 0xFFFF_FFFF } else { rng.u32() }).collect();
-        let any = rng.u32();
-        flash[2] = *rng.pick(&[0, 1, 0xFFFF_FFFF, 2, any, 0x8000_0000]);
-        // a log of random length: marks, torn words and erased words in random places
-        let used = match rng.below(6) {
-            0 => 0,
-            1 => LOG_PAIRS,
-            _ => rng.below(LOG_PAIRS as u32 + 1) as usize,
-        };
-        for pair in 0..LOG_PAIRS {
-            for half in 0..2 {
-                let at = 4 + 2 * pair + half;
-                flash[at] = if pair >= used {
-                    0xFFFF_FFFF
-                } else {
-                    let any = rng.u32();
-                    *rng.pick(&[
-                        0xA5A5_A5A5,
-                        0x5A5A_5A5A,
-                        0xFFFF_FFFF,
-                        0xFFFF_FFFF,
-                        0xA5A5_A5A5 | 0xF00,
-                        any,
-                    ])
-                };
-            }
-        }
-        let len = PAGE_BYTES + rng.below(2048) as usize;
-        let mut page: Vec<u8> = rng.bytes(len);
-        let before = page.clone();
-        let (held, armed) = (rng.chance(3), rng.chance(2));
-        let source = if held { PageSource::Kept } else { PageSource::Flash };
-        let wanted = if armed { Wanted::Armed } else { Wanted::Idle };
-        match plan(&mut page, source, wanted, |i| flash[i]) {
-            Ok(Plan::Append { .. }) => {
-                assert!(!held);
-                assert_eq!(page, before, "an append leaves the block alone");
-                let writes = plan(&mut page, PageSource::Flash, wanted, |i| flash[i])
-                    .unwrap()
-                    .writes()
-                    .to_vec();
-                assert!(!writes.is_empty());
-                for (index, _) in &writes {
-                    assert!(*index >= 4, "word {index} of the fixed head");
-                    assert_eq!(flash[*index], 0xFFFF_FFFF, "program of a word that is not erased");
-                }
-                let mut after = flash.clone();
-                for (index, value) in writes {
-                    after[index] = value;
-                }
-                assert!(holds(wanted, |i| after[i]), "the writes do not reach the flag");
-                seen[0] += 1;
-            }
-            Ok(Plan::Rewrite) => {
-                assert_eq!(word(&page, 2), u32::from(armed));
-                for i in (0..PAGE_WORDS).filter(|&i| i != 2) {
-                    let want = match (held, i) {
-                        (true, _) => word(&before, i),
-                        (false, 0 | 1 | 3) => flash[i],
-                        _ => 0xFFFF_FFFF,
-                    };
-                    assert_eq!(word(&page, i), want, "word {i}");
-                }
-                assert_eq!(page[PAGE_BYTES..], before[PAGE_BYTES..], "the block past the page");
-                seen[1] += u32::from(!held);
-                seen[2] += u32::from(held);
-            }
-            Ok(Plan::Done) => {
-                assert!(!held && holds(wanted, |i| flash[i]));
-                seen[3] += 1;
-            }
-            Err(w) => {
-                assert!(!held && state(|i| flash[i]) == Flag::Unknown && w == flash[2]);
-                seen[4] += 1;
-            }
-        }
-    });
-    assert!(seen.iter().all(|&n| n > 20), "{seen:?}");
 }

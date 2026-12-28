@@ -1,7 +1,8 @@
 //! The flash and RAM map of the RAM loader: the nine areas the host names, what a read, an erase
 //! and a program may do in each, and the pages the engine itself may write. Every number and rule
-//! here must agree with `boot::layout` (map, rules) and `fpgamap::image` (SPI1 rules,
-//! `fpga_image`); the loader holds its own copy and a host test of the agreement compares the two.
+//! here has one home: the map agrees with `boot::layout` and `fpga_image` (SPI1 rules) with
+//! `fpgamap::image`, of which the loader holds copies that the crate `loader-agreement` compares.
+//! The rules of the areas are the loader's own.
 //!
 //! The app base is the FLASH origin of `fw/memory.x`; the app region ends at the status page, its
 //! last 16 bytes are the app record.
@@ -192,7 +193,7 @@ pub const fn read_ok(area: Area, offset: u32, len: u32) -> bool {
 }
 
 /// An erase of whole units: `len` bytes at `offset` of the area. SPI1 blocks also pass
-/// `fpgamap::image::erase_ok`, the rule of the app.
+/// `fpga_image::erase_ok`.
 pub const fn erase_ok(area: Area, offset: u32, len: u32, grant: Grant) -> bool {
     let spec = spec(area);
     if !grant.ours
@@ -218,7 +219,7 @@ pub const fn erase_ok(area: Area, offset: u32, len: u32, grant: Grant) -> bool {
 }
 
 /// One program command of `len` bytes at `offset`: a word of the internal flash, up to one page
-/// of the drive, or what `fpgamap::image::program_ok` allows on SPI1. The area's erase rule is the
+/// of the drive, or what `fpga_image::program_ok` allows on SPI1. The area's erase rule is the
 /// one that decides which area may be written at all.
 pub const fn program_ok(area: Area, offset: u32, len: u32, grant: Grant) -> bool {
     let spec = spec(area);

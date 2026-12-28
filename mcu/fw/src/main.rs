@@ -3,14 +3,13 @@
 //! layout: fw/memory.x). It drives the FPGA over the EXMC bus (fpga_bus.rs; register interface and
 //! acquisition logic: crate fpgamap), the LCD overlay (crate ui), the keys, the battery ADC, the
 //! multimeter chip (dmm_link.rs) and a USB composite device: mass storage on the SPI0 flash (drive
-//! `1:`, msc.rs), the CDC debug / rescue console (crate console: ARM sets the bootloader's
-//! updata_flag, REBOOT, `SCPI <msg>` lines, test commands) and USBTMC with the USB488 subclass
+//! `1:`, msc.rs), the CDC debug / rescue console (crate console: RAMLOADGO starts the
+//! RAM loader, REBOOT, `SCPI <msg>` lines, test commands) and USBTMC with the USB488 subclass
 //! (tmc.rs) with the SCPI engine (instrument.rs). Build (cwd `mcu/`): `~/.cargo/bin/cargo build
 //! --release -p hds307s-fw`; stack / fast-flash check: the stack-frame budget check in
 //! toolchain/flash/; flashed over SWD with the SWD app flash tool (toolchain/flash/). Update path
-//! without SWD: copy REOWON.UPP to the drive, console ARM, REBOOT -> the own bootloader (mcu/boot)
-//! flashes it. Without a valid app the bootloader itself offers the drive over USB (mcu/boot
-//! rescue.rs).
+//! without SWD: the RAM loader (console_cmd/ram_loader.rs). Without a valid app the bootloader
+//! itself offers the drive over USB (mcu/boot rescue.rs).
 //!
 //! Main loop (`main`, single-threaded; `boot` builds the state structs, then `main_pass` = a fixed
 //! schedule of pass functions; every step is bounded so one pass stays short, the watchdog is
@@ -125,14 +124,6 @@ mod spi_flash_tests;
 )]
 mod stack_guard;
 #[cfg_attr(
-    test,
-    expect(
-        dead_code,
-        reason = "host test build: the pass loop and the hardware paths are not run"
-    )
-)]
-mod status_page;
-#[cfg_attr(
     not(feature = "debug-cmds"),
     expect(
         unused_imports,
@@ -170,7 +161,7 @@ mod usb;
 #[path = "../../usbd/tests/model/mod.rs"]
 mod usbd_model;
 use console_cmd::console_dispatch;
-use drivers::{adc, clock, config_flash, drive_flash, gpio, msc, nor, ports};
+use drivers::{adc, clock, config_flash, drive_flash, gpio, msc, ports};
 use fpgamap::glass::display;
 #[cfg(feature = "debug-cmds")]
 use fpgamap::glass::shot_compare;
@@ -481,10 +472,7 @@ pub(crate) fn boot<'a>(
     boot_ready_wait(&mut hw.fpga, &mut kick);
     load_image(&mut ui.image, &mut ui.redraw, &mut hw.fpga); // image state once per image load
     image_features(&ui.image, acq);
-    // the update file of this app (1:/REOWON.UPP): its FPGA part is written and the file deleted,
-    // one attempt per start
     drop(kick);
-    let updated = pass::fpga_update::finish(hw, ui, &mut usb.disk);
     // 8.x-REF no REF shown (an MCU reset keeps a running image's layer); power-up configuration:
     // generator output on (acquire::start keeps the gen as set) -> off. first trace at power-up on
     // the interface v3 image (no write on any other image; console ACQ restarts it).
@@ -495,7 +483,6 @@ pub(crate) fn boot<'a>(
     ui.redraw.request();
     hw.uptime.update(clock.now_cycles()); // the note's time counts from here
     pass::selfcal::boot_notes(ui, acq, files, hw.uptime.ms32());
-    pass::fpga_update::report(updated, hw, ui, power);
     let diag = init_diag(&mut slots.diag, &files.saver, clock);
     State { hw, acq, ui, usb, console, files, power, diag, pending }
 }
@@ -520,10 +507,10 @@ pub(crate) fn main_pass(s: &mut State) {
     }
     // before the passes that use the FPGA
     if t.ms.wrapping_sub(w.ui.lock_polled_ms) >= fpgamap::lock::POLL_MS {
-        lock_poll(hw, w.acq, w.ui, w.files, power, w.pending, t.ms);
+        lock_poll(hw, w.acq, w.ui, w.files, w.pending, t.ms);
     }
     // Key scan -> key events -> `menu_key` (menu, DMM / GEN screens, acquisition setup), DMM link.
-    pass_keys(hw, w, power.battery_force, t);
+    pass_keys(hw, w, t);
     // Menu timeout, the take-run-loop hold on the DMM / GEN screen.
     pass_timed(&mut hw.fpga, w.acq, w.ui, &mut w.files.ref_io, t.ms);
     // The measure tick (readout, counter, top-bar state).

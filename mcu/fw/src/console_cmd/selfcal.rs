@@ -359,14 +359,14 @@ mod tests {
         let mut h = Harness::boot(drive_with(&[]));
         let ms = h.ms;
         let (app, mut ports) = h.s.acq.app_view(&mut h.s.hw.fpga);
-        assert!(app.selfcal_begin(&mut ports, ms), "a Self-cal run starts");
+        assert!(app.selfcal_begin(&mut ports, ms).is_ok(), "a Self-cal run starts");
         let limits =
             app::timers::Limits { backlight: 0, shutdown: 3, dim: scope_core::user::AUTO_DIM_OFF };
         h.s.ui.timers.poll(ms + 31_000, false, limits, false);
         assert_eq!(h.s.ui.timers.lamp(), app::timers::Lamp::Dark);
         let dark = h.line("KEY F1");
         assert!(h.s.acq.app.selfcal().active(), "a dark backlight: the key only woke it: {dark:?}");
-        assert!(!dark.contains("cancel"), "{dark:?}");
+        assert!(!dark.contains("Cancel"), "{dark:?}");
         let lit = h.line("KEY F1");
         assert!(!h.s.acq.app.selfcal().active(), "a lit backlight: the key cancels: {lit:?}");
         assert_eq!(lit, "KEY F1 Cancel(SelfCal)\r\n");

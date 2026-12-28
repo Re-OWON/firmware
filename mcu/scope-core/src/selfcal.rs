@@ -413,10 +413,10 @@ impl SelfCal {
         ChannelId::of(self.point == Point::HalfCh2)
     }
 
-    /// The position index of a halves step (0..HALF_SPOTS). It is kept in
-    /// iter[0]; the sums of a halves step are kept in `below` and `above` (`half_sums`): no fields
-    /// of their own (SelfCal's layout sets main's frame, see Reading). A new point starts with all
-    /// of them clear.
+    /// The position index of a halves step (0..HALF_SPOTS; HALF_SPOTS after the run's last step).
+    /// It is kept in iter[0]; the sums of a halves step are kept in `below` and `above`
+    /// (`half_sums`): no fields of their own (SelfCal's layout sets main's frame, see Reading). A
+    /// new point starts with all of them clear.
     fn half_spot(&self) -> u8 {
         self.iter[0]
     }
@@ -462,6 +462,7 @@ impl SelfCal {
             Ok(None) => return Progress::Again,
         }
         if self.point == Point::HalfCh2 {
+            self.iter[0] += 1;
             return Progress::Done(self.corr);
         }
         self.point = Point::HalfCh2;
@@ -851,6 +852,16 @@ mod tests {
         assert_eq!(steps, u32::from(PROGRESS_TOTAL));
     }
 
+    /// The match of the ADC halves is no code of a range: setting it as one changes no cell.
+    #[test]
+    fn the_halves_cell_is_not_set_as_a_range_code() {
+        let mut c = ZERO;
+        c.set_cell(ChannelId::Ch1, 10, Cell::Half, 5);
+        assert_eq!(c, ZERO);
+        c.set_cell(ChannelId::Ch1, 10, Cell::Bw, 5);
+        assert_eq!(c.cell(ChannelId::Ch1, 10, Cell::Bw), 5);
+    }
+
     /// The `SCAL?` `prog=n/N` cell: 0/N at the start, never falling during a run, N =
     /// PROGRESS_TOTAL, percent from it.
     #[test]
@@ -881,8 +892,8 @@ mod tests {
             }
         }
         assert!(n >= 5, "progress moved only {n} times");
-        // the step that ends the run does not count itself: 89 of 90 at Done (pinned, not judged)
-        assert_eq!(sc.progress(), (PROGRESS_TOTAL - 1, PROGRESS_TOTAL), "the progress at Done");
+        assert_eq!(sc.progress(), (PROGRESS_TOTAL, PROGRESS_TOTAL), "the progress at Done");
+        assert_eq!(sc.percent(), 100);
     }
 
     #[test]

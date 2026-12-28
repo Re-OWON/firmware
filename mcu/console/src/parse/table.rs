@@ -140,13 +140,10 @@ grammar! {
     rescue {
         // Device
         ID: exact(b"ID?") => Action::Reply(Reply::Id),
-        FLAG: exact(b"FLAG?") => Action::Device(DeviceCmd::Flag),
         STAT: exact(b"STAT?") => Action::Device(DeviceCmd::Stat),
         BAT: exact(b"BAT?") => Action::Device(DeviceCmd::Battery),
         UP: exact(b"UP?") => Action::Device(DeviceCmd::Uptime),
         CRASH: exact(b"CRASH?") => Action::Device(DeviceCmd::Crash),
-        ARM: exact(b"ARM") => Action::Device(DeviceCmd::Arm(true)),
-        DISARM: exact(b"DISARM") => Action::Device(DeviceCmd::Arm(false)),
         REBOOT: exact(b"REBOOT") => Action::Device(DeviceCmd::Reboot),
         // Probe
         FPGA: exact(b"FPGA?") => Action::Probe(ProbeCmd::FpgaRead),
@@ -155,12 +152,10 @@ grammar! {
         RELOAD: exact(b"RELOAD") => Action::Flash(FlashCmd::Reload(Target::A)),
         RELOAD_A: exact(b"RELOAD A") => Action::Flash(FlashCmd::Reload(Target::A)),
         RELOAD_B: exact(b"RELOAD B") => Action::Flash(FlashCmd::Reload(Target::B)),
-        S1CRC: rest(b"S1CRC? ", b"ERR S1CRC? <hex addr> <hex len> [<hex crc>]") => {
-            let (addr, len, expected) = crc_range(arg)?;
-            Action::Flash(FlashCmd::Spi1Crc { addr, len, expected })
+        S1CRC: rest(b"S1CRC? ", b"ERR S1CRC? <hex addr> <hex len>") => {
+            let (addr, len) = crc_range(arg)?;
+            Action::Flash(FlashCmd::Spi1Crc { addr, len })
         },
-        S1E: rest(b"S1E ", b"ERR S1E <hex addr>") => Action::Flash(FlashCmd::Spi1Erase(hex(arg)?)),
-        S1W: rest(b"S1W ", b"ERR S1W <hex addr> <2..256 hex digits>") => Action::Flash(s1w(arg)?),
         // RAM loader (rescue): take a loader image into the staging buffer, then start it. The
         // exact rows come first; `RAMLOADW `/`RAMLOAD ` need the trailing space, so `RAMLOADGO`
         // and `RAMLOADX` do not match them.
@@ -243,11 +238,7 @@ grammar! {
         // Scpi
         SCPI: rest(b"SCPI ", b"") => Action::Scpi(arg),
         // Keys
-        KEY: rest(b"KEY ", b"ERR HOLD <1..10000 ms>") => match key_press(arg) {
-            Ok(cmd) => Action::Keys(cmd),
-            Err(KeyError::Name) => Action::Reply(Reply::Text(lit!(b"ERR key name"))),
-            Err(KeyError::Hold) => return None,
-        },
+        KEY: rest(b"KEY ", b"ERR KEY <name> [HOLD <1..10000 ms>]") => Action::Keys(key_press(arg)?),
         ACQ: exact(b"ACQ") => Action::Keys(KeyCmd::Acquire(None)),
         ACQ_N: number_u8(b"ACQ ", 0, 34, b"ERR timebase 0..34") =>
             Action::Keys(KeyCmd::Acquire(Some(Tb::from_index(n as usize)?))),

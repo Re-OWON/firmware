@@ -138,7 +138,7 @@ fn host_hw(clock: clock::Clock, map_rev: u16) -> Hw {
         keys: keypad::Keypad::host(&gpioc, &gpioe, clock.now_cycles()),
         flash: Ok(drive_flash::host::flash(clock)),
         spi1: {
-            // programmed cells: every start looks whether slot A holds an image
+            // programmed cells: `S1CRC?` reads them
             drivers::nor_host::HostSpi::Configuration
                 .load(vec![0; fpgamap::image::SLOT_B_END as usize]);
             config_flash::Spi1Flash::host(dp.SPI1, clock)
@@ -375,8 +375,8 @@ impl Harness {
 
     /// Panics unless `text` is a line whose `console_dispatch` handler needs no driver beyond the
     /// harness's (console_cmd keys.rs `console_keys` KeyCmd::Press / SetupQuery, device.rs
-    /// `console_device` Gen / GenQuery, screen.rs `console_screen` NoteQuery / GenUiQuery /
-    /// CalibQuery / Shot, scpi.rs `console_scpi`, the starts
+    /// `console_device` Gen / GenQuery / SleepTest, screen.rs `console_screen` NoteQuery /
+    /// GenUiQuery / CalibQuery / Shot, scpi.rs `console_scpi`, the starts
     /// of keys.rs ACQ / FFT, take_run.rs SHADOW .. and selfcal.rs SCAL GAIN / TRIM, PHASE SCAN;
     /// a line the editor answers itself).
     fn routed(&mut self, text: &str) {
@@ -388,7 +388,7 @@ impl Harness {
             | Action::Reply(_)
             | Action::Keys(KeyCmd::Press(_) | KeyCmd::SetupQuery(_))
             | Action::Device(DeviceCmd::Gen(_) | DeviceCmd::GenQuery)
-            | Action::Device(DeviceCmd::DmmRead)
+            | Action::Device(DeviceCmd::DmmRead | DeviceCmd::SleepTest(_))
             | Action::Screen(
                 ScreenCmd::NoteQuery
                 | ScreenCmd::GenUiQuery
@@ -665,33 +665,6 @@ mod tests {
             "a save that failed shows Saved: {seen:?}"
         );
         assert!(seen.iter().any(|t| t.contains("not saved")), "no failure note: {seen:?}");
-    }
-
-    /// The bootloader leaves the flag armed when it refuses the update file (mcu/boot update.rs
-    /// `boot`, `Refused`) or finds none: the start after it says so once and disarms, whatever is
-    /// wrong with the file. The next start is silent.
-    #[test]
-    fn fwhost_a_refused_update_is_told_once_and_disarmed() {
-        use crate::status_page::{self, Flag};
-        let refused = Some("Update refused: file wrong or damaged");
-        type Case<'a> = (&'a [(&'a str, &'a [u8])], Option<&'a str>);
-        let cases: [Case; 4] = [
-            (&[], Some("No update: no REOWON.UPP on the drive")),
-            (&[("REOWON.UPP", b"short")], refused),
-            (&[("REOWON.UPP", &[0x55; 5000])], refused),
-            // the header is good, the app of the file is not the one that runs
-            (&[("REOWON.UPP", include_bytes!("../../../testdata/update_file.vec"))], refused),
-        ];
-        let told =
-            |h: &Harness| h.s.ui.note.text().filter(|t| t.contains("pdate")).map(String::from);
-        for (files, note) in cases {
-            status_page::host::load(&[u32::MAX, u32::MAX, 1]); // armed on a page without a log
-            assert_eq!(status_page::flag(), Flag::Armed);
-            let h = Harness::boot(drive_with(files));
-            assert_eq!((told(&h).as_deref(), status_page::flag()), (note, Flag::Idle));
-            let h = Harness::boot(drive_with(files));
-            assert_eq!((told(&h), status_page::flag()), (None, Flag::Idle), "the second start");
-        }
     }
 
     /// Save > Setting > Save on a good drive: "Saving" in the item box, then "Saved to S1" once the
@@ -1031,8 +1004,8 @@ mod tests {
         assert_eq!(second(&mut h).0, None, "one report per loss");
     }
 
-    /// The page of the capture phase comes only before a scan, after the generator-off writes and
-    /// after the check of a stored phase; a start that keeps the stored phase draws nothing.
+    /// The page of the capture phase comes only before a scan, after the generator-off writes; a
+    /// start that keeps the stored phase after its check draws nothing.
     #[test]
     fn fwhost_the_scan_page_comes_before_a_scan_only_and_after_generator_off() {
         use fpgamap::glass::{BAND_WORDS, BANDS, display::OVERLAY_DATA_ADDR};
@@ -1181,7 +1154,7 @@ mod tests {
             let ms = h.ms;
             let (hw, mut work, ..) = h.s.split();
             let press = app::keyrep::Press { key: ui::menu::Key::Mode, repeat: 0 };
-            crate::pass::keys::cold::key_press(hw, &mut work, press, true, None, ms);
+            crate::pass::keys::cold::key_press(hw, &mut work, press, true, ms);
         });
         assert!(h.s.acq.app.autoset().is_none(), "the key ended it");
     }
@@ -1209,7 +1182,7 @@ mod tests {
             work.acq.app.clear_meas();
             for key in [ui::menu::Key::Trigger, ui::menu::Key::UpDown] {
                 let press = app::keyrep::Press { key, repeat: 0 };
-                crate::pass::keys::cold::key_press(hw, &mut work, press, true, None, ms);
+                crate::pass::keys::cold::key_press(hw, &mut work, press, true, ms);
             }
             assert!(work.acq.app.centre().pending(), "it waits for the next record");
             let levels = scope_core::meas_stream::SignalLevels {
@@ -1236,7 +1209,7 @@ mod tests {
         let mut h = Harness::boot(drive_with(&[]));
         let ms = h.ms;
         let (app, mut ports) = h.s.acq.app_view(&mut h.s.hw.fpga);
-        assert!(app.selfcal_begin(&mut ports, ms), "a Self-cal run starts");
+        assert!(app.selfcal_begin(&mut ports, ms).is_ok(), "a Self-cal run starts");
         assert_page_before_scan(&mut h, "Self-cal end", &|h| {
             // no measure update came: the run fails at its give-up time
             let ms = h.ms + 600_000;
@@ -1251,7 +1224,7 @@ mod tests {
         let h = Harness::boot(drive_with(&[]));
         let ms = h.ms;
         let (app, mut ports) = h.s.acq.app_view(&mut h.s.hw.fpga);
-        assert!(app.selfcal_begin(&mut ports, ms), "a Self-cal run starts");
+        assert!(app.selfcal_begin(&mut ports, ms).is_ok(), "a Self-cal run starts");
         h
     }
 
@@ -1388,23 +1361,6 @@ mod tests {
         set_lock_lost(&mut h, 1);
         assert_eq!(second(&mut h).0.as_deref(), Some("FPGA clock fault: restarted, generator off"));
         assert!(!h.s.acq.app.gen_settings().on);
-    }
-
-    /// No reload while slot A is half written, also long after the write was aborted (the power key
-    /// works again then); it comes with the CRC over the image.
-    #[test]
-    fn fwhost_lost_lock_waits_for_the_slot_a_write() {
-        let mut h = Harness::boot(drive_with(&[]));
-        // the test drive's TABLE.BIN differs: its boot note is not what is looked at here
-        h.s.ui.note.clear();
-        h.s.power.slot_a_window.erase(0, h.ms);
-        set_lock_lost(&mut h, 1);
-        assert_eq!((second(&mut h).1, h.s.ui.note.text()), (0, None));
-        h.s.power.slot_a_window.erase(0, h.ms.wrapping_sub(app::flashwin::TIMEOUT_MS));
-        assert!(!h.s.power.slot_a_window.power_off_blocked(h.ms));
-        assert_eq!((second(&mut h).1, h.s.ui.note.text()), (0, None));
-        h.s.power.slot_a_window.crc(0, fpgamap::image::SLOT_A_END, 7, Some(7), || false);
-        assert_eq!(second(&mut h).1, 1);
     }
 
     /// A port reset that comes while a read-back compare holds the pass is answered inside the
@@ -1677,24 +1633,6 @@ mod tests {
         assert_eq!(h.line("S1CRC? 200000 1").trim(), "ERR end > 200000");
         assert_eq!(h.line("S1CRC? FFFFFFFF 2").trim(), "ERR end > 200000");
         assert_eq!(h.line("S1CRC? 0 400001").trim(), "ERR len > 400000", "the old refusal");
-    }
-
-    /// The slot-A window: only an `S1CRC?` with the CRC the slot really has closes it. A wrong
-    /// body under a good header gives another CRC than expected; the plain probe expects none.
-    #[test]
-    fn fwhost_only_the_matching_crc_ends_the_slot_a_write() {
-        let mut h = Harness::boot(drive_with(&[]));
-        let have = scope_core::crc::crc32(0, &[0; 0x1_0000]);
-        let reply = format!("%S1CRC -{:x}", (have as i32).unsigned_abs()); // a word prints signed
-        h.s.power.slot_a_window.erase(0, h.ms);
-        for line in ["S1CRC? 0 10000".into(), format!("S1CRC? 0 10000 {:x}", have ^ 1)] {
-            assert_eq!(h.line(&line).trim(), reply, "{line}");
-            assert!(h.s.power.slot_a_window.incomplete(), "{line}");
-            assert!(h.s.power.slot_a_window.power_off_blocked(h.ms), "{line}");
-        }
-        assert_eq!(h.line(&format!("S1CRC? 0 10000 {have:x}")).trim(), reply);
-        assert!(!h.s.power.slot_a_window.incomplete());
-        assert!(!h.s.power.slot_a_window.power_off_blocked(h.ms));
     }
 
     /// 0x4A = 0 (never lost, or an image without the row): two reads per second, no write, no

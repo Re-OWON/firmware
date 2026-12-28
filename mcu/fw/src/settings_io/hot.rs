@@ -36,7 +36,7 @@ impl Saver {
             return; // MSC transfer in progress: next pass
         };
         let end = match (op, r.is_ok()) {
-            (SlotOp::Put(i, _), true) => Some(SlotEnd::Saved(*i)),
+            (SlotOp::Put(slot, _), true) => Some(SlotEnd::Saved(*slot)),
             (SlotOp::Put(..) | SlotOp::Clear(_), false) => Some(SlotEnd::NotSaved),
             (SlotOp::ClearAll, false) => Some(SlotEnd::NotErased),
             _ => None,

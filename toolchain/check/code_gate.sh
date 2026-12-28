@@ -26,7 +26,8 @@
 #   --full          the default run, then fmt (`cargo fmt --check`), clippy (any warning fails):
 #                   workspace host target with tests, thumb target of fw and boot, mcu/host and
 #                   ramloader; and rescue-set (`cargo check` of the fw with
-#                   --no-default-features); needs the Rust toolchain and built targets
+#                   --no-default-features and the host tests of console so); needs the Rust
+#                   toolchain and built targets
 #   --only CHECK    run one check
 #   --write-sizes   take the numbers of the tree again into sizes.tsv (after a refactor)
 #   --write-edges   take the crate edges again into crate_edges.tsv (with the README table)

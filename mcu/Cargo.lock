@@ -131,7 +131,6 @@ version = "0.1.0"
 dependencies = [
  "cortex-m",
  "fat",
- "fpgamap",
  "gd32f3",
  "scope-core",
  "sessionguard",

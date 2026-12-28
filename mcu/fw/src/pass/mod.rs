@@ -14,14 +14,6 @@ pub(crate) mod boot;
 pub(crate) mod dmm;
 pub(crate) mod files;
 #[cfg_attr(
-    test,
-    expect(
-        dead_code,
-        reason = "host test build: the pass loop and the hardware paths are not run"
-    )
-)]
-pub(crate) mod fpga_update;
-#[cfg_attr(
     not(feature = "debug-cmds"),
     expect(dead_code, reason = "debug-cmds off: helpers only the dropped debug handlers call")
 )]
@@ -32,7 +24,6 @@ pub(crate) mod image;
 )]
 pub(crate) mod keys;
 pub(crate) mod measure;
-pub(crate) mod menu_effects;
 #[cfg_attr(
     not(feature = "debug-cmds"),
     expect(dead_code, reason = "debug-cmds off: helpers only the dropped debug handlers call")

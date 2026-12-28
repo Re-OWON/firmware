@@ -188,7 +188,15 @@ pub fn scope_row(
     r
 }
 
-/// One DMM row: the texts the DMM screen shows (overload = "OL"); no reading yet = empty fields.
+/// A text of the screen in the log: its micro sign (U+03BC) is an ASCII `u`.
+fn log_text(r: &mut Row, screen: &str) {
+    for c in screen.chars() {
+        let _ = r.write_char(if c == '\u{3bc}' { 'u' } else { c });
+    }
+}
+
+/// One DMM row: the texts the DMM screen shows (overload = "OL") through `log_text`; no reading yet
+/// = empty fields.
 pub fn dmm_row(elapsed_ms: u32, reading: Option<&Reading>) -> Row {
     let mut r = Row::new();
     elapsed(&mut r, elapsed_ms);
@@ -196,9 +204,9 @@ pub fn dmm_row(elapsed_ms: u32, reading: Option<&Reading>) -> Row {
     if let Some(x) = reading {
         let _ = r.write_str(value_text(x).as_str());
         let _ = r.write_char(',');
-        let _ = r.write_str(unit_text(x).as_str());
+        log_text(&mut r, unit_text(x).as_str());
         let _ = r.write_char(',');
-        let _ = r.write_str(range_text(x).as_str());
+        log_text(&mut r, range_text(x).as_str());
     } else {
         let _ = r.write_str(",,");
     }

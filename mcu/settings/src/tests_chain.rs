@@ -40,7 +40,7 @@ fn start<D: Disk>(d: &mut D) -> Result<(Store, Found, Saved<M>), Error<D::Error>
 fn save<D: Disk>(d: &mut D, store: &mut Store, mark: u8) -> Result<bool, Error<D::Error>> {
     let mut s = blank();
     s.current.menu[0] = mark;
-    let op = SlotOp::Put(2, State { menu: [mark; M], ..s.current });
+    let op = SlotOp::Put(Slot::ALL[2], State { menu: [mark; M], ..s.current });
     store.save(d, &mut [0; SECTOR], &DEF, &s, &op)
 }
 
@@ -129,7 +129,7 @@ fn only_own_clusters_changed(before: &[u8], after: &[u8], v: &Volume, own: &[u16
 fn copy_a_is_kept_and_a_save_works(d: &mut MemDisk, what: &str) {
     let (mut store, found, out) = start(d).unwrap_or_else(|e| panic!("{what}: {e:?}"));
     assert_eq!((found, out.current.menu[0], store.seq()), (Found::Loaded, 1, 1), "{what}");
-    let s3 = store.load_slot::<_, M>(d, &mut [0; SECTOR], &DEF, 2).unwrap();
+    let s3 = store.load_slot::<_, M>(d, &mut [0; SECTOR], &DEF, Slot::ALL[2]).unwrap();
     assert_eq!(s3.unwrap().menu, [1; M], "{what}: a saved setup");
     assert_eq!(save(d, &mut store, 7), Ok(true), "{what}");
     let n = d.writes.len();

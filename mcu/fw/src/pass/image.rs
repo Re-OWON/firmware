@@ -1,7 +1,7 @@
 //! FPGA image state, boot wait, lost PLL lock, About page.
 use crate::pass::acq::image_loaded_start;
 use crate::pass::selfcal::{CancelCause, selfcal_cancel};
-use crate::pass::state::{About, AcqState, FileState, Pending, PowerState, Time, UiState};
+use crate::pass::state::{About, AcqState, FileState, Pending, Time, UiState};
 use crate::pass::take_run::{scan_gate_now, scan_preempt};
 use crate::{Hw, acquire, clock, fpga_reload, instrument};
 use app::scangate::ScanEntry;
@@ -66,8 +66,7 @@ pub(crate) fn boot_ready_wait(fpga: &mut impl fpgamap::Bus, kick: &mut dyn FnMut
 
 /// A PLL of the FPGA lost its lock (0x4A; rule: fpgamap::lock): the image is loaded once more and
 /// every setting written again, as by the console RELOAD; a further loss only shows the note.
-/// main_pass calls it every lock::POLL_MS. The reload waits for a file save, and while slot A is
-/// being written: its image is not complete then.
+/// main_pass calls it every lock::POLL_MS. The reload waits for a file save.
 // Use: 2 polls per second.
 #[inline(never)]
 pub(crate) fn lock_poll(
@@ -75,15 +74,12 @@ pub(crate) fn lock_poll(
     acq: &mut AcqState,
     ui: &mut UiState,
     files: &mut FileState,
-    power: &mut PowerState,
     pending: &mut Pending,
     ms: u32,
 ) {
     ui.lock_polled_ms = ms;
     let lost = ui.image.is_match() && read_lock_lost(&mut hw.fpga);
-    let may_reload = lost
-        && !power.slot_a_window.incomplete()
-        && scan_gate_now(ScanEntry::Reload, acq, &mut hw.fpga).is_none();
+    let may_reload = lost && scan_gate_now(ScanEntry::Reload, acq, &mut hw.fpga).is_none();
     match ui.lock_watch.step(lost, may_reload) {
         LockAction::Nothing => {}
         LockAction::Reload => {

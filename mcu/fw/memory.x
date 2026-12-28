@@ -2,7 +2,7 @@
      0x08000000 up to the FLASH origin  bootloader, never written by the app
      FLASH                              app region; the bootloader erases and writes only here
      0x0807CFF0-0x0807CFFF              the bootloader's app record (magic, length, CRC-32)
-     0x0807D000-0x0807D7FF              status page: upgrade flag (word 2) + bootloader parameters
+     0x0807D000-0x0807D7FF              status page of the bootloader, never written by the app
      0x0807D800-0x0807FFFF              identity + calibration, read only
    The FLASH line is the only place the app base is set. */
 
@@ -105,11 +105,12 @@ SECTIONS
     *(.rodata.*2ui10dmm_screen*);
     /* FFT peak table (Peaks item On), tone and Bode results (once per sweep point) */
     *(.text.*10scope_core9fft_peaks* .text.*10scope_core4tone* .text.*10scope_core4bode*);
-    /* the parts of the 1-Wire, NEC, Modbus RTU and WS2812 decoders outside `Decoder::feed_cold`,
+    /* the parts of the 1-Wire, NEC, Modbus RTU, WS2812 and DALI decoders outside `Decoder::feed_cold`,
        entered only while one is selected, and the event list (List On). HYPOTHESIS: the slow
        fetch costs a few us per decode pass; the pass time in the DECODE? reply would prove it */
     *(.text.*_10scope_core6decode7onewire* .text.*_10scope_core6decode6modbus*
-      .text.*_10scope_core6decode5edges* .text.*_10scope_core6decode6ws2812*);
+      .text.*_10scope_core6decode5edges* .text.*_10scope_core6decode6ws2812*
+      .text.*_10scope_core6decode4dali*);
     *(.text.*2ui10event_list* .text.*10scope_core6decode5table*);
     *(.rodata.*2ui10event_list* .rodata.*10scope_core6decode5table*);
     /* files, reference waveforms, stored settings, the guard of the table file on the drive */
@@ -120,10 +121,10 @@ SECTIONS
     /* texts of the note line and of a file result */
     *(.text.*_10scope_core11file_result*);
     *(.rodata.*_10scope_core11file_result* .rodata.*_2ui4note*);
-    /* screen dumps, memory dumps, SPI1 bus test, FPGA configuration */
+    /* screen dumps, memory dumps, FPGA configuration */
     *(.text.*_7fpgamap5glass5lines* .text.*_7fpgamap5glass10frame_dump*
-      .text.*_7fpgamap8take_run11debug_reads* .text.*_7fpgamap7spi1bus*);
-    *(.text.*_3app8flashwin* .text.*_10hds307s_fw11fpga_reload*);
+      .text.*_7fpgamap8take_run11debug_reads*);
+    *(.text.*_10hds307s_fw11fpga_reload*);
     /* the clock-phase calibration at the start of an acquisition */
     *(.text.*7fpgamap5phase*);
     . = ALIGN(8);

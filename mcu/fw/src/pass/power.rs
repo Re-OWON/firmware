@@ -26,14 +26,7 @@ pub(crate) fn pass_power(
             && !w.files.power_off_ms.is_some_and(|at| app::timers::reached(at, due_ms))
     });
     let key = hw.power_key.poll(&hw.port_a, now);
-    // the window is only asked when a power-off is due (cold path); the low-battery power-off is
-    // never refused
-    let verdict = if key | power.auto_off_due {
-        power.slot_a_window.power_off(hw.uptime.ms32(), key, w.usb.disk.busy())
-    } else {
-        app::flashwin::PowerOff::Refused
-    };
-    if low_battery_due || verdict != app::flashwin::PowerOff::Refused {
+    if low_battery_due || key || power.auto_off_due {
         // the log, a running save and the settings are ended before the power drops
         let Io { time, store, .. } = hw.io();
         let log_end = w.files.flush_now(&mut store.drive(&mut time.kick(), &mut w.usb.disk));
@@ -41,16 +34,10 @@ pub(crate) fn pass_power(
         if let Some((note, source)) = log_end {
             crate::pass::files::log_end(w.acq, w.ui, source, note, time.uptime.ms32());
         }
-        if verdict == app::flashwin::PowerOff::Restart && !low_battery_due {
-            // slot A without an image: the power key restarts the update step
-            // (`pass::fpga_update::finish`)
-            w.pending.reboot_at = Some(now);
-        } else {
-            store.port_a.release_power_hold();
-            // the unit runs on while the key is held: no file step until the power is gone
-            // (pass_files)
-            w.files.power_off_ms = Some(time.uptime.ms32());
-        }
+        store.port_a.release_power_hold();
+        // the unit runs on while the key is held: no file step until the power is gone
+        // (pass_files)
+        w.files.power_off_ms = Some(time.uptime.ms32());
     }
     // the clock is read again: a power-off flush kicked the watchdog, and each kick extended the
     // uptime to a time newer than `now`; updating with `now` would add a whole wrap (35.8 s)
@@ -128,7 +115,7 @@ fn battery_poll(hw: &mut Hw, w: &mut Work<'_>, power: &mut PowerState, ms: u32) 
 
 #[cfg(test)]
 mod tests {
-    use crate::console_cmd::host_harness::{Harness, drive_with};
+    use crate::console_cmd::host_harness::{Harness, PASS_MS, drive_with};
 
     /// A low-battery power-off that does not cut the power (USB supply) runs once: the
     /// following passes do not flush again (which would drop a running drive transfer) and the
@@ -141,6 +128,25 @@ mod tests {
         let first = h.s.files.power_off_ms.expect("the power-off ran");
         h.passes(5);
         assert_eq!(h.s.files.power_off_ms, Some(first), "the power-off ran again");
+    }
+
+    /// A due auto power-off and the held power key both power off; neither restarts the scope.
+    #[test]
+    fn a_due_auto_power_off_or_the_held_power_key_powers_off() {
+        for key in [false, true] {
+            let mut h = Harness::boot(drive_with(&[]));
+            h.passes(1);
+            assert_eq!(h.s.files.power_off_ms, None, "nothing is due");
+            if key {
+                h.s.hw.port_a.host_power_key(true);
+                h.passes(2_000 / PASS_MS); // longer than the hold time of the key
+            } else {
+                h.s.power.auto_off_due = true;
+                h.passes(1);
+            }
+            assert!(h.s.files.power_off_ms.is_some(), "key {key}");
+            assert_eq!(h.s.pending.reboot_at, None, "key {key}");
+        }
     }
 
     /// A power-off flush kicks the watchdog, and each kick extends the uptime with a newer time:

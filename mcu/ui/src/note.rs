@@ -14,6 +14,7 @@
 
 use crate::draw::outline;
 use crate::draw::{Area, rect, text, text_width};
+use crate::gen_screen::GenNote;
 use crate::menu::Key;
 use crate::menu::slow_str;
 use crate::selfcal_note::SelfCalNote;
@@ -22,17 +23,31 @@ use core::fmt::{self, Write};
 use scope_core::selfcal::Fail;
 use scope_core::user::QualifierRefused;
 
-mod cold;
-
 /// The note band (the rows of the note box around the 12-row `draw::text` cell, baseline
 /// `BASELINE`): inside the trace area, covers the trigger-time marker while shown (`INFO_MS` /
 /// `ERROR_MS`). Rows 20..=34 = the LINE frame rows 20 and 34 around the FACE_S glyph rows 22..=32
 /// (one PANEL row of air on each side).
 pub const BAND: Area = Area { x0: 0, x1: WIDTH as i32 - 1, y0: 20, y1: 34 };
 pub(crate) const BASELINE: i32 = 30;
-/// Longest note text. The longest text, "Upgrade armed: switch off and on to update",
-/// is 42 characters, so the slot takes 44 (264 px, inside the trace area x 10..=311).
+/// Longest note text in bytes: 44 FACE_S characters are 264 px, inside the trace area x 10..=311.
+/// A longer fixed text does not compile (`note_text!`, `fits_the_slot`).
 pub const MAX_CHARS: usize = 44;
+
+/// True for a text the slot shows whole; `Note::write_str` cuts a longer one.
+const fn fits_the_slot(text: &str) -> bool {
+    text.len() <= MAX_CHARS
+}
+
+/// `slow_str!` of a whole note text: one the slot would cut is a build error.
+macro_rules! note_text {
+    ($s:literal) => {{
+        const _: () = assert!(fits_the_slot($s));
+        slow_str!($s)
+    }};
+}
+
+// below the macro, which it uses
+mod cold;
 /// Margin of the PANEL fill left and right of the text (the fresh frame takes its outer column).
 pub(crate) const PAD: i32 = 4;
 /// Time of an `Info` note.
@@ -40,9 +55,17 @@ pub const INFO_MS: u32 = 3000;
 /// Time of a `Hint` or an `Error` note.
 pub const ERROR_MS: u32 = 5000;
 
-pub const UPGRADE_ARMED: &str = "Upgrade armed: switch off and on to update";
 pub const BATTERY_LOW: &str = "Battery low - not saved";
 pub const USB_HOST_WRITING: &str = "USB host writing - retry";
+const _: () = assert!(fits_the_slot(BATTERY_LOW) && fits_the_slot(USB_HOST_WRITING));
+// `BodeRefused::Generator` shows the text of the GEN screen.
+const _: () = {
+    let mut i = 0;
+    while i < GenNote::ALL.len() {
+        assert!(fits_the_slot(GenNote::ALL[i].text()));
+        i += 1;
+    }
+};
 
 /// The gap between a number and its unit in the GEN limit notes: none.
 pub(crate) const UNIT_GAP: &str = "";
@@ -52,6 +75,14 @@ const OHM_TEXT: &str = "\u{3a9}";
 /// Keys that belong to the scope screen only: on the DMM and GEN screens they show the scope-key
 /// note. Save and System are not in the set (their overlays are).
 pub const fn scope_key_refused(key: Key) -> bool {
+    // every key number has a bit in the mask
+    const _: () = {
+        let mut i = 0;
+        while i < Key::ALL.len() {
+            assert!((Key::ALL[i] as u32) < u32::BITS);
+            i += 1;
+        }
+    };
     // one mask test on the key number (hot flash: the screens' key() call this)
     const MASK: u32 = 1 << Key::Ch1 as u32
         | 1 << Key::Ch2 as u32
@@ -66,7 +97,7 @@ pub const fn scope_key_refused(key: Key) -> bool {
 /// stays as long as an error.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Tone {
-    /// White, 3 s: a done action (saved, recalled, Self-cal done, upgrade armed).
+    /// White, 3 s: a done action (saved, recalled, Self-cal done).
     Info,
     /// White, 5 s (`ERROR_MS`): a refused key or a limit (scope key on DMM/GEN, GEN limits, empty
     /// slot, no ARB file, no signal for the Trigger Center chord).
@@ -92,65 +123,26 @@ pub enum SettingsFallback {
 
 pub use scope_core::file_result::FileResult;
 
-/// How the update file ended at this start: its FPGA part, or the whole file when the bootloader
-/// did not take it.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum FpgaUpdate {
-    /// Right in the flash; only power-on loads it.
-    Written,
-    OtherApp,
-    Damaged,
-    BatteryLow,
-    /// The image power-on loads is untouched.
-    NotWritten,
-    /// The image power-on loads is missing, since this start or an earlier one; the running FPGA is
-    /// the last one. No key tries the write again without a switch-off, so the text names only what
-    /// keeps the scope on.
-    Broken,
-    /// As `Broken`, but a power-off loses nothing: a power-on found it missing, or no FPGA runs.
-    Missing,
-    /// An update was armed, but the drive holds no update file.
-    NoFile,
-    /// An update was armed, but the bootloader did not take the file; the old app runs.
-    Refused,
-}
-
 /// Why the frequency sweep (Measure > Bode) did not start or ended early.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum BodeRefused {
     /// Stop is not above Start.
     Range,
     /// The generator write failed; the GEN screen shows the same text.
-    Generator(crate::gen_screen::GenNote),
+    Generator(GenNote),
 }
 
 impl SettingsFallback {
     /// The console tag (`NOTE?`) and the text.
     fn line(self) -> (&'static str, &'static str) {
         match self {
-            Self::Damaged => ("Lost", slow_str!("Settings lost - factory settings loaded")),
+            Self::Damaged => ("Lost", note_text!("Settings lost - factory settings loaded")),
             Self::OtherVersion => {
-                ("Format", slow_str!("Settings format changed - factory settings"))
+                ("Format", note_text!("Settings format changed - factory settings"))
             }
-            Self::NoDrive => ("NoDrive", slow_str!("No drive - settings are not kept")),
+            Self::NoDrive => ("NoDrive", note_text!("No drive - settings are not kept")),
             // the way out: System > System > Unsafe drive lets a PC check or format the drive
-            Self::NoStore => ("NoStore", slow_str!("Drive not usable: System > System > Unsafe")),
-        }
-    }
-}
-
-impl FpgaUpdate {
-    fn text(self) -> &'static str {
-        match self {
-            Self::Written => slow_str!("FPGA updated: switch off and on"),
-            Self::OtherApp => slow_str!("Update file: FPGA image of another app"),
-            Self::Damaged => slow_str!("Update file damaged: copy it again"),
-            Self::BatteryLow => slow_str!("FPGA update waits: charge, switch off and on"),
-            Self::NotWritten => slow_str!("FPGA update failed: old image kept"),
-            Self::Broken => slow_str!("FPGA image missing: charge, press Power"),
-            Self::Missing => slow_str!("No FPGA image: charge, switch off and on"),
-            Self::NoFile => slow_str!("No update: no REOWON.UPP on the drive"),
-            Self::Refused => slow_str!("Update refused: file wrong or damaged"),
+            Self::NoStore => ("NoStore", note_text!("Drive not usable: System > System > Unsafe")),
         }
     }
 }
@@ -170,6 +162,9 @@ pub enum Message<'a> {
     File(FileResult, &'a str),
     BatteryLow,
     UsbHostWriting,
+    /// The PC has the unsafe drive: said when it starts and for each save refused until the
+    /// restart.
+    DriveUnprotected,
     /// Boot: the stored Self-cal was measured on another FPGA build or fw arithmetic
     /// (settings::selfcal_check).
     SelfCalNeeded,
@@ -229,10 +224,8 @@ pub enum Message<'a> {
     },
     /// A PLL lost its lock again, or the reload did not start: nothing more is tried.
     FpgaClockFault,
-    FpgaUpdate(FpgaUpdate),
     /// Measure > Bode did not start, or ended before its last point.
     Bode(BodeRefused),
-    UpgradeArmed,
 }
 
 impl Message<'_> {
@@ -242,8 +235,7 @@ impl Message<'_> {
             Message::SettingSaved(_)
             | Message::SettingRecalled(_)
             | Message::File(FileResult::Saved, _)
-            | Message::TableRestored(true)
-            | Message::UpgradeArmed => (Tone::Info, Span::Timed),
+            | Message::TableRestored(true) => (Tone::Info, Span::Timed),
             Message::File(
                 FileResult::NoData
                 | FileResult::NoList
@@ -266,6 +258,7 @@ impl Message<'_> {
             | Message::NoSignal
             | Message::Qualifier(_)
             | Message::Bode(BodeRefused::Range)
+            | Message::DriveUnprotected
             | Message::AppliesAtRun => (Tone::Hint, Span::Timed),
             Message::File(..)
             | Message::SettingsNotErased
@@ -273,8 +266,9 @@ impl Message<'_> {
             | Message::UsbHostWriting
             | Message::Bode(BodeRefused::Generator(_))
             | Message::TableRestored(false) => (Tone::Error, Span::Timed),
-            Message::SelfCal(SelfCalNote::Done | SelfCalNote::Cancelled)
-            | Message::FpgaUpdate(FpgaUpdate::Written) => (Tone::Info, Span::UntilKey),
+            Message::SelfCal(SelfCalNote::Done | SelfCalNote::Cancelled) => {
+                (Tone::Info, Span::UntilKey)
+            }
             // the format change is the planned reset after an update, the others are failures
             Message::Settings(SettingsFallback::OtherVersion)
             | Message::TableChanged
@@ -284,8 +278,7 @@ impl Message<'_> {
             | Message::Settings(_)
             | Message::SelfCal(_)
             | Message::FpgaRestarted { .. }
-            | Message::FpgaClockFault
-            | Message::FpgaUpdate(_) => (Tone::Error, Span::UntilKey),
+            | Message::FpgaClockFault => (Tone::Error, Span::UntilKey),
         })
     }
 
@@ -322,37 +315,39 @@ impl fmt::Display for Message<'_> {
                 return write!(f, "Max {max_khz}{UNIT_GAP}MHz for {shape}");
             }
             Message::FpgaRestarted { generator_was_on } => {
-                f.write_str(slow_str!("FPGA clock fault: restarted"))?;
-                if generator_was_on { slow_str!(", generator off") } else { "" }
+                if generator_was_on {
+                    note_text!("FPGA clock fault: restarted, generator off")
+                } else {
+                    note_text!("FPGA clock fault: restarted")
+                }
             }
-            Message::SettingsNotErased => slow_str!("Write error - S1-S8 not erased"),
+            Message::DriveUnprotected => note_text!("Unsafe drive on: no save until a restart"),
+            Message::SettingsNotErased => note_text!("Write error - S1-S8 not erased"),
             Message::BatteryLow => BATTERY_LOW,
             Message::UsbHostWriting => USB_HOST_WRITING,
-            Message::SelfCalNeeded => slow_str!("Self-cal needed"),
-            Message::CalibrationBad => slow_str!("Calibration record bad - no trace"),
-            Message::FpgaImageBad => slow_str!("FPGA image does not answer - no trace"),
+            Message::SelfCalNeeded => note_text!("Self-cal needed"),
+            Message::CalibrationBad => note_text!("Calibration record bad - no trace"),
+            Message::FpgaImageBad => note_text!("FPGA image does not answer - no trace"),
             Message::Settings(why) => why.line().1,
-            Message::TableChanged => slow_str!("TABLE.BIN changed: System 2/2 > Restore"),
-            Message::TableMissing => slow_str!("TABLE.BIN missing: System 2/2 > Restore"),
-            Message::TableRestored(true) => slow_str!("TABLE.BIN restored"),
-            Message::TableRestored(false) => slow_str!("TABLE.BIN not restored"),
+            Message::TableChanged => note_text!("TABLE.BIN changed: System 2/2 > Restore"),
+            Message::TableMissing => note_text!("TABLE.BIN missing: System 2/2 > Restore"),
+            Message::TableRestored(true) => note_text!("TABLE.BIN restored"),
+            Message::TableRestored(false) => note_text!("TABLE.BIN not restored"),
             Message::SelfCal(end) => selfcal_text(end),
-            Message::GenEdge => slow_str!("At limit"),
+            Message::GenEdge => note_text!("At limit"),
             Message::GenFreqMin => return write!(f, "Min 0.1{UNIT_GAP}Hz"),
-            Message::ScopeKey(_) => slow_str!("Scope key - Mode to the scope"),
-            Message::NoSignal => slow_str!("No signal"),
+            Message::ScopeKey(_) => note_text!("Scope key - Mode to the scope"),
+            Message::NoSignal => note_text!("No signal"),
             Message::Qualifier(QualifierRefused::Image) => {
-                slow_str!("Qualifier: FPGA image has none")
+                note_text!("Qualifier: FPGA image has none")
             }
             Message::Qualifier(QualifierRefused::OneChannel) => {
-                slow_str!("Qualifier off: needs CH1 and CH2")
+                note_text!("Qualifier off: needs CH1 and CH2")
             }
-            Message::AppliesAtRun => slow_str!("Stopped: applies at Run"),
-            Message::FpgaClockFault => slow_str!("FPGA clock fault: switch off and on"),
-            Message::FpgaUpdate(end) => end.text(),
-            Message::Bode(BodeRefused::Range) => slow_str!("Bode: Stop must be above Start"),
+            Message::AppliesAtRun => note_text!("Stopped: applies at Run"),
+            Message::FpgaClockFault => note_text!("FPGA clock fault: switch off and on"),
+            Message::Bode(BodeRefused::Range) => note_text!("Bode: Stop must be above Start"),
             Message::Bode(BodeRefused::Generator(why)) => why.text(),
-            Message::UpgradeArmed => UPGRADE_ARMED,
         };
         f.write_str(fixed)
     }
@@ -380,17 +375,17 @@ fn file_text(f: &mut fmt::Formatter, result: FileResult, name: &str) -> fmt::Res
 
 fn selfcal_text(end: SelfCalNote) -> &'static str {
     match end {
-        SelfCalNote::Done => slow_str!("Self-cal done"),
+        SelfCalNote::Done => note_text!("Self-cal done"),
         SelfCalNote::Failed(Fail::Signal | Fail::Clipped) => {
-            slow_str!("Inputs not idle - disconnect them")
+            note_text!("Inputs not idle - disconnect them")
         }
-        SelfCalNote::Failed(Fail::Range) => slow_str!("Offset out of range"),
-        SelfCalNote::Failed(Fail::NoConverge) => slow_str!("Self-cal did not converge"),
+        SelfCalNote::Failed(Fail::Range) => note_text!("Offset out of range"),
+        SelfCalNote::Failed(Fail::NoConverge) => note_text!("Self-cal did not converge"),
         SelfCalNote::Failed(Fail::NoData | Fail::NoMaster | Fail::NoAcq)
-        | SelfCalNote::NoAcquisition => slow_str!("No acquisition - retry"),
-        SelfCalNote::NoCalibration => slow_str!("No factory calibration record"),
-        SelfCalNote::Cancelled => slow_str!("Self-cal cancelled"),
-        SelfCalNote::Unsaved => slow_str!("Done - not saved, lost at power-off"),
+        | SelfCalNote::NoAcquisition => note_text!("No acquisition - retry"),
+        SelfCalNote::NoCalibration => note_text!("No factory calibration record"),
+        SelfCalNote::Cancelled => note_text!("Self-cal cancelled"),
+        SelfCalNote::Unsaved => note_text!("Done - not saved, lost at power-off"),
         SelfCalNote::Running => "",
     }
 }

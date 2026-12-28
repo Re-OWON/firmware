@@ -17,8 +17,6 @@
 //!   power-loss order);
 //! - `arb::ArbLoad`: Gen > Type ARB<n>: ARB<n>.CSV read twice (count, then the table points
 //!   streamed to the FPGA);
-//! - `package::finish_update`: the app on the image of 1:/REOWON.UPP writes its FPGA part and
-//!   deletes the file;
 //! - `calib::CalibIo`: SYSTEM/CALIB.BIN, the copy of the factory calibration, written once at boot;
 //! - `refs::RefIo`: Save -> Reference (SYSTEM/NREF.BIN slots, settings::nref) and its Display On /
 //!   REF? reads.
@@ -57,10 +55,8 @@ pub mod decode_csv;
 pub mod export;
 pub mod exports;
 pub mod fft_csv;
-pub mod fpga_update;
 pub mod log;
 pub mod logger;
-pub mod package;
 mod partial;
 pub mod refs;
 pub mod shot;

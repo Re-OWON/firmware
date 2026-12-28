@@ -258,7 +258,7 @@ mod tests {
         assert!(!u.app.runs_measure_math(), "autoset");
         u.app.autoset = None;
         assert!(u.app.runs_measure_math(), "after the autoset");
-        assert!(u.app.selfcal_begin(&mut u.engine, 0), "a Self-cal run starts");
+        assert!(u.app.selfcal_begin(&mut u.engine, 0).is_ok(), "a Self-cal run starts");
         assert!(!u.app.runs_measure_math(), "Self-cal");
         u.app.selfcal = crate::selfcal::SelfCalState::Idle;
         assert!(u.app.runs_measure_math(), "after the Self-cal");
@@ -518,6 +518,40 @@ mod tests {
         assert!(!u.app.gen.on, "the output stays off");
         assert_eq!(u.app.gen.f_uhz(), 7_000_000_000, "the frequency from before Go");
         assert!(!u.app.bode.active() && !u.app.settings.bode_running());
+    }
+
+    /// APP-146: a Self-cal refused for want of the master record changes nothing: the sweep and the
+    /// generator output go on, a running autoset too, the correction and the last run's end stay.
+    #[test]
+    fn a_selfcal_refused_without_a_master_record_changes_nothing() {
+        let mut u = go();
+        assert!(u.app.selfcal_begin(&mut u.engine, 0).is_ok() && !u.app.gen.on);
+        assert!(u.app.selfcal_key_cancel(&mut u.engine, &None));
+        u.app.gen.on = true;
+        u.app.settings.set_bode_running(true);
+        tick(&mut u, true);
+        let sweeps =
+            |u: &Unit| u.app.gen.on && u.app.bode.active() && u.app.settings.bode_running();
+        assert!(sweeps(&u) && u.app.selfcal().last().is_some());
+        u.engine.correction[scope_core::channel::ChannelId::Ch1][0][0] = 7;
+        let correction = u.engine.correction;
+        u.engine.master = false;
+        assert!(
+            u.app.selfcal_begin(&mut u.engine, 100)
+                == Err(ui::selfcal_note::SelfCalNote::NoCalibration)
+        );
+        assert!(sweeps(&u), "the sweep and its output go on");
+        assert!(u.app.selfcal().last().is_some(), "the last run's end stays");
+        assert_eq!(u.engine.correction, correction);
+
+        let mut u = Unit::boot();
+        u.app.autoset_begin(&mut u.engine, 0);
+        u.engine.master = false;
+        assert!(
+            u.app.selfcal_begin(&mut u.engine, 100)
+                == Err(ui::selfcal_note::SelfCalNote::NoCalibration)
+        );
+        assert!(u.app.autoset().is_some() && !u.app.selfcal().active(), "the autoset goes on");
     }
 
     /// The output switched off mid-sweep (GEN screen / SCPI = `Command::Gen` with the output off):

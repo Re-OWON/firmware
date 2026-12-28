@@ -2,7 +2,7 @@
 //! mcu/console/README.md; its grammar: one row of mcu/console/src/parse/table.rs.
 
 use crate::Reply;
-use crate::args::{GenModCmd, S1wData};
+use crate::args::{GenModCmd, RamLoadData};
 use scope_core::channel::ChannelId;
 use scope_core::fft::Fft;
 use scope_core::fft::FftRequest;
@@ -36,7 +36,7 @@ pub enum Action<'a> {
     /// Result pages of the last take run (`pages.rs`).
     Pages(PageCmd),
     /// Flash chips and FPGA reload (`flash.rs`).
-    Flash(FlashCmd<'a>),
+    Flash(FlashCmd),
     /// `SCPI <message>`: a program message for the SCPI engine that USBTMC uses too (`scpi.rs`).
     Scpi(&'a [u8]),
     /// The RAM loader's rescue commands: take a loader image into the staging buffer and start it
@@ -51,7 +51,7 @@ pub enum RamLoadCmd<'a> {
     /// `RAMLOAD <len>`: start taking an image of `len` bytes.
     Begin { len: u32 },
     /// `RAMLOADW <off> <bytes>`: the bytes at byte offset `off` (the next line of the image).
-    Write { off: u32, data: S1wData<'a> },
+    Write { off: u32, data: RamLoadData<'a> },
     /// `RAMLOADGO`: the image is whole, check it and start it.
     Start,
     /// `RAMLOADX`: drop the image being taken (the scope then restarts).
@@ -60,10 +60,6 @@ pub enum RamLoadCmd<'a> {
 
 /// Device, power and generator commands.
 pub enum DeviceCmd {
-    /// `ARM` (true) / `DISARM` (false): sets / clears the update flag of the bootloader.
-    Arm(bool),
-    /// `FLAG?`: the status page words.
-    Flag,
     /// `STAT?`: mass storage counts, SPI flash state and settings store.
     Stat,
     /// `REBOOT`: USB detach, then a system reset.
@@ -288,17 +284,13 @@ pub enum PageCmd {
 }
 
 /// Flash chips and FPGA reload.
-pub enum FlashCmd<'a> {
+pub enum FlashCmd {
     /// `SREAD? <sector> <page>`: `SREAD_PAGE` bytes of the USB drive's flash.
     SectorRead { sector: u16, page: u8 },
     /// `S1ID?`: JEDEC id of the FPGA configuration flash (SPI1).
     Spi1Id,
-    /// `S1CRC? <addr> <len> [<crc>]`: CRC-32 of an SPI1 range (`app::flashwin`).
-    Spi1Crc { addr: u32, len: u32, expected: Option<u32> },
-    /// `S1E <addr>`: erases one 64 KiB block of SPI1.
-    Spi1Erase(u32),
-    /// `S1W <addr> <hex bytes>`: programs up to `S1W_MAX` bytes inside one page of SPI1.
-    Spi1Write { addr: u32, data: S1wData<'a> },
+    /// `S1CRC? <addr> <len>`: CRC-32 of an SPI1 range.
+    Spi1Crc { addr: u32, len: u32 },
     /// `RELOAD [A|B]`: the FPGA loads its image again, from slot A or slot B.
     Reload(fpgamap::image::Target),
 }

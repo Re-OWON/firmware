@@ -258,31 +258,20 @@ impl App {
     }
 
     /// The Self-cal menu item: a running autoset ends, the generator output goes off
-    /// (`idle_for_selfcal`), the run
-    /// replaces the last end and its first step starts. false = the first step did not start: no
-    /// run (the caller ends it with `selfcal_end`, `SelfCalNote::NoAcquisition`).
-    pub fn selfcal_begin<P: Ports>(&mut self, ports: &mut P, ms: u32) -> bool {
+    /// (`idle_for_selfcal`), the run replaces the last end and its first step starts. Err = no run,
+    /// as the note to show: `NoCalibration` (no master record) changed nothing, after
+    /// `NoAcquisition` (the first step did not start) the caller calls `selfcal_end`.
+    pub fn selfcal_begin<P: Ports>(&mut self, ports: &mut P, ms: u32) -> Result<(), SelfCalNote> {
+        if ports.cal_master().is_none() {
+            return Err(SelfCalNote::NoCalibration);
+        }
         self.idle_for_selfcal(ports);
         self.selfcal = SelfCalState::Run(SelfCalRun::new());
-        // No master record: the engine refuses the step (`Outcome::NoCal`); stop before a
-        // correction is put in force.
-        if ports.cal_master().is_some() && self.selfcal_apply(ports, ms) {
-            return true;
+        if self.selfcal_apply(ports, ms) {
+            return Ok(());
         }
         self.selfcal = SelfCalState::Idle;
-        false
-    }
-
-    /// `selfcal_begin` with the end note of a start that did not happen: no master record =
-    /// `NoCalibration` (a retry cannot help), else the first step did not start = `NoAcquisition`.
-    pub fn selfcal_start<P: Ports>(&mut self, ports: &mut P, ms: u32) -> Result<(), SelfCalNote> {
-        if self.selfcal_begin(ports, ms) {
-            Ok(())
-        } else if ports.cal_master().is_none() {
-            Err(SelfCalNote::NoCalibration)
-        } else {
-            Err(SelfCalNote::NoAcquisition)
-        }
+        Err(SelfCalNote::NoAcquisition)
     }
 
     /// The ms to wait for `n` measure updates of a setup, 2 periods each: the updates of an

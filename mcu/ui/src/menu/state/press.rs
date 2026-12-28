@@ -16,8 +16,7 @@ impl Menu {
     ) -> Event {
         // a confirm prompt waits for this press; a peek list closes (a Choice press below opens it
         // again)
-        let taken = self.armed.take();
-        let armed = match taken {
+        let armed = match self.armed.take() {
             Some(Armed::Confirm(s, at)) => Some((s, at)),
             _ => None,
         };
@@ -46,19 +45,6 @@ impl Menu {
                 // A Field with a list peeks as a Choice does (the press acts exactly as without it)
                 self.field_peek(u, slot, item, now_ms);
                 event
-            }
-            // Armed: one press disarms, no confirm (the safe direction; arming keeps the confirm
-            // below). A press on the F key that armed it, right after it (bounce, double tap),
-            // changes nothing; the time of another key does not count.
-            Item::Action { act: Act::Upgrade, .. } if self.upgrade() == UpgradeState::Armed => {
-                if matches!(taken, Some(Armed::Upgrade(s, at))
-                    if s == slot && now_ms.wrapping_sub(at) < CONFIRM_MIN_MS)
-                {
-                    self.armed = taken;
-                    Event::Ignored
-                } else {
-                    Event::Do(Act::UpgradeDisarm)
-                }
             }
             // Go: the run bit, and the Trend lane for the plot (as a Trend press: Math / the FFT
             // view off). A range the sweep refuses takes no lane; the app clears the bit and says
@@ -95,9 +81,6 @@ impl Menu {
     ) -> Event {
         match armed {
             Some((s, at)) if s == slot && now_ms.wrapping_sub(at) >= CONFIRM_MIN_MS => {
-                if act == Act::Upgrade {
-                    self.armed = Some(Armed::Upgrade(slot, now_ms));
-                }
                 Event::Do(act)
             }
             Some((s, at)) if s == slot => {

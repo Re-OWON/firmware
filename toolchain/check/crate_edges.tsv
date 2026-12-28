@@ -23,7 +23,6 @@ console	scope-core	dep
 console	ui	dep
 dmm	scope-core	dep
 drivers	fat	dep
-drivers	fpgamap	dep
 drivers	scope-core	dep
 drivers	sessionguard	dep
 drivers	usbmsc	dep

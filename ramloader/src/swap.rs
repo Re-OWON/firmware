@@ -1,5 +1,5 @@
 //! Replaces the bootloader at the start of the flash by code that runs above it, as the loader's
-//! COMMIT does. Must agree with `boot::swap` (the order of the writes is what a power cut leaves).
+//! COMMIT does. The order of the writes decides what a power cut leaves.
 //!
 //! Page 0 holds the vectors a reset starts from. It first gets an interim content: only the stack
 //! pointer and the reset vector of the running program, so a power cut from there on starts that

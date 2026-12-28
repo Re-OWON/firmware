@@ -250,10 +250,7 @@ fn setup3_reply_is_parsed() {
         ln1 - ln2 - cf 0 - SETUP3 mp 4 1 2 0 255 0 on 65000 up 1 sg 8 16 1 5 2 123456 ab 12345 \
         product 4660 1 2 65000 im 0 1 85 3 4660 4 nt 1 \"Saved \\\"x\\\"\" ar - bx -";
     let d = setup3_of_reply(&t[t.find("SETUP3").unwrap()..]).unwrap();
-    assert_eq!(
-        (d.path, d.on_ms, d.upgrade),
-        ([4, 1, 2, 0, 255, 0], 65_000, ui::menu::UpgradeState::Armed)
-    );
+    assert_eq!((d.path, d.on_ms), ([4, 1, 2, 0, 255, 0], 65_000));
     assert_eq!(
         (d.seg.count, d.seg.max, d.seg.held, d.seg.finished, d.seg.k, d.seg.ts_clocks),
         (8, 16, true, 5, 2, 123_456)
