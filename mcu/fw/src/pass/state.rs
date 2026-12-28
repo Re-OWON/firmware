@@ -655,8 +655,8 @@ pub(crate) struct AppPorts<'p, 'q, B: fpgamap::Bus> {
     pub(crate) ac: &'p mut acquire::Acquire,
     pub(crate) take_run: &'p mut take_run::TakeRunner,
     pub(crate) bus: &'p mut B,
-    /// The page a start shows before a scan; None = the scan runs without it (the console, a key
-    /// that cancels a Self-cal).
+    /// The page a start shows before a scan, not before the check of a stored phase; None = the
+    /// scan runs without it (the console, a key that cancels a Self-cal).
     pub(crate) scan_page: Option<&'p mut ScanPage<'q>>,
 }
 

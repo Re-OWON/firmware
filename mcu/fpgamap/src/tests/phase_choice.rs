@@ -298,10 +298,10 @@ fn choice_wraps_a_stored_phase_beyond_the_period() {
     assert_eq!((p, c.state()), (12, Some((12, phase::How::Stored))));
 }
 
-/// A paused choice stops before the check of a stored phase and before the scan; the next one runs
-/// what the stored phase needs.
+/// A paused choice stops before the scan, after the check of a stored phase; the next one scans
+/// without a second check and keeps the check's result. A stored phase that passes never pauses.
 #[test]
-fn choice_pauses_once_before_the_check_or_the_scan() {
+fn choice_pauses_once_before_a_scan_it_needs() {
     let cal = cal();
     let run = |c: &mut Choice, stored| {
         let host = Host::default();
@@ -311,13 +311,12 @@ fn choice_pauses_once_before_the_check_or_the_scan() {
     for (stored, checked) in [(Stored::NoneStored, None), (Stored::Match(0), Some(Check::Glitch))] {
         let mut c = Choice::new();
         c.pause_before_scan();
-        assert_eq!((run(&mut c, stored), c.state(), c.check_result()), (None, None, None));
+        assert_eq!((run(&mut c, stored), c.state(), c.check_result()), (None, None, checked));
         assert_eq!((run(&mut c, stored), c.check_result()), (Some(15), checked));
         assert_eq!(c.take_scanned(), Some(15));
     }
     let mut c = Choice::new();
     c.pause_before_scan();
-    assert_eq!((run(&mut c, Stored::Match(12)), c.check_result()), (None, None));
     assert_eq!((run(&mut c, Stored::Match(12)), c.take_scanned()), (Some(12), None));
     c.forget();
     assert_eq!(
@@ -407,22 +406,36 @@ fn a_clean_scan_of_a_start_is_taken_once_with_its_configuration() {
     assert_eq!((a.take_scan(), a.take_scan()), (Some(CapPhase { key, phase: 15 }), None));
 }
 
-/// A paused start writes nothing, whatever the settings hold: the FPGA runs on with the setup the
-/// `Acquire` describes, not with the scan setup of a check that glitched. The next start checks or
-/// scans and starts.
+/// A start with the pause set whose stored phase passes its check starts at once.
 #[test]
-fn a_paused_start_writes_nothing_and_the_next_one_starts() {
-    for (stored, phase) in [
-        (Stored::Match(0), 15),  // glitches in its check: a scan
-        (Stored::Match(12), 12), // passes its check
-        (Stored::NoneStored, 15),
-    ] {
-        let port = Settings::holding(stored);
+fn a_stored_phase_that_passes_its_check_starts_without_the_pause() {
+    let port = Settings::holding(Stored::Match(12));
+    let (mut a, mut bus) = (Acquire::new(), Scope(eye(0, 0)));
+    a.pause_before_scan();
+    assert!(matches!(a.start(&mut bus, &port, &Setup::default()), Outcome::Started));
+    assert_eq!(a.phase().state(), Some((12, phase::How::Stored)));
+}
+
+/// A paused start leaves no acquisition of its own running: without a stored phase it wrote
+/// nothing, the acquisition of a check that glitched is stopped. The next start scans at once: the
+/// settings then hold a phase that would pass, and it is not checked.
+#[test]
+fn a_paused_start_leaves_nothing_running_and_the_next_one_scans() {
+    use crate::regs::addr::{RUN, STOP_REQ};
+    for (stored, last_run_stop) in
+        [(Stored::Match(0), [Some(0), Some(1)]), (Stored::NoneStored, [None, None])]
+    {
+        let mut port = Settings::holding(stored);
         let (mut a, mut bus) = (Acquire::new(), Scope(eye(0, 0)));
         a.pause_before_scan();
         assert!(matches!(a.start(&mut bus, &port, &Setup::default()), Outcome::ScanDue));
-        assert_eq!((bus.0.writes(), a.phase().state()), (std::vec![], None), "{phase}");
+        let writes = bus.0.writes();
+        let last = |reg| writes.iter().rfind(|w| w.0 == reg).map(|w| w.1);
+        assert_eq!([RUN, STOP_REQ].map(last), last_run_stop, "{stored:?}");
+        assert_eq!(writes.is_empty(), stored == Stored::NoneStored, "{stored:?}");
+        assert_eq!(a.phase().state(), None);
+        port.stored = Stored::Match(12);
         assert!(matches!(a.start(&mut bus, &port, &Setup::default()), Outcome::Started));
-        assert_eq!(a.phase().state().map(|(p, _)| p), Some(phase));
+        assert_eq!(a.phase().state(), Some((15, phase::How::Scan)), "{stored:?}");
     }
 }

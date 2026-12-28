@@ -141,7 +141,7 @@ pub struct Choice {
 struct NextChoice {
     /// It scans even with a stored phase, without a check: Self-cal, PHASE SCAN.
     forced: bool,
-    /// It hands back once before it touches the FPGA (`Choice::pause_before_scan`).
+    /// It hands back in place of a scan (`Choice::pause_before_scan`).
     pause: bool,
 }
 
@@ -226,9 +226,9 @@ impl Choice {
         self.next = NextChoice { forced: true, pause: false };
     }
 
-    /// The next establish hands back (None: nothing chosen, nothing written) before the check of a
-    /// stored phase or a scan; the one after it runs them. The caller tells the user in between. A
-    /// forced scan (`rescan`) stays forced.
+    /// The next establish hands back (None: nothing chosen, no acquisition of its own left running)
+    /// in place of a scan; the one after it scans, without a second check. The caller tells the
+    /// user in between. A stored phase that passes its check is chosen without the pause.
     pub fn pause_before_scan(&mut self) {
         self.next.pause = true;
     }
@@ -271,7 +271,8 @@ impl Choice {
 
     /// Phase of a fresh configuration: the stored phase of its key after a check (Clean / Unproven
     /// keep it), else a scan (`calibrate`). The scan setup is written; the caller writes the user
-    /// setup and applies the phase afterwards. None = paused, nothing written.
+    /// setup and applies the phase afterwards. None = paused before the scan: nothing written, or
+    /// the acquisition of the check stopped.
     #[inline(never)]
     pub fn establish<B: Bus>(
         &mut self,
@@ -280,10 +281,7 @@ impl Choice {
         env: &mut ScanEnv,
         stored: Stored,
     ) -> Option<u8> {
-        if core::mem::take(&mut self.next.pause) {
-            return None;
-        }
-        let forced = core::mem::take(&mut self.next.forced);
+        let NextChoice { forced, pause } = core::mem::take(&mut self.next);
         // Only a stored phase of this key is used (a mismatch scans, nothing kept)
         let (key_use, keep) = match stored {
             Stored::Match(p) => (KeyUse::Match, Some(p % PERIOD)),
@@ -300,6 +298,13 @@ impl Choice {
                 self.chosen = Some((p, How::Stored));
                 return Some(p);
             }
+            if pause {
+                stop_scan_setup(bus, env.setup);
+            }
+        }
+        if pause {
+            self.next.forced = true; // a stored phase is checked by now
+            return None;
         }
         Some(self.calibrate(bus, claim, env, keep))
     }
@@ -402,4 +407,10 @@ impl Choice {
 #[inline(never)]
 fn write_scan_setup<B: Bus>(bus: &mut B, cal: &Cal, scan: &Setup) {
     crate::start::start(bus, cal, scan);
+}
+
+/// Stops the acquisition `write_scan_setup` started for the user setup `setup`.
+#[inline(never)]
+fn stop_scan_setup<B: Bus>(bus: &mut B, setup: &Setup) {
+    crate::start::stop(bus, &scan_setup(setup));
 }
