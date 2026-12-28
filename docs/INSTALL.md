@@ -32,7 +32,8 @@ describes the programs and their tests, not an experience.
 | FPGA image | the data for the FPGA, the chip that takes the samples. Its memory has two places: slot A is loaded at power-on, slot B is the frozen fallback copy |
 | drive | the scope's own memory for your files: recordings, screenshots, settings |
 
-The release file holds four parts: the loader, the bootloader, the app and the FPGA image for slot A.
+The release file holds five parts: the loader, the bootloader, the app, the FPGA image for slot A and the restore image,
+which goes into slot B.
 
 ## What you need
 

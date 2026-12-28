@@ -69,7 +69,7 @@ test("a REOWON.UPP built by toolchain/package gives the areas and CRC-32 of its 
     const parsed = RL.parseUpdateFile(blobBytes);
     const measure = (part) => ({length: part.length, crc: RL.crc32(part)});
     same([parsed.commit, parsed.loadAddress, parsed.fpga.imageId, parsed.fpga.mapRev], [c.commit, c.load_address, c.image_id, c.map_rev], c.name);
-    same([parsed.loader, parsed.bootloader, parsed.app, parsed.fpga.image].map(measure), c.parts, c.name);
+    same([parsed.loader, parsed.bootloader, parsed.app, parsed.fpga.image, parsed.restore].map(measure), c.parts, c.name);
     // the area bytes the page takes out of the file: app -> app, FPGA image -> slot A, nothing for the others
     const app = RL.sourceBytes("REOWON.UPP", blobBytes, "app"), fpga = RL.sourceBytes("REOWON.UPP", blobBytes, "fpga_a");
     same([measure(app.data), app.loadAddress, measure(fpga.data), fpga.loadAddress], [c.parts[2], c.load_address, c.parts[3], null], c.name);

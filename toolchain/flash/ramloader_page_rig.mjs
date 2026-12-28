@@ -290,10 +290,10 @@ export function makeHarness({RL, ORACLE, program, dir}) {
     try { return await newUnit(); } finally { Object.assign(unit.chips, ours); }
   }
 
-  // A release file: the header of toolchain/package/update_file.py over four parts.
-  function releaseBytes({loader = LOADER, boot = bootBlob(9000, 92), app = appBlob(3000, 93), fpga_a = fpgaBlob(20000, 94)} = {}, loadAddress = 0x08006000) {
-    const parts = [loader, boot, app, fpga_a], head = new Uint8Array(RL.UPP.HEADER), v = new DataView(head.buffer);
-    head.set(new TextEncoder().encode(ORACLE.upp.magic)); v.setUint32(8, RL.UPP.VERSION, true); v.setUint32(64, loadAddress, true);
+  // A release file: the header of toolchain/package/update_file.py over five parts.
+  function releaseBytes({loader = LOADER, boot = bootBlob(9000, 92), app = appBlob(3000, 93), fpga_a = fpgaBlob(20000, 94), restore = fpgaBlob(15000, 95)} = {}, loadAddress = 0x08006000) {
+    const parts = [loader, boot, app, fpga_a, restore], head = new Uint8Array(RL.UPP.HEADER), v = new DataView(head.buffer);
+    head.set(new TextEncoder().encode(ORACLE.upp.magic)); v.setUint32(8, RL.UPP.VERSION, true); v.setUint32(RL.UPP.LOAD_ADDRESS, loadAddress, true);
     parts.forEach((part, k) => { v.setUint32(RL.UPP.PARTS + 8 * k, part.length, true); v.setUint32(RL.UPP.PARTS + 8 * k + 4, RL.crc32(part), true); });
     v.setUint32(RL.UPP.FIELDS, RL.crc32(head.subarray(0, RL.UPP.FIELDS)), true);
     return Uint8Array.from(Buffer.concat([head, ...parts]));

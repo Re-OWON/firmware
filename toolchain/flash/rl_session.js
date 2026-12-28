@@ -618,7 +618,7 @@ async function readChosen(fileList) {
 }
 
 // ---------------------------------------------------------------- REOWON.UPP (the reader; the layout is defined in toolchain/package/update_file.py)
-const UPP = {FIELDS: 72, HEADER: 76, VERSION: 2, PARTS: 32};       // offsets: the header CRC-32, the first part, the length/CRC-32 pairs
+const UPP = {FIELDS: 80, HEADER: 84, VERSION: 3, PARTS: 32, LOAD_ADDRESS: 72};       // offsets: the header CRC-32, the first part, the length/CRC-32 pairs, the load address
 
 function parseUpdateFile(blob) {
   if (blob.length < UPP.HEADER) throw new Error("shorter than a header");
@@ -626,15 +626,15 @@ function parseUpdateFile(blob) {
   const magic = new TextDecoder().decode(blob.subarray(0, 8));
   if (magic !== TOOL.PACKAGE_MAGIC || v.getUint32(8, true) !== UPP.VERSION) throw new Error(`no update file of version ${UPP.VERSION}`);
   if (v.getUint32(UPP.FIELDS, true) !== crc32(blob.subarray(0, UPP.FIELDS))) throw new Error("header CRC");
-  const heads = [0, 1, 2, 3].map((i) => ({length: v.getUint32(UPP.PARTS + 8 * i, true), crc: v.getUint32(UPP.PARTS + 8 * i + 4, true)}));
+  const heads = [0, 1, 2, 3, 4].map((i) => ({length: v.getUint32(UPP.PARTS + 8 * i, true), crc: v.getUint32(UPP.PARTS + 8 * i + 4, true)}));
   if (heads.some(({length}) => length === 0)) throw new Error("empty part");
   if (blob.length !== heads.reduce((end, {length}) => end + length, UPP.HEADER)) throw new Error("file length");
   let at = UPP.HEADER;
   const parts = heads.map(({length}) => blob.slice(at, at += length));
   if (parts.some((part, i) => crc32(part) !== heads[i].crc)) throw new Error("image CRC");
-  const [loader, bootloader, app, image] = parts;
-  return {commit: toHex(blob.subarray(12, 32)), loadAddress: v.getUint32(64, true), loader, bootloader, app,
-    fpga: {image, imageId: v.getUint16(68, true), mapRev: v.getUint16(70, true)}};
+  const [loader, bootloader, app, image, restore] = parts;
+  return {commit: toHex(blob.subarray(12, 32)), loadAddress: v.getUint32(UPP.LOAD_ADDRESS, true), loader, bootloader, app, restore,
+    fpga: {image, imageId: v.getUint16(76, true), mapRev: v.getUint16(78, true)}};
 }
 
 function isUpdateFile(blob) { return new TextDecoder().decode(blob.subarray(0, 8)) === TOOL.PACKAGE_MAGIC; }

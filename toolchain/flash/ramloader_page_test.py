@@ -42,14 +42,14 @@ def upp_case(name, data):
     except ValueError as err:
         return {"name": name, "hex": data.hex(), "error": str(err)}
     return {"name": name, "hex": data.hex(), "commit": package.commit, "load_address": package.load_address,
-            "parts": [{"length": len(part), "crc": zlib.crc32(part)} for part in (package.loader, package.bootloader, package.app, package.fpga.image)],
+            "parts": [{"length": len(part), "crc": zlib.crc32(part)} for part in (package.loader, package.bootloader, package.app, package.fpga.image, package.restore)],
             "image_id": package.fpga.image_id, "map_rev": package.fpga.map_rev}
 
 
 def upp_cases():
     app, image = made_up_app(3000, 21), made_up_fpga(70000, 22)
     loader, bootloader = random.Random(23).randbytes(900), random.Random(24).randbytes(1100)
-    good = packer.build(packer.Package(COMMIT, flashmap.APP_BASE, loader, bootloader, app, packer.Fpga(image, 0x1234, 3)))
+    good = packer.build(packer.Package(COMMIT, flashmap.APP_BASE, loader, bootloader, app, packer.Fpga(image, 0x1234, 3), made_up_fpga(15000, 24)))
     bad_image = bytearray(good)
     bad_image[-1] ^= 1
     bad_header = bytearray(good)
