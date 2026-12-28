@@ -56,9 +56,9 @@ STYLE_PATTERNS = {
     'vendor word': r'\bstock\b|V8\.8|disassembl|decompil', 'firmware address': r'\b0x(?:0?80|200)[0-9A-F]{5}\b',
     'docs/NN': r'\bdocs/\d\d\b(?!-[\w-]+\.md)', 'script name': r'\b[\w-]+\.(?:py|sh)\b',
     'history word': r'\b(?:former(?:ly)?|no longer|used to be|previously|was|before: \d+|as before|old fw|retired)\b',
-    # not ids: names of standards (CRC-32, UTF-8, RS-232, SPC-2) and words such as AND-OR
-    'work-item id': r'\bV\d{3,5}\b|\b(?!(?:CRC|UTF|FNV|SHA|SCPI|SPC|RS|AND|ASCII|HDS|PARTIAL)-)(?:[A-Z][A-Z0-9]+(?:-[A-Z][A-Z0-9]+)+\b|[A-Z]{2,5}-[0-9]+)'
-                    r'|[Bb]lock review|\([A-Z]\d{1,2}\)|\(C[0-9]+|\bstep \d+\)|\bRULES\b',
+    # not ids: names of standards (CRC-32, UTF-8, RS-232, SPC-2), words such as AND-OR, an exponent (2^-FRAC-1)
+    'work-item id': r'\bV\d{3,5}\b|\b(?<!\^-)(?!(?:CRC|UTF|FNV|SHA|SCPI|SPC|RS|AND|ASCII|HDS|PARTIAL)-)'
+                    r'(?:[A-Z][A-Z0-9]+(?:-[A-Z][A-Z0-9]+)+\b|[A-Z]{2,5}-[0-9]+)|[Bb]lock review|\([A-Z]\d{1,2}\)|\(C[0-9]+|\bstep \d+\)|\bRULES\b',
     'commit hash': r'\b(?!0b[01]+\b)(?=[0-9a-f]*[0-9])(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}\b',
     'bare HYPOTHESIS': r'\bHYPOTHESIS\b(?!: [^;]+;)', 'over 100 columns': r'^.{101}'}
 STYLE_RE = {n: re.compile(p, re.I if n in ('vendor word', 'firmware address', 'history word') else 0) for n, p in STYLE_PATTERNS.items()}
@@ -647,8 +647,8 @@ def check_arch():
     r = subprocess.run(['bash', os.path.join(ROOT, 'toolchain', 'check', 'mcu_arch.sh'), '--no-elf'], capture_output=True, text=True)
     if r.returncode != 0:
         return [l for l in r.stdout.splitlines() if 'FAIL' in l or l.startswith('    ')][:8] or [r.stdout + r.stderr]
-    passed = r.stdout.count(': PASS')
-    return [] if passed == ARCH_CHECKS else [f'mcu_arch.sh reports {passed} checks as PASS, {ARCH_CHECKS} run without the ELF:\n{r.stdout}']
+    passed, skipped = r.stdout.count(': PASS'), 'CHECK 6 placement on the release ELF: SKIP' in r.stdout
+    return [] if passed == ARCH_CHECKS and skipped else [f'mcu_arch.sh: want {ARCH_CHECKS} checks as PASS and check 6 as SKIP:\n{r.stdout}']
 
 
 def manual_missing():

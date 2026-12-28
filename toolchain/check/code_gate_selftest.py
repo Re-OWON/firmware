@@ -1,6 +1,7 @@
 """Self-test of code_gate: a copy of the sources in a fresh directory, damaged once per check; each damaged run must exit 1
-(an unknown argument 2) and the clean copy 0. The copy, the clones and the nm lists are made below one temporary directory
-that the run removes at its end."""
+(an unknown argument 2), the clean copy passes every check but style. The style cases run on a small tree of their own, so
+a hit in the sources decides none of them. All trees and the nm lists are made below one temporary directory that the run
+removes at its end."""
 import os
 import re
 import shutil
@@ -10,6 +11,8 @@ import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SMALL_RS = 'mcu/dmm/src/lib.rs'
+KEPT_LINES = 'toolchain/publish/style_reasons.txt'
+REGISTER_DOC = 'docs/46-register-map.md'
 # exit code the harness gives a gate run whose stderr has a Python traceback (it also exits 1)
 CRASHED = 70
 
@@ -43,12 +46,54 @@ PROBES = [
     ('inputs', 'static GATE_PROBE: &[u8] = include_bytes!("gate_probe.bin");\n', 'mcu/boot/src/lib.rs'),
     ('allow', '#[allow(dead_code)]\nfn gate_probe() {}\n', None),
     ('coding', '`mcu/nothing/src/gate_probe.rs`\n', 'CODING.md'),
-    ('style', '// ' + 'x' * 120 + '\n', None),
     ('structure', 'def gate_probe(a, b):\n    return a * b\n', 'AMARANTH'),
     ('arch', 'use cortex_m::interrupt;\n', None),
     # a label that is not in the manual
     ('manual', 'const GATE_PROBE: &str = "Zzyzx gate label";\n', 'mcu/ui/src/softkeys.rs'),
     ('manual', 'const GATE_PROBE: &str = "Zzyzx gate/label";\n', 'mcu/ui/src/softkeys.rs'),
+]
+
+
+# a file of each place the style check reads, for a text of the cases below
+IN_RS, IN_TESTS, IN_HOST = 'mcu/dmm/src/gate_case.rs', 'mcu/dmm/tests/gate_case.rs', 'mcu/host/src/gate_case.rs'
+IN_LOADER, IN_ASM, IN_PY = 'ramloader/src/gate_case.rs', 'mcu/boot/src/gate_case.S', 'fpga/hds307s/gate_case.py'
+# (class that refuses the text, None = it passes; file; the text of the whole file)
+STYLE_CASES = [
+    ('history word', IN_RS, '// this was slower\n'),
+    ('history word', IN_RS, '// the same as before\n'),
+    ('history word', IN_RS, '// the old fw reads it\n'),
+    ('history word', IN_RS, 'fn a() {} // no longer used\n'),
+    (None, IN_RS, '// it wastes no clock; the bold fwd key\nlet was = "this was the old fw, as before";\n'),
+    ('work-item id', IN_RS, '// TRIG-12 asks for it\n'),
+    ('work-item id', IN_RS, '// one entry (C123: two)\n'),
+    ('work-item id', IN_RS, '// FRAC-1 is open\n'),
+    (None, IN_RS, '// CRC-32 and CRC-16 of a UTF-8 text, FNV-1a, SCPI-99, RS-232; an AND-OR of SGM41511 and W25Q64\n'),
+    (None, IN_RS, '// within 2^(k - 1) + 2^-FRAC-1 of the exact value\n'),
+    (None, IN_RS, 'let s = "TRIG-12 (C123)";\n'),
+    ('commit hash', IN_RS, '// recorded on 6c5ae591a\n'),
+    (None, IN_RS, '// 1234567 clocks, key 0x6c5ae591, mask 0b1010101, defaced\nlet s = "6c5ae591a";\n'),
+    ('vendor word', IN_RS, '// like stock\n'),
+    ('vendor word', IN_RS, '/* one\n   stock disassembly */\n'),
+    (None, IN_RS, '// the stocks of two\nlet stock = "stock";\n'),
+    ('over 100 columns', IN_RS, '// ' + 'x' * 98 + '\n'),
+    (None, IN_RS, '// ' + 'x' * 97 + '\n'),
+    ('history word', IN_TESTS, '// this was slower\n'),
+    ('history word', IN_HOST, '// this was slower\n'),
+    ('history word', IN_LOADER, '// this was slower\n'),
+    ('history word', IN_ASM, '    nop  @ this was slower\n'),
+    ('commit hash', IN_ASM, '// recorded on 6c5ae591a\n'),
+    (None, IN_ASM, '    .ascii "this was @ stock"  @ the banner\n'),
+    ('history word', IN_PY, '# this was slower\n'),
+    ('work-item id', IN_PY, 'def f():\n    """TRIG-12 asks for it"""\n'),
+    ('commit hash', IN_PY, 'class A:\n    """One line.\n\n    Recorded on 6c5ae591a."""\n'),
+    ('vendor word', IN_PY, '"""Like stock."""\n'),
+    (None, IN_PY, 'def f():\n    """The CRC-32 of a UTF-8 text."""\n    return "this was stock, TRIG-12, 6c5ae591a"\n'),
+    ('module header over 8 lines', IN_RS, '//! a\n' * 9),
+    (None, IN_RS, '//! a\n' * 8 + '\n// b\n'),
+    ('module header over 8 lines', IN_ASM, '@ a\n' * 9),
+    (None, IN_ASM, '@ a\n' * 8 + '    nop\n'),
+    ('module header over 8 lines', IN_PY, '#!/usr/bin/env python3\n' + '# a\n' * 3 + '"""b\n' + 'b\n' * 4 + 'b"""\n'),
+    (None, IN_PY, '#!/usr/bin/env python3\n' + '# a\n' * 3 + '"""b\n' + 'b\n' * 3 + 'b"""\n'),
 ]
 
 
@@ -66,7 +111,7 @@ def published():
 def copy_tree(dest, cg):
     files = cg.rel_files(cg.RUST_TOPS, ('.rs', '.toml', '.x', '.S', '.py')) + cg.rel_files(['fpga'], ('.py', '.sh'))
     files += cg.rel_files(['toolchain'], ('.py', '.sh', '.tsv', '.txt'))
-    files += ['fpga/README.md']   # the structure check reads its rows
+    files += ['fpga/README.md', REGISTER_DOC]   # read by the structure check and by regdoc
     for rel in files:
         os.makedirs(os.path.dirname(os.path.join(dest, rel)), exist_ok=True)
         shutil.copy2(os.path.join(cg.ROOT, rel), os.path.join(dest, rel))
@@ -77,6 +122,23 @@ def copy_tree(dest, cg):
     subprocess.run(git + ['commit', '-q', '-m', 'copy'], check=True)
     # the second commit is the change under test: GATE_BASE = HEAD~1
     subprocess.run(git + ['commit', '-q', '--allow-empty', '-m', 'change'], check=True)
+
+
+def style_tree(top):
+    """A git tree with one small source per folder that check_style reads, none with a hit; in the authors' tree with the export
+    list and the kept lines too. Two commits, as copy_tree."""
+    tree = tempfile.mkdtemp(prefix='code_gate_style_', dir=top)
+    files = {SMALL_RS: 'fn gate_small() {}\n', 'ramloader/src/main.rs': 'fn main() {}\n', 'fpga/hds307s/gate_block.py': 'A = 1\n',
+             'toolchain/gate_tool.py': 'A = 1\n', 'toolchain/gate_private.py': 'A = 1\n'}
+    if not published():
+        files |= {'toolchain/publish/paths.txt': 'toolchain/gate_tool.py  # exported\n', KEPT_LINES: '# class | path | text | reason\n'}
+    for rel, text in files.items():
+        os.makedirs(os.path.dirname(os.path.join(tree, rel)), exist_ok=True)
+        open(os.path.join(tree, rel), 'w').write(text)
+    subprocess.run(['git', '-C', tree, 'init', '-q'], check=True)
+    git_commit(tree, 'copy')
+    git_commit(tree, 'change')
+    return tree
 
 
 def git_commit(tree, message):
@@ -148,10 +210,19 @@ def merged_branch(repo, name, rel, text):
 
 
 def wrong_trees(tree):
-    """The wrong trees of the gate re-read: exit 1."""
+    """The wrong trees of every check but style: exit 1."""
+    top = os.path.dirname(tree)
+    results = input_trees(tree) + lint_trees(tree) + edge_trees(tree) + structure_trees(tree) + missing_trees(tree) + pattern_trees(tree)
+    results += testdata_trees(tree) + sizes_row_trees(tree) + regdoc_trees(tree) + arch_line_trees(tree)
+    return results + mcu_gate_trees(tree, top) + hot_list_trees(top)
+
+
+def style_trees(tree):
+    """The cases of check_style on `tree` = style_tree()."""
     small = open(os.path.join(tree, SMALL_RS)).read()
     fault = small + '// ' + 'x' * 120 + '\n'
-    results = [('style: fault committed, base = commit before', wrong_tree(tree, 'style', {SMALL_RS: fault}, committed=True) == 1)]
+    results = [('style: the small tree as it is passes', run(tree, '--only', 'style').returncode == 0),
+               ('style: fault committed, base = commit before', wrong_tree(tree, 'style', {SMALL_RS: fault}, committed=True) == 1)]
     if published():
         # nothing to compare (base = HEAD, nothing uncommitted) is NOT RUN there, not a FAIL
         got = run(tree, '--only', 'style', base='HEAD')
@@ -160,12 +231,42 @@ def wrong_trees(tree):
     else:
         results.append(('style: fault committed, base = HEAD', wrong_tree(tree, 'style', {SMALL_RS: fault}, base='HEAD', committed=True) == 1))
         results.append(('style: base is HEAD, nothing changed', wrong_tree(tree, 'style', {}, base='HEAD') == 1))
-    results += input_trees(tree) + lint_trees(tree) + edge_trees(tree) + structure_trees(tree) + missing_trees(tree) + pattern_trees(tree) + moved_trees(tree)
-    results += absolute_style_trees(tree)
-    top = os.path.dirname(tree)
-    results += testdata_trees(tree) + dirty_style_trees(tree) + sizes_row_trees(tree) + branch_style_trees(tree)
-    results += mcu_gate_trees(tree, top) + hot_list_trees(top)
-    return results
+    results += [(f'style: folder {top}/ is missing', wrong_tree(tree, 'style', {}, moves=[(top, top + '_off')]) == 1) for top in ('mcu', 'fpga')]
+    results += [style_case(tree, *case) for case in STYLE_CASES]
+    return results + moved_trees(tree) + absolute_style_trees(tree) + dirty_style_trees(tree) + branch_style_trees(tree)
+
+
+def style_case(tree, name, rel, text):
+    """One row of STYLE_CASES as a new file: refused with that class and no other one, or passed."""
+    path = os.path.join(tree, rel)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    open(path, 'w').write(text)
+    got = run(tree, '--only', 'style')
+    os.rename(path, path + '.off')
+    good = got.returncode == (1 if name else 0) and set(re.findall(r'class "([^"]+)"', got.stdout)) == ({name} if name else set())
+    return (f'style: {rel}: {name or "passes"}: {text[:60]!r}', good)
+
+
+def regdoc_trees(tree):
+    """regdoc: the register tables as they are pass; a changed row, and a generator that fails, do not."""
+    doc, generator = open(os.path.join(tree, REGISTER_DOC)).read(), 'fpga/hds307s/regmap_v3.py'
+    row = next(l for l in doc.split('\n') if re.match(r'\| `?0x', l))
+    damaged = {REGISTER_DOC: doc.replace(row, row[:-1] + 'gate probe |', 1)}
+    broken = {generator: 'raise SystemExit(1)\n' + open(os.path.join(tree, generator)).read()}
+    silent = {generator: 'raise SystemExit(0)\n' + open(os.path.join(tree, generator)).read()}
+    return [('regdoc: the tables as they are', wrong_tree(tree, 'regdoc', {}) == 0),
+            ('regdoc: a table row changed by hand', wrong_tree(tree, 'regdoc', damaged) == 1),
+            ('regdoc: the generator fails', wrong_tree(tree, 'regdoc', broken) == 1),
+            ('regdoc: the generator compares nothing', wrong_tree(tree, 'regdoc', silent) == 1)]
+
+
+def arch_line_trees(tree):
+    """arch: mcu_arch.sh with a check left out, and with check 6 left out without its SKIP line, is no pass."""
+    rel = 'toolchain/check/mcu_arch.sh'
+    text = open(os.path.join(tree, rel)).read()
+    fewer, silent = re.sub(r'(?m)^report 5 .*$', ':', text), text.replace('release ELF: SKIP (--no-elf', 'release ELF (--no-elf')
+    return [('arch: mcu_arch.sh runs one check less', fewer != text and wrong_tree(tree, 'arch', {rel: fewer}) == 1),
+            ('arch: mcu_arch.sh does not say that check 6 is left out', silent != text and wrong_tree(tree, 'arch', {rel: silent}) == 1)]
 
 
 def testdata_trees(tree):
@@ -353,24 +454,34 @@ def branch_style_trees(tree):
 
 
 def absolute_style_trees(tree):
-    """mcu/**/*.rs is judged absolutely (authors' tree, which has style_reasons.txt): a hit that the base commit has already
-    fails, a line with a row in style_reasons.txt passes, the same class on another text fails."""
+    """Rust, and the past in Python, are judged absolutely (authors' tree, which has style_reasons.txt): a hit that the base
+    commit has already fails, a line with a row in style_reasons.txt passes, the same class on another text fails; a header
+    over the limit can have no row; a tool script is read only if it is exported."""
     if published():
         return []   # no style_reasons.txt there: the files are compared with the base
-    rows = 'toolchain/publish/style_reasons.txt'
-    small, reasons = open(os.path.join(tree, SMALL_RS)).read(), open(os.path.join(tree, rows)).read()
-    open(os.path.join(tree, SMALL_RS), 'w').write(small + '// ' + 'x' * 120 + '\n')
-    git_commit(tree, 'an old hit')
-    git_commit(tree, 'after the old hit')   # the base of the run is HEAD~1: it has the hit already
-    old = run(tree, '--only', 'style').returncode
-    open(os.path.join(tree, SMALL_RS), 'w').write(small)
-    git_commit(tree, 'old hit back')
-    kept = {SMALL_RS: small + '// run gate_kept.py\n', rows: reasons + 'script name | mcu/dmm/src/lib.rs | gate_kept.py | selftest\n'}
-    other = {SMALL_RS: small + '// run gate_other.py\n', rows: kept[rows]}
-    return [('style: a hit of the base commit in an mcu Rust file fails', old == 1),
-            ('style: an mcu Rust line with a row in style_reasons.txt passes', wrong_tree(tree, 'style', kept) == 0),
-            ('style: the same class on a text without a row fails', wrong_tree(tree, 'style', other) == 1),
-            ('style: the line without its row fails', wrong_tree(tree, 'style', {SMALL_RS: kept[SMALL_RS]}) == 1)]
+    small, reasons = open(os.path.join(tree, SMALL_RS)).read(), open(os.path.join(tree, KEPT_LINES)).read()
+    old = []
+    for rel, hit in ((SMALL_RS, '// ' + 'x' * 120 + '\n'), ('fpga/hds307s/gate_block.py', '# this was slower\n')):
+        before = open(os.path.join(tree, rel)).read()
+        open(os.path.join(tree, rel), 'w').write(before + hit)
+        git_commit(tree, 'an old hit')
+        git_commit(tree, 'after the old hit')   # the base of the run is HEAD~1: it has the hit already
+        old.append((f'style: a hit of the base commit in {rel} fails', run(tree, '--only', 'style').returncode == 1))
+        open(os.path.join(tree, rel), 'w').write(before)
+        git_commit(tree, 'old hit back')
+        git_commit(tree, 'after the old hit is gone')
+    kept = {SMALL_RS: small + '// run gate_kept.py\n', KEPT_LINES: reasons + 'script name | mcu/dmm/src/lib.rs | gate_kept.py | selftest\n'}
+    other = {SMALL_RS: small + '// run gate_other.py\n', KEPT_LINES: kept[KEPT_LINES]}
+    header = {KEPT_LINES: reasons + 'module header over 8 lines | mcu/dmm/src/lib.rs | - | selftest\n'}
+    past = '# this was slower\n'
+    old += [
+        ('style: a kept line of the header class is refused', wrong_tree(tree, 'style', header) == 1),
+        ('style: an exported tool script is read', wrong_tree(tree, 'style', {'toolchain/gate_tool.py': past}) == 1),
+        ('style: a tool script that is not exported is not read', wrong_tree(tree, 'style', {'toolchain/gate_private.py': past}) == 0),
+        ('style: an mcu Rust line with a row in style_reasons.txt passes', wrong_tree(tree, 'style', kept) == 0),
+        ('style: the same class on a text without a row fails', wrong_tree(tree, 'style', other) == 1),
+        ('style: the line without its row fails', wrong_tree(tree, 'style', {SMALL_RS: kept[SMALL_RS]}) == 1)]
+    return old
 
 
 def moved_trees(tree):
@@ -422,8 +533,7 @@ def pattern_trees(tree):
              ('arch', 'default = ["span-port-model"] in mcu/fpgamap',
               {'mcu/fpgamap/Cargo.toml': read('mcu/fpgamap/Cargo.toml') + '\n[features]\ndefault = ["span-port-model"]\n'}),
              ('inputs', 'a build script in mcu/fat', {'mcu/fat/build.rs': 'fn main() {}\n'}),
-             ('sizes', 'an 850-line file in a folder named build', {'mcu/dmm/src/build/mod.rs': 'const GATE_PROBE: u8 = 0;\n' * 850}),
-             ('style', 'a block comment with a vendor word', {SMALL_RS: read(SMALL_RS) + '/* stock disassembly */\n'})]
+             ('sizes', 'an 850-line file in a folder named build', {'mcu/dmm/src/build/mod.rs': 'const GATE_PROBE: u8 = 0;\n' * 850})]
     return [(f'{check}: {what}', wrong_tree(tree, check, edits) == 1) for check, what, edits in wrong]
 
 
@@ -431,7 +541,7 @@ def missing_trees(tree):
     """A tree without a folder or a page the checks read: exit 1, never a pass on nothing."""
     out = [(f'{check}: folder {top}/ is missing', wrong_tree(tree, check, {}, moves=[(top, top + '_off')]) == 1)
            for check, top in [('sizes', 'mcu'), ('edges', 'mcu'), ('paths', 'mcu'), ('inputs', 'mcu'), ('allow', 'mcu'),
-                              ('style', 'mcu'), ('style', 'fpga'), ('sizes', 'toolchain')]]
+                              ('sizes', 'toolchain')]]
     out.append(('coding: CODING.md is missing', wrong_tree(tree, 'coding', {}, moves=[('CODING.md', 'CODING.md.off')]) == 1))
     return out
 
@@ -508,7 +618,9 @@ def selftest_in(cg, top):
     tree = tempfile.mkdtemp(dir=top)
     copy_tree(tree, cg)
     amaranth = next(f for f in cg.rel_files(['fpga/hds307s'], ('.py',)) if 'amaranth' in open(os.path.join(tree, f)).read())
-    results = [('clean copy', run(tree).returncode == 0), ('unknown argument', run(tree, '--bogus').returncode == 2)]
+    clean = run(tree)
+    results = [('clean copy: every check but style passes', clean.returncode != CRASHED and clean.stdout.count('CHECK ') == len(cg.CHECKS)
+                and set(re.findall(r'(?m)^CHECK (\S+): FAIL', clean.stdout)) <= {'style'}), ('unknown argument', run(tree, '--bogus').returncode == 2)]
     for check, text, rel in PROBES:
         if check == 'manual' and cg.manual_missing():
             not_run(f'manual: damaged {rel}', cg.manual_missing())
@@ -520,7 +632,7 @@ def selftest_in(cg, top):
         got = run(tree, '--only', check)
         open(path, 'w').write(before)
         results.append((f'{check}: damaged {rel}', got.returncode == 1))
-    results += wrong_trees(tree)
+    results += wrong_trees(tree) + style_trees(style_tree(top))
     sample = clippy_sample(tempfile.mkdtemp(dir=top), 'v.is_empty()')
     damaged = clippy_sample(tempfile.mkdtemp(dir=top), 'v.len() == 0')
     results.append(('clippy: clean sample crate', not cg.cargo_findings(sample, [])))

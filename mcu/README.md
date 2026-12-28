@@ -29,7 +29,7 @@ Cargo workspace `mcu/Cargo.toml` (embedded crates); `mcu/host` is a separate wor
 | `regs` | the FPGA register table (interface v3, docs/46) generated at build time from the FPGA map (`build.rs` -> `gen_regs.py`), plus `Bus` (one 16-bit register access), `Burst` (FIFO read into a slice) and `Wide` (a register wider than 16 bit) | - | yes | host test of the generated table in `fpgamap` (`tests/readers.rs`, `src/tests.rs`) |
 | `scope-core` | model and pure analysis (settings, take plan, measurements, math, FFT, decode, autoset, generator model); no bus access, no row address; modules: `scope-core/README.md` | `libm` | yes | host tests per module (`cargo test -p scope-core`), test data below |
 | `fpgamap` | the FPGA side: the sequences over `Bus` (acquisition, front-end, take-run, spans, generator, overlay `glass`); re-exports only `regs`, `Bus` and `Burst`, not the `scope-core` modules; details: `fpgamap/README.md` | `regs`, `scope-core`, `libm` | yes | host tests (`src/tests.rs` and per module, `tests/`), test data below |
-| `app` | application layer: key policy, SCPI command tree, the one `Command` -> `App::apply` path keys and SCPI share, the register-free pass logic; its `tests/mcu_arch.rs` runs the architecture gate; modules: `app/README.md` | `ui`, `fpgamap`, `scope-core`, `scpi`, `dmm` | yes | host tests |
+| `app` | application layer: key policy, SCPI command tree, the one `Command` -> `App::apply` path keys and SCPI share, the register-free pass logic; modules: `app/README.md` | `ui`, `fpgamap`, `scope-core`, `scpi`, `dmm` | yes | host tests |
 | `ui` | drawing only: 320 x 240 4 bpp overlay frame in FPGA upload order (`Frame`, implements `fpgamap::glass::BandFrame`), main screen, menus, cursors, GEN / DMM / About screens, `power_floor` (battery thresholds the screens show); writes no register | `fpgamap`, `scope-core`, `dmm` | yes | host tests |
 | `dump-collect` | the host side of the console dumps `FRAME?` and `SCREENSHOT` (the fw side is `fpgamap::glass::frame_dump` / `shot_stream`): line decoders and the collectors that check a whole dump; host only, never linked into the fw (used by `mcu/host` and as a `ui` dev-dependency) | `fpgamap`, `scope-core` | yes (alloc) | host tests; the round trips against the fw encoders are in `ui` (`frame_dump_tests`, `tests/display_mock.rs`) |
 | `scpi` | SCPI / IEEE 488.2 command engine (error queue, compound messages), transport independent | - | yes, no alloc | host tests |
@@ -75,7 +75,7 @@ main.rs      boot, build the state structs, the fixed schedule of pass functions
 ```
 
 The nine rules, as they hold in the code now (rules 1, 5, 6, 8, 9 and the `main.rs` size are checked by
-the architecture gate script, which the host test `mcu/app/tests/mcu_arch.rs` runs):
+the code gate, `toolchain/check/code_gate.sh`: its checks `arch` and `sizes`):
 
 1. Only `mcu/fw`, `mcu/drivers` and the chip modules of the own bootloader (`mcu/boot/src/{chip,rescue,run,start}.rs`) name `gd32f3` / `cortex_m` (script check 2).
 2. Only `main.rs` and the drivers own peripherals: `main` holds every driver in the one `Hw`, and no file of
@@ -306,9 +306,9 @@ bootloader build (`arm-none-eabi-size -A <boot ELF>`), not from the gate output 
 
 ## Rules the code enforces
 
-- Architecture gate: `mcu/app/tests/mcu_arch.rs` runs the gate script (six checks: `main.rs` <= 800 lines, target crates only in `fw`, no
-  `Bus` in the pure analysis files, no `.rs:<line>` comment reference, a reason on every fw `static`, the hot and cold
-  symbols of the release ELF on their side); it runs with the host tests (`mcu/app/tests/mcu_arch.rs`).
+- Architecture gate: `toolchain/check/mcu_arch.sh` (target crates only in `fw`, no forbidden Cargo edge and no `Bus` in
+  `scope-core`, no `.rs:<line>` comment reference, a reason on every fw `static`, the hot and cold symbols of the release
+  ELF on their side). `toolchain/check/code_gate.sh` runs it without the ELF check, `stack_frames.sh` runs all of it.
 - Flash size: the app must fit APP_MAX = 0x76FF0 B (the FLASH LENGTH of `mcu/fw/memory.x`; the authors' packaging script asserts it, so the
   app ends at 0x0807cff0 at the latest), and the gate (`stack_frames.sh` TOTAL-FLASH) wants its end 4096 B below the status page 0x0807d000; the hot section must end 4096 B below
   0x08040000 (an ASSERT of `mcu/fw/memory.x`: the image does not link).

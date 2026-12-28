@@ -1,6 +1,6 @@
 # docs/46 register tables (§1-§4) rendered from regmap_v3 (the Row doc column + WINDOWS +
 # IMAGE_KINDS): `python3 -I fpga/hds307s/regmap_v3.py --write-docs` rewrites them, the plain run
-# (and the MCU host test docs46_current.rs) fails when docs/46 is stale. The prose around the tables
+# (and code_gate.sh, check `regdoc`) fails when docs/46 is stale. The prose around the tables
 # is hand-written. Row.doc: a note = one table row (§1 for Row.base rows, else §4) headed by this
 # row; follower rows carry the head row's address; See(where) = explained in the docs/46 prose
 # (status, events). DOC_WINDOWS (§2) = content per WINDOWS entry; DOC_IMAGES (§3) = (image kind,

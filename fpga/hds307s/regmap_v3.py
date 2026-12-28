@@ -349,8 +349,7 @@ if __name__ == "__main__":
     # emit_check.sh only: needs the block .py files beside this one
     if "--block-sources" in sys.argv[1:]:
         check_block_sources()
-    # emit_check.sh (RTL gate): the docs compare runs in the MCU host tests
-    # (mcu/app/tests/docs46_current.rs)
+    # emit_check.sh (RTL gate): toolchain/check/code_gate.sh, check `regdoc`, compares the docs
     if "--no-docs" in sys.argv[1:]:
         sys.exit(0)
     from hds307s import regmap_doc

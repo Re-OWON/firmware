@@ -1,6 +1,6 @@
 #!/bin/bash
 # MCU architecture gate, host-side (check 6 reads the release ELF, build fw first).
-# mcu/app/tests/mcu_arch.rs (cargo test -p app) runs this script and asserts exit 0. Five checks
+# code_gate.sh runs it with --no-elf and wants a PASS of each check but 6. Five checks
 # (the numbers stay: 1 is gone, file sizes are in the quick gate); check 3 also greps the scope-core
 # sources, because scope-core depends on regs and the compiler does not hold its allowlist. Each
 # prints "CHECK n <name>: PASS|FAIL (<violations>)" and up to $LIST (default 8) violating lines;
@@ -115,9 +115,9 @@ report 5 "static in fw without a reason line" $V
 # mcu/fw/memory.x (statements of the .text_fmt_slow output section) lies at or above HOT_END, a
 # hot-list symbol (main loop pass_*, TakeRunner::poll, Sweep::step, usb_device, pass_draw (holds
 # draw_screen), main, fft SIN_Q) lies below it. A missing ELF is a FAIL, never a pass.
-# MCU_ARCH_HOST_TEST=1 (set by mcu/app/tests/mcu_arch.rs) skips it, visibly; stack_frames.sh runs
-# this script after the fw build. Generic pass fns (_RINv) count when the fn's OWN path (anchored at
-# the symbol start) is fw::pass::<mod>::pass_*. The pass_* alternatives match non-generic symbols
+# --no-elf leaves it out, visibly; stack_frames.sh runs this script after the fw build. Generic pass
+# fns (_RINv) count when the fn's OWN path (anchored at the symbol start) is
+# fw::pass::<mod>::pass_*. The pass_* alternatives match non-generic symbols
 # only (_RNv): a generic cold fn whose type arguments name a pass closure (files::refs
 # mask_band_show::<..pass_files..>) was a false hot hit. SYMS6=<file in `nm` format> replaces the nm
 # of the text symbols (selftest samples). ELF6 / MEMX6 override the files (negative test: ELF6=<elf>
@@ -188,10 +188,6 @@ else
 fi
 if [ "$NO_ELF" = 1 ]; then
   echo "CHECK 6 placement on the release ELF: SKIP (--no-elf; toolchain/flash/stack_frames.sh runs it on the fresh ELF)"
-elif [ -n "${MCU_ARCH_HOST_TEST:-}" ]; then
-  # cargo test cannot know whether the release ELF is current: check 6 runs in stack_frames.sh after
-  # each fw build
-  echo "CHECK 6 placement on the release ELF: SKIP (host test; toolchain/flash/stack_frames.sh runs it on the fresh ELF)"
 else report 6 "cold-module symbols below / hot-list symbols above $HOT_HEX (release ELF)" $V
   sed -e 's/^/    CHECK 6 /' $T/ro.info 2>/dev/null; fi
 exit $fail
