@@ -413,7 +413,9 @@ def nothing_asked(loader, tool, *command_lines, words=()):
     for args in command_lines:
         run = reowon(loader, *args, tool=tool)
         one_sentence(run, *words)
-        assert "page" not in run.stderr and "press" not in run.stderr.lower() and run.stdout == "", run.stderr
+        # the sentence without the test's own directory: TMPDIR may hold any word
+        own = re.sub(re.escape(tempfile.gettempdir()) + r"/\w+", "DIR", run.stderr)
+        assert "page" not in own and "press" not in own.lower() and run.stdout == "", run.stderr
     assert len(loader.kinds) == asked, loader.kinds[asked:]
 
 

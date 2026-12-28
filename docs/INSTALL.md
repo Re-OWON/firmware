@@ -1,19 +1,37 @@
 # Install the Re:OWON firmware, update it, repair it, and the way back
 
-There is one way for all four: the RAM loader. It is a small program that a PC sends into the scope's memory over USB. It runs
-there without being installed, reads the scope's flash chips into a backup folder on the PC, and writes them.
+Re:OWON is a new firmware for the OWON HDS307S oscilloscope. You put it on the scope with a PC and a USB cable. One file holds all
+of it: `REOWON.UPP`, the **release file**. The same file is used for the first install, for every update and for a repair.
+
+It always goes in the same three steps:
+
+1. **Start the loader.** The loader is a small program that the PC sends into the scope's memory. It is not installed.
+2. **Take a backup.** The loader reads all memories of the scope, and the PC stores them as files.
+3. **Install.** The loader writes the release file into the scope. Then the scope restarts with the new firmware.
+
+You can do this with one of two programs. Both do the same:
+
+- **the page**, "Re:OWON installer": `toolchain/flash/ramloader.html`, a web page that you open from your disk;
+- **the tool**: `toolchain/flash/reowon.mjs`, a program for the command line.
+
 For a developer: [17-dualboot-mcu.md](17-dualboot-mcu.md), section "RAM loader".
-
-Two PC programs do this, on the same JavaScript code:
-
-- **the page**, "Re:OWON installer": `toolchain/flash/ramloader.html`, for the backup, an update and the way back;
-- **the tool**, `toolchain/flash/reowon.mjs`, a command line program: the same, and also the start of the loader and the first
-  install.
 
 **State.** Neither of the two has been used with a scope yet; they are tested on a PC, against the loader's own code and a model of
 it. No write by the loader has been made on a scope either. Reading has: with an older program of the authors, two runs read all three
 chips of a scope with the original firmware, and every checksum was right. Everything below about writing and about power cuts
 describes the programs and their tests, not an experience.
+
+## Words
+
+| Word | Meaning |
+|---|---|
+| loader | the program in the scope's memory that reads and writes the flash chips; gone when the scope is switched off |
+| bootloader | the small program in the scope that starts first at power-on and then starts the firmware |
+| firmware, app | the program that makes the scope a scope; the page and the tool call it "the app" |
+| FPGA image | the data for the FPGA, the chip that takes the samples. Its memory has two places: slot A is loaded at power-on, slot B is the frozen fallback copy |
+| drive | the scope's own memory for your files: recordings, screenshots, settings |
+
+The release file holds four parts: the loader, the bootloader, the app and the FPGA image for slot A.
 
 ## What you need
 
@@ -22,95 +40,106 @@ describes the programs and their tests, not an experience.
 - the charger connected the whole time, and a battery reading of 3.5 V or more: the loader refuses to write below it
 - a PC with a USB cable, and about 11 MB of room for each backup
 - for the page: a current desktop browser that offers Web Serial, such as Chromium. For the tool: Node.js 20 or newer
-- the release file, `REOWON.UPP`. It is not in this source tree. This one file holds all that an install or an update needs: the
-  loader, the bootloader, the firmware and the image of FPGA slot A. Use it with the page and the tool of the same release: they
-  accept only the one loader that belongs to them (its checksum is in `toolchain/flash/ramloader.pin`)
+- the release file, `REOWON.UPP`. It is not in this source tree. Use it with the page and the tool of the same release: they accept
+  only the one loader that belongs to them (its checksum is in `toolchain/flash/ramloader.pin`)
 
-**The page is not complete yet.** It takes the firmware and the FPGA image out of `REOWON.UPP`, but not the loader and the
-bootloader. Start the loader and do the first install with the tool. The backup, a later update of the firmware and the way back
-work with either.
+## Open the page, or prepare the tool
 
-## Start the page or the tool
-
-**The page.** Open `toolchain/flash/ramloader.html` in the browser, from the disk; the `rl_*.js` files must lie beside it, and the
-two files it loads to start the loader on the original firmware, `../ramlaunch/stock_stream.js` and `../ramlaunch/stock_web_transport.js`,
-in the folder `toolchain/ramlaunch/` next to `toolchain/flash/`. It loads nothing from a server and sends nothing anywhere. It has
-four cards, "Connect the scope", "Back up the scope", "Install" and "Back to the original firmware", and always names the next step.
+**The page.** Open `toolchain/flash/ramloader.html` in the browser. Keep the folders `toolchain/flash/` and `toolchain/ramlaunch/`
+together as they are: the page loads its scripts from both. It loads nothing from a server and sends nothing anywhere. It has four
+cards: 1 "Connect the scope", 2 "Back up the scope", 3 "Install", 4 "Back to the original firmware". The panel "Next step" at the top
+always tells what to do next. When a button is off, the reason stands beside it.
 
 **The tool.** Once, in the directory `toolchain/`, fetch the one package it needs (the serial port):
 
     npm ci
 
-Then, in `toolchain/flash/`:
+Then work in `toolchain/flash/`:
 
     node reowon.mjs --help
 
 prints every command. `node reowon.mjs status` tells what the loader says about itself and the scope. Exit code 0 = done, 1 = a
 failure or a stop, told in one sentence, 2 = a wrong command line.
 
-## The backup
+In the commands below, `REOWON.UPP` is the path of the release file and `DIR` a new folder for the backup.
 
-Every write needs a backup first, and the loader checks that you have it: it writes nothing until the PC has proven that it read
-the whole internal flash.
+## Install and update
 
-Page: "Back up into a folder…", or "Download the backup files" in a browser that cannot save into a folder. Tool:
+The steps are the same for the first install and for an update. Before you begin, connect the charger and the USB cable and switch the
+scope on.
+
+### Step 1: start the loader
+
+Page, card 1:
+
+1. Press "Connect" and choose the scope in the list of the browser.
+2. Choose the release file in the row "Release file (REOWON.UPP)".
+3. Press "Start the loader".
+4. The loader is a new USB device for the PC. When the page asks for it, press "Connect" once more and choose the port
+   "HDS307S loader".
+
+Tool; the first command only checks the file and names the port, the second one starts the loader:
+
+    node reowon.mjs start REOWON.UPP --dry
+    node reowon.mjs start REOWON.UPP
+
+The scope's usual USB devices disappear from the PC and the serial port "HDS307S loader" appears. When the scope already runs the
+Re:OWON firmware, its screen shows "Starting the RAM loader" first. How the original firmware takes the loader:
+[50-stock-ram-launch.md](50-stock-ram-launch.md).
+
+The loader runs until the scope restarts or is switched off with the power key. After 30 minutes without a request it switches the
+scope off.
+
+### Step 2: take the backup
+
+Page, card 2: press "Back up into a folder…" and choose a new, empty folder. In a browser that cannot save into a folder, press
+"Download the backup files", then choose the saved files again in the row below the button.
+
+Tool:
 
     node reowon.mjs backup DIR
 
-The backup folder holds `internal.bin` (512 KB), `option.bin`, `drive.bin` (8 MB), `fpga.bin` (2 MB) and, written last,
-`manifest.json`. A folder without `manifest.json` is no backup. After the firmware or the bootloader was written, a backup is out of
-date: the next write needs a new one, in another folder.
+Nothing is written without a backup: the loader waits until the PC has proven that it read the whole internal flash.
+
+The backup holds `internal.bin` (512 KB), `option.bin`, `drive.bin` (8 MB), `fpga.bin` (2 MB) and, written last, `manifest.json`. A
+folder without `manifest.json` is no backup. After the app or the bootloader was written, a backup is out of date: the next install
+needs a new one, in another folder.
 
 **Keep the first backup, made while the original firmware is still on the scope, in two places.** It holds the original
 firmware, the original bootloader, the original FPGA image and the factory calibration of this one scope. The way back needs it.
 **Without it there is no way back**, and the backup of another scope does not replace it.
 
-## Install
+### Step 3: install
 
-Steps 1 and 3 need the tool. In the commands, `REOWON.UPP` is the path of the release file and `DIR` a folder for the backup.
+Page, card 3: the page takes the release file that you chose in card 1. Tick
+"I understand that the scope may not start again if this step is interrupted." and press "Install".
 
-1. Connect the charger and the USB cable, then start the loader. `--dry` checks the file and names the port, and sends nothing:
+Tool, with the backup of step 2 as `DIR`:
 
-       node reowon.mjs start REOWON.UPP --dry
-       node reowon.mjs start REOWON.UPP
+    node reowon.mjs install REOWON.UPP --backup DIR
 
-   The scope's usual USB devices disappear from the PC and a serial port "HDS307S loader" appears. How the original firmware
-   takes the loader: [50-stock-ram-launch.md](50-stock-ram-launch.md).
-2. Take the backup (above) and copy the folder to a second place.
-3. Write the release file. `DIR` is the backup of step 2:
+**Do not switch the scope off and do not unplug the charger.** The scope does not show the progress; the PC does. The bootloader is
+written first, then the app, then the FPGA image. A bootloader that the scope has already is not written again. The factory
+calibration is never written.
 
-       node reowon.mjs install REOWON.UPP --backup DIR
+At the end the scope restarts by itself and the new firmware starts. You need not switch it off. After the first install the note
+`Settings format changed - factory settings` is normal once.
 
-   The order is always: bootloader, firmware, FPGA slot B (only when you give a file for it), FPGA slot A (the image the scope
-   loads at power-on). Do not switch off and do not unplug the charger.
-4. The scope restarts by itself and the new firmware starts. The note `Settings format changed - factory settings` is normal once.
+The scope is not restarted when the app or the bootloader in it is not whole. The page or the tool then says so, and says what to do
+next. Follow that text.
 
-FPGA slot B is the frozen fallback copy. It is written only with a file of its own and its switch: "Allow writing FPGA slot B" on
-the page, `--fpga-b FILE --unfreeze` in the tool.
+### Single files, for special cases
 
-The scope does not show the progress; the PC does. The factory calibration is never written.
+You do not need these for an install or an update. The drive and FPGA slot B are not part of the release file and are written only
+from files of their own.
 
-## Update
+- Page: card 3, "Single files", the rows "Drive" and "FPGA slot B". Slot B also needs the tick at "Allow writing FPGA slot B".
+- Tool: add `--drive FILE`, or `--fpga-b FILE --unfreeze`, to the install command.
 
-1. The scope runs the Re:OWON firmware, the charger and the USB cable are connected. Start the loader with the tool:
+An image for the drive replaces all files on it. Slot B is the frozen fallback copy: leave it alone unless you know that you need it.
 
-       node reowon.mjs start REOWON.UPP
-
-   The screen shows "Starting the RAM loader", then the port "HDS307S loader" appears.
-2. Take a backup into a new folder. Page: press "Connect" and choose the port "HDS307S loader" first.
-3. Tool, with the same command as for the first install:
-
-       node reowon.mjs install REOWON.UPP --backup DIR
-
-   A bootloader that the scope has already is not written again. Page: choose `REOWON.UPP` as the "Update file", press "Install";
-   it leaves the bootloader as it is.
-4. After the tool the scope restarts by itself. After the page switch the scope off and on.
-
-The scope runs the loader until you reset it or switch it off with the power key. After 30 minutes without a request
-the loader switches the scope off.
-
-The drive that the running firmware shows on the PC is for your files (recordings, screenshots, settings). A firmware file copied
-to it is not installed.
+To copy your own files, use the drive that the running firmware shows on the PC. A release file that you copy to that drive is not
+installed.
 
 ## Repair: the firmware does not start
 
@@ -120,9 +149,10 @@ The bootloader opens a serial port for the loader when
 - the firmware hung at three starts in a row (about 20 s each), or
 - you hold the System key while you switch the scope on (not tried on a scope yet).
 
-The screen stays dark. On the PC a serial port with the USB id 5345:1237 appears; this is the rescue mode. The tool finds it by
-itself and starts the loader over it with the same command. Go on as in "Update", from step 1. The power key switches the scope
-off. There is no access to single files on the drive in this state; the backup still reads the whole drive as one image.
+The screen stays dark. On the PC a serial port with the USB id 5345:1237 appears; this is the rescue mode. Do the three steps of
+"Install and update" again, from step 1: the page and the tool know the rescue mode and start the loader over this port, with the
+same buttons and the same commands. The power key switches the scope off. There is no access to single files on the drive in this
+state; the backup still reads the whole drive as one image.
 
 ## The way back to the original firmware
 
@@ -130,33 +160,38 @@ The page and the tool can write the original firmware back from **this scope's o
 This part is tested on a PC only.
 
 1. Copy what you want to keep from the scope's drive to the PC: the original firmware may format the drive.
-2. Start the loader (as in "Update" or "Repair") and take a new backup.
-3. Page: in the card "Back to the original firmware" choose the folder of the first backup, taken before the first install,
-   confirm the risk and press "Write the original firmware". Tool, with ORIGINAL_DIR = that first backup and DIR = the new one of
-   step 2:
+2. Start the loader and take a new backup into another folder: steps 1 and 2 of "Install and update". Do not press "Install".
+3. Page, card 4 "Back to the original firmware": press "Choose the folder of the original backup…" and choose the first backup, taken
+   before the first install. A browser that cannot open a folder shows the row "Files of the original backup" instead. Tick
+   "I understand that the scope may not start again if this step is interrupted." and press "Write the original firmware".
+
+   Tool, with `ORIGINAL_DIR` = that first backup and `DIR` = the new one of step 2:
 
        node reowon.mjs restore ORIGINAL_DIR --backup DIR
 
    Both send three parts of the first backup, always in this order: the FPGA image of slot A, the original firmware, the
    original bootloader.
-4. Switch the scope off and on: the original bootloader starts the original firmware.
+4. Here the scope does not restart by itself. When the page or the tool says that the original firmware is written, switch the scope
+   off and on: the original bootloader starts the original firmware.
 
 Slot B of the FPGA chip is not changed. The factory calibration was never written, so it is still in place.
 
 ## When something is cut
 
-**The USB cable is out, or the PC stops; the scope keeps its power.** The loader stays up. Plug in again and do what
-the page or the tool says: the same step again, after a write into the internal flash with a new backup.
+**The USB cable is out, or the PC stops; the scope keeps its power.** The loader stays up. Leave the scope switched on, plug in again
+and do what the page or the tool says. It is the same step again. When the app or the bootloader was already being written, take a new
+backup into another folder first.
 
-**The power is cut** (empty battery, a held power key). Start the loader again and repeat the step from its beginning.
+**The power is cut** (empty battery, a held power key). Start the loader again, take a new backup into another folder and
+repeat the install or the way back from its beginning, with the same files.
 What the scope does until then:
 
 | Cut during | The scope afterwards | What to do |
 |---|---|---|
 | backup, or any check before a write | as before | start again |
-| firmware | dark screen, the bootloader's port 5345:1237 | start the loader over this port, write again |
+| app | dark screen, the bootloader's port 5345:1237 | start the loader over this port, install again |
 | FPGA image, slot A | no FPGA image in slot A: the screen may stay dark | see below |
-| bootloader | the old bootloader, the firmware directly, or the new bootloader | write the bootloader again; two short moments need an SWD probe, see below |
+| bootloader | the old bootloader, the firmware directly, or the new bootloader | install again; two short moments need an SWD probe, see below |
 | drive | files on the drive may be damaged | write the drive again, or format it from the PC |
 | way back, FPGA image | as "FPGA image, slot A" | see below, then all three parts again |
 | way back, original firmware | dark screen, the bootloader's port 5345:1237 | start the loader over this port, all three parts again |
@@ -169,8 +204,7 @@ at all. It needs the opened case and a debug probe.
 **A cut in the FPGA image.** The loader needs no FPGA image, so it can write the image again. Hold the System key at power-on to get
 the bootloader's port. Not proven: an FPGA without an image may disturb the connection to its own memory chip, and the loader
 then refuses to write. Holding the Save key at power-on is meant to load the copy in slot B, if one was written (not tried
-with our bootloader). If nothing
-of this helps, a flash clip on the FPGA's memory chip or the FPGA's JTAG is needed.
+with our bootloader). If nothing of this helps, a flash clip on the FPGA's memory chip or the FPGA's JTAG is needed.
 
 ## What you give up
 
