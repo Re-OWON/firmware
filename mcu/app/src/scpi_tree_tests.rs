@@ -2985,6 +2985,18 @@ fn dmm_range_query_is_ascii_and_round_trips() {
     assert!(b.err().starts_with("-241"));
 }
 
+/// `:DMM:RANGe?` writes the micro sign of the screen as an ASCII `u`.
+#[test]
+fn dmm_range_query_of_a_capacitance_says_uf() {
+    use dmm::{Func, Input, Unit};
+    let words = [3, 4, 5].map(|range| {
+        let mut r = reading(Func::Cap, Input::Cap, range, Unit::MicroF, 1234, 3, true);
+        r.code = 8;
+        dmm_bench(r).run(":DMM:RANG?")
+    });
+    assert_eq!(words, ["2uF", "20uF", "200uF"]);
+}
+
 /// A unit that is not the channel's is refused: `1A` on a voltage probe is no atto.
 #[test]
 fn channel_scale_refuses_the_other_probe_unit() {

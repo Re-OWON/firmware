@@ -279,9 +279,9 @@ fn dmm_range_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
     Ok(())
 }
 
-/// `:DMM:RANGe?` = the range word of the shown function, ASCII (the screen's ohm sign is written
-/// OHM, as `RANGe` takes it); -241 without a frame function, -221 for diode and continuity (no
-/// range).
+/// `:DMM:RANGe?` = the range word of the shown function, ASCII (`range_word`: the ohm sign as
+/// OHM, as `RANGe` takes it, the micro sign as u); -241 without a frame function, -221 for
+/// diode and continuity (no range).
 fn dmm_range_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
     call.params.done()?;
     let r = dmm_reading(i)?;
@@ -294,13 +294,14 @@ fn dmm_range_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<()
     Ok(())
 }
 
-/// A range name of the screen as a SCPI word: the ohm sign (U+03A9) as OHM.
+/// A range name of the screen as a SCPI word: the ohm sign (U+03A9) as OHM, the micro sign
+/// (U+03BC) as u.
 fn range_word(out: &mut dyn Write, name: &str) -> fmt::Result {
     for c in name.chars() {
-        if c == '\u{3a9}' {
-            out.write_str("OHM")?;
-        } else {
-            out.write_char(c)?;
+        match c {
+            '\u{3a9}' => out.write_str("OHM")?,
+            '\u{3bc}' => out.write_char('u')?,
+            _ => out.write_char(c)?,
         }
     }
     Ok(())
