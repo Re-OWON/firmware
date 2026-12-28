@@ -150,6 +150,12 @@ test("unfinished: the areas of the loader, and what the page knows after the loa
   assert.ok(html.includes('set(text("unfinished", c), RL.unfinishedText(s));'));
 });
 
+test("battery: the row shows volts, and no value when the last reading did not come", () => {
+  const volts = new Function(`${/const volts = .*;/.exec(html)[0]} return volts;`)();
+  assert.deepEqual([volts(3000), volts(4004), volts(null)], ["3.00 V", "4.00 V", "not read"]);
+  assert.ok(html.includes('set(text("battery", c), volts(s.unit.batteryMv));'));
+});
+
 test("single files: the files of the closed Single files are named in one line, those of the other rows are not", () => {
   const file = (name) => ({name, length: 100});
   const line = (files, upp = null) => RL.singleFilesLine(ready({files, upp}));

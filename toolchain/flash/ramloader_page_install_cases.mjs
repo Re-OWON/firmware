@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import RL from "./rl_page_state.js";
 import {hex, blob, appBlob, bootBlob, fpgaBlob} from "./ramloader_page_rig.mjs";
-import {plain, test, same, PIECE, bytesOf, UPP_GOOD, fileOf, controllerOn, ok, blockedWith, provenPage, asked, COMMIT_WORDS, bootPage,
+import {plain, test, same, PIECE, bytesOf, UPP_GOOD, fileOf, controllerOn, ok, blockedWith, connectedPage, provenPage, asked, COMMIT_WORDS, bootPage,
   kindsSent, SWITCHED, RESTARTED, NO_FIRMWARE, REST_LEFT, originalUnit, unit, MemDir} from "./ramloader_page_harness.mjs";
 
 test("controller: no bootloader write without its confirmation; the confirmation is used up by one try", async () => {
@@ -506,4 +506,94 @@ test("install: the bootloader of the scope as the only file, firmware not whole:
     ok(await rig.run(c.install()));
     assert.deepEqual([c.state.unwritten, c.state.link, c.state.ended], [null, "connected", `Installed and read back: the app, FPGA slot A. ${SWITCHED}`]);
   }
+});
+
+// ---- the battery value beside an error
+
+const TOO_LOW = "The battery is too low to write flash: charge the unit and start again.";
+const setBattery = (mv) => unit.call({op: "unit", set: {battery_mv: mv}});
+const statusRequests = (rig) => kindsSent(rig).filter((kind) => kind === "STATUS").length;
+
+// A page with a proven backup whose install is about to be refused: the battery fell after Connect.
+async function pageWithLowBattery() {
+  const {rig, c} = await provenPage();
+  ok(await c.chooseFile("fpga_a", fileOf("a.bin", fpgaBlob(70000, 94))));
+  assert.equal(c.state.unit.batteryMv, 4000);
+  await setBattery(3000);
+  return {rig, c};
+}
+
+test("battery: it falls after Connect, the install is refused: the page holds the new value beside the sentence", async () => {
+  const {rig, c} = await pageWithLowBattery();
+  assert.equal((await rig.run(c.install())).text, TOO_LOW);
+  assert.deepEqual([c.state.unit.batteryMv, c.state.error.text, c.state.link, c.state.backup, c.state.busy], [3000, TOO_LOW, "connected", "proven", null]);
+  same(await unit.query("programmed"), []);
+  await setBattery(3600);
+  ok(await rig.run(c.readState()));
+  assert.equal(c.state.unit.batteryMv, 3600);
+  ok(await rig.run(c.install()));
+});
+
+test("battery: it falls in the middle of an install: the next file is refused and the page holds the new value", async () => {
+  const {rig, c} = await provenPage();
+  ok(await c.chooseFile("fpga_a", fileOf("a.bin", fpgaBlob(150000, 95)))); ok(await c.chooseFile("drive", fileOf("d.bin", blob(5000, 96))));
+  await unit.fault("battery_drop_in_write", {offset: 70 * PIECE, mv: 3000});
+  assert.equal((await rig.run(c.install())).text, TOO_LOW);
+  assert.deepEqual(c.state.written.map((w) => w.area), ["fpga_a"]);
+  assert.deepEqual([c.state.unit.batteryMv, c.state.error.text, c.state.link], [3000, TOO_LOW, "connected"]);
+});
+
+test("battery: any failed action on an open link reads it again; an action that the gates block sends nothing", async () => {
+  const {rig, c} = await connectedPage();
+  await setBattery(3100);
+  assert.equal((await rig.run(c.loadFolder(new MemDir()))).ok, false);
+  assert.ok(c.state.error.text.includes("No finished backup"), c.state.error.text);
+  assert.equal(c.state.unit.batteryMv, 3100);
+  const sent = rig.written.length;
+  blockedWith(await c.install(), "Nothing is written before a backup");
+  assert.equal(rig.written.length, sent);
+});
+
+test("battery: a STATUS that the loader refuses keeps the first sentence and the link, no value is left", async () => {
+  const {rig, c} = await pageWithLowBattery();
+  c.session.status = () => c.session.ask("STATUS", Uint8Array.of(1));           // a payload that STATUS does not have
+  const before = statusRequests(rig);
+  assert.equal((await rig.run(c.install())).text, TOO_LOW);
+  assert.ok(statusRequests(rig) > before);
+  assert.deepEqual([c.state.unit.batteryMv, c.state.error.text, c.state.link, c.state.backup, c.state.busy], [null, TOO_LOW, "connected", "proven", null]);
+});
+
+test("battery: a STATUS without an answer keeps the first sentence; the link is lost, Connect goes on", async () => {
+  const {rig, c} = await pageWithLowBattery();
+  await unit.fault("reply_lost_of", {kind: "STATUS"});
+  assert.equal((await rig.run(c.install())).text, TOO_LOW);
+  assert.deepEqual([c.state.unit, c.state.error.text, c.state.link, c.state.backup, c.state.busy], [null, TOO_LOW, "lost", "none", null]);
+  assert.equal(c.state.error.todo, RL.nextStep(c.state).text);
+  await unit.fault("no_kind_faults");
+  ok(await rig.run(c.connect()));
+  assert.equal(c.state.unit.batteryMv, 3000);
+});
+
+test("battery: a lost link sends nothing more", async () => {
+  const {rig, c} = await provenPage();
+  ok(await c.chooseFile("fpga_a", fileOf("a.bin", fpgaBlob(150000, 97))));
+  const before = statusRequests(rig);
+  await unit.fault("cut_in_write", {offset: 70 * PIECE}); await unit.fault("reopen_fails", {value: true});
+  assert.equal((await rig.run(c.install())).ok, false);
+  assert.deepEqual([c.state.link, c.state.unit, statusRequests(rig)], ["lost", null, before]);
+});
+
+test("battery: a bootloader that is in the scope already does not bring back the value of Connect", async () => {
+  const boot = bootBlob(9000, 92), app = appBlob(30000, 91);
+  const {rig, c} = await pageAfterCut({boot, app}, 2 * PIECE);
+  await chooseThese(c, {app});
+  ok(await rig.run(c.install()));
+  ok(await rig.run(c.backupFolder(new MemDir())));
+  await setBattery(3000);
+  await chooseThese(c, {drive: blob(5000, 98)});
+  assert.equal((await rig.run(c.install())).text, TOO_LOW);
+  ok(c.removeFile("drive"));
+  await chooseThese(c, {boot});
+  ok(await rig.run(c.install()));
+  assert.deepEqual([c.state.ended, c.state.unit.batteryMv], [NOTHING_TO_WRITE, 3000]);
 });

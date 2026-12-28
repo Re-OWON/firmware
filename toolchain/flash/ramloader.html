@@ -116,7 +116,7 @@ const RLPage = (() => {
   };
   const text = (id, parent) => parent.querySelector(`[data-id="${id}"]`);
   const bytes = (n) => `${Number(n).toLocaleString("en-US")} bytes`;
-  const volts = (mv) => `${(mv / 1000).toFixed(2)} V`;
+  const volts = (mv) => mv === null ? "not read" : `${(mv / 1000).toFixed(2)} V`;
 
   // The card that holds the next step (a mark on a card, nothing is hidden).
   const CARD_OF = {connect: "connect", startLoader: "connect", loadFiles: "backup", backup: "backup", unknown: "backup", chooseFiles: "install", switch: "install", fixFiles: "install",
