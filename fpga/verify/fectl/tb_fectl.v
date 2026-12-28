@@ -16,7 +16,8 @@ module tb_fectl;
     .board__aux_sw(aux), .board__ofs_pwm(ofs), .board__backlight(backlight), .board__buzzer(buzzer),
     .board__adc_mux(adc_mux), .board__adc_clk0_inv(adc_inv), .board__toggle_1k(tog));
   always #4 clk = ~clk;          // core 125 MHz
-  always begin repeat (6) @(negedge clk); tick = ~tick; end   // 12 core clocks = one count of the slow outputs
+  // sample clock of the slow outputs, 12 core clocks = TICK_CLOCKS of fectl.py; not tied to the tick of the design
+  always begin repeat (6) @(negedge clk); tick = ~tick; end
 
   integer ok = 0, bad = 0, i, n, n2;
   task check(input [255:0] what, input integer got, input integer exp);
@@ -30,7 +31,8 @@ module tb_fectl;
   initial begin
     repeat (20) @(posedge clk);
     // ---- static pins: field fe_chN [1:0] coupling (pin = bit 0), [2] attenuator, [3] bandwidth, [6:4] gain;
-    // the two channels carry different gains so a channel swap fails
+    // the two channels differ in every field so a channel swap fails; the second setting is the complement of the
+    // first at every pin so a stuck pin fails
     `F_FE_CH1 = (5 << 4) | (1 << 3) | 0; `F_FE_CH2 = (3 << 4) | (1 << 2) | 1; `F_DMM_AUX = 3;
     repeat (4) @(posedge clk);
     check("coupling", coupling, 2'b10); check("atten", atten, 2'b10); check("bw", bw, 2'b01);
@@ -41,9 +43,10 @@ module tb_fectl;
     `F_DMM_AUX = 2; repeat (4) @(posedge clk); n = 0;
     for (i = 0; i < 2315; i = i + 1) begin @(posedge clk); n = n + aux[0] + 2 * (1 - aux[1]); end
     check("aux gate off", n, 0);
-    `F_FE_CH1 = (2 << 4) | (1 << 3) | 1; `F_FE_CH2 = (6 << 4) | (1 << 2) | 2; repeat (4) @(posedge clk);
-    check("coupling 2 (pin = bit 0 only)", coupling, 2'b01); check("gain 2", gain, {3'd6, 3'd2});
-    check("atten 2", atten, 2'b10); check("bw 2", bw, 2'b01);
+    `F_FE_CH1 = (2 << 4) | (1 << 2) | 1; `F_FE_CH2 = (4 << 4) | (1 << 3) | 2; repeat (4) @(posedge clk);
+    check("coupling 2 (pin = bit 0 only)", coupling, 2'b01); check("gain 2", gain, {3'd4, 3'd2});
+    check("atten 2", atten, 2'b01); check("bw 2", bw, 2'b10);
+    `F_DMM_AUX = 1; repeat (4) @(posedge clk); check("aux pattern off", aux[1], 0);
     // ---- ADC input switch: field ch_enable [0] CH1 [1] CH2 -> {out39, out38} = {~CH1, ~CH2}, adc_clk0 inverted
     // unless both are on (as stock 0x27 = 3/1/2)
     `F_CH_ENABLE = 3; repeat (4) @(posedge clk); check("both mux", adc_mux, 2'b00); check("both inv", adc_inv, 0);

@@ -57,7 +57,7 @@ class LowPass(wiring.Component):
         write_ptr = Signal(range(RAM_DEPTH))
         m.d.sync += write_ptr.eq(write_ptr + 1)
         read_ptr = {}
-        for distance in (8, 4):
+        for distance in DISTANCES[:-2]:     # the distances 2 and 1 are registers (`older`)
             read_ptr[distance] = Signal(range(RAM_DEPTH), name=f"read_ptr_{distance}")
             # + 1: this register is one clock behind the write pointer it starts from
             m.d.sync += read_ptr[distance].eq(
@@ -93,7 +93,7 @@ class LowPass(wiring.Component):
                 sums = []
                 for lane, value in enumerate(lanes):
                     total = Signal(signed(len(value) + 1), name=f"{name}_{distance}_sum{lane}")
-                    m.d.sync += total.eq(value + Mux(adds[DISTANCES[::-1].index(distance)], past[lane], value))
+                    m.d.sync += total.eq(value + Mux(adds[distance.bit_length() - 1], past[lane], value))
                     sums.append(total)
                 lanes = sums
             return lanes

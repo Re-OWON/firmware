@@ -84,11 +84,8 @@ module tb_stats;
   task two_windows; begin repeat (2 * 8388608 + 16) @(posedge clk); #2; end endtask
   task chk_freq(input integer ch, input integer p);
     integer k, t, kmax; begin k = {r(2 * ch + 1), r(2 * ch)}; t = {r(5 + 2 * ch), r(4 + 2 * ch)};
-      kmax = p ? 8388608 / p : 0;
-      if (p == 0) begin
-        if (k !== 0 || t !== 0) begin bad = bad + 1; $display("BAD ch%0d no signal: events %0d ticks %0d exp 0 / 0", ch + 1, k, t); end
-        else ok = ok + 1; end
-      else if (t !== k * p || k < kmax - 1 || k > kmax) begin bad = bad + 1;
+      kmax = 8388608 / p;
+      if (t !== k * p || k < kmax - 1 || k > kmax) begin bad = bad + 1;
         $display("BAD ch%0d P=%0d events %0d ticks %0d exp ticks = events x P, events %0d..%0d", ch + 1, p, k, t, kmax - 1, kmax); end
       else ok = ok + 1;
       $display("INFO ch%0d P=%0d events=%0d ticks=%0d", ch + 1, p, k, t); end

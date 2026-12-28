@@ -62,7 +62,7 @@ SEED = 307
 RANDOM_WRITES = 600
 TABLE_RULES = ("duplicate row address", "duplicate row name", "not adjacent", "no row carries",
                "unknown image kind")    # assertion texts of regmap_v3.check()
-FIFOS = {"record_fifo": "record_fifo", "shot_fifo": "shot"}    # Q row -> FIFO port of the facade
+FIFOS = ("record_fifo", "shot_fifo")    # the Q rows = the FIFO ports of the facade
 res = {"ok": 0, "bad": 0}
 _printed = {}
 
@@ -274,7 +274,7 @@ class Bench:
             pos += len(settings[-1])
         self.settings, self.outputs = Signal(pos), Signal(64)
         self.commands = [f for f, _ in data.Layout.cast(dut.cmd.shape())]
-        ports = ([getattr(dut.cmd, f) for f in self.commands] + [getattr(dut, p).pop for p in FIFOS.values()]
+        ports = ([getattr(dut.cmd, f) for f in self.commands] + [getattr(dut, p).pop for p in FIFOS]
                  + [dut.wstream.valid, dut.wstream.addr, dut.wstream.data])
         assert len(Cat(*ports)) <= 64
         # bit offsets in self.outputs: commands, one pop per FIFO, the write stream (valid, addr,
@@ -431,10 +431,10 @@ class Bench:
         pick = lambda old, width: (old ^ (1 << width) - 1) if invert else self.rng.getrandbits(width)
         self.set_status(invert)
         model.fifo_valid = valid
-        for n, p in FIFOS.items():
+        for n in FIFOS:
             model.fifo_data[n] = pick(model.fifo_data[n], 16)
-            ctx.set(getattr(self.dut, p).data, model.fifo_data[n])
-            ctx.set(getattr(self.dut, p).valid, valid)
+            ctx.set(getattr(self.dut, n).data, model.fifo_data[n])
+            ctx.set(getattr(self.dut, n).valid, valid)
         await self.clocks(4)
         # two events in one clock; a read must not clear them
         for name in ("record_done", "stream_overrun"):
@@ -609,7 +609,7 @@ class Bench:
 
     async def event_sweep(self):
         ctx, x = self.ctx, self.dut.exmc
-        for p in FIFOS.values():
+        for p in FIFOS:
             ctx.set(getattr(self.dut, p).valid, 0)
         await self.clocks(8)
         # the clock in which a bus write takes effect, counted from its strobe: one before the

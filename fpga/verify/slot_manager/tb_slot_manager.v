@@ -3,7 +3,7 @@
 // The port values of each clock against the model are the benches of fpga/verify/model/tb_replay.v (slot_manager.v and
 // segment_table.v alone: verify.sh, variants main and table).
 //   row "take, finish, restart"   2 layouts x 2 readers x 9 x 9 orders of take and restart around a FINISH, 4 checks each
-//   row "overwritten newest"      4 checks
+//   row "overwritten newest"      3 clocks of the request x 3 checks
 //   row "segment time"            21 checks
 //   port rules                    1 check
 `timescale 1ns/1ps
@@ -91,10 +91,11 @@ module rows(input clk, output reg finished, output integer ok, output integer ba
         tick;
       end
       due = restart_at >= 0;
-      // the first CHOOSE that sees a request which has missed the finish. docs/47 section 4: every clock that is not an APPLY is a
-      // CHOOSE; section 5.1, "Both readers wait for a record": the FINISH is applied in F, F + 1 is a CHOOSE. With two rings that
-      // one takes the START of the next record, so F + 2 is its APPLY and a request of F + 2 is seen in F + 3
-      choose_at = take_at <= 1 ? 1 : n == 1 && take_at == 2 ? 3 : take_at;
+      // the first CHOOSE that answers a request which has missed the finish. docs/47 section 4: every clock that is not an APPLY
+      // is a CHOOSE, and it knows the answer to NEXT from the clock before, but not from the clock of a START. Section 5.1,
+      // "Both readers wait for a record": the FINISH is applied in F, so `fresh` is 1 from F + 1 and F + 2 can answer. With two
+      // rings F + 1 takes the START of the next record, F + 2 is its APPLY, F + 3 has no answer and F + 4 can answer
+      choose_at = n == 1 ? 4 : take_at <= 2 ? 2 : take_at;
       given = due && (take_at <= -1 || restart_at >= choose_at);
       check(finishes == due && (!due || finish_at == F), "race finish");
       check(drops == 1 && drop_at == F + restart_at + 1 && meets == 0, "race drop");
@@ -110,17 +111,19 @@ module rows(input clk, output reg finished, output integer ok, output integer ba
   endtask
 
   // Row "overwritten newest": XY keeps the older ring, so the next record goes over the newest one, which the host has not
-  // had. Rule (section 4, START): `fresh` is cleared, so the host waits for the next record and never gets the older ring
-  task overwritten_newest;
+  // had. Rule (section 4, START): `fresh` is cleared, so the host waits for the next record and never gets the older ring, also
+  // if it asks `ask_at` clocks after the `finish` before that START, which is 2 clocks after the `finish`
+  task overwritten_newest(input integer ask_at);
     begin
-      n = 1; r = 0; take_at = 0; restart_at = 0;
+      n = 1; r = 0; take_at = ask_at; restart_at = 0;
       arm; want[0] = 1; finish_record;
       old_ring = ring;
       check(grants == 1 && busy, "newest first take");
-      finish_record;
+      clear; end_record = 1; tick; end_record = 0;
+      for (i = 0; i < 10 && !finish; i = i + 1) tick;
+      repeat (ask_at) tick;
+      want[1] = 1; repeat (18) tick;
       check(finishes == 1 && grants == 0 && busy && ring == old_ring, "newest overwritten");
-      clear; want[1] = 1; repeat (10) tick;
-      check(grants == 0, "newest gone");
       old = number;
       finish_record;
       check(grants == 1 && granted == {old_ring, n, old}, "newest next record");
@@ -147,7 +150,7 @@ module rows(input clk, output reg finished, output integer ok, output integer ba
         for (take_at = -4; take_at <= 4; take_at = take_at + 1)
           for (restart_at = -4; restart_at <= 4; restart_at = restart_at + 1)
             take_finish_restart;
-    overwritten_newest;
+    overwritten_newest(2); overwritten_newest(3); overwritten_newest(4);
     segment_times;
     check(rule_errors === 0, "port rules");
     finished = 1;

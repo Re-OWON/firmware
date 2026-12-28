@@ -192,6 +192,24 @@ def stopped_roll_live():
             b.run(30)
 
 
+def changing_number():
+    """section 5, NEXT in a held sequence: the host gets the ring whose number was found to be finished. `seg_sel` moves in
+    every clock, to finished rings and to others, while the host asks at each distance to it. The lines of the host are
+    driven by hand"""
+    b = bench(n=2, sequence=True, pre=10, post=10)
+    b.finished(2)
+    b.set.stop = True
+    b.run(20)
+    port = b.m.ports[HOST]
+    for request in range(8):
+        # 9 clocks per request: the next one meets another number
+        for clock in range(9):
+            selftest.check(clock < 8 or port.grant and port.info.ring < 2, "a finished ring")
+            port.want, port.kind = clock < 8, NEXT
+            b.set.sel = (request * 9 + clock) % 4
+            b.step()
+
+
 def early_deep_stop():
     """section 4, stop request in deep mode: the record ends at once with what was written, also with its first elements; with no
     element written there is no record"""
@@ -208,7 +226,7 @@ def early_deep_stop():
                            f"stop after {elements} elements: records {lengths}")
 
 
-ROWS = (both_rings_owned, single_hold, stopped_roll_live, early_deep_stop, full_ring, long_post, arm_limit, small_post, meet_event, roll_ring,
+ROWS = (both_rings_owned, single_hold, stopped_roll_live, changing_number, early_deep_stop, full_ring, long_post, arm_limit, small_post, meet_event, roll_ring,
         index_wrap)
 
 

@@ -76,7 +76,9 @@ first element never takes 2^30 clocks. PEAK ignores `interleave` (the MCU never 
 - **Settings.** The arithmetic fields (offset, clamp, gain, GND) apply immediately (slow controls, docs/31 §6). The acquisition
   fields (interval, `interleave`, `peak`, `hires_log2`) pass two register stages and are applied when an element ends,
   also when the interval is 0 (so the former never sticks); no element mixes two settings, and the element's `fmt` tells the
-  recorder, which starts a record at its own boundary (docs/31 §6). The acquisition low-pass setting is not delayed to an element end:
+  recorder, which starts a record at its own boundary (docs/31 §6). The record start (`restart`, one clock) ends the element
+  being formed `RESTART_LOAD_CLOCKS` = 3 clocks later, so a new interval never waits for the end of an old one; the
+  element index goes on and a pair of packed SINGLE starts anew. The acquisition low-pass setting is not delayed to an element end:
   it takes `SETTLE_CLOCKS` = 44 clocks (low-pass 42 + sample register + `REC_D`) until no element holds an older setting.
 - **Ownership.** `gain_a` / `gain_b` and the other rows above belong to the front end (the gain is digital). The coupling
   field of `fe_ch1` / `fe_ch2` is shared with the front-end control block. The trigger's running mean is read from the

@@ -204,12 +204,17 @@ const SENTENCES = {
 };
 const PROOF_MISMATCH = (d) => `The loader's CRC-32 of the internal flash is ${hex8(d.detail)}, not the one of the stored backup: ` +
   "the backup is of another state of the unit, take a new one.";
+/* Detail 0 of BatteryLow: a conversion failed, or it gave 0 mV (ramloader/src/engine/mod.rs, battery_ok); neither says that the battery is empty. */
+const NO_BATTERY_READING = () => "The loader got no usable reading of the battery and refused to write flash: try again. If it refuses again, and only when no " +
+  "message says to leave the scope on, switch it off, check that the battery is in place, and start the loader again.";
 
+/* The sentence of a refusal; request kind 0 = refused before a request (planRestore of rl_restore.js). */
 function refusalSentence(reason, requestKind, detail) {
   const name = REASONS[reason];
   if (name === undefined) return `The loader refused the request for a reason this program does not know (code ${reason}).`;
   const cmd = KIND_NAMES[requestKind];
   const doing = cmd === undefined ? `request ${requestKind}` : DOING[cmd];
+  if (name === "BatteryLow" && detail === 0) return NO_BATTERY_READING();
   const text = name === "CrcMismatch" && cmd === "PROOF" ? PROOF_MISMATCH : SENTENCES[name];
   return text({doing, detail});
 }

@@ -60,6 +60,14 @@ lowpass.py	2 * MAX_LENGTH	MAX_LENGTH	short	settle
 # same in the low-pass bench
 lowpass.py	2 * MAX_LENGTH	MAX_LENGTH	lowpass	filter
 
+# the offset reaches the sum one register later than the sample path counts: written 1 clock before the count, its last filter tap is in the first checked beat
+frontend.py	offset = st[r_off]  	offset = Signal(signed(8), name=f"offset_late_{g}"); m.d.sync += offset.eq(st[r_off])  	short	settle
+
+# the restart does not end the element being formed: the new interval waits for the rest of the old one
+frontend.py	with m.If(restart_at[-2]):	with m.If(Const(0, 1)):	short	restart
+# the restart keeps the pair phase of packed SINGLE: the first new element comes after one interval
+frontend.py	with m.If(cut):  	with m.If(Const(0, 1)):  	short	restart
+
 # REC_D one too large (the bench takes it from the damaged package): the element no longer matches its raw beats
 frontend.py	REC_D = 1  	REC_D = 2  	short	raw.idx
 # packed SINGLE: the raw stream does not tell that group b is not recorded

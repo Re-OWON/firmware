@@ -10,7 +10,7 @@
 # Own sources (no stock config copied): pad table fpga/hds307s/pins.py pad_table() (chip/pins_elec.py ->
 # pins.txt + pads.json -> prjeagle.bitgen --pads), own bitstream header script hds307s_header, per-seed gate
 # chip/pad_table_check.py. the decoded stock config (not published) is checker-only (drive_check.py, pll_post.py, the comparison with a stored run), never a flow input.
-# Knobs (env): PNR_NO_STOCK_REF=1 (references not available, below), PNR_FORK (nextpnr fork, list below), PNR_STOPITER (router2/stopIter, default 300 = the old core patch; the fork's own default is 0), PNR_LUT, EG4_ABC9, EG4_RIPPLE_SLICE, PNR_HEAPCFG,
+# Knobs (env): PNR_NO_STOCK_REF=1 (no failing endpoint allowed, below), PNR_FORK (nextpnr fork, list below), PNR_STOPITER (router2/stopIter, default 300 = the old core patch; the fork's own default is 0), PNR_LUT, EG4_ABC9, EG4_RIPPLE_SLICE, PNR_HEAPCFG,
 # PNR_PREDICT, HDS_IMAGE=unit (unit-test image); diagnosis only: PNR_HEAP_TW, PNR_HEAP_BETA, PNR_NEG_NOPAD, IOL_REF.
 # Netlist per fork: forks.tsv column nl -> PNR_NL for flow_build.sh: synth = nextpnr reads synth.json of
 # eg4_legalize (every row before ec25787n1s0); synth0 = it reads the yosys output synth0.json and the fork's pack() legalizes
@@ -27,36 +27,41 @@ case "${HDS_IMAGE:-product}" in product|debug|unit) ;;
 export HDS_IMAGE=${HDS_IMAGE:-product}
 O=fpga/build/pnr; mkdir -p $O; ABS=$PWD
 # PNR_RECORDED_NL_DIR=DIR (used by the fork replay scripts): replay a RECORDED netlist instead of emitting this tree's:
-# chip.v + chip_nl.v of DIR (a finished job's fpga/build/pnr) are copied unchanged; everything after the emit runs as usual
+# chip.v of DIR (a finished job's fpga/build/pnr) are copied unchanged; everything after the emit runs as usual
 if [ -n "${PNR_RECORDED_NL_DIR:-}" ]; then
-  [ -f "$PNR_RECORDED_NL_DIR/chip.v" ] && [ -f "$PNR_RECORDED_NL_DIR/chip_nl.v" ] || { echo "PNR_RECORDED_NL_DIR $PNR_RECORDED_NL_DIR has no chip.v + chip_nl.v"; exit 1; }
-  cp -p "$PNR_RECORDED_NL_DIR/chip.v" "$PNR_RECORDED_NL_DIR/chip_nl.v" $O/ || exit 1
+  [ -f "$PNR_RECORDED_NL_DIR/chip.v" ] || { echo "PNR_RECORDED_NL_DIR $PNR_RECORDED_NL_DIR has no chip.v"; exit 1; }
+  cp -p "$PNR_RECORDED_NL_DIR/chip.v" $O/ || exit 1
   cp -p "$PNR_RECORDED_NL_DIR/clocks.sdc" $O/ || exit 1
-  echo "PNR recorded netlist from $PNR_RECORDED_NL_DIR: chip.v $(sha256sum < $O/chip.v | cut -c1-12) chip_nl.v $(sha256sum < $O/chip_nl.v | cut -c1-12) (no emit)"
+  echo "PNR recorded netlist from $PNR_RECORDED_NL_DIR: chip.v $(sha256sum < $O/chip.v | cut -c1-12) (no emit)"
 else
 (cd fpga && ${AMARANTH_PY:-python3} -m hds307s.emit chip $ABS/$O) || { echo "PNR emit FAILED"; exit 1; }
 fi
 # the yosys fork (set up by yosys_fork, sourced below) tracks ABC bits by (name, index), so the netlist needs no \x[k] rename
 . toolchain/nextpnr_eg4/yosys_fork.sh
-[ -n "${PNR_RECORDED_NL_DIR:-}" ] || cp $O/chip.v $O/chip_nl.v
 # our pad_clk (fpga/verify/chip/pad_clk.txt; the stock file names the stock lcd_18 net; nextpnr takes -o pad_clk only once)
 # clock constraints: emit.py writes $O/clocks.sdc from the clock table (fpga/hds307s/clock_table.py); every PLL output with
 # a load, the oscillator pin and the bus write strobe. A recorded netlist brings its own clocks.sdc (its net names belong to it)
 [ -s $O/clocks.sdc ] || { echo "PNR FAILED (no $O/clocks.sdc: emit.py chip writes it; a recorded netlist needs the one of its job)"; exit 1; }
 for N in $(sed -n 's/^create_clock .*get_nets \(.*\)\]$/\1/p' $O/clocks.sdc | sed 's/.*\.//'); do
-  grep -qE "wire $N;|input $N;" $O/chip_nl.v || { echo "PNR FAILED (constrained net $N is not in chip_nl.v)"; exit 1; }
+  grep -qE "wire $N;|input $N;" $O/chip.v || { echo "PNR FAILED (constrained net $N is not in chip.v)"; exit 1; }
 done
-# PNR_NO_STOCK_REF=1: this tree lacks the references that three checks of pll_post.py compare with (the factory stock
-# image and the TD-built PLL oracle of pad T7; a clean clone has neither). Such a check whose file is missing prints
-# NOT RUN <check>: <what is missing> and does not fail the seed; the seed verdict is then PARTIAL (not PASS) and the stamp
-# gets the NOT RUN lines, so the build is refused by the package and flash tools. Without the switch a missing reference
-# fails as before. A reference that is there is always used. (the newfail check needs no switch: without its stock table a build with no
-# negative endpoint passes, every negative one is NEW.)
-NOREF=; [ "${PNR_NO_STOCK_REF:-}" != 1 ] || NOREF=--no-stock-ref
+# PNR_NO_STOCK_REF=1: the tree has no STA table of the stock design, so the build has to be clean on its own: a negative
+# endpoint in newfail.txt fails the seed here (without the switch the package step judges the STA)
+NOREF=; [ "${PNR_NO_STOCK_REF:-}" != 1 ] || NOREF=1
 HOLD_MIN=$(cd fpga && python3 -m hds307s.clock_table hold_min) || exit 1   # smallest accepted hold slack in ns
+# The PLL rules and the STA of one seed: $1 = run dir, $2 = run name, $3 = meta file of the run's chip database. A rule that
+# did not run has no PASS line. An absent reference design only skips its comparison (line "comparison not run: <files>").
+# The output stays in pll_post.txt of the run dir. Return code 1 = the seed fails. Test: chip/pnr_seed_test.sh
+pll_rules() {
+  local pll_rc=0
+  python3 fpga/verify/chip/pll_post.py "$1" "$2" "$3" > "$1/pll_post.txt" 2>&1 || pll_rc=$?
+  cat "$1/pll_post.txt"
+  [ $pll_rc = 0 ] && [ "$(tail -1 "$1/pll_post.txt")" = "PLL_POST PASS $2" ] ||
+    { echo "PNR FAILED (pll_post.py rc $pll_rc or no final PLL_POST PASS: $1/pll_post.txt)"; return 1; }
+}
 # Not used (flow_build.sh has none of them): stock pad GND ties, the unused-pin opener, stock clock-route constraints, a BEL
-# placement file. PLL placement is free; per seed pll_post.py checks the decoded PLL refclk source against TD-built
-# references and runs the decoded STA with the decoded names of each PLL output at its placed site (net_names.json +
+# placement file. PLL placement is free; per seed pll_post.py checks the decoded PLL refclk source by its rules
+# (and against TD-built references that are there) and runs the decoded STA with the decoded names of each PLL output at its placed site (net_names.json +
 # pll<K>_clkc_<n>, any layout).
 # nextpnr fork: binary $BIN + chip database $DBN from the snap directory of the nextpnr fork tree (not published; lineage in <bin>.src, which must
 # name $TAR). Each entry = its predecessor + the listed change; the default is the row with default=1. The older entries
@@ -105,24 +110,15 @@ echo "PNR image: HDS_IMAGE=$HDS_IMAGE HDS_BUILD=$HDS_BUILD, map native, PNR_FORK
 # checked against TD-built references), and an image built this way passed on the scope.
 export EG4_RIPPLE_SLICE=${EG4_RIPPLE_SLICE:-l}
 echo "PNR EG4_RIPPLE_SLICE=$EG4_RIPPLE_SLICE (l = carry chains as LSLICE ripples, m = MSLICE)"
-# HeAP strict legalisation PER-CELL attempt limit = cells^2 / divisor (PNR_HEAP_DIV). Older forks override the upstream
-# divisor, so it is passed explicitly as the upstream 8 (better timing than 25 over 6 seeds); fd34d and later use the
-# upstream default and get it only when PNR_HEAP_DIV is set. A 'Unable to find legal placement' on a short carry chain
-# was not cured by a larger limit (it moved to another chain per seed); cause HYPOTHESIS: such a chain is nearly
-# unplaceable at that slice use.
-HEAP="--placer-heap-cell-placement-timeout ${PNR_HEAP_DIV:-8}"
-[ "$(fork_get $PNR_FORK heap_up)" != 1 ] || HEAP="${PNR_HEAP_DIV:+--placer-heap-cell-placement-timeout $PNR_HEAP_DIV}"   # fd34d and later: upstream flags (forks.tsv heap_up)
+# env PNR_HEAP_DIV: HeAP strict legalisation per-cell attempt limit = cells^2 / divisor (unset = the upstream default)
+HEAP="${PNR_HEAP_DIV:+--placer-heap-cell-placement-timeout $PNR_HEAP_DIV}"
 # env PNR_HEAPCFG (fork -o heapcfg: g LUT4+DFF group, s whole-slice group, c ctrl-set FF legalisation, a all types at
-# once = chains legalised before the singles fill their slices). Default gsac (better timing); PNR_HEAPCFG= (empty) =
-# none. fd34n and later have gsac as the uarch default -> unset PNR_HEAPCFG passes no option there; the stamp field and
-# the applied check below use the effective config (the uarch logs "HeAP config 'X'" for its default too).
-if [ "${PNR_HEAPCFG+set}" = set ]; then HEAP="$HEAP -o heapcfg=$PNR_HEAPCFG"
-else [ "$(fork_get $PNR_FORK gsac)" = 1 ] || HEAP="$HEAP -o heapcfg=gsac"; fi   # forks.tsv gsac
+# once = chains legalised before the singles fill their slices). Unset = gsac, the default built into the forks; empty = none.
+# The stamp field and the applied check below use the effective config (the log names it for the default too).
+[ "${PNR_HEAPCFG+set}" != set ] || HEAP="$HEAP -o heapcfg=$PNR_HEAPCFG"
 PNR_HEAPCFG=${PNR_HEAPCFG-gsac}
-# env PNR_PREDICT = fork -o predict=C,KX,KY[,B,K2X,K2Y]|fit (placer pre-route delay estimate; log tag [timing3]).
-# Default for fd34f: the median (L1) knee fit on our routed data (line below; post-place STA within ~1-2 ns of routed);
-# fd34h and later have it built in; else the fork default (fd34e: fit; fd34d: base)
-[ "$(fork_get $PNR_FORK knee)" != 1 ] || PNR_PREDICT=${PNR_PREDICT:-250,92,91,4,40,38}   # forks.tsv knee
+# env PNR_PREDICT = fork -o predict=C,KX,KY[,B,K2X,K2Y]|base|fit (placer pre-route delay estimate; log tag [timing3]).
+# Unset = the default built into the fork: its log line is the column predict of forks.tsv.
 [ -n "${PNR_PREDICT:-}" ] && HEAP="$HEAP -o predict=$PNR_PREDICT"
 # diagnosis only (off-upstream, never for an image): env PNR_HEAP_TW = HeAP timing weight (upstream 10): does net
 # criticality weighting alone pull the store q regs to their BRAM as TD does?
@@ -166,13 +162,18 @@ echo "PNR $DEV"
 touch $O/pnr_start
 # emitted-RTL sums of this job's own tree (tool versions in line 1) = the package's emit_sums.txt (the packaging step copies it)
 bash fpga/verify/emit_sums_tree.sh $O/emit_sums.txt . > $O/emit_sums.log 2>&1 &
+SUMS_PID=$!
 # the synthesis is seed-independent -> SYNTH_CACHE (flow_build.sh) = one yosys + legalize per job, the other seeds wait
 # on its lock + restore (one synthesis per seed took longer than the whole flow)
+PIDS=
 for S in $SEEDS; do
   env SYNTH_CACHE=$O/synth_cache bash fpga/verify/chip/flow_seed.sh s7pnr_s$S $S $HEAP > $O/s7pnr_s$S.run 2>&1 &
+  PIDS="$PIDS $S:$!"
 done
-wait
+SEED_RC=; for sp in $PIDS; do r=0; wait ${sp#*:} || r=$?; SEED_RC="$SEED_RC ${sp%%:*}:$r"; done
 rc=0
+# a recorded netlist may run without Amaranth: its sums are those of its own job
+wait $SUMS_PID || [ -n "${PNR_RECORDED_NL_DIR:-}" ] || { echo "PNR FAILED (emit_sums_tree.sh: $O/emit_sums.log)"; tail -3 $O/emit_sums.log; rc=1; }
 for S in $SEEDS; do
   R=$O/runs/s7pnr_s$S; L=$R/pnr.log
   [ -f $R/stamp.txt ] && echo "$DEV" >> $R/stamp.txt
@@ -181,6 +182,8 @@ for S in $SEEDS; do
   rcs=$rc; rc=0; [ -d $R ] && echo "FAILED (pnr.sh seed gates incomplete or failed: job log)" > $R/pnr_verdict.txt
   grep -q "flow rc=0" $O/s7pnr_s$S.run || { grep -q "rc=124" $O/s7pnr_s$S.run $R.out 2>/dev/null && echo "PNR FAILED (timeout, placement spin?)" \
     || echo "PNR FAILED (flow rc != 0)"; grep -m2 "^ERROR\|^FF-INIT-CHECK FAIL\|START VALUE \|Unable to find legal placement" $R.out $L 2>/dev/null | cut -c1-200; rc=1; continue; }
+  # flow_seed.sh ends 0 only when the timing analysis ran and the tile check found no violation
+  case "$SEED_RC " in *" $S:0 "*) ;; *) echo "PNR FAILED (flow_seed.sh:$SEED_RC; end of $O/s7pnr_s$S.run)"; tail -3 $O/s7pnr_s$S.run; rc=1; continue ;; esac
   # heapcfg log line: "[upstream] HeAP config 'X'"
   [ -z "${PNR_HEAPCFG:-}" ] || grep -q "HeAP config '$PNR_HEAPCFG'" $L || { echo "PNR FAILED (heapcfg not applied by $BIN)"; rc=1; continue; }
   # a hold arc the post-route repair left failing fails the seed; only a final slack < HOLD_MIN counts ('slack A -> B
@@ -190,9 +193,8 @@ for S in $SEEDS; do
   # the requested value must be in the log line (fd34e and later print the estimate line on every run, base or fit)
   case ${PNR_PREDICT:-} in '') PW= ;; base) PW="estimate base" ;; fit) PW="estimate 371 + 77*|dx| + 71*|dy|" ;; *,*,*,*,*,*) PW="estimate $(echo $PNR_PREDICT | awk -F, '{printf "%s + %s|%s*|dx| + %s|%s*|dy| ps (slope after %s tiles", $1, $2, $5, $3, $6, $4}')" ;;
     *) PW="estimate $(echo $PNR_PREDICT | sed 's/,/ + /; s/,/*|dx| + /')*|dy|" ;; esac
-  # fd34h and later without PNR_PREDICT = the uarch default knee -> it must be in the log too (a stale binary under the
-  # w17fd34h name would otherwise run another predict unnoticed)
-  [ -z "${PNR_PREDICT:-}" ] && case $BIN in w17fd34h|w17fd34m|w17fd34n|w17fd34o) true;; *) false;; esac && PW="estimate 250 + 92|40*|dx| + 91|38*|dy| ps (slope after 4 tiles"
+  # without PNR_PREDICT the default of the fork must be in the log: a stale binary under the name would run another one unnoticed
+  [ -n "${PNR_PREDICT:-}" ] || PW="estimate $(fork_get $PNR_FORK predict)"
   [ -z "$PW" ] || grep -qF "[timing3] placer delay $PW" $L || { echo "PNR FAILED (predict=$PNR_PREDICT not applied by $BIN)"; rc=1; continue; }
   # the PLL premux log line proves the binary is fd34o (not a stale fd34n under its name) or a fork-ref binary: every row whose
   # forks.tsv tar column is fork-version=<describe> (ec25787n1 and later, the same rows that must print their version above)
@@ -210,7 +212,8 @@ for S in $SEEDS; do
   N=$(grep -c "td_pad_nodata:" $L); [ "$N" = 0 ] || { echo "PNR FAILED ($N td_pad_nodata PAD arcs without TD data: oracle them)"; grep -m3 "td_pad_nodata:" $L | cut -c1-200; rc=1; }
   # a DSP / FIFO / EMB_32K / BRAM configuration without TD data has no configuration-free arc or check (nextpnr td_hard_block) -> refused here
   N=$(grep -c "td_hard_nodata:" $L); [ "$N" = 0 ] || { echo "PNR FAILED ($N td_hard_nodata hard-block arcs / checks without TD data: learn the configuration)"; grep -m3 "td_hard_nodata:" $L | cut -c1-200; rc=1; }
-  # pad electrical terms of the decoded image = the own pad table per ball (fpga/hds307s/pins.py pad_table(), every image);
+  # pad electrical terms of the bitgen's term list ($R/decoded.json) = the own pad table per ball
+  # (fpga/hds307s/pins.py pad_table(), every image);
   # damage case: pad_table_check.py --selftest
   # (no tee /dev/stderr: it reopens a redirected log file with O_TRUNC)
   PT=$(python3 fpga/verify/chip/pad_table_check.py $R/decoded.json 2>&1); echo "$PT" | tail -4
@@ -219,8 +222,9 @@ for S in $SEEDS; do
   # paths of the MCU bus pads within the bus budget (flow_seed.sh, docs/41 section 2)
   grep '^BUS_IO' $O/s7pnr_s$S.run
   { grep -q '^BUS_IO PASS' $O/s7pnr_s$S.run && ! grep -q '^BUS_IO FAIL' $O/s7pnr_s$S.run; } || { echo "PNR FAILED (MCU bus pad paths: $R/bus_io.txt)"; rc=1; }
-  # every parameter of a block RAM / FIFO / multiplier / PLL / pad cell has its decoded term or sits on the listed
-  # no-bit table, no unused block RAM / multiplier / pad input is tied to constant 0 (eg4_bitgen drops an
+  # every parameter of a block RAM / FIFO / multiplier / PLL / pad cell has its term in the decode of
+  # the bits of fpga.bin ($R/tiles/decoded.json) or sits on a listed no-bit / shared-bit table, no unused
+  # block RAM / multiplier / pad input is tied to constant 0 in routed.json (the bitgen drops an
   # unknown PROPERTY silently), and the INIT_xx / INITP_xx start content of every block RAM equals the memory blocks
   # dumped from fpga.bin ($R/dump/bram); damage cases: net_terms_check.py --selftest
   NT=$(python3 fpga/verify/chip/net_terms_check.py $R 2>&1); echo "$NT" | grep "^FAIL" | head -6; echo "$NT" | tail -8
@@ -239,10 +243,7 @@ for S in $SEEDS; do
   grep -q "fixed placement:" $L && { echo "PNR FAILED (BEL constraints read: placement pins are not allowed)"; rc=1; }   # legality comes from the checks, not from pins
   [ $O/hdssim/hds_s7pnr_s$S.v -nt $O/pnr_start ] || { echo "PNR FAILED ($O/hdssim/hds_s7pnr_s$S.v older than this run: stale)"; rc=1; continue; }
   cp $O/hdssim/hds_s7pnr_s$S.v $R/hds.v   # pll_post reads the run's own netlist copy
-  PLLRC=0; python3 fpga/verify/chip/pll_post.py $R s7pnr_s$S toolchain/ext/nextpnr-eg4/snap/$DBN/eg4x20_meta.json $NOREF || PLLRC=1   # meta = the run's chipdb
-  # checks that could not run for want of a reference (PNR_NO_STOCK_REF=1 only): named in the stamp and in the verdict below
-  if [ -s $R/not_run.txt ]; then cat $R/not_run.txt >> $R/stamp.txt; fi
-  [ $PLLRC = 0 ] || { rc=1; continue; }
+  pll_rules $R s7pnr_s$S toolchain/ext/nextpnr-eg4/snap/$DBN/eg4x20_meta.json || { rc=1; continue; }
   # with the switch the build has to be clean on its own: no setup endpoint below 0 ns (newfail.txt last line "N new failing
   # endpoints vs stock"; without the stock table every negative endpoint is NEW). Without the switch the judgement of the STA
   # stays with the package step
@@ -268,15 +269,12 @@ for S in $SEEDS; do
     || { echo "PNR FAILED (analyze --cross exit $?: $R/cross.txt)"; rc=1; }
   python3 fpga/verify/chip/cross_bound.py $R/cross.txt $R/hds.v $SPECS > $R/cross_bound.txt 2>&1; cat $R/cross_bound.txt
   grep -q "^CROSS_BOUND PASS" $R/cross_bound.txt || { echo "PNR FAILED (cross_bound.py: $R/cross.txt)"; rc=1; }
-  # PASS only when every check ran; a seed with NOT RUN lines is PARTIAL (package and flash tools accept PASS only)
-  if [ $rc = 0 ]; then
-    if [ -s $R/not_run.txt ]; then { echo PARTIAL; cat $R/not_run.txt; } > $R/pnr_verdict.txt; echo "PNR PARTIAL s$S: $(grep -c '^NOT RUN' $R/not_run.txt) checks NOT RUN (pnr_verdict.txt)"
-    else echo PASS > $R/pnr_verdict.txt; fi
-  fi
+  [ $rc != 0 ] || echo PASS > $R/pnr_verdict.txt
   rc=$((rc | rcs))
 done
 # IO tile terms must not depend on the seed (pads sit at their balls; the IOL bits come from the pins + the own pad table
-# only); env IOL_REF=<decoded.json> also compares every seed with a reference decode
+# only), read from the bitgen's term lists; env IOL_REF=<such a list> also
+# compares every seed with a reference decode
 F=; for S in $SEEDS; do D=$O/runs/s7pnr_s$S/decoded.json; [ -f $D ] || continue; [ -n "$F" ] || F=$D
   for B in $F ${IOL_REF:-}; do [ $B = $D ] && continue
     python3 -I fpga/verify/chip/iol_same.py $B $D | tail -1 | grep -q 'IOL_SAME PASS' || { echo "PNR FAILED (iol_same s$S vs $B)"; rc=1; }

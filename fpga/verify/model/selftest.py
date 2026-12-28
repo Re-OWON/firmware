@@ -266,15 +266,15 @@ class RequestOneClockLate(Recorder):
     """an operation is chosen from the request lines of the clock before"""
     def __init__(self, *args):
         super().__init__(*args)
-        self.lines = self.lines_before = [(False, NEXT, 0)] * 2
+        self.lines = self.lines_before = [(False, NEXT)] * 2
 
     def _manage(self, s, drop):
-        self.lines_before, self.lines = self.lines, [(p.want, p.kind, p.sel) for p in self.ports]
+        self.lines_before, self.lines = self.lines, [(p.want, p.kind) for p in self.ports]
         return super()._manage(s, drop)
 
     def _wants(self, r):
-        want, kind, sel = self.lines_before[r]
-        return (kind, sel) if want and not self.owned[r] else None
+        want, kind = self.lines_before[r]
+        return kind if want and not self.owned[r] else None
 
 
 class PeakLanesMixed(HostReader):

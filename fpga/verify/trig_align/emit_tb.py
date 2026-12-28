@@ -44,6 +44,8 @@ class TrigAlign(wiring.Component):
         return m
 
 
+if len(sys.argv) != 2:
+    sys.exit("usage: %s OUTDIR" % sys.argv[0])
 out = sys.argv[1]
 os.makedirs(out, exist_ok=True)
 with open(os.path.join(out, "trig_align.v"), "w") as f:

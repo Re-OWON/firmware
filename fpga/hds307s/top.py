@@ -54,11 +54,6 @@ class ImageSpec:
         if self.kind not in regmap_v3.IMAGE_KINDS:
             raise ValueError("ImageSpec kind %r: not one of %s" % (self.kind, ", ".join(regmap_v3.IMAGE_KINDS)))
 
-    @property
-    def unit(self):
-        """the unit image: the chip has the unit test bank with its delay measurement"""
-        return self.kind == "unit"
-
 
 class Top(wiring.Component):
     # both readers fetch groups of 4 words: address bits 1:0 = 0
@@ -118,11 +113,10 @@ class Top(wiring.Component):
             holds(released)
             return ResetInserter({"core": ~released})(blk)
 
-        args = {name: {} for name in BLOCKS}
         # block_order: the blocks, then the pad layer pads.py + clocks.py ("top" in the register
         # table)
-        args["facade"] = {"kind": self.spec.kind, "build": self.spec.build, "block_order": (*BLOCKS, "top")}
-        self.blocks = {name: cls(**args[name]) for name, cls in BLOCKS.items()}
+        facade_args = {"kind": self.spec.kind, "build": self.spec.build, "block_order": (*BLOCKS, "top")}
+        self.blocks = {name: cls(**facade_args) if cls is Facade else cls() for name, cls in BLOCKS.items()}
         b = SimpleNamespace(**self.blocks)
         for name, blk in self.blocks.items():
             m.submodules[name] = core(name, blk)
@@ -174,6 +168,7 @@ class Top(wiring.Component):
         recorder_settings, recorder_status = b.facade.recorder_settings, b.facade.recorder_status
         m.d.comb += [
             b.recorder.restart.eq(b.facade.cmd.record_start),
+            b.frontend.restart.eq(b.facade.cmd.record_start),
             b.recorder.run.eq(recorder_settings.run), b.recorder.stop_req.eq(recorder_settings.stop_req),
             b.recorder.mode.n.eq(recorder_settings.n), b.recorder.mode.sequence.eq(recorder_settings.sequence),
             b.recorder.mode.roll.eq(recorder_settings.roll),
@@ -187,7 +182,7 @@ class Top(wiring.Component):
         connect(m, b.facade.wstream, b.compose.wstream)  # overlay, spans, palette
         connect(m, b.facade.wstream, b.gen.wstream)      # generator table
         connect(m, b.readout.fifo, b.facade.record_fifo)
-        connect(m, b.compose.shot, b.facade.shot)
+        connect(m, b.compose.shot_fifo, b.facade.shot_fifo)
 
         # to the pad layer (chip.py)
         m.d.comb += [self.cmd.eq(b.facade.cmd), self.top_settings.eq(b.facade.top_settings)]

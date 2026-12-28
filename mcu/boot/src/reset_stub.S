@@ -1,15 +1,10 @@
-@ Reset stub of the own bootloader: the first code after a reset (vector[1] = reset_hold, linked first in the image).
-@ Own source; no address of any other bootloader. Runs at IRC8M 8 MHz, before the clock set-up, with no stack and no RAM.
-@ (1) PA1 power hold, before anything else.
-@ (2) Failsafe (asked for by the user): Save (PC13 to GND, low = pressed) held at power-on pulls PB14 (= flash SO, which the FPGA
-@     reads in its configuration) low once, GLITCH_AT cycles after sample 0 of SysTick = 385 ms. That corrupts the read of
-@     FPGA image slot A, the FPGA drops it and loads slot B. Then boot_start.
-@ Save not held: PC13 is read (about 75 us pull-up settle), nothing else is written but the power hold and what is put back
-@ at once (RCU_APB2EN, GPIOC CTL1 and OCTL). No backup register, no wait.
-@ Save held: RCU_APB2EN (PBEN), SysTick CSR/RVR/CVR and PB14 (GPIOB CTL1, OCTL) are written and put back as found; PRIMASK is
-@ masked for the pulse only and put back as found. The wait is bounded: SysTick counts down from 0x00FFFFFF (2.1 s), the
-@ count since sample 0 reaches GLITCH_AT (< 2.1 s) before it wraps; if the counter does not leave 0 within 8 reads
-@ (SysTick not running) there is no wait and no pulse.
+@ The first code after a reset (vector[1] = reset_hold): IRC8M 8 MHz, no stack, no RAM.
+@ (1) PA1 holds the power on, before anything else.
+@ (2) Save (PC13, low = pressed) held at power-on: PB14 (flash SO, read by the FPGA) is pulled low
+@     once at GLITCH_AT, so the FPGA drops its image slot A and loads slot B.
+@ Save not held: only PC13 is read, after a pull-up settle of about 75 us.
+@ RCU_APB2EN, GPIOB, GPIOC, SysTick and PRIMASK are put back as found. The wait of (2) is bounded:
+@ GLITCH_AT lies below one SysTick turn (0x00FFFFFF, 2.1 s); a dead SysTick means no pulse.
     .syntax unified
     .thumb
     .section .text,"ax"
@@ -19,7 +14,7 @@
     .equ GPIOB_BASE,   0x40010C00      @ +0x04 CTL1 (PB14 = bits 27:24), +0x0C OCTL, +0x10 BOP, +0x14 BC
     .equ GPIOC_BASE,   0x40011000      @ +0x04 CTL1 (PC13 = bits 23:20), +0x08 ISTAT, +0x0C OCTL
     .equ SYST_CSR,     0xE000E010      @ +0x04 RVR, +0x08 CVR
-    .equ GLITCH_AT,    3080000         @ 385 ms at 8 MHz after sample 0: middle of slot A's frame block (A's read ends 884.9 ms)
+    .equ GLITCH_AT,    3080000         @ cycles after sample 0, 385 ms: the FPGA is reading slot A
     .equ GLITCH_HALF,  14              @ NOPs per pulse half: ~16 cycles = 2 us at 8 MHz (low half, then high half)
     .equ PIN_SAVE,     0x2000          @ PC13
     .equ PIN_MISO,     0x4000          @ PB14

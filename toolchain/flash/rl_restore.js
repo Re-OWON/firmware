@@ -3,7 +3,7 @@
    install, what is refused before the first of them, and what a stop or a fault leaves. Loaded after rl_session.js, in the same two ways. */
 const RLRestore = ((wire, core) => {
 const {REASONS, crc32, hex8, view, Failure, Refused} = wire;
-const {AREA_LABEL, RAM, wholeBackup, verifyBackup} = core;
+const {AREA_LABEL, RAM, FPGA_HEADER_BYTES, UNKNOWN_FLASH, isOwnFpgaImage, unfinishedAreas, wholeBackup, verifyBackup} = core;
 
 const ORIGINAL_FLAG = 2;                                  // ramloader/src/protocol/request.rs ORIGINAL: on every CHECK and WRITE piece
 /* Offsets in internal.bin. codeBytes, codeCrc: ramloader/src/formats.rs ORIGINAL_CODE_BYTES, ORIGINAL_CODE_CRC; appAt: app_start.rs
@@ -44,6 +44,12 @@ function streamsOf(original, hello) {
   return ORDER.map((area) => ({area, ...all[area]}));
 }
 
+// The first 8 bytes of `vectors` are the stack pointer and the reset vector of an app of `length` bytes at the address `base`.
+function startsApp(vectors, base, length) {
+  const [stack, start] = [view(vectors).getUint32(0, true), view(vectors).getUint32(4, true)];
+  return stack > RAM.start && stack <= RAM.end && start % 2 === 1 && start >= base + 8 && start < base + length;
+}
+
 /* Both backups against the unit that answers, the app of the original one against its place, the battery, then the present backup as
    proof to the loader. Nothing is written here; the answer is the plan of `restore`. `newBackup`: what to do when the present backup is
    not the unit's, without its full stop. */
@@ -52,12 +58,9 @@ async function planRestore(session, original, originalWhere, now, nowWhere, newB
   await verifyBackup(original, hello, originalWhere);
   const proof = await verifyBackup(now, hello, nowWhere);
   const streams = streamsOf(original, hello), app = streams.find((stream) => stream.area === "app"), base = hello.row("app").start + app.start;
-  const [stack, start] = [view(app.data).getUint32(0, true), view(app.data).getUint32(4, true)];
-  if (!(stack > RAM.start && stack <= RAM.end && start % 2 === 1 && start >= base + 8 && start < base + app.data.length)) {
-    throw new Failure(NOT_ORIGINAL(originalWhere, `no app begins at 0x${hex8(base).toUpperCase()}`));
-  }
+  if (!startsApp(app.data, base, app.data.length)) throw new Failure(NOT_ORIGINAL(originalWhere, `no app begins at 0x${hex8(base).toUpperCase()}`));
   const {batteryMv} = await session.status();
-  if (batteryMv < BATTERY_FLOOR_MV) throw new Failure(wire.refusalSentence(REASONS_BY_NAME.BatteryLow, 0, 0));
+  if (batteryMv < BATTERY_FLOOR_MV) throw new Failure(wire.refusalSentence(REASONS_BY_NAME.BatteryLow, 0, batteryMv));
   await session.link.requirePinnedImage();
   try { await session.prove(proof); } catch (err) {
     if (err instanceof Refused && REASONS[err.reason] === "CrcMismatch") throw new Failure(NOT_PRESENT(nowWhere, newBackup));
@@ -125,6 +128,56 @@ class RestoreLog {
   fault(message) { return this.begun ? `${message} ${this.state()}` : message; }
 }
 
-return {ORIGINAL_FLAG, ORIGINAL, BATTERY_FLOOR_MV, ORDER, checkFiles, streamsOf, planRestore, restore, RestoreLog};
+/* What each of the three parts holds, judged from the flash as it is and from no earlier run: {fpga_a, app, boot}, each "ours", "original"
+   or "none" (erased, half written, anything else), boot also "unknown" (a bootloader the loader does not know). The loader writes the bytes
+   that are judged here last (ramloader/README.md "Way back", column "written last"), so a part that shows them is whole.
+   `read`: layout = Session.layout(); unfinished = the area names of a STATUS; bootCodeCrc = the CRC-32 of the first ORIGINAL.codeBytes of
+   the internal flash; ownApp = Session.holdsApp(); appVectors = the 8 bytes at ORIGINAL.appAt; appBase = the address of those;
+   slotHead = the first FPGA_HEADER_BYTES of FPGA slot A. */
+function unitState({layout, unfinished, bootCodeCrc, ownApp, appVectors, appBase, slotHead}) {
+  const open = (area, held) => unfinished.includes(area) ? "none" : held;
+  const boot = bootCodeCrc === ORIGINAL.codeCrc ? "original" : layout === "ours" ? "ours" : layout === "unknown" ? "unknown" : "none";
+  const app = ownApp ? "ours" : startsApp(appVectors, appBase, ORIGINAL.recordAt - ORIGINAL.appAt) ? "original" : "none";
+  const slot = isOwnFpgaImage(slotHead) ? "ours" : slotHead.every((byte) => byte === 0xFF) ? "none" : "original";
+  return {fpga_a: open("fpga_a", slot), app: open("app", app), boot: open("boot", boot)};
+}
+
+// "ours" or "original" when all three parts are of that firmware, else null.
+function wholeFirmware(state) {
+  return ORDER.every((area) => state[area] === state.boot) && ["ours", "original"].includes(state.boot) ? state.boot : null;
+}
+
+/* The state of `unitState` in one text: what is in the flash, whether the scope may be switched off, what it starts then, what to run.
+   `again`: the clause that says how to go on; it begins "take a new backup into another folder". */
+function stateSentence(state, again) {
+  const whole = wholeFirmware(state), labels = (held) => ORDER.filter((area) => state[area] === held).map((area) => AREA_LABEL[area]).join(" and ");
+  if (state.boot === "unknown") return UNKNOWN_FLASH;
+  if (whole === "original") return `All three parts of the original firmware are in the flash. ${SWITCH}`;
+  if (whole === "ours") {
+    return "Nothing of the original firmware is in the flash; the scope may be switched off (it then starts our firmware). To restore, " +
+      `${again.replace("a new backup into another folder", "a backup")}.`;
+  }
+  const holds = `With ${labels("original") || "nothing"} of the original firmware in the flash${labels("none") && `, ${labels("none")} unfinished`}`;
+  if (state.boot !== "ours") return `${holds}: do not switch the scope off, it may not start again; leave it on USB power, ${again}.`;
+  const starts = state.app !== "ours" ? "our bootloader, which finds no app and waits in rescue mode"
+    : state.fpga_a === "none" ? "our firmware, without an image in FPGA slot A"
+    : "our firmware, with the image of the original firmware in FPGA slot A";
+  return `${holds}: the scope may be switched off (it then starts ${starts}), but it is not restored yet; ${again}.`;
+}
+
+/* The state of the unit that answers `session`, read now: {fpga_a, app, boot, sentence}. It sends STATUS, CRC and READ only, so it needs
+   no proof and writes nothing; a link that is down throws, and then nothing is known before the loader answers again. */
+async function readUnitState(session, again) {
+  const hello = session.hello, appBase = hello.row("internal").start + ORIGINAL.appAt;
+  const state = unitState({
+    layout: session.layout(), unfinished: unfinishedAreas((await session.status()).unfinished),
+    bootCodeCrc: await session.crc("internal", 0, ORIGINAL.codeBytes), ownApp: await session.holdsApp(),
+    appVectors: await session.read("internal", ORIGINAL.appAt, 8), appBase, slotHead: await session.read("fpga_a", 0, FPGA_HEADER_BYTES),
+  });
+  return {...state, sentence: stateSentence(state, again)};
+}
+
+return {ORIGINAL_FLAG, ORIGINAL, BATTERY_FLOOR_MV, ORDER, checkFiles, streamsOf, planRestore, restore, RestoreLog, toolAgain, unitState,
+  wholeFirmware, stateSentence, readUnitState};
 })(typeof module === "object" ? require("./rl_wire.js") : RLWire, typeof module === "object" ? require("./rl_session.js") : RLSession);
 if (typeof module === "object") module.exports = RLRestore;

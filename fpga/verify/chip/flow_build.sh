@@ -1,7 +1,7 @@
 #!/bin/bash
 . toolchain/heavy_guard.sh   # heavy-job guard (one implementation)
 # Build of one place-and-route seed (cwd = the tree root; called by chip/flow_seed.sh, not by hand):
-#   chip_nl.v -> yosys (eg4_synthopt, abc LUT sizes PNR_LUT) -> eg4_legalize -> nextpnr (free placement:
+#   chip.v -> yosys (eg4_synthopt, abc LUT sizes PNR_LUT) -> eg4_legalize -> nextpnr (free placement:
 #   pads by the pin list pins.csv only, no BEL file) -> prjeagle.bitgen -> decode -> hdssim netlist fpga/build/pnr/hdssim/hds_NAME.v
 #   flow_build.sh NETLIST.v OUTDIR NAME
 # Own sources: pad keys = fpga/hds307s/pins.py pad_table() via chip/pins_elec.py (pins.txt + pads.json for

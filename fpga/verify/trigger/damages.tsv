@@ -79,11 +79,11 @@ trigger.py	sample >= hi	sample > hi	ref	group 1
 # lane: always 0
 trigger.py	self.trig.lane.eq(real & (lane | second))	self.trig.lane.eq(0)	ref	group 2
 # packed SINGLE: the second slot is group b, which is not recorded
-trigger.py	Mux(beat.single, ~beat.packed, source)	Mux(beat.single, 1, source)	block_short	packed
+trigger.py	Mux(beat.single, ~beat.packed, source)	Mux(beat.single, 1, source)	block_short	packed ofs_b
 # packed SINGLE: the lane does not name the interval of the event
-trigger.py	self.trig.lane.eq(real & (lane | second))	self.trig.lane.eq(real & lane)	block_short	packed
+trigger.py	self.trig.lane.eq(real & (lane | second))	self.trig.lane.eq(real & lane)	block_short	packed ofs_b
 # packed SINGLE: the interval is that of the beat after the event's
-trigger.py	self.raw.beat.second, self.LATENCY - 1,	self.raw.beat.second, self.LATENCY - 2,	block_short	packed
+trigger.py	self.raw.beat.second, self.LATENCY - 1,	self.raw.beat.second, self.LATENCY - 2,	block_short	packed ofs_b
 # lane: the window type always names slot 0
 trigger.py	lane.eq(hits[1] & ~hits[0])	lane.eq(hits[1] & ~hits[0] & ~is_window)	ref	group 2
 # slope: the time runs from the first leaving of idle, a return to idle does not start it again
@@ -153,9 +153,9 @@ trigger.py	auto.eq(st.trig_sweep == TrigSweep.AUTO)	auto.eq(~st.trig_sweep[0])	b
 # relative levels: the clock line of the serial types gets the mean of the data channel
 trigger.py	self._thresholds(m, "clock", ~source, mean)	self._thresholds(m, "clock", ~source, {"a": mean["b"], "b": mean["a"]})	block_short	relative serial
 # serial, SPI: a pause is taken at more than 2 clock periods
-trigser.py	PAUSE_SHIFT = 2 	PAUSE_SHIFT = 1 	spi_short	SPI unexpected hit
+trigser.py	PAUSE_SHIFT = 2	PAUSE_SHIFT = 1	spi_short	SPI unexpected hit
 # serial, SPI: a pause is taken at more than 8 clock periods
-trigser.py	PAUSE_SHIFT = 2 	PAUSE_SHIFT = 3 	spi_short	SPI hit missing
+trigser.py	PAUSE_SHIFT = 2	PAUSE_SHIFT = 3	spi_short	SPI hit missing
 # serial, SPI: the period is never taken from a pause, so a clock that becomes slower restarts at every edge
 trigser.py	~pause | after_pause	~pause	ref	ref type 6
 # serial, SPI: a pause inside a frame does not restart the sample count
@@ -186,3 +186,57 @@ trigger.py	self.qualifier.on & is_edge	self.qualifier.on	ref	group 24
 trigger.py	is_edge & ~self.raw.beat.single	is_edge	ref	group 24
 # level qualifier: without effect
 trigger.py	event & ~level_wrong	event	ref	group 24
+
+# rows of tb_trigger.v; the two of variant block need its holdoff row of 2^20 clocks
+# auto: no forced event while the source channel is off
+trigger.py	tick & ~(source_on & waiting)	tick & source_on & ~waiting	block_short	auto seg 0
+# auto: the timeout counts for a source channel that is off too
+trigger.py	tick & ~(source_on & waiting)	tick & ~waiting	block_short	source off within the timeout
+# auto: an event is forced at once, without a wait for the timeout or a tick
+trigger.py	tick & ~(source_on & waiting)	Const(1)	block_short	auto seg 1 (edges)
+# auto: every edge restarts the timeout, not only an event of the selected type
+trigger.py	self._auto(m, merged, is_timeout)	self._auto(m, merged | serial_in["d_start"], is_timeout)	block_short	auto qualified k 0
+# auto: an event restarts the timeout only while a record is armed
+trigger.py	first = merged & ~(	first = merged & self.trig.arm & ~(	block_short	trig_wait 0000 type 9
+# trig_wait shows the enable of the source channel only, not the timeout
+trigger.py	trig_wait.eq(waiting & source_on)	trig_wait.eq(source_on)	block_short	trig_wait timed out
+# auto: a forced event restarts the timeout too
+trigger.py	Mux(first, 0, ticks	Mux(first | self.trig.event, 0, ticks	block_short	trig_wait after forced event
+# the timeout runs in the auto sweep only
+trigger.py	ticks + (waiting & tick)	ticks + (waiting & tick & (st.trig_sweep == TrigSweep.AUTO))	block_short	trig_wait after timeout
+# trig_wait stays 0 outside the auto sweep
+trigger.py	trig_wait.eq(waiting & source_on)	trig_wait.eq(waiting & source_on & auto)	block_short	trig_wait after edge
+# the timeout is over as soon as the record is not armed
+trigger.py	Mux(first, 0, ticks + (waiting & tick))	Mux(first, 0, Mux(self.trig.arm, ticks + (waiting & tick), 1 << (self.timeout_bits - self.tick_bits)))	block_short	trig_wait after re-arm
+# any channel that is on counts as the source channel
+trigger.py	source_on = Mux(st.trig_source, st.ch_enable[1], st.ch_enable[0])	source_on = st.ch_enable.any()	block_short	trig_wait CH1 only, source CH2
+# the enables of the two channels change places
+trigger.py	source_on = Mux(st.trig_source, st.ch_enable[1], st.ch_enable[0])	source_on = Mux(st.trig_source, st.ch_enable[0], st.ch_enable[1])	block_short	trig_wait CH2 only, source CH2
+# the enable of CH2 counts for both sources
+trigger.py	source_on = Mux(st.trig_source, st.ch_enable[1], st.ch_enable[0])	source_on = st.ch_enable[1]	block_short	trig_wait CH1 only, source CH1
+# a forced event does not use up the arm: each force command gives one
+trigger.py	fired.eq(fire | (fired & ~arm_rise))	fired.eq((fire & real) | (fired & ~arm_rise))	block_short	force events
+# a forced event is not marked as forced
+trigger.py	self.debug.forced.eq(~real)	self.debug.forced.eq(0)	block_short	force not forced
+# every event is marked as forced
+trigger.py	self.debug.forced.eq(~real)	self.debug.forced.eq(1)	block_short	forced event H
+# packed SINGLE: a forced event names the interval too
+trigger.py	self.trig.lane.eq(real & (lane | second))	self.trig.lane.eq(lane | second)	block_short	packed force
+# the holdoff is one clock too long
+trigger.py	fire & real, self.settings.trig_holdoff)	fire & real, self.settings.trig_holdoff + 1)	block_short	holdoff 0 gap
+# a forced event waits for the holdoff of 2^20 clocks
+trigger.py	& (real | force)	& (real | (force & holdoff_count[32]))	block	force under holdoff
+# a forced event starts the holdoff of 2^20 clocks again
+trigger.py	down_counter(holdoff_count, fire & real, 	down_counter(holdoff_count, fire, 	block	after force gap
+# a write of the level mode on constant levels fires by itself
+trigger.py	event.eq(0), timed.eq(0)	timed.eq(0)	block_short	level_mode write on DC levels
+# events are blanked for 42 clocks after a settings write
+trigger.py	SETTLE = 2	SETTLE = 40	block_short	edge after the level_mode writes
+# the fraction bits of the mean are lost
+trigger.py	Cat(Const(0, 8), total)[nb:nb + 16]	Cat(Const(0, 8), total[nb:nb + 8])	block_short	mean16 seg 3
+# the trigger index is that of the beat after the event's
+trigger.py	self.raw.beat.idx, self.LATENCY - 1,	self.raw.beat.idx, self.LATENCY - 2,	block_short	probe level
+# a relative lower threshold wraps instead of saturating
+trigger.py	sum_lo.eq(sat(level_lo + offset))	sum_lo.eq((level_lo + offset)[:8])	block_short	saturation k 0
+# the first sample of a beat is always that of CH1
+trigger.py	slot0_is_ch2 = ~beat.single & source	slot0_is_ch2 = Const(0)	block_short	source select: src 1 fired on the other channel

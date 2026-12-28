@@ -213,6 +213,25 @@ module tb_trigger;
       else if (seg == 1 && (evcount != 8 || nforced != 0)) begin bad = bad + 1; $display("BAD auto seg 1 (edges)"); end
       else ok = ok + 1;
     end
+    // the source goes off 20 clocks after a real event, long before the timeout: the next tick forces
+    // all the same. i = trig_wait with the source still on: the timeout has not run out
+    for (t = 0; t < 8; t = t + 1) beat(0, 0);
+    arm = 1; evcount = 0; nforced = 0; delay = 0;
+    beat(0, 110);
+    for (t = 0; t < 20; t = t + 1) beat(0, 0);
+    i = trig_wait;
+    @(negedge clk); arm = 0; `F_CH_ENABLE = 0;
+    @(negedge clk); arm = 1;
+    for (t = 0; t < 150; t = t + 1) begin
+      beat(0, 0);
+      if (ev) begin evcount = evcount + 1; nforced = nforced + forced; if (t > delay) delay = t; end
+    end
+    if (i !== 1 || evcount !== 1 || nforced !== 1 || delay > 70) begin
+      bad = bad + 1;
+      $display("BAD source off within the timeout: trig_wait %0d before, %0d events, %0d forced, delay %0d",
+               i, evcount, nforced, delay);
+    end else ok = ok + 1;
+    @(negedge clk); arm = 0; `F_CH_ENABLE = 2;
     // the timeout is counted in ticks: event at four places of the tick period (tb_time when its edge is driven: 28, and
     // 59 .. 61 = one clock before a tick, on it, one after). The first forced event comes at the 9th tick (2^9 / 2^6 + 1)
     // that is later than the event, trig_wait falls at the 8th, 65 clocks before it (64 and one register)

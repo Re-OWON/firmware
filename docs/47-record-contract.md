@@ -199,8 +199,11 @@ clocks: CHOOSE (pick the operation and register its operands) and APPLY (write t
 APPLY is a CHOOSE. Section 5.1 shows both at the ports, section 4.2 what a command does in either.
 
 - The operands are the ring, the reader or the waiting readers, and for a START `mode` and `single_sweep`.
-- CHOOSE decides from registers, `want`, `kind`, `seg_sel` and `mode`. A ring counts as owned until the clock after `want`
+- CHOOSE decides from registers, `want`, `kind` and `mode`. A ring counts as owned until the clock after `want`
   has fallen.
+- The answer to NEXT (is there a ring, and is it ring `seg_sel`) is a register: CHOOSE uses what `fresh`, `held`, `seg_sel` and
+  `count` said one clock before. A restart and a START clear it, so no ring is given that they take away. It does not
+  depend on `want`, so a request waits for it only in the first clock after a change.
 - XY comes first because it needs a record in every frame. The host cannot starve: XY takes one grant per request, and
   the grant of one reader takes two clocks.
 
@@ -494,7 +497,8 @@ A reader looks at the `roll` setting when it raises `want`. It never looks at `r
 ### 5.1 Timing
 
 One column per clock; a signal is shown with its value in that clock. The manager answers in the
-first CHOOSE that sees the request; how long a reader waits for that depends on the other operations (section 8).
+first CHOOSE that sees the request and, for NEXT, has the answer (section 4); how long a reader waits for
+that depends on the other operations (section 8).
 
 **A finished record is there.** The host asks (NEXT, `fresh` = 1) and the manager is idle:
 

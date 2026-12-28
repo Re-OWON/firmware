@@ -41,7 +41,8 @@ class PtyLoader:
 
     def __init__(self, unit, on_reply=lambda kind, frame, count: frame):
         self.model, self.on_reply = M.LoaderModel(unit), on_reply
-        self.kinds = []                                  # names of the requests that arrived, repeats included
+        # names of the requests that arrived, repeats included
+        self.kinds = []
         self.requests = W.FrameReader()
         self.master, self.slave = pty.openpty()
         tty.setraw(self.slave)
@@ -190,7 +191,8 @@ def test_a_unit_that_leaves_the_bus_ends_the_backup():
         assert "manifest.json" not in os.listdir(tmp)
 
 
-# Runs in Node with the port path: every writing request through the tool's own port, then the answers of loaderPath.
+# Runs in Node with the port path: every writing request through the tool's own port, then the
+# answers of loaderPath.
 NO_WRITE_JS = """
 const [dir, path] = process.argv.slice(1);
 const {NodeSerialPort, serialBinding, loaderPath} = await import(dir + "/rl_node.mjs");
@@ -278,7 +280,8 @@ def test_update_with_an_update_file_and_the_switch_of_slot_b():
         run = reowon(loader, "update", "--unfreeze", *need, *options(paths, "upp", "fpga-b"))
         assert run.returncode == 0 and run.stdout.endswith("the loader still runs.\n"), (run.stdout, run.stderr)
         assert unit.bytes_of("app", 0, len(app)) == app and unit.bytes_of("fpga_a", 0, len(fpga.image)) == fpga.image and not loader.model.gone
-        # the app changed the internal flash: the backup is not a fresh one any more, and the loader takes it for no proof
+        # the app changed the internal flash: the backup is not a fresh one any more, and the loader
+        # takes it for no proof
         writes = loader.model.executed["WRITE"]
         one_sentence(reowon(loader, "update", *need, *options(paths, "drive")), "backup", "another state")
         assert loader.model.executed["WRITE"] == writes
@@ -315,7 +318,9 @@ def test_what_is_missing_is_told_before_the_port_is_opened():
         assert not set(loader.kinds) & set(W.WRITE_KINDS), set(loader.kinds)
 
 
-STOPPED_IN = (      # layout, command, files; the request the signal comes in, the signal; areas unfinished then; the sentence
+# layout, command, files; the request the signal comes in, the signal; areas unfinished then; the
+# sentence
+STOPPED_IN = (
     ("original", "install", ("boot", "app"), ("BOOT", 1), signal.SIGINT, set(),
      "Stopped before the first write: nothing was written; leave the scope switched on and run the same command again.\n"),
     ("original", "install", ("boot", "app"), ("COMMIT", 1), signal.SIGINT, set(),
@@ -456,7 +461,8 @@ def test_the_bootloader_alone_checks_an_app_of_every_length():
         same_bootloader_alone(change=app_of(length))
         for broken_at in (4000, length - 1):
             same_bootloader_alone(firmware_missing("the app"), app_of(length, broken_at))
-    for length in (4, M.APP_MAX + 4):                    # no length of an app: its CRC-32 is not asked for
+    # no length of an app: its CRC-32 is not asked for
+    for length in (4, M.APP_MAX + 4):
         same_bootloader_alone(firmware_missing("the app"), lambda model: model.unit.put("app", M.APP_MAX, M.app_record(length, 0)))
 
 
@@ -478,7 +484,8 @@ def test_the_bootloader_alone_after_a_stop_behind_it_tells_that_the_app_is_missi
 def bootloader_alone_after_a_cut_in_fpga_a(pieces, tool=TOOL):
     """The install is stopped in piece `pieces` of FPGA slot A and the loader restarts, so its STATUS names no unfinished area; then the update
     file completes the firmware."""
-    app_pieces = -(-9000 // W.PIECE_BYTES)                    # the app of saved_files is written before the slot
+    # the app of saved_files is written before the slot
+    app_pieces = -(-9000 // W.PIECE_BYTES)
     with install_stopped(("WRITE", app_pieces + pieces), tool, app_whole=True) as (loader, tmp, paths, _):
         unit = loader.model.unit
         assert loader.model.unfinished == {"fpga_a"}, loader.model.unfinished
@@ -497,7 +504,8 @@ def bootloader_alone_after_a_cut_in_fpga_a(pieces, tool=TOOL):
 
 
 def test_the_bootloader_alone_after_a_cut_in_fpga_a_and_a_restart_of_the_loader_tells_it():
-    first, last = M.WINDOW // W.PIECE_BYTES + 1, -(-70000 // W.PIECE_BYTES) - 1      # the erase of block 0; all but the last piece
+    # the erase of block 0; all but the last piece
+    first, last = M.WINDOW // W.PIECE_BYTES + 1, -(-70000 // W.PIECE_BYTES) - 1
     for pieces in first, 30, last:
         bootloader_alone_after_a_cut_in_fpga_a(pieces)
 
@@ -559,7 +567,8 @@ def test_a_stop_of_status_or_backup_says_that_nothing_was_written():
         assert "manifest.json" not in os.listdir(tmp), os.listdir(tmp)
 
 
-# Runs in Node: a port that takes the bytes of a request only when a line comes on stdin. Each step is one line on stdout.
+# Runs in Node: a port that takes the bytes of a request only when a line comes on stdin. Each step
+# is one line on stdout.
 BUSY_PORT_JS = """
 const {NodeSerialPort, stopSignal} = await import(process.argv[1] + "/rl_node.mjs");
 const taken = new Promise((resolve) => process.stdin.once("data", resolve));
@@ -608,7 +617,8 @@ def test_install_tells_a_first_install_that_the_start_code_page_holds_other_data
             paths = saved_files(tmp) | {"backup": os.path.join(tmp, "b")}
             assert reowon(loader, "backup", paths["backup"]).returncode == 0
 
-            def refuse(_payload, detail=detail):         # ramloader engine commit.rs may_replace; the model has no such page
+            # ramloader engine commit.rs may_replace; the model has no such page
+            def refuse(_payload, detail=detail):
                 raise M.Refusal("NotReady", detail)
             loader.model.do_commit = refuse
             run = reowon(loader, "install", *options(paths, "boot", "app", "pin", "backup"))

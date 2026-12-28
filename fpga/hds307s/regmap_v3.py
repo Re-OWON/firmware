@@ -217,6 +217,13 @@ def check_block_sources():
     assert not bad, "settings field no block source reads: %s" % ", ".join("%s.%s" % bf for bf in bad)
 
 
+def partly_shared_status_rows():
+    """the rows that two status fields with different row tuples both use. There must be none:
+    regrecords.pack_words fills each row from the fields of one row tuple"""
+    row_sets = {rows for _, rows, _, _, _ in STATUS_FIELDS.values()}
+    return sorted({a for rows in row_sets for other in row_sets if rows != other for a in set(rows) & set(other)})
+
+
 def check():
     """refuse a table that breaks a rule of the row files or disagrees with the block structs; returns the row count"""
     spans = sorted(span for ranges in WINDOWS.values() for span in ranges)
@@ -277,7 +284,9 @@ def check():
     assert {r.addr for r in ROWS if r.apply == "high"} <= {a for rows in WIDE for a in rows}, \
         "apply=high is for the words of a wide value"
     assert set(APPLY) <= settings_rows, "APPLY rows = W rows of a settings field"
-    assert all(V3[a][1] == "S" if e is None else V3[a][1:] == ("W", 1) for a, e in APPLY_EVENTS.items()), "APPLY_EVENTS"
+    # the facade takes an edge against the settings register of the row, so the row has one
+    assert all(V3[a][1] == "S" if e is None else V3[a][1:] == ("W", 1) and a in settings_rows
+               for a, e in APPLY_EVENTS.items()), "APPLY_EVENTS"
 
     # every written row has exactly one path: a settings field (W) or the write stream (T, P, W
     # events); an S row is a command, the write of the E row is the facade's event clear. A stream
@@ -308,6 +317,8 @@ def check():
     for a in {rows[0] for _, rows, _, _, _ in STATUS_FIELDS.values()}:
         spans = sorted((lsb, width) for _, rows, lsb, width, _ in STATUS_FIELDS.values() if rows[0] == a)
         assert all(lo + w <= up for (lo, w), (up, _) in zip(spans, spans[1:])), "%s: its fields overlap" % V3[a][0]
+    shared = partly_shared_status_rows()
+    assert not shared, "status fields share a row partly: %s" % ", ".join(V3[a][0] for a in shared)
     assert len(set(EVENTS.values())) == len(EVENTS), "two events on one bit"
 
     # status and event names are keyed without the block (STATUS_BITS, EVENTS, EVENT_BLOCKS,
@@ -330,6 +341,10 @@ def check():
 
 
 if __name__ == "__main__":
+    unknown = sorted(set(sys.argv[1:]) - {"--block-sources", "--no-docs", "--write-docs"})
+    if unknown:
+        print("options: [--block-sources] [--no-docs | --write-docs]; unknown: " + " ".join(unknown), file=sys.stderr)
+        sys.exit(2)
     print("regmap_v3 rows", check())
     # emit_check.sh only: needs the block .py files beside this one
     if "--block-sources" in sys.argv[1:]:

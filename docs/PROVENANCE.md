@@ -57,6 +57,7 @@ Paths are below `mcu/` unless they start with `fpga/` or `docs/`.
 | 25 pixels per division; codes of the input coupling | `scope-core/src/fe.rs`, `PX_PER_DIV`, `Coupling::code` |
 | rules for the offset line, ADC trim, clamp and gain difference | `scope-core/src/fe.rs`, `front_end` |
 | calibration record: field layout, place in flash | `scope-core/src/fe.rs`, `OFS_*`, `MASTER_ADDR`, `MASTER_LEN`, `MASTER_SHIFT` |
+| serial number: place, length and end of its text field in the identity area | `fw/src/instrument.rs`, `SERIAL_FIELD` |
 | the flash page around it: status record first, calibration record 0x800 above it | `fpgamap/tests/unit_vectors.rs`, the unpublished master record of the calibration |
 | power-on settings | `scope-core/src/user.rs`, `UserSettings::new` |
 | trigger wait state in the FPGA status, and the Auto / Normal / Single labels made from it | `fpgamap/src/acquire.rs`; `ui/src/main_screen.rs`, `triggered` |

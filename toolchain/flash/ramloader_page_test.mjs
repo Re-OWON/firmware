@@ -1,5 +1,5 @@
-// The test of ramloader.html under node: the cases by what the user does, one file each, run one after the other on the unit of
-// ramloader_page_harness.mjs. Run by ramloader_page_test.py, which gives the arguments. Opens no port.
+// The test of ramloader.html under node: the cases by what the user does, one file each, run side by side by runCases() of
+// ramloader_page_harness.mjs, each on a unit of its own. Run by ramloader_page_test.py, which gives the arguments. Opens no port.
 import {runCases} from "./ramloader_page_harness.mjs";
 import "./ramloader_page_connect_cases.mjs";
 import "./ramloader_page_start_cases.mjs";

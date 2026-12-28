@@ -22,11 +22,14 @@ sys.path.insert(0, HERE)
 import flashmap  # noqa: E402
 import ramloader_model as M  # noqa: E402
 import ramloader_wire as W  # noqa: E402
-from reowon_test import NODE, TOOL, PtyLoader, node, one_sentence, options, reowon, saved_files, stopped  # noqa: E402
+from reowon_test import NODE, TOOL, PtyLoader, node, one_sentence  # noqa: E402
+from reowon_test import options, reowon, saved_files, stopped  # noqa: E402
 
 ORIGINAL_FLAG = 2                    # ramloader/src/protocol/request.rs:21 ORIGINAL
-APP_AT, RECORD_AT = flashmap.ORIGINAL_APP_BASE - flashmap.FLASH_BASE, 0x7CFF0  # ramloader/README.md "Way back": stream 2 and 3 in internal.bin
-HEAD = struct.Struct("<BBIIII")      # area, flags, start, offset, total, crc: ramloader/README.md CHECK / WRITE, rl_session.js `stream`
+# ramloader/README.md "Way back": stream 2 and 3 in internal.bin
+APP_AT, RECORD_AT = flashmap.ORIGINAL_APP_BASE - flashmap.FLASH_BASE, 0x7CFF0
+# area, flags, start, offset, total, crc: ramloader/README.md CHECK / WRITE, rl_session.js `stream`
+HEAD = struct.Struct("<BBIIII")
 FLASH_FAULT = 12                     # ramloader/README.md "Error reply"
 
 

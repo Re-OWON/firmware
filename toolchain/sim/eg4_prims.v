@@ -1059,12 +1059,12 @@ endmodule
 // ---------------------------------------------------------------- PLL (functional clock generator)
 // Measures the reference period, VCO period = T_ref * REFCLK_DIV / (FBCLK_DIV * DIV of the feedback output),
 // output k: period T_vco * CLKCk_DIV, 50 percent duty, delay ((CPHASE+1) mod DIV + FPHASE/8) VCO cycles after
-// lock (CPHASE = DIV-1 is read as phase 0; assumption). Outputs stay low while reset = 1 (PLLRST_ENA).
-// Lock timing is not modelled; dynamic phase shift: see below.
+// lock (CPHASE = DIV-1 is read as phase 0; assumption). Outputs stay low in reset (PLLRST_ENA) and
+// until the lock; after a reset they start again with the next lock. Lock time, dynamic phase shift: see below.
 module EG_PHY_PLL (clkc, extlock, stdby, refclk, fbclk, reset, load_reg, psdone, psclk, psdown, psstep, psclksel,
                    do, dclk, dcs, dwe, di, daddr);
   output [4:0] clkc;
-  output reg extlock = 1'b0;
+  output extlock;
   input stdby, refclk, fbclk, reset, load_reg, psclk, psdown, psstep, dclk, dcs, dwe;
   input [2:0] psclksel;
   output [7:0] do;
@@ -1168,12 +1168,23 @@ module EG_PHY_PLL (clkc, extlock, stdby, refclk, fbclk, reset, load_reg, psdone,
                            (FEEDBK_PATH == "CLKC2_EXT") ? CLKC2_DIV : (FEEDBK_PATH == "CLKC3_EXT") ? CLKC3_DIV :
                            (FEEDBK_PATH == "CLKC4_EXT") ? CLKC4_DIV :
                            (FEEDBK_PATH == "CLKC0_INT") ? CLKC0_DIV : 1;   // vendor eg_phy_pll.v:388
-  initial begin
-    @(posedge refclk) t0 = $realtime;
-    @(posedge refclk) tref = $realtime - t0;
-    extlock = 1'b1;
-  end
   wire rs = (PLLRST_ENA == "ENABLE") && (reset === 1'b1);
+  // Lock: low in reset, high with reference clock LOCK_CLOCKS in a row after it. The count of 256 (PLL_LOCK_MODE 0; each
+  // mode doubles it) is that of the vendor's simulation model of the PLL, which counts oscillator clocks from its reset.
+  // HYPOTHESIS: it is counted in reference clocks here, because a loop settles at the rate of its phase comparison;
+  // a capture of extlock against refclk on the device would prove it.
+  // The outputs use `locked`, so a testbench can force the net on extlock and the clocks run on.
+  localparam integer LOCK_CLOCKS = 256 << PLL_LOCK_MODE;
+  reg locked = 1'b0;
+  integer lock_cnt = 0;
+  assign extlock = locked;
+  always @(posedge refclk or posedge rs)
+    if (rs) begin locked = 1'b0; lock_cnt = 0; end
+    else if (!locked) begin
+      tref = $realtime - t0; t0 = $realtime;   // the last period before the lock counts
+      lock_cnt = lock_cnt + 1;
+      if (lock_cnt == LOCK_CLOCKS) locked = 1'b1;
+    end
   // dynamic phase shift (DPHASE_SOURCE ENABLE), after TD's eg_dphase_sel: psstep is shifted in on psclk;
   // its rising edge, two psclk cycles later, moves output psclksel by one VCO eighth (psdown 0: later, 1:
   // earlier), applied to that output's next low phase. psdone as the vendor eg_dphase_sel (eg_phy_pll.v:539, 921):
@@ -1199,11 +1210,11 @@ module EG_PHY_PLL (clkc, extlock, stdby, refclk, fbclk, reset, load_reg, psdone,
   `define EG4_PLL_OUT(K, DIV, CPH, FPH, EN, MUX) \
     initial begin : out_``K \
       realtime tv; integer ds; \
-      wait (extlock); \
-      tv = (MUX == "REFCLK") ? tref : tref * REFCLK_DIV / (FBCLK_DIV * FBN); \
-      if (EN != "DISABLE") begin \
+      if (EN != "DISABLE") forever begin \
+        wait (locked); \
+        tv = (MUX == "REFCLK") ? tref : tref * REFCLK_DIV / (FBCLK_DIV * FBN); \
         #((((CPH + 1) % DIV) + FPH / 8.0) * tv); \
-        forever begin c[K] = !rs; #(tv * DIV / 2.0); c[K] = 1'b0; ds = dsh[K]; dsh[K] = 0; \
+        while (locked) begin c[K] = 1'b1; #(tv * DIV / 2.0); c[K] = 1'b0; ds = dsh[K]; dsh[K] = 0; \
           #(tv * DIV / 2.0 + ds * tv / 8.0); end \
       end \
     end

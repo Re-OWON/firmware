@@ -20,6 +20,8 @@ compose.py	self.status.shot_ready.eq(idle & ~accept)	self.status.shot_ready.eq(1
 compose.v	(wstream__data)	((wstream__addr == 8'h01) ? {wstream__data[11:8], wstream__data[15:12], wstream__data[3:0], wstream__data[7:4]} : wstream__data)	main	lcd col
 # overlay pointer ignored
 compose.py	ovl_addr.eq(Cat(C(0, 2), ws.data[:15]))	ovl_addr.eq(ovl_addr)	main	lcd col
+# overlay pointer beyond the screen stays loaded (the data words after it reach no pixel)
+compose.py	m.d.sync += ovl_addr.eq(0)	m.d.sync += ovl_addr.eq(ovl_addr)	main	lcd col
 # overlay pointer does not wrap 19199 -> 0
 compose.py	Mux(ovl_addr == PIXELS - 1, 0, ovl_addr + 1)	ovl_addr + 1	main	lcd col
 # reference lane 3 does not advance to lane 4
@@ -29,7 +31,7 @@ compose.py	Mux(span_lane == LANES - 1, REF_LANE0,	Mux(span_lane == LANES, REF_LA
 # live lane 2 does not wrap to lane 0 but goes on into the reference lanes
 compose.py	Mux(span_lane == LIVE_LANES - 1, 0,	Mux(span_lane == LIVE_LANES, 0,	main	lcd col
 # reference lanes: column above 299 not reported
-compose.py	(ws.data[:9] >= PLOT_COLS)	((ws.data[:9] >= PLOT_COLS) & (ws.data[9:12] < REF_LANE0))	main	stream_overrun
+compose.py	(ws.data[:9] >= PLOT_COLS)	((ws.data[:9] >= PLOT_COLS) & (ws.data[9:12] < REF_LANE0))	main	stream_overrun 0x68
 # span column 299 does not advance the lane
 compose.py	span_col_last.eq(span_col == PLOT_COLS - 1)	span_col_last.eq(span_col == PLOT_COLS)	main	lcd col
 # span lane 1 wraps to lane 0 (lane 2 skipped)
@@ -63,15 +65,15 @@ compose.py	rd_ptr = Signal(11, init=SHOT_WORDS)	rd_ptr = Signal(11, init=0)	main
 # screenshot data still valid after the last word
 compose.py	(rd_ptr != SHOT_WORDS)	(rd_ptr != SHOT_WORDS + 1)	main	shot_valid after the last word
 # overlay pointer bit 15 dropped from the overrun compare
-compose.py	(ws.data >= PIXELS // 4)	(ws.data[:15] >= PIXELS // 4)	main	stream_overrun
+compose.py	(ws.data >= PIXELS // 4)	(ws.data[:15] >= PIXELS // 4)	main	stream_overrun 0x03
 # span pointer bits above the lane not reported as overrun
-compose.py	| (ws.data[12:] != 0))	)	main	stream_overrun
+compose.py	| (ws.data[12:] != 0))	)	main	stream_overrun 0x68
 
 # the lane that does not exist (7) is not reported as overrun
-compose.py	(ws.data[9:12] >= LANES)	(ws.data[9:12] > LANES)	main	stream_overrun
+compose.py	(ws.data[9:12] >= LANES)	(ws.data[9:12] > LANES)	main	stream_overrun 0x68
 # reference tops compared unsigned: a negative top covers the whole column
 compose.py	rp.data[8:16].as_signed()\n            m.d.comb += [rp.addr.eq(plot_col_next), ref_hit[n]	rp.data[8:16]\n            m.d.comb += [rp.addr.eq(plot_col_next), ref_hit[n]	main	lcd col
 # screenshot data valid while a capture is open: the term shot_ready is dropped from shot.valid
-compose.py	self.shot.valid.eq(self.status.shot_ready & (rd_ptr != SHOT_WORDS))	self.shot.valid.eq((rd_ptr != SHOT_WORDS))	main	shot_valid while shot_ready 0
+compose.py	self.shot_fifo.valid.eq(self.status.shot_ready & (rd_ptr != SHOT_WORDS))	self.shot_fifo.valid.eq((rd_ptr != SHOT_WORDS))	main	shot_valid while shot_ready 0
 # an ignored strobe (start beyond the last pixel) leaves the read pointer: the older capture reads as valid
 compose.py	m.d.sync += rd_ptr.eq(SHOT_WORDS)	m.d.sync += rd_ptr.eq(rd_ptr)	main	shot start 131071

@@ -22,15 +22,57 @@ import ramloader_header_test as HT  # noqa: E402
 import ramloader_model as M  # noqa: E402
 from reowon_test import NODE, PtyLoader, node, one_sentence  # noqa: E402
 
-# Runs startCommand with the real serial package; only the list of the ports is made here: [path, vendor id, product id] of the paths that exist.
+# Runs startCommand (from `module`) with the real serial package; only the list of the ports is made here: [path, vendor id, product id] of
+# the paths that exist. `module` is the tool, or a mutated copy, so a case can show which check notices a defect.
 RUN_JS = """
 import {existsSync} from "node:fs";
-const [dir, ports, ...argv] = process.argv.slice(1);
-const {startCommand} = await import(dir + "/rl_start_node.mjs"), {serialBinding} = await import(dir + "/rl_node.mjs");
+const [module, dir, ports, ...argv] = process.argv.slice(1);
+const {startCommand} = await import(module), {serialBinding} = await import(dir + "/rl_node.mjs");
 const real = await serialBinding();
 const list = async () => JSON.parse(ports).filter(([path]) => existsSync(path)).map(([path, vendorId, productId]) => ({path, vendorId, productId}));
 process.exitCode = await startCommand(argv, {binding: {list, open: (options) => real.open(options)}});
 """
+
+# The original firmware's *IDN? answer, a host-visible format (docs/50-stock-ram-launch.md, docs/16-usb-scpi.md).
+STOCK_IDN = "OWON,HDS307S,12345678,V8.8.2"
+
+# Computes the exact byte stream stock_stream.js sends for loader.bin, on a recording transport (as launch_test.py does for launch.mjs).
+EXPECT_JS = """
+const [dir, imagePath] = process.argv.slice(1);
+const {default: S} = await import(dir + "/../ramlaunch/stock_stream.js"), fs = await import("node:fs");
+const image = new Uint8Array(fs.readFileSync(imagePath)), sent = [];
+const rig = {send: async (b) => { sent.push(Buffer.from(b)); }, receive: async () => new TextEncoder().encode("OWON,HDS307S,0,V8.8.2")};
+await S.launch(rig, image);
+process.stdout.write(Buffer.concat(sent).toString("hex"));
+"""
+
+
+def expected_stream(directory):
+    """The bytes stock_stream.js sends for the loader.bin in `directory` (*IDN? of the stream, then all packets)."""
+    run = node("--input-type=module", "-e", EXPECT_JS, HERE, os.path.join(directory, "loader.bin"))
+    assert run.returncode == 0, run.stderr
+    return bytes.fromhex(run.stdout.strip())
+
+
+def mutant_module(tmp, kind):
+    """A copy of rl_start_node.mjs in `tmp`, importing the real siblings, with one check removed; returns its module URL path."""
+    import_from = {'from "./': 'from "file://%s/' % HERE, 'from "../': 'from "file://%s/' % os.path.dirname(HERE)}
+    removed = 0
+    lines = []
+    with open(os.path.join(HERE, "rl_start_node.mjs"), encoding="utf-8") as f:
+        for line in f:
+            for old, new in import_from.items():
+                line = line.replace(old, new)
+            if kind == "image" and "RLStart.checked(image);" in line and "a bad image is told" in line:
+                line, removed = "  void image;  // mutant: image check removed\n", removed + 1
+            elif kind == "idn" and "await identifyStock(transport);" in line:
+                line, removed = "    true;  // mutant: *IDN? check removed\n", removed + 1
+            lines.append(line)
+    assert removed == 1, "removed %d checks for %s" % (removed, kind)
+    path = os.path.join(tmp, "mutant_%s.mjs" % kind)
+    with open(path, "w", encoding="utf-8") as f:
+        f.writelines(lines)
+    return path
 
 
 def image(length=300):
@@ -124,11 +166,12 @@ class PtyStarter:
             self.say("ERR syntax")
 
 
-def start(directory, ports, *args):
+def start(directory, ports, *args, img=None, module=None):
     path = os.path.join(directory, "loader.bin")
     with open(path, "wb") as f:
-        f.write(image(1000))
-    return node("--input-type=module", "-e", RUN_JS, HERE, json.dumps(ports), "start", path, *args)
+        f.write(image(1000) if img is None else img)
+    module = module or os.path.join(HERE, "rl_start_node.mjs")
+    return node("--input-type=module", "-e", RUN_JS, module, HERE, json.dumps(ports), "start", path, *args)
 
 
 def test_the_cases_on_fakes():
@@ -174,6 +217,180 @@ def test_a_busy_app_whose_port_goes_after_the_answer():
         assert time.monotonic() - t0 < 5, "a refusal is told at once"
         assert starter.commands[-1] == "RAMLOADGO"
         one_sentence(start(tmp, [[starter.path, "5345", "1235"]]), "No console port of the app was found")       # the port is gone: the next run says so
+
+
+class PtyStock:
+    """A scope on the original firmware on a pseudo terminal. It answers *IDN? with `idn` (None = silent), records every byte it is sent, and
+    when the host closes the port after the stream it hands over to the loader (started()). `fail_after`: leave the bus once this many bytes
+    have been sent, so a send fails in the middle of the stream, as the port of a scope that leaves the bus."""
+
+    def __init__(self, started, idn=STOCK_IDN, fail_after=None):
+        self.started, self.idn, self.fail_after = started, idn, fail_after
+        self.received, self.idn_queries, self.handed_off, self.error = bytearray(), 0, False, None
+        self.master, self.slave = pty.openpty()
+        tty.setraw(self.slave)
+        self.path = os.ttyname(self.slave)
+        self.stop = threading.Event()
+        self.thread = threading.Thread(target=self.serve, daemon=True)
+
+    def __enter__(self):
+        self.thread.start()
+        return self
+
+    def __exit__(self, *_exc):
+        self.stop.set()
+        self.thread.join(5)
+        self.unplug()
+        assert self.error is None, self.error
+
+    def unplug(self):
+        for fd in (self.slave, self.master):
+            if fd is not None:
+                os.close(fd)
+        self.slave = self.master = None
+
+    def serve(self):
+        try:
+            while not self.stop.is_set() and self.master is not None:
+                if not select.select([self.master], [], [], 0.05)[0]:
+                    continue
+                try:
+                    data = os.read(self.master, 4096)
+                except OSError:
+                    break                 # the host closed the port after the stream
+                if not data:
+                    break
+                if self.slave is not None:
+                    os.close(self.slave)  # our own end: once the host holds the port, drop it so the host's close reaches the master as EOF
+                    self.slave = None
+                self.take(data)
+        except Exception:  # noqa: BLE001     told by __exit__ in the thread of the test
+            self.error = traceback.format_exc()
+        self.handoff()
+
+    def take(self, data):
+        self.received += data
+        if data == b"*IDN?":
+            self.idn_queries += 1
+            if self.idn is not None:
+                os.write(self.master, self.idn.encode())
+            return
+        if self.fail_after is not None and len(self.received) >= self.fail_after:
+            self.unplug()
+
+    def handoff(self):
+        if self.handed_off or self.stop.is_set():
+            return
+        self.handed_off = True
+        self.unplug()
+        self.started()
+
+
+def run_stock(tmp, loader, *, idn=STOCK_IDN, fail_after=None, ports="id", img=None, module=None):
+    """One whole `start` of a scope on the original firmware over a pty; returns (run, stock, loader_port). `ports`: "id" the starter and the
+    loader are found by their USB id, "named" both named on the command line, "no-loader" the loader is never offered after the stream."""
+    loader_port = os.path.join(tmp, "loader")
+    reach = ports != "no-loader"
+    started = (lambda: os.symlink(loader.path, loader_port)) if reach else (lambda: None)
+    with PtyStock(started, idn=idn, fail_after=fail_after) as stock:
+        stock_row, loader_row = [stock.path, "5345", "1234"], [loader_port, "5345", "1236"]
+        if ports == "named":
+            port_list, args = [stock_row], ["--console", stock.path, "--port", loader_port]
+        else:
+            port_list, args = [stock_row] + ([loader_row] if reach else []), []
+        run = start(tmp, port_list, *args, img=img, module=module)
+    return run, stock, loader_port
+
+
+def assert_streamed_to_the_loader(run, stock, loader, unit, loader_port, tmp):
+    assert run.returncode == 0, run.stderr
+    assert stock.idn_queries == 2, stock.idn_queries                       # the check, then stock_stream.js
+    assert bytes(stock.received) == b"*IDN?" + expected_stream(tmp), (len(stock.received), run.stderr)
+    assert "The loader runs on %s: version" % loader_port in run.stdout, run.stdout
+    assert "battery %d mV, chip id %08x." % (unit.battery_mv, unit.chip_id) in run.stdout, run.stdout
+    assert loader.kinds == ["HELLO"], loader.kinds
+
+
+def test_the_original_firmware_is_found_by_its_usb_id_and_streamed():
+    unit = M.Unit.small()
+    with tempfile.TemporaryDirectory() as tmp, PtyLoader(unit) as loader:
+        run, stock, port = run_stock(tmp, loader)
+        assert_streamed_to_the_loader(run, stock, loader, unit, port, tmp)
+
+
+def test_the_original_firmware_on_named_ports():
+    unit = M.Unit.small()
+    with tempfile.TemporaryDirectory() as tmp, PtyLoader(unit) as loader:
+        run, stock, port = run_stock(tmp, loader, ports="named")
+        assert_streamed_to_the_loader(run, stock, loader, unit, port, tmp)
+
+
+def test_a_dry_run_names_the_original_firmware_and_opens_nothing():
+    with tempfile.TemporaryDirectory() as tmp:
+        port = os.path.join(tmp, "stock")
+        open(port, "wb").close()
+        img = os.path.join(tmp, "loader.bin")
+        with open(img, "wb") as f:
+            f.write(image(1000))
+        run = node("--input-type=module", "-e", RUN_JS, os.path.join(HERE, "rl_start_node.mjs"), HERE,
+                   json.dumps([[port, "5345", "1234"]]), "start", img, "--dry")
+        assert run.returncode == 0, run.stderr
+        assert "Starter: the scope with the original firmware, port %s." % port in run.stdout, run.stdout
+
+
+def test_a_scope_that_is_not_the_original_firmware_is_told_before_any_packet():
+    with tempfile.TemporaryDirectory() as tmp, PtyLoader(M.Unit.small()) as loader:
+        run, stock, _ = run_stock(tmp, loader, idn="OWON,HDS307S,0001,Re:OWON-0.1")
+        one_sentence(run, "Re:OWON-0.1", "not the original firmware V8.8.2")
+        assert bytes(stock.received) == b"*IDN?" and stock.idn_queries == 1, stock.received
+        assert loader.kinds == [], loader.kinds
+
+
+def test_a_scope_that_does_not_answer_idn_is_told_before_any_packet():
+    with tempfile.TemporaryDirectory() as tmp, PtyLoader(M.Unit.small()) as loader:
+        run, stock, _ = run_stock(tmp, loader, idn=None)
+        one_sentence(run, "did not answer *IDN?")
+        assert bytes(stock.received) == b"*IDN?" and loader.kinds == [], stock.received
+
+
+def test_the_stock_port_that_goes_in_the_middle_ends_the_run():
+    with tempfile.TemporaryDirectory() as tmp, PtyLoader(M.Unit.small()) as loader:
+        run, stock, _ = run_stock(tmp, loader, fail_after=2000)
+        one_sentence(run, "stopped taking the loader stream")
+        assert 2000 <= len(stock.received) < len(b"*IDN?" + expected_stream(tmp)), len(stock.received)
+        assert loader.kinds == [], loader.kinds
+
+
+def test_the_loader_is_not_seen_in_time():
+    with tempfile.TemporaryDirectory() as tmp, PtyLoader(M.Unit.small()) as loader:
+        run, _, _ = run_stock(tmp, loader, ports="no-loader")
+        one_sentence(run, "did not appear within 20 s", "switch the scope off and on again")
+
+
+def bad_crc_image():
+    """A stock-shaped image (magic, length) that stock_stream.js takes, with a wrong CRC that RLStart.checked refuses."""
+    data = bytearray(image(1000))
+    data[H.CRC_AT] ^= 1
+    return bytes(data)
+
+
+def test_a_bad_image_is_refused_before_the_port_is_opened():
+    with tempfile.TemporaryDirectory() as tmp, PtyLoader(M.Unit.small()) as loader:
+        run, stock, _ = run_stock(tmp, loader, img=bad_crc_image())
+        one_sentence(run, "not a loader image")
+        assert bytes(stock.received) == b"" and stock.idn_queries == 0 and loader.kinds == [], stock.received
+
+
+def test_a_mutant_without_the_image_check_is_caught():
+    with tempfile.TemporaryDirectory() as tmp, PtyLoader(M.Unit.small()) as loader:
+        run, stock, _ = run_stock(tmp, loader, img=bad_crc_image(), module=mutant_module(tmp, "image"))
+        assert run.returncode == 0 and len(stock.received) > 100, (run.returncode, len(stock.received))  # streamed a bad image, as the check prevents
+
+
+def test_a_mutant_without_the_idn_check_is_caught():
+    with tempfile.TemporaryDirectory() as tmp, PtyLoader(M.Unit.small()) as loader:
+        run, stock, _ = run_stock(tmp, loader, idn="OWON,HDS307S,0001,Re:OWON-0.1", module=mutant_module(tmp, "idn"))
+        assert run.returncode == 0 and len(stock.received) > 100, (run.returncode, len(stock.received))  # streamed to the wrong firmware
 
 
 def main():

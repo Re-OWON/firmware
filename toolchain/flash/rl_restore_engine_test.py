@@ -36,11 +36,7 @@ def run_cases(node, tmp, name, restore_js, real=None, only=None, wanted=None):
     command = [node, os.path.join(HERE, "rl_restore_engine_test.mjs"), tmp["page"], tmp["oracle"], tmp["program"],
                os.path.join(tmp["dir"], "chips_" + name), restore_js] + ([os.path.abspath(real)] if real else [])
     env = dict(os.environ, RL_PAGE_CASE=only or "")
-    try:
-        run = subprocess.run(command, timeout=T.NODE_SECONDS, check=False, env=env, stdout=subprocess.PIPE if quiet else None, text=True)
-    except subprocess.TimeoutExpired:
-        print(f"\nFAIL: stopped after {T.NODE_SECONDS} s in the case that the line above names", flush=True)
-        return 1
+    run = T.run_node(command, env=env, stdout=subprocess.PIPE if quiet else None, text=True)
     if quiet:           # a mutant: its case has run and failed with this refusal of the loader
         lines = run.stdout.splitlines()
         if "FAIL " + only not in run.stdout or not any(wanted in line for line in lines):

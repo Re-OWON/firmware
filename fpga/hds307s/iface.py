@@ -271,6 +271,11 @@ RecordCapturePorts = wiring.Signature({
 # writes take 16 HCLK = 133 ns = 16 clocks, the fastest write the console can select 12 HCLK = 100
 # ns = 12 clocks (docs/41 section 2; asserted by fpga/verify/facade).
 WRITE_GAP_MIN = 10
+# Clocks from the pad register to the corrected sample of the front end (FrontEnd.sample_path). The
+# rows of that path (offset, clamp, gain, GND) apply at their write and are not in the settle count
+# of a record start (frontend.SETTLE_CLOCKS): the start is a later bus write, so they are this old
+SAMPLE_PATH_CLOCKS = 6
+assert WRITE_GAP_MIN >= SAMPLE_PATH_CLOCKS
 
 
 # settings of the "top" block (clocks and pad layer), handed over by the facade. Each setting is

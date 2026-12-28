@@ -12,7 +12,8 @@ from amaranth.hdl import *
 from amaranth.lib import enum, wiring
 
 from .frontend import SETTLE_CLOCKS
-from .iface import FMT_PEAK, IDX_BITS, POS_BITS, STORE_ADDR_BITS, RecordExtent, RecordWriterPorts, ring_geometry
+from .iface import (FMT_PEAK, IDX_BITS, POS_BITS, SEG_LOG2_MAX, STORE_ADDR_BITS, RecordExtent, RecordWriterPorts,
+                    ring_geometry)
 from .trigger import Trigger
 
 # most elements by which trig.idx is behind the newest element at the event
@@ -150,6 +151,9 @@ class RecordWriter(wiring.Component):
         near = Shape.cast(range(-TRIG_LATENCY - 1, TRIG_AHEAD + TRIG_LATENCY + 2)).width
         # the low bits of idx have to cover both bounds of the trigger's distance
         assert near <= IDX_BITS
+        # extent.ref is a place in the ring. Its low bits are those of idx only while the smallest
+        # ring (2^SEG_LOG2_MAX rings, elements of 4 bytes) holds a whole turn of them
+        assert STORE_ADDR_BITS - SEG_LOG2_MAX - 2 >= near
         first_open = Signal(near)
 
         # trigger element - idx; if this clock brings an element, from the one after idx
@@ -178,6 +182,7 @@ class RecordWriter(wiring.Component):
                 trig_and_post.eq(self.lengths.post + 1),
                 short_post.eq(Mux(self.lengths.post > TRIG_LATENCY + 1, TRIG_LATENCY + 2, self.lengths.post)),
                 missing.eq(self.lengths.pre + TRIG_LATENCY),
+                last_missing.eq(0),     # of the record before, when a drop ended it after its event
             ]
         with m.Elif(event):
             m.d.sync += [missing.eq(trig_and_post + from_written), last_missing.eq(from_open == 0)]

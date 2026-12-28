@@ -6,7 +6,7 @@
 [ $# = 0 ] || { echo "usage: $0 (no argument)"; exit 2; }
 S=$PWD/fpga/verify/emit_pair_sums.sh
 T=$(mktemp -d "${TMPDIR:-/tmp}/emitpairtest.XXXXXX")
-printf '#!/bin/bash\n[ "$3" = "$FAIL_T" ] && exit 1\necho "module $3;" > "$4/$3.v"\n' > $T/fakepy; chmod +x $T/fakepy
+printf '#!/usr/bin/env bash\n[ "$3" = "$FAIL_T" ] && exit 1\necho "module $3;" > "$4/$3.v"\n' > $T/fakepy; chmod +x $T/fakepy
 tree() { mkdir -p $T/$1/a/fpga $T/$1/b/fpga; echo A > $T/$1/a/COMMIT; echo B > $T/$1/b/COMMIT; }
 tree ok; tree fail
 AMARANTH_PY=$T/fakepy bash $S $T/ok > $T/ok.txt 2>&1; R1=$?
