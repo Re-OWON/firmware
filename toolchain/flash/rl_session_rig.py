@@ -285,7 +285,7 @@ def refused(fn, *words, kind="Failure"):
 
 
 def save(tmp, **files):
-    """Writes each `area=bytes` as tmp/area.bin; answers area -> path in the order given."""
+    """Writes the bytes of each area to a file of its own in `tmp`; answers area -> path in the order given."""
     paths = {}
     for area, data in files.items():
         paths[area] = os.path.join(tmp, area + ".bin")
