@@ -30,13 +30,13 @@ const FIRST_INSTALL = (missing) => "This unit still has the original firmware: t
 const UNKNOWN_FLASH = "The loader finds neither our bootloader nor the original firmware in this unit's flash (it is erased, half written or another " +
   "version), so it writes nothing: this program cannot repair that state yet. Leave the unit on USB power, take a backup to keep what is there, " +
   "and ask for help with that folder and the backup you took before the install.";
-const NEW_BACKUP_AND_REST = "ake a new backup into another folder and write the files that are left.";
 /* A failure behind a written bootloader: the loader takes the old backup no more, so a new one is the way on. The battery refusal has an
    instruction of its own, which comes first here. */
 const AFTER_BOOT_FAILED = (err, area) => {
   const low = err instanceof Refused && REASONS[err.reason] === "BatteryLow" && err.detail !== 0;
-  return `The bootloader is written and confirmed, but the next step failed: ${low ? "the battery is too low to write flash" : reasonOf(err)}. ` +
-    `Not every file is written yet: ${switchOffClause(area)}. ${low ? "Charge the unit, then t" : "T"}${NEW_BACKUP_AND_REST}`;
+  const [why, take] = low ? ["the battery is too low to write flash", "Charge the unit, then take"] : [reasonOf(err), "Take"];
+  return `The bootloader is written and confirmed, but the next step failed: ${why}. Not every file is written yet: ${switchOffClause(area)}. ` +
+    `${take} a new backup into another folder and write the files that are left.`;
 };
 const NO_VERSION = "The loader's reply is not readable: this program and the loader differ in version.";
 
