@@ -227,6 +227,8 @@ pub(crate) struct Hw {
     pub(crate) reset_flags: u32,
     pub(crate) rcu: ports::Rcu,
     pub(crate) gpiob: ports::PortB,
+    /// Red from the start of `main`, from the first main-loop pass on what `pass_light` says.
+    pub(crate) run_light: ports::RunLight,
     pub(crate) gpioc: ports::PortC,
     pub(crate) gpiod: ports::PortD,
     pub(crate) gpioe: ports::PortE,
@@ -296,6 +298,9 @@ fn main() -> ! {
     drivers::power::start_watchdog(&dp.FWDGT);
     let clock = clock::Clock::new(dp.FWDGT);
     clock.kick();
+    // The light of the Run/Stop key: red = on and starting, also when the start gets stuck.
+    let gpiob = ports::PortB::new(dp.GPIOB);
+    let run_light = ports::RunLight::take(&gpiob, &dp.RCU, ports::Light::Red);
     handover::quiesce(&dp.RCU, &dp.DMA0, &dp.DMA1, &mut cp);
     stack_guard::enable(&mut cp.MPU);
     // Power switch key (PA0) timing uses the DWT cycle counter.
@@ -309,8 +314,7 @@ fn main() -> ! {
 
     // FPGA bus (EXMC) and battery ADC: read-only bring-up (phase 1); neither can block USB.
     // the ports (no register write here), lent to the boot drivers and kept by the loop
-    let (gpiob, gpioc, gpiod, gpioe) = (
-        ports::PortB::new(dp.GPIOB),
+    let (gpioc, gpiod, gpioe) = (
         ports::PortC::new(dp.GPIOC),
         ports::PortD::new(dp.GPIOD),
         ports::PortE::new(dp.GPIOE),
@@ -343,6 +347,7 @@ fn main() -> ! {
         reset_flags,
         rcu: ports::Rcu::new(dp.RCU),
         gpiob,
+        run_light,
         gpioc,
         gpiod,
         gpioe,

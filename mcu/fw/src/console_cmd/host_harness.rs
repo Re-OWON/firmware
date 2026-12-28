@@ -122,6 +122,7 @@ fn host_hw(clock: clock::Clock, map_rev: u16) -> Hw {
     let (dma, receive) = dma::Dma::host();
     let port = || drivers::host::block();
     let (gpioc, gpioe) = (ports::PortC::new(port()), ports::PortE::new(port()));
+    let gpiob = ports::PortB::new(port());
     Hw {
         port_a: gpio::host_port_a(),
         power_key: power_key::PowerKey::new(),
@@ -141,7 +142,8 @@ fn host_hw(clock: clock::Clock, map_rev: u16) -> Hw {
         loaded_image: crate::loaded_image::LoadedImage::new(),
         reset_flags: 0,
         rcu: ports::Rcu::new(drivers::host::block()),
-        gpiob: ports::PortB::new(port()),
+        run_light: ports::RunLight::take(&gpiob, drivers::host::block(), ports::Light::Red),
+        gpiob,
         gpioc,
         gpiod: ports::PortD::new(port()),
         gpioe,
