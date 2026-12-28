@@ -23,8 +23,7 @@ fn timing_steps_are_bounded_and_cover_the_record() {
         // seen
         let (mut next, mut replays, mut wide_levels) = ([0u32; 3], 0, false);
         walk_plan(&mut p, |p, _| match p.current() {
-            step @ (Step::Replay { .. }
-            | Step::Pop { purpose: Purpose::Measure, read: 1, .. }) => {
+            step @ (Step::Replay { .. } | Step::Pop { purpose: Purpose::Measure, read: 1, .. }) => {
                 let (lanes, first, count) = match step {
                     Step::Replay { lane, first, count } => {
                         ([Some(lane), None], u32::from(first), count)
@@ -91,8 +90,7 @@ fn interp_display_takes_pass_source() {
     let sp = crate::trig_align::SPARE;
     let src = Window::new(Mode::Pass, 2000 - 8 - 1 - 3 - i32::from(sp), 37 + 2 * sp);
     assert_eq!(win.interp_source(), Some((src, 10)));
-    let mut p =
-        Plan::new(Config { display: win, ..cfg(4000, [true, true], false, None) }).unwrap();
+    let mut p = Plan::new(Config { display: win, ..cfg(4000, [true, true], false, None) }).unwrap();
     let mut seen = Vec::new();
     walk_plan(&mut p, |p, _| {
         seen.push(p.current());
@@ -122,12 +120,7 @@ fn interp_display_takes_pass_source() {
     let p = Plan::new(cfg(4000, [true, false], false, None)).unwrap();
     assert_eq!(
         p.current(),
-        Step::Take {
-            purpose: Purpose::Display,
-            window: display(600),
-            read: 0,
-            rewindow: false
-        }
+        Step::Take { purpose: Purpose::Display, window: display(600), read: 0, rewindow: false }
     );
 }
 
@@ -156,8 +149,7 @@ fn a_display_read_of_another_window_is_not_taken() {
 fn display_read_is_taken() {
     let win = Window::new(Mode::Zip(10), 475, 600);
     let read = Window::new(Mode::Pass, 475 - 256, 3000 + 256);
-    let mut p =
-        Plan::new(Config { display: win, ..cfg(4000, [true, true], false, None) }).unwrap();
+    let mut p = Plan::new(Config { display: win, ..cfg(4000, [true, true], false, None) }).unwrap();
     p.set_display_read(read);
     let mut seen = Vec::new();
     walk_plan(&mut p, |p, _| {
@@ -271,11 +263,7 @@ fn a_deferred_16k_fft_computes_only_read_0_in_the_plan() {
             };
             let first_compute =
                 steps.iter().position(|s| matches!(s, Step::Compute { .. })).unwrap();
-            assert_eq!(
-                first_compute,
-                pops(0) + 1,
-                "{c:?}: read 0 computes right behind its pops"
-            );
+            assert_eq!(first_compute, pops(0) + 1, "{c:?}: read 0 computes right behind its pops");
             assert_eq!(
                 steps[pops(1) + 1],
                 Step::Release,
@@ -326,10 +314,7 @@ fn a_deferred_8k_fft_keeps_its_pops_and_has_no_compute_step() {
         prev = Some(s);
         p.done();
     }
-    assert_eq!(
-        fft_pops_then,
-        Some(Step::Replay { lane: Ch2, first: 0, count: TIMING_CHUNK_POPS })
-    );
+    assert_eq!(fft_pops_then, Some(Step::Replay { lane: Ch2, first: 0, count: TIMING_CHUNK_POPS }));
     assert!(
         matches!(
             replay_then,
@@ -366,12 +351,7 @@ fn display_is_first_later_reads_rewindow_and_release_is_last() {
     let mut p = Plan::new(cfg(16384, [true, true], true, k16)).unwrap();
     assert_eq!(
         p.current(),
-        Step::Take {
-            purpose: Purpose::Display,
-            window: display(600),
-            read: 0,
-            rewindow: false
-        }
+        Step::Take { purpose: Purpose::Display, window: display(600), read: 0, rewindow: false }
     );
     assert_eq!(p.first_take(), p.current());
     let (mut claimed, mut releases, mut last) = (false, 0, Step::Done);
@@ -379,10 +359,7 @@ fn display_is_first_later_reads_rewindow_and_release_is_last() {
         let s = p.current();
         match s {
             Step::Take { purpose, window, rewindow, .. } => {
-                assert_eq!(
-                    claimed, rewindow,
-                    "CMD_TAKE unclaimed only, CMD_REWINDOW claimed only"
-                );
+                assert_eq!(claimed, rewindow, "CMD_TAKE unclaimed only, CMD_REWINDOW claimed only");
                 assert_eq!(releases, 0);
                 if purpose != Purpose::Display {
                     assert_eq!((window.mode, window.first()), (Mode::Pass, 0));
@@ -483,10 +460,7 @@ fn abort_at_every_step_releases_a_claimed_record() {
 #[test]
 fn plan_new_refuses_invalid_configs() {
     let k16 = Some(FftTake { size: FftSize::K16, source: FftSource::Ch1 });
-    assert_eq!(
-        Plan::new(cfg(8192, [true, true], false, k16)).err(),
-        Some(Error::DepthBelowFft)
-    );
+    assert_eq!(Plan::new(cfg(8192, [true, true], false, k16)).err(), Some(Error::DepthBelowFft));
     let k8 = Some(FftTake { size: FftSize::K8, source: FftSource::Ch2 });
     assert_eq!(Plan::new(cfg(8192, [true, false], false, k8)).err(), Some(Error::FftSourceOff));
 }

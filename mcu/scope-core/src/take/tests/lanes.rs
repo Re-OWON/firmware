@@ -110,10 +110,7 @@ fn the_levels_lane_takes_its_levels_from_the_fft_pops() {
         )
     );
     assert!(Plan::new(cfg(8192, [true, true], true, None)).unwrap().codes_in_arena());
-    assert_eq!(
-        ram_lanes(&Plan::new(cfg(8192, [true, true], true, k8a)).unwrap()),
-        [false, false]
-    );
+    assert_eq!(ram_lanes(&Plan::new(cfg(8192, [true, true], true, k8a)).unwrap()), [false, false]);
     assert_eq!(
         take_list(cfg(8192, [true, true], false, k8b)),
         (vec![(D, First, vec![Ch1, Ch2]), (F, First, vec![Ch2])], None)
@@ -144,11 +141,7 @@ fn lane_reads_with(c: Config, mut at_ready: impl FnMut(&mut Plan)) -> (Plan, [[u
                     .for_each(|&lane| n[lane.half()][read as usize] += u32::from(count));
             }
             Step::Pop {
-                purpose: Purpose::Fft,
-                lanes: [Some(lane), None],
-                count,
-                read: 0,
-                ..
+                purpose: Purpose::Fft, lanes: [Some(lane), None], count, read: 0, ..
             } => n[lane.half()][2] += u32::from(count),
             Step::Replay { lane, count, .. } => n[lane.half()][3] += u32::from(count),
             _ => {}
@@ -163,8 +156,7 @@ fn lane_reads_with(c: Config, mut at_ready: impl FnMut(&mut Plan)) -> (Plan, [[u
 #[test]
 fn skipped_fft_plans_measure_twice() {
     let mut plans = 0;
-    for Row { c, name, set, skipped, .. } in
-        lane_table().into_iter().filter(|r| r.c.fft.is_some())
+    for Row { c, name, set, skipped, .. } in lane_table().into_iter().filter(|r| r.c.fft.is_some())
     {
         let (p, reads) = lane_reads_with(c, set);
         if !skipped {
@@ -220,8 +212,8 @@ fn lane_table() -> Vec<Row> {
                 })
                 .map(|f| usize::from(matches!(f.source, FftSource::Ch2)))
                 .filter(|&lane| c.ch_on[lane]);
-            let codes = levels
-                .filter(|_| c.fft.is_some_and(|f| f.size == FftSize::K8) && !c.arena_busy);
+            let codes =
+                levels.filter(|_| c.fft.is_some_and(|f| f.size == FftSize::K8) && !c.arena_busy);
             rows.push(Row { c, name, set, skipped, levels, codes });
         }
     }
@@ -327,10 +319,7 @@ fn fft_codes_replay_between_fft_pops_and_compute() {
         let replays = pos(&|s| matches!(s, Step::Replay { lane: l, .. } if *l == lane));
         let computes = pos(&|s| matches!(s, Step::Compute { .. }));
         assert!(!fft_pops.is_empty() && !replays.is_empty(), "{name} {c:?}");
-        assert!(
-            fft_pops.last() < replays.first(),
-            "{name} {c:?}: replay before the FFT pops end"
-        );
+        assert!(fft_pops.last() < replays.first(), "{name} {c:?}: replay before the FFT pops end");
         // behind the FFT pops: only the Release when the FFT read is the run's last FIFO read
         // (one lane on)
         let between = &steps[fft_pops.last().unwrap() + 1..replays[0]];
@@ -353,10 +342,7 @@ fn fft_codes_replay_between_fft_pops_and_compute() {
         waits += waits_after;
         assert_eq!(computes.is_empty(), c.defer_compute, "{name} {c:?}");
         if let Some(&first) = computes.first() {
-            assert!(
-                *replays.last().unwrap() < first,
-                "{name} {c:?}: compute before the replay"
-            );
+            assert!(*replays.last().unwrap() < first, "{name} {c:?}: compute before the replay");
             assert_eq!(computes.len(), FFT_COMPUTE_STEPS as usize, "{name} {c:?}");
         }
         plans += 1;
@@ -386,8 +372,7 @@ fn fft_or_busy_plans_measure_twice() {
             if !c.ch_on[lane] {
                 continue;
             }
-            let read0 =
-                if levels == Some(lane) { (m0, f0 >= total) } else { (m0, m0 == total) };
+            let read0 = if levels == Some(lane) { (m0, f0 >= total) } else { (m0, m0 == total) };
             assert!(read0.1, "{c:?} lane {lane}: read 0 {read0:?} {f0}");
             let read1 = if codes == Some(lane) { (0, total) } else { (total, 0) };
             assert_eq!((m1, replay), read1, "{c:?} lane {lane}");

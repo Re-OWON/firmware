@@ -1,10 +1,10 @@
 //! The walk of a plan: the steps of each take-list entry and the cursor that stands in one of them.
 
+use super::lanes::{Read, ReadFor};
 use super::{
     CHUNK_POPS, ComputeStep, DISPLAY_CHUNK_POPS, FFT_COMPUTE_STEPS, Lane, Plan, Purpose, Step,
     TIMING_CHUNK_POPS, part_window,
 };
-use super::lanes::{Read, ReadFor};
 
 /// Pops per step of one take-list entry: TIMING_CHUNK_POPS for the Timing work (measure read 1, the
 /// replay), else CHUNK_POPS. Divides CHUNK_POPS, so `first` of every step stays a multiple of
@@ -45,7 +45,13 @@ impl Plan {
     /// Steps of one read: Take (CMD_TAKE / CMD_REWINDOW), WaitReady, Pops (all lanes together),
     /// [FFT compute steps unless the deferred read (`deferred_read`)], [Release: the last FIFO read
     /// only].
-    pub(super) fn entry_steps(&self, user: ReadFor, read: Read, shape: &ReadShape, releases: bool) -> u32 {
+    pub(super) fn entry_steps(
+        &self,
+        user: ReadFor,
+        read: Read,
+        shape: &ReadShape,
+        releases: bool,
+    ) -> u32 {
         let number = match read {
             Read::First => 0,
             Read::Second => 1,

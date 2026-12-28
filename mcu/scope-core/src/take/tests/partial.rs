@@ -75,11 +75,7 @@ fn roll_measure_reads_the_written_part_only() {
             .map(|i| if i < depth - filled { 100 } else { [255u8, 0, 1][i % 3] })
             .collect();
         let (levels, pops, _, _) = roll_walk(&a, take_len, &record, None);
-        assert_eq!(
-            pops as usize,
-            measure_pops_of(filled as u32) as usize,
-            "take_len {take_len}"
-        );
+        assert_eq!(pops as usize, measure_pops_of(filled as u32) as usize, "take_len {take_len}");
         match levels {
             None => assert_eq!(filled, 0, "take_len {take_len}"),
             Some(l) => {
@@ -320,11 +316,7 @@ fn cut_deep_measure_reads_the_written_part_only() {
         assert!(a.derive().deep() && !a.roll(crate::acq::Sweep::Normal, false), "{a:?}");
         // the register columns map to the written range as the rows say (sample_dom,
         // saturation)
-        assert_eq!(
-            crate::window::written_until(&a, len, short),
-            (lo, hi),
-            "{a:?} {len} {short}"
-        );
+        assert_eq!(crate::window::written_until(&a, len, short), (lo, hi), "{a:?} {len} {short}");
         let valid = (hi.clamp(0, a.depth.samples() as i32) - lo.clamp(0, hi.max(0))) as u32;
         let complete = (lo, hi) == (0, a.depth.samples() as i32);
         for size in FFTS {
@@ -363,9 +355,7 @@ fn cut_deep_fft_takes_the_newest_written_samples() {
                 Some(s) if valid >= u32::from(s.n()) => {
                     let start = if complete { 0 } else { hi_w - u32::from(s.n()) };
                     assert!(
-                        r.f_wins
-                            .iter()
-                            .all(|w| (w.first(), w.win_len) == (start as i32, s.n())),
+                        r.f_wins.iter().all(|w| (w.first(), w.win_len) == (start as i32, s.n())),
                         "{ctx}: {:?}",
                         r.f_wins
                     );
@@ -373,11 +363,7 @@ fn cut_deep_fft_takes_the_newest_written_samples() {
                     cut_ffts += u32::from(!complete);
                 }
                 Some(_) => {
-                    assert_eq!(
-                        (r.f_wins.len(), r.f_pops),
-                        (0, 0),
-                        "{ctx}: FFT of fewer than N"
-                    );
+                    assert_eq!((r.f_wins.len(), r.f_pops), (0, 0), "{ctx}: FFT of fewer than N");
                     assert!(r.plan.fft_skipped_n().is_some(), "{ctx}");
                 }
                 None => assert!(r.f_wins.is_empty(), "{ctx}"),

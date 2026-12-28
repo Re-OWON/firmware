@@ -1,7 +1,7 @@
 //! The decode read and the cached take list.
 
-use super::*;
 use super::walk::Walked;
+use super::*;
 
 fn decode_take(first: u32, len: u32, lane: Lane, live: bool) -> DecodeTake {
     DecodeTake { first, len, lane, live }
@@ -33,15 +33,10 @@ fn decode_read_adds_one_take() {
         ] {
             let d = decode_take(100, len, lane, live);
             if !lane.on(c.ch_on) {
-                assert_eq!(
-                    steps(Config { decode: Some(d), ..c }, None),
-                    plain,
-                    "lane off: {c:?}"
-                );
+                assert_eq!(steps(Config { decode: Some(d), ..c }, None), plain, "lane off: {c:?}");
                 continue;
             }
-            let want =
-                len.min(c.depth - 100).min(if live { LIVE_DECODE_MAX } else { u32::MAX });
+            let want = len.min(c.depth - 100).min(if live { LIVE_DECODE_MAX } else { u32::MAX });
             let with = steps(Config { decode: Some(d), ..c }, None);
             let pos = with
                 .iter()
@@ -57,10 +52,7 @@ fn decode_read_adds_one_take() {
                 }
             );
             assert_eq!(with[pos + 1], Step::WaitReady);
-            assert!(
-                matches!(with[pos - 1], Step::Pop { purpose: Purpose::Display, .. }),
-                "{c:?}"
-            );
+            assert!(matches!(with[pos - 1], Step::Pop { purpose: Purpose::Display, .. }), "{c:?}");
             let pops: Vec<(u32, u16)> = with
                 .iter()
                 .filter_map(|s| match *s {
@@ -267,14 +259,8 @@ fn decode_read_clipped() {
         take(c(decode_take(1000, 30000, Ch1, true)), None),
         Some(part_window(1000, LIVE_DECODE_MAX))
     );
-    assert_eq!(
-        take(c(decode_take(1000, 30000, Ch1, false)), None),
-        Some(part_window(1000, 30000))
-    );
-    assert_eq!(
-        take(c(decode_take(65000, 30000, Ch2, false)), None),
-        Some(part_window(65000, 536))
-    );
+    assert_eq!(take(c(decode_take(1000, 30000, Ch1, false)), None), Some(part_window(1000, 30000)));
+    assert_eq!(take(c(decode_take(65000, 30000, Ch2, false)), None), Some(part_window(65000, 536)));
     // a written part [40000, 50000): the window from 30000 starts at 40000 (10000 skipped),
     // ends at 50000
     let part: fn(&mut Plan) = |p| p.set_valid(Samples { lo: 40000, hi: 50000 });
