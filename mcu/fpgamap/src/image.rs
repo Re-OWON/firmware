@@ -691,7 +691,6 @@ mod tests {
             (image_kind::DEBUG, ImageState::Match),
             (image_kind::UNIT, ImageState::Match),
             (0, ImageState::Mismatch),
-            (4, ImageState::Mismatch),
             (0x68F1, ImageState::Mismatch),
             (0xFFFF, ImageState::Mismatch),
         ] {

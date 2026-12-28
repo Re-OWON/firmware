@@ -506,6 +506,7 @@ pub(crate) fn typekey_walk(h: &mut Harness) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::panic::{AssertUnwindSafe, catch_unwind};
 
     /// Frames of the display setup before the first backlight write: under a lit backlight the
     /// picture would jump.
@@ -1743,6 +1744,70 @@ mod tests {
     #[test]
     fn fwhost_a_usbtmc_query_is_answered() {
         usbtmc_identification(&mut Harness::boot(drive_with(&[])));
+    }
+
+    /// The mass-storage interface's bulk endpoint, IN and OUT (the last class of `init_usb`).
+    const DRIVE_ENDPOINT: usize = 5;
+    /// Passes the PC waits for a block of the drive.
+    const DRIVE_PASSES_MAX: u32 = 200;
+
+    /// READ(10) of the drive's block `lba` as the PC sends it: the command, the data, a good
+    /// status.
+    fn usb_drive_block(h: &mut Harness, lba: u8) -> Vec<u8> {
+        const SECTOR: usize = drive_flash::SECTOR_SIZE;
+        const STATUS_BYTES: usize = 13;
+        // USB Mass Storage Bulk-Only 1.0: signature, tag, length, direction IN, LUN, command bytes
+        let mut command = Vec::from(*b"USBC\x01\0\0\0");
+        command.extend((SECTOR as u32).to_le_bytes());
+        command.extend([0x80, 0, 10, 0x28, 0, 0, 0, 0, lba, 0, 0, 1, 0]);
+        command.resize(31, 0);
+        assert_eq!(usb::host::send(DRIVE_ENDPOINT, &command), Handshake::Ack);
+        let mut reply = Vec::new();
+        for _ in 0..DRIVE_PASSES_MAX {
+            h.pass();
+            if let Handshake::Data(packet) = usb::host::receive(DRIVE_ENDPOINT) {
+                reply.extend(packet);
+            }
+            if reply.len() >= SECTOR + STATUS_BYTES {
+                break;
+            }
+        }
+        let status = reply.split_off(SECTOR.min(reply.len()));
+        assert_eq!(status, b"USBS\x01\0\0\0\0\0\0\0\0", "after {} data bytes", reply.len());
+        reply
+    }
+
+    /// The restore image has no scope function: every row but the ones that identify it reads 0 and
+    /// no write takes effect. The scope still answers the PC, which gives it another image: a main
+    /// loop that waits for a row of this image would leave a scope that only a power-off frees.
+    #[cfg(feature = "debug-cmds")]
+    #[test]
+    fn fwhost_the_scope_answers_the_pc_on_the_restore_image() {
+        use fpgamap::regs::{BUILD, FPGA_READY, IMAGE_ID, IMAGE_ID_V3, MAP_REV, RESTORE_MAP_REV};
+        let rows = [
+            (FPGA_READY.addr(), 1),
+            (IMAGE_ID.addr(), IMAGE_ID_V3),
+            (MAP_REV.addr(), RESTORE_MAP_REV),
+            (BUILD.addr(), 0x1221),
+        ];
+        let mut h = Harness::boot_changed(drive_with(&[]), None, RESTORE_MAP_REV, |hw| {
+            let image = RegFile::with(Answers::new(&rows));
+            hw.fpga = crate::Fpga::new(HostFpga(image, Load::default()));
+        });
+        h.attach();
+        h.passes(PASSES_PER_LINE);
+        let image = h.line("FPGA?");
+        assert!(image.split_whitespace().any(|word| word == "restore"), "{image:?}");
+        let error = h.line("SCPI :SYST:ERR?");
+        assert_eq!(error.trim(), "-310,\"System error;FPGA image restore, build 1221\"");
+        usbtmc_identification(&mut h);
+        let block = usb_drive_block(&mut h, 0);
+        assert!(block == drive_flash::host::image()[..drive_flash::SECTOR_SIZE], "drive block 0");
+        assert_eq!(h.line("RAMLOAD 1").trim(), "RAMLOAD ok");
+        // the end of the take restarts the scope: the host double of the reset panics
+        let end = catch_unwind(AssertUnwindSafe(|| h.line("RAMLOADX")));
+        assert_eq!(end.expect_err("no restart").downcast_ref::<&str>(), Some(&"restart"));
+        assert_eq!(String::from_utf8_lossy(&h.heard).trim(), "RAMLOADX ok");
     }
 
     /// The second packet of a refused transfer arrives while the scope still reads the first one:
