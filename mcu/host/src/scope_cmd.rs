@@ -231,6 +231,7 @@ fn draw_scope(
             image_id: *id,
             v3: *v3,
             on_ms: *ms,
+            display: scope_core::display_id::DisplayKind::Type1, // `SETUP3?` does not name the kind
         });
     let overlay = match (&about_view, replay.panels.image) {
         (Some(a), _) => Overlay::About(*a),

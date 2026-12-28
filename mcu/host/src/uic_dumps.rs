@@ -99,6 +99,7 @@ pub fn build() -> Vec<Scene> {
         image_id: 0x53C3,
         v3: Some((1, 0xa07b)),
         on_ms: 3_725_000,
+        display: scope_core::display_id::DisplayKind::Type1,
     };
     let keys = [System, F2, F2];
     assert_eq!(menu_after(&keys, |_| ()).2, Event::Do(Act::About), "SYSTEM F2 F2 opens About");

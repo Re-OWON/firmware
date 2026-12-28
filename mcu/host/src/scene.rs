@@ -282,6 +282,7 @@ fn product() -> Vec<Scene> {
         image_id: 0x1234,
         v3: Some((1, 2)),
         on_ms: 65_000,
+        display: scope_core::display_id::DisplayKind::Type1,
     };
     let mut out = Vec::new();
     for (name, page, (menu, user), overlay, held) in [
