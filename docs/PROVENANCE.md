@@ -45,7 +45,7 @@ Paths are below `mcu/` unless they start with `fpga/` or `docs/`.
 | key matrix pins, scan phases and bits; 21 scan words (idle, 18 keys, 2 chords); idle word 3ff | `fw/src/keypad.rs`, header; `app/src/keyscan.rs`, `KEY_TABLE`; `console/README.md`, `KEY?` |
 | flash chips: their id codes, SPI pins, speeds and pin states | `drivers/src/drive_flash.rs`, `drivers/src/nor.rs` and `drivers/src/config_flash.rs`, headers |
 | USB: clock divider, polarity of the D+ pull-up on PB1, packet memory layout | `fw/src/usb.rs`, header and `USBD` |
-| FPGA balls, IO standards and clock input. Statements that were not measured are marked HYPOTHESIS there | `docs/09-fpga-pinout.md`, `fpga/hds307s/pins.py` |
+| FPGA balls, IO standards, drive, slew, pull and the pad registers of the converter pins, set to the values the board needs; they equal the original image. Clock input. Statements that were not measured are marked HYPOTHESIS there | `docs/09-fpga-pinout.md`, `fpga/hds307s/pins.py`, `fpga/hds307s/pads.py` |
 
 ### Oscilloscope front end and acquisition
 
@@ -122,6 +122,7 @@ We keep these forms so that PC programs made for the original can go on working,
 | file names `WAVE<n>.CSV` and `IMAGE<n>.BMP`, n = 1 to 8 | `files/src/csv.rs`, `files/src/shot.rs` |
 | layout of the user drive, also when a PC reads it as a disk | `fat/src/lib.rs`, `fat/src/journal.rs`, `fat/src/tests.rs`; `testdata/drive.rs`; `drivers/src/msc.rs` |
 | calibration file `TABLE.BIN`: its layout is read; the menu action Restore writes it again (default settings of the original firmware, this scope's calibration) | `scope-core/src/fe.rs` and `gen.rs`, `parse`; `settings/src/table.rs`; `settings/src/lib.rs`, `settings/src/tests.rs` |
+| start of an FPGA configuration file: filler, sync word, chip id of the EG4X20, setup registers and pre-load, as the chip asks for them | written by the authors' bitstream tool (not published) |
 | state after "Default Setting" | `fw/src/settings_io.rs`, `defaults` |
 | texts on the screen: reference line, measurement names and values | `ui/src/main_screen.rs`, `ref_info_line`; `ui/src/measure_view.rs`, `line`, `TYPE_NAMES` |
 | original update file `Scope.upp` (title `UpgradePack`, eight key bytes): read by nothing on the scope | a codec of the authors' toolchain (not published) |
