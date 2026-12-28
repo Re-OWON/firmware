@@ -3,7 +3,7 @@
 //!
 //! The rate index comes from a table (`ROW_TWO_CH`, `ROW_ONE_CH`) or from `fit_rate_index`;
 //! `RATE_DIV` gives the exact divider of the 125 MHz sample clock.
-//! The trigger thresholds are the level and, `TRIG_HYST` before it, the re-arm level. They saturate
+//! The trigger thresholds are the level and, `edge_hyst` before it, the re-arm level. They saturate
 //! to the signed 8-bit range of the ADC: a wrapped one would trigger at the wrong level.
 use crate::decode::menu::PackedOptions;
 use crate::timebase::{TIMEBASES, Tb};
@@ -92,9 +92,6 @@ pub const RATE_DIV: [u32; 40] = [
 
 /// Rate index 2 = both ADCs on one channel (INTERLEAVE = 1, 250 MSa/s).
 pub const RATE_INTERLEAVE: u8 = 2;
-
-/// Trigger hysteresis in ADC codes.
-pub const TRIG_HYST: i16 = 12;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Depth {
@@ -1271,6 +1268,7 @@ mod tests {
             sweep: Sweep::Normal,
             relative: false,
             level: 10,
+            hyst: [TRIG_HYST; 2],
             qual: TrigQual::EDGE,
             decode: PackedOptions::ZERO,
         };
@@ -1283,6 +1281,7 @@ mod tests {
             sweep: Sweep::Single,
             relative: true,
             level: -20,
+            hyst: [TRIG_HYST; 2],
             qual: TrigQual::EDGE,
             decode: PackedOptions::ZERO,
         };
@@ -1353,6 +1352,7 @@ mod tests {
             sweep: Sweep::Normal,
             relative: false,
             level: 10,
+            hyst: [TRIG_HYST; 2],
             qual: TrigQual::EDGE,
             decode: PackedOptions::ZERO,
         };
@@ -1440,6 +1440,7 @@ mod tests {
                 sweep: Sweep::Auto,
                 relative: false,
                 level: trig_level(pos, level),
+                hyst: [TRIG_HYST; 2],
                 qual: TrigQual::EDGE,
                 decode: PackedOptions::ZERO,
             }
@@ -1466,6 +1467,7 @@ mod tests {
                 sweep: Sweep::Auto,
                 relative: false,
                 level,
+                hyst: [TRIG_HYST; 2],
                 qual: TrigQual::EDGE,
                 decode: PackedOptions::ZERO,
             };
@@ -1474,10 +1476,15 @@ mod tests {
                 Slope::Falling => ((level + TRIG_HYST).min(level.max(top)), level),
             };
             let old = [old.0.clamp(-128, 127), old.1.clamp(-128, 127)];
-            assert_eq!(t.levels_within(top, mean), old, "{:?}", (level, slope, top, mean));
+            assert_eq!(
+                t.levels_within(t.source, top, mean),
+                old,
+                "{:?}",
+                (level, slope, top, mean)
+            );
             t.relative = true;
             let end = top - MEAN_DEAD_BAND;
-            let [hi, lo] = t.levels_within(top, mean);
+            let [hi, lo] = t.levels_within(t.source, top, mean);
             let what = (level, slope, top, mean, hi, lo);
             let (hi, lo) = (i32::from(hi) + i32::from(mean), i32::from(lo) + i32::from(mean));
             if (-128..=127).contains(&(i32::from(level) + i32::from(mean))) {

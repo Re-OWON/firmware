@@ -252,6 +252,9 @@ impl Setup {
             } else {
                 acq::trig_level(self.ch[src.index()].pos, self.trig_level_px)
             },
+            hyst: ChannelId::each(|ch| {
+                acq::edge_hyst(self.ch[ch.index()].range, self.bw_limit[ch.index()])
+            }),
             qual: self.trig_qual,
             decode: self.trig_decode,
         }
@@ -461,6 +464,28 @@ mod tests {
         s.trig_qual = TrigQual { kind: TrigKind::Serial, ..TrigQual::EDGE };
         s.trig_decode = PackedOptions::new(o);
         s
+    }
+
+    /// A noisy slow edge must not trigger in the wrong direction: at 10 mV/div without the
+    /// bandwidth limit the re-arm threshold is 24 codes from the level, else 12; each lane by its
+    /// own channel.
+    #[test]
+    fn edge_hysteresis_follows_the_noise_of_each_channel() {
+        let words = |range, limited, slope, trig_source| {
+            let mut s = Setup { slope, trig_source, ..Setup::default() };
+            s.ch[0].range = range;
+            s.bw_limit[0] = limited;
+            let r = s.trig().regs();
+            [r.hi, r.lo, r.clock_hi, r.clock_lo].map(|w| w as i16)
+        };
+        use ChannelId::{Ch1, Ch2};
+        use Slope::{Falling, Rising};
+        // CH2 stays at 1 V/div without the limit
+        assert_eq!(words(4, false, Rising, Ch1), [0, -24, 0, -12], "10 mV/div");
+        assert_eq!(words(4, false, Falling, Ch1), [24, 0, 12, 0], "10 mV/div, falling");
+        assert_eq!(words(4, true, Rising, Ch1), [0, -12, 0, -12], "10 mV/div, limited");
+        assert_eq!(words(5, false, Rising, Ch1), [0, -12, 0, -12], "20 mV/div");
+        assert_eq!(words(4, false, Rising, Ch2), [0, -12, 0, -24], "10 mV/div on the other lane");
     }
 
     /// Serial I2C (SCL1 SDA2, Source CH1): the threshold counts from the data lane's (CH2)

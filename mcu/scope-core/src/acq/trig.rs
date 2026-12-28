@@ -1,8 +1,21 @@
 //! The trigger of the acquisition: edge, pulse, video and serial kinds, the qualifier, the serial
 //! trigger word and the times / levels the trigger registers take.
 
-use super::{PackedOptions, Sweep, TRIG_HYST, one_two_five};
+use super::{PackedOptions, Sweep, one_two_five};
 use crate::channel::ChannelId;
+use crate::fe::RANGE_MIN;
+
+/// Edge trigger hysteresis in ADC codes (`edge_hyst`).
+pub const TRIG_HYST: i16 = 12;
+/// The same at 10 mV/div without the bandwidth limit, where the noise is largest: a slow edge stays
+/// near the level for many samples, and with less hysteresis the noise alone passes both
+/// thresholds there, so the trigger fires on the edge of the other direction.
+const TRIG_HYST_NOISY: i16 = 24;
+
+/// Edge trigger hysteresis of a channel at `range` with its bandwidth limit on or off (`bw_limit`).
+pub const fn edge_hyst(range: u8, bw_limit: bool) -> i16 {
+    if range == RANGE_MIN && !bw_limit { TRIG_HYST_NOISY } else { TRIG_HYST }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Slope {
@@ -44,6 +57,8 @@ pub struct Trig {
     pub relative: bool,
     /// Level in signed ADC codes (absolute, or the offset from the running mean when `relative`).
     pub level: i16,
+    /// Hysteresis of each channel in ADC codes, CH1 first (`edge_hyst`).
+    pub hyst: [i16; 2],
     /// Trigger type, condition, time, band and holdoff (default: edge).
     pub qual: TrigQual,
     /// The decode options the serial type matches with (`Setup::trig_decode`).
@@ -224,10 +239,10 @@ pub const TRIG_HOLDOFFS: usize = TRIG_TIMES + 1;
 pub const TRIG_BANDS: usize = 4;
 /// Trigger band per division in ADC codes (one code per pixel, 25 px per division: `trig_level`).
 const CODES_PER_DIV: i16 = 25;
-/// The band's thresholds stay within +- this code: the outermost edge threshold of a level on the
-/// screen (4 div + `TRIG_HYST`). A sample is limited to +-127 before the channel gain, which is
-/// below 1.0 on a calibrated instrument: a threshold at the end of the code range is never met.
-/// With one channel on, the trim of the ADC halves can end the samples earlier (`Fe::top_code`).
+/// The band's thresholds stay within +- this code: `TRIG_HYST` past the edge of the screen (4 div).
+/// A sample is limited to +-127 before the channel gain, which is below 1.0 on a calibrated
+/// instrument: a threshold at the end of the code range is never met. With one channel on, the trim
+/// of the ADC halves can end the samples earlier (`Fe::top_code`).
 pub(crate) const BAND_END: i16 = 4 * CODES_PER_DIV + TRIG_HYST;
 const _: () = assert!(2 * BAND_END >= band_codes(TRIG_BANDS as u8 - 1));
 /// The running mean may move by this many codes before thresholds placed for it are written again
@@ -277,19 +292,19 @@ pub const fn band_codes(b: u8) -> i16 {
 }
 
 impl Trig {
-    /// The trigger words for a source / slope / sweep / level (hysteresis `TRIG_HYST`, thresholds
-    /// saturated to ADC codes), for a source whose samples reach every code a level needs.
+    /// The trigger words for a source / slope / sweep / level (thresholds saturated to ADC codes),
+    /// for a source whose samples reach every code a level needs.
     pub fn regs(&self) -> TrigRegs {
         self.regs_within(i16::MAX, [0; 2])
     }
 
-    /// The upper and lower threshold for a source whose samples end at +- `top_code`
+    /// The upper and lower threshold of channel `ch`, whose samples end at +- `top_code`
     /// (`Fe::top_code`) and whose running mean is `mean`, which the FPGA adds to a relative level:
     /// the thresholds stay inside the codes with the mean added, whatever the type: a band moves
     /// inwards (one wider than the codes is centred on 0 and never met), and the threshold that
     /// arms the other types is clamped to the codes, with less hysteresis. The set level is not
     /// changed by the mean (the clamp is on the placed words only).
-    pub fn levels_within(&self, top_code: i16, mean: i16) -> [i16; 2] {
+    pub fn levels_within(&self, ch: ChannelId, top_code: i16, mean: i16) -> [i16; 2] {
         let (mean, top) =
             if self.relative { (mean, top_code - MEAN_DEAD_BAND) } else { (0, top_code) };
         let l = self.level + mean;
@@ -305,9 +320,10 @@ impl Trig {
         } else {
             // a relative level the mean carries past the codes is never met: hold it at the edge
             let l = if self.relative { l.clamp(-top, top) } else { l };
+            let hyst = self.hyst[ch.index()];
             match self.slope {
-                Slope::Rising => (l - mean, (l - TRIG_HYST).max(l.min(-top)) - mean),
-                Slope::Falling => ((l + TRIG_HYST).min(l.max(top)) - mean, l - mean),
+                Slope::Rising => (l - mean, (l - hyst).max(l.min(-top)) - mean),
+                Slope::Falling => ((l + hyst).min(l.max(top)) - mean, l - mean),
             }
         };
         [hi.clamp(-128, 127), lo.clamp(-128, 127)]
@@ -317,9 +333,9 @@ impl Trig {
     /// (`means`: the running mean of each channel, CH1 first), the other lane's (`clock_hi`,
     /// `clock_lo`) with the mean of the other channel, which the FPGA adds to that lane's words.
     pub fn regs_within(&self, top_code: i16, means: [i16; 2]) -> TrigRegs {
-        let src = usize::from(self.source == ChannelId::Ch2);
-        let [hi, lo] = self.levels_within(top_code, means[src]);
-        let [clock_hi, clock_lo] = self.levels_within(top_code, means[1 - src]);
+        let levels = |ch: ChannelId| self.levels_within(ch, top_code, means[ch.index()]);
+        let [hi, lo] = levels(self.source);
+        let [clock_hi, clock_lo] = levels(self.source.other());
         let q = self.qual;
         let ch2 = self.source == ChannelId::Ch2;
         let other = if q.kind == TrigKind::Edge { q.other } else { OtherLevel::Any };
@@ -353,7 +369,8 @@ pub struct TrigRegs {
     pub hi: u16,
     pub lo: u16,
     /// The words of the other channel (the clock lane of I2C / SPI, the qualifier's): the same
-    /// level placed for that channel's own mean (equal to `hi` / `lo` with equal means).
+    /// level placed for that channel's own mean and hysteresis (equal to `hi` / `lo` where these
+    /// are equal).
     pub clock_hi: u16,
     pub clock_lo: u16,
     /// Trigger time (`regs::TRIG_TIME`) and holdoff (`regs::TRIG_HOLDOFF`) in 8 ns clocks; type

@@ -968,7 +968,11 @@ fn a_serial_ac_words_with_each_channels_mean_stay_in_the_codes() {
                         assert_eq!(fresh[1 - data], [0; 2], "async: other rows untouched {what:?}");
                     } else if m1[0] == m1[1] || !ac {
                         // equal means (or DC): the one level, the same words on both lanes
-                        let t = s.trig().levels_within(top, if ac { m1[0] } else { 0 });
+                        let t = s.trig().levels_within(
+                            s.trig_channel(),
+                            top,
+                            if ac { m1[0] } else { 0 },
+                        );
                         assert_eq!([fresh[0], fresh[1]], [t; 2], "equal means {what:?}");
                     }
                     for ch in (0..2).filter(|&ch| !async_type || ch == data) {
@@ -1026,7 +1030,11 @@ fn the_qualifier_words_follow_the_mean_of_the_other_channel() {
             }
             assert_eq!(before[other], before[source.index()], "equal means {what:?}");
             let trig = s.trig();
-            assert_eq!(after[other], trig.levels_within(top, mean), "placed {what:?}");
+            assert_eq!(
+                after[other],
+                trig.levels_within(source.other(), top, mean),
+                "placed {what:?}"
+            );
             assert_eq!(after, start_with_means(&s, means).3, "as a new start {what:?}");
             let [hi, lo] = after[other];
             assert!(hi >= lo && hi + mean <= top && lo + mean >= -top, "codes {what:?}");

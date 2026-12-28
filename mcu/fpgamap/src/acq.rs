@@ -451,6 +451,7 @@ mod tests {
                 sweep,
                 relative: false,
                 level: 0,
+                hyst: [scope_core::acq::TRIG_HYST; 2],
                 qual: TrigQual::EDGE,
                 decode: scope_core::decode::menu::PackedOptions::ZERO,
             }
@@ -469,6 +470,7 @@ mod tests {
             sweep: Sweep::Auto,
             relative: false,
             level: 0,
+            hyst: [scope_core::acq::TRIG_HYST; 2],
             qual: TrigQual::EDGE,
             decode: scope_core::decode::menu::PackedOptions::ZERO,
         }
@@ -507,6 +509,7 @@ mod tests {
             sweep: Sweep::Normal,
             relative: false,
             level: 0,
+            hyst: [scope_core::acq::TRIG_HYST; 2],
             qual,
             decode: scope_core::decode::menu::PackedOptions::ZERO,
         }
@@ -546,6 +549,7 @@ mod tests {
             sweep: Sweep::Normal,
             relative: false,
             level: 0,
+            hyst: [scope_core::acq::TRIG_HYST; 2],
             qual,
             decode: scope_core::decode::menu::PackedOptions::new(uart),
         }
@@ -574,6 +578,7 @@ mod tests {
             sweep: Sweep::Normal,
             relative: false,
             level: 0,
+            hyst: [scope_core::acq::TRIG_HYST; 2],
             qual,
             decode: scope_core::decode::menu::PackedOptions::new(i2c),
         }
@@ -593,6 +598,7 @@ mod tests {
             sweep: Sweep::Normal,
             relative: false,
             level: 0,
+            hyst: [scope_core::acq::TRIG_HYST; 2],
             qual: TrigQual::EDGE,
             decode: scope_core::decode::menu::PackedOptions::ZERO,
         }
@@ -641,6 +647,7 @@ mod tests {
             sweep: Sweep::Normal,
             relative: false,
             level: 0,
+            hyst: [scope_core::acq::TRIG_HYST; 2],
             qual,
             decode: scope_core::decode::menu::PackedOptions::new(can),
         }
@@ -673,6 +680,7 @@ mod tests {
                 sweep: Sweep::Normal,
                 relative: false,
                 level: 0,
+                hyst: [scope_core::acq::TRIG_HYST; 2],
                 qual,
                 decode: scope_core::decode::menu::PackedOptions::ZERO,
             }

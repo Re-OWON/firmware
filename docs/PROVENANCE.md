@@ -52,8 +52,8 @@ Paths are below `mcu/` unless they start with `fpga/` or `docs/`.
 | fact | where |
 |---|---|
 | sample-rate index per time base and record depth; depths of 4000 and 8000 samples | `scope-core/src/acq.rs`, `ROW_TWO_CH`, `ROW_ONE_CH`, `Depth::K4`, `Depth::K8` |
-| trigger hysteresis, 12 ADC codes | `scope-core/src/acq.rs`, `TRIG_HYST` |
-| microvolts per division of each range; relay, amplifier gain code and trigger hysteresis per range | `scope-core/src/fe.rs`, `VDIV_UV`, `RANGE_BITS` |
+| trigger hysteresis, 12 ADC codes (24 at 10 mV/div without the bandwidth limit: our own measurement) | `scope-core/src/acq/trig.rs`, `edge_hyst` |
+| microvolts per division of each range; relay and amplifier gain code per range | `scope-core/src/fe.rs`, `VDIV_UV`, `RANGE_BITS` |
 | 25 pixels per division; codes of the input coupling | `scope-core/src/fe.rs`, `PX_PER_DIV`, `Coupling::code` |
 | rules for the offset line, ADC trim, clamp and gain difference | `scope-core/src/fe.rs`, `front_end` |
 | calibration record: field layout, place in flash | `scope-core/src/fe.rs`, `OFS_*`, `MASTER_ADDR`, `MASTER_LEN`, `MASTER_SHIFT` |

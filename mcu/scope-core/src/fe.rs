@@ -55,31 +55,29 @@ pub struct RangeBits {
     pub atten: u8,
     /// PGA gain code, 3 bits per channel.
     pub gain_code: u8,
-    /// Trigger hysteresis in ADC counts. Not read: the trigger uses `acq::TRIG_HYST`.
-    pub trig_hyst: u8,
 }
 
-const fn rb(atten: u8, gain_code: u8, trig_hyst: u8) -> RangeBits {
-    RangeBits { atten, gain_code, trig_hyst }
+const fn rb(atten: u8, gain_code: u8) -> RangeBits {
+    RangeBits { atten, gain_code }
 }
 
 /// Indexed by range 0..=14.
 pub const RANGE_BITS: [RangeBits; 15] = [
-    rb(0, 3, 100),
-    rb(0, 3, 50),
-    rb(0, 3, 20),
-    rb(0, 3, 6),
-    rb(0, 3, 6),
-    rb(0, 0, 6),
-    rb(0, 2, 6),
-    rb(0, 6, 6),
-    rb(0, 4, 6),
-    rb(1, 3, 6),
-    rb(1, 0, 6),
-    rb(1, 1, 6),
-    rb(1, 6, 6),
-    rb(1, 4, 6),
-    rb(1, 1, 6),
+    rb(0, 3),
+    rb(0, 3),
+    rb(0, 3),
+    rb(0, 3),
+    rb(0, 3),
+    rb(0, 0),
+    rb(0, 2),
+    rb(0, 6),
+    rb(0, 4),
+    rb(1, 3),
+    rb(1, 0),
+    rb(1, 1),
+    rb(1, 6),
+    rb(1, 4),
+    rb(1, 1),
 ];
 
 /// Input coupling; `from_setting` takes the value of the channel setting.
@@ -855,7 +853,7 @@ mod tests {
         assert_eq!(VDIV_UV[RANGE_MIN as usize], 10_000);
         assert_eq!(VDIV_UV[10], 1_000_000);
         assert_eq!(VDIV_UV[RANGE_MAX as usize], 10_000_000);
-        assert_eq!(RANGE_BITS[10], rb(1, 0, 6));
+        assert_eq!(RANGE_BITS[10], rb(1, 0));
         assert_eq!(
             (RANGE_MIN..=RANGE_MAX).filter(|&r| RANGE_BITS[r as usize].atten == 1).count(),
             5

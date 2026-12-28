@@ -87,9 +87,10 @@ high and "idle" = low, for a falling slope the reverse. The types, from the same
   none of the other direction; a DC level at hi / lo fires nothing. A jump across the whole band without an inner sample
   (below lo -> above hi inside one sample) is no window event (the signal was never inside); a band with hi - lo < 8
   has no inner code and never fires (the firmware's smallest band, 13 codes, leaves 5 inner codes).
-Thresholds: types 0, 1, 2 keep the edge hysteresis (rising: hi = level, lo = level - 12 codes; falling: hi = level + 12, lo =
-level; the firmware's `TRIG_HYST`), so widths are taken at hi (rising) and at lo (falling), 12 codes apart: a slow edge makes
-a pulse measure longer or shorter by its crossing time of 12 codes. Types 3, 4, 5 use a band around the level, hi = level +
+Thresholds: types 0, 1, 2 keep the edge hysteresis H (rising: hi = level, lo = level - H; falling: hi = level + H, lo =
+level), so widths are taken at hi (rising) and at lo (falling), H apart: a slow edge makes a pulse measure longer or shorter
+by its crossing time of H. H is 24 codes for a channel at 10 mV/div with its bandwidth limit
+off, where the noise is largest, else 12 (firmware `edge_hyst`). Types 3, 4, 5 use a band around the level, hi = level +
 half band, lo = level - half band, with the band 0.5 / 1 / 2 / 4 div = 13 / 25 / 50 / 100 codes (25 codes per div, firmware
 `band_codes`); the firmware keeps the band inside +-112 codes (a sample is limited to +-127 before the channel
 gain, below 1.0 on a calibrated instrument, so a threshold at 127 is never met). Relative levels (mean + level) saturate to -128..127 for every type.
@@ -118,8 +119,8 @@ pair (between the two the last level counts), taken at the beat of the edge: a l
 new value. An edge with the wrong level is no event: it starts no holdoff and does not restart the auto timeout. SINGLE beats hold
 no sample of the other channel, there the qualifier has no effect. The other types ignore it. `top.py` feeds this
 port of the trigger block from `trig_type` [4] (`on`) and [5] (`low`); a write to the row restarts the qualifier like any trigger row.
-The app writes the same trigger level to the pairs of both channels (relative: each lane adds its own mean), so high and low mean above
-and below the trigger level line, not above and below the mean of the other channel.
+The app writes the same trigger level to the pairs of both channels (relative: each lane adds its own mean), each with the
+edge hysteresis H of its channel, so high and low mean above and below the trigger level line, not above and below the mean of the other channel.
 
 ### 2.2 Serial pattern trigger (type 6)
 `fpga/hds307s/trigser.py` (owner `trigger.py`: its `hit` joins the other types at pipeline stage 5). Type 6 = `trig_type` [2:0] = 6.
