@@ -2,16 +2,16 @@
 // the model of the loader (ramloader_page_rig.mjs, the helpers of the page test), written as JSON, then drawn by the page's own RLPage.draw
 // in a per-shot copy of the HTML (a script appended to the copy; the page itself has no test branch). Headless Chrome takes the pictures and
 // every console message of level error fails the run. Run by ramloader_page_shots.py, which gives the arguments:
-// HTML path, oracle JSON path, model path, output directory, scratch directory, Chrome path. Opens no serial port.
+// HTML path, oracle JSON path, path of ramloader_model_server.py, output directory, scratch directory, Chrome path. Opens no serial port.
 import {spawnSync} from "node:child_process";
 import {readFileSync, writeFileSync, mkdirSync} from "node:fs";
 import {join} from "node:path";
-import {makeHarness, blob} from "./ramloader_page_rig.mjs";
+import {makeHarness, appBlob, bootBlob, fpgaBlob} from "./ramloader_page_rig.mjs";
 
-const [htmlPath, oraclePath, modelPath, outDir, scratch, chrome] = process.argv.slice(2);
+const [htmlPath, oraclePath, serverPath, outDir, scratch, chrome] = process.argv.slice(2);
 const html = readFileSync(htmlPath, "utf8");
 const RL = new Function(/<script>([\s\S]*?)<\/script>/.exec(html)[1] + "\nreturn RL;")();
-const {model, MemDir, newUnit} = makeHarness({RL, ORACLE: JSON.parse(readFileSync(oraclePath, "utf8")), modelPath});
+const {model, MemDir, newUnit} = makeHarness({RL, ORACLE: JSON.parse(readFileSync(oraclePath, "utf8")), serverPath});
 const PIECE = RL.WIRE.PIECE_BYTES;
 const fileOf = (name, bytes) => ({name, arrayBuffer: async () => Uint8Array.from(bytes).buffer});
 
@@ -31,21 +31,21 @@ const BUILDERS = {
   "2_connected_no_backup": async () => { const p = await page(); await p.ok(p.c.connect()); return p.c.state; },
   "3_backup_proven": async () => {
     const p = await proven();
-    await p.c.chooseFile("app", fileOf("hds307s-fw.bin", blob(30000, 3)));
-    await p.c.chooseFile("fpga_a", fileOf("fpga-image.bin", blob(150000, 4)));
+    await p.c.chooseFile("app", fileOf("hds307s-fw.bin", appBlob(30000, 3)));
+    await p.c.chooseFile("fpga_a", fileOf("fpga-image.bin", fpgaBlob(150000, 4)));
     return p.c.state;
   },
   "4_writing": async () => {
     let shown = null;
     const p = await proven((s) => { if (!shown && s.busy === "write" && s.progress && s.progress.what === "write" && s.progress.done >= 0.45 * s.progress.total) shown = snapshot(s); });
-    await p.c.chooseFile("fpga_a", fileOf("fpga-image.bin", blob(150000, 4)));
-    await p.c.chooseFile("app", fileOf("hds307s-fw.bin", blob(30000, 3)));
+    await p.c.chooseFile("fpga_a", fileOf("fpga-image.bin", fpgaBlob(150000, 4)));
+    await p.c.chooseFile("app", fileOf("hds307s-fw.bin", appBlob(30000, 3)));
     await p.ok(p.c.write());
     return shown;
   },
   "5_link_lost_in_write": async () => {
     const p = await proven();
-    await p.c.chooseFile("fpga_a", fileOf("fpga-image.bin", blob(150000, 4)));
+    await p.c.chooseFile("fpga_a", fileOf("fpga-image.bin", fpgaBlob(150000, 4)));
     await model.fault("cut_in_write", {offset: 70 * PIECE});
     await model.fault("reopen_fails", {value: true});
     const r = await p.rig.run(p.c.write());
@@ -54,12 +54,12 @@ const BUILDERS = {
   },
   "6_bootloader_confirmation": async () => {
     const p = await proven();
-    await p.c.chooseFile("boot", fileOf("bootloader.bin", blob(12000, 6)));
+    await p.c.chooseFile("boot", fileOf("bootloader.bin", bootBlob(12000, 6)));
     return p.c.state;
   },
   "7_after_an_error": async () => {
     const p = await proven();
-    await p.c.chooseFile("fpga_a", fileOf("fpga-image.bin", blob(150000, 4)));
+    await p.c.chooseFile("fpga_a", fileOf("fpga-image.bin", fpgaBlob(150000, 4)));
     await model.call({op: "unit", set: {battery_mv: 3000}});
     const r = await p.rig.run(p.c.write());
     if (r.ok) throw new Error("the write was meant to be refused for the battery");

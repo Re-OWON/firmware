@@ -16,7 +16,8 @@ import flashmap  # noqa: E402
 import ramloader as R  # noqa: E402
 import ramloader_model as M  # noqa: E402
 import ramloader_wire as W  # noqa: E402
-from ramloader_test import UNIT64K, app_blob, blob, boot_blob, fpga_blob, half_cut, proven_session, run_tests  # noqa: E402
+from ramloader_model import app_blob, blob, boot_blob, fpga_blob  # noqa: E402
+from ramloader_test import UNIT64K, half_cut, proven_session, run_tests  # noqa: E402
 
 
 class Source:
