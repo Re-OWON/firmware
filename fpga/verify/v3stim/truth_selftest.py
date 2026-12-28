@@ -3,8 +3,9 @@ input that the row must fail. The inputs are the checked-in lists v3/<name>.lst 
 (truth_bench.py), the lanes are synthetic ramps. No simulation: it shows that the judge can fail,
 not that the chip is right. The generic rows are here; the case files: fpga/verify/README.md "Rows
 of truth.py". Prints 'CASE <row> ok|WRONG <input>' per case, last 'SELFTEST PASS|FAIL <n> cases, <n>
-wrong [(row, input) ...]'. Exit 0 = PASS, 1 = FAIL. Writes to a temporary directory only.
+wrong [(row, input) ...]'. Exit 0 = PASS, 1 = FAIL, 2 = wrong arguments. Writes only temp files.
 Usage: python3 -I fpga/verify/v3stim/truth_selftest.py   (or truth.py --selftest)"""
+import argparse
 import os
 import sys
 import tempfile
@@ -125,6 +126,12 @@ def selftest(tmp):
     return ok and not bad
 
 
-if __name__ == "__main__":
+def main(argv):
+    """the exit code of the command line argv; argparse exits 2 on any argument"""
+    argparse.ArgumentParser(prog="truth_selftest.py", allow_abbrev=False).parse_args(argv)
     with tempfile.TemporaryDirectory() as tmp:
-        sys.exit(0 if selftest(tmp) else 1)
+        return 0 if selftest(tmp) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

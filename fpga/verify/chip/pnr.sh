@@ -307,7 +307,7 @@ done
 # compares every seed with a reference decode
 F=; for S in $SEEDS; do D=$O/runs/s7pnr_s$S/decoded.json; [ -f $D ] || continue; [ -n "$F" ] || F=$D
   for B in $F ${IOL_REF:-}; do [ $B = $D ] && continue
-    python3 -I fpga/verify/chip/iol_same.py $B $D | tail -1 | grep -q 'IOL_SAME PASS' || { echo "PNR FAILED (iol_same s$S vs $B)"; rc=1; }
+    IOL=$(python3 -I fpga/verify/chip/iol_same.py $B $D 2>&1) || { echo "$IOL"; echo "PNR FAILED (iol_same s$S vs $B)"; rc=1; }
   done; done
 rc=$((rc | rcs))
 # a PNR_NEG_NOPAD negative test that logged no td_pad_nodata never reached the guard: void
