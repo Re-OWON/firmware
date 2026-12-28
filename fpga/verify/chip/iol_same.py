@@ -2,8 +2,8 @@
 # of two place-and-route runs must be equal: they come from the pin list and the netlist, not from
 # the seed. Input: two term lists as the bitgen writes them (decoded.json directly in the run
 # directory), here of the first and of another seed, or a reference list and a seed. Not the decode
-# of fpga.bin (tiles/decoded.json), which has no PULLUP term; whether fpga.bin holds the terms is
-# not judged here. Prints the counts and the first 8 tiles that differ; last line IOL_SAME
+# of fpga.bin (the decoded.json that the decode step writes into tiles/ of the run directory), which
+# has no PULLUP term; whether fpga.bin holds the terms is not judged here. Prints the counts and the first 8 tiles that differ; last line IOL_SAME
 # PASS|FAIL, the exit code is 0 for both.   iol_same.py A_JSON B_JSON
 import json, sys
 a, b = (json.load(open(f)) for f in sys.argv[1:3])
