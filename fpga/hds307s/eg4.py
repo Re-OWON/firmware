@@ -12,38 +12,42 @@ from amaranth.lib.memory import Memory, ReadPort, WritePort
 
 
 def down_counter(cnt, load, load_value, reload=None):
-    """next value of a down-counter `cnt` (an unsigned Signal, one bit wider than its start value): `load_value` while
-    `load`, else cnt - 1 until its top bit is set (= negative: expired), then it holds (reload None) or takes `reload`.
-    The expiry is the top bit, so no zero compare sits in front of the mux. Use: m.d.sync += cnt.eq(down_counter(cnt, ...))"""
+    """next value of a down-counter `cnt` (an unsigned Signal, one bit wider than its start value):
+    `load_value` while `load`, else cnt - 1 until its top bit is set (= negative: expired), then it
+    holds (reload None) or takes `reload`. The expiry is the top bit, so no zero compare sits in
+    front of the mux. Use: m.d.sync += cnt.eq(down_counter(cnt, ...))"""
     return Mux(load, load_value, Mux(cnt[-1], cnt if reload is None else reload, (cnt - 1)[:len(cnt)]))
 
 
 def pwm(m, cnt, end, duties=(), domain="sync"):
-    """a period counter on `domain` that wraps to 0 after the clock in which `end` is 1 (cnt == period - 1, or its
-    registered form) and one compare cnt < duty per duty register (so the output is high while counter < register).
-    Returns the compare bits, to be registered or gated by the caller"""
+    """a period counter on `domain` that wraps to 0 after the clock in which `end` is 1 (cnt ==
+    period - 1, or its registered form) and one compare cnt < duty per duty register (so the output
+    is high while counter < register). Returns the compare bits, to be registered or gated by the
+    caller"""
     m.d[domain] += cnt.eq(Mux(end, 0, cnt + 1))
     return [cnt < duty for duty in duties]
 
 
 def block_ram(width, depth, init=()):
-    """a Memory that maps to block RAM without extra logic. no_rw_check: the word read in the clock of its write is
-    undefined; every user discards it (yosys otherwise adds a bypass: address compare + data register + mux, ~1 LUT +
-    2.5 FF per bit).
-    init: power-up words (BRAM INIT, encoded as the vendor tool TD does; works on the device), default all 0"""
+    """a Memory that maps to block RAM without extra logic. no_rw_check: the word read in the clock
+    of its write is undefined; every user discards it (yosys otherwise adds a bypass: address
+    compare + data register + mux, ~1 LUT + 2.5 FF per bit). init: power-up words (BRAM INIT,
+    encoded as the vendor tool TD does; works on the device), default all 0"""
     return Memory(shape=width, depth=depth, init=list(init), attrs={"ram_style": "block", "no_rw_check": 1}, src_loc_at=1)
 
 
 def bram32k_x8_outreg(m, name, waddr, wdata, we, raddr, domain="sync"):
-    """one EG_PHY_BRAM32K as 4096 x 8 with its read data registered inside the RAM: write port A (wdata at waddr when we,
-    at the clock), read port B with the output register (REGMODE_B OUTREG): the word at raddr appears two clocks of
-    `domain` after raddr (clock 1 = the RAM's read latch, clock 2 = the output register, power-up 0, no enable, no
-    reset). Returns the 8-bit read data. An Instance, not block_ram(): inference maps only the read latch (NOREG), so the
-    second register would stay in the fabric at the end of a long BRAM -> logic route.
-    Cell settings: an 8-bit port takes the word address on addr[11:1] and the byte select on addr[0]; both chip selects
-    are forced on (CSxMUX 1); port A writes on wea, port B never writes (WEBMUX 0); OCEBMUX 1 loads the output register
-    every clock. The pins cs, web, bytewe, rst, oce, dib and doa stay open. dia[15:8] are unused by an 8-bit port and
-    tied to 1: an open dia pin reads 1 in the cell, so the constant needs no route"""
+    """one EG_PHY_BRAM32K as 4096 x 8 with its read data registered inside the RAM: write port A
+    (wdata at waddr when we, at the clock), read port B with the output register (REGMODE_B OUTREG):
+    the word at raddr appears two clocks of `domain` after raddr (clock 1 = the RAM's read latch,
+    clock 2 = the output register, power-up 0, no enable, no reset). Returns the 8-bit read data. An
+    Instance, not block_ram(): inference maps only the read latch (NOREG), so the second register
+    would stay in the fabric at the end of a long BRAM -> logic route.
+    Cell settings: an 8-bit port takes the word address on addr[11:1] and the byte select on
+    addr[0]; both chip selects are forced on (CSxMUX 1); port A writes on wea, port B never writes
+    (WEBMUX 0); OCEBMUX 1 loads the output register every clock. The pins cs, web, bytewe, rst, oce,
+    dib and doa stay open. dia[15:8] are unused by an 8-bit port and tied to 1: an open dia pin
+    reads 1 in the cell, so the constant needs no route"""
     rdata = Signal(16, name=name + "_dob")
     m.submodules[name] = Instance(
         "EG_PHY_BRAM32K",
@@ -57,31 +61,35 @@ def bram32k_x8_outreg(m, name, waddr, wdata, we, raddr, domain="sync"):
 
 
 def lut_ram(width, depth, init=()):
-    """a Memory in LUT RAM (by cost, yosys would put e.g. 64 x 14 into a BRAM9K); init: power-up words, default all 0"""
+    """a Memory in LUT RAM (by cost, yosys would put e.g. 64 x 14 into a BRAM9K); init: power-up
+    words, default all 0"""
     return Memory(shape=width, depth=depth, init=list(init), attrs={"ram_style": "distributed"}, src_loc_at=1)
 
 
 def write_port(memory, name, domain="sync"):
-    """a write port of `memory` whose nets are <name>__addr, <name>__data and <name>__en. Memory.write_port() takes the
-    name from the Python variable: two ports in a loop share it, and in a tuple assignment there is none. `path` is an
-    undocumented argument of the Amaranth port classes: check it when the Amaranth version changes"""
+    """a write port of `memory` whose nets are <name>__addr, <name>__data and <name>__en.
+    Memory.write_port() takes the name from the Python variable: two ports in a loop share it, and
+    in a tuple assignment there is none. `path` is an undocumented argument of the Amaranth port
+    classes: check it when the Amaranth version changes"""
     return WritePort(WritePort.Signature(addr_width=ceil_log2(memory.depth), shape=memory.shape), memory=memory,
                      domain=domain, path=(name,))
 
 
 def read_port(memory, name, domain="sync"):
-    """a read port of `memory` whose nets are <name>__addr, <name>__data and <name>__en (domain "comb": asynchronous,
-    always enabled). Not transparent; of a block_ram() the word read in the clock of its write is undefined"""
+    """a read port of `memory` whose nets are <name>__addr, <name>__data and <name>__en (domain
+    "comb": asynchronous, always enabled). Not transparent; of a block_ram() the word read in the
+    clock of its write is undefined"""
     return ReadPort(ReadPort.Signature(addr_width=ceil_log2(memory.depth), shape=memory.shape), memory=memory,
                     domain=domain, path=(name,))
 
 
 def mult18(m, name, a, b, signed=False, domain="sync"):
-    """EG_PHY_MULT18 with input and output registers inside the DSP block: p = a * b two clocks of `domain` after a / b (36 bit).
-    An Instance, not `a * b`: inference leaves the operand and product registers in the fabric (60-72 FF).
-    The control pins (cea, rstan, signeda, ..) are left open: a constant *MUX parameter replaces each of them, and an
-    unused input of a multiplier must not be tied to 0 (an open input reads 1; net_terms_check.py fails a tie; PLL control inputs are the
-    exception, they are driven)"""
+    """EG_PHY_MULT18 with input and output registers inside the DSP block: p = a * b two clocks of
+    `domain` after a / b (36 bit). An Instance, not `a * b`: inference leaves the operand and
+    product registers in the fabric (60-72 FF). The control pins (cea, rstan, signeda, ..) are left
+    open: a constant *MUX parameter replaces each of them, and an unused input of a multiplier must
+    not be tied to 0 (an open input reads 1; net_terms_check.py fails a tie; PLL control inputs are
+    the exception, they are driven)"""
     p = Signal(36, name=name + "_p")
     sg = "1" if signed else "0"
     assert len(a) <= 18 and len(b) <= 18 and (not signed or len(a) == len(b) == 18), "signed operands: sign-extend to 18"
@@ -97,18 +105,19 @@ def mult18(m, name, a, b, signed=False, domain="sync"):
 
 
 def kept_inverter(m, name, x):
-    """one blackbox LUT4 inverter (INIT 0x5555 = not I0; I1..I3 open): a comb ~x is folded by Amaranth / yosys pairwise
-    (keep keeps names only: with plain inverters the emitted ut_tdc_lut1 was the launch net)"""
+    """one blackbox LUT4 inverter (INIT 0x5555 = not I0; I1..I3 open): a comb ~x is folded by
+    Amaranth / yosys pairwise (a keep attribute keeps only the net name, not the inverter)"""
     s = Signal(name=name, attrs={"keep": 1})
     m.submodules[name + "_lut"] = Instance("LUT4", p_INIT=Const(0x5555, 16), i_I0=x, o_F=s)
     return s
 
 
 def keep_reg(m, name, d, domain="sync"):
-    """a register of len(d) bits (power-up 0, no reset) that stays its own flip-flops: copies of one register, each
-    driving a share of the loads, so that no copy has a slow high-fanout net. One kept DFF instance per bit, because
-    synthesis merges equal registers into one; a keep attribute on the Signal keeps only the net name. DFF = the
-    flip-flop cell clocked on the rising edge (CLKMUX CLK), power-up 0 (REGSET RESET), clock enable and reset open"""
+    """a register of len(d) bits (power-up 0, no reset) that stays its own flip-flops: copies of one
+    register, each driving a share of the loads, so that no copy has a slow high-fanout net. One
+    kept DFF instance per bit, because synthesis merges equal registers into one; a keep attribute
+    on the Signal keeps only the net name. DFF = the flip-flop cell clocked on the rising edge
+    (CLKMUX CLK), power-up 0 (REGSET RESET), clock enable and reset open"""
     q = Signal(len(d), name=name)
     for k in range(len(d)):
         m.submodules[name if len(d) == 1 else f"{name}_{k}"] = Instance(

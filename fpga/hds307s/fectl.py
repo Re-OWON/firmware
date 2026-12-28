@@ -9,18 +9,15 @@ from amaranth.lib.wiring import In, Out
 from .iface import *
 from .eg4 import pwm
 
-# core clocks: 4.17 kHz, high while counter < offset_ch1 / offset_ch2 (stock RTL interface, docs/09
-# out46/47)
+# core clocks: 4.17 kHz, high while counter < offset_ch1 / offset_ch2 (pins out46/47, docs/09)
 OFS_PWM_PERIOD = 30000
 # core clocks per tick of the slow outputs: 125 MHz / 12 = 10.417 MHz
 TICK_CLOCKS = 12
-# ticks (10.4 kHz): counter 0..1000, high while backlight > counter (stock RTL interface, docs/09
-# out20)
+# ticks (10.4 kHz): counter 0..1000, high while backlight > counter (pin out20, docs/09)
 BACKLIGHT_PERIOD = 1001
-# ticks: 2000.1 Hz square while buzzer bit 0 (stock RTL interface, docs/09 out16)
+# ticks: 2000.1 Hz square while buzzer bit 0 (pin out16, docs/09)
 TONE_PERIOD, TONE_HIGH = 5208, 2604
-# core clocks: out18 = dmm_aux.power only while counter < 1204 (54 kHz, stock RTL interface, docs/09
-# out18)
+# core clocks: out18 = dmm_aux.power only while counter < 1204 (54 kHz, pin out18, docs/09)
 AUX_GATE_PERIOD, AUX_GATE_HIGH = 2315, 1204
 
 
@@ -74,13 +71,13 @@ class FeCtl(wiring.Component):
         aux_high, = pwm(m, aux_cnt, aux_end, [AUX_GATE_HIGH])
         m.d.sync += self.board.aux_sw[0].eq(aux.power & aux_high)
 
-        # ---- ADC input switch (stock simulation, what 0x27 does on the ADC side, 0x27 = 3/1/2/7;
-        #      on the
-        # device with both pins 0 the second ADC samples CH2 in the 250 MSa/s merge): out38 = 0
-        # while CH2 is on, out39 = 0 while CH1 is on, s64 (bit 2) takes the CH1-only values;
-        # adc_clk0 same phase only with both channels on. HYPOTHESIS: the bit formula for values the
-        # FW never writes (0, 4-6) native ch_enable [0] CH1, [1] CH2: the stock bit 2 (CH1-only
-        # override) has no register bit here, the MCU firmware writes ch_enable = 1 for CH1 only
+        # ---- ADC input switch: out38 = 0 while CH2 is on, out39 = 0 while CH1 is on. With both
+        # pins 0 the second ADC samples CH2 in the 250 MSa/s merge. adc_clk0 has the same phase
+        # only with both channels on.
+        # HYPOTHESIS: the pins follow ch_enable ([0] CH1, [1] CH2) also for the values the firmware
+        # never writes (0, 4-6), and a CH1-only override bit is not needed (the firmware writes
+        # ch_enable = 1 for CH1 only); the ADC switch pins read on the bench with those values
+        # would prove it
         ch1_on = st.ch_enable[0]
         ch2_on = st.ch_enable[1]
         m.d.sync += [self.board.adc_mux.eq(Cat(~ch2_on, ~ch1_on)),
@@ -94,8 +91,7 @@ class FeCtl(wiring.Component):
         m.d.sync += [self.board.ofs_pwm[ch].eq(ofs_high[ch]) for ch in range(2)]
 
         # ---- slow outputs, counted in ticks of 12 core clocks: buzzer tone, out35 toggle (one
-        #      counter for both, as the
-        # stock counters both run free from 0) and backlight PWM
+        # counter for both, running free from 0) and backlight PWM
         tick_cnt = Signal(range(TICK_CLOCKS), init=0)
         tick = Signal(name="slow_tick")
         m.d.sync += tick.eq(tick_cnt == TICK_CLOCKS - 1)

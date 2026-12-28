@@ -1,17 +1,11 @@
-# LCD compositor (spec docs/39). A pixel is the first of: progress bar (0x7D), MCU overlay (0x01, 4
+# LCD compositor (docs/39). A pixel is the first of: progress bar (0x7D), MCU overlay (0x01, 4
 # bits per pixel; code 0 is the colour key and lets the layers below show), XY plane, live trace
-# spans (CH1, CH2, lane 2), REF spans (lanes 3..6), graticule (fixed, no setting), black.
-#
-# Every layer gives a 5-bit colour index (table below); one 32 x 16 LUT RAM turns the index into
-# RGB565. The parts:
-#   _layer_writers  core clock: write stream (iface.stream_word) and XY plane into the layer
-#     memories and the palette
-#   _scan, _graticule, _progress_bar, _pixel    lcd clock: position counters, layer reads, colour
-#     index, pins
-#   _screenshot     both clocks: 1920 colour indexes captured as the scan passes them, read back as
-#     RGB565 (0x60-0x64)
-# Settings: the compose record (regmap_v3 NATIVE), sent to the lcd clock once per frame in vertical
-# blank. Verification: fpga/verify/compose/.
+# spans (CH1, CH2, lane 2), REF spans (lanes 3..6), graticule (fixed, no setting), black. Every
+# layer gives a 5-bit colour index (table below); one 32 x 16 LUT RAM turns it into RGB565.
+# Parts: _layer_writers (core clock: write stream and XY plane into the layer memories and the
+# palette); _scan, _graticule, _progress_bar, _pixel (lcd clock: position counters, layer reads,
+# colour index, pins); _screenshot (both clocks: 1920 colour indexes, read back as RGB565).
+# Settings: the compose record (regmap_v3 NATIVE), sent once per frame in vertical blank.
 from amaranth.hdl import *
 from amaranth.lib import wiring, data
 from amaranth.lib.wiring import In, Out
@@ -31,15 +25,15 @@ REF_LANE0, REF_SLOTS = LIVE_LANES, 4
 # span_ptr lane 7 does not exist: a pointer to it is an overrun
 LANES = REF_LANE0 + REF_SLOTS
 
-# LCD scan (HYPOTHESIS: the stock LCD has 375 pixel clocks per line and a 4-clock hsync; the
-# vertical timing is from lcd_timing) evidence: a unit run measured 65.53 swaps/s against 65.59 Hz
-# computed from 6.4935 MHz / (375 x 264); the hsync details stay HYPOTHESIS
+# LCD scan. HYPOTHESIS: the panel takes 375 pixel clocks per line with a 4-clock hsync; the hsync
+# width measured at the panel pins would prove it. The frame rate is 6.4935 MHz / (375 x 264) =
+# 65.59 Hz; the vertical timing is from lcd_timing.
 H_TOTAL, H_SYNC_END, H_START = 375, 5, 52       # hsync = hpos 1..4, picture columns = hpos 52..371
-# vsync = line 1..4, picture rows = line 17..256, line 0 = front porch (stock: 375 x 264)
+# vsync = line 1..4, picture rows = line 17..256, line 0 = front porch
 V_TOTAL, V_SYNC_END, V_START = 264, 5, 17
 WIDTH, HEIGHT = 320, 240
 PIXELS = WIDTH * HEIGHT                          # 76800 overlay pixels = 19200 words of 0x01
-# graticule (stock simulation, LCD frame): solid frame cols 10 / 311 x rows 19 / 220; 5-pixel ticks
+# graticule (LCD frame): solid frame cols 10 / 311 x rows 19 / 220; 5-pixel ticks
 # 2 pixels deep inside the frame on cols 15..305 (rows 20/21, 218/219) and rows 24..214 (cols 11/12,
 # 309/310); grid lines x = 35..285 / y = 44..194 every 25 (dots on the 5-pixel ticks); centre axes 3
 # pixels wide on col 159..161 / row 118..120, dots on the ticks; frame + ticks win over axes and
@@ -49,20 +43,20 @@ FRAME_COLS, FRAME_ROWS = (10, 311), (19, 220)
 TICK_COLS, TICK_ROWS = (15, 305), (24, 214)
 LINE_COLS, LINE_ROWS = (35, 285), (44, 194)
 CENTRE_COL, CENTRE_ROW = 160, 119                # row 119 = trace y 0, +y up
-# trace columns (stock simulation: trace on cols 11..310, inside the frame 10/311): plot column c =
-# screen column 11 + c
+# trace columns (trace on cols 11..310, inside the frame 10/311): plot column c = screen column
+# 11 + c
 PLOT_COL0, PLOT_COLS = 11, 300
 PLOT_ROWS = (19, 219)
-# progress bar (the geometry of the stock progress bar; the colours are OWN, table below)
+# progress bar (the colours are OWN, table below)
 BAR_COLS, BAR_ROWS = (106, 210), (111, 127)
 BAR_AREA_COLS, BAR_AREA_ROWS = (108, 208), (112, 125)
 BAR_FILL_COL0, BAR_FILL_ROWS = 109, (114, 124)
-# XY plane (docs/38 xy): 200 rows x 100 bit columns, a bit column = 2 screen columns (stock: column
-# = x[7:1]); box = screen cols 61..260, rows 19..218 (stock simulation)
+# XY plane (docs/38 xy): 200 rows x 100 bit columns, a bit column = 2 screen columns (column =
+# x[7:1]); box = screen cols 61..260, rows 19..218
 XY_COLS, XY_ROWS = (61, 260), (19, 218)
 # the box shows the whole plane (iface.XY_PLANE)
 assert XY_ROWS[1] - XY_ROWS[0] + 1 == XY_COLS[1] - XY_COLS[0] + 1 == XY_SIZE
-# pixels per screenshot request (the stock firmware reads 40 x 1920)
+# pixels per screenshot request (76800 pixels = 40 requests)
 SHOT_WORDS = 1920
 
 # colour index: 0..15 = the overlay code (0 = colour key, black where no layer shows); palette_0..13
@@ -78,9 +72,9 @@ COLOURS = {
     KEY: 0x0000,
     1: 0xFFFF,                                   # overlay code 1 = white
     2: 0x0000,                                   # overlay code 2 = black
-    XY_DOT: 0xA3DF,                              # the stock value
-    REF: 0xB9F7,                                 # stock simulation (hardwired)
-    FRAME: 0x4A69,                               # stock simulation (not a palette value)
+    XY_DOT: 0xA3DF,
+    REF: 0xB9F7,                                 # fixed colour
+    FRAME: 0x4A69,                               # fixed colour, not a palette value
     BAR_FILL: 0x42F0,
     BAR_AREA: 0x0001,
     BAR_EDGE: 0x1904,
@@ -136,8 +130,7 @@ class Compose(wiring.Component):
         # one per lane, word {buffer, column} = {top, bottom}
         self.spans = []
         for lane in range(LIVE_LANES):
-            # power-up content empty (stock simulation shows no trace before its first record; all-0
-            # spans would be y 0)
+            # power-up content empty: all-0 spans would draw a trace at y 0 before the first record
             mem = block_ram(16, 2 * 512, [EMPTY_SPAN] * (2 * 512))
             m.submodules["span%d" % lane] = mem
             self.spans.append(mem)
@@ -153,11 +146,12 @@ class Compose(wiring.Component):
         m.submodules.colours = self.colours = lut_ram(16, 32, [COLOURS.get(i, 0) for i in range(32)])
         # Crossing core -> lcd without a synchronizer: the colour table is written in `core` and
         # read combinationally into the `lcd` register of the pins (lcd_colour_read). A palette
-        # write during a pixel can give that one pixel a mixed colour (bits of the old and the new
-        # word); the table is written by the MCU, not while a picture is drawn. The path from the
-        # core register to the lcd register must arrive within 2 lcd periods (cross_bound.py,
-        # CORE=LCD) span buffer swap (docs/39 §2): `filled` toggles in the core per swap request,
-        # `front` (the buffer the lcd shows) follows it at the next frame start
+        # write during a pixel can give that one pixel a mixed colour (bits of the previous and the
+        # new word); the table is written by the MCU, not while a picture is drawn. The path from
+        # the core register to the lcd register must arrive within 2 lcd periods (cross_bound.py,
+        # CORE=LCD).
+        # Span buffer swap (docs/39): `filled` toggles in the core per swap request, `front` (the
+        # buffer the lcd shows) follows it at the next frame start
         self.filled = Signal(name="span_filled")
         self.front = Signal()
 
@@ -180,8 +174,9 @@ class Compose(wiring.Component):
 
     # ---- core clock ------------------------------------------------------------------------------
     def _layer_writers(self, m):
-        """write stream words and XY plane bits into the layer memories. Bus writes are >= WRITE_GAP_MIN clocks apart
-        (iface.py): whatever a word starts here is finished before the next word."""
+        """write stream words and XY plane bits into the layer memories. Bus writes are >=
+        WRITE_GAP_MIN clocks apart (iface.py): whatever a word starts here is finished before the
+        next word."""
         ws = self.wstream
         assert WRITE_GAP_MIN > 5, "the longest job, one overlay word: loaded, 4 nibble writes"
 
@@ -374,9 +369,10 @@ class Compose(wiring.Component):
         return index
 
     def _pixel(self, m, settings):
-        """layer reads, the colour index of the present position and the pins; returns the index without the progress bar.
-        A block RAM answers one clock after its address, so each is read at the address of the next position: its output
-        belongs to the present one, like everything computed from the counters."""
+        """layer reads, the colour index of the present position and the pins; returns the index
+        without the progress bar. A block RAM answers one clock after its address, so each is read
+        at the address of the next position: its output belongs to the present one, like everything
+        computed from the counters."""
         hpos, col, row, de = self.hpos, self.col, self.row, self.de
         # trace column of the next position, 0..299 inside the plot
         plot_col_next = Signal(9)
@@ -461,12 +457,13 @@ class Compose(wiring.Component):
 
     # ---- screenshot: request and read-back in the core, capture in the lcd clock -----------------
     def _screenshot(self, m, picture):
-        """a strobe (0x60) captures 1920 pixels from pixel index 0x61 / 0x62 (0..76799) on, without the
-        progress bar. The buffer holds colour indexes; the colour table gives the RGB565 at the read-back. A request is
-        open from the strobe until its last pixel is written (request toggle != acknowledge toggle); a strobe while one
-        is open is ignored, so its start address and its pixels stay. A strobe with a start beyond the last pixel is
-        ignored too: the scan never reaches it, the request would stay open for ever; it also clears the read pointer, so
-        no word of an older capture reads as valid afterwards."""
+        """a strobe (0x60) captures 1920 pixels from pixel index 0x61 / 0x62 (0..76799) on, without
+        the progress bar. The buffer holds colour indexes; the colour table gives the RGB565 at the
+        read-back. A request is open from the strobe until its last pixel is written (request toggle
+        != acknowledge toggle); a strobe while one is open is ignored, so its start address and its
+        pixels stay. A strobe with a start beyond the last pixel is ignored too: the scan never
+        reaches it, the request would stay open for ever; it also clears the read pointer, so no
+        word of an older capture reads as valid afterwards."""
         # write lcd, read core; two banks (address bit 10), so that the buffer maps to two 1K x 9
         # block RAMs
         banks = [block_ram(5, 1024) for _ in range(2)]
