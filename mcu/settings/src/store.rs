@@ -3,7 +3,7 @@
 
 use crate::blocks::{self, get_cal, get_cal_on, get_gz, get_hg, get_ph};
 use crate::{
-    COPIES, CalOn, CapPhase, Context, DIR, Error, FILE, MAGIC, PATH, SLOTS, Saved, SlotOp, Slots,
+    COPIES, CalOn, CapPhase, Context, DIR, Error, FILE, MAGIC, PATH, Saved, Slot, SlotOp, Slots,
     State, VERSION, check, decode_slot, decode_valid, encode, fixed_file, record_len, stored_m,
 };
 use fat::{Disk, Entry, SECTOR, Sector, Volume};
@@ -260,8 +260,7 @@ impl Store {
     }
 
     /// Encode `s` as the next record into `buf`; Err(Invalid) when the result fails `check`
-    /// (never write a record that a load would reject); also Err(Invalid) for a slot index of `op`
-    /// past S8, which `encode` would index with.
+    /// (never write a record that a load would reject).
     // cold: runs per key press, SCPI message or settings load, never per pass
     fn encode_checked<E, const M: usize>(
         &self,
@@ -271,9 +270,6 @@ impl Store {
         defaults: &[u8; M],
         buf: &mut Sector,
     ) -> Result<(), Error<E>> {
-        if matches!(op, SlotOp::Put(i, _) | SlotOp::Clear(i) if *i >= SLOTS) {
-            return Err(Error::Invalid);
-        }
         let ctx = Context { seq: self.seq.wrapping_add(1), master: self.master, defaults };
         encode(s, op, from, ctx, buf);
         if check::<M>(buf).is_some() { Ok(()) } else { Err(Error::Invalid) }
@@ -342,17 +338,17 @@ impl Store {
         }
     }
 
-    /// Recall: slot i (0 = S1) from the newest valid copy of the file on the drive now; None =
-    /// empty or no valid record.
+    /// Recall: the slot from the newest valid copy of the file on the drive now; None = empty or
+    /// no valid record.
     pub fn load_slot<D: Disk, const M: usize>(
         &mut self,
         disk: &mut D,
         buf: &mut Sector,
         defaults: &[u8; M],
-        i: usize,
+        slot: Slot,
     ) -> Result<Option<State<M>>, Error<D::Error>> {
         Ok(match self.read_valid::<D, M>(disk, buf, false)? {
-            Slots::Kept => decode_slot::<M>(buf, defaults, i),
+            Slots::Kept => decode_slot::<M>(buf, defaults, slot),
             Slots::Empty => None,
         })
     }

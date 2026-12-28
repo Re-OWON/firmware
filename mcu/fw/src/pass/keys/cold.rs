@@ -1,6 +1,9 @@
 //! The parts that run on an event (a key, a message, a file action, a set-up), never in every pass:
 //! `mcu/fw/memory.x` places each module of this name in the slow flash.
 use super::*;
+use crate::pass::selfcal::selfcal_note;
+use settings::Slot;
+use ui::selfcal_note::SelfCalNote;
 
 /// Cold (mcu/fw/memory.x): runs once per accepted key press, never every pass. One key press, the
 /// panel's and the console's alike (a console key = a panel key by construction): `acts` false =
@@ -111,10 +114,12 @@ pub(super) fn menu_act_run(
         let started = {
             let mut page = ScanPage::new(&mut ui.sweep, ui.frame, &mut hw.dma, hw.clock);
             let (app, mut ports) = acq.app_view_paged(&mut hw.fpga, &mut page);
-            app.selfcal_start(&mut ports, ms)
+            app.selfcal_begin(&mut ports, ms)
         };
         match started {
             Ok(()) => ui.menu.set_selfcal_running(),
+            // refused before anything changed
+            Err(note @ SelfCalNote::NoCalibration) => selfcal_note(ui, note),
             // the first step did not start -> the stored correction back in RAM (not ZERO)
             Err(note) => selfcal_end(ui, note, &files.saver.saved.selfcal, acq, hw),
         }
@@ -341,8 +346,8 @@ pub(crate) fn setting_act(hw: &mut Hw, w: &mut Work<'_>, ms: u32, a: ui::menu::A
     let Io { fpga, dma, time, store, .. } = hw.io();
     let mut kick = time.kick();
     let slot_setting = ui::menu::Setting::SaveSlot as usize;
-    let slot =
-        (acq.app.settings().get(ui::menu::Setting::SaveSlot) as usize).min(settings::SLOTS - 1);
+    let target = usize::from(acq.app.settings().get(ui::menu::Setting::SaveSlot));
+    let slot = Slot::ALL[target.min(settings::SLOTS - 1)];
     let now = acq.app.saved_state();
     // S1..S8 live on the drive (Saver::slot_op / load_slot); a refusal shows its note.
     let load = match a {
@@ -363,7 +368,7 @@ pub(crate) fn setting_act(hw: &mut Hw, w: &mut Work<'_>, ms: u32, a: ui::menu::A
             match files.saver.load_slot(slot, &mut store.drive_on_event(&mut kick, &mut usb.disk)) {
                 Ok(Some(st)) => Some(st),
                 Ok(None) => {
-                    ui.note.show(ms, Message::SettingEmpty(slot));
+                    ui.note.show(ms, Message::SettingEmpty(slot.index()));
                     None
                 }
                 Err(settings_io::LoadError::NoDrive) => {
@@ -393,7 +398,7 @@ pub(crate) fn setting_act(hw: &mut Hw, w: &mut Work<'_>, ms: u32, a: ui::menu::A
     if let Some(mut st) = load {
         st.menu[slot_setting] = now.menu[slot_setting]; // the Target slot shown stays selected
         if a == ui::menu::Act::CallSetting {
-            ui.note.show(ms, Message::SettingRecalled(slot));
+            ui.note.show(ms, Message::SettingRecalled(slot.index()));
         }
         let io = BandHw { fpga, dma, clock: time.clock };
         recall_setup(acq, ui, files, &st, io, ms);

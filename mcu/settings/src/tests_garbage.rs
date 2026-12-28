@@ -91,7 +91,7 @@ fn valid_copy(rng: &mut garbage::Lcg) -> Sector {
         if rng.chance(2) {
             encode(
                 &s,
-                &SlotOp::Put(i, random_state(rng)),
+                &SlotOp::Put(Slot::ALL[i], random_state(rng)),
                 if i > 0 { Slots::Kept } else { Slots::Empty },
                 Context { seq: rng.u32(), master: MASTER, defaults: &DEF },
                 &mut b,
@@ -215,8 +215,8 @@ fn load_all(b: &Sector, reached: &mut Reached) -> Option<Saved<M>> {
     // the blocks are read one by one as the scan does, valid copy or not
     let _ = (get_cal(b, master), get_cal_on(b), blocks::get_gn(b), get_ph(b), get_gz(b), get_hg(b));
     let mut slots = 0;
-    for i in 0..SLOTS + 1 {
-        if let Some(st) = decode_slot::<M>(b, &DEF, i) {
+    for slot in Slot::ALL {
+        if let Some(st) = decode_slot::<M>(b, &DEF, slot) {
             in_range(&st.setup);
             slots += 1;
         }
@@ -303,7 +303,10 @@ fn settings_store_survives_mutated_copies_on_the_drive() {
     let mut rng0 = garbage::Lcg::new(1);
     for k in 0..2 {
         out.current = random_state(&mut rng0);
-        assert_eq!(st.save(&mut m, &mut buf, &DEF, &out, &SlotOp::Put(k, out.current)), Ok(true));
+        assert_eq!(
+            st.save(&mut m, &mut buf, &DEF, &out, &SlotOp::Put(Slot::ALL[k], out.current)),
+            Ok(true)
+        );
     }
     let at = copy_offsets(&m);
     assert_eq!(at.len(), 2, "both copies written");
@@ -339,8 +342,8 @@ fn settings_store_survives_mutated_copies_on_the_drive() {
             reached.opened += 1;
             in_range(&out.current.setup);
         }
-        for i in 0..SLOTS + 1 {
-            if let Ok(Some(s)) = st.load_slot(&mut m, &mut buf, &DEF, i) {
+        for slot in Slot::ALL {
+            if let Ok(Some(s)) = st.load_slot(&mut m, &mut buf, &DEF, slot) {
                 in_range(&s.setup);
                 reached.slots += 1;
             }
@@ -351,7 +354,7 @@ fn settings_store_survives_mutated_copies_on_the_drive() {
             &mut buf,
             &DEF,
             &out,
-            &SlotOp::Put(rng.below(SLOTS as u32) as usize, out.current),
+            &SlotOp::Put(Slot::ALL[rng.below(SLOTS as u32) as usize], out.current),
         );
         assert!(
             m.writes.len() <= 2 && m.writes.iter().all(|&w| at.contains(&(w as usize))),

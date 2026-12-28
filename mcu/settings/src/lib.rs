@@ -83,6 +83,45 @@ const FILE: fixed_file::Fixed = fixed_file::Fixed { path: PATH, name: "NSETUP.BI
 const COPIES: u32 = 2;
 /// Saved setups S1..S8 (manual 'Save Settings').
 pub const SLOTS: usize = 8;
+
+/// One of the saved setups S1..S8.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Slot(u8);
+
+impl Slot {
+    /// S1..S8 in order.
+    pub const ALL: [Slot; SLOTS] = {
+        let mut all = [Slot(0); SLOTS];
+        let mut i = 0;
+        while i < SLOTS {
+            all[i] = Slot(i as u8);
+            i += 1;
+        }
+        all
+    };
+
+    /// `index` 0 = S1; None past S8.
+    pub fn new(index: usize) -> Option<Slot> {
+        Slot::ALL.get(index).copied()
+    }
+
+    /// 0 = S1.
+    pub const fn index(self) -> usize {
+        self.0 as usize
+    }
+
+    /// Its bit in the slot bitmap.
+    const fn bit(self) -> u8 {
+        1 << self.0
+    }
+
+    /// Its bytes in a record whose states are `state_len` bytes long.
+    const fn bytes(self, state_len: usize) -> core::ops::Range<usize> {
+        let start = HEADER + (1 + self.index()) * state_len;
+        start..start + state_len
+    }
+}
+
 const MAGIC: [u8; 4] = *b"NSET";
 /// Bump on any change of the setup bytes or the header: a record of another VERSION fails
 /// validation and the app starts from defaults. Appending menu values needs no bump (stored M, see
@@ -262,10 +301,10 @@ fn put_half_gain(c: &mut Correction, ch: ChannelId, gain: i16) -> bool {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SlotOp<const M: usize> {
     Keep,
-    /// Save Setting: slot i = the state (i < SLOTS; `Store::save` answers Invalid for more).
-    Put(usize, State<M>),
-    /// Console `SLOT CLR n`: slot i empty, the other slots stay.
-    Clear(usize),
+    /// Save Setting: the slot = the state.
+    Put(Slot, State<M>),
+    /// Console `SLOT CLR n`: the slot empty, the other slots stay.
+    Clear(Slot),
     /// Factory Setting: every slot empty.
     ClearAll,
 }
@@ -276,8 +315,7 @@ pub enum Error<E> {
     /// NSETUP.BIN exists but is not a file of exactly 2 sectors (a host put it there): never
     /// written.
     BadFile,
-    /// What the caller asked to store is out of range (a state field, a slot index): nothing
-    /// written.
+    /// What the caller asked to store is out of range (a state field): nothing written.
     Invalid,
     /// The copy that holds the newest record reads as damaged, also after the file was found again:
     /// nothing written, nothing recalled.
@@ -598,13 +636,13 @@ pub fn encode<const M: usize>(
     out[6..8].copy_from_slice(&(M as u16).to_le_bytes());
     out[8..12].copy_from_slice(&ctx.seq.to_le_bytes());
     put_state(&s.current, &mut out[HEADER..HEADER + l]);
-    if let SlotOp::Put(i, st) = op {
-        bits |= 1 << i;
-        put_state(st, &mut out[HEADER + (1 + i) * l..HEADER + (2 + i) * l]);
+    if let SlotOp::Put(slot, st) = op {
+        bits |= slot.bit();
+        put_state(st, &mut out[slot.bytes(l)]);
     }
-    if let SlotOp::Clear(i) = op {
-        bits &= !(1 << i);
-        out[HEADER + (1 + i) * l..HEADER + (2 + i) * l].fill(0);
+    if let SlotOp::Clear(slot) = op {
+        bits &= !slot.bit();
+        out[slot.bytes(l)].fill(0);
     }
     out[12] = bits;
     let crc = crc32(0, &out[..n]);
@@ -647,14 +685,13 @@ pub fn decode<const M: usize>(
     decode_into(b, master, defaults, &mut out).map(|seq| (seq, out))
 }
 
-/// Slot i (0 = S1) of a valid copy; None = empty slot or not a valid copy.
-pub fn decode_slot<const M: usize>(b: &Sector, defaults: &[u8; M], i: usize) -> Option<State<M>> {
+/// A slot of a valid copy; None = empty slot or not a valid copy.
+pub fn decode_slot<const M: usize>(b: &Sector, defaults: &[u8; M], slot: Slot) -> Option<State<M>> {
     check::<M>(b)?;
-    let l = state_len(stored_m(b));
-    if i >= SLOTS || b[12] & (1 << i) == 0 {
+    if b[12] & slot.bit() == 0 {
         return None;
     }
-    get_state(&b[HEADER + (1 + i) * l..HEADER + (2 + i) * l], defaults)
+    get_state(&b[slot.bytes(state_len(stored_m(b)))], defaults)
 }
 
 #[cfg(test)]

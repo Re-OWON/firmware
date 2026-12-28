@@ -9,11 +9,13 @@ use crate::pass::state::{
     AcqState, FileState, Pass, PowerState, Store, Time, UiState, UsbState, Work,
 };
 use crate::pass::timers::key_acts;
+use crate::settings_io::SlotOp;
 use crate::{Hw, acquire};
 use console::reply::keys as reply;
 use console::{KeyCmd, Line};
 use scope_core::channel::ChannelId;
 use scope_core::timebase::Tb;
+use settings::Slot;
 use ui::screen::{FftShown, LabelInputs, fft_label_of};
 
 /// Console lines of keys and acquisition control: KEY, KEY HOLD, ACQ, measurements, FFT, setup
@@ -68,7 +70,8 @@ pub(super) fn console_keys(
         }
         KeyCmd::SlotQuery => slot_query(out, hw, usb, files),
         KeyCmd::SlotClear(i) => {
-            let ok = files.saver.slot_op(crate::settings_io::SlotOp::Clear(i as usize), ms);
+            let ok = Slot::new(usize::from(i))
+                .is_some_and(|slot| files.saver.slot_op(SlotOp::Clear(slot), ms));
             out.say(reply::slot_clear(i, ok));
         }
         KeyCmd::SetupQuery(part) => {
@@ -167,16 +170,15 @@ fn key_reply(
 #[inline(never)]
 fn slot_query(out: &mut Line, hw: &mut Hw, usb: &mut UsbState, files: &mut FileState) {
     let mut kick = Time::new(hw.clock, &hw.uptime).kick();
-    let mut slots = [reply::SlotState::Unknown; 8];
-    for (i, s) in slots.iter_mut().enumerate() {
-        *s = match files.saver.load_slot(
-            i,
+    let slots = Slot::ALL.map(|slot| {
+        match files.saver.load_slot(
+            slot,
             &mut Store::new(&hw.flash, &hw.port_a).drive_on_event(&mut kick, &mut usb.disk),
         ) {
             Ok(Some(_)) => reply::SlotState::Used,
             Ok(None) => reply::SlotState::Empty,
             Err(_) => reply::SlotState::Unknown,
-        };
-    }
+        }
+    });
     out.say(reply::slot_query(&slots));
 }

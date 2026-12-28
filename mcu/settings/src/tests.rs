@@ -42,6 +42,8 @@ const MASTER: u32 = 0x4D41_5354;
 /// uses at its tail.
 const DEF_V: u8 = 0xDE;
 const DEF: [u8; M] = [DEF_V; M];
+/// `S[0]` = S1.
+const S: [Slot; SLOTS] = Slot::ALL;
 
 fn encode<const N: usize>(s: &Saved<N>, op: &SlotOp<N>, from: Slots, seq: u32, out: &mut Sector) {
     super::encode(s, op, from, Context { seq, master: MASTER, defaults: &[DEF_V; N] }, out);
@@ -962,40 +964,37 @@ fn slots_live_on_the_drive() {
     let mut buf = [0u8; SECTOR];
     let (mut st, _) = open_(&mut m, &mut buf, true).unwrap();
     // A fresh file has no valid record: no slot.
-    assert_eq!(st.load_slot::<_, M>(&mut m, &mut buf, &DEF, 0), Ok(None));
-    assert_eq!(st.save(&mut m, &mut buf, &DEF, &saved(1), &SlotOp::Put(0, state(11))), Ok(true));
-    assert_eq!(st.save(&mut m, &mut buf, &DEF, &saved(1), &SlotOp::Put(7, state(12))), Ok(true));
+    assert_eq!(st.load_slot::<_, M>(&mut m, &mut buf, &DEF, S[0]), Ok(None));
+    assert_eq!(st.save(&mut m, &mut buf, &DEF, &saved(1), &SlotOp::Put(S[0], state(11))), Ok(true));
+    assert_eq!(st.save(&mut m, &mut buf, &DEF, &saved(1), &SlotOp::Put(S[7], state(12))), Ok(true));
     // The lent buffer holds a stale record with other slots (e.g. a sector the host read): it must
     // not leak in.
     let mut stale = [0u8; SECTOR];
-    encode(&saved(5), &SlotOp::Put(3, state(13)), Slots::Empty, 1, &mut stale);
+    encode(&saved(5), &SlotOp::Put(S[3], state(13)), Slots::Empty, 1, &mut stale);
     buf = stale;
     assert_eq!(st.save(&mut m, &mut buf, &DEF, &saved(2), &SlotOp::Keep), Ok(true));
     for (i, want) in [(0, Some(state(11))), (3, None), (7, Some(state(12))), (1, None)] {
-        assert_eq!(st.load_slot::<_, M>(&mut m, &mut buf, &DEF, i), Ok(want), "slot {i}");
+        assert_eq!(st.load_slot::<_, M>(&mut m, &mut buf, &DEF, S[i]), Ok(want), "slot {i}");
     }
     // A reopened store (power cycle) reads the same slots; the current state is the last save's.
     let mut m2 = m.copy_image();
     let (mut st2, l) = open_(&mut m2, &mut buf, false).unwrap();
     assert_eq!(l.unwrap().current, state(2));
-    assert_eq!(st2.load_slot::<_, M>(&mut m2, &mut buf, &DEF, 7), Ok(Some(state(12))));
+    assert_eq!(st2.load_slot::<_, M>(&mut m2, &mut buf, &DEF, S[7]), Ok(Some(state(12))));
     // Overwrite a slot, then Factory: every slot empty, the current state written.
-    assert_eq!(st.save(&mut m, &mut buf, &DEF, &saved(2), &SlotOp::Put(0, state(14))), Ok(true));
-    assert_eq!(st.load_slot::<_, M>(&mut m, &mut buf, &DEF, 0), Ok(Some(state(14))));
+    assert_eq!(st.save(&mut m, &mut buf, &DEF, &saved(2), &SlotOp::Put(S[0], state(14))), Ok(true));
+    assert_eq!(st.load_slot::<_, M>(&mut m, &mut buf, &DEF, S[0]), Ok(Some(state(14))));
     assert_eq!(st.save(&mut m, &mut buf, &DEF, &saved(3), &SlotOp::ClearAll), Ok(true));
-    for i in 0..SLOTS {
-        assert_eq!(
-            st.load_slot::<_, M>(&mut m, &mut buf, &DEF, i),
-            Ok(None),
-            "slot {i} after factory"
-        );
+    for slot in S {
+        let found = st.load_slot::<_, M>(&mut m, &mut buf, &DEF, slot);
+        assert_eq!(found, Ok(None), "{slot:?} after factory");
     }
     // A Put after Factory starts from the empty slot set.
-    assert_eq!(st.save(&mut m, &mut buf, &DEF, &saved(3), &SlotOp::Put(2, state(15))), Ok(true));
+    assert_eq!(st.save(&mut m, &mut buf, &DEF, &saved(3), &SlotOp::Put(S[2], state(15))), Ok(true));
     assert_eq!(
         (
-            st.load_slot::<_, M>(&mut m, &mut buf, &DEF, 2),
-            st.load_slot::<_, M>(&mut m, &mut buf, &DEF, 0)
+            st.load_slot::<_, M>(&mut m, &mut buf, &DEF, S[2]),
+            st.load_slot::<_, M>(&mut m, &mut buf, &DEF, S[0])
         ),
         (Ok(Some(state(15))), Ok(None))
     );
@@ -1008,21 +1007,21 @@ fn clear_one_slot_keeps_the_others() {
     let mut m = superfloppy();
     let mut buf = [0u8; SECTOR];
     let (mut st, _) = open_(&mut m, &mut buf, true).unwrap();
-    assert_eq!(st.save(&mut m, &mut buf, &DEF, &saved(1), &SlotOp::Put(0, state(11))), Ok(true));
-    assert_eq!(st.save(&mut m, &mut buf, &DEF, &saved(1), &SlotOp::Put(7, state(12))), Ok(true));
-    assert_eq!(st.save(&mut m, &mut buf, &DEF, &saved(1), &SlotOp::Clear(7)), Ok(true));
+    assert_eq!(st.save(&mut m, &mut buf, &DEF, &saved(1), &SlotOp::Put(S[0], state(11))), Ok(true));
+    assert_eq!(st.save(&mut m, &mut buf, &DEF, &saved(1), &SlotOp::Put(S[7], state(12))), Ok(true));
+    assert_eq!(st.save(&mut m, &mut buf, &DEF, &saved(1), &SlotOp::Clear(S[7])), Ok(true));
     for (i, want) in [(0, Some(state(11))), (7, None), (3, None)] {
-        assert_eq!(st.load_slot::<_, M>(&mut m, &mut buf, &DEF, i), Ok(want), "slot {i}");
+        assert_eq!(st.load_slot::<_, M>(&mut m, &mut buf, &DEF, S[i]), Ok(want), "slot {i}");
     }
     // a Put after the clear starts the slot again; a reopened store reads the same
-    assert_eq!(st.save(&mut m, &mut buf, &DEF, &saved(1), &SlotOp::Put(7, state(13))), Ok(true));
-    assert_eq!(st.save(&mut m, &mut buf, &DEF, &saved(1), &SlotOp::Clear(0)), Ok(true));
+    assert_eq!(st.save(&mut m, &mut buf, &DEF, &saved(1), &SlotOp::Put(S[7], state(13))), Ok(true));
+    assert_eq!(st.save(&mut m, &mut buf, &DEF, &saved(1), &SlotOp::Clear(S[0])), Ok(true));
     let mut m2 = m.copy_image();
     let (mut st2, _) = open_(&mut m2, &mut buf, false).unwrap();
     assert_eq!(
         (
-            st2.load_slot::<_, M>(&mut m2, &mut buf, &DEF, 0),
-            st2.load_slot::<_, M>(&mut m2, &mut buf, &DEF, 7)
+            st2.load_slot::<_, M>(&mut m2, &mut buf, &DEF, S[0]),
+            st2.load_slot::<_, M>(&mut m2, &mut buf, &DEF, S[7])
         ),
         (Ok(None), Ok(Some(state(13))))
     );
@@ -1037,8 +1036,8 @@ fn slots_survive_a_host_rewrite_of_the_newest_copy() {
     let mut m = superfloppy();
     let mut buf = [0u8; SECTOR];
     let (mut st, _) = open_(&mut m, &mut buf, true).unwrap();
-    st.save(&mut m, &mut buf, &DEF, &saved(1), &SlotOp::Put(4, state(21))).unwrap();
-    st.save(&mut m, &mut buf, &DEF, &saved(2), &SlotOp::Put(5, state(22))).unwrap();
+    st.save(&mut m, &mut buf, &DEF, &saved(1), &SlotOp::Put(S[4], state(21))).unwrap();
+    st.save(&mut m, &mut buf, &DEF, &saved(2), &SlotOp::Put(S[5], state(22))).unwrap();
     // Corrupt the newest copy (current = state(2)) on the medium: one byte of its current state,
     // CRC now wrong.
     let v = Volume::mount(&mut m).unwrap();
@@ -1057,10 +1056,10 @@ fn slots_survive_a_host_rewrite_of_the_newest_copy() {
     let pos = m.d.windows(SECTOR).position(|w| w == &probe[..]).unwrap();
     m.d[pos + HEADER] ^= 0xFF;
     // Slot 5 was only in the corrupted copy; slot 4 is in the older one, which wins now.
-    assert_eq!(st.load_slot::<_, M>(&mut m, &mut buf, &DEF, 4), Ok(Some(state(21))));
-    assert_eq!(st.load_slot::<_, M>(&mut m, &mut buf, &DEF, 5), Ok(None));
+    assert_eq!(st.load_slot::<_, M>(&mut m, &mut buf, &DEF, S[4]), Ok(Some(state(21))));
+    assert_eq!(st.load_slot::<_, M>(&mut m, &mut buf, &DEF, S[5]), Ok(None));
     assert_eq!(st.save(&mut m, &mut buf, &DEF, &saved(3), &SlotOp::Keep), Ok(true));
-    assert_eq!(st.load_slot::<_, M>(&mut m, &mut buf, &DEF, 4), Ok(Some(state(21))));
+    assert_eq!(st.load_slot::<_, M>(&mut m, &mut buf, &DEF, S[4]), Ok(Some(state(21))));
 }
 
 /// Deep-depth settings byte 13 value 2 = K32, round trip.
@@ -1239,8 +1238,8 @@ fn record_with_fewer_menu_values_loads_and_the_next_save_widens_it() {
     let mut m = drive();
     let mut buf = [0u8; SECTOR];
     let (mut st, _) = open_(&mut m, &mut buf, true).unwrap();
-    assert!(st.save(&mut m, &mut buf, &DEF, &saved(1), &SlotOp::Put(0, state(11))).unwrap());
-    assert!(st.save(&mut m, &mut buf, &DEF, &saved(1), &SlotOp::Put(7, state(12))).unwrap());
+    assert!(st.save(&mut m, &mut buf, &DEF, &saved(1), &SlotOp::Put(S[0], state(11))).unwrap());
+    assert!(st.save(&mut m, &mut buf, &DEF, &saved(1), &SlotOp::Put(S[7], state(12))).unwrap());
     // the build with M + 3 menu values
     let mut out: Saved<N> = Saved {
         current: wide(state(0)),
@@ -1255,9 +1254,9 @@ fn record_with_fewer_menu_values_loads_and_the_next_save_widens_it() {
     assert_eq!(found, Found::Loaded);
     assert_eq!(out.current, wide(state(1)));
     assert_eq!(out.current.menu[M..], [DEF_V; 3]);
-    assert_eq!(st.load_slot::<_, N>(&mut m, &mut buf, &DEFN, 0), Ok(Some(wide(state(11)))));
-    assert_eq!(st.load_slot::<_, N>(&mut m, &mut buf, &DEFN, 7), Ok(Some(wide(state(12)))));
-    assert_eq!(st.load_slot::<_, N>(&mut m, &mut buf, &DEFN, 3), Ok(None));
+    assert_eq!(st.load_slot::<_, N>(&mut m, &mut buf, &DEFN, S[0]), Ok(Some(wide(state(11)))));
+    assert_eq!(st.load_slot::<_, N>(&mut m, &mut buf, &DEFN, S[7]), Ok(Some(wide(state(12)))));
+    assert_eq!(st.load_slot::<_, N>(&mut m, &mut buf, &DEFN, S[3]), Ok(None));
     // the next save writes M + 3, S1 and S8 intact, S4 still empty; a change keeps the new menu
     // values
     let mut next = out;
@@ -1266,9 +1265,9 @@ fn record_with_fewer_menu_values_loads_and_the_next_save_widens_it() {
     let (mut st2, found) = Store::open(&mut m, &mut buf, false, MASTER, &mut out).unwrap();
     assert_eq!(found, Found::Loaded);
     assert_eq!(out.current, next.current);
-    assert_eq!(st2.load_slot::<_, N>(&mut m, &mut buf, &DEFN, 0), Ok(Some(wide(state(11)))));
-    assert_eq!(st2.load_slot::<_, N>(&mut m, &mut buf, &DEFN, 7), Ok(Some(wide(state(12)))));
-    assert_eq!(st2.load_slot::<_, N>(&mut m, &mut buf, &DEFN, 3), Ok(None));
+    assert_eq!(st2.load_slot::<_, N>(&mut m, &mut buf, &DEFN, S[0]), Ok(Some(wide(state(11)))));
+    assert_eq!(st2.load_slot::<_, N>(&mut m, &mut buf, &DEFN, S[7]), Ok(Some(wide(state(12)))));
+    assert_eq!(st2.load_slot::<_, N>(&mut m, &mut buf, &DEFN, S[3]), Ok(None));
     // the old build (M) does not read the new record (more stored values than it knows): it falls
     // back to the other copy, the record of the first two saves
     let mut old = saved(0);
@@ -1302,7 +1301,7 @@ fn v5_record_loads_as_defaults_and_keeps_the_selfcal_block() {
     // a well-formed old record: only the version differs
     b[n..n + 4].copy_from_slice(&crc.to_le_bytes());
     assert_eq!(check::<M>(&b), None);
-    assert_eq!(decode_slot::<M>(&b, &DEF, 0), None);
+    assert_eq!(decode_slot::<M>(&b, &DEF, S[0]), None);
     assert_eq!(decode::<M>(&b), None);
     assert_eq!(get_cal(&b), s.selfcal);
 }
@@ -1408,8 +1407,8 @@ fn record_without_generator_block_loads_with_slots() {
     let mut s = saved(3);
     s.gen_zero = Some(-12);
     let mut b = [0u8; SECTOR];
-    encode(&s, &SlotOp::Put(0, state(1)), Slots::Empty, 6, &mut b);
-    encode(&s, &SlotOp::Put(2, state(5)), Slots::Kept, 7, &mut b);
+    encode(&s, &SlotOp::Put(S[0], state(1)), Slots::Empty, 6, &mut b);
+    encode(&s, &SlotOp::Put(S[2], state(5)), Slots::Kept, 7, &mut b);
     record_without_generator_loads(b);
 }
 
@@ -1421,7 +1420,7 @@ fn record_without_generator_loads(b: Sector) {
         Some((7, want)),
         "the record before the block loads: no generator block = None"
     );
-    let slots = |c: &Sector| [0, 1, 2].map(|i| decode_slot::<M>(c, &DEF, i));
+    let slots = |c: &Sector| [0, 1, 2].map(|i| decode_slot::<M>(c, &DEF, S[i]));
     assert_eq!(slots(&b), [Some(state(1)), None, Some(state(5))]);
     // this build's next save (slots kept) adds the block after the record, the slots stay
     let mut with = saved(3);
@@ -1661,19 +1660,14 @@ fn a_setup_with_a_trigger_source_past_ch2_is_refused() {
     }
 }
 
-/// A slot index past S8 is refused before any byte is encoded or written.
+/// No index past S8 makes a slot, so no `SlotOp` reaches past the slot area of a record.
 #[test]
-fn a_slot_index_past_s8_is_invalid_and_writes_nothing() {
-    let mut m = drive();
-    let mut buf = [0u8; SECTOR];
-    let (mut st, _) = open_(&mut m, &mut buf, true).unwrap();
-    let st1 = saved(1);
-    let n = m.writes.len();
-    for op in [SlotOp::Put(SLOTS, st1.current), SlotOp::Clear(SLOTS), SlotOp::Clear(usize::MAX)] {
-        assert_eq!(st.save(&mut m, &mut buf, &DEF, &st1, &op), Err(Error::Invalid));
+fn an_index_past_s8_is_no_slot() {
+    for i in 0..SLOTS {
+        assert_eq!(Slot::new(i).map(Slot::index), Some(i));
     }
-    assert_eq!(m.writes.len(), n);
-    assert_eq!(st.save(&mut m, &mut buf, &DEF, &st1, &SlotOp::Clear(SLOTS - 1)), Ok(true));
+    assert_eq!(Slot::ALL[SLOTS - 1].bytes(state_len(M)).end, record_len(M));
+    assert_eq!((Slot::new(SLOTS), Slot::new(usize::MAX)), (None, None));
 }
 
 /// Invert of each channel is bit 1 of its on byte, in the current state and in a saved slot; the
@@ -1685,9 +1679,9 @@ fn invert_is_stored_per_channel_in_the_state_and_in_a_slot() {
         (now.current.setup.ch[0].invert, now.current.setup.ch[1].invert) = (ch0, ch1);
         (slot.setup.ch[0].invert, slot.setup.ch[1].invert) = (ch1, ch0);
         let mut b = [0u8; SECTOR];
-        encode(&now, &SlotOp::Put(0, slot), Slots::Empty, 1, &mut b);
+        encode(&now, &SlotOp::Put(S[0], slot), Slots::Empty, 1, &mut b);
         assert_eq!(decode::<M>(&b).map(|(_, d)| d.current), Some(now.current));
-        assert_eq!(decode_slot::<M>(&b, &DEF, 0), Some(slot));
+        assert_eq!(decode_slot::<M>(&b, &DEF, S[0]), Some(slot));
     }
     let mut b = [0u8; SETUP_LEN];
     encode_setup(&Setup::default(), &mut b);
@@ -1712,7 +1706,7 @@ fn a_record_written_before_invert_was_stored_loads_with_invert_off() {
         1, 0, 0, 0, 0, 0, 0, 0, // trigger AC, edge, no qualifier
     ];
     let mut b = [0u8; SECTOR];
-    encode(&saved(1), &SlotOp::Put(0, state(2)), Slots::Empty, 1, &mut b);
+    encode(&saved(1), &SlotOp::Put(S[0], state(2)), Slots::Empty, 1, &mut b);
     for place in [HEADER, HEADER + state_len(M)] {
         b[place..place + SETUP_LEN].copy_from_slice(&OLD);
     }
@@ -1721,7 +1715,7 @@ fn a_record_written_before_invert_was_stored_loads_with_invert_off() {
     b[n..n + 4].copy_from_slice(&crc.to_le_bytes());
 
     let now = decode::<M>(&b).expect("the old record loads").1.current;
-    let slot = decode_slot::<M>(&b, &DEF, 0).expect("the old S1 loads");
+    let slot = decode_slot::<M>(&b, &DEF, S[0]).expect("the old S1 loads");
     for s in [now.setup, slot.setup] {
         assert_eq!(
             s.ch.map(|c| (c.on, c.range, c.pos, c.invert)),

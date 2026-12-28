@@ -1203,7 +1203,7 @@ mod tests {
         let mut h = Harness::boot(drive_with(&[]));
         let ms = h.ms;
         let (app, mut ports) = h.s.acq.app_view(&mut h.s.hw.fpga);
-        assert!(app.selfcal_begin(&mut ports, ms), "a Self-cal run starts");
+        assert!(app.selfcal_begin(&mut ports, ms).is_ok(), "a Self-cal run starts");
         assert_page_before_scan(&mut h, "Self-cal end", &|h| {
             // no measure update came: the run fails at its give-up time
             let ms = h.ms + 600_000;
@@ -1218,7 +1218,7 @@ mod tests {
         let h = Harness::boot(drive_with(&[]));
         let ms = h.ms;
         let (app, mut ports) = h.s.acq.app_view(&mut h.s.hw.fpga);
-        assert!(app.selfcal_begin(&mut ports, ms), "a Self-cal run starts");
+        assert!(app.selfcal_begin(&mut ports, ms).is_ok(), "a Self-cal run starts");
         h
     }
 

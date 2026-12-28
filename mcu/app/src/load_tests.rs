@@ -10,7 +10,7 @@ use scope_core::decode::menu::{Protocol, with_protocol};
 use scope_core::setup::Setup;
 use scope_core::timebase::Tb;
 use settings::{
-    Context, SETUP_LEN, SLOTS, Saved, SlotOp, Slots, State, decode, decode_slot, encode,
+    Context, SETUP_LEN, SLOTS, Saved, Slot, SlotOp, Slots, State, decode, decode_slot, encode,
 };
 use ui::menu::{SETTINGS, Setting, UserSettings, appended_values};
 use ui::refs::RefMenuWrite;
@@ -76,11 +76,11 @@ fn stored<const M: usize>(st: State<M>) -> [u8; SECTOR] {
         phase: None,
     };
     let mut sector = [0u8; SECTOR];
-    for slot in 0..SLOTS {
+    for slot in Slot::ALL {
         encode(
             &saved,
             &SlotOp::Put(slot, st),
-            if slot > 0 { Slots::Kept } else { Slots::Empty },
+            if slot.index() > 0 { Slots::Kept } else { Slots::Empty },
             Context { seq: 1, master: 0, defaults: &st.menu },
             &mut sector,
         );
@@ -96,8 +96,8 @@ fn booted(b: &[u8; SECTOR]) -> App {
     app
 }
 
-/// The recall of slot `slot` of the record `b` on a running scope.
-fn recalled(b: &[u8; SECTOR], slot: usize) -> App {
+/// The recall of `slot` of the record `b` on a running scope.
+fn recalled(b: &[u8; SECTOR], slot: Slot) -> App {
     let st = decode_slot::<SETTINGS>(b, &appended_values(), slot).expect("a used slot");
     let mut u = Unit::boot();
     recall(&mut u, &st);
@@ -137,7 +137,7 @@ fn assert_setup_part(s: &Setup, path: &str) {
 fn start_and_recall_take_the_trigger_of_the_menu_values() {
     let b = stored(State { setup: other_setup(), menu: slope_menu().values(), measures: 0 });
     assert_slope(&booted(&b), "start");
-    for slot in 0..SLOTS {
+    for slot in Slot::ALL {
         assert_slope(&recalled(&b, slot), "recall");
     }
 }
@@ -145,7 +145,7 @@ fn start_and_recall_take_the_trigger_of_the_menu_values() {
 #[test]
 fn start_and_recall_take_the_serial_trigger_of_the_menu_values() {
     let b = stored(State { setup: other_setup(), menu: serial_menu().values(), measures: 0 });
-    for (app, path) in [(booted(&b), "start"), (recalled(&b, 7), "recall")] {
+    for (app, path) in [(booted(&b), "start"), (recalled(&b, Slot::ALL[7]), "recall")] {
         let q = app.user().trig_qual;
         assert_eq!(
             (q.kind, app.user().trig_decode.get().protocol),
@@ -162,7 +162,7 @@ fn start_and_recall_of_a_short_record_take_the_trigger_of_its_menu_values() {
     let menu: [u8; FEWEST] = slope_menu().values()[..FEWEST].try_into().unwrap();
     let b = stored(State { setup: other_setup(), menu, measures: 0 });
     assert_slope(&booted(&b), "start");
-    assert_slope(&recalled(&b, 0), "recall");
+    assert_slope(&recalled(&b, Slot::ALL[0]), "recall");
 }
 
 /// Default Setting, Factory Setting and a start without a record load the power-on state.
@@ -235,14 +235,16 @@ fn a_record_with_a_mask_of_16_bits_loads_with_its_types_and_values_unchanged() {
     let current = values(MASK16_CURRENT, 13 + SETUP_LEN + 2);
     let slot = values(MASK16_S3, SETUP_LEN + 2);
     assert_eq!((current.len(), slot.len()), (MASK16_VALUES, MASK16_VALUES));
-    for (app, want, path) in [(booted(&b), current, "start"), (recalled(&b, 2), slot, "recall")] {
+    for (app, want, path) in
+        [(booted(&b), current, "start"), (recalled(&b, Slot::ALL[2]), slot, "recall")]
+    {
         let u = app.settings();
         assert_eq!(u.measures(), 0x8001, "{path}");
         assert_eq!(u.values()[..MASK16_VALUES], want, "{path}");
         assert_eq!(u.get(Setting::MeasuresHigh), 0, "{path}");
     }
-    for empty in (0..SLOTS).filter(|&i| i != 2) {
-        assert!(decode_slot::<SETTINGS>(&b, &appended_values(), empty).is_none(), "S{}", empty + 1);
+    for empty in Slot::ALL.into_iter().filter(|s| s.index() != 2) {
+        assert!(decode_slot::<SETTINGS>(&b, &appended_values(), empty).is_none(), "{empty:?}");
     }
 }
 
@@ -275,13 +277,13 @@ fn the_power_kinds_survive_a_record_and_a_slot() {
     let mut sector = [0u8; fat::SECTOR];
     encode(
         &saved,
-        &SlotOp::Put(0, state(0x2_0040)),
+        &SlotOp::Put(Slot::ALL[0], state(0x2_0040)),
         Slots::Empty,
         Context { seq: 1, master: 0, defaults: &defaults },
         &mut sector,
     );
     let (_, back) = decode::<SETTINGS>(&sector, 0, &defaults).unwrap();
     assert_eq!(loaded(&back.current), 0x3_8001);
-    let slot = settings::decode_slot::<SETTINGS>(&sector, &defaults, 0).unwrap();
+    let slot = settings::decode_slot::<SETTINGS>(&sector, &defaults, Slot::ALL[0]).unwrap();
     assert_eq!(loaded(&slot), 0x2_0040);
 }

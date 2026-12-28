@@ -359,7 +359,7 @@ mod tests {
         let mut h = Harness::boot(drive_with(&[]));
         let ms = h.ms;
         let (app, mut ports) = h.s.acq.app_view(&mut h.s.hw.fpga);
-        assert!(app.selfcal_begin(&mut ports, ms), "a Self-cal run starts");
+        assert!(app.selfcal_begin(&mut ports, ms).is_ok(), "a Self-cal run starts");
         let limits =
             app::timers::Limits { backlight: 0, shutdown: 3, dim: scope_core::user::AUTO_DIM_OFF };
         h.s.ui.timers.poll(ms + 31_000, false, limits, false);

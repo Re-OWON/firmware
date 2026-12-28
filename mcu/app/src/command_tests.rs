@@ -1146,7 +1146,7 @@ fn selfcal_running() -> (Unit, u32) {
     u.app.gen.on = true;
     // a stale correction: the first step puts the model's in force
     u.engine.correction[scope_core::channel::ChannelId::Ch1][0][0] = 7;
-    assert!(u.app.selfcal_begin(&mut u.engine, 100));
+    assert!(u.app.selfcal_begin(&mut u.engine, 100).is_ok());
     let model = scope_core::selfcal::SelfCal::new();
     let r = u.app.selfcal().run().expect("running");
     assert_eq!((u.app.autoset().is_none(), u.app.gen.on), (true, false));
@@ -1228,19 +1228,6 @@ fn a_selfcal_step_without_any_update_ends_as_no_data() {
     );
     assert!(u.app.selfcal().run().is_none());
     assert!(!u.app.selfcal().active());
-}
-
-/// A start without the factory record ends NoCalibration: its note does not ask for a retry.
-#[test]
-fn selfcal_start_without_master_says_no_calibration() {
-    let mut u = with_autoset();
-    u.engine.master = false;
-    assert_eq!(
-        u.app.selfcal_start(&mut u.engine, 100),
-        Err(ui::selfcal_note::SelfCalNote::NoCalibration)
-    );
-    u.engine.master = true;
-    assert_eq!(u.app.selfcal_start(&mut u.engine, 100), Ok(()));
 }
 
 #[test]
@@ -2692,7 +2679,7 @@ fn half_gain_refuses_a_wrong_generator_and_changes_nothing() {
         (GainAnswer::Busy, |u| {
             let _ = u.app.apply(Command::Autoset { ms: 0 }, &mut u.engine);
         }),
-        (GainAnswer::Busy, |u| assert!(u.app.selfcal_begin(&mut u.engine, 0))),
+        (GainAnswer::Busy, |u| assert!(u.app.selfcal_begin(&mut u.engine, 0).is_ok())),
     ];
     for (want, change) in spoil {
         let (mut u, stored) = gain_unit();

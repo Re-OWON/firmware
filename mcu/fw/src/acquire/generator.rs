@@ -37,7 +37,7 @@ fn master_bytes() -> &'static [u8] {
 use core::cell::Cell;
 #[cfg(test)]
 // the test switch of `master_bytes`, one per test thread
-std::thread_local!(static NO_MASTER: core::cell::Cell<bool> = const { Cell::new(false) });
+std::thread_local!(pub(crate) static NO_MASTER: core::cell::Cell<bool> = const { Cell::new(false) });
 
 /// The whole identity and calibration area of the internal flash, for its copy on the drive
 /// (`files::calib`).

@@ -192,12 +192,7 @@ fn copy_that_stays_damaged_is_told_from_an_invalid_request() {
     let mut d = BadReads { disk: &mut m, whole: 0, bad: &[2, 6] };
     assert_eq!(st.save(&mut d, &mut buf, &DEF, &out, &SlotOp::Keep), Err(Error::Damaged));
     let mut d = BadReads { disk: &mut m, whole: 0, bad: &[1, 4] };
-    assert_eq!(st.load_slot::<_, M>(&mut d, &mut buf, &DEF, 0), Err(Error::Damaged));
-    assert_eq!(
-        st.save(&mut m, &mut buf, &DEF, &out, &SlotOp::Clear(SLOTS)),
-        Err(Error::Invalid),
-        "a slot past S8 is the caller's fault"
-    );
+    assert_eq!(st.load_slot::<_, M>(&mut d, &mut buf, &DEF, Slot::ALL[0]), Err(Error::Damaged));
     assert!(m.d == before, "nothing written");
     let mut d = BadReads { disk: &mut m, whole: 0, bad: &[2] };
     assert_eq!(st.save(&mut d, &mut buf, &DEF, &out, &SlotOp::Keep), Ok(true));
