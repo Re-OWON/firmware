@@ -1,16 +1,18 @@
 #!/usr/bin/env python3
-"""`reowon.mjs restore` (rl_restore.js) as a user runs it, in the form of reowon_test.py: a Node process on a pseudo terminal, behind which
-the model of the loader answers. The model does not know the way back, so the pieces with the original flag are answered here (WayBack),
-kept, and put into the flash of the model in a simple form: the cases judge what the tool SENDS (flag, order, ranges, bytes), what it refuses
-and what it tells of the flash it finds; how a loader writes is the emulator's part.
-Each mutant of the last case must fail its own case.
-Reads: a copy of the tool (reowon_rig.py) and its serial package. Writes: temporary directories. Opens no port of a scope.
-Exit 0 all passed, 1 not, 2 on an argument.
+"""`reowon.mjs restore` (rl_restore.js) as a user runs it: a Node process on a pseudo terminal, behind which the protocol and the write engine
+of the loader image answer (loader_on_pty.py builds and runs them), over chip files. The cases judge what the tool sends (flag, order, ranges,
+bytes), what is in the chips after it, what it refuses and what it tells of the flash it finds. Each mutant of the last case must fail its own case.
+Reads: a copy of the tool (reowon_rig.py) and its serial package. Writes: temporary directories and the build of ramloader-host in
+ramloader/target. Opens no port of a scope. Exit 0 all passed, 1 not, 2 on an argument.
 Run: python3 -I toolchain/flash/reowon_restore_test.py"""
+import atexit
+import concurrent.futures
 import contextlib
+import functools
 import json
 import os
 import re
+import shutil
 import signal
 import struct
 import sys
@@ -20,108 +22,83 @@ import traceback
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-import flashmap  # noqa: E402
-import ramloader_model as M  # noqa: E402
-import ramloader_wire as W  # noqa: E402
-from loader_on_pty import NODE  # noqa: E402
-from reowon_rig import ModelOnPty, changed_tool, pinned_tool, release  # noqa: E402
-from reowon_test import new_backup, node  # noqa: E402
-from reowon_test import one_sentence, reowon, stopped  # noqa: E402
+from loader_on_pty import (  # noqa: E402
+    APP_AT, AREA_AT, CHIP_BYTES, NODE, ORIGINAL_APP_AT, RECORD_AT, EngineUnit, FrameSplitter, LoaderOnPty, kind_code, running_image, wire,
+    with_payload)
+from reowon_rig import changed_tool, pinned_tool, release  # noqa: E402
+from reowon_test import holds, new_backup, node, one_sentence, reowon, stopped  # noqa: E402
 
-ORIGINAL_FLAG = 2                    # ramloader/src/protocol/request.rs:21 ORIGINAL
-# ramloader/README.md "Way back": stream 2 and 3 in internal.bin
-APP_AT, RECORD_AT = flashmap.ORIGINAL_APP_BASE - flashmap.FLASH_BASE, 0x7CFF0
+ORIGINAL_FLAG = 2                    # ramloader/src/protocol/request.rs ORIGINAL
+RECORD_BYTES = 16                    # ramloader/README.md "Way back": erased, not written
+WINDOW = 4096                        # ramloader/src/engine/mod.rs WINDOW, written at once
 # area, flags, start, offset, total, crc: ramloader/README.md CHECK / WRITE, rl_session.js `stream`
 HEAD = struct.Struct("<BBIIII")
-FLASH_FAULT = 12                     # ramloader/README.md "Error reply"
 
 
-class WayBack(ModelOnPty):
-    """The model, but a CHECK or WRITE piece with the original flag is answered here and its stream kept in `streams`
-    ([command, area, start, bytes]). The model gets a STATUS with the same sequence number in its place (its reply is dropped).
-    A WRITE changes the flash of the unit (`land`). `fault`: (command, area, piece number) answered with FlashFault.
-    `busy(kind name, how many of this kind)`: true for a request that the loader does not take."""
+class RecordingLoader(LoaderOnPty):
+    """`streams`: [command, area, start, bytes] of each CHECK and WRITE stream the loader took; `flags`: all their flag bytes."""
 
-    def __init__(self, unit, fault=None):
+    def __init__(self, unit):
         super().__init__(unit)
-        self.streams, self.flags, self.fault, self.pieces = [], set(), fault, 0
-        self.busy = lambda name, count: False
+        self.streams, self.flags = [], set()
+
+    def took(self, name, payload):
+        super().took(name, payload)
+        if name in ("CHECK", "WRITE"):
+            area, flags, start, offset, _total, _crc = HEAD.unpack_from(payload)
+            self.flags.add(flags)
+            if offset == 0:
+                self.streams.append([name, wire().AREA_NAMES[area], start, bytearray()])
+            self.streams[-1][3] += payload[HEAD.size:]
+
+
+class SilentLoader(LoaderOnPty):
+    """Loses each request from the WRITE number `silent_from` on, until `back_after_s` later (None: never again). `since`: when that began."""
+
+    def __init__(self, unit, silent_from, back_after_s):
+        super().__init__(unit)
+        self.silent_from, self.back_after_s, self.since, self.arriving = silent_from, back_after_s, None, FrameSplitter()
 
     def answer(self, data):
-        for kind, seq, payload in self.requests.feed(data):
-            name = W.KIND_NAMES[kind]
-            self.kinds.append(name)
-            if self.busy(name, self.kinds.count(name)):
-                continue
-            flagged = name in ("CHECK", "WRITE") and len(payload) >= HEAD.size and payload[1] & ORIGINAL_FLAG
-            if name in ("CHECK", "WRITE"):
-                self.flags.add(payload[1])
-            frames = [frame for frame, _cost in self.model.feed(W.encode(W.KINDS["STATUS"], seq) if flagged else W.encode(kind, seq, payload))]
-            if flagged:
-                frames = [self.way_back(kind, name, seq, payload)]
-            for frame in frames:
-                frame = self.on_reply(name, frame, self.kinds.count(name))
-                if frame == b"":
-                    self.unplug()
-                    return
-                if frame is not None:
-                    os.write(self.master, frame)
-
-    def way_back(self, kind, name, seq, payload):
-        """The reply to a piece: next offset u32 and stage u8, 1 at the end of the stream (ramloader/src/protocol/reply.rs Progress; the
-        reader is rl_session.js:178). The error reply: reason u8, request kind u8, detail u32 under kind 0xFF (ramloader/README.md "Error reply")."""
-        area, _flags, start, offset, total, _crc = HEAD.unpack_from(payload)
-        piece, area = payload[HEAD.size:], W.AREA_NAMES[area]
-        if offset == 0:
-            self.streams.append([name, area, start, bytearray()])
-            self.pieces = 0
-        stream = self.streams[-1]
-        assert stream[:3] == [name, area, start] and offset == len(stream[3]), (stream[:3], name, area, start, offset)
-        self.pieces += 1
-        if self.fault == (name, area, self.pieces):
-            return W.encode(0xFF, seq, struct.pack("<BBI", FLASH_FAULT, kind, 0x08000000 + offset))
-        stream[3] += piece
-        end = offset + len(piece)
-        if name == "WRITE":
-            self.land(area, start, stream[3], end == total)
-        return W.encode(kind | W.REPLY_FLAG, seq, struct.pack("<IB", end, end == total))
+        for frame in self.arriving.feed(data):
+            if self.since is None and wire().KIND_NAMES[kind_code(frame)] == "WRITE" and self.kinds.count("WRITE") + 1 == self.silent_from:
+                self.since = time.monotonic()
+            if self.since is None or self.back_after_s is not None and time.monotonic() - self.since >= self.back_after_s:
+                super().answer(frame)
 
 
-    def land(self, area, start, data, whole):
-        """Nothing before the first window is full (ramloader_model.py WINDOW). Then the area is unfinished and the bytes that are written
-        last are erased (ramloader/README.md "Way back"), of the app our record too; the whole stream is in the flash at its end."""
-        unit, unfinished = self.model.unit, self.model.unfinished
-        if whole:
-            unit.put(area, start, bytes(data))
-            unfinished.discard(area)
-        elif len(data) >= M.WINDOW and area not in unfinished:
-            unfinished.add(area)
-            unit.put(area, start, b"\xFF" * (M.FPGA_BLOCK if area == "fpga_a" else M.PAGE))
-            if area == "app":
-                unit.put("internal", RECORD_AT, b"\xFF" * 16)
-
-
-def same_loader(earlier):
-    """The run of the loader that `earlier` held, on a new port: its RAM and the unit are as the last command left them."""
-    loader = WayBack(earlier.model.unit)
-    loader.model = earlier.model
-    return loader
+@functools.cache
+def after_an_install():
+    """A directory with the chips of a unit that had the original firmware and has ours installed (`chips`), the backup of before (`original`)
+    and the one of now (`now`)."""
+    directory = tempfile.TemporaryDirectory(prefix="restore_start.")
+    atexit.register(directory.cleanup)
+    tmp, unit = directory.name, EngineUnit("original")
+    with LoaderOnPty(unit) as loader:
+        os.rename(new_backup(loader, tmp), os.path.join(tmp, "original"))
+        file, parts = release(tmp)
+        run = reowon(loader, "install", file, "--backup", os.path.join(tmp, "original"))
+        assert run.returncode == 0 and unit.layout() == "ours", run.stderr
+        holds(unit, parts)
+        unit.restart()
+        os.rename(new_backup(loader, tmp), os.path.join(tmp, "now"))
+        os.mkdir(os.path.join(tmp, "chips"))
+        for name in CHIP_BYTES:
+            shutil.copyfile(unit.path(name), os.path.join(tmp, "chips", name))
+    return tmp
 
 
 @contextlib.contextmanager
-def installed_unit(fault=None):
-    """A unit that had the original firmware, with the backup of then (`original`), our firmware installed, and the backup of now (`now`).
-    Gives (loader, paths, unit)."""
-    unit = M.Unit.small("original")
-    with tempfile.TemporaryDirectory() as tmp:
-        with ModelOnPty(unit) as loader:
-            paths = {"tmp": tmp, "original": new_backup(loader, tmp)}
-            run = reowon(loader, "install", release(tmp)[0], "--backup", paths["original"])
-            assert run.returncode == 0 and unit.layout() == "ours", run.stderr
-        with WayBack(unit, fault) as loader:
-            paths["now"] = new_backup(loader, tmp)
-            loader.kinds.clear()
-            yield loader, paths, unit
+def installed_unit(port=RecordingLoader):
+    """A unit as `after_an_install` left it, its loader started new, with both backups. Gives (loader, paths, unit)."""
+    unit = EngineUnit("original")
+    with tempfile.TemporaryDirectory() as tmp, port(unit) as loader:
+        for name in CHIP_BYTES:
+            shutil.copyfile(os.path.join(after_an_install(), "chips", name), unit.path(name))
+        paths = {"tmp": tmp}
+        for backup in ("original", "now"):
+            paths[backup] = shutil.copytree(os.path.join(after_an_install(), backup), os.path.join(tmp, backup))
+        yield loader, paths, unit
 
 
 def restore(loader, paths, tool=None, original="original", now="now"):
@@ -142,8 +119,8 @@ def the_three_streams(tool=None):
         run = restore(loader, paths, tool)
         assert run.returncode == 0 and run.stderr == "", (run.stdout, run.stderr)
         internal, fpga = file_of(paths, "original", "internal.bin"), file_of(paths, "original", "fpga.bin")
-        slot = unit.areas["fpga_a"][4]
-        want = [("fpga_a", 0, fpga[:slot]), ("app", APP_AT - 0x6000, internal[APP_AT:RECORD_AT]), ("boot", 0, internal[:APP_AT])]
+        want = [("fpga_a", 0, fpga[:SLOT_BYTES]), ("app", ORIGINAL_APP_AT - APP_AT, internal[ORIGINAL_APP_AT:RECORD_AT]),
+                ("boot", 0, internal[:ORIGINAL_APP_AT])]
         got = [(command, area, start, bytes(data)) for command, area, start, data in loader.streams]
         order = [row[:3] for row in got]
         assert order == [(command, area, start) for area, start, _ in want for command in ("CHECK", "WRITE")], "order %r" % order
@@ -153,6 +130,11 @@ def the_three_streams(tool=None):
                 assert sent == data, "bytes of %s %s" % (command, area)
         assert loader.flags == {ORIGINAL_FLAG}, "flags %r" % loader.flags
         assert loader.kinds.count("PROOF") == 1 and "RESET" not in loader.kinds, loader.kinds
+        behind = RECORD_AT + RECORD_BYTES
+        restored = internal[:RECORD_AT] + b"\xFF" * RECORD_BYTES + file_of(paths, "now", "internal.bin")[behind:]
+        assert unit.bytes_of("internal", 0, len(restored)) == restored, "internal flash after the restore"
+        holds(unit, {"fpga_a": fpga[:SLOT_BYTES]})
+        assert unit.layout() == "original" and not unit.unfinished, (unit.layout(), unit.unfinished)
         assert run.stdout.count("Wrote ") == 3, run.stdout
         assert run.stdout.endswith("all three parts. Switch the scope off and on: it starts the original firmware. The last 16 bytes of the app area "
                                    "stay erased; the backup holds other bytes there, and they are not written.\n"), run.stdout
@@ -164,7 +146,7 @@ def test_restore_sends_fpga_slot_a_the_app_and_the_bootloader_with_the_original_
 
 def both_backups_of_another_unit(tool=None):
     with installed_unit() as (loader, paths, unit):
-        unit.chip_id ^= 0x100
+        unit.measure("chip_id", unit.chip_id ^ 0x100)
         one_sentence(restore(loader, paths, tool), "of another scope")
         nothing_sent(loader)
 
@@ -193,11 +175,11 @@ def test_a_missing_or_changed_file_is_refused_before_the_port_is_opened():
         with installed_unit() as (loader, paths, _unit):
             path = os.path.join(paths[backup], "internal.bin")
             data = bytearray(file_of(paths, backup, "internal.bin"))
-            data[APP_AT + 100] ^= 1
+            data[ORIGINAL_APP_AT + 100] ^= 1
             with open(path, "wb") as f:
                 f.write(data)
             one_sentence(restore(loader, paths), "is damaged: internal.bin", paths[backup])
-            data[APP_AT + 100] ^= 1
+            data[ORIGINAL_APP_AT + 100] ^= 1
             with open(path, "wb") as f:
                 f.write(data)
             os.rename(os.path.join(paths[backup], "fpga.bin"), os.path.join(paths["tmp"], "away.bin"))
@@ -214,7 +196,7 @@ def test_a_backup_that_is_not_the_present_flash_is_refused():
 
 def test_a_low_battery_is_refused():
     with installed_unit() as (loader, paths, unit):
-        unit.battery_mv = 3499
+        unit.measure("battery_mv", 3499)
         one_sentence(restore(loader, paths), "battery is too low")
         nothing_sent(loader)
         assert "PROOF" not in loader.kinds, loader.kinds
@@ -223,7 +205,7 @@ def test_a_low_battery_is_refused():
 def test_a_restore_without_both_folders_is_a_wrong_command_line():
     for args in (["restore"], ["restore", "a"], ["restore", "--backup", "b"], ["restore", "a", "b", "--backup", "c"],
                  ["restore", "a", "--backup", "b", "--boot", "c"]):
-        run = node(pinned_tool(), *args)
+        run = node(pinned_tool(running_image()), *args)
         assert run.returncode == 2 and run.stderr.startswith("usage: reowon.mjs"), (args, run.returncode, run.stderr)
 
 
@@ -231,8 +213,9 @@ def pieces(length):
     return -(-length // 1004)        # rl_wire.js WIRE.PIECE_BYTES
 
 
-SLOT, APP = pieces(M.Unit.small().areas["fpga_a"][4]), pieces(RECORD_AT - APP_AT)
-LANDED = pieces(M.WINDOW)            # the first piece of a WRITE that changes the flash
+SLOT_BYTES = AREA_AT["gap"][1]       # slot A is all below the gap
+SLOT, APP = pieces(SLOT_BYTES), pieces(RECORD_AT - ORIGINAL_APP_AT)
+LANDED = pieces(WINDOW)              # the first piece of a WRITE that changes the flash
 BOOT_OPEN = ("With FPGA slot A and the app of the original firmware in the flash, the bootloader unfinished: do not switch the scope off, it may "
              "not start again; leave it on USB power, take a new backup")
 NOT_READ = ("The state of the scope was not read: do not switch it off. Check the cable, then take a new backup into another folder "
@@ -260,8 +243,9 @@ def test_a_stop_says_what_is_in_the_flash_and_whether_the_scope_may_be_switched_
             (("WRITE", SLOT + LANDED), signal.SIGINT, ("Stopped. With FPGA slot A of the original firmware in the flash, the app unfinished",
                                                        "may be switched off", "rescue mode")),
             (("WRITE", SLOT + APP + LANDED), signal.SIGINT, ("Stopped. " + BOOT_OPEN,))):
-        with installed_unit() as (loader, paths, _unit):
+        with installed_unit() as (loader, paths, unit):
             told = stopped_restore(loader, paths, at, number)
+            assert (unit.changes == []) == (words is nothing), (at, unit.changes)
             for word in (*words, "reowon.mjs restore %s --backup NEW_DIR" % paths["original"]):
                 assert word in told, (word, told)
             assert "--pin" not in told, told
@@ -269,15 +253,14 @@ def test_a_stop_says_what_is_in_the_flash_and_whether_the_scope_may_be_switched_
 
 
 def test_a_second_restore_that_writes_nothing_says_what_the_first_one_left():
-    with installed_unit() as (first, paths, _unit):
+    with installed_unit() as (first, paths, unit), LoaderOnPty(unit) as second, LoaderOnPty(unit) as third:
         stopped_restore(first, paths, ("WRITE", SLOT + APP + LANDED))
-        with same_loader(first) as second:
-            one_sentence(restore(second, paths), "is not this scope's flash as it is now", BOOT_OPEN)
-            nothing_sent(second)
-            paths["now"] = new_backup(second, paths["tmp"])
-        with same_loader(second) as third:
-            told = stopped_restore(third, paths, ("CHECK", 3))
-            assert told.startswith("Stopped. " + BOOT_OPEN) and "WRITE" not in third.kinds, told
+        unit.changes.clear()
+        one_sentence(restore(second, paths), "is not this scope's flash as it is now", BOOT_OPEN)
+        nothing_sent(second)
+        paths["now"] = new_backup(second, paths["tmp"])
+        told = stopped_restore(third, paths, ("CHECK", 3))
+        assert told.startswith("Stopped. " + BOOT_OPEN) and "WRITE" not in third.kinds and unit.changes == [], (told, unit.changes)
 
 
 def test_a_link_that_is_gone_gives_the_sentence_of_a_state_that_was_not_read():
@@ -290,29 +273,25 @@ def test_a_link_that_is_gone_gives_the_sentence_of_a_state_that_was_not_read():
 
 
 def silent_in_the_bootloader(back_after_s, tool):
-    """A restore whose loader answers nothing from a WRITE piece of the bootloader on, until
-    `back_after_s` later (None: never again)."""
-    with installed_unit() as (loader, paths, _unit):
-        since = []
-
-        def busy(kind, count):
-            if kind == "WRITE" and count == SLOT + APP + LANDED + 1:
-                since.append(time.monotonic())
-            return bool(since) and (back_after_s is None or time.monotonic() - since[0] < back_after_s)
-
-        loader.busy = busy
+    """What a restore tells whose loader answers nothing from a WRITE piece of the bootloader on, until `back_after_s` later (None: never
+    again), and the sentence of a state that was not read."""
+    with installed_unit(lambda unit: SilentLoader(unit, SLOT + APP + LANDED + 1, back_after_s)) as (loader, paths, _unit):
         run = restore(loader, paths, tool)
-        assert since and run.returncode == 1 and "The link to the loader was lost while writing the bootloader" in run.stderr, run.stderr
+        assert loader.since and run.returncode == 1 and "The link to the loader was lost while writing the bootloader" in run.stderr, run.stderr
         return run.stderr, NOT_READ % paths["original"]
 
 
 def test_a_loader_silent_in_the_bootloader_gets_its_longest_piece_then_the_last_way():
-    # One try per page in place of five: 10.3 s for the piece, 2 s and 3 s for the reconnect, then
-    # 13 s or more for the state.
-    with changed_tool("rl_wire.js", "UNIT_TRIES: 5,", "UNIT_TRIES: 1,") as tool:
-        told, not_read = silent_in_the_bootloader(None, tool)
+    # With these shorter deadlines the piece and the reconnect end 9.6 s after the first lost
+    # request, the reading of the state 20.6 s after it. The runs only wait: they go side by side.
+    long = "BASE_S: 3.0, SCAN_BYTES_PER_S: 100000, UNIT_TRY_S: 2.0, UNIT_TRY_S_PER_64K: 8.0, UNIT_TRIES: 5,"
+    short = "BASE_S: 2.0, SCAN_BYTES_PER_S: 200000, UNIT_TRY_S: 1.0, UNIT_TRY_S_PER_64K: 4.0, UNIT_TRIES: 1,"
+    after_an_install()
+    with changed_tool("rl_wire.js", long, short, running_image()) as tool, concurrent.futures.ThreadPoolExecutor() as pool:
+        never, later = [pool.submit(silent_in_the_bootloader, back_after_s, tool) for back_after_s in (None, 13.0)]
+        told, not_read = never.result()
         assert told.endswith(" " + not_read) and told.count(LAST_WAY) == 1, told
-        told, _ = silent_in_the_bootloader(20.0, tool)
+        told, _ = later.result()
         assert BOOT_OPEN in told and LAST_WAY not in told, told
 
 
@@ -320,27 +299,36 @@ def test_no_write_request_can_leave_while_the_state_is_read():
     reading = "const hello = session.hello, appBase ="
     for kind in ("WRITE", "BOOT", "COMMIT"):                             # rl_wire.js WRITE_KINDS
         change = 'await session.ask("%s", new Uint8Array(%d)); %s' % (kind, HEAD.size, reading)
-        with changed_tool("rl_restore.js", reading, change) as tool, installed_unit() as (loader, paths, _unit):
+        with changed_tool("rl_restore.js", reading, change, running_image()) as tool, installed_unit() as (loader, paths, _unit):
             assert stopped_restore(loader, paths, ("CHECK", 3), tool=tool, lines=2) == "Stopped. " + NOT_READ % paths["original"]
             assert asked_after_the_stop(loader) == set() and kind not in loader.kinds, loader.kinds[-3:]
 
 
+def flash_fault(frame):
+    """The error reply in the place of `frame`, a reply to a WRITE: reason, kind of the request, detail (ramloader/README.md "Error reply")."""
+    at, reason = len(wire().SYNC), next(code for code, name in wire().REASONS.items() if name == "FlashFault")
+    return with_payload(frame[:at] + bytes([wire().ERROR_KIND]) + frame[at + 1:], struct.pack("<BBI", reason, wire().KINDS["WRITE"], 0x08001000))
+
+
 def test_a_fault_of_the_flash_says_the_same_after_its_own_sentence():
-    with installed_unit(fault=("WRITE", "boot", LANDED + 1)) as (loader, paths, _unit):
+    at = "WRITE", SLOT + APP + LANDED + 1
+    with installed_unit() as (loader, paths, unit):
+        loader.on_reply = lambda kind, frame, count: flash_fault(frame) if (kind, count) == at else frame
         run = restore(loader, paths)
         assert LAST_WAY not in run.stderr
         one_sentence(run, "The flash did not take the data at address 0x", BOOT_OPEN, "reowon.mjs restore %s --backup NEW_DIR" % paths["original"])
-        assert run.stdout.count("Wrote ") == 2, run.stdout
+        assert run.stdout.count("Wrote ") == 2 and unit.unfinished == {"boot"}, (run.stdout, unit.unfinished)
 
 
 MUTANTS = (
     ("flag bit 1 missing on WRITE", "rl_restore.js", 'return session.stream("WRITE", area, ORIGINAL_FLAG, start, data);',
-     'return session.stream("WRITE", area, 0, start, data);', the_three_streams, r"The loader |^flags"),
+     'return session.stream("WRITE", area, 0, start, data);', the_three_streams, "The loader has not checked this data yet"),
     ("flag bit 1 missing on CHECK", "rl_restore.js", 'await session.stream("CHECK", area, ORIGINAL_FLAG, start, data);',
-     'await session.stream("CHECK", area, 0, start, data);', the_three_streams, r"The loader |^flags"),
-    ("order changed", "rl_restore.js", 'const ORDER = ["fpga_a", "app", "boot"];', 'const ORDER = ["fpga_a", "boot", "app"];', the_three_streams, r"^order "),
+     'await session.stream("CHECK", area, 0, start, data);', the_three_streams, "The loader is not ready for checking the data"),
+    ("order changed", "rl_restore.js", 'const ORDER = ["fpga_a", "app", "boot"];', 'const ORDER = ["fpga_a", "boot", "app"];',
+     the_three_streams, "The loader is not ready for .*With FPGA slot A of the original firmware in the flash:"),
     ("range one byte short", "rl_restore.js", "internal.subarray(0, ORIGINAL.appAt)}", "internal.subarray(0, ORIGINAL.appAt - 1)}",
-     the_three_streams, r"^range of CHECK boot"),
+     the_three_streams, "range lies outside the area .*With FPGA slot A and the app of the original firmware in the flash:"),
     ("app range one byte short", "rl_restore.js", "internal.subarray(ORIGINAL.appAt, ORIGINAL.recordAt)}",
      "internal.subarray(ORIGINAL.appAt, ORIGINAL.recordAt - 1)}",
      the_three_streams, r"^range of CHECK app"),
@@ -351,7 +339,7 @@ MUTANTS = (
 
 def test_each_mutant_fails_its_own_case():
     for what, name, good, bad, case, want in MUTANTS:
-        with changed_tool(name, good, bad) as tool:
+        with changed_tool(name, good, bad, running_image()) as tool:
             try:
                 case(tool)
             except AssertionError as err:
