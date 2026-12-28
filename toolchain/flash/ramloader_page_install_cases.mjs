@@ -31,6 +31,9 @@ test("controller: no bootloader write without its confirmation; the confirmation
   assert.equal(RL.nextStep(c.state).id, "done");
 });
 
+const BOOT_CUT = "A scope that is switched off now may then not start. Keep it on USB power and leave this page open: it checks the bootloader at the " +
+  "next Connect.";
+
 test("controller: a bootloader write that leaves the loader unfinished keeps the link and says so; silence after COMMIT keeps the warning", async () => {
   const {rig, c} = await provenPage(), image = bootBlob(5000, 43);
   await chooseToInstall(c, {boot: image});
@@ -52,9 +55,13 @@ test("controller: a bootloader write that leaves the loader unfinished keeps the
   assert.equal(silent.ok, false);
   assert.ok(silent.text.includes("not known"));
   assert.deepEqual([second.c.state.link, second.c.state.afterCommit, second.c.state.backup], ["lost", true, "none"]);
-  assert.ok(RL.leaveWarning(second.c.state).includes("unable to start"));
+  assert.equal(RL.leaveHeading(second.c.state), "Do not switch the scope off.");
+  assert.equal(RL.leaveWarning(second.c.state), BOOT_CUT);
+  assert.notEqual(RL.leaveWarning(second.c.state), second.c.state.error.now);
   assert.ok(second.c.state.error.now.includes("still be writing the bootloader"));
   assert.equal(RL.nextStep(second.c.state).id, "connect");
+  assert.equal(second.c.state.error.todo, RL.nextStep(second.c.state).text);
+  assert.ok(second.c.state.error.todo.includes("give the scope a minute"));
 });
 
 // Behind a bootloader that was confirmed in a session without the backup proof: the app and FPGA slot A are owed, a new backup and Install write them.

@@ -37,6 +37,8 @@ const NO_FOLDER = "This browser cannot save into a folder: take the backup as do
 const FPGA_B_SWITCH = "FPGA slot B is the frozen fallback: it is written only when its switch is on.";
 const BOOT_UNFINISHED = "The bootloader on the scope is not finished: write the bootloader again first, and do not switch the scope off.";
 const BOOT_UNFINISHED_NOW = "The bootloader on the scope is not the file's, it may be half written: do not switch the scope off.";
+const BOOT_CUT = "A scope that is switched off now may then not start. Keep it on USB power and leave this page open: it checks the bootloader at the " +
+  "next Connect.";
 const ORIGINAL_FIRMWARE = "This scope has the original firmware. The first install writes the bootloader and the firmware together.";
 const NO_FIRMWARE = `The scope has the Re:OWON bootloader but no complete firmware: ${switchOffClause("app")}.`;
 const NO_APP_CHOSEN = "The scope has no complete firmware: choose the release file REOWON.UPP in step 1.";
@@ -120,6 +122,7 @@ function blockedBy(s, action) {
 function leaveWarning(s) {
   const installs = s.busy === "install" && Object.keys(s.files).length > 0;
   if (s.busy === "restore") return RESTORE_RUNNING;
+  if (s.busy !== "install" && s.afterCommit && s.link !== "connected") return BOOT_CUT;
   if (s.afterCommit || (installs && s.files.boot)) {
     return "The bootloader is being written: leaving now, or unplugging the scope, can leave it unable to start.";
   }
@@ -131,11 +134,12 @@ function leaveWarning(s) {
 }
 
 /* The heading above leaveWarning(s): it tells to keep the scope on only where that sentence does not say that it may be switched off. Of the
-   running steps only the two that write the flash need the scope on by themselves. With the way back cut and the state not read, the user may have to
-   replug the cable: there it forbids only switching off. */
+   running steps only the two that write the flash need the scope on by themselves. With the way back cut and the state not read, or the link gone after
+   the confirmation of the bootloader, the user may have to replug the cable: there it forbids only switching off. */
 function leaveHeading(s) {
-  if (!s.busy && !s.afterCommit && s.restore.begun && !s.flash) return "Do not switch the scope off.";
   const writes = s.busy === "install" || s.busy === "restore";
+  const wayBackCut = s.restore.begun && !s.flash && !s.afterCommit, bootCut = s.afterCommit && s.link !== "connected";
+  if (!writes && (wayBackCut || bootCut)) return "Do not switch the scope off.";
   const mayGoOff = !writes && !s.afterCommit && (s.restore.begun ? !!s.flash && s.flash.boot === "ours" : !bootNotWhole(s) && s.unwritten === "app");
   return mayGoOff ? "The firmware on the scope is not complete." : "Do not unplug the scope and do not close this page.";
 }
@@ -210,11 +214,11 @@ function nextStep(s) {
   const step = (id, text) => ({id, text});
   if (!s.serialSupported) return step("unsupported", NO_SERIAL);
   if (s.busy) return step("wait", `Wait: the page is ${BUSY_TEXT[s.busy]}.`);
-  if (s.restore.begun) return restoreStep(s);
   if (s.afterCommit && s.link === "lost") {
     return step("connect", "The link was lost while the bootloader was being written. Do not switch the scope off. Check the cable, give the scope a minute, " +
       "then press Connect: the page then checks the bootloader.");
   }
+  if (s.restore.begun) return restoreStep(s);
   if (s.ended && !Object.keys(s.files).length) return step(s.unwritten ? "chooseFiles" : "done", s.ended);
   const keepOn = (text) => (s.afterCommit ? `${BOOT_UNFINISHED_NOW} ${text}` : bootNotWhole(s) ? `${BOOT_NOT_WHOLE} ${text}` : text);
   if (s.link in STARTER_RUNS) { const [id, text] = starterStep(s); return step(id, keepOn(text)); }

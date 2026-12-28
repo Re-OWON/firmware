@@ -92,12 +92,16 @@ test("allowed actions: connecting, the folder and a running step", () => {
   assert.equal(RL.allowedActions(baseState()).backupFolder, false);
 });
 
+const BOOT_CUT = "A scope that is switched off now may then not start. Keep it on USB power and leave this page open: it checks the bootloader at the " +
+  "next Connect.";
+
 test("leave warning: a write, the bootloader write and the time after COMMIT; nothing else", () => {
   assert.equal(RL.leaveWarning(baseState()), null);
   assert.equal(RL.leaveWarning(ready({busy: "backupFolder"})), null);
   assert.ok(plain(RL.leaveWarning(ready({busy: "install", files: {app: FILE}}))).includes("unfinished"));
   assert.ok(plain(RL.leaveWarning(ready({busy: "install", files: {app: FILE, boot: FILE}}))).includes("bootloader"));
-  assert.ok(plain(RL.leaveWarning(ready({afterCommit: true, link: "lost"}))).includes("unable to start"));
+  assert.equal(plain(RL.leaveWarning(ready({afterCommit: true, link: "lost"}))), BOOT_CUT);
+  assert.ok(plain(RL.leaveWarning(ready({afterCommit: true, link: "connected"}))).includes("unable to start"));
   assert.equal(plain(RL.leaveWarning(ready({unwritten: "app"}))), NO_FIRMWARE);
   assert.equal(RL.leaveWarning(ready({busy: "install", files: {app: FILE}, unwritten: "app"})),
     "A write is running: leaving now, or unplugging the scope, leaves an area of the flash unfinished.");
@@ -111,6 +115,8 @@ test("leave warning: its heading keeps the scope on exactly where the sentence d
   const flash = (boot, sentence) => ({fpga_a: "original", app: "none", boot, sentence}), begun = {original: null, confirmed: false, begun: true};
   for (const [patch, heading] of [[{unwritten: "app"}, OFF], [{unwritten: "app", busy: "install", files: {app: FILE}}, KEEP], [{unwritten: "app", afterCommit: true}, KEEP],
     [{busy: "restore"}, KEEP], [{restore: begun, flash: null}, STAY_ON], [{restore: begun, flash: null, afterCommit: true}, KEEP],
+    [{restore: begun, flash: null, busy: "connect"}, STAY_ON], [{afterCommit: true, link: "lost"}, STAY_ON], [{afterCommit: true, link: "lost", busy: "connect"}, STAY_ON],
+    [{afterCommit: true, link: "lost", busy: "install", files: {boot: FILE}}, KEEP],
     [{restore: begun, flash: flash("ours", "the scope may be switched off")}, OFF],
     [{unwritten: "app", busy: "backupFolder"}, OFF], [{restore: begun, flash: flash("ours", "the scope may be switched off"), busy: "backupFolder"}, OFF],
     [{restore: begun, flash: flash("ours", "the scope may be switched off"), busy: "install", files: {app: FILE}}, KEEP],
@@ -131,6 +137,9 @@ test("next step: one plain sentence for every state of the page, in the order of
   assert.equal(next({afterCommit: true, busy: "install", link: "connected"}).id, "wait");
   assert.equal(next({afterCommit: true, link: "lost"}).id, "connect");
   assert.ok(next({afterCommit: true, link: "lost"}).text.includes("do not switch the scope off") || next({afterCommit: true, link: "lost"}).text.includes("Do not switch the scope off"));
+  const begun = {original: null, confirmed: false, begun: true};
+  same(next({afterCommit: true, link: "lost", restore: begun}), next({afterCommit: true, link: "lost"}));
+  assert.ok(next({link: "lost", restore: begun, flash: null}).text.startsWith("The way back is not finished"));
   assert.equal(next({}).id, "connect");
   assert.ok(next({link: "lost"}).text.includes("link to the scope is lost"));
   const on = {link: "connected"};

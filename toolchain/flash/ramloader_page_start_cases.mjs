@@ -122,7 +122,8 @@ test("start: a start that fails, or a Connect that is cancelled, after an unfini
     ok(await c.chooseRelease(releaseFile({loader: image})));
     const failed = await rig.run(c.startLoader());
     same(c.state.error, {text: failed.text, now: HALF, todo: step});
-    assert.ok(RL.leaveWarning(c.state).includes("unable to start"));
+    assert.equal(RL.leaveWarning(c.state), "A scope that is switched off now may then not start. Keep it on USB power and leave this page open: " +
+      "it checks the bootloader at the next Connect.");
     ok(await rig.run(c.connect()));
     assert.equal(c.state.link, starter.name);
     rig.serial.offered = false;
