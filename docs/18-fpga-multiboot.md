@@ -1,9 +1,9 @@
 # 18 FPGA multiboot and the SPI1 configuration flash
 
 How the EG4 multiboot works and how the scope's SPI1 configuration flash holds the FPGA image. Bundle layout: an installed unit carries our FPGA image at SPI1 offset 0 (slot A) and in slot B, plus one
-app (the installer writes B first, then A: docs/17, docs/INSTALL.md); power-on configures offset 0 directly, the firmware performs no switch at boot and keeps no jump
+app (the install by the RAM loader writes B first, then A: docs/17, docs/INSTALL.md); power-on configures offset 0 directly, the firmware performs no switch at boot and keeps no jump
 record of its own. Slot B (0x100000..0x200000) = our image ni14 (id 53c4 build c1c1) as the failsafe,
-reached at runtime by console `RELOAD B` (key 0xD00B); the bundle flash tool needs `--slot B --unfreeze-b` to write it; the firmware never
+reached at runtime by console `RELOAD B` (key 0xD00B); the RAM loader writes it only with the unfreeze flag; the firmware never
 falls back to it by itself. The firmware side is `mcu/fpgamap/src/image.rs`
 (layout, guards, `scope_image`) and `mcu/fw/src/fpga_reload.rs` (reload); the image's own trigger is
 `fpga/hds307s/multiboot.py` (the keys: `regmap_v3.RELOAD_SLOTS`; image ID in `pads.py`, docs/46 §1, docs/43 'multiboot'). The stock-era design (golden image =
@@ -22,12 +22,12 @@ Unit results are marked where they exist.
 | What happens at power-on? | Always loads from SPI1 offset 0 (multiboot address is not sticky) | C (TD manual) / L (hardware) |
 | Where the one image lives | offset 0, must end below 0x0C0000 (our image: its trigger holds the address of the last key, key A = address 0 = offset 0, key B = 0x10 = slot B; the STATIC address of the fuse is not used) | C |
 | Fallback if an image fails to load | TD's "Dual Boot" jump record at 0x0D0000 redirects a failed primary load (DS300 2.9.9; proven on this unit: a power-on with a glitched slot A loaded slot B through the record, docs/fpga-failsafe "Evidence"); our code never writes and never erases that block (`program_ok`, `erase_ok`), so the record is there only where an earlier write put it: this development unit carries one (0x0D0000 -> 0x100000, slot B; crc 9b11a660, untouched since the restore of the unit), a unit that never had the stock-era flash has none that we put there (what the vendor's factory flash holds at 0x0D0000: not read). Recovery chain: a configured image (any, even a wrong one) -> the app rewrites SPI1; app dead -> SWD; no image configures -> FPGA JTAG at CO6, if present (JTAG interrupts a running configuration, DS300 2.9.8), else the flash clip, because an unconfigured FPGA can disturb SPI1 (a RELOAD of an erased target left reg 0x49 != 1 and SPI1 reads unreliable) and the MCU cannot reset it; avoided by the B-trial-first order and no RELOAD / power-off inside a slot-A write | C (format) / L (behaviour) |
-| Slot policy | **A (offset 0) and B (0x100000) both hold our image after an install**: the installer writes B first (when B holds no image of ours), then A, each checked by CRC. A later update leaves an older image of ours in B: the known good one, and enough to repeat the write of A, which asks only reg 0x49 and not the register map (`mcu/files/src/fpga_update.rs`). Power-on loads offset 0. With Save held at power-on our bootloader pulses PB14 inside A's read (docs/17 "Save held at power-on"), A's CRC fails and the FPGA loads B through the record (docs/fpga-failsafe "Evidence"). There is no early window: the FPGA is already reading A at the MCU's first instruction. A RELOAD does not follow the record; the factory image cannot reload at runtime | C (unit) / L (policy) |
+| Slot policy | **A (offset 0) and B (0x100000) both hold our image after an install**: the RAM loader writes B first (with the unfreeze flag), then A, each checked by CRC. A later update writes A only and leaves an older image of ours in B, the known good one. Power-on loads offset 0. With Save held at power-on our bootloader pulses PB14 inside A's read (docs/17 "Save held at power-on"), A's CRC fails and the FPGA loads B through the record (docs/fpga-failsafe "Evidence"). There is no early window: the FPGA is already reading A at the MCU's first instruction. A RELOAD does not follow the record; the factory image cannot reload at runtime | C (unit) / L (policy) |
 | Does a RELOAD follow the 0x0D0000 jump record? | No: an MBOOT reload goes to the running image's own address (unit: our STATIC-0 image with a valid golden in B and the record present reloaded offset 0); the record is documented only for a failed primary load (DS300 2.9.9), untested at power-on | C (unit) |
 | Can the factory (unpatched) image reload? | No: no MBOOT arc and no MCU-reachable config pin; a jump needs a changed offset 0 or FPGA JTAG | C (docs/18 encoding) / G |
 | Partial reconfiguration? | No: a full reload; all fabric state and registers are lost | L |
 | Blackout (reload time) | ~1 s measured with the stock-era images (976-1021 ms), ~0.2 s (30 MHz) ... ~1.3 s (4.5 MHz) computed | C (unit) / G |
-| How the image gets into SPI1 | our app's console S1E/S1W (64 KiB erase, 256 B page program, CRC verify) driven by the bundle flash tool; an update package with an FPGA section would chip-erase SPI1, so packages are app-only | C |
+| How the image gets into SPI1 | the RAM loader (`ramloader/README.md`, "Write engine"): CHECK of the whole image, 64 KiB erase, 256 B page program, read-back CRC, image header last; the app has no code that writes SPI1 | C |
 | Trigger | the image's register 0xBE: MCU writes the key of the slot (**0xD007** = 0xB007 at the FPGA pads, slot A) twice, then 0 -> `rebootn` low for the wait between the second key and the 0 | C (unit) |
 | MCU prerequisites | float PB12-15 before triggering; wait for reg 0x49 to leave 1 and return; re-handshake after the reload | C |
 
@@ -59,13 +59,13 @@ bitstreams and any jump record in an SPI1 dump (this development unit has one). 
 console; app dead -> SWD; no image configures -> FPGA JTAG at CO6, if present (JTAG interrupts a running configuration, DS300 2.9.8), else the flash clip: with no configured image the
 FPGA may drive the SPI1 bus (a RELOAD of an erased target left reg 0x49 != 1 and SPI1 reads unreliable), and the MCU
 has no PROGRAMN/INIT/DONE pin. Avoided by tool order, never by recovery: write B -> `RELOAD B` trial -> write A while the
-trial runs; no RELOAD, power key or auto power-off between the first slot-A S1E and its `S1CRC?`
-that names the expected CRC and finds it (`mcu/app/src/flashwin.rs`: after another CRC the power-off stays refused); no
-S1E/S1W while reg 0x49 != 1. Power-on always loads offset 0.
+trial runs; no reset or power-off until the loader has answered `done` for slot A. The loader needs no configured FPGA; it
+refuses the write when the SPI1 bus is not quiet (`ramloader/src/bus_quiet.rs`). Power-on always loads offset 0.
 
-Erase and program guards (`image.rs` `erase_ok` / `program_ok`): erase = any 64 KiB block in SPI1 but the jump record's (0x0D0000), program = one page
-inside slot A [0, 0x0C0000) or slot B [0x100000, 0x200000); S1E keeps the battery gate. Identical = crc32 + length
-(`S1CRC? <addr> <len> [<expected crc>]`): the bundle flash tool skips the image write when it already matches (flash write cycles).
+Erase and program guards (`ramloader/src/fpga_image.rs` `erase_ok` / `program_ok`): erase = any 64 KiB block but the jump
+record's (0x0D0000), program = one page inside slot A [0, 0x0C0000) or slot B [0x100000, 0x200000). The loader's area table lists the gap
+between the slots as read only, and every WRITE has the battery floor. A block that already equals
+the new image is not written (flash write cycles); the app's `S1CRC? <addr> <len>` reads the CRC-32 of a range.
 
 ## Reload
 
