@@ -168,11 +168,13 @@ flow or against old revisions of the repository) is not listed.
 
 ## Co-simulation (`cosim/`)
 
-`cosim/build.sh` emits the top, wraps it in `cosim_top.v` (the stock cosim port list) and builds a Verilator model
-`libcosim_s7top_<sha>.so` (written by the build tools) with a C bridge of the build tools. `cosim_new.py` loads it
-from Python (`RawFpga`: register writes / reads with bus timing, ADC ramp stimulus, LCD capture). `cosim/EXPECT.md` says
-why the earlier stock-firmware gate no longer runs (the top speaks interface v3 only) and where each of its scenarios
-is covered now.
+`cosim/build.sh` emits the top, wraps it in `cosim_top.v` (clocks, the ADC stimulus and the pins of the MCU bus and the
+LCD) and builds with Verilator and the C harness `toolchain/cosim/cosim_c.cpp` one library per key,
+`toolchain/ext/cosim/libcosim_s7top_<key>.so`; the key covers the sources, the tool versions and the flags.
+`cosim_new.py` loads it into Python (`RawFpga`: register writes / reads with bus timing, an ADC ramp or the loopback of
+the generator's DAC, LCD capture). No firmware runs on the model: the replay below drives it with register lists.
+`cosim/README.md` describes the model forms and the variables of the build, `cosim/EXPECT.md` names the check that covers
+each function of the instrument.
 
 ## Register-stimulus replay (`v3stim/`)
 
