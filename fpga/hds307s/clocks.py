@@ -45,7 +45,7 @@ class Clocks(wiring.Component):
             "cap_phase": In(9),
             "cmd_cap_phase": In(1),                      # core: one-clock pulse, apply cap_phase
             "lock": Out(2),                              # bit 0 PLL3, bit 1 PLL0 (asynchronous)
-            # `ref`: a lock was lost since the release, sticky
+            # `ref`: a lock has been lost since the release, sticky
             "pll_lock_lost": Out(1),
             # `ref`: 1 from its first clock edge after the FPGA load on
             "ref_ran": Out(1),
@@ -151,7 +151,7 @@ class Clocks(wiring.Component):
         # 9 bit, static since its write (v3 register 0xB0): cdc.pulse_to
         sv = self.cap_phase
         load = pulse_to(m, "ps_load", self.cmd_cap_phase, "ps", i_domain="core")
-        # the target is new, ps_away and ps_up still belong to the old one
+        # the target has just changed, ps_away and ps_up still describe the previous target
         ps_flags_old = Signal(name="ps_flags_old")
         m.d.ps += ps_flags_old.eq(load)
         with m.If(load):                                 # replaces the target, also during a move

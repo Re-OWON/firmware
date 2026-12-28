@@ -1,11 +1,11 @@
 # Core top: instantiates the blocks and wires them by the docs/31 interfaces (block list and data
-# flow: docs/30-amaranth-fpga §2). Clock domains core / lcd are inputs (clocks.py drives them;
-# DOMAINS in iface.py). The chip top with clocks, pads and the reload trigger is chip.py (docs/43).
-# Host registers: the facade over regmap_v3 (docs/46). Image variants: one ImageSpec (kind, build)
-# per image, built only by the CLI entry emit.py (environment HDS_IMAGE / HDS_BUILD) and passed
-# down chip.py -> Top: product (default), debug (product + page 1 of the unit test bank) and unit
-# (product + the whole bank with the delay measurement); the core is the same in all. This module
-# reads no environment. Verification: fpga/verify/chip/, fpga/verify/cosim/ (Verilator model).
+# flow: docs/30-amaranth-fpga, Components). Clock domains core / lcd are inputs (clocks.py drives
+# them; DOMAINS in iface.py). The chip top with clocks, pads and the reload trigger is chip.py
+# (docs/43). Host registers: the facade over regmap_v3 (docs/46). Image variants: one ImageSpec
+# (kind, build) per image, built only by the CLI entry emit.py (environment HDS_IMAGE / HDS_BUILD)
+# and passed down chip.py -> Top: product (default), debug (product + page 1 of the unit test
+# bank) and unit (product + the whole bank with the delay measurement); the core is the same in
+# all. This module reads no environment. Verification: fpga/verify/chip/, fpga/verify/cosim/.
 from dataclasses import dataclass
 from types import SimpleNamespace
 
@@ -123,7 +123,8 @@ class Top(wiring.Component):
 
         # Connections. Amaranth gives a block input that is left out here a constant 0 without a
         # message; emit.py finds it in the emitted text (port_check.py) and refuses to write the
-        # file. samples and records (docs/31 mechanisms A, B)
+        # file.
+        # Sample streams and record parts: docs/31 mechanisms A, B.
         connect(m, wiring.flipped(self.adc), b.frontend.adc)
         connect(m, b.frontend.rec, b.recorder.rec)
         connect(m, b.frontend.raw, b.trigger.raw)

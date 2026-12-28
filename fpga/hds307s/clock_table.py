@@ -139,7 +139,8 @@ def analysis_mhz(net, mhz):
 
 
 def short_name(net):
-    """clk_cap125_ps_pre -> cap125, clk_125_pll0ref_pre -> pll0ref: the clock names in the flow's reports"""
+    """clk_cap125_ps_pre -> cap125, clk_125_pll0ref_pre -> pll0ref: the clock names in the
+    flow's reports"""
     return re.sub(r"^clk_(125_)?|(_ps)?_pre$", "", net)
 
 

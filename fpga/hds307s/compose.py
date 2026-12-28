@@ -125,7 +125,7 @@ class Compose(wiring.Component):
 
     def elaborate(self, platform):
         m = Module()
-        # memories: write port core, read port lcd (docs/31 §8)
+        # memories: write port core, read port lcd (docs/31, Resource budget)
         m.submodules.overlay = self.overlay = block_ram(4, PIXELS)
         # one per lane, word {buffer, column} = {top, bottom}
         self.spans = []
@@ -262,9 +262,10 @@ class Compose(wiring.Component):
         xy_w = write_port(self.xy_bits, "xy_write")
         m.d.comb += [xy_w.en.eq(xy_we_q), xy_w.addr.eq(xy_addr_q), xy_w.data.eq(xy_bit_q)]
 
-        # stream overrun (docs/46 §3 event [4]): a pointer word beyond its stream, never a wrap by a
-        # data word. The compares see the whole 16-bit word (also the bits the pointer register
-        # drops), registered at the word; one clock later their OR, a bad overlay pointer -> word 0
+        # stream overrun (docs/46, event [4] of the status / events section): a pointer word beyond
+        # its stream, never a wrap by a data word. The compares see the whole 16-bit word (also
+        # the bits the pointer register drops), registered at the word;
+        # one clock later their OR, a bad overlay pointer -> word 0
         ovl_beyond, span_beyond = Signal(name="ovl_beyond"), Signal(name="span_beyond")
         m.d.sync += [
             ovl_beyond.eq(stream_word(ws, regmap_v3.ADDR["overlay_ptr"]) & (ws.data >= PIXELS // 4)),
@@ -277,7 +278,8 @@ class Compose(wiring.Component):
 
     # ---- lcd clock -------------------------------------------------------------------------------
     def _scan(self, m):
-        """position counters. hpos, line, col, row and pixel are the present position; the pins show it one clock later."""
+        """position counters. hpos, line, col, row and pixel are the present position; the pins
+        show it one clock later."""
         self.hpos = hpos = Signal(range(H_TOTAL))
         self.line = line = Signal(range(V_TOTAL))
         # screen column / row, valid while `de`
@@ -490,8 +492,8 @@ class Compose(wiring.Component):
             m.d.sync += [req.eq(~req), start.eq(self.settings.shot_start)]
         m.d.comb += self.status.shot_ready.eq(idle & ~accept)
 
-        # core: read-back, the element at rd_ptr prefetched, `pop` moves on (docs/31 §7 FifoRead;
-        # the facade registers data)
+        # core: read-back, the element at rd_ptr prefetched, `pop` moves on
+        # (docs/31, Read path, FifoRead; the facade registers data)
         rd_ptr = Signal(11, init=SHOT_WORDS)   # SHOT_WORDS = no capture or all read: nothing valid
         # bank of the words on the RAM outputs
         rd_bank = Signal()
