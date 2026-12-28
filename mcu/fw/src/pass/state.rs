@@ -289,7 +289,7 @@ pub(crate) struct UiState {
     pub(crate) image: fpgamap::image::Loaded,
     /// Slot A holds an image of ours that only a power-on loads (`pass::image::start_image`).
     pub(crate) power_cycle_needed: bool,
-    /// Frames of the display setup sent at this start (`STAT?`).
+    /// Frames of the display setup sent after the last image load (`STAT?`).
     pub(crate) display_frames: u8,
     /// The rule for a lost PLL lock and the time of its last poll (pass/image.rs `lock_poll`).
     pub(in crate::pass) lock_watch: fpgamap::lock::LockWatch,

@@ -30,7 +30,7 @@ pub struct Stat {
     /// The stale-mount rule (`usb_disk::Disk::mount`): its flag, PC WRITEs refused while stale.
     pub stale: bool,
     pub stale_refused: u32,
-    /// Frames of the display setup sent at this start.
+    /// Frames of the display setup sent after the last image load.
     pub display_frames: u32,
     /// `scope_core::display_id::DisplayKind::name`.
     pub display: &'static str,

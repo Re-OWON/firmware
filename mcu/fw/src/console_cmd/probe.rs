@@ -28,7 +28,7 @@ pub(super) fn console_probe(out: &mut Line, cmd: ProbeCmd, hw: &mut Hw, ui: &UiS
         }
         #[cfg(feature = "debug-cmds")]
         ProbeCmd::RegRead(reg) => out.say(reply::reg(reg, hw.fpga.read_raw(reg))),
-        // a frame to the display can change it for good
+        // the display takes its setup from `panel_setup` only
         #[cfg(feature = "debug-cmds")]
         ProbeCmd::RegWrite { register: reg, .. } if reg == fpgamap::regs::addr::DISPLAY_WORD => {
             out.say(reply::reg_not_written(reg));

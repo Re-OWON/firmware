@@ -1,6 +1,6 @@
-//! The setup of the LCD's controller (ST7272A) at every start of the app: the controller loses it
-//! with its supply. One write of the row `display_word` is one frame on the controller's serial
-//! bus: address << 8 | value.
+//! The setup of the LCD's controller (ST7272A) after every load of the FPGA image: the controller
+//! loses it with its supply. One write of the row `display_word` is one frame on the controller's
+//! serial bus: address << 8 | value.
 use crate::Bus;
 use crate::image::Loaded;
 use crate::regs::DISPLAY_WORD;

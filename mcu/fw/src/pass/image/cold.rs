@@ -16,12 +16,15 @@ pub(crate) fn after_reload(
     files: &mut FileState,
     reloaded: fpgamap::image::Reloaded,
 ) -> acquire::Outcome {
-    let ms = hw.uptime.ms32();
-    let Hw { fpga, dmm, .. } = &mut *hw;
     let fresh = reloaded == fpgamap::image::Reloaded::Loaded;
     if fresh {
         ui.power_cycle_needed = false;
-        load_image(&mut ui.image, &mut ui.redraw, fpga); // image state once per image load
+        load_image(&mut ui.image, &mut ui.redraw, &mut hw.fpga); // image state once per image load
+        send_display_setup(hw, ui);
+    }
+    let ms = hw.uptime.ms32(); // the DMM's times count from here, not from before the setup
+    let Hw { fpga, dmm, .. } = &mut *hw;
+    if fresh {
         image_features(&ui.image, acq);
         // fresh REF layer, generator off (a fresh configuration = output on): image_loaded_start
         // below
@@ -84,8 +87,10 @@ pub(crate) fn start_image(hw: &mut Hw, ui: &mut UiState) {
     }
 }
 
-/// Sends the setup of this scope's display through the image that `start_image` left. Runs before
-/// anything is drawn: the first page switches the backlight on.
+/// Sends the setup of this scope's display after every image load, before anything is drawn: the
+/// first page switches the backlight on. HYPOTHESIS: the display controller may lose its setup when
+/// a new image holds the pad lcd_18 low; the function of that line on the LCD connector would prove
+/// it.
 #[inline(never)]
 pub(crate) fn send_display_setup(hw: &mut Hw, ui: &mut UiState) {
     let (clock, mut kick) = (hw.clock, Time::new(hw.clock, &hw.uptime).kick());
@@ -100,9 +105,9 @@ pub(crate) fn send_display_setup(hw: &mut Hw, ui: &mut UiState) {
 
 /// The one reload of the running app: ends what runs on the loaded image, loads the image of
 /// `target` through its trigger (offset 0, or slot B), then `after_reload`. The caller asked
-/// `scan_gate_now` first and marks the pass exempt. At most fpgamap::image::RETURN_MS, with a
-/// watchdog kick every millisecond. None = the slot holds no bitstream: nothing was written, what
-/// ran goes on.
+/// `scan_gate_now` first and marks the pass exempt. At most fpgamap::image::RETURN_MS and, on a
+/// loaded image, the display setup (330 ms), with a watchdog kick every millisecond. None = the
+/// slot holds no bitstream: nothing was written, what ran goes on.
 pub(crate) fn reload_image(
     hw: &mut Hw,
     acq: &mut AcqState,

@@ -9,7 +9,7 @@ pub fn reg(reg: u8, value: u16) -> impl ReplyText {
     move |out: &mut Line| raw::put_words(out, "REG", &words![reg, value])
 }
 
-/// `REG <r> <v>` on the row of the display's serial bus: only the start of the app writes it.
+/// `REG <r> <v>` on the row of the display's serial bus: only the display setup writes it.
 pub fn reg_not_written(reg: u8) -> impl ReplyText {
     line(move |out| {
         let _ = write!(out, "ERR REG {} is not written by hand", u32::from(reg));

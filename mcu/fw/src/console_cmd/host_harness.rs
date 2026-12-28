@@ -507,6 +507,14 @@ pub(crate) fn typekey_walk(h: &mut Harness) -> Vec<String> {
 mod tests {
     use super::*;
 
+    /// Frames of the display setup before the first backlight write: under a lit backlight the
+    /// picture would jump.
+    fn setup_before_light(writes: &[(u8, u16)]) -> usize {
+        use fpgamap::regs::addr::{BACKLIGHT, DISPLAY_WORD};
+        let lit = writes.iter().position(|w| w.0 == BACKLIGHT).expect("backlight on");
+        writes[..lit].iter().filter(|w| w.0 == DISPLAY_WORD).count()
+    }
+
     /// The bus accesses of main.rs `boot` (`Harness::boot_bare`) against
     /// fpga/verify/v3stim/v3/boot_full.lst before its first 0xC0 write (the palette = the first
     /// redraw, main_pass), in order: the list's reads and writes up to the last image read stand
@@ -550,12 +558,10 @@ mod tests {
             .into_iter()
             .filter(|a| !(a.0 == 'r' && a.1 == fpgamap::regs::STATUS.addr()))
             .collect();
-        // the display setup is not in the list; under a lit backlight the picture would jump
-        let setup = |a: &(char, u8, u16)| a.1 == fpgamap::regs::DISPLAY_WORD.addr();
-        let lit = log.iter().position(|a| a.1 == fpgamap::regs::BACKLIGHT.addr()).expect("lit");
-        assert_eq!(log[..lit].iter().filter(|&a| setup(a)).count(), 46);
+        // the display setup is not in the list
+        assert_eq!(setup_before_light(&h.s.hw.fpga.ungated().0.writes()), 46);
         assert_eq!(h.s.ui.display_frames, 46);
-        log.retain(|a| !setup(a));
+        log.retain(|a| a.1 != fpgamap::regs::addr::DISPLAY_WORD);
         // the page of the phase scan (palette to the last overlay word) is not in the list: one
         // block of display writes after the boot head
         let page = |a: &(char, u8, u16)| a.1 == fpgamap::glass::display::OVERLAY_DATA_ADDR;
@@ -1004,8 +1010,6 @@ mod tests {
         let mut booted: Vec<u8> = writes.iter().map(|w| w.0).collect();
         booted.sort_unstable();
         booted.dedup();
-        // the display keeps its setup when the FPGA loads its image again
-        booted.retain(|&r| r != fpgamap::regs::addr::DISPLAY_WORD);
         let started = fpgamap::regs::addr::SAMPLE_RELOAD_LO;
         assert!(booted.contains(&started), "{booted:02X?}");
 
@@ -1014,6 +1018,9 @@ mod tests {
         assert_eq!((note.as_deref(), loads), (Some(RESTARTED), 1));
         let missing: Vec<&u8> = booted.iter().filter(|r| !rows.contains(r)).collect();
         assert!(missing.is_empty(), "written at boot, not after the reload: {missing:02X?}");
+        let writes = h.s.hw.fpga.ungated().0.writes();
+        let reload = writes.iter().rposition(|w| w.0 == fpgamap::regs::addr::IMAGE_ID).unwrap();
+        assert_eq!(setup_before_light(&writes[reload..]), 46);
         h.line("KEY F1");
         assert_eq!(second(&mut h).0, None, "a key clears the note, the healthy image shows none");
 
