@@ -15,8 +15,10 @@ use crate::timebase::Tb;
 use core::num::NonZeroU8;
 
 mod ch_meas;
+mod look;
 mod settle;
 pub use ch_meas::{ChMeas, ch_meas};
+use look::{FLAT_FIT_RANGES, Look, MAX_LOOKS, Seen};
 pub use settle::*;
 
 /// Signal height target in divisions (8 on screen: room for the trigger marker and the readouts).
@@ -111,21 +113,6 @@ struct HiddenFit {
     source_tb: Tb,
 }
 
-/// Closer looks (`Look`) at one channel at most: one that shows a part of a slow signal or a level
-/// off GND is repeated, which a signal in bursts could ask for until `MAX_PASSES`.
-const MAX_LOOKS: u8 = 3;
-
-/// The closer look at a flat channel near GND: one pass at the range that would fit it as a signal
-/// tells signal from noise (`FLAT_CODES`). Flat there too, it is looked at closer again, down to
-/// `SMALL_LOOK_RANGE`: noise of 3 codes at 1 V/div asks for 50 mV/div, where 10 mVpp are 5 codes.
-#[derive(Clone, Copy, Debug, Default)]
-struct Look {
-    /// Looks taken; `MAX_LOOKS` once one has told signal from noise.
-    taken: u8,
-    /// The running pass is a look: the range to go back to when it shows only noise.
-    from: Option<u8>,
-}
-
 /// The levels a channel showed in records without a period, from GND. A signal slower than
 /// the FPGA counter measures is flat in a short record, but at another level in the next one; an
 /// open or a grounded input and a rail stay where they are. So does a signal with a period as long
@@ -144,7 +131,8 @@ struct Levels {
     clean_range: NonZeroU8,
 }
 
-/// How far (codes) the mean of a constant level may be off, each range with its own offset: beyond
+/// How far (codes) the mean of a constant level may be off (`offset_uv` adds the half code that a
+/// record without noise rounds by), each range with its own offset: beyond
 /// the band self-cal ends in (`selfcal::tolerance_mc`). A larger offset makes an open input look
 /// like a slow signal, which costs AUTO a pass at `TB_SLOW`.
 /// HYPOTHESIS: an open input stays within this at every range; its means read at each range after
@@ -158,8 +146,8 @@ const COUNTED_CODES: i32 = 16;
 /// record it is that of a signal in bursts, which the counter averages over the gaps.
 const NOISY_CODES: u8 = 2 * COUNTED_CODES as u8;
 /// The levels move when they are this far apart (codes of the smaller range of the two) beyond
-/// `MEAN_CODES` on both sides: at one range that is `COUNTED_CODES`, and no period was counted.
-const MOVE_CODES: i64 = COUNTED_CODES as i64 - 2 * MEAN_CODES;
+/// `offset_uv` on both sides: at one range that is `COUNTED_CODES`, and no period was counted.
+const MOVE_CODES: i64 = COUNTED_CODES as i64 - 2 * MEAN_CODES - 1;
 /// The lowest / highest level of a flat record that clipped on the other side: none. Never scaled
 /// by a range: at 10 mV/div `i16::MAX` is 131 mV, below the level of a later record.
 const NO_LO: i16 = i16::MAX;
@@ -263,7 +251,7 @@ const UNEVEN_MS: u32 = 475;
 
 /// How far the mean of a constant level at `range` may be off in uV.
 fn offset_uv(range: u8) -> i64 {
-    MEAN_CODES * code_uv(range)
+    (2 * MEAN_CODES + 1) * code_uv(range) / 2
 }
 
 /// What a channel's new range asks of the next pass.
@@ -423,7 +411,7 @@ impl Autoset {
         // V/div of channel `c`'s range when `m` was taken
         let old_vdiv = |c: usize| u64::from(vdiv_uv(s.ch[c].range.clamp(RANGE_MIN, RANGE_MAX)));
         let periodic = [0, 1].map(|c| s.ch[c].on && m[c].is_some_and(|cm| cm.periodic()));
-        let real = ChannelId::each(|ch| m[ch.index()].is_some_and(|cm| cm.real(s, ch)));
+        let seen = ChannelId::each(|ch| self.look[ch.index()].seen(s, ch, m[ch.index()]));
         // Beside a channel with a period: a signal too slow for the counter, fitted last.
         let mut slow = [false; 2];
         for ch in [ChannelId::Ch1, ChannelId::Ch2] {
@@ -439,11 +427,11 @@ impl Autoset {
                 self.fitted[c] = false;
                 (n.ch[c], _) = self.fit_slow(s, ch, &cm);
             } else if periodic[ch.other().index()] && self.look_again(ch, &cm)
-                || real == [false; 2] && self.look_waits(s, ch, &cm)
+                || self.look_waits(s, ch, &cm, &seen)
             {
                 refit[c] = Refit::Look;
             } else {
-                (n.ch[c], refit[c]) = self.fit_channel(s, ch, &cm, self.may_go_closer(s, ch, &m));
+                (n.ch[c], refit[c]) = self.fit_channel(s, ch, &cm, seen[ch.other().index()].signal);
             }
         }
         // Trigger source: a channel with edges first, before all one with a period that is not that
@@ -513,16 +501,6 @@ impl Autoset {
         Step::Done(n)
     }
 
-    /// A flat look at channel `ch` may lead to a closer one, `m` measured at Setup `s`: the other
-    /// channel has no signal, or one as small. Beside a larger one that would cost a pass.
-    fn may_go_closer(&self, s: &Setup, ch: ChannelId, m: &[Option<ChMeas>; 2]) -> bool {
-        let other = ch.other();
-        m[other.index()].is_none_or(|cm| {
-            let clipped = cm.level.clipped_at(self.clip.unwrap_or(CLIP_CODE));
-            !cm.real(s, other) || s.ch[other.index()].range <= SMALL_LOOK_RANGE && !clipped
-        })
-    }
-
     /// A pass at the timebase for the hidden channel, measured as `m`: only its range and position
     /// change. The source's timebase comes back when they are final or no pass is left (the
     /// channel then keeps the range the last pass chose).
@@ -535,7 +513,7 @@ impl Autoset {
             (n.ch[c], refit) = if slow {
                 self.fit_slow(s, h.ch, &cm)
             } else {
-                self.fit_channel(s, h.ch, &cm, false)
+                self.fit_channel(s, h.ch, &cm, true)
             };
             // the counter reads another period than before: judged at that timebase
             n.tb = cm.hidden_until(s.tb).unwrap_or(s.tb);
@@ -565,17 +543,19 @@ impl Autoset {
         again
     }
 
-    /// Without a source with a period: true = the look at channel `ch`, measured as `cm` at Setup
-    /// `s`, goes on at the same range until `TB_DEFAULT`. A shorter record of a small signal shows
-    /// its noise only, and the counter does not see the signal or counts the noise.
-    fn look_waits(&mut self, s: &Setup, ch: ChannelId, cm: &ChMeas) -> bool {
+    /// While no source shows its period (`seen`): true = the look at channel `ch`, measured as `cm`
+    /// at Setup `s`, goes on at the same range until `TB_DEFAULT`. A shorter record of a small
+    /// signal shows its noise only, and the counter does not see the signal or counts the noise.
+    fn look_waits(&mut self, s: &Setup, ch: ChannelId, cm: &ChMeas, seen: &[Seen; 2]) -> bool {
         let c = ch.index();
-        let waits = self.look[c].from.is_some()
+        let other = seen[ch.other().index()];
+        let waits = !(seen[c].real || other.shown)
+            && self.look[c].from.is_some()
             && s.ch[c].range <= SMALL_LOOK_RANGE
             && s.tb < TB_DEFAULT
             && (cm.level.flat() || cm.hidden_until(s.tb).is_some())
             && self.pass < MAX_PASSES;
-        if waits {
+        if waits && !other.found {
             self.resume_tb = Some(TB_DEFAULT);
         }
         waits
@@ -607,14 +587,15 @@ impl Autoset {
 
     /// Channel `ch` with the range and position for its signal, measured as `cm` at Setup `s`:
     /// unchanged when the record hides the signal, 2 ranges up when it clips, back at the range the
-    /// look started from when the look shows only noise. A closer look only if it
-    /// `may_go_closer`.
+    /// look started from when the look shows only noise. `beside_signal`, where each pass is one
+    /// more for the other channel, one look must do: the closest one, at GND as the offset of a
+    /// large range is many divisions there, and the one that fits the flat record when it clips.
     fn fit_channel(
         &mut self,
         s: &Setup,
         ch: ChannelId,
         cm: &ChMeas,
-        may_go_closer: bool,
+        beside_signal: bool,
     ) -> (Channel, Refit) {
         let c = ch.index();
         let mut n = s.ch[c];
@@ -633,6 +614,11 @@ impl Autoset {
         if cm.level.clipped_at(self.clip.unwrap_or(CLIP_CODE)) && range < RANGE_MAX {
             n.pos = 0;
             self.fitted[c] = false;
+            // The closest look: a signal that fits the flat record is next.
+            if let (Some(from), SMALL_LOOK_RANGE) = (self.look[c].from, range) {
+                n.range = from.saturating_sub(FLAT_FIT_RANGES).max(range + 1);
+                return (n, Refit::Look);
+            }
             // The flat record held a part of a slow signal: its height is still unknown. Back at
             // the range before the look, and measured there at the timebase of the period. After
             // a closer look, which a flat one at a larger range led to, that is a few ranges up.
@@ -663,7 +649,7 @@ impl Autoset {
         let look = fit_range(vpp_uv.max(vdiv / PX_PER_DIV as u64), mean_uv);
         let from = self.look[c].from.take();
         // above that range a flat look leaves a sine of 10 mVpp possible
-        let closer = from.is_some() && may_go_closer && noise && range > SMALL_LOOK_RANGE;
+        let closer = from.is_some() && noise && range > SMALL_LOOK_RANGE;
         if from.is_some() && !closer {
             self.look[c].taken = MAX_LOOKS;
         }
@@ -671,12 +657,12 @@ impl Autoset {
         (n.range, refit) = match from {
             _ if noise
                 && look < range
-                && (self.look[c].taken < MAX_LOOKS || closer)
+                && self.look[c].taken < MAX_LOOKS
                 && self.pass < MAX_PASSES =>
             {
                 let taken = (self.look[c].taken + 1).min(MAX_LOOKS);
                 self.look[c] = Look { taken, from: from.or(Some(range)) };
-                (look, if closer { Refit::CloserLook } else { Refit::Look })
+                (look, if closer && !beside_signal { Refit::CloserLook } else { Refit::Look })
             }
             Some(from) if cm.level.flat() => (from, Refit::Settled),
             _ if noise || fit == range => (range, Refit::Settled),
@@ -690,6 +676,10 @@ impl Autoset {
         };
         n.pos = centre_pos(cm.level.mean_milli_code, vdiv, u64::from(vdiv_uv(n.range)));
         self.fitted[c] = cm.period_ps.is_some() && n.range == range;
+        let looks = noise && self.look[c].from.is_some();
+        if looks && beside_signal && !cm.off_gnd() && n.range > SMALL_LOOK_RANGE {
+            (n.range, n.pos) = (SMALL_LOOK_RANGE, 0);
+        }
         (n, refit)
     }
 
@@ -1761,7 +1751,7 @@ mod tests {
 
     /// The noise both inputs have, at 10 mV/div 22 and 15 codes (with the bandwidth limit 6), is
     /// counted too: AUTO ends with the period of the sine, both channels at 10 mV/div and a trigger
-    /// on every sine from 10 mVpp on, whatever the noise adds.
+    /// on every sine from 10 mVpp on, whatever the noise adds. Beside 1 Vpp it is found, too.
     #[test]
     fn a_small_signal_shown_at_10_mv_div_triggers() {
         for (limit, at_min) in [(false, [19, 12]), (true, [3, 3])] {
@@ -1777,6 +1767,10 @@ mod tests {
                     let end = (n.ch.map(|c| c.range), n.tb);
                     assert_eq!(end, ([RANGE_MIN; 2], fit_tb(1_000_000_000)), "{passes} {at}");
                     assert!(triggers(&n, vpp_uv) && passes < MAX_PASSES, "{passes} {at}");
+                    let larger = Input { vpp_uv: 1e6, ..sine };
+                    let (n, passes, _) = auto_with(&user, [inputs[0], larger]);
+                    let end = (n.ch[0].range, n.tb);
+                    assert_eq!(end, (RANGE_MIN, fit_tb(1_000_000_000)), "{passes} beside: {at}");
                 }
             }
         }
@@ -1805,11 +1799,12 @@ mod tests {
     }
 
     /// A fast signal beside an open or a grounded input, noise and an offset of its own at each
-    /// range: the passes and ms from three timebases are those of the fast signal's fit.
+    /// range: the passes and ms from three timebases are those of the fast signal's fit, and one
+    /// more where that fit ends in the pass of the first look.
     #[test]
     fn an_open_input_costs_no_pass_and_no_time() {
         for (hz, vpp_uv, most) in [
-            (1e6, 200e3, [(4, 3_800), (3, 2_850), (2, 1_900)]),
+            (1e6, 200e3, [(4, 3_800), (3, 2_850), (3, 2_850)]),
             (1e3, 2e6, [(3, 2_850); 3]),
             (10.0, 2e6, [(3, 4_170); 3]),
         ] {
