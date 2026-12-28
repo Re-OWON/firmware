@@ -1,6 +1,6 @@
 # Register rows: front-end window 0x20-0x2F: sample interval, interleave, peak / hi-res / low-pass,
-# per-lane ADC arithmetic. Assembled with the other row files by regmap_v3.py (the one table;
-# Row notes: regtypes.py).
+# per-lane ADC arithmetic. Assembled with the other row files by
+# regmap_v3.py (the one table; Row notes: regtypes.py).
 from hds307s.regtypes import Row, Follows, setting
 
 ROWS = [

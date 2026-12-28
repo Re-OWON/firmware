@@ -1,6 +1,6 @@
 # Register rows: recorder window 0x10-0x1F: record commands, run / roll / stop, lengths, store
-# layout. Assembled with the other row files by regmap_v3.py (the one table; Row notes:
-# regtypes.py).
+# layout. Assembled with the other row files by
+# regmap_v3.py (the one table; Row notes: regtypes.py).
 from hds307s.regtypes import Row, Follows, setting, status, command
 
 ROWS = [

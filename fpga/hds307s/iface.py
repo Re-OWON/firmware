@@ -369,9 +369,9 @@ Exmc = wiring.Signature({                                             # pins -> 
     "d_out": In(16), "d_oe": In(1),
 })
 Lcd = wiring.Signature({"rgb": Out(16), "hsync": Out(1), "vsync": Out(1), "de": Out(1)})
-# front-end control (docs/40): bit 0 = CH1, bit 1 = CH2 in every 2-bit field.
-# HYPOTHESIS: this bit order is right (docs/09); a pin read-back with only one channel switched
-# would prove it
+# front-end control (docs/40-fectl.md): bit 0 = CH1, bit 1 = CH2 in every 2-bit field.
+# HYPOTHESIS: this bit order is right (docs/09-fpga-pinout.md); a pin read-back with only one
+# channel switched would prove it
 Board = wiring.Signature({
     # gain: CH1 bits 2:0, CH2 bits 5:3
     "coupling": Out(2), "atten": Out(2), "bw_limit": Out(2), "gain": Out(6),
@@ -380,6 +380,6 @@ Board = wiring.Signature({
     # vs adc_clk1
     "adc_mux": Out(2), "adc_clk0_inv": Out(1),
     "toggle_1k": Out(1),    # out35, 1 kHz square wave
-    # HYPOTHESIS: the role of out35 is open (the pin table docs/09 lists it as a free-running
-    # square wave); tracing the pin on the board would prove what it is for
+    # HYPOTHESIS: the role of out35 is open (the pin table docs/09-fpga-pinout.md lists it as a
+    # free-running square wave); tracing the pin on the board would prove what it is for
 })

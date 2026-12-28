@@ -49,9 +49,9 @@ CONVERTER = {"IOTYPE": "LVCMOS33", "DRIVE": "8", "SLEWRATE": "FAST", "PULLMODE":
 OUT18 = {"IOTYPE": "LVCMOS18", "DRIVE": "4", "SLEWRATE": UNSET, "PULLMODE": "NONE"}
 # IN18 / BI18: inputs and the EXMC data bus, LVCMOS18, PULLUP. EXMC strobes (exmc_ne0 / nwe / noe)
 # are active low and float before the MCU's EXMC init (MCU reset, bootloader, SWD halt): low ne0 +
-# noe turns the FPGA data-bus drivers on (facade.py d_oe), low ne0 + nwe is a register write
-# (facade.py we_s, multiboot.py); pull-up = the idle level = no access. One rule for every IN / BI
-# pad (one group, no per-net exception).
+# noe turns the FPGA data-bus drivers on, low ne0 + nwe is a register write (d_oe and we_s in
+# facade.py, multiboot.py); pull-up = the idle level = no access. One rule for every IN / BI pad
+# (one group, no per-net exception).
 # HYPOTHESIS: PULLUP sets no bit (it is in no db expression, while NONE sets MC12_USR_PD, so NONE
 # would change bits on these pads); a bit compare of the bitstream of one pad with PULLUP against
 # one with PULLMODE not written would prove it.

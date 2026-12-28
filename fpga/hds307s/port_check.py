@@ -1,9 +1,9 @@
 # Undriven block inputs of the emitted chip. Amaranth gives a signal that nothing drives its reset
-# value (0 unless set) without a message, so an input left out of the connections of top.py or
-# chip.py would run on a constant: in the emitted Verilog a wire `assign <input> = <constant>;`
-# instead of a port. undriven() looks for this form in every block; emit.py refuses to write the
-# file on a hit. Not seen: swapped connections, a connection to the wrong signal of the same
-# width, an unused block output, an input the block never reads (the testbenches cover those). A
+# value (0 unless set) without a message, so an input that top.py or chip.py leave unconnected
+# would run on a constant: in the emitted Verilog a wire `assign <input> = <constant>;` instead of
+# a port. undriven() looks for this form in every block; emit.py refuses to write the file on a
+# hit. Not seen: swapped connections, a connection to the wrong signal of the same width, an
+# unused block output, an input the block never reads (the testbenches cover those). A
 # part names its children in `blocks` (instance name -> object) and the inputs constant by design
 # in `tied` ("<instance>.<signal>"). foreign_ports(): ports of the emitted chip that are no pin.
 import re

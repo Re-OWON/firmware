@@ -174,9 +174,8 @@ class Compose(wiring.Component):
 
     # ---- core clock ------------------------------------------------------------------------------
     def _layer_writers(self, m):
-        """write stream words and XY plane bits into the layer memories. Bus writes are >=
-        WRITE_GAP_MIN clocks apart (iface.py): whatever a word starts here is finished before the
-        next word."""
+        """write stream words and XY plane bits into the layer memories. Bus writes are at least
+        WRITE_GAP_MIN clocks apart (iface.py): a word that starts here ends before the next."""
         ws = self.wstream
         assert WRITE_GAP_MIN > 5, "the longest job, one overlay word: loaded, 4 nibble writes"
 
@@ -262,10 +261,9 @@ class Compose(wiring.Component):
         xy_w = write_port(self.xy_bits, "xy_write")
         m.d.comb += [xy_w.en.eq(xy_we_q), xy_w.addr.eq(xy_addr_q), xy_w.data.eq(xy_bit_q)]
 
-        # stream overrun (docs/46, event [4] of the status / events section): a pointer word beyond
-        # its stream, never a wrap by a data word. The compares see the whole 16-bit word (also
-        # the bits the pointer register drops), registered at the word;
-        # one clock later their OR, a bad overlay pointer -> word 0
+        # stream overrun (docs/46, event [4]): a pointer word beyond its stream, never a wrap by a
+        # data word. The compares see the whole 16-bit word (also the bits the pointer register
+        # drops), registered at the word; one clock later their OR, a bad overlay pointer -> word 0
         ovl_beyond, span_beyond = Signal(name="ovl_beyond"), Signal(name="span_beyond")
         m.d.sync += [
             ovl_beyond.eq(stream_word(ws, regmap_v3.ADDR["overlay_ptr"]) & (ws.data >= PIXELS // 4)),

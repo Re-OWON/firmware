@@ -124,7 +124,7 @@ class Top(wiring.Component):
         # Connections. Amaranth gives a block input that is left out here a constant 0 without a
         # message; emit.py finds it in the emitted text (port_check.py) and refuses to write the
         # file.
-        # Sample streams and record parts: docs/31 mechanisms A, B.
+        # Sample streams and record parts: docs/31-interfaces.md, mechanisms A and B.
         connect(m, wiring.flipped(self.adc), b.frontend.adc)
         connect(m, b.frontend.rec, b.recorder.rec)
         connect(m, b.frontend.raw, b.trigger.raw)

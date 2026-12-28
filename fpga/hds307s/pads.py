@@ -109,10 +109,10 @@ class Pads(wiring.Component):
         # out after the rising edge of its clock, d1 after the falling edge, so a clock pad with
         # d1 = 1, d0 = 0 is high in the second half of the clock and its rising edge lies half a
         # period after the data pads' edge.
-        # HYPOTHESIS: this is the order of the silicon, the simulation model and the chip may
-        # differ (forwarded clocks inverted), which no check here can tell and the DAC sampling
-        # point below depends on it; a measurement of a forwarded clock edge against its data pad
-        # edge on the chip would prove it
+        # HYPOTHESIS: this is the order of the silicon; a measurement of a forwarded clock edge
+        # against its data pad edge on the chip would prove it. The simulation model and the chip
+        # may differ here (forwarded clocks inverted), which no check here can tell, and the DAC
+        # sampling point below depends on it.
         def oddr(inst, pin, domain, d1, d0):
             q = Signal(name=pin + "_ddr")
             m.submodules[inst] = Instance("EG_LOGIC_ODDR", p_ASYNCRST="ENABLE", o_q=q, i_clk=ClockSignal(domain),

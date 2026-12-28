@@ -1,7 +1,8 @@
-# Unit test rows (docs/44-unittest.md; testbank.py): read-only rows of the unit test images, outside the v3
-# rows. Each row names the image kinds that have it. UNIT_REV = layout revision read at row 0x90 (a
-# host decoder refuses another value; an image that is not the unit image reads 0 there). Assembled
-# with the other row files by regmap_v3.py (the one table; Row notes: regtypes.py).
+# Unit test rows (docs/44-unittest.md; testbank.py): read-only rows of the unit test images,
+# outside the v3 rows. Each row names the image kinds that have it. UNIT_REV = layout revision read
+# at row 0x90 (a host decoder refuses another value; an image that is not the unit image reads 0
+# there). Assembled with the other row files by
+# regmap_v3.py (the one table; Row notes: regtypes.py).
 from hds307s.regtypes import Row
 
 UNIT_REV = 15
