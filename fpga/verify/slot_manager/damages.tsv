@@ -39,7 +39,7 @@ slot_manager.py	reader.eq(~can_grant[0])	reader.eq(can_grant[1])	main	take_xy.do
 # a held sequence answers with the ring that finished last, not with the ring `seg_sel`
 slot_manager.py	st.op_by_number.eq(Array(picks_number)[reader])	st.op_by_number.eq(0)	main	take_host.record.ring row next_held_sequence.0
 # NEXT in a held sequence: the ring is the number of this clock, the check that it is finished is of the number before
-slot_manager.py	st.op_sel.eq(st.sel)	st.op_sel.eq(self.seg_sel)	main	table.rd_ring row changing_number.0
+slot_manager.py	st.op_sel.eq(st.sel)	st.op_sel.eq(self.seg_sel)	main	table.rd_ring row writer_changing_number.0
 # the answer to NEXT outlives the START that overwrites the ring
 slot_manager.py	~(self.restart | writer.start).replicate(len(takes))	(~self.restart).replicate(len(takes))	race	newest overwritten
 # the answer to NEXT outlives a restart
